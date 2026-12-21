@@ -1,0 +1,61 @@
+Windows 6.2.9200
+
+== _chsize
+grow 10 to 100, position 4: _chsize(100) 0, errno 0, _doserrno 0, size 100, position 4
+  bytes 10-99: all zero
+  first bytes: 61 62 63 64 65 66 67 68 69 6a 00 00
+same size 100: _chsize(100) 0, errno 0, _doserrno 0, size 100, position 4
+shrink to 6, position 4: _chsize(6) 0, errno 0, _doserrno 0, size 6, position 4
+  first bytes: 61 62 63 64 65 66
+shrink to 3, position 50: _chsize(3) 0, errno 0, _doserrno 0, size 3, position 50
+grow to 20, position 50: _chsize(20) 0, errno 0, _doserrno 0, size 20, position 50
+  bytes 3-19: all zero
+grow to 70000, position at the end 20: _chsize(70000) 0, errno 0, _doserrno 0, size 70000, position 20
+  bytes 20-69999: all zero
+to 0: _chsize(0) 0, errno 0, _doserrno 0, size 0, position 20
+size -1: _chsize(-1) -1, errno 22, _doserrno 0, size 0, position 20
+size -100: _chsize(-100) -1, errno 22, _doserrno 0, size 0, position 20
+read-only descriptor, grow to 20: _chsize(20) -1, errno 13, _doserrno 5, size 10, position 0
+read-only descriptor, shrink to 5: _chsize(5) -1, errno 13, _doserrno 5, size 10, position 0
+read-only descriptor, same size 10: _chsize(10) 0, errno 0, _doserrno 0, size 10, position 0
+write-only descriptor, grow to 30: _chsize(30) 0, errno 0, _doserrno 0, size 30, position 0
+write-only descriptor, shrink to 5: _chsize(5) 0, errno 0, _doserrno 0, size 5, position 0
+text descriptor, grow 4 to 12, position 2: _chsize(12) 0, errno 0, _doserrno 0, size 12, position 2
+  first bytes: 61 62 0a 61 00 00 00 00 00 00 00 00
+appending descriptor, grow to 25, position 3: _chsize(25) 0, errno 0, _doserrno 0, size 25, position 3
+  bytes 10-24: all zero
+appending descriptor, shrink to 4: _chsize(4) 0, errno 0, _doserrno 0, size 4, position 3
+read-write descriptor of a file made read-only after, grow to 20: _chsize(20) 0, errno 0, _doserrno 0, size 20, position 0
+closed descriptor: _chsize(10) -1, errno 9, _doserrno 0,
+descriptor -1: _chsize(10) -1, errno 9, _doserrno 0,
+descriptor 5000: _chsize(10) -1, errno 9, _doserrno 0,
+
+== _chsize_s
+grow 10 to 100, position 4: _chsize_s(100) 0, errno 0, _doserrno 0, size 100, position 4
+  bytes 10-99: all zero
+  first bytes: 61 62 63 64 65 66 67 68 69 6a 00 00
+same size 100: _chsize_s(100) 0, errno 0, _doserrno 0, size 100, position 4
+shrink to 6, position 4: _chsize_s(6) 0, errno 0, _doserrno 0, size 6, position 4
+  first bytes: 61 62 63 64 65 66
+shrink to 3, position 50: _chsize_s(3) 0, errno 0, _doserrno 0, size 3, position 50
+grow to 20, position 50: _chsize_s(20) 0, errno 0, _doserrno 0, size 20, position 50
+  bytes 3-19: all zero
+grow to 70000, position at the end 20: _chsize_s(70000) 0, errno 0, _doserrno 0, size 70000, position 20
+  bytes 20-69999: all zero
+to 0: _chsize_s(0) 0, errno 0, _doserrno 0, size 0, position 20
+size -1: _chsize_s(-1) 22, errno 22, _doserrno 0, size 0, position 20
+size -100: _chsize_s(-100) 22, errno 22, _doserrno 0, size 0, position 20
+read-only descriptor, grow to 20: _chsize_s(20) 13, errno 13, _doserrno 5, size 10, position 0
+read-only descriptor, shrink to 5: _chsize_s(5) 13, errno 13, _doserrno 5, size 10, position 0
+read-only descriptor, same size 10: _chsize_s(10) 0, errno 0, _doserrno 0, size 10, position 0
+write-only descriptor, grow to 30: _chsize_s(30) 0, errno 0, _doserrno 0, size 30, position 0
+write-only descriptor, shrink to 5: _chsize_s(5) 0, errno 0, _doserrno 0, size 5, position 0
+text descriptor, grow 4 to 12, position 2: _chsize_s(12) 0, errno 0, _doserrno 0, size 12, position 2
+  first bytes: 61 62 0a 61 00 00 00 00 00 00 00 00
+appending descriptor, grow to 25, position 3: _chsize_s(25) 0, errno 0, _doserrno 0, size 25, position 3
+  bytes 10-24: all zero
+appending descriptor, shrink to 4: _chsize_s(4) 0, errno 0, _doserrno 0, size 4, position 3
+read-write descriptor of a file made read-only after, grow to 20: _chsize_s(20) 0, errno 0, _doserrno 0, size 20, position 0
+closed descriptor: _chsize_s(10) 9, errno 9, _doserrno 0,
+descriptor -1: _chsize_s(10) 9, errno 9, _doserrno 0,
+descriptor 5000: _chsize_s(10) 9, errno 9, _doserrno 0,

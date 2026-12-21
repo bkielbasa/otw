@@ -1139,7 +1139,6 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             },
             _ => signed(-1),
         },
-        "_chsize" => ok(0),
         "_isatty" => ok(isatty(ctx, p(0) as i32)),
         "_dup" => match fd_of(ctx, p(0) as i32) {
             Some(fd) => {

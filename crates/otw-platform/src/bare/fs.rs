@@ -392,6 +392,11 @@ impl File {
     }
     pub fn set_len(&self, size: u64) -> io::Result<()> {
         let file = self.0.lock().unwrap_or_else(super::sync::PoisonError::into_inner);
+        // A handle opened for reading only cannot change the size (as the
+        // host's ftruncate refuses one; `_chsize`, #1190).
+        if !file.writable {
+            return Err(Error::from(ErrorKind::PermissionDenied));
+        }
         let mut contents = file.contents();
         // (A program's size: past what the kernel's heap can give, the
         // disk is full, not the kernel stopped, #352.)

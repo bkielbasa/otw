@@ -2,7 +2,7 @@
 //! (`ucrt`): the character macros' functions (`getc`, `putc` and their
 //! wide forms), wide lines (`fputws`, `fgetws`), `clearerr`, descriptors
 //! made to point where another does (`_dup2`), 64-bit positions, sizes and
-//! flushing (`_lseeki64`, `_chsize_s`, `_commit`), the file-creation mask
+//! flushing (`_lseeki64`, `_chsize`, `_chsize_s`, `_commit`), the file-creation mask
 //! and the narrow path functions. Python, Git (MinGW's MSVCRT) and the
 //! .NET host use them.
 
@@ -23,7 +23,7 @@ pub(super) fn arg_count(name: &str) -> Option<usize> {
         | "_tell" | "_commit" | "_eof" | "_filelength" | "_filelengthi64" | "_umask" | "_unlink" | "_wunlink"
         | "_rmdir" | "_wmkdir" | "_mktemp" | "_wmktemp" | "_putws" | "_get_fmode" | "_fgetc_nolock"
         | "_getc_nolock" | "_fflush_nolock" => 1,
-        "putc" | "putwc" | "fputws" | "_dup2" | "_chsize_s" | "_umask_s" | "rename" | "_fputc_nolock"
+        "putc" | "putwc" | "fputws" | "_dup2" | "_chsize" | "_chsize_s" | "_umask_s" | "rename" | "_fputc_nolock"
         | "_putc_nolock" | "_ungetc_nolock" => 2,
         "fgetws" | "_lseeki64" | "_locking" => 3,
         _ => return None,
@@ -242,30 +242,13 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
                 signed(-1)
             }
         },
-        "_chsize_s" => {
-            // (fd, size): an errno value back.
-            let size = arg(1) as i64;
-            if size < 0 {
-                set_errno(ctx, memory, EINVAL);
-                return ok(EINVAL as u64);
-            }
-            match fd_of(ctx, p(0) as i32) {
-                Some(Fd::File(handle)) => {
-                    let done = ctx.shared.borrow().files.get(&handle).map(|f| f.set_len(size as u64).is_ok());
-                    match done {
-                        Some(true) => ok(0),
-                        _ => {
-                            set_errno(ctx, memory, EACCES);
-                            ok(EACCES as u64)
-                        }
-                    }
-                }
-                _ => {
-                    set_errno(ctx, memory, EBADF);
-                    ok(EBADF as u64)
-                }
-            }
-        }
+        // (fd, size): _chsize's size is a long and it gives 0 or -1;
+        // _chsize_s's a 64-bit one and it gives the errno.
+        "_chsize" => match change_size(ctx, memory, p(0) as i32, p(1) as i32 as i64) {
+            0 => ok(0),
+            _ => signed(-1),
+        },
+        "_chsize_s" => ok(change_size(ctx, memory, p(0) as i32, arg(1) as i64) as u64),
         "_eof" => match fd_of(ctx, p(0) as i32) {
             Some(Fd::File(handle)) => {
                 let at = crt::seek_file(ctx, handle, 0, 1).unwrap_or(0);
@@ -404,6 +387,34 @@ fn read_line(ctx: &ApiContext, file: u64, limit: usize) -> Vec<u8> {
         }
     }
     line
+}
+
+/// `_chsize` and `_chsize_s` (#1190, chsize1190.c): set descriptor `fd`'s
+/// file to `size` bytes, cutting it off or growing it with zeros (in text
+/// mode too, and over byte-range locks). The descriptor's position stays
+/// where it was, also past the new end. A negative size is EINVAL, a
+/// descriptor not open EBADF (`_doserrno` left alone); a descriptor that
+/// cannot write EACCES with `_doserrno` ERROR_ACCESS_DENIED, unless the
+/// size is already the one asked. Gives the errno (0 when done).
+fn change_size(ctx: &ApiContext, memory: &mut dyn GuestMemory, fd: i32, size: i64) -> u32 {
+    const ERROR_ACCESS_DENIED: u32 = 5;
+    if size < 0 {
+        set_errno(ctx, memory, EINVAL);
+        return EINVAL;
+    }
+    let Some(Fd::File(handle)) = fd_of(ctx, fd) else {
+        set_errno(ctx, memory, EBADF);
+        return EBADF;
+    };
+    if crt::file_size(ctx, handle) == Some(size as u64) {
+        return 0;
+    }
+    let done = ctx.shared.borrow().files.get(&handle).is_some_and(|f| f.set_len(size as u64).is_ok());
+    if !done {
+        return set_dos_error(ctx, memory, ERROR_ACCESS_DENIED);
+    }
+    crate::win32::kernel32::after_handle_write(ctx, handle);
+    0
 }
 
 /// Another descriptor for what `fd` is: its own handle to an open file.

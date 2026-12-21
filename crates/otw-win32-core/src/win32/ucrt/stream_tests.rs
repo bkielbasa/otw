@@ -255,3 +255,157 @@ fn removing_a_file_that_is_not_there_in_program_files_is_enoent_for_a_standard_u
     // Creating one there is still denied.
     failing("_wopen", &[0x100, 0x102, 0x180], (13, 5));
 }
+
+/// What chsize1190.c prints, done here (#1190): `_chsize` (round 0) or
+/// `_chsize_s` (round 1) growing, cutting and keeping a file's size, with
+/// read-only, write-only, text-mode and appending descriptors and ones
+/// not open.
+fn chsize1190(ctx: &ApiContext, m: &mut Sparse, root: &std::path::Path, round: u32) -> String {
+    use core::fmt::Write as _;
+    let path = root.join("CHSIZE.DAT");
+    m.write_bytes(0x200, b"C:\\CHSIZE.DAT\0").unwrap();
+    let mut out = String::new();
+    let value = |m: &mut Sparse, name: &str, args: &[u64]| call(ctx, m, name, args).unwrap().wide.unwrap() as i64;
+    let writable = |yes: bool| {
+        let mut permissions = std::fs::metadata(&path).unwrap().permissions();
+        #[allow(clippy::permissions_set_readonly_false)]
+        permissions.set_readonly(!yes);
+        std::fs::set_permissions(&path, permissions).unwrap();
+    };
+    let make = |m: &mut Sparse, flags: u64, size: usize, fill: &[u8]| {
+        if path.exists() {
+            writable(true);
+        }
+        std::fs::write(&path, fill.iter().cycle().take(size).copied().collect::<Vec<u8>>()).unwrap();
+        value(m, "_open", &[0x200, flags, 0])
+    };
+    let after = |m: &mut Sparse, out: &mut String, fd: i64| {
+        let (size, at) = (value(m, "_filelengthi64", &[fd as u64]), value(m, "_telli64", &[fd as u64]));
+        writeln!(out, " size {size}, position {at}").unwrap();
+    };
+    let cut = |m: &mut Sparse, out: &mut String, what: &str, fd: i64, size: i64| {
+        value(m, "_set_errno", &[0]);
+        value(m, "_set_doserrno", &[0]);
+        let (name, result) = match round {
+            0 => ("_chsize", value(m, "_chsize", &[fd as u64, size as u64]) as i32),
+            _ => ("_chsize_s", value(m, "_chsize_s", &[fd as u64, size as u64]) as i32),
+        };
+        let (errno, doserrno) = errno_of(ctx, m);
+        write!(out, "{what}: {name}({size}) {result}, errno {errno}, _doserrno {doserrno},").unwrap();
+        if fd >= 0 && value(m, "_telli64", &[fd as u64]) >= 0 {
+            after(m, out, fd);
+        } else {
+            out.push('\n');
+        }
+    };
+    let seek = |m: &mut Sparse, fd: i64, at: i64, whence: u64| value(m, "_lseeki64", &[fd as u64, at as u64, whence]);
+    let zeros = |m: &mut Sparse, out: &mut String, fd: i64, from: i64, to: i64| {
+        let keep = value(m, "_telli64", &[fd as u64]);
+        seek(m, fd, from, 0);
+        let (mut at, mut bad) = (from, 0i64);
+        while at < to {
+            let n = value(m, "_read", &[fd as u64, 0x1000, (to - at).min(256) as u64]) as i32;
+            if n <= 0 {
+                bad = -1;
+                break;
+            }
+            bad += m.read_bytes(0x1000, n as usize).unwrap().iter().filter(|&&b| b != 0).count() as i64;
+            at += n as i64;
+        }
+        let said = match bad {
+            0 => "all zero",
+            -1 => "short read",
+            _ => "not zero",
+        };
+        writeln!(out, "  bytes {from}-{}: {said}", to - 1).unwrap();
+        seek(m, fd, keep, 0);
+    };
+    let head = |m: &mut Sparse, out: &mut String, fd: i64, n: u64| {
+        let keep = value(m, "_telli64", &[fd as u64]);
+        seek(m, fd, 0, 0);
+        let got = value(m, "_read", &[fd as u64, 0x1000, n]) as i32;
+        out.push_str("  first bytes:");
+        for byte in m.read_bytes(0x1000, got.max(0) as usize).unwrap() {
+            write!(out, " {byte:02x}").unwrap();
+        }
+        out.push('\n');
+        seek(m, fd, keep, 0);
+    };
+    let close = |m: &mut Sparse, fd: i64| value(m, "_close", &[fd as u64]);
+    const RDWR: u64 = 2;
+    const BINARY: u64 = 0x8000;
+    writeln!(out, "\n== {}", if round == 0 { "_chsize" } else { "_chsize_s" }).unwrap();
+    let o = &mut out;
+    let fd = make(m, RDWR | BINARY, 10, b"abcdefghij");
+    seek(m, fd, 4, 0);
+    cut(m, o, "grow 10 to 100, position 4", fd, 100);
+    zeros(m, o, fd, 10, 100);
+    head(m, o, fd, 12);
+    cut(m, o, "same size 100", fd, 100);
+    cut(m, o, "shrink to 6, position 4", fd, 6);
+    head(m, o, fd, 8);
+    seek(m, fd, 50, 0);
+    cut(m, o, "shrink to 3, position 50", fd, 3);
+    cut(m, o, "grow to 20, position 50", fd, 20);
+    zeros(m, o, fd, 3, 20);
+    seek(m, fd, 0, 2);
+    cut(m, o, "grow to 70000, position at the end 20", fd, 70000);
+    zeros(m, o, fd, 20, 70000);
+    cut(m, o, "to 0", fd, 0);
+    cut(m, o, "size -1", fd, -1);
+    cut(m, o, "size -100", fd, -100);
+    close(m, fd);
+
+    let fd = make(m, BINARY, 10, b"abcdefghij");
+    cut(m, o, "read-only descriptor, grow to 20", fd, 20);
+    cut(m, o, "read-only descriptor, shrink to 5", fd, 5);
+    cut(m, o, "read-only descriptor, same size 10", fd, 10);
+    close(m, fd);
+
+    let fd = make(m, 1 | BINARY, 10, b"abcdefghij");
+    cut(m, o, "write-only descriptor, grow to 30", fd, 30);
+    cut(m, o, "write-only descriptor, shrink to 5", fd, 5);
+    close(m, fd);
+
+    let fd = make(m, RDWR | 0x4000, 4, b"ab\n");
+    seek(m, fd, 2, 0);
+    cut(m, o, "text descriptor, grow 4 to 12, position 2", fd, 12);
+    head(m, o, fd, 12);
+    close(m, fd);
+
+    let fd = make(m, RDWR | 8 | BINARY, 10, b"abcdefghij");
+    seek(m, fd, 3, 0);
+    cut(m, o, "appending descriptor, grow to 25, position 3", fd, 25);
+    zeros(m, o, fd, 10, 25);
+    cut(m, o, "appending descriptor, shrink to 4", fd, 4);
+    close(m, fd);
+
+    let fd = make(m, RDWR | BINARY, 10, b"abcdefghij");
+    writable(false);
+    cut(m, o, "read-write descriptor of a file made read-only after, grow to 20", fd, 20);
+    close(m, fd);
+    writable(true);
+
+    cut(m, o, "closed descriptor", fd, 10);
+    cut(m, o, "descriptor -1", -1, 10);
+    cut(m, o, "descriptor 5000", 5000, 10);
+    out
+}
+
+#[test]
+fn chsize_grows_with_zeros_cuts_and_keeps_the_position_as_on_windows() {
+    // #1190: _chsize did nothing. Windows' answers: chsize1190.c, run
+    // 50810957067 (Server 2025 and 2022 the same).
+    let (ctx, mut m) = on_drive("chsize");
+    let root = crate::win32::crt::TEST_DRIVE.with(|d| d.borrow().clone()).unwrap();
+    let mut ours = String::new();
+    for round in 0..2 {
+        ours += &chsize1190(&ctx, &mut m, &root, round);
+    }
+    let windows = include_str!("../testdata/chsize1190-windows.txt");
+    let windows = windows.split_once('\n').unwrap().1;
+    for (line, (ours, windows)) in ours.lines().zip(windows.lines()).enumerate() {
+        assert_eq!(ours, windows, "line {}", line + 2);
+    }
+    assert_eq!(ours.lines().count(), windows.lines().count());
+}

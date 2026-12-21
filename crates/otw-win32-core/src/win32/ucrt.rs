@@ -242,7 +242,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "fputc" | "fputs" | "fputwc" | "fgetpos" | "fsetpos" | "ungetc" | "ungetwc" | "setbuf" | "ftell"
         | "_ftelli64" | "_access" | "_waccess" | "_wrename" | "_wchmod" | "_setmode" | "_open_osfhandle"
         | "_fdopen" | "_wgetcwd" | "_mktemp_s" | "_wmktemp_s"
-        | "_chsize" | "__std_exception_copy" | "_rotl" | "div"
+        | "__std_exception_copy" | "_rotl" | "div"
         | "_difftime64" | "_wcsupr_s" | "ldexp" | "scalbn" | "scalbnf" | "frexp" | "modf" | "modff"
         | "_control87" | "strchr" | "strrchr" | "wcschr" | "wcsrchr" | "strstr" | "wcsstr" => 2,
         "_set_errno" | "_set_doserrno" => 1,
