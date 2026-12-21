@@ -137,7 +137,7 @@ mod tests {
             }],
             ..Default::default()
         };
-        let d = Details::new(m, &[], &Preferences::default());
+        let d = Details::new(m, &[], &crate::select::x64_prefs());
         assert!(d.installer().is_none());
         assert!(matches!(d.choice, Err(NoChoice::OnlyPackaged { .. })));
     }

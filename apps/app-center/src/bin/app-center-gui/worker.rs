@@ -204,7 +204,16 @@ impl Workers {
                     }
                 },
                 Some(&cancel),
-            );
+            )
+            // Not offered to run when its own program is made for a
+            // processor OTW here cannot run (#1314).
+            .and_then(|done| {
+                app_center::select::check_program(
+                    &done.path,
+                    &app_center::select::native_arch(),
+                )
+                .map(|()| done)
+            });
             mailbox.send(Event::DownloadFinished { id, result });
         });
     }

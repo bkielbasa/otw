@@ -771,11 +771,17 @@ impl Planned {
         path: &Path,
         upgrade: bool,
     ) -> Result<(Launch, Option<crate::nested::Unpacked>)> {
+        // An installer made for a processor OTW here cannot run (an x86
+        // stub in an "arm64" entry, #1314) is not started.
+        let on = crate::select::native_arch();
         if !crate::nested::is_nested_installer(&self.installer) {
+            crate::select::check_program(path, &on)?;
             return Ok((self.launch(path, upgrade)?, None));
         }
         let unpacked = crate::nested::unpack(&self.installer, path)?;
-        match self.launch(&unpacked.installer, upgrade) {
+        let ready = crate::select::check_program(&unpacked.installer, &on)
+            .and_then(|()| self.launch(&unpacked.installer, upgrade));
+        match ready {
             Ok(launch) => Ok((launch, Some(unpacked))),
             Err(e) => {
                 unpacked.remove();
@@ -1443,7 +1449,7 @@ pub(crate) mod tests {
         let manifest = crate::manifest::parse_manifest(MANIFEST).unwrap();
         let path = Path::new("C:\\dl\\NotepadNext-v0.14-Installer.exe");
         let chosen =
-            crate::select::choose(&manifest.installers, &crate::select::Preferences::default())
+            crate::select::choose(&manifest.installers, &crate::select::x64_prefs())
                 .unwrap();
         let l = Launch::for_installer(chosen.installer, path, false).unwrap();
         assert_eq!(
@@ -1598,7 +1604,7 @@ pub(crate) mod tests {
             &package,
             None,
             Some(&old),
-            &Preferences::default(),
+            &crate::select::x64_prefs(),
             &dir.join("dl"),
             &mut |s| steps.push(s),
         )
@@ -1640,7 +1646,7 @@ pub(crate) mod tests {
             &package,
             None,
             Some(&old32),
-            &Preferences::default(),
+            &crate::select::x64_prefs(),
             &dir.join("dl"),
             &mut |_| {},
         )
@@ -1672,7 +1678,7 @@ pub(crate) mod tests {
             &package,
             None,
             Some(&old),
-            &Preferences::default(),
+            &crate::select::x64_prefs(),
             &dir.join("dl"),
             &mut |_| {},
         )
@@ -1702,7 +1708,7 @@ pub(crate) mod tests {
             &package,
             None,
             Some(&mine),
-            &Preferences::default(),
+            &crate::select::x64_prefs(),
             &dir.join("dl"),
             &mut |_| {},
         )
@@ -1780,7 +1786,7 @@ pub(crate) mod tests {
             &package,
             None,
             Some(&old),
-            &Preferences::default(),
+            &crate::select::x64_prefs(),
             &dir.join("dl"),
             &mut |_| {},
         )
@@ -1832,7 +1838,7 @@ pub(crate) mod tests {
             &package,
             None,
             Some(&old),
-            &Preferences::default(),
+            &crate::select::x64_prefs(),
             &dir.join("dl"),
             &mut |_| {},
         )
@@ -1880,7 +1886,7 @@ pub(crate) mod tests {
             &package,
             None,
             Some(&jq),
-            &Preferences::default(),
+            &crate::select::x64_prefs(),
             &dir.join("dl"),
             &mut |s| steps.push(s),
         )
@@ -1913,7 +1919,7 @@ pub(crate) mod tests {
             &package,
             None,
             Some(&jq),
-            &Preferences::default(),
+            &crate::select::x64_prefs(),
             &dir.join("dl"),
             &mut |_| {},
         )
@@ -1980,7 +1986,7 @@ pub(crate) mod tests {
             &package,
             None,
             None,
-            &Preferences::default(),
+            &crate::select::x64_prefs(),
             &dir.join("dl"),
             &mut |_| {},
         )
@@ -1995,7 +2001,7 @@ pub(crate) mod tests {
             &package,
             Some("1.0"),
             None,
-            &Preferences::default(),
+            &crate::select::x64_prefs(),
             &dir.join("dl"),
             &mut |_| {},
         );

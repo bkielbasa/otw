@@ -310,6 +310,136 @@ pub fn headers_are_64bit(bytes: &[u8]) -> Option<bool> {
     }
 }
 
+/// The processor a kernel runs programs on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cpu {
+    X64,
+    Arm64,
+}
+
+impl Cpu {
+    pub fn name(self) -> &'static str {
+        match self {
+            Cpu::X64 => "x64",
+            Cpu::Arm64 => "ARM64",
+        }
+    }
+}
+
+/// This kernel's processor, whose programs alone it runs; None when OTW
+/// runs hosted (its CPU runner takes any).
+pub const THIS_CPU: Option<Cpu> = if cfg!(feature = "std") {
+    None
+} else if cfg!(target_arch = "aarch64") {
+    Some(Cpu::Arm64)
+} else {
+    Some(Cpu::X64)
+};
+
+/// The machine field of a PE program's file header; None for a file that
+/// is no PE program.
+pub fn pe_machine(bytes: &[u8]) -> Option<u16> {
+    if bytes.get(..2)? != b"MZ" {
+        return None;
+    }
+    let pe = u32::from_le_bytes(bytes.get(0x3C..0x40)?.try_into().ok()?) as usize;
+    if bytes.get(pe..pe.checked_add(4)?)? != b"PE\0\0" {
+        return None;
+    }
+    Some(u16::from_le_bytes(bytes.get(pe + 4..pe + 6)?.try_into().ok()?))
+}
+
+/// The kind of processor a PE machine value is made for, as people call it.
+pub fn machine_name(machine: u16) -> &'static str {
+    match machine {
+        crate::kernel::pe::IMAGE_FILE_MACHINE_I386 => "x86",
+        crate::kernel::pe::IMAGE_FILE_MACHINE_AMD64 => "x64",
+        crate::kernel::pe::IMAGE_FILE_MACHINE_ARM64 => "ARM64",
+        0x01C0 | 0x01C4 => "ARM",
+        _ => "another kind of",
+    }
+}
+
+/// The machine of the program in `bytes` (its headers) when a kernel on
+/// `cpu` cannot run it, as the kernel's loader would refuse it
+/// (`ArchProcess::supports_image`): on ARM64 every program but an ARM64
+/// one (x86 and x64 programs need a translator OTW does not have yet,
+/// #1314), on x64 an ARM64 one. None when it runs, or is no PE program.
+pub fn other_machine(bytes: &[u8], cpu: Cpu) -> Option<u16> {
+    let machine = pe_machine(bytes)?;
+    let arm64 = machine == crate::kernel::pe::IMAGE_FILE_MACHINE_ARM64 && headers_are_64bit(bytes)?;
+    match cpu {
+        Cpu::Arm64 => (!arm64).then_some(machine),
+        Cpu::X64 => arm64.then_some(machine),
+    }
+}
+
+/// Why CreateProcess does not start a program of `machine` on `cpu`: the
+/// launcher's error, which the call answers with ERROR_BAD_EXE_FORMAT
+/// (193, "%1 is not a valid Win32 application.") as Windows does for an
+/// image it cannot run.
+pub fn other_machine_error(path: &[u8], machine: u16, cpu: Cpu) -> String {
+    format!(
+        "{} is not a valid Win32 application here: it is made for {} processors, and this computer has an {} processor",
+        String::from_utf8_lossy(path),
+        machine_name(machine),
+        cpu.name()
+    )
+}
+
+/// What the shell shows when asked to start a program of `machine` on
+/// `cpu`: its title (the program's name) and its text, naming the program
+/// and the kind of processor it is made for.
+pub fn other_machine_notice(name: &str, machine: u16, cpu: Cpu) -> (String, String) {
+    let made_for = machine_name(machine);
+    let mut text = format!(
+        "{name} can't run on this computer. It is made for {made_for} processors, and this computer has an {} processor.",
+        cpu.name()
+    );
+    if cpu == Cpu::Arm64 && matches!(made_for, "x86" | "x64") {
+        text.push_str(" OTW on ARM64 does not run x86 or x64 programs yet; look for an ARM64 version of it.");
+    } else {
+        text.push_str(" Look for a version of it made for this computer.");
+    }
+    (String::from(name), text)
+}
+
+/// The machine of the program at guest path `path` when this kernel
+/// cannot run it ([`other_machine`]); only its headers are read. None
+/// hosted, for a built-in program, or for a file that is not there or no
+/// PE program (starting it fails its own way).
+pub fn other_machine_at(path: &[u8]) -> Option<(u16, Cpu)> {
+    use std::io::Read;
+    let cpu = THIS_CPU?;
+    let file = path.rsplit(|&b| b == b'\\').next().unwrap_or(path);
+    if builtin_program(&String::from_utf8_lossy(file)).is_some() {
+        return None;
+    }
+    let host = crate::win32::crt::host_path(path)?;
+    let mut head = vec![0u8; 4096];
+    let mut file = std::fs::File::open(&host).ok()?;
+    let mut read = 0;
+    while read < head.len() {
+        match file.read(&mut head[read..]) {
+            Ok(0) | Err(_) => break,
+            Ok(n) => read += n,
+        }
+    }
+    head.truncate(read);
+    Some((other_machine(&head, cpu)?, cpu))
+}
+
+/// The launcher's check before it starts the program at `path`: an error
+/// (CreateProcess and ShellExecute fail with ERROR_BAD_EXE_FORMAT then)
+/// for a program this kernel's processor cannot run, rather than a
+/// process that starts and fails unseen.
+pub fn refuse_other_machine(path: &[u8]) -> Result<(), String> {
+    match other_machine_at(path) {
+        Some((machine, cpu)) => Err(other_machine_error(path, machine, cpu)),
+        None => Ok(()),
+    }
+}
+
 /// Whether a 64-bit program `parent` starts is its helper: a 64-bit child
 /// it shares handles with (a browser's content processes talk to theirs
 /// through pipes while both run). Others are programs in their own right.
@@ -1307,6 +1437,57 @@ mod tests {
         assert_eq!(headers_are_64bit(b"MZ OTW: msiexec runs built in\\r\\n"), None);
         assert_eq!(headers_are_64bit(&image[..0x90]), None, "cut short");
         assert_eq!(headers_are_64bit(b"#!/bin/sh"), None);
+    }
+
+    /// The headers of a program for `machine`, PE32+ when `is64`.
+    fn headers_for(machine: u16, is64: bool) -> Vec<u8> {
+        let mut image = vec![0u8; 0x200];
+        image[..2].copy_from_slice(b"MZ");
+        image[0x3C..0x40].copy_from_slice(&0x80u32.to_le_bytes());
+        image[0x80..0x84].copy_from_slice(b"PE\0\0");
+        image[0x84..0x86].copy_from_slice(&machine.to_le_bytes());
+        image[0x98..0x9A].copy_from_slice(&if is64 { 0x20Bu16 } else { 0x10B }.to_le_bytes());
+        image
+    }
+
+    /// OTW on ARM64 runs ARM64 programs only, on x64 all but ARM64 ones
+    /// (#1315), as each kernel's loader (`ArchProcess::supports_image`).
+    #[test]
+    fn a_program_for_another_processor_is_told_apart() {
+        let x86 = headers_for(0x14C, false);
+        let x64 = headers_for(0x8664, true);
+        let arm64 = headers_for(0xAA64, true);
+        assert_eq!(pe_machine(&x64), Some(0x8664));
+        assert_eq!(pe_machine(b"MZ OTW: msiexec runs built in"), None);
+        assert_eq!(other_machine(&x86, Cpu::Arm64), Some(0x14C));
+        assert_eq!(other_machine(&x64, Cpu::Arm64), Some(0x8664));
+        assert_eq!(other_machine(&arm64, Cpu::Arm64), None);
+        assert_eq!(other_machine(&x86, Cpu::X64), None);
+        assert_eq!(other_machine(&x64, Cpu::X64), None);
+        assert_eq!(other_machine(&arm64, Cpu::X64), Some(0xAA64));
+        // An ARM64 machine in a PE32 is no ARM64 program either.
+        assert_eq!(other_machine(&headers_for(0xAA64, false), Cpu::Arm64), Some(0xAA64));
+        // No PE program: starting it fails its own way.
+        assert_eq!(other_machine(b"#!/bin/sh", Cpu::Arm64), None);
+        assert_eq!(other_machine(&x64[..0x84], Cpu::Arm64), None, "cut short");
+        assert_eq!([0x14C, 0x8664, 0xAA64, 0x1C4].map(machine_name), ["x86", "x64", "ARM64", "ARM"]);
+        // Hosted, the runner takes any program.
+        assert_eq!(THIS_CPU, None);
+        assert_eq!(refuse_other_machine(b"C:\\nowhere\\setup.exe"), Ok(()));
+    }
+
+    #[test]
+    fn the_shell_names_the_program_and_its_processor() {
+        let (title, text) = other_machine_notice("npp.8.9.Installer.x64.exe", 0x8664, Cpu::Arm64);
+        assert_eq!(title, "npp.8.9.Installer.x64.exe");
+        assert!(text.starts_with("npp.8.9.Installer.x64.exe can't run on this computer. It is made for x64 processors, and this computer has an ARM64 processor."), "{text}");
+        assert!(text.contains("does not run x86 or x64 programs yet"), "{text}");
+        let (_, text) = other_machine_notice("tool.exe", 0xAA64, Cpu::X64);
+        assert!(text.contains("made for ARM64 processors, and this computer has an x64 processor"), "{text}");
+        assert!(!text.contains("yet"), "{text}");
+        let error = other_machine_error(b"C:\\dl\\setup.exe", 0x14C, Cpu::Arm64);
+        assert!(error.starts_with("C:\\dl\\setup.exe is not a valid Win32 application"), "{error}");
+        assert!(error.contains("made for x86 processors"), "{error}");
     }
 
     #[test]

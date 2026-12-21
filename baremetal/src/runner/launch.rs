@@ -18,7 +18,9 @@ impl otw_vm::win32::Launcher for KernelLauncher {
     fn start(&self, parent: &otw_vm::win32::ApiContext, path: &[u8], command_line: &[u8], directory: &[u8], options: otw_vm::win32::LaunchOptions) -> Result<u32, String> {
         use otw_vm::win32::spawn;
         if options.detached {
-            // As if started from the desktop.
+            // As if started from the desktop (`explorer.exe program`:
+            // Explorer starts, and the shell says so of a program made for
+            // another processor).
             let path = String::from_utf8_lossy(path).into_owned();
             let name = String::from(path.rsplit('\\').next().unwrap_or(&path));
             let token = parent.shared.borrow_mut().pending_token.take();
@@ -31,6 +33,13 @@ impl otw_vm::win32::Launcher for KernelLauncher {
             };
             crate::desktop::launch_with(&path, &name, arguments.trim_start(), token);
             return Ok(0);
+        }
+        // A program made for another processor (an x64 one on ARM64,
+        // #1315) is refused here, not started to fail unseen: the call
+        // fails with ERROR_BAD_EXE_FORMAT, as on Windows.
+        if let Err(why) = spawn::refuse_other_machine(path) {
+            log!("OTW kernel: {why}");
+            return Err(why);
         }
         let child64 = spawn::child_is64(path, &options)?;
         let helper = spawn::is_helper(parent, child64, &options);

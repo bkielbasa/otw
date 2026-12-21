@@ -115,6 +115,19 @@ pub fn friendly_error(e: &Error) -> Message {
             "The installer couldn't start",
             "The downloaded installer could not be started. Select Retry to download it again.",
         ),
+        Error::OtherProcessor { made_for, on, .. }
+            if on == "arm64" && matches!(made_for.as_str(), "x86" | "x64") =>
+        {
+            msg(
+                "Not available on ARM64 yet",
+                "Its installer is made for x86 and x64 processors. Running it needs x86/x64 \
+                 support, which OTW on ARM64 doesn't have yet, so it was not started.",
+            )
+        }
+        Error::OtherProcessor { .. } => msg(
+            "Not made for this computer",
+            "Its installer is made for another kind of processor, so it was not started.",
+        ),
         Error::Unsupported(_) => msg(
             "Can't update this app automatically",
             "Its installer has to be clicked through by hand. Find the app on the \
@@ -145,6 +158,11 @@ pub fn no_choice_message(n: &NoChoice) -> Message {
         NoChoice::OnlyPackaged { .. } => msg(
             "Not available yet",
             "This app only comes as a Store package, which OTW can't install yet.",
+        ),
+        NoChoice::NeedsX86 { .. } => msg(
+            "Not available on ARM64 yet",
+            "This app is only made for x86 and x64 processors. Running it needs x86/x64 \
+             support, which OTW on ARM64 doesn't have yet.",
         ),
     }
 }

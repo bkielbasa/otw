@@ -596,6 +596,13 @@ pub fn launch_with(path: &str, name: &str, arguments: &str, token: Option<otw_vm
     let command_line = otw_vm::shell::launch::command_line(name, arguments);
     let name = String::from(name);
     log!("OTW kernel: asked to run {path}");
+    // A program made for another processor (an x64 one on ARM64, #1315):
+    // the shell says so, naming it, instead of starting it to fail.
+    if let Some((machine, cpu)) = otw_vm::win32::spawn::other_machine_at(path.as_bytes()) {
+        log!("OTW kernel: {}", otw_vm::win32::spawn::other_machine_error(path.as_bytes(), machine, cpu));
+        NOTICES.lock().unwrap().push(otw_vm::win32::spawn::other_machine_notice(&name, machine, cpu));
+        return;
+    }
     LAUNCHES.fetch_add(1, Ordering::AcqRel);
     // The user asked the shell for it: the shell has the foreground, and
     // the program it starts may take it (as Explorer's do).

@@ -471,7 +471,7 @@ mod tests {
             src,
             m,
             jobs,
-            &Preferences::default(),
+            &crate::select::x64_prefs(),
             dir,
             cancel,
             &mut |p| {
@@ -847,7 +847,7 @@ mod tests {
             &src,
             &mut m,
             &[job],
-            &Preferences::default(),
+            &crate::select::x64_prefs(),
             &dir.join("dl"),
             None,
             &mut |p| {

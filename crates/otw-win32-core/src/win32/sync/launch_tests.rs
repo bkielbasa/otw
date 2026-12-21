@@ -14,6 +14,14 @@ fn a_program_that_does_not_start_says_why() {
     assert_eq!(start_error_code("Access is denied."), 5);
     assert_eq!(start_error_code("memory allocation of 180000000 bytes failed"), 8);
     assert_eq!(start_error_code("invalid PE image: no PE signature"), 193);
+    // A program for another processor (#1315): ERROR_BAD_EXE_FORMAT from
+    // CreateProcess, ShellExecute's ERROR_BAD_FORMAT (11).
+    use crate::win32::spawn::{other_machine_error, Cpu};
+    for (machine, cpu) in [(0x8664, Cpu::Arm64), (0x14C, Cpu::Arm64), (0xAA64, Cpu::X64)] {
+        let code = start_error_code(&other_machine_error(b"C:\\Downloads\\setup.exe", machine, cpu));
+        assert_eq!(code, 193);
+        assert_eq!(crate::win32::security::elevation::shell_execute_result(Err(code)), (11, 193));
+    }
 }
 
 /// Firefox's 32-bit installer turns its file system redirector off and

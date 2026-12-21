@@ -37,6 +37,13 @@ pub enum Error {
     /// A file of the program being updated is in use (the program is
     /// running): nothing was changed.
     InUse(String),
+    /// A downloaded program is made for a processor OTW on this computer
+    /// cannot run (an x86 installer on ARM64, #1314); it was not started.
+    OtherProcessor {
+        program: String,
+        made_for: String,
+        on: String,
+    },
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -72,6 +79,22 @@ impl fmt::Display for Error {
             Error::Unsupported(e) => write!(f, "{e}"),
             Error::Untrusted(e) => write!(f, "{e}"),
             Error::InUse(e) => write!(f, "{e} is in use; close the program and try again"),
+            Error::OtherProcessor {
+                program,
+                made_for,
+                on,
+            } if on == "arm64" && matches!(made_for.as_str(), "x86" | "x64") => write!(
+                f,
+                "{program} is an {made_for} program: it needs x86/x64 support, which OTW on ARM64 does not have yet (#1314); it was not started"
+            ),
+            Error::OtherProcessor {
+                program,
+                made_for,
+                on,
+            } => write!(
+                f,
+                "{program} is made for {made_for} processors and cannot run on this {on} computer; it was not started"
+            ),
         }
     }
 }
@@ -107,6 +130,15 @@ impl Error {
             Error::Unsupported(s) => Error::Unsupported(s.clone()),
             Error::Untrusted(s) => Error::Untrusted(s.clone()),
             Error::InUse(s) => Error::InUse(s.clone()),
+            Error::OtherProcessor {
+                program,
+                made_for,
+                on,
+            } => Error::OtherProcessor {
+                program: program.clone(),
+                made_for: made_for.clone(),
+                on: on.clone(),
+            },
         }
     }
 }
