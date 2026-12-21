@@ -194,12 +194,41 @@ impl Metadata {
             None => self.info.attributes,
         }
     }
+    /// The file itself on its drive, whatever name reached it (not
+    /// `std`'s): its volume and number there (NTFS: the MFT record); None
+    /// where its drive does not tell files apart (FAT).
+    pub fn file(&self) -> Option<(u64, u64)> {
+        self.info.file
+    }
+    /// How many names (hard links) the file has (not `std`'s). An open
+    /// file's are looked up on its drive when asked for.
+    pub fn links(&self) -> u32 {
+        let links = match &self.times_of {
+            Some((path, _)) if self.info.file.is_some() => system().info(path).map_or(1, |i| i.links),
+            _ => self.info.links,
+        };
+        links.max(1)
+    }
+}
+
+/// The file at `path` itself (`Metadata::file`), without looking it up on
+/// a drive that does not tell files apart (not `std`'s).
+pub fn identity(path: impl AsRef<Path>) -> Option<(u64, u64)> {
+    let path = text(&path);
+    if !system().tells_files_apart(path) {
+        return None;
+    }
+    if let Some(file) = OPEN.get(path).and_then(|shared| shared.lock().unwrap_or_else(super::sync::PoisonError::into_inner).file) {
+        return Some(file);
+    }
+    system().info(path)?.file
 }
 
 pub fn metadata(path: impl AsRef<Path>) -> io::Result<Metadata> {
     let mut info = system().info(text(&path)).ok_or_else(not_found)?;
-    // A file open now is as long as its handles have made it.
-    if let Some(shared) = OPEN.get(text(&path)) {
+    // A file open now (by this name or another of its) is as long as its
+    // handles have made it.
+    if let Some(shared) = OPEN.get_file(text(&path), info.file) {
         info.size = shared.lock().unwrap_or_else(super::sync::PoisonError::into_inner).data.len() as u64;
     }
     Ok(Metadata { info, times_of: None })
@@ -325,7 +354,12 @@ struct OpenFile {
 
 fn flush_contents(contents: &mut super::super::open_files::Contents) -> io::Result<()> {
     if contents.dirty && !contents.deleted {
-        write(contents.path.as_str(), &contents.data)?;
+        // (Counted as a write of the file itself too: an open of another
+        // of its names reading it meanwhile reads it again.)
+        let file = contents.file.map(super::super::open_files::file_key);
+        let path = contents.path.as_str();
+        let keys: Vec<&str> = core::iter::once(path).chain(file.as_deref()).collect();
+        OPEN.writing(&keys, || system().write_file(path, &contents.data)).then_some(()).ok_or_else(failed)?;
     }
     contents.dirty = false;
     Ok(())
@@ -361,9 +395,9 @@ impl File {
     /// yet written back.
     pub fn metadata(&self) -> io::Result<Metadata> {
         let file = self.0.lock().unwrap_or_else(super::sync::PoisonError::into_inner);
-        let (size, dirty) = {
+        let (size, dirty, identity) = {
             let contents = file.contents();
-            (contents.data.len() as u64, contents.dirty)
+            (contents.data.len() as u64, contents.dirty, contents.file)
         };
         Ok(Metadata {
             info: super::FileInfo {
@@ -371,6 +405,8 @@ impl File {
                 directory: file.directory,
                 size,
                 written: crate::filetime::from_unix_us(system().unix_time_us()),
+                file: identity,
+                links: 1,
                 ..super::FileInfo::default()
             },
             times_of: Some((file.path.as_str().into(), dirty)),
@@ -549,7 +585,8 @@ impl OpenOptions {
         let writable = self.write || self.append;
         // A directory opens (to ask about it, as Windows programs do), but
         // has nothing to read or write.
-        if OPEN.get(path.as_str()).is_none() && system().info(path.as_str()).is_some_and(|i| i.directory) {
+        let info = if OPEN.get(path.as_str()).is_none() { system().info(path.as_str()) } else { None };
+        if info.as_ref().is_some_and(|i| i.directory) {
             if self.create_new {
                 return Err(Error::from(ErrorKind::AlreadyExists));
             }
@@ -557,8 +594,10 @@ impl OpenOptions {
             return Ok(File(super::sync::Mutex::new(OpenFile { path, contents, position: 0, writable: false, append: false, directory: true })));
         }
         let mut found = true;
+        // Another name of the file (a hard link) open now: its copy.
+        let identity = info.and_then(|i| i.file);
         let contents = OPEN
-            .open(path.as_str(), || {
+            .open(path.as_str(), identity, || {
                 found = true;
                 system().read_file(path.as_str()).or_else(|| {
                     found = false;

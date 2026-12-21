@@ -838,6 +838,24 @@ fn hard_links_dos_names_and_posix_names() {
     assert_eq!(fs2.read_file("/Docs/longdo~1.txt").unwrap(), b"shared");
     assert_eq!(fs2.entry("/Docs/LONGDO~1.TXT").unwrap().name, "Long document name.txt");
     assert_eq!(fs2.read_file("/link.txt").unwrap(), b"shared");
+    // To the kernel both names are one file (its MFT record) with two
+    // names, so its open files, shares and locks meet across them (#1183);
+    // another file is another.
+    {
+        use crate::filesystem::FileSystem;
+        fs.write_file("/other.txt", b"other").unwrap();
+        let (long, link, other) = (
+            FileSystem::info(&fs, "/Docs/Long document name.txt").unwrap(),
+            FileSystem::info(&fs, "/LINK.TXT").unwrap(),
+            FileSystem::info(&fs, "/other.txt").unwrap(),
+        );
+        assert_eq!(long.file, Some(inode.number));
+        assert_eq!((link.file, link.links), (long.file, 2));
+        assert_eq!(FileSystem::list(&fs, "/Docs").unwrap()[0].file, long.file);
+        assert!(other.file.is_some() && other.file != long.file);
+        assert_eq!(other.links, 1);
+        fs.remove("/other.txt").unwrap();
+    }
     // Removing one link keeps the other (and the data).
     fs.remove("/Docs/LONGDO~1.TXT").unwrap();
     let fs2 = reopen(&volume);

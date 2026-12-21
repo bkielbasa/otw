@@ -86,15 +86,20 @@ const KEY: char = '\0';
 /// The file itself, whatever name reaches it: its volume and its number
 /// there (the host's device and inode). Every hard link of a file, and
 /// every path to it through a symbolic link, has the same; a file made
-/// anew under an old name has another. None where files are not told
-/// apart so (the bare-metal kernel, whose open files are kept by path).
+/// anew under an old name has another. On the bare-metal kernel: the
+/// drive and the file's number there (NTFS: the MFT record, #1183). None
+/// where files are not told apart so (FAT, whose files have one name).
 pub fn identity(metadata: &std::fs::Metadata) -> Option<(u64, u64)> {
     #[cfg(all(feature = "std", unix))]
     {
         use std::os::unix::fs::MetadataExt;
         Some((metadata.dev(), metadata.ino()))
     }
-    #[cfg(not(all(feature = "std", unix)))]
+    #[cfg(not(feature = "std"))]
+    {
+        metadata.file()
+    }
+    #[cfg(all(feature = "std", not(unix)))]
     {
         let _ = metadata;
         None
@@ -107,10 +112,23 @@ pub fn links(metadata: &std::fs::Metadata) -> u32 {
     {
         std::os::unix::fs::MetadataExt::nlink(metadata).try_into().unwrap_or(u32::MAX)
     }
-    #[cfg(not(all(feature = "std", unix)))]
+    #[cfg(not(feature = "std"))]
+    {
+        metadata.links()
+    }
+    #[cfg(all(feature = "std", not(unix)))]
     {
         let _ = metadata;
         1
+    }
+}
+
+/// A file's key ([`key`]) from what tells it ([`identity`]), else from
+/// its path.
+fn key_of(path: &str, identity: Option<(u64, u64)>) -> String {
+    match identity {
+        Some((volume, file)) => format!("{KEY}#{volume:x}:{file:x}"),
+        None => path_key(path),
     }
 }
 
@@ -124,13 +142,14 @@ pub fn key(path: &str) -> String {
     if path.starts_with(KEY) {
         return path.to_owned();
     }
-    // (Not asked of a host that never says: the bare-metal kernel would
-    // walk the folders for nothing at every open.)
-    let told = cfg!(all(feature = "std", unix)).then(|| std::fs::metadata(path).ok()).flatten();
-    match told.as_ref().and_then(identity) {
-        Some((volume, file)) => format!("{KEY}#{volume:x}:{file:x}"),
-        None => path_key(path),
-    }
+    // (Not asked of a host that never says. The bare-metal kernel asks
+    // only a drive that tells files apart, an open file first: FAT's
+    // folders would be walked for nothing at every open.)
+    #[cfg(feature = "std")]
+    let told = cfg!(unix).then(|| std::fs::metadata(path).ok()).flatten().as_ref().and_then(identity);
+    #[cfg(not(feature = "std"))]
+    let told = std::fs::identity(path);
+    key_of(path, told)
 }
 
 /// The key of a file by its name alone: the path, with `/` for `\\`, in
@@ -168,6 +187,14 @@ impl File {
         };
         Self { key, name }
     }
+
+    /// The file `identity` tells (None: its path) reached by `path`, one
+    /// of its names: what `of` finds on the bare-metal kernel, where a
+    /// path is no symbolic link.
+    #[cfg(test)]
+    fn told(path: &str, identity: Option<(u64, u64)>) -> Self {
+        Self { key: key_of(path, identity), name: path_key(path) }
+    }
 }
 
 /// Whether an open that `uses` the file and lets others do `share` and
@@ -199,7 +226,14 @@ impl Shares {
         if uses == 0 {
             return Ok(());
         }
-        let file = File::of(path);
+        // (The file is not asked about when nothing is in its way.)
+        self.check_file(&File::of(path), uses, share, except)
+    }
+
+    fn check_file(&self, file: &File, uses: u32, share: u32, except: Option<Owner>) -> Result<(), u32> {
+        if uses == 0 {
+            return Ok(());
+        }
         let Some(opens) = self.files.get(&file.key) else { return Ok(()) };
         let conflict = opens.iter().filter(|open| Some(open.owner) != except && open.uses != 0).any(|open| conflict(open, &file.name, uses, share));
         if conflict {
@@ -215,9 +249,12 @@ impl Shares {
         self.check(path, uses, share)?;
         // (Asked again: a file made by this open is there now, and is
         // kept as itself.)
-        let file = File::of(path);
-        self.files.entry(file.key).or_default().push(Open { owner, name: file.name, uses, share });
+        self.note(File::of(path), owner, uses, share);
         Ok(())
+    }
+
+    fn note(&mut self, file: File, owner: Owner, uses: u32, share: u32) {
+        self.files.entry(file.key).or_default().push(Open { owner, name: file.name, uses, share });
     }
 
     /// `owner`'s handle was duplicated as `copy` (the same open file: it
@@ -394,5 +431,36 @@ mod tests {
         assert_eq!(s.open("f", (3, 1), uses(READ), ALL), Err(ERROR_SHARING_VIOLATION), "the copy still has it open");
         s.release(2, None);
         assert_eq!(s.open("f", (3, 1), uses(READ), ALL), Ok(()));
+    }
+
+    #[test]
+    fn hard_links_on_a_drive_that_tells_files_apart_meet_in_shares_and_locks() {
+        // #1183: on the bare-metal kernel an NTFS file is told by its
+        // drive and MFT record (`std::fs::identity`). Its two names are
+        // one file to share modes and byte-range locks, as on Windows
+        // (share1127.c, lock1110.c); deleting stays a matter of one name.
+        let file = |path: &str, record| File::told(path, Some((u64::from(b'D'), record)));
+        let (data, link, plain) = (file("/D/data.db", 40), file("/D/Link.db", 40), file("/D/plain.db", 41));
+        assert_eq!(data.key, link.key);
+        assert_ne!(data.name, link.name);
+        assert_ne!(data.key, plain.key);
+        // A drive that does not tell files apart (FAT): its path.
+        assert_eq!(File::told("/C/data.db", None).key, path_key("/C/data.db"));
+
+        let mut s = Shares::new();
+        s.note(data.clone(), (1, 0x10), uses(READ | WRITE), FILE_SHARE_READ);
+        assert_eq!(s.check_file(&link, uses(WRITE), ALL, None), Err(ERROR_SHARING_VIOLATION), "the first does not let the file be written, by any name");
+        assert_eq!(s.check_file(&link, uses(READ), FILE_SHARE_READ, None), Err(ERROR_SHARING_VIOLATION), "the first writes it");
+        assert_eq!(s.check_file(&link, uses(READ), RW, None), Ok(()));
+        assert_eq!(s.check_file(&link, uses(DELETE), ALL, None), Ok(()), "deleting the other name");
+        assert_eq!(s.check_file(&data, uses(DELETE), ALL, None), Err(ERROR_SHARING_VIOLATION));
+        assert_eq!(s.check_file(&plain, uses(READ | WRITE), 0, None), Ok(()), "another file");
+
+        // Locks are kept by the same key: one name's lock is in the way
+        // of the other's.
+        let mut locks = crate::win32::locks::FileLocks::new();
+        assert_eq!(locks.lock(&data.key, (1, 0x10), 0, 10, true), Ok(()));
+        assert_eq!(locks.lock(&link.key, (2, 0x20), 5, 1, false), Err(crate::win32::locks::ERROR_LOCK_VIOLATION));
+        assert_eq!(locks.lock(&plain.key, (2, 0x24), 5, 1, true), Ok(()));
     }
 }

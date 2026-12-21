@@ -36,6 +36,13 @@ pub struct FileInfo {
     /// FILE_ATTRIBUTE_* flags the drive keeps for it (FAT's attribute
     /// byte, NTFS's): read-only, hidden, system, archive; 0: none.
     pub attributes: u32,
+    /// The file itself, whatever name reaches it: its volume and its
+    /// number there (NTFS: the drive letter and the MFT record), the same
+    /// for every hard link of it (#1183). None where a file has one name
+    /// (FAT: its path tells it).
+    pub file: Option<(u64, u64)>,
+    /// How many names (hard links) it has (0: not kept, one).
+    pub links: u32,
 }
 
 /// What the kernel provides. Paths are `/`-separated and absolute.
@@ -85,6 +92,12 @@ pub trait System: Send + Sync {
     fn read_file(&self, path: &str) -> Option<Vec<u8>>;
     fn write_file(&self, path: &str, data: &[u8]) -> bool;
     fn info(&self, path: &str) -> Option<FileInfo>;
+    /// Whether the drive of `path` tells its files apart from their names
+    /// (`FileInfo::file`: it has hard links); else a file is its path, and
+    /// is not looked up to be told.
+    fn tells_files_apart(&self, _path: &str) -> bool {
+        false
+    }
     fn list(&self, path: &str) -> Option<Vec<FileInfo>>;
     /// The names of `components` below the directory `directory` as its
     /// drive spells them (any case, or an 8.3 alias, names an entry), as

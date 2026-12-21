@@ -117,11 +117,20 @@ fn split_other(path: &str) -> Option<(u8, String)> {
     Some((letter, parts.join("/")))
 }
 
+/// The letter of the other drive `path` is on (0: none).
+fn letter(path: &str) -> u8 {
+    split_other(path).map_or(0, |(letter, _)| letter)
+}
+
 /// An entry of another drive as the library sees it: its times FILETIMEs
 /// as exact as its file system keeps them (NTFS: 100 ns, #778); a write
-/// time not known is `boot` (a FILETIME).
-fn file_info(entry: FsEntry, boot: u64) -> FileInfo {
+/// time not known is `boot` (a FILETIME). The file itself (`FileInfo::file`)
+/// is the drive's letter and the file's number on it (NTFS: the MFT
+/// record, #1183).
+fn file_info(entry: FsEntry, boot: u64, letter: u8) -> FileInfo {
     FileInfo {
+        file: entry.file.map(|file| (u64::from(letter), file)),
+        links: entry.links,
         name: entry.name,
         directory: entry.directory,
         size: entry.size,
@@ -145,6 +154,8 @@ fn fat_info(entry: Fat32Entry, boot: u64) -> FileInfo {
         attributes: u32::from(entry.attributes & otw_vm::fat32::KEPT_ATTRIBUTES),
         name: entry.name,
         short_name: entry.short_name,
+        file: None,
+        links: 1,
     }
 }
 
@@ -406,7 +417,7 @@ impl System for Kernel {
 
     fn info(&self, path: &str) -> Option<FileInfo> {
         if let Some((fs, rest)) = self.other(path) {
-            return fs.info(&rest).ok().map(|e| file_info(e, self.boot_filetime()));
+            return fs.info(&rest).ok().map(|e| file_info(e, self.boot_filetime(), letter(path)));
         }
         let path = on_drive(path)?;
         if let Some(entry) = self.files.lock().get(&key(&path)) {
@@ -424,9 +435,15 @@ impl System for Kernel {
         self.volume_info(&path)
     }
 
+    /// Another drive whose file system has hard links (NTFS); drive C:
+    /// (FAT32) has none.
+    fn tells_files_apart(&self, path: &str) -> bool {
+        self.other(path).is_some_and(|(fs, _)| fs.hard_links())
+    }
+
     fn list(&self, path: &str) -> Option<Vec<FileInfo>> {
         if let Some((fs, rest)) = self.other(path) {
-            return fs.list(&rest).ok().map(|entries| entries.into_iter().map(|e| file_info(e, self.boot_filetime())).collect());
+            return fs.list(&rest).ok().map(|entries| entries.into_iter().map(|e| file_info(e, self.boot_filetime(), letter(path))).collect());
         }
         let path = on_drive(path)?;
         let k = key(&path);

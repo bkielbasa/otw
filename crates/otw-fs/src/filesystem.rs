@@ -161,6 +161,12 @@ pub struct FsEntry {
     /// attribute byte, NTFS's $STANDARD_INFORMATION): read-only, hidden,
     /// system, archive; 0: none kept.
     pub attributes: u32,
+    /// The file itself on its volume, whatever name reached it: NTFS's
+    /// MFT record, the same for every hard link of a file (#1183). None
+    /// where a file has one name only (FAT: its path tells it).
+    pub file: Option<u64>,
+    /// How many names (hard links) the file has (0: not kept, one).
+    pub links: u32,
 }
 
 /// What went wrong, as far as a program can tell.
@@ -240,6 +246,11 @@ pub trait FileSystem: Send + Sync {
     fn kind(&self) -> &'static str;
     fn label(&self) -> String;
     fn writable(&self) -> bool;
+    /// Whether a file may have several names (hard links), told apart by
+    /// `FsEntry::file`; else a file is its path.
+    fn hard_links(&self) -> bool {
+        false
+    }
     /// Why it is read-only, when it is.
     fn read_only_reason(&self) -> Option<String> {
         None
@@ -341,6 +352,8 @@ fn fat32_entry(e: crate::fat32::Fat32Entry) -> FsEntry {
         name: e.name,
         short_name: e.short_name,
         attributes: u32::from(e.attributes & crate::fat32::KEPT_ATTRIBUTES),
+        file: None,
+        links: 1,
     }
 }
 
@@ -354,6 +367,8 @@ fn ntfs_entry(e: crate::ntfs::NtfsEntry) -> FsEntry {
         attributes: e.attributes & crate::ntfs::SETTABLE_ATTRIBUTES,
         name: e.name,
         short_name: e.short_name,
+        file: Some(e.record),
+        links: u32::from(e.links).max(1),
     }
 }
 
@@ -368,6 +383,10 @@ impl FileSystem for NtfsFileSystem {
 
     fn writable(&self) -> bool {
         NtfsFileSystem::writable(self)
+    }
+
+    fn hard_links(&self) -> bool {
+        true
     }
 
     fn read_only_reason(&self) -> Option<String> {
@@ -539,6 +558,7 @@ mod tests {
         let fs = mount(Arc::new(MemoryVolume::new(ntfs))).unwrap();
         assert_eq!(fs.kind(), "NTFS");
         assert_eq!(fs.label(), "OTW NTFS");
+        assert!(fs.hard_links());
         check(fs.as_ref());
         assert!(mount(Arc::new(MemoryVolume::new(vec![0u8; 4096]))).is_err());
     }

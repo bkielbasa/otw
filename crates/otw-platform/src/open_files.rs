@@ -13,6 +13,12 @@
 //! and a file renamed or deleted while open takes its copy along or drops
 //! it.
 //!
+//! A file with several names (an NTFS hard link) is one file: opened by
+//! any of them it is the same copy, found by the file's identity on its
+//! drive (volume, MFT record), and written back through one name (#1183).
+//! Two copies would each be written back whole, the later one losing what
+//! the other's handles wrote.
+//!
 //! Built in both builds (with `std` only for its tests).
 
 #[allow(unused_imports)]
@@ -26,8 +32,13 @@ use std::sync::{Arc, Mutex, Weak};
 /// One open file's contents, shared by its handles.
 #[derive(Debug, Default)]
 pub struct Contents {
-    /// Where the contents are written back.
+    /// Where the contents are written back (the name they were first
+    /// opened by, while it is there).
     pub path: String,
+    /// The file itself on its drive, whatever name reaches it: its volume
+    /// and its number there (NTFS: the MFT record). None where a file has
+    /// one name (FAT), or one made by this open.
+    pub file: Option<(u64, u64)>,
     pub data: Vec<u8>,
     /// Changed since last written back.
     pub dirty: bool,
@@ -58,7 +69,8 @@ pub type Shared = Arc<Mutex<Contents>>;
 /// How many groups of paths `OpenFiles` counts writes in.
 const WRITE_GROUPS: usize = 64;
 
-/// The files open now, by path in lower case.
+/// The files open now, by path in lower case, and by the file itself
+/// ([`file_key`]) for one its drive tells apart.
 #[derive(Debug)]
 pub struct OpenFiles {
     open: Mutex<BTreeMap<String, Weak<Mutex<Contents>>>>,
@@ -80,6 +92,54 @@ fn key(path: &str) -> String {
     path.replace('\\', "/").to_lowercase()
 }
 
+/// What a file is kept under beside its names: its identity on its drive
+/// (`Contents::file`). No path starts with `\0`.
+pub fn file_key((volume, file): (u64, u64)) -> String {
+    format!("\0#{volume:x}:{file:x}")
+}
+
+type Map = BTreeMap<String, Weak<Mutex<Contents>>>;
+
+fn lock(shared: &Shared) -> std::sync::MutexGuard<'_, Contents> {
+    shared.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// The open file `key` names, else the one that is the file `id` (opened
+/// by another of its names), then known by this name too if `name`.
+fn find(map: &mut Map, key: &str, id: Option<&str>, name: bool) -> Option<Shared> {
+    if let Some(shared) = map.get(key).and_then(Weak::upgrade) {
+        return Some(shared);
+    }
+    let shared = map.get(id?).and_then(Weak::upgrade)?;
+    if name {
+        map.insert(key.into(), Arc::downgrade(&shared));
+    }
+    Some(shared)
+}
+
+/// The name `key` is gone (deleted, or replaced by a rename): its file's
+/// copy is no longer found by it. If its copy was written back through
+/// it, another name the file is open by takes that over; with none, the
+/// copy is deleted (never written back) and the file no longer found.
+fn forget(map: &mut Map, key: &str) {
+    let Some(weak) = map.remove(key) else { return };
+    let Some(shared) = weak.upgrade() else { return };
+    let mut contents = lock(&shared);
+    if self::key(&contents.path) != key {
+        // Another of the file's names went.
+        return;
+    }
+    match map.iter().find(|(name, other)| !name.starts_with('\0') && Weak::ptr_eq(other, &weak)) {
+        Some((name, _)) => contents.path = name.clone(),
+        None => {
+            contents.deleted = true;
+            if let Some(file) = contents.file {
+                map.remove(&file_key(file));
+            }
+        }
+    }
+}
+
 /// The group of paths `key` counts its writes in.
 fn group(key: &str) -> usize {
     let hash = key.bytes().fold(0xcbf2_9ce4_8422_2325u64, |hash, byte| (hash ^ u64::from(byte)).wrapping_mul(0x100_0000_01b3));
@@ -95,25 +155,39 @@ impl OpenFiles {
         }
     }
 
-    fn map(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, Weak<Mutex<Contents>>>> {
+    fn map(&self) -> std::sync::MutexGuard<'_, Map> {
         self.open.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    /// Writes to `key`'s group begun so far, if none is under way now.
-    fn quiet(&self, key: &str) -> Option<u64> {
-        let group = group(key);
-        let ended = self.ended[group].load(std::sync::atomic::Ordering::SeqCst);
-        let begun = self.begun[group].load(std::sync::atomic::Ordering::SeqCst);
-        (begun == ended).then_some(begun)
+    /// Writes to the groups of `keys` begun so far, if none is under way
+    /// now.
+    fn quiet(&self, keys: &[&str]) -> Option<u64> {
+        let mut begun = 0u64;
+        for key in keys {
+            let group = group(key);
+            let ended = self.ended[group].load(std::sync::atomic::Ordering::SeqCst);
+            let started = self.begun[group].load(std::sync::atomic::Ordering::SeqCst);
+            if started != ended {
+                return None;
+            }
+            begun = begun.wrapping_add(started);
+        }
+        Some(begun)
     }
 
-    fn begun(&self, key: &str) -> u64 {
-        self.begun[group(key)].load(std::sync::atomic::Ordering::SeqCst)
+    fn begun(&self, keys: &[&str]) -> u64 {
+        keys.iter().fold(0u64, |begun, key| begun.wrapping_add(self.begun[group(key)].load(std::sync::atomic::Ordering::SeqCst)))
     }
 
     /// The contents of `path` if a handle has it open.
     pub fn get(&self, path: &str) -> Option<Shared> {
         self.map().get(&key(path)).and_then(Weak::upgrade)
+    }
+
+    /// The contents of the file at `path` if a handle has it open, by this
+    /// name or, the file being `file` (`Contents::file`), by another.
+    pub fn get_file(&self, path: &str, file: Option<(u64, u64)>) -> Option<Shared> {
+        find(&mut self.map(), &key(path), file.map(file_key).as_deref(), false)
     }
 
     /// The contents of `path` for a new handle: those of the handles that
@@ -126,36 +200,45 @@ impl OpenFiles {
     /// locks). If another handle opened the file meanwhile, its contents
     /// win (they may have been written to already); if the file was
     /// written meanwhile (`writing`), it is read again.
-    pub fn open(&self, path: &str, mut load: impl FnMut() -> Option<Vec<u8>>) -> Option<Shared> {
+    ///
+    /// `file`: the file itself on its drive (`Contents::file`), when it
+    /// is there and its drive tells files apart: opened by another of its
+    /// names (a hard link), it is the copy that name has open.
+    pub fn open(&self, path: &str, file: Option<(u64, u64)>, mut load: impl FnMut() -> Option<Vec<u8>>) -> Option<Shared> {
         let key = key(path);
-        let publish = |map: &mut BTreeMap<String, Weak<Mutex<Contents>>>, data: Vec<u8>| {
-            let shared = Arc::new(Mutex::new(Contents { path: path.into(), data, dirty: false, deleted: false }));
+        let id = file.map(file_key);
+        let keys: Vec<&str> = core::iter::once(key.as_str()).chain(id.as_deref()).collect();
+        let publish = |map: &mut Map, data: Vec<u8>| {
+            let shared = Arc::new(Mutex::new(Contents { path: path.into(), file, data, dirty: false, deleted: false }));
             map.retain(|_, weak| weak.strong_count() > 0);
             map.insert(key.clone(), Arc::downgrade(&shared));
+            if let Some(id) = &id {
+                map.insert(id.clone(), Arc::downgrade(&shared));
+            }
             shared
         };
         for _ in 0..3 {
-            if let Some(shared) = self.get(path) {
+            if let Some(shared) = find(&mut self.map(), &key, id.as_deref(), true) {
                 return Some(shared);
             }
-            let Some(before) = self.quiet(&key) else {
+            let Some(before) = self.quiet(&keys) else {
                 // Being written now.
                 std::thread::yield_now();
                 continue;
             };
             let data = load();
             let mut map = self.map();
-            if let Some(shared) = map.get(&key).and_then(Weak::upgrade) {
+            if let Some(shared) = find(&mut map, &key, id.as_deref(), true) {
                 return Some(shared);
             }
-            if self.begun(&key) == before {
+            if self.begun(&keys) == before {
                 return data.map(|data| publish(&mut map, data));
             }
         }
         // Written again and again: read with the list locked (no other
         // open of it can come in between).
         let mut map = self.map();
-        if let Some(shared) = map.get(&key).and_then(Weak::upgrade) {
+        if let Some(shared) = find(&mut map, &key, id.as_deref(), true) {
             return Some(shared);
         }
         load().map(|data| publish(&mut map, data))
@@ -179,27 +262,39 @@ impl OpenFiles {
     }
 
     /// `from` was renamed `to`: its open handles now write to `to`, and an
-    /// open file that was at `to` (replaced) is gone.
+    /// open file that was at `to` (replaced) is gone, unless it was the
+    /// same file by another name.
     pub fn rename(&self, from: &str, to: &str) {
+        let (from_key, to_key) = (key(from), key(to));
         let mut map = self.map();
-        if let Some(replaced) = map.remove(&key(to)).and_then(|w| w.upgrade()) {
-            replaced.lock().unwrap_or_else(std::sync::PoisonError::into_inner).deleted = true;
-        }
-        if let Some(weak) = map.remove(&key(from)) {
-            if let Some(shared) = weak.upgrade() {
-                shared.lock().unwrap_or_else(std::sync::PoisonError::into_inner).path = to.into();
+        let moving = if from_key == to_key { map.get(&from_key).cloned() } else { map.remove(&from_key) };
+        if from_key != to_key {
+            match (&moving, map.get(&to_key)) {
+                (Some(moving), Some(there)) if Weak::ptr_eq(moving, there) => {
+                    map.remove(&to_key);
+                }
+                _ => forget(&mut map, &to_key),
             }
-            map.insert(key(to), weak);
+        }
+        if let Some(weak) = moving {
+            if let Some(shared) = weak.upgrade() {
+                let mut contents = lock(&shared);
+                // (Written back through another of its names: that name
+                // stays.)
+                if [&from_key, &to_key].contains(&&key(&contents.path)) {
+                    contents.path = to.into();
+                }
+            }
+            map.insert(to_key, weak);
         }
     }
 
     /// `path` was deleted: its open handles keep their contents (as on
     /// Windows and Linux) but no longer write them back, and opening the
-    /// path again finds a new file.
+    /// path again finds a new file. (One of a file's names: its other
+    /// names the file is open by keep it.)
     pub fn remove(&self, path: &str) {
-        if let Some(shared) = self.map().remove(&key(path)).and_then(|w| w.upgrade()) {
-            shared.lock().unwrap_or_else(std::sync::PoisonError::into_inner).deleted = true;
-        }
+        forget(&mut self.map(), &key(path));
     }
 }
 
@@ -235,10 +330,10 @@ mod tests {
         // SQLite's second connection reads what the first wrote, before
         // either closes the file.
         let files = OpenFiles::new();
-        let writer = files.open("/C/Profile/places.sqlite", || Some(Vec::new())).unwrap();
+        let writer = files.open("/C/Profile/places.sqlite", None, || Some(Vec::new())).unwrap();
         lock(&writer).data.extend_from_slice(b"SQLite format 3\0");
         lock(&writer).dirty = true;
-        let reader = files.open("/C/PROFILE/Places.sqlite", || panic!("read from the disk again")).unwrap();
+        let reader = files.open("/C/PROFILE/Places.sqlite", None, || panic!("read from the disk again")).unwrap();
         assert_eq!(&lock(&reader).data[..6], b"SQLite");
         assert!(Arc::ptr_eq(&writer, &reader));
     }
@@ -246,10 +341,10 @@ mod tests {
     #[test]
     fn a_file_closed_by_every_handle_is_read_again() {
         let files = OpenFiles::new();
-        drop(files.open("/C/a.txt", || Some(b"old".to_vec())).unwrap());
-        let again = files.open("/C/a.txt", || Some(b"new".to_vec())).unwrap();
+        drop(files.open("/C/a.txt", None, || Some(b"old".to_vec())).unwrap());
+        let again = files.open("/C/a.txt", None, || Some(b"new".to_vec())).unwrap();
         assert_eq!(lock(&again).data, b"new");
-        assert!(files.open("/C/missing.txt", || None).is_none());
+        assert!(files.open("/C/missing.txt", None, || None).is_none());
     }
 
     #[test]
@@ -259,12 +354,12 @@ mod tests {
         // it (#89). Here the read itself asks, which would wait for good
         // with the list locked.
         let files = Arc::new(OpenFiles::new());
-        let other = files.open("/C/open.txt", || Some(b"open".to_vec())).unwrap();
+        let other = files.open("/C/open.txt", None, || Some(b"open".to_vec())).unwrap();
         let (done_tx, done_rx) = std::sync::mpsc::channel();
         {
             let files = files.clone();
             std::thread::spawn(move || {
-                let big = files.open("/C/big.bin", || {
+                let big = files.open("/C/big.bin", None, || {
                     assert!(files.get("/C/open.txt").is_some());
                     Some(vec![7; 1000])
                 });
@@ -284,8 +379,8 @@ mod tests {
         let files = OpenFiles::new();
         let mut inner = None;
         let outer = files
-            .open("/C/places.sqlite", || {
-                inner = files.open("/C/places.sqlite", || Some(b"first".to_vec()));
+            .open("/C/places.sqlite", None, || {
+                inner = files.open("/C/places.sqlite", None, || Some(b"first".to_vec()));
                 lock(inner.as_ref().unwrap()).data.push(b'!');
                 Some(b"second".to_vec())
             })
@@ -302,7 +397,7 @@ mod tests {
         let mut reads = 0;
         let mut disk = b"old".to_vec();
         let opened = files
-            .open("/C/prefs.js", || {
+            .open("/C/prefs.js", None, || {
                 reads += 1;
                 let read = disk.clone();
                 if reads == 1 {
@@ -318,7 +413,7 @@ mod tests {
         drop(opened);
         let mut reads = 0;
         let other = (0..).map(|n| format!("/C/other{n}.txt")).find(|p| group(&key(p)) != group(&key("/C/prefs.js"))).unwrap();
-        files.open("/C/prefs.js", || {
+        files.open("/C/prefs.js", None, || {
             reads += 1;
             files.writing(&[other.as_str()], || ());
             Some(Vec::new())
@@ -329,8 +424,8 @@ mod tests {
     #[test]
     fn rename_and_delete_follow_open_files() {
         let files = OpenFiles::new();
-        let temp = files.open("/C/data.safe.tmp", || Some(b"new".to_vec())).unwrap();
-        let old = files.open("/C/data.safe.bin", || Some(b"old".to_vec())).unwrap();
+        let temp = files.open("/C/data.safe.tmp", None, || Some(b"new".to_vec())).unwrap();
+        let old = files.open("/C/data.safe.bin", None, || Some(b"old".to_vec())).unwrap();
         files.rename("/C/data.safe.tmp", "/C/data.safe.bin");
         assert_eq!(lock(&temp).path, "/C/data.safe.bin");
         assert!(lock(&old).deleted, "the file replaced is not written back");
@@ -339,5 +434,94 @@ mod tests {
         files.remove("/C/data.safe.bin");
         assert!(lock(&temp).deleted);
         assert!(files.get("/C/data.safe.bin").is_none());
+    }
+
+    /// A drive with hard links: names to MFT records, records to data.
+    struct Drive {
+        names: std::collections::BTreeMap<&'static str, u64>,
+        records: std::collections::BTreeMap<u64, Vec<u8>>,
+    }
+
+    impl Drive {
+        fn new() -> Self {
+            let names = [("/d/data.db", 40), ("/d/link.db", 40), ("/d/plain.db", 41)].into_iter().collect();
+            let records = [(40, b"one file".to_vec()), (41, b"plain".to_vec())].into_iter().collect();
+            Self { names, records }
+        }
+        fn file(&self, path: &str) -> Option<(u64, u64)> {
+            self.names.get(key(path).as_str()).map(|&record| (u64::from(b'D'), record))
+        }
+        fn read(&self, path: &str) -> Option<Vec<u8>> {
+            self.records.get(&self.file(path)?.1).cloned()
+        }
+        /// A handle's close: what it changed written back whole, through
+        /// the name its copy is written back by.
+        fn close(&mut self, shared: Shared) {
+            let mut contents = lock(&shared);
+            if contents.dirty && !contents.deleted {
+                let record = self.names[key(&contents.path).as_str()];
+                self.records.insert(record, contents.data.clone());
+            }
+            contents.dirty = false;
+        }
+    }
+
+    fn open(files: &OpenFiles, drive: &Drive, path: &str) -> Shared {
+        files.open(path, drive.file(path), || drive.read(path)).unwrap()
+    }
+
+    #[test]
+    fn hard_links_of_one_file_open_at_once_are_one_copy() {
+        // #1183: two names of one NTFS file (its MFT record) opened at
+        // once. Two copies would each be written back whole, the later
+        // close losing the other's writes; one copy keeps both.
+        let (files, mut drive) = (OpenFiles::new(), Drive::new());
+        let first = open(&files, &drive, "/D/data.db");
+        let second = files.open("/D/LINK.db", drive.file("/D/link.db"), || panic!("read from the disk again")).unwrap();
+        assert!(Arc::ptr_eq(&first, &second));
+        lock(&first).write_at(0, b"ONE", false);
+        lock(&second).write_at(4, b"FILE", false);
+        assert_eq!(lock(&first).data, b"ONE FILE");
+        // Now known by both names.
+        assert!(Arc::ptr_eq(&files.get("/d/link.db").unwrap(), &first));
+        assert_eq!(lock(&first).path, "/D/data.db");
+        drive.close(first);
+        drive.close(second);
+        assert_eq!(drive.read("/D/data.db").unwrap(), b"ONE FILE");
+        assert_eq!(drive.read("/D/link.db").unwrap(), b"ONE FILE");
+        // Another file, and a file its drive does not tell apart, are
+        // copies of their own.
+        let (link, plain) = (open(&files, &drive, "/D/link.db"), open(&files, &drive, "/D/plain.db"));
+        let fat = files.open("/C/data.db", None, || Some(b"fat".to_vec())).unwrap();
+        assert!(!Arc::ptr_eq(&link, &plain) && !Arc::ptr_eq(&link, &fat));
+        assert_eq!(lock(&plain).data, b"plain");
+        // Asked about by a name not open, through the file itself.
+        assert!(Arc::ptr_eq(&files.get_file("/D/data.db", drive.file("/D/data.db")).unwrap(), &link));
+        assert!(files.get("/D/data.db").is_none(), "only asked, not opened by it");
+    }
+
+    #[test]
+    fn one_name_of_a_file_open_by_two_renamed_or_deleted() {
+        let (files, drive) = (OpenFiles::new(), Drive::new());
+        let shared = open(&files, &drive, "/D/data.db");
+        open(&files, &drive, "/D/link.db");
+        // The other name renamed: written back through the first still.
+        files.rename("/D/link.db", "/D/moved.db");
+        assert_eq!(lock(&shared).path, "/D/data.db");
+        // Renamed over another of its names: the same file, not replaced.
+        files.rename("/D/moved.db", "/D/data.db");
+        assert!(!lock(&shared).deleted);
+        assert!(Arc::ptr_eq(&files.get("/D/data.db").unwrap(), &shared));
+        open(&files, &drive, "/D/link.db");
+        // The name it is written back by deleted: the other takes over.
+        files.remove("/D/data.db");
+        assert!(!lock(&shared).deleted);
+        assert_eq!(lock(&shared).path, "/d/link.db");
+        // Its last open name deleted: never written back, and the file
+        // read again when opened by another name.
+        files.remove("/D/link.db");
+        assert!(lock(&shared).deleted);
+        let again = open(&files, &drive, "/D/data.db");
+        assert!(!Arc::ptr_eq(&again, &shared));
     }
 }
