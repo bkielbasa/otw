@@ -33,6 +33,8 @@ const SOCKET_ERROR: u32 = u32::MAX;
 const AF_INET: u16 = 2;
 const SOCK_STREAM: i32 = 1;
 const SOCK_DGRAM: i32 = 2;
+/// WSASocket's flag for a socket of overlapped I/O.
+const WSA_FLAG_OVERLAPPED: u32 = 0x01;
 
 const WSAEINTR: u32 = 10004;
 const WSAEACCES: u32 = 10013;
@@ -94,6 +96,12 @@ struct SocketEntry {
     peers: Vec<SocketAddrV4>,
     /// SO_RCVTIMEO: how long a blocking receive waits (None: for ever).
     receive_timeout: Option<Duration>,
+    /// Made without overlapped I/O: by WSASocket without
+    /// WSA_FLAG_OVERLAPPED, or accepted on such a listener (`socket` makes
+    /// overlapped ones). CreateIoCompletionPort refuses it (#1251).
+    synchronous: bool,
+    /// Bound to a completion port: a second binding is refused (#1251).
+    port_bound: bool,
 }
 
 /// How many peers a socket remembers.
@@ -336,6 +344,8 @@ impl WinSockState {
                 listens: false,
                 peers: Vec::new(),
                 receive_timeout: None,
+                synchronous: false,
+                port_bound: false,
             },
         );
         handle
@@ -697,8 +707,9 @@ fn dispatch_once(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &String, 
         "WSACancelAsyncRequest" => ApiOutcome::new(0, count),
 
         // WSASocketA/W(af, type, protocol, protocol info, group, flags): a
-        // socket as `socket` makes (overlapped and inheritance flags do not
-        // matter here).
+        // socket as `socket` makes; without WSA_FLAG_OVERLAPPED one no
+        // completion port takes (#1251; `socket`'s are overlapped). The
+        // inheritance flag does not matter here.
         "socket" | "WSASocketW" | "WSASocketA" => {
             if !shared.ext.get_mut::<WinSockState>().started {
                 return Some(fail(shared.ext.get_mut::<WinSockState>(), WSANOTINITIALISED, count));
@@ -720,6 +731,11 @@ fn dispatch_once(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &String, 
                 .ext
                 .get_mut::<WinSockState>()
                 .insert(GuestSocket::Unbound { af, kind, protocol }, false);
+            if name != "socket" && args.get(5).copied().unwrap_or(WSA_FLAG_OVERLAPPED) & WSA_FLAG_OVERLAPPED == 0 {
+                if let Some(entry) = shared.ext.get_mut::<WinSockState>().entry(handle) {
+                    entry.synchronous = true;
+                }
+            }
             ok(shared.ext.get_mut::<WinSockState>(), handle, count)
         }
         "closesocket" => {
@@ -1551,6 +1567,8 @@ fn accept(
         Err(error) => return io_failure(shared.ext.get_mut::<WinSockState>(), &error, count),
     };
     let nonblocking = shared.ext.get_mut::<WinSockState>().sockets[&args[0]].nonblocking;
+    // The listener's overlapped I/O or not (`eof1191.c bind1247`, #1251).
+    let synchronous = shared.ext.get_mut::<WinSockState>().sockets[&args[0]].synchronous;
     let listener_addr = match &shared.ext.get_mut::<WinSockState>().sockets[&args[0]].kind {
         GuestSocket::TcpListener { listener, .. } => listener.local_addr().ok().and_then(ipv4),
         _ => None,
@@ -1573,6 +1591,7 @@ fn accept(
     let entry = shared.ext.get_mut::<WinSockState>().entry(handle).unwrap();
     entry.local_addr = listener_addr;
     entry.remote_addr = remote_addr;
+    entry.synchronous = synchronous;
     ok(shared.ext.get_mut::<WinSockState>(), handle, count)
 }
 
@@ -2178,10 +2197,22 @@ impl crate::win32::dlls::Dll for Network {
             .or_else(|| urlmon::call(ctx, memory, name, a))
     }
 
-    fn binds_to_port(&self, ctx: &ApiContext, handle: u32) -> bool {
+    fn bind_to_port(&self, ctx: &ApiContext, handle: u32, port_exists: bool) -> Option<Result<(), u32>> {
         // A socket binds to a completion port, as on Windows (#1247); it
-        // has no overlapped I/O to post there.
-        socket(ctx, handle).is_some()
+        // has no overlapped I/O to post there. One made without overlapped
+        // I/O and one bound already are ERROR_INVALID_PARAMETER whatever
+        // the port; then a port that is none ERROR_INVALID_HANDLE
+        // (`eof1191.c bind1247`, #1251).
+        let mut shared = ctx.shared.borrow_mut();
+        let entry = shared.ext.get_mut::<WinSockState>().entry(handle)?;
+        Some(if entry.synchronous || entry.port_bound {
+            Err(87)
+        } else if !port_exists {
+            Err(6)
+        } else {
+            entry.port_bound = true;
+            Ok(())
+        })
     }
 
     fn nt6_for_32_bit(&self, name: &str) -> bool {
@@ -2228,6 +2259,9 @@ impl crate::win32::dlls::Dll for Network {
         entries.push(("KERNEL32.dll".to_owned(), crate::win32::nt6::winhttp_requests::CALLBACK_THREAD.to_owned()));
     }
 }
+
+#[cfg(test)]
+mod ports_tests;
 
 #[cfg(test)]
 mod tests {
@@ -2326,7 +2360,7 @@ mod tests {
     }
 
     #[derive(Default)]
-    struct TestMemory(HashMap<u32, u8>);
+    pub(super) struct TestMemory(HashMap<u32, u8>);
 
     impl GuestMemory for TestMemory {
         fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
@@ -2354,7 +2388,7 @@ mod tests {
         }
     }
 
-    fn invoke(ctx: &ApiContext, memory: &mut TestMemory, name: &str, args: &[u32]) -> ApiOutcome {
+    pub(super) fn invoke(ctx: &ApiContext, memory: &mut TestMemory, name: &str, args: &[u32]) -> ApiOutcome {
         dispatch(ctx, memory, &ImportName::ByName(name.to_owned()), args)
             .expect("winsock import should be handled")
     }
@@ -2376,7 +2410,7 @@ mod tests {
     /// Seatbelt with network access disabled denies `connect`/`send_to` with
     /// `PermissionDenied` even on `127.0.0.1`, which would leave blocking
     /// `accept` tests waiting forever).
-    fn outbound_sockets_permitted() -> bool {
+    pub(super) fn outbound_sockets_permitted() -> bool {
         let Ok(listener) = TcpListener::bind("127.0.0.1:0") else {
             return false;
         };
@@ -2710,7 +2744,7 @@ mod tests {
     }
 
     /// A sockaddr_in at `va`.
-    fn put_sockaddr(memory: &mut TestMemory, va: u32, address: &str) {
+    pub(super) fn put_sockaddr(memory: &mut TestMemory, va: u32, address: &str) {
         let address: SocketAddrV4 = address.parse().unwrap();
         let mut bytes = vec![2, 0];
         bytes.extend(address.port().to_be_bytes());
@@ -2719,14 +2753,14 @@ mod tests {
         memory.write_bytes(va, &bytes);
     }
 
-    fn started() -> (ApiContext, TestMemory) {
+    pub(super) fn started() -> (ApiContext, TestMemory) {
         let ctx = ApiContext::default();
         let mut memory = TestMemory::default();
         assert_eq!(invoke(&ctx, &mut memory, "WSAStartup", &[0x0101, 0x1000]).value, 0);
         (ctx, memory)
     }
 
-    fn last_error(ctx: &ApiContext) -> u32 {
+    pub(super) fn last_error(ctx: &ApiContext) -> u32 {
         ctx.shared.borrow().ext.get::<WinSockState>().last_error
     }
 

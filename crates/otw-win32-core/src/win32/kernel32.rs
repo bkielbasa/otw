@@ -733,6 +733,10 @@ pub fn dispatch(
                     // FILE_FLAG_OVERLAPPED: its reads and writes pend (#1206).
                     if !null_device {
                         set_overlapped_file(ctx, handle, args[5] & 0x4000_0000 != 0);
+                    } else {
+                        // (NUL without it is refused a completion port,
+                        // #1251.)
+                        set_synchronous_nul(ctx, handle, args[5] & 0x4000_0000 == 0);
                     }
                     trace_io(ctx, handle, format_args!("opened (access {access:#x}, share {share:#x}, disposition {disposition}, size {:?})", crt::file_size(ctx, handle)));
                     // CREATE_ALWAYS and OPEN_ALWAYS on a file that was

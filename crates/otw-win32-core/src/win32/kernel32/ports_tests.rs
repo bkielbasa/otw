@@ -63,10 +63,15 @@ impl Me {
 
     /// KERNEL32's `name`, from 32-bit or 64-bit code: its value.
     fn call(&mut self, name: &str, args: &[u64]) -> u64 {
+        self.call_in("KERNEL32.dll", name, args)
+    }
+
+    /// `dll`'s `name`, as `call`.
+    fn call_in(&mut self, dll: &str, name: &str, args: &[u64]) -> u64 {
         use crate::kernel::syscall::{Args, SystemCalls};
         let args = if self.wide { Args::new(args.to_vec(), true) } else { Args::narrow(&args.iter().map(|&a| a as u32).collect::<Vec<_>>()) };
         let name_ = crate::win32::ImportName::ByName(name.into());
-        let outcome = SystemCalls::call(&self.ctx, &mut self.m, "KERNEL32.dll", &name_, &args, 0).unwrap_or_else(|| panic!("{name}"));
+        let outcome = SystemCalls::call(&self.ctx, &mut self.m, dll, &name_, &args, 0).unwrap_or_else(|| panic!("{name}"));
         if self.wide { outcome.wide.unwrap_or(outcome.value as u64) } else { u64::from(outcome.value) }
     }
 
@@ -416,12 +421,17 @@ const BIND: &str = include_str!("../testdata/eof1191-bind-windows.txt");
 
 /// The bind1247 kinds the core can make, printed as the probe's `kind`
 /// does (the first five as its own lines do). Left out: a thread of the
-/// test's own and a mailslot (none in OTW), and the synchronous handles
-/// Windows refuses with ERROR_INVALID_PARAMETER that OTW still binds (the
-/// NUL device, CONOUT$, anonymous pipes, named pipes; a follow-up of
-/// #1247); sockets are the network leaf's (`winsock`'s tests).
+/// test's own and a mailslot (none in OTW); sockets are the network
+/// leaf's (`winsock`'s tests). In a process with a console, for CONIN$ and
+/// CONOUT$.
 fn bind_rounds(me: &mut Me) -> Vec<String> {
     const PATH: u64 = 0x1_0100;
+    // (The test's own process: its files and handles go with its state.)
+    let pid = me.ctx.shared.borrow().pid;
+    crate::win32::console::with(|s| {
+        let id = s.create("bind1251");
+        s.attach(pid, id);
+    });
     let mut lines = Vec::new();
     let mut line = |what: &str, rest: String| lines.push(format!("{what:<44} {rest}"));
     let port = me.new_port();
@@ -485,6 +495,18 @@ fn bind_rounds(me: &mut Me) -> Vec<String> {
     line("a synchronous directory", kind(me, h, port));
     let h = open(me, "NUL", 0x4000_0000);
     line("an overlapped NUL", kind(me, h, port));
+    let h = open(me, "NUL", 0);
+    line("a synchronous NUL", kind(me, h, port));
+    for (what, device, flags) in [
+        ("CONIN$, overlapped", "CONIN$", 0x4000_0000),
+        ("CONOUT$, overlapped", "CONOUT$", 0x4000_0000),
+        ("CONOUT$", "CONOUT$", 0),
+        ("CONIN$", "CONIN$", 0),
+    ] {
+        let h = open(me, device, flags);
+        line(what, kind(me, h, port));
+        me.call("CloseHandle", &[h]);
+    }
 
     // Named pipes (PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED).
     // (A name of its own: the 32-bit and 64-bit tests run at once.)
@@ -501,6 +523,115 @@ fn bind_rounds(me: &mut Me) -> Vec<String> {
     me.call("CloseHandle", &[server]);
     let server = me.call("CreateNamedPipeA", &[name, 0x4000_0003, 0, 1, 512, 512, 0, 0]);
     line("a named pipe server, to an event", kind(me, server, ev));
+    me.call("CloseHandle", &[server]);
+
+    // Synchronous ends (#1251): CreatePipe's, a CreateNamedPipe or a
+    // CreateFile (an NtCreateFile with FILE_SYNCHRONOUS_IO_NONALERT)
+    // without FILE_FLAG_OVERLAPPED, each end by its own flag; duplicates
+    // and inherited handles are the same open end; an end bound once is
+    // refused another binding, before the port is looked at.
+    const ENDS: u64 = 0x1_0800;
+    let anonymous = |me: &mut Me| {
+        assert_eq!(me.call("CreatePipe", &[ENDS, ENDS + 8, 0, 0]), 1);
+        (me.read_ptr(ENDS), me.read_ptr(ENDS + 8))
+    };
+    let closes = |me: &mut Me, handles: &[u64]| {
+        for &h in handles {
+            me.call("CloseHandle", &[h]);
+        }
+    };
+    let (rd, wr) = anonymous(me);
+    line("an anonymous pipe's read end", kind(me, rd, port));
+    line("an anonymous pipe's write end", kind(me, wr, port));
+    closes(me, &[rd, wr]);
+    let (rd, wr) = anonymous(me);
+    line("an anonymous pipe's read end, to an event", kind(me, rd, ev));
+    closes(me, &[rd, wr]);
+    let server_of = |me: &mut Me, mode: u64| me.call("CreateNamedPipeA", &[name, mode, 0, 1, 512, 512, 0, 0]);
+    let client_of = |me: &mut Me, flags: u64| me.call("CreateFileW", &[PATH + 0x100, 0xC000_0000, 0, 0, 3, flags, 0]);
+    let pair = |me: &mut Me, server: u64, client: u64| {
+        let (server, client) = (server_of(me, server), client_of(me, client));
+        assert!(server as u32 != u32::MAX && client as u32 != u32::MAX);
+        (server, client)
+    };
+    let (server, client) = pair(me, 3, 0);
+    line("a synchronous named pipe server", kind(me, server, port));
+    line("a synchronous named pipe client", kind(me, client, port));
+    closes(me, &[client, server]);
+    let (server, client) = pair(me, 3, 0x4000_0000);
+    line("an overlapped client of a synchronous server", kind(me, client, port));
+    closes(me, &[client, server]);
+    let (server, client) = pair(me, 0x4000_0003, 0);
+    line("a synchronous client of an overlapped server", kind(me, client, port));
+    closes(me, &[client, server]);
+    // NtCreateFile(&handle, access, attributes, &status, NULL, 0, 0,
+    // FILE_OPEN, options, NULL, 0) of `\??\pipe\...`.
+    let ptr = me.ptr();
+    let native: Vec<u8> = format!("\\??\\pipe\\{}", &pipe[9..]).encode_utf16().flat_map(u16::to_le_bytes).collect();
+    me.m.write_bytes(0x1_0500, &native).unwrap();
+    me.m.write_bytes(0x1_0400, &(native.len() as u16).to_le_bytes()).unwrap();
+    me.m.write_bytes(0x1_0402, &(native.len() as u16 + 2).to_le_bytes()).unwrap();
+    me.write_ptr(0x1_0400 + ptr, 0x1_0500);
+    me.m.write_bytes(0x1_0600, &(6 * ptr as u32).to_le_bytes()).unwrap();
+    me.write_ptr(0x1_0600 + ptr, 0);
+    me.write_ptr(0x1_0600 + 2 * ptr, 0x1_0400);
+    me.m.write_bytes(0x1_0600 + 3 * ptr as u32, &0x40u32.to_le_bytes()).unwrap();
+    me.write_ptr(0x1_0600 + 4 * ptr, 0);
+    me.write_ptr(0x1_0600 + 5 * ptr, 0);
+    for (what, options) in [("a client from NtCreateFile, no sync option", 0), ("a client from NtCreateFile, synchronous", 0x20)] {
+        let server = server_of(me, 0x4000_0003);
+        let status = me.call_in("ntdll.dll", "NtCreateFile", &[0x1_0700, 0xC010_0000, 0x1_0600, 0x1_0710, 0, 0, 0, 1, options, 0, 0]);
+        assert_eq!(status as u32, 0, "{what}");
+        let client = me.read_ptr(0x1_0700);
+        line(what, kind(me, client, port));
+        closes(me, &[client, server]);
+    }
+    // DuplicateHandle(GetCurrentProcess(), h, GetCurrentProcess(), &d, 0,
+    // FALSE, DUPLICATE_SAME_ACCESS).
+    let current = if me.wide { INVALID } else { u64::from(u32::MAX) };
+    let dup = |me: &mut Me, h: u64| {
+        assert_eq!(me.call("DuplicateHandle", &[current, h, current, ENDS + 16, 0, 0, 2]), 1);
+        me.read_ptr(ENDS + 16)
+    };
+    let server = server_of(me, 0x4000_0003);
+    let d = dup(me, server);
+    line("a duplicate of an overlapped server", kind(me, d, port));
+    line("the overlapped server, its duplicate bound", kind(me, server, port));
+    closes(me, &[d, server]);
+    let server = server_of(me, 0x4000_0003);
+    line("an overlapped server", kind(me, server, port));
+    line("the overlapped server again, the port", kind(me, server, port));
+    line("the overlapped server again, to an event", kind(me, server, ev));
+    closes(me, &[server]);
+    let server = server_of(me, 3);
+    let d = dup(me, server);
+    line("a duplicate of a synchronous server", kind(me, d, port));
+    closes(me, &[d, server]);
+    let (rd, wr) = anonymous(me);
+    let d = dup(me, rd);
+    line("a duplicate of an anonymous pipe's read end", kind(me, d, port));
+    closes(me, &[d, rd, wr]);
+    // Inherited (a child of the probe's binds them to a new port): the
+    // child's handles, of the same numbers, to the same ends.
+    let (rd, wr) = anonymous(me);
+    let server = server_of(me, 0x4000_0003);
+    let child = crate::win32::kobj::with(|k| {
+        let child = k.new_pid(pid, false);
+        k.duplicate(pid, rd as u32, child, Some(rd as u32));
+        k.duplicate(pid, server as u32, child, Some(server as u32));
+        child
+    });
+    let new_port = |me: &mut Me, h: u64| {
+        let got = me.call("CreateIoCompletionPort", &[h, 0, 0x1238, 0]);
+        if got == 0 { format!("err {}", me.error()) } else { "ok, a new port".into() }
+    };
+    me.ctx.shared.borrow_mut().pid = child;
+    line("an inherited anonymous pipe's read end", new_port(me, rd));
+    line("an inherited overlapped server", new_port(me, server));
+    me.ctx.shared.borrow_mut().pid = pid;
+    crate::win32::kobj::with(|k| k.end(child, 0));
+    line("the server the child bound, no port", new_port(me, server));
+    closes(me, &[server, rd, wr]);
     lines
 }
 
@@ -542,8 +673,8 @@ fn a_process_is_refused_and_a_console_binds() {
     assert_eq!(me.call("CreateIoCompletionPort", &[u64::from(process), port, 1, 0]), 0);
     assert_eq!(me.error(), 6);
     // In a process with a console, STD_OUTPUT_HANDLE's value names it.
-    let pid = crate::win32::kobj::with(|k| k.new_pid(0, false));
-    me.ctx.shared.borrow_mut().pid = pid;
+    // (The test's own process: its files and handles go with its state.)
+    let pid = me.ctx.shared.borrow().pid;
     crate::win32::console::with(|s| {
         let id = s.create("ports");
         s.attach(pid, id);

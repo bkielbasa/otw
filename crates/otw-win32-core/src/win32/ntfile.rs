@@ -34,6 +34,8 @@ const STATUS_INVALID_PARAMETER: u32 = 0xC000_000D;
 
 /// FILE_DIRECTORY_FILE, FILE_NON_DIRECTORY_FILE.
 const FILE_DIRECTORY_FILE: u32 = 0x1;
+/// FILE_SYNCHRONOUS_IO_ALERT, FILE_SYNCHRONOUS_IO_NONALERT.
+const FILE_SYNCHRONOUS_IO: u32 = 0x10 | 0x20;
 
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
@@ -449,9 +451,18 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 return done(STATUS_INVALID_PARAMETER);
             };
             // A directory opens with FILE_FLAG_BACKUP_SEMANTICS.
-            let flags = file_attributes | if options & FILE_DIRECTORY_FILE != 0 { 0x0200_0000 } else { 0 };
+            let mut flags = file_attributes | if options & FILE_DIRECTORY_FILE != 0 { 0x0200_0000 } else { 0 };
             // FILE_DELETE_ON_CLOSE: FILE_FLAG_DELETE_ON_CLOSE (#1241).
-            let flags = flags | if options & 0x1000 != 0 { 0x0400_0000 } else { 0 };
+            flags |= if options & 0x1000 != 0 { 0x0400_0000 } else { 0 };
+            // A pipe or NUL opened without FILE_SYNCHRONOUS_IO_ALERT or
+            // _NONALERT does overlapped I/O: CreateFile's
+            // FILE_FLAG_OVERLAPPED, so that it binds to a completion port
+            // (`eof1191.c bind1247`, #1251). (Files keep what they did:
+            // their reads do not pend.)
+            let pipe = path.get(..9).is_some_and(|start| start.eq_ignore_ascii_case("\\\\.\\pipe\\"));
+            if options & FILE_SYNCHRONOUS_IO == 0 && (pipe || crate::win32::crt::is_null_device(path.as_bytes())) {
+                flags |= 0x4000_0000;
+            }
             let Some(text) = wide_copy(ctx, memory, &path) else {
                 return done(STATUS_INVALID_PARAMETER);
             };
@@ -466,7 +477,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 let _ = memory.write_ptr(at + ptr, descriptor);
                 let _ = memory.write_u32(at + 2 * ptr, 0);
             }
-            let handle = win32(ctx, memory, "CreateFileW", &[text, p(1), share, security.unwrap_or(0), creation, flags, 0]);
+            let args = [text, p(1), share, security.unwrap_or(0), creation, flags, 0];
+            // A pipe is `ipc`'s (its client end, #1251), as CreateFileW's is.
+            let handle = if pipe { kernel(ctx, memory, "CreateFileW", &args) } else { win32(ctx, memory, "CreateFileW", &args) };
             free(ctx, text);
             if let Some(at) = security {
                 free(ctx, at);

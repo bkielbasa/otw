@@ -282,11 +282,13 @@ pub trait Dll: Sync {
         None
     }
 
-    /// Whether `handle` is one of the leaf's that CreateIoCompletionPort
-    /// binds to a port (a socket, #1247): the core refuses the handles
-    /// no one owns with ERROR_INVALID_HANDLE.
-    fn binds_to_port(&self, _ctx: &ApiContext, _handle: u32) -> bool {
-        false
+    /// CreateIoCompletionPort of `handle`, if it is one of the leaf's (a
+    /// socket, #1247; `None` if not: the core refuses the handles no one
+    /// owns with ERROR_INVALID_HANDLE). `port_exists`: the port given is
+    /// one, or a new one is to be made. `Ok` when it binds (the leaf
+    /// remembers it), else the error Windows gives (#1251).
+    fn bind_to_port(&self, _ctx: &ApiContext, _handle: u32, _port_exists: bool) -> Option<Result<(), u32>> {
+        None
     }
 }
 
@@ -314,10 +316,9 @@ pub fn named(name: &str) -> Option<&'static dyn Dll> {
     dlls().iter().copied().find(|dll| dll.name() == name)
 }
 
-/// Whether a leaf has `handle` to bind to a completion port
-/// ([`Dll::binds_to_port`]).
-pub fn binds_to_port(ctx: &ApiContext, handle: u32) -> bool {
-    dlls().iter().any(|leaf| leaf.binds_to_port(ctx, handle))
+/// CreateIoCompletionPort of a leaf's `handle` ([`Dll::bind_to_port`]).
+pub fn bind_to_port(ctx: &ApiContext, handle: u32, port_exists: bool) -> Option<Result<(), u32>> {
+    dlls().iter().find_map(|leaf| leaf.bind_to_port(ctx, handle, port_exists))
 }
 
 /// The first leaf's answer at [`Dll::wide32_arg_count`].

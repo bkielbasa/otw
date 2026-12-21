@@ -1185,15 +1185,26 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 }
             } else {
                 // A socket (whose I/O is done at once and posts nothing),
-                // a console handle, the NUL device: bound as before, with
-                // no packets. Anything else (no handle, NULL, an event,
-                // a thread, a process, a port, a section, a job, ...) is
-                // ERROR_INVALID_HANDLE, as is a port that is none.
-                let binds = crate::win32::dlls::binds_to_port(ctx, handle)
-                    || crate::win32::console::is_console(ctx, handle)
-                    || crate::win32::crt::is_null_handle(ctx, handle);
-                if !binds || (existing != 0 && !ctx.shared.borrow().nt.ports.contains_key(&existing)) {
-                    set_error(ctx, 6);
+                // a console handle, the NUL device: bound, with no
+                // packets. One opened without overlapped I/O (a console or
+                // NUL by CreateFile without FILE_FLAG_OVERLAPPED, a
+                // WSASocket without WSA_FLAG_OVERLAPPED) or a socket bound
+                // already is ERROR_INVALID_PARAMETER, before the port is
+                // looked at (#1251). Anything else (no handle, NULL, an
+                // event, a thread, a process, a port, a section, a job,
+                // ...) is ERROR_INVALID_HANDLE, as is a port that is none.
+                let port_exists = existing == 0 || ctx.shared.borrow().nt.ports.contains_key(&existing);
+                let answer = match crate::win32::dlls::bind_to_port(ctx, handle, port_exists) {
+                    Some(answer) => answer,
+                    None if crate::win32::console::is_synchronous_console(ctx, handle) => Err(87),
+                    None if crate::win32::crt::is_null_handle(ctx, handle) && crate::win32::kernel32::is_synchronous_nul(ctx, handle) => Err(87),
+                    None if crate::win32::console::is_console(ctx, handle) || crate::win32::crt::is_null_handle(ctx, handle) => {
+                        if port_exists { Ok(()) } else { Err(6) }
+                    }
+                    None => Err(6),
+                };
+                if let Err(error) = answer {
+                    set_error(ctx, error);
                     return ok(0);
                 }
                 if existing != 0 {

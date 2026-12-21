@@ -374,6 +374,11 @@ pub struct State {
     /// The handles of `handles` that are inherited (DuplicateHandle with
     /// bInheritHandle, SetHandleInformation).
     inheritable: HashSet<(u32, u32)>,
+    /// The handles of `handles` CreateFile opened without
+    /// FILE_FLAG_OVERLAPPED (`CONIN$`, `CONOUT$`), and their duplicates:
+    /// CreateIoCompletionPort refuses them (#1251). The standard handles
+    /// and the rest bind, as before.
+    synchronous: HashSet<(u32, u32)>,
     starting: HashMap<u32, Starting>,
     next_console: u32,
     next_handle: u32,
@@ -431,6 +436,7 @@ impl State {
         }
         self.handles.retain(|&(owner, _), _| owner != pid);
         self.inheritable.retain(|&(owner, _)| owner != pid);
+        self.synchronous.retain(|&(owner, _)| owner != pid);
     }
 
     pub fn console_of(&self, pid: u32) -> Option<u32> {
@@ -714,6 +720,14 @@ pub fn alloc(ctx: &ApiContext, title: &str) -> bool {
 /// Whether `handle` is a console handle of this process.
 pub fn is_console(ctx: &ApiContext, handle: u32) -> bool {
     target_of(ctx, handle).is_some()
+}
+
+/// Whether `handle` is a console handle CreateFile opened without
+/// FILE_FLAG_OVERLAPPED (or a duplicate of one), which
+/// CreateIoCompletionPort refuses (#1251).
+pub fn is_synchronous_console(ctx: &ApiContext, handle: u32) -> bool {
+    let me = pid(ctx);
+    is_console(ctx, handle) && with(|s| s.synchronous.contains(&(me, handle)))
 }
 
 /// What `handle` of process `ctx` names, if a console: no standard value
@@ -2095,7 +2109,12 @@ fn handle_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[
             let handle = with(|s| {
                 let console = s.console_of(me)?;
                 let target = if input { Target::Input(console) } else { Target::Screen(console, s.consoles[&console].active) };
-                Some(s.new_handle(me, target))
+                let handle = s.new_handle(me, target);
+                // Without FILE_FLAG_OVERLAPPED (#1251).
+                if p(5) & 0x4000_0000 == 0 {
+                    s.synchronous.insert((me, handle));
+                }
+                Some(handle)
             });
             match handle {
                 Some(handle) => {
@@ -2173,6 +2192,7 @@ fn handle_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[
                         with(|s| {
                             s.handles.remove(&(me, handle));
                             s.inheritable.remove(&(me, handle));
+                            s.synchronous.remove(&(me, handle));
                         });
                     }
                     ok(1)
@@ -2184,6 +2204,10 @@ fn handle_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[
                         // An inheritable copy (`std1231.c`, #1244).
                         if p(5) != 0 {
                             s.inheritable.insert((me, new));
+                        }
+                        // The same open console, synchronous or not (#1251).
+                        if s.synchronous.contains(&(me, p(1))) {
+                            s.synchronous.insert((me, new));
                         }
                         new
                     });
@@ -2197,6 +2221,7 @@ fn handle_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[
                             with(|s| {
                                 s.handles.remove(&(me, p(1)));
                                 s.inheritable.remove(&(me, p(1)));
+                                s.synchronous.remove(&(me, p(1)));
                             });
                         }
                     }

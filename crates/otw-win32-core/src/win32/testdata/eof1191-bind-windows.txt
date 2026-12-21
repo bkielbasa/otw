@@ -27,6 +27,7 @@ bind  a synchronous NUL                            err 87
 bind  CONIN$, overlapped                           ok, the port
 bind  CONOUT$, overlapped                          ok, the port
 bind  CONOUT$                                      err 87
+bind  CONIN$                                       err 87
 bind  a mailslot                                   ok, the port
 bind  an anonymous pipe's read end                 err 87
 bind  an anonymous pipe's write end                err 87
@@ -36,9 +37,28 @@ bind  an overlapped named pipe client              ok, the port
 bind  a synchronous named pipe server              err 87
 bind  a synchronous named pipe client              err 87
 bind  a named pipe server, to an event             err 6
+bind  an overlapped client of a synchronous server ok, the port
+bind  a synchronous client of an overlapped server err 87
+bind  a client from NtCreateFile, no sync option   ok, the port
+bind  a client from NtCreateFile, synchronous      err 87
+bind  a duplicate of an overlapped server          ok, the port
+bind  the overlapped server, its duplicate bound   err 87
+bind  an overlapped server                         ok, the port
+bind  the overlapped server again, the port        err 87
+bind  the overlapped server again, to an event     err 87
+bind  a duplicate of a synchronous server          err 87
+bind  a duplicate of an anonymous pipe's read end  err 87
+bind  an inherited anonymous pipe's read end       err 87
+bind  an inherited overlapped server               ok, a new port
+bind  the server the child bound, no port          err 87
 bind  a socket (socket())                          ok, the port
 bind  a UDP socket (WSA_FLAG_OVERLAPPED)           ok, the port
 bind  a socket without WSA_FLAG_OVERLAPPED         err 87
 bind  a socket, to an event                        err 6
 bind  a socket, no port                            ok, a new port
 bind  the socket again, the port                   err 87
+bind  the socket again, to an event                err 87
+bind  the socket again, no port                    err 87
+bind  accept()ed, of a socket() listener           ok, the port
+bind  accept()ed, of a listener without the flag   err 87
+bind  a socket without the flag, to an event       err 87

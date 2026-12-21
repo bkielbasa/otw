@@ -32,6 +32,8 @@ const ERROR_PIPE_CONNECTED: u32 = 535;
 const ERROR_OPERATION_ABORTED: u32 = 995;
 const ERROR_IO_INCOMPLETE: u32 = 996;
 const ERROR_HANDLE_EOF: u32 = 38;
+/// CreateFile's flag, and CreateNamedPipe's open mode's, for overlapped I/O.
+const FILE_FLAG_OVERLAPPED: u32 = 0x4000_0000;
 const ERROR_GEN_FAILURE: u32 = 31;
 const ERROR_IO_PENDING: u32 = 997;
 const ERROR_ALREADY_EXISTS: u32 = 183;
@@ -535,7 +537,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 if let Some(pipe) = k.pipes.get_mut(&pipe) {
                     pipe.connected = true;
                 }
-                (k.create(me, Object::PipeEnd { pipe, side: 0 }), k.create(me, Object::PipeEnd { pipe, side: 1 }))
+                let ends = (k.create(me, Object::PipeEnd { pipe, side: 0 }), k.create(me, Object::PipeEnd { pipe, side: 1 }));
+                // An anonymous pipe is synchronous (no CreateIoCompletionPort,
+                // #1251).
+                k.set_synchronous(me, ends.0);
+                k.set_synchronous(me, ends.1);
+                ends
             });
             if inherits(memory, p(2)) {
                 kobj::with(|k| {
@@ -577,7 +584,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             let (handle, pipe) = kobj::with(|k| {
                 let pipe = k.new_pipe(&pipe_name);
-                (k.create(me, Object::PipeEnd { pipe, side: 0 }), pipe)
+                let end = k.create(me, Object::PipeEnd { pipe, side: 0 });
+                // Without FILE_FLAG_OVERLAPPED in its open mode (#1251).
+                if p(1) & FILE_FLAG_OVERLAPPED == 0 {
+                    k.set_synchronous(me, end);
+                }
+                (end, pipe)
             });
             if inherits(memory, p(7)) {
                 kobj::with(|k| k.set_inheritable(me, handle, true));
@@ -630,7 +642,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let handle = kobj::with(|k| {
                 let pipe = k.listening_pipe(&pipe_name)?;
                 k.pipes.get_mut(&pipe)?.connected = true;
-                Some(k.create(me, Object::PipeEnd { pipe, side: 1 }))
+                let end = k.create(me, Object::PipeEnd { pipe, side: 1 });
+                // The client's own flag, whatever the server's (#1251).
+                if p(5) & FILE_FLAG_OVERLAPPED == 0 {
+                    k.set_synchronous(me, end);
+                }
+                Some(end)
             });
             let Some(handle) = handle else {
                 let exists = kobj::with(|k| k.pipe_exists(&pipe_name));
@@ -852,6 +869,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if !ours(p(0)) || !bindable {
                 return bind_file(ctx, memory, a);
             }
+            // An end opened without overlapped I/O, or bound already
+            // (through any of its handles, in any process): before the
+            // port is looked at (`eof1191.c bind1247`, #1251).
+            if kobj::with(|k| k.port_bound(me, p(0)) || k.is_synchronous(me, p(0))) {
+                return fail(87, 0); // ERROR_INVALID_PARAMETER
+            }
             if p(1) != 0 && !ctx.shared.borrow().nt.ports.contains_key(&p(1)) {
                 return fail(6, 0); // ERROR_INVALID_HANDLE: no port
             }
@@ -860,6 +883,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             } else {
                 crate::win32::nt::call(ctx, memory, "CreateIoCompletionPort", &[u32::MAX as u64, 0, 0, arg(3)])?.value as u32
             };
+            kobj::with(|k| k.bind_once(me, p(0)));
             ctx.shared.borrow_mut().ipc.ports.insert(p(0), (port, arg(2)));
             // The writer of the other end wakes this port's threads.
             if let Some((pipe, side)) = pipe_end(ctx, p(0)) {

@@ -195,6 +195,30 @@ pub(crate) fn set_overlapped_file(ctx: &ApiContext, handle: u32, overlapped: boo
     }
 }
 
+/// The process's handles to the NUL device that CreateFile opened without
+/// FILE_FLAG_OVERLAPPED: CreateIoCompletionPort refuses them (#1251). A
+/// NUL handle not here (opened with the flag, or by the C library's
+/// fopen, whose handle no program binds) binds, as before.
+#[derive(Default)]
+pub struct SynchronousNul(std::collections::HashSet<u32>);
+
+/// Whether `handle` is the NUL device opened without FILE_FLAG_OVERLAPPED.
+pub(crate) fn is_synchronous_nul(ctx: &ApiContext, handle: u32) -> bool {
+    ctx.shared.borrow().ext.get::<SynchronousNul>().0.contains(&handle)
+}
+
+/// `handle` is the NUL device opened without FILE_FLAG_OVERLAPPED (or
+/// not, for its close).
+pub(crate) fn set_synchronous_nul(ctx: &ApiContext, handle: u32, synchronous: bool) {
+    let mut shared = ctx.shared.borrow_mut();
+    let handles = &mut shared.ext.get_mut::<SynchronousNul>().0;
+    if synchronous {
+        handles.insert(handle);
+    } else {
+        handles.remove(&handle);
+    }
+}
+
 /// ERROR_IO_PENDING.
 pub(super) const ERROR_IO_PENDING: u32 = 997;
 /// What Internal holds from the start of an OVERLAPPED call until its

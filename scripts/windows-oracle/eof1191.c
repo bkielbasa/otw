@@ -17,6 +17,7 @@
 #include <winsock2.h>
 #include <windows.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <winternl.h>
 
@@ -414,6 +415,167 @@ static DWORD WINAPI idle(LPVOID p) {
 
 #define PIPE L"\\\\.\\pipe\\otw1247"
 
+/* #1251: a duplicate */
+static HANDLE dup(HANDLE h) {
+    HANDLE d = NULL;
+    DuplicateHandle(GetCurrentProcess(), h, GetCurrentProcess(), &d, 0, FALSE, DUPLICATE_SAME_ACCESS);
+    return d;
+}
+
+typedef LONG(NTAPI *NtCreateFileFn)(HANDLE *, ACCESS_MASK, OBJECT_ATTRIBUTES *, IO_STATUS_BLOCK *, LARGE_INTEGER *, ULONG,
+                                    ULONG, ULONG, ULONG, PVOID, ULONG);
+
+/* A named pipe's client end opened by NtCreateFile with `options`. */
+static HANDLE nt_client(ULONG options) {
+    NtCreateFileFn nt = (NtCreateFileFn)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtCreateFile");
+    WCHAR name[] = L"\\??\\pipe\\otw1247";
+    UNICODE_STRING us;
+    OBJECT_ATTRIBUTES oa;
+    IO_STATUS_BLOCK io;
+    HANDLE h = NULL;
+    LONG status;
+    us.Buffer = name;
+    us.Length = (USHORT)(wcslen(name) * 2);
+    us.MaximumLength = us.Length + 2;
+    InitializeObjectAttributes(&oa, &us, OBJ_CASE_INSENSITIVE, NULL, NULL);
+    status = nt(&h, GENERIC_READ | GENERIC_WRITE | SYNCHRONIZE, &oa, &io, NULL, 0, 0, FILE_OPEN, options, NULL, 0);
+    if (status) {
+        printf("bind  NtCreateFile status %08lx\n", (unsigned long)status);
+        return NULL;
+    }
+    return h;
+}
+
+/* #1251: the client end opened with and without FILE_FLAG_OVERLAPPED
+ * against a server of the other kind, through NtCreateFile, duplicates,
+ * inherited ends (a child of this program binds them), a pipe end bound
+ * again. */
+static void pipe_rounds(HANDLE port, HANDLE ev) {
+    HANDLE h, h2, d, rd, wr, ours;
+    STARTUPINFOW si;
+    PROCESS_INFORMATION pi;
+    WCHAR cmd[MAX_PATH + 64], self[MAX_PATH];
+    h = CreateNamedPipeW(PIPE, PIPE_ACCESS_DUPLEX, 0, 1, 512, 512, 0, NULL);
+    h2 = CreateFileW(PIPE, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, NULL);
+    kind("an overlapped client of a synchronous server", h2, port);
+    CloseHandle(h2);
+    CloseHandle(h);
+    h = CreateNamedPipeW(PIPE, PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED, 0, 1, 512, 512, 0, NULL);
+    h2 = CreateFileW(PIPE, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL);
+    kind("a synchronous client of an overlapped server", h2, port);
+    CloseHandle(h2);
+    CloseHandle(h);
+    h = CreateNamedPipeW(PIPE, PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED, 0, 1, 512, 512, 0, NULL);
+    h2 = nt_client(0);
+    kind("a client from NtCreateFile, no sync option", h2, port);
+    CloseHandle(h2);
+    CloseHandle(h);
+    h = CreateNamedPipeW(PIPE, PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED, 0, 1, 512, 512, 0, NULL);
+    h2 = nt_client(0x20); /* FILE_SYNCHRONOUS_IO_NONALERT */
+    kind("a client from NtCreateFile, synchronous", h2, port);
+    CloseHandle(h2);
+    CloseHandle(h);
+
+    h = CreateNamedPipeW(PIPE, PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED, 0, 1, 512, 512, 0, NULL);
+    d = dup(h);
+    kind("a duplicate of an overlapped server", d, port);
+    kind("the overlapped server, its duplicate bound", h, port);
+    CloseHandle(d);
+    CloseHandle(h);
+    h = CreateNamedPipeW(PIPE, PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED, 0, 1, 512, 512, 0, NULL);
+    kind("an overlapped server", h, port);
+    kind("the overlapped server again, the port", h, port);
+    kind("the overlapped server again, to an event", h, ev);
+    CloseHandle(h);
+    h = CreateNamedPipeW(PIPE, PIPE_ACCESS_DUPLEX, 0, 1, 512, 512, 0, NULL);
+    d = dup(h);
+    kind("a duplicate of a synchronous server", d, port);
+    CloseHandle(d);
+    CloseHandle(h);
+    CreatePipe(&rd, &wr, NULL, 0);
+    d = dup(rd);
+    kind("a duplicate of an anonymous pipe's read end", d, port);
+    CloseHandle(d);
+    CloseHandle(rd);
+    CloseHandle(wr);
+
+    /* Inherited: an anonymous pipe's read end and an overlapped server. */
+    CreatePipe(&rd, &wr, NULL, 0);
+    h = CreateNamedPipeW(PIPE, PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED, 0, 1, 512, 512, 0, NULL);
+    SetHandleInformation(rd, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
+    SetHandleInformation(h, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
+    GetModuleFileNameW(NULL, self, MAX_PATH);
+    swprintf(cmd, MAX_PATH + 64, L"\"%s\" child1251 %llx %llx", self, (unsigned long long)(ULONG_PTR)rd,
+             (unsigned long long)(ULONG_PTR)h);
+    memset(&si, 0, sizeof si);
+    si.cb = sizeof si;
+    if (CreateProcessW(NULL, cmd, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi)) {
+        DWORD code = 0;
+        WaitForSingleObject(pi.hProcess, INFINITE);
+        GetExitCodeProcess(pi.hProcess, &code);
+        /* The child's errors, 0 for a new port: the first * 1000 + the second. */
+        if (code / 1000)
+            printf("bind  %-44s err %lu\n", "an inherited anonymous pipe's read end", code / 1000);
+        else
+            printf("bind  %-44s ok, a new port\n", "an inherited anonymous pipe's read end");
+        if (code % 1000)
+            printf("bind  %-44s err %lu\n", "an inherited overlapped server", code % 1000);
+        else
+            printf("bind  %-44s ok, a new port\n", "an inherited overlapped server");
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+    } else {
+        printf("bind  child not started, err %lu\n", GetLastError());
+    }
+    /* The parent's handles after the child bound them. */
+    ours = CreateIoCompletionPort(h, NULL, KEY, 0);
+    printf("bind  %-44s %s\n", "the server the child bound, no port", ours ? "ok, a new port" : res(FALSE));
+    if (ours)
+        CloseHandle(ours);
+    CloseHandle(h);
+    CloseHandle(rd);
+    CloseHandle(wr);
+}
+
+/* The child: binds the handles it inherited to a new port; its exit code
+ * is the first's error * 1000 + the second's (0 when bound). */
+static int child_rounds(char **argv) {
+    HANDLE rd = (HANDLE)(ULONG_PTR)_strtoui64(argv[2], NULL, 16), h = (HANDLE)(ULONG_PTR)_strtoui64(argv[3], NULL, 16);
+    DWORD first = CreateIoCompletionPort(rd, NULL, KEY, 0) ? 0 : GetLastError(), second;
+    second = CreateIoCompletionPort(h, NULL, KEY, 0) ? 0 : GetLastError();
+    return (int)(first * 1000 + second);
+}
+
+/* #1251: accept()ed sockets, of a listener made by socket() and by
+ * WSASocket without WSA_FLAG_OVERLAPPED; a synchronous socket bound to an
+ * event (which error comes first). */
+static void socket_rounds(HANDLE port, HANDLE ev) {
+    int i;
+    for (i = 0; i < 2; i++) {
+        SOCKET l = i ? WSASocketW(AF_INET, SOCK_STREAM, IPPROTO_TCP, NULL, 0, 0) : socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+        SOCKET c = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP), a;
+        struct sockaddr_in at;
+        int size = sizeof at;
+        memset(&at, 0, sizeof at);
+        at.sin_family = AF_INET;
+        at.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        bind(l, (struct sockaddr *)&at, sizeof at);
+        listen(l, 1);
+        getsockname(l, (struct sockaddr *)&at, &size);
+        connect(c, (struct sockaddr *)&at, sizeof at);
+        a = accept(l, NULL, NULL);
+        kind(i ? "accept()ed, of a listener without the flag" : "accept()ed, of a socket() listener", (HANDLE)a, port);
+        closesocket(a);
+        closesocket(c);
+        closesocket(l);
+    }
+    {
+        SOCKET s = WSASocketW(AF_INET, SOCK_STREAM, IPPROTO_TCP, NULL, 0, 0);
+        kind("a socket without the flag, to an event", (HANDLE)s, ev);
+        closesocket(s);
+    }
+}
+
 static void bind_rounds(void) {
     HANDLE port = CreateIoCompletionPort(INVALID_HANDLE_VALUE, NULL, 0, 1), r, h, h2, ev, t;
     HANDLE rd, wr;
@@ -510,6 +672,10 @@ static void bind_rounds(void) {
                     NULL);
     kind("CONOUT$", h, port);
     CloseHandle(h);
+    h = CreateFileW(L"CONIN$", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0,
+                    NULL);
+    kind("CONIN$", h, port);
+    CloseHandle(h);
     h = CreateMailslotW(L"\\\\.\\mailslot\\otw1247", 0, 0, NULL);
     kind("a mailslot", h, port);
     CloseHandle(h);
@@ -539,6 +705,7 @@ static void bind_rounds(void) {
     h = CreateNamedPipeW(PIPE, PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED, 0, 1, 512, 512, 0, NULL);
     kind("a named pipe server, to an event", h, ev);
     CloseHandle(h);
+    pipe_rounds(port, ev);
 
     /* Sockets. */
     WSAStartup(MAKEWORD(2, 2), &wsa);
@@ -557,9 +724,13 @@ static void bind_rounds(void) {
     printf("bind  %-44s %s\n", "a socket, no port", r ? "ok, a new port" : res(FALSE));
     ports[0] = r;
     kind("the socket again, the port", (HANDLE)s, port);
+    kind("the socket again, to an event", (HANDLE)s, ev);
+    r = CreateIoCompletionPort((HANDLE)s, NULL, KEY, 0);
+    printf("bind  %-44s %s\n", "the socket again, no port", r ? "ok, a new port" : res(FALSE));
     closesocket(s);
     if (ports[0])
         CloseHandle(ports[0]);
+    socket_rounds(port, ev);
     CloseHandle(ev);
     CloseHandle(port);
     DeleteFileW(FILE2);
@@ -721,6 +892,9 @@ int main(int argc, char **argv) {
         port_rounds();
         RemoveDirectoryW(DIR);
         return 0;
+    }
+    if (argc > 3 && !strcmp(argv[1], "child1251")) {
+        return child_rounds(argv);
     }
     if (argc > 1 && !strcmp(argv[1], "bind1247")) {
         printf("bind  %d-bit\n", (int)sizeof(void *) * 8);

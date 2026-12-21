@@ -214,6 +214,15 @@ pub struct Kernel {
     /// Handles another process closed with DUPLICATE_CLOSE_SOURCE, kept
     /// (`revoke`) until their own process closes them too (#335).
     revoked: std::collections::HashSet<(u32, u32)>,
+    /// Pipe ends opened without overlapped I/O (CreatePipe's; a
+    /// CreateNamedPipe or CreateFile without FILE_FLAG_OVERLAPPED), by
+    /// object: its duplicates and inherited handles are the same open end
+    /// and so synchronous too. CreateIoCompletionPort refuses them (#1251);
+    /// an end not here (made some other way) binds.
+    synchronous: std::collections::HashSet<u64>,
+    /// Pipe ends bound to a completion port, by object: binding one again
+    /// (through any handle, in any process) is refused (#1251).
+    port_bound: std::collections::HashSet<u64>,
     next_handle: u32,
     pub pipes: HashMap<u64, Pipe>,
     pub processes: HashMap<u32, Process>,
@@ -452,6 +461,8 @@ impl Kernel {
             }
         }
         if !self.handles.values().any(|&other| other == id) {
+            self.synchronous.remove(&id);
+            self.port_bound.remove(&id);
             match self.objects.get(&id) {
                 Some(&Object::Job { job }) => {
                     self.objects.remove(&id);
@@ -473,6 +484,32 @@ impl Kernel {
             }
         }
         true
+    }
+
+    /// `pid`'s `handle` was opened without overlapped I/O (see
+    /// `synchronous`).
+    pub fn set_synchronous(&mut self, pid: u32, handle: u32) {
+        if let Some(&id) = self.handles.get(&(pid, handle)) {
+            self.synchronous.insert(id);
+        }
+    }
+
+    /// Whether `pid`'s `handle` was opened without overlapped I/O, through
+    /// any handle to the same object.
+    pub fn is_synchronous(&self, pid: u32, handle: u32) -> bool {
+        self.handles.get(&(pid, handle)).is_some_and(|id| self.synchronous.contains(id))
+    }
+
+    /// Mark the object behind `pid`'s `handle` bound to a completion port:
+    /// false when it was already (see `port_bound`).
+    pub fn bind_once(&mut self, pid: u32, handle: u32) -> bool {
+        self.handles.get(&(pid, handle)).is_some_and(|&id| self.port_bound.insert(id))
+    }
+
+    /// Whether the object behind `pid`'s `handle` is bound to a completion
+    /// port.
+    pub fn port_bound(&self, pid: u32, handle: u32) -> bool {
+        self.handles.get(&(pid, handle)).is_some_and(|id| self.port_bound.contains(id))
     }
 
     pub fn set_inheritable(&mut self, pid: u32, handle: u32, inherit: bool) {
