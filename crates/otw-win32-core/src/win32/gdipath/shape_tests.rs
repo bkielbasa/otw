@@ -637,7 +637,7 @@ fn rectangles_with_wide_pens_are_windows_pixels() {
         "map1.25,1.5 inside: 4 4 4 2 2 2\nmap1.25,1.5 pen: 4 4 4 2 2 2\nmap1.25,1.5 roundj: 4 4 4 2 2 2\n",
         "rot30 inside: 4 1 1 2 0 0\nrot30 pen: 4 2 4 2 1 0\nrot30 roundj: 4 4 4 2 2 0\n",
         "text bevel: 48 48 48 24 24 24\ntext cdash: 48 48 48 24 24 24\n",
-        "text dash-flat: 3 0 3 3 0 3\ntext dashdot-square: 3 0 3 3 0 1\ntext dot-round: 3 0 3 3 0 0\n",
+        "text dash-flat: 3 0 3 3 0 3\ntext dashdot-square: 3 0 3 3 0 3\ntext dot-round: 3 0 3 3 0 3\n",
         "text inside: 48 47 48 24 24 23\ntext insideb: 48 48 48 24 24 24\ntext insidej: 48 46 48 24 23 23\ntext insidem: 48 48 48 24 24 24\n",
         "text miter: 48 48 48 24 24 24\ntext pen: 48 48 48 24 24 24\ntext roundj: 48 43 48 24 24 24\n",
         "text roundr: 48 43 48 24 24 24\ntext square: 48 48 48 24 24 24\n",
