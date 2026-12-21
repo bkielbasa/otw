@@ -77,10 +77,10 @@ fn the_familys_faces_have_the_regular_faces_cells() {
 
 /// GetTextMetrics of Segoe UI, by Selawik: the height, ascent, descent
 /// and both leadings are Windows' at every measured height from 3 (an
-/// em) and 3 (a cell) up, for every face of the family measured. (Not
-/// the internal leading of two cells outside Segoe UI's table, 6 and 340,
-/// where Windows has an em a pixel smaller than the cell height scaled
-/// and rounded gives: 2 and 85, here 1 and 84.)
+/// em) and 3 (a cell) up and with no height (#1181), for every face of
+/// the family measured. Two cells outside Segoe UI's table, 6 and 340,
+/// have an em a pixel smaller than the cell height scaled and rounded
+/// gives (`cell_em`): internal leadings of 2 and 85.
 #[test]
 fn selawik_for_segoe_ui_has_windows_cells_at_every_measured_height() {
     let mut wrong = Vec::new();
@@ -90,17 +90,13 @@ fn selawik_for_segoe_ui_has_windows_cells_at_every_measured_height() {
             continue;
         }
         for (height, tm) in &face.heights {
-            if height.abs() < 3 {
+            if matches!(height.abs(), 1 | 2) {
                 continue;
             }
             let Some(font) = selawik(&face.face, *height, face.weight, face.italic) else { continue };
             let m = font.text_metrics();
             let ours = [m.height, m.ascent, m.descent, m.internal_leading, m.external_leading];
             checked += 1;
-            if matches!(height, 6 | 340) {
-                assert_eq!((&ours[..3], ours[3] + 1, ours[4]), (&tm[..3], tm[3], tm[4]), "{} at {height}", face.face);
-                continue;
-            }
             if ours[..] != tm[..5] {
                 wrong.push(format!("{} {} {} at {height}: {ours:?}, Windows {:?}", face.face, face.weight, face.italic, &tm[..5]));
             }
@@ -108,7 +104,7 @@ fn selawik_for_segoe_ui_has_windows_cells_at_every_measured_height() {
     }
     assert!(wrong.is_empty(), "{} of {checked}:\n{}", wrong.len(), wrong[..wrong.len().min(60)].join("\n"));
     if selawik("Segoe UI", -12, 400, false).is_some() {
-        assert_eq!(checked, 16 * 696);
+        assert_eq!(checked, 16 * 697);
     }
 }
 
@@ -138,6 +134,18 @@ fn a_cell_height_selects_segoe_uis_em() {
         let Some(font) = selawik("Segoe UI", height, 400, false) else { return };
         let m = font.text_metrics();
         assert_eq!((m.ascent, m.descent), cell, "at {height}");
+    }
+    // A cell outside the table has the em whose own cell fits it (#1181):
+    // 6 the 4 pixel em and 340 the 255 pixel one, the letters at that
+    // size, where the height scaled rounds to 5 and 256.
+    for (height, em, tm) in [(6, 4.0, (6, 5, 1, 2)), (340, 255.0, (340, 276, 64, 85)), (341, 256.0, (341, 277, 64, 85)), (9, 7.0, (9, 7, 2, 2))] {
+        let Some(font) = selawik("Segoe UI", height, 400, false) else { return };
+        let m = font.text_metrics();
+        assert_eq!((font.ppem, (m.height, m.ascent, m.descent, m.internal_leading)), (em, tm), "at {height}");
+    }
+    // Selawik by its own name has no such table: the rounded em.
+    if let Some(font) = selawik("Selawik", 340, 400, false) {
+        assert_eq!(font.fitted_em, None);
     }
 }
 

@@ -168,6 +168,10 @@ pub struct Font {
     /// The cell from the font's VDMX table for this size, as Windows
     /// takes it: ascent and descent in pixels.
     pub vdmx: Option<(i32, i32)>,
+    /// The whole em of a cell height that a font with a VDMX table has no
+    /// record for (`cell_em`): TEXTMETRIC's internal leading is what the
+    /// cell has over it, not over the scale's em.
+    pub fitted_em: Option<i32>,
 }
 
 /// Names of fonts GDI draws with OTW's bitmap faces rather than as
@@ -270,13 +274,16 @@ impl Font {
             charset: lf.charset,
             bold: false,
             vdmx: None,
+            fitted_em: None,
         };
         font.oblique = lf.italic && font.face.style == 0;
         font.bold = weight > 550 && font.face.weight <= 550;
         let upem = font.upem();
         let (ascent, descent) = font.win_metrics();
-        // As Windows: no height is 16 pixels of cell.
-        let height = if lf.height == 0 { 16 } else { lf.height };
+        // As Windows (measured: scripts/windows-oracle/hfont1181.c, #1181):
+        // no height is an em of 16 pixels (12 points at 96 dpi) in every
+        // TrueType font, what lfHeight -16 selects; not a cell of 16.
+        let height = if lf.height == 0 { -DEFAULT_EM } else { lf.height };
         // As Windows (measured: scripts/windows-oracle/fontadv.c, #888): a
         // cell height is a scale, 16.16, of that height over the font's
         // cell; the em is the font's units per em at that scale, rounded
@@ -297,11 +304,18 @@ impl Font {
         // Where the font has a VDMX record for the size, Windows takes its
         // em and cell from there.
         // Selawik standing in for Segoe UI has Segoe UI's (#1083).
-        let record = if segoe_ui::stands_in(fonts::substitute(name.trim()), &font.face) { vdmx_pick(segoe_ui::records(), height) } else { font.vdmx_record(height) };
+        let stands_in = segoe_ui::stands_in(fonts::substitute(name.trim()), &font.face);
+        let record = if stands_in { vdmx_pick(segoe_ui::records(), height) } else { font.vdmx_record(height) };
         if let Some((ppem, high, low)) = record {
             font.ppem = ppem as f32;
             font.metric = fixed(font.ppem, upem);
             font.vdmx = Some((high, -low));
+        } else if height > 0 && (stands_in || font.vdmx_group().is_some()) {
+            // A cell the table has no record for: the cell is the design
+            // one at the height's scale, the em the one that fits it.
+            let em = cell_em(height, upem as i64, (ascent + descent) as i64);
+            font.ppem = em as f32;
+            font.fitted_em = Some(em);
         }
         if lf.width != 0 {
             let average = font.os2(2) as i16 as f32 * font.ppem / upem;
@@ -520,9 +534,8 @@ impl Font {
         Some(levels.clipped(-cell.1, cell.0))
     }
 
-    /// The VDMX record (for a 1:1 device) of a LOGFONT height
-    /// (`vdmx_pick`), as (em, yMax, yMin) in pixels.
-    pub fn vdmx_record(&self, height: i32) -> Option<(i32, i32, i32)> {
+    /// The font's VDMX table and where its group for a 1:1 device starts.
+    fn vdmx_group(&self) -> Option<(&[u8], usize)> {
         let table = self.data.table(b"VDMX")?;
         let ratios = be16(table, 4) as usize;
         let group = (0..ratios).find_map(|r| {
@@ -531,6 +544,13 @@ impl Font {
             let fits = (x == 0 && start == 0 && end == 0) || (start <= x && x <= end);
             fits.then(|| be16(table, 6 + ratios * 4 + r * 2) as usize)
         })?;
+        Some((table, group))
+    }
+
+    /// The VDMX record (for a 1:1 device) of a LOGFONT height
+    /// (`vdmx_pick`), as (em, yMax, yMin) in pixels.
+    pub fn vdmx_record(&self, height: i32) -> Option<(i32, i32, i32)> {
+        let (table, group) = self.vdmx_group()?;
         let records = (be16(table, group) as usize).min(table.len().saturating_sub(group + 4) / 6);
         let entries = (0..records).map(|k| {
             let at = group + 4 + k * 6;
@@ -599,7 +619,7 @@ impl Font {
             descent,
             // What the cell has over the em (measured: not the font's
             // own difference scaled, which may round another way).
-            internal_leading: ascent + descent - self.metric_units(upem),
+            internal_leading: ascent + descent - self.fitted_em.unwrap_or_else(|| self.metric_units(upem)),
             external_leading: self.metric_units(gap).max(0),
             average_width: if average > 0 { average } else { ((ascent + descent) * 2 + 3) / 5 } + i32::from(self.bold),
             max_width: self.metric_width(head(40) - head(36)) + i32::from(self.bold),
@@ -878,6 +898,34 @@ fn vdmx_pick(entries: impl Iterator<Item = (i32, i32, i32)>, height: i32) -> Opt
         entries.find(|&(ppem, _, _)| ppem == -height)
     };
     picked.filter(|&(ppem, high, low)| ppem > 0 && high - low > 0)
+}
+
+/// The em, in pixels, LOGFONT's lfHeight 0 stands for in a TrueType font:
+/// 12 points at 96 dpi. Measured (scripts/windows-oracle/hfont1181.c,
+/// #1181): TEXTMETRIC at 0 is the one at -16 for every TrueType face asked
+/// for, OTW's and Windows' own. (A raster font's is its cell of 16.)
+pub const DEFAULT_EM: i32 = 16;
+
+/// The em of a cell `height` pixels high that a font with a VDMX table
+/// has no record for (lower than the first record's cell or higher than
+/// the last's), for a font of `upem` units per em and a design cell of
+/// `cell` units: the height's em at the cell's scale, rounded, or the one
+/// below it when that em's own cell, rounded (a half up), is higher than
+/// the height. Measured on Segoe UI (scripts/windows-oracle/segoe1083.c,
+/// #1181), a cell of 2724 units in an em of 2048: a cell of 6 is the 4
+/// pixel em (4.51 scaled; 5 pixels per em are 6.65 of cell) and one of
+/// 340 the 255 pixel em (255.62 scaled; 256 are 340.5), where 344 is the
+/// 259 pixel one (258.63; 344.49). A font without the table keeps the
+/// rounded em (fontadv.c: Liberation Sans' cell of 14 is its 13 pixel em,
+/// 12.53 scaled, whose cell is 14.52).
+fn cell_em(height: i32, upem: i64, cell: i64) -> i32 {
+    let (upem, cell) = (upem.max(1), cell.max(1));
+    let scale = (height as i64 * 65536 + cell / 2) / cell;
+    let mut em = (upem * scale + 0x8000) >> 16;
+    while em > 1 && (cell * em * 2 + upem) / (upem * 2) > height as i64 {
+        em -= 1;
+    }
+    em.clamp(1, 16384) as i32
 }
 
 /// A simulated bold outline: the outline and itself moved by `shift` (a
@@ -1310,6 +1358,7 @@ fn linked_font(db: &fonts::FontDb, state: &State, lf: &LogFont, base: &Font, nam
     font.metric = (base.ppem as f64 * 65536.0 / font.upem().max(1.0) as f64 + 0.5) as i32;
     font.x_scale = base.x_scale;
     font.vdmx = None;
+    font.fitted_em = None;
     Some(font)
 }
 
@@ -2651,6 +2700,8 @@ mod segoe_ui;
 
 #[cfg(test)]
 mod advance_tests;
+#[cfg(test)]
+mod height_tests;
 #[cfg(test)]
 mod segoe_tests;
 #[cfg(test)]
