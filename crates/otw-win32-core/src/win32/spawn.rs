@@ -205,11 +205,15 @@ pub struct Child {
     screen: (i32, i32),
     script: Option<Script>,
     std_handles: [u32; 3],
+    /// Its parent's standard handles duplicated (a console program's only).
+    std_handles_duplicated: bool,
     /// Its parent's open files it inherits (those marked inheritable, or
     /// listed), kept by number (WiX's Burn passes its own file, opened
     /// inheritable, to the copy of itself it starts as
     /// `-burn.filehandle.*`), and the parent's next handle number.
     files: Vec<(u32, std::fs::File, Vec<u8>)>,
+    /// Its parent's NUL devices it gets, by number, with their path.
+    null_devices: Vec<(u32, Vec<u8>)>,
     next_handle: u32,
     /// The events, mutexes and semaphores it inherited: by the numbers
     /// they have in its parent, which are below `kobj::FIRST_HANDLE` (the
@@ -384,12 +388,20 @@ pub fn prepare(parent: &ApiContext, path: &[u8], command_line: &[u8], directory:
         }
         (pid, sync_handles)
     });
-    // Its standard handles: the ones STARTUPINFO names, or else its
-    // parent's (when that has its own and the child inherits).
+    // Its standard handles (`std1209.c`, #1209): the values STARTUPINFO
+    // names, or else its parent's, when it inherits handles (each the
+    // child's only if it inherited it); none when it does not, and none
+    // of its parent's in a console of its own or none (it gets the
+    // console's). A console program that inherits nothing gets its
+    // parent's own standard handles duplicated (a window program does
+    // not: `console::process_starting`).
+    const CONSOLE_FLAGS: u32 = 0x8 | 0x10 | 0x0800_0000; // DETACHED_PROCESS, CREATE_NEW_CONSOLE, CREATE_NO_WINDOW
+    let duplicated = options.std_handles.is_none() && !options.inherit && options.creation_flags & CONSOLE_FLAGS == 0;
     let wanted = match options.std_handles {
-        Some(handles) => handles,
-        None if options.inherit => parent.shared.borrow().std_handles,
-        None => [0; 3],
+        Some(handles) if options.inherit => handles,
+        None if options.creation_flags & CONSOLE_FLAGS != 0 => [0; 3],
+        None if options.inherit || duplicated => parent.shared.borrow().std_handles,
+        _ => [0; 3],
     };
     // The parent's own handles it gets: those marked inheritable, or
     // those listed (PROC_THREAD_ATTRIBUTE_HANDLE_LIST), when it lets the
@@ -403,7 +415,7 @@ pub fn prepare(parent: &ApiContext, path: &[u8], command_line: &[u8], directory:
     } else {
         Vec::new()
     };
-    let std_handles = wanted.map(|handle| std_handle_for(parent, parent_pid, pid, handle, &own));
+    let std_handles = wanted.map(|handle| std_handle_for(parent, parent_pid, pid, handle, duplicated));
     // What it gets of a console.
     crate::win32::console::child_created(parent_pid, pid, options.creation_flags, options.hidden, options.title.clone());
     // (A service takes none of the caller's scripted input.)
@@ -415,6 +427,15 @@ pub fn prepare(parent: &ApiContext, path: &[u8], command_line: &[u8], directory:
     // Its parent's process and thread handles (#299).
     let objects: Vec<(u32, crate::win32::sync::Object)> =
         own.iter().filter_map(|&handle| Some((handle, crate::win32::sync::handed_down(parent, handle)?))).collect();
+    // The NUL devices it inherits, and those among its parent's standard
+    // handles duplicated for it (by the same number).
+    let null_devices: Vec<(u32, u32, Vec<u8>)> = own
+        .iter()
+        .map(|&handle| (handle, handle))
+        .chain(wanted.into_iter().zip(std_handles).filter(|_| duplicated))
+        .filter(|&(handle, _)| handle != 0 && crate::win32::crt::is_null_handle(parent, handle))
+        .filter_map(|(handle, theirs)| Some((handle, theirs, parent.shared.borrow().file_paths.get(&handle)?.clone())))
+        .collect();
     let mut state = parent.shared.borrow_mut();
     // The parent's files (the two share each file's position, as
     // inherited handles do): its own, and those another process passed
@@ -440,7 +461,14 @@ pub fn prepare(parent: &ApiContext, path: &[u8], command_line: &[u8], directory:
         crate::win32::shares::with(|s| s.duplicate((state.pid, *handle), (pid, *handle)));
     }
     // What stays inheritable in the child, as in its parent.
-    let own_inheritable = own.iter().copied().filter(|handle| state.own_inheritable.contains(handle)).collect();
+    let own_inheritable = own
+        .iter()
+        .map(|&handle| (handle, handle))
+        .chain(null_devices.iter().map(|&(handle, theirs, _)| (handle, theirs)))
+        .filter(|(handle, _)| state.own_inheritable.contains(handle))
+        .map(|(_, theirs)| theirs)
+        .collect();
+    let null_devices = null_devices.into_iter().map(|(_, theirs, path)| (theirs, path)).collect();
     let next_handle = state.next_handle;
     // (A service's process is started by the service control manager.)
     let started_by_nt = !options.service && (state.x64 || state.needs_nt);
@@ -490,7 +518,9 @@ pub fn prepare(parent: &ApiContext, path: &[u8], command_line: &[u8], directory:
         screen: state.gui.screen,
         script,
         std_handles,
+        std_handles_duplicated: duplicated,
         files,
+        null_devices,
         next_handle,
         sync_handles,
         objects,
@@ -499,25 +529,28 @@ pub fn prepare(parent: &ApiContext, path: &[u8], command_line: &[u8], directory:
     }
 }
 
-/// The child's handle for standard handle `handle` of its parent: the
-/// same one when it inherited it, else a handle of its own to the same
-/// pipe or file; 0 (the console) for the console or what it cannot have.
-/// `inherited`: the parent's own handles the child inherits (a file among
-/// them is its standard handle by the same number, the one open file
-/// with one share mode: `share1198.c`, #1198).
-fn std_handle_for(parent: &ApiContext, parent_pid: u32, pid: u32, handle: u32, inherited: &[u32]) -> u32 {
-    if is_console(handle) {
+/// The child's handle for standard handle `handle` of its parent
+/// (`std1209.c`, #1209); 0 (the console) for the console's.
+/// Not `duplicate`d: the same value, which is the child's handle only
+/// when it inherited it (a file is then the one open file with one share
+/// mode: `share1198.c`, #1198), else no handle (ERROR_INVALID_HANDLE). `duplicate`: a handle of the child's
+/// own to the same pipe or file, inheritable when the parent's is.
+fn std_handle_for(parent: &ApiContext, parent_pid: u32, pid: u32, handle: u32, duplicate: bool) -> u32 {
+    if is_console(handle) || crate::win32::console::is_console(parent, handle) {
         return 0;
     }
-    if inherited.contains(&handle) && parent.shared.borrow().files.contains_key(&handle) {
+    if !duplicate {
         return handle;
     }
+    // NUL: another number (`prepare` gives it the device).
+    if crate::win32::crt::is_null_handle(parent, handle) {
+        return parent.shared.borrow_mut().alloc_handle() | 0x0070_0000;
+    }
+    let inheritable = parent.shared.borrow().own_inheritable.contains(&handle);
     if let Some(own) = kobj::with(|k| {
-        if k.owns(pid, handle) {
-            Some(handle)
-        } else {
-            k.duplicate(parent_pid, handle, pid, None)
-        }
+        let own = k.duplicate(parent_pid, handle, pid, None)?;
+        k.set_inheritable(pid, own, k.inheritable(parent_pid).contains(&handle));
+        Some(own)
     }) {
         return own;
     }
@@ -527,8 +560,12 @@ fn std_handle_for(parent: &ApiContext, parent_pid: u32, pid: u32, handle: u32, i
         shared.files.get(&handle).and_then(|f| f.try_clone().ok()).map(|f| (f, shared.file_paths.get(&handle).cloned().unwrap_or_default()))
     };
     match file {
-        Some((file, path)) => kobj::with(|k| k.create(pid, kobj::Object::File { file: std::sync::Arc::new(file), path })),
-        None => 0,
+        Some((file, path)) => kobj::with(|k| {
+            let own = k.create(pid, kobj::Object::File { file: std::sync::Arc::new(file), path });
+            k.set_inheritable(pid, own, inheritable);
+            own
+        }),
+        None => handle,
     }
 }
 
@@ -556,9 +593,13 @@ impl Child {
                 state.gui.script_lent = true;
             }
             state.std_handles = self.std_handles;
+            state.std_handles_duplicated = self.std_handles_duplicated;
             state.clipboard.system = self.clipboard.clone();
             for (handle, file, path) in self.files.drain(..) {
                 state.files.insert(handle, file);
+                state.file_paths.insert(handle, path);
+            }
+            for (handle, path) in self.null_devices.drain(..) {
                 state.file_paths.insert(handle, path);
             }
             state.next_handle = state.next_handle.max(self.next_handle);
@@ -1126,6 +1167,10 @@ pub fn stub_program_for(function: &str, subsystem: u16) -> Vec<u8> {
     file
     }
 }
+
+#[cfg(test)]
+#[path = "spawn_std_tests.rs"]
+mod std_tests;
 
 #[cfg(test)]
 mod tests {
@@ -2145,17 +2190,20 @@ mod tests {
 
     #[test]
     fn a_child_is_given_its_parents_file_as_standard_output() {
-        // A 32-bit parent's own file (not a kernel object) as the child's
-        // standard output: the child gets the same open file.
+        // A 32-bit parent's own file (not a kernel object), inheritable, as
+        // the child's standard output: the child gets the same open file
+        // by its number (#1209).
         fn child(ctx: &ApiContext, memory: &mut Sparse) -> u32 {
             let out = call(ctx, memory, "GetStdHandle", &[(-11i32) as u32]);
-            assert!(out >= kobj::FIRST_HANDLE);
+            assert!(ctx.shared.borrow().files.contains_key(&out));
             u32::from(write(ctx, memory, out, b"logged") != 1)
         }
         let (ctx, mut memory) = parent(child);
         let _ = memory.write_bytes(COMMAND + 0x40, b"C:\\LOG.TXT\0");
-        // CreateFileA(name, GENERIC_WRITE, 0, 0, CREATE_ALWAYS, 0, 0)
-        let file = call(&ctx, &mut memory, "CreateFileA", &[COMMAND + 0x40, 0x4000_0000, 0, 0, 2, 0, 0]);
+        // SECURITY_ATTRIBUTES: length, descriptor, bInheritHandle.
+        let _ = memory.write_bytes(OUT + 8, &[12, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0]);
+        // CreateFileA(name, GENERIC_WRITE, 0, &sa, CREATE_ALWAYS, 0, 0)
+        let file = call(&ctx, &mut memory, "CreateFileA", &[COMMAND + 0x40, 0x4000_0000, 0, OUT + 8, 2, 0, 0]);
         assert_ne!(file, u32::MAX);
         let (process, _) = create_process(&ctx, &mut memory, true, 0, Some([0, file, 0]));
         assert_eq!(call(&ctx, &mut memory, "WaitForSingleObject", &[process, INFINITE]), 0);

@@ -623,13 +623,14 @@ pub fn dispatch(
                 if std::env::var_os("OTW_TRACE_FILES").is_some() {
                     eprintln!("[file] CreateFile {:?} access {access:#x} disposition {disposition} -> {:?}", String::from_utf8_lossy(&path), host);
                 }
-                if !create && !host.exists() {
+                // (NUL is there to open, and shared by any: `std1209.c`.)
+                if !create && !host.exists() && !null_device {
                     return Err(Failed::Missing);
                 }
                 // Share modes (`shares`): checked before the file is
                 // touched (an open that truncates must not, if it may not
                 // open).
-                let share_key = (!host.is_dir()).then(|| host.to_string_lossy().into_owned());
+                let share_key = (!host.is_dir() && !null_device).then(|| host.to_string_lossy().into_owned());
                 if let Some(key) = &share_key {
                     crate::win32::shares::with(|s| s.check(key, uses, share)).map_err(Failed::Sharing)?;
                 }
@@ -688,7 +689,10 @@ pub fn dispatch(
                             return ok(INVALID);
                         }
                     }
-                    ctx.shared.borrow_mut().file_paths.insert(handle, path);
+                    // (NUL keeps the device's name: it is no file.)
+                    if !null_device {
+                        ctx.shared.borrow_mut().file_paths.insert(handle, path);
+                    }
                     // Inheritable when its SECURITY_ATTRIBUTES says (#298).
                     crate::win32::spawn::set_own_inheritable(ctx, handle, crate::win32::sync::inherits(memory, args[3]));
                     trace_io(ctx, handle, format_args!("opened (access {access:#x}, share {share:#x}, disposition {disposition}, size {:?})", crt::file_size(ctx, handle)));

@@ -621,6 +621,16 @@ pub fn child_created(parent: u32, child: u32, flags: u32, hidden: bool, title: O
 /// or by a program with none) gets a new one with a window.
 pub fn process_starting(ctx: &ApiContext, console_program: bool, title: &str) {
     let me = pid(ctx);
+    // Its parent's standard handles, duplicated for it because it inherits
+    // none: a window program has none (`std1209.c`, #1209).
+    if std::mem::take(&mut ctx.shared.borrow_mut().std_handles_duplicated) && !console_program {
+        let handles = std::mem::take(&mut ctx.shared.borrow_mut().std_handles);
+        crate::win32::kobj::with(|k| {
+            for handle in handles.into_iter().filter(|&h| h != 0) {
+                k.close(me, handle);
+            }
+        });
+    }
     let start = with(|s| s.starting.remove(&me));
     // The title the program's STARTUPINFO gave, else the program's own.
     let title = start.as_ref().and_then(|s| s.title.clone()).unwrap_or_else(|| title.to_string());

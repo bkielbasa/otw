@@ -1920,18 +1920,18 @@ mod tests {
         writeln!(out, "child: ended ok").unwrap();
         assert_eq!(out, share1198("standard error, inheritable"));
 
-        // Not inheritable: on Windows the child's standard error is no
-        // handle of its own (its size: ERROR_INVALID_HANDLE). OTW gives it
-        // one to the same file, which holds no share mode; that line is
-        // not compared (#1209).
+        // Not inheritable: the child's standard error is the value, with no
+        // handle of its own behind it (#1209).
         let mut out = String::new();
         let h = parent.open_inheritable(FILE1198, READ_WRITE, 0, false);
         writeln!(out, "parent: open ok\nchild: start ok").unwrap();
-        let child = parent.start(with_error(h));
+        let mut child = parent.start(with_error(h));
+        let error = child.ctx.shared.borrow().std_handles[2];
+        assert_eq!(error, h);
         out += &parent.tries("both hold it", FILE1198, &dir);
         writeln!(out, "parent: close {}", parent.res("CloseHandle", &[h])).unwrap();
         out += &parent.tries("the parent closed it", FILE1198, &dir);
-        writeln!(out, "child: size err 6").unwrap();
+        writeln!(out, "child: size {}", child.size(error)).unwrap();
         child.end();
         writeln!(out, "child: ended ok").unwrap();
         assert_eq!(out, share1198("standard error, not inheritable"));

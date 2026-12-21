@@ -234,8 +234,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "InitializeCriticalSectionAndSpinCount" => ok(1),
         "HeapQueryInformation" => ok(0),
         "GetFileType" => {
-            // FILE_TYPE_CHAR for the standard handles, FILE_TYPE_DISK otherwise.
-            let standard = matches!(args[0] as i32, -10 | -11 | -12);
+            // FILE_TYPE_CHAR for the standard handles and NUL
+            // (`std1209.c`), FILE_TYPE_DISK otherwise.
+            let standard = matches!(args[0] as i32, -10 | -11 | -12) || crate::win32::crt::is_null_handle(ctx, args[0]);
             ok(if standard { 2 } else { 1 })
         }
         "SetFilePointerEx" => {

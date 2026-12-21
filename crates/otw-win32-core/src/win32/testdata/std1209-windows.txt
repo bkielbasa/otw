@@ -1,0 +1,352 @@
+Windows 6.2.9200
+AllocConsole ok
+
+== STARTF_USESTDHANDLES, output file, inheritable, bInheritHandles TRUE
+  input: null, type unknown (err 6), information err 6, console mode err 6
+  output: same, type disk, inheritable, console mode err 6, write ok
+  error: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+  arrived: 1 bytes
+
+== STARTF_USESTDHANDLES, output file, inheritable, bInheritHandles FALSE
+  input: null, type unknown (err 6), information err 6, console mode err 6
+  output: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+  error: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+  arrived: 0 bytes
+
+== STARTF_USESTDHANDLES, output file, not inheritable, bInheritHandles TRUE
+  input: null, type unknown (err 6), information err 6, console mode err 6
+  output: same, type unknown (err 6), information err 6, console mode err 6, write err 6
+  error: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+  arrived: 0 bytes
+
+== STARTF_USESTDHANDLES, output file, not inheritable, bInheritHandles FALSE
+  input: null, type unknown (err 6), information err 6, console mode err 6
+  output: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+  error: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+  arrived: 0 bytes
+
+== STARTF_USESTDHANDLES, output pipe, inheritable, bInheritHandles TRUE
+  input: null, type unknown (err 6), information err 6, console mode err 6
+  output: same, type pipe, inheritable, console mode err 6, write ok
+  error: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+  arrived: 1 bytes
+
+== STARTF_USESTDHANDLES, output pipe, inheritable, bInheritHandles FALSE
+  input: null, type unknown (err 6), information err 6, console mode err 6
+  output: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+  error: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+  arrived: 0 bytes
+
+== STARTF_USESTDHANDLES, output pipe, not inheritable, bInheritHandles TRUE
+  input: null, type unknown (err 6), information err 6, console mode err 6
+  output: same, type unknown (err 6), information err 6, console mode err 6, write err 6
+  error: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+  arrived: 0 bytes
+
+== STARTF_USESTDHANDLES, output pipe, not inheritable, bInheritHandles FALSE
+  input: null, type unknown (err 6), information err 6, console mode err 6
+  output: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+  error: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+  arrived: 0 bytes
+
+== STARTF_USESTDHANDLES, output NUL, inheritable, bInheritHandles TRUE
+  input: null, type unknown (err 6), information err 6, console mode err 6
+  output: same, type char, inheritable, console mode err 6, write ok
+  error: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+
+== STARTF_USESTDHANDLES, output NUL, inheritable, bInheritHandles FALSE
+  input: null, type unknown (err 6), information err 6, console mode err 6
+  output: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+  error: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+
+== STARTF_USESTDHANDLES, output NUL, not inheritable, bInheritHandles TRUE
+  input: null, type unknown (err 6), information err 6, console mode err 6
+  output: same, type unknown (err 6), information err 6, console mode err 6, write err 6
+  error: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+
+== STARTF_USESTDHANDLES, output NUL, not inheritable, bInheritHandles FALSE
+  input: null, type unknown (err 6), information err 6, console mode err 6
+  output: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+  error: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+
+== STARTF_USESTDHANDLES, output console, inheritable, bInheritHandles TRUE
+  input: null, type unknown (err 6), information err 6, console mode err 6
+  output: same, type char, inheritable, console mode ok, write ok
+  error: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+
+== STARTF_USESTDHANDLES, output console, inheritable, bInheritHandles FALSE
+  input: null, type unknown (err 6), information err 6, console mode err 6
+  output: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+  error: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+
+== STARTF_USESTDHANDLES, output console, not inheritable, bInheritHandles TRUE
+  input: null, type unknown (err 6), information err 6, console mode err 6
+  output: same, type unknown (err 6), information err 6, console mode err 6, write err 6
+  error: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+
+== STARTF_USESTDHANDLES, output console, not inheritable, bInheritHandles FALSE
+  input: null, type unknown (err 6), information err 6, console mode err 6
+  output: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+  error: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+
+== no STARTF_USESTDHANDLES, the parent's output file, inheritable, bInheritHandles TRUE
+  input: null, type unknown (err 6), information err 6, console mode err 6
+  output: same, type disk, inheritable, console mode err 6, write ok
+  error: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+  arrived: 1 bytes
+
+== no STARTF_USESTDHANDLES, the parent's output file, inheritable, bInheritHandles FALSE
+  input: null, type unknown (err 6), information err 6, console mode err 6
+  output: other, type disk, inheritable, console mode err 6, write ok
+  error: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+  arrived: 1 bytes
+
+== no STARTF_USESTDHANDLES, the parent's output file, not inheritable, bInheritHandles TRUE
+  input: null, type unknown (err 6), information err 6, console mode err 6
+  output: same, type unknown (err 6), information err 6, console mode err 6, write err 6
+  error: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+  arrived: 0 bytes
+
+== no STARTF_USESTDHANDLES, the parent's output file, not inheritable, bInheritHandles FALSE
+  input: null, type unknown (err 6), information err 6, console mode err 6
+  output: other, type disk, not inheritable, console mode err 6, write ok
+  error: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+  arrived: 1 bytes
+
+== no STARTF_USESTDHANDLES, the parent's output pipe, inheritable, bInheritHandles TRUE
+  input: null, type unknown (err 6), information err 6, console mode err 6
+  output: same, type pipe, inheritable, console mode err 6, write ok
+  error: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+  arrived: 1 bytes
+
+== no STARTF_USESTDHANDLES, the parent's output pipe, inheritable, bInheritHandles FALSE
+  input: null, type unknown (err 6), information err 6, console mode err 6
+  output: other, type pipe, inheritable, console mode err 6, write ok
+  error: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+  arrived: 1 bytes
+
+== no STARTF_USESTDHANDLES, the parent's output pipe, not inheritable, bInheritHandles TRUE
+  input: null, type unknown (err 6), information err 6, console mode err 6
+  output: same, type unknown (err 6), information err 6, console mode err 6, write err 6
+  error: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+  arrived: 0 bytes
+
+== no STARTF_USESTDHANDLES, the parent's output pipe, not inheritable, bInheritHandles FALSE
+  input: null, type unknown (err 6), information err 6, console mode err 6
+  output: other, type pipe, not inheritable, console mode err 6, write ok
+  error: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+  arrived: 1 bytes
+
+== no STARTF_USESTDHANDLES, the parent's output NUL, inheritable, bInheritHandles TRUE
+  input: null, type unknown (err 6), information err 6, console mode err 6
+  output: same, type char, inheritable, console mode err 6, write ok
+  error: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+
+== no STARTF_USESTDHANDLES, the parent's output NUL, inheritable, bInheritHandles FALSE
+  input: null, type unknown (err 6), information err 6, console mode err 6
+  output: other, type char, inheritable, console mode err 6, write ok
+  error: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+
+== no STARTF_USESTDHANDLES, the parent's output NUL, not inheritable, bInheritHandles TRUE
+  input: null, type unknown (err 6), information err 6, console mode err 6
+  output: same, type unknown (err 6), information err 6, console mode err 6, write err 6
+  error: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+
+== no STARTF_USESTDHANDLES, the parent's output NUL, not inheritable, bInheritHandles FALSE
+  input: null, type unknown (err 6), information err 6, console mode err 6
+  output: other, type char, not inheritable, console mode err 6, write ok
+  error: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+
+== no STARTF_USESTDHANDLES, the parent's output console, inheritable, bInheritHandles TRUE
+  input: null, type unknown (err 6), information err 6, console mode err 6
+  output: same, type char, inheritable, console mode ok, write ok
+  error: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+
+== no STARTF_USESTDHANDLES, the parent's output console, inheritable, bInheritHandles FALSE
+  input: null, type unknown (err 6), information err 6, console mode err 6
+  output: other, type char, inheritable, console mode ok, write ok
+  error: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+
+== no STARTF_USESTDHANDLES, the parent's output console, not inheritable, bInheritHandles TRUE
+  input: null, type unknown (err 6), information err 6, console mode err 6
+  output: same, type unknown (err 6), information err 6, console mode err 6, write err 6
+  error: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+
+== no STARTF_USESTDHANDLES, the parent's output console, not inheritable, bInheritHandles FALSE
+  input: null, type unknown (err 6), information err 6, console mode err 6
+  output: other, type char, not inheritable, console mode ok, write ok
+  error: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+
+== a handle list naming it, output file, inheritable, bInheritHandles TRUE
+  input: null, type unknown (err 6), information err 6, console mode err 6
+  output: same, type disk, inheritable, console mode err 6, write ok
+  error: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+  arrived: 1 bytes
+
+== a handle list naming another file only, output file, inheritable, bInheritHandles TRUE
+  input: null, type unknown (err 6), information err 6, console mode err 6
+  output: same, type unknown (err 6), information err 6, console mode err 6, write err 6
+  error: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+  arrived: 0 bytes
+
+== a handle list naming it, output pipe, inheritable, bInheritHandles TRUE
+  input: null, type unknown (err 6), information err 6, console mode err 6
+  output: same, type pipe, inheritable, console mode err 6, write ok
+  error: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+  arrived: 1 bytes
+
+== a handle list naming another file only, output pipe, inheritable, bInheritHandles TRUE
+  input: null, type unknown (err 6), information err 6, console mode err 6
+  output: same, type unknown (err 6), information err 6, console mode err 6, write err 6
+  error: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+  arrived: 0 bytes
+
+== CREATE_NEW_CONSOLE, STARTF_USESTDHANDLES, output file, inheritable, bInheritHandles TRUE
+  input: other, type char, inheritable, console mode ok
+  output: same, type disk, inheritable, console mode err 6, write ok
+  error: other, type char, inheritable, console mode ok, write ok
+  arrived: 1 bytes
+
+== CREATE_NEW_CONSOLE, no STARTF_USESTDHANDLES (the parent's output), output file, inheritable, bInheritHandles TRUE
+  input: other, type char, inheritable, console mode ok
+  output: other, type char, inheritable, console mode ok, write ok
+  error: other, type char, inheritable, console mode ok, write ok
+  arrived: 0 bytes
+
+== DETACHED_PROCESS, STARTF_USESTDHANDLES, output file, inheritable, bInheritHandles TRUE
+  input: null, type unknown (err 6), information err 6, console mode err 6
+  output: same, type disk, inheritable, console mode err 6, write ok
+  error: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+  arrived: 1 bytes
+
+== DETACHED_PROCESS, no STARTF_USESTDHANDLES (the parent's output), output file, inheritable, bInheritHandles TRUE
+  input: null, type unknown (err 6), information err 6, console mode err 6
+  output: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+  error: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+  arrived: 0 bytes
+
+== CREATE_NO_WINDOW, STARTF_USESTDHANDLES, output file, inheritable, bInheritHandles TRUE
+  input: other, type char, inheritable, console mode ok
+  output: same, type disk, inheritable, console mode err 6, write ok
+  error: other, type char, inheritable, console mode ok, write ok
+  arrived: 1 bytes
+
+== CREATE_NO_WINDOW, no STARTF_USESTDHANDLES (the parent's output), output file, inheritable, bInheritHandles TRUE
+  input: other, type char, inheritable, console mode ok
+  output: other, type char, inheritable, console mode ok, write ok
+  error: other, type char, inheritable, console mode ok, write ok
+  arrived: 0 bytes
+
+== window program, STARTF_USESTDHANDLES, output file, inheritable, bInheritHandles TRUE
+  input: null, type unknown (err 6), information err 6, console mode err 6
+  output: same, type disk, inheritable, console mode err 6, write ok
+  error: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+  arrived: 1 bytes
+
+== window program, STARTF_USESTDHANDLES, output file, inheritable, bInheritHandles FALSE
+  input: null, type unknown (err 6), information err 6, console mode err 6
+  output: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+  error: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+  arrived: 0 bytes
+
+== window program, STARTF_USESTDHANDLES, output file, not inheritable, bInheritHandles TRUE
+  input: null, type unknown (err 6), information err 6, console mode err 6
+  output: same, type unknown (err 6), information err 6, console mode err 6, write err 6
+  error: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+  arrived: 0 bytes
+
+== window program, STARTF_USESTDHANDLES, output file, not inheritable, bInheritHandles FALSE
+  input: null, type unknown (err 6), information err 6, console mode err 6
+  output: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+  error: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+  arrived: 0 bytes
+
+== window program, no STARTF_USESTDHANDLES (the parent's output), output file, inheritable, bInheritHandles TRUE
+  input: null, type unknown (err 6), information err 6, console mode err 6
+  output: same, type disk, inheritable, console mode err 6, write ok
+  error: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+  arrived: 1 bytes
+
+== window program, no STARTF_USESTDHANDLES (the parent's output), output file, inheritable, bInheritHandles FALSE
+  input: null, type unknown (err 6), information err 6, console mode err 6
+  output: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+  error: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+  arrived: 0 bytes
+
+== window program, no STARTF_USESTDHANDLES (the parent's output), output file, not inheritable, bInheritHandles TRUE
+  input: null, type unknown (err 6), information err 6, console mode err 6
+  output: same, type unknown (err 6), information err 6, console mode err 6, write err 6
+  error: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+  arrived: 0 bytes
+
+== window program, no STARTF_USESTDHANDLES (the parent's output), output file, not inheritable, bInheritHandles FALSE
+  input: null, type unknown (err 6), information err 6, console mode err 6
+  output: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+  error: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+  arrived: 0 bytes
+
+== window program, STARTF_USESTDHANDLES, output pipe, inheritable, bInheritHandles TRUE
+  input: null, type unknown (err 6), information err 6, console mode err 6
+  output: same, type pipe, inheritable, console mode err 6, write ok
+  error: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+  arrived: 1 bytes
+
+== window program, STARTF_USESTDHANDLES, output pipe, inheritable, bInheritHandles FALSE
+  input: null, type unknown (err 6), information err 6, console mode err 6
+  output: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+  error: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+  arrived: 0 bytes
+
+== window program, STARTF_USESTDHANDLES, output pipe, not inheritable, bInheritHandles TRUE
+  input: null, type unknown (err 6), information err 6, console mode err 6
+  output: same, type unknown (err 6), information err 6, console mode err 6, write err 6
+  error: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+  arrived: 0 bytes
+
+== window program, STARTF_USESTDHANDLES, output pipe, not inheritable, bInheritHandles FALSE
+  input: null, type unknown (err 6), information err 6, console mode err 6
+  output: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+  error: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+  arrived: 0 bytes
+
+== window program, no STARTF_USESTDHANDLES (the parent's output), output pipe, inheritable, bInheritHandles TRUE
+  input: null, type unknown (err 6), information err 6, console mode err 6
+  output: same, type pipe, inheritable, console mode err 6, write ok
+  error: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+  arrived: 1 bytes
+
+== window program, no STARTF_USESTDHANDLES (the parent's output), output pipe, inheritable, bInheritHandles FALSE
+  input: null, type unknown (err 6), information err 6, console mode err 6
+  output: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+  error: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+  arrived: 0 bytes
+
+== window program, no STARTF_USESTDHANDLES (the parent's output), output pipe, not inheritable, bInheritHandles TRUE
+  input: null, type unknown (err 6), information err 6, console mode err 6
+  output: same, type unknown (err 6), information err 6, console mode err 6, write err 6
+  error: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+  arrived: 0 bytes
+
+== window program, no STARTF_USESTDHANDLES (the parent's output), output pipe, not inheritable, bInheritHandles FALSE
+  input: null, type unknown (err 6), information err 6, console mode err 6
+  output: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+  error: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+  arrived: 0 bytes
+
+== window program, CREATE_NEW_CONSOLE, no STARTF_USESTDHANDLES (the parent's output), output file, inheritable, bInheritHandles TRUE
+  input: null, type unknown (err 6), information err 6, console mode err 6
+  output: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+  error: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+  arrived: 0 bytes
+
+== window program, DETACHED_PROCESS, no STARTF_USESTDHANDLES (the parent's output), output file, inheritable, bInheritHandles TRUE
+  input: null, type unknown (err 6), information err 6, console mode err 6
+  output: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+  error: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+  arrived: 0 bytes
+
+== window program, CREATE_NO_WINDOW, no STARTF_USESTDHANDLES (the parent's output), output file, inheritable, bInheritHandles TRUE
+  input: null, type unknown (err 6), information err 6, console mode err 6
+  output: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+  error: null, type unknown (err 6), information err 6, console mode err 6, write err 6
+  arrived: 0 bytes
