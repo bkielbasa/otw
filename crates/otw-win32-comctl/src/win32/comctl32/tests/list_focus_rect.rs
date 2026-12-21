@@ -92,9 +92,11 @@ pub(super) fn runs_of(oracle: &str) -> Vec<(&str, Vec<(&str, &str, &str, Option<
         }
         let Some((_, steps)) = runs.last_mut() else { continue };
         let Some(rest) = line.strip_prefix("  ") else { continue };
-        if let Some(head) = rest.strip_prefix("p: bounds ") {
+        // (lv1298's q pictures of the client's top left: their head
+        // "client W H ...", their rows "q at y".)
+        if let Some(head) = rest.strip_prefix("p: bounds ").or_else(|| rest.strip_prefix("q: ").filter(|h| h.starts_with("client "))) {
             picture = Some(Picture { head, rows: Vec::new() });
-        } else if let Some(row) = rest.strip_prefix("colour at y ") {
+        } else if let Some(row) = rest.strip_prefix("colour at y ").or_else(|| rest.strip_prefix("q at y ")) {
             let (y, list) = row.split_once(':').unwrap();
             let runs = list
                 .split(' ')
@@ -151,7 +153,22 @@ pub(super) fn apply(bench: &Bench<'_>, program: &mut Program, lv: u32, name: &st
             user::set_style(ctx, program, lv, -16, (old & !0x8) | if n == "1" { 0x8 } else { 0 });
         }
         ("u", n) => drop(listview_proc(ctx, program, lv, 0x0128, if n == "1" { 1 } else { 2 } | 1 << 16, 0)),
-        ("p", _) => {}
+        // (lv1298's: LVM_SETTEXTBKCOLOR h0 CLR_NONE, h1 204080, h2 408020,
+        // h3 CLR_DEFAULT; o1 images whose pixels tell their image, row and
+        // column; the q pictures and c's custom drawing nothing here.)
+        ("h", n) => drop(listview_proc(ctx, program, lv, 0x1026, 0, [0xFFFF_FFFF, 0x0080_4020, 0x0020_8040, 0xFF00_0000][n.parse::<usize>().unwrap()])),
+        ("o", "1") => {
+            for (step, size, pitch) in [("S16", 16, 8), ("L32", 32, 4)] {
+                bench.step(program, lv, step, fonts);
+                let image = |i: u32| crate::win32::icon::IconImage {
+                    width: size,
+                    height: size,
+                    pixels: (0..size * size).map(|n| Some((0x20 + 0x40 * i) << 16 | ((n / size) as u32 * pitch + pitch / 2) << 8 | ((n % size) as u32 * pitch + pitch / 2))).collect(),
+                };
+                ctx.shared.borrow_mut().ext.get_mut::<crate::win32::commctrl::ImageLists>().get_mut(&(0x00AB_0000 + size as u32)).unwrap().images = (0..3).map(image).collect();
+            }
+        }
+        ("p" | "q" | "c", _) => {}
         ("F", "t") => drop(listview_proc(ctx, program, lv, user::WM_SETFONT, tahoma, 1)),
         _ => bench.step(program, lv, name, fonts),
     }

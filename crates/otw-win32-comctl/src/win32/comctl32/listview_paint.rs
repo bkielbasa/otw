@@ -337,14 +337,12 @@ fn paint_icons(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, view: 
         let image = list_image(ctx, layout.list, image).1;
         shown.push((index, label, layout.item(index, widths[index]), state, lparams.get(index).copied().unwrap_or(0), image));
     }
-    // Version 5's large icons are painted from the last item to the
-    // first, so that where items overlap (their places held when images
-    // are given, #1253) the earlier one is on top, its label and focus
-    // rectangle whole (#1273; lv1273, run 50884900474, "Vicon L32 t4":
-    // item 0's frame 2..71 over item 1's label, and item 1's label over
-    // item 4's image, 72..74 white to y 54 and black from 55; lv1263
-    // "Vicon L32": item 0's label 19 38 56 55 over item 3's image at 21,45).
-    if view == LVS_ICON && !themed {
+    // The large and small icon views are painted from the last item to
+    // the first, custom drawing asked in that order, so that where items
+    // overlap (version 5's large icons, their places held when images are
+    // given, #1253) the earlier one is on top, its label and focus
+    // rectangle whole (#1273, #1298; `paint_order`).
+    if paint_order(view) {
         shown.reverse();
     }
     let focused = ctx.shared.borrow().gui.focus_hwnd == hwnd;
@@ -366,11 +364,12 @@ fn paint_icons(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, view: 
             let mut selected = state & LVIS_SELECTED != 0;
             let cd_state = if selected { CDIS_SELECTED } else { 0 } | if state & LVIS_FOCUSED != 0 && focused { CDIS_FOCUS } else { 0 };
             let spec = (*index as u32, cd_state, *lparam);
+            let cd_rect = custom_draw_rect(themed, rects.bounds);
             let item_flags = match &draw {
                 Some(d) if flags & CDRF_NOTIFYITEMDRAW != 0 => {
                     d.reset(memory);
                     dc_font_colour(ctx, hdc, Some((font.handle(), sys_color(8))));
-                    let answer = d.ask(ctx, memory, CDDS_ITEMPREPAINT, rects.bounds, spec, 0);
+                    let answer = d.ask(ctx, memory, CDDS_ITEMPREPAINT, cd_rect, spec, 0);
                     // CDIS_SELECTED cleared by the parent: no highlight
                     // (#620).
                     selected = d.state(memory) & CDIS_SELECTED != 0;
@@ -386,7 +385,7 @@ fn paint_icons(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, view: 
                 Some(d) if flags & CDRF_NOTIFYITEMDRAW != 0 => d.colours(memory),
                 _ => list_colours,
             };
-            let (text, text_bk) = (custom_colour(text), custom_colour(text_bk));
+            let (text, text_bk) = (custom_colour(text), label_background(text_bk));
             let image_at = layout.image_at(rects);
             // (The state image, #1219: the check boxes as check boxes,
             // unticked at 1 and ticked at 2; a program's list's image.)
@@ -417,8 +416,8 @@ fn paint_icons(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, view: 
                         (Some(_), _) => {}
                         (None, Some(colour)) => p.fill(highlight, colour),
                         (None, None) => {
-                            if let Some(colour) = text_bk {
-                                p.fill(rects.text, colour);
+                            if let Some(colour) = text_bk.filter(|_| view == LVS_LIST || !label.is_empty()) {
+                                p.fill(highlight, colour);
                             }
                         }
                     }
@@ -443,7 +442,7 @@ fn paint_icons(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, view: 
             }
             if item_flags & CDRF_NOTIFYPOSTPAINT != 0 {
                 if let Some(d) = &draw {
-                    d.ask(ctx, memory, CDDS_ITEMPOSTPAINT, rects.bounds, spec, 0);
+                    d.ask(ctx, memory, CDDS_ITEMPOSTPAINT, cd_rect, spec, 0);
                 }
             }
         }
@@ -558,6 +557,40 @@ const CDDS_ITEM: u32 = crate::win32::header::CDDS_ITEM;
 /// CLR_DEFAULT (the list's own).
 fn custom_colour(colorref: u32) -> Option<u32> {
     (colorref & 0xFF00_0000 == 0).then(|| crate::win32::gfx::colorref_to_rgb(colorref))
+}
+
+/// What an icon view's label not highlighted is filled with before its
+/// text (#1298; Windows Server 2025, `scripts/windows-oracle/lv1066.c`
+/// round lv1298, run 50909252860, `testdata/lv1298*-windows.txt`), both
+/// versions, the Explorer theme too, over what the highlight would fill
+/// (`highlight_rect`; an empty label's in the icon views nothing): the
+/// text background (LVM_SETTEXTBKCOLOR, or the one custom drawing
+/// leaves), CLR_DEFAULT the window's colour, CLR_NONE nothing ("Vicon L32
+/// h2": item 0's label 19 38 56 55 all 408020, item 3's image under it
+/// hidden; "Vicon L32 b1": white on the window's 204080; "Vicon L32 h0":
+/// item 3's image through it; "Vlist S16 h2" 16..52, the text and 4). The
+/// report view's: #1318.
+pub(super) fn label_background(colorref: u32) -> Option<u32> {
+    match colorref {
+        CLR_NONE => None,
+        CLR_DEFAULT => Some(crate::win32::gdi::sys_color(5)),
+        other => custom_colour(other),
+    }
+}
+
+/// Whether a view's items are painted, and custom drawn, from the last
+/// to the first (#1298; lv1298, run 50909252860: NM_CUSTOMDRAW's item
+/// stages of "Vicon c" and "Vsmall S16 c" from item 8 and 7 down to 0 in
+/// both versions, "Vlist c" and "Vreport O c" from 0 up).
+pub(super) fn paint_order(view: u32) -> bool {
+    view == LVS_ICON || view == LVS_SMALLICON
+}
+
+/// The rectangle an icon view's item's NM_CUSTOMDRAW carries (#1298;
+/// lv1298, run 50909252860): version 6 the item's bounds ("Vicon c" item
+/// 0 0 0 42 22), version 5 an empty one (0 0 0 0, every view).
+pub(super) fn custom_draw_rect(v6: bool, bounds: crate::win32::gfx::Rect) -> crate::win32::gfx::Rect {
+    if v6 { bounds } else { crate::win32::gfx::Rect::new(0, 0, 0, 0) }
 }
 
 /// The list shows its selection when it has not the focus too.

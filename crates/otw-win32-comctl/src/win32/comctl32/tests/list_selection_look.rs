@@ -10,7 +10,7 @@ use crate::platform::prelude::*;
 use super::list_columns::list_pixel;
 use super::list_focus_rect::{apply, four, runs_of};
 use super::list_icon_line::Bench;
-use super::list_icons::lv_rect;
+use super::list_icons::{lv_position, lv_rect};
 use super::*;
 use super::super::listview_paint::{blended, explorer_selection, image_blend, over, ImageBlend};
 
@@ -125,11 +125,6 @@ fn a_selected_items_colours_as_on_windows() {
                         if !same && (edge(ours) || edge(theirs)) {
                             continue;
                         }
-                        // (Version 5's small images in a row of 17 have
-                        // their colour on the row under them too, #1295.)
-                        if !v6 && run.starts_with("Vsmall") && height == 17 && dy == 16 && dx < 16 {
-                            continue;
-                        }
                         let got = list_pixel(&ctx, lv, x, y) & 0xFF_FFFF;
                         let label = inside(their_label, theirs[0] + dx, theirs[1] + dy) || inside(our_label, x, y);
                         let compared = match (label, same) {
@@ -161,7 +156,262 @@ fn a_selected_items_colours_as_on_windows() {
     let wrong = wrong.into_inner();
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
     // (Pictures compared; pixels.)
-    assert_eq!(counts, [(17, 2178), (17, 7414), (21, 12491), (21, 24737), (79, 44083), (79, 103916)]);
+    assert_eq!(counts, [(17, 2178), (17, 7414), (21, 12491), (21, 24769), (79, 44083), (79, 103916)]);
+}
+
+/// A flat colour of lv1298's pictures (not a text's ink), or its dot of
+/// a focus rectangle: the window's white, the backgrounds 204080 and
+/// 408020, black images, the button face, the highlight (Windows' 0078d4,
+/// OTW's own) and lv1066.c's o1 images (`gradient1298`: red 20, 60 or a0
+/// by the image, green and blue by the row and column).
+fn flat(colour: u32) -> bool {
+    let ours = crate::win32::gdi::sys_color(13);
+    [colour, colour ^ 0xFF_FFFF].iter().any(|&c| {
+        let (r, g, b) = (c >> 16, c >> 8 & 0xFF, c & 0xFF);
+        let gradient = [0x20, 0x60, 0xA0].contains(&r) && ((g % 8 == 4 && b % 8 == 4 && g < 0x80 && b < 0x80) || (g % 4 == 2 && b % 4 == 2));
+        [0xFF_FFFF, 0x20_4080, 0x40_8020, 0, 0xF0_F0F0, 0x00_78D4, ours].contains(&c) || gradient
+    })
+}
+
+/// #1298, #1295: what an item's label is filled with before its text,
+/// replayed from Windows Server 2025 (`scripts/windows-oracle/lv1066.c`
+/// round lv1298, runs 50909252860 and 50909883075,
+/// `testdata/lv1298*-windows.txt`): in each view and version, with
+/// LVM_SETTEXTBKCOLOR's CLR_NONE, 204080, 408020 and CLR_DEFAULT, on the
+/// window's white and LVM_SETBKCOLOR's 204080 (on the screen, ps and qs),
+/// selected and not, with and without the focus, version 5's large icons
+/// overlapping (their labels over the next row's images), and version 5's
+/// small icons 16 apart in bounds 17 high (the row under an image the
+/// next item's image, o1's images telling which). Every pixel of item 0's
+/// bounds (p) and of the client's top left (q, where the items 0 to 4 are
+/// where Windows has them) that is not a text's ink in either, against
+/// OTW's.
+#[test]
+fn a_labels_background_as_on_windows() {
+    let wrong = core::cell::RefCell::new(Vec::<String>::new());
+    let (mut counts, mut skipped) = (Vec::new(), Vec::<String>::new());
+    for (oracle, v6) in [
+        (include_str!("../../testdata/lv1298-windows.txt"), false),
+        (include_str!("../../testdata/lv1298v6-windows.txt"), true),
+        (include_str!("../../testdata/lv1298b-windows.txt"), false),
+        (include_str!("../../testdata/lv1298bv6-windows.txt"), true),
+    ] {
+        let (ctx, mut program, first) = program_list(4, 0);
+        let program = &mut program;
+        ctx.shared.borrow_mut().uxtheme.themed = v6;
+        ctx.shared.borrow_mut().gui.window_mut(first).unwrap().visible = false;
+        let bench = Bench { ctx: &ctx, v6 };
+        let fonts = (font_handle(&ctx, "Segoe UI", -12), font_handle(&ctx, "Arial", -20));
+        let tahoma = font_handle(&ctx, "Tahoma", -11);
+        let (mut pictures, mut pixels, mut elsewhere) = (0, 0, 0);
+        let mut lv = 0;
+        for (run, steps) in runs_of(oracle) {
+            // (The report view's: #1318. The bench's lists are one per
+            // size: a state list of 16 would be o1's small list.)
+            if run.starts_with("Vreport") || run.contains("o1 X16") {
+                continue;
+            }
+            if lv != 0 {
+                ctx.shared.borrow_mut().gui.window_mut(lv).unwrap().visible = false;
+            }
+            lv = bench.start(program, run);
+            with_list(&ctx, lv, |list| list.items.kept.iter_mut().enumerate().for_each(|(i, item)| item.image = i as i32 % 3));
+            let background = run.split(' ').any(|s| s == "b1");
+            for (name, line, _text_line, picture) in steps {
+                apply(&bench, program, lv, name, fonts, tahoma);
+                let Some(picture) = picture else { continue };
+                // (WM_PRINTCLIENT leaves LVM_SETBKCOLOR's background out.)
+                if background && !name.ends_with('s') {
+                    continue;
+                }
+                let at = |what: &str| format!("version 6 {v6}, {run}: {name}: {what}");
+                ctx.shared.borrow_mut().gui.window_mut(lv).unwrap().visible = true;
+                user::invalidate_all(&mut ctx.shared.borrow_mut().gui, lv);
+                listview_proc(&ctx, program, lv, 0x000F, 0, 0);
+                let (client, client_height) = client_size(&ctx, lv);
+                // The region compared: item 0's bounds where OTW has them
+                // as Windows does, or the client's top left where OTW has
+                // items 0 to 4 where Windows has them.
+                let (region, layouts) = if let Some(rest) = picture.head.strip_prefix("client ") {
+                    let theirs: Vec<(i32, i32)> = line.split(" at ").nth(1).unwrap().split(' ').take(5).map(|p| p.split_once(',').unwrap()).map(|(x, y)| (x.parse().unwrap(), y.parse().unwrap())).collect();
+                    let ours: Vec<(i32, i32)> = (0..5).map(|i| lv_position(&ctx, program, lv, i).1).collect();
+                    let size: Vec<i32> = rest.split(' ').take(2).map(|n| n.parse().unwrap()).collect();
+                    ((ours == theirs).then(|| [0, 0, size[0].min(130), size[1].min(100)]), format!("{ours:?} for {theirs:?}"))
+                } else {
+                    // (Bounds a pixel narrower or wider, OTW's Segoe UI
+                    // being Selawik: the part in both.)
+                    let (theirs, b) = (four(picture.head, ""), lv_rect(&ctx, program, lv, 0, 0));
+                    let same = (theirs[0], theirs[1], theirs[3]) == (b.0, b.1, b.3) && (theirs[2] - b.2).abs() <= 1;
+                    (same.then(|| [theirs[0], theirs[1], theirs[2].min(b.2), theirs[3]]), format!("{b:?} for {theirs:?}"))
+                };
+                let Some([left, top, right, bottom]) = region else {
+                    elsewhere += 1;
+                    skipped.push(format!("{v6} {run}: {name} {layouts}"));
+                    continue;
+                };
+                let colour = |x: i32, y: i32| {
+                    let (_, runs) = picture.rows.iter().find(|(row, _)| *row == y)?;
+                    runs.iter().find(|r| r.0 <= x && x <= r.1).map(|r| r.2)
+                };
+                let (left, top, right, bottom) = (left.max(0), top.max(0), right.min(client), bottom.min(client_height));
+                // (Both pictures read once, a pixel round the region more.)
+                let (w, h) = (right - left + 4, bottom - top + 2);
+                let grid = |get: &dyn Fn(i32, i32) -> Option<u32>| (0..h * w).map(|n| get(left - 2 + n % w, top - 1 + n / w)).collect::<Vec<_>>();
+                let (theirs, mine) = (grid(&colour), grid(&|x, y| (x >= 0 && y >= 0 && x < client && y < client_height).then(|| list_pixel(&ctx, lv, x, y) & 0xFF_FFFF)));
+                let cell = |g: &Vec<Option<u32>>, x: i32, y: i32| {
+                    let (gx, gy) = (x - left + 2, y - top + 1);
+                    if gx < 0 || gy < 0 || gx >= w || gy >= h { None } else { g[(gy * w + gx) as usize] }
+                };
+                let colour = |x: i32, y: i32| cell(&theirs, x, y);
+                let ours = |x: i32, y: i32| cell(&mine, x, y);
+                // (A text's ink in either, and what is 2 pixels across and
+                // 1 up and down from it, left out: its black core is
+                // beside its coloured or grey edge.)
+                let inked = |get: &dyn Fn(i32, i32) -> Option<u32>, x: i32, y: i32| (-1..=1).any(|dy| (-2..=2).any(|dx| get(x + dx, y + dy).is_some_and(|c| !flat(c))));
+                let mut bad = Vec::new();
+                for y in top..bottom {
+                    for x in left..right {
+                        let (Some(want), Some(got)) = (colour(x, y), ours(x, y)) else { continue };
+                        if inked(&colour, x, y) || inked(&ours, x, y) {
+                            continue;
+                        }
+                        // (Version 5's small icons 16 apart, the row under
+                        // an image the next item's: OTW's 17 apart, #1319.)
+                        if !v6 && run.starts_with("Vsmall") && y % 16 == 0 && y > 0 && x < 16 && bottom - top == 17 {
+                            continue;
+                        }
+                        pixels += 1;
+                        // (A focus rectangle's dot on either pixel, its
+                        // phase #1286's; a label a pixel wider or
+                        // narrower, OTW's Segoe UI being Selawik.)
+                        let fits = |x: i32| colour(x, y).map(system).is_some_and(|want| got == want || got == want ^ 0xFF_FFFF);
+                        if !fits(x) && !fits(x - 1) && !fits(x + 1) && bad.len() < 3 {
+                            bad.push(format!("({x}, {y}) {got:06x} for {want:06x}"));
+                        }
+                    }
+                }
+                if !bad.is_empty() {
+                    wrong.borrow_mut().push(at(&bad.join(", ")));
+                }
+                pictures += 1;
+            }
+        }
+        counts.push((pictures, pixels, elsewhere));
+    }
+    let wrong = wrong.into_inner();
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+    // (Pictures compared, pixels, pictures OTW lays out otherwise.)
+    assert_eq!(counts, [(47, 180105, 7), (51, 236957, 3), (0, 0, 2), (1, 11146, 1)], "{skipped:?}");
+}
+
+/// #1298: the order of an icon view's NM_CUSTOMDRAW notifications and
+/// their rectangles, replayed from Windows Server 2025 (lv1298, run
+/// 50909252860, its c steps: the parent asks for each item's and the
+/// paint's post-paint stage): the large and small icon views from the
+/// last item shown to the first, the list view from the first; version
+/// 5's item stages with an empty rectangle, version 6's with the item's
+/// bounds.
+#[test]
+fn an_icon_views_custom_drawing_as_on_windows() {
+    use crate::win32::header::{CDDS_ITEMPREPAINT, CDDS_PREPAINT, CDRF_NOTIFYITEMDRAW, CDRF_NOTIFYPOSTPAINT};
+    let wrong = core::cell::RefCell::new(Vec::<String>::new());
+    let mut counts = Vec::new();
+    for (oracle, v6) in [(include_str!("../../testdata/lv1298-windows.txt"), false), (include_str!("../../testdata/lv1298v6-windows.txt"), true)] {
+        let (ctx, mut program, first) = program_list(4, 0);
+        let program = &mut program;
+        ctx.shared.borrow_mut().uxtheme.themed = v6;
+        ctx.shared.borrow_mut().gui.window_mut(first).unwrap().visible = false;
+        let bench = Bench { ctx: &ctx, v6 };
+        let fonts = (font_handle(&ctx, "Segoe UI", -12), font_handle(&ctx, "Arial", -20));
+        let tahoma = font_handle(&ctx, "Tahoma", -11);
+        let mut runs = 0;
+        let mut lv = 0;
+        // Windows' item stages of each c step, in order: stage, item,
+        // rectangle.
+        let mut theirs = std::collections::HashMap::<&str, Vec<(u32, i32, [i32; 4])>>::new();
+        let mut run = "";
+        for line in oracle.lines() {
+            if let Some(name) = line.strip_prefix("lv1125: ") {
+                run = name;
+            } else if let Some(rest) = line.strip_prefix("    cd stage ") {
+                let n: Vec<&str> = rest.split(' ').collect();
+                let stage = u32::from_str_radix(n[0], 16).unwrap();
+                if stage & 0x1_0000 != 0 {
+                    let rect = [n[6], n[7], n[8], n[9]].map(|v| v.parse().unwrap());
+                    theirs.entry(run).or_default().push((stage, n[2].parse().unwrap(), rect));
+                }
+            }
+        }
+        for (run, steps) in runs_of(oracle) {
+            if !run.ends_with(" c") || run.starts_with("Vreport") {
+                continue;
+            }
+            if lv != 0 {
+                ctx.shared.borrow_mut().gui.window_mut(lv).unwrap().visible = false;
+            }
+            lv = bench.start(program, run);
+            for (name, ..) in steps {
+                apply(&bench, program, lv, name, fonts, tahoma);
+            }
+            program.draw_answers.insert(CDDS_PREPAINT, CDRF_NOTIFYITEMDRAW | CDRF_NOTIFYPOSTPAINT);
+            program.draw_answers.insert(CDDS_ITEMPREPAINT, CDRF_NOTIFYPOSTPAINT);
+            program.take();
+            ctx.shared.borrow_mut().gui.window_mut(lv).unwrap().visible = true;
+            user::invalidate_all(&mut ctx.shared.borrow_mut().gui, lv);
+            listview_proc(&ctx, program, lv, 0x000F, 0, 0);
+            program.draw_answers.clear();
+            let ours: Vec<(u32, i32, [i32; 4])> = program
+                .take_drawn()
+                .into_iter()
+                .filter(|s| s.1 as u32 & 0x1_0000 != 0)
+                .map(|s| {
+                    let n: Vec<i32> = s.3.as_deref().unwrap().split(' ').take(4).map(|v| v.parse().unwrap()).collect();
+                    (s.1 as u32, s.2, [n[0], n[1], n[2], n[3]])
+                })
+                .collect();
+            // (The items OTW shows where Windows shows others, its
+            // layout's, are left out of both; each rectangle against
+            // the item's bounds as each lays it out.)
+            let want = &theirs[run];
+            let items = |list: &[(u32, i32, [i32; 4])]| list.iter().map(|s| s.1).collect::<Vec<_>>();
+            let shown: Vec<i32> = items(&ours).into_iter().filter(|i| items(want).contains(i)).collect();
+            let order = |list: &[(u32, i32, [i32; 4])]| list.iter().filter(|s| shown.contains(&s.1)).map(|s| (s.0, s.1)).collect::<Vec<_>>();
+            if order(&ours) != order(want) || shown.is_empty() {
+                wrong.borrow_mut().push(format!("version 6 {v6}, {run}: {:?} for {:?}", order(&ours), order(want)));
+            }
+            for &(stage, item, rect) in &ours {
+                let b = lv_rect(&ctx, program, lv, item as u32, 0);
+                let expected = if v6 { [b.0, b.1, b.2, b.3] } else { [0; 4] };
+                let windows = want.iter().find(|s| s.1 == item).map(|s| s.2);
+                let windows_kind = windows.map(|r| if r == [0; 4] { [0; 4] } else { expected });
+                if rect != expected || windows_kind.is_some_and(|w| w != rect) {
+                    wrong.borrow_mut().push(format!("version 6 {v6}, {run}: stage {stage:x} item {item} {rect:?} for {expected:?} (Windows {windows:?})"));
+                }
+            }
+            runs += 1;
+        }
+        counts.push(runs);
+    }
+    let wrong = wrong.into_inner();
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+    assert_eq!(counts, [7, 7]);
+}
+
+/// #1298: an icon view's label background (`label_background`), its
+/// painting order (`paint_order`) and custom drawing's rectangle
+/// (`custom_draw_rect`), as lv1298 measured them.
+#[test]
+fn an_icon_views_label_background_order_and_custom_draw_rectangle() {
+    use super::super::listview_paint::{custom_draw_rect, label_background, paint_order};
+    let window = crate::win32::gdi::sys_color(5);
+    assert_eq!(label_background(0xFF00_0000), Some(window));
+    assert_eq!(label_background(0xFFFF_FFFF), None);
+    assert_eq!(label_background(0x0020_8040), Some(0x40_8020));
+    assert!(paint_order(LVS_ICON) && paint_order(LVS_SMALLICON));
+    assert!(!paint_order(LVS_LIST) && !paint_order(LVS_REPORT));
+    let bounds = crate::win32::gfx::Rect::new(0, 0, 42, 22);
+    assert_eq!(custom_draw_rect(true, bounds), bounds);
+    assert_eq!(custom_draw_rect(false, bounds), crate::win32::gfx::Rect::new(0, 0, 0, 0));
 }
 
 /// #1284: the Explorer theme's selection is its colours over what is

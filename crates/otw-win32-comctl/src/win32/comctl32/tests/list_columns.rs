@@ -837,12 +837,14 @@ fn a_lists_colours_are_kept_and_given_to_custom_drawing() {
 }
 
 /// #609: an icon view is custom-drawn item by item too (no subitems):
-/// each item's bounds; one skipped is not drawn.
+/// version 6 each item's bounds, version 5 an empty rectangle (#1298,
+/// lv1298 "Vlist c"); one skipped is not drawn.
 #[test]
 fn an_icon_view_is_custom_drawn_item_by_item() {
     use crate::win32::header::{CDDS_ITEMPREPAINT, CDDS_PREPAINT, CDRF_NOTIFYITEMDRAW};
-    for ptr_size in [4, 8] {
+    for (ptr_size, v6) in [(4, false), (8, false), (4, true)] {
         let (ctx, mut program, list) = program_list(ptr_size, LVS_LIST);
+        ctx.shared.borrow_mut().uxtheme.themed = v6;
         fill(&ctx, &mut program, list, &[], &["One", "Two"]);
         program.draw_answers.insert(CDDS_PREPAINT, CDRF_NOTIFYITEMDRAW);
         program.take_drawn();
@@ -852,13 +854,14 @@ fn an_icon_view_is_custom_drawn_item_by_item() {
             .map(|i| {
                 let _ = program.write_u32(0x7_5000, LVIR_BOUNDS);
                 assert_eq!(listview_proc(&ctx, &mut program, list, 0x100E, i, 0x7_5000), 1);
-                crate::win32::gdi::read_rect(&mut program, 0x7_5000).unwrap()
+                let b = crate::win32::gdi::read_rect(&mut program, 0x7_5000).unwrap();
+                if v6 { b } else { crate::win32::gfx::Rect::new(0, 0, 0, 0) }
             })
             .collect();
         let expected: Vec<Seen> = core::iter::once(lv_cd(CDDS_PREPAINT, 0, (0, 0, 300, 200), 0, 0, None))
             .chain((0..2).map(|i| lv_cd(CDDS_ITEMPREPAINT, i, (bounds[i as usize].left, bounds[i as usize].top, bounds[i as usize].right, bounds[i as usize].bottom), 0, 0x50 + i as u32, None)))
             .collect();
-        assert_eq!(seen, expected, "{ptr_size}");
+        assert_eq!(seen, expected, "{ptr_size} version 6 {v6}");
     }
 }
 
