@@ -855,6 +855,12 @@ fn hard_links_dos_names_and_posix_names() {
         assert!(other.file.is_some() && other.file != long.file);
         assert_eq!(other.links, 1);
         fs.remove("/other.txt").unwrap();
+        // A file is found a name by its record, a long one, never its DOS
+        // alias (#1240).
+        let name = FileSystem::name_of(&fs, inode.number).unwrap();
+        assert!(["/Docs/Long document name.txt", "/link.txt"].contains(&name.as_str()), "{name}");
+        assert_eq!(FileSystem::name_of(&fs, docs.number).as_deref(), Some("/Docs"));
+        assert_eq!(fs.name_of(ROOT_RECORD).unwrap(), None);
     }
     // Removing one link keeps the other (and the data).
     fs.remove("/Docs/LONGDO~1.TXT").unwrap();
@@ -863,8 +869,11 @@ fn hard_links_dos_names_and_posix_names() {
     assert!(fs2.read_file("/Docs/longdo~1.txt").is_err());
     assert_eq!(fs2.read_file("/link.txt").unwrap(), b"shared");
     assert_eq!(fs2.entry("/link.txt").unwrap().links, 1);
+    // Its remaining name is the one found; with none left, none.
+    assert_eq!(fs2.name_of(inode.number).unwrap().as_deref(), Some("/link.txt"));
     fs.remove("/link.txt").unwrap();
     assert!(reopen(&volume).list("/").unwrap().iter().all(|e| e.name != "link.txt"));
+    assert_eq!(fs.name_of(inode.number).unwrap(), None);
 }
 
 #[test]

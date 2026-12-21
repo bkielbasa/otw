@@ -63,8 +63,28 @@ pub fn create_dir_all(path: impl AsRef<Path>) -> io::Result<()> {
 /// The files open now, shared by their handles.
 static OPEN: super::super::open_files::OpenFiles = super::super::open_files::OpenFiles::new();
 
+/// The file open by the name `path` if it has other names (hard links) on
+/// its drive: told before `path` goes, so that it can be found a name it
+/// still has after (`remaining`).
+fn linked(path: &str) -> Option<(u64, u64)> {
+    let file = OPEN.get(path)?.lock().unwrap_or_else(super::sync::PoisonError::into_inner).file?;
+    system().info(path).filter(|info| info.links > 1 && info.file == Some(file)).map(|_| file)
+}
+
+/// A name the file `linked` still has on its drive, the name it was open
+/// by gone (#1240).
+fn remaining(linked: Option<(u64, u64)>) -> Option<String> {
+    system().name_of(linked?)
+}
+
 pub fn remove_file(path: impl AsRef<Path>) -> io::Result<()> {
-    OPEN.writing(&[text(&path)], || system().remove(text(&path))).then(|| OPEN.remove(text(&path))).ok_or_else(not_found)
+    let path = text(&path);
+    let linked = linked(path);
+    if !OPEN.writing(&[path], || system().remove(path)) {
+        return Err(not_found());
+    }
+    OPEN.remove(path, remaining(linked).as_deref());
+    Ok(())
 }
 
 pub fn remove_dir(path: impl AsRef<Path>) -> io::Result<()> {
@@ -88,17 +108,23 @@ pub fn remove_dir_all(path: impl AsRef<Path>) -> io::Result<()> {
 
 pub fn rename(from: impl AsRef<Path>, to: impl AsRef<Path>) -> io::Result<()> {
     // What open handles wrote goes along (written back first, so the
-    // file renamed has it).
-    if let Some(shared) = OPEN.get(text(&from)) {
+    // file renamed has it), open by this name or another of the file's.
+    let (from, to) = (text(&from), text(&to));
+    if let Some(shared) = OPEN.get_file(from, identity(from)) {
         flush_contents(&mut shared.lock().unwrap_or_else(super::sync::PoisonError::into_inner))?;
     }
-    OPEN.writing(&[text(&from), text(&to)], || system().rename(text(&from), text(&to)))
-        .then(|| OPEN.rename(text(&from), text(&to)))
-        .ok_or_else(failed)
+    // A file replaced that has other names lives on through them.
+    let linked = linked(to);
+    if !OPEN.writing(&[from, to], || system().rename(from, to)) {
+        return Err(failed());
+    }
+    OPEN.rename(from, to, remaining(linked).as_deref());
+    Ok(())
 }
 
 pub fn copy(from: impl AsRef<Path>, to: impl AsRef<Path>) -> io::Result<u64> {
-    let data = match OPEN.get(text(&from)) {
+    // (Open by this name or another of the file's.)
+    let data = match OPEN.get_file(text(&from), identity(text(&from))) {
         Some(shared) => shared.lock().unwrap_or_else(super::sync::PoisonError::into_inner).data.clone(),
         None => read(from)?,
     };

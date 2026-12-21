@@ -441,6 +441,14 @@ impl System for Kernel {
         self.other(path).is_some_and(|(fs, _)| fs.hard_links())
     }
 
+    /// The file's drive (its letter, `file_info`) finds it a name by its
+    /// number there (#1240).
+    fn name_of(&self, (volume, file): (u64, u64)) -> Option<String> {
+        let letter = u8::try_from(volume).ok()?;
+        let (_, fs) = self.others.iter().find(|(l, _)| *l == letter)?;
+        Some(alloc::format!("/{}{}", letter as char, fs.name_of(file)?))
+    }
+
     fn list(&self, path: &str) -> Option<Vec<FileInfo>> {
         if let Some((fs, rest)) = self.other(path) {
             return fs.list(&rest).ok().map(|entries| entries.into_iter().map(|e| file_info(e, self.boot_filetime(), letter(path))).collect());

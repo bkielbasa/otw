@@ -1184,6 +1184,39 @@ impl NtfsFileSystem {
         Ok(self.describe(&inode, long, short))
     }
 
+    /// A name the file in record `number` has now (`/folder/name`, a long
+    /// name rather than a DOS alias), whichever of its hard links: its
+    /// names are in its record, each with its folder's. None if the
+    /// record is no file now (its last name deleted), or is the root
+    /// (#1240).
+    pub fn name_of(&self, number: u64) -> Result<Option<String>, NtfsError> {
+        let mut parts = Vec::new();
+        let (mut record, mut sequence) = (number, 0u16);
+        while record != ROOT_RECORD {
+            if parts.len() > 512 {
+                return Err(corrupt("a folder within itself"));
+            }
+            let inode = match self.inode(record) {
+                Ok(inode) => inode,
+                Err(NtfsError::NotFound(_)) => return Ok(None),
+                Err(error) => return Err(error),
+            };
+            // (A folder's record given to another file since.)
+            if sequence != 0 && inode.sequence != sequence {
+                return Ok(None);
+            }
+            let names = inode.file_names();
+            let Some(name) = names.iter().find(|n| n.namespace != NAMESPACE_DOS).or(names.first()) else { return Ok(None) };
+            parts.push(name.name_string());
+            (record, sequence) = (name.parent & REF_MASK, (name.parent >> 48) as u16);
+        }
+        if parts.is_empty() {
+            return Ok(None);
+        }
+        parts.reverse();
+        Ok(Some(format!("/{}", parts.join("/"))))
+    }
+
     /// A file's contents (its unnamed data stream).
     pub fn read_file(&self, path: &str) -> Result<Vec<u8>, NtfsError> {
         if let Some((file, stream)) = split_stream(path) {

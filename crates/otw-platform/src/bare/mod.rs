@@ -98,6 +98,11 @@ pub trait System: Send + Sync {
     fn tells_files_apart(&self, _path: &str) -> bool {
         false
     }
+    /// A path the file `file` (`FileInfo::file`) has on its drive now,
+    /// whichever of its names (hard links); None once it has none.
+    fn name_of(&self, _file: (u64, u64)) -> Option<String> {
+        None
+    }
     fn list(&self, path: &str) -> Option<Vec<FileInfo>>;
     /// The names of `components` below the directory `directory` as its
     /// drive spells them (any case, or an 8.3 alias, names an entry), as

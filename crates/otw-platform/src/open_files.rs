@@ -17,7 +17,9 @@
 //! any of them it is the same copy, found by the file's identity on its
 //! drive (volume, MFT record), and written back through one name (#1183).
 //! Two copies would each be written back whole, the later one losing what
-//! the other's handles wrote.
+//! the other's handles wrote. Every name it is open by deleted, it lives
+//! on through a name it still has on the disk, its copy written back
+//! there (#1240); only with its last name gone are its writes dropped.
 //!
 //! Built in both builds (with `std` only for its tests).
 
@@ -119,9 +121,11 @@ fn find(map: &mut Map, key: &str, id: Option<&str>, name: bool) -> Option<Shared
 
 /// The name `key` is gone (deleted, or replaced by a rename): its file's
 /// copy is no longer found by it. If its copy was written back through
-/// it, another name the file is open by takes that over; with none, the
+/// it, another name the file is open by takes that over; else `remaining`,
+/// a name the file still has on its drive (a hard link not open: the file
+/// lives on, and its handles' writes go there, #1240); with neither, the
 /// copy is deleted (never written back) and the file no longer found.
-fn forget(map: &mut Map, key: &str) {
+fn forget(map: &mut Map, key: &str, remaining: Option<&str>) {
     let Some(weak) = map.remove(key) else { return };
     let Some(shared) = weak.upgrade() else { return };
     let mut contents = lock(&shared);
@@ -129,8 +133,19 @@ fn forget(map: &mut Map, key: &str) {
         // Another of the file's names went.
         return;
     }
-    match map.iter().find(|(name, other)| !name.starts_with('\0') && Weak::ptr_eq(other, &weak)) {
-        Some((name, _)) => contents.path = name.clone(),
+    if let Some((name, _)) = map.iter().find(|(name, other)| !name.starts_with('\0') && Weak::ptr_eq(other, &weak)) {
+        contents.path = name.clone();
+        return;
+    }
+    match remaining.filter(|_| contents.file.is_some()) {
+        // (Still its name: another of its names renamed over it.)
+        Some(name) if self::key(name) == key => {
+            map.insert(key.into(), weak);
+        }
+        Some(name) => {
+            contents.path = name.into();
+            map.insert(self::key(name), weak);
+        }
         None => {
             contents.deleted = true;
             if let Some(file) = contents.file {
@@ -263,8 +278,10 @@ impl OpenFiles {
 
     /// `from` was renamed `to`: its open handles now write to `to`, and an
     /// open file that was at `to` (replaced) is gone, unless it was the
-    /// same file by another name.
-    pub fn rename(&self, from: &str, to: &str) {
+    /// same file by another name. `replaced`: a name the file replaced
+    /// still has on its drive (another hard link of it), where its handles
+    /// write from now on (`remove`).
+    pub fn rename(&self, from: &str, to: &str, replaced: Option<&str>) {
         let (from_key, to_key) = (key(from), key(to));
         let mut map = self.map();
         let moving = if from_key == to_key { map.get(&from_key).cloned() } else { map.remove(&from_key) };
@@ -273,7 +290,7 @@ impl OpenFiles {
                 (Some(moving), Some(there)) if Weak::ptr_eq(moving, there) => {
                     map.remove(&to_key);
                 }
-                _ => forget(&mut map, &to_key),
+                _ => forget(&mut map, &to_key, replaced),
             }
         }
         if let Some(weak) = moving {
@@ -292,9 +309,11 @@ impl OpenFiles {
     /// `path` was deleted: its open handles keep their contents (as on
     /// Windows and Linux) but no longer write them back, and opening the
     /// path again finds a new file. (One of a file's names: its other
-    /// names the file is open by keep it.)
-    pub fn remove(&self, path: &str) {
-        forget(&mut self.map(), &key(path));
+    /// names the file is open by keep it, else `remaining`, a name it
+    /// still has on its drive (a hard link not open): Windows' handles
+    /// keep writing to the file, which lives on through it, #1240.)
+    pub fn remove(&self, path: &str, remaining: Option<&str>) {
+        forget(&mut self.map(), &key(path), remaining);
     }
 }
 
@@ -426,12 +445,13 @@ mod tests {
         let files = OpenFiles::new();
         let temp = files.open("/C/data.safe.tmp", None, || Some(b"new".to_vec())).unwrap();
         let old = files.open("/C/data.safe.bin", None, || Some(b"old".to_vec())).unwrap();
-        files.rename("/C/data.safe.tmp", "/C/data.safe.bin");
+        files.rename("/C/data.safe.tmp", "/C/data.safe.bin", None);
         assert_eq!(lock(&temp).path, "/C/data.safe.bin");
         assert!(lock(&old).deleted, "the file replaced is not written back");
         assert!(Arc::ptr_eq(&files.get("/C/DATA.SAFE.BIN").unwrap(), &temp));
         assert!(files.get("/C/data.safe.tmp").is_none());
-        files.remove("/C/data.safe.bin");
+        // (A file its drive does not tell apart (FAT) has no other name.)
+        files.remove("/C/data.safe.bin", Some("/C/elsewhere.bin"));
         assert!(lock(&temp).deleted);
         assert!(files.get("/C/data.safe.bin").is_none());
     }
@@ -463,6 +483,16 @@ mod tests {
                 self.records.insert(record, contents.data.clone());
             }
             contents.dirty = false;
+        }
+        /// The name `path` deleted: a name its file still has (as the
+        /// kernel's `name_of` finds one by the MFT record), if any.
+        fn remove(&mut self, path: &str) -> Option<&'static str> {
+            let record = self.names.remove(key(path).as_str()).unwrap();
+            let remaining = self.names.iter().find(|(_, &r)| r == record).map(|(&name, _)| name);
+            if remaining.is_none() {
+                self.records.remove(&record);
+            }
+            remaining
         }
     }
 
@@ -506,22 +536,80 @@ mod tests {
         let shared = open(&files, &drive, "/D/data.db");
         open(&files, &drive, "/D/link.db");
         // The other name renamed: written back through the first still.
-        files.rename("/D/link.db", "/D/moved.db");
+        files.rename("/D/link.db", "/D/moved.db", None);
         assert_eq!(lock(&shared).path, "/D/data.db");
         // Renamed over another of its names: the same file, not replaced.
-        files.rename("/D/moved.db", "/D/data.db");
+        files.rename("/D/moved.db", "/D/data.db", None);
         assert!(!lock(&shared).deleted);
         assert!(Arc::ptr_eq(&files.get("/D/data.db").unwrap(), &shared));
         open(&files, &drive, "/D/link.db");
         // The name it is written back by deleted: the other takes over.
-        files.remove("/D/data.db");
+        files.remove("/D/data.db", None);
         assert!(!lock(&shared).deleted);
         assert_eq!(lock(&shared).path, "/d/link.db");
-        // Its last open name deleted: never written back, and the file
-        // read again when opened by another name.
-        files.remove("/D/link.db");
+        // Its last open name deleted, no other name told: never written
+        // back, and the file read again when opened by another name.
+        files.remove("/D/link.db", None);
         assert!(lock(&shared).deleted);
         let again = open(&files, &drive, "/D/data.db");
         assert!(!Arc::ptr_eq(&again, &shared));
+    }
+
+    #[test]
+    fn a_file_whose_open_names_are_deleted_lives_on_through_its_others() {
+        // #1240: every name the file is open by deleted while it has
+        // another on the disk: Windows' handles keep writing to the file,
+        // which lives on through that name.
+        let (files, mut drive) = (OpenFiles::new(), Drive::new());
+        let shared = open(&files, &drive, "/D/data.db");
+        lock(&shared).write_at(0, b"ONE", false);
+        let remaining = drive.remove("/D/data.db");
+        assert_eq!(remaining, Some("/d/link.db"));
+        files.remove("/D/data.db", remaining);
+        assert!(!lock(&shared).deleted);
+        assert_eq!(lock(&shared).path, "/d/link.db");
+        lock(&shared).write_at(4, b"FILE", false);
+        // Opened by that name now, the same copy; not by the name gone.
+        assert!(Arc::ptr_eq(&files.open("/D/LINK.DB", drive.file("/D/link.db"), || panic!("read again")).unwrap(), &shared));
+        assert!(files.get("/D/data.db").is_none());
+        drive.close(shared.clone());
+        assert_eq!(drive.read("/D/link.db").unwrap(), b"ONE FILE");
+        // Its last name deleted too: now its writes are dropped.
+        lock(&shared).write_at(0, b"one", false);
+        let remaining = drive.remove("/D/link.db");
+        assert_eq!(remaining, None);
+        files.remove("/D/link.db", remaining);
+        assert!(lock(&shared).deleted);
+        drive.close(shared);
+        assert!(drive.records.get(&40).is_none());
+    }
+
+    #[test]
+    fn a_file_of_one_name_deleted_still_drops_its_writes() {
+        let (files, mut drive) = (OpenFiles::new(), Drive::new());
+        let shared = open(&files, &drive, "/D/plain.db");
+        lock(&shared).write_at(0, b"PLAIN", false);
+        let remaining = drive.remove("/D/plain.db");
+        assert_eq!(remaining, None);
+        files.remove("/D/plain.db", remaining);
+        assert!(lock(&shared).deleted);
+        assert!(files.open("/D/plain.db", None, || None).is_none(), "the file is gone");
+        drive.close(shared);
+        assert!(drive.records.get(&41).is_none());
+    }
+
+    #[test]
+    fn a_file_replaced_by_a_rename_lives_on_through_its_other_names() {
+        // Renamed over one name of a file open by it alone: its handles
+        // write to its other name from then on.
+        let (files, mut drive) = (OpenFiles::new(), Drive::new());
+        let replaced = open(&files, &drive, "/D/data.db");
+        let moving = open(&files, &drive, "/D/plain.db");
+        let remaining = drive.remove("/D/data.db");
+        files.rename("/D/plain.db", "/D/data.db", remaining);
+        assert!(!lock(&replaced).deleted);
+        assert_eq!(lock(&replaced).path, "/d/link.db");
+        assert!(Arc::ptr_eq(&files.get("/D/data.db").unwrap(), &moving));
+        assert!(Arc::ptr_eq(&files.get("/D/link.db").unwrap(), &replaced));
     }
 }

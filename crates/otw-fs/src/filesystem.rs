@@ -251,6 +251,11 @@ pub trait FileSystem: Send + Sync {
     fn hard_links(&self) -> bool {
         false
     }
+    /// A name the file `file` (`FsEntry::file`) has now, whichever of
+    /// its hard links (`/folder/name`); None if it has none left.
+    fn name_of(&self, _file: u64) -> Option<String> {
+        None
+    }
     /// Why it is read-only, when it is.
     fn read_only_reason(&self) -> Option<String> {
         None
@@ -387,6 +392,10 @@ impl FileSystem for NtfsFileSystem {
 
     fn hard_links(&self) -> bool {
         true
+    }
+
+    fn name_of(&self, file: u64) -> Option<String> {
+        NtfsFileSystem::name_of(self, file).ok().flatten()
     }
 
     fn read_only_reason(&self) -> Option<String> {
