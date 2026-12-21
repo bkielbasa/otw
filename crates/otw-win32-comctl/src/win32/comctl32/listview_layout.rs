@@ -2196,35 +2196,50 @@ pub(super) fn item_rects(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
 /// item there (-1 for none), its subitem and what of it is there
 /// (LVHT_*). An item is hit on its checkbox, its image or its label's
 /// text (a whole row with LVS_EX_FULLROWSELECT or LVS_OWNERDRAWFIXED); a subitem anywhere in
-/// its cell.
+/// its cell. A miss's subitem is the column at x in the report view (-1
+/// past them) and 0 in the others.
+///
+/// Outside the client (#1260; lv1066.c round lv1260, run 50876277559,
+/// in all four views, with and without bars, a header or full-row
+/// selection): version 5 answers LVHT_TOLEFT, LVHT_TORIGHT, LVHT_ABOVE
+/// and LVHT_BELOW, together in the corners ("-20:-1/48" above and left);
+/// version 6 LVHT_NOWHERE ("-20:-1/1"), even where an item's row goes on
+/// past the client. Version 5's LVM_SUBITEMHITTEST in the report view
+/// left or right of the columns finds nothing there, not a side
+/// ("-20:-1/48 -1,-1.-1/1").
 pub(super) fn hit_test(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, x: i32, y: i32, subitems: bool) -> (i32, i32, u32) {
     let (width, height) = client_size(ctx, hwnd);
+    let view = view_of(ctx, hwnd);
+    let report = view == LVS_REPORT;
+    let (columns, top, total) = with_list(ctx, hwnd, |list| (list.columns.clone(), list.top, list.items.len()));
+    let layout = report.then(|| report_layout(ctx, hwnd, &columns));
+    let column = layout.as_ref().map_or(Some(0), |layout| layout.column_at(x));
+    let miss = |flags: u32| (-1, column.map_or(-1, |c| c as i32), flags);
     let outside = if x < 0 { LVHT_TOLEFT } else if x >= width { LVHT_TORIGHT } else { 0 } | if y < 0 { LVHT_ABOVE } else if y >= height { LVHT_BELOW } else { 0 };
     if outside != 0 {
-        return (-1, -1, outside);
+        let v6 = ctx.shared.borrow().uxtheme.themed;
+        let side = v6 || subitems && column.is_none();
+        return miss(if side { LVHT_NOWHERE } else { outside });
     }
-    let view = view_of(ctx, hwnd);
     let font = ListFont::of(ctx, hwnd);
-    if view != LVS_REPORT {
+    let Some(layout) = layout else {
         settle_icons(ctx, hwnd);
         let widths: Vec<i32> = icon_items(ctx, memory, hwnd).iter().map(|(label, ..)| font.line_width(label)).collect();
         let layout = IconLayout::of(ctx, hwnd, view, &font, &widths);
-        return widths.iter().enumerate().find_map(|(i, &w)| layout.hit_item(i, w).hit(x, y).map(|flags| (i as i32, 0, flags))).unwrap_or((-1, -1, LVHT_NOWHERE));
-    }
-    let (columns, top, total) = with_list(ctx, hwnd, |list| (list.columns.clone(), list.top, list.items.len()));
+        return widths.iter().enumerate().find_map(|(i, &w)| layout.hit_item(i, w).hit(x, y).map(|flags| (i as i32, 0, flags))).unwrap_or(miss(LVHT_NOWHERE));
+    };
     let full_row = full_row(ctx, hwnd);
-    let layout = report_layout(ctx, hwnd, &columns);
-    if y < layout.header {
-        return (-1, -1, LVHT_NOWHERE);
+    // The row at y, under the header too: a list scrolled down finds
+    // the rows it hides there, in both versions (lv1260, "report, bars
+    // scrolled": "y 0: ... 0:2/4" in version 5, "0:1/4" in version 6).
+    let row = (y - layout.header).div_euclid(layout.row_height);
+    let index = top as i64 + row as i64;
+    if index < 0 || index >= total as i64 {
+        return miss(LVHT_NOWHERE);
     }
-    let row = (y - layout.header) / layout.row_height;
-    let index = top + row as usize;
-    if index >= total {
-        return (-1, -1, LVHT_NOWHERE);
-    }
+    let index = index as usize;
     let rects = layout.item(row, font.width(&display_text(ctx, memory, hwnd, index, 0)));
     let in_row = rects.bounds.contains(x, y) || columns.is_empty() && x < layout.list_width;
-    let column = layout.column_at(x);
     // A whole row's other places (#1249; lv1066.c round lv1249, run
     // 50870483110, two columns of 100, "O O w1"): version 5 finds
     // LVHT_ONITEM there ("0:0/e 2:0/4 43:0/e" to the client's end),
@@ -2239,7 +2254,7 @@ pub(super) fn hit_test(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
     };
     match flags {
         Some(flags) => (index as i32, column.unwrap_or(0) as i32, flags),
-        None => (-1, -1, LVHT_NOWHERE),
+        None => miss(LVHT_NOWHERE),
     }
 }
 

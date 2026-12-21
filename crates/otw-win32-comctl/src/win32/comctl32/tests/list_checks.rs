@@ -424,9 +424,6 @@ fn state_images_and_check_boxes_in_a_report_views_rows_as_on_windows() {
                     .collect();
                 for (i, &(x, item, flags)) in points.iter().enumerate() {
                     let after = |flags: u32| i > 0 && points[i - 1].2 == flags;
-                    if x < 0 {
-                        continue;
-                    }
                     let end = points.get(i + 1).map_or(x, |next| next.0 - 1);
                     // (A label's run up to where nothing is hit ends
                     // where its text does.)
@@ -537,7 +534,7 @@ fn state_images_and_check_boxes_in_a_report_views_rows_as_on_windows() {
     }
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.iter().take(80).cloned().collect::<Vec<_>>().join("\n"));
     // (Steps; parts of item 0 hit; rows of ink compared.)
-    assert_eq!(counts, [(80, 681, 80), (80, 520, 80)]);
+    assert_eq!(counts, [(80, 828, 80), (80, 657, 80)]);
 }
 
 /// The state image index a click on a check box or Space gives: the

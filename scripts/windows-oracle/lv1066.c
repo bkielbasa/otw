@@ -51,6 +51,8 @@
  * `lv1249` (#1249, both versions): lv1236's lines for a report view's
  * label, selected or not, in other texts and fonts, with the ink on each
  * row of item 0's bounds.
+ * `lv1260` (#1260, both versions): LVM_HITTEST and LVM_SUBITEMHITTEST
+ * outside the client and at its edges, in each view.
  * `lv1187` (#1187, both versions, built 32- and 64-bit): LVM_SETICONSPACING
  * of -1 spelled as (LPARAM)-1 and as MAKELPARAM(-1, -1), and halves of -1.
  *
@@ -2159,6 +2161,107 @@ static void lv1085(void) {
         DestroyWindow(lv);
     }
 }
+/* lv1260 (#1260, both versions): what LVM_HITTEST and LVM_SUBITEMHITTEST
+ * find at points left of, right of, above and below the client and in
+ * its corners, and at those of the first and last item's middles, in
+ * each view, with and without scroll bars (and scrolled so items lie
+ * above or left of the client), a header and full-row selection.
+ * "x:item/flags" for LVM_HITTEST, then "item.sub/flags" for
+ * LVM_SUBITEMHITTEST (iItem and iSubItem preset to 85). */
+static void probe1260(const char *what, HWND lv, int count) {
+    RECT cr, b0, bl;
+    GetClientRect(lv, &cr);
+    rect_of(lv, 0, LVIR_BOUNDS, &b0);
+    rect_of(lv, count - 1, LVIR_BOUNDS, &bl);
+    int cw = cr.right, ch = cr.bottom;
+    printf("%s: client %ld x %ld item 0 %ld %ld %ld %ld last %ld %ld %ld %ld\n", what, cr.right, cr.bottom, b0.left, b0.top, b0.right, b0.bottom, bl.left, bl.top, bl.right, bl.bottom);
+    int xs[] = {-20, -1, 0, (b0.left + b0.right) / 2, (bl.left + bl.right) / 2, cw - 1, cw, cw + 5, cw + 20};
+    int ys[] = {-20, -1, 0, (b0.top + b0.bottom) / 2, (bl.top + bl.bottom) / 2, ch - 1, ch, ch + 5, ch + 20};
+    for (int j = 0; j < 9; j++) {
+        printf("  y %d:", ys[j]);
+        for (int i = 0; i < 9; i++) {
+            LVHITTESTINFO h;
+            memset(&h, 0, sizeof h);
+            h.pt.x = xs[i];
+            h.pt.y = ys[j];
+            int item = (int)SendMessageW(lv, LVM_HITTEST, 0, (LPARAM)&h);
+            LVHITTESTINFO s;
+            memset(&s, 0, sizeof s);
+            s.pt.x = xs[i];
+            s.pt.y = ys[j];
+            s.iItem = s.iSubItem = 85;
+            int sitem = (int)SendMessageW(lv, LVM_SUBITEMHITTEST, 0, (LPARAM)&s);
+            printf(" %d:%d/%x %d,%d.%d/%x", xs[i], item, h.flags, sitem, s.iItem, s.iSubItem, s.flags);
+        }
+        printf("\n");
+    }
+}
+
+static HWND make1260(DWORD style, int w, int h, int count, int wide) {
+    HWND lv = CreateWindowExW(WS_EX_CLIENTEDGE, WC_LISTVIEWW, L"", WS_CHILD | WS_VISIBLE | LVS_SHAREIMAGELISTS | style, 10, 10, w, h, top, 0, GetModuleHandleW(0), 0);
+    SendMessageW(lv, WM_SETFONT, (WPARAM)segoe, TRUE);
+    if ((style & LVS_TYPEMASK) == LVS_REPORT) {
+        LVCOLUMNW c;
+        memset(&c, 0, sizeof c);
+        c.mask = LVCF_WIDTH | LVCF_TEXT;
+        c.cx = wide ? 200 : 100;
+        c.pszText = L"Name";
+        SendMessageW(lv, LVM_INSERTCOLUMNW, 0, (LPARAM)&c);
+        c.pszText = L"Size";
+        c.mask |= LVCF_SUBITEM;
+        c.iSubItem = 1;
+        SendMessageW(lv, LVM_INSERTCOLUMNW, 1, (LPARAM)&c);
+    }
+    for (int i = 0; i < count; i++) {
+        WCHAR text[16];
+        wsprintfW(text, L"Item %d", i);
+        LVITEMW it;
+        memset(&it, 0, sizeof it);
+        it.mask = LVIF_TEXT;
+        it.iItem = i;
+        it.pszText = text;
+        SendMessageW(lv, LVM_INSERTITEMW, 0, (LPARAM)&it);
+        it.iSubItem = 1;
+        it.pszText = L"12 KB";
+        SendMessageW(lv, LVM_SETITEMTEXTW, i, (LPARAM)&it);
+    }
+    spin(50);
+    return lv;
+}
+
+static void lv1260(void) {
+    static const struct {
+        DWORD style;
+        const char *name;
+    } views[] = {{LVS_ICON | LVS_AUTOARRANGE, "icon"}, {LVS_SMALLICON | LVS_AUTOARRANGE, "small"}, {LVS_LIST, "list"}, {LVS_REPORT, "report"}};
+    char what[160];
+    for (int v = 0; v < 4; v++) {
+        int report = (views[v].style & LVS_TYPEMASK) == LVS_REPORT;
+        for (int c = 0; c < (report ? 5 : 3); c++) {
+            /* 0: 300 x 200, 3 items, no bars; 1: 150 x 120, 40 items, the
+             * bars; 2: as 1 scrolled down (across in the list view);
+             * report only, 3: no header, 4: full-row selection with the
+             * bars, scrolled. */
+            int many = c != 0 && c != 3, count = many ? 40 : 3;
+            DWORD style = views[v].style | (c == 3 ? LVS_NOCOLUMNHEADER : 0);
+            HWND lv = many ? make1260(style, 150, 120, count, 1) : make1260(style, 300, 200, count, 0);
+            if (c == 4)
+                SendMessageW(lv, LVM_SETEXTENDEDLISTVIEWSTYLE, LVS_EX_FULLROWSELECT, LVS_EX_FULLROWSELECT);
+            if (c == 2 || c == 4) {
+                if ((views[v].style & LVS_TYPEMASK) == LVS_LIST)
+                    SendMessageW(lv, LVM_SCROLL, 60, 0);
+                else
+                    SendMessageW(lv, LVM_SCROLL, report ? 30 : 0, 60);
+                spin(20);
+            }
+            static const char *const cases[] = {"no bars", "bars", "bars scrolled", "no header", "full row, bars scrolled"};
+            sprintf(what, "lv1260 %s, %s", views[v].name, cases[c]);
+            probe1260(what, lv, count);
+            DestroyWindow(lv);
+        }
+    }
+}
+
 int main(int argc, char **argv) {
     setvbuf(stdout, 0, _IONBF, 0);
     /* (lv1237's clicks wait out the double-click time.) */
@@ -2270,6 +2373,12 @@ int main(int argc, char **argv) {
         spin(100);
         printf("lv1249: foreground %d\n", GetForegroundWindow() == top);
         lv1125(runs1249, (int)(sizeof runs1249 / sizeof runs1249[0]), 0);
+        DestroyWindow(top);
+        printf("done\n");
+        return 0;
+    }
+    if (argc > 1 && !strcmp(argv[1], "lv1260")) {
+        lv1260();
         DestroyWindow(top);
         printf("done\n");
         return 0;

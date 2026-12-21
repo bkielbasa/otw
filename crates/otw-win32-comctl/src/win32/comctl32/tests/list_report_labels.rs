@@ -198,13 +198,7 @@ fn a_report_views_label_text_highlight_and_hits_as_on_windows() {
                 // (Where the label's text ends: after a run of the label
                 // past its left.)
                 let text_end = |i: usize| i > 0 && points[i - 1].2 == 4 && points[i].0 > label[0];
-                let client = client_size(&ctx, lv).0;
                 for (i, &(x, item, flags)) in points.iter().enumerate() {
-                    // (Version 6 finds nothing right of the client, not
-                    // LVHT_TORIGHT: left out, #1260.)
-                    if x < 0 || v6 && x - theirs[0] + ours.0 >= client {
-                        continue;
-                    }
                     let start = if text_end(i) { x + longer(x) } else { x };
                     let last = match points.get(i + 1) {
                         Some(next) if text_end(i + 1) => next.0 - 1 + longer(next.0),
@@ -258,5 +252,5 @@ fn a_report_views_label_text_highlight_and_hits_as_on_windows() {
     let wrong = wrong.into_inner();
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.iter().take(80).cloned().collect::<Vec<_>>().join("\n"));
     // (Steps; parts hit; texts' places; last rows of ink.)
-    assert_eq!(counts, [(186, 685, 15, 38), (186, 558, 17, 38)]);
+    assert_eq!(counts, [(186, 871, 15, 38), (186, 750, 17, 38)]);
 }

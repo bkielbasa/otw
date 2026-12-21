@@ -33,6 +33,7 @@ mod list_icon_arrange;
 mod list_icon_line;
 mod list_checks;
 mod list_report_labels;
+mod list_hit_outside;
 mod list_view_rect;
 mod list_sort;
 mod propsheet;

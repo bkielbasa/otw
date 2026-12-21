@@ -451,7 +451,8 @@ fn a_press_right_of_a_report_label_is_on_no_item() {
         let (right, y) = (rects.text.right + 10, rects.text.top + 3);
         assert!(right < 100, "{rects:?}: in the first column");
         let in_size = 130;
-        assert_eq!(hit_test(&ctx, &mut program, list, right, y, false), (-1, -1, LVHT_NOWHERE));
+        // (A miss's subitem is the column there, #1260.)
+        assert_eq!(hit_test(&ctx, &mut program, list, right, y, false), (-1, 0, LVHT_NOWHERE));
         assert_eq!(hit_test(&ctx, &mut program, list, rects.text.left + 1, y, false), (1, 0, LVHT_ONITEMLABEL));
         press(&ctx, &mut program, list, 1, 0);
         press(&ctx, &mut program, list, 2, MK_CONTROL);
