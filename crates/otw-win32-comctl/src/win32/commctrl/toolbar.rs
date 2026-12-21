@@ -719,8 +719,8 @@ pub(super) fn sync_divider(ctx: &ApiContext, hwnd: u32) {
 
 /// The font a toolbar, a status bar and a rebar have before WM_SETFONT
 /// (WM_GETFONT answers it): the icon title and status font, Segoe UI 9
-/// (12 pixels, lines 15 high; OTW's stand-in, Selawik, has lines of 16,
-/// as on Windows). Windows Server 2022 and 2025, comctl32
+/// (12 pixels, lines 15 high; OTW's stand-in, Selawik, has Segoe UI's
+/// cell, #1083). Windows Server 2022 and 2025, comctl32
 /// version 5 (#985; bars985.c, run 50504366329): all three answer
 /// WM_GETFONT with "Segoe UI" -12, and size themselves by it: a
 /// TBSTYLE_LIST button "First" 33 x 21 (its label 22 and 11), a status

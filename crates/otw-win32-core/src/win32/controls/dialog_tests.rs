@@ -275,7 +275,9 @@ fn a_template_font_is_the_logfont_windows_makes_of_it() {
 /// measures them: Tahoma 8 (Wine's, with Tahoma's metrics) is 6 x 13,
 /// as Windows' MS Shell Dlg 2 8 is; MS Sans Serif 8 and plain MS Shell
 /// Dlg 8 (Wine's MS Sans Serif, with the widths of Windows') are 6 x
-/// 13 as on Windows; Segoe UI 9 (Selawik) is 7 x 16.
+/// 13 as on Windows; Segoe UI 9 (Selawik with Segoe UI's cell, #1083)
+/// is 7 x 15, as Windows' is (tmHeight 15 and tmAveCharWidth 6 for
+/// lfHeight -12: ttfont/testdata/segoe1083-windows.txt).
 #[test]
 fn a_dialog_font_gives_the_base_units_windows_measures() {
     let ctx = ApiContext::default();
@@ -290,7 +292,7 @@ fn a_dialog_font_gives_the_base_units_windows_measures() {
     // The system font: 8 x 16 at 96 dpi.
     assert_eq!(units("System", 16), (8, 16));
     assert_eq!(base_units(), (8, 16));
-    assert_eq!(units("Segoe UI", -12), (7, 16));
+    assert_eq!(units("Segoe UI", -12), (7, 15));
     // The rounding of MapDialogRect (MulDiv): half away from zero.
     assert_eq!(map_dialog_units(7, 7, (6, 13)), (11, 11));
     assert_eq!(map_dialog_units(50, 14, (6, 13)), (75, 23));
@@ -370,8 +372,8 @@ fn a_dialog_gives_its_controls_its_template_font_and_lays_them_out_by_it() {
     for (style, face, points, size) in [
         // Tahoma 8: 6 x 13 base units.
         (DS_SHELLFONT, "MS Shell Dlg", 8, (11, 11, 75, 23)),
-        // Segoe UI 9: 7 x 16.
-        (DS_SETFONT, "Segoe UI", 9, (12, 14, 88, 28)),
+        // Segoe UI 9: 7 x 15 (its cell is 15 high, #1083).
+        (DS_SETFONT, "Segoe UI", 9, (12, 13, 88, 26)),
     ] {
         let ctx = with_dialog_procs();
         let mut program = Program::default();

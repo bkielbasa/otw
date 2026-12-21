@@ -182,11 +182,10 @@ fn a_status_bar_is_in_segoe_ui_9_and_22_high() {
         eprintln!("skipping: Segoe UI is not Selawik here");
         return;
     }
-    // A line and 7: Windows' Segoe UI's 15 make 22, OTW's Selawik's
-    // 16 (Windows' too) 23.
-    let line = LabelFont::of(&ctx, segoe).height();
-    assert_eq!(line, 16, "Selawik -12");
-    assert_eq!(ctx.shared.borrow().gui.window(hwnd).map(|w| (w.y, w.width, w.height)), Some((301 - (line + 7), 404, line + 7)));
+    // A line and 7: Segoe UI's 15 (Selawik's too, standing in for it:
+    // #1083) make 22.
+    assert_eq!(LabelFont::of(&ctx, segoe).height(), 15, "Segoe UI -12");
+    assert_eq!(ctx.shared.borrow().gui.window(hwnd).map(|w| (w.y, w.width, w.height)), Some((301 - 22, 404, 22)));
     status_proc(&ctx, &mut memory, hwnd, user::WM_SETFONT, font(&ctx, "MS Shell Dlg", -11), 1);
     assert_eq!(ctx.shared.borrow().gui.window(hwnd).map(|w| w.height), Some(20), "DEFAULT_GUI_FONT");
 }

@@ -296,7 +296,9 @@ impl Font {
         }
         // Where the font has a VDMX record for the size, Windows takes its
         // em and cell from there.
-        if let Some((ppem, high, low)) = font.vdmx_record(height) {
+        // Selawik standing in for Segoe UI has Segoe UI's (#1083).
+        let record = if segoe_ui::stands_in(fonts::substitute(name.trim()), &font.face) { vdmx_pick(segoe_ui::records(), height) } else { font.vdmx_record(height) };
+        if let Some((ppem, high, low)) = record {
             font.ppem = ppem as f32;
             font.metric = fixed(font.ppem, upem);
             font.vdmx = Some((high, -low));
@@ -518,9 +520,8 @@ impl Font {
         Some(levels.clipped(-cell.1, cell.0))
     }
 
-    /// The VDMX record (for a 1:1 device) of a LOGFONT height: for a cell
-    /// (positive) the largest em whose yMax - yMin fits it, for an em
-    /// (negative) that em's; as (em, yMax, yMin) in pixels.
+    /// The VDMX record (for a 1:1 device) of a LOGFONT height
+    /// (`vdmx_pick`), as (em, yMax, yMin) in pixels.
     pub fn vdmx_record(&self, height: i32) -> Option<(i32, i32, i32)> {
         let table = self.data.table(b"VDMX")?;
         let ratios = be16(table, 4) as usize;
@@ -535,12 +536,7 @@ impl Font {
             let at = group + 4 + k * 6;
             (be16(table, at) as i32, be16(table, at + 2) as i16 as i32, be16(table, at + 4) as i16 as i32)
         });
-        if height > 0 {
-            entries.take_while(|&(_, high, low)| high - low <= height).last()
-        } else {
-            entries.into_iter().find(|&(ppem, _, _)| ppem == -height)
-        }
-        .filter(|&(ppem, high, low)| ppem > 0 && high - low > 0)
+        vdmx_pick(entries, height)
     }
 
     /// The device advance of the `hdmx` record for this size.
@@ -853,6 +849,35 @@ impl Font {
         }
         out
     }
+}
+
+/// The VDMX record (em, yMax, yMin) a LOGFONT height selects among a
+/// font's, which are in the order of their ems: for an em (negative) that
+/// em's; for a cell (positive) the first record at least that high if it
+/// is exactly that high, else the one before it. Measured on Segoe UI
+/// (scripts/windows-oracle/segoe1083.c), whose cells do not only grow
+/// (131 pixels per em: 174, 132: 176, 133: 175): a cell of 175 has the
+/// 131 record (174 high, though 133's would fit) and one of 176 the 132
+/// one. None, and the design metrics scaled: no record of that em, a
+/// cell lower than the first record's (Segoe UI's 9, under its 7 pixel
+/// em's 10) or higher than every record's (its 341 over the 255 pixel
+/// em's 339).
+fn vdmx_pick(entries: impl Iterator<Item = (i32, i32, i32)>, height: i32) -> Option<(i32, i32, i32)> {
+    let mut entries = entries;
+    let picked = if height > 0 {
+        let mut before = None;
+        loop {
+            let entry = entries.next()?;
+            match (entry.1 - entry.2).cmp(&height) {
+                core::cmp::Ordering::Less => before = Some(entry),
+                core::cmp::Ordering::Equal => break Some(entry),
+                core::cmp::Ordering::Greater => break before,
+            }
+        }
+    } else {
+        entries.find(|&(ppem, _, _)| ppem == -height)
+    };
+    picked.filter(|&(ppem, high, low)| ppem > 0 && high - low > 0)
 }
 
 /// A simulated bold outline: the outline and itself moved by `shift` (a
@@ -2622,8 +2647,12 @@ pub fn tabbed_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, uni
     crate::win32::user::make_long(width, height)
 }
 
+mod segoe_ui;
+
 #[cfg(test)]
 mod advance_tests;
+#[cfg(test)]
+mod segoe_tests;
 #[cfg(test)]
 mod ink_tests;
 #[cfg(test)]

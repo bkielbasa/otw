@@ -7,10 +7,6 @@ use crate::platform::prelude::*;
 
 use super::*;
 
-
-/// A small icon's size (SM_CXSMICON): the least a row is high, as
-/// Windows makes it even without an image list.
-const SMALL_ICON: i32 = 16;
 /// LVM_GETITEMRECT's parts.
 pub(super) const LVIR_BOUNDS: u32 = 0;
 pub(super) const LVIR_ICON: u32 = 1;
@@ -188,14 +184,18 @@ impl ListFont {
     }
 
     /// A row of the report, list and small icon views: the font's height
-    /// or the small images', and a pixel, as Windows makes it (17 for
-    /// Segoe UI 9). The bitmap face keeps OTW's 16, or the small
+    /// or the small images' when that is more, and a pixel, as Windows
+    /// makes it: in Segoe UI 9 (a cell of 15) 16 without an image list
+    /// and 17 with images of 16 (lv977-windows.txt, "LVS_REPORT, images
+    /// 0 ... bounds 0 0 80 16"; lv1066-windows.txt, round 2: "Segoe UI
+    /// -12, images 0: tmHeight 15, C 16", "Arial -9, images 0: tmHeight
+    /// 12, C 13"). The bitmap face keeps OTW's 16, or the small
     /// images' height and a pixel when that is more (Windows' system
     /// font: rows of 17 with images of 16, 33 with images of 32;
     /// lv977.c, run 50496805347).
     pub(super) fn row_height(&self, image: Option<(i32, i32)>) -> i32 {
         match &self.truetype {
-            Some(_) => self.text_height().max(image.map_or(SMALL_ICON, |i| i.1)) + 1,
+            Some(_) => self.text_height().max(image.map_or(0, |i| i.1)) + 1,
             None => ROW_HEIGHT.max(image.map_or(0, |i| i.1 + 1)),
         }
     }

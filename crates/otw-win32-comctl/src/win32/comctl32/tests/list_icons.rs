@@ -73,7 +73,7 @@ fn a_list_views_columns_are_as_wide_as_lvm_setcolumnwidth_says() {
         assert!(ORACLE.contains(line), "{line}");
     }
     let (ctx, mut program, _) = program_list(4, LVS_LIST);
-    let list = faced(&ctx, sized_list(&ctx, &mut program, LVS_LIST | 0x8, 190, 50));
+    let list = sized_list(&ctx, &mut program, LVS_LIST | 0x8, 190, 50);
     for index in 0..6 {
         insert_item(&ctx, &mut program, list, Some(&format!("Item {index}")), index, 0, 0);
     }
@@ -105,14 +105,14 @@ fn a_list_views_columns_are_as_wide_as_lvm_setcolumnwidth_says() {
     }
     assert_eq!(listview_proc(&ctx, &mut program, list, 0x101D, 0, 0), 20);
     // Set before the items: the same.
-    let first = faced(&ctx, sized_list(&ctx, &mut program, LVS_LIST, 190, 50));
+    let first = sized_list(&ctx, &mut program, LVS_LIST, 190, 50);
     assert_eq!(listview_proc(&ctx, &mut program, first, 0x101E, 0, 70), 1);
     for index in 0..6 {
         insert_item(&ctx, &mut program, first, Some(&format!("Item {index}")), index, 0, 0);
     }
     assert_eq!((lv_rect(&ctx, &mut program, first, 5, 0), list_bar(&ctx, first, 0)), ((350, 0, 420, 16), (0, 5, 0, 2)));
     // LVS_NOSCROLL: one item in each column, no bar.
-    let plain = faced(&ctx, sized_list(&ctx, &mut program, LVS_LIST | LVS_NOSCROLL, 150, 100));
+    let plain = sized_list(&ctx, &mut program, LVS_LIST | LVS_NOSCROLL, 150, 100);
     for index in 0..30 {
         insert_item(&ctx, &mut program, plain, Some(&format!("item {index}")), index, 0, 0);
     }
@@ -121,7 +121,7 @@ fn a_list_views_columns_are_as_wide_as_lvm_setcolumnwidth_says() {
     assert_eq!(listview_proc(&ctx, &mut program, plain, 0x101E, 0, 40), 1);
     assert_eq!(lv_rect(&ctx, &mut program, plain, 29, 0), (1160, 0, 1200, 16));
     // Small icons have no column to set.
-    let small = faced(&ctx, sized_list(&ctx, &mut program, LVS_SMALLICON, 190, 50));
+    let small = sized_list(&ctx, &mut program, LVS_SMALLICON, 190, 50);
     insert_item(&ctx, &mut program, small, Some("Item 0"), 0, 0, 0);
     assert_eq!((listview_proc(&ctx, &mut program, small, 0x101E, 0, 70), listview_proc(&ctx, &mut program, small, 0x101D, 0, 0)), (0, 0));
 }
@@ -185,7 +185,7 @@ fn large_icons_are_as_far_apart_as_their_images_or_lvm_seticonspacing_say() {
         let left = x + spacing / 2 - width / 2;
         (left, y + icon + 2, left + width, y + icon + 2 + 17)
     };
-    let list = faced(&ctx, sized_list(&ctx, &mut program, LVS_ICON | LVS_AUTOARRANGE | 0x8, 190, 50));
+    let list = sized_list(&ctx, &mut program, LVS_ICON | LVS_AUTOARRANGE | 0x8, 190, 50);
     assert_eq!(listview_proc(&ctx, &mut program, list, 0x1033, 0, 0), pair(43, 43), "LVM_GETITEMSPACING");
     assert_eq!(listview_proc(&ctx, &mut program, list, 0x1035, 0, pair(60, 40)), pair(43, 43), "LVM_SETICONSPACING");
     assert_eq!(listview_proc(&ctx, &mut program, list, 0x1033, 0, 0), pair(60, 40));
@@ -211,7 +211,7 @@ fn large_icons_are_as_far_apart_as_their_images_or_lvm_seticonspacing_say() {
     assert_eq!(listview_proc(&ctx, &mut program, list, 0x1035, 0, 0xFFFF_FFFF), pair(60, 0xFFFF));
     // By the image list: the spacing, an item's parts, a line.
     for (n, (size, spacing, icon)) in [(0, 43, (13, 0, 29, 4)), (16, 59, (13, 0, 45, 20)), (32, 75, (13, 0, 61, 36)), (48, 91, (13, 0, 77, 52))].into_iter().enumerate() {
-        let list = faced(&ctx, sized_list(&ctx, &mut program, LVS_ICON, 150, 100));
+        let list = sized_list(&ctx, &mut program, LVS_ICON, 150, 100);
         if size != 0 {
             let images = image_list_of(&ctx, 0x00A1_0010 + n as u32, size);
             listview_proc(&ctx, &mut program, list, 0x1003, 0, images);
@@ -230,7 +230,7 @@ fn large_icons_are_as_far_apart_as_their_images_or_lvm_seticonspacing_say() {
         assert_eq!((list_bar(&ctx, list, 1).2, lv_origin(&ctx, &mut program, list)), (spacing / 2, (0, spacing / 2)), "images of {size}: SB_LINEDOWN");
     }
     // LVM_SETICONSPACING with an image list answers its spacing.
-    let list = faced(&ctx, sized_list(&ctx, &mut program, LVS_ICON, 190, 100));
+    let list = sized_list(&ctx, &mut program, LVS_ICON, 190, 100);
     listview_proc(&ctx, &mut program, list, 0x1003, 0, image_list_of(&ctx, 0x00A1_0020, 32));
     assert_eq!(listview_proc(&ctx, &mut program, list, 0x1035, 0, pair(60, 40)), pair(75, 75));
 }
@@ -306,7 +306,7 @@ fn lvm_getitemposition_is_an_items_point_in_each_view() {
     }
     let (ctx, mut program, _) = program_list(4, 0);
     for (view, size, [one, three]) in cases {
-        let list = faced(&ctx, sized_list(&ctx, &mut program, view | LVS_NOCOLUMNHEADER, 150, 100));
+        let list = sized_list(&ctx, &mut program, view | LVS_NOCOLUMNHEADER, 150, 100);
         if size > 0 {
             let images = image_list_of(&ctx, 0x00A9_0000 + size as u32, size);
             listview_proc(&ctx, &mut program, list, 0x1003, 0, images);
@@ -329,7 +329,7 @@ fn lvm_getitemposition_is_an_items_point_in_each_view() {
 /// three items lays them in cells of 112, one to a row until two fit
 /// across: down in 140 x 80 and 200 x 80, two to a row from 230, three
 /// in 360. Version 5's rows are 17 apart; version 6's are 19 in Segoe
-/// UI 9, the text and 4 (#1066; OTW's Selawik makes 20).
+/// UI 9, the text and 4 (#1066; here too, #1083).
 #[test]
 fn a_winforms_small_icon_list_lays_its_items_out_as_windows_does() {
     const V5: &str = include_str!("../../testdata/lv1058-windows.txt");
@@ -367,11 +367,10 @@ fn a_winforms_small_icon_list_lays_its_items_out_as_windows_does() {
             insert_item(&ctx, &mut program, list, Some(label), index as u32, 0, 0);
         }
         let got: Vec<(i32, i32)> = (0..3).map(|index| lv_position(&ctx, &mut program, list, index).1).collect();
-        // (Rows of the text and 4: Segoe UI 9's cell is 15 there,
-        // Selawik's 16 here.)
-        let pitch = small_icon_rows_v6(ListFont::of(&ctx, list).text_height(), 16, false).1;
-        let want: Vec<(i32, i32)> = places(V6, &format!("Segoe UI 9, {width} x 80, 3 items:")).into_iter().map(|(x, y)| (x, y / 19 * pitch)).collect();
-        assert_eq!(got, want, "version 6, {width} wide");
+        // (Rows of the text and 4: Segoe UI 9's cell is 15 there and
+        // here, #1083.)
+        assert_eq!(small_icon_rows_v6(ListFont::of(&ctx, list).text_height(), 16, false).1, 19);
+        assert_eq!(got, places(V6, &format!("Segoe UI 9, {width} x 80, 3 items:")), "version 6, {width} wide");
     }
 }
 
@@ -386,8 +385,8 @@ fn a_winforms_small_icon_list_lays_its_items_out_as_windows_does() {
 /// rectangles' edges (a label is its text and 4); what LVM_HITTEST
 /// finds left of the labels' ends; a list too low for its items (its
 /// SB_VERT range, LVM_GETORIGIN, LVM_SCROLL, LVM_ENSUREVISIBLE);
-/// LVM_SETITEMPOSITION. Those fonts' cells are 15 high there and not
-/// here (OTW's face 14, Selawik for Segoe UI 16), so the rows are
+/// LVM_SETITEMPOSITION. The system font's cell is not OTW's face's
+/// (14 here; Segoe UI 9's is 15 in both, #1083), so the rows are
 /// taken as the rule makes them from each font's cell: where Windows'
 /// item is k rows of its pitch down, ours is k rows of ours, its
 /// bounds 2 under that and as high as the rule says. The Explorer
@@ -574,8 +573,8 @@ fn version_6s_small_icons_sit_2_down_in_rows_of_the_text_and_4_as_on_windows() {
 /// the list has the theme (the bounds a pixel less than the rows) and
 /// whether the rows were measured with it; ours, after the same steps,
 /// are the rule's for the same with our font's cell (Segoe UI 9's is 15
-/// there and Selawik's 16 here, #1083; the list's own font the same,
-/// Selawik 16 here; the system font, which WM_SETFONT of the handle
+/// there and here, #1083, and the list's own font is the same; the
+/// system font, which WM_SETFONT of the handle
 /// WM_GETFONT gave for the list's own font leaves, 16 there and OTW's
 /// face 14 here: #1123).
 #[test]
@@ -1035,7 +1034,7 @@ fn lvm_setitemposition_moves_an_item_and_arranging_goes_by_the_points() {
     }
     let (ctx, mut program, _) = program_list(4, 0);
     for (style, added, arranged) in cases {
-        let list = faced(&ctx, sized_list(&ctx, &mut program, style | LVS_NOCOLUMNHEADER, 190, 150));
+        let list = sized_list(&ctx, &mut program, style | LVS_NOCOLUMNHEADER, 190, 150);
         if style & LVS_SMALLICON == 0 {
             listview_proc(&ctx, &mut program, list, 0x1003, 0, image_list_of(&ctx, 0x00A9_0020, 32));
         }
@@ -1064,7 +1063,7 @@ fn lvm_setitemposition_moves_an_item_and_arranging_goes_by_the_points() {
     // A list moves nothing; report view answers TRUE and moves
     // nothing; LVM_ARRANGE answers FALSE in both.
     for (view, answer) in [(LVS_LIST, 0), (LVS_REPORT, 1)] {
-        let list = faced(&ctx, sized_list(&ctx, &mut program, view | LVS_NOCOLUMNHEADER, 190, 150));
+        let list = sized_list(&ctx, &mut program, view | LVS_NOCOLUMNHEADER, 190, 150);
         if view == LVS_REPORT {
             fill(&ctx, &mut program, list, &[("", 80)], &[]);
         }

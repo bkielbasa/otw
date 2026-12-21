@@ -511,9 +511,13 @@ fn fill(ctx: &ApiContext, program: &mut Program, list: u32, columns: &[(&str, i3
 
 /// The list (and its header) in OTW's bitmap face, as a list with no
 /// font set was before it had a font of its own (#1123): for the tests
-/// whose numbers were made in that face, replays of Windows among them
-/// (labels given Windows' widths in it, and a cell that Selawik, a pixel
-/// taller than Segoe UI 9, does not give until #1083).
+/// whose numbers need that face. Replays of Windows whose labels were
+/// given Windows' widths in it ("i", "x", "item 29x": Selawik's letters
+/// are not as wide as Segoe UI's, so a label's rectangle and a view's
+/// extent would be a pixel or two off), and tests that look for a text's
+/// pixels in its colour or measure it with `user::text_width`. (The
+/// cell is Segoe UI's 15 in the list's own font since #1083, so the
+/// replays that depend on the rows alone run in it.)
 fn faced(ctx: &ApiContext, list: u32) -> u32 {
     drop_own_font(ctx, list);
     for hwnd in [list, header_of(ctx, list)] {

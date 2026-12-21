@@ -144,19 +144,17 @@ fn a_toolbar_is_in_segoe_ui_9_and_its_buttons_are_2_down() {
         eprintln!("skipping: Segoe UI is not Selawik here");
         return;
     };
-    // Windows' Segoe UI has lines of 15, OTW's stand-in Selawik of
-    // 16 (as Windows has Selawik: fontadv-windows.txt, "h -12 tm 16"):
-    // the buttons are a line and 6 high, 21 there, 22 here; their
-    // widths are the same.
+    // Segoe UI 9 has lines of 15, and so has OTW's stand-in Selawik
+    // asked for as Segoe UI (#1083): the buttons are a line and 6
+    // high, 21, as on Windows.
     let line = {
         let ctx = ApiContext::default();
         let segoe = crate::win32::controls::command_link_fonts(&ctx).1;
         LabelFont::of(&ctx, segoe).height()
     };
-    assert_eq!(line, 16, "Selawik -12");
-    let h = line + 6;
-    assert_eq!(rects, (Rect::new(0, 2, 33, 2 + h), Rect::new(33, 2, 83, 2 + h)));
-    assert_eq!(leftover_toolbar(TBSTYLE_LIST | CCS_NODIVIDER | TBSTYLE_FLAT, none).0, Some((Rect::new(0, 0, 33, h), Rect::new(33, 0, 83, h))), "flat");
+    assert_eq!(line, 15, "Segoe UI -12");
+    assert_eq!(rects, (Rect::new(0, 2, 33, 23), Rect::new(33, 2, 83, 23)));
+    assert_eq!(leftover_toolbar(TBSTYLE_LIST | CCS_NODIVIDER | TBSTYLE_FLAT, none).0, Some((Rect::new(0, 0, 33, 21), Rect::new(33, 0, 83, 21))), "flat");
     let gui = |ctx: &ApiContext| font(ctx, "MS Shell Dlg", -11);
     assert_eq!(leftover_toolbar(TBSTYLE_LIST | CCS_NODIVIDER, gui).0, Some((Rect::new(0, 2, 30, 21), Rect::new(30, 2, 78, 21))), "DEFAULT_GUI_FONT");
     assert_eq!((top_margin(CCS_NODIVIDER), top_margin(CCS_NODIVIDER | TBSTYLE_FLAT), top_margin(0), top_margin(TBSTYLE_FLAT)), (2, 0, 2, 0), "in the client area, the divider above it (#1027)");
@@ -216,9 +214,8 @@ fn bars985_toolbar(style: u32, bitmap0: bool, font: impl Fn(&ApiContext) -> u32,
 /// them, comctl32 version 5 (`scripts/windows-oracle/bars985.c`, run
 /// 50504366329, kept as `testdata/bars985-windows.txt`), every
 /// toolbar of that run replayed. In the bar's own font, Segoe UI 9,
-/// Windows' lines are 15 high and OTW's Selawik's 16 (as Windows'
-/// Selawik's), so there the heights are 1 more; in DEFAULT_GUI_FONT
-/// they are Windows' own.
+/// the lines are 15 high there and here (Selawik with Segoe UI's cell,
+/// #1083), so the heights are Windows' own, as in DEFAULT_GUI_FONT.
 #[test]
 fn a_toolbars_buttons_are_as_windows_sizes_them() {
     const ORACLE: &str = include_str!("../testdata/bars985-windows.txt");
@@ -242,7 +239,8 @@ fn a_toolbars_buttons_are_as_windows_sizes_them() {
                 eprintln!("skipping {name}: Segoe UI is not Selawik here");
                 continue;
             }
-            LabelFont::of(&ctx, segoe).height() - 15
+            assert_eq!(LabelFont::of(&ctx, segoe).height(), 15);
+            0
         };
         let (head, items) = rest.split_once("; TB_GETITEMRECT").unwrap();
         let w = numbers(head);
@@ -270,9 +268,9 @@ fn a_toolbars_buttons_are_as_windows_sizes_them() {
 /// the bitmaps are 16 x 16 until told otherwise (the standard small
 /// images too), a side of 0 is 1, TB_SETBITMAPSIZE without labels
 /// makes the buttons the images and 7, 6. Labels in Segoe UI 9: a line
-/// of 15 there, Selawik's 16 here, so a line under the image is 1
-/// higher here, and a TBSTYLE_LIST button by as much as the line
-/// passes the image. A TBSTYLE_LIST toolbar is 27 wide as made, the
+/// of 15 there and here (#1083; the test takes a line under the image,
+/// and a TBSTYLE_LIST button, as much higher as OTW's line is, which
+/// is by nothing). A TBSTYLE_LIST toolbar is 27 wide as made, the
 /// image and 27 after TB_SETBITMAPSIZE (#1028).
 #[test]
 fn a_toolbars_bitmap_size_sizes_its_buttons_as_on_windows() {
@@ -285,6 +283,7 @@ fn a_toolbars_bitmap_size_sizes_its_buttons_as_on_windows() {
         return;
     }
     let line = LabelFont::of(&ctx, segoe).height();
+    assert_eq!(line, 15, "Segoe UI 9's line, as on Windows");
     let mut lines = ORACLE.lines().skip_while(|l| !l.starts_with("toolbars")).skip(1).peekable();
     let mut failed = Vec::new();
     let mut checked = 0;
@@ -453,8 +452,9 @@ fn a_toolbars_divider_is_drawn_above_its_client_area() {
 /// TB_SETBUTTONWIDTH, TB_SETEXTENDEDSTYLE and TB_ADDSTRING measure a
 /// TBSTYLE_LIST toolbar without labels as if its label were as wide as
 /// the images. Labels are in Segoe UI 9 there and Selawik here (a line
-/// of 15 and 16), so what a label's width makes is left to #1008's
-/// tests and the heights are taken 1 higher where labels show.
+/// of 15 in both, #1083), so what a label's width makes is left to
+/// #1008's tests; the heights where labels show are taken as much
+/// higher as OTW's line is, which is by nothing.
 #[test]
 fn a_toolbars_buttons_size_before_and_after_labels_as_on_windows() {
     const ORACLE: &str = include_str!("../testdata/nc1018-windows.txt");
@@ -468,6 +468,7 @@ fn a_toolbars_buttons_size_before_and_after_labels_as_on_windows() {
         }
         LabelFont::of(&ctx, segoe).height()
     };
+    assert_eq!(line, 15, "Segoe UI 9's line, as on Windows");
     let mut lines = ORACLE.lines().skip_while(|l| !l.starts_with("list")).peekable();
     let mut failed = Vec::new();
     let mut checked = 0;
