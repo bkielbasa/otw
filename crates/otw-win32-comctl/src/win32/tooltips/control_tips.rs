@@ -36,8 +36,10 @@ fn create_control_tip(ctx: &ApiContext, memory: &mut dyn GuestMemory, control: u
 
 /// The control's tools as its parts or buttons now are: (id, rect) each,
 /// a callback; the others gone. The new ones get `flags` and go at the
-/// end, the last of them first when `reversed`.
-fn sync_tools(ctx: &ApiContext, tip: u32, control: u32, wanted: &[(u32, Rect)], flags: u32, reversed: bool) {
+/// end, the last of them first when `reversed`. Without `rects` the new
+/// ones get an empty rect and the others keep theirs (a toolbar's tools
+/// get their rects at its layout: `set_toolbar_rects`).
+fn sync_tools(ctx: &ApiContext, tip: u32, control: u32, wanted: &[(u32, Rect)], flags: u32, reversed: bool, rects: bool) {
     if !is_tooltip(ctx, tip) {
         return;
     }
@@ -53,8 +55,10 @@ fn sync_tools(ctx: &ApiContext, tip: u32, control: u32, wanted: &[(u32, Rect)], 
         }
         let mut new = Vec::new();
         for &(id, rect) in wanted {
+            let rect = if rects { rect } else { Rect::default() };
             match t.find(control, u64::from(id)) {
-                Some(i) => t.tools[i].rect = rect,
+                Some(i) if rects => t.tools[i].rect = rect,
+                Some(_) => {}
                 None if !new.iter().any(|t: &Tool| t.id == u64::from(id)) => new.push(Tool { flags, hwnd: control, id: u64::from(id), rect, text: TipText::Callback, ..Tool::default() }),
                 None => {}
             }
@@ -161,7 +165,19 @@ pub fn toolbar_message(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
             trace(format_args!("toolbar {hwnd:#x} mouse {msg:#x} {lparam:#x}: tip {tip:#x}"));
             if tip != 0 {
                 sync_toolbar(ctx, tip, hwnd);
+                // (A toolbar has painted, so laid its buttons out, before
+                // the pointer gets to it; one that has not yet does it
+                // now, its tooltip finding the button by its rect.)
+                set_toolbar_rects(ctx, tip, hwnd);
                 relay_to(ctx, memory, tip, hwnd, msg, lparam);
+            }
+            None
+        }
+        // WM_PAINT: the buttons laid out, their tools told where they are
+        // (#1266).
+        0x000F => {
+            if tip != 0 {
+                set_toolbar_rects(ctx, tip, hwnd);
             }
             None
         }
@@ -216,28 +232,60 @@ fn create_toolbar_tip(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32)
         let flags = TTF_IDISHWND | TTF_UNICODE | if themed { TTF_SUBCLASS | TTF_ABSOLUTE } else { 0 };
         with_tip(ctx, tip, |t| t.tools.push(Tool { flags, hwnd, id: u64::from(hwnd), text: TipText::None, ..Tool::default() }));
         let wanted = toolbar_tools(ctx, hwnd);
-        sync_tools(ctx, tip, hwnd, &wanted, TTF_UNICODE, false);
+        // Added with an empty rect, then given the buttons' rects at once
+        // (TTM_NEWTOOLRECTW each, in the buttons' order: #1266;
+        // tip1266.c, run 50884131277).
+        sync_tools(ctx, tip, hwnd, &wanted, TTF_UNICODE, false, false);
+        set_toolbar_rects(ctx, tip, hwnd);
     }
     tip
 }
 
-/// (command, rect) of each button but separators.
+/// (command, rect) of each button but separators; a hidden button's
+/// rect empty.
 fn toolbar_tools(ctx: &ApiContext, hwnd: u32) -> Vec<(u32, Rect)> {
-    crate::win32::commctrl::tip_buttons(ctx, hwnd).into_iter().filter(|b| !b.separator).map(|b| (b.command, b.rect)).collect()
+    crate::win32::commctrl::tip_buttons(ctx, hwnd)
+        .into_iter()
+        .filter(|b| !b.separator)
+        .map(|b| (b.command, if b.rect.right <= b.rect.left || b.rect.bottom <= b.rect.top { Rect::default() } else { b.rect }))
+        .collect()
 }
 
 /// The toolbar's tools once its tooltip is there: the tools of buttons
 /// added go at the end, the last button's first, TTF_UNICODE (version 6:
 /// and TTF_SUBCLASS); a deleted button's tool's place taken by the last
 /// tool (#1229; tip1229.c, run 50876821485, comctl32 versions 5 and 6).
+/// A new tool's rect is empty until the toolbar's next layout (#1266).
 fn sync_toolbar(ctx: &ApiContext, tip: u32, hwnd: u32) {
     let wanted = toolbar_tools(ctx, hwnd);
     let flags = TTF_UNICODE | if ctx.shared.borrow().uxtheme.themed { TTF_SUBCLASS } else { 0 };
-    sync_tools(ctx, tip, hwnd, &wanted, flags, true);
+    sync_tools(ctx, tip, hwnd, &wanted, flags, true, false);
+}
+
+/// The toolbar tells its tooltip where its buttons are: each button's
+/// tool gets the button's rect (a hidden one's empty), as Windows'
+/// TTM_NEWTOOLRECTW for every button when it lays its buttons out at its
+/// next WM_PAINT after buttons come, go, hide or change size, and when
+/// its tooltip is made with buttons there; not at the change itself
+/// (#1266; tip1266.c, run 50884131277, comctl32 versions 5 and 6).
+/// The tooltip finds the tool under the pointer by these rects.
+fn set_toolbar_rects(ctx: &ApiContext, tip: u32, hwnd: u32) {
+    if !is_tooltip(ctx, tip) {
+        return;
+    }
+    let wanted = toolbar_tools(ctx, hwnd);
+    with_tip(ctx, tip, |t| {
+        for (id, rect) in wanted {
+            if let Some(i) = t.tools.iter().position(|tool| tool.flags & TTF_IDISHWND == 0 && tool.hwnd == hwnd && tool.id == u64::from(id)) {
+                t.tools[i].rect = rect;
+            }
+        }
+    });
 }
 
 /// Buttons added or deleted: the toolbar's tooltip's tools follow at
-/// once (as Windows' do: TTM_GETTOOLCOUNT and TTM_ENUMTOOLS see them).
+/// once (as Windows' do: TTM_GETTOOLCOUNT and TTM_ENUMTOOLS see them),
+/// their rects at the next paint.
 pub fn toolbar_buttons_changed(ctx: &ApiContext, hwnd: u32) {
     let tip = control_tip(ctx, hwnd).map_or(0, |c| c.tip);
     if tip != 0 {
@@ -339,7 +387,7 @@ pub fn status_message(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32,
             let wanted: Vec<(u32, Rect)> = crate::win32::commctrl::status_parts(ctx, hwnd).into_iter().enumerate().map(|(i, (rect, _))| (i as u32, rect)).collect();
             // (Asked with TTN_GETDISPINFOW, so TTF_UNICODE as a tool
             // added for a Unicode window has.)
-            sync_tools(ctx, tip, hwnd, &wanted, TTF_UNICODE, false);
+            sync_tools(ctx, tip, hwnd, &wanted, TTF_UNICODE, false, true);
             relay_to(ctx, memory, tip, hwnd, msg, lparam);
             None
         }

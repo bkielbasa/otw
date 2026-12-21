@@ -1,0 +1,449 @@
+comctl32 5; tip style 84800000, ex style 88; initial 500, reshow 100, autopop 5000
+buttons: 101 (0, 2, 23, 24) 102 (23, 2, 46, 24) 0 (46, 2, 54, 24) 104 (54, 2, 77, 24) 105 (77, 2, 100, 24)
+  start: tip hidden; current 0; hit test (-1, -1) 1 {size 64, flags 41, hwnd toolbar, id toolbar, rect (0, 0, 0, 0), null}
+    tool toolbar (0, 0, 0, 0) tool 101 (0, 2, 23, 24) tool 102 (23, 2, 46, 24) tool 104 (54, 2, 77, 24) tool 105 (77, 2, 100, 24)
+ over button 101: pointer to (11, 13)
+    toolbar WM_MOUSEMOVE (11, 13)
+      tip TTM_RELAYEVENT(0) {msg 0x200, hwnd toolbar, wParam 0, at (11, 13)}
+  after the move: tip hidden; current 1 {size 64, flags 40, hwnd toolbar, id 101, rect (0, 2, 23, 24), callback}; hit test (11, 13) 1 {size 64, flags 41, hwnd toolbar, id toolbar, rect (0, 0, 0, 0), null}
+    tool toolbar (0, 0, 0, 0) tool 101 (0, 2, 23, 24) tool 102 (23, 2, 46, 24) tool 104 (54, 2, 77, 24) tool 105 (77, 2, 100, 24)
+      tip TTM_WINDOWFROMPOINT(0) {(129, 194)}
+        -> toolbar
+      tip TTM_WINDOWFROMPOINT(0) {(129, 194)}
+        -> toolbar
+      toolbar WM_NOTIFY -530 from tip, id 101 (TTN_GETDISPINFOW, flags 40)
+        parent notify -719 from toolbar, id 102
+        parent TTN_GETDISPINFOW(from tip, id 101, flags 40)
+      toolbar WM_NOTIFY -530 from tip, id 101 (TTN_GETDISPINFOW, flags 40)
+        parent notify -719 from toolbar, id 102
+        parent TTN_GETDISPINFOW(from tip, id 101, flags 40)
+      toolbar WM_NOTIFY -12 from tip, id 101
+      toolbar WM_NOTIFY -521 from tip, id 101
+        parent TTN_SHOW(from tip, id 101)
+        toolbar WM_NOTIFY -530 from tip, id 101 (TTN_GETDISPINFOW, flags 40)
+          parent notify -719 from toolbar, id 102
+          parent TTN_GETDISPINFOW(from tip, id 101, flags 40)
+        toolbar WM_NOTIFY -12 from tip, id 101
+        toolbar WM_NOTIFY -530 from tip, id 101 (TTN_GETDISPINFOW, flags 40)
+          parent notify -719 from toolbar, id 102
+          parent TTN_GETDISPINFOW(from tip, id 101, flags 40)
+        toolbar WM_NOTIFY -12 from tip, id 101
+      tip TTM_WINDOWFROMPOINT(0) {(129, 194)}
+        -> toolbar
+      tip TTM_WINDOWFROMPOINT(0) {(129, 194)}
+        -> toolbar
+      tip TTM_WINDOWFROMPOINT(0) {(129, 194)}
+        -> toolbar
+      tip TTM_WINDOWFROMPOINT(0) {(129, 194)}
+        -> toolbar
+    toolbar WM_MOUSEMOVE (11, 13)
+      tip TTM_RELAYEVENT(0) {msg 0x200, hwnd toolbar, wParam 0, at (11, 13)}
+  after the wait: tip shown; current 1 {size 64, flags 40, hwnd toolbar, id 101, rect (0, 2, 23, 24), callback}; hit test (11, 13) 1 {size 64, flags 40, hwnd toolbar, id 101, rect (0, 2, 23, 24), callback}
+    tool toolbar (0, 0, 0, 0) tool 101 (0, 2, 23, 24) tool 102 (23, 2, 46, 24) tool 104 (54, 2, 77, 24) tool 105 (77, 2, 100, 24)
+ within button 101: pointer to (13, 14)
+    toolbar WM_MOUSEMOVE (13, 14)
+      tip TTM_RELAYEVENT(0) {msg 0x200, hwnd toolbar, wParam 0, at (13, 14)}
+  after the move: tip shown; current 1 {size 64, flags 40, hwnd toolbar, id 101, rect (0, 2, 23, 24), callback}; hit test (13, 14) 1 {size 64, flags 40, hwnd toolbar, id 101, rect (0, 2, 23, 24), callback}
+    tool toolbar (0, 0, 0, 0) tool 101 (0, 2, 23, 24) tool 102 (23, 2, 46, 24) tool 104 (54, 2, 77, 24) tool 105 (77, 2, 100, 24)
+ over button 102: pointer to (34, 13)
+    toolbar WM_MOUSEMOVE (34, 13)
+      tip TTM_RELAYEVENT(0) {msg 0x200, hwnd toolbar, wParam 0, at (34, 13)}
+        toolbar WM_NOTIFY -522 from tip, id 101
+          parent TTN_POP(from tip, id 101)
+        tip TTM_WINDOWFROMPOINT(0) {(152, 194)}
+          -> toolbar
+        toolbar WM_NOTIFY -530 from tip, id 102 (TTN_GETDISPINFOW, flags 40)
+          parent notify -719 from toolbar, id 102
+          parent TTN_GETDISPINFOW(from tip, id 102, flags 40)
+  after the move: tip hidden; current 1 {size 64, flags 40, hwnd toolbar, id 102, rect (23, 2, 46, 24), callback}; hit test (34, 13) 1 {size 64, flags 41, hwnd toolbar, id toolbar, rect (0, 0, 0, 0), null}
+    tool toolbar (0, 0, 0, 0) tool 101 (0, 2, 23, 24) tool 102 (23, 2, 46, 24) tool 104 (54, 2, 77, 24) tool 105 (77, 2, 100, 24)
+    toolbar WM_MOUSEMOVE (34, 13)
+      tip TTM_RELAYEVENT(0) {msg 0x200, hwnd toolbar, wParam 0, at (34, 13)}
+      tip TTM_WINDOWFROMPOINT(0) {(152, 194)}
+        -> toolbar
+      toolbar WM_NOTIFY -530 from tip, id 102 (TTN_GETDISPINFOW, flags 40)
+        parent notify -719 from toolbar, id 102
+        parent TTN_GETDISPINFOW(from tip, id 102, flags 40)
+      toolbar WM_NOTIFY -530 from tip, id 102 (TTN_GETDISPINFOW, flags 40)
+        parent notify -719 from toolbar, id 102
+        parent TTN_GETDISPINFOW(from tip, id 102, flags 40)
+      toolbar WM_NOTIFY -12 from tip, id 102
+      toolbar WM_NOTIFY -521 from tip, id 102
+        parent TTN_SHOW(from tip, id 102)
+        toolbar WM_NOTIFY -530 from tip, id 102 (TTN_GETDISPINFOW, flags 40)
+          parent notify -719 from toolbar, id 102
+          parent TTN_GETDISPINFOW(from tip, id 102, flags 40)
+        toolbar WM_NOTIFY -12 from tip, id 102
+    toolbar WM_MOUSEMOVE (34, 13)
+      tip TTM_RELAYEVENT(0) {msg 0x200, hwnd toolbar, wParam 0, at (34, 13)}
+      tip TTM_WINDOWFROMPOINT(0) {(152, 194)}
+        -> toolbar
+      tip TTM_WINDOWFROMPOINT(0) {(152, 194)}
+        -> toolbar
+      tip TTM_WINDOWFROMPOINT(0) {(152, 194)}
+        -> toolbar
+      tip TTM_WINDOWFROMPOINT(0) {(152, 194)}
+        -> toolbar
+      tip TTM_WINDOWFROMPOINT(0) {(152, 194)}
+        -> toolbar
+      tip TTM_WINDOWFROMPOINT(0) {(152, 194)}
+        -> toolbar
+      tip TTM_WINDOWFROMPOINT(0) {(152, 194)}
+        -> toolbar
+      tip TTM_WINDOWFROMPOINT(0) {(152, 194)}
+        -> toolbar
+      tip TTM_WINDOWFROMPOINT(0) {(152, 194)}
+        -> toolbar
+      tip TTM_WINDOWFROMPOINT(0) {(152, 194)}
+        -> toolbar
+      tip TTM_WINDOWFROMPOINT(0) {(152, 194)}
+        -> toolbar
+      tip TTM_WINDOWFROMPOINT(0) {(152, 194)}
+        -> toolbar
+      tip TTM_WINDOWFROMPOINT(0) {(152, 194)}
+        -> toolbar
+      tip TTM_WINDOWFROMPOINT(0) {(152, 194)}
+        -> toolbar
+  after the wait: tip shown; current 1 {size 64, flags 40, hwnd toolbar, id 102, rect (23, 2, 46, 24), callback}; hit test (34, 13) 1 {size 64, flags 40, hwnd toolbar, id 102, rect (23, 2, 46, 24), callback}
+    tool toolbar (0, 0, 0, 0) tool 101 (0, 2, 23, 24) tool 102 (23, 2, 46, 24) tool 104 (54, 2, 77, 24) tool 105 (77, 2, 100, 24)
+ over the separator: pointer to (50, 13)
+    toolbar WM_MOUSEMOVE (50, 13)
+      tip TTM_RELAYEVENT(0) {msg 0x200, hwnd toolbar, wParam 0, at (50, 13)}
+        toolbar WM_NOTIFY -522 from tip, id 102
+          parent TTN_POP(from tip, id 102)
+        tip TTM_WINDOWFROMPOINT(0) {(168, 194)}
+          -> toolbar
+  after the move: tip hidden; current 1 {size 64, flags 41, hwnd toolbar, id toolbar, rect (0, 0, 0, 0), null}; hit test (50, 13) 1 {size 64, flags 41, hwnd toolbar, id toolbar, rect (0, 0, 0, 0), null}
+    tool toolbar (0, 0, 0, 0) tool 101 (0, 2, 23, 24) tool 102 (23, 2, 46, 24) tool 104 (54, 2, 77, 24) tool 105 (77, 2, 100, 24)
+    toolbar WM_MOUSEMOVE (50, 13)
+      tip TTM_RELAYEVENT(0) {msg 0x200, hwnd toolbar, wParam 0, at (50, 13)}
+      tip TTM_WINDOWFROMPOINT(0) {(168, 194)}
+        -> toolbar
+      tip TTM_WINDOWFROMPOINT(0) {(168, 194)}
+        -> toolbar
+  after the wait: tip hidden; current 1 {size 64, flags 41, hwnd toolbar, id toolbar, rect (0, 0, 0, 0), null}; hit test (50, 13) 1 {size 64, flags 41, hwnd toolbar, id toolbar, rect (0, 0, 0, 0), null}
+    tool toolbar (0, 0, 0, 0) tool 101 (0, 2, 23, 24) tool 102 (23, 2, 46, 24) tool 104 (54, 2, 77, 24) tool 105 (77, 2, 100, 24)
+ over button 104: pointer to (65, 13)
+    toolbar WM_MOUSEMOVE (65, 13)
+      tip TTM_RELAYEVENT(0) {msg 0x200, hwnd toolbar, wParam 0, at (65, 13)}
+        tip TTM_WINDOWFROMPOINT(0) {(183, 194)}
+          -> toolbar
+        toolbar WM_NOTIFY -530 from tip, id 104 (TTN_GETDISPINFOW, flags 40)
+          parent notify -719 from toolbar, id 102
+          parent TTN_GETDISPINFOW(from tip, id 104, flags 40)
+  after the move: tip hidden; current 1 {size 64, flags 40, hwnd toolbar, id 104, rect (54, 2, 77, 24), callback}; hit test (65, 13) 1 {size 64, flags 41, hwnd toolbar, id toolbar, rect (0, 0, 0, 0), null}
+    tool toolbar (0, 0, 0, 0) tool 101 (0, 2, 23, 24) tool 102 (23, 2, 46, 24) tool 104 (54, 2, 77, 24) tool 105 (77, 2, 100, 24)
+      tip TTM_WINDOWFROMPOINT(0) {(183, 194)}
+        -> toolbar
+      toolbar WM_NOTIFY -530 from tip, id 104 (TTN_GETDISPINFOW, flags 40)
+        parent notify -719 from toolbar, id 102
+        parent TTN_GETDISPINFOW(from tip, id 104, flags 40)
+      toolbar WM_NOTIFY -530 from tip, id 104 (TTN_GETDISPINFOW, flags 40)
+        parent notify -719 from toolbar, id 102
+        parent TTN_GETDISPINFOW(from tip, id 104, flags 40)
+      toolbar WM_NOTIFY -12 from tip, id 104
+      toolbar WM_NOTIFY -521 from tip, id 104
+        parent TTN_SHOW(from tip, id 104)
+        toolbar WM_NOTIFY -530 from tip, id 104 (TTN_GETDISPINFOW, flags 40)
+          parent notify -719 from toolbar, id 102
+          parent TTN_GETDISPINFOW(from tip, id 104, flags 40)
+        toolbar WM_NOTIFY -12 from tip, id 104
+    toolbar WM_MOUSEMOVE (65, 13)
+      tip TTM_RELAYEVENT(0) {msg 0x200, hwnd toolbar, wParam 0, at (65, 13)}
+      tip TTM_WINDOWFROMPOINT(0) {(183, 194)}
+        -> toolbar
+      tip TTM_WINDOWFROMPOINT(0) {(183, 194)}
+        -> toolbar
+      tip TTM_WINDOWFROMPOINT(0) {(183, 194)}
+        -> toolbar
+      tip TTM_WINDOWFROMPOINT(0) {(183, 194)}
+        -> toolbar
+      tip TTM_WINDOWFROMPOINT(0) {(183, 194)}
+        -> toolbar
+      tip TTM_WINDOWFROMPOINT(0) {(183, 194)}
+        -> toolbar
+      tip TTM_WINDOWFROMPOINT(0) {(183, 194)}
+        -> toolbar
+      tip TTM_WINDOWFROMPOINT(0) {(183, 194)}
+        -> toolbar
+      tip TTM_WINDOWFROMPOINT(0) {(183, 194)}
+        -> toolbar
+      tip TTM_WINDOWFROMPOINT(0) {(183, 194)}
+        -> toolbar
+      tip TTM_WINDOWFROMPOINT(0) {(183, 194)}
+        -> toolbar
+      tip TTM_WINDOWFROMPOINT(0) {(183, 194)}
+        -> toolbar
+      tip TTM_WINDOWFROMPOINT(0) {(183, 194)}
+        -> toolbar
+      tip TTM_WINDOWFROMPOINT(0) {(183, 194)}
+        -> toolbar
+  after the wait: tip shown; current 1 {size 64, flags 40, hwnd toolbar, id 104, rect (54, 2, 77, 24), callback}; hit test (65, 13) 1 {size 64, flags 40, hwnd toolbar, id 104, rect (54, 2, 77, 24), callback}
+    tool toolbar (0, 0, 0, 0) tool 101 (0, 2, 23, 24) tool 102 (23, 2, 46, 24) tool 104 (54, 2, 77, 24) tool 105 (77, 2, 100, 24)
+ past the buttons: pointer to (140, 13)
+    toolbar WM_MOUSEMOVE (140, 13)
+      tip TTM_RELAYEVENT(0) {msg 0x200, hwnd toolbar, wParam 0, at (140, 13)}
+        toolbar WM_NOTIFY -522 from tip, id 104
+          parent TTN_POP(from tip, id 104)
+        tip TTM_WINDOWFROMPOINT(0) {(258, 194)}
+          -> toolbar
+  after the move: tip hidden; current 1 {size 64, flags 41, hwnd toolbar, id toolbar, rect (0, 0, 0, 0), null}; hit test (140, 13) 1 {size 64, flags 41, hwnd toolbar, id toolbar, rect (0, 0, 0, 0), null}
+    tool toolbar (0, 0, 0, 0) tool 101 (0, 2, 23, 24) tool 102 (23, 2, 46, 24) tool 104 (54, 2, 77, 24) tool 105 (77, 2, 100, 24)
+    toolbar WM_MOUSEMOVE (140, 13)
+      tip TTM_RELAYEVENT(0) {msg 0x200, hwnd toolbar, wParam 0, at (140, 13)}
+      tip TTM_WINDOWFROMPOINT(0) {(258, 194)}
+        -> toolbar
+      tip TTM_WINDOWFROMPOINT(0) {(258, 194)}
+        -> toolbar
+  after the wait: tip hidden; current 1 {size 64, flags 41, hwnd toolbar, id toolbar, rect (0, 0, 0, 0), null}; hit test (140, 13) 1 {size 64, flags 41, hwnd toolbar, id toolbar, rect (0, 0, 0, 0), null}
+    tool toolbar (0, 0, 0, 0) tool 101 (0, 2, 23, 24) tool 102 (23, 2, 46, 24) tool 104 (54, 2, 77, 24) tool 105 (77, 2, 100, 24)
+ over button 105: pointer to (88, 13)
+    toolbar WM_MOUSEMOVE (88, 13)
+      tip TTM_RELAYEVENT(0) {msg 0x200, hwnd toolbar, wParam 0, at (88, 13)}
+        tip TTM_WINDOWFROMPOINT(0) {(206, 194)}
+          -> toolbar
+        toolbar WM_NOTIFY -530 from tip, id 105 (TTN_GETDISPINFOW, flags 40)
+          parent notify -719 from toolbar, id 102
+          parent TTN_GETDISPINFOW(from tip, id 105, flags 40)
+  after the move: tip hidden; current 1 {size 64, flags 40, hwnd toolbar, id 105, rect (77, 2, 100, 24), callback}; hit test (88, 13) 1 {size 64, flags 41, hwnd toolbar, id toolbar, rect (0, 0, 0, 0), null}
+    tool toolbar (0, 0, 0, 0) tool 101 (0, 2, 23, 24) tool 102 (23, 2, 46, 24) tool 104 (54, 2, 77, 24) tool 105 (77, 2, 100, 24)
+      tip TTM_WINDOWFROMPOINT(0) {(206, 194)}
+        -> toolbar
+      toolbar WM_NOTIFY -530 from tip, id 105 (TTN_GETDISPINFOW, flags 40)
+        parent notify -719 from toolbar, id 102
+        parent TTN_GETDISPINFOW(from tip, id 105, flags 40)
+      toolbar WM_NOTIFY -530 from tip, id 105 (TTN_GETDISPINFOW, flags 40)
+        parent notify -719 from toolbar, id 102
+        parent TTN_GETDISPINFOW(from tip, id 105, flags 40)
+      toolbar WM_NOTIFY -12 from tip, id 105
+      toolbar WM_NOTIFY -521 from tip, id 105
+        parent TTN_SHOW(from tip, id 105)
+        toolbar WM_NOTIFY -530 from tip, id 105 (TTN_GETDISPINFOW, flags 40)
+          parent notify -719 from toolbar, id 102
+          parent TTN_GETDISPINFOW(from tip, id 105, flags 40)
+        toolbar WM_NOTIFY -12 from tip, id 105
+    toolbar WM_MOUSEMOVE (88, 13)
+      tip TTM_RELAYEVENT(0) {msg 0x200, hwnd toolbar, wParam 0, at (88, 13)}
+      tip TTM_WINDOWFROMPOINT(0) {(206, 194)}
+        -> toolbar
+      tip TTM_WINDOWFROMPOINT(0) {(206, 194)}
+        -> toolbar
+      tip TTM_WINDOWFROMPOINT(0) {(206, 194)}
+        -> toolbar
+      tip TTM_WINDOWFROMPOINT(0) {(206, 194)}
+        -> toolbar
+      tip TTM_WINDOWFROMPOINT(0) {(206, 194)}
+        -> toolbar
+      tip TTM_WINDOWFROMPOINT(0) {(206, 194)}
+        -> toolbar
+      tip TTM_WINDOWFROMPOINT(0) {(206, 194)}
+        -> toolbar
+      tip TTM_WINDOWFROMPOINT(0) {(206, 194)}
+        -> toolbar
+      tip TTM_WINDOWFROMPOINT(0) {(206, 194)}
+        -> toolbar
+      tip TTM_WINDOWFROMPOINT(0) {(206, 194)}
+        -> toolbar
+      tip TTM_WINDOWFROMPOINT(0) {(206, 194)}
+        -> toolbar
+      tip TTM_WINDOWFROMPOINT(0) {(206, 194)}
+        -> toolbar
+      tip TTM_WINDOWFROMPOINT(0) {(206, 194)}
+        -> toolbar
+      tip TTM_WINDOWFROMPOINT(0) {(206, 194)}
+        -> toolbar
+  after the wait: tip shown; current 1 {size 64, flags 40, hwnd toolbar, id 105, rect (77, 2, 100, 24), callback}; hit test (88, 13) 1 {size 64, flags 40, hwnd toolbar, id 105, rect (77, 2, 100, 24), callback}
+    tool toolbar (0, 0, 0, 0) tool 101 (0, 2, 23, 24) tool 102 (23, 2, 46, 24) tool 104 (54, 2, 77, 24) tool 105 (77, 2, 100, 24)
+ button 105: click at (88, 13)
+    toolbar message 0x21(0x4020c, 0x2010001)
+    toolbar message 0x201(0x1, 0xd0058)
+      tip TTM_RELAYEVENT(0) {msg 0x201, hwnd toolbar, wParam 0x1, at (88, 13)}
+        toolbar WM_NOTIFY -522 from tip, id 105
+          parent TTN_POP(from tip, id 105)
+        tip TTM_WINDOWFROMPOINT(0) {(206, 194)}
+          -> toolbar
+        toolbar WM_NOTIFY -530 from tip, id 105 (TTN_GETDISPINFOW, flags 40)
+          parent notify -719 from toolbar, id 102
+          parent TTN_GETDISPINFOW(from tip, id 105, flags 40)
+      parent notify -701 from toolbar, id 102
+      parent notify -20 from toolbar, id 102
+    toolbar WM_MOUSEMOVE (88, 13)
+      tip TTM_RELAYEVENT(0) {msg 0x200, hwnd toolbar, wParam 0x1, at (88, 13)}
+    toolbar message 0x202(0, 0xd0058)
+      tip TTM_RELAYEVENT(0) {msg 0x202, hwnd toolbar, wParam 0, at (88, 13)}
+      toolbar message 0x215(0, 0)
+      parent notify -16 from toolbar, id 102
+      parent notify -702 from toolbar, id 102
+      parent WM_COMMAND 105
+      parent notify -2 from toolbar, id 102
+    toolbar WM_MOUSEMOVE (88, 13)
+      tip TTM_RELAYEVENT(0) {msg 0x200, hwnd toolbar, wParam 0, at (88, 13)}
+  after the click: tip hidden; current 1 {size 64, flags 40, hwnd toolbar, id 105, rect (77, 2, 100, 24), callback}; hit test (88, 13) 1 {size 64, flags 41, hwnd toolbar, id toolbar, rect (0, 0, 0, 0), null}
+    tool toolbar (0, 0, 0, 0) tool 101 (0, 2, 23, 24) tool 102 (23, 2, 46, 24) tool 104 (54, 2, 77, 24) tool 105 (77, 2, 100, 24)
+      tip TTM_WINDOWFROMPOINT(0) {(206, 194)}
+        -> toolbar
+      toolbar WM_NOTIFY -530 from tip, id 105 (TTN_GETDISPINFOW, flags 40)
+        parent notify -719 from toolbar, id 102
+        parent TTN_GETDISPINFOW(from tip, id 105, flags 40)
+      tip TTM_WINDOWFROMPOINT(0) {(206, 194)}
+        -> toolbar
+  after the wait: tip hidden; current 1 {size 64, flags 40, hwnd toolbar, id 105, rect (77, 2, 100, 24), callback}; hit test (88, 13) 1 {size 64, flags 41, hwnd toolbar, id toolbar, rect (0, 0, 0, 0), null}
+    tool toolbar (0, 0, 0, 0) tool 101 (0, 2, 23, 24) tool 102 (23, 2, 46, 24) tool 104 (54, 2, 77, 24) tool 105 (77, 2, 100, 24)
+ over button 101 again: pointer to (11, 13)
+    toolbar WM_MOUSEMOVE (11, 13)
+      tip TTM_RELAYEVENT(0) {msg 0x200, hwnd toolbar, wParam 0, at (11, 13)}
+        tip TTM_WINDOWFROMPOINT(0) {(129, 194)}
+          -> toolbar
+        toolbar WM_NOTIFY -530 from tip, id 101 (TTN_GETDISPINFOW, flags 40)
+          parent notify -719 from toolbar, id 102
+          parent TTN_GETDISPINFOW(from tip, id 101, flags 40)
+  after the move: tip hidden; current 1 {size 64, flags 40, hwnd toolbar, id 101, rect (0, 2, 23, 24), callback}; hit test (11, 13) 1 {size 64, flags 41, hwnd toolbar, id toolbar, rect (0, 0, 0, 0), null}
+    tool toolbar (0, 0, 0, 0) tool 101 (0, 2, 23, 24) tool 102 (23, 2, 46, 24) tool 104 (54, 2, 77, 24) tool 105 (77, 2, 100, 24)
+      tip TTM_WINDOWFROMPOINT(0) {(129, 194)}
+        -> toolbar
+      toolbar WM_NOTIFY -530 from tip, id 101 (TTN_GETDISPINFOW, flags 40)
+        parent notify -719 from toolbar, id 102
+        parent TTN_GETDISPINFOW(from tip, id 101, flags 40)
+      toolbar WM_NOTIFY -530 from tip, id 101 (TTN_GETDISPINFOW, flags 40)
+        parent notify -719 from toolbar, id 102
+        parent TTN_GETDISPINFOW(from tip, id 101, flags 40)
+      toolbar WM_NOTIFY -12 from tip, id 101
+      toolbar WM_NOTIFY -521 from tip, id 101
+        parent TTN_SHOW(from tip, id 101)
+        toolbar WM_NOTIFY -530 from tip, id 101 (TTN_GETDISPINFOW, flags 40)
+          parent notify -719 from toolbar, id 102
+          parent TTN_GETDISPINFOW(from tip, id 101, flags 40)
+        toolbar WM_NOTIFY -12 from tip, id 101
+    toolbar WM_MOUSEMOVE (11, 13)
+      tip TTM_RELAYEVENT(0) {msg 0x200, hwnd toolbar, wParam 0, at (11, 13)}
+      tip TTM_WINDOWFROMPOINT(0) {(129, 194)}
+        -> toolbar
+      tip TTM_WINDOWFROMPOINT(0) {(129, 194)}
+        -> toolbar
+      tip TTM_WINDOWFROMPOINT(0) {(129, 194)}
+        -> toolbar
+      tip TTM_WINDOWFROMPOINT(0) {(129, 194)}
+        -> toolbar
+      tip TTM_WINDOWFROMPOINT(0) {(129, 194)}
+        -> toolbar
+      tip TTM_WINDOWFROMPOINT(0) {(129, 194)}
+        -> toolbar
+      tip TTM_WINDOWFROMPOINT(0) {(129, 194)}
+        -> toolbar
+      tip TTM_WINDOWFROMPOINT(0) {(129, 194)}
+        -> toolbar
+      tip TTM_WINDOWFROMPOINT(0) {(129, 194)}
+        -> toolbar
+      tip TTM_WINDOWFROMPOINT(0) {(129, 194)}
+        -> toolbar
+      tip TTM_WINDOWFROMPOINT(0) {(129, 194)}
+        -> toolbar
+      tip TTM_WINDOWFROMPOINT(0) {(129, 194)}
+        -> toolbar
+      tip TTM_WINDOWFROMPOINT(0) {(129, 194)}
+        -> toolbar
+      tip TTM_WINDOWFROMPOINT(0) {(129, 194)}
+        -> toolbar
+  after the wait: tip shown; current 1 {size 64, flags 40, hwnd toolbar, id 101, rect (0, 2, 23, 24), callback}; hit test (11, 13) 1 {size 64, flags 40, hwnd toolbar, id 101, rect (0, 2, 23, 24), callback}
+    tool toolbar (0, 0, 0, 0) tool 101 (0, 2, 23, 24) tool 102 (23, 2, 46, 24) tool 104 (54, 2, 77, 24) tool 105 (77, 2, 100, 24)
+ off the toolbar: pointer to (11, -30)
+  after the move: tip shown; current 1 {size 64, flags 40, hwnd toolbar, id 101, rect (0, 2, 23, 24), callback}; hit test (11, -30) 1 {size 64, flags 41, hwnd toolbar, id toolbar, rect (0, 0, 0, 0), null}
+    tool toolbar (0, 0, 0, 0) tool 101 (0, 2, 23, 24) tool 102 (23, 2, 46, 24) tool 104 (54, 2, 77, 24) tool 105 (77, 2, 100, 24)
+      tip TTM_WINDOWFROMPOINT(0) {(129, 151)}
+        -> parent
+      toolbar WM_NOTIFY -522 from tip, id 101
+        parent TTN_POP(from tip, id 101)
+  after the wait: tip hidden; current 0; hit test (11, -30) 1 {size 64, flags 41, hwnd toolbar, id toolbar, rect (0, 0, 0, 0), null}
+    tool toolbar (0, 0, 0, 0) tool 101 (0, 2, 23, 24) tool 102 (23, 2, 46, 24) tool 104 (54, 2, 77, 24) tool 105 (77, 2, 100, 24)
+part 2, TB_GETTOOLTIPS first:
+  create
+  TB_GETTOOLTIPS
+    a tooltip TTM_SETMAXTIPWIDTH(0)
+    a tooltip TTM_ADDTOOLW(0) {size 64, flags 1, hwnd toolbar, id toolbar, rect (0, 0, 0, 0), null}
+  tools: tool toolbar (0, 0, 0, 0)
+  TB_ADDBUTTONSW 201, 202
+    tip TTM_ADDTOOLW(0) {size 64, flags 0, hwnd toolbar, id 202, rect (0, 0, 0, 0), callback}
+    tip TTM_ADDTOOLW(0) {size 64, flags 0, hwnd toolbar, id 201, rect (0, 0, 0, 0), callback}
+  tools: tool toolbar (0, 0, 0, 0) tool 202 (0, 0, 0, 0) tool 201 (0, 0, 0, 0)
+  TB_AUTOSIZE
+  tools: tool toolbar (0, 0, 0, 0) tool 202 (0, 0, 0, 0) tool 201 (0, 0, 0, 0)
+  UpdateWindow
+    tip TTM_NEWTOOLRECTW(0) {size 64, flags 0, hwnd toolbar, id 201, rect (0, 2, 23, 24), callback}
+    tip TTM_NEWTOOLRECTW(0) {size 64, flags 0, hwnd toolbar, id 202, rect (23, 2, 46, 24), callback}
+  tools: tool toolbar (0, 0, 0, 0) tool 202 (23, 2, 46, 24) tool 201 (0, 2, 23, 24)
+  messages pumped
+  tools: tool toolbar (0, 0, 0, 0) tool 202 (23, 2, 46, 24) tool 201 (0, 2, 23, 24)
+  TB_ADDBUTTONSW 203
+    tip TTM_ADDTOOLW(0) {size 64, flags 0, hwnd toolbar, id 203, rect (0, 0, 0, 0), callback}
+  tools: tool toolbar (0, 0, 0, 0) tool 202 (23, 2, 46, 24) tool 201 (0, 2, 23, 24) tool 203 (0, 0, 0, 0)
+  messages pumped
+    tip TTM_NEWTOOLRECTW(0) {size 64, flags 0, hwnd toolbar, id 201, rect (0, 2, 23, 24), callback}
+    tip TTM_NEWTOOLRECTW(0) {size 64, flags 0, hwnd toolbar, id 202, rect (23, 2, 46, 24), callback}
+    tip TTM_NEWTOOLRECTW(0) {size 64, flags 0, hwnd toolbar, id 203, rect (46, 2, 69, 24), callback}
+  tools: tool toolbar (0, 0, 0, 0) tool 202 (23, 2, 46, 24) tool 201 (0, 2, 23, 24) tool 203 (46, 2, 69, 24)
+  TB_SETBUTTONSIZE 40x30, TB_AUTOSIZE
+  tools: tool toolbar (0, 0, 0, 0) tool 202 (23, 2, 46, 24) tool 201 (0, 2, 23, 24) tool 203 (46, 2, 69, 24)
+  messages pumped
+    tip TTM_NEWTOOLRECTW(0) {size 64, flags 0, hwnd toolbar, id 201, rect (0, 2, 40, 32), callback}
+    tip TTM_NEWTOOLRECTW(0) {size 64, flags 0, hwnd toolbar, id 202, rect (40, 2, 80, 32), callback}
+    tip TTM_NEWTOOLRECTW(0) {size 64, flags 0, hwnd toolbar, id 203, rect (80, 2, 120, 32), callback}
+  tools: tool toolbar (0, 0, 0, 0) tool 202 (40, 2, 80, 32) tool 201 (0, 2, 40, 32) tool 203 (80, 2, 120, 32)
+  TB_DELETEBUTTON 0
+    tip TTM_DELTOOLW(0) {size 64, flags 0, hwnd toolbar, id 201, rect (0, 0, 0, 0), null}
+  tools: tool toolbar (0, 0, 0, 0) tool 202 (40, 2, 80, 32) tool 203 (80, 2, 120, 32)
+  messages pumped
+    tip TTM_NEWTOOLRECTW(0) {size 64, flags 0, hwnd toolbar, id 202, rect (0, 2, 40, 32), callback}
+    tip TTM_NEWTOOLRECTW(0) {size 64, flags 0, hwnd toolbar, id 203, rect (40, 2, 80, 32), callback}
+  tools: tool toolbar (0, 0, 0, 0) tool 202 (0, 2, 40, 32) tool 203 (40, 2, 80, 32)
+  TB_HIDEBUTTON 202
+  tools: tool toolbar (0, 0, 0, 0) tool 202 (0, 2, 40, 32) tool 203 (40, 2, 80, 32)
+  messages pumped
+    tip TTM_NEWTOOLRECTW(0) {size 64, flags 0, hwnd toolbar, id 202, rect (0, 0, 0, 0), callback}
+    tip TTM_NEWTOOLRECTW(0) {size 64, flags 0, hwnd toolbar, id 203, rect (0, 2, 40, 32), callback}
+  tools: tool toolbar (0, 0, 0, 0) tool 202 (0, 0, 0, 0) tool 203 (0, 2, 40, 32)
+part 2, buttons first:
+  create
+  TB_ADDBUTTONSW 201, 202
+  TB_GETTOOLTIPS
+    a tooltip TTM_SETMAXTIPWIDTH(0)
+    a tooltip TTM_ADDTOOLW(0) {size 64, flags 1, hwnd toolbar, id toolbar, rect (0, 0, 0, 0), null}
+    a tooltip TTM_ADDTOOLW(0) {size 64, flags 0, hwnd toolbar, id 201, rect (0, 0, 0, 0), callback}
+    a tooltip TTM_ADDTOOLW(0) {size 64, flags 0, hwnd toolbar, id 202, rect (0, 0, 0, 0), callback}
+    a tooltip TTM_NEWTOOLRECTW(0) {size 64, flags 0, hwnd toolbar, id 201, rect (0, 2, 23, 24), callback}
+    a tooltip TTM_NEWTOOLRECTW(0) {size 64, flags 0, hwnd toolbar, id 202, rect (23, 2, 46, 24), callback}
+  tools: tool toolbar (0, 0, 0, 0) tool 201 (0, 2, 23, 24) tool 202 (23, 2, 46, 24)
+  TB_AUTOSIZE
+  tools: tool toolbar (0, 0, 0, 0) tool 201 (0, 2, 23, 24) tool 202 (23, 2, 46, 24)
+  UpdateWindow
+  tools: tool toolbar (0, 0, 0, 0) tool 201 (0, 2, 23, 24) tool 202 (23, 2, 46, 24)
+  messages pumped
+  tools: tool toolbar (0, 0, 0, 0) tool 201 (0, 2, 23, 24) tool 202 (23, 2, 46, 24)
+  TB_ADDBUTTONSW 203
+    tip TTM_ADDTOOLW(0) {size 64, flags 0, hwnd toolbar, id 203, rect (0, 0, 0, 0), callback}
+  tools: tool toolbar (0, 0, 0, 0) tool 201 (0, 2, 23, 24) tool 202 (23, 2, 46, 24) tool 203 (0, 0, 0, 0)
+  messages pumped
+    tip TTM_NEWTOOLRECTW(0) {size 64, flags 0, hwnd toolbar, id 201, rect (0, 2, 23, 24), callback}
+    tip TTM_NEWTOOLRECTW(0) {size 64, flags 0, hwnd toolbar, id 202, rect (23, 2, 46, 24), callback}
+    tip TTM_NEWTOOLRECTW(0) {size 64, flags 0, hwnd toolbar, id 203, rect (46, 2, 69, 24), callback}
+  tools: tool toolbar (0, 0, 0, 0) tool 201 (0, 2, 23, 24) tool 202 (23, 2, 46, 24) tool 203 (46, 2, 69, 24)
+  TB_SETBUTTONSIZE 40x30, TB_AUTOSIZE
+  tools: tool toolbar (0, 0, 0, 0) tool 201 (0, 2, 23, 24) tool 202 (23, 2, 46, 24) tool 203 (46, 2, 69, 24)
+  messages pumped
+    tip TTM_NEWTOOLRECTW(0) {size 64, flags 0, hwnd toolbar, id 201, rect (0, 2, 40, 32), callback}
+    tip TTM_NEWTOOLRECTW(0) {size 64, flags 0, hwnd toolbar, id 202, rect (40, 2, 80, 32), callback}
+    tip TTM_NEWTOOLRECTW(0) {size 64, flags 0, hwnd toolbar, id 203, rect (80, 2, 120, 32), callback}
+  tools: tool toolbar (0, 0, 0, 0) tool 201 (0, 2, 40, 32) tool 202 (40, 2, 80, 32) tool 203 (80, 2, 120, 32)
+  TB_DELETEBUTTON 0
+    tip TTM_DELTOOLW(0) {size 64, flags 0, hwnd toolbar, id 201, rect (0, 0, 0, 0), null}
+  tools: tool toolbar (0, 0, 0, 0) tool 203 (80, 2, 120, 32) tool 202 (40, 2, 80, 32)
+  messages pumped
+    tip TTM_NEWTOOLRECTW(0) {size 64, flags 0, hwnd toolbar, id 202, rect (0, 2, 40, 32), callback}
+    tip TTM_NEWTOOLRECTW(0) {size 64, flags 0, hwnd toolbar, id 203, rect (40, 2, 80, 32), callback}
+  tools: tool toolbar (0, 0, 0, 0) tool 203 (40, 2, 80, 32) tool 202 (0, 2, 40, 32)
+  TB_HIDEBUTTON 202
+  tools: tool toolbar (0, 0, 0, 0) tool 203 (40, 2, 80, 32) tool 202 (0, 2, 40, 32)
+  messages pumped
+    tip TTM_NEWTOOLRECTW(0) {size 64, flags 0, hwnd toolbar, id 202, rect (0, 0, 0, 0), callback}
+    tip TTM_NEWTOOLRECTW(0) {size 64, flags 0, hwnd toolbar, id 203, rect (0, 2, 40, 32), callback}
+  tools: tool toolbar (0, 0, 0, 0) tool 203 (0, 2, 40, 32) tool 202 (0, 0, 0, 0)
+done

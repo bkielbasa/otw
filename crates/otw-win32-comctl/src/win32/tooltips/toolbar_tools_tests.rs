@@ -221,3 +221,139 @@ fn flag_0x40_says_the_tool_is_asked_in_utf16() {
         assert_eq!(ids, line_of(oracle, "  TTM_DELTOOLW 71:"));
     }
 }
+
+/// Each tool's id and rect as tip1266.c prints them: ` tool ID (l, t, r, b)`.
+fn tool_rects(ctx: &ApiContext, p: &mut Program, tip: u32, bar: u32) -> String {
+    let count = user::send(ctx, p, tip, TTM_GETTOOLCOUNT, 0, 0);
+    let mut line = String::new();
+    for i in 0..count {
+        info(p, V2_SIZE, 0, 0, 0, Rect::default(), 0, 0);
+        assert_eq!(user::send(ctx, p, tip, TTM_ENUMTOOLSW, i, TI), 1);
+        let view = View::new(p, &TOOLINFO, TI);
+        let id = view.get(p, TI_ID);
+        let id = if id == u64::from(bar) { "toolbar".to_string() } else { id.to_string() };
+        let at = view.at(TI_RECT);
+        let r: Vec<i32> = (0..4).map(|k| p.read_u32(at + 4 * k).unwrap() as i32).collect();
+        line += &format!(" tool {id} ({}, {}, {}, {})", r[0], r[1], r[2], r[3]);
+    }
+    line
+}
+
+/// #1229's kept lines read again for the rects (tip1229.c, run
+/// 50876821485, Server 2025): a toolbar whose tooltip is asked for
+/// first gives the tools of the buttons added after it an empty rect,
+/// and neither deleting a button nor resizing the toolbar gives them
+/// one: nothing painted it (#1266 says when they get one).
+#[test]
+fn a_toolbars_button_tools_have_no_rect_until_it_paints() {
+    for (oracle, themed) in [(V5, false), (V6, true)] {
+        for list in [false, true] {
+            let header = if list { "TBSTYLE_LIST: created;" } else { "not TBSTYLE_LIST: created;" };
+            let section: Vec<&str> = oracle.lines().skip_while(|l| !l.starts_with(header)).skip(1).take_while(|l| l.starts_with("  ")).collect();
+            let (ctx, mut p) = session(themed);
+            let style = 0x5000_0000 | 0x4 | 0x8 | 0x40 | TBSTYLE_TOOLTIPS | if list { TBSTYLE_LIST } else { 0 };
+            let params = user::CreateParams { class: "ToolbarWindow32".into(), style, parent: PARENT, x: 10, y: 150, width: 700, height: 90, ..Default::default() };
+            let bar = user::create_window(&ctx, &mut p, params);
+            let tip = user::send(&ctx, &mut p, bar, TB_GETTOOLTIPS, 0, 0);
+            user::send(&ctx, &mut p, bar, TB_BUTTONSTRUCTSIZE, 20, 0);
+            let mut checked = 0;
+            for (step, title) in [(0, "  made:"), (1, "  two buttons, a separator, a button:"), (2, "  the first deleted:"), (3, "  resized:")] {
+                match step {
+                    1 => {
+                        // One, Two, a separator, Nine (I_IMAGENONE, BTNS_SHOWTEXT).
+                        for (i, (command, sep)) in [(1, false), (2, false), (0, true), (9, false)].into_iter().enumerate() {
+                            let label = TEXT + 0x100 + 0x40 * i as u32;
+                            unicode::write_wide(&mut p, label, &"Label".encode_utf16().collect::<Vec<_>>(), true);
+                            let at = BUTTONS + 20 * i as u32;
+                            let (image, state_style, string) = if sep { (0, 0x0100, 0) } else { (u32::MAX - 1, 0x4004, label) };
+                            for (offset, value) in [(0, image), (4, command), (8, state_style), (12, 0), (16, string)] {
+                                let _ = p.write_u32(at + offset, value);
+                            }
+                        }
+                        user::send(&ctx, &mut p, bar, TB_ADDBUTTONSW, 4, BUTTONS);
+                    }
+                    2 => assert_eq!(user::send(&ctx, &mut p, bar, TB_DELETEBUTTON, 0, 0), 1),
+                    3 => {
+                        user::send(&ctx, &mut p, bar, 0x421, 0, 0);
+                        user::set_window_pos(&ctx, &mut p, bar, 0, 0, 0, 300, 50, 0x2 | 0x4);
+                    }
+                    _ => {}
+                }
+                // "    tool 1: 1; flags 40, hwnd toolbar, id 9, rect (0, 0, 0, 0), ...".
+                let want: String = section
+                    .iter()
+                    .skip_while(|l| !l.starts_with(title))
+                    .skip(1)
+                    .take_while(|l| l.starts_with("    tool "))
+                    .map(|l| format!(" tool {} ({})", l.split(", id ").nth(1).unwrap().split(',').next().unwrap(), l.split("rect (").nth(1).unwrap().split(')').next().unwrap()))
+                    .collect();
+                assert!(!want.is_empty(), "{title}");
+                assert_eq!(tool_rects(&ctx, &mut p, tip, bar), want, "themed {themed}, list {list}: {title}");
+                checked += 1;
+            }
+            assert_eq!(checked, 4);
+        }
+    }
+}
+
+const PART2_V5: &str = include_str!("../testdata/tip1266-windows.txt");
+const PART2_V6: &str = include_str!("../testdata/tip1266v6-windows.txt");
+
+/// #1266 (`scripts/windows-oracle/tip1266.c`, run 50884667387, kept as
+/// `testdata/tip1266-windows.txt` and `tip1266v6-windows.txt`, Server
+/// 2025; Server 2022 the same but for what was in memory in version 5's
+/// rects): a toolbar's button tools are added with an empty rect and get
+/// the buttons' rects when the toolbar lays its buttons out at its next
+/// paint (TTM_NEWTOOLRECTW for every button, a hidden one's empty), or
+/// at once when its tooltip is made with buttons there. Adding,
+/// deleting, TB_AUTOSIZE and TB_SETBUTTONSIZE change no rect before
+/// the paint. Every "tools:" line of part 2 is compared.
+#[test]
+fn a_toolbar_tells_its_tooltip_where_its_buttons_are_when_it_paints() {
+    for (oracle, themed) in [(PART2_V5, false), (PART2_V6, true)] {
+        let mut checked = 0;
+        for part in ["part 2, TB_GETTOOLTIPS first:", "part 2, buttons first:"] {
+            let (ctx, mut p) = session(themed);
+            let (mut bar, mut tip) = (0, 0);
+            for line in oracle.lines().skip_while(|l| *l != part).skip(1).take_while(|l| l.starts_with("  ")) {
+                let Some(step) = line.strip_prefix("  ").filter(|s| !s.starts_with(' ')) else { continue };
+                if let Some(want) = step.strip_prefix("tools:") {
+                    assert_eq!(tool_rects(&ctx, &mut p, tip, bar), want, "themed {themed}: {part} {checked}");
+                    checked += 1;
+                    continue;
+                }
+                match step {
+                    "create" => {
+                        let style = 0x5000_0000 | 0x4 | 0x8 | 0x40 | TBSTYLE_TOOLTIPS;
+                        let params = user::CreateParams { class: "ToolbarWindow32".into(), style, parent: PARENT, x: 10, y: 150, width: 500, height: 40, ..Default::default() };
+                        bar = user::create_window(&ctx, &mut p, params);
+                        user::send(&ctx, &mut p, bar, TB_BUTTONSTRUCTSIZE, 20, 0);
+                    }
+                    "TB_GETTOOLTIPS" => tip = user::send(&ctx, &mut p, bar, TB_GETTOOLTIPS, 0, 0),
+                    "TB_ADDBUTTONSW 201, 202" | "TB_ADDBUTTONSW 203" => {
+                        let commands: &[u32] = if step.ends_with("203") { &[203] } else { &[201, 202] };
+                        for (i, &command) in commands.iter().enumerate() {
+                            let at = BUTTONS + 20 * i as u32;
+                            for (offset, value) in [(0, 0), (4, command), (8, 0x04), (12, 0), (16, u32::MAX)] {
+                                let _ = p.write_u32(at + offset, value);
+                            }
+                        }
+                        user::send(&ctx, &mut p, bar, TB_ADDBUTTONSW, commands.len() as u32, BUTTONS);
+                    }
+                    "TB_AUTOSIZE" => {
+                        user::send(&ctx, &mut p, bar, 0x421, 0, 0);
+                    }
+                    "UpdateWindow" | "messages pumped" => user::update_window(&ctx, &mut p, bar),
+                    "TB_SETBUTTONSIZE 40x30, TB_AUTOSIZE" => {
+                        user::send(&ctx, &mut p, bar, 0x41F, 0, 40 | (30 << 16));
+                        user::send(&ctx, &mut p, bar, 0x421, 0, 0);
+                    }
+                    "TB_DELETEBUTTON 0" => assert_eq!(user::send(&ctx, &mut p, bar, TB_DELETEBUTTON, 0, 0), 1),
+                    "TB_HIDEBUTTON 202" => assert_eq!(user::send(&ctx, &mut p, bar, 0x404, 202, 1), 1),
+                    other => panic!("{other:?}"),
+                }
+            }
+        }
+        assert_eq!(checked, 25, "themed {themed}");
+    }
+}
