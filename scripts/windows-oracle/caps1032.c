@@ -994,8 +994,469 @@ static void run_world1081(void)
                 }
 }
 
+/* ------------------------------------------------- round shape1102 */
+
+/* "shape1102" (#1102): what Ellipse, RoundRect, Arc, Chord, Pie, ArcTo
+   and PolyBezier draw with wide pens, beside the path of the same call
+   (its points and FlattenPath's, in sixteenths), WidenPath's outline of
+   it (in pixels and in sixteenths), FillPath of that (WINDING, and
+   ALTERNATE for some), StrokePath and StrokeAndFillPath; in MM_TEXT,
+   clockwise, under world transforms and in a mapping; and dashed
+   geometric pens the same way. */
+enum { G_ELLIPSE, G_ROUNDRECT, G_ARC, G_CHORD, G_PIE, G_ARCTO, G_BEZIER, G_POLYLINE };
+static const char *gnames[] = {"ellipse", "roundrect", "arc", "chord", "pie", "arcto", "bezier", "polyline"};
+static const int gcount[] = {2, 3, 4, 4, 4, 5, 4, 3};
+
+static void figure1102(HDC d, int kind, const POINT *p)
+{
+    switch (kind) {
+    case G_ELLIPSE: Ellipse(d, p[0].x, p[0].y, p[1].x, p[1].y); break;
+    case G_ROUNDRECT: RoundRect(d, p[0].x, p[0].y, p[1].x, p[1].y, p[2].x, p[2].y); break;
+    case G_ARC: Arc(d, p[0].x, p[0].y, p[1].x, p[1].y, p[2].x, p[2].y, p[3].x, p[3].y); break;
+    case G_CHORD: Chord(d, p[0].x, p[0].y, p[1].x, p[1].y, p[2].x, p[2].y, p[3].x, p[3].y); break;
+    case G_PIE: Pie(d, p[0].x, p[0].y, p[1].x, p[1].y, p[2].x, p[2].y, p[3].x, p[3].y); break;
+    case G_ARCTO:
+        MoveToEx(d, p[4].x, p[4].y, NULL);
+        ArcTo(d, p[0].x, p[0].y, p[1].x, p[1].y, p[2].x, p[2].y, p[3].x, p[3].y);
+        break;
+    case G_BEZIER: PolyBezier(d, p, 4); break;
+    case G_POLYLINE: Polyline(d, p, 3); break;
+    }
+}
+
+/* The DC's path in device units over `per` (16: sixteenths), with the
+   points' types when `types` is set. */
+static void path_points(HDC d, const char *label, int per, int with_types)
+{
+    static POINT pts[4096];
+    static BYTE types[4096];
+    int k, count;
+    XFORM id = {1, 0, 0, 1, 0, 0};
+    int gm = GetGraphicsMode(d);
+    SaveDC(d);
+    if (gm == GM_ADVANCED)
+        SetWorldTransform(d, &id);
+    SetGraphicsMode(d, GM_COMPATIBLE);
+    SetMapMode(d, MM_ANISOTROPIC);
+    SetWindowOrgEx(d, 0, 0, NULL);
+    SetViewportOrgEx(d, 0, 0, NULL);
+    SetWindowExtEx(d, per, per, NULL);
+    SetViewportExtEx(d, 1, 1, NULL);
+    count = GetPath(d, pts, types, 4096);
+    RestoreDC(d, -1);
+    printf("  %s %d", label, count);
+    for (k = 0; k < count; k++) {
+        if (types[k] == PT_MOVETO && k)
+            printf(" |");
+        if (with_types)
+            printf(" %ld,%ld,%d", pts[k].x, pts[k].y, types[k]);
+        else
+            printf(" %ld,%ld", pts[k].x, pts[k].y);
+    }
+    printf("\n");
+}
+
+/* '#' the pen's black, '+' any other colour. */
+static void grid3(DWORD *b)
+{
+    int l, t, r, bt, x, y;
+    int n = box(b, &l, &t, &r, &bt);
+    if (!n) {
+        printf("  (nothing)\n");
+        return;
+    }
+    printf("  box %d %d %d %d\n", l, t, r + 1, bt + 1);
+    for (y = t; y <= bt; y++) {
+        printf("  %3d ", y);
+        for (x = l; x <= r; x++) {
+            DWORD c = b[y * cw + x] & 0xFFFFFF;
+            putchar(c == 0xFFFFFF ? '.' : c == 0 ? '#' : '+');
+        }
+        putchar('\n');
+    }
+}
+
+static int same_as(const DWORD *drawn)
+{
+    int i;
+    GdiFlush();
+    for (i = 0; i < CW * CH; i++)
+        if ((drawn[i] & 0xFFFFFF) != (bits[i] & 0xFFFFFF))
+            return 0;
+    return 1;
+}
+
+typedef struct {
+    const char *name;
+    int advanced;
+    XFORM x;
+    int wex, wey, vex, vey; /* a mapping when wex is not 0 */
+    int clockwise;
+} SETUP;
+
+static void setup1102(HDC d, const SETUP *s)
+{
+    if (s->advanced) {
+        SetGraphicsMode(d, GM_ADVANCED);
+        SetWorldTransform(d, &s->x);
+    }
+    if (s->wex)
+        map(d, MM_ANISOTROPIC, s->wex, s->wey, s->vex, s->vey);
+    SetArcDirection(d, s->clockwise ? AD_CLOCKWISE : AD_COUNTERCLOCKWISE);
+}
+
+static void unset1102(HDC d)
+{
+    XFORM id = {1, 0, 0, 1, 0, 0};
+    if (GetGraphicsMode(d) == GM_ADVANCED)
+        SetWorldTransform(d, &id);
+    SetGraphicsMode(d, GM_COMPATIBLE);
+    SetMapMode(d, MM_TEXT);
+    SetArcDirection(d, AD_COUNTERCLOCKWISE);
+}
+
+static void one_shape(const SETUP *s, const char *pname, HPEN pen, int width, int kind, const POINT *pts, int alternate)
+{
+    static DWORD drawn[CW * CH];
+    HBRUSH grey = CreateSolidBrush(RGB(128, 128, 128));
+    HPEN old;
+    int i;
+    printf("shape1102 %s %s %d %s", s->name, pname, width, gnames[kind]);
+    for (i = 0; i < gcount[kind]; i++)
+        printf(" %ld,%ld", pts[i].x, pts[i].y);
+    printf("\n");
+    clear();
+    SelectObject(dc, GetStockObject(NULL_BRUSH));
+    old = SelectObject(dc, pen);
+    setup1102(dc, s);
+    figure1102(dc, kind, pts);
+    GdiFlush();
+    memcpy(drawn, bits, sizeof(drawn));
+    grid(bits);
+    /* the path as recorded and as FlattenPath leaves it */
+    BeginPath(dc);
+    figure1102(dc, kind, pts);
+    EndPath(dc);
+    path_points(dc, "path16", 16, 1);
+    FlattenPath(dc);
+    path_points(dc, "flat16", 16, 0);
+    AbortPath(dc);
+    /* widened */
+    clear();
+    BeginPath(dc);
+    figure1102(dc, kind, pts);
+    EndPath(dc);
+    if (!WidenPath(dc))
+        printf("  widen failed %lu\n", GetLastError());
+    path_points(dc, "outline", 1, 1);
+    path_points(dc, "outline16", 16, 0);
+    SelectObject(dc, GetStockObject(BLACK_BRUSH));
+    SetPolyFillMode(dc, WINDING);
+    FillPath(dc);
+    if (same_as(drawn)) {
+        printf("  path same\n");
+    } else {
+        printf("  path differs\n");
+        grid(bits);
+    }
+    /* StrokePath */
+    clear();
+    BeginPath(dc);
+    figure1102(dc, kind, pts);
+    EndPath(dc);
+    StrokePath(dc);
+    if (same_as(drawn)) {
+        printf("  stroke same\n");
+    } else {
+        printf("  stroke differs\n");
+        grid(bits);
+    }
+    if (alternate) {
+        clear();
+        BeginPath(dc);
+        figure1102(dc, kind, pts);
+        EndPath(dc);
+        WidenPath(dc);
+        SetPolyFillMode(dc, ALTERNATE);
+        FillPath(dc);
+        GdiFlush();
+        printf("  alternate\n");
+        grid(bits);
+        /* the call with a brush, and StrokeAndFillPath of its path */
+        clear();
+        SelectObject(dc, grey);
+        figure1102(dc, kind, pts);
+        GdiFlush();
+        memcpy(drawn, bits, sizeof(drawn));
+        printf("  brushed\n");
+        grid3(bits);
+        clear();
+        BeginPath(dc);
+        figure1102(dc, kind, pts);
+        EndPath(dc);
+        StrokeAndFillPath(dc);
+        if (same_as(drawn)) {
+            printf("  strokefill same\n");
+        } else {
+            printf("  strokefill differs\n");
+            grid3(bits);
+        }
+        SetPolyFillMode(dc, WINDING);
+        SelectObject(dc, GetStockObject(BLACK_BRUSH));
+    }
+    unset1102(dc);
+    SelectObject(dc, old);
+    DeleteObject(grey);
+}
+
+static void run_shape1102(void)
+{
+    static const SETUP plain = {"text", 0, {1, 0, 0, 1, 0, 0}, 0, 0, 0, 0, 0};
+    static const SETUP setups[] = {
+        {"clockwise", 0, {1, 0, 0, 1, 0, 0}, 0, 0, 0, 0, 1},
+        {"advanced", 1, {1, 0, 0, 1, 0, 0}, 0, 0, 0, 0, 0},
+        {"world1.5", 1, {1.5f, 0, 0, 1.5f, 0, 0}, 0, 0, 0, 0, 0},
+        {"world1+0.25,0.5", 1, {1, 0, 0, 1, 0.25f, 0.5f}, 0, 0, 0, 0, 0},
+        {"world2,1.25", 1, {2, 0, 0, 1.25f, 0, 0}, 0, 0, 0, 0, 0},
+        {"map1.25,1.5", 0, {1, 0, 0, 1, 0, 0}, 4, 4, 5, 6, 0},
+    };
+    static const POINT larger[8][5] = {
+        {{11, 9}, {40, 50}},
+        {{8, 8}, {50, 40}, {20, 14}},
+        {{10, 12}, {47, 37}, {47, 14}, {12, 40}},
+        {{10, 12}, {47, 37}, {47, 14}, {12, 40}},
+        {{10, 12}, {47, 37}, {47, 14}, {12, 40}},
+        {{10, 12}, {47, 37}, {47, 14}, {12, 40}, {5, 55}},
+        {{10, 40}, {20, 5}, {40, 60}, {55, 20}},
+        {{8, 12}, {55, 12}, {55, 50}},
+    };
+    static const POINT lesser[8][5] = {
+        {{6, 7}, {26, 22}},
+        {{6, 7}, {26, 22}, {8, 6}},
+        {{6, 7}, {26, 22}, {26, 8}, {7, 22}},
+        {{6, 7}, {26, 22}, {26, 8}, {7, 22}},
+        {{6, 7}, {26, 22}, {26, 8}, {7, 22}},
+        {{6, 7}, {26, 22}, {26, 8}, {7, 22}, {3, 28}},
+        {{5, 20}, {10, 3}, {20, 28}, {27, 10}},
+        {{5, 6}, {27, 6}, {27, 25}},
+    };
+    static const POINT circle[2] = {{20, 20}, {33, 33}};
+    static const int widths[] = {3, 4, 6, 8};
+    static const struct { const char *name; DWORD style; } dpens[] = {
+        {"dash-flat", PS_GEOMETRIC | PS_DASH | PS_ENDCAP_FLAT | PS_JOIN_MITER},
+        {"dot-round", PS_GEOMETRIC | PS_DOT | PS_ENDCAP_ROUND | PS_JOIN_ROUND},
+        {"dashdot-square", PS_GEOMETRIC | PS_DASHDOT | PS_ENDCAP_SQUARE | PS_JOIN_BEVEL},
+    };
+    LOGBRUSH lb = {BS_SOLID, 0, 0};
+    int p, w, k, s;
+    cw = CW; ch = CH;
+    dc = canvas(CW, CH, &bits, 32);
+    for (p = 0; p < 6; p++)
+        for (w = 0; w < 4; w++) {
+            HPEN pen = jpen(p, widths[w]);
+            for (k = 0; k < 7; k++)
+                one_shape(&plain, jpens[p].name, pen, widths[w], k, larger[k], (p == 0 || p == 1) && widths[w] == 6);
+            one_shape(&plain, jpens[p].name, pen, widths[w], G_ELLIPSE, circle, 0);
+            if ((p == 0 || p == 1) && widths[w] == 6)
+                one_shape(&plain, jpens[p].name, pen, widths[w], G_POLYLINE, larger[G_POLYLINE], 1);
+            DeleteObject(pen);
+        }
+    for (s = 0; s < (int)(sizeof(setups) / sizeof(setups[0])); s++)
+        for (p = 0; p < 2; p++)
+            for (w = 0; w < 4; w += 2) {
+                HPEN pen = jpen(p, widths[w]);
+                for (k = 0; k < 7; k++)
+                    one_shape(&setups[s], jpens[p].name, pen, widths[w], k, lesser[k], 0);
+                DeleteObject(pen);
+            }
+    for (p = 0; p < 3; p++)
+        for (w = 0; w < 4; w += 2) {
+            HPEN pen = ExtCreatePen(dpens[p].style, widths[w], &lb, 0, NULL);
+            one_shape(&plain, dpens[p].name, pen, widths[w], G_POLYLINE, larger[G_POLYLINE], 0);
+            one_shape(&plain, dpens[p].name, pen, widths[w], G_ELLIPSE, larger[G_ELLIPSE], 0);
+            one_shape(&plain, dpens[p].name, pen, widths[w], G_BEZIER, larger[G_BEZIER], 0);
+            DeleteObject(pen);
+        }
+}
+
+/* "box1102" (#1102): the path (in sixteenths) of Ellipse, RoundRect,
+   Rectangle, Arc and Pie in GM_COMPATIBLE mappings with a thin, a wide
+   and a PS_INSIDEFRAME pen (which box the mapping gives them), the
+   path of arcs between twelve pairs of radials in MM_TEXT, clockwise
+   and in GM_ADVANCED, and what FillPath fills of paths not widened. */
+static void run_box1102(void)
+{
+    static const struct { const char *name; int wex, wey, vex, vey, wox, woy; } bmaps[] = {
+        {"x2y2", 1, 1, 2, 2, 0, 0}, {"x2y3", 1, 1, 2, 3, 0, 0}, {"x1.5", 2, 2, 3, 3, 0, 0}, {"x1.25", 4, 4, 5, 5, 0, 0},
+        {"x0.75", 4, 4, 3, 3, 0, 0}, {"x0.5", 2, 2, 1, 1, 0, 0}, {"x4/3y3/2", 3, 2, 4, 3, 0, 0}, {"x2y-2", 1, 1, 2, -2, 0, 40},
+        {"x1.25y1.5", 4, 4, 5, 6, 0, 0}, {"x1.5org1", 2, 2, 3, 3, 1, 1}, {"x1", 1, 1, 1, 1, 0, 0},
+    };
+    static const POINT boxes[][2] = {{{6, 7}, {26, 22}}, {{5, 5}, {20, 20}}, {{3, 4}, {14, 19}}, {{2, 2}, {9, 7}}};
+    static const POINT rays[][2] = {
+        {{30, 5}, {2, 9}}, {{20, 0}, {0, 20}}, {{35, 18}, {18, 35}}, {{31, 30}, {30, 3}}, {{3, 3}, {33, 4}}, {{18, 2}, {19, 2}},
+        {{19, 2}, {18, 2}}, {{36, 20}, {0, 21}}, {{25, 9}, {9, 12}}, {{4, 30}, {33, 31}}, {{18, 0}, {36, 18}}, {{27, 28}, {8, 6}},
+    };
+    static const SETUP fsetups[] = {
+        {"text", 0, {1, 0, 0, 1, 0, 0}, 0, 0, 0, 0, 0},
+        {"world1.5", 1, {1.5f, 0, 0, 1.5f, 0, 0}, 0, 0, 0, 0, 0},
+        {"world1+0.25,0.5", 1, {1, 0, 0, 1, 0.25f, 0.5f}, 0, 0, 0, 0, 0},
+        {"map1.25,1.5", 0, {1, 0, 0, 1, 0, 0}, 4, 4, 5, 6, 0},
+    };
+    static const POINT fpts[8][5] = {
+        {{6, 7}, {26, 22}},
+        {{6, 7}, {26, 22}, {8, 6}},
+        {{6, 7}, {26, 22}, {26, 8}, {7, 22}},
+        {{6, 7}, {26, 22}, {26, 8}, {7, 22}},
+        {{6, 7}, {26, 22}, {26, 8}, {7, 22}},
+        {{6, 7}, {26, 22}, {26, 8}, {7, 22}, {3, 28}},
+        {{5, 20}, {10, 3}, {20, 28}, {27, 10}},
+        {{5, 6}, {27, 6}, {12, 25}},
+    };
+    HPEN pens[3];
+    static const char *pnames[] = {"thin", "wide3", "inside3"};
+    int m, b, p, k, r, s;
+    cw = CW; ch = CH;
+    dc = canvas(CW, CH, &bits, 32);
+    pens[0] = GetStockObject(BLACK_PEN);
+    pens[1] = CreatePen(PS_SOLID, 3, 0);
+    pens[2] = CreatePen(PS_INSIDEFRAME, 3, 0);
+    for (m = 0; m < (int)(sizeof(bmaps) / sizeof(bmaps[0])); m++)
+        for (p = 0; p < 3; p++)
+            for (b = 0; b < 4; b++) {
+                int l = boxes[b][0].x, t = boxes[b][0].y, rr = boxes[b][1].x, bt = boxes[b][1].y;
+                HPEN old = SelectObject(dc, pens[p]);
+                SetMapMode(dc, MM_ANISOTROPIC);
+                SetWindowExtEx(dc, bmaps[m].wex, bmaps[m].wey, NULL);
+                SetViewportExtEx(dc, bmaps[m].vex, bmaps[m].vey, NULL);
+                SetWindowOrgEx(dc, bmaps[m].wox, bmaps[m].woy, NULL);
+                printf("box1102 %s %s %d,%d %d,%d\n", bmaps[m].name, pnames[p], l, t, rr, bt);
+                BeginPath(dc); Ellipse(dc, l, t, rr, bt); EndPath(dc);
+                path_points(dc, "ellipse16", 16, 0);
+                BeginPath(dc); Rectangle(dc, l, t, rr, bt); EndPath(dc);
+                path_points(dc, "rectangle16", 16, 0);
+                BeginPath(dc); RoundRect(dc, l, t, rr, bt, 6, 4); EndPath(dc);
+                path_points(dc, "roundrect16", 16, 0);
+                BeginPath(dc); Pie(dc, l, t, rr, bt, rr, t + 1, l + 1, bt); EndPath(dc);
+                path_points(dc, "pie16", 16, 0);
+                BeginPath(dc); Polyline(dc, boxes[b], 2); EndPath(dc);
+                path_points(dc, "polyline16", 16, 0);
+                AbortPath(dc);
+                SetWindowOrgEx(dc, 0, 0, NULL);
+                SetMapMode(dc, MM_TEXT);
+                SelectObject(dc, old);
+            }
+    for (s = 0; s < 3; s++)
+        for (r = 0; r < (int)(sizeof(rays) / sizeof(rays[0])); r++) {
+            static const char *anames[] = {"text", "clockwise", "advanced"};
+            if (s == 1)
+                SetArcDirection(dc, AD_CLOCKWISE);
+            if (s == 2)
+                SetGraphicsMode(dc, GM_ADVANCED);
+            printf("arc1102 %s 2,3 35,32 %ld,%ld %ld,%ld\n", anames[s], rays[r][0].x, rays[r][0].y, rays[r][1].x, rays[r][1].y);
+            BeginPath(dc);
+            Arc(dc, 2, 3, 35, 32, rays[r][0].x, rays[r][0].y, rays[r][1].x, rays[r][1].y);
+            EndPath(dc);
+            path_points(dc, "path16", 16, 1);
+            AbortPath(dc);
+            SetArcDirection(dc, AD_COUNTERCLOCKWISE);
+            SetGraphicsMode(dc, GM_COMPATIBLE);
+        }
+    /* FillPath of paths as recorded (not widened), both fill modes */
+    SelectObject(dc, GetStockObject(BLACK_BRUSH));
+    for (s = 0; s < 4; s++)
+        for (k = 0; k < 8; k++) {
+            int mode;
+            if (k == G_ARC || k == G_ARCTO)
+                continue;
+            for (mode = ALTERNATE; mode <= WINDING; mode++) {
+                int i;
+                printf("fill1102 %s %s %s", fsetups[s].name, mode == WINDING ? "winding" : "alternate", gnames[k]);
+                for (i = 0; i < gcount[k]; i++)
+                    printf(" %ld,%ld", fpts[k][i].x, fpts[k][i].y);
+                printf("\n");
+                clear();
+                setup1102(dc, &fsetups[s]);
+                SetPolyFillMode(dc, mode);
+                BeginPath(dc);
+                figure1102(dc, k, fpts[k]);
+                if (k == G_POLYLINE) {
+                    /* a second figure crossing the first */
+                    POINT star[5] = {{8, 24}, {16, 4}, {24, 24}, {4, 11}, {28, 11}};
+                    Polygon(dc, star, 5);
+                }
+                EndPath(dc);
+                path_points(dc, "path16", 16, 1);
+                FillPath(dc);
+                GdiFlush();
+                unset1102(dc);
+                grid(bits);
+            }
+        }
+}
+
+/* "mode1102" (#1102): whether a DC that was in GM_ADVANCED and is back
+   in GM_COMPATIBLE still leaves out a shape's right and bottom edges:
+   on a fresh DC each time, the graphics mode after the steps, the path
+   of Ellipse(6,7,26,22) in sixteenths, and the boxes that a null-pen
+   black Rectangle and a thin-pen Ellipse of the same box paint. */
+static void run_mode1102(void)
+{
+    static const char *names[] = {"fresh", "advanced-back", "advanced-identity-back", "advanced-scaled-back",
+        "scaled-back-maptext", "scaled-back-savedc", "modify-back", "advanced"};
+    XFORM id = {1, 0, 0, 1, 0, 0}, x15 = {1.5f, 0, 0, 1.5f, 0, 0};
+    int s;
+    cw = CW; ch = CH;
+    for (s = 0; s < 8; s++) {
+        int l, t, r, b, n, ok = 1;
+        HDC d = canvas(CW, CH, &bits, 32);
+        dc = d;
+        switch (s) {
+        case 1: SetGraphicsMode(d, GM_ADVANCED); ok = SetGraphicsMode(d, GM_COMPATIBLE); break;
+        case 2: SetGraphicsMode(d, GM_ADVANCED); SetWorldTransform(d, &id); ok = SetGraphicsMode(d, GM_COMPATIBLE); break;
+        case 3: case 4: case 5:
+            SetGraphicsMode(d, GM_ADVANCED); SetWorldTransform(d, &x15); SetWorldTransform(d, &id);
+            ok = SetGraphicsMode(d, GM_COMPATIBLE);
+            if (s == 4) { SetMapMode(d, MM_ANISOTROPIC); SetMapMode(d, MM_TEXT); }
+            if (s == 5) { SaveDC(d); RestoreDC(d, -1); }
+            break;
+        case 6: SetGraphicsMode(d, GM_ADVANCED); ModifyWorldTransform(d, &x15, MWT_LEFTMULTIPLY);
+            ModifyWorldTransform(d, NULL, MWT_IDENTITY); ok = SetGraphicsMode(d, GM_COMPATIBLE); break;
+        case 7: SetGraphicsMode(d, GM_ADVANCED); break;
+        }
+        printf("mode1102 %s set %d mode %d\n", names[s], ok != 0, GetGraphicsMode(d));
+        BeginPath(d); Ellipse(d, 6, 7, 26, 22); EndPath(d);
+        path_points(d, "ellipse16", 16, 0);
+        BeginPath(d); Rectangle(d, 6, 7, 26, 22); EndPath(d);
+        path_points(d, "rectangle16", 16, 0);
+        AbortPath(d);
+        clear();
+        SelectObject(d, GetStockObject(NULL_PEN));
+        SelectObject(d, GetStockObject(BLACK_BRUSH));
+        Rectangle(d, 6, 7, 26, 22);
+        n = box(bits, &l, &t, &r, &b);
+        printf("  rectangle-null-pen %d: %d %d %d %d\n", n, l, t, r + 1, b + 1);
+        clear();
+        SelectObject(d, GetStockObject(BLACK_PEN));
+        SelectObject(d, GetStockObject(NULL_BRUSH));
+        Rectangle(d, 6, 7, 26, 22);
+        n = box(bits, &l, &t, &r, &b);
+        printf("  rectangle-pen %d: %d %d %d %d\n", n, l, t, r + 1, b + 1);
+        clear();
+        Ellipse(d, 6, 7, 26, 22);
+        n = box(bits, &l, &t, &r, &b);
+        printf("  ellipse-pen %d: %d %d %d %d\n", n, l, t, r + 1, b + 1);
+        DeleteDC(d);
+    }
+}
+
 int main(int argc, char **argv)
 {
+    if (argc >= 2 && !strcmp(argv[1], "mode1102"))
+        run_mode1102();
+    if (argc >= 2 && !strcmp(argv[1], "box1102"))
+        run_box1102();
+    if (argc >= 2 && !strcmp(argv[1], "shape1102"))
+        run_shape1102();
     if (argc >= 2 && !strcmp(argv[1], "nib1081"))
         run_nib1081();
     if (argc >= 2 && !strcmp(argv[1], "world1081"))

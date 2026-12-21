@@ -260,6 +260,11 @@ pub struct DcAttrs {
     pub arc_direction: u32,
     /// GM_ADVANCED (SetGraphicsMode), rather than GM_COMPATIBLE.
     pub advanced: bool,
+    /// The world transform was at some time set to something else than
+    /// the identity. Windows then keeps the right and bottom edges of
+    /// a path's shapes and of a drawn ellipse on this DC, back in
+    /// GM_COMPATIBLE too (#1102, measured: caps1102 "mode1102").
+    pub world_was_set: bool,
     /// An enhanced metafile is being played: GM_ADVANCED for its
     /// transform, its rectangles still as GM_COMPATIBLE draws them, a
     /// pixel short at the right and bottom (#1036).
@@ -307,6 +312,7 @@ impl Default for DcAttrs {
             char_extra: 0,
             arc_direction: 1,
             advanced: false,
+            world_was_set: false,
             compat_shapes: false,
             world: IDENTITY,
             dc_brush_color: 0xFFFFFF,

@@ -24,7 +24,10 @@ use crate::{
     kernel::pe::ImportName,
     win32::{
         gdi::{self, DcAttrs, GdiObject, IDENTITY},
-        gdipen,
+        gdipen::{
+            self,
+            fixed::{self, P16},
+        },
         gfx::{self, Region},
         ttfont::{outline_figures, Segment},
         ApiContext, ApiOutcome, GuestMemory,
@@ -98,6 +101,7 @@ impl Path {
         }
     }
 
+    #[cfg(test)]
     fn push(&mut self, at: (i32, i32), kind: u8) {
         self.points.push((at.0 as f32, at.1 as f32, kind));
     }
@@ -147,12 +151,71 @@ impl Path {
         out
     }
 
-    /// Béziers replaced by lines.
+    /// The figures in sixteenths of a pixel, as Windows keeps a path
+    /// (#1102): each point to the nearest sixteenth, the Béziers made
+    /// lines as FlattenPath makes them there ([`fixed::flatten_bezier`]),
+    /// each with whether it was closed.
+    pub fn polygons16(&self) -> Vec<(Vec<P16>, bool)> {
+        self.traces16().into_iter().map(|t| (t.points, t.closed)).collect()
+    }
+
+    /// [`polygons16`](Self::polygons16) with the direction a pen takes
+    /// each line in ([`fixed::Trace`]): a curve's first line goes the way
+    /// the curve starts and its last the way it ends.
+    pub fn traces16(&self) -> Vec<fixed::Trace> {
+        let mut out: Vec<fixed::Trace> = Vec::new();
+        let at = |i: usize| point16((self.points[i].0, self.points[i].1));
+        let start = |p: P16| fixed::Trace { points: vec![p], dirs: Vec::new(), smooth: vec![false], closed: false };
+        let mut i = 0;
+        while i < self.points.len() {
+            match self.points[i].2 & !PT_CLOSEFIGURE {
+                PT_MOVETO => out.push(start(at(i))),
+                PT_LINETO => {
+                    match out.last_mut() {
+                        Some(t) => {
+                            t.points.push(at(i));
+                            t.dirs.push(None);
+                            t.smooth.push(false);
+                        }
+                        None => out.push(start(at(i))),
+                    }
+                }
+                PT_BEZIERTO if i + 2 < self.points.len() => {
+                    if out.is_empty() {
+                        out.push(start(at(i)));
+                    }
+                    let t = out.last_mut().unwrap();
+                    let f = |p: P16| (p.0 as f64, p.1 as f64);
+                    let p = [*t.points.last().unwrap(), at(i), at(i + 1), at(i + 2)];
+                    let before = t.points.len();
+                    fixed::flatten_bezier(p.map(f), &mut t.points);
+                    let lines = t.points.len() - before;
+                    let (from, to) = fixed::bezier_tangents(p);
+                    for k in 0..lines {
+                        t.dirs.push(if lines == 1 { None } else if k + 1 == lines { to } else if k == 0 { from } else { None });
+                        t.smooth.push(k + 1 < lines);
+                    }
+                    i += 2;
+                }
+                _ => {}
+            }
+            if self.points[i].2 & PT_CLOSEFIGURE != 0 {
+                if let Some(t) = out.last_mut() {
+                    t.closed = true;
+                }
+            }
+            i += 1;
+        }
+        out
+    }
+
+    /// Béziers replaced by lines, in sixteenths as Windows' FlattenPath
+    /// makes them (measured, caps1102: the `flat16` of 300 paths).
     fn flattened(&self) -> Path {
         let mut path = Path { open: self.open, points: Vec::new(), new_stroke: self.new_stroke, pos: self.pos };
-        for (polygon, closed) in self.polygons() {
+        for (polygon, closed) in self.polygons16() {
             for (k, p) in polygon.iter().enumerate() {
-                path.points.push((p.0, p.1, if k == 0 { PT_MOVETO } else { PT_LINETO }));
+                path.points.push((p.0 as f32 / 16.0, p.1 as f32 / 16.0, if k == 0 { PT_MOVETO } else { PT_LINETO }));
             }
             if closed {
                 path.close();
@@ -167,6 +230,11 @@ impl Path {
 mod widen;
 pub use widen::WidenPen;
 
+/// A device point as the nearest sixteenth of a pixel.
+fn point16(p: (f32, f32)) -> P16 {
+    ((p.0 as f64 * 16.0 + 0.5).floor() as i32, (p.1 as f64 * 16.0 + 0.5).floor() as i32)
+}
+
 /// How a curve's points become whole device points.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Snap {
@@ -176,18 +244,26 @@ enum Snap {
     /// it belongs to (the first from the start, the second from the
     /// end), and that offset goes to a whole sixteenth away from the end
     /// in x, and in y away from it on an arc drawn clockwise but towards
-    /// it on one drawn counterclockwise. Then every point goes to the
+    /// it on one drawn counterclockwise. The path keeps those sixteenths
+    /// (#1102: WidenPath and FlattenPath work on them, and a mapping of
+    /// 16 to 1 reads them back); GetPath gives every point to the
     /// nearest pixel, halves up. All 951 points of Wine's path tables
     /// taken on Windows come out right this way (Ellipse(20,20,40,40) of
     /// GM_ADVANCED: y = 24.477 is 30 − 5.5 = 24.5, 25, counterclockwise,
     /// and 30 − 5.5625, 24, clockwise).
     Fixed { clockwise: bool },
+    /// Every point to the nearest sixteenth: a part of a quarter turn
+    /// (measured, caps1102).
+    Nearest,
 }
 
-/// A Bézier's four points, `f` in device units, as whole points the way
-/// `snap` says.
-fn snap_bezier(f: [(f64, f64); 4], snap: Snap) -> [(i32, i32); 4] {
-    let Snap::Fixed { clockwise } = snap;
+/// A Bézier's four points, `f` in device units, as the path keeps them
+/// the way `snap` says: device units that are whole sixteenths.
+fn snap_bezier(f: [(f64, f64); 4], snap: Snap) -> [(f32, f32); 4] {
+    let clockwise = match snap {
+        Snap::Fixed { clockwise } => clockwise,
+        Snap::Nearest => return f.map(|(x, y)| (((x * 16.0 + 0.5).floor() / 16.0) as f32, ((y * 16.0 + 0.5).floor() / 16.0) as f32)),
+    };
     // A margin for the error of cos and sin, so a value on a sixteenth
     // stays there.
     const MARGIN: f64 = 1e-6;
@@ -200,13 +276,13 @@ fn snap_bezier(f: [(f64, f64); 4], snap: Snap) -> [(i32, i32); 4] {
     let ends = [(nearest(f[0].0), nearest(f[0].1)), (nearest(f[3].0), nearest(f[3].1))];
     let control = |p: (f64, f64), end: (i64, i64)| (end.0 + whole(p.0 * 16.0 - end.0 as f64, true), end.1 + whole(p.1 * 16.0 - end.1 as f64, clockwise));
     let fixed = [ends[0], control(f[1], ends[0]), control(f[2], ends[1]), ends[1]];
-    fixed.map(|(x, y)| (((x + 8) >> 4) as i32, ((y + 8) >> 4) as i32))
+    fixed.map(|(x, y)| (x as f32 / 16.0, y as f32 / 16.0))
 }
 
 /// A Bézier's points for part of an arc in the box `corners` from angle
 /// `from` to `to` (a quarter turn at most), with its start if `with_start`
-/// (Wine's `PATH_DoArcPart`), made whole pixels by `snap`.
-fn arc_part(out: &mut Vec<(i32, i32)>, corners: [(f64, f64); 2], from: f64, to: f64, with_start: bool, snap: Snap) {
+/// (Wine's `PATH_DoArcPart`), made whole sixteenths by `snap`.
+fn arc_part(out: &mut Vec<(f32, f32)>, corners: [(f64, f64); 2], from: f64, to: f64, with_start: bool, snap: Snap) {
     let half = (to - from) / 2.0;
     let (mut xs, mut ys) = ([from.cos(); 4], [from.sin(); 4]);
     if half.abs() > 1e-8 {
@@ -298,24 +374,19 @@ pub fn bezier_lines(points: [(i32, i32); 4]) -> Vec<(i32, i32)> {
 }
 
 /// The spans `(y, x0, x1)` (half-open) a path fills, moved by `shift`:
-/// its figures (Béziers flattened, each closed) as polygons of whole
-/// device points, filled as one by Windows' polygon region rule
-/// (`gfx::polypolygon_spans`), even-odd or (`winding`) nonzero. Windows
-/// and Wine (`path_to_region`) hand a path's points to the region code
-/// CreatePolyPolygonRgn uses, so a path fills the pixels a Polygon of the
-/// same points does, not those whose centres it covers (#326).
+/// its figures in sixteenths of a pixel (Béziers flattened, each
+/// closed), filled as one, even-odd or (`winding`) nonzero, a pixel in
+/// when its top left corner is ([`fixed::fill_rule`]). For whole points
+/// that is the rule of the region CreatePolyPolygonRgn makes of them
+/// (#326).
+///
+/// Measured (#1102, caps1102 "fill1102": 48 paths of curves, shapes and
+/// crossing polygons in both modes, under transforms and a mapping;
+/// "shape1102": every wide pen's pixels are FillPath of WidenPath).
 pub fn fill_spans(path: &Path, shift: (i32, i32), winding: bool) -> Vec<(i32, i32, i32)> {
-    let polygons: Vec<Vec<(i32, i32)>> = path
-        .polygons()
-        .into_iter()
-        .map(|(points, _)| points.iter().map(|&(x, y)| (gdi_round(x as f64) + shift.0, gdi_round(y as f64) + shift.1)).collect::<Vec<_>>())
-        .filter(|p| p.len() >= 2)
-        .collect();
-    if polygons.is_empty() {
-        return Vec::new();
-    }
-    let polygons: Vec<&[(i32, i32)]> = polygons.iter().map(Vec::as_slice).collect();
-    gfx::polypolygon_spans(&polygons, winding)
+    let figures: Vec<Vec<P16>> =
+        path.polygons16().into_iter().map(|(points, _)| points.into_iter().map(|(x, y)| (x + 16 * shift.0, y + 16 * shift.1)).collect::<Vec<_>>()).filter(|p| p.len() >= 2).collect();
+    fixed::fill_rule(&figures, winding)
 }
 
 // ── Shapes in a path (#324) ──────────────────────────────────────────────
@@ -327,31 +398,46 @@ pub fn fill_spans(path: &Path, shift: (i32, i32), winding: bool) -> Vec<(i32, i3
 /// A rectangle's corners in device units, top-left and bottom-right, less
 /// the right and bottom edges in GM_COMPATIBLE; None for an empty one in
 /// GM_COMPATIBLE (Wine's `PATH_CheckCorners`).
-fn corners(attrs: &DcAttrs, x1: i32, y1: i32, x2: i32, y2: i32) -> Option<[(i32, i32); 2]> {
-    let (a, b) = (device_point(attrs, x1, y1), device_point(attrs, x2, y2));
+///
+/// Measured (caps1102): GM_ADVANCED keeps the corners where the
+/// transform puts them, to the sixteenth; GM_COMPATIBLE rounds them to
+/// pixels first, in a mapping too. And a DC whose world transform was
+/// once not the identity keeps the right and bottom edges for good,
+/// back in GM_COMPATIBLE as well (`mode1102`: Ellipse(6,7,26,22) is 6
+/// to 26 there and 6 to 25 on a fresh DC).
+fn corners(attrs: &DcAttrs, x1: i32, y1: i32, x2: i32, y2: i32) -> Option<[(f64, f64); 2]> {
+    let (a, b) = (path_point64(attrs, x1, y1), path_point64(attrs, x2, y2));
     let (c0, mut c1) = ((a.0.min(b.0), a.1.min(b.1)), (a.0.max(b.0), a.1.max(b.1)));
     if !attrs.advanced {
         if c0.0 == c1.0 || c0.1 == c1.1 {
             return None;
         }
-        c1 = (c1.0 - 1, c1.1 - 1);
+        if loses_edges(attrs) {
+            c1 = (c1.0 - 1.0, c1.1 - 1.0);
+        }
     }
     Some([c0, c1])
+}
+
+/// Whether a shape's box loses its right and bottom edges on this DC:
+/// in GM_COMPATIBLE, unless its world transform was ever set to
+/// something else than the identity (see [`corners`]).
+fn loses_edges(attrs: &DcAttrs) -> bool {
+    !attrs.advanced && !attrs.world_was_set
 }
 
 /// A shape's box as `corners`, or for a PS_INSIDEFRAME pen (`inset`, half
 /// its width in logical units, not zero) moved in as `inset_box` says.
 fn frame_corners(attrs: &DcAttrs, x1: i32, y1: i32, x2: i32, y2: i32, inset: f64) -> Option<[(f64, f64); 2]> {
     if inset == 0.0 {
-        let [c0, c1] = corners(attrs, x1, y1, x2, y2)?;
-        return Some([(c0.0 as f64, c0.1 as f64), (c1.0 as f64, c1.1 as f64)]);
+        return corners(attrs, x1, y1, x2, y2);
     }
-    let (a, b) = (device_point(attrs, x1, y1), device_point(attrs, x2, y2));
+    let (a, b) = (path_point64(attrs, x1, y1), path_point64(attrs, x2, y2));
     let (c0, c1) = ((a.0.min(b.0), a.1.min(b.1)), (a.0.max(b.0), a.1.max(b.1)));
     if !attrs.advanced && (c0.0 == c1.0 || c0.1 == c1.1) {
         return None;
     }
-    Some(inset_box(attrs, [(c0.0 as f64, c0.1 as f64), (c1.0 as f64, c1.1 as f64)], inset))
+    Some(inset_box(attrs, [c0, c1], inset))
 }
 
 /// A shape's device box (top left, bottom right) drawn with a
@@ -416,12 +502,12 @@ const QUARTERS: [(f64, f64); 4] = {
 
 /// Adds `points` with their types, reversed for AD_CLOCKWISE, and closes
 /// the figure.
-fn push_closed(path: &mut Path, attrs: &DcAttrs, mut points: Vec<(i32, i32)>, kind: impl Fn(usize) -> u8) {
+fn push_closed(path: &mut Path, attrs: &DcAttrs, mut points: Vec<(f32, f32)>, kind: impl Fn(usize) -> u8) {
     if attrs.arc_direction == 2 {
         points.reverse();
     }
     for (i, &p) in points.iter().enumerate() {
-        path.push(p, kind(i));
+        path.points.push((p.0, p.1, kind(i)));
     }
     path.close();
 }
@@ -458,23 +544,31 @@ fn add_round_rect(path: &mut Path, attrs: &DcAttrs, x1: i32, y1: i32, x2: i32, y
         return add_rectangle(path, attrs, x1, y1, x2, y2, inset);
     }
     let Some([c0, c1]) = frame_corners(attrs, x1, y1, x2, y2, inset) else { return };
-    // The whole rectangle: one more each way in GM_COMPATIBLE (a
-    // PS_INSIDEFRAME pen's box has lost no edges).
-    let grow = if attrs.advanced || inset != 0.0 { 0.0 } else { 1.0 };
-    let (l, t, r, b) = (c0.0, c0.1, c1.0 + grow, c1.1 + grow);
-    let (o, e) = (device_point(attrs, 0, 0), device_point(attrs, ew, eh));
-    let (mut ew, mut eh) = (((e.0 - o.0).abs() as f64).min(r - l), ((e.1 - o.1).abs() as f64).min(b - t));
-    if ew == 0.0 || eh == 0.0 {
+    let (l, t, r, b) = (c0.0, c0.1, c1.0, c1.1);
+    // The corners' size and the rectangle's where the transform puts
+    // them, unrounded: the corners shrink as the rectangle the path
+    // keeps (whole pixels in GM_COMPATIBLE, less its edges) is smaller
+    // than that one, and their radii are whole sixteenths, halves up,
+    // the same at every corner (measured, caps1102: RoundRect(8,8,50,40,
+    // 20,14) has corners 108.5 sixteenths high, which is 109 from the top
+    // and from the bottom; in a mapping of 1.5, RoundRect(6,7,26,22,8,6)
+    // on 22 of its 22.5 pixels has corners of 9 * 22 / 22.5 pixels; a
+    // PS_INSIDEFRAME pen 3 wide in (8,8,50,40) has corners of 20 by 14
+    // at 39/42 and 29/32 of their size).
+    let dev = |x: i32, y: i32| to_device64(attrs, x as f64, y as f64);
+    let (o, e, p1, p2) = (dev(0, 0), dev(ew, eh), dev(x1, y1), dev(x2, y2));
+    let (full_w, full_h) = ((p2.0 - p1.0).abs(), (p2.1 - p1.1).abs());
+    let (mut ew, mut eh) = ((e.0 - o.0).abs().min(full_w), (e.1 - o.1).abs().min(full_h));
+    if ew == 0.0 || eh == 0.0 || full_w == 0.0 || full_h == 0.0 {
         (ew, eh) = (0.0, 0.0);
     }
-    // Into the rectangle less its edges.
-    let (sx, sy) = if grow == 1.0 { ((r - l - 1.0) / (r - l), (b - t - 1.0) / (b - t)) } else { (1.0, 1.0) };
-    let squeeze = |(x, y): (f64, f64)| (l + (x - l) * sx, t + (y - t) * sy);
+    let radius = |d: f64| (d * 8.0 + 0.5).floor() / 16.0;
+    let (rx, ry) = if ew == 0.0 { (0.0, 0.0) } else { (radius(ew * (r - l) / full_w), radius(eh * (b - t) / full_h)) };
     // Top right, top left, bottom left, bottom right.
-    let boxes = [[(r - ew, t), (r, t + eh)], [(l, t), (l + ew, t + eh)], [(l, b - eh), (l + ew, b)], [(r - ew, b - eh), (r, b)]];
+    let boxes = [[(r - 2.0 * rx, t), (r, t + 2.0 * ry)], [(l, t), (l + 2.0 * rx, t + 2.0 * ry)], [(l, b - 2.0 * ry), (l + 2.0 * rx, b)], [(r - 2.0 * rx, b - 2.0 * ry), (r, b)]];
     let mut points = Vec::with_capacity(16);
     for (corner, &(from, to)) in boxes.iter().zip(QUARTERS.iter()) {
-        arc_part(&mut points, corner.map(squeeze), from, to, true, Snap::Fixed { clockwise: attrs.arc_direction == 2 });
+        arc_part(&mut points, *corner, from, to, true, Snap::Fixed { clockwise: attrs.arc_direction == 2 });
     }
     push_closed(path, attrs, points, |i| match i {
         0 => PT_MOVETO,
@@ -509,34 +603,38 @@ fn add_arc(path: &mut Path, attrs: &DcAttrs, rect: [i32; 4], start: (i32, i32), 
     if rect[0] == rect[2] || rect[1] == rect[3] {
         return;
     }
-    let f = |x: i32, y: i32| to_device64(attrs, x as f64, y as f64);
-    let mut c = [f(rect[0], rect[1]), f(rect[2], rect[3])];
-    // Wine swaps through an INT, which cuts the fraction off the corner
-    // that moves to the bottom right.
-    if c[0].0 > c[1].0 {
-        let t = c[0].0.trunc();
-        c[0].0 = c[1].0;
-        c[1].0 = t;
-    }
-    if c[0].1 > c[1].1 {
-        let t = c[0].1.trunc();
-        c[0].1 = c[1].1;
-        c[1].1 = t;
-    }
+    // The corners as a path keeps points: whole pixels in GM_COMPATIBLE,
+    // sixteenths in GM_ADVANCED (measured, caps1102 "box1102").
+    let f = |x: i32, y: i32| path_point64(attrs, x, y);
+    let (a, b) = (f(rect[0], rect[1]), f(rect[2], rect[3]));
+    let mut c = [(a.0.min(b.0), a.1.min(b.1)), (a.0.max(b.0), a.1.max(b.1))];
+    // The radials' angles are taken in the whole box, whatever the pen
+    // (measured, caps1102: a PS_INSIDEFRAME pen's arc starts at the same
+    // angle of its smaller ellipse), and where the transform puts it and
+    // them, unrounded (in a mapping of 1.25 by 1.5 the arc of
+    // (6,7,26,22) from the radial through (26,8) starts at 479,237
+    // sixteenths; whole pixels would make it 476,234).
+    let exact = |x: i32, y: i32| to_device64(attrs, x as f64, y as f64);
+    let (a, b) = (exact(rect[0], rect[1]), exact(rect[2], rect[3]));
+    let whole = [(a.0.min(b.0), a.1.min(b.1)), (a.0.max(b.0), a.1.max(b.1))];
+    let angle = |p: (i32, i32)| {
+        let p = exact(p.0, p.1);
+        let x = (p.0 - whole[0].0) / (whole[1].0 - whole[0].0) * 2.0 - 1.0;
+        let y = (p.1 - whole[0].1) / (whole[1].1 - whole[0].1) * 2.0 - 1.0;
+        y.atan2(x)
+    };
+    let from = angle(start);
+    let mut to = angle(end);
+    // AngleArc is the one that keeps its box whole. Its points have not
+    // been measured in sixteenths: they stay as its whole pixels need
+    // them (Wine's table of 21, taken on Windows).
+    let angle_arc = !shrink;
     // A PS_INSIDEFRAME pen's arc is of the box moved in (and not less
     // its right and bottom edges).
     let shrink = shrink && inset == 0.0;
     if inset != 0.0 {
         c = inset_box(attrs, c, inset);
     }
-    let angle = |p: (i32, i32)| {
-        let p = f(p.0, p.1);
-        let x = (p.0 - c[0].0) / (c[1].0 - c[0].0) * 2.0 - 1.0;
-        let y = (p.1 - c[0].1) / (c[1].1 - c[0].1) * 2.0 - 1.0;
-        y.atan2(x)
-    };
-    let from = angle(start);
-    let mut to = angle(end);
     if clockwise {
         if to <= from {
             to += 2.0 * PI;
@@ -544,20 +642,20 @@ fn add_arc(path: &mut Path, attrs: &DcAttrs, rect: [i32; 4], start: (i32, i32), 
     } else if to >= from {
         to -= 2.0 * PI;
     }
-    // A Pie's centre is the whole box's, cut to whole pixels (Windows:
-    // (58,61) for Pie(52,54,65,68); Wine took it from the box less its
-    // right and bottom edges, (58,60)).
-    let centre = (((c[0].0 + c[1].0) / 2.0) as i32, ((c[0].1 + c[1].1) / 2.0) as i32);
     // GM_COMPATIBLE leaves out the right and bottom edges, but not for
     // AngleArc, whose circle Windows keeps whole (its 100-pixel circle
     // round (300,300) starts at (371,229), not (370,229)).
-    if !attrs.advanced && shrink {
+    if loses_edges(attrs) && shrink {
         c[1] = (c[1].0 - 1.0, c[1].1 - 1.0);
     }
+    // A Pie's centre is the middle of the ellipse's box, kept to the
+    // sixteenth (measured, caps1102: (28,24) for Pie(10,12,47,37) and
+    // (15.5,14) for Pie(6,7,26,22); (58,60.5) for Pie(52,54,65,68), which
+    // GetPath gives as (58,61)).
+    let centre = (((c[0].0 + c[1].0) / 2.0) as f32, ((c[0].1 + c[1].1) / 2.0) as f32);
     if kind == ArcEnd::To {
         path.start_stroke();
     }
-    let snap = Snap::Fixed { clockwise };
     let mut first = true;
     let mut quadrant_end = 0.0;
     loop {
@@ -573,6 +671,11 @@ fn add_arc(path: &mut Path, attrs: &DcAttrs, rect: [i32; 4], start: (i32, i32), 
         if last {
             quadrant_end = to;
         }
+        // A whole quarter turn's control points go as an ellipse's; a
+        // part of one has every point at the nearest sixteenth
+        // (measured, caps1102: 100 points of ten arcs).
+        let quarter = ((quadrant_end - quadrant_start).abs() - FRAC_PI_2).abs() < 1e-9;
+        let snap = if quarter || angle_arc { Snap::Fixed { clockwise } } else { Snap::Nearest };
         let mut points = Vec::with_capacity(4);
         arc_part(&mut points, c, quadrant_start, quadrant_end, first, snap);
         for (i, &p) in points.iter().enumerate() {
@@ -581,7 +684,7 @@ fn add_arc(path: &mut Path, attrs: &DcAttrs, rect: [i32; 4], start: (i32, i32), 
                 (true, 0) => PT_MOVETO,
                 _ => PT_BEZIERTO,
             };
-            path.push(p, kind);
+            path.points.push((p.0, p.1, kind));
         }
         first = false;
         if last {
@@ -593,7 +696,7 @@ fn add_arc(path: &mut Path, attrs: &DcAttrs, rect: [i32; 4], start: (i32, i32), 
         ArcEnd::Arc => {}
         ArcEnd::Chord => path.close(),
         ArcEnd::Pie => {
-            path.push(centre, PT_LINETO | PT_CLOSEFIGURE);
+            path.points.push((centre.0, centre.1, PT_LINETO | PT_CLOSEFIGURE));
         }
     }
 }
@@ -639,11 +742,22 @@ pub fn to_device(attrs: &DcAttrs, x: f32, y: f32) -> (f32, f32) {
     (x as f32, y as f32)
 }
 
-/// A logical point in device units, rounded as a path keeps it (Wine's
-/// `lp_to_dp`: GDI_ROUND, halves up).
-fn device_point(attrs: &DcAttrs, x: i32, y: i32) -> (i32, i32) {
-    let (x, y) = to_device64(attrs, x as f64, y as f64);
-    (gdi_round(x), gdi_round(y))
+/// A logical point as a path keeps it (measured, caps1102): in
+/// GM_ADVANCED where the transform puts it, to the nearest sixteenth of
+/// a pixel; in GM_COMPATIBLE on the nearest whole pixel, in a mapping
+/// too.
+fn path_point64(attrs: &DcAttrs, x: i32, y: i32) -> (f64, f64) {
+    let (dx, dy) = to_device64(attrs, x as f64, y as f64);
+    if attrs.advanced {
+        ((dx * 16.0 + 0.5).floor() / 16.0, (dy * 16.0 + 0.5).floor() / 16.0)
+    } else {
+        (gdi_round(dx) as f64, gdi_round(dy) as f64)
+    }
+}
+
+fn path_point(attrs: &DcAttrs, x: i32, y: i32) -> (f32, f32) {
+    let (x, y) = path_point64(attrs, x, y);
+    (x as f32, y as f32)
 }
 
 /// GDI_ROUND: to the nearest, halves up.
@@ -683,6 +797,152 @@ fn widened(path: &Path, pen: &WidenPen, l: [f32; 4]) -> Vec<(f32, f32, u8)> {
         }
     }
     out
+}
+
+/// `path` widened by a solid pen as Windows widens it (#1102): each
+/// figure's points in sixteenths (Béziers flattened) round the pen's
+/// polygon ([`fixed::outline`]), the outline's points sixteenths too.
+/// None when a figure has no length to widen along.
+fn widened16(path: &Path, pen: fixed::Pen) -> Option<Vec<(f32, f32, u8)>> {
+    let mut out = Vec::new();
+    for trace in path.traces16() {
+        for figure in fixed::outline_trace(pen, &trace)? {
+            let n = figure.len();
+            for (i, p) in figure.into_iter().enumerate() {
+                let kind = if i == 0 { PT_MOVETO } else if i + 1 == n { PT_LINETO | PT_CLOSEFIGURE } else { PT_LINETO };
+                out.push((p.0 as f32 / 16.0, p.1 as f32 / 16.0, kind));
+            }
+        }
+    }
+    Some(out)
+}
+
+/// The path's figures as a pen on the surface takes them: sixteenths,
+/// moved by the DC's origin there; all of them closed for `close`.
+fn surface_traces(path: &Path, origin: (i32, i32), close: bool) -> Vec<fixed::Trace> {
+    let mut traces = path.traces16();
+    for t in &mut traces {
+        for p in &mut t.points {
+            *p = (p.0 + 16 * origin.0, p.1 + 16 * origin.1);
+        }
+        t.closed |= close && t.points.len() > 2;
+    }
+    traces
+}
+
+/// Whether the 28.4 widener draws the DC's pen: a solid wide one that
+/// no transform turns or shears.
+fn widens16(dctx: &gdi::DrawCtx) -> bool {
+    let (pen, l) = (&dctx.pen, linear(&dctx.attrs));
+    !pen.null && pen.region && pen.width > 1 && pen.dashes.is_empty() && l[1] == 0.0 && l[2] == 0.0 && !dctx.attrs.mirrored()
+}
+
+/// Half the width of the DC's pen if it is a PS_INSIDEFRAME pen, for
+/// [`draw_wide_shape`].
+pub fn shape_inset(ctx: &ApiContext, hdc: u32) -> f64 {
+    attrs(ctx, hdc).map_or(0.0, |a| inside_frame(ctx, &a))
+}
+
+/// Ellipse, RoundRect, Arc, ArcTo, Chord and Pie (`a`: their arguments
+/// after the DC) with a solid wide pen, as Windows draws them (#1102):
+/// the path the call makes, widened in sixteenths and filled, over the
+/// brush's fill of that path for the closed ones (measured, caps1102
+/// "shape1102": each of them is FillPath of WidenPath, and with a brush
+/// StrokeAndFillPath). False, drawing nothing, for another pen.
+pub fn draw_wide_shape(target: &mut gfx::Target<'_>, dctx: &gdi::DrawCtx, name: &str, a: &[i32], inset: f64) -> bool {
+    // Not while an enhanced metafile plays: its shapes are GM_COMPATIBLE's
+    // under its transform (#1036), which a path there would not be.
+    if !widens16(dctx) || dctx.attrs.compat_shapes {
+        return false;
+    }
+    let attrs = &dctx.attrs;
+    let mut path = Path::opened(path_point(attrs, attrs.pos.0, attrs.pos.1));
+    match (name, a.len()) {
+        ("Ellipse", 4) => add_ellipse(&mut path, attrs, a[0], a[1], a[2], a[3], inset),
+        ("RoundRect", 6) => {
+            // Corners of two pixels or less are a Rectangle, which is
+            // not its widened path.
+            let (o, e) = (attrs.lp_to_dp(0, 0), attrs.lp_to_dp(a[4], a[5]));
+            if (e.0 - o.0).abs() <= 2 || (e.1 - o.1).abs() <= 2 {
+                return false;
+            }
+            add_round_rect(&mut path, attrs, a[0], a[1], a[2], a[3], a[4], a[5], inset)
+        }
+        ("Arc" | "ArcTo" | "Chord" | "Pie", 8) => {
+            let kind = match name {
+                "Arc" => ArcEnd::Arc,
+                "ArcTo" => ArcEnd::To,
+                "Chord" => ArcEnd::Chord,
+                _ => ArcEnd::Pie,
+            };
+            add_arc(&mut path, attrs, [a[0], a[1], a[2], a[3]], (a[4], a[5]), (a[6], a[7]), attrs.arc_direction == 2, kind, true, inset)
+        }
+        _ => return false,
+    }
+    let closed = !matches!(name, "Arc" | "ArcTo");
+    stroke_and_fill(target, dctx, &path, closed)
+}
+
+/// PolyBezier and PolyBezierTo (`logical`: the curve's points, its start
+/// first) with a solid wide pen: the curves flattened and widened in
+/// sixteenths (#1102). False, drawing nothing, for another pen.
+pub fn draw_wide_beziers(target: &mut gfx::Target<'_>, dctx: &gdi::DrawCtx, logical: &[(i32, i32)]) -> bool {
+    if !widens16(dctx) || logical.len() < 4 {
+        return false;
+    }
+    let at = |i: usize| path_point(&dctx.attrs, logical[i].0, logical[i].1);
+    let mut path = Path::opened(at(0));
+    path.begin(at(0));
+    let mut i = 0;
+    while i + 3 < logical.len() {
+        path.bezier(at(i + 1), at(i + 2), at(i + 3));
+        i += 3;
+    }
+    stroke_and_fill(target, dctx, &path, false)
+}
+
+/// `path` drawn by the DC's solid wide pen, with the brush inside it for
+/// `fill`: the brush where the pen is not, then the pen, each pixel once.
+fn stroke_and_fill(target: &mut gfx::Target<'_>, dctx: &gdi::DrawCtx, path: &Path, fill: bool) -> bool {
+    let traces = surface_traces(path, dctx.origin, false);
+    let mut cover = gdipen::Coverage::default();
+    if !gdipen::widen_traces(&dctx.pen, &traces, &mut cover) {
+        return false;
+    }
+    if fill && !dctx.fill.is_null() {
+        let figures: Vec<Vec<P16>> = traces.iter().filter(|t| t.points.len() >= 2).map(|t| t.points.clone()).collect();
+        let interior = fixed::fill_rule(&figures, true);
+        target.fill_spans(&cover.uncovered(&interior), &dctx.fill, dctx.attrs.rop2, dctx.brush_origin(), dctx.mono);
+    }
+    gdipen::paint(target, &dctx.pen, &cover);
+    true
+}
+
+/// A device point (in sixteenths) in logical units, as GetPath gives
+/// it: the mapping's and the world transform's inverses, rounded halves
+/// up (measured, caps1032-line: 20.5 is 21 and 19.5 is 20 in MM_TEXT, and
+/// a mapping of 16 to 1 gives the sixteenths).
+fn logical_point(attrs: &DcAttrs, p: P16) -> (i32, i32) {
+    if p.0 % 16 == 0 && p.1 % 16 == 0 {
+        return attrs.dp_to_lp(p.0 / 16, p.1 / 16);
+    }
+    let (x, y) = (attrs.mirror_xf(p.0 as f64 / 16.0), p.1 as f64 / 16.0);
+    let (wo, vo) = (attrs.window_org, attrs.viewport_org);
+    let (x, y) = if attrs.map_mode == 1 {
+        (x - vo.0 as f64 + wo.0 as f64, y - vo.1 as f64 + wo.1 as f64)
+    } else {
+        let ve = (if attrs.viewport_ext.0 == 0 { 1 } else { attrs.viewport_ext.0 }, if attrs.viewport_ext.1 == 0 { 1 } else { attrs.viewport_ext.1 });
+        ((x - vo.0 as f64) * attrs.window_ext.0 as f64 / ve.0 as f64 + wo.0 as f64, (y - vo.1 as f64) * attrs.window_ext.1 as f64 / ve.1 as f64 + wo.1 as f64)
+    };
+    let w = attrs.world.map(f64::from);
+    let det = w[0] * w[3] - w[1] * w[2];
+    let (x, y) = if attrs.world == IDENTITY || det.abs() < 1e-12 {
+        (x, y)
+    } else {
+        let (px, py) = (x - w[4], y - w[5]);
+        ((px * w[3] - py * w[2]) / det, (py * w[0] - px * w[1]) / det)
+    };
+    (gdi_round(x), gdi_round(y))
 }
 
 fn read_xform(memory: &mut dyn GuestMemory, va: u32) -> Option<[f32; 6]> {
@@ -740,8 +1000,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 return Some(ApiOutcome::new(0, count));
             }
             // The path's current position starts at the DC's.
-            let pos = attrs(ctx, hdc).map_or((0, 0), |a| device_point(&a, a.pos.0, a.pos.1));
-            ctx.shared.borrow_mut().gdipath.paths.insert(hdc, Path::opened((pos.0 as f32, pos.1 as f32)));
+            let pos = attrs(ctx, hdc).map_or((0.0, 0.0), |a| path_point(&a, a.pos.0, a.pos.1));
+            ctx.shared.borrow_mut().gdipath.paths.insert(hdc, Path::opened(pos));
             1
         }
         "EndPath" => match ctx.shared.borrow_mut().gdipath.paths.get_mut(&hdc) {
@@ -794,10 +1054,19 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                     _ => Vec::new(),
                 };
                 let widen = WidenPen { style: pen.style, width: f64::from(pen.width.max(1)), miter: f64::from(dc.attrs.miter_limit), dashes };
-                (!cosmetic_ext).then_some((widen, linear(&dc.attrs)))
+                let l = linear(&dc.attrs);
+                // A solid pen widens in sixteenths, as Windows does
+                // (#1102); a dashed one, and one a transform turns or
+                // shears, keep the older outline of whole points.
+                let draw = shared.gdi.pen_draw(&dc.attrs, (0, 0));
+                let fixed = (widen.dashes.is_empty() && !draw.null && l[1] == 0.0 && l[2] == 0.0).then(|| gdipen::widen_pen(&draw));
+                (!cosmetic_ext).then_some((widen, l, fixed))
             });
             let widened = match (shared.gdipath.paths.get(&hdc), pen) {
-                (Some(path), Some(Some((pen, l)))) if !path.open => Some(Path { points: widened(path, &pen, l), ..path.clone() }),
+                (Some(path), Some(Some((pen, l, fixed)))) if !path.open => Some(match fixed.and_then(|f| widened16(path, f)) {
+                    Some(points) => Path { points, ..path.clone() },
+                    None => Path { points: widened(path, &pen, l), ..path.clone() },
+                }),
                 _ => {
                     shared.last_error = ERROR_CAN_NOT_COMPLETE;
                     None
@@ -821,7 +1090,14 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                     let spans = fill_spans(&path, dctx.origin, dctx.attrs.poly_fill == 2);
                     target.fill_spans(&spans, &dctx.fill, dctx.attrs.rop2, dctx.brush_origin(), dctx.mono);
                 }
-                if stroke && !dctx.pen.null {
+                // A solid wide pen draws the path's outline in
+                // sixteenths, which is what WidenPath makes of it (#1102;
+                // measured, caps1102: StrokePath is FillPath of WidenPath
+                // in all 380 cases).
+                let mut cover = gdipen::Coverage::default();
+                if stroke && widens16(dctx) && gdipen::widen_traces(&dctx.pen, &surface_traces(&path, dctx.origin, fill), &mut cover) {
+                    gdipen::paint(target, &dctx.pen, &cover);
+                } else if stroke && !dctx.pen.null {
                     for (polygon, closed) in &polygons {
                         let points: Vec<(i32, i32)> = polygon.iter().map(|&(x, y)| (gdi_round(x as f64) + ox, gdi_round(y as f64) + oy)).collect();
                         // A filled figure is closed; a stroked one only if
@@ -862,7 +1138,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 u32::MAX
             } else {
                 for (i, &(x, y, kind)) in points.iter().enumerate() {
-                    let (lx, ly) = attrs.dp_to_lp(x.round() as i32, y.round() as i32);
+                    let (lx, ly) = logical_point(&attrs, point16((x, y)));
                     let _ = memory.write_u32(apt + i as u32 * 8, lx as u32);
                     let _ = memory.write_u32(apt + i as u32 * 8 + 4, ly as u32);
                     let _ = memory.write_bytes(aj + i as u32, &[kind]);
@@ -893,6 +1169,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 match next {
                     Some(next) if next.iter().all(|v| v.is_finite()) => {
                         dc.attrs.world = next;
+                        dc.attrs.world_was_set |= next != IDENTITY;
                         1
                     }
                     _ => 0,
@@ -933,10 +1210,7 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, arg
     }
     let attrs = attrs(ctx, hdc)?;
     let a = |i: usize| args[i] as i32;
-    let dev = |p: (i32, i32)| {
-        let (x, y) = device_point(&attrs, p.0, p.1);
-        (x as f32, y as f32)
-    };
+    let dev = |p: (i32, i32)| path_point(&attrs, p.0, p.1);
     let read_logical = |memory: &mut dyn GuestMemory, va: u32, n: u32| -> Vec<(i32, i32)> {
         let bytes = memory.read_bytes(va, n.min(1 << 16) as usize * 8).unwrap_or_default();
         bytes.chunks_exact(8).map(|c| (i32::from_le_bytes([c[0], c[1], c[2], c[3]]), i32::from_le_bytes([c[4], c[5], c[6], c[7]]))).collect()
@@ -1535,11 +1809,17 @@ mod tests {
         gdi(&ctx, &mut memory, "PolyBezier", &[hdc, 0x1000, 4]);
         gdi(&ctx, &mut memory, "EndPath", &[hdc]);
         assert_eq!(gdi(&ctx, &mut memory, "FlattenPath", &[hdc]), 1);
+        // The lines Windows' FlattenPath makes, in sixteenths (#1102:
+        // `fixed::flatten_bezier`, 300 measured paths in `shape_tests`),
+        // which GetPath rounds; not Wine's ten of `bezier_lines`.
+        let mut lines = vec![(0, 0)];
+        fixed::flatten_bezier([(0.0, 0.0), (0.0, 640.0), (640.0, 640.0), (640.0, 0.0)], &mut lines);
         let n = gdi(&ctx, &mut memory, "GetPath", &[hdc, 0, 0, 0]);
-        assert_eq!(n, 10);
+        assert_eq!(n, 9);
         gdi(&ctx, &mut memory, "GetPath", &[hdc, 0x2000, 0x3000, n]);
         let points: Vec<(i32, i32)> = (0..n).map(|i| (memory.read_u32(0x2000 + i * 8).unwrap() as i32, memory.read_u32(0x2004 + i * 8).unwrap() as i32)).collect();
-        assert_eq!(points, vec![(0, 0), (2, 13), (6, 23), (13, 28), (20, 30), (27, 28), (31, 26), (34, 23), (38, 13), (40, 0)]);
+        assert_eq!(points, lines.iter().map(|p| ((p.0 + 8).div_euclid(16), (p.1 + 8).div_euclid(16))).collect::<Vec<_>>());
+        assert_eq!((points[0], points[4], points[8]), ((0, 0), (20, 30), (40, 0)));
         let kinds = memory.read_bytes(0x3000, n as usize).unwrap();
         assert_eq!(kinds[0], PT_MOVETO);
         assert!(kinds[1..].iter().all(|&k| k == PT_LINETO));
@@ -1551,3 +1831,6 @@ mod windows_paths;
 
 #[cfg(test)]
 mod widen_tests;
+
+#[cfg(test)]
+mod shape_tests;

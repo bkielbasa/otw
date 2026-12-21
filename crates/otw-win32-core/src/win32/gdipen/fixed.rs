@@ -389,14 +389,57 @@ impl Widener<'_> {
         }
     }
 
+    /// A point inside a flattened curve, for a pen whose caps or joins
+    /// are not round: the sides are the polygon's vertices as a round
+    /// pen's are; the outer side runs over the vertices between them,
+    /// the inner one goes in to the point and out, back round those
+    /// vertices and in and out again (measured, caps1032b and caps1102:
+    /// the mitred, bevelled and square pens' Ellipses).
+    fn smooth_join(&self, v: P16, d1: P16, d2: P16, right: bool) -> Vec<P16> {
+        let vertex = |d: P16| support(self.nib, (d.1, -d.0));
+        let (u1, u2) = (vertex(d1), vertex(d2));
+        let c = cross(d1, d2);
+        let right_turn = c > 0 || (c == 0 && dot(d1, d2) < 0);
+        let (ua, ub, outer) = if right { (neg(u1), neg(u2), c < 0) } else { (u2, u1, right_turn) };
+        let (a, b) = (snap2(ua), snap2(ub));
+        if ua == ub {
+            return vec![add(v, a)];
+        }
+        if outer {
+            let mut out = vec![add(v, a)];
+            out.extend(sweep(self.nib, ua, ub, false).into_iter().map(|p| at(v, p)));
+            out.push(add(v, b));
+            return out;
+        }
+        let base = [add(v, a), v, add(v, b)];
+        let mut out = base.to_vec();
+        out.extend(sweep(self.nib, ub, ua, false).into_iter().map(|p| at(v, p)));
+        out.extend(base);
+        out
+    }
+
     /// The corner at `v` between directions `d1` and `d2`, on the right
     /// side (going forward) or the left (going back).
-    fn join(&self, v: P16, d1: P16, d2: P16, right: bool) -> Vec<P16> {
+    /// `lines`: the two lines' own directions, which a mitre's sides
+    /// run along where `d1` and `d2` are a curve's (measured, caps1102:
+    /// the mitre between a Pie's side and its arc is 717,262, where the
+    /// arc's first line meets the side, not 710,266 by its tangent).
+    fn join(&self, v: P16, d1: P16, d2: P16, lines: (P16, P16), right: bool, smooth: bool) -> Vec<P16> {
+        if smooth && (self.pen.cap != Cap::Round || self.pen.join != Join::Round) {
+            return self.smooth_join(v, d1, d2, right);
+        }
         let (s1, u1) = self.sides(d1);
         let (s2, u2) = self.sides(d2);
         let c = cross(d1, d2);
-        let right_turn = c > 0 || (c == 0 && dot(d1, d2) < 0);
-        let (a, b, ua, ub, outer, da, db) = if right { (neg(s1), neg(s2), neg(u1), neg(u2), c < 0, d1, d2) } else { (s2, s1, u2, u1, right_turn, d2, d1) };
+        // A turn straight back is a turn to the right, but to the left
+        // when it comes from a line going left or down (measured, the
+        // WidenPath outlines of #325: "uturn_west" and "uturn_south"
+        // have the corner's point on the way back, the other fourteen
+        // directions on the way there).
+        let back = c == 0 && dot(d1, d2) < 0;
+        let back_left = back && ((d1.1 == 0 && d1.0 < 0) || (d1.0 == 0 && d1.1 > 0));
+        let right_turn = c > 0 || (back && !back_left);
+        let (a, b, ua, ub, outer, da, db) = if right { (neg(s1), neg(s2), neg(u1), neg(u2), c < 0 || back_left, lines.0, lines.1) } else { (s2, s1, u2, u1, right_turn, lines.1, lines.0) };
         if a == b {
             return vec![add(v, a)];
         }
@@ -435,7 +478,7 @@ impl Widener<'_> {
                 out
             }
             Join::Bevel => vec![add(v, a), add(v, b)],
-            Join::Miter => match miter(add(v, a), da, add(v, b), db, d1, d2, self.pen.miter) {
+            Join::Miter => match miter(add(v, a), da, add(v, b), db, lines.0, lines.1, self.pen.miter) {
                 Some(m) => vec![add(v, a), m, add(v, b)],
                 None => vec![add(v, a), add(v, b)],
             },
@@ -464,14 +507,61 @@ fn miter(p1: P16, d1: P16, p2: P16, d2: P16, e1: P16, e2: P16, limit: f32) -> Op
 /// figure for an open one, two (right side, left side) for a closed
 /// one. None when it has no length (no direction to widen across).
 pub fn outline(pen: Pen, points: &[P16], closed: bool) -> Option<Vec<Vec<P16>>> {
-    let mut pts: Vec<P16> = Vec::with_capacity(points.len());
-    for &p in points {
+    outline_trace(pen, &Trace { points: points.to_vec(), dirs: Vec::new(), smooth: Vec::new(), closed })
+}
+
+/// A polyline to widen: its points in sixteenths and, for each line
+/// from a point to the next, the direction the pen takes it in when
+/// that is not the line's own.
+///
+/// Measured (caps1102 "shape1102", all 16 lines of a flattened Ellipse
+/// and every arc and Bézier): the first line of a flattened curve is
+/// widened as if it ran the way the curve starts (towards its first
+/// control point) and the last the way it ends, the lines between by
+/// their own direction. So the two lines that meet at the top of an
+/// ellipse both count as level, and the outline has one point there.
+///
+/// The points inside a flattened curve (`smooth`) are not corners of
+/// the pen's join: whatever its caps and joins, the outline goes round
+/// the pen's polygon there, from the vertex of one line to the next
+/// one's (measured: a mitred, flat-capped pen's Ellipse has the round
+/// pen's points everywhere but at the four places its Béziers meet).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Trace {
+    pub points: Vec<P16>,
+    pub dirs: Vec<Option<P16>>,
+    pub smooth: Vec<bool>,
+    pub closed: bool,
+}
+
+/// The directions a Bézier starts and ends in (None for one without
+/// length).
+pub fn bezier_tangents(p: [P16; 4]) -> (Option<P16>, Option<P16>) {
+    let sub = |a: P16, b: P16| (a.0 - b.0, a.1 - b.1);
+    let first = |v: [P16; 3]| v.into_iter().find(|&d| d != (0, 0));
+    (first([sub(p[1], p[0]), sub(p[2], p[0]), sub(p[3], p[0])]), first([sub(p[3], p[2]), sub(p[3], p[1]), sub(p[3], p[0])]))
+}
+
+/// [`outline`] of a [`Trace`].
+pub fn outline_trace(pen: Pen, trace: &Trace) -> Option<Vec<Vec<P16>>> {
+    let closed = trace.closed;
+    // Repeated points go; a line keeps its direction.
+    let mut pts: Vec<P16> = Vec::with_capacity(trace.points.len());
+    let mut given: Vec<Option<P16>> = Vec::with_capacity(trace.points.len());
+    let mut smooth: Vec<bool> = Vec::with_capacity(trace.points.len());
+    for (i, &p) in trace.points.iter().enumerate() {
         if pts.last() != Some(&p) {
+            if !pts.is_empty() {
+                given.push(trace.dirs.get(i - 1).copied().flatten());
+            }
             pts.push(p);
+            smooth.push(trace.smooth.get(i).copied().unwrap_or(false));
         }
     }
     if closed && pts.len() > 1 && pts.first() == pts.last() {
         pts.pop();
+    } else {
+        given.push(None);
     }
     if pts.len() < 2 || (closed && pts.len() < 3) {
         return None;
@@ -479,29 +569,31 @@ pub fn outline(pen: Pen, points: &[P16], closed: bool) -> Option<Vec<Vec<P16>>> 
     let nib = nib(pen.size, pen.radius);
     let w = Widener { pen, nib: &nib };
     let n = pts.len();
-    let dir = |i: usize| {
+    let line = |i: usize| {
         let (a, b) = (pts[i % n], pts[(i + 1) % n]);
         (b.0 - a.0, b.1 - a.1)
     };
+    let dir = |i: usize| given.get(i % n).copied().flatten().unwrap_or(line(i));
     if !closed {
         let mut out = w.cap(pts[0], dir(0), true);
         for i in 1..n - 1 {
-            out.extend(w.join(pts[i], dir(i - 1), dir(i), true));
+            out.extend(w.join(pts[i], dir(i - 1), dir(i), (line(i - 1), line(i)), true, smooth[i]));
         }
         out.extend(w.cap(pts[n - 1], dir(n - 2), false));
         for i in (1..n - 1).rev() {
-            out.extend(w.join(pts[i], dir(i - 1), dir(i), false));
+            out.extend(w.join(pts[i], dir(i - 1), dir(i), (line(i - 1), line(i)), false, smooth[i]));
         }
         return Some(vec![out]);
     }
     let prev = |k: usize| dir((k + n - 1) % n);
+    let lines = |k: usize| (line((k + n - 1) % n), line(k));
     let mut right = Vec::new();
     for k in (1..n).chain(core::iter::once(0)) {
-        right.extend(w.join(pts[k], prev(k), dir(k), true));
+        right.extend(w.join(pts[k], prev(k), dir(k), lines(k), true, smooth[k]));
     }
     let mut left = Vec::new();
     for k in core::iter::once(0).chain((1..n).rev()) {
-        left.extend(w.join(pts[k], prev(k), dir(k), false));
+        left.extend(w.join(pts[k], prev(k), dir(k), lines(k), false, smooth[k]));
     }
     Some(vec![right, left])
 }
@@ -579,6 +671,13 @@ fn leaves_diamond(a: P16, b: P16, c: P16) -> bool {
 /// when its top left corner is: spans `(y, x0, x1)`, each row's in
 /// order.
 pub fn fill(figures: &[Vec<P16>]) -> Vec<(i32, i32, i32)> {
+    fill_rule(figures, true)
+}
+
+/// [`fill`] by the DC's polygon fill mode: nonzero winding (`winding`)
+/// or even-odd (ALTERNATE), where a point crossed an even number of
+/// times is out.
+pub fn fill_rule(figures: &[Vec<P16>], winding: bool) -> Vec<(i32, i32, i32)> {
     let all = figures.iter().flatten();
     let (Some(y0), Some(y1)) = (all.clone().map(|p| p.1).min(), all.map(|p| p.1).max()) else { return Vec::new() };
     let ceil_div = |a: i64, b: i64| -((-a).div_euclid(b));
@@ -598,24 +697,24 @@ pub fn fill(figures: &[Vec<P16>]) -> Vec<(i32, i32, i32)> {
                 if (lo.1 as i64) <= sy && sy < hi.1 as i64 {
                     let dy = (hi.1 - lo.1) as i64;
                     let num = lo.0 as i64 * dy + (hi.0 - lo.0) as i64 * (sy - lo.1 as i64);
-                    crossings.push((ceil_div(num, dy * 16) as i32, dir));
+                    crossings.push((ceil_div(num, dy * 16) as i32, if winding { dir } else { 1 }));
                 }
             }
         }
         crossings.sort_unstable();
-        let mut winding = 0;
+        let mut count = 0;
         let mut start = 0;
         for &(x, d) in &crossings {
-            let next = winding + d;
-            if winding == 0 && next != 0 {
+            let next = if winding { count + d } else { (count + d) & 1 };
+            if count == 0 && next != 0 {
                 start = x;
-            } else if winding != 0 && next == 0 && x > start {
+            } else if count != 0 && next == 0 && x > start {
                 match spans.last_mut() {
                     Some((ly, _, lx1)) if *ly == y && *lx1 >= start => *lx1 = (*lx1).max(x),
                     _ => spans.push((y, start, x)),
                 }
             }
-            winding = next;
+            count = next;
         }
     }
     spans

@@ -19,8 +19,10 @@
 //! A solid wide polyline or polygon is built as Windows builds it
 //! (#1032, [`fixed`]): its outline in sixteenths of a pixel round the
 //! pen's polygon, filled by the pixel-corner rule, as measured on
-//! Windows. Rectangles, ellipses, arcs and dashed wide pens keep the
-//! older geometry below, which is Wine's dib driver's
+//! Windows. So are curves, ellipses, round rectangles, arcs and
+//! StrokePath (#1102, [`widen_traces`] of the path `gdipath` makes of
+//! the call). Rectangles and dashed wide pens keep the older geometry
+//! below, which is Wine's dib driver's
 //! (dlls/win32u/dibdrv/objects.c: `wide_line_segment`, `add_cap`, `add_join`, `create_miter_region`,
 //! `dashed_wide_pen_lines`), whose results match Windows' in Wine's
 //! dlls/gdi32/tests/dib.c ("wide pen", "wide pen - flat caps, mitred",
@@ -360,8 +362,8 @@ pub fn stroke(target: &mut Target<'_>, pen: &PenDraw, points: &[(i32, i32)], clo
 }
 
 /// [`outline`] of a polyline or polygon: a solid wide pen's as Windows
-/// widens it (#1032), the rest as before. (Rectangle, ellipses and arcs
-/// keep [`outline`]: Windows' Rectangle is not its widened path.)
+/// widens it (#1032), the rest as before. (Rectangle keeps [`outline`]:
+/// Windows' Rectangle is not its widened path.)
 pub fn outline_widened(pen: &PenDraw, points: &[(i32, i32)], close: bool, cover: &mut Coverage) {
     if pen.null || points.len() < 2 {
         return;
@@ -385,6 +387,34 @@ pub fn stroke_fixed(target: &mut Target<'_>, pen: &PenDraw, points: &[fixed::P16
         return false;
     }
     paint(target, pen, &cover);
+    true
+}
+
+/// What a solid wide pen covers along a path's figures, their points in
+/// sixteenths of a pixel on the surface (#1102): the figures' outlines
+/// ([`fixed::outline_trace`]) filled together, which is what Windows
+/// draws for StrokePath and for a curve or a shape made of curves
+/// (measured, caps1102 "shape1102": all 380 drawings are FillPath of
+/// WidenPath). A figure without length is the old geometry's dot. False,
+/// covering nothing, for any other pen.
+pub fn widen_traces(pen: &PenDraw, traces: &[fixed::Trace], cover: &mut Coverage) -> bool {
+    if pen.null || !pen.region || pen.width <= 1 || !pen.dashes.is_empty() {
+        return false;
+    }
+    let wide = widen_pen(pen);
+    let mut figures = Vec::new();
+    for trace in traces {
+        match fixed::outline_trace(wide, trace) {
+            Some(outline) => figures.extend(outline),
+            None => {
+                let points: Vec<(i32, i32)> = trace.points.iter().map(|p| ((p.0 + 8).div_euclid(16), (p.1 + 8).div_euclid(16))).collect();
+                outline(pen, &points, trace.closed, cover);
+            }
+        }
+    }
+    for (y, x0, x1) in fixed::fill(&figures) {
+        cover.add_span(y, x0, x1);
+    }
     true
 }
 
@@ -423,6 +453,16 @@ fn widen_fixed(pen: &PenDraw, points: &[fixed::P16], close: bool, cover: &mut Co
     if !pen.region || pen.width <= 1 || !pen.dashes.is_empty() {
         return false;
     }
+    let Some(figures) = fixed::outline(widen_pen(pen), points, close && points.len() > 2) else { return false };
+    for (y, x0, x1) in fixed::fill(&figures) {
+        cover.add_span(y, x0, x1);
+    }
+    true
+}
+
+/// The pen as the 28.4 widener takes it: its device size and radii, its
+/// caps and joins.
+pub fn widen_pen(pen: &PenDraw) -> fixed::Pen {
     let cap = match pen.endcap {
         PS_ENDCAP_SQUARE => fixed::Cap::Square,
         PS_ENDCAP_FLAT => fixed::Cap::Flat,
@@ -434,12 +474,7 @@ fn widen_fixed(pen: &PenDraw, points: &[fixed::P16], close: bool, cover: &mut Co
         _ => fixed::Join::Round,
     };
     let (size, radius) = if pen.nib.0 > 1 || pen.nib.1 > 1 { (pen.nib, pen.radius) } else { ((pen.width, pen.width), (8 * pen.width, 8 * pen.width)) };
-    let fpen = fixed::Pen { size, radius, cap, join, miter: pen.miter };
-    let Some(figures) = fixed::outline(fpen, points, close && points.len() > 2) else { return false };
-    for (y, x0, x1) in fixed::fill(&figures) {
-        cover.add_span(y, x0, x1);
-    }
-    true
+    fixed::Pen { size, radius, cap, join, miter: pen.miter }
 }
 
 /// A one-pixel solid pen's polyline through points in sixteenths that

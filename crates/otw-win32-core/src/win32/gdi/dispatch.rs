@@ -1329,6 +1329,9 @@ pub fn dispatch(
                 last = logical.last().copied();
                 let device: Vec<(i32, i32)> = logical.iter().map(|p| dctx.pt(p.0, p.1)).collect();
                 if name.starts_with("PolyBezier") {
+                    if crate::win32::gdipath::draw_wide_beziers(target, dctx, &logical) {
+                        return;
+                    }
                     let mut flat = Vec::new();
                     let mut index = 0;
                     if let Some(first) = device.first() {
@@ -1400,14 +1403,22 @@ pub fn dispatch(
             ok(1)
         }
         "Ellipse" => {
+            let inset = crate::win32::gdipath::shape_inset(ctx, args[0]);
             with_dc(ctx, memory, args[0], |target, dctx| {
+                if crate::win32::gdipath::draw_wide_shape(target, dctx, name, &[a(1), a(2), a(3), a(4)], inset) {
+                    return;
+                }
                 let rect = dctx.rect(a(1), a(2), a(3), a(4));
                 draw_ellipse(target, dctx, rect);
             });
             ok(1)
         }
         "RoundRect" => {
+            let inset = crate::win32::gdipath::shape_inset(ctx, args[0]);
             with_dc(ctx, memory, args[0], |target, dctx| {
+                if crate::win32::gdipath::draw_wide_shape(target, dctx, name, &[a(1), a(2), a(3), a(4), a(5), a(6)], inset) {
+                    return;
+                }
                 let rect = dctx.rect(a(1), a(2), a(3), a(4));
                 // The corners' size in device units (lp_to_dp of the vector).
                 let (o, e) = (dctx.pt(0, 0), dctx.pt(a(5), a(6)));
@@ -1444,7 +1455,12 @@ pub fn dispatch(
                 direction.map(|d| std::mem::replace(&mut dc.attrs.arc_direction, d))
             };
             let saved = angle.and_then(|(_, sweep, _)| set_direction(Some(if sweep >= 0.0 { 1 } else { 2 })));
+            let inset = crate::win32::gdipath::shape_inset(ctx, args[0]);
             with_dc(ctx, memory, args[0], |target, dctx| {
+                // A solid wide pen draws the call's path, widened (#1102).
+                if angle.is_none() && crate::win32::gdipath::draw_wide_shape(target, dctx, name, &[a(1), a(2), a(3), a(4), a(5), a(6), a(7), a(8)], inset) {
+                    return;
+                }
                 let mut r = dctx.rect(rect[0], rect[1], rect[2], rect[3]);
                 // AngleArc's circle keeps its right and bottom edge, which
                 // a box's ellipse leaves out: x - r to x + r both painted,

@@ -518,22 +518,35 @@ fn a_wide_pen_draws_an_ellipse_along_the_trace_and_inside_frame_moves_it_in() {
     let ctx = ApiContext::default();
     let mut m = Sparse::new(4);
     let brush = gdi(&ctx, &mut m, "CreateSolidBrush", &[BLUE]);
-    for (style, top) in [(0, 9), (6, 10)] {
+    let red = gdi(&ctx, &mut m, "CreateSolidBrush", &[RED]);
+    let reds = |ctx: &ApiContext, m: &mut Sparse, dc: u32| -> Vec<(i32, i32)> { (0..30).flat_map(|y| (0..30).map(move |x| (x, y))).filter(|&(x, y)| px(ctx, m, dc, x, y) == RED).collect() };
+    for style in [0, 6] {
         let dc = canvas(&ctx, &mut m);
         let pen = gdi(&ctx, &mut m, "CreatePen", &[style, 3, RED]);
         gdi(&ctx, &mut m, "SelectObject", &[dc, pen]);
         gdi(&ctx, &mut m, "SelectObject", &[dc, brush]);
         gdi(&ctx, &mut m, "Ellipse", &[dc, 10, 10, 20, 20]);
-        // The top of the trace is row 10 (x 13 to 16), or with
-        // PS_INSIDEFRAME the trace of (11,11)-(19,19), row 11: a band
-        // three rows deep round it, rows 9 to 11 or 10 to 12.
-        for y in top..top + 3 {
-            assert_eq!(px(&ctx, &mut m, dc, 15, y), RED, "style {style} row {y}");
-        }
-        assert_eq!(px(&ctx, &mut m, dc, 15, top - 1), WHITE, "style {style}");
-        // Below the band, the brush.
-        assert_eq!(px(&ctx, &mut m, dc, 15, top + 3), BLUE, "style {style}");
+        let drawn = reds(&ctx, &mut m, dc);
+        // Inside the pen's ring, the brush.
         assert_eq!(px(&ctx, &mut m, dc, 15, 15), BLUE, "style {style}");
+        // The pen's pixels are those of its widened path, filled, as on
+        // Windows (#1102; `gdipath::shape_tests` has its pictures).
+        let other = canvas(&ctx, &mut m);
+        gdi(&ctx, &mut m, "SelectObject", &[other, pen]);
+        gdi(&ctx, &mut m, "SelectObject", &[other, red]);
+        gdi(&ctx, &mut m, "SetPolyFillMode", &[other, 2]);
+        gdi(&ctx, &mut m, "BeginPath", &[other]);
+        gdi(&ctx, &mut m, "Ellipse", &[other, 10, 10, 20, 20]);
+        gdi(&ctx, &mut m, "EndPath", &[other]);
+        assert_eq!(gdi(&ctx, &mut m, "WidenPath", &[other]), 1);
+        assert_eq!(gdi(&ctx, &mut m, "FillPath", &[other]), 1);
+        assert_eq!(drawn, reds(&ctx, &mut m, other), "style {style}");
+        // The path's top is row 10 and the band a row and a half either
+        // side of it; a PS_INSIDEFRAME pen's path is a row and a half in,
+        // and its band stays in the box.
+        let (left, top) = (drawn.iter().map(|p| p.0).min().unwrap(), drawn.iter().map(|p| p.1).min().unwrap());
+        let (right, bottom) = (drawn.iter().map(|p| p.0).max().unwrap(), drawn.iter().map(|p| p.1).max().unwrap());
+        assert_eq!((left, top, right, bottom), if style == 6 { (11, 11, 19, 19) } else { (9, 9, 20, 20) }, "style {style}");
     }
 }
 
@@ -549,9 +562,9 @@ fn a_wide_ellipse_is_painted_once_with_xor() {
     // R2_XORPEN: white on white is black, twice is white again.
     gdi(&ctx, &mut m, "SetROP2", &[dc, 7]);
     gdi(&ctx, &mut m, "Ellipse", &[dc, 10, 10, 30, 30]);
-    // The pen's band round the top of the trace (row 10) and its round
-    // joins are one region: black, never white again where they overlap.
-    for y in 8..12 {
+    // The pen's band round the top of the path (row 10) is one region:
+    // black, never white again where its outline's figures overlap.
+    for y in 9..12 {
         assert_eq!(px(&ctx, &mut m, dc, 20, y), BLACK, "row {y}");
     }
     // The brush (white, xored: black) fills inside it, not under it.

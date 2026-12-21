@@ -1,0 +1,48 @@
+mode1102 fresh set 1 mode 1
+  ellipse16 13 400,224 400,163 332,112 248,112 164,112 96,163 96,224 96,285 164,336 248,336 332,336 400,285 400,224
+  rectangle16 4 400,112 96,112 96,336 400,336
+  rectangle-null-pen 266: 6 7 25 21
+  rectangle-pen 66: 6 7 26 22
+  ellipse-pen 46: 6 7 26 22
+mode1102 advanced-back set 1 mode 1
+  ellipse16 13 400,224 400,163 332,112 248,112 164,112 96,163 96,224 96,285 164,336 248,336 332,336 400,285 400,224
+  rectangle16 4 400,112 96,112 96,336 400,336
+  rectangle-null-pen 266: 6 7 25 21
+  rectangle-pen 66: 6 7 26 22
+  ellipse-pen 46: 6 7 26 22
+mode1102 advanced-identity-back set 1 mode 1
+  ellipse16 13 400,224 400,163 332,112 248,112 164,112 96,163 96,224 96,285 164,336 248,336 332,336 400,285 400,224
+  rectangle16 4 400,112 96,112 96,336 400,336
+  rectangle-null-pen 266: 6 7 25 21
+  rectangle-pen 66: 6 7 26 22
+  ellipse-pen 46: 6 7 26 22
+mode1102 advanced-scaled-back set 1 mode 1
+  ellipse16 13 416,232 416,166 345,112 256,112 167,112 96,166 96,232 96,298 167,352 256,352 345,352 416,298 416,232
+  rectangle16 4 416,112 96,112 96,352 416,352
+  rectangle-null-pen 266: 6 7 25 21
+  rectangle-pen 66: 6 7 26 22
+  ellipse-pen 50: 6 7 27 23
+mode1102 scaled-back-maptext set 1 mode 1
+  ellipse16 13 416,232 416,166 345,112 256,112 167,112 96,166 96,232 96,298 167,352 256,352 345,352 416,298 416,232
+  rectangle16 4 416,112 96,112 96,352 416,352
+  rectangle-null-pen 266: 6 7 25 21
+  rectangle-pen 66: 6 7 26 22
+  ellipse-pen 50: 6 7 27 23
+mode1102 scaled-back-savedc set 1 mode 1
+  ellipse16 13 416,232 416,166 345,112 256,112 167,112 96,166 96,232 96,298 167,352 256,352 345,352 416,298 416,232
+  rectangle16 4 416,112 96,112 96,352 416,352
+  rectangle-null-pen 266: 6 7 25 21
+  rectangle-pen 66: 6 7 26 22
+  ellipse-pen 50: 6 7 27 23
+mode1102 modify-back set 1 mode 1
+  ellipse16 13 416,232 416,166 345,112 256,112 167,112 96,166 96,232 96,298 167,352 256,352 345,352 416,298 416,232
+  rectangle16 4 416,112 96,112 96,352 416,352
+  rectangle-null-pen 266: 6 7 25 21
+  rectangle-pen 66: 6 7 26 22
+  ellipse-pen 50: 6 7 27 23
+mode1102 advanced set 1 mode 2
+  ellipse16 13 416,232 416,166 345,112 256,112 167,112 96,166 96,232 96,298 167,352 256,352 345,352 416,298 416,232
+  rectangle16 4 416,112 96,112 96,352 416,352
+  rectangle-null-pen 300: 6 7 26 22
+  rectangle-pen 70: 6 7 27 23
+  ellipse-pen 50: 6 7 27 23
