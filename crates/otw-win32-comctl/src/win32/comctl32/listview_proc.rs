@@ -427,7 +427,12 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
             note_view(ctx, hwnd);
             let font = ListFont::of(ctx, hwnd);
             let view = if wparam != 0 { LVS_SMALLICON } else { LVS_ICON };
-            let cell = IconLayout::of(ctx, hwnd, view, &font, &[icon_widest(ctx, hwnd, view, &font)]).cell;
+            // (A version 6 list in large icons answers a small spacing
+            // of its own, #1187.)
+            let cell = match small_spacing_in_icons(ctx, hwnd).filter(|_| wparam != 0) {
+                Some(cell) => cell,
+                None => IconLayout::of(ctx, hwnd, view, &font, &[icon_widest(ctx, hwnd, view, &font)]).cell,
+            };
             icon_spacing_answer(ctx, hwnd, view, cell)
         }
         // LVM_SETICONSPACING(0, MAKELONG(cx, cy)): the large icons'
@@ -624,8 +629,8 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
             // (And their state images' size is kept for the large icons'
             // spacing, #1125.)
             if old & LVS_EX_CHECKBOXES == 0 && with_list(ctx, hwnd, |list| list.ex_style & LVS_EX_CHECKBOXES != 0) {
-                measure_small_rows(ctx, hwnd);
                 note_check_boxes(ctx, hwnd);
+                measure_small_rows(ctx, hwnd);
             }
             // LVS_EX_HEADERDRAGDROP is the header's HDS_DRAGDROP (#605).
             let header = header_of(ctx, hwnd);
@@ -680,20 +685,24 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
         0x1003 => {
             note_view(ctx, hwnd);
             let old = with_list(ctx, hwnd, |list| list.images.get_mut(wparam as usize).map(|slot| core::mem::replace(slot, lparam)));
-            let height = list_image(ctx, lparam, -1).0.map_or(0, |i| i.1);
+            // (The list keeps the size of a list given: the small
+            // images' is their room, which a list taken away leaves,
+            // #1124; version 6 takes the large spacing from the three
+            // later, #1125, large images given set it without the state
+            // images.)
+            let was = with_list(ctx, hwnd, |list| list.image_rooms[1].1);
+            if wparam < 3 {
+                note_images(ctx, hwnd, wparam as usize, false);
+            }
             let measure = match wparam {
-                1 => lparam != 0 && with_list(ctx, hwnd, |list| core::mem::replace(&mut list.small_rows.1, height) != height),
+                1 => with_list(ctx, hwnd, |list| list.image_rooms[1].1) != was,
                 2 => old.is_some_and(|old| old != lparam),
                 _ => false,
             };
-            if measure {
-                measure_small_rows(ctx, hwnd);
-            }
-            // (Version 6 keeps the size of a list given, for the spacing
-            // it takes later, #1125; large images set it without the
-            // state images.)
-            if wparam < 3 {
-                note_images(ctx, hwnd, wparam as usize, false);
+            match (measure, wparam) {
+                (true, 1) => measure_small_rows_alone(ctx, hwnd),
+                (true, _) => measure_small_rows(ctx, hwnd),
+                _ => {}
             }
             if wparam == 0 && lparam != 0 && (view_of(ctx, hwnd) == LVS_ICON || !ctx.shared.borrow().uxtheme.themed) {
                 measure_icon_spacing(ctx, hwnd, false, false);
@@ -1204,6 +1213,11 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
             };
             if measure {
                 measure_small_rows(ctx, hwnd);
+            } else if msg == 0x001A && settings_measure_spacing(wparam, lparam) && with_list(ctx, hwnd, |list| list.own_font != 0) {
+                // (The non-client and icon metrics too measure what a
+                // version 6 list in large icons answers for the small
+                // spacing, #1187.)
+                measure_small_in_icons(ctx, hwnd);
             }
             user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam)
         }

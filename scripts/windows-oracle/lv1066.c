@@ -20,6 +20,9 @@
  * `lv1084b`: when the large icons' spacing follows the large images.
  * `lv1125` and `lv1125b` (#1125, both versions): what WM_SETTINGCHANGE
  * does to the large icons' spacing, and what it is then taken from.
+ * `lv1124` (#1124, both versions): the small images' room after the
+ * small list is taken away, and when version 6 measures the small
+ * spacing of a list in large icons.
  *
  *   cl /nologo /W3 lv1066.c user32.lib gdi32.lib comctl32.lib uxtheme.lib
  *   cl /nologo /W3 /DLV_V6 /Felv1066v6.exe lv1066.c user32.lib gdi32.lib comctl32.lib uxtheme.lib
@@ -884,6 +887,7 @@ static void lv1084b(void) {
  * SPI_SETICONMETRICS, Th SPI_ICONHORIZONTALSPACING, Ts
  * SPI_ICONVERTICALSPACING, Tc "ImmersiveColorSet"). */
 static ICONMETRICSW metrics1125;
+static int parts1124;
 
 static void system1125(const char *what) {
     ICONMETRICSW im;
@@ -975,6 +979,13 @@ static void step1125(HWND lv, const char *step, HIMAGELIST *by_size) {
     RECT b;
     rect_of(lv, 0, LVIR_BOUNDS, &b);
     printf(" bounds %ld %ld %ld %ld", b.left, b.top, b.right, b.bottom);
+    /* (lv1124 only, so that the earlier rounds' lines stay as kept.) */
+    if (parts1124) {
+        rect_of(lv, 0, LVIR_ICON, &b);
+        printf(" icon %ld %ld %ld %ld", b.left, b.top, b.right, b.bottom);
+        rect_of(lv, 0, LVIR_LABEL, &b);
+        printf(" label %ld %ld %ld %ld", b.left, b.top, b.right, b.bottom);
+    }
     if (view == LVS_ICON || view == LVS_SMALLICON) {
         SCROLLINFO si = {sizeof si, SIF_ALL};
         SendMessageW(lv, WM_VSCROLL, SB_TOP, 0);
@@ -1073,6 +1084,22 @@ static const char *const runs1125b[] = {
     "Vicon L32 X16 T", "Vicon L16 C1 Vsmall Vicon", "Vsmall S16 X32 Vlist Vsmall", "Vicon X16 Vsmall S32 Vicon", "Vicon L32 X48", "Vicon X48 L32", "Vicon L16 X32 P R", "Vsmall S16 X32 P R",
 };
 
+/* lv1124 (#1124, and #1187's first point): the small images' room after
+ * the small list is taken away (LVM_SETIMAGELIST of none), in each view
+ * and over changes of view, fonts and the theme; and when version 6
+ * measures LVM_GETITEMSPACING(TRUE) of a list in large icons. lv1125's
+ * steps and lines, with item 0's LVIR_ICON and LVIR_LABEL after the
+ * bounds. */
+static const char *const runs1124[] = {
+    "Vsmall S16 S0 S16", "Vsmall S32 S0 T", "Vsmall S32 S0 S16 S0", "Vsmall S16 S0 Vlist Vsmall", "Vsmall S16 S0 Vicon Vsmall", "Vsmall S16 S0 Mlist Msmall",
+    "Vsmall S16 S0 F", "Vsmall S16 S0 Fa", "Vsmall S16 S0 Ti", "Vsmall S16 S0 E", "Vsmall E S16 S0 E0", "Vsmall S16 S0 C1", "Vsmall S16 S0 X16", "Vsmall S16 S0 H", "Vsmall S16 S0 P R",
+    "Vlist S16 S0 T", "Vlist S16 S0 Vsmall", "Vlist S32 S0", "Vlist S16 S0 F", "Vreport S16 S0 T", "Vreport S16 S0 Vsmall", "Vreport S32 S0 F", "Vsmall S16 Vlist S0", "Vsmall S16 Vlist S0 Vsmall", "Vsmall S16 Vreport S0 Vsmall",
+    "Vicon S16 S0 Vsmall", "Vicon S16 Vsmall", "Vicon S16 S0 T", "Vicon S32 T", "Vicon S32 F", "Vicon S32 L16 F", "Vicon S16 Vsmall Vicon S0", "Vicon S16 Vsmall Vicon S32 F", "Vsmall S16 Vicon S0 Vsmall", "Vsmall S16 Vicon S0 T F Vlist",
+    "Vicon L32 F", "Vicon F L32 T", "Vicon F L32 Ti", "Vicon F L32 Tn", "Vicon F L32 Tx", "Vicon L32 F0", "Vicon L32 H", "Vicon L32 Y", "Vicon L32 E", "Vicon L32 E H", "Vicon L32 P", "Vicon L32 R",
+    "Vicon L32 C1 C0", "Vicon L32 C0", "Vicon X32 X0", "Vicon L32 X16 X0", "Vicon L32 S16", "Vicon L32 L16", "Vicon L32 L0 F", "Vicon L16 L32 F", "Vicon L32 Mreport Micon", "Vicon L32 Vicon", "Vicon L32 Micon",
+    "Vsmall S16 Vicon L32 F", "Vsmall S16 L32 Vicon", "Vsmall S32 L16 Vicon T", "Vsmall X16 Vicon", "Vsmall C1 Vicon", "Vsmall S16 Vicon Fa Vsmall",
+};
+
 int main(int argc, char **argv) {
     setvbuf(stdout, 0, _IONBF, 0);
     CreateThread(0, 0, watchdog, 0, 0, 0);
@@ -1117,6 +1144,13 @@ int main(int argc, char **argv) {
     }
     if (argc > 1 && !strcmp(argv[1], "lv1125")) {
         lv1125(runs1125, (int)(sizeof runs1125 / sizeof runs1125[0]), "Vsmall E S16 S0 L16 X16 X0 Vlist Vsmall Mreport Msmall C1 C0");
+        DestroyWindow(top);
+        printf("done\n");
+        return 0;
+    }
+    if (argc > 1 && !strcmp(argv[1], "lv1124")) {
+        parts1124 = 1;
+        lv1125(runs1124, (int)(sizeof runs1124 / sizeof runs1124[0]), 0);
         DestroyWindow(top);
         printf("done\n");
         return 0;

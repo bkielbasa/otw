@@ -3,6 +3,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
+use super::list_icons::lv_rect;
 use super::list_scroll::list_bar;
 use super::*;
 
@@ -64,6 +65,48 @@ impl Bench<'_> {
         let wheel = list_bar(self.ctx, lv, 1).2;
         listview_proc(self.ctx, program, lv, 0x0115, 6, 0);
         (page, [a, b, c, wheel])
+    }
+
+    /// One of lv1066.c's `step1125` steps: image lists (L large, S
+    /// small, X state, of the size named, 0 for none), views (V by the
+    /// style, M by LVM_SETVIEW), fonts (F Segoe UI 9, Fa Arial -20, F0
+    /// none), check boxes (C1, C0), the Explorer theme (E, E0), a
+    /// spacing set (P 60 x 40, R -1), WM_THEMECHANGED (H),
+    /// WM_SYSCOLORCHANGE (Y) and WM_SETTINGCHANGE (T and its kinds).
+    fn step(&self, program: &mut Program, lv: u32, step: &str, (segoe, arial): (u32, u32)) {
+        let ctx = self.ctx;
+        let mut send = |msg: u32, wparam: u32, lparam: u32| {
+            listview_proc(ctx, program, lv, msg, wparam, lparam);
+        };
+        match step.split_at(1) {
+            ("L", size) => send(0x1003, 0, self.images(size.parse().unwrap())),
+            ("S", size) => send(0x1003, 1, self.images(size.parse().unwrap())),
+            ("X", size) => send(0x1003, 2, self.images(size.parse().unwrap())),
+            ("F", "") => send(user::WM_SETFONT, segoe, 1),
+            ("F", "a") => send(user::WM_SETFONT, arial, 1),
+            ("F", "0") => send(user::WM_SETFONT, 0, 1),
+            ("C", on) => send(0x1036, 4, if on == "1" { 4 } else { 0 }),
+            ("E", "") => self.explorer(program, lv),
+            ("E", "0") => assert_eq!(crate::win32::uxtheme::set_window_theme(ctx, program, lv, None, None), 0),
+            ("P", _) => send(0x1035, 0, at(60, 40)),
+            ("R", _) => send(0x1035, 0, u32::MAX),
+            ("H", _) => send(0x031A, 0, 0),
+            ("Y", _) => send(0x0015, 0, 0),
+            ("T", "") => send(0x001A, 0, 0),
+            ("T", "i") => send(0x001A, 0x22, 0),
+            ("T", "w") => send(0x001A, 0x14, 0),
+            ("T", "n") => send(0x001A, 0x2A, 0),
+            ("T", "x") => send(0x001A, 0x2E, 0),
+            ("T", "h") => send(0x001A, 0x0D, 0),
+            ("T", "s") => send(0x001A, 0x18, 0),
+            // (A named setting: only that there is a name counts.)
+            ("T", "c") => send(0x001A, 0, 0x1000),
+            ("V", view) => self.style(program, lv, view_named(view)),
+            // (Version 5 has no LVM_SETVIEW: Windows' list stays.)
+            ("M", view) if self.v6 => send(0x108E, view_named(view), 0),
+            ("M", _) => {}
+            other => panic!("{other:?}"),
+        }
     }
 
     /// A line of the probe's against the list: the large spacing, the
@@ -277,38 +320,7 @@ fn wm_settingchange_takes_the_large_spacing_from_the_sizes_the_list_keeps_as_on_
                 continue;
             }
             let was = bench.large(program, lv);
-            let mut send = |msg: u32, wparam: u32, lparam: u32| {
-                listview_proc(&ctx, program, lv, msg, wparam, lparam);
-            };
-            match step.split_at(1) {
-                ("L", size) => send(0x1003, 0, bench.images(size.parse().unwrap())),
-                ("S", size) => send(0x1003, 1, bench.images(size.parse().unwrap())),
-                ("X", size) => send(0x1003, 2, bench.images(size.parse().unwrap())),
-                ("F", "") => send(user::WM_SETFONT, segoe, 1),
-                ("F", "a") => send(user::WM_SETFONT, arial, 1),
-                ("F", "0") => send(user::WM_SETFONT, 0, 1),
-                ("C", on) => send(0x1036, 4, if on == "1" { 4 } else { 0 }),
-                ("E", "") => bench.explorer(program, lv),
-                ("E", "0") => assert_eq!(crate::win32::uxtheme::set_window_theme(&ctx, program, lv, None, None), 0),
-                ("P", _) => send(0x1035, 0, at(60, 40)),
-                ("R", _) => send(0x1035, 0, u32::MAX),
-                ("H", _) => send(0x031A, 0, 0),
-                ("Y", _) => send(0x0015, 0, 0),
-                ("T", "") => send(0x001A, 0, 0),
-                ("T", "i") => send(0x001A, 0x22, 0),
-                ("T", "w") => send(0x001A, 0x14, 0),
-                ("T", "n") => send(0x001A, 0x2A, 0),
-                ("T", "x") => send(0x001A, 0x2E, 0),
-                ("T", "h") => send(0x001A, 0x0D, 0),
-                ("T", "s") => send(0x001A, 0x18, 0),
-                // (A named setting: only that there is a name counts.)
-                ("T", "c") => send(0x001A, 0, 0x1000),
-                ("V", view) => bench.style(program, lv, view_named(view)),
-                // (Version 5 has no LVM_SETVIEW: Windows' list stays.)
-                ("M", view) if v6 => send(0x108E, view_named(view), 0),
-                ("M", _) => {}
-                other => panic!("{other:?}"),
-            }
+            bench.step(program, lv, step, (segoe, arial));
             let n = numbers(rest);
             steps += 1;
             if step == "R" && (n[0], n[1]) == (43, 43) {
@@ -358,5 +370,155 @@ fn check_boxes_make_the_large_spacing_higher_at_wm_settingchange_in_version_6() 
     // Which settings: the fonts and metrics, and nothing named.
     for (wparam, lparam, takes) in [(0, 0, true), (0x22, 0, true), (0x2A, 0, true), (0x2E, 0, true), (0x14, 0, false), (0x0D, 0, false), (0x18, 0, false), (0, 0x1000, false)] {
         assert_eq!(settings_measure_spacing(wparam, lparam), takes, "{wparam:#x}");
+    }
+}
+
+/// #1124: the small images' room stays when their list is taken away
+/// (`small_room`): LVM_GETITEMSPACING(TRUE) stays 112 wide and item
+/// 0's icon rectangle 16 wide (20 with the Explorer theme) in the
+/// small icon, list and report views, in both versions; version 6
+/// looks at the lists again at a change of view, version 5 never. And
+/// #1187's first point: a version 6 list in large icons answers a
+/// small spacing of its own (`measure_small_in_icons`), 96 x 16 as
+/// made whatever its small images. Replayed from Windows Server 2025
+/// (`scripts/windows-oracle/lv1066.c` rounds lv1125, lv1125b and
+/// lv1124, runs 50810622124 and 50814177245, kept as
+/// `testdata/lv1125*-windows.txt` and `lv1124*-windows.txt`; Server
+/// 2022 the same): every run of steps but those that change the
+/// system's icon metrics (G) and those with state images or check
+/// boxes (X, C: their room in the small spacing is not OTW's yet,
+/// #1205). Compared after each step: LVM_GETITEMSPACING(TRUE) in small
+/// icons (in version 5 until the view changes: the column it measures
+/// then is its labels', a pixel wider there than OTW's) and, in
+/// version 6, in large icons (the width only when the list was made
+/// in them or came from small icons); the height only where the
+/// font's cell is Windows' (Arial -20: 23 there, 22 here); and in
+/// lv1124's lines the width of item 0's icon rectangle in the small
+/// icon, list and report views.
+#[test]
+fn the_small_images_room_stays_when_their_list_is_taken_away_as_on_windows() {
+    let mut counts = Vec::new();
+    for (oracle, v6, parts) in [
+        (include_str!("../../testdata/lv1125-windows.txt"), false, false),
+        (include_str!("../../testdata/lv1125v6-windows.txt"), true, false),
+        (include_str!("../../testdata/lv1124-windows.txt"), false, true),
+        (include_str!("../../testdata/lv1124v6-windows.txt"), true, true),
+    ] {
+        let (ctx, mut program, _) = program_list(4, 0);
+        let program = &mut program;
+        ctx.shared.borrow_mut().uxtheme.themed = v6;
+        let bench = Bench { ctx: &ctx, v6 };
+        let fonts = (font_handle(&ctx, "Segoe UI", -12), font_handle(&ctx, "Arial", -20));
+        let (mut lv, mut skip, mut name) = (0, false, "");
+        // Whether the view has changed in this run, and whether the
+        // width a list in large icons answers is one OTW has.
+        let (mut moved, mut carried) = (false, true);
+        let (mut spacings, mut widths, mut heights, mut icons, mut kept) = (0, 0, 0, 0, 0);
+        for line in oracle.lines() {
+            if let Some(run) = line.strip_prefix("lv1125: ") {
+                skip = run.split(' ').any(|step| step.starts_with(['G', 'X', 'C']));
+                name = run;
+                if !skip {
+                    lv = bench.make(program, view_named(&run.split(' ').next().unwrap()[1..]), false, (150, 120));
+                    bench.fill(program, lv);
+                    (moved, carried) = (false, true);
+                }
+                continue;
+            }
+            let Some((step, rest)) = line.strip_prefix("  ").and_then(|l| l.split_once(": ")) else { continue };
+            if skip || step.starts_with("system") {
+                continue;
+            }
+            let was = view_of(&ctx, lv);
+            bench.step(program, lv, step, fonts);
+            let view = view_of(&ctx, lv);
+            if view != was {
+                moved = true;
+                carried = was == LVS_SMALLICON;
+            }
+            let n = numbers(rest);
+            let small = listview_proc(&ctx, program, lv, 0x1033, 1, 0);
+            let ours = ((small & 0xFFFF) as i32, (small >> 16) as i32);
+            let same_font = ListFont::of(&ctx, lv).text_height() == n[4];
+            // (After large icons in another font version 6's small
+            // icons are 160 apart: not understood.)
+            let odd = name == "Vsmall S16 Vicon Fa Vsmall" && step == "Vsmall";
+            let width = match view {
+                LVS_SMALLICON => (v6 || !moved) && !odd,
+                LVS_ICON => v6 && carried,
+                _ => false,
+            };
+            if width {
+                assert_eq!(ours.0, n[2], "version 6 {v6}, {name}: {line}");
+                widths += 1;
+                kept += usize::from(step == "S0" && n[2] > 96);
+            }
+            if matches!(view, LVS_SMALLICON | LVS_ICON) && (v6 || view == LVS_SMALLICON) && same_font {
+                assert_eq!(ours.1, n[3], "version 6 {v6}, {name}: {line}");
+                heights += 1;
+            }
+            spacings += 1;
+            if let (true, Some(at)) = (parts && view != LVS_ICON, rest.find(" icon ")) {
+                let want = numbers(&rest[at..rest.find(" label ").unwrap()]);
+                // (Negative tops scrolled away: the width is of the
+                // first and third numbers, which are not.)
+                let rect = lv_rect(&ctx, program, lv, 0, LVIR_ICON);
+                assert_eq!(rect.2 - rect.0, want[2] - want[0], "version 6 {v6}, {name}: {line}");
+                icons += 1;
+            }
+        }
+        counts.push((spacings, widths, heights, icons, kept));
+    }
+    // (Steps, widths, heights and icon rectangles compared, and the
+    // steps that took a small list away and left its room.)
+    assert_eq!(counts, [(331, 218, 225, 0, 5), (331, 307, 298, 0, 5), (227, 73, 84, 119, 14), (227, 189, 189, 120, 17)]);
+}
+
+/// #1124 itself: small images of 16 given to a small icon list and
+/// taken away again leave a small spacing 112 wide and an icon
+/// rectangle 16 wide, in both versions (Windows: "Vsmall S16 S0"); a
+/// change of view makes version 6 forget them ("Vsmall S16 S0 Vlist
+/// Vsmall" 96 x 19), not version 5 (112 x 17). And #1187's first point:
+/// a version 6 list made in large icons answers 96 x 16 for the small
+/// spacing whatever small images it has ("Vicon S16"), where version 5
+/// answers 112 x 17.
+#[test]
+fn small_images_taken_away_leave_their_room_until_version_6_changes_view() {
+    for v6 in [true, false] {
+        let (ctx, mut program, _) = program_list(4, 0);
+        let program = &mut program;
+        ctx.shared.borrow_mut().uxtheme.themed = v6;
+        let bench = Bench { ctx: &ctx, v6 };
+        let small = |program: &mut Program, lv: u32| {
+            let spacing = listview_proc(&ctx, program, lv, 0x1033, 1, 0);
+            ((spacing & 0xFFFF) as i32, (spacing >> 16) as i32)
+        };
+        let icon = |program: &mut Program, lv: u32| {
+            let rect = lv_rect(&ctx, program, lv, 0, LVIR_ICON);
+            rect.2 - rect.0
+        };
+        let row = if v6 { 19 } else { 17 };
+        let lv = bench.make(program, LVS_SMALLICON, false, (150, 120));
+        bench.fill(program, lv);
+        assert_eq!((small(program, lv).0, icon(program, lv)), (96, 0), "version 6 {v6}");
+        listview_proc(&ctx, program, lv, 0x1003, 1, bench.images(16));
+        assert_eq!((small(program, lv), icon(program, lv)), ((112, row), 16), "version 6 {v6}");
+        assert_eq!(listview_proc(&ctx, program, lv, 0x1003, 1, 0), bench.images(16));
+        assert_eq!(listview_proc(&ctx, program, lv, 0x1002, 1, 0), 0, "LVM_GETIMAGELIST: the list is gone");
+        assert_eq!((small(program, lv), icon(program, lv)), ((112, row), 16), "version 6 {v6}: the room stays");
+        bench.style(program, lv, LVS_LIST);
+        assert_eq!(icon(program, lv), if v6 { 0 } else { 16 }, "version 6 {v6}: in list view");
+        bench.style(program, lv, LVS_SMALLICON);
+        assert_eq!((small(program, lv), icon(program, lv)), if v6 { ((96, 19), 0) } else { ((112, 17), 16) }, "version 6 {v6}: after a change of view");
+        // Large icons.
+        let lv = bench.make(program, LVS_ICON, false, (150, 120));
+        bench.fill(program, lv);
+        assert_eq!(small(program, lv), (96, 16), "version 6 {v6}");
+        listview_proc(&ctx, program, lv, 0x1003, 1, bench.images(16));
+        assert_eq!(small(program, lv), if v6 { (96, 16) } else { (112, 17) }, "version 6 {v6}: small images in large icons");
+        listview_proc(&ctx, program, lv, 0x1003, 0, bench.images(32));
+        assert_eq!(small(program, lv), if v6 { (96, 16) } else { (112, 17) }, "version 6 {v6}: large images given");
+        listview_proc(&ctx, program, lv, user::WM_SETFONT, 0, 1);
+        assert_eq!(small(program, lv), if v6 { (96, 33) } else { (112, 17) }, "version 6 {v6}: WM_SETFONT measures");
     }
 }

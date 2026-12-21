@@ -691,7 +691,7 @@ fn small_icon_rows_are_measured_again_where_windows_measures_them() {
     let mut checked = 0;
     let mut compare = |ctx: &ApiContext, program: &mut Program, lv: u32, line: &str, cell: i32, explorer: bool| {
         let (pitch, bounds) = windows(line);
-        let image = with_list(ctx, lv, |list| list.small_rows.1);
+        let image = with_list(ctx, lv, |list| list.image_rooms[1].1);
         assert_eq!(pitch - bounds, i32::from(explorer), "{line}: Windows' bounds by the theme now");
         let measured: Vec<bool> = [false, true].into_iter().filter(|&m| small_icon_rows_now(cell, image, m, explorer) == (bounds, pitch)).collect();
         assert!(!measured.is_empty(), "{line}: Windows' rows by the rule");
@@ -882,9 +882,9 @@ fn a_list_with_no_font_set_has_the_icon_title_font_of_its_own() {
     let lv = sized_list(&ctx, &mut program, LVS_SMALLICON | 0x40, 300, 200);
     for (font, measured) in [(0, true), (font_handle(&ctx, "Segoe UI", -12), false), (0, true)] {
         send(&ctx, &mut program, lv, user::WM_SETFONT, font, 1);
-        with_list(&ctx, lv, |list| list.small_rows.0 = true);
+        with_list(&ctx, lv, |list| list.small_rows = true);
         send(&ctx, &mut program, lv, 0x001A, 0x22, 0);
-        assert_eq!(with_list(&ctx, lv, |list| list.small_rows.0), !measured, "font {font:#x}");
+        assert_eq!(with_list(&ctx, lv, |list| list.small_rows), !measured, "font {font:#x}");
     }
 }
 

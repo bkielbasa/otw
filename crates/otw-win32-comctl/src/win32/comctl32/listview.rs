@@ -433,9 +433,8 @@ pub struct ListView {
     pub(super) boxes: Option<(u32, Vec<LabelBox>)>,
     /// Version 6's small icons' rows as last measured (#1087;
     /// `measure_small_rows`): whether the list had the Explorer theme
-    /// then, and the small images' height (0 for none; a list taken away
-    /// leaves it).
-    pub(super) small_rows: (bool, i32),
+    /// then.
+    pub(super) small_rows: bool,
     /// What the large icons' spacing was last taken from (#1084, #1125;
     /// `measure_icon_spacing`): the size it is `ICON_SPACING` more than,
     /// None for none. Not the large image list's as it is now: one taken
@@ -448,6 +447,11 @@ pub struct ListView {
     /// a list's when it is given, left when it is taken away, the lists'
     /// as they are (0 for none) at a change of view.
     pub(super) image_rooms: [(i32, i32); 3],
+    /// What LVM_GETITEMSPACING(TRUE) answers while a version 6 list is
+    /// in large icons (#1187; `measure_small_in_icons`): the width from
+    /// the view it came from and the height as last measured there.
+    /// None: as made, `LIST_COLUMN` and the font's cell and 1.
+    pub(super) small_in_icons: Option<(i32, i32)>,
     /// The font the list made for itself, the icon title font, while no
     /// other is set (#1123; `own_font`); 0 once a program's font is.
     pub(super) own_font: u32,
