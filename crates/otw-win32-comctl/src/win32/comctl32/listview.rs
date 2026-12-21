@@ -404,6 +404,15 @@ pub struct ListView {
     /// window's room and the view) and each bar's way then (`IconBar`).
     /// Taken again only when those change, not when the view scrolls.
     pub(super) view_rect: Option<((i32, i32, i32, i32), (Option<(i32, i32, i32, i32)>, (i32, i32), u32), [IconBar; 2])>,
+    /// Large and small icons' items' extent when the view rectangle was
+    /// last taken (#1085: what version 5's LVM_GETVIEWRECT answers,
+    /// scrolled; LVA_SNAPTOGRID leaves it).
+    pub(super) view_extent: Option<(i32, i32, i32, i32)>,
+    /// A version 6 list view's view rectangle's size (#1085: its columns
+    /// and the rows of one, as they were when its items were last
+    /// counted or its images or font set, a change of the window's size
+    /// leaving it) and that count.
+    pub(super) list_view: Option<((i32, i32), usize)>,
     /// LVA_SNAPTOGRID moved the items since the bars last followed
     /// them: the view rectangle stays as it was (#989).
     pub(super) snapped: bool,

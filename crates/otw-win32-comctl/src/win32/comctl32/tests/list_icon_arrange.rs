@@ -6,8 +6,9 @@ use crate::platform::prelude::*;
 use super::*;
 
 /// A list view's state as lv977.c and lv989.c print it, but for its
-/// style, GetScrollInfo's answer and LVM_GETVIEWRECT (#989): its
-/// client area, each bar's range, page and position, and its origin.
+/// style and GetScrollInfo's answer (#989): its client area, each
+/// bar's range, page and position, its origin and LVM_GETVIEWRECT
+/// (#1085).
 fn lv_state(ctx: &ApiContext, program: &mut Program, list: u32) -> String {
     let (width, height) = client_size(ctx, list);
     let bar = |index: usize| {
@@ -16,17 +17,28 @@ fn lv_state(ctx: &ApiContext, program: &mut Program, list: u32) -> String {
     };
     let (h, v) = (bar(0), bar(1));
     let (x, y) = lv_origin(ctx, program, list);
-    format!("[client {width} x {height}; H {h}; V {v}; origin {x},{y}]")
+    let (got, view) = lv_view(ctx, program, list);
+    format!("[client {width} x {height}; H {h}; V {v}; origin {x},{y}; view {got}: {} {} {} {}]", view.0, view.1, view.2, view.3)
 }
 
-/// An oracle's state line as `lv_state` prints it: without the style,
-/// GetScrollInfo's answers and the view rectangle.
+/// LVM_GETVIEWRECT's answer and its rectangle (7777 where the list
+/// writes nothing).
+pub(super) fn lv_view(ctx: &ApiContext, program: &mut Program, list: u32) -> (u32, (i32, i32, i32, i32)) {
+    for offset in [0, 4, 8, 12] {
+        program.write_u32(0x7_0200 + offset, 7777).unwrap();
+    }
+    let got = listview_proc(ctx, program, list, 0x1022, 0, 0x7_0200);
+    let mut at = |offset: u32| program.read_u32(0x7_0200 + offset).unwrap() as i32;
+    (got, (at(0), at(4), at(8), at(12)))
+}
+
+/// An oracle's state line as `lv_state` prints it: without the style
+/// and GetScrollInfo's answers.
 fn oracle_state(line: &str) -> String {
     let Some(start) = line.find(" [style ") else { return line.to_string() };
     let inner = &line[start + 2..line.rfind(']').unwrap()];
     let parts: Vec<String> = inner
         .split("; ")
-        .filter(|part| !part.starts_with("view "))
         .map(|part| match part.strip_prefix("style ") {
             Some(rest) => rest[rest.find(' ').unwrap() + 1..].to_string(),
             None if part.starts_with("H ") || part.starts_with("V ") => format!("{}{}", &part[..2], &part[part.find(": ").unwrap() + 2..]),
@@ -40,7 +52,7 @@ fn oracle_state(line: &str) -> String {
 /// test's font is not it ("item 3" 28 wide, Windows' 33), and where
 /// the items reach moves the origin. Each label one line, its text
 /// and 4 wide; the bars follow.
-fn windows_labels(ctx: &ApiContext, program: &mut Program, list: u32, widths: &[i32]) {
+pub(super) fn windows_labels(ctx: &ApiContext, program: &mut Program, list: u32, widths: &[i32]) {
     let font = ListFont::of(ctx, list);
     with_list(ctx, list, |kept| {
         kept.widths = Some((font.handle, widths.to_vec()));
@@ -50,7 +62,7 @@ fn windows_labels(ctx: &ApiContext, program: &mut Program, list: u32, widths: &[
 }
 
 /// LVM_SETITEMPOSITION32.
-fn set_position32(ctx: &ApiContext, program: &mut Program, list: u32, index: u32, (x, y): (i32, i32)) {
+pub(super) fn set_position32(ctx: &ApiContext, program: &mut Program, list: u32, index: u32, (x, y): (i32, i32)) {
     program.write_u32(0x7_0100, x as u32).unwrap();
     program.write_u32(0x7_0104, y as u32).unwrap();
     assert_eq!(listview_proc(ctx, program, list, 0x1031, index, 0x7_0100), 1);
@@ -509,11 +521,13 @@ fn a_moved_item_keeps_its_point_and_is_arranged_by_it() {
     for line in states {
         assert!(ORACLE.lines().any(|oracle| oracle_state(oracle) == line), "{line}");
     }
-    assert_eq!(format!("  0 at 90,60 and 5 at 0,0: {}", lv_state(&ctx, &mut program, list)), states[0]);
+    // (lv977.c printed no view rectangle.)
+    let state = |ctx: &ApiContext, program: &mut Program| lv_state(ctx, program, list).split_once("; view ").map(|(state, _)| format!("{state}]")).unwrap();
+    assert_eq!(format!("  0 at 90,60 and 5 at 0,0: {}", state(&ctx, &mut program)), states[0]);
     listview_proc(&ctx, &mut program, list, 0x1016, 0, 0);
     let after: [(i32, i32); 6] = core::array::from_fn(|index| lv_position(&ctx, &mut program, list, index as u32).1);
     assert_eq!(after, [(107, 45), (64, 2), (107, 2), (21, 45), (64, 45), (21, 2)]);
-    assert_eq!(format!("  after LVM_ARRANGE: {}", lv_state(&ctx, &mut program, list)), states[1]);
+    assert_eq!(format!("  after LVM_ARRANGE: {}", state(&ctx, &mut program)), states[1]);
 }
 
 /// #927 (Windows Server 2022 and 2025, windows-oracle runs

@@ -262,7 +262,7 @@ fn icons_added_take_their_places_when_asked_where_they_are() {
         assert!(ORACLE.contains(line), "{line}");
     }
     let (ctx, mut program, _) = program_list(4, 0);
-    for asked in [None, Some(0x100E), Some(0x1004), Some(0x1029)] {
+    for asked in [None, Some(0x100E), Some(0x1004), Some(0x1029), Some(0x1022)] {
         let list = sized_list(&ctx, &mut program, LVS_ICON, 190, 100);
         for index in 0..12 {
             insert_item(&ctx, &mut program, list, Some(&format!("item {index}")), index, 0, 0);

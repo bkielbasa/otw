@@ -44,6 +44,9 @@ pub(super) fn sync_list_scroll(ctx: &ApiContext, memory: &mut dyn GuestMemory, h
     };
     note_view(ctx, hwnd);
     let view = view_of(ctx, hwnd);
+    if view != LVS_LIST {
+        with_list(ctx, hwnd, |list| list.list_view = None);
+    }
     let bar = user::SCROLL_SIZE;
     let scrolls = style & LVS_NOSCROLL == 0;
     let total = with_list(ctx, hwnd, |list| list.items.len());
@@ -82,6 +85,14 @@ pub(super) fn sync_list_scroll(ctx: &ApiContext, memory: &mut dyn GuestMemory, h
         let widest = [icon_widest(ctx, hwnd, view, &font)];
         let layout = IconLayout::of(ctx, hwnd, view, &font, &widest);
         let columns = layout.columns(total);
+        // (Version 6's view rectangle, taken when the items' count
+        // changes, #1085.)
+        let fresh = (columns * layout.cell.0, layout.per_line * layout.cell.1);
+        with_list(ctx, hwnd, |list| {
+            if list.list_view.map_or(true, |kept| kept.1 != total) {
+                list.list_view = Some((fresh, total));
+            }
+        });
         let page = (width / layout.cell.0.max(1)).max(0);
         user::show_scroll_bar(ctx, memory, hwnd, 1, false);
         user::show_scroll_bar(ctx, memory, hwnd, 0, scrolls && columns > page.max(1));
@@ -205,6 +216,9 @@ pub(super) fn sync_list_scroll(ctx: &ApiContext, memory: &mut dyn GuestMemory, h
                 }
             }
             list.view_rect = Some((rect, key, ways));
+            if derive {
+                list.view_extent = extent;
+            }
             (list.bars_shown, list.bars_set)
         });
         let hidden = |index: usize| match (shown[index], set[index]) {

@@ -1,0 +1,658 @@
+lv1066: comctl32 version 6
+lv1085 icons
+ LVS_ICON, 190 x 150, 6 items
+  large 75 x 75 small 96 x 16 widths 33 33 33 33 33 33
+  made: style 50200040 client 169 x 146; H 1: 0..100 page 0 pos 0; V 1: 0..205 page 146 pos 0; origin 1: 0,0; view 1: 0 0 149 206; items 6: 0 0 149 204
+  made: places 21,2 0 0 74 54 | 96,2 75 0 149 54 | 21,77 0 75 74 129 | 96,77 75 75 149 129 | 21,152 0 150 74 204 | 96,152 75 150 149 204 |
+  LVM_SCROLL 0,10: style 50200040 client 169 x 146; H 1: 0..100 page 0 pos 0; V 1: 0..205 page 146 pos 10; origin 1: 0,10; view 1: 0 -10 149 196; items 6: 0 -10 149 194
+  LVM_SCROLL 10,0: style 50200040 client 169 x 146; H 1: 0..100 page 0 pos 0; V 1: 0..205 page 146 pos 10; origin 1: 0,10; view 1: 0 -10 149 196; items 6: 0 -10 149 194
+  SB_LINEDOWN: style 50200040 client 169 x 146; H 1: 0..100 page 0 pos 0; V 1: 0..205 page 146 pos 47; origin 1: 0,47; view 1: 0 -47 149 159; items 6: 0 -47 149 157
+  SB_LINERIGHT: style 50200040 client 169 x 146; H 1: 0..100 page 0 pos 37; V 1: 0..205 page 146 pos 47; origin 1: 37,47; view 1: -37 -47 112 159; items 6: -37 -47 112 157
+  SB_BOTTOM, SB_RIGHT: style 50200040 client 169 x 146; H 1: 0..100 page 0 pos 100; V 1: 0..205 page 146 pos 60; origin 1: 100,60; view 1: -100 -60 49 146; items 6: -100 -60 49 144
+  SB_BOTTOM, SB_RIGHT: places 21,2 -100 -60 -26 -6 | 96,2 -25 -60 49 -6 | 21,77 -100 15 -26 69 | 96,77 -25 15 49 69 | 21,152 -100 90 -26 144 | 96,152 -25 90 49 144 |
+  SB_TOP, SB_LEFT: style 50200040 client 169 x 146; H 1: 0..100 page 0 pos 0; V 1: 0..205 page 146 pos 0; origin 1: 0,0; view 1: 0 0 149 206; items 6: 0 0 149 204
+  item 3 at -20,2: style 50300040 client 169 x 129; H 1: 0..189 page 169 pos 21; V 1: 0..205 page 129 pos 0; origin 1: -20,0; view 1: -21 0 169 206; items 6: -21 0 169 204
+  item 3 at -50,-30: style 50300040 client 169 x 129; H 1: 0..219 page 169 pos 51; V 1: 0..237 page 129 pos 32; origin 1: -20,0; view 1: -51 -32 169 206; items 6: -51 -32 169 204
+  LVM_SCROLL 5,5: style 50300040 client 169 x 129; H 1: 0..219 page 169 pos 51; V 1: 0..237 page 129 pos 37; origin 1: -20,5; view 1: -51 -37 169 201; items 6: -51 -37 169 199
+  item 3 at 300,200: style 50300040 client 169 x 129; H 1: 0..352 page 169 pos 0; V 1: 0..253 page 129 pos 5; origin 1: 0,5; view 1: 0 -5 353 249; items 6: 0 -5 353 247
+  LVM_SCROLL 20,20: style 50300040 client 169 x 129; H 1: 0..352 page 169 pos 20; V 1: 0..253 page 129 pos 25; origin 1: 20,25; view 1: -20 -25 333 229; items 6: -20 -25 333 227
+  LVM_SCROLL 20,20: places 21,2 -20 -25 54 29 | 96,2 55 -25 129 29 | 21,77 -20 50 54 104 | 300,200 259 173 333 227 | 21,152 -20 125 54 179 | 96,152 55 125 129 179 |
+  item 3 at 30,20: style 50200040 client 169 x 146; H 1: 0..0 page 1 pos 0; V 1: 0..205 page 146 pos 25; origin 1: 0,25; view 1: 0 -25 149 181; items 6: 0 -25 149 179
+  arranged: style 50200040 client 169 x 146; H 1: 0..0 page 1 pos 0; V 1: 0..205 page 146 pos 25; origin 1: 0,25; view 1: 0 -25 149 181; items 6: 0 -25 149 179
+  arranged: places 21,2 0 -25 74 29 | 21,77 0 50 74 104 | 96,77 75 50 149 104 | 96,2 75 -25 149 29 | 21,152 0 125 74 179 | 96,152 75 125 149 179 |
+  400 x 300: style 50000040 client 396 x 296; H 1: 0..100 page 0 pos 0; V 1: 0..100 page 0 pos 0; origin 1: 0,0; view 1: 0 0 149 206; items 6: 0 0 149 204
+  100 x 60: style 50300040 client 79 x 39; H 1: 0..148 page 79 pos 0; V 1: 0..205 page 39 pos 0; origin 1: 0,0; view 1: 0 0 149 206; items 6: 0 0 149 204
+  LVM_SCROLL 7,9: style 50300040 client 79 x 39; H 1: 0..148 page 79 pos 7; V 1: 0..205 page 39 pos 9; origin 1: 7,9; view 1: -7 -9 142 197; items 6: -7 -9 142 195
+  its size again: style 50200040 client 169 x 146; H 1: 0..0 page 1 pos 0; V 1: 0..205 page 146 pos 9; origin 1: 0,9; view 1: 0 -9 149 197; items 6: 0 -9 149 195
+  no items: style 50000040 client 186 x 146; H 1: 0..100 page 0 pos 0; V 1: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 0 0; items 0: 0 0 0 0
+  one item: style 50000040 client 186 x 146; H 1: 0..100 page 0 pos 0; V 1: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 74 56; items 1: 0 0 74 54
+  one item: places 21,2 0 0 74 54 |
+  two items: style 50000040 client 186 x 146; H 1: 0..100 page 0 pos 0; V 1: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 149 56; items 2: 0 0 149 54
+ LVS_ICON, 130 x 70, 8 items
+  large 75 x 75 small 96 x 16 widths 33 33 33 33 33 33 33 33
+  made: style 50200040 client 109 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..580 page 66 pos 0; origin 1: 0,0; view 1: 0 0 74 581; items 8: 0 0 74 579
+  made: places 21,2 0 0 74 54 | 21,77 0 75 74 129 | 21,152 0 150 74 204 | 21,227 0 225 74 279 | 21,302 0 300 74 354 | 21,377 0 375 74 429 | 21,452 0 450 74 504 | 21,527 0 525 74 579 |
+  LVM_SCROLL 0,10: style 50200040 client 109 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..580 page 66 pos 10; origin 1: 0,10; view 1: 0 -10 74 571; items 8: 0 -10 74 569
+  LVM_SCROLL 10,0: style 50200040 client 109 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..580 page 66 pos 10; origin 1: 0,10; view 1: 0 -10 74 571; items 8: 0 -10 74 569
+  SB_LINEDOWN: style 50200040 client 109 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..580 page 66 pos 47; origin 1: 0,47; view 1: 0 -47 74 534; items 8: 0 -47 74 532
+  SB_LINERIGHT: style 50200040 client 109 x 66; H 1: 0..100 page 0 pos 37; V 1: 0..580 page 66 pos 47; origin 1: 37,47; view 1: -37 -47 37 534; items 8: -37 -47 37 532
+  SB_BOTTOM, SB_RIGHT: style 50200040 client 109 x 66; H 1: 0..100 page 0 pos 100; V 1: 0..580 page 66 pos 515; origin 1: 100,515; view 1: -100 -515 -26 66; items 8: -100 -515 -26 64
+  SB_BOTTOM, SB_RIGHT: places 21,2 -100 -515 -26 -461 | 21,77 -100 -440 -26 -386 | 21,152 -100 -365 -26 -311 | 21,227 -100 -290 -26 -236 | 21,302 -100 -215 -26 -161 | 21,377 -100 -140 -26 -86 | 21,452 -100 -65 -26 -11 | 21,527 -100 10 -26 64 |
+  SB_TOP, SB_LEFT: style 50200040 client 109 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..580 page 66 pos 0; origin 1: 0,0; view 1: 0 0 74 581; items 8: 0 0 74 579
+  item 3 at -20,2: style 50300040 client 109 x 49; H 1: 0..114 page 109 pos 6; V 1: 0..580 page 49 pos 0; origin 1: -35,0; view 1: -6 0 109 581; items 8: -6 0 109 579
+  item 3 at -50,-30: style 50300040 client 109 x 49; H 1: 0..144 page 109 pos 36; V 1: 0..612 page 49 pos 32; origin 1: -35,0; view 1: -36 -32 109 581; items 8: -36 -32 109 579
+  LVM_SCROLL 5,5: style 50300040 client 109 x 49; H 1: 0..144 page 109 pos 36; V 1: 0..612 page 49 pos 37; origin 1: -35,5; view 1: -36 -37 109 576; items 8: -36 -37 109 574
+  item 3 at 300,200: style 50300040 client 109 x 49; H 1: 0..352 page 109 pos 0; V 1: 0..580 page 49 pos 5; origin 1: 0,5; view 1: 0 -5 353 576; items 8: 0 -5 353 574
+  LVM_SCROLL 20,20: style 50300040 client 109 x 49; H 1: 0..352 page 109 pos 20; V 1: 0..580 page 49 pos 25; origin 1: 20,25; view 1: -20 -25 333 556; items 8: -20 -25 333 554
+  LVM_SCROLL 20,20: places 21,2 -20 -25 54 29 | 21,77 -20 50 54 104 | 21,152 -20 125 54 179 | 300,200 259 173 333 227 | 21,302 -20 275 54 329 | 21,377 -20 350 54 404 | 21,452 -20 425 54 479 | 21,527 -20 500 54 554 |
+  item 3 at 30,20: style 50200040 client 109 x 66; H 1: 0..0 page 1 pos 0; V 1: 0..580 page 66 pos 25; origin 1: 0,25; view 1: 0 -25 83 556; items 8: 0 -25 83 554
+  arranged: style 50200040 client 109 x 66; H 1: 0..0 page 1 pos 0; V 1: 0..580 page 66 pos 25; origin 1: 0,25; view 1: 0 -25 74 556; items 8: 0 -25 74 554
+  arranged: places 21,2 0 -25 74 29 | 21,152 0 125 74 179 | 21,227 0 200 74 254 | 21,77 0 50 74 104 | 21,302 0 275 74 329 | 21,377 0 350 74 404 | 21,452 0 425 74 479 | 21,527 0 500 74 554 |
+  400 x 300: style 50200040 client 379 x 296; H 1: 0..0 page 1 pos 0; V 1: 0..580 page 296 pos 25; origin 1: 0,25; view 1: 0 -25 74 556; items 8: 0 -25 74 554
+  100 x 60: style 50200040 client 79 x 56; H 1: 0..0 page 1 pos 0; V 1: 0..580 page 56 pos 25; origin 1: 0,25; view 1: 0 -25 74 556; items 8: 0 -25 74 554
+  LVM_SCROLL 7,9: style 50200040 client 79 x 56; H 1: 0..0 page 1 pos 0; V 1: 0..580 page 56 pos 34; origin 1: 0,34; view 1: 0 -34 74 547; items 8: 0 -34 74 545
+  its size again: style 50200040 client 109 x 66; H 1: 0..0 page 1 pos 0; V 1: 0..580 page 66 pos 34; origin 1: 0,34; view 1: 0 -34 74 547; items 8: 0 -34 74 545
+  no items: style 50000040 client 126 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 0 0; items 0: 0 0 0 0
+  one item: style 50000040 client 126 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 74 56; items 1: 0 0 74 54
+  one item: places 21,2 0 0 74 54 |
+  two items: style 50200040 client 109 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..130 page 66 pos 0; origin 1: 0,0; view 1: 0 0 74 131; items 2: 0 0 74 129
+ LVS_ICON, 130 x 70, 8 items, no images
+  large 43 x 43 small 96 x 16 widths 33 33 33 33 33 33 33 33
+  made: style 50200040 client 109 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..152 page 66 pos 0; origin 1: 0,0; view 1: 0 0 85 153; items 8: 0 0 85 151
+  made: places 21,2 0 0 42 22 | 64,2 43 0 85 22 | 21,45 0 43 42 65 | 64,45 43 43 85 65 | 21,88 0 86 42 108 | 64,88 43 86 85 108 | 21,131 0 129 42 151 | 64,131 43 129 85 151 |
+  LVM_SCROLL 0,10: style 50200040 client 109 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..152 page 66 pos 10; origin 1: 0,10; view 1: 0 -10 85 143; items 8: 0 -10 85 141
+  LVM_SCROLL 10,0: style 50200040 client 109 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..152 page 66 pos 10; origin 1: 0,10; view 1: 0 -10 85 143; items 8: 0 -10 85 141
+  SB_LINEDOWN: style 50200040 client 109 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..152 page 66 pos 31; origin 1: 0,31; view 1: 0 -31 85 122; items 8: 0 -31 85 120
+  SB_LINERIGHT: style 50200040 client 109 x 66; H 1: 0..100 page 0 pos 21; V 1: 0..152 page 66 pos 31; origin 1: 21,31; view 1: -21 -31 64 122; items 8: -21 -31 64 120
+  SB_BOTTOM, SB_RIGHT: style 50200040 client 109 x 66; H 1: 0..100 page 0 pos 100; V 1: 0..152 page 66 pos 87; origin 1: 100,87; view 1: -100 -87 -15 66; items 8: -100 -87 -15 64
+  SB_BOTTOM, SB_RIGHT: places 21,2 -100 -87 -58 -65 | 64,2 -57 -87 -15 -65 | 21,45 -100 -44 -58 -22 | 64,45 -57 -44 -15 -22 | 21,88 -100 -1 -58 21 | 64,88 -57 -1 -15 21 | 21,131 -100 42 -58 64 | 64,131 -57 42 -15 64 |
+  SB_TOP, SB_LEFT: style 50200040 client 109 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..152 page 66 pos 0; origin 1: 0,0; view 1: 0 0 85 153; items 8: 0 0 85 151
+  item 3 at -20,2: style 50300040 client 109 x 49; H 1: 0..125 page 109 pos 17; V 1: 0..152 page 49 pos 0; origin 1: -24,0; view 1: -17 0 109 153; items 8: -17 0 109 151
+  item 3 at -50,-30: style 50300040 client 109 x 49; H 1: 0..155 page 109 pos 47; V 1: 0..184 page 49 pos 32; origin 1: -24,0; view 1: -47 -32 109 153; items 8: -47 -32 109 151
+  LVM_SCROLL 5,5: style 50300040 client 109 x 49; H 1: 0..155 page 109 pos 47; V 1: 0..184 page 49 pos 37; origin 1: -24,5; view 1: -47 -37 109 148; items 8: -47 -37 109 146
+  item 3 at 300,200: style 50300040 client 109 x 49; H 1: 0..320 page 109 pos 0; V 1: 0..221 page 49 pos 5; origin 1: 0,5; view 1: 0 -5 321 217; items 8: 0 -5 321 215
+  LVM_SCROLL 20,20: style 50300040 client 109 x 49; H 1: 0..320 page 109 pos 20; V 1: 0..221 page 49 pos 25; origin 1: 20,25; view 1: -20 -25 301 197; items 8: -20 -25 301 195
+  LVM_SCROLL 20,20: places 21,2 -20 -25 22 -3 | 64,2 23 -25 65 -3 | 21,45 -20 18 22 40 | 300,200 259 173 301 195 | 21,88 -20 61 22 83 | 64,88 23 61 65 83 | 21,131 -20 104 22 126 | 64,131 23 104 65 126 |
+  item 3 at 30,20: style 50200040 client 109 x 66; H 1: 0..0 page 1 pos 0; V 1: 0..152 page 66 pos 25; origin 1: 0,25; view 1: 0 -25 85 128; items 8: 0 -25 85 126
+  arranged: style 50200040 client 109 x 66; H 1: 0..0 page 1 pos 0; V 1: 0..152 page 66 pos 25; origin 1: 0,25; view 1: 0 -25 85 128; items 8: 0 -25 85 126
+  arranged: places 21,2 0 -25 42 -3 | 21,45 0 18 42 40 | 64,45 43 18 85 40 | 64,2 43 -25 85 -3 | 21,88 0 61 42 83 | 64,88 43 61 85 83 | 21,131 0 104 42 126 | 64,131 43 104 85 126 |
+  400 x 300: style 50000040 client 396 x 296; H 1: 0..100 page 0 pos 0; V 1: 0..100 page 0 pos 0; origin 1: 0,0; view 1: 0 0 85 153; items 8: 0 0 85 151
+  100 x 60: style 50300040 client 79 x 39; H 1: 0..84 page 79 pos 0; V 1: 0..152 page 39 pos 0; origin 1: 0,0; view 1: 0 0 85 153; items 8: 0 0 85 151
+  LVM_SCROLL 7,9: style 50300040 client 79 x 39; H 1: 0..84 page 79 pos 6; V 1: 0..152 page 39 pos 9; origin 1: 6,9; view 1: -6 -9 79 144; items 8: -6 -9 79 142
+  its size again: style 50200040 client 109 x 66; H 1: 0..0 page 1 pos 0; V 1: 0..152 page 66 pos 9; origin 1: 0,9; view 1: 0 -9 85 144; items 8: 0 -9 85 142
+  no items: style 50000040 client 126 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 0 0; items 0: 0 0 0 0
+  one item: style 50000040 client 126 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 42 24; items 1: 0 0 42 22
+  one item: places 21,2 0 0 42 22 |
+  two items: style 50000040 client 126 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 85 24; items 2: 0 0 85 22
+ LVS_ICON, 130 x 70, 8 items, Explorer
+  large 75 x 75 small 96 x 16 widths 33 33 33 33 33 33 33 33
+  made: style 50200040 client 109 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..580 page 66 pos 0; origin 1: 0,0; view 1: 0 0 74 581; items 8: 0 0 74 579
+  made: places 21,2 0 0 74 54 | 21,77 0 75 74 129 | 21,152 0 150 74 204 | 21,227 0 225 74 279 | 21,302 0 300 74 354 | 21,377 0 375 74 429 | 21,452 0 450 74 504 | 21,527 0 525 74 579 |
+  LVM_SCROLL 0,10: style 50200040 client 109 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..580 page 66 pos 10; origin 1: 0,10; view 1: 0 -10 74 571; items 8: 0 -10 74 569
+  LVM_SCROLL 10,0: style 50200040 client 109 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..580 page 66 pos 10; origin 1: 0,10; view 1: 0 -10 74 571; items 8: 0 -10 74 569
+  SB_LINEDOWN: style 50200040 client 109 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..580 page 66 pos 47; origin 1: 0,47; view 1: 0 -47 74 534; items 8: 0 -47 74 532
+  SB_LINERIGHT: style 50200040 client 109 x 66; H 1: 0..100 page 0 pos 37; V 1: 0..580 page 66 pos 47; origin 1: 37,47; view 1: -37 -47 37 534; items 8: -37 -47 37 532
+  SB_BOTTOM, SB_RIGHT: style 50200040 client 109 x 66; H 1: 0..100 page 0 pos 100; V 1: 0..580 page 66 pos 515; origin 1: 100,515; view 1: -100 -515 -26 66; items 8: -100 -515 -26 64
+  SB_BOTTOM, SB_RIGHT: places 21,2 -100 -515 -26 -461 | 21,77 -100 -440 -26 -386 | 21,152 -100 -365 -26 -311 | 21,227 -100 -290 -26 -236 | 21,302 -100 -215 -26 -161 | 21,377 -100 -140 -26 -86 | 21,452 -100 -65 -26 -11 | 21,527 -100 10 -26 64 |
+  SB_TOP, SB_LEFT: style 50200040 client 109 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..580 page 66 pos 0; origin 1: 0,0; view 1: 0 0 74 581; items 8: 0 0 74 579
+  item 3 at -20,2: style 50300040 client 109 x 49; H 1: 0..114 page 109 pos 6; V 1: 0..580 page 49 pos 0; origin 1: -35,0; view 1: -6 0 109 581; items 8: -6 0 109 579
+  item 3 at -50,-30: style 50300040 client 109 x 49; H 1: 0..144 page 109 pos 36; V 1: 0..612 page 49 pos 32; origin 1: -35,0; view 1: -36 -32 109 581; items 8: -36 -32 109 579
+  LVM_SCROLL 5,5: style 50300040 client 109 x 49; H 1: 0..144 page 109 pos 36; V 1: 0..612 page 49 pos 37; origin 1: -35,5; view 1: -36 -37 109 576; items 8: -36 -37 109 574
+  item 3 at 300,200: style 50300040 client 109 x 49; H 1: 0..352 page 109 pos 0; V 1: 0..580 page 49 pos 5; origin 1: 0,5; view 1: 0 -5 353 576; items 8: 0 -5 353 574
+  LVM_SCROLL 20,20: style 50300040 client 109 x 49; H 1: 0..352 page 109 pos 20; V 1: 0..580 page 49 pos 25; origin 1: 20,25; view 1: -20 -25 333 556; items 8: -20 -25 333 554
+  LVM_SCROLL 20,20: places 21,2 -20 -25 54 29 | 21,77 -20 50 54 104 | 21,152 -20 125 54 179 | 300,200 259 173 333 227 | 21,302 -20 275 54 329 | 21,377 -20 350 54 404 | 21,452 -20 425 54 479 | 21,527 -20 500 54 554 |
+  item 3 at 30,20: style 50200040 client 109 x 66; H 1: 0..0 page 1 pos 0; V 1: 0..580 page 66 pos 25; origin 1: 0,25; view 1: 0 -25 83 556; items 8: 0 -25 83 554
+  arranged: style 50200040 client 109 x 66; H 1: 0..0 page 1 pos 0; V 1: 0..580 page 66 pos 25; origin 1: 0,25; view 1: 0 -25 74 556; items 8: 0 -25 74 554
+  arranged: places 21,2 0 -25 74 29 | 21,152 0 125 74 179 | 21,227 0 200 74 254 | 21,77 0 50 74 104 | 21,302 0 275 74 329 | 21,377 0 350 74 404 | 21,452 0 425 74 479 | 21,527 0 500 74 554 |
+  400 x 300: style 50200040 client 379 x 296; H 1: 0..0 page 1 pos 0; V 1: 0..580 page 296 pos 25; origin 1: 0,25; view 1: 0 -25 74 556; items 8: 0 -25 74 554
+  100 x 60: style 50200040 client 79 x 56; H 1: 0..0 page 1 pos 0; V 1: 0..580 page 56 pos 25; origin 1: 0,25; view 1: 0 -25 74 556; items 8: 0 -25 74 554
+  LVM_SCROLL 7,9: style 50200040 client 79 x 56; H 1: 0..0 page 1 pos 0; V 1: 0..580 page 56 pos 34; origin 1: 0,34; view 1: 0 -34 74 547; items 8: 0 -34 74 545
+  its size again: style 50200040 client 109 x 66; H 1: 0..0 page 1 pos 0; V 1: 0..580 page 66 pos 34; origin 1: 0,34; view 1: 0 -34 74 547; items 8: 0 -34 74 545
+  no items: style 50000040 client 126 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 0 0; items 0: 0 0 0 0
+  one item: style 50000040 client 126 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 74 56; items 1: 0 0 74 54
+  one item: places 21,2 0 0 74 54 |
+  two items: style 50200040 client 109 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..130 page 66 pos 0; origin 1: 0,0; view 1: 0 0 74 131; items 2: 0 0 74 129
+ LVS_ICON, 130 x 70, 8 items, LVS_AUTOARRANGE
+  large 75 x 75 small 96 x 16 widths 33 33 33 33 33 33 33 33
+  made: style 50200140 client 109 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..580 page 66 pos 0; origin 1: 0,0; view 1: 0 0 74 581; items 8: 0 0 74 579
+  made: places 21,2 0 0 74 54 | 21,77 0 75 74 129 | 21,152 0 150 74 204 | 21,227 0 225 74 279 | 21,302 0 300 74 354 | 21,377 0 375 74 429 | 21,452 0 450 74 504 | 21,527 0 525 74 579 |
+  LVM_SCROLL 0,10: style 50200140 client 109 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..580 page 66 pos 10; origin 1: 0,10; view 1: 0 -10 74 571; items 8: 0 -10 74 569
+  LVM_SCROLL 10,0: style 50200140 client 109 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..580 page 66 pos 10; origin 1: 0,10; view 1: 0 -10 74 571; items 8: 0 -10 74 569
+  SB_LINEDOWN: style 50200140 client 109 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..580 page 66 pos 47; origin 1: 0,47; view 1: 0 -47 74 534; items 8: 0 -47 74 532
+  SB_LINERIGHT: style 50200140 client 109 x 66; H 1: 0..100 page 0 pos 37; V 1: 0..580 page 66 pos 47; origin 1: 37,47; view 1: -37 -47 37 534; items 8: -37 -47 37 532
+  SB_BOTTOM, SB_RIGHT: style 50200140 client 109 x 66; H 1: 0..100 page 0 pos 100; V 1: 0..580 page 66 pos 515; origin 1: 100,515; view 1: -100 -515 -26 66; items 8: -100 -515 -26 64
+  SB_BOTTOM, SB_RIGHT: places 21,2 -100 -515 -26 -461 | 21,77 -100 -440 -26 -386 | 21,152 -100 -365 -26 -311 | 21,227 -100 -290 -26 -236 | 21,302 -100 -215 -26 -161 | 21,377 -100 -140 -26 -86 | 21,452 -100 -65 -26 -11 | 21,527 -100 10 -26 64 |
+  SB_TOP, SB_LEFT: style 50200140 client 109 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..580 page 66 pos 0; origin 1: 0,0; view 1: 0 0 74 581; items 8: 0 0 74 579
+  400 x 300: style 50000140 client 396 x 296; H 1: 0..100 page 0 pos 0; V 1: 0..0 page 1 pos 0; origin 1: 0,0; view 1: 0 0 374 131; items 8: 0 0 374 129
+  100 x 60: style 50200140 client 79 x 56; H 1: 0..100 page 0 pos 0; V 1: 0..580 page 56 pos 0; origin 1: 0,0; view 1: 0 0 74 581; items 8: 0 0 74 579
+  LVM_SCROLL 7,9: style 50200140 client 79 x 56; H 1: 0..100 page 0 pos 0; V 1: 0..580 page 56 pos 9; origin 1: 0,9; view 1: 0 -9 74 572; items 8: 0 -9 74 570
+  its size again: style 50200140 client 109 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..580 page 66 pos 9; origin 1: 0,9; view 1: 0 -9 74 572; items 8: 0 -9 74 570
+  no items: style 50000140 client 126 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..0 page 1 pos 0; origin 1: 0,0; view 1: 0 0 0 0; items 0: 0 0 0 0
+  one item: style 50000140 client 126 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..0 page 1 pos 0; origin 1: 0,0; view 1: 0 0 74 56; items 1: 0 0 74 54
+  one item: places 21,2 0 0 74 54 |
+  two items: style 50200140 client 109 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..130 page 66 pos 0; origin 1: 0,0; view 1: 0 0 74 131; items 2: 0 0 74 129
+ LVS_ICON, 130 x 70, 8 items, LVS_NOSCROLL
+  large 75 x 75 small 96 x 16 widths 33 33 33 33 33 33 33 33
+  made: style 50002040 client 126 x 66; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 130 581; items 8: 0 0 74 579
+  made: places 21,2 0 0 74 54 | 21,77 0 75 74 129 | 21,152 0 150 74 204 | 21,227 0 225 74 279 | 21,302 0 300 74 354 | 21,377 0 375 74 429 | 21,452 0 450 74 504 | 21,527 0 525 74 579 |
+  LVM_SCROLL 0,10: style 50002040 client 126 x 66; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 130 581; items 8: 0 0 74 579
+  LVM_SCROLL 10,0: style 50002040 client 126 x 66; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 130 581; items 8: 0 0 74 579
+  SB_LINEDOWN: style 50002040 client 126 x 66; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 130 581; items 8: 0 0 74 579
+  SB_LINERIGHT: style 50002040 client 126 x 66; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 130 581; items 8: 0 0 74 579
+  SB_BOTTOM, SB_RIGHT: style 50002040 client 126 x 66; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 130 581; items 8: 0 0 74 579
+  SB_BOTTOM, SB_RIGHT: places 21,2 0 0 74 54 | 21,77 0 75 74 129 | 21,152 0 150 74 204 | 21,227 0 225 74 279 | 21,302 0 300 74 354 | 21,377 0 375 74 429 | 21,452 0 450 74 504 | 21,527 0 525 74 579 |
+  SB_TOP, SB_LEFT: style 50002040 client 126 x 66; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 130 581; items 8: 0 0 74 579
+  item 3 at -20,2: style 50002040 client 126 x 66; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,0; view 1: -41 0 130 581; items 8: -41 0 74 579
+  item 3 at -50,-30: style 50002040 client 126 x 66; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,0; view 1: -71 -32 130 581; items 8: -71 -32 74 579
+  LVM_SCROLL 5,5: style 50002040 client 126 x 66; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,0; view 1: -71 -32 130 581; items 8: -71 -32 74 579
+  item 3 at 300,200: style 50002040 client 126 x 66; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 353 581; items 8: 0 0 353 579
+  LVM_SCROLL 20,20: style 50002040 client 126 x 66; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 353 581; items 8: 0 0 353 579
+  LVM_SCROLL 20,20: places 21,2 0 0 74 54 | 21,77 0 75 74 129 | 21,152 0 150 74 204 | 300,200 279 198 353 252 | 21,302 0 300 74 354 | 21,377 0 375 74 429 | 21,452 0 450 74 504 | 21,527 0 525 74 579 |
+  item 3 at 30,20: style 50002040 client 126 x 66; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 130 581; items 8: 0 0 83 579
+  arranged: style 50002040 client 126 x 66; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 130 581; items 8: 0 0 74 579
+  arranged: places 21,2 0 0 74 54 | 21,152 0 150 74 204 | 21,227 0 225 74 279 | 21,77 0 75 74 129 | 21,302 0 300 74 354 | 21,377 0 375 74 429 | 21,452 0 450 74 504 | 21,527 0 525 74 579 |
+  400 x 300: style 50002040 client 396 x 296; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 396 581; items 8: 0 0 74 579
+  100 x 60: style 50002040 client 96 x 56; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 96 581; items 8: 0 0 74 579
+  LVM_SCROLL 7,9: style 50002040 client 96 x 56; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 96 581; items 8: 0 0 74 579
+  its size again: style 50002040 client 126 x 66; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 126 581; items 8: 0 0 74 579
+  no items: style 50002040 client 126 x 66; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 126 66; items 0: 0 0 0 0
+  one item: style 50002040 client 126 x 66; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 126 66; items 1: 0 0 74 54
+  one item: places 21,2 0 0 74 54 |
+  two items: style 50002040 client 126 x 66; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 126 131; items 2: 0 0 74 129
+ LVS_ICON, 190 x 90, 12 items, LVS_ALIGNLEFT
+  large 75 x 75 small 96 x 16 widths 33 33 33 33 33 33 33 33 33 33 39 39
+  made: style 50100840 client 186 x 69; H 1: 0..898 page 186 pos 0; V 1: 0..100 page 0 pos 0; origin 1: 0,0; view 1: 0 0 899 56; items 12: 0 0 899 54
+  made: places 21,2 0 0 74 54 | 96,2 75 0 149 54 | 171,2 150 0 224 54 | 246,2 225 0 299 54 | 321,2 300 0 374 54 | 396,2 375 0 449 54 | 471,2 450 0 524 54 | 546,2 525 0 599 54 | 621,2 600 0 674 54 | 696,2 675 0 749 54 | 771,2 750 0 824 54 | 846,2 825 0 899 54 |
+  LVM_SCROLL 0,10: style 50100840 client 186 x 69; H 1: 0..898 page 186 pos 0; V 1: 0..100 page 0 pos 0; origin 1: 0,0; view 1: 0 0 899 56; items 12: 0 0 899 54
+  LVM_SCROLL 10,0: style 50100840 client 186 x 69; H 1: 0..898 page 186 pos 10; V 1: 0..100 page 0 pos 0; origin 1: 10,0; view 1: -10 0 889 56; items 12: -10 0 889 54
+  SB_LINEDOWN: style 50100840 client 186 x 69; H 1: 0..898 page 186 pos 10; V 1: 0..100 page 0 pos 37; origin 1: 10,37; view 1: -10 -37 889 19; items 12: -10 -37 889 17
+  SB_LINERIGHT: style 50100840 client 186 x 69; H 1: 0..898 page 186 pos 47; V 1: 0..100 page 0 pos 37; origin 1: 47,37; view 1: -47 -37 852 19; items 12: -47 -37 852 17
+  SB_BOTTOM, SB_RIGHT: style 50100840 client 186 x 69; H 1: 0..898 page 186 pos 713; V 1: 0..100 page 0 pos 100; origin 1: 713,100; view 1: -713 -100 186 -44; items 12: -713 -100 186 -46
+  SB_BOTTOM, SB_RIGHT: places 21,2 -713 -100 -639 -46 | 96,2 -638 -100 -564 -46 | 171,2 -563 -100 -489 -46 | 246,2 -488 -100 -414 -46 | 321,2 -413 -100 -339 -46 | 396,2 -338 -100 -264 -46 | 471,2 -263 -100 -189 -46 | 546,2 -188 -100 -114 -46 | 621,2 -113 -100 -39 -46 | 696,2 -38 -100 36 -46 | 771,2 37 -100 111 -46 | 846,2 112 -100 186 -46 |
+  SB_TOP, SB_LEFT: style 50100840 client 186 x 69; H 1: 0..898 page 186 pos 0; V 1: 0..100 page 0 pos 0; origin 1: 0,0; view 1: 0 0 899 56; items 12: 0 0 899 54
+  item 3 at -20,2: style 50100840 client 186 x 69; H 1: 0..939 page 186 pos 41; V 1: 0..100 page 0 pos 0; origin 1: 0,0; view 1: -41 0 899 56; items 12: -41 0 899 54
+  item 3 at -50,-30: style 50300840 client 169 x 69; H 1: 0..969 page 169 pos 71; V 1: 0..87 page 69 pos 19; origin 1: 0,-13; view 1: -71 -19 899 69; items 12: -71 -19 899 67
+  LVM_SCROLL 5,5: style 50300840 client 169 x 69; H 1: 0..969 page 169 pos 76; V 1: 0..87 page 69 pos 19; origin 1: 5,-13; view 1: -76 -19 894 69; items 12: -76 -19 894 67
+  item 3 at 300,200: style 50300840 client 169 x 69; H 1: 0..898 page 169 pos 5; V 1: 0..253 page 69 pos 0; origin 1: 5,0; view 1: -5 0 894 254; items 12: -5 0 894 252
+  LVM_SCROLL 20,20: style 50300840 client 169 x 69; H 1: 0..898 page 169 pos 25; V 1: 0..253 page 69 pos 20; origin 1: 25,20; view 1: -25 -20 874 234; items 12: -25 -20 874 232
+  LVM_SCROLL 20,20: places 21,2 -25 -20 49 34 | 96,2 50 -20 124 34 | 171,2 125 -20 199 34 | 300,200 254 178 328 232 | 321,2 275 -20 349 34 | 396,2 350 -20 424 34 | 471,2 425 -20 499 34 | 546,2 500 -20 574 34 | 621,2 575 -20 649 34 | 696,2 650 -20 724 34 | 771,2 725 -20 799 34 | 846,2 800 -20 874 34 |
+  item 3 at 30,20: style 50300840 client 169 x 69; H 1: 0..898 page 169 pos 25; V 1: 0..73 page 69 pos 5; origin 1: 25,5; view 1: -25 -5 874 69; items 12: -25 -5 874 67
+  arranged: style 50100840 client 186 x 69; H 1: 0..898 page 186 pos 25; V 1: 0..0 page 1 pos 0; origin 1: 25,0; view 1: -25 0 874 56; items 12: -25 0 874 54
+  arranged: places 21,2 -25 0 49 54 | 171,2 125 0 199 54 | 246,2 200 0 274 54 | 96,2 50 0 124 54 | 321,2 275 0 349 54 | 396,2 350 0 424 54 | 471,2 425 0 499 54 | 546,2 500 0 574 54 | 621,2 575 0 649 54 | 696,2 650 0 724 54 | 771,2 725 0 799 54 | 846,2 800 0 874 54 |
+  400 x 300: style 50100840 client 396 x 279; H 1: 0..898 page 396 pos 25; V 1: 0..0 page 1 pos 0; origin 1: 25,0; view 1: -25 0 874 56; items 12: -25 0 874 54
+  100 x 60: style 50300840 client 79 x 39; H 1: 0..898 page 79 pos 25; V 1: 0..55 page 39 pos 0; origin 1: 25,0; view 1: -25 0 874 56; items 12: -25 0 874 54
+  LVM_SCROLL 7,9: style 50300840 client 79 x 39; H 1: 0..898 page 79 pos 32; V 1: 0..55 page 39 pos 9; origin 1: 32,9; view 1: -32 -9 867 47; items 12: -32 -9 867 45
+  its size again: style 50100840 client 186 x 69; H 1: 0..898 page 186 pos 32; V 1: 0..0 page 1 pos 0; origin 1: 32,0; view 1: -32 0 867 56; items 12: -32 0 867 54
+  no items: style 50000840 client 186 x 86; H 1: 0..0 page 0 pos 0; V 1: 0..100 page 0 pos 0; origin 1: 0,0; view 1: 0 0 0 0; items 0: 0 0 0 0
+  one item: style 50000840 client 186 x 86; H 1: 0..0 page 0 pos 0; V 1: 0..100 page 0 pos 0; origin 1: 0,0; view 1: 0 0 74 56; items 1: 0 0 74 54
+  one item: places 21,2 0 0 74 54 |
+  two items: style 50000840 client 186 x 86; H 1: 0..0 page 0 pos 0; V 1: 0..100 page 0 pos 0; origin 1: 0,0; view 1: 0 0 149 56; items 2: 0 0 149 54
+ LVS_ICON, 190 x 150, no items
+  large 75 x 75 small 96 x 16 widths
+  made: style 50000040 client 186 x 146; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 0 0; items 0: 0 0 0 0
+  made: places
+  LVM_SCROLL 0,10: style 50000040 client 186 x 146; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 0 0; items 0: 0 0 0 0
+  LVM_SCROLL 10,0: style 50000040 client 186 x 146; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 0 0; items 0: 0 0 0 0
+  SB_LINEDOWN: style 50000040 client 186 x 146; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 0 0; items 0: 0 0 0 0
+  SB_LINERIGHT: style 50000040 client 186 x 146; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 0 0; items 0: 0 0 0 0
+  SB_BOTTOM, SB_RIGHT: style 50000040 client 186 x 146; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 0 0; items 0: 0 0 0 0
+  SB_BOTTOM, SB_RIGHT: places
+  SB_TOP, SB_LEFT: style 50000040 client 186 x 146; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 0 0; items 0: 0 0 0 0
+  400 x 300: style 50000040 client 396 x 296; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 0 0; items 0: 0 0 0 0
+  100 x 60: style 50000040 client 96 x 56; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 0 0; items 0: 0 0 0 0
+  LVM_SCROLL 7,9: style 50000040 client 96 x 56; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 0 0; items 0: 0 0 0 0
+  its size again: style 50000040 client 186 x 146; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 0 0; items 0: 0 0 0 0
+  no items: style 50000040 client 186 x 146; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 0 0; items 0: 0 0 0 0
+  one item: style 50000040 client 186 x 146; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 74 56; items 1: 0 0 74 54
+  one item: places 21,2 0 0 74 54 |
+  two items: style 50000040 client 186 x 146; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 149 56; items 2: 0 0 149 54
+ LVS_SMALLICON, 190 x 150, 6 items
+  large 43 x 43 small 112 x 19 widths 33 33 33 33 33 33
+  made: style 50000042 client 186 x 146; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,-2; view 1: 0 0 57 120; items 6: 0 2 53 116
+  made: places 0,0 0 2 53 21 | 0,19 0 21 53 40 | 0,38 0 40 53 59 | 0,57 0 59 53 78 | 0,76 0 78 53 97 | 0,95 0 97 53 116 |
+  LVM_SCROLL 0,10: style 50000042 client 186 x 146; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,-2; view 1: 0 0 57 120; items 6: 0 2 53 116
+  LVM_SCROLL 10,0: style 50000042 client 186 x 146; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,-2; view 1: 0 0 57 120; items 6: 0 2 53 116
+  SB_LINEDOWN: style 50000042 client 186 x 146; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,-2; view 1: 0 0 57 120; items 6: 0 2 53 116
+  SB_LINERIGHT: style 50000042 client 186 x 146; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,-2; view 1: 0 0 57 120; items 6: 0 2 53 116
+  SB_BOTTOM, SB_RIGHT: style 50000042 client 186 x 146; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,-2; view 1: 0 0 57 120; items 6: 0 2 53 116
+  SB_BOTTOM, SB_RIGHT: places 0,0 0 2 53 21 | 0,19 0 21 53 40 | 0,38 0 40 53 59 | 0,57 0 59 53 78 | 0,76 0 78 53 97 | 0,95 0 97 53 116 |
+  SB_TOP, SB_LEFT: style 50000042 client 186 x 146; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,-2; view 1: 0 0 57 120; items 6: 0 2 53 116
+  item 3 at -20,2: style 50000042 client 186 x 146; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: -20,-2; view 1: 0 0 77 120; items 6: 0 2 73 116
+  item 3 at -50,-30: style 50200042 client 169 x 146; H 1: 0..100 page 0 pos 0; V 1: 0..149 page 146 pos 4; origin 1: -50,-28; view 1: 0 -4 107 146; items 6: 0 -2 103 142
+  LVM_SCROLL 5,5: style 50200042 client 169 x 146; H 1: 0..100 page 0 pos 0; V 1: 0..149 page 146 pos 4; origin 1: -50,-28; view 1: 0 -4 107 146; items 6: 0 -2 103 142
+  item 3 at 300,200: style 50300042 client 169 x 129; H 1: 0..356 page 169 pos 0; V 1: 0..224 page 129 pos 0; origin 1: 0,-2; view 1: 0 0 357 225; items 6: 0 2 353 221
+  LVM_SCROLL 20,20: style 50300042 client 169 x 129; H 1: 0..356 page 169 pos 20; V 1: 0..224 page 129 pos 20; origin 1: 20,18; view 1: -20 -20 337 205; items 6: -20 -18 333 201
+  LVM_SCROLL 20,20: places 0,0 -20 -18 33 1 | 0,19 -20 1 33 20 | 0,38 -20 20 33 39 | 300,200 280 182 333 201 | 0,76 -20 58 33 77 | 0,95 -20 77 33 96 |
+  item 3 at 30,20: style 50000042 client 186 x 146; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,-2; view 1: 0 0 87 120; items 6: 0 2 83 116
+  arranged: style 50000042 client 186 x 146; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,-2; view 1: 0 0 57 120; items 6: 0 2 53 116
+  arranged: places 0,0 0 2 53 21 | 0,19 0 21 53 40 | 0,57 0 59 53 78 | 0,38 0 40 53 59 | 0,76 0 78 53 97 | 0,95 0 97 53 116 |
+  400 x 300: style 50000042 client 396 x 296; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,-2; view 1: 0 0 57 120; items 6: 0 2 53 116
+  100 x 60: style 50200042 client 79 x 56; H 1: 0..100 page 0 pos 0; V 1: 0..119 page 56 pos 0; origin 1: 0,-2; view 1: 0 0 57 120; items 6: 0 2 53 116
+  LVM_SCROLL 7,9: style 50200042 client 79 x 56; H 1: 0..100 page 0 pos 0; V 1: 0..119 page 56 pos 9; origin 1: 0,7; view 1: 0 -9 57 111; items 6: 0 -7 53 107
+  its size again: style 50000042 client 186 x 146; H 1: 0..100 page 0 pos 0; V 1: 0..0 page 1 pos 0; origin 1: 0,-2; view 1: 0 0 57 120; items 6: 0 2 53 116
+  no items: style 50000042 client 186 x 146; H 1: 0..100 page 0 pos 0; V 1: 0..0 page 1 pos 0; origin 1: 0,-2; view 1: 0 2 0 2; items 0: 0 0 0 0
+  one item: style 50000042 client 186 x 146; H 1: 0..100 page 0 pos 0; V 1: 0..0 page 1 pos 0; origin 1: 0,-2; view 1: 0 0 57 25; items 1: 0 2 53 21
+  one item: places 0,0 0 2 53 21 |
+  two items: style 50000042 client 186 x 146; H 1: 0..100 page 0 pos 0; V 1: 0..0 page 1 pos 0; origin 1: 0,-2; view 1: 0 0 57 44; items 2: 0 2 53 40
+ LVS_SMALLICON, 130 x 70, 8 items
+  large 43 x 43 small 112 x 19 widths 33 33 33 33 33 33 33 33
+  made: style 50200042 client 109 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..157 page 66 pos 0; origin 1: 0,-2; view 1: 0 0 57 158; items 8: 0 2 53 154
+  made: places 0,0 0 2 53 21 | 0,19 0 21 53 40 | 0,38 0 40 53 59 | 0,57 0 59 53 78 | 0,76 0 78 53 97 | 0,95 0 97 53 116 | 0,114 0 116 53 135 | 0,133 0 135 53 154 |
+  LVM_SCROLL 0,10: style 50200042 client 109 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..157 page 66 pos 10; origin 1: 0,8; view 1: 0 -10 57 148; items 8: 0 -8 53 144
+  LVM_SCROLL 10,0: style 50200042 client 109 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..157 page 66 pos 10; origin 1: 0,8; view 1: 0 -10 57 148; items 8: 0 -8 53 144
+  SB_LINEDOWN: style 50200042 client 109 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..157 page 66 pos 31; origin 1: 0,29; view 1: 0 -31 57 127; items 8: 0 -29 53 123
+  SB_LINERIGHT: style 50200042 client 109 x 66; H 1: 0..100 page 0 pos 21; V 1: 0..157 page 66 pos 31; origin 1: 21,29; view 1: -21 -31 36 127; items 8: -21 -29 32 123
+  SB_BOTTOM, SB_RIGHT: style 50200042 client 109 x 66; H 1: 0..100 page 0 pos 100; V 1: 0..157 page 66 pos 92; origin 1: 100,90; view 1: -100 -92 -43 66; items 8: -100 -90 -47 62
+  SB_BOTTOM, SB_RIGHT: places 0,0 -100 -90 -47 -71 | 0,19 -100 -71 -47 -52 | 0,38 -100 -52 -47 -33 | 0,57 -100 -33 -47 -14 | 0,76 -100 -14 -47 5 | 0,95 -100 5 -47 24 | 0,114 -100 24 -47 43 | 0,133 -100 43 -47 62 |
+  SB_TOP, SB_LEFT: style 50200042 client 109 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..157 page 66 pos 0; origin 1: 0,-2; view 1: 0 0 57 158; items 8: 0 2 53 154
+  item 3 at -20,2: style 50200042 client 109 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..157 page 66 pos 0; origin 1: -20,-2; view 1: 0 0 77 158; items 8: 0 2 73 154
+  item 3 at -50,-30: style 50200042 client 109 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..187 page 66 pos 30; origin 1: -50,-2; view 1: 0 -30 107 158; items 8: 0 -28 103 154
+  LVM_SCROLL 5,5: style 50200042 client 109 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..187 page 66 pos 35; origin 1: -50,3; view 1: 0 -35 107 153; items 8: 0 -33 103 149
+  item 3 at 300,200: style 50300042 client 109 x 49; H 1: 0..356 page 109 pos 0; V 1: 0..224 page 49 pos 5; origin 1: 0,3; view 1: 0 -5 357 220; items 8: 0 -3 353 216
+  LVM_SCROLL 20,20: style 50300042 client 109 x 49; H 1: 0..356 page 109 pos 20; V 1: 0..224 page 49 pos 25; origin 1: 20,23; view 1: -20 -25 337 200; items 8: -20 -23 333 196
+  LVM_SCROLL 20,20: places 0,0 -20 -23 33 -4 | 0,19 -20 -4 33 15 | 0,38 -20 15 33 34 | 300,200 280 177 333 196 | 0,76 -20 53 33 72 | 0,95 -20 72 33 91 | 0,114 -20 91 33 110 | 0,133 -20 110 33 129 |
+  item 3 at 30,20: style 50200042 client 109 x 66; H 1: 0..0 page 1 pos 0; V 1: 0..157 page 66 pos 25; origin 1: 0,23; view 1: 0 -25 87 133; items 8: 0 -23 83 129
+  arranged: style 50200042 client 109 x 66; H 1: 0..0 page 1 pos 0; V 1: 0..157 page 66 pos 25; origin 1: 0,23; view 1: 0 -25 57 133; items 8: 0 -23 53 129
+  arranged: places 0,0 0 -23 53 -4 | 0,19 0 -4 53 15 | 0,57 0 34 53 53 | 0,38 0 15 53 34 | 0,76 0 53 53 72 | 0,95 0 72 53 91 | 0,114 0 91 53 110 | 0,133 0 110 53 129 |
+  400 x 300: style 50000042 client 396 x 296; H 1: 0..100 page 0 pos 0; V 1: 0..100 page 0 pos 0; origin 1: 0,-2; view 1: 0 0 57 158; items 8: 0 2 53 154
+  100 x 60: style 50200042 client 79 x 56; H 1: 0..100 page 0 pos 0; V 1: 0..157 page 56 pos 0; origin 1: 0,-2; view 1: 0 0 57 158; items 8: 0 2 53 154
+  LVM_SCROLL 7,9: style 50200042 client 79 x 56; H 1: 0..100 page 0 pos 0; V 1: 0..157 page 56 pos 9; origin 1: 0,7; view 1: 0 -9 57 149; items 8: 0 -7 53 145
+  its size again: style 50200042 client 109 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..157 page 66 pos 9; origin 1: 0,7; view 1: 0 -9 57 149; items 8: 0 -7 53 145
+  no items: style 50000042 client 126 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..0 page 1 pos 0; origin 1: 0,0; view 1: 0 0 0 0; items 0: 0 0 0 0
+  one item: style 50000042 client 126 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..0 page 1 pos 0; origin 1: 0,-2; view 1: 0 0 57 25; items 1: 0 2 53 21
+  one item: places 0,0 0 2 53 21 |
+  two items: style 50000042 client 126 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..0 page 1 pos 0; origin 1: 0,-2; view 1: 0 0 57 44; items 2: 0 2 53 40
+ LVS_SMALLICON, 130 x 70, 8 items, no images
+  large 43 x 43 small 96 x 19 widths 33 33 33 33 33 33 33 33
+  made: style 50200042 client 109 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..157 page 66 pos 0; origin 1: -2,-2; view 1: 0 0 43 158; items 8: 2 2 39 154
+  made: places 0,0 2 2 39 21 | 0,19 2 21 39 40 | 0,38 2 40 39 59 | 0,57 2 59 39 78 | 0,76 2 78 39 97 | 0,95 2 97 39 116 | 0,114 2 116 39 135 | 0,133 2 135 39 154 |
+  LVM_SCROLL 0,10: style 50200042 client 109 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..157 page 66 pos 10; origin 1: -2,8; view 1: 0 -10 43 148; items 8: 2 -8 39 144
+  LVM_SCROLL 10,0: style 50200042 client 109 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..157 page 66 pos 10; origin 1: -2,8; view 1: 0 -10 43 148; items 8: 2 -8 39 144
+  SB_LINEDOWN: style 50200042 client 109 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..157 page 66 pos 31; origin 1: -2,29; view 1: 0 -31 43 127; items 8: 2 -29 39 123
+  SB_LINERIGHT: style 50200042 client 109 x 66; H 1: 0..100 page 0 pos 21; V 1: 0..157 page 66 pos 31; origin 1: 19,29; view 1: -21 -31 22 127; items 8: -19 -29 18 123
+  SB_BOTTOM, SB_RIGHT: style 50200042 client 109 x 66; H 1: 0..100 page 0 pos 100; V 1: 0..157 page 66 pos 92; origin 1: 98,90; view 1: -100 -92 -57 66; items 8: -98 -90 -61 62
+  SB_BOTTOM, SB_RIGHT: places 0,0 -98 -90 -61 -71 | 0,19 -98 -71 -61 -52 | 0,38 -98 -52 -61 -33 | 0,57 -98 -33 -61 -14 | 0,76 -98 -14 -61 5 | 0,95 -98 5 -61 24 | 0,114 -98 24 -61 43 | 0,133 -98 43 -61 62 |
+  SB_TOP, SB_LEFT: style 50200042 client 109 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..157 page 66 pos 0; origin 1: -2,-2; view 1: 0 0 43 158; items 8: 2 2 39 154
+  item 3 at -20,2: style 50200042 client 109 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..157 page 66 pos 0; origin 1: -22,-2; view 1: 0 0 63 158; items 8: 2 2 59 154
+  item 3 at -50,-30: style 50200042 client 109 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..187 page 66 pos 30; origin 1: -52,-2; view 1: 0 -30 93 158; items 8: 2 -28 89 154
+  LVM_SCROLL 5,5: style 50200042 client 109 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..187 page 66 pos 35; origin 1: -52,3; view 1: 0 -35 93 153; items 8: 2 -33 89 149
+  item 3 at 300,200: style 50300042 client 109 x 49; H 1: 0..342 page 109 pos 0; V 1: 0..224 page 49 pos 5; origin 1: -2,3; view 1: 0 -5 343 220; items 8: 2 -3 339 216
+  LVM_SCROLL 20,20: style 50300042 client 109 x 49; H 1: 0..342 page 109 pos 20; V 1: 0..224 page 49 pos 25; origin 1: 18,23; view 1: -20 -25 323 200; items 8: -18 -23 319 196
+  LVM_SCROLL 20,20: places 0,0 -18 -23 19 -4 | 0,19 -18 -4 19 15 | 0,38 -18 15 19 34 | 300,200 282 177 319 196 | 0,76 -18 53 19 72 | 0,95 -18 72 19 91 | 0,114 -18 91 19 110 | 0,133 -18 110 19 129 |
+  item 3 at 30,20: style 50200042 client 109 x 66; H 1: 0..0 page 1 pos 0; V 1: 0..157 page 66 pos 25; origin 1: -2,23; view 1: 0 -25 73 133; items 8: 2 -23 69 129
+  arranged: style 50200042 client 109 x 66; H 1: 0..0 page 1 pos 0; V 1: 0..157 page 66 pos 25; origin 1: -2,23; view 1: 0 -25 43 133; items 8: 2 -23 39 129
+  arranged: places 0,0 2 -23 39 -4 | 0,19 2 -4 39 15 | 0,57 2 34 39 53 | 0,38 2 15 39 34 | 0,76 2 53 39 72 | 0,95 2 72 39 91 | 0,114 2 91 39 110 | 0,133 2 110 39 129 |
+  400 x 300: style 50000042 client 396 x 296; H 1: 0..100 page 0 pos 0; V 1: 0..100 page 0 pos 0; origin 1: -2,-2; view 1: 0 0 43 158; items 8: 2 2 39 154
+  100 x 60: style 50200042 client 79 x 56; H 1: 0..100 page 0 pos 0; V 1: 0..157 page 56 pos 0; origin 1: -2,-2; view 1: 0 0 43 158; items 8: 2 2 39 154
+  LVM_SCROLL 7,9: style 50200042 client 79 x 56; H 1: 0..100 page 0 pos 0; V 1: 0..157 page 56 pos 9; origin 1: -2,7; view 1: 0 -9 43 149; items 8: 2 -7 39 145
+  its size again: style 50200042 client 109 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..157 page 66 pos 9; origin 1: -2,7; view 1: 0 -9 43 149; items 8: 2 -7 39 145
+  no items: style 50000042 client 126 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..0 page 1 pos 0; origin 1: -2,0; view 1: 2 0 2 0; items 0: 0 0 0 0
+  one item: style 50000042 client 126 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..0 page 1 pos 0; origin 1: -2,-2; view 1: 0 0 43 25; items 1: 2 2 39 21
+  one item: places 0,0 2 2 39 21 |
+  two items: style 50000042 client 126 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..0 page 1 pos 0; origin 1: -2,-2; view 1: 0 0 43 44; items 2: 2 2 39 40
+ LVS_SMALLICON, 130 x 70, 8 items, Explorer
+  large 43 x 43 small 112 x 20 widths 33 33 33 33 33 33 33 33
+  made: style 50200042 client 109 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..164 page 66 pos 0; origin 1: 0,-2; view 1: 0 0 61 165; items 8: 0 2 57 161
+  made: places 0,0 0 2 57 21 | 0,20 0 22 57 41 | 0,40 0 42 57 61 | 0,60 0 62 57 81 | 0,80 0 82 57 101 | 0,100 0 102 57 121 | 0,120 0 122 57 141 | 0,140 0 142 57 161 |
+  LVM_SCROLL 0,10: style 50200042 client 109 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..164 page 66 pos 10; origin 1: 0,8; view 1: 0 -10 61 155; items 8: 0 -8 57 151
+  LVM_SCROLL 10,0: style 50200042 client 109 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..164 page 66 pos 10; origin 1: 0,8; view 1: 0 -10 61 155; items 8: 0 -8 57 151
+  SB_LINEDOWN: style 50200042 client 109 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..164 page 66 pos 31; origin 1: 0,29; view 1: 0 -31 61 134; items 8: 0 -29 57 130
+  SB_LINERIGHT: style 50200042 client 109 x 66; H 1: 0..100 page 0 pos 21; V 1: 0..164 page 66 pos 31; origin 1: 21,29; view 1: -21 -31 40 134; items 8: -21 -29 36 130
+  SB_BOTTOM, SB_RIGHT: style 50200042 client 109 x 66; H 1: 0..100 page 0 pos 100; V 1: 0..164 page 66 pos 99; origin 1: 100,97; view 1: -100 -99 -39 66; items 8: -100 -97 -43 62
+  SB_BOTTOM, SB_RIGHT: places 0,0 -100 -97 -43 -78 | 0,20 -100 -77 -43 -58 | 0,40 -100 -57 -43 -38 | 0,60 -100 -37 -43 -18 | 0,80 -100 -17 -43 2 | 0,100 -100 3 -43 22 | 0,120 -100 23 -43 42 | 0,140 -100 43 -43 62 |
+  SB_TOP, SB_LEFT: style 50200042 client 109 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..164 page 66 pos 0; origin 1: 0,-2; view 1: 0 0 61 165; items 8: 0 2 57 161
+  item 3 at -20,2: style 50200042 client 109 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..164 page 66 pos 0; origin 1: -20,-2; view 1: 0 0 81 165; items 8: 0 2 77 161
+  item 3 at -50,-30: style 50300042 client 109 x 49; H 1: 0..110 page 109 pos 2; V 1: 0..194 page 49 pos 30; origin 1: -48,-2; view 1: -2 -30 109 165; items 8: -2 -28 105 161
+  LVM_SCROLL 5,5: style 50300042 client 109 x 49; H 1: 0..110 page 109 pos 2; V 1: 0..194 page 49 pos 35; origin 1: -48,3; view 1: -2 -35 109 160; items 8: -2 -33 105 156
+  item 3 at 300,200: style 50300042 client 109 x 49; H 1: 0..360 page 109 pos 0; V 1: 0..224 page 49 pos 5; origin 1: 0,3; view 1: 0 -5 361 220; items 8: 0 -3 357 216
+  LVM_SCROLL 20,20: style 50300042 client 109 x 49; H 1: 0..360 page 109 pos 20; V 1: 0..224 page 49 pos 25; origin 1: 20,23; view 1: -20 -25 341 200; items 8: -20 -23 337 196
+  LVM_SCROLL 20,20: places 0,0 -20 -23 37 -4 | 0,20 -20 -3 37 16 | 0,40 -20 17 37 36 | 300,200 280 177 337 196 | 0,80 -20 57 37 76 | 0,100 -20 77 37 96 | 0,120 -20 97 37 116 | 0,140 -20 117 37 136 |
+  item 3 at 30,20: style 50200042 client 109 x 66; H 1: 0..0 page 1 pos 0; V 1: 0..164 page 66 pos 25; origin 1: 0,23; view 1: 0 -25 91 140; items 8: 0 -23 87 136
+  arranged: style 50200042 client 109 x 66; H 1: 0..0 page 1 pos 0; V 1: 0..164 page 66 pos 25; origin 1: 0,23; view 1: 0 -25 61 140; items 8: 0 -23 57 136
+  arranged: places 0,0 0 -23 57 -4 | 0,20 0 -3 57 16 | 0,60 0 37 57 56 | 0,40 0 17 57 36 | 0,80 0 57 57 76 | 0,100 0 77 57 96 | 0,120 0 97 57 116 | 0,140 0 117 57 136 |
+  400 x 300: style 50000042 client 396 x 296; H 1: 0..100 page 0 pos 0; V 1: 0..100 page 0 pos 0; origin 1: 0,-2; view 1: 0 0 61 165; items 8: 0 2 57 161
+  100 x 60: style 50200042 client 79 x 56; H 1: 0..100 page 0 pos 0; V 1: 0..164 page 56 pos 0; origin 1: 0,-2; view 1: 0 0 61 165; items 8: 0 2 57 161
+  LVM_SCROLL 7,9: style 50200042 client 79 x 56; H 1: 0..100 page 0 pos 0; V 1: 0..164 page 56 pos 9; origin 1: 0,7; view 1: 0 -9 61 156; items 8: 0 -7 57 152
+  its size again: style 50200042 client 109 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..164 page 66 pos 9; origin 1: 0,7; view 1: 0 -9 61 156; items 8: 0 -7 57 152
+  no items: style 50000042 client 126 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..0 page 1 pos 0; origin 1: 0,0; view 1: 0 0 0 0; items 0: 0 0 0 0
+  one item: style 50000042 client 126 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..0 page 1 pos 0; origin 1: 0,-2; view 1: 0 0 61 25; items 1: 0 2 57 21
+  one item: places 0,0 0 2 57 21 |
+  two items: style 50000042 client 126 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..0 page 1 pos 0; origin 1: 0,-2; view 1: 0 0 61 45; items 2: 0 2 57 41
+ LVS_SMALLICON, 130 x 70, 8 items, LVS_AUTOARRANGE
+  large 43 x 43 small 112 x 19 widths 33 33 33 33 33 33 33 33
+  made: style 50200142 client 109 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..157 page 66 pos 0; origin 1: 0,-2; view 1: 0 0 57 158; items 8: 0 2 53 154
+  made: places 0,0 0 2 53 21 | 0,19 0 21 53 40 | 0,38 0 40 53 59 | 0,57 0 59 53 78 | 0,76 0 78 53 97 | 0,95 0 97 53 116 | 0,114 0 116 53 135 | 0,133 0 135 53 154 |
+  LVM_SCROLL 0,10: style 50200142 client 109 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..157 page 66 pos 10; origin 1: 0,8; view 1: 0 -10 57 148; items 8: 0 -8 53 144
+  LVM_SCROLL 10,0: style 50200142 client 109 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..157 page 66 pos 10; origin 1: 0,8; view 1: 0 -10 57 148; items 8: 0 -8 53 144
+  SB_LINEDOWN: style 50200142 client 109 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..157 page 66 pos 31; origin 1: 0,29; view 1: 0 -31 57 127; items 8: 0 -29 53 123
+  SB_LINERIGHT: style 50200142 client 109 x 66; H 1: 0..100 page 0 pos 21; V 1: 0..157 page 66 pos 31; origin 1: 21,29; view 1: -21 -31 36 127; items 8: -21 -29 32 123
+  SB_BOTTOM, SB_RIGHT: style 50200142 client 109 x 66; H 1: 0..100 page 0 pos 100; V 1: 0..157 page 66 pos 92; origin 1: 100,90; view 1: -100 -92 -43 66; items 8: -100 -90 -47 62
+  SB_BOTTOM, SB_RIGHT: places 0,0 -100 -90 -47 -71 | 0,19 -100 -71 -47 -52 | 0,38 -100 -52 -47 -33 | 0,57 -100 -33 -47 -14 | 0,76 -100 -14 -47 5 | 0,95 -100 5 -47 24 | 0,114 -100 24 -47 43 | 0,133 -100 43 -47 62 |
+  SB_TOP, SB_LEFT: style 50200142 client 109 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..157 page 66 pos 0; origin 1: 0,-2; view 1: 0 0 57 158; items 8: 0 2 53 154
+  400 x 300: style 50000142 client 396 x 296; H 1: 0..100 page 0 pos 0; V 1: 0..0 page 1 pos 0; origin 1: 0,-2; view 1: 0 0 281 63; items 8: 0 2 277 59
+  100 x 60: style 50200142 client 79 x 56; H 1: 0..100 page 0 pos 0; V 1: 0..157 page 56 pos 0; origin 1: 0,-2; view 1: 0 0 57 158; items 8: 0 2 53 154
+  LVM_SCROLL 7,9: style 50200142 client 79 x 56; H 1: 0..100 page 0 pos 0; V 1: 0..157 page 56 pos 9; origin 1: 0,7; view 1: 0 -9 57 149; items 8: 0 -7 53 145
+  its size again: style 50200142 client 109 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..157 page 66 pos 9; origin 1: 0,7; view 1: 0 -9 57 149; items 8: 0 -7 53 145
+  no items: style 50000142 client 126 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..0 page 1 pos 0; origin 1: 0,0; view 1: 0 0 0 0; items 0: 0 0 0 0
+  one item: style 50000142 client 126 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..0 page 1 pos 0; origin 1: 0,-2; view 1: 0 0 57 25; items 1: 0 2 53 21
+  one item: places 0,0 0 2 53 21 |
+  two items: style 50000142 client 126 x 66; H 1: 0..100 page 0 pos 0; V 1: 0..0 page 1 pos 0; origin 1: 0,-2; view 1: 0 0 57 44; items 2: 0 2 53 40
+ LVS_SMALLICON, 130 x 70, 8 items, LVS_NOSCROLL
+  large 43 x 43 small 112 x 19 widths 33 33 33 33 33 33 33 33
+  made: style 50002042 client 126 x 66; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 -2 130 156; items 8: 0 0 53 152
+  made: places 0,0 0 0 53 19 | 0,19 0 19 53 38 | 0,38 0 38 53 57 | 0,57 0 57 53 76 | 0,76 0 76 53 95 | 0,95 0 95 53 114 | 0,114 0 114 53 133 | 0,133 0 133 53 152 |
+  LVM_SCROLL 0,10: style 50002042 client 126 x 66; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 -2 130 156; items 8: 0 0 53 152
+  LVM_SCROLL 10,0: style 50002042 client 126 x 66; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 -2 130 156; items 8: 0 0 53 152
+  SB_LINEDOWN: style 50002042 client 126 x 66; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 -2 130 156; items 8: 0 0 53 152
+  SB_LINERIGHT: style 50002042 client 126 x 66; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 -2 130 156; items 8: 0 0 53 152
+  SB_BOTTOM, SB_RIGHT: style 50002042 client 126 x 66; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 -2 130 156; items 8: 0 0 53 152
+  SB_BOTTOM, SB_RIGHT: places 0,0 0 0 53 19 | 0,19 0 19 53 38 | 0,38 0 38 53 57 | 0,57 0 57 53 76 | 0,76 0 76 53 95 | 0,95 0 95 53 114 | 0,114 0 114 53 133 | 0,133 0 133 53 152 |
+  SB_TOP, SB_LEFT: style 50002042 client 126 x 66; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 -2 130 156; items 8: 0 0 53 152
+  item 3 at -20,2: style 50002042 client 126 x 66; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,0; view 1: -20 -2 130 156; items 8: -20 0 53 152
+  item 3 at -50,-30: style 50002042 client 126 x 66; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,0; view 1: -50 -32 130 156; items 8: -50 -30 53 152
+  LVM_SCROLL 5,5: style 50002042 client 126 x 66; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,0; view 1: -50 -32 130 156; items 8: -50 -30 53 152
+  item 3 at 300,200: style 50002042 client 126 x 66; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 -2 357 223; items 8: 0 0 353 219
+  LVM_SCROLL 20,20: style 50002042 client 126 x 66; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 -2 357 223; items 8: 0 0 353 219
+  LVM_SCROLL 20,20: places 0,0 0 0 53 19 | 0,19 0 19 53 38 | 0,38 0 38 53 57 | 300,200 300 200 353 219 | 0,76 0 76 53 95 | 0,95 0 95 53 114 | 0,114 0 114 53 133 | 0,133 0 133 53 152 |
+  item 3 at 30,20: style 50002042 client 126 x 66; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 -2 130 156; items 8: 0 0 83 152
+  arranged: style 50002042 client 126 x 66; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 -2 130 156; items 8: 0 0 53 152
+  arranged: places 0,0 0 0 53 19 | 0,19 0 19 53 38 | 0,57 0 57 53 76 | 0,38 0 38 53 57 | 0,76 0 76 53 95 | 0,95 0 95 53 114 | 0,114 0 114 53 133 | 0,133 0 133 53 152 |
+  400 x 300: style 50002042 client 396 x 296; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 -2 396 296; items 8: 0 0 53 152
+  100 x 60: style 50002042 client 96 x 56; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 -2 96 156; items 8: 0 0 53 152
+  LVM_SCROLL 7,9: style 50002042 client 96 x 56; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 -2 96 156; items 8: 0 0 53 152
+  its size again: style 50002042 client 126 x 66; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 -2 126 156; items 8: 0 0 53 152
+  no items: style 50002042 client 126 x 66; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 126 66; items 0: 0 0 0 0
+  one item: style 50002042 client 126 x 66; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 -2 126 66; items 1: 0 0 53 19
+  one item: places 0,0 0 0 53 19 |
+  two items: style 50002042 client 126 x 66; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 -2 126 66; items 2: 0 0 53 38
+ LVS_SMALLICON, 190 x 90, 12 items, LVS_ALIGNLEFT
+  large 43 x 43 small 112 x 19 widths 33 33 33 33 33 33 33 33 33 33 39 39
+  made: style 50100842 client 186 x 69; H 1: 0..398 page 186 pos 0; V 1: 0..100 page 0 pos 0; origin 1: 0,-2; view 1: 0 0 399 63; items 12: 0 2 395 59
+  made: places 0,0 0 2 53 21 | 0,19 0 21 53 40 | 0,38 0 40 53 59 | 112,0 112 2 165 21 | 112,19 112 21 165 40 | 112,38 112 40 165 59 | 224,0 224 2 277 21 | 224,19 224 21 277 40 | 224,38 224 40 277 59 | 336,0 336 2 389 21 | 336,19 336 21 395 40 | 336,38 336 40 395 59 |
+  LVM_SCROLL 0,10: style 50100842 client 186 x 69; H 1: 0..398 page 186 pos 0; V 1: 0..100 page 0 pos 0; origin 1: 0,-2; view 1: 0 0 399 63; items 12: 0 2 395 59
+  LVM_SCROLL 10,0: style 50100842 client 186 x 69; H 1: 0..398 page 186 pos 10; V 1: 0..100 page 0 pos 0; origin 1: 10,-2; view 1: -10 0 389 63; items 12: -10 2 385 59
+  SB_LINEDOWN: style 50100842 client 186 x 69; H 1: 0..398 page 186 pos 10; V 1: 0..100 page 0 pos 21; origin 1: 10,19; view 1: -10 -21 389 42; items 12: -10 -19 385 38
+  SB_LINERIGHT: style 50100842 client 186 x 69; H 1: 0..398 page 186 pos 31; V 1: 0..100 page 0 pos 21; origin 1: 31,19; view 1: -31 -21 368 42; items 12: -31 -19 364 38
+  SB_BOTTOM, SB_RIGHT: style 50100842 client 186 x 69; H 1: 0..398 page 186 pos 213; V 1: 0..100 page 0 pos 100; origin 1: 213,98; view 1: -213 -100 186 -37; items 12: -213 -98 182 -41
+  SB_BOTTOM, SB_RIGHT: places 0,0 -213 -98 -160 -79 | 0,19 -213 -79 -160 -60 | 0,38 -213 -60 -160 -41 | 112,0 -101 -98 -48 -79 | 112,19 -101 -79 -48 -60 | 112,38 -101 -60 -48 -41 | 224,0 11 -98 64 -79 | 224,19 11 -79 64 -60 | 224,38 11 -60 64 -41 | 336,0 123 -98 176 -79 | 336,19 123 -79 182 -60 | 336,38 123 -60 182 -41 |
+  SB_TOP, SB_LEFT: style 50100842 client 186 x 69; H 1: 0..398 page 186 pos 0; V 1: 0..100 page 0 pos 0; origin 1: 0,-2; view 1: 0 0 399 63; items 12: 0 2 395 59
+  item 3 at -20,2: style 50100842 client 186 x 69; H 1: 0..418 page 186 pos 20; V 1: 0..100 page 0 pos 0; origin 1: 0,-2; view 1: -20 0 399 63; items 12: -20 2 395 59
+  item 3 at -50,-30: style 50300842 client 169 x 69; H 1: 0..448 page 169 pos 50; V 1: 0..92 page 69 pos 24; origin 1: 0,-8; view 1: -50 -24 399 69; items 12: -50 -22 395 65
+  LVM_SCROLL 5,5: style 50300842 client 169 x 69; H 1: 0..448 page 169 pos 55; V 1: 0..92 page 69 pos 24; origin 1: 5,-8; view 1: -55 -24 394 69; items 12: -55 -22 390 65
+  item 3 at 300,200: style 50300842 client 169 x 69; H 1: 0..398 page 169 pos 5; V 1: 0..224 page 69 pos 0; origin 1: 5,-2; view 1: -5 0 394 225; items 12: -5 2 390 221
+  LVM_SCROLL 20,20: style 50300842 client 169 x 69; H 1: 0..398 page 169 pos 25; V 1: 0..224 page 69 pos 20; origin 1: 25,18; view 1: -25 -20 374 205; items 12: -25 -18 370 201
+  LVM_SCROLL 20,20: places 0,0 -25 -18 28 1 | 0,19 -25 1 28 20 | 0,38 -25 20 28 39 | 300,200 275 182 328 201 | 112,19 87 1 140 20 | 112,38 87 20 140 39 | 224,0 199 -18 252 1 | 224,19 199 1 252 20 | 224,38 199 20 252 39 | 336,0 311 -18 364 1 | 336,19 311 1 370 20 | 336,38 311 20 370 39 |
+  item 3 at 30,20: style 50100842 client 186 x 69; H 1: 0..398 page 186 pos 25; V 1: 0..0 page 1 pos 0; origin 1: 25,-2; view 1: -25 0 374 63; items 12: -25 2 370 59
+  arranged: style 50100842 client 186 x 69; H 1: 0..398 page 186 pos 25; V 1: 0..0 page 1 pos 0; origin 1: 25,-2; view 1: -25 0 374 63; items 12: -25 2 370 59
+  arranged: places 0,0 -25 2 28 21 | 0,19 -25 21 28 40 | 112,0 87 2 140 21 | 0,38 -25 40 28 59 | 112,19 87 21 140 40 | 112,38 87 40 140 59 | 224,0 199 2 252 21 | 224,19 199 21 252 40 | 224,38 199 40 252 59 | 336,0 311 2 364 21 | 336,19 311 21 370 40 | 336,38 311 40 370 59 |
+  400 x 300: style 50100842 client 396 x 279; H 1: 0..398 page 396 pos 3; V 1: 0..0 page 1 pos 0; origin 1: 3,-2; view 1: -3 0 396 63; items 12: -3 2 392 59
+  100 x 60: style 50300842 client 79 x 39; H 1: 0..398 page 79 pos 3; V 1: 0..62 page 39 pos 0; origin 1: 3,-2; view 1: -3 0 396 63; items 12: -3 2 392 59
+  LVM_SCROLL 7,9: style 50300842 client 79 x 39; H 1: 0..398 page 79 pos 10; V 1: 0..62 page 39 pos 9; origin 1: 10,7; view 1: -10 -9 389 54; items 12: -10 -7 385 50
+  its size again: style 50100842 client 186 x 69; H 1: 0..398 page 186 pos 10; V 1: 0..0 page 1 pos 0; origin 1: 10,-2; view 1: -10 0 389 63; items 12: -10 2 385 59
+  no items: style 50000842 client 186 x 86; H 1: 0..0 page 0 pos 0; V 1: 0..100 page 0 pos 0; origin 1: 0,-2; view 1: 0 2 0 2; items 0: 0 0 0 0
+  one item: style 50000842 client 186 x 86; H 1: 0..0 page 0 pos 0; V 1: 0..100 page 0 pos 0; origin 1: 0,-2; view 1: 0 0 57 25; items 1: 0 2 53 21
+  one item: places 0,0 0 2 53 21 |
+  two items: style 50000842 client 186 x 86; H 1: 0..0 page 0 pos 0; V 1: 0..100 page 0 pos 0; origin 1: 0,-2; view 1: 0 0 57 44; items 2: 0 2 53 40
+ LVS_SMALLICON, 190 x 150, no items
+  large 43 x 43 small 112 x 19 widths
+  made: style 50000042 client 186 x 146; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 0 0; items 0: 0 0 0 0
+  made: places
+  LVM_SCROLL 0,10: style 50000042 client 186 x 146; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 0 0; items 0: 0 0 0 0
+  LVM_SCROLL 10,0: style 50000042 client 186 x 146; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 0 0; items 0: 0 0 0 0
+  SB_LINEDOWN: style 50000042 client 186 x 146; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 0 0; items 0: 0 0 0 0
+  SB_LINERIGHT: style 50000042 client 186 x 146; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 0 0; items 0: 0 0 0 0
+  SB_BOTTOM, SB_RIGHT: style 50000042 client 186 x 146; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 0 0; items 0: 0 0 0 0
+  SB_BOTTOM, SB_RIGHT: places
+  SB_TOP, SB_LEFT: style 50000042 client 186 x 146; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 0 0; items 0: 0 0 0 0
+  400 x 300: style 50000042 client 396 x 296; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 0 0; items 0: 0 0 0 0
+  100 x 60: style 50000042 client 96 x 56; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 0 0; items 0: 0 0 0 0
+  LVM_SCROLL 7,9: style 50000042 client 96 x 56; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 0 0; items 0: 0 0 0 0
+  its size again: style 50000042 client 186 x 146; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 0 0; items 0: 0 0 0 0
+  no items: style 50000042 client 186 x 146; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 0 0; items 0: 0 0 0 0
+  one item: style 50000042 client 186 x 146; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,-2; view 1: 0 0 57 25; items 1: 0 2 53 21
+  one item: places 0,0 0 2 53 21 |
+  two items: style 50000042 client 186 x 146; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 1: 0,-2; view 1: 0 0 57 44; items 2: 0 2 53 40
+lv1085 rows
+ LVS_LIST, 4 items, 300 x 120
+  large 43 x 43 small 112 x 17 widths 33 33 33 33
+  header 0 x 0 visible 0 per page 10
+  made: style 50000043 client 296 x 116; H 1: 0..100 page 0 pos 0; V 1: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 112 85; items 4: 0 0 112 68
+  made: places 0,0 0 0 112 17 | 0,17 0 17 112 34 | 0,34 0 34 112 51 | 0,51 0 51 112 68 |
+  LVM_SCROLL 150,0: style 50000043 client 296 x 116; H 1: 0..100 page 0 pos 0; V 1: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 112 85; items 4: 0 0 112 68
+  SB_BOTTOM, SB_RIGHT: style 50000043 client 296 x 116; H 1: 0..100 page 0 pos 99; V 1: 0..0 page 0 pos 0; origin 1: 11088,0; view 1: 0 0 112 85; items 4: -11088 0 -10976 68
+  SB_BOTTOM, SB_RIGHT: places -11088,0 -11088 0 -10976 17 | -11088,17 -11088 17 -10976 34 | -11088,34 -11088 34 -10976 51 | -11088,51 -11088 51 -10976 68 |
+  400 x 300: style 50000043 client 396 x 296; H 1: 0..100 page 0 pos 0; V 1: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 112 85; items 4: 0 0 112 68
+  100 x 60: style 50100043 client 96 x 39; H 1: 0..1 page 0 pos 0; V 1: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 112 85; items 4: 0 0 224 34
+  no items: style 50000043 client 96 x 56; H 1: 0..100 page 0 pos 0; V 1: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 0 34; items 0: 0 0 0 0
+ LVS_LIST, no items, 300 x 120
+  large 43 x 43 small 112 x 17 widths
+  header 0 x 0 visible 0 per page 10
+  made: style 50000043 client 296 x 116; H 1: 0..100 page 0 pos 0; V 1: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 0 85; items 0: 0 0 0 0
+  made: places
+  LVM_SCROLL 150,0: style 50000043 client 296 x 116; H 1: 0..100 page 0 pos 0; V 1: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 0 85; items 0: 0 0 0 0
+  SB_BOTTOM, SB_RIGHT: style 50000043 client 296 x 116; H 1: 0..100 page 0 pos 99; V 1: 0..0 page 0 pos 0; origin 1: 11088,0; view 1: 0 0 0 85; items 0: 0 0 0 0
+  SB_BOTTOM, SB_RIGHT: places
+  400 x 300: style 50000043 client 396 x 296; H 1: 0..100 page 0 pos 0; V 1: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 0 85; items 0: 0 0 0 0
+  100 x 60: style 50000043 client 96 x 56; H 1: 0..100 page 0 pos 0; V 1: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 0 85; items 0: 0 0 0 0
+  no items: style 50000043 client 96 x 56; H 1: 0..100 page 0 pos 0; V 1: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 0 34; items 0: 0 0 0 0
+ LVS_LIST, 1 item, no images, 300 x 120
+  large 43 x 43 small 96 x 16 widths 33
+  header 0 x 0 visible 0 per page 18
+  made: style 50000043 client 296 x 116; H 1: 0..100 page 0 pos 0; V 1: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 96 96; items 1: 0 0 96 16
+  made: places 0,0 0 0 96 16 |
+  LVM_SCROLL 150,0: style 50000043 client 296 x 116; H 1: 0..100 page 0 pos 0; V 1: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 96 96; items 1: 0 0 96 16
+  SB_BOTTOM, SB_RIGHT: style 50000043 client 296 x 116; H 1: 0..100 page 0 pos 98; V 1: 0..0 page 0 pos 0; origin 1: 9408,0; view 1: 0 0 96 96; items 1: -9408 0 -9312 16
+  SB_BOTTOM, SB_RIGHT: places -9408,0 -9408 0 -9312 16 |
+  400 x 300: style 50000043 client 396 x 296; H 1: 0..100 page 0 pos 0; V 1: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 96 96; items 1: 0 0 96 16
+  100 x 60: style 50000043 client 96 x 56; H 1: 0..100 page 0 pos 0; V 1: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 96 96; items 1: 0 0 96 16
+  no items: style 50000043 client 96 x 56; H 1: 0..100 page 0 pos 0; V 1: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 0 32; items 0: 0 0 0 0
+ LVS_LIST, 30 items, 300 x 120
+  large 43 x 43 small 112 x 17 widths 33 33 33 33 33 33 33 33 33 33 39 39
+  header 0 x 0 visible 0 per page 10
+  made: style 50100043 client 296 x 99; H 1: 0..5 page 2 pos 0; V 1: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 672 85; items 30: 0 0 672 85
+  made: places 0,0 0 0 112 17 | 0,17 0 17 112 34 | 0,34 0 34 112 51 | 0,51 0 51 112 68 | 0,68 0 68 112 85 | 112,0 112 0 224 17 | 112,17 112 17 224 34 | 112,34 112 34 224 51 | 112,51 112 51 224 68 | 112,68 112 68 224 85 | 224,0 224 0 336 17 | 224,17 224 17 336 34 |
+  LVM_SCROLL 150,0: style 50100043 client 296 x 99; H 1: 0..5 page 2 pos 2; V 1: 0..0 page 0 pos 0; origin 1: 224,0; view 1: 0 0 672 85; items 30: -224 0 448 85
+  SB_BOTTOM, SB_RIGHT: style 50100043 client 296 x 99; H 1: 0..5 page 2 pos 4; V 1: 0..0 page 0 pos 0; origin 1: 448,0; view 1: 0 0 672 85; items 30: -448 0 224 85
+  SB_BOTTOM, SB_RIGHT: places -448,0 -448 0 -336 17 | -448,17 -448 17 -336 34 | -448,34 -448 34 -336 51 | -448,51 -448 51 -336 68 | -448,68 -448 68 -336 85 | -336,0 -336 0 -224 17 | -336,17 -336 17 -224 34 | -336,34 -336 34 -224 51 | -336,51 -336 51 -224 68 | -336,68 -336 68 -224 85 | -224,0 -224 0 -112 17 | -224,17 -224 17 -112 34 |
+  400 x 300: style 50000043 client 396 x 296; H 1: 0..1 page 2 pos 0; V 1: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 672 85; items 30: 0 0 224 272
+  100 x 60: style 50100043 client 96 x 39; H 1: 0..14 page 0 pos 0; V 1: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 672 85; items 30: 0 0 1680 34
+  no items: style 50000043 client 96 x 56; H 1: 0..100 page 0 pos 0; V 1: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 0 34; items 0: 0 0 0 0
+ LVS_LIST, 30 items, Explorer, 300 x 120
+  large 43 x 43 small 112 x 17 widths 33 33 33 33 33 33 33 33 33 33 39 39
+  header 0 x 0 visible 0 per page 10
+  made: style 50100043 client 296 x 99; H 1: 0..5 page 2 pos 0; V 1: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 672 85; items 30: 0 0 672 85
+  made: places 0,0 0 0 112 17 | 0,17 0 17 112 34 | 0,34 0 34 112 51 | 0,51 0 51 112 68 | 0,68 0 68 112 85 | 112,0 112 0 224 17 | 112,17 112 17 224 34 | 112,34 112 34 224 51 | 112,51 112 51 224 68 | 112,68 112 68 224 85 | 224,0 224 0 336 17 | 224,17 224 17 336 34 |
+  LVM_SCROLL 150,0: style 50100043 client 296 x 99; H 1: 0..5 page 2 pos 2; V 1: 0..0 page 0 pos 0; origin 1: 224,0; view 1: 0 0 672 85; items 30: -224 0 448 85
+  SB_BOTTOM, SB_RIGHT: style 50100043 client 296 x 99; H 1: 0..5 page 2 pos 4; V 1: 0..0 page 0 pos 0; origin 1: 448,0; view 1: 0 0 672 85; items 30: -448 0 224 85
+  SB_BOTTOM, SB_RIGHT: places -448,0 -448 0 -336 17 | -448,17 -448 17 -336 34 | -448,34 -448 34 -336 51 | -448,51 -448 51 -336 68 | -448,68 -448 68 -336 85 | -336,0 -336 0 -224 17 | -336,17 -336 17 -224 34 | -336,34 -336 34 -224 51 | -336,51 -336 51 -224 68 | -336,68 -336 68 -224 85 | -224,0 -224 0 -112 17 | -224,17 -224 17 -112 34 |
+  400 x 300: style 50000043 client 396 x 296; H 1: 0..1 page 2 pos 0; V 1: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 672 85; items 30: 0 0 224 272
+  100 x 60: style 50100043 client 96 x 39; H 1: 0..14 page 0 pos 0; V 1: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 672 85; items 30: 0 0 1680 34
+  no items: style 50000043 client 96 x 56; H 1: 0..100 page 0 pos 0; V 1: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 0 34; items 0: 0 0 0 0
+ LVS_REPORT, 4 items, a column of 100, 300 x 120
+  large 43 x 43 small 112 x 19 widths 33 33 33 33
+  header 296 x 24 visible 1 per page 4
+  made: style 50000041 client 296 x 116; H 1: 0..99 page 100 pos 0; V 1: 0..3 page 4 pos 0; origin 1: 0,0; view 1: 0 0 112 76; items 4: 0 24 100 100
+  made: places 4,24 0 24 100 43 | 4,43 0 43 100 62 | 4,62 0 62 100 81 | 4,81 0 81 100 100 |
+  LVM_SCROLL 0,40: style 50000041 client 296 x 116; H 1: 0..99 page 100 pos 0; V 1: 0..3 page 4 pos 0; origin 1: 0,0; view 1: 0 0 112 76; items 4: 0 24 100 100
+  LVM_SCROLL 30,0: style 50000041 client 296 x 116; H 1: 0..99 page 100 pos 0; V 1: 0..3 page 4 pos 0; origin 1: 0,0; view 1: 0 0 112 76; items 4: 0 24 100 100
+  SB_BOTTOM, SB_RIGHT: style 50000041 client 296 x 116; H 1: 0..99 page 100 pos 0; V 1: 0..3 page 4 pos 0; origin 1: 0,0; view 1: 0 0 112 76; items 4: 0 24 100 100
+  SB_BOTTOM, SB_RIGHT: places 4,24 0 24 100 43 | 4,43 0 43 100 62 | 4,62 0 62 100 81 | 4,81 0 81 100 100 |
+  400 x 300: style 50000041 client 396 x 296; H 1: 0..99 page 100 pos 0; V 1: 0..3 page 4 pos 0; origin 1: 0,0; view 1: 0 0 112 76; items 4: 0 24 100 100
+  100 x 60: style 50300041 client 79 x 39; H 1: 0..99 page 79 pos 0; V 1: 0..3 page 0 pos 0; origin 1: 0,0; view 1: 0 0 112 76; items 4: 0 24 100 100
+  column 0 of 37: style 50200041 client 79 x 56; H 1: 0..36 page 37 pos 0; V 1: 0..3 page 1 pos 0; origin 1: 0,0; view 1: 0 0 112 76; items 4: 0 24 37 100
+  no items: style 50000041 client 96 x 56; H 1: 0..36 page 37 pos 0; V 1: 0..0 page 1 pos 0; origin 1: 0,0; view 1: 0 0 112 0; items 0: 0 0 0 0
+ LVS_REPORT, 4 items, a column of 50, 300 x 120
+  large 43 x 43 small 112 x 19 widths 33 33 33 33
+  header 296 x 24 visible 1 per page 4
+  made: style 50000041 client 296 x 116; H 1: 0..49 page 50 pos 0; V 1: 0..3 page 4 pos 0; origin 1: 0,0; view 1: 0 0 112 76; items 4: 0 24 50 100
+  made: places 4,24 0 24 50 43 | 4,43 0 43 50 62 | 4,62 0 62 50 81 | 4,81 0 81 50 100 |
+  LVM_SCROLL 0,40: style 50000041 client 296 x 116; H 1: 0..49 page 50 pos 0; V 1: 0..3 page 4 pos 0; origin 1: 0,0; view 1: 0 0 112 76; items 4: 0 24 50 100
+  LVM_SCROLL 30,0: style 50000041 client 296 x 116; H 1: 0..49 page 50 pos 0; V 1: 0..3 page 4 pos 0; origin 1: 0,0; view 1: 0 0 112 76; items 4: 0 24 50 100
+  SB_BOTTOM, SB_RIGHT: style 50000041 client 296 x 116; H 1: 0..49 page 50 pos 0; V 1: 0..3 page 4 pos 0; origin 1: 0,0; view 1: 0 0 112 76; items 4: 0 24 50 100
+  SB_BOTTOM, SB_RIGHT: places 4,24 0 24 50 43 | 4,43 0 43 50 62 | 4,62 0 62 50 81 | 4,81 0 81 50 100 |
+  400 x 300: style 50000041 client 396 x 296; H 1: 0..49 page 50 pos 0; V 1: 0..3 page 4 pos 0; origin 1: 0,0; view 1: 0 0 112 76; items 4: 0 24 50 100
+  100 x 60: style 50200041 client 79 x 56; H 1: 0..49 page 50 pos 0; V 1: 0..3 page 1 pos 0; origin 1: 0,0; view 1: 0 0 112 76; items 4: 0 24 50 100
+  column 0 of 37: style 50200041 client 79 x 56; H 1: 0..36 page 37 pos 0; V 1: 0..3 page 1 pos 0; origin 1: 0,0; view 1: 0 0 112 76; items 4: 0 24 37 100
+  no items: style 50000041 client 96 x 56; H 1: 0..36 page 37 pos 0; V 1: 0..0 page 1 pos 0; origin 1: 0,0; view 1: 0 0 112 0; items 0: 0 0 0 0
+ LVS_REPORT, 4 items, a column of 200, 300 x 120
+  large 43 x 43 small 112 x 19 widths 33 33 33 33
+  header 296 x 24 visible 1 per page 4
+  made: style 50000041 client 296 x 116; H 1: 0..199 page 200 pos 0; V 1: 0..3 page 4 pos 0; origin 1: 0,0; view 1: 0 0 112 76; items 4: 0 24 200 100
+  made: places 4,24 0 24 200 43 | 4,43 0 43 200 62 | 4,62 0 62 200 81 | 4,81 0 81 200 100 |
+  LVM_SCROLL 0,40: style 50000041 client 296 x 116; H 1: 0..199 page 200 pos 0; V 1: 0..3 page 4 pos 0; origin 1: 0,0; view 1: 0 0 112 76; items 4: 0 24 200 100
+  LVM_SCROLL 30,0: style 50000041 client 296 x 116; H 1: 0..199 page 200 pos 0; V 1: 0..3 page 4 pos 0; origin 1: 0,0; view 1: 0 0 112 76; items 4: 0 24 200 100
+  SB_BOTTOM, SB_RIGHT: style 50000041 client 296 x 116; H 1: 0..199 page 200 pos 0; V 1: 0..3 page 4 pos 0; origin 1: 0,0; view 1: 0 0 112 76; items 4: 0 24 200 100
+  SB_BOTTOM, SB_RIGHT: places 4,24 0 24 200 43 | 4,43 0 43 200 62 | 4,62 0 62 200 81 | 4,81 0 81 200 100 |
+  400 x 300: style 50000041 client 396 x 296; H 1: 0..199 page 200 pos 0; V 1: 0..3 page 4 pos 0; origin 1: 0,0; view 1: 0 0 112 76; items 4: 0 24 200 100
+  100 x 60: style 50300041 client 79 x 39; H 1: 0..199 page 79 pos 0; V 1: 0..3 page 0 pos 0; origin 1: 0,0; view 1: 0 0 112 76; items 4: 0 24 200 100
+  column 0 of 37: style 50200041 client 79 x 56; H 1: 0..36 page 37 pos 0; V 1: 0..3 page 1 pos 0; origin 1: 0,0; view 1: 0 0 112 76; items 4: 0 24 37 100
+  no items: style 50000041 client 96 x 56; H 1: 0..36 page 37 pos 0; V 1: 0..0 page 1 pos 0; origin 1: 0,0; view 1: 0 0 112 0; items 0: 0 0 0 0
+ LVS_REPORT, 4 items, no images, a column of 100, 300 x 120
+  large 43 x 43 small 96 x 19 widths 33 33 33 33
+  header 296 x 24 visible 1 per page 4
+  made: style 50000041 client 296 x 116; H 1: 0..99 page 100 pos 0; V 1: 0..3 page 4 pos 0; origin 1: 0,0; view 1: 0 0 96 76; items 4: 0 24 100 100
+  made: places 4,24 0 24 100 43 | 4,43 0 43 100 62 | 4,62 0 62 100 81 | 4,81 0 81 100 100 |
+  LVM_SCROLL 0,40: style 50000041 client 296 x 116; H 1: 0..99 page 100 pos 0; V 1: 0..3 page 4 pos 0; origin 1: 0,0; view 1: 0 0 96 76; items 4: 0 24 100 100
+  LVM_SCROLL 30,0: style 50000041 client 296 x 116; H 1: 0..99 page 100 pos 0; V 1: 0..3 page 4 pos 0; origin 1: 0,0; view 1: 0 0 96 76; items 4: 0 24 100 100
+  SB_BOTTOM, SB_RIGHT: style 50000041 client 296 x 116; H 1: 0..99 page 100 pos 0; V 1: 0..3 page 4 pos 0; origin 1: 0,0; view 1: 0 0 96 76; items 4: 0 24 100 100
+  SB_BOTTOM, SB_RIGHT: places 4,24 0 24 100 43 | 4,43 0 43 100 62 | 4,62 0 62 100 81 | 4,81 0 81 100 100 |
+  400 x 300: style 50000041 client 396 x 296; H 1: 0..99 page 100 pos 0; V 1: 0..3 page 4 pos 0; origin 1: 0,0; view 1: 0 0 96 76; items 4: 0 24 100 100
+  100 x 60: style 50300041 client 79 x 39; H 1: 0..99 page 79 pos 0; V 1: 0..3 page 0 pos 0; origin 1: 0,0; view 1: 0 0 96 76; items 4: 0 24 100 100
+  column 0 of 37: style 50200041 client 79 x 56; H 1: 0..36 page 37 pos 0; V 1: 0..3 page 1 pos 0; origin 1: 0,0; view 1: 0 0 96 76; items 4: 0 24 37 100
+  no items: style 50000041 client 96 x 56; H 1: 0..36 page 37 pos 0; V 1: 0..0 page 1 pos 0; origin 1: 0,0; view 1: 0 0 96 0; items 0: 0 0 0 0
+ LVS_REPORT, 4 items, columns of 100 and 80, 300 x 120
+  large 43 x 43 small 112 x 19 widths 33 33 33 33
+  header 296 x 24 visible 1 per page 4
+  made: style 50000041 client 296 x 116; H 1: 0..179 page 180 pos 0; V 1: 0..3 page 4 pos 0; origin 1: 0,0; view 1: 0 0 112 76; items 4: 0 24 180 100
+  made: places 4,24 0 24 180 43 | 4,43 0 43 180 62 | 4,62 0 62 180 81 | 4,81 0 81 180 100 |
+  LVM_SCROLL 0,40: style 50000041 client 296 x 116; H 1: 0..179 page 180 pos 0; V 1: 0..3 page 4 pos 0; origin 1: 0,0; view 1: 0 0 112 76; items 4: 0 24 180 100
+  LVM_SCROLL 30,0: style 50000041 client 296 x 116; H 1: 0..179 page 180 pos 0; V 1: 0..3 page 4 pos 0; origin 1: 0,0; view 1: 0 0 112 76; items 4: 0 24 180 100
+  SB_BOTTOM, SB_RIGHT: style 50000041 client 296 x 116; H 1: 0..179 page 180 pos 0; V 1: 0..3 page 4 pos 0; origin 1: 0,0; view 1: 0 0 112 76; items 4: 0 24 180 100
+  SB_BOTTOM, SB_RIGHT: places 4,24 0 24 180 43 | 4,43 0 43 180 62 | 4,62 0 62 180 81 | 4,81 0 81 180 100 |
+  400 x 300: style 50000041 client 396 x 296; H 1: 0..179 page 180 pos 0; V 1: 0..3 page 4 pos 0; origin 1: 0,0; view 1: 0 0 112 76; items 4: 0 24 180 100
+  100 x 60: style 50300041 client 79 x 39; H 1: 0..179 page 79 pos 0; V 1: 0..3 page 0 pos 0; origin 1: 0,0; view 1: 0 0 112 76; items 4: 0 24 180 100
+  column 0 of 37: style 50300041 client 79 x 39; H 1: 0..116 page 79 pos 0; V 1: 0..3 page 0 pos 0; origin 1: 0,0; view 1: 0 0 112 76; items 4: 0 24 117 100
+  no items: style 50100041 client 96 x 39; H 1: 0..116 page 96 pos 0; V 1: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 112 0; items 0: 0 0 0 0
+ LVS_REPORT, 4 items, columns of 300 and 80, 300 x 120
+  large 43 x 43 small 112 x 19 widths 33 33 33 33
+  header 296 x 24 visible 1 per page 3
+  made: style 50300041 client 279 x 99; H 1: 0..379 page 279 pos 0; V 1: 0..3 page 3 pos 0; origin 1: 0,0; view 1: 0 0 112 76; items 4: 0 24 380 100
+  made: places 4,24 0 24 380 43 | 4,43 0 43 380 62 | 4,62 0 62 380 81 | 4,81 0 81 380 100 |
+  LVM_SCROLL 0,40: style 50300041 client 279 x 99; H 1: 0..379 page 279 pos 0; V 1: 0..3 page 3 pos 1; origin 1: 0,19; view 1: 0 -19 112 57; items 4: 0 5 380 81
+  LVM_SCROLL 30,0: style 50300041 client 279 x 99; H 1: 0..379 page 279 pos 30; V 1: 0..3 page 3 pos 1; origin 1: 30,19; view 1: -30 -19 82 57; items 4: -30 5 350 81
+  SB_BOTTOM, SB_RIGHT: style 50300041 client 279 x 99; H 1: 0..379 page 279 pos 101; V 1: 0..3 page 3 pos 1; origin 1: 101,19; view 1: -101 -19 11 57; items 4: -101 5 279 81
+  SB_BOTTOM, SB_RIGHT: places -97,5 -101 5 279 24 | -97,24 -101 24 279 43 | -97,43 -101 43 279 62 | -97,62 -101 62 279 81 |
+  400 x 300: style 50000041 client 396 x 296; H 1: 0..379 page 380 pos 0; V 1: 0..3 page 4 pos 0; origin 1: 0,0; view 1: 0 0 112 76; items 4: 0 24 380 100
+  100 x 60: style 50300041 client 79 x 39; H 1: 0..379 page 79 pos 0; V 1: 0..3 page 0 pos 0; origin 1: 0,0; view 1: 0 0 112 76; items 4: 0 24 380 100
+  column 0 of 37: style 50300041 client 79 x 39; H 1: 0..116 page 79 pos 0; V 1: 0..3 page 0 pos 0; origin 1: 0,0; view 1: 0 0 112 76; items 4: 0 24 117 100
+  no items: style 50100041 client 96 x 39; H 1: 0..116 page 96 pos 0; V 1: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 112 0; items 0: 0 0 0 0
+ LVS_REPORT, 4 items, no columns, 300 x 120
+  large 43 x 43 small 112 x 19 widths 33 33 33 33
+  header 296 x 24 visible 1 per page 4
+  made: style 50000041 client 296 x 116; H 1: 0..0 page 1 pos 0; V 1: 0..3 page 4 pos 0; origin 1: 0,0; view 1: 0 0 112 76; items 4: 0 24 0 100
+  made: places 4,24 0 24 0 43 | 4,43 0 43 0 62 | 4,62 0 62 0 81 | 4,81 0 81 0 100 |
+  LVM_SCROLL 0,40: style 50000041 client 296 x 116; H 1: 0..0 page 1 pos 0; V 1: 0..3 page 4 pos 0; origin 1: 0,0; view 1: 0 0 112 76; items 4: 0 24 0 100
+  LVM_SCROLL 30,0: style 50000041 client 296 x 116; H 1: 0..0 page 1 pos 0; V 1: 0..3 page 4 pos 0; origin 1: 0,0; view 1: 0 0 112 76; items 4: 0 24 0 100
+  SB_BOTTOM, SB_RIGHT: style 50000041 client 296 x 116; H 1: 0..0 page 1 pos 0; V 1: 0..3 page 4 pos 0; origin 1: 0,0; view 1: 0 0 112 76; items 4: 0 24 0 100
+  SB_BOTTOM, SB_RIGHT: places 4,24 0 24 0 43 | 4,43 0 43 0 62 | 4,62 0 62 0 81 | 4,81 0 81 0 100 |
+  400 x 300: style 50000041 client 396 x 296; H 1: 0..0 page 1 pos 0; V 1: 0..3 page 4 pos 0; origin 1: 0,0; view 1: 0 0 112 76; items 4: 0 24 0 100
+  100 x 60: style 50200041 client 79 x 56; H 1: 0..0 page 1 pos 0; V 1: 0..3 page 1 pos 0; origin 1: 0,0; view 1: 0 0 112 76; items 4: 0 24 0 100
+  column 0 of 37: style 50200041 client 79 x 56; H 1: 0..0 page 1 pos 0; V 1: 0..3 page 1 pos 0; origin 1: 0,0; view 1: 0 0 112 76; items 4: 0 24 0 100
+  no items: style 50000041 client 96 x 56; H 1: 0..0 page 1 pos 0; V 1: 0..100 page 0 pos 0; origin 1: 0,0; view 1: 0 0 112 0; items 0: 0 0 0 0
+ LVS_REPORT, no items, a column of 100, 300 x 120
+  large 43 x 43 small 112 x 19 widths
+  header 296 x 24 visible 1 per page 4
+  made: style 50000041 client 296 x 116; H 1: 0..99 page 100 pos 0; V 1: 0..0 page 1 pos 0; origin 1: 0,0; view 1: 0 0 112 0; items 0: 0 0 0 0
+  made: places
+  LVM_SCROLL 0,40: style 50000041 client 296 x 116; H 1: 0..99 page 100 pos 0; V 1: 0..0 page 1 pos 0; origin 1: 0,0; view 1: 0 0 112 0; items 0: 0 0 0 0
+  LVM_SCROLL 30,0: style 50000041 client 296 x 116; H 1: 0..99 page 100 pos 0; V 1: 0..0 page 1 pos 0; origin 1: 0,0; view 1: 0 0 112 0; items 0: 0 0 0 0
+  SB_BOTTOM, SB_RIGHT: style 50000041 client 296 x 116; H 1: 0..99 page 100 pos 0; V 1: 0..0 page 1 pos 0; origin 1: 0,0; view 1: 0 0 112 0; items 0: 0 0 0 0
+  SB_BOTTOM, SB_RIGHT: places
+  400 x 300: style 50000041 client 396 x 296; H 1: 0..99 page 100 pos 0; V 1: 0..0 page 1 pos 0; origin 1: 0,0; view 1: 0 0 112 0; items 0: 0 0 0 0
+  100 x 60: style 50100041 client 96 x 39; H 1: 0..99 page 96 pos 0; V 1: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 112 0; items 0: 0 0 0 0
+  column 0 of 37: style 50000041 client 96 x 56; H 1: 0..36 page 37 pos 0; V 1: 0..0 page 1 pos 0; origin 1: 0,0; view 1: 0 0 112 0; items 0: 0 0 0 0
+  no items: style 50000041 client 96 x 56; H 1: 0..36 page 37 pos 0; V 1: 0..0 page 1 pos 0; origin 1: 0,0; view 1: 0 0 112 0; items 0: 0 0 0 0
+ LVS_REPORT, 1 item, a column of 100, 300 x 120
+  large 43 x 43 small 112 x 19 widths 33
+  header 296 x 24 visible 1 per page 4
+  made: style 50000041 client 296 x 116; H 1: 0..99 page 100 pos 0; V 1: 0..0 page 1 pos 0; origin 1: 0,0; view 1: 0 0 112 19; items 1: 0 24 100 43
+  made: places 4,24 0 24 100 43 |
+  LVM_SCROLL 0,40: style 50000041 client 296 x 116; H 1: 0..99 page 100 pos 0; V 1: 0..0 page 1 pos 0; origin 1: 0,0; view 1: 0 0 112 19; items 1: 0 24 100 43
+  LVM_SCROLL 30,0: style 50000041 client 296 x 116; H 1: 0..99 page 100 pos 0; V 1: 0..0 page 1 pos 0; origin 1: 0,0; view 1: 0 0 112 19; items 1: 0 24 100 43
+  SB_BOTTOM, SB_RIGHT: style 50000041 client 296 x 116; H 1: 0..99 page 100 pos 0; V 1: 0..0 page 1 pos 0; origin 1: 0,0; view 1: 0 0 112 19; items 1: 0 24 100 43
+  SB_BOTTOM, SB_RIGHT: places 4,24 0 24 100 43 |
+  400 x 300: style 50000041 client 396 x 296; H 1: 0..99 page 100 pos 0; V 1: 0..0 page 1 pos 0; origin 1: 0,0; view 1: 0 0 112 19; items 1: 0 24 100 43
+  100 x 60: style 50100041 client 96 x 39; H 1: 0..99 page 79 pos 0; V 1: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 112 19; items 1: 0 24 100 43
+  column 0 of 37: style 50000041 client 96 x 56; H 1: 0..36 page 37 pos 0; V 1: 0..0 page 1 pos 0; origin 1: 0,0; view 1: 0 0 112 19; items 1: 0 24 37 43
+  no items: style 50000041 client 96 x 56; H 1: 0..36 page 37 pos 0; V 1: 0..0 page 1 pos 0; origin 1: 0,0; view 1: 0 0 112 0; items 0: 0 0 0 0
+ LVS_REPORT, 30 items, a column of 100, 300 x 120
+  large 43 x 43 small 112 x 19 widths 33 33 33 33 33 33 33 33 33 33 39 39
+  header 296 x 24 visible 1 per page 4
+  made: style 50200041 client 279 x 116; H 1: 0..99 page 100 pos 0; V 1: 0..29 page 4 pos 0; origin 1: 0,0; view 1: 0 0 112 570; items 30: 0 24 100 594
+  made: places 4,24 0 24 100 43 | 4,43 0 43 100 62 | 4,62 0 62 100 81 | 4,81 0 81 100 100 | 4,100 0 100 100 119 | 4,119 0 119 100 138 | 4,138 0 138 100 157 | 4,157 0 157 100 176 | 4,176 0 176 100 195 | 4,195 0 195 100 214 | 4,214 0 214 100 233 | 4,233 0 233 100 252 |
+  LVM_SCROLL 0,40: style 50200041 client 279 x 116; H 1: 0..99 page 100 pos 0; V 1: 0..29 page 4 pos 2; origin 1: 0,38; view 1: 0 -38 112 532; items 30: 0 -14 100 556
+  LVM_SCROLL 30,0: style 50200041 client 279 x 116; H 1: 0..99 page 100 pos 0; V 1: 0..29 page 4 pos 2; origin 1: 0,38; view 1: 0 -38 112 532; items 30: 0 -14 100 556
+  SB_BOTTOM, SB_RIGHT: style 50200041 client 279 x 116; H 1: 0..99 page 100 pos 0; V 1: 0..29 page 4 pos 26; origin 1: 0,494; view 1: 0 -494 112 76; items 30: 0 -470 100 100
+  SB_BOTTOM, SB_RIGHT: places 4,-470 0 -470 100 -451 | 4,-451 0 -451 100 -432 | 4,-432 0 -432 100 -413 | 4,-413 0 -413 100 -394 | 4,-394 0 -394 100 -375 | 4,-375 0 -375 100 -356 | 4,-356 0 -356 100 -337 | 4,-337 0 -337 100 -318 | 4,-318 0 -318 100 -299 | 4,-299 0 -299 100 -280 | 4,-280 0 -280 100 -261 | 4,-261 0 -261 100 -242 |
+  400 x 300: style 50200041 client 379 x 296; H 1: 0..99 page 100 pos 0; V 1: 0..29 page 14 pos 0; origin 1: 0,0; view 1: 0 0 112 570; items 30: 0 24 100 594
+  100 x 60: style 50300041 client 79 x 39; H 1: 0..99 page 79 pos 0; V 1: 0..29 page 0 pos 0; origin 1: 0,0; view 1: 0 0 112 570; items 30: 0 24 100 594
+  column 0 of 37: style 50200041 client 79 x 56; H 1: 0..36 page 37 pos 0; V 1: 0..29 page 1 pos 0; origin 1: 0,0; view 1: 0 0 112 570; items 30: 0 24 37 594
+  no items: style 50000041 client 96 x 56; H 1: 0..36 page 37 pos 0; V 1: 0..0 page 1 pos 0; origin 1: 0,0; view 1: 0 0 112 0; items 0: 0 0 0 0
+ LVS_REPORT, 30 items, columns of 300 and 80, 300 x 120
+  large 43 x 43 small 112 x 19 widths 33 33 33 33 33 33 33 33 33 33 39 39
+  header 296 x 24 visible 1 per page 3
+  made: style 50300041 client 279 x 99; H 1: 0..379 page 279 pos 0; V 1: 0..29 page 3 pos 0; origin 1: 0,0; view 1: 0 0 112 570; items 30: 0 24 380 594
+  made: places 4,24 0 24 380 43 | 4,43 0 43 380 62 | 4,62 0 62 380 81 | 4,81 0 81 380 100 | 4,100 0 100 380 119 | 4,119 0 119 380 138 | 4,138 0 138 380 157 | 4,157 0 157 380 176 | 4,176 0 176 380 195 | 4,195 0 195 380 214 | 4,214 0 214 380 233 | 4,233 0 233 380 252 |
+  LVM_SCROLL 0,40: style 50300041 client 279 x 99; H 1: 0..379 page 279 pos 0; V 1: 0..29 page 3 pos 2; origin 1: 0,38; view 1: 0 -38 112 532; items 30: 0 -14 380 556
+  LVM_SCROLL 30,0: style 50300041 client 279 x 99; H 1: 0..379 page 279 pos 30; V 1: 0..29 page 3 pos 2; origin 1: 30,38; view 1: -30 -38 82 532; items 30: -30 -14 350 556
+  SB_BOTTOM, SB_RIGHT: style 50300041 client 279 x 99; H 1: 0..379 page 279 pos 101; V 1: 0..29 page 3 pos 27; origin 1: 101,513; view 1: -101 -513 11 57; items 30: -101 -489 279 81
+  SB_BOTTOM, SB_RIGHT: places -97,-489 -101 -489 279 -470 | -97,-470 -101 -470 279 -451 | -97,-451 -101 -451 279 -432 | -97,-432 -101 -432 279 -413 | -97,-413 -101 -413 279 -394 | -97,-394 -101 -394 279 -375 | -97,-375 -101 -375 279 -356 | -97,-356 -101 -356 279 -337 | -97,-337 -101 -337 279 -318 | -97,-318 -101 -318 279 -299 | -97,-299 -101 -299 279 -280 | -97,-280 -101 -280 279 -261 |
+  400 x 300: style 50300041 client 379 x 279; H 1: 0..379 page 379 pos 0; V 1: 0..29 page 13 pos 0; origin 1: 0,0; view 1: 0 0 112 570; items 30: 0 24 380 594
+  100 x 60: style 50300041 client 79 x 39; H 1: 0..379 page 79 pos 0; V 1: 0..29 page 0 pos 0; origin 1: 0,0; view 1: 0 0 112 570; items 30: 0 24 380 594
+  column 0 of 37: style 50300041 client 79 x 39; H 1: 0..116 page 79 pos 0; V 1: 0..29 page 0 pos 0; origin 1: 0,0; view 1: 0 0 112 570; items 30: 0 24 117 594
+  no items: style 50100041 client 96 x 39; H 1: 0..116 page 96 pos 0; V 1: 0..0 page 0 pos 0; origin 1: 0,0; view 1: 0 0 112 0; items 0: 0 0 0 0
+ LVS_REPORT, 30 items, a column of 100, Explorer, 300 x 120
+  large 43 x 43 small 112 x 19 widths 33 33 33 33 33 33 33 33 33 33 39 39
+  header 296 x 24 visible 1 per page 4
+  made: style 50200041 client 279 x 116; H 1: 0..99 page 100 pos 0; V 1: 0..29 page 4 pos 0; origin 1: 0,0; view 1: 0 0 112 570; items 30: 0 24 100 594
+  made: places 4,24 0 24 100 43 | 4,43 0 43 100 62 | 4,62 0 62 100 81 | 4,81 0 81 100 100 | 4,100 0 100 100 119 | 4,119 0 119 100 138 | 4,138 0 138 100 157 | 4,157 0 157 100 176 | 4,176 0 176 100 195 | 4,195 0 195 100 214 | 4,214 0 214 100 233 | 4,233 0 233 100 252 |
+  LVM_SCROLL 0,40: style 50200041 client 279 x 116; H 1: 0..99 page 100 pos 0; V 1: 0..29 page 4 pos 2; origin 1: 0,38; view 1: 0 -38 112 532; items 30: 0 -14 100 556
+  LVM_SCROLL 30,0: style 50200041 client 279 x 116; H 1: 0..99 page 100 pos 0; V 1: 0..29 page 4 pos 2; origin 1: 0,38; view 1: 0 -38 112 532; items 30: 0 -14 100 556
+  SB_BOTTOM, SB_RIGHT: style 50200041 client 279 x 116; H 1: 0..99 page 100 pos 0; V 1: 0..29 page 4 pos 26; origin 1: 0,494; view 1: 0 -494 112 76; items 30: 0 -470 100 100
+  SB_BOTTOM, SB_RIGHT: places 4,-470 0 -470 100 -451 | 4,-451 0 -451 100 -432 | 4,-432 0 -432 100 -413 | 4,-413 0 -413 100 -394 | 4,-394 0 -394 100 -375 | 4,-375 0 -375 100 -356 | 4,-356 0 -356 100 -337 | 4,-337 0 -337 100 -318 | 4,-318 0 -318 100 -299 | 4,-299 0 -299 100 -280 | 4,-280 0 -280 100 -261 | 4,-261 0 -261 100 -242 |
+  400 x 300: style 50200041 client 379 x 296; H 1: 0..99 page 100 pos 0; V 1: 0..29 page 14 pos 0; origin 1: 0,0; view 1: 0 0 112 570; items 30: 0 24 100 594
+  100 x 60: style 50300041 client 79 x 39; H 1: 0..99 page 79 pos 0; V 1: 0..29 page 0 pos 0; origin 1: 0,0; view 1: 0 0 112 570; items 30: 0 24 100 594
+  column 0 of 37: style 50200041 client 79 x 56; H 1: 0..36 page 37 pos 0; V 1: 0..29 page 1 pos 0; origin 1: 0,0; view 1: 0 0 112 570; items 30: 0 24 37 594
+  no items: style 50000041 client 96 x 56; H 1: 0..36 page 37 pos 0; V 1: 0..0 page 1 pos 0; origin 1: 0,0; view 1: 0 0 112 0; items 0: 0 0 0 0
+ LVS_REPORT, 30 items, a column of 100, LVS_NOCOLUMNHEADER, 300 x 120
+  large 43 x 43 small 112 x 19 widths 33 33 33 33 33 33 33 33 33 33 39 39
+  header 296 x 0 visible 1 per page 6
+  made: style 50204041 client 279 x 116; H 1: 0..99 page 100 pos 0; V 1: 0..29 page 6 pos 0; origin 1: 0,0; view 1: 0 0 112 570; items 30: 0 0 100 570
+  made: places 4,0 0 0 100 19 | 4,19 0 19 100 38 | 4,38 0 38 100 57 | 4,57 0 57 100 76 | 4,76 0 76 100 95 | 4,95 0 95 100 114 | 4,114 0 114 100 133 | 4,133 0 133 100 152 | 4,152 0 152 100 171 | 4,171 0 171 100 190 | 4,190 0 190 100 209 | 4,209 0 209 100 228 |
+  LVM_SCROLL 0,40: style 50204041 client 279 x 116; H 1: 0..99 page 100 pos 0; V 1: 0..29 page 6 pos 2; origin 1: 0,38; view 1: 0 -38 112 532; items 30: 0 -38 100 532
+  LVM_SCROLL 30,0: style 50204041 client 279 x 116; H 1: 0..99 page 100 pos 0; V 1: 0..29 page 6 pos 2; origin 1: 0,38; view 1: 0 -38 112 532; items 30: 0 -38 100 532
+  SB_BOTTOM, SB_RIGHT: style 50204041 client 279 x 116; H 1: 0..99 page 100 pos 0; V 1: 0..29 page 6 pos 24; origin 1: 0,456; view 1: 0 -456 112 114; items 30: 0 -456 100 114
+  SB_BOTTOM, SB_RIGHT: places 4,-456 0 -456 100 -437 | 4,-437 0 -437 100 -418 | 4,-418 0 -418 100 -399 | 4,-399 0 -399 100 -380 | 4,-380 0 -380 100 -361 | 4,-361 0 -361 100 -342 | 4,-342 0 -342 100 -323 | 4,-323 0 -323 100 -304 | 4,-304 0 -304 100 -285 | 4,-285 0 -285 100 -266 | 4,-266 0 -266 100 -247 | 4,-247 0 -247 100 -228 |
+  400 x 300: style 50204041 client 379 x 296; H 1: 0..99 page 100 pos 0; V 1: 0..29 page 15 pos 0; origin 1: 0,0; view 1: 0 0 112 570; items 30: 0 0 100 570
+  100 x 60: style 50304041 client 79 x 39; H 1: 0..99 page 79 pos 0; V 1: 0..29 page 2 pos 0; origin 1: 0,0; view 1: 0 0 112 570; items 30: 0 0 100 570
+  column 0 of 37: style 50204041 client 79 x 56; H 1: 0..36 page 37 pos 0; V 1: 0..29 page 2 pos 0; origin 1: 0,0; view 1: 0 0 112 570; items 30: 0 0 37 570
+  no items: style 50004041 client 96 x 56; H 1: 0..36 page 37 pos 0; V 1: 0..0 page 1 pos 0; origin 1: 0,0; view 1: 0 0 112 0; items 0: 0 0 0 0
+ LVS_REPORT, 4 items, a column of 100, LVS_NOCOLUMNHEADER, 300 x 120
+  large 43 x 43 small 112 x 19 widths 33 33 33 33
+  header 296 x 0 visible 1 per page 6
+  made: style 50004041 client 296 x 116; H 1: 0..99 page 100 pos 0; V 1: 0..3 page 4 pos 0; origin 1: 0,0; view 1: 0 0 112 76; items 4: 0 0 100 76
+  made: places 4,0 0 0 100 19 | 4,19 0 19 100 38 | 4,38 0 38 100 57 | 4,57 0 57 100 76 |
+  LVM_SCROLL 0,40: style 50004041 client 296 x 116; H 1: 0..99 page 100 pos 0; V 1: 0..3 page 4 pos 0; origin 1: 0,0; view 1: 0 0 112 76; items 4: 0 0 100 76
+  LVM_SCROLL 30,0: style 50004041 client 296 x 116; H 1: 0..99 page 100 pos 0; V 1: 0..3 page 4 pos 0; origin 1: 0,0; view 1: 0 0 112 76; items 4: 0 0 100 76
+  SB_BOTTOM, SB_RIGHT: style 50004041 client 296 x 116; H 1: 0..99 page 100 pos 0; V 1: 0..3 page 4 pos 0; origin 1: 0,0; view 1: 0 0 112 76; items 4: 0 0 100 76
+  SB_BOTTOM, SB_RIGHT: places 4,0 0 0 100 19 | 4,19 0 19 100 38 | 4,38 0 38 100 57 | 4,57 0 57 100 76 |
+  400 x 300: style 50004041 client 396 x 296; H 1: 0..99 page 100 pos 0; V 1: 0..3 page 4 pos 0; origin 1: 0,0; view 1: 0 0 112 76; items 4: 0 0 100 76
+  100 x 60: style 50304041 client 79 x 39; H 1: 0..99 page 79 pos 0; V 1: 0..3 page 2 pos 0; origin 1: 0,0; view 1: 0 0 112 76; items 4: 0 0 100 76
+  column 0 of 37: style 50204041 client 79 x 56; H 1: 0..36 page 37 pos 0; V 1: 0..3 page 2 pos 0; origin 1: 0,0; view 1: 0 0 112 76; items 4: 0 0 37 76
+  no items: style 50004041 client 96 x 56; H 1: 0..36 page 37 pos 0; V 1: 0..0 page 1 pos 0; origin 1: 0,0; view 1: 0 0 112 0; items 0: 0 0 0 0
+lv1085 no rectangle
+ LVS_ICON: LVM_GETVIEWRECT of no rectangle 0 fault 0, LVM_GETORIGIN of no point 0 fault 0
+ LVS_SMALLICON: LVM_GETVIEWRECT of no rectangle 0 fault 0, LVM_GETORIGIN of no point 0 fault 0
+ LVS_LIST: LVM_GETVIEWRECT of no rectangle 0 fault 0, LVM_GETORIGIN of no point 0 fault 0
+ LVS_REPORT: LVM_GETVIEWRECT of no rectangle 0 fault 0, LVM_GETORIGIN of no point 0 fault 0
+done

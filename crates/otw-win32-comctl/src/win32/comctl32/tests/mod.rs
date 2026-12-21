@@ -31,6 +31,7 @@ mod list_scroll;
 mod list_icons;
 mod list_icon_arrange;
 mod list_icon_line;
+mod list_view_rect;
 mod list_sort;
 mod propsheet;
 mod labels_guest;

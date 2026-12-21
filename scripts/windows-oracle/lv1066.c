@@ -23,6 +23,8 @@
  * `lv1124` (#1124, both versions): the small images' room after the
  * small list is taken away, and when version 6 measures the small
  * spacing of a list in large icons.
+ * `lv1085` (#1085, both versions): LVM_GETVIEWRECT in each view as the
+ * list scrolls, its items move and its window changes size.
  *
  *   cl /nologo /W3 lv1066.c user32.lib gdi32.lib comctl32.lib uxtheme.lib
  *   cl /nologo /W3 /DLV_V6 /Felv1066v6.exe lv1066.c user32.lib gdi32.lib comctl32.lib uxtheme.lib
@@ -1100,6 +1102,288 @@ static const char *const runs1124[] = {
     "Vsmall S16 Vicon L32 F", "Vsmall S16 L32 Vicon", "Vsmall S32 L16 Vicon T", "Vsmall X16 Vicon", "Vsmall C1 Vicon", "Vsmall S16 Vicon Fa Vsmall",
 };
 
+/* lv1085 (#1085, both versions): LVM_GETVIEWRECT. A line a step: the
+ * style, the client area, both bars, LVM_GETORIGIN and LVM_GETVIEWRECT
+ * (each with what it answers, the point and rectangle 7777 before), the
+ * items' count and the union of their LVIR_BOUNDS. "places": each item's
+ * point and bounds. */
+static LRESULT guarded1085(HWND lv, UINT msg, int *faulted) {
+    LRESULT r = -1;
+    *faulted = 0;
+    __try {
+        r = SendMessageW(lv, msg, 0, 0);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        *faulted = 1;
+    }
+    return r;
+}
+
+static void state1085(const char *what, HWND lv) {
+    spin(10);
+    RECT cr;
+    GetClientRect(lv, &cr);
+    printf("  %s: style %08lx client %ld x %ld", what, (DWORD)GetWindowLongW(lv, GWL_STYLE), cr.right, cr.bottom);
+    for (int bar = 0; bar < 2; bar++) {
+        SCROLLINFO si;
+        memset(&si, 0, sizeof si);
+        si.cbSize = sizeof si;
+        si.fMask = SIF_ALL;
+        BOOL ok = GetScrollInfo(lv, bar ? SB_VERT : SB_HORZ, &si);
+        printf("; %s %d: %d..%d page %u pos %d", bar ? "V" : "H", ok, si.nMin, si.nMax, si.nPage, si.nPos);
+    }
+    POINT o = {7777, 7777};
+    int got = (int)SendMessageW(lv, LVM_GETORIGIN, 0, (LPARAM)&o);
+    printf("; origin %d: %ld,%ld", got, o.x, o.y);
+    RECT v = {7777, 7777, 7777, 7777};
+    got = (int)SendMessageW(lv, LVM_GETVIEWRECT, 0, (LPARAM)&v);
+    printf("; view %d: %ld %ld %ld %ld", got, v.left, v.top, v.right, v.bottom);
+    int count = (int)SendMessageW(lv, LVM_GETITEMCOUNT, 0, 0);
+    RECT all = {0, 0, 0, 0};
+    for (int i = 0; i < count; i++) {
+        RECT b;
+        rect_of(lv, i, LVIR_BOUNDS, &b);
+        if (!i)
+            all = b;
+        if (b.left < all.left) all.left = b.left;
+        if (b.top < all.top) all.top = b.top;
+        if (b.right > all.right) all.right = b.right;
+        if (b.bottom > all.bottom) all.bottom = b.bottom;
+    }
+    printf("; items %d: %ld %ld %ld %ld\n", count, all.left, all.top, all.right, all.bottom);
+}
+
+static void places1085(const char *what, HWND lv) {
+    int count = (int)SendMessageW(lv, LVM_GETITEMCOUNT, 0, 0);
+    printf("  %s: places", what);
+    for (int i = 0; i < count && i < 12; i++) {
+        POINT p = {-7777, -7777};
+        SendMessageW(lv, LVM_GETITEMPOSITION, i, (LPARAM)&p);
+        RECT b;
+        rect_of(lv, i, LVIR_BOUNDS, &b);
+        printf(" %ld,%ld %ld %ld %ld %ld |", p.x, p.y, b.left, b.top, b.right, b.bottom);
+    }
+    printf("\n");
+}
+
+static void fill1085(HWND lv, int count) {
+    for (int i = 0; i < count; i++) {
+        WCHAR text[16];
+        wsprintfW(text, L"item %d", i);
+        LVITEMW it;
+        memset(&it, 0, sizeof it);
+        it.mask = LVIF_TEXT | LVIF_IMAGE;
+        it.iItem = i;
+        it.iImage = i % 3;
+        it.pszText = text;
+        SendMessageW(lv, LVM_INSERTITEMW, 0, (LPARAM)&it);
+    }
+}
+
+static HWND make1085(DWORD style, int w, int h, int explorer, HIMAGELIST small, HIMAGELIST normal, int count) {
+    HWND lv = CreateWindowExW(WS_EX_CLIENTEDGE, WC_LISTVIEWW, L"", WS_CHILD | WS_VISIBLE | LVS_SHAREIMAGELISTS | style, 10, 10, w, h, top, 0, GetModuleHandleW(0), 0);
+    if (explorer)
+        SetWindowTheme(lv, L"Explorer", 0);
+    if (small)
+        SendMessageW(lv, LVM_SETIMAGELIST, LVSIL_SMALL, (LPARAM)small);
+    if (normal)
+        SendMessageW(lv, LVM_SETIMAGELIST, LVSIL_NORMAL, (LPARAM)normal);
+    fill1085(lv, count);
+    spin(30);
+    return lv;
+}
+
+static void widths1085(HWND lv) {
+    int count = (int)SendMessageW(lv, LVM_GETITEMCOUNT, 0, 0);
+    DWORD large = (DWORD)SendMessageW(lv, LVM_GETITEMSPACING, FALSE, 0);
+    DWORD small = (DWORD)SendMessageW(lv, LVM_GETITEMSPACING, TRUE, 0);
+    printf("  large %u x %u small %u x %u widths", LOWORD(large), HIWORD(large), LOWORD(small), HIWORD(small));
+    for (int i = 0; i < count && i < 12; i++) {
+        WCHAR text[16];
+        wsprintfW(text, L"item %d", i);
+        printf(" %d", (int)SendMessageW(lv, LVM_GETSTRINGWIDTHW, 0, (LPARAM)text));
+    }
+    printf("\n");
+}
+
+static void put1085(HWND lv, int i, int x, int y) {
+    POINT p = {x, y};
+    char what[64];
+    SendMessageW(lv, LVM_SETITEMPOSITION32, i, (LPARAM)&p);
+    sprintf(what, "item %d at %d,%d", i, x, y);
+    state1085(what, lv);
+}
+
+static void icons1085(HWND lv, int w, int h) {
+    int count = (int)SendMessageW(lv, LVM_GETITEMCOUNT, 0, 0);
+    widths1085(lv);
+    state1085("made", lv);
+    places1085("made", lv);
+    SendMessageW(lv, LVM_SCROLL, 0, 10);
+    state1085("LVM_SCROLL 0,10", lv);
+    SendMessageW(lv, LVM_SCROLL, 10, 0);
+    state1085("LVM_SCROLL 10,0", lv);
+    SendMessageW(lv, WM_VSCROLL, SB_LINEDOWN, 0);
+    state1085("SB_LINEDOWN", lv);
+    SendMessageW(lv, WM_HSCROLL, SB_LINERIGHT, 0);
+    state1085("SB_LINERIGHT", lv);
+    SendMessageW(lv, WM_VSCROLL, SB_BOTTOM, 0);
+    SendMessageW(lv, WM_HSCROLL, SB_RIGHT, 0);
+    state1085("SB_BOTTOM, SB_RIGHT", lv);
+    places1085("SB_BOTTOM, SB_RIGHT", lv);
+    SendMessageW(lv, WM_VSCROLL, SB_TOP, 0);
+    SendMessageW(lv, WM_HSCROLL, SB_LEFT, 0);
+    state1085("SB_TOP, SB_LEFT", lv);
+    if (count > 3 && !(GetWindowLongW(lv, GWL_STYLE) & LVS_AUTOARRANGE)) {
+        put1085(lv, 3, -20, 2);
+        put1085(lv, 3, -50, -30);
+        SendMessageW(lv, LVM_SCROLL, 5, 5);
+        state1085("LVM_SCROLL 5,5", lv);
+        put1085(lv, 3, 300, 200);
+        SendMessageW(lv, LVM_SCROLL, 20, 20);
+        state1085("LVM_SCROLL 20,20", lv);
+        places1085("LVM_SCROLL 20,20", lv);
+        put1085(lv, 3, 30, 20);
+        SendMessageW(lv, LVM_ARRANGE, LVA_DEFAULT, 0);
+        state1085("arranged", lv);
+        places1085("arranged", lv);
+    }
+    SetWindowPos(lv, 0, 0, 0, 400, 300, SWP_NOMOVE | SWP_NOZORDER);
+    state1085("400 x 300", lv);
+    SetWindowPos(lv, 0, 0, 0, 100, 60, SWP_NOMOVE | SWP_NOZORDER);
+    state1085("100 x 60", lv);
+    SendMessageW(lv, LVM_SCROLL, 7, 9);
+    state1085("LVM_SCROLL 7,9", lv);
+    SetWindowPos(lv, 0, 0, 0, w, h, SWP_NOMOVE | SWP_NOZORDER);
+    state1085("its size again", lv);
+    SendMessageW(lv, LVM_DELETEALLITEMS, 0, 0);
+    state1085("no items", lv);
+    fill1085(lv, 1);
+    state1085("one item", lv);
+    places1085("one item", lv);
+    fill1085(lv, 1);
+    state1085("two items", lv);
+}
+
+static void rows1085(HWND lv, int list) {
+    widths1085(lv);
+    HWND header = (HWND)SendMessageW(lv, LVM_GETHEADER, 0, 0);
+    RECT hr = {0, 0, 0, 0};
+    if (header)
+        GetWindowRect(header, &hr);
+    printf("  header %ld x %ld visible %d per page %d\n", hr.right - hr.left, hr.bottom - hr.top, header ? IsWindowVisible(header) : 0, (int)SendMessageW(lv, LVM_GETCOUNTPERPAGE, 0, 0));
+    state1085("made", lv);
+    places1085("made", lv);
+    if (list) {
+        SendMessageW(lv, LVM_SCROLL, 150, 0);
+        state1085("LVM_SCROLL 150,0", lv);
+    } else {
+        SendMessageW(lv, LVM_SCROLL, 0, 40);
+        state1085("LVM_SCROLL 0,40", lv);
+        SendMessageW(lv, LVM_SCROLL, 30, 0);
+        state1085("LVM_SCROLL 30,0", lv);
+    }
+    SendMessageW(lv, WM_VSCROLL, SB_BOTTOM, 0);
+    SendMessageW(lv, WM_HSCROLL, SB_RIGHT, 0);
+    state1085("SB_BOTTOM, SB_RIGHT", lv);
+    places1085("SB_BOTTOM, SB_RIGHT", lv);
+    SendMessageW(lv, WM_VSCROLL, SB_TOP, 0);
+    SendMessageW(lv, WM_HSCROLL, SB_LEFT, 0);
+    SetWindowPos(lv, 0, 0, 0, 400, 300, SWP_NOMOVE | SWP_NOZORDER);
+    state1085("400 x 300", lv);
+    SetWindowPos(lv, 0, 0, 0, 100, 60, SWP_NOMOVE | SWP_NOZORDER);
+    state1085("100 x 60", lv);
+    if (!list) {
+        SendMessageW(lv, LVM_SETCOLUMNWIDTH, 0, 37);
+        state1085("column 0 of 37", lv);
+    }
+    SendMessageW(lv, LVM_DELETEALLITEMS, 0, 0);
+    state1085("no items", lv);
+}
+
+static void column1085(HWND lv, int index, int width) {
+    LVCOLUMNW c;
+    memset(&c, 0, sizeof c);
+    c.mask = LVCF_WIDTH | LVCF_TEXT;
+    c.cx = width;
+    c.pszText = L"Name";
+    SendMessageW(lv, LVM_INSERTCOLUMNW, index, (LPARAM)&c);
+}
+
+static void lv1085(void) {
+    HIMAGELIST s16 = images(16), s32 = images(32);
+    static const struct {
+        const char *name;
+        DWORD style;
+        int w, h, count, explorer, images;
+    } icons[] = {
+        {"190 x 150, 6 items", 0, 190, 150, 6, 0, 1},
+        {"130 x 70, 8 items", 0, 130, 70, 8, 0, 1},
+        {"130 x 70, 8 items, no images", 0, 130, 70, 8, 0, 0},
+        {"130 x 70, 8 items, Explorer", 0, 130, 70, 8, 1, 1},
+        {"130 x 70, 8 items, LVS_AUTOARRANGE", LVS_AUTOARRANGE, 130, 70, 8, 0, 1},
+        {"130 x 70, 8 items, LVS_NOSCROLL", LVS_NOSCROLL, 130, 70, 8, 0, 1},
+        {"190 x 90, 12 items, LVS_ALIGNLEFT", LVS_ALIGNLEFT, 190, 90, 12, 0, 1},
+        {"190 x 150, no items", 0, 190, 150, 0, 0, 1},
+    };
+    printf("lv1085 icons\n");
+    for (int v = 0; v < 2; v++)
+        for (int i = 0; i < (int)(sizeof icons / sizeof icons[0]); i++) {
+            printf(" %s, %s\n", v ? "LVS_SMALLICON" : "LVS_ICON", icons[i].name);
+            HWND lv = make1085((v ? LVS_SMALLICON : LVS_ICON) | icons[i].style, icons[i].w, icons[i].h, icons[i].explorer, icons[i].images ? s16 : 0, icons[i].images ? s32 : 0, icons[i].count);
+            icons1085(lv, icons[i].w, icons[i].h);
+            DestroyWindow(lv);
+        }
+    static const struct {
+        const char *name;
+        DWORD style;
+        int count, explorer, images, columns[2];
+    } rows[] = {
+        {"LVS_LIST, 4 items", LVS_LIST, 4, 0, 1, {0, 0}},
+        {"LVS_LIST, no items", LVS_LIST, 0, 0, 1, {0, 0}},
+        {"LVS_LIST, 1 item, no images", LVS_LIST, 1, 0, 0, {0, 0}},
+        {"LVS_LIST, 30 items", LVS_LIST, 30, 0, 1, {0, 0}},
+        {"LVS_LIST, 30 items, Explorer", LVS_LIST, 30, 1, 1, {0, 0}},
+        {"LVS_REPORT, 4 items, a column of 100", LVS_REPORT, 4, 0, 1, {100, 0}},
+        {"LVS_REPORT, 4 items, a column of 50", LVS_REPORT, 4, 0, 1, {50, 0}},
+        {"LVS_REPORT, 4 items, a column of 200", LVS_REPORT, 4, 0, 1, {200, 0}},
+        {"LVS_REPORT, 4 items, no images, a column of 100", LVS_REPORT, 4, 0, 0, {100, 0}},
+        {"LVS_REPORT, 4 items, columns of 100 and 80", LVS_REPORT, 4, 0, 1, {100, 80}},
+        {"LVS_REPORT, 4 items, columns of 300 and 80", LVS_REPORT, 4, 0, 1, {300, 80}},
+        {"LVS_REPORT, 4 items, no columns", LVS_REPORT, 4, 0, 1, {0, 0}},
+        {"LVS_REPORT, no items, a column of 100", LVS_REPORT, 0, 0, 1, {100, 0}},
+        {"LVS_REPORT, 1 item, a column of 100", LVS_REPORT, 1, 0, 1, {100, 0}},
+        {"LVS_REPORT, 30 items, a column of 100", LVS_REPORT, 30, 0, 1, {100, 0}},
+        {"LVS_REPORT, 30 items, columns of 300 and 80", LVS_REPORT, 30, 0, 1, {300, 80}},
+        {"LVS_REPORT, 30 items, a column of 100, Explorer", LVS_REPORT, 30, 1, 1, {100, 0}},
+        {"LVS_REPORT, 30 items, a column of 100, LVS_NOCOLUMNHEADER", LVS_REPORT | LVS_NOCOLUMNHEADER, 30, 0, 1, {100, 0}},
+        {"LVS_REPORT, 4 items, a column of 100, LVS_NOCOLUMNHEADER", LVS_REPORT | LVS_NOCOLUMNHEADER, 4, 0, 1, {100, 0}},
+    };
+    printf("lv1085 rows\n");
+    for (int i = 0; i < (int)(sizeof rows / sizeof rows[0]); i++) {
+        printf(" %s, 300 x 120\n", rows[i].name);
+        HWND lv = make1085(rows[i].style, 300, 120, rows[i].explorer, rows[i].images ? s16 : 0, 0, 0);
+        for (int c = 0; c < 2; c++)
+            if (rows[i].columns[c])
+                column1085(lv, c, rows[i].columns[c]);
+        fill1085(lv, rows[i].count);
+        rows1085(lv, (rows[i].style & LVS_TYPEMASK) == LVS_LIST);
+        DestroyWindow(lv);
+    }
+    printf("lv1085 no rectangle\n");
+    for (int v = 0; v < 4; v++) {
+        static const DWORD views[] = {LVS_ICON, LVS_SMALLICON, LVS_LIST, LVS_REPORT};
+        static const char *const view_names[] = {"LVS_ICON", "LVS_SMALLICON", "LVS_LIST", "LVS_REPORT"};
+        HWND lv = make1085(views[v], 190, 150, 0, s16, s32, 0);
+        if (views[v] == LVS_REPORT)
+            column1085(lv, 0, 100);
+        fill1085(lv, 4);
+        int fv, fo;
+        LRESULT view = guarded1085(lv, LVM_GETVIEWRECT, &fv);
+        LRESULT origin = guarded1085(lv, LVM_GETORIGIN, &fo);
+        printf(" %s: LVM_GETVIEWRECT of no rectangle %ld fault %d, LVM_GETORIGIN of no point %ld fault %d\n", view_names[v], (long)view, fv, (long)origin, fo);
+        DestroyWindow(lv);
+    }
+}
 int main(int argc, char **argv) {
     setvbuf(stdout, 0, _IONBF, 0);
     CreateThread(0, 0, watchdog, 0, 0, 0);
@@ -1124,6 +1408,12 @@ int main(int argc, char **argv) {
     HIMAGELIST lists[3] = {0, images(16), images(32)};
     static const int sizes[3] = {0, 16, 32};
     spin(100);
+    if (argc > 1 && !strcmp(argv[1], "lv1085")) {
+        lv1085();
+        DestroyWindow(top);
+        printf("done\n");
+        return 0;
+    }
     if (argc > 1 && !strcmp(argv[1], "lv1087")) {
         lv1087();
         DestroyWindow(top);

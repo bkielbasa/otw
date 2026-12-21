@@ -16,10 +16,82 @@ pub fn listview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
     let changes = matches!(msg, 0x0001 | 0x0005 | 0x0030 | 0x007D | 0x0114 | 0x0115 | 0x020A | 0x0100 | 0x004E | 0x000B | 0x0113 | 0x0201 | 0x0203)
         || (0x1000..0x1100).contains(&msg) && !matches!(msg, 0x1004 | 0x1005 | 0x100E | 0x1027 | 0x1028 | 0x1029 | 0x1032 | 0x102C | 0x104B | 0x1073 | 0x1038 | 0x1039);
     if changes && user::is_window(ctx, hwnd) && ctx.shared.borrow().gui.ext.find::<Controls>().is_some_and(|c| c.list_views.contains_key(&hwnd)) {
+        // (New images or a font: a version 6 list view's view rectangle
+        // is taken again, #1085.)
+        if matches!(msg, 0x0030 | 0x1003) {
+            with_list(ctx, hwnd, |list| list.list_view = None);
+        }
         widths_after(ctx, hwnd, msg, result);
         sync_list_scroll(ctx, memory, hwnd);
     }
     result
+}
+
+/// LVM_GETVIEWRECT's rectangle, in the client area's coordinates (#1085;
+/// Windows Server 2025 and 2022, `scripts/windows-oracle/lv989.c`, run
+/// 50504499585, and `lv1066.c`'s round lv1085, run 50818262551, kept as
+/// testdata/lv989-windows.txt, lv1085-windows.txt and
+/// lv1085v6-windows.txt).
+///
+/// * Version 5's large and small icons: the items' bounds, to 2 past
+///   the right and bottom, as they were when the bars' view rectangle
+///   was last taken (`ListView::view_extent`: LVA_SNAPTOGRID leaves
+///   it), where the view is scrolled to, and the client area (six large icons, bounds 13 0 136
+///   205, in a client area 169 x 146: 0 0 169 207; scrolled by 47,47:
+///   -34 -47 169 160). Its list and report views: 2147483647 0 0 0, and
+///   TRUE.
+/// * Version 6's large and small icons: the items alone
+///   (`IconLayout::view_v6`), scrolled, with LVS_NOSCROLL the client
+///   area too; nothing where the origin is with no items. Its report
+///   view: the small icons' spacing wide and its rows high, whatever
+///   the columns, scrolled by the rows above the top one and by the
+///   pixels its columns are (four rows of 19, a spacing of 112 x 19: 0 0
+///   112 76; a row down and 30 across: -30 -19 82 57). Its list view: its columns, as
+///   high as the rows of one, as they were when the items were last
+///   counted (30 items in six columns of 112, five rows of 17: 0 0 672
+///   85, the same after the window changed size).
+fn view_rect_answer(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) -> (i32, i32, i32, i32) {
+    let view = view_of(ctx, hwnd);
+    let v6 = ctx.shared.borrow().uxtheme.themed;
+    let union = |a: (i32, i32, i32, i32), b: (i32, i32, i32, i32)| (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3));
+    match view {
+        LVS_REPORT | LVS_LIST if !v6 => (i32::MAX, 0, 0, 0),
+        LVS_REPORT => {
+            let width = (listview_proc_inner(ctx, memory, hwnd, 0x1033, 1, 0) & 0xFFFF) as i32;
+            let row = row_height(ctx, hwnd);
+            let (count, left, top) = with_list(ctx, hwnd, |list| (list.items.len() as i32, list.left, list.top as i32));
+            (-left, -top * row, width - left, (count - top) * row)
+        }
+        LVS_LIST => with_list(ctx, hwnd, |list| list.list_view).map_or((0, 0, 0, 0), |((width, height), _)| (0, 0, width, height)),
+        _ => {
+            let (width, height) = client_size(ctx, hwnd);
+            let origin = with_list(ctx, hwnd, |list| (list.scrolled_across, list.scrolled));
+            let scrolled = |r: (i32, i32, i32, i32)| (r.0 - origin.0, r.1 - origin.1, r.2 - origin.0, r.3 - origin.1);
+            if !v6 {
+                let extent = with_list(ctx, hwnd, |list| list.view_extent);
+                return extent.map_or((0, 0, width, height), |extent| union(scrolled(extent), (0, 0, width, height)));
+            }
+            // (The items added since are counted where they would go, as
+            // the bars count them, and take their places when asked for
+            // them: `sync_list_scroll`.)
+            let (unplaced, free_slot) = with_list(ctx, hwnd, |list| (list.items.kept.iter().enumerate().filter(|(_, item)| item.place.is_none()).map(|(index, _)| index).collect::<Vec<_>>(), list.free_slot));
+            place_icons(ctx, hwnd);
+            let font = ListFont::of(ctx, hwnd);
+            let widths = icon_widths(ctx, hwnd, &font);
+            let layout = IconLayout::of(ctx, hwnd, view, &font, &widths);
+            with_list(ctx, hwnd, |list| {
+                list.free_slot = free_slot;
+                for index in unplaced {
+                    if let Some(item) = list.items.kept.get_mut(index) {
+                        item.place = None;
+                    }
+                }
+            });
+            let above = if view == LVS_SMALLICON { 2 } else { 0 };
+            let rect = layout.view_v6(&widths).map_or((-origin.0, above - origin.1, -origin.0, above - origin.1), scrolled);
+            if list_style(ctx, hwnd) & LVS_NOSCROLL != 0 { union(rect, (0, 0, width, height)) } else { rect }
+        }
+    }
 }
 
 fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
@@ -174,6 +246,7 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                 list.mark = None;
                 list.free_slot = 0;
                 list.room = None;
+                list.list_view = None;
             });
             invalidate_control(ctx, hwnd);
             1
@@ -748,6 +821,17 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
             1
         }
         0x1000 => with_list(ctx, hwnd, |list| list.bk_colour).unwrap_or_else(|| crate::win32::gfx::rgb_to_colorref(crate::win32::gdi::sys_color(5))),
+        // LVM_GETVIEWRECT(RECT): FALSE for no rectangle (#1085).
+        0x1022 => {
+            if lparam == 0 {
+                return 0;
+            }
+            let rect = view_rect_answer(ctx, memory, hwnd);
+            for (index, value) in [rect.0, rect.1, rect.2, rect.3].into_iter().enumerate() {
+                let _ = memory.write_u32(lparam + 4 * index as u32, value as u32);
+            }
+            1
+        }
         0x1023 => with_list(ctx, hwnd, |list| list.text_colour).unwrap_or(CLR_DEFAULT),
         0x1025 => with_list(ctx, hwnd, |list| list.text_bk_colour).unwrap_or(CLR_DEFAULT),
         // LVM_REDRAWITEMS, LVM_UPDATE: accepted.

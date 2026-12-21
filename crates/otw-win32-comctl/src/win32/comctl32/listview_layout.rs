@@ -1144,6 +1144,28 @@ impl IconLayout {
         extent
     }
 
+    /// Version 6's view rectangle of large or small icons whose labels
+    /// are `widths` wide, in the items' coordinates (#1085; lv1066.c's
+    /// round lv1085, run 50818262551): large icons' bounds and 2 under
+    /// them (six in two columns of 75, bounds 0 0 149 204: 0 0 149 206);
+    /// small icons from their points to 4 past their bounds (bounds 0 2
+    /// 53 116: 0 0 57 120; with no images, 2 right of the points, 2 2 39
+    /// 154: 0 0 43 158). None for no items.
+    pub(super) fn view_v6(&self, widths: &[i32]) -> Option<(i32, i32, i32, i32)> {
+        let mut view: Option<(i32, i32, i32, i32)> = None;
+        for (index, &width) in widths.iter().enumerate() {
+            let b = self.content_item(index, width).bounds;
+            let r = if self.view == LVS_ICON {
+                (b.left, b.top, b.right, b.bottom + 2)
+            } else {
+                let point = self.point(index);
+                (point.0, point.1, b.right + 4, b.bottom + 4)
+            };
+            view = Some(view.map_or(r, |v| (v.0.min(r.0), v.1.min(r.1), v.2.max(r.2), v.3.max(r.3))));
+        }
+        view
+    }
+
     /// Item `index`'s parts, its label `text_width` wide.
     pub(super) fn item(&self, index: usize, text_width: i32) -> ItemRects {
         let rects = self.content_item(index, text_width);
