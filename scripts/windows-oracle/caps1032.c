@@ -1449,8 +1449,133 @@ static void run_mode1102(void)
     }
 }
 
+/* ------------------------------------------------- round caps1103 */
+/* #1103: where a flat cap's side points are, and which of the pen
+   polygon's vertices a round join of a flat-capped pen goes over.
+   "side1103 W DX,DY": the outline of one line from (100,100), a
+   geometric pen W wide with flat caps, in the three quadrants the
+   `fan` round left out. "frac1103 R DX,DY": the same with a pen of 16
+   under a world transform scaling by R/128 (a half width of R
+   sixteenths), the line from device (100,100) to about DX,DY pixels on.
+   "at1103 W FX,FY DX,DY": a pen W wide, the line's start FX,FY
+   sixteenths off the pixel (a world transform moving it).
+   "turn1103 W X0,Y0 X1,Y1 X2,Y2" and "turnpen1103 ...": the outline of
+   a Polyline of two lines meeting at (100,100), flat caps with round
+   joins, and CreatePen's round pen. */
+static void line1103(HDC h, HPEN pen, const XFORM *x, const POINT *pts, int n, const char *label)
+{
+    XFORM id = {1, 0, 0, 1, 0, 0};
+    HPEN old = SelectObject(h, pen);
+    if (x) {
+        SetGraphicsMode(h, GM_ADVANCED);
+        SetWorldTransform(h, x);
+    }
+    BeginPath(h);
+    Polyline(h, pts, n);
+    EndPath(h);
+    WidenPath(h);
+    outline16(h, label);
+    AbortPath(h);
+    if (x) {
+        SetWorldTransform(h, &id);
+        SetGraphicsMode(h, GM_COMPATIBLE);
+    }
+    SelectObject(h, old);
+}
+
+static void run_fan1103(void)
+{
+    static const int ws[] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 16, 20, 40};
+    static const int quad[3][2] = {{-1, 1}, {-1, -1}, {1, -1}};
+    static const int radii[] = {44, 52, 60, 68, 75, 84, 100, 124, 180, 236, 292, 300};
+    static const POINT fdirs[] = {{40, 0}, {40, 13}, {40, 27}, {40, 40}, {27, 40}, {13, 40}};
+    static const POINT offs[] = {{1, 0}, {4, 0}, {8, 0}, {9, 0}, {15, 0}, {0, 4}, {0, 8}, {3, 11}, {8, 8}, {12, 5}};
+    static const POINT d1s[] = {{20, 0}, {0, 20}, {-20, 0}, {0, -20}, {16, 9}, {-17, -11}};
+    static const POINT d2s[] = {{20, 0}, {20, 20}, {20, 7}, {7, 20}};
+    static const int tw[] = {2, 3, 4, 6, 8, 11, 16};
+    static const int pw[] = {3, 8};
+    HDC h = canvas(64, 64, &bits, 32);
+    LOGBRUSH lb = {BS_SOLID, 0, 0};
+    DWORD flat = PS_GEOMETRIC | PS_SOLID | PS_ENDCAP_FLAT | PS_JOIN_ROUND;
+    char label[96];
+    int q, w, k, i, j, r, t;
+    for (q = 0; q < 3; q++)
+        for (w = 0; w < (int)(sizeof(ws) / sizeof(ws[0])); w++)
+            for (k = 0; k < 81; k++) {
+                HPEN pen = ExtCreatePen(flat, ws[w], &lb, 0, NULL);
+                int dx = quad[q][0] * (k <= 40 ? 40 : k - 41), dy = quad[q][1] * (k <= 40 ? k : 40);
+                POINT pts[2] = {{100, 100}, {100 + dx, 100 + dy}};
+                sprintf(label, "side1103 %d %d,%d :", ws[w], dx, dy);
+                line1103(h, pen, NULL, pts, 2, label);
+                DeleteObject(pen);
+            }
+    for (i = 0; i < (int)(sizeof(radii) / sizeof(radii[0])); i++)
+        for (j = 0; j < (int)(sizeof(fdirs) / sizeof(fdirs[0])); j++)
+            for (r = 0; r < 4; r++) {
+                HPEN pen = ExtCreatePen(flat, 16, &lb, 0, NULL);
+                XFORM x = {radii[i] / 128.0f, 0, 0, radii[i] / 128.0f, 100, 100};
+                /* the direction turned r quarter turns */
+                int dx = fdirs[j].x, dy = fdirs[j].y, s;
+                POINT pts[2] = {{0, 0}, {0, 0}};
+                for (s = 0; s < r; s++) {
+                    int o = dx;
+                    dx = -dy;
+                    dy = o;
+                }
+                pts[1].x = (int)(dx / x.eM11);
+                pts[1].y = (int)(dy / x.eM22);
+                sprintf(label, "frac1103 %d %d,%d :", radii[i], dx, dy);
+                line1103(h, pen, &x, pts, 2, label);
+                DeleteObject(pen);
+            }
+    for (w = 0; w < 2; w++)
+        for (i = 0; i < (int)(sizeof(offs) / sizeof(offs[0])); i++)
+            for (j = 0; j < (int)(sizeof(fdirs) / sizeof(fdirs[0])); j++)
+                for (r = 0; r < 4; r += (j % 2) + 1) {
+                    HPEN pen = ExtCreatePen(flat, w ? 8 : 3, &lb, 0, NULL);
+                    XFORM x = {1, 0, 0, 1, 100 + offs[i].x / 16.0f, 100 + offs[i].y / 16.0f};
+                    int dx = fdirs[j].x, dy = fdirs[j].y, s;
+                    POINT pts[2] = {{0, 0}, {0, 0}};
+                    for (s = 0; s < r; s++) {
+                        int o = dx;
+                        dx = -dy;
+                        dy = o;
+                    }
+                    pts[1].x = dx;
+                    pts[1].y = dy;
+                    sprintf(label, "at1103 %d %ld,%ld %d,%d :", w ? 8 : 3, offs[i].x, offs[i].y, dx, dy);
+                    line1103(h, pen, &x, pts, 2, label);
+                    DeleteObject(pen);
+                }
+    for (t = 0; t < 2; t++)
+        for (w = 0; w < (t ? 2 : (int)(sizeof(tw) / sizeof(tw[0]))); w++)
+            for (i = 0; i < (int)(sizeof(d1s) / sizeof(d1s[0])); i++)
+                for (j = 0; j < 4; j++)
+                    for (r = 0; r < 4; r++) {
+                        int width = t ? pw[w] : tw[w];
+                        HPEN pen = t ? CreatePen(PS_SOLID, width, 0) : ExtCreatePen(flat, width, &lb, 0, NULL);
+                        int dx = d2s[j].x, dy = d2s[j].y, s;
+                        POINT pts[3] = {{100, 100}, {100, 100}, {100, 100}};
+                        for (s = 0; s < r; s++) {
+                            int o = dx;
+                            dx = -dy;
+                            dy = o;
+                        }
+                        pts[0].x -= d1s[i].x;
+                        pts[0].y -= d1s[i].y;
+                        pts[2].x += dx;
+                        pts[2].y += dy;
+                        sprintf(label, "%s %d %ld,%ld 100,100 %ld,%ld :", t ? "turnpen1103" : "turn1103", width, pts[0].x,
+                            pts[0].y, pts[2].x, pts[2].y);
+                        line1103(h, pen, NULL, pts, 3, label);
+                        DeleteObject(pen);
+                    }
+}
+
 int main(int argc, char **argv)
 {
+    if (argc >= 2 && !strcmp(argv[1], "fan1103"))
+        run_fan1103();
     if (argc >= 2 && !strcmp(argv[1], "mode1102"))
         run_mode1102();
     if (argc >= 2 && !strcmp(argv[1], "box1102"))

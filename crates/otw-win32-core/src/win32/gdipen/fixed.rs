@@ -18,27 +18,27 @@
 //!   round the back to A + R snapped; the end cap is its mirror at B.
 //!   Round a point on a pixel corner each vertex is "pulled" a
 //!   sixteenth towards it; round any other point it is not.
-//! - A flat cap's side points are half-pixel points on a staircase that
-//!   follows the direction; they are measured for the widths
-//!   [`tables::FLAT_SIDES`] has, and taken where the normal leaves the
-//!   nib for others. A square cap is the flat one moved out by
-//!   round(r * d / |d|).
+//! - A flat cap's side points are where the nib's outline is level
+//!   with the line, a point on one of its edges that walks along as the
+//!   line turns, put on a half pixel ([`flat_side`]). A square cap is
+//!   the flat one moved out by round(r * d / |d|).
 //! - Joins: on the inner side of a turn the outline goes in to the
 //!   vertex and out again (e, v, s); on the outer side a round join
 //!   runs over the nib's vertices between the two sides, a bevel cuts
 //!   straight across, a mitre adds the sides' meeting point (rounded)
 //!   within the DC's mitre limit. A round join of a pen with flat or
-//!   square caps goes by angle between its sides, and round its inner
-//!   side too.
+//!   square caps runs from one flat side to the other over the
+//!   vertices between them ([`passed`]), and round its inner side too.
 //! - Filling: nonzero winding; pixel (X, Y) is in when its top left
 //!   corner (16X, 16Y) is, the span on a row from the first crossing
 //!   to the next where the winding is 0 again, half-open.
 //!
-//! With these, all 240 lines of the first round, 432 of 470 polyline
-//! corners of `caps1032b-join` to the sixteenth (all but 7 by their
-//! pixels), every round and flat cap of the fan of directions, and every
-//! round cap of caps1081-nib (widths 41 to 300, radii 40 to 330
-//! sixteenths, ellipses) come out as Windows' (tests.rs).
+//! With these, all 240 lines of the first round, all 470 polyline
+//! corners of `caps1032b-join` and the 864 of `caps1103-turn` to the
+//! sixteenth, every round and flat cap of the fans of directions
+//! (`caps1032b-fan`, `caps1103-side`), and every cap of caps1081-nib
+//! (widths 41 to 300, radii 40 to 330 sixteenths, ellipses) come out as
+//! Windows' (tests.rs).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -255,77 +255,142 @@ fn sweep(nib: &[P16], a: P16, b: P16, up: bool) -> Vec<P16> {
     out
 }
 
-/// The nib's vertices strictly between the directions `from` and `to`,
-/// going round by decreasing angle (none on either direction).
-fn between(nib: &[P16], from: P16, to: P16) -> Vec<P16> {
-    let tau = 2.0 * PI;
-    let (a, b) = (angle(from), angle(to));
-    let span = (a - b).rem_euclid(tau);
-    let on = |p: P16, d: P16| cross(p, d) == 0 && dot(p, d) > 0;
-    let mut arc: Vec<(f64, P16)> = nib
-        .iter()
-        .filter(|&&p| !on(p, from) && !on(p, to))
-        .map(|&p| ((a - angle(p)).rem_euclid(tau), p))
-        .filter(|&(t, _)| t > 0.0 && t < span)
-        .collect();
-    arc.sort_by(|x, y| x.0.partial_cmp(&y.0).unwrap_or(core::cmp::Ordering::Equal));
-    arc.into_iter().map(|(_, p)| p).collect()
+/// Where a line in direction `d` has the pen's polygon level with it:
+/// the vertex `b` whose two edges e1 = b - a and e2 = c - b the
+/// direction lies between, d = p e1 + q e2, and how far it has turned
+/// from the first to the second, t = q / (p + q) as `turn` over `of`.
+#[derive(Clone, Copy, Debug)]
+struct Place {
+    vertex: usize,
+    turn: i64,
+    of: i64,
 }
 
-/// A flat side point measured for width `w` (pixels) and direction
-/// `d`, if the table has the width.
-fn flat_measured(w: i32, d: P16) -> Option<P16> {
-    let row = tables::FLAT_WIDTHS.iter().position(|&x| x == w)?;
-    // Fold the direction into the first quadrant: the sides turn with it
-    // and mirror (measured: a line's reverse has the opposite sides, its
-    // mirror in y the mirrored sides on the other hand).
-    let (mut dx, mut dy, mut sign) = (d.0, d.1, 1);
-    if dx < 0 || (dx == 0 && dy < 0) {
-        dx = -dx;
-        dy = -dy;
-        sign = -1;
+impl Place {
+    /// Whether the side point is at the vertex or past it (on e2).
+    fn past(&self) -> bool {
+        2 * self.turn >= self.of
     }
-    let mirror = dy < 0;
-    dy = dy.abs();
-    let a = (dy as f64).atan2(dx as f64);
-    let mut best = 0usize;
-    let mut best_err = f64::MAX;
-    for j in 0..81 {
-        let (sx, sy) = if j <= 40 { (40, j as i32) } else { (80 - j as i32, 40) };
-        let e = ((sy as f64).atan2(sx as f64) - a).abs();
-        if e < best_err {
-            best_err = e;
-            best = j;
-        }
-    }
-    let (x, y) = tables::FLAT_SIDES[row][best];
-    let (mut x, y) = (x as i32 * 8, y as i32 * 8);
-    if mirror {
-        x = -x;
-    }
-    Some((sign * x, sign * y))
 }
 
-/// Where the normal `n` leaves the nib, snapped to half pixels.
-fn flat_from_nib(nib: &[P16], n: P16) -> P16 {
-    let len = (n.0 as f64).hypot(n.1 as f64);
-    let (ux, uy) = (n.0 as f64 / len, n.1 as f64 / len);
+/// The [`Place`] of `d`, a line along an edge at the start of the turn
+/// round the edge's end.
+fn place(nib: &[P16], d: P16) -> Option<Place> {
     let k = nib.len();
     for i in 0..k {
-        let (a, b) = (nib[i], nib[(i + 1) % k]);
-        let (ex, ey) = ((b.0 - a.0) as f64, (b.1 - a.1) as f64);
-        let det = -ux * ey + uy * ex;
-        if det.abs() < 1e-12 {
+        let (a, b, c) = (nib[i], nib[(i + 1) % k], nib[(i + 2) % k]);
+        let (e1, e2) = ((b.0 - a.0, b.1 - a.1), (c.0 - b.0, c.1 - b.1));
+        let det = cross(e1, e2);
+        if det == 0 {
             continue;
         }
-        let t = (-(a.0 as f64) * ey + a.1 as f64 * ex) / det;
-        let s = (ux * a.1 as f64 - uy * a.0 as f64) / det;
-        if t > 0.0 && (-1e-9..=1.0 + 1e-9).contains(&s) {
-            let snapf = |v: f64| v.signum() * (((v.abs() + 4.0) / 8.0).floor() * 8.0);
-            return (snapf(t * ux) as i32, snapf(t * uy) as i32);
+        let (p, q) = (cross(d, e2) * det.signum(), cross(e1, d) * det.signum());
+        if p > 0 && q >= 0 {
+            return Some(Place { vertex: (i + 1) % k, turn: q, of: p + q });
         }
     }
-    snap2(support(nib, n))
+    None
+}
+
+/// The [`Place`] a join counts its vertices from: a line along an edge
+/// belongs to the end of it a round pen's side is at ([`support`]: the
+/// one with the larger x, then y), fully turned when that is its start.
+fn join_place(nib: &[P16], d: P16) -> Option<Place> {
+    let at = place(nib, d)?;
+    let before = (at.vertex + nib.len() - 1) % nib.len();
+    if at.turn == 0 && nib[before] > nib[at.vertex] {
+        return Some(Place { vertex: before, turn: at.of, of: at.of });
+    }
+    Some(at)
+}
+
+/// A flat cap's side point for a line in direction `d`: where the pen's
+/// polygon is level with the line, snapped to a half pixel.
+///
+/// Measured (caps1032b-fan and caps1103-side: 4860 flat caps of 15
+/// widths in 324 directions, 372 more of widths that are not whole, and
+/// 360 from points off the pixel grid, every one): the point walks the
+/// polygon's outline as the line turns. A line along the edge a-b has it
+/// at the edge's middle; a line between the directions of two edges
+/// ([`place`]) has it t of e1 past the middle of a-b up to the vertex b
+/// (t = 1/2), and from there 1 - t of e2 before the middle of b-c.
+///
+/// The arithmetic, in sixteenths: the edge's middle, its half rounded
+/// up; the step from it a whole number, halves towards the edge's
+/// start; the sum to the nearest half pixel, a tie towards the line
+/// across and away from it down. Lines going left, and straight down,
+/// have the opposite of their reverse's point. On the first half of the
+/// edge that starts at the polygon's last vertex (the leftmost, where
+/// the two halves of the flattened ellipse meet) the middle's half
+/// rounds down instead.
+fn flat_side(nib: &[P16], d: P16) -> P16 {
+    let (d, sign) = if d.0 < 0 || (d.0 == 0 && d.1 > 0) { (neg(d), -1) } else { (d, 1) };
+    let Some(at) = place(nib, d) else { return snap2(support(nib, (sign * d.1, -sign * d.0))) };
+    let k = nib.len();
+    let ceil_div = |a: i64, b: i64| -((-a).div_euclid(b));
+    // The edge the point is on, and its place from the edge's middle as
+    // num / of of the edge (-1/2 to 1/2).
+    let (from, to, num) = if at.past() { (at.vertex, (at.vertex + 1) % k, at.turn - at.of) } else { ((at.vertex + k - 1) % k, at.vertex, at.turn) };
+    let seam = at.past() && at.vertex == k - 1;
+    let (from, to) = (nib[from], nib[to]);
+    // Twice the point, then the nearest half pixel.
+    let coordinate = |from: i32, to: i32, across: bool| {
+        let e = to - from;
+        let step = ceil_div(2 * num * e.abs() as i64 - at.of, 2 * at.of);
+        let ends = (from + to) as i64;
+        let middle = if seam { ends - ends.rem_euclid(2) } else { ends + ends.rem_euclid(2) };
+        let twice = middle + 2 * e.signum() as i64 * step;
+        let (low, rest) = (8 * twice.div_euclid(16), twice.rem_euclid(16));
+        let nearer_zero = if low.abs() < (low + 8).abs() { low } else { low + 8 };
+        let v = match rest {
+            0..8 => low,
+            8 => {
+                if across {
+                    nearer_zero
+                } else {
+                    2 * low + 8 - nearer_zero
+                }
+            }
+            _ => low + 8,
+        };
+        sign * v as i32
+    };
+    (coordinate(from.0, to.0, true), coordinate(from.1, to.1, false))
+}
+
+/// The polygon's vertices a round join of a flat-capped pen goes over,
+/// back round the polygon from the place `hi` to the place `lo`: the
+/// vertex of `hi` when its side point is at or past it, the vertices
+/// between, the vertex of `lo` when its side point is before it; none
+/// when both are at the same vertex. On the left side (`left`) the two
+/// vertices where the halves of the polygon meet come once more when
+/// they are `lo`'s.
+fn passed(k: usize, hi: Place, lo: Place, left: bool) -> Vec<usize> {
+    let mut out = Vec::new();
+    if hi.vertex == lo.vertex {
+        return out;
+    }
+    if hi.past() {
+        out.push(hi.vertex);
+    }
+    let mut i = (hi.vertex + k - 1) % k;
+    while i != lo.vertex {
+        out.push(i);
+        i = (i + k - 1) % k;
+    }
+    if !lo.past() {
+        out.push(lo.vertex);
+    }
+    if left && is_seam(k, lo.vertex) {
+        out.push(lo.vertex);
+    }
+    out
+}
+
+/// The polygon's last vertex and the one opposite, where the half
+/// Windows flattens and its mirror meet.
+fn is_seam(k: usize, vertex: usize) -> bool {
+    vertex == k - 1 || vertex + 1 == k / 2
 }
 
 struct Widener<'a> {
@@ -342,8 +407,7 @@ impl Widener<'_> {
         if self.pen.cap == Cap::Round {
             return (snap2(u), u);
         }
-        let flat = if self.pen.size.0 == self.pen.size.1 { flat_measured(self.pen.size.0, d) } else { None };
-        (flat.unwrap_or_else(|| flat_from_nib(self.nib, n)), u)
+        (flat_side(self.nib, d), u)
     }
 
     /// The cap at `a` (start: from its left side round the back to its
@@ -444,27 +508,35 @@ impl Widener<'_> {
             return vec![add(v, a)];
         }
         // A round join of a pen whose caps are not round: its sides are
-        // the flat ones, not nib vertices, and the arcs go by angle
-        // between them (measured, caps1032b-join: 55 more of its corners
-        // come out as Windows'). The outer arc: the nib's vertices
-        // strictly after the side point a, by decreasing angle, up to the
-        // second segment's normal; the inner side goes in to the vertex
-        // and out, then back round the vertices strictly between b and a
-        // and in and out again.
+        // the flat ones, and between them the outline goes over the
+        // polygon's vertices the pen passes turning from one line to the
+        // other ([`passed`]). The inner side goes in to the corner and
+        // out, back over those vertices when the turn passes two of the
+        // polygon's vertices (one, on the right side, when the first
+        // line's is where the polygon's halves meet), and in and out
+        // again (measured, caps1032b-join and caps1103-turn: all 756
+        // such corners to the sixteenth).
         if self.pen.join == Join::Round && self.pen.cap != Cap::Round {
-            let (n1, n2) = ((d1.1, -d1.0), (d2.1, -d2.0));
-            let nb = if right { neg(n2) } else { n1 };
-            if outer {
-                let mut out = vec![add(v, a)];
-                out.extend(between(self.nib, a, nb).into_iter().map(|p| at(v, p)));
-                out.push(add(v, b));
+            let k = self.nib.len();
+            if let (Some(p1), Some(p2)) = (join_place(self.nib, d1), join_place(self.nib, d2)) {
+                let across = |p: Place| Place { vertex: (p.vertex + k / 2) % k, ..p };
+                let (pa, pb) = if right { (across(p1), across(p2)) } else { (p2, p1) };
+                let vertices = |hi: Place, lo: Place| passed(k, hi, lo, !right).into_iter().map(|i| at(v, self.nib[i]));
+                if outer {
+                    let mut out = vec![add(v, a)];
+                    out.extend(vertices(pa, pb));
+                    out.push(add(v, b));
+                    return out;
+                }
+                let base = [add(v, a), v, add(v, b)];
+                let mut out = base.to_vec();
+                let needs = if right && is_seam(k, pa.vertex) { 1 } else { 2 };
+                if (pb.vertex + k - pa.vertex) % k >= needs {
+                    out.extend(vertices(pb, pa));
+                }
+                out.extend(base);
                 return out;
             }
-            let base = [add(v, a), v, add(v, b)];
-            let mut out = base.to_vec();
-            out.extend(between(self.nib, b, a).into_iter().map(|p| at(v, p)));
-            out.extend(base);
-            return out;
         }
         if !outer {
             return vec![add(v, a), v, add(v, b)];
@@ -474,6 +546,15 @@ impl Widener<'_> {
                 let arc = if ua == ub { Vec::new() } else { sweep(self.nib, ua, ub, false) };
                 let mut out = vec![add(v, a)];
                 out.extend(arc.into_iter().map(|p| at(v, p)));
+                // On the left side the vertex the arc ends at comes
+                // itself, before its side point, when it is one of the
+                // two where the polygon's halves meet (measured,
+                // caps1103-turn "turnpen1103": the 21 corners after a
+                // line straight up or down).
+                let ends_at = self.nib.iter().position(|&p| p == ub);
+                if !right && ua != ub && ends_at.is_some_and(|i| is_seam(self.nib.len(), i)) {
+                    out.push(at(v, ub));
+                }
                 out.push(add(v, b));
                 out
             }

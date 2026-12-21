@@ -1,7 +1,8 @@
 //! The widener against what Windows measured (#1032): the outlines
 //! GetPath shows of WidenPath, in sixteenths, and the pixels a wide pen
-//! draws (scripts/windows-oracle/caps1032.c, rounds `caps1032` line and
-//! `caps1032b` join and fan; Windows Server 2025 and 2022 alike).
+//! draws (scripts/windows-oracle/caps1032.c, rounds `caps1032` line,
+//! `caps1032b` join and fan, `caps1081` nib and `caps1103` side and
+//! turn; Windows Server 2025 and 2022 alike).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -119,44 +120,19 @@ fn windows_own_outlines_fill_to_its_pixels() {
 
 #[test]
 fn polyline_corners_are_windows_outline() {
-    let mut exact = 0;
-    let mut same_pixels = Vec::new();
-    let mut wrong = Vec::new();
+    // Every corner of the join round, each pen and figure: the outline
+    // to the sixteenth.
+    let mut n = 0;
     let mut lines = JOINS.lines();
     while let (Some(head), Some(o)) = (lines.next(), lines.next()) {
         let f: Vec<&str> = head.split_whitespace().collect();
         let w: i32 = f[2].parse().unwrap();
         let pts: Vec<P16> = f[3..].iter().map(|s| pt(s)).map(|(x, y)| (16 * x, 16 * y)).collect();
         let windows = figures(o.trim_start().strip_prefix("outline16 ").unwrap());
-        let mine = outline(pen(f[1], (w, w)), &pts, f[0] != "join").unwrap();
-        if mine == windows {
-            exact += 1;
-        } else if pixels(&fill(&mine)) == pixels(&fill(&windows)) {
-            same_pixels.push(head.to_string());
-        } else {
-            wrong.push(head.to_string());
-        }
+        assert_eq!(outline(pen(f[1], (w, w)), &pts, f[0] != "join").unwrap(), windows, "{head}");
+        n += 1;
     }
-    // Flat caps with round joins (ExtCreatePen) go round the inner side
-    // of a corner too; where their arcs start and end is not all known,
-    // the pixels show it in two corners. The 8-pixel flat sides of the
-    // triangle's slanted edges come from the nearest measured direction,
-    // a half pixel off.
-    assert!(same_pixels.iter().all(|n| n.split_whitespace().nth(1) == Some("roundj") || n.starts_with("polygon pen") || n.starts_with("diamond pen")), "{same_pixels:#?}");
-    assert_eq!(
-        wrong,
-        [
-            "join roundj 4 12,32 32,32 32,12",
-            "join roundj 6 12,32 32,32 32,12",
-            "polygon miter 8 10,50 30,12 52,44",
-            "polygon bevel 8 10,50 30,12 52,44",
-            "polygon roundj 8 10,50 30,12 52,44",
-            "diamond roundj 8 32,8 54,30 32,52 10,30",
-            "polygon square 8 10,50 30,12 52,44",
-        ]
-    );
-    // 432 of the 470 to the sixteenth.
-    assert_eq!(exact, 432);
+    assert_eq!(n, 470);
 }
 
 #[test]
@@ -299,22 +275,19 @@ fn round_caps_of_any_radius_are_windows() {
 
 #[test]
 fn flat_caps_of_fractional_widths() {
-    // A flat cap's sides for widths that are not whole: which way a half
-    // pixel rounds across a line going down is not known.
-    let mut wrong = Vec::new();
+    // A flat cap's sides for widths that are not whole, a line right and
+    // one down: half a pixel's tie goes away from the line going right
+    // (4.25 pixels to 4.5) and towards it going down (to 4).
     let mut n = 0;
     for (f, windows) in nib_cases() {
         if f[1] != "flatcap" {
             continue;
         }
         let (pen, pts) = nib_case(&f);
+        assert_eq!(outline(pen, &pts, false).unwrap(), windows, "{}", f[2..].join(" "));
         n += 1;
-        if outline(pen, &pts, false).unwrap() != windows {
-            wrong.push(f[2..].join(" "));
-        }
     }
     assert_eq!(n, 84);
-    assert_eq!(wrong, ["68 down", "124 down", "180 down", "236 down"]);
 }
 
 #[test]
@@ -469,4 +442,88 @@ fn fill_takes_a_pixel_by_its_top_left_corner() {
     assert_eq!(fill(&[outer.clone(), inner.clone()]).len(), 4);
     let back: Vec<P16> = inner.into_iter().rev().collect();
     assert_eq!(pixels(&fill(&[outer, back])).len(), 16 - 4);
+}
+
+const SIDES: &str = include_str!("../../testdata/caps1103-side-windows.txt");
+const TURNS: &str = include_str!("../../testdata/caps1103-turn-windows.txt");
+
+/// A caps1103 case: its label's fields and its outline's points.
+fn cases1103(text: &'static str, kind: &str) -> Vec<(Vec<&'static str>, Vec<P16>)> {
+    let mut out = Vec::new();
+    for l in text.lines() {
+        let (head, o) = l.split_once(" :").unwrap();
+        let f: Vec<&str> = head.split_whitespace().collect();
+        if f[0] == kind {
+            out.push((f, figures(o).remove(0)));
+        }
+    }
+    out
+}
+
+/// The ends of a flat-capped line from its outline (start left, start
+/// right, end right, end left): each the middle of its cap, the sides
+/// being opposite.
+fn ends_of(o: &[P16]) -> [P16; 2] {
+    assert_eq!(o.len(), 4);
+    let mid = |a: P16, b: P16| {
+        assert!((a.0 + b.0) % 2 == 0 && (a.1 + b.1) % 2 == 0, "{o:?}");
+        ((a.0 + b.0) / 2, (a.1 + b.1) / 2)
+    };
+    [mid(o[0], o[1]), mid(o[2], o[3])]
+}
+
+#[test]
+fn flat_caps_in_every_direction_are_windows() {
+    // `side1103 W DX,DY`: a flat-capped pen W wide from (100, 100), in
+    // the three quadrants the fan left out.
+    let flat = |size: i32, radius: i32| Pen { size: (size, size), radius: (radius, radius), cap: Cap::Flat, join: Join::Round, miter: 10.0 };
+    let mut n = 0;
+    for (f, windows) in cases1103(SIDES, "side1103") {
+        let w: i32 = f[1].parse().unwrap();
+        let (dx, dy) = pt(f[2]);
+        let pts = [(1600, 1600), (1600 + 16 * dx, 1600 + 16 * dy)];
+        assert_eq!(ends_of(&windows), pts, "{f:?}");
+        assert_eq!(outline(flat(w, 8 * w), &pts, false).unwrap(), [windows], "{f:?}");
+        n += 1;
+    }
+    assert_eq!(n, 3645);
+    // `frac1103 R DX,DY`: a half width of R sixteenths (a pen of 16
+    // under a world scale of R/128), the line about DX,DY pixels long:
+    // its ends are the middles of Windows' caps.
+    for (f, windows) in cases1103(SIDES, "frac1103") {
+        let r: i32 = f[1].parse().unwrap();
+        let pts = ends_of(&windows);
+        assert_eq!(pts[0], (1600, 1600), "{f:?}");
+        assert_eq!(outline(flat((r + 4) / 8, r), &pts, false).unwrap(), [windows], "{f:?}");
+        n += 1;
+    }
+    assert_eq!(n, 3645 + 288);
+    // `at1103 W FX,FY DX,DY`: from a point FX,FY sixteenths off the
+    // pixel grid: the sides are as far from it as from a whole pixel.
+    for (f, windows) in cases1103(SIDES, "at1103") {
+        let w: i32 = f[1].parse().unwrap();
+        let ((fx, fy), (dx, dy)) = (pt(f[2]), pt(f[3]));
+        let pts = [(1600 + fx, 1600 + fy), (1600 + fx + 16 * dx, 1600 + fy + 16 * dy)];
+        assert_eq!(outline(flat(w, 8 * w), &pts, false).unwrap(), [windows], "{f:?}");
+        n += 1;
+    }
+    assert_eq!(n, 3645 + 288 + 360);
+}
+
+#[test]
+fn round_joins_of_flat_caps_are_windows() {
+    // `turn1103 W A B C`: two lines meeting at (100, 100), from six
+    // directions into sixteen, flat caps and round joins; `turnpen1103`
+    // the same with CreatePen's round pen.
+    let mut n = 0;
+    for kind in ["turn1103", "turnpen1103"] {
+        for (f, windows) in cases1103(TURNS, kind) {
+            let w: i32 = f[1].parse().unwrap();
+            let pts: Vec<P16> = f[2..5].iter().map(|s| pt(s)).map(|(x, y)| (16 * x, 16 * y)).collect();
+            let pen = pen(if kind == "turn1103" { "roundj" } else { "pen" }, (w, w));
+            assert_eq!(outline(pen, &pts, false).unwrap(), [windows], "{}", f.join(" "));
+            n += 1;
+        }
+    }
+    assert_eq!(n, 672 + 192);
 }

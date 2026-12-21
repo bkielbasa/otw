@@ -447,7 +447,7 @@ fn widen_path_makes_windows_outlines_of_windows_paths() {
             assert_eq!(pixels_of(&c.outline16, false), *alternate, "{}", c.head);
         }
     }
-    assert_eq!(table(&tally), "bevel: 47 31 15 1\ndash-flat: 6 1 1 4\ndashdot-square: 6 1 1 4\ndot-round: 6 0 0 6\ninside: 57 54 3 0\nmiter: 132 76 32 24\npen: 132 122 9 1\nroundj: 47 20 24 3\nsquare: 47 23 17 7\n", "pen: cases, exact, same pixels, wrong");
+    assert_eq!(table(&tally), "bevel: 47 32 15 0\ndash-flat: 6 1 1 4\ndashdot-square: 6 1 1 4\ndot-round: 6 0 0 6\ninside: 57 57 0 0\nmiter: 132 97 34 1\npen: 132 131 0 1\nroundj: 47 32 15 0\nsquare: 47 24 17 6\n", "pen: cases, exact, same pixels, wrong");
 }
 
 /// The calls themselves, StrokePath and StrokeAndFillPath with a wide
@@ -493,7 +493,7 @@ fn wide_pens_draw_shapes_and_paths_as_windows_does() {
         let windows = if c.strokefill_same { brushed } else { c.strokefill.as_ref().unwrap() };
         t[5] += u32::from(dc.pixels() == *windows);
     }
-    assert_eq!(table(&tally), "bevel: 47 33 23 0 0 0\ndash-flat: 6 2 2 0 0 0\ndashdot-square: 6 1 1 0 0 0\ndot-round: 6 0 0 0 0 0\ninside: 57 52 32 0 0 0\nmiter: 132 100 85 8 3 1\npen: 132 116 106 8 3 2\nroundj: 47 36 24 0 0 0\nsquare: 47 34 19 0 0 0\n", "pen: cases, drawn, StrokePath; brushed cases, drawn, StrokeAndFillPath");
+    assert_eq!(table(&tally), "bevel: 47 33 23 0 0 0\ndash-flat: 6 2 2 0 0 0\ndashdot-square: 6 1 1 0 0 0\ndot-round: 6 0 0 0 0 0\ninside: 57 52 32 0 0 0\nmiter: 132 122 107 8 3 1\npen: 132 116 106 8 3 2\nroundj: 47 37 25 0 0 0\nsquare: 47 34 19 0 0 0\n", "pen: cases, drawn, StrokePath; brushed cases, drawn, StrokeAndFillPath");
 }
 
 /// A head line's words and the lines under it, for the box round.
