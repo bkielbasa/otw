@@ -1,0 +1,271 @@
+//! A report row's focus rectangle, replayed from Windows (#1263).
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use super::list_columns::list_pixel;
+use super::list_icon_line::Bench;
+use super::list_icons::lv_rect;
+use super::list_report_labels::text_width;
+use super::*;
+
+/// lv1066.c's `texts1249`, item 0's texts of the t steps.
+const TEXTS: [&str; 6] = ["", "W", "iiii", "Item 0 wide WW", "A longer label of item 0", "Mm"];
+
+/// A dotted frame found in a picture: its edges (the right one None
+/// where it is past the picture's right), inclusive, and whether what is
+/// under its dots is the window's white.
+#[derive(Debug, PartialEq, Clone, Copy)]
+struct Frame {
+    left: i32,
+    top: i32,
+    right: Option<i32>,
+    bottom: i32,
+    on_white: bool,
+}
+
+/// Two pixels one the other inverted (DrawFocusRect's dot and what it is
+/// drawn on).
+fn inverted(a: Option<u32>, b: Option<u32>) -> bool {
+    matches!((a, b), (Some(a), Some(b)) if (a ^ b) & 0xFF_FFFF == 0xFF_FFFF)
+}
+
+/// The dotted frame in `get`'s picture over `xs` and `ys` (inclusive),
+/// its edges looked for from x `from` on: the rows with eight pixels or
+/// more alternating with their inverse (the top and bottom), and the
+/// columns alternating so over half the rows between (the left and
+/// right). A text's ink and version 5's dithered image of a selected item
+/// are never a pixel and its inverse in turn.
+fn frame(get: &dyn Fn(i32, i32) -> Option<u32>, xs: (i32, i32), ys: (i32, i32), from: i32) -> Option<Frame> {
+    let row_dotted = |y: i32| {
+        let mut run = 0;
+        (xs.0..xs.1 - 1).any(|x| {
+            run = if inverted(get(x, y), get(x + 1, y)) && get(x, y) == get(x + 2, y) { run + 1 } else { 0 };
+            run >= 8
+        })
+    };
+    let rows: Vec<i32> = (ys.0..=ys.1).filter(|&y| row_dotted(y)).collect();
+    let (&top, &bottom) = (rows.first()?, rows.last()?);
+    let column_dotted = |x: i32| {
+        let (mut run, mut best) = (0, 0);
+        for y in top..bottom - 1 {
+            run = if inverted(get(x, y), get(x, y + 1)) && get(x, y) == get(x, y + 2) { run + 1 } else { 0 };
+            best = best.max(run);
+        }
+        best * 2 >= bottom - top
+    };
+    let columns: Vec<i32> = (from.max(xs.0)..=xs.1).filter(|&x| column_dotted(x)).collect();
+    let left = *columns.first()?;
+    let right = columns.last().copied().filter(|&r| r > left);
+    // What the top row's dots are on: the pixel right of the left edge
+    // whose x + y is even (not a dot).
+    let under = (left..left + 3).find(|x| (x + top) & 1 == 0).and_then(|x| get(x, top));
+    Some(Frame { left, top, right, bottom, on_white: under.map(|u| u & 0xFF_FFFF) == Some(0xFF_FFFF) })
+}
+
+/// A p step of lv1263: item 0's bounds and label as it printed them,
+/// its focus and UI state, each row's runs of one colour, and the text's
+/// line after it.
+#[derive(Default)]
+struct Picture<'a> {
+    head: &'a str,
+    rows: Vec<(i32, Vec<(i32, i32, u32)>)>,
+}
+
+/// The runs of lv1263's output: each its steps, a step its name, its
+/// line, the text's line and the picture a p step took before them.
+fn runs_of(oracle: &str) -> Vec<(&str, Vec<(&str, &str, &str, Option<Picture<'_>>)>)> {
+    let mut runs: Vec<(&str, Vec<(&str, &str, &str, Option<Picture<'_>>)>)> = Vec::new();
+    let mut picture: Option<Picture<'_>> = None;
+    for line in oracle.lines() {
+        if let Some(run) = line.strip_prefix("lv1125: ") {
+            runs.push((run, Vec::new()));
+            continue;
+        }
+        let Some((_, steps)) = runs.last_mut() else { continue };
+        let Some(rest) = line.strip_prefix("  ") else { continue };
+        if let Some(head) = rest.strip_prefix("p: bounds ") {
+            picture = Some(Picture { head, rows: Vec::new() });
+        } else if let Some(row) = rest.strip_prefix("colour at y ") {
+            let (y, list) = row.split_once(':').unwrap();
+            let runs = list
+                .split(' ')
+                .filter(|r| !r.is_empty())
+                .map(|r| {
+                    let (span, colour) = r.split_once('=').unwrap();
+                    let (a, b) = span.split_once('-').unwrap();
+                    (a.parse().unwrap(), b.parse().unwrap(), u32::from_str_radix(colour, 16).unwrap())
+                })
+                .collect();
+            picture.as_mut().unwrap().rows.push((y.parse().unwrap(), runs));
+        } else if rest.starts_with("text ") {
+            steps.last_mut().unwrap().2 = rest;
+        } else if let Some((name, line)) = rest.split_once(": ").filter(|(_, line)| ["report ", "list ", "small ", "icon "].iter().any(|v| line.starts_with(v))) {
+            steps.push((name, line, "", picture.take()));
+        }
+    }
+    runs
+}
+
+/// "a b c d" after `key` in `line`.
+fn four(line: &str, key: &str) -> [i32; 4] {
+    let rest = &line[line.find(key).unwrap() + key.len()..];
+    let n: Vec<i32> = rest.split(' ').take(4).map(|n| n.parse().unwrap()).collect();
+    [n[0], n[1], n[2], n[3]]
+}
+
+/// #1263: the focused item's focus rectangle in a report view, replayed
+/// from Windows Server 2025 (Server 2022 the same but for the system's
+/// highlight colour, 0078d7 for 0078d4; `scripts/windows-oracle/lv1066.c`
+/// round lv1263, run 50880877267, `testdata/lv1263-windows.txt` and
+/// `lv1263v6-windows.txt`): item 0 focused (x3) or selected and focused
+/// (x2) in a list with the keyboard focus (f1) or not, with small images,
+/// LVS_EX_FULLROWSELECT (one column and two), the Explorer theme,
+/// LVS_SHOWSELALWAYS, WM_UPDATEUISTATE's UISF_HIDEFOCUS set and cleared
+/// (and WM_QUERYUISTATE's answer), other texts and fonts. At each p step
+/// the dotted frame found in Windows' picture of item 0's bounds and in
+/// OTW's, from the bounds' left and bottom, its right less the text's
+/// GetTextExtentPoint32 there and OTW's own width of it (OTW's Segoe UI
+/// is Selawik) where the text ends it; whether its dots are on white or
+/// on the highlight; none where Windows draws none. The other views'
+/// runs are not replayed (#1273).
+#[test]
+fn a_report_rows_focus_rectangle_as_on_windows() {
+    let wrong = core::cell::RefCell::new(Vec::<String>::new());
+    let mut counts = Vec::new();
+    for (oracle, v6) in [(include_str!("../../testdata/lv1263-windows.txt"), false), (include_str!("../../testdata/lv1263v6-windows.txt"), true)] {
+        let (ctx, mut program, first) = program_list(4, 0);
+        let program = &mut program;
+        ctx.shared.borrow_mut().uxtheme.themed = v6;
+        ctx.shared.borrow_mut().gui.window_mut(first).unwrap().visible = false;
+        let bench = Bench { ctx: &ctx, v6 };
+        let fonts = (font_handle(&ctx, "Segoe UI", -12), font_handle(&ctx, "Arial", -20));
+        let tahoma = font_handle(&ctx, "Tahoma", -11);
+        let (mut frames, mut nones) = (0, 0);
+        let mut lv = 0;
+        for (run, steps) in runs_of(oracle) {
+            if !run.starts_with("Vreport") {
+                continue;
+            }
+            if lv != 0 {
+                ctx.shared.borrow_mut().gui.window_mut(lv).unwrap().visible = false;
+            }
+            lv = bench.start(program, run);
+            with_list(&ctx, lv, |list| list.items.kept.iter_mut().enumerate().for_each(|(i, item)| item.image = i as i32 % 3));
+            let full_row = run.contains("w1");
+            for (name, _line, text_line, picture) in steps {
+                match name.split_at(1) {
+                    ("O", _) => fill(&ctx, program, lv, &[("Name", 100)], &[]),
+                    ("S", size) if size != "0" => {
+                        bench.step(program, lv, name, fonts);
+                        let size: i32 = size.parse().unwrap();
+                        let image = crate::win32::icon::IconImage { width: size, height: size, pixels: vec![Some(0); (size * size) as usize] };
+                        ctx.shared.borrow_mut().ext.get_mut::<crate::win32::commctrl::ImageLists>().get_mut(&(0x00AB_0000 + size as u32)).unwrap().images = vec![image; 3];
+                    }
+                    ("t", n) => drop(super::list_sort::set_item_text(&ctx, program, lv, 0, 0, Some(TEXTS[n.parse::<usize>().unwrap()]))),
+                    ("x", n) => drop(set_item_state(&ctx, program, lv, 0, [0, 2, 3, 1][n.parse::<usize>().unwrap()], 3)),
+                    ("f", "1") => drop(user::set_focus(&ctx, program, lv)),
+                    ("w", n) => drop(listview_proc(&ctx, program, lv, 0x1036, 0x20, if n == "1" { 0x20 } else { 0 })),
+                    ("y", n) => {
+                        let old = ctx.shared.borrow().gui.window(lv).unwrap().style;
+                        user::set_style(&ctx, program, lv, -16, (old & !0x8) | if n == "1" { 0x8 } else { 0 });
+                    }
+                    ("u", n) => drop(listview_proc(&ctx, program, lv, 0x0128, if n == "1" { 1 } else { 2 } | 1 << 16, 0)),
+                    ("p", _) => {}
+                    ("F", "t") => drop(listview_proc(&ctx, program, lv, user::WM_SETFONT, tahoma, 1)),
+                    _ => bench.step(program, lv, name, fonts),
+                }
+                let Some(picture) = picture else { continue };
+                let at = |what: &str| format!("version 6 {v6}, {run}: {name}: {what}");
+                // WM_QUERYUISTATE's answer.
+                let uistate: u32 = picture.head.split(" uistate ").nth(1).unwrap().split(' ').next().unwrap().parse().unwrap();
+                let ours = listview_proc(&ctx, program, lv, 0x0129, 0, 0);
+                if ours != uistate {
+                    wrong.borrow_mut().push(at(&format!("WM_QUERYUISTATE {ours} for {uistate}")));
+                }
+                // Windows' frame, from its bounds.
+                let theirs_bounds = four(picture.head, "");
+                let label = four(picture.head, " label ");
+                let colour = |x: i32, y: i32| {
+                    let (_, runs) = picture.rows.iter().find(|(row, _)| *row == y)?;
+                    runs.iter().find(|r| r.0 <= x && x <= r.1).map(|r| r.2)
+                };
+                let last_x = picture.rows[0].1.last().unwrap().1;
+                let ys = (picture.rows[0].0, picture.rows.last().unwrap().0);
+                // (Version 5 dithers a selected item's image with the
+                // highlight: its frame starts at the label.)
+                let from = if v6 { theirs_bounds[0] } else { label[0] };
+                let theirs = frame(&colour, (theirs_bounds[0].max(0), last_x), ys, from);
+                // OTW's.
+                ctx.shared.borrow_mut().gui.window_mut(lv).unwrap().visible = true;
+                user::invalidate_all(&mut ctx.shared.borrow_mut().gui, lv);
+                listview_proc(&ctx, program, lv, 0x000F, 0, 0);
+                let bounds = lv_rect(&ctx, program, lv, 0, 0);
+                let our_label = lv_rect(&ctx, program, lv, 0, 2);
+                let client = client_size(&ctx, lv).0;
+                let pixel = |x: i32, y: i32| (x >= 0 && x < client).then(|| list_pixel(&ctx, lv, x, y) & 0xFF_FFFF);
+                let to = (bounds.2 + 2).min(client - 1);
+                let from = if v6 { bounds.0 } else { our_label.0 };
+                let got = frame(&pixel, (bounds.0.max(0), to), (bounds.1, bounds.3 - 1), from);
+                // Both from the bounds' left and top, the bottom from
+                // theirs; Windows' right where the text ends it, by
+                // OTW's width of the text.
+                let text = text_line.split('\'').nth(1).unwrap();
+                let extent: i32 = text_line.split(" extent ").nth(1).unwrap().split(' ').next().unwrap().parse().unwrap();
+                let shift = if text.is_empty() { 0 } else { text_width(&ctx, lv, text) - extent };
+                let text_ends = !full_row && label[0] + if text.is_empty() { 47 } else { extent + 8 } < 100;
+                let place = |f: Frame, b: [i32; 4], shift: i32| Frame {
+                    left: f.left - b[0],
+                    top: f.top - b[1],
+                    right: f.right.map(|r| r - b[0] + shift),
+                    bottom: f.bottom - b[3],
+                    on_white: f.on_white,
+                };
+                let want = theirs.map(|f| place(f, theirs_bounds, if text_ends { shift } else { 0 }));
+                let got = got.map(|f| place(f, [bounds.0, bounds.1, bounds.2, bounds.3], 0));
+                if got != want {
+                    wrong.borrow_mut().push(at(&format!("the frame {got:?} for {want:?}")));
+                }
+                if want.is_some() {
+                    frames += 1;
+                } else {
+                    nones += 1;
+                }
+            }
+        }
+        counts.push((frames, nones));
+    }
+    let wrong = wrong.into_inner();
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+    // (Frames found; pictures with none.)
+    assert_eq!(counts, [(37, 6), (37, 6)]);
+}
+
+/// #1263: DrawFocusRect's dots as a list draws them: every pixel of the
+/// frame's edge whose x + y is odd inverted, each once (lv1263: "Vreport
+/// O f1 x3" 2 19 43 35, its top row's dots at 2, 4 .. 42, its left
+/// column's at 21, 23 .. 33, the bottom's at 3 .. 41).
+#[test]
+fn a_lists_dotted_frame_inverts_the_odd_pixels_of_its_edge() {
+    let (ctx, mut program, lv) = program_list(4, LVS_REPORT);
+    fill(&ctx, &mut program, lv, &[("Name", 100)], &["Item 0"]);
+    ctx.shared.borrow_mut().gui.window_mut(lv).unwrap().visible = true;
+    user::invalidate_all(&mut ctx.shared.borrow_mut().gui, lv);
+    listview_proc(&ctx, &mut program, lv, 0x000F, 0, 0);
+    let frame = crate::win32::gfx::Rect::new(2, 40, 43, 56);
+    let before: Vec<u32> = (0..60).flat_map(|y| (0..50).map(move |x| (x, y))).map(|(x, y)| list_pixel(&ctx, lv, x, y)).collect();
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        user::with_painter(&mut shared, lv, true, |p| super::super::listview_paint::dotted_frame(p, frame));
+    }
+    for y in 0..60 {
+        for x in 0..50 {
+            let edge = (frame.contains(x, y)) && (x == 2 || x == 42 || y == 40 || y == 55);
+            let was = before[(y * 50 + x) as usize];
+            let want = if edge && (x + y) & 1 == 1 { was ^ 0xFF_FFFF } else { was };
+            assert_eq!(list_pixel(&ctx, lv, x, y) & 0xFF_FFFF, want & 0xFF_FFFF, "({x}, {y})");
+        }
+    }
+}

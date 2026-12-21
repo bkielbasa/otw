@@ -419,6 +419,53 @@ fn row_highlight(first: bool, full_row: bool, selected: bool, focused: bool, sho
     if selected && (first || full_row) { selection_colour(focused, show_always) } else { None }
 }
 
+/// The focus rectangle of a report row's focused item (#1263; Windows
+/// Server 2025 and 2022, `scripts/windows-oracle/lv1066.c` round lv1263,
+/// run 50880877267, `testdata/lv1263*-windows.txt`), both versions alike
+/// but for the Explorer theme: the highlight's rectangle, selected or
+/// not, from the label's left to the select bounds' right over the row's
+/// height (`plain`: the select bounds as without the Explorer theme;
+/// "Item 0" in a row 19..35: 2 19 43 35, after an image 18 19 59 36, an
+/// empty text 2 19 49 35, a long one to the column's end, 100); with
+/// LVS_EX_FULLROWSELECT from the label's left to the row's end (18 21 100
+/// 38; two columns to 200). Version 6's Explorer theme a pixel inside
+/// the row's top and bottom, from a pixel right of the label's left to 3
+/// short of the select bounds' right without it ("E" 5 25 42 42 of 4 24
+/// 45 43; an empty text 5 25 48 42; a long one 5 25 97 42); with
+/// LVS_EX_FULLROWSELECT from a pixel right of the row's left to a pixel
+/// short of its end (1 25 99 42).
+fn report_focus_rect(rects: &ItemRects, plain: i32, explorer: bool, full_row: bool) -> crate::win32::gfx::Rect {
+    use crate::win32::gfx::Rect;
+    let (b, left) = (rects.bounds, rects.label.left);
+    match (explorer, full_row) {
+        (false, false) => Rect::new(left, b.top, plain, b.bottom),
+        (false, true) => Rect::new(left, b.top, b.right, b.bottom),
+        (true, false) => Rect::new(left + 1, b.top + 1, plain - 3, b.bottom - 1),
+        (true, true) => Rect::new(b.left + 1, b.top + 1, b.right - 1, b.bottom - 1),
+    }
+}
+
+/// DrawFocusRect's dotted frame as a list draws it (#1263, lv1263): every
+/// pixel of `rect`'s edge whose x + y in the client area is odd inverted
+/// (black on the window's white, ff872b on the highlight's 0078d4), each
+/// once; the parts outside the client area left out.
+pub(super) fn dotted_frame(p: &mut user::Painter<'_>, rect: crate::win32::gfx::Rect) {
+    if rect.right <= rect.left || rect.bottom <= rect.top {
+        return;
+    }
+    let (right, bottom) = (rect.right - 1, rect.bottom - 1);
+    let mut dots: Vec<(i32, i32)> = (rect.left..=right).flat_map(|x| [(x, rect.top), (x, bottom)]).collect();
+    dots.extend((rect.top..=bottom).flat_map(|y| [(rect.left, y), (right, y)]));
+    dots.sort_unstable();
+    dots.dedup();
+    for (x, y) in dots.into_iter().filter(|(x, y)| (x + y) & 1 == 1) {
+        let at = (p.place(x, 1) + p.ox, y + p.oy);
+        if let Some(under) = p.surface.get(at.0, at.1) {
+            p.pixel(x, y, (under ^ 0xFF_FFFF) & 0xFF_FFFF);
+        }
+    }
+}
+
 /// The report view: the column titles of a list without its header
 /// window, then each row shown, column by column in the header's order:
 /// the first column's checkbox, small image and label (highlighted when
@@ -473,7 +520,7 @@ pub(super) fn paint_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
             }
         }
     }
-    let layout = report_layout(ctx, hwnd, &columns_kept);
+    let mut layout = report_layout(ctx, hwnd, &columns_kept);
     // Each row's small image, when the list has a small image list.
     let row_images: Vec<Option<crate::win32::icon::IconImage>> = shown.iter().map(|item| list_image(ctx, small_images, item.image).1).collect();
     // And its state image (a program's state list's, by its index).
@@ -520,7 +567,7 @@ pub(super) fn paint_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
     }
     let draw = ListDraw::begin(ctx, memory, hwnd, hdc);
     let show_always = ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| w.style & LVS_SHOWSELALWAYS != 0);
-    let (list_colours, full_row) = with_list(ctx, hwnd, |list| ((list.text_colour.unwrap_or(CLR_DEFAULT), list.text_bk_colour.unwrap_or(CLR_DEFAULT)), list.ex_style & LVS_EX_FULLROWSELECT != 0));
+    let (list_colours, full_row, hide_focus) = with_list(ctx, hwnd, |list| ((list.text_colour.unwrap_or(CLR_DEFAULT), list.text_bk_colour.unwrap_or(CLR_DEFAULT)), list.ex_style & LVS_EX_FULLROWSELECT != 0, list.hide_focus));
     let ask = |memory: &mut dyn GuestMemory, stage: u32, rect: Rect, item: (u32, u32, u32), sub: u32| draw.as_ref().map_or(0, |d| d.ask(ctx, memory, stage, rect, item, sub));
     let flags = ask(memory, CDDS_PREPAINT, client, (0, 0, 0), 0);
     if flags & CDRF_SKIPDEFAULT == 0 {
@@ -629,6 +676,24 @@ pub(super) fn paint_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
                 if sub_flags & CDRF_NOTIFYPOSTPAINT != 0 {
                     ask(memory, CDDS_ITEMPOSTPAINT | CDDS_SUBITEM, cell, spec, sub as u32);
                 }
+            }
+            // The focused item's dotted rectangle, over its cells, while
+            // the list has the focus and UISF_HIDEFOCUS is not set
+            // (#1263: LVS_SHOWSELALWAYS draws none without the focus).
+            if spec.1 & CDIS_FOCUS != 0 && !hide_focus {
+                let width = cell_font.width(label);
+                let rects = layout.item(row as i32, width);
+                let plain = if layout.explorer {
+                    layout.explorer = false;
+                    let plain = layout.item(row as i32, width).text.right;
+                    layout.explorer = true;
+                    plain
+                } else {
+                    rects.text.right
+                };
+                let frame = report_focus_rect(&rects, plain, layout.explorer, full_row);
+                let mut shared = ctx.shared.borrow_mut();
+                user::with_painter(&mut shared, hwnd, true, |p| dotted_frame(p, frame));
             }
             if item_flags & CDRF_NOTIFYPOSTPAINT != 0 {
                 ask(memory, CDDS_ITEMPOSTPAINT, rects.bounds, spec, 0);

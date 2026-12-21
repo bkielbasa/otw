@@ -1338,6 +1338,18 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
             invalidate_control(ctx, hwnd);
             user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam)
         }
+        // WM_UPDATEUISTATE: UIS_SET (1) or UIS_CLEAR (2) of
+        // UISF_HIDEFOCUS hides or shows the focus rectangle; WM_QUERYUISTATE
+        // answers it (#1263; lv1066.c round lv1263, run 50880877267: "u1"
+        // uistate 1 and no rectangle, "u0" uistate 0 and the rectangle).
+        0x0128 => {
+            if (wparam >> 16) & 1 != 0 && matches!(wparam & 0xFFFF, 1 | 2) {
+                with_list(ctx, hwnd, |list| list.hide_focus = wparam & 0xFFFF == 1);
+                invalidate_control(ctx, hwnd);
+            }
+            user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam)
+        }
+        0x0129 => u32::from(with_list(ctx, hwnd, |list| list.hide_focus)),
         0x0002 => {
             edit_timer(ctx, memory, hwnd, false);
             drop_own_font(ctx, hwnd);

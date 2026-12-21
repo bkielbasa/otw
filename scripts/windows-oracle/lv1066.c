@@ -53,6 +53,9 @@
  * row of item 0's bounds.
  * `lv1260` (#1260, both versions): LVM_HITTEST and LVM_SUBITEMHITTEST
  * outside the client and at its edges, in each view.
+ * `lv1263` (#1263, both versions): the focus rectangle of a focused
+ * item, selected or not, in each view: the colour of each pixel of item
+ * 0's bounds.
  * `lv1187` (#1187, both versions, built 32- and 64-bit): LVM_SETICONSPACING
  * of -1 spelled as (LPARAM)-1 and as MAKELPARAM(-1, -1), and halves of -1.
  *
@@ -1457,8 +1460,61 @@ static void step1125(HWND lv, const char *step, HIMAGELIST *by_size) {
         LVITEMW item;
         memset(&item, 0, sizeof item);
         item.stateMask = LVIS_SELECTED | LVIS_FOCUSED;
-        item.state = n == 1 ? LVIS_SELECTED : n == 2 ? LVIS_SELECTED | LVIS_FOCUSED : 0;
+        item.state = n == 1 ? LVIS_SELECTED : n == 2 ? LVIS_SELECTED | LVIS_FOCUSED : n == 3 ? LVIS_FOCUSED : 0;
         SendMessageW(lv, LVM_SETITEMSTATE, 0, (LPARAM)&item);
+        break;
+    }
+    /* (lv1263: x3 item 0 focused, not selected; y1 LVS_SHOWSELALWAYS, y0
+     * none; u1 WM_UPDATEUISTATE UIS_SET UISF_HIDEFOCUS to the list, u0
+     * UIS_CLEAR; p the colour of each pixel of each row of item 0's
+     * bounds, runs of one colour, as WM_PRINTCLIENT draws it (ps: on the
+     * screen after RedrawWindow).) */
+    case 'y': SetWindowLongW(lv, GWL_STYLE, (GetWindowLongW(lv, GWL_STYLE) & ~LVS_SHOWSELALWAYS) | (n ? LVS_SHOWSELALWAYS : 0)); InvalidateRect(lv, 0, TRUE); break;
+    case 'u': SendMessageW(lv, WM_UPDATEUISTATE, MAKEWPARAM(n ? UIS_SET : UIS_CLEAR, UISF_HIDEFOCUS), 0); break;
+    case 'p': {
+        RECT b, lb, cr;
+        rect_of(lv, 0, LVIR_BOUNDS, &b);
+        rect_of(lv, 0, LVIR_LABEL, &lb);
+        UINT state = (UINT)SendMessageW(lv, LVM_GETITEMSTATE, 0, LVIS_SELECTED | LVIS_FOCUSED);
+        printf("  p: bounds %ld %ld %ld %ld label %ld %ld %ld %ld item %s%s focus %d uistate %u window %06x highlight %06x\n", b.left, b.top, b.right, b.bottom, lb.left, lb.top, lb.right, lb.bottom, state & LVIS_SELECTED ? "s" : "", state & LVIS_FOCUSED ? "f" : "", GetFocus() == lv, (UINT)SendMessageW(lv, WM_QUERYUISTATE, 0, 0), (UINT)GetSysColor(COLOR_WINDOW), (UINT)GetSysColor(COLOR_HIGHLIGHT));
+        GetClientRect(lv, &cr);
+        BITMAPINFO bi;
+        memset(&bi, 0, sizeof bi);
+        bi.bmiHeader.biSize = sizeof bi.bmiHeader;
+        bi.bmiHeader.biWidth = cr.right;
+        bi.bmiHeader.biHeight = -cr.bottom;
+        bi.bmiHeader.biPlanes = 1;
+        bi.bmiHeader.biBitCount = 32;
+        DWORD *bits = 0;
+        HDC dc = CreateCompatibleDC(0);
+        HBITMAP bmp = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, (void **)&bits, 0, 0);
+        HGDIOBJ old = SelectObject(dc, bmp);
+        RECT all = {0, 0, cr.right, cr.bottom};
+        FillRect(dc, &all, (HBRUSH)GetStockObject(WHITE_BRUSH));
+        /* (ps: the screen's pixels after a real WM_PAINT instead.) */
+        if (step[1] == 's') {
+            RedrawWindow(lv, 0, 0, RDW_INVALIDATE | RDW_ERASE | RDW_UPDATENOW);
+            spin(50);
+            HDC screen = GetDC(lv);
+            BitBlt(dc, 0, 0, cr.right, cr.bottom, screen, 0, 0, SRCCOPY);
+            ReleaseDC(lv, screen);
+        } else
+            SendMessageW(lv, WM_PRINTCLIENT, (WPARAM)dc, PRF_CLIENT | PRF_ERASEBKGND);
+        GdiFlush();
+        int x0 = b.left < 0 ? 0 : b.left, x1 = b.right + 2 < cr.right ? b.right + 2 : cr.right - 1;
+        for (int y = b.top < 0 ? 0 : b.top; y < b.bottom && y < cr.bottom; y++) {
+            printf("  colour at y %d:", y);
+            int from = x0;
+            for (int x = x0 + 1; x <= x1 + 1; x++)
+                if (x > x1 || (bits[y * cr.right + x] & 0xFFFFFF) != (bits[y * cr.right + from] & 0xFFFFFF)) {
+                    printf(" %d-%d=%06x", from, x - 1, (UINT)(bits[y * cr.right + from] & 0xFFFFFF));
+                    from = x;
+                }
+            printf("\n");
+        }
+        SelectObject(dc, old);
+        DeleteObject(bmp);
+        DeleteDC(dc);
         break;
     }
     case 'f': SetFocus(n ? lv : top); break;
@@ -1810,6 +1866,22 @@ static const char *const runs1249[] = {
     "Vreport O E S16 t4 f1 x1 k", "Vreport O t5 k", "Vreport O Fa k", "Vreport O S16 Fa f1 x1 k", "Vreport O Ft k", "Vreport O S16 Ft k",
     "Vreport O Fs t3 k", "Vreport O O k", "Vreport O O w1 k", "Vreport O O S16 w1 f1 x1 k", "Vreport O Fa t0 k", "Vreport O Ft t0 k",
     "Vreport O Fs t0 k", "Vreport O E t0 k", "Vreport O S16 Fa t0 k",
+};
+
+/* lv1263 (#1263, both versions): the focused item's focus rectangle:
+ * item 0 focused (x3) or selected and focused (x2), in a list with the
+ * keyboard focus (f1) or not, with images (S16), LVS_EX_FULLROWSELECT
+ * (w1), two columns, the Explorer theme (E), LVS_SHOWSELALWAYS (y1),
+ * UISF_HIDEFOCUS (u1, u0), other texts and the other views; the colour
+ * of each pixel of item 0's bounds (p, ps on the screen). */
+static const char *const runs1263[] = {
+    "Vreport O p x3 p f1 p ps", "Vreport O f1 x2 p ps", "Vreport O S16 f1 x3 p x2 p", "Vreport O w1 f1 x3 p x2 p",
+    "Vreport O S16 w1 f1 x3 p x2 p", "Vreport O O w1 f1 x3 p x2 p", "Vreport O E f1 x3 p x2 p", "Vreport O E S16 f1 x3 p x2 p",
+    "Vreport O E S16 w1 f1 x3 p x2 p", "Vreport O f1 x3 u1 p u0 p", "Vreport O f1 x2 u1 p", "Vreport O y1 x3 p x2 p f1 p",
+    "Vreport O t0 f1 x3 p x2 p", "Vreport O t4 f1 x3 p x2 p", "Vreport O S16 t4 f1 x3 p", "Vreport O Fa f1 x3 p", "Vreport O Ft f1 x3 p",
+    "Vlist f1 x3 p x2 p", "Vlist S16 f1 x3 p", "Vsmall f1 x3 p x2 p", "Vsmall S16 f1 x3 p", "Vicon f1 x3 p x2 p", "Vicon L32 f1 x3 p",
+    "Vreport O E t0 f1 x3 p", "Vreport O E t1 f1 x3 p", "Vreport O E t3 f1 x3 p", "Vreport O E t4 f1 x3 p", "Vreport O E S16 t4 f1 x3 p",
+    "Vreport O E Fa f1 x3 p", "Vreport O E w1 f1 x3 p", "Vreport O O E w1 f1 x3 p", "Vreport O S16 t0 f1 x3 p", "Vreport O E S16 t0 f1 x3 p",
 };
 
 /* lv1237 (#1237, both versions): what a real click (B), a double click
@@ -2379,6 +2451,17 @@ int main(int argc, char **argv) {
     }
     if (argc > 1 && !strcmp(argv[1], "lv1260")) {
         lv1260();
+        DestroyWindow(top);
+        printf("done\n");
+        return 0;
+    }
+    if (argc > 1 && !strcmp(argv[1], "lv1263")) {
+        parts1124 = parts1205 = parts1201 = parts1219 = parts1236 = parts1249 = 1;
+        SetForegroundWindow(top);
+        SetCursorPos(5, 5);
+        spin(100);
+        printf("lv1263: foreground %d uistate %u\n", GetForegroundWindow() == top, (UINT)SendMessageW(top, WM_QUERYUISTATE, 0, 0));
+        lv1125(runs1263, (int)(sizeof runs1263 / sizeof runs1263[0]), 0);
         DestroyWindow(top);
         printf("done\n");
         return 0;

@@ -375,6 +375,8 @@ pub struct ListView {
     /// The marquee being dragged on no item (#764): its frame on the
     /// client, drawn dotted over the items.
     pub(super) marquee: Option<crate::win32::gfx::Rect>,
+    /// WM_UPDATEUISTATE set UISF_HIDEFOCUS (#1263): no focus rectangle.
+    pub(super) hide_focus: bool,
     /// An icon view scrolled (#898): in list view the columns left of its
     /// client area, in large and small icons the pixels above it.
     pub(super) scrolled: i32,

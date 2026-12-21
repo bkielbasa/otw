@@ -124,8 +124,8 @@ fn row_runs(ctx: &ApiContext, lv: u32, y: i32, (from, to): (i32, i32)) -> Vec<(i
 /// (Windows' first column of its ink after the label's left, less where
 /// TextOut puts the text's first ink, in an item not selected), and the
 /// ink on the bounds' last row, which no text reaches (the highlight;
-/// not with a state list or check boxes, nor with a focused item, whose
-/// focus rectangle OTW does not draw).
+/// not with a state list or check boxes; with a focused item its focus
+/// rectangle's dots, the highlight inverted, too, #1263).
 #[test]
 fn a_report_views_label_text_highlight_and_hits_as_on_windows() {
     use crate::win32::{commctrl::ImageLists, icon::IconImage};
@@ -147,7 +147,7 @@ fn a_report_views_label_text_highlight_and_hits_as_on_windows() {
             }
             lv = bench.start(program, run);
             with_list(&ctx, lv, |list| list.items.kept.iter_mut().enumerate().for_each(|(i, item)| item.image = i as i32 % 3));
-            let ink_compared = !run.contains("C1") && !run.contains("X16") && !run.contains("x2");
+            let ink_compared = !run.contains("C1") && !run.contains("X16");
             for step in steps {
                 let name = step.name;
                 match name.split_at(1) {
@@ -252,5 +252,5 @@ fn a_report_views_label_text_highlight_and_hits_as_on_windows() {
     let wrong = wrong.into_inner();
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.iter().take(80).cloned().collect::<Vec<_>>().join("\n"));
     // (Steps; parts hit; texts' places; last rows of ink.)
-    assert_eq!(counts, [(186, 871, 15, 38), (186, 750, 17, 38)]);
+    assert_eq!(counts, [(186, 871, 15, 40), (186, 750, 17, 40)]);
 }
