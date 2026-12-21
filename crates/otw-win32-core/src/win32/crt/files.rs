@@ -289,6 +289,7 @@ pub fn close_file(ctx: &ApiContext, handle: u32) -> bool {
         Some(file) => {
             crate::win32::kernel32::release_kept_times(ctx, handle, &file);
             crate::win32::kernel32::forget_moved_bytes(ctx, handle);
+            crate::win32::kernel32::set_overlapped_file(ctx, handle, false);
             drop_file(ctx, file);
             // A file on a share: what the handle wrote goes back (#479).
             crate::win32::netfs::close(ctx, handle);

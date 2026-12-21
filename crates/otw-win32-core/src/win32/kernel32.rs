@@ -695,6 +695,10 @@ pub fn dispatch(
                     }
                     // Inheritable when its SECURITY_ATTRIBUTES says (#298).
                     crate::win32::spawn::set_own_inheritable(ctx, handle, crate::win32::sync::inherits(memory, args[3]));
+                    // FILE_FLAG_OVERLAPPED: its reads and writes pend (#1206).
+                    if !null_device {
+                        set_overlapped_file(ctx, handle, args[5] & 0x4000_0000 != 0);
+                    }
                     trace_io(ctx, handle, format_args!("opened (access {access:#x}, share {share:#x}, disposition {disposition}, size {:?})", crt::file_size(ctx, handle)));
                     set_error(ctx, 0);
                     ok(handle)
@@ -770,14 +774,29 @@ pub fn dispatch(
         }
         "ReadFile" | "_lread" => {
             let overlapped = if name == "ReadFile" { args[4] } else { 0 };
+            // A FILE_FLAG_OVERLAPPED handle: every read with an OVERLAPPED
+            // pends; one without is refused (#1206).
+            let pending = name == "ReadFile" && is_overlapped_file(ctx, args[0]);
+            if pending && overlapped == 0 {
+                if args[3] != 0 {
+                    let _ = memory.write_u32(args[3], 0);
+                }
+                set_error(ctx, ERROR_INVALID_PARAMETER);
+                return ok(0);
+            }
             // No bytes leave the position where it was, an OVERLAPPED's
             // offset aside (lock1179.c, #1179).
             let before = if overlapped != 0 { crt::seek_file(ctx, args[0], 0, 1) } else { None };
+            let kept = if pending { before } else { None };
             if args[2] != 0 {
                 seek_to_overlapped(ctx, memory, args[0], overlapped);
             }
             if crate::win32::nt::io_blocked(ctx, args[0], u64::from(args[2]), false) {
                 // Another handle's exclusive lock is on the range (#1126).
+                if pending {
+                    finish_overlapped_as(ctx, memory, overlapped, STATUS_FILE_LOCK_CONFLICT, 0);
+                    return ok(pend(ctx, memory, args[0], args[3], kept));
+                }
                 if name == "ReadFile" && args[3] != 0 {
                     let _ = memory.write_u32(args[3], 0);
                 }
@@ -804,11 +823,19 @@ pub fn dispatch(
                     let _ = memory.write_u32(args[3], 0);
                 }
                 finish_overlapped_as(ctx, memory, overlapped, STATUS_END_OF_FILE, 0);
+                if pending {
+                    return ok(pend(ctx, memory, args[0], args[3], kept));
+                }
                 set_error(ctx, ERROR_HANDLE_EOF);
                 return ok(0);
             }
             if let Some(bytes) = &bytes {
                 note_moved_bytes(ctx, args[0], bytes.len());
+                if pending {
+                    let _ = memory.write_bytes(args[1], bytes);
+                    finish_overlapped(ctx, memory, overlapped, bytes.len() as u32);
+                    return ok(pend(ctx, memory, args[0], args[3], kept));
+                }
                 finish_overlapped(ctx, memory, overlapped, bytes.len() as u32);
             }
             match bytes {
@@ -841,6 +868,19 @@ pub fn dispatch(
                 return ok(0);
             };
             let overlapped = if name == "WriteFile" { args[4] } else { 0 };
+            // A FILE_FLAG_OVERLAPPED handle: a write with an OVERLAPPED
+            // is done in the call (it does not pend as a read does) and
+            // leaves the position; one without is refused (eof1191.c,
+            // #1206).
+            let overlapped_file = name == "WriteFile" && is_overlapped_file(ctx, args[0]);
+            if overlapped_file && overlapped == 0 {
+                if args[3] != 0 {
+                    let _ = memory.write_u32(args[3], 0);
+                }
+                set_error(ctx, ERROR_INVALID_PARAMETER);
+                return ok(0);
+            }
+            let kept = if overlapped_file { crt::seek_file(ctx, args[0], 0, 1) } else { None };
             if !bytes.is_empty() {
                 seek_to_overlapped(ctx, memory, args[0], overlapped);
             }
@@ -856,6 +896,13 @@ pub fn dispatch(
                 if name == "WriteFile" && args[3] != 0 {
                     let _ = memory.write_u32(args[3], 0);
                 }
+                // Refused at once on a FILE_FLAG_OVERLAPPED handle: the
+                // OVERLAPPED keeps the STATUS_PENDING the call put in
+                // Internal, and its event is not set (#1206).
+                if overlapped_file {
+                    keep_position(ctx, args[0], kept);
+                    let _ = memory.write_ptr(overlapped, STATUS_PENDING);
+                }
                 set_error(ctx, crate::win32::locks::ERROR_LOCK_VIOLATION);
                 return ok(if name == "WriteFile" { 0 } else { INVALID });
             }
@@ -870,6 +917,7 @@ pub fn dispatch(
             };
             if let Some(count) = written {
                 note_moved_bytes(ctx, args[0], count);
+                keep_position(ctx, args[0], kept);
                 finish_overlapped(ctx, memory, overlapped, count as u32);
             }
             match written {
@@ -1055,6 +1103,9 @@ pub fn dispatch(
                         // The same open file: its locks are the copy's
                         // too (#1128).
                         crate::win32::locks::with(|locks| locks.duplicate((me, args[1]), (me, handle)));
+                        drop(shared);
+                        // And its FILE_FLAG_OVERLAPPED (#1206).
+                        set_overlapped_file(ctx, handle, is_overlapped_file(ctx, args[1]));
                         handle
                     }
                     // (Objects of other kinds: the same handle, as before.)

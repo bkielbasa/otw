@@ -1,6 +1,7 @@
 //! Tests of reads at and past the end of a file: ReadFile with and without
 //! an OVERLAPPED, GetOverlappedResult after one and NtReadFile, as
-//! `eof1191.c` saw them on Windows Server 2025 and 2022 (#1191).
+//! `eof1191.c` saw them on Windows Server 2025 and 2022 (#1191); and
+//! ReadFile and WriteFile on a FILE_FLAG_OVERLAPPED handle (#1206).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -233,11 +234,11 @@ fn another_handle_s_lock_elsewhere_changes_nothing_at_the_end() {
     }
 }
 
-/// On a FILE_FLAG_OVERLAPPED handle Windows answers ERROR_IO_PENDING
-/// first (OTW completes the read in the call, which a program must take
-/// as well); GetOverlappedResult then says what the read did.
+/// On a FILE_FLAG_OVERLAPPED handle every read answers ERROR_IO_PENDING,
+/// at and past the end too, with the OVERLAPPED already saying what it
+/// did (#1206); GetOverlappedResult then gives that.
 #[test]
-fn get_overlapped_result_after_a_read_at_the_end_is_error_handle_eof() {
+fn a_read_on_an_overlapped_handle_pends_and_get_overlapped_result_gives_it() {
     let mut me = Me::new();
     for (label, offset, length, with_event) in [
         ("10 at 95 (cut short)", 95, 10, true),
@@ -250,21 +251,125 @@ fn get_overlapped_result_after_a_read_at_the_end_is_error_handle_eof() {
         let h = me.call("CreateFileA", &[0x1_0000, 0x8000_0000, 3, 0, 3, 0x4000_0000, 0]);
         let event = if with_event { me.call("CreateEventA", &[0, 1, 0, 0]) } else { 0 };
         me.overlapped(offset, event);
-        me.call("ReadFile", &[h, BUFFER, length, COUNT, OVERLAPPED]);
+        me.m.write_u32(COUNT, UNTOUCHED).unwrap();
+        let read = me.call("ReadFile", &[h, BUFFER, length, COUNT, OVERLAPPED]);
+        let error = me.ctx.shared.borrow().last_error;
+        let (moved, (internal, high)) = (me.m.read_u32(COUNT).unwrap(), me.status());
+        let mut line = format!("{}, moved {moved}, Internal {}, InternalHigh {high}", if read != 0 { "ok" } else { "err" }, hex(internal.into()));
+        if read == 0 {
+            line += &format!(" (err {error})");
+        }
         me.m.write_u32(COUNT, 54321).unwrap();
         let done = me.call("GetOverlappedResult", &[h, OVERLAPPED, COUNT, 1]);
         let (done, got) = (me.res(done), me.m.read_u32(COUNT).unwrap());
         let (internal, high) = me.status();
         let set = if with_event { me.event(event) } else { "none" };
-        let line = format!("GetOverlappedResult {done}, bytes {got}, Internal {}, InternalHigh {high}, event {set}", hex(internal.into()));
-        let kept = windows("async", label);
-        assert_eq!(line, kept.split("; ").nth(1).unwrap(), "{label}");
+        line += &format!("; GetOverlappedResult {done}, bytes {got}, Internal {}, InternalHigh {high}, event {set}", hex(internal.into()));
+        assert_eq!(line, windows("async", label), "{label}");
         for handle in [event, h] {
             if handle != 0 {
                 me.call("CloseHandle", &[handle]);
             }
         }
     }
+}
+
+/// `eof1191.c`'s io_pending (#1206): ReadFile or WriteFile on a
+/// FILE_FLAG_OVERLAPPED handle of a file of 100 bytes made again, at
+/// `offset` (None: no OVERLAPPED; u64::MAX: FILE_WRITE_TO_END_OF_FILE),
+/// then GetOverlappedResult without waiting; its line as the probe prints
+/// it.
+fn io_pending(me: &mut Me, write: bool, offset: Option<u64>, length: u32, event: Option<bool>, locked: bool) -> String {
+    const NAME: u32 = 0x1_1000;
+    const GOT: u32 = 0x2804;
+    ::std::fs::write(me.drive.join("Eof1191Dir").join("pending.data"), [b'x'; 100]).unwrap();
+    me.m.write_bytes(NAME, b"C:\\Eof1191Dir\\pending.data\0").unwrap();
+    let h = me.call("CreateFileA", &[NAME, 0xC000_0000, 3, 0, 3, 0x4000_0000, 0]);
+    assert_ne!(h, u32::MAX);
+    let holder = locked.then(|| me.call("CreateFileA", &[NAME, 0x8000_0000, 3, 0, 3, 0, 0]));
+    if let Some(holder) = holder {
+        assert_eq!(me.call("LockFile", &[holder, 0, 0, 16, 0]), 1);
+    }
+    me.seek(h, 7);
+    me.m.write_bytes(BUFFER, &[b'y'; 16]).unwrap();
+    me.m.write_u32(COUNT, UNTOUCHED).unwrap();
+    me.m.write_u32(GOT, 54321).unwrap();
+    let event_handle = event.map_or(0, |preset| me.call("CreateEventA", &[0, 1, preset.into(), 0]));
+    me.overlapped(offset.unwrap_or(0), event_handle);
+    let at = if offset.is_some() { OVERLAPPED } else { 0 };
+    let done = me.call(if write { "WriteFile" } else { "ReadFile" }, &[h, BUFFER, length, COUNT, at]);
+    let error = if done != 0 { 0 } else { me.ctx.shared.borrow().last_error };
+    let mut line = format!("{} {error}, moved {}", if done != 0 { "ok" } else { "err" }, me.m.read_u32(COUNT).unwrap());
+    if offset.is_some() {
+        let (internal, high) = me.status();
+        let set = if event.is_some() { me.event(event_handle) } else { "none" };
+        line += &format!(", Internal {}, InternalHigh {high}, event {set}", hex(internal.into()));
+        let result = me.call("GetOverlappedResult", &[h, OVERLAPPED, GOT, 0]);
+        line += &format!("; GetOverlappedResult {}, bytes {}", me.res(result), me.m.read_u32(GOT).unwrap());
+    }
+    let size = me.call("GetFileSize", &[h, 0]);
+    line += &format!(", position {}, size {size}", me.position(h));
+    for handle in [Some(event_handle).filter(|&e| e != 0), holder, Some(h)].into_iter().flatten() {
+        me.call("CloseHandle", &[handle]);
+    }
+    line
+}
+
+/// On a FILE_FLAG_OVERLAPPED handle a read always pends, even one a lock
+/// refuses (its OVERLAPPED says STATUS_FILE_LOCK_CONFLICT); a write is
+/// done in the call, and one a lock refuses fails at once, its OVERLAPPED
+/// left at STATUS_PENDING; neither moves the handle's position, and
+/// without an OVERLAPPED both are ERROR_INVALID_PARAMETER (#1206).
+#[test]
+fn reads_and_writes_on_an_overlapped_handle_as_on_windows() {
+    let mut me = Me::new();
+    let all_ones = u64::MAX;
+    for (label, write, offset, length, event, locked) in [
+        ("read 10 at 0 (whole)", false, Some(0), 10, Some(false), false),
+        ("read 10 at 0, event set before", false, Some(0), 10, Some(true), false),
+        ("read 10 at 0, no event", false, Some(0), 10, None, false),
+        ("read 10 at 95 (cut short)", false, Some(95), 10, Some(false), false),
+        ("read 10 at 150 (past)", false, Some(150), 10, Some(false), false),
+        ("read 0 at 50", false, Some(50), 0, Some(false), false),
+        ("read 10, no OVERLAPPED", false, None, 10, Some(false), false),
+        ("read 4 at 0 (locked)", false, Some(0), 4, Some(false), true),
+        ("write 10 at 0 (inside)", true, Some(0), 10, Some(false), false),
+        ("write 10 at 0, event set before", true, Some(0), 10, Some(true), false),
+        ("write 10 at 95 (extends)", true, Some(95), 10, Some(false), false),
+        ("write 10 at 100 (the end)", true, Some(100), 10, Some(false), false),
+        ("write 10 at 150 (past)", true, Some(150), 10, Some(false), false),
+        ("write 10 at 0xFFFFFFFF:FFFFFFFF (to the end)", true, Some(all_ones), 10, Some(false), false),
+        ("write 0 at 50", true, Some(50), 0, Some(false), false),
+        ("write 10, no OVERLAPPED", true, None, 10, Some(false), false),
+        ("write 4 at 0 (locked)", true, Some(0), 4, Some(false), true),
+    ] {
+        assert_eq!(io_pending(&mut me, write, offset, length, event, locked), windows("pend", label), "{label}");
+    }
+    assert_eq!(WINDOWS.lines().filter(|line| line.starts_with("pend ")).count(), 17);
+}
+
+/// A pending read has its bytes in the buffer by the time GetOverlappedResult
+/// says it is done, and a copy of the handle pends as the handle does.
+#[test]
+fn a_pending_read_has_its_bytes_and_a_duplicate_pends_too() {
+    let mut me = Me::new();
+    let h = me.call("CreateFileA", &[0x1_0000, 0x8000_0000, 3, 0, 3, 0x4000_0000, 0]);
+    me.m.write_u32(0x2A00, 0).unwrap();
+    assert_eq!(me.call("DuplicateHandle", &[u32::MAX, h, u32::MAX, 0x2A00, 0, 0, 2]), 1);
+    let copy = me.m.read_u32(0x2A00).unwrap();
+    assert_ne!(copy, h);
+    for handle in [h, copy] {
+        me.m.write_bytes(BUFFER, &[0; 4]).unwrap();
+        me.overlapped(96, 0);
+        assert_eq!(me.call("ReadFile", &[handle, BUFFER, 8, COUNT, OVERLAPPED]), 0);
+        assert_eq!(me.ctx.shared.borrow().last_error, 997);
+        assert_eq!(me.m.read_bytes(BUFFER, 4).unwrap(), b"xxxx");
+        assert_eq!(me.status(), (0, 4));
+    }
+    // Closed, the handle's number is no overlapped file any more.
+    me.call("CloseHandle", &[h]);
+    assert!(!super::is_overlapped_file(&me.ctx, h));
+    assert!(super::is_overlapped_file(&me.ctx, copy));
 }
 
 #[test]

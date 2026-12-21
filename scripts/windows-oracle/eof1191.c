@@ -2,7 +2,9 @@
  * the end and is cut short, one that starts exactly at the end, one past
  * it; without an OVERLAPPED, with one on a synchronous handle and with one
  * on a FILE_FLAG_OVERLAPPED handle (and GetOverlappedResult after); reads
- * of no bytes; NtReadFile's status and IO_STATUS_BLOCK for the same.
+ * of no bytes; NtReadFile's status and IO_STATUS_BLOCK for the same. And
+ * (#1206, the `pend` lines) ReadFile and WriteFile on a
+ * FILE_FLAG_OVERLAPPED handle.
  *
  * Each line: the result (`ok` or `err N`, GetLastError), what
  * lpNumberOfBytesRead holds (set to 12345 before), OVERLAPPED.Internal and
@@ -125,6 +127,67 @@ static void read_async(const char *what, LONGLONG offset, DWORD length, BOOL wit
     if (with_event)
         CloseHandle(o.hEvent);
     CloseHandle(h);
+}
+
+/* Round 6 (#1206): ReadFile or WriteFile on a FILE_FLAG_OVERLAPPED handle
+ * of FILE1 (made again with 100 bytes 'x' for each), at `offset` (-1: no
+ * OVERLAPPED), then GetOverlappedResult without waiting. After the call:
+ * the result, lpNumberOfBytes (12345 before), Internal and InternalHigh
+ * (0xAAAA, 0xBBBB before), the event (made unsignaled; `preset`: made
+ * signaled); then GetOverlappedResult's, the handle's position (7 before)
+ * and the file's size. `locked`: another handle locks bytes 0-15
+ * exclusively first. */
+#define FILE1 DIR L"\\pending.data"
+static void io_pending(const char *what, BOOL write, LONGLONG offset, DWORD length, BOOL with_event, BOOL preset,
+                       BOOL locked) {
+    HANDLE h, holder = INVALID_HANDLE_VALUE;
+    char buf[256], data[SIZE];
+    DWORD moved = 12345, got = 54321, error, written;
+    OVERLAPPED o;
+    LARGE_INTEGER size;
+    BOOL ok, done;
+    h = CreateFileW(FILE1, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
+    memset(data, 'x', SIZE);
+    WriteFile(h, data, SIZE, &written, NULL);
+    CloseHandle(h);
+    h = CreateFileW(FILE1, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING,
+                    FILE_FLAG_OVERLAPPED, NULL);
+    if (locked) {
+        holder = CreateFileW(FILE1, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
+        LockFile(holder, 0, 0, 16, 0);
+    }
+    seek(h, 7);
+    memset(buf, 'y', sizeof buf);
+    memset(&o, 0, sizeof o);
+    o.Internal = 0xAAAA;
+    o.InternalHigh = 0xBBBB;
+    o.hEvent = with_event ? CreateEventW(NULL, TRUE, preset, NULL) : NULL;
+    /* (-2: 0xFFFFFFFF:FFFFFFFF, FILE_WRITE_TO_END_OF_FILE) */
+    o.Offset = offset == -2 ? 0xFFFFFFFF : (DWORD)offset;
+    o.OffsetHigh = offset == -2 ? 0xFFFFFFFF : (DWORD)((ULONGLONG)offset >> 32);
+    if (write)
+        ok = WriteFile(h, buf, length, &moved, offset == -1 ? NULL : &o);
+    else
+        ok = ReadFile(h, buf, length, &moved, offset == -1 ? NULL : &o);
+    error = ok ? 0 : GetLastError();
+    printf("pend  %-44s %s %lu, moved %lu", what, ok ? "ok" : "err", error, moved);
+    if (offset != -1) {
+        printf(", Internal %#llx, InternalHigh %llu, event %s", (unsigned long long)o.Internal,
+               (unsigned long long)o.InternalHigh,
+               !with_event ? "none" : WaitForSingleObject(o.hEvent, 0) == WAIT_OBJECT_0 ? "set" : "unset");
+        done = GetOverlappedResult(h, &o, &got, FALSE);
+        printf("; GetOverlappedResult %s, bytes %lu", res(done), got);
+    }
+    GetFileSizeEx(h, &size);
+    printf(", position %lld, size %lld\n", position(h), size.QuadPart);
+    if (with_event)
+        CloseHandle(o.hEvent);
+    if (locked) {
+        UnlockFile(holder, 0, 0, 16, 0);
+        CloseHandle(holder);
+    }
+    CloseHandle(h);
+    DeleteFileW(FILE1);
 }
 
 static void nt_read(NtReadFileFn nt, const char *what, LONGLONG from, LONGLONG offset, ULONG length) {
@@ -335,6 +398,24 @@ int main(void) {
     read_async("10 at 150 (past)", 150, 10, TRUE);
     read_async("0 at 150 (past)", 150, 0, TRUE);
     read_async("10 at 150 (past), no event", 150, 10, FALSE);
+
+    io_pending("read 10 at 0 (whole)", FALSE, 0, 10, TRUE, FALSE, FALSE);
+    io_pending("read 10 at 0, event set before", FALSE, 0, 10, TRUE, TRUE, FALSE);
+    io_pending("read 10 at 0, no event", FALSE, 0, 10, FALSE, FALSE, FALSE);
+    io_pending("read 10 at 95 (cut short)", FALSE, 95, 10, TRUE, FALSE, FALSE);
+    io_pending("read 10 at 150 (past)", FALSE, 150, 10, TRUE, FALSE, FALSE);
+    io_pending("read 0 at 50", FALSE, 50, 0, TRUE, FALSE, FALSE);
+    io_pending("read 10, no OVERLAPPED", FALSE, -1, 10, TRUE, FALSE, FALSE);
+    io_pending("read 4 at 0 (locked)", FALSE, 0, 4, TRUE, FALSE, TRUE);
+    io_pending("write 10 at 0 (inside)", TRUE, 0, 10, TRUE, FALSE, FALSE);
+    io_pending("write 10 at 0, event set before", TRUE, 0, 10, TRUE, TRUE, FALSE);
+    io_pending("write 10 at 95 (extends)", TRUE, 95, 10, TRUE, FALSE, FALSE);
+    io_pending("write 10 at 100 (the end)", TRUE, 100, 10, TRUE, FALSE, FALSE);
+    io_pending("write 10 at 150 (past)", TRUE, 150, 10, TRUE, FALSE, FALSE);
+    io_pending("write 10 at 0xFFFFFFFF:FFFFFFFF (to the end)", TRUE, -2, 10, TRUE, FALSE, FALSE);
+    io_pending("write 0 at 50", TRUE, 50, 0, TRUE, FALSE, FALSE);
+    io_pending("write 10, no OVERLAPPED", TRUE, -1, 10, TRUE, FALSE, FALSE);
+    io_pending("write 4 at 0 (locked)", TRUE, 0, 4, TRUE, FALSE, TRUE);
 
     if (nt) {
         nt_read(nt, "10 at the position 95 (cut short)", 95, -1, 10);

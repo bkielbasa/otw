@@ -41,6 +41,7 @@ const STATUS_PENDING: u64 = 0x103;
 const STATUS_PIPE_BROKEN: u64 = 0xC000_014B;
 const STATUS_CANCELLED: u64 = 0xC000_0120;
 const STATUS_END_OF_FILE: u64 = 0xC000_0011;
+const STATUS_FILE_LOCK_CONFLICT: u64 = 0xC000_0054;
 
 #[derive(Clone, Debug)]
 enum Op {
@@ -763,6 +764,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                         STATUS_SUCCESS => ok(1),
                         STATUS_CANCELLED => fail(ERROR_OPERATION_ABORTED, 0),
                         STATUS_END_OF_FILE => fail(ERROR_HANDLE_EOF, 0),
+                        // A read a lock refused (eof1191.c, #1206).
+                        STATUS_FILE_LOCK_CONFLICT => fail(crate::win32::locks::ERROR_LOCK_VIOLATION, 0),
                         _ if pipe => fail(ERROR_BROKEN_PIPE, 0),
                         _ => fail(ERROR_GEN_FAILURE, 0),
                     };

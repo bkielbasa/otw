@@ -172,6 +172,60 @@ pub(crate) fn forget_moved_bytes(ctx: &ApiContext, handle: u32) {
     ctx.shared.borrow_mut().ext.get_mut::<MovedBytes>().0.remove(&handle);
 }
 
+/// The file handles of the process opened with FILE_FLAG_OVERLAPPED (and
+/// their duplicates): their ReadFile and WriteFile with an OVERLAPPED
+/// answer ERROR_IO_PENDING (eof1191.c, #1206).
+#[derive(Default)]
+pub struct OverlappedFiles(std::collections::HashSet<u32>);
+
+/// Whether `handle` is a file opened with FILE_FLAG_OVERLAPPED.
+pub(crate) fn is_overlapped_file(ctx: &ApiContext, handle: u32) -> bool {
+    ctx.shared.borrow().ext.get::<OverlappedFiles>().0.contains(&handle)
+}
+
+/// `handle` is a file opened with FILE_FLAG_OVERLAPPED (or not, for its
+/// close).
+pub(crate) fn set_overlapped_file(ctx: &ApiContext, handle: u32, overlapped: bool) {
+    let mut shared = ctx.shared.borrow_mut();
+    let files = &mut shared.ext.get_mut::<OverlappedFiles>().0;
+    if overlapped {
+        files.insert(handle);
+    } else {
+        files.remove(&handle);
+    }
+}
+
+/// ERROR_IO_PENDING.
+pub(super) const ERROR_IO_PENDING: u32 = 997;
+/// What Internal holds from the start of an OVERLAPPED call until its
+/// I/O ends (a write a lock refuses at once leaves it so).
+pub(super) const STATUS_PENDING: u64 = 0x103;
+/// The NTSTATUS of a read a lock refuses (GetOverlappedResult:
+/// ERROR_LOCK_VIOLATION).
+pub(super) const STATUS_FILE_LOCK_CONFLICT: u64 = 0xC000_0054;
+
+/// How ReadFile on a FILE_FLAG_OVERLAPPED handle ends once its OVERLAPPED
+/// says what the read did: every read pends, past the end of the file, of
+/// no bytes or refused by a lock too: FALSE with ERROR_IO_PENDING,
+/// lpNumberOfBytesRead 0; and no read or write of such a handle moves its
+/// position (eof1191.c on Windows Server 2025 and 2022, #1206).
+pub(super) fn pend(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, count: u32, position: Option<u64>) -> u32 {
+    keep_position(ctx, handle, position);
+    if count != 0 {
+        let _ = memory.write_u32(count, 0);
+    }
+    set_error(ctx, ERROR_IO_PENDING);
+    0
+}
+
+/// A FILE_FLAG_OVERLAPPED handle's position back where it was before its
+/// read or write (`position`; nothing for another handle).
+pub(super) fn keep_position(ctx: &ApiContext, handle: u32, position: Option<u64>) {
+    if let Some(position) = position {
+        crt::seek_file(ctx, handle, position as i64, 0);
+    }
+}
+
 /// [`finish_overlapped`] with the NTSTATUS Internal gets (STATUS_END_OF_FILE
 /// for a read at or past the end of the file, #1191).
 pub(super) fn finish_overlapped_as(ctx: &ApiContext, memory: &mut dyn GuestMemory, overlapped: u32, status: u64, bytes: u32) {

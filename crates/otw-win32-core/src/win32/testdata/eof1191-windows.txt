@@ -82,6 +82,23 @@ async 10 at 100 (the end)                          err, moved 0, Internal 0xc000
 async 10 at 150 (past)                             err, moved 0, Internal 0xc0000011, InternalHigh 0 (err 997); GetOverlappedResult err 38, bytes 0, Internal 0xc0000011, InternalHigh 0, event set
 async 0 at 150 (past)                              err, moved 0, Internal 0, InternalHigh 0 (err 997); GetOverlappedResult ok, bytes 0, Internal 0, InternalHigh 0, event set
 async 10 at 150 (past), no event                   err, moved 0, Internal 0xc0000011, InternalHigh 0 (err 997); GetOverlappedResult err 38, bytes 0, Internal 0xc0000011, InternalHigh 0, event none
+pend  read 10 at 0 (whole)                         err 997, moved 0, Internal 0, InternalHigh 10, event set; GetOverlappedResult ok, bytes 10, position 7, size 100
+pend  read 10 at 0, event set before               err 997, moved 0, Internal 0, InternalHigh 10, event set; GetOverlappedResult ok, bytes 10, position 7, size 100
+pend  read 10 at 0, no event                       err 997, moved 0, Internal 0, InternalHigh 10, event none; GetOverlappedResult ok, bytes 10, position 7, size 100
+pend  read 10 at 95 (cut short)                    err 997, moved 0, Internal 0, InternalHigh 5, event set; GetOverlappedResult ok, bytes 5, position 7, size 100
+pend  read 10 at 150 (past)                        err 997, moved 0, Internal 0xc0000011, InternalHigh 0, event set; GetOverlappedResult err 38, bytes 0, position 7, size 100
+pend  read 0 at 50                                 err 997, moved 0, Internal 0, InternalHigh 0, event set; GetOverlappedResult ok, bytes 0, position 7, size 100
+pend  read 10, no OVERLAPPED                       err 87, moved 0, position 7, size 100
+pend  read 4 at 0 (locked)                         err 997, moved 0, Internal 0xc0000054, InternalHigh 0, event set; GetOverlappedResult err 33, bytes 0, position 7, size 100
+pend  write 10 at 0 (inside)                       ok 0, moved 10, Internal 0, InternalHigh 10, event set; GetOverlappedResult ok, bytes 10, position 7, size 100
+pend  write 10 at 0, event set before              ok 0, moved 10, Internal 0, InternalHigh 10, event set; GetOverlappedResult ok, bytes 10, position 7, size 100
+pend  write 10 at 95 (extends)                     ok 0, moved 10, Internal 0, InternalHigh 10, event set; GetOverlappedResult ok, bytes 10, position 7, size 105
+pend  write 10 at 100 (the end)                    ok 0, moved 10, Internal 0, InternalHigh 10, event set; GetOverlappedResult ok, bytes 10, position 7, size 110
+pend  write 10 at 150 (past)                       ok 0, moved 10, Internal 0, InternalHigh 10, event set; GetOverlappedResult ok, bytes 10, position 7, size 160
+pend  write 10 at 0xFFFFFFFF:FFFFFFFF (to the end) ok 0, moved 10, Internal 0, InternalHigh 10, event set; GetOverlappedResult ok, bytes 10, position 7, size 110
+pend  write 0 at 50                                ok 0, moved 0, Internal 0, InternalHigh 0, event set; GetOverlappedResult ok, bytes 0, position 7, size 100
+pend  write 10, no OVERLAPPED                      err 87, moved 0, position 7, size 100
+pend  write 4 at 0 (locked)                        err 33, moved 0, Internal 0x103, InternalHigh 48059, event unset; GetOverlappedResult err 996, bytes 54321, position 7, size 100
 nt    10 at the position 95 (cut short)            status 0, io 0, information 5, position 100
 nt    10 at the position 100 (the end)             status 0xc0000011, io 0xc0000011, information 0, position 100
 nt    10 at the position 150 (past)                status 0xc0000011, io 0xc0000011, information 0, position 150
