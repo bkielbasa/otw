@@ -28,10 +28,11 @@
 //! - A curve is cut where it turns back (its highest, lowest, leftmost
 //!   and rightmost points), and the new points are whole 64ths, each so
 //!   far along from the one before it, to the nearest: a curve's peak is
-//!   a whole 64th. Between those the curve is followed exactly. A centre
-//!   exactly on a curve is on the side of the curve's chord (inside
-//!   where the curve bulges out of the ink, outside where the ink
-//!   bulges).
+//!   a whole 64th. Between those a curve shorter than 128 units is
+//!   followed exactly, and a centre exactly on it is outside its bend
+//!   (inside the ink where the ink bulges, outside where the curve
+//!   bulges into it). A longer curve is taken a little further out
+//!   (`outside`).
 //! - Where the font's programs asked for dropout control (SCANCTRL,
 //!   SCANTYPE; `tthint::Outline::dropout`), a piece of the glyph that
 //!   passes between two neighbouring pixel centres without covering
@@ -67,13 +68,14 @@
 //! (`ttscan/testdata/ttscan1033-windows.txt`,
 //! scripts/windows-oracle/ttscan1033.py, and
 //! `ttscan/testdata/scan1033-windows.txt`,
-//! scripts/windows-oracle/scan1033.py, #1033). Still not Windows': a
-//! centre exactly on a curve, or within 0.0003 of a 64th of
-//! it, anywhere but a half, a quarter or three eighths of the way along
-//! (Carlito's @ at 16). There Windows has the curve a hair to the
-//! outside of its bend, mostly; 1588 of the 3087 probes of it differ
-//! (`windows_tests::the_second_round_is_windows`), and no rule tried
-//! fits them all.
+//! scripts/windows-oracle/scan1033.py, #1033; and
+//! `ttscan/testdata/scan1122-windows.txt`,
+//! scripts/windows-oracle/scan1122.py, #1122). Still not Windows': a
+//! curve of 128 units or more (two pixels; half a pixel with standard
+//! smoothing) with a centre on it or a hair outside its bend. Windows has such a curve a little further out, by an
+//! arithmetic that is not known; `outside` is the nearest rule measured
+//! (Carlito's @ at 16 is Windows' by it), and
+//! `windows_tests::the_third_round_is_windows` holds what it leaves.
 
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
@@ -378,17 +380,40 @@ impl Piece {
                 Cross { whole: whole as i64, part: (x - whole).min(1.0 - f64::EPSILON), smart: 0 }
             }
         };
-        // A pixel centre exactly on the curve is on the side of the
-        // curve's chord: the curve is taken a hair towards it.
-        if cross.part == 0.0 && (cross.whole - 32).rem_euclid(64) == 0 {
-            let turn = bend_x * (c.1 - a.1) as i128 - bend as i128 * (c.0 - a.0) as i128;
-            if turn != 0 {
-                if (turn > 0) == self.up {
-                    cross.part = f64::MIN_POSITIVE;
-                } else {
-                    cross.whole -= 1;
-                    cross.part = 1.0 - f64::EPSILON;
+        // A pixel centre exactly on the curve is outside its bend (on its
+        // control point's side): the curve is taken a hair towards its
+        // chord. A long curve is taken a little the other way (`outside`),
+        // past a centre that is on it or just outside it.
+        let before = 64 * (cross.whole - 32).div_euclid(64) + 32;
+        let centre = if cross.whole - before < 32 { before } else { before + 64 };
+        let turn = bend_x * (c.1 - a.1) as i128 - bend as i128 * (c.0 - a.0) as i128;
+        let on = cross.part == 0.0 && cross.whole == centre;
+        // (Within 0.03 of a 64th, as far as it is measured: a flat or
+        // thin curve has a wide band of small `q`, and there Windows is
+        // with the curve, ttscan1033.py's `c-sym-*--2`.)
+        let near = ((cross.whole - centre) as f64 + cross.part).abs() < 0.03;
+        if turn != 0 && near {
+            match outside(a, c, b, (centre, y)) {
+                // To the chord's side of the centre.
+                Some(false) if on => {
+                    if (turn > 0) == self.up {
+                        cross.part = f64::MIN_POSITIVE;
+                    } else {
+                        cross.whole -= 1;
+                        cross.part = 1.0 - f64::EPSILON;
+                    }
                 }
+                // To the other side of it.
+                Some(true) => {
+                    if (turn > 0) == self.up {
+                        cross.whole = centre - 1;
+                        cross.part = 1.0 - f64::EPSILON;
+                    } else {
+                        cross.whole = centre;
+                        cross.part = f64::MIN_POSITIVE;
+                    }
+                }
+                _ => {}
             }
         }
         // The smart rules' whole 64th is not the crossing rounded: the
@@ -403,6 +428,41 @@ impl Piece {
         .unwrap_or(cross.whole);
         Some(cross)
     }
+}
+
+/// Whether Windows takes the curve `a`, `c`, `b` to pass a pixel's
+/// centre `p` on the far side from its chord, for a centre that is on the
+/// curve or outside its bend; None for a centre inside the bend, where
+/// Windows and the curve agree (#1122, `scan1122.py`: 10600 probes).
+///
+/// With `q = u^2 - r v` (`u = bend x p`, `v = lead x p`,
+/// `r = bend x lead`, `p` from the curve's start: 0 on the curve,
+/// positive outside its bend) a curve shorter than 128 units both ways
+/// is followed exactly, and a centre on it (`q` = 0) is outside. A
+/// longer one is not: Windows has it up to about 8192 of `q` further
+/// out, evenly spread (a small part of a hundredth of a 64th), so
+/// that a centre on it is mostly inside the bend, and one a hair outside
+/// too. Where the curve's numbers are round in binary Windows is exact
+/// again. By what arithmetic is not known: none of the shifted and
+/// rounded forms of `q`, of its terms or of the curve halved fits. What
+/// is kept here is the nearest rule measured: the curve is exact where
+/// `r` is a multiple of 32; where it is not, a centre on the curve or
+/// outside it by less than 1024 of `q` is inside. That is Windows' for
+/// 4995 of the 5549 probes with a centre on a curve of 128 units or more
+/// (2811 with the exact curve), and for 160 of the 174 with one that far
+/// outside a curve of 128 to 511 units. Further out (to 8192) Windows
+/// has the centre inside for some and not for others, and curves of 512
+/// units and more are off either way, by more than is measured.
+fn outside(a: Point, c: Point, b: Point, p: Point) -> Option<bool> {
+    let (bend, lead) = (((a.0 - 2 * c.0 + b.0) as i128, (a.1 - 2 * c.1 + b.1) as i128), (2 * (c.0 - a.0) as i128, 2 * (c.1 - a.1) as i128));
+    let (x, y) = ((p.0 - a.0) as i128, (p.1 - a.1) as i128);
+    let (u, v, r) = (bend.1 * x - bend.0 * y, lead.1 * x - lead.0 * y, bend.0 * lead.1 - bend.1 * lead.0);
+    let q = u * u - r * v;
+    if q < 0 {
+        return None;
+    }
+    let long = (b.0 - a.0).abs().max((b.1 - a.1).abs()) >= 128;
+    Some(long && r % 32 != 0 && q < 1024)
 }
 
 /// Where the smart dropout rules take a curve to cross the scan line

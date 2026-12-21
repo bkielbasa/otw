@@ -303,10 +303,9 @@ fn smoothed_levels_are_windows() {
             }
         }
     }
-    // (Carlito's @ at 16 pixels, by one level of one pixel: a part's
-    // centre exactly on a curve a third of the way along it, where
-    // Windows has the curve a hair further out, #1033.)
-    tally.holds(3 * 3 * 94, 1);
+    // (Carlito's @ at 16 pixels has a part's centre exactly on a curve
+    // 129 units long: `ttscan::outside`, #1122.)
+    tally.holds(3 * 3 * 94, 0);
 }
 
 /// TextOut: the first and the last column a line's ink is in, without
