@@ -80,6 +80,9 @@ fn a_status_bars_part_shows_its_tip_when_cut() {
     let (ctx, mut p) = program(4, true);
     let params = user::CreateParams { class: "msctls_statusbar32".into(), style: 0x5000_0000 | SBT_TOOLTIPS, parent: PARENT, ..Default::default() };
     let bar = user::create_window(&ctx, &mut p, params);
+    // Made at the first mouse move (#1267; sb1267.c, run 50888810708).
+    assert_eq!(control_tip(&ctx, bar).map_or(0, |c| c.tip), 0);
+    user::send(&ctx, &mut p, bar, WM_MOUSEMOVE, 0, 0);
     let tip = control_tip(&ctx, bar).map(|c| c.tip).unwrap();
     assert!(is_tooltip(&ctx, tip));
     let edges = 0x2_5000;

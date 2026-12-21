@@ -367,66 +367,81 @@ pub struct TipButton {
     pub ex_style: u32,
 }
 
+
+// ── A status bar's tooltip ──────────────────────────────────────────────
+//
+// As sb1267.c measured it (#1267; run 50888810708, comctl32 versions 5
+// and 6, Windows Server 2022 and 2025, kept as testdata/sb1267*.txt).
+
 /// What a status bar does about its tooltip (SBT_TOOLTIPS), before its
-/// own procedure: made with it, a tool for each part, the mouse relayed;
-/// SB_SETTIPTEXT and SB_GETTIPTEXT keep a part's tip; a part shows its
-/// tip when its text does not fit (or it has none), the parent asked
-/// (TTN_GETDISPINFO) when no tip was set.
+/// own procedure: made at the first mouse move over it, the mouse
+/// relayed; its TTN_GETDISPINFO answered (whoever sends it);
+/// SB_SETTIPTEXT and SB_GETTIPTEXT keep a part's tip (with or without
+/// SBT_TOOLTIPS).
 pub fn status_message(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> Option<u32> {
     let tip = control_tip(ctx, hwnd).map_or(0, |c| c.tip);
     match msg {
-        // WM_CREATE: its tooltip, with SBT_TOOLTIPS.
-        0x0001 => {
-            if tip == 0 && style_of(ctx, hwnd) & SBT_TOOLTIPS != 0 {
-                let (parent, id) = ctx.shared.borrow().gui.window(hwnd).map_or((0, 0), |w| (w.parent, w.id));
-                create_control_tip(ctx, memory, hwnd, parent, id);
+        WM_MOUSEMOVE | 0x0201 | 0x0202 | 0x0204 | 0x0205 | 0x0207 | 0x0208 => {
+            let tip = if tip == 0 && msg == WM_MOUSEMOVE && style_of(ctx, hwnd) & SBT_TOOLTIPS != 0 { create_status_tip(ctx, memory, hwnd) } else { tip };
+            if tip != 0 {
+                status_changed(ctx, hwnd);
+                relay_to(ctx, memory, tip, hwnd, msg, lparam);
             }
-            None
-        }
-        WM_MOUSEMOVE | 0x0201 | 0x0202 | 0x0204 | 0x0205 | 0x0207 | 0x0208 if tip != 0 => {
-            let wanted: Vec<(u32, Rect)> = crate::win32::commctrl::status_parts(ctx, hwnd).into_iter().enumerate().map(|(i, (rect, _))| (i as u32, rect)).collect();
-            // (Asked with TTN_GETDISPINFOW, so TTF_UNICODE as a tool
-            // added for a Unicode window has.)
-            sync_tools(ctx, tip, hwnd, &wanted, TTF_UNICODE, false, true);
-            relay_to(ctx, memory, tip, hwnd, msg, lparam);
             None
         }
         WM_NOTIFYFORMAT if tip != 0 && wparam == tip => Some(NFR_UNICODE),
-        WM_NOTIFY if lparam != 0 && tip != 0 => {
+        WM_NOTIFY if lparam != 0 => {
             let view = View::new(memory, &crate::win32::x64::NMHDR, lparam);
             let (from, code) = (view.get32(memory, 0), view.get32(memory, 2));
-            if from != tip {
-                return None;
-            }
             match code {
                 TTN_GETDISPINFOW => Some(status_dispinfo(ctx, memory, hwnd, lparam)),
-                TTN_GETDISPINFOA | TTN_SHOW | TTN_POP => Some(0),
+                // Passed to the parent as it came, for any part.
+                TTN_GETDISPINFOA => {
+                    let parent = ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| w.parent);
+                    Some(if exists(ctx, parent) { user::send(ctx, memory, parent, WM_NOTIFY, wparam, lparam) } else { 0 })
+                }
+                TTN_SHOW | TTN_POP if tip != 0 && from == tip => Some(0),
                 _ => None,
             }
         }
+        // SB_SETTIPTEXTA/W(part, text): kept for a part there is; NULL
+        // takes the tip off.
         SB_SETTIPTEXTA | SB_SETTIPTEXTW => {
-            let text = if lparam < 0x10000 {
-                Vec::new()
-            } else if msg == SB_SETTIPTEXTW {
-                unicode::read_wstr(memory, lparam)
-            } else {
-                unicode::ansi_to_wide(&crate::win32::read_cstr(memory, lparam))
-            };
-            with_control_tip(ctx, hwnd, |c| c.texts.insert(wparam & 0xFFFF, text));
+            let part = wparam & 0xFFFF;
+            if (part as usize) < status_part_count(ctx, hwnd) {
+                if lparam == 0 {
+                    with_control_tip(ctx, hwnd, |c| c.texts.remove(&part));
+                } else {
+                    let text = if lparam < 0x10000 {
+                        Vec::new()
+                    } else if msg == SB_SETTIPTEXTW {
+                        unicode::read_wstr(memory, lparam)
+                    } else {
+                        unicode::ansi_to_wide(&crate::win32::read_cstr(memory, lparam))
+                    };
+                    with_control_tip(ctx, hwnd, |c| c.texts.insert(part, text));
+                }
+            }
             Some(0)
         }
-        // SB_GETTIPTEXTA/W(MAKEWPARAM(part, capacity), buffer).
+        // SB_GETTIPTEXTA/W(MAKEWPARAM(part, size), buffer): 0; a part with
+        // no tip leaves the buffer as it was. W's size is in bytes (4:
+        // one character and the 0); A's is filled to the size with no 0
+        // when the text does not fit.
         SB_GETTIPTEXTA | SB_GETTIPTEXTW => {
-            let (part, capacity) = (wparam & 0xFFFF, (wparam >> 16) as usize);
-            let text = control_tip(ctx, hwnd).and_then(|c| c.texts.get(&part).cloned()).unwrap_or_default();
-            if lparam != 0 && capacity > 0 {
+            let (part, size) = (wparam & 0xFFFF, (wparam >> 16) as usize);
+            let text = control_tip(ctx, hwnd).and_then(|c| c.texts.get(&part).cloned());
+            if let (Some(text), true) = (text, lparam != 0) {
                 if msg == SB_GETTIPTEXTW {
-                    let n = text.len().min(capacity - 1);
-                    unicode::write_wide(memory, lparam, &text[..n], true);
+                    if size >= 2 {
+                        let n = text.len().min(size / 2 - 1);
+                        unicode::write_wide(memory, lparam, &text[..n], true);
+                    }
                 } else {
-                    let bytes = unicode::wide_to_ansi(&text);
-                    let n = bytes.len().min(capacity - 1);
-                    let _ = memory.write_bytes(lparam, &[&bytes[..n], b"\0"].concat());
+                    let mut bytes = crate::win32::unicode::wide_to_cp(crate::win32::unicode::ACP, &text);
+                    bytes.push(0);
+                    bytes.truncate(size);
+                    let _ = memory.write_bytes(lparam, &bytes);
                 }
             }
             Some(0)
@@ -439,26 +454,81 @@ pub fn status_message(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32,
     }
 }
 
-/// A status bar's answer to its tooltip for part `idFrom`: nothing while
-/// the part's text fits; else the tip SB_SETTIPTEXT gave, or the parent's
-/// TTN_GETDISPINFO.
+/// A status bar's tooltip: TTS_ALWAYSTIP, no NM_TOOLTIPSCREATED.
+fn create_status_tip(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) -> u32 {
+    let params = user::CreateParams { class: "tooltips_class32".into(), style: WS_POPUP | TTS_ALWAYSTIP, parent: hwnd, wide: true, ..Default::default() };
+    let tip = user::create_window(ctx, memory, params);
+    if tip != 0 {
+        with_control_tip(ctx, hwnd, |c| c.tip = tip);
+    }
+    tip
+}
+
+/// Whether `tool_window` is a status bar whose own tooltip `tip` is.
+pub(super) fn is_status_bars_own(ctx: &ApiContext, tip: u32, tool_window: u32) -> bool {
+    let bar = ctx.shared.borrow().gui.window(tool_window).is_some_and(|w| w.class.eq_ignore_ascii_case("msctls_statusbar32"));
+    bar && control_tip(ctx, tool_window).is_some_and(|c| c.tip == tip)
+}
+
+fn status_part_count(ctx: &ApiContext, hwnd: u32) -> usize {
+    crate::win32::commctrl::status_tip_tools(ctx, hwnd).len() - 1
+}
+
+/// A status bar's parts changed (SB_SETPARTS, SB_SIMPLE, its size): the
+/// tips of parts no longer there go, its tooltip's tools follow at once
+/// (SB_SIMPLEID's first, then one per part, flags 0x40, callback).
+pub fn status_changed(ctx: &ApiContext, hwnd: u32) {
+    let count = status_part_count(ctx, hwnd) as u32;
+    if control_tip(ctx, hwnd).is_none() {
+        return;
+    }
+    with_control_tip(ctx, hwnd, |c| c.texts.retain(|&part, _| part < count));
+    let tip = control_tip(ctx, hwnd).map_or(0, |c| c.tip);
+    if tip != 0 {
+        let wanted = crate::win32::commctrl::status_tip_tools(ctx, hwnd);
+        sync_tools(ctx, tip, hwnd, &wanted, TTF_UNICODE, false, true);
+    }
+}
+
+/// Whether a status bar's part `id` has a tip to show: its text was cut
+/// off when last set or drawn, or it has an icon and no text (a text that
+/// fits with an icon: no), simple mode or not (a part cut off still asks
+/// while simple); SB_SIMPLEID only while simple, its text cut off.
+fn status_shows_tip(ctx: &ApiContext, hwnd: u32, id: u32) -> bool {
+    use crate::win32::commctrl::{status_has_icon, status_is_simple, status_part_text, status_text_cut};
+    if id == 255 {
+        return status_is_simple(ctx, hwnd) && status_text_cut(ctx, hwnd, 255);
+    }
+    if id as usize >= status_part_count(ctx, hwnd) {
+        return false;
+    }
+    let text = status_part_text(ctx, hwnd, id);
+    if text.iter().all(|&u| u == u16::from(b'\t')) {
+        return status_has_icon(ctx, hwnd, id);
+    }
+    status_text_cut(ctx, hwnd, id)
+}
+
+/// A status bar's answer to TTN_GETDISPINFOW for part `idFrom`: nothing
+/// (the parent not asked) unless the part has a tip to show; then the
+/// parent's TTN_GETDISPINFOW (no A after it), and if lpszText still
+/// points at an empty szText, the bar's copy of the part's tip, or NULL
+/// when SB_SETTIPTEXT gave none.
 fn status_dispinfo(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, block: u32) -> u32 {
     let view = View::new(memory, &DISPINFO_W, block);
     let part = view.get32(memory, 1);
-    let parts = crate::win32::commctrl::status_parts(ctx, hwnd);
-    let Some((rect, text)) = parts.get(part as usize) else { return 0 };
-    let shown: Vec<u16> = text.iter().copied().filter(|&u| u != u16::from(b'\t')).collect();
-    let fits = !shown.is_empty() && crate::win32::commctrl::status_font(ctx, hwnd).width(ctx, &shown) <= rect.width() - 8;
-    if fits {
-        return 0;
-    }
-    if let Some(tip) = control_tip(ctx, hwnd).and_then(|c| c.texts.get(&part).cloned()).filter(|t| !t.is_empty()) {
-        set_dispinfo_text(ctx, memory, block, &tip);
+    if !status_shows_tip(ctx, hwnd, part) {
         return 0;
     }
     let parent = ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| w.parent);
-    if !exists(ctx, parent) {
-        return 0;
+    let answer = if exists(ctx, parent) { forward_dispinfo(ctx, memory, parent, block, false) } else { 0 };
+    let sz = view.at(DI_SZTEXT);
+    let untouched = view.get(memory, DI_TEXT) == u64::from(sz) && memory.read_bytes(sz, 2).is_none_or(|b| b == [0, 0]);
+    if untouched {
+        match control_tip(ctx, hwnd).and_then(|c| c.texts.get(&part).cloned()) {
+            Some(tip) => set_dispinfo_block(ctx, memory, block, &tip),
+            None => view.set_wide(memory, DI_TEXT, 0),
+        }
     }
-    forward_dispinfo(ctx, memory, parent, block, true)
+    answer
 }

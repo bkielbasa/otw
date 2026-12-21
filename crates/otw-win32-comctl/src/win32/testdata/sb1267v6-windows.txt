@@ -1,0 +1,185 @@
+sb1267: comctl32 6
+SBARS_TOOLTIPS bar: created;
+  made: 0 tooltips:
+  client (784, 23), 1 parts: (0, 2, 768, 23)
+  made: 0 tooltips:
+  made: no tooltip
+  client (784, 23), 4 parts: (0, 2, 150, 23) (152, 2, 300, 23) (302, 2, 450, 23) (452, 2, 768, 23)
+  SB_SETPARTS 150, 300, 450, -1: 0 tooltips:
+  SB_SETPARTS 150, 300, 450, -1: no tooltip
+  SB_SETTEXTW 0 fits, 1 cut off: 0 tooltips:
+  SB_SETTEXTW 0 fits, 1 cut off: no tooltip
+  SB_SETTIPTEXTW 0, 1, A 2, W 5 (no such part): 0 tooltips:
+  SB_SETTIPTEXTW 0, 1, A 2, W 5 (no such part): no tooltip
+  SB_GETTIPTEXT part 0: W -> 0 "Tip zero"; A -> 0 "Tip zero"; W in 4 -> 0 "54 0 23 23 23 23 23 23; A in 4: 54 69 70 20 23 23 23 23"
+  SB_GETTIPTEXT part 1: W -> 0 "Tip one \u0142"; A -> 0 "Tip one l"; W in 4 -> 0 "54 0 23 23 23 23 23 23; A in 4: 54 69 70 20 23 23 23 23"
+  SB_GETTIPTEXT part 2: W -> 0 "Tip two A"; A -> 0 "Tip two A"; W in 4 -> 0 "54 0 23 23 23 23 23 23; A in 4: 54 69 70 20 23 23 23 23"
+  SB_GETTIPTEXT part 3: W -> 0 "###############################################################"; A -> 0 "###############################################################"; W in 4 -> 0 "23 23 23 23 23 23 23 23; A in 4: 23 23 23 23 23 23 23 23"
+  SB_GETTIPTEXT part 4: W -> 0 "###############################################################"; A -> 0 "###############################################################"; W in 4 -> 0 "23 23 23 23 23 23 23 23; A in 4: 23 23 23 23 23 23 23 23"
+  SB_GETTIPTEXT part 5: W -> 0 "###############################################################"; A -> 0 "###############################################################"; W in 4 -> 0 "23 23 23 23 23 23 23 23; A in 4: 23 23 23 23 23 23 23 23"
+  SB_SETICON 2 -> 1
+  SB_SETICON 2: 0 tooltips:
+  SB_SETICON 2: no tooltip
+  TTN_GETDISPINFO sent to the bar, parent silent:
+    part 0: W -> 0, lpszText szText "", flags 40, hinst 0; A -> 0, lpszText szText ""; TTN_GETDISPINFOA(from 0, id 0, flags 0)
+    part 1: W -> 0, lpszText other "Tip one \u0142", flags 40, hinst 0; TTN_GETDISPINFOW(from 0, id 1, flags 40, lpszText szText "") A -> 0, lpszText szText ""; TTN_GETDISPINFOA(from 0, id 1, flags 0)
+    part 2: W -> 0, lpszText other "Tip two A", flags 40, hinst 0; TTN_GETDISPINFOW(from 0, id 2, flags 40, lpszText szText "") A -> 0, lpszText szText ""; TTN_GETDISPINFOA(from 0, id 2, flags 0)
+    part 3: W -> 0, lpszText szText "", flags 40, hinst 0; A -> 0, lpszText szText ""; TTN_GETDISPINFOA(from 0, id 3, flags 0)
+    part 4: W -> 0, lpszText szText "", flags 40, hinst 0; A -> 0, lpszText szText ""; TTN_GETDISPINFOA(from 0, id 4, flags 0)
+    part 5: W -> 0, lpszText szText "", flags 40, hinst 0; A -> 0, lpszText szText ""; TTN_GETDISPINFOA(from 0, id 5, flags 0)
+  TTN_GETDISPINFO sent to the bar, parent answering:
+    part 0: W -> 0, lpszText szText "", flags 40, hinst 0; A -> 0, lpszText other "from the parent A"; TTN_GETDISPINFOA(from 0, id 0, flags 0)
+    part 1: W -> 0, lpszText other "from the parent", flags 40, hinst 0; TTN_GETDISPINFOW(from 0, id 1, flags 40, lpszText szText "") A -> 0, lpszText other "from the parent A"; TTN_GETDISPINFOA(from 0, id 1, flags 0)
+    part 2: W -> 0, lpszText other "from the parent", flags 40, hinst 0; TTN_GETDISPINFOW(from 0, id 2, flags 40, lpszText szText "") A -> 0, lpszText other "from the parent A"; TTN_GETDISPINFOA(from 0, id 2, flags 0)
+    part 3: W -> 0, lpszText szText "", flags 40, hinst 0; A -> 0, lpszText other "from the parent A"; TTN_GETDISPINFOA(from 0, id 3, flags 0)
+    part 4: W -> 0, lpszText szText "", flags 40, hinst 0; A -> 0, lpszText other "from the parent A"; TTN_GETDISPINFOA(from 0, id 4, flags 0)
+    part 5: W -> 0, lpszText szText "", flags 40, hinst 0; A -> 0, lpszText other "from the parent A"; TTN_GETDISPINFOA(from 0, id 5, flags 0)
+  WM_MOUSEMOVE sent to the bar;
+  WM_MOUSEMOVE sent to the bar: 1 tooltips: owner parent parent other style 84000001 exstyle 800a8;
+  WM_MOUSEMOVE sent to the bar: 5 tools
+    tool 0: 1; flags 40, hwnd bar, id 255, rect (0, 0, 0, 0), hinst 0, callback "", lParam 0; TTM_GETTEXTW; ""
+    tool 1: 1; flags 40, hwnd bar, id 0, rect (0, 2, 150, 23), hinst 0, callback "", lParam 0; TTM_GETTEXTW; ""
+    tool 2: 1; flags 40, hwnd bar, id 1, rect (152, 2, 300, 23), hinst 0, callback "", lParam 0; TTM_GETTEXTW TTN_GETDISPINFOW(from tip, id 1, flags 40, lpszText szText ""); "Tip one \u0142"
+    tool 3: 1; flags 40, hwnd bar, id 2, rect (302, 2, 450, 23), hinst 0, callback "", lParam 0; TTM_GETTEXTW TTN_GETDISPINFOW(from tip, id 2, flags 40, lpszText szText ""); "Tip two A"
+    tool 4: 1; flags 40, hwnd bar, id 3, rect (452, 2, 768, 23), hinst 0, callback "", lParam 0; TTM_GETTEXTW; ""
+  pointer resting, tips set, parent silent:
+  after 1 s: 1 tooltips: owner parent parent other style 84000001 exstyle 800a8;
+    part 0: pointer set (there), tooltip hidden "";
+      0.5 s more:
+  after 1 s: 1 tooltips: owner parent parent other style 94000001 exstyle 800a8;
+    part 1: pointer set (there), tooltip shown "Tip one \u0142"; TTN_GETDISPINFOW(from tip, id 1, flags 40, lpszText szText "") notify -12 from tip id 1 TTN_SHOW(id 1) TTN_GETDISPINFOW(from tip, id 1, flags 40, lpszText szText "") notify -12 from tip id 1 TTN_GETDISPINFOW(from tip, id 1, flags 40, lpszText szText "")
+      0.5 s more:
+  after 1 s: 1 tooltips: owner parent parent other style 94000001 exstyle 800a8;
+    part 2: pointer set (there), tooltip shown "Tip two A"; TTN_GETDISPINFOW(from tip, id 2, flags 40, lpszText szText "") notify -12 from tip id 2 TTN_SHOW(id 2) TTN_GETDISPINFOW(from tip, id 2, flags 40, lpszText szText "") notify -12 from tip id 2 TTN_GETDISPINFOW(from tip, id 2, flags 40, lpszText szText "")
+      0.5 s more:
+  after 1 s: 1 tooltips: owner parent parent other style 84000001 exstyle 800a8;
+    part 3: pointer set (there), tooltip hidden "";
+      0.5 s more:
+  after the pointer rested: 1 tooltips: owner parent parent other style 84000001 exstyle 800a8;
+  after the pointer rested: 5 tools
+    tool 0: 1; flags 40, hwnd bar, id 255, rect (0, 0, 0, 0), hinst 0, callback "", lParam 0; TTM_GETTEXTW; ""
+    tool 1: 1; flags 40, hwnd bar, id 0, rect (0, 2, 150, 23), hinst 0, callback "", lParam 0; TTM_GETTEXTW; ""
+    tool 2: 1; flags 40, hwnd bar, id 1, rect (152, 2, 300, 23), hinst 0, callback "", lParam 0; TTM_GETTEXTW TTN_GETDISPINFOW(from tip, id 1, flags 40, lpszText szText ""); "Tip one \u0142"
+    tool 3: 1; flags 40, hwnd bar, id 2, rect (302, 2, 450, 23), hinst 0, callback "", lParam 0; TTM_GETTEXTW TTN_GETDISPINFOW(from tip, id 2, flags 40, lpszText szText ""); "Tip two A"
+    tool 4: 1; flags 40, hwnd bar, id 3, rect (452, 2, 768, 23), hinst 0, callback "", lParam 0; TTM_GETTEXTW; ""
+  SB_SETTIPTEXTW 0 "", 1 NULL, 2 "": 1 tooltips: owner parent parent other style 84000001 exstyle 800a8;
+  SB_SETTIPTEXTW 0 "", 1 NULL, 2 "": 5 tools
+    tool 0: 1; flags 40, hwnd bar, id 255, rect (0, 0, 0, 0), hinst 0, callback "", lParam 0; TTM_GETTEXTW; ""
+    tool 1: 1; flags 40, hwnd bar, id 0, rect (0, 2, 150, 23), hinst 0, callback "", lParam 0; TTM_GETTEXTW; ""
+    tool 2: 1; flags 40, hwnd bar, id 1, rect (152, 2, 300, 23), hinst 0, callback "", lParam 0; TTM_GETTEXTW TTN_GETDISPINFOW(from tip, id 1, flags 40, lpszText szText ""); ""
+    tool 3: 1; flags 40, hwnd bar, id 2, rect (302, 2, 450, 23), hinst 0, callback "", lParam 0; TTM_GETTEXTW TTN_GETDISPINFOW(from tip, id 2, flags 40, lpszText szText ""); ""
+    tool 4: 1; flags 40, hwnd bar, id 3, rect (452, 2, 768, 23), hinst 0, callback "", lParam 0; TTM_GETTEXTW; ""
+  SB_GETTIPTEXT part 0: W -> 0 ""; A -> 0 ""; W in 4 -> 0 "0 23 23 23 23 23 23 23; A in 4: 0 23 23 23 23 23 23 23"
+  SB_GETTIPTEXT part 1: W -> 0 "###############################################################"; A -> 0 "###############################################################"; W in 4 -> 0 "23 23 23 23 23 23 23 23; A in 4: 23 23 23 23 23 23 23 23"
+  SB_GETTIPTEXT part 2: W -> 0 ""; A -> 0 ""; W in 4 -> 0 "0 23 23 23 23 23 23 23; A in 4: 0 23 23 23 23 23 23 23"
+  SB_GETTIPTEXT part 3: W -> 0 "###############################################################"; A -> 0 "###############################################################"; W in 4 -> 0 "23 23 23 23 23 23 23 23; A in 4: 23 23 23 23 23 23 23 23"
+  SB_GETTIPTEXT part 4: W -> 0 "###############################################################"; A -> 0 "###############################################################"; W in 4 -> 0 "23 23 23 23 23 23 23 23; A in 4: 23 23 23 23 23 23 23 23"
+  SB_GETTIPTEXT part 5: W -> 0 "###############################################################"; A -> 0 "###############################################################"; W in 4 -> 0 "23 23 23 23 23 23 23 23; A in 4: 23 23 23 23 23 23 23 23"
+  TTN_GETDISPINFO sent to the bar, no tips, parent silent:
+    part 0: W -> 0, lpszText szText "", flags 40, hinst 0; A -> 0, lpszText szText ""; TTN_GETDISPINFOA(from tip, id 0, flags 0)
+    part 1: W -> 0, lpszText null "", flags 40, hinst 0; TTN_GETDISPINFOW(from tip, id 1, flags 40, lpszText szText "") A -> 0, lpszText szText ""; TTN_GETDISPINFOA(from tip, id 1, flags 0)
+    part 2: W -> 0, lpszText other "", flags 40, hinst 0; TTN_GETDISPINFOW(from tip, id 2, flags 40, lpszText szText "") A -> 0, lpszText szText ""; TTN_GETDISPINFOA(from tip, id 2, flags 0)
+    part 3: W -> 0, lpszText szText "", flags 40, hinst 0; A -> 0, lpszText szText ""; TTN_GETDISPINFOA(from tip, id 3, flags 0)
+  TTN_GETDISPINFO sent to the bar, no tips, parent answering:
+    part 0: W -> 0, lpszText szText "", flags 40, hinst 0; A -> 0, lpszText other "from the parent A"; TTN_GETDISPINFOA(from tip, id 0, flags 0)
+    part 1: W -> 0, lpszText other "from the parent", flags 40, hinst 0; TTN_GETDISPINFOW(from tip, id 1, flags 40, lpszText szText "") A -> 0, lpszText other "from the parent A"; TTN_GETDISPINFOA(from tip, id 1, flags 0)
+    part 2: W -> 0, lpszText other "from the parent", flags 40, hinst 0; TTN_GETDISPINFOW(from tip, id 2, flags 40, lpszText szText "") A -> 0, lpszText other "from the parent A"; TTN_GETDISPINFOA(from tip, id 2, flags 0)
+    part 3: W -> 0, lpszText szText "", flags 40, hinst 0; A -> 0, lpszText other "from the parent A"; TTN_GETDISPINFOA(from tip, id 3, flags 0)
+  pointer resting, no tips, parent answering:
+  after 1 s: 1 tooltips: owner parent parent other style 84000001 exstyle 800a8;
+    part 0: pointer set (there), tooltip hidden "";
+      0.5 s more:
+  after 1 s: 1 tooltips: owner parent parent other style 94000001 exstyle 800a8;
+    part 1: pointer set (there), tooltip shown "from the parent"; TTN_GETDISPINFOW(from tip, id 1, flags 40, lpszText szText "") notify -12 from tip id 1 TTN_SHOW(id 1) TTN_GETDISPINFOW(from tip, id 1, flags 40, lpszText szText "") notify -12 from tip id 1 TTN_GETDISPINFOW(from tip, id 1, flags 40, lpszText szText "")
+      0.5 s more:
+  after 1 s: 1 tooltips: owner parent parent other style 94000001 exstyle 800a8;
+    part 2: pointer set (there), tooltip shown "from the parent"; TTN_GETDISPINFOW(from tip, id 2, flags 40, lpszText szText "") notify -12 from tip id 2 TTN_SHOW(id 2) TTN_GETDISPINFOW(from tip, id 2, flags 40, lpszText szText "") notify -12 from tip id 2 TTN_GETDISPINFOW(from tip, id 2, flags 40, lpszText szText "")
+      0.5 s more:
+  after 1 s: 1 tooltips: owner parent parent other style 84000001 exstyle 800a8;
+    part 3: pointer set (there), tooltip hidden "";
+      0.5 s more:
+  client (784, 23), 2 parts: (0, 2, 200, 23) (202, 2, 768, 23)
+  SB_SETPARTS 200, -1: 1 tooltips: owner parent parent other style 84000001 exstyle 800a8;
+  SB_SETPARTS 200, -1: 3 tools
+    tool 0: 1; flags 40, hwnd bar, id 255, rect (0, 0, 0, 0), hinst 0, callback "", lParam 0; TTM_GETTEXTW; ""
+    tool 1: 1; flags 40, hwnd bar, id 0, rect (0, 2, 200, 23), hinst 0, callback "", lParam 0; TTM_GETTEXTW; ""
+    tool 2: 1; flags 40, hwnd bar, id 1, rect (202, 2, 768, 23), hinst 0, callback "", lParam 0; TTM_GETTEXTW TTN_GETDISPINFOW(from tip, id 1, flags 40, lpszText szText ""); "Tip one again"
+  SB_GETTIPTEXT part 0: W -> 0 ""; A -> 0 ""; W in 4 -> 0 "0 23 23 23 23 23 23 23; A in 4: 0 23 23 23 23 23 23 23"
+  SB_GETTIPTEXT part 1: W -> 0 "Tip one again"; A -> 0 "Tip one again"; W in 4 -> 0 "54 0 23 23 23 23 23 23; A in 4: 54 69 70 20 23 23 23 23"
+  SB_GETTIPTEXT part 2: W -> 0 "###############################################################"; A -> 0 "###############################################################"; W in 4 -> 0 "23 23 23 23 23 23 23 23; A in 4: 23 23 23 23 23 23 23 23"
+  SB_GETTIPTEXT part 3: W -> 0 "###############################################################"; A -> 0 "###############################################################"; W in 4 -> 0 "23 23 23 23 23 23 23 23; A in 4: 23 23 23 23 23 23 23 23"
+  SB_GETTIPTEXT part 4: W -> 0 "###############################################################"; A -> 0 "###############################################################"; W in 4 -> 0 "23 23 23 23 23 23 23 23; A in 4: 23 23 23 23 23 23 23 23"
+  SB_GETTIPTEXT part 5: W -> 0 "###############################################################"; A -> 0 "###############################################################"; W in 4 -> 0 "23 23 23 23 23 23 23 23; A in 4: 23 23 23 23 23 23 23 23"
+  client (784, 23), 5 parts: (0, 2, 100, 23) (102, 2, 200, 23) (202, 2, 300, 23) (302, 2, 400, 23) (402, 2, 768, 23)
+  SB_SETPARTS 100, 200, 300, 400, -1: 1 tooltips: owner parent parent other style 84000001 exstyle 800a8;
+  SB_SETPARTS 100, 200, 300, 400, -1: 6 tools
+    tool 0: 1; flags 40, hwnd bar, id 255, rect (0, 0, 0, 0), hinst 0, callback "", lParam 0; TTM_GETTEXTW; ""
+    tool 1: 1; flags 40, hwnd bar, id 0, rect (0, 2, 100, 23), hinst 0, callback "", lParam 0; TTM_GETTEXTW; ""
+    tool 2: 1; flags 40, hwnd bar, id 1, rect (102, 2, 200, 23), hinst 0, callback "", lParam 0; TTM_GETTEXTW TTN_GETDISPINFOW(from tip, id 1, flags 40, lpszText szText ""); "Tip one again"
+    tool 3: 1; flags 40, hwnd bar, id 2, rect (202, 2, 300, 23), hinst 0, callback "", lParam 0; TTM_GETTEXTW; ""
+    tool 4: 1; flags 40, hwnd bar, id 3, rect (302, 2, 400, 23), hinst 0, callback "", lParam 0; TTM_GETTEXTW; ""
+    tool 5: 1; flags 40, hwnd bar, id 4, rect (402, 2, 768, 23), hinst 0, callback "", lParam 0; TTM_GETTEXTW; ""
+  client (784, 23), 5 parts: (1035, 0, 0, 23) (1035, 0, 0, 23) (1035, 0, 0, 23) (1035, 0, 0, 23) (1035, 0, 0, 23)
+  SB_SIMPLE TRUE: 1 tooltips: owner parent parent other style 84000001 exstyle 800a8;
+  SB_SIMPLE TRUE: 6 tools
+    tool 0: 1; flags 40, hwnd bar, id 255, rect (1, 1, 783, 22), hinst 0, callback "", lParam 0; TTM_GETTEXTW; ""
+    tool 1: 1; flags 40, hwnd bar, id 0, rect (0, 0, 0, 0), hinst 0, callback "", lParam 0; TTM_GETTEXTW; ""
+    tool 2: 1; flags 40, hwnd bar, id 1, rect (0, 0, 0, 0), hinst 0, callback "", lParam 0; TTM_GETTEXTW TTN_GETDISPINFOW(from tip, id 1, flags 40, lpszText szText ""); "Tip one again"
+    tool 3: 1; flags 40, hwnd bar, id 2, rect (0, 0, 0, 0), hinst 0, callback "", lParam 0; TTM_GETTEXTW; ""
+    tool 4: 1; flags 40, hwnd bar, id 3, rect (0, 0, 0, 0), hinst 0, callback "", lParam 0; TTM_GETTEXTW; ""
+    tool 5: 1; flags 40, hwnd bar, id 4, rect (0, 0, 0, 0), hinst 0, callback "", lParam 0; TTM_GETTEXTW; ""
+  TTN_GETDISPINFO sent to the bar, simple:
+    part 0: W -> 0, lpszText szText "", flags 40, hinst 0; A -> 0, lpszText szText ""; TTN_GETDISPINFOA(from tip, id 0, flags 0)
+    part 255: W -> 0, lpszText szText "", flags 40, hinst 0; A -> 0, lpszText szText ""; TTN_GETDISPINFOA(from tip, id 255, flags 0)
+  SB_SIMPLE FALSE: 1 tooltips: owner parent parent other style 84000001 exstyle 800a8;
+  SB_SIMPLE FALSE: 6 tools
+    tool 0: 1; flags 40, hwnd bar, id 255, rect (0, 0, 0, 0), hinst 0, callback "", lParam 0; TTM_GETTEXTW; ""
+    tool 1: 1; flags 40, hwnd bar, id 0, rect (0, 2, 100, 23), hinst 0, callback "", lParam 0; TTM_GETTEXTW; ""
+    tool 2: 1; flags 40, hwnd bar, id 1, rect (102, 2, 200, 23), hinst 0, callback "", lParam 0; TTM_GETTEXTW TTN_GETDISPINFOW(from tip, id 1, flags 40, lpszText szText ""); "Tip one again"
+    tool 3: 1; flags 40, hwnd bar, id 2, rect (202, 2, 300, 23), hinst 0, callback "", lParam 0; TTM_GETTEXTW; ""
+    tool 4: 1; flags 40, hwnd bar, id 3, rect (302, 2, 400, 23), hinst 0, callback "", lParam 0; TTM_GETTEXTW; ""
+    tool 5: 1; flags 40, hwnd bar, id 4, rect (402, 2, 768, 23), hinst 0, callback "", lParam 0; TTM_GETTEXTW; ""
+  client (384, 23), 5 parts: (0, 2, 100, 23) (102, 2, 200, 23) (202, 2, 300, 23) (302, 2, 368, 23) (368, 2, 368, 23)
+  parent resized to 400: 1 tooltips: owner parent parent other style 84000001 exstyle 800a8;
+  parent resized to 400: 6 tools
+    tool 0: 1; flags 40, hwnd bar, id 255, rect (0, 0, 0, 0), hinst 0, callback "", lParam 0; TTM_GETTEXTW; ""
+    tool 1: 1; flags 40, hwnd bar, id 0, rect (0, 2, 100, 23), hinst 0, callback "", lParam 0; TTM_GETTEXTW; ""
+    tool 2: 1; flags 40, hwnd bar, id 1, rect (102, 2, 200, 23), hinst 0, callback "", lParam 0; TTM_GETTEXTW TTN_GETDISPINFOW(from tip, id 1, flags 40, lpszText szText ""); "Tip one again"
+    tool 3: 1; flags 40, hwnd bar, id 2, rect (202, 2, 300, 23), hinst 0, callback "", lParam 0; TTM_GETTEXTW; ""
+    tool 4: 1; flags 40, hwnd bar, id 3, rect (302, 2, 368, 23), hinst 0, callback "", lParam 0; TTM_GETTEXTW; ""
+    tool 5: 1; flags 40, hwnd bar, id 4, rect (368, 2, 368, 23), hinst 0, callback "", lParam 0; TTM_GETTEXTW; ""
+destroyed; still a window: no
+when cut off is decided: the text is 247 wide
+  400 wide, set, not painted:
+    part 0: W -> 0, lpszText szText "", flags 40, hinst 0; A -> 0, lpszText szText ""; TTN_GETDISPINFOA(from tip, id 0, flags 0)
+  painted:
+    part 0: W -> 0, lpszText szText "", flags 40, hinst 0; A -> 0, lpszText szText ""; TTN_GETDISPINFOA(from tip, id 0, flags 0)
+  100 wide, not painted:
+    part 0: W -> 0, lpszText szText "", flags 40, hinst 0; A -> 0, lpszText szText ""; TTN_GETDISPINFOA(from tip, id 0, flags 0)
+  painted:
+    part 0: W -> 0, lpszText other "T", flags 40, hinst 0; TTN_GETDISPINFOW(from tip, id 0, flags 40, lpszText szText "") A -> 0, lpszText szText ""; TTN_GETDISPINFOA(from tip, id 0, flags 0)
+  400 wide, not painted:
+    part 0: W -> 0, lpszText other "T", flags 40, hinst 0; TTN_GETDISPINFOW(from tip, id 0, flags 40, lpszText szText "") A -> 0, lpszText szText ""; TTN_GETDISPINFOA(from tip, id 0, flags 0)
+  painted:
+    part 0: W -> 0, lpszText szText "", flags 40, hinst 0; A -> 0, lpszText szText ""; TTN_GETDISPINFOA(from tip, id 0, flags 0)
+  100 wide, the text set again, not painted:
+    part 0: W -> 0, lpszText other "T", flags 40, hinst 0; TTN_GETDISPINFOW(from tip, id 0, flags 40, lpszText szText "") A -> 0, lpszText szText ""; TTN_GETDISPINFOA(from tip, id 0, flags 0)
+  painted at 100, then 400 wide and the text set again, not painted:
+    part 0: W -> 0, lpszText szText "", flags 40, hinst 0; A -> 0, lpszText szText ""; TTN_GETDISPINFOA(from tip, id 0, flags 0)
+  an icon and a text that fits, painted:
+    part 0: W -> 0, lpszText szText "", flags 40, hinst 0; A -> 0, lpszText szText ""; TTN_GETDISPINFOA(from tip, id 0, flags 0)
+  an icon and no text, not painted:
+    part 0: W -> 0, lpszText other "T", flags 40, hinst 0; TTN_GETDISPINFOW(from tip, id 0, flags 40, lpszText szText "") A -> 0, lpszText szText ""; TTN_GETDISPINFOA(from tip, id 0, flags 0)
+  painted:
+    part 0: W -> 0, lpszText other "T", flags 40, hinst 0; TTN_GETDISPINFOW(from tip, id 0, flags 40, lpszText szText "") A -> 0, lpszText szText ""; TTN_GETDISPINFOA(from tip, id 0, flags 0)
+  the icon taken off, painted:
+    part 0: W -> 0, lpszText szText "", flags 40, hinst 0; A -> 0, lpszText szText ""; TTN_GETDISPINFOA(from tip, id 0, flags 0)
+plain bar: created;
+  made: 0 tooltips:
+  SB_GETTIPTEXT part 0: W -> 0 "Tip zero"; A -> 0 "Tip zero"; W in 4 -> 0 "54 0 23 23 23 23 23 23; A in 4: 54 69 70 20 23 23 23 23"
+  SB_GETTIPTEXT part 1: W -> 0 "###############################################################"; A -> 0 "###############################################################"; W in 4 -> 0 "23 23 23 23 23 23 23 23; A in 4: 23 23 23 23 23 23 23 23"
+  SB_GETTIPTEXT part 2: W -> 0 "###############################################################"; A -> 0 "###############################################################"; W in 4 -> 0 "23 23 23 23 23 23 23 23; A in 4: 23 23 23 23 23 23 23 23"
+  SB_GETTIPTEXT part 3: W -> 0 "###############################################################"; A -> 0 "###############################################################"; W in 4 -> 0 "23 23 23 23 23 23 23 23; A in 4: 23 23 23 23 23 23 23 23"
+  SB_GETTIPTEXT part 4: W -> 0 "###############################################################"; A -> 0 "###############################################################"; W in 4 -> 0 "23 23 23 23 23 23 23 23; A in 4: 23 23 23 23 23 23 23 23"
+  SB_GETTIPTEXT part 5: W -> 0 "###############################################################"; A -> 0 "###############################################################"; W in 4 -> 0 "23 23 23 23 23 23 23 23; A in 4: 23 23 23 23 23 23 23 23"
+done

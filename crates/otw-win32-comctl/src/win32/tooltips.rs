@@ -19,7 +19,7 @@
 //! A toolbar with TBSTYLE_TOOLTIPS and a status bar with SBT_TOOLTIPS make
 //! their own tooltip (`toolbar_message`, `status_message`): a tool for
 //! each button or part, its text asked of the toolbar's or status bar's
-//! parent (TTN_GETDISPINFO with the button's command).
+//! parent (TTN_GETDISPINFO with the button's command or the part).
 //!
 //! What the messages answer, the structure sizes it takes, the delays,
 //! where it shows and how big it is are Windows' as Wine's tests find
@@ -59,6 +59,8 @@ mod control_tips_tests;
 mod toolbar_tip_tests;
 #[cfg(test)]
 mod toolbar_tools_tests;
+#[cfg(test)]
+mod status_tip_tests;
 pub use self::{layout::*, control_tips::*};
 use self::paint::*;
 
@@ -671,7 +673,9 @@ fn get_dispinfo(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index
             user::free_scratch(ctx, a);
             return text;
         }
-    } else if text.is_empty() {
+    } else if text.is_empty() && !control_tips::is_status_bars_own(ctx, hwnd, tool.hwnd) {
+        // (A status bar's own tool: the bar asked its parent itself if
+        // the part shows a tip; #1267, sb1267.c, run 50888810708.)
         let parent = {
             let shared = ctx.shared.borrow();
             shared.gui.window(tool.hwnd).map_or(0, |w| if w.parent != 0 { w.parent } else { w.owner })

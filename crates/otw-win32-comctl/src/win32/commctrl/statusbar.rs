@@ -23,6 +23,12 @@ pub struct StatusBar {
     pub(super) texts: HashMap<u32, (Vec<u16>, u32)>,
     simple: bool,
     simple_text: Vec<u16>,
+    /// The parts SB_SETICON gave an icon (its handle), for the tooltip
+    /// (#1267: a part with an icon and no text shows its tip).
+    icons: HashMap<u32, u32>,
+    /// Whether each part's text (255: the simple text) was cut off when
+    /// it was last set or drawn (`decide_cut`).
+    cut: HashMap<u32, bool>,
     /// Its parts leave room for a size grip without SBARS_SIZEGRIP:
     /// made in a WS_THICKFRAME parent, not CCS_TOP (`grip_room`).
     sizable_parent: bool,
@@ -103,6 +109,10 @@ pub(super) fn paint_status(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd:
     // characters it lacks linked as TextOutW draws them (#717); a
     // TrueType font's is drawn on the paint DC afterwards. A tab centres
     // the text after it, two tabs right-align it.
+    // Whether each text is cut off is decided as it is drawn (#1267).
+    for part in if status.simple { vec![255] } else { (0..rects.len() as u32).collect() } {
+        decide_cut(ctx, hwnd, part);
+    }
     let font = status_font(ctx, hwnd);
     let parts = status_texts(ctx, &status, &font, &rects);
     let mut on_dc: Vec<(i32, i32, Vec<u16>, Rect)> = Vec::new();
@@ -230,6 +240,64 @@ pub fn status_parts(ctx: &ApiContext, hwnd: u32) -> Vec<(Rect, Vec<u16>)> {
         .collect()
 }
 
+/// The tools a status bar's own tooltip has, (id, rect) each: SB_SIMPLEID
+/// (255) first, its rect the client inset by 1 while simple, else empty;
+/// then one for each part, in their order, its rect SB_GETRECT's (empty
+/// while simple). (#1267; sb1267.c, run 50888810708, comctl32 5 and 6,
+/// Windows Server 2022 and 2025.)
+pub fn status_tip_tools(ctx: &ApiContext, hwnd: u32) -> Vec<(u32, Rect)> {
+    let (width, height) = client(ctx, hwnd);
+    let (simple, count) = with_status(ctx, hwnd, |s| (s.simple, s.parts.len().max(1)));
+    let rects = status_rects(ctx, hwnd);
+    let mut tools = vec![(255, if simple { Rect::new(1, 1, width - 1, height - 1) } else { Rect::default() })];
+    for part in 0..count {
+        let rect = if simple { Rect::default() } else { rects.get(part).copied().unwrap_or_default() };
+        tools.push((part as u32, rect));
+    }
+    tools
+}
+
+/// Whether a status bar is in simple mode (SB_SIMPLE).
+pub fn status_is_simple(ctx: &ApiContext, hwnd: u32) -> bool {
+    with_status(ctx, hwnd, |s| s.simple)
+}
+
+/// Whether part `part`'s text (255: the simple text) is cut off now, as
+/// it would be drawn: wider than the part less 8.
+fn text_cut(ctx: &ApiContext, hwnd: u32, part: u32) -> bool {
+    let parts = status_parts(ctx, hwnd);
+    let Some((rect, text)) = parts.get(if part == 255 { 0 } else { part as usize }) else { return false };
+    let shown: Vec<u16> = text.iter().copied().filter(|&u| u != u16::from(b'\t')).collect();
+    !shown.is_empty() && status_font(ctx, hwnd).width(ctx, &shown) > rect.width() - 8
+}
+
+/// Remember whether part `part`'s text is cut off. Windows decides it
+/// when the text is set (SB_SETTEXT) and when the part is drawn, not when
+/// SB_SETPARTS or a new size changes the part: a text set in a part 400
+/// wide and the part made 100 wide shows no tip until the bar is painted;
+/// painted at 100 and made 400 wide, it shows it until painted again
+/// (#1267; sb1267.c, run 50888810708, comctl32 5 and 6).
+fn decide_cut(ctx: &ApiContext, hwnd: u32, part: u32) {
+    let cut = text_cut(ctx, hwnd, part);
+    with_status(ctx, hwnd, |s| s.cut.insert(part, cut));
+}
+
+/// Whether part `part`'s text (255: the simple text) was cut off when
+/// last set or drawn.
+pub fn status_text_cut(ctx: &ApiContext, hwnd: u32, part: u32) -> bool {
+    with_status(ctx, hwnd, |s| s.cut.get(&part).copied().unwrap_or(false))
+}
+
+/// Part `part`'s own text (not the simple text), empty if none.
+pub fn status_part_text(ctx: &ApiContext, hwnd: u32, part: u32) -> Vec<u16> {
+    with_status(ctx, hwnd, |s| s.texts.get(&part).map(|t| t.0.clone()).unwrap_or_default())
+}
+
+/// Whether SB_SETICON gave part `part` an icon.
+pub fn status_has_icon(ctx: &ApiContext, hwnd: u32, part: u32) -> bool {
+    with_status(ctx, hwnd, |s| s.icons.contains_key(&part))
+}
+
 /// A status bar's WM_NCHITTEST at the screen point `lparam` (x and y,
 /// 16 bits each) on its size grip: HTBOTTOMRIGHT along its last 17
 /// columns, its whole height; in a mirrored bar HTBOTTOMLEFT along the
@@ -299,6 +367,7 @@ pub fn status_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
         // WM_SIZE (the parent forwards its own): follow the parent.
         0x0005 => {
             place_status(ctx, memory, hwnd);
+            crate::win32::tooltips::status_changed(ctx, hwnd);
             0
         }
         0x000F => {
@@ -322,6 +391,7 @@ pub fn status_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
         0x000C => {
             let text = unicode::text_units(ctx, &read_cstr(memory, lparam));
             with_status(ctx, hwnd, |s| s.texts.insert(0, (text, 0)));
+            decide_cut(ctx, hwnd, 0);
             invalidate(ctx, hwnd);
             1
         }
@@ -336,6 +406,8 @@ pub fn status_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
                     s.texts.insert(part, (text, wparam & 0xFF00 | wparam & 0x1000));
                 }
             });
+            let simple = with_status(ctx, hwnd, |s| s.simple);
+            decide_cut(ctx, hwnd, if simple { 255 } else { part });
             invalidate(ctx, hwnd);
             1
         }
@@ -367,8 +439,17 @@ pub fn status_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
         0x404 => {
             let count = wparam.min(256);
             let parts: Vec<i32> = (0..count).map(|i| memory.read_u32(lparam + i * 4).unwrap_or(0) as i32).collect();
-            with_status(ctx, hwnd, |s| s.parts = parts);
+            // The icons of parts no longer there go (and whether their
+            // texts were cut off; #1267: a part 2 given back by a later
+            // SB_SETPARTS has no icon's tip).
+            let kept = count.max(1);
+            with_status(ctx, hwnd, |s| {
+                s.parts = parts;
+                s.icons.retain(|&part, _| part < kept);
+                s.cut.retain(|&part, _| part < kept || part == 255);
+            });
             invalidate(ctx, hwnd);
+            crate::win32::tooltips::status_changed(ctx, hwnd);
             1
         }
         // SB_GETPARTS(count, edges)
@@ -394,6 +475,7 @@ pub fn status_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
         0x409 => {
             with_status(ctx, hwnd, |s| s.simple = wparam != 0);
             invalidate(ctx, hwnd);
+            crate::win32::tooltips::status_changed(ctx, hwnd);
             1
         }
         // SB_GETRECT
@@ -406,7 +488,19 @@ pub fn status_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
         },
         // SB_ISSIMPLE
         0x40E => with_status(ctx, hwnd, |s| u32::from(s.simple)),
-        // SB_SETICON, SB_SETTIPTEXT, SB_GETICON...
+        // SB_SETICON(part, icon): 1 (sb1267.c, run 50888810708). (Not
+        // drawn yet.)
+        0x40F => {
+            with_status(ctx, hwnd, |s| {
+                if lparam == 0 {
+                    s.icons.remove(&wparam);
+                } else {
+                    s.icons.insert(wparam, lparam);
+                }
+            });
+            1
+        }
+        // SB_SETTIPTEXT, SB_GETICON...
         0x400..=0x4FF => 0,
         // CCM_SETBKCOLOR
         0x2001 => 0xFF00_0000,
