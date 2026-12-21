@@ -113,7 +113,7 @@ fn the_tooltips_notifications_go_through_the_trackbar_to_its_parent() {
             let hwnd = track_at(&ctx, &mut m, 0, TBS_TOOLTIPS, (100, 100), (150, 30));
             let tip = send(&ctx, &mut m, hwnd, TBM_GETTOOLTIPS, 0, 0) as u32;
             let tool = crate::win32::tooltips::with_tip(&ctx, tip, |t| t.tools[0].clone());
-            assert_eq!((tool.flags, &tool.text, tool.wide), (0x63, &crate::win32::tooltips::TipText::Callback, true));
+            assert_eq!((tool.flags, &tool.text, tool.wide()), (0x63, &crate::win32::tooltips::TipText::Callback, true));
             send(&ctx, &mut m, hwnd, TBM_SETPOS, 1, 50);
             let thumb = rect_of(&ctx, &mut m, hwnd, TBM_GETTHUMBRECT);
             let x = (thumb.left + thumb.right) / 2;

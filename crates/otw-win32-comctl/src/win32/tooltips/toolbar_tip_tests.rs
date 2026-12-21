@@ -135,18 +135,6 @@ fn tips(ctx: &ApiContext, p: &mut Program, bar: u32, tip: u32, index: u32) -> St
     line + &format!("; TTN_GETDISPINFOA -> {}{}; {place} {}", answer as i32, p.log, quoted(&units))
 }
 
-/// A line of the probe's with what OTW does not do alike set aside: the
-/// toolbar's tooltip has a tool more than it has buttons on Windows (8
-/// for 7; OTW's has one for each button), and the flags its tooltip
-/// sends with TTN_GETDISPINFO are 0x40 there (0 in OTW's).
-fn comparable(line: &str) -> String {
-    let line = line.replace(", 8 tools;", ", 7 tools;");
-    match line.split_once("; TTN_GETDISPINFOW -> ") {
-        Some((asked, rest)) => format!("{}; TTN_GETDISPINFOW -> {rest}", asked.replace("flags 40", "flags 0")),
-        None => line,
-    }
-}
-
 /// #1211: a toolbar's own tooltip, comctl32 versions 5 and 6, replayed
 /// from Windows Server 2025 (`scripts/windows-oracle/tip1211.c`, run
 /// 50837291482, kept as `testdata/tip1211-windows.txt` and
@@ -156,7 +144,9 @@ fn comparable(line: &str) -> String {
 /// (I_IMAGENONE buttons too), the parent's text first; TTN_GETDISPINFOA
 /// passed on as it came; version 5's tooltip asks TTN_GETDISPINFOA after
 /// a W one that gave nothing, version 6's nothing more. Every line the
-/// probe printed is compared whole but for `comparable`'s two.
+/// probe printed is compared whole: since #1229 the tooltip's 8 tools for
+/// 7 buttons (one for the toolbar itself) and the flags 0x40
+/// (TTF_UNICODE) its TTN_GETDISPINFOW carries too.
 #[test]
 fn a_toolbars_tooltip_shows_what_windows_does() {
     let mut checked = 0;
@@ -195,8 +185,8 @@ fn a_toolbars_tooltip_shows_what_windows_does() {
         assert_eq!(expected.len(), got.len(), "v6 {v6}: lines");
         for (want, have) in expected.iter().zip(&got) {
             checked += 1;
-            if comparable(want) != *have {
-                wrong.push(format!("v6 {v6}\n  windows: {}\n  otw:     {have}", comparable(want)));
+            if *want != have.as_str() {
+                wrong.push(format!("v6 {v6}\n  windows: {want}\n  otw:     {have}"));
             }
         }
     }

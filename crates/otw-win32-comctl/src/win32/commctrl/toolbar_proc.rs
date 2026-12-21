@@ -449,6 +449,7 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
             added(ctx, hwnd, at, count);
             recalc_widths(ctx, memory, hwnd);
             auto_size_if_needed(ctx, memory, hwnd);
+            crate::win32::tooltips::toolbar_buttons_changed(ctx, hwnd);
             let _ = wide_text;
             1
         }
@@ -467,6 +468,9 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
                 });
                 true
             });
+            if removed {
+                crate::win32::tooltips::toolbar_buttons_changed(ctx, hwnd);
+            }
             invalidate(ctx, hwnd);
             u32::from(removed)
         }

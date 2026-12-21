@@ -57,6 +57,8 @@ mod paint_tests;
 mod control_tips_tests;
 #[cfg(test)]
 mod toolbar_tip_tests;
+#[cfg(test)]
+mod toolbar_tools_tests;
 pub use self::{layout::*, control_tips::*};
 use self::paint::*;
 
@@ -109,6 +111,12 @@ pub const TTF_IDISHWND: u32 = 0x1;
 pub const TTF_CENTERTIP: u32 = 0x2;
 pub const TTF_SUBCLASS: u32 = 0x10;
 pub const TTF_TRACK: u32 = 0x20;
+/// Not in the SDK: a tool whose window is sent TTN_GETDISPINFOW (else
+/// A). TTM_ADDTOOLA/W sets it when the window answers WM_NOTIFYFORMAT
+/// with NFR_UNICODE and does not ask when it is given; TTM_SETTOOLINFO's
+/// flags replace it, without asking (#1229; tip1229.c, run 50876589681,
+/// comctl32 versions 5 and 6, Windows Server 2022 and 2025).
+pub const TTF_UNICODE: u32 = 0x40;
 pub const TTF_ABSOLUTE: u32 = 0x80;
 pub const TTF_TRANSPARENT: u32 = 0x100;
 pub const TTF_DI_SETITEM: u32 = 0x8000;
@@ -269,11 +277,14 @@ pub struct Tool {
     pub hinst: u32,
     pub text: TipText,
     pub lparam: u64,
-    /// TTN_GETDISPINFOW (the tool's window answered NFR_UNICODE), else A.
-    pub wide: bool,
 }
 
 impl Tool {
+    /// TTN_GETDISPINFOW (TTF_UNICODE), else A.
+    pub fn wide(&self) -> bool {
+        self.flags & TTF_UNICODE != 0
+    }
+
     /// The window the tool is (TTF_IDISHWND) or is in.
     pub fn window(&self) -> u32 {
         if self.flags & TTF_IDISHWND != 0 { self.id as u32 } else { self.hwnd }
@@ -391,13 +402,16 @@ impl Tooltip {
             .or_else(|| self.tools.iter().position(|t| t.flags & TTF_IDISHWND != 0 && t.id as u32 == hwnd))
     }
 
-    /// A tool gone: the indexes after it one less, its own none.
+    /// A tool gone, the last tool put in its place (TTM_DELTOOL, and a
+    /// toolbar's button deleted: #1229, tip1229.c, run 50876821485,
+    /// comctl32 versions 5 and 6); its own index none.
     fn remove(&mut self, index: usize) -> Tool {
-        let tool = self.tools.remove(index);
+        let last = self.tools.len() - 1;
+        let tool = self.tools.swap_remove(index);
         let shift = |slot: &mut Option<usize>| {
             *slot = match *slot {
                 Some(i) if i == index => None,
-                Some(i) if i > index => Some(i - 1),
+                Some(i) if i == last => Some(index),
                 other => other,
             }
         };
@@ -613,7 +627,7 @@ fn new_dispinfo(ctx: &ApiContext, memory: &mut dyn GuestMemory, from: u32, id: u
 /// text; with TTF_DI_SETITEM the tool keeps it.
 fn get_dispinfo(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize) -> Vec<u16> {
     let Some(tool) = with_tip(ctx, hwnd, |t| t.tools.get(index).cloned()) else { return Vec::new() };
-    let wide = tool.wide;
+    let wide = tool.wide();
     let code = if wide { TTN_GETDISPINFOW } else { TTN_GETDISPINFOA };
     let block = new_dispinfo(ctx, memory, hwnd, tool.id, code, tool.flags, tool.lparam, wide);
     if block == 0 {
@@ -951,7 +965,8 @@ fn unsubclass(ctx: &ApiContext, tool: &Tool) {
 
 /// TTM_ADDTOOLA/W: a W TTTOOLINFO past the V3 size refused; its window
 /// subclassed with TTF_SUBCLASS; asked WM_NOTIFYFORMAT for the character
-/// set of its TTN_GETDISPINFO (no answer: as the window takes its text).
+/// set of its TTN_GETDISPINFO (no answer: as the window takes its text),
+/// TTF_UNICODE in its flags for W.
 pub fn add_tool(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, va: u32, wide: bool) -> u32 {
     if va == 0 {
         return 0;
@@ -965,12 +980,18 @@ pub fn add_tool(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, va: u
     if tool.internal & TTF_SUBCLASS != 0 {
         subclass(ctx, &tool, hwnd);
     }
-    let format = if exists(ctx, tool.hwnd) { user::send(ctx, memory, tool.hwnd, WM_NOTIFYFORMAT, hwnd, NF_QUERY) } else { 0 };
-    tool.wide = match format {
-        NFR_UNICODE => true,
-        NFR_ANSI => false,
-        _ => crate::win32::misc::is_window_unicode(ctx, tool.hwnd),
-    };
+    // TTF_UNICODE given: kept, the window not asked (#1229).
+    if tool.flags & TTF_UNICODE == 0 {
+        let format = if exists(ctx, tool.hwnd) { user::send(ctx, memory, tool.hwnd, WM_NOTIFYFORMAT, hwnd, NF_QUERY) } else { 0 };
+        let wide = match format {
+            NFR_UNICODE => true,
+            NFR_ANSI => false,
+            _ => crate::win32::misc::is_window_unicode(ctx, tool.hwnd),
+        };
+        if wide {
+            tool.flags |= TTF_UNICODE;
+        }
+    }
     with_tip(ctx, hwnd, |t| t.tools.push(tool));
     1
 }

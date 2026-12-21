@@ -37,7 +37,8 @@ fn a_toolbars_tooltip_asks_its_parent_for_the_buttons_text() {
     let tip = user::send(&ctx, &mut p, bar, TB_GETTOOLTIPS, 0, 0);
     assert!(is_tooltip(&ctx, tip));
     assert_eq!(p.codes(), vec![NM_TOOLTIPSCREATED]);
-    assert_eq!(with_tip(&ctx, tip, |t| t.tools.iter().map(|t| t.id).collect::<Vec<_>>()), vec![101, 102]);
+    // The toolbar's own tool first (#1229).
+    assert_eq!(with_tip(&ctx, tip, |t| t.tools.iter().map(|t| t.id).collect::<Vec<_>>()), vec![u64::from(bar), 101, 102]);
     let second = crate::win32::commctrl::tip_buttons(&ctx, bar)[1].rect;
     let (x, y) = (second.left + 3, second.top + 3);
     let origin = user::client_screen_origin(&ctx.shared.borrow().gui, bar);

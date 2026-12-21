@@ -45,6 +45,8 @@ pub(super) struct Program {
     pub(super) reply_own: Option<String>,
     /// #1211: the notifications as `tip1211.c`'s parent prints them.
     pub(super) log: String,
+    /// #1229: how many times WM_NOTIFYFORMAT was asked.
+    pub(super) format_asked: u32,
 }
 
 /// UTF-16 in quotes as `tip1211.c` prints it: ASCII as is, the rest
@@ -67,7 +69,7 @@ pub(super) const OWN_REPLY: u32 = 0x2_F000;
 
 impl Program {
     pub(super) fn new(ptr_size: u32) -> Self {
-        Self { memory: Sparse::new(ptr_size), seen: Vec::new(), format: 0, reply: None, reply_flags: 0, info_tip: None, drawn: Vec::new(), draw_answers: (0, 0), put_font: None, put_red: false, red_always: false, ctx: None, reply_own: None, log: String::new() }
+        Self { memory: Sparse::new(ptr_size), seen: Vec::new(), format: 0, reply: None, reply_flags: 0, info_tip: None, drawn: Vec::new(), draw_answers: (0, 0), put_font: None, put_red: false, red_always: false, ctx: None, reply_own: None, log: String::new(), format_asked: 0 }
     }
 
     /// A notification written down as `tip1211.c`'s parent prints it.
@@ -155,6 +157,7 @@ impl GuestMemory for Program {
         assert_eq!(func, PARENT_PROC);
         let (hwnd, msg, lparam) = (args[0], args[1], args[3]);
         if msg == WM_NOTIFYFORMAT {
+            self.format_asked += 1;
             return Some(self.format);
         }
         if msg != WM_NOTIFY {
