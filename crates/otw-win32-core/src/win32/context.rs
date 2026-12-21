@@ -342,6 +342,14 @@ impl ApiContext {
         // interception again (#360: a 32-bit process's denied CreateFile
         // went back into the interception it came from, 48 levels deep).
         let _service = self.is_service(dll_in, name_in).then(|| ServiceMark::enter(self));
+        // A value that is no handle, or no file (#1223).
+        if let Some((error, count)) = name.as_str().and_then(|text| crate::win32::no_handle::refused(self, text, args.all_wide())) {
+            self.shared.borrow_mut().last_error = error;
+            if args.x64() {
+                let _ = memory.write_u32(memory.current_tib() + native::TEB_LAST_ERROR, error);
+            }
+            return Some(ApiOutcome::new(0, count));
+        }
         if args.x64() {
             // Each thread has its own last error, in its TEB (where the
             // program's own GetLastError and SetLastError read and write

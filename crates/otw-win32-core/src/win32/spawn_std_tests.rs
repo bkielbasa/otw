@@ -33,25 +33,10 @@ fn windows(section: &str) -> String {
     found
 }
 
-/// A handle that is none: its type and information (which OTW answers
-/// for any value, #1223) left out.
-const NO_HANDLE: &str = ", type unknown (err 6), information err 6";
-
-/// `out` is what Windows printed for `section` (a line of no handle
-/// without its type and information).
+/// `out` is what Windows printed for `section` (a value that is no
+/// handle fails every call as there, #1223).
 fn same_as_windows(out: &str, section: &str) {
-    let expected = windows(section);
-    let strip = |line: &str| match (line.find(", type "), line.find(", console mode")) {
-        (Some(from), Some(to)) => format!("{}{}", &line[..from], &line[to..]),
-        _ => line.to_string(),
-    };
-    let ours: String = out
-        .lines()
-        .zip(expected.lines().chain(std::iter::repeat("")))
-        .map(|(line, windows)| format!("{}\n", if windows.contains(NO_HANDLE) { strip(line) } else { line.to_string() }))
-        .collect();
-    let expected: String = expected.lines().map(|line| format!("{}\n", if line.contains(NO_HANDLE) { strip(line) } else { line.to_string() })).collect();
-    assert_eq!(ours, expected, "{section}");
+    assert_eq!(out, windows(section), "{section}");
 }
 
 struct Process {

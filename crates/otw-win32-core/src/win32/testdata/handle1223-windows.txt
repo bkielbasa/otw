@@ -1,0 +1,15 @@
+AllocConsole failed
+closed: type unknown (err 6), information err 6, set information err 6, size err 6, flush err 6, duplicate err 6, close err 6
+never handed out: type unknown (err 6), information err 6, set information err 6, size err 6, flush err 6, duplicate err 6, close err 6
+null: type unknown (err 6), information err 6, set information err 6, size err 6, flush err 6, duplicate err 6, close err 6
+-1: type unknown (err 6), information 0, set information err 5, size err 6, flush err 6, duplicate ok, close ok
+-2: type unknown (err 6), information 0, set information err 5, size err 6, flush err 6, duplicate ok, close ok
+file: type disk, information 0, set information ok, size ok, flush ok, duplicate ok, close ok
+event: type unknown (err 6), information 0, set information ok, size err 6, flush err 6, duplicate ok, close ok
+-10: type pipe, information 1, set information ok, size err 6, flush err 5, duplicate ok
+-11: type pipe, information 1, set information ok, size err 6, flush ok, duplicate ok
+-12: type pipe, information 1, set information ok, size err 6, flush ok, duplicate ok
+-10: type pipe, information 0, set information ok, size err 6, flush err 5, duplicate ok, close ok
+-11: type pipe, information 0, set information ok, size err 6, flush ok, duplicate ok, close ok
+-12: type pipe, information 0, set information ok, size err 6, flush ok, duplicate ok, close ok
+-11 after its close: type unknown (err 6), information err 6, set information err 6, size err 6, flush err 6, duplicate err 6

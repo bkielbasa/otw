@@ -106,6 +106,7 @@ pub mod dlls;
 pub mod ole;
 pub mod once;
 pub mod stubs;
+pub mod no_handle;
 pub mod sync;
 pub mod tid;
 pub mod unicode;

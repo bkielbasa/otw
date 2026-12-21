@@ -1081,7 +1081,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(1)
         }
         "GetHandleInformation" => {
-            let inherit = if ours(p(0)) {
+            // The pseudo handles: none of the flags (`handle1223.c`,
+            // #1223).
+            let inherit = if p(0) >= 0xFFFF_FFFE {
+                false
+            } else if ours(p(0)) {
                 kobj::with(|k| k.inheritable(me).contains(&p(0)))
             } else if crate::win32::spawn::is_own(ctx, p(0)) {
                 ctx.shared.borrow().own_inheritable.contains(&p(0))

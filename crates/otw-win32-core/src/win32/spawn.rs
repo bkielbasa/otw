@@ -1173,6 +1173,10 @@ pub fn stub_program_for(function: &str, subsystem: u16) -> Vec<u8> {
 mod std_tests;
 
 #[cfg(test)]
+#[path = "handle_none_tests.rs"]
+mod handle_none_tests;
+
+#[cfg(test)]
 mod tests {
     #[allow(unused_imports)]
     use crate::platform as std;
