@@ -11,7 +11,11 @@
 //! locking handle in the same process reads and writes in the range and
 //! may unlock it, and the lock stays until the process's last handle of
 //! that open file is closed (or the process ends). The same open file in
-//! another process (DuplicateHandle into it) is a stranger to the lock.
+//! another process (DuplicateHandle into it, or a handle a child
+//! inherited) is a stranger to the lock, and the other way round; the
+//! process's lock goes when its own last handle closes, also by
+//! DUPLICATE_CLOSE_SOURCE into another process, whoever else still has
+//! the open file (#1182, lock1182.c).
 //!
 //! The locks are mandatory: ReadFile and WriteFile fail with
 //! ERROR_LOCK_VIOLATION in a range an exclusive lock of another owner
@@ -1331,5 +1335,270 @@ mod tests {
         for handle in [other, holder] {
             assert_eq!(me.res("CloseHandle", &[handle]), "ok");
         }
+    }
+
+    // An inherited handle, DuplicateHandle with DUPLICATE_CLOSE_SOURCE into
+    // another process, the C runtime's rename of an open file and delete
+    // access through one name of a file against another name, against what
+    // Windows did (`lock1182.c`'s run, `testdata/lock1182-windows.txt`,
+    // #1182).
+
+    const LOCK1182: &str = include_str!("testdata/lock1182-windows.txt");
+    const FILE1182: &str = "C:\\Lock1182Dir\\target.data";
+    const MOVED1182: &str = "C:\\Lock1182Dir\\moved.data";
+    const LINK1182: &str = "C:\\Lock1182Dir\\hardlink.data";
+
+    /// The lines of `section` of lock1182's output, each with its newline.
+    fn lock1182(section: &str) -> String {
+        let lines = LOCK1182.lines().skip_while(|l| *l != format!("== {section}")).skip(1);
+        let found: String = lines.take_while(|l| !l.is_empty()).map(|l| format!("{l}\n")).collect();
+        assert!(!found.is_empty(), "no `{section}`");
+        found
+    }
+
+    /// `lock1182.c`'s file, 4096 zero bytes, on the test's drive C:; the
+    /// folder on the host.
+    fn lock1182_drive() -> (crate::win32::crt::TestDir, ::std::path::PathBuf) {
+        let drive = crate::win32::crt::TestDir::drive("lock1182");
+        let dir = drive.join("Lock1182Dir");
+        ::std::fs::create_dir_all(&dir).unwrap();
+        ::std::fs::write(dir.join("target.data"), [0u8; 4096]).unwrap();
+        (drive, dir)
+    }
+
+    impl Process {
+        /// `lock1182.c`'s stranger: a read at `at` through a handle of
+        /// this process opened now.
+        fn stranger(&mut self, at: u32) -> String {
+            let handle = self.open(FILE1182);
+            let read = self.io("ReadFile", handle, at);
+            assert_eq!(self.res("CloseHandle", &[handle]), "ok");
+            read
+        }
+
+        /// DuplicateHandle of `handle` into the process `into` (a handle
+        /// of here) with `options`: its result and the copy.
+        fn duplicate_with(&mut self, handle: u32, into: u32, options: u32) -> (String, u32) {
+            use crate::win32::GuestMemory;
+            let got = self.res("DuplicateHandle", &[u32::MAX, handle, into, 0x2C00, 0, 0, options]);
+            (got, self.m.read_u32(0x2C00).unwrap())
+        }
+    }
+
+    #[test]
+    fn an_inherited_handle_is_a_stranger_to_its_parents_lock_as_on_windows() {
+        use ::std::fmt::Write;
+        use crate::win32::GuestMemory;
+        let _drive = lock1182_drive();
+        let mut parent = Process::new();
+        // SECURITY_ATTRIBUTES { 12, NULL, bInheritHandle TRUE }
+        let sa = 0x2E00;
+        for (i, value) in [12, 0, 1].into_iter().enumerate() {
+            parent.m.write_u32(sa + 4 * i as u32, value).unwrap();
+        }
+        let h = parent.call("CreateFileA", &[FILE1182], &[0xC000_0000, 7, sa, 3, 0, 0]).0;
+        assert_ne!(h, u32::MAX);
+        let range = |at: u32| [h, at, 0, 16, 0];
+        let mut out = String::new();
+        writeln!(out, "parent: lock 0 {}", parent.res("LockFile", &range(0))).unwrap();
+        // CreateProcess with bInheritHandles: the child has the handle by
+        // its number.
+        let options = crate::win32::LaunchOptions { inherit: true, ..Default::default() };
+        let mut started = crate::win32::spawn::prepare(&parent.ctx, b"C:\\LOCK1182.EXE", b"LOCK1182.EXE child", b"", options, true);
+        let ctx = crate::win32::ApiContext { shared: started.state(), ..Default::default() };
+        let mut child = Process { ctx, m: crate::win32::nt6::testing::Sparse::new(4) };
+        assert_ne!(child.ctx.shared.borrow().pid, parent.ctx.shared.borrow().pid);
+        writeln!(out, "child: start ok").unwrap();
+        writeln!(out, "child: read 4 {}, write 4 {}", child.io("ReadFile", h, 4), child.io("WriteFile", h, 4)).unwrap();
+        writeln!(out, "parent's own handle: read 4 {}, write 4 {}", parent.io("ReadFile", h, 4), parent.io("WriteFile", h, 4)).unwrap();
+        writeln!(out, "parent stranger: read 4 {}", parent.stranger(4)).unwrap();
+        writeln!(out, "child: unlock 0 {}", child.res("UnlockFile", &range(0))).unwrap();
+        writeln!(out, "parent stranger: read 4 {}", parent.stranger(4)).unwrap();
+        writeln!(out, "parent: unlock 0 {}", parent.res("UnlockFile", &range(0))).unwrap();
+        writeln!(out, "child: lock 64 {}", child.res("LockFile", &range(64))).unwrap();
+        writeln!(out, "parent's own handle: read 68 {}, write 68 {}", parent.io("ReadFile", h, 68), parent.io("WriteFile", h, 68)).unwrap();
+        writeln!(out, "parent stranger: read 68 {}", parent.stranger(68)).unwrap();
+        writeln!(out, "parent: unlock 64 {}", parent.res("UnlockFile", &range(64))).unwrap();
+        writeln!(out, "parent: lock 128 {}", parent.res("LockFile", &range(128))).unwrap();
+        // The parent's lock goes with its handle; the child's stays.
+        writeln!(out, "parent: close {}", parent.res("CloseHandle", &[h])).unwrap();
+        writeln!(out, "parent stranger: read 132 {}, read 68 {}", parent.stranger(132), parent.stranger(68)).unwrap();
+        writeln!(out, "child: read 132 {}, read 68 {}", child.io("ReadFile", h, 132), child.io("ReadFile", h, 68)).unwrap();
+        writeln!(out, "child: unlock 128 {}", child.res("UnlockFile", &range(128))).unwrap();
+        writeln!(out, "child: close {}", child.res("CloseHandle", &[h])).unwrap();
+        writeln!(out, "parent stranger: read 132 {}, read 68 {}", parent.stranger(132), parent.stranger(68)).unwrap();
+        assert_eq!(out, lock1182("an inherited handle of a locked file"));
+    }
+
+    #[test]
+    fn duplicate_close_source_into_another_process_gives_the_lock_up_as_on_windows() {
+        use ::std::fmt::Write;
+        let _drive = lock1182_drive();
+        let (mut parent, mut child) = (Process::new(), Process::new());
+        let process = crate::win32::sync::open_process(&parent.ctx, child.ctx.shared.borrow().pid);
+        let range = |h: u32, at: u32| [h, at, 0, 16, 0];
+        let (same_access, close_source) = (2, 1);
+
+        let mut out = String::new();
+        let g = parent.open(FILE1182);
+        writeln!(out, "parent: lock 0 {}", parent.res("LockFile", &range(g, 0))).unwrap();
+        let (got, c) = parent.duplicate_with(g, process, same_access | close_source);
+        writeln!(out, "parent: duplicate {got}").unwrap();
+        writeln!(out, "parent stranger: read 4 {}", parent.stranger(4)).unwrap();
+        writeln!(out, "child: read 4 {}, write 4 {}", child.io("ReadFile", c, 4), child.io("WriteFile", c, 4)).unwrap();
+        writeln!(out, "child: unlock 0 {}", child.res("UnlockFile", &range(c, 0))).unwrap();
+        writeln!(out, "parent stranger: read 4 {}", parent.stranger(4)).unwrap();
+        writeln!(out, "child: lock 64 {}", child.res("LockFile", &range(c, 64))).unwrap();
+        writeln!(out, "parent stranger: read 68 {}", parent.stranger(68)).unwrap();
+        writeln!(out, "child: close {}", child.res("CloseHandle", &[c])).unwrap();
+        writeln!(out, "parent stranger: read 4 {}, read 68 {}", parent.stranger(4), parent.stranger(68)).unwrap();
+        assert_eq!(out, lock1182("DuplicateHandle with DUPLICATE_CLOSE_SOURCE into the child"));
+
+        let mut out = String::new();
+        let g = parent.open(FILE1182);
+        writeln!(out, "parent: lock 0 {}", parent.res("LockFile", &range(g, 0))).unwrap();
+        let (got, c) = parent.duplicate_with(g, process, same_access);
+        writeln!(out, "parent: duplicate {got}").unwrap();
+        writeln!(out, "parent stranger: read 4 {}", parent.stranger(4)).unwrap();
+        writeln!(out, "parent: close {}", parent.res("CloseHandle", &[g])).unwrap();
+        writeln!(out, "parent stranger: read 4 {}", parent.stranger(4)).unwrap();
+        let read = child.io("ReadFile", c, 4);
+        let unlock = child.res("UnlockFile", &range(c, 0));
+        writeln!(out, "child: read 4 {read}, unlock 0 {unlock}, close {}", child.res("CloseHandle", &[c])).unwrap();
+        assert_eq!(out, lock1182("DuplicateHandle into the child, then the parent closes its handle"));
+
+        let mut out = String::new();
+        let g = parent.open(FILE1182);
+        writeln!(out, "parent: lock 0 {}", parent.res("LockFile", &range(g, 0))).unwrap();
+        let (got, g2) = parent.duplicate_with(g, u32::MAX, same_access);
+        writeln!(out, "parent: own duplicate {got}").unwrap();
+        let (got, c) = parent.duplicate_with(g, process, same_access | close_source);
+        writeln!(out, "parent: duplicate {got}").unwrap();
+        writeln!(out, "parent stranger: read 4 {}", parent.stranger(4)).unwrap();
+        writeln!(out, "parent's own duplicate: read 4 {}", parent.io("ReadFile", g2, 4)).unwrap();
+        writeln!(out, "parent: close its duplicate {}", parent.res("CloseHandle", &[g2])).unwrap();
+        writeln!(out, "parent stranger: read 4 {}", parent.stranger(4)).unwrap();
+        let read = child.io("ReadFile", c, 4);
+        let unlock = child.res("UnlockFile", &range(c, 0));
+        writeln!(out, "child: read 4 {read}, unlock 0 {unlock}, close {}", child.res("CloseHandle", &[c])).unwrap();
+        writeln!(out, "parent stranger: read 4 {}", parent.stranger(4)).unwrap();
+        assert_eq!(out, lock1182("DUPLICATE_CLOSE_SOURCE into the child while the parent keeps a duplicate of its own"));
+        assert_eq!(parent.res("CloseHandle", &[process]), "ok");
+    }
+
+    #[test]
+    fn the_c_runtimes_rename_of_a_file_open_without_share_delete_fails_as_on_windows() {
+        use ::std::fmt::Write;
+        use crate::win32::GuestMemory;
+        let (_drive, dir) = lock1182_drive();
+        let mut me = Process::new();
+        let line = |me: &mut Process, what: &str| {
+            let mut line = format!("{what}: ");
+            for (name, from, to) in [("rename", 0x1_0000, 0x1_4000), ("_wrename", 0x1_8000, 0x1_C000)] {
+                // rename's and _wrename's paths: narrow at 0x10000 and
+                // 0x14000, wide at 0x18000 and 0x1C000 (where `call`
+                // writes its strings too).
+                for (at, path) in [(0x1_0000, FILE1182), (0x1_4000, MOVED1182)] {
+                    me.m.write_bytes(at, &[path.as_bytes(), &[0]].concat()).unwrap();
+                    let wide: Vec<u8> = path.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+                    me.m.write_bytes(at + 0x8000, &wide).unwrap();
+                }
+                me.clear_errno();
+                let r = me.ucrt(name, &[from, to]);
+                write!(line, "{}{name} {}", if name == "rename" { "" } else { "; " }, me.crt_line(r)).unwrap();
+                if r == 0 {
+                    write!(line, ", back {}", me.ucrt(name, &[to, from])).unwrap();
+                }
+            }
+            // (MoveFile onto a taken name is left out: OTW's replaces the
+            // file there, #1199.)
+            if !what.starts_with("the new name is there") {
+                let moved = me.res_of("MoveFileA", &[FILE1182, MOVED1182]);
+                write!(line, "; MoveFile {moved}").unwrap();
+                if moved == "ok" {
+                    write!(line, ", back {}", me.res_of("MoveFileA", &[MOVED1182, FILE1182])).unwrap();
+                }
+            }
+            line + "\n"
+        };
+        let holders = [
+            ("read, sharing read and write (not delete)", 0x8000_0000, 3),
+            ("read and write, sharing nothing", 0xC000_0000, 0),
+            ("read, sharing everything", 0x8000_0000, 7),
+            ("attributes only, sharing nothing", 0, 0),
+            ("delete, sharing read and write", 0x0001_0000, 3),
+        ];
+        let mut out = line(&mut me, "not open");
+        for (what, access, share) in holders {
+            let holder = me.call("CreateFileA", &[FILE1182], &[access, share, 0, 3, 0, 0]).0;
+            assert_ne!(holder, u32::MAX, "{what}");
+            writeln!(out, "holder ({what}): open ok").unwrap();
+            out += &line(&mut me, what);
+            assert_eq!(me.res("CloseHandle", &[holder]), "ok");
+        }
+        ::std::fs::write(dir.join("moved.data"), [0u8; 4096]).unwrap();
+        out += &line(&mut me, "the new name is there");
+        let holder = me.call("CreateFileA", &[MOVED1182], &[0x8000_0000, 3, 0, 3, 0, 0]).0;
+        assert_ne!(holder, u32::MAX);
+        writeln!(out, "holder of the new name (read, sharing read and write): open ok").unwrap();
+        out += &line(&mut me, "the new name is there and open");
+        assert_eq!(me.res("CloseHandle", &[holder]), "ok");
+        // The file's handles are asked before the new name is found taken.
+        let holder = me.call("CreateFileA", &[FILE1182], &[0x8000_0000, 3, 0, 3, 0, 0]).0;
+        assert_ne!(holder, u32::MAX);
+        writeln!(out, "holder of the file (read, sharing read and write): open ok").unwrap();
+        out += &line(&mut me, "the new name is there and the file is open");
+        assert_eq!(me.res("CloseHandle", &[holder]), "ok");
+        let windows: String = lock1182("the C runtime's rename while the file is open")
+            .lines()
+            .map(|l| if l.starts_with("the new name is there") { l.split("; MoveFile").next().unwrap() } else { l })
+            .map(|l| format!("{l}\n"))
+            .collect();
+        assert_eq!(out, windows);
+    }
+
+    #[test]
+    fn delete_access_through_one_name_meets_only_that_name_as_on_windows() {
+        use ::std::fmt::Write;
+        let (_drive, dir) = lock1182_drive();
+        ::std::fs::hard_link(dir.join("target.data"), dir.join("hardlink.data")).unwrap();
+        let mut me = Process::new();
+        let (all, rw, delete, read) = (7, 3, 0x0001_0000, 0x8000_0000);
+        let holders = [
+            ("target, delete, sharing everything", FILE1182, delete, all),
+            ("target, delete, sharing read and write", FILE1182, delete, rw),
+            ("target, read and delete, sharing everything", FILE1182, read | delete, all),
+            ("target, read and delete, sharing read and write", FILE1182, read | delete, rw),
+            ("hard link, delete, sharing everything", LINK1182, delete, all),
+            ("target, read, sharing everything", FILE1182, read, all),
+        ];
+        let opens = [
+            ("hard-link read sharing read+write", LINK1182, read, rw),
+            ("hard-link read sharing all", LINK1182, read, all),
+            ("hard-link attributes sharing nothing", LINK1182, 0, 0),
+            ("hard-link read sharing nothing", LINK1182, read, 0),
+            ("hard-link delete sharing read+write", LINK1182, delete, rw),
+            ("hard-link delete sharing all", LINK1182, delete, all),
+            ("target read sharing read+write", FILE1182, read, rw),
+            ("target delete sharing all", FILE1182, delete, all),
+        ];
+        let mut out = "hard link: ok\n".to_string();
+        for (what, path, access, share) in holders {
+            let holder = me.call("CreateFileA", &[path], &[access, share, 0, 3, 0, 0]).0;
+            assert_ne!(holder, u32::MAX, "{what}");
+            writeln!(out, "holder ({what}): open ok").unwrap();
+            for (what, path, access, share) in opens {
+                let got = match me.call("CreateFileA", &[path], &[access, share, 0, 3, 0, 0]) {
+                    (u32::MAX, code) => format!("err {code}"),
+                    (handle, _) => {
+                        assert_eq!(me.res("CloseHandle", &[handle]), "ok");
+                        "ok".to_string()
+                    }
+                };
+                writeln!(out, "  {what}: {got}").unwrap();
+            }
+            assert_eq!(me.res("CloseHandle", &[holder]), "ok");
+        }
+        assert_eq!(out, lock1182("a holder with delete access through one name, new opens through the other"));
     }
 }

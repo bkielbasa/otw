@@ -1,0 +1,128 @@
+Windows 6.2.9200
+
+== an inherited handle of a locked file
+parent: lock 0 ok
+child: start ok
+child: read 4 err 33, write 4 err 33
+parent's own handle: read 4 ok, write 4 ok
+parent stranger: read 4 err 33
+child: unlock 0 err 158
+parent stranger: read 4 err 33
+parent: unlock 0 ok
+child: lock 64 ok
+parent's own handle: read 68 err 33, write 68 err 33
+parent stranger: read 68 err 33
+parent: unlock 64 err 158
+parent: lock 128 ok
+parent: close ok
+parent stranger: read 132 ok, read 68 err 33
+child: read 132 ok, read 68 ok
+child: unlock 128 err 158
+child: close ok
+parent stranger: read 132 ok, read 68 ok
+
+== DuplicateHandle with DUPLICATE_CLOSE_SOURCE into the child
+parent: lock 0 ok
+parent: duplicate ok
+parent stranger: read 4 ok
+child: read 4 ok, write 4 ok
+child: unlock 0 err 158
+parent stranger: read 4 ok
+child: lock 64 ok
+parent stranger: read 68 err 33
+child: close ok
+parent stranger: read 4 ok, read 68 ok
+
+== DuplicateHandle into the child, then the parent closes its handle
+parent: lock 0 ok
+parent: duplicate ok
+parent stranger: read 4 err 33
+parent: close ok
+parent stranger: read 4 ok
+child: read 4 ok, unlock 0 err 158, close ok
+
+== DUPLICATE_CLOSE_SOURCE into the child while the parent keeps a duplicate of its own
+parent: lock 0 ok
+parent: own duplicate ok
+parent: duplicate ok
+parent stranger: read 4 err 33
+parent's own duplicate: read 4 ok
+parent: close its duplicate ok
+parent stranger: read 4 ok
+child: read 4 ok, unlock 0 err 158, close ok
+parent stranger: read 4 ok
+
+== the C runtime's rename while the file is open
+not open: rename 0, errno 0, _doserrno 0, back 0; _wrename 0, errno 0, _doserrno 0, back 0; MoveFile ok, back ok
+holder (read, sharing read and write (not delete)): open ok
+read, sharing read and write (not delete): rename -1, errno 13, _doserrno 32; _wrename -1, errno 13, _doserrno 32; MoveFile err 32
+holder (read and write, sharing nothing): open ok
+read and write, sharing nothing: rename -1, errno 13, _doserrno 32; _wrename -1, errno 13, _doserrno 32; MoveFile err 32
+holder (read, sharing everything): open ok
+read, sharing everything: rename 0, errno 0, _doserrno 0, back 0; _wrename 0, errno 0, _doserrno 0, back 0; MoveFile ok, back ok
+holder (attributes only, sharing nothing): open ok
+attributes only, sharing nothing: rename 0, errno 0, _doserrno 0, back 0; _wrename 0, errno 0, _doserrno 0, back 0; MoveFile ok, back ok
+holder (delete, sharing read and write): open ok
+delete, sharing read and write: rename -1, errno 13, _doserrno 32; _wrename -1, errno 13, _doserrno 32; MoveFile err 32
+the new name is there: rename -1, errno 17, _doserrno 183; _wrename -1, errno 17, _doserrno 183; MoveFile err 183
+holder of the new name (read, sharing read and write): open ok
+the new name is there and open: rename -1, errno 17, _doserrno 183; _wrename -1, errno 17, _doserrno 183; MoveFile err 183
+holder of the file (read, sharing read and write): open ok
+the new name is there and the file is open: rename -1, errno 13, _doserrno 32; _wrename -1, errno 13, _doserrno 32; MoveFile err 32
+
+== a holder with delete access through one name, new opens through the other
+hard link: ok
+holder (target, delete, sharing everything): open ok
+  hard-link read sharing read+write: ok
+  hard-link read sharing all: ok
+  hard-link attributes sharing nothing: ok
+  hard-link read sharing nothing: ok
+  hard-link delete sharing read+write: ok
+  hard-link delete sharing all: ok
+  target read sharing read+write: err 32
+  target delete sharing all: ok
+holder (target, delete, sharing read and write): open ok
+  hard-link read sharing read+write: ok
+  hard-link read sharing all: ok
+  hard-link attributes sharing nothing: ok
+  hard-link read sharing nothing: ok
+  hard-link delete sharing read+write: ok
+  hard-link delete sharing all: ok
+  target read sharing read+write: err 32
+  target delete sharing all: err 32
+holder (target, read and delete, sharing everything): open ok
+  hard-link read sharing read+write: ok
+  hard-link read sharing all: ok
+  hard-link attributes sharing nothing: ok
+  hard-link read sharing nothing: err 32
+  hard-link delete sharing read+write: ok
+  hard-link delete sharing all: ok
+  target read sharing read+write: err 32
+  target delete sharing all: ok
+holder (target, read and delete, sharing read and write): open ok
+  hard-link read sharing read+write: ok
+  hard-link read sharing all: ok
+  hard-link attributes sharing nothing: ok
+  hard-link read sharing nothing: err 32
+  hard-link delete sharing read+write: ok
+  hard-link delete sharing all: ok
+  target read sharing read+write: err 32
+  target delete sharing all: err 32
+holder (hard link, delete, sharing everything): open ok
+  hard-link read sharing read+write: err 32
+  hard-link read sharing all: ok
+  hard-link attributes sharing nothing: ok
+  hard-link read sharing nothing: err 32
+  hard-link delete sharing read+write: err 32
+  hard-link delete sharing all: ok
+  target read sharing read+write: ok
+  target delete sharing all: ok
+holder (target, read, sharing everything): open ok
+  hard-link read sharing read+write: ok
+  hard-link read sharing all: ok
+  hard-link attributes sharing nothing: ok
+  hard-link read sharing nothing: err 32
+  hard-link delete sharing read+write: ok
+  hard-link delete sharing all: ok
+  target read sharing read+write: ok
+  target delete sharing all: ok

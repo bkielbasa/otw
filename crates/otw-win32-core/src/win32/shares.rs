@@ -173,7 +173,9 @@ impl File {
 /// shared (or not) by the whole file, whatever name opened it; deleting
 /// is a matter of one name: a hard link is opened for deleting, moved
 /// and deleted while another name of the file is open without
-/// FILE_SHARE_DELETE (`share1127.c`'s run on Windows, #1127).
+/// FILE_SHARE_DELETE (`share1127.c`'s run on Windows, #1127), and a
+/// holder with delete access through one name does not stop an open of
+/// another that does not share delete (`lock1182.c`, #1182).
 fn conflict(open: &Open, name: &str, uses: u32, share: u32) -> bool {
     let matters = if open.name == name { !0 } else { !FILE_SHARE_DELETE };
     ((uses & !open.share) | (open.uses & !share)) & matters != 0

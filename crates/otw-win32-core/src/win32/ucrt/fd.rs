@@ -353,7 +353,18 @@ pub(super) fn rename(ctx: &ApiContext, from: &[u8], to: &[u8]) -> Result<(), u32
     let to = crt::replacing_whole(|| crt::resolve(ctx, to, FileOp::Write))?;
     // (The file as it is before the move: its handles and locks are
     // found by it after.)
-    let (moved, to_key) = (crate::win32::shares::File::of(&from.to_string_lossy()), to.to_string_lossy().into_owned());
+    let (from_key, to_key) = (from.to_string_lossy().into_owned(), to.to_string_lossy().into_owned());
+    let moved = crate::win32::shares::File::of(&from_key);
+    // A file open without FILE_SHARE_DELETE is not moved: -1, EACCES,
+    // _doserrno ERROR_SHARING_VIOLATION, as MoveFile; asked before the
+    // new name is found taken (lock1182.c, #1182). (The new name is never
+    // replaced, so its handles are not asked.)
+    crate::win32::shares::with(|s| s.may_move(&from_key, None))?;
+    // A name that is taken is not replaced: -1, EEXIST, _doserrno
+    // ERROR_ALREADY_EXISTS (the host's rename would replace it).
+    if to != from && std::fs::symlink_metadata(&to).is_ok() {
+        return Err(183);
+    }
     crt::move_host(&from, &to).map_err(|error| win32_error_of(&error))?;
     // The handles open on the file, and their byte-range locks, are now
     // on the new name, as after MoveFile (#1128).
