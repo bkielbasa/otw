@@ -72,6 +72,9 @@
  * item in each view, with and without the Explorer theme, without the
  * keyboard focus, with LVS_SHOWSELALWAYS, on another background and
  * with coloured images.
+ * `lv1275` (#1275, both versions): how far LVM_SCROLL moves a list in
+ * each view, by font and small images, and what it answers; `lv1275 b`:
+ * the list view's columns for every dx.
  * `lv1187` (#1187, both versions, built 32- and 64-bit): LVM_SETICONSPACING
  * of -1 spelled as (LPARAM)-1 and as MAKELPARAM(-1, -1), and halves of -1.
  *
@@ -2869,8 +2872,220 @@ static void lv1276(void) {
     }
 }
 
+/* lv1275 (#1275, both versions): how far LVM_SCROLL moves a list. A
+ * list of 100 items "Item i" (200 x 160, a 3D border, columns of 200 and
+ * 200 in report view) in Segoe UI 9, Tahoma 8 and Arial 20, with no
+ * small images and small images of 16 and 32. After each LVM_SCROLL a
+ * line "dx,dy: ret R top T origin O x,y item0 l,t v min..max/page/pos h
+ * min..max/page/pos": the return, LVM_GETTOPINDEX, LVM_GETORIGIN's
+ * return and point, item 0's LVIR_BOUNDS left and top and the bars'
+ * GetScrollInfo. Each "fresh" step is a new list; "from" steps start
+ * from a list sent LVM_SCROLL(0, 30 rows) (its state printed first);
+ * "again" steps send the same message several times to one list. */
+static HWND make1275(DWORD view, HFONT font, HIMAGELIST small) {
+    HWND lv = CreateWindowExW(WS_EX_CLIENTEDGE, WC_LISTVIEWW, L"", WS_CHILD | WS_VISIBLE | LVS_SHAREIMAGELISTS | view, 10, 10, 200, 160, top, 0, GetModuleHandleW(0), 0);
+    SendMessageW(lv, WM_SETFONT, (WPARAM)font, TRUE);
+    if (small)
+        SendMessageW(lv, LVM_SETIMAGELIST, LVSIL_SMALL, (LPARAM)small);
+    if (view == LVS_REPORT) {
+        LVCOLUMNW c;
+        memset(&c, 0, sizeof c);
+        c.mask = LVCF_WIDTH | LVCF_TEXT;
+        c.cx = 200;
+        c.pszText = L"Name";
+        SendMessageW(lv, LVM_INSERTCOLUMNW, 0, (LPARAM)&c);
+        c.pszText = L"Size";
+        c.mask |= LVCF_SUBITEM;
+        c.iSubItem = 1;
+        SendMessageW(lv, LVM_INSERTCOLUMNW, 1, (LPARAM)&c);
+    }
+    for (int i = 0; i < 100; i++) {
+        WCHAR text[16];
+        wsprintfW(text, L"Item %d", i);
+        LVITEMW it;
+        memset(&it, 0, sizeof it);
+        it.mask = LVIF_TEXT | LVIF_IMAGE;
+        it.iItem = i;
+        it.iImage = i % 3;
+        it.pszText = text;
+        SendMessageW(lv, LVM_INSERTITEMW, 0, (LPARAM)&it);
+    }
+    spin(5);
+    return lv;
+}
+
+static void state1275(const char *what, HWND lv, LRESULT ret) {
+    RECT b0;
+    rect_of(lv, 0, LVIR_BOUNDS, &b0);
+    POINT o = {-77, -77};
+    int got = (int)SendMessageW(lv, LVM_GETORIGIN, 0, (LPARAM)&o);
+    int topi = (int)SendMessageW(lv, LVM_GETTOPINDEX, 0, 0);
+    SCROLLINFO v = {sizeof v, SIF_ALL}, h = {sizeof h, SIF_ALL};
+    if (!GetScrollInfo(lv, SB_VERT, &v))
+        v.nMin = v.nMax = v.nPage = v.nPos = 0;
+    if (!GetScrollInfo(lv, SB_HORZ, &h))
+        h.nMin = h.nMax = h.nPage = h.nPos = 0;
+    printf("  %s: ret %d top %d origin %d %ld,%ld item0 %ld,%ld v %d..%d/%u/%d h %d..%d/%u/%d\n", what, (int)ret, topi, got, o.x, o.y, b0.left, b0.top, v.nMin, v.nMax, v.nPage, v.nPos, h.nMin, h.nMax, h.nPage, h.nPos);
+}
+
+static void scroll1275(const char *kind, HWND lv, int dx, int dy) {
+    char what[64];
+    LRESULT r = SendMessageW(lv, LVM_SCROLL, dx, dy);
+    spin(5);
+    sprintf(what, "%s %d,%d", kind, dx, dy);
+    state1275(what, lv, r);
+}
+
+static void fresh1275(DWORD view, HFONT font, HIMAGELIST small, int dx, int dy) {
+    HWND lv = make1275(view, font, small);
+    scroll1275("fresh", lv, dx, dy);
+    DestroyWindow(lv);
+}
+
+static void from1275(DWORD view, HFONT font, HIMAGELIST small, int fx, int fy, int dx, int dy) {
+    HWND lv = make1275(view, font, small);
+    LRESULT r = SendMessageW(lv, LVM_SCROLL, fx, fy);
+    spin(5);
+    char what[64];
+    sprintf(what, "start %d,%d", fx, fy);
+    state1275(what, lv, r);
+    scroll1275("from", lv, dx, dy);
+    DestroyWindow(lv);
+}
+
+static void lv1275(void) {
+    static const struct {
+        const WCHAR *face;
+        int height;
+        const char *name;
+    } fonts[] = {{L"Segoe UI", -12, "Segoe UI 9"}, {L"Tahoma", -11, "Tahoma 8"}, {L"Arial", -27, "Arial 20"}};
+    static const struct {
+        DWORD view;
+        const char *name;
+    } views[] = {{LVS_REPORT, "report"}, {LVS_LIST, "list"}, {LVS_SMALLICON, "small icon"}, {LVS_ICON, "icon"}};
+    HIMAGELIST lists[3] = {0, images(16), images(32)};
+    static const int sizes[3] = {0, 16, 32};
+    for (int f = 0; f < 3; f++) {
+        HFONT font = CreateFontW(fonts[f].height, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, 0, 0, fonts[f].face);
+        for (int v = 0; v < 4; v++)
+            for (int s = 0; s < 3; s++) {
+                DWORD view = views[v].view;
+                HIMAGELIST small = lists[s];
+                HWND lv = make1275(view, font, small);
+                RECT b0, b1;
+                rect_of(lv, 0, LVIR_BOUNDS, &b0);
+                rect_of(lv, 1, LVIR_BOUNDS, &b1);
+                /* The list view's column: the first item right of item 0. */
+                int column = 0;
+                for (int i = 1; i < 100 && view == LVS_LIST; i++) {
+                    RECT b;
+                    rect_of(lv, i, LVIR_BOUNDS, &b);
+                    if (b.left > b0.left) {
+                        column = b.left - b0.left;
+                        break;
+                    }
+                }
+                int row = b1.top - b0.top;
+                printf("lv1275 %s, %s, images %d: item0 %ld %ld %ld %ld item1 %ld %ld %ld %ld row %d column %d\n", views[v].name, fonts[f].name, sizes[s], b0.left, b0.top, b0.right, b0.bottom, b1.left, b1.top, b1.right, b1.bottom, row, column);
+                state1275("as made", lv, 0);
+                DestroyWindow(lv);
+                int unit = view == LVS_REPORT ? row : view == LVS_LIST ? column : 0;
+                if (view == LVS_REPORT || view == LVS_LIST) {
+                    /* Along the list's way: down in report, across in list. */
+                    int steps[] = {1, unit / 2 - 1, unit / 2, unit / 2 + 1, unit / 2 + 2, unit - 1, unit, unit + 1, 2 * unit - 1, 2 * unit + unit / 2, 2 * unit + unit / 2 + 1, 60, 100, 100000};
+                    int report = view == LVS_REPORT;
+                    for (int k = 0; k < (int)(sizeof steps / sizeof steps[0]); k++)
+                        fresh1275(view, font, small, report ? 0 : steps[k], report ? steps[k] : 0);
+                    int start = report ? 30 * unit : 5 * unit;
+                    for (int k = 0; k < (int)(sizeof steps / sizeof steps[0]); k++)
+                        from1275(view, font, small, report ? 0 : start, report ? start : 0, report ? 0 : -steps[k], report ? -steps[k] : 0);
+                    /* Near the end, past it. */
+                    from1275(view, font, small, report ? 0 : 100000, report ? 100000 : 0, report ? 0 : unit / 2, report ? unit / 2 : 0);
+                    from1275(view, font, small, report ? 0 : 100000, report ? 100000 : 0, report ? 0 : -(unit / 2 + 1), report ? -(unit / 2 + 1) : 0);
+                    /* Again and again on one list. */
+                    lv = make1275(view, font, small);
+                    for (int k = 0; k < 5; k++)
+                        scroll1275("again", lv, report ? 0 : 1, report ? 1 : 0);
+                    for (int k = 0; k < 4; k++)
+                        scroll1275("again", lv, report ? 0 : unit / 2, report ? unit / 2 : 0);
+                    for (int k = 0; k < 4; k++)
+                        scroll1275("again", lv, report ? 0 : -(unit / 2), report ? -(unit / 2) : 0);
+                    DestroyWindow(lv);
+                    /* The other way. */
+                    static const int across[] = {1, 3, 5, 6, 7, 30, 60, 100000};
+                    for (int k = 0; k < (int)(sizeof across / sizeof across[0]); k++)
+                        fresh1275(view, font, small, report ? across[k] : 0, report ? 0 : across[k]);
+                    from1275(view, font, small, report ? 100 : 0, report ? 0 : 100, report ? -7 : 0, report ? 0 : -7);
+                    from1275(view, font, small, report ? 100 : 0, report ? 0 : 100, report ? -100000 : 0, report ? 0 : -100000);
+                    /* Both at once. */
+                    fresh1275(view, font, small, 30, 60);
+                    fresh1275(view, font, small, 7, unit / 2);
+                    fresh1275(view, font, small, unit / 2, 7);
+                } else {
+                    static const int steps[] = {1, 7, 10, 30, 60, 100, 100000};
+                    for (int k = 0; k < (int)(sizeof steps / sizeof steps[0]); k++)
+                        fresh1275(view, font, small, 0, steps[k]);
+                    for (int k = 0; k < (int)(sizeof steps / sizeof steps[0]); k++)
+                        fresh1275(view, font, small, steps[k], 0);
+                    from1275(view, font, small, 0, 100, 0, -7);
+                    from1275(view, font, small, 0, 100, 0, -100000);
+                    from1275(view, font, small, 0, 100000, 0, 7);
+                    fresh1275(view, font, small, 30, 60);
+                }
+            }
+        DeleteObject(font);
+    }
+}
+
+/* lv1275b: the list view's columns for every dx from -(3 columns + 3)
+ * to 3 columns + 3, from 0, 1, 3 and 5 columns across (each step from a
+ * list sent LVM_SCROLL(-100000, 0) and then LVM_SCROLL(start columns'
+ * pixels, 0)): "dx:columns moved", in Segoe UI 9 and Tahoma 8 with no
+ * small images and small images of 16. */
+static void lv1275b(void) {
+    static const struct {
+        const WCHAR *face;
+        int height;
+        const char *name;
+    } fonts[] = {{L"Segoe UI", -12, "Segoe UI 9"}, {L"Tahoma", -11, "Tahoma 8"}};
+    HIMAGELIST lists[2] = {0, images(16)};
+    static const int starts[] = {0, 1, 3, 5};
+    for (int f = 0; f < 2; f++) {
+        HFONT font = CreateFontW(fonts[f].height, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, 0, 0, fonts[f].face);
+        for (int s = 0; s < 2; s++) {
+            HWND lv = make1275(LVS_LIST, font, lists[s]);
+            RECT b0;
+            rect_of(lv, 0, LVIR_BOUNDS, &b0);
+            int column = 0;
+            for (int i = 1; i < 100; i++) {
+                RECT b;
+                rect_of(lv, i, LVIR_BOUNDS, &b);
+                if (b.left > b0.left) {
+                    column = b.left - b0.left;
+                    break;
+                }
+            }
+            for (int k = 0; k < 4; k++) {
+                printf("lv1275b list, %s, images %d, column %d, from %d:", fonts[f].name, s ? 16 : 0, column, starts[k]);
+                for (int dx = -(3 * column + 3); dx <= 3 * column + 3; dx++) {
+                    SendMessageW(lv, LVM_SCROLL, -100000, 0);
+                    SendMessageW(lv, LVM_SCROLL, starts[k] * column, 0);
+                    int before = GetScrollPos(lv, SB_HORZ);
+                    SendMessageW(lv, LVM_SCROLL, dx, 0);
+                    printf(" %d:%d", dx, GetScrollPos(lv, SB_HORZ) - before);
+                }
+                printf("\n");
+            }
+            DestroyWindow(lv);
+        }
+        DeleteObject(font);
+    }
+}
+
 int main(int argc, char **argv) {
     setvbuf(stdout, 0, _IONBF, 0);
+    if (argc > 1 && !strcmp(argv[1], "lv1275"))
+        watch_ms = 900000;
     /* (lv1237's clicks wait out the double-click time.) */
     if (argc > 1 && !strcmp(argv[1], "lv1237"))
         watch_ms = 600000;
@@ -3006,6 +3221,15 @@ int main(int argc, char **argv) {
     }
     if (argc > 1 && !strcmp(argv[1], "lv1265")) {
         lv1265();
+        DestroyWindow(top);
+        printf("done\n");
+        return 0;
+    }
+    if (argc > 1 && !strcmp(argv[1], "lv1275")) {
+        if (argv[2] && !strcmp(argv[2], "b"))
+            lv1275b();
+        else
+            lv1275();
         DestroyWindow(top);
         printf("done\n");
         return 0;

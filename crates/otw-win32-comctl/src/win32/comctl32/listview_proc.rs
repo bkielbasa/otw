@@ -958,23 +958,26 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
         // LVM_CREATEDRAGIMAGE(item, &upper left): an image list of the
         // item's icon and label as the list draws them (#723).
         LVM_CREATEDRAGIMAGE => create_drag_image(ctx, memory, hwnd, wparam as usize, lparam),
-        // LVM_SCROLL(dx, dy), pixels: a report view goes down by the rows
-        // they come to and a list view across by the columns (a part of
-        // one counts as one: 40 pixels are 3 rows of 16, 100 are 2
-        // columns of 96 and 1 is one), the icons by the pixels (#898).
+        // LVM_SCROLL(dx, dy), pixels (#898): a report view goes down by
+        // `scroll_rows` and across by the pixels, a list view across by
+        // `scroll_columns` and not at all, FALSE, when dy is not 0; the
+        // icons by the pixels. TRUE otherwise.
         0x1014 => {
             let (dx, dy) = (wparam as i32, lparam as i32);
-            let whole = |pixels: i32, unit: i32| (pixels.abs() + unit.max(1) - 1) / unit.max(1) * pixels.signum();
             match view_of(ctx, hwnd) {
                 LVS_REPORT => {
-                    move_list(ctx, hwnd, true, whole(dy, row_height(ctx, hwnd)));
+                    move_list(ctx, hwnd, true, scroll_rows(dy, row_height(ctx, hwnd)));
                     move_list(ctx, hwnd, false, dx);
                 }
                 LVS_LIST => {
+                    if dy != 0 {
+                        return 0;
+                    }
                     let font = ListFont::of(ctx, hwnd);
                     let widest = [icon_widest(ctx, hwnd, LVS_LIST, &font)];
                     let column = IconLayout::of(ctx, hwnd, LVS_LIST, &font, &widest).cell.0;
-                    move_list(ctx, hwnd, false, whole(dx, column));
+                    let v6 = ctx.shared.borrow().uxtheme.themed;
+                    move_list(ctx, hwnd, false, scroll_columns(dx, column, v6));
                 }
                 // (Large and small icons go by their bar's position back,
                 // and on no further than the bar's last position: Windows,
@@ -1074,10 +1077,30 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
             1
         }
         // LVM_GETORIGIN(POINT): how far large and small icons are
-        // scrolled; a report and a list view have none (FALSE).
+        // scrolled; a report and a list view have none in version 5
+        // (FALSE, the point left as it was), and in version 6 how far
+        // their rows and columns are, in pixels (#1275; Windows, lv1066.c
+        // round lv1275, run 50893481373: a report 30 across and 3 rows of
+        // 19 down "origin 1 30,57", a list 1 column of 96 across "origin
+        // 1 96,0").
         0x1029 => {
-            if matches!(view_of(ctx, hwnd), LVS_REPORT | LVS_LIST) || lparam == 0 {
-                return 0;
+            let view = view_of(ctx, hwnd);
+            if matches!(view, LVS_REPORT | LVS_LIST) || lparam == 0 {
+                if lparam == 0 || !ctx.shared.borrow().uxtheme.themed {
+                    return 0;
+                }
+                let (x, y) = if view == LVS_REPORT {
+                    let (left, top) = with_list(ctx, hwnd, |list| (list.left, list.top));
+                    (left, (top as i32).saturating_mul(row_height(ctx, hwnd)))
+                } else {
+                    let font = ListFont::of(ctx, hwnd);
+                    let widest = [icon_widest(ctx, hwnd, LVS_LIST, &font)];
+                    let column = IconLayout::of(ctx, hwnd, LVS_LIST, &font, &widest).cell.0;
+                    (with_list(ctx, hwnd, |list| list.scrolled).saturating_mul(column), 0)
+                };
+                let _ = memory.write_u32(lparam, x as u32);
+                let _ = memory.write_u32(lparam + 4, y as u32);
+                return 1;
             }
             let (across, scrolled, flush) = with_list(ctx, hwnd, |list| (list.scrolled_across, list.scrolled, list.small_flush));
             // (Version 6's small icons: 2 above, where their bounds are 2

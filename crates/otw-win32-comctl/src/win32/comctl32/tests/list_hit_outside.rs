@@ -27,10 +27,8 @@ fn ask(ctx: &ApiContext, program: &mut Program, lv: u32, msg: u32, x: i32, y: i3
 /// 9, 3 items in 300 x 200 or 40 in 150 x 120, the report view's two
 /// columns of 100 (200 with the bars) and "12 KB" in the second; the
 /// list scrolled 60 down (60 across in the list view, and 30 across in
-/// the report view) for the scrolled cases. A report goes down as far
-/// as Windows' did, its item 0's top to `top`: LVM_SCROLL's step there
-/// is not OTW's (#1275).
-fn make(ctx: &ApiContext, program: &mut Program, view: &str, case: &str, top: i32) -> u32 {
+/// the report view) for the scrolled cases.
+fn make(ctx: &ApiContext, program: &mut Program, view: &str, case: &str) -> u32 {
     let view = match view {
         "icon" => LVS_ICON | LVS_AUTOARRANGE,
         "small" => LVS_SMALLICON | LVS_AUTOARRANGE,
@@ -55,7 +53,7 @@ fn make(ctx: &ApiContext, program: &mut Program, view: &str, case: &str, top: i3
     if case.contains("scrolled") {
         let (dx, dy) = match view {
             LVS_LIST => (60, 0),
-            LVS_REPORT => (30, (lv_rect(ctx, program, lv, 0, 0).1 - top) as u32),
+            LVS_REPORT => (30, 60),
             _ => (0, 60),
         };
         listview_proc(ctx, program, lv, 0x1014, dx, dy);
@@ -98,7 +96,7 @@ fn hits_outside_the_client_as_on_windows() {
                 if lv != 0 {
                     ctx.shared.borrow_mut().gui.window_mut(lv).unwrap().visible = false;
                 }
-                lv = make(&ctx, program, view, case, top);
+                lv = make(&ctx, program, view, case);
                 (name, theirs, ours) = (what, (size[0], size[1]), client_size(&ctx, lv));
                 // Item 0's top on Windows and in OTW, in the report
                 // view: the same, version 5's 2 under the header after
@@ -185,7 +183,7 @@ fn subitem_hits_far_above_and_with_images_as_on_windows() {
             if *lv != 0 {
                 ctx.shared.borrow_mut().gui.window_mut(*lv).unwrap().visible = false;
             }
-            *lv = make(ctx, program, "report", "no bars", 0);
+            *lv = make(ctx, program, "report", "no bars");
         };
         let (mut name, mut ends) = ("", (0, 0));
         for line in oracle.lines() {

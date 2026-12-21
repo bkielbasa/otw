@@ -510,6 +510,28 @@ pub(super) fn scroll_list(ctx: &ApiContext, hwnd: u32, vertical: bool, code: u32
     move_list(ctx, hwnd, vertical, target.clamp(min, last) - pos);
 }
 
+/// LVM_SCROLL's rows in a report view: `pixels` in rows of `row`,
+/// rounded to the nearest, a half away from 0, in both versions (#1275;
+/// Windows, lv1066.c round lv1275, run 50893481373: rows of 19 go 0 for
+/// 9 and 1 for 10, rows of 36 1 for 18, rows of 16 3 for 40 and -1 for
+/// -8; 60 is 3 rows of 19 and 4 of 16).
+pub(super) fn scroll_rows(pixels: i32, row: i32) -> i32 {
+    let row = row.max(1);
+    (pixels.unsigned_abs().saturating_add(row as u32 / 2) / row as u32).min(i32::MAX as u32) as i32 * pixels.signum()
+}
+
+/// LVM_SCROLL's columns in a list view: `pixels` in columns of `column`,
+/// a part of one a whole one; version 5 goes back 2 pixels further
+/// (#1275; Windows, lv1066.c rounds lv1275 and lv1275b, runs 50893481373
+/// and 50894406558: columns of 96 go 1 for 1 to 96 and 2 for 97; back,
+/// version 6 1 for -1 to -96, version 5 1 for -1 to -94 and 2 for -95,
+/// from any column).
+pub(super) fn scroll_columns(pixels: i32, column: i32, v6: bool) -> i32 {
+    let column = column.max(1) as u32;
+    let far = pixels.unsigned_abs().saturating_add(if pixels < 0 && !v6 { 2 } else { 0 });
+    (far.div_ceil(column).min(i32::MAX as u32)) as i32 * pixels.signum()
+}
+
 /// Move the list by `by` of its bar's units, down or across; its bars
 /// follow when they are next brought up to date, which also keeps the
 /// list inside its items.

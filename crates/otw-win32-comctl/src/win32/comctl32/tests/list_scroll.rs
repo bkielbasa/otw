@@ -366,8 +366,11 @@ fn a_list_views_columns_scroll_under_its_windows_own_bar() {
     assert_eq!(pos(), 2);
     listview_proc(&ctx, &mut program, list, 0x1014, 1, 0);
     assert_eq!(pos(), 3);
+    // (Back a column's pixels is 2 columns in version 5, which goes 2
+    // pixels further back: lv1066.c round lv1275, run 50893481373,
+    // "from -96,0" 5 to 3 in columns of 96, #1275.)
     listview_proc(&ctx, &mut program, list, 0x1014, -cell.0 as u32, 0);
-    assert_eq!(pos(), 2);
+    assert_eq!(pos(), 1);
     listview_proc(&ctx, &mut program, list, 0x0114, 6, 0);
     // The wheel: a column a notch.
     wheel(&ctx, &mut program, list, -1);
