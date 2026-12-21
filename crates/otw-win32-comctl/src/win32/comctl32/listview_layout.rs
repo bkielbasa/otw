@@ -590,14 +590,47 @@ fn set_spacing(kept: Option<i32>) -> Option<i32> {
 /// to -1 (Windows, lvicon927.c, run 50481418143: "65535 x 65535" after
 /// -1 x -1, "60 x 65535" after 60 x -1).
 pub(super) fn icon_spacing_answer(ctx: &ApiContext, hwnd: u32, view: u32, cell: (i32, i32)) -> u32 {
-    let kept = with_list(ctx, hwnd, |list| list.icon_spacing);
-    let way = |kept: Option<i32>, cell: i32| if view == LVS_ICON && kept == Some(-1) { 0xFFFF } else { cell as u32 & 0xFFFF };
+    // (With images to take the spacing from, -1 answers theirs: "75 x
+    // 75" after -1 with images of 32, lv1084, #1084.)
+    let (kept, spaced_by) = with_list(ctx, hwnd, |list| (list.icon_spacing, list.spaced_by));
+    let way = |kept: Option<i32>, cell: i32| if view == LVS_ICON && kept == Some(-1) && spaced_by.is_none() { 0xFFFF } else { cell as u32 & 0xFFFF };
     way(kept.0, cell.0) | way(kept.1, cell.1) << 16
 }
 
+/// Take the large icons' spacing from the images again (#1084; Windows
+/// Server 2022 and 2025, `scripts/windows-oracle/lv1066.c` rounds lv1084
+/// and lv1084b, runs 50804595342 and 50804930302). LVM_GETITEMSPACING's
+/// large spacing is a number the list keeps, the images and 43, 43 x 43
+/// as made, and a line of either icon view's bars is half of it.
+/// Version 5 takes it from the large images when LVM_SETIMAGELIST gives
+/// some, in any view, and keeps it when they are taken away or the view
+/// changes ("L32: small large 75 x 75 ... line 37", "L0: icon large 59
+/// x 59"). Version 6 takes it from the large images given only in the
+/// large icon view ("L32: small large 43 x 43 ... line 21"), and again
+/// at each change of view from the images of the view it comes to, 43
+/// with none (`entering`): the large ones in the large icon view, the
+/// small ones in the others ("Vicon: icon large 75 x 75", "Vsmall: small
+/// large 43 x 43", and "Vlist: list large 75 x 75" with small images of
+/// 32). So a version 6 small icon list with images of 16 scrolls a line
+/// of 21 where version 5's scrolls 29. Fonts, themes, small images and
+/// LVM_ARRANGE change nothing. LVM_SETICONSPACING's -1 after a spacing
+/// was set takes the images' again ("LVM_SETICONSPACING -1: ... large 75
+/// x 75" in both versions with both lists of 32; not measured: which
+/// list version 6 then looks at outside the large icon view, taken here
+/// as the view's, as at a change of view).
+pub(super) fn measure_icon_spacing(ctx: &ApiContext, hwnd: u32, entering: bool) {
+    let v6 = ctx.shared.borrow().uxtheme.themed;
+    let view = view_of(ctx, hwnd);
+    let images = with_list(ctx, hwnd, |list| list.images[if v6 && view != LVS_ICON { 1 } else { 0 }]);
+    let size = list_image(ctx, images, -1).0;
+    if size.is_some() || entering {
+        with_list(ctx, hwnd, |list| list.spaced_by = size);
+    }
+}
+
 /// The cell size of an icon view: a large icon's spacing
-/// (LVM_SETICONSPACING's, else its image list's images and
-/// `ICON_SPACING`); a list view's column (LVM_SETCOLUMNWIDTH's or the
+/// (LVM_SETICONSPACING's, else the images it was last taken from,
+/// `measure_icon_spacing`, and `ICON_SPACING`); a list view's column (LVM_SETCOLUMNWIDTH's or the
 /// measured `column`, else its image, the widest label and 12,
 /// `LIST_COLUMN` and the image at least); a small icon's the same
 /// column, else `LIST_COLUMN` and the image (#976: Windows' small icons
@@ -770,9 +803,9 @@ impl IconLayout {
     /// (bounds 96 0 192 16 for the second of 30). Large and small icons
     /// are each at a place of their own (`place_icons`).
     pub(super) fn of(ctx: &ApiContext, hwnd: u32, view: u32, font: &ListFont, widths: &[i32]) -> Self {
-        let (lists, scrolled, scrolled_across, spacing, column, places) = with_list(ctx, hwnd, |list| {
+        let (lists, scrolled, scrolled_across, spacing, column, places, spaced_by) = with_list(ctx, hwnd, |list| {
             let places = if matches!(view, LVS_ICON | LVS_SMALLICON) { list.items.kept.iter().map(|item| item.place).collect() } else { Vec::new() };
-            (list.images, list.scrolled, list.scrolled_across, list.icon_spacing, list.list_column.or(list.measured_column), places)
+            (list.images, list.scrolled, list.scrolled_across, list.icon_spacing, list.list_column.or(list.measured_column), places, list.spaced_by)
         });
         let list = lists[if view == LVS_ICON { 0 } else { 1 }];
         let (image, _) = list_image(ctx, list, -1);
@@ -786,7 +819,9 @@ impl IconLayout {
             None => font.row_height(if view == LVS_ICON { None } else { image }),
         };
         let v6 = v6.map(|(explorer, (bounds, _))| (explorer, bounds));
-        let cell = icon_cell_size(view, image, widths.iter().copied().max().unwrap_or(0), row, spacing, column);
+        // (Large icons are as far apart as the images their spacing was
+        // last taken from say, #1084.)
+        let cell = icon_cell_size(view, if view == LVS_ICON { spaced_by } else { image }, widths.iter().copied().max().unwrap_or(0), row, spacing, column);
         let top = header_height(ctx, hwnd);
         let (width, height) = client_size(ctx, hwnd);
         let style = list_style(ctx, hwnd);
@@ -1017,8 +1052,12 @@ pub(super) fn note_view(ctx: &ApiContext, hwnd: u32) {
     if was == view {
         return;
     }
-    // (Version 6's small icons' rows are measured again, #1087.)
+    // (Version 6's small icons' rows are measured again, #1087, and
+    // its large icons' spacing, #1084.)
     measure_small_rows(ctx, hwnd);
+    if ctx.shared.borrow().uxtheme.themed {
+        measure_icon_spacing(ctx, hwnd, true);
+    }
     if was == LVS_ICON {
         let font = ListFont::of(ctx, hwnd);
         let widest = icon_widths(ctx, hwnd, &font).into_iter().max().unwrap_or(0);

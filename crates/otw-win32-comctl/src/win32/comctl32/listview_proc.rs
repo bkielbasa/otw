@@ -424,6 +424,7 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
         // (Windows: 43 x 43 and 96 x 16 with no image lists),
         // MAKELONG(cx, cy).
         0x1033 => {
+            note_view(ctx, hwnd);
             let font = ListFont::of(ctx, hwnd);
             let view = if wparam != 0 { LVS_SMALLICON } else { LVS_ICON };
             let cell = IconLayout::of(ctx, hwnd, view, &font, &[icon_widest(ctx, hwnd, view, &font)]).cell;
@@ -443,13 +444,24 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
             let was = icon_spacing_answer(ctx, hwnd, LVS_ICON, IconLayout::of(ctx, hwnd, LVS_ICON, &font, &[]).cell);
             settle_icons(ctx, hwnd);
             let (cx, cy) = (lparam as u16 as i16 as i32, (lparam >> 16) as u16 as i16 as i32);
-            with_list(ctx, hwnd, |list| {
+            let again = with_list(ctx, hwnd, |list| {
+                let mut again = false;
                 for (kept, asked) in [(&mut list.icon_spacing.0, cx), (&mut list.icon_spacing.1, cy)] {
-                    if asked == -1 || asked > 0 {
+                    // (-1 with no spacing set changes nothing: Windows'
+                    // "R: small large 43 x 43" and, with the large
+                    // images taken away, "R: small large 91 x 91".)
+                    let set = kept.is_some_and(|was| was > 0);
+                    if asked > 0 || (asked == -1 && set) {
+                        again |= asked == -1;
                         *kept = Some(asked);
                     }
                 }
+                again
             });
+            // (-1 after a spacing was set: the images' again, #1084.)
+            if again {
+                measure_icon_spacing(ctx, hwnd, false);
+            }
             invalidate_control(ctx, hwnd);
             was
         }
@@ -660,7 +672,10 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
         // LVM_SETIMAGELIST(which, list): the old one. LVM_GETIMAGELIST.
         // Small images of another height than the last, or another state
         // list, measure version 6's small icons' rows again (#1087).
+        // Large images given set the large icons' spacing: always in
+        // version 5, in version 6 only in the large icon view (#1084).
         0x1003 => {
+            note_view(ctx, hwnd);
             let old = with_list(ctx, hwnd, |list| list.images.get_mut(wparam as usize).map(|slot| core::mem::replace(slot, lparam)));
             let height = list_image(ctx, lparam, -1).0.map_or(0, |i| i.1);
             let measure = match wparam {
@@ -670,6 +685,9 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
             };
             if measure {
                 measure_small_rows(ctx, hwnd);
+            }
+            if wparam == 0 && (view_of(ctx, hwnd) == LVS_ICON || !ctx.shared.borrow().uxtheme.themed) {
+                measure_icon_spacing(ctx, hwnd, false);
             }
             invalidate_control(ctx, hwnd);
             old.unwrap_or(0)

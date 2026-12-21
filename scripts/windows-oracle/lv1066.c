@@ -14,7 +14,10 @@
  * WM_SETFONT of several fonts, SetWindowTheme, image lists and style
  * changes on the same list; `lv1066v6.exe lv1087b`: which messages
  * measure the rows again after the theme changed; `lv1087c`: what undoes
- * a state list, check boxes and another view.
+ * a state list, check boxes and another view. `lv1066v6.exe lv1084` and
+ * `lv1066.exe lv1084` (#1084): a line of an icon view's bars by view,
+ * font, theme, images and icon spacing, and what changes it afterwards;
+ * `lv1084b`: when the large icons' spacing follows the large images.
  *
  *   cl /nologo /W3 lv1066.c user32.lib gdi32.lib comctl32.lib uxtheme.lib
  *   cl /nologo /W3 /DLV_V6 /Felv1066v6.exe lv1066.c user32.lib gdi32.lib comctl32.lib uxtheme.lib
@@ -28,6 +31,7 @@
 #include <uxtheme.h>
 #include <vssym32.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #ifdef LV_V6
@@ -621,6 +625,250 @@ static void lv1087b(void) {
     ImageList_Destroy(big);
 }
 
+/* lv1084 (#1084): what a line of an icon view's bars is. A list of 30
+ * items too low (top aligned, the vertical bar) or too narrow
+ * (LVS_ALIGNLEFT, the horizontal bar) for them, in both icon views, by
+ * font, theme, small and large images and LVM_SETICONSPACING; one line a
+ * case: the font's tmHeight, LVM_GETITEMSPACING of large and small
+ * icons, the bar, and its position after a line on, another, a line
+ * back, a page on, to the start, one wheel notch, to the start. Then
+ * what changes the line on a list already made. */
+static int pos1084(HWND lv, int bar) {
+    SCROLLINFO si = {sizeof si, SIF_ALL};
+    GetScrollInfo(lv, bar, &si);
+    return si.nPos;
+}
+
+static void fill1084(HWND lv, int count) {
+    for (int i = 0; i < count; i++) {
+        WCHAR text[16];
+        wsprintfW(text, L"Item %d", i);
+        LVITEMW it;
+        memset(&it, 0, sizeof it);
+        it.mask = LVIF_TEXT | LVIF_IMAGE;
+        it.iItem = i;
+        it.iImage = i % 3;
+        it.pszText = text;
+        SendMessageW(lv, LVM_INSERTITEMW, 0, (LPARAM)&it);
+    }
+}
+
+static void line1084(const char *what, HWND lv, int across) {
+    int bar = across ? SB_HORZ : SB_VERT;
+    UINT msg = across ? WM_HSCROLL : WM_VSCROLL;
+    spin(10);
+    HDC dc = GetDC(lv);
+    HFONT used = (HFONT)SendMessageW(lv, WM_GETFONT, 0, 0);
+    HGDIOBJ old = SelectObject(dc, used ? used : GetStockObject(SYSTEM_FONT));
+    TEXTMETRICW tm;
+    GetTextMetricsW(dc, &tm);
+    SelectObject(dc, old);
+    ReleaseDC(lv, dc);
+    DWORD large = (DWORD)SendMessageW(lv, LVM_GETITEMSPACING, FALSE, 0);
+    DWORD small = (DWORD)SendMessageW(lv, LVM_GETITEMSPACING, TRUE, 0);
+    RECT cr;
+    GetClientRect(lv, &cr);
+    SendMessageW(lv, msg, SB_TOP, 0);
+    SCROLLINFO si = {sizeof si, SIF_ALL};
+    GetScrollInfo(lv, bar, &si);
+    printf("  %s: tm %ld large %u x %u small %u x %u client %ld x %ld %s %d..%d page %u pos %d:", what, tm.tmHeight, LOWORD(large), HIWORD(large), LOWORD(small), HIWORD(small), cr.right, cr.bottom, across ? "SB_HORZ" : "SB_VERT", si.nMin, si.nMax, si.nPage, si.nPos);
+    SendMessageW(lv, msg, SB_LINEDOWN, 0);
+    printf(" line %d", pos1084(lv, bar));
+    SendMessageW(lv, msg, SB_LINEDOWN, 0);
+    printf(" line %d", pos1084(lv, bar));
+    SendMessageW(lv, msg, SB_LINEUP, 0);
+    printf(" back %d", pos1084(lv, bar));
+    SendMessageW(lv, msg, SB_PAGEDOWN, 0);
+    printf(" page %d", pos1084(lv, bar));
+    SendMessageW(lv, msg, SB_TOP, 0);
+    printf(" top %d", pos1084(lv, bar));
+    if (!across) {
+        POINT p = {20, 20};
+        ClientToScreen(lv, &p);
+        SendMessageW(lv, WM_MOUSEWHEEL, MAKEWPARAM(0, -WHEEL_DELTA), MAKELPARAM(p.x, p.y));
+        printf(" wheel %d", pos1084(lv, bar));
+        SendMessageW(lv, msg, SB_TOP, 0);
+    }
+    printf("\n");
+}
+
+static HWND make1084(DWORD view, int across, int w, int h, HFONT font, int explorer, HIMAGELIST small, HIMAGELIST normal, int cx, int cy) {
+    HWND lv = CreateWindowExW(WS_EX_CLIENTEDGE, WC_LISTVIEWW, L"", WS_CHILD | WS_VISIBLE | LVS_SHAREIMAGELISTS | LVS_AUTOARRANGE | view | (across ? LVS_ALIGNLEFT : 0), 10, 10, w, h, top, 0, GetModuleHandleW(0), 0);
+    if (explorer)
+        SetWindowTheme(lv, L"Explorer", 0);
+    if (font)
+        SendMessageW(lv, WM_SETFONT, (WPARAM)font, TRUE);
+    if (small)
+        SendMessageW(lv, LVM_SETIMAGELIST, LVSIL_SMALL, (LPARAM)small);
+    if (normal)
+        SendMessageW(lv, LVM_SETIMAGELIST, LVSIL_NORMAL, (LPARAM)normal);
+    if (cx)
+        SendMessageW(lv, LVM_SETICONSPACING, 0, MAKELPARAM(cx, cy));
+    fill1084(lv, 30);
+    return lv;
+}
+
+static void lv1084(void) {
+    static const struct {
+        const WCHAR *face;
+        int height;
+    } fonts[] = {{0, 0}, {L"Segoe UI", -12}, {L"Tahoma", -11}, {L"Arial", -20}};
+    static const int pairs[][2] = {{0, 0}, {16, 0}, {0, 16}, {16, 16}, {16, 32}, {32, 32}, {16, 48}, {48, 16}, {24, 24}};
+    static const int spacings[][2] = {{0, 0}, {60, 40}, {100, 90}};
+    HIMAGELIST by_size[49];
+    memset(by_size, 0, sizeof by_size);
+    by_size[16] = images(16);
+    by_size[24] = images(24);
+    by_size[32] = images(32);
+    by_size[48] = images(48);
+    printf("lv1084 lines\n");
+    for (int v = 0; v < 2; v++)
+        for (int f = 0; f < 4; f++) {
+            HFONT font = fonts[f].face ? CreateFontW(fonts[f].height, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, 0, 0, fonts[f].face) : 0;
+            for (int e = 0; e < 2; e++)
+                for (int p = 0; p < (int)(sizeof pairs / sizeof pairs[0]); p++)
+                    for (int sp = 0; sp < 3; sp++) {
+                        if (sp && (f != 1 || (p != 0 && p != 3)))
+                            continue;
+                        for (int across = 0; across < 2; across++) {
+                            char what[160];
+                            sprintf(what, "%s%s, %ls %d%s, small %d large %d, spacing %d x %d", v ? "LVS_ICON" : "LVS_SMALLICON", across ? " LVS_ALIGNLEFT" : "", fonts[f].face ? fonts[f].face : L"default", fonts[f].height, e ? ", Explorer" : "", pairs[p][0], pairs[p][1], spacings[sp][0], spacings[sp][1]);
+                            HWND lv = make1084(v ? LVS_ICON : LVS_SMALLICON, across, across ? 300 : 150, across ? 90 : 120, font, e, by_size[pairs[p][0]], by_size[pairs[p][1]], spacings[sp][0], spacings[sp][1]);
+                            line1084(what, lv, across);
+                            DestroyWindow(lv);
+                        }
+                    }
+            if (font)
+                DeleteObject(font);
+        }
+
+    /* The client's size. */
+    printf("lv1084 sizes\n");
+    static const int heights[] = {60, 90, 200, 400};
+    for (int v = 0; v < 2; v++)
+        for (int i = 0; i < 4; i++) {
+            char what[160];
+            sprintf(what, "%s, Segoe UI -12, small 16 large 16, 150 x %d", v ? "LVS_ICON" : "LVS_SMALLICON", heights[i]);
+            HWND lv = make1084(v ? LVS_ICON : LVS_SMALLICON, 0, 150, heights[i], segoe, 0, by_size[16], by_size[16], 0, 0);
+            line1084(what, lv, 0);
+            DestroyWindow(lv);
+        }
+
+    /* A list already made: what changes its line. */
+    printf("lv1084 changes\n");
+    HFONT arial = CreateFontW(-20, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, 0, 0, L"Arial");
+    for (int v = 0; v < 2; v++) {
+        printf(" %s\n", v ? "LVS_ICON" : "LVS_SMALLICON");
+        HWND lv = make1084(v ? LVS_ICON : LVS_SMALLICON, 0, 150, 120, segoe, 0, 0, 0, 0, 0);
+        line1084("as made, Segoe UI -12, no images", lv, 0);
+        SendMessageW(lv, LVM_SETIMAGELIST, LVSIL_SMALL, (LPARAM)by_size[16]);
+        line1084("small images 16", lv, 0);
+        SendMessageW(lv, LVM_SETIMAGELIST, LVSIL_NORMAL, (LPARAM)by_size[32]);
+        line1084("large images 32", lv, 0);
+        SendMessageW(lv, LVM_SETIMAGELIST, LVSIL_SMALL, (LPARAM)by_size[32]);
+        line1084("small images 32", lv, 0);
+        SendMessageW(lv, WM_SETFONT, (WPARAM)arial, TRUE);
+        line1084("WM_SETFONT Arial -20", lv, 0);
+        SendMessageW(lv, LVM_SETICONSPACING, 0, MAKELPARAM(100, 90));
+        line1084("LVM_SETICONSPACING 100 x 90", lv, 0);
+        SendMessageW(lv, LVM_SETICONSPACING, 0, (LPARAM)-1);
+        line1084("LVM_SETICONSPACING -1", lv, 0);
+        SetWindowTheme(lv, L"Explorer", 0);
+        line1084("SetWindowTheme Explorer", lv, 0);
+        SendMessageW(lv, WM_SETFONT, (WPARAM)segoe, TRUE);
+        line1084("WM_SETFONT Segoe UI -12", lv, 0);
+        SetWindowLongW(lv, GWL_STYLE, (GetWindowLongW(lv, GWL_STYLE) & ~LVS_TYPEMASK) | (v ? LVS_SMALLICON : LVS_ICON));
+        line1084("the other icon view", lv, 0);
+        SendMessageW(lv, LVM_SETIMAGELIST, LVSIL_NORMAL, 0);
+        line1084("large images none", lv, 0);
+        SendMessageW(lv, LVM_SETIMAGELIST, LVSIL_SMALL, 0);
+        line1084("small images none", lv, 0);
+        DestroyWindow(lv);
+    }
+    DeleteObject(arial);
+}
+
+/* lv1084b: when the large icons' spacing (and with it the line) is
+ * taken from the large images: lists made in each view, then image
+ * lists set, changed and taken away and the view changed (by the style
+ * or, `setview`, by LVM_SETVIEW), one line a step. */
+static void step1084(HWND lv, const char *step, HIMAGELIST *by_size, int setview) {
+    static const DWORD styles[] = {LVS_ICON, LVS_SMALLICON, LVS_LIST, LVS_REPORT};
+    static const DWORD views[] = {LV_VIEW_ICON, LV_VIEW_SMALLICON, LV_VIEW_LIST, LV_VIEW_DETAILS};
+    static const char *const names[] = {"icon", "small", "list", "report"};
+    int n = atoi(step + 1);
+    switch (step[0]) {
+    case 'L':
+        SendMessageW(lv, LVM_SETIMAGELIST, LVSIL_NORMAL, (LPARAM)by_size[n]);
+        break;
+    case 'S':
+        SendMessageW(lv, LVM_SETIMAGELIST, LVSIL_SMALL, (LPARAM)by_size[n]);
+        break;
+    case 'F':
+        SendMessageW(lv, WM_SETFONT, (WPARAM)segoe, TRUE);
+        break;
+    case 'R':
+        SendMessageW(lv, LVM_SETICONSPACING, 0, (LPARAM)-1);
+        break;
+    case 'A':
+        SendMessageW(lv, LVM_ARRANGE, LVA_DEFAULT, 0);
+        break;
+    case 'V':
+        for (int i = 0; i < 4; i++)
+            if (!strcmp(step + 1, names[i])) {
+                if (setview)
+                    SendMessageW(lv, LVM_SETVIEW, views[i], 0);
+                else
+                    SetWindowLongW(lv, GWL_STYLE, (GetWindowLongW(lv, GWL_STYLE) & ~LVS_TYPEMASK) | styles[i]);
+            }
+        break;
+    }
+    spin(10);
+    DWORD large = (DWORD)SendMessageW(lv, LVM_GETITEMSPACING, FALSE, 0);
+    DWORD view = GetWindowLongW(lv, GWL_STYLE) & LVS_TYPEMASK;
+    printf("  %s: %s large %u x %u", step, names[view == LVS_ICON ? 0 : view == LVS_SMALLICON ? 1 : view == LVS_LIST ? 2 : 3], LOWORD(large), HIWORD(large));
+    if (view == LVS_ICON || view == LVS_SMALLICON) {
+        SCROLLINFO si = {sizeof si, SIF_ALL};
+        SendMessageW(lv, WM_VSCROLL, SB_TOP, 0);
+        SendMessageW(lv, WM_VSCROLL, SB_LINEDOWN, 0);
+        GetScrollInfo(lv, SB_VERT, &si);
+        printf(" SB_VERT 0..%d line %d", si.nMax, si.nPos);
+        SendMessageW(lv, WM_VSCROLL, SB_TOP, 0);
+    }
+    printf("\n");
+}
+
+static void lv1084b(void) {
+    static const char *const runs[] = {
+        "Vsmall L32 Vicon Vsmall L16 Vicon L0 Vsmall Vicon",
+        "Vicon L32 L0 L16 L48 Vsmall L16 Vicon Vsmall L0 Vicon",
+        "Vlist L32 Vicon Vlist L16 Vsmall Vicon",
+        "Vreport L32 Vsmall Vicon Vreport L16 Vicon",
+        "Vsmall L32 R L16 Vicon Vsmall L48 R L0 R",
+        "Vicon L32 Vsmall L16 F A S16 Vicon",
+        "Vsmall L32 F A S16 S32 Vlist Vsmall Vreport Vicon",
+    };
+    HIMAGELIST by_size[49];
+    memset(by_size, 0, sizeof by_size);
+    by_size[16] = images(16);
+    by_size[32] = images(32);
+    by_size[48] = images(48);
+    for (int setview = 0; setview < 2; setview++)
+        for (int r = 0; r < (int)(sizeof runs / sizeof runs[0]); r++) {
+            char run[128];
+            strcpy(run, runs[r]);
+            printf("lv1084b %s: %s\n", setview ? "LVM_SETVIEW" : "style", run);
+            char *step = strtok(run, " ");
+            static const DWORD styles[] = {LVS_ICON, LVS_SMALLICON, LVS_LIST, LVS_REPORT};
+            DWORD style = styles[step[1] == 'i' ? 0 : step[1] == 's' ? 1 : step[1] == 'l' ? 2 : 3];
+            HWND lv = CreateWindowExW(WS_EX_CLIENTEDGE, WC_LISTVIEWW, L"", WS_CHILD | WS_VISIBLE | LVS_SHAREIMAGELISTS | LVS_AUTOARRANGE | style, 10, 10, 150, 120, top, 0, GetModuleHandleW(0), 0);
+            fill1084(lv, 30);
+            for (; step; step = strtok(0, " "))
+                step1084(lv, step, by_size, setview);
+            DestroyWindow(lv);
+        }
+}
+
 int main(int argc, char **argv) {
     setvbuf(stdout, 0, _IONBF, 0);
     CreateThread(0, 0, watchdog, 0, 0, 0);
@@ -647,6 +895,18 @@ int main(int argc, char **argv) {
     spin(100);
     if (argc > 1 && !strcmp(argv[1], "lv1087")) {
         lv1087();
+        DestroyWindow(top);
+        printf("done\n");
+        return 0;
+    }
+    if (argc > 1 && !strcmp(argv[1], "lv1084")) {
+        lv1084();
+        DestroyWindow(top);
+        printf("done\n");
+        return 0;
+    }
+    if (argc > 1 && !strcmp(argv[1], "lv1084b")) {
+        lv1084b();
         DestroyWindow(top);
         printf("done\n");
         return 0;

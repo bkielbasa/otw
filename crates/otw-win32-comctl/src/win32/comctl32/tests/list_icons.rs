@@ -393,7 +393,8 @@ fn a_winforms_small_icon_list_lays_its_items_out_as_windows_does() {
 /// theme without images in the list's own font has the rows measured
 /// before the theme (#1087, `small_icon_rows_now`: rows of 19 and
 /// bounds 18 high, where WM_SETFONT of the same Segoe UI 9 makes 20
-/// and 19). Left out: SB_LINEDOWN's 21 pixels.
+/// and 19). A line down is 21 pixels, half the large icons' spacing of
+/// 43 that version 6 keeps in this view (#1084).
 #[test]
 fn version_6s_small_icons_sit_2_down_in_rows_of_the_text_and_4_as_on_windows() {
     const ORACLE: &str = include_str!("../../testdata/lv1066v6-windows.txt");
@@ -538,8 +539,11 @@ fn version_6s_small_icons_sit_2_down_in_rows_of_the_text_and_4_as_on_windows() {
             assert_eq!((made[1], ensured[3]), (last(rows.0) + 3, last(rows.0) - 66), "{name}: Windows' by the rule");
             assert_eq!(list_bar(&ctx, lv, 1), (0, last(rows.1) + 3, 0, 66), "{name}: SB_VERT");
             assert_eq!(lv_origin(&ctx, &mut program, lv), (0, -2), "{name}: LVM_GETORIGIN as made");
+            assert!(lines[next + 1].contains("pos 21 origin 0,19") && lines[next + 2].contains("pos 51 origin 0,49"), "{name}");
+            listview_proc(&ctx, &mut program, lv, 0x0115, 1, 0);
+            assert_eq!((list_bar(&ctx, lv, 1).2, lv_origin(&ctx, &mut program, lv)), (21, (0, 19)), "{name}: SB_LINEDOWN");
             listview_proc(&ctx, &mut program, lv, 0x1014, 0, 30);
-            assert_eq!((list_bar(&ctx, lv, 1).2, lv_origin(&ctx, &mut program, lv)), (30, (0, 28)), "{name}: LVM_SCROLL 0,30");
+            assert_eq!((list_bar(&ctx, lv, 1).2, lv_origin(&ctx, &mut program, lv)), (51, (0, 49)), "{name}: LVM_SCROLL 0,30");
             listview_proc(&ctx, &mut program, lv, 0x1013, 7, 0);
             let pos = last(rows.1) - 66;
             assert_eq!((list_bar(&ctx, lv, 1).2, lv_origin(&ctx, &mut program, lv)), (pos, (0, pos - 2)), "{name}: LVM_ENSUREVISIBLE 7");

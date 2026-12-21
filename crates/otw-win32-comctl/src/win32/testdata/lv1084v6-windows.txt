@@ -1,0 +1,497 @@
+lv1066: comctl32 version 6
+lv1084 lines
+  LVS_SMALLICON, default 0, small 0 large 0, spacing 0 x 0: tm 15 large 43 x 43 small 96 x 19 client 129 x 116 SB_VERT 0..575 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  LVS_SMALLICON LVS_ALIGNLEFT, default 0, small 0 large 0, spacing 0 x 0: tm 15 large 43 x 43 small 96 x 19 client 296 x 69 SB_HORZ 0..912 page 296 pos 0: line 21 line 42 back 21 page 317 top 0
+  LVS_SMALLICON, default 0, small 16 large 0, spacing 0 x 0: tm 15 large 43 x 43 small 112 x 19 client 129 x 116 SB_VERT 0..575 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  LVS_SMALLICON LVS_ALIGNLEFT, default 0, small 16 large 0, spacing 0 x 0: tm 15 large 43 x 43 small 112 x 19 client 296 x 69 SB_HORZ 0..1070 page 296 pos 0: line 21 line 42 back 21 page 317 top 0
+  LVS_SMALLICON, default 0, small 0 large 16, spacing 0 x 0: tm 15 large 43 x 43 small 96 x 19 client 129 x 116 SB_VERT 0..575 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  LVS_SMALLICON LVS_ALIGNLEFT, default 0, small 0 large 16, spacing 0 x 0: tm 15 large 43 x 43 small 96 x 19 client 296 x 69 SB_HORZ 0..912 page 296 pos 0: line 21 line 42 back 21 page 317 top 0
+  LVS_SMALLICON, default 0, small 16 large 16, spacing 0 x 0: tm 15 large 43 x 43 small 112 x 19 client 129 x 116 SB_VERT 0..575 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  LVS_SMALLICON LVS_ALIGNLEFT, default 0, small 16 large 16, spacing 0 x 0: tm 15 large 43 x 43 small 112 x 19 client 296 x 69 SB_HORZ 0..1070 page 296 pos 0: line 21 line 42 back 21 page 317 top 0
+  LVS_SMALLICON, default 0, small 16 large 32, spacing 0 x 0: tm 15 large 43 x 43 small 112 x 19 client 129 x 116 SB_VERT 0..575 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  LVS_SMALLICON LVS_ALIGNLEFT, default 0, small 16 large 32, spacing 0 x 0: tm 15 large 43 x 43 small 112 x 19 client 296 x 69 SB_HORZ 0..1070 page 296 pos 0: line 21 line 42 back 21 page 317 top 0
+  LVS_SMALLICON, default 0, small 32 large 32, spacing 0 x 0: tm 15 large 43 x 43 small 128 x 33 client 129 x 116 SB_VERT 0..995 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  LVS_SMALLICON LVS_ALIGNLEFT, default 0, small 32 large 32, spacing 0 x 0: tm 15 large 43 x 43 small 128 x 33 client 279 x 69 SB_HORZ 0..1870 page 279 pos 0: line 21 line 42 back 21 page 300 top 0
+  LVS_SMALLICON, default 0, small 16 large 48, spacing 0 x 0: tm 15 large 43 x 43 small 112 x 19 client 129 x 116 SB_VERT 0..575 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  LVS_SMALLICON LVS_ALIGNLEFT, default 0, small 16 large 48, spacing 0 x 0: tm 15 large 43 x 43 small 112 x 19 client 296 x 69 SB_HORZ 0..1070 page 296 pos 0: line 21 line 42 back 21 page 317 top 0
+  LVS_SMALLICON, default 0, small 48 large 16, spacing 0 x 0: tm 15 large 43 x 43 small 144 x 49 client 129 x 116 SB_VERT 0..1475 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  LVS_SMALLICON LVS_ALIGNLEFT, default 0, small 48 large 16, spacing 0 x 0: tm 15 large 43 x 43 small 144 x 49 client 296 x 69 SB_HORZ 0..4270 page 296 pos 0: line 21 line 42 back 21 page 317 top 0
+  LVS_SMALLICON, default 0, small 24 large 24, spacing 0 x 0: tm 15 large 43 x 43 small 120 x 25 client 129 x 116 SB_VERT 0..755 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  LVS_SMALLICON LVS_ALIGNLEFT, default 0, small 24 large 24, spacing 0 x 0: tm 15 large 43 x 43 small 120 x 25 client 296 x 69 SB_HORZ 0..1750 page 296 pos 0: line 21 line 42 back 21 page 317 top 0
+  LVS_SMALLICON, default 0, Explorer, small 0 large 0, spacing 0 x 0: tm 15 large 43 x 43 small 96 x 19 client 129 x 116 SB_VERT 0..574 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  LVS_SMALLICON LVS_ALIGNLEFT, default 0, Explorer, small 0 large 0, spacing 0 x 0: tm 15 large 43 x 43 small 96 x 19 client 296 x 69 SB_HORZ 0..914 page 296 pos 0: line 21 line 42 back 21 page 317 top 0
+  LVS_SMALLICON, default 0, Explorer, small 16 large 0, spacing 0 x 0: tm 15 large 43 x 43 small 112 x 20 client 129 x 116 SB_VERT 0..604 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  LVS_SMALLICON LVS_ALIGNLEFT, default 0, Explorer, small 16 large 0, spacing 0 x 0: tm 15 large 43 x 43 small 112 x 20 client 296 x 69 SB_HORZ 0..1074 page 296 pos 0: line 21 line 42 back 21 page 317 top 0
+  LVS_SMALLICON, default 0, Explorer, small 0 large 16, spacing 0 x 0: tm 15 large 43 x 43 small 96 x 19 client 129 x 116 SB_VERT 0..574 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  LVS_SMALLICON LVS_ALIGNLEFT, default 0, Explorer, small 0 large 16, spacing 0 x 0: tm 15 large 43 x 43 small 96 x 19 client 296 x 69 SB_HORZ 0..914 page 296 pos 0: line 21 line 42 back 21 page 317 top 0
+  LVS_SMALLICON, default 0, Explorer, small 16 large 16, spacing 0 x 0: tm 15 large 43 x 43 small 112 x 20 client 129 x 116 SB_VERT 0..604 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  LVS_SMALLICON LVS_ALIGNLEFT, default 0, Explorer, small 16 large 16, spacing 0 x 0: tm 15 large 43 x 43 small 112 x 20 client 296 x 69 SB_HORZ 0..1074 page 296 pos 0: line 21 line 42 back 21 page 317 top 0
+  LVS_SMALLICON, default 0, Explorer, small 16 large 32, spacing 0 x 0: tm 15 large 43 x 43 small 112 x 20 client 129 x 116 SB_VERT 0..604 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  LVS_SMALLICON LVS_ALIGNLEFT, default 0, Explorer, small 16 large 32, spacing 0 x 0: tm 15 large 43 x 43 small 112 x 20 client 296 x 69 SB_HORZ 0..1074 page 296 pos 0: line 21 line 42 back 21 page 317 top 0
+  LVS_SMALLICON, default 0, Explorer, small 32 large 32, spacing 0 x 0: tm 15 large 43 x 43 small 128 x 33 client 129 x 116 SB_VERT 0..994 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  LVS_SMALLICON LVS_ALIGNLEFT, default 0, Explorer, small 32 large 32, spacing 0 x 0: tm 15 large 43 x 43 small 128 x 33 client 279 x 69 SB_HORZ 0..1874 page 279 pos 0: line 21 line 42 back 21 page 300 top 0
+  LVS_SMALLICON, default 0, Explorer, small 16 large 48, spacing 0 x 0: tm 15 large 43 x 43 small 112 x 20 client 129 x 116 SB_VERT 0..604 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  LVS_SMALLICON LVS_ALIGNLEFT, default 0, Explorer, small 16 large 48, spacing 0 x 0: tm 15 large 43 x 43 small 112 x 20 client 296 x 69 SB_HORZ 0..1074 page 296 pos 0: line 21 line 42 back 21 page 317 top 0
+  LVS_SMALLICON, default 0, Explorer, small 48 large 16, spacing 0 x 0: tm 15 large 43 x 43 small 144 x 49 client 129 x 116 SB_VERT 0..1474 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  LVS_SMALLICON LVS_ALIGNLEFT, default 0, Explorer, small 48 large 16, spacing 0 x 0: tm 15 large 43 x 43 small 144 x 49 client 296 x 69 SB_HORZ 0..4274 page 296 pos 0: line 21 line 42 back 21 page 317 top 0
+  LVS_SMALLICON, default 0, Explorer, small 24 large 24, spacing 0 x 0: tm 15 large 43 x 43 small 120 x 25 client 129 x 116 SB_VERT 0..754 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  LVS_SMALLICON LVS_ALIGNLEFT, default 0, Explorer, small 24 large 24, spacing 0 x 0: tm 15 large 43 x 43 small 120 x 25 client 296 x 69 SB_HORZ 0..1754 page 296 pos 0: line 21 line 42 back 21 page 317 top 0
+  LVS_SMALLICON, Segoe UI -12, small 0 large 0, spacing 0 x 0: tm 15 large 43 x 43 small 96 x 19 client 129 x 116 SB_VERT 0..575 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  LVS_SMALLICON LVS_ALIGNLEFT, Segoe UI -12, small 0 large 0, spacing 0 x 0: tm 15 large 43 x 43 small 96 x 19 client 296 x 69 SB_HORZ 0..912 page 296 pos 0: line 21 line 42 back 21 page 317 top 0
+  LVS_SMALLICON, Segoe UI -12, small 0 large 0, spacing 60 x 40: tm 15 large 60 x 40 small 96 x 19 client 129 x 116 SB_VERT 0..575 page 116 pos 0: line 20 line 40 back 20 page 136 top 0 wheel 60
+  LVS_SMALLICON LVS_ALIGNLEFT, Segoe UI -12, small 0 large 0, spacing 60 x 40: tm 15 large 60 x 40 small 96 x 19 client 296 x 69 SB_HORZ 0..912 page 296 pos 0: line 30 line 60 back 30 page 326 top 0
+  LVS_SMALLICON, Segoe UI -12, small 0 large 0, spacing 100 x 90: tm 15 large 100 x 90 small 96 x 19 client 129 x 116 SB_VERT 0..575 page 116 pos 0: line 45 line 90 back 45 page 161 top 0 wheel 45
+  LVS_SMALLICON LVS_ALIGNLEFT, Segoe UI -12, small 0 large 0, spacing 100 x 90: tm 15 large 100 x 90 small 96 x 19 client 296 x 69 SB_HORZ 0..912 page 296 pos 0: line 50 line 100 back 50 page 346 top 0
+  LVS_SMALLICON, Segoe UI -12, small 16 large 0, spacing 0 x 0: tm 15 large 43 x 43 small 112 x 19 client 129 x 116 SB_VERT 0..575 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  LVS_SMALLICON LVS_ALIGNLEFT, Segoe UI -12, small 16 large 0, spacing 0 x 0: tm 15 large 43 x 43 small 112 x 19 client 296 x 69 SB_HORZ 0..1070 page 296 pos 0: line 21 line 42 back 21 page 317 top 0
+  LVS_SMALLICON, Segoe UI -12, small 0 large 16, spacing 0 x 0: tm 15 large 43 x 43 small 96 x 19 client 129 x 116 SB_VERT 0..575 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  LVS_SMALLICON LVS_ALIGNLEFT, Segoe UI -12, small 0 large 16, spacing 0 x 0: tm 15 large 43 x 43 small 96 x 19 client 296 x 69 SB_HORZ 0..912 page 296 pos 0: line 21 line 42 back 21 page 317 top 0
+  LVS_SMALLICON, Segoe UI -12, small 16 large 16, spacing 0 x 0: tm 15 large 43 x 43 small 112 x 19 client 129 x 116 SB_VERT 0..575 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  LVS_SMALLICON LVS_ALIGNLEFT, Segoe UI -12, small 16 large 16, spacing 0 x 0: tm 15 large 43 x 43 small 112 x 19 client 296 x 69 SB_HORZ 0..1070 page 296 pos 0: line 21 line 42 back 21 page 317 top 0
+  LVS_SMALLICON, Segoe UI -12, small 16 large 16, spacing 60 x 40: tm 15 large 60 x 40 small 112 x 19 client 129 x 116 SB_VERT 0..575 page 116 pos 0: line 20 line 40 back 20 page 136 top 0 wheel 60
+  LVS_SMALLICON LVS_ALIGNLEFT, Segoe UI -12, small 16 large 16, spacing 60 x 40: tm 15 large 60 x 40 small 112 x 19 client 296 x 69 SB_HORZ 0..1070 page 296 pos 0: line 30 line 60 back 30 page 326 top 0
+  LVS_SMALLICON, Segoe UI -12, small 16 large 16, spacing 100 x 90: tm 15 large 100 x 90 small 112 x 19 client 129 x 116 SB_VERT 0..575 page 116 pos 0: line 45 line 90 back 45 page 161 top 0 wheel 45
+  LVS_SMALLICON LVS_ALIGNLEFT, Segoe UI -12, small 16 large 16, spacing 100 x 90: tm 15 large 100 x 90 small 112 x 19 client 296 x 69 SB_HORZ 0..1070 page 296 pos 0: line 50 line 100 back 50 page 346 top 0
+  LVS_SMALLICON, Segoe UI -12, small 16 large 32, spacing 0 x 0: tm 15 large 43 x 43 small 112 x 19 client 129 x 116 SB_VERT 0..575 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  LVS_SMALLICON LVS_ALIGNLEFT, Segoe UI -12, small 16 large 32, spacing 0 x 0: tm 15 large 43 x 43 small 112 x 19 client 296 x 69 SB_HORZ 0..1070 page 296 pos 0: line 21 line 42 back 21 page 317 top 0
+  LVS_SMALLICON, Segoe UI -12, small 32 large 32, spacing 0 x 0: tm 15 large 43 x 43 small 128 x 33 client 129 x 116 SB_VERT 0..995 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  LVS_SMALLICON LVS_ALIGNLEFT, Segoe UI -12, small 32 large 32, spacing 0 x 0: tm 15 large 43 x 43 small 128 x 33 client 279 x 69 SB_HORZ 0..1870 page 279 pos 0: line 21 line 42 back 21 page 300 top 0
+  LVS_SMALLICON, Segoe UI -12, small 16 large 48, spacing 0 x 0: tm 15 large 43 x 43 small 112 x 19 client 129 x 116 SB_VERT 0..575 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  LVS_SMALLICON LVS_ALIGNLEFT, Segoe UI -12, small 16 large 48, spacing 0 x 0: tm 15 large 43 x 43 small 112 x 19 client 296 x 69 SB_HORZ 0..1070 page 296 pos 0: line 21 line 42 back 21 page 317 top 0
+  LVS_SMALLICON, Segoe UI -12, small 48 large 16, spacing 0 x 0: tm 15 large 43 x 43 small 144 x 49 client 129 x 116 SB_VERT 0..1475 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  LVS_SMALLICON LVS_ALIGNLEFT, Segoe UI -12, small 48 large 16, spacing 0 x 0: tm 15 large 43 x 43 small 144 x 49 client 296 x 69 SB_HORZ 0..4270 page 296 pos 0: line 21 line 42 back 21 page 317 top 0
+  LVS_SMALLICON, Segoe UI -12, small 24 large 24, spacing 0 x 0: tm 15 large 43 x 43 small 120 x 25 client 129 x 116 SB_VERT 0..755 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  LVS_SMALLICON LVS_ALIGNLEFT, Segoe UI -12, small 24 large 24, spacing 0 x 0: tm 15 large 43 x 43 small 120 x 25 client 296 x 69 SB_HORZ 0..1750 page 296 pos 0: line 21 line 42 back 21 page 317 top 0
+  LVS_SMALLICON, Segoe UI -12, Explorer, small 0 large 0, spacing 0 x 0: tm 15 large 43 x 43 small 96 x 20 client 129 x 116 SB_VERT 0..604 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  LVS_SMALLICON LVS_ALIGNLEFT, Segoe UI -12, Explorer, small 0 large 0, spacing 0 x 0: tm 15 large 43 x 43 small 96 x 20 client 296 x 69 SB_HORZ 0..914 page 296 pos 0: line 21 line 42 back 21 page 317 top 0
+  LVS_SMALLICON, Segoe UI -12, Explorer, small 0 large 0, spacing 60 x 40: tm 15 large 60 x 40 small 96 x 20 client 129 x 116 SB_VERT 0..604 page 116 pos 0: line 20 line 40 back 20 page 136 top 0 wheel 60
+  LVS_SMALLICON LVS_ALIGNLEFT, Segoe UI -12, Explorer, small 0 large 0, spacing 60 x 40: tm 15 large 60 x 40 small 96 x 20 client 296 x 69 SB_HORZ 0..914 page 296 pos 0: line 30 line 60 back 30 page 326 top 0
+  LVS_SMALLICON, Segoe UI -12, Explorer, small 0 large 0, spacing 100 x 90: tm 15 large 100 x 90 small 96 x 20 client 129 x 116 SB_VERT 0..604 page 116 pos 0: line 45 line 90 back 45 page 161 top 0 wheel 45
+  LVS_SMALLICON LVS_ALIGNLEFT, Segoe UI -12, Explorer, small 0 large 0, spacing 100 x 90: tm 15 large 100 x 90 small 96 x 20 client 296 x 69 SB_HORZ 0..914 page 296 pos 0: line 50 line 100 back 50 page 346 top 0
+  LVS_SMALLICON, Segoe UI -12, Explorer, small 16 large 0, spacing 0 x 0: tm 15 large 43 x 43 small 112 x 20 client 129 x 116 SB_VERT 0..604 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  LVS_SMALLICON LVS_ALIGNLEFT, Segoe UI -12, Explorer, small 16 large 0, spacing 0 x 0: tm 15 large 43 x 43 small 112 x 20 client 296 x 69 SB_HORZ 0..1074 page 296 pos 0: line 21 line 42 back 21 page 317 top 0
+  LVS_SMALLICON, Segoe UI -12, Explorer, small 0 large 16, spacing 0 x 0: tm 15 large 43 x 43 small 96 x 20 client 129 x 116 SB_VERT 0..604 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  LVS_SMALLICON LVS_ALIGNLEFT, Segoe UI -12, Explorer, small 0 large 16, spacing 0 x 0: tm 15 large 43 x 43 small 96 x 20 client 296 x 69 SB_HORZ 0..914 page 296 pos 0: line 21 line 42 back 21 page 317 top 0
+  LVS_SMALLICON, Segoe UI -12, Explorer, small 16 large 16, spacing 0 x 0: tm 15 large 43 x 43 small 112 x 20 client 129 x 116 SB_VERT 0..604 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  LVS_SMALLICON LVS_ALIGNLEFT, Segoe UI -12, Explorer, small 16 large 16, spacing 0 x 0: tm 15 large 43 x 43 small 112 x 20 client 296 x 69 SB_HORZ 0..1074 page 296 pos 0: line 21 line 42 back 21 page 317 top 0
+  LVS_SMALLICON, Segoe UI -12, Explorer, small 16 large 16, spacing 60 x 40: tm 15 large 60 x 40 small 112 x 20 client 129 x 116 SB_VERT 0..604 page 116 pos 0: line 20 line 40 back 20 page 136 top 0 wheel 60
+  LVS_SMALLICON LVS_ALIGNLEFT, Segoe UI -12, Explorer, small 16 large 16, spacing 60 x 40: tm 15 large 60 x 40 small 112 x 20 client 296 x 69 SB_HORZ 0..1074 page 296 pos 0: line 30 line 60 back 30 page 326 top 0
+  LVS_SMALLICON, Segoe UI -12, Explorer, small 16 large 16, spacing 100 x 90: tm 15 large 100 x 90 small 112 x 20 client 129 x 116 SB_VERT 0..604 page 116 pos 0: line 45 line 90 back 45 page 161 top 0 wheel 45
+  LVS_SMALLICON LVS_ALIGNLEFT, Segoe UI -12, Explorer, small 16 large 16, spacing 100 x 90: tm 15 large 100 x 90 small 112 x 20 client 296 x 69 SB_HORZ 0..1074 page 296 pos 0: line 50 line 100 back 50 page 346 top 0
+  LVS_SMALLICON, Segoe UI -12, Explorer, small 16 large 32, spacing 0 x 0: tm 15 large 43 x 43 small 112 x 20 client 129 x 116 SB_VERT 0..604 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  LVS_SMALLICON LVS_ALIGNLEFT, Segoe UI -12, Explorer, small 16 large 32, spacing 0 x 0: tm 15 large 43 x 43 small 112 x 20 client 296 x 69 SB_HORZ 0..1074 page 296 pos 0: line 21 line 42 back 21 page 317 top 0
+  LVS_SMALLICON, Segoe UI -12, Explorer, small 32 large 32, spacing 0 x 0: tm 15 large 43 x 43 small 128 x 33 client 129 x 116 SB_VERT 0..994 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  LVS_SMALLICON LVS_ALIGNLEFT, Segoe UI -12, Explorer, small 32 large 32, spacing 0 x 0: tm 15 large 43 x 43 small 128 x 33 client 279 x 69 SB_HORZ 0..1874 page 279 pos 0: line 21 line 42 back 21 page 300 top 0
+  LVS_SMALLICON, Segoe UI -12, Explorer, small 16 large 48, spacing 0 x 0: tm 15 large 43 x 43 small 112 x 20 client 129 x 116 SB_VERT 0..604 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  LVS_SMALLICON LVS_ALIGNLEFT, Segoe UI -12, Explorer, small 16 large 48, spacing 0 x 0: tm 15 large 43 x 43 small 112 x 20 client 296 x 69 SB_HORZ 0..1074 page 296 pos 0: line 21 line 42 back 21 page 317 top 0
+  LVS_SMALLICON, Segoe UI -12, Explorer, small 48 large 16, spacing 0 x 0: tm 15 large 43 x 43 small 144 x 49 client 129 x 116 SB_VERT 0..1474 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  LVS_SMALLICON LVS_ALIGNLEFT, Segoe UI -12, Explorer, small 48 large 16, spacing 0 x 0: tm 15 large 43 x 43 small 144 x 49 client 296 x 69 SB_HORZ 0..4274 page 296 pos 0: line 21 line 42 back 21 page 317 top 0
+  LVS_SMALLICON, Segoe UI -12, Explorer, small 24 large 24, spacing 0 x 0: tm 15 large 43 x 43 small 120 x 25 client 129 x 116 SB_VERT 0..754 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  LVS_SMALLICON LVS_ALIGNLEFT, Segoe UI -12, Explorer, small 24 large 24, spacing 0 x 0: tm 15 large 43 x 43 small 120 x 25 client 296 x 69 SB_HORZ 0..1754 page 296 pos 0: line 21 line 42 back 21 page 317 top 0
+  LVS_SMALLICON, Tahoma -11, small 0 large 0, spacing 0 x 0: tm 13 large 43 x 43 small 96 x 17 client 129 x 116 SB_VERT 0..515 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  LVS_SMALLICON LVS_ALIGNLEFT, Tahoma -11, small 0 large 0, spacing 0 x 0: tm 13 large 43 x 43 small 96 x 17 client 279 x 69 SB_HORZ 0..718 page 279 pos 0: line 21 line 42 back 21 page 300 top 0
+  LVS_SMALLICON, Tahoma -11, small 16 large 0, spacing 0 x 0: tm 13 large 43 x 43 small 96 x 17 client 129 x 116 SB_VERT 0..515 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  LVS_SMALLICON LVS_ALIGNLEFT, Tahoma -11, small 16 large 0, spacing 0 x 0: tm 13 large 43 x 43 small 96 x 17 client 279 x 69 SB_HORZ 0..732 page 279 pos 0: line 21 line 42 back 21 page 300 top 0
+  LVS_SMALLICON, Tahoma -11, small 0 large 16, spacing 0 x 0: tm 13 large 43 x 43 small 96 x 17 client 129 x 116 SB_VERT 0..515 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  LVS_SMALLICON LVS_ALIGNLEFT, Tahoma -11, small 0 large 16, spacing 0 x 0: tm 13 large 43 x 43 small 96 x 17 client 279 x 69 SB_HORZ 0..718 page 279 pos 0: line 21 line 42 back 21 page 300 top 0
+  LVS_SMALLICON, Tahoma -11, small 16 large 16, spacing 0 x 0: tm 13 large 43 x 43 small 96 x 17 client 129 x 116 SB_VERT 0..515 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  LVS_SMALLICON LVS_ALIGNLEFT, Tahoma -11, small 16 large 16, spacing 0 x 0: tm 13 large 43 x 43 small 96 x 17 client 279 x 69 SB_HORZ 0..732 page 279 pos 0: line 21 line 42 back 21 page 300 top 0
+  LVS_SMALLICON, Tahoma -11, small 16 large 32, spacing 0 x 0: tm 13 large 43 x 43 small 96 x 17 client 129 x 116 SB_VERT 0..515 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  LVS_SMALLICON LVS_ALIGNLEFT, Tahoma -11, small 16 large 32, spacing 0 x 0: tm 13 large 43 x 43 small 96 x 17 client 279 x 69 SB_HORZ 0..732 page 279 pos 0: line 21 line 42 back 21 page 300 top 0
+  LVS_SMALLICON, Tahoma -11, small 32 large 32, spacing 0 x 0: tm 13 large 43 x 43 small 112 x 33 client 129 x 116 SB_VERT 0..995 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  LVS_SMALLICON LVS_ALIGNLEFT, Tahoma -11, small 32 large 32, spacing 0 x 0: tm 13 large 43 x 43 small 112 x 33 client 279 x 69 SB_HORZ 0..1644 page 279 pos 0: line 21 line 42 back 21 page 300 top 0
+  LVS_SMALLICON, Tahoma -11, small 16 large 48, spacing 0 x 0: tm 13 large 43 x 43 small 96 x 17 client 129 x 116 SB_VERT 0..515 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  LVS_SMALLICON LVS_ALIGNLEFT, Tahoma -11, small 16 large 48, spacing 0 x 0: tm 13 large 43 x 43 small 96 x 17 client 279 x 69 SB_HORZ 0..732 page 279 pos 0: line 21 line 42 back 21 page 300 top 0
+  LVS_SMALLICON, Tahoma -11, small 48 large 16, spacing 0 x 0: tm 13 large 43 x 43 small 128 x 49 client 129 x 116 SB_VERT 0..1475 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  LVS_SMALLICON LVS_ALIGNLEFT, Tahoma -11, small 48 large 16, spacing 0 x 0: tm 13 large 43 x 43 small 128 x 49 client 296 x 69 SB_HORZ 0..3804 page 296 pos 0: line 21 line 42 back 21 page 317 top 0
+  LVS_SMALLICON, Tahoma -11, small 24 large 24, spacing 0 x 0: tm 13 large 43 x 43 small 104 x 25 client 129 x 116 SB_VERT 0..755 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  LVS_SMALLICON LVS_ALIGNLEFT, Tahoma -11, small 24 large 24, spacing 0 x 0: tm 13 large 43 x 43 small 104 x 25 client 296 x 69 SB_HORZ 0..1524 page 296 pos 0: line 21 line 42 back 21 page 317 top 0
+  LVS_SMALLICON, Tahoma -11, Explorer, small 0 large 0, spacing 0 x 0: tm 13 large 43 x 43 small 96 x 18 client 129 x 116 SB_VERT 0..544 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  LVS_SMALLICON LVS_ALIGNLEFT, Tahoma -11, Explorer, small 0 large 0, spacing 0 x 0: tm 13 large 43 x 43 small 96 x 18 client 296 x 69 SB_HORZ 0..912 page 296 pos 0: line 21 line 42 back 21 page 317 top 0
+  LVS_SMALLICON, Tahoma -11, Explorer, small 16 large 0, spacing 0 x 0: tm 13 large 43 x 43 small 96 x 17 client 129 x 116 SB_VERT 0..514 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  LVS_SMALLICON LVS_ALIGNLEFT, Tahoma -11, Explorer, small 16 large 0, spacing 0 x 0: tm 13 large 43 x 43 small 96 x 17 client 279 x 69 SB_HORZ 0..736 page 279 pos 0: line 21 line 42 back 21 page 300 top 0
+  LVS_SMALLICON, Tahoma -11, Explorer, small 0 large 16, spacing 0 x 0: tm 13 large 43 x 43 small 96 x 18 client 129 x 116 SB_VERT 0..544 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  LVS_SMALLICON LVS_ALIGNLEFT, Tahoma -11, Explorer, small 0 large 16, spacing 0 x 0: tm 13 large 43 x 43 small 96 x 18 client 296 x 69 SB_HORZ 0..912 page 296 pos 0: line 21 line 42 back 21 page 317 top 0
+  LVS_SMALLICON, Tahoma -11, Explorer, small 16 large 16, spacing 0 x 0: tm 13 large 43 x 43 small 96 x 17 client 129 x 116 SB_VERT 0..514 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  LVS_SMALLICON LVS_ALIGNLEFT, Tahoma -11, Explorer, small 16 large 16, spacing 0 x 0: tm 13 large 43 x 43 small 96 x 17 client 279 x 69 SB_HORZ 0..736 page 279 pos 0: line 21 line 42 back 21 page 300 top 0
+  LVS_SMALLICON, Tahoma -11, Explorer, small 16 large 32, spacing 0 x 0: tm 13 large 43 x 43 small 96 x 17 client 129 x 116 SB_VERT 0..514 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  LVS_SMALLICON LVS_ALIGNLEFT, Tahoma -11, Explorer, small 16 large 32, spacing 0 x 0: tm 13 large 43 x 43 small 96 x 17 client 279 x 69 SB_HORZ 0..736 page 279 pos 0: line 21 line 42 back 21 page 300 top 0
+  LVS_SMALLICON, Tahoma -11, Explorer, small 32 large 32, spacing 0 x 0: tm 13 large 43 x 43 small 112 x 33 client 129 x 116 SB_VERT 0..994 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  LVS_SMALLICON LVS_ALIGNLEFT, Tahoma -11, Explorer, small 32 large 32, spacing 0 x 0: tm 13 large 43 x 43 small 112 x 33 client 279 x 69 SB_HORZ 0..1648 page 279 pos 0: line 21 line 42 back 21 page 300 top 0
+  LVS_SMALLICON, Tahoma -11, Explorer, small 16 large 48, spacing 0 x 0: tm 13 large 43 x 43 small 96 x 17 client 129 x 116 SB_VERT 0..514 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  LVS_SMALLICON LVS_ALIGNLEFT, Tahoma -11, Explorer, small 16 large 48, spacing 0 x 0: tm 13 large 43 x 43 small 96 x 17 client 279 x 69 SB_HORZ 0..736 page 279 pos 0: line 21 line 42 back 21 page 300 top 0
+  LVS_SMALLICON, Tahoma -11, Explorer, small 48 large 16, spacing 0 x 0: tm 13 large 43 x 43 small 128 x 49 client 129 x 116 SB_VERT 0..1474 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  LVS_SMALLICON LVS_ALIGNLEFT, Tahoma -11, Explorer, small 48 large 16, spacing 0 x 0: tm 13 large 43 x 43 small 128 x 49 client 296 x 69 SB_HORZ 0..3808 page 296 pos 0: line 21 line 42 back 21 page 317 top 0
+  LVS_SMALLICON, Tahoma -11, Explorer, small 24 large 24, spacing 0 x 0: tm 13 large 43 x 43 small 104 x 25 client 129 x 116 SB_VERT 0..754 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  LVS_SMALLICON LVS_ALIGNLEFT, Tahoma -11, Explorer, small 24 large 24, spacing 0 x 0: tm 13 large 43 x 43 small 104 x 25 client 296 x 69 SB_HORZ 0..1528 page 296 pos 0: line 21 line 42 back 21 page 317 top 0
+  LVS_SMALLICON, Arial -20, small 0 large 0, spacing 0 x 0: tm 23 large 43 x 43 small 96 x 27 client 129 x 116 SB_VERT 0..815 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  LVS_SMALLICON LVS_ALIGNLEFT, Arial -20, small 0 large 0, spacing 0 x 0: tm 23 large 43 x 43 small 96 x 27 client 296 x 69 SB_HORZ 0..1420 page 296 pos 0: line 21 line 42 back 21 page 317 top 0
+  LVS_SMALLICON, Arial -20, small 16 large 0, spacing 0 x 0: tm 23 large 43 x 43 small 160 x 27 client 129 x 116 SB_VERT 0..815 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  LVS_SMALLICON LVS_ALIGNLEFT, Arial -20, small 16 large 0, spacing 0 x 0: tm 23 large 43 x 43 small 160 x 27 client 296 x 69 SB_HORZ 0..2330 page 296 pos 0: line 21 line 42 back 21 page 317 top 0
+  LVS_SMALLICON, Arial -20, small 0 large 16, spacing 0 x 0: tm 23 large 43 x 43 small 96 x 27 client 129 x 116 SB_VERT 0..815 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  LVS_SMALLICON LVS_ALIGNLEFT, Arial -20, small 0 large 16, spacing 0 x 0: tm 23 large 43 x 43 small 96 x 27 client 296 x 69 SB_HORZ 0..1420 page 296 pos 0: line 21 line 42 back 21 page 317 top 0
+  LVS_SMALLICON, Arial -20, small 16 large 16, spacing 0 x 0: tm 23 large 43 x 43 small 160 x 27 client 129 x 116 SB_VERT 0..815 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  LVS_SMALLICON LVS_ALIGNLEFT, Arial -20, small 16 large 16, spacing 0 x 0: tm 23 large 43 x 43 small 160 x 27 client 296 x 69 SB_HORZ 0..2330 page 296 pos 0: line 21 line 42 back 21 page 317 top 0
+  LVS_SMALLICON, Arial -20, small 16 large 32, spacing 0 x 0: tm 23 large 43 x 43 small 160 x 27 client 129 x 116 SB_VERT 0..815 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  LVS_SMALLICON LVS_ALIGNLEFT, Arial -20, small 16 large 32, spacing 0 x 0: tm 23 large 43 x 43 small 160 x 27 client 296 x 69 SB_HORZ 0..2330 page 296 pos 0: line 21 line 42 back 21 page 317 top 0
+  LVS_SMALLICON, Arial -20, small 32 large 32, spacing 0 x 0: tm 23 large 43 x 43 small 176 x 33 client 129 x 116 SB_VERT 0..995 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  LVS_SMALLICON LVS_ALIGNLEFT, Arial -20, small 32 large 32, spacing 0 x 0: tm 23 large 43 x 43 small 176 x 33 client 279 x 69 SB_HORZ 0..2570 page 279 pos 0: line 21 line 42 back 21 page 300 top 0
+  LVS_SMALLICON, Arial -20, small 16 large 48, spacing 0 x 0: tm 23 large 43 x 43 small 160 x 27 client 129 x 116 SB_VERT 0..815 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  LVS_SMALLICON LVS_ALIGNLEFT, Arial -20, small 16 large 48, spacing 0 x 0: tm 23 large 43 x 43 small 160 x 27 client 296 x 69 SB_HORZ 0..2330 page 296 pos 0: line 21 line 42 back 21 page 317 top 0
+  LVS_SMALLICON, Arial -20, small 48 large 16, spacing 0 x 0: tm 23 large 43 x 43 small 192 x 49 client 129 x 116 SB_VERT 0..1475 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  LVS_SMALLICON LVS_ALIGNLEFT, Arial -20, small 48 large 16, spacing 0 x 0: tm 23 large 43 x 43 small 192 x 49 client 296 x 69 SB_HORZ 0..5690 page 296 pos 0: line 21 line 42 back 21 page 317 top 0
+  LVS_SMALLICON, Arial -20, small 24 large 24, spacing 0 x 0: tm 23 large 43 x 43 small 168 x 27 client 129 x 116 SB_VERT 0..815 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  LVS_SMALLICON LVS_ALIGNLEFT, Arial -20, small 24 large 24, spacing 0 x 0: tm 23 large 43 x 43 small 168 x 27 client 296 x 69 SB_HORZ 0..2450 page 296 pos 0: line 21 line 42 back 21 page 317 top 0
+  LVS_SMALLICON, Arial -20, Explorer, small 0 large 0, spacing 0 x 0: tm 23 large 43 x 43 small 96 x 28 client 129 x 116 SB_VERT 0..844 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  LVS_SMALLICON LVS_ALIGNLEFT, Arial -20, Explorer, small 0 large 0, spacing 0 x 0: tm 23 large 43 x 43 small 96 x 28 client 296 x 69 SB_HORZ 0..1422 page 296 pos 0: line 21 line 42 back 21 page 317 top 0
+  LVS_SMALLICON, Arial -20, Explorer, small 16 large 0, spacing 0 x 0: tm 23 large 43 x 43 small 160 x 28 client 129 x 116 SB_VERT 0..844 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  LVS_SMALLICON LVS_ALIGNLEFT, Arial -20, Explorer, small 16 large 0, spacing 0 x 0: tm 23 large 43 x 43 small 160 x 28 client 296 x 69 SB_HORZ 0..2334 page 296 pos 0: line 21 line 42 back 21 page 317 top 0
+  LVS_SMALLICON, Arial -20, Explorer, small 0 large 16, spacing 0 x 0: tm 23 large 43 x 43 small 96 x 28 client 129 x 116 SB_VERT 0..844 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  LVS_SMALLICON LVS_ALIGNLEFT, Arial -20, Explorer, small 0 large 16, spacing 0 x 0: tm 23 large 43 x 43 small 96 x 28 client 296 x 69 SB_HORZ 0..1422 page 296 pos 0: line 21 line 42 back 21 page 317 top 0
+  LVS_SMALLICON, Arial -20, Explorer, small 16 large 16, spacing 0 x 0: tm 23 large 43 x 43 small 160 x 28 client 129 x 116 SB_VERT 0..844 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  LVS_SMALLICON LVS_ALIGNLEFT, Arial -20, Explorer, small 16 large 16, spacing 0 x 0: tm 23 large 43 x 43 small 160 x 28 client 296 x 69 SB_HORZ 0..2334 page 296 pos 0: line 21 line 42 back 21 page 317 top 0
+  LVS_SMALLICON, Arial -20, Explorer, small 16 large 32, spacing 0 x 0: tm 23 large 43 x 43 small 160 x 28 client 129 x 116 SB_VERT 0..844 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  LVS_SMALLICON LVS_ALIGNLEFT, Arial -20, Explorer, small 16 large 32, spacing 0 x 0: tm 23 large 43 x 43 small 160 x 28 client 296 x 69 SB_HORZ 0..2334 page 296 pos 0: line 21 line 42 back 21 page 317 top 0
+  LVS_SMALLICON, Arial -20, Explorer, small 32 large 32, spacing 0 x 0: tm 23 large 43 x 43 small 176 x 33 client 129 x 116 SB_VERT 0..994 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  LVS_SMALLICON LVS_ALIGNLEFT, Arial -20, Explorer, small 32 large 32, spacing 0 x 0: tm 23 large 43 x 43 small 176 x 33 client 279 x 69 SB_HORZ 0..2574 page 279 pos 0: line 21 line 42 back 21 page 300 top 0
+  LVS_SMALLICON, Arial -20, Explorer, small 16 large 48, spacing 0 x 0: tm 23 large 43 x 43 small 160 x 28 client 129 x 116 SB_VERT 0..844 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  LVS_SMALLICON LVS_ALIGNLEFT, Arial -20, Explorer, small 16 large 48, spacing 0 x 0: tm 23 large 43 x 43 small 160 x 28 client 296 x 69 SB_HORZ 0..2334 page 296 pos 0: line 21 line 42 back 21 page 317 top 0
+  LVS_SMALLICON, Arial -20, Explorer, small 48 large 16, spacing 0 x 0: tm 23 large 43 x 43 small 192 x 49 client 129 x 116 SB_VERT 0..1474 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  LVS_SMALLICON LVS_ALIGNLEFT, Arial -20, Explorer, small 48 large 16, spacing 0 x 0: tm 23 large 43 x 43 small 192 x 49 client 296 x 69 SB_HORZ 0..5694 page 296 pos 0: line 21 line 42 back 21 page 317 top 0
+  LVS_SMALLICON, Arial -20, Explorer, small 24 large 24, spacing 0 x 0: tm 23 large 43 x 43 small 168 x 28 client 129 x 116 SB_VERT 0..844 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  LVS_SMALLICON LVS_ALIGNLEFT, Arial -20, Explorer, small 24 large 24, spacing 0 x 0: tm 23 large 43 x 43 small 168 x 28 client 296 x 69 SB_HORZ 0..2454 page 296 pos 0: line 21 line 42 back 21 page 317 top 0
+  LVS_ICON, default 0, small 0 large 0, spacing 0 x 0: tm 15 large 43 x 43 small 96 x 16 client 129 x 99 SB_VERT 0..410 page 99 pos 0: line 21 line 42 back 21 page 120 top 0 wheel 63
+  LVS_ICON LVS_ALIGNLEFT, default 0, small 0 large 0, spacing 0 x 0: tm 15 large 43 x 43 small 96 x 16 client 296 x 69 SB_HORZ 0..1290 page 296 pos 0: line 21 line 42 back 21 page 317 top 0
+  LVS_ICON, default 0, small 16 large 0, spacing 0 x 0: tm 15 large 43 x 43 small 96 x 16 client 129 x 99 SB_VERT 0..410 page 99 pos 0: line 21 line 42 back 21 page 120 top 0 wheel 63
+  LVS_ICON LVS_ALIGNLEFT, default 0, small 16 large 0, spacing 0 x 0: tm 15 large 43 x 43 small 96 x 16 client 296 x 69 SB_HORZ 0..1290 page 296 pos 0: line 21 line 42 back 21 page 317 top 0
+  LVS_ICON, default 0, small 0 large 16, spacing 0 x 0: tm 15 large 59 x 59 small 96 x 16 client 129 x 116 SB_VERT 0..865 page 116 pos 0: line 29 line 58 back 29 page 145 top 0 wheel 87
+  LVS_ICON LVS_ALIGNLEFT, default 0, small 0 large 16, spacing 0 x 0: tm 15 large 59 x 59 small 96 x 16 client 296 x 69 SB_HORZ 0..1768 page 296 pos 0: line 29 line 58 back 29 page 325 top 0
+  LVS_ICON, default 0, small 16 large 16, spacing 0 x 0: tm 15 large 59 x 59 small 96 x 16 client 129 x 116 SB_VERT 0..865 page 116 pos 0: line 29 line 58 back 29 page 145 top 0 wheel 87
+  LVS_ICON LVS_ALIGNLEFT, default 0, small 16 large 16, spacing 0 x 0: tm 15 large 59 x 59 small 96 x 16 client 296 x 69 SB_HORZ 0..1768 page 296 pos 0: line 29 line 58 back 29 page 325 top 0
+  LVS_ICON, default 0, small 16 large 32, spacing 0 x 0: tm 15 large 75 x 75 small 96 x 16 client 129 x 116 SB_VERT 0..2230 page 116 pos 0: line 37 line 74 back 37 page 153 top 0 wheel 74
+  LVS_ICON LVS_ALIGNLEFT, default 0, small 16 large 32, spacing 0 x 0: tm 15 large 75 x 75 small 96 x 16 client 296 x 69 SB_HORZ 0..2248 page 296 pos 0: line 37 line 74 back 37 page 333 top 0
+  LVS_ICON, default 0, small 32 large 32, spacing 0 x 0: tm 15 large 75 x 75 small 96 x 16 client 129 x 116 SB_VERT 0..2230 page 116 pos 0: line 37 line 74 back 37 page 153 top 0 wheel 74
+  LVS_ICON LVS_ALIGNLEFT, default 0, small 32 large 32, spacing 0 x 0: tm 15 large 75 x 75 small 96 x 16 client 296 x 69 SB_HORZ 0..2248 page 296 pos 0: line 37 line 74 back 37 page 333 top 0
+  LVS_ICON, default 0, small 16 large 48, spacing 0 x 0: tm 15 large 91 x 91 small 96 x 16 client 129 x 116 SB_VERT 0..2710 page 116 pos 0: line 45 line 90 back 45 page 161 top 0 wheel 45
+  LVS_ICON LVS_ALIGNLEFT, default 0, small 16 large 48, spacing 0 x 0: tm 15 large 91 x 91 small 96 x 16 client 279 x 69 SB_HORZ 0..2728 page 279 pos 0: line 45 line 90 back 45 page 324 top 0
+  LVS_ICON, default 0, small 48 large 16, spacing 0 x 0: tm 15 large 59 x 59 small 96 x 16 client 129 x 116 SB_VERT 0..865 page 116 pos 0: line 29 line 58 back 29 page 145 top 0 wheel 87
+  LVS_ICON LVS_ALIGNLEFT, default 0, small 48 large 16, spacing 0 x 0: tm 15 large 59 x 59 small 96 x 16 client 296 x 69 SB_HORZ 0..1768 page 296 pos 0: line 29 line 58 back 29 page 325 top 0
+  LVS_ICON, default 0, small 24 large 24, spacing 0 x 0: tm 15 large 67 x 67 small 96 x 16 client 129 x 116 SB_VERT 0..1990 page 116 pos 0: line 33 line 66 back 33 page 149 top 0 wheel 66
+  LVS_ICON LVS_ALIGNLEFT, default 0, small 24 large 24, spacing 0 x 0: tm 15 large 67 x 67 small 96 x 16 client 296 x 69 SB_HORZ 0..2008 page 296 pos 0: line 33 line 66 back 33 page 329 top 0
+  LVS_ICON, default 0, Explorer, small 0 large 0, spacing 0 x 0: tm 15 large 43 x 43 small 96 x 16 client 129 x 99 SB_VERT 0..410 page 99 pos 0: line 21 line 42 back 21 page 120 top 0 wheel 63
+  LVS_ICON LVS_ALIGNLEFT, default 0, Explorer, small 0 large 0, spacing 0 x 0: tm 15 large 43 x 43 small 96 x 16 client 296 x 69 SB_HORZ 0..1290 page 296 pos 0: line 21 line 42 back 21 page 317 top 0
+  LVS_ICON, default 0, Explorer, small 16 large 0, spacing 0 x 0: tm 15 large 43 x 43 small 96 x 16 client 129 x 99 SB_VERT 0..410 page 99 pos 0: line 21 line 42 back 21 page 120 top 0 wheel 63
+  LVS_ICON LVS_ALIGNLEFT, default 0, Explorer, small 16 large 0, spacing 0 x 0: tm 15 large 43 x 43 small 96 x 16 client 296 x 69 SB_HORZ 0..1290 page 296 pos 0: line 21 line 42 back 21 page 317 top 0
+  LVS_ICON, default 0, Explorer, small 0 large 16, spacing 0 x 0: tm 15 large 59 x 59 small 96 x 16 client 129 x 116 SB_VERT 0..865 page 116 pos 0: line 29 line 58 back 29 page 145 top 0 wheel 87
+  LVS_ICON LVS_ALIGNLEFT, default 0, Explorer, small 0 large 16, spacing 0 x 0: tm 15 large 59 x 59 small 96 x 16 client 296 x 69 SB_HORZ 0..1768 page 296 pos 0: line 29 line 58 back 29 page 325 top 0
+  LVS_ICON, default 0, Explorer, small 16 large 16, spacing 0 x 0: tm 15 large 59 x 59 small 96 x 16 client 129 x 116 SB_VERT 0..865 page 116 pos 0: line 29 line 58 back 29 page 145 top 0 wheel 87
+  LVS_ICON LVS_ALIGNLEFT, default 0, Explorer, small 16 large 16, spacing 0 x 0: tm 15 large 59 x 59 small 96 x 16 client 296 x 69 SB_HORZ 0..1768 page 296 pos 0: line 29 line 58 back 29 page 325 top 0
+  LVS_ICON, default 0, Explorer, small 16 large 32, spacing 0 x 0: tm 15 large 75 x 75 small 96 x 16 client 129 x 116 SB_VERT 0..2230 page 116 pos 0: line 37 line 74 back 37 page 153 top 0 wheel 74
+  LVS_ICON LVS_ALIGNLEFT, default 0, Explorer, small 16 large 32, spacing 0 x 0: tm 15 large 75 x 75 small 96 x 16 client 296 x 69 SB_HORZ 0..2248 page 296 pos 0: line 37 line 74 back 37 page 333 top 0
+  LVS_ICON, default 0, Explorer, small 32 large 32, spacing 0 x 0: tm 15 large 75 x 75 small 96 x 16 client 129 x 116 SB_VERT 0..2230 page 116 pos 0: line 37 line 74 back 37 page 153 top 0 wheel 74
+  LVS_ICON LVS_ALIGNLEFT, default 0, Explorer, small 32 large 32, spacing 0 x 0: tm 15 large 75 x 75 small 96 x 16 client 296 x 69 SB_HORZ 0..2248 page 296 pos 0: line 37 line 74 back 37 page 333 top 0
+  LVS_ICON, default 0, Explorer, small 16 large 48, spacing 0 x 0: tm 15 large 91 x 91 small 96 x 16 client 129 x 116 SB_VERT 0..2710 page 116 pos 0: line 45 line 90 back 45 page 161 top 0 wheel 45
+  LVS_ICON LVS_ALIGNLEFT, default 0, Explorer, small 16 large 48, spacing 0 x 0: tm 15 large 91 x 91 small 96 x 16 client 279 x 69 SB_HORZ 0..2728 page 279 pos 0: line 45 line 90 back 45 page 324 top 0
+  LVS_ICON, default 0, Explorer, small 48 large 16, spacing 0 x 0: tm 15 large 59 x 59 small 96 x 16 client 129 x 116 SB_VERT 0..865 page 116 pos 0: line 29 line 58 back 29 page 145 top 0 wheel 87
+  LVS_ICON LVS_ALIGNLEFT, default 0, Explorer, small 48 large 16, spacing 0 x 0: tm 15 large 59 x 59 small 96 x 16 client 296 x 69 SB_HORZ 0..1768 page 296 pos 0: line 29 line 58 back 29 page 325 top 0
+  LVS_ICON, default 0, Explorer, small 24 large 24, spacing 0 x 0: tm 15 large 67 x 67 small 96 x 16 client 129 x 116 SB_VERT 0..1990 page 116 pos 0: line 33 line 66 back 33 page 149 top 0 wheel 66
+  LVS_ICON LVS_ALIGNLEFT, default 0, Explorer, small 24 large 24, spacing 0 x 0: tm 15 large 67 x 67 small 96 x 16 client 296 x 69 SB_HORZ 0..2008 page 296 pos 0: line 33 line 66 back 33 page 329 top 0
+  LVS_ICON, Segoe UI -12, small 0 large 0, spacing 0 x 0: tm 15 large 43 x 43 small 96 x 16 client 129 x 99 SB_VERT 0..410 page 99 pos 0: line 21 line 42 back 21 page 120 top 0 wheel 63
+  LVS_ICON LVS_ALIGNLEFT, Segoe UI -12, small 0 large 0, spacing 0 x 0: tm 15 large 43 x 43 small 96 x 16 client 296 x 69 SB_HORZ 0..1290 page 296 pos 0: line 21 line 42 back 21 page 317 top 0
+  LVS_ICON, Segoe UI -12, small 0 large 0, spacing 60 x 40: tm 15 large 60 x 40 small 96 x 16 client 129 x 116 SB_VERT 0..583 page 116 pos 0: line 20 line 40 back 20 page 136 top 0 wheel 60
+  LVS_ICON LVS_ALIGNLEFT, Segoe UI -12, small 0 large 0, spacing 60 x 40: tm 15 large 60 x 40 small 96 x 16 client 296 x 69 SB_HORZ 0..1799 page 296 pos 0: line 30 line 60 back 30 page 326 top 0
+  LVS_ICON, Segoe UI -12, small 0 large 0, spacing 100 x 90: tm 15 large 100 x 90 small 96 x 16 client 129 x 116 SB_VERT 0..2633 page 116 pos 0: line 45 line 90 back 45 page 161 top 0 wheel 45
+  LVS_ICON LVS_ALIGNLEFT, Segoe UI -12, small 0 large 0, spacing 100 x 90: tm 15 large 100 x 90 small 96 x 16 client 296 x 69 SB_HORZ 0..2999 page 296 pos 0: line 50 line 100 back 50 page 346 top 0
+  LVS_ICON, Segoe UI -12, small 16 large 0, spacing 0 x 0: tm 15 large 43 x 43 small 96 x 16 client 129 x 99 SB_VERT 0..410 page 99 pos 0: line 21 line 42 back 21 page 120 top 0 wheel 63
+  LVS_ICON LVS_ALIGNLEFT, Segoe UI -12, small 16 large 0, spacing 0 x 0: tm 15 large 43 x 43 small 96 x 16 client 296 x 69 SB_HORZ 0..1290 page 296 pos 0: line 21 line 42 back 21 page 317 top 0
+  LVS_ICON, Segoe UI -12, small 0 large 16, spacing 0 x 0: tm 15 large 59 x 59 small 96 x 16 client 129 x 116 SB_VERT 0..865 page 116 pos 0: line 29 line 58 back 29 page 145 top 0 wheel 87
+  LVS_ICON LVS_ALIGNLEFT, Segoe UI -12, small 0 large 16, spacing 0 x 0: tm 15 large 59 x 59 small 96 x 16 client 296 x 69 SB_HORZ 0..1768 page 296 pos 0: line 29 line 58 back 29 page 325 top 0
+  LVS_ICON, Segoe UI -12, small 16 large 16, spacing 0 x 0: tm 15 large 59 x 59 small 96 x 16 client 129 x 116 SB_VERT 0..865 page 116 pos 0: line 29 line 58 back 29 page 145 top 0 wheel 87
+  LVS_ICON LVS_ALIGNLEFT, Segoe UI -12, small 16 large 16, spacing 0 x 0: tm 15 large 59 x 59 small 96 x 16 client 296 x 69 SB_HORZ 0..1768 page 296 pos 0: line 29 line 58 back 29 page 325 top 0
+  LVS_ICON, Segoe UI -12, small 16 large 16, spacing 60 x 40: tm 15 large 60 x 40 small 96 x 16 client 129 x 116 SB_VERT 0..599 page 116 pos 0: line 20 line 40 back 20 page 136 top 0 wheel 60
+  LVS_ICON LVS_ALIGNLEFT, Segoe UI -12, small 16 large 16, spacing 60 x 40: tm 15 large 60 x 40 small 96 x 16 client 296 x 69 SB_HORZ 0..1799 page 296 pos 0: line 30 line 60 back 30 page 326 top 0
+  LVS_ICON, Segoe UI -12, small 16 large 16, spacing 100 x 90: tm 15 large 100 x 90 small 96 x 16 client 129 x 116 SB_VERT 0..2649 page 116 pos 0: line 45 line 90 back 45 page 161 top 0 wheel 45
+  LVS_ICON LVS_ALIGNLEFT, Segoe UI -12, small 16 large 16, spacing 100 x 90: tm 15 large 100 x 90 small 96 x 16 client 296 x 69 SB_HORZ 0..2999 page 296 pos 0: line 50 line 100 back 50 page 346 top 0
+  LVS_ICON, Segoe UI -12, small 16 large 32, spacing 0 x 0: tm 15 large 75 x 75 small 96 x 16 client 129 x 116 SB_VERT 0..2230 page 116 pos 0: line 37 line 74 back 37 page 153 top 0 wheel 74
+  LVS_ICON LVS_ALIGNLEFT, Segoe UI -12, small 16 large 32, spacing 0 x 0: tm 15 large 75 x 75 small 96 x 16 client 296 x 69 SB_HORZ 0..2248 page 296 pos 0: line 37 line 74 back 37 page 333 top 0
+  LVS_ICON, Segoe UI -12, small 32 large 32, spacing 0 x 0: tm 15 large 75 x 75 small 96 x 16 client 129 x 116 SB_VERT 0..2230 page 116 pos 0: line 37 line 74 back 37 page 153 top 0 wheel 74
+  LVS_ICON LVS_ALIGNLEFT, Segoe UI -12, small 32 large 32, spacing 0 x 0: tm 15 large 75 x 75 small 96 x 16 client 296 x 69 SB_HORZ 0..2248 page 296 pos 0: line 37 line 74 back 37 page 333 top 0
+  LVS_ICON, Segoe UI -12, small 16 large 48, spacing 0 x 0: tm 15 large 91 x 91 small 96 x 16 client 129 x 116 SB_VERT 0..2710 page 116 pos 0: line 45 line 90 back 45 page 161 top 0 wheel 45
+  LVS_ICON LVS_ALIGNLEFT, Segoe UI -12, small 16 large 48, spacing 0 x 0: tm 15 large 91 x 91 small 96 x 16 client 279 x 69 SB_HORZ 0..2728 page 279 pos 0: line 45 line 90 back 45 page 324 top 0
+  LVS_ICON, Segoe UI -12, small 48 large 16, spacing 0 x 0: tm 15 large 59 x 59 small 96 x 16 client 129 x 116 SB_VERT 0..865 page 116 pos 0: line 29 line 58 back 29 page 145 top 0 wheel 87
+  LVS_ICON LVS_ALIGNLEFT, Segoe UI -12, small 48 large 16, spacing 0 x 0: tm 15 large 59 x 59 small 96 x 16 client 296 x 69 SB_HORZ 0..1768 page 296 pos 0: line 29 line 58 back 29 page 325 top 0
+  LVS_ICON, Segoe UI -12, small 24 large 24, spacing 0 x 0: tm 15 large 67 x 67 small 96 x 16 client 129 x 116 SB_VERT 0..1990 page 116 pos 0: line 33 line 66 back 33 page 149 top 0 wheel 66
+  LVS_ICON LVS_ALIGNLEFT, Segoe UI -12, small 24 large 24, spacing 0 x 0: tm 15 large 67 x 67 small 96 x 16 client 296 x 69 SB_HORZ 0..2008 page 296 pos 0: line 33 line 66 back 33 page 329 top 0
+  LVS_ICON, Segoe UI -12, Explorer, small 0 large 0, spacing 0 x 0: tm 15 large 43 x 43 small 96 x 16 client 129 x 99 SB_VERT 0..410 page 99 pos 0: line 21 line 42 back 21 page 120 top 0 wheel 63
+  LVS_ICON LVS_ALIGNLEFT, Segoe UI -12, Explorer, small 0 large 0, spacing 0 x 0: tm 15 large 43 x 43 small 96 x 16 client 296 x 69 SB_HORZ 0..1290 page 296 pos 0: line 21 line 42 back 21 page 317 top 0
+  LVS_ICON, Segoe UI -12, Explorer, small 0 large 0, spacing 60 x 40: tm 15 large 60 x 40 small 96 x 16 client 129 x 116 SB_VERT 0..583 page 116 pos 0: line 20 line 40 back 20 page 136 top 0 wheel 60
+  LVS_ICON LVS_ALIGNLEFT, Segoe UI -12, Explorer, small 0 large 0, spacing 60 x 40: tm 15 large 60 x 40 small 96 x 16 client 296 x 69 SB_HORZ 0..1799 page 296 pos 0: line 30 line 60 back 30 page 326 top 0
+  LVS_ICON, Segoe UI -12, Explorer, small 0 large 0, spacing 100 x 90: tm 15 large 100 x 90 small 96 x 16 client 129 x 116 SB_VERT 0..2633 page 116 pos 0: line 45 line 90 back 45 page 161 top 0 wheel 45
+  LVS_ICON LVS_ALIGNLEFT, Segoe UI -12, Explorer, small 0 large 0, spacing 100 x 90: tm 15 large 100 x 90 small 96 x 16 client 296 x 69 SB_HORZ 0..2999 page 296 pos 0: line 50 line 100 back 50 page 346 top 0
+  LVS_ICON, Segoe UI -12, Explorer, small 16 large 0, spacing 0 x 0: tm 15 large 43 x 43 small 96 x 16 client 129 x 99 SB_VERT 0..410 page 99 pos 0: line 21 line 42 back 21 page 120 top 0 wheel 63
+  LVS_ICON LVS_ALIGNLEFT, Segoe UI -12, Explorer, small 16 large 0, spacing 0 x 0: tm 15 large 43 x 43 small 96 x 16 client 296 x 69 SB_HORZ 0..1290 page 296 pos 0: line 21 line 42 back 21 page 317 top 0
+  LVS_ICON, Segoe UI -12, Explorer, small 0 large 16, spacing 0 x 0: tm 15 large 59 x 59 small 96 x 16 client 129 x 116 SB_VERT 0..865 page 116 pos 0: line 29 line 58 back 29 page 145 top 0 wheel 87
+  LVS_ICON LVS_ALIGNLEFT, Segoe UI -12, Explorer, small 0 large 16, spacing 0 x 0: tm 15 large 59 x 59 small 96 x 16 client 296 x 69 SB_HORZ 0..1768 page 296 pos 0: line 29 line 58 back 29 page 325 top 0
+  LVS_ICON, Segoe UI -12, Explorer, small 16 large 16, spacing 0 x 0: tm 15 large 59 x 59 small 96 x 16 client 129 x 116 SB_VERT 0..865 page 116 pos 0: line 29 line 58 back 29 page 145 top 0 wheel 87
+  LVS_ICON LVS_ALIGNLEFT, Segoe UI -12, Explorer, small 16 large 16, spacing 0 x 0: tm 15 large 59 x 59 small 96 x 16 client 296 x 69 SB_HORZ 0..1768 page 296 pos 0: line 29 line 58 back 29 page 325 top 0
+  LVS_ICON, Segoe UI -12, Explorer, small 16 large 16, spacing 60 x 40: tm 15 large 60 x 40 small 96 x 16 client 129 x 116 SB_VERT 0..599 page 116 pos 0: line 20 line 40 back 20 page 136 top 0 wheel 60
+  LVS_ICON LVS_ALIGNLEFT, Segoe UI -12, Explorer, small 16 large 16, spacing 60 x 40: tm 15 large 60 x 40 small 96 x 16 client 296 x 69 SB_HORZ 0..1799 page 296 pos 0: line 30 line 60 back 30 page 326 top 0
+  LVS_ICON, Segoe UI -12, Explorer, small 16 large 16, spacing 100 x 90: tm 15 large 100 x 90 small 96 x 16 client 129 x 116 SB_VERT 0..2649 page 116 pos 0: line 45 line 90 back 45 page 161 top 0 wheel 45
+  LVS_ICON LVS_ALIGNLEFT, Segoe UI -12, Explorer, small 16 large 16, spacing 100 x 90: tm 15 large 100 x 90 small 96 x 16 client 296 x 69 SB_HORZ 0..2999 page 296 pos 0: line 50 line 100 back 50 page 346 top 0
+  LVS_ICON, Segoe UI -12, Explorer, small 16 large 32, spacing 0 x 0: tm 15 large 75 x 75 small 96 x 16 client 129 x 116 SB_VERT 0..2230 page 116 pos 0: line 37 line 74 back 37 page 153 top 0 wheel 74
+  LVS_ICON LVS_ALIGNLEFT, Segoe UI -12, Explorer, small 16 large 32, spacing 0 x 0: tm 15 large 75 x 75 small 96 x 16 client 296 x 69 SB_HORZ 0..2248 page 296 pos 0: line 37 line 74 back 37 page 333 top 0
+  LVS_ICON, Segoe UI -12, Explorer, small 32 large 32, spacing 0 x 0: tm 15 large 75 x 75 small 96 x 16 client 129 x 116 SB_VERT 0..2230 page 116 pos 0: line 37 line 74 back 37 page 153 top 0 wheel 74
+  LVS_ICON LVS_ALIGNLEFT, Segoe UI -12, Explorer, small 32 large 32, spacing 0 x 0: tm 15 large 75 x 75 small 96 x 16 client 296 x 69 SB_HORZ 0..2248 page 296 pos 0: line 37 line 74 back 37 page 333 top 0
+  LVS_ICON, Segoe UI -12, Explorer, small 16 large 48, spacing 0 x 0: tm 15 large 91 x 91 small 96 x 16 client 129 x 116 SB_VERT 0..2710 page 116 pos 0: line 45 line 90 back 45 page 161 top 0 wheel 45
+  LVS_ICON LVS_ALIGNLEFT, Segoe UI -12, Explorer, small 16 large 48, spacing 0 x 0: tm 15 large 91 x 91 small 96 x 16 client 279 x 69 SB_HORZ 0..2728 page 279 pos 0: line 45 line 90 back 45 page 324 top 0
+  LVS_ICON, Segoe UI -12, Explorer, small 48 large 16, spacing 0 x 0: tm 15 large 59 x 59 small 96 x 16 client 129 x 116 SB_VERT 0..865 page 116 pos 0: line 29 line 58 back 29 page 145 top 0 wheel 87
+  LVS_ICON LVS_ALIGNLEFT, Segoe UI -12, Explorer, small 48 large 16, spacing 0 x 0: tm 15 large 59 x 59 small 96 x 16 client 296 x 69 SB_HORZ 0..1768 page 296 pos 0: line 29 line 58 back 29 page 325 top 0
+  LVS_ICON, Segoe UI -12, Explorer, small 24 large 24, spacing 0 x 0: tm 15 large 67 x 67 small 96 x 16 client 129 x 116 SB_VERT 0..1990 page 116 pos 0: line 33 line 66 back 33 page 149 top 0 wheel 66
+  LVS_ICON LVS_ALIGNLEFT, Segoe UI -12, Explorer, small 24 large 24, spacing 0 x 0: tm 15 large 67 x 67 small 96 x 16 client 296 x 69 SB_HORZ 0..2008 page 296 pos 0: line 33 line 66 back 33 page 329 top 0
+  LVS_ICON, Tahoma -11, small 0 large 0, spacing 0 x 0: tm 13 large 43 x 43 small 96 x 14 client 129 x 99 SB_VERT 0..408 page 99 pos 0: line 21 line 42 back 21 page 120 top 0 wheel 63
+  LVS_ICON LVS_ALIGNLEFT, Tahoma -11, small 0 large 0, spacing 0 x 0: tm 13 large 43 x 43 small 96 x 14 client 296 x 69 SB_HORZ 0..1289 page 296 pos 0: line 21 line 42 back 21 page 317 top 0
+  LVS_ICON, Tahoma -11, small 16 large 0, spacing 0 x 0: tm 13 large 43 x 43 small 96 x 14 client 129 x 99 SB_VERT 0..408 page 99 pos 0: line 21 line 42 back 21 page 120 top 0 wheel 63
+  LVS_ICON LVS_ALIGNLEFT, Tahoma -11, small 16 large 0, spacing 0 x 0: tm 13 large 43 x 43 small 96 x 14 client 296 x 69 SB_HORZ 0..1289 page 296 pos 0: line 21 line 42 back 21 page 317 top 0
+  LVS_ICON, Tahoma -11, small 0 large 16, spacing 0 x 0: tm 13 large 59 x 59 small 96 x 14 client 129 x 116 SB_VERT 0..863 page 116 pos 0: line 29 line 58 back 29 page 145 top 0 wheel 87
+  LVS_ICON LVS_ALIGNLEFT, Tahoma -11, small 0 large 16, spacing 0 x 0: tm 13 large 59 x 59 small 96 x 14 client 296 x 69 SB_HORZ 0..1768 page 296 pos 0: line 29 line 58 back 29 page 325 top 0
+  LVS_ICON, Tahoma -11, small 16 large 16, spacing 0 x 0: tm 13 large 59 x 59 small 96 x 14 client 129 x 116 SB_VERT 0..863 page 116 pos 0: line 29 line 58 back 29 page 145 top 0 wheel 87
+  LVS_ICON LVS_ALIGNLEFT, Tahoma -11, small 16 large 16, spacing 0 x 0: tm 13 large 59 x 59 small 96 x 14 client 296 x 69 SB_HORZ 0..1768 page 296 pos 0: line 29 line 58 back 29 page 325 top 0
+  LVS_ICON, Tahoma -11, small 16 large 32, spacing 0 x 0: tm 13 large 75 x 75 small 96 x 14 client 129 x 116 SB_VERT 0..2228 page 116 pos 0: line 37 line 74 back 37 page 153 top 0 wheel 74
+  LVS_ICON LVS_ALIGNLEFT, Tahoma -11, small 16 large 32, spacing 0 x 0: tm 13 large 75 x 75 small 96 x 14 client 296 x 69 SB_HORZ 0..2248 page 296 pos 0: line 37 line 74 back 37 page 333 top 0
+  LVS_ICON, Tahoma -11, small 32 large 32, spacing 0 x 0: tm 13 large 75 x 75 small 96 x 14 client 129 x 116 SB_VERT 0..2228 page 116 pos 0: line 37 line 74 back 37 page 153 top 0 wheel 74
+  LVS_ICON LVS_ALIGNLEFT, Tahoma -11, small 32 large 32, spacing 0 x 0: tm 13 large 75 x 75 small 96 x 14 client 296 x 69 SB_HORZ 0..2248 page 296 pos 0: line 37 line 74 back 37 page 333 top 0
+  LVS_ICON, Tahoma -11, small 16 large 48, spacing 0 x 0: tm 13 large 91 x 91 small 96 x 14 client 129 x 116 SB_VERT 0..2708 page 116 pos 0: line 45 line 90 back 45 page 161 top 0 wheel 45
+  LVS_ICON LVS_ALIGNLEFT, Tahoma -11, small 16 large 48, spacing 0 x 0: tm 13 large 91 x 91 small 96 x 14 client 279 x 69 SB_HORZ 0..2728 page 279 pos 0: line 45 line 90 back 45 page 324 top 0
+  LVS_ICON, Tahoma -11, small 48 large 16, spacing 0 x 0: tm 13 large 59 x 59 small 96 x 14 client 129 x 116 SB_VERT 0..863 page 116 pos 0: line 29 line 58 back 29 page 145 top 0 wheel 87
+  LVS_ICON LVS_ALIGNLEFT, Tahoma -11, small 48 large 16, spacing 0 x 0: tm 13 large 59 x 59 small 96 x 14 client 296 x 69 SB_HORZ 0..1768 page 296 pos 0: line 29 line 58 back 29 page 325 top 0
+  LVS_ICON, Tahoma -11, small 24 large 24, spacing 0 x 0: tm 13 large 67 x 67 small 96 x 14 client 129 x 116 SB_VERT 0..1988 page 116 pos 0: line 33 line 66 back 33 page 149 top 0 wheel 66
+  LVS_ICON LVS_ALIGNLEFT, Tahoma -11, small 24 large 24, spacing 0 x 0: tm 13 large 67 x 67 small 96 x 14 client 296 x 69 SB_HORZ 0..2008 page 296 pos 0: line 33 line 66 back 33 page 329 top 0
+  LVS_ICON, Tahoma -11, Explorer, small 0 large 0, spacing 0 x 0: tm 13 large 43 x 43 small 96 x 14 client 129 x 99 SB_VERT 0..408 page 99 pos 0: line 21 line 42 back 21 page 120 top 0 wheel 63
+  LVS_ICON LVS_ALIGNLEFT, Tahoma -11, Explorer, small 0 large 0, spacing 0 x 0: tm 13 large 43 x 43 small 96 x 14 client 296 x 69 SB_HORZ 0..1289 page 296 pos 0: line 21 line 42 back 21 page 317 top 0
+  LVS_ICON, Tahoma -11, Explorer, small 16 large 0, spacing 0 x 0: tm 13 large 43 x 43 small 96 x 14 client 129 x 99 SB_VERT 0..408 page 99 pos 0: line 21 line 42 back 21 page 120 top 0 wheel 63
+  LVS_ICON LVS_ALIGNLEFT, Tahoma -11, Explorer, small 16 large 0, spacing 0 x 0: tm 13 large 43 x 43 small 96 x 14 client 296 x 69 SB_HORZ 0..1289 page 296 pos 0: line 21 line 42 back 21 page 317 top 0
+  LVS_ICON, Tahoma -11, Explorer, small 0 large 16, spacing 0 x 0: tm 13 large 59 x 59 small 96 x 14 client 129 x 116 SB_VERT 0..863 page 116 pos 0: line 29 line 58 back 29 page 145 top 0 wheel 87
+  LVS_ICON LVS_ALIGNLEFT, Tahoma -11, Explorer, small 0 large 16, spacing 0 x 0: tm 13 large 59 x 59 small 96 x 14 client 296 x 69 SB_HORZ 0..1768 page 296 pos 0: line 29 line 58 back 29 page 325 top 0
+  LVS_ICON, Tahoma -11, Explorer, small 16 large 16, spacing 0 x 0: tm 13 large 59 x 59 small 96 x 14 client 129 x 116 SB_VERT 0..863 page 116 pos 0: line 29 line 58 back 29 page 145 top 0 wheel 87
+  LVS_ICON LVS_ALIGNLEFT, Tahoma -11, Explorer, small 16 large 16, spacing 0 x 0: tm 13 large 59 x 59 small 96 x 14 client 296 x 69 SB_HORZ 0..1768 page 296 pos 0: line 29 line 58 back 29 page 325 top 0
+  LVS_ICON, Tahoma -11, Explorer, small 16 large 32, spacing 0 x 0: tm 13 large 75 x 75 small 96 x 14 client 129 x 116 SB_VERT 0..2228 page 116 pos 0: line 37 line 74 back 37 page 153 top 0 wheel 74
+  LVS_ICON LVS_ALIGNLEFT, Tahoma -11, Explorer, small 16 large 32, spacing 0 x 0: tm 13 large 75 x 75 small 96 x 14 client 296 x 69 SB_HORZ 0..2248 page 296 pos 0: line 37 line 74 back 37 page 333 top 0
+  LVS_ICON, Tahoma -11, Explorer, small 32 large 32, spacing 0 x 0: tm 13 large 75 x 75 small 96 x 14 client 129 x 116 SB_VERT 0..2228 page 116 pos 0: line 37 line 74 back 37 page 153 top 0 wheel 74
+  LVS_ICON LVS_ALIGNLEFT, Tahoma -11, Explorer, small 32 large 32, spacing 0 x 0: tm 13 large 75 x 75 small 96 x 14 client 296 x 69 SB_HORZ 0..2248 page 296 pos 0: line 37 line 74 back 37 page 333 top 0
+  LVS_ICON, Tahoma -11, Explorer, small 16 large 48, spacing 0 x 0: tm 13 large 91 x 91 small 96 x 14 client 129 x 116 SB_VERT 0..2708 page 116 pos 0: line 45 line 90 back 45 page 161 top 0 wheel 45
+  LVS_ICON LVS_ALIGNLEFT, Tahoma -11, Explorer, small 16 large 48, spacing 0 x 0: tm 13 large 91 x 91 small 96 x 14 client 279 x 69 SB_HORZ 0..2728 page 279 pos 0: line 45 line 90 back 45 page 324 top 0
+  LVS_ICON, Tahoma -11, Explorer, small 48 large 16, spacing 0 x 0: tm 13 large 59 x 59 small 96 x 14 client 129 x 116 SB_VERT 0..863 page 116 pos 0: line 29 line 58 back 29 page 145 top 0 wheel 87
+  LVS_ICON LVS_ALIGNLEFT, Tahoma -11, Explorer, small 48 large 16, spacing 0 x 0: tm 13 large 59 x 59 small 96 x 14 client 296 x 69 SB_HORZ 0..1768 page 296 pos 0: line 29 line 58 back 29 page 325 top 0
+  LVS_ICON, Tahoma -11, Explorer, small 24 large 24, spacing 0 x 0: tm 13 large 67 x 67 small 96 x 14 client 129 x 116 SB_VERT 0..1988 page 116 pos 0: line 33 line 66 back 33 page 149 top 0 wheel 66
+  LVS_ICON LVS_ALIGNLEFT, Tahoma -11, Explorer, small 24 large 24, spacing 0 x 0: tm 13 large 67 x 67 small 96 x 14 client 296 x 69 SB_HORZ 0..2008 page 296 pos 0: line 33 line 66 back 33 page 329 top 0
+  LVS_ICON, Arial -20, small 0 large 0, spacing 0 x 0: tm 23 large 43 x 43 small 96 x 24 client 129 x 99 SB_VERT 0..441 page 99 pos 0: line 21 line 42 back 21 page 120 top 0 wheel 63
+  LVS_ICON LVS_ALIGNLEFT, Arial -20, small 0 large 0, spacing 0 x 0: tm 23 large 43 x 43 small 96 x 24 client 296 x 69 SB_HORZ 0..1293 page 296 pos 0: line 21 line 42 back 21 page 317 top 0
+  LVS_ICON, Arial -20, small 16 large 0, spacing 0 x 0: tm 23 large 43 x 43 small 96 x 24 client 129 x 99 SB_VERT 0..441 page 99 pos 0: line 21 line 42 back 21 page 120 top 0 wheel 63
+  LVS_ICON LVS_ALIGNLEFT, Arial -20, small 16 large 0, spacing 0 x 0: tm 23 large 43 x 43 small 96 x 24 client 296 x 69 SB_HORZ 0..1293 page 296 pos 0: line 21 line 42 back 21 page 317 top 0
+  LVS_ICON, Arial -20, small 0 large 16, spacing 0 x 0: tm 23 large 59 x 59 small 96 x 24 client 129 x 116 SB_VERT 0..896 page 116 pos 0: line 29 line 58 back 29 page 145 top 0 wheel 87
+  LVS_ICON LVS_ALIGNLEFT, Arial -20, small 0 large 16, spacing 0 x 0: tm 23 large 59 x 59 small 96 x 24 client 279 x 69 SB_HORZ 0..1768 page 279 pos 0: line 29 line 58 back 29 page 308 top 0
+  LVS_ICON, Arial -20, small 16 large 16, spacing 0 x 0: tm 23 large 59 x 59 small 96 x 24 client 129 x 116 SB_VERT 0..896 page 116 pos 0: line 29 line 58 back 29 page 145 top 0 wheel 87
+  LVS_ICON LVS_ALIGNLEFT, Arial -20, small 16 large 16, spacing 0 x 0: tm 23 large 59 x 59 small 96 x 24 client 279 x 69 SB_HORZ 0..1768 page 279 pos 0: line 29 line 58 back 29 page 308 top 0
+  LVS_ICON, Arial -20, small 16 large 32, spacing 0 x 0: tm 23 large 75 x 75 small 96 x 24 client 129 x 116 SB_VERT 0..2238 page 116 pos 0: line 37 line 74 back 37 page 153 top 0 wheel 74
+  LVS_ICON LVS_ALIGNLEFT, Arial -20, small 16 large 32, spacing 0 x 0: tm 23 large 75 x 75 small 96 x 24 client 296 x 69 SB_HORZ 0..2248 page 296 pos 0: line 37 line 74 back 37 page 333 top 0
+  LVS_ICON, Arial -20, small 32 large 32, spacing 0 x 0: tm 23 large 75 x 75 small 96 x 24 client 129 x 116 SB_VERT 0..2238 page 116 pos 0: line 37 line 74 back 37 page 153 top 0 wheel 74
+  LVS_ICON LVS_ALIGNLEFT, Arial -20, small 32 large 32, spacing 0 x 0: tm 23 large 75 x 75 small 96 x 24 client 296 x 69 SB_HORZ 0..2248 page 296 pos 0: line 37 line 74 back 37 page 333 top 0
+  LVS_ICON, Arial -20, small 16 large 48, spacing 0 x 0: tm 23 large 91 x 91 small 96 x 24 client 129 x 116 SB_VERT 0..2718 page 116 pos 0: line 45 line 90 back 45 page 161 top 0 wheel 45
+  LVS_ICON LVS_ALIGNLEFT, Arial -20, small 16 large 48, spacing 0 x 0: tm 23 large 91 x 91 small 96 x 24 client 279 x 69 SB_HORZ 0..2728 page 279 pos 0: line 45 line 90 back 45 page 324 top 0
+  LVS_ICON, Arial -20, small 48 large 16, spacing 0 x 0: tm 23 large 59 x 59 small 96 x 24 client 129 x 116 SB_VERT 0..896 page 116 pos 0: line 29 line 58 back 29 page 145 top 0 wheel 87
+  LVS_ICON LVS_ALIGNLEFT, Arial -20, small 48 large 16, spacing 0 x 0: tm 23 large 59 x 59 small 96 x 24 client 279 x 69 SB_HORZ 0..1768 page 279 pos 0: line 29 line 58 back 29 page 308 top 0
+  LVS_ICON, Arial -20, small 24 large 24, spacing 0 x 0: tm 23 large 67 x 67 small 96 x 24 client 129 x 116 SB_VERT 0..2021 page 116 pos 0: line 33 line 66 back 33 page 149 top 0 wheel 66
+  LVS_ICON LVS_ALIGNLEFT, Arial -20, small 24 large 24, spacing 0 x 0: tm 23 large 67 x 67 small 96 x 24 client 279 x 69 SB_HORZ 0..2008 page 279 pos 0: line 33 line 66 back 33 page 312 top 0
+  LVS_ICON, Arial -20, Explorer, small 0 large 0, spacing 0 x 0: tm 23 large 43 x 43 small 96 x 24 client 129 x 99 SB_VERT 0..441 page 99 pos 0: line 21 line 42 back 21 page 120 top 0 wheel 63
+  LVS_ICON LVS_ALIGNLEFT, Arial -20, Explorer, small 0 large 0, spacing 0 x 0: tm 23 large 43 x 43 small 96 x 24 client 296 x 69 SB_HORZ 0..1293 page 296 pos 0: line 21 line 42 back 21 page 317 top 0
+  LVS_ICON, Arial -20, Explorer, small 16 large 0, spacing 0 x 0: tm 23 large 43 x 43 small 96 x 24 client 129 x 99 SB_VERT 0..441 page 99 pos 0: line 21 line 42 back 21 page 120 top 0 wheel 63
+  LVS_ICON LVS_ALIGNLEFT, Arial -20, Explorer, small 16 large 0, spacing 0 x 0: tm 23 large 43 x 43 small 96 x 24 client 296 x 69 SB_HORZ 0..1293 page 296 pos 0: line 21 line 42 back 21 page 317 top 0
+  LVS_ICON, Arial -20, Explorer, small 0 large 16, spacing 0 x 0: tm 23 large 59 x 59 small 96 x 24 client 129 x 116 SB_VERT 0..896 page 116 pos 0: line 29 line 58 back 29 page 145 top 0 wheel 87
+  LVS_ICON LVS_ALIGNLEFT, Arial -20, Explorer, small 0 large 16, spacing 0 x 0: tm 23 large 59 x 59 small 96 x 24 client 279 x 69 SB_HORZ 0..1768 page 279 pos 0: line 29 line 58 back 29 page 308 top 0
+  LVS_ICON, Arial -20, Explorer, small 16 large 16, spacing 0 x 0: tm 23 large 59 x 59 small 96 x 24 client 129 x 116 SB_VERT 0..896 page 116 pos 0: line 29 line 58 back 29 page 145 top 0 wheel 87
+  LVS_ICON LVS_ALIGNLEFT, Arial -20, Explorer, small 16 large 16, spacing 0 x 0: tm 23 large 59 x 59 small 96 x 24 client 279 x 69 SB_HORZ 0..1768 page 279 pos 0: line 29 line 58 back 29 page 308 top 0
+  LVS_ICON, Arial -20, Explorer, small 16 large 32, spacing 0 x 0: tm 23 large 75 x 75 small 96 x 24 client 129 x 116 SB_VERT 0..2238 page 116 pos 0: line 37 line 74 back 37 page 153 top 0 wheel 74
+  LVS_ICON LVS_ALIGNLEFT, Arial -20, Explorer, small 16 large 32, spacing 0 x 0: tm 23 large 75 x 75 small 96 x 24 client 296 x 69 SB_HORZ 0..2248 page 296 pos 0: line 37 line 74 back 37 page 333 top 0
+  LVS_ICON, Arial -20, Explorer, small 32 large 32, spacing 0 x 0: tm 23 large 75 x 75 small 96 x 24 client 129 x 116 SB_VERT 0..2238 page 116 pos 0: line 37 line 74 back 37 page 153 top 0 wheel 74
+  LVS_ICON LVS_ALIGNLEFT, Arial -20, Explorer, small 32 large 32, spacing 0 x 0: tm 23 large 75 x 75 small 96 x 24 client 296 x 69 SB_HORZ 0..2248 page 296 pos 0: line 37 line 74 back 37 page 333 top 0
+  LVS_ICON, Arial -20, Explorer, small 16 large 48, spacing 0 x 0: tm 23 large 91 x 91 small 96 x 24 client 129 x 116 SB_VERT 0..2718 page 116 pos 0: line 45 line 90 back 45 page 161 top 0 wheel 45
+  LVS_ICON LVS_ALIGNLEFT, Arial -20, Explorer, small 16 large 48, spacing 0 x 0: tm 23 large 91 x 91 small 96 x 24 client 279 x 69 SB_HORZ 0..2728 page 279 pos 0: line 45 line 90 back 45 page 324 top 0
+  LVS_ICON, Arial -20, Explorer, small 48 large 16, spacing 0 x 0: tm 23 large 59 x 59 small 96 x 24 client 129 x 116 SB_VERT 0..896 page 116 pos 0: line 29 line 58 back 29 page 145 top 0 wheel 87
+  LVS_ICON LVS_ALIGNLEFT, Arial -20, Explorer, small 48 large 16, spacing 0 x 0: tm 23 large 59 x 59 small 96 x 24 client 279 x 69 SB_HORZ 0..1768 page 279 pos 0: line 29 line 58 back 29 page 308 top 0
+  LVS_ICON, Arial -20, Explorer, small 24 large 24, spacing 0 x 0: tm 23 large 67 x 67 small 96 x 24 client 129 x 116 SB_VERT 0..2021 page 116 pos 0: line 33 line 66 back 33 page 149 top 0 wheel 66
+  LVS_ICON LVS_ALIGNLEFT, Arial -20, Explorer, small 24 large 24, spacing 0 x 0: tm 23 large 67 x 67 small 96 x 24 client 279 x 69 SB_HORZ 0..2008 page 279 pos 0: line 33 line 66 back 33 page 312 top 0
+lv1084 sizes
+  LVS_SMALLICON, Segoe UI -12, small 16 large 16, 150 x 60: tm 15 large 43 x 43 small 112 x 19 client 129 x 56 SB_VERT 0..575 page 56 pos 0: line 21 line 42 back 21 page 77 top 0 wheel 21
+  LVS_SMALLICON, Segoe UI -12, small 16 large 16, 150 x 90: tm 15 large 43 x 43 small 112 x 19 client 129 x 86 SB_VERT 0..575 page 86 pos 0: line 21 line 42 back 21 page 107 top 0 wheel 63
+  LVS_SMALLICON, Segoe UI -12, small 16 large 16, 150 x 200: tm 15 large 43 x 43 small 112 x 19 client 129 x 196 SB_VERT 0..575 page 196 pos 0: line 21 line 42 back 21 page 217 top 0 wheel 63
+  LVS_SMALLICON, Segoe UI -12, small 16 large 16, 150 x 400: tm 15 large 43 x 43 small 112 x 19 client 129 x 396 SB_VERT 0..575 page 396 pos 0: line 21 line 42 back 21 page 180 top 0 wheel 63
+  LVS_ICON, Segoe UI -12, small 16 large 16, 150 x 60: tm 15 large 59 x 59 small 96 x 16 client 129 x 56 SB_VERT 0..865 page 56 pos 0: line 29 line 58 back 29 page 85 top 0 wheel 29
+  LVS_ICON, Segoe UI -12, small 16 large 16, 150 x 90: tm 15 large 59 x 59 small 96 x 16 client 129 x 86 SB_VERT 0..865 page 86 pos 0: line 29 line 58 back 29 page 115 top 0 wheel 29
+  LVS_ICON, Segoe UI -12, small 16 large 16, 150 x 200: tm 15 large 59 x 59 small 96 x 16 client 129 x 196 SB_VERT 0..865 page 196 pos 0: line 29 line 58 back 29 page 225 top 0 wheel 87
+  LVS_ICON, Segoe UI -12, small 16 large 16, 150 x 400: tm 15 large 59 x 59 small 96 x 16 client 129 x 396 SB_VERT 0..865 page 396 pos 0: line 29 line 58 back 29 page 425 top 0 wheel 87
+lv1084 changes
+ LVS_SMALLICON
+  as made, Segoe UI -12, no images: tm 15 large 43 x 43 small 96 x 19 client 129 x 116 SB_VERT 0..575 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  small images 16: tm 15 large 43 x 43 small 112 x 19 client 129 x 116 SB_VERT 0..575 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  large images 32: tm 15 large 43 x 43 small 112 x 19 client 129 x 116 SB_VERT 0..575 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  small images 32: tm 15 large 43 x 43 small 128 x 33 client 129 x 116 SB_VERT 0..995 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  WM_SETFONT Arial -20: tm 23 large 43 x 43 small 128 x 33 client 129 x 116 SB_VERT 0..995 page 116 pos 0: line 21 line 42 back 21 page 137 top 0 wheel 63
+  LVM_SETICONSPACING 100 x 90: tm 23 large 100 x 90 small 128 x 33 client 129 x 116 SB_VERT 0..995 page 116 pos 0: line 45 line 90 back 45 page 161 top 0 wheel 45
+  LVM_SETICONSPACING -1: tm 23 large 75 x 75 small 128 x 33 client 129 x 116 SB_VERT 0..995 page 116 pos 0: line 37 line 74 back 37 page 153 top 0 wheel 74
+  SetWindowTheme Explorer: tm 23 large 75 x 75 small 128 x 33 client 129 x 116 SB_VERT 0..995 page 116 pos 0: line 37 line 74 back 37 page 153 top 0 wheel 74
+  WM_SETFONT Segoe UI -12: tm 15 large 75 x 75 small 128 x 33 client 129 x 116 SB_VERT 0..994 page 116 pos 0: line 37 line 74 back 37 page 153 top 0 wheel 74
+  the other icon view: tm 15 large 75 x 75 small 128 x 33 client 129 x 116 SB_VERT 0..2230 page 116 pos 0: line 37 line 74 back 37 page 153 top 0 wheel 74
+  large images none: tm 15 large 75 x 75 small 128 x 33 client 129 x 116 SB_VERT 0..2230 page 116 pos 0: line 37 line 74 back 37 page 153 top 0 wheel 74
+  small images none: tm 15 large 75 x 75 small 128 x 33 client 129 x 116 SB_VERT 0..2230 page 116 pos 0: line 37 line 74 back 37 page 153 top 0 wheel 74
+ LVS_ICON
+  as made, Segoe UI -12, no images: tm 15 large 43 x 43 small 96 x 16 client 129 x 99 SB_VERT 0..410 page 99 pos 0: line 21 line 42 back 21 page 120 top 0 wheel 63
+  small images 16: tm 15 large 43 x 43 small 96 x 16 client 129 x 99 SB_VERT 0..410 page 99 pos 0: line 21 line 42 back 21 page 120 top 0 wheel 63
+  large images 32: tm 15 large 75 x 75 small 96 x 16 client 129 x 116 SB_VERT 0..2230 page 116 pos 0: line 37 line 74 back 37 page 153 top 0 wheel 74
+  small images 32: tm 15 large 75 x 75 small 96 x 16 client 129 x 116 SB_VERT 0..2230 page 116 pos 0: line 37 line 74 back 37 page 153 top 0 wheel 74
+  WM_SETFONT Arial -20: tm 23 large 75 x 75 small 96 x 33 client 129 x 116 SB_VERT 0..2238 page 116 pos 0: line 37 line 74 back 37 page 153 top 0 wheel 74
+  LVM_SETICONSPACING 100 x 90: tm 23 large 100 x 90 small 96 x 33 client 129 x 116 SB_VERT 0..2673 page 116 pos 0: line 45 line 90 back 45 page 161 top 0 wheel 45
+  LVM_SETICONSPACING -1: tm 23 large 75 x 75 small 96 x 33 client 129 x 116 SB_VERT 0..2238 page 116 pos 0: line 37 line 74 back 37 page 153 top 0 wheel 74
+  SetWindowTheme Explorer: tm 23 large 75 x 75 small 96 x 33 client 129 x 116 SB_VERT 0..2238 page 116 pos 0: line 37 line 74 back 37 page 153 top 0 wheel 74
+  WM_SETFONT Segoe UI -12: tm 15 large 75 x 75 small 96 x 33 client 129 x 116 SB_VERT 0..2230 page 116 pos 0: line 37 line 74 back 37 page 153 top 0 wheel 74
+  the other icon view: tm 15 large 75 x 75 small 128 x 33 client 129 x 116 SB_VERT 0..994 page 116 pos 0: line 37 line 74 back 37 page 153 top 0 wheel 74
+  large images none: tm 15 large 75 x 75 small 128 x 33 client 129 x 116 SB_VERT 0..994 page 116 pos 0: line 37 line 74 back 37 page 153 top 0 wheel 74
+  small images none: tm 15 large 75 x 75 small 128 x 33 client 129 x 116 SB_VERT 0..994 page 116 pos 0: line 37 line 74 back 37 page 153 top 0 wheel 74
+lv1084b style: Vsmall L32 Vicon Vsmall L16 Vicon L0 Vsmall Vicon
+  Vsmall: small large 43 x 43 SB_VERT 0..575 line 21
+  L32: small large 43 x 43 SB_VERT 0..575 line 21
+  Vicon: icon large 75 x 75 SB_VERT 0..2230 line 37
+  Vsmall: small large 43 x 43 SB_VERT 0..575 line 21
+  L16: small large 43 x 43 SB_VERT 0..575 line 21
+  Vicon: icon large 59 x 59 SB_VERT 0..865 line 29
+  L0: icon large 59 x 59 SB_VERT 0..865 line 29
+  Vsmall: small large 43 x 43 SB_VERT 0..575 line 21
+  Vicon: icon large 43 x 43 SB_VERT 0..410 line 21
+lv1084b style: Vicon L32 L0 L16 L48 Vsmall L16 Vicon Vsmall L0 Vicon
+  Vicon: icon large 43 x 43 SB_VERT 0..410 line 21
+  L32: icon large 75 x 75 SB_VERT 0..2230 line 37
+  L0: icon large 75 x 75 SB_VERT 0..2230 line 37
+  L16: icon large 59 x 59 SB_VERT 0..865 line 29
+  L48: icon large 91 x 91 SB_VERT 0..2710 line 45
+  Vsmall: small large 43 x 43 SB_VERT 0..575 line 21
+  L16: small large 43 x 43 SB_VERT 0..575 line 21
+  Vicon: icon large 59 x 59 SB_VERT 0..865 line 29
+  Vsmall: small large 43 x 43 SB_VERT 0..575 line 21
+  L0: small large 43 x 43 SB_VERT 0..575 line 21
+  Vicon: icon large 43 x 43 SB_VERT 0..410 line 21
+lv1084b style: Vlist L32 Vicon Vlist L16 Vsmall Vicon
+  Vlist: list large 43 x 43
+  L32: list large 43 x 43
+  Vicon: icon large 75 x 75 SB_VERT 0..2230 line 37
+  Vlist: list large 43 x 43
+  L16: list large 43 x 43
+  Vsmall: small large 43 x 43 SB_VERT 0..575 line 21
+  Vicon: icon large 59 x 59 SB_VERT 0..865 line 29
+lv1084b style: Vreport L32 Vsmall Vicon Vreport L16 Vicon
+  Vreport: report large 43 x 43
+  L32: report large 43 x 43
+  Vsmall: small large 43 x 43 SB_VERT 0..575 line 21
+  Vicon: icon large 75 x 75 SB_VERT 0..2230 line 37
+  Vreport: report large 43 x 43
+  L16: report large 43 x 43
+  Vicon: icon large 59 x 59 SB_VERT 0..865 line 29
+lv1084b style: Vsmall L32 R L16 Vicon Vsmall L48 R L0 R
+  Vsmall: small large 43 x 43 SB_VERT 0..575 line 21
+  L32: small large 43 x 43 SB_VERT 0..575 line 21
+  R: small large 43 x 43 SB_VERT 0..575 line 21
+  L16: small large 43 x 43 SB_VERT 0..575 line 21
+  Vicon: icon large 59 x 59 SB_VERT 0..865 line 29
+  Vsmall: small large 43 x 43 SB_VERT 0..575 line 21
+  L48: small large 43 x 43 SB_VERT 0..575 line 21
+  R: small large 43 x 43 SB_VERT 0..575 line 21
+  L0: small large 43 x 43 SB_VERT 0..575 line 21
+  R: small large 43 x 43 SB_VERT 0..575 line 21
+lv1084b style: Vicon L32 Vsmall L16 F A S16 Vicon
+  Vicon: icon large 43 x 43 SB_VERT 0..410 line 21
+  L32: icon large 75 x 75 SB_VERT 0..2230 line 37
+  Vsmall: small large 43 x 43 SB_VERT 0..575 line 21
+  L16: small large 43 x 43 SB_VERT 0..575 line 21
+  F: small large 43 x 43 SB_VERT 0..575 line 21
+  A: small large 43 x 43 SB_VERT 0..575 line 21
+  S16: small large 43 x 43 SB_VERT 0..575 line 21
+  Vicon: icon large 59 x 59 SB_VERT 0..865 line 29
+lv1084b style: Vsmall L32 F A S16 S32 Vlist Vsmall Vreport Vicon
+  Vsmall: small large 43 x 43 SB_VERT 0..575 line 21
+  L32: small large 43 x 43 SB_VERT 0..575 line 21
+  F: small large 43 x 43 SB_VERT 0..575 line 21
+  A: small large 43 x 43 SB_VERT 0..575 line 21
+  S16: small large 43 x 43 SB_VERT 0..575 line 21
+  S32: small large 43 x 43 SB_VERT 0..995 line 21
+  Vlist: list large 75 x 75
+  Vsmall: small large 75 x 75 SB_VERT 0..995 line 37
+  Vreport: report large 75 x 75
+  Vicon: icon large 75 x 75 SB_VERT 0..2230 line 37
+lv1084b LVM_SETVIEW: Vsmall L32 Vicon Vsmall L16 Vicon L0 Vsmall Vicon
+  Vsmall: small large 43 x 43 SB_VERT 0..575 line 21
+  L32: small large 43 x 43 SB_VERT 0..575 line 21
+  Vicon: small large 75 x 75 SB_VERT 0..2230 line 37
+  Vsmall: small large 43 x 43 SB_VERT 0..575 line 21
+  L16: small large 43 x 43 SB_VERT 0..575 line 21
+  Vicon: small large 59 x 59 SB_VERT 0..865 line 29
+  L0: small large 59 x 59 SB_VERT 0..865 line 29
+  Vsmall: small large 43 x 43 SB_VERT 0..575 line 21
+  Vicon: small large 43 x 43 SB_VERT 0..410 line 21
+lv1084b LVM_SETVIEW: Vicon L32 L0 L16 L48 Vsmall L16 Vicon Vsmall L0 Vicon
+  Vicon: icon large 43 x 43 SB_VERT 0..410 line 21
+  L32: icon large 75 x 75 SB_VERT 0..2230 line 37
+  L0: icon large 75 x 75 SB_VERT 0..2230 line 37
+  L16: icon large 59 x 59 SB_VERT 0..865 line 29
+  L48: icon large 91 x 91 SB_VERT 0..2710 line 45
+  Vsmall: icon large 43 x 43 SB_VERT 0..575 line 21
+  L16: icon large 43 x 43 SB_VERT 0..575 line 21
+  Vicon: icon large 59 x 59 SB_VERT 0..865 line 29
+  Vsmall: icon large 43 x 43 SB_VERT 0..575 line 21
+  L0: icon large 43 x 43 SB_VERT 0..575 line 21
+  Vicon: icon large 43 x 43 SB_VERT 0..410 line 21
+lv1084b LVM_SETVIEW: Vlist L32 Vicon Vlist L16 Vsmall Vicon
+  Vlist: list large 43 x 43
+  L32: list large 43 x 43
+  Vicon: list large 75 x 75
+  Vlist: list large 43 x 43
+  L16: list large 43 x 43
+  Vsmall: list large 43 x 43
+  Vicon: list large 59 x 59
+lv1084b LVM_SETVIEW: Vreport L32 Vsmall Vicon Vreport L16 Vicon
+  Vreport: report large 43 x 43
+  L32: report large 43 x 43
+  Vsmall: report large 43 x 43
+  Vicon: report large 75 x 75
+  Vreport: report large 43 x 43
+  L16: report large 43 x 43
+  Vicon: report large 59 x 59
+lv1084b LVM_SETVIEW: Vsmall L32 R L16 Vicon Vsmall L48 R L0 R
+  Vsmall: small large 43 x 43 SB_VERT 0..575 line 21
+  L32: small large 43 x 43 SB_VERT 0..575 line 21
+  R: small large 43 x 43 SB_VERT 0..575 line 21
+  L16: small large 43 x 43 SB_VERT 0..575 line 21
+  Vicon: small large 59 x 59 SB_VERT 0..865 line 29
+  Vsmall: small large 43 x 43 SB_VERT 0..575 line 21
+  L48: small large 43 x 43 SB_VERT 0..575 line 21
+  R: small large 43 x 43 SB_VERT 0..575 line 21
+  L0: small large 43 x 43 SB_VERT 0..575 line 21
+  R: small large 43 x 43 SB_VERT 0..575 line 21
+lv1084b LVM_SETVIEW: Vicon L32 Vsmall L16 F A S16 Vicon
+  Vicon: icon large 43 x 43 SB_VERT 0..410 line 21
+  L32: icon large 75 x 75 SB_VERT 0..2230 line 37
+  Vsmall: icon large 43 x 43 SB_VERT 0..575 line 21
+  L16: icon large 43 x 43 SB_VERT 0..575 line 21
+  F: icon large 43 x 43 SB_VERT 0..575 line 21
+  A: icon large 43 x 43 SB_VERT 0..575 line 21
+  S16: icon large 43 x 43 SB_VERT 0..575 line 21
+  Vicon: icon large 59 x 59 SB_VERT 0..865 line 29
+lv1084b LVM_SETVIEW: Vsmall L32 F A S16 S32 Vlist Vsmall Vreport Vicon
+  Vsmall: small large 43 x 43 SB_VERT 0..575 line 21
+  L32: small large 43 x 43 SB_VERT 0..575 line 21
+  F: small large 43 x 43 SB_VERT 0..575 line 21
+  A: small large 43 x 43 SB_VERT 0..575 line 21
+  S16: small large 43 x 43 SB_VERT 0..575 line 21
+  S32: small large 43 x 43 SB_VERT 0..995 line 21
+  Vlist: small large 75 x 75 SB_VERT 0..0 line 0
+  Vsmall: small large 75 x 75 SB_VERT 0..995 line 37
+  Vreport: small large 75 x 75 SB_VERT 0..29 line 1
+  Vicon: small large 75 x 75 SB_VERT 0..2230 line 37
+done

@@ -436,6 +436,12 @@ pub struct ListView {
     /// then, and the small images' height (0 for none; a list taken away
     /// leaves it).
     pub(super) small_rows: (bool, i32),
+    /// The images the large icons' spacing was last taken from (#1084;
+    /// `measure_icon_spacing`): their size, None for none. Not the large
+    /// image list's as it is now: one taken away leaves the spacing, and
+    /// version 6 takes it from the large images only in the large icon
+    /// view.
+    pub(super) spaced_by: Option<(i32, i32)>,
     /// The font the list made for itself, the icon title font, while no
     /// other is set (#1123; `own_font`); 0 once a program's font is.
     pub(super) own_font: u32,
