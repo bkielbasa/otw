@@ -234,14 +234,19 @@ fn lvm_getviewrect_of_version_5s_icons_is_their_bounds_and_the_client_area() {
 #[test]
 fn lvm_getviewrect_of_version_6s_icons_is_their_items_alone() {
     let (same, elsewhere) = replay_icons(V6, true);
-    // (The 254 steps whose origin or items are not Windows': version
-    // 6's large icons' rectangles, its small icons' origin across after
-    // LVM_SCROLL and items moved, and columns, and the bars that never
-    // were, #1208. The rule holds in each. Its small icons' origin across
-    // as made is Windows', #1213, and down, kept inside the view where
-    // its rectangle is taken again, #1214: "item 3 at 30,20", "400 x
-    // 300", "its size again" -2.)
-    assert_eq!((same, elsewhere.len()), (54, 254), "{}", elsewhere.join("\n"));
+    // (Version 6's large icons' bounds are their cells', #1208: "made" 0
+    // 0 149 204. The 183 steps whose origin or items are not Windows'
+    // are the origin's, each list from its first such step on, the rule
+    // holding in each: across a list whose horizontal bar never was
+    // (LVM_SCROLL 10,0 and SB_LINERIGHT) and after an item put left of
+    // the others and back, #1305 (large icons 62, small icons 61);
+    // version 6's small icons' origin 0,0 with LVS_NOSCROLL and in a
+    // list that never had an item, #1306 (33); LVS_ALIGNLEFT's columns
+    // and rows, #1307 (large 8, small 19). Its small icons' origin
+    // across as made is Windows', #1213, and down, kept inside the view
+    // where its rectangle is taken again, #1214: "item 3 at 30,20", "400
+    // x 300", "its size again" -2.)
+    assert_eq!((same, elsewhere.len()), (125, 183), "{}", elsewhere.join("\n"));
 }
 
 /// #1085, the same run's "lv1085 rows": version 5's list and report

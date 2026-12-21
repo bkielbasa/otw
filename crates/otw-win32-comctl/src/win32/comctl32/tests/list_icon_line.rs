@@ -897,7 +897,7 @@ fn the_small_images_room_stays_when_their_list_is_taken_away_as_on_windows() {
 }
 
 /// "a b c d" of a line after `key` (negative numbers too).
-fn rect_after(line: &str, key: &str) -> [i32; 4] {
+pub(super) fn rect_after(line: &str, key: &str) -> [i32; 4] {
     let rest = &line[line.find(key).unwrap() + key.len()..];
     let n: Vec<i32> = rest.split(' ').take(4).map(|n| n.parse().unwrap()).collect();
     [n[0], n[1], n[2], n[3]]

@@ -41,6 +41,7 @@ mod list_label_hits;
 mod list_rows_gap;
 mod list_selection_look;
 mod list_view_rect;
+mod list_icon_bounds;
 mod list_sort;
 mod propsheet;
 mod labels_guest;

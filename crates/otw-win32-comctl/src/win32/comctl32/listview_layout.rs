@@ -1184,6 +1184,10 @@ pub(super) struct IconLayout {
     /// Version 6's small icons start at their points across, not 2
     /// right of them (`retake_small_left`, #1213).
     pub(super) flush: bool,
+    /// Version 6's large icons: the state images' height the list keeps
+    /// (`note_images`), which its icon rectangles are as high as with
+    /// none (#1208); 0 otherwise.
+    kept_state: i32,
 }
 
 /// Version 6's small icons (#1066): an item's bounds' height and the
@@ -1437,7 +1441,18 @@ impl IconLayout {
         let column = if view == LVS_SMALLICON && ctx.shared.borrow().uxtheme.themed { with_list(ctx, hwnd, |list| list.list_column) } else { column };
         // (The small images' room stays when their list is taken away,
         // #1124.)
-        let image = if view == LVS_ICON { list_image(ctx, list, -1).0 } else { small_room(ctx, hwnd) };
+        // (Version 6's large icons keep the large and state images'
+        // rooms too, #1208: lv1124 "Vicon L32 L0" at 21,2, bounds 0 0 74
+        // 54 with no large images; "Vicon X32 X0" icon 0 0 42 36 with no
+        // state list, "Vicon X32 X16" 36 high; lv1201 "Vicon X32 C1 C0"
+        // 17.)
+        let rooms = with_list(ctx, hwnd, |list| list.image_rooms);
+        let image = match view {
+            LVS_ICON if themed => list_image(ctx, list, -1).0.or(Some(rooms[0]).filter(|&size| size != (0, 0))),
+            LVS_ICON => list_image(ctx, list, -1).0,
+            _ => small_room(ctx, hwnd),
+        };
+        let kept_state = if view == LVS_ICON && themed { rooms[2].1 } else { 0 };
         // (The rows are as high as the state images too, #1205.)
         let tall = if view == LVS_ICON { None } else { row_images(ctx, hwnd) };
         let v6 = (view == LVS_SMALLICON && ctx.shared.borrow().uxtheme.themed).then(|| {
@@ -1474,7 +1489,7 @@ impl IconLayout {
             let reserved = if style & (user::WS_HSCROLL | LVS_NOSCROLL) == 0 { user::SCROLL_SIZE } else { 0 };
             let size = (width, height - top - reserved);
             let per_line = if style & LVS_NOSCROLL != 0 { 1 } else { (size.1 / cell.1.max(1)).max(1) };
-            return Self { view, cell, image, row, size, list, top, origin: (scrolled * cell.0, 0), per_line, down: true, places, boxes: Vec::new(), unfolded: None, v6, state, large_state: None, state_list, check_boxes, themed, explorer: themed && explorer_themed(ctx, hwnd), stated, flush };
+            return Self { view, cell, image, row, size, list, top, origin: (scrolled * cell.0, 0), per_line, down: true, places, boxes: Vec::new(), unfolded: None, v6, state, large_state: None, state_list, check_boxes, themed, explorer: themed && explorer_themed(ctx, hwnd), stated, flush, kept_state };
         }
         let down = style & LVS_ALIGNLEFT != 0;
         let room = room_without_bars(ctx, hwnd);
@@ -1485,7 +1500,7 @@ impl IconLayout {
         } else {
             (Vec::new(), None)
         };
-        Self { view, cell, image, row, size: (width, height - top), list, top, origin: (scrolled_across, scrolled), per_line, down, places, boxes, unfolded, v6, state, large_state, state_list, check_boxes, themed, explorer: false, stated, flush }
+        Self { view, cell, image, row, size: (width, height - top), list, top, origin: (scrolled_across, scrolled), per_line, down, places, boxes, unfolded, v6, state, large_state, state_list, check_boxes, themed, explorer: false, stated, flush, kept_state }
     }
 
     /// A large icon's point in its cell `at`: its image's corner, in the
@@ -1691,18 +1706,34 @@ impl IconLayout {
     /// 24, the image at 37,2, icon 0 0 90 36, label 26 37 63 54; "Vicon
     /// L32 X48 I1" 21 2 69 50, 72,2, 0 0 125 52, 44 53 81 70; "Vicon L32
     /// C1 P" of a spacing of 60 x 40 14 11 27 24, 30,2, 0 0 76 36).
+    ///
+    /// Version 6's large icons without a state list are laid out the same
+    /// way, with no state image (#1208; `lv1066.c` rounds lv1085, lv1125,
+    /// lv1201, lv1205, lv1245 and lv1273, `testdata/lv1085v6-windows.txt`,
+    /// `lv1124v6`, `lv1201v6`, `lv1205v6`, `lv1273v6`): the icon rectangle
+    /// the image and as much of the spacing as is left either side of it
+    /// (`(spacing - image) / 2` each, so an odd spacing's cell less a
+    /// pixel), 4 higher than the image; the label 1 under it, in its
+    /// middle; the bounds and the select bounds both ("Vicon" of 43 with no
+    /// images at 21,2: bounds 0 0 42 22, icon 0 0 42 4, label 2 5 39 22;
+    /// "Vicon L32" of 75: 0 0 74 54, 0 0 74 36, 18 37 55 54; "Vicon L32 P"
+    /// of 60: 0 0 60 54 at 14,2; "Vicon L16" of 59: 0 0 58 38; "Vicon L32
+    /// t4", a label of two lines 70 wide: 2 37 72 69; "Vicon t4" wider
+    /// than the icon, 43: label 0 5 43 37). Version 5's are
+    /// `icon_item_rects`' (13 0 61 55 of 75).
     fn with_state(&self, index: usize, at: crate::win32::gfx::Rect, rects: ItemRects) -> ItemRects {
         use crate::win32::gfx::Rect;
-        if let (LVS_ICON, Some((width, height)), true) = (self.view, self.large_state, self.themed) {
+        if let (LVS_ICON, true) = (self.view, self.themed) {
             let (iw, ih) = self.image.unwrap_or((0, 0));
             let beside = (self.spacing().0 - iw) / 2;
             let top = at.top - 2;
-            let icon = Rect::new(at.left - beside, top, at.left + beside + iw + self.state_room(), top + ih.max(height) + 4);
+            let high = self.large_state.map_or(0, |(_, height)| height).max(self.kept_state);
+            let icon = Rect::new(at.left - beside, top, at.left + beside + iw + self.state_room(), top + ih.max(high) + 4);
             let (label_width, label_height) = (rects.label.width(), rects.label.height());
             let label = Rect::sized(icon.left + (icon.width() - label_width) / 2, icon.bottom + 1, label_width, label_height);
             let bounds = icon.union(&label);
-            let state = Rect::sized(at.left, at.top + (ih - height).max(0) / 2, width, height);
-            return ItemRects { bounds, icon, label, select: bounds, state: Some(state), text: label };
+            let state = self.large_state.map(|(width, height)| Rect::sized(at.left, at.top + (ih - height).max(0) / 2, width, height));
+            return ItemRects { bounds, icon, label, select: bounds, state, text: label };
         }
         if let (LVS_ICON, Some((width, height))) = (self.view, self.large_state) {
             let iw = self.image.map_or(0, |i| i.0);
@@ -1804,8 +1835,21 @@ impl IconLayout {
         // (Large icons' image down to their label, 2 under the icon
         // rectangle: #1237, lv1237b, "Vicon L32 C1" the image 13..61 on
         // rows 34..37 of an icon rectangle 13 0 61 36, the label from 38.)
+        // Version 6's are hit only so far either side of the image, as
+        // version 5's, not across the whole icon rectangle (#1208; lv1273
+        // "Vicon L32": "hits at y 27: -20:-1/1 13:0/2 61:-1/1" of an icon
+        // rectangle 0 0 74 36).
         if self.view == LVS_ICON {
-            let icon = Rect::new(rects.icon.left, rects.icon.top, rects.icon.right, rects.label.top.max(rects.icon.bottom));
+            let (left, right) = match self.themed {
+                true => {
+                    let iw = self.image.map_or(0, |i| i.0);
+                    let beside = ((self.spacing().0 - iw) / 2).min(8);
+                    let image = rects.icon.left + (rects.icon.width() - iw) / 2;
+                    (image - beside, image + iw + beside)
+                }
+                false => (rects.icon.left, rects.icon.right),
+            };
+            let icon = Rect::new(left, rects.icon.top, right, rects.label.top.max(rects.icon.bottom));
             return ItemRects { icon, ..rects };
         }
         if self.view == LVS_LIST {
@@ -2264,10 +2308,12 @@ pub(super) fn arrange_icons(ctx: &ApiContext, hwnd: u32) {
     let from = if small { with_list(ctx, hwnd, |list| list.small_from.clone()) } else { Vec::new() };
     let mut points = Vec::new();
     let (mut slot, mut before): (usize, Option<crate::win32::gfx::Rect>) = (0, None);
-    // (Version 6's large icons with a state list go on to the next cell
-    // however far down the one before reaches: #1245, lv1245, "Vicon L32
-    // C1 P" at 14,2 14,42 14,82 with bounds 54 high and cells of 40.)
-    let overlap = !(view == LVS_ICON && layout.themed && layout.large_state.is_some());
+    // (Version 6's large icons go on to the next cell however far down
+    // the one before reaches, with a state list or without: #1245, lv1245,
+    // "Vicon L32 C1 P" at 14,2 14,42 14,82 with bounds 54 high and cells
+    // of 40; #1208, lv1124 "Vicon L32 P" 14,2 74,2 14,42 74,42 14,82,
+    // bounds 0 0 60 54.)
+    let overlap = !(view == LVS_ICON && layout.themed);
     for (nth, index) in icon_order(&layout).into_iter().enumerate() {
         let cell = |slot: usize| icon_cell(slot, layout.per_line, layout.down, layout.cell);
         slot = slot.max(from.get(nth).copied().unwrap_or(0));
