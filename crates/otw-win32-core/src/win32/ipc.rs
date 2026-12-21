@@ -203,8 +203,36 @@ fn overlapped_entry_size(ptr_size: u32) -> u32 {
     (3 * ptr_size + 4).next_multiple_of(ptr_size)
 }
 
+/// CreateIoCompletionPort of a handle that is not `ipc`'s: a file's binds
+/// its open file to the port (#1238, `kernel32::ports`); any other's goes
+/// on to `nt` as before.
+fn bind_file(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> Option<ApiOutcome> {
+    let (handle, existing, key) = (a[0] as u32, a[1] as u32, a[2]);
+    if handle == u32::MAX || !ctx.shared.borrow().files.contains_key(&handle) {
+        return None;
+    }
+    let fail = |error: u32| {
+        set_error(ctx, error);
+        Some(ApiOutcome::wide(0, 4))
+    };
+    // (A handle opened without FILE_FLAG_OVERLAPPED is refused before a
+    // port is made for it.)
+    if !crate::win32::kernel32::is_overlapped_file(ctx, handle) {
+        return fail(87); // ERROR_INVALID_PARAMETER
+    }
+    let port = if existing != 0 {
+        existing
+    } else {
+        crate::win32::nt::call(ctx, memory, "CreateIoCompletionPort", &[u64::from(u32::MAX), 0, 0, a[3]])?.value as u32
+    };
+    match crate::win32::kernel32::bind_file_port(ctx, handle, port, key) {
+        Ok(()) => Some(ApiOutcome::wide(u64::from(port), 4)),
+        Err(error) => fail(error),
+    }
+}
+
 /// Queue a completion packet on a port of this process and wake a waiter.
-fn post(ctx: &ApiContext, port: u32, bytes: u32, key: u64, overlapped: u64) {
+pub(crate) fn post(ctx: &ApiContext, port: u32, bytes: u32, key: u64, overlapped: u64) {
     let mut shared = ctx.shared.borrow_mut();
     if let Some(queue) = shared.nt.ports.get_mut(&port) {
         queue.push_back((bytes, key, overlapped, std::time::Instant::now()));
@@ -816,7 +844,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "CreateIoCompletionPort" => {
             // (file, existing port, key, threads)
             if !ours(p(0)) {
-                return None;
+                return bind_file(ctx, memory, a);
             }
             let port = if p(1) != 0 {
                 p(1)
@@ -837,7 +865,14 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         "SetFileCompletionNotificationModes" => {
             if !ours(p(0)) {
-                return None;
+                // A file's (#1238).
+                if !ctx.shared.borrow().files.contains_key(&p(0)) {
+                    return None;
+                }
+                return match crate::win32::kernel32::set_file_notification_modes(ctx, p(0), p(1)) {
+                    Ok(()) => ok(1),
+                    Err(error) => fail(error, 0),
+                };
             }
             let mut shared = ctx.shared.borrow_mut();
             if p(1) & 1 != 0 {
@@ -853,10 +888,20 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let outcome = crate::win32::nt::call(ctx, memory, "GetQueuedCompletionStatus", a)?;
             let overlapped = memory.read_ptr(p(3)).unwrap_or(0) as u32;
             if outcome.value != 0 && overlapped != 0 {
+                // A file's read that waited for its packet (#1238).
+                crate::win32::kernel32::packet_taken(ctx, memory, u64::from(overlapped));
                 // A finished operation that failed.
                 let status = memory.read_ptr(overlapped).unwrap_or(0);
                 if status == STATUS_CANCELLED {
                     return fail(ERROR_OPERATION_ABORTED, 0);
+                }
+                // A file's read at or past the end, or one a lock refused
+                // (eof1191.c, #1238).
+                if status == STATUS_END_OF_FILE {
+                    return fail(ERROR_HANDLE_EOF, 0);
+                }
+                if status == STATUS_FILE_LOCK_CONFLICT {
+                    return fail(crate::win32::locks::ERROR_LOCK_VIOLATION, 0);
                 }
                 if status != STATUS_SUCCESS && status != STATUS_PENDING && status & 0xC000_0000 == 0xC000_0000 {
                     return fail(ERROR_BROKEN_PIPE, 0);
@@ -879,9 +924,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 let bytes = memory.read_u32(scratch).unwrap_or(0);
                 let key = memory.read_ptr(scratch + 8).unwrap_or(0);
                 let overlapped = memory.read_ptr(scratch + 16).unwrap_or(0);
+                // A file's packet: its OVERLAPPED's status is the entry's
+                // Internal (eof1191.c, #1238).
+                let status = crate::win32::kernel32::packet_taken(ctx, memory, overlapped).unwrap_or(0);
                 let _ = memory.write_ptr(entry, key);
                 let _ = memory.write_ptr(entry + size, overlapped);
-                let _ = memory.write_ptr(entry + 2 * size, 0);
+                let _ = memory.write_ptr(entry + 2 * size, status);
                 let _ = memory.write_u32(entry + 3 * size, bytes);
                 removed += 1;
                 let more = ctx.shared.borrow().nt.ports.get(&p(0)).is_some_and(|q| !q.is_empty());

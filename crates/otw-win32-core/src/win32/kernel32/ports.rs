@@ -1,0 +1,198 @@
+//! FILE_FLAG_OVERLAPPED files bound to an I/O completion port (#1238), as
+//! `eof1191.c port1238` saw them on Windows Server 2025 and 2022, 32-bit
+//! and 64-bit alike:
+//!
+//! - CreateIoCompletionPort binds the open file, not the handle: a
+//!   duplicate posts to the same port with the same key (after the first
+//!   handle is closed too), another CreateFile of the file posts nothing.
+//!   Binding it again (to any port, through any of its handles) and
+//!   binding a handle opened without FILE_FLAG_OVERLAPPED fail with
+//!   ERROR_INVALID_PARAMETER; a port that is no port with
+//!   ERROR_INVALID_HANDLE.
+//! - Every ReadFile and WriteFile with an OVERLAPPED that ends (a read
+//!   always pends, a write is done in the call) posts a packet of the
+//!   bytes moved, its key and the OVERLAPPED: a read at or past the end
+//!   and one a lock refuses too (GetQueuedCompletionStatus then fails
+//!   with ERROR_HANDLE_EOF or ERROR_LOCK_VIOLATION, the packet still
+//!   taken). A write a lock refuses at once and a call without an
+//!   OVERLAPPED (ERROR_INVALID_PARAMETER) post none, nor does any call
+//!   whose hEvent has its low bit set, nor one after the port is closed.
+//! - With FILE_SKIP_COMPLETION_PORT_ON_SUCCESS (set before or after the
+//!   binding, and not cleared by modes 0) a write done in the call posts
+//!   none; a read still pends and posts.
+//! - A read whose OVERLAPPED has no event leaves Internal STATUS_PENDING
+//!   and InternalHigh as they were until its packet leaves the port
+//!   (GetOverlappedResult without waiting: ERROR_IO_INCOMPLETE, a
+//!   Sleep(100) later too); with an event, or on a file bound to no port,
+//!   they are written in the call.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use super::*;
+use std::collections::{HashMap, HashSet};
+
+const ERROR_INVALID_HANDLE: u32 = 6;
+const ERROR_INVALID_PARAMETER: u32 = 87;
+/// FILE_SKIP_COMPLETION_PORT_ON_SUCCESS.
+const SKIP_PORT_ON_SUCCESS: u32 = 1;
+/// The modes SetFileCompletionNotificationModes knows (with
+/// FILE_SKIP_SET_EVENT_ON_HANDLE).
+const KNOWN_MODES: u32 = 3;
+
+/// The process's open files bound to ports.
+#[derive(Default)]
+pub struct FilePorts {
+    next: u32,
+    /// The open file each handle is (a handle and its duplicates share it).
+    opened: HashMap<u32, u32>,
+    /// The port and key of each open file bound to one.
+    bound: HashMap<u32, (u32, u64)>,
+    /// Open files with FILE_SKIP_COMPLETION_PORT_ON_SUCCESS.
+    skip: HashSet<u32>,
+    /// The OVERLAPPEDs of reads whose status and bytes they get when their
+    /// packet leaves the port.
+    deferred: HashMap<u64, (u64, u32)>,
+    /// The OVERLAPPEDs of the file packets in ports (how many each).
+    queued: HashMap<u64, u32>,
+}
+
+impl FilePorts {
+    fn open_file(&mut self, handle: u32) -> u32 {
+        if let Some(&file) = self.opened.get(&handle) {
+            return file;
+        }
+        self.next += 1;
+        self.opened.insert(handle, self.next);
+        self.next
+    }
+}
+
+/// The port and key `handle`'s open file is bound to, while the port is
+/// open.
+fn port_of(ctx: &ApiContext, handle: u32) -> Option<(u32, u64)> {
+    let bound = {
+        let shared = ctx.shared.borrow();
+        let ports = shared.ext.get::<FilePorts>();
+        ports.opened.get(&handle).and_then(|file| ports.bound.get(file)).copied()
+    };
+    bound.filter(|&(port, _)| !crate::win32::sync::was_closed(ctx, port))
+}
+
+/// CreateIoCompletionPort of a file handle (`handle`) to `port`, which
+/// exists: the error it fails with.
+pub(crate) fn bind_file_port(ctx: &ApiContext, handle: u32, port: u32, key: u64) -> Result<(), u32> {
+    if !is_overlapped_file(ctx, handle) {
+        return Err(ERROR_INVALID_PARAMETER);
+    }
+    if !ctx.shared.borrow().nt.ports.contains_key(&port) {
+        return Err(ERROR_INVALID_HANDLE);
+    }
+    let mut shared = ctx.shared.borrow_mut();
+    let ports = shared.ext.get_mut::<FilePorts>();
+    let file = ports.open_file(handle);
+    if ports.bound.contains_key(&file) {
+        return Err(ERROR_INVALID_PARAMETER);
+    }
+    ports.bound.insert(file, (port, key));
+    Ok(())
+}
+
+/// SetFileCompletionNotificationModes of a file handle: the error it
+/// fails with.
+pub(crate) fn set_file_notification_modes(ctx: &ApiContext, handle: u32, modes: u32) -> Result<(), u32> {
+    if modes & !KNOWN_MODES != 0 || !is_overlapped_file(ctx, handle) {
+        return Err(ERROR_INVALID_PARAMETER);
+    }
+    if modes & SKIP_PORT_ON_SUCCESS != 0 {
+        let mut shared = ctx.shared.borrow_mut();
+        let ports = shared.ext.get_mut::<FilePorts>();
+        let file = ports.open_file(handle);
+        ports.skip.insert(file);
+    }
+    Ok(())
+}
+
+/// `to` is a duplicate of `from`: the same open file.
+pub(crate) fn duplicate_file_port(ctx: &ApiContext, from: u32, to: u32) {
+    let mut shared = ctx.shared.borrow_mut();
+    let ports = shared.ext.get_mut::<FilePorts>();
+    let file = ports.open_file(from);
+    ports.opened.insert(to, file);
+}
+
+/// `handle` is closed: its open file is forgotten with its last handle.
+pub(crate) fn forget_file_port(ctx: &ApiContext, handle: u32) {
+    let mut shared = ctx.shared.borrow_mut();
+    let ports = shared.ext.get_mut::<FilePorts>();
+    if let Some(file) = ports.opened.remove(&handle) {
+        if !ports.opened.values().any(|&other| other == file) {
+            ports.bound.remove(&file);
+            ports.skip.remove(&file);
+        }
+    }
+}
+
+/// The event an OVERLAPPED names (its low bit included).
+fn event_of(memory: &mut dyn GuestMemory, overlapped: u32) -> u64 {
+    memory.read_ptr(overlapped + 2 * memory.ptr_size() + 8).unwrap_or(0)
+}
+
+/// A read of a FILE_FLAG_OVERLAPPED `handle` has ended with `status` and
+/// `bytes`: its OVERLAPPED says so now, or (bound to a port, no event)
+/// once its packet leaves the port.
+pub(super) fn finish_pending_read(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, overlapped: u32, status: u64, bytes: u32) {
+    if event_of(memory, overlapped) == 0 && port_of(ctx, handle).is_some() {
+        let _ = memory.write_ptr(overlapped, STATUS_PENDING);
+        ctx.shared.borrow_mut().ext.get_mut::<FilePorts>().deferred.insert(u64::from(overlapped), (status, bytes));
+    } else {
+        finish_overlapped_as(ctx, memory, overlapped, status, bytes);
+    }
+}
+
+/// Overlapped I/O of `handle` has ended (`done_in_call`: a write, not a
+/// pending read): the packet for its open file's port.
+pub(super) fn post_file_packet(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, overlapped: u32, bytes: u32, done_in_call: bool) {
+    let Some((port, key)) = port_of(ctx, handle) else {
+        return;
+    };
+    // An event handle with its low bit set asks for no packet.
+    if event_of(memory, overlapped) & 1 != 0 {
+        return;
+    }
+    if done_in_call {
+        let shared = ctx.shared.borrow();
+        let ports = shared.ext.get::<FilePorts>();
+        if ports.opened.get(&handle).is_some_and(|file| ports.skip.contains(file)) {
+            return;
+        }
+    }
+    *ctx.shared.borrow_mut().ext.get_mut::<FilePorts>().queued.entry(u64::from(overlapped)).or_default() += 1;
+    crate::win32::ipc::post(ctx, port, bytes, key, u64::from(overlapped));
+}
+
+/// A packet for `overlapped` has left a port: a read's OVERLAPPED that
+/// waited for it gets its status and bytes. A file's packet's status
+/// (what GetQueuedCompletionStatusEx's entry says in Internal).
+pub(crate) fn packet_taken(ctx: &ApiContext, memory: &mut dyn GuestMemory, overlapped: u64) -> Option<u64> {
+    let (deferred, ours) = {
+        let mut shared = ctx.shared.borrow_mut();
+        let ports = shared.ext.get_mut::<FilePorts>();
+        let ours = match ports.queued.get_mut(&overlapped) {
+            Some(count) if *count > 1 => {
+                *count -= 1;
+                true
+            }
+            Some(_) => ports.queued.remove(&overlapped).is_some(),
+            None => false,
+        };
+        (ports.deferred.remove(&overlapped), ours)
+    };
+    if let Some((status, bytes)) = deferred {
+        let _ = memory.write_ptr(overlapped as u32, status);
+        let _ = memory.write_ptr(overlapped as u32 + memory.ptr_size(), u64::from(bytes));
+    }
+    ours.then(|| memory.read_ptr(overlapped as u32).unwrap_or(0))
+}

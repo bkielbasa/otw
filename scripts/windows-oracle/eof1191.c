@@ -299,12 +299,254 @@ static void first_round(const char *name, int first) {
     CloseHandle(h);
 }
 
-int main(void) {
+/* Round 7 (#1238, `eof1191.exe port1238`, the `port` lines): a file
+ * handle bound to an I/O completion port. After each ReadFile or WriteFile
+ * (as io_pending: lpNumberOfBytes, Internal, InternalHigh, the event,
+ * GetOverlappedResult without waiting), every packet the port holds
+ * (GetQueuedCompletionStatus waiting 0 ms: its result and last error, the
+ * bytes (12345 before), the key (0x5555 before) and the OVERLAPPED pointer
+ * (`o`, `o2`, NULL, `untouched` or `other`)), until one has none. */
+#define FILE2 DIR L"\\port.data"
+#define KEY 0x1238
+
+static void make_file2(void) {
+    char data[SIZE];
+    DWORD written;
+    HANDLE h = CreateFileW(FILE2, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
+    memset(data, 'x', SIZE);
+    WriteFile(h, data, SIZE, &written, NULL);
+    CloseHandle(h);
+}
+
+static HANDLE open2(DWORD flags) {
+    return CreateFileW(FILE2, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, flags,
+                       NULL);
+}
+
+#define UNTOUCHED ((OVERLAPPED *)(ULONG_PTR)0x7770)
+
+static void drain(HANDLE port, OVERLAPPED *o, OVERLAPPED *o2) {
+    int i;
+    for (i = 0; i < 4; i++) {
+        DWORD bytes = 12345, error;
+        ULONG_PTR key = 0x5555;
+        OVERLAPPED *got = UNTOUCHED;
+        BOOL ok = GetQueuedCompletionStatus(port, &bytes, &key, &got, 0);
+        error = ok ? 0 : GetLastError();
+        printf(" | packet %s %lu, bytes %lu, key %#llx, overlapped %s", ok ? "ok" : "err", error, bytes,
+               (unsigned long long)key,
+               got == o ? "o" : got == o2 && o2 ? "o2" : got == NULL ? "NULL" : got == UNTOUCHED ? "untouched" : "other");
+        if (got != o && (got != o2 || !o2))
+            break;
+    }
+}
+
+/* `event`: 0 none, 1 an event, 2 the event with its low bit set, 3 none
+ * and a Sleep(100) after the call. */
+static void port_io(const char *what, HANDLE h, HANDLE port, BOOL write, LONGLONG offset, DWORD length, int event) {
+    char buf[256];
+    DWORD moved = 12345, got = 54321, error;
+    OVERLAPPED o;
+    HANDLE ev = NULL;
+    BOOL ok, done;
+    memset(buf, 'y', sizeof buf);
+    memset(&o, 0, sizeof o);
+    o.Internal = 0xAAAA;
+    o.InternalHigh = 0xBBBB;
+    if (event == 1 || event == 2) {
+        ev = CreateEventW(NULL, TRUE, FALSE, NULL);
+        o.hEvent = event == 2 ? (HANDLE)((ULONG_PTR)ev | 1) : ev;
+    }
+    o.Offset = offset == -2 ? 0xFFFFFFFF : (DWORD)offset;
+    o.OffsetHigh = offset == -2 ? 0xFFFFFFFF : (DWORD)((ULONGLONG)offset >> 32);
+    if (write)
+        ok = WriteFile(h, buf, length, &moved, offset == -1 ? NULL : &o);
+    else
+        ok = ReadFile(h, buf, length, &moved, offset == -1 ? NULL : &o);
+    error = ok ? 0 : GetLastError();
+    if (event == 3)
+        Sleep(100);
+    printf("port  %-44s %s %lu, moved %lu", what, ok ? "ok" : "err", error, moved);
+    if (offset != -1) {
+        printf(", Internal %#llx, InternalHigh %llu, event %s", (unsigned long long)o.Internal,
+               (unsigned long long)o.InternalHigh,
+               !ev ? "none" : WaitForSingleObject(ev, 0) == WAIT_OBJECT_0 ? "set" : "unset");
+        done = GetOverlappedResult(h, &o, &got, FALSE);
+        printf("; GetOverlappedResult %s, bytes %lu", res(done), got);
+    }
+    drain(port, &o, NULL);
+    if (offset != -1)
+        printf(" | then Internal %#llx, InternalHigh %llu", (unsigned long long)o.Internal,
+               (unsigned long long)o.InternalHigh);
+    printf("\n");
+    if (ev)
+        CloseHandle(ev);
+}
+
+static void bound(const char *what, HANDLE r, HANDLE port) {
+    if (r)
+        printf("port  %-44s ok, %s\n", what, r == port ? "the port" : "another handle");
+    else
+        printf("port  %-44s err %lu\n", what, GetLastError());
+}
+
+static void port_rounds(void) {
+    HANDLE port = CreateIoCompletionPort(INVALID_HANDLE_VALUE, NULL, 0, 1), port2, h, d, s, locker, ev;
+    OVERLAPPED o, o2;
+    char buf[16];
+    DWORD moved;
+    OVERLAPPED_ENTRY entries[4];
+    ULONG removed, i;
+    BOOL ok;
+
+    make_file2();
+    h = open2(FILE_FLAG_OVERLAPPED);
+    bound("bind an overlapped handle", CreateIoCompletionPort(h, port, KEY, 0), port);
+    port_io("read 10 at 0 (whole)", h, port, FALSE, 0, 10, 1);
+    port_io("read 10 at 0, no event", h, port, FALSE, 0, 10, 0);
+    port_io("read 10 at 0, no event, again", h, port, FALSE, 0, 10, 0);
+    port_io("read 10 at 50, no event", h, port, FALSE, 50, 10, 0);
+    port_io("read 10 at 0, no event, Sleep(100)", h, port, FALSE, 0, 10, 3);
+    port_io("read 10 at 150 (past), no event", h, port, FALSE, 150, 10, 0);
+    port_io("read 0 at 50, no event", h, port, FALSE, 50, 0, 0);
+    port_io("read 10 at 0 (whole), again", h, port, FALSE, 0, 10, 1);
+    port_io("read 10 at 95 (cut short)", h, port, FALSE, 95, 10, 1);
+    port_io("read 10 at 100 (the end)", h, port, FALSE, 100, 10, 1);
+    port_io("read 10 at 150 (past)", h, port, FALSE, 150, 10, 1);
+    port_io("read 0 at 50", h, port, FALSE, 50, 0, 1);
+    port_io("read 0 at 150 (past)", h, port, FALSE, 150, 0, 1);
+    port_io("read 10, no OVERLAPPED", h, port, FALSE, -1, 10, 0);
+    locker = open2(0);
+    LockFile(locker, 0, 0, 16, 0);
+    port_io("read 4 at 0 (locked)", h, port, FALSE, 0, 4, 1);
+    port_io("read 4 at 0 (locked), no event", h, port, FALSE, 0, 4, 0);
+    port_io("write 4 at 0 (locked)", h, port, TRUE, 0, 4, 1);
+    port_io("low bit: read 4 at 0 (locked)", h, port, FALSE, 0, 4, 2);
+    UnlockFile(locker, 0, 0, 16, 0);
+    CloseHandle(locker);
+    port_io("write 10 at 0 (inside)", h, port, TRUE, 0, 10, 1);
+    port_io("write 10 at 0, no event", h, port, TRUE, 0, 10, 0);
+    port_io("write 0 at 50", h, port, TRUE, 50, 0, 1);
+    port_io("write 10, no OVERLAPPED", h, port, TRUE, -1, 10, 0);
+    port_io("low bit: read 10 at 0", h, port, FALSE, 0, 10, 2);
+    port_io("low bit: read 10 at 150 (past)", h, port, FALSE, 150, 10, 2);
+    port_io("low bit: write 10 at 0", h, port, TRUE, 0, 10, 2);
+    port_io("write 10 at 95 (extends)", h, port, TRUE, 95, 10, 1);
+    port_io("write 10 at 0xFFFFFFFF:FFFFFFFF (to the end)", h, port, TRUE, -2, 10, 1);
+
+    /* Two reads, then the packets in order; then the same by
+     * GetQueuedCompletionStatusEx (an entry's Internal and bytes). */
+    memset(&o, 0, sizeof o);
+    memset(&o2, 0, sizeof o2);
+    o2.Offset = 150;
+    ReadFile(h, buf, 10, &moved, &o);
+    ReadFile(h, buf, 10, &moved, &o2);
+    printf("port  %-44s", "two reads: 10 at 0, 10 at 150");
+    drain(port, &o, &o2);
+    printf("\n");
+    memset(&o, 0, sizeof o);
+    memset(&o2, 0, sizeof o2);
+    o2.Offset = 150;
+    ReadFile(h, buf, 10, &moved, &o);
+    ReadFile(h, buf, 10, &moved, &o2);
+    memset(entries, 0x55, sizeof entries);
+    removed = 77;
+    ok = GetQueuedCompletionStatusEx(port, entries, 4, &removed, 0, FALSE);
+    printf("port  %-44s %s, removed %lu", "two reads, GetQueuedCompletionStatusEx", res(ok), removed);
+    for (i = 0; ok && i < removed; i++)
+        printf(" | key %#llx, overlapped %s, Internal %#llx, bytes %lu", (unsigned long long)entries[i].lpCompletionKey,
+               entries[i].lpOverlapped == &o ? "o" : entries[i].lpOverlapped == &o2 ? "o2" : "other",
+               (unsigned long long)entries[i].Internal, entries[i].dwNumberOfBytesTransferred);
+    printf(" | then o: Internal %#llx, InternalHigh %llu; o2: Internal %#llx, InternalHigh %llu\n",
+           (unsigned long long)o.Internal, (unsigned long long)o.InternalHigh, (unsigned long long)o2.Internal,
+           (unsigned long long)o2.InternalHigh);
+
+    /* FILE_SKIP_COMPLETION_PORT_ON_SUCCESS. */
+    printf("port  %-44s %s\n", "skip on success", res(SetFileCompletionNotificationModes(h, 1)));
+    port_io("skip: read 10 at 0 (whole)", h, port, FALSE, 0, 10, 1);
+    port_io("skip: read 10 at 150 (past)", h, port, FALSE, 150, 10, 1);
+    port_io("skip: write 10 at 0 (inside)", h, port, TRUE, 0, 10, 1);
+    port_io("skip: write 0 at 50", h, port, TRUE, 50, 0, 1);
+    printf("port  %-44s %s\n", "skip on success off again", res(SetFileCompletionNotificationModes(h, 0)));
+    port_io("skip off: write 10 at 0 (inside)", h, port, TRUE, 0, 10, 1);
+    CloseHandle(h);
+    h = open2(FILE_FLAG_OVERLAPPED);
+    printf("port  %-44s %s\n", "skip on success, not bound", res(SetFileCompletionNotificationModes(h, 1)));
+    bound("then bound", CreateIoCompletionPort(h, port, KEY + 1, 0), port);
+    port_io("then: write 10 at 0 (inside)", h, port, TRUE, 0, 10, 1);
+    port_io("then: read 10 at 0 (whole)", h, port, FALSE, 0, 10, 1);
+    printf("port  %-44s %s\n", "skip set event on handle (2)", res(SetFileCompletionNotificationModes(h, 2)));
+    printf("port  %-44s %s\n", "modes 8", res(SetFileCompletionNotificationModes(h, 8)));
+    CloseHandle(h);
+
+    /* Bound twice; a duplicate. */
+    port2 = CreateIoCompletionPort(INVALID_HANDLE_VALUE, NULL, 0, 1);
+    h = open2(FILE_FLAG_OVERLAPPED);
+    bound("bind", CreateIoCompletionPort(h, port, KEY + 2, 0), port);
+    bound("bind again, the same port", CreateIoCompletionPort(h, port, KEY + 3, 0), port);
+    bound("bind again, another port", CreateIoCompletionPort(h, port2, KEY + 4, 0), port2);
+    port_io("then: read 10 at 0 (whole)", h, port, FALSE, 0, 10, 1);
+    port_io("then, port2: read 10 at 0 (whole)", h, port2, FALSE, 0, 10, 1);
+    DuplicateHandle(GetCurrentProcess(), h, GetCurrentProcess(), &d, 0, FALSE, DUPLICATE_SAME_ACCESS);
+    port_io("duplicate: read 10 at 0 (whole)", d, port, FALSE, 0, 10, 1);
+    port_io("duplicate: write 10 at 0 (inside)", d, port, TRUE, 0, 10, 1);
+    bound("bind the duplicate, another port", CreateIoCompletionPort(d, port2, KEY + 5, 0), port2);
+    CloseHandle(h);
+    port_io("duplicate, the first closed: read 10 at 0", d, port, FALSE, 0, 10, 1);
+    CloseHandle(d);
+    h = open2(FILE_FLAG_OVERLAPPED);
+    port_io("another handle of the file: read 10 at 0", h, port, FALSE, 0, 10, 1);
+    port_io("not bound: read 10 at 0, no event", h, port, FALSE, 0, 10, 0);
+    CloseHandle(h);
+
+    /* A port made with the binding. */
+    h = open2(FILE_FLAG_OVERLAPPED);
+    port2 = CreateIoCompletionPort(h, NULL, KEY + 6, 0);
+    bound("bind to a new port", port2, port2);
+    port_io("new port: read 10 at 0 (whole)", h, port2, FALSE, 0, 10, 1);
+    CloseHandle(port2);
+    port_io("the port closed: read 10 at 0 (whole)", h, port, FALSE, 0, 10, 1);
+    port_io("the port closed: write 10 at 0 (inside)", h, port, TRUE, 0, 10, 1);
+    CloseHandle(h);
+
+    /* A handle opened without FILE_FLAG_OVERLAPPED. */
+    s = open2(0);
+    bound("bind a synchronous handle", CreateIoCompletionPort(s, port, KEY + 7, 0), port);
+    port_io("sync: read 10 at 0 (whole)", s, port, FALSE, 0, 10, 1);
+    port_io("sync: read 10 at 150 (past)", s, port, FALSE, 150, 10, 1);
+    port_io("sync: read 10, no OVERLAPPED", s, port, FALSE, -1, 10, 0);
+    port_io("sync: write 10 at 0 (inside)", s, port, TRUE, 0, 10, 1);
+    port_io("sync: write 10, no OVERLAPPED", s, port, TRUE, -1, 10, 0);
+    port_io("sync low bit: read 10 at 0", s, port, FALSE, 0, 10, 2);
+    printf("port  %-44s %s\n", "sync: skip on success", res(SetFileCompletionNotificationModes(s, 1)));
+    port_io("sync skip: read 10 at 0 (whole)", s, port, FALSE, 0, 10, 1);
+    port_io("sync skip: read 10 at 150 (past)", s, port, FALSE, 150, 10, 1);
+    CloseHandle(s);
+
+    /* What is not a file or not a port. */
+    bound("bind no handle (0x1234)", CreateIoCompletionPort((HANDLE)(ULONG_PTR)0x1234, port, KEY, 0), port);
+    ev = CreateEventW(NULL, TRUE, FALSE, NULL);
+    h = open2(FILE_FLAG_OVERLAPPED);
+    bound("bind to an event", CreateIoCompletionPort(h, ev, KEY, 0), ev);
+    bound("bind an event", CreateIoCompletionPort(ev, port, KEY, 0), port);
+    CloseHandle(h);
+    CloseHandle(ev);
+    CloseHandle(port);
+    DeleteFileW(FILE2);
+}
+
+int main(int argc, char **argv) {
     char data[SIZE];
     DWORD written;
     HANDLE h;
     NtReadFileFn nt = (NtReadFileFn)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtReadFile");
     CreateDirectoryW(DIR, NULL);
+    if (argc > 1 && !strcmp(argv[1], "port1238")) {
+        printf("port  %d-bit\n", (int)sizeof(void *) * 8);
+        port_rounds();
+        RemoveDirectoryW(DIR);
+        return 0;
+    }
     h = CreateFileW(FILE0, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
     memset(data, 'x', SIZE);
     WriteFile(h, data, SIZE, &written, NULL);

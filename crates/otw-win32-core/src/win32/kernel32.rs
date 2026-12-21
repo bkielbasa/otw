@@ -16,8 +16,9 @@ mod modules;
 mod times;
 mod files;
 mod heap;
+mod ports;
 
-pub use self::{modules::*, times::*, files::*, heap::*};
+pub use self::{modules::*, times::*, files::*, heap::*, ports::*};
 
 const INVALID: u32 = u32::MAX;
 
@@ -794,7 +795,9 @@ pub fn dispatch(
             if crate::win32::nt::io_blocked(ctx, args[0], u64::from(args[2]), false) {
                 // Another handle's exclusive lock is on the range (#1126).
                 if pending {
-                    finish_overlapped_as(ctx, memory, overlapped, STATUS_FILE_LOCK_CONFLICT, 0);
+                    // (A packet for its port too, #1238.)
+                    finish_pending_read(ctx, memory, args[0], overlapped, STATUS_FILE_LOCK_CONFLICT, 0);
+                    post_file_packet(ctx, memory, args[0], overlapped, 0, false);
                     return ok(pend(ctx, memory, args[0], args[3], kept));
                 }
                 if name == "ReadFile" && args[3] != 0 {
@@ -822,10 +825,12 @@ pub fn dispatch(
                 if args[3] != 0 {
                     let _ = memory.write_u32(args[3], 0);
                 }
-                finish_overlapped_as(ctx, memory, overlapped, STATUS_END_OF_FILE, 0);
                 if pending {
+                    finish_pending_read(ctx, memory, args[0], overlapped, STATUS_END_OF_FILE, 0);
+                    post_file_packet(ctx, memory, args[0], overlapped, 0, false);
                     return ok(pend(ctx, memory, args[0], args[3], kept));
                 }
+                finish_overlapped_as(ctx, memory, overlapped, STATUS_END_OF_FILE, 0);
                 set_error(ctx, ERROR_HANDLE_EOF);
                 return ok(0);
             }
@@ -833,7 +838,8 @@ pub fn dispatch(
                 note_moved_bytes(ctx, args[0], bytes.len());
                 if pending {
                     let _ = memory.write_bytes(args[1], bytes);
-                    finish_overlapped(ctx, memory, overlapped, bytes.len() as u32);
+                    finish_pending_read(ctx, memory, args[0], overlapped, 0, bytes.len() as u32);
+                    post_file_packet(ctx, memory, args[0], overlapped, bytes.len() as u32, false);
                     return ok(pend(ctx, memory, args[0], args[3], kept));
                 }
                 finish_overlapped(ctx, memory, overlapped, bytes.len() as u32);
@@ -919,6 +925,10 @@ pub fn dispatch(
                 note_moved_bytes(ctx, args[0], count);
                 keep_position(ctx, args[0], kept);
                 finish_overlapped(ctx, memory, overlapped, count as u32);
+                if overlapped_file {
+                    // Done in the call: a packet for its port (#1238).
+                    post_file_packet(ctx, memory, args[0], overlapped, count as u32, true);
+                }
             }
             match written {
                 Some(count) => {
@@ -1106,6 +1116,8 @@ pub fn dispatch(
                         drop(shared);
                         // And its FILE_FLAG_OVERLAPPED (#1206).
                         set_overlapped_file(ctx, handle, is_overlapped_file(ctx, args[1]));
+                        // And the port its open file is bound to (#1238).
+                        duplicate_file_port(ctx, args[1], handle);
                         handle
                     }
                     // (Objects of other kinds: the same handle, as before.)
@@ -1762,6 +1774,8 @@ mod access_tests;
 mod file_tests;
 #[cfg(test)]
 mod eof_tests;
+#[cfg(test)]
+mod ports_tests;
 #[cfg(test)]
 mod shown_tests;
 #[cfg(test)]

@@ -510,6 +510,8 @@ const PIPES_FOR_32_BIT: &[&str] = &[
     // Named pipes (WiX's Burn talks to its elevated copy through them).
     "CreateNamedPipeW", "CreateNamedPipeA", "ConnectNamedPipe", "DisconnectNamedPipe", "SetNamedPipeHandleState",
     "WaitNamedPipeW", "WaitNamedPipeA", "GetNamedPipeInfo", "GetProcessId",
+    // A pipe's or a file's (#1238).
+    "SetFileCompletionNotificationModes",
 ];
 /// The same that take a handle first: `ipc` answers only for its own
 /// (numbered from `kobj::FIRST_HANDLE`), the rest goes on as before.
