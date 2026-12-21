@@ -101,6 +101,21 @@ fn view_rect_answer(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) -
     }
 }
 
+/// Where large or small icons' items are, in the client area's
+/// coordinates, for LVM_SCROLL that way with no bar (`no_bar_scroll`):
+/// version 5's items' bounds and 2 past them, as the bars last took
+/// them, version 6's view rectangle (its items alone). None for no items.
+fn icon_items_rect(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) -> Option<(i32, i32, i32, i32)> {
+    if with_list(ctx, hwnd, |list| list.items.len()) == 0 {
+        return None;
+    }
+    if ctx.shared.borrow().uxtheme.themed {
+        return Some(view_rect_answer(ctx, memory, hwnd));
+    }
+    let (extent, origin) = with_list(ctx, hwnd, |list| (list.view_extent, (list.scrolled_across, list.scrolled)));
+    extent.map(|e| (e.0 - origin.0, e.1 - origin.1, e.2 - origin.0, e.3 - origin.1))
+}
+
 fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
     let count = || with_list(ctx, hwnd, |list| list.items.len());
     // A virtual list (LVS_OWNERDATA) keeps no items, from the start.
@@ -961,7 +976,8 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
         // LVM_SCROLL(dx, dy), pixels (#898): a report view goes down by
         // `scroll_rows` and across by the pixels, a list view across by
         // `scroll_columns` and not at all, FALSE, when dy is not 0; the
-        // icons by the pixels. TRUE otherwise.
+        // icons by the pixels, where no bar shows that way as far as
+        // `no_bar_scroll` lets them (#1300). TRUE otherwise.
         0x1014 => {
             let (dx, dy) = (wparam as i32, lparam as i32);
             match view_of(ctx, hwnd) {
@@ -985,7 +1001,58 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                 // the bar at 21, 0,-500 goes to 50 above them, the bar at
                 // 0; then 0,5000 to 333, the bar's last, not 283, #978.)
                 _ => {
+                    let (style, client, v6) = (list_style(ctx, hwnd), client_size(ctx, hwnd), ctx.shared.borrow().uxtheme.themed);
+                    // (LVS_NOSCROLL: FALSE, and nothing moves, in both
+                    // versions; Windows, lv1300, 288 steps of each.)
+                    if style & LVS_NOSCROLL != 0 {
+                        return 0;
+                    }
                     for (vertical, by) in [(true, dy), (false, dx)] {
+                        let shown = style & if vertical { user::WS_VSCROLL } else { user::WS_HSCROLL } != 0;
+                        if !shown {
+                            let (_, max, pos, page) = ctx.shared.borrow().gui.window(hwnd).map_or((0, 0, 0, 0), |w| w.scroll[vertical as usize]);
+                            // (Version 5 with no bar at all, neither shown
+                            // nor given a range, does not move either:
+                            // lv989.c, run 50504499585, small icons with
+                            // the origin at -50,-30, LVM_SCROLL 5,5.)
+                            let barless = ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| w.scroll.iter().all(|bar| bar.1 == 0 && bar.3 == 0));
+                            let none_shown = style & (user::WS_VSCROLL | user::WS_HSCROLL) == 0;
+                            let how = match () {
+                                _ if none_shown && (v6 || barless) => NoBar::Still,
+                                _ if !v6 && page > 0 => NoBar::Bar { pos, last: user::scroll_position(0, max, page, i32::MAX) },
+                                _ => NoBar::Items,
+                            };
+                            let items = if how == NoBar::Items { icon_items_rect(ctx, memory, hwnd) } else { None };
+                            let moves = no_bar_scroll(by, items, client, vertical, how);
+                            // (Version 5 held back on gives the hidden bar
+                            // the items' range, whole in its page, where
+                            // the other bar is shown or has a range:
+                            // Windows, lv1300, eight large icons from 3
+                            // to 85, 10,0 moves 3 and sets SB_HORZ 0..81
+                            // page 82; with neither, it stays 0..0.)
+                            let other = ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| w.scroll[!vertical as usize].3);
+                            let other_shown = style & if vertical { user::WS_HSCROLL } else { user::WS_VSCROLL } != 0;
+                            if let (false, NoBar::Items, Some(items), true, true) = (v6, how, items, by > moves, other_shown || other > 0) {
+                                let extent = if vertical { items.3 - items.1 } else { items.2 - items.0 }.max(0);
+                                with_list(ctx, hwnd, |list| list.bars_set[vertical as usize] = Some(((extent - 1).max(0), extent as u32)));
+                                if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+                                    w.scroll[vertical as usize] = (0, (extent - 1).max(0), 0, extent as u32);
+                                }
+                            }
+                            let to = with_list(ctx, hwnd, |list| {
+                                let at = if vertical { list.scrolled } else { list.scrolled_across };
+                                let to = at.saturating_add(moves);
+                                let (at, synced) = if vertical { (&mut list.scrolled, &mut list.synced.0) } else { (&mut list.scrolled_across, &mut list.synced.1) };
+                                let moved = to != *at;
+                                *at = to;
+                                *synced = to;
+                                moved
+                            });
+                            if to {
+                                invalidate_control(ctx, hwnd);
+                            }
+                            continue;
+                        }
                         let (_, max, pos, page) = ctx.shared.borrow().gui.window(hwnd).map_or((0, 0, 0, 0), |w| w.scroll[vertical as usize]);
                         let last = user::scroll_position(0, max, page, i32::MAX);
                         // (The bar counts from the view rectangle's left

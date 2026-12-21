@@ -85,6 +85,15 @@ fn parse(line: &str) -> Option<Step> {
     Some(Step { kind: kind.to_string(), by, ret: n[0] as u32, top: n[1], origin: (n[2] as u32, n[3], n[4]), bars: [bar(8), bar(12)] })
 }
 
+/// LVM_GETORIGIN of a list in OTW: its answer and the point (-77,-77
+/// where it writes none).
+fn origin_of(ctx: &ApiContext, program: &mut Program, list: u32) -> (u32, (i32, i32)) {
+    program.write_u32(0x7_0000, -77i32 as u32).unwrap();
+    program.write_u32(0x7_0004, -77i32 as u32).unwrap();
+    let got = listview_proc(ctx, program, list, 0x1029, 0, 0x7_0000);
+    (got, (program.read_u32(0x7_0000).unwrap() as i32, program.read_u32(0x7_0004).unwrap() as i32))
+}
+
 /// The bars of a list in OTW as (min, max, page, pos), down and across.
 fn bars_of(ctx: &ApiContext, list: u32) -> [(i32, i32, u32, i32); 2] {
     [1, 0].map(|bar| {
@@ -102,8 +111,9 @@ fn bars_of(ctx: &ApiContext, list: u32) -> [(i32, i32, u32, i32); 2] {
 /// dy in rows rounded to the nearest, a half away from 0, and across by
 /// dx pixels; a list view across by dx in columns, a part of one a whole
 /// one (version 5 back 2 pixels further), and with a dy not 0 not at all,
-/// FALSE; the icons by the pixels (across where Windows had no room aside,
-/// #1300); each kept inside its items. Nothing is
+/// FALSE; the icons by the pixels, each kept inside its items (across,
+/// where their items fit, not at all: they start at the client's left,
+/// #1300). Nothing is
 /// left over between steps. LVM_GETTOPINDEX is a report's first row;
 /// LVM_GETORIGIN in a report or a list view FALSE in version 5, in
 /// version 6 how far across and down it is in pixels. Where OTW's row or
@@ -120,6 +130,7 @@ fn lvm_scroll_moves_as_on_windows() {
         ctx.shared.borrow_mut().gui.window_mut(first).unwrap().visible = false;
         let (mut name, mut view, mut font, mut images, mut skip) = (String::new(), 0, String::new(), 0, false);
         let (mut lv, mut before_ours, mut before_theirs, mut last_kind) = (0, [0; 2], [0; 2], String::new());
+        let (mut made_ours, mut made_theirs) = (0, 0);
         for line in oracle.lines() {
             if let Some(rest) = line.strip_prefix("lv1275 ") {
                 let (what, numbers) = rest.split_once(": ").unwrap();
@@ -154,6 +165,7 @@ fn lvm_scroll_moves_as_on_windows() {
                 if view == LVS_LIST && step.bars[1].2 == 0 {
                     (skip, aside) = (true, aside + 1);
                 }
+                made_theirs = step.origin.1;
                 continue;
             }
             // A new list for "fresh" and "start" and the first "again".
@@ -164,6 +176,7 @@ fn lvm_scroll_moves_as_on_windows() {
                 lv = make(&ctx, program, view, &font, images);
                 before_ours = [0; 2];
                 before_theirs = [0; 2];
+                made_ours = origin_of(&ctx, program, lv).1 .0;
             }
             last_kind = step.kind.clone();
             let ret = listview_proc(&ctx, program, lv, 0x1014, step.by.0 as u32, step.by.1 as u32);
@@ -172,19 +185,24 @@ fn lvm_scroll_moves_as_on_windows() {
                 wrong.push(format!("{what}: answered {ret} for {}", step.ret));
             }
             let ours = bars_of(&ctx, lv);
+            // (Aside: icons across where OTW's items do not reach where
+            // Windows' do: version 5's large icons in Tahoma 8, a label
+            // furthest left at 1 in Windows, at 0 in OTW (Windows moves
+            // 1); version 6's in Arial 20, their view from 4 in OTW, from 0
+            // in Windows, #1208; version 6's small icons in Arial 20 with
+            // no images, a horizontal bar in OTW and none in Windows,
+            // #1312.)
+            let unlike = matches!((v6, view, font.as_str(), images), (false, LVS_ICON, "Tahoma 8", _) | (true, LVS_ICON, "Arial 20", _) | (true, LVS_SMALLICON, "Arial 20", 0));
+            let across_aside = unlike && step.by.0 != 0;
+            aside_steps += across_aside as usize;
             for bar in 0..2 {
                 let theirs = step.bars[bar];
-                let (their_last, our_last) = (last_of(theirs), last_of(ours[bar]));
-                // (Aside: icons across where Windows has no room that way,
-                // there not moved, though lv1085's large icons with no bar
-                // across were, #1300.)
-                let no_room = theirs.2 == 0 || theirs.2 as i32 > theirs.1 - theirs.0;
-                if bar == 1 && matches!(view, LVS_ICON | LVS_SMALLICON) && no_room && step.by.0 != 0 {
-                    aside_steps += 1;
+                if bar == 1 && across_aside {
                     before_ours[bar] = ours[bar].3;
                     before_theirs[bar] = theirs.3;
                     continue;
                 }
+                let (their_last, our_last) = (last_of(theirs), last_of(ours[bar]));
                 let want = if theirs.3 == their_last && their_last > 0 {
                     our_last
                 } else if theirs.3 == 0 {
@@ -198,6 +216,14 @@ fn lvm_scroll_moves_as_on_windows() {
                 before_ours[bar] = ours[bar].3;
                 before_theirs[bar] = theirs.3;
             }
+            // Large and small icons across: as far as Windows' from where
+            // each list was made (#1300: not at all where the items fit).
+            if matches!(view, LVS_ICON | LVS_SMALLICON) && !across_aside {
+                let ours = origin_of(&ctx, program, lv).1 .0 - made_ours;
+                if ours != step.origin.1 - made_theirs {
+                    wrong.push(format!("{what}: {ours} across for {}", step.origin.1 - made_theirs));
+                }
+            }
             // A report's top index is its bar's position.
             if view == LVS_REPORT {
                 assert_eq!(step.top, step.bars[0].3, "{what}");
@@ -209,10 +235,7 @@ fn lvm_scroll_moves_as_on_windows() {
             // LVM_GETORIGIN: none (the point as it was) or the pixels;
             // Windows' own where OTW is where Windows is.
             if matches!(view, LVS_REPORT | LVS_LIST) {
-                program.write_u32(0x7_0000, -77i32 as u32).unwrap();
-                program.write_u32(0x7_0004, -77i32 as u32).unwrap();
-                let got = listview_proc(&ctx, program, lv, 0x1029, 0, 0x7_0000);
-                let point = (program.read_u32(0x7_0000).unwrap() as i32, program.read_u32(0x7_0004).unwrap() as i32);
+                let (got, point) = origin_of(&ctx, program, lv);
                 let unit = unit_of(&ctx, lv, view);
                 let want = match (step.origin.0, view) {
                     (0, _) => (-77, -77),
@@ -229,7 +252,7 @@ fn lvm_scroll_moves_as_on_windows() {
     }
     let (set_aside, wrong): (Vec<String>, Vec<String>) = wrong.into_iter().partition(|w| w.ends_with("(aside)"));
     assert!(wrong.is_empty(), "{} of {checked} wrong:\n{}", wrong.len(), wrong.join("\n"));
-    assert!(checked >= 2700 && aside <= 9 && aside_steps <= 280, "{checked} checked, {aside} blocks and {aside_steps} steps aside:\n{}", set_aside.join("\n"));
+    assert!(checked >= 2700 && aside <= 9 && aside_steps <= 56, "{checked} checked, {aside} blocks and {aside_steps} steps aside:\n{}", set_aside.join("\n"));
 }
 
 /// #1275: a list view's columns for every dx from 3 columns and 3 pixels
@@ -279,4 +302,142 @@ fn a_list_views_columns_for_every_dx_as_on_windows() {
     // (2 versions, 2 fonts, 2 images, 2 starts: 6 columns and 7 steps
     // each.)
     assert_eq!(checked, 9904, "{checked}");
+}
+
+/// LVM_GETORIGIN's point of a list in a line of lv1066.c's rounds
+/// lv1085 and lv1300 ("origin 1: x,y").
+fn origin_in(line: &str) -> (i32, i32) {
+    let (x, y) = line.split_once("; origin ").unwrap().1.split_once(": ").unwrap().1.split_once(';').unwrap().0.split_once(',').unwrap();
+    (x.parse().unwrap(), y.parse().unwrap())
+}
+
+/// lv1300's list `title` ("LVS_ICON, 190 x 150, 6 items[, no images |
+/// LVS_ALIGNLEFT | LVS_NOSCROLL | LVS_AUTOARRANGE], before"): lv1085's
+/// lists, labels as wide as Windows' ("item 3" 33, "item 10" 39), and
+/// what is done before the step.
+fn make1300(ctx: &ApiContext, program: &mut Program, title: &str, v6: bool) -> u32 {
+    let parts: Vec<&str> = title.split(", ").collect();
+    let view = if parts[0] == "LVS_ICON" { LVS_ICON } else { LVS_SMALLICON };
+    let (width, height) = parts[1].split_once(" x ").unwrap();
+    let count: u32 = parts[2].split_once(' ').unwrap().0.parse().unwrap();
+    let style = parts[3..parts.len() - 1].iter().fold(0, |style, part| {
+        style
+            | match *part {
+                "LVS_ALIGNLEFT" => LVS_ALIGNLEFT,
+                "LVS_NOSCROLL" => LVS_NOSCROLL,
+                "LVS_AUTOARRANGE" => LVS_AUTOARRANGE,
+                _ => 0,
+            }
+    });
+    let list = sized_list(ctx, program, view | style | 0x40, width.parse().unwrap(), height.parse().unwrap());
+    let list = if v6 { list } else { faced(ctx, list) };
+    if !parts.contains(&"no images") {
+        listview_proc(ctx, program, list, 0x1003, 1, image_list_of(ctx, 0x00AC_0010, 16));
+        listview_proc(ctx, program, list, 0x1003, 0, image_list_of(ctx, 0x00AC_0020, 32));
+    }
+    for index in 0..count {
+        insert_item(ctx, program, list, Some(&format!("item {index}")), index, 0, 0);
+    }
+    let widths: Vec<i32> = (0..count).map(|index| if index < 10 { 33 } else { 39 }).collect();
+    super::list_icon_arrange::windows_labels(ctx, program, list, &widths);
+    let pre = parts[parts.len() - 1];
+    match pre.strip_prefix("item 0 at ") {
+        Some(point) => {
+            let (x, y) = point.split_once(',').unwrap();
+            super::list_icon_arrange::set_position32(ctx, program, list, 0, (x.parse().unwrap(), y.parse().unwrap()));
+        }
+        None => {
+            let by: Vec<i32> = pre.trim_start_matches("after ").trim_end_matches(" twice").split(',').filter_map(|n| n.parse().ok()).collect();
+            for _ in 0..if pre.ends_with("twice") { 2 } else if by.is_empty() { 0 } else { 1 } {
+                listview_proc(ctx, program, list, 0x1014, by[0] as u32, by[1] as u32);
+            }
+        }
+    }
+    list
+}
+
+/// #1300: LVM_SCROLL of large and small icons where a bar has little or
+/// no room, replayed from Windows Server 2025 (Server 2022 the same to
+/// the byte; `scripts/windows-oracle/lv1066.c` round lv1300, run
+/// 50903915099, `testdata/lv1300-windows.txt` and
+/// `lv1300v6-windows.txt`): lv1085's lists, new, scrolled first or with
+/// item 0 put outside the client, each step from a new list. Where no bar
+/// shows that way they go as far as their items alone leave
+/// (`no_bar_scroll`): six large icons from 13 in a client 169 wide go 10
+/// for 10,0 and 13 for 14,0, eight with no images from 3 go 3, and back
+/// not at all; not at all with LVS_NOSCROLL, in version 6 with neither
+/// bar, and in version 5 where the hidden bar has a range that leaves
+/// none. Each step's answer and how far the origin went, down and
+/// across, against Windows'.
+#[test]
+fn lvm_scroll_of_icons_with_no_room_as_on_windows() {
+    let mut elsewhere = Vec::new();
+    let mut same = 0;
+    for (oracle, v6) in [(include_str!("../../testdata/lv1300-windows.txt"), false), (include_str!("../../testdata/lv1300v6-windows.txt"), true)] {
+        let (ctx, mut program, first) = program_list(4, 0);
+        let program = &mut program;
+        ctx.shared.borrow_mut().uxtheme.themed = v6;
+        ctx.shared.borrow_mut().gui.window_mut(first).unwrap().visible = false;
+        let (mut title, mut theirs_before) = ("", (0, 0));
+        for line in oracle.lines() {
+            if let Some(rest) = line.strip_prefix("lv1300 ") {
+                title = rest;
+                continue;
+            }
+            let Some((what, _)) = line.strip_prefix("  ").and_then(|l| l.split_once(": style ")) else { continue };
+            if what == "before" {
+                theirs_before = origin_in(line);
+                continue;
+            }
+            let (by, ret) = what.split_once(" ret ").unwrap();
+            let (dx, dy) = by.split_once(',').unwrap();
+            let (dx, dy): (i32, i32) = (dx.parse().unwrap(), dy.parse().unwrap());
+            let list = make1300(&ctx, program, title, v6);
+            let ours_before = origin_of(&ctx, program, list).1;
+            let got = listview_proc(&ctx, program, list, 0x1014, dx as u32, dy as u32);
+            let ours = origin_of(&ctx, program, list).1;
+            let theirs = origin_in(line);
+            let (moved, wanted) = ((ours.0 - ours_before.0, ours.1 - ours_before.1), (theirs.0 - theirs_before.0, theirs.1 - theirs_before.1));
+            assert_eq!(got.to_string(), ret, "version 6 {v6}: {title}: {what}");
+            if moved == wanted {
+                same += 1;
+            } else {
+                elsewhere.push(format!("version 6 {v6}: {title}: {what}: moved {moved:?} for {wanted:?}"));
+            }
+            ctx.shared.borrow_mut().gui.window_mut(list).unwrap().visible = false;
+        }
+    }
+    // (Elsewhere, where OTW's items or bars are not Windows' before the
+    // step, #1312: version 5's 67, LVS_AUTOARRANGE large icons whose
+    // hidden bar Windows gave a range when item 0 was put aside (0..90
+    // page 91) and OTW did not, 24; its small icons' bar down, 18 and 3;
+    // LVS_ALIGNLEFT's bar across after LVM_SCROLL, 9; a vertical bar
+    // Windows shows and OTW does not with item 0 at 400,2, 7; small
+    // icons' bounds from 2 down in Windows, 6. Version 6's 253: its large
+    // icons' rectangles and LVS_ALIGNLEFT lists, #1208 and #1307, and its
+    // small icons' view after an item put aside.)
+    let v5 = elsewhere.iter().filter(|line| line.starts_with("version 6 false")).count();
+    assert_eq!((same, v5, elsewhere.len() - v5), (3136, 67, 253), "{}", elsewhere.join("\n"));
+}
+
+/// #1300: `no_bar_scroll`'s rule alone, in Windows' numbers (lv1085,
+/// lv1275 and lv1300, version 5).
+#[test]
+fn no_bar_scroll_goes_as_far_as_the_items_leave() {
+    // Six large icons from 13 to 138 in a client 169 x 146.
+    let six = Some((13, 0, 138, 207));
+    assert_eq!([10, 14, 100_000, -10].map(|by| no_bar_scroll(by, six, (169, 146), false, NoBar::Items)), [10, 13, 13, 0]);
+    // Eight with no images from 3 to 85 in 109: 3; lv1275's 100 items
+    // from 0 to 174 in 179: none.
+    assert_eq!(no_bar_scroll(10, Some((3, 0, 85, 154)), (109, 66), false, NoBar::Items), 3);
+    assert_eq!(no_bar_scroll(100_000, Some((0, 0, 174, 1057)), (179, 156), false, NoBar::Items), 0);
+    // Left of the client by 20: back 20 at most; down past it by the
+    // rest.
+    assert_eq!([-10, -100_000].map(|by| no_bar_scroll(by, Some((-20, 0, 150, 100)), (169, 146), false, NoBar::Items)), [-10, -20]);
+    assert_eq!(no_bar_scroll(100, Some((0, 0, 150, 200)), (169, 146), true, NoBar::Items), 54);
+    // None, a range that leaves none, LVS_NOSCROLL.
+    assert_eq!(no_bar_scroll(10, None, (169, 146), false, NoBar::Items), 0);
+    assert_eq!(no_bar_scroll(10, six, (169, 146), false, NoBar::Bar { pos: 0, last: 0 }), 0);
+    assert_eq!([7, -9].map(|by| no_bar_scroll(by, None, (0, 0), false, NoBar::Bar { pos: 3, last: 5 })), [2, -3]);
+    assert_eq!(no_bar_scroll(10, six, (169, 146), false, NoBar::Still), 0);
 }

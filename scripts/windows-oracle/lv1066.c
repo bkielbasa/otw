@@ -75,6 +75,8 @@
  * `lv1275` (#1275, both versions): how far LVM_SCROLL moves a list in
  * each view, by font and small images, and what it answers; `lv1275 b`:
  * the list view's columns for every dx.
+ * `lv1300` (#1300, both versions): LVM_SCROLL of large and small icons
+ * with little or no room for a bar, after items put outside the client.
  * `lv1187` (#1187, both versions, built 32- and 64-bit): LVM_SETICONSPACING
  * of -1 spelled as (LPARAM)-1 and as MAKELPARAM(-1, -1), and halves of -1.
  *
@@ -3037,6 +3039,63 @@ static void lv1275(void) {
     }
 }
 
+/* lv1300 (#1300, both versions): how far LVM_SCROLL moves large and
+ * small icons where a bar has little or no room, from a new list each
+ * step. Lists (lv1085's): 190 x 150 with 6 items, 130 x 70 with 8 and no
+ * images, 190 x 90 with 12 and LVS_ALIGNLEFT, 300 x 120 with 4, 130 x 70
+ * with 8 and LVS_NOSCROLL, and with LVS_AUTOARRANGE. Before the step
+ * nothing, LVM_SCROLL 0,10, 10,0 or 5,5 twice, or item 0 put at -20,2,
+ * 2,-30, 400,2 or 2,400 (LVM_SETITEMPOSITION32); the state then is a
+ * "before" line. Each step's line is lv1085's state line (the bars,
+ * LVM_GETORIGIN, LVM_GETVIEWRECT, the items' bounds together). */
+static void pre1300(HWND lv, int pre) {
+    POINT at[] = {{-20, 2}, {2, -30}, {400, 2}, {2, 400}};
+    switch (pre) {
+    case 1: SendMessageW(lv, LVM_SCROLL, 0, 10); break;
+    case 2: SendMessageW(lv, LVM_SCROLL, 10, 0); break;
+    case 3: case 4: case 5: case 6: SendMessageW(lv, LVM_SETITEMPOSITION32, 0, (LPARAM)&at[pre - 3]); break;
+    case 7: SendMessageW(lv, LVM_SCROLL, 5, 5); SendMessageW(lv, LVM_SCROLL, 5, 5); break;
+    }
+}
+
+static void lv1300(void) {
+    HIMAGELIST s16 = images(16), s32 = images(32);
+    static const struct {
+        const char *name;
+        DWORD style;
+        int w, h, count, images;
+    } lists[] = {
+        {"190 x 150, 6 items", 0, 190, 150, 6, 1},
+        {"130 x 70, 8 items, no images", 0, 130, 70, 8, 0},
+        {"190 x 90, 12 items, LVS_ALIGNLEFT", LVS_ALIGNLEFT, 190, 90, 12, 1},
+        {"300 x 120, 4 items", 0, 300, 120, 4, 1},
+        {"130 x 70, 8 items, LVS_NOSCROLL", LVS_NOSCROLL, 130, 70, 8, 1},
+        {"130 x 70, 8 items, LVS_AUTOARRANGE", LVS_AUTOARRANGE, 130, 70, 8, 1},
+    };
+    static const char *const pres[] = {"new", "after 0,10", "after 10,0", "item 0 at -20,2", "item 0 at 2,-30", "item 0 at 400,2", "item 0 at 2,400", "after 5,5 twice"};
+    static const int by[] = {3, 10, 13, 14, 100000, -3, -10, -100000};
+    for (int v = 0; v < 2; v++)
+        for (int i = 0; i < (int)(sizeof lists / sizeof lists[0]); i++)
+            for (int p = 0; p < 8; p++) {
+                printf("lv1300 %s, %s, %s\n", v ? "LVS_SMALLICON" : "LVS_ICON", lists[i].name, pres[p]);
+                for (int k = -1; k < 18; k++) {
+                    HWND lv = make1085((v ? LVS_SMALLICON : LVS_ICON) | lists[i].style, lists[i].w, lists[i].h, 0, lists[i].images ? s16 : 0, lists[i].images ? s32 : 0, lists[i].count);
+                    pre1300(lv, p);
+                    if (k < 0) {
+                        state1085("before", lv);
+                    } else {
+                        int dx = k < 8 ? by[k] : k < 16 ? 0 : (k == 16 ? 10 : -10);
+                        int dy = k < 8 ? 0 : k < 16 ? by[k - 8] : dx;
+                        char what[64];
+                        LRESULT r = SendMessageW(lv, LVM_SCROLL, dx, dy);
+                        sprintf(what, "%d,%d ret %d", dx, dy, (int)r);
+                        state1085(what, lv);
+                    }
+                    DestroyWindow(lv);
+                }
+            }
+}
+
 /* lv1275b: the list view's columns for every dx from -(3 columns + 3)
  * to 3 columns + 3, from 0, 1, 3 and 5 columns across (each step from a
  * list sent LVM_SCROLL(-100000, 0) and then LVM_SCROLL(start columns'
@@ -3084,7 +3143,7 @@ static void lv1275b(void) {
 
 int main(int argc, char **argv) {
     setvbuf(stdout, 0, _IONBF, 0);
-    if (argc > 1 && !strcmp(argv[1], "lv1275"))
+    if (argc > 1 && (!strcmp(argv[1], "lv1275") || !strcmp(argv[1], "lv1300")))
         watch_ms = 900000;
     /* (lv1237's clicks wait out the double-click time.) */
     if (argc > 1 && !strcmp(argv[1], "lv1237"))
@@ -3221,6 +3280,12 @@ int main(int argc, char **argv) {
     }
     if (argc > 1 && !strcmp(argv[1], "lv1265")) {
         lv1265();
+        DestroyWindow(top);
+        printf("done\n");
+        return 0;
+    }
+    if (argc > 1 && !strcmp(argv[1], "lv1300")) {
+        lv1300();
         DestroyWindow(top);
         printf("done\n");
         return 0;

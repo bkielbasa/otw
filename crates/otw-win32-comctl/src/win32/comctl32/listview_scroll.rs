@@ -510,6 +510,50 @@ pub(super) fn scroll_list(ctx: &ApiContext, hwnd: u32, vertical: bool, code: u32
     move_list(ctx, hwnd, vertical, target.clamp(min, last) - pos);
 }
 
+/// How LVM_SCROLL moves large or small icons down or across where the
+/// list shows no bar that way (#1300; Windows, lv1066.c rounds lv1085,
+/// lv1275 and lv1300, runs 50818262551, 50893481373 and 50903915099).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum NoBar {
+    /// Not at all: version 6 with neither bar shown (small icons, item 0
+    /// put at -20,2: the origin at -20,-2 and the view from 2 under the
+    /// client's top, 0,10 leaves it there), version 5 with neither bar
+    /// shown or given a range (lv989.c, run 50504499585: small icons
+    /// with item 3 at -30,-10 and the origin at -50,-30, 5,5 leaves it).
+    /// (LVS_NOSCROLL answers FALSE before.)
+    Still,
+    /// Version 5, the bar hidden but given a range (`last`, its last
+    /// position, and `pos`): no further than it goes (after an item put
+    /// aside and LVS_AUTOARRANGE put back, SB_HORZ 0..90 page 91: 10,0
+    /// does not move six large icons from 13).
+    Bar { pos: i32, last: i32 },
+    /// Else by the items alone (`no_bar_scroll`).
+    Items,
+}
+
+/// LVM_SCROLL's pixels of large or small icons that way (`by`, down
+/// where `vertical`) with no bar shown that way (#1300): `how` says by
+/// what. By the items: as far as a range over the items alone (`items`,
+/// the client area's coordinates; None for none) with the client area
+/// its page leaves, never back the other way. On, the items' near edge
+/// as far as the client's, or their far edge to the client's (version
+/// 5, six large icons from 13 in a client 169 wide: 10,0 moves 10, 14,0
+/// 13; eight with no images from 3: 10,0 moves 3; lv1275's 100 items
+/// from 0: none); back, the near edge no further than the client's.
+pub(super) fn no_bar_scroll(by: i32, items: Option<(i32, i32, i32, i32)>, client: (i32, i32), vertical: bool, how: NoBar) -> i32 {
+    let (near, far, page) = match (how, items) {
+        (NoBar::Still, _) | (NoBar::Items, None) => return 0,
+        (NoBar::Bar { pos, last }, _) => (-pos, last - pos, 0),
+        (NoBar::Items, Some(items)) if vertical => (items.1, items.3, client.1),
+        (NoBar::Items, Some(items)) => (items.0, items.2, client.0),
+    };
+    if by > 0 {
+        by.min(near.max(far - page)).max(0)
+    } else {
+        by.max(near.min(0)).min(0)
+    }
+}
+
 /// LVM_SCROLL's rows in a report view: `pixels` in rows of `row`,
 /// rounded to the nearest, a half away from 0, in both versions (#1275;
 /// Windows, lv1066.c round lv1275, run 50893481373: rows of 19 go 0 for

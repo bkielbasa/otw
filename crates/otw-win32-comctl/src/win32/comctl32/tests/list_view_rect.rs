@@ -221,10 +221,11 @@ fn replay_icons(oracle: &str, v6: bool) -> (usize, Vec<String>) {
 #[test]
 fn lvm_getviewrect_of_version_5s_icons_is_their_bounds_and_the_client_area() {
     let (same, elsewhere) = replay_icons(V5, false);
-    // (The 61 steps whose origin or items are not Windows': LVM_SCROLL
-    // and the bars across a list whose horizontal bar never was, the
-    // LVS_ALIGNLEFT lists scrolled down, and what follows them.)
-    assert_eq!((same, elsewhere.len()), (247, 61), "{}", elsewhere.join("\n"));
+    // (The 19 steps whose origin or items are not Windows': the
+    // LVS_ALIGNLEFT lists' bars after LVM_SCROLL (Windows' SB_LEFT goes
+    // back to 10, not 0) and scrolled down, and what follows them.
+    // LVM_SCROLL with no bar that way is Windows' since #1300.)
+    assert_eq!((same, elsewhere.len()), (289, 19), "{}", elsewhere.join("\n"));
 }
 
 /// #1085, the same run's version 6 (`testdata/lv1085v6-windows.txt`):
