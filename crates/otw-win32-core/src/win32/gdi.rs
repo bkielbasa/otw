@@ -449,7 +449,7 @@ impl DcAttrs {
 
     /// How much the world transform and the mapping stretch a pen across
     /// and down.
-    fn pen_scale(&self) -> (f64, f64) {
+    pub fn pen_scale(&self) -> (f64, f64) {
         let w = &self.world;
         let (mut sx, mut sy) = ((w[0] as f64).hypot(w[1] as f64), (w[2] as f64).hypot(w[3] as f64));
         if self.map_mode != 1 && self.window_ext.0 != 0 && self.window_ext.1 != 0 {
@@ -771,6 +771,7 @@ impl GdiState {
             miter: dc.miter_limit,
             nib: if cosmetic_ext(&pen) || pen.width <= 0 { (1, 1) } else { dc.pen_size(pen.width) },
             radius: if cosmetic_ext(&pen) || pen.width <= 0 { (8, 8) } else { dc.pen_radius(pen.width) },
+            unit: dc.pen_scale(),
         }
     }
 

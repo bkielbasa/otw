@@ -95,6 +95,10 @@ pub struct PenDraw {
     /// unrounded (the radii of the flattened ellipse a pen from seven
     /// pixels widens with, #1081).
     pub radius: (i32, i32),
+    /// A logical unit in pixels across and down (the world transform's
+    /// and the mapping's scale): a square cap's length is worked out in
+    /// logical units (#1195).
+    pub unit: (f64, f64),
 }
 
 impl PenDraw {
@@ -116,6 +120,7 @@ impl PenDraw {
             miter: 10.0,
             nib: (1, 1),
             radius: (8, 8),
+            unit: (1.0, 1.0),
         }
     }
 
@@ -473,8 +478,8 @@ pub fn widen_pen(pen: &PenDraw) -> fixed::Pen {
         PS_JOIN_MITER => fixed::Join::Miter,
         _ => fixed::Join::Round,
     };
-    let (size, radius) = if pen.nib.0 > 1 || pen.nib.1 > 1 { (pen.nib, pen.radius) } else { ((pen.width, pen.width), (8 * pen.width, 8 * pen.width)) };
-    fixed::Pen { size, radius, cap, join, miter: pen.miter }
+    let (size, radius, unit) = if pen.nib.0 > 1 || pen.nib.1 > 1 { (pen.nib, pen.radius, pen.unit) } else { ((pen.width, pen.width), (8 * pen.width, 8 * pen.width), (1.0, 1.0)) };
+    fixed::Pen { size, radius, unit, cap, join, miter: pen.miter }
 }
 
 /// A one-pixel solid pen's polyline through points in sixteenths that

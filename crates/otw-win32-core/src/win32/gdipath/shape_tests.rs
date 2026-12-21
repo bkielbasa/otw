@@ -18,6 +18,9 @@ const SHAPES: &str = include_str!("../testdata/caps1032b-shapes-windows.txt");
 const ROUND: &str = include_str!("../testdata/caps1102-shape-windows.txt");
 const BOXES: &str = include_str!("../testdata/caps1102-box-windows.txt");
 const MODES: &str = include_str!("../testdata/caps1102-mode-windows.txt");
+/// The `caps1195` rounds (#1195): square caps at the ends of arcs,
+/// Béziers and lines, and a Bézier ending along an edge of its pen.
+const CAPS: [&str; 3] = [include_str!("../testdata/caps1195-cap-windows.txt"), include_str!("../testdata/caps1195-arc-windows.txt"), include_str!("../testdata/caps1195-tiny-windows.txt")];
 /// The probe's canvas, and where the tests keep theirs.
 const SIZE: i32 = 64;
 const BMI: u32 = 0x00F0_0000;
@@ -85,7 +88,14 @@ fn grid<'a>(lines: &mut core::iter::Peekable<impl Iterator<Item = &'a str>>, mar
 pub(super) fn cases(text: &'static str) -> Vec<Case> {
     let mut out: Vec<Case> = Vec::new();
     let mut lines = text.lines().peekable();
+    let mut other = false;
     while let Some(l) = lines.next() {
+        // A figure of another kind (`sq1195`: see `sixteenths`).
+        if l.starts_with("sq") || (other && l.starts_with(' ')) {
+            other = true;
+            continue;
+        }
+        other = false;
         if !l.starts_with(' ') {
             let f: Vec<&str> = l.split_whitespace().collect();
             // `shape1102 SETUP PEN W FIGURE P…` or `FIGURE PEN W P…`.
@@ -411,10 +421,8 @@ fn get_path_reads_the_sixteenths_back_through_a_mapping() {
 /// Windows' outline filled is what it drew with the pen, and filled
 /// ALTERNATE what its FillPath made of it.
 ///
-/// Not Windows' yet: dashed pens (the older widener of whole points),
-/// square caps at an arc's ends, flat-capped pens a transform or mapping
-/// makes elliptical, a clockwise arc's mitres and Rectangle's round
-/// joins with flat caps.
+/// Not Windows' yet: dashed pens (the older widener of whole points,
+/// #1192).
 #[test]
 fn widen_path_makes_windows_outlines_of_windows_paths() {
     // pen: cases, outlines that are Windows', others with its pixels, wrong.
@@ -447,7 +455,7 @@ fn widen_path_makes_windows_outlines_of_windows_paths() {
             assert_eq!(pixels_of(&c.outline16, false), *alternate, "{}", c.head);
         }
     }
-    assert_eq!(table(&tally), "bevel: 47 32 15 0\ndash-flat: 6 1 1 4\ndashdot-square: 6 1 1 4\ndot-round: 6 0 0 6\ninside: 57 57 0 0\nmiter: 132 97 34 1\npen: 132 131 0 1\nroundj: 47 32 15 0\nsquare: 47 24 17 6\n", "pen: cases, exact, same pixels, wrong");
+    assert_eq!(table(&tally), "bevel: 47 47 0 0\ndash-flat: 6 1 1 4\ndashdot-square: 6 1 1 4\ndot-round: 6 0 0 6\ninside: 57 57 0 0\nmiter: 132 132 0 0\npen: 132 132 0 0\nroundj: 47 47 0 0\nsquare: 47 47 0 0\n", "pen: cases, exact, same pixels, wrong");
 }
 
 /// The calls themselves, StrokePath and StrokeAndFillPath with a wide
@@ -493,7 +501,7 @@ fn wide_pens_draw_shapes_and_paths_as_windows_does() {
         let windows = if c.strokefill_same { brushed } else { c.strokefill.as_ref().unwrap() };
         t[5] += u32::from(dc.pixels() == *windows);
     }
-    assert_eq!(table(&tally), "bevel: 47 33 23 0 0 0\ndash-flat: 6 2 2 0 0 0\ndashdot-square: 6 1 1 0 0 0\ndot-round: 6 0 0 0 0 0\ninside: 57 52 32 0 0 0\nmiter: 132 122 107 8 3 1\npen: 132 116 106 8 3 2\nroundj: 47 37 25 0 0 0\nsquare: 47 34 19 0 0 0\n", "pen: cases, drawn, StrokePath; brushed cases, drawn, StrokeAndFillPath");
+    assert_eq!(table(&tally), "bevel: 47 33 23 0 0 0\ndash-flat: 6 2 2 0 0 0\ndashdot-square: 6 1 1 0 0 0\ndot-round: 6 0 0 0 0 0\ninside: 57 52 32 0 0 0\nmiter: 132 123 108 8 3 1\npen: 132 117 107 8 3 2\nroundj: 47 37 25 0 0 0\nsquare: 47 37 22 0 0 0\n", "pen: cases, drawn, StrokePath; brushed cases, drawn, StrokeAndFillPath");
 }
 
 /// A head line's words and the lines under it, for the box round.
@@ -736,4 +744,93 @@ fn a_dc_whose_world_transform_was_set_keeps_a_paths_edges() {
         seen += 1;
     }
     assert_eq!(seen, 8);
+}
+
+/// The `sq1195` and `sqline1195` figures: a head, the path in sixteenths
+/// and WidenPath's outline of it.
+fn sixteenths(text: &'static str) -> Vec<(String, u32, Vec<(i32, i32, u8)>, Vec<Vec<P16>>)> {
+    let mut out: Vec<(String, u32, Vec<(i32, i32, u8)>, Vec<Vec<P16>>)> = Vec::new();
+    let mut mine = false;
+    for l in text.lines() {
+        if !l.starts_with(' ') {
+            mine = l.starts_with("sq");
+            if mine {
+                out.push((l.to_string(), l.split_whitespace().nth(1).unwrap().parse().unwrap(), Vec::new(), Vec::new()));
+            }
+        } else if let (true, Some(p)) = (mine, l.trim_start().strip_prefix("path16 ")) {
+            out.last_mut().unwrap().2 = p
+                .split_whitespace()
+                .skip(1)
+                .map(|s| {
+                    let v: Vec<i32> = s.split(',').map(|n| n.parse().unwrap()).collect();
+                    (v[0], v[1], v[2] as u8)
+                })
+                .collect();
+        } else if let (true, Some(p)) = (mine, l.trim_start().strip_prefix("outline16 ")) {
+            out.last_mut().unwrap().3 = figures(p);
+        }
+    }
+    out
+}
+
+/// WidenPath's outline of a path of sixteenths under a world transform
+/// of 1/16, with a square-capped, mitred pen `width` pixels wide.
+fn widened_sixteenths(width: u32, path: &[(i32, i32, u8)]) -> Vec<Vec<P16>> {
+    let mut dc = Dc::canvas();
+    let hdc = dc.hdc;
+    for i in 0..3 {
+        dc.m.write_u32(0x2000 + i * 4, 0);
+    }
+    dc.call("SetGraphicsMode", &[hdc, 2]);
+    for (i, v) in [1.0f32 / 16.0, 0.0, 0.0, 1.0 / 16.0, 0.0, 0.0].iter().enumerate() {
+        dc.m.write_u32(0x2800 + 4 * i as u32, v.to_bits());
+    }
+    assert_eq!(dc.call("SetWorldTransform", &[hdc, 0x2800]), 1);
+    let pen = dc.call("ExtCreatePen", &[0x10000 | 0x100 | 0x2000, 16 * width, 0x2000, 0, 0]);
+    dc.call("SelectObject", &[hdc, pen]);
+    dc.call("BeginPath", &[hdc]);
+    dc.call("MoveToEx", &[hdc, 0, 0, 0]);
+    dc.call("LineTo", &[hdc, 160, 160]);
+    dc.call("EndPath", &[hdc]);
+    dc.ctx.shared.borrow_mut().gdipath.paths.get_mut(&hdc).unwrap().points = path.iter().map(|&(x, y, k)| (x as f32 / 16.0, y as f32 / 16.0, k)).collect();
+    assert_eq!(dc.call("WidenPath", &[hdc]), 1);
+    dc.figures16()
+}
+
+/// WidenPath of Windows' path of the case.
+fn widened_windows_path(c: &Case) -> Vec<Vec<P16>> {
+    let mut dc = Dc::new(c);
+    dc.path(c);
+    if let Some(p) = &c.path16 {
+        dc.ctx.shared.borrow_mut().gdipath.paths.get_mut(&dc.hdc).unwrap().points = p.iter().map(|&(x, y, k)| (x as f32 / 16.0, y as f32 / 16.0, k)).collect();
+    }
+    dc.call("WidenPath", &[dc.hdc]);
+    dc.figures16()
+}
+
+/// The `caps1195` rounds, every outline to the sixteenth (#1195).
+///
+/// A square cap is half the pen's width out along its line, the line's
+/// length counted in whole logical units: an arc's end, whose line is not
+/// between whole pixels, has its cap nearer or further than half the
+/// width (-54,-44 sixteenths count as 4 by 3 pixels: 0.87 of it), a line
+/// shorter than a pixel each way has a flat cap, and the same points
+/// under a world transform of 1/16 have every cap half the width out. A
+/// Bézier that ends along an edge of its pen's polygon has its side at
+/// the edge's end with the larger y, mirrored and backwards too.
+#[test]
+fn square_caps_and_a_curve_along_the_pens_edge_are_windows() {
+    // setup and pen: cases.
+    let mut tally: BTreeMap<String, [u32; 1]> = BTreeMap::new();
+    for text in CAPS {
+        for c in cases(text) {
+            assert_eq!(widened_windows_path(&c), c.outline16, "{}", c.head);
+            tally.entry(format!("{} {}", c.setup, c.pen)).or_default()[0] += 1;
+        }
+        for (head, width, path, outline) in sixteenths(text) {
+            assert_eq!(widened_sixteenths(width, &path), outline, "{head}");
+            tally.entry(head.split(' ').next().unwrap().to_string()).or_default()[0] += 1;
+        }
+    }
+    assert_eq!(table(&tally), "advanced square: 34\nmap1.25,1.5 miter: 8\nmap1.25,1.5 pen: 8\nmap1.25,1.5 square: 8\nsq1195: 97\nsqline1195: 192\ntext square: 122\nworld1+0.25,0.5 square: 8\nworld1.5 square: 8\nworld2,1.25 square: 8\n", "setup and pen: cases");
 }

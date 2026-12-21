@@ -46,7 +46,7 @@ fn pen(kind: &str, size: (i32, i32)) -> Pen {
         "roundj" => (Cap::Flat, Join::Round),
         other => panic!("pen {other}"),
     };
-    Pen { size, radius: (8 * size.0, 8 * size.1), cap, join, miter: 10.0 }
+    Pen { size, radius: (8 * size.0, 8 * size.1), unit: (1.0, 1.0), cap, join, miter: 10.0 }
 }
 
 struct Line {
@@ -253,7 +253,7 @@ fn nib_case(f: &[&str]) -> (Pen, [P16; 2]) {
         }
     };
     let size = ((radius.0 + 4) / 8, (radius.1 + 4) / 8);
-    let pen = Pen { size, radius, cap, join: Join::Round, miter: 10.0 };
+    let pen = Pen { size, radius, unit: (1.0, 1.0), cap, join: Join::Round, miter: 10.0 };
     (pen, [(1600, 1600), if down { (1600, 1600 + end) } else { (1600 + end, 1600) }])
 }
 
@@ -461,7 +461,7 @@ fn pens_of_radii_that_are_not_whole_sixteenths() {
             world: [rx as f32 / 256.0, 0.0, 0.0, ry as f32 / 256.0, 100.0 + fx as f32 / 64.0, 100.0 + fy as f32 / 64.0],
             ..DcAttrs::default()
         };
-        let pen = Pen { size: attrs.pen_size(1), radius: attrs.pen_radius(1), cap: Cap::Round, join: Join::Round, miter: 10.0 };
+        let pen = Pen { size: attrs.pen_size(1), radius: attrs.pen_radius(1), unit: (1.0, 1.0), cap: Cap::Round, join: Join::Round, miter: 10.0 };
         let points: Vec<P16> = [(0, 0), (256, 0), (256, 256)]
             .iter()
             .map(|&(x, y)| {
@@ -510,7 +510,7 @@ fn world_round_outlines_are_windows() {
         if size.0 <= 1 && size.1 <= 1 {
             continue;
         }
-        let pen = Pen { size, radius, cap: Cap::Round, join: Join::Round, miter: 10.0 };
+        let pen = Pen { size, radius, unit: (1.0, 1.0), cap: Cap::Round, join: Join::Round, miter: 10.0 };
         let dev = |&(x, y): &(i32, i32)| (((x as f64 * sx as f64 + dx as f64) * 16.0 + 0.5).floor() as i32, ((y as f64 * sy as f64 + dy as f64) * 16.0 + 0.5).floor() as i32);
         let poly: Vec<P16> = [(2, 4), (16, 4), (16, 12)].iter().map(dev).collect();
         let line: Vec<P16> = [(1, 16), (13, 19)].iter().map(dev).collect();
@@ -581,7 +581,7 @@ fn ends_of(o: &[P16]) -> [P16; 2] {
 fn flat_caps_in_every_direction_are_windows() {
     // `side1103 W DX,DY`: a flat-capped pen W wide from (100, 100), in
     // the three quadrants the fan left out.
-    let flat = |size: i32, radius: i32| Pen { size: (size, size), radius: (radius, radius), cap: Cap::Flat, join: Join::Round, miter: 10.0 };
+    let flat = |size: i32, radius: i32| Pen { size: (size, size), radius: (radius, radius), unit: (1.0, 1.0), cap: Cap::Flat, join: Join::Round, miter: 10.0 };
     let mut n = 0;
     for (f, windows) in cases1103(SIDES, "side1103") {
         let w: i32 = f[1].parse().unwrap();
@@ -631,4 +631,37 @@ fn round_joins_of_flat_caps_are_windows() {
         }
     }
     assert_eq!(n, 672 + 192);
+}
+
+/// A square cap is half the pen's width out along its line, the line's
+/// length counted in whole logical units (#1195, caps1195): an arc's
+/// ends in MM_TEXT, a line shorter than a pixel, halves away from zero,
+/// and the same line where a logical unit is a sixteenth of a pixel or
+/// 1.25 by 1.5 pixels.
+#[test]
+fn a_square_cap_is_out_by_the_lines_whole_logical_length() {
+    let pen = |radius: (i32, i32), unit: (f64, f64)| Pen { size: (3, 3), radius, unit, cap: Cap::Square, join: Join::Miter, miter: 10.0 };
+    let text = pen((24, 24), (1.0, 1.0));
+    assert_eq!(square_shift(&text, (160, 0)), (24, 0));
+    assert_eq!(square_shift(&text, (-54, -44)), (-16, -13));
+    assert_eq!(square_shift(&text, (75, 36)), (25, 12));
+    assert_eq!(square_shift(&text, (-172, 0)), (-23, 0));
+    assert_eq!(square_shift(&text, (0, 172)), (0, 26));
+    assert_eq!(square_shift(&text, (7, 6)), (0, 0));
+    assert_eq!(square_shift(&text, (-7, 6)), (-11, 9));
+    assert_eq!(square_shift(&pen((24, 24), (1.0 / 16.0, 1.0 / 16.0)), (-54, -44)), (-19, -15));
+    // 64,48 sixteenths are 3.2 by 2 units: a 3 by 2 line's cap.
+    assert_eq!(square_shift(&pen((80, 96), (1.25, 1.5)), (64, 48)), (71, 53));
+}
+
+/// A line along an edge of the polygon has its side at the edge's end
+/// further along the line's longer axis (#1195, caps1195-cap).
+#[test]
+fn a_line_along_an_edge_takes_the_end_along_its_longer_axis() {
+    let nib = [(-60, 0), (-43, -51), (0, -72), (43, -51), (60, 0), (43, 51), (0, 72), (-43, 51)];
+    let left = |d: P16| support(&nib, (d.1, -d.0));
+    assert_eq!(left((17, -51)), (-60, 0));
+    assert_eq!(left((-17, 51)), (43, 51));
+    assert_eq!(left((-17, -51)), (-43, 51));
+    assert_eq!(left((17, 51)), (60, 0));
 }

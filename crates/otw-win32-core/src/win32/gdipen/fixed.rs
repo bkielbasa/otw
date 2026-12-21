@@ -21,7 +21,8 @@
 //! - A flat cap's side points are where the nib's outline is level
 //!   with the line, a point on one of its edges that walks along as the
 //!   line turns, put on a half pixel ([`flat_side`]). A square cap is
-//!   the flat one moved out by round(r * d / |d|).
+//!   the flat one moved out by half the pen's width along the line, its
+//!   length taken in whole logical units ([`square_shift`]).
 //! - Joins: on the inner side of a turn the outline goes in to the
 //!   vertex and out again (e, v, s); on the outer side a round join
 //!   runs over the nib's vertices between the two sides, a bevel cuts
@@ -70,11 +71,14 @@ pub enum Join {
 /// A pen as the widener needs it: its device size in pixels (width,
 /// height: they differ under an anisotropic mapping) rounded half up,
 /// its half width and height in sixteenths unrounded (a pen of 7.5
-/// pixels: 60), caps, join and the DC's mitre limit.
+/// pixels: 60), a logical unit in pixels across and down (the scale of
+/// the world transform and the mapping), caps, join and the DC's mitre
+/// limit.
 #[derive(Clone, Copy, Debug)]
 pub struct Pen {
     pub size: (i32, i32),
     pub radius: (i32, i32),
+    pub unit: (f64, f64),
     pub cap: Cap,
     pub join: Join,
     pub miter: f32,
@@ -119,16 +123,6 @@ fn snap(v: i32) -> i32 {
 
 fn snap2(p: P16) -> P16 {
     (snap(p.0), snap(p.1))
-}
-
-/// Halves to even, as the measured shifts and mitres round.
-fn round_even(v: f64) -> i32 {
-    let r = v.round();
-    if (v - v.trunc()).abs() == 0.5 {
-        (2.0 * (v / 2.0).round()) as i32
-    } else {
-        r as i32
-    }
 }
 
 fn angle(p: P16) -> f64 {
@@ -228,12 +222,22 @@ pub fn flatten_bezier(p: [(f64, f64); 4], out: &mut Vec<P16>) {
     go(p, 16, out);
 }
 
-/// The nib's vertex furthest along `n`, ties to the largest x, then y.
+/// The nib's vertex furthest along `n`, the left of a line. A line along
+/// an edge has both its ends as far: the one further along the line's
+/// longer axis, x when it runs more across than down (and at 45
+/// degrees), y when more down.
+///
+/// Measured: the fans of round caps (lines across, down and at 45
+/// degrees: the larger x, then y) and caps1195-cap, a Bézier ending
+/// along the edge 17,51 of a 7.5 by 9 pixel pen's polygon, its mirror
+/// images and each backwards: the end with the larger y all eight times,
+/// which has the smaller x in four.
 fn support(nib: &[P16], n: P16) -> P16 {
+    let key = |p: P16| if n.0.abs() > n.1.abs() { (p.1, p.0) } else { p };
     let mut best = nib[0];
     for &p in nib {
         let (a, b) = (dot(p, n), dot(best, n));
-        if a > b || (a == b && p > best) {
+        if a > b || (a == b && key(p) > key(best)) {
             best = p;
         }
     }
@@ -437,14 +441,9 @@ impl Widener<'_> {
                 out
             }
             Cap::Flat | Cap::Square => {
-                let mut shift = (0, 0);
-                if self.pen.cap == Cap::Square {
-                    let len = (d.0 as f64).hypot(d.1 as f64);
-                    let (rx, ry) = (8.0 * self.pen.size.0 as f64, 8.0 * self.pen.size.1 as f64);
-                    shift = (round_even(rx * d.0 as f64 / len), round_even(ry * d.1 as f64 / len));
-                    if start {
-                        shift = neg(shift);
-                    }
+                let mut shift = if self.pen.cap == Cap::Square { square_shift(&self.pen, d) } else { (0, 0) };
+                if start {
+                    shift = neg(shift);
                 }
                 if start {
                     vec![add(add(a, ls), shift), add(add(a, rs), shift)]
@@ -471,15 +470,29 @@ impl Widener<'_> {
         if ua == ub {
             return vec![add(v, a)];
         }
+        // On the left side the vertex an arc ends at comes itself, before
+        // its side point, when it is one of the two where the polygon's
+        // halves meet, as at a round pen's join; on the way back round
+        // the inner side too (measured, caps1032b-shapes and caps1102:
+        // the Ellipses and RoundRects of pens that are not round).
+        let seam = |u: P16| !right && self.nib.iter().position(|&p| p == u).is_some_and(|i| is_seam(self.nib.len(), i));
         if outer {
             let mut out = vec![add(v, a)];
             out.extend(sweep(self.nib, ua, ub, false).into_iter().map(|p| at(v, p)));
+            if seam(ub) {
+                out.push(at(v, ub));
+            }
             out.push(add(v, b));
             return out;
         }
         let base = [add(v, a), v, add(v, b)];
         let mut out = base.to_vec();
-        out.extend(sweep(self.nib, ub, ua, false).into_iter().map(|p| at(v, p)));
+        let back = sweep(self.nib, ub, ua, false);
+        let passes = !back.is_empty();
+        out.extend(back.into_iter().map(|p| at(v, p)));
+        if passes && seam(ua) {
+            out.push(at(v, ua));
+        }
         out.extend(base);
         out
     }
@@ -569,8 +582,40 @@ impl Widener<'_> {
     }
 }
 
+/// How far a square cap is out from a flat one, for a line in direction
+/// `d` (sixteenths of a pixel): half the pen's width along the line,
+/// where the line's length is taken in whole logical units.
+///
+/// Measured (caps1195-cap, -arc and -tiny: the 493 outlines of arcs,
+/// Béziers and lines, in MM_TEXT, GM_ADVANCED, under world transforms
+/// and in a mapping): the cap is r d / |n| out, n the line's vector in
+/// logical units made whole numbers, cut off towards minus infinity
+/// where a logical unit is a pixel and to the nearest otherwise. A line
+/// between whole logical points has its own length, so its cap is r out;
+/// an arc's end, whose line is -54,-44 sixteenths, is 3.375 by 2.75
+/// pixels, counted as 4 by 3: 5 for the 4.35 it is, and the cap is 0.87
+/// r out (the next arc's, 75,36 counted as 4 by 2, 1.16 r). A line
+/// shorter than a unit each way (7,6) has no length and its cap is the
+/// flat one. A path under a world transform of 1/16, where a logical
+/// unit is a sixteenth, has every cap r out.
+fn square_shift(pen: &Pen, d: P16) -> P16 {
+    let (sx, sy) = (pen.unit.0.max(1e-9), pen.unit.1.max(1e-9));
+    // The line in logical sixteenths, and in whole units.
+    let v = (d.0 as f64 / sx, d.1 as f64 / sy);
+    let pixels = sx == 1.0 && sy == 1.0;
+    let whole = |v: f64, d: i32| if pixels { d.div_euclid(16) as f64 } else { (v / 16.0).round() };
+    let len = 16.0 * whole(v.0, d.0).hypot(whole(v.1, d.1));
+    if len == 0.0 {
+        return (0, 0);
+    }
+    ((pen.radius.0 as f64 * v.0 / len).round() as i32, (pen.radius.1 as f64 * v.1 / len).round() as i32)
+}
+
 /// Where the sides through `p1` along `d1` and `p2` along `d2` meet,
-/// rounded, unless the corner's mitre is longer than `limit` widths.
+/// unless the corner's mitre is longer than `limit` widths: the first
+/// side's point and the way from it to the meeting point, rounded with
+/// halves away from zero (measured, caps1195-tiny: 6.5 down from the
+/// side point is 7, 19.5 along 20, 1.5 back 2).
 fn miter(p1: P16, d1: P16, p2: P16, d2: P16, e1: P16, e2: P16, limit: f32) -> Option<P16> {
     let c = cross(d1, d2);
     if c == 0 {
@@ -583,7 +628,7 @@ fn miter(p1: P16, d1: P16, p2: P16, d2: P16, e1: P16, e2: P16, limit: f32) -> Op
         return None;
     }
     let t = cross((p2.0 - p1.0, p2.1 - p1.1), d2) as f64 / c as f64;
-    Some((round_even(p1.0 as f64 + t * d1.0 as f64), round_even(p1.1 as f64 + t * d1.1 as f64)))
+    Some((p1.0 + (t * d1.0 as f64).round() as i32, p1.1 + (t * d1.1 as f64).round() as i32))
 }
 
 /// The outline of a widened polyline of points in sixteenths: one

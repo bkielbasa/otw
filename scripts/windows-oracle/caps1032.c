@@ -19,6 +19,7 @@
 #include <windows.h>
 #include <stdio.h>
 #include <string.h>
+#include <math.h>
 
 #define CW 64
 #define CH 64
@@ -1755,8 +1756,270 @@ static void run_line1104(void)
     DeleteDC(dc);
 }
 
+/* ------------------------------------------------- round caps1195 */
+
+/* A path of one PolyBezier or Polyline whose points are sixteenths (a
+   world transform of 1/16, the pen 16 times as wide): the path as
+   recorded and WidenPath's outline, both in sixteenths. */
+static void curve1195(HDC h, HPEN pen, const POINT *pts, int n, int bezier, const char *label)
+{
+    XFORM id = {1, 0, 0, 1, 0, 0};
+    XFORM six = {1 / 16.0f, 0, 0, 1 / 16.0f, 0, 0};
+    HPEN old = SelectObject(h, pen);
+    int i;
+    printf("%s", label);
+    for (i = 0; i < n; i++)
+        printf(" %ld,%ld", pts[i].x, pts[i].y);
+    printf("\n");
+    SetGraphicsMode(h, GM_ADVANCED);
+    SetWorldTransform(h, &six);
+    BeginPath(h);
+    if (bezier)
+        PolyBezier(h, pts, n);
+    else
+        Polyline(h, pts, n);
+    EndPath(h);
+    path_points(h, "path16", 16, 1);
+    WidenPath(h);
+    outline16(h, "outline16");
+    AbortPath(h);
+    SetWorldTransform(h, &id);
+    SetGraphicsMode(h, GM_COMPATIBLE);
+    SelectObject(h, old);
+}
+
+/* "cap1195" (#1195): square caps at the ends of Béziers and of lines
+   between points in sixteenths, square-capped arcs, and a Bézier whose
+   end runs along an edge of an elliptical pen's polygon, mirrored and
+   reversed. */
+static void run_cap1195(void)
+{
+    static const POINT curves[][4] = {
+        {{668, 261}, {614, 217}, {533, 192}, {448, 192}},
+        {{160, 384}, {160, 446}, {205, 504}, {280, 540}},
+        {{448, 192}, {533, 192}, {614, 217}, {668, 261}},
+        {{280, 540}, {205, 504}, {160, 446}, {160, 384}},
+        {{320, 320}, {374, 364}, {428, 408}, {482, 452}},
+        {{668, 261}, {641, 239}, {533, 192}, {448, 192}},
+        {{668, 261}, {560, 173}, {533, 192}, {448, 192}},
+        {{668, 261}, {506, 129}, {533, 192}, {448, 192}},
+        {{668, 261}, {614, 217}, {560, 150}, {448, 192}},
+        {{668, 261}, {614, 217}, {500, 230}, {448, 192}},
+        {{668, 261}, {614, 217}, {614, 100}, {448, 192}},
+        {{668, 261}, {614, 217}, {533, 192}, {300, 192}},
+        {{668, 261}, {614, 217}, {533, 192}, {560, 120}},
+        {{671, 266}, {617, 222}, {536, 197}, {451, 197}},
+        {{684, 277}, {630, 233}, {549, 208}, {464, 208}},
+        {{668, 261}, {560, 173}, {398, 123}, {228, 123}},
+        {{668, 261}, {641, 239}, {601, 227}, {558, 227}},
+        {{320, 320}, {320, 260}, {380, 200}, {440, 200}},
+        {{320, 320}, {360, 280}, {440, 280}, {480, 320}},
+        {{100, 500}, {200, 100}, {500, 800}, {700, 300}},
+        {{96, 480}, {208, 80}, {400, 672}, {544, 240}},
+        {{331, 507}, {349, 470}, {402, 455}, {441, 468}},
+    };
+    static const POINT ldirs[] = {{54, 44}, {75, 36}, {-54, -44}, {98, 51}, {37, 91}, {200, 10}, {13, 7}, {640, 16},
+        {-100, 300}, {160, 160}, {588, -619}, {-75, -36}, {81, 66}, {300, -20}, {-7, 13}, {480, 320}};
+    static const POINT lfrom[] = {{320, 320}, {323, 331}, {80, 880}};
+    static const POINT arcs[][4] = {
+        {{10, 12}, {47, 37}, {47, 30}, {20, 5}},
+        {{8, 8}, {50, 40}, {10, 10}, {50, 45}},
+        {{5, 5}, {58, 30}, {58, 20}, {5, 25}},
+        {{20, 6}, {40, 56}, {40, 10}, {22, 50}},
+        {{10, 10}, {50, 50}, {50, 12}, {12, 48}},
+        {{10, 10}, {50, 50}, {30, 0}, {0, 30}},
+    };
+    /* 5,20 10,3 20,28 27,10 in the 1.25 by 1.5 mapping ends along an
+       edge of the 6-wide pen's polygon: its mirror images, and each
+       backwards. */
+    static const POINT ties[][4] = {
+        {{5, 20}, {10, 3}, {20, 28}, {27, 10}},
+        {{27, 10}, {20, 28}, {10, 3}, {5, 20}},
+        {{27, 20}, {22, 3}, {12, 28}, {5, 10}},
+        {{5, 10}, {12, 28}, {22, 3}, {27, 20}},
+        {{5, 10}, {10, 27}, {20, 2}, {27, 20}},
+        {{27, 20}, {20, 2}, {10, 27}, {5, 10}},
+        {{27, 10}, {22, 27}, {12, 2}, {5, 20}},
+        {{5, 20}, {12, 2}, {22, 27}, {27, 10}},
+    };
+    static const SETUP plain = {"text", 0, {1, 0, 0, 1, 0, 0}, 0, 0, 0, 0, 0};
+    static const SETUP mapped = {"map1.25,1.5", 0, {1, 0, 0, 1, 0, 0}, 4, 4, 5, 6, 0};
+    static const int ws[] = {3, 6, 8, 16};
+    static const int aw[] = {3, 5, 8};
+    LOGBRUSH lb = {BS_SOLID, 0, 0};
+    DWORD square = PS_GEOMETRIC | PS_SOLID | PS_ENDCAP_SQUARE | PS_JOIN_MITER;
+    HDC h = canvas(64, 64, &bits, 32);
+    char label[96];
+    int w, k, f, p;
+    for (w = 0; w < 4; w++) {
+        HPEN pen = ExtCreatePen(square, 16 * ws[w], &lb, 0, NULL);
+        for (k = 0; k < (int)(sizeof(curves) / sizeof(curves[0])); k++) {
+            sprintf(label, "sq1195 %d", ws[w]);
+            curve1195(h, pen, curves[k], 4, 1, label);
+        }
+        for (f = 0; f < 3; f++)
+            for (k = 0; k < (int)(sizeof(ldirs) / sizeof(ldirs[0])); k++) {
+                POINT pts[2];
+                pts[0] = lfrom[f];
+                pts[1].x = pts[0].x + ldirs[k].x;
+                pts[1].y = pts[0].y + ldirs[k].y;
+                sprintf(label, "sqline1195 %d", ws[w]);
+                curve1195(h, pen, pts, 2, 0, label);
+            }
+        DeleteObject(pen);
+    }
+    DeleteDC(h);
+    cw = CW; ch = CH;
+    dc = canvas(CW, CH, &bits, 32);
+    for (w = 0; w < 3; w++) {
+        HPEN pen = jpen(4, aw[w]);
+        for (k = 0; k < (int)(sizeof(arcs) / sizeof(arcs[0])); k++)
+            one_shape(&plain, jpens[4].name, pen, aw[w], G_ARC, arcs[k], 0);
+        DeleteObject(pen);
+    }
+    for (p = 0; p < 2; p++) {
+        HPEN pen = jpen(p, 6);
+        for (k = 0; k < (int)(sizeof(ties) / sizeof(ties[0])); k++)
+            one_shape(&mapped, jpens[p].name, pen, 6, G_BEZIER, ties[k], 0);
+        DeleteObject(pen);
+    }
+}
+
+/* "arc1195" (#1195): what decides a square cap's place at an arc's end:
+   the arc's Béziers given to PolyBezier, arcs in GM_ADVANCED, short
+   Béziers and lines between whole pixels in both modes, and a circle's
+   arcs from every fifteen degrees. */
+static void run_arc1195(void)
+{
+    static const POINT polys[][10] = {
+        {{668, 261}, {614, 217}, {533, 192}, {448, 192}, {288, 192}, {160, 278}, {160, 384}, {160, 446}, {205, 504}, {280, 540}},
+        {{704, 263}, {645, 198}, {560, 160}, {472, 160}, {299, 160}, {160, 300}, {160, 472}, {160, 555}, {193, 634}, {251, 693}},
+    };
+    static const POINT quarter[4] = {{472, 160}, {300, 160}, {160, 300}, {160, 472}};
+    static const POINT arcs[][4] = {
+        {{10, 12}, {47, 37}, {47, 14}, {12, 40}},
+        {{10, 12}, {47, 37}, {47, 30}, {20, 5}},
+        {{8, 8}, {50, 40}, {10, 10}, {50, 45}},
+        {{5, 5}, {58, 30}, {58, 20}, {5, 25}},
+        {{20, 6}, {40, 56}, {40, 10}, {22, 50}},
+        {{10, 10}, {50, 50}, {50, 12}, {12, 48}},
+        {{10, 10}, {50, 50}, {30, 0}, {0, 30}},
+    };
+    static const POINT beziers[][4] = {
+        {{20, 20}, {22, 18}, {30, 16}, {40, 16}},
+        {{20, 20}, {21, 20}, {30, 25}, {40, 40}},
+        {{40, 16}, {30, 16}, {22, 18}, {20, 20}},
+        {{20, 20}, {20, 23}, {24, 30}, {30, 32}},
+        {{10, 10}, {13, 14}, {30, 10}, {40, 30}},
+    };
+    static const POINT lines[][3] = {
+        {{20, 20}, {23, 22}, {40, 25}},
+        {{20, 20}, {21, 20}, {30, 30}},
+        {{30, 30}, {29, 27}, {20, 10}},
+        {{20, 20}, {20, 21}, {30, 30}},
+        {{20, 20}, {22, 23}, {22, 40}},
+    };
+    static const SETUP plain = {"text", 0, {1, 0, 0, 1, 0, 0}, 0, 0, 0, 0, 0};
+    static const SETUP advanced = {"advanced", 1, {1, 0, 0, 1, 0, 0}, 0, 0, 0, 0, 0};
+    static const int ws[] = {3, 5, 8};
+    LOGBRUSH lb = {BS_SOLID, 0, 0};
+    DWORD square = PS_GEOMETRIC | PS_SOLID | PS_ENDCAP_SQUARE | PS_JOIN_MITER;
+    HDC h = canvas(64, 64, &bits, 32);
+    char label[96];
+    int w, k, m;
+    for (w = 0; w < 3; w++) {
+        HPEN pen = ExtCreatePen(square, 16 * ws[w], &lb, 0, NULL);
+        sprintf(label, "sq1195 %d", ws[w]);
+        for (k = 0; k < 2; k++)
+            curve1195(h, pen, polys[k], 10, 1, label);
+        curve1195(h, pen, quarter, 4, 1, label);
+        DeleteObject(pen);
+    }
+    DeleteDC(h);
+    cw = CW; ch = CH;
+    dc = canvas(CW, CH, &bits, 32);
+    for (w = 0; w < 3; w += 2) {
+        HPEN pen = jpen(4, ws[w]);
+        for (k = 0; k < (int)(sizeof(arcs) / sizeof(arcs[0])); k++)
+            one_shape(&advanced, jpens[4].name, pen, ws[w], G_ARC, arcs[k], 0);
+        for (m = 0; m < 2; m++) {
+            for (k = 0; k < (int)(sizeof(beziers) / sizeof(beziers[0])); k++)
+                one_shape(m ? &advanced : &plain, jpens[4].name, pen, ws[w], G_BEZIER, beziers[k], 0);
+            for (k = 0; k < (int)(sizeof(lines) / sizeof(lines[0])); k++)
+                one_shape(m ? &advanced : &plain, jpens[4].name, pen, ws[w], G_POLYLINE, lines[k], 0);
+        }
+        DeleteObject(pen);
+    }
+    for (w = 0; w < 3; w += 2) {
+        HPEN pen = jpen(4, ws[w]);
+        for (k = 0; k < 24; k++) {
+            double a = k * 15 * 3.14159265358979 / 180, b = (k * 15 + 130) * 3.14159265358979 / 180;
+            POINT p[4] = {{10, 10}, {50, 50}, {0, 0}, {0, 0}};
+            p[2].x = 30 + (LONG)floor(25 * cos(a) + 0.5); p[2].y = 30 - (LONG)floor(25 * sin(a) + 0.5);
+            p[3].x = 30 + (LONG)floor(25 * cos(b) + 0.5); p[3].y = 30 - (LONG)floor(25 * sin(b) + 0.5);
+            one_shape(&plain, jpens[4].name, pen, ws[w], G_ARC, p, 0);
+        }
+        DeleteObject(pen);
+    }
+}
+
+/* "tiny1195" (#1195): square caps where the line's whole-pixel part is
+   nothing (the ends of very small arcs), and under world transforms and
+   a mapping. */
+static void run_tiny1195(void)
+{
+    static const POINT boxes[] = {{3, 2}, {4, 3}, {5, 5}, {6, 4}, {2, 2}, {8, 3}, {3, 8}, {7, 7}, {10, 6}};
+    static const SETUP plain = {"text", 0, {1, 0, 0, 1, 0, 0}, 0, 0, 0, 0, 0};
+    static const SETUP setups[] = {
+        {"world1+0.25,0.5", 1, {1, 0, 0, 1, 0.25f, 0.5f}, 0, 0, 0, 0, 0},
+        {"world1.5", 1, {1.5f, 0, 0, 1.5f, 0, 0}, 0, 0, 0, 0, 0},
+        {"world2,1.25", 1, {2, 0, 0, 1.25f, 0, 0}, 0, 0, 0, 0, 0},
+        {"map1.25,1.5", 0, {1, 0, 0, 1, 0, 0}, 4, 4, 5, 6, 0},
+    };
+    static const POINT arcs[2][4] = {
+        {{6, 7}, {26, 22}, {26, 8}, {7, 22}},
+        {{5, 5}, {25, 25}, {25, 7}, {7, 23}},
+    };
+    static const POINT bez[4] = {{5, 20}, {10, 3}, {20, 28}, {27, 10}};
+    static const POINT line[3] = {{5, 6}, {8, 8}, {27, 10}};
+    static const int ws[] = {3, 8};
+    int w, k, s;
+    cw = CW; ch = CH;
+    dc = canvas(CW, CH, &bits, 32);
+    for (w = 0; w < 2; w++) {
+        HPEN pen = jpen(4, ws[w]);
+        for (k = 0; k < (int)(sizeof(boxes) / sizeof(boxes[0])); k++) {
+            POINT p[4];
+            p[0].x = 20; p[0].y = 20;
+            p[1].x = 20 + boxes[k].x; p[1].y = 20 + boxes[k].y;
+            p[2].x = p[1].x + 5; p[2].y = 15;
+            p[3].x = 15; p[3].y = p[1].y + 5;
+            one_shape(&plain, jpens[4].name, pen, ws[w], G_ARC, p, 0);
+            p[2].x = 15; p[2].y = 15;
+            p[3].x = p[1].x + 5; p[3].y = p[1].y + 5;
+            one_shape(&plain, jpens[4].name, pen, ws[w], G_ARC, p, 0);
+        }
+        DeleteObject(pen);
+    }
+    for (s = 0; s < 4; s++)
+        for (w = 0; w < 2; w++) {
+            HPEN pen = jpen(4, ws[w]);
+            one_shape(&setups[s], jpens[4].name, pen, ws[w], G_ARC, arcs[0], 0);
+            one_shape(&setups[s], jpens[4].name, pen, ws[w], G_ARC, arcs[1], 0);
+            one_shape(&setups[s], jpens[4].name, pen, ws[w], G_BEZIER, bez, 0);
+            one_shape(&setups[s], jpens[4].name, pen, ws[w], G_POLYLINE, line, 0);
+            DeleteObject(pen);
+        }
+}
+
 int main(int argc, char **argv)
 {
+    if (argc >= 2 && !strcmp(argv[1], "tiny1195"))
+        run_tiny1195();
+    if (argc >= 2 && !strcmp(argv[1], "arc1195"))
+        run_arc1195();
+    if (argc >= 2 && !strcmp(argv[1], "cap1195"))
+        run_cap1195();
     if (argc >= 2 && !strcmp(argv[1], "line1104"))
         run_line1104();
     if (argc >= 2 && !strcmp(argv[1], "fan1103"))
