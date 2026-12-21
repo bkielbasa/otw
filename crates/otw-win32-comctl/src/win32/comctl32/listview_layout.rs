@@ -596,21 +596,26 @@ pub(super) fn icon_cell(index: usize, per_line: i32, down: bool, cell: (i32, i32
     crate::win32::gfx::Rect::sized(column * cell.0, row * cell.1, cell.0, cell.1)
 }
 
-/// A spacing LVM_SETICONSPACING set (#918), if it is one: -1 asks for the
-/// image list's again (and LVM_GETITEMSPACING answers 65535 for it).
+/// A spacing LVM_SETICONSPACING set (#918), if it is one: a half of -1
+/// is kept and LVM_GETITEMSPACING answers 65535 for it.
+///
+/// Not followed: Windows then lays the large icons out in cells of 65535
+/// that way (lv1066.c round lv1187: "Vicon K" puts items at 32767,2,
+/// 32767,65537, ...); OTW's cells stay the images'.
 fn set_spacing(kept: Option<i32>) -> Option<i32> {
     kept.filter(|&v| v > 0)
 }
 
 /// LVM_GETITEMSPACING's and LVM_SETICONSPACING's answer for `view`'s
-/// cells `cell`: MAKELONG(cx, cy), 65535 for a large icons' spacing set
-/// to -1 (Windows, lvicon927.c, run 50481418143: "65535 x 65535" after
-/// -1 x -1, "60 x 65535" after 60 x -1).
+/// cells `cell`: MAKELONG(cx, cy), 65535 for a half of the large icons'
+/// spacing set to -1, with images or not (Windows, lvicon927.c, run
+/// 50481418143: "65535 x 65535" after MAKELPARAM(-1, -1) in a 64-bit
+/// version 5 program, "60 x 65535" after 60 x -1; lv1066.c round
+/// lv1187, run 50840327198: "Vicon L32 P K" 60 x 65535). A whole -1
+/// keeps no half (`LVM_SETICONSPACING`, #1187).
 pub(super) fn icon_spacing_answer(ctx: &ApiContext, hwnd: u32, view: u32, cell: (i32, i32)) -> u32 {
-    // (With images to take the spacing from, -1 answers theirs: "75 x
-    // 75" after -1 with images of 32, lv1084, #1084.)
-    let (kept, spaced_by) = with_list(ctx, hwnd, |list| (list.icon_spacing, list.spaced_by));
-    let way = |kept: Option<i32>, cell: i32| if view == LVS_ICON && kept == Some(-1) && spaced_by.is_none() { 0xFFFF } else { cell as u32 & 0xFFFF };
+    let kept = with_list(ctx, hwnd, |list| list.icon_spacing);
+    let way = |kept: Option<i32>, cell: i32| if view == LVS_ICON && kept == Some(-1) { 0xFFFF } else { cell as u32 & 0xFFFF };
     way(kept.0, cell.0) | way(kept.1, cell.1) << 16
 }
 

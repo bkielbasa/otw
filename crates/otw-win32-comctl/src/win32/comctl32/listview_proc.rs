@@ -521,20 +521,39 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
             let font = ListFont::of(ctx, hwnd);
             let was = icon_spacing_answer(ctx, hwnd, LVS_ICON, IconLayout::of(ctx, hwnd, LVS_ICON, &font, &[]).cell);
             settle_icons(ctx, hwnd);
+            // The lParam -1 asks for the images' spacing again: in a
+            // 32-bit program 0xFFFFFFFF, in a 64-bit one -1 whole in
+            // version 5 and its low 32 bits in version 6 (#1187; Windows
+            // Server 2025 and 2022, `scripts/windows-oracle/lv1066.c`
+            // round lv1187, run 50840327198, `testdata/lv1187*-windows.txt`:
+            // a 64-bit version 5 list given MAKELPARAM(-1, -1) answers
+            // 65535 x 65535, given (LPARAM)-1 43 x 43; version 6 and
+            // 32-bit lists 43 x 43 for both).
+            let v6 = ctx.shared.borrow().uxtheme.themed;
+            let whole = crate::win32::x64::message_params(ctx, hwnd, msg, wparam, lparam).1;
+            let again = lparam == u32::MAX && (v6 || memory.ptr_size() == 4 || whole == u64::MAX);
             let (cx, cy) = (lparam as u16 as i16 as i32, (lparam >> 16) as u16 as i16 as i32);
             let again = with_list(ctx, hwnd, |list| {
-                let mut again = false;
+                // (-1 with no spacing set changes nothing: Windows'
+                // "R: small large 43 x 43" and, with the large images
+                // taken away, "R: small large 91 x 91"; after one, a
+                // half of -1 included, the images' again: "Vicon P K R"
+                // 43 x 43.)
+                if again {
+                    let set = list.icon_spacing != (None, None);
+                    list.icon_spacing = (None, None);
+                    return set;
+                }
+                // (Else each half: more than 0 is kept, -1 is kept and
+                // answered as 65535 whatever the images, 0 keeps what
+                // there was: "Vicon K" 60 x 65535, "Vicon P N" 65535 x
+                // 40, "Vicon L32 P K" 60 x 65535.)
                 for (kept, asked) in [(&mut list.icon_spacing.0, cx), (&mut list.icon_spacing.1, cy)] {
-                    // (-1 with no spacing set changes nothing: Windows'
-                    // "R: small large 43 x 43" and, with the large
-                    // images taken away, "R: small large 91 x 91".)
-                    let set = kept.is_some_and(|was| was > 0);
-                    if asked > 0 || (asked == -1 && set) {
-                        again |= asked == -1;
+                    if asked > 0 || asked == -1 {
                         *kept = Some(asked);
                     }
                 }
-                again
+                false
             });
             // (-1 after a spacing was set: the images' again, #1084.)
             if again {

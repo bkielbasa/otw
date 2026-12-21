@@ -1,0 +1,368 @@
+lv1066: comctl32 version 5
+lv1066: 64-bit
+  system as found: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Segoe UI' -12
+  system set to the same: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Segoe UI' -12
+lv1125: Vicon R
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  R answers 43 x 43
+  R: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+lv1125: Vicon Q
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  Q answers 43 x 43
+  Q: icon large 65535 x 65535 small 96 x 16 font 15 at 32767,2 32767,655352 32767,1310702 32767,65537 32767,720887 bounds 32749 0 32786 23 SB_VERT 0..1900539 line 32767
+lv1125: Vicon P R
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  P: icon large 60 x 40 small 96 x 16 font 15 at 30,2 90,2 30,42 90,42 30,82 bounds 12 0 49 23 SB_VERT 0..584 line 20
+  R answers 60 x 40
+  R: icon large 43 x 43 small 96 x 16 font 15 at 21,2 107,2 64,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+lv1125: Vicon P Q
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  P: icon large 60 x 40 small 96 x 16 font 15 at 30,2 90,2 30,42 90,42 30,82 bounds 12 0 49 23 SB_VERT 0..584 line 20
+  Q answers 60 x 40
+  Q: icon large 65535 x 65535 small 96 x 16 font 15 at 32767,2 32767,983027 32767,65537 32767,1048562 32767,131072 bounds 32749 0 32786 23 SB_VERT 0..1900539 line 32767
+lv1125: Vicon P Q R
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  P: icon large 60 x 40 small 96 x 16 font 15 at 30,2 90,2 30,42 90,42 30,82 bounds 12 0 49 23 SB_VERT 0..584 line 20
+  Q answers 60 x 40
+  Q: icon large 65535 x 65535 small 96 x 16 font 15 at 32767,2 32767,983027 32767,65537 32767,1048562 32767,131072 bounds 32749 0 32786 23 SB_VERT 0..1900539 line 32767
+  R answers 65535 x 65535
+  R: icon large 43 x 43 small 96 x 16 font 15 at 21,2 21,217 64,2 64,217 107,2 bounds 3 0 40 23 SB_VERT 0..411 line 21
+lv1125: Vicon P Q P
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  P: icon large 60 x 40 small 96 x 16 font 15 at 30,2 90,2 30,42 90,42 30,82 bounds 12 0 49 23 SB_VERT 0..584 line 20
+  Q answers 60 x 40
+  Q: icon large 65535 x 65535 small 96 x 16 font 15 at 32767,2 32767,983027 32767,65537 32767,1048562 32767,131072 bounds 32749 0 32786 23 SB_VERT 0..1900539 line 32767
+  P: icon large 60 x 40 small 96 x 16 font 15 at 30,2 90,282 90,2 30,322 30,42 bounds 12 0 49 23 SB_VERT 0..584 line 20
+lv1125: Vicon P Q Q
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  P: icon large 60 x 40 small 96 x 16 font 15 at 30,2 90,2 30,42 90,42 30,82 bounds 12 0 49 23 SB_VERT 0..584 line 20
+  Q answers 60 x 40
+  Q: icon large 65535 x 65535 small 96 x 16 font 15 at 32767,2 32767,983027 32767,65537 32767,1048562 32767,131072 bounds 32749 0 32786 23 SB_VERT 0..1900539 line 32767
+  Q answers 65535 x 65535
+  Q: icon large 65535 x 65535 small 96 x 16 font 15 at 32767,2 32767,983027 32767,65537 32767,1048562 32767,131072 bounds 32749 0 32786 23 SB_VERT 0..1900539 line 32767
+lv1125: Vicon P K
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  P: icon large 60 x 40 small 96 x 16 font 15 at 30,2 90,2 30,42 90,42 30,82 bounds 12 0 49 23 SB_VERT 0..584 line 20
+  K answers 60 x 40
+  K: icon large 60 x 65535 small 96 x 16 font 15 at 30,2 90,458747 90,2 30,524282 30,65537 bounds 12 0 49 23 SB_VERT 0..917514 line 32767
+lv1125: Vicon P K R
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  P: icon large 60 x 40 small 96 x 16 font 15 at 30,2 90,2 30,42 90,42 30,82 bounds 12 0 49 23 SB_VERT 0..584 line 20
+  K answers 60 x 40
+  K: icon large 60 x 65535 small 96 x 16 font 15 at 30,2 90,458747 90,2 30,524282 30,65537 bounds 12 0 49 23 SB_VERT 0..917514 line 32767
+  R answers 60 x 65535
+  R: icon large 43 x 43 small 96 x 16 font 15 at 21,2 21,217 64,2 64,217 107,2 bounds 3 0 40 23 SB_VERT 0..411 line 21
+lv1125: Vicon P K Q
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  P: icon large 60 x 40 small 96 x 16 font 15 at 30,2 90,2 30,42 90,42 30,82 bounds 12 0 49 23 SB_VERT 0..584 line 20
+  K answers 60 x 40
+  K: icon large 60 x 65535 small 96 x 16 font 15 at 30,2 90,458747 90,2 30,524282 30,65537 bounds 12 0 49 23 SB_VERT 0..917514 line 32767
+  Q answers 60 x 65535
+  Q: icon large 65535 x 65535 small 96 x 16 font 15 at 32767,2 32767,983027 32767,65537 32767,1048562 32767,131072 bounds 32749 0 32786 23 SB_VERT 0..1900539 line 32767
+lv1125: Vicon P J
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  P: icon large 60 x 40 small 96 x 16 font 15 at 30,2 90,2 30,42 90,42 30,82 bounds 12 0 49 23 SB_VERT 0..584 line 20
+  J answers 60 x 40
+  J: icon large 65535 x 40 small 96 x 16 font 15 at 32767,2 32767,42 32767,82 32767,122 32767,162 bounds 32749 0 32786 23 SB_VERT 0..1184 line 20
+lv1125: Vicon P N
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  P: icon large 60 x 40 small 96 x 16 font 15 at 30,2 90,2 30,42 90,42 30,82 bounds 12 0 49 23 SB_VERT 0..584 line 20
+  N answers 60 x 40
+  N: icon large 65535 x 40 small 96 x 16 font 15 at 32767,2 32767,42 32767,82 32767,122 32767,162 bounds 32749 0 32786 23 SB_VERT 0..1184 line 20
+lv1125: Vicon P U
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  P: icon large 60 x 40 small 96 x 16 font 15 at 30,2 90,2 30,42 90,42 30,82 bounds 12 0 49 23 SB_VERT 0..584 line 20
+  U answers 60 x 40
+  U: icon large 60 x 40 small 96 x 16 font 15 at 30,2 90,2 30,42 90,42 30,82 bounds 12 0 49 23 SB_VERT 0..584 line 20
+lv1125: Vicon K
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  K answers 43 x 43
+  K: icon large 60 x 65535 small 96 x 16 font 15 at 30,2 30,327677 30,655352 90,2 90,327677 bounds 12 0 49 23 SB_VERT 0..917514 line 32767
+lv1125: Vicon J
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  J answers 43 x 43
+  J: icon large 65535 x 40 small 96 x 16 font 15 at 32767,2 32767,42 32767,82 32767,122 32767,162 bounds 32749 0 32786 23 SB_VERT 0..1184 line 20
+lv1125: Vicon Q P
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  Q answers 43 x 43
+  Q: icon large 65535 x 65535 small 96 x 16 font 15 at 32767,2 32767,655352 32767,1310702 32767,65537 32767,720887 bounds 32749 0 32786 23 SB_VERT 0..1900539 line 32767
+  P: icon large 60 x 40 small 96 x 16 font 15 at 30,2 30,202 30,402 90,2 90,202 bounds 12 0 49 23 SB_VERT 0..584 line 20
+lv1125: Vicon P Q T
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  P: icon large 60 x 40 small 96 x 16 font 15 at 30,2 90,2 30,42 90,42 30,82 bounds 12 0 49 23 SB_VERT 0..584 line 20
+  Q answers 60 x 40
+  Q: icon large 65535 x 65535 small 96 x 16 font 15 at 32767,2 32767,983027 32767,65537 32767,1048562 32767,131072 bounds 32749 0 32786 23 SB_VERT 0..1900539 line 32767
+  T: icon large 65535 x 65535 small 96 x 16 font 15 at 32767,2 32767,983027 32767,65537 32767,1048562 32767,131072 bounds 32749 0 32786 23 SB_VERT 0..1900539 line 32767
+lv1125: Vicon P Q Vsmall Vicon
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  P: icon large 60 x 40 small 96 x 16 font 15 at 30,2 90,2 30,42 90,42 30,82 bounds 12 0 49 23 SB_VERT 0..584 line 20
+  Q answers 60 x 40
+  Q: icon large 65535 x 65535 small 96 x 16 font 15 at 32767,2 32767,983027 32767,65537 32767,1048562 32767,131072 bounds 32749 0 32786 23 SB_VERT 0..1900539 line 32767
+  Vsmall: small large 65535 x 65535 small 51 x 16 font 15 at 0,0 51,112 51,0 0,128 0,16 bounds 0 0 37 16 SB_VERT 0..241 line 126
+  Vicon: icon large 65535 x 65535 small 51 x 16 font 15 at 32767,2 32767,983027 32767,65537 32767,1048562 32767,131072 bounds 92 0 129 23 SB_VERT 0..1900539 line 32767
+lv1125: Vicon P Q Vsmall
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  P: icon large 60 x 40 small 96 x 16 font 15 at 30,2 90,2 30,42 90,42 30,82 bounds 12 0 49 23 SB_VERT 0..584 line 20
+  Q answers 60 x 40
+  Q: icon large 65535 x 65535 small 96 x 16 font 15 at 32767,2 32767,983027 32767,65537 32767,1048562 32767,131072 bounds 32749 0 32786 23 SB_VERT 0..1900539 line 32767
+  Vsmall: small large 65535 x 65535 small 51 x 16 font 15 at 0,0 51,112 51,0 0,128 0,16 bounds 0 0 37 16 SB_VERT 0..241 line 126
+lv1125: Vicon P Q L32
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  P: icon large 60 x 40 small 96 x 16 font 15 at 30,2 90,2 30,42 90,42 30,82 bounds 12 0 49 23 SB_VERT 0..584 line 20
+  Q answers 60 x 40
+  Q: icon large 65535 x 65535 small 96 x 16 font 15 at 32767,2 32767,983027 32767,65537 32767,1048562 32767,131072 bounds 32749 0 32786 23 SB_VERT 0..1900539 line 32767
+  L32: icon large 65535 x 65535 small 96 x 16 font 15 at 32767,2 32767,983027 32767,65537 32767,1048562 32767,131072 bounds 32759 0 32807 55 SB_VERT 0..1900539 line 32767
+lv1125: Vicon L32 P Q
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  L32: icon large 75 x 75 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 13 0 61 55 SB_VERT 0..411 line 37
+  P: icon large 60 x 40 small 96 x 16 font 15 at 14,2 74,2 14,42 74,42 14,82 bounds 6 0 54 55 SB_VERT 0..616 line 20
+  Q answers 60 x 40
+  Q: icon large 65535 x 65535 small 96 x 16 font 15 at 32751,2 32751,983027 32751,65537 32751,1048562 32751,131072 bounds 32743 0 32791 55 SB_VERT 0..1900571 line 32767
+lv1125: Vicon L32 P R
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  L32: icon large 75 x 75 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 13 0 61 55 SB_VERT 0..411 line 37
+  P: icon large 60 x 40 small 96 x 16 font 15 at 14,2 74,2 14,42 74,42 14,82 bounds 6 0 54 55 SB_VERT 0..616 line 20
+  R answers 60 x 40
+  R: icon large 75 x 75 small 96 x 16 font 15 at 21,2 21,152 21,77 21,227 21,302 bounds 13 0 61 55 SB_VERT 0..2231 line 37
+lv1125: Vicon L32 P K
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  L32: icon large 75 x 75 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 13 0 61 55 SB_VERT 0..411 line 37
+  P: icon large 60 x 40 small 96 x 16 font 15 at 14,2 74,2 14,42 74,42 14,82 bounds 6 0 54 55 SB_VERT 0..616 line 20
+  K answers 60 x 40
+  K: icon large 60 x 65535 small 96 x 16 font 15 at 14,2 74,458747 74,2 14,524282 14,65537 bounds 6 0 54 55 SB_VERT 0..917546 line 32767
+lv1125: Vicon L32 L0 P Q
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  L32: icon large 75 x 75 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 13 0 61 55 SB_VERT 0..411 line 37
+  L0: icon large 75 x 75 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 13 0 61 55 SB_VERT 0..411 line 37
+  P: icon large 60 x 40 small 96 x 16 font 15 at 14,2 74,2 14,42 74,42 14,82 bounds 6 0 54 55 SB_VERT 0..616 line 20
+  Q answers 60 x 40
+  Q: icon large 65535 x 65535 small 96 x 16 font 15 at 32751,2 32751,983027 32751,65537 32751,1048562 32751,131072 bounds 32743 0 32791 55 SB_VERT 0..1900571 line 32767
+lv1125: Vicon L32 P Q L0
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  L32: icon large 75 x 75 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 13 0 61 55 SB_VERT 0..411 line 37
+  P: icon large 60 x 40 small 96 x 16 font 15 at 14,2 74,2 14,42 74,42 14,82 bounds 6 0 54 55 SB_VERT 0..616 line 20
+  Q answers 60 x 40
+  Q: icon large 65535 x 65535 small 96 x 16 font 15 at 32751,2 32751,983027 32751,65537 32751,1048562 32751,131072 bounds 32743 0 32791 55 SB_VERT 0..1900571 line 32767
+  L0: icon large 65535 x 65535 small 96 x 16 font 15 at 32751,2 32751,983027 32751,65537 32751,1048562 32751,131072 bounds 32743 0 32791 55 SB_VERT 0..1900571 line 32767
+lv1125: Vsmall P Q
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  P: small large 60 x 40 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 20
+  Q answers 60 x 40
+  Q: small large 65535 x 65535 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 366
+lv1125: Vsmall P R
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  P: small large 60 x 40 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 20
+  R answers 60 x 40
+  R: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+lv1125: Vsmall S16 P Q
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  S16: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 21
+  P: small large 60 x 40 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 53 17 SB_VERT 0..511 line 20
+  Q answers 60 x 40
+  Q: small large 65535 x 65535 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 53 17 SB_VERT 0..511 line 396
+lv1125: Vsmall S16 L32 P Q
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  S16: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 21
+  L32: small large 75 x 75 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 37
+  P: small large 60 x 40 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 53 17 SB_VERT 0..511 line 20
+  Q answers 60 x 40
+  Q: small large 65535 x 65535 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 53 17 SB_VERT 0..511 line 396
+lv1125: Vlist P Q
+  Vlist: list large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 96 16
+  P: list large 60 x 40 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 96 16
+  Q answers 60 x 40
+  Q: list large 65535 x 65535 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 96 16
+lv1125: Vicon G1 P Q G0 T
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  G1: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  P: icon large 60 x 40 small 96 x 16 font 15 at 30,2 90,2 30,42 90,42 30,82 bounds 12 0 49 23 SB_VERT 0..584 line 20
+  Q answers 60 x 40
+  Q: icon large 65535 x 65535 small 96 x 16 font 15 at 32767,2 32767,983027 32767,65537 32767,1048562 32767,131072 bounds 32749 0 32786 23 SB_VERT 0..1900539 line 32767
+  G0: icon large 65535 x 65535 small 96 x 16 font 15 at 32767,2 32767,983027 32767,65537 32767,1048562 32767,131072 bounds 32749 0 32786 23 SB_VERT 0..1900539 line 32767
+  T: icon large 65535 x 65535 small 96 x 16 font 15 at 32767,2 32767,983027 32767,65537 32767,1048562 32767,131072 bounds 32749 0 32786 23 SB_VERT 0..1900539 line 32767
+  system at the end: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Segoe UI' -12
+done
+lv1066: comctl32 version 5
+lv1066: 32-bit
+  system as found: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Segoe UI' -12
+  system set to the same: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Segoe UI' -12
+lv1125: Vicon R
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  R answers 43 x 43
+  R: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+lv1125: Vicon Q
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  Q answers 43 x 43
+  Q: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+lv1125: Vicon P R
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  P: icon large 60 x 40 small 96 x 16 font 15 at 30,2 90,2 30,42 90,42 30,82 bounds 12 0 49 23 SB_VERT 0..584 line 20
+  R answers 60 x 40
+  R: icon large 43 x 43 small 96 x 16 font 15 at 21,2 107,2 64,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+lv1125: Vicon P Q
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  P: icon large 60 x 40 small 96 x 16 font 15 at 30,2 90,2 30,42 90,42 30,82 bounds 12 0 49 23 SB_VERT 0..584 line 20
+  Q answers 60 x 40
+  Q: icon large 43 x 43 small 96 x 16 font 15 at 21,2 107,2 64,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+lv1125: Vicon P Q R
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  P: icon large 60 x 40 small 96 x 16 font 15 at 30,2 90,2 30,42 90,42 30,82 bounds 12 0 49 23 SB_VERT 0..584 line 20
+  Q answers 60 x 40
+  Q: icon large 43 x 43 small 96 x 16 font 15 at 21,2 107,2 64,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  R answers 43 x 43
+  R: icon large 43 x 43 small 96 x 16 font 15 at 21,2 107,2 64,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+lv1125: Vicon P Q P
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  P: icon large 60 x 40 small 96 x 16 font 15 at 30,2 90,2 30,42 90,42 30,82 bounds 12 0 49 23 SB_VERT 0..584 line 20
+  Q answers 60 x 40
+  Q: icon large 43 x 43 small 96 x 16 font 15 at 21,2 107,2 64,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  P: icon large 60 x 40 small 96 x 16 font 15 at 30,2 30,42 90,2 90,42 30,82 bounds 12 0 49 23 SB_VERT 0..584 line 20
+lv1125: Vicon P Q Q
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  P: icon large 60 x 40 small 96 x 16 font 15 at 30,2 90,2 30,42 90,42 30,82 bounds 12 0 49 23 SB_VERT 0..584 line 20
+  Q answers 60 x 40
+  Q: icon large 43 x 43 small 96 x 16 font 15 at 21,2 107,2 64,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  Q answers 43 x 43
+  Q: icon large 43 x 43 small 96 x 16 font 15 at 21,2 107,2 64,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+lv1125: Vicon P K
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  P: icon large 60 x 40 small 96 x 16 font 15 at 30,2 90,2 30,42 90,42 30,82 bounds 12 0 49 23 SB_VERT 0..584 line 20
+  K answers 60 x 40
+  K: icon large 60 x 65535 small 96 x 16 font 15 at 30,2 90,458747 90,2 30,524282 30,65537 bounds 12 0 49 23 SB_VERT 0..917514 line 32767
+lv1125: Vicon P K R
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  P: icon large 60 x 40 small 96 x 16 font 15 at 30,2 90,2 30,42 90,42 30,82 bounds 12 0 49 23 SB_VERT 0..584 line 20
+  K answers 60 x 40
+  K: icon large 60 x 65535 small 96 x 16 font 15 at 30,2 90,458747 90,2 30,524282 30,65537 bounds 12 0 49 23 SB_VERT 0..917514 line 32767
+  R answers 60 x 65535
+  R: icon large 43 x 43 small 96 x 16 font 15 at 21,2 21,217 64,2 64,217 107,2 bounds 3 0 40 23 SB_VERT 0..411 line 21
+lv1125: Vicon P K Q
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  P: icon large 60 x 40 small 96 x 16 font 15 at 30,2 90,2 30,42 90,42 30,82 bounds 12 0 49 23 SB_VERT 0..584 line 20
+  K answers 60 x 40
+  K: icon large 60 x 65535 small 96 x 16 font 15 at 30,2 90,458747 90,2 30,524282 30,65537 bounds 12 0 49 23 SB_VERT 0..917514 line 32767
+  Q answers 60 x 65535
+  Q: icon large 43 x 43 small 96 x 16 font 15 at 21,2 21,217 64,2 64,217 107,2 bounds 3 0 40 23 SB_VERT 0..411 line 21
+lv1125: Vicon P J
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  P: icon large 60 x 40 small 96 x 16 font 15 at 30,2 90,2 30,42 90,42 30,82 bounds 12 0 49 23 SB_VERT 0..584 line 20
+  J answers 60 x 40
+  J: icon large 65535 x 40 small 96 x 16 font 15 at 32767,2 32767,42 32767,82 32767,122 32767,162 bounds 32749 0 32786 23 SB_VERT 0..1184 line 20
+lv1125: Vicon P N
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  P: icon large 60 x 40 small 96 x 16 font 15 at 30,2 90,2 30,42 90,42 30,82 bounds 12 0 49 23 SB_VERT 0..584 line 20
+  N answers 60 x 40
+  N: icon large 65535 x 40 small 96 x 16 font 15 at 32767,2 32767,42 32767,82 32767,122 32767,162 bounds 32749 0 32786 23 SB_VERT 0..1184 line 20
+lv1125: Vicon P U
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  P: icon large 60 x 40 small 96 x 16 font 15 at 30,2 90,2 30,42 90,42 30,82 bounds 12 0 49 23 SB_VERT 0..584 line 20
+  U answers 60 x 40
+  U: icon large 60 x 40 small 96 x 16 font 15 at 30,2 90,2 30,42 90,42 30,82 bounds 12 0 49 23 SB_VERT 0..584 line 20
+lv1125: Vicon K
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  K answers 43 x 43
+  K: icon large 60 x 65535 small 96 x 16 font 15 at 30,2 30,327677 30,655352 90,2 90,327677 bounds 12 0 49 23 SB_VERT 0..917514 line 32767
+lv1125: Vicon J
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  J answers 43 x 43
+  J: icon large 65535 x 40 small 96 x 16 font 15 at 32767,2 32767,42 32767,82 32767,122 32767,162 bounds 32749 0 32786 23 SB_VERT 0..1184 line 20
+lv1125: Vicon Q P
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  Q answers 43 x 43
+  Q: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  P: icon large 60 x 40 small 96 x 16 font 15 at 30,2 90,2 30,42 90,42 30,82 bounds 12 0 49 23 SB_VERT 0..584 line 20
+lv1125: Vicon P Q T
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  P: icon large 60 x 40 small 96 x 16 font 15 at 30,2 90,2 30,42 90,42 30,82 bounds 12 0 49 23 SB_VERT 0..584 line 20
+  Q answers 60 x 40
+  Q: icon large 43 x 43 small 96 x 16 font 15 at 21,2 107,2 64,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  T: icon large 43 x 43 small 96 x 16 font 15 at 21,2 107,2 64,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+lv1125: Vicon P Q Vsmall Vicon
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  P: icon large 60 x 40 small 96 x 16 font 15 at 30,2 90,2 30,42 90,42 30,82 bounds 12 0 49 23 SB_VERT 0..584 line 20
+  Q answers 60 x 40
+  Q: icon large 43 x 43 small 96 x 16 font 15 at 21,2 107,2 64,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  Vsmall: small large 43 x 43 small 51 x 16 font 15 at 0,0 0,16 51,0 51,16 0,32 bounds 0 0 37 16 SB_VERT 0..241 line 21
+  Vicon: icon large 43 x 43 small 51 x 16 font 15 at 21,2 107,2 64,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+lv1125: Vicon P Q Vsmall
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  P: icon large 60 x 40 small 96 x 16 font 15 at 30,2 90,2 30,42 90,42 30,82 bounds 12 0 49 23 SB_VERT 0..584 line 20
+  Q answers 60 x 40
+  Q: icon large 43 x 43 small 96 x 16 font 15 at 21,2 107,2 64,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  Vsmall: small large 43 x 43 small 51 x 16 font 15 at 0,0 0,16 51,0 51,16 0,32 bounds 0 0 37 16 SB_VERT 0..241 line 21
+lv1125: Vicon P Q L32
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  P: icon large 60 x 40 small 96 x 16 font 15 at 30,2 90,2 30,42 90,42 30,82 bounds 12 0 49 23 SB_VERT 0..584 line 20
+  Q answers 60 x 40
+  Q: icon large 43 x 43 small 96 x 16 font 15 at 21,2 107,2 64,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  L32: icon large 75 x 75 small 96 x 16 font 15 at 21,2 107,2 64,2 21,45 64,45 bounds 13 0 61 55 SB_VERT 0..411 line 37
+lv1125: Vicon L32 P Q
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  L32: icon large 75 x 75 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 13 0 61 55 SB_VERT 0..411 line 37
+  P: icon large 60 x 40 small 96 x 16 font 15 at 14,2 74,2 14,42 74,42 14,82 bounds 6 0 54 55 SB_VERT 0..616 line 20
+  Q answers 60 x 40
+  Q: icon large 75 x 75 small 96 x 16 font 15 at 21,2 21,152 21,77 21,227 21,302 bounds 13 0 61 55 SB_VERT 0..2231 line 37
+lv1125: Vicon L32 P R
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  L32: icon large 75 x 75 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 13 0 61 55 SB_VERT 0..411 line 37
+  P: icon large 60 x 40 small 96 x 16 font 15 at 14,2 74,2 14,42 74,42 14,82 bounds 6 0 54 55 SB_VERT 0..616 line 20
+  R answers 60 x 40
+  R: icon large 75 x 75 small 96 x 16 font 15 at 21,2 21,152 21,77 21,227 21,302 bounds 13 0 61 55 SB_VERT 0..2231 line 37
+lv1125: Vicon L32 P K
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  L32: icon large 75 x 75 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 13 0 61 55 SB_VERT 0..411 line 37
+  P: icon large 60 x 40 small 96 x 16 font 15 at 14,2 74,2 14,42 74,42 14,82 bounds 6 0 54 55 SB_VERT 0..616 line 20
+  K answers 60 x 40
+  K: icon large 60 x 65535 small 96 x 16 font 15 at 14,2 74,458747 74,2 14,524282 14,65537 bounds 6 0 54 55 SB_VERT 0..917546 line 32767
+lv1125: Vicon L32 L0 P Q
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  L32: icon large 75 x 75 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 13 0 61 55 SB_VERT 0..411 line 37
+  L0: icon large 75 x 75 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 13 0 61 55 SB_VERT 0..411 line 37
+  P: icon large 60 x 40 small 96 x 16 font 15 at 14,2 74,2 14,42 74,42 14,82 bounds 6 0 54 55 SB_VERT 0..616 line 20
+  Q answers 60 x 40
+  Q: icon large 75 x 75 small 96 x 16 font 15 at 21,2 21,152 21,77 21,227 21,302 bounds 13 0 61 55 SB_VERT 0..2231 line 37
+lv1125: Vicon L32 P Q L0
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  L32: icon large 75 x 75 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 13 0 61 55 SB_VERT 0..411 line 37
+  P: icon large 60 x 40 small 96 x 16 font 15 at 14,2 74,2 14,42 74,42 14,82 bounds 6 0 54 55 SB_VERT 0..616 line 20
+  Q answers 60 x 40
+  Q: icon large 75 x 75 small 96 x 16 font 15 at 21,2 21,152 21,77 21,227 21,302 bounds 13 0 61 55 SB_VERT 0..2231 line 37
+  L0: icon large 75 x 75 small 96 x 16 font 15 at 21,2 21,152 21,77 21,227 21,302 bounds 13 0 61 55 SB_VERT 0..2231 line 37
+lv1125: Vsmall P Q
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  P: small large 60 x 40 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 20
+  Q answers 60 x 40
+  Q: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+lv1125: Vsmall P R
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  P: small large 60 x 40 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 20
+  R answers 60 x 40
+  R: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+lv1125: Vsmall S16 P Q
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  S16: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 21
+  P: small large 60 x 40 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 53 17 SB_VERT 0..511 line 20
+  Q answers 60 x 40
+  Q: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 53 17 SB_VERT 0..511 line 21
+lv1125: Vsmall S16 L32 P Q
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  S16: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 21
+  L32: small large 75 x 75 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 37
+  P: small large 60 x 40 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 53 17 SB_VERT 0..511 line 20
+  Q answers 60 x 40
+  Q: small large 75 x 75 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 53 17 SB_VERT 0..511 line 37
+lv1125: Vlist P Q
+  Vlist: list large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 96 16
+  P: list large 60 x 40 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 96 16
+  Q answers 60 x 40
+  Q: list large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 96 16
+lv1125: Vicon G1 P Q G0 T
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  G1: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  P: icon large 60 x 40 small 96 x 16 font 15 at 30,2 90,2 30,42 90,42 30,82 bounds 12 0 49 23 SB_VERT 0..584 line 20
+  Q answers 60 x 40
+  Q: icon large 43 x 43 small 96 x 16 font 15 at 21,2 107,2 64,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  G0: icon large 43 x 43 small 96 x 16 font 15 at 21,2 107,2 64,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  T: icon large 43 x 43 small 96 x 16 font 15 at 21,2 107,2 64,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  system at the end: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Segoe UI' -12
+done

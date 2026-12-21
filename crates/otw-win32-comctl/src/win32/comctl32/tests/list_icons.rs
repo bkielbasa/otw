@@ -201,14 +201,17 @@ fn large_icons_are_as_far_apart_as_their_images_or_lvm_seticonspacing_say() {
     }
     listview_proc(&ctx, &mut program, list, 0x0115, 1, 0);
     assert_eq!((list_bar(&ctx, list, 1).2, lv_origin(&ctx, &mut program, list)), (19, (0, 19)), "a line of 20, to the end");
-    // 0 x 0 changes nothing; -1 is the image list's spacing again,
-    // which LVM_GETITEMSPACING answers as 65535 (#977).
+    // 0 x 0 changes nothing; -1 (in a 32-bit program) is the image
+    // list's spacing again, 43 x 43 with none; a half of -1 is kept and
+    // answered as 65535 (#977, #1187: lv1066.c round lv1187, "Vicon P
+    // R", "Vicon K", "Vicon P K R").
     assert_eq!(listview_proc(&ctx, &mut program, list, 0x1035, 0, 0), pair(60, 40));
     assert_eq!(listview_proc(&ctx, &mut program, list, 0x1035, 0, pair(-1, -1) | 0xFFFF), pair(60, 40));
-    assert_eq!(listview_proc(&ctx, &mut program, list, 0x1033, 0, 0), 0xFFFF_FFFF);
-    assert_eq!(listview_proc(&ctx, &mut program, list, 0x1035, 0, pair(60, -1) | 0xFFFF_0000), 0xFFFF_FFFF);
+    assert_eq!(listview_proc(&ctx, &mut program, list, 0x1033, 0, 0), pair(43, 43));
+    assert_eq!(listview_proc(&ctx, &mut program, list, 0x1035, 0, pair(60, -1) | 0xFFFF_0000), pair(43, 43));
     assert_eq!(listview_proc(&ctx, &mut program, list, 0x1033, 0, 0), pair(60, 0xFFFF));
     assert_eq!(listview_proc(&ctx, &mut program, list, 0x1035, 0, 0xFFFF_FFFF), pair(60, 0xFFFF));
+    assert_eq!(listview_proc(&ctx, &mut program, list, 0x1033, 0, 0), pair(43, 43));
     // By the image list: the spacing, an item's parts, a line.
     for (n, (size, spacing, icon)) in [(0, 43, (13, 0, 29, 4)), (16, 59, (13, 0, 45, 20)), (32, 75, (13, 0, 61, 36)), (48, 91, (13, 0, 77, 52))].into_iter().enumerate() {
         let list = sized_list(&ctx, &mut program, LVS_ICON, 150, 100);

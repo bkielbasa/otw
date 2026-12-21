@@ -36,6 +36,8 @@
  * is one, for check boxes over a state list; and the system's icon
  * metrics after each change of them, for when the list takes them.
  * `lv1201b`: lists made after such a change.
+ * `lv1187` (#1187, both versions, built 32- and 64-bit): LVM_SETICONSPACING
+ * of -1 spelled as (LPARAM)-1 and as MAKELPARAM(-1, -1), and halves of -1.
  *
  *   cl /nologo /W3 lv1066.c user32.lib gdi32.lib comctl32.lib uxtheme.lib
  *   cl /nologo /W3 /DLV_V6 /Felv1066v6.exe lv1066.c user32.lib gdi32.lib comctl32.lib uxtheme.lib
@@ -935,6 +937,7 @@ static ICONMETRICSW metrics1125;
 static int parts1124;
 static int parts1205;
 static int parts1201;
+static int parts1187;
 static HIMAGELIST given1201;
 
 /* (lv1201: whether `list` still is an image list, and its images' size;
@@ -1051,7 +1054,25 @@ static void step1125(HWND lv, const char *step, HIMAGELIST *by_size) {
             SetWindowTheme(lv, L"Explorer", 0);
         break;
     case 'P': SendMessageW(lv, LVM_SETICONSPACING, 0, MAKELPARAM(60, 40)); break;
-    case 'R': SendMessageW(lv, LVM_SETICONSPACING, 0, (LPARAM)-1); break;
+    case 'R':
+    case 'Q':
+    case 'K':
+    case 'J':
+    case 'U':
+    case 'N': {
+        /* (lv1187: -1 spelled several ways; in a 32-bit program R, Q
+         * and U's low half are the same number.) */
+        LPARAM asked = step[0] == 'R' ? (LPARAM)-1
+            : step[0] == 'Q' ? (LPARAM)MAKELPARAM(-1, -1)
+            : step[0] == 'K' ? (LPARAM)MAKELPARAM(60, -1)
+            : step[0] == 'J' ? (LPARAM)MAKELPARAM(-1, 40)
+            : step[0] == 'N' ? (LPARAM)MAKELPARAM(-1, 0)
+            : (LPARAM)(~(ULONG_PTR)0xFFFFFFFF | MAKELPARAM(60, 40));
+        DWORD answer = (DWORD)SendMessageW(lv, LVM_SETICONSPACING, 0, asked);
+        if (parts1187)
+            printf("  %s answers %u x %u\n", step, LOWORD(answer), HIWORD(answer));
+        break;
+    }
     case 'H': SendMessageW(lv, WM_THEMECHANGED, 0, 0); break;
     case 'Y': SendMessageW(lv, WM_SYSCOLORCHANGE, 0, 0); break;
     case 'G':
@@ -1335,6 +1356,20 @@ static const char *const runs1201[] = {
 static const char *const runs1201b[] = {
     "G1 Vicon L32 G0 T", "G1 Vsmall L32 Vicon G0 T", "G1 Vicon G0 L32 T", "G1 Vsmall G0 Vicon T", "G2 Vsmall G0 T", "G2 Vsmall G0 F0 T",
     "G2 Vicon F G0 F0", "G1 Vicon G0 P R T", "G1 Vicon G0", "Vicon",
+};
+
+/* lv1187 (#1187, both versions, 32- and 64-bit): LVM_SETICONSPACING's -1
+ * spelled several ways, lv1125's lines with, before each, what
+ * LVM_SETICONSPACING answered. R (LPARAM)-1, Q MAKELPARAM(-1, -1) (in a
+ * 64-bit program 0xFFFFFFFF, not -1), K MAKELPARAM(60, -1), J
+ * MAKELPARAM(-1, 40), N MAKELPARAM(-1, 0), U 60 x 40 with the upper 32
+ * bits set (in a 32-bit program P). lvicon927.c's "65535 x 65535" after
+ * MAKELPARAM(-1, -1) against lv1125's 43 x 43 after (LPARAM)-1. */
+static const char *const runs1187[] = {
+    "Vicon R", "Vicon Q", "Vicon P R", "Vicon P Q", "Vicon P Q R", "Vicon P Q P", "Vicon P Q Q", "Vicon P K", "Vicon P K R", "Vicon P K Q",
+    "Vicon P J", "Vicon P N", "Vicon P U", "Vicon K", "Vicon J", "Vicon Q P", "Vicon P Q T", "Vicon P Q Vsmall Vicon", "Vicon P Q Vsmall",
+    "Vicon P Q L32", "Vicon L32 P Q", "Vicon L32 P R", "Vicon L32 P K", "Vicon L32 L0 P Q", "Vicon L32 P Q L0", "Vsmall P Q", "Vsmall P R",
+    "Vsmall S16 P Q", "Vsmall S16 L32 P Q", "Vlist P Q", "Vicon G1 P Q G0 T",
 };
 
 /* lv1085 (#1085, both versions): LVM_GETVIEWRECT. A line a step: the
@@ -1684,6 +1719,14 @@ int main(int argc, char **argv) {
     if (argc > 1 && !strcmp(argv[1], "lv1205")) {
         parts1124 = parts1205 = 1;
         lv1125(runs1205, (int)(sizeof runs1205 / sizeof runs1205[0]), 0);
+        DestroyWindow(top);
+        printf("done\n");
+        return 0;
+    }
+    if (argc > 1 && !strcmp(argv[1], "lv1187")) {
+        parts1187 = 1;
+        printf("lv1066: %d-bit\n", (int)(sizeof(void *) * 8));
+        lv1125(runs1187, (int)(sizeof runs1187 / sizeof runs1187[0]), 0);
         DestroyWindow(top);
         printf("done\n");
         return 0;

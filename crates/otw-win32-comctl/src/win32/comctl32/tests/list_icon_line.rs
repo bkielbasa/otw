@@ -366,9 +366,7 @@ fn view_named(name: &str) -> u32 {
 /// over a state list.
 /// Compared after each step: LVM_GETITEMSPACING's large spacing and, in
 /// the icon views, the line of the bar (but where the spacing is 0 x 0,
-/// after the system's of 32 x 32: Windows' line is then 0, OTW's 1). Not
-/// compared: LVM_SETICONSPACING of -1 where Windows answers the images'
-/// spacing and OTW 65535 (#1187), and the steps after it.
+/// after the system's of 32 x 32: Windows' line is then 0, OTW's 1).
 #[test]
 fn wm_settingchange_takes_the_large_spacing_from_the_sizes_the_list_keeps_as_on_windows() {
     let mut counts = Vec::new();
@@ -384,7 +382,7 @@ fn wm_settingchange_takes_the_large_spacing_from_the_sizes_the_list_keeps_as_on_
         let bench = Bench { ctx: &ctx, v6 };
         let segoe = font_handle(&ctx, "Segoe UI", -12);
         let arial = font_handle(&ctx, "Arial", -20);
-        let (mut lv, mut steps, mut changed, mut systems, mut unanswered, mut name) = (0, 0, 0, 0, 0, "");
+        let (mut lv, mut steps, mut changed, mut systems, mut name) = (0, 0, 0, 0, "");
         let (mut system, mut made) = (None, false);
         for line in oracle.lines() {
             if let Some(run) = line.strip_prefix("lv1125: ") {
@@ -416,11 +414,6 @@ fn wm_settingchange_takes_the_large_spacing_from_the_sizes_the_list_keeps_as_on_
             }
             let n = numbers(rest);
             steps += 1;
-            // (#1187: from that -1 on, until the spacing is set again.)
-            if bench.large(program, lv) == (65535, 65535) {
-                unanswered += 1;
-                continue;
-            }
             assert_eq!(bench.large(program, lv), (n[0], n[1]), "version 6 {v6}, {name}: {line}");
             changed += usize::from(step.starts_with('T') && was != (n[0], n[1]));
             if let (true, Some(at)) = (matches!(view_of(&ctx, lv), LVS_ICON | LVS_SMALLICON) && n[1] != 0, rest.find(" line ")) {
@@ -432,11 +425,94 @@ fn wm_settingchange_takes_the_large_spacing_from_the_sizes_the_list_keeps_as_on_
         }
         // (Each file ends with the system's metrics as it found them.)
         assert_eq!(user::icon_metrics(&ctx.shared.borrow().gui), user::IconMetrics::default(), "version 6 {v6}");
-        counts.push((steps, changed, systems, unanswered));
+        counts.push((steps, changed, systems));
     }
     // (Steps; WM_SETTINGCHANGEs that changed the spacing; the system's
-    // metrics compared; steps not compared for #1187.)
-    assert_eq!(counts, [(787, 28, 0, 9), (787, 84, 0, 6), (382, 16, 84, 5), (382, 23, 84, 5)]);
+    // metrics compared.)
+    assert_eq!(counts, [(787, 28, 0), (787, 85, 0), (382, 17, 84), (382, 24, 84)]);
+}
+
+/// LVM_SETICONSPACING's -1 spelled as the whole lParam (R, (LPARAM)-1)
+/// and as its halves (Q, MAKELPARAM(-1, -1), 0xFFFFFFFF in a 64-bit
+/// program), halves of -1 (K 60 x -1, J -1 x 40, N -1 x 0) and 60 x 40
+/// with the upper 32 bits set (U), as Windows Server 2025 and 2022
+/// answer them (#1187; `scripts/windows-oracle/lv1066.c` round lv1187,
+/// run 50840327198, `testdata/lv1187-windows.txt` and
+/// `lv1187v6-windows.txt`, each the 64-bit program's then the 32-bit
+/// one's). The images' spacing again for 0xFFFFFFFF but in a 64-bit
+/// version 5 program, which keeps both halves of -1 and answers 65535 x
+/// 65535; a half of -1 kept and answered as 65535 with images or not,
+/// a set spacing or not; a whole -1 with nothing set changes nothing.
+/// Compared after each step: what LVM_SETICONSPACING answered and
+/// LVM_GETITEMSPACING's large spacing, and the bar's line in the icon
+/// views where neither half is 65535 (Windows' cells are then 65535
+/// that way, OTW's the images', `set_spacing`).
+#[test]
+fn lvm_seticonspacing_takes_minus_one_whole_or_by_halves_as_on_windows() {
+    let mut counts = Vec::new();
+    for (oracle, v6) in [(include_str!("../../testdata/lv1187-windows.txt"), false), (include_str!("../../testdata/lv1187v6-windows.txt"), true)] {
+        let (mut ptr_size, mut lv, mut name, mut answered) = (0u32, 0, "", None);
+        let mut setup: Option<(ApiContext, Program, (u32, u32))> = None;
+        let (mut steps, mut answers, mut wide) = (0, 0, 0);
+        for line in oracle.lines() {
+            if let Some(bits) = line.strip_prefix("lv1066: ").and_then(|l| l.strip_suffix("-bit")) {
+                ptr_size = bits.parse::<u32>().unwrap() / 8;
+                let (ctx, program, _) = program_list(ptr_size, 0);
+                ctx.shared.borrow_mut().uxtheme.themed = v6;
+                let fonts = (font_handle(&ctx, "Segoe UI", -12), font_handle(&ctx, "Arial", -20));
+                setup = Some((ctx, program, fonts));
+                continue;
+            }
+            let Some((ctx, program, (segoe, arial))) = setup.as_mut() else { continue };
+            let (ctx, segoe, arial) = (&*ctx, *segoe, *arial);
+            let bench = Bench { ctx, v6 };
+            if let Some(run) = line.strip_prefix("lv1125: ") {
+                name = run;
+                lv = bench.start(program, run);
+                continue;
+            }
+            let Some(rest) = line.strip_prefix("  ") else { continue };
+            if rest.starts_with("system ") {
+                continue;
+            }
+            let what = format!("version 6 {v6}, {} bits, {name}: {line}", ptr_size * 8);
+            if let Some((step, answer)) = rest.split_once(" answers ") {
+                let (narrow, whole) = match step {
+                    "R" => (u32::MAX, u64::MAX),
+                    "Q" => (u32::MAX, u64::from(u32::MAX)),
+                    "K" => (at(60, -1), u64::from(at(60, -1))),
+                    "J" => (at(-1, 40), u64::from(at(-1, 40))),
+                    "N" => (at(-1, 0), u64::from(at(-1, 0))),
+                    "U" if ptr_size == 8 => (at(60, 40), 0xFFFF_FFFF_0000_0000 | u64::from(at(60, 40))),
+                    "U" => (at(60, 40), u64::from(at(60, 40))),
+                    other => panic!("{other}"),
+                };
+                let args = [u64::from(lv), 0x1035, 0, if ptr_size == 8 { whole } else { u64::from(narrow) }];
+                wide += usize::from(args[3] > u64::from(u32::MAX));
+                let got = crate::win32::x64::with_whole(ctx, &args, || listview_proc(ctx, program, lv, 0x1035, 0, narrow));
+                let n = numbers(answer);
+                assert_eq!(((got & 0xFFFF) as i32, (got >> 16) as i32), (n[0], n[1]), "LVM_SETICONSPACING: {what}");
+                answered = Some(step);
+                answers += 1;
+                continue;
+            }
+            let Some((step, rest)) = rest.split_once(": ") else { continue };
+            if answered.take() != Some(step) {
+                bench.step(program, lv, step, (segoe, arial));
+            }
+            steps += 1;
+            let n = numbers(rest);
+            assert_eq!(bench.large(program, lv), (n[0], n[1]), "{what}");
+            if let (true, Some(at)) = (matches!(view_of(ctx, lv), LVS_ICON | LVS_SMALLICON) && n[0] != 65535 && n[1] != 65535, rest.find(" line ")) {
+                let want = numbers(&rest[at..])[0];
+                assert_eq!(bench.lines(program, lv, false).1[..3], [want, want * 2, want], "{what}");
+            }
+        }
+        counts.push((steps, answers, wide));
+    }
+    // (Steps; LVM_SETICONSPACINGs of -1 and its halves; of them with an
+    // lParam wider than 32 bits.)
+    assert_eq!(counts, [(224, 70, 7), (224, 70, 7)]);
 }
 
 /// #1125 itself: a version 6 small icon list with no images that has
