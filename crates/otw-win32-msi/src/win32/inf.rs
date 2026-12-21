@@ -184,7 +184,12 @@ impl Inf {
     ///   with ERROR_INVALID_NAME; without flag 1 it is the line's key
     ///   made whole by `full_path` (`<current folder>\Software\...`).
     /// * Not taken, the default; with flag 2 a failure (E_FAIL) instead.
-    /// * Flags 4, 8, 0x20, 0x40, 0x80 and 0x100 change nothing.
+    /// * Flags 0x20 and 2 together turn flag 2 round: a folder taken fails
+    ///   (E_FAIL, flag 1 or not), one not taken is the default.
+    /// * Flags 4, 8, 0x40, 0x80, 0x100 and every bit above change nothing
+    ///   (#1200).
+    /// * The flags are read by [`custom_flags`]; a number that comes to
+    ///   0xffffffff fails every ID with E_FAIL.
     ///
     /// An ID that fails is left undefined and the first failure is the
     /// result.
@@ -197,7 +202,16 @@ impl Inf {
                 let Some((ids, target)) = line.split_once('=') else { continue };
                 let target_fields = self.fields(target);
                 let target_section = target_fields.first().cloned().unwrap_or_default();
-                let flags = target_fields.get(1).map(|flags| number(flags)).unwrap_or(0);
+                // A missing flags field: not measured, read as 0.
+                let flags = target_fields.get(1).map(|flags| custom_flags(flags)).unwrap_or(0);
+                if flags == u32::MAX {
+                    // Windows: "Incorrect INF file syntax in section '...'".
+                    for id in ids.split(',').map(str::trim) {
+                        self.strings.remove(&id.to_ascii_lowercase());
+                    }
+                    result = result.and(Err(E_FAIL));
+                    continue;
+                }
                 let entries: Vec<Vec<String>> = self
                     .section(&target_section)
                     .unwrap_or_default()
@@ -212,6 +226,8 @@ impl Inf {
                         .map(|(_, data)| folder_value(&data.iter().map(|&b| b as char).collect::<String>()))
                         .filter(|v| flags & 0x10 != 0 || (!v.is_empty() && exists(v)));
                     let folder = match taken {
+                        Some(_) if flags & 0x22 == 0x22 => Err(E_FAIL),
+                        None if flags & 0x22 == 0x22 => Ok(entry.get(4).cloned().unwrap_or_default()),
                         Some(value) if flags & 1 != 0 => {
                             if value.is_empty() { Err(INVALID_NAME) } else { Ok(full_path(&value)) }
                         }
@@ -426,6 +442,28 @@ fn number(text: &str) -> u32 {
     } else {
         text.parse::<i64>().map(|v| v as u32).unwrap_or(0)
     }
+}
+
+/// A CustomDestination line's flags as ADVPACK reads them (measured,
+/// scripts/windows-oracle/adv431.c, #1200): decimal only, spaces around
+/// and a sign allowed, read up to the first other character (`18abc` is
+/// 18, `abc` and `0x12` are 0), wrapping at 2^32 (`4294967297` is 1, `-3`
+/// is 0xfffffffd); an empty field is 1.
+fn custom_flags(text: &str) -> u32 {
+    let text = text.trim();
+    if text.is_empty() {
+        return 1;
+    }
+    let (negative, digits) = match text.as_bytes()[0] {
+        b'-' => (true, &text[1..]),
+        b'+' => (false, &text[1..]),
+        _ => (false, text),
+    };
+    let value = digits
+        .bytes()
+        .take_while(u8::is_ascii_digit)
+        .fold(0u32, |value, digit| value.wrapping_mul(10).wrapping_add(u32::from(digit - b'0')));
+    if negative { value.wrapping_neg() } else { value }
 }
 
 const FLG_BINVALUETYPE: u32 = 0x1;
@@ -735,10 +773,10 @@ mod tests {
         for (flags, value, folder) in [
             ("1", "C:\\Windows", "C:\\Windows"),
             ("5", "C:\\Windows\\;", "C:\\Windows"),
-            ("0x15", "C:\\Windows", "C:\\Windows"),
+            ("21", "C:\\Windows", "C:\\Windows"),
             ("1", "C:\\otw1115\\plain", "C:\\default"),
             ("5", "C:\\otw1115\\IE\\;", "C:\\default"),
-            ("0x15", "C:\\otw1115\\IE\\;", "C:\\otw1115\\IE"),
+            ("21", "C:\\otw1115\\IE\\;", "C:\\otw1115\\IE"),
             ("21", "C:\\otw1115\\plain", "C:\\otw1115\\plain"),
             // A relative folder is made whole against the current folder.
             ("21", ";C:\\x", "C:\\cwd\\;C:\\x"),
@@ -753,50 +791,79 @@ mod tests {
         }
     }
 
-    /// Each CustomDestination flag bit alone and in pairs, for a registry
-    /// folder that is there, one that is not, an empty value and no value,
-    /// as TranslateInfString answered on Windows Server 2022 and 2025
-    /// (scripts/windows-oracle/adv431.c, run 50810846128, #1178): replayed
-    /// line by line. 0xffffffff (E_FAIL whatever the value) is left out:
-    /// which bit above 0x100 fails it is not measured.
+    /// CustomDestination's flags for a registry folder that is there, one
+    /// that is not, an empty value and no value, as TranslateInfString
+    /// answered on Windows Server 2022 and 2025
+    /// (scripts/windows-oracle/adv431.c), replayed line by line: each bit
+    /// alone and in pairs (run 50810846128, #1178); each bit from 0x200 up
+    /// alone, with 1 and with 0x10, every combination of the bits up to
+    /// 0x100, a few masks and the same numbers spelt differently (run
+    /// 50832756647, #1200). One test: the cases share a registry key.
     #[test]
     fn custom_destination_flags_replay_windows() {
-        let kept = include_str!("testdata/adv1178-windows.txt");
-        let mut lines = kept.lines();
-        let cwd = lines.next().unwrap().strip_prefix("#1178 cwd=[").unwrap().trim_end_matches(']').to_string();
         let key = "HKEY_CURRENT_USER\\Software\\Otw1178";
         let there = |path: &str| path.eq_ignore_ascii_case("C:\\Windows");
         let mut replayed = 0;
-        for line in lines {
-            let (case, answer) = line.split_once(": ").unwrap();
-            let (flags, value) = case.strip_prefix("flags ").unwrap().split_once(' ').unwrap();
-            let (hr, folder) = answer.strip_prefix("hr=").unwrap().split_once(" where=[").unwrap();
-            let (hr, folder) = (u32::from_str_radix(hr.trim_start_matches("0x"), 16).unwrap(), folder.trim_end_matches(']'));
-            if flags == "0xffffffff" {
-                continue;
+        for (kept, round) in [(include_str!("testdata/adv1178-windows.txt"), "#1178"), (include_str!("testdata/adv1200-windows.txt"), "#1200")] {
+            let mut lines = kept.lines();
+            let cwd = lines.next().unwrap().strip_prefix(round).unwrap().strip_prefix(" cwd=[").unwrap().trim_end_matches(']').to_string();
+            for line in lines {
+                // The probe wrote the flags in decimal, or as spelt.
+                let (flags, rest) = if let Some(rest) = line.strip_prefix("flags 0x") {
+                    let (flags, rest) = rest.split_once(' ').unwrap();
+                    (u32::from_str_radix(flags, 16).unwrap().to_string(), rest)
+                } else if let Some(rest) = line.strip_prefix("spelling [") {
+                    let (flags, rest) = rest.split_once("] ").unwrap();
+                    (flags.to_string(), rest)
+                } else {
+                    continue; // a part's heading, or an install line
+                };
+                let (value, answer) = rest.split_once(": ").unwrap();
+                let (hr, folder) = answer.strip_prefix("hr=").unwrap().split_once(" where=[").unwrap();
+                let (hr, folder) = (u32::from_str_radix(hr.trim_start_matches("0x"), 16).unwrap(), folder.trim_end().trim_end_matches(']'));
+                match value {
+                    "there" => registry::set(key, "Path", 1, b"C:\\Windows\0"),
+                    "missing" => registry::set(key, "Path", 1, b"C:\\otw1178\\none\0"),
+                    "empty" => registry::set(key, "Path", 1, b"\0"),
+                    _ => registry::delete_value(key, "Path"),
+                }
+                let mut inf = Inf::parse(&format!(
+                    "[Install]\r\nCustomDestination=Dirs\r\n[Dirs]\r\n49000=Dir,{flags}\r\n\
+                     [Dir]\r\nHKCU,\"Software\\Otw1178\",\"Path\",\"Prompt1178\",\"C:\\default1178\"\r\n\
+                     [Names]\r\nWhere=\"%49000%\\sub\"\r\n"
+                ));
+                let result = inf.apply_custom_destinations("Install", &there, &in_folder(&cwd));
+                if hr == 0 {
+                    assert_eq!(result, Ok(()), "{line}");
+                    assert_eq!(inf.value("Names", "Where").as_deref(), Some(folder), "{line}");
+                } else {
+                    assert_eq!(result, Err(hr), "{line}");
+                    assert_eq!(inf.value("Names", "Where").as_deref(), Some("%49000%\\sub"), "{line}");
+                }
+                replayed += 1;
             }
-            // The probe wrote the flags in decimal.
-            let flags = u32::from_str_radix(flags.trim_start_matches("0x"), 16).unwrap();
-            match value {
-                "there" => registry::set(key, "Path", 1, b"C:\\Windows\0"),
-                "missing" => registry::set(key, "Path", 1, b"C:\\otw1178\\none\0"),
-                "empty" => registry::set(key, "Path", 1, b"\0"),
-                _ => registry::delete_value(key, "Path"),
-            }
-            let mut inf = Inf::parse(&format!(
-                "[Install]\r\nCustomDestination=Dirs\r\n[Dirs]\r\n49000=Dir,{flags}\r\n\
-                 [Dir]\r\nHKCU,\"Software\\Otw1178\",\"Path\",\"Prompt1178\",\"C:\\default1178\"\r\n\
-                 [Names]\r\nWhere=\"%49000%\\sub\"\r\n"
-            ));
-            let result = inf.apply_custom_destinations("Install", &there, &in_folder(&cwd));
-            if hr == 0 {
-                assert_eq!(result, Ok(()), "{line}");
-                assert_eq!(inf.value("Names", "Where").as_deref(), Some(folder), "{line}");
-            } else {
-                assert_eq!(result, Err(hr), "{line}");
-            }
-            replayed += 1;
         }
-        assert_eq!(replayed, 88);
+        assert_eq!(replayed, 92 + 23 * 3 * 4 + 8 * 4 + 512 * 4 + 26 * 4);
+    }
+
+    /// How ADVPACK reads a CustomDestination line's flags (#1200).
+    #[test]
+    fn custom_destination_flags_are_read_as_wrapping_decimal() {
+        for (text, flags) in [
+            ("18", 18),
+            (" 18", 18),
+            ("+18", 18),
+            ("18abc", 18),
+            ("0x12", 0),
+            ("abc", 0),
+            ("", 1),
+            ("-1", u32::MAX),
+            ("-3", 0xffff_fffd),
+            ("4294967295", u32::MAX),
+            ("4294967297", 1),
+            ("99999999999", 0x4876_e7ff),
+        ] {
+            assert_eq!(custom_flags(text), flags, "{text:?}");
+        }
     }
 }

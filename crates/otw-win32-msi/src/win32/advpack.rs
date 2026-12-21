@@ -88,14 +88,18 @@ fn full_path(ctx: &ApiContext, path: &str) -> String {
 }
 
 /// Install a section: registry changes, then the DLLs it registers.
-pub fn install_section(ctx: &ApiContext, memory: &mut dyn GuestMemory, inf: &Inf, section: &str) {
+///
+/// A custom folder that fails (`CustomDestination`) installs nothing and
+/// is the answer: RunSetupCommand and LaunchINFSectionEx, quiet, return
+/// its error and write none of the section's AddReg lines, not even the
+/// ones that name no custom folder (scripts/windows-oracle/adv431.c,
+/// #1200).
+pub fn install_section(ctx: &ApiContext, memory: &mut dyn GuestMemory, inf: &Inf, section: &str) -> Result<(), u32> {
     if trace() {
         eprintln!("[setup] install section [{section}]");
     }
     let mut inf = inf.clone();
-    // A folder that fails is left undefined (what Windows installs then
-    // is not measured).
-    let _ = inf.apply_custom_destinations(section, &|path| folder_exists(ctx, path), &|path| full_path(ctx, path));
+    inf.apply_custom_destinations(section, &|path| folder_exists(ctx, path), &|path| full_path(ctx, path))?;
     let inf = &inf;
     for command in inf.directive_lines(section, "RunPreSetupCommands") {
         run_command(ctx, memory, &command);
@@ -122,6 +126,7 @@ pub fn install_section(ctx: &ApiContext, memory: &mut dyn GuestMemory, inf: &Inf
     for command in inf.directive_lines(section, "RunPostSetupCommands") {
         run_command(ctx, memory, &command);
     }
+    Ok(())
 }
 
 /// The cabinets a section's files come out of, each opened once and each
@@ -346,7 +351,9 @@ pub fn dispatch(
             if !inf.has_section(&section) {
                 return Some(ApiOutcome::new(E_INVALIDARG, count));
             }
-            install_section(ctx, memory, &inf, &section);
+            // What RegInstall answers when a custom folder fails is not
+            // measured.
+            let _ = install_section(ctx, memory, &inf, &section);
             S_OK
         }
         "LaunchINFSection" | "LaunchINFSectionEx" => {
@@ -356,10 +363,12 @@ pub fn dispatch(
             let (file, section) = (parts.first().cloned().unwrap_or_default(), parts.get(1).cloned());
             let section = section.filter(|s| !s.is_empty()).unwrap_or_else(|| "DefaultInstall".into());
             match read_inf(ctx, &file) {
-                Some(inf) => {
-                    install_section(ctx, memory, &inf, &section);
-                    S_OK
-                }
+                Some(inf) => match install_section(ctx, memory, &inf, &section) {
+                    // LaunchINFSectionEx answers a custom folder's failure
+                    // (#1200); what LaunchINFSection answers is not measured.
+                    Err(error) if name == "LaunchINFSectionEx" => error,
+                    _ => S_OK,
+                },
                 None => E_FAIL,
             }
         }
@@ -383,10 +392,7 @@ pub fn dispatch(
                 let section = text(memory, args[2]);
                 let section = if section.is_empty() { "DefaultInstall".to_owned() } else { section };
                 match read_inf(ctx, &path) {
-                    Some(inf) => {
-                        install_section(ctx, memory, &inf, &section);
-                        S_OK
-                    }
+                    Some(inf) => install_section(ctx, memory, &inf, &section).err().unwrap_or(S_OK),
                     None => E_FAIL,
                 }
             } else {
@@ -525,7 +531,9 @@ pub fn dispatch(
             }
             match read_inf(ctx, &inf_path) {
                 Some(inf) => {
-                    install_section(ctx, memory, &inf, &section);
+                    // What ExecuteCab answers when a custom folder fails is
+                    // not measured.
+                    let _ = install_section(ctx, memory, &inf, &section);
                     S_OK
                 }
                 None => E_FAIL,
@@ -783,6 +791,69 @@ mod tests {
         assert_eq!(p.call("TranslateInfString", &[file, install, names, place, buffer, 260, needed, 0]), 0x8007_007B);
         let absent = p.text("C:\\IE5\\ABSENT.INF");
         assert_eq!(p.call("TranslateInfString", &[absent, install, names, title, buffer, 260, needed, 0]), 0x8007_0002);
+    }
+
+    /// A section whose custom folder fails installs nothing, and
+    /// RunSetupCommand (RSC_FLAG_INF | RSC_FLAG_QUIET | RSC_FLAG_NGCONV)
+    /// and LaunchINFSectionEx (quiet) answer its error, as Windows Server
+    /// 2022 and 2025 did (scripts/windows-oracle/adv431.c, run 50832756647,
+    /// #1200): its AddReg writes `Plain` (no custom folder) and `Where`
+    /// (one); replayed line by line, the registry keys renamed.
+    #[test]
+    fn a_failing_custom_folder_installs_nothing_replay_windows() {
+        let drive = crate::win32::crt::TestDir::drive("advpack-1200");
+        let root = drive.to_path_buf();
+        std::fs::create_dir_all(root.join("Windows")).unwrap();
+        let kept = include_str!("testdata/adv1200-windows.txt");
+        let cwd = kept.lines().next().unwrap().strip_prefix("#1200 cwd=[").unwrap().trim_end_matches(']');
+        let (dir_key, reg_key) = ("HKEY_CURRENT_USER\\Software\\Otw1200i", "HKEY_CURRENT_USER\\Software\\Otw1200r");
+        let mut p = Program::new();
+        p.ctx.shared.borrow_mut().current_dir = cwd.as_bytes().to_vec();
+        let (file, section, directory) = (p.text("C:\\adv1200.inf"), p.text("Install"), p.text("C:\\"));
+        let command = p.text("C:\\adv1200.inf,Install,,4,N");
+        let mut replayed = 0;
+        for line in kept.lines().skip_while(|l| *l != "#1200 install").skip(1) {
+            // Without RSC_FLAG_QUIET Windows asks (the line's prompt) or
+            // says what failed, in a window: not replayed.
+            let Some((call, rest)) = line.split_once(" flags 0x").filter(|(call, _)| *call != "loud") else { continue };
+            let (flags, rest) = rest.split_once(' ').unwrap();
+            let (value, answer) = rest.split_once(": hr=0x").unwrap();
+            let (hr, values) = answer.split_once(' ').unwrap();
+            match value {
+                "there" => registry::set(dir_key, "Path", 1, b"C:\\Windows\0"),
+                "missing" => registry::set(dir_key, "Path", 1, b"C:\\otw1178\\none\0"),
+                "empty" => registry::set(dir_key, "Path", 1, b"\0"),
+                _ => registry::delete_value(dir_key, "Path"),
+            }
+            registry::delete_key(reg_key);
+            let flags = u32::from_str_radix(flags, 16).unwrap();
+            std::fs::write(
+                root.join("adv1200.inf"),
+                format!(
+                    "[Version]\r\nSignature=\"$CHICAGO$\"\r\n[Install]\r\nCustomDestination=Dirs\r\nAddReg=Reg\r\n[Dirs]\r\n49000=Dir,{flags}\r\n\
+                     [Dir]\r\nHKCU,\"Software\\Otw1200i\",\"Path\",\"Prompt1178\",\"C:\\default1178\"\r\n\
+                     [Reg]\r\nHKCU,\"Software\\Otw1200r\",\"Plain\",,\"x\"\r\nHKCU,\"Software\\Otw1200r\",\"Where\",,\"%49000%\\sub\"\r\n"
+                ),
+            )
+            .unwrap();
+            let result = match call {
+                "run" => p.call("RunSetupCommand", &[0, file, section, directory, 0, 0, 1 | 4 | 8, 0]),
+                _ => p.call("LaunchINFSectionEx", &[0, 0, command, 0]),
+            };
+            assert_eq!(result, u32::from_str_radix(hr, 16).unwrap(), "{line}");
+            let shown = |name: &str| match registry::query(reg_key, name) {
+                Some((_, data)) => format!("[{}]", String::from_utf8_lossy(&data).trim_end_matches('\0')),
+                None if registry::query(reg_key, "Plain").is_none() && registry::query(reg_key, "Where").is_none() => "<no key>".into(),
+                None => "<none>".into(),
+            };
+            let got = format!("Plain={} Where={}", shown("Plain"), shown("Where"));
+            let want = values.split(" Path=").next().unwrap().replace("\\Software\\Otw1178\\", "\\Software\\Otw1200i\\");
+            assert_eq!(got, want, "{line}");
+            replayed += 1;
+        }
+        assert_eq!(replayed, 2 * 5 * 4);
+        registry::delete_key(dir_key);
+        registry::delete_key(reg_key);
     }
 
     /// The helpers IE5's setup calls round its INFs: files out of a
