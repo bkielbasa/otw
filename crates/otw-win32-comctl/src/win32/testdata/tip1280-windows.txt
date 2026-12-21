@@ -1,0 +1,857 @@
+comctl32 5
+the pane relays:
+  TTM_ADDTOOLW -> 0
+  TTM_ADDTOOLW -> 1
+  TTM_ADDTOOLW -> 1
+  TTM_ADDTOOLW -> 1
+  tools: {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)} {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)} {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}
+  start: tip hidden; current 0; without 0
+    hit 1 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ in 2: pointer to (80, 50)
+    pane message 0x200 (80, 50)
+  after the move: tip hidden; current 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; without 1
+    hit 1 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+    pane notify id 2
+    pane TTN_SHOW id 2
+    pane notify id 2
+    pane notify id 2
+    pane message 0x200 (80, 50)
+  after the wait: tip shown; current 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; without 1
+    hit 1 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ within 2: pointer to (81, 51)
+    pane message 0x200 (81, 51)
+  after the move: tip shown; current 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; without 1
+    hit 1 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ TTM_POP
+    pane TTN_POP id 2
+    pane message 0x200 (81, 51)
+  -> 0
+  after it: tip hidden; current 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; without 1
+    hit 1 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+    pane notify id 2
+    pane TTN_SHOW id 2
+    pane notify id 2
+    pane message 0x200 (81, 51)
+  after the wait: tip shown; current 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; without 1
+    hit 1 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ in the pane alone: pointer to (250, 80)
+    pane message 0x200 (250, 80)
+    pane TTN_POP id 2
+  after the move: tip hidden; current 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; without 1
+    hit 1 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+    pane message 0x200 (250, 80)
+    parent notify -12
+    parent TTN_SHOW id pane
+    parent notify -12
+    pane message 0x200 (250, 80)
+  after the wait: tip shown; current 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; without 1
+    hit 1 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 2 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 3 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 4 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ in 1: pointer to (20, 15)
+    pane message 0x200 (20, 15)
+  after the move: tip shown; current 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; without 1
+    hit 1 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 2 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 3 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 4 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+  after the wait: tip shown; current 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; without 1
+    hit 1 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 2 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 3 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 4 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ in 1 and 2: pointer to (50, 30)
+    pane message 0x200 (50, 30)
+  after the move: tip shown; current 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; without 1
+    hit 1 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 2 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 3 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 4 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+  after the wait: tip shown; current 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; without 1
+    hit 1 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 2 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 3 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 4 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ click at (50, 30)
+    pane message 0x201 (50, 30)
+    parent TTN_POP id pane
+    pane message 0x200 (50, 30)
+    pane message 0x202 (50, 30)
+  after the click: tip hidden; current 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; without 1
+    hit 1 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+  after the wait: tip hidden; current 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; without 1
+    hit 1 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ in 3: pointer to (170, 20)
+    pane message 0x200 (170, 20)
+  after the move: tip hidden; current 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; without 1
+    hit 1 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+    pane notify id 3
+    pane TTN_SHOW id 3
+    pane notify id 3
+    pane message 0x200 (170, 20)
+  after the wait: tip shown; current 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; without 1
+    hit 1 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ TTM_ACTIVATE FALSE
+    pane TTN_POP id 3
+    pane message 0x200 (170, 20)
+  -> 0
+  after it: tip hidden; current 0; without 0
+    hit 1 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ in 2: pointer to (80, 50)
+    pane message 0x200 (80, 50)
+  after the move: tip hidden; current 0; without 0
+    hit 1 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+  after the wait: tip hidden; current 0; without 0
+    hit 1 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ TTM_ACTIVATE TRUE
+  -> 0
+  after it: tip hidden; current 0; without 0
+    hit 1 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ in 1: pointer to (20, 15)
+    pane message 0x200 (20, 15)
+  after the move: tip hidden; current 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; without 1
+    hit 1 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+    parent notify -12
+    parent TTN_SHOW id pane
+    parent notify -12
+    pane message 0x200 (20, 15)
+    pane message 0x200 (20, 15)
+  after the wait: tip shown; current 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; without 1
+    hit 1 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 2 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 3 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 4 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ TTM_RELAYEVENT WM_MOUSELEAVE
+  -> 0
+  after it: tip shown; current 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; without 1
+    hit 1 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 2 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 3 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 4 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+  after the wait: tip shown; current 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; without 1
+    hit 1 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 2 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 3 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 4 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ in 2: pointer to (80, 50)
+    pane message 0x200 (80, 50)
+  after the move: tip shown; current 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; without 1
+    hit 1 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 2 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 3 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 4 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+  after the wait: tip shown; current 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; without 1
+    hit 1 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 2 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 3 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 4 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ off the pane: pointer to (20, -30)
+  after the move: tip shown; current 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; without 1
+    hit 1 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 2 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 3 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 4 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+    parent TTN_POP id pane
+  after the wait: tip hidden; current 0; without 0
+    hit 1 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ in 3: pointer to (170, 20)
+    pane message 0x200 (170, 20)
+  after the move: tip hidden; current 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; without 1
+    hit 1 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+    pane notify id 3
+    pane TTN_SHOW id 3
+    pane notify id 3
+    pane message 0x200 (170, 20)
+  after the wait: tip shown; current 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; without 1
+    hit 1 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+every tool TTF_SUBCLASS:
+  TTM_ADDTOOLW -> 0
+  TTM_ADDTOOLW -> 1
+  TTM_ADDTOOLW -> 1
+  TTM_ADDTOOLW -> 1
+  tools: {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)} {size 64, flags 50, hwnd pane, id 2, rect (40, 20, 100, 60)} {size 64, flags 50, hwnd pane, id 3, rect (150, 10, 200, 40)}
+  start: tip hidden; current 0; without 0
+    hit 1 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 50, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 50, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 50, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ in 2: pointer to (80, 50)
+    pane message 0x200 (80, 50)
+  after the move: tip hidden; current 1 {size 64, flags 50, hwnd pane, id 2, rect (40, 20, 100, 60)}; without 1
+    hit 1 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 50, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 50, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 50, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+    pane notify id 2
+    pane TTN_SHOW id 2
+    pane notify id 2
+    pane notify id 2
+    pane message 0x200 (80, 50)
+  after the wait: tip shown; current 1 {size 64, flags 50, hwnd pane, id 2, rect (40, 20, 100, 60)}; without 1
+    hit 1 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 50, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 50, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 50, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ within 2: pointer to (81, 51)
+    pane message 0x200 (81, 51)
+  after the move: tip shown; current 1 {size 64, flags 50, hwnd pane, id 2, rect (40, 20, 100, 60)}; without 1
+    hit 1 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 50, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 50, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 50, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ TTM_POP
+    pane TTN_POP id 2
+    pane message 0x200 (81, 51)
+  -> 0
+  after it: tip hidden; current 1 {size 64, flags 50, hwnd pane, id 2, rect (40, 20, 100, 60)}; without 1
+    hit 1 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 50, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 50, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 50, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+    pane notify id 2
+    pane TTN_SHOW id 2
+    pane notify id 2
+    pane message 0x200 (81, 51)
+  after the wait: tip shown; current 1 {size 64, flags 50, hwnd pane, id 2, rect (40, 20, 100, 60)}; without 1
+    hit 1 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 50, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 50, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 50, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ in the pane alone: pointer to (250, 80)
+    pane TTN_POP id 2
+    pane message 0x200 (250, 80)
+    pane message 0x200 (250, 80)
+  after the move: tip hidden; current 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; without 1
+    hit 1 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 50, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 50, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 50, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+    parent notify -12
+    parent TTN_SHOW id pane
+    parent notify -12
+    pane message 0x200 (250, 80)
+  after the wait: tip shown; current 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; without 1
+    hit 1 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 2 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 3 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 4 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ in 1: pointer to (20, 15)
+    pane message 0x200 (20, 15)
+  after the move: tip shown; current 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; without 1
+    hit 1 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 2 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 3 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 4 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+  after the wait: tip shown; current 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; without 1
+    hit 1 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 2 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 3 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 4 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ in 1 and 2: pointer to (50, 30)
+    pane message 0x200 (50, 30)
+  after the move: tip shown; current 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; without 1
+    hit 1 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 2 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 3 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 4 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+  after the wait: tip shown; current 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; without 1
+    hit 1 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 2 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 3 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 4 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ click at (50, 30)
+    parent TTN_POP id pane
+    pane message 0x201 (50, 30)
+    pane message 0x200 (50, 30)
+    pane message 0x202 (50, 30)
+  after the click: tip hidden; current 1 {size 64, flags 50, hwnd pane, id 2, rect (40, 20, 100, 60)}; without 1
+    hit 1 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 50, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 50, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 50, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+  after the wait: tip hidden; current 1 {size 64, flags 50, hwnd pane, id 2, rect (40, 20, 100, 60)}; without 1
+    hit 1 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 50, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 50, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 50, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ in 3: pointer to (170, 20)
+    pane message 0x200 (170, 20)
+  after the move: tip hidden; current 1 {size 64, flags 50, hwnd pane, id 3, rect (150, 10, 200, 40)}; without 1
+    hit 1 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 50, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 50, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 50, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+    pane notify id 3
+    pane TTN_SHOW id 3
+    pane notify id 3
+    pane message 0x200 (170, 20)
+  after the wait: tip shown; current 1 {size 64, flags 50, hwnd pane, id 3, rect (150, 10, 200, 40)}; without 1
+    hit 1 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 50, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 50, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 50, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ TTM_ACTIVATE FALSE
+    pane TTN_POP id 3
+    pane message 0x200 (170, 20)
+  -> 0
+  after it: tip hidden; current 0; without 0
+    hit 1 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 50, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 50, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 50, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ in 2: pointer to (80, 50)
+    pane message 0x200 (80, 50)
+  after the move: tip hidden; current 0; without 0
+    hit 1 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 50, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 50, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 50, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+  after the wait: tip hidden; current 0; without 0
+    hit 1 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 50, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 50, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 50, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ TTM_ACTIVATE TRUE
+  -> 0
+  after it: tip hidden; current 0; without 0
+    hit 1 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 50, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 50, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 50, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ in 1: pointer to (20, 15)
+    pane message 0x200 (20, 15)
+  after the move: tip hidden; current 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; without 1
+    hit 1 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 50, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 50, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 50, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+    parent notify -12
+    parent TTN_SHOW id pane
+    parent notify -12
+    pane message 0x200 (20, 15)
+  after the wait: tip shown; current 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; without 1
+    hit 1 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 2 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 3 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 4 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ TTM_RELAYEVENT WM_MOUSELEAVE
+  -> 0
+  after it: tip shown; current 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; without 1
+    hit 1 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 2 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 3 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 4 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+  after the wait: tip shown; current 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; without 1
+    hit 1 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 2 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 3 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 4 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ in 2: pointer to (80, 50)
+    pane message 0x200 (80, 50)
+  after the move: tip shown; current 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; without 1
+    hit 1 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 2 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 3 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 4 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+  after the wait: tip shown; current 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; without 1
+    hit 1 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 2 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 3 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 4 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ off the pane: pointer to (20, -30)
+  after the move: tip shown; current 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; without 1
+    hit 1 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 2 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 3 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 4 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+    parent TTN_POP id pane
+  after the wait: tip hidden; current 0; without 0
+    hit 1 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 50, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 50, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 50, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ in 3: pointer to (170, 20)
+    pane message 0x200 (170, 20)
+  after the move: tip hidden; current 1 {size 64, flags 50, hwnd pane, id 3, rect (150, 10, 200, 40)}; without 1
+    hit 1 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 50, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 50, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 50, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+    pane notify id 3
+    pane TTN_SHOW id 3
+    pane notify id 3
+    pane message 0x200 (170, 20)
+  after the wait: tip shown; current 1 {size 64, flags 50, hwnd pane, id 3, rect (150, 10, 200, 40)}; without 1
+    hit 1 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 50, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 50, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 50, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 51, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+tool 1 V2, tool 4 V3:
+  TTM_ADDTOOLW -> 1
+  TTM_ADDTOOLW -> 1
+  TTM_ADDTOOLW -> 1
+  TTM_ADDTOOLW -> 1
+  TTM_ADDTOOLW -> 0
+  tools: {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)} {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)} {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)} {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}
+  start: tip hidden; current 0; without 0
+    hit 1 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ in 2: pointer to (80, 50)
+    pane message 0x200 (80, 50)
+  after the move: tip hidden; current 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; without 1
+    hit 1 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+    pane notify id 2
+    pane TTN_SHOW id 2
+    pane notify id 2
+    pane notify id 2
+    pane message 0x200 (80, 50)
+  after the wait: tip shown; current 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; without 1
+    hit 1 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ within 2: pointer to (81, 51)
+    pane message 0x200 (81, 51)
+  after the move: tip shown; current 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; without 1
+    hit 1 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ TTM_POP
+    pane TTN_POP id 2
+    pane message 0x200 (81, 51)
+  -> 0
+  after it: tip hidden; current 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; without 1
+    hit 1 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+    pane notify id 2
+    pane TTN_SHOW id 2
+    pane notify id 2
+    pane message 0x200 (81, 51)
+  after the wait: tip shown; current 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; without 1
+    hit 1 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ in the pane alone: pointer to (250, 80)
+    pane message 0x200 (250, 80)
+    pane TTN_POP id 2
+  after the move: tip hidden; current 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; without 1
+    hit 1 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+    pane message 0x200 (250, 80)
+    parent notify -12
+    parent TTN_SHOW id pane
+    parent notify -12
+    pane message 0x200 (250, 80)
+  after the wait: tip shown; current 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; without 1
+    hit 1 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 2 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 3 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 4 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ in 1: pointer to (20, 15)
+    pane message 0x200 (20, 15)
+  after the move: tip shown; current 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; without 1
+    hit 1 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 2 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 3 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 4 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+  after the wait: tip shown; current 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; without 1
+    hit 1 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 2 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 3 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 4 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ in 1 and 2: pointer to (50, 30)
+    pane message 0x200 (50, 30)
+  after the move: tip shown; current 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; without 1
+    hit 1 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 2 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 3 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 4 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+  after the wait: tip shown; current 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; without 1
+    hit 1 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 2 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 3 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 4 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ click at (50, 30)
+    pane message 0x201 (50, 30)
+    parent TTN_POP id pane
+    pane message 0x200 (50, 30)
+    pane message 0x202 (50, 30)
+  after the click: tip hidden; current 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; without 1
+    hit 1 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+  after the wait: tip hidden; current 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; without 1
+    hit 1 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ in 3: pointer to (170, 20)
+    pane message 0x200 (170, 20)
+  after the move: tip hidden; current 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; without 1
+    hit 1 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+    pane notify id 3
+    pane TTN_SHOW id 3
+    pane notify id 3
+    pane message 0x200 (170, 20)
+  after the wait: tip shown; current 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; without 1
+    hit 1 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ TTM_ACTIVATE FALSE
+    pane TTN_POP id 3
+    pane message 0x200 (170, 20)
+  -> 0
+  after it: tip hidden; current 0; without 0
+    hit 1 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ in 2: pointer to (80, 50)
+    pane message 0x200 (80, 50)
+  after the move: tip hidden; current 0; without 0
+    hit 1 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+  after the wait: tip hidden; current 0; without 0
+    hit 1 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ TTM_ACTIVATE TRUE
+  -> 0
+  after it: tip hidden; current 0; without 0
+    hit 1 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ in 1: pointer to (20, 15)
+    pane message 0x200 (20, 15)
+  after the move: tip hidden; current 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; without 1
+    hit 1 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+    parent notify -12
+    parent TTN_SHOW id pane
+    parent notify -12
+    pane message 0x200 (20, 15)
+  after the wait: tip shown; current 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; without 1
+    hit 1 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 2 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 3 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 4 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ TTM_RELAYEVENT WM_MOUSELEAVE
+  -> 0
+  after it: tip shown; current 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; without 1
+    hit 1 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 2 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 3 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 4 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+  after the wait: tip shown; current 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; without 1
+    hit 1 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 2 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 3 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 4 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ in 2: pointer to (80, 50)
+    pane message 0x200 (80, 50)
+  after the move: tip shown; current 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; without 1
+    hit 1 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 2 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 3 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 4 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+  after the wait: tip shown; current 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; without 1
+    hit 1 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 2 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 3 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 4 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ off the pane: pointer to (20, -30)
+  after the move: tip shown; current 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; without 1
+    hit 1 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 2 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 3 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 4 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+    parent TTN_POP id pane
+  after the wait: tip hidden; current 0; without 0
+    hit 1 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ in 3: pointer to (170, 20)
+    pane message 0x200 (170, 20)
+  after the move: tip hidden; current 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; without 1
+    hit 1 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+    pane notify id 3
+    pane TTN_SHOW id 3
+    pane notify id 3
+    pane message 0x200 (170, 20)
+  after the wait: tip shown; current 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; without 1
+    hit 1 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd parent, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+the pane's tool its own, first:
+  TTM_ADDTOOLW -> 1
+  TTM_ADDTOOLW -> 1
+  TTM_ADDTOOLW -> 1
+  TTM_ADDTOOLW -> 1
+  tools: {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)} {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)} {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)} {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}
+  start: tip hidden; current 0; without 0
+    hit 1 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ in 2: pointer to (80, 50)
+    pane message 0x200 (80, 50)
+  after the move: tip hidden; current 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; without 1
+    hit 1 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+    pane notify id 2
+    pane TTN_SHOW id 2
+    pane notify id 2
+    pane notify id 2
+    pane message 0x200 (80, 50)
+  after the wait: tip shown; current 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; without 1
+    hit 1 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ within 2: pointer to (81, 51)
+    pane message 0x200 (81, 51)
+  after the move: tip shown; current 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; without 1
+    hit 1 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ TTM_POP
+    pane TTN_POP id 2
+    pane message 0x200 (81, 51)
+  -> 0
+  after it: tip hidden; current 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; without 1
+    hit 1 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+    pane notify id 2
+    pane TTN_SHOW id 2
+    pane notify id 2
+    pane message 0x200 (81, 51)
+  after the wait: tip shown; current 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; without 1
+    hit 1 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ in the pane alone: pointer to (250, 80)
+    pane message 0x200 (250, 80)
+    pane TTN_POP id 2
+  after the move: tip hidden; current 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; without 1
+    hit 1 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+    pane message 0x200 (250, 80)
+    pane notify id 131448
+    pane TTN_SHOW id 131448
+    pane notify id 131448
+    pane message 0x200 (250, 80)
+  after the wait: tip shown; current 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; without 1
+    hit 1 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit 2 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit 3 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ in 1: pointer to (20, 15)
+    pane message 0x200 (20, 15)
+  after the move: tip shown; current 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; without 1
+    hit 1 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit 2 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit 3 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+  after the wait: tip shown; current 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; without 1
+    hit 1 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit 2 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit 3 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ in 1 and 2: pointer to (50, 30)
+    pane message 0x200 (50, 30)
+  after the move: tip shown; current 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; without 1
+    hit 1 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit 2 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit 3 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+  after the wait: tip shown; current 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; without 1
+    hit 1 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit 2 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit 3 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ click at (50, 30)
+    pane message 0x201 (50, 30)
+    pane TTN_POP id 131448
+    pane message 0x200 (50, 30)
+    pane message 0x202 (50, 30)
+  after the click: tip hidden; current 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; without 1
+    hit 1 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+  after the wait: tip hidden; current 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; without 1
+    hit 1 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ in 3: pointer to (170, 20)
+    pane message 0x200 (170, 20)
+  after the move: tip hidden; current 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; without 1
+    hit 1 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+    pane notify id 3
+    pane TTN_SHOW id 3
+    pane notify id 3
+    pane message 0x200 (170, 20)
+  after the wait: tip shown; current 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; without 1
+    hit 1 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ TTM_ACTIVATE FALSE
+    pane TTN_POP id 3
+    pane message 0x200 (170, 20)
+  -> 0
+  after it: tip hidden; current 0; without 0
+    hit 1 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ in 2: pointer to (80, 50)
+    pane message 0x200 (80, 50)
+  after the move: tip hidden; current 0; without 0
+    hit 1 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+  after the wait: tip hidden; current 0; without 0
+    hit 1 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ TTM_ACTIVATE TRUE
+  -> 0
+  after it: tip hidden; current 0; without 0
+    hit 1 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ in 1: pointer to (20, 15)
+    pane message 0x200 (20, 15)
+  after the move: tip hidden; current 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; without 1
+    hit 1 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+    pane notify id 1
+    pane TTN_SHOW id 1
+    pane notify id 1
+    pane message 0x200 (20, 15)
+  after the wait: tip shown; current 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; without 1
+    hit 1 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ TTM_RELAYEVENT WM_MOUSELEAVE
+  -> 0
+  after it: tip shown; current 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; without 1
+    hit 1 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+  after the wait: tip shown; current 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; without 1
+    hit 1 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ in 2: pointer to (80, 50)
+    pane message 0x200 (80, 50)
+    pane TTN_POP id 1
+  after the move: tip hidden; current 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; without 1
+    hit 1 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+    pane message 0x200 (80, 50)
+    pane notify id 2
+    pane TTN_SHOW id 2
+    pane notify id 2
+    pane message 0x200 (80, 50)
+  after the wait: tip shown; current 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; without 1
+    hit 1 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ off the pane: pointer to (20, -30)
+  after the move: tip shown; current 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; without 1
+    hit 1 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+    pane TTN_POP id 2
+  after the wait: tip hidden; current 0; without 0
+    hit 1 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ in 3: pointer to (170, 20)
+    pane message 0x200 (170, 20)
+  after the move: tip hidden; current 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; without 1
+    hit 1 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+    pane notify id 3
+    pane TTN_SHOW id 3
+    pane notify id 3
+    pane message 0x200 (170, 20)
+  after the wait: tip shown; current 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; without 1
+    hit 1 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+the pane's tool its own, first; the others' text a callback:
+  TTM_ADDTOOLW -> 1
+  TTM_ADDTOOLW -> 1
+  TTM_ADDTOOLW -> 1
+  TTM_ADDTOOLW -> 1
+  tools: {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)} {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)} {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)} {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}
+  start: tip hidden; current 0; without 0
+    hit 1 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ in 2: pointer to (80, 50)
+    pane message 0x200 (80, 50)
+  after the move: tip hidden; current 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; without 1
+    hit 1 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+    pane notify id 2
+    pane notify id 2
+    pane notify id 2
+    pane TTN_SHOW id 2
+    pane notify id 2
+    pane notify id 2
+    pane notify id 2
+    pane notify id 2
+    pane message 0x200 (80, 50)
+  after the wait: tip shown; current 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; without 1
+    hit 1 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ within 2: pointer to (81, 51)
+    pane message 0x200 (81, 51)
+  after the move: tip shown; current 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; without 1
+    hit 1 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ TTM_POP
+    pane TTN_POP id 2
+    pane message 0x200 (81, 51)
+  -> 0
+  after it: tip hidden; current 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; without 1
+    hit 1 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+    pane notify id 2
+    pane notify id 2
+    pane notify id 2
+    pane TTN_SHOW id 2
+    pane notify id 2
+    pane notify id 2
+    pane message 0x200 (81, 51)
+  after the wait: tip shown; current 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; without 1
+    hit 1 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ in the pane alone: pointer to (250, 80)
+    pane message 0x200 (250, 80)
+    pane TTN_POP id 2
+  after the move: tip hidden; current 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; without 1
+    hit 1 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+    pane message 0x200 (250, 80)
+    pane notify id 131448
+    pane TTN_SHOW id 131448
+    pane notify id 131448
+    pane message 0x200 (250, 80)
+  after the wait: tip shown; current 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; without 1
+    hit 1 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit 2 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit 3 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ in 1: pointer to (20, 15)
+    pane message 0x200 (20, 15)
+  after the move: tip shown; current 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; without 1
+    hit 1 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit 2 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit 3 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+  after the wait: tip shown; current 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; without 1
+    hit 1 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit 2 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit 3 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ in 1 and 2: pointer to (50, 30)
+    pane message 0x200 (50, 30)
+  after the move: tip shown; current 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; without 1
+    hit 1 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit 2 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit 3 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+  after the wait: tip shown; current 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; without 1
+    hit 1 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit 2 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit 3 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ click at (50, 30)
+    pane message 0x201 (50, 30)
+    pane TTN_POP id 131448
+    pane notify id 2
+    pane message 0x200 (50, 30)
+    pane message 0x202 (50, 30)
+  after the click: tip hidden; current 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; without 1
+    hit 1 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+  after the wait: tip hidden; current 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; without 1
+    hit 1 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ in 3: pointer to (170, 20)
+    pane message 0x200 (170, 20)
+    pane notify id 3
+  after the move: tip hidden; current 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; without 1
+    hit 1 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+    pane notify id 3
+    pane notify id 3
+    pane notify id 3
+    pane TTN_SHOW id 3
+    pane notify id 3
+    pane notify id 3
+    pane message 0x200 (170, 20)
+  after the wait: tip shown; current 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; without 1
+    hit 1 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ TTM_ACTIVATE FALSE
+    pane TTN_POP id 3
+    pane message 0x200 (170, 20)
+  -> 0
+  after it: tip hidden; current 0; without 0
+    hit 1 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ in 2: pointer to (80, 50)
+    pane message 0x200 (80, 50)
+  after the move: tip hidden; current 0; without 0
+    hit 1 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+  after the wait: tip hidden; current 0; without 0
+    hit 1 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ TTM_ACTIVATE TRUE
+  -> 0
+  after it: tip hidden; current 0; without 0
+    hit 1 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ in 1: pointer to (20, 15)
+    pane message 0x200 (20, 15)
+  after the move: tip hidden; current 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; without 1
+    hit 1 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+    pane notify id 1
+    pane notify id 1
+    pane notify id 1
+    pane TTN_SHOW id 1
+    pane notify id 1
+    pane notify id 1
+    pane message 0x200 (20, 15)
+  after the wait: tip shown; current 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; without 1
+    hit 1 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ TTM_RELAYEVENT WM_MOUSELEAVE
+  -> 0
+  after it: tip shown; current 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; without 1
+    hit 1 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+  after the wait: tip shown; current 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; without 1
+    hit 1 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ in 2: pointer to (80, 50)
+    pane message 0x200 (80, 50)
+    pane TTN_POP id 1
+    pane notify id 2
+    pane message 0x200 (80, 50)
+  after the move: tip hidden; current 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; without 1
+    hit 1 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+    pane notify id 2
+    pane notify id 2
+    pane notify id 2
+    pane TTN_SHOW id 2
+    pane notify id 2
+    pane notify id 2
+    pane message 0x200 (80, 50)
+  after the wait: tip shown; current 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; without 1
+    hit 1 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ off the pane: pointer to (20, -30)
+  after the move: tip shown; current 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; without 1
+    hit 1 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+    pane TTN_POP id 2
+  after the wait: tip hidden; current 0; without 0
+    hit 1 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ in 3: pointer to (170, 20)
+    pane message 0x200 (170, 20)
+  after the move: tip hidden; current 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; without 1
+    hit 1 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+    pane notify id 3
+    pane notify id 3
+    pane notify id 3
+    pane TTN_SHOW id 3
+    pane notify id 3
+    pane notify id 3
+    pane message 0x200 (170, 20)
+  after the wait: tip shown; current 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; without 1
+    hit 1 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+the pane's tool its own, first; the others' rects given by TTM_NEWTOOLRECTW:
+  TTM_ADDTOOLW -> 1
+  TTM_ADDTOOLW -> 1
+  TTM_ADDTOOLW -> 1
+  TTM_ADDTOOLW -> 1
+  tools: {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)} {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)} {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)} {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}
+  start: tip hidden; current 0; without 0
+    hit 1 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ in 2: pointer to (80, 50)
+    pane message 0x200 (80, 50)
+  after the move: tip hidden; current 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; without 1
+    hit 1 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+    pane notify id 2
+    pane TTN_SHOW id 2
+    pane notify id 2
+    pane notify id 2
+    pane message 0x200 (80, 50)
+  after the wait: tip shown; current 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; without 1
+    hit 1 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ within 2: pointer to (81, 51)
+    pane message 0x200 (81, 51)
+  after the move: tip shown; current 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; without 1
+    hit 1 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ TTM_POP
+    pane TTN_POP id 2
+    pane message 0x200 (81, 51)
+  -> 0
+  after it: tip hidden; current 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; without 1
+    hit 1 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+    pane notify id 2
+    pane TTN_SHOW id 2
+    pane notify id 2
+    pane message 0x200 (81, 51)
+  after the wait: tip shown; current 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; without 1
+    hit 1 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ in the pane alone: pointer to (250, 80)
+    pane message 0x200 (250, 80)
+    pane TTN_POP id 2
+    pane message 0x200 (250, 80)
+  after the move: tip hidden; current 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; without 1
+    hit 1 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+    pane notify id 131448
+    pane TTN_SHOW id 131448
+    pane notify id 131448
+    pane message 0x200 (250, 80)
+  after the wait: tip shown; current 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; without 1
+    hit 1 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit 2 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit 3 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ in 1: pointer to (20, 15)
+    pane message 0x200 (20, 15)
+  after the move: tip shown; current 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; without 1
+    hit 1 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit 2 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit 3 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+  after the wait: tip shown; current 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; without 1
+    hit 1 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit 2 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit 3 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ in 1 and 2: pointer to (50, 30)
+    pane message 0x200 (50, 30)
+  after the move: tip shown; current 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; without 1
+    hit 1 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit 2 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit 3 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+  after the wait: tip shown; current 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; without 1
+    hit 1 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit 1+2 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit 2 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit 3 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ click at (50, 30)
+    pane message 0x201 (50, 30)
+    pane TTN_POP id 131448
+    pane message 0x200 (50, 30)
+    pane message 0x202 (50, 30)
+  after the click: tip hidden; current 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; without 1
+    hit 1 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+  after the wait: tip hidden; current 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; without 1
+    hit 1 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ in 3: pointer to (170, 20)
+    pane message 0x200 (170, 20)
+  after the move: tip hidden; current 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; without 1
+    hit 1 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+    pane notify id 3
+    pane TTN_SHOW id 3
+    pane notify id 3
+    pane message 0x200 (170, 20)
+  after the wait: tip shown; current 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; without 1
+    hit 1 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ TTM_ACTIVATE FALSE
+    pane TTN_POP id 3
+    pane message 0x200 (170, 20)
+  -> 0
+  after it: tip hidden; current 0; without 0
+    hit 1 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ in 2: pointer to (80, 50)
+    pane message 0x200 (80, 50)
+  after the move: tip hidden; current 0; without 0
+    hit 1 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+  after the wait: tip hidden; current 0; without 0
+    hit 1 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ TTM_ACTIVATE TRUE
+  -> 0
+  after it: tip hidden; current 0; without 0
+    hit 1 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ in 1: pointer to (20, 15)
+    pane message 0x200 (20, 15)
+  after the move: tip hidden; current 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; without 1
+    hit 1 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+    pane notify id 1
+    pane TTN_SHOW id 1
+    pane notify id 1
+    pane message 0x200 (20, 15)
+    pane message 0x200 (20, 15)
+  after the wait: tip shown; current 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; without 1
+    hit 1 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ TTM_RELAYEVENT WM_MOUSELEAVE
+  -> 0
+  after it: tip shown; current 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; without 1
+    hit 1 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+  after the wait: tip shown; current 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; without 1
+    hit 1 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ in 2: pointer to (80, 50)
+    pane message 0x200 (80, 50)
+    pane TTN_POP id 1
+  after the move: tip hidden; current 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; without 1
+    hit 1 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+    pane message 0x200 (80, 50)
+    pane notify id 2
+    pane TTN_SHOW id 2
+    pane notify id 2
+    pane message 0x200 (80, 50)
+  after the wait: tip shown; current 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; without 1
+    hit 1 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ off the pane: pointer to (20, -30)
+  after the move: tip shown; current 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; without 1
+    hit 1 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+    pane TTN_POP id 2
+  after the wait: tip hidden; current 0; without 0
+    hit 1 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+ in 3: pointer to (170, 20)
+    pane message 0x200 (170, 20)
+  after the move: tip hidden; current 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; without 1
+    hit 1 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+    pane notify id 3
+    pane TTN_SHOW id 3
+    pane notify id 3
+    pane message 0x200 (170, 20)
+  after the wait: tip shown; current 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; without 1
+    hit 1 1 {size 64, flags 40, hwnd pane, id 1, rect (10, 10, 60, 40)}; hit 1+2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 2 1 {size 64, flags 40, hwnd pane, id 2, rect (40, 20, 100, 60)}; hit 3 1 {size 64, flags 40, hwnd pane, id 3, rect (150, 10, 200, 40)}; hit 4 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit pane 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (-1, -1) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit off (20, -30) 1 {size 64, flags 41, hwnd pane, id pane, rect (0, 0, 0, 0)}; hit parent at 1 0;
+part 2, a toolbar's tooltip, the parent silent:
+  tools: toolbar flags 41 hwnd toolbar rect (0, 0, 0, 0); 101 flags 40 hwnd toolbar rect (0, 2, 23, 24); 102 flags 40 hwnd toolbar rect (23, 2, 46, 24);
+  the toolbar's: (11, 11) 1 toolbar size 64 flags 41; (34, 11) 1 toolbar size 64 flags 41; (70, 11) 1 toolbar size 64 flags 41; (140, 11) 1 toolbar size 64 flags 41; (-1, -1) 1 toolbar size 64 flags 41; (11, -30) 1 toolbar size 64 flags 41;
+  TTM_ADDTOOLW 7 -> 1
+  tools: toolbar flags 41 hwnd toolbar rect (0, 0, 0, 0); 101 flags 40 hwnd toolbar rect (0, 2, 23, 24); 102 flags 40 hwnd toolbar rect (23, 2, 46, 24); 7 flags 40 hwnd toolbar rect (60, 0, 90, 22);
+  the toolbar's with 7: (11, 11) 1 toolbar size 64 flags 41; (34, 11) 1 toolbar size 64 flags 41; (70, 11) 1 7 size 64 flags 40; (140, 11) 1 toolbar size 64 flags 41; (-1, -1) 1 toolbar size 64 flags 41; (11, -30) 1 toolbar size 64 flags 41;
+  tools: toolbar flags 41 hwnd toolbar rect (0, 0, 0, 0); 101 flags 40 hwnd toolbar rect (0, 2, 23, 24); 102 flags 40 hwnd toolbar rect (23, 2, 46, 24); 7 flags 40 hwnd toolbar rect (60, 0, 90, 22);
+  ours: (11, 11) 0; (34, 11) 0; (70, 11) 0; (140, 11) 0; (-1, -1) 0; (11, -30) 0;
+  tools: toolbar flags 41 hwnd toolbar rect (0, 0, 0, 0); 101 flags 40 hwnd toolbar rect (0, 2, 23, 24); 102 flags 40 hwnd toolbar rect (23, 2, 46, 24); 7 flags 40 hwnd toolbar rect (60, 0, 90, 22);
+  ours with texts: (11, 11) 1 toolbar size 64 flags 41; (34, 11) 1 toolbar size 64 flags 41; (70, 11) 1 7 size 64 flags 40; (140, 11) 1 toolbar size 64 flags 41; (-1, -1) 1 toolbar size 64 flags 41; (11, -30) 1 toolbar size 64 flags 41;
+part 2, a toolbar's tooltip, the parent giving each tool a text:
+  tools: toolbar flags 41 hwnd toolbar rect (0, 0, 0, 0); 101 flags 40 hwnd toolbar rect (0, 2, 23, 24); 102 flags 40 hwnd toolbar rect (23, 2, 46, 24);
+  the toolbar's: (11, 11) 1 101 size 64 flags 40; (34, 11) 1 102 size 64 flags 40; (70, 11) 1 toolbar size 64 flags 41; (140, 11) 1 toolbar size 64 flags 41; (-1, -1) 1 toolbar size 64 flags 41; (11, -30) 1 toolbar size 64 flags 41;
+  TTM_ADDTOOLW 7 -> 1
+  tools: toolbar flags 41 hwnd toolbar rect (0, 0, 0, 0); 101 flags 40 hwnd toolbar rect (0, 2, 23, 24); 102 flags 40 hwnd toolbar rect (23, 2, 46, 24); 7 flags 40 hwnd toolbar rect (60, 0, 90, 22);
+  the toolbar's with 7: (11, 11) 1 101 size 64 flags 40; (34, 11) 1 102 size 64 flags 40; (70, 11) 1 7 size 64 flags 40; (140, 11) 1 toolbar size 64 flags 41; (-1, -1) 1 toolbar size 64 flags 41; (11, -30) 1 toolbar size 64 flags 41;
+  tools: toolbar flags 41 hwnd toolbar rect (0, 0, 0, 0); 101 flags 40 hwnd toolbar rect (0, 2, 23, 24); 102 flags 40 hwnd toolbar rect (23, 2, 46, 24); 7 flags 40 hwnd toolbar rect (60, 0, 90, 22);
+  ours: (11, 11) 1 101 size 64 flags 40; (34, 11) 1 102 size 64 flags 40; (70, 11) 0; (140, 11) 0; (-1, -1) 0; (11, -30) 0;
+  tools: toolbar flags 41 hwnd toolbar rect (0, 0, 0, 0); 101 flags 40 hwnd toolbar rect (0, 2, 23, 24); 102 flags 40 hwnd toolbar rect (23, 2, 46, 24); 7 flags 40 hwnd toolbar rect (60, 0, 90, 22);
+  ours with texts: (11, 11) 1 101 size 64 flags 40; (34, 11) 1 102 size 64 flags 40; (70, 11) 1 7 size 64 flags 40; (140, 11) 1 toolbar size 64 flags 41; (-1, -1) 1 toolbar size 64 flags 41; (11, -30) 1 toolbar size 64 flags 41;
+done

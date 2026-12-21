@@ -173,6 +173,12 @@ pub fn toolbar_message(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
             }
             None
         }
+        // WM_MOUSELEAVE: version 6's tooltip (its own tool TTF_SUBCLASS)
+        // is told too, and lets the tool go at once (tip1266.c, #1280).
+        WM_MOUSELEAVE if tip != 0 && ctx.shared.borrow().uxtheme.themed => {
+            relay_to(ctx, memory, tip, hwnd, msg, lparam);
+            None
+        }
         // WM_PAINT: the buttons laid out, their tools told where they are
         // (#1266).
         0x000F => {

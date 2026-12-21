@@ -61,6 +61,8 @@ mod toolbar_tip_tests;
 mod toolbar_tools_tests;
 #[cfg(test)]
 mod status_tip_tests;
+#[cfg(test)]
+mod current_tool_tests;
 pub use self::{layout::*, control_tips::*};
 use self::paint::*;
 
@@ -162,6 +164,7 @@ const NF_QUERY: u32 = 3;
 const NFR_ANSI: u32 = 1;
 const NFR_UNICODE: u32 = 2;
 const WM_MOUSEMOVE: u32 = 0x0200;
+const WM_MOUSELEAVE: u32 = 0x02A3;
 const WS_POPUP: u32 = 0x8000_0000;
 const WS_CHILD: u32 = 0x4000_0000;
 const WS_BORDER: u32 = 0x0080_0000;
@@ -270,6 +273,9 @@ pub enum TipText {
 /// A tool.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Tool {
+    /// cbSize it was added with (0: by the control itself, the whole
+    /// TTTOOLINFO); version 6's TTM_HITTEST gives it back.
+    pub size: u32,
     pub flags: u32,
     /// TTF_SUBCLASS and TTF_IDISHWND as added: the subclass made then.
     pub internal: u32,
@@ -301,8 +307,12 @@ pub struct Tooltip {
     pub tracking: bool,
     /// TTM_SETMAXTIPWIDTH (-1: one line).
     pub max_width: i32,
-    /// The tool under the pointer at the last mouse move.
+    /// The tool under the pointer at the last mouse move
+    /// (TTM_GETCURRENTTOOL).
     pub tool: Option<usize>,
+    /// A mouse button went down on `tool`: its tip not shown again until
+    /// the pointer moves to another tool (tip1266.c, tip1280.c, #1280).
+    pub pressed: bool,
     /// The tool shown.
     pub current: Option<usize>,
     pub track_tool: Option<usize>,
@@ -336,6 +346,7 @@ impl Default for Tooltip {
             tracking: false,
             max_width: -1,
             tool: None,
+            pressed: false,
             current: None,
             track_tool: None,
             reshow: 0,
@@ -395,13 +406,30 @@ impl Tooltip {
             .or_else(|| self.tools.iter().position(|t| t.flags & TTF_IDISHWND != 0 && t.id == id))
     }
 
-    /// The tool at (x, y) of window `hwnd`'s client area: a rectangle of
-    /// it, else the window itself (TTF_IDISHWND).
+    /// Whether tool `index` is at (x, y) of window `hwnd`'s client area:
+    /// a rectangle of it holding the point, or the window itself
+    /// (TTF_IDISHWND, anywhere).
+    fn is_at(&self, index: usize, hwnd: u32, x: i32, y: i32) -> bool {
+        self.tools.get(index).is_some_and(|t| if t.flags & TTF_IDISHWND != 0 { t.id as u32 == hwnd } else { t.hwnd == hwnd && t.rect.contains(x, y) })
+    }
+
+    /// The tool at (x, y) of window `hwnd`'s client area: the last added
+    /// that is there, so a tool added after another over the same place
+    /// hides it, a window's own tool (TTF_IDISHWND) included. Windows
+    /// Server 2025 and 2022, comctl32 versions 5 and 6 (tip1280.c, #1280):
+    /// tools 1 (10, 10, 60, 40), the pane's own, 2 (40, 20, 100, 60), 3
+    /// give the pane's at (20, 15) and 2 at (50, 30); added the pane's
+    /// first, 1 at (20, 15).
     pub fn tool_at(&self, hwnd: u32, x: i32, y: i32) -> Option<usize> {
-        self.tools
-            .iter()
-            .position(|t| t.flags & TTF_IDISHWND == 0 && t.hwnd == hwnd && t.rect.contains(x, y))
-            .or_else(|| self.tools.iter().position(|t| t.flags & TTF_IDISHWND != 0 && t.id as u32 == hwnd))
+        (0..self.tools.len()).rev().find(|&i| self.is_at(i, hwnd, x, y))
+    }
+
+    /// The tool under the pointer as a relayed move or TTM_HITTEST asks:
+    /// the tool whose tip shows while the point is on it (a window's own
+    /// anywhere in it, though another tool is there), else `tool_at`
+    /// (tip1266.c, tip1280.c, #1280).
+    pub fn pointer_at(&self, hwnd: u32, x: i32, y: i32) -> Option<usize> {
+        self.current.filter(|&i| self.is_at(i, hwnd, x, y)).or_else(|| self.tool_at(hwnd, x, y))
     }
 
     /// A tool gone, the last tool put in its place (TTM_DELTOOL, and a
@@ -840,7 +868,7 @@ fn check_tool(ctx: &ApiContext, hwnd: u32, show_test: bool) -> Option<usize> {
         return None;
     }
     let (ox, oy) = user::client_screen_origin(&ctx.shared.borrow().gui, under);
-    let index = with_tip(ctx, hwnd, |t| t.tool_at(under, x - ox, y - oy))?;
+    let index = with_tip(ctx, hwnd, |t| t.pointer_at(under, x - ox, y - oy))?;
     if style_of(ctx, hwnd) & TTS_ALWAYSTIP == 0 && show_test {
         let window = with_tip(ctx, hwnd, |t| t.tools[index].window());
         let shared = ctx.shared.borrow();
@@ -852,46 +880,97 @@ fn check_tool(ctx: &ApiContext, hwnd: u32, show_test: bool) -> Option<usize> {
     Some(index)
 }
 
-/// A mouse message relayed (TTM_RELAYEVENT, the subclass): a button
-/// hides the tip; a move onto a tool starts the initial delay (the
-/// reshow delay from another tool, the tip of that one hidden), off all
-/// tools hides it, on the tool shown starts autopop again (Wine's
-/// TOOLTIPS_RelayEvent).
+/// A mouse message relayed (TTM_RELAYEVENT, the subclass) to an active
+/// tooltip (an inactive one follows nothing): a button hides the tip and
+/// makes the tool at its point the current one, its tip not shown again
+/// until the pointer moves to another; a move onto a tool makes it the
+/// current one (TTM_GETCURRENTTOOL, before its tip shows) and starts the
+/// initial delay (the reshow delay from another tool, the tip of that
+/// one hidden), off all tools hides it and forgets the tool, on the tool
+/// shown starts autopop again; WM_MOUSELEAVE looks where the pointer is
+/// at once, as the leave check does (Wine's TOOLTIPS_RelayEvent;
+/// tip1266.c and tip1280.c, #1280).
 pub fn relay(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, from: u32, msg: u32, lparam: u32) {
+    if !with_tip(ctx, hwnd, |t| t.active) {
+        return;
+    }
+    let (x, y) = ((lparam & 0xFFFF) as i16 as i32, (lparam >> 16) as i16 as i32);
     match msg {
         // WM_LBUTTONDOWN/UP, WM_MBUTTONDOWN/UP, WM_RBUTTONDOWN/UP.
-        0x0201 | 0x0202 | 0x0207 | 0x0208 | 0x0204 | 0x0205 => hide(ctx, memory, hwnd),
-        WM_MOUSEMOVE => {
-            let (x, y) = ((lparam & 0xFFFF) as i16 as i32, (lparam >> 16) as i16 as i32);
-            let (old, new, current, active, initial, reshow, autopop) = with_tip(ctx, hwnd, |t| {
-                let old = t.tool;
-                t.tool = t.tool_at(from, x, y);
-                (old, t.tool, t.current, t.active, t.initial, t.reshow, t.autopop)
+        0x0201 | 0x0202 | 0x0207 | 0x0208 | 0x0204 | 0x0205 => {
+            hide(ctx, memory, hwnd);
+            kill_timer(ctx, hwnd, TIMER_SHOW);
+            with_tip(ctx, hwnd, |t| {
+                t.tool = t.pointer_at(from, x, y);
+                t.pressed = true;
             });
-            trace(format_args!("{hwnd:#x} relay move {from:#x} ({x},{y}): tool {old:?} -> {new:?}, active {active}"));
-            if new != old {
+        }
+        WM_MOUSELEAVE => leave_check(ctx, memory, hwnd),
+        WM_MOUSEMOVE => {
+            let (old, new, current, pressed, initial, reshow, autopop) = with_tip(ctx, hwnd, |t| {
+                let old = t.tool;
+                t.tool = t.pointer_at(from, x, y);
+                if t.tool != old {
+                    t.pressed = false;
+                }
+                (old, t.tool, t.current, t.pressed, t.initial, t.reshow, t.autopop)
+            });
+            trace(format_args!("{hwnd:#x} relay move {from:#x} ({x},{y}): tool {old:?} -> {new:?}"));
+            if pressed {
+                // (Still on the tool clicked: no tip.)
+            } else if new != old {
                 if new.is_none() {
-                    hide(ctx, memory, hwnd);
-                    kill_timer(ctx, hwnd, TIMER_LEAVE);
+                    forget(ctx, memory, hwnd);
                 } else if old.is_none() {
-                    if active {
-                        set_timer(ctx, memory, hwnd, TIMER_SHOW, initial);
-                    }
+                    set_timer(ctx, memory, hwnd, TIMER_SHOW, initial);
                 } else {
                     hide(ctx, memory, hwnd);
                     kill_timer(ctx, hwnd, TIMER_LEAVE);
-                    if active {
-                        set_timer(ctx, memory, hwnd, TIMER_SHOW, reshow);
-                    }
+                    set_timer(ctx, memory, hwnd, TIMER_SHOW, reshow);
                 }
             } else if current.is_some() {
                 set_timer(ctx, memory, hwnd, TIMER_POP, autopop);
-            } else if new.is_some() && active {
+            } else if new.is_some() {
                 // The last try showed nothing: try again.
                 set_timer(ctx, memory, hwnd, TIMER_SHOW, initial);
             }
         }
         _ => {}
+    }
+}
+
+/// The pointer off all tools: the tip hidden, the text it held let go
+/// (version 6's TTM_HITTEST no longer finds a tool without text then:
+/// tip1266.c, #1280).
+fn forget(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
+    hide(ctx, memory, hwnd);
+    kill_timer(ctx, hwnd, TIMER_LEAVE);
+    with_tip(ctx, hwnd, |t| t.text.clear());
+}
+
+/// Whether the pointer is still on the current tool: off all tools the
+/// tip hidden and the tool forgotten, on another the tip hidden and that
+/// one's shown after the reshow delay.
+fn leave_check(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
+    let old = with_tip(ctx, hwnd, |t| t.tool);
+    let now = check_tool(ctx, hwnd, false);
+    let (active, reshow) = with_tip(ctx, hwnd, |t| {
+        t.tool = now;
+        if now != old {
+            t.pressed = false;
+        }
+        (t.active, t.reshow)
+    });
+    if now != old {
+        if now.is_none() {
+            forget(ctx, memory, hwnd);
+        } else if old.is_some() {
+            hide(ctx, memory, hwnd);
+            kill_timer(ctx, hwnd, TIMER_LEAVE);
+            if active {
+                set_timer(ctx, memory, hwnd, TIMER_SHOW, reshow);
+            }
+        }
     }
 }
 
@@ -911,35 +990,39 @@ fn timer(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, id: u64) {
             }
         }
         TIMER_POP => hide(ctx, memory, hwnd),
-        TIMER_LEAVE => {
-            let old = with_tip(ctx, hwnd, |t| t.tool);
-            let now = check_tool(ctx, hwnd, false);
-            let (active, reshow) = with_tip(ctx, hwnd, |t| {
-                t.tool = now;
-                (t.active, t.reshow)
-            });
-            if now != old {
-                if now.is_none() {
-                    hide(ctx, memory, hwnd);
-                    kill_timer(ctx, hwnd, TIMER_LEAVE);
-                } else if old.is_some() {
-                    hide(ctx, memory, hwnd);
-                    kill_timer(ctx, hwnd, TIMER_LEAVE);
-                    if active {
-                        set_timer(ctx, memory, hwnd, TIMER_SHOW, reshow);
-                    }
-                }
-            }
-        }
+        TIMER_LEAVE => leave_check(ctx, memory, hwnd),
         _ => {}
     }
+}
+
+/// TTM_HITTEST: the tool whose tip shows if the point is on it, else
+/// the last added there that has a text (a callback asked for it, none
+/// that answers nothing). A tool without text (lpszText NULL, as a
+/// toolbar's own) counts as one in version 5; in version 6 only while
+/// the tooltip holds the text of a tip it showed (not before the first,
+/// nor after the pointer left all tools). Windows Server 2025 and 2022,
+/// comctl32 versions 5 and 6 (tip1266.c, tip1280.c, #1280): tools 1
+/// (10, 10, 60, 40), a window's own, 2 (40, 20, 100, 60) give the
+/// window's at (20, 15), 2 at (50, 30); a toolbar's tooltip, its parent
+/// silent, gives the toolbar's own tool at a button (version 5) or
+/// nothing (version 6), the parent answering, the button's.
+fn hit_test(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, target: u32, x: i32, y: i32) -> Option<usize> {
+    let (shown, count) = with_tip(ctx, hwnd, |t| (t.current.filter(|&i| t.is_at(i, target, x, y)), t.tools.len()));
+    if shown.is_some() {
+        return shown;
+    }
+    let v6 = ctx.shared.borrow().uxtheme.themed;
+    (0..count).rev().find(|&i| {
+        let Some((at, none, held)) = with_tip(ctx, hwnd, |t| Some((t.is_at(i, target, x, y), t.tools.get(i)?.text == TipText::None, !t.text.is_empty()))) else { return false };
+        at && if none { !v6 || held } else { !tip_text(ctx, memory, hwnd, i).is_empty() }
+    })
 }
 
 /// TTF_SUBCLASS's subclass of a tool's window: its mouse messages
 /// relayed to the tooltip `tip`, then on.
 pub fn subclass_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32, tip: u32) -> u32 {
     match msg {
-        WM_MOUSEMOVE | 0x0201 | 0x0202 | 0x0207 | 0x0208 | 0x0204 | 0x0205 if is_tooltip(ctx, tip) => relay(ctx, memory, tip, hwnd, msg, lparam),
+        WM_MOUSEMOVE | WM_MOUSELEAVE | 0x0201 | 0x0202 | 0x0207 | 0x0208 | 0x0204 | 0x0205 if is_tooltip(ctx, tip) => relay(ctx, memory, tip, hwnd, msg, lparam),
         // WM_NCDESTROY: the subclass goes.
         0x0082 => {
             crate::win32::commctrl::remove_subclass(ctx, hwnd, ctx.builtin_proc("OTW_TooltipSubclassProc"), 1);
@@ -980,6 +1063,7 @@ pub fn add_tool(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, va: u
     if wide && size > v3_size(x64) {
         return 0;
     }
+    tool.size = size;
     tool.internal = tool.flags & (TTF_SUBCLASS | TTF_IDISHWND);
     if tool.internal & TTF_SUBCLASS != 0 {
         subclass(ctx, &tool, hwnd);
@@ -1113,13 +1197,21 @@ pub fn tooltip_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
             timer(ctx, memory, hwnd, u64::from(wparam));
             0
         }
+        // TTM_ACTIVATE: made inactive, the tip hidden and the tool under
+        // the pointer forgotten (TTM_GETCURRENTTOOL 0 until a move once
+        // active again; tip1280.c, #1280).
         TTM_ACTIVATE => {
             let current = with_tip(ctx, hwnd, |t| {
                 t.active = wparam != 0;
                 t.current
             });
-            if wparam == 0 && current.is_some() {
-                hide(ctx, memory, hwnd);
+            if wparam == 0 {
+                if current.is_some() {
+                    hide(ctx, memory, hwnd);
+                }
+                kill_timer(ctx, hwnd, TIMER_SHOW);
+                kill_timer(ctx, hwnd, TIMER_LEAVE);
+                with_tip(ctx, hwnd, |t| t.tool = None);
             }
             0
         }
@@ -1137,8 +1229,12 @@ pub fn tooltip_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
                 None => 0,
             }
         }
+        // TTM_GETCURRENTTOOL: the tool under the pointer at the last
+        // relayed move, while its tip waits to show and after a click or
+        // TTM_POP hid it too; none once the pointer left all tools or the
+        // tooltip was made inactive (tip1266.c, tip1280.c, #1280).
         TTM_GETCURRENTTOOLA | TTM_GETCURRENTTOOLW => {
-            let current = with_tip(ctx, hwnd, |t| t.current.and_then(|i| t.tools.get(i).cloned()));
+            let current = with_tip(ctx, hwnd, |t| t.tool.and_then(|i| t.tools.get(i).cloned()));
             if lparam != 0 {
                 if memory.read_u32(lparam).unwrap_or(0) < v1_size(memory.ptr_size() == 8) {
                     return 0;
@@ -1227,10 +1323,17 @@ pub fn tooltip_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
             }
             let view = View::new(memory, &HITTESTINFO, lparam);
             let (target, x, y, ti) = (view.get32(memory, 0), view.get32(memory, 1) as i32, view.get32(memory, 2) as i32, view.at(4));
-            let Some(index) = with_tip(ctx, hwnd, |t| t.tool_at(target, x, y)) else { return 0 };
-            if memory.read_u32(ti).unwrap_or(0) >= v1_size(memory.ptr_size() == 8) {
+            let Some(index) = hit_test(ctx, memory, hwnd, target, x, y) else { return 0 };
+            let x64 = memory.ptr_size() == 8;
+            if memory.read_u32(ti).unwrap_or(0) >= v1_size(x64) {
                 let tool = with_tip(ctx, hwnd, |t| t.tools[index].clone());
                 write_tool(memory, ti, &tool, wide);
+                // Version 6 gives the tool's own cbSize back (a
+                // toolbar's tools the whole TTTOOLINFOW's).
+                if ctx.shared.borrow().uxtheme.themed {
+                    let size = if tool.size == 0 { v3_size(x64) } else { tool.size };
+                    View::new(memory, &TOOLINFO, ti).set(memory, TI_SIZE, size);
+                }
             }
             1
         }
