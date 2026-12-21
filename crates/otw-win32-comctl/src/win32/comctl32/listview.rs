@@ -425,6 +425,10 @@ pub struct ListView {
     /// (#977): the one after the last found, from the first again once
     /// an item is moved or deleted or the icons are arranged.
     pub(super) free_slot: i64,
+    /// Version 5's large icons under LVS_AUTOARRANGE stay where they
+    /// were arranged when images or check boxes are given, until
+    /// something arranges them again (`hold_arrangement`, #1253).
+    pub(super) arrangement_held: bool,
     /// Where the list was when its scroll bars last followed it: down
     /// (the top row, or the icons' pixels) and across (the report's
     /// pixels, or the list view's columns). The bars move by what the

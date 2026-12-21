@@ -573,10 +573,11 @@ fn a_report_views_check_box_toggles_where_the_hit_test_finds_it() {
     assert_eq!(items_line(&ctx, program, lv), "0:2sf 1:1 2:0");
 }
 
-/// #1245: version 6's large icons with a state list (check boxes or a
+/// #1245 and #1253: large icons with a state list (check boxes or a
 /// program's), replayed from Windows Server 2025 (Server 2022 the same
-/// but for the ink inside the theme's boxes; `scripts/windows-oracle/
-/// lv1066.c` round lv1245, run 50863640659, `testdata/lv1245v6-windows.txt`).
+/// but for the ink inside version 6's theme's boxes; `scripts/windows-
+/// oracle/lv1066.c` round lv1245, run 50863640659, version 5's
+/// `testdata/lv1245-windows.txt` and version 6's `lv1245v6-windows.txt`).
 /// After each step: the large
 /// spacing, the first five items' LVM_GETITEMPOSITION and item 0's
 /// bounds, icon and label rectangles; at a g step what LVM_HITTEST finds
@@ -590,7 +591,7 @@ fn a_report_views_check_box_toggles_where_the_hit_test_finds_it() {
 fn version_6_large_icons_with_a_state_list_place_hit_and_paint_as_on_windows() {
     let mut wrong = Vec::new();
     let mut counts = Vec::new();
-    for (oracle, v6) in [(include_str!("../../testdata/lv1245v6-windows.txt"), true)] {
+    for (oracle, v6) in [(include_str!("../../testdata/lv1245-windows.txt"), false), (include_str!("../../testdata/lv1245v6-windows.txt"), true)] {
         let (ctx, mut program, _) = program_list(4, 0);
         let program = &mut program;
         ctx.shared.borrow_mut().uxtheme.themed = v6;
@@ -607,7 +608,13 @@ fn version_6_large_icons_with_a_state_list_place_hit_and_paint_as_on_windows() {
         let mut label_shift = (0, 0);
         // (After a k step's ink: OTW's places of the state image and the
         // image against it.)
-        let finish = |ctx: &ApiContext, program: &mut Program, lv: u32, name: &str, inks: &mut Option<[Option<[i32; 4]>; 2]>, wrong: &mut Vec<String>| {
+        // (Version 5's check boxes are drawn 2 into their images, as big
+        // as the images less 3: "Vicon L32 C1" ink at -9..20 and 4..33 of
+        // an image of 32 at -11,2. Windows' ink is what shows: from the
+        // client's left and the bounds' top to the label's top, where the
+        // label's rectangle is painted over it: "Vicon C1" with no images
+        // a box drawn at 7,4 whose rows 4 and 5 show.)
+        let finish = |ctx: &ApiContext, program: &mut Program, lv: u32, name: &str, label_top: i32, inks: &mut Option<[Option<[i32; 4]>; 2]>, wrong: &mut Vec<String>| {
             let Some(inks) = inks.take() else { return };
             let font = ListFont::of(ctx, lv);
             let layout = IconLayout::of(ctx, lv, LVS_ICON, &font, &[]);
@@ -615,15 +622,21 @@ fn version_6_large_icons_with_a_state_list_place_hit_and_paint_as_on_windows() {
             let state = listview_proc(ctx, program, lv, 0x102C, 0, 0xF000);
             let (large, states) = with_list(ctx, lv, |list| (list.images[0], list.images[2]));
             let state_at = layout.state_image_at(&rects, state).map(|(x, y, _)| match layout.check_box_left(x) {
-                Some(left) => [left, rects.icon.top + (rects.icon.height() - 13).max(0) / 2, left + 13, rects.icon.top + (rects.icon.height() - 13).max(0) / 2 + 13],
+                Some(left) if v6 => [left, rects.icon.top + (rects.icon.height() - 13).max(0) / 2, left + 13, rects.icon.top + (rects.icon.height() - 13).max(0) / 2 + 13],
+                Some(left) => {
+                    let (w, h) = list_image(ctx, states, -1).0.unwrap();
+                    [left, y + 2, x + w - 1, y + h - 1]
+                }
                 None => {
                     let (w, h) = list_image(ctx, states, -1).0.unwrap();
                     [x, y, x + w, y + h]
                 }
             });
+            let shown = |r: [i32; 4]| [r[0].max(0), r[1].max(rects.bounds.top.max(0)), r[2], r[3].min(label_top)];
+            let state_at = state_at.map(shown);
             let image_at = list_image(ctx, large, -1).0.map(|(w, h)| {
                 let (x, y) = layout.image_at(&rects);
-                [x, y, x + w, y + h]
+                shown([x, y, x + w, y + h])
             });
             // (Windows draws the image as high as the icon rectangle less
             // 4, where the state images are the taller: "Vicon L32 X48 I1"
@@ -640,7 +653,7 @@ fn version_6_large_icons_with_a_state_list_place_hit_and_paint_as_on_windows() {
         };
         for line in oracle.lines() {
             if let Some(run) = line.strip_prefix("lv1125: ") {
-                finish(&ctx, program, lv, name, &mut inks, &mut wrong);
+                finish(&ctx, program, lv, name, label_top, &mut inks, &mut wrong);
                 (name, lv) = (run, bench.start(program, run));
                 continue;
             }
@@ -657,15 +670,26 @@ fn version_6_large_icons_with_a_state_list_place_hit_and_paint_as_on_windows() {
                 let font = ListFont::of(&ctx, lv);
                 let layout = IconLayout::of(&ctx, lv, LVS_ICON, &font, &[]);
                 let split = layout.image_at(&item_rects(&ctx, program, lv, 0).unwrap()).0;
+                // (Ink right of the image is the next item's: version 5's
+                // "Vicon L32 C1" item 1's check box at 34..62, under and
+                // after item 0's image at 21..52. Version 5's state image
+                // touches the image: "Vicon L32 X48 I1" one run 0-52.)
+                let large = with_list(&ctx, lv, |list| list.images[0]);
+                let end = split + list_image(&ctx, large, -1).0.map_or(0, |(w, _)| w);
                 let inks = inks.get_or_insert([None, None]);
                 for run in runs.split(' ').filter(|r| !r.is_empty()) {
                     let (a, b) = run.split_once('-').unwrap();
                     let (a, b): (i32, i32) = (a.parse().unwrap(), b.parse().unwrap());
-                    let part = &mut inks[usize::from(a >= split)];
-                    *part = Some(match *part {
-                        None => [a, y, b + 1, y + 1],
-                        Some(r) => [r[0].min(a), r[1].min(y), r[2].max(b + 1), r[3].max(y + 1)],
-                    });
+                    for (part, a, b) in [(0, a, b.min(split - 1)), (1, a.max(split), b.min(end - 1))] {
+                        if a > b {
+                            continue;
+                        }
+                        let part = &mut inks[part];
+                        *part = Some(match *part {
+                            None => [a, y, b + 1, y + 1],
+                            Some(r) => [r[0].min(a), r[1].min(y), r[2].max(b + 1), r[3].max(y + 1)],
+                        });
+                    }
                 }
                 continue;
             }
@@ -710,7 +734,7 @@ fn version_6_large_icons_with_a_state_list_place_hit_and_paint_as_on_windows() {
                 }
                 continue;
             }
-            finish(&ctx, program, lv, name, &mut inks, &mut wrong);
+            finish(&ctx, program, lv, name, label_top, &mut inks, &mut wrong);
             match named.split_at(1) {
                 ("g" | "k", _) => {}
                 ("n", _) => drop(super::list_sort::set_item_text(&ctx, program, lv, 0, 0, Some("A longer label of item 0"))),
@@ -737,10 +761,29 @@ fn version_6_large_icons_with_a_state_list_place_hit_and_paint_as_on_windows() {
             check("spacing", format!("icon large {} x {}", spacing & 0xFFFF, spacing >> 16), large.to_string());
             let at = &what[what.find(" at ").unwrap() + 4..what.find(" bounds ").unwrap()];
             let ours: Vec<String> = (0..5).map(|i| super::list_icons::lv_position(&ctx, program, lv, i).1).map(|(x, y)| format!("{x},{y}")).collect();
-            check("positions", ours.join(" "), at.to_string());
-            for (part, key) in [(0, " bounds "), (1, " icon "), (2, " label ")] {
+            // (Not yet: version 5's rows of items whose state images
+            // reach into the next cell, a spacing of 60 x 40 every other
+            // row, #1271.)
+            if v6 || !(name.ends_with(" C1 P k g") && matches!(named, "P" | "k" | "g")) {
+                check("positions", ours.join(" "), at.to_string());
+            }
+            for (part, key) in [(2, " label "), (0, " bounds "), (1, " icon ")] {
                 let r = lv_rect(&ctx, program, lv, 0, part);
                 let mut theirs = four_after(what, key).unwrap();
+                if part == 0 {
+                    // (Bounds that end at the label's sides end at OTW's:
+                    // version 5's "Vicon" 3 0 40 23 of a label 3 6 40 23.)
+                    let label = four_after(what, " label ").unwrap();
+                    // (Or as far left of it as version 5's state images:
+                    // "Vicon L32 C1 n" -30 of a label 2 38 72 70.)
+                    let icon = four_after(what, " icon ").unwrap();
+                    if label[0] <= icon[0] {
+                        theirs[0] += label_shift.0;
+                    }
+                    if label[2] >= icon[2] {
+                        theirs[2] += label_shift.1;
+                    }
+                }
                 if part == 2 {
                     // (A label a pixel or two narrower or wider than
                     // Windows', its text in OTW's Segoe UI: in the middle of
@@ -760,11 +803,59 @@ fn version_6_large_icons_with_a_state_list_place_hit_and_paint_as_on_windows() {
             }
             lines += 1;
         }
-        finish(&ctx, program, lv, name, &mut inks, &mut wrong);
+        finish(&ctx, program, lv, name, label_top, &mut inks, &mut wrong);
         counts.push((lines, hits, painted, resized));
     }
-    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.iter().take(80).cloned().collect::<Vec<_>>().join("\n"));
+    assert!(wrong.is_empty(), "{} wrong ({counts:?}):\n{}", wrong.len(), wrong.iter().take(120).cloned().collect::<Vec<_>>().join("\n"));
     // (Lines compared, parts hit, k steps' ink compared, labels of
     // another width.)
-    assert_eq!(counts, [(38, 382, 12, 38)]);
+    assert_eq!(counts, [(67, 445, 13, 67), (38, 382, 12, 38)]);
+}
+
+/// #1253: version 5's large icons under LVS_AUTOARRANGE stay where they
+/// are when images or check boxes are given, until WM_SETTINGCHANGE, a
+/// spacing or another view arranges them, those with a state image
+/// with their bounds in the middle of their cells or from their left
+/// (`scripts/windows-oracle/lv1066.c` round lv1125, run 50810622124,
+/// `testdata/lv1125-windows.txt`): each large icon line's positions.
+#[test]
+fn version_5_large_icons_stay_until_arranged_and_arrange_with_their_state_images() {
+    let oracle = include_str!("../../testdata/lv1125-windows.txt");
+    let runs = ["Vicon L32 C1 T", "Vicon L16 C1 Vsmall Vicon", "Vicon L32 P T R T", "Vicon L32 X16 T", "Vicon L16 X32 P R"];
+    let (ctx, mut program, _) = program_list(4, 0);
+    let program = &mut program;
+    let bench = Bench { ctx: &ctx, v6: false };
+    let fonts = (font_handle(&ctx, "Segoe UI", -12), font_handle(&ctx, "Arial", -20));
+    let (mut lv, mut compared, mut wrong) = (0, 0, Vec::new());
+    for line in oracle.lines() {
+        if let Some(run) = line.strip_prefix("lv1125: ") {
+            lv = if runs.contains(&run) { bench.start(program, run) } else { 0 };
+            continue;
+        }
+        let Some((named, what)) = line.strip_prefix("  ").and_then(|rest| rest.split_once(": ")) else { continue };
+        if lv == 0 || named.contains(' ') || !what.contains(" at ") {
+            continue;
+        }
+        bench.step(program, lv, named, fonts);
+        if !what.starts_with("icon ") {
+            continue;
+        }
+        let at = &what[what.find(" at ").unwrap() + 4..what.find(" bounds ").unwrap()];
+        let mut ours: Vec<String> = (0..5).map(|i| super::list_icons::lv_position(&ctx, program, lv, i).1).map(|(x, y)| format!("{x},{y}")).collect();
+        let mut at: Vec<&str> = at.split(' ').collect();
+        // (Not yet the order large icons take from small icons' places,
+        // "Vicon L16 C1 Vsmall Vicon" 0, 3, 1, 4, 2 down their rows: only
+        // the cells they go to, #1272.)
+        if named == "Vicon" && what.contains(" small 67 x 17 ") {
+            ours.sort();
+            at.sort();
+        }
+        let at = at.join(" ");
+        if ours.join(" ") != at {
+            wrong.push(format!("{named}: {} for {at}", ours.join(" ")));
+        }
+        compared += 1;
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+    assert_eq!(compared, 23);
 }

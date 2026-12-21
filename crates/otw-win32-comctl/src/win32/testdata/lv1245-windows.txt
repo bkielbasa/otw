@@ -1,0 +1,1067 @@
+lv1066: comctl32 version 5
+  system as found: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Segoe UI' -12
+  system set to the same: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Segoe UI' -12
+lv1125: Vicon C1 k g
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23 SB_VERT 0..411 line 21
+  C1: icon large 43 x 43 small 96 x 17 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds -13 0 40 23 icon 13 0 29 4 label 3 6 40 23 SB_VERT 0..411 line 21
+  k: label 3 6 40 23
+  ink at y 0:
+  ink at y 1:
+  ink at y 2:
+  ink at y 3:
+  ink at y 4: 7-19
+  ink at y 5: 7-19
+  ink at y 6:
+  ink at y 7:
+  ink at y 8:
+  ink at y 9: 5-7 33-36
+  ink at y 10: 5-10 32-37
+  ink at y 11: 5-10 32-33 36-37
+  ink at y 12: 5-11 13-27 32-33 36-37
+  ink at y 13: 5-10 12-14 16-24 26-28 32-33 36-37
+  ink at y 14: 5-10 12-20 22-24 26-28 32-33 36-37
+  ink at y 15: 5-10 12-14 18-20 22-24 26-28 32-33 36-37
+  ink at y 16: 5-10 12-14 18-20 22-24 26-28 32-37
+  ink at y 17: 5-7 9-11 13-20 22-24 26-28 33-36
+  ink at y 18:
+  ink at y 19:
+  ink at y 20:
+  ink at y 21:
+  ink at y 22:
+  k: icon large 43 x 43 small 96 x 17 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds -13 0 40 23 icon 13 0 29 4 label 3 6 40 23 SB_VERT 0..411 line 21
+  g: bounds -13 0 40 23 icon 13 0 29 4
+  hits at y 0: -17:-1/40 0:-1/1 5:0/8 21:0/2 29:-1/1
+  hits at y 1: -17:-1/40 0:-1/1 5:0/8 21:0/2 29:-1/1
+  hits at y 2: -17:-1/40 0:-1/1 13:0/2 29:-1/1
+  hits at y 3: -17:-1/40 0:-1/1 13:0/2 29:-1/1
+  hits at y 4: -17:-1/40 0:-1/1 13:0/2 29:-1/1
+  hits at y 5: -17:-1/40 0:-1/1 13:0/2 29:-1/1
+  hits at y 6: -17:-1/40 0:-1/1 3:0/4 40:-1/1
+  hits at y 7: -17:-1/40 0:-1/1 3:0/4 40:-1/1
+  hits at y 8: -17:-1/40 0:-1/1 3:0/4 40:-1/1
+  hits at y 9: -17:-1/40 0:-1/1 3:0/4 40:-1/1
+  hits at y 10: -17:-1/40 0:-1/1 3:0/4 40:-1/1
+  hits at y 11: -17:-1/40 0:-1/1 3:0/4 40:-1/1
+  hits at y 12: -17:-1/40 0:-1/1 3:0/4 40:-1/1
+  hits at y 13: -17:-1/40 0:-1/1 3:0/4 40:-1/1
+  hits at y 14: -17:-1/40 0:-1/1 3:0/4 40:-1/1
+  hits at y 15: -17:-1/40 0:-1/1 3:0/4 40:-1/1
+  hits at y 16: -17:-1/40 0:-1/1 3:0/4 40:-1/1
+  hits at y 17: -17:-1/40 0:-1/1 3:0/4 40:-1/1
+  hits at y 18: -17:-1/40 0:-1/1 3:0/4 40:-1/1
+  hits at y 19: -17:-1/40 0:-1/1 3:0/4 40:-1/1
+  hits at y 20: -17:-1/40 0:-1/1 3:0/4 40:-1/1
+  hits at y 21: -17:-1/40 0:-1/1 3:0/4 40:-1/1
+  hits at y 22: -17:-1/40 0:-1/1 3:0/4 40:-1/1
+  g: icon large 43 x 43 small 96 x 17 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds -13 0 40 23 icon 13 0 29 4 label 3 6 40 23 SB_VERT 0..411 line 21
+lv1125: Vicon L32 C1 k g
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23 SB_VERT 0..411 line 21
+  L32: icon large 75 x 75 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 13 0 61 55 icon 13 0 61 36 label 19 38 56 55 SB_VERT 0..411 line 37
+  C1: icon large 75 x 75 small 96 x 33 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds -19 0 61 55 icon 13 0 61 36 label 19 38 56 55 SB_VERT 0..411 line 37
+  k: label 19 38 56 55
+  ink at y 0:
+  ink at y 1:
+  ink at y 2: 21-52
+  ink at y 3: 21-52
+  ink at y 4: 0-19 21-62
+  ink at y 5: 0-19 21-62
+  ink at y 6: 0-19 21-62
+  ink at y 7: 0-19 21-62
+  ink at y 8: 16-19 21-52 59-62
+  ink at y 9: 16-19 21-52 59-62
+  ink at y 10: 16-19 21-52 59-62
+  ink at y 11: 16-19 21-52 59-62
+  ink at y 12: 16-19 21-52 59-62
+  ink at y 13: 16-19 21-52 59-62
+  ink at y 14: 16-19 21-52 59-62
+  ink at y 15: 16-19 21-52 59-62
+  ink at y 16: 16-19 21-52 59-62
+  ink at y 17: 16-19 21-52 59-62
+  ink at y 18: 16-19 21-52 59-62
+  ink at y 19: 16-19 21-52 59-62
+  ink at y 20: 16-19 21-52 59-62
+  ink at y 21: 16-19 21-52 59-62
+  ink at y 22: 16-19 21-52 59-62
+  ink at y 23: 16-19 21-52 59-62
+  ink at y 24: 16-19 21-52 59-62
+  ink at y 25: 16-19 21-52 59-62
+  ink at y 26: 16-19 21-52 59-62
+  ink at y 27: 16-19 21-52 59-62
+  ink at y 28: 16-19 21-52 59-62
+  ink at y 29: 0-19 21-62
+  ink at y 30: 0-19 21-62
+  ink at y 31: 0-19 21-62
+  ink at y 32: 0-19 21-62
+  ink at y 33: 21-52
+  ink at y 34:
+  ink at y 35:
+  ink at y 36:
+  ink at y 37:
+  ink at y 38:
+  ink at y 39:
+  ink at y 40:
+  ink at y 41: 21-23 49-52
+  ink at y 42: 21-26 48-53
+  ink at y 43: 21-26 48-49 52-53
+  ink at y 44: 21-27 29-43 48-49 52-53
+  ink at y 45: 21-26 28-30 32-40 42-44 48-49 52-53
+  ink at y 46: 21-26 28-36 38-40 42-44 48-49 52-53
+  ink at y 47: 0-18 21-26 28-30 34-36 38-40 42-44 48-49 52-53 56-61
+  ink at y 48: 0-18 21-26 28-30 34-36 38-40 42-44 48-53 56-61
+  ink at y 49: 0-18 21-23 25-27 29-36 38-40 42-44 49-52 56-61
+  ink at y 50: 0-18 56-61
+  ink at y 51: 16-18 59-61
+  ink at y 52: 16-18 59-61
+  ink at y 53: 16-18 59-61
+  ink at y 54: 16-18 59-61
+  k: icon large 75 x 75 small 96 x 33 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds -19 0 61 55 icon 13 0 61 36 label 19 38 56 55 SB_VERT 0..411 line 37
+  g: bounds -19 0 61 55 icon 13 0 61 36
+  hits at y 0: -23:-1/40 0:-1/1 13:0/2 61:1/2
+  hits at y 1: -23:-1/40 0:-1/1 13:0/2 61:1/2
+  hits at y 2: -23:-1/40 0:0/8 21:0/2 61:1/8
+  hits at y 3: -23:-1/40 0:0/8 21:0/2 61:1/8
+  hits at y 4: -23:-1/40 0:0/8 21:0/2 61:1/8
+  hits at y 5: -23:-1/40 0:0/8 21:0/2 61:1/8
+  hits at y 6: -23:-1/40 0:0/8 21:0/2 61:1/8
+  hits at y 7: -23:-1/40 0:0/8 21:0/2 61:1/8
+  hits at y 8: -23:-1/40 0:0/8 21:0/2 61:1/8
+  hits at y 9: -23:-1/40 0:0/8 21:0/2 61:1/8
+  hits at y 10: -23:-1/40 0:0/8 21:0/2 61:1/8
+  hits at y 11: -23:-1/40 0:0/8 21:0/2 61:1/8
+  hits at y 12: -23:-1/40 0:0/8 21:0/2 61:1/8
+  hits at y 13: -23:-1/40 0:0/8 21:0/2 61:1/8
+  hits at y 14: -23:-1/40 0:0/8 21:0/2 61:1/8
+  hits at y 15: -23:-1/40 0:0/8 21:0/2 61:1/8
+  hits at y 16: -23:-1/40 0:0/8 21:0/2 61:1/8
+  hits at y 17: -23:-1/40 0:0/8 21:0/2 61:1/8
+  hits at y 18: -23:-1/40 0:0/8 21:0/2 61:1/8
+  hits at y 19: -23:-1/40 0:0/8 21:0/2 61:1/8
+  hits at y 20: -23:-1/40 0:0/8 21:0/2 61:1/8
+  hits at y 21: -23:-1/40 0:0/8 21:0/2 61:1/8
+  hits at y 22: -23:-1/40 0:0/8 21:0/2 61:1/8
+  hits at y 23: -23:-1/40 0:0/8 21:0/2 61:1/8
+  hits at y 24: -23:-1/40 0:0/8 21:0/2 61:1/8
+  hits at y 25: -23:-1/40 0:0/8 21:0/2 61:1/8
+  hits at y 26: -23:-1/40 0:0/8 21:0/2 61:1/8
+  hits at y 27: -23:-1/40 0:0/8 21:0/2 61:1/8
+  hits at y 28: -23:-1/40 0:0/8 21:0/2 61:1/8
+  hits at y 29: -23:-1/40 0:0/8 21:0/2 61:1/8
+  hits at y 30: -23:-1/40 0:0/8 21:0/2 61:1/8
+  hits at y 31: -23:-1/40 0:0/8 21:0/2 61:1/8
+  hits at y 32: -23:-1/40 0:0/8 21:0/2 61:1/8
+  hits at y 33: -23:-1/40 0:0/8 21:0/2 61:1/8
+  hits at y 34: -23:-1/40 0:-1/1 13:0/2 61:1/2
+  hits at y 35: -23:-1/40 0:-1/1 13:0/2 61:1/2
+  hits at y 36: -23:-1/40 0:-1/1 13:0/2 61:1/2
+  hits at y 37: -23:-1/40 0:-1/1 13:0/2 61:1/2
+  hits at y 38: -23:-1/40 0:-1/1 19:0/4 56:-1/1 62:1/4
+  hits at y 39: -23:-1/40 0:-1/1 19:0/4 56:-1/1 62:1/4
+  hits at y 40: -23:-1/40 0:-1/1 19:0/4 56:-1/1 62:1/4
+  hits at y 41: -23:-1/40 0:-1/1 19:0/4 56:-1/1 62:1/4
+  hits at y 42: -23:-1/40 0:-1/1 19:0/4 56:-1/1 62:1/4
+  hits at y 43: -23:-1/40 0:-1/1 13:3/2 19:0/4 56:3/2 61:4/2 62:1/4
+  hits at y 44: -23:-1/40 0:-1/1 13:3/2 19:0/4 56:3/2 61:4/2 62:1/4
+  hits at y 45: -23:-1/40 0:3/8 19:0/4 56:3/2 61:4/8 62:1/4
+  hits at y 46: -23:-1/40 0:3/8 19:0/4 56:3/2 61:4/8 62:1/4
+  hits at y 47: -23:-1/40 0:3/8 19:0/4 56:3/2 61:4/8 62:1/4
+  hits at y 48: -23:-1/40 0:3/8 19:0/4 56:3/2 61:4/8 62:1/4
+  hits at y 49: -23:-1/40 0:3/8 19:0/4 56:3/2 61:4/8 62:1/4
+  hits at y 50: -23:-1/40 0:3/8 19:0/4 56:3/2 61:4/8 62:1/4
+  hits at y 51: -23:-1/40 0:3/8 19:0/4 56:3/2 61:4/8 62:1/4
+  hits at y 52: -23:-1/40 0:3/8 19:0/4 56:3/2 61:4/8 62:1/4
+  hits at y 53: -23:-1/40 0:3/8 19:0/4 56:3/2 61:4/8 62:1/4
+  hits at y 54: -23:-1/40 0:3/8 19:0/4 56:3/2 61:4/8 62:1/4
+  g: icon large 75 x 75 small 96 x 33 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds -19 0 61 55 icon 13 0 61 36 label 19 38 56 55 SB_VERT 0..411 line 37
+lv1125: Vicon L32 X16 I1 k
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23 SB_VERT 0..411 line 21
+  L32: icon large 75 x 75 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 13 0 61 55 icon 13 0 61 36 label 19 38 56 55 SB_VERT 0..411 line 37
+  X16: icon large 75 x 75 small 96 x 17 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 13 0 61 55 icon 13 0 61 36 label 19 38 56 55 SB_VERT 0..411 line 37
+  I1: icon large 75 x 75 small 96 x 17 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds -3 0 61 55 icon 13 0 61 36 label 19 38 56 55 SB_VERT 0..411 line 37
+  k: label 19 38 56 55
+  ink at y 0:
+  ink at y 1:
+  ink at y 2: 21-52
+  ink at y 3: 21-52
+  ink at y 4: 21-52
+  ink at y 5: 21-52
+  ink at y 6: 21-52
+  ink at y 7: 21-52
+  ink at y 8: 21-52
+  ink at y 9: 21-52
+  ink at y 10: 21-52
+  ink at y 11: 21-52
+  ink at y 12: 21-52
+  ink at y 13: 21-52
+  ink at y 14: 21-52
+  ink at y 15: 21-52
+  ink at y 16: 21-52
+  ink at y 17: 21-52
+  ink at y 18: 5-52
+  ink at y 19: 5-52
+  ink at y 20: 5-52
+  ink at y 21: 5-52
+  ink at y 22: 5-52
+  ink at y 23: 5-52
+  ink at y 24: 5-52
+  ink at y 25: 5-52
+  ink at y 26: 5-52
+  ink at y 27: 5-52
+  ink at y 28: 5-52
+  ink at y 29: 5-52
+  ink at y 30: 5-52
+  ink at y 31: 5-52
+  ink at y 32: 5-52
+  ink at y 33: 5-52
+  ink at y 34:
+  ink at y 35:
+  ink at y 36:
+  ink at y 37:
+  ink at y 38:
+  ink at y 39:
+  ink at y 40:
+  ink at y 41: 21-23 49-52
+  ink at y 42: 21-26 48-53
+  ink at y 43: 21-26 48-49 52-53
+  ink at y 44: 21-27 29-43 48-49 52-53
+  ink at y 45: 21-26 28-30 32-40 42-44 48-49 52-53
+  ink at y 46: 21-26 28-36 38-40 42-44 48-49 52-53
+  ink at y 47: 21-26 28-30 34-36 38-40 42-44 48-49 52-53
+  ink at y 48: 21-26 28-30 34-36 38-40 42-44 48-53
+  ink at y 49: 21-23 25-27 29-36 38-40 42-44 49-52
+  ink at y 50:
+  ink at y 51:
+  ink at y 52:
+  ink at y 53:
+  ink at y 54:
+  k: icon large 75 x 75 small 96 x 17 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds -3 0 61 55 icon 13 0 61 36 label 19 38 56 55 SB_VERT 0..411 line 37
+lv1125: Vicon L32 X32 I1 k
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23 SB_VERT 0..411 line 21
+  L32: icon large 75 x 75 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 13 0 61 55 icon 13 0 61 36 label 19 38 56 55 SB_VERT 0..411 line 37
+  X32: icon large 75 x 75 small 96 x 33 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 13 0 61 55 icon 13 0 61 36 label 19 38 56 55 SB_VERT 0..411 line 37
+  I1: icon large 75 x 75 small 96 x 33 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds -19 0 61 55 icon 13 0 61 36 label 19 38 56 55 SB_VERT 0..411 line 37
+  k: label 19 38 56 55
+  ink at y 0:
+  ink at y 1:
+  ink at y 2: 0-52
+  ink at y 3: 0-52
+  ink at y 4: 0-52
+  ink at y 5: 0-52
+  ink at y 6: 0-52
+  ink at y 7: 0-52
+  ink at y 8: 0-52
+  ink at y 9: 0-52
+  ink at y 10: 0-52
+  ink at y 11: 0-52
+  ink at y 12: 0-52
+  ink at y 13: 0-52
+  ink at y 14: 0-52
+  ink at y 15: 0-52
+  ink at y 16: 0-52
+  ink at y 17: 0-52
+  ink at y 18: 0-52
+  ink at y 19: 0-52
+  ink at y 20: 0-52
+  ink at y 21: 0-52
+  ink at y 22: 0-52
+  ink at y 23: 0-52
+  ink at y 24: 0-52
+  ink at y 25: 0-52
+  ink at y 26: 0-52
+  ink at y 27: 0-52
+  ink at y 28: 0-52
+  ink at y 29: 0-52
+  ink at y 30: 0-52
+  ink at y 31: 0-52
+  ink at y 32: 0-52
+  ink at y 33: 0-52
+  ink at y 34:
+  ink at y 35:
+  ink at y 36:
+  ink at y 37:
+  ink at y 38:
+  ink at y 39:
+  ink at y 40:
+  ink at y 41: 21-23 49-52
+  ink at y 42: 21-26 48-53
+  ink at y 43: 21-26 48-49 52-53
+  ink at y 44: 21-27 29-43 48-49 52-53
+  ink at y 45: 21-26 28-30 32-40 42-44 48-49 52-53
+  ink at y 46: 21-26 28-36 38-40 42-44 48-49 52-53
+  ink at y 47: 21-26 28-30 34-36 38-40 42-44 48-49 52-53
+  ink at y 48: 21-26 28-30 34-36 38-40 42-44 48-53
+  ink at y 49: 21-23 25-27 29-36 38-40 42-44 49-52
+  ink at y 50:
+  ink at y 51:
+  ink at y 52:
+  ink at y 53:
+  ink at y 54:
+  k: icon large 75 x 75 small 96 x 33 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds -19 0 61 55 icon 13 0 61 36 label 19 38 56 55 SB_VERT 0..411 line 37
+lv1125: Vicon L32 X48 I1 k g
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23 SB_VERT 0..411 line 21
+  L32: icon large 75 x 75 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 13 0 61 55 icon 13 0 61 36 label 19 38 56 55 SB_VERT 0..411 line 37
+  X48: icon large 75 x 75 small 96 x 49 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 13 0 61 55 icon 13 0 61 36 label 19 38 56 55 SB_VERT 0..411 line 37
+  I1: icon large 75 x 75 small 96 x 49 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds -35 0 61 55 icon 13 0 61 36 label 19 38 56 55 SB_VERT 0..411 line 37
+  k: label 19 38 56 55
+  ink at y 0: 0-20
+  ink at y 1: 0-20
+  ink at y 2: 0-52
+  ink at y 3: 0-52
+  ink at y 4: 0-52
+  ink at y 5: 0-52
+  ink at y 6: 0-52
+  ink at y 7: 0-52
+  ink at y 8: 0-52
+  ink at y 9: 0-52
+  ink at y 10: 0-52
+  ink at y 11: 0-52
+  ink at y 12: 0-52
+  ink at y 13: 0-52
+  ink at y 14: 0-52
+  ink at y 15: 0-52
+  ink at y 16: 0-52
+  ink at y 17: 0-52
+  ink at y 18: 0-52
+  ink at y 19: 0-52
+  ink at y 20: 0-52
+  ink at y 21: 0-52
+  ink at y 22: 0-52
+  ink at y 23: 0-52
+  ink at y 24: 0-52
+  ink at y 25: 0-52
+  ink at y 26: 0-52
+  ink at y 27: 0-52
+  ink at y 28: 0-52
+  ink at y 29: 0-52
+  ink at y 30: 0-52
+  ink at y 31: 0-52
+  ink at y 32: 0-52
+  ink at y 33: 0-52
+  ink at y 34:
+  ink at y 35:
+  ink at y 36:
+  ink at y 37:
+  ink at y 38:
+  ink at y 39:
+  ink at y 40:
+  ink at y 41: 21-23 49-52
+  ink at y 42: 21-26 48-53
+  ink at y 43: 21-26 48-49 52-53
+  ink at y 44: 21-27 29-43 48-49 52-53
+  ink at y 45: 21-26 28-30 32-40 42-44 48-49 52-53
+  ink at y 46: 21-26 28-36 38-40 42-44 48-49 52-53
+  ink at y 47: 21-26 28-30 34-36 38-40 42-44 48-49 52-53
+  ink at y 48: 21-26 28-30 34-36 38-40 42-44 48-53
+  ink at y 49: 21-23 25-27 29-36 38-40 42-44 49-52
+  ink at y 50:
+  ink at y 51:
+  ink at y 52:
+  ink at y 53:
+  ink at y 54:
+  k: icon large 75 x 75 small 96 x 49 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds -35 0 61 55 icon 13 0 61 36 label 19 38 56 55 SB_VERT 0..411 line 37
+  g: bounds -35 0 61 55 icon 13 0 61 36
+  hits at y 0: -39:-1/40 0:0/8 21:0/2 61:1/8
+  hits at y 1: -39:-1/40 0:0/8 21:0/2 61:1/8
+  hits at y 2: -39:-1/40 0:0/8 21:0/2 61:1/8
+  hits at y 3: -39:-1/40 0:0/8 21:0/2 61:1/8
+  hits at y 4: -39:-1/40 0:0/8 21:0/2 61:1/8
+  hits at y 5: -39:-1/40 0:0/8 21:0/2 61:1/8
+  hits at y 6: -39:-1/40 0:0/8 21:0/2 61:1/8
+  hits at y 7: -39:-1/40 0:0/8 21:0/2 61:1/8
+  hits at y 8: -39:-1/40 0:0/8 21:0/2 61:1/8
+  hits at y 9: -39:-1/40 0:0/8 21:0/2 61:1/8
+  hits at y 10: -39:-1/40 0:0/8 21:0/2 61:1/8
+  hits at y 11: -39:-1/40 0:0/8 21:0/2 61:1/8
+  hits at y 12: -39:-1/40 0:0/8 21:0/2 61:1/8
+  hits at y 13: -39:-1/40 0:0/8 21:0/2 61:1/8
+  hits at y 14: -39:-1/40 0:0/8 21:0/2 61:1/8
+  hits at y 15: -39:-1/40 0:0/8 21:0/2 61:1/8
+  hits at y 16: -39:-1/40 0:0/8 21:0/2 61:1/8
+  hits at y 17: -39:-1/40 0:0/8 21:0/2 61:1/8
+  hits at y 18: -39:-1/40 0:0/8 21:0/2 61:1/8
+  hits at y 19: -39:-1/40 0:0/8 21:0/2 61:1/8
+  hits at y 20: -39:-1/40 0:0/8 21:0/2 61:1/8
+  hits at y 21: -39:-1/40 0:0/8 21:0/2 61:1/8
+  hits at y 22: -39:-1/40 0:0/8 21:0/2 61:1/8
+  hits at y 23: -39:-1/40 0:0/8 21:0/2 61:1/8
+  hits at y 24: -39:-1/40 0:0/8 21:0/2 61:1/8
+  hits at y 25: -39:-1/40 0:0/8 21:0/2 61:1/8
+  hits at y 26: -39:-1/40 0:0/8 21:0/2 61:1/8
+  hits at y 27: -39:-1/40 0:0/8 21:0/2 61:1/8
+  hits at y 28: -39:-1/40 0:0/8 21:0/2 61:1/8
+  hits at y 29: -39:-1/40 0:0/8 21:0/2 61:1/8
+  hits at y 30: -39:-1/40 0:0/8 21:0/2 61:1/8
+  hits at y 31: -39:-1/40 0:0/8 21:0/2 61:1/8
+  hits at y 32: -39:-1/40 0:0/8 21:0/2 61:1/8
+  hits at y 33: -39:-1/40 0:0/8 21:0/2 61:1/8
+  hits at y 34: -39:-1/40 0:-1/1 13:0/2 61:1/2
+  hits at y 35: -39:-1/40 0:-1/1 13:0/2 61:1/2
+  hits at y 36: -39:-1/40 0:-1/1 13:0/2 61:1/2
+  hits at y 37: -39:-1/40 0:-1/1 13:0/2 61:1/2
+  hits at y 38: -39:-1/40 0:-1/1 19:0/4 56:-1/1 62:1/4
+  hits at y 39: -39:-1/40 0:-1/1 19:0/4 56:-1/1 62:1/4
+  hits at y 40: -39:-1/40 0:-1/1 19:0/4 56:-1/1 62:1/4
+  hits at y 41: -39:-1/40 0:-1/1 19:0/4 56:-1/1 62:1/4
+  hits at y 42: -39:-1/40 0:-1/1 19:0/4 56:-1/1 62:1/4
+  hits at y 43: -39:-1/40 0:3/8 19:0/4 56:3/2 61:4/8 62:1/4
+  hits at y 44: -39:-1/40 0:3/8 19:0/4 56:3/2 61:4/8 62:1/4
+  hits at y 45: -39:-1/40 0:3/8 19:0/4 56:3/2 61:4/8 62:1/4
+  hits at y 46: -39:-1/40 0:3/8 19:0/4 56:3/2 61:4/8 62:1/4
+  hits at y 47: -39:-1/40 0:3/8 19:0/4 56:3/2 61:4/8 62:1/4
+  hits at y 48: -39:-1/40 0:3/8 19:0/4 56:3/2 61:4/8 62:1/4
+  hits at y 49: -39:-1/40 0:3/8 19:0/4 56:3/2 61:4/8 62:1/4
+  hits at y 50: -39:-1/40 0:3/8 19:0/4 56:3/2 61:4/8 62:1/4
+  hits at y 51: -39:-1/40 0:3/8 19:0/4 56:3/2 61:4/8 62:1/4
+  hits at y 52: -39:-1/40 0:3/8 19:0/4 56:3/2 61:4/8 62:1/4
+  hits at y 53: -39:-1/40 0:3/8 19:0/4 56:3/2 61:4/8 62:1/4
+  hits at y 54: -39:-1/40 0:3/8 19:0/4 56:3/2 61:4/8 62:1/4
+  g: icon large 75 x 75 small 96 x 49 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds -35 0 61 55 icon 13 0 61 36 label 19 38 56 55 SB_VERT 0..411 line 37
+lv1125: Vicon L16 C1 k
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23 SB_VERT 0..411 line 21
+  L16: icon large 59 x 59 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 11 0 48 39 icon 13 0 45 20 label 11 22 48 39 SB_VERT 0..411 line 29
+  C1: icon large 59 x 59 small 96 x 17 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds -5 0 48 39 icon 13 0 45 20 label 11 22 48 39 SB_VERT 0..411 line 29
+  k: label 11 22 48 39
+  ink at y 0:
+  ink at y 1:
+  ink at y 2: 21-36
+  ink at y 3: 21-36
+  ink at y 4: 7-19 21-36
+  ink at y 5: 7-19 21-36
+  ink at y 6: 7-8 18-19 21-36
+  ink at y 7: 7-8 18-19 21-36
+  ink at y 8: 7-8 18-19 21-36
+  ink at y 9: 7-8 18-19 21-36
+  ink at y 10: 7-8 18-19 21-36
+  ink at y 11: 7-8 18-19 21-36
+  ink at y 12: 7-8 18-19 21-36
+  ink at y 13: 7-8 18-19 21-36
+  ink at y 14: 7-8 18-19 21-36
+  ink at y 15: 7-19 21-36
+  ink at y 16: 7-19 21-36
+  ink at y 17: 21-36
+  ink at y 18:
+  ink at y 19:
+  ink at y 20:
+  ink at y 21:
+  ink at y 22:
+  ink at y 23:
+  ink at y 24:
+  ink at y 25: 13-15 41-44
+  ink at y 26: 13-18 40-45
+  ink at y 27: 13-18 40-41 44-45
+  ink at y 28: 13-19 21-35 40-41 44-45
+  ink at y 29: 13-18 20-22 24-32 34-36 40-41 44-45
+  ink at y 30: 13-18 20-28 30-32 34-36 40-41 44-45
+  ink at y 31: 13-18 20-22 26-28 30-32 34-36 40-41 44-45
+  ink at y 32: 13-18 20-22 26-28 30-32 34-36 40-45
+  ink at y 33: 13-15 17-19 21-28 30-32 34-36 41-44
+  ink at y 34:
+  ink at y 35:
+  ink at y 36:
+  ink at y 37:
+  ink at y 38:
+  k: icon large 59 x 59 small 96 x 17 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds -5 0 48 39 icon 13 0 45 20 label 11 22 48 39 SB_VERT 0..411 line 29
+lv1125: Vicon E L32 C1 k
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23 SB_VERT 0..411 line 21
+  E: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23 SB_VERT 0..411 line 21
+  L32: icon large 75 x 75 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 13 0 61 55 icon 13 0 61 36 label 19 38 56 55 SB_VERT 0..411 line 37
+  C1: icon large 75 x 75 small 96 x 33 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds -19 0 61 55 icon 13 0 61 36 label 19 38 56 55 SB_VERT 0..411 line 37
+  k: label 19 38 56 55
+  ink at y 0:
+  ink at y 1:
+  ink at y 2: 21-52
+  ink at y 3: 21-52
+  ink at y 4: 0-19 21-62
+  ink at y 5: 0-19 21-62
+  ink at y 6: 0-19 21-62
+  ink at y 7: 0-19 21-62
+  ink at y 8: 16-19 21-52 59-62
+  ink at y 9: 16-19 21-52 59-62
+  ink at y 10: 16-19 21-52 59-62
+  ink at y 11: 16-19 21-52 59-62
+  ink at y 12: 16-19 21-52 59-62
+  ink at y 13: 16-19 21-52 59-62
+  ink at y 14: 16-19 21-52 59-62
+  ink at y 15: 16-19 21-52 59-62
+  ink at y 16: 16-19 21-52 59-62
+  ink at y 17: 16-19 21-52 59-62
+  ink at y 18: 16-19 21-52 59-62
+  ink at y 19: 16-19 21-52 59-62
+  ink at y 20: 16-19 21-52 59-62
+  ink at y 21: 16-19 21-52 59-62
+  ink at y 22: 16-19 21-52 59-62
+  ink at y 23: 16-19 21-52 59-62
+  ink at y 24: 16-19 21-52 59-62
+  ink at y 25: 16-19 21-52 59-62
+  ink at y 26: 16-19 21-52 59-62
+  ink at y 27: 16-19 21-52 59-62
+  ink at y 28: 16-19 21-52 59-62
+  ink at y 29: 0-19 21-62
+  ink at y 30: 0-19 21-62
+  ink at y 31: 0-19 21-62
+  ink at y 32: 0-19 21-62
+  ink at y 33: 21-52
+  ink at y 34:
+  ink at y 35:
+  ink at y 36:
+  ink at y 37:
+  ink at y 38:
+  ink at y 39:
+  ink at y 40:
+  ink at y 41: 21-23 49-52
+  ink at y 42: 21-26 48-53
+  ink at y 43: 21-26 48-49 52-53
+  ink at y 44: 21-27 29-43 48-49 52-53
+  ink at y 45: 21-26 28-30 32-40 42-44 48-49 52-53
+  ink at y 46: 21-26 28-36 38-40 42-44 48-49 52-53
+  ink at y 47: 0-18 21-26 28-30 34-36 38-40 42-44 48-49 52-53 56-61
+  ink at y 48: 0-18 21-26 28-30 34-36 38-40 42-44 48-53 56-61
+  ink at y 49: 0-18 21-23 25-27 29-36 38-40 42-44 49-52 56-61
+  ink at y 50: 0-18 56-61
+  ink at y 51: 16-18 59-61
+  ink at y 52: 16-18 59-61
+  ink at y 53: 16-18 59-61
+  ink at y 54: 16-18 59-61
+  k: icon large 75 x 75 small 96 x 33 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds -19 0 61 55 icon 13 0 61 36 label 19 38 56 55 SB_VERT 0..411 line 37
+lv1125: Vicon L32 X16 I0 k
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23 SB_VERT 0..411 line 21
+  L32: icon large 75 x 75 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 13 0 61 55 icon 13 0 61 36 label 19 38 56 55 SB_VERT 0..411 line 37
+  X16: icon large 75 x 75 small 96 x 17 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 13 0 61 55 icon 13 0 61 36 label 19 38 56 55 SB_VERT 0..411 line 37
+  I0: icon large 75 x 75 small 96 x 17 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 13 0 61 55 icon 13 0 61 36 label 19 38 56 55 SB_VERT 0..411 line 37
+  k: label 19 38 56 55
+  ink at y 0:
+  ink at y 1:
+  ink at y 2: 21-52
+  ink at y 3: 21-52
+  ink at y 4: 21-52
+  ink at y 5: 21-52
+  ink at y 6: 21-52
+  ink at y 7: 21-52
+  ink at y 8: 21-52
+  ink at y 9: 21-52
+  ink at y 10: 21-52
+  ink at y 11: 21-52
+  ink at y 12: 21-52
+  ink at y 13: 21-52
+  ink at y 14: 21-52
+  ink at y 15: 21-52
+  ink at y 16: 21-52
+  ink at y 17: 21-52
+  ink at y 18: 21-52
+  ink at y 19: 21-52
+  ink at y 20: 21-52
+  ink at y 21: 21-52
+  ink at y 22: 21-52
+  ink at y 23: 21-52
+  ink at y 24: 21-52
+  ink at y 25: 21-52
+  ink at y 26: 21-52
+  ink at y 27: 21-52
+  ink at y 28: 21-52
+  ink at y 29: 21-52
+  ink at y 30: 21-52
+  ink at y 31: 21-52
+  ink at y 32: 21-52
+  ink at y 33: 21-52
+  ink at y 34:
+  ink at y 35:
+  ink at y 36:
+  ink at y 37:
+  ink at y 38:
+  ink at y 39:
+  ink at y 40:
+  ink at y 41: 21-23 49-52
+  ink at y 42: 21-26 48-53
+  ink at y 43: 21-26 48-49 52-53
+  ink at y 44: 21-27 29-43 48-49 52-53
+  ink at y 45: 21-26 28-30 32-40 42-44 48-49 52-53
+  ink at y 46: 21-26 28-36 38-40 42-44 48-49 52-53
+  ink at y 47: 21-26 28-30 34-36 38-40 42-44 48-49 52-53
+  ink at y 48: 21-26 28-30 34-36 38-40 42-44 48-53
+  ink at y 49: 21-23 25-27 29-36 38-40 42-44 49-52
+  ink at y 50:
+  ink at y 51:
+  ink at y 52:
+  ink at y 53:
+  ink at y 54:
+  k: icon large 75 x 75 small 96 x 17 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 13 0 61 55 icon 13 0 61 36 label 19 38 56 55 SB_VERT 0..411 line 37
+lv1125: Vicon S16 X16 I1 k
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23 SB_VERT 0..411 line 21
+  S16: icon large 43 x 43 small 112 x 17 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23 SB_VERT 0..411 line 21
+  X16: icon large 43 x 43 small 112 x 17 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23 SB_VERT 0..411 line 21
+  I1: icon large 43 x 43 small 112 x 17 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds -13 0 40 23 icon 13 0 29 4 label 3 6 40 23 SB_VERT 0..411 line 21
+  k: label 3 6 40 23
+  ink at y 0:
+  ink at y 1:
+  ink at y 2: 5-20
+  ink at y 3: 5-20
+  ink at y 4: 5-20
+  ink at y 5: 5-20
+  ink at y 6:
+  ink at y 7:
+  ink at y 8:
+  ink at y 9: 5-7 33-36
+  ink at y 10: 5-10 32-37
+  ink at y 11: 5-10 32-33 36-37
+  ink at y 12: 5-11 13-27 32-33 36-37
+  ink at y 13: 5-10 12-14 16-24 26-28 32-33 36-37
+  ink at y 14: 5-10 12-20 22-24 26-28 32-33 36-37
+  ink at y 15: 5-10 12-14 18-20 22-24 26-28 32-33 36-37
+  ink at y 16: 5-10 12-14 18-20 22-24 26-28 32-37
+  ink at y 17: 5-7 9-11 13-20 22-24 26-28 33-36
+  ink at y 18:
+  ink at y 19:
+  ink at y 20:
+  ink at y 21:
+  ink at y 22:
+  k: icon large 43 x 43 small 112 x 17 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds -13 0 40 23 icon 13 0 29 4 label 3 6 40 23 SB_VERT 0..411 line 21
+lv1125: Vicon L32 C1 C0 k g
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23 SB_VERT 0..411 line 21
+  L32: icon large 75 x 75 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 13 0 61 55 icon 13 0 61 36 label 19 38 56 55 SB_VERT 0..411 line 37
+  C1: icon large 75 x 75 small 96 x 33 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds -19 0 61 55 icon 13 0 61 36 label 19 38 56 55 SB_VERT 0..411 line 37
+  C0: icon large 75 x 75 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 13 0 61 55 icon 13 0 61 36 label 19 38 56 55 SB_VERT 0..411 line 37
+  k: label 19 38 56 55
+  ink at y 0:
+  ink at y 1:
+  ink at y 2: 21-52
+  ink at y 3: 21-52
+  ink at y 4: 21-52
+  ink at y 5: 21-52
+  ink at y 6: 21-52
+  ink at y 7: 21-52
+  ink at y 8: 21-52
+  ink at y 9: 21-52
+  ink at y 10: 21-52
+  ink at y 11: 21-52
+  ink at y 12: 21-52
+  ink at y 13: 21-52
+  ink at y 14: 21-52
+  ink at y 15: 21-52
+  ink at y 16: 21-52
+  ink at y 17: 21-52
+  ink at y 18: 21-52
+  ink at y 19: 21-52
+  ink at y 20: 21-52
+  ink at y 21: 21-52
+  ink at y 22: 21-52
+  ink at y 23: 21-52
+  ink at y 24: 21-52
+  ink at y 25: 21-52
+  ink at y 26: 21-52
+  ink at y 27: 21-52
+  ink at y 28: 21-52
+  ink at y 29: 21-52
+  ink at y 30: 21-52
+  ink at y 31: 21-52
+  ink at y 32: 21-52
+  ink at y 33: 21-52
+  ink at y 34:
+  ink at y 35:
+  ink at y 36:
+  ink at y 37:
+  ink at y 38:
+  ink at y 39:
+  ink at y 40:
+  ink at y 41: 21-23 49-52
+  ink at y 42: 21-26 48-53
+  ink at y 43: 21-26 48-49 52-53
+  ink at y 44: 21-27 29-43 48-49 52-53
+  ink at y 45: 21-26 28-30 32-40 42-44 48-49 52-53
+  ink at y 46: 21-26 28-36 38-40 42-44 48-49 52-53
+  ink at y 47: 21-26 28-30 34-36 38-40 42-44 48-49 52-53
+  ink at y 48: 21-26 28-30 34-36 38-40 42-44 48-53
+  ink at y 49: 21-23 25-27 29-36 38-40 42-44 49-52
+  ink at y 50:
+  ink at y 51:
+  ink at y 52:
+  ink at y 53:
+  ink at y 54:
+  k: icon large 75 x 75 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 13 0 61 55 icon 13 0 61 36 label 19 38 56 55 SB_VERT 0..411 line 37
+  g: bounds 13 0 61 55 icon 13 0 61 36
+  hits at y 0: 9:-1/1 13:0/2 61:1/2
+  hits at y 1: 9:-1/1 13:0/2 61:1/2
+  hits at y 2: 9:-1/1 13:0/2 61:1/2
+  hits at y 3: 9:-1/1 13:0/2 61:1/2
+  hits at y 4: 9:-1/1 13:0/2 61:1/2
+  hits at y 5: 9:-1/1 13:0/2 61:1/2
+  hits at y 6: 9:-1/1 13:0/2 61:1/2
+  hits at y 7: 9:-1/1 13:0/2 61:1/2
+  hits at y 8: 9:-1/1 13:0/2 61:1/2
+  hits at y 9: 9:-1/1 13:0/2 61:1/2
+  hits at y 10: 9:-1/1 13:0/2 61:1/2
+  hits at y 11: 9:-1/1 13:0/2 61:1/2
+  hits at y 12: 9:-1/1 13:0/2 61:1/2
+  hits at y 13: 9:-1/1 13:0/2 61:1/2
+  hits at y 14: 9:-1/1 13:0/2 61:1/2
+  hits at y 15: 9:-1/1 13:0/2 61:1/2
+  hits at y 16: 9:-1/1 13:0/2 61:1/2
+  hits at y 17: 9:-1/1 13:0/2 61:1/2
+  hits at y 18: 9:-1/1 13:0/2 61:1/2
+  hits at y 19: 9:-1/1 13:0/2 61:1/2
+  hits at y 20: 9:-1/1 13:0/2 61:1/2
+  hits at y 21: 9:-1/1 13:0/2 61:1/2
+  hits at y 22: 9:-1/1 13:0/2 61:1/2
+  hits at y 23: 9:-1/1 13:0/2 61:1/2
+  hits at y 24: 9:-1/1 13:0/2 61:1/2
+  hits at y 25: 9:-1/1 13:0/2 61:1/2
+  hits at y 26: 9:-1/1 13:0/2 61:1/2
+  hits at y 27: 9:-1/1 13:0/2 61:1/2
+  hits at y 28: 9:-1/1 13:0/2 61:1/2
+  hits at y 29: 9:-1/1 13:0/2 61:1/2
+  hits at y 30: 9:-1/1 13:0/2 61:1/2
+  hits at y 31: 9:-1/1 13:0/2 61:1/2
+  hits at y 32: 9:-1/1 13:0/2 61:1/2
+  hits at y 33: 9:-1/1 13:0/2 61:1/2
+  hits at y 34: 9:-1/1 13:0/2 61:1/2
+  hits at y 35: 9:-1/1 13:0/2 61:1/2
+  hits at y 36: 9:-1/1 13:0/2 61:1/2
+  hits at y 37: 9:-1/1 13:0/2 61:1/2
+  hits at y 38: 9:-1/1 19:0/4 56:-1/1 62:1/4
+  hits at y 39: 9:-1/1 19:0/4 56:-1/1 62:1/4
+  hits at y 40: 9:-1/1 19:0/4 56:-1/1 62:1/4
+  hits at y 41: 9:-1/1 19:0/4 56:-1/1 62:1/4
+  hits at y 42: 9:-1/1 19:0/4 56:-1/1 62:1/4
+  hits at y 43: 9:-1/1 13:3/2 19:0/4 56:3/2 61:4/2 62:1/4
+  hits at y 44: 9:-1/1 13:3/2 19:0/4 56:3/2 61:4/2 62:1/4
+  hits at y 45: 9:-1/1 13:3/2 19:0/4 56:3/2 61:4/2 62:1/4
+  hits at y 46: 9:-1/1 13:3/2 19:0/4 56:3/2 61:4/2 62:1/4
+  hits at y 47: 9:-1/1 13:3/2 19:0/4 56:3/2 61:4/2 62:1/4
+  hits at y 48: 9:-1/1 13:3/2 19:0/4 56:3/2 61:4/2 62:1/4
+  hits at y 49: 9:-1/1 13:3/2 19:0/4 56:3/2 61:4/2 62:1/4
+  hits at y 50: 9:-1/1 13:3/2 19:0/4 56:3/2 61:4/2 62:1/4
+  hits at y 51: 9:-1/1 13:3/2 19:0/4 56:3/2 61:4/2 62:1/4
+  hits at y 52: 9:-1/1 13:3/2 19:0/4 56:3/2 61:4/2 62:1/4
+  hits at y 53: 9:-1/1 13:3/2 19:0/4 56:3/2 61:4/2 62:1/4
+  hits at y 54: 9:-1/1 13:3/2 19:0/4 56:3/2 61:4/2 62:1/4
+  g: icon large 75 x 75 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 13 0 61 55 icon 13 0 61 36 label 19 38 56 55 SB_VERT 0..411 line 37
+lv1125: Vicon L32 C1 n k g
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23 SB_VERT 0..411 line 21
+  L32: icon large 75 x 75 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 13 0 61 55 icon 13 0 61 36 label 19 38 56 55 SB_VERT 0..411 line 37
+  C1: icon large 75 x 75 small 96 x 33 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds -19 0 61 55 icon 13 0 61 36 label 19 38 56 55 SB_VERT 0..411 line 37
+  n: icon large 75 x 75 small 96 x 33 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds -30 0 72 70 icon 13 0 61 36 label 2 38 72 70 SB_VERT 0..443 line 37
+  k: label 2 38 72 70
+  ink at y 0:
+  ink at y 1:
+  ink at y 2: 21-52
+  ink at y 3: 21-52
+  ink at y 4: 0-19 21-62
+  ink at y 5: 0-19 21-62
+  ink at y 6: 0-19 21-62
+  ink at y 7: 0-19 21-62
+  ink at y 8: 16-19 21-52 59-62
+  ink at y 9: 16-19 21-52 59-62
+  ink at y 10: 16-19 21-52 59-62
+  ink at y 11: 16-19 21-52 59-62
+  ink at y 12: 16-19 21-52 59-62
+  ink at y 13: 16-19 21-52 59-62
+  ink at y 14: 16-19 21-52 59-62
+  ink at y 15: 16-19 21-52 59-62
+  ink at y 16: 16-19 21-52 59-62
+  ink at y 17: 16-19 21-52 59-62
+  ink at y 18: 16-19 21-52 59-62
+  ink at y 19: 16-19 21-52 59-62
+  ink at y 20: 16-19 21-52 59-62
+  ink at y 21: 16-19 21-52 59-62
+  ink at y 22: 16-19 21-52 59-62
+  ink at y 23: 16-19 21-52 59-62
+  ink at y 24: 16-19 21-52 59-62
+  ink at y 25: 16-19 21-52 59-62
+  ink at y 26: 16-19 21-52 59-62
+  ink at y 27: 16-19 21-52 59-62
+  ink at y 28: 16-19 21-52 59-62
+  ink at y 29: 0-19 21-62
+  ink at y 30: 0-19 21-62
+  ink at y 31: 0-19 21-62
+  ink at y 32: 0-19 21-62
+  ink at y 33: 21-52
+  ink at y 34:
+  ink at y 35:
+  ink at y 36:
+  ink at y 37:
+  ink at y 38:
+  ink at y 39:
+  ink at y 40:
+  ink at y 41: 17-18 25-27
+  ink at y 42: 16-19 25-27
+  ink at y 43: 16-19 25-27
+  ink at y 44: 15-20 25-27 29-33 35-40 43-48 50-59
+  ink at y 45: 15-20 25-30 32-37 39-44 46-51 53-57 72-73
+  ink at y 46: 15-16 19-20 25-30 33-37 39-44 46-57
+  ink at y 47: 0-1 14-21 25-30 33-37 39-44 46-51 55-57 72-73
+  ink at y 48: 0-1 14-16 19-21 25-30 32-37 39-44 46-51 55-57 72-73
+  ink at y 49: 0-1 14-15 20-21 25-27 29-33 35-37 39-41 43-48 50-57
+  ink at y 50: 0-1 46-48
+  ink at y 51: 46-48
+  ink at y 52: 42-47
+  ink at y 53:
+  ink at y 54:
+  ink at y 55:
+  ink at y 56: 5-7 14-16 27-29 41-44 47-49
+  ink at y 57: 5-7 14-16 27-29 40-42 50-52
+  ink at y 58: 5-7 14-16 27-29 40-42 50-52
+  ink at y 59: 5-7 9-12 14-19 22-29 34-43 47-53 55-59
+  ink at y 60: 5-7 11-23 25-29 33-35 37-42 47-52 54-56 58-59
+  ink at y 61: 5-7 9-16 19-29 33-35 38-42 47-52 54-59
+  ink at y 62: 5-16 18-23 27-29 33-35 38-42 47-52 54-56
+  ink at y 63: 5-16 18-23 27-29 33-35 37-42 47-52 54-56 60-68
+  ink at y 64: 5-19 22-29 34-38 40-42 47-49 51-53 55-68
+  ink at y 65:
+  ink at y 66:
+  ink at y 67:
+  ink at y 68:
+  ink at y 69:
+  k: icon large 75 x 75 small 96 x 33 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds -30 0 72 70 icon 13 0 61 36 label 2 38 72 70 SB_VERT 0..443 line 37
+  g: bounds -30 0 72 70 icon 13 0 61 36
+  hits at y 0: -34:-1/40 0:-1/1 13:0/2 61:1/2
+  hits at y 1: -34:-1/40 0:-1/1 13:0/2 61:1/2
+  hits at y 2: -34:-1/40 0:0/8 21:0/2 61:1/8 64:1/2
+  hits at y 3: -34:-1/40 0:0/8 21:0/2 61:1/8 64:1/2
+  hits at y 4: -34:-1/40 0:0/8 21:0/2 61:1/8 64:1/2
+  hits at y 5: -34:-1/40 0:0/8 21:0/2 61:1/8 64:1/2
+  hits at y 6: -34:-1/40 0:0/8 21:0/2 61:1/8 64:1/2
+  hits at y 7: -34:-1/40 0:0/8 21:0/2 61:1/8 64:1/2
+  hits at y 8: -34:-1/40 0:0/8 21:0/2 61:1/8 64:1/2
+  hits at y 9: -34:-1/40 0:0/8 21:0/2 61:1/8 64:1/2
+  hits at y 10: -34:-1/40 0:0/8 21:0/2 61:1/8 64:1/2
+  hits at y 11: -34:-1/40 0:0/8 21:0/2 61:1/8 64:1/2
+  hits at y 12: -34:-1/40 0:0/8 21:0/2 61:1/8 64:1/2
+  hits at y 13: -34:-1/40 0:0/8 21:0/2 61:1/8 64:1/2
+  hits at y 14: -34:-1/40 0:0/8 21:0/2 61:1/8 64:1/2
+  hits at y 15: -34:-1/40 0:0/8 21:0/2 61:1/8 64:1/2
+  hits at y 16: -34:-1/40 0:0/8 21:0/2 61:1/8 64:1/2
+  hits at y 17: -34:-1/40 0:0/8 21:0/2 61:1/8 64:1/2
+  hits at y 18: -34:-1/40 0:0/8 21:0/2 61:1/8 64:1/2
+  hits at y 19: -34:-1/40 0:0/8 21:0/2 61:1/8 64:1/2
+  hits at y 20: -34:-1/40 0:0/8 21:0/2 61:1/8 64:1/2
+  hits at y 21: -34:-1/40 0:0/8 21:0/2 61:1/8 64:1/2
+  hits at y 22: -34:-1/40 0:0/8 21:0/2 61:1/8 64:1/2
+  hits at y 23: -34:-1/40 0:0/8 21:0/2 61:1/8 64:1/2
+  hits at y 24: -34:-1/40 0:0/8 21:0/2 61:1/8 64:1/2
+  hits at y 25: -34:-1/40 0:0/8 21:0/2 61:1/8 64:1/2
+  hits at y 26: -34:-1/40 0:0/8 21:0/2 61:1/8 64:1/2
+  hits at y 27: -34:-1/40 0:0/8 21:0/2 61:1/8 64:1/2
+  hits at y 28: -34:-1/40 0:0/8 21:0/2 61:1/8 64:1/2
+  hits at y 29: -34:-1/40 0:0/8 21:0/2 61:1/8 64:1/2
+  hits at y 30: -34:-1/40 0:0/8 21:0/2 61:1/8 64:1/2
+  hits at y 31: -34:-1/40 0:0/8 21:0/2 61:1/8 64:1/2
+  hits at y 32: -34:-1/40 0:0/8 21:0/2 61:1/8 64:1/2
+  hits at y 33: -34:-1/40 0:0/8 21:0/2 61:1/8 64:1/2
+  hits at y 34: -34:-1/40 0:-1/1 13:0/2 61:1/2
+  hits at y 35: -34:-1/40 0:-1/1 13:0/2 61:1/2
+  hits at y 36: -34:-1/40 0:-1/1 13:0/2 61:1/2
+  hits at y 37: -34:-1/40 0:-1/1 13:0/2 61:1/2
+  hits at y 38: -34:-1/40 0:-1/1 2:0/4 72:1/4
+  hits at y 39: -34:-1/40 0:-1/1 2:0/4 72:1/4
+  hits at y 40: -34:-1/40 0:-1/1 2:0/4 72:1/4
+  hits at y 41: -34:-1/40 0:-1/1 2:0/4 72:1/4
+  hits at y 42: -34:-1/40 0:-1/1 2:0/4 72:1/4
+  hits at y 43: -34:-1/40 0:-1/1 2:0/4 72:1/4
+  hits at y 44: -34:-1/40 0:-1/1 2:0/4 72:1/4
+  hits at y 45: -34:-1/40 0:3/8 2:0/4 72:1/4
+  hits at y 46: -34:-1/40 0:3/8 2:0/4 72:1/4
+  hits at y 47: -34:-1/40 0:3/8 2:0/4 72:1/4
+  hits at y 48: -34:-1/40 0:3/8 2:0/4 72:1/4
+  hits at y 49: -34:-1/40 0:3/8 2:0/4 72:1/4
+  hits at y 50: -34:-1/40 0:3/8 2:0/4 72:1/4
+  hits at y 51: -34:-1/40 0:3/8 2:0/4 72:1/4
+  hits at y 52: -34:-1/40 0:3/8 2:0/4 72:1/4
+  hits at y 53: -34:-1/40 0:3/8 2:0/4 72:1/4
+  hits at y 54: -34:-1/40 0:3/8 2:0/4 72:1/4
+  hits at y 55: -34:-1/40 0:3/8 2:0/4 72:4/2
+  hits at y 56: -34:-1/40 0:3/8 2:0/4 72:4/2
+  hits at y 57: -34:-1/40 0:3/8 2:0/4 72:4/2
+  hits at y 58: -34:-1/40 0:3/8 2:0/4 72:4/2
+  hits at y 59: -34:-1/40 0:3/8 2:0/4 72:4/2
+  hits at y 60: -34:-1/40 0:3/8 2:0/4 72:4/2
+  hits at y 61: -34:-1/40 0:3/8 2:0/4 72:4/2
+  hits at y 62: -34:-1/40 0:3/8 2:0/4 72:4/2
+  hits at y 63: -34:-1/40 0:3/8 2:0/4 72:4/2
+  hits at y 64: -34:-1/40 0:3/8 2:0/4 72:4/2
+  hits at y 65: -34:-1/40 0:3/8 2:0/4 72:4/2
+  hits at y 66: -34:-1/40 0:3/8 2:0/4 72:4/2
+  hits at y 67: -34:-1/40 0:3/8 2:0/4 72:4/2
+  hits at y 68: -34:-1/40 0:3/8 2:0/4 72:4/2
+  hits at y 69: -34:-1/40 0:3/8 2:0/4 72:4/2
+  g: icon large 75 x 75 small 96 x 33 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds -30 0 72 70 icon 13 0 61 36 label 2 38 72 70 SB_VERT 0..443 line 37
+lv1125: Vicon L32 C1 P k g
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23 SB_VERT 0..411 line 21
+  L32: icon large 75 x 75 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 13 0 61 55 icon 13 0 61 36 label 19 38 56 55 SB_VERT 0..411 line 37
+  C1: icon large 75 x 75 small 96 x 33 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds -19 0 61 55 icon 13 0 61 36 label 19 38 56 55 SB_VERT 0..411 line 37
+  P: icon large 60 x 40 small 96 x 33 font 15 at 40,2 100,2 40,82 100,82 40,162 bounds 0 0 80 55 icon 32 0 80 36 label 38 38 75 55 SB_VERT 0..1176 line 20
+  k: label 38 38 75 55
+  ink at y 0:
+  ink at y 1:
+  ink at y 2: 40-71
+  ink at y 3: 40-71
+  ink at y 4: 10-38
+  ink at y 5: 10-38
+  ink at y 6: 10-38
+  ink at y 7: 10-38
+  ink at y 8: 10-13 35-38 40-73
+  ink at y 9: 10-13 35-38 40-73
+  ink at y 10: 10-13 35-38 40-73
+  ink at y 11: 10-13 35-38 40-73
+  ink at y 12: 10-13 35-38 40-73
+  ink at y 13: 10-13 35-38 40-73
+  ink at y 14: 10-13 35-38 40-73
+  ink at y 15: 10-13 35-38 40-73
+  ink at y 16: 10-13 35-38 40-73
+  ink at y 17: 10-13 35-38 40-73
+  ink at y 18: 10-13 35-38 40-73
+  ink at y 19: 10-13 35-38 40-73
+  ink at y 20: 10-13 35-38 40-73
+  ink at y 21: 10-13 35-38 40-73
+  ink at y 22: 10-13 35-38 40-73
+  ink at y 23: 10-13 35-38 40-73
+  ink at y 24: 10-13 35-38 40-73
+  ink at y 25: 10-13 35-38 40-73
+  ink at y 26: 10-13 35-38 40-73
+  ink at y 27: 10-13 35-38 40-73
+  ink at y 28: 10-13 35-38 40-73
+  ink at y 29: 10-38
+  ink at y 30: 10-38
+  ink at y 31: 10-38
+  ink at y 32: 10-38
+  ink at y 33: 40-71
+  ink at y 34:
+  ink at y 35:
+  ink at y 36:
+  ink at y 37:
+  ink at y 38:
+  ink at y 39:
+  ink at y 40:
+  ink at y 41: 40-42 68-71
+  ink at y 42: 40-45 67-72
+  ink at y 43: 40-45 67-68 71-72
+  ink at y 44: 40-46 48-62 67-68 71-72
+  ink at y 45: 40-45 47-49 51-59 61-63 67-68 71-72
+  ink at y 46: 40-45 47-55 57-59 61-63 67-68 71-72
+  ink at y 47: 40-45 47-49 53-55 57-59 61-63 67-68 71-72
+  ink at y 48: 40-45 47-49 53-55 57-59 61-63 67-72
+  ink at y 49: 40-42 44-46 48-55 57-59 61-63 68-71
+  ink at y 50:
+  ink at y 51:
+  ink at y 52:
+  ink at y 53:
+  ink at y 54:
+  k: icon large 60 x 40 small 96 x 33 font 15 at 40,2 100,2 40,82 100,82 40,162 bounds 0 0 80 55 icon 32 0 80 36 label 38 38 75 55 SB_VERT 0..1176 line 20
+  g: bounds 0 0 80 55 icon 32 0 80 36
+  hits at y 0: -4:-1/40 0:-1/1 32:0/2 80:-1/1
+  hits at y 1: -4:-1/40 0:-1/1 32:0/2 80:-1/1
+  hits at y 2: -4:-1/40 0:-1/1 8:0/8 40:0/2 80:1/8
+  hits at y 3: -4:-1/40 0:-1/1 8:0/8 40:0/2 80:1/8
+  hits at y 4: -4:-1/40 0:-1/1 8:0/8 40:0/2 80:1/8
+  hits at y 5: -4:-1/40 0:-1/1 8:0/8 40:0/2 80:1/8
+  hits at y 6: -4:-1/40 0:-1/1 8:0/8 40:0/2 80:1/8
+  hits at y 7: -4:-1/40 0:-1/1 8:0/8 40:0/2 80:1/8
+  hits at y 8: -4:-1/40 0:-1/1 8:0/8 40:0/2 80:1/8
+  hits at y 9: -4:-1/40 0:-1/1 8:0/8 40:0/2 80:1/8
+  hits at y 10: -4:-1/40 0:-1/1 8:0/8 40:0/2 80:1/8
+  hits at y 11: -4:-1/40 0:-1/1 8:0/8 40:0/2 80:1/8
+  hits at y 12: -4:-1/40 0:-1/1 8:0/8 40:0/2 80:1/8
+  hits at y 13: -4:-1/40 0:-1/1 8:0/8 40:0/2 80:1/8
+  hits at y 14: -4:-1/40 0:-1/1 8:0/8 40:0/2 80:1/8
+  hits at y 15: -4:-1/40 0:-1/1 8:0/8 40:0/2 80:1/8
+  hits at y 16: -4:-1/40 0:-1/1 8:0/8 40:0/2 80:1/8
+  hits at y 17: -4:-1/40 0:-1/1 8:0/8 40:0/2 80:1/8
+  hits at y 18: -4:-1/40 0:-1/1 8:0/8 40:0/2 80:1/8
+  hits at y 19: -4:-1/40 0:-1/1 8:0/8 40:0/2 80:1/8
+  hits at y 20: -4:-1/40 0:-1/1 8:0/8 40:0/2 80:1/8
+  hits at y 21: -4:-1/40 0:-1/1 8:0/8 40:0/2 80:1/8
+  hits at y 22: -4:-1/40 0:-1/1 8:0/8 40:0/2 80:1/8
+  hits at y 23: -4:-1/40 0:-1/1 8:0/8 40:0/2 80:1/8
+  hits at y 24: -4:-1/40 0:-1/1 8:0/8 40:0/2 80:1/8
+  hits at y 25: -4:-1/40 0:-1/1 8:0/8 40:0/2 80:1/8
+  hits at y 26: -4:-1/40 0:-1/1 8:0/8 40:0/2 80:1/8
+  hits at y 27: -4:-1/40 0:-1/1 8:0/8 40:0/2 80:1/8
+  hits at y 28: -4:-1/40 0:-1/1 8:0/8 40:0/2 80:1/8
+  hits at y 29: -4:-1/40 0:-1/1 8:0/8 40:0/2 80:1/8
+  hits at y 30: -4:-1/40 0:-1/1 8:0/8 40:0/2 80:1/8
+  hits at y 31: -4:-1/40 0:-1/1 8:0/8 40:0/2 80:1/8
+  hits at y 32: -4:-1/40 0:-1/1 8:0/8 40:0/2 80:1/8
+  hits at y 33: -4:-1/40 0:-1/1 8:0/8 40:0/2 80:1/8
+  hits at y 34: -4:-1/40 0:-1/1 32:0/2 80:-1/1
+  hits at y 35: -4:-1/40 0:-1/1 32:0/2 80:-1/1
+  hits at y 36: -4:-1/40 0:-1/1 32:0/2 80:-1/1
+  hits at y 37: -4:-1/40 0:-1/1 32:0/2 80:-1/1
+  hits at y 38: -4:-1/40 0:-1/1 38:0/4 75:-1/1
+  hits at y 39: -4:-1/40 0:-1/1 38:0/4 75:-1/1
+  hits at y 40: -4:-1/40 0:-1/1 38:0/4 75:-1/1
+  hits at y 41: -4:-1/40 0:-1/1 38:0/4 75:-1/1
+  hits at y 42: -4:-1/40 0:-1/1 38:0/4 75:-1/1
+  hits at y 43: -4:-1/40 0:-1/1 38:0/4 75:-1/1
+  hits at y 44: -4:-1/40 0:-1/1 38:0/4 75:-1/1
+  hits at y 45: -4:-1/40 0:-1/1 38:0/4 75:-1/1
+  hits at y 46: -4:-1/40 0:-1/1 38:0/4 75:-1/1
+  hits at y 47: -4:-1/40 0:-1/1 38:0/4 75:-1/1
+  hits at y 48: -4:-1/40 0:-1/1 38:0/4 75:-1/1
+  hits at y 49: -4:-1/40 0:-1/1 38:0/4 75:-1/1
+  hits at y 50: -4:-1/40 0:-1/1 38:0/4 75:-1/1
+  hits at y 51: -4:-1/40 0:-1/1 38:0/4 75:-1/1
+  hits at y 52: -4:-1/40 0:-1/1 38:0/4 75:-1/1
+  hits at y 53: -4:-1/40 0:-1/1 38:0/4 75:-1/1
+  hits at y 54: -4:-1/40 0:-1/1 38:0/4 75:-1/1
+  g: icon large 60 x 40 small 96 x 33 font 15 at 40,2 100,2 40,82 100,82 40,162 bounds 0 0 80 55 icon 32 0 80 36 label 38 38 75 55 SB_VERT 0..1176 line 20
+lv1125: Vicon L32 C1 I2 k
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23 SB_VERT 0..411 line 21
+  L32: icon large 75 x 75 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 13 0 61 55 icon 13 0 61 36 label 19 38 56 55 SB_VERT 0..411 line 37
+  C1: icon large 75 x 75 small 96 x 33 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds -19 0 61 55 icon 13 0 61 36 label 19 38 56 55 SB_VERT 0..411 line 37
+  I2: icon large 75 x 75 small 96 x 33 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds -19 0 61 55 icon 13 0 61 36 label 19 38 56 55 SB_VERT 0..411 line 37
+  k: label 19 38 56 55
+  ink at y 0:
+  ink at y 1:
+  ink at y 2: 21-52
+  ink at y 3: 21-52
+  ink at y 4: 0-19 21-62
+  ink at y 5: 0-19 21-62
+  ink at y 6: 0-19 21-62
+  ink at y 7: 0-19 21-62
+  ink at y 8: 16-19 21-52 59-62
+  ink at y 9: 16-19 21-52 59-62
+  ink at y 10: 16-19 21-52 59-62
+  ink at y 11: 16-19 21-52 59-62
+  ink at y 12: 10-10 16-19 21-52 59-62
+  ink at y 13: 9-10 16-19 21-52 59-62
+  ink at y 14: 8-10 16-19 21-52 59-62
+  ink at y 15: 7-10 16-19 21-52 59-62
+  ink at y 16: 0-0 6-10 16-19 21-52 59-62
+  ink at y 17: 0-1 5-9 16-19 21-52 59-62
+  ink at y 18: 0-2 4-8 16-19 21-52 59-62
+  ink at y 19: 0-7 16-19 21-52 59-62
+  ink at y 20: 0-6 16-19 21-52 59-62
+  ink at y 21: 1-5 16-19 21-52 59-62
+  ink at y 22: 2-4 16-19 21-52 59-62
+  ink at y 23: 3-3 16-19 21-52 59-62
+  ink at y 24: 16-19 21-52 59-62
+  ink at y 25: 16-19 21-52 59-62
+  ink at y 26: 16-19 21-52 59-62
+  ink at y 27: 16-19 21-52 59-62
+  ink at y 28: 16-19 21-52 59-62
+  ink at y 29: 0-19 21-62
+  ink at y 30: 0-19 21-62
+  ink at y 31: 0-19 21-62
+  ink at y 32: 0-19 21-62
+  ink at y 33: 21-52
+  ink at y 34:
+  ink at y 35:
+  ink at y 36:
+  ink at y 37:
+  ink at y 38:
+  ink at y 39:
+  ink at y 40:
+  ink at y 41: 21-23 49-52
+  ink at y 42: 21-26 48-53
+  ink at y 43: 21-26 48-49 52-53
+  ink at y 44: 21-27 29-43 48-49 52-53
+  ink at y 45: 21-26 28-30 32-40 42-44 48-49 52-53
+  ink at y 46: 21-26 28-36 38-40 42-44 48-49 52-53
+  ink at y 47: 0-18 21-26 28-30 34-36 38-40 42-44 48-49 52-53 56-61
+  ink at y 48: 0-18 21-26 28-30 34-36 38-40 42-44 48-53 56-61
+  ink at y 49: 0-18 21-23 25-27 29-36 38-40 42-44 49-52 56-61
+  ink at y 50: 0-18 56-61
+  ink at y 51: 16-18 59-61
+  ink at y 52: 16-18 59-61
+  ink at y 53: 16-18 59-61
+  ink at y 54: 16-18 59-61
+  k: icon large 75 x 75 small 96 x 33 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds -19 0 61 55 icon 13 0 61 36 label 19 38 56 55 SB_VERT 0..411 line 37
+  system at the end: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Segoe UI' -12
+done

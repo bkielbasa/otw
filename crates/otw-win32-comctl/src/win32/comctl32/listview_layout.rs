@@ -1443,6 +1443,24 @@ impl IconLayout {
         }
     }
 
+    /// Where item `index` goes when arranged into cell `at`: its
+    /// `point_in`, but version 5's large icons with a state image with
+    /// their bounds (`with_state`) in the middle of the cell, from its left
+    /// where they are wider (#1253; lv1066.c rounds lv1125 and lv1245,
+    /// runs 50810622124 and 50863640659: "Vicon L16 C1 Vsmall Vicon" at
+    /// 29,2 with bounds 3 0 56 39 in cells of 59; "Vicon L32 C1 T" 40,2,
+    /// bounds 0 0 80 55 in cells of 75; "Vicon L32 C1 P" 40,2 100,2 in
+    /// cells of 60).
+    fn arranged_point(&self, index: usize, at: crate::win32::gfx::Rect, text_width: i32) -> (i32, i32) {
+        let point = self.point_in(at);
+        if self.view != LVS_ICON || self.themed || self.large_state.is_none() || !self.stated.get(index).copied().unwrap_or(false) {
+            return point;
+        }
+        let bounds = self.item_at(index, point, text_width).bounds;
+        let left = at.left + (self.cell.0 - bounds.width()).max(0) / 2;
+        (point.0 + left - bounds.left, point.1)
+    }
+
     /// Item `index`'s point in the items' coordinates (before the view
     /// is scrolled): its place, else its cell's by its index.
     pub(super) fn point(&self, index: usize) -> (i32, i32) {
@@ -1596,7 +1614,13 @@ impl IconLayout {
     /// the image, their bottoms level, whatever the item's index: "Vicon
     /// L32 X16 I1" 5..21 across and 18..34 down of an image at 21,2 of 32,
     /// "Vicon C1" 5..21 and -14..2 with no images (the image's point 21,2),
-    /// "Vicon L32 X48" -27..21 and -14..34.
+    /// "Vicon L32 X48" -27..21 and -14..34. While the item has a state
+    /// image its bounds reach as far left of the icon's or the label's
+    /// left as the state images are wide, their top where it was (#1253;
+    /// lv1245, run 50863640659, `testdata/lv1245-windows.txt`: "Vicon L32
+    /// C1" -19 0 61 55 of an icon 13 0 61 36, "Vicon L32 X48 I1" -35,
+    /// "Vicon C1" -13 of a label 3 6 40 23, "Vicon L32 C1 n" -30 of a
+    /// label 2 38 72 70; "I0" and "C0" 13).
     ///
     /// Version 6's large icons with a state list (#1245; `lv1066.c`
     /// round lv1245, run 50863640659, Server 2025 and 2022 the same but
@@ -1627,7 +1651,11 @@ impl IconLayout {
         if let (LVS_ICON, Some((width, height))) = (self.view, self.large_state) {
             let iw = self.image.map_or(0, |i| i.0);
             let (left, bottom) = (rects.icon.left + (rects.icon.width() - iw) / 2, rects.icon.bottom - 2);
-            return ItemRects { state: Some(Rect::new(left - width, bottom - height, left, bottom)), ..rects };
+            // (#1253: the bounds reach the state images' width further
+            // left, from the icon's or the label's left, while the item
+            // has a state image; their top and the rest stay.)
+            let bounds = if self.stated.get(index).copied().unwrap_or(false) { Rect::new(rects.bounds.left - width, rects.bounds.top, rects.bounds.right, rects.bounds.bottom) } else { rects.bounds };
+            return ItemRects { bounds, state: Some(Rect::new(left - width, bottom - height, left, bottom)), ..rects };
         }
         let Some((width, _)) = self.state else { return rects };
         match self.view {
@@ -1657,9 +1685,13 @@ impl IconLayout {
         if index == 0 {
             return None;
         }
-        // (Large icons: where it is hit, #1237 and #1245.)
+        // (Large icons: where it is hit, #1237 and #1245; version 5's
+        // with no large images from the image's top, where it is hit
+        // above it, #1253: lv1245 "Vicon S16 X16 I1" ink at 5..21 from 2
+        // down to the label, hit from -14 to 2.)
         if let (LVS_ICON, Some(at)) = (self.view, rects.state) {
-            return Some((at.left, at.top, index - 1));
+            let top = if self.themed || self.image.is_some() { at.top } else { rects.icon.top + 2 };
+            return Some((at.left, top, index - 1));
         }
         let (at, (_, height)) = (rects.state?, self.state?);
         let x = at.left + if matches!(self.v6, Some((true, _))) { 4 } else { 0 };
@@ -1826,6 +1858,21 @@ impl IconLayout {
     pub(super) fn check_box_left(&self, x: i32) -> Option<i32> {
         self.check_boxes.then_some(x + if self.themed { 0 } else { 2 })
     }
+
+    /// Where the check box of a state image drawn at `x`, `y` goes: 13
+    /// square at `check_box_left`, in the middle of the icon rectangle's
+    /// height; version 5's large icons' 2 into the image and as big as it
+    /// less 3 (#1253; lv1245, run 50863640659: "Vicon L32 C1" ink at
+    /// -9..20 and 4..33 of check boxes of 32 drawn at -11,2, "Vicon L16
+    /// C1" 7..20 and 4..17 of 16 at 5,2).
+    pub(super) fn check_box_at(&self, rects: &ItemRects, x: i32, y: i32) -> Option<crate::win32::gfx::Rect> {
+        use crate::win32::gfx::Rect;
+        let left = self.check_box_left(x)?;
+        if let (LVS_ICON, false, Some((width, height))) = (self.view, self.themed, self.large_state) {
+            return Some(Rect::new(left, y + 2, x + width - 1, y + height - 1));
+        }
+        Some(Rect::sized(left, rects.icon.top + (rects.icon.height() - 13).max(0) / 2, 13, 13))
+    }
 }
 
 /// The list's client area as it would be without its scroll bars, under
@@ -1955,6 +2002,10 @@ pub(super) fn place_icons(ctx: &ApiContext, hwnd: u32) {
         return;
     }
     if list_style(ctx, hwnd) & LVS_AUTOARRANGE != 0 {
+        let held = with_list(ctx, hwnd, |list| list.arrangement_held && list.items.kept.iter().all(|item| item.place.is_some()));
+        if held && view == LVS_ICON {
+            return;
+        }
         return arrange_icons(ctx, hwnd);
     }
     if with_list(ctx, hwnd, |list| list.items.kept.iter().all(|item| item.place.is_some())) {
@@ -2013,6 +2064,39 @@ pub(super) fn place_icons(ctx: &ApiContext, hwnd: u32) {
             }
         }
     });
+}
+
+/// Version 5's large icons under LVS_AUTOARRANGE stay where they are
+/// when images, a state list or check boxes are given, though the
+/// spacing they set is another, until something arranges them again: a
+/// spacing set, WM_SETTINGCHANGE, another view or style, a size, items
+/// added, deleted, moved or sorted or LVM_ARRANGE, from where they were
+/// held (not a click: lv1237 "Vicon L32 C1 Bs Bi Bl" stays) (#1253;
+/// Windows Server 2025 and 2022, `scripts/windows-oracle/lv1066.c`
+/// rounds lv1125 and lv1245, runs 50810622124 and 50863640659: "Vicon
+/// L32" stays at 21,2 64,2 107,2 21,45 64,45, the cells of 43, with a
+/// spacing of 75, and after C1, X16, I1 and a longer label; "Vicon L32
+/// T" and "P" arrange them, "Vicon L32 C1 T" at 40,2 40,152 ...).
+/// Version 6 arranges them at once. Called before message `msg` is
+/// handled (`after` false), where it holds them, and after, where it lets
+/// them go: the message handled with the items where they were held
+/// ("Vicon L32 P": the items in the order of their cells of 43, 14,2
+/// 74,2 14,42).
+pub(super) fn hold_arrangement(ctx: &ApiContext, hwnd: u32, msg: u32, after: bool) {
+    match msg {
+        0x1003 | 0x1036 if !after => {
+            let v5 = !ctx.shared.borrow().uxtheme.themed;
+            let placed = with_list(ctx, hwnd, |list| !list.arrangement_held && !list.items.is_virtual() && list.items.len() > 0);
+            if v5 && placed && view_of(ctx, hwnd) == LVS_ICON && list_style(ctx, hwnd) & LVS_AUTOARRANGE != 0 {
+                settle_icons(ctx, hwnd);
+                with_list(ctx, hwnd, |list| list.arrangement_held = true);
+            }
+        }
+        0x0005 | 0x001A | 0x007D | 0x1007 | 0x1008 | 0x1009 | 0x100F | 0x1016 | 0x1030 | 0x1031 | 0x1035 | 0x104D | 0x106B | 0x108E if after => {
+            with_list(ctx, hwnd, |list| list.arrangement_held = false);
+        }
+        _ => {}
+    }
 }
 
 /// The items added take their places now, in the room the view has
@@ -2079,7 +2163,7 @@ pub(super) fn arrange_icons(ctx: &ApiContext, hwnd: u32) {
         while overlap && before.is_some_and(|shown| !cell(slot).intersect(&shown).is_empty()) {
             slot += 1;
         }
-        let point = layout.point_in(cell(slot));
+        let point = layout.arranged_point(index, cell(slot), widths.get(index).copied().unwrap_or(0));
         before = Some(layout.place_bounds(index, point, widths.get(index).copied().unwrap_or(0)).offset(dx, dy));
         points.push((index, point));
         slot += 1;

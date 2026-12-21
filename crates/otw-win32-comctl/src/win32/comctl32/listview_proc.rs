@@ -9,7 +9,14 @@ use super::*;
 
 /// The SysListView32 window procedure (report view).
 pub fn listview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
+    let listed = |ctx: &ApiContext| user::is_window(ctx, hwnd) && ctx.shared.borrow().gui.ext.find::<Controls>().is_some_and(|c| c.list_views.contains_key(&hwnd));
+    if listed(ctx) {
+        hold_arrangement(ctx, hwnd, msg, false);
+    }
     let result = listview_proc_inner(ctx, memory, hwnd, msg, wparam, lparam);
+    if listed(ctx) {
+        hold_arrangement(ctx, hwnd, msg, true);
+    }
     // What may change the rows, the columns, the room or the place
     // scrolled to: the scroll bars follow at once (#881), as a tree
     // view's do (#759). Not WM_DESTROY and after, nor the paint.

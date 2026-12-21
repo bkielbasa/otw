@@ -253,8 +253,8 @@ fn paint_icons(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, view: 
                 let mut shared = ctx.shared.borrow_mut();
                 user::with_painter(&mut shared, hwnd, true, |p| {
                     if let Some((x, y, index)) = state_at {
-                        match (layout.check_box_left(x), &state_image) {
-                            (Some(left), _) => paint_checkbox(p, Rect::sized(left, rects.icon.top + (rects.icon.height() - 13).max(0) / 2, 13, 13), index == 1),
+                        match (layout.check_box_at(rects, x, y), &state_image) {
+                            (Some(r#box), _) => paint_checkbox(p, r#box, index == 1),
                             (None, Some(image)) => paint_image(p, x, y, image),
                             _ => {}
                         }
