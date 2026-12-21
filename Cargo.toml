@@ -23,8 +23,8 @@ required-features = ["emulator"]
 # (`otw-vm`) on top, and the libraries under crates/ it builds on. Cargo
 # builds and tests all of them from here (default-members), into the one
 # target/ at the root. baremetal/ and apps/ are workspaces of their own.
-members = ["crates/otw-platform", "crates/otw-kernel", "crates/otw-fs", "crates/otw-shader", "crates/otw-win32-core", "crates/otw-win32-d3dcompiler", "crates/otw-win32-dwrite", "crates/otw-win32-gdiplus", "crates/otw-win32-gfx3d", "crates/otw-win32-audio", "crates/otw-win32-net", "crates/otw-win32-crypto", "crates/otw-win32-msi", "crates/otw-win32-comctl", "crates/otw-win32-com", "crates/otw-win32-shell", "crates/installed-programs"]
-default-members = [".", "crates/otw-platform", "crates/otw-kernel", "crates/otw-fs", "crates/otw-shader", "crates/otw-win32-core", "crates/otw-win32-d3dcompiler", "crates/otw-win32-dwrite", "crates/otw-win32-gdiplus", "crates/otw-win32-gfx3d", "crates/otw-win32-audio", "crates/otw-win32-net", "crates/otw-win32-crypto", "crates/otw-win32-msi", "crates/otw-win32-comctl", "crates/otw-win32-com", "crates/otw-win32-shell", "crates/installed-programs"]
+members = ["crates/otw-platform", "crates/otw-kernel", "crates/otw-fs", "crates/otw-shader", "crates/otw-win32-core", "crates/otw-win32-d3dcompiler", "crates/otw-win32-dwrite", "crates/otw-win32-gdiplus", "crates/otw-win32-gfx3d", "crates/otw-win32-audio", "crates/otw-win32-net", "crates/otw-win32-crypto", "crates/otw-win32-msi", "crates/otw-win32-comctl", "crates/otw-win32-com", "crates/otw-win32-shell", "crates/installed-programs", "crates/otw-x86emu"]
+default-members = [".", "crates/otw-platform", "crates/otw-kernel", "crates/otw-fs", "crates/otw-shader", "crates/otw-win32-core", "crates/otw-win32-d3dcompiler", "crates/otw-win32-dwrite", "crates/otw-win32-gdiplus", "crates/otw-win32-gfx3d", "crates/otw-win32-audio", "crates/otw-win32-net", "crates/otw-win32-crypto", "crates/otw-win32-msi", "crates/otw-win32-comctl", "crates/otw-win32-com", "crates/otw-win32-shell", "crates/installed-programs", "crates/otw-x86emu"]
 exclude = ["baremetal", "apps", "vendor"]
 
 [dependencies]

@@ -1,0 +1,260 @@
+//! The CPU's state: registers, EFLAGS, segments, the mode; what stops it.
+
+use crate::ext::Extended;
+use crate::memory::Fault;
+
+/// EFLAGS bits.
+pub mod flags {
+    pub const CF: u32 = 1 << 0;
+    /// Bit 1 reads as 1 always.
+    pub const RESERVED1: u32 = 1 << 1;
+    pub const PF: u32 = 1 << 2;
+    pub const AF: u32 = 1 << 4;
+    pub const ZF: u32 = 1 << 6;
+    pub const SF: u32 = 1 << 7;
+    pub const TF: u32 = 1 << 8;
+    pub const IF: u32 = 1 << 9;
+    pub const DF: u32 = 1 << 10;
+    pub const OF: u32 = 1 << 11;
+    pub const IOPL: u32 = 3 << 12;
+    pub const NT: u32 = 1 << 14;
+    pub const RF: u32 = 1 << 16;
+    pub const VM: u32 = 1 << 17;
+    pub const AC: u32 = 1 << 18;
+    pub const VIF: u32 = 1 << 19;
+    pub const VIP: u32 = 1 << 20;
+    pub const ID: u32 = 1 << 21;
+    /// The six arithmetic flags.
+    pub const ARITH: u32 = CF | PF | AF | ZF | SF | OF;
+    /// What `popf` may change in user mode (CPL 3, IOPL 0): not IF, IOPL,
+    /// VM, RF, VIF, VIP.
+    pub const USER_POPF: u32 = ARITH | TF | DF | NT | AC | ID;
+}
+
+/// General register numbers, as ModRM encodes them.
+pub mod reg {
+    pub const EAX: usize = 0;
+    pub const ECX: usize = 1;
+    pub const EDX: usize = 2;
+    pub const EBX: usize = 3;
+    pub const ESP: usize = 4;
+    pub const EBP: usize = 5;
+    pub const ESI: usize = 6;
+    pub const EDI: usize = 7;
+}
+
+/// An operand size.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Size {
+    B = 1,
+    W = 2,
+    D = 4,
+    /// 64-bit operands (long mode, #1322).
+    Q = 8,
+}
+
+impl Size {
+    #[inline(always)]
+    pub fn bytes(self) -> usize {
+        self as usize
+    }
+    #[inline(always)]
+    pub fn bits(self) -> u32 {
+        (self as u32) * 8
+    }
+    #[inline(always)]
+    pub fn mask(self) -> u64 {
+        match self {
+            Size::B => 0xFF,
+            Size::W => 0xFFFF,
+            Size::D => 0xFFFF_FFFF,
+            Size::Q => u64::MAX,
+        }
+    }
+    #[inline(always)]
+    pub fn sign(self) -> u64 {
+        1u64 << (self.bits() - 1)
+    }
+    /// `value` (of this size) sign-extended to 64 bits.
+    #[inline(always)]
+    pub fn sext(self, value: u64) -> u64 {
+        let shift = 64 - self.bits();
+        (((value << shift) as i64) >> shift) as u64
+    }
+}
+
+/// The CPU's mode.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    /// 32-bit protected mode, flat segments but FS and GS (a WOW64 or
+    /// Windows 9x/NT x86 program).
+    Protected32,
+    /// 64-bit mode (#1322): not interpreted yet.
+    Long64,
+}
+
+/// Segment registers, in the order the `sreg` field of ModRM numbers them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Seg {
+    Es = 0,
+    Cs = 1,
+    Ss = 2,
+    Ds = 3,
+    Fs = 4,
+    Gs = 5,
+}
+
+/// Why [`Cpu::run`] or [`Cpu::step`] stopped.
+///
+/// Faults leave the CPU as at the start of the instruction (EIP at it);
+/// traps (`Interrupt`, `Breakpoint`, `Sysenter`) leave EIP after it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Exit {
+    /// `int n` (`CD n`), `into` with OF set (4), `int1` (`F1`, 1). EIP
+    /// after the instruction. OTW's import thunks are `int 0x80`, its
+    /// callback return `int 0x81` (see the crate's documentation).
+    Interrupt(u8),
+    /// `int3` (`CC`); EIP after it (Windows reports EIP - 1).
+    Breakpoint,
+    /// `sysenter`; EIP after it.
+    Sysenter,
+    /// `hlt`: privileged in user mode (Windows: a privileged-instruction
+    /// exception); EIP at it.
+    Halt,
+    /// `#UD`: an opcode no CPU of the kind reported runs (`ud2`, `lock`
+    /// where it is not allowed, a register where memory must be, ...).
+    InvalidOpcode,
+    /// `#DE`: division by zero, or a quotient too big.
+    DivideError,
+    /// `#BR`: `bound` out of range.
+    BoundRange,
+    /// `#GP`: a privileged instruction (`cli`, `in`, `mov cr0`, ...) or an
+    /// instruction longer than 15 bytes.
+    GeneralProtection,
+    /// `#PF`: an access the memory refused.
+    PageFault(Fault),
+    /// An instruction a CPU runs that the interpreter does not have yet
+    /// (x87, SSE, far transfers, ...); EIP at it.
+    Unsupported,
+    /// [`Cpu::run`]'s instruction budget is spent; EIP at the next one.
+    Limit,
+}
+
+/// What the embedder answers for instructions that ask about the machine.
+#[derive(Clone, Copy)]
+pub struct Config {
+    /// `cpuid`: (EAX, ECX) in, (EAX, EBX, ECX, EDX) out.
+    pub cpuid: fn(u32, u32) -> [u32; 4],
+    /// `rdtsc`: the time stamp counter; given the instructions retired.
+    pub rdtsc: fn(u64) -> u64,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Config { cpuid: default_cpuid, rdtsc: |retired| retired }
+    }
+}
+
+/// CPUID as the interpreter can back it: a family 6 "GenuineIntel" CPU
+/// with the TSC, CMPXCHG8B and CMOV, and nothing it does not run (no FPU,
+/// MMX or SSE until #1321).
+pub fn default_cpuid(leaf: u32, _subleaf: u32) -> [u32; 4] {
+    const TSC: u32 = 1 << 4;
+    const CX8: u32 = 1 << 8;
+    const CMOV: u32 = 1 << 15;
+    match leaf {
+        // "GenuineIntel": EBX, EDX, ECX.
+        0 => [1, 0x756E_6547, 0x6C65_746E, 0x4965_6E69],
+        // Family 6, model 15, stepping 1.
+        1 => [0x0000_06F1, 0, 0, TSC | CX8 | CMOV],
+        _ => [0; 4],
+    }
+}
+
+/// One x86 CPU (a guest thread's).
+#[derive(Clone)]
+pub struct Cpu {
+    /// General registers: EAX..EDI as [`reg`] numbers them (R8-R15 for
+    /// 64-bit mode). In 32-bit mode the upper halves stay zero.
+    pub gpr: [u64; 16],
+    /// EIP (RIP).
+    pub rip: u64,
+    /// EFLAGS; bit 1 is always set.
+    pub eflags: u32,
+    /// Selectors, by [`Seg`].
+    pub selector: [u16; 6],
+    /// Segment bases, by [`Seg`]: zero but FS's and GS's in 32-bit mode.
+    /// Loading a selector does not change them; the embedder sets them.
+    pub base: [u64; 6],
+    pub mode: Mode,
+    pub config: Config,
+    /// Instructions run (a `rep` instruction counts once per step).
+    pub retired: u64,
+    /// x87, MMX and SSE state (#1321).
+    pub ext: Extended,
+}
+
+impl Default for Cpu {
+    fn default() -> Self {
+        Cpu {
+            gpr: [0; 16],
+            rip: 0,
+            eflags: flags::RESERVED1 | flags::IF,
+            selector: [0; 6],
+            base: [0; 6],
+            mode: Mode::Protected32,
+            config: Config::default(),
+            retired: 0,
+            ext: Extended::default(),
+        }
+    }
+}
+
+impl Cpu {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// A 32-bit register.
+    #[inline(always)]
+    pub fn r32(&self, index: usize) -> u32 {
+        self.gpr[index] as u32
+    }
+
+    #[inline(always)]
+    pub fn set_r32(&mut self, index: usize, value: u32) {
+        self.gpr[index] = value as u64;
+    }
+
+    /// EIP.
+    #[inline(always)]
+    pub fn eip(&self) -> u32 {
+        self.rip as u32
+    }
+
+    /// Whether `cond` (the low nibble of `jcc`/`setcc`/`cmovcc`) holds.
+    #[inline(always)]
+    pub fn condition(&self, cond: u8) -> bool {
+        use flags::*;
+        let f = self.eflags;
+        let result = match cond >> 1 {
+            0 => f & OF != 0,
+            1 => f & CF != 0,
+            2 => f & ZF != 0,
+            3 => f & (CF | ZF) != 0,
+            4 => f & SF != 0,
+            5 => f & PF != 0,
+            6 => (f & SF != 0) != (f & OF != 0),
+            _ => f & ZF != 0 || ((f & SF != 0) != (f & OF != 0)),
+        };
+        result != (cond & 1 != 0)
+    }
+}
+
+/// The fault of a failed access, as an exit.
+impl From<Fault> for Exit {
+    #[inline(always)]
+    fn from(fault: Fault) -> Self {
+        Exit::PageFault(fault)
+    }
+}

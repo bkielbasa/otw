@@ -1,0 +1,78 @@
+//! An x86 interpreter for OTW's aarch64 kernel (#1314, part 1: #1320).
+//!
+//! It decodes and runs 32-bit protected-mode user code: the prefixes,
+//! ModRM/SIB with 16- and 32-bit addressing, the integer instruction set,
+//! EFLAGS exactly, the FS and GS bases. Memory is the embedder's
+//! ([`Memory`]): every access can fault, and the fault comes back with
+//! its address and kind. [`Cpu::run`] goes until something the embedder
+//! has to handle ([`Exit`]).
+//!
+//! The crate is `no_std`, has no dependencies and allocates nothing: the
+//! bare-metal kernels and the host tests use the same code.
+//!
+//! # Where x86 code enters OTW
+//!
+//! On the x86_64 kernel an x86 program calls OTW's Win32 implementation
+//! through its imports: each IAT slot points at a thunk at
+//! `THUNK_BASE + 4 * index` (`otw_kernel::iat`, `0x7000_0000`), whose code
+//! is `int 0x80; ret; nop` (`CD 80 C3 90`, baremetal
+//! `arch/x86_64/process.rs`). The kernel finds the import from the
+//! address of the `int 0x80` (EIP after it, less 2) and the arguments on
+//! the guest stack above the return address; the thunk's `ret` returns
+//! to the caller (stdcall callees pop their arguments in the kernel by
+//! moving ESP). A callback into the program returns to `int 0x81` at
+//! `CALLBACK_RETURN` (the sentinel page). Some imports are bound to
+//! small x86 functions placed after the thunks, which run as ordinary
+//! guest code and may jump to their thunk for a slow path.
+//!
+//! Here those are [`Exit::Interrupt`]`(0x80)` and `(0x81)` with EIP after
+//! the instruction, as the CPU leaves it: the same thunks work unchanged
+//! under the interpreter. `int 0x2e` and `sysenter` (genuine NTDLL
+//! stubs) are [`Exit::Interrupt`]`(0x2e)` and [`Exit::Sysenter`].
+//!
+//! # Exits and precise state
+//!
+//! A fault (page fault, invalid opcode, divide error, general protection,
+//! `hlt`, an instruction not implemented yet) leaves the CPU as it was at
+//! the start of the instruction, EIP at its first byte, so the embedder
+//! can raise the Windows exception with that context and resume. A trap
+//! (`int n`, `int3`, `into`, `int1`, `sysenter`) leaves EIP after it.
+//! A `rep` string instruction that faults midway leaves the iterations
+//! done committed (ECX, ESI, EDI moved) and EIP at the instruction, as
+//! the CPU does.
+//!
+//! # Self-modifying code
+//!
+//! There is no decode cache: every instruction is fetched through
+//! [`Memory::fetch`] when it runs, so code a program writes runs as
+//! written. A cache, when one comes, must be invalidated by the
+//! embedder's writes.
+//!
+//! # What comes later
+//!
+//! 64-bit mode (#1322): the registers are 64 bits wide, [`Size::Q`] and
+//! [`Mode::Long64`] exist, the decoder keeps a place for REX; the
+//! interpreter answers [`Exit::Unsupported`] in that mode for now. x87,
+//! MMX and SSE (#1321): their opcodes reach [`ext`], which answers
+//! [`Exit::Unsupported`]; their state goes in [`ext::Extended`].
+
+#![no_std]
+#![forbid(unsafe_code)]
+
+#[cfg(test)]
+extern crate std;
+
+mod alu;
+mod decode;
+pub mod ext;
+mod memory;
+mod ops;
+mod ops0f;
+mod state;
+mod string;
+
+pub use memory::{Access, Fault, Memory};
+pub use state::{flags, reg, Config, Cpu, Exit, Mode, Seg, Size};
+
+#[cfg(test)]
+mod tests;

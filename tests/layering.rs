@@ -115,6 +115,8 @@ const BELOW_THE_CORE: &[(&str, &[&str])] = &[
     ("otw-kernel", &["otw-platform"]),
     ("otw-fs", &["otw-platform", "otw-kernel"]),
     ("otw-shader", &["otw-platform"]),
+    // The x86 interpreter for the aarch64 kernel (#1314): nothing of OTW.
+    ("otw-x86emu", &[]),
     ("otw-win32-core", &["otw-platform", "otw-kernel", "otw-fs", "otw-shader"]),
 ];
 

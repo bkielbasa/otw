@@ -1,0 +1,28 @@
+[package]
+name = "otw-x86emu"
+version = "0.1.0"
+edition = "2021"
+description = "OTW: an x86 interpreter (32-bit user mode: decoder, integer instructions, EFLAGS, FS/GS bases), so that the aarch64 kernel can run x86 Windows programs"
+license = "GPL-2.0-only"
+publish = false
+
+# None of its doc comments is a test: rustdoc, run for each crate,
+# cost the test run seconds for nothing (#937).
+[lib]
+doctest = false
+
+# No dependencies: the crate is no_std and allocates nothing, so the
+# bare-metal kernels can use it as it is. (Same Unicorn features as the
+# other crates: one build of its C library for the workspace.)
+[dependencies]
+# The oracle of the differential tests (`tests::diff`): every instruction
+# form run on Unicorn (QEMU's TCG) from the same states. Tests only.
+unicorn-engine = { version = "2.1.5", default-features = false, features = ["arch_x86", "arch_aarch64"], optional = true }
+
+[features]
+default = ["std", "emulator"]
+# Nothing of std is used; the feature is here so that the crate is built
+# like the others (`--no-default-features` for bare metal).
+std = []
+# The differential tests against Unicorn, as in the other crates.
+emulator = ["std", "dep:unicorn-engine"]
