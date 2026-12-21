@@ -21,6 +21,15 @@
  * again, the handle GetStdHandle(-11) answered before (`old -11`) too,
  * then CloseHandle(-11) once more, CloseHandle(-10) and (-12).
  *
+ * #1244 added, in the two console cases before CloseHandle(-11): the
+ * values GetStdHandle answers, the console calls (SetConsoleMode,
+ * GetNumberOfConsoleInputEvents, PeekConsoleInput, WriteConsoleInput,
+ * ReadConsole; GetConsoleScreenBufferInfo, WriteConsole,
+ * SetConsoleTextAttribute) on each value and on its handle, and an
+ * inheritable copy of the output's; and a case of its own, `closereal`
+ * (CREATE_NEW_CONSOLE), that closes the handle GetStdHandle(-11) answered
+ * in place of the value.
+ *
  * cl /nologo /W3 std1231.c */
 #define _CRT_SECURE_NO_WARNINGS
 #include <windows.h>
@@ -101,6 +110,103 @@ static void all_three(const char *when, HANDLE out_before) {
     describe(name, (HANDLE)(LONG_PTR)-12, STD_ERROR_HANDLE, NULL);
 }
 
+/* The console calls on an input handle (#1244): raw mode, the number of
+ * events, a peek, one record written and one character read (input is
+ * there already: `console_lines` wrote it through the real handle). */
+static void input_calls(const char *name, HANDLE h) {
+    DWORD n;
+    INPUT_RECORD record;
+    char c;
+    fprintf(report, "%s:", name);
+    SetLastError(0);
+    err_or("set mode", SetConsoleMode(h, 0));
+    SetLastError(0);
+    err_or("events", GetNumberOfConsoleInputEvents(h, &n));
+    SetLastError(0);
+    err_or("peek", PeekConsoleInputA(h, &record, 1, &n));
+    memset(&record, 0, sizeof record);
+    record.EventType = KEY_EVENT;
+    record.Event.KeyEvent.bKeyDown = TRUE;
+    record.Event.KeyEvent.wRepeatCount = 1;
+    record.Event.KeyEvent.uChar.AsciiChar = 'c';
+    SetLastError(0);
+    err_or("write input", WriteConsoleInputA(h, &record, 1, &n));
+    SetLastError(0);
+    err_or("read", ReadConsoleA(h, &c, 1, &n, NULL));
+    fprintf(report, "\n");
+    fflush(report);
+}
+
+/* The console calls on a screen buffer handle (#1244). */
+static void screen_calls(const char *name, HANDLE h, DWORD mode, WORD attributes) {
+    CONSOLE_SCREEN_BUFFER_INFO info;
+    DWORD n;
+    fprintf(report, "%s:", name);
+    SetLastError(0);
+    err_or("screen info", GetConsoleScreenBufferInfo(h, &info));
+    SetLastError(0);
+    err_or("set mode", SetConsoleMode(h, mode));
+    SetLastError(0);
+    err_or("write console", WriteConsoleA(h, "y", 1, &n, NULL));
+    SetLastError(0);
+    err_or("attribute", SetConsoleTextAttribute(h, attributes));
+    fprintf(report, "\n");
+    fflush(report);
+}
+
+static int low_bits(HANDLE h) {
+    return (int)((ULONG_PTR)h & 3);
+}
+
+/* What a console's standard handles are (#1244): their values (the
+ * low two bits, as the values change from run to run), the console calls
+ * on the values and on the handles, and an inheritable copy. */
+static void console_lines(void) {
+    HANDLE in = GetStdHandle(STD_INPUT_HANDLE), out = GetStdHandle(STD_OUTPUT_HANDLE), err = GetStdHandle(STD_ERROR_HANDLE), copy = NULL;
+    DWORD in_mode = 0, out_mode = 0, n, flags = 0;
+    CONSOLE_SCREEN_BUFFER_INFO info;
+    INPUT_RECORD records[2];
+    int i;
+    fprintf(report, "handles: -10 %#llx, -11 %#llx, -12 %#llx\n", (unsigned long long)(ULONG_PTR)in, (unsigned long long)(ULONG_PTR)out, (unsigned long long)(ULONG_PTR)err);
+    fprintf(report, "handle bits: %d %d %d, distinct %s\n", low_bits(in), low_bits(out), low_bits(err), in != out && out != err && in != err ? "yes" : "no");
+    GetConsoleMode(in, &in_mode);
+    GetConsoleMode(out, &out_mode);
+    memset(&info, 0, sizeof info);
+    GetConsoleScreenBufferInfo(out, &info);
+    SetConsoleMode(in, 0);
+    memset(records, 0, sizeof records);
+    for (i = 0; i < 2; i++) {
+        records[i].EventType = KEY_EVENT;
+        records[i].Event.KeyEvent.bKeyDown = TRUE;
+        records[i].Event.KeyEvent.wRepeatCount = 1;
+        records[i].Event.KeyEvent.uChar.AsciiChar = (char)('a' + i);
+    }
+    SetLastError(0);
+    fprintf(report, "input written: %s\n", WriteConsoleInputA(in, records, 2, &n) ? "ok" : "err");
+    input_calls("console -10", (HANDLE)(LONG_PTR)-10);
+    input_calls("console real -10", in);
+    screen_calls("console -11", (HANDLE)(LONG_PTR)-11, out_mode, info.wAttributes);
+    screen_calls("console real -11", out, out_mode, info.wAttributes);
+    screen_calls("console -12", (HANDLE)(LONG_PTR)-12, out_mode, info.wAttributes);
+    screen_calls("console real -12", err, out_mode, info.wAttributes);
+    SetConsoleMode(in, in_mode);
+    fprintf(report, "inheritable copy of real -11:");
+    SetLastError(0);
+    if (DuplicateHandle(GetCurrentProcess(), out, GetCurrentProcess(), &copy, 0, TRUE, DUPLICATE_SAME_ACCESS)) {
+        fprintf(report, " ok, bits %d, %s", low_bits(copy), copy == out ? "the same" : "another");
+        if (GetHandleInformation(copy, &flags))
+            fprintf(report, ", information %lu", flags);
+        else
+            fprintf(report, ", information err %lu", GetLastError());
+        err_or("console mode", GetConsoleMode(copy, &n));
+        CloseHandle(copy);
+    } else {
+        fprintf(report, " err %lu", GetLastError());
+    }
+    fprintf(report, "\n");
+    fflush(report);
+}
+
 static int child(const char *mode, const char *path) {
     HANDLE out;
     report = fopen(path, "w");
@@ -108,9 +214,22 @@ static int child(const char *mode, const char *path) {
         return 1;
     if (strcmp(mode, "allocconsole") == 0)
         fprintf(report, "AllocConsole %s\n", AllocConsole() ? "ok" : "failed");
+    if (strcmp(mode, "closereal") == 0) {
+        /* CloseHandle of the handle GetStdHandle answered, not of the
+         * value (#1244). */
+        out = GetStdHandle(STD_OUTPUT_HANDLE);
+        close_line("close real -11", out);
+        all_three("after closing real -11", out);
+        describe("old -11", out, 0, NULL);
+        close_line("close -11", (HANDLE)(LONG_PTR)-11);
+        fclose(report);
+        return 0;
+    }
     all_three("before", NULL);
     out = GetStdHandle(STD_OUTPUT_HANDLE);
     describe("real -11 before", out, 0, NULL);
+    if (strcmp(mode, "console") == 0 || strcmp(mode, "allocconsole") == 0)
+        console_lines();
     close_line("close -11", (HANDLE)(LONG_PTR)-11);
     all_three("after closing -11", out);
     describe("old -11", out, 0, NULL);
@@ -180,7 +299,7 @@ static void run(const char *mode) {
     si.cb = sizeof si;
     fprintf(main_report, "== %s ==\n", mode);
     fflush(main_report);
-    if (strcmp(mode, "console") == 0) {
+    if (strcmp(mode, "console") == 0 || strcmp(mode, "closereal") == 0) {
         flags = CREATE_NEW_CONSOLE;
     } else if (strcmp(mode, "allocconsole") == 0) {
         flags = DETACHED_PROCESS;
@@ -255,6 +374,7 @@ int main(int argc, char **argv) {
     run("allocconsole");
     run("pipes");
     run("files");
+    run("closereal");
     fclose(main_report);
     return 0;
 }

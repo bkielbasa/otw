@@ -189,6 +189,10 @@ pub struct SharedState {
     /// Its standard handles closed by CloseHandle of their values (-10,
     /// -11, -12): no handle now, GetStdHandle answers NULL (#1231).
     pub std_closed: [bool; 3],
+    /// The console's standard handles (`console::STD_HANDLES`, what
+    /// GetStdHandle answers) closed by CloseHandle of the handle: GetStdHandle
+    /// still answers it, but it and the value are no handle (#1244).
+    pub console_std_closed: [bool; 3],
     /// The console's standard handles (-10, -11, -12 themselves) made
     /// not inheritable (SetHandleInformation); inheritable at first.
     pub std_not_inherited: [bool; 3],
@@ -343,6 +347,7 @@ impl Default for SharedState {
             std_handles: [0; 3],
             std_handles_duplicated: false,
             std_closed: [false; 3],
+            console_std_closed: [false; 3],
             std_not_inherited: [false; 3],
             pending_token: None,
             current_thread: 1,

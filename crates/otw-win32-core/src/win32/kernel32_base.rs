@@ -198,7 +198,8 @@ pub(super) fn dispatch(
         "GetStdHandle" => {
             // Its own (a pipe or file its parent gave it), else the
             // console's. NULL once CloseHandle closed it (#1231).
-            if crate::win32::no_handle::is_closed_std(ctx, args[0]) {
+            let index = crate::win32::no_handle::std_index(args[0]);
+            if index.is_some_and(|i| ctx.shared.borrow().std_closed[i]) {
                 return Some(ApiOutcome::new(0, count));
             }
             let own = match args[0] {
@@ -210,13 +211,14 @@ pub(super) fn dispatch(
             if own != 0 {
                 return Some(ApiOutcome::new(own, count));
             }
-            let handle = match args[0] {
-                STD_INPUT_HANDLE => (-10i32) as u32,
-                STD_OUTPUT_HANDLE => (-11i32) as u32,
-                STD_ERROR_HANDLE => (-12i32) as u32,
-                _ => 0,
-            };
-            ApiOutcome::new(handle, count)
+            let Some(index) = index else { return Some(ApiOutcome::new(0, count)) };
+            // The console's: a handle of its own, as on Windows, still
+            // answered once CloseHandle closed it (#1244); without one,
+            // the value (OTW's own output).
+            if ctx.shared.borrow().console_std_closed[index] || crate::win32::console::is_console(ctx, args[0]) {
+                return Some(ApiOutcome::new(crate::win32::console::STD_HANDLES[index], count));
+            }
+            ApiOutcome::new(args[0], count)
         }
         "WriteFile" => write_file(memory, args, count),
         "GetLastError" => {

@@ -202,7 +202,10 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 -12 => 2,
                 _ => return ok(0),
             };
-            let handle = if (-12..=-10).contains(&(args[1] as i32)) { 0 } else { args[1] };
+            // (The console's own, a value or the handle GetStdHandle
+            // answered for it, #1244: the console's.)
+            let console = (-12..=-10).contains(&(args[1] as i32)) || crate::win32::console::std_handle_index(args[1]) == Some(index);
+            let handle = if console { 0 } else { args[1] };
             let mut shared = ctx.shared.borrow_mut();
             shared.std_handles[index] = handle;
             // A handle in place of one CloseHandle closed (#1231). (NULL

@@ -625,7 +625,7 @@ impl Host for Win32Host<'_> {
                     }
                     // Ctrl+C: the line is dropped; an empty one comes
                     // back, for a new prompt.
-                    let out = Handle(u64::from(crate::win32::console::STD_OUTPUT));
+                    let out = Handle(u64::from(self.api("GetStdHandle", &[-11i32 as u32])));
                     let _ = self.write(out, b"^C\r\n");
                     return Ok(Some(String::new()));
                 }
@@ -1031,7 +1031,7 @@ mod tests {
     }
 
     fn stdin() -> Handle {
-        Handle(u64::from(crate::win32::console::STD_INPUT))
+        Handle(u64::from(crate::win32::console::STD_HANDLES[0]))
     }
 
     #[test]

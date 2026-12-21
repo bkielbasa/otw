@@ -10,11 +10,15 @@
 //! process of its own, OTW's console host (`host`), as on Windows.
 //!
 //! A process is attached to at most one console. Its standard handles
-//! (`STD_INPUT_HANDLE`.. as handle values, which is what `GetStdHandle`
-//! gives a process whose parent gave it none) then mean the console's
-//! input and active screen buffer. A process attached to none writes them
-//! to OTW's own output (the headless runner's standard output, the
-//! kernel's log), as before consoles existed.
+//! then mean the console's input and active screen buffer: OTW names them
+//! inside by the standard values (`STD_INPUT`..), and GetStdHandle gives
+//! the program handles of their own (`STD_HANDLES`), as Windows does
+//! (`std1231.c`, #1244): the handle calls (WriteFile, GetFileType, ...)
+//! take either, the console calls (GetConsoleMode, WriteConsole, ...)
+//! refuse the values with ERROR_INVALID_HANDLE. A process attached to
+//! none writes them to OTW's own output (the headless runner's standard
+//! output, the kernel's log), as before consoles existed, and its
+//! GetStdHandle answers the values.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -29,7 +33,7 @@ pub mod input;
 pub mod screen;
 pub mod vt;
 
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
@@ -42,8 +46,18 @@ pub const STD_OUTPUT: u32 = -11i32 as u32;
 pub const STD_ERROR: u32 = -12i32 as u32;
 
 /// Handles to consoles beyond the standard ones (`CONOUT$`, new screen
-/// buffers) are numbered from here.
+/// buffers) are numbered from here (after `STD_HANDLES`).
 const FIRST_HANDLE: u32 = 0x0CC0_0000;
+
+/// The handles GetStdHandle answers for a console's input, output and
+/// error (#1244): the same as the values -10, -11, -12 to every call but
+/// the console calls, which refuse the values as Windows does.
+pub const STD_HANDLES: [u32; 3] = [FIRST_HANDLE + 4, FIRST_HANDLE + 8, FIRST_HANDLE + 0xC];
+
+/// Which of `STD_HANDLES` `handle` is.
+pub fn std_handle_index(handle: u32) -> Option<usize> {
+    STD_HANDLES.iter().position(|&h| h == handle)
+}
 
 pub const CTRL_C_EVENT: u32 = 0;
 pub const CTRL_BREAK_EVENT: u32 = 1;
@@ -357,6 +371,9 @@ pub struct State {
     pub consoles: BTreeMap<u32, Console>,
     processes: HashMap<u32, Process>,
     handles: HashMap<(u32, u32), Target>,
+    /// The handles of `handles` that are inherited (DuplicateHandle with
+    /// bInheritHandle, SetHandleInformation).
+    inheritable: HashSet<(u32, u32)>,
     starting: HashMap<u32, Starting>,
     next_console: u32,
     next_handle: u32,
@@ -413,6 +430,7 @@ impl State {
             process.console = None;
         }
         self.handles.retain(|&(owner, _), _| owner != pid);
+        self.inheritable.retain(|&(owner, _)| owner != pid);
     }
 
     pub fn console_of(&self, pid: u32) -> Option<u32> {
@@ -429,6 +447,7 @@ impl State {
     /// What handle `handle` of process `pid` names, if a console.
     pub fn target(&self, pid: u32, handle: u32) -> Option<Target> {
         let console = self.console_of(pid);
+        let handle = std_handle_index(handle).map_or(handle, |i| [STD_INPUT, STD_OUTPUT, STD_ERROR][i]);
         match handle {
             STD_INPUT => console.map(Target::Input),
             STD_OUTPUT | STD_ERROR => console.map(|c| Target::Screen(c, self.consoles[&c].active)),
@@ -443,7 +462,7 @@ impl State {
 
     fn new_handle(&mut self, pid: u32, target: Target) -> u32 {
         self.next_handle += 4;
-        let handle = FIRST_HANDLE + self.next_handle;
+        let handle = FIRST_HANDLE + 0xC + self.next_handle;
         self.handles.insert((pid, handle), target);
         handle
     }
@@ -698,17 +717,28 @@ pub fn is_console(ctx: &ApiContext, handle: u32) -> bool {
 }
 
 /// What `handle` of process `ctx` names, if a console: no standard value
-/// whose handle CloseHandle closed or that is redirected (#1231).
+/// whose handle CloseHandle closed or that is redirected (#1231), nor a
+/// standard handle of the console's that was closed (#1244).
 fn target_of(ctx: &ApiContext, handle: u32) -> Option<Target> {
     // (A redirected one is its pipe or file, `no_handle::standard`.)
     if let Some(i) = crate::win32::no_handle::std_index(handle) {
-        let shared = ctx.shared.borrow();
-        if shared.std_closed[i] || shared.std_handles[i] != 0 {
+        if ctx.shared.borrow().std_handles[i] != 0 {
             return None;
         }
     }
+    if crate::win32::no_handle::is_closed_std(ctx, handle) {
+        return None;
+    }
     let me = pid(ctx);
     with(|s| s.target(me, handle))
+}
+
+/// CloseHandle of the console's standard handle `index`
+/// (`STD_HANDLES`): the handle is gone, and the value with it when it
+/// stood for it, but GetStdHandle still answers the handle
+/// (`no_handle::is_closed_std`; `std1231.c`'s `closereal`, #1244).
+fn close_std_handle(ctx: &ApiContext, index: usize) {
+    ctx.shared.borrow_mut().console_std_closed[index] = true;
 }
 
 /// The process got a console (AllocConsole, AttachConsole): it is the
@@ -719,6 +749,8 @@ fn reopen_std(ctx: &ApiContext) {
         if shared.std_handles[i] == 0 {
             shared.std_closed[i] = false;
         }
+        // (Its new console's handles are open.)
+        shared.console_std_closed[i] = false;
     }
 }
 
@@ -1182,6 +1214,8 @@ pub fn arg_count(name: &str) -> Option<usize> {
 fn handle_arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "CloseHandle" | "GetFileType" | "FlushFileBuffers" => 1,
+        "GetHandleInformation" => 2,
+        "SetHandleInformation" => 3,
         "WaitForSingleObject" | "WaitForSingleObjectEx" => if name.ends_with("Ex") { 3 } else { 2 },
         "ReadFile" | "WriteFile" => 5,
         "CreateFileA" | "CreateFileW" | "DuplicateHandle" => 7,
@@ -1284,7 +1318,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     };
     let me = pid(ctx);
     let wide = name.ends_with('W');
-    let target = |handle: u32| target_of(ctx, handle);
+    // The console calls take no standard value for a handle (#1244).
+    let target = |handle: u32| if crate::win32::no_handle::std_index(handle).is_some() { None } else { target_of(ctx, handle) };
     let screen_of = |handle: u32| match target(handle) {
         Some(Target::Screen(c, s)) => Some((c, s)),
         _ => None,
@@ -2132,19 +2167,58 @@ fn handle_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[
                     }
                 },
                 "CloseHandle" => {
-                    if handle >= FIRST_HANDLE {
-                        with(|s| s.handles.remove(&(me, handle)));
+                    if let Some(i) = std_handle_index(handle) {
+                        close_std_handle(ctx, i);
+                    } else if handle >= FIRST_HANDLE {
+                        with(|s| {
+                            s.handles.remove(&(me, handle));
+                            s.inheritable.remove(&(me, handle));
+                        });
                     }
                     ok(1)
                 }
                 "DuplicateHandle" => {
                     // (source process, handle, target process, &new, access, inherit, options)
-                    let new = with(|s| s.new_handle(me, target));
+                    let new = with(|s| {
+                        let new = s.new_handle(me, target);
+                        // An inheritable copy (`std1231.c`, #1244).
+                        if p(5) != 0 {
+                            s.inheritable.insert((me, new));
+                        }
+                        new
+                    });
                     if p(3) != 0 {
                         let _ = memory.write_ptr(p(3), new as u64);
                     }
-                    if p(6) & 1 != 0 && p(1) >= FIRST_HANDLE {
-                        with(|s| s.handles.remove(&(me, p(1))));
+                    if p(6) & 1 != 0 {
+                        if let Some(i) = std_handle_index(p(1)) {
+                            close_std_handle(ctx, i);
+                        } else if p(1) >= FIRST_HANDLE {
+                            with(|s| {
+                                s.handles.remove(&(me, p(1)));
+                                s.inheritable.remove(&(me, p(1)));
+                            });
+                        }
+                    }
+                    ok(1)
+                }
+                // (The standard ones' are `no_handle::standard`'s.)
+                "GetHandleInformation" | "SetHandleInformation" if crate::win32::no_handle::std_index(handle).is_some() || std_handle_index(handle).is_some() => None,
+                "GetHandleInformation" => {
+                    let inherit = with(|s| s.inheritable.contains(&(me, handle)));
+                    let _ = memory.write_u32(p(1), u32::from(inherit));
+                    ok(1)
+                }
+                "SetHandleInformation" => {
+                    // (handle, mask, flags): HANDLE_FLAG_INHERIT is all it keeps.
+                    if p(1) & 1 != 0 {
+                        with(|s| {
+                            if p(2) & 1 != 0 {
+                                s.inheritable.insert((me, handle));
+                            } else {
+                                s.inheritable.remove(&(me, handle));
+                            }
+                        });
                     }
                     ok(1)
                 }

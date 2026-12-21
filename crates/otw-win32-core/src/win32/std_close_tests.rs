@@ -6,11 +6,12 @@
 //! value stands for the standard handle; CloseHandle closes that and
 //! leaves NULL behind, so the value is no handle any more.
 //!
-//! OTW's console handles are the values themselves, so two things are
-//! left out of the console's lines: GetStdHandle answering the value
-//! (`itself`, a handle of its own on Windows) and GetConsoleMode of the
-//! value (ERROR_INVALID_HANDLE on Windows, which does not take the value
-//! for the handle there; OTW's GetStdHandle answers the value).
+//! With a console (#1244) GetStdHandle answers handles of their own, and
+//! the console calls take those but refuse the values
+//! (ERROR_INVALID_HANDLE); CloseHandle of such a handle closes it and the
+//! value, but GetStdHandle goes on answering it (`closereal`). The
+//! handles' numbers differ from Windows' (which differ from run to run):
+//! the `handles:` line is left out, their low bits compared.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -35,22 +36,13 @@ fn windows(mode: &str) -> String {
     section[..end].lines().filter(|l| !l.starts_with("exit ")).map(|l| format!("{l}\n")).collect()
 }
 
-/// `text` without what OTW's console cannot answer as Windows does (see
-/// the module): `itself` read as a handle, and the value's console mode.
-fn without_console_values(text: &str) -> String {
-    text.lines()
-        .map(|line| {
-            let line = line.replace("getstd itself", "getstd handle");
-            if line.starts_with('-') {
-                let mut parts: Vec<&str> = line.split(", ").collect();
-                parts.retain(|part| !part.starts_with("console mode"));
-                format!("{}\n", parts.join(", "))
-            } else {
-                format!("{line}\n")
-            }
-        })
-        .collect()
+/// `text` without the handles' numbers (see the module).
+fn without_numbers(text: &str) -> String {
+    text.lines().filter(|l| !l.starts_with("handles: ")).map(|l| format!("{l}\n")).collect()
 }
+
+const KEY: u32 = 0x2E00;
+const INFO: u32 = 0x2F00;
 
 impl Process {
     /// A process of its own (`kobj`), for the consoles' sake.
@@ -126,11 +118,101 @@ impl Process {
         out
     }
 
-    /// `std1231.c`'s child, after its standard handles are set up.
-    fn child(&mut self) -> String {
+    /// A key record typed `c` at `at` (INPUT_RECORD, KEY_EVENT).
+    fn key(&mut self, at: u32, c: u8) {
+        self.m.write_bytes(at, &[0; 20]).unwrap();
+        self.m.write_u32(at, 1).unwrap();
+        self.m.write_u32(at + 4, 1).unwrap();
+        self.m.write_bytes(at + 8, &1u16.to_le_bytes()).unwrap();
+        self.m.write_bytes(at + 14, &[c, 0]).unwrap();
+    }
+
+    /// `std1231.c`'s input_calls (#1244).
+    fn input_calls(&mut self, name: &str, h: u64) -> String {
+        let mut out = format!("{name}:");
+        self.ok_or(&mut out, "set mode", "SetConsoleMode", &[h, 0]);
+        self.ok_or(&mut out, "events", "GetNumberOfConsoleInputEvents", &[h, u64::from(OUT)]);
+        self.ok_or(&mut out, "peek", "PeekConsoleInputA", &[h, u64::from(KEY + 0x40), 1, u64::from(OUT)]);
+        self.key(KEY, b'c');
+        self.ok_or(&mut out, "write input", "WriteConsoleInputA", &[h, u64::from(KEY), 1, u64::from(OUT)]);
+        self.ok_or(&mut out, "read", "ReadConsoleA", &[h, u64::from(BYTE), 1, u64::from(OUT), 0]);
+        out.push('\n');
+        out
+    }
+
+    /// `std1231.c`'s screen_calls (#1244).
+    fn screen_calls(&mut self, name: &str, h: u64, mode: u32, attributes: u16) -> String {
+        let mut out = format!("{name}:");
+        self.ok_or(&mut out, "screen info", "GetConsoleScreenBufferInfo", &[h, u64::from(INFO + 0x40)]);
+        self.ok_or(&mut out, "set mode", "SetConsoleMode", &[h, u64::from(mode)]);
+        self.m.write_bytes(BYTE, b"y").unwrap();
+        self.ok_or(&mut out, "write console", "WriteConsoleA", &[h, u64::from(BYTE), 1, u64::from(OUT), 0]);
+        self.ok_or(&mut out, "attribute", "SetConsoleTextAttribute", &[h, u64::from(attributes)]);
+        out.push('\n');
+        out
+    }
+
+    /// `std1231.c`'s console_lines (#1244), but for the `handles:` line.
+    fn console_lines(&mut self) -> String {
+        let [input, output, error] = [-10i32, -11, -12].map(|which| self.call("GetStdHandle", &[], &[u64::from(which as u32)]).0);
+        let distinct = if input != output && output != error && input != error { "yes" } else { "no" };
+        let mut out = format!("handle bits: {} {} {}, distinct {distinct}\n", input & 3, output & 3, error & 3);
+        self.call("GetConsoleMode", &[], &[input, u64::from(OUT)]);
+        let in_mode = self.m.read_u32(OUT).unwrap();
+        self.call("GetConsoleMode", &[], &[output, u64::from(OUT)]);
+        let out_mode = self.m.read_u32(OUT).unwrap();
+        self.call("GetConsoleScreenBufferInfo", &[], &[output, u64::from(INFO)]);
+        let attributes = u16::from_le_bytes(self.m.read_bytes(INFO + 8, 2).unwrap().try_into().unwrap());
+        self.call("SetConsoleMode", &[], &[input, 0]);
+        self.key(KEY, b'a');
+        self.key(KEY + 20, b'b');
+        let written = self.call("WriteConsoleInputA", &[], &[input, u64::from(KEY), 2, u64::from(OUT)]).0;
+        writeln!(out, "input written: {}", if written != 0 { "ok" } else { "err" }).unwrap();
+        out += &self.input_calls("console -10", self.value(-10));
+        out += &self.input_calls("console real -10", input);
+        out += &self.screen_calls("console -11", self.value(-11), out_mode, attributes);
+        out += &self.screen_calls("console real -11", output, out_mode, attributes);
+        out += &self.screen_calls("console -12", self.value(-12), out_mode, attributes);
+        out += &self.screen_calls("console real -12", error, out_mode, attributes);
+        self.call("SetConsoleMode", &[], &[input, u64::from(in_mode)]);
+        out += "inheritable copy of real -11:";
+        let me = self.value(-1);
+        match self.call("DuplicateHandle", &[], &[me, output, me, u64::from(OUT), 0, 1, 2]) {
+            (0, code) => write!(out, " err {code}").unwrap(),
+            _ => {
+                let copy = if self.x64 { self.m.read_u64(OUT).unwrap() } else { u64::from(self.m.read_u32(OUT).unwrap()) };
+                write!(out, " ok, bits {}, {}", copy & 3, if copy == output { "the same" } else { "another" }).unwrap();
+                match self.call("GetHandleInformation", &[], &[copy, u64::from(OUT + 0x10)]) {
+                    (0, code) => write!(out, ", information err {code}").unwrap(),
+                    _ => write!(out, ", information {}", self.m.read_u32(OUT + 0x10).unwrap()).unwrap(),
+                }
+                self.ok_or(&mut out, "console mode", "GetConsoleMode", &[copy, u64::from(OUT + 0x10)]);
+                self.call("CloseHandle", &[], &[copy]);
+            }
+        }
+        out.push('\n');
+        out
+    }
+
+    /// `std1231.c`'s child in the `closereal` case (#1244).
+    fn child_closing_the_handle(&mut self) -> String {
+        let real = self.call("GetStdHandle", &[], &[u64::from(-11i32 as u32)]).0;
+        let mut out = self.close_line("close real -11", real);
+        out += &self.all_three("after closing real -11", Some(real));
+        out += &self.describe_std("old -11", real, None, None);
+        out += &self.close_line("close -11", self.value(-11));
+        out
+    }
+
+    /// `std1231.c`'s child, after its standard handles are set up; with
+    /// `console_lines` in the console cases.
+    fn child(&mut self, console: bool) -> String {
         let mut out = self.all_three("before", None);
         let real = self.call("GetStdHandle", &[], &[u64::from(-11i32 as u32)]).0;
         out += &self.describe_std("real -11 before", real, None, None);
+        if console {
+            out += &self.console_lines();
+        }
         out += &self.close_line("close -11", self.value(-11));
         out += &self.all_three("after closing -11", Some(real));
         out += &self.describe_std("old -11", real, None, None);
@@ -166,8 +248,8 @@ fn closing_the_consoles_standard_output_closes_it_as_on_windows() {
             let id = s.create("std1231");
             s.attach(pid, id);
         });
-        let out = format!("== console ==\n{}", p.child());
-        assert_eq!(without_console_values(&out), without_console_values(&windows("console")), "x64 {x64}");
+        let out = format!("== console ==\n{}", p.child(true));
+        assert_eq!(out, without_numbers(&windows("console")), "x64 {x64}");
     });
 }
 
@@ -176,8 +258,8 @@ fn closing_standard_output_after_alloc_console_closes_it_as_on_windows() {
     each_bitness(|x64| {
         let mut p = Process::own(x64);
         let made = if p.call("AllocConsole", &[], &[]).0 != 0 { "ok" } else { "failed" };
-        let out = format!("== allocconsole ==\nAllocConsole {made}\n{}", p.child());
-        assert_eq!(without_console_values(&out), without_console_values(&windows("allocconsole")), "x64 {x64}");
+        let out = format!("== allocconsole ==\nAllocConsole {made}\n{}", p.child(true));
+        assert_eq!(out, without_numbers(&windows("allocconsole")), "x64 {x64}");
     });
 }
 
@@ -192,7 +274,7 @@ fn closing_a_piped_standard_output_closes_the_pipe_as_on_windows() {
             ends.push((u64::from(p.m.read_u32(read).unwrap()), u64::from(p.m.read_u32(write).unwrap())));
         }
         p.set_std([ends[0].0, ends[1].1, ends[2].1]);
-        let mut out = format!("== pipes ==\n{}", p.child());
+        let mut out = format!("== pipes ==\n{}", p.child(false));
         for (name, (read, _)) in [("stdout", ends[1]), ("stderr", ends[2])] {
             let available = u64::from(OUT + 0x80);
             assert_eq!(p.call("PeekNamedPipe", &[], &[read, 0, 0, 0, available, 0]).0, 1, "{name}");
@@ -211,7 +293,7 @@ fn closing_standard_output_to_a_file_closes_the_file_as_on_windows() {
         let names = ["in", "out", "err"];
         let handles = names.map(|name| p.call("CreateFileA", &[&format!("C:\\Std1231Dir\\std1231-{name}.data")], &[0xC000_0000, 7, 0, 2, 0, 0]).0);
         p.set_std(handles);
-        let mut out = format!("== files ==\n{}", p.child());
+        let mut out = format!("== files ==\n{}", p.child(false));
         for (name, file) in [("stdin", "in"), ("stdout", "out"), ("stderr", "err")] {
             let size = std::fs::metadata(drive.join("Std1231Dir").join(format!("std1231-{file}.data"))).unwrap().len();
             writeln!(out, "{name} file received {size} bytes").unwrap();
@@ -234,5 +316,75 @@ fn set_std_handle_gives_a_closed_value_a_handle_again() {
         assert_eq!(p.call("SetStdHandle", &[], &[u64::from(-11i32 as u32), pipe]).0, 1);
         assert_eq!(p.call("GetStdHandle", &[], &[u64::from(-11i32 as u32)]).0, pipe);
         assert_eq!(p.call("GetFileType", &[], &[out]), (3, 0), "x64 {x64}");
+    });
+}
+
+#[test]
+fn closing_the_handle_get_std_handle_answered_leaves_it_answered_as_on_windows() {
+    // (#1244: Windows' GetStdHandle goes on answering the closed handle.)
+    each_bitness(|x64| {
+        let mut p = Process::own(x64);
+        let pid = p.ctx.shared.borrow().pid;
+        crate::win32::console::with(|s| {
+            let id = s.create("std1231");
+            s.attach(pid, id);
+        });
+        let out = format!("== closereal ==\n{}", p.child_closing_the_handle());
+        assert_eq!(out, windows("closereal"), "x64 {x64}");
+        // A new console gives it handles again.
+        assert_eq!(p.call("FreeConsole", &[], &[]).0, 1);
+        assert_eq!(p.call("AllocConsole", &[], &[]).0, 1);
+        let handle = p.call("GetStdHandle", &[], &[u64::from(-11i32 as u32)]).0;
+        assert_eq!(p.call("GetConsoleMode", &[], &[handle, u64::from(OUT)]).0, 1, "x64 {x64}");
+    });
+}
+
+#[test]
+fn the_console_calls_refuse_the_values_and_the_handle_calls_take_them() {
+    // (#1244: the values stand for the handles to the handle calls only.)
+    each_bitness(|x64| {
+        let mut p = Process::own(x64);
+        let pid = p.ctx.shared.borrow().pid;
+        crate::win32::console::with(|s| {
+            let id = s.create("std1231");
+            s.attach(pid, id);
+        });
+        let value = p.value(-11);
+        let handle = p.call("GetStdHandle", &[], &[u64::from(-11i32 as u32)]).0;
+        assert_ne!(handle, value, "a handle of its own");
+        assert_eq!(handle & 3, 0);
+        assert_eq!(p.call("GetConsoleMode", &[], &[value, u64::from(OUT)]), (0, 6));
+        assert_eq!(p.call("GetConsoleMode", &[], &[handle, u64::from(OUT)]).0, 1);
+        p.m.write_bytes(BYTE, b"z").unwrap();
+        assert_eq!(p.call("WriteFile", &[], &[value, u64::from(BYTE), 1, u64::from(OUT), 0]).0, 1);
+        assert_eq!(p.call("WriteFile", &[], &[handle, u64::from(BYTE), 1, u64::from(OUT), 0]).0, 1);
+        assert_eq!(p.call("GetFileType", &[], &[handle]).0, 2);
+        // A copy's inheritance is its own.
+        let me = p.value(-1);
+        assert_eq!(p.call("DuplicateHandle", &[], &[me, handle, me, u64::from(OUT), 0, 0, 2]).0, 1);
+        let copy = if x64 { p.m.read_u64(OUT).unwrap() } else { u64::from(p.m.read_u32(OUT).unwrap()) };
+        let inherited = |p: &mut Process| {
+            assert_eq!(p.call("GetHandleInformation", &[], &[copy, u64::from(OUT + 0x10)]).0, 1);
+            p.m.read_u32(OUT + 0x10).unwrap()
+        };
+        assert_eq!(inherited(&mut p), 0);
+        assert_eq!(p.call("SetHandleInformation", &[], &[copy, 1, 1]).0, 1);
+        assert_eq!(inherited(&mut p), 1);
+        assert_eq!(p.call("GetHandleInformation", &[], &[handle, u64::from(OUT + 0x10)]).0, 1);
+        assert_eq!(p.m.read_u32(OUT + 0x10), Some(1), "the standard handle's is its own");
+        // SetStdHandle of the handle keeps it the console's.
+        assert_eq!(p.call("SetStdHandle", &[], &[u64::from(-11i32 as u32), handle]).0, 1);
+        assert_eq!(p.ctx.shared.borrow().std_handles[1], 0);
+        assert_eq!(p.call("GetStdHandle", &[], &[u64::from(-11i32 as u32)]).0, handle, "x64 {x64}");
+    });
+}
+
+#[test]
+fn without_a_console_get_std_handle_answers_the_value() {
+    // (The headless runner's output: OTW's own, as before #1244.)
+    each_bitness(|x64| {
+        let mut p = Process::own(x64);
+        let value = p.call("GetStdHandle", &[], &[u64::from(-11i32 as u32)]).0;
+        assert_eq!(value as u32, -11i32 as u32, "x64 {x64}");
     });
 }

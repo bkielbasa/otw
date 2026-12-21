@@ -77,9 +77,14 @@ pub fn std_index(handle: u32) -> Option<usize> {
 }
 
 /// Whether `handle` is a standard value whose handle the program closed
-/// (#1231).
+/// (#1231), or that stands for the console's standard handle the program
+/// closed; or that handle itself (#1244).
 pub fn is_closed_std(ctx: &ApiContext, handle: u32) -> bool {
-    std_index(handle).is_some_and(|i| ctx.shared.borrow().std_closed[i])
+    let shared = ctx.shared.borrow();
+    if let Some(i) = std_index(handle) {
+        return shared.std_closed[i] || (shared.std_handles[i] == 0 && shared.console_std_closed[i]);
+    }
+    crate::win32::console::std_handle_index(handle).is_some_and(|i| shared.std_closed[i] || shared.console_std_closed[i])
 }
 
 /// What becomes of a handle call on a standard value (#1231).
@@ -109,12 +114,18 @@ pub fn standard(ctx: &ApiContext, memory: &mut dyn crate::win32::GuestMemory, na
         "DuplicateHandle" if narrow(args.wide(0)) == Some(u32::MAX) => 1,
         _ => return None,
     };
-    let index = std_index(narrow(args.wide(at))?)?;
-    let (redirected, closed) = {
-        let shared = ctx.shared.borrow();
-        (shared.std_handles[index], shared.std_closed[index])
-    };
-    if closed {
+    let handle = narrow(args.wide(at))?;
+    // The console's standard handle (GetStdHandle's, #1244): its
+    // inheritance is the value's.
+    if let Some(index) = crate::win32::console::std_handle_index(handle) {
+        if !matches!(name, "GetHandleInformation" | "SetHandleInformation") || is_closed_std(ctx, handle) {
+            return None;
+        }
+        return console_information(ctx, memory, name, args, index);
+    }
+    let index = std_index(handle)?;
+    let redirected = ctx.shared.borrow().std_handles[index];
+    if is_closed_std(ctx, handle) {
         // No handle: `refused` answers.
         return None;
     }
@@ -129,11 +140,17 @@ pub fn standard(ctx: &ApiContext, memory: &mut dyn crate::win32::GuestMemory, na
         return Some(Standard::Args(crate::kernel::syscall::Args::from_wide(&wide, args.x64())));
     }
     // The console's own.
+    if name == "CloseHandle" {
+        ctx.shared.borrow_mut().std_closed[index] = true;
+        return Some(Standard::Done(1, 1));
+    }
+    console_information(ctx, memory, name, args, index)
+}
+
+/// Get/SetHandleInformation of the console's standard handle `index`:
+/// whether it is inherited.
+fn console_information(ctx: &ApiContext, memory: &mut dyn crate::win32::GuestMemory, name: &str, args: &crate::kernel::syscall::Args, index: usize) -> Option<Standard> {
     match name {
-        "CloseHandle" => {
-            ctx.shared.borrow_mut().std_closed[index] = true;
-            Some(Standard::Done(1, 1))
-        }
         "GetHandleInformation" => {
             let inherit = !ctx.shared.borrow().std_not_inherited[index];
             let _ = memory.write_u32(args.wide(1) as u32, u32::from(inherit));

@@ -4,6 +4,16 @@
 -11 before: getstd handle, type char, information 1, console mode err 6, flush err 6, write ok, duplicate ok
 -12 before: getstd handle, type char, information 1, console mode err 6, flush err 6, write ok, duplicate ok
 real -11 before: type char, information 1, console mode ok, flush err 6, write ok, duplicate ok
+handles: -10 0x68, -11 0x6c, -12 0x70
+handle bits: 0 0 0, distinct yes
+input written: ok
+console -10:, set mode err 6, events err 6, peek err 6, write input err 6, read err 6
+console real -10:, set mode ok, events ok, peek ok, write input ok, read ok
+console -11:, screen info err 6, set mode err 6, write console err 6, attribute err 6
+console real -11:, screen info ok, set mode ok, write console ok, attribute ok
+console -12:, screen info err 6, set mode err 6, write console err 6, attribute err 6
+console real -12:, screen info ok, set mode ok, write console ok, attribute ok
+inheritable copy of real -11: ok, bits 0, another, information 1, console mode ok
 close -11: ok
 -10 after closing -11: getstd handle, type char, information 1, console mode err 6, flush ok, write err 6, duplicate ok
 -11 after closing -11: getstd null, type unknown (err 6), information err 6, console mode err 6, flush err 6, write err 6, duplicate err 6
@@ -23,6 +33,16 @@ AllocConsole ok
 -11 before: getstd handle, type char, information 1, console mode err 6, flush err 6, write ok, duplicate ok
 -12 before: getstd handle, type char, information 1, console mode err 6, flush err 6, write ok, duplicate ok
 real -11 before: type char, information 1, console mode ok, flush err 6, write ok, duplicate ok
+handles: -10 0xb0, -11 0xb4, -12 0xb8
+handle bits: 0 0 0, distinct yes
+input written: ok
+console -10:, set mode err 6, events err 6, peek err 6, write input err 6, read err 6
+console real -10:, set mode ok, events ok, peek ok, write input ok, read ok
+console -11:, screen info err 6, set mode err 6, write console err 6, attribute err 6
+console real -11:, screen info ok, set mode ok, write console ok, attribute ok
+console -12:, screen info err 6, set mode err 6, write console err 6, attribute err 6
+console real -12:, screen info ok, set mode ok, write console ok, attribute ok
+inheritable copy of real -11: ok, bits 0, another, information 1, console mode ok
 close -11: ok
 -10 after closing -11: getstd handle, type char, information 1, console mode err 6, flush ok, write err 6, duplicate ok
 -11 after closing -11: getstd null, type unknown (err 6), information err 6, console mode err 6, flush err 6, write err 6, duplicate err 6
@@ -77,3 +97,11 @@ exit 0
 stdin file received 2 bytes
 stdout file received 2 bytes
 stderr file received 2 bytes
+== closereal ==
+close real -11: ok
+-10 after closing real -11: getstd handle, type char, information 1, console mode err 6, flush ok, write err 6, duplicate ok
+-11 after closing real -11: getstd handle as before, type unknown (err 6), information err 6, console mode err 6, flush err 6, write err 6, duplicate err 6
+-12 after closing real -11: getstd handle, type char, information 1, console mode err 6, flush err 6, write ok, duplicate ok
+old -11: type unknown (err 6), information err 6, console mode err 6, flush err 6, write err 6, duplicate err 6
+close -11: err 6
+exit 0

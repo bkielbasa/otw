@@ -14,6 +14,11 @@ const BUFFER: u32 = 0x2000;
 const OUT: u32 = 0x3000;
 const INFO: u32 = 0x3100;
 
+/// The handles GetStdHandle answers with a console: the console calls
+/// take these, not the values (#1244).
+const STD_INPUT: u32 = STD_HANDLES[0];
+const STD_OUTPUT: u32 = STD_HANDLES[1];
+
 /// A process attached to a new console of its own.
 fn process() -> (ApiContext, Sparse, u32) {
     let ctx = ApiContext::default();
@@ -49,7 +54,8 @@ fn type_text(console: u32, text: &str) {
 #[test]
 fn standard_output_writes_on_the_screen() {
     let (ctx, mut memory, console) = process();
-    let out = call(&ctx, &mut memory, "GetStdHandle", &[STD_OUTPUT]);
+    let out = call(&ctx, &mut memory, "GetStdHandle", &[super::STD_OUTPUT]);
+    assert_eq!(out, STD_OUTPUT, "a handle of its own (#1244)");
     assert_eq!(write_file(&ctx, &mut memory, out, b"hello\r\nworld"), 1);
     assert_eq!(memory.read_u32(OUT), Some(12));
     assert_eq!(line(console, 0), "hello");
