@@ -135,7 +135,7 @@ fn thread_of(ctx: &ApiContext, handle: u32) -> Option<(u32, u32)> {
     }
     match shared.sync.objects.get(&handle) {
         Some(crate::win32::sync::Object::Thread { id, .. }) => Some((shared.pid, *id)),
-        Some(crate::win32::sync::Object::Process { pid, .. }) => Some((*pid, super::handles::main_thread(*pid))),
+        Some(crate::win32::sync::Object::Process { pid, thread, .. }) => Some((*pid, thread.unwrap_or_else(|| super::handles::main_thread(*pid)))),
         _ => None,
     }
 }

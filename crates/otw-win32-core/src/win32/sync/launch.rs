@@ -245,7 +245,7 @@ pub(crate) fn shell_start(ctx: &ApiContext, memory: &mut dyn GuestMemory, verb: 
     ctx.shared.borrow_mut().pending_token = None;
     match started {
         Ok(pid) => {
-            let process = create(ctx, None, Object::Process { pid, exit: None });
+            let process = create(ctx, None, Object::Process { pid, exit: None, thread: None });
             refresh_processes(ctx);
             Ok(process)
         }

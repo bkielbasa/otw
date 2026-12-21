@@ -237,6 +237,13 @@ fn rundll32_run_in_place_names_a_process_of_its_own() {
         assert!(other < id && id < after && id % 4 == 0, "{id:#x} drawn between {other:#x} and {after:#x}");
     }
     assert_ne!(pid, tid);
+    // Its thread handle names that thread (#1220), which has ended with
+    // it: OpenThread of the id finds nothing.
+    let nt = |memory: &mut Flat, name: &str| crate::win32::nt::call(&ctx, memory, name, &[u64::from(thread)]).map(|o| o.value);
+    assert_eq!(nt(&mut memory, "GetThreadId"), Some(tid));
+    assert_eq!(nt(&mut memory, "GetProcessIdOfThread"), Some(pid));
+    assert!(!crate::win32::tid::alive(tid));
+    assert_eq!(call(&ctx, &mut memory, "OpenThread", &[0x0010_0000, 0, tid]), 0);
     // (GetProcessId's and CloseHandle's own parts, which `ipc` calls.)
     let got = crate::win32::ipc::call(&ctx, &mut memory, "GetProcessId", &[u64::from(process)]).map(|o| o.value);
     assert_eq!(got, Some(pid), "GetProcessId");

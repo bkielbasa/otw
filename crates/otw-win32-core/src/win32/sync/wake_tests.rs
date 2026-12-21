@@ -15,7 +15,7 @@ fn a_thread_off_the_cpu_waiting_for_a_program_goes_on_when_it_ends() {
     // thread is ready though nothing in this process changed.
     let ctx = ApiContext::default();
     let pid = crate::win32::kobj::with(|k| k.new_pid(0, false));
-    let process = create(&ctx, None, Object::Process { pid, exit: None });
+    let process = create(&ctx, None, Object::Process { pid, exit: None, thread: None });
     let mut threads = Threads { memory: Flat(vec![0; 0x100], 2, 0), ctx: &ctx, waiting: vec![2], run: |_, _| ThreadRun::Waiting };
     let spec = Wait { handles: vec![process], ..Wait::default() };
     assert!(matches!(wait(&ctx, &mut threads, spec, INFINITE), Outcome::Suspended));
@@ -55,8 +55,8 @@ fn looking_for_ended_programs_looks_at_programs_only() {
         create(&ctx, None, Object::Event { manual: false, signaled: false });
     }
     let (a, b) = (crate::win32::kobj::with(|k| k.new_pid(0, false)), crate::win32::kobj::with(|k| k.new_pid(0, false)));
-    let first = create(&ctx, None, Object::Process { pid: a, exit: None });
-    let second = create(&ctx, None, Object::Process { pid: b, exit: None });
+    let first = create(&ctx, None, Object::Process { pid: a, exit: None, thread: None });
+    let second = create(&ctx, None, Object::Process { pid: b, exit: None, thread: None });
     assert_eq!(ctx.shared.borrow().sync.processes, [first, second]);
     refresh_processes(&ctx);
     assert_eq!(ctx.shared.borrow().sync.processes.len(), 2, "both still run");

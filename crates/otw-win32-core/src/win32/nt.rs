@@ -215,7 +215,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "FlushProcessWriteBuffers" | "GetCurrentProcessorNumber" | "SwitchToThread" | "RtlGetLastWin32Error"
         | "GetCurrentProcessorNumberEx" => 0,
-        "GetThreadId" | "QueryUnbiasedInterruptTime" | "QueryUnbiasedInterruptTimePrecise" | "RtlCaptureContext2"
+        "GetThreadId" | "GetProcessIdOfThread" | "QueryUnbiasedInterruptTime" | "QueryUnbiasedInterruptTimePrecise" | "RtlCaptureContext2"
         | "DeleteProcThreadAttributeList" | "InterlockedFlushSList" | "InterlockedPopEntrySList" | "QueryDepthSList"
         | "RemoveVectoredExceptionHandler" | "RtlRemoveVectoredExceptionHandler" | "RtlRemoveVectoredContinueHandler"
         | "OutputDebugStringA" | "OutputDebugStringW" | "NtClose" | "RtlSetLastWin32Error" | "RtlNtStatusToDosError" | "UnregisterWait"
@@ -488,6 +488,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(0)
         }
         "GetThreadId" => ok(crate::win32::sync::thread_id_of(ctx, memory, p(0)).unwrap_or(0) as u64),
+        "GetProcessIdOfThread" => ok(crate::win32::sync::thread_process_of(ctx, p(0)).unwrap_or(0) as u64),
         // (thread, &pending): OTW finishes every I/O request before the
         // call that made it returns, so no thread ever has one pending
         // (.NET's thread pool asks before letting an idle worker go).

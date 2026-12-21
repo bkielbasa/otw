@@ -158,7 +158,8 @@ fn terminate_thread_on_a_started_programs_first_thread_ends_the_program() {
     // TerminateProcess ends it.
     let ctx = ApiContext::default();
     let child = crate::win32::kobj::with(|k| k.new_pid(0, false));
-    let handle = create(&ctx, None, Object::Process { pid: child, exit: None });
+    let thread = Some(crate::win32::tid::first_thread(child));
+    let handle = create(&ctx, None, Object::Process { pid: child, exit: None, thread });
     let mut memory = terminating(1, Vec::new());
     assert_eq!(dispatch(&ctx, &mut memory, "TerminateThread", &[handle, 44]).unwrap().value, 1);
     assert_eq!(crate::win32::kobj::exit_code(child), Some(44));
@@ -175,7 +176,7 @@ fn terminate_thread_on_a_started_programs_first_thread_leaves_its_other_threads_
     let child = crate::win32::kobj::with(|k| k.new_pid(0, false));
     let first = crate::win32::tid::first_thread(child);
     let other = crate::win32::tid::new_thread(child);
-    let handle = create(&ctx, None, Object::Process { pid: child, exit: None });
+    let handle = create(&ctx, None, Object::Process { pid: child, exit: None, thread: Some(first) });
     let mut memory = terminating(1, Vec::new());
     assert_eq!(dispatch(&ctx, &mut memory, "TerminateThread", &[handle, 45]).unwrap().value, 1);
     assert_eq!(crate::kernel::terminate::code_of(first), Some(45));

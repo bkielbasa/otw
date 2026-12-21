@@ -1321,6 +1321,10 @@ mod handle_none_tests;
 mod std_close_tests;
 
 #[cfg(test)]
+#[path = "spawn_thread_tests.rs"]
+mod thread_tests;
+
+#[cfg(test)]
 mod tests {
     #[allow(unused_imports)]
     use crate::platform as std;
@@ -1509,20 +1513,20 @@ mod tests {
     use crate::kernel::{pe::ImportName, syscall::{Args, SystemCalls}};
     use crate::win32::{nt6::testing::Sparse, GuestMemory, Launcher, LauncherSlot};
 
-    const STILL_ACTIVE: u32 = 259;
-    const WAIT_TIMEOUT: u32 = 258;
-    const INFINITE: u32 = u32::MAX;
+    pub(super) const STILL_ACTIVE: u32 = 259;
+    pub(super) const WAIT_TIMEOUT: u32 = 258;
+    pub(super) const INFINITE: u32 = u32::MAX;
     const ERROR_BROKEN_PIPE: u32 = 109;
     /// Where the tests' calls keep their strings and structures.
     const COMMAND: u32 = 0x1000;
     const STARTUP: u32 = 0x1100;
-    const INFO: u32 = 0x1200;
-    const OUT: u32 = 0x1300;
-    const BUFFER: u32 = 0x2000;
+    pub(super) const INFO: u32 = 0x1200;
+    pub(super) const OUT: u32 = 0x1300;
+    pub(super) const BUFFER: u32 = 0x2000;
 
     /// A program the tests start: Rust code standing in for one, with its
     /// own process's context and memory.
-    type Program = fn(&ApiContext, &mut Sparse) -> u32;
+    pub(super) type Program = fn(&ApiContext, &mut Sparse) -> u32;
 
     thread_local! {
         /// What the last CreateProcess on this thread told the launcher of
@@ -1553,14 +1557,14 @@ mod tests {
     }
 
     /// A 32-bit KERNEL32 call, as a program makes it.
-    fn call(ctx: &ApiContext, memory: &mut Sparse, name: &str, args: &[u32]) -> u32 {
+    pub(super) fn call(ctx: &ApiContext, memory: &mut Sparse, name: &str, args: &[u32]) -> u32 {
         let args = Args::new(args.iter().map(|&a| u64::from(a)).collect(), false);
         SystemCalls::call(ctx, memory, "KERNEL32.dll", &ImportName::ByName(name.into()), &args, 0).unwrap_or_else(|| panic!("{name}")).value
     }
 
     /// A 32-bit process of its own (a parent), that starts programs as
     /// `program`, on a drive with `C:\CHILD.EXE`.
-    fn parent(program: Program) -> (ApiContext, Sparse) {
+    pub(super) fn parent(program: Program) -> (ApiContext, Sparse) {
         let root = crate::win32::crt::TestDir::drive(&format!("spawn-{:?}", std::thread::current().id())).kept();
         std::fs::write(root.join("CHILD.EXE"), b"MZ").unwrap();
         let ctx = ApiContext::default();
@@ -1576,7 +1580,7 @@ mod tests {
 
     /// CreateProcessA("C:\CHILD.EXE", inherit, flags, STARTUPINFO with
     /// `std_handles` when given): its process and thread handles.
-    fn create_process(ctx: &ApiContext, memory: &mut Sparse, inherit: bool, flags: u32, std_handles: Option<[u32; 3]>) -> (u32, u32) {
+    pub(super) fn create_process(ctx: &ApiContext, memory: &mut Sparse, inherit: bool, flags: u32, std_handles: Option<[u32; 3]>) -> (u32, u32) {
         let _ = memory.write_bytes(COMMAND, b"C:\\CHILD.EXE\0");
         let _ = memory.write_bytes(STARTUP, &[0; 68]);
         let _ = memory.write_u32(STARTUP, 68);
@@ -1592,7 +1596,7 @@ mod tests {
         (u32::from_le_bytes(info[0..4].try_into().unwrap()), u32::from_le_bytes(info[4..8].try_into().unwrap()))
     }
 
-    fn exit_code(ctx: &ApiContext, memory: &mut Sparse, name: &str, handle: u32) -> u32 {
+    pub(super) fn exit_code(ctx: &ApiContext, memory: &mut Sparse, name: &str, handle: u32) -> u32 {
         assert_eq!(call(ctx, memory, name, &[handle, OUT]), 1);
         memory.read_u32(OUT).unwrap()
     }
@@ -1657,31 +1661,6 @@ mod tests {
         let state = child.state();
         assert!(state.borrow().files.contains_key(&0x238) && !state.borrow().files.contains_key(&0x234));
         let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn create_process_returns_at_once_and_waiting_on_the_process_waits_for_its_end() {
-        static GO: AtomicBool = AtomicBool::new(false);
-        fn child(_: &ApiContext, _: &mut Sparse) -> u32 {
-            while !GO.load(Ordering::SeqCst) {
-                std::thread::sleep(std::time::Duration::from_millis(1));
-            }
-            7
-        }
-        let (ctx, mut memory) = parent(child);
-        let (process, thread) = create_process(&ctx, &mut memory, false, 0, None);
-        // The child runs (and waits) while the parent goes on.
-        assert_eq!(exit_code(&ctx, &mut memory, "GetExitCodeProcess", process), STILL_ACTIVE);
-        assert_eq!(exit_code(&ctx, &mut memory, "GetExitCodeThread", thread), STILL_ACTIVE);
-        assert_eq!(call(&ctx, &mut memory, "WaitForSingleObject", &[process, 0]), WAIT_TIMEOUT);
-        assert_eq!(call(&ctx, &mut memory, "WaitForSingleObject", &[process, 20]), WAIT_TIMEOUT);
-        GO.store(true, Ordering::SeqCst);
-        assert_eq!(call(&ctx, &mut memory, "WaitForSingleObject", &[process, INFINITE]), 0);
-        assert_eq!(exit_code(&ctx, &mut memory, "GetExitCodeProcess", process), 7);
-        assert_eq!(exit_code(&ctx, &mut memory, "GetExitCodeThread", thread), 7);
-        // WaitForMultipleObjects (all) on both handles is satisfied too.
-        let _ = memory.write_bytes(OUT + 16, &[process.to_le_bytes(), thread.to_le_bytes()].concat());
-        assert_eq!(call(&ctx, &mut memory, "WaitForMultipleObjects", &[2, OUT + 16, 1, INFINITE]), 0);
     }
 
     #[test]
@@ -1769,10 +1748,11 @@ mod tests {
         // What was read went to the launcher: it reads the file no more.
         assert_eq!(IMAGE64.with(std::cell::Cell::get), Some(false));
         // The handles, as before: the process and its thread, the child's
-        // id in PROCESS_INFORMATION, the inherited pipe by its number as
-        // the child's standard output.
+        // id and its first thread's own id (#1220) in PROCESS_INFORMATION,
+        // the inherited pipe by its number as the child's standard output.
         let pid = memory.read_u32(INFO + 8).unwrap();
-        assert_eq!(memory.read_u32(INFO + 12), Some(pid));
+        let first = memory.read_u32(INFO + 12).unwrap();
+        assert!(first != pid && first % 4 == 0, "{first:#x}");
         for handle in [process, thread] {
             match ctx.shared.borrow().sync.objects.get(&handle) {
                 Some(crate::win32::sync::Object::Process { pid: of, .. }) => assert_eq!(*of, pid),

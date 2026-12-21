@@ -69,7 +69,10 @@ pub enum Object {
     /// A thread of another process (OpenThread): signalled once it ended.
     RemoteThread { id: u32, pid: u32 },
     /// A program started with CreateProcess (its process or main thread).
-    Process { pid: u32, exit: Option<u32> },
+    /// `thread`: the handle is the program's first thread's
+    /// (PROCESS_INFORMATION's hThread), that thread's id (its
+    /// dwThreadId, #1220); None for the process's handle.
+    Process { pid: u32, exit: Option<u32>, thread: Option<u32> },
     /// A waitable timer: signalled from its due time (in VM ticks); an
     /// auto-reset one is taken by a wait and, if periodic, set again.
     Timer { manual: bool, due: Option<u64>, period: u64 },
@@ -423,7 +426,7 @@ fn deadline_after(ms: u32) -> u64 {
 
 /// A handle to the process `pid` started (to wait for it).
 pub fn process_handle(ctx: &ApiContext, pid: u32) -> u32 {
-    create(ctx, None, Object::Process { pid, exit: None })
+    create(ctx, None, Object::Process { pid, exit: None, thread: None })
 }
 
 /// Whether `id` is a thread of this process that has not ended.

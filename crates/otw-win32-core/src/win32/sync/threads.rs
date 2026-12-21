@@ -336,7 +336,7 @@ pub(super) fn refresh_processes(ctx: &ApiContext) {
     let objects = &mut sync.objects;
     sync.processes.retain(|&handle| {
         // (Closed, or the handle made again as something else: forgotten.)
-        let Some(Object::Process { pid, exit: exit @ None }) = objects.get_mut(&handle) else { return false };
+        let Some(Object::Process { pid, exit: exit @ None, .. }) = objects.get_mut(&handle) else { return false };
         *exit = launcher.as_ref().and_then(|l| l.exit_code(*pid)).or_else(|| crate::win32::kobj::exit_code(*pid));
         if exit.is_some() {
             ended.push(handle);

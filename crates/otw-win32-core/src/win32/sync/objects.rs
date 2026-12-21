@@ -180,6 +180,24 @@ pub fn thread_id_of(ctx: &ApiContext, memory: &dyn GuestMemory, handle: u32) -> 
     }
     match ctx.shared.borrow().sync.objects.get(&handle) {
         Some(Object::Thread { id, .. }) | Some(Object::RemoteThread { id, .. }) => Some(*id),
+        // A started program's first thread (#1220).
+        Some(Object::Process { thread: Some(id), .. }) => Some(*id),
+        _ => None,
+    }
+}
+
+/// The process of the thread a handle names (GetProcessIdOfThread): this
+/// process for the calling thread and its own threads, the owner for
+/// another process's (OpenThread) and for the first thread of a program
+/// this one started (#1220). None for a handle that names no thread.
+pub fn thread_process_of(ctx: &ApiContext, handle: u32) -> Option<u32> {
+    if handle == 0xFFFF_FFFE {
+        return Some(ctx.shared.borrow().pid);
+    }
+    let shared = ctx.shared.borrow();
+    match shared.sync.objects.get(&handle) {
+        Some(Object::Thread { .. }) => Some(shared.pid),
+        Some(Object::RemoteThread { pid, .. }) | Some(Object::Process { pid, thread: Some(_), .. }) => Some(*pid),
         _ => None,
     }
 }
@@ -190,14 +208,16 @@ pub fn thread_handle_ended(ctx: &ApiContext, handle: u32) -> bool {
     match ctx.shared.borrow().sync.objects.get(&handle) {
         Some(Object::Thread { exit, .. }) => exit.is_some(),
         Some(Object::RemoteThread { id, .. }) => !crate::win32::tid::alive(*id),
+        Some(Object::Process { thread: Some(id), exit, .. }) => exit.is_some() || !crate::win32::tid::alive(*id),
         _ => true,
     }
 }
 
-/// The process of another process's thread a handle names (OpenThread).
+/// The process of another process's thread a handle names (OpenThread,
+/// or the first thread of a program this one started).
 pub fn remote_thread_process(ctx: &ApiContext, handle: u32) -> Option<u32> {
     match ctx.shared.borrow().sync.objects.get(&handle) {
-        Some(Object::RemoteThread { pid, .. }) => Some(*pid),
+        Some(Object::RemoteThread { pid, .. }) | Some(Object::Process { pid, thread: Some(_), .. }) => Some(*pid),
         _ => None,
     }
 }
@@ -653,7 +673,7 @@ pub fn process_id(ctx: &ApiContext, handle: u32) -> Option<u32> {
 pub fn handed_down(ctx: &ApiContext, handle: u32) -> Option<Object> {
     let shared = ctx.shared.borrow();
     Some(match *shared.sync.objects.get(&handle)? {
-        Object::Process { pid, exit } => Object::Process { pid, exit },
+        Object::Process { pid, exit, thread } => Object::Process { pid, exit, thread },
         Object::Thread { id, .. } => Object::RemoteThread { id, pid: shared.pid },
         Object::RemoteThread { id, pid } => Object::RemoteThread { id, pid },
         _ => return None,
@@ -673,5 +693,5 @@ pub fn duplicate_own(ctx: &ApiContext, handle: u32) -> Option<u32> {
 
 /// A handle to another process (OpenProcess).
 pub fn open_process(ctx: &ApiContext, pid: u32) -> u32 {
-    create(ctx, None, Object::Process { pid, exit: None })
+    create(ctx, None, Object::Process { pid, exit: None, thread: None })
 }

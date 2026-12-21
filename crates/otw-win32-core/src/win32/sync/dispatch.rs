@@ -520,10 +520,13 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 // other's (#1218): an id made up from a handle could be a
                 // live process's, which whatever is done by that id
                 // (suspending its first thread, its token) then reached.
+                // Its first thread is the process's as `tid` keeps it
+                // (#1220), and has ended with it.
                 let pid = crate::win32::tid::next_id();
-                let thread = crate::win32::tid::next_id();
-                let process = create(ctx, None, Object::Process { pid, exit: Some(code) });
-                let main_thread = create(ctx, None, Object::Process { pid, exit: Some(code) });
+                let thread = crate::win32::tid::first_thread(pid);
+                crate::win32::tid::process_ended(pid);
+                let process = create(ctx, None, Object::Process { pid, exit: Some(code), thread: None });
+                let main_thread = create(ctx, None, Object::Process { pid, exit: Some(code), thread: Some(thread) });
                 if args[9] != 0 {
                     crate::win32::x64::write_struct(memory, &crate::win32::x64::PROCESS_INFORMATION, args[9], &[process, main_thread, pid, thread]);
                 }
@@ -602,15 +605,20 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                     // Explorer hands the program on and ends at once: an
                     // installer that waits for it goes on.
                     let exit = explorer.is_some().then_some(0);
-                    let process = create(ctx, None, Object::Process { pid, exit });
-                    let main_thread = create(ctx, None, Object::Process { pid, exit });
+                    // Its first thread has an id of its own (#1220): the
+                    // one the child's first thread runs as (`tid`), which
+                    // PostThreadMessage, OpenThread, AttachThreadInput and
+                    // thread lists all know it by.
+                    let thread = crate::win32::tid::first_thread(pid);
+                    let process = create(ctx, None, Object::Process { pid, exit, thread: None });
+                    let main_thread = create(ctx, None, Object::Process { pid, exit, thread: Some(thread) });
                     // Inheritable as lpProcessAttributes and
                     // lpThreadAttributes say (#299).
                     crate::win32::spawn::set_own_inheritable(ctx, process, inherits(memory, args[2]));
                     crate::win32::spawn::set_own_inheritable(ctx, main_thread, inherits(memory, args[3]));
                     refresh_processes(ctx);
                     if args[9] != 0 {
-                        crate::win32::x64::write_struct(memory, &crate::win32::x64::PROCESS_INFORMATION, args[9], &[process, main_thread, pid, pid]);
+                        crate::win32::x64::write_struct(memory, &crate::win32::x64::PROCESS_INFORMATION, args[9], &[process, main_thread, pid, thread]);
                     }
                     ok(1)
                 }
