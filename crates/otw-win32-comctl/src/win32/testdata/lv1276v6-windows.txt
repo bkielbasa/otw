@@ -1,0 +1,574 @@
+lv1066: comctl32 version 6
+lv1276 none, no call, after made: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 0
+lv1276 none, no call, after font: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 0
+lv1276 none, no call, after columns: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 0
+lv1276 none, no call, after items: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 0
+lv1276 none, no call, after items, then resized to 300 x 230: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 0
+lv1276 none, no call, after items, then LVM_UPDATE: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 0
+lv1276 none, no call, after items, then LVM_ARRANGE: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 0
+lv1276 none, no call, after items, then WM_SETFONT: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 44, origin 1 0,0, view 0 0 96 60, top 0 per page 10, ex 0
+lv1276 none, no call, after items, then the call again: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 44, origin 1 0,0, view 0 0 96 60, top 0 per page 10, ex 0
+lv1276 none, no call, after items, then the style set again and resized back with SWP_FRAMECHANGED: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 44, origin 1 0,0, view 0 0 96 60, top 0 per page 8, ex 0
+lv1276 none, no call, after icon view: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 42 57, top 0 per page 9, ex 0
+lv1276 none, FULLROWSELECT, after made: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 20
+lv1276 none, FULLROWSELECT, after font: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 20
+lv1276 none, FULLROWSELECT, after columns: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 20
+lv1276 none, FULLROWSELECT, after items: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 20
+lv1276 none, FULLROWSELECT, after items, then resized to 300 x 230: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 20
+lv1276 none, FULLROWSELECT, after items, then LVM_UPDATE: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 20
+lv1276 none, FULLROWSELECT, after items, then LVM_ARRANGE: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 20
+lv1276 none, FULLROWSELECT, after items, then WM_SETFONT: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 44, origin 1 0,0, view 0 0 96 60, top 0 per page 10, ex 20
+lv1276 none, FULLROWSELECT, after items, then the call again: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 44, origin 1 0,0, view 0 0 96 60, top 0 per page 10, ex 20
+lv1276 none, FULLROWSELECT, after items, then the style set again and resized back with SWP_FRAMECHANGED: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 44, origin 1 0,0, view 0 0 96 60, top 0 per page 8, ex 20
+lv1276 none, FULLROWSELECT, after icon view: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 42 57, top 0 per page 9, ex 20
+lv1276 none, GRIDLINES, after made: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 1
+lv1276 none, GRIDLINES, after font: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 1
+lv1276 none, GRIDLINES, after columns: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 1
+lv1276 none, GRIDLINES, after items: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 1
+lv1276 none, GRIDLINES, after items, then resized to 300 x 230: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 1
+lv1276 none, GRIDLINES, after items, then LVM_UPDATE: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 1
+lv1276 none, GRIDLINES, after items, then LVM_ARRANGE: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 1
+lv1276 none, GRIDLINES, after items, then WM_SETFONT: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 44, origin 1 0,0, view 0 0 96 60, top 0 per page 10, ex 1
+lv1276 none, GRIDLINES, after items, then the call again: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 44, origin 1 0,0, view 0 0 96 60, top 0 per page 10, ex 1
+lv1276 none, GRIDLINES, after items, then the style set again and resized back with SWP_FRAMECHANGED: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 44, origin 1 0,0, view 0 0 96 60, top 0 per page 8, ex 1
+lv1276 none, GRIDLINES, after icon view: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 42 57, top 0 per page 9, ex 1
+lv1276 none, CHECKBOXES, after made: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 4
+lv1276 none, CHECKBOXES, after font: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 4
+lv1276 none, CHECKBOXES, after columns: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 4
+lv1276 none, CHECKBOXES, after items: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 4
+lv1276 none, CHECKBOXES, after items, then resized to 300 x 230: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 4
+lv1276 none, CHECKBOXES, after items, then LVM_UPDATE: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 4
+lv1276 none, CHECKBOXES, after items, then LVM_ARRANGE: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 4
+lv1276 none, CHECKBOXES, after items, then WM_SETFONT: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 44, origin 1 0,0, view 0 0 96 60, top 0 per page 10, ex 4
+lv1276 none, CHECKBOXES, after items, then the call again: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 44, origin 1 0,0, view 0 0 96 60, top 0 per page 10, ex 4
+lv1276 none, CHECKBOXES, after items, then the style set again and resized back with SWP_FRAMECHANGED: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 44, origin 1 0,0, view 0 0 96 60, top 0 per page 8, ex 4
+lv1276 none, CHECKBOXES, after icon view: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 58 57, top 0 per page 9, ex 4
+lv1276 none, SUBITEMIMAGES, after made: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 2
+lv1276 none, SUBITEMIMAGES, after font: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 2
+lv1276 none, SUBITEMIMAGES, after columns: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 2
+lv1276 none, SUBITEMIMAGES, after items: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 2
+lv1276 none, SUBITEMIMAGES, after items, then resized to 300 x 230: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 2
+lv1276 none, SUBITEMIMAGES, after items, then LVM_UPDATE: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 2
+lv1276 none, SUBITEMIMAGES, after items, then LVM_ARRANGE: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 2
+lv1276 none, SUBITEMIMAGES, after items, then WM_SETFONT: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 44, origin 1 0,0, view 0 0 96 60, top 0 per page 10, ex 2
+lv1276 none, SUBITEMIMAGES, after items, then the call again: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 44, origin 1 0,0, view 0 0 96 60, top 0 per page 10, ex 2
+lv1276 none, SUBITEMIMAGES, after items, then the style set again and resized back with SWP_FRAMECHANGED: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 44, origin 1 0,0, view 0 0 96 60, top 0 per page 8, ex 2
+lv1276 none, SUBITEMIMAGES, after icon view: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 42 57, top 0 per page 9, ex 2
+lv1276 none, HEADERDRAGDROP, after made: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 10
+lv1276 none, HEADERDRAGDROP, after font: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 10
+lv1276 none, HEADERDRAGDROP, after columns: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 10
+lv1276 none, HEADERDRAGDROP, after items: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 10
+lv1276 none, HEADERDRAGDROP, after items, then resized to 300 x 230: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 10
+lv1276 none, HEADERDRAGDROP, after items, then LVM_UPDATE: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 10
+lv1276 none, HEADERDRAGDROP, after items, then LVM_ARRANGE: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 10
+lv1276 none, HEADERDRAGDROP, after items, then WM_SETFONT: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 44, origin 1 0,0, view 0 0 96 60, top 0 per page 10, ex 10
+lv1276 none, HEADERDRAGDROP, after items, then the call again: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 44, origin 1 0,0, view 0 0 96 60, top 0 per page 10, ex 10
+lv1276 none, HEADERDRAGDROP, after items, then the style set again and resized back with SWP_FRAMECHANGED: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 44, origin 1 0,0, view 0 0 96 60, top 0 per page 8, ex 10
+lv1276 none, HEADERDRAGDROP, after icon view: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 42 57, top 0 per page 9, ex 10
+lv1276 none, INFOTIP, after made: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 400
+lv1276 none, INFOTIP, after font: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 400
+lv1276 none, INFOTIP, after columns: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 400
+lv1276 none, INFOTIP, after items: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 400
+lv1276 none, INFOTIP, after items, then resized to 300 x 230: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 400
+lv1276 none, INFOTIP, after items, then LVM_UPDATE: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 400
+lv1276 none, INFOTIP, after items, then LVM_ARRANGE: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 400
+lv1276 none, INFOTIP, after items, then WM_SETFONT: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 44, origin 1 0,0, view 0 0 96 60, top 0 per page 10, ex 400
+lv1276 none, INFOTIP, after items, then the call again: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 44, origin 1 0,0, view 0 0 96 60, top 0 per page 10, ex 400
+lv1276 none, INFOTIP, after items, then the style set again and resized back with SWP_FRAMECHANGED: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 44, origin 1 0,0, view 0 0 96 60, top 0 per page 8, ex 400
+lv1276 none, INFOTIP, after icon view: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 42 57, top 0 per page 9, ex 400
+lv1276 none, DOUBLEBUFFER, after made: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 10000
+lv1276 none, DOUBLEBUFFER, after font: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 10000
+lv1276 none, DOUBLEBUFFER, after columns: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 10000
+lv1276 none, DOUBLEBUFFER, after items: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 10000
+lv1276 none, DOUBLEBUFFER, after items, then resized to 300 x 230: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 10000
+lv1276 none, DOUBLEBUFFER, after items, then LVM_UPDATE: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 10000
+lv1276 none, DOUBLEBUFFER, after items, then LVM_ARRANGE: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 10000
+lv1276 none, DOUBLEBUFFER, after items, then WM_SETFONT: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 44, origin 1 0,0, view 0 0 96 60, top 0 per page 10, ex 10000
+lv1276 none, DOUBLEBUFFER, after items, then the call again: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 44, origin 1 0,0, view 0 0 96 60, top 0 per page 10, ex 10000
+lv1276 none, DOUBLEBUFFER, after items, then the style set again and resized back with SWP_FRAMECHANGED: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 44, origin 1 0,0, view 0 0 96 60, top 0 per page 8, ex 10000
+lv1276 none, DOUBLEBUFFER, after icon view: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 42 57, top 0 per page 9, ex 10000
+lv1276 none, FULLROWSELECT mask only, after made: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 0
+lv1276 none, FULLROWSELECT mask only, after font: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 0
+lv1276 none, FULLROWSELECT mask only, after columns: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 0
+lv1276 none, FULLROWSELECT mask only, after items: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 0
+lv1276 none, FULLROWSELECT mask only, after items, then resized to 300 x 230: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 0
+lv1276 none, FULLROWSELECT mask only, after items, then LVM_UPDATE: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 0
+lv1276 none, FULLROWSELECT mask only, after items, then LVM_ARRANGE: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 0
+lv1276 none, FULLROWSELECT mask only, after items, then WM_SETFONT: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 44, origin 1 0,0, view 0 0 96 60, top 0 per page 10, ex 0
+lv1276 none, FULLROWSELECT mask only, after items, then the call again: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 44, origin 1 0,0, view 0 0 96 60, top 0 per page 10, ex 0
+lv1276 none, FULLROWSELECT mask only, after items, then the style set again and resized back with SWP_FRAMECHANGED: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 44, origin 1 0,0, view 0 0 96 60, top 0 per page 8, ex 0
+lv1276 none, FULLROWSELECT mask only, after icon view: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 42 57, top 0 per page 9, ex 0
+lv1276 none, mask 0 value 0, after made: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 0
+lv1276 none, mask 0 value 0, after font: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 0
+lv1276 none, mask 0 value 0, after columns: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 0
+lv1276 none, mask 0 value 0, after items: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 0
+lv1276 none, mask 0 value 0, after items, then resized to 300 x 230: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 0
+lv1276 none, mask 0 value 0, after items, then LVM_UPDATE: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 0
+lv1276 none, mask 0 value 0, after items, then LVM_ARRANGE: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 0
+lv1276 none, mask 0 value 0, after items, then WM_SETFONT: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 44, origin 1 0,0, view 0 0 96 60, top 0 per page 10, ex 0
+lv1276 none, mask 0 value 0, after items, then the call again: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 44, origin 1 0,0, view 0 0 96 60, top 0 per page 10, ex 0
+lv1276 none, mask 0 value 0, after items, then the style set again and resized back with SWP_FRAMECHANGED: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 44, origin 1 0,0, view 0 0 96 60, top 0 per page 8, ex 0
+lv1276 none, mask 0 value 0, after icon view: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 42 57, top 0 per page 9, ex 0
+lv1276 none, FULLROWSELECT set and cleared, after made: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 0
+lv1276 none, FULLROWSELECT set and cleared, after font: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 0
+lv1276 none, FULLROWSELECT set and cleared, after columns: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 0
+lv1276 none, FULLROWSELECT set and cleared, after items: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 0
+lv1276 none, FULLROWSELECT set and cleared, after items, then resized to 300 x 230: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 0
+lv1276 none, FULLROWSELECT set and cleared, after items, then LVM_UPDATE: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 0
+lv1276 none, FULLROWSELECT set and cleared, after items, then LVM_ARRANGE: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 0
+lv1276 none, FULLROWSELECT set and cleared, after items, then WM_SETFONT: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 44, origin 1 0,0, view 0 0 96 60, top 0 per page 10, ex 0
+lv1276 none, FULLROWSELECT set and cleared, after items, then the call again: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 44, origin 1 0,0, view 0 0 96 60, top 0 per page 10, ex 0
+lv1276 none, FULLROWSELECT set and cleared, after items, then the style set again and resized back with SWP_FRAMECHANGED: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 44, origin 1 0,0, view 0 0 96 60, top 0 per page 8, ex 0
+lv1276 none, FULLROWSELECT set and cleared, after icon view: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 42 57, top 0 per page 9, ex 0
+lv1276 none, FULLROWSELECT, LVS_NOCOLUMNHEADER, after made: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 19, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 20
+lv1276 none, FULLROWSELECT, LVS_NOCOLUMNHEADER, after font: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 19, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 20
+lv1276 none, FULLROWSELECT, LVS_NOCOLUMNHEADER, after columns: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 19, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 20
+lv1276 none, FULLROWSELECT, LVS_NOCOLUMNHEADER, after items: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 19, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 20
+lv1276 none, FULLROWSELECT, LVS_NOCOLUMNHEADER, after items, then resized to 300 x 230: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 19, origin 1 0,0, view 0 0 96 57, top 0 per page 11, ex 20
+lv1276 none, FULLROWSELECT, LVS_NOCOLUMNHEADER, after items, then LVM_UPDATE: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 19, origin 1 0,0, view 0 0 96 57, top 0 per page 11, ex 20
+lv1276 none, FULLROWSELECT, LVS_NOCOLUMNHEADER, after items, then LVM_ARRANGE: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 19, origin 1 0,0, view 0 0 96 57, top 0 per page 11, ex 20
+lv1276 none, FULLROWSELECT, LVS_NOCOLUMNHEADER, after items, then WM_SETFONT: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 20, origin 1 0,0, view 0 0 96 60, top 0 per page 11, ex 20
+lv1276 none, FULLROWSELECT, LVS_NOCOLUMNHEADER, after items, then the call again: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 20, origin 1 0,0, view 0 0 96 60, top 0 per page 11, ex 20
+lv1276 none, FULLROWSELECT, LVS_NOCOLUMNHEADER, after items, then the style set again and resized back with SWP_FRAMECHANGED: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 20, origin 1 0,0, view 0 0 96 60, top 0 per page 9, ex 20
+lv1276 none, FULLROWSELECT, LVS_NOCOLUMNHEADER, after icon view: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 19, origin 1 0,0, view 0 0 42 57, top 0 per page 10, ex 20
+lv1276 none, no call, LVS_NOCOLUMNHEADER, after made: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 19, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 0
+lv1276 none, no call, LVS_NOCOLUMNHEADER, after font: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 19, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 0
+lv1276 none, no call, LVS_NOCOLUMNHEADER, after columns: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 19, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 0
+lv1276 none, no call, LVS_NOCOLUMNHEADER, after items: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 19, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 0
+lv1276 none, no call, LVS_NOCOLUMNHEADER, after items, then resized to 300 x 230: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 19, origin 1 0,0, view 0 0 96 57, top 0 per page 11, ex 0
+lv1276 none, no call, LVS_NOCOLUMNHEADER, after items, then LVM_UPDATE: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 19, origin 1 0,0, view 0 0 96 57, top 0 per page 11, ex 0
+lv1276 none, no call, LVS_NOCOLUMNHEADER, after items, then LVM_ARRANGE: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 19, origin 1 0,0, view 0 0 96 57, top 0 per page 11, ex 0
+lv1276 none, no call, LVS_NOCOLUMNHEADER, after items, then WM_SETFONT: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 20, origin 1 0,0, view 0 0 96 60, top 0 per page 11, ex 0
+lv1276 none, no call, LVS_NOCOLUMNHEADER, after items, then the call again: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 20, origin 1 0,0, view 0 0 96 60, top 0 per page 11, ex 0
+lv1276 none, no call, LVS_NOCOLUMNHEADER, after items, then the style set again and resized back with SWP_FRAMECHANGED: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 20, origin 1 0,0, view 0 0 96 60, top 0 per page 9, ex 0
+lv1276 none, no call, LVS_NOCOLUMNHEADER, after icon view: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 19, origin 1 0,0, view 0 0 42 57, top 0 per page 10, ex 0
+lv1276 Segoe UI -12, no call, after made: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 0
+lv1276 Segoe UI -12, no call, after font: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 0
+lv1276 Segoe UI -12, no call, after columns: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 0
+lv1276 Segoe UI -12, no call, after items: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 0
+lv1276 Segoe UI -12, no call, after items, then resized to 300 x 230: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 0
+lv1276 Segoe UI -12, no call, after items, then LVM_UPDATE: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 0
+lv1276 Segoe UI -12, no call, after items, then LVM_ARRANGE: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 0
+lv1276 Segoe UI -12, no call, after items, then WM_SETFONT: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 0
+lv1276 Segoe UI -12, no call, after items, then the call again: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 0
+lv1276 Segoe UI -12, no call, after items, then the style set again and resized back with SWP_FRAMECHANGED: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 0
+lv1276 Segoe UI -12, no call, after icon view: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 42 57, top 0 per page 9, ex 0
+lv1276 Segoe UI -12, FULLROWSELECT, after made: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 20
+lv1276 Segoe UI -12, FULLROWSELECT, after font: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 20
+lv1276 Segoe UI -12, FULLROWSELECT, after columns: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 20
+lv1276 Segoe UI -12, FULLROWSELECT, after items: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 20
+lv1276 Segoe UI -12, FULLROWSELECT, after items, then resized to 300 x 230: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 20
+lv1276 Segoe UI -12, FULLROWSELECT, after items, then LVM_UPDATE: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 20
+lv1276 Segoe UI -12, FULLROWSELECT, after items, then LVM_ARRANGE: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 20
+lv1276 Segoe UI -12, FULLROWSELECT, after items, then WM_SETFONT: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 20
+lv1276 Segoe UI -12, FULLROWSELECT, after items, then the call again: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 20
+lv1276 Segoe UI -12, FULLROWSELECT, after items, then the style set again and resized back with SWP_FRAMECHANGED: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 20
+lv1276 Segoe UI -12, FULLROWSELECT, after icon view: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 42 57, top 0 per page 9, ex 20
+lv1276 Segoe UI -12, GRIDLINES, after made: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 1
+lv1276 Segoe UI -12, GRIDLINES, after font: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 1
+lv1276 Segoe UI -12, GRIDLINES, after columns: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 1
+lv1276 Segoe UI -12, GRIDLINES, after items: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 1
+lv1276 Segoe UI -12, GRIDLINES, after items, then resized to 300 x 230: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 1
+lv1276 Segoe UI -12, GRIDLINES, after items, then LVM_UPDATE: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 1
+lv1276 Segoe UI -12, GRIDLINES, after items, then LVM_ARRANGE: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 1
+lv1276 Segoe UI -12, GRIDLINES, after items, then WM_SETFONT: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 1
+lv1276 Segoe UI -12, GRIDLINES, after items, then the call again: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 1
+lv1276 Segoe UI -12, GRIDLINES, after items, then the style set again and resized back with SWP_FRAMECHANGED: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 1
+lv1276 Segoe UI -12, GRIDLINES, after icon view: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 42 57, top 0 per page 9, ex 1
+lv1276 Segoe UI -12, CHECKBOXES, after made: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 4
+lv1276 Segoe UI -12, CHECKBOXES, after font: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 4
+lv1276 Segoe UI -12, CHECKBOXES, after columns: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 4
+lv1276 Segoe UI -12, CHECKBOXES, after items: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 4
+lv1276 Segoe UI -12, CHECKBOXES, after items, then resized to 300 x 230: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 4
+lv1276 Segoe UI -12, CHECKBOXES, after items, then LVM_UPDATE: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 4
+lv1276 Segoe UI -12, CHECKBOXES, after items, then LVM_ARRANGE: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 4
+lv1276 Segoe UI -12, CHECKBOXES, after items, then WM_SETFONT: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 4
+lv1276 Segoe UI -12, CHECKBOXES, after items, then the call again: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 4
+lv1276 Segoe UI -12, CHECKBOXES, after items, then the style set again and resized back with SWP_FRAMECHANGED: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 4
+lv1276 Segoe UI -12, CHECKBOXES, after icon view: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 58 57, top 0 per page 9, ex 4
+lv1276 Segoe UI -12, SUBITEMIMAGES, after made: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 2
+lv1276 Segoe UI -12, SUBITEMIMAGES, after font: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 2
+lv1276 Segoe UI -12, SUBITEMIMAGES, after columns: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 2
+lv1276 Segoe UI -12, SUBITEMIMAGES, after items: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 2
+lv1276 Segoe UI -12, SUBITEMIMAGES, after items, then resized to 300 x 230: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 2
+lv1276 Segoe UI -12, SUBITEMIMAGES, after items, then LVM_UPDATE: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 2
+lv1276 Segoe UI -12, SUBITEMIMAGES, after items, then LVM_ARRANGE: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 2
+lv1276 Segoe UI -12, SUBITEMIMAGES, after items, then WM_SETFONT: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 2
+lv1276 Segoe UI -12, SUBITEMIMAGES, after items, then the call again: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 2
+lv1276 Segoe UI -12, SUBITEMIMAGES, after items, then the style set again and resized back with SWP_FRAMECHANGED: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 2
+lv1276 Segoe UI -12, SUBITEMIMAGES, after icon view: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 42 57, top 0 per page 9, ex 2
+lv1276 Segoe UI -12, HEADERDRAGDROP, after made: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 10
+lv1276 Segoe UI -12, HEADERDRAGDROP, after font: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 10
+lv1276 Segoe UI -12, HEADERDRAGDROP, after columns: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 10
+lv1276 Segoe UI -12, HEADERDRAGDROP, after items: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 10
+lv1276 Segoe UI -12, HEADERDRAGDROP, after items, then resized to 300 x 230: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 10
+lv1276 Segoe UI -12, HEADERDRAGDROP, after items, then LVM_UPDATE: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 10
+lv1276 Segoe UI -12, HEADERDRAGDROP, after items, then LVM_ARRANGE: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 10
+lv1276 Segoe UI -12, HEADERDRAGDROP, after items, then WM_SETFONT: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 10
+lv1276 Segoe UI -12, HEADERDRAGDROP, after items, then the call again: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 10
+lv1276 Segoe UI -12, HEADERDRAGDROP, after items, then the style set again and resized back with SWP_FRAMECHANGED: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 10
+lv1276 Segoe UI -12, HEADERDRAGDROP, after icon view: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 42 57, top 0 per page 9, ex 10
+lv1276 Segoe UI -12, INFOTIP, after made: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 400
+lv1276 Segoe UI -12, INFOTIP, after font: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 400
+lv1276 Segoe UI -12, INFOTIP, after columns: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 400
+lv1276 Segoe UI -12, INFOTIP, after items: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 400
+lv1276 Segoe UI -12, INFOTIP, after items, then resized to 300 x 230: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 400
+lv1276 Segoe UI -12, INFOTIP, after items, then LVM_UPDATE: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 400
+lv1276 Segoe UI -12, INFOTIP, after items, then LVM_ARRANGE: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 400
+lv1276 Segoe UI -12, INFOTIP, after items, then WM_SETFONT: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 400
+lv1276 Segoe UI -12, INFOTIP, after items, then the call again: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 400
+lv1276 Segoe UI -12, INFOTIP, after items, then the style set again and resized back with SWP_FRAMECHANGED: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 400
+lv1276 Segoe UI -12, INFOTIP, after icon view: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 42 57, top 0 per page 9, ex 400
+lv1276 Segoe UI -12, DOUBLEBUFFER, after made: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 10000
+lv1276 Segoe UI -12, DOUBLEBUFFER, after font: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 10000
+lv1276 Segoe UI -12, DOUBLEBUFFER, after columns: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 10000
+lv1276 Segoe UI -12, DOUBLEBUFFER, after items: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 10000
+lv1276 Segoe UI -12, DOUBLEBUFFER, after items, then resized to 300 x 230: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 10000
+lv1276 Segoe UI -12, DOUBLEBUFFER, after items, then LVM_UPDATE: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 10000
+lv1276 Segoe UI -12, DOUBLEBUFFER, after items, then LVM_ARRANGE: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 10000
+lv1276 Segoe UI -12, DOUBLEBUFFER, after items, then WM_SETFONT: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 10000
+lv1276 Segoe UI -12, DOUBLEBUFFER, after items, then the call again: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 10000
+lv1276 Segoe UI -12, DOUBLEBUFFER, after items, then the style set again and resized back with SWP_FRAMECHANGED: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 10000
+lv1276 Segoe UI -12, DOUBLEBUFFER, after icon view: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 42 57, top 0 per page 9, ex 10000
+lv1276 Segoe UI -12, FULLROWSELECT mask only, after made: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 0
+lv1276 Segoe UI -12, FULLROWSELECT mask only, after font: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 0
+lv1276 Segoe UI -12, FULLROWSELECT mask only, after columns: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 0
+lv1276 Segoe UI -12, FULLROWSELECT mask only, after items: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 0
+lv1276 Segoe UI -12, FULLROWSELECT mask only, after items, then resized to 300 x 230: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 0
+lv1276 Segoe UI -12, FULLROWSELECT mask only, after items, then LVM_UPDATE: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 0
+lv1276 Segoe UI -12, FULLROWSELECT mask only, after items, then LVM_ARRANGE: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 0
+lv1276 Segoe UI -12, FULLROWSELECT mask only, after items, then WM_SETFONT: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 0
+lv1276 Segoe UI -12, FULLROWSELECT mask only, after items, then the call again: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 0
+lv1276 Segoe UI -12, FULLROWSELECT mask only, after items, then the style set again and resized back with SWP_FRAMECHANGED: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 0
+lv1276 Segoe UI -12, FULLROWSELECT mask only, after icon view: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 42 57, top 0 per page 9, ex 0
+lv1276 Segoe UI -12, mask 0 value 0, after made: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 0
+lv1276 Segoe UI -12, mask 0 value 0, after font: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 0
+lv1276 Segoe UI -12, mask 0 value 0, after columns: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 0
+lv1276 Segoe UI -12, mask 0 value 0, after items: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 0
+lv1276 Segoe UI -12, mask 0 value 0, after items, then resized to 300 x 230: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 0
+lv1276 Segoe UI -12, mask 0 value 0, after items, then LVM_UPDATE: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 0
+lv1276 Segoe UI -12, mask 0 value 0, after items, then LVM_ARRANGE: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 0
+lv1276 Segoe UI -12, mask 0 value 0, after items, then WM_SETFONT: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 0
+lv1276 Segoe UI -12, mask 0 value 0, after items, then the call again: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 0
+lv1276 Segoe UI -12, mask 0 value 0, after items, then the style set again and resized back with SWP_FRAMECHANGED: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 0
+lv1276 Segoe UI -12, mask 0 value 0, after icon view: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 42 57, top 0 per page 9, ex 0
+lv1276 Segoe UI -12, FULLROWSELECT set and cleared, after made: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 0
+lv1276 Segoe UI -12, FULLROWSELECT set and cleared, after font: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 0
+lv1276 Segoe UI -12, FULLROWSELECT set and cleared, after columns: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 0
+lv1276 Segoe UI -12, FULLROWSELECT set and cleared, after items: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 0
+lv1276 Segoe UI -12, FULLROWSELECT set and cleared, after items, then resized to 300 x 230: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 0
+lv1276 Segoe UI -12, FULLROWSELECT set and cleared, after items, then LVM_UPDATE: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 0
+lv1276 Segoe UI -12, FULLROWSELECT set and cleared, after items, then LVM_ARRANGE: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 0
+lv1276 Segoe UI -12, FULLROWSELECT set and cleared, after items, then WM_SETFONT: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 0
+lv1276 Segoe UI -12, FULLROWSELECT set and cleared, after items, then the call again: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 0
+lv1276 Segoe UI -12, FULLROWSELECT set and cleared, after items, then the style set again and resized back with SWP_FRAMECHANGED: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 96 57, top 0 per page 9, ex 0
+lv1276 Segoe UI -12, FULLROWSELECT set and cleared, after icon view: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 43, origin 1 0,0, view 0 0 42 57, top 0 per page 9, ex 0
+lv1276 Segoe UI -12, FULLROWSELECT, LVS_NOCOLUMNHEADER, after made: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 19, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 20
+lv1276 Segoe UI -12, FULLROWSELECT, LVS_NOCOLUMNHEADER, after font: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 19, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 20
+lv1276 Segoe UI -12, FULLROWSELECT, LVS_NOCOLUMNHEADER, after columns: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 19, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 20
+lv1276 Segoe UI -12, FULLROWSELECT, LVS_NOCOLUMNHEADER, after items: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 19, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 20
+lv1276 Segoe UI -12, FULLROWSELECT, LVS_NOCOLUMNHEADER, after items, then resized to 300 x 230: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 19, origin 1 0,0, view 0 0 96 57, top 0 per page 11, ex 20
+lv1276 Segoe UI -12, FULLROWSELECT, LVS_NOCOLUMNHEADER, after items, then LVM_UPDATE: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 19, origin 1 0,0, view 0 0 96 57, top 0 per page 11, ex 20
+lv1276 Segoe UI -12, FULLROWSELECT, LVS_NOCOLUMNHEADER, after items, then LVM_ARRANGE: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 19, origin 1 0,0, view 0 0 96 57, top 0 per page 11, ex 20
+lv1276 Segoe UI -12, FULLROWSELECT, LVS_NOCOLUMNHEADER, after items, then WM_SETFONT: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 19, origin 1 0,0, view 0 0 96 57, top 0 per page 11, ex 20
+lv1276 Segoe UI -12, FULLROWSELECT, LVS_NOCOLUMNHEADER, after items, then the call again: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 19, origin 1 0,0, view 0 0 96 57, top 0 per page 11, ex 20
+lv1276 Segoe UI -12, FULLROWSELECT, LVS_NOCOLUMNHEADER, after items, then the style set again and resized back with SWP_FRAMECHANGED: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 19, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 20
+lv1276 Segoe UI -12, FULLROWSELECT, LVS_NOCOLUMNHEADER, after icon view: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 19, origin 1 0,0, view 0 0 42 57, top 0 per page 10, ex 20
+lv1276 Segoe UI -12, no call, LVS_NOCOLUMNHEADER, after made: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 19, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 0
+lv1276 Segoe UI -12, no call, LVS_NOCOLUMNHEADER, after font: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 19, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 0
+lv1276 Segoe UI -12, no call, LVS_NOCOLUMNHEADER, after columns: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 19, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 0
+lv1276 Segoe UI -12, no call, LVS_NOCOLUMNHEADER, after items: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 19, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 0
+lv1276 Segoe UI -12, no call, LVS_NOCOLUMNHEADER, after items, then resized to 300 x 230: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 19, origin 1 0,0, view 0 0 96 57, top 0 per page 11, ex 0
+lv1276 Segoe UI -12, no call, LVS_NOCOLUMNHEADER, after items, then LVM_UPDATE: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 19, origin 1 0,0, view 0 0 96 57, top 0 per page 11, ex 0
+lv1276 Segoe UI -12, no call, LVS_NOCOLUMNHEADER, after items, then LVM_ARRANGE: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 19, origin 1 0,0, view 0 0 96 57, top 0 per page 11, ex 0
+lv1276 Segoe UI -12, no call, LVS_NOCOLUMNHEADER, after items, then WM_SETFONT: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 19, origin 1 0,0, view 0 0 96 57, top 0 per page 11, ex 0
+lv1276 Segoe UI -12, no call, LVS_NOCOLUMNHEADER, after items, then the call again: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 19, origin 1 0,0, view 0 0 96 57, top 0 per page 11, ex 0
+lv1276 Segoe UI -12, no call, LVS_NOCOLUMNHEADER, after items, then the style set again and resized back with SWP_FRAMECHANGED: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 19, origin 1 0,0, view 0 0 96 57, top 0 per page 10, ex 0
+lv1276 Segoe UI -12, no call, LVS_NOCOLUMNHEADER, after icon view: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 19, origin 1 0,0, view 0 0 42 57, top 0 per page 10, ex 0
+lv1276 Tahoma -11, no call, after made: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 10, ex 0
+lv1276 Tahoma -11, no call, after font: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 10, ex 0
+lv1276 Tahoma -11, no call, after columns: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 10, ex 0
+lv1276 Tahoma -11, no call, after items: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 10, ex 0
+lv1276 Tahoma -11, no call, after items, then resized to 300 x 230: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 11, ex 0
+lv1276 Tahoma -11, no call, after items, then LVM_UPDATE: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 11, ex 0
+lv1276 Tahoma -11, no call, after items, then LVM_ARRANGE: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 11, ex 0
+lv1276 Tahoma -11, no call, after items, then WM_SETFONT: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 11, ex 0
+lv1276 Tahoma -11, no call, after items, then the call again: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 11, ex 0
+lv1276 Tahoma -11, no call, after items, then the style set again and resized back with SWP_FRAMECHANGED: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 10, ex 0
+lv1276 Tahoma -11, no call, after icon view: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 40 51, top 0 per page 10, ex 0
+lv1276 Tahoma -11, FULLROWSELECT, after made: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 10, ex 20
+lv1276 Tahoma -11, FULLROWSELECT, after font: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 10, ex 20
+lv1276 Tahoma -11, FULLROWSELECT, after columns: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 10, ex 20
+lv1276 Tahoma -11, FULLROWSELECT, after items: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 10, ex 20
+lv1276 Tahoma -11, FULLROWSELECT, after items, then resized to 300 x 230: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 11, ex 20
+lv1276 Tahoma -11, FULLROWSELECT, after items, then LVM_UPDATE: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 11, ex 20
+lv1276 Tahoma -11, FULLROWSELECT, after items, then LVM_ARRANGE: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 11, ex 20
+lv1276 Tahoma -11, FULLROWSELECT, after items, then WM_SETFONT: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 11, ex 20
+lv1276 Tahoma -11, FULLROWSELECT, after items, then the call again: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 11, ex 20
+lv1276 Tahoma -11, FULLROWSELECT, after items, then the style set again and resized back with SWP_FRAMECHANGED: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 10, ex 20
+lv1276 Tahoma -11, FULLROWSELECT, after icon view: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 40 51, top 0 per page 10, ex 20
+lv1276 Tahoma -11, GRIDLINES, after made: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 10, ex 1
+lv1276 Tahoma -11, GRIDLINES, after font: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 10, ex 1
+lv1276 Tahoma -11, GRIDLINES, after columns: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 10, ex 1
+lv1276 Tahoma -11, GRIDLINES, after items: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 10, ex 1
+lv1276 Tahoma -11, GRIDLINES, after items, then resized to 300 x 230: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 11, ex 1
+lv1276 Tahoma -11, GRIDLINES, after items, then LVM_UPDATE: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 11, ex 1
+lv1276 Tahoma -11, GRIDLINES, after items, then LVM_ARRANGE: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 11, ex 1
+lv1276 Tahoma -11, GRIDLINES, after items, then WM_SETFONT: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 11, ex 1
+lv1276 Tahoma -11, GRIDLINES, after items, then the call again: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 11, ex 1
+lv1276 Tahoma -11, GRIDLINES, after items, then the style set again and resized back with SWP_FRAMECHANGED: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 10, ex 1
+lv1276 Tahoma -11, GRIDLINES, after icon view: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 40 51, top 0 per page 10, ex 1
+lv1276 Tahoma -11, CHECKBOXES, after made: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 10, ex 4
+lv1276 Tahoma -11, CHECKBOXES, after font: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 10, ex 4
+lv1276 Tahoma -11, CHECKBOXES, after columns: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 10, ex 4
+lv1276 Tahoma -11, CHECKBOXES, after items: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 10, ex 4
+lv1276 Tahoma -11, CHECKBOXES, after items, then resized to 300 x 230: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 11, ex 4
+lv1276 Tahoma -11, CHECKBOXES, after items, then LVM_UPDATE: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 11, ex 4
+lv1276 Tahoma -11, CHECKBOXES, after items, then LVM_ARRANGE: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 11, ex 4
+lv1276 Tahoma -11, CHECKBOXES, after items, then WM_SETFONT: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 11, ex 4
+lv1276 Tahoma -11, CHECKBOXES, after items, then the call again: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 11, ex 4
+lv1276 Tahoma -11, CHECKBOXES, after items, then the style set again and resized back with SWP_FRAMECHANGED: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 10, ex 4
+lv1276 Tahoma -11, CHECKBOXES, after icon view: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 56 51, top 0 per page 10, ex 4
+lv1276 Tahoma -11, SUBITEMIMAGES, after made: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 10, ex 2
+lv1276 Tahoma -11, SUBITEMIMAGES, after font: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 10, ex 2
+lv1276 Tahoma -11, SUBITEMIMAGES, after columns: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 10, ex 2
+lv1276 Tahoma -11, SUBITEMIMAGES, after items: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 10, ex 2
+lv1276 Tahoma -11, SUBITEMIMAGES, after items, then resized to 300 x 230: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 11, ex 2
+lv1276 Tahoma -11, SUBITEMIMAGES, after items, then LVM_UPDATE: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 11, ex 2
+lv1276 Tahoma -11, SUBITEMIMAGES, after items, then LVM_ARRANGE: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 11, ex 2
+lv1276 Tahoma -11, SUBITEMIMAGES, after items, then WM_SETFONT: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 11, ex 2
+lv1276 Tahoma -11, SUBITEMIMAGES, after items, then the call again: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 11, ex 2
+lv1276 Tahoma -11, SUBITEMIMAGES, after items, then the style set again and resized back with SWP_FRAMECHANGED: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 10, ex 2
+lv1276 Tahoma -11, SUBITEMIMAGES, after icon view: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 40 51, top 0 per page 10, ex 2
+lv1276 Tahoma -11, HEADERDRAGDROP, after made: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 10, ex 10
+lv1276 Tahoma -11, HEADERDRAGDROP, after font: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 10, ex 10
+lv1276 Tahoma -11, HEADERDRAGDROP, after columns: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 10, ex 10
+lv1276 Tahoma -11, HEADERDRAGDROP, after items: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 10, ex 10
+lv1276 Tahoma -11, HEADERDRAGDROP, after items, then resized to 300 x 230: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 11, ex 10
+lv1276 Tahoma -11, HEADERDRAGDROP, after items, then LVM_UPDATE: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 11, ex 10
+lv1276 Tahoma -11, HEADERDRAGDROP, after items, then LVM_ARRANGE: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 11, ex 10
+lv1276 Tahoma -11, HEADERDRAGDROP, after items, then WM_SETFONT: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 11, ex 10
+lv1276 Tahoma -11, HEADERDRAGDROP, after items, then the call again: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 11, ex 10
+lv1276 Tahoma -11, HEADERDRAGDROP, after items, then the style set again and resized back with SWP_FRAMECHANGED: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 10, ex 10
+lv1276 Tahoma -11, HEADERDRAGDROP, after icon view: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 40 51, top 0 per page 10, ex 10
+lv1276 Tahoma -11, INFOTIP, after made: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 10, ex 400
+lv1276 Tahoma -11, INFOTIP, after font: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 10, ex 400
+lv1276 Tahoma -11, INFOTIP, after columns: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 10, ex 400
+lv1276 Tahoma -11, INFOTIP, after items: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 10, ex 400
+lv1276 Tahoma -11, INFOTIP, after items, then resized to 300 x 230: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 11, ex 400
+lv1276 Tahoma -11, INFOTIP, after items, then LVM_UPDATE: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 11, ex 400
+lv1276 Tahoma -11, INFOTIP, after items, then LVM_ARRANGE: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 11, ex 400
+lv1276 Tahoma -11, INFOTIP, after items, then WM_SETFONT: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 11, ex 400
+lv1276 Tahoma -11, INFOTIP, after items, then the call again: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 11, ex 400
+lv1276 Tahoma -11, INFOTIP, after items, then the style set again and resized back with SWP_FRAMECHANGED: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 10, ex 400
+lv1276 Tahoma -11, INFOTIP, after icon view: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 40 51, top 0 per page 10, ex 400
+lv1276 Tahoma -11, DOUBLEBUFFER, after made: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 10, ex 10000
+lv1276 Tahoma -11, DOUBLEBUFFER, after font: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 10, ex 10000
+lv1276 Tahoma -11, DOUBLEBUFFER, after columns: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 10, ex 10000
+lv1276 Tahoma -11, DOUBLEBUFFER, after items: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 10, ex 10000
+lv1276 Tahoma -11, DOUBLEBUFFER, after items, then resized to 300 x 230: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 11, ex 10000
+lv1276 Tahoma -11, DOUBLEBUFFER, after items, then LVM_UPDATE: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 11, ex 10000
+lv1276 Tahoma -11, DOUBLEBUFFER, after items, then LVM_ARRANGE: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 11, ex 10000
+lv1276 Tahoma -11, DOUBLEBUFFER, after items, then WM_SETFONT: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 11, ex 10000
+lv1276 Tahoma -11, DOUBLEBUFFER, after items, then the call again: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 11, ex 10000
+lv1276 Tahoma -11, DOUBLEBUFFER, after items, then the style set again and resized back with SWP_FRAMECHANGED: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 10, ex 10000
+lv1276 Tahoma -11, DOUBLEBUFFER, after icon view: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 40 51, top 0 per page 10, ex 10000
+lv1276 Tahoma -11, FULLROWSELECT mask only, after made: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 10, ex 0
+lv1276 Tahoma -11, FULLROWSELECT mask only, after font: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 10, ex 0
+lv1276 Tahoma -11, FULLROWSELECT mask only, after columns: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 10, ex 0
+lv1276 Tahoma -11, FULLROWSELECT mask only, after items: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 10, ex 0
+lv1276 Tahoma -11, FULLROWSELECT mask only, after items, then resized to 300 x 230: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 11, ex 0
+lv1276 Tahoma -11, FULLROWSELECT mask only, after items, then LVM_UPDATE: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 11, ex 0
+lv1276 Tahoma -11, FULLROWSELECT mask only, after items, then LVM_ARRANGE: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 11, ex 0
+lv1276 Tahoma -11, FULLROWSELECT mask only, after items, then WM_SETFONT: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 11, ex 0
+lv1276 Tahoma -11, FULLROWSELECT mask only, after items, then the call again: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 11, ex 0
+lv1276 Tahoma -11, FULLROWSELECT mask only, after items, then the style set again and resized back with SWP_FRAMECHANGED: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 10, ex 0
+lv1276 Tahoma -11, FULLROWSELECT mask only, after icon view: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 40 51, top 0 per page 10, ex 0
+lv1276 Tahoma -11, mask 0 value 0, after made: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 10, ex 0
+lv1276 Tahoma -11, mask 0 value 0, after font: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 10, ex 0
+lv1276 Tahoma -11, mask 0 value 0, after columns: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 10, ex 0
+lv1276 Tahoma -11, mask 0 value 0, after items: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 10, ex 0
+lv1276 Tahoma -11, mask 0 value 0, after items, then resized to 300 x 230: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 11, ex 0
+lv1276 Tahoma -11, mask 0 value 0, after items, then LVM_UPDATE: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 11, ex 0
+lv1276 Tahoma -11, mask 0 value 0, after items, then LVM_ARRANGE: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 11, ex 0
+lv1276 Tahoma -11, mask 0 value 0, after items, then WM_SETFONT: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 11, ex 0
+lv1276 Tahoma -11, mask 0 value 0, after items, then the call again: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 11, ex 0
+lv1276 Tahoma -11, mask 0 value 0, after items, then the style set again and resized back with SWP_FRAMECHANGED: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 10, ex 0
+lv1276 Tahoma -11, mask 0 value 0, after icon view: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 40 51, top 0 per page 10, ex 0
+lv1276 Tahoma -11, FULLROWSELECT set and cleared, after made: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 10, ex 0
+lv1276 Tahoma -11, FULLROWSELECT set and cleared, after font: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 10, ex 0
+lv1276 Tahoma -11, FULLROWSELECT set and cleared, after columns: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 10, ex 0
+lv1276 Tahoma -11, FULLROWSELECT set and cleared, after items: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 10, ex 0
+lv1276 Tahoma -11, FULLROWSELECT set and cleared, after items, then resized to 300 x 230: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 11, ex 0
+lv1276 Tahoma -11, FULLROWSELECT set and cleared, after items, then LVM_UPDATE: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 11, ex 0
+lv1276 Tahoma -11, FULLROWSELECT set and cleared, after items, then LVM_ARRANGE: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 11, ex 0
+lv1276 Tahoma -11, FULLROWSELECT set and cleared, after items, then WM_SETFONT: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 11, ex 0
+lv1276 Tahoma -11, FULLROWSELECT set and cleared, after items, then the call again: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 11, ex 0
+lv1276 Tahoma -11, FULLROWSELECT set and cleared, after items, then the style set again and resized back with SWP_FRAMECHANGED: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 96 51, top 0 per page 10, ex 0
+lv1276 Tahoma -11, FULLROWSELECT set and cleared, after icon view: header 0,0 296 x 24 visible 1, layout 1 0,0 296 x 24, item 0 0 24 200 41, origin 1 0,0, view 0 0 40 51, top 0 per page 10, ex 0
+lv1276 Tahoma -11, FULLROWSELECT, LVS_NOCOLUMNHEADER, after made: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 17, origin 1 0,0, view 0 0 96 51, top 0 per page 11, ex 20
+lv1276 Tahoma -11, FULLROWSELECT, LVS_NOCOLUMNHEADER, after font: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 17, origin 1 0,0, view 0 0 96 51, top 0 per page 11, ex 20
+lv1276 Tahoma -11, FULLROWSELECT, LVS_NOCOLUMNHEADER, after columns: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 17, origin 1 0,0, view 0 0 96 51, top 0 per page 11, ex 20
+lv1276 Tahoma -11, FULLROWSELECT, LVS_NOCOLUMNHEADER, after items: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 17, origin 1 0,0, view 0 0 96 51, top 0 per page 11, ex 20
+lv1276 Tahoma -11, FULLROWSELECT, LVS_NOCOLUMNHEADER, after items, then resized to 300 x 230: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 17, origin 1 0,0, view 0 0 96 51, top 0 per page 13, ex 20
+lv1276 Tahoma -11, FULLROWSELECT, LVS_NOCOLUMNHEADER, after items, then LVM_UPDATE: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 17, origin 1 0,0, view 0 0 96 51, top 0 per page 13, ex 20
+lv1276 Tahoma -11, FULLROWSELECT, LVS_NOCOLUMNHEADER, after items, then LVM_ARRANGE: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 17, origin 1 0,0, view 0 0 96 51, top 0 per page 13, ex 20
+lv1276 Tahoma -11, FULLROWSELECT, LVS_NOCOLUMNHEADER, after items, then WM_SETFONT: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 17, origin 1 0,0, view 0 0 96 51, top 0 per page 13, ex 20
+lv1276 Tahoma -11, FULLROWSELECT, LVS_NOCOLUMNHEADER, after items, then the call again: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 17, origin 1 0,0, view 0 0 96 51, top 0 per page 13, ex 20
+lv1276 Tahoma -11, FULLROWSELECT, LVS_NOCOLUMNHEADER, after items, then the style set again and resized back with SWP_FRAMECHANGED: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 17, origin 1 0,0, view 0 0 96 51, top 0 per page 11, ex 20
+lv1276 Tahoma -11, FULLROWSELECT, LVS_NOCOLUMNHEADER, after icon view: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 17, origin 1 0,0, view 0 0 40 51, top 0 per page 11, ex 20
+lv1276 Tahoma -11, no call, LVS_NOCOLUMNHEADER, after made: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 17, origin 1 0,0, view 0 0 96 51, top 0 per page 11, ex 0
+lv1276 Tahoma -11, no call, LVS_NOCOLUMNHEADER, after font: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 17, origin 1 0,0, view 0 0 96 51, top 0 per page 11, ex 0
+lv1276 Tahoma -11, no call, LVS_NOCOLUMNHEADER, after columns: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 17, origin 1 0,0, view 0 0 96 51, top 0 per page 11, ex 0
+lv1276 Tahoma -11, no call, LVS_NOCOLUMNHEADER, after items: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 17, origin 1 0,0, view 0 0 96 51, top 0 per page 11, ex 0
+lv1276 Tahoma -11, no call, LVS_NOCOLUMNHEADER, after items, then resized to 300 x 230: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 17, origin 1 0,0, view 0 0 96 51, top 0 per page 13, ex 0
+lv1276 Tahoma -11, no call, LVS_NOCOLUMNHEADER, after items, then LVM_UPDATE: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 17, origin 1 0,0, view 0 0 96 51, top 0 per page 13, ex 0
+lv1276 Tahoma -11, no call, LVS_NOCOLUMNHEADER, after items, then LVM_ARRANGE: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 17, origin 1 0,0, view 0 0 96 51, top 0 per page 13, ex 0
+lv1276 Tahoma -11, no call, LVS_NOCOLUMNHEADER, after items, then WM_SETFONT: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 17, origin 1 0,0, view 0 0 96 51, top 0 per page 13, ex 0
+lv1276 Tahoma -11, no call, LVS_NOCOLUMNHEADER, after items, then the call again: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 17, origin 1 0,0, view 0 0 96 51, top 0 per page 13, ex 0
+lv1276 Tahoma -11, no call, LVS_NOCOLUMNHEADER, after items, then the style set again and resized back with SWP_FRAMECHANGED: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 17, origin 1 0,0, view 0 0 96 51, top 0 per page 11, ex 0
+lv1276 Tahoma -11, no call, LVS_NOCOLUMNHEADER, after icon view: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 17, origin 1 0,0, view 0 0 40 51, top 0 per page 11, ex 0
+lv1276 Arial -20, no call, after made: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 6, ex 0
+lv1276 Arial -20, no call, after font: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 6, ex 0
+lv1276 Arial -20, no call, after columns: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 6, ex 0
+lv1276 Arial -20, no call, after items: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 6, ex 0
+lv1276 Arial -20, no call, after items, then resized to 300 x 230: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 7, ex 0
+lv1276 Arial -20, no call, after items, then LVM_UPDATE: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 7, ex 0
+lv1276 Arial -20, no call, after items, then LVM_ARRANGE: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 7, ex 0
+lv1276 Arial -20, no call, after items, then WM_SETFONT: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 7, ex 0
+lv1276 Arial -20, no call, after items, then the call again: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 7, ex 0
+lv1276 Arial -20, no call, after items, then the style set again and resized back with SWP_FRAMECHANGED: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 6, ex 0
+lv1276 Arial -20, no call, after icon view: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 63 81, top 0 per page 6, ex 0
+lv1276 Arial -20, FULLROWSELECT, after made: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 6, ex 20
+lv1276 Arial -20, FULLROWSELECT, after font: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 6, ex 20
+lv1276 Arial -20, FULLROWSELECT, after columns: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 6, ex 20
+lv1276 Arial -20, FULLROWSELECT, after items: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 6, ex 20
+lv1276 Arial -20, FULLROWSELECT, after items, then resized to 300 x 230: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 7, ex 20
+lv1276 Arial -20, FULLROWSELECT, after items, then LVM_UPDATE: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 7, ex 20
+lv1276 Arial -20, FULLROWSELECT, after items, then LVM_ARRANGE: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 7, ex 20
+lv1276 Arial -20, FULLROWSELECT, after items, then WM_SETFONT: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 7, ex 20
+lv1276 Arial -20, FULLROWSELECT, after items, then the call again: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 7, ex 20
+lv1276 Arial -20, FULLROWSELECT, after items, then the style set again and resized back with SWP_FRAMECHANGED: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 6, ex 20
+lv1276 Arial -20, FULLROWSELECT, after icon view: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 63 81, top 0 per page 6, ex 20
+lv1276 Arial -20, GRIDLINES, after made: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 6, ex 1
+lv1276 Arial -20, GRIDLINES, after font: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 6, ex 1
+lv1276 Arial -20, GRIDLINES, after columns: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 6, ex 1
+lv1276 Arial -20, GRIDLINES, after items: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 6, ex 1
+lv1276 Arial -20, GRIDLINES, after items, then resized to 300 x 230: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 7, ex 1
+lv1276 Arial -20, GRIDLINES, after items, then LVM_UPDATE: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 7, ex 1
+lv1276 Arial -20, GRIDLINES, after items, then LVM_ARRANGE: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 7, ex 1
+lv1276 Arial -20, GRIDLINES, after items, then WM_SETFONT: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 7, ex 1
+lv1276 Arial -20, GRIDLINES, after items, then the call again: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 7, ex 1
+lv1276 Arial -20, GRIDLINES, after items, then the style set again and resized back with SWP_FRAMECHANGED: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 6, ex 1
+lv1276 Arial -20, GRIDLINES, after icon view: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 63 81, top 0 per page 6, ex 1
+lv1276 Arial -20, CHECKBOXES, after made: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 6, ex 4
+lv1276 Arial -20, CHECKBOXES, after font: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 6, ex 4
+lv1276 Arial -20, CHECKBOXES, after columns: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 6, ex 4
+lv1276 Arial -20, CHECKBOXES, after items: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 6, ex 4
+lv1276 Arial -20, CHECKBOXES, after items, then resized to 300 x 230: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 7, ex 4
+lv1276 Arial -20, CHECKBOXES, after items, then LVM_UPDATE: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 7, ex 4
+lv1276 Arial -20, CHECKBOXES, after items, then LVM_ARRANGE: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 7, ex 4
+lv1276 Arial -20, CHECKBOXES, after items, then WM_SETFONT: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 7, ex 4
+lv1276 Arial -20, CHECKBOXES, after items, then the call again: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 7, ex 4
+lv1276 Arial -20, CHECKBOXES, after items, then the style set again and resized back with SWP_FRAMECHANGED: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 6, ex 4
+lv1276 Arial -20, CHECKBOXES, after icon view: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 79 81, top 0 per page 6, ex 4
+lv1276 Arial -20, SUBITEMIMAGES, after made: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 6, ex 2
+lv1276 Arial -20, SUBITEMIMAGES, after font: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 6, ex 2
+lv1276 Arial -20, SUBITEMIMAGES, after columns: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 6, ex 2
+lv1276 Arial -20, SUBITEMIMAGES, after items: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 6, ex 2
+lv1276 Arial -20, SUBITEMIMAGES, after items, then resized to 300 x 230: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 7, ex 2
+lv1276 Arial -20, SUBITEMIMAGES, after items, then LVM_UPDATE: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 7, ex 2
+lv1276 Arial -20, SUBITEMIMAGES, after items, then LVM_ARRANGE: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 7, ex 2
+lv1276 Arial -20, SUBITEMIMAGES, after items, then WM_SETFONT: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 7, ex 2
+lv1276 Arial -20, SUBITEMIMAGES, after items, then the call again: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 7, ex 2
+lv1276 Arial -20, SUBITEMIMAGES, after items, then the style set again and resized back with SWP_FRAMECHANGED: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 6, ex 2
+lv1276 Arial -20, SUBITEMIMAGES, after icon view: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 63 81, top 0 per page 6, ex 2
+lv1276 Arial -20, HEADERDRAGDROP, after made: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 6, ex 10
+lv1276 Arial -20, HEADERDRAGDROP, after font: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 6, ex 10
+lv1276 Arial -20, HEADERDRAGDROP, after columns: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 6, ex 10
+lv1276 Arial -20, HEADERDRAGDROP, after items: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 6, ex 10
+lv1276 Arial -20, HEADERDRAGDROP, after items, then resized to 300 x 230: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 7, ex 10
+lv1276 Arial -20, HEADERDRAGDROP, after items, then LVM_UPDATE: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 7, ex 10
+lv1276 Arial -20, HEADERDRAGDROP, after items, then LVM_ARRANGE: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 7, ex 10
+lv1276 Arial -20, HEADERDRAGDROP, after items, then WM_SETFONT: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 7, ex 10
+lv1276 Arial -20, HEADERDRAGDROP, after items, then the call again: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 7, ex 10
+lv1276 Arial -20, HEADERDRAGDROP, after items, then the style set again and resized back with SWP_FRAMECHANGED: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 6, ex 10
+lv1276 Arial -20, HEADERDRAGDROP, after icon view: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 63 81, top 0 per page 6, ex 10
+lv1276 Arial -20, INFOTIP, after made: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 6, ex 400
+lv1276 Arial -20, INFOTIP, after font: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 6, ex 400
+lv1276 Arial -20, INFOTIP, after columns: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 6, ex 400
+lv1276 Arial -20, INFOTIP, after items: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 6, ex 400
+lv1276 Arial -20, INFOTIP, after items, then resized to 300 x 230: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 7, ex 400
+lv1276 Arial -20, INFOTIP, after items, then LVM_UPDATE: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 7, ex 400
+lv1276 Arial -20, INFOTIP, after items, then LVM_ARRANGE: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 7, ex 400
+lv1276 Arial -20, INFOTIP, after items, then WM_SETFONT: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 7, ex 400
+lv1276 Arial -20, INFOTIP, after items, then the call again: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 7, ex 400
+lv1276 Arial -20, INFOTIP, after items, then the style set again and resized back with SWP_FRAMECHANGED: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 6, ex 400
+lv1276 Arial -20, INFOTIP, after icon view: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 63 81, top 0 per page 6, ex 400
+lv1276 Arial -20, DOUBLEBUFFER, after made: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 6, ex 10000
+lv1276 Arial -20, DOUBLEBUFFER, after font: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 6, ex 10000
+lv1276 Arial -20, DOUBLEBUFFER, after columns: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 6, ex 10000
+lv1276 Arial -20, DOUBLEBUFFER, after items: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 6, ex 10000
+lv1276 Arial -20, DOUBLEBUFFER, after items, then resized to 300 x 230: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 7, ex 10000
+lv1276 Arial -20, DOUBLEBUFFER, after items, then LVM_UPDATE: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 7, ex 10000
+lv1276 Arial -20, DOUBLEBUFFER, after items, then LVM_ARRANGE: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 7, ex 10000
+lv1276 Arial -20, DOUBLEBUFFER, after items, then WM_SETFONT: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 7, ex 10000
+lv1276 Arial -20, DOUBLEBUFFER, after items, then the call again: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 7, ex 10000
+lv1276 Arial -20, DOUBLEBUFFER, after items, then the style set again and resized back with SWP_FRAMECHANGED: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 6, ex 10000
+lv1276 Arial -20, DOUBLEBUFFER, after icon view: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 63 81, top 0 per page 6, ex 10000
+lv1276 Arial -20, FULLROWSELECT mask only, after made: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 6, ex 0
+lv1276 Arial -20, FULLROWSELECT mask only, after font: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 6, ex 0
+lv1276 Arial -20, FULLROWSELECT mask only, after columns: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 6, ex 0
+lv1276 Arial -20, FULLROWSELECT mask only, after items: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 6, ex 0
+lv1276 Arial -20, FULLROWSELECT mask only, after items, then resized to 300 x 230: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 7, ex 0
+lv1276 Arial -20, FULLROWSELECT mask only, after items, then LVM_UPDATE: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 7, ex 0
+lv1276 Arial -20, FULLROWSELECT mask only, after items, then LVM_ARRANGE: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 7, ex 0
+lv1276 Arial -20, FULLROWSELECT mask only, after items, then WM_SETFONT: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 7, ex 0
+lv1276 Arial -20, FULLROWSELECT mask only, after items, then the call again: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 7, ex 0
+lv1276 Arial -20, FULLROWSELECT mask only, after items, then the style set again and resized back with SWP_FRAMECHANGED: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 6, ex 0
+lv1276 Arial -20, FULLROWSELECT mask only, after icon view: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 63 81, top 0 per page 6, ex 0
+lv1276 Arial -20, mask 0 value 0, after made: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 6, ex 0
+lv1276 Arial -20, mask 0 value 0, after font: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 6, ex 0
+lv1276 Arial -20, mask 0 value 0, after columns: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 6, ex 0
+lv1276 Arial -20, mask 0 value 0, after items: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 6, ex 0
+lv1276 Arial -20, mask 0 value 0, after items, then resized to 300 x 230: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 7, ex 0
+lv1276 Arial -20, mask 0 value 0, after items, then LVM_UPDATE: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 7, ex 0
+lv1276 Arial -20, mask 0 value 0, after items, then LVM_ARRANGE: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 7, ex 0
+lv1276 Arial -20, mask 0 value 0, after items, then WM_SETFONT: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 7, ex 0
+lv1276 Arial -20, mask 0 value 0, after items, then the call again: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 7, ex 0
+lv1276 Arial -20, mask 0 value 0, after items, then the style set again and resized back with SWP_FRAMECHANGED: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 6, ex 0
+lv1276 Arial -20, mask 0 value 0, after icon view: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 63 81, top 0 per page 6, ex 0
+lv1276 Arial -20, FULLROWSELECT set and cleared, after made: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 6, ex 0
+lv1276 Arial -20, FULLROWSELECT set and cleared, after font: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 6, ex 0
+lv1276 Arial -20, FULLROWSELECT set and cleared, after columns: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 6, ex 0
+lv1276 Arial -20, FULLROWSELECT set and cleared, after items: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 6, ex 0
+lv1276 Arial -20, FULLROWSELECT set and cleared, after items, then resized to 300 x 230: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 7, ex 0
+lv1276 Arial -20, FULLROWSELECT set and cleared, after items, then LVM_UPDATE: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 7, ex 0
+lv1276 Arial -20, FULLROWSELECT set and cleared, after items, then LVM_ARRANGE: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 7, ex 0
+lv1276 Arial -20, FULLROWSELECT set and cleared, after items, then WM_SETFONT: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 7, ex 0
+lv1276 Arial -20, FULLROWSELECT set and cleared, after items, then the call again: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 7, ex 0
+lv1276 Arial -20, FULLROWSELECT set and cleared, after items, then the style set again and resized back with SWP_FRAMECHANGED: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 96 81, top 0 per page 6, ex 0
+lv1276 Arial -20, FULLROWSELECT set and cleared, after icon view: header 0,0 296 x 27 visible 1, layout 1 0,0 296 x 27, item 0 0 27 200 54, origin 1 0,0, view 0 0 63 81, top 0 per page 6, ex 0
+lv1276 Arial -20, FULLROWSELECT, LVS_NOCOLUMNHEADER, after made: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 27, origin 1 0,0, view 0 0 96 81, top 0 per page 7, ex 20
+lv1276 Arial -20, FULLROWSELECT, LVS_NOCOLUMNHEADER, after font: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 27, origin 1 0,0, view 0 0 96 81, top 0 per page 7, ex 20
+lv1276 Arial -20, FULLROWSELECT, LVS_NOCOLUMNHEADER, after columns: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 27, origin 1 0,0, view 0 0 96 81, top 0 per page 7, ex 20
+lv1276 Arial -20, FULLROWSELECT, LVS_NOCOLUMNHEADER, after items: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 27, origin 1 0,0, view 0 0 96 81, top 0 per page 7, ex 20
+lv1276 Arial -20, FULLROWSELECT, LVS_NOCOLUMNHEADER, after items, then resized to 300 x 230: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 27, origin 1 0,0, view 0 0 96 81, top 0 per page 8, ex 20
+lv1276 Arial -20, FULLROWSELECT, LVS_NOCOLUMNHEADER, after items, then LVM_UPDATE: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 27, origin 1 0,0, view 0 0 96 81, top 0 per page 8, ex 20
+lv1276 Arial -20, FULLROWSELECT, LVS_NOCOLUMNHEADER, after items, then LVM_ARRANGE: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 27, origin 1 0,0, view 0 0 96 81, top 0 per page 8, ex 20
+lv1276 Arial -20, FULLROWSELECT, LVS_NOCOLUMNHEADER, after items, then WM_SETFONT: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 27, origin 1 0,0, view 0 0 96 81, top 0 per page 8, ex 20
+lv1276 Arial -20, FULLROWSELECT, LVS_NOCOLUMNHEADER, after items, then the call again: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 27, origin 1 0,0, view 0 0 96 81, top 0 per page 8, ex 20
+lv1276 Arial -20, FULLROWSELECT, LVS_NOCOLUMNHEADER, after items, then the style set again and resized back with SWP_FRAMECHANGED: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 27, origin 1 0,0, view 0 0 96 81, top 0 per page 7, ex 20
+lv1276 Arial -20, FULLROWSELECT, LVS_NOCOLUMNHEADER, after icon view: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 27, origin 1 0,0, view 0 0 63 81, top 0 per page 7, ex 20
+lv1276 Arial -20, no call, LVS_NOCOLUMNHEADER, after made: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 27, origin 1 0,0, view 0 0 96 81, top 0 per page 7, ex 0
+lv1276 Arial -20, no call, LVS_NOCOLUMNHEADER, after font: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 27, origin 1 0,0, view 0 0 96 81, top 0 per page 7, ex 0
+lv1276 Arial -20, no call, LVS_NOCOLUMNHEADER, after columns: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 27, origin 1 0,0, view 0 0 96 81, top 0 per page 7, ex 0
+lv1276 Arial -20, no call, LVS_NOCOLUMNHEADER, after items: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 27, origin 1 0,0, view 0 0 96 81, top 0 per page 7, ex 0
+lv1276 Arial -20, no call, LVS_NOCOLUMNHEADER, after items, then resized to 300 x 230: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 27, origin 1 0,0, view 0 0 96 81, top 0 per page 8, ex 0
+lv1276 Arial -20, no call, LVS_NOCOLUMNHEADER, after items, then LVM_UPDATE: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 27, origin 1 0,0, view 0 0 96 81, top 0 per page 8, ex 0
+lv1276 Arial -20, no call, LVS_NOCOLUMNHEADER, after items, then LVM_ARRANGE: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 27, origin 1 0,0, view 0 0 96 81, top 0 per page 8, ex 0
+lv1276 Arial -20, no call, LVS_NOCOLUMNHEADER, after items, then WM_SETFONT: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 27, origin 1 0,0, view 0 0 96 81, top 0 per page 8, ex 0
+lv1276 Arial -20, no call, LVS_NOCOLUMNHEADER, after items, then the call again: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 27, origin 1 0,0, view 0 0 96 81, top 0 per page 8, ex 0
+lv1276 Arial -20, no call, LVS_NOCOLUMNHEADER, after items, then the style set again and resized back with SWP_FRAMECHANGED: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 27, origin 1 0,0, view 0 0 96 81, top 0 per page 7, ex 0
+lv1276 Arial -20, no call, LVS_NOCOLUMNHEADER, after icon view: header 0,0 296 x 0 visible 1, layout 1 0,0 296 x 0, item 0 0 0 200 27, origin 1 0,0, view 0 0 63 81, top 0 per page 7, ex 0
+done

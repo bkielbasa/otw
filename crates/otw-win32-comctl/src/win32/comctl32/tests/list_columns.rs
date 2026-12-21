@@ -884,7 +884,7 @@ fn a_full_row_select_list_highlights_the_whole_row() {
         });
         ctx.shared.borrow_mut().gui.focus_hwnd = list;
         let (h, r) = (ListFont::of(&ctx, list).header_height(), row_height(&ctx, list));
-        let (row0, row1) = (h + 1, h + r + 1);
+        let row1 = h + r + 1;
         let highlight_ink = |x0: i32, x1: i32, y: i32| (x0..x1).any(|x| (y..y + r - 2).any(|y| list_pixel(&ctx, list, x, y) == sys_color(14)));
         // Without: the label's text only.
         listview_proc(&ctx, &mut program, list, 0x000F, 0, 0);
@@ -894,10 +894,14 @@ fn a_full_row_select_list_highlights_the_whole_row() {
         // With: the whole row, its texts in the highlight's colour.
         listview_proc(&ctx, &mut program, list, 0x1036, LVS_EX_FULLROWSELECT, LVS_EX_FULLROWSELECT);
         listview_proc(&ctx, &mut program, list, 0x000F, 0, 0);
+        // (Version 5's rows 2 under the header from then on, #1276.)
+        let top = rows_top(&ctx, list);
+        assert_eq!(top, h + 2);
+        let (row0, row1) = (top + 1, top + r + 1);
         for x in [4, 95, 101, 150, 158] {
             assert_eq!(list_pixel(&ctx, list, x, row1), sys_color(13), "{ptr_size}: ({x}) in the row");
         }
-        assert!(highlight_ink(100, 160, h + r), "the subitem's text in the highlight's colour");
+        assert!(highlight_ink(100, 160, top + r), "the subitem's text in the highlight's colour");
         assert_ne!(list_pixel(&ctx, list, 150, row0), sys_color(13), "not the row not selected");
         assert_ne!(list_pixel(&ctx, list, 200, row1), sys_color(13), "not past the columns");
         // Not focused: none, or the row in the button face with

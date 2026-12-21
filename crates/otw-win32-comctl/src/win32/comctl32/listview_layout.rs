@@ -380,6 +380,8 @@ pub(super) const EMPTY_LABEL_WIDTH: i32 = 39;
 /// What a report view's row is laid out with.
 pub(super) struct ReportLayout<'a> {
     pub(super) header: i32,
+    /// How far under the header the rows start (`rows_gap`, #1276).
+    pub(super) gap: i32,
     pub(super) row_height: i32,
     pub(super) columns: &'a [(Vec<u16>, i32)],
     /// The columns left to right, by index (the header's order, #605).
@@ -424,7 +426,7 @@ impl ReportLayout<'_> {
     /// The layout of `columns` in order and left-aligned.
     #[cfg(test)]
     pub(super) fn in_order(header: i32, row_height: i32, columns: &[(Vec<u16>, i32)], list_width: i32) -> ReportLayout<'_> {
-        ReportLayout { header, row_height, columns, order: (0..columns.len()).collect(), formats: vec![0; columns.len()], state: None, state_list: 0, check_boxes: false, v6: false, explorer: false, full_row: false, image: None, list_width, left: 0 }
+        ReportLayout { header, gap: 0, row_height, columns, order: (0..columns.len()).collect(), formats: vec![0; columns.len()], state: None, state_list: 0, check_boxes: false, v6: false, explorer: false, full_row: false, image: None, list_width, left: 0 }
     }
 
     /// Where column `sub` starts: the widths of those left of it.
@@ -490,7 +492,7 @@ impl ReportLayout<'_> {
     /// select bounds are the row's bounds ("w1" select 0 21 100 37).
     pub(super) fn item(&self, row: i32, text_width: i32) -> ItemRects {
         use crate::win32::gfx::Rect;
-        let (y, height) = (self.header + row * self.row_height, self.row_height);
+        let (y, height) = (self.header + self.gap + row * self.row_height, self.row_height);
         let mut x = self.state_left();
         let state = self.state.map(|(width, _)| {
             let hit = if self.v6 { Rect::new(x, y, x + width, y + height) } else { Rect::new(x + 1, y, x + width - 2, y + height) };
@@ -530,7 +532,7 @@ impl ReportLayout<'_> {
     pub(super) fn cell(&self, row: i32, sub: usize) -> Option<crate::win32::gfx::Rect> {
         let width = self.columns.get(sub)?.1;
         let left = self.left_of(sub);
-        let y = self.header + row * self.row_height;
+        let y = self.header + self.gap + row * self.row_height;
         Some(crate::win32::gfx::Rect::new(left, y, left + width, y + self.row_height))
     }
 
@@ -651,6 +653,32 @@ pub(super) fn header_height(ctx: &ApiContext, hwnd: u32) -> i32 {
         }
         header => crate::win32::header::layout_height(ctx, header),
     }
+}
+
+/// How far under its header a report view's rows start: 2 in comctl32
+/// version 5 once LVM_SETEXTENDEDLISTVIEWSTYLE was sent, whatever it set
+/// (a mask that changes nothing, a style set and cleared again), when
+/// (before the font, the columns or the items, in another view) and in
+/// every font, with LVS_NOCOLUMNHEADER from the client's top; the header
+/// and HDM_LAYOUT keep their height, and a resize, LVM_UPDATE,
+/// LVM_ARRANGE or WM_SETFONT later do not take it back. Version 6's
+/// start right under it (#1276; `scripts/windows-oracle/lv1066.c` round
+/// lv1276, run 50889992281, `testdata/lv1276-windows.txt`: "Segoe UI
+/// -12, no call, after items" header 19 and item 0 0 19 200 35,
+/// "FULLROWSELECT mask only, after made" item 0 0 21 200 37).
+pub(super) fn rows_gap(ctx: &ApiContext, hwnd: u32) -> i32 {
+    let v5 = !ctx.shared.borrow().uxtheme.themed;
+    if v5 && view_of(ctx, hwnd) == LVS_REPORT && with_list(ctx, hwnd, |list| list.ex_style_sent) {
+        2
+    } else {
+        0
+    }
+}
+
+/// Where a report view's first row starts in its client: under its
+/// header (`header_height`) and `rows_gap`.
+pub(super) fn rows_top(ctx: &ApiContext, hwnd: u32) -> i32 {
+    header_height(ctx, hwnd) + rows_gap(ctx, hwnd)
 }
 
 /// A row's height in report view: the font's, or the small or state
@@ -2383,6 +2411,7 @@ pub(super) fn report_layout<'a>(ctx: &ApiContext, hwnd: u32, columns: &'a [(Vec<
     let state = list_image(ctx, state_list, -1).0;
     ReportLayout {
         header: header_height(ctx, hwnd),
+        gap: rows_gap(ctx, hwnd),
         row_height: row_height(ctx, hwnd),
         columns,
         order,
@@ -2477,7 +2506,7 @@ pub(super) fn hit_test(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
     // The row at y, under the header too: a list scrolled down finds
     // the rows it hides there, in both versions (lv1260, "report, bars
     // scrolled": "y 0: ... 0:2/4" in version 5, "0:1/4" in version 6).
-    let (pitch, first) = (layout.row_height, layout.header - top as i32 * layout.row_height);
+    let (pitch, first) = (layout.row_height, layout.header + layout.gap - top as i32 * layout.row_height);
     let sub = column.filter(|&c| c != 0);
     let truncated = subitems && (v6 || sub.is_some());
     let index = if truncated { ((y - first) / pitch) as i64 } else { (y - first).div_euclid(pitch) as i64 };
@@ -2618,7 +2647,7 @@ pub(super) fn grid_of(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32)
 
 pub(super) fn visible_rows(ctx: &ApiContext, hwnd: u32) -> usize {
     let (_, height) = client_size(ctx, hwnd);
-    ((height - header_height(ctx, hwnd)) / row_height(ctx, hwnd)).max(1) as usize
+    ((height - rows_top(ctx, hwnd)) / row_height(ctx, hwnd)).max(1) as usize
 }
 
 pub(super) fn ensure_visible(ctx: &ApiContext, hwnd: u32, index: usize) {

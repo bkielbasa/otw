@@ -82,13 +82,13 @@ fn make(ctx: &ApiContext, program: &mut Program, view: &str, case: &str, top: i3
 #[test]
 fn hits_outside_the_client_as_on_windows() {
     let mut wrong = Vec::new();
-    let (mut checked, mut aside, mut rows_aside) = (0, 0, 0);
+    let (mut checked, mut aside) = (0, 0);
     for (oracle, v6) in [(include_str!("../../testdata/lv1260-windows.txt"), false), (include_str!("../../testdata/lv1260v6-windows.txt"), true)] {
         let (ctx, mut program, first) = program_list(4, 0);
         let program = &mut program;
         ctx.shared.borrow_mut().uxtheme.themed = v6;
         ctx.shared.borrow_mut().gui.window_mut(first).unwrap().visible = false;
-        let (mut lv, mut name, mut theirs, mut ours, mut tops) = (0, "", (0, 0), (0, 0), None);
+        let (mut lv, mut name, mut theirs, mut ours) = (0, "", (0, 0), (0, 0));
         for line in oracle.lines() {
             if let Some(rest) = line.strip_prefix("lv1260 ") {
                 let (what, client) = rest.split_once(": client ").unwrap();
@@ -100,20 +100,20 @@ fn hits_outside_the_client_as_on_windows() {
                 }
                 lv = make(&ctx, program, view, case, top);
                 (name, theirs, ours) = (what, (size[0], size[1]), client_size(&ctx, lv));
-                // Item 0's top on Windows and in OTW, and the rows'
-                // height, in the report view: version 5's rows start 2
-                // lower than OTW's after LVS_EX_FULLROWSELECT (#1276).
-                let (first, second) = (lv_rect(&ctx, program, lv, 0, 0).1, lv_rect(&ctx, program, lv, 1, 0).1);
-                tops = (view == "report").then_some((top, first, second - first));
-                // A list scrolled down finds the row under its header:
-                // Windows' there, or OTW's own where its rows are not
-                // Windows'.
+                // Item 0's top on Windows and in OTW, in the report
+                // view: the same, version 5's 2 under the header after
+                // LVS_EX_FULLROWSELECT too (#1276).
+                let first = lv_rect(&ctx, program, lv, 0, 0).1;
+                if view == "report" {
+                    assert_eq!(first, top, "version 6 {v6}, {what}: item 0's top");
+                }
+                // A list scrolled down finds the row under its header.
                 if view == "report" && case.contains("scrolled") {
                     let rows = oracle.lines().skip_while(|l| !l.ends_with(rest)).find(|l| l.starts_with("  y 0:")).unwrap();
                     let want = rows.split_once(": ").unwrap().1.split(' ').find(|p| p.starts_with("0:")).unwrap();
                     let (item, flags) = want[2..].split_once('/').unwrap();
                     assert!(item.parse::<i32>().unwrap() > 0 && flags == "4", "{want}");
-                    let row = if first == top { item.parse().unwrap() } else { (0 - first).div_euclid(second - first) };
+                    let row: i32 = item.parse().unwrap();
                     let got = ask(&ctx, program, lv, 0x1012, 0, 0);
                     if (got.0, got.2) != (row, LVHT_ONITEMLABEL) {
                         wrong.push(format!("version 6 {v6}, {name}: under the header found {got:?} for row {row} ({want}; item 0's top {first} for {top})"));
@@ -141,14 +141,6 @@ fn hits_outside_the_client_as_on_windows() {
                 // The same distance outside OTW's client.
                 let at = |p: i32, theirs: i32, ours: i32| if p >= theirs { p - theirs + ours } else { p };
                 let (ox, oy) = (at(x, theirs.0, ours.0), at(y, theirs.1, ours.1));
-                // (Aside: a row that is another where Windows' rows are
-                // not OTW's, #1276.)
-                if let Some((top, first, height)) = tops.filter(|t| t.0 != t.1) {
-                    if (y - top) / height != (oy - first) / height || (y - top).div_euclid(height) != (oy - first).div_euclid(height) {
-                        rows_aside += 1;
-                        continue;
-                    }
-                }
                 let got = ask(&ctx, program, lv, 0x1012, ox, oy);
                 if (got.0, got.2) != want {
                     wrong.push(format!("version 6 {v6}, {name} ({ours:?} for {theirs:?}): LVM_HITTEST at {x},{y} found {got:?} for {want:?}"));
@@ -169,7 +161,7 @@ fn hits_outside_the_client_as_on_windows() {
         }
     }
     assert!(wrong.is_empty(), "{} of {checked} wrong:\n{}", wrong.len(), wrong.join("\n"));
-    assert!(checked >= 3897 && rows_aside <= 9 && aside <= 9, "{checked} checked, {rows_aside} rows and {aside} labels aside");
+    assert!(checked >= 3897 && aside <= 9, "{checked} checked, {aside} labels aside");
 }
 
 /// #1265: LVM_SUBITEMHITTEST in lv1260's report list of 3 items (no
@@ -201,7 +193,7 @@ fn subitem_hits_far_above_and_with_images_as_on_windows() {
             }
             *lv = make(ctx, program, "report", "no bars", 0);
         };
-        let (mut name, mut lower, mut ends) = ("", 0, (0, 0));
+        let (mut name, mut ends) = ("", (0, 0));
         for line in oracle.lines() {
             if let Some(rest) = line.strip_prefix("lv1265 far, x ") {
                 fresh(&ctx, program, &mut lv);
@@ -238,19 +230,15 @@ fn subitem_hits_far_above_and_with_images_as_on_windows() {
                 with_list(&ctx, lv, |list| list.items.kept.iter_mut().enumerate().for_each(|(i, item)| item.image = i as i32));
                 let theirs: Vec<i32> = rest.split(" item 0 ").nth(1).unwrap().split(' ').take(4).map(|n| n.parse().unwrap()).collect();
                 let ours = lv_rect(&ctx, program, lv, 0, 0);
-                assert_eq!((ours.0, ours.2, ours.3 - ours.1), (theirs[0], theirs[2], theirs[3] - theirs[1]), "version 6 {v6}, {name}: item 0's bounds");
-                // (Windows' rows start lower than OTW's in version 5 by 2
-                // after an extended style is set (#1276): the points asked
-                // as far from OTW's rows. Version 6's start where Windows'
-                // do, under a header of 24, #1278.)
-                lower = ours.1 - theirs[1];
+                // (Version 5's rows 2 under the header after an extended
+                // style is set, #1276; version 6's under a header of 24,
+                // #1278.)
+                assert_eq!((ours.0, ours.1, ours.2, ours.3), (theirs[0], theirs[1], theirs[2], theirs[3]), "version 6 {v6}, {name}: item 0's bounds");
                 // Where the first column's label stops being hit, Windows'
                 // and OTW's ("Item 0" 33 wide in Segoe UI 9, narrower in
                 // OTW's Selawik, #1249).
                 let label: i32 = rest.split(" label ").nth(1).unwrap().split(' ').next().unwrap().parse().unwrap();
                 ends = (label + WINDOWS_ITEM_0 + 8, lv_rect(&ctx, program, lv, 0, 2).0 + text_width(&ctx, lv, "Item 0") + 8);
-                let set = matches!(name, "check boxes" | "subitem images");
-                assert_eq!(lower, if set && !v6 { -2 } else { 0 }, "version 6 {v6}, {name}");
                 continue;
             }
             let Some(row) = line.strip_prefix("  y ") else { continue };
@@ -260,8 +248,6 @@ fn subitem_hits_far_above_and_with_images_as_on_windows() {
             for pair in points.chunks(2) {
                 let (x, hit) = pair[0].split_once(':').unwrap();
                 let x: i32 = x.parse().unwrap();
-                let shown = y;
-                let y = y + lower;
                 // (Aside: between OTW's text's end and Windows'.)
                 if (ends.0.min(ends.1)..ends.0.max(ends.1)).contains(&x) {
                     aside += 2;
@@ -275,11 +261,11 @@ fn subitem_hits_far_above_and_with_images_as_on_windows() {
                 let want_sub = (sub_item.parse::<i32>().unwrap(), sub.parse::<i32>().unwrap(), u32::from_str_radix(sub_flags, 16).unwrap());
                 let got = ask(&ctx, program, lv, 0x1012, x, y);
                 if (got.0, got.2) != want {
-                    wrong.push(format!("version 6 {v6}, {name}: LVM_HITTEST at {x},{shown} found {got:?} for {want:?}"));
+                    wrong.push(format!("version 6 {v6}, {name}: LVM_HITTEST at {x},{y} found {got:?} for {want:?}"));
                 }
                 let got = ask(&ctx, program, lv, 0x1039, x, y);
                 if got != want_sub {
-                    wrong.push(format!("version 6 {v6}, {name}: LVM_SUBITEMHITTEST at {x},{shown} found {got:?} for {want_sub:?}"));
+                    wrong.push(format!("version 6 {v6}, {name}: LVM_SUBITEMHITTEST at {x},{y} found {got:?} for {want_sub:?}"));
                 }
                 checked += 2;
             }

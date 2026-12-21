@@ -345,6 +345,10 @@ pub struct ListView {
     pub(super) columns: Vec<(Vec<u16>, i32)>,
     pub(super) items: Rows,
     pub(super) ex_style: u32,
+    /// LVM_SETEXTENDEDLISTVIEWSTYLE was sent, whatever it changed:
+    /// version 5's report rows start 2 under the header from then on
+    /// (#1276, `rows_gap`).
+    pub(super) ex_style_sent: bool,
     pub(super) top: usize,
     /// A report view scrolled sideways: the pixels left of its client
     /// area (its horizontal scroll bar's position, #881).
@@ -846,7 +850,7 @@ pub(super) fn pressed_item(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd:
     if view != LVS_REPORT {
         return icon_item_at(ctx, memory, hwnd, view, x, y).map_or(Pressed::Nothing, Pressed::Item);
     }
-    let header = header_height(ctx, hwnd);
+    let header = rows_top(ctx, hwnd);
     let row_height = row_height(ctx, hwnd);
     let (top, total) = with_list(ctx, hwnd, |list| (list.top, list.items.len()));
     if y < header {

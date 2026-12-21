@@ -75,7 +75,7 @@ fn to_content(ctx: &ApiContext, hwnd: u32, (x, y): (i32, i32)) -> (i32, i32) {
         return (x, y);
     }
     let top = with_list(ctx, hwnd, |list| list.top) as i32;
-    (x, y - header_height(ctx, hwnd) + top * row_height(ctx, hwnd))
+    (x, y - rows_top(ctx, hwnd) + top * row_height(ctx, hwnd))
 }
 
 /// A content rectangle on the client (where the marquee is drawn).
@@ -123,7 +123,7 @@ pub(super) fn marquee(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32,
     let mut point = client_point(ctx, ctx.shared.borrow().gui.cursor);
     let update = |ctx: &ApiContext, memory: &mut dyn GuestMemory, point: (i32, i32), inside: &mut Vec<usize>| {
         let (width, height) = client_size(ctx, hwnd);
-        let clamped = (point.0.clamp(0, width), point.1.clamp(header_height(ctx, hwnd), height));
+        let clamped = (point.0.clamp(0, width), point.1.clamp(rows_top(ctx, hwnd), height));
         let frame = frame(origin, to_content(ctx, hwnd, clamped));
         let new = marquee_items(ctx, memory, hwnd, frame);
         let ctrl = ctx.shared.borrow().gui.keys[0x11] & 0x80 != 0;
@@ -143,7 +143,7 @@ pub(super) fn marquee(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32,
                 update(ctx, memory, point, &mut inside);
             }
             user::Held::Tick if view_of(ctx, hwnd) == LVS_REPORT => {
-                let (shown, (_, height), header, row) = (visible_rows(ctx, hwnd), client_size(ctx, hwnd), header_height(ctx, hwnd), row_height(ctx, hwnd));
+                let (shown, (_, height), header, row) = (visible_rows(ctx, hwnd), client_size(ctx, hwnd), rows_top(ctx, hwnd), row_height(ctx, hwnd));
                 let scrolled = with_list(ctx, hwnd, |list| {
                     let top = marquee_scroll(list.top, shown, list.items.len(), point.1, (header, height), row);
                     core::mem::replace(&mut list.top, top) != top

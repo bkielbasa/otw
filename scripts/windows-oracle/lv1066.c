@@ -64,6 +64,8 @@
  * images and state images.
  * `lv1278` (#1278, both versions): a header's height by font, theme,
  * images and style, alone and in a report list, with item 0's top.
+ * `lv1276` (#1276, both versions): where a report list's rows start
+ * after LVM_SETEXTENDEDLISTVIEWSTYLE, by call, font and when it is sent.
  * `lv1187` (#1187, both versions, built 32- and 64-bit): LVM_SETICONSPACING
  * of -1 spelled as (LPARAM)-1 and as MAKELPARAM(-1, -1), and halves of -1.
  *
@@ -2579,6 +2581,143 @@ static void lv1278(void) {
                 }
 }
 
+/* lv1276 (#1276, both versions): where a report list's rows start after
+ * LVM_SETEXTENDEDLISTVIEWSTYLE. A list 300 x 200 (a 3D border, two
+ * columns of 100, three items) in each font, with each call (or none),
+ * sent right after CreateWindow, after the font, after the columns, after
+ * the items, or in icon view before the style is changed to report; then,
+ * for the call after the items, a later resize, LVM_UPDATE, LVM_ARRANGE,
+ * WM_SETFONT and the same style set again. Each line: the header's window
+ * in the list's client, HDM_LAYOUT's answer for the client, item 0's
+ * LVIR_BOUNDS, LVM_GETORIGIN, LVM_GETVIEWRECT, LVM_GETTOPINDEX,
+ * LVM_GETCOUNTPERPAGE and the extended style. */
+static void state1276(const char *what, HWND lv) {
+    HWND hdr = (HWND)SendMessageW(lv, LVM_GETHEADER, 0, 0);
+    RECT wr = {0, 0, 0, 0}, client, b, view = {0, 0, 0, 0};
+    if (hdr) {
+        GetWindowRect(hdr, &wr);
+        MapWindowPoints(0, lv, (POINT *)&wr, 2);
+    }
+    GetClientRect(lv, &client);
+    RECT rc = client;
+    WINDOWPOS wp;
+    memset(&wp, 0, sizeof wp);
+    HDLAYOUT hl = {&rc, &wp};
+    int ok = hdr ? (int)SendMessageW(hdr, HDM_LAYOUT, 0, (LPARAM)&hl) : 0;
+    rect_of(lv, 0, LVIR_BOUNDS, &b);
+    POINT origin = {-99, -99};
+    int got = (int)SendMessageW(lv, LVM_GETORIGIN, 0, (LPARAM)&origin);
+    SendMessageW(lv, LVM_GETVIEWRECT, 0, (LPARAM)&view);
+    printf("%s: header %ld,%ld %ld x %ld visible %d, layout %d %d,%d %d x %d, item 0 %ld %ld %ld %ld, origin %d %ld,%ld, view %ld %ld %ld %ld, top %d per page %d, ex %lx\n", what, wr.left, wr.top, wr.right - wr.left, wr.bottom - wr.top, hdr && IsWindowVisible(hdr), ok, wp.x, wp.y, wp.cx, wp.cy, b.left, b.top, b.right, b.bottom, got, origin.x, origin.y, view.left, view.top, view.right, view.bottom, (int)SendMessageW(lv, LVM_GETTOPINDEX, 0, 0), (int)SendMessageW(lv, LVM_GETCOUNTPERPAGE, 0, 0), (unsigned long)SendMessageW(lv, LVM_GETEXTENDEDLISTVIEWSTYLE, 0, 0));
+}
+
+static void lv1276(void) {
+    static const struct {
+        const WCHAR *face;
+        int height;
+        const char *name;
+    } fonts[] = {{0, 0, "none"}, {L"Segoe UI", -12, "Segoe UI -12"}, {L"Tahoma", -11, "Tahoma -11"}, {L"Arial", -20, "Arial -20"}};
+    static const struct {
+        DWORD mask, value, mask2, value2, style;
+        const char *name;
+    } calls[] = {
+        {0, 0, 0, 0, 0, "no call"},
+        {LVS_EX_FULLROWSELECT, LVS_EX_FULLROWSELECT, 0, 0, 0, "FULLROWSELECT"},
+        {LVS_EX_GRIDLINES, LVS_EX_GRIDLINES, 0, 0, 0, "GRIDLINES"},
+        {LVS_EX_CHECKBOXES, LVS_EX_CHECKBOXES, 0, 0, 0, "CHECKBOXES"},
+        {LVS_EX_SUBITEMIMAGES, LVS_EX_SUBITEMIMAGES, 0, 0, 0, "SUBITEMIMAGES"},
+        {LVS_EX_HEADERDRAGDROP, LVS_EX_HEADERDRAGDROP, 0, 0, 0, "HEADERDRAGDROP"},
+        {LVS_EX_INFOTIP, LVS_EX_INFOTIP, 0, 0, 0, "INFOTIP"},
+        {LVS_EX_DOUBLEBUFFER, LVS_EX_DOUBLEBUFFER, 0, 0, 0, "DOUBLEBUFFER"},
+        {LVS_EX_FULLROWSELECT, 0, 0, 0, 0, "FULLROWSELECT mask only"},
+        {0, 0, 0, 0, 0, "mask 0 value 0"},
+        {LVS_EX_FULLROWSELECT, LVS_EX_FULLROWSELECT, LVS_EX_FULLROWSELECT, 0, 0, "FULLROWSELECT set and cleared"},
+        {LVS_EX_FULLROWSELECT, LVS_EX_FULLROWSELECT, 0, 0, LVS_NOCOLUMNHEADER, "FULLROWSELECT, LVS_NOCOLUMNHEADER"},
+        {0, 0, 0, 0, LVS_NOCOLUMNHEADER, "no call, LVS_NOCOLUMNHEADER"},
+    };
+    static const char *const whens[] = {"made", "font", "columns", "items", "icon view"};
+    char what[240];
+    for (int f = 0; f < 4; f++) {
+        HFONT font = fonts[f].face ? CreateFontW(fonts[f].height, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, 0, 0, fonts[f].face) : 0;
+        for (int c = 0; c < (int)(sizeof calls / sizeof calls[0]); c++)
+            for (int w = 0; w < 5; w++) {
+                DWORD extra = calls[c].style & LVS_NOCOLUMNHEADER;
+                int send = c != 0 && c != 12;
+                HWND lv = CreateWindowExW(WS_EX_CLIENTEDGE, WC_LISTVIEWW, L"", WS_CHILD | WS_VISIBLE | LVS_SHAREIMAGELISTS | extra | (w == 4 ? LVS_ICON : LVS_REPORT), 10, 10, 300, 200, top, 0, GetModuleHandleW(0), 0);
+#define CALL1276()                                                                                 \
+    do {                                                                                           \
+        if (send) {                                                                                \
+            SendMessageW(lv, LVM_SETEXTENDEDLISTVIEWSTYLE, calls[c].mask, calls[c].value);         \
+            if (calls[c].mask2)                                                                    \
+                SendMessageW(lv, LVM_SETEXTENDEDLISTVIEWSTYLE, calls[c].mask2, calls[c].value2);   \
+        }                                                                                          \
+    } while (0)
+                if (w == 0)
+                    CALL1276();
+                if (font)
+                    SendMessageW(lv, WM_SETFONT, (WPARAM)font, TRUE);
+                if (w == 1)
+                    CALL1276();
+                LVCOLUMNW col;
+                memset(&col, 0, sizeof col);
+                col.mask = LVCF_WIDTH | LVCF_TEXT;
+                col.cx = 100;
+                col.pszText = L"Name";
+                SendMessageW(lv, LVM_INSERTCOLUMNW, 0, (LPARAM)&col);
+                col.pszText = L"Size";
+                col.mask |= LVCF_SUBITEM;
+                col.iSubItem = 1;
+                SendMessageW(lv, LVM_INSERTCOLUMNW, 1, (LPARAM)&col);
+                if (w == 2)
+                    CALL1276();
+                for (int k = 0; k < 3; k++) {
+                    LVITEMW it;
+                    memset(&it, 0, sizeof it);
+                    it.mask = LVIF_TEXT;
+                    it.iItem = k;
+                    it.pszText = (WCHAR *)names[k];
+                    SendMessageW(lv, LVM_INSERTITEMW, 0, (LPARAM)&it);
+                }
+                if (w == 3 || w == 4)
+                    CALL1276();
+                if (w == 4)
+                    SetWindowLongW(lv, GWL_STYLE, (GetWindowLongW(lv, GWL_STYLE) & ~LVS_TYPEMASK) | LVS_REPORT);
+                spin(20);
+                sprintf(what, "lv1276 %s, %s, after %s", fonts[f].name, calls[c].name, whens[w]);
+                state1276(what, lv);
+                if (w == 3) {
+                    SetWindowPos(lv, 0, 0, 0, 300, 230, SWP_NOMOVE | SWP_NOZORDER);
+                    spin(20);
+                    sprintf(what, "lv1276 %s, %s, after items, then resized to 300 x 230", fonts[f].name, calls[c].name);
+                    state1276(what, lv);
+                    SendMessageW(lv, LVM_UPDATE, 0, 0);
+                    spin(20);
+                    sprintf(what, "lv1276 %s, %s, after items, then LVM_UPDATE", fonts[f].name, calls[c].name);
+                    state1276(what, lv);
+                    SendMessageW(lv, LVM_ARRANGE, LVA_DEFAULT, 0);
+                    spin(20);
+                    sprintf(what, "lv1276 %s, %s, after items, then LVM_ARRANGE", fonts[f].name, calls[c].name);
+                    state1276(what, lv);
+                    SendMessageW(lv, WM_SETFONT, (WPARAM)(font ? font : (HFONT)SendMessageW(lv, WM_GETFONT, 0, 0)), TRUE);
+                    spin(20);
+                    sprintf(what, "lv1276 %s, %s, after items, then WM_SETFONT", fonts[f].name, calls[c].name);
+                    state1276(what, lv);
+                    CALL1276();
+                    spin(20);
+                    sprintf(what, "lv1276 %s, %s, after items, then the call again", fonts[f].name, calls[c].name);
+                    state1276(what, lv);
+                    SetWindowLongW(lv, GWL_STYLE, GetWindowLongW(lv, GWL_STYLE));
+                    SetWindowPos(lv, 0, 0, 0, 300, 200, SWP_NOMOVE | SWP_NOZORDER | SWP_FRAMECHANGED);
+                    spin(20);
+                    sprintf(what, "lv1276 %s, %s, after items, then the style set again and resized back with SWP_FRAMECHANGED", fonts[f].name, calls[c].name);
+                    state1276(what, lv);
+                }
+#undef CALL1276
+                DestroyWindow(lv);
+            }
+    }
+}
+
 int main(int argc, char **argv) {
     setvbuf(stdout, 0, _IONBF, 0);
     /* (lv1237's clicks wait out the double-click time.) */
@@ -2690,6 +2829,12 @@ int main(int argc, char **argv) {
         spin(100);
         printf("lv1249: foreground %d\n", GetForegroundWindow() == top);
         lv1125(runs1249, (int)(sizeof runs1249 / sizeof runs1249[0]), 0);
+        DestroyWindow(top);
+        printf("done\n");
+        return 0;
+    }
+    if (argc > 1 && !strcmp(argv[1], "lv1276")) {
+        lv1276();
         DestroyWindow(top);
         printf("done\n");
         return 0;

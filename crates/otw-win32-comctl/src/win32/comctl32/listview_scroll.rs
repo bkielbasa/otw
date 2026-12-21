@@ -56,7 +56,7 @@ pub(super) fn sync_list_scroll(ctx: &ApiContext, memory: &mut dyn GuestMemory, h
     let mut icons = false;
     if view == LVS_REPORT {
         let (total, columns) = (total as i32, with_list(ctx, hwnd, |list| list.columns.iter().map(|c| c.1).sum::<i32>()));
-        let (header, row) = (header_height(ctx, hwnd), row_height(ctx, hwnd).max(1));
+        let (header, row) = (rows_top(ctx, hwnd), row_height(ctx, hwnd).max(1));
         let fit = |height: i32| ((height - header) / row).max(0);
         let (vertical, horizontal) = if scrolls {
             let mut horizontal = columns > width;

@@ -725,6 +725,7 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
             }
             let old = with_list(ctx, hwnd, |list| {
                 let old = list.ex_style;
+                list.ex_style_sent = true;
                 let mask = if wparam == 0 { u32::MAX } else { wparam };
                 list.ex_style = (list.ex_style & !mask) | (lparam & mask);
                 if list.ex_style & LVS_EX_CHECKBOXES != 0 {
