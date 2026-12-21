@@ -31,7 +31,9 @@
 //! - A geometric pen's dashes are followed (`PenDraw::dash_pattern`: in
 //!   widths, each dash a width shorter with round or square caps); each
 //!   dash is an open figure of its own, its corners joined, and a dash of
-//!   no length still gets its caps.
+//!   no length still gets its caps. (Only under a transform that turns
+//!   or shears: any other dashed pen is widened in sixteenths as Windows
+//!   does, `gdipen::fixed::dashes`, #1192.)
 //!
 //! Lines along the axes and their corners come out as Windows' points
 //! exactly. Diagonal lines can be a pixel off: Windows does not round

@@ -165,7 +165,7 @@ impl Path {
     pub fn traces16(&self) -> Vec<fixed::Trace> {
         let mut out: Vec<fixed::Trace> = Vec::new();
         let at = |i: usize| point16((self.points[i].0, self.points[i].1));
-        let start = |p: P16| fixed::Trace { points: vec![p], dirs: Vec::new(), smooth: vec![false], closed: false };
+        let start = |p: P16| fixed::Trace { points: vec![p], smooth: vec![false], ..fixed::Trace::default() };
         let mut i = 0;
         while i < self.points.len() {
             match self.points[i].2 & !PT_CLOSEFIGURE {
@@ -838,14 +838,17 @@ fn widened(path: &Path, pen: &WidenPen, l: [f32; 4]) -> Vec<(f32, f32, u8)> {
     out
 }
 
-/// `path` widened by a solid pen as Windows widens it (#1102): each
-/// figure's points in sixteenths (Béziers flattened) round the pen's
-/// polygon ([`fixed::outline`]), the outline's points sixteenths too.
-/// None when a figure has no length to widen along.
-fn widened16(path: &Path, pen: fixed::Pen) -> Option<Vec<(f32, f32, u8)>> {
+/// `path` widened by a pen as Windows widens it (#1102): each figure's
+/// points in sixteenths (Béziers flattened) round the pen's polygon
+/// ([`fixed::outline`]), the outline's points sixteenths too; with
+/// `dashes` (a geometric pen's, in logical units) each dash a figure of
+/// its own ([`fixed::outline_dashed`], #1192). None when a solid pen's
+/// figure has no length to widen along.
+fn widened16(path: &Path, pen: fixed::Pen, dashes: &[u32]) -> Option<Vec<(f32, f32, u8)>> {
     let mut out = Vec::new();
     for trace in path.traces16() {
-        for figure in fixed::outline_trace(pen, &trace)? {
+        let figures = if dashes.is_empty() { fixed::outline_trace(pen, &trace)? } else { fixed::outline_dashed(pen, &trace, dashes) };
+        for figure in figures {
             let n = figure.len();
             for (i, p) in figure.into_iter().enumerate() {
                 let kind = if i == 0 { PT_MOVETO } else if i + 1 == n { PT_LINETO | PT_CLOSEFIGURE } else { PT_LINETO };
@@ -869,11 +872,11 @@ fn surface_traces(path: &Path, origin: (i32, i32), close: bool) -> Vec<fixed::Tr
     traces
 }
 
-/// Whether the 28.4 widener draws the DC's pen: a solid wide one that
-/// no transform turns or shears.
+/// Whether the 28.4 widener draws the DC's pen: a solid wide one or a
+/// dashed geometric one that no transform turns or shears.
 fn widens16(dctx: &gdi::DrawCtx) -> bool {
     let (pen, l) = (&dctx.pen, linear(&dctx.attrs));
-    !pen.null && pen.region && pen.width > 1 && pen.dashes.is_empty() && l[1] == 0.0 && l[2] == 0.0 && !dctx.attrs.mirrored()
+    pen.widens_fixed() && l[1] == 0.0 && l[2] == 0.0 && !dctx.attrs.mirrored()
 }
 
 /// Half the width of the DC's pen if it is a PS_INSIDEFRAME pen, for
@@ -1158,15 +1161,16 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 };
                 let widen = WidenPen { style: pen.style, width: f64::from(pen.width.max(1)), miter: f64::from(dc.attrs.miter_limit), dashes };
                 let l = linear(&dc.attrs);
-                // A solid pen widens in sixteenths, as Windows does
-                // (#1102); a dashed one, and one a transform turns or
-                // shears, keep the older outline of whole points.
+                // A pen widens in sixteenths, as Windows does (#1102; a
+                // dashed geometric one dash by dash, #1192); one a
+                // transform turns or shears keeps the older outline of
+                // whole points.
                 let draw = shared.gdi.pen_draw(&dc.attrs, (0, 0));
-                let fixed = (widen.dashes.is_empty() && !draw.null && l[1] == 0.0 && l[2] == 0.0).then(|| gdipen::widen_pen(&draw));
+                let fixed = (!draw.null && l[1] == 0.0 && l[2] == 0.0 && (widen.dashes.is_empty() || draw.widens_fixed())).then(|| (gdipen::widen_pen(&draw), draw.dash_units.clone()));
                 (!cosmetic_ext).then_some((widen, l, fixed))
             });
             let widened = match (shared.gdipath.paths.get(&hdc), pen) {
-                (Some(path), Some(Some((pen, l, fixed)))) if !path.open => Some(match fixed.and_then(|f| widened16(path, f)) {
+                (Some(path), Some(Some((pen, l, fixed)))) if !path.open => Some(match fixed.and_then(|(f, dashes)| widened16(path, f, &dashes)) {
                     Some(points) => Path { points, ..path.clone() },
                     None => Path { points: widened(path, &pen, l), ..path.clone() },
                 }),

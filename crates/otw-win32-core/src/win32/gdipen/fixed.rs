@@ -34,6 +34,10 @@
 //!   corner (16X, 16Y) is, the span on a row from the first crossing
 //!   to the next where the winding is 0 again, half-open.
 //!
+//! - A dashed geometric pen: each dash widened as an open figure of its
+//!   own, the pattern counted along each line's length in whole logical
+//!   units ([`dashes`], #1192).
+//!
 //! With these, all 240 lines of the first round, all 470 polyline
 //! corners of `caps1032b-join` and the 864 of `caps1103-turn` to the
 //! sixteenth, every round and flat cap of the fans of directions
@@ -232,8 +236,15 @@ pub fn flatten_bezier(p: [(f64, f64); 4], out: &mut Vec<P16>) {
 /// along the edge 17,51 of a 7.5 by 9 pixel pen's polygon, its mirror
 /// images and each backwards: the end with the larger y all eight times,
 /// which has the smaller x in four.
+///
+/// The diamond of a pen one pixel wide takes y at 45 degrees too
+/// (measured, caps1192 "tie1192": lines and curves starting each
+/// diagonal way; up and right the cap starts at -8,0 and down and left
+/// at 0,8, where the wider pens' start at the vertex with the larger x).
 fn support(nib: &[P16], n: P16) -> P16 {
-    let key = |p: P16| if n.0.abs() > n.1.abs() { (p.1, p.0) } else { p };
+    let diamond = nib.len() == 4 && nib.contains(&(8, 0)) && nib.contains(&(0, 8));
+    let down = n.0.abs() > n.1.abs() || (diamond && n.0.abs() == n.1.abs());
+    let key = |p: P16| if down { (p.1, p.0) } else { p };
     let mut best = nib[0];
     for &p in nib {
         let (a, b) = (dot(p, n), dot(best, n));
@@ -582,6 +593,19 @@ impl Widener<'_> {
     }
 }
 
+/// A logical unit in pixels across and down, and the length of the line
+/// `d` (sixteenths of a pixel) in logical units as the widener counts
+/// it: of the line's vector made whole logical units, cut off towards
+/// minus infinity where a logical unit is a pixel and to the nearest
+/// otherwise (see [`square_shift`]; a dashed pen's dashes are counted
+/// along the same length, [`dashes`]).
+fn whole_length(pen: &Pen, d: P16) -> ((f64, f64), f64) {
+    let (sx, sy) = (pen.unit.0.max(1e-9), pen.unit.1.max(1e-9));
+    let pixels = sx == 1.0 && sy == 1.0;
+    let whole = |d: i32, s: f64| if pixels { d.div_euclid(16) as f64 } else { (d as f64 / s / 16.0).round() };
+    ((sx, sy), whole(d.0, sx).hypot(whole(d.1, sy)))
+}
+
 /// How far a square cap is out from a flat one, for a line in direction
 /// `d` (sixteenths of a pixel): half the pen's width along the line,
 /// where the line's length is taken in whole logical units.
@@ -599,16 +623,15 @@ impl Widener<'_> {
 /// flat one. A path under a world transform of 1/16, where a logical
 /// unit is a sixteenth, has every cap r out.
 fn square_shift(pen: &Pen, d: P16) -> P16 {
-    let (sx, sy) = (pen.unit.0.max(1e-9), pen.unit.1.max(1e-9));
-    // The line in logical sixteenths, and in whole units.
-    let v = (d.0 as f64 / sx, d.1 as f64 / sy);
-    let pixels = sx == 1.0 && sy == 1.0;
-    let whole = |v: f64, d: i32| if pixels { d.div_euclid(16) as f64 } else { (v / 16.0).round() };
-    let len = 16.0 * whole(v.0, d.0).hypot(whole(v.1, d.1));
+    let ((sx, sy), len) = whole_length(pen, d);
     if len == 0.0 {
         return (0, 0);
     }
-    ((pen.radius.0 as f64 * v.0 / len).round() as i32, (pen.radius.1 as f64 * v.1 / len).round() as i32)
+    // Over the length in sixteenths of a pixel each way, so that a half
+    // stays one (measured, caps1192: a cap 61.5 sixteenths out, of a pen
+    // 3.75 pixels high on a line 82 long counted as 4 units of 1.25
+    // pixels, is 62 out).
+    ((pen.radius.0 as f64 * d.0 as f64 / (16.0 * len * sx)).round() as i32, (pen.radius.1 as f64 * d.1 as f64 / (16.0 * len * sy)).round() as i32)
 }
 
 /// Where the sides through `p1` along `d1` and `p2` along `d2` meet,
@@ -635,7 +658,7 @@ fn miter(p1: P16, d1: P16, p2: P16, d2: P16, e1: P16, e2: P16, limit: f32) -> Op
 /// figure for an open one, two (right side, left side) for a closed
 /// one. None when it has no length (no direction to widen across).
 pub fn outline(pen: Pen, points: &[P16], closed: bool) -> Option<Vec<Vec<P16>>> {
-    outline_trace(pen, &Trace { points: points.to_vec(), dirs: Vec::new(), smooth: Vec::new(), closed })
+    outline_trace(pen, &Trace { points: points.to_vec(), closed, ..Trace::default() })
 }
 
 /// A polyline to widen: its points in sixteenths and, for each line
@@ -660,6 +683,14 @@ pub struct Trace {
     pub dirs: Vec<Option<P16>>,
     pub smooth: Vec<bool>,
     pub closed: bool,
+    /// For each line, the line it is a part of when it is a dash's piece
+    /// of a longer one: a mitre's sides and a square cap's length are
+    /// that line's ([`dashes`]).
+    pub lines: Vec<Option<P16>>,
+    /// The point whose left side the outline of an open trace starts at
+    /// when it is not the first: where a closed figure's last dash goes
+    /// on into its first ([`dashes`]).
+    pub first: usize,
 }
 
 /// The directions a Bézier starts and ends in (None for one without
@@ -677,27 +708,39 @@ pub fn outline_trace(pen: Pen, trace: &Trace) -> Option<Vec<Vec<P16>>> {
     let mut pts: Vec<P16> = Vec::with_capacity(trace.points.len());
     let mut given: Vec<Option<P16>> = Vec::with_capacity(trace.points.len());
     let mut smooth: Vec<bool> = Vec::with_capacity(trace.points.len());
+    let mut whole: Vec<Option<P16>> = Vec::with_capacity(trace.points.len());
+    let mut first = 0;
     for (i, &p) in trace.points.iter().enumerate() {
-        if pts.last() != Some(&p) {
+        // A dash's piece of a line keeps its place without length too.
+        let part = i > 0 && trace.lines.get(i - 1).copied().flatten().is_some_and(|d| d != (0, 0));
+        if pts.last() != Some(&p) || part {
             if !pts.is_empty() {
                 given.push(trace.dirs.get(i - 1).copied().flatten());
+                whole.push(trace.lines.get(i - 1).copied().flatten());
             }
             pts.push(p);
             smooth.push(trace.smooth.get(i).copied().unwrap_or(false));
+        }
+        if i == trace.first {
+            first = pts.len() - 1;
         }
     }
     if closed && pts.len() > 1 && pts.first() == pts.last() {
         pts.pop();
     } else {
         given.push(None);
-    }
-    if pts.len() < 2 || (closed && pts.len() < 3) {
-        return None;
+        whole.push(None);
     }
     let nib = nib(pen.size, pen.radius);
     let w = Widener { pen, nib: &nib };
+    if pts.len() < 2 || (closed && pts.len() < 3) {
+        return None;
+    }
     let n = pts.len();
     let line = |i: usize| {
+        if let Some(l) = whole.get(i % n).copied().flatten() {
+            return l;
+        }
         let (a, b) = (pts[i % n], pts[(i + 1) % n]);
         (b.0 - a.0, b.1 - a.1)
     };
@@ -708,9 +751,14 @@ pub fn outline_trace(pen: Pen, trace: &Trace) -> Option<Vec<Vec<P16>>> {
             out.extend(w.join(pts[i], dir(i - 1), dir(i), (line(i - 1), line(i)), true, smooth[i]));
         }
         out.extend(w.cap(pts[n - 1], dir(n - 2), false));
+        let mut start = 0;
         for i in (1..n - 1).rev() {
+            if i == first {
+                start = out.len();
+            }
             out.extend(w.join(pts[i], dir(i - 1), dir(i), (line(i - 1), line(i)), false, smooth[i]));
         }
+        out.rotate_left(start);
         return Some(vec![out]);
     }
     let prev = |k: usize| dir((k + n - 1) % n);
@@ -724,6 +772,143 @@ pub fn outline_trace(pen: Pen, trace: &Trace) -> Option<Vec<Vec<P16>>> {
         left.extend(w.join(pts[k], prev(k), dir(k), lines(k), false, smooth[k]));
     }
     Some(vec![right, left])
+}
+
+/// The dashes of a dashed geometric pen along `trace`: each an open
+/// trace of its own for [`outline_trace`]. `pattern` is the pen's dashes
+/// and gaps in logical units, a dash first (an odd count goes round
+/// twice, dashes and gaps swapped).
+///
+/// Measured (caps1192 "dash1192", 880 outlines of pens 1 to 13 wide, and
+/// the 18 of caps1102, every one to the sixteenth):
+///
+/// - The pattern starts with each figure and goes on round its corners
+///   and through its curves' lines. Along a line it is counted by the
+///   line's length in whole logical units ([`whole_length`], the length
+///   a square cap has): a line of 32 by -89 sixteenths counts as 2 by -6
+///   pixels, 6.32 for the 5.91 it is, so a dash is shorter there, and
+///   longer along a line going right and down. (A line that counts as
+///   nothing is taken to use none of the pattern.)
+/// - A dash starts or ends at the pattern's share of the line's own
+///   vector from its start, to the nearest sixteenth. Its piece of the
+///   line keeps the line's direction (and its length, for a square cap
+///   and a mitre), without length too: a dash that starts within a
+///   sixteenth of the line's end has its cap across that line and a join
+///   to the next one, and a dash without length (a dot of a pen with
+///   round or square caps) is its two caps.
+/// - Where the pattern turns exactly at a corner, the dash that ends
+///   there ends with the line before, and the one that starts there is
+///   on the line after. Nothing starts at the end of an open figure.
+/// - A closed figure's last dash goes on into its first, one open trace
+///   whose outline starts at the figure's first point ([`Trace::first`]);
+///   one that ends exactly where the figure does stays apart.
+/// - A gap without length parts two dashes, each with its caps.
+pub fn dashes(pen: Pen, trace: &Trace, pattern: &[u32]) -> Vec<Trace> {
+    const MOST_DASHES: usize = 1 << 16;
+    let mut pts: Vec<P16> = Vec::with_capacity(trace.points.len());
+    let mut given: Vec<Option<P16>> = Vec::with_capacity(trace.points.len());
+    let mut smooth: Vec<bool> = Vec::with_capacity(trace.points.len());
+    for (i, &p) in trace.points.iter().enumerate() {
+        if pts.last() != Some(&p) {
+            if !pts.is_empty() {
+                given.push(trace.dirs.get(i - 1).copied().flatten());
+            }
+            pts.push(p);
+            smooth.push(trace.smooth.get(i).copied().unwrap_or(false));
+        }
+    }
+    let closed = trace.closed;
+    if closed && pts.len() > 1 && pts.first() == pts.last() {
+        pts.pop();
+        smooth.pop();
+    } else {
+        given.push(None);
+    }
+    let n = pts.len();
+    if n < 2 || pattern.is_empty() || pattern.iter().all(|&d| d == 0) {
+        return Vec::new();
+    }
+    let lines = if closed { n } else { n - 1 };
+    let mut out: Vec<Trace> = Vec::new();
+    let start = |p: P16| Trace { points: vec![p], smooth: vec![false], ..Trace::default() };
+    let (mut index, mut left) = (0, pattern[0] as f64);
+    let mut dash = Some(start(pts[0]));
+    for i in 0..lines {
+        let (a, b) = (pts[i], pts[(i + 1) % n]);
+        let d = (b.0 - a.0, b.1 - a.1);
+        let len = whole_length(&pen, d).1;
+        let dir = given.get(i).copied().flatten();
+        let mut pos = 0.0;
+        while len > 0.0 && left < len - pos {
+            // A pattern far finer than the figure is long (a transform
+            // that all but flattens the page) is cut short.
+            if out.len() >= MOST_DASHES {
+                return out;
+            }
+            pos += left;
+            let t = pos / len;
+            let p = (a.0 + (t * d.0 as f64 + 0.5).floor() as i32, a.1 + (t * d.1 as f64 + 0.5).floor() as i32);
+            match dash.take() {
+                Some(mut piece) => {
+                    // A dash that ends where the line starts ended with
+                    // the line before; one that starts there too is a
+                    // dot on this line.
+                    if pos > 0.0 || piece.points.len() == 1 {
+                        piece.points.push(p);
+                        piece.dirs.push(dir);
+                        piece.lines.push(Some(d));
+                        piece.smooth.push(false);
+                    } else if let Some(s) = piece.smooth.last_mut() {
+                        *s = false;
+                    }
+                    out.push(piece);
+                }
+                None => dash = Some(start(p)),
+            }
+            index = (index + 1) % pattern.len();
+            left = pattern[index] as f64;
+        }
+        left -= len - pos;
+        if let Some(piece) = &mut dash {
+            piece.points.push(b);
+            piece.dirs.push(dir);
+            piece.lines.push(Some(d));
+            piece.smooth.push(smooth[(i + 1) % n]);
+        }
+    }
+    if let Some(mut last) = dash {
+        if closed && left == 0.0 {
+            // It ends where the figure does.
+            if let Some(s) = last.smooth.last_mut() {
+                *s = false;
+            }
+            out.push(last);
+        } else if closed && !out.is_empty() {
+            // The last dash goes on into the first.
+            let head = out.remove(0);
+            last.first = last.points.len() - 1;
+            last.points.extend_from_slice(&head.points[1..]);
+            last.dirs.extend(head.dirs);
+            last.lines.extend(head.lines);
+            last.smooth.extend_from_slice(&head.smooth[1..]);
+            out.insert(0, last);
+        } else if closed {
+            // One dash all the way round.
+            return vec![trace.clone()];
+        } else {
+            if let Some(s) = last.smooth.last_mut() {
+                *s = false;
+            }
+            out.push(last);
+        }
+    }
+    out
+}
+
+/// [`outline_trace`] of each of a dashed pen's dashes along `trace`
+/// ([`dashes`]).
+pub fn outline_dashed(pen: Pen, trace: &Trace, pattern: &[u32]) -> Vec<Vec<P16>> {
+    dashes(pen, trace, pattern).iter().filter_map(|dash| outline_trace(pen, dash)).flatten().collect()
 }
 
 /// The pixels of a one-pixel line through points in sixteenths, in the

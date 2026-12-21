@@ -2093,10 +2093,306 @@ static void run_rect1196(void)
         }
 }
 
+/* ------------------------------------------------- round dash1192 */
+
+/* "dash1192" (#1192): dashed geometric pens. Each case is a figure drawn
+   with a pen from ExtCreatePen (its whole style in hex, its width, its
+   PS_USERSTYLE entries), then the same calls in a path: the path in
+   sixteenths, WidenPath's outline in sixteenths, whether FillPath of it
+   and StrokePath paint what the calls drew (and what they drew when
+   not). */
+typedef struct { DWORD style; int n; DWORD e[6]; } DPEN;
+enum { D_POLYLINE, D_POLYGON, D_CLOSED, D_TWO, D_LINETO, D_BEZIER, D_ELLIPSE, D_ROUNDRECT, D_ARC, D_PIE, D_CHORD };
+static const char *dnames[] = {"polyline", "polygon", "closed", "two", "lineto", "bezier", "ellipse", "roundrect", "arc", "pie", "chord"};
+
+static void figure1192(HDC d, int kind, const POINT *p, int n)
+{
+    int i;
+    switch (kind) {
+    case D_POLYLINE: Polyline(d, p, n); break;
+    case D_POLYGON: Polygon(d, p, n); break;
+    case D_CLOSED:
+        MoveToEx(d, p[0].x, p[0].y, NULL);
+        for (i = 1; i < n; i++)
+            LineTo(d, p[i].x, p[i].y);
+        CloseFigure(d);
+        break;
+    case D_TWO:
+        MoveToEx(d, p[0].x, p[0].y, NULL);
+        for (i = 1; i < n / 2; i++)
+            LineTo(d, p[i].x, p[i].y);
+        MoveToEx(d, p[n / 2].x, p[n / 2].y, NULL);
+        for (i = n / 2 + 1; i < n; i++)
+            LineTo(d, p[i].x, p[i].y);
+        break;
+    case D_LINETO:
+        MoveToEx(d, p[0].x, p[0].y, NULL);
+        for (i = 1; i < n; i++)
+            LineTo(d, p[i].x, p[i].y);
+        break;
+    case D_BEZIER: PolyBezier(d, p, n); break;
+    case D_ELLIPSE: Ellipse(d, p[0].x, p[0].y, p[1].x, p[1].y); break;
+    case D_ROUNDRECT: RoundRect(d, p[0].x, p[0].y, p[1].x, p[1].y, p[2].x, p[2].y); break;
+    case D_ARC: Arc(d, p[0].x, p[0].y, p[1].x, p[1].y, p[2].x, p[2].y, p[3].x, p[3].y); break;
+    case D_PIE: Pie(d, p[0].x, p[0].y, p[1].x, p[1].y, p[2].x, p[2].y, p[3].x, p[3].y); break;
+    case D_CHORD: Chord(d, p[0].x, p[0].y, p[1].x, p[1].y, p[2].x, p[2].y, p[3].x, p[3].y); break;
+    }
+}
+
+typedef struct { int kind, n; POINT p[8]; } DFIG;
+
+static void one_dash(const SETUP *s, const DPEN *dp, int width, const DFIG *f)
+{
+    static DWORD drawn[CW * CH];
+    LOGBRUSH lb = {BS_SOLID, 0, 0};
+    HPEN pen, old;
+    int i;
+    printf("dash1192 %s %lx:", s->name, dp->style);
+    if (!dp->n)
+        printf("-");
+    for (i = 0; i < dp->n; i++)
+        printf(i ? ",%lu" : "%lu", dp->e[i]);
+    printf(" %d %s", width, dnames[f->kind]);
+    for (i = 0; i < f->n; i++)
+        printf(" %ld,%ld", f->p[i].x, f->p[i].y);
+    printf("\n");
+    SetLastError(0);
+    pen = ExtCreatePen(dp->style, width, &lb, dp->n, dp->n ? dp->e : NULL);
+    if (!pen) {
+        printf("  pen failed %lu\n", GetLastError());
+        return;
+    }
+    clear();
+    SelectObject(dc, GetStockObject(NULL_BRUSH));
+    old = SelectObject(dc, pen);
+    setup1102(dc, s);
+    figure1192(dc, f->kind, f->p, f->n);
+    GdiFlush();
+    memcpy(drawn, bits, sizeof(drawn));
+    clear();
+    BeginPath(dc);
+    figure1192(dc, f->kind, f->p, f->n);
+    EndPath(dc);
+    path_points(dc, "path16", 16, 1);
+    if (!WidenPath(dc))
+        printf("  widen failed %lu\n", GetLastError());
+    path_points(dc, "outline16", 16, 0);
+    SelectObject(dc, GetStockObject(BLACK_BRUSH));
+    SetPolyFillMode(dc, WINDING);
+    FillPath(dc);
+    if (same_as(drawn)) {
+        printf("  path same\n");
+    } else {
+        printf("  path differs\n");
+        grid(drawn);
+    }
+    clear();
+    SelectObject(dc, GetStockObject(NULL_BRUSH));
+    BeginPath(dc);
+    figure1192(dc, f->kind, f->p, f->n);
+    EndPath(dc);
+    StrokePath(dc);
+    if (same_as(drawn)) {
+        printf("  stroke same\n");
+    } else {
+        printf("  stroke differs\n");
+        grid(bits);
+    }
+    unset1102(dc);
+    SelectObject(dc, old);
+    DeleteObject(pen);
+}
+
+#define GEO PS_GEOMETRIC
+static void run_dash1192(void)
+{
+    static const SETUP plain = {"text", 0, {1, 0, 0, 1, 0, 0}, 0, 0, 0, 0, 0};
+    static const SETUP setups[] = {
+        {"advanced", 1, {1, 0, 0, 1, 0, 0}, 0, 0, 0, 0, 0},
+        {"world1.5", 1, {1.5f, 0, 0, 1.5f, 0, 0}, 0, 0, 0, 0, 0},
+        {"world1+0.25,0.5", 1, {1, 0, 0, 1, 0.25f, 0.5f}, 0, 0, 0, 0, 0},
+        {"world2,1.25", 1, {2, 0, 0, 1.25f, 0, 0}, 0, 0, 0, 0, 0},
+        {"world0.5", 1, {0.5f, 0, 0, 0.5f, 0, 0}, 0, 0, 0, 0, 0},
+        {"map1.25,1.5", 0, {1, 0, 0, 1, 0, 0}, 4, 4, 5, 6, 0},
+        {"map2,2", 0, {1, 0, 0, 1, 0, 0}, 1, 1, 2, 2, 0},
+    };
+    static const SETUP six = {"world1/16", 1, {1 / 16.0f, 0, 0, 1 / 16.0f, 0, 0}, 0, 0, 0, 0, 0};
+    static const DPEN pens[] = {
+        {GEO | PS_DASH | PS_ENDCAP_FLAT | PS_JOIN_MITER, 0, {0}},
+        {GEO | PS_DOT | PS_ENDCAP_ROUND | PS_JOIN_ROUND, 0, {0}},
+        {GEO | PS_DASHDOT | PS_ENDCAP_SQUARE | PS_JOIN_BEVEL, 0, {0}},
+        {GEO | PS_DASHDOTDOT | PS_ENDCAP_ROUND | PS_JOIN_ROUND, 0, {0}},
+        {GEO | PS_DASH | PS_ENDCAP_SQUARE | PS_JOIN_MITER, 0, {0}},
+        {GEO | PS_DASH | PS_ENDCAP_ROUND | PS_JOIN_ROUND, 0, {0}},
+        {GEO | PS_DOT | PS_ENDCAP_FLAT | PS_JOIN_BEVEL, 0, {0}},
+        /* 7.. user styles */
+        {GEO | PS_USERSTYLE | PS_ENDCAP_FLAT | PS_JOIN_MITER, 2, {5, 3}},
+        {GEO | PS_USERSTYLE | PS_ENDCAP_ROUND | PS_JOIN_ROUND, 2, {5, 3}},
+        {GEO | PS_USERSTYLE | PS_ENDCAP_SQUARE | PS_JOIN_MITER, 4, {6, 2, 1, 2}},
+        {GEO | PS_USERSTYLE | PS_ENDCAP_FLAT | PS_JOIN_MITER, 3, {4, 2, 3}},
+        {GEO | PS_USERSTYLE | PS_ENDCAP_ROUND | PS_JOIN_ROUND, 2, {0, 4}},
+        {GEO | PS_USERSTYLE | PS_ENDCAP_FLAT | PS_JOIN_MITER, 4, {4, 0, 2, 3}},
+        {GEO | PS_ALTERNATE | PS_ENDCAP_FLAT | PS_JOIN_MITER, 0, {0}},
+        {GEO | PS_USERSTYLE | PS_ENDCAP_FLAT | PS_JOIN_BEVEL, 2, {1, 1}},
+        {GEO | PS_USERSTYLE | PS_ENDCAP_ROUND | PS_JOIN_ROUND, 2, {12, 5}},
+        {GEO | PS_USERSTYLE | PS_ENDCAP_SQUARE | PS_JOIN_BEVEL, 2, {2, 9}},
+    };
+    static const DFIG figs[] = {
+        {D_POLYLINE, 3, {{8, 12}, {55, 12}, {55, 50}}},
+        {D_POLYLINE, 4, {{5, 5}, {40, 17}, {20, 50}, {58, 58}}},
+        {D_POLYLINE, 4, {{58, 58}, {20, 50}, {40, 17}, {5, 5}}},
+        {D_POLYGON, 4, {{10, 10}, {50, 14}, {44, 50}, {14, 40}}},
+        {D_CLOSED, 4, {{10, 10}, {50, 10}, {50, 46}, {10, 46}}},
+        {D_TWO, 4, {{8, 10}, {50, 10}, {8, 30}, {50, 34}}},
+        {D_LINETO, 3, {{8, 12}, {55, 12}, {55, 50}}},
+        {D_BEZIER, 4, {{10, 40}, {20, 5}, {40, 60}, {55, 20}}},
+        {D_ELLIPSE, 2, {{11, 9}, {40, 50}}},
+        {D_ROUNDRECT, 3, {{8, 8}, {50, 40}, {20, 14}}},
+        {D_PIE, 4, {{10, 12}, {47, 37}, {47, 14}, {12, 40}}},
+        {D_ARC, 4, {{10, 12}, {47, 37}, {47, 14}, {12, 40}}},
+        {D_CHORD, 4, {{10, 12}, {47, 37}, {47, 14}, {12, 40}}},
+        {D_ELLIPSE, 2, {{20, 20}, {27, 26}}},
+        {D_POLYLINE, 3, {{8, 12}, {44, 12}, {44, 50}}},
+        {D_POLYLINE, 3, {{8, 12}, {17, 12}, {17, 50}}},
+        {D_POLYLINE, 2, {{8, 12}, {44, 12}}},
+        {D_POLYGON, 3, {{30, 6}, {56, 50}, {6, 50}}},
+        {D_CLOSED, 4, {{10, 10}, {34, 10}, {34, 34}, {10, 34}}},
+        {D_POLYLINE, 3, {{8, 20}, {40, 20}, {8, 20}}},
+        {D_BEZIER, 7, {{6, 30}, {12, 4}, {24, 4}, {30, 30}, {36, 56}, {48, 56}, {56, 30}}},
+        {D_CLOSED, 3, {{20, 8}, {50, 40}, {10, 44}}},
+    };
+    /* which figures the user styles and the other widths get */
+    static const int some[] = {0, 1, 4, 7, 8};
+    static const int few[] = {0, 1, 7, 8};
+    static const int others[] = {1, 2, 4, 5, 8, 13};
+    static const DFIG dsmall[] = {
+        {D_POLYLINE, 3, {{5, 6}, {27, 6}, {27, 25}}},
+        {D_POLYLINE, 4, {{3, 3}, {20, 9}, {10, 25}, {29, 29}}},
+        {D_BEZIER, 4, {{5, 20}, {10, 3}, {20, 28}, {27, 10}}},
+        {D_ELLIPSE, 2, {{6, 7}, {26, 22}}},
+        {D_POLYGON, 4, {{5, 5}, {25, 7}, {22, 25}, {7, 20}}},
+    };
+    static const int spens[] = {0, 1, 2, 7, 9};
+    static const DFIG fine[] = {
+        {D_POLYLINE, 3, {{130, 195}, {871, 203}, {877, 790}}},
+        {D_POLYLINE, 4, {{77, 83}, {640, 277}, {311, 800}, {930, 931}}},
+        {D_POLYLINE, 6, {{100, 100}, {107, 106}, {300, 110}, {305, 300}, {312, 307}, {600, 320}}},
+        {D_POLYGON, 4, {{163, 171}, {803, 227}, {707, 811}, {221, 643}}},
+        {D_BEZIER, 4, {{160, 640}, {320, 80}, {640, 960}, {880, 320}}},
+        {D_POLYLINE, 4, {{930, 931}, {311, 800}, {640, 277}, {77, 83}}},
+    };
+    static const int fpens[] = {0, 1, 2, 4, 7};
+    int p, w, k, s;
+    cw = CW; ch = CH;
+    dc = canvas(CW, CH, &bits, 32);
+    for (p = 0; p < 7; p++)
+        for (w = 3; w <= 6; w += 3)
+            for (k = 0; k < (int)(sizeof(figs) / sizeof(figs[0])); k++)
+                one_dash(&plain, &pens[p], w, &figs[k]);
+    for (p = 7; p < (int)(sizeof(pens) / sizeof(pens[0])); p++)
+        for (w = 3; w <= 6; w += 3)
+            for (k = 0; k < (int)(sizeof(some) / sizeof(some[0])); k++)
+                one_dash(&plain, &pens[p], w, &figs[some[k]]);
+    for (p = 0; p < 3; p++)
+        for (w = 0; w < (int)(sizeof(others) / sizeof(others[0])); w++)
+            for (k = 0; k < (int)(sizeof(few) / sizeof(few[0])); k++)
+                one_dash(&plain, &pens[p], others[w], &figs[few[k]]);
+    for (s = 0; s < (int)(sizeof(setups) / sizeof(setups[0])); s++)
+        for (p = 0; p < (int)(sizeof(spens) / sizeof(spens[0])); p++)
+            for (w = 3; w <= 6; w += 3)
+                for (k = 0; k < (int)(sizeof(dsmall) / sizeof(dsmall[0])); k++)
+                    one_dash(&setups[s], &pens[spens[p]], w, &dsmall[k]);
+    for (p = 0; p < (int)(sizeof(fpens) / sizeof(fpens[0])); p++)
+        for (w = 3; w <= 6; w += 3)
+            for (k = 0; k < (int)(sizeof(fine) / sizeof(fine[0])); k++)
+                one_dash(&six, &pens[fpens[p]], 16 * w, &fine[k]);
+}
+
+/* "tiny1192" (#1192): the same of curves whose flattened lines are
+   shorter than a pixel: small ellipses, round rectangles with small
+   corners and short Béziers. */
+static void run_tiny1192(void)
+{
+    static const SETUP plain = {"text", 0, {1, 0, 0, 1, 0, 0}, 0, 0, 0, 0, 0};
+    static const DPEN pens[] = {
+        {GEO | PS_USERSTYLE | PS_ENDCAP_FLAT | PS_JOIN_BEVEL, 2, {1, 1}},
+        {GEO | PS_DOT | PS_ENDCAP_ROUND | PS_JOIN_ROUND, 0, {0}},
+        {GEO | PS_DASH | PS_ENDCAP_FLAT | PS_JOIN_MITER, 0, {0}},
+        {GEO | PS_USERSTYLE | PS_ENDCAP_SQUARE | PS_JOIN_MITER, 2, {2, 1}},
+    };
+    static const DFIG figs[] = {
+        {D_ELLIPSE, 2, {{20, 20}, {23, 23}}},
+        {D_ELLIPSE, 2, {{20, 20}, {24, 25}}},
+        {D_ELLIPSE, 2, {{20, 20}, {26, 24}}},
+        {D_ELLIPSE, 2, {{20, 20}, {29, 27}}},
+        {D_ELLIPSE, 2, {{20, 20}, {32, 31}}},
+        {D_ROUNDRECT, 3, {{10, 10}, {40, 30}, {6, 6}}},
+        {D_ROUNDRECT, 3, {{10, 10}, {40, 30}, {4, 3}}},
+        {D_BEZIER, 4, {{20, 20}, {22, 18}, {24, 23}, {26, 21}}},
+        {D_BEZIER, 4, {{20, 20}, {21, 20}, {22, 21}, {23, 22}}},
+        {D_BEZIER, 4, {{30, 30}, {28, 28}, {26, 29}, {25, 27}}},
+        {D_BEZIER, 7, {{20, 20}, {26, 18}, {26, 26}, {22, 24}, {18, 22}, {24, 30}, {28, 27}}},
+        {D_BEZIER, 4, {{20, 20}, {30, 21}, {21, 30}, {22, 21}}},
+    };
+    int p, w, k;
+    cw = CW; ch = CH;
+    dc = canvas(CW, CH, &bits, 32);
+    for (p = 0; p < (int)(sizeof(pens) / sizeof(pens[0])); p++)
+        for (w = 1; w <= 3; w++)
+            for (k = 0; k < (int)(sizeof(figs) / sizeof(figs[0])); k++)
+                one_dash(&plain, &pens[p], w, &figs[k]);
+}
+
+/* "tie1192" (#1192): lines and curves that start exactly diagonally,
+   each way, with solid and dashed pens 1 to 8 wide: which of the pen's
+   two vertices that are as far out a cap and a dot start at. */
+static void run_tie1192(void)
+{
+    static const SETUP plain = {"text", 0, {1, 0, 0, 1, 0, 0}, 0, 0, 0, 0, 0};
+    static const DPEN pens[] = {
+        {GEO | PS_SOLID | PS_ENDCAP_ROUND | PS_JOIN_ROUND, 0, {0}},
+        {GEO | PS_DOT | PS_ENDCAP_ROUND | PS_JOIN_ROUND, 0, {0}},
+        {GEO | PS_DASH | PS_ENDCAP_FLAT | PS_JOIN_MITER, 0, {0}},
+        {GEO | PS_SOLID | PS_ENDCAP_FLAT | PS_JOIN_MITER, 0, {0}},
+    };
+    static const DFIG figs[] = {
+        {D_POLYLINE, 2, {{20, 20}, {32, 32}}},
+        {D_POLYLINE, 2, {{32, 32}, {20, 20}}},
+        {D_POLYLINE, 2, {{20, 32}, {32, 20}}},
+        {D_POLYLINE, 2, {{32, 20}, {20, 32}}},
+        {D_BEZIER, 4, {{20, 20}, {22, 18}, {24, 23}, {26, 21}}},
+        {D_BEZIER, 4, {{26, 21}, {24, 23}, {22, 18}, {20, 20}}},
+        {D_BEZIER, 4, {{20, 20}, {22, 22}, {24, 17}, {26, 19}}},
+        {D_BEZIER, 4, {{26, 19}, {24, 17}, {22, 22}, {20, 20}}},
+        {D_BEZIER, 4, {{20, 20}, {30, 30}, {40, 14}, {50, 24}}},
+        {D_BEZIER, 4, {{50, 24}, {40, 14}, {30, 30}, {20, 20}}},
+        {D_BEZIER, 4, {{20, 30}, {30, 20}, {40, 36}, {50, 26}}},
+        {D_BEZIER, 4, {{50, 26}, {40, 36}, {30, 20}, {20, 30}}},
+        {D_ELLIPSE, 2, {{20, 20}, {23, 23}}},
+        {D_ELLIPSE, 2, {{20, 20}, {22, 22}}},
+        {D_POLYLINE, 3, {{20, 20}, {32, 32}, {44, 20}}},
+        {D_POLYLINE, 3, {{44, 20}, {32, 32}, {20, 20}}},
+    };
+    static const int ws[] = {1, 2, 3, 4, 5, 6, 8};
+    int p, w, k;
+    cw = CW; ch = CH;
+    dc = canvas(CW, CH, &bits, 32);
+    for (p = 0; p < (int)(sizeof(pens) / sizeof(pens[0])); p++)
+        for (w = 0; w < (int)(sizeof(ws) / sizeof(ws[0])); w++)
+            for (k = 0; k < (int)(sizeof(figs) / sizeof(figs[0])); k++)
+                one_dash(&plain, &pens[p], ws[w], &figs[k]);
+}
+
 int main(int argc, char **argv)
 {
     if (argc >= 2 && !strcmp(argv[1], "rect1196"))
         run_rect1196();
+    if (argc >= 2 && !strcmp(argv[1], "tie1192"))
+        run_tie1192();
+    if (argc >= 2 && !strcmp(argv[1], "tiny1192"))
+        run_tiny1192();
+    if (argc >= 2 && !strcmp(argv[1], "dash1192"))
+        run_dash1192();
     if (argc >= 2 && !strcmp(argv[1], "tiny1195"))
         run_tiny1195();
     if (argc >= 2 && !strcmp(argv[1], "arc1195"))

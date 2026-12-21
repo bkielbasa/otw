@@ -260,8 +260,19 @@ impl Dc {
             }
         };
         assert_ne!(pen, 0, "{}", c.head);
+        dc.set_up(&c.setup, c.setup.starts_with("map") || c.pen.contains('-'));
+        dc.call("SelectObject", &[hdc, pen]);
+        dc
+    }
+
+    /// The probe's setup `setup` on the DC: its mapping or transform and
+    /// its arc direction; `transformed` for a DC whose world transform
+    /// had been set before.
+    pub fn set_up(&mut self, setup: &str, transformed: bool) {
+        let dc = self;
+        let hdc = dc.hdc;
         let world = |x: [f32; 6]| Some(x);
-        let (xform, map, clockwise) = match c.setup.as_str() {
+        let (xform, map, clockwise) = match setup {
             "text" => (None, None, false),
             "clockwise" => (None, None, true),
             "advanced" => (world([1.0, 0.0, 0.0, 1.0, 0.0, 0.0]), None, false),
@@ -270,12 +281,15 @@ impl Dc {
             "world2,1.25" => (world([2.0, 0.0, 0.0, 1.25, 0.0, 0.0]), None, false),
             "rot30" => (world([0.866025, 0.5, -0.5, 0.866025, 16.0, 0.0]), None, false),
             "map1.25,1.5" => (None, Some((4, 4, 5, 6)), false),
+            "world0.5" => (world([0.5, 0.0, 0.0, 0.5, 0.0, 0.0]), None, false),
+            "world1/16" => (world([1.0 / 16.0, 0.0, 0.0, 1.0 / 16.0, 0.0, 0.0]), None, false),
+            "map2,2" => (None, Some((1, 1, 2, 2)), false),
             other => panic!("setup {other}"),
         };
         // The probe drew these on a DC whose world transform had been
         // set before (its earlier setups): such a DC keeps a shape's
         // right and bottom edges back in GM_COMPATIBLE.
-        if c.setup.starts_with("map") || c.pen.contains('-') {
+        if transformed {
             dc.call("SetGraphicsMode", &[hdc, 2]);
             for (i, v) in [1.5f32, 0.0, 0.0, 1.5, 0.0, 0.0].iter().enumerate() {
                 dc.m.write_u32(0x2800 + 4 * i as u32, v.to_bits());
@@ -299,8 +313,6 @@ impl Dc {
         if clockwise {
             dc.call("SetArcDirection", &[hdc, 2]);
         }
-        dc.call("SelectObject", &[hdc, pen]);
-        dc
     }
 
     /// The case's drawing call.
@@ -429,9 +441,6 @@ fn get_path_reads_the_sixteenths_back_through_a_mapping() {
 /// has none): the outline point for point, or at least the same pixels.
 /// Windows' outline filled is what it drew with the pen, and filled
 /// ALTERNATE what its FillPath made of it.
-///
-/// Not Windows' yet: dashed pens (the older widener of whole points,
-/// #1192).
 #[test]
 fn widen_path_makes_windows_outlines_of_windows_paths() {
     // pen: cases, outlines that are Windows', others with its pixels, wrong.
@@ -464,7 +473,7 @@ fn widen_path_makes_windows_outlines_of_windows_paths() {
             assert_eq!(pixels_of(&c.outline16, false), *alternate, "{}", c.head);
         }
     }
-    assert_eq!(table(&tally), "bevel: 47 47 0 0\ndash-flat: 6 1 1 4\ndashdot-square: 6 1 1 4\ndot-round: 6 0 0 6\ninside: 57 57 0 0\nmiter: 132 132 0 0\npen: 132 132 0 0\nroundj: 47 47 0 0\nsquare: 47 47 0 0\n", "pen: cases, exact, same pixels, wrong");
+    assert_eq!(table(&tally), "bevel: 47 47 0 0\ndash-flat: 6 6 0 0\ndashdot-square: 6 6 0 0\ndot-round: 6 6 0 0\ninside: 57 57 0 0\nmiter: 132 132 0 0\npen: 132 132 0 0\nroundj: 47 47 0 0\nsquare: 47 47 0 0\n", "pen: cases, exact, same pixels, wrong");
 }
 
 /// The calls themselves, StrokePath and StrokeAndFillPath with a wide
@@ -511,7 +520,7 @@ fn wide_pens_draw_shapes_and_paths_as_windows_does() {
         let windows = if c.strokefill_same { brushed } else { c.strokefill.as_ref().unwrap() };
         t[5] += u32::from(dc.pixels() == *windows);
     }
-    assert_eq!(table(&tally), "bevel: 47 38 23 0 0 0\ndash-flat: 6 2 2 0 0 0\ndashdot-square: 6 1 1 0 0 0\ndot-round: 6 0 0 0 0 0\ninside: 57 57 32 0 0 0\nmiter: 132 123 108 8 3 1\npen: 132 122 107 8 3 2\nroundj: 47 40 25 0 0 0\nsquare: 47 37 22 0 0 0\n", "pen: cases, drawn, StrokePath; brushed cases, drawn, StrokeAndFillPath");
+    assert_eq!(table(&tally), "bevel: 47 38 23 0 0 0\ndash-flat: 6 6 6 0 0 0\ndashdot-square: 6 6 6 0 0 0\ndot-round: 6 6 6 0 0 0\ninside: 57 57 32 0 0 0\nmiter: 132 123 108 8 3 1\npen: 132 122 107 8 3 2\nroundj: 47 40 25 0 0 0\nsquare: 47 37 22 0 0 0\n", "pen: cases, drawn, StrokePath; brushed cases, drawn, StrokeAndFillPath");
 }
 
 /// Pixels written as row runs, `Y0-Y1:X0-X1,X2-X3 …` (rows Y0 to Y1,
@@ -969,3 +978,5 @@ fn square_caps_and_a_curve_along_the_pens_edge_are_windows() {
     }
     assert_eq!(table(&tally), "advanced square: 34\nmap1.25,1.5 miter: 8\nmap1.25,1.5 pen: 8\nmap1.25,1.5 square: 8\nsq1195: 97\nsqline1195: 192\ntext square: 122\nworld1+0.25,0.5 square: 8\nworld1.5 square: 8\nworld2,1.25 square: 8\n", "setup and pen: cases");
 }
+
+mod dash;

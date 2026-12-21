@@ -82,6 +82,9 @@ pub struct PenDraw {
     pub gap: Option<Rgb>,
     /// The dash pattern, on first (empty: solid).
     pub dashes: Vec<u32>,
+    /// A geometric pen's dash pattern in logical units, as the widener
+    /// counts dashes along a line (#1192; empty for any other pen).
+    pub dash_units: Vec<u32>,
     /// The brush origin, in surface pixels.
     pub origin: (i32, i32),
     pub mono: MonoColors,
@@ -102,6 +105,15 @@ pub struct PenDraw {
 }
 
 impl PenDraw {
+    /// Whether the 28.4 widener draws the pen ([`fixed`]): a solid wide
+    /// one, or a geometric one of any width, dashed or not (#1192;
+    /// measured, caps1192 "tie1192": a solid geometric pen one pixel wide
+    /// draws FillPath of WidenPath too, all 32 cases, where OTW's thin
+    /// line had 6).
+    pub fn widens_fixed(&self) -> bool {
+        !self.null && self.region && (self.dashes.is_empty() || !self.dash_units.is_empty())
+    }
+
     /// A plain one-pixel solid pen of `color`.
     pub fn solid(color: Rgb, mode: u32) -> PenDraw {
         PenDraw {
@@ -115,6 +127,7 @@ impl PenDraw {
             mode,
             gap: None,
             dashes: Vec::new(),
+            dash_units: Vec::new(),
             origin: (0, 0),
             mono: MonoColors { foreground: 0, background: 0xFF_FFFF },
             miter: 10.0,
@@ -173,6 +186,35 @@ impl PenDraw {
             _ => Vec::new(),
         };
         // A pattern with nothing in it is drawn solid.
+        if dashes.iter().all(|&d| d == 0) {
+            Vec::new()
+        } else {
+            dashes
+        }
+    }
+
+    /// The dashes and gaps of a geometric pen of `style` in logical
+    /// units, a dash first, as the widener counts them along a line
+    /// ([`fixed::dashes`]); empty for a solid one. `width` is the pen's
+    /// own, as it was made.
+    ///
+    /// Measured (caps1192, pens 1 to 13 wide): PS_DASH is 3 widths and a
+    /// gap of 1, PS_DOT 1 and 1, PS_DASHDOT 3, 1, 1, 1 and PS_DASHDOTDOT
+    /// 3, 1, 1, 1, 1, 1, at a width of 1 too; with round or square caps
+    /// each dash is a width shorter and its caps make it up, so a dot is
+    /// a dash without length. PS_USERSTYLE's entries are logical units
+    /// whatever the width and are not shortened: the caps stick out of
+    /// them.
+    pub fn dash_units(style: u32, width: i32, entries: &[u32]) -> Vec<u32> {
+        let w = width.max(1) as u32;
+        let dashes: Vec<u32> = match style & PS_STYLE_MASK {
+            kind @ 1..=4 => {
+                let flat = style & PS_ENDCAP_MASK == PS_ENDCAP_FLAT;
+                GEOMETRIC_DASHES[kind as usize - 1].iter().enumerate().map(|(i, d)| if flat { d * w } else if i % 2 == 0 { (d - 1) * w } else { (d + 1) * w }).collect()
+            }
+            PS_USERSTYLE => entries.to_vec(),
+            _ => Vec::new(),
+        };
         if dashes.iter().all(|&d| d == 0) {
             Vec::new()
         } else {
@@ -395,20 +437,25 @@ pub fn stroke_fixed(target: &mut Target<'_>, pen: &PenDraw, points: &[fixed::P16
     true
 }
 
-/// What a solid wide pen covers along a path's figures, their points in
+/// What a wide pen covers along a path's figures, their points in
 /// sixteenths of a pixel on the surface (#1102): the figures' outlines
-/// ([`fixed::outline_trace`]) filled together, which is what Windows
-/// draws for StrokePath and for a curve or a shape made of curves
+/// ([`fixed::outline_trace`]; a dashed geometric pen's dashes',
+/// [`fixed::outline_dashed`], #1192) filled together, which is what
+/// Windows draws for StrokePath and for a curve or a shape made of curves
 /// (measured, caps1102 "shape1102": all 380 drawings are FillPath of
 /// WidenPath). A figure without length is the old geometry's dot. False,
 /// covering nothing, for any other pen.
 pub fn widen_traces(pen: &PenDraw, traces: &[fixed::Trace], cover: &mut Coverage) -> bool {
-    if pen.null || !pen.region || pen.width <= 1 || !pen.dashes.is_empty() {
+    if !pen.widens_fixed() {
         return false;
     }
     let wide = widen_pen(pen);
     let mut figures = Vec::new();
     for trace in traces {
+        if !pen.dash_units.is_empty() {
+            figures.extend(fixed::outline_dashed(wide, trace, &pen.dash_units));
+            continue;
+        }
         match fixed::outline_trace(wide, trace) {
             Some(outline) => figures.extend(outline),
             None => {
@@ -455,10 +502,16 @@ pub fn outline(pen: &PenDraw, points: &[(i32, i32)], close: bool, cover: &mut Co
 /// sixteenths of a pixel, filled by the pixel-corner rule. False when
 /// it has no length (the old geometry draws its dot).
 fn widen_fixed(pen: &PenDraw, points: &[fixed::P16], close: bool, cover: &mut Coverage) -> bool {
-    if !pen.region || pen.width <= 1 || !pen.dashes.is_empty() {
+    if !pen.widens_fixed() {
         return false;
     }
-    let Some(figures) = fixed::outline(widen_pen(pen), points, close && points.len() > 2) else { return false };
+    let closed = close && points.len() > 2;
+    let figures = if pen.dash_units.is_empty() {
+        let Some(figures) = fixed::outline(widen_pen(pen), points, closed) else { return false };
+        figures
+    } else {
+        fixed::outline_dashed(widen_pen(pen), &fixed::Trace { points: points.to_vec(), closed, ..fixed::Trace::default() }, &pen.dash_units)
+    };
     for (y, x0, x1) in fixed::fill(&figures) {
         cover.add_span(y, x0, x1);
     }
@@ -478,7 +531,7 @@ pub fn widen_pen(pen: &PenDraw) -> fixed::Pen {
         PS_JOIN_MITER => fixed::Join::Miter,
         _ => fixed::Join::Round,
     };
-    let (size, radius, unit) = if pen.nib.0 > 1 || pen.nib.1 > 1 { (pen.nib, pen.radius, pen.unit) } else { ((pen.width, pen.width), (8 * pen.width, 8 * pen.width), (1.0, 1.0)) };
+    let (size, radius, unit) = if pen.nib.0 > 1 || pen.nib.1 > 1 { (pen.nib, pen.radius, pen.unit) } else { ((pen.width, pen.width), (8 * pen.width, 8 * pen.width), if pen.dash_units.is_empty() { (1.0, 1.0) } else { pen.unit }) };
     fixed::Pen { size, radius, unit, cap, join, miter: pen.miter }
 }
 

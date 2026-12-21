@@ -766,6 +766,7 @@ impl GdiState {
             mode: dc.rop2,
             gap,
             dashes,
+            dash_units: if geometric { gdipen::PenDraw::dash_units(style, pen.width, ext.map_or(&[][..], |e| &e.entries)) } else { Vec::new() },
             origin: (dc.brush_org.0 + origin.0, dc.brush_org.1 + origin.1),
             mono: self.mono_colors(dc),
             miter: dc.miter_limit,

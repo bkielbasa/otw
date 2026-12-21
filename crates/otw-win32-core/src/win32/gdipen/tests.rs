@@ -252,12 +252,14 @@ fn user_styles_are_three_pixel_units_on_a_cosmetic_pen_and_widths_on_a_geometric
     gdi(&ctx, &mut m, "SelectObject", &[dc, pen]);
     line(&ctx, &mut m, dc, (0, 5), (20, 5));
     assert_eq!(row(&ctx, &mut m, dc, 5, 0, 20, RED), "###......###......##.");
-    // A geometric PS_DASH one pixel wide: 3 on, 1 off.
+    // A geometric PS_DASH one pixel wide: 3 on, 1 off, each dash two
+    // pixels of line and its round caps (#1192), so the last one has the
+    // line's end too.
     let dc = canvas(&ctx, &mut m);
     let pen = ext_pen(&ctx, &mut m, PS_GEOMETRIC | 1, 1, [0, RED, 0], &[]);
     gdi(&ctx, &mut m, "SelectObject", &[dc, pen]);
     line(&ctx, &mut m, dc, (0, 5), (10, 5));
-    assert_eq!(row(&ctx, &mut m, dc, 5, 0, 10, RED), "###.###.##.");
+    assert_eq!(row(&ctx, &mut m, dc, 5, 0, 10, RED), "###.###.###");
     // Two wide, flat: {3, 1} widths, 6 on and 2 off, each dash a band of
     // rows 4 and 5.
     let dc = canvas(&ctx, &mut m);
@@ -458,6 +460,24 @@ fn dash_patterns_follow_the_pen() {
     // A wide old-style pen is not dashed.
     assert!(PenDraw::dash_pattern(1, 3, false, &[]).is_empty());
     assert_eq!(PenDraw::dash_pattern(PS_USERSTYLE, 1, true, &[1, 2, 3]), [3, 6, 9]);
+}
+
+/// A geometric pen's dashes in logical units (#1192; measured, caps1192).
+#[test]
+fn a_geometric_pens_dashes_are_logical_units() {
+    // In widths, at a width of 1 too.
+    assert_eq!(PenDraw::dash_units(PS_GEOMETRIC | PS_ENDCAP_FLAT | 1, 3, &[]), [9, 3]);
+    assert_eq!(PenDraw::dash_units(PS_GEOMETRIC | PS_ENDCAP_FLAT | 4, 1, &[]), [3, 1, 1, 1, 1, 1]);
+    // Round and square caps make up a width of each dash: a dot has no
+    // length.
+    assert_eq!(PenDraw::dash_units(PS_GEOMETRIC | 2, 3, &[]), [0, 6]);
+    assert_eq!(PenDraw::dash_units(PS_GEOMETRIC | PS_ENDCAP_SQUARE | 3, 6, &[]), [12, 12, 0, 12]);
+    assert_eq!(PenDraw::dash_units(PS_GEOMETRIC | 2, 1, &[]), [0, 2]);
+    // A user style is its entries whatever the width and the caps.
+    assert_eq!(PenDraw::dash_units(PS_GEOMETRIC | PS_USERSTYLE, 6, &[5, 3]), [5, 3]);
+    assert_eq!(PenDraw::dash_units(PS_GEOMETRIC | PS_USERSTYLE | PS_ENDCAP_FLAT, 3, &[0, 4]), [0, 4]);
+    // A solid pen has none.
+    assert!(PenDraw::dash_units(PS_GEOMETRIC, 3, &[]).is_empty());
 }
 
 // ── Diagonal bands (#317) ────────────────────────────────────────────────

@@ -35,7 +35,7 @@ pub(super) fn stroke_logical_as(target: &mut Target<'_>, ctx: &DrawCtx, logical:
             let (dx, dy) = ctx.attrs.lp_to_dp_exact(x, y);
             (((dx + ctx.origin.0 as f64) * 16.0 + 0.5).floor() as i32, ((dy + ctx.origin.1 as f64) * 16.0 + 0.5).floor() as i32)
         };
-        if ctx.pen.region && ctx.pen.width > 1 && ctx.pen.dashes.is_empty() {
+        if ctx.pen.widens_fixed() {
             let points: Vec<gdipen::fixed::P16> = logical
                 .iter()
                 .map(|&(x, y)| {

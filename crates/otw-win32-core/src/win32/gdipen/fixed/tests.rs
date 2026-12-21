@@ -665,3 +665,81 @@ fn a_line_along_an_edge_takes_the_end_along_its_longer_axis() {
     assert_eq!(left((-17, -51)), (-43, 51));
     assert_eq!(left((17, 51)), (60, 0));
 }
+
+fn polyline(points: &[P16], closed: bool) -> Trace {
+    Trace { points: points.to_vec(), closed, ..Trace::default() }
+}
+
+/// A dashed pen's dashes along lines (#1192; measured, caps1192 "dash1192"
+/// and caps1102, each outline here Windows' own).
+#[test]
+fn dashes_are_cut_by_the_lines_whole_lengths() {
+    let flat = pen("miter", (3, 3));
+    // Dashes of 9 pixels and gaps of 3 go on round a corner: the fifth
+    // starts a pixel past it, the last ends with the line.
+    let corner = polyline(&[(128, 192), (880, 192), (880, 800)], false);
+    let ends: Vec<Vec<P16>> = dashes(flat, &corner, &[9, 3]).into_iter().map(|d| d.points).collect();
+    assert_eq!(ends.len(), 8);
+    assert_eq!(ends[3], [(704, 192), (848, 192)]);
+    assert_eq!(ends[4], [(880, 208), (880, 352)]);
+    assert_eq!(ends[7], [(880, 784), (880, 800)]);
+    assert_eq!(outline_dashed(flat, &corner, &[9, 3])[4], figures("904,208 856,208 856,352 904,352")[0]);
+    // A line's length is counted in whole pixels each way: 672 by 64
+    // sixteenths is 42 by 4, and 9 of its 42.19 ends at 271,494.
+    let slope = polyline(&[(128, 480), (800, 544)], false);
+    assert_eq!(dashes(flat, &slope, &[9, 3])[0].points, [(128, 480), (271, 494)]);
+    assert_eq!(outline_dashed(flat, &slope, &[9, 3])[0], figures("128,456 128,504 271,518 271,470")[0]);
+    // Going up and left the whole pixels are larger (32,-89 is 2 by -6),
+    // so a round pen's dots are nearer each other there.
+    let up = polyline(&[(160, 640), (192, 551)], false);
+    let dots: Vec<P16> = dashes(pen("round", (3, 3)), &up, &[0, 6]).into_iter().map(|d| d.points[0]).collect();
+    assert_eq!(dots, [(160, 640), (190, 556)]);
+    // A gap without length parts two dashes.
+    let two: Vec<Vec<P16>> = dashes(flat, &corner, &[4, 0, 2, 3]).into_iter().take(2).map(|d| d.points).collect();
+    assert_eq!(two, [[(128, 192), (192, 192)], [(192, 192), (224, 192)]]);
+    // An odd count of entries goes round twice, dashes and gaps swapped.
+    let odd: Vec<Vec<P16>> = dashes(flat, &corner, &[4, 2, 3]).into_iter().take(4).map(|d| d.points).collect();
+    assert_eq!(odd, [[(128, 192), (192, 192)], [(224, 192), (272, 192)], [(336, 192), (368, 192)], [(416, 192), (480, 192)]]);
+}
+
+/// Where a dash meets a corner or the figure's end (#1192, measured).
+#[test]
+fn dashes_at_corners_and_round_closed_figures_are_windows() {
+    let round = pen("round", (3, 3));
+    // A dot that falls on a corner is on the line that leaves it, and one
+    // that would fall on the end of the figure is not there.
+    let corner = polyline(&[(128, 192), (704, 192), (704, 800)], false);
+    let dots = outline_dashed(round, &corner, &[0, 6]);
+    assert_eq!(dots.len(), 13);
+    assert_eq!(dots[6], figures("728,200 727,185 711,169 697,169 680,184 680,184 681,199 697,215 711,215 728,200")[0]);
+    assert_eq!(outline_dashed(round, &polyline(&[(128, 192), (704, 192)], false), &[0, 6]).len(), 6);
+    // A dash that ends on a corner has its cap there and no join.
+    let short = polyline(&[(128, 192), (272, 192), (272, 800)], false);
+    assert_eq!(outline_dashed(pen("miter", (3, 3)), &short, &[9, 3])[..2], figures("128,168 128,216 272,216 272,168 | 296,240 248,240 248,384 296,384"));
+    // A closed figure's last dash goes on into its first, one figure
+    // that starts on the left of the figure's first point.
+    let frame = polyline(&[(160, 160), (800, 160), (800, 736), (160, 736)], true);
+    let wide = pen("miter", (6, 6));
+    let all = outline_dashed(wide, &frame, &[18, 6]);
+    assert_eq!(all.len(), 6);
+    assert_eq!(all[0], figures("160,112 112,112 112,160 112,288 208,288 208,160 160,160 160,208 448,208 448,112")[0]);
+    assert_eq!(all[5], figures("112,672 208,672 208,384 112,384")[0]);
+    // One that ends where the figure does stays apart, and is the last.
+    let square = polyline(&[(160, 160), (544, 160), (544, 544), (160, 544)], true);
+    let capped = Pen { cap: Cap::Square, join: Join::Bevel, ..pen("bevel", (3, 3)) };
+    let all = outline_dashed(capped, &square, &[6, 6, 0, 6]);
+    assert_eq!(all.len(), 11);
+    assert_eq!(all[0], figures("136,136 136,184 280,184 280,136")[0]);
+}
+
+/// A dash that starts within a sixteenth of a corner keeps the line it
+/// started on: its cap is that line's, and the corner is joined (#1192;
+/// measured, caps1192 `advanced 11103:- 3 polyline 3,3 20,9 10,25 29,29`).
+#[test]
+fn a_dash_starting_at_a_lines_end_keeps_that_line() {
+    let capped = Pen { cap: Cap::Square, join: Join::Bevel, ..pen("bevel", (3, 3)) };
+    let line = polyline(&[(48, 48), (320, 144), (160, 400), (464, 464)], false);
+    let dash = &dashes(capped, &line, &[6, 6, 0, 6])[2];
+    assert_eq!(dash.points[..2], [(320, 144), (320, 144)]);
+    assert_eq!(outline_trace(capped, dash).unwrap()[0], figures("305,112 289,160 312,168 320,144 296,136 232,237 280,253 344,152 328,120")[0]);
+}
