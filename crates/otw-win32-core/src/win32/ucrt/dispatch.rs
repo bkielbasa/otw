@@ -20,6 +20,15 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     outcome
 }
 
+/// A write to stream `file` when it is a standard stream with no handle
+/// leaves errno EBADF, as Windows' printf, puts, fputs and fprintf do
+/// (`std1209.c`'s "the C runtime", #1224).
+fn lost_errno(ctx: &ApiContext, memory: &mut dyn GuestMemory, file: u64) {
+    if stream(ctx, file).is_some_and(|s| std_lost(ctx, s.fd)) {
+        set_errno(ctx, memory, EBADF);
+    }
+}
+
 fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
     let name = alias(name.strip_prefix("_o_").unwrap_or(name));
     let count = arg_count(name)?;
@@ -1119,14 +1128,24 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
                     let _ = memory.write_bytes(p(1), &text);
                     ok(text.len() as u64)
                 }
-                None => signed(-1),
+                None => {
+                    if std_lost(ctx, fd) {
+                        set_errno(ctx, memory, EBADF);
+                    }
+                    signed(-1)
+                }
             }
         }
         "_write" => {
             let bytes = memory.read_bytes(p(1), p(2) as usize).unwrap_or_default();
             match fd_write(ctx, p(0) as i32, &bytes) {
                 Some(n) => ok(n as u64),
-                None => signed(-1),
+                None => {
+                    if std_lost(ctx, p(0) as i32) {
+                        set_errno(ctx, memory, EBADF);
+                    }
+                    signed(-1)
+                }
             }
         }
         "_lseek" => match fd_of(ctx, p(0) as i32) {
@@ -1164,6 +1183,8 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             set_fd_mode(ctx, p(0) as i32, mode);
             ok(u64::from(before.flag(false)))
         }
+        // -2 for a standard descriptor with no handle (#1224).
+        "_get_osfhandle" if std_lost(ctx, p(0) as i32) => signed(-2),
         "_get_osfhandle" => match fd_of(ctx, p(0) as i32) {
             Some(Fd::File(handle)) => ok(handle as u64),
             Some(Fd::Std(index)) => {
@@ -1405,6 +1426,11 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
                 flush_streams(ctx);
                 return ok(0);
             }
+            // A standard stream with no handle (#1224).
+            if stream(ctx, arg(0)).is_some_and(|s| std_lost(ctx, s.fd)) {
+                set_errno(ctx, memory, EBADF);
+                return signed(-1);
+            }
             if flush_stream(ctx, arg(0)) {
                 ok(0)
             } else {
@@ -1437,6 +1463,7 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
                 return ok(0);
             }
             let bytes = memory.read_bytes(p(0), length).unwrap_or_default();
+            lost_errno(ctx, memory, arg(3));
             match stream_write(ctx, arg(3), &bytes) {
                 Some(_) => ok(arg(2)),
                 None => ok(0),
@@ -1499,7 +1526,10 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             let bytes = stream_read(ctx, arg(0), 1);
             match bytes.first() {
                 Some(&b) => ok(b as u64),
-                None => ok(u32::MAX as u64),
+                None => {
+                    lost_errno(ctx, memory, arg(0));
+                    ok(u32::MAX as u64)
+                }
             }
         }
         "fgets" => {
@@ -1553,6 +1583,7 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             } else {
                 vec![p(0) as u8]
             };
+            lost_errno(ctx, memory, arg(1));
             match stream_write(ctx, arg(1), &bytes) {
                 Some(_) => {
                     // The next ones to this stream may go without the lock.
@@ -1570,6 +1601,7 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
                 return signed(-1);
             }
             let text = cstr(memory, arg(0));
+            lost_errno(ctx, memory, arg(1));
             match stream_write(ctx, arg(1), &text) {
                 Some(_) => ok(0),
                 None => signed(-1),
@@ -1578,7 +1610,9 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
         "puts" => {
             let mut text = cstr(memory, arg(0));
             text.push(b'\n');
-            fd_write(ctx, 1, &text);
+            if fd_write(ctx, 1, &text).is_none() && std_lost(ctx, 1) {
+                set_errno(ctx, memory, EBADF);
+            }
             ok(0)
         }
         "putchar" => {
@@ -1632,6 +1666,8 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             ok(0)
         }
         "_fileno" => match stream(ctx, arg(0)) {
+            // (A standard stream with no handle: -2, #1224.)
+            Some(s) if std_lost(ctx, s.fd) => signed(-2),
             Some(s) => ok(s.fd as u64),
             None => signed(-1),
         },
@@ -1772,6 +1808,7 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             if trace_printf() {
                 eprintln!("[printf] {name} fmt {:?} -> {:?}", String::from_utf16_lossy(&fmt), String::from_utf16_lossy(&text));
             }
+            lost_errno(ctx, memory, arg(1));
             match stream_write(ctx, arg(1), &bytes) {
                 Some(_) => ok(text.len() as u64),
                 None => signed(-1),

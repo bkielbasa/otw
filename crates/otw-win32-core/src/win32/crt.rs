@@ -881,8 +881,17 @@ pub fn dispatch(
             let bytes = memory
                 .read_bytes(args[0], size * args[2] as usize)
                 .unwrap_or_default();
-            let redirected = ctx.shared.borrow().std_handles[1];
-            let written = if handle == 0 && redirected != 0 {
+            let (redirected, lost) = {
+                let shared = ctx.shared.borrow();
+                (shared.std_handles[1], shared.crt_no_std[1])
+            };
+            let written = if handle == 0 && lost {
+                // No standard output (#1224): as if written, as Windows'
+                // C runtime answers printf to it (`std1209.c`); OTW's log
+                // keeps it.
+                let _ = std::io::stdout().write_all(&bytes);
+                bytes.len()
+            } else if handle == 0 && redirected != 0 {
                 // Standard output its parent gave it (a pipe, a file).
                 write_file(ctx, redirected, &bytes).unwrap_or(0)
             } else if handle == 0 {

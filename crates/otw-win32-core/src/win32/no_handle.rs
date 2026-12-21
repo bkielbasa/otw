@@ -82,9 +82,9 @@ pub fn std_index(handle: u32) -> Option<usize> {
 pub fn is_closed_std(ctx: &ApiContext, handle: u32) -> bool {
     let shared = ctx.shared.borrow();
     if let Some(i) = std_index(handle) {
-        return shared.std_closed[i] || (shared.std_handles[i] == 0 && shared.console_std_closed[i]);
+        return shared.std_none[i] || (shared.std_handles[i] == 0 && shared.console_std_closed[i]);
     }
-    crate::win32::console::std_handle_index(handle).is_some_and(|i| shared.std_closed[i] || shared.console_std_closed[i])
+    crate::win32::console::std_handle_index(handle).is_some_and(|i| shared.std_none[i] || shared.console_std_closed[i])
 }
 
 /// What becomes of a handle call on a standard value (#1231).
@@ -133,7 +133,7 @@ pub fn standard(ctx: &ApiContext, memory: &mut dyn crate::win32::GuestMemory, na
         if name == "CloseHandle" {
             let mut shared = ctx.shared.borrow_mut();
             shared.std_handles[index] = 0;
-            shared.std_closed[index] = true;
+            shared.std_none[index] = true;
         }
         let mut wide = args.all_wide().to_vec();
         wide[at] = u64::from(redirected);
@@ -141,7 +141,7 @@ pub fn standard(ctx: &ApiContext, memory: &mut dyn crate::win32::GuestMemory, na
     }
     // The console's own.
     if name == "CloseHandle" {
-        ctx.shared.borrow_mut().std_closed[index] = true;
+        ctx.shared.borrow_mut().std_none[index] = true;
         return Some(Standard::Done(1, 1));
     }
     console_information(ctx, memory, name, args, index)

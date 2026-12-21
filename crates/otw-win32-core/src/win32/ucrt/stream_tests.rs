@@ -409,3 +409,75 @@ fn chsize_grows_with_zeros_cuts_and_keeps_the_position_as_on_windows() {
     }
     assert_eq!(ours.lines().count(), windows.lines().count());
 }
+
+#[test]
+fn the_c_runtime_with_no_standard_handles_answers_as_windows_and_a_console_got_later_changes_nothing() {
+    // `std1209.c`'s "the C runtime" (#1224): a program started with no
+    // standard handles (DETACHED_PROCESS, the UCRT DLL's; the static one
+    // and a window program's printed the same). Its standard descriptors
+    // are -2 for good: the stream functions answer as if they wrote,
+    // errno EBADF; _write, _read, fflush and fgetc fail.
+    const WINDOWS: &str = include_str!("../testdata/std1209-windows.txt");
+    let section = "== the C runtime, DETACHED_PROCESS, its DLL (/MD), no standard handles";
+    let windows: String = WINDOWS
+        .lines()
+        .skip_while(|l| *l != section)
+        .skip(1)
+        .take_while(|l| !l.is_empty())
+        .filter(|l| l.starts_with("  crt "))
+        .map(|l| format!("{l}\n"))
+        .collect();
+    assert!(!windows.is_empty());
+    let ctx = ApiContext::default();
+    let mut m = Sparse::default();
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        shared.std_none = [true; 3];
+        shared.crt_no_std = [true; 3];
+    }
+    let errno_at = call(&ctx, &mut m, "_errno", &[]).unwrap().wide.unwrap() as u32;
+    let stream = |m: &mut Sparse, i: u64| call(&ctx, m, "__acrt_iob_func", &[i]).unwrap().wide.unwrap();
+    let (stdin, stdout, stderr) = (stream(&mut m, 0), stream(&mut m, 1), stream(&mut m, 2));
+    m.write_bytes(0x500, b"x\0").unwrap();
+    let mut ours = String::new();
+    let mut line = |m: &mut Sparse, what: &str, name: &str, args: &[u64]| {
+        m.write_u32(errno_at, 0).unwrap();
+        let value = if name == "AllocConsole" {
+            use crate::kernel::syscall::{Args, SystemCalls};
+            let import = crate::win32::ImportName::ByName(name.into());
+            u64::from(SystemCalls::call(&ctx, m, "KERNEL32.dll", &import, &Args::narrow(&[]), 0).unwrap().value)
+        } else {
+            let outcome = call(&ctx, m, name, args).unwrap();
+            outcome.wide.unwrap_or(u64::from(outcome.value))
+        };
+        // (An int's -1 as one, an intptr_t's -2 as one.)
+        let value = if value >> 32 == 0 { i64::from(value as u32 as i32) } else { value as i64 };
+        ours += &format!("  crt {what}: {value}, errno {}\n", m.read_u32(errno_at).unwrap());
+    };
+    line(&mut m, "_fileno(stdin)", "_fileno", &[stdin]);
+    line(&mut m, "_fileno(stdout)", "_fileno", &[stdout]);
+    line(&mut m, "_fileno(stderr)", "_fileno", &[stderr]);
+    for fd in 0..3 {
+        line(&mut m, &format!("_get_osfhandle({fd})"), "_get_osfhandle", &[fd]);
+    }
+    line(&mut m, "_isatty(1)", "_isatty", &[1]);
+    line(&mut m, "printf", "__stdio_common_vfprintf", &[0, stdout, 0x500, 0, 0]);
+    line(&mut m, "fflush(stdout)", "fflush", &[stdout]);
+    line(&mut m, "puts", "puts", &[0x500]);
+    line(&mut m, "fputs(stderr)", "fputs", &[0x500, stderr]);
+    line(&mut m, "fprintf(stderr)", "__stdio_common_vfprintf", &[0, stderr, 0x500, 0, 0]);
+    line(&mut m, "_write(1)", "_write", &[1, 0x500, 1]);
+    line(&mut m, "_write(2)", "_write", &[2, 0x500, 1]);
+    line(&mut m, "_read(0)", "_read", &[0, 0x600, 1]);
+    line(&mut m, "fgetc(stdin)", "fgetc", &[stdin]);
+    line(&mut m, "AllocConsole", "AllocConsole", &[]);
+    line(&mut m, "then _get_osfhandle(1)", "_get_osfhandle", &[1]);
+    line(&mut m, "then printf", "__stdio_common_vfprintf", &[0, stdout, 0x500, 0, 0]);
+    line(&mut m, "then fflush(stdout)", "fflush", &[stdout]);
+    line(&mut m, "then _write(1)", "_write", &[1, 0x500, 1]);
+    assert_eq!(ours, windows);
+    // (The console it got is its standard handles' now, not the C
+    // runtime's.)
+    let pid = ctx.shared.borrow().pid;
+    crate::win32::console::process_ended(pid);
+}

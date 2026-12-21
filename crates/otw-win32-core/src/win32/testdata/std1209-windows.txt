@@ -350,3 +350,151 @@ AllocConsole ok
   output: null, type unknown (err 6), information err 6, console mode err 6, write err 6
   error: null, type unknown (err 6), information err 6, console mode err 6, write err 6
   arrived: 0 bytes
+
+== AllocConsole, DETACHED_PROCESS, STARTF_USESTDHANDLES, output file, inheritable, bInheritHandles TRUE
+  AllocConsole ok
+  input: other, type char, inheritable, console mode ok
+  output: same, type disk, inheritable, console mode err 6, write ok
+  error: other, type char, inheritable, console mode ok, write ok
+  arrived: 1 bytes
+
+== AllocConsole, DETACHED_PROCESS, no STARTF_USESTDHANDLES (the parent's output), output file, inheritable, bInheritHandles TRUE
+  AllocConsole ok
+  input: other, type char, inheritable, console mode ok
+  output: other, type char, inheritable, console mode ok, write ok
+  error: other, type char, inheritable, console mode ok, write ok
+  arrived: 0 bytes
+
+== AllocConsole, window program, STARTF_USESTDHANDLES, output file, inheritable, bInheritHandles TRUE
+  AllocConsole ok
+  input: other, type char, inheritable, console mode ok
+  output: same, type disk, inheritable, console mode err 6, write ok
+  error: other, type char, inheritable, console mode ok, write ok
+  arrived: 1 bytes
+
+== AllocConsole, window program, no STARTF_USESTDHANDLES (the parent's output), output file, inheritable, bInheritHandles FALSE
+  AllocConsole ok
+  input: other, type char, inheritable, console mode ok
+  output: other, type char, inheritable, console mode ok, write ok
+  error: other, type char, inheritable, console mode ok, write ok
+  arrived: 0 bytes
+
+== AttachConsole, DETACHED_PROCESS, STARTF_USESTDHANDLES, output file, inheritable, bInheritHandles TRUE
+  AttachConsole ok
+  input: other, type char, inheritable, console mode ok
+  output: same, type disk, inheritable, console mode err 6, write ok
+  error: other, type char, inheritable, console mode ok, write ok
+  arrived: 1 bytes
+
+== AttachConsole, DETACHED_PROCESS, no STARTF_USESTDHANDLES (the parent's output), output file, inheritable, bInheritHandles TRUE
+  AttachConsole ok
+  input: other, type char, inheritable, console mode ok
+  output: other, type char, inheritable, console mode ok, write ok
+  error: other, type char, inheritable, console mode ok, write ok
+  arrived: 0 bytes
+
+== AttachConsole, window program, STARTF_USESTDHANDLES, output file, inheritable, bInheritHandles TRUE
+  AttachConsole ok
+  input: other, type char, inheritable, console mode ok
+  output: same, type disk, inheritable, console mode err 6, write ok
+  error: other, type char, inheritable, console mode ok, write ok
+  arrived: 1 bytes
+
+== AttachConsole, window program, no STARTF_USESTDHANDLES (the parent's output), output file, inheritable, bInheritHandles FALSE
+  AttachConsole ok
+  input: other, type char, inheritable, console mode ok
+  output: other, type char, inheritable, console mode ok, write ok
+  error: other, type char, inheritable, console mode ok, write ok
+  arrived: 0 bytes
+
+== a parent without a console, STARTF_USESTDHANDLES, output file, inheritable, bInheritHandles TRUE
+  input: other, type char, inheritable, console mode ok
+  output: same, type disk, inheritable, console mode err 6, write ok
+  error: other, type char, inheritable, console mode ok, write ok
+  the parent's AllocConsole ok
+  arrived: 1 bytes
+
+== a parent without a console, no STARTF_USESTDHANDLES (the parent's output), output file, inheritable, bInheritHandles TRUE
+  input: other, type char, inheritable, console mode ok
+  output: other, type char, inheritable, console mode ok, write ok
+  error: other, type char, inheritable, console mode ok, write ok
+  the parent's AllocConsole ok
+  arrived: 0 bytes
+
+== the C runtime, DETACHED_PROCESS, no standard handles
+  crt _fileno(stdin): -2, errno 0
+  crt _fileno(stdout): -2, errno 0
+  crt _fileno(stderr): -2, errno 0
+  crt _get_osfhandle(0): -2, errno 0
+  crt _get_osfhandle(1): -2, errno 0
+  crt _get_osfhandle(2): -2, errno 0
+  crt _isatty(1): 64, errno 0
+  crt printf: 1, errno 9
+  crt fflush(stdout): -1, errno 9
+  crt puts: 0, errno 9
+  crt fputs(stderr): 0, errno 9
+  crt fprintf(stderr): 1, errno 9
+  crt _write(1): -1, errno 9
+  crt _write(2): -1, errno 9
+  crt _read(0): -1, errno 9
+  crt fgetc(stdin): -1, errno 9
+  crt AllocConsole: 1, errno 0
+  crt then _get_osfhandle(1): -2, errno 0
+  crt then printf: 1, errno 9
+  crt then fflush(stdout): -1, errno 9
+  crt then _write(1): -1, errno 9
+  input: other, type char, inheritable, console mode ok
+  output: other, type char, inheritable, console mode ok, write ok
+  error: other, type char, inheritable, console mode ok, write ok
+
+== the C runtime, DETACHED_PROCESS, its DLL (/MD), no standard handles
+  crt _fileno(stdin): -2, errno 0
+  crt _fileno(stdout): -2, errno 0
+  crt _fileno(stderr): -2, errno 0
+  crt _get_osfhandle(0): -2, errno 0
+  crt _get_osfhandle(1): -2, errno 0
+  crt _get_osfhandle(2): -2, errno 0
+  crt _isatty(1): 64, errno 0
+  crt printf: 1, errno 9
+  crt fflush(stdout): -1, errno 9
+  crt puts: 0, errno 9
+  crt fputs(stderr): 0, errno 9
+  crt fprintf(stderr): 1, errno 9
+  crt _write(1): -1, errno 9
+  crt _write(2): -1, errno 9
+  crt _read(0): -1, errno 9
+  crt fgetc(stdin): -1, errno 9
+  crt AllocConsole: 1, errno 0
+  crt then _get_osfhandle(1): -2, errno 0
+  crt then printf: 1, errno 9
+  crt then fflush(stdout): -1, errno 9
+  crt then _write(1): -1, errno 9
+  input: other, type char, inheritable, console mode ok
+  output: other, type char, inheritable, console mode ok, write ok
+  error: other, type char, inheritable, console mode ok, write ok
+
+== the C runtime, window program, bInheritHandles FALSE, no standard handles
+  crt _fileno(stdin): -2, errno 0
+  crt _fileno(stdout): -2, errno 0
+  crt _fileno(stderr): -2, errno 0
+  crt _get_osfhandle(0): -2, errno 0
+  crt _get_osfhandle(1): -2, errno 0
+  crt _get_osfhandle(2): -2, errno 0
+  crt _isatty(1): 64, errno 0
+  crt printf: 1, errno 9
+  crt fflush(stdout): -1, errno 9
+  crt puts: 0, errno 9
+  crt fputs(stderr): 0, errno 9
+  crt fprintf(stderr): 1, errno 9
+  crt _write(1): -1, errno 9
+  crt _write(2): -1, errno 9
+  crt _read(0): -1, errno 9
+  crt fgetc(stdin): -1, errno 9
+  crt AllocConsole: 1, errno 0
+  crt then _get_osfhandle(1): -2, errno 0
+  crt then printf: 1, errno 9
+  crt then fflush(stdout): -1, errno 9
+  crt then _write(1): -1, errno 9
+  input: other, type char, inheritable, console mode ok
+  output: other, type char, inheritable, console mode ok, write ok
+  error: other, type char, inheritable, console mode ok, write ok

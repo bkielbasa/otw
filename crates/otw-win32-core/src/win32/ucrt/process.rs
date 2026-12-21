@@ -592,7 +592,12 @@ fn popen(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool, a: &[u64], 
     // keep a copy that holds the pipe open).
     let (mine, theirs) = if reading { (read_end, write_end) } else { (write_end, read_end) };
     kernel(ctx, memory, "SetHandleInformation", &[mine, 1, 0]);
-    let own = ctx.shared.borrow().std_handles;
+    // (Its own standard handles as values: the console's, or NULL for
+    // none, #1224.)
+    let own = {
+        let shared = ctx.shared.borrow();
+        [0, 1, 2].map(|index| shared.std_value(index))
+    };
     let std_handles = if reading { [own[0], theirs, own[2]] } else { [theirs, own[1], own[2]] };
     let command = read_string(memory, arg(0), wide);
     let line = pack_command_line(&[unicode::ansi_to_wide(&shell), ascii("/c"), command]);
@@ -1099,7 +1104,7 @@ mod tests {
         let started = launched();
         assert_eq!(started[0].command_line, "C:\\WINDOWS\\system32\\cmd.exe /c dir /b");
         let handles = started[0].options.std_handles.expect("its standard handles are given");
-        assert!(handles[1] != 0 && handles[0] == 0 && handles[2] == 0, "output on the pipe, input and error the console's: {handles:?}");
+        assert!(handles[1] != 0 && handles[0] == -10i32 as u32 && handles[2] == -12i32 as u32, "output on the pipe, input and error the console's: {handles:?}");
         assert_eq!(call(&ctx, &mut m, "fgets", &[0x5000, 64, stream]), 0x5000);
         assert_eq!(crate::win32::read_cstr(&mut m, 0x5000), b"first line\n");
         assert_eq!(call(&ctx, &mut m, "fgets", &[0x5000, 64, stream]), 0x5000);
@@ -1145,7 +1150,7 @@ mod tests {
         let stream = call(&ctx, &mut m, "_popen", &[command, mode]);
         assert_ne!(stream, 0);
         let handles = launched()[0].options.std_handles.expect("its standard handles are given");
-        assert!(handles[0] != 0 && handles[1] == 0 && handles[2] == 0, "{handles:?}");
+        assert!(handles[0] != 0 && handles[1] == -11i32 as u32 && handles[2] == -12i32 as u32, "{handles:?}");
         let data = text(&mut m, 0x5000, "abcdef");
         assert_eq!(call(&ctx, &mut m, "fwrite", &[data, 1, 6, stream]), 6);
         assert_eq!(call(&ctx, &mut m, "fputs", &[data, stream]), 0);

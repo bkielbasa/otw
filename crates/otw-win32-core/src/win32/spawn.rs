@@ -21,6 +21,10 @@ use std::{cell::RefCell, collections::VecDeque, rc::Rc};
 
 use crate::win32::{kobj, security::Token, ApiContext, LaunchOptions, SharedState};
 
+#[path = "spawn_std.rs"]
+mod standard;
+use standard::std_handle_for;
+
 /// The headless runner's scripted input (`OTW_INPUT`), as one program
 /// leaves it: the commands to come and the wait under way.
 #[derive(Debug, Default)]
@@ -205,8 +209,12 @@ pub struct Child {
     screen: (i32, i32),
     script: Option<Script>,
     std_handles: [u32; 3],
+    /// Which of them are none (NULL, #1224).
+    std_none: [bool; 3],
     /// Its parent's standard handles duplicated (a console program's only).
     std_handles_duplicated: bool,
+    /// STARTF_USESTDHANDLES gave them.
+    std_given: bool,
     /// Its parent's open files it inherits (those marked inheritable, or
     /// listed), kept by number (WiX's Burn passes its own file, opened
     /// inheritable, to the copy of itself it starts as
@@ -479,11 +487,6 @@ pub fn set_own_inheritable(ctx: &ApiContext, handle: u32, inherit: bool) {
     }
 }
 
-/// A standard handle value that means the console (none of its own).
-fn is_console(handle: u32) -> bool {
-    handle == 0 || (-12..=-10).contains(&(handle as i32))
-}
-
 /// Make the new process: its id, the handles it inherits, its standard
 /// handles, its token and environment, and (unless it is a helper) the
 /// scripted input, which its parent lends it until it ends.
@@ -524,15 +527,21 @@ pub fn prepare(parent: &ApiContext, path: &[u8], command_line: &[u8], directory:
     // of its parent's in a console of its own or none (it gets the
     // console's). A console program that inherits nothing gets its
     // parent's own standard handles duplicated (a window program does
-    // not: `console::process_starting`).
+    // not: `console::process_starting`). NULL, given or its parent's, is
+    // none (`std_none`), not the console's, even in its parent's console;
+    // a console it gets at its start fills those (#1224).
     const CONSOLE_FLAGS: u32 = 0x8 | 0x10 | 0x0800_0000; // DETACHED_PROCESS, CREATE_NEW_CONSOLE, CREATE_NO_WINDOW
     let duplicated = options.std_handles.is_none() && !options.inherit && options.creation_flags & CONSOLE_FLAGS == 0;
     let wanted = match options.std_handles {
         Some(handles) if options.inherit => handles,
         None if options.creation_flags & CONSOLE_FLAGS != 0 => [0; 3],
-        None if options.inherit || duplicated => parent.shared.borrow().std_handles,
+        None if options.inherit || duplicated => {
+            let parent = parent.shared.borrow();
+            [0, 1, 2].map(|index| parent.std_value(index))
+        }
         _ => [0; 3],
     };
+    let std_none = wanted.map(|handle| handle == 0);
     // The parent's own handles it gets: those marked inheritable, or
     // those listed (PROC_THREAD_ATTRIBUTE_HANDLE_LIST), when it lets the
     // child inherit handles. A file opened without an inheritable
@@ -545,7 +554,7 @@ pub fn prepare(parent: &ApiContext, path: &[u8], command_line: &[u8], directory:
     } else {
         Vec::new()
     };
-    let std_handles = wanted.map(|handle| std_handle_for(parent, parent_pid, pid, handle, duplicated));
+    let std_handles = wanted.map(|handle| if handle == 0 { 0 } else { std_handle_for(parent, parent_pid, pid, handle, duplicated) });
     // What it gets of a console.
     crate::win32::console::child_created(parent_pid, pid, options.creation_flags, options.hidden, options.title.clone());
     // (A service takes none of the caller's scripted input.)
@@ -648,7 +657,9 @@ pub fn prepare(parent: &ApiContext, path: &[u8], command_line: &[u8], directory:
         screen: state.gui.screen,
         script,
         std_handles,
+        std_none,
         std_handles_duplicated: duplicated,
+        std_given: options.std_handles.is_some(),
         files,
         null_devices,
         next_handle,
@@ -656,46 +667,6 @@ pub fn prepare(parent: &ApiContext, path: &[u8], command_line: &[u8], directory:
         objects,
         own_inheritable,
         started_by_nt,
-    }
-}
-
-/// The child's handle for standard handle `handle` of its parent
-/// (`std1209.c`, #1209); 0 (the console) for the console's.
-/// Not `duplicate`d: the same value, which is the child's handle only
-/// when it inherited it (a file is then the one open file with one share
-/// mode: `share1198.c`, #1198), else no handle (ERROR_INVALID_HANDLE). `duplicate`: a handle of the child's
-/// own to the same pipe or file, inheritable when the parent's is.
-fn std_handle_for(parent: &ApiContext, parent_pid: u32, pid: u32, handle: u32, duplicate: bool) -> u32 {
-    if is_console(handle) || crate::win32::console::is_console(parent, handle) {
-        return 0;
-    }
-    if !duplicate {
-        return handle;
-    }
-    // NUL: another number (`prepare` gives it the device).
-    if crate::win32::crt::is_null_handle(parent, handle) {
-        return parent.shared.borrow_mut().alloc_handle() | 0x0070_0000;
-    }
-    let inheritable = parent.shared.borrow().own_inheritable.contains(&handle);
-    if let Some(own) = kobj::with(|k| {
-        let own = k.duplicate(parent_pid, handle, pid, None)?;
-        k.set_inheritable(pid, own, k.inheritable(parent_pid).contains(&handle));
-        Some(own)
-    }) {
-        return own;
-    }
-    // A file of the parent's own: the child gets the same open file.
-    let file = {
-        let shared = parent.shared.borrow();
-        shared.files.get(&handle).and_then(|f| f.try_clone().ok()).map(|f| (f, shared.file_paths.get(&handle).cloned().unwrap_or_default()))
-    };
-    match file {
-        Some((file, path)) => kobj::with(|k| {
-            let own = k.create(pid, kobj::Object::File { file: std::sync::Arc::new(file), path });
-            k.set_inheritable(pid, own, inheritable);
-            own
-        }),
-        None => handle,
     }
 }
 
@@ -723,7 +694,10 @@ impl Child {
                 state.gui.script_lent = true;
             }
             state.std_handles = self.std_handles;
+            state.std_none = self.std_none;
+            state.crt_no_std = self.std_none;
             state.std_handles_duplicated = self.std_handles_duplicated;
+            state.std_given = self.std_given;
             state.clipboard.system = self.clipboard.clone();
             for (handle, file, path) in self.files.drain(..) {
                 state.files.insert(handle, file);

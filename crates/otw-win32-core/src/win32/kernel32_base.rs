@@ -197,9 +197,10 @@ pub(super) fn dispatch(
         }
         "GetStdHandle" => {
             // Its own (a pipe or file its parent gave it), else the
-            // console's. NULL once CloseHandle closed it (#1231).
+            // console's. NULL for none: its parent gave it none (#1224),
+            // or CloseHandle closed it (#1231).
             let index = crate::win32::no_handle::std_index(args[0]);
-            if index.is_some_and(|i| ctx.shared.borrow().std_closed[i]) {
+            if index.is_some_and(|i| ctx.shared.borrow().std_none[i]) {
                 return Some(ApiOutcome::new(0, count));
             }
             let own = match args[0] {

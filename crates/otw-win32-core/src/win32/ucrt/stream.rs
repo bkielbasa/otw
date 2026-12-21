@@ -169,6 +169,14 @@ fn drop_read_ahead(ctx: &ApiContext, file: u64) {
 
 pub(super) fn stream_write(ctx: &ApiContext, file: u64, bytes: &[u8]) -> Option<usize> {
     let stream = stream(ctx, file)?;
+    // A standard stream with no handle (#1224): printf, puts, fputs and
+    // fprintf answer as if written, the stream's error set (Windows: EBADF,
+    // fflush -1); OTW's log keeps it (`fd_write`).
+    if std_lost(ctx, stream.fd) {
+        let _ = fd_write(ctx, stream.fd, bytes);
+        update_stream(ctx, file, |s| s.error = true);
+        return Some(bytes.len());
+    }
     let direct = !buffered(ctx, file, &stream) || fd_mode(ctx, stream.fd).unicode() || with_buffer(ctx, file, |b| b.unbuffered);
     if direct {
         if !flush_stream(ctx, file) {

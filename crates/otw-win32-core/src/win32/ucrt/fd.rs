@@ -59,36 +59,58 @@ pub(super) fn default_mode(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> te
     }
 }
 
+/// Whether standard descriptor `fd` (0, 1, 2) has no handle for good: the
+/// process started without that standard handle and the program put no
+/// other descriptor there. Windows' C runtime makes it -2 then
+/// (`_get_osfhandle`, `_fileno`), its reads and writes fail with EBADF,
+/// and a console got later does not change it (`std1209.c`'s "the C
+/// runtime", Server 2025 and 2022, the DLL's and the static one, #1224).
+pub(super) fn std_lost(ctx: &ApiContext, fd: i32) -> bool {
+    (0..=2).contains(&fd) && ctx.shared.borrow().crt_no_std[fd as usize] && !state(ctx, |s| s.fds.contains_key(&fd))
+}
+
+/// Standard output or error (`fd` 1 or 2) to OTW's log, where it goes
+/// without a console, a line at a time: on the bare-metal kernel the
+/// serial port, about 3 ms a line. VLC's stderr (a character a call,
+/// MinGW's putc through _flsbuf) held vlc.exe's lock 1.5-2 ms a call that
+/// way: the writes that print (stdout's each, stderr's that end a line)
+/// are made without the process's lock (#203).
+fn to_log(ctx: &ApiContext, fd: i32, bytes: &[u8]) -> Option<()> {
+    match fd {
+        1 => crate::win32::slow::blocking(ctx, || {
+            let mut out = std::io::stdout();
+            out.write_all(bytes).ok()?;
+            let _ = out.flush();
+            Some(())
+        }),
+        2 => {
+            let write = || to_stderr(bytes);
+            if bytes.contains(&b'\n') {
+                crate::win32::slow::blocking(ctx, write)
+            } else {
+                write()
+            }
+        }
+        _ => None,
+    }
+}
+
 /// Write `bytes` to descriptor `fd` as its mode says (`textmode`):
 /// how many of `bytes` went.
 pub(super) fn fd_write(ctx: &ApiContext, fd: i32, bytes: &[u8]) -> Option<usize> {
+    if std_lost(ctx, fd) {
+        // No handle: it fails as on Windows (EBADF), and OTW's log keeps
+        // what it wrote, as it did (#1224).
+        let _ = to_log(ctx, fd, bytes);
+        return None;
+    }
     let mode = fd_mode(ctx, fd);
     let translated = |bytes: &[u8]| textmode::written(mode, bytes);
     match fd_of(ctx, fd)? {
         // The console, when the process has one.
         Fd::Std(which @ (1 | 2)) if crate::win32::console::write_std(ctx, which, &translated(bytes)) => Some(bytes.len()),
-        // Without a console they go to the log, a line at a time: on the
-        // bare-metal kernel the serial port, about 3 ms a line. VLC's
-        // stderr (a character a call, MinGW's putc through _flsbuf) held
-        // vlc.exe's lock 1.5-2 ms a call that way: the writes that print
-        // (stdout's each, stderr's that end a line) are made without the
-        // process's lock (#203).
-        Fd::Std(1) => {
-            crate::win32::slow::blocking(ctx, || {
-                let mut out = std::io::stdout();
-                out.write_all(bytes).ok()?;
-                let _ = out.flush();
-                Some(())
-            })?;
-            Some(bytes.len())
-        }
-        Fd::Std(2) => {
-            let write = || to_stderr(bytes);
-            if bytes.contains(&b'\n') {
-                crate::win32::slow::blocking(ctx, write)?;
-            } else {
-                write()?;
-            }
+        Fd::Std(which @ (1 | 2)) => {
+            to_log(ctx, which as i32, bytes)?;
             Some(bytes.len())
         }
         Fd::Std(_) => None,
@@ -202,6 +224,9 @@ pub(super) fn fd_read_text(ctx: &ApiContext, fd: i32, length: usize) -> Option<(
 
 /// Read up to `length` bytes from descriptor `fd` as they are.
 pub(super) fn fd_read_raw(ctx: &ApiContext, fd: i32, length: usize) -> Option<Vec<u8>> {
+    if std_lost(ctx, fd) {
+        return None;
+    }
     let ahead = state(ctx, |s| s.fd_text.get_mut(&fd).and_then(|t| t.ahead.take()));
     if let Some(byte) = ahead {
         let mut out = vec![byte];

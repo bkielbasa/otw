@@ -678,17 +678,68 @@ pub fn child_created(parent: u32, child: u32, flags: u32, hidden: bool, title: O
 /// or by a program with none) gets a new one with a window.
 pub fn process_starting(ctx: &ApiContext, console_program: bool, title: &str) {
     let me = pid(ctx);
+    let duplicated = std::mem::take(&mut ctx.shared.borrow_mut().std_handles_duplicated);
+    let start = with(|s| s.starting.remove(&me));
     // Its parent's standard handles, duplicated for it because it inherits
-    // none: a window program has none (`std1209.c`, #1209).
-    if std::mem::take(&mut ctx.shared.borrow_mut().std_handles_duplicated) && !console_program {
+    // none: a window program has none (`std1209.c`, #1209); nor has a
+    // console program that gets a console of its own, but the console's.
+    let replaced = !console_program || own_console(ctx, start.as_ref()) == Some(true);
+    if duplicated && replaced {
         let handles = std::mem::take(&mut ctx.shared.borrow_mut().std_handles);
+        ctx.shared.borrow_mut().std_none = [true; 3];
         crate::win32::kobj::with(|k| {
             for handle in handles.into_iter().filter(|&h| h != 0) {
                 k.close(me, handle);
             }
         });
     }
-    let start = with(|s| s.starting.remove(&me));
+    starting_std_handles(ctx, console_program, start.as_ref());
+    process_starting_console(ctx, console_program, title, start);
+}
+
+/// Whether a console program gets a console of its own at its start
+/// (CREATE_NEW_CONSOLE, CREATE_NO_WINDOW, or a parent with none; not
+/// DETACHED_PROCESS): Some(true) when its standard handles were not given
+/// (STARTF_USESTDHANDLES), Some(false) when they were; None when it gets
+/// none.
+fn own_console(ctx: &ApiContext, start: Option<&Starting>) -> Option<bool> {
+    match start? {
+        Starting { flags, .. } if flags & DETACHED_PROCESS != 0 => None,
+        Starting { flags, parent_console, .. } if flags & (CREATE_NEW_CONSOLE | CREATE_NO_WINDOW) != 0 || parent_console.is_none() => {
+            Some(!ctx.shared.borrow().std_given)
+        }
+        _ => None,
+    }
+}
+
+/// The standard handles a process has at its start, beyond those its
+/// parent gave it (#1224): a window program OTW starts itself (from the
+/// desktop) has none; a console program that gets a console of its own
+/// (CREATE_NEW_CONSOLE, CREATE_NO_WINDOW, or a parent with none) has the
+/// console's in place of the NULL ones STARTF_USESTDHANDLES gave, and
+/// without it all three are the console's, none of its parent's
+/// (`std1209.c`). Even where OTW makes that console no window (its
+/// headless runner), they stand for it, as OTW's own output. What the C
+/// runtime starts with (`crt_no_std`).
+fn starting_std_handles(ctx: &ApiContext, console_program: bool, start: Option<&Starting>) {
+    let own = if console_program { own_console(ctx, start) } else { None };
+    let mut shared = ctx.shared.borrow_mut();
+    match (start, own) {
+        (None, _) if !console_program => shared.std_none = [true; 3],
+        // (A handle it was given stays.)
+        (_, Some(false)) => shared.std_none = [false; 3],
+        (_, Some(true)) => {
+            shared.std_none = [false; 3];
+            shared.std_handles = [0; 3];
+        }
+        _ => {}
+    }
+    shared.crt_no_std = shared.std_none;
+}
+
+/// What [`process_starting`] does about its console.
+fn process_starting_console(ctx: &ApiContext, console_program: bool, title: &str, start: Option<Starting>) {
+    let me = pid(ctx);
     // The title the program's STARTUPINFO gave, else the program's own.
     let title = start.as_ref().and_then(|s| s.title.clone()).unwrap_or_else(|| title.to_string());
     if trace() {
@@ -804,12 +855,13 @@ fn close_std_handle(ctx: &ApiContext, index: usize) {
 }
 
 /// The process got a console (AllocConsole, AttachConsole): it is the
-/// standard handles that were none (closed, #1231).
+/// standard handles that were none (closed, #1231; none at its start, a
+/// handle its parent gave staying: `std1209.c`, #1224).
 fn reopen_std(ctx: &ApiContext) {
     let mut shared = ctx.shared.borrow_mut();
     for i in 0..3 {
         if shared.std_handles[i] == 0 {
-            shared.std_closed[i] = false;
+            shared.std_none[i] = false;
         }
         // (Its new console's handles are open.)
         shared.console_std_closed[i] = false;

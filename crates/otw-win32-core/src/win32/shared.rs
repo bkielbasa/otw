@@ -181,14 +181,26 @@ pub struct SharedState {
     /// Its parent's helper (`spawn::is_helper`): headless input scripts
     /// and idle exits are not its own.
     pub helper: bool,
-    /// Its standard input, output and error handles (0: the console's).
+    /// Its standard input, output and error handles (0: the console's, or
+    /// none when `std_none` says so).
     pub std_handles: [u32; 3],
     /// Its standard handles are its parent's duplicated, which only a
     /// console program keeps (`console::process_starting`, #1209).
     pub std_handles_duplicated: bool,
-    /// Its standard handles closed by CloseHandle of their values (-10,
-    /// -11, -12): no handle now, GetStdHandle answers NULL (#1231).
-    pub std_closed: [bool; 3],
+    /// Its standard handles were given (STARTF_USESTDHANDLES): a console
+    /// of its own at its start keeps them (#1224).
+    pub std_given: bool,
+    /// No standard handle (Windows' NULL; its `std_handles` 0): GetStdHandle
+    /// answers NULL and the value (-10, -11, -12) is no handle. Its parent
+    /// gave it none (#1224), SetStdHandle NULL, or CloseHandle of the value
+    /// closed it (#1231); a handle SetStdHandle gives, or a console got
+    /// (AllocConsole, AttachConsole), takes its place.
+    pub std_none: [bool; 3],
+    /// The standard handles that were none when the program started: the
+    /// C runtime's descriptors 0, 1 and 2 have no handle for good
+    /// (`_get_osfhandle` and `_fileno` -2, `_write` EBADF), a console got
+    /// later or not (`std1209.c`'s "the C runtime", #1224).
+    pub crt_no_std: [bool; 3],
     /// The console's standard handles (`console::STD_HANDLES`, what
     /// GetStdHandle answers) closed by CloseHandle of the handle: GetStdHandle
     /// still answers it, but it and the value are no handle (#1244).
@@ -346,7 +358,9 @@ impl Default for SharedState {
             helper: false,
             std_handles: [0; 3],
             std_handles_duplicated: false,
-            std_closed: [false; 3],
+            std_given: false,
+            std_none: [false; 3],
+            crt_no_std: [false; 3],
             console_std_closed: [false; 3],
             std_not_inherited: [false; 3],
             pending_token: None,
@@ -448,6 +462,17 @@ impl SharedState {
             self.next_handle = 0x200;
         }
         self.next_handle
+    }
+
+    /// Standard handle `index` as a value to give a child (#1224): NULL
+    /// for none, its pipe or file, else the standard value (-10, -11, -12)
+    /// that stands for the console's.
+    pub fn std_value(&self, index: usize) -> u32 {
+        match self.std_handles[index] {
+            0 if self.std_none[index] => 0,
+            0 => (-10 - index as i32) as u32,
+            handle => handle,
+        }
     }
 
     pub fn alloc_handle(&mut self) -> u32 {

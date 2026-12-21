@@ -24,6 +24,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <io.h>
+#include <errno.h>
 
 #define DIR L"C:\\Std1209Dir"
 #define REPORT DIR L"\\report.txt"
@@ -59,10 +61,70 @@ static void describe(const char *name, DWORD which, unsigned long long given, BO
     fprintf(report, "\n");
 }
 
-static int child(char **argv) {
+/* #1224: what the C runtime does with standard handles that are NULL
+ * (`crt`), each result its value and errno. */
+static void crt_line(const char *what, long long value) {
+    fprintf(report, "  crt %s: %lld, errno %d\n", what, value, errno);
+}
+
+static void crt(void) {
+    char c;
+    errno = 0;
+    crt_line("_fileno(stdin)", _fileno(stdin));
+    errno = 0;
+    crt_line("_fileno(stdout)", _fileno(stdout));
+    errno = 0;
+    crt_line("_fileno(stderr)", _fileno(stderr));
+    errno = 0;
+    crt_line("_get_osfhandle(0)", (long long)_get_osfhandle(0));
+    errno = 0;
+    crt_line("_get_osfhandle(1)", (long long)_get_osfhandle(1));
+    errno = 0;
+    crt_line("_get_osfhandle(2)", (long long)_get_osfhandle(2));
+    errno = 0;
+    crt_line("_isatty(1)", _isatty(1));
+    errno = 0;
+    crt_line("printf", printf("x"));
+    errno = 0;
+    crt_line("fflush(stdout)", fflush(stdout));
+    errno = 0;
+    crt_line("puts", puts("x"));
+    errno = 0;
+    crt_line("fputs(stderr)", fputs("x", stderr));
+    errno = 0;
+    crt_line("fprintf(stderr)", fprintf(stderr, "x"));
+    errno = 0;
+    crt_line("_write(1)", _write(1, "x", 1));
+    errno = 0;
+    crt_line("_write(2)", _write(2, "x", 1));
+    errno = 0;
+    crt_line("_read(0)", _read(0, &c, 1));
+    errno = 0;
+    crt_line("fgetc(stdin)", fgetc(stdin));
+    errno = 0;
+    crt_line("AllocConsole", AllocConsole());
+    errno = 0;
+    crt_line("then _get_osfhandle(1)", (long long)_get_osfhandle(1));
+    errno = 0;
+    crt_line("then printf", printf("x"));
+    errno = 0;
+    crt_line("then fflush(stdout)", fflush(stdout));
+    errno = 0;
+    crt_line("then _write(1)", _write(1, "x", 1));
+}
+
+static int child(int argc, char **argv) {
+    const char *action = argc > 6 ? argv[6] : "";
     report = _wfopen(REPORT, L"w");
     if (!report)
         return 1;
+    /* #1224: a console got after starting with these handles. */
+    if (!strcmp(action, "alloc"))
+        fprintf(report, "  AllocConsole %s\n", AllocConsole() ? "ok" : "failed");
+    else if (!strcmp(action, "attach"))
+        fprintf(report, "  AttachConsole %s\n", AttachConsole(ATTACH_PARENT_PROCESS) ? "ok" : "failed");
+    else if (!strcmp(action, "crt"))
+        crt();
     describe("input", STD_INPUT_HANDLE, _strtoui64(argv[3], NULL, 16), FALSE);
     describe("output", STD_OUTPUT_HANDLE, _strtoui64(argv[4], NULL, 16), TRUE);
     describe("error", STD_ERROR_HANDLE, _strtoui64(argv[5], NULL, 16), TRUE);
@@ -132,6 +194,8 @@ static void arrived(enum kind kind, HANDLE h, HANDLE read) {
 /* Start the child and print its report. `std` its STARTF_USESTDHANDLES
  * handles (else none), `list` (with `count`) its handle list. */
 static wchar_t *child_exe = self;
+/* What the child does first (#1224): "alloc", "attach", "crt" or nothing. */
+static const wchar_t *action = L"";
 
 static void run(BOOL inherit, DWORD flags, HANDLE *std, HANDLE *list, int count) {
     STARTUPINFOEXW si;
@@ -160,8 +224,8 @@ static void run(BOOL inherit, DWORD flags, HANDLE *std, HANDLE *list, int count)
         flags |= EXTENDED_STARTUPINFO_PRESENT;
     }
     DeleteFileW(REPORT);
-    swprintf(cmd, MAX_PATH + 128, L"\"%s\" child \"%s\" %llx %llx %llx", child_exe, REPORT, (unsigned long long)(ULONG_PTR)given[0],
-             (unsigned long long)(ULONG_PTR)given[1], (unsigned long long)(ULONG_PTR)given[2]);
+    swprintf(cmd, MAX_PATH + 128, L"\"%s\" child \"%s\" %llx %llx %llx %s", child_exe, REPORT, (unsigned long long)(ULONG_PTR)given[0],
+             (unsigned long long)(ULONG_PTR)given[1], (unsigned long long)(ULONG_PTR)given[2], action);
     if (!CreateProcessW(child_exe, cmd, NULL, NULL, inherit, flags, NULL, NULL, &si.StartupInfo, &pi)) {
         printf("  start err %lu\n", GetLastError());
     } else {
@@ -189,11 +253,11 @@ int main(int argc, char **argv) {
     OSVERSIONINFOW v = {sizeof v};
     HANDLE saved[3], h, read, other, std[3], list[2];
     int k, inheritable, inherit, i, n;
-    static wchar_t gui[MAX_PATH];
+    static wchar_t gui[MAX_PATH], md[MAX_PATH];
     static const DWORD flags[3] = {CREATE_NEW_CONSOLE, DETACHED_PROCESS, CREATE_NO_WINDOW};
     static const char *flag_names[3] = {"CREATE_NEW_CONSOLE", "DETACHED_PROCESS", "CREATE_NO_WINDOW"};
     if (argc > 5 && !strcmp(argv[1], "child"))
-        return child(argv);
+        return child(argc, argv);
 #pragma warning(suppress : 4996)
     GetVersionExW(&v);
     setvbuf(stdout, NULL, _IONBF, 0);
@@ -325,6 +389,82 @@ int main(int argc, char **argv) {
         arrived(FILE_, h, read);
         CloseHandle(h);
     }
+
+    /* #1224: a console got after starting with NULL standard handles
+     * (AllocConsole, AttachConsole to the parent's), by a console program
+     * started DETACHED_PROCESS and by a window program; given a file as
+     * output with STARTF_USESTDHANDLES, or nothing (the parent's NULL
+     * input and error and its file as output, DETACHED_PROCESS; a window
+     * program that inherits nothing). */
+    for (n = 0; n < 2; n++) {
+        action = n ? L"attach" : L"alloc";
+        for (k = 0; k < 2; k++)
+            for (i = 0; i < 2; i++) {
+                child_exe = k ? gui : self;
+                printf("\n== %s, %s, %s, output file, inheritable, bInheritHandles %s\n", n ? "AttachConsole" : "AllocConsole",
+                       k ? "window program" : "DETACHED_PROCESS",
+                       i ? "no STARTF_USESTDHANDLES (the parent's output)" : "STARTF_USESTDHANDLES", yes(!(k && i)));
+                h = make(FILE_, TRUE, &read);
+                std[0] = NULL;
+                std[1] = h;
+                std[2] = NULL;
+                if (i) {
+                    SetStdHandle(STD_INPUT_HANDLE, NULL);
+                    SetStdHandle(STD_OUTPUT_HANDLE, h);
+                    SetStdHandle(STD_ERROR_HANDLE, NULL);
+                }
+                run(!(k && i), k ? 0 : DETACHED_PROCESS, i ? NULL : std, NULL, 0);
+                for (inherit = 0; inherit < 3; inherit++)
+                    SetStdHandle(STD_INPUT_HANDLE - inherit, saved[inherit]);
+                arrived(FILE_, h, read);
+                CloseHandle(h);
+            }
+    }
+    action = L"";
+    child_exe = self;
+
+    /* #1224: a console program started by a parent with no console (it
+     * gets a new one), given NULL input and error and a file as output. */
+    for (i = 0; i < 2; i++) {
+        printf("\n== a parent without a console, %s, output file, inheritable, bInheritHandles TRUE\n",
+               i ? "no STARTF_USESTDHANDLES (the parent's output)" : "STARTF_USESTDHANDLES");
+        h = make(FILE_, TRUE, &read);
+        std[0] = NULL;
+        std[1] = h;
+        std[2] = NULL;
+        FreeConsole();
+        if (i) {
+            SetStdHandle(STD_INPUT_HANDLE, NULL);
+            SetStdHandle(STD_OUTPUT_HANDLE, h);
+            SetStdHandle(STD_ERROR_HANDLE, NULL);
+        }
+        run(TRUE, 0, i ? NULL : std, NULL, 0);
+        printf("  the parent's AllocConsole %s\n", res(AllocConsole()));
+        for (inherit = 0; inherit < 3; inherit++)
+            SetStdHandle(STD_INPUT_HANDLE - inherit, saved[inherit]);
+        arrived(FILE_, h, read);
+        CloseHandle(h);
+    }
+
+    /* #1224: the C runtime with no standard handles: a console program
+     * started DETACHED_PROCESS, the static C runtime (std1209.exe) and
+     * the DLL's (std1209m.exe, /MD); a window program. */
+    action = L"crt";
+    wcscpy(md, self);
+    wcscpy(wcsrchr(md, L'\\') + 1, L"std1209m.exe");
+    for (k = 0; k < 3; k++) {
+        child_exe = k == 0 ? self : k == 1 ? md : gui;
+        printf("\n== the C runtime, %s, no standard handles\n",
+               k == 0 ? "DETACHED_PROCESS" : k == 1 ? "DETACHED_PROCESS, its DLL (/MD)" : "window program, bInheritHandles FALSE");
+        SetStdHandle(STD_INPUT_HANDLE, NULL);
+        SetStdHandle(STD_OUTPUT_HANDLE, NULL);
+        SetStdHandle(STD_ERROR_HANDLE, NULL);
+        run(FALSE, k == 2 ? 0 : DETACHED_PROCESS, NULL, NULL, 0);
+        for (inherit = 0; inherit < 3; inherit++)
+            SetStdHandle(STD_INPUT_HANDLE - inherit, saved[inherit]);
+    }
+    action = L"";
+    child_exe = self;
 
     DeleteFileW(REPORT);
     DeleteFileW(OUT);
