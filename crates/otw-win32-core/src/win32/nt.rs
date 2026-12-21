@@ -41,6 +41,8 @@ mod exports_tests;
 mod rtl_tests;
 #[cfg(test)]
 mod debug_string_tests;
+#[cfg(test)]
+mod create_file2_tests;
 
 pub use self::{system::*, debug_string::*, hstring::*, exports::*, security::*};
 use self::{rtl::*, remote::*};
@@ -365,6 +367,24 @@ fn win32(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &'stat
     crate::win32::dispatch_with_memory(ctx, memory, dll, ImportName::named(name), args, 0)
         .map(|o| o.value)
         .unwrap_or(0)
+}
+
+/// CreateFileW's dwFlagsAndAttributes, lpSecurityAttributes and
+/// hTemplateFile for CreateFile2's CREATEFILE2_EXTENDED_PARAMETERS at
+/// `params` (#1239): CreateFile2 is CreateFileW with dwFlagsAndAttributes
+/// split in three (FILE_ATTRIBUTE_*, FILE_FLAG_*, SECURITY_SQOS_*). The
+/// structure is four DWORDs (size, attributes, flags, QoS flags), then
+/// two pointers: at 16 and 20 in a 32-bit process, at 16 and 24 in a
+/// 64-bit one. No structure: none of them.
+fn create_file2_extended(memory: &mut dyn GuestMemory, params: u32) -> [u32; 3] {
+    if params == 0 {
+        return [0; 3];
+    }
+    let mut dword = |at: u32| memory.read_u32(params + at).unwrap_or(0);
+    let flags = dword(4) | dword(8) | dword(12);
+    let security = memory.read_ptr(params + 16).unwrap_or(0) as u32;
+    let template = memory.read_ptr(params + 16 + memory.ptr_size()).unwrap_or(0) as u32;
+    [flags, security, template]
 }
 
 fn set_error(ctx: &ApiContext, code: u32) {
@@ -1210,12 +1230,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         },
         // ── Files ──
         "CreateFile2" => {
-            // (name, access, share, disposition, parameters)
-            // (CREATEFILE2_EXTENDED_PARAMETERS: size, attributes, flags,
-            // QoS flags, SECURITY_ATTRIBUTES*, template.)
-            let attributes = if p(4) != 0 { memory.read_u32(p(4) + 4).unwrap_or(0x80) } else { 0x80 };
-            let security = if p(4) != 0 { memory.read_u32(p(4) + 16).unwrap_or(0) } else { 0 };
-            let handle = win32(ctx, memory, "KERNEL32.dll", "CreateFileW", &[p(0), p(1), p(2), security, p(3), attributes, 0]);
+            // (name, access, share, disposition, parameters): CreateFileW
+            // with its flags and attributes given apart (#1239).
+            let [flags, security, template] = create_file2_extended(memory, p(4));
+            let handle = win32(ctx, memory, "KERNEL32.dll", "CreateFileW", &[p(0), p(1), p(2), security, p(3), flags, template]);
             ok(crate::kernel::syscall::widen(handle))
         }
         "CopyFile2" => {
