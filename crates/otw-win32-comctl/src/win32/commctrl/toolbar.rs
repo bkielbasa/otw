@@ -41,8 +41,6 @@ pub(super) const LIST_GAP: i32 = 4;
 const LIST_PAD_CY: i32 = 9;
 /// SM_CXEDGE.
 pub(super) const EDGE: i32 = 2;
-/// I_IMAGECALLBACK: the parent names the image.
-const I_IMAGECALLBACK: i32 = -1;
 /// I_IMAGENONE: the button has no image, and in a TBSTYLE_LIST toolbar
 /// no room for one.
 pub(super) const I_IMAGENONE: i32 = -2;
@@ -123,6 +121,9 @@ pub(super) struct Button {
     /// Its label's width as drawn (its `&` prefixes taken out), in the
     /// toolbar's face (`label_face`).
     pub(super) label_width: i32,
+    /// A BTNS_AUTOSIZE button's width as it was last measured
+    /// (`measure_autosize`): kept until something measures it again.
+    pub(super) auto_cx: i32,
 }
 
 #[derive(Clone, Debug)]
@@ -154,6 +155,12 @@ pub struct Toolbar {
     pub(super) anchor: bool,
     /// TB_SETPADDING's room around a button's image and label (#1040).
     pub(super) padding: (i32, i32),
+    /// A label line's height where it is not the font's (0: the
+    /// font's): comctl32 version 6 after WM_SETFONT (`font_changed`).
+    pub(super) line: i32,
+    /// The images TB_ADDBITMAP has added: its next answer (0 at first
+    /// with an image list of the program's too, #1086).
+    pub(super) added_images: u32,
 }
 
 impl Default for Toolbar {
@@ -183,6 +190,8 @@ impl Default for Toolbar {
             hot: None,
             anchor: false,
             padding: PAD,
+            line: 0,
+            added_images: 0,
         }
     }
 }
@@ -431,10 +440,12 @@ pub(super) fn label_width(ctx: &ApiContext, font: &LabelFont, text: &[u16], no_p
 /// rows allowed, not hidden, and under TBSTYLE_EX_MIXEDBUTTONS only a
 /// BTNS_SHOWTEXT button's.
 pub(super) fn shows_label(toolbar: &Toolbar, button: &Button) -> bool {
-    toolbar.max_text_rows > 0
-        && button.state & TBSTATE_HIDDEN == 0
-        && (toolbar.ex_style & TBSTYLE_EX_MIXEDBUTTONS == 0 || button.style & BTNS_SHOWTEXT != 0)
-        && !button.text.is_empty()
+    button.state & TBSTATE_HIDDEN == 0 && may_show_label(toolbar, button)
+}
+
+/// `shows_label` whether or not the button is hidden.
+fn may_show_label(toolbar: &Toolbar, button: &Button) -> bool {
+    toolbar.max_text_rows > 0 && (toolbar.ex_style & TBSTYLE_EX_MIXEDBUTTONS == 0 || button.style & BTNS_SHOWTEXT != 0) && !button.text.is_empty()
 }
 
 /// Whether the toolbar has text at all: its buttons are then sized by
@@ -457,7 +468,12 @@ fn calc_strings(toolbar: &Toolbar, m: &Metrics) -> (i32, i32) {
     let mut size = (0, if toolbar.buttons.is_empty() && !toolbar.strings.is_empty() { m.text_height } else { 0 });
     for button in &toolbar.buttons {
         let (w, h) = string_size(toolbar, button, m);
-        size = (size.0.max(w), size.1.max(h));
+        // A label TBSTYLE_EX_MIXEDBUTTONS alone hides counts across:
+        // Windows Server 2022 and 2025, comctl32 versions 5 and 6
+        // (#1086; tb1086.c, run 50801590477): a TBSTYLE_LIST toolbar's
+        // buttons, 85 x 25 for "Second", are 85 x 22 with the style.
+        let hidden_by_style = button.state & TBSTATE_HIDDEN == 0 && !button.text.is_empty() && !shows_label(toolbar, button);
+        size = (size.0.max(if hidden_by_style { button.label_width } else { w }), size.1.max(h));
     }
     size
 }
@@ -546,8 +562,12 @@ pub(super) fn text_rows(ctx: &ApiContext, toolbar: &Toolbar, m: &Metrics) -> i32
 /// gone; unlabelled buttons added do not (#1028; nc1018.c, runs
 /// 50516485587 and 50517496642: 30 x 28 given, WM_SETFONT makes them
 /// 23 x 22, a TBSTYLE_LIST toolbar's 43 x 22). Returns whether the size
-/// changed.
-fn calc(toolbar: &mut Toolbar, m: &Metrics, rows: i32, bare: bool) -> bool {
+/// changed. With `widths` a toolbar with text measures its
+/// BTNS_AUTOSIZE buttons too (`measure_autosize`).
+fn calc(toolbar: &mut Toolbar, m: &Metrics, rows: i32, bare: bool, widths: bool) -> bool {
+    if widths && has_labels(toolbar) {
+        measure_autosize(toolbar, m, None);
+    }
     if !has_labels(toolbar) && !bare {
         return false;
     }
@@ -558,6 +578,74 @@ fn calc(toolbar: &mut Toolbar, m: &Metrics, rows: i32, bare: bool) -> bool {
 
 pub(super) fn has_arrow(toolbar: &Toolbar, button: &Button) -> bool {
     button.style & BTNS_DROPDOWN != 0 && toolbar.ex_style & TBSTYLE_EX_DRAWDDARROWS != 0
+}
+
+/// The width a BTNS_AUTOSIZE button is given when it is measured: its
+/// label with its edges, or its image, and the padding; a TBSTYLE_LIST
+/// toolbar's the image and its gap, the label with its edges, and the
+/// padding. Windows Server 2022 and 2025, comctl32 versions 5 and 6:
+/// #1008 (bars985.c, run 50504366329: with the standard images "First",
+/// 22 in Segoe UI 9, is 33 wide, 7, 2 x 2 and 22); #886 (LABELS guests,
+/// run 50394543470: a TBSTYLE_LIST button is its label and 31, one whose
+/// image is I_IMAGENONE its label and 11); #1086 (tb1086.c, run
+/// 50801590477, in DejaVu Sans 16: "First", 33, is 44, a TBSTYLE_LIST
+/// toolbar's 64 with images of 16 and 72 with images of 24; without a
+/// label 23 and 31, a TBSTYLE_LIST toolbar's 27 and 35); #1040
+/// (tb1040.c, run 50547136013: I_IMAGENONE and no label, 7).
+fn autosize_width(toolbar: &Toolbar, m: &Metrics, button: &Button) -> i32 {
+    let label = may_show_label(toolbar, button).then_some(2 * EDGE + button.label_width);
+    let image = button.image != I_IMAGENONE;
+    if m.list {
+        m.pad.0 + if image { m.bitmap.0 + LIST_GAP } else { 0 } + label.unwrap_or(0)
+    } else if let Some(label) = label {
+        m.pad.0 + label.max(m.bitmap.0)
+    } else {
+        m.pad.0 + if image { m.bitmap.0 } else { 0 }
+    }
+}
+
+/// Measure BTNS_AUTOSIZE buttons (`only` one, or all): a button keeps
+/// the width it is given here until it is measured again, whatever
+/// happens to the images, the padding or the buttons' size meanwhile.
+/// Windows Server 2022 and 2025, comctl32 versions 5 and 6 (#1086;
+/// tb1086.c, run 50801590477): buttons measured with images of 24 keep
+/// their widths (31, a TBSTYLE_LIST toolbar's 35, "First" 72) across
+/// TB_SETIMAGELIST, TB_SETBITMAPSIZE, TB_ADDBITMAP, TB_SETBUTTONSIZE,
+/// TB_SETPADDING, TB_AUTOSIZE, TB_DELETEBUTTON, TB_HIDEBUTTON,
+/// TB_SETSTATE, TB_CHANGEBITMAP, TB_SETINDENT, TB_SETSTYLE, a new size
+/// and TB_SETBUTTONINFO's image; measured are a button when it is added,
+/// when TB_SETBUTTONINFO gives it a label, BTNS_AUTOSIZE or a width of
+/// 0, and all of them when a toolbar with labels sizes its buttons
+/// (`calc`) and when TBSTYLE_EX_MIXEDBUTTONS changes.
+pub(super) fn measure_autosize(toolbar: &mut Toolbar, m: &Metrics, only: Option<usize>) {
+    for index in 0..toolbar.buttons.len() {
+        if only.is_some_and(|i| i != index) || toolbar.buttons[index].style & BTNS_AUTOSIZE == 0 {
+            continue;
+        }
+        let width = autosize_width(toolbar, m, &toolbar.buttons[index]);
+        toolbar.buttons[index].auto_cx = width;
+    }
+}
+
+/// The width of a button with an image that can show no label, where
+/// that is not its own: with TB_SETMAXTEXTROWS 0 a BTNS_AUTOSIZE
+/// button's, and in a TBSTYLE_LIST toolbar with TBSTYLE_EX_MIXEDBUTTONS
+/// that of every button without BTNS_SHOWTEXT. The image and the
+/// padding, a TBSTYLE_LIST toolbar's the image, its gap and the edges.
+/// The width the button was measured with comes back with the labels.
+/// Windows Server 2022 and 2025, comctl32 versions 5 and 6 (#1086;
+/// tb1086.c, run 50801590477): images of 16 make such buttons 23 and 24
+/// wide, the others 23 and 43; after TB_SETMAXTEXTROWS 1 unlabelled
+/// buttons are 31 and 35 again, as measured with images of 24.
+pub(super) fn textless_width(toolbar: &Toolbar, m: &Metrics, button: &Button) -> Option<i32> {
+    if button.image == I_IMAGENONE || button.style & BTNS_SEP != 0 || button.cx != 0 {
+        return None;
+    }
+    let mixed = m.list && toolbar.ex_style & TBSTYLE_EX_MIXEDBUTTONS != 0 && button.style & BTNS_SHOWTEXT == 0;
+    if !mixed && !(toolbar.max_text_rows <= 0 && button.style & BTNS_AUTOSIZE != 0) {
+        return None;
+    }
+    Some(if m.list { m.bitmap.0 + LIST_GAP + 2 * EDGE } else { m.bitmap.0 + m.pad.0 })
 }
 
 fn button_width(toolbar: &Toolbar, m: &Metrics, button: &Button) -> i32 {
@@ -573,16 +661,10 @@ fn button_width(toolbar: &Toolbar, m: &Metrics, button: &Button) -> i32 {
     if button.cx != 0 {
         return button.cx;
     }
-    // A BTNS_AUTOSIZE button showing a label is as wide as it; under
-    // the image (not TBSTYLE_LIST) the label keeps its edges whether
-    // or not the button has an image. Windows Server 2022 and 2025,
-    // comctl32 version 5 (#1008; bars985.c, run 50504366329): with the
-    // standard images "First" (22 in Segoe UI 9) is 33 wide, 7, 2 x 2
-    // and 22.
-    let width = if button.style & BTNS_AUTOSIZE != 0 && shows_label(toolbar, button) {
-        let valid_image = m.list && ((button.image >= 0 && (button.image as usize) < m.images) || button.image == I_IMAGECALLBACK);
-        let image_room = (button.image != I_IMAGENONE).then_some(LIST_GAP);
-        measure_button_with(m, string_size(toolbar, button, m), valid_image, m.images > 0, image_room).0
+    let width = if let Some(width) = textless_width(toolbar, m, button) {
+        width
+    } else if button.style & BTNS_AUTOSIZE != 0 {
+        button.auto_cx
     } else {
         toolbar.button_size.0
     };
@@ -621,44 +703,89 @@ pub(super) fn metrics(ctx: &ApiContext, hwnd: u32) -> Metrics {
     let (image_list, own_list, bitmap) = with_toolbar(ctx, hwnd, |t| (t.image_list, t.own_list, t.bitmap_size));
     let shared = ctx.shared.borrow();
     let lists = shared.ext.get::<ImageLists>();
-    let (bitmap, images) = match lists.get(&image_list) {
-        Some(l) if image_list != 0 => ((l.width, l.height), l.images.len()),
-        _ => (bitmap, lists.get(&own_list).filter(|_| own_list != 0).map(|l| l.images.len()).unwrap_or(0)),
+    // (The images' size is the toolbar's own: TB_SETIMAGELIST makes it
+    // the list's, TB_SETBITMAPSIZE and the standard images another.)
+    let images = match lists.get(&image_list) {
+        Some(l) if image_list != 0 => l.images.len(),
+        _ => lists.get(&own_list).filter(|_| own_list != 0).map(|l| l.images.len()).unwrap_or(0),
     };
     drop(shared);
     let font = LabelFont::of_window(ctx, hwnd).drawn();
-    let pad = with_toolbar(ctx, hwnd, |t| t.padding);
-    Metrics { list, bitmap, images, font, text_height: font.height(), pad }
+    let (pad, line) = with_toolbar(ctx, hwnd, |t| (t.padding, t.line));
+    Metrics { list, bitmap, images, font, text_height: if line > 0 { line } else { font.height() }, pad }
 }
 
-/// Measure the buttons' labels again (after a label or the buttons
-/// changed).
-pub(super) fn measure_labels(ctx: &ApiContext, hwnd: u32) {
+/// Measure the labels of the buttons from `from` on, `count` of them,
+/// in the toolbar's font.
+pub(super) fn measure_labels(ctx: &ApiContext, hwnd: u32, from: usize, count: usize) {
     let font = LabelFont::of_window(ctx, hwnd).drawn();
-    let texts: Vec<(Vec<u16>, bool)> = with_toolbar(ctx, hwnd, |t| t.buttons.iter().map(|b| (b.text.clone(), b.style & BTNS_NOPREFIX != 0)).collect());
+    let texts: Vec<(Vec<u16>, bool)> = with_toolbar(ctx, hwnd, |t| t.buttons.iter().skip(from).take(count).map(|b| (b.text.clone(), b.style & BTNS_NOPREFIX != 0)).collect());
     let widths: Vec<i32> = texts.iter().map(|(text, no_prefix)| if text.is_empty() { 0 } else { label_width(ctx, &font, text, *no_prefix) }).collect();
     with_toolbar(ctx, hwnd, |t| {
-        for (button, width) in t.buttons.iter_mut().zip(widths) {
-            button.label_width = width;
+        for (index, width) in widths.into_iter().enumerate() {
+            t.buttons[from + index].label_width = width;
         }
     });
+}
+
+/// WM_SETFONT's font is the toolbar's now, its lines `old` high before.
+/// Version 5 measures every label in it. Version 6 keeps the widths the
+/// labels were measured with, and a line no higher than it was while
+/// there are labels: Windows Server 2022 and 2025 (#1086; tb1086.c, run
+/// 50801590477): "First", "Second", "Ab" and "Pl" under the standard
+/// images in DejaVu Sans 16 are 44, 69, 32 and 65 wide and 42 high;
+/// WM_SETFONT of DejaVu Sans 24 makes version 5's 61, 97, 42 and 93 x
+/// 51 and leaves version 6's as they were; from 24 to 16 version 6's
+/// keep 61, 97, 42 and 93 and are 42 high. A label given later is
+/// measured in the new font ("Longer label" 155), a BTNS_AUTOSIZE
+/// button added later too, and the lines are the font's again (63 wide,
+/// 51 high; `added`); TB_SETBUTTONWIDTH makes the lines the font's too.
+pub(super) fn font_changed(ctx: &ApiContext, hwnd: u32, old: i32) {
+    if !ctx.shared.borrow().uxtheme.themed {
+        with_toolbar(ctx, hwnd, |t| t.line = 0);
+        let count = with_toolbar(ctx, hwnd, |t| t.buttons.len());
+        measure_labels(ctx, hwnd, 0, count);
+        return;
+    }
+    let new = LabelFont::of_window(ctx, hwnd).height();
+    with_toolbar(ctx, hwnd, |t| t.line = if old < new && t.buttons.iter().any(|b| !b.text.is_empty()) { old } else { 0 });
+}
+
+/// Buttons were added at `from`, `count` of them: measured; a labelled
+/// BTNS_AUTOSIZE one makes the lines the font's again (`font_changed`).
+pub(super) fn added(ctx: &ApiContext, hwnd: u32, from: usize, count: usize) {
+    with_toolbar(ctx, hwnd, |t| {
+        if t.buttons.iter().skip(from).take(count).any(|b| b.style & BTNS_AUTOSIZE != 0 && !b.text.is_empty()) {
+            t.line = 0;
+        }
+    });
+    measure_labels(ctx, hwnd, from, count);
+    let m = metrics(ctx, hwnd);
+    with_toolbar(ctx, hwnd, |t| (from..from + count).for_each(|index| measure_autosize(t, &m, Some(index))));
 }
 
 /// Size the buttons to their labels; a toolbar that may size itself
 /// follows a new button height.
 pub(super) fn recalc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
-    recalc_with(ctx, memory, hwnd, false);
+    recalc_with(ctx, memory, hwnd, false, false);
 }
 
-/// `recalc`, a TBSTYLE_LIST toolbar without labels measured too (`calc`).
+/// `recalc`, the BTNS_AUTOSIZE buttons of a toolbar with text measured
+/// too (`calc`): buttons were added.
+pub(super) fn recalc_widths(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
+    recalc_with(ctx, memory, hwnd, false, true);
+}
+
+/// `recalc_widths`, a TBSTYLE_LIST toolbar without labels measured too
+/// (`calc`).
 pub(super) fn remeasure(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
-    recalc_with(ctx, memory, hwnd, true);
+    recalc_with(ctx, memory, hwnd, true, true);
 }
 
-fn recalc_with(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, bare: bool) {
+fn recalc_with(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, bare: bool, widths: bool) {
     let m = metrics(ctx, hwnd);
     let rows = text_rows(ctx, &with_toolbar(ctx, hwnd, |t| t.clone()), &m);
-    if with_toolbar(ctx, hwnd, |t| calc(t, &m, rows, bare)) {
+    if with_toolbar(ctx, hwnd, |t| calc(t, &m, rows, bare, widths)) {
         auto_size(ctx, memory, hwnd);
     }
     invalidate(ctx, hwnd);

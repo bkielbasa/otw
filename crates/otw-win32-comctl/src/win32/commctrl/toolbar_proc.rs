@@ -129,15 +129,24 @@ fn add_bitmap(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, count: 
     let instance = memory.read_ptr(info).unwrap_or(0);
     let instance = if instance == u64::MAX { u32::MAX } else { instance as u32 };
     let id = memory.read_ptr(info + size).unwrap_or(0) as u32;
-    // HINST_COMMCTRL's small standard images (IDB_STD_SMALL_COLOR,
-    // IDB_VIEW_SMALL_COLOR, IDB_HIST_SMALL_COLOR) make the images 16 x 16
-    // as TB_SETBITMAPSIZE does, whatever size it gave before: Windows
-    // Server 2022 and 2025, comctl32 versions 5 and 6 (#1040; tb1040.c,
-    // run 50547136013): after TB_SETBITMAPSIZE 20 x 10, 8 x 8 or 32 x 32
-    // the buttons are 23 x 22, a TBSTYLE_LIST toolbar's 47, 35 and 59 x
-    // 22, and the toolbar's image list is 16 x 16.
-    if instance == u32::MAX && matches!(id, 0 | 4 | 8) && with_toolbar(ctx, hwnd, |t| t.image_list == 0 && t.own_list == 0) {
-        set_bitmap_size(ctx, memory, hwnd, (16, 16));
+    // HINST_COMMCTRL's standard images make the images 16 x 16 (the
+    // small ones: IDB_STD_SMALL_COLOR, IDB_VIEW_SMALL_COLOR,
+    // IDB_HIST_SMALL_COLOR, 2) or 24 x 24 (the large ones, each a small
+    // one's number and 1) as TB_SETBITMAPSIZE does, whatever size it or
+    // an image list gave before, and whatever the toolbar's list holds
+    // already: the list keeps its size and takes the strip cut at its
+    // own width. Windows Server 2022 and 2025, comctl32 versions 5 and
+    // 6 (#1040, tb1040.c, run 50547136013; #1086, tb1086.c, run
+    // 50801590477): after TB_SETBITMAPSIZE 20 x 10, 8 x 8 or 32 x 32 the
+    // small ones make buttons 23 x 22, a TBSTYLE_LIST toolbar's 47, 35
+    // and 59 x 22, and the list 16 x 16; the large ones 31 x 30 (51 and
+    // 67 x 30 after 16 and 32) and the list 24 x 24. The large standard
+    // ones after the small leave a list of 16 x 16 with 37 images (15,
+    // and 360 pixels of 16), the small after the large one of 24 x 24
+    // with 25.
+    let standard = (instance == u32::MAX && matches!(id, 0..=5 | 8 | 9)).then(|| (if id & 1 == 0 { 16 } else { 24 }, [15, 12, 5][id as usize / 4]));
+    if let Some((side, _)) = standard {
+        set_bitmap_size(ctx, memory, hwnd, (side, side));
     }
     let (bw, bh) = with_toolbar(ctx, hwnd, |t| t.bitmap_size);
     let list = with_toolbar(ctx, hwnd, |t| if t.image_list != 0 { t.image_list } else { t.own_list });
@@ -148,7 +157,11 @@ fn add_bitmap(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, count: 
         with_toolbar(ctx, hwnd, |t| t.own_list = list);
         list
     };
-    let first = ctx.shared.borrow().ext.get::<ImageLists>().get(&list).map(|l| l.images.len()).unwrap_or(0) as u32;
+    let (first, bw, bh) = ctx.shared.borrow().ext.get::<ImageLists>().get(&list).map(|l| (l.images.len() as u32, l.width, l.height)).unwrap_or((0, bw, bh));
+    let count = match standard {
+        Some((side, images)) if side != bw && bw > 0 => (images * side / bw) as u32,
+        _ => count,
+    };
     if list == 0 || !images_fit(bw, bh, first as usize + count as usize) {
         return u32::MAX;
     }
@@ -175,7 +188,11 @@ fn add_bitmap(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, count: 
     if let Some(l) = ctx.shared.borrow_mut().ext.get_mut::<ImageLists>().get_mut(&list) {
         l.push(images);
     }
-    first
+    with_toolbar(ctx, hwnd, |t| {
+        let first = t.added_images;
+        t.added_images += count;
+        first
+    })
 }
 
 /// The images' size made `size` (TB_SETBITMAPSIZE, TB_SETIMAGELIST,
@@ -235,7 +252,6 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
             let parent = ctx.shared.borrow().gui.window(hwnd).map(|w| w.parent).unwrap_or(0);
             with_toolbar(ctx, hwnd, |t| t.parent = parent);
             give_bar_font(ctx, hwnd);
-            measure_labels(ctx, hwnd);
             0
         }
         0x0002 => {
@@ -251,8 +267,9 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
         // again in the font (0: the default) and the buttons sized to
         // them; WM_GETFONT gives it back (DefWindowProc keeps it).
         user::WM_SETFONT => {
+            let old = metrics(ctx, hwnd).text_height;
             user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam);
-            measure_labels(ctx, hwnd);
+            font_changed(ctx, hwnd, old);
             remeasure(ctx, memory, hwnd);
             0
         }
@@ -418,7 +435,7 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
             } else {
                 vec![read_button(memory, lparam, wide, &strings)]
             };
-            with_toolbar(ctx, hwnd, |t| {
+            let (at, count) = with_toolbar(ctx, hwnd, |t| {
                 let at = if msg == 0x414 || msg == 0x444 { t.buttons.len() } else { (wparam as usize).min(t.buttons.len()) };
                 let count = new.len();
                 for (offset, button) in new.into_iter().enumerate() {
@@ -426,10 +443,11 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
                 }
                 // The hot button stays the same button.
                 t.hot = t.hot.map(|h| if h >= at { h + count } else { h });
+                (at, count)
             });
             // Labels size the buttons (TOOLBAR_InternalInsertButtonsT).
-            measure_labels(ctx, hwnd);
-            recalc(ctx, memory, hwnd);
+            added(ctx, hwnd, at, count);
+            recalc_widths(ctx, memory, hwnd);
             auto_size_if_needed(ctx, memory, hwnd);
             let _ = wide_text;
             1
@@ -615,6 +633,10 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
                     let limits = ((lparam & 0xFFFF) as i16 as i32, (lparam >> 16) as i16 as i32);
                     let changed = limits != (t.cx_min, t.cx_max);
                     (t.cx_min, t.cx_max) = limits;
+                    // (Version 6's lines are the font's again, #1086.)
+                    if changed {
+                        t.line = 0;
+                    }
                     changed
                 } else {
                     t.max_text_rows = wparam as i32;
@@ -652,8 +674,18 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
                     info.set(memory, 5, button.style as u32);
                 }
                 if mask & 0x40 != 0 {
-                    // A separator's own width; a button's as laid out.
-                    let width = if button.style & BTNS_SEP != 0 { button.cx } else { rects(ctx, hwnd).get(index).map(|r| r.width()).unwrap_or(0) };
+                    // A separator's own width; a button's as laid out
+                    // where that is its own, 0 where it is the
+                    // toolbar's (#1086; tb1086.c, run 50801590477).
+                    let m = metrics(ctx, hwnd);
+                    let own = button.cx != 0 || button.style & BTNS_AUTOSIZE != 0 || with_toolbar(ctx, hwnd, |t| textless_width(t, &m, &button)).is_some();
+                    let width = if button.style & BTNS_SEP != 0 {
+                        button.cx
+                    } else if own {
+                        rects(ctx, hwnd).get(index).map(|r| r.width()).unwrap_or(0)
+                    } else {
+                        0
+                    };
                     info.set(memory, 6, width as u32 & 0xFFFF);
                 }
                 if mask & 0x10 != 0 {
@@ -672,8 +704,10 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
                 let cx = info.get32(memory, 6) as u16 as i32;
                 let text_va = info.get32(memory, 8);
                 let text = (mask & 0x2 != 0 && text_va >= 0x10000).then(|| read_units(memory, text_va, wide));
-                with_toolbar(ctx, hwnd, |t| {
+                let measured = text.is_some();
+                let measure = with_toolbar(ctx, hwnd, |t| {
                     let button = &mut t.buttons[index];
+                    let was = button.style & BTNS_AUTOSIZE != 0;
                     if mask & 0x20 != 0 {
                         button.command = command;
                     }
@@ -695,8 +729,19 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
                     if let Some(text) = text {
                         button.text = text;
                     }
+                    // What measures a BTNS_AUTOSIZE button again: a
+                    // label, the style given, a width of 0 (#1086,
+                    // `measure_autosize`).
+                    let is = button.style & BTNS_AUTOSIZE != 0;
+                    is && (measured || !was || (mask & 0x40 != 0 && cx == 0))
                 });
-                measure_labels(ctx, hwnd);
+                if measured {
+                    measure_labels(ctx, hwnd, index, 1);
+                }
+                if measure {
+                    let m = metrics(ctx, hwnd);
+                    with_toolbar(ctx, hwnd, |t| measure_autosize(t, &m, Some(index)));
+                }
                 invalidate(ctx, hwnd);
                 1
             }
@@ -765,6 +810,10 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
             });
             if (old ^ with_toolbar(ctx, hwnd, |t| t.ex_style)) & TBSTYLE_EX_MIXEDBUTTONS != 0 {
                 remeasure(ctx, memory, hwnd);
+                // (BTNS_AUTOSIZE buttons are measured with labels or
+                // none, #1086.)
+                let m = metrics(ctx, hwnd);
+                with_toolbar(ctx, hwnd, |t| measure_autosize(t, &m, None));
             }
             invalidate(ctx, hwnd);
             old

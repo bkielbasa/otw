@@ -1,0 +1,1601 @@
+tb1086: comctl32 6, fonts added 1
+1086 labels
+  DejaVu Sans 16: tmHeight 19; First 33; Second 58; Ab 21; Pl 13; New 34; Longer label 94; Str 23
+  DejaVu Sans 24: tmHeight 28; First 50; Second 86; Ab 31; Pl 20; New 52; Longer label 144; Str 34
+  its own font: tmHeight 15; First 22; Second 39; Ab 15; Pl 10; New 24; Longer label 65; Str 14
+1086 stored
+  not TBSTYLE_LIST, no labels, nothing
+    after the buttons: TB_GETBUTTONSIZE 31 x 30; button 0 0,0..31,30 cx 31; button 1 31,0..62,30 cx 31; button 2 62,0..93,30 cx 31; button 3 93,0..124,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+    after it: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+  not TBSTYLE_LIST, no labels, TB_SETBITMAPSIZE 32 x 32
+    after the buttons: TB_GETBUTTONSIZE 31 x 30; button 0 0,0..31,30 cx 31; button 1 31,0..62,30 cx 31; button 2 62,0..93,30 cx 31; button 3 93,0..124,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+    after it: TB_GETBUTTONSIZE 39 x 38; button 0 0,0..31,38 cx 31; button 1 31,0..62,38 cx 31; button 2 62,0..93,38 cx 31; button 3 93,0..132,38 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 39 x 38; button 0 0,0..31,38 cx 31; button 1 31,0..62,38 cx 31; button 2 62,0..93,38 cx 31; button 3 93,0..132,38 cx 0
+  not TBSTYLE_LIST, no labels, TB_SETBUTTONSIZE 60 x 40
+    after the buttons: TB_GETBUTTONSIZE 31 x 30; button 0 0,0..31,30 cx 31; button 1 31,0..62,30 cx 31; button 2 62,0..93,30 cx 31; button 3 93,0..124,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+    after it: TB_GETBUTTONSIZE 60 x 40; button 0 0,0..31,40 cx 31; button 1 31,0..62,40 cx 31; button 2 62,0..93,40 cx 31; button 3 93,0..153,40 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 60 x 40; button 0 0,0..31,40 cx 31; button 1 31,0..62,40 cx 31; button 2 62,0..93,40 cx 31; button 3 93,0..153,40 cx 0
+  not TBSTYLE_LIST, no labels, TB_SETPADDING 20 x 10
+    after the buttons: TB_GETBUTTONSIZE 31 x 30; button 0 0,0..31,30 cx 31; button 1 31,0..62,30 cx 31; button 2 62,0..93,30 cx 31; button 3 93,0..124,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+    after it: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+  not TBSTYLE_LIST, no labels, WM_SETFONT DejaVu Sans 24
+    after the buttons: TB_GETBUTTONSIZE 31 x 30; button 0 0,0..31,30 cx 31; button 1 31,0..62,30 cx 31; button 2 62,0..93,30 cx 31; button 3 93,0..124,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+    after it: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+  not TBSTYLE_LIST, no labels, WM_SETFONT DejaVu Sans 16
+    after the buttons: TB_GETBUTTONSIZE 31 x 30; button 0 0,0..31,30 cx 31; button 1 31,0..62,30 cx 31; button 2 62,0..93,30 cx 31; button 3 93,0..124,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+    after it: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+  not TBSTYLE_LIST, no labels, TB_SETBUTTONINFO button 0 TBIF_TEXT Longer label
+    after the buttons: TB_GETBUTTONSIZE 31 x 30; button 0 0,0..31,30 cx 31; button 1 31,0..62,30 cx 31; button 2 62,0..93,30 cx 31; button 3 93,0..124,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+    after it: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..105,22 cx 105; button 1 105,0..136,22 cx 31; button 2 136,0..167,22 cx 31; button 3 167,0..190,22 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..105,22 cx 105; button 1 105,0..136,22 cx 31; button 2 136,0..167,22 cx 31; button 3 167,0..190,22 cx 0
+  not TBSTYLE_LIST, no labels, TB_SETBUTTONINFO button 0 TBIF_IMAGE I_IMAGENONE
+    after the buttons: TB_GETBUTTONSIZE 31 x 30; button 0 0,0..31,30 cx 31; button 1 31,0..62,30 cx 31; button 2 62,0..93,30 cx 31; button 3 93,0..124,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+    after it: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+  not TBSTYLE_LIST, no labels, TB_SETBUTTONINFO button 0 TBIF_IMAGE 1
+    after the buttons: TB_GETBUTTONSIZE 31 x 30; button 0 0,0..31,30 cx 31; button 1 31,0..62,30 cx 31; button 2 62,0..93,30 cx 31; button 3 93,0..124,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+    after it: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+  not TBSTYLE_LIST, no labels, TB_SETBUTTONINFO button 0 TBIF_STYLE BTNS_BUTTON
+    after the buttons: TB_GETBUTTONSIZE 31 x 30; button 0 0,0..31,30 cx 31; button 1 31,0..62,30 cx 31; button 2 62,0..93,30 cx 31; button 3 93,0..124,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+    after it: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..23,22 cx 0; button 1 23,0..54,22 cx 31; button 2 54,0..85,22 cx 31; button 3 85,0..108,22 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..23,22 cx 0; button 1 23,0..54,22 cx 31; button 2 54,0..85,22 cx 31; button 3 85,0..108,22 cx 0
+  not TBSTYLE_LIST, no labels, TB_SETBUTTONINFO button 3 TBIF_STYLE BTNS_AUTOSIZE
+    after the buttons: TB_GETBUTTONSIZE 31 x 30; button 0 0,0..31,30 cx 31; button 1 31,0..62,30 cx 31; button 2 62,0..93,30 cx 31; button 3 93,0..124,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+    after it: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 23
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 23
+  not TBSTYLE_LIST, no labels, TB_SETBUTTONINFO button 0 TBIF_STYLE BTNS_AUTOSIZE BTNS_CHECK
+    after the buttons: TB_GETBUTTONSIZE 31 x 30; button 0 0,0..31,30 cx 31; button 1 31,0..62,30 cx 31; button 2 62,0..93,30 cx 31; button 3 93,0..124,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+    after it: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+  not TBSTYLE_LIST, no labels, TB_SETBUTTONINFO button 0 TBIF_SIZE 50
+    after the buttons: TB_GETBUTTONSIZE 31 x 30; button 0 0,0..31,30 cx 31; button 1 31,0..62,30 cx 31; button 2 62,0..93,30 cx 31; button 3 93,0..124,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+    after it: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..50,22 cx 50; button 1 50,0..81,22 cx 31; button 2 81,0..112,22 cx 31; button 3 112,0..135,22 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..50,22 cx 50; button 1 50,0..81,22 cx 31; button 2 81,0..112,22 cx 31; button 3 112,0..135,22 cx 0
+  not TBSTYLE_LIST, no labels, TB_SETBUTTONINFO button 0 TBIF_SIZE 50 then 0
+    after the buttons: TB_GETBUTTONSIZE 31 x 30; button 0 0,0..31,30 cx 31; button 1 31,0..62,30 cx 31; button 2 62,0..93,30 cx 31; button 3 93,0..124,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+    after it: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..23,22 cx 23; button 1 23,0..54,22 cx 31; button 2 54,0..85,22 cx 31; button 3 85,0..108,22 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..23,22 cx 23; button 1 23,0..54,22 cx 31; button 2 54,0..85,22 cx 31; button 3 85,0..108,22 cx 0
+  not TBSTYLE_LIST, no labels, TB_SETBUTTONINFO button 3 TBIF_SIZE 50
+    after the buttons: TB_GETBUTTONSIZE 31 x 30; button 0 0,0..31,30 cx 31; button 1 31,0..62,30 cx 31; button 2 62,0..93,30 cx 31; button 3 93,0..124,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+    after it: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..143,22 cx 50
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..143,22 cx 50
+  not TBSTYLE_LIST, no labels, TB_ADDBUTTONS New BTNS_AUTOSIZE
+    after the buttons: TB_GETBUTTONSIZE 31 x 30; button 0 0,0..31,30 cx 31; button 1 31,0..62,30 cx 31; button 2 62,0..93,30 cx 31; button 3 93,0..124,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+    after it: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0; button 4 116,0..139,22 cx 23
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0; button 4 116,0..139,22 cx 23
+  not TBSTYLE_LIST, no labels, TB_INSERTBUTTON 0 New
+    after the buttons: TB_GETBUTTONSIZE 31 x 30; button 0 0,0..31,30 cx 31; button 1 31,0..62,30 cx 31; button 2 62,0..93,30 cx 31; button 3 93,0..124,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+    after it: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..23,22 cx 0; button 1 23,0..54,22 cx 31; button 2 54,0..85,22 cx 31; button 3 85,0..116,22 cx 31; button 4 116,0..139,22 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..23,22 cx 0; button 1 23,0..54,22 cx 31; button 2 54,0..85,22 cx 31; button 3 85,0..116,22 cx 31; button 4 116,0..139,22 cx 0
+  not TBSTYLE_LIST, no labels, TB_DELETEBUTTON 3
+    after the buttons: TB_GETBUTTONSIZE 31 x 30; button 0 0,0..31,30 cx 31; button 1 31,0..62,30 cx 31; button 2 62,0..93,30 cx 31; button 3 93,0..124,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+    after it: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31
+  not TBSTYLE_LIST, no labels, TB_SETMAXTEXTROWS 0
+    after the buttons: TB_GETBUTTONSIZE 31 x 30; button 0 0,0..31,30 cx 31; button 1 31,0..62,30 cx 31; button 2 62,0..93,30 cx 31; button 3 93,0..124,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+    after it: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..23,22 cx 23; button 1 23,0..46,22 cx 23; button 2 46,0..69,22 cx 23; button 3 69,0..92,22 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..23,22 cx 23; button 1 23,0..46,22 cx 23; button 2 46,0..69,22 cx 23; button 3 69,0..92,22 cx 0
+  not TBSTYLE_LIST, no labels, TB_SETMAXTEXTROWS 0 then 1
+    after the buttons: TB_GETBUTTONSIZE 31 x 30; button 0 0,0..31,30 cx 31; button 1 31,0..62,30 cx 31; button 2 62,0..93,30 cx 31; button 3 93,0..124,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+    after it: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+  not TBSTYLE_LIST, no labels, TB_SETBUTTONWIDTH 10..20
+    after the buttons: TB_GETBUTTONSIZE 31 x 30; button 0 0,0..31,30 cx 31; button 1 31,0..62,30 cx 31; button 2 62,0..93,30 cx 31; button 3 93,0..124,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+    after it: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+  not TBSTYLE_LIST, no labels, TB_SETEXTENDEDSTYLE TBSTYLE_EX_MIXEDBUTTONS
+    after the buttons: TB_GETBUTTONSIZE 31 x 30; button 0 0,0..31,30 cx 31; button 1 31,0..62,30 cx 31; button 2 62,0..93,30 cx 31; button 3 93,0..124,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+    after it: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..23,22 cx 23; button 1 23,0..46,22 cx 23; button 2 46,0..69,22 cx 23; button 3 69,0..92,22 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..23,22 cx 23; button 1 23,0..46,22 cx 23; button 2 46,0..69,22 cx 23; button 3 69,0..92,22 cx 0
+  not TBSTYLE_LIST, no labels, TB_SETEXTENDEDSTYLE TBSTYLE_EX_DRAWDDARROWS
+    after the buttons: TB_GETBUTTONSIZE 31 x 30; button 0 0,0..31,30 cx 31; button 1 31,0..62,30 cx 31; button 2 62,0..93,30 cx 31; button 3 93,0..124,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+    after it: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+  not TBSTYLE_LIST, no labels, TB_SETSTYLE TBSTYLE_LIST changed
+    after the buttons: TB_GETBUTTONSIZE 31 x 30; button 0 0,0..31,30 cx 31; button 1 31,0..62,30 cx 31; button 2 62,0..93,30 cx 31; button 3 93,0..124,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+    after it: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+  not TBSTYLE_LIST, no labels, TB_ADDSTRING
+    after the buttons: TB_GETBUTTONSIZE 31 x 30; button 0 0,0..31,30 cx 31; button 1 31,0..62,30 cx 31; button 2 62,0..93,30 cx 31; button 3 93,0..124,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+    after it: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..23,42 cx 23; button 1 23,0..46,42 cx 23; button 2 46,0..69,42 cx 23; button 3 69,0..99,42 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..23,42 cx 23; button 1 23,0..46,42 cx 23; button 2 46,0..69,42 cx 23; button 3 69,0..99,42 cx 0
+  not TBSTYLE_LIST, no labels, TB_HIDEBUTTON 2 on and off
+    after the buttons: TB_GETBUTTONSIZE 31 x 30; button 0 0,0..31,30 cx 31; button 1 31,0..62,30 cx 31; button 2 62,0..93,30 cx 31; button 3 93,0..124,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+    after it: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+  not TBSTYLE_LIST, no labels, TB_SETSTATE 1 TBSTATE_ENABLED TBSTATE_CHECKED
+    after the buttons: TB_GETBUTTONSIZE 31 x 30; button 0 0,0..31,30 cx 31; button 1 31,0..62,30 cx 31; button 2 62,0..93,30 cx 31; button 3 93,0..124,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+    after it: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+  not TBSTYLE_LIST, no labels, SetWindowPos 500 x 70
+    after the buttons: TB_GETBUTTONSIZE 31 x 30; button 0 0,0..31,30 cx 31; button 1 31,0..62,30 cx 31; button 2 62,0..93,30 cx 31; button 3 93,0..124,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+    after it: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+  not TBSTYLE_LIST, no labels, TB_CHANGEBITMAP 1 2
+    after the buttons: TB_GETBUTTONSIZE 31 x 30; button 0 0,0..31,30 cx 31; button 1 31,0..62,30 cx 31; button 2 62,0..93,30 cx 31; button 3 93,0..124,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+    after it: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+  not TBSTYLE_LIST, no labels, TB_SETINDENT 5
+    after the buttons: TB_GETBUTTONSIZE 31 x 30; button 0 0,0..31,30 cx 31; button 1 31,0..62,30 cx 31; button 2 62,0..93,30 cx 31; button 3 93,0..124,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+    after it: TB_GETBUTTONSIZE 23 x 22; button 0 5,0..36,22 cx 31; button 1 36,0..67,22 cx 31; button 2 67,0..98,22 cx 31; button 3 98,0..121,22 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 23 x 22; button 0 5,0..36,22 cx 31; button 1 36,0..67,22 cx 31; button 2 67,0..98,22 cx 31; button 3 98,0..121,22 cx 0
+  not TBSTYLE_LIST, no labels, TB_SETIMAGELIST 24 x 24
+    after the buttons: TB_GETBUTTONSIZE 31 x 30; button 0 0,0..31,30 cx 31; button 1 31,0..62,30 cx 31; button 2 62,0..93,30 cx 31; button 3 93,0..124,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+    after it: TB_GETBUTTONSIZE 31 x 30; button 0 0,0..31,30 cx 31; button 1 31,0..62,30 cx 31; button 2 62,0..93,30 cx 31; button 3 93,0..124,30 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 31 x 30; button 0 0,0..31,30 cx 31; button 1 31,0..62,30 cx 31; button 2 62,0..93,30 cx 31; button 3 93,0..124,30 cx 0
+  not TBSTYLE_LIST, no labels, TB_SETIMAGELIST 0
+    after the buttons: TB_GETBUTTONSIZE 31 x 30; button 0 0,0..31,30 cx 31; button 1 31,0..62,30 cx 31; button 2 62,0..93,30 cx 31; button 3 93,0..124,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+    after it: TB_GETBUTTONSIZE 8 x 7; button 0 0,0..31,7 cx 31; button 1 31,0..62,7 cx 31; button 2 62,0..93,7 cx 31; button 3 93,0..101,7 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 8 x 7; button 0 0,0..31,7 cx 31; button 1 31,0..62,7 cx 31; button 2 62,0..93,7 cx 31; button 3 93,0..101,7 cx 0
+  not TBSTYLE_LIST, no labels, TB_SETDRAWTEXTFLAGS DT_RIGHT
+    after the buttons: TB_GETBUTTONSIZE 31 x 30; button 0 0,0..31,30 cx 31; button 1 31,0..62,30 cx 31; button 2 62,0..93,30 cx 31; button 3 93,0..124,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+    after it: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+  not TBSTYLE_LIST, labels, nothing
+    after the buttons: TB_GETBUTTONSIZE 65 x 50; button 0 0,0..44,50 cx 44; button 1 44,0..113,50 cx 69; button 2 113,0..145,50 cx 32; button 3 145,0..210,50 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..168,42 cx 0
+    after it: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..168,42 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..168,42 cx 0
+  not TBSTYLE_LIST, labels, TB_SETBITMAPSIZE 32 x 32
+    after the buttons: TB_GETBUTTONSIZE 65 x 50; button 0 0,0..44,50 cx 44; button 1 44,0..113,50 cx 69; button 2 113,0..145,50 cx 32; button 3 145,0..210,50 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..168,42 cx 0
+    after it: TB_GETBUTTONSIZE 39 x 58; button 0 0,0..44,58 cx 44; button 1 44,0..113,58 cx 69; button 2 113,0..145,58 cx 32; button 3 145,0..184,58 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 39 x 58; button 0 0,0..44,58 cx 44; button 1 44,0..113,58 cx 69; button 2 113,0..145,58 cx 32; button 3 145,0..184,58 cx 0
+  not TBSTYLE_LIST, labels, TB_SETBUTTONSIZE 60 x 40
+    after the buttons: TB_GETBUTTONSIZE 65 x 50; button 0 0,0..44,50 cx 44; button 1 44,0..113,50 cx 69; button 2 113,0..145,50 cx 32; button 3 145,0..210,50 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..168,42 cx 0
+    after it: TB_GETBUTTONSIZE 60 x 40; button 0 0,0..44,40 cx 44; button 1 44,0..113,40 cx 69; button 2 113,0..145,40 cx 32; button 3 145,0..205,40 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 60 x 40; button 0 0,0..44,40 cx 44; button 1 44,0..113,40 cx 69; button 2 113,0..145,40 cx 32; button 3 145,0..205,40 cx 0
+  not TBSTYLE_LIST, labels, TB_SETPADDING 20 x 10
+    after the buttons: TB_GETBUTTONSIZE 65 x 50; button 0 0,0..44,50 cx 44; button 1 44,0..113,50 cx 69; button 2 113,0..145,50 cx 32; button 3 145,0..210,50 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..168,42 cx 0
+    after it: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..168,42 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..168,42 cx 0
+  not TBSTYLE_LIST, labels, WM_SETFONT DejaVu Sans 24
+    after the buttons: TB_GETBUTTONSIZE 65 x 50; button 0 0,0..44,50 cx 44; button 1 44,0..113,50 cx 69; button 2 113,0..145,50 cx 32; button 3 145,0..210,50 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..168,42 cx 0
+    after it: TB_GETBUTTONSIZE 65 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..210,42 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 65 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..210,42 cx 0
+  not TBSTYLE_LIST, labels, WM_SETFONT DejaVu Sans 16
+    after the buttons: TB_GETBUTTONSIZE 65 x 50; button 0 0,0..44,50 cx 44; button 1 44,0..113,50 cx 69; button 2 113,0..145,50 cx 32; button 3 145,0..210,50 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..168,42 cx 0
+    after it: TB_GETBUTTONSIZE 65 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..210,42 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 65 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..210,42 cx 0
+  not TBSTYLE_LIST, labels, TB_SETBUTTONINFO button 0 TBIF_TEXT Longer label
+    after the buttons: TB_GETBUTTONSIZE 65 x 50; button 0 0,0..44,50 cx 44; button 1 44,0..113,50 cx 69; button 2 113,0..145,50 cx 32; button 3 145,0..210,50 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..168,42 cx 0
+    after it: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..105,42 cx 105; button 1 105,0..174,42 cx 69; button 2 174,0..206,42 cx 32; button 3 206,0..229,42 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..105,42 cx 105; button 1 105,0..174,42 cx 69; button 2 174,0..206,42 cx 32; button 3 206,0..229,42 cx 0
+  not TBSTYLE_LIST, labels, TB_SETBUTTONINFO button 0 TBIF_IMAGE I_IMAGENONE
+    after the buttons: TB_GETBUTTONSIZE 65 x 50; button 0 0,0..44,50 cx 44; button 1 44,0..113,50 cx 69; button 2 113,0..145,50 cx 32; button 3 145,0..210,50 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..168,42 cx 0
+    after it: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..168,42 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..168,42 cx 0
+  not TBSTYLE_LIST, labels, TB_SETBUTTONINFO button 0 TBIF_IMAGE 1
+    after the buttons: TB_GETBUTTONSIZE 65 x 50; button 0 0,0..44,50 cx 44; button 1 44,0..113,50 cx 69; button 2 113,0..145,50 cx 32; button 3 145,0..210,50 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..168,42 cx 0
+    after it: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..168,42 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..168,42 cx 0
+  not TBSTYLE_LIST, labels, TB_SETBUTTONINFO button 0 TBIF_STYLE BTNS_BUTTON
+    after the buttons: TB_GETBUTTONSIZE 65 x 50; button 0 0,0..44,50 cx 44; button 1 44,0..113,50 cx 69; button 2 113,0..145,50 cx 32; button 3 145,0..210,50 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..168,42 cx 0
+    after it: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..23,42 cx 0; button 1 23,0..92,42 cx 69; button 2 92,0..124,42 cx 32; button 3 124,0..147,42 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..23,42 cx 0; button 1 23,0..92,42 cx 69; button 2 92,0..124,42 cx 32; button 3 124,0..147,42 cx 0
+  not TBSTYLE_LIST, labels, TB_SETBUTTONINFO button 3 TBIF_STYLE BTNS_AUTOSIZE
+    after the buttons: TB_GETBUTTONSIZE 65 x 50; button 0 0,0..44,50 cx 44; button 1 44,0..113,50 cx 69; button 2 113,0..145,50 cx 32; button 3 145,0..210,50 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..168,42 cx 0
+    after it: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..169,42 cx 24
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..169,42 cx 24
+  not TBSTYLE_LIST, labels, TB_SETBUTTONINFO button 0 TBIF_STYLE BTNS_AUTOSIZE BTNS_CHECK
+    after the buttons: TB_GETBUTTONSIZE 65 x 50; button 0 0,0..44,50 cx 44; button 1 44,0..113,50 cx 69; button 2 113,0..145,50 cx 32; button 3 145,0..210,50 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..168,42 cx 0
+    after it: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..168,42 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..168,42 cx 0
+  not TBSTYLE_LIST, labels, TB_SETBUTTONINFO button 0 TBIF_SIZE 50
+    after the buttons: TB_GETBUTTONSIZE 65 x 50; button 0 0,0..44,50 cx 44; button 1 44,0..113,50 cx 69; button 2 113,0..145,50 cx 32; button 3 145,0..210,50 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..168,42 cx 0
+    after it: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..50,42 cx 50; button 1 50,0..119,42 cx 69; button 2 119,0..151,42 cx 32; button 3 151,0..174,42 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..50,42 cx 50; button 1 50,0..119,42 cx 69; button 2 119,0..151,42 cx 32; button 3 151,0..174,42 cx 0
+  not TBSTYLE_LIST, labels, TB_SETBUTTONINFO button 0 TBIF_SIZE 50 then 0
+    after the buttons: TB_GETBUTTONSIZE 65 x 50; button 0 0,0..44,50 cx 44; button 1 44,0..113,50 cx 69; button 2 113,0..145,50 cx 32; button 3 145,0..210,50 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..168,42 cx 0
+    after it: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..168,42 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..168,42 cx 0
+  not TBSTYLE_LIST, labels, TB_SETBUTTONINFO button 3 TBIF_SIZE 50
+    after the buttons: TB_GETBUTTONSIZE 65 x 50; button 0 0,0..44,50 cx 44; button 1 44,0..113,50 cx 69; button 2 113,0..145,50 cx 32; button 3 145,0..210,50 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..168,42 cx 0
+    after it: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..195,42 cx 50
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..195,42 cx 50
+  not TBSTYLE_LIST, labels, TB_ADDBUTTONS New BTNS_AUTOSIZE
+    after the buttons: TB_GETBUTTONSIZE 65 x 50; button 0 0,0..44,50 cx 44; button 1 44,0..113,50 cx 69; button 2 113,0..145,50 cx 32; button 3 145,0..210,50 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..168,42 cx 0
+    after it: TB_GETBUTTONSIZE 65 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..210,42 cx 0; button 4 210,0..255,42 cx 45
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 65 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..210,42 cx 0; button 4 210,0..255,42 cx 45
+  not TBSTYLE_LIST, labels, TB_INSERTBUTTON 0 New
+    after the buttons: TB_GETBUTTONSIZE 65 x 50; button 0 0,0..44,50 cx 44; button 1 44,0..113,50 cx 69; button 2 113,0..145,50 cx 32; button 3 145,0..210,50 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..168,42 cx 0
+    after it: TB_GETBUTTONSIZE 65 x 42; button 0 0,0..65,42 cx 0; button 1 65,0..109,42 cx 44; button 2 109,0..178,42 cx 69; button 3 178,0..210,42 cx 32; button 4 210,0..275,42 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 65 x 42; button 0 0,0..65,42 cx 0; button 1 65,0..109,42 cx 44; button 2 109,0..178,42 cx 69; button 3 178,0..210,42 cx 32; button 4 210,0..275,42 cx 0
+  not TBSTYLE_LIST, labels, TB_DELETEBUTTON 3
+    after the buttons: TB_GETBUTTONSIZE 65 x 50; button 0 0,0..44,50 cx 44; button 1 44,0..113,50 cx 69; button 2 113,0..145,50 cx 32; button 3 145,0..210,50 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..168,42 cx 0
+    after it: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32
+  not TBSTYLE_LIST, labels, TB_SETMAXTEXTROWS 0
+    after the buttons: TB_GETBUTTONSIZE 65 x 50; button 0 0,0..44,50 cx 44; button 1 44,0..113,50 cx 69; button 2 113,0..145,50 cx 32; button 3 145,0..210,50 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..168,42 cx 0
+    after it: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..23,22 cx 23; button 1 23,0..46,22 cx 23; button 2 46,0..69,22 cx 23; button 3 69,0..92,22 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..23,22 cx 23; button 1 23,0..46,22 cx 23; button 2 46,0..69,22 cx 23; button 3 69,0..92,22 cx 0
+  not TBSTYLE_LIST, labels, TB_SETMAXTEXTROWS 0 then 1
+    after the buttons: TB_GETBUTTONSIZE 65 x 50; button 0 0,0..44,50 cx 44; button 1 44,0..113,50 cx 69; button 2 113,0..145,50 cx 32; button 3 145,0..210,50 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..168,42 cx 0
+    after it: TB_GETBUTTONSIZE 65 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..210,42 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 65 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..210,42 cx 0
+  not TBSTYLE_LIST, labels, TB_SETBUTTONWIDTH 10..20
+    after the buttons: TB_GETBUTTONSIZE 65 x 50; button 0 0,0..44,50 cx 44; button 1 44,0..113,50 cx 69; button 2 113,0..145,50 cx 32; button 3 145,0..210,50 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..168,42 cx 0
+    after it: TB_GETBUTTONSIZE 20 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..165,42 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 20 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..165,42 cx 0
+  not TBSTYLE_LIST, labels, TB_SETEXTENDEDSTYLE TBSTYLE_EX_MIXEDBUTTONS
+    after the buttons: TB_GETBUTTONSIZE 65 x 50; button 0 0,0..44,50 cx 44; button 1 44,0..113,50 cx 69; button 2 113,0..145,50 cx 32; button 3 145,0..210,50 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..168,42 cx 0
+    after it: TB_GETBUTTONSIZE 65 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..210,42 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 65 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..210,42 cx 0
+  not TBSTYLE_LIST, labels, TB_SETEXTENDEDSTYLE TBSTYLE_EX_DRAWDDARROWS
+    after the buttons: TB_GETBUTTONSIZE 65 x 50; button 0 0,0..44,50 cx 44; button 1 44,0..113,50 cx 69; button 2 113,0..145,50 cx 32; button 3 145,0..210,50 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..168,42 cx 0
+    after it: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..168,42 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..168,42 cx 0
+  not TBSTYLE_LIST, labels, TB_SETSTYLE TBSTYLE_LIST changed
+    after the buttons: TB_GETBUTTONSIZE 65 x 50; button 0 0,0..44,50 cx 44; button 1 44,0..113,50 cx 69; button 2 113,0..145,50 cx 32; button 3 145,0..210,50 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..168,42 cx 0
+    after it: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..168,42 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..168,42 cx 0
+  not TBSTYLE_LIST, labels, TB_ADDSTRING
+    after the buttons: TB_GETBUTTONSIZE 65 x 50; button 0 0,0..44,50 cx 44; button 1 44,0..113,50 cx 69; button 2 113,0..145,50 cx 32; button 3 145,0..210,50 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..168,42 cx 0
+    after it: TB_GETBUTTONSIZE 65 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..210,42 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 65 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..210,42 cx 0
+  not TBSTYLE_LIST, labels, TB_HIDEBUTTON 2 on and off
+    after the buttons: TB_GETBUTTONSIZE 65 x 50; button 0 0,0..44,50 cx 44; button 1 44,0..113,50 cx 69; button 2 113,0..145,50 cx 32; button 3 145,0..210,50 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..168,42 cx 0
+    after it: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..168,42 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..168,42 cx 0
+  not TBSTYLE_LIST, labels, TB_SETSTATE 1 TBSTATE_ENABLED TBSTATE_CHECKED
+    after the buttons: TB_GETBUTTONSIZE 65 x 50; button 0 0,0..44,50 cx 44; button 1 44,0..113,50 cx 69; button 2 113,0..145,50 cx 32; button 3 145,0..210,50 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..168,42 cx 0
+    after it: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..168,42 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..168,42 cx 0
+  not TBSTYLE_LIST, labels, SetWindowPos 500 x 70
+    after the buttons: TB_GETBUTTONSIZE 65 x 50; button 0 0,0..44,50 cx 44; button 1 44,0..113,50 cx 69; button 2 113,0..145,50 cx 32; button 3 145,0..210,50 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..168,42 cx 0
+    after it: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..168,42 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..168,42 cx 0
+  not TBSTYLE_LIST, labels, TB_CHANGEBITMAP 1 2
+    after the buttons: TB_GETBUTTONSIZE 65 x 50; button 0 0,0..44,50 cx 44; button 1 44,0..113,50 cx 69; button 2 113,0..145,50 cx 32; button 3 145,0..210,50 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..168,42 cx 0
+    after it: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..168,42 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..168,42 cx 0
+  not TBSTYLE_LIST, labels, TB_SETINDENT 5
+    after the buttons: TB_GETBUTTONSIZE 65 x 50; button 0 0,0..44,50 cx 44; button 1 44,0..113,50 cx 69; button 2 113,0..145,50 cx 32; button 3 145,0..210,50 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..168,42 cx 0
+    after it: TB_GETBUTTONSIZE 23 x 42; button 0 5,0..49,42 cx 44; button 1 49,0..118,42 cx 69; button 2 118,0..150,42 cx 32; button 3 150,0..173,42 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 23 x 42; button 0 5,0..49,42 cx 44; button 1 49,0..118,42 cx 69; button 2 118,0..150,42 cx 32; button 3 150,0..173,42 cx 0
+  not TBSTYLE_LIST, labels, TB_SETIMAGELIST 24 x 24
+    after the buttons: TB_GETBUTTONSIZE 65 x 50; button 0 0,0..44,50 cx 44; button 1 44,0..113,50 cx 69; button 2 113,0..145,50 cx 32; button 3 145,0..210,50 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..168,42 cx 0
+    after it: TB_GETBUTTONSIZE 31 x 50; button 0 0,0..44,50 cx 44; button 1 44,0..113,50 cx 69; button 2 113,0..145,50 cx 32; button 3 145,0..176,50 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 31 x 50; button 0 0,0..44,50 cx 44; button 1 44,0..113,50 cx 69; button 2 113,0..145,50 cx 32; button 3 145,0..176,50 cx 0
+  not TBSTYLE_LIST, labels, TB_SETIMAGELIST 0
+    after the buttons: TB_GETBUTTONSIZE 65 x 50; button 0 0,0..44,50 cx 44; button 1 44,0..113,50 cx 69; button 2 113,0..145,50 cx 32; button 3 145,0..210,50 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..168,42 cx 0
+    after it: TB_GETBUTTONSIZE 8 x 27; button 0 0,0..44,27 cx 44; button 1 44,0..113,27 cx 69; button 2 113,0..145,27 cx 32; button 3 145,0..153,27 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 8 x 27; button 0 0,0..44,27 cx 44; button 1 44,0..113,27 cx 69; button 2 113,0..145,27 cx 32; button 3 145,0..153,27 cx 0
+  not TBSTYLE_LIST, labels, TB_SETDRAWTEXTFLAGS DT_RIGHT
+    after the buttons: TB_GETBUTTONSIZE 65 x 50; button 0 0,0..44,50 cx 44; button 1 44,0..113,50 cx 69; button 2 113,0..145,50 cx 32; button 3 145,0..210,50 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..168,42 cx 0
+    after it: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..168,42 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..168,42 cx 0
+  TBSTYLE_LIST, no labels, nothing
+    after the buttons: TB_GETBUTTONSIZE 51 x 30; button 0 0,0..35,30 cx 35; button 1 35,0..70,30 cx 35; button 2 70,0..105,30 cx 35; button 3 105,0..156,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..156,22 cx 0
+    after it: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..156,22 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..156,22 cx 0
+  TBSTYLE_LIST, no labels, TB_SETBITMAPSIZE 32 x 32
+    after the buttons: TB_GETBUTTONSIZE 51 x 30; button 0 0,0..35,30 cx 35; button 1 35,0..70,30 cx 35; button 2 70,0..105,30 cx 35; button 3 105,0..156,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..156,22 cx 0
+    after it: TB_GETBUTTONSIZE 59 x 38; button 0 0,0..35,38 cx 35; button 1 35,0..70,38 cx 35; button 2 70,0..105,38 cx 35; button 3 105,0..164,38 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 59 x 38; button 0 0,0..35,38 cx 35; button 1 35,0..70,38 cx 35; button 2 70,0..105,38 cx 35; button 3 105,0..164,38 cx 0
+  TBSTYLE_LIST, no labels, TB_SETBUTTONSIZE 60 x 40
+    after the buttons: TB_GETBUTTONSIZE 51 x 30; button 0 0,0..35,30 cx 35; button 1 35,0..70,30 cx 35; button 2 70,0..105,30 cx 35; button 3 105,0..156,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..156,22 cx 0
+    after it: TB_GETBUTTONSIZE 60 x 40; button 0 0,0..35,40 cx 35; button 1 35,0..70,40 cx 35; button 2 70,0..105,40 cx 35; button 3 105,0..165,40 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 60 x 40; button 0 0,0..35,40 cx 35; button 1 35,0..70,40 cx 35; button 2 70,0..105,40 cx 35; button 3 105,0..165,40 cx 0
+  TBSTYLE_LIST, no labels, TB_SETPADDING 20 x 10
+    after the buttons: TB_GETBUTTONSIZE 51 x 30; button 0 0,0..35,30 cx 35; button 1 35,0..70,30 cx 35; button 2 70,0..105,30 cx 35; button 3 105,0..156,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..156,22 cx 0
+    after it: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..156,22 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..156,22 cx 0
+  TBSTYLE_LIST, no labels, WM_SETFONT DejaVu Sans 24
+    after the buttons: TB_GETBUTTONSIZE 51 x 30; button 0 0,0..35,30 cx 35; button 1 35,0..70,30 cx 35; button 2 70,0..105,30 cx 35; button 3 105,0..156,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..156,22 cx 0
+    after it: TB_GETBUTTONSIZE 43 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..148,22 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 43 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..148,22 cx 0
+  TBSTYLE_LIST, no labels, WM_SETFONT DejaVu Sans 16
+    after the buttons: TB_GETBUTTONSIZE 51 x 30; button 0 0,0..35,30 cx 35; button 1 35,0..70,30 cx 35; button 2 70,0..105,30 cx 35; button 3 105,0..156,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..156,22 cx 0
+    after it: TB_GETBUTTONSIZE 43 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..148,22 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 43 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..148,22 cx 0
+  TBSTYLE_LIST, no labels, TB_SETBUTTONINFO button 0 TBIF_TEXT Longer label
+    after the buttons: TB_GETBUTTONSIZE 51 x 30; button 0 0,0..35,30 cx 35; button 1 35,0..70,30 cx 35; button 2 70,0..105,30 cx 35; button 3 105,0..156,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..156,22 cx 0
+    after it: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..125,22 cx 125; button 1 125,0..160,22 cx 35; button 2 160,0..195,22 cx 35; button 3 195,0..246,22 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..125,22 cx 125; button 1 125,0..160,22 cx 35; button 2 160,0..195,22 cx 35; button 3 195,0..246,22 cx 0
+  TBSTYLE_LIST, no labels, TB_SETBUTTONINFO button 0 TBIF_IMAGE I_IMAGENONE
+    after the buttons: TB_GETBUTTONSIZE 51 x 30; button 0 0,0..35,30 cx 35; button 1 35,0..70,30 cx 35; button 2 70,0..105,30 cx 35; button 3 105,0..156,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..156,22 cx 0
+    after it: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..156,22 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..156,22 cx 0
+  TBSTYLE_LIST, no labels, TB_SETBUTTONINFO button 0 TBIF_IMAGE 1
+    after the buttons: TB_GETBUTTONSIZE 51 x 30; button 0 0,0..35,30 cx 35; button 1 35,0..70,30 cx 35; button 2 70,0..105,30 cx 35; button 3 105,0..156,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..156,22 cx 0
+    after it: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..156,22 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..156,22 cx 0
+  TBSTYLE_LIST, no labels, TB_SETBUTTONINFO button 0 TBIF_STYLE BTNS_BUTTON
+    after the buttons: TB_GETBUTTONSIZE 51 x 30; button 0 0,0..35,30 cx 35; button 1 35,0..70,30 cx 35; button 2 70,0..105,30 cx 35; button 3 105,0..156,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..156,22 cx 0
+    after it: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..51,22 cx 0; button 1 51,0..86,22 cx 35; button 2 86,0..121,22 cx 35; button 3 121,0..172,22 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..51,22 cx 0; button 1 51,0..86,22 cx 35; button 2 86,0..121,22 cx 35; button 3 121,0..172,22 cx 0
+  TBSTYLE_LIST, no labels, TB_SETBUTTONINFO button 3 TBIF_STYLE BTNS_AUTOSIZE
+    after the buttons: TB_GETBUTTONSIZE 51 x 30; button 0 0,0..35,30 cx 35; button 1 35,0..70,30 cx 35; button 2 70,0..105,30 cx 35; button 3 105,0..156,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..156,22 cx 0
+    after it: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..132,22 cx 27
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..132,22 cx 27
+  TBSTYLE_LIST, no labels, TB_SETBUTTONINFO button 0 TBIF_STYLE BTNS_AUTOSIZE BTNS_CHECK
+    after the buttons: TB_GETBUTTONSIZE 51 x 30; button 0 0,0..35,30 cx 35; button 1 35,0..70,30 cx 35; button 2 70,0..105,30 cx 35; button 3 105,0..156,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..156,22 cx 0
+    after it: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..156,22 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..156,22 cx 0
+  TBSTYLE_LIST, no labels, TB_SETBUTTONINFO button 0 TBIF_SIZE 50
+    after the buttons: TB_GETBUTTONSIZE 51 x 30; button 0 0,0..35,30 cx 35; button 1 35,0..70,30 cx 35; button 2 70,0..105,30 cx 35; button 3 105,0..156,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..156,22 cx 0
+    after it: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..50,22 cx 50; button 1 50,0..85,22 cx 35; button 2 85,0..120,22 cx 35; button 3 120,0..171,22 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..50,22 cx 50; button 1 50,0..85,22 cx 35; button 2 85,0..120,22 cx 35; button 3 120,0..171,22 cx 0
+  TBSTYLE_LIST, no labels, TB_SETBUTTONINFO button 0 TBIF_SIZE 50 then 0
+    after the buttons: TB_GETBUTTONSIZE 51 x 30; button 0 0,0..35,30 cx 35; button 1 35,0..70,30 cx 35; button 2 70,0..105,30 cx 35; button 3 105,0..156,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..156,22 cx 0
+    after it: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..27,22 cx 27; button 1 27,0..62,22 cx 35; button 2 62,0..97,22 cx 35; button 3 97,0..148,22 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..27,22 cx 27; button 1 27,0..62,22 cx 35; button 2 62,0..97,22 cx 35; button 3 97,0..148,22 cx 0
+  TBSTYLE_LIST, no labels, TB_SETBUTTONINFO button 3 TBIF_SIZE 50
+    after the buttons: TB_GETBUTTONSIZE 51 x 30; button 0 0,0..35,30 cx 35; button 1 35,0..70,30 cx 35; button 2 70,0..105,30 cx 35; button 3 105,0..156,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..156,22 cx 0
+    after it: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..155,22 cx 50
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..155,22 cx 50
+  TBSTYLE_LIST, no labels, TB_ADDBUTTONS New BTNS_AUTOSIZE
+    after the buttons: TB_GETBUTTONSIZE 51 x 30; button 0 0,0..35,30 cx 35; button 1 35,0..70,30 cx 35; button 2 70,0..105,30 cx 35; button 3 105,0..156,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..156,22 cx 0
+    after it: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..156,22 cx 0; button 4 156,0..183,22 cx 27
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..156,22 cx 0; button 4 156,0..183,22 cx 27
+  TBSTYLE_LIST, no labels, TB_INSERTBUTTON 0 New
+    after the buttons: TB_GETBUTTONSIZE 51 x 30; button 0 0,0..35,30 cx 35; button 1 35,0..70,30 cx 35; button 2 70,0..105,30 cx 35; button 3 105,0..156,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..156,22 cx 0
+    after it: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..51,22 cx 0; button 1 51,0..86,22 cx 35; button 2 86,0..121,22 cx 35; button 3 121,0..156,22 cx 35; button 4 156,0..207,22 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..51,22 cx 0; button 1 51,0..86,22 cx 35; button 2 86,0..121,22 cx 35; button 3 121,0..156,22 cx 35; button 4 156,0..207,22 cx 0
+  TBSTYLE_LIST, no labels, TB_DELETEBUTTON 3
+    after the buttons: TB_GETBUTTONSIZE 51 x 30; button 0 0,0..35,30 cx 35; button 1 35,0..70,30 cx 35; button 2 70,0..105,30 cx 35; button 3 105,0..156,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..156,22 cx 0
+    after it: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35
+  TBSTYLE_LIST, no labels, TB_SETMAXTEXTROWS 0
+    after the buttons: TB_GETBUTTONSIZE 51 x 30; button 0 0,0..35,30 cx 35; button 1 35,0..70,30 cx 35; button 2 70,0..105,30 cx 35; button 3 105,0..156,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..156,22 cx 0
+    after it: TB_GETBUTTONSIZE 43 x 22; button 0 0,0..24,22 cx 24; button 1 24,0..48,22 cx 24; button 2 48,0..72,22 cx 24; button 3 72,0..115,22 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 43 x 22; button 0 0,0..24,22 cx 24; button 1 24,0..48,22 cx 24; button 2 48,0..72,22 cx 24; button 3 72,0..115,22 cx 0
+  TBSTYLE_LIST, no labels, TB_SETMAXTEXTROWS 0 then 1
+    after the buttons: TB_GETBUTTONSIZE 51 x 30; button 0 0,0..35,30 cx 35; button 1 35,0..70,30 cx 35; button 2 70,0..105,30 cx 35; button 3 105,0..156,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..156,22 cx 0
+    after it: TB_GETBUTTONSIZE 43 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..148,22 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 43 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..148,22 cx 0
+  TBSTYLE_LIST, no labels, TB_SETBUTTONWIDTH 10..20
+    after the buttons: TB_GETBUTTONSIZE 51 x 30; button 0 0,0..35,30 cx 35; button 1 35,0..70,30 cx 35; button 2 70,0..105,30 cx 35; button 3 105,0..156,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..156,22 cx 0
+    after it: TB_GETBUTTONSIZE 43 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..148,22 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 43 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..148,22 cx 0
+  TBSTYLE_LIST, no labels, TB_SETEXTENDEDSTYLE TBSTYLE_EX_MIXEDBUTTONS
+    after the buttons: TB_GETBUTTONSIZE 51 x 30; button 0 0,0..35,30 cx 35; button 1 35,0..70,30 cx 35; button 2 70,0..105,30 cx 35; button 3 105,0..156,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..156,22 cx 0
+    after it: TB_GETBUTTONSIZE 43 x 22; button 0 0,0..24,22 cx 24; button 1 24,0..48,22 cx 24; button 2 48,0..72,22 cx 24; button 3 72,0..96,22 cx 24
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 43 x 22; button 0 0,0..24,22 cx 24; button 1 24,0..48,22 cx 24; button 2 48,0..72,22 cx 24; button 3 72,0..96,22 cx 24
+  TBSTYLE_LIST, no labels, TB_SETEXTENDEDSTYLE TBSTYLE_EX_DRAWDDARROWS
+    after the buttons: TB_GETBUTTONSIZE 51 x 30; button 0 0,0..35,30 cx 35; button 1 35,0..70,30 cx 35; button 2 70,0..105,30 cx 35; button 3 105,0..156,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..156,22 cx 0
+    after it: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..156,22 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..156,22 cx 0
+  TBSTYLE_LIST, no labels, TB_SETSTYLE TBSTYLE_LIST changed
+    after the buttons: TB_GETBUTTONSIZE 51 x 30; button 0 0,0..35,30 cx 35; button 1 35,0..70,30 cx 35; button 2 70,0..105,30 cx 35; button 3 105,0..156,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..156,22 cx 0
+    after it: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..156,22 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..156,22 cx 0
+  TBSTYLE_LIST, no labels, TB_ADDSTRING
+    after the buttons: TB_GETBUTTONSIZE 51 x 30; button 0 0,0..35,30 cx 35; button 1 35,0..70,30 cx 35; button 2 70,0..105,30 cx 35; button 3 105,0..156,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..156,22 cx 0
+    after it: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..27,25 cx 27; button 1 27,0..54,25 cx 27; button 2 54,0..81,25 cx 27; button 3 81,0..131,25 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..27,25 cx 27; button 1 27,0..54,25 cx 27; button 2 54,0..81,25 cx 27; button 3 81,0..131,25 cx 0
+  TBSTYLE_LIST, no labels, TB_HIDEBUTTON 2 on and off
+    after the buttons: TB_GETBUTTONSIZE 51 x 30; button 0 0,0..35,30 cx 35; button 1 35,0..70,30 cx 35; button 2 70,0..105,30 cx 35; button 3 105,0..156,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..156,22 cx 0
+    after it: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..156,22 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..156,22 cx 0
+  TBSTYLE_LIST, no labels, TB_SETSTATE 1 TBSTATE_ENABLED TBSTATE_CHECKED
+    after the buttons: TB_GETBUTTONSIZE 51 x 30; button 0 0,0..35,30 cx 35; button 1 35,0..70,30 cx 35; button 2 70,0..105,30 cx 35; button 3 105,0..156,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..156,22 cx 0
+    after it: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..156,22 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..156,22 cx 0
+  TBSTYLE_LIST, no labels, SetWindowPos 500 x 70
+    after the buttons: TB_GETBUTTONSIZE 51 x 30; button 0 0,0..35,30 cx 35; button 1 35,0..70,30 cx 35; button 2 70,0..105,30 cx 35; button 3 105,0..156,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..156,22 cx 0
+    after it: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..156,22 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..156,22 cx 0
+  TBSTYLE_LIST, no labels, TB_CHANGEBITMAP 1 2
+    after the buttons: TB_GETBUTTONSIZE 51 x 30; button 0 0,0..35,30 cx 35; button 1 35,0..70,30 cx 35; button 2 70,0..105,30 cx 35; button 3 105,0..156,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..156,22 cx 0
+    after it: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..156,22 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..156,22 cx 0
+  TBSTYLE_LIST, no labels, TB_SETINDENT 5
+    after the buttons: TB_GETBUTTONSIZE 51 x 30; button 0 0,0..35,30 cx 35; button 1 35,0..70,30 cx 35; button 2 70,0..105,30 cx 35; button 3 105,0..156,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..156,22 cx 0
+    after it: TB_GETBUTTONSIZE 51 x 22; button 0 5,0..40,22 cx 35; button 1 40,0..75,22 cx 35; button 2 75,0..110,22 cx 35; button 3 110,0..161,22 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 51 x 22; button 0 5,0..40,22 cx 35; button 1 40,0..75,22 cx 35; button 2 75,0..110,22 cx 35; button 3 110,0..161,22 cx 0
+  TBSTYLE_LIST, no labels, TB_SETIMAGELIST 24 x 24
+    after the buttons: TB_GETBUTTONSIZE 51 x 30; button 0 0,0..35,30 cx 35; button 1 35,0..70,30 cx 35; button 2 70,0..105,30 cx 35; button 3 105,0..156,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..156,22 cx 0
+    after it: TB_GETBUTTONSIZE 51 x 30; button 0 0,0..35,30 cx 35; button 1 35,0..70,30 cx 35; button 2 70,0..105,30 cx 35; button 3 105,0..156,30 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 51 x 30; button 0 0,0..35,30 cx 35; button 1 35,0..70,30 cx 35; button 2 70,0..105,30 cx 35; button 3 105,0..156,30 cx 0
+  TBSTYLE_LIST, no labels, TB_SETIMAGELIST 0
+    after the buttons: TB_GETBUTTONSIZE 51 x 30; button 0 0,0..35,30 cx 35; button 1 35,0..70,30 cx 35; button 2 70,0..105,30 cx 35; button 3 105,0..156,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..156,22 cx 0
+    after it: TB_GETBUTTONSIZE 28 x 7; button 0 0,0..35,7 cx 35; button 1 35,0..70,7 cx 35; button 2 70,0..105,7 cx 35; button 3 105,0..133,7 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 28 x 7; button 0 0,0..35,7 cx 35; button 1 35,0..70,7 cx 35; button 2 70,0..105,7 cx 35; button 3 105,0..133,7 cx 0
+  TBSTYLE_LIST, no labels, TB_SETDRAWTEXTFLAGS DT_RIGHT
+    after the buttons: TB_GETBUTTONSIZE 51 x 30; button 0 0,0..35,30 cx 35; button 1 35,0..70,30 cx 35; button 2 70,0..105,30 cx 35; button 3 105,0..156,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..156,22 cx 0
+    after it: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..156,22 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..156,22 cx 0
+  TBSTYLE_LIST, labels, nothing
+    after the buttons: TB_GETBUTTONSIZE 93 x 30; button 0 0,0..72,30 cx 72; button 1 72,0..169,30 cx 97; button 2 169,0..229,30 cx 60; button 3 229,0..322,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..72,25 cx 72; button 1 72,0..169,25 cx 97; button 2 169,0..229,25 cx 60; button 3 229,0..280,25 cx 0
+    after it: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..72,25 cx 72; button 1 72,0..169,25 cx 97; button 2 169,0..229,25 cx 60; button 3 229,0..280,25 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..72,25 cx 72; button 1 72,0..169,25 cx 97; button 2 169,0..229,25 cx 60; button 3 229,0..280,25 cx 0
+  TBSTYLE_LIST, labels, TB_SETBITMAPSIZE 32 x 32
+    after the buttons: TB_GETBUTTONSIZE 93 x 30; button 0 0,0..72,30 cx 72; button 1 72,0..169,30 cx 97; button 2 169,0..229,30 cx 60; button 3 229,0..322,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..72,25 cx 72; button 1 72,0..169,25 cx 97; button 2 169,0..229,25 cx 60; button 3 229,0..280,25 cx 0
+    after it: TB_GETBUTTONSIZE 59 x 38; button 0 0,0..72,38 cx 72; button 1 72,0..169,38 cx 97; button 2 169,0..229,38 cx 60; button 3 229,0..288,38 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 59 x 38; button 0 0,0..72,38 cx 72; button 1 72,0..169,38 cx 97; button 2 169,0..229,38 cx 60; button 3 229,0..288,38 cx 0
+  TBSTYLE_LIST, labels, TB_SETBUTTONSIZE 60 x 40
+    after the buttons: TB_GETBUTTONSIZE 93 x 30; button 0 0,0..72,30 cx 72; button 1 72,0..169,30 cx 97; button 2 169,0..229,30 cx 60; button 3 229,0..322,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..72,25 cx 72; button 1 72,0..169,25 cx 97; button 2 169,0..229,25 cx 60; button 3 229,0..280,25 cx 0
+    after it: TB_GETBUTTONSIZE 60 x 40; button 0 0,0..72,40 cx 72; button 1 72,0..169,40 cx 97; button 2 169,0..229,40 cx 60; button 3 229,0..289,40 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 60 x 40; button 0 0,0..72,40 cx 72; button 1 72,0..169,40 cx 97; button 2 169,0..229,40 cx 60; button 3 229,0..289,40 cx 0
+  TBSTYLE_LIST, labels, TB_SETPADDING 20 x 10
+    after the buttons: TB_GETBUTTONSIZE 93 x 30; button 0 0,0..72,30 cx 72; button 1 72,0..169,30 cx 97; button 2 169,0..229,30 cx 60; button 3 229,0..322,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..72,25 cx 72; button 1 72,0..169,25 cx 97; button 2 169,0..229,25 cx 60; button 3 229,0..280,25 cx 0
+    after it: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..72,25 cx 72; button 1 72,0..169,25 cx 97; button 2 169,0..229,25 cx 60; button 3 229,0..280,25 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..72,25 cx 72; button 1 72,0..169,25 cx 97; button 2 169,0..229,25 cx 60; button 3 229,0..280,25 cx 0
+  TBSTYLE_LIST, labels, WM_SETFONT DejaVu Sans 24
+    after the buttons: TB_GETBUTTONSIZE 93 x 30; button 0 0,0..72,30 cx 72; button 1 72,0..169,30 cx 97; button 2 169,0..229,30 cx 60; button 3 229,0..322,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..72,25 cx 72; button 1 72,0..169,25 cx 97; button 2 169,0..229,25 cx 60; button 3 229,0..280,25 cx 0
+    after it: TB_GETBUTTONSIZE 85 x 25; button 0 0,0..64,25 cx 64; button 1 64,0..153,25 cx 89; button 2 153,0..205,25 cx 52; button 3 205,0..290,25 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 85 x 25; button 0 0,0..64,25 cx 64; button 1 64,0..153,25 cx 89; button 2 153,0..205,25 cx 52; button 3 205,0..290,25 cx 0
+  TBSTYLE_LIST, labels, WM_SETFONT DejaVu Sans 16
+    after the buttons: TB_GETBUTTONSIZE 93 x 30; button 0 0,0..72,30 cx 72; button 1 72,0..169,30 cx 97; button 2 169,0..229,30 cx 60; button 3 229,0..322,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..72,25 cx 72; button 1 72,0..169,25 cx 97; button 2 169,0..229,25 cx 60; button 3 229,0..280,25 cx 0
+    after it: TB_GETBUTTONSIZE 85 x 25; button 0 0,0..64,25 cx 64; button 1 64,0..153,25 cx 89; button 2 153,0..205,25 cx 52; button 3 205,0..290,25 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 85 x 25; button 0 0,0..64,25 cx 64; button 1 64,0..153,25 cx 89; button 2 153,0..205,25 cx 52; button 3 205,0..290,25 cx 0
+  TBSTYLE_LIST, labels, TB_SETBUTTONINFO button 0 TBIF_TEXT Longer label
+    after the buttons: TB_GETBUTTONSIZE 93 x 30; button 0 0,0..72,30 cx 72; button 1 72,0..169,30 cx 97; button 2 169,0..229,30 cx 60; button 3 229,0..322,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..72,25 cx 72; button 1 72,0..169,25 cx 97; button 2 169,0..229,25 cx 60; button 3 229,0..280,25 cx 0
+    after it: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..125,25 cx 125; button 1 125,0..222,25 cx 97; button 2 222,0..282,25 cx 60; button 3 282,0..333,25 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..125,25 cx 125; button 1 125,0..222,25 cx 97; button 2 222,0..282,25 cx 60; button 3 282,0..333,25 cx 0
+  TBSTYLE_LIST, labels, TB_SETBUTTONINFO button 0 TBIF_IMAGE I_IMAGENONE
+    after the buttons: TB_GETBUTTONSIZE 93 x 30; button 0 0,0..72,30 cx 72; button 1 72,0..169,30 cx 97; button 2 169,0..229,30 cx 60; button 3 229,0..322,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..72,25 cx 72; button 1 72,0..169,25 cx 97; button 2 169,0..229,25 cx 60; button 3 229,0..280,25 cx 0
+    after it: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..72,25 cx 72; button 1 72,0..169,25 cx 97; button 2 169,0..229,25 cx 60; button 3 229,0..280,25 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..72,25 cx 72; button 1 72,0..169,25 cx 97; button 2 169,0..229,25 cx 60; button 3 229,0..280,25 cx 0
+  TBSTYLE_LIST, labels, TB_SETBUTTONINFO button 0 TBIF_IMAGE 1
+    after the buttons: TB_GETBUTTONSIZE 93 x 30; button 0 0,0..72,30 cx 72; button 1 72,0..169,30 cx 97; button 2 169,0..229,30 cx 60; button 3 229,0..322,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..72,25 cx 72; button 1 72,0..169,25 cx 97; button 2 169,0..229,25 cx 60; button 3 229,0..280,25 cx 0
+    after it: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..72,25 cx 72; button 1 72,0..169,25 cx 97; button 2 169,0..229,25 cx 60; button 3 229,0..280,25 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..72,25 cx 72; button 1 72,0..169,25 cx 97; button 2 169,0..229,25 cx 60; button 3 229,0..280,25 cx 0
+  TBSTYLE_LIST, labels, TB_SETBUTTONINFO button 0 TBIF_STYLE BTNS_BUTTON
+    after the buttons: TB_GETBUTTONSIZE 93 x 30; button 0 0,0..72,30 cx 72; button 1 72,0..169,30 cx 97; button 2 169,0..229,30 cx 60; button 3 229,0..322,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..72,25 cx 72; button 1 72,0..169,25 cx 97; button 2 169,0..229,25 cx 60; button 3 229,0..280,25 cx 0
+    after it: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..51,25 cx 0; button 1 51,0..148,25 cx 97; button 2 148,0..208,25 cx 60; button 3 208,0..259,25 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..51,25 cx 0; button 1 51,0..148,25 cx 97; button 2 148,0..208,25 cx 60; button 3 208,0..259,25 cx 0
+  TBSTYLE_LIST, labels, TB_SETBUTTONINFO button 3 TBIF_STYLE BTNS_AUTOSIZE
+    after the buttons: TB_GETBUTTONSIZE 93 x 30; button 0 0,0..72,30 cx 72; button 1 72,0..169,30 cx 97; button 2 169,0..229,30 cx 60; button 3 229,0..322,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..72,25 cx 72; button 1 72,0..169,25 cx 97; button 2 169,0..229,25 cx 60; button 3 229,0..280,25 cx 0
+    after it: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..72,25 cx 72; button 1 72,0..169,25 cx 97; button 2 169,0..229,25 cx 60; button 3 229,0..273,25 cx 44
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..72,25 cx 72; button 1 72,0..169,25 cx 97; button 2 169,0..229,25 cx 60; button 3 229,0..273,25 cx 44
+  TBSTYLE_LIST, labels, TB_SETBUTTONINFO button 0 TBIF_STYLE BTNS_AUTOSIZE BTNS_CHECK
+    after the buttons: TB_GETBUTTONSIZE 93 x 30; button 0 0,0..72,30 cx 72; button 1 72,0..169,30 cx 97; button 2 169,0..229,30 cx 60; button 3 229,0..322,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..72,25 cx 72; button 1 72,0..169,25 cx 97; button 2 169,0..229,25 cx 60; button 3 229,0..280,25 cx 0
+    after it: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..72,25 cx 72; button 1 72,0..169,25 cx 97; button 2 169,0..229,25 cx 60; button 3 229,0..280,25 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..72,25 cx 72; button 1 72,0..169,25 cx 97; button 2 169,0..229,25 cx 60; button 3 229,0..280,25 cx 0
+  TBSTYLE_LIST, labels, TB_SETBUTTONINFO button 0 TBIF_SIZE 50
+    after the buttons: TB_GETBUTTONSIZE 93 x 30; button 0 0,0..72,30 cx 72; button 1 72,0..169,30 cx 97; button 2 169,0..229,30 cx 60; button 3 229,0..322,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..72,25 cx 72; button 1 72,0..169,25 cx 97; button 2 169,0..229,25 cx 60; button 3 229,0..280,25 cx 0
+    after it: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..50,25 cx 50; button 1 50,0..147,25 cx 97; button 2 147,0..207,25 cx 60; button 3 207,0..258,25 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..50,25 cx 50; button 1 50,0..147,25 cx 97; button 2 147,0..207,25 cx 60; button 3 207,0..258,25 cx 0
+  TBSTYLE_LIST, labels, TB_SETBUTTONINFO button 0 TBIF_SIZE 50 then 0
+    after the buttons: TB_GETBUTTONSIZE 93 x 30; button 0 0,0..72,30 cx 72; button 1 72,0..169,30 cx 97; button 2 169,0..229,30 cx 60; button 3 229,0..322,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..72,25 cx 72; button 1 72,0..169,25 cx 97; button 2 169,0..229,25 cx 60; button 3 229,0..280,25 cx 0
+    after it: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..64,25 cx 64; button 1 64,0..161,25 cx 97; button 2 161,0..221,25 cx 60; button 3 221,0..272,25 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..64,25 cx 64; button 1 64,0..161,25 cx 97; button 2 161,0..221,25 cx 60; button 3 221,0..272,25 cx 0
+  TBSTYLE_LIST, labels, TB_SETBUTTONINFO button 3 TBIF_SIZE 50
+    after the buttons: TB_GETBUTTONSIZE 93 x 30; button 0 0,0..72,30 cx 72; button 1 72,0..169,30 cx 97; button 2 169,0..229,30 cx 60; button 3 229,0..322,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..72,25 cx 72; button 1 72,0..169,25 cx 97; button 2 169,0..229,25 cx 60; button 3 229,0..280,25 cx 0
+    after it: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..72,25 cx 72; button 1 72,0..169,25 cx 97; button 2 169,0..229,25 cx 60; button 3 229,0..279,25 cx 50
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..72,25 cx 72; button 1 72,0..169,25 cx 97; button 2 169,0..229,25 cx 60; button 3 229,0..279,25 cx 50
+  TBSTYLE_LIST, labels, TB_ADDBUTTONS New BTNS_AUTOSIZE
+    after the buttons: TB_GETBUTTONSIZE 93 x 30; button 0 0,0..72,30 cx 72; button 1 72,0..169,30 cx 97; button 2 169,0..229,30 cx 60; button 3 229,0..322,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..72,25 cx 72; button 1 72,0..169,25 cx 97; button 2 169,0..229,25 cx 60; button 3 229,0..280,25 cx 0
+    after it: TB_GETBUTTONSIZE 85 x 25; button 0 0,0..64,25 cx 64; button 1 64,0..153,25 cx 89; button 2 153,0..205,25 cx 52; button 3 205,0..290,25 cx 0; button 4 290,0..355,25 cx 65
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 85 x 25; button 0 0,0..64,25 cx 64; button 1 64,0..153,25 cx 89; button 2 153,0..205,25 cx 52; button 3 205,0..290,25 cx 0; button 4 290,0..355,25 cx 65
+  TBSTYLE_LIST, labels, TB_INSERTBUTTON 0 New
+    after the buttons: TB_GETBUTTONSIZE 93 x 30; button 0 0,0..72,30 cx 72; button 1 72,0..169,30 cx 97; button 2 169,0..229,30 cx 60; button 3 229,0..322,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..72,25 cx 72; button 1 72,0..169,25 cx 97; button 2 169,0..229,25 cx 60; button 3 229,0..280,25 cx 0
+    after it: TB_GETBUTTONSIZE 85 x 25; button 0 0,0..85,25 cx 0; button 1 85,0..149,25 cx 64; button 2 149,0..238,25 cx 89; button 3 238,0..290,25 cx 52; button 4 290,0..375,25 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 85 x 25; button 0 0,0..85,25 cx 0; button 1 85,0..149,25 cx 64; button 2 149,0..238,25 cx 89; button 3 238,0..290,25 cx 52; button 4 290,0..375,25 cx 0
+  TBSTYLE_LIST, labels, TB_DELETEBUTTON 3
+    after the buttons: TB_GETBUTTONSIZE 93 x 30; button 0 0,0..72,30 cx 72; button 1 72,0..169,30 cx 97; button 2 169,0..229,30 cx 60; button 3 229,0..322,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..72,25 cx 72; button 1 72,0..169,25 cx 97; button 2 169,0..229,25 cx 60; button 3 229,0..280,25 cx 0
+    after it: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..72,25 cx 72; button 1 72,0..169,25 cx 97; button 2 169,0..229,25 cx 60
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..72,25 cx 72; button 1 72,0..169,25 cx 97; button 2 169,0..229,25 cx 60
+  TBSTYLE_LIST, labels, TB_SETMAXTEXTROWS 0
+    after the buttons: TB_GETBUTTONSIZE 93 x 30; button 0 0,0..72,30 cx 72; button 1 72,0..169,30 cx 97; button 2 169,0..229,30 cx 60; button 3 229,0..322,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..72,25 cx 72; button 1 72,0..169,25 cx 97; button 2 169,0..229,25 cx 60; button 3 229,0..280,25 cx 0
+    after it: TB_GETBUTTONSIZE 43 x 22; button 0 0,0..24,22 cx 24; button 1 24,0..48,22 cx 24; button 2 48,0..72,22 cx 24; button 3 72,0..115,22 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 43 x 22; button 0 0,0..24,22 cx 24; button 1 24,0..48,22 cx 24; button 2 48,0..72,22 cx 24; button 3 72,0..115,22 cx 0
+  TBSTYLE_LIST, labels, TB_SETMAXTEXTROWS 0 then 1
+    after the buttons: TB_GETBUTTONSIZE 93 x 30; button 0 0,0..72,30 cx 72; button 1 72,0..169,30 cx 97; button 2 169,0..229,30 cx 60; button 3 229,0..322,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..72,25 cx 72; button 1 72,0..169,25 cx 97; button 2 169,0..229,25 cx 60; button 3 229,0..280,25 cx 0
+    after it: TB_GETBUTTONSIZE 85 x 25; button 0 0,0..64,25 cx 64; button 1 64,0..153,25 cx 89; button 2 153,0..205,25 cx 52; button 3 205,0..290,25 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 85 x 25; button 0 0,0..64,25 cx 64; button 1 64,0..153,25 cx 89; button 2 153,0..205,25 cx 52; button 3 205,0..290,25 cx 0
+  TBSTYLE_LIST, labels, TB_SETBUTTONWIDTH 10..20
+    after the buttons: TB_GETBUTTONSIZE 93 x 30; button 0 0,0..72,30 cx 72; button 1 72,0..169,30 cx 97; button 2 169,0..229,30 cx 60; button 3 229,0..322,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..72,25 cx 72; button 1 72,0..169,25 cx 97; button 2 169,0..229,25 cx 60; button 3 229,0..280,25 cx 0
+    after it: TB_GETBUTTONSIZE 20 x 25; button 0 0,0..64,25 cx 64; button 1 64,0..153,25 cx 89; button 2 153,0..205,25 cx 52; button 3 205,0..225,25 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 20 x 25; button 0 0,0..64,25 cx 64; button 1 64,0..153,25 cx 89; button 2 153,0..205,25 cx 52; button 3 205,0..225,25 cx 0
+  TBSTYLE_LIST, labels, TB_SETEXTENDEDSTYLE TBSTYLE_EX_MIXEDBUTTONS
+    after the buttons: TB_GETBUTTONSIZE 93 x 30; button 0 0,0..72,30 cx 72; button 1 72,0..169,30 cx 97; button 2 169,0..229,30 cx 60; button 3 229,0..322,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..72,25 cx 72; button 1 72,0..169,25 cx 97; button 2 169,0..229,25 cx 60; button 3 229,0..280,25 cx 0
+    after it: TB_GETBUTTONSIZE 85 x 22; button 0 0,0..24,22 cx 24; button 1 24,0..48,22 cx 24; button 2 48,0..72,22 cx 24; button 3 72,0..96,22 cx 24
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 85 x 22; button 0 0,0..24,22 cx 24; button 1 24,0..48,22 cx 24; button 2 48,0..72,22 cx 24; button 3 72,0..96,22 cx 24
+  TBSTYLE_LIST, labels, TB_SETEXTENDEDSTYLE TBSTYLE_EX_DRAWDDARROWS
+    after the buttons: TB_GETBUTTONSIZE 93 x 30; button 0 0,0..72,30 cx 72; button 1 72,0..169,30 cx 97; button 2 169,0..229,30 cx 60; button 3 229,0..322,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..72,25 cx 72; button 1 72,0..169,25 cx 97; button 2 169,0..229,25 cx 60; button 3 229,0..280,25 cx 0
+    after it: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..72,25 cx 72; button 1 72,0..169,25 cx 97; button 2 169,0..229,25 cx 60; button 3 229,0..280,25 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..72,25 cx 72; button 1 72,0..169,25 cx 97; button 2 169,0..229,25 cx 60; button 3 229,0..280,25 cx 0
+  TBSTYLE_LIST, labels, TB_SETSTYLE TBSTYLE_LIST changed
+    after the buttons: TB_GETBUTTONSIZE 93 x 30; button 0 0,0..72,30 cx 72; button 1 72,0..169,30 cx 97; button 2 169,0..229,30 cx 60; button 3 229,0..322,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..72,25 cx 72; button 1 72,0..169,25 cx 97; button 2 169,0..229,25 cx 60; button 3 229,0..280,25 cx 0
+    after it: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..72,25 cx 72; button 1 72,0..169,25 cx 97; button 2 169,0..229,25 cx 60; button 3 229,0..280,25 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..72,25 cx 72; button 1 72,0..169,25 cx 97; button 2 169,0..229,25 cx 60; button 3 229,0..280,25 cx 0
+  TBSTYLE_LIST, labels, TB_ADDSTRING
+    after the buttons: TB_GETBUTTONSIZE 93 x 30; button 0 0,0..72,30 cx 72; button 1 72,0..169,30 cx 97; button 2 169,0..229,30 cx 60; button 3 229,0..322,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..72,25 cx 72; button 1 72,0..169,25 cx 97; button 2 169,0..229,25 cx 60; button 3 229,0..280,25 cx 0
+    after it: TB_GETBUTTONSIZE 85 x 25; button 0 0,0..64,25 cx 64; button 1 64,0..153,25 cx 89; button 2 153,0..205,25 cx 52; button 3 205,0..290,25 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 85 x 25; button 0 0,0..64,25 cx 64; button 1 64,0..153,25 cx 89; button 2 153,0..205,25 cx 52; button 3 205,0..290,25 cx 0
+  TBSTYLE_LIST, labels, TB_HIDEBUTTON 2 on and off
+    after the buttons: TB_GETBUTTONSIZE 93 x 30; button 0 0,0..72,30 cx 72; button 1 72,0..169,30 cx 97; button 2 169,0..229,30 cx 60; button 3 229,0..322,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..72,25 cx 72; button 1 72,0..169,25 cx 97; button 2 169,0..229,25 cx 60; button 3 229,0..280,25 cx 0
+    after it: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..72,25 cx 72; button 1 72,0..169,25 cx 97; button 2 169,0..229,25 cx 60; button 3 229,0..280,25 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..72,25 cx 72; button 1 72,0..169,25 cx 97; button 2 169,0..229,25 cx 60; button 3 229,0..280,25 cx 0
+  TBSTYLE_LIST, labels, TB_SETSTATE 1 TBSTATE_ENABLED TBSTATE_CHECKED
+    after the buttons: TB_GETBUTTONSIZE 93 x 30; button 0 0,0..72,30 cx 72; button 1 72,0..169,30 cx 97; button 2 169,0..229,30 cx 60; button 3 229,0..322,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..72,25 cx 72; button 1 72,0..169,25 cx 97; button 2 169,0..229,25 cx 60; button 3 229,0..280,25 cx 0
+    after it: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..72,25 cx 72; button 1 72,0..169,25 cx 97; button 2 169,0..229,25 cx 60; button 3 229,0..280,25 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..72,25 cx 72; button 1 72,0..169,25 cx 97; button 2 169,0..229,25 cx 60; button 3 229,0..280,25 cx 0
+  TBSTYLE_LIST, labels, SetWindowPos 500 x 70
+    after the buttons: TB_GETBUTTONSIZE 93 x 30; button 0 0,0..72,30 cx 72; button 1 72,0..169,30 cx 97; button 2 169,0..229,30 cx 60; button 3 229,0..322,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..72,25 cx 72; button 1 72,0..169,25 cx 97; button 2 169,0..229,25 cx 60; button 3 229,0..280,25 cx 0
+    after it: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..72,25 cx 72; button 1 72,0..169,25 cx 97; button 2 169,0..229,25 cx 60; button 3 229,0..280,25 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..72,25 cx 72; button 1 72,0..169,25 cx 97; button 2 169,0..229,25 cx 60; button 3 229,0..280,25 cx 0
+  TBSTYLE_LIST, labels, TB_CHANGEBITMAP 1 2
+    after the buttons: TB_GETBUTTONSIZE 93 x 30; button 0 0,0..72,30 cx 72; button 1 72,0..169,30 cx 97; button 2 169,0..229,30 cx 60; button 3 229,0..322,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..72,25 cx 72; button 1 72,0..169,25 cx 97; button 2 169,0..229,25 cx 60; button 3 229,0..280,25 cx 0
+    after it: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..72,25 cx 72; button 1 72,0..169,25 cx 97; button 2 169,0..229,25 cx 60; button 3 229,0..280,25 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..72,25 cx 72; button 1 72,0..169,25 cx 97; button 2 169,0..229,25 cx 60; button 3 229,0..280,25 cx 0
+  TBSTYLE_LIST, labels, TB_SETINDENT 5
+    after the buttons: TB_GETBUTTONSIZE 93 x 30; button 0 0,0..72,30 cx 72; button 1 72,0..169,30 cx 97; button 2 169,0..229,30 cx 60; button 3 229,0..322,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..72,25 cx 72; button 1 72,0..169,25 cx 97; button 2 169,0..229,25 cx 60; button 3 229,0..280,25 cx 0
+    after it: TB_GETBUTTONSIZE 51 x 25; button 0 5,0..77,25 cx 72; button 1 77,0..174,25 cx 97; button 2 174,0..234,25 cx 60; button 3 234,0..285,25 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 51 x 25; button 0 5,0..77,25 cx 72; button 1 77,0..174,25 cx 97; button 2 174,0..234,25 cx 60; button 3 234,0..285,25 cx 0
+  TBSTYLE_LIST, labels, TB_SETIMAGELIST 24 x 24
+    after the buttons: TB_GETBUTTONSIZE 93 x 30; button 0 0,0..72,30 cx 72; button 1 72,0..169,30 cx 97; button 2 169,0..229,30 cx 60; button 3 229,0..322,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..72,25 cx 72; button 1 72,0..169,25 cx 97; button 2 169,0..229,25 cx 60; button 3 229,0..280,25 cx 0
+    after it: TB_GETBUTTONSIZE 51 x 30; button 0 0,0..72,30 cx 72; button 1 72,0..169,30 cx 97; button 2 169,0..229,30 cx 60; button 3 229,0..280,30 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 51 x 30; button 0 0,0..72,30 cx 72; button 1 72,0..169,30 cx 97; button 2 169,0..229,30 cx 60; button 3 229,0..280,30 cx 0
+  TBSTYLE_LIST, labels, TB_SETIMAGELIST 0
+    after the buttons: TB_GETBUTTONSIZE 93 x 30; button 0 0,0..72,30 cx 72; button 1 72,0..169,30 cx 97; button 2 169,0..229,30 cx 60; button 3 229,0..322,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..72,25 cx 72; button 1 72,0..169,25 cx 97; button 2 169,0..229,25 cx 60; button 3 229,0..280,25 cx 0
+    after it: TB_GETBUTTONSIZE 28 x 25; button 0 0,0..72,25 cx 72; button 1 72,0..169,25 cx 97; button 2 169,0..229,25 cx 60; button 3 229,0..257,25 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 28 x 25; button 0 0,0..72,25 cx 72; button 1 72,0..169,25 cx 97; button 2 169,0..229,25 cx 60; button 3 229,0..257,25 cx 0
+  TBSTYLE_LIST, labels, TB_SETDRAWTEXTFLAGS DT_RIGHT
+    after the buttons: TB_GETBUTTONSIZE 93 x 30; button 0 0,0..72,30 cx 72; button 1 72,0..169,30 cx 97; button 2 169,0..229,30 cx 60; button 3 229,0..322,30 cx 0
+    after TB_SETIMAGELIST 16 x 16: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..72,25 cx 72; button 1 72,0..169,25 cx 97; button 2 169,0..229,25 cx 60; button 3 229,0..280,25 cx 0
+    after it: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..72,25 cx 72; button 1 72,0..169,25 cx 97; button 2 169,0..229,25 cx 60; button 3 229,0..280,25 cx 0
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..72,25 cx 72; button 1 72,0..169,25 cx 97; button 2 169,0..229,25 cx 60; button 3 229,0..280,25 cx 0
+1086 fonts
+  not TBSTYLE_LIST, its own font, then WM_SETFONT DejaVu Sans 16, then TB_AUTOSIZE
+    after the buttons: TB_GETBUTTONSIZE 46 x 38; button 0 0,0..33,38 cx 33; button 1 33,0..83,38 cx 50; button 2 83,0..109,38 cx 26; button 3 109,0..155,38 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 46 x 38; button 0 0,0..33,38 cx 33; button 1 33,0..83,38 cx 50; button 2 83,0..109,38 cx 26; button 3 109,0..155,38 cx 0
+    after it: TB_GETBUTTONSIZE 46 x 38; button 0 0,0..33,38 cx 33; button 1 33,0..83,38 cx 50; button 2 83,0..109,38 cx 26; button 3 109,0..155,38 cx 0
+  not TBSTYLE_LIST, its own font, then WM_SETFONT DejaVu Sans 16, then TB_ADDBUTTONS New BTNS_AUTOSIZE
+    after the buttons: TB_GETBUTTONSIZE 46 x 38; button 0 0,0..33,38 cx 33; button 1 33,0..83,38 cx 50; button 2 83,0..109,38 cx 26; button 3 109,0..155,38 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 46 x 38; button 0 0,0..33,38 cx 33; button 1 33,0..83,38 cx 50; button 2 83,0..109,38 cx 26; button 3 109,0..155,38 cx 0
+    after it: TB_GETBUTTONSIZE 46 x 42; button 0 0,0..33,42 cx 33; button 1 33,0..83,42 cx 50; button 2 83,0..109,42 cx 26; button 3 109,0..155,42 cx 0; button 4 155,0..200,42 cx 45
+  not TBSTYLE_LIST, its own font, then WM_SETFONT DejaVu Sans 16, then TB_INSERTBUTTON 0 New
+    after the buttons: TB_GETBUTTONSIZE 46 x 38; button 0 0,0..33,38 cx 33; button 1 33,0..83,38 cx 50; button 2 83,0..109,38 cx 26; button 3 109,0..155,38 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 46 x 38; button 0 0,0..33,38 cx 33; button 1 33,0..83,38 cx 50; button 2 83,0..109,38 cx 26; button 3 109,0..155,38 cx 0
+    after it: TB_GETBUTTONSIZE 46 x 38; button 0 0,0..46,38 cx 0; button 1 46,0..79,38 cx 33; button 2 79,0..129,38 cx 50; button 3 129,0..155,38 cx 26; button 4 155,0..201,38 cx 0
+  not TBSTYLE_LIST, its own font, then WM_SETFONT DejaVu Sans 16, then TB_SETBUTTONINFO button 0 TBIF_TEXT Longer label
+    after the buttons: TB_GETBUTTONSIZE 46 x 38; button 0 0,0..33,38 cx 33; button 1 33,0..83,38 cx 50; button 2 83,0..109,38 cx 26; button 3 109,0..155,38 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 46 x 38; button 0 0,0..33,38 cx 33; button 1 33,0..83,38 cx 50; button 2 83,0..109,38 cx 26; button 3 109,0..155,38 cx 0
+    after it: TB_GETBUTTONSIZE 46 x 38; button 0 0,0..105,38 cx 105; button 1 105,0..155,38 cx 50; button 2 155,0..181,38 cx 26; button 3 181,0..227,38 cx 0
+  not TBSTYLE_LIST, its own font, then WM_SETFONT DejaVu Sans 16, then TB_SETBITMAPSIZE 20 x 20
+    after the buttons: TB_GETBUTTONSIZE 46 x 38; button 0 0,0..33,38 cx 33; button 1 33,0..83,38 cx 50; button 2 83,0..109,38 cx 26; button 3 109,0..155,38 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 46 x 38; button 0 0,0..33,38 cx 33; button 1 33,0..83,38 cx 50; button 2 83,0..109,38 cx 26; button 3 109,0..155,38 cx 0
+    after it: TB_GETBUTTONSIZE 27 x 42; button 0 0,0..33,42 cx 33; button 1 33,0..83,42 cx 50; button 2 83,0..109,42 cx 26; button 3 109,0..136,42 cx 0
+  not TBSTYLE_LIST, its own font, then WM_SETFONT DejaVu Sans 16, then TB_SETBUTTONSIZE 60 x 40
+    after the buttons: TB_GETBUTTONSIZE 46 x 38; button 0 0,0..33,38 cx 33; button 1 33,0..83,38 cx 50; button 2 83,0..109,38 cx 26; button 3 109,0..155,38 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 46 x 38; button 0 0,0..33,38 cx 33; button 1 33,0..83,38 cx 50; button 2 83,0..109,38 cx 26; button 3 109,0..155,38 cx 0
+    after it: TB_GETBUTTONSIZE 60 x 40; button 0 0,0..33,40 cx 33; button 1 33,0..83,40 cx 50; button 2 83,0..109,40 cx 26; button 3 109,0..169,40 cx 0
+  not TBSTYLE_LIST, its own font, then WM_SETFONT DejaVu Sans 16, then TB_ADDSTRING
+    after the buttons: TB_GETBUTTONSIZE 46 x 38; button 0 0,0..33,38 cx 33; button 1 33,0..83,38 cx 50; button 2 83,0..109,38 cx 26; button 3 109,0..155,38 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 46 x 38; button 0 0,0..33,38 cx 33; button 1 33,0..83,38 cx 50; button 2 83,0..109,38 cx 26; button 3 109,0..155,38 cx 0
+    after it: TB_GETBUTTONSIZE 46 x 38; button 0 0,0..33,38 cx 33; button 1 33,0..83,38 cx 50; button 2 83,0..109,38 cx 26; button 3 109,0..155,38 cx 0
+  not TBSTYLE_LIST, its own font, then WM_SETFONT DejaVu Sans 16, then TB_SETMAXTEXTROWS 0 then 1
+    after the buttons: TB_GETBUTTONSIZE 46 x 38; button 0 0,0..33,38 cx 33; button 1 33,0..83,38 cx 50; button 2 83,0..109,38 cx 26; button 3 109,0..155,38 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 46 x 38; button 0 0,0..33,38 cx 33; button 1 33,0..83,38 cx 50; button 2 83,0..109,38 cx 26; button 3 109,0..155,38 cx 0
+    after it: TB_GETBUTTONSIZE 46 x 38; button 0 0,0..33,38 cx 33; button 1 33,0..83,38 cx 50; button 2 83,0..109,38 cx 26; button 3 109,0..155,38 cx 0
+  not TBSTYLE_LIST, its own font, then WM_SETFONT DejaVu Sans 16, then TB_SETBUTTONWIDTH 10..20
+    after the buttons: TB_GETBUTTONSIZE 46 x 38; button 0 0,0..33,38 cx 33; button 1 33,0..83,38 cx 50; button 2 83,0..109,38 cx 26; button 3 109,0..155,38 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 46 x 38; button 0 0,0..33,38 cx 33; button 1 33,0..83,38 cx 50; button 2 83,0..109,38 cx 26; button 3 109,0..155,38 cx 0
+    after it: TB_GETBUTTONSIZE 20 x 42; button 0 0,0..33,42 cx 33; button 1 33,0..83,42 cx 50; button 2 83,0..109,42 cx 26; button 3 109,0..129,42 cx 0
+  not TBSTYLE_LIST, its own font, then WM_SETFONT DejaVu Sans 16, then TB_SETEXTENDEDSTYLE TBSTYLE_EX_MIXEDBUTTONS
+    after the buttons: TB_GETBUTTONSIZE 46 x 38; button 0 0,0..33,38 cx 33; button 1 33,0..83,38 cx 50; button 2 83,0..109,38 cx 26; button 3 109,0..155,38 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 46 x 38; button 0 0,0..33,38 cx 33; button 1 33,0..83,38 cx 50; button 2 83,0..109,38 cx 26; button 3 109,0..155,38 cx 0
+    after it: TB_GETBUTTONSIZE 46 x 38; button 0 0,0..33,38 cx 33; button 1 33,0..83,38 cx 50; button 2 83,0..109,38 cx 26; button 3 109,0..155,38 cx 0
+  not TBSTYLE_LIST, its own font, then WM_SETFONT DejaVu Sans 24, then TB_AUTOSIZE
+    after the buttons: TB_GETBUTTONSIZE 46 x 38; button 0 0,0..33,38 cx 33; button 1 33,0..83,38 cx 50; button 2 83,0..109,38 cx 26; button 3 109,0..155,38 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 46 x 38; button 0 0,0..33,38 cx 33; button 1 33,0..83,38 cx 50; button 2 83,0..109,38 cx 26; button 3 109,0..155,38 cx 0
+    after it: TB_GETBUTTONSIZE 46 x 38; button 0 0,0..33,38 cx 33; button 1 33,0..83,38 cx 50; button 2 83,0..109,38 cx 26; button 3 109,0..155,38 cx 0
+  not TBSTYLE_LIST, its own font, then WM_SETFONT DejaVu Sans 24, then TB_ADDBUTTONS New BTNS_AUTOSIZE
+    after the buttons: TB_GETBUTTONSIZE 46 x 38; button 0 0,0..33,38 cx 33; button 1 33,0..83,38 cx 50; button 2 83,0..109,38 cx 26; button 3 109,0..155,38 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 46 x 38; button 0 0,0..33,38 cx 33; button 1 33,0..83,38 cx 50; button 2 83,0..109,38 cx 26; button 3 109,0..155,38 cx 0
+    after it: TB_GETBUTTONSIZE 59 x 51; button 0 0,0..33,51 cx 33; button 1 33,0..83,51 cx 50; button 2 83,0..109,51 cx 26; button 3 109,0..168,51 cx 0; button 4 168,0..231,51 cx 63
+  not TBSTYLE_LIST, its own font, then WM_SETFONT DejaVu Sans 24, then TB_INSERTBUTTON 0 New
+    after the buttons: TB_GETBUTTONSIZE 46 x 38; button 0 0,0..33,38 cx 33; button 1 33,0..83,38 cx 50; button 2 83,0..109,38 cx 26; button 3 109,0..155,38 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 46 x 38; button 0 0,0..33,38 cx 33; button 1 33,0..83,38 cx 50; button 2 83,0..109,38 cx 26; button 3 109,0..155,38 cx 0
+    after it: TB_GETBUTTONSIZE 59 x 38; button 0 0,0..59,38 cx 0; button 1 59,0..92,38 cx 33; button 2 92,0..142,38 cx 50; button 3 142,0..168,38 cx 26; button 4 168,0..227,38 cx 0
+  not TBSTYLE_LIST, its own font, then WM_SETFONT DejaVu Sans 24, then TB_SETBUTTONINFO button 0 TBIF_TEXT Longer label
+    after the buttons: TB_GETBUTTONSIZE 46 x 38; button 0 0,0..33,38 cx 33; button 1 33,0..83,38 cx 50; button 2 83,0..109,38 cx 26; button 3 109,0..155,38 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 46 x 38; button 0 0,0..33,38 cx 33; button 1 33,0..83,38 cx 50; button 2 83,0..109,38 cx 26; button 3 109,0..155,38 cx 0
+    after it: TB_GETBUTTONSIZE 46 x 38; button 0 0,0..155,38 cx 155; button 1 155,0..205,38 cx 50; button 2 205,0..231,38 cx 26; button 3 231,0..277,38 cx 0
+  not TBSTYLE_LIST, its own font, then WM_SETFONT DejaVu Sans 24, then TB_SETBITMAPSIZE 20 x 20
+    after the buttons: TB_GETBUTTONSIZE 46 x 38; button 0 0,0..33,38 cx 33; button 1 33,0..83,38 cx 50; button 2 83,0..109,38 cx 26; button 3 109,0..155,38 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 46 x 38; button 0 0,0..33,38 cx 33; button 1 33,0..83,38 cx 50; button 2 83,0..109,38 cx 26; button 3 109,0..155,38 cx 0
+    after it: TB_GETBUTTONSIZE 27 x 42; button 0 0,0..33,42 cx 33; button 1 33,0..83,42 cx 50; button 2 83,0..109,42 cx 26; button 3 109,0..136,42 cx 0
+  not TBSTYLE_LIST, its own font, then WM_SETFONT DejaVu Sans 24, then TB_SETBUTTONSIZE 60 x 40
+    after the buttons: TB_GETBUTTONSIZE 46 x 38; button 0 0,0..33,38 cx 33; button 1 33,0..83,38 cx 50; button 2 83,0..109,38 cx 26; button 3 109,0..155,38 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 46 x 38; button 0 0,0..33,38 cx 33; button 1 33,0..83,38 cx 50; button 2 83,0..109,38 cx 26; button 3 109,0..155,38 cx 0
+    after it: TB_GETBUTTONSIZE 60 x 40; button 0 0,0..33,40 cx 33; button 1 33,0..83,40 cx 50; button 2 83,0..109,40 cx 26; button 3 109,0..169,40 cx 0
+  not TBSTYLE_LIST, its own font, then WM_SETFONT DejaVu Sans 24, then TB_ADDSTRING
+    after the buttons: TB_GETBUTTONSIZE 46 x 38; button 0 0,0..33,38 cx 33; button 1 33,0..83,38 cx 50; button 2 83,0..109,38 cx 26; button 3 109,0..155,38 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 46 x 38; button 0 0,0..33,38 cx 33; button 1 33,0..83,38 cx 50; button 2 83,0..109,38 cx 26; button 3 109,0..155,38 cx 0
+    after it: TB_GETBUTTONSIZE 46 x 38; button 0 0,0..33,38 cx 33; button 1 33,0..83,38 cx 50; button 2 83,0..109,38 cx 26; button 3 109,0..155,38 cx 0
+  not TBSTYLE_LIST, its own font, then WM_SETFONT DejaVu Sans 24, then TB_SETMAXTEXTROWS 0 then 1
+    after the buttons: TB_GETBUTTONSIZE 46 x 38; button 0 0,0..33,38 cx 33; button 1 33,0..83,38 cx 50; button 2 83,0..109,38 cx 26; button 3 109,0..155,38 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 46 x 38; button 0 0,0..33,38 cx 33; button 1 33,0..83,38 cx 50; button 2 83,0..109,38 cx 26; button 3 109,0..155,38 cx 0
+    after it: TB_GETBUTTONSIZE 46 x 38; button 0 0,0..33,38 cx 33; button 1 33,0..83,38 cx 50; button 2 83,0..109,38 cx 26; button 3 109,0..155,38 cx 0
+  not TBSTYLE_LIST, its own font, then WM_SETFONT DejaVu Sans 24, then TB_SETBUTTONWIDTH 10..20
+    after the buttons: TB_GETBUTTONSIZE 46 x 38; button 0 0,0..33,38 cx 33; button 1 33,0..83,38 cx 50; button 2 83,0..109,38 cx 26; button 3 109,0..155,38 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 46 x 38; button 0 0,0..33,38 cx 33; button 1 33,0..83,38 cx 50; button 2 83,0..109,38 cx 26; button 3 109,0..155,38 cx 0
+    after it: TB_GETBUTTONSIZE 20 x 51; button 0 0,0..33,51 cx 33; button 1 33,0..83,51 cx 50; button 2 83,0..109,51 cx 26; button 3 109,0..129,51 cx 0
+  not TBSTYLE_LIST, its own font, then WM_SETFONT DejaVu Sans 24, then TB_SETEXTENDEDSTYLE TBSTYLE_EX_MIXEDBUTTONS
+    after the buttons: TB_GETBUTTONSIZE 46 x 38; button 0 0,0..33,38 cx 33; button 1 33,0..83,38 cx 50; button 2 83,0..109,38 cx 26; button 3 109,0..155,38 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 46 x 38; button 0 0,0..33,38 cx 33; button 1 33,0..83,38 cx 50; button 2 83,0..109,38 cx 26; button 3 109,0..155,38 cx 0
+    after it: TB_GETBUTTONSIZE 46 x 38; button 0 0,0..33,38 cx 33; button 1 33,0..83,38 cx 50; button 2 83,0..109,38 cx 26; button 3 109,0..155,38 cx 0
+  not TBSTYLE_LIST, DejaVu Sans 16, then WM_SETFONT DejaVu Sans 24, then TB_AUTOSIZE
+    after the buttons: TB_GETBUTTONSIZE 65 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..210,42 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 65 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..210,42 cx 0
+    after it: TB_GETBUTTONSIZE 65 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..210,42 cx 0
+  not TBSTYLE_LIST, DejaVu Sans 16, then WM_SETFONT DejaVu Sans 24, then TB_ADDBUTTONS New BTNS_AUTOSIZE
+    after the buttons: TB_GETBUTTONSIZE 65 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..210,42 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 65 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..210,42 cx 0
+    after it: TB_GETBUTTONSIZE 65 x 51; button 0 0,0..44,51 cx 44; button 1 44,0..113,51 cx 69; button 2 113,0..145,51 cx 32; button 3 145,0..210,51 cx 0; button 4 210,0..273,51 cx 63
+  not TBSTYLE_LIST, DejaVu Sans 16, then WM_SETFONT DejaVu Sans 24, then TB_INSERTBUTTON 0 New
+    after the buttons: TB_GETBUTTONSIZE 65 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..210,42 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 65 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..210,42 cx 0
+    after it: TB_GETBUTTONSIZE 65 x 42; button 0 0,0..65,42 cx 0; button 1 65,0..109,42 cx 44; button 2 109,0..178,42 cx 69; button 3 178,0..210,42 cx 32; button 4 210,0..275,42 cx 0
+  not TBSTYLE_LIST, DejaVu Sans 16, then WM_SETFONT DejaVu Sans 24, then TB_SETBUTTONINFO button 0 TBIF_TEXT Longer label
+    after the buttons: TB_GETBUTTONSIZE 65 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..210,42 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 65 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..210,42 cx 0
+    after it: TB_GETBUTTONSIZE 65 x 42; button 0 0,0..155,42 cx 155; button 1 155,0..224,42 cx 69; button 2 224,0..256,42 cx 32; button 3 256,0..321,42 cx 0
+  not TBSTYLE_LIST, DejaVu Sans 16, then WM_SETFONT DejaVu Sans 24, then TB_SETBITMAPSIZE 20 x 20
+    after the buttons: TB_GETBUTTONSIZE 65 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..210,42 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 65 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..210,42 cx 0
+    after it: TB_GETBUTTONSIZE 27 x 46; button 0 0,0..44,46 cx 44; button 1 44,0..113,46 cx 69; button 2 113,0..145,46 cx 32; button 3 145,0..172,46 cx 0
+  not TBSTYLE_LIST, DejaVu Sans 16, then WM_SETFONT DejaVu Sans 24, then TB_SETBUTTONSIZE 60 x 40
+    after the buttons: TB_GETBUTTONSIZE 65 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..210,42 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 65 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..210,42 cx 0
+    after it: TB_GETBUTTONSIZE 60 x 40; button 0 0,0..44,40 cx 44; button 1 44,0..113,40 cx 69; button 2 113,0..145,40 cx 32; button 3 145,0..205,40 cx 0
+  not TBSTYLE_LIST, DejaVu Sans 16, then WM_SETFONT DejaVu Sans 24, then TB_ADDSTRING
+    after the buttons: TB_GETBUTTONSIZE 65 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..210,42 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 65 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..210,42 cx 0
+    after it: TB_GETBUTTONSIZE 65 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..210,42 cx 0
+  not TBSTYLE_LIST, DejaVu Sans 16, then WM_SETFONT DejaVu Sans 24, then TB_SETMAXTEXTROWS 0 then 1
+    after the buttons: TB_GETBUTTONSIZE 65 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..210,42 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 65 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..210,42 cx 0
+    after it: TB_GETBUTTONSIZE 65 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..210,42 cx 0
+  not TBSTYLE_LIST, DejaVu Sans 16, then WM_SETFONT DejaVu Sans 24, then TB_SETBUTTONWIDTH 10..20
+    after the buttons: TB_GETBUTTONSIZE 65 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..210,42 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 65 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..210,42 cx 0
+    after it: TB_GETBUTTONSIZE 20 x 51; button 0 0,0..44,51 cx 44; button 1 44,0..113,51 cx 69; button 2 113,0..145,51 cx 32; button 3 145,0..165,51 cx 0
+  not TBSTYLE_LIST, DejaVu Sans 16, then WM_SETFONT DejaVu Sans 24, then TB_SETEXTENDEDSTYLE TBSTYLE_EX_MIXEDBUTTONS
+    after the buttons: TB_GETBUTTONSIZE 65 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..210,42 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 65 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..210,42 cx 0
+    after it: TB_GETBUTTONSIZE 65 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..210,42 cx 0
+  not TBSTYLE_LIST, DejaVu Sans 24, then WM_SETFONT DejaVu Sans 16, then TB_AUTOSIZE
+    after the buttons: TB_GETBUTTONSIZE 93 x 51; button 0 0,0..61,51 cx 61; button 1 61,0..158,51 cx 97; button 2 158,0..200,51 cx 42; button 3 200,0..293,51 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 93 x 42; button 0 0,0..61,42 cx 61; button 1 61,0..158,42 cx 97; button 2 158,0..200,42 cx 42; button 3 200,0..293,42 cx 0
+    after it: TB_GETBUTTONSIZE 93 x 42; button 0 0,0..61,42 cx 61; button 1 61,0..158,42 cx 97; button 2 158,0..200,42 cx 42; button 3 200,0..293,42 cx 0
+  not TBSTYLE_LIST, DejaVu Sans 24, then WM_SETFONT DejaVu Sans 16, then TB_ADDBUTTONS New BTNS_AUTOSIZE
+    after the buttons: TB_GETBUTTONSIZE 93 x 51; button 0 0,0..61,51 cx 61; button 1 61,0..158,51 cx 97; button 2 158,0..200,51 cx 42; button 3 200,0..293,51 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 93 x 42; button 0 0,0..61,42 cx 61; button 1 61,0..158,42 cx 97; button 2 158,0..200,42 cx 42; button 3 200,0..293,42 cx 0
+    after it: TB_GETBUTTONSIZE 93 x 42; button 0 0,0..61,42 cx 61; button 1 61,0..158,42 cx 97; button 2 158,0..200,42 cx 42; button 3 200,0..293,42 cx 0; button 4 293,0..338,42 cx 45
+  not TBSTYLE_LIST, DejaVu Sans 24, then WM_SETFONT DejaVu Sans 16, then TB_INSERTBUTTON 0 New
+    after the buttons: TB_GETBUTTONSIZE 93 x 51; button 0 0,0..61,51 cx 61; button 1 61,0..158,51 cx 97; button 2 158,0..200,51 cx 42; button 3 200,0..293,51 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 93 x 42; button 0 0,0..61,42 cx 61; button 1 61,0..158,42 cx 97; button 2 158,0..200,42 cx 42; button 3 200,0..293,42 cx 0
+    after it: TB_GETBUTTONSIZE 93 x 42; button 0 0,0..93,42 cx 0; button 1 93,0..154,42 cx 61; button 2 154,0..251,42 cx 97; button 3 251,0..293,42 cx 42; button 4 293,0..386,42 cx 0
+  not TBSTYLE_LIST, DejaVu Sans 24, then WM_SETFONT DejaVu Sans 16, then TB_SETBUTTONINFO button 0 TBIF_TEXT Longer label
+    after the buttons: TB_GETBUTTONSIZE 93 x 51; button 0 0,0..61,51 cx 61; button 1 61,0..158,51 cx 97; button 2 158,0..200,51 cx 42; button 3 200,0..293,51 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 93 x 42; button 0 0,0..61,42 cx 61; button 1 61,0..158,42 cx 97; button 2 158,0..200,42 cx 42; button 3 200,0..293,42 cx 0
+    after it: TB_GETBUTTONSIZE 93 x 42; button 0 0,0..105,42 cx 105; button 1 105,0..202,42 cx 97; button 2 202,0..244,42 cx 42; button 3 244,0..337,42 cx 0
+  not TBSTYLE_LIST, DejaVu Sans 24, then WM_SETFONT DejaVu Sans 16, then TB_SETBITMAPSIZE 20 x 20
+    after the buttons: TB_GETBUTTONSIZE 93 x 51; button 0 0,0..61,51 cx 61; button 1 61,0..158,51 cx 97; button 2 158,0..200,51 cx 42; button 3 200,0..293,51 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 93 x 42; button 0 0,0..61,42 cx 61; button 1 61,0..158,42 cx 97; button 2 158,0..200,42 cx 42; button 3 200,0..293,42 cx 0
+    after it: TB_GETBUTTONSIZE 27 x 46; button 0 0,0..61,46 cx 61; button 1 61,0..158,46 cx 97; button 2 158,0..200,46 cx 42; button 3 200,0..227,46 cx 0
+  not TBSTYLE_LIST, DejaVu Sans 24, then WM_SETFONT DejaVu Sans 16, then TB_SETBUTTONSIZE 60 x 40
+    after the buttons: TB_GETBUTTONSIZE 93 x 51; button 0 0,0..61,51 cx 61; button 1 61,0..158,51 cx 97; button 2 158,0..200,51 cx 42; button 3 200,0..293,51 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 93 x 42; button 0 0,0..61,42 cx 61; button 1 61,0..158,42 cx 97; button 2 158,0..200,42 cx 42; button 3 200,0..293,42 cx 0
+    after it: TB_GETBUTTONSIZE 60 x 40; button 0 0,0..61,40 cx 61; button 1 61,0..158,40 cx 97; button 2 158,0..200,40 cx 42; button 3 200,0..260,40 cx 0
+  not TBSTYLE_LIST, DejaVu Sans 24, then WM_SETFONT DejaVu Sans 16, then TB_ADDSTRING
+    after the buttons: TB_GETBUTTONSIZE 93 x 51; button 0 0,0..61,51 cx 61; button 1 61,0..158,51 cx 97; button 2 158,0..200,51 cx 42; button 3 200,0..293,51 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 93 x 42; button 0 0,0..61,42 cx 61; button 1 61,0..158,42 cx 97; button 2 158,0..200,42 cx 42; button 3 200,0..293,42 cx 0
+    after it: TB_GETBUTTONSIZE 93 x 42; button 0 0,0..61,42 cx 61; button 1 61,0..158,42 cx 97; button 2 158,0..200,42 cx 42; button 3 200,0..293,42 cx 0
+  not TBSTYLE_LIST, DejaVu Sans 24, then WM_SETFONT DejaVu Sans 16, then TB_SETMAXTEXTROWS 0 then 1
+    after the buttons: TB_GETBUTTONSIZE 93 x 51; button 0 0,0..61,51 cx 61; button 1 61,0..158,51 cx 97; button 2 158,0..200,51 cx 42; button 3 200,0..293,51 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 93 x 42; button 0 0,0..61,42 cx 61; button 1 61,0..158,42 cx 97; button 2 158,0..200,42 cx 42; button 3 200,0..293,42 cx 0
+    after it: TB_GETBUTTONSIZE 93 x 42; button 0 0,0..61,42 cx 61; button 1 61,0..158,42 cx 97; button 2 158,0..200,42 cx 42; button 3 200,0..293,42 cx 0
+  not TBSTYLE_LIST, DejaVu Sans 24, then WM_SETFONT DejaVu Sans 16, then TB_SETBUTTONWIDTH 10..20
+    after the buttons: TB_GETBUTTONSIZE 93 x 51; button 0 0,0..61,51 cx 61; button 1 61,0..158,51 cx 97; button 2 158,0..200,51 cx 42; button 3 200,0..293,51 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 93 x 42; button 0 0,0..61,42 cx 61; button 1 61,0..158,42 cx 97; button 2 158,0..200,42 cx 42; button 3 200,0..293,42 cx 0
+    after it: TB_GETBUTTONSIZE 20 x 42; button 0 0,0..61,42 cx 61; button 1 61,0..158,42 cx 97; button 2 158,0..200,42 cx 42; button 3 200,0..220,42 cx 0
+  not TBSTYLE_LIST, DejaVu Sans 24, then WM_SETFONT DejaVu Sans 16, then TB_SETEXTENDEDSTYLE TBSTYLE_EX_MIXEDBUTTONS
+    after the buttons: TB_GETBUTTONSIZE 93 x 51; button 0 0,0..61,51 cx 61; button 1 61,0..158,51 cx 97; button 2 158,0..200,51 cx 42; button 3 200,0..293,51 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 93 x 42; button 0 0,0..61,42 cx 61; button 1 61,0..158,42 cx 97; button 2 158,0..200,42 cx 42; button 3 200,0..293,42 cx 0
+    after it: TB_GETBUTTONSIZE 93 x 42; button 0 0,0..61,42 cx 61; button 1 61,0..158,42 cx 97; button 2 158,0..200,42 cx 42; button 3 200,0..293,42 cx 0
+  TBSTYLE_LIST, its own font, then WM_SETFONT DejaVu Sans 16, then TB_AUTOSIZE
+    after the buttons: TB_GETBUTTONSIZE 66 x 22; button 0 0,0..53,22 cx 53; button 1 53,0..123,22 cx 70; button 2 123,0..169,22 cx 46; button 3 169,0..235,22 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 66 x 22; button 0 0,0..53,22 cx 53; button 1 53,0..123,22 cx 70; button 2 123,0..169,22 cx 46; button 3 169,0..235,22 cx 0
+    after it: TB_GETBUTTONSIZE 66 x 22; button 0 0,0..53,22 cx 53; button 1 53,0..123,22 cx 70; button 2 123,0..169,22 cx 46; button 3 169,0..235,22 cx 0
+  TBSTYLE_LIST, its own font, then WM_SETFONT DejaVu Sans 16, then TB_ADDBUTTONS New BTNS_AUTOSIZE
+    after the buttons: TB_GETBUTTONSIZE 66 x 22; button 0 0,0..53,22 cx 53; button 1 53,0..123,22 cx 70; button 2 123,0..169,22 cx 46; button 3 169,0..235,22 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 66 x 22; button 0 0,0..53,22 cx 53; button 1 53,0..123,22 cx 70; button 2 123,0..169,22 cx 46; button 3 169,0..235,22 cx 0
+    after it: TB_GETBUTTONSIZE 66 x 25; button 0 0,0..53,25 cx 53; button 1 53,0..123,25 cx 70; button 2 123,0..169,25 cx 46; button 3 169,0..235,25 cx 0; button 4 235,0..300,25 cx 65
+  TBSTYLE_LIST, its own font, then WM_SETFONT DejaVu Sans 16, then TB_INSERTBUTTON 0 New
+    after the buttons: TB_GETBUTTONSIZE 66 x 22; button 0 0,0..53,22 cx 53; button 1 53,0..123,22 cx 70; button 2 123,0..169,22 cx 46; button 3 169,0..235,22 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 66 x 22; button 0 0,0..53,22 cx 53; button 1 53,0..123,22 cx 70; button 2 123,0..169,22 cx 46; button 3 169,0..235,22 cx 0
+    after it: TB_GETBUTTONSIZE 66 x 22; button 0 0,0..66,22 cx 0; button 1 66,0..119,22 cx 53; button 2 119,0..189,22 cx 70; button 3 189,0..235,22 cx 46; button 4 235,0..301,22 cx 0
+  TBSTYLE_LIST, its own font, then WM_SETFONT DejaVu Sans 16, then TB_SETBUTTONINFO button 0 TBIF_TEXT Longer label
+    after the buttons: TB_GETBUTTONSIZE 66 x 22; button 0 0,0..53,22 cx 53; button 1 53,0..123,22 cx 70; button 2 123,0..169,22 cx 46; button 3 169,0..235,22 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 66 x 22; button 0 0,0..53,22 cx 53; button 1 53,0..123,22 cx 70; button 2 123,0..169,22 cx 46; button 3 169,0..235,22 cx 0
+    after it: TB_GETBUTTONSIZE 66 x 22; button 0 0,0..125,22 cx 125; button 1 125,0..195,22 cx 70; button 2 195,0..241,22 cx 46; button 3 241,0..307,22 cx 0
+  TBSTYLE_LIST, its own font, then WM_SETFONT DejaVu Sans 16, then TB_SETBITMAPSIZE 20 x 20
+    after the buttons: TB_GETBUTTONSIZE 66 x 22; button 0 0,0..53,22 cx 53; button 1 53,0..123,22 cx 70; button 2 123,0..169,22 cx 46; button 3 169,0..235,22 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 66 x 22; button 0 0,0..53,22 cx 53; button 1 53,0..123,22 cx 70; button 2 123,0..169,22 cx 46; button 3 169,0..235,22 cx 0
+    after it: TB_GETBUTTONSIZE 47 x 26; button 0 0,0..53,26 cx 53; button 1 53,0..123,26 cx 70; button 2 123,0..169,26 cx 46; button 3 169,0..216,26 cx 0
+  TBSTYLE_LIST, its own font, then WM_SETFONT DejaVu Sans 16, then TB_SETBUTTONSIZE 60 x 40
+    after the buttons: TB_GETBUTTONSIZE 66 x 22; button 0 0,0..53,22 cx 53; button 1 53,0..123,22 cx 70; button 2 123,0..169,22 cx 46; button 3 169,0..235,22 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 66 x 22; button 0 0,0..53,22 cx 53; button 1 53,0..123,22 cx 70; button 2 123,0..169,22 cx 46; button 3 169,0..235,22 cx 0
+    after it: TB_GETBUTTONSIZE 60 x 40; button 0 0,0..53,40 cx 53; button 1 53,0..123,40 cx 70; button 2 123,0..169,40 cx 46; button 3 169,0..229,40 cx 0
+  TBSTYLE_LIST, its own font, then WM_SETFONT DejaVu Sans 16, then TB_ADDSTRING
+    after the buttons: TB_GETBUTTONSIZE 66 x 22; button 0 0,0..53,22 cx 53; button 1 53,0..123,22 cx 70; button 2 123,0..169,22 cx 46; button 3 169,0..235,22 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 66 x 22; button 0 0,0..53,22 cx 53; button 1 53,0..123,22 cx 70; button 2 123,0..169,22 cx 46; button 3 169,0..235,22 cx 0
+    after it: TB_GETBUTTONSIZE 66 x 22; button 0 0,0..53,22 cx 53; button 1 53,0..123,22 cx 70; button 2 123,0..169,22 cx 46; button 3 169,0..235,22 cx 0
+  TBSTYLE_LIST, its own font, then WM_SETFONT DejaVu Sans 16, then TB_SETMAXTEXTROWS 0 then 1
+    after the buttons: TB_GETBUTTONSIZE 66 x 22; button 0 0,0..53,22 cx 53; button 1 53,0..123,22 cx 70; button 2 123,0..169,22 cx 46; button 3 169,0..235,22 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 66 x 22; button 0 0,0..53,22 cx 53; button 1 53,0..123,22 cx 70; button 2 123,0..169,22 cx 46; button 3 169,0..235,22 cx 0
+    after it: TB_GETBUTTONSIZE 66 x 22; button 0 0,0..53,22 cx 53; button 1 53,0..123,22 cx 70; button 2 123,0..169,22 cx 46; button 3 169,0..235,22 cx 0
+  TBSTYLE_LIST, its own font, then WM_SETFONT DejaVu Sans 16, then TB_SETBUTTONWIDTH 10..20
+    after the buttons: TB_GETBUTTONSIZE 66 x 22; button 0 0,0..53,22 cx 53; button 1 53,0..123,22 cx 70; button 2 123,0..169,22 cx 46; button 3 169,0..235,22 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 66 x 22; button 0 0,0..53,22 cx 53; button 1 53,0..123,22 cx 70; button 2 123,0..169,22 cx 46; button 3 169,0..235,22 cx 0
+    after it: TB_GETBUTTONSIZE 20 x 25; button 0 0,0..53,25 cx 53; button 1 53,0..123,25 cx 70; button 2 123,0..169,25 cx 46; button 3 169,0..189,25 cx 0
+  TBSTYLE_LIST, its own font, then WM_SETFONT DejaVu Sans 16, then TB_SETEXTENDEDSTYLE TBSTYLE_EX_MIXEDBUTTONS
+    after the buttons: TB_GETBUTTONSIZE 66 x 22; button 0 0,0..53,22 cx 53; button 1 53,0..123,22 cx 70; button 2 123,0..169,22 cx 46; button 3 169,0..235,22 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 66 x 22; button 0 0,0..53,22 cx 53; button 1 53,0..123,22 cx 70; button 2 123,0..169,22 cx 46; button 3 169,0..235,22 cx 0
+    after it: TB_GETBUTTONSIZE 66 x 22; button 0 0,0..24,22 cx 24; button 1 24,0..48,22 cx 24; button 2 48,0..72,22 cx 24; button 3 72,0..96,22 cx 24
+  TBSTYLE_LIST, its own font, then WM_SETFONT DejaVu Sans 24, then TB_AUTOSIZE
+    after the buttons: TB_GETBUTTONSIZE 66 x 22; button 0 0,0..53,22 cx 53; button 1 53,0..123,22 cx 70; button 2 123,0..169,22 cx 46; button 3 169,0..235,22 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 66 x 22; button 0 0,0..53,22 cx 53; button 1 53,0..123,22 cx 70; button 2 123,0..169,22 cx 46; button 3 169,0..235,22 cx 0
+    after it: TB_GETBUTTONSIZE 66 x 22; button 0 0,0..53,22 cx 53; button 1 53,0..123,22 cx 70; button 2 123,0..169,22 cx 46; button 3 169,0..235,22 cx 0
+  TBSTYLE_LIST, its own font, then WM_SETFONT DejaVu Sans 24, then TB_ADDBUTTONS New BTNS_AUTOSIZE
+    after the buttons: TB_GETBUTTONSIZE 66 x 22; button 0 0,0..53,22 cx 53; button 1 53,0..123,22 cx 70; button 2 123,0..169,22 cx 46; button 3 169,0..235,22 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 66 x 22; button 0 0,0..53,22 cx 53; button 1 53,0..123,22 cx 70; button 2 123,0..169,22 cx 46; button 3 169,0..235,22 cx 0
+    after it: TB_GETBUTTONSIZE 79 x 34; button 0 0,0..53,34 cx 53; button 1 53,0..123,34 cx 70; button 2 123,0..169,34 cx 46; button 3 169,0..248,34 cx 0; button 4 248,0..331,34 cx 83
+  TBSTYLE_LIST, its own font, then WM_SETFONT DejaVu Sans 24, then TB_INSERTBUTTON 0 New
+    after the buttons: TB_GETBUTTONSIZE 66 x 22; button 0 0,0..53,22 cx 53; button 1 53,0..123,22 cx 70; button 2 123,0..169,22 cx 46; button 3 169,0..235,22 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 66 x 22; button 0 0,0..53,22 cx 53; button 1 53,0..123,22 cx 70; button 2 123,0..169,22 cx 46; button 3 169,0..235,22 cx 0
+    after it: TB_GETBUTTONSIZE 79 x 22; button 0 0,0..79,22 cx 0; button 1 79,0..132,22 cx 53; button 2 132,0..202,22 cx 70; button 3 202,0..248,22 cx 46; button 4 248,0..327,22 cx 0
+  TBSTYLE_LIST, its own font, then WM_SETFONT DejaVu Sans 24, then TB_SETBUTTONINFO button 0 TBIF_TEXT Longer label
+    after the buttons: TB_GETBUTTONSIZE 66 x 22; button 0 0,0..53,22 cx 53; button 1 53,0..123,22 cx 70; button 2 123,0..169,22 cx 46; button 3 169,0..235,22 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 66 x 22; button 0 0,0..53,22 cx 53; button 1 53,0..123,22 cx 70; button 2 123,0..169,22 cx 46; button 3 169,0..235,22 cx 0
+    after it: TB_GETBUTTONSIZE 66 x 22; button 0 0,0..175,22 cx 175; button 1 175,0..245,22 cx 70; button 2 245,0..291,22 cx 46; button 3 291,0..357,22 cx 0
+  TBSTYLE_LIST, its own font, then WM_SETFONT DejaVu Sans 24, then TB_SETBITMAPSIZE 20 x 20
+    after the buttons: TB_GETBUTTONSIZE 66 x 22; button 0 0,0..53,22 cx 53; button 1 53,0..123,22 cx 70; button 2 123,0..169,22 cx 46; button 3 169,0..235,22 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 66 x 22; button 0 0,0..53,22 cx 53; button 1 53,0..123,22 cx 70; button 2 123,0..169,22 cx 46; button 3 169,0..235,22 cx 0
+    after it: TB_GETBUTTONSIZE 47 x 26; button 0 0,0..53,26 cx 53; button 1 53,0..123,26 cx 70; button 2 123,0..169,26 cx 46; button 3 169,0..216,26 cx 0
+  TBSTYLE_LIST, its own font, then WM_SETFONT DejaVu Sans 24, then TB_SETBUTTONSIZE 60 x 40
+    after the buttons: TB_GETBUTTONSIZE 66 x 22; button 0 0,0..53,22 cx 53; button 1 53,0..123,22 cx 70; button 2 123,0..169,22 cx 46; button 3 169,0..235,22 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 66 x 22; button 0 0,0..53,22 cx 53; button 1 53,0..123,22 cx 70; button 2 123,0..169,22 cx 46; button 3 169,0..235,22 cx 0
+    after it: TB_GETBUTTONSIZE 60 x 40; button 0 0,0..53,40 cx 53; button 1 53,0..123,40 cx 70; button 2 123,0..169,40 cx 46; button 3 169,0..229,40 cx 0
+  TBSTYLE_LIST, its own font, then WM_SETFONT DejaVu Sans 24, then TB_ADDSTRING
+    after the buttons: TB_GETBUTTONSIZE 66 x 22; button 0 0,0..53,22 cx 53; button 1 53,0..123,22 cx 70; button 2 123,0..169,22 cx 46; button 3 169,0..235,22 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 66 x 22; button 0 0,0..53,22 cx 53; button 1 53,0..123,22 cx 70; button 2 123,0..169,22 cx 46; button 3 169,0..235,22 cx 0
+    after it: TB_GETBUTTONSIZE 66 x 22; button 0 0,0..53,22 cx 53; button 1 53,0..123,22 cx 70; button 2 123,0..169,22 cx 46; button 3 169,0..235,22 cx 0
+  TBSTYLE_LIST, its own font, then WM_SETFONT DejaVu Sans 24, then TB_SETMAXTEXTROWS 0 then 1
+    after the buttons: TB_GETBUTTONSIZE 66 x 22; button 0 0,0..53,22 cx 53; button 1 53,0..123,22 cx 70; button 2 123,0..169,22 cx 46; button 3 169,0..235,22 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 66 x 22; button 0 0,0..53,22 cx 53; button 1 53,0..123,22 cx 70; button 2 123,0..169,22 cx 46; button 3 169,0..235,22 cx 0
+    after it: TB_GETBUTTONSIZE 66 x 22; button 0 0,0..53,22 cx 53; button 1 53,0..123,22 cx 70; button 2 123,0..169,22 cx 46; button 3 169,0..235,22 cx 0
+  TBSTYLE_LIST, its own font, then WM_SETFONT DejaVu Sans 24, then TB_SETBUTTONWIDTH 10..20
+    after the buttons: TB_GETBUTTONSIZE 66 x 22; button 0 0,0..53,22 cx 53; button 1 53,0..123,22 cx 70; button 2 123,0..169,22 cx 46; button 3 169,0..235,22 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 66 x 22; button 0 0,0..53,22 cx 53; button 1 53,0..123,22 cx 70; button 2 123,0..169,22 cx 46; button 3 169,0..235,22 cx 0
+    after it: TB_GETBUTTONSIZE 20 x 34; button 0 0,0..53,34 cx 53; button 1 53,0..123,34 cx 70; button 2 123,0..169,34 cx 46; button 3 169,0..189,34 cx 0
+  TBSTYLE_LIST, its own font, then WM_SETFONT DejaVu Sans 24, then TB_SETEXTENDEDSTYLE TBSTYLE_EX_MIXEDBUTTONS
+    after the buttons: TB_GETBUTTONSIZE 66 x 22; button 0 0,0..53,22 cx 53; button 1 53,0..123,22 cx 70; button 2 123,0..169,22 cx 46; button 3 169,0..235,22 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 66 x 22; button 0 0,0..53,22 cx 53; button 1 53,0..123,22 cx 70; button 2 123,0..169,22 cx 46; button 3 169,0..235,22 cx 0
+    after it: TB_GETBUTTONSIZE 66 x 22; button 0 0,0..24,22 cx 24; button 1 24,0..48,22 cx 24; button 2 48,0..72,22 cx 24; button 3 72,0..96,22 cx 24
+  TBSTYLE_LIST, DejaVu Sans 16, then WM_SETFONT DejaVu Sans 24, then TB_AUTOSIZE
+    after the buttons: TB_GETBUTTONSIZE 85 x 25; button 0 0,0..64,25 cx 64; button 1 64,0..153,25 cx 89; button 2 153,0..205,25 cx 52; button 3 205,0..290,25 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 85 x 25; button 0 0,0..64,25 cx 64; button 1 64,0..153,25 cx 89; button 2 153,0..205,25 cx 52; button 3 205,0..290,25 cx 0
+    after it: TB_GETBUTTONSIZE 85 x 25; button 0 0,0..64,25 cx 64; button 1 64,0..153,25 cx 89; button 2 153,0..205,25 cx 52; button 3 205,0..290,25 cx 0
+  TBSTYLE_LIST, DejaVu Sans 16, then WM_SETFONT DejaVu Sans 24, then TB_ADDBUTTONS New BTNS_AUTOSIZE
+    after the buttons: TB_GETBUTTONSIZE 85 x 25; button 0 0,0..64,25 cx 64; button 1 64,0..153,25 cx 89; button 2 153,0..205,25 cx 52; button 3 205,0..290,25 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 85 x 25; button 0 0,0..64,25 cx 64; button 1 64,0..153,25 cx 89; button 2 153,0..205,25 cx 52; button 3 205,0..290,25 cx 0
+    after it: TB_GETBUTTONSIZE 85 x 34; button 0 0,0..64,34 cx 64; button 1 64,0..153,34 cx 89; button 2 153,0..205,34 cx 52; button 3 205,0..290,34 cx 0; button 4 290,0..373,34 cx 83
+  TBSTYLE_LIST, DejaVu Sans 16, then WM_SETFONT DejaVu Sans 24, then TB_INSERTBUTTON 0 New
+    after the buttons: TB_GETBUTTONSIZE 85 x 25; button 0 0,0..64,25 cx 64; button 1 64,0..153,25 cx 89; button 2 153,0..205,25 cx 52; button 3 205,0..290,25 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 85 x 25; button 0 0,0..64,25 cx 64; button 1 64,0..153,25 cx 89; button 2 153,0..205,25 cx 52; button 3 205,0..290,25 cx 0
+    after it: TB_GETBUTTONSIZE 85 x 25; button 0 0,0..85,25 cx 0; button 1 85,0..149,25 cx 64; button 2 149,0..238,25 cx 89; button 3 238,0..290,25 cx 52; button 4 290,0..375,25 cx 0
+  TBSTYLE_LIST, DejaVu Sans 16, then WM_SETFONT DejaVu Sans 24, then TB_SETBUTTONINFO button 0 TBIF_TEXT Longer label
+    after the buttons: TB_GETBUTTONSIZE 85 x 25; button 0 0,0..64,25 cx 64; button 1 64,0..153,25 cx 89; button 2 153,0..205,25 cx 52; button 3 205,0..290,25 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 85 x 25; button 0 0,0..64,25 cx 64; button 1 64,0..153,25 cx 89; button 2 153,0..205,25 cx 52; button 3 205,0..290,25 cx 0
+    after it: TB_GETBUTTONSIZE 85 x 25; button 0 0,0..175,25 cx 175; button 1 175,0..264,25 cx 89; button 2 264,0..316,25 cx 52; button 3 316,0..401,25 cx 0
+  TBSTYLE_LIST, DejaVu Sans 16, then WM_SETFONT DejaVu Sans 24, then TB_SETBITMAPSIZE 20 x 20
+    after the buttons: TB_GETBUTTONSIZE 85 x 25; button 0 0,0..64,25 cx 64; button 1 64,0..153,25 cx 89; button 2 153,0..205,25 cx 52; button 3 205,0..290,25 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 85 x 25; button 0 0,0..64,25 cx 64; button 1 64,0..153,25 cx 89; button 2 153,0..205,25 cx 52; button 3 205,0..290,25 cx 0
+    after it: TB_GETBUTTONSIZE 47 x 26; button 0 0,0..64,26 cx 64; button 1 64,0..153,26 cx 89; button 2 153,0..205,26 cx 52; button 3 205,0..252,26 cx 0
+  TBSTYLE_LIST, DejaVu Sans 16, then WM_SETFONT DejaVu Sans 24, then TB_SETBUTTONSIZE 60 x 40
+    after the buttons: TB_GETBUTTONSIZE 85 x 25; button 0 0,0..64,25 cx 64; button 1 64,0..153,25 cx 89; button 2 153,0..205,25 cx 52; button 3 205,0..290,25 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 85 x 25; button 0 0,0..64,25 cx 64; button 1 64,0..153,25 cx 89; button 2 153,0..205,25 cx 52; button 3 205,0..290,25 cx 0
+    after it: TB_GETBUTTONSIZE 60 x 40; button 0 0,0..64,40 cx 64; button 1 64,0..153,40 cx 89; button 2 153,0..205,40 cx 52; button 3 205,0..265,40 cx 0
+  TBSTYLE_LIST, DejaVu Sans 16, then WM_SETFONT DejaVu Sans 24, then TB_ADDSTRING
+    after the buttons: TB_GETBUTTONSIZE 85 x 25; button 0 0,0..64,25 cx 64; button 1 64,0..153,25 cx 89; button 2 153,0..205,25 cx 52; button 3 205,0..290,25 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 85 x 25; button 0 0,0..64,25 cx 64; button 1 64,0..153,25 cx 89; button 2 153,0..205,25 cx 52; button 3 205,0..290,25 cx 0
+    after it: TB_GETBUTTONSIZE 85 x 25; button 0 0,0..64,25 cx 64; button 1 64,0..153,25 cx 89; button 2 153,0..205,25 cx 52; button 3 205,0..290,25 cx 0
+  TBSTYLE_LIST, DejaVu Sans 16, then WM_SETFONT DejaVu Sans 24, then TB_SETMAXTEXTROWS 0 then 1
+    after the buttons: TB_GETBUTTONSIZE 85 x 25; button 0 0,0..64,25 cx 64; button 1 64,0..153,25 cx 89; button 2 153,0..205,25 cx 52; button 3 205,0..290,25 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 85 x 25; button 0 0,0..64,25 cx 64; button 1 64,0..153,25 cx 89; button 2 153,0..205,25 cx 52; button 3 205,0..290,25 cx 0
+    after it: TB_GETBUTTONSIZE 85 x 25; button 0 0,0..64,25 cx 64; button 1 64,0..153,25 cx 89; button 2 153,0..205,25 cx 52; button 3 205,0..290,25 cx 0
+  TBSTYLE_LIST, DejaVu Sans 16, then WM_SETFONT DejaVu Sans 24, then TB_SETBUTTONWIDTH 10..20
+    after the buttons: TB_GETBUTTONSIZE 85 x 25; button 0 0,0..64,25 cx 64; button 1 64,0..153,25 cx 89; button 2 153,0..205,25 cx 52; button 3 205,0..290,25 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 85 x 25; button 0 0,0..64,25 cx 64; button 1 64,0..153,25 cx 89; button 2 153,0..205,25 cx 52; button 3 205,0..290,25 cx 0
+    after it: TB_GETBUTTONSIZE 20 x 34; button 0 0,0..64,34 cx 64; button 1 64,0..153,34 cx 89; button 2 153,0..205,34 cx 52; button 3 205,0..225,34 cx 0
+  TBSTYLE_LIST, DejaVu Sans 16, then WM_SETFONT DejaVu Sans 24, then TB_SETEXTENDEDSTYLE TBSTYLE_EX_MIXEDBUTTONS
+    after the buttons: TB_GETBUTTONSIZE 85 x 25; button 0 0,0..64,25 cx 64; button 1 64,0..153,25 cx 89; button 2 153,0..205,25 cx 52; button 3 205,0..290,25 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 85 x 25; button 0 0,0..64,25 cx 64; button 1 64,0..153,25 cx 89; button 2 153,0..205,25 cx 52; button 3 205,0..290,25 cx 0
+    after it: TB_GETBUTTONSIZE 85 x 22; button 0 0,0..24,22 cx 24; button 1 24,0..48,22 cx 24; button 2 48,0..72,22 cx 24; button 3 72,0..96,22 cx 24
+  TBSTYLE_LIST, DejaVu Sans 24, then WM_SETFONT DejaVu Sans 16, then TB_AUTOSIZE
+    after the buttons: TB_GETBUTTONSIZE 113 x 34; button 0 0,0..81,34 cx 81; button 1 81,0..198,34 cx 117; button 2 198,0..260,34 cx 62; button 3 260,0..373,34 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 113 x 25; button 0 0,0..81,25 cx 81; button 1 81,0..198,25 cx 117; button 2 198,0..260,25 cx 62; button 3 260,0..373,25 cx 0
+    after it: TB_GETBUTTONSIZE 113 x 25; button 0 0,0..81,25 cx 81; button 1 81,0..198,25 cx 117; button 2 198,0..260,25 cx 62; button 3 260,0..373,25 cx 0
+  TBSTYLE_LIST, DejaVu Sans 24, then WM_SETFONT DejaVu Sans 16, then TB_ADDBUTTONS New BTNS_AUTOSIZE
+    after the buttons: TB_GETBUTTONSIZE 113 x 34; button 0 0,0..81,34 cx 81; button 1 81,0..198,34 cx 117; button 2 198,0..260,34 cx 62; button 3 260,0..373,34 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 113 x 25; button 0 0,0..81,25 cx 81; button 1 81,0..198,25 cx 117; button 2 198,0..260,25 cx 62; button 3 260,0..373,25 cx 0
+    after it: TB_GETBUTTONSIZE 113 x 25; button 0 0,0..81,25 cx 81; button 1 81,0..198,25 cx 117; button 2 198,0..260,25 cx 62; button 3 260,0..373,25 cx 0; button 4 373,0..438,25 cx 65
+  TBSTYLE_LIST, DejaVu Sans 24, then WM_SETFONT DejaVu Sans 16, then TB_INSERTBUTTON 0 New
+    after the buttons: TB_GETBUTTONSIZE 113 x 34; button 0 0,0..81,34 cx 81; button 1 81,0..198,34 cx 117; button 2 198,0..260,34 cx 62; button 3 260,0..373,34 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 113 x 25; button 0 0,0..81,25 cx 81; button 1 81,0..198,25 cx 117; button 2 198,0..260,25 cx 62; button 3 260,0..373,25 cx 0
+    after it: TB_GETBUTTONSIZE 113 x 25; button 0 0,0..113,25 cx 0; button 1 113,0..194,25 cx 81; button 2 194,0..311,25 cx 117; button 3 311,0..373,25 cx 62; button 4 373,0..486,25 cx 0
+  TBSTYLE_LIST, DejaVu Sans 24, then WM_SETFONT DejaVu Sans 16, then TB_SETBUTTONINFO button 0 TBIF_TEXT Longer label
+    after the buttons: TB_GETBUTTONSIZE 113 x 34; button 0 0,0..81,34 cx 81; button 1 81,0..198,34 cx 117; button 2 198,0..260,34 cx 62; button 3 260,0..373,34 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 113 x 25; button 0 0,0..81,25 cx 81; button 1 81,0..198,25 cx 117; button 2 198,0..260,25 cx 62; button 3 260,0..373,25 cx 0
+    after it: TB_GETBUTTONSIZE 113 x 25; button 0 0,0..125,25 cx 125; button 1 125,0..242,25 cx 117; button 2 242,0..304,25 cx 62; button 3 304,0..417,25 cx 0
+  TBSTYLE_LIST, DejaVu Sans 24, then WM_SETFONT DejaVu Sans 16, then TB_SETBITMAPSIZE 20 x 20
+    after the buttons: TB_GETBUTTONSIZE 113 x 34; button 0 0,0..81,34 cx 81; button 1 81,0..198,34 cx 117; button 2 198,0..260,34 cx 62; button 3 260,0..373,34 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 113 x 25; button 0 0,0..81,25 cx 81; button 1 81,0..198,25 cx 117; button 2 198,0..260,25 cx 62; button 3 260,0..373,25 cx 0
+    after it: TB_GETBUTTONSIZE 47 x 26; button 0 0,0..81,26 cx 81; button 1 81,0..198,26 cx 117; button 2 198,0..260,26 cx 62; button 3 260,0..307,26 cx 0
+  TBSTYLE_LIST, DejaVu Sans 24, then WM_SETFONT DejaVu Sans 16, then TB_SETBUTTONSIZE 60 x 40
+    after the buttons: TB_GETBUTTONSIZE 113 x 34; button 0 0,0..81,34 cx 81; button 1 81,0..198,34 cx 117; button 2 198,0..260,34 cx 62; button 3 260,0..373,34 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 113 x 25; button 0 0,0..81,25 cx 81; button 1 81,0..198,25 cx 117; button 2 198,0..260,25 cx 62; button 3 260,0..373,25 cx 0
+    after it: TB_GETBUTTONSIZE 60 x 40; button 0 0,0..81,40 cx 81; button 1 81,0..198,40 cx 117; button 2 198,0..260,40 cx 62; button 3 260,0..320,40 cx 0
+  TBSTYLE_LIST, DejaVu Sans 24, then WM_SETFONT DejaVu Sans 16, then TB_ADDSTRING
+    after the buttons: TB_GETBUTTONSIZE 113 x 34; button 0 0,0..81,34 cx 81; button 1 81,0..198,34 cx 117; button 2 198,0..260,34 cx 62; button 3 260,0..373,34 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 113 x 25; button 0 0,0..81,25 cx 81; button 1 81,0..198,25 cx 117; button 2 198,0..260,25 cx 62; button 3 260,0..373,25 cx 0
+    after it: TB_GETBUTTONSIZE 113 x 25; button 0 0,0..81,25 cx 81; button 1 81,0..198,25 cx 117; button 2 198,0..260,25 cx 62; button 3 260,0..373,25 cx 0
+  TBSTYLE_LIST, DejaVu Sans 24, then WM_SETFONT DejaVu Sans 16, then TB_SETMAXTEXTROWS 0 then 1
+    after the buttons: TB_GETBUTTONSIZE 113 x 34; button 0 0,0..81,34 cx 81; button 1 81,0..198,34 cx 117; button 2 198,0..260,34 cx 62; button 3 260,0..373,34 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 113 x 25; button 0 0,0..81,25 cx 81; button 1 81,0..198,25 cx 117; button 2 198,0..260,25 cx 62; button 3 260,0..373,25 cx 0
+    after it: TB_GETBUTTONSIZE 113 x 25; button 0 0,0..81,25 cx 81; button 1 81,0..198,25 cx 117; button 2 198,0..260,25 cx 62; button 3 260,0..373,25 cx 0
+  TBSTYLE_LIST, DejaVu Sans 24, then WM_SETFONT DejaVu Sans 16, then TB_SETBUTTONWIDTH 10..20
+    after the buttons: TB_GETBUTTONSIZE 113 x 34; button 0 0,0..81,34 cx 81; button 1 81,0..198,34 cx 117; button 2 198,0..260,34 cx 62; button 3 260,0..373,34 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 113 x 25; button 0 0,0..81,25 cx 81; button 1 81,0..198,25 cx 117; button 2 198,0..260,25 cx 62; button 3 260,0..373,25 cx 0
+    after it: TB_GETBUTTONSIZE 20 x 25; button 0 0,0..81,25 cx 81; button 1 81,0..198,25 cx 117; button 2 198,0..260,25 cx 62; button 3 260,0..280,25 cx 0
+  TBSTYLE_LIST, DejaVu Sans 24, then WM_SETFONT DejaVu Sans 16, then TB_SETEXTENDEDSTYLE TBSTYLE_EX_MIXEDBUTTONS
+    after the buttons: TB_GETBUTTONSIZE 113 x 34; button 0 0,0..81,34 cx 81; button 1 81,0..198,34 cx 117; button 2 198,0..260,34 cx 62; button 3 260,0..373,34 cx 0
+    after WM_SETFONT: TB_GETBUTTONSIZE 113 x 25; button 0 0,0..81,25 cx 81; button 1 81,0..198,25 cx 117; button 2 198,0..260,25 cx 62; button 3 260,0..373,25 cx 0
+    after it: TB_GETBUTTONSIZE 113 x 22; button 0 0,0..24,22 cx 24; button 1 24,0..48,22 cx 24; button 2 48,0..72,22 cx 24; button 3 72,0..96,22 cx 24
+1086 large
+  not TBSTYLE_LIST, no labels, TB_ADDBITMAP IDB_STD_SMALL_COLOR
+    TB_ADDBITMAP 0 -> 0, its image list set 16 x 16 of 15
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 23 x 22
+    after the buttons: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..23,22 cx 23; button 1 23,0..46,22 cx 23; button 2 46,0..69,22 cx 23; button 3 69,0..92,22 cx 0
+    TB_ADDBITMAP 1 -> 15, its image list set 16 x 16 of 37
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 31 x 30; button 0 0,0..23,30 cx 23; button 1 23,0..46,30 cx 23; button 2 46,0..69,30 cx 23; button 3 69,0..100,30 cx 0
+  not TBSTYLE_LIST, no labels, TB_ADDBITMAP IDB_STD_LARGE_COLOR
+    TB_ADDBITMAP 1 -> 0, its image list set 24 x 24 of 15
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 31 x 30
+    after the buttons: TB_GETBUTTONSIZE 31 x 30; button 0 0,0..31,30 cx 31; button 1 31,0..62,30 cx 31; button 2 62,0..93,30 cx 31; button 3 93,0..124,30 cx 0
+    TB_ADDBITMAP 0 -> 15, its image list set 24 x 24 of 25
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+  not TBSTYLE_LIST, no labels, TB_ADDBITMAP IDB_VIEW_SMALL_COLOR
+    TB_ADDBITMAP 4 -> 0, its image list set 16 x 16 of 12
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 23 x 22
+    after the buttons: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..23,22 cx 23; button 1 23,0..46,22 cx 23; button 2 46,0..69,22 cx 23; button 3 69,0..92,22 cx 0
+    TB_ADDBITMAP 5 -> 12, its image list set 16 x 16 of 30
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 31 x 30; button 0 0,0..23,30 cx 23; button 1 23,0..46,30 cx 23; button 2 46,0..69,30 cx 23; button 3 69,0..100,30 cx 0
+  not TBSTYLE_LIST, no labels, TB_ADDBITMAP IDB_VIEW_LARGE_COLOR
+    TB_ADDBITMAP 5 -> 0, its image list set 24 x 24 of 12
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 31 x 30
+    after the buttons: TB_GETBUTTONSIZE 31 x 30; button 0 0,0..31,30 cx 31; button 1 31,0..62,30 cx 31; button 2 62,0..93,30 cx 31; button 3 93,0..124,30 cx 0
+    TB_ADDBITMAP 4 -> 12, its image list set 24 x 24 of 20
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+  not TBSTYLE_LIST, no labels, TB_ADDBITMAP IDB_HIST_SMALL_COLOR
+    TB_ADDBITMAP 8 -> 0, its image list set 16 x 16 of 5
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 23 x 22
+    after the buttons: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..23,22 cx 23; button 1 23,0..46,22 cx 23; button 2 46,0..69,22 cx 23; button 3 69,0..92,22 cx 0
+    TB_ADDBITMAP 9 -> 5, its image list set 16 x 16 of 12
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 31 x 30; button 0 0,0..23,30 cx 23; button 1 23,0..46,30 cx 23; button 2 46,0..69,30 cx 23; button 3 69,0..100,30 cx 0
+  not TBSTYLE_LIST, no labels, TB_ADDBITMAP IDB_HIST_LARGE_COLOR
+    TB_ADDBITMAP 9 -> 0, its image list set 24 x 24 of 5
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 31 x 30
+    after the buttons: TB_GETBUTTONSIZE 31 x 30; button 0 0,0..31,30 cx 31; button 1 31,0..62,30 cx 31; button 2 62,0..93,30 cx 31; button 3 93,0..124,30 cx 0
+    TB_ADDBITMAP 8 -> 5, its image list set 24 x 24 of 8
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+  not TBSTYLE_LIST, no labels, TB_ADDBITMAP 2
+    TB_ADDBITMAP 2 -> 0, its image list set 16 x 16 of 15
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 23 x 22
+    after the buttons: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..23,22 cx 23; button 1 23,0..46,22 cx 23; button 2 46,0..69,22 cx 23; button 3 69,0..92,22 cx 0
+    TB_ADDBITMAP 3 -> 15, its image list set 16 x 16 of 37
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 31 x 30; button 0 0,0..23,30 cx 23; button 1 23,0..46,30 cx 23; button 2 46,0..69,30 cx 23; button 3 69,0..100,30 cx 0
+  not TBSTYLE_LIST, no labels, TB_ADDBITMAP 3
+    TB_ADDBITMAP 3 -> 0, its image list set 24 x 24 of 15
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 31 x 30
+    after the buttons: TB_GETBUTTONSIZE 31 x 30; button 0 0,0..31,30 cx 31; button 1 31,0..62,30 cx 31; button 2 62,0..93,30 cx 31; button 3 93,0..124,30 cx 0
+    TB_ADDBITMAP 2 -> 15, its image list set 24 x 24 of 25
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+  not TBSTYLE_LIST, no labels, TB_SETBITMAPSIZE 20 x 10, TB_ADDBITMAP IDB_STD_SMALL_COLOR
+    after TB_SETBITMAPSIZE: TB_GETBUTTONSIZE 27 x 16
+    TB_ADDBITMAP 0 -> 0, its image list set 16 x 16 of 15
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 23 x 22
+    after the buttons: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..23,22 cx 23; button 1 23,0..46,22 cx 23; button 2 46,0..69,22 cx 23; button 3 69,0..92,22 cx 0
+    TB_ADDBITMAP 1 -> 15, its image list set 16 x 16 of 37
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 31 x 30; button 0 0,0..23,30 cx 23; button 1 23,0..46,30 cx 23; button 2 46,0..69,30 cx 23; button 3 69,0..100,30 cx 0
+  not TBSTYLE_LIST, no labels, TB_SETBITMAPSIZE 20 x 10, TB_ADDBITMAP IDB_STD_LARGE_COLOR
+    after TB_SETBITMAPSIZE: TB_GETBUTTONSIZE 27 x 16
+    TB_ADDBITMAP 1 -> 0, its image list set 24 x 24 of 15
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 31 x 30
+    after the buttons: TB_GETBUTTONSIZE 31 x 30; button 0 0,0..31,30 cx 31; button 1 31,0..62,30 cx 31; button 2 62,0..93,30 cx 31; button 3 93,0..124,30 cx 0
+    TB_ADDBITMAP 0 -> 15, its image list set 24 x 24 of 25
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+  not TBSTYLE_LIST, no labels, TB_SETBITMAPSIZE 20 x 10, TB_ADDBITMAP IDB_VIEW_SMALL_COLOR
+    after TB_SETBITMAPSIZE: TB_GETBUTTONSIZE 27 x 16
+    TB_ADDBITMAP 4 -> 0, its image list set 16 x 16 of 12
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 23 x 22
+    after the buttons: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..23,22 cx 23; button 1 23,0..46,22 cx 23; button 2 46,0..69,22 cx 23; button 3 69,0..92,22 cx 0
+    TB_ADDBITMAP 5 -> 12, its image list set 16 x 16 of 30
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 31 x 30; button 0 0,0..23,30 cx 23; button 1 23,0..46,30 cx 23; button 2 46,0..69,30 cx 23; button 3 69,0..100,30 cx 0
+  not TBSTYLE_LIST, no labels, TB_SETBITMAPSIZE 20 x 10, TB_ADDBITMAP IDB_VIEW_LARGE_COLOR
+    after TB_SETBITMAPSIZE: TB_GETBUTTONSIZE 27 x 16
+    TB_ADDBITMAP 5 -> 0, its image list set 24 x 24 of 12
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 31 x 30
+    after the buttons: TB_GETBUTTONSIZE 31 x 30; button 0 0,0..31,30 cx 31; button 1 31,0..62,30 cx 31; button 2 62,0..93,30 cx 31; button 3 93,0..124,30 cx 0
+    TB_ADDBITMAP 4 -> 12, its image list set 24 x 24 of 20
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+  not TBSTYLE_LIST, no labels, TB_SETBITMAPSIZE 20 x 10, TB_ADDBITMAP IDB_HIST_SMALL_COLOR
+    after TB_SETBITMAPSIZE: TB_GETBUTTONSIZE 27 x 16
+    TB_ADDBITMAP 8 -> 0, its image list set 16 x 16 of 5
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 23 x 22
+    after the buttons: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..23,22 cx 23; button 1 23,0..46,22 cx 23; button 2 46,0..69,22 cx 23; button 3 69,0..92,22 cx 0
+    TB_ADDBITMAP 9 -> 5, its image list set 16 x 16 of 12
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 31 x 30; button 0 0,0..23,30 cx 23; button 1 23,0..46,30 cx 23; button 2 46,0..69,30 cx 23; button 3 69,0..100,30 cx 0
+  not TBSTYLE_LIST, no labels, TB_SETBITMAPSIZE 20 x 10, TB_ADDBITMAP IDB_HIST_LARGE_COLOR
+    after TB_SETBITMAPSIZE: TB_GETBUTTONSIZE 27 x 16
+    TB_ADDBITMAP 9 -> 0, its image list set 24 x 24 of 5
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 31 x 30
+    after the buttons: TB_GETBUTTONSIZE 31 x 30; button 0 0,0..31,30 cx 31; button 1 31,0..62,30 cx 31; button 2 62,0..93,30 cx 31; button 3 93,0..124,30 cx 0
+    TB_ADDBITMAP 8 -> 5, its image list set 24 x 24 of 8
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+  not TBSTYLE_LIST, no labels, TB_SETBITMAPSIZE 20 x 10, TB_ADDBITMAP 2
+    after TB_SETBITMAPSIZE: TB_GETBUTTONSIZE 27 x 16
+    TB_ADDBITMAP 2 -> 0, its image list set 16 x 16 of 15
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 23 x 22
+    after the buttons: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..23,22 cx 23; button 1 23,0..46,22 cx 23; button 2 46,0..69,22 cx 23; button 3 69,0..92,22 cx 0
+    TB_ADDBITMAP 3 -> 15, its image list set 16 x 16 of 37
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 31 x 30; button 0 0,0..23,30 cx 23; button 1 23,0..46,30 cx 23; button 2 46,0..69,30 cx 23; button 3 69,0..100,30 cx 0
+  not TBSTYLE_LIST, no labels, TB_SETBITMAPSIZE 20 x 10, TB_ADDBITMAP 3
+    after TB_SETBITMAPSIZE: TB_GETBUTTONSIZE 27 x 16
+    TB_ADDBITMAP 3 -> 0, its image list set 24 x 24 of 15
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 31 x 30
+    after the buttons: TB_GETBUTTONSIZE 31 x 30; button 0 0,0..31,30 cx 31; button 1 31,0..62,30 cx 31; button 2 62,0..93,30 cx 31; button 3 93,0..124,30 cx 0
+    TB_ADDBITMAP 2 -> 15, its image list set 24 x 24 of 25
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+  not TBSTYLE_LIST, no labels, TB_SETBITMAPSIZE 24 x 24, TB_ADDBITMAP IDB_STD_SMALL_COLOR
+    after TB_SETBITMAPSIZE: TB_GETBUTTONSIZE 31 x 30
+    TB_ADDBITMAP 0 -> 0, its image list set 16 x 16 of 15
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 23 x 22
+    after the buttons: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..23,22 cx 23; button 1 23,0..46,22 cx 23; button 2 46,0..69,22 cx 23; button 3 69,0..92,22 cx 0
+    TB_ADDBITMAP 1 -> 15, its image list set 16 x 16 of 37
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 31 x 30; button 0 0,0..23,30 cx 23; button 1 23,0..46,30 cx 23; button 2 46,0..69,30 cx 23; button 3 69,0..100,30 cx 0
+  not TBSTYLE_LIST, no labels, TB_SETBITMAPSIZE 24 x 24, TB_ADDBITMAP IDB_STD_LARGE_COLOR
+    after TB_SETBITMAPSIZE: TB_GETBUTTONSIZE 31 x 30
+    TB_ADDBITMAP 1 -> 0, its image list set 24 x 24 of 15
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 31 x 30
+    after the buttons: TB_GETBUTTONSIZE 31 x 30; button 0 0,0..31,30 cx 31; button 1 31,0..62,30 cx 31; button 2 62,0..93,30 cx 31; button 3 93,0..124,30 cx 0
+    TB_ADDBITMAP 0 -> 15, its image list set 24 x 24 of 25
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+  not TBSTYLE_LIST, no labels, TB_SETBITMAPSIZE 24 x 24, TB_ADDBITMAP IDB_VIEW_SMALL_COLOR
+    after TB_SETBITMAPSIZE: TB_GETBUTTONSIZE 31 x 30
+    TB_ADDBITMAP 4 -> 0, its image list set 16 x 16 of 12
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 23 x 22
+    after the buttons: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..23,22 cx 23; button 1 23,0..46,22 cx 23; button 2 46,0..69,22 cx 23; button 3 69,0..92,22 cx 0
+    TB_ADDBITMAP 5 -> 12, its image list set 16 x 16 of 30
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 31 x 30; button 0 0,0..23,30 cx 23; button 1 23,0..46,30 cx 23; button 2 46,0..69,30 cx 23; button 3 69,0..100,30 cx 0
+  not TBSTYLE_LIST, no labels, TB_SETBITMAPSIZE 24 x 24, TB_ADDBITMAP IDB_VIEW_LARGE_COLOR
+    after TB_SETBITMAPSIZE: TB_GETBUTTONSIZE 31 x 30
+    TB_ADDBITMAP 5 -> 0, its image list set 24 x 24 of 12
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 31 x 30
+    after the buttons: TB_GETBUTTONSIZE 31 x 30; button 0 0,0..31,30 cx 31; button 1 31,0..62,30 cx 31; button 2 62,0..93,30 cx 31; button 3 93,0..124,30 cx 0
+    TB_ADDBITMAP 4 -> 12, its image list set 24 x 24 of 20
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+  not TBSTYLE_LIST, no labels, TB_SETBITMAPSIZE 24 x 24, TB_ADDBITMAP IDB_HIST_SMALL_COLOR
+    after TB_SETBITMAPSIZE: TB_GETBUTTONSIZE 31 x 30
+    TB_ADDBITMAP 8 -> 0, its image list set 16 x 16 of 5
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 23 x 22
+    after the buttons: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..23,22 cx 23; button 1 23,0..46,22 cx 23; button 2 46,0..69,22 cx 23; button 3 69,0..92,22 cx 0
+    TB_ADDBITMAP 9 -> 5, its image list set 16 x 16 of 12
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 31 x 30; button 0 0,0..23,30 cx 23; button 1 23,0..46,30 cx 23; button 2 46,0..69,30 cx 23; button 3 69,0..100,30 cx 0
+  not TBSTYLE_LIST, no labels, TB_SETBITMAPSIZE 24 x 24, TB_ADDBITMAP IDB_HIST_LARGE_COLOR
+    after TB_SETBITMAPSIZE: TB_GETBUTTONSIZE 31 x 30
+    TB_ADDBITMAP 9 -> 0, its image list set 24 x 24 of 5
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 31 x 30
+    after the buttons: TB_GETBUTTONSIZE 31 x 30; button 0 0,0..31,30 cx 31; button 1 31,0..62,30 cx 31; button 2 62,0..93,30 cx 31; button 3 93,0..124,30 cx 0
+    TB_ADDBITMAP 8 -> 5, its image list set 24 x 24 of 8
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+  not TBSTYLE_LIST, no labels, TB_SETBITMAPSIZE 24 x 24, TB_ADDBITMAP 2
+    after TB_SETBITMAPSIZE: TB_GETBUTTONSIZE 31 x 30
+    TB_ADDBITMAP 2 -> 0, its image list set 16 x 16 of 15
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 23 x 22
+    after the buttons: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..23,22 cx 23; button 1 23,0..46,22 cx 23; button 2 46,0..69,22 cx 23; button 3 69,0..92,22 cx 0
+    TB_ADDBITMAP 3 -> 15, its image list set 16 x 16 of 37
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 31 x 30; button 0 0,0..23,30 cx 23; button 1 23,0..46,30 cx 23; button 2 46,0..69,30 cx 23; button 3 69,0..100,30 cx 0
+  not TBSTYLE_LIST, no labels, TB_SETBITMAPSIZE 24 x 24, TB_ADDBITMAP 3
+    after TB_SETBITMAPSIZE: TB_GETBUTTONSIZE 31 x 30
+    TB_ADDBITMAP 3 -> 0, its image list set 24 x 24 of 15
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 31 x 30
+    after the buttons: TB_GETBUTTONSIZE 31 x 30; button 0 0,0..31,30 cx 31; button 1 31,0..62,30 cx 31; button 2 62,0..93,30 cx 31; button 3 93,0..124,30 cx 0
+    TB_ADDBITMAP 2 -> 15, its image list set 24 x 24 of 25
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+  not TBSTYLE_LIST, no labels, TB_SETBITMAPSIZE 32 x 32, TB_ADDBITMAP IDB_STD_SMALL_COLOR
+    after TB_SETBITMAPSIZE: TB_GETBUTTONSIZE 39 x 38
+    TB_ADDBITMAP 0 -> 0, its image list set 16 x 16 of 15
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 23 x 22
+    after the buttons: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..23,22 cx 23; button 1 23,0..46,22 cx 23; button 2 46,0..69,22 cx 23; button 3 69,0..92,22 cx 0
+    TB_ADDBITMAP 1 -> 15, its image list set 16 x 16 of 37
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 31 x 30; button 0 0,0..23,30 cx 23; button 1 23,0..46,30 cx 23; button 2 46,0..69,30 cx 23; button 3 69,0..100,30 cx 0
+  not TBSTYLE_LIST, no labels, TB_SETBITMAPSIZE 32 x 32, TB_ADDBITMAP IDB_STD_LARGE_COLOR
+    after TB_SETBITMAPSIZE: TB_GETBUTTONSIZE 39 x 38
+    TB_ADDBITMAP 1 -> 0, its image list set 24 x 24 of 15
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 31 x 30
+    after the buttons: TB_GETBUTTONSIZE 31 x 30; button 0 0,0..31,30 cx 31; button 1 31,0..62,30 cx 31; button 2 62,0..93,30 cx 31; button 3 93,0..124,30 cx 0
+    TB_ADDBITMAP 0 -> 15, its image list set 24 x 24 of 25
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+  not TBSTYLE_LIST, no labels, TB_SETBITMAPSIZE 32 x 32, TB_ADDBITMAP IDB_VIEW_SMALL_COLOR
+    after TB_SETBITMAPSIZE: TB_GETBUTTONSIZE 39 x 38
+    TB_ADDBITMAP 4 -> 0, its image list set 16 x 16 of 12
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 23 x 22
+    after the buttons: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..23,22 cx 23; button 1 23,0..46,22 cx 23; button 2 46,0..69,22 cx 23; button 3 69,0..92,22 cx 0
+    TB_ADDBITMAP 5 -> 12, its image list set 16 x 16 of 30
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 31 x 30; button 0 0,0..23,30 cx 23; button 1 23,0..46,30 cx 23; button 2 46,0..69,30 cx 23; button 3 69,0..100,30 cx 0
+  not TBSTYLE_LIST, no labels, TB_SETBITMAPSIZE 32 x 32, TB_ADDBITMAP IDB_VIEW_LARGE_COLOR
+    after TB_SETBITMAPSIZE: TB_GETBUTTONSIZE 39 x 38
+    TB_ADDBITMAP 5 -> 0, its image list set 24 x 24 of 12
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 31 x 30
+    after the buttons: TB_GETBUTTONSIZE 31 x 30; button 0 0,0..31,30 cx 31; button 1 31,0..62,30 cx 31; button 2 62,0..93,30 cx 31; button 3 93,0..124,30 cx 0
+    TB_ADDBITMAP 4 -> 12, its image list set 24 x 24 of 20
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+  not TBSTYLE_LIST, no labels, TB_SETBITMAPSIZE 32 x 32, TB_ADDBITMAP IDB_HIST_SMALL_COLOR
+    after TB_SETBITMAPSIZE: TB_GETBUTTONSIZE 39 x 38
+    TB_ADDBITMAP 8 -> 0, its image list set 16 x 16 of 5
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 23 x 22
+    after the buttons: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..23,22 cx 23; button 1 23,0..46,22 cx 23; button 2 46,0..69,22 cx 23; button 3 69,0..92,22 cx 0
+    TB_ADDBITMAP 9 -> 5, its image list set 16 x 16 of 12
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 31 x 30; button 0 0,0..23,30 cx 23; button 1 23,0..46,30 cx 23; button 2 46,0..69,30 cx 23; button 3 69,0..100,30 cx 0
+  not TBSTYLE_LIST, no labels, TB_SETBITMAPSIZE 32 x 32, TB_ADDBITMAP IDB_HIST_LARGE_COLOR
+    after TB_SETBITMAPSIZE: TB_GETBUTTONSIZE 39 x 38
+    TB_ADDBITMAP 9 -> 0, its image list set 24 x 24 of 5
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 31 x 30
+    after the buttons: TB_GETBUTTONSIZE 31 x 30; button 0 0,0..31,30 cx 31; button 1 31,0..62,30 cx 31; button 2 62,0..93,30 cx 31; button 3 93,0..124,30 cx 0
+    TB_ADDBITMAP 8 -> 5, its image list set 24 x 24 of 8
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+  not TBSTYLE_LIST, no labels, TB_SETBITMAPSIZE 32 x 32, TB_ADDBITMAP 2
+    after TB_SETBITMAPSIZE: TB_GETBUTTONSIZE 39 x 38
+    TB_ADDBITMAP 2 -> 0, its image list set 16 x 16 of 15
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 23 x 22
+    after the buttons: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..23,22 cx 23; button 1 23,0..46,22 cx 23; button 2 46,0..69,22 cx 23; button 3 69,0..92,22 cx 0
+    TB_ADDBITMAP 3 -> 15, its image list set 16 x 16 of 37
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 31 x 30; button 0 0,0..23,30 cx 23; button 1 23,0..46,30 cx 23; button 2 46,0..69,30 cx 23; button 3 69,0..100,30 cx 0
+  not TBSTYLE_LIST, no labels, TB_SETBITMAPSIZE 32 x 32, TB_ADDBITMAP 3
+    after TB_SETBITMAPSIZE: TB_GETBUTTONSIZE 39 x 38
+    TB_ADDBITMAP 3 -> 0, its image list set 24 x 24 of 15
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 31 x 30
+    after the buttons: TB_GETBUTTONSIZE 31 x 30; button 0 0,0..31,30 cx 31; button 1 31,0..62,30 cx 31; button 2 62,0..93,30 cx 31; button 3 93,0..124,30 cx 0
+    TB_ADDBITMAP 2 -> 15, its image list set 24 x 24 of 25
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..31,22 cx 31; button 1 31,0..62,22 cx 31; button 2 62,0..93,22 cx 31; button 3 93,0..116,22 cx 0
+  not TBSTYLE_LIST, labels, TB_ADDBITMAP IDB_STD_SMALL_COLOR
+    TB_ADDBITMAP 0 -> 0, its image list set 16 x 16 of 15
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 23 x 22
+    after the buttons: TB_GETBUTTONSIZE 65 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..210,42 cx 0
+    TB_ADDBITMAP 1 -> 15, its image list set 16 x 16 of 37
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 31 x 50; button 0 0,0..44,50 cx 44; button 1 44,0..113,50 cx 69; button 2 113,0..145,50 cx 32; button 3 145,0..176,50 cx 0
+  not TBSTYLE_LIST, labels, TB_ADDBITMAP IDB_STD_LARGE_COLOR
+    TB_ADDBITMAP 1 -> 0, its image list set 24 x 24 of 15
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 31 x 30
+    after the buttons: TB_GETBUTTONSIZE 65 x 50; button 0 0,0..44,50 cx 44; button 1 44,0..113,50 cx 69; button 2 113,0..145,50 cx 32; button 3 145,0..210,50 cx 0
+    TB_ADDBITMAP 0 -> 15, its image list set 24 x 24 of 25
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..168,42 cx 0
+  not TBSTYLE_LIST, labels, TB_ADDBITMAP IDB_VIEW_SMALL_COLOR
+    TB_ADDBITMAP 4 -> 0, its image list set 16 x 16 of 12
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 23 x 22
+    after the buttons: TB_GETBUTTONSIZE 65 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..210,42 cx 0
+    TB_ADDBITMAP 5 -> 12, its image list set 16 x 16 of 30
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 31 x 50; button 0 0,0..44,50 cx 44; button 1 44,0..113,50 cx 69; button 2 113,0..145,50 cx 32; button 3 145,0..176,50 cx 0
+  not TBSTYLE_LIST, labels, TB_ADDBITMAP IDB_VIEW_LARGE_COLOR
+    TB_ADDBITMAP 5 -> 0, its image list set 24 x 24 of 12
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 31 x 30
+    after the buttons: TB_GETBUTTONSIZE 65 x 50; button 0 0,0..44,50 cx 44; button 1 44,0..113,50 cx 69; button 2 113,0..145,50 cx 32; button 3 145,0..210,50 cx 0
+    TB_ADDBITMAP 4 -> 12, its image list set 24 x 24 of 20
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..168,42 cx 0
+  not TBSTYLE_LIST, labels, TB_SETBITMAPSIZE 24 x 24, TB_ADDBITMAP IDB_STD_SMALL_COLOR
+    after TB_SETBITMAPSIZE: TB_GETBUTTONSIZE 31 x 30
+    TB_ADDBITMAP 0 -> 0, its image list set 16 x 16 of 15
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 23 x 22
+    after the buttons: TB_GETBUTTONSIZE 65 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..210,42 cx 0
+    TB_ADDBITMAP 1 -> 15, its image list set 16 x 16 of 37
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 31 x 50; button 0 0,0..44,50 cx 44; button 1 44,0..113,50 cx 69; button 2 113,0..145,50 cx 32; button 3 145,0..176,50 cx 0
+  not TBSTYLE_LIST, labels, TB_SETBITMAPSIZE 24 x 24, TB_ADDBITMAP IDB_STD_LARGE_COLOR
+    after TB_SETBITMAPSIZE: TB_GETBUTTONSIZE 31 x 30
+    TB_ADDBITMAP 1 -> 0, its image list set 24 x 24 of 15
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 31 x 30
+    after the buttons: TB_GETBUTTONSIZE 65 x 50; button 0 0,0..44,50 cx 44; button 1 44,0..113,50 cx 69; button 2 113,0..145,50 cx 32; button 3 145,0..210,50 cx 0
+    TB_ADDBITMAP 0 -> 15, its image list set 24 x 24 of 25
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..168,42 cx 0
+  not TBSTYLE_LIST, labels, TB_SETBITMAPSIZE 24 x 24, TB_ADDBITMAP IDB_VIEW_SMALL_COLOR
+    after TB_SETBITMAPSIZE: TB_GETBUTTONSIZE 31 x 30
+    TB_ADDBITMAP 4 -> 0, its image list set 16 x 16 of 12
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 23 x 22
+    after the buttons: TB_GETBUTTONSIZE 65 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..210,42 cx 0
+    TB_ADDBITMAP 5 -> 12, its image list set 16 x 16 of 30
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 31 x 50; button 0 0,0..44,50 cx 44; button 1 44,0..113,50 cx 69; button 2 113,0..145,50 cx 32; button 3 145,0..176,50 cx 0
+  not TBSTYLE_LIST, labels, TB_SETBITMAPSIZE 24 x 24, TB_ADDBITMAP IDB_VIEW_LARGE_COLOR
+    after TB_SETBITMAPSIZE: TB_GETBUTTONSIZE 31 x 30
+    TB_ADDBITMAP 5 -> 0, its image list set 24 x 24 of 12
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 31 x 30
+    after the buttons: TB_GETBUTTONSIZE 65 x 50; button 0 0,0..44,50 cx 44; button 1 44,0..113,50 cx 69; button 2 113,0..145,50 cx 32; button 3 145,0..210,50 cx 0
+    TB_ADDBITMAP 4 -> 12, its image list set 24 x 24 of 20
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..168,42 cx 0
+  not TBSTYLE_LIST, labels, TB_SETBITMAPSIZE 32 x 32, TB_ADDBITMAP IDB_STD_SMALL_COLOR
+    after TB_SETBITMAPSIZE: TB_GETBUTTONSIZE 39 x 38
+    TB_ADDBITMAP 0 -> 0, its image list set 16 x 16 of 15
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 23 x 22
+    after the buttons: TB_GETBUTTONSIZE 65 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..210,42 cx 0
+    TB_ADDBITMAP 1 -> 15, its image list set 16 x 16 of 37
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 31 x 50; button 0 0,0..44,50 cx 44; button 1 44,0..113,50 cx 69; button 2 113,0..145,50 cx 32; button 3 145,0..176,50 cx 0
+  not TBSTYLE_LIST, labels, TB_SETBITMAPSIZE 32 x 32, TB_ADDBITMAP IDB_STD_LARGE_COLOR
+    after TB_SETBITMAPSIZE: TB_GETBUTTONSIZE 39 x 38
+    TB_ADDBITMAP 1 -> 0, its image list set 24 x 24 of 15
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 31 x 30
+    after the buttons: TB_GETBUTTONSIZE 65 x 50; button 0 0,0..44,50 cx 44; button 1 44,0..113,50 cx 69; button 2 113,0..145,50 cx 32; button 3 145,0..210,50 cx 0
+    TB_ADDBITMAP 0 -> 15, its image list set 24 x 24 of 25
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..168,42 cx 0
+  not TBSTYLE_LIST, labels, TB_SETBITMAPSIZE 32 x 32, TB_ADDBITMAP IDB_VIEW_SMALL_COLOR
+    after TB_SETBITMAPSIZE: TB_GETBUTTONSIZE 39 x 38
+    TB_ADDBITMAP 4 -> 0, its image list set 16 x 16 of 12
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 23 x 22
+    after the buttons: TB_GETBUTTONSIZE 65 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..210,42 cx 0
+    TB_ADDBITMAP 5 -> 12, its image list set 16 x 16 of 30
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 31 x 50; button 0 0,0..44,50 cx 44; button 1 44,0..113,50 cx 69; button 2 113,0..145,50 cx 32; button 3 145,0..176,50 cx 0
+  not TBSTYLE_LIST, labels, TB_SETBITMAPSIZE 32 x 32, TB_ADDBITMAP IDB_VIEW_LARGE_COLOR
+    after TB_SETBITMAPSIZE: TB_GETBUTTONSIZE 39 x 38
+    TB_ADDBITMAP 5 -> 0, its image list set 24 x 24 of 12
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 31 x 30
+    after the buttons: TB_GETBUTTONSIZE 65 x 50; button 0 0,0..44,50 cx 44; button 1 44,0..113,50 cx 69; button 2 113,0..145,50 cx 32; button 3 145,0..210,50 cx 0
+    TB_ADDBITMAP 4 -> 12, its image list set 24 x 24 of 20
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 23 x 42; button 0 0,0..44,42 cx 44; button 1 44,0..113,42 cx 69; button 2 113,0..145,42 cx 32; button 3 145,0..168,42 cx 0
+  TBSTYLE_LIST, no labels, TB_ADDBITMAP IDB_STD_SMALL_COLOR
+    TB_ADDBITMAP 0 -> 0, its image list set 16 x 16 of 15
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 43 x 22
+    after the buttons: TB_GETBUTTONSIZE 43 x 22; button 0 0,0..27,22 cx 27; button 1 27,0..54,22 cx 27; button 2 54,0..81,22 cx 27; button 3 81,0..124,22 cx 0
+    TB_ADDBITMAP 1 -> 15, its image list set 16 x 16 of 37
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 51 x 30; button 0 0,0..27,30 cx 27; button 1 27,0..54,30 cx 27; button 2 54,0..81,30 cx 27; button 3 81,0..132,30 cx 0
+  TBSTYLE_LIST, no labels, TB_ADDBITMAP IDB_STD_LARGE_COLOR
+    TB_ADDBITMAP 1 -> 0, its image list set 24 x 24 of 15
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 51 x 30
+    after the buttons: TB_GETBUTTONSIZE 51 x 30; button 0 0,0..35,30 cx 35; button 1 35,0..70,30 cx 35; button 2 70,0..105,30 cx 35; button 3 105,0..156,30 cx 0
+    TB_ADDBITMAP 0 -> 15, its image list set 24 x 24 of 25
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..156,22 cx 0
+  TBSTYLE_LIST, no labels, TB_ADDBITMAP IDB_VIEW_SMALL_COLOR
+    TB_ADDBITMAP 4 -> 0, its image list set 16 x 16 of 12
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 43 x 22
+    after the buttons: TB_GETBUTTONSIZE 43 x 22; button 0 0,0..27,22 cx 27; button 1 27,0..54,22 cx 27; button 2 54,0..81,22 cx 27; button 3 81,0..124,22 cx 0
+    TB_ADDBITMAP 5 -> 12, its image list set 16 x 16 of 30
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 51 x 30; button 0 0,0..27,30 cx 27; button 1 27,0..54,30 cx 27; button 2 54,0..81,30 cx 27; button 3 81,0..132,30 cx 0
+  TBSTYLE_LIST, no labels, TB_ADDBITMAP IDB_VIEW_LARGE_COLOR
+    TB_ADDBITMAP 5 -> 0, its image list set 24 x 24 of 12
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 51 x 30
+    after the buttons: TB_GETBUTTONSIZE 51 x 30; button 0 0,0..35,30 cx 35; button 1 35,0..70,30 cx 35; button 2 70,0..105,30 cx 35; button 3 105,0..156,30 cx 0
+    TB_ADDBITMAP 4 -> 12, its image list set 24 x 24 of 20
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..156,22 cx 0
+  TBSTYLE_LIST, no labels, TB_ADDBITMAP IDB_HIST_SMALL_COLOR
+    TB_ADDBITMAP 8 -> 0, its image list set 16 x 16 of 5
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 43 x 22
+    after the buttons: TB_GETBUTTONSIZE 43 x 22; button 0 0,0..27,22 cx 27; button 1 27,0..54,22 cx 27; button 2 54,0..81,22 cx 27; button 3 81,0..124,22 cx 0
+    TB_ADDBITMAP 9 -> 5, its image list set 16 x 16 of 12
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 51 x 30; button 0 0,0..27,30 cx 27; button 1 27,0..54,30 cx 27; button 2 54,0..81,30 cx 27; button 3 81,0..132,30 cx 0
+  TBSTYLE_LIST, no labels, TB_ADDBITMAP IDB_HIST_LARGE_COLOR
+    TB_ADDBITMAP 9 -> 0, its image list set 24 x 24 of 5
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 51 x 30
+    after the buttons: TB_GETBUTTONSIZE 51 x 30; button 0 0,0..35,30 cx 35; button 1 35,0..70,30 cx 35; button 2 70,0..105,30 cx 35; button 3 105,0..156,30 cx 0
+    TB_ADDBITMAP 8 -> 5, its image list set 24 x 24 of 8
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..156,22 cx 0
+  TBSTYLE_LIST, no labels, TB_ADDBITMAP 2
+    TB_ADDBITMAP 2 -> 0, its image list set 16 x 16 of 15
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 43 x 22
+    after the buttons: TB_GETBUTTONSIZE 43 x 22; button 0 0,0..27,22 cx 27; button 1 27,0..54,22 cx 27; button 2 54,0..81,22 cx 27; button 3 81,0..124,22 cx 0
+    TB_ADDBITMAP 3 -> 15, its image list set 16 x 16 of 37
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 51 x 30; button 0 0,0..27,30 cx 27; button 1 27,0..54,30 cx 27; button 2 54,0..81,30 cx 27; button 3 81,0..132,30 cx 0
+  TBSTYLE_LIST, no labels, TB_ADDBITMAP 3
+    TB_ADDBITMAP 3 -> 0, its image list set 24 x 24 of 15
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 51 x 30
+    after the buttons: TB_GETBUTTONSIZE 51 x 30; button 0 0,0..35,30 cx 35; button 1 35,0..70,30 cx 35; button 2 70,0..105,30 cx 35; button 3 105,0..156,30 cx 0
+    TB_ADDBITMAP 2 -> 15, its image list set 24 x 24 of 25
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..156,22 cx 0
+  TBSTYLE_LIST, no labels, TB_SETBITMAPSIZE 20 x 10, TB_ADDBITMAP IDB_STD_SMALL_COLOR
+    after TB_SETBITMAPSIZE: TB_GETBUTTONSIZE 47 x 16
+    TB_ADDBITMAP 0 -> 0, its image list set 16 x 16 of 15
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 47 x 22
+    after the buttons: TB_GETBUTTONSIZE 47 x 22; button 0 0,0..27,22 cx 27; button 1 27,0..54,22 cx 27; button 2 54,0..81,22 cx 27; button 3 81,0..128,22 cx 0
+    TB_ADDBITMAP 1 -> 15, its image list set 16 x 16 of 37
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 51 x 30; button 0 0,0..27,30 cx 27; button 1 27,0..54,30 cx 27; button 2 54,0..81,30 cx 27; button 3 81,0..132,30 cx 0
+  TBSTYLE_LIST, no labels, TB_SETBITMAPSIZE 20 x 10, TB_ADDBITMAP IDB_STD_LARGE_COLOR
+    after TB_SETBITMAPSIZE: TB_GETBUTTONSIZE 47 x 16
+    TB_ADDBITMAP 1 -> 0, its image list set 24 x 24 of 15
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 55 x 30
+    after the buttons: TB_GETBUTTONSIZE 55 x 30; button 0 0,0..35,30 cx 35; button 1 35,0..70,30 cx 35; button 2 70,0..105,30 cx 35; button 3 105,0..160,30 cx 0
+    TB_ADDBITMAP 0 -> 15, its image list set 24 x 24 of 25
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..156,22 cx 0
+  TBSTYLE_LIST, no labels, TB_SETBITMAPSIZE 20 x 10, TB_ADDBITMAP IDB_VIEW_SMALL_COLOR
+    after TB_SETBITMAPSIZE: TB_GETBUTTONSIZE 47 x 16
+    TB_ADDBITMAP 4 -> 0, its image list set 16 x 16 of 12
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 47 x 22
+    after the buttons: TB_GETBUTTONSIZE 47 x 22; button 0 0,0..27,22 cx 27; button 1 27,0..54,22 cx 27; button 2 54,0..81,22 cx 27; button 3 81,0..128,22 cx 0
+    TB_ADDBITMAP 5 -> 12, its image list set 16 x 16 of 30
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 51 x 30; button 0 0,0..27,30 cx 27; button 1 27,0..54,30 cx 27; button 2 54,0..81,30 cx 27; button 3 81,0..132,30 cx 0
+  TBSTYLE_LIST, no labels, TB_SETBITMAPSIZE 20 x 10, TB_ADDBITMAP IDB_VIEW_LARGE_COLOR
+    after TB_SETBITMAPSIZE: TB_GETBUTTONSIZE 47 x 16
+    TB_ADDBITMAP 5 -> 0, its image list set 24 x 24 of 12
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 55 x 30
+    after the buttons: TB_GETBUTTONSIZE 55 x 30; button 0 0,0..35,30 cx 35; button 1 35,0..70,30 cx 35; button 2 70,0..105,30 cx 35; button 3 105,0..160,30 cx 0
+    TB_ADDBITMAP 4 -> 12, its image list set 24 x 24 of 20
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..156,22 cx 0
+  TBSTYLE_LIST, no labels, TB_SETBITMAPSIZE 20 x 10, TB_ADDBITMAP IDB_HIST_SMALL_COLOR
+    after TB_SETBITMAPSIZE: TB_GETBUTTONSIZE 47 x 16
+    TB_ADDBITMAP 8 -> 0, its image list set 16 x 16 of 5
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 47 x 22
+    after the buttons: TB_GETBUTTONSIZE 47 x 22; button 0 0,0..27,22 cx 27; button 1 27,0..54,22 cx 27; button 2 54,0..81,22 cx 27; button 3 81,0..128,22 cx 0
+    TB_ADDBITMAP 9 -> 5, its image list set 16 x 16 of 12
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 51 x 30; button 0 0,0..27,30 cx 27; button 1 27,0..54,30 cx 27; button 2 54,0..81,30 cx 27; button 3 81,0..132,30 cx 0
+  TBSTYLE_LIST, no labels, TB_SETBITMAPSIZE 20 x 10, TB_ADDBITMAP IDB_HIST_LARGE_COLOR
+    after TB_SETBITMAPSIZE: TB_GETBUTTONSIZE 47 x 16
+    TB_ADDBITMAP 9 -> 0, its image list set 24 x 24 of 5
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 55 x 30
+    after the buttons: TB_GETBUTTONSIZE 55 x 30; button 0 0,0..35,30 cx 35; button 1 35,0..70,30 cx 35; button 2 70,0..105,30 cx 35; button 3 105,0..160,30 cx 0
+    TB_ADDBITMAP 8 -> 5, its image list set 24 x 24 of 8
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..156,22 cx 0
+  TBSTYLE_LIST, no labels, TB_SETBITMAPSIZE 20 x 10, TB_ADDBITMAP 2
+    after TB_SETBITMAPSIZE: TB_GETBUTTONSIZE 47 x 16
+    TB_ADDBITMAP 2 -> 0, its image list set 16 x 16 of 15
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 47 x 22
+    after the buttons: TB_GETBUTTONSIZE 47 x 22; button 0 0,0..27,22 cx 27; button 1 27,0..54,22 cx 27; button 2 54,0..81,22 cx 27; button 3 81,0..128,22 cx 0
+    TB_ADDBITMAP 3 -> 15, its image list set 16 x 16 of 37
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 51 x 30; button 0 0,0..27,30 cx 27; button 1 27,0..54,30 cx 27; button 2 54,0..81,30 cx 27; button 3 81,0..132,30 cx 0
+  TBSTYLE_LIST, no labels, TB_SETBITMAPSIZE 20 x 10, TB_ADDBITMAP 3
+    after TB_SETBITMAPSIZE: TB_GETBUTTONSIZE 47 x 16
+    TB_ADDBITMAP 3 -> 0, its image list set 24 x 24 of 15
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 55 x 30
+    after the buttons: TB_GETBUTTONSIZE 55 x 30; button 0 0,0..35,30 cx 35; button 1 35,0..70,30 cx 35; button 2 70,0..105,30 cx 35; button 3 105,0..160,30 cx 0
+    TB_ADDBITMAP 2 -> 15, its image list set 24 x 24 of 25
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..156,22 cx 0
+  TBSTYLE_LIST, no labels, TB_SETBITMAPSIZE 24 x 24, TB_ADDBITMAP IDB_STD_SMALL_COLOR
+    after TB_SETBITMAPSIZE: TB_GETBUTTONSIZE 51 x 30
+    TB_ADDBITMAP 0 -> 0, its image list set 16 x 16 of 15
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 51 x 22
+    after the buttons: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..27,22 cx 27; button 1 27,0..54,22 cx 27; button 2 54,0..81,22 cx 27; button 3 81,0..132,22 cx 0
+    TB_ADDBITMAP 1 -> 15, its image list set 16 x 16 of 37
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 51 x 30; button 0 0,0..27,30 cx 27; button 1 27,0..54,30 cx 27; button 2 54,0..81,30 cx 27; button 3 81,0..132,30 cx 0
+  TBSTYLE_LIST, no labels, TB_SETBITMAPSIZE 24 x 24, TB_ADDBITMAP IDB_STD_LARGE_COLOR
+    after TB_SETBITMAPSIZE: TB_GETBUTTONSIZE 51 x 30
+    TB_ADDBITMAP 1 -> 0, its image list set 24 x 24 of 15
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 51 x 30
+    after the buttons: TB_GETBUTTONSIZE 51 x 30; button 0 0,0..35,30 cx 35; button 1 35,0..70,30 cx 35; button 2 70,0..105,30 cx 35; button 3 105,0..156,30 cx 0
+    TB_ADDBITMAP 0 -> 15, its image list set 24 x 24 of 25
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..156,22 cx 0
+  TBSTYLE_LIST, no labels, TB_SETBITMAPSIZE 24 x 24, TB_ADDBITMAP IDB_VIEW_SMALL_COLOR
+    after TB_SETBITMAPSIZE: TB_GETBUTTONSIZE 51 x 30
+    TB_ADDBITMAP 4 -> 0, its image list set 16 x 16 of 12
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 51 x 22
+    after the buttons: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..27,22 cx 27; button 1 27,0..54,22 cx 27; button 2 54,0..81,22 cx 27; button 3 81,0..132,22 cx 0
+    TB_ADDBITMAP 5 -> 12, its image list set 16 x 16 of 30
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 51 x 30; button 0 0,0..27,30 cx 27; button 1 27,0..54,30 cx 27; button 2 54,0..81,30 cx 27; button 3 81,0..132,30 cx 0
+  TBSTYLE_LIST, no labels, TB_SETBITMAPSIZE 24 x 24, TB_ADDBITMAP IDB_VIEW_LARGE_COLOR
+    after TB_SETBITMAPSIZE: TB_GETBUTTONSIZE 51 x 30
+    TB_ADDBITMAP 5 -> 0, its image list set 24 x 24 of 12
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 51 x 30
+    after the buttons: TB_GETBUTTONSIZE 51 x 30; button 0 0,0..35,30 cx 35; button 1 35,0..70,30 cx 35; button 2 70,0..105,30 cx 35; button 3 105,0..156,30 cx 0
+    TB_ADDBITMAP 4 -> 12, its image list set 24 x 24 of 20
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..156,22 cx 0
+  TBSTYLE_LIST, no labels, TB_SETBITMAPSIZE 24 x 24, TB_ADDBITMAP IDB_HIST_SMALL_COLOR
+    after TB_SETBITMAPSIZE: TB_GETBUTTONSIZE 51 x 30
+    TB_ADDBITMAP 8 -> 0, its image list set 16 x 16 of 5
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 51 x 22
+    after the buttons: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..27,22 cx 27; button 1 27,0..54,22 cx 27; button 2 54,0..81,22 cx 27; button 3 81,0..132,22 cx 0
+    TB_ADDBITMAP 9 -> 5, its image list set 16 x 16 of 12
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 51 x 30; button 0 0,0..27,30 cx 27; button 1 27,0..54,30 cx 27; button 2 54,0..81,30 cx 27; button 3 81,0..132,30 cx 0
+  TBSTYLE_LIST, no labels, TB_SETBITMAPSIZE 24 x 24, TB_ADDBITMAP IDB_HIST_LARGE_COLOR
+    after TB_SETBITMAPSIZE: TB_GETBUTTONSIZE 51 x 30
+    TB_ADDBITMAP 9 -> 0, its image list set 24 x 24 of 5
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 51 x 30
+    after the buttons: TB_GETBUTTONSIZE 51 x 30; button 0 0,0..35,30 cx 35; button 1 35,0..70,30 cx 35; button 2 70,0..105,30 cx 35; button 3 105,0..156,30 cx 0
+    TB_ADDBITMAP 8 -> 5, its image list set 24 x 24 of 8
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..156,22 cx 0
+  TBSTYLE_LIST, no labels, TB_SETBITMAPSIZE 24 x 24, TB_ADDBITMAP 2
+    after TB_SETBITMAPSIZE: TB_GETBUTTONSIZE 51 x 30
+    TB_ADDBITMAP 2 -> 0, its image list set 16 x 16 of 15
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 51 x 22
+    after the buttons: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..27,22 cx 27; button 1 27,0..54,22 cx 27; button 2 54,0..81,22 cx 27; button 3 81,0..132,22 cx 0
+    TB_ADDBITMAP 3 -> 15, its image list set 16 x 16 of 37
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 51 x 30; button 0 0,0..27,30 cx 27; button 1 27,0..54,30 cx 27; button 2 54,0..81,30 cx 27; button 3 81,0..132,30 cx 0
+  TBSTYLE_LIST, no labels, TB_SETBITMAPSIZE 24 x 24, TB_ADDBITMAP 3
+    after TB_SETBITMAPSIZE: TB_GETBUTTONSIZE 51 x 30
+    TB_ADDBITMAP 3 -> 0, its image list set 24 x 24 of 15
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 51 x 30
+    after the buttons: TB_GETBUTTONSIZE 51 x 30; button 0 0,0..35,30 cx 35; button 1 35,0..70,30 cx 35; button 2 70,0..105,30 cx 35; button 3 105,0..156,30 cx 0
+    TB_ADDBITMAP 2 -> 15, its image list set 24 x 24 of 25
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..156,22 cx 0
+  TBSTYLE_LIST, no labels, TB_SETBITMAPSIZE 32 x 32, TB_ADDBITMAP IDB_STD_SMALL_COLOR
+    after TB_SETBITMAPSIZE: TB_GETBUTTONSIZE 59 x 38
+    TB_ADDBITMAP 0 -> 0, its image list set 16 x 16 of 15
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 59 x 22
+    after the buttons: TB_GETBUTTONSIZE 59 x 22; button 0 0,0..27,22 cx 27; button 1 27,0..54,22 cx 27; button 2 54,0..81,22 cx 27; button 3 81,0..140,22 cx 0
+    TB_ADDBITMAP 1 -> 15, its image list set 16 x 16 of 37
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 51 x 30; button 0 0,0..27,30 cx 27; button 1 27,0..54,30 cx 27; button 2 54,0..81,30 cx 27; button 3 81,0..132,30 cx 0
+  TBSTYLE_LIST, no labels, TB_SETBITMAPSIZE 32 x 32, TB_ADDBITMAP IDB_STD_LARGE_COLOR
+    after TB_SETBITMAPSIZE: TB_GETBUTTONSIZE 59 x 38
+    TB_ADDBITMAP 1 -> 0, its image list set 24 x 24 of 15
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 67 x 30
+    after the buttons: TB_GETBUTTONSIZE 67 x 30; button 0 0,0..35,30 cx 35; button 1 35,0..70,30 cx 35; button 2 70,0..105,30 cx 35; button 3 105,0..172,30 cx 0
+    TB_ADDBITMAP 0 -> 15, its image list set 24 x 24 of 25
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..156,22 cx 0
+  TBSTYLE_LIST, no labels, TB_SETBITMAPSIZE 32 x 32, TB_ADDBITMAP IDB_VIEW_SMALL_COLOR
+    after TB_SETBITMAPSIZE: TB_GETBUTTONSIZE 59 x 38
+    TB_ADDBITMAP 4 -> 0, its image list set 16 x 16 of 12
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 59 x 22
+    after the buttons: TB_GETBUTTONSIZE 59 x 22; button 0 0,0..27,22 cx 27; button 1 27,0..54,22 cx 27; button 2 54,0..81,22 cx 27; button 3 81,0..140,22 cx 0
+    TB_ADDBITMAP 5 -> 12, its image list set 16 x 16 of 30
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 51 x 30; button 0 0,0..27,30 cx 27; button 1 27,0..54,30 cx 27; button 2 54,0..81,30 cx 27; button 3 81,0..132,30 cx 0
+  TBSTYLE_LIST, no labels, TB_SETBITMAPSIZE 32 x 32, TB_ADDBITMAP IDB_VIEW_LARGE_COLOR
+    after TB_SETBITMAPSIZE: TB_GETBUTTONSIZE 59 x 38
+    TB_ADDBITMAP 5 -> 0, its image list set 24 x 24 of 12
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 67 x 30
+    after the buttons: TB_GETBUTTONSIZE 67 x 30; button 0 0,0..35,30 cx 35; button 1 35,0..70,30 cx 35; button 2 70,0..105,30 cx 35; button 3 105,0..172,30 cx 0
+    TB_ADDBITMAP 4 -> 12, its image list set 24 x 24 of 20
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..156,22 cx 0
+  TBSTYLE_LIST, no labels, TB_SETBITMAPSIZE 32 x 32, TB_ADDBITMAP IDB_HIST_SMALL_COLOR
+    after TB_SETBITMAPSIZE: TB_GETBUTTONSIZE 59 x 38
+    TB_ADDBITMAP 8 -> 0, its image list set 16 x 16 of 5
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 59 x 22
+    after the buttons: TB_GETBUTTONSIZE 59 x 22; button 0 0,0..27,22 cx 27; button 1 27,0..54,22 cx 27; button 2 54,0..81,22 cx 27; button 3 81,0..140,22 cx 0
+    TB_ADDBITMAP 9 -> 5, its image list set 16 x 16 of 12
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 51 x 30; button 0 0,0..27,30 cx 27; button 1 27,0..54,30 cx 27; button 2 54,0..81,30 cx 27; button 3 81,0..132,30 cx 0
+  TBSTYLE_LIST, no labels, TB_SETBITMAPSIZE 32 x 32, TB_ADDBITMAP IDB_HIST_LARGE_COLOR
+    after TB_SETBITMAPSIZE: TB_GETBUTTONSIZE 59 x 38
+    TB_ADDBITMAP 9 -> 0, its image list set 24 x 24 of 5
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 67 x 30
+    after the buttons: TB_GETBUTTONSIZE 67 x 30; button 0 0,0..35,30 cx 35; button 1 35,0..70,30 cx 35; button 2 70,0..105,30 cx 35; button 3 105,0..172,30 cx 0
+    TB_ADDBITMAP 8 -> 5, its image list set 24 x 24 of 8
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..156,22 cx 0
+  TBSTYLE_LIST, no labels, TB_SETBITMAPSIZE 32 x 32, TB_ADDBITMAP 2
+    after TB_SETBITMAPSIZE: TB_GETBUTTONSIZE 59 x 38
+    TB_ADDBITMAP 2 -> 0, its image list set 16 x 16 of 15
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 59 x 22
+    after the buttons: TB_GETBUTTONSIZE 59 x 22; button 0 0,0..27,22 cx 27; button 1 27,0..54,22 cx 27; button 2 54,0..81,22 cx 27; button 3 81,0..140,22 cx 0
+    TB_ADDBITMAP 3 -> 15, its image list set 16 x 16 of 37
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 51 x 30; button 0 0,0..27,30 cx 27; button 1 27,0..54,30 cx 27; button 2 54,0..81,30 cx 27; button 3 81,0..132,30 cx 0
+  TBSTYLE_LIST, no labels, TB_SETBITMAPSIZE 32 x 32, TB_ADDBITMAP 3
+    after TB_SETBITMAPSIZE: TB_GETBUTTONSIZE 59 x 38
+    TB_ADDBITMAP 3 -> 0, its image list set 24 x 24 of 15
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 67 x 30
+    after the buttons: TB_GETBUTTONSIZE 67 x 30; button 0 0,0..35,30 cx 35; button 1 35,0..70,30 cx 35; button 2 70,0..105,30 cx 35; button 3 105,0..172,30 cx 0
+    TB_ADDBITMAP 2 -> 15, its image list set 24 x 24 of 25
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 51 x 22; button 0 0,0..35,22 cx 35; button 1 35,0..70,22 cx 35; button 2 70,0..105,22 cx 35; button 3 105,0..156,22 cx 0
+  TBSTYLE_LIST, labels, TB_ADDBITMAP IDB_STD_SMALL_COLOR
+    TB_ADDBITMAP 0 -> 0, its image list set 16 x 16 of 15
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 43 x 22
+    after the buttons: TB_GETBUTTONSIZE 85 x 25; button 0 0,0..64,25 cx 64; button 1 64,0..153,25 cx 89; button 2 153,0..205,25 cx 52; button 3 205,0..290,25 cx 0
+    TB_ADDBITMAP 1 -> 15, its image list set 16 x 16 of 37
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 51 x 30; button 0 0,0..64,30 cx 64; button 1 64,0..153,30 cx 89; button 2 153,0..205,30 cx 52; button 3 205,0..256,30 cx 0
+  TBSTYLE_LIST, labels, TB_ADDBITMAP IDB_STD_LARGE_COLOR
+    TB_ADDBITMAP 1 -> 0, its image list set 24 x 24 of 15
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 51 x 30
+    after the buttons: TB_GETBUTTONSIZE 93 x 30; button 0 0,0..72,30 cx 72; button 1 72,0..169,30 cx 97; button 2 169,0..229,30 cx 60; button 3 229,0..322,30 cx 0
+    TB_ADDBITMAP 0 -> 15, its image list set 24 x 24 of 25
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..72,25 cx 72; button 1 72,0..169,25 cx 97; button 2 169,0..229,25 cx 60; button 3 229,0..280,25 cx 0
+  TBSTYLE_LIST, labels, TB_ADDBITMAP IDB_VIEW_SMALL_COLOR
+    TB_ADDBITMAP 4 -> 0, its image list set 16 x 16 of 12
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 43 x 22
+    after the buttons: TB_GETBUTTONSIZE 85 x 25; button 0 0,0..64,25 cx 64; button 1 64,0..153,25 cx 89; button 2 153,0..205,25 cx 52; button 3 205,0..290,25 cx 0
+    TB_ADDBITMAP 5 -> 12, its image list set 16 x 16 of 30
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 51 x 30; button 0 0,0..64,30 cx 64; button 1 64,0..153,30 cx 89; button 2 153,0..205,30 cx 52; button 3 205,0..256,30 cx 0
+  TBSTYLE_LIST, labels, TB_ADDBITMAP IDB_VIEW_LARGE_COLOR
+    TB_ADDBITMAP 5 -> 0, its image list set 24 x 24 of 12
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 51 x 30
+    after the buttons: TB_GETBUTTONSIZE 93 x 30; button 0 0,0..72,30 cx 72; button 1 72,0..169,30 cx 97; button 2 169,0..229,30 cx 60; button 3 229,0..322,30 cx 0
+    TB_ADDBITMAP 4 -> 12, its image list set 24 x 24 of 20
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..72,25 cx 72; button 1 72,0..169,25 cx 97; button 2 169,0..229,25 cx 60; button 3 229,0..280,25 cx 0
+  TBSTYLE_LIST, labels, TB_SETBITMAPSIZE 24 x 24, TB_ADDBITMAP IDB_STD_SMALL_COLOR
+    after TB_SETBITMAPSIZE: TB_GETBUTTONSIZE 51 x 30
+    TB_ADDBITMAP 0 -> 0, its image list set 16 x 16 of 15
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 51 x 22
+    after the buttons: TB_GETBUTTONSIZE 85 x 25; button 0 0,0..64,25 cx 64; button 1 64,0..153,25 cx 89; button 2 153,0..205,25 cx 52; button 3 205,0..290,25 cx 0
+    TB_ADDBITMAP 1 -> 15, its image list set 16 x 16 of 37
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 51 x 30; button 0 0,0..64,30 cx 64; button 1 64,0..153,30 cx 89; button 2 153,0..205,30 cx 52; button 3 205,0..256,30 cx 0
+  TBSTYLE_LIST, labels, TB_SETBITMAPSIZE 24 x 24, TB_ADDBITMAP IDB_STD_LARGE_COLOR
+    after TB_SETBITMAPSIZE: TB_GETBUTTONSIZE 51 x 30
+    TB_ADDBITMAP 1 -> 0, its image list set 24 x 24 of 15
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 51 x 30
+    after the buttons: TB_GETBUTTONSIZE 93 x 30; button 0 0,0..72,30 cx 72; button 1 72,0..169,30 cx 97; button 2 169,0..229,30 cx 60; button 3 229,0..322,30 cx 0
+    TB_ADDBITMAP 0 -> 15, its image list set 24 x 24 of 25
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..72,25 cx 72; button 1 72,0..169,25 cx 97; button 2 169,0..229,25 cx 60; button 3 229,0..280,25 cx 0
+  TBSTYLE_LIST, labels, TB_SETBITMAPSIZE 24 x 24, TB_ADDBITMAP IDB_VIEW_SMALL_COLOR
+    after TB_SETBITMAPSIZE: TB_GETBUTTONSIZE 51 x 30
+    TB_ADDBITMAP 4 -> 0, its image list set 16 x 16 of 12
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 51 x 22
+    after the buttons: TB_GETBUTTONSIZE 85 x 25; button 0 0,0..64,25 cx 64; button 1 64,0..153,25 cx 89; button 2 153,0..205,25 cx 52; button 3 205,0..290,25 cx 0
+    TB_ADDBITMAP 5 -> 12, its image list set 16 x 16 of 30
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 51 x 30; button 0 0,0..64,30 cx 64; button 1 64,0..153,30 cx 89; button 2 153,0..205,30 cx 52; button 3 205,0..256,30 cx 0
+  TBSTYLE_LIST, labels, TB_SETBITMAPSIZE 24 x 24, TB_ADDBITMAP IDB_VIEW_LARGE_COLOR
+    after TB_SETBITMAPSIZE: TB_GETBUTTONSIZE 51 x 30
+    TB_ADDBITMAP 5 -> 0, its image list set 24 x 24 of 12
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 51 x 30
+    after the buttons: TB_GETBUTTONSIZE 93 x 30; button 0 0,0..72,30 cx 72; button 1 72,0..169,30 cx 97; button 2 169,0..229,30 cx 60; button 3 229,0..322,30 cx 0
+    TB_ADDBITMAP 4 -> 12, its image list set 24 x 24 of 20
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..72,25 cx 72; button 1 72,0..169,25 cx 97; button 2 169,0..229,25 cx 60; button 3 229,0..280,25 cx 0
+  TBSTYLE_LIST, labels, TB_SETBITMAPSIZE 32 x 32, TB_ADDBITMAP IDB_STD_SMALL_COLOR
+    after TB_SETBITMAPSIZE: TB_GETBUTTONSIZE 59 x 38
+    TB_ADDBITMAP 0 -> 0, its image list set 16 x 16 of 15
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 59 x 22
+    after the buttons: TB_GETBUTTONSIZE 85 x 25; button 0 0,0..64,25 cx 64; button 1 64,0..153,25 cx 89; button 2 153,0..205,25 cx 52; button 3 205,0..290,25 cx 0
+    TB_ADDBITMAP 1 -> 15, its image list set 16 x 16 of 37
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 51 x 30; button 0 0,0..64,30 cx 64; button 1 64,0..153,30 cx 89; button 2 153,0..205,30 cx 52; button 3 205,0..256,30 cx 0
+  TBSTYLE_LIST, labels, TB_SETBITMAPSIZE 32 x 32, TB_ADDBITMAP IDB_STD_LARGE_COLOR
+    after TB_SETBITMAPSIZE: TB_GETBUTTONSIZE 59 x 38
+    TB_ADDBITMAP 1 -> 0, its image list set 24 x 24 of 15
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 67 x 30
+    after the buttons: TB_GETBUTTONSIZE 93 x 30; button 0 0,0..72,30 cx 72; button 1 72,0..169,30 cx 97; button 2 169,0..229,30 cx 60; button 3 229,0..322,30 cx 0
+    TB_ADDBITMAP 0 -> 15, its image list set 24 x 24 of 25
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..72,25 cx 72; button 1 72,0..169,25 cx 97; button 2 169,0..229,25 cx 60; button 3 229,0..280,25 cx 0
+  TBSTYLE_LIST, labels, TB_SETBITMAPSIZE 32 x 32, TB_ADDBITMAP IDB_VIEW_SMALL_COLOR
+    after TB_SETBITMAPSIZE: TB_GETBUTTONSIZE 59 x 38
+    TB_ADDBITMAP 4 -> 0, its image list set 16 x 16 of 12
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 59 x 22
+    after the buttons: TB_GETBUTTONSIZE 85 x 25; button 0 0,0..64,25 cx 64; button 1 64,0..153,25 cx 89; button 2 153,0..205,25 cx 52; button 3 205,0..290,25 cx 0
+    TB_ADDBITMAP 5 -> 12, its image list set 16 x 16 of 30
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 51 x 30; button 0 0,0..64,30 cx 64; button 1 64,0..153,30 cx 89; button 2 153,0..205,30 cx 52; button 3 205,0..256,30 cx 0
+  TBSTYLE_LIST, labels, TB_SETBITMAPSIZE 32 x 32, TB_ADDBITMAP IDB_VIEW_LARGE_COLOR
+    after TB_SETBITMAPSIZE: TB_GETBUTTONSIZE 59 x 38
+    TB_ADDBITMAP 5 -> 0, its image list set 24 x 24 of 12
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 67 x 30
+    after the buttons: TB_GETBUTTONSIZE 93 x 30; button 0 0,0..72,30 cx 72; button 1 72,0..169,30 cx 97; button 2 169,0..229,30 cx 60; button 3 229,0..322,30 cx 0
+    TB_ADDBITMAP 4 -> 12, its image list set 24 x 24 of 20
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 51 x 25; button 0 0,0..72,25 cx 72; button 1 72,0..169,25 cx 97; button 2 169,0..229,25 cx 60; button 3 229,0..280,25 cx 0
+  not TBSTYLE_LIST, TB_SETIMAGELIST 16 x 16, TB_ADDBITMAP IDB_STD_SMALL_COLOR
+    after TB_SETIMAGELIST: TB_GETBUTTONSIZE 23 x 22
+    TB_ADDBITMAP 0 -> 0, its image list the same 16 x 16 of 18
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 23 x 22
+    after the buttons: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..23,22 cx 23; button 1 23,0..46,22 cx 23; button 2 46,0..69,22 cx 23; button 3 69,0..92,22 cx 0
+  not TBSTYLE_LIST, TB_SETIMAGELIST 16 x 16, TB_ADDBITMAP IDB_STD_LARGE_COLOR
+    after TB_SETIMAGELIST: TB_GETBUTTONSIZE 23 x 22
+    TB_ADDBITMAP 1 -> 0, its image list the same 16 x 16 of 25
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 31 x 30
+    after the buttons: TB_GETBUTTONSIZE 31 x 30; button 0 0,0..31,30 cx 31; button 1 31,0..62,30 cx 31; button 2 62,0..93,30 cx 31; button 3 93,0..124,30 cx 0
+  TBSTYLE_LIST, TB_SETIMAGELIST 16 x 16, TB_ADDBITMAP IDB_STD_SMALL_COLOR
+    after TB_SETIMAGELIST: TB_GETBUTTONSIZE 43 x 22
+    TB_ADDBITMAP 0 -> 0, its image list the same 16 x 16 of 18
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 43 x 22
+    after the buttons: TB_GETBUTTONSIZE 43 x 22; button 0 0,0..27,22 cx 27; button 1 27,0..54,22 cx 27; button 2 54,0..81,22 cx 27; button 3 81,0..124,22 cx 0
+  TBSTYLE_LIST, TB_SETIMAGELIST 16 x 16, TB_ADDBITMAP IDB_STD_LARGE_COLOR
+    after TB_SETIMAGELIST: TB_GETBUTTONSIZE 43 x 22
+    TB_ADDBITMAP 1 -> 0, its image list the same 16 x 16 of 25
+    after TB_ADDBITMAP: TB_GETBUTTONSIZE 51 x 30
+    after the buttons: TB_GETBUTTONSIZE 51 x 30; button 0 0,0..35,30 cx 35; button 1 35,0..70,30 cx 35; button 2 70,0..105,30 cx 35; button 3 105,0..156,30 cx 0
+done

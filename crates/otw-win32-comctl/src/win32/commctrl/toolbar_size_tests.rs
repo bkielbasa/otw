@@ -623,9 +623,9 @@ fn a_toolbars_buttons_size_before_and_after_labels_as_on_windows() {
 /// Labels are in Segoe UI 9 there and OTW's face here: a labelled
 /// toolbar with a padding is compared by how far its sizes are from
 /// the same toolbar's with 7 x 6 (Windows' and ours), elsewhere a
-/// label's width is left out and a line taken as OTW's. Left out: what
-/// BTNS_AUTOSIZE buttons keep across TB_SETIMAGELIST (Windows keeps
-/// the width they were given) and version 6's widths after WM_SETFONT.
+/// label's width is left out and a line taken as OTW's. (What
+/// BTNS_AUTOSIZE buttons keep across TB_SETIMAGELIST and version 6's
+/// widths after WM_SETFONT: #1086, `toolbar_width_tests`.)
 #[test]
 fn a_toolbar_pads_and_sizes_its_buttons_by_its_images_as_windows() {
     let numbers = |text: &str| -> Vec<i32> { text.split(|c: char| !c.is_ascii_digit() && c != '-').filter(|n| !n.is_empty() && *n != "-").map(|n| n.parse().unwrap()).collect() };

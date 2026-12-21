@@ -138,16 +138,17 @@ fn labels_under_the_images_make_the_buttons_taller_and_as_wide_as_the_widest() {
 fn mixed_buttons_show_only_showtext_labels() {
     let (ctx, mut memory, hwnd) = labelled_toolbar(4, TBSTYLE_LIST);
     toolbar_proc(&ctx, &mut memory, hwnd, 0x454, 0, TBSTYLE_EX_DRAWDDARROWS);
-    add_buttons(&ctx, &mut memory, hwnd, &[(-2, 1, BTNS_AUTOSIZE, "Hidden label"), (-2, 2, BTNS_AUTOSIZE | BTNS_SHOWTEXT, "Shown")]);
+    add_buttons(&ctx, &mut memory, hwnd, &[(0, 1, BTNS_AUTOSIZE, "Hidden label"), (-2, 2, BTNS_AUTOSIZE | BTNS_SHOWTEXT, "Shown")]);
     let with_both = size_of_buttons(&ctx, &mut memory, hwnd);
     assert_eq!(with_both.0, 2 * EDGE + 16 + width_of(&ctx, "Hidden label") + PAD.0);
     toolbar_proc(&ctx, &mut memory, hwnd, 0x454, TBSTYLE_EX_MIXEDBUTTONS, TBSTYLE_EX_MIXEDBUTTONS);
     assert_eq!(toolbar_proc(&ctx, &mut memory, hwnd, 0x455, 0, 0), TBSTYLE_EX_MIXEDBUTTONS | TBSTYLE_EX_DRAWDDARROWS, "the mask keeps the others");
-    let shown = 2 * EDGE + 16 + width_of(&ctx, "Shown") + PAD.0;
-    assert_eq!(size_of_buttons(&ctx, &mut memory, hwnd).0, shown);
-    // The first shows no label: the toolbar's width (no BTNS_AUTOSIZE
-    // without a label shown); the second its own.
-    assert_eq!(item_rect(&ctx, &mut memory, hwnd, 0).width(), shown);
+    // (Hidden labels count across still, #1086.)
+    assert_eq!(size_of_buttons(&ctx, &mut memory, hwnd).0, with_both.0);
+    // The first shows no label: its image, the gap and the edges
+    // (#1086, tb1086.c, run 50801590477: 24 with images of 16); the
+    // second its own.
+    assert_eq!(item_rect(&ctx, &mut memory, hwnd, 0).width(), 16 + LIST_GAP + 2 * EDGE);
     assert_eq!(item_rect(&ctx, &mut memory, hwnd, 1).width(), 2 * EDGE + width_of(&ctx, "Shown") + PAD.0, "I_IMAGENONE: no room for an image");
     let toolbar = with_toolbar(&ctx, hwnd, |t| t.clone());
     let m = metrics(&ctx, hwnd);
@@ -188,7 +189,8 @@ fn a_toolbar_of_images_alone_keeps_its_sizes() {
     toolbar_proc(&ctx, &mut memory, hwnd, 0x420, 0, 16 | 16 << 16);
     add_buttons(&ctx, &mut memory, hwnd, &[(2, 3, 0, "")]);
     assert_eq!(size_of_buttons(&ctx, &mut memory, hwnd), (30, 28));
-    assert_eq!(item_rect(&ctx, &mut memory, hwnd, 0), Rect::new(0, 2, 30, 30), "BTNS_AUTOSIZE without a label, 2 down (#985)");
+    // (#1086, tb1086.c, run 50801590477: the image, 4 and 7.)
+    assert_eq!(item_rect(&ctx, &mut memory, hwnd, 0), Rect::new(0, 2, 27, 30), "BTNS_AUTOSIZE without a label, 2 down (#985)");
     let toolbar = with_toolbar(&ctx, hwnd, |t| t.clone());
     let m = metrics(&ctx, hwnd);
     assert_eq!(image_origin(&toolbar, &m, &toolbar.buttons[1], Rect::new(30, 0, 60, 28), (16, 16)), (37, 6), "centred");
