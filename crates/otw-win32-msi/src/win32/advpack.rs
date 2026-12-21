@@ -93,7 +93,8 @@ fn full_path(ctx: &ApiContext, path: &str) -> String {
 /// is the answer: RunSetupCommand and LaunchINFSectionEx, quiet, return
 /// its error and write none of the section's AddReg lines, not even the
 /// ones that name no custom folder (scripts/windows-oracle/adv431.c,
-/// #1200).
+/// #1200); so do RegInstall and ExecuteCab with ALINF_QUIET, and
+/// LaunchINFSection with flag 1 answers 1 (#1222).
 pub fn install_section(ctx: &ApiContext, memory: &mut dyn GuestMemory, inf: &Inf, section: &str) -> Result<(), u32> {
     if trace() {
         eprintln!("[setup] install section [{section}]");
@@ -351,10 +352,9 @@ pub fn dispatch(
             if !inf.has_section(&section) {
                 return Some(ApiOutcome::new(E_INVALIDARG, count));
             }
-            // What RegInstall answers when a custom folder fails is not
-            // measured.
-            let _ = install_section(ctx, memory, &inf, &section);
-            S_OK
+            // A custom folder that fails is the answer, with no window
+            // (#1222).
+            install_section(ctx, memory, &inf, &section).err().unwrap_or(S_OK)
         }
         "LaunchINFSection" | "LaunchINFSectionEx" => {
             // (window, instance, "file.inf,section,flags", show)
@@ -362,11 +362,15 @@ pub fn dispatch(
             let parts = crate::win32::inf::fields(&command);
             let (file, section) = (parts.first().cloned().unwrap_or_default(), parts.get(1).cloned());
             let section = section.filter(|s| !s.is_empty()).unwrap_or_else(|| "DefaultInstall".into());
+            // LaunchINFSection's third field: flag 1 is quiet (#1222).
+            let quiet = parts.get(2).and_then(|f| f.trim().parse::<u32>().ok()).is_some_and(|f| f & 1 != 0);
             match read_inf(ctx, &file) {
                 Some(inf) => match install_section(ctx, memory, &inf, &section) {
                     // LaunchINFSectionEx answers a custom folder's failure
-                    // (#1200); what LaunchINFSection answers is not measured.
+                    // (#1200); LaunchINFSection, quiet, answers 1 (#1222).
+                    // Not quiet, Windows says why in a window (#1221).
                     Err(error) if name == "LaunchINFSectionEx" => error,
+                    Err(_) if quiet => 1,
                     _ => S_OK,
                 },
                 None => E_FAIL,
@@ -531,10 +535,15 @@ pub fn dispatch(
             }
             match read_inf(ctx, &inf_path) {
                 Some(inf) => {
-                    // What ExecuteCab answers when a custom folder fails is
-                    // not measured.
-                    let _ = install_section(ctx, memory, &inf, &section);
-                    S_OK
+                    // With ALINF_QUIET a custom folder that fails is the
+                    // answer (#1222); without, Windows says why in a
+                    // window (#1221).
+                    const ALINF_QUIET: u32 = 4;
+                    let quiet = memory.read_u32(info + 12 + 260).unwrap_or(0) & ALINF_QUIET != 0;
+                    match install_section(ctx, memory, &inf, &section) {
+                        Err(error) if quiet => error,
+                        _ => S_OK,
+                    }
                 }
                 None => E_FAIL,
             }
@@ -797,25 +806,41 @@ mod tests {
     /// RunSetupCommand (RSC_FLAG_INF | RSC_FLAG_QUIET | RSC_FLAG_NGCONV)
     /// and LaunchINFSectionEx (quiet) answer its error, as Windows Server
     /// 2022 and 2025 did (scripts/windows-oracle/adv431.c, run 50832756647,
-    /// #1200): its AddReg writes `Plain` (no custom folder) and `Where`
-    /// (one); replayed line by line, the registry keys renamed.
+    /// #1200); so do RegInstall, ExecuteCab with ALINF_QUIET and
+    /// LaunchINFSection with flag 1 (which answers 1), and a line with
+    /// no flags field reads as flag 1 (run 50841204789, #1222). Its AddReg
+    /// writes `Plain` (no custom folder) and `Where` (one); replayed line
+    /// by line, the registry keys renamed.
     #[test]
     fn a_failing_custom_folder_installs_nothing_replay_windows() {
         let drive = crate::win32::crt::TestDir::drive("advpack-1200");
         let root = drive.to_path_buf();
         std::fs::create_dir_all(root.join("Windows")).unwrap();
-        let kept = include_str!("testdata/adv1200-windows.txt");
-        let cwd = kept.lines().next().unwrap().strip_prefix("#1200 cwd=[").unwrap().trim_end_matches(']');
         let (dir_key, reg_key) = ("HKEY_CURRENT_USER\\Software\\Otw1200i", "HKEY_CURRENT_USER\\Software\\Otw1200r");
         let mut p = Program::new();
-        p.ctx.shared.borrow_mut().current_dir = cwd.as_bytes().to_vec();
         let (file, section, directory) = (p.text("C:\\adv1200.inf"), p.text("Install"), p.text("C:\\"));
         let command = p.text("C:\\adv1200.inf,Install,,4,N");
+        let (quiet, loud) = (p.text("C:\\adv1200.inf,Install,1"), p.text("C:\\adv1200.inf,Install,4"));
+        // ExecuteCab's CABINFO { cab, inf, section, path[260], flags }.
+        let info = 0x4000;
+        let _ = p.memory.write_u32(info + 4, file);
+        let _ = p.memory.write_u32(info + 8, section);
+        let _ = p.memory.write_bytes(info + 12, b"C:\\\0");
+        let (module, name) = (0x40_0000, p.text("Install"));
         let mut replayed = 0;
-        for line in kept.lines().skip_while(|l| *l != "#1200 install").skip(1) {
-            // Without RSC_FLAG_QUIET Windows asks (the line's prompt) or
-            // says what failed, in a window: not replayed.
-            let Some((call, rest)) = line.split_once(" flags 0x").filter(|(call, _)| *call != "loud") else { continue };
+        let rounds = [(include_str!("testdata/adv1200-windows.txt"), "#1200"), (include_str!("testdata/adv1222-windows.txt"), "#1222")];
+        let lines = rounds.into_iter().flat_map(|(kept, round)| {
+            let cwd = kept.lines().next().unwrap().strip_prefix(round).unwrap().strip_prefix(" cwd=[").unwrap().trim_end_matches(']');
+            kept.lines().skip_while(move |l| *l != format!("{round} install")).skip(1).map(move |line| (cwd, line))
+        });
+        for (cwd, line) in lines {
+            p.ctx.shared.borrow_mut().current_dir = cwd.as_bytes().to_vec();
+            // Not quiet, Windows asks (the line's prompt) or says what
+            // failed, in a window (#1221): not replayed.
+            let Some((call, rest)) = line.split_once(" flags ").filter(|(call, _)| *call != "loud") else { continue };
+            if rest.contains(": timeout") {
+                continue;
+            }
             let (flags, rest) = rest.split_once(' ').unwrap();
             let (value, answer) = rest.split_once(": hr=0x").unwrap();
             let (hr, values) = answer.split_once(' ').unwrap();
@@ -826,19 +851,33 @@ mod tests {
                 _ => registry::delete_value(dir_key, "Path"),
             }
             registry::delete_key(reg_key);
-            let flags = u32::from_str_radix(flags, 16).unwrap();
-            std::fs::write(
-                root.join("adv1200.inf"),
-                format!(
-                    "[Version]\r\nSignature=\"$CHICAGO$\"\r\n[Install]\r\nCustomDestination=Dirs\r\nAddReg=Reg\r\n[Dirs]\r\n49000=Dir,{flags}\r\n\
-                     [Dir]\r\nHKCU,\"Software\\Otw1200i\",\"Path\",\"Prompt1178\",\"C:\\default1178\"\r\n\
-                     [Reg]\r\nHKCU,\"Software\\Otw1200r\",\"Plain\",,\"x\"\r\nHKCU,\"Software\\Otw1200r\",\"Where\",,\"%49000%\\sub\"\r\n"
-                ),
-            )
-            .unwrap();
+            // #1200 wrote the flags in hexadecimal, #1222 in decimal or
+            // NONE for a line without the field.
+            let field = match flags.strip_prefix("0x") {
+                Some(hex) => format!(",{}", u32::from_str_radix(hex, 16).unwrap()),
+                None if flags == "NONE" => String::new(),
+                None => format!(",{flags}"),
+            };
+            let text = format!(
+                "[Version]\r\nSignature=\"$CHICAGO$\"\r\n[Install]\r\nCustomDestination=Dirs\r\nAddReg=Reg\r\n[Dirs]\r\n49000=Dir{field}\r\n\
+                 [Dir]\r\nHKCU,\"Software\\Otw1200i\",\"Path\",\"Prompt1178\",\"C:\\default1178\"\r\n\
+                 [Reg]\r\nHKCU,\"Software\\Otw1200r\",\"Plain\",,\"x\"\r\nHKCU,\"Software\\Otw1200r\",\"Where\",,\"%49000%\\sub\"\r\n"
+            );
+            std::fs::write(root.join("adv1200.inf"), &text).unwrap();
             let result = match call {
                 "run" => p.call("RunSetupCommand", &[0, file, section, directory, 0, 0, 1 | 4 | 8, 0]),
-                _ => p.call("LaunchINFSectionEx", &[0, 0, command, 0]),
+                "launch" => p.call("LaunchINFSectionEx", &[0, 0, command, 0]),
+                "lis1" => p.call("LaunchINFSection", &[0, 0, quiet, 0]),
+                "lis4" => p.call("LaunchINFSection", &[0, 0, loud, 0]),
+                "cab" | "cab0" => {
+                    let _ = p.memory.write_u32(info + 12 + 260, if call == "cab" { 4 } else { 0 });
+                    p.call("ExecuteCab", &[0, info, 0])
+                }
+                "reginstall" => {
+                    reginst_module(&mut p.memory, module, text.as_bytes());
+                    p.call("RegInstall", &[module, name, 0])
+                }
+                _ => panic!("{line}"),
             };
             assert_eq!(result, u32::from_str_radix(hr, 16).unwrap(), "{line}");
             let shown = |name: &str| match registry::query(reg_key, name) {
@@ -851,9 +890,36 @@ mod tests {
             assert_eq!(got, want, "{line}");
             replayed += 1;
         }
-        assert_eq!(replayed, 2 * 5 * 4);
+        // #1200: run and launch; #1222: five calls, 24 lines in a window.
+        assert_eq!(replayed, 2 * 5 * 4 + 5 * 6 * 4 - 24);
         registry::delete_key(dir_key);
         registry::delete_key(reg_key);
+    }
+
+    /// A module at `base` whose only resource is `REGINST`/`REGINST`
+    /// holding `inf`, as RegInstall reads it.
+    fn reginst_module(memory: &mut Sparse, base: u32, inf: &[u8]) {
+        let (root, data) = (base + 0x1000, base + 0x2000);
+        let _ = memory.write_u32(base + 0x3c, 0x80);
+        let _ = memory.write_bytes(base + 0x80, b"PE\0\0");
+        let _ = memory.write_bytes(base + 0x98, &0x10bu16.to_le_bytes()); // PE32
+        let _ = memory.write_u32(base + 0x98 + 92, 16); // data directories
+        let _ = memory.write_u32(base + 0x98 + 96 + 16, 0x1000); // resources
+        // A string "REGINST", then type and name directories of one named
+        // entry each, a language directory and its data entry.
+        let name: Vec<u8> = [7u16].into_iter().chain("REGINST".encode_utf16()).flat_map(u16::to_le_bytes).collect();
+        let _ = memory.write_bytes(root + 0x100, &name);
+        for (directory, next) in [(0u32, 0x8000_0020u32), (0x20, 0x8000_0040)] {
+            let _ = memory.write_bytes(root + directory + 12, &[1, 0, 0, 0]);
+            let _ = memory.write_u32(root + directory + 16, 0x8000_0100);
+            let _ = memory.write_u32(root + directory + 20, next);
+        }
+        let _ = memory.write_bytes(root + 0x40 + 12, &[0, 0, 1, 0]);
+        let _ = memory.write_u32(root + 0x40 + 16, 0);
+        let _ = memory.write_u32(root + 0x40 + 20, 0x60);
+        let _ = memory.write_u32(root + 0x60, 0x2000);
+        let _ = memory.write_u32(root + 0x64, inf.len() as u32);
+        let _ = memory.write_bytes(data, inf);
     }
 
     /// The helpers IE5's setup calls round its INFs: files out of a

@@ -13,6 +13,11 @@
  * few masks, the same numbers spelt differently, and what RunSetupCommand
  * and LaunchINFSectionEx do with a section whose custom folder fails (its
  * AddReg writes one value without the folder and one with it).
+ *
+ * `adv431 1222` (#1222): only a [Dirs] line with no flags field and other
+ * empty fields, and what RegInstall (the INF in a REGINST resource of a
+ * copy of this program), ExecuteCab and LaunchINFSection do with such a
+ * section.
  */
 #include <windows.h>
 #include <stdio.h>
@@ -48,10 +53,12 @@ static void case_inf(char *inf, const char *flags, int value)
     GetTempPathA(MAX_PATH, inf);
     lstrcatA(inf, "adv1178.inf");
     f = fopen(inf, "wb");
-    fprintf(f, "[Version]\r\nSignature=\"$CHICAGO$\"\r\n[Install]\r\nCustomDestination=Dirs\r\nAddReg=Reg\r\n[Dirs]\r\n49000=Dir,%s\r\n"
+    /* #1222: NONE is a line with no flags field at all. */
+    fprintf(f, "[Version]\r\nSignature=\"$CHICAGO$\"\r\n[Install]\r\nCustomDestination=Dirs\r\nAddReg=Reg\r\n[Dirs]\r\n49000=Dir%s%s\r\n"
                "[Dir]\r\nHKCU,\"Software\\Otw1178\",\"Path\",\"Prompt1178\",\"C:\\default1178\"\r\n"
                "[Names]\r\nWhere=\"%%49000%%\\sub\"\r\n"
-               "[Reg]\r\nHKCU,\"Software\\Otw1200\",\"Plain\",,\"x\"\r\nHKCU,\"Software\\Otw1200\",\"Where\",,\"%%49000%%\\sub\"\r\n", flags);
+               "[Reg]\r\nHKCU,\"Software\\Otw1200\",\"Plain\",,\"x\"\r\nHKCU,\"Software\\Otw1200\",\"Where\",,\"%%49000%%\\sub\"\r\n",
+            lstrcmpA(flags, "NONE") ? "," : "", lstrcmpA(flags, "NONE") ? flags : "");
     fclose(f);
 }
 
@@ -74,6 +81,14 @@ static void print_value(const char *path, const char *name)
 
 typedef HRESULT(WINAPI *RunSetup)(HWND, LPCSTR, LPCSTR, LPCSTR, LPCSTR, HANDLE *, DWORD, LPVOID);
 typedef HRESULT(WINAPI *LaunchEx)(HWND, HINSTANCE, LPSTR, INT);
+/* ExecuteCab's CABINFOA. */
+typedef struct {
+    LPSTR cab, inf, section;
+    char path[MAX_PATH];
+    DWORD flags;
+} Cabinfo;
+typedef HRESULT(WINAPI *ExecCab)(HWND, Cabinfo *, LPVOID);
+typedef HRESULT(WINAPI *RegInst)(HMODULE, LPCSTR, const void *);
 
 /* MODE: "case" TranslateInfString, "run" RunSetupCommand (RSC_FLAG_INF |
  * RSC_FLAG_QUIET | RSC_FLAG_NGCONV), "launch" LaunchINFSectionEx quiet,
@@ -96,6 +111,50 @@ static int child(Translate translate, const char *mode, const char *flags, int v
         LaunchEx launch = (LaunchEx)GetProcAddress(adv, "LaunchINFSectionEx");
         sprintf(buf, "%s,Install,,4,N", inf);
         hr = launch(NULL, NULL, buf, SW_HIDE);
+    } else if (!lstrcmpA(mode, "lis1") || !lstrcmpA(mode, "lis4")) {
+        /* #1222: LaunchINFSection (not Ex), "file,section,flags". */
+        LaunchEx launch = (LaunchEx)GetProcAddress(adv, "LaunchINFSection");
+        sprintf(buf, "%s,Install,%c", inf, mode[3]);
+        hr = launch(NULL, NULL, buf, SW_HIDE);
+    } else if (!lstrcmpA(mode, "cab") || !lstrcmpA(mode, "cab0")) {
+        /* #1222: ExecuteCab, no cabinet, ALINF_QUIET (cab) or no flags (cab0). */
+        Cabinfo info;
+        ExecCab cab = (ExecCab)GetProcAddress(adv, "ExecuteCab");
+        memset(&info, 0, sizeof info);
+        info.inf = inf;
+        info.section = "Install";
+        lstrcpyA(info.path, dir);
+        info.flags = mode[3] ? 0 : 4;
+        hr = cab(NULL, &info, NULL);
+    } else if (!lstrcmpA(mode, "reginstall")) {
+        /* #1222: RegInstall reads the INF out of the module's REGINST
+         * resource: a copy of this program with the INF put in it. */
+        char module[MAX_PATH], exe[MAX_PATH], text[2048];
+        DWORD got = 0;
+        HANDLE file, update;
+        HMODULE mod;
+        RegInst reginstall = (RegInst)GetProcAddress(adv, "RegInstall");
+        GetModuleFileNameA(NULL, exe, MAX_PATH);
+        lstrcpyA(module, dir);
+        lstrcatA(module, "adv1222mod.exe");
+        if (!CopyFileA(exe, module, FALSE)) {
+            printf("no copy %lu", GetLastError());
+            return 0;
+        }
+        file = CreateFileA(inf, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+        ReadFile(file, text, sizeof text, &got, NULL);
+        CloseHandle(file);
+        update = BeginUpdateResourceA(module, FALSE);
+        if (!update || !UpdateResourceA(update, "REGINST", "REGINST", MAKELANGID(LANG_NEUTRAL, SUBLANG_NEUTRAL), text, got) || !EndUpdateResourceA(update, FALSE)) {
+            printf("no resource %lu", GetLastError());
+            return 0;
+        }
+        mod = LoadLibraryExA(module, NULL, DONT_RESOLVE_DLL_REFERENCES);
+        if (!mod) {
+            printf("no module %lu", GetLastError());
+            return 0;
+        }
+        hr = reginstall(mod, "Install", NULL);
     } else {
         RunSetup run = (RunSetup)GetProcAddress(adv, "RunSetupCommand");
         hr = run(NULL, inf, "Install", dir, "Otw1200", NULL, !lstrcmpA(mode, "loud") ? 1 | 8 : 1 | 4 | 8, NULL);
@@ -223,6 +282,40 @@ static void cases1178(void)
     RegDeleteKeyA(HKEY_CURRENT_USER, "Software\\Otw1200");
 }
 
+/* #1222: a line with no flags field (NONE), other empty-ish fields, and
+ * what RegInstall, ExecuteCab and LaunchINFSection do with a section
+ * whose custom folder fails. */
+static void cases1222(void)
+{
+    static const char *names[] = { "there", "missing", "empty", "novalue" };
+    static const char *spellings[] = { "NONE", "", " ", ",", ",5", "1", NULL };
+    static const char *modes[] = { "reginstall", "cab", "lis4", "lis1", "cab0", NULL };
+    static const char *flags[] = { "0", "2", "17", "512", "4294967295", "NONE", NULL };
+    char cwd[MAX_PATH];
+    int f, v, m;
+    GetTempPathA(MAX_PATH, cwd);
+    lstrcatA(cwd, "otw1178cwd");
+    CreateDirectoryA(cwd, NULL);
+    SetCurrentDirectoryA(cwd);
+    GetCurrentDirectoryA(MAX_PATH, cwd);
+    printf("#1222 cwd=[%s]\n", cwd);
+    printf("#1222 spellings\n");
+    for (f = 0; spellings[f]; f++)
+        for (v = 0; v < 4; v++) {
+            printf("spelling [%s] %s: ", spellings[f], names[v]);
+            run_child("case", spellings[f], v);
+        }
+    printf("#1222 install\n");
+    for (m = 0; modes[m]; m++)
+        for (f = 0; flags[f]; f++)
+            for (v = 0; v < 4; v++) {
+                printf("%s flags %s %s: ", modes[m], flags[f], names[v]);
+                run_child(modes[m], flags[f], v);
+            }
+    RegDeleteKeyA(HKEY_CURRENT_USER, "Software\\Otw1178");
+    RegDeleteKeyA(HKEY_CURRENT_USER, "Software\\Otw1200");
+}
+
 int main(int argc, char **argv)
 {
     static const char *values[] = { "C:\\otw431\\IE\\;", "C:\\otw431\\IE\\", "C:\\otw431\\IE;", "C:\\otw431\\A;C:\\B", "C:\\otw431\\plain", ";C:\\x", "C:\\otw431\\sp ;", "C:\\Windows\\;", "C:\\Windows", NULL };
@@ -238,6 +331,11 @@ int main(int argc, char **argv)
     }
     if (argc == 4)
         return child(translate, argv[1], argv[2], atoi(argv[3]));
+    /* `adv431 1222`: only the #1222 round. */
+    if (argc == 2 && !lstrcmpA(argv[1], "1222")) {
+        cases1222();
+        return 0;
+    }
     GetTempPathA(MAX_PATH, inf);
     lstrcatA(inf, "adv431.inf");
     for (i = 0; values[i]; i++) {

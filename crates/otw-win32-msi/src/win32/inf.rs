@@ -202,8 +202,8 @@ impl Inf {
                 let Some((ids, target)) = line.split_once('=') else { continue };
                 let target_fields = self.fields(target);
                 let target_section = target_fields.first().cloned().unwrap_or_default();
-                // A missing flags field: not measured, read as 0.
-                let flags = target_fields.get(1).map(|flags| custom_flags(flags)).unwrap_or(0);
+                // No flags field at all reads as an empty one: 1 (#1222).
+                let flags = custom_flags(target_fields.get(1).map(String::as_str).unwrap_or(""));
                 if flags == u32::MAX {
                     // Windows: "Incorrect INF file syntax in section '...'".
                     for id in ids.split(',').map(str::trim) {
@@ -448,7 +448,8 @@ fn number(text: &str) -> u32 {
 /// scripts/windows-oracle/adv431.c, #1200): decimal only, spaces around
 /// and a sign allowed, read up to the first other character (`18abc` is
 /// 18, `abc` and `0x12` are 0), wrapping at 2^32 (`4294967297` is 1, `-3`
-/// is 0xfffffffd); an empty field is 1.
+/// is 0xfffffffd); an empty field is 1, and so is a line without the
+/// field (`49000=Dir`, #1222).
 fn custom_flags(text: &str) -> u32 {
     let text = text.trim();
     if text.is_empty() {
@@ -798,13 +799,19 @@ mod tests {
     /// alone and in pairs (run 50810846128, #1178); each bit from 0x200 up
     /// alone, with 1 and with 0x10, every combination of the bits up to
     /// 0x100, a few masks and the same numbers spelt differently (run
-    /// 50832756647, #1200). One test: the cases share a registry key.
+    /// 50832756647, #1200); a line with no flags field and other empty
+    /// fields (run 50841204789, #1222). One test: the cases share a
+    /// registry key.
     #[test]
     fn custom_destination_flags_replay_windows() {
         let key = "HKEY_CURRENT_USER\\Software\\Otw1178";
         let there = |path: &str| path.eq_ignore_ascii_case("C:\\Windows");
         let mut replayed = 0;
-        for (kept, round) in [(include_str!("testdata/adv1178-windows.txt"), "#1178"), (include_str!("testdata/adv1200-windows.txt"), "#1200")] {
+        for (kept, round) in [
+            (include_str!("testdata/adv1178-windows.txt"), "#1178"),
+            (include_str!("testdata/adv1200-windows.txt"), "#1200"),
+            (include_str!("testdata/adv1222-windows.txt"), "#1222"),
+        ] {
             let mut lines = kept.lines();
             let cwd = lines.next().unwrap().strip_prefix(round).unwrap().strip_prefix(" cwd=[").unwrap().trim_end_matches(']').to_string();
             for line in lines {
@@ -827,8 +834,10 @@ mod tests {
                     "empty" => registry::set(key, "Path", 1, b"\0"),
                     _ => registry::delete_value(key, "Path"),
                 }
+                // NONE: a line with no flags field at all (#1222).
+                let field = if flags == "NONE" { String::new() } else { format!(",{flags}") };
                 let mut inf = Inf::parse(&format!(
-                    "[Install]\r\nCustomDestination=Dirs\r\n[Dirs]\r\n49000=Dir,{flags}\r\n\
+                    "[Install]\r\nCustomDestination=Dirs\r\n[Dirs]\r\n49000=Dir{field}\r\n\
                      [Dir]\r\nHKCU,\"Software\\Otw1178\",\"Path\",\"Prompt1178\",\"C:\\default1178\"\r\n\
                      [Names]\r\nWhere=\"%49000%\\sub\"\r\n"
                 ));
@@ -843,7 +852,7 @@ mod tests {
                 replayed += 1;
             }
         }
-        assert_eq!(replayed, 92 + 23 * 3 * 4 + 8 * 4 + 512 * 4 + 26 * 4);
+        assert_eq!(replayed, 92 + 23 * 3 * 4 + 8 * 4 + 512 * 4 + 26 * 4 + 6 * 4);
     }
 
     /// How ADVPACK reads a CustomDestination line's flags (#1200).
