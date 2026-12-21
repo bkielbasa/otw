@@ -2526,8 +2526,109 @@ static void run_poly1232(void)
                     one_poly(&setups[s], &pens[p], ws[w], &figs[k]);
 }
 
+/* ------------------------------------------------- round fold1235 */
+
+/* "fold1235" (#1235): closed figures whose sides fold back on
+   themselves or have no length, in MM_TEXT: a closed figure of two
+   points each way, a Rectangle's path a pixel wide (two points each
+   twice), coincident points, a figure folding back along its line and
+   a triangle with a side of no length, drawn by Polygon (or Rectangle)
+   with CreatePen's solid pen and ExtCreatePen's geometric ones of each
+   join and cap, 1 to 12 wide. Each case `fold1235 PEN WIDTH FIGURE`,
+   the path in sixteenths with its types, WidenPath's outline in
+   sixteenths (or `widen failed`), and whether FillPath of it paints
+   what the call drew (`path same`, else `path differs` and both
+   pictures). */
+typedef struct { const char *name; int rect, n; POINT p[5]; } FFIG;
+
+static void fold1235(HDC d, const FFIG *f)
+{
+    if (f->rect)
+        Rectangle(d, f->p[0].x, f->p[0].y, f->p[1].x, f->p[1].y);
+    else
+        Polygon(d, f->p, f->n);
+}
+
+static void run_fold1235(void)
+{
+    static const struct { const char *name; DWORD style; int create; } pens[] = {
+        {"pen", PS_SOLID, 1},
+        {"miter", PS_GEOMETRIC | PS_SOLID | PS_ENDCAP_FLAT | PS_JOIN_MITER, 0},
+        {"bevel", PS_GEOMETRIC | PS_SOLID | PS_ENDCAP_FLAT | PS_JOIN_BEVEL, 0},
+        {"roundj", PS_GEOMETRIC | PS_SOLID | PS_ENDCAP_FLAT | PS_JOIN_ROUND, 0},
+        {"square", PS_GEOMETRIC | PS_SOLID | PS_ENDCAP_SQUARE | PS_JOIN_MITER, 0},
+        {"roundr", PS_GEOMETRIC | PS_SOLID | PS_ENDCAP_ROUND | PS_JOIN_ROUND, 0},
+        {"roundm", PS_GEOMETRIC | PS_SOLID | PS_ENDCAP_ROUND | PS_JOIN_MITER, 0},
+        {"squarej", PS_GEOMETRIC | PS_SOLID | PS_ENDCAP_SQUARE | PS_JOIN_ROUND, 0},
+    };
+    static const FFIG figs[] = {
+        {"down", 0, 2, {{10, 12}, {10, 39}}},
+        {"up", 0, 2, {{10, 39}, {10, 12}}},
+        {"right", 0, 2, {{8, 20}, {40, 20}}},
+        {"left", 0, 2, {{40, 20}, {8, 20}}},
+        {"slope", 0, 2, {{10, 10}, {30, 25}}},
+        {"slopeback", 0, 2, {{30, 25}, {10, 10}}},
+        {"twice", 0, 4, {{10, 12}, {10, 12}, {10, 39}, {10, 39}}},
+        {"rectline", 1, 2, {{10, 12}, {11, 40}}},
+        {"rectflat", 1, 2, {{8, 20}, {40, 21}}},
+        {"point", 0, 3, {{21, 21}, {21, 21}, {21, 21}}},
+        {"point2", 0, 2, {{21, 21}, {21, 21}}},
+        {"rectpoint", 1, 2, {{21, 21}, {22, 22}}},
+        {"fold", 0, 3, {{10, 20}, {40, 20}, {25, 20}}},
+        {"zeroside", 0, 4, {{10, 10}, {40, 10}, {40, 10}, {25, 35}}},
+    };
+    static const int widths[] = {1, 2, 3, 4, 5, 6, 7, 8, 12};
+    static DWORD drawn[CW * CH];
+    LOGBRUSH lb = {BS_SOLID, 0, 0};
+    int p, w, k;
+    cw = CW; ch = CH;
+    dc = canvas(CW, CH, &bits, 32);
+    for (p = 0; p < (int)(sizeof(pens) / sizeof(pens[0])); p++)
+        for (w = 0; w < (int)(sizeof(widths) / sizeof(widths[0])); w++) {
+            HPEN pen = pens[p].create ? CreatePen(pens[p].style, widths[w], 0) : ExtCreatePen(pens[p].style, widths[w], &lb, 0, NULL);
+            HPEN old;
+            if (!pen) {
+                printf("fold1235 %s %d failed %lu\n", pens[p].name, widths[w], GetLastError());
+                continue;
+            }
+            old = SelectObject(dc, pen);
+            SelectObject(dc, GetStockObject(NULL_BRUSH));
+            for (k = 0; k < (int)(sizeof(figs) / sizeof(figs[0])); k++) {
+                const FFIG *f = &figs[k];
+                printf("fold1235 %s %d %s\n", pens[p].name, widths[w], f->name);
+                clear();
+                fold1235(dc, f);
+                GdiFlush();
+                memcpy(drawn, bits, sizeof(drawn));
+                clear();
+                BeginPath(dc);
+                fold1235(dc, f);
+                EndPath(dc);
+                path_points(dc, "path16", 16, 1);
+                if (!WidenPath(dc))
+                    printf("  widen failed %lu\n", GetLastError());
+                path_points(dc, "outline16", 16, 0);
+                SelectObject(dc, GetStockObject(BLACK_BRUSH));
+                FillPath(dc);
+                SelectObject(dc, GetStockObject(NULL_BRUSH));
+                if (same_as(drawn)) {
+                    printf("  path same\n");
+                    grid3(drawn);
+                } else {
+                    printf("  path differs\n");
+                    grid3(drawn);
+                    grid3(bits);
+                }
+            }
+            SelectObject(dc, old);
+            DeleteObject(pen);
+        }
+}
+
 int main(int argc, char **argv)
 {
+    if (argc >= 2 && !strcmp(argv[1], "fold1235"))
+        run_fold1235();
     if (argc >= 2 && !strcmp(argv[1], "poly1232"))
         run_poly1232();
     if (argc >= 2 && !strcmp(argv[1], "rect1196"))

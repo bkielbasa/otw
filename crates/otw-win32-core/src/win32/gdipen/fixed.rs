@@ -37,6 +37,9 @@
 //! - A dashed geometric pen: each dash widened as an open figure of its
 //!   own, the pattern counted along each line's length in whole logical
 //!   units ([`dashes`], #1192).
+//! - A closed figure of two points is widened as any closed one, a turn
+//!   straight back at each; one of a single point is a round-capped
+//!   pen's dot or nothing ([`Widener::dot`], #1235).
 //!
 //! With these, all 240 lines of the first round, all 470 polyline
 //! corners of `caps1032b-join` and the 864 of `caps1103-turn` to the
@@ -465,6 +468,47 @@ impl Widener<'_> {
         }
     }
 
+    /// A closed figure whose points are all one point `a`: a dot of two
+    /// round caps of a line going right that has no length, for a pen
+    /// with round caps; nothing for any other.
+    ///
+    /// Measured (caps1235 "fold1235", widths 1 to 12, Polygon of two and
+    /// three equal points and Rectangle(21,21,22,22)): a round-joined pen's
+    /// dot starts at the left side point ([`support`]), runs round the
+    /// back over the pulled vertices to the right one and back round the
+    /// front, as the two caps of a line. A pen whose joins are not round
+    /// has the flat cap's side points ([`flat_side`]) instead, and goes
+    /// over each vertex from the first side point's (when that is one)
+    /// up to the second's. Flat and square caps have an empty outline.
+    fn dot(&self, a: P16) -> Vec<Vec<P16>> {
+        if self.pen.cap != Cap::Round {
+            return Vec::new();
+        }
+        let d = (16, 0);
+        if self.pen.join == Join::Round {
+            let mut out = self.cap(a, d, true);
+            out.extend(self.cap(a, d, false));
+            return vec![out];
+        }
+        let ls = flat_side(self.nib, d);
+        let n = (d.1, -d.0);
+        // From the left side point round the back: the vertices behind
+        // the point, and one level with it on the left.
+        let mut back: Vec<P16> = self.nib.iter().copied().filter(|&p| dot(p, d) < 0 || (dot(p, d) == 0 && dot(p, n) > 0)).collect();
+        let turned = |p: P16| {
+            let t = angle(p);
+            if t > 0.0 { t - 2.0 * PI } else { t }
+        };
+        back.sort_by(|p, q| turned(*q).partial_cmp(&turned(*p)).unwrap_or(core::cmp::Ordering::Equal));
+        let mut out = vec![add(a, ls)];
+        out.extend(back.iter().map(|&p| at(a, p)));
+        // The second cap starts where the first ends, the point twice.
+        out.extend([add(a, neg(ls)), add(a, neg(ls))]);
+        out.extend(back.iter().map(|&p| at(a, neg(p))));
+        out.push(add(a, ls));
+        vec![out]
+    }
+
     /// A point inside a flattened curve, for a pen whose caps or joins
     /// are not round: the sides are the polygon's vertices as a round
     /// pen's are; the outer side runs over the vertices between them,
@@ -732,8 +776,22 @@ pub fn outline_trace(pen: Pen, trace: &Trace) -> Option<Vec<Vec<P16>>> {
         whole.push(None);
     }
     let nib = nib(pen.size, pen.radius);
+    if closed && pts.len() == 1 {
+        return Some(Widener { pen, nib: &nib }.dot(pts[0]));
+    }
+    // A closed figure has no caps, but its sides are a round pen's
+    // ([`support`]) when its joins are round and its caps not flat, and
+    // the flat cap's ([`flat_side`]) otherwise (measured, caps1235
+    // "fold1235": a pen with square caps and round joins widens a
+    // closed figure as one with round caps does, a pen with round caps
+    // and mitred joins as one with flat caps).
+    let pen = if closed {
+        Pen { cap: if pen.join == Join::Round && pen.cap != Cap::Flat { Cap::Round } else { Cap::Flat }, ..pen }
+    } else {
+        pen
+    };
     let w = Widener { pen, nib: &nib };
-    if pts.len() < 2 || (closed && pts.len() < 3) {
+    if pts.len() < 2 {
         return None;
     }
     let n = pts.len();

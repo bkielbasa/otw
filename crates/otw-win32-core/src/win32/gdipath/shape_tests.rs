@@ -600,11 +600,11 @@ fn rects1196() -> Vec<Rect1196> {
 /// pen's pixels, the call's path, with a brush the pen's and the
 /// brush's pixels, and StrokeAndFillPath of the path.
 ///
-/// Not Windows' yet: dashed geometric pens (#1192); round joins round a
-/// box a pixel wide (Rectangle(10,12,11,40)) or a PS_INSIDEFRAME path
-/// that is a line or a point; under a turn, mitred corners (the outline
-/// a few pixels out along the sides), a PS_INSIDEFRAME pen's corners a
-/// sixteenth off, and StrokeAndFillPath.
+/// Not Windows' yet: dashed geometric pens (#1192); under a turn, a
+/// PS_INSIDEFRAME pen's corners a sixteenth off, and StrokeAndFillPath.
+/// A box a pixel wide, a PS_INSIDEFRAME path that is a line or a point
+/// and CreatePen's mitred corners under a turn are Windows' (#1235: a
+/// closed figure's sides are the flat cap's for a mitred pen).
 #[test]
 fn rectangles_with_wide_pens_are_windows_pixels() {
     // setup pen: cases, drawn right, path right; brushed cases, drawn
@@ -636,12 +636,12 @@ fn rectangles_with_wide_pens_are_windows_pixels() {
         "advanced inside: 4 4 4 2 2 2\nadvanced pen: 4 4 4 2 2 2\nadvanced roundj: 4 4 4 2 2 2\n",
         "clockwise inside: 4 4 4 2 2 2\nclockwise pen: 4 4 4 2 2 2\nclockwise roundj: 4 4 4 2 2 2\n",
         "map1.25,1.5 inside: 4 4 4 2 2 2\nmap1.25,1.5 pen: 4 4 4 2 2 2\nmap1.25,1.5 roundj: 4 4 4 2 2 2\n",
-        "rot30 inside: 4 1 1 2 0 0\nrot30 pen: 4 2 4 2 1 0\nrot30 roundj: 4 4 4 2 2 0\n",
+        "rot30 inside: 4 1 1 2 0 0\nrot30 pen: 4 4 4 2 2 0\nrot30 roundj: 4 4 4 2 2 0\n",
         "text bevel: 48 48 48 24 24 24\ntext cdash: 48 48 48 24 24 24\n",
         "text dash-flat: 3 0 3 3 0 3\ntext dashdot-square: 3 0 3 3 0 3\ntext dot-round: 3 0 3 3 0 3\n",
-        "text inside: 48 47 48 24 24 23\ntext insideb: 48 48 48 24 24 24\ntext insidej: 48 46 48 24 23 23\ntext insidem: 48 48 48 24 24 24\n",
-        "text miter: 48 48 48 24 24 24\ntext pen: 48 48 48 24 24 24\ntext roundj: 48 43 48 24 24 24\n",
-        "text roundr: 48 43 48 24 24 24\ntext square: 48 48 48 24 24 24\n",
+        "text inside: 48 48 48 24 24 24\ntext insideb: 48 48 48 24 24 24\ntext insidej: 48 48 48 24 24 24\ntext insidem: 48 48 48 24 24 24\n",
+        "text miter: 48 48 48 24 24 24\ntext pen: 48 48 48 24 24 24\ntext roundj: 48 48 48 24 24 24\n",
+        "text roundr: 48 48 48 24 24 24\ntext square: 48 48 48 24 24 24\n",
         "world1+0.25,0.5 inside: 4 4 4 2 2 2\nworld1+0.25,0.5 pen: 4 4 4 2 2 2\nworld1+0.25,0.5 roundj: 4 4 4 2 2 2\n",
         "world1.5 inside: 4 4 4 2 2 2\nworld1.5 pen: 4 4 4 2 2 2\nworld1.5 roundj: 4 4 4 2 2 2\n",
         "world2,1.25 inside: 4 4 4 2 2 2\nworld2,1.25 pen: 4 4 4 2 2 2\nworld2,1.25 roundj: 4 4 4 2 2 2\n",

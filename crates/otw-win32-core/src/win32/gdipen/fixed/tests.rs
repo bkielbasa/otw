@@ -39,7 +39,9 @@ fn pixels(spans: &[(i32, i32, i32)]) -> BTreeSet<(i32, i32)> {
 /// lines), and the join probe's ExtCreatePen pens.
 fn pen(kind: &str, size: (i32, i32)) -> Pen {
     let (cap, join) = match kind {
-        "pen" | "round" => (Cap::Round, Join::Round),
+        "pen" | "round" | "roundr" => (Cap::Round, Join::Round),
+        "roundm" => (Cap::Round, Join::Miter),
+        "squarej" => (Cap::Square, Join::Round),
         "flat" | "miter" => (Cap::Flat, Join::Miter),
         "square" => (Cap::Square, Join::Miter),
         "bevel" => (Cap::Flat, Join::Bevel),
@@ -526,10 +528,63 @@ fn world_round_outlines_are_windows() {
 }
 
 #[test]
-fn a_dot_or_a_closed_line_has_no_outline() {
-    let p = pen("pen", (3, 3));
-    assert!(outline(p, &[(16, 16), (16, 16)], false).is_none());
-    assert!(outline(p, &[(16, 16), (32, 16), (16, 16)], true).is_none());
+fn an_open_dot_has_no_outline() {
+    assert!(outline(pen("pen", (3, 3)), &[(16, 16), (16, 16)], false).is_none());
+}
+
+const FOLDS: &str = include_str!("../../testdata/caps1235-fold-windows.txt");
+
+/// Row runs `Y0-Y1:X0-X1,…` (half open; `-` none) as pixels.
+fn run_pixels(s: &str) -> BTreeSet<(i32, i32)> {
+    let mut out = BTreeSet::new();
+    for run in s.split_whitespace().filter(|r| *r != "-") {
+        let (rows, spans) = run.split_once(':').unwrap();
+        let (y0, y1) = rows.split_once('-').unwrap();
+        for span in spans.split(',') {
+            let (x0, x1) = span.split_once('-').unwrap();
+            for y in y0.parse::<i32>().unwrap()..y1.parse().unwrap() {
+                out.extend((x0.parse::<i32>().unwrap()..x1.parse().unwrap()).map(|x| (x, y)));
+            }
+        }
+    }
+    out
+}
+
+/// Closed figures that fold back or have no length against Windows
+/// (#1235, testdata/caps1235 `fold1235`): a closed figure of two points
+/// each way, a Rectangle's path a pixel wide, coincident points (a
+/// Polygon and a Rectangle a pixel square), a figure folding back along
+/// its line and a triangle with a side of no length, for CreatePen's
+/// solid pen and ExtCreatePen's of each join and cap, 1 to 12 wide:
+/// WidenPath's outline to the sixteenth and the pixels the call drew
+/// (CreatePen's one-pixel pen draws thin lines, its outline only).
+#[test]
+fn folded_and_empty_closed_figures_are_windows_outline_and_pixels() {
+    let mut cases = Vec::new();
+    let mut lines = FOLDS.lines().peekable();
+    while let Some(head) = lines.next() {
+        let path = lines.next().unwrap().trim_start().strip_prefix("path16 ").unwrap();
+        let outline16 = lines.next().unwrap().trim_start().strip_prefix("outline16 ").unwrap();
+        let drawn = lines.next().unwrap().trim_start().strip_prefix("pen ").unwrap();
+        cases.push((head, path, outline16, drawn));
+    }
+    assert_eq!(cases.len(), 1008);
+    let mut wrong = Vec::new();
+    for (head, path, outline16, drawn) in cases {
+        let f: Vec<&str> = head.split_whitespace().collect();
+        let w: i32 = f[2].parse().unwrap();
+        let pts: Vec<P16> = path.split_whitespace().skip(1).map(|t| pt(t.rsplit_once(',').unwrap().0)).collect();
+        let windows = if outline16 == "0" { Vec::new() } else { figures(outline16) };
+        let p = pen(f[1], (w, w));
+        let mine = outline(p, &pts, true).unwrap_or_default();
+        // CreatePen's pen draws Rectangle with mitred corners (#1196).
+        let drawn_by = if f[1] == "pen" && f[3].starts_with("rect") { outline(Pen { join: Join::Miter, ..p }, &pts, true).unwrap_or_default() } else { mine.clone() };
+        let thin = f[1] == "pen" && w == 1;
+        if mine != windows || (!thin && pixels(&fill(&drawn_by)) != run_pixels(drawn)) {
+            wrong.push(head);
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong: {:?}", wrong.len(), &wrong[..wrong.len().min(40)]);
 }
 
 #[test]
