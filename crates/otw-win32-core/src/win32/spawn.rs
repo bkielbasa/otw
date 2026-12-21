@@ -697,12 +697,22 @@ pub enum Left {
 /// Every thread of the process has stopped for good: nothing on their
 /// stacks (a handle, a borrow of the state) is ever used again.
 pub unsafe fn free_left(state: &std::rc::Weak<RefCell<SharedState>>) -> Left {
+    // SAFETY: the caller's.
+    unsafe { free_left_into(state, SharedState::default) }
+}
+
+/// [`free_left`], the emptied state put in its place made by `empty`
+/// (only if there is a state left to empty).
+///
+/// # Safety
+/// As [`free_left`].
+unsafe fn free_left_into(state: &std::rc::Weak<RefCell<SharedState>>, empty: impl FnOnce() -> SharedState) -> Left {
     let Some(shared) = state.upgrade() else { return Left::Freed };
     let holders = Rc::strong_count(&shared) - 1;
     // A borrow taken by a stopped thread is never given back: the state
     // is replaced past it (see above).
     // SAFETY: the caller's.
-    let old = unsafe { core::ptr::replace(shared.as_ptr(), SharedState::default()) };
+    let old = unsafe { core::ptr::replace(shared.as_ptr(), empty()) };
     drop(old);
     Left::Emptied { holders }
 }
@@ -1214,6 +1224,10 @@ mod tests {
     /// A process's state holding 1 MiB in a leaf's state and 64 KiB of
     /// its own; the leaf's drops are counted.
     fn busy_state() -> (Rc<RefCell<SharedState>>, std::sync::Arc<AtomicU32>) {
+        // A state's drop ends its test process; the kernel's tables it
+        // touches then are set up first by one ended here, not in the
+        // count of what freeing a state frees (#1215).
+        drop(SharedState::default());
         let dropped = std::sync::Arc::new(AtomicU32::new(0));
         let shared = Rc::new(RefCell::new(SharedState::default()));
         {
@@ -1263,7 +1277,13 @@ mod tests {
         drop(stack);
         assert_eq!(state.strong_count(), 1);
         assert_eq!(dropped.load(Ordering::SeqCst), 0, "still held");
-        let (left, freed) = crate::platform::sized::TestHeap::net(|| unsafe { free_left(&state) });
+        // The state put in its place is made outside the count (#1215):
+        // in unit tests a new state is a new test process, entered in the
+        // kernel's tables of processes, one for every test of the run and
+        // never shrinking, which then and again grow (all at once) on
+        // this thread.
+        let empty = SharedState::default();
+        let (left, freed) = crate::platform::sized::TestHeap::net(|| unsafe { free_left_into(&state, || empty) });
         assert_eq!(left, Left::Emptied { holders: 1 });
         assert_eq!(dropped.load(Ordering::SeqCst), 1);
         assert!(freed <= -((1 << 20) + (64 << 10)), "freed {freed} bytes");
