@@ -176,6 +176,19 @@ impl Bench<'_> {
             ("M", _) => {}
             // (lv1219: item 0's state image index.)
             ("I", index) => drop(super::list_selection::set_item_state(ctx, program, lv, 0, index.parse::<u32>().unwrap() << 12, 0xF000)),
+            // (lv1308: item 4 put at a point by LVM_SETITEMPOSITION32,
+            // LVM_ARRANGE, LVS_AUTOARRANGE taken away and given back.)
+            ("o", n) => {
+                const AT: u32 = 0x7_1000;
+                let (x, y) = [(0, 0), (3, 4), (-20, 300), (100, 50), (64, 2), (21, 150)][n.parse::<usize>().unwrap()];
+                program.write_bytes(AT, &[(x as i32).to_le_bytes(), (y as i32).to_le_bytes()].concat()).unwrap();
+                listview_proc(ctx, program, lv, 0x1031, 4, AT);
+            }
+            ("a", _) => send(0x1016, 0, 0),
+            ("z", on) => {
+                let old = ctx.shared.borrow().gui.window(lv).unwrap().style;
+                user::set_style(ctx, program, lv, -16, (old & !LVS_AUTOARRANGE) | if on == "1" { LVS_AUTOARRANGE } else { 0 });
+            }
             other => panic!("{other:?}"),
         }
     }

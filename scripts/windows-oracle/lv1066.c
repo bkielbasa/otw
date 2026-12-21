@@ -46,6 +46,8 @@
  * `lv1237 b`: what LVM_HITTEST finds on each row of an item's bounds.
  * `lv1245` (#1245, both versions): large icons with state lists, their
  * rectangles, hits row by row and ink row by row (step k).
+ * `lv1308` (#1308, both versions): the order icons are arranged in at a
+ * new spacing or view after an item was moved.
  * `lv1236` (#1236, both versions): lv1219's lines for report views with
  * a column, and item 0's LVM_GETSUBITEMRECT of column 0.
  * `lv1249` (#1249, both versions): lv1236's lines for a report view's
@@ -1440,6 +1442,17 @@ static void step1125(HWND lv, const char *step, HIMAGELIST *by_size) {
             SetWindowTheme(lv, L"Explorer", 0);
         break;
     case 'P': SendMessageW(lv, LVM_SETICONSPACING, 0, MAKELPARAM(60, 40)); break;
+    /* (lv1308: o moves item 4 with LVM_SETITEMPOSITION32 to 3,4, -20,300,
+     * 100,50, 64,2 or 21,150; a is LVM_ARRANGE(LVA_DEFAULT); z0 takes
+     * LVS_AUTOARRANGE away and z1 gives it back.) */
+    case 'o': {
+        static const POINT to[] = {{0, 0}, {3, 4}, {-20, 300}, {100, 50}, {64, 2}, {21, 150}};
+        POINT p = to[n];
+        SendMessageW(lv, LVM_SETITEMPOSITION32, 4, (LPARAM)&p);
+        break;
+    }
+    case 'a': SendMessageW(lv, LVM_ARRANGE, LVA_DEFAULT, 0); break;
+    case 'z': SetWindowLongW(lv, GWL_STYLE, (GetWindowLongW(lv, GWL_STYLE) & ~LVS_AUTOARRANGE) | (n ? LVS_AUTOARRANGE : 0)); break;
     case 'R':
     case 'Q':
     case 'K':
@@ -2010,6 +2023,20 @@ static const char *const runs1245[] = {
     "Vicon C1 k g", "Vicon L32 C1 k g", "Vicon L32 X16 I1 k", "Vicon L32 X32 I1 k", "Vicon L32 X48 I1 k g", "Vicon L16 C1 k",
     "Vicon E L32 C1 k", "Vicon L32 X16 I0 k", "Vicon S16 X16 I1 k", "Vicon L32 C1 C0 k g", "Vicon L32 C1 n k g", "Vicon L32 C1 P k g",
     "Vicon L32 C1 I2 k",
+};
+
+/* lv1308 (#1308, #1272, both versions): the order large and small icons
+ * are arranged in when the spacing or the view changes after an item was
+ * moved (o, a, z: see step1125), lv1124's lines. */
+static const char *const runs1308[] = {
+    "Vicon o1", "Vicon o1 P", "Vicon o1 L32", "Vicon o3 L32", "Vicon o5 L32", "Vicon o4 L32", "Vicon L32 o1 P", "Vicon L32 o3 P",
+    "Vicon L32 o5 P", "Vicon o1 a", "Vicon o1 T", "Vicon z0 o1 z1", "Vicon z0 o3 z1", "Vicon z0 o3 L32", "Vicon z0 o3 L32 z1",
+    "Vicon z0 o5 L32 z1", "Vicon z0 o5 P z1", "Vicon z0 o1 L32 a", "Vicon z0 o2 P a", "Vicon z0 o3 a", "Vicon z0 L32 z1",
+    "Vicon z0 o5 L32 o3 z1", "Vicon L16 Vsmall Vicon", "Vicon L16 C1 Vsmall Vicon", "Vicon Vsmall Vicon", "Vsmall S16 Vicon",
+    "Vsmall o1 Vicon", "Vsmall o3 Vicon", "Vsmall S16 o3 S32", "Vsmall z0 o3 S32 z1", "Vicon P L32", "Vicon L32 X16 P",
+    "Vicon z0 o1 z1 L32", "Vicon z0 o1 z1 P", "Vicon z0 o1 z1 o3", "Vicon z0 o1 z1 o5 L32", "Vicon z0 o1 a z1 L32", "Vicon z0 o1 L32 a P",
+    "Vicon z0 o1 z1 T", "Vicon z0 o1 z1 C1", "Vicon z0 o1 z1 Fa", "Vicon z0 o1 z1 Vsmall Vicon", "Vicon z0 o1 z1 z0 L32 z1",
+    "Vicon z0 o1 z1 a", "Vicon z0 o1 z1 a L32", "Vsmall z0 o1 z1 S32", "Vicon z0 o1 z1 Micon L32", "Vicon z0 o1 z1 E",
 };
 
 /* lv1201b (#1201, both versions): lists made after the system's icon
@@ -3236,6 +3263,13 @@ int main(int argc, char **argv) {
     if (argc > 1 && !strcmp(argv[1], "lv1219")) {
         parts1124 = parts1205 = parts1201 = parts1219 = 1;
         lv1125(runs1219, (int)(sizeof runs1219 / sizeof runs1219[0]), 0);
+        DestroyWindow(top);
+        printf("done\n");
+        return 0;
+    }
+    if (argc > 1 && !strcmp(argv[1], "lv1308")) {
+        parts1124 = 1;
+        lv1125(runs1308, (int)(sizeof runs1308 / sizeof runs1308[0]), 0);
         DestroyWindow(top);
         printf("done\n");
         return 0;

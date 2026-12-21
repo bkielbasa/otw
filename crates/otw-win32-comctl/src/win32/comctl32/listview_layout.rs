@@ -2118,7 +2118,7 @@ pub(super) fn note_view(ctx: &ApiContext, hwnd: u32) {
     small_from_start(ctx, hwnd);
     if v6 {
         if view == LVS_SMALLICON && list_style(ctx, hwnd) & LVS_AUTOARRANGE != 0 && !with_list(ctx, hwnd, |list| list.items.is_virtual()) {
-            place_small_again(ctx, hwnd, Before::Column(column));
+            place_small_again(ctx, hwnd, Before::Column(column), false);
         }
         let down = if view == LVS_SMALLICON { SMALL_ABOVE } else { 0 };
         with_list(ctx, hwnd, |list| (list.scrolled, list.scrolled_across) = (down, 0));
@@ -2155,12 +2155,22 @@ pub(super) fn place_icons(ctx: &ApiContext, hwnd: u32) {
         }
         return arrange_icons(ctx, hwnd);
     }
-    if with_list(ctx, hwnd, |list| list.items.kept.iter().all(|item| item.place.is_some())) {
+    // (Version 6 lays items no program put anywhere out again in other
+    // cells without LVS_AUTOARRANGE too, #1308: `arrange_icons`.)
+    let relaid = ctx.shared.borrow().uxtheme.themed && with_list(ctx, hwnd, |list| !list.moved && list.arranged_cell.is_some());
+    let all_placed = with_list(ctx, hwnd, |list| list.items.kept.iter().all(|item| item.place.is_some()));
+    if all_placed && !relaid {
         return;
     }
     let font = ListFont::of(ctx, hwnd);
     let widths = icon_widths(ctx, hwnd, &font);
     let layout = IconLayout::of(ctx, hwnd, view, &font, &widths);
+    if relaid && with_list(ctx, hwnd, |list| list.arranged_cell != Some(layout.cell)) {
+        return arrange_icons(ctx, hwnd);
+    }
+    if all_placed {
+        return;
+    }
     let room = with_list(ctx, hwnd, |list| list.room).unwrap_or_else(|| {
         let (width, height) = client_size(ctx, hwnd);
         (width, height - layout.top)
@@ -2290,6 +2300,21 @@ fn icon_order(layout: &IconLayout) -> Vec<usize> {
 /// sends the next item to the second row). (Under LVS_AUTOARRANGE an
 /// item LVM_SETITEMPOSITION moves to 3,4 goes first, one moved to
 /// -20,300 last.)
+///
+/// Version 6 (#1308; Windows Server 2025 and 2022, `scripts/windows-
+/// oracle/lv1066.c` round lv1308, runs 50909408575 and 50909783438,
+/// `testdata/lv1308v6-windows.txt`) lays items out again in other cells
+/// (new images, a spacing, check boxes) in the order of their indexes,
+/// with LVS_AUTOARRANGE or without, unless the program put one somewhere
+/// since they were last arranged under LVS_AUTOARRANGE: "Vicon L32" from
+/// 21,2 64,2 107,2 21,45 64,45 to 21,2 21,77 21,152 21,227 21,302, and
+/// item 4 put at 3,4 and arranged first by LVS_AUTOARRANGE turned on is
+/// back last ("Vicon z0 o1 z1 L32", also after LVM_ARRANGE, and after
+/// LVS_AUTOARRANGE was taken away again: "z0 o1 z1 z0 L32"). In the same
+/// cells (WM_SETTINGCHANGE, a font, the theme, LVM_SETVIEW of the same
+/// view) they stay as they are; LVM_ARRANGE, LVS_AUTOARRANGE turned on
+/// and items put somewhere ("Vicon z0 o3 L32 z1": by their places in rows
+/// of the new cells, 21,2 21,152 21,302 21,77 21,227) go by their places.
 pub(super) fn arrange_icons(ctx: &ApiContext, hwnd: u32) {
     let view = view_of(ctx, hwnd);
     if !matches!(view, LVS_ICON | LVS_SMALLICON) || with_list(ctx, hwnd, |list| list.items.is_virtual()) {
@@ -2299,11 +2324,13 @@ pub(super) fn arrange_icons(ctx: &ApiContext, hwnd: u32) {
     let widths = icon_widths(ctx, hwnd, &font);
     let layout = IconLayout::of(ctx, hwnd, view, &font, &widths);
     let (dx, dy) = (-layout.origin.0, layout.top - layout.origin.1);
+    let auto = list_style(ctx, hwnd) & LVS_AUTOARRANGE != 0;
+    let by_index = layout.themed && with_list(ctx, hwnd, |list| !list.moved && list.arranged_cell.is_some_and(|cell| cell != layout.cell));
     // (Version 6's small icons each from the cell it was last placed
     // again in, #1214: past where the others still were.)
-    let small = layout.small_v6() && list_style(ctx, hwnd) & LVS_AUTOARRANGE != 0;
+    let small = layout.small_v6() && auto;
     if small && with_list(ctx, hwnd, |list| core::mem::take(&mut list.small_again)) {
-        place_small_again(ctx, hwnd, Before::Places(&layout.places));
+        place_small_again(ctx, hwnd, Before::Places(&layout.places), by_index);
     }
     let from = if small { with_list(ctx, hwnd, |list| list.small_from.clone()) } else { Vec::new() };
     let mut points = Vec::new();
@@ -2314,7 +2341,8 @@ pub(super) fn arrange_icons(ctx: &ApiContext, hwnd: u32) {
     // of 40; #1208, lv1124 "Vicon L32 P" 14,2 74,2 14,42 74,42 14,82,
     // bounds 0 0 60 54.)
     let overlap = !(view == LVS_ICON && layout.themed);
-    for (nth, index) in icon_order(&layout).into_iter().enumerate() {
+    let order = if by_index { (0..layout.places.len()).collect() } else { icon_order(&layout) };
+    for (nth, index) in order.into_iter().enumerate() {
         let cell = |slot: usize| icon_cell(slot, layout.per_line, layout.down, layout.cell);
         slot = slot.max(from.get(nth).copied().unwrap_or(0));
         while overlap && before.is_some_and(|shown| !cell(slot).intersect(&shown).is_empty()) {
@@ -2331,6 +2359,10 @@ pub(super) fn arrange_icons(ctx: &ApiContext, hwnd: u32) {
             if let Some(item) = list.items.kept.get_mut(index) {
                 item.place = Some(point);
             }
+        }
+        if layout.themed {
+            list.arranged_cell = Some(layout.cell);
+            list.moved &= !auto;
         }
     });
 }
@@ -2368,7 +2400,7 @@ pub(super) enum Before<'a> {
 /// leave them ("Vicon Vsmall F" and "Vsmall S32 S0" stay); LVM_ARRANGE,
 /// WM_SETTINGCHANGE and LVM_SETICONSPACING arrange them from the first
 /// cell (`small_from_start`).
-pub(super) fn place_small_again(ctx: &ApiContext, hwnd: u32, before: Before) {
+pub(super) fn place_small_again(ctx: &ApiContext, hwnd: u32, before: Before, by_index: bool) {
     let font = ListFont::of(ctx, hwnd);
     let widths = icon_widths(ctx, hwnd, &font);
     let mut layout = IconLayout::of(ctx, hwnd, LVS_SMALLICON, &font, &widths);
@@ -2386,7 +2418,8 @@ pub(super) fn place_small_again(ctx: &ApiContext, hwnd: u32, before: Before) {
             (0..widths.len()).map(|index| Some(((index % per_row) as i32 * width, (index / per_row) as i32 * layout.cell.1))).collect()
         }
     };
-    let order = icon_order(&layout);
+    // (In the order `arrange_icons` takes them: `by_index`, #1308.)
+    let order = if by_index { (0..layout.places.len()).collect() } else { icon_order(&layout) };
     // Each item's bounds where it still is: the ones after it in the
     // order are (those before went to cells before its).
     let taken: Vec<Option<crate::win32::gfx::Rect>> = layout.places.iter().enumerate().map(|(index, place)| place.map(|point| layout.place_bounds(index, point, widths.get(index).copied().unwrap_or(0)))).collect();

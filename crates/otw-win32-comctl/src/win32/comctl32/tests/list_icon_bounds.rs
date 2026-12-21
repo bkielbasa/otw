@@ -47,8 +47,8 @@ fn signed(text: &str) -> Vec<i32> {
 /// Set aside, as in the small icons' replay (#1214): the steps of a run
 /// after a font other than Segoe UI 9 was set (OTW's stand-ins for the
 /// other fonts measure otherwise). Items 0 to 4's LVM_GETITEMPOSITION
-/// are compared and those in another order counted: arranged at a new
-/// spacing, Windows keeps the items' order (#1308).
+/// are compared too: laid out in other cells, the items keep the order
+/// of their indexes (#1308).
 #[test]
 fn version_6s_large_icons_rectangles_positions_and_bar_as_on_windows() {
     // (A label of two lines where OTW's is one: Windows breaks "Item 0"
@@ -70,7 +70,7 @@ fn version_6s_large_icons_rectangles_positions_and_bar_as_on_windows() {
             .map(|(letter, face, height)| (letter, font_handle(&ctx, face, height)));
         let (mut lv, mut name) = (0, "");
         let mut fonted = false;
-        let (mut compared, mut same, mut for_font, mut elsewhere) = (0, 0, 0, 0);
+        let (mut compared, mut same, mut for_font) = (0, 0, 0);
         for line in oracle.lines() {
             if let Some(run) = line.strip_prefix("lv1125: ") {
                 (name, lv) = (run, bench.start(program, run));
@@ -116,16 +116,15 @@ fn version_6s_large_icons_rectangles_positions_and_bar_as_on_windows() {
                 wrong.push(format!("{name}: {step}: OTW {:?} for {:?}", (&ours.1, ours.2), (&theirs.1, theirs.2)));
             }
             if ours.0 != theirs.0 {
-                elsewhere += 1;
+                wrong.push(format!("{name}: {step}: OTW's items at {:?} for {:?}", ours.0, theirs.0));
             }
         }
-        counts.push((compared, same, for_font, elsewhere));
+        counts.push((compared, same, for_font));
     }
     assert!(wrong.is_empty(), "{} wrong ({counts:?}):\n{}", wrong.len(), wrong.iter().take(120).cloned().collect::<Vec<_>>().join("\n"));
     // (Large icon steps compared, those whose rectangles and bar are
-    // Windows', those set aside for the font, those whose items are in
-    // another order: lv1124, lv1201, lv1205.)
-    assert_eq!(counts, [(123, 122, 1, 53), (111, 102, 7, 36), (87, 77, 10, 18)]);
+    // Windows', those set aside for the font: lv1124, lv1201, lv1205.)
+    assert_eq!(counts, [(123, 122, 1), (111, 102, 7), (87, 77, 10)]);
 }
 
 /// #1208: version 6's large icons under LVS_AUTOARRANGE go on to the
@@ -176,4 +175,68 @@ fn version_6s_large_icons_are_hit_on_the_image_and_label_not_the_whole_cell() {
     let hits: Vec<i32> = [12, 13, 60, 61].iter().map(|&x| hit_at(&ctx, program, lv, x, 27).0).collect();
     assert_eq!(hits, [-1, 0, 0, -1]);
     assert_eq!(hit_at(&ctx, program, lv, 13, 27).1, 2);
+}
+
+/// #1308: the order large and small icons are laid out in when their
+/// cells change, after an item was put somewhere (o: LVM_SETITEMPOSITION32
+/// of item 4), LVM_ARRANGE (a) and LVS_AUTOARRANGE taken away and given
+/// back (z0, z1): items 0 to 4's LVM_GETITEMPOSITION after each step,
+/// replayed from Windows Server 2025 (Server 2022 the same;
+/// `scripts/windows-oracle/lv1066.c` round lv1308, run 50909783438,
+/// `testdata/lv1308v6-windows.txt` and `lv1308-windows.txt`). Version 6
+/// lays the items out again in other cells by their indexes unless the
+/// program put one somewhere (`arrange_icons`); version 5 by their places.
+///
+/// Set aside: version 5's runs through small icons (large icons back in
+/// the order of the small icons' rows, #1272; small icons after large
+/// images down columns, their rows of 16 after small images of 16), and
+/// "Vicon P L32" (version 5's items held at a spacing of 60 x 40 stay 30
+/// into their cells, not 14), #1317.
+#[test]
+fn icons_laid_out_in_other_cells_keep_the_order_windows_gives_them() {
+    const KNOWN_V5: [&str; 9] = [
+        "Vicon L16 Vsmall Vicon",
+        "Vicon L16 C1 Vsmall Vicon",
+        "Vicon Vsmall Vicon",
+        "Vsmall S16 Vicon",
+        "Vsmall o1 Vicon",
+        "Vsmall S16 o3 S32",
+        "Vicon P L32",
+        "Vicon z0 o1 z1 Vsmall Vicon",
+        "Vsmall z0 o1 z1 S32",
+    ];
+    let mut wrong = Vec::new();
+    let mut counts = Vec::new();
+    for (oracle, v6) in [(include_str!("../../testdata/lv1308-windows.txt"), false), (include_str!("../../testdata/lv1308v6-windows.txt"), true)] {
+        let (ctx, mut program, _) = program_list(4, 0);
+        let program = &mut program;
+        ctx.shared.borrow_mut().uxtheme.themed = v6;
+        let bench = Bench { ctx: &ctx, v6 };
+        let fonts = (font_handle(&ctx, "Segoe UI", -12), font_handle(&ctx, "Arial", -20));
+        let (mut lv, mut name, mut compared) = (0, "", 0);
+        for line in oracle.lines() {
+            if let Some(run) = line.strip_prefix("lv1125: ") {
+                (name, lv) = (run, bench.start(program, run));
+                continue;
+            }
+            let Some((step, rest)) = line.strip_prefix("  ").and_then(|l| l.split_once(": ")) else { continue };
+            if lv == 0 || step.contains(' ') || !rest.contains(" at ") {
+                continue;
+            }
+            bench.step(program, lv, step, fonts);
+            let theirs = signed(&rest[rest.find(" at ").unwrap()..rest.find(" bounds ").unwrap()]);
+            let ours: Vec<i32> = (0..5).flat_map(|index| <[i32; 2]>::from(super::list_icons::lv_position(&ctx, program, lv, index).1)).collect();
+            if !v6 && KNOWN_V5.contains(&name) {
+                continue;
+            }
+            compared += 1;
+            if ours != theirs {
+                wrong.push(format!("version 6 {v6}, {name}: {step}: OTW {ours:?} for {theirs:?}"));
+            }
+        }
+        counts.push(compared);
+    }
+    assert!(wrong.is_empty(), "{} wrong ({counts:?}):\n{}", wrong.len(), wrong.join("\n"));
+    // (Lines compared: version 5, version 6.)
+    assert_eq!(counts, [175, 211]);
 }

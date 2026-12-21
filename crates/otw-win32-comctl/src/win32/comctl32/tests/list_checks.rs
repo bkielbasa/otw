@@ -593,8 +593,8 @@ fn a_report_views_check_box_toggles_where_the_hit_test_finds_it() {
 /// of item 0); at a k step where the paint puts the state image (or the
 /// check box) and the image on the rows of the icon rectangle (the
 /// rectangle round Windows' ink left of the image and round the rest).
-/// Version 6's lines of lists with no state list are left out: their
-/// rectangles are #1208's.
+/// Version 6's lines of lists with no state list compare only the
+/// items' positions: their rectangles are #1208's.
 #[test]
 fn version_6_large_icons_with_a_state_list_place_hit_and_paint_as_on_windows() {
     let mut wrong = Vec::new();
@@ -611,7 +611,7 @@ fn version_6_large_icons_with_a_state_list_place_hit_and_paint_as_on_windows() {
         // OTW's image and from it on.
         let (mut compared, mut label_top) = (false, 0);
         let mut inks: Option<[Option<[i32; 4]>; 2]> = None;
-        let (mut lines, mut hits, mut painted, mut resized) = (0, 0, 0, 0);
+        let (mut lines, mut hits, mut painted, mut resized, mut placed) = (0, 0, 0, 0, 0);
         // How far OTW's label is right of Windows' (its left, its right).
         let mut label_shift = (0, 0);
         // (After a k step's ink: OTW's places of the state image and the
@@ -757,6 +757,14 @@ fn version_6_large_icons_with_a_state_list_place_hit_and_paint_as_on_windows() {
             }
             compared = !v6 || with_list(&ctx, lv, |list| list.images[2]) != 0;
             if !compared {
+                // (Their positions all the same: laid out again by their
+                // indexes, #1308.)
+                let at = &what[what.find(" at ").unwrap() + 4..what.find(" bounds ").unwrap()];
+                let ours: Vec<String> = (0..5).map(|i| super::list_icons::lv_position(&ctx, program, lv, i).1).map(|(x, y)| format!("{x},{y}")).collect();
+                if ours.join(" ") != at {
+                    wrong.push(format!("version 6 {v6}, {name}: {named}: positions {} for {at}", ours.join(" ")));
+                }
+                placed += 1;
                 continue;
             }
             let mut check = |what: &str, ours: String, theirs: String| {
@@ -812,12 +820,13 @@ fn version_6_large_icons_with_a_state_list_place_hit_and_paint_as_on_windows() {
             lines += 1;
         }
         finish(&ctx, program, lv, name, label_top, &mut inks, &mut wrong);
-        counts.push((lines, hits, painted, resized));
+        counts.push((lines, hits, painted, resized, placed));
     }
     assert!(wrong.is_empty(), "{} wrong ({counts:?}):\n{}", wrong.len(), wrong.iter().take(120).cloned().collect::<Vec<_>>().join("\n"));
     // (Lines compared, parts hit, k steps' ink compared, labels of
-    // another width.)
-    assert_eq!(counts, [(67, 445, 13, 67), (38, 382, 12, 38)]);
+    // another width, lines with no state list whose positions alone are
+    // compared.)
+    assert_eq!(counts, [(67, 445, 13, 67, 0), (38, 382, 12, 38, 29)]);
 }
 
 /// #1253: version 5's large icons under LVS_AUTOARRANGE stay where they

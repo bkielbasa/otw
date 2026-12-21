@@ -431,6 +431,13 @@ pub struct ListView {
     /// (#977): the one after the last found, from the first again once
     /// an item is moved or deleted or the icons are arranged.
     pub(super) free_slot: i64,
+    /// Version 6's large and small icons (#1308): the cells they were
+    /// last laid out in, and whether the program put an item somewhere
+    /// (LVM_SETITEMPOSITION without LVS_AUTOARRANGE) since they were
+    /// last arranged. Laid out again in other cells, items not put
+    /// anywhere go in the order of their indexes (`arrange_icons`).
+    pub(super) arranged_cell: Option<(i32, i32)>,
+    pub(super) moved: bool,
     /// Version 5's large icons under LVS_AUTOARRANGE stay where they
     /// were arranged when images or check boxes are given, until
     /// something arranges them again (`hold_arrangement`, #1253).

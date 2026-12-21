@@ -1131,8 +1131,17 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
             // (The items added and not yet placed take theirs after it:
             // Windows' three items, the first moved to 100,50 before the
             // view shows, are then at 100,50, 21,2 and 64,2.)
+            // (Version 6's items under LVS_AUTOARRANGE stay where they are,
+            // #1308: lv1066.c round lv1308, "Vicon o1", "Vsmall S16 o3",
+            // "Vicon z0 o1 z1 o3"; one put somewhere without it keeps the
+            // items where they are in other cells, `arrange_icons`.)
+            let v6 = ctx.shared.borrow().uxtheme.themed;
+            if v6 && matches!(view, LVS_ICON | LVS_SMALLICON) && list_style(ctx, hwnd) & LVS_AUTOARRANGE != 0 {
+                return 1;
+            }
             if matches!(view, LVS_ICON | LVS_SMALLICON) && !with_list(ctx, hwnd, |list| list.items.is_virtual()) {
                 with_list(ctx, hwnd, |list| {
+                    list.moved |= v6;
                     list.free_slot = 0;
                     if let Some(item) = list.items.kept.get_mut(wparam as usize) {
                         item.place = Some(point);
