@@ -2267,26 +2267,34 @@ mod tests {
         // the installer, and both are stopped, as a job object ends its
         // processes; a program of no one's (a service, 0x1030) and one
         // that ended (0x1040) are left as they are.
+        //
+        // The ids are drawn as a process's are, not written out: ending a
+        // process, even one of a kernel of the test's own, gives up its
+        // file locks and share modes in the tables every test shares, and
+        // 0x1014 and 0x1020 were the ids of the fifth and eighth process
+        // or thread the test run made. A test of the locks that ran as
+        // one of them lost its lock halfway (#1210).
         assert_eq!(Leftovers::default(), Leftovers::Stop, "unless the caller asks to wait or leave them");
+        let [npp, helper, service, done] = [(); 4].map(|()| crate::win32::tid::next_id());
         let mut k = kobj::Kernel::default();
         k.processes.insert(1, kobj::Process { exit: Some(0), image: "npp.Installer.exe".into(), ..Default::default() });
-        k.processes.insert(0x1014, kobj::Process { parent: 1, image: "notepad++.exe".into(), ..Default::default() });
-        k.processes.insert(0x1020, kobj::Process { parent: 0x1014, suspended: true, image: "helper.exe".into(), ..Default::default() });
-        k.processes.insert(0x1030, kobj::Process { parent: 0, image: "msiexec.exe".into(), ..Default::default() });
-        k.processes.insert(0x1040, kobj::Process { parent: 1, exit: Some(0), image: "done.exe".into(), ..Default::default() });
-        let left = vec![(0x1014, "notepad++.exe".to_string()), (0x1020, "helper.exe".to_string())];
+        k.processes.insert(npp, kobj::Process { parent: 1, image: "notepad++.exe".into(), ..Default::default() });
+        k.processes.insert(helper, kobj::Process { parent: npp, suspended: true, image: "helper.exe".into(), ..Default::default() });
+        k.processes.insert(service, kobj::Process { parent: 0, image: "msiexec.exe".into(), ..Default::default() });
+        k.processes.insert(done, kobj::Process { parent: 1, exit: Some(0), image: "done.exe".into(), ..Default::default() });
+        let left = vec![(npp, "notepad++.exe".to_string()), (helper, "helper.exe".to_string())];
         assert_eq!(leftovers_in(&k), left);
         assert_eq!(stop_leftovers_in(&mut k), left, "what was stopped, named");
-        assert_eq!(unreleased_in(&k, &[0x1014, 0x1020]), [0x1014, 0x1020], "the run waits until their runner lets them go");
-        for pid in [0x1014, 0x1020] {
+        assert_eq!(unreleased_in(&k, &[npp, helper]), [npp, helper], "the run waits until their runner lets them go");
+        for pid in [npp, helper] {
             let process = &k.processes[&pid];
             assert_eq!(process.exit, Some(STOPPED_EXIT_CODE), "{pid:#x} ended");
             // Its threads see it and stop: waits return, a suspended
             // one is not resumed but leaves its wait to be resumed.
             assert!(process.terminated, "{pid:#x} was ended by another");
         }
-        assert_eq!(k.processes[&0x1030].exit, None, "not the run's");
-        assert_eq!(k.processes[&0x1040].exit, Some(0), "its own exit code stays");
+        assert_eq!(k.processes[&service].exit, None, "not the run's");
+        assert_eq!(k.processes[&done].exit, Some(0), "its own exit code stays");
         assert!(leftovers_in(&k).is_empty());
         assert!(stop_leftovers_in(&mut k).is_empty(), "nothing is stopped twice");
         // The next run then starts with nothing of this one's running.

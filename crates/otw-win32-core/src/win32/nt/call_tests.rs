@@ -482,7 +482,11 @@ fn a_sections_basic_information_says_it_may_be_read_and_written_not_run() {
     // sandbox's IPC memory never mapped, the broker never asked.
     use crate::kernel::{pe::ImportName, syscall::{Args, SystemCalls}};
     let (ctx, mut memory) = with_thunks(false);
-    ctx.shared.borrow_mut().pid = 0x7360;
+    // (An id drawn as a process's: the close_all below ends it in the
+    // tables every test shares, and 0x7360 could be another test's
+    // process, #1210.)
+    let pid = crate::win32::tid::next_id();
+    ctx.shared.borrow_mut().pid = pid;
     let import = |memory: &mut crate::win32::nt6::testing::Sparse, dll: &str, name: &str, args: &[u32]| {
         SystemCalls::call(&ctx, memory, dll, &ImportName::ByName(name.into()), &Args::narrow(args), 0).unwrap().value
     };
@@ -502,7 +506,7 @@ fn a_sections_basic_information_says_it_may_be_read_and_written_not_run() {
     assert_eq!(memory.read_u32(0x808).unwrap(), 1, "one handle");
     assert_eq!(query(&mut memory, 0x7777_0000, 0x38).0, 0xC000_0002, "a handle it does not know");
     import(&mut memory, "KERNEL32.dll", "CloseHandle", &[section]);
-    crate::win32::kobj::with(|k| k.close_all(0x7360));
+    crate::win32::kobj::with(|k| k.close_all(pid));
 }
 
 #[test]
