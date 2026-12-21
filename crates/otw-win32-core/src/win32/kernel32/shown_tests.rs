@@ -88,7 +88,10 @@ fn no_file_call_changes_a_font_otw_only_shows() {
     assert_eq!(api(&mut m, "CopyFileA", &[&source, &guest(NAMES[2])], &[0]), (1, 0));
     assert_eq!(::std::fs::read(own(NAMES[2])).unwrap(), b"an installer's copy.ttf");
     let source = fresh("move.ttf");
-    assert_eq!(api(&mut m, "MoveFileA", &[&source, &guest(NAMES[3])], &[]).0, 1);
+    // (MoveFile replaces nothing: the name is taken, #1199.)
+    assert_eq!(api(&mut m, "MoveFileA", &[&source, &guest(NAMES[3])], &[]), (0, 183));
+    assert_eq!(::std::fs::read(own(NAMES[3])).unwrap(), before[3].0, "still what was shown");
+    assert_eq!(api(&mut m, "MoveFileExA", &[&source, &guest(NAMES[3])], &[1]).0, 1);
     assert_eq!(::std::fs::read(own(NAMES[3])).unwrap(), b"an installer's move.ttf");
     let source = fresh("moveex.ttf");
     assert_eq!(api(&mut m, "MoveFileExA", &[&source, &guest(NAMES[4])], &[1]).0, 1);

@@ -26,6 +26,8 @@ use std::collections::BTreeMap;
 
 /// ERROR_SHARING_VIOLATION.
 pub const ERROR_SHARING_VIOLATION: u32 = 32;
+/// ERROR_ACCESS_DENIED.
+pub const ERROR_ACCESS_DENIED: u32 = 5;
 
 pub const FILE_SHARE_READ: u32 = 1;
 pub const FILE_SHARE_WRITE: u32 = 2;
@@ -235,11 +237,14 @@ impl Shares {
     }
 
     /// Whether `from` may be moved to `to` (replacing the file there,
-    /// when given): both must allow deleting.
+    /// when given): `from`'s handles must allow deleting
+    /// (ERROR_SHARING_VIOLATION), and the file it replaces must have no
+    /// handle open at all, whatever it shares and even for its
+    /// attributes only (ERROR_ACCESS_DENIED: `move1199.c`, #1199).
     pub fn may_move(&self, from: &str, to: Option<&str>) -> Result<(), u32> {
         self.may_delete(from, None)?;
         match to {
-            Some(to) if key(to) != key(from) => self.may_delete(to, None),
+            Some(to) if key(to) != key(from) && self.files.get(&key(to)).is_some_and(|opens| !opens.is_empty()) => Err(ERROR_ACCESS_DENIED),
             _ => Ok(()),
         }
     }
@@ -367,12 +372,15 @@ mod tests {
     }
 
     #[test]
-    fn moving_needs_both_files_to_share_delete() {
+    fn moving_needs_the_file_to_share_delete_and_the_one_it_replaces_closed() {
         let mut s = Shares::new();
         assert_eq!(s.open("from", (1, 1), uses(READ), ALL), Ok(()));
         assert_eq!(s.open("to", (1, 2), uses(READ), RW), Ok(()));
+        assert_eq!(s.open("free", (1, 3), 0, ALL), Ok(()));
         assert_eq!(s.may_move("from", None), Ok(()));
-        assert_eq!(s.may_move("from", Some("to")), Err(ERROR_SHARING_VIOLATION), "the file it replaces is in use");
+        assert_eq!(s.may_move("from", Some("to")), Err(ERROR_ACCESS_DENIED), "the file it replaces is open");
+        assert_eq!(s.may_move("from", Some("free")), Err(ERROR_ACCESS_DENIED), "open for its attributes, sharing everything");
+        assert_eq!(s.may_move("to", Some("from")), Err(ERROR_SHARING_VIOLATION), "the moved file's own handles first");
         assert_eq!(s.may_move("to", None), Err(ERROR_SHARING_VIOLATION));
         assert_eq!(s.may_move("from", Some("FROM")), Ok(()), "a change of case only");
     }

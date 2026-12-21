@@ -106,7 +106,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "CreateToolhelp32Snapshot" | "Process32First" | "Process32Next" => 2,
         "RegSetKeySecurity" | "SetProcessWorkingSetSize" => 3,
         "RegGetKeySecurity" => 4,
-        "ReadProcessMemory" => 5,
+        "ReadProcessMemory" | "MoveFileWithProgressA" => 5,
         "GetKeyboardType" | "DdeFreeDataHandle" | "DdeUnaccessData" | "DdeGetLastError"
         | "LZClose" => 1,
         "RegLoadKeyA" | "RegSaveKeyA" | "MoveFileExA" | "EnumResourceTypesA" | "SetWindowWord"
@@ -460,86 +460,8 @@ pub fn dispatch(
         }
         // Registry hives cannot be loaded or saved.
         "RegLoadKeyA" | "RegUnLoadKeyA" | "RegSaveKeyA" => 120,
-        "MoveFileExA" => {
-            // (from, to, flags): a delayed move is recorded for the next
-            // start (`pending_moves`).
-            use crate::win32::pending_moves::{MOVEFILE_DELAY_UNTIL_REBOOT, MOVEFILE_REPLACE_EXISTING};
-            if args[2] & MOVEFILE_DELAY_UNTIL_REBOOT != 0 {
-                let from = crate::win32::crt::absolute(ctx, &crate::win32::read_cstr(memory, args[0]));
-                let to = if args[1] == 0 { Vec::new() } else { crate::win32::read_cstr(memory, args[1]) };
-                let to = (!to.is_empty()).then(|| crate::win32::crt::absolute(ctx, &to));
-                let token = crate::win32::security::handles::effective(ctx);
-                match crate::win32::pending_moves::record(&token, &from, to.as_deref(), args[2]) {
-                    Ok(()) => 1,
-                    Err(code) => {
-                        ctx.shared.borrow_mut().last_error = code;
-                        0
-                    }
-                }
-            } else {
-                let from = crate::win32::read_cstr(memory, args[0]);
-                let to = if args[1] == 0 { Vec::new() } else { crate::win32::read_cstr(memory, args[1]) };
-                // On a share (#479).
-                let remote = if to.is_empty() {
-                    crate::win32::netfs::delete_file(ctx, &from)
-                } else {
-                    crate::win32::netfs::move_or_copy(ctx, &from, &to, true, args[2] & MOVEFILE_REPLACE_EXISTING != 0)
-                };
-                if let Some(done) = remote {
-                    return Some(ApiOutcome::new(done, count));
-                }
-                use crate::win32::security::FileOp;
-                use crate::win32::shares;
-                let replace = args[2] & MOVEFILE_REPLACE_EXISTING != 0;
-                // Found, checked and moved (what open handles wrote is
-                // written first: the whole file, on the bare-metal kernel)
-                // without the process's lock (`slow`).
-                let paths = crate::win32::crt::Paths::of(ctx);
-                let result = crate::win32::slow::io(ctx, || match (paths.resolve(&from, FileOp::Delete), to.is_empty()) {
-                    (Ok(from), true) if crate::win32::fileattr::read_only(&from) => Err(5),
-                    (Ok(from), true) => shares::with(|s| s.may_delete(&from.to_string_lossy(), None))
-                        .and_then(|()| std::fs::remove_file(&from).map_err(|_| 5))
-                        .map(|()| crate::win32::crt::note_deleted(&from)),
-                    // (The target is replaced whole: no copy first of a
-                    // file a drive only shows, #933.)
-                    (Ok(from), false) => match crate::win32::crt::replacing_whole(|| paths.resolve(&to, FileOp::Write)) {
-                        Ok(to) if to.exists() && !replace => Err(183), // ERROR_ALREADY_EXISTS
-                        // A read-only file is not replaced (#773).
-                        Ok(to) if to.is_file() && crate::win32::fileattr::read_only(&to) => Err(5),
-                        Ok(to) => {
-                            // (The moved file as it is before the move:
-                            // its handles and locks are found by it
-                            // after.)
-                            let (from_key, to_key) = (from.to_string_lossy().into_owned(), to.to_string_lossy().into_owned());
-                            let moved = shares::File::of(&from_key);
-                            shares::with(|s| s.may_move(&from_key, to.exists().then_some(to_key.as_str())))
-                                .and_then(|()| crate::win32::crt::move_host(&from, &to).map_err(|_| crate::win32::crt::move_error(&from, &to)))
-                                .map(|()| shares::with(|s| s.rename(&moved, &to_key)))
-                                .map(|()| crate::win32::locks::with(|l| l.rename(&moved.key, &to_key)))
-                                .map(|()| crate::win32::crt::note_moved(&from, &to))
-                        }
-                        Err(code) => Err(code),
-                    },
-                    (Err(code), _) => Err(code),
-                });
-                match result {
-                    // A sandboxed process: its broker may move it.
-                    Err(5) if !to.is_empty() && crate::win32::kernel32::brokered_move(ctx, memory, &from, &to, replace) => {
-                        ctx.shared.borrow_mut().last_error = 0;
-                        1
-                    }
-                    Err(5) if to.is_empty() && crate::win32::kernel32::brokered_delete(ctx, memory, &from) => {
-                        ctx.shared.borrow_mut().last_error = 0;
-                        1
-                    }
-                    Err(code) => {
-                        ctx.shared.borrow_mut().last_error = code;
-                        0
-                    }
-                    Ok(()) => 1,
-                }
-            }
-        }
+        // (from, to, flags) and (from, to, progress routine, its data, flags).
+        "MoveFileExA" | "MoveFileWithProgressA" => move_file(ctx, memory, args[0], args[1], if name == "MoveFileExA" { args[2] } else { args[4] }),
         "EnumResourceTypesA" => 1,
         // Drive C: (and D:).
         "GetLogicalDriveStringsA" => {
@@ -2047,6 +1969,103 @@ pub fn vxd_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) ->
         // PageQuery(address, MEMORY_BASIC_INFORMATION, size).
         0x0001_000E => call(ctx, memory, "KERNEL32.dll", "VirtualQuery", &[arg(0), arg(1), arg(2)]),
         _ => 0,
+    }
+}
+
+/// MoveFileA, MoveFileExA and MoveFileWithProgressA (`flags`, MoveFile's
+/// none): `from` moved to `to` (deleted, `to` NULL or empty), or a delayed
+/// move recorded for the next start (`pending_moves`). As Windows does
+/// (`move1199.c`, #1199): the moved file's handles must share delete
+/// (ERROR_SHARING_VIOLATION) before anything else; a name that is taken
+/// is ERROR_ALREADY_EXISTS without MOVEFILE_REPLACE_EXISTING, whatever is
+/// there and whoever has it open; with it, a directory, a read-only file
+/// or a file with any handle open there is ERROR_ACCESS_DENIED. The
+/// file's own name (in any case) is not taken.
+pub fn move_file(ctx: &ApiContext, memory: &mut dyn GuestMemory, from: u32, to: u32, flags: u32) -> u32 {
+    use crate::win32::pending_moves::{MOVEFILE_DELAY_UNTIL_REBOOT, MOVEFILE_REPLACE_EXISTING};
+    if flags & MOVEFILE_DELAY_UNTIL_REBOOT != 0 {
+        let from = crate::win32::crt::absolute(ctx, &crate::win32::crt::read_path(ctx, memory, from));
+        let to = if to == 0 { Vec::new() } else { crate::win32::crt::read_path(ctx, memory, to) };
+        let to = (!to.is_empty()).then(|| crate::win32::crt::absolute(ctx, &to));
+        let token = crate::win32::security::handles::effective(ctx);
+        return match crate::win32::pending_moves::record(&token, &from, to.as_deref(), flags) {
+            Ok(()) => 1,
+            Err(code) => {
+                ctx.shared.borrow_mut().last_error = code;
+                0
+            }
+        };
+    }
+    let from = crate::win32::crt::read_path(ctx, memory, from);
+    let to = if to == 0 { Vec::new() } else { crate::win32::crt::read_path(ctx, memory, to) };
+    let replace = flags & MOVEFILE_REPLACE_EXISTING != 0;
+    // On a share (#479).
+    let remote = if to.is_empty() {
+        crate::win32::netfs::delete_file(ctx, &from)
+    } else {
+        crate::win32::netfs::move_or_copy(ctx, &from, &to, true, replace)
+    };
+    if let Some(done) = remote {
+        return done;
+    }
+    use crate::win32::security::FileOp;
+    use crate::win32::shares;
+    // Found, checked and moved (what open handles wrote is written first:
+    // the whole file, on the bare-metal kernel) without the process's lock
+    // (`slow`).
+    let paths = crate::win32::crt::Paths::of(ctx);
+    let result = crate::win32::slow::io(ctx, || match (paths.resolve(&from, FileOp::Delete), to.is_empty()) {
+        (Ok(from), true) if crate::win32::fileattr::read_only(&from) => Err(5),
+        (Ok(from), true) => shares::with(|s| s.may_delete(&from.to_string_lossy(), None))
+            .and_then(|()| std::fs::remove_file(&from).map_err(|_| 5))
+            .map(|()| crate::win32::crt::note_deleted(&from)),
+        // (The target is replaced whole: no copy first of a file a drive
+        // only shows, #933.)
+        (Ok(from), false) => {
+            let to = crate::win32::crt::replacing_whole(|| paths.resolve(&to, FileOp::Write))?;
+            // (The moved file as it is before the move: its handles and
+            // locks are found by it after.)
+            let (from_key, to_key) = (from.to_string_lossy().into_owned(), to.to_string_lossy().into_owned());
+            let moved = shares::File::of(&from_key);
+            shares::with(|s| s.may_delete(&from_key, None))?;
+            let taken = to.exists() && shares::key(&to_key) != moved.key;
+            if taken && !replace {
+                return Err(183); // ERROR_ALREADY_EXISTS
+            }
+            // A directory or a read-only file is not replaced (#773).
+            if taken && (to.is_dir() || crate::win32::fileattr::read_only(&to)) {
+                return Err(5);
+            }
+            shares::with(|s| s.may_move(&from_key, taken.then_some(to_key.as_str())))?;
+            // A directory replaces a file too (the host renames a
+            // directory only onto a free name or another directory).
+            if taken && from.is_dir() {
+                std::fs::remove_file(&to).map_err(|_| 5u32)?;
+                crate::win32::crt::note_deleted(&to);
+            }
+            crate::win32::crt::move_host(&from, &to).map_err(|_| crate::win32::crt::move_error(&from, &to))?;
+            shares::with(|s| s.rename(&moved, &to_key));
+            crate::win32::locks::with(|l| l.rename(&moved.key, &to_key));
+            crate::win32::crt::note_moved(&from, &to);
+            Ok(())
+        }
+        (Err(code), _) => Err(code),
+    });
+    match result {
+        // A sandboxed process: its broker may move it.
+        Err(5) if !to.is_empty() && crate::win32::kernel32::brokered_move(ctx, memory, &from, &to, replace) => {
+            ctx.shared.borrow_mut().last_error = 0;
+            1
+        }
+        Err(5) if to.is_empty() && crate::win32::kernel32::brokered_delete(ctx, memory, &from) => {
+            ctx.shared.borrow_mut().last_error = 0;
+            1
+        }
+        Err(code) => {
+            ctx.shared.borrow_mut().last_error = code;
+            0
+        }
+        Ok(()) => 1,
     }
 }
 

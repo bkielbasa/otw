@@ -1147,79 +1147,54 @@ pub fn dispatch(
                 }
             }
         }
-        "MoveFileA" | "CopyFileA" => {
+        // MoveFile is MoveFileEx without flags (#1199).
+        "MoveFileA" => ok(crate::win32::misc::move_file(ctx, memory, args[0], args[1], 0)),
+        "CopyFileA" => {
             let from = crt::read_path(ctx, memory, args[0]);
             let to = crt::read_path(ctx, memory, args[1]);
-            let from_op = if name == "MoveFileA" { FileOp::Delete } else { FileOp::Read };
-            let moving = name == "MoveFileA";
-            // MoveFileA has two arguments; only CopyFileA has bFailIfExists.
-            let fail_if_exists = !moving && args.get(2).is_some_and(|&a| a != 0);
+            let fail_if_exists = args.get(2).is_some_and(|&a| a != 0);
             // On a share, or between a share and a drive (#479).
-            if let Some(done) = crate::win32::netfs::move_or_copy(ctx, &from, &to, moving, !moving && !fail_if_exists) {
+            if let Some(done) = crate::win32::netfs::move_or_copy(ctx, &from, &to, false, !fail_if_exists) {
                 return ok(done);
             }
-            // Moved or copied (whole, on the bare-metal kernel) without
-            // the process's lock (`slow`): Ok(done), Err(error code).
+            // Copied (whole, on the bare-metal kernel) without the
+            // process's lock (`slow`): Ok(done), Err(error code).
             let paths = crt::Paths::of(ctx);
             let done = crate::win32::slow::io(ctx, || {
                 // (The target is replaced whole: no copy first of a file
                 // a drive only shows, #933.)
-                let (from, to) = match (paths.resolve(&from, from_op), crt::replacing_whole(|| paths.resolve(&to, FileOp::Write))) {
+                let (from, to) = match (paths.resolve(&from, FileOp::Read), crt::replacing_whole(|| paths.resolve(&to, FileOp::Write))) {
                     (Err(code), _) | (_, Err(code)) => return Err(code),
                     (Ok(from), Ok(to)) => (from, to),
                 };
                 // A read-only file is not replaced (#773).
-                if to.is_file() && crate::win32::fileattr::read_only(&to) && !(fail_if_exists && !moving) {
+                if to.is_file() && crate::win32::fileattr::read_only(&to) && !fail_if_exists {
                     return Err(5);
                 }
-                if moving {
-                    // The file, and the one it replaces, must allow
-                    // deleting.
-                    // (The moved file as it is before the move: its
-                    // handles and locks are found by it after.)
-                    let (from_key, to_key) = (from.to_string_lossy().into_owned(), to.to_string_lossy().into_owned());
-                    let moved = crate::win32::shares::File::of(&from_key);
-                    crate::win32::shares::with(|s| s.may_move(&from_key, to.exists().then_some(to_key.as_str())))?;
-                    if crt::move_host(&from, &to).is_err() {
-                        return Err(crt::move_error(&from, &to));
-                    }
-                    crate::win32::shares::with(|s| s.rename(&moved, &to_key));
-                    crate::win32::locks::with(|l| l.rename(&moved.key, &to_key));
-                    crt::note_moved(&from, &to);
-                    Ok(true)
-                } else if fail_if_exists && to.exists() {
-                    Ok(false)
-                } else {
-                    // A copy is a new file: it inherits what its folder
-                    // hands down, not the source's DACL (#536).
-                    let new = !to.exists();
-                    // (Never through a link to the host's file.)
-                    if !crt::replace_shown(&to) {
-                        return Err(5);
-                    }
-                    let copied = std::fs::copy(&from, &to).is_ok();
-                    if copied && new {
-                        crt::note_made(paths.token(), &to);
-                    }
-                    // With the source's attributes, as CopyFile copies them.
-                    if copied {
-                        crate::win32::fileattr::copy(&from, &to);
-                    }
-                    Ok(copied)
+                if fail_if_exists && to.exists() {
+                    return Ok(false);
                 }
+                // A copy is a new file: it inherits what its folder hands
+                // down, not the source's DACL (#536).
+                let new = !to.exists();
+                // (Never through a link to the host's file.)
+                if !crt::replace_shown(&to) {
+                    return Err(5);
+                }
+                let copied = std::fs::copy(&from, &to).is_ok();
+                if copied && new {
+                    crt::note_made(paths.token(), &to);
+                }
+                // With the source's attributes, as CopyFile copies them.
+                if copied {
+                    crate::win32::fileattr::copy(&from, &to);
+                }
+                Ok(copied)
             });
-            let done = match done {
-                // A sandboxed process: its broker may move it.
-                Err(5) if moving && brokered_move(ctx, memory, &from, &to, false) => {
-                    set_error(ctx, 0);
-                    true
-                }
-                Err(code) => {
-                    set_error(ctx, code);
-                    false
-                }
-                Ok(done) => done,
-            };
+            let done = done.unwrap_or_else(|code| {
+                set_error(ctx, code);
+                false
+            });
             ok(done as u32)
         }
         "CreateDirectoryA" | "RemoveDirectoryA" => {

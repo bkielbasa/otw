@@ -258,9 +258,6 @@ enum P {
 enum Plan {
     /// The A function with converted strings.
     Wrap(&'static str, &'static [P]),
-    /// The same, for a W function taking more arguments than its A
-    /// function (the extra ones are ignored).
-    WrapN(&'static str, &'static [P], usize),
     /// Implemented here, taking this many stack arguments.
     Native(usize),
 }
@@ -288,7 +285,7 @@ fn plan(name: &str) -> Option<Plan> {
         "GetModuleHandleW" => Wrap("GetModuleHandleA", &[Path(0)]),
         "MoveFileExW" => Wrap("MoveFileExA", &[Path(0), Path(1)]),
         // (from, to, progress routine, its data, flags): moved at once.
-        "MoveFileWithProgressW" => WrapN("MoveFileA", &[Path(0), Path(1)], 5),
+        "MoveFileWithProgressW" => Wrap("MoveFileWithProgressA", &[Path(0), Path(1)]),
         "GetCompressedFileSizeW" | "SetPriorityClass" => Native(2),
         "FindFirstChangeNotificationW" => Native(3),
         "FindNextChangeNotification" | "FindCloseChangeNotification" => Native(1),
@@ -412,7 +409,6 @@ fn plan(name: &str) -> Option<Plan> {
 pub fn arg_count(dll: &str, name: &str) -> Option<usize> {
     match plan(name)? {
         Plan::Wrap(a_name, _) => super::arg_count(dll, ImportName::named(a_name)),
-        Plan::WrapN(a_name, _, count) => super::arg_count(dll, ImportName::named(a_name)).map(|_| count),
         Plan::Native(count) => Some(count),
     }
 }
@@ -430,7 +426,7 @@ pub fn dispatch(
         return None;
     }
     match plan(name)? {
-        Plan::Wrap(a_name, params) | Plan::WrapN(a_name, params, _) => wrap(ctx, memory, dll, a_name, args, params, count, caller),
+        Plan::Wrap(a_name, params) => wrap(ctx, memory, dll, a_name, args, params, count, caller),
         Plan::Native(_) => native(ctx, memory, dll, name, args, count, caller),
     }
 }

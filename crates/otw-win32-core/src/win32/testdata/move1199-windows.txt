@@ -1,0 +1,127 @@
+Windows 6.2.9200
+a file onto a free name
+  MoveFile: ok; from -, to S
+  MoveFileEx 0: ok; from -, to S
+  MoveFileEx REPLACE: ok; from -, to S
+  MoveFileEx COPY: ok; from -, to S
+  MoveFileWithProgress 0: ok; from -, to S
+  MoveFileWithProgress REPLACE: ok; from -, to S
+a file onto a file
+  MoveFile: err 183; from S, to T
+  MoveFileEx 0: err 183; from S, to T
+  MoveFileEx REPLACE: ok; from -, to S
+  MoveFileEx COPY: err 183; from S, to T
+  MoveFileWithProgress 0: err 183; from S, to T
+  MoveFileWithProgress REPLACE: ok; from -, to S
+a file onto a read-only file
+  MoveFile: err 183; from S, to T(ro)
+  MoveFileEx 0: err 183; from S, to T(ro)
+  MoveFileEx REPLACE: err 5; from S, to T(ro)
+  MoveFileEx COPY: err 183; from S, to T(ro)
+  MoveFileWithProgress 0: err 183; from S, to T(ro)
+  MoveFileWithProgress REPLACE: err 5; from S, to T(ro)
+a file onto a hidden file
+  MoveFile: err 183; from S, to T
+  MoveFileEx 0: err 183; from S, to T
+  MoveFileEx REPLACE: ok; from -, to S
+  MoveFileEx COPY: err 183; from S, to T
+  MoveFileWithProgress 0: err 183; from S, to T
+  MoveFileWithProgress REPLACE: ok; from -, to S
+a file onto an empty directory
+  MoveFile: err 183; from S, to dir
+  MoveFileEx 0: err 183; from S, to dir
+  MoveFileEx REPLACE: err 5; from S, to dir
+  MoveFileEx COPY: err 183; from S, to dir
+  MoveFileWithProgress 0: err 183; from S, to dir
+  MoveFileWithProgress REPLACE: err 5; from S, to dir
+a file onto a directory with a file in it
+  MoveFile: err 183; from S, to dir
+  MoveFileEx 0: err 183; from S, to dir
+  MoveFileEx REPLACE: err 5; from S, to dir
+  MoveFileEx COPY: err 183; from S, to dir
+  MoveFileWithProgress 0: err 183; from S, to dir
+  MoveFileWithProgress REPLACE: err 5; from S, to dir
+a file onto a file open for read, sharing read and write
+  MoveFile: err 183; from S, to T
+  MoveFileEx 0: err 183; from S, to T
+  MoveFileEx REPLACE: err 5; from S, to T
+  MoveFileEx COPY: err 183; from S, to T
+  MoveFileWithProgress 0: err 183; from S, to T
+  MoveFileWithProgress REPLACE: err 5; from S, to T
+a file onto a file open for read, sharing everything
+  MoveFile: err 183; from S, to T
+  MoveFileEx 0: err 183; from S, to T
+  MoveFileEx REPLACE: err 5; from S, to T
+  MoveFileEx COPY: err 183; from S, to T
+  MoveFileWithProgress 0: err 183; from S, to T
+  MoveFileWithProgress REPLACE: err 5; from S, to T
+a file onto a file open for delete, sharing everything
+  MoveFile: err 183; from S, to T
+  MoveFileEx 0: err 183; from S, to T
+  MoveFileEx REPLACE: err 5; from S, to T
+  MoveFileEx COPY: err 183; from S, to T
+  MoveFileWithProgress 0: err 183; from S, to T
+  MoveFileWithProgress REPLACE: err 5; from S, to T
+a file onto a file open for attributes only, sharing nothing
+  MoveFile: err 183; from S, to T
+  MoveFileEx 0: err 183; from S, to T
+  MoveFileEx REPLACE: err 5; from S, to T
+  MoveFileEx COPY: err 183; from S, to T
+  MoveFileWithProgress 0: err 183; from S, to T
+  MoveFileWithProgress REPLACE: err 5; from S, to T
+a file open for read, sharing read and write, onto a free name
+  MoveFile: err 32; from S, to -
+  MoveFileEx 0: err 32; from S, to -
+  MoveFileEx REPLACE: err 32; from S, to -
+  MoveFileEx COPY: err 32; from S, to -
+  MoveFileWithProgress 0: err 32; from S, to -
+  MoveFileWithProgress REPLACE: err 32; from S, to -
+a file open for read, sharing read and write, onto a file
+  MoveFile: err 32; from S, to T
+  MoveFileEx 0: err 32; from S, to T
+  MoveFileEx REPLACE: err 32; from S, to T
+  MoveFileEx COPY: err 32; from S, to T
+  MoveFileWithProgress 0: err 32; from S, to T
+  MoveFileWithProgress REPLACE: err 32; from S, to T
+a file open for read, sharing everything, onto a file
+  MoveFile: err 183; from S, to T
+  MoveFileEx 0: err 183; from S, to T
+  MoveFileEx REPLACE: ok; from -, to S
+  MoveFileEx COPY: err 183; from S, to T
+  MoveFileWithProgress 0: err 183; from S, to T
+  MoveFileWithProgress REPLACE: ok; from -, to S
+a directory onto a free name
+  MoveFile: ok; from -, to dir
+  MoveFileEx 0: ok; from -, to dir
+  MoveFileEx REPLACE: ok; from -, to dir
+  MoveFileEx COPY: ok; from -, to dir
+  MoveFileWithProgress 0: ok; from -, to dir
+  MoveFileWithProgress REPLACE: ok; from -, to dir
+a directory onto a file
+  MoveFile: err 183; from dir, to T
+  MoveFileEx 0: err 183; from dir, to T
+  MoveFileEx REPLACE: ok; from -, to dir
+  MoveFileEx COPY: err 183; from dir, to T
+  MoveFileWithProgress 0: err 183; from dir, to T
+  MoveFileWithProgress REPLACE: ok; from -, to dir
+a directory onto an empty directory
+  MoveFile: err 183; from dir, to dir
+  MoveFileEx 0: err 183; from dir, to dir
+  MoveFileEx REPLACE: err 5; from dir, to dir
+  MoveFileEx COPY: err 183; from dir, to dir
+  MoveFileWithProgress 0: err 183; from dir, to dir
+  MoveFileWithProgress REPLACE: err 5; from dir, to dir
+a file onto its own name
+  MoveFile: ok; from S, to S
+  MoveFileEx 0: ok; from S, to S
+  MoveFileEx REPLACE: ok; from S, to S
+  MoveFileEx COPY: ok; from S, to S
+  MoveFileWithProgress 0: ok; from S, to S
+  MoveFileWithProgress REPLACE: ok; from S, to S
+a file onto its own name in capitals
+  MoveFile: ok; from S, to S
+  MoveFileEx 0: ok; from S, to S
+  MoveFileEx REPLACE: ok; from S, to S
+  MoveFileEx COPY: ok; from S, to S
+  MoveFileWithProgress 0: ok; from S, to S
+  MoveFileWithProgress REPLACE: ok; from S, to S

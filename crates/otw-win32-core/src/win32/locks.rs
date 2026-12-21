@@ -1510,14 +1510,10 @@ mod tests {
                     write!(line, ", back {}", me.ucrt(name, &[to, from])).unwrap();
                 }
             }
-            // (MoveFile onto a taken name is left out: OTW's replaces the
-            // file there, #1199.)
-            if !what.starts_with("the new name is there") {
-                let moved = me.res_of("MoveFileA", &[FILE1182, MOVED1182]);
-                write!(line, "; MoveFile {moved}").unwrap();
-                if moved == "ok" {
-                    write!(line, ", back {}", me.res_of("MoveFileA", &[MOVED1182, FILE1182])).unwrap();
-                }
+            let moved = me.res_of("MoveFileA", &[FILE1182, MOVED1182]);
+            write!(line, "; MoveFile {moved}").unwrap();
+            if moved == "ok" {
+                write!(line, ", back {}", me.res_of("MoveFileA", &[MOVED1182, FILE1182])).unwrap();
             }
             line + "\n"
         };
@@ -1549,12 +1545,7 @@ mod tests {
         writeln!(out, "holder of the file (read, sharing read and write): open ok").unwrap();
         out += &line(&mut me, "the new name is there and the file is open");
         assert_eq!(me.res("CloseHandle", &[holder]), "ok");
-        let windows: String = lock1182("the C runtime's rename while the file is open")
-            .lines()
-            .map(|l| if l.starts_with("the new name is there") { l.split("; MoveFile").next().unwrap() } else { l })
-            .map(|l| format!("{l}\n"))
-            .collect();
-        assert_eq!(out, windows);
+        assert_eq!(out, lock1182("the C runtime's rename while the file is open"));
     }
 
     #[test]
@@ -1600,5 +1591,153 @@ mod tests {
             assert_eq!(me.res("CloseHandle", &[holder]), "ok");
         }
         assert_eq!(out, lock1182("a holder with delete access through one name, new opens through the other"));
+    }
+
+    // MoveFile, MoveFileEx and MoveFileWithProgress onto a name that is
+    // taken, against what Windows did (`move1199.c`'s run,
+    // `testdata/move1199-windows.txt`, #1199).
+
+    const MOVE1199: &str = include_str!("testdata/move1199-windows.txt");
+
+    #[test]
+    fn moving_onto_a_taken_name_fails_or_replaces_as_on_windows() {
+        use ::std::fmt::Write;
+        use crate::win32::GuestMemory;
+        const DIR: &str = "C:\\Move1199Dir";
+        let (from, to, inner) = (format!("{DIR}\\from.data"), format!("{DIR}\\to.data"), format!("{DIR}\\to.data\\inner.data"));
+        let (from_dir, from_upper) = (format!("{DIR}\\fromdir"), format!("{DIR}\\FROM.DATA"));
+        let drive = crate::win32::crt::TestDir::drive("move1199");
+        // (Directories made and removed on the host: a unit test's calls
+        // reach KERNEL32's file functions, not its directory ones.)
+        let host = |path: &str| drive.join(path.trim_start_matches("C:\\").replace('\\', "/"));
+        ::std::fs::create_dir_all(host(DIR)).unwrap();
+        let mut me = Process::new();
+        let write_file = |me: &mut Process, path: &str, c: u8| {
+            let h = me.call("CreateFileA", &[path], &[0x4000_0000, 0, 0, 2, 0, 0]).0;
+            assert_ne!(h, u32::MAX, "{path}");
+            me.m.write_bytes(0x2_0000, &[c]).unwrap();
+            assert_eq!(me.res("WriteFile", &[h, 0x2_0000, 1, 0x2_0010, 0]), "ok");
+            assert_eq!(me.res("CloseHandle", &[h]), "ok");
+        };
+        // `move1199.c`'s clear, setup and what.
+        let clear = |me: &mut Process| {
+            for file in [&from, &inner, &format!("{to}\\x.data"), &to, &format!("{from_dir}\\x.data")] {
+                me.call("SetFileAttributesA", &[file], &[0x80]);
+                me.call("DeleteFileA", &[file], &[]);
+            }
+            for dir in [&to, &from_dir, &from] {
+                let _ = ::std::fs::remove_dir(host(dir));
+            }
+        };
+        let what = |me: &mut Process, path: &str| -> String {
+            let attributes = me.call("GetFileAttributesA", &[path], &[]).0;
+            if attributes == u32::MAX {
+                return "-".into();
+            }
+            if attributes & 0x10 != 0 {
+                return "dir".into();
+            }
+            let h = me.call("CreateFileA", &[path], &[0x8000_0000, 7, 0, 3, 0, 0]).0;
+            me.m.write_bytes(0x2_0000, b"?").unwrap();
+            if h != u32::MAX {
+                me.res("ReadFile", &[h, 0x2_0000, 1, 0x2_0010, 0]);
+                me.res("CloseHandle", &[h]);
+            }
+            let c = char::from(me.m.read_bytes(0x2_0000, 1).unwrap()[0]);
+            format!("{c}{}", if attributes & 1 != 0 { "(ro)" } else { "" })
+        };
+        // (MoveFileWithProgress by its W function: the one programs call,
+        // wrapped onto the A function with its flags.)
+        let wide = |me: &mut Process, path: &str, at: u32| {
+            let units: Vec<u8> = path.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+            me.m.write_bytes(at, &units).unwrap();
+        };
+        let calls: [(&str, &str, Option<u32>); 6] = [
+            ("MoveFile", "MoveFileA", None),
+            ("MoveFileEx 0", "MoveFileExA", Some(0)),
+            ("MoveFileEx REPLACE", "MoveFileExA", Some(1)),
+            ("MoveFileEx COPY", "MoveFileExA", Some(2)),
+            ("MoveFileWithProgress 0", "MoveFileWithProgressW", Some(0)),
+            ("MoveFileWithProgress REPLACE", "MoveFileWithProgressW", Some(1)),
+        ];
+        // What is at the new name: nothing, a file, a read-only one, a
+        // hidden one, an empty directory, one with a file in it.
+        #[derive(Clone, Copy, PartialEq)]
+        enum At { None, File, ReadOnly, Hidden, EmptyDir, FullDir }
+        // Who holds what open: (the new name or the moved one, access, share).
+        let (read, delete, attributes) = (0x8000_0000, 0x0001_0000, 0x80);
+        let cases: [(&str, bool, At, Option<(bool, u32, u32)>, Option<&str>); 18] = [
+            ("a file onto a free name", false, At::None, None, None),
+            ("a file onto a file", false, At::File, None, None),
+            ("a file onto a read-only file", false, At::ReadOnly, None, None),
+            ("a file onto a hidden file", false, At::Hidden, None, None),
+            ("a file onto an empty directory", false, At::EmptyDir, None, None),
+            ("a file onto a directory with a file in it", false, At::FullDir, None, None),
+            ("a file onto a file open for read, sharing read and write", false, At::File, Some((true, read, 3)), None),
+            ("a file onto a file open for read, sharing everything", false, At::File, Some((true, read, 7)), None),
+            ("a file onto a file open for delete, sharing everything", false, At::File, Some((true, delete, 7)), None),
+            ("a file onto a file open for attributes only, sharing nothing", false, At::File, Some((true, attributes, 0)), None),
+            ("a file open for read, sharing read and write, onto a free name", false, At::None, Some((false, read, 3)), None),
+            ("a file open for read, sharing read and write, onto a file", false, At::File, Some((false, read, 3)), None),
+            ("a file open for read, sharing everything, onto a file", false, At::File, Some((false, read, 7)), None),
+            ("a directory onto a free name", true, At::None, None, None),
+            ("a directory onto a file", true, At::File, None, None),
+            ("a directory onto an empty directory", true, At::EmptyDir, None, None),
+            ("a file onto its own name", false, At::None, None, Some(from.as_str())),
+            ("a file onto its own name in capitals", false, At::None, None, Some(from_upper.as_str())),
+        ];
+        let mut out = String::new();
+        for (title, directory, at, holder, to_override) in cases {
+            writeln!(out, "{title}").unwrap();
+            let source = if directory { from_dir.as_str() } else { from.as_str() };
+            let target = to_override.unwrap_or(&to);
+            for (column, name, flags) in calls {
+                clear(&mut me);
+                if directory {
+                    ::std::fs::create_dir(host(&from_dir)).unwrap();
+                    write_file(&mut me, &format!("{from_dir}\\x.data"), b'S');
+                } else {
+                    write_file(&mut me, &from, b'S');
+                }
+                match at {
+                    At::None => {}
+                    At::File | At::ReadOnly | At::Hidden => write_file(&mut me, &to, b'T'),
+                    At::EmptyDir | At::FullDir => ::std::fs::create_dir(host(&to)).unwrap(),
+                }
+                match at {
+                    At::ReadOnly => assert_eq!(me.call("SetFileAttributesA", &[&to], &[1]).0, 1),
+                    At::Hidden => assert_eq!(me.call("SetFileAttributesA", &[&to], &[2]).0, 1),
+                    At::FullDir => write_file(&mut me, &inner, b'T'),
+                    _ => {}
+                }
+                let held = holder.map(|(on_target, access, share)| {
+                    let (h, code) = me.call("CreateFileA", &[if on_target { &to } else { &from }], &[access, share, 0, 3, 0, 0]);
+                    if h == u32::MAX {
+                        writeln!(out, "  (holder not open: {code})").unwrap();
+                    }
+                    h
+                });
+                let result = match (name, flags) {
+                    ("MoveFileWithProgressW", Some(flags)) => {
+                        wide(&mut me, source, 0x2_1000);
+                        wide(&mut me, target, 0x2_3000);
+                        me.res(name, &[0x2_1000, 0x2_3000, 0, 0, flags])
+                    }
+                    (_, Some(flags)) => match me.call(name, &[source, target], &[flags]) {
+                        (0, code) => format!("err {code}"),
+                        _ => "ok".to_string(),
+                    },
+                    (_, None) => me.res_of(name, &[source, target]),
+                };
+                if let Some(h) = held.filter(|&h| h != u32::MAX) {
+                    assert_eq!(me.res("CloseHandle", &[h]), "ok");
+                }
+                let (a, b) = (what(&mut me, source), what(&mut me, target));
+                writeln!(out, "  {column}: {result}; from {a}, to {b}").unwrap();
+            }
+        }
+        clear(&mut me);
+        let windows: String = MOVE1199.lines().skip(1).map(|l| format!("{l}\n")).collect();
+        assert_eq!(out, windows);
     }
 }
