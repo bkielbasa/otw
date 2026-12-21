@@ -81,13 +81,21 @@ fn folder_exists(ctx: &ApiContext, path: &str) -> bool {
     crt::host_path_in(ctx, path.as_bytes()).is_some_and(|host| host.is_dir())
 }
 
+/// A path made whole against the current folder, as GetFullPathName does.
+fn full_path(ctx: &ApiContext, path: &str) -> String {
+    let current = ctx.shared.borrow().current_dir.clone();
+    String::from_utf8_lossy(&crt::full_path_name(&current, path.as_bytes())).into_owned()
+}
+
 /// Install a section: registry changes, then the DLLs it registers.
 pub fn install_section(ctx: &ApiContext, memory: &mut dyn GuestMemory, inf: &Inf, section: &str) {
     if trace() {
         eprintln!("[setup] install section [{section}]");
     }
     let mut inf = inf.clone();
-    inf.apply_custom_destinations(section, &|path| folder_exists(ctx, path));
+    // A folder that fails is left undefined (what Windows installs then
+    // is not measured).
+    let _ = inf.apply_custom_destinations(section, &|path| folder_exists(ctx, path), &|path| full_path(ctx, path));
     let inf = &inf;
     for command in inf.directive_lines(section, "RunPreSetupCommands") {
         run_command(ctx, memory, &command);
@@ -391,12 +399,17 @@ pub fn dispatch(
             let file = text(memory, args[0]);
             let (section, key) = (text(memory, args[2]), text(memory, args[3]));
             let install = text(memory, args[1]);
+            let mut failed = None;
             let value = read_inf(ctx, &file).and_then(|mut inf| {
                 if !install.is_empty() {
-                    inf.apply_custom_destinations(&install, &|path| folder_exists(ctx, path));
+                    failed = inf.apply_custom_destinations(&install, &|path| folder_exists(ctx, path), &|path| full_path(ctx, path)).err();
                 }
                 inf.value(&section, &key)
             });
+            // A custom folder that fails fails the call (#1178).
+            if let Some(error) = failed {
+                return Some(ApiOutcome::new(error, count));
+            }
             let Some(value) = value else {
                 return Some(ApiOutcome::new(0x8007_0002, count)); // file or key not found
             };
@@ -755,6 +768,19 @@ mod tests {
         assert_eq!(p.call("TranslateInfString", &[file, install, names, place, buffer, 260, needed, 0]), S_OK);
         assert_eq!(read_cstr(&mut p.memory, buffer), b"C:\\IE\\Plugins");
         assert_eq!(p.call("TranslateInfString", &[file, install, names, none, buffer, 260, needed, 0]), 0x8007_0002);
+        // Flag 2 fails the call when the registry's folder is not taken;
+        // flag 1 alone with flag 0x10 fails on an empty value (#1178).
+        let flagged = |flags: &str| {
+            format!(
+                "[Install]\r\nCustomDestination=Dirs\r\n[Dirs]\r\n49000=IE.Dir,{flags}\r\n\
+                 [IE.Dir]\r\nHKLM,\"Software\\T\\Setup\",\"Path\",,\"C:\\IE\"\r\n[Names]\r\nWhere=\"%49000%\\Plugins\"\r\n"
+            )
+        };
+        std::fs::write(root.join("IE5/T.INF"), flagged("3")).unwrap();
+        assert_eq!(p.call("TranslateInfString", &[file, install, names, place, buffer, 260, needed, 0]), 0x8000_4005);
+        std::fs::write(root.join("IE5/T.INF"), flagged("17")).unwrap();
+        registry::set("HKEY_LOCAL_MACHINE\\Software\\T\\Setup", "Path", 1, b"");
+        assert_eq!(p.call("TranslateInfString", &[file, install, names, place, buffer, 260, needed, 0]), 0x8007_007B);
         let absent = p.text("C:\\IE5\\ABSENT.INF");
         assert_eq!(p.call("TranslateInfString", &[absent, install, names, title, buffer, 260, needed, 0]), 0x8007_0002);
     }
