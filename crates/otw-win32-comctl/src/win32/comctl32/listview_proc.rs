@@ -460,7 +460,7 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
             });
             // (-1 after a spacing was set: the images' again, #1084.)
             if again {
-                measure_icon_spacing(ctx, hwnd, false);
+                measure_icon_spacing(ctx, hwnd, false, true);
             }
             invalidate_control(ctx, hwnd);
             was
@@ -621,8 +621,11 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
             });
             // Check boxes turned on measure version 6's small icons' rows
             // again (#1087), as their state list does.
+            // (And their state images' size is kept for the large icons'
+            // spacing, #1125.)
             if old & LVS_EX_CHECKBOXES == 0 && with_list(ctx, hwnd, |list| list.ex_style & LVS_EX_CHECKBOXES != 0) {
                 measure_small_rows(ctx, hwnd);
+                note_check_boxes(ctx, hwnd);
             }
             // LVS_EX_HEADERDRAGDROP is the header's HDS_DRAGDROP (#605).
             let header = header_of(ctx, hwnd);
@@ -686,8 +689,14 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
             if measure {
                 measure_small_rows(ctx, hwnd);
             }
-            if wparam == 0 && (view_of(ctx, hwnd) == LVS_ICON || !ctx.shared.borrow().uxtheme.themed) {
-                measure_icon_spacing(ctx, hwnd, false);
+            // (Version 6 keeps the size of a list given, for the spacing
+            // it takes later, #1125; large images set it without the
+            // state images.)
+            if wparam < 3 {
+                note_images(ctx, hwnd, wparam as usize, false);
+            }
+            if wparam == 0 && lparam != 0 && (view_of(ctx, hwnd) == LVS_ICON || !ctx.shared.borrow().uxtheme.themed) {
+                measure_icon_spacing(ctx, hwnd, false, false);
             }
             invalidate_control(ctx, hwnd);
             old.unwrap_or(0)
@@ -1180,8 +1189,15 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
         // small icons' rows again while the list has check boxes, whose
         // state list follows the theme; WM_SETTINGCHANGE of the icon
         // title font, or of nothing named, while the list has its own
-        // font (none set; #1087, lv1087b and lv1087c).
+        // font (none set; #1087, lv1087b and lv1087c). WM_SETTINGCHANGE
+        // of the fonts and metrics takes version 6's large icons'
+        // spacing again, with the state images (#1125: 43 x 56 in a list
+        // with check boxes and no images).
         0x031A | 0x001A => {
+            if msg == 0x001A && settings_measure_spacing(wparam, lparam) && ctx.shared.borrow().uxtheme.themed {
+                measure_icon_spacing(ctx, hwnd, false, true);
+                invalidate_control(ctx, hwnd);
+            }
             let measure = match msg {
                 0x031A => with_list(ctx, hwnd, |list| list.ex_style & LVS_EX_CHECKBOXES != 0),
                 _ => (wparam == SPI_SETICONTITLELOGFONT || (wparam == 0 && lparam == 0)) && with_list(ctx, hwnd, |list| list.own_font != 0),

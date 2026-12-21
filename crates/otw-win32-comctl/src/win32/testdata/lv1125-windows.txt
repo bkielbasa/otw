@@ -1,0 +1,975 @@
+lv1066: comctl32 version 5
+  system as found: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Segoe UI' -12
+  system set to the same: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Segoe UI' -12
+lv1125: Vsmall T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  T: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+lv1125: Vsmall E T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  E: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  T: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+lv1125: Vsmall L16 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  L16: small large 59 x 59 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 29
+  T: small large 59 x 59 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 29
+lv1125: Vsmall L24 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  L24: small large 67 x 67 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 33
+  T: small large 67 x 67 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 33
+lv1125: Vsmall L32 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  L32: small large 75 x 75 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 37
+  T: small large 75 x 75 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 37
+lv1125: Vsmall L48 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  L48: small large 91 x 91 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 45
+  T: small large 91 x 91 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 45
+lv1125: Vsmall S16 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  S16: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 21
+  T: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 53 17 SB_VERT 0..511 line 21
+lv1125: Vsmall S16 S0 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  S16: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 21
+  S0: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 21
+  T: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 53 17 SB_VERT 0..511 line 21
+lv1125: Vsmall S32 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  S32: small large 43 x 43 small 128 x 33 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 69 33 SB_VERT 0..481 line 21
+  T: small large 43 x 43 small 128 x 33 font 15 at 0,0 0,33 0,66 0,99 0,132 bounds 0 0 69 33 SB_VERT 0..991 line 21
+lv1125: Vsmall S16 L16 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  S16: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 21
+  L16: small large 59 x 59 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 29
+  T: small large 59 x 59 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 53 17 SB_VERT 0..511 line 29
+lv1125: Vsmall S16 L32 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  S16: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 21
+  L32: small large 75 x 75 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 37
+  T: small large 75 x 75 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 53 17 SB_VERT 0..511 line 37
+lv1125: Vsmall S32 L16 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  S32: small large 43 x 43 small 128 x 33 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 69 33 SB_VERT 0..481 line 21
+  L16: small large 59 x 59 small 128 x 33 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 69 33 SB_VERT 0..481 line 29
+  T: small large 59 x 59 small 128 x 33 font 15 at 0,0 0,33 0,66 0,99 0,132 bounds 0 0 69 33 SB_VERT 0..991 line 29
+lv1125: Vsmall S16 S0 L32 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  S16: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 21
+  S0: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 21
+  L32: small large 75 x 75 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 37
+  T: small large 75 x 75 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 53 17 SB_VERT 0..511 line 37
+lv1125: Vsmall X16 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  X16: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 17 SB_VERT 0..481 line 21
+  T: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 37 17 SB_VERT 0..511 line 21
+lv1125: Vsmall X16 X0 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  X16: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 17 SB_VERT 0..481 line 21
+  X0: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  T: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+lv1125: Vsmall C1 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  C1: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds -16 0 37 17 SB_VERT 0..481 line 21
+  T: small large 43 x 43 small 96 x 17 font 15 at 16,0 16,17 16,34 16,51 16,68 bounds 0 0 53 17 SB_VERT 0..511 line 21
+lv1125: Vsmall C1 C0 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  C1: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds -16 0 37 17 SB_VERT 0..481 line 21
+  C0: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  T: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+lv1125: Vsmall L16 X16 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  L16: small large 59 x 59 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 29
+  X16: small large 59 x 59 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 17 SB_VERT 0..481 line 29
+  T: small large 59 x 59 small 96 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 37 17 SB_VERT 0..511 line 29
+lv1125: Vsmall L16 C1 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  L16: small large 59 x 59 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 29
+  C1: small large 59 x 59 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds -16 0 37 17 SB_VERT 0..481 line 29
+  T: small large 59 x 59 small 96 x 17 font 15 at 16,0 16,17 16,34 16,51 16,68 bounds 0 0 53 17 SB_VERT 0..511 line 29
+lv1125: Vsmall L16 Vlist Vsmall T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  L16: small large 59 x 59 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 29
+  Vlist: list large 59 x 59 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 96 16
+  Vsmall: small large 59 x 59 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 29
+  T: small large 59 x 59 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 29
+lv1125: Vsmall L16 Mreport Msmall T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  L16: small large 59 x 59 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 29
+  Mreport: small large 59 x 59 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 29
+  Msmall: small large 59 x 59 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 29
+  T: small large 59 x 59 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 29
+lv1125: Vicon T
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  T: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+lv1125: Vicon L16 T
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  L16: icon large 59 x 59 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 11 0 48 39 SB_VERT 0..411 line 29
+  T: icon large 59 x 59 small 96 x 16 font 15 at 21,2 21,61 21,120 80,2 80,61 bounds 11 0 48 39 SB_VERT 0..866 line 29
+lv1125: Vicon L32 T Vsmall T Vicon T
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  L32: icon large 75 x 75 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 13 0 61 55 SB_VERT 0..411 line 37
+  T: icon large 75 x 75 small 96 x 16 font 15 at 21,2 21,152 21,302 21,77 21,227 bounds 13 0 61 55 SB_VERT 0..2231 line 37
+  Vsmall: small large 75 x 75 small 51 x 16 font 15 at 0,0 0,16 0,32 51,0 51,16 bounds 0 0 37 16 SB_VERT 0..241 line 37
+  T: small large 75 x 75 small 51 x 16 font 15 at 0,0 0,16 0,32 51,0 51,16 bounds 0 0 37 16 SB_VERT 0..241 line 37
+  Vicon: icon large 75 x 75 small 51 x 16 font 15 at 21,2 21,152 21,302 21,77 21,227 bounds 13 0 61 55 SB_VERT 0..2231 line 37
+  T: icon large 75 x 75 small 51 x 16 font 15 at 21,2 21,152 21,302 21,77 21,227 bounds 13 0 61 55 SB_VERT 0..2231 line 37
+lv1125: Vicon S16 T
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  S16: icon large 43 x 43 small 112 x 17 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  T: icon large 43 x 43 small 112 x 17 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+lv1125: Vicon S16 L32 T
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  S16: icon large 43 x 43 small 112 x 17 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  L32: icon large 75 x 75 small 112 x 17 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 13 0 61 55 SB_VERT 0..411 line 37
+  T: icon large 75 x 75 small 112 x 17 font 15 at 21,2 21,152 21,302 21,77 21,227 bounds 13 0 61 55 SB_VERT 0..2231 line 37
+lv1125: Vicon L32 L0 T
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  L32: icon large 75 x 75 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 13 0 61 55 SB_VERT 0..411 line 37
+  L0: icon large 75 x 75 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 13 0 61 55 SB_VERT 0..411 line 37
+  T: icon large 75 x 75 small 96 x 16 font 15 at 21,2 21,152 21,302 21,77 21,227 bounds 13 0 61 55 SB_VERT 0..2231 line 37
+lv1125: Vicon P T
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  P: icon large 60 x 40 small 96 x 16 font 15 at 30,2 90,2 30,42 90,42 30,82 bounds 12 0 49 23 SB_VERT 0..584 line 20
+  T: icon large 60 x 40 small 96 x 16 font 15 at 30,2 90,2 30,42 90,42 30,82 bounds 12 0 49 23 SB_VERT 0..584 line 20
+lv1125: Vicon L32 P T R T
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  L32: icon large 75 x 75 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 13 0 61 55 SB_VERT 0..411 line 37
+  P: icon large 60 x 40 small 96 x 16 font 15 at 14,2 74,2 14,42 74,42 14,82 bounds 6 0 54 55 SB_VERT 0..616 line 20
+  T: icon large 60 x 40 small 96 x 16 font 15 at 14,2 74,2 14,42 74,42 14,82 bounds 6 0 54 55 SB_VERT 0..616 line 20
+  R: icon large 75 x 75 small 96 x 16 font 15 at 21,2 21,152 21,77 21,227 21,302 bounds 13 0 61 55 SB_VERT 0..2231 line 37
+  T: icon large 75 x 75 small 96 x 16 font 15 at 21,2 21,152 21,77 21,227 21,302 bounds 13 0 61 55 SB_VERT 0..2231 line 37
+lv1125: Vicon P Vsmall Vicon T
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  P: icon large 60 x 40 small 96 x 16 font 15 at 30,2 90,2 30,42 90,42 30,82 bounds 12 0 49 23 SB_VERT 0..584 line 20
+  Vsmall: small large 60 x 40 small 51 x 16 font 15 at 0,0 51,0 0,16 51,16 0,32 bounds 0 0 37 16 SB_VERT 0..241 line 20
+  Vicon: icon large 60 x 40 small 51 x 16 font 15 at 30,2 90,2 30,42 90,42 30,82 bounds 12 0 49 23 SB_VERT 0..584 line 20
+  T: icon large 60 x 40 small 51 x 16 font 15 at 30,2 90,2 30,42 90,42 30,82 bounds 12 0 49 23 SB_VERT 0..584 line 20
+lv1125: Vlist T
+  Vlist: list large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 96 16
+  T: list large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 96 16
+lv1125: Vlist L16 T
+  Vlist: list large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 96 16
+  L16: list large 59 x 59 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 96 16
+  T: list large 59 x 59 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 96 16
+lv1125: Vlist S16 T
+  Vlist: list large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 96 16
+  S16: list large 43 x 43 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 112 17
+  T: list large 43 x 43 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 112 17
+lv1125: Vlist S16 L32 T
+  Vlist: list large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 96 16
+  S16: list large 43 x 43 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 112 17
+  L32: list large 75 x 75 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 112 17
+  T: list large 75 x 75 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 112 17
+lv1125: Vreport L32 T
+  Vreport: report large 43 x 43 small 96 x 16 font 15 at 2,19 2,35 2,51 2,67 2,83 bounds 0 19 0 35
+  L32: report large 75 x 75 small 96 x 16 font 15 at 2,19 2,35 2,51 2,67 2,83 bounds 0 19 0 35
+  T: report large 75 x 75 small 96 x 16 font 15 at 2,19 2,35 2,51 2,67 2,83 bounds 0 19 0 35
+lv1125: Vreport S16 L32 T
+  Vreport: report large 43 x 43 small 96 x 16 font 15 at 2,19 2,35 2,51 2,67 2,83 bounds 0 19 0 35
+  S16: report large 43 x 43 small 112 x 17 font 15 at 2,19 2,36 2,53 2,70 2,87 bounds 0 19 0 36
+  L32: report large 75 x 75 small 112 x 17 font 15 at 2,19 2,36 2,53 2,70 2,87 bounds 0 19 0 36
+  T: report large 75 x 75 small 112 x 17 font 15 at 2,19 2,36 2,53 2,70 2,87 bounds 0 19 0 36
+lv1125: Vsmall L16 Ti
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  L16: small large 59 x 59 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 29
+  Ti: small large 59 x 59 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 29
+lv1125: Vsmall L16 Tw
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  L16: small large 59 x 59 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 29
+  Tw: small large 59 x 59 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 29
+lv1125: Vsmall L16 Tn
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  L16: small large 59 x 59 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 29
+  Tn: small large 59 x 59 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 29
+lv1125: Vsmall L16 Tx
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  L16: small large 59 x 59 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 29
+  Tx: small large 59 x 59 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 29
+lv1125: Vsmall L16 Th
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  L16: small large 59 x 59 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 29
+  Th: small large 59 x 59 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 29
+lv1125: Vsmall L16 Ts
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  L16: small large 59 x 59 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 29
+  Ts: small large 59 x 59 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 29
+lv1125: Vsmall L16 Tc
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  L16: small large 59 x 59 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 29
+  Tc: small large 59 x 59 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 29
+lv1125: Vsmall L16 H
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  L16: small large 59 x 59 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 29
+  H: small large 59 x 59 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 29
+lv1125: Vsmall L16 Y
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  L16: small large 59 x 59 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 29
+  Y: small large 59 x 59 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 29
+lv1125: Vicon L32 Ti
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  L32: icon large 75 x 75 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 13 0 61 55 SB_VERT 0..411 line 37
+  Ti: icon large 75 x 75 small 96 x 16 font 15 at 21,2 21,152 21,302 21,77 21,227 bounds 13 0 61 55 SB_VERT 0..2231 line 37
+lv1125: Vicon L32 Tw
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  L32: icon large 75 x 75 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 13 0 61 55 SB_VERT 0..411 line 37
+  Tw: icon large 75 x 75 small 96 x 16 font 15 at 21,2 21,152 21,302 21,77 21,227 bounds 13 0 61 55 SB_VERT 0..2231 line 37
+lv1125: Vicon L32 Tn
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  L32: icon large 75 x 75 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 13 0 61 55 SB_VERT 0..411 line 37
+  Tn: icon large 75 x 75 small 96 x 16 font 15 at 21,2 21,152 21,302 21,77 21,227 bounds 13 0 61 55 SB_VERT 0..2231 line 37
+lv1125: Vicon L32 Tx
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  L32: icon large 75 x 75 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 13 0 61 55 SB_VERT 0..411 line 37
+  Tx: icon large 75 x 75 small 96 x 16 font 15 at 21,2 21,152 21,302 21,77 21,227 bounds 13 0 61 55 SB_VERT 0..2231 line 37
+lv1125: Vicon L32 Th
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  L32: icon large 75 x 75 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 13 0 61 55 SB_VERT 0..411 line 37
+  Th: icon large 75 x 75 small 96 x 16 font 15 at 21,2 21,152 21,302 21,77 21,227 bounds 13 0 61 55 SB_VERT 0..2231 line 37
+lv1125: Vicon L32 Ts
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  L32: icon large 75 x 75 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 13 0 61 55 SB_VERT 0..411 line 37
+  Ts: icon large 75 x 75 small 96 x 16 font 15 at 21,2 21,152 21,302 21,77 21,227 bounds 13 0 61 55 SB_VERT 0..2231 line 37
+lv1125: Vsmall L16 F T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  L16: small large 59 x 59 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 29
+  F: small large 59 x 59 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 29
+  T: small large 59 x 59 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 29
+lv1125: Vsmall L16 Fa T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  L16: small large 59 x 59 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 29
+  Fa: small large 59 x 59 small 96 x 24 font 23 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 60 24 SB_VERT 0..489 line 29
+  T: small large 59 x 59 small 96 x 24 font 23 at 0,0 0,24 0,48 0,72 0,96 bounds 0 0 60 24 SB_VERT 0..721 line 29
+lv1125: Vsmall L16 Fa F0 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  L16: small large 59 x 59 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 29
+  Fa: small large 59 x 59 small 96 x 24 font 23 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 60 24 SB_VERT 0..489 line 29
+  F0: small large 59 x 59 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 29
+  T: small large 59 x 59 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 29
+lv1125: Vsmall L16 Fa Ti
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  L16: small large 59 x 59 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 29
+  Fa: small large 59 x 59 small 96 x 24 font 23 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 60 24 SB_VERT 0..489 line 29
+  Ti: small large 59 x 59 small 96 x 24 font 23 at 0,0 0,24 0,48 0,72 0,96 bounds 0 0 60 24 SB_VERT 0..721 line 29
+lv1125: Vicon L32 Fa T
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  L32: icon large 75 x 75 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 13 0 61 55 SB_VERT 0..411 line 37
+  Fa: icon large 75 x 75 small 96 x 24 font 23 at 21,2 64,2 107,2 21,45 64,45 bounds 7 0 67 63 SB_VERT 0..451 line 37
+  T: icon large 75 x 75 small 96 x 24 font 23 at 21,2 21,152 21,302 21,77 21,227 bounds 7 0 67 63 SB_VERT 0..2239 line 37
+lv1125: Vicon Fa T
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  Fa: icon large 43 x 43 small 96 x 24 font 23 at 21,2 64,2 107,2 21,45 64,45 bounds 0 0 43 54 SB_VERT 0..442 line 21
+  T: icon large 43 x 43 small 96 x 24 font 23 at 21,2 64,2 107,2 21,45 64,45 bounds 0 0 43 54 SB_VERT 0..442 line 21
+lv1125: Vsmall L16 T T Vicon T Vsmall T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  L16: small large 59 x 59 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 29
+  T: small large 59 x 59 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 29
+  T: small large 59 x 59 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 29
+  Vicon: icon large 59 x 59 small 51 x 16 font 15 at 21,2 80,2 21,61 80,61 21,120 bounds 11 0 48 39 SB_VERT 0..866 line 29
+  T: icon large 59 x 59 small 51 x 16 font 15 at 21,2 80,2 21,61 80,61 21,120 bounds 11 0 48 39 SB_VERT 0..866 line 29
+  Vsmall: small large 59 x 59 small 51 x 16 font 15 at 0,0 51,0 0,16 51,16 0,32 bounds 0 0 37 16 SB_VERT 0..866 line 29
+  T: small large 59 x 59 small 51 x 16 font 15 at 0,0 51,0 0,16 51,16 0,32 bounds 0 0 37 16 SB_VERT 0..241 line 29
+lv1125: Vsmall L16 T L32 T L0 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  L16: small large 59 x 59 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 29
+  T: small large 59 x 59 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 29
+  L32: small large 75 x 75 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 37
+  T: small large 75 x 75 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 37
+  L0: small large 75 x 75 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 37
+  T: small large 75 x 75 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 37
+lv1125: Vsmall L16 T Vlist Vsmall
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  L16: small large 59 x 59 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 29
+  T: small large 59 x 59 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 29
+  Vlist: list large 59 x 59 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 96 16
+  Vsmall: small large 59 x 59 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 29
+lv1125: Vsmall G1 T G0 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  G1: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  T: small large 58 x 68 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 34
+  G0: small large 58 x 68 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 34
+  T: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+lv1125: Vsmall G2 T G0 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  G2: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  T: small large 43 x 43 small 96 x 24 font 23 at 0,0 0,24 0,48 0,72 0,96 bounds 0 0 60 24 SB_VERT 0..721 line 21
+  G0: small large 43 x 43 small 96 x 24 font 23 at 0,0 0,24 0,48 0,72 0,96 bounds 0 0 60 24 SB_VERT 0..721 line 21
+  T: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+lv1125: Vsmall L16 G1 T G0 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  L16: small large 59 x 59 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 29
+  G1: small large 59 x 59 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 29
+  T: small large 74 x 84 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 42
+  G0: small large 74 x 84 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 42
+  T: small large 59 x 59 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 29
+lv1125: Vsmall L16 G2 T G0 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  L16: small large 59 x 59 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 29
+  G2: small large 59 x 59 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 29
+  T: small large 59 x 59 small 96 x 24 font 23 at 0,0 0,24 0,48 0,72 0,96 bounds 0 0 60 24 SB_VERT 0..721 line 29
+  G0: small large 59 x 59 small 96 x 24 font 23 at 0,0 0,24 0,48 0,72 0,96 bounds 0 0 60 24 SB_VERT 0..721 line 29
+  T: small large 59 x 59 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 29
+lv1125: Vsmall L32 G1 T G0 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  L32: small large 75 x 75 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 37
+  G1: small large 75 x 75 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 37
+  T: small large 90 x 100 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 50
+  G0: small large 90 x 100 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 50
+  T: small large 75 x 75 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 37
+lv1125: Vsmall L32 G2 T G0 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  L32: small large 75 x 75 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 37
+  G2: small large 75 x 75 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 37
+  T: small large 75 x 75 small 96 x 24 font 23 at 0,0 0,24 0,48 0,72 0,96 bounds 0 0 60 24 SB_VERT 0..721 line 37
+  G0: small large 75 x 75 small 96 x 24 font 23 at 0,0 0,24 0,48 0,72 0,96 bounds 0 0 60 24 SB_VERT 0..721 line 37
+  T: small large 75 x 75 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 37
+lv1125: Vicon G1 T G0 T
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  G1: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  T: icon large 58 x 68 small 96 x 16 font 15 at 29,2 29,70 29,138 87,2 87,70 bounds 11 0 48 23 SB_VERT 0..976 line 34
+  G0: icon large 58 x 68 small 96 x 16 font 15 at 29,2 29,70 29,138 87,2 87,70 bounds 11 0 48 23 SB_VERT 0..976 line 34
+  T: icon large 43 x 43 small 96 x 16 font 15 at 21,2 107,2 64,45 64,2 21,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+lv1125: Vicon G2 T G0 T
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  G2: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  T: icon large 43 x 43 small 96 x 24 font 23 at 21,2 64,2 107,2 21,45 64,45 bounds 0 0 43 54 SB_VERT 0..442 line 21
+  G0: icon large 43 x 43 small 96 x 24 font 23 at 21,2 64,2 107,2 21,45 64,45 bounds 0 0 43 54 SB_VERT 0..442 line 21
+  T: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+lv1125: Vicon L32 G1 T G0 T
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  L32: icon large 75 x 75 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 13 0 61 55 SB_VERT 0..411 line 37
+  G1: icon large 75 x 75 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 13 0 61 55 SB_VERT 0..411 line 37
+  T: icon large 90 x 100 small 96 x 16 font 15 at 29,2 29,302 29,602 29,102 29,402 bounds 21 0 69 55 SB_VERT 0..2956 line 50
+  G0: icon large 90 x 100 small 96 x 16 font 15 at 29,2 29,302 29,602 29,102 29,402 bounds 21 0 69 55 SB_VERT 0..2956 line 50
+  T: icon large 75 x 75 small 96 x 16 font 15 at 21,2 21,227 21,452 21,77 21,302 bounds 13 0 61 55 SB_VERT 0..2231 line 37
+lv1125: Vicon L32 G2 T G0 T
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  L32: icon large 75 x 75 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 13 0 61 55 SB_VERT 0..411 line 37
+  G2: icon large 75 x 75 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 13 0 61 55 SB_VERT 0..411 line 37
+  T: icon large 75 x 75 small 96 x 24 font 23 at 21,2 21,152 21,302 21,77 21,227 bounds 7 0 67 63 SB_VERT 0..2239 line 37
+  G0: icon large 75 x 75 small 96 x 24 font 23 at 21,2 21,152 21,302 21,77 21,227 bounds 7 0 67 63 SB_VERT 0..2239 line 37
+  T: icon large 75 x 75 small 96 x 16 font 15 at 21,2 21,152 21,302 21,77 21,227 bounds 13 0 61 55 SB_VERT 0..2231 line 37
+lv1125: Vicon L16 G1 Tx G0 Tx
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  L16: icon large 59 x 59 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 11 0 48 39 SB_VERT 0..411 line 29
+  G1: icon large 59 x 59 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 11 0 48 39 SB_VERT 0..411 line 29
+  Tx: icon large 74 x 84 small 96 x 16 font 15 at 29,2 29,170 29,338 29,86 29,254 bounds 19 0 56 39 SB_VERT 0..2476 line 42
+  G0: icon large 74 x 84 small 96 x 16 font 15 at 29,2 29,170 29,338 29,86 29,254 bounds 19 0 56 39 SB_VERT 0..2476 line 42
+  Tx: icon large 59 x 59 small 96 x 16 font 15 at 21,2 21,61 21,120 80,2 80,61 bounds 11 0 48 39 SB_VERT 0..866 line 29
+lv1125: Vicon L16 G2 Ti G0 Ti
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  L16: icon large 59 x 59 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 11 0 48 39 SB_VERT 0..411 line 29
+  G2: icon large 59 x 59 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 11 0 48 39 SB_VERT 0..411 line 29
+  Ti: icon large 59 x 59 small 96 x 24 font 23 at 21,2 21,61 21,120 80,2 80,61 bounds 8 0 51 70 SB_VERT 0..897 line 29
+  G0: icon large 59 x 59 small 96 x 24 font 23 at 21,2 21,61 21,120 80,2 80,61 bounds 8 0 51 70 SB_VERT 0..897 line 29
+  Ti: icon large 59 x 59 small 96 x 16 font 15 at 21,2 21,61 21,120 80,2 80,61 bounds 11 0 48 39 SB_VERT 0..866 line 29
+lv1125: Vicon G1 Vsmall Vicon G0
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  G1: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  Vsmall: small large 43 x 43 small 51 x 16 font 15 at 0,0 51,0 0,16 51,16 0,32 bounds 0 0 37 16 SB_VERT 0..241 line 21
+  Vicon: icon large 43 x 43 small 51 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  G0: icon large 43 x 43 small 51 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+lv1125: Vicon L32 G1 L16 G0
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  L32: icon large 75 x 75 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 13 0 61 55 SB_VERT 0..411 line 37
+  G1: icon large 75 x 75 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 13 0 61 55 SB_VERT 0..411 line 37
+  L16: icon large 59 x 59 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 11 0 48 39 SB_VERT 0..411 line 29
+  G0: icon large 59 x 59 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 11 0 48 39 SB_VERT 0..411 line 29
+lv1125: Vsmall L16 Fa G1 T G0 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  L16: small large 59 x 59 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 29
+  Fa: small large 59 x 59 small 96 x 24 font 23 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 60 24 SB_VERT 0..489 line 29
+  G1: small large 59 x 59 small 96 x 24 font 23 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 60 24 SB_VERT 0..489 line 29
+  T: small large 74 x 84 small 96 x 24 font 23 at 0,0 0,24 0,48 0,72 0,96 bounds 0 0 60 24 SB_VERT 0..721 line 42
+  G0: small large 74 x 84 small 96 x 24 font 23 at 0,0 0,24 0,48 0,72 0,96 bounds 0 0 60 24 SB_VERT 0..721 line 42
+  T: small large 59 x 59 small 96 x 24 font 23 at 0,0 0,24 0,48 0,72 0,96 bounds 0 0 60 24 SB_VERT 0..721 line 29
+lv1125: Vsmall E T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  E: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  T: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+lv1125: Vsmall E S16 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  E: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  S16: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 21
+  T: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 53 17 SB_VERT 0..511 line 21
+lv1125: Vsmall E S16 S0 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  E: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  S16: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 21
+  S0: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 21
+  T: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 53 17 SB_VERT 0..511 line 21
+lv1125: Vsmall E S16 S0 L16 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  E: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  S16: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 21
+  S0: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 21
+  L16: small large 59 x 59 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 29
+  T: small large 59 x 59 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 53 17 SB_VERT 0..511 line 29
+lv1125: Vsmall E S16 S0 L16 X16 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  E: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  S16: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 21
+  S0: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 21
+  L16: small large 59 x 59 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 29
+  X16: small large 59 x 59 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 29
+  T: small large 59 x 59 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 53 17 SB_VERT 0..511 line 29
+lv1125: Vsmall E S16 S0 L16 X16 X0 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  E: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  S16: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 21
+  S0: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 21
+  L16: small large 59 x 59 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 29
+  X16: small large 59 x 59 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 29
+  X0: small large 59 x 59 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 29
+  T: small large 59 x 59 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 53 17 SB_VERT 0..511 line 29
+lv1125: Vsmall E S16 S0 L16 X16 X0 Vlist T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  E: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  S16: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 21
+  S0: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 21
+  L16: small large 59 x 59 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 29
+  X16: small large 59 x 59 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 29
+  X0: small large 59 x 59 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 29
+  Vlist: list large 59 x 59 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 112 17
+  T: list large 59 x 59 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 112 17
+lv1125: Vsmall E S16 S0 L16 X16 X0 Vlist Vsmall T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  E: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  S16: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 21
+  S0: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 21
+  L16: small large 59 x 59 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 29
+  X16: small large 59 x 59 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 29
+  X0: small large 59 x 59 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 29
+  Vlist: list large 59 x 59 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 112 17
+  Vsmall: small large 59 x 59 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 29
+  T: small large 59 x 59 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 53 17 SB_VERT 0..511 line 29
+lv1125: Vsmall E S16 S0 L16 X16 X0 Vlist Vsmall Mreport T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  E: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  S16: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 21
+  S0: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 21
+  L16: small large 59 x 59 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 29
+  X16: small large 59 x 59 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 29
+  X0: small large 59 x 59 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 29
+  Vlist: list large 59 x 59 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 112 17
+  Vsmall: small large 59 x 59 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 29
+  Mreport: small large 59 x 59 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 29
+  T: small large 59 x 59 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 53 17 SB_VERT 0..511 line 29
+lv1125: Vsmall E S16 S0 L16 X16 X0 Vlist Vsmall Mreport Msmall T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  E: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  S16: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 21
+  S0: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 21
+  L16: small large 59 x 59 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 29
+  X16: small large 59 x 59 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 29
+  X0: small large 59 x 59 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 29
+  Vlist: list large 59 x 59 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 112 17
+  Vsmall: small large 59 x 59 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 29
+  Mreport: small large 59 x 59 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 29
+  Msmall: small large 59 x 59 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 29
+  T: small large 59 x 59 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 53 17 SB_VERT 0..511 line 29
+lv1125: Vsmall E S16 S0 L16 X16 X0 Vlist Vsmall Mreport Msmall C1 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  E: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  S16: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 21
+  S0: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 21
+  L16: small large 59 x 59 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 29
+  X16: small large 59 x 59 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 29
+  X0: small large 59 x 59 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 29
+  Vlist: list large 59 x 59 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 112 17
+  Vsmall: small large 59 x 59 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 29
+  Mreport: small large 59 x 59 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 29
+  Msmall: small large 59 x 59 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 29
+  C1: small large 59 x 59 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds -16 0 53 17 SB_VERT 0..481 line 29
+  T: small large 59 x 59 small 112 x 17 font 15 at 16,0 16,17 16,34 16,51 16,68 bounds 0 0 69 17 SB_VERT 0..511 line 29
+lv1125: Vsmall E S16 S0 L16 X16 X0 Vlist Vsmall Mreport Msmall C1 C0 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  E: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  S16: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 21
+  S0: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 21
+  L16: small large 59 x 59 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 29
+  X16: small large 59 x 59 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 29
+  X0: small large 59 x 59 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 29
+  Vlist: list large 59 x 59 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 112 17
+  Vsmall: small large 59 x 59 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 29
+  Mreport: small large 59 x 59 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 29
+  Msmall: small large 59 x 59 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 29
+  C1: small large 59 x 59 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds -16 0 53 17 SB_VERT 0..481 line 29
+  C0: small large 59 x 59 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 29
+  T: small large 59 x 59 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 53 17 SB_VERT 0..511 line 29
+  system at the end: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Segoe UI' -12
+done
+lv1066: comctl32 version 5
+  system as found: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Segoe UI' -12
+  system set to the same: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Segoe UI' -12
+lv1125: Vsmall X16 Vlist
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  X16: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 17 SB_VERT 0..481 line 21
+  Vlist: list large 43 x 43 small 96 x 17 font 15 at 16,0 16,17 16,34 16,51 16,68 bounds 0 0 96 17
+lv1125: Vsmall X16 Vlist Vsmall T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  X16: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 17 SB_VERT 0..481 line 21
+  Vlist: list large 43 x 43 small 96 x 17 font 15 at 16,0 16,17 16,34 16,51 16,68 bounds 0 0 96 17
+  Vsmall: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 17 SB_VERT 0..481 line 21
+  T: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 37 17 SB_VERT 0..511 line 21
+lv1125: Vsmall X16 X0 Vlist Vsmall T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  X16: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 17 SB_VERT 0..481 line 21
+  X0: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  Vlist: list large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 96 16
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  T: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+lv1125: Vsmall C1 Vlist Vsmall
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  C1: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds -16 0 37 17 SB_VERT 0..481 line 21
+  Vlist: list large 43 x 43 small 96 x 17 font 15 at 16,0 16,17 16,34 16,51 16,68 bounds 0 0 96 17
+  Vsmall: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds -16 0 37 17 SB_VERT 0..481 line 21
+lv1125: Vsmall C1 C0 Vlist Vsmall T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  C1: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds -16 0 37 17 SB_VERT 0..481 line 21
+  C0: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  Vlist: list large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 96 16
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  T: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+lv1125: Vsmall X16 Mlist T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  X16: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 17 SB_VERT 0..481 line 21
+  Mlist: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 17 SB_VERT 0..481 line 21
+  T: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 37 17 SB_VERT 0..511 line 21
+lv1125: Vsmall S16 X32 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  S16: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 21
+  X32: small large 43 x 43 small 112 x 33 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 33 SB_VERT 0..481 line 21
+  T: small large 43 x 43 small 112 x 33 font 15 at 0,0 0,33 0,66 0,99 0,132 bounds 0 0 53 33 SB_VERT 0..991 line 21
+lv1125: Vsmall S32 X16 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  S32: small large 43 x 43 small 128 x 33 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 69 33 SB_VERT 0..481 line 21
+  X16: small large 43 x 43 small 128 x 33 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 69 33 SB_VERT 0..481 line 21
+  T: small large 43 x 43 small 128 x 33 font 15 at 0,0 0,33 0,66 0,99 0,132 bounds 0 0 69 33 SB_VERT 0..991 line 21
+lv1125: Vsmall S16 C1 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  S16: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 21
+  C1: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds -16 0 53 17 SB_VERT 0..481 line 21
+  T: small large 43 x 43 small 112 x 17 font 15 at 16,0 16,17 16,34 16,51 16,68 bounds 0 0 69 17 SB_VERT 0..511 line 21
+lv1125: Vsmall X32 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  X32: small large 43 x 43 small 96 x 33 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 33 SB_VERT 0..481 line 21
+  T: small large 43 x 43 small 96 x 33 font 15 at 0,0 0,33 0,66 0,99 0,132 bounds 0 0 37 33 SB_VERT 0..991 line 21
+lv1125: Vsmall X16 C1 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  X16: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 17 SB_VERT 0..481 line 21
+  C1: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds -16 0 37 17 SB_VERT 0..481 line 21
+  T: small large 43 x 43 small 96 x 17 font 15 at 16,0 16,17 16,34 16,51 16,68 bounds 0 0 53 17 SB_VERT 0..511 line 21
+lv1125: Vsmall X32 C1 C0 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  X32: small large 43 x 43 small 96 x 33 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 33 SB_VERT 0..481 line 21
+  C1: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds -16 0 37 17 SB_VERT 0..481 line 21
+  C0: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  T: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+lv1125: Vsmall C1 X16 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  C1: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds -16 0 37 17 SB_VERT 0..481 line 21
+  X16: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds -16 0 37 17 SB_VERT 0..481 line 21
+  T: small large 43 x 43 small 96 x 17 font 15 at 16,0 16,17 16,34 16,51 16,68 bounds 0 0 53 17 SB_VERT 0..511 line 21
+lv1125: Vsmall X16 X32 X0 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  X16: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 17 SB_VERT 0..481 line 21
+  X32: small large 43 x 43 small 96 x 33 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 33 SB_VERT 0..481 line 21
+  X0: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  T: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+lv1125: Vsmall S16 X32 Vlist
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  S16: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 21
+  X32: small large 43 x 43 small 112 x 33 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 33 SB_VERT 0..481 line 21
+  Vlist: list large 43 x 43 small 112 x 33 font 15 at 32,0 32,33 32,66 144,0 144,33 bounds 0 0 112 33
+lv1125: Vsmall S16 X32 T Vlist
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  S16: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 21
+  X32: small large 43 x 43 small 112 x 33 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 33 SB_VERT 0..481 line 21
+  T: small large 43 x 43 small 112 x 33 font 15 at 0,0 0,33 0,66 0,99 0,132 bounds 0 0 53 33 SB_VERT 0..991 line 21
+  Vlist: list large 43 x 43 small 112 x 33 font 15 at 32,0 32,33 32,66 144,0 144,33 bounds 0 0 112 33
+lv1125: Vicon X16 T
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  X16: icon large 43 x 43 small 96 x 17 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  T: icon large 43 x 43 small 96 x 17 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+lv1125: Vicon C1 T
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  C1: icon large 43 x 43 small 96 x 17 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds -13 0 40 23 SB_VERT 0..411 line 21
+  T: icon large 43 x 43 small 96 x 17 font 15 at 37,2 80,2 123,2 37,45 80,45 bounds 3 0 56 23 SB_VERT 0..411 line 21
+lv1125: Vicon L32 C1 T
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  L32: icon large 75 x 75 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 13 0 61 55 SB_VERT 0..411 line 37
+  C1: icon large 75 x 75 small 96 x 33 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds -19 0 61 55 SB_VERT 0..411 line 37
+  T: icon large 75 x 75 small 96 x 33 font 15 at 40,2 40,152 40,302 40,77 40,227 bounds 0 0 80 55 SB_VERT 0..2231 line 37
+lv1125: Vicon L16 X32 T
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  L16: icon large 59 x 59 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 11 0 48 39 SB_VERT 0..411 line 29
+  X32: icon large 59 x 59 small 96 x 33 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 11 0 48 39 SB_VERT 0..411 line 29
+  T: icon large 59 x 59 small 96 x 33 font 15 at 21,2 21,61 21,120 80,2 80,61 bounds 11 0 48 39 SB_VERT 0..866 line 29
+lv1125: Vicon X32 L16
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  X32: icon large 43 x 43 small 96 x 33 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  L16: icon large 59 x 59 small 96 x 33 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 11 0 48 39 SB_VERT 0..411 line 29
+lv1125: Vicon X32 Vsmall
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  X32: icon large 43 x 43 small 96 x 33 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  Vsmall: small large 43 x 43 small 83 x 33 font 15 at 0,0 0,33 0,66 0,99 0,132 bounds 0 0 37 33 SB_VERT 0..991 line 21
+lv1125: Vicon X32 Vsmall Vicon
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  X32: icon large 43 x 43 small 96 x 33 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  Vsmall: small large 43 x 43 small 83 x 33 font 15 at 0,0 0,33 0,66 0,99 0,132 bounds 0 0 37 33 SB_VERT 0..991 line 21
+  Vicon: icon large 43 x 43 small 83 x 33 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+lv1125: Vicon L16 X32 Vsmall Vicon
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  L16: icon large 59 x 59 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 11 0 48 39 SB_VERT 0..411 line 29
+  X32: icon large 59 x 59 small 96 x 33 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 11 0 48 39 SB_VERT 0..411 line 29
+  Vsmall: small large 59 x 59 small 83 x 33 font 15 at 0,0 0,66 0,132 0,33 0,99 bounds 0 0 37 33 SB_VERT 0..991 line 29
+  Vicon: icon large 59 x 59 small 83 x 33 font 15 at 21,2 21,61 21,120 80,2 80,61 bounds 11 0 48 39 SB_VERT 0..866 line 29
+lv1125: Vlist X16 T
+  Vlist: list large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 96 16
+  X16: list large 43 x 43 small 96 x 17 font 15 at 16,0 16,17 16,34 16,51 16,68 bounds 0 0 96 17
+  T: list large 43 x 43 small 96 x 17 font 15 at 16,0 16,17 16,34 16,51 16,68 bounds 0 0 96 17
+lv1125: Vreport X16 T
+  Vreport: report large 43 x 43 small 96 x 16 font 15 at 2,19 2,35 2,51 2,67 2,83 bounds 0 19 0 35
+  X16: report large 43 x 43 small 96 x 17 font 15 at 18,19 18,36 18,53 18,70 18,87 bounds 0 19 0 36
+  T: report large 43 x 43 small 96 x 17 font 15 at 18,19 18,36 18,53 18,70 18,87 bounds 0 19 0 36
+lv1125: Vreport C1 T
+  Vreport: report large 43 x 43 small 96 x 16 font 15 at 2,19 2,35 2,51 2,67 2,83 bounds 0 19 0 35
+  C1: report large 43 x 43 small 96 x 17 font 15 at 18,21 18,38 18,55 18,72 18,89 bounds 0 21 0 38
+  T: report large 43 x 43 small 96 x 17 font 15 at 18,21 18,38 18,55 18,72 18,89 bounds 0 21 0 38
+lv1125: Vreport S16 X32 T
+  Vreport: report large 43 x 43 small 96 x 16 font 15 at 2,19 2,35 2,51 2,67 2,83 bounds 0 19 0 35
+  S16: report large 43 x 43 small 112 x 17 font 15 at 2,19 2,36 2,53 2,70 2,87 bounds 0 19 0 36
+  X32: report large 43 x 43 small 112 x 33 font 15 at 34,19 34,52 34,85 34,118 34,151 bounds 0 19 0 52
+  T: report large 43 x 43 small 112 x 33 font 15 at 34,19 34,52 34,85 34,118 34,151 bounds 0 19 0 52
+lv1125: Vsmall S16 Ti
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  S16: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 21
+  Ti: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 53 17 SB_VERT 0..511 line 21
+lv1125: Vsmall S16 Tw
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  S16: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 21
+  Tw: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 53 17 SB_VERT 0..511 line 21
+lv1125: Vsmall S16 Tn
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  S16: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 21
+  Tn: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 53 17 SB_VERT 0..511 line 21
+lv1125: Vsmall S16 Tx
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  S16: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 21
+  Tx: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 53 17 SB_VERT 0..511 line 21
+lv1125: Vsmall S16 Th
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  S16: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 21
+  Th: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 53 17 SB_VERT 0..511 line 21
+lv1125: Vsmall S16 Ts
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  S16: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 21
+  Ts: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 53 17 SB_VERT 0..511 line 21
+lv1125: Vsmall S16 Tc
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  S16: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 21
+  Tc: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 53 17 SB_VERT 0..511 line 21
+lv1125: Vsmall S16 H
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  S16: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 21
+  H: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 21
+lv1125: Vsmall S16 Y
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  S16: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 21
+  Y: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 21
+lv1125: Vsmall X16 Ti
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  X16: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 17 SB_VERT 0..481 line 21
+  Ti: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 37 17 SB_VERT 0..511 line 21
+lv1125: Vsmall X16 Tn
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  X16: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 17 SB_VERT 0..481 line 21
+  Tn: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 37 17 SB_VERT 0..511 line 21
+lv1125: Vsmall X16 Tx
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  X16: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 17 SB_VERT 0..481 line 21
+  Tx: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 37 17 SB_VERT 0..511 line 21
+lv1125: Vsmall X16 Tw
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  X16: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 17 SB_VERT 0..481 line 21
+  Tw: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 37 17 SB_VERT 0..511 line 21
+lv1125: Vsmall S16 F T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  S16: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 21
+  F: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..482 line 21
+  T: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 53 17 SB_VERT 0..511 line 21
+lv1125: Vsmall S16 F Ti
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  S16: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 21
+  F: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..482 line 21
+  Ti: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 53 17 SB_VERT 0..511 line 21
+lv1125: Vsmall S16 F Tn
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  S16: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 21
+  F: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..482 line 21
+  Tn: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 53 17 SB_VERT 0..511 line 21
+lv1125: Vsmall S16 F
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  S16: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 21
+  F: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..482 line 21
+lv1125: Vsmall S16 T F0
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  S16: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 21
+  T: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 53 17 SB_VERT 0..511 line 21
+  F0: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 53 17 SB_VERT 0..511 line 21
+lv1125: Vsmall S16 F0
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  S16: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 21
+  F0: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..482 line 21
+lv1125: Vsmall X16 F0
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  X16: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 17 SB_VERT 0..481 line 21
+  F0: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 17 SB_VERT 0..482 line 21
+lv1125: Vsmall S16 E
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  S16: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 21
+  E: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 21
+lv1125: Vsmall S16 E H
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  S16: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 21
+  E: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 21
+  H: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 21
+lv1125: Vsmall S16 T S0 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  S16: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 21
+  T: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 53 17 SB_VERT 0..511 line 21
+  S0: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 53 17 SB_VERT 0..511 line 21
+  T: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 53 17 SB_VERT 0..511 line 21
+lv1125: Vsmall S16 T S32
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  S16: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 21
+  T: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 53 17 SB_VERT 0..511 line 21
+  S32: small large 43 x 43 small 128 x 33 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 69 33 SB_VERT 0..511 line 21
+lv1125: Vsmall S16 T Vicon Vsmall
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  S16: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 21
+  T: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 53 17 SB_VERT 0..511 line 21
+  Vicon: icon large 43 x 43 small 67 x 17 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  Vsmall: small large 43 x 43 small 67 x 17 font 15 at 0,0 67,0 0,17 67,17 0,34 bounds 0 0 53 17 SB_VERT 0..256 line 21
+lv1125: Vsmall S16 T L32
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  S16: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 21
+  T: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 53 17 SB_VERT 0..511 line 21
+  L32: small large 75 x 75 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 53 17 SB_VERT 0..511 line 37
+lv1125: Vsmall X16 T X0 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  X16: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 17 SB_VERT 0..481 line 21
+  T: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 37 17 SB_VERT 0..511 line 21
+  X0: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 37 16 SB_VERT 0..511 line 21
+  T: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+lv1125: Vsmall X16 T Vlist Vsmall T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  X16: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 17 SB_VERT 0..481 line 21
+  T: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 37 17 SB_VERT 0..511 line 21
+  Vlist: list large 43 x 43 small 96 x 17 font 15 at 16,0 16,17 16,34 16,51 16,68 bounds 0 0 96 17
+  Vsmall: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 37 17 SB_VERT 0..511 line 21
+  T: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 37 17 SB_VERT 0..511 line 21
+lv1125: Vsmall X16 S16
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  X16: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 17 SB_VERT 0..481 line 21
+  S16: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 21
+lv1125: Vsmall S16 P T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  S16: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 21
+  P: small large 60 x 40 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 53 17 SB_VERT 0..511 line 20
+  T: small large 60 x 40 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 53 17 SB_VERT 0..511 line 20
+lv1125: Vsmall S16 P R
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  S16: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 21
+  P: small large 60 x 40 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 53 17 SB_VERT 0..511 line 20
+  R: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 53 17 SB_VERT 0..511 line 21
+lv1125: Vsmall S16 L32 P R
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  S16: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 21
+  L32: small large 75 x 75 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 37
+  P: small large 60 x 40 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 53 17 SB_VERT 0..511 line 20
+  R: small large 75 x 75 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 53 17 SB_VERT 0..511 line 37
+lv1125: Vsmall P R
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  P: small large 60 x 40 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 20
+  R: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+lv1125: Vsmall X16 P R
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  X16: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 17 SB_VERT 0..481 line 21
+  P: small large 60 x 40 small 96 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 37 17 SB_VERT 0..511 line 20
+  R: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 37 17 SB_VERT 0..511 line 21
+lv1125: Vicon L32 L0 P R
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  L32: icon large 75 x 75 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 13 0 61 55 SB_VERT 0..411 line 37
+  L0: icon large 75 x 75 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 13 0 61 55 SB_VERT 0..411 line 37
+  P: icon large 60 x 40 small 96 x 16 font 15 at 14,2 74,2 14,42 74,42 14,82 bounds 6 0 54 55 SB_VERT 0..616 line 20
+  R: icon large 75 x 75 small 96 x 16 font 15 at 21,2 21,152 21,77 21,227 21,302 bounds 13 0 61 55 SB_VERT 0..2231 line 37
+lv1125: Vicon P R
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  P: icon large 60 x 40 small 96 x 16 font 15 at 30,2 90,2 30,42 90,42 30,82 bounds 12 0 49 23 SB_VERT 0..584 line 20
+  R: icon large 43 x 43 small 96 x 16 font 15 at 21,2 107,2 64,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+lv1125: Vsmall S16 P Vlist R
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  S16: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 21
+  P: small large 60 x 40 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 53 17 SB_VERT 0..511 line 20
+  Vlist: list large 60 x 40 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 112 17
+  R: list large 43 x 43 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 112 17
+lv1125: Vicon L32 P Vsmall R
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  L32: icon large 75 x 75 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 13 0 61 55 SB_VERT 0..411 line 37
+  P: icon large 60 x 40 small 96 x 16 font 15 at 14,2 74,2 14,42 74,42 14,82 bounds 6 0 54 55 SB_VERT 0..616 line 20
+  Vsmall: small large 60 x 40 small 51 x 16 font 15 at 0,0 51,0 0,16 51,16 0,32 bounds 0 0 37 16 SB_VERT 0..616 line 20
+  R: small large 75 x 75 small 51 x 16 font 15 at 0,0 51,0 0,16 51,16 0,32 bounds 0 0 37 16 SB_VERT 0..616 line 37
+lv1125: Vicon L32 P Vsmall Vicon R
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  L32: icon large 75 x 75 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 13 0 61 55 SB_VERT 0..411 line 37
+  P: icon large 60 x 40 small 96 x 16 font 15 at 14,2 74,2 14,42 74,42 14,82 bounds 6 0 54 55 SB_VERT 0..616 line 20
+  Vsmall: small large 60 x 40 small 51 x 16 font 15 at 0,0 51,0 0,16 51,16 0,32 bounds 0 0 37 16 SB_VERT 0..616 line 20
+  Vicon: icon large 60 x 40 small 51 x 16 font 15 at 14,2 74,2 14,42 74,42 14,82 bounds 6 0 54 55 SB_VERT 0..616 line 20
+  R: icon large 75 x 75 small 51 x 16 font 15 at 21,2 21,152 21,77 21,227 21,302 bounds 13 0 61 55 SB_VERT 0..2231 line 37
+lv1125: Vsmall G1 Ti G0 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  G1: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  Ti: small large 58 x 68 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 34
+  G0: small large 58 x 68 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 34
+  T: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+lv1125: Vsmall G1 Tw G0 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  G1: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  Tw: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  G0: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  T: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+lv1125: Vsmall G1 Tn G0 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  G1: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  Tn: small large 58 x 68 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 34
+  G0: small large 58 x 68 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 34
+  T: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+lv1125: Vsmall G1 Tx G0 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  G1: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  Tx: small large 58 x 68 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 34
+  G0: small large 58 x 68 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 34
+  T: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+lv1125: Vsmall G1 Th G0 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  G1: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  Th: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  G0: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  T: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+lv1125: Vsmall G1 Ts G0 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  G1: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  Ts: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  G0: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  T: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+lv1125: Vsmall G1 Tc G0 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  G1: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  Tc: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  G0: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  T: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+lv1125: Vsmall G1 H G0 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  G1: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  H: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  G0: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  T: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+lv1125: Vsmall G1 Y G0 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  G1: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  Y: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  G0: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  T: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+lv1125: Vsmall F G1 Ti G0 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  F: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  G1: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  Ti: small large 58 x 68 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 34
+  G0: small large 58 x 68 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 34
+  T: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+lv1125: Vsmall F G1 Tn G0 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  F: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  G1: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  Tn: small large 58 x 68 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 34
+  G0: small large 58 x 68 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 34
+  T: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+lv1125: Vsmall F G1 Tx G0 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  F: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  G1: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  Tx: small large 58 x 68 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 34
+  G0: small large 58 x 68 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 34
+  T: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+lv1125: Vsmall F G1 T G0 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  F: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  G1: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  T: small large 58 x 68 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 34
+  G0: small large 58 x 68 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 34
+  T: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+lv1125: Vsmall G1 S16 G0 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  G1: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  S16: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 21
+  G0: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 21
+  T: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 53 17 SB_VERT 0..511 line 21
+lv1125: Vsmall G1 F G0 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  G1: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  F: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  G0: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  T: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+lv1125: Vsmall G1 P R G0 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  G1: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  P: small large 60 x 40 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 20
+  R: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  G0: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  T: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+lv1125: Vicon L32 X16 T
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  L32: icon large 75 x 75 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 13 0 61 55 SB_VERT 0..411 line 37
+  X16: icon large 75 x 75 small 96 x 17 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 13 0 61 55 SB_VERT 0..411 line 37
+  T: icon large 75 x 75 small 96 x 17 font 15 at 21,2 21,152 21,302 21,77 21,227 bounds 13 0 61 55 SB_VERT 0..2231 line 37
+lv1125: Vicon L16 C1 Vsmall Vicon
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  L16: icon large 59 x 59 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 11 0 48 39 SB_VERT 0..411 line 29
+  C1: icon large 59 x 59 small 96 x 17 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds -5 0 48 39 SB_VERT 0..411 line 29
+  Vsmall: small large 59 x 59 small 67 x 17 font 15 at 16,0 16,17 16,34 83,0 83,17 bounds 0 0 53 17 SB_VERT 0..256 line 29
+  Vicon: icon large 59 x 59 small 67 x 17 font 15 at 29,2 29,61 29,120 88,2 88,61 bounds 3 0 56 39 SB_VERT 0..866 line 29
+lv1125: Vsmall S16 X32 Vlist Vsmall
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  S16: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 21
+  X32: small large 43 x 43 small 112 x 33 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 33 SB_VERT 0..481 line 21
+  Vlist: list large 43 x 43 small 112 x 33 font 15 at 32,0 32,33 32,66 144,0 144,33 bounds 0 0 112 33
+  Vsmall: small large 43 x 43 small 112 x 33 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 33 SB_VERT 0..481 line 21
+lv1125: Vicon X16 Vsmall S32 Vicon
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  X16: icon large 43 x 43 small 96 x 17 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  Vsmall: small large 43 x 43 small 67 x 17 font 15 at 0,0 67,0 0,17 67,17 0,34 bounds 0 0 37 17 SB_VERT 0..256 line 21
+  S32: small large 43 x 43 small 128 x 33 font 15 at 0,0 67,0 0,17 67,17 0,34 bounds 0 0 69 33 SB_VERT 0..256 line 21
+  Vicon: icon large 43 x 43 small 99 x 33 font 15 at 21,2 107,2 64,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+lv1125: Vicon L32 X48
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  L32: icon large 75 x 75 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 13 0 61 55 SB_VERT 0..411 line 37
+  X48: icon large 75 x 75 small 96 x 49 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 13 0 61 55 SB_VERT 0..411 line 37
+lv1125: Vicon X48 L32
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  X48: icon large 43 x 43 small 96 x 49 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  L32: icon large 75 x 75 small 96 x 49 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 13 0 61 55 SB_VERT 0..411 line 37
+lv1125: Vicon L16 X32 P R
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 SB_VERT 0..411 line 21
+  L16: icon large 59 x 59 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 11 0 48 39 SB_VERT 0..411 line 29
+  X32: icon large 59 x 59 small 96 x 33 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 11 0 48 39 SB_VERT 0..411 line 29
+  P: icon large 60 x 40 small 96 x 33 font 15 at 22,2 82,2 22,42 82,42 22,82 bounds 12 0 49 39 SB_VERT 0..600 line 20
+  R: icon large 59 x 59 small 96 x 33 font 15 at 21,2 21,61 80,2 80,61 21,120 bounds 11 0 48 39 SB_VERT 0..866 line 29
+lv1125: Vsmall S16 X32 P R
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 SB_VERT 0..481 line 21
+  S16: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 SB_VERT 0..481 line 21
+  X32: small large 43 x 43 small 112 x 33 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 33 SB_VERT 0..481 line 21
+  P: small large 60 x 40 small 112 x 33 font 15 at 0,0 0,33 0,66 0,99 0,132 bounds 0 0 53 33 SB_VERT 0..991 line 20
+  R: small large 43 x 43 small 112 x 33 font 15 at 0,0 0,33 0,66 0,99 0,132 bounds 0 0 53 33 SB_VERT 0..991 line 21
+  system at the end: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Segoe UI' -12
+done

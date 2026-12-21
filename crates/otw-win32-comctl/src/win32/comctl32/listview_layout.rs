@@ -618,14 +618,83 @@ pub(super) fn icon_spacing_answer(ctx: &ApiContext, hwnd: u32, view: u32, cell: 
 /// x 75" in both versions with both lists of 32; not measured: which
 /// list version 6 then looks at outside the large icon view, taken here
 /// as the view's, as at a change of view).
-pub(super) fn measure_icon_spacing(ctx: &ApiContext, hwnd: u32, entering: bool) {
+///
+/// Version 6 does not look at the lists then but at sizes it keeps of
+/// them (#1125; lv1066.c rounds lv1125 and lv1125b, run 50810622124,
+/// `testdata/lv1125v6-windows.txt`): a list's from when it is given,
+/// left when it is taken away ("Vsmall S16 S0 T" ends 59 x 59), check
+/// boxes' 13 from when they are turned on, and all three the lists' as
+/// they are at a change of view ("Vsmall X16 X0 Vlist" 43 x 43). The
+/// spacing is the view's images and 43 wide, and the higher of them and
+/// the state images and 43 high (`state`: "Vsmall S16 X32 T" 59 x 75,
+/// "Vsmall C1 T" 43 x 56, "Vicon L16 X32 T" 59 x 75), taken at a change
+/// of view, at LVM_SETICONSPACING's -1 after a set spacing ("Vsmall S16
+/// L32 P R" 59 x 59, "Vicon L32 L0 P R" 75 x 75) and at WM_SETTINGCHANGE
+/// (`settings_measure_spacing`); large images given in the large icon
+/// view set it without the state images ("Vicon X32 L16" 59 x 59).
+/// Version 5's changes at none of these but the large images.
+///
+/// Not done: the 43 is SM_CXICONSPACING less SM_CXICON as the system
+/// has them at that moment (58 x 68 after SPI_SETICONMETRICS of 90 x
+/// 100, in both versions; the runs with G); OTW's are fixed.
+pub(super) fn measure_icon_spacing(ctx: &ApiContext, hwnd: u32, entering: bool, state: bool) {
     let v6 = ctx.shared.borrow().uxtheme.themed;
     let view = view_of(ctx, hwnd);
-    let images = with_list(ctx, hwnd, |list| list.images[if v6 && view != LVS_ICON { 1 } else { 0 }]);
-    let size = list_image(ctx, images, -1).0;
-    if size.is_some() || entering {
-        with_list(ctx, hwnd, |list| list.spaced_by = size);
+    if !v6 {
+        let images = with_list(ctx, hwnd, |list| list.images[0]);
+        let size = list_image(ctx, images, -1).0;
+        if size.is_some() || entering {
+            with_list(ctx, hwnd, |list| list.spaced_by = size);
+        }
+        return;
     }
+    if entering {
+        for which in 0..3 {
+            note_images(ctx, hwnd, which, true);
+        }
+    }
+    with_list(ctx, hwnd, |list| {
+        let (width, height) = list.image_rooms[if view == LVS_ICON { 0 } else { 1 }];
+        let height = if state { height.max(list.image_rooms[2].1) } else { height };
+        list.spaced_by = Some((width, height)).filter(|&size| size != (0, 0));
+    });
+}
+
+/// The side of version 6's check boxes' state images (Windows: a large
+/// spacing 43 x 56 once LVS_EX_CHECKBOXES was turned on, lv1125).
+const CHECK_BOX_ROOM: i32 = 13;
+
+/// Keep image list `which`'s (LVSIL_NORMAL, LVSIL_SMALL, LVSIL_STATE)
+/// size for version 6's large spacing (`measure_icon_spacing`), when it
+/// is given; with none, 0 at a change of view (`anew`) and else what it
+/// was. While LVS_EX_CHECKBOXES is on the state images' size stays over
+/// a change of view: Windows' list then has a state list, the check
+/// boxes' or one given since ("Vsmall C1 X16 T" 43 x 59), where OTW
+/// draws its check boxes without one.
+pub(super) fn note_images(ctx: &ApiContext, hwnd: u32, which: usize, anew: bool) {
+    let (images, boxes) = with_list(ctx, hwnd, |list| (list.images[which], list.ex_style & LVS_EX_CHECKBOXES != 0));
+    let size = list_image(ctx, images, -1).0;
+    if size.is_some() || (anew && !(which == 2 && boxes)) {
+        with_list(ctx, hwnd, |list| list.image_rooms[which] = size.unwrap_or((0, 0)));
+    }
+}
+
+/// LVS_EX_CHECKBOXES was turned on: its state images are the ones kept
+/// for version 6's large spacing.
+pub(super) fn note_check_boxes(ctx: &ApiContext, hwnd: u32) {
+    with_list(ctx, hwnd, |list| list.image_rooms[2] = (CHECK_BOX_ROOM, CHECK_BOX_ROOM));
+}
+
+/// Whether WM_SETTINGCHANGE(wparam, lparam) takes version 6's large
+/// icons' spacing again (#1125): of nothing named, the icon title font,
+/// the non-client metrics or the icon metrics, whatever the list's font
+/// ("Vsmall F G1 Ti" 58 x 68); not of the wallpaper, the icon spacings
+/// by themselves or a named setting ("ImmersiveColorSet"), nor
+/// WM_THEMECHANGED or WM_SYSCOLORCHANGE.
+pub(super) fn settings_measure_spacing(wparam: u32, lparam: u32) -> bool {
+    const SPI_SETNONCLIENTMETRICS: u32 = 0x002A;
+    const SPI_SETICONMETRICS: u32 = 0x002E;
+    matches!(wparam, SPI_SETICONTITLELOGFONT | SPI_SETNONCLIENTMETRICS | SPI_SETICONMETRICS) || (wparam == 0 && lparam == 0)
 }
 
 /// The cell size of an icon view: a large icon's spacing
@@ -1056,7 +1125,7 @@ pub(super) fn note_view(ctx: &ApiContext, hwnd: u32) {
     // its large icons' spacing, #1084.)
     measure_small_rows(ctx, hwnd);
     if ctx.shared.borrow().uxtheme.themed {
-        measure_icon_spacing(ctx, hwnd, true);
+        measure_icon_spacing(ctx, hwnd, true, true);
     }
     if was == LVS_ICON {
         let font = ListFont::of(ctx, hwnd);

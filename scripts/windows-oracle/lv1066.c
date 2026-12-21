@@ -18,6 +18,8 @@
  * `lv1066.exe lv1084` (#1084): a line of an icon view's bars by view,
  * font, theme, images and icon spacing, and what changes it afterwards;
  * `lv1084b`: when the large icons' spacing follows the large images.
+ * `lv1125` and `lv1125b` (#1125, both versions): what WM_SETTINGCHANGE
+ * does to the large icons' spacing, and what it is then taken from.
  *
  *   cl /nologo /W3 lv1066.c user32.lib gdi32.lib comctl32.lib uxtheme.lib
  *   cl /nologo /W3 /DLV_V6 /Felv1066v6.exe lv1066.c user32.lib gdi32.lib comctl32.lib uxtheme.lib
@@ -869,6 +871,208 @@ static void lv1084b(void) {
         }
 }
 
+/* lv1125 (#1125): what WM_SETTINGCHANGE does to the large icons'
+ * spacing. Lists made in each view, then a step a line: image lists
+ * (L large, S small, X state, of the size named, 0 for none), views (V
+ * by the style, M by LVM_SETVIEW), fonts (F Segoe UI 9, Fa Arial -20, F0
+ * none), check boxes (C1, C0), the Explorer theme (E, E0), a spacing set
+ * (P 60 x 40, R -1), WM_THEMECHANGED (H), WM_SYSCOLORCHANGE (Y), the
+ * system's icon metrics changed without a broadcast (G1 spacing 90 x
+ * 100, G2 the title font Arial -20, G0 as they were) and
+ * WM_SETTINGCHANGE (T of nothing named, Ti SPI_SETICONTITLELOGFONT, Tw
+ * SPI_SETDESKWALLPAPER, Tn SPI_SETNONCLIENTMETRICS, Tx
+ * SPI_SETICONMETRICS, Th SPI_ICONHORIZONTALSPACING, Ts
+ * SPI_ICONVERTICALSPACING, Tc "ImmersiveColorSet"). */
+static ICONMETRICSW metrics1125;
+
+static void system1125(const char *what) {
+    ICONMETRICSW im;
+    memset(&im, 0, sizeof im);
+    im.cbSize = sizeof im;
+    SystemParametersInfoW(SPI_GETICONMETRICS, sizeof im, &im, 0);
+    printf("  system %s: SM_CXICONSPACING %d SM_CYICONSPACING %d SM_CXICON %d SM_CYICON %d SM_CXSMICON %d, icon metrics %d x %d wrap %d font '%ls' %ld\n", what, GetSystemMetrics(SM_CXICONSPACING), GetSystemMetrics(SM_CYICONSPACING), GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), GetSystemMetrics(SM_CXSMICON), im.iHorzSpacing, im.iVertSpacing, im.iTitleWrap, im.lfFont.lfFaceName, im.lfFont.lfHeight);
+}
+
+static void step1125(HWND lv, const char *step, HIMAGELIST *by_size) {
+    static const DWORD styles[] = {LVS_ICON, LVS_SMALLICON, LVS_LIST, LVS_REPORT};
+    static const DWORD views[] = {LV_VIEW_ICON, LV_VIEW_SMALLICON, LV_VIEW_LIST, LV_VIEW_DETAILS};
+    static const char *const names[] = {"icon", "small", "list", "report"};
+    static HFONT arial;
+    if (!arial)
+        arial = CreateFontW(-20, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, 0, 0, L"Arial");
+    int n = atoi(step + 1);
+    switch (step[0]) {
+    case 'L': SendMessageW(lv, LVM_SETIMAGELIST, LVSIL_NORMAL, (LPARAM)by_size[n]); break;
+    case 'S': SendMessageW(lv, LVM_SETIMAGELIST, LVSIL_SMALL, (LPARAM)by_size[n]); break;
+    /* (A list of its own each time: LVS_EX_CHECKBOXES destroys the
+     * state list it takes the place of, LVS_SHAREIMAGELISTS or not.) */
+    case 'X': SendMessageW(lv, LVM_SETIMAGELIST, LVSIL_STATE, (LPARAM)(n ? images(n) : 0)); break;
+    case 'F': SendMessageW(lv, WM_SETFONT, (WPARAM)(step[1] == '0' ? 0 : step[1] == 'a' ? arial : segoe), TRUE); break;
+    case 'C': SendMessageW(lv, LVM_SETEXTENDEDLISTVIEWSTYLE, LVS_EX_CHECKBOXES, n ? LVS_EX_CHECKBOXES : 0); break;
+    case 'E':
+        if (step[1] == '0')
+            SetWindowTheme(lv, 0, 0);
+        else
+            SetWindowTheme(lv, L"Explorer", 0);
+        break;
+    case 'P': SendMessageW(lv, LVM_SETICONSPACING, 0, MAKELPARAM(60, 40)); break;
+    case 'R': SendMessageW(lv, LVM_SETICONSPACING, 0, (LPARAM)-1); break;
+    case 'H': SendMessageW(lv, WM_THEMECHANGED, 0, 0); break;
+    case 'Y': SendMessageW(lv, WM_SYSCOLORCHANGE, 0, 0); break;
+    case 'G': {
+        ICONMETRICSW im = metrics1125;
+        if (n == 1) {
+            im.iHorzSpacing = 90;
+            im.iVertSpacing = 100;
+        } else if (n == 2) {
+            im.lfFont.lfHeight = -20;
+            lstrcpyW(im.lfFont.lfFaceName, L"Arial");
+        }
+        SystemParametersInfoW(SPI_SETICONMETRICS, sizeof im, &im, 0);
+        break;
+    }
+    case 'T':
+        switch (step[1]) {
+        case 'i': SendMessageW(lv, WM_SETTINGCHANGE, SPI_SETICONTITLELOGFONT, 0); break;
+        case 'w': SendMessageW(lv, WM_SETTINGCHANGE, SPI_SETDESKWALLPAPER, 0); break;
+        case 'n': SendMessageW(lv, WM_SETTINGCHANGE, SPI_SETNONCLIENTMETRICS, 0); break;
+        case 'x': SendMessageW(lv, WM_SETTINGCHANGE, SPI_SETICONMETRICS, 0); break;
+        case 'h': SendMessageW(lv, WM_SETTINGCHANGE, SPI_ICONHORIZONTALSPACING, 0); break;
+        case 's': SendMessageW(lv, WM_SETTINGCHANGE, SPI_ICONVERTICALSPACING, 0); break;
+        case 'c': SendMessageW(lv, WM_SETTINGCHANGE, 0, (LPARAM)L"ImmersiveColorSet"); break;
+        default: SendMessageW(lv, WM_SETTINGCHANGE, 0, 0); break;
+        }
+        break;
+    case 'V':
+    case 'M':
+        for (int i = 0; i < 4; i++)
+            if (!strcmp(step + 1, names[i])) {
+                if (step[0] == 'M')
+                    SendMessageW(lv, LVM_SETVIEW, views[i], 0);
+                else
+                    SetWindowLongW(lv, GWL_STYLE, (GetWindowLongW(lv, GWL_STYLE) & ~LVS_TYPEMASK) | styles[i]);
+            }
+        break;
+    }
+    spin(10);
+    DWORD large = (DWORD)SendMessageW(lv, LVM_GETITEMSPACING, FALSE, 0);
+    DWORD small = (DWORD)SendMessageW(lv, LVM_GETITEMSPACING, TRUE, 0);
+    DWORD view = GetWindowLongW(lv, GWL_STYLE) & LVS_TYPEMASK;
+    HFONT used = (HFONT)SendMessageW(lv, WM_GETFONT, 0, 0);
+    TEXTMETRICW tm;
+    memset(&tm, 0, sizeof tm);
+    HDC dc = GetDC(lv);
+    HGDIOBJ old = SelectObject(dc, used ? used : GetStockObject(SYSTEM_FONT));
+    GetTextMetricsW(dc, &tm);
+    SelectObject(dc, old);
+    ReleaseDC(lv, dc);
+    printf("  %s: %s large %u x %u small %u x %u font %ld at", step, names[view == LVS_ICON ? 0 : view == LVS_SMALLICON ? 1 : view == LVS_LIST ? 2 : 3], LOWORD(large), HIWORD(large), LOWORD(small), HIWORD(small), tm.tmHeight);
+    for (int i = 0; i < 5; i++) {
+        POINT p = {0, 0};
+        SendMessageW(lv, LVM_GETITEMPOSITION, i, (LPARAM)&p);
+        printf(" %ld,%ld", p.x, p.y);
+    }
+    RECT b;
+    rect_of(lv, 0, LVIR_BOUNDS, &b);
+    printf(" bounds %ld %ld %ld %ld", b.left, b.top, b.right, b.bottom);
+    if (view == LVS_ICON || view == LVS_SMALLICON) {
+        SCROLLINFO si = {sizeof si, SIF_ALL};
+        SendMessageW(lv, WM_VSCROLL, SB_TOP, 0);
+        SendMessageW(lv, WM_VSCROLL, SB_LINEDOWN, 0);
+        GetScrollInfo(lv, SB_VERT, &si);
+        printf(" SB_VERT 0..%d line %d", si.nMax, si.nPos);
+        SendMessageW(lv, WM_VSCROLL, SB_TOP, 0);
+    }
+    printf("\n");
+}
+
+static void run1125(const char *text, HIMAGELIST *by_size) {
+    static const DWORD styles[] = {LVS_ICON, LVS_SMALLICON, LVS_LIST, LVS_REPORT};
+    char run[256];
+    strcpy(run, text);
+    printf("lv1125: %s\n", run);
+    char *step = strtok(run, " ");
+    DWORD style = styles[step[1] == 'i' ? 0 : step[1] == 's' ? 1 : step[1] == 'l' ? 2 : 3];
+    HWND lv = CreateWindowExW(WS_EX_CLIENTEDGE, WC_LISTVIEWW, L"", WS_CHILD | WS_VISIBLE | LVS_SHAREIMAGELISTS | LVS_AUTOARRANGE | style, 10, 10, 150, 120, top, 0, GetModuleHandleW(0), 0);
+    fill1084(lv, 30);
+    for (; step; step = strtok(0, " "))
+        step1125(lv, step, by_size);
+    DestroyWindow(lv);
+}
+
+static void lv1125(const char *const *runs, int count, const char *whole) {
+    HIMAGELIST by_size[49];
+    memset(by_size, 0, sizeof by_size);
+    by_size[16] = images(16);
+    by_size[24] = images(24);
+    by_size[32] = images(32);
+    by_size[48] = images(48);
+    memset(&metrics1125, 0, sizeof metrics1125);
+    metrics1125.cbSize = sizeof metrics1125;
+    SystemParametersInfoW(SPI_GETICONMETRICS, sizeof metrics1125, &metrics1125, 0);
+    system1125("as found");
+    SystemParametersInfoW(SPI_SETICONMETRICS, sizeof metrics1125, &metrics1125, 0);
+    system1125("set to the same");
+    for (int r = 0; r < count; r++)
+        run1125(runs[r], by_size);
+    /* Each start of `whole`, then WM_SETTINGCHANGE. */
+    if (whole) {
+        char sofar[256] = "";
+        char all[256];
+        strcpy(all, whole);
+        int from = 0;
+        for (;;) {
+            char *space = strchr(all + from, ' ');
+            if (space)
+                *space = 0;
+            if (from)
+                strcat(sofar, " ");
+            strcat(sofar, all + from);
+            if (from) {
+                char run[256];
+                sprintf(run, "%s T", sofar);
+                run1125(run, by_size);
+            }
+            if (!space)
+                break;
+            from = (int)(space - all) + 1;
+        }
+    }
+    SystemParametersInfoW(SPI_SETICONMETRICS, sizeof metrics1125, &metrics1125, 0);
+    system1125("at the end");
+}
+
+static const char *const runs1125[] = {
+    "Vsmall T", "Vsmall E T", "Vsmall L16 T", "Vsmall L24 T", "Vsmall L32 T", "Vsmall L48 T",
+    "Vsmall S16 T", "Vsmall S16 S0 T", "Vsmall S32 T", "Vsmall S16 L16 T", "Vsmall S16 L32 T", "Vsmall S32 L16 T", "Vsmall S16 S0 L32 T",
+    "Vsmall X16 T", "Vsmall X16 X0 T", "Vsmall C1 T", "Vsmall C1 C0 T", "Vsmall L16 X16 T", "Vsmall L16 C1 T",
+    "Vsmall L16 Vlist Vsmall T", "Vsmall L16 Mreport Msmall T",
+    "Vicon T", "Vicon L16 T", "Vicon L32 T Vsmall T Vicon T", "Vicon S16 T", "Vicon S16 L32 T", "Vicon L32 L0 T", "Vicon P T", "Vicon L32 P T R T", "Vicon P Vsmall Vicon T",
+    "Vlist T", "Vlist L16 T", "Vlist S16 T", "Vlist S16 L32 T", "Vreport L32 T", "Vreport S16 L32 T",
+    "Vsmall L16 Ti", "Vsmall L16 Tw", "Vsmall L16 Tn", "Vsmall L16 Tx", "Vsmall L16 Th", "Vsmall L16 Ts", "Vsmall L16 Tc", "Vsmall L16 H", "Vsmall L16 Y",
+    "Vicon L32 Ti", "Vicon L32 Tw", "Vicon L32 Tn", "Vicon L32 Tx", "Vicon L32 Th", "Vicon L32 Ts",
+    "Vsmall L16 F T", "Vsmall L16 Fa T", "Vsmall L16 Fa F0 T", "Vsmall L16 Fa Ti", "Vicon L32 Fa T", "Vicon Fa T",
+    "Vsmall L16 T T Vicon T Vsmall T", "Vsmall L16 T L32 T L0 T", "Vsmall L16 T Vlist Vsmall",
+    "Vsmall G1 T G0 T", "Vsmall G2 T G0 T", "Vsmall L16 G1 T G0 T", "Vsmall L16 G2 T G0 T", "Vsmall L32 G1 T G0 T", "Vsmall L32 G2 T G0 T",
+    "Vicon G1 T G0 T", "Vicon G2 T G0 T", "Vicon L32 G1 T G0 T", "Vicon L32 G2 T G0 T", "Vicon L16 G1 Tx G0 Tx", "Vicon L16 G2 Ti G0 Ti",
+    "Vicon G1 Vsmall Vicon G0", "Vicon L32 G1 L16 G0", "Vsmall L16 Fa G1 T G0 T",
+};
+
+static const char *const runs1125b[] = {
+    "Vsmall X16 Vlist", "Vsmall X16 Vlist Vsmall T", "Vsmall X16 X0 Vlist Vsmall T", "Vsmall C1 Vlist Vsmall", "Vsmall C1 C0 Vlist Vsmall T", "Vsmall X16 Mlist T",
+    "Vsmall S16 X32 T", "Vsmall S32 X16 T", "Vsmall S16 C1 T", "Vsmall X32 T", "Vsmall X16 C1 T", "Vsmall X32 C1 C0 T", "Vsmall C1 X16 T", "Vsmall X16 X32 X0 T", "Vsmall S16 X32 Vlist", "Vsmall S16 X32 T Vlist",
+    "Vicon X16 T", "Vicon C1 T", "Vicon L32 C1 T", "Vicon L16 X32 T", "Vicon X32 L16", "Vicon X32 Vsmall", "Vicon X32 Vsmall Vicon", "Vicon L16 X32 Vsmall Vicon",
+    "Vlist X16 T", "Vreport X16 T", "Vreport C1 T", "Vreport S16 X32 T",
+    "Vsmall S16 Ti", "Vsmall S16 Tw", "Vsmall S16 Tn", "Vsmall S16 Tx", "Vsmall S16 Th", "Vsmall S16 Ts", "Vsmall S16 Tc", "Vsmall S16 H", "Vsmall S16 Y",
+    "Vsmall X16 Ti", "Vsmall X16 Tn", "Vsmall X16 Tx", "Vsmall X16 Tw",
+    "Vsmall S16 F T", "Vsmall S16 F Ti", "Vsmall S16 F Tn", "Vsmall S16 F", "Vsmall S16 T F0", "Vsmall S16 F0", "Vsmall X16 F0", "Vsmall S16 E", "Vsmall S16 E H",
+    "Vsmall S16 T S0 T", "Vsmall S16 T S32", "Vsmall S16 T Vicon Vsmall", "Vsmall S16 T L32", "Vsmall X16 T X0 T", "Vsmall X16 T Vlist Vsmall T", "Vsmall X16 S16",
+    "Vsmall S16 P T", "Vsmall S16 P R", "Vsmall S16 L32 P R", "Vsmall P R", "Vsmall X16 P R", "Vicon L32 L0 P R", "Vicon P R", "Vsmall S16 P Vlist R", "Vicon L32 P Vsmall R", "Vicon L32 P Vsmall Vicon R",
+    "Vsmall G1 Ti G0 T", "Vsmall G1 Tw G0 T", "Vsmall G1 Tn G0 T", "Vsmall G1 Tx G0 T", "Vsmall G1 Th G0 T", "Vsmall G1 Ts G0 T", "Vsmall G1 Tc G0 T", "Vsmall G1 H G0 T", "Vsmall G1 Y G0 T",
+    "Vsmall F G1 Ti G0 T", "Vsmall F G1 Tn G0 T", "Vsmall F G1 Tx G0 T", "Vsmall F G1 T G0 T", "Vsmall G1 S16 G0 T", "Vsmall G1 F G0 T", "Vsmall G1 P R G0 T",
+    "Vicon L32 X16 T", "Vicon L16 C1 Vsmall Vicon", "Vsmall S16 X32 Vlist Vsmall", "Vicon X16 Vsmall S32 Vicon", "Vicon L32 X48", "Vicon X48 L32", "Vicon L16 X32 P R", "Vsmall S16 X32 P R",
+};
+
 int main(int argc, char **argv) {
     setvbuf(stdout, 0, _IONBF, 0);
     CreateThread(0, 0, watchdog, 0, 0, 0);
@@ -907,6 +1111,18 @@ int main(int argc, char **argv) {
     }
     if (argc > 1 && !strcmp(argv[1], "lv1084b")) {
         lv1084b();
+        DestroyWindow(top);
+        printf("done\n");
+        return 0;
+    }
+    if (argc > 1 && !strcmp(argv[1], "lv1125")) {
+        lv1125(runs1125, (int)(sizeof runs1125 / sizeof runs1125[0]), "Vsmall E S16 S0 L16 X16 X0 Vlist Vsmall Mreport Msmall C1 C0");
+        DestroyWindow(top);
+        printf("done\n");
+        return 0;
+    }
+    if (argc > 1 && !strcmp(argv[1], "lv1125b")) {
+        lv1125(runs1125b, (int)(sizeof runs1125b / sizeof runs1125b[0]), 0);
         DestroyWindow(top);
         printf("done\n");
         return 0;

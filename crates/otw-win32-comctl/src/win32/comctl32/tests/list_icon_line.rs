@@ -236,3 +236,127 @@ fn view_named(name: &str) -> u32 {
         other => panic!("{other}"),
     }
 }
+
+/// #1125: WM_SETTINGCHANGE takes version 6's large icons' spacing
+/// again, from sizes the list keeps of its image lists, and the height
+/// from the state images when they are higher: a small icon list with
+/// check boxes and no images has 43 x 56 after it (the check boxes' 13
+/// and 43), where it had 43 x 43. Replayed from Windows Server 2025
+/// (`scripts/windows-oracle/lv1066.c` rounds lv1125 and lv1125b, run
+/// 50810622124, kept as `testdata/lv1125-windows.txt` and
+/// `lv1125v6-windows.txt`; Server 2022 the same), for both versions:
+/// every run of steps (image lists given and taken away, views, fonts,
+/// check boxes, the theme, a spacing set and -1, WM_THEMECHANGED,
+/// WM_SYSCOLORCHANGE and WM_SETTINGCHANGE of eight kinds) but those
+/// that change the system's icon metrics (G), which OTW's are not.
+/// Compared after each step: LVM_GETITEMSPACING's large spacing and, in
+/// the icon views, the line of the bar. Not compared: LVM_SETICONSPACING
+/// of -1 that Windows answers with 43 x 43 (OTW: 65535, #1187).
+#[test]
+fn wm_settingchange_takes_the_large_spacing_from_the_sizes_the_list_keeps_as_on_windows() {
+    for (oracle, v6) in [(include_str!("../../testdata/lv1125-windows.txt"), false), (include_str!("../../testdata/lv1125v6-windows.txt"), true)] {
+        let (ctx, mut program, _) = program_list(4, 0);
+        let program = &mut program;
+        ctx.shared.borrow_mut().uxtheme.themed = v6;
+        let bench = Bench { ctx: &ctx, v6 };
+        let segoe = font_handle(&ctx, "Segoe UI", -12);
+        let arial = font_handle(&ctx, "Arial", -20);
+        let (mut lv, mut skip, mut steps, mut changed, mut name) = (0, false, 0, 0, "");
+        for line in oracle.lines() {
+            if let Some(run) = line.strip_prefix("lv1125: ") {
+                skip = run.split(' ').any(|step| step.starts_with('G'));
+                name = run;
+                if !skip {
+                    lv = bench.make(program, view_named(&run.split(' ').next().unwrap()[1..]), false, (150, 120));
+                    bench.fill(program, lv);
+                }
+                continue;
+            }
+            let Some((step, rest)) = line.strip_prefix("  ").and_then(|l| l.split_once(": ")) else { continue };
+            if skip || step.starts_with("system") {
+                continue;
+            }
+            let was = bench.large(program, lv);
+            let mut send = |msg: u32, wparam: u32, lparam: u32| {
+                listview_proc(&ctx, program, lv, msg, wparam, lparam);
+            };
+            match step.split_at(1) {
+                ("L", size) => send(0x1003, 0, bench.images(size.parse().unwrap())),
+                ("S", size) => send(0x1003, 1, bench.images(size.parse().unwrap())),
+                ("X", size) => send(0x1003, 2, bench.images(size.parse().unwrap())),
+                ("F", "") => send(user::WM_SETFONT, segoe, 1),
+                ("F", "a") => send(user::WM_SETFONT, arial, 1),
+                ("F", "0") => send(user::WM_SETFONT, 0, 1),
+                ("C", on) => send(0x1036, 4, if on == "1" { 4 } else { 0 }),
+                ("E", "") => bench.explorer(program, lv),
+                ("E", "0") => assert_eq!(crate::win32::uxtheme::set_window_theme(&ctx, program, lv, None, None), 0),
+                ("P", _) => send(0x1035, 0, at(60, 40)),
+                ("R", _) => send(0x1035, 0, u32::MAX),
+                ("H", _) => send(0x031A, 0, 0),
+                ("Y", _) => send(0x0015, 0, 0),
+                ("T", "") => send(0x001A, 0, 0),
+                ("T", "i") => send(0x001A, 0x22, 0),
+                ("T", "w") => send(0x001A, 0x14, 0),
+                ("T", "n") => send(0x001A, 0x2A, 0),
+                ("T", "x") => send(0x001A, 0x2E, 0),
+                ("T", "h") => send(0x001A, 0x0D, 0),
+                ("T", "s") => send(0x001A, 0x18, 0),
+                // (A named setting: only that there is a name counts.)
+                ("T", "c") => send(0x001A, 0, 0x1000),
+                ("V", view) => bench.style(program, lv, view_named(view)),
+                // (Version 5 has no LVM_SETVIEW: Windows' list stays.)
+                ("M", view) if v6 => send(0x108E, view_named(view), 0),
+                ("M", _) => {}
+                other => panic!("{other:?}"),
+            }
+            let n = numbers(rest);
+            steps += 1;
+            if step == "R" && (n[0], n[1]) == (43, 43) {
+                continue;
+            }
+            assert_eq!(bench.large(program, lv), (n[0], n[1]), "version 6 {v6}: {line}");
+            changed += usize::from(step.starts_with('T') && was != (n[0], n[1]));
+            // (Small images given to a list that came from large icons:
+            // OTW's bar is 2 off its list, #1186.)
+            let off = v6 && name == "Vicon X16 Vsmall S32 Vicon" && step == "S32";
+            if let (true, false, Some(at)) = (matches!(view_of(&ctx, lv), LVS_ICON | LVS_SMALLICON), off, rest.find(" line ")) {
+                let want = numbers(&rest[at..])[0];
+                assert_eq!(want, n[1] / 2, "{line}");
+                let ours = bench.lines(program, lv, false).1;
+                assert_eq!(ours[1] - ours[0], want, "version 6 {v6}, {name}: {line}");
+            }
+        }
+        assert_eq!((steps, changed), if v6 { (617, 55) } else { (617, 0) }, "version 6 {v6}");
+    }
+}
+
+/// #1125 itself: a version 6 small icon list with no images that has
+/// had check boxes answers a large spacing of 43 x 56 after
+/// WM_SETTINGCHANGE (Windows: "Vsmall C1 C0 T"), 43 x 43 before it and
+/// after a WM_SETTINGCHANGE of the wallpaper; a change of view then
+/// forgets the check boxes that are off ("Vsmall C1 C0 Vlist"), and
+/// version 5 never looks at them.
+#[test]
+fn check_boxes_make_the_large_spacing_higher_at_wm_settingchange_in_version_6() {
+    for v6 in [true, false] {
+        let (ctx, mut program, _) = program_list(4, 0);
+        let program = &mut program;
+        ctx.shared.borrow_mut().uxtheme.themed = v6;
+        let bench = Bench { ctx: &ctx, v6 };
+        let lv = bench.make(program, LVS_SMALLICON, false, (150, 120));
+        bench.fill(program, lv);
+        listview_proc(&ctx, program, lv, 0x1036, 4, 4);
+        listview_proc(&ctx, program, lv, 0x1036, 4, 0);
+        assert_eq!(bench.large(program, lv), (43, 43));
+        listview_proc(&ctx, program, lv, 0x001A, 0x14, 0);
+        assert_eq!(bench.large(program, lv), (43, 43), "SPI_SETDESKWALLPAPER");
+        listview_proc(&ctx, program, lv, 0x001A, 0, 0);
+        assert_eq!(bench.large(program, lv), if v6 { (43, 56) } else { (43, 43) }, "version 6 {v6}");
+        bench.style(program, lv, LVS_LIST);
+        assert_eq!(bench.large(program, lv), (43, 43), "version 6 {v6}");
+    }
+    // Which settings: the fonts and metrics, and nothing named.
+    for (wparam, lparam, takes) in [(0, 0, true), (0x22, 0, true), (0x2A, 0, true), (0x2E, 0, true), (0x14, 0, false), (0x0D, 0, false), (0x18, 0, false), (0, 0x1000, false)] {
+        assert_eq!(settings_measure_spacing(wparam, lparam), takes, "{wparam:#x}");
+    }
+}
