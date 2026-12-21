@@ -103,6 +103,41 @@ impl Drop for Page {
 
 unsafe impl Send for Page {}
 
+/// The most a bulk transfer on request moves (`Xhci::bulk`): one TRB's
+/// worth.
+const BIG: usize = 64 * 1024;
+
+/// Memory for a transfer of up to `BIG` bytes: zeroed, and aligned to its
+/// size, so it does not cross the 64 KiB boundaries a TRB's buffer must
+/// not cross.
+struct Big {
+    pointer: *mut u8,
+}
+
+impl Big {
+    fn layout() -> core::alloc::Layout {
+        core::alloc::Layout::from_size_align(BIG, BIG).unwrap()
+    }
+
+    fn new() -> Self {
+        let pointer = unsafe { alloc::alloc::alloc_zeroed(Self::layout()) };
+        assert!(!pointer.is_null(), "out of memory for USB");
+        Self { pointer }
+    }
+
+    fn address(&self) -> u64 {
+        crate::paging::to_physical(self.pointer as u64)
+    }
+}
+
+impl Drop for Big {
+    fn drop(&mut self) {
+        unsafe { alloc::alloc::dealloc(self.pointer, Self::layout()) };
+    }
+}
+
+unsafe impl Send for Big {}
+
 impl TrbMemory for Page {
     fn len(&self) -> usize {
         RING_TRBS
@@ -146,6 +181,16 @@ struct Pipe {
     /// The TRB in flight, if any.
     pending: u64,
     halted: bool,
+    /// Its function reads it when it wants to (`Xhci::bulk`): no transfer
+    /// is kept going on it.
+    on_request: bool,
+    /// For transfers of more than a page, once one was made.
+    big: Option<Big>,
+    /// Its endpoint context (to set it up again: `Xhci::clear_halt`).
+    context: EndpointContext,
+    /// Nothing went over it since the controller last reset it (its data
+    /// toggle is at its start).
+    fresh: bool,
 }
 
 struct Device {
@@ -408,6 +453,7 @@ impl Xhci {
     /// Drive the controller from now on.
     pub fn run(mut self) -> ! {
         loop {
+            let seen = super::work_seen();
             while let Some(event) = self.next_event() {
                 self.dispatch(event);
             }
@@ -433,7 +479,8 @@ impl Xhci {
             }
             self.deliver_deferred();
             super::push(&mut self.input);
-            sched::sleep_us(1000);
+            // A millisecond, or until a disk has work (a read waits).
+            super::wait_for_work(seen, 1000);
         }
     }
 
@@ -613,7 +660,8 @@ impl Xhci {
         let dequeue = if dci == 1 {
             device.ep0.dequeue_pointer(device.ep0_page.address())
         } else {
-            let pipe = device.pipes.iter().find(|p| p.dci == dci).ok_or(UsbError::Gone)?;
+            let pipe = device.pipes.iter_mut().find(|p| p.dci == dci).ok_or(UsbError::Gone)?;
+            pipe.fresh = true;
             pipe.ring.dequeue_pointer(pipe.ring_page.address())
         };
         self.command(Trb::set_tr_dequeue(dequeue, slot, dci)).map(|_| ())
@@ -639,7 +687,7 @@ impl Xhci {
             return;
         };
         // (Pipes going out carry what a function sends: `bulk_out`.)
-        if let Some(pipe) = device.pipes.iter_mut().find(|p| p.dci == dci && p.pending == 0 && p.address & 0x80 != 0) {
+        if let Some(pipe) = device.pipes.iter_mut().find(|p| p.dci == dci && p.pending == 0 && p.address & 0x80 != 0 && !p.on_request) {
             pipe.pending = pipe.ring.push(&mut pipe.ring_page, Trb::normal(pipe.buffer.address(), pipe.length));
             self.ring_doorbell(slot, dci);
         }
@@ -885,7 +933,8 @@ impl Xhci {
                     log!("OTW kernel: USB: port {port}: endpoint {:#x} is of a kind not driven yet", endpoint.address);
                     continue;
                 }
-                let (pipe, words) = self.open_endpoint(speed, &endpoint, index);
+                let (mut pipe, words) = self.open_endpoint(speed, &endpoint, index);
+                pipe.on_request = f.on_request();
                 contexts.push((pipe.dci, words));
                 pipes.push(pipe);
             }
@@ -952,7 +1001,7 @@ impl Xhci {
         // High speed interrupt endpoints may move up to 3 packets each
         // interval.
         let burst = if speed == context::HIGH_SPEED && interrupt { ((endpoint.max_packet >> 11) & 3) as u8 } else { 0 };
-        let words = EndpointContext {
+        let context = EndpointContext {
             kind,
             max_packet,
             max_burst: burst,
@@ -960,8 +1009,8 @@ impl Xhci {
             dequeue: ring.dequeue_pointer(ring_page.address()),
             average_trb_length: if endpoint.transfer_type() == descriptor::BULK { 3 * 1024 } else { max_packet },
             max_esit_payload: if interrupt { max_packet as u32 * (burst as u32 + 1) } else { 0 },
-        }
-        .words();
+        };
+        let words = context.words();
         // A bulk transfer going in may span packets (it ends at a short
         // one): room for what a Bluetooth adapter sends at once.
         let length = if endpoint.transfer_type() == descriptor::BULK { 2048 } else { (max_packet as u32 * (burst as u32 + 1)).min(PAGE as u32) };
@@ -975,6 +1024,10 @@ impl Xhci {
             function,
             pending: 0,
             halted: false,
+            on_request: false,
+            big: None,
+            context,
+            fresh: true,
         };
         (pipe, words)
     }
@@ -1021,39 +1074,100 @@ impl Xhci {
         self.deferred.retain(|(s, _, _)| *s != slot);
     }
 
-    /// Send `data` on the device's endpoint `address` (bulk or interrupt,
-    /// going out), and wait until it went.
-    fn send(&mut self, slot: u8, address: u8, data: &[u8]) -> Result<(), UsbError> {
+    /// One transfer on the device's endpoint `address` (bulk or interrupt),
+    /// waited for: `data` out, or up to `into.len()` bytes in on an
+    /// endpoint read on request. How many bytes moved (in: fewer when the
+    /// device ended with a short packet).
+    fn bulk(&mut self, slot: u8, address: u8, data: &[u8], into: &mut [u8], timeout_us: u64) -> Result<usize, UsbError> {
+        let data_in = address & 0x80 != 0;
+        let length = if data_in { into.len() } else { data.len() };
         let device = self.devices.get_mut(slot as usize).and_then(|d| d.as_mut()).ok_or(UsbError::Gone)?;
-        let pipe = device.pipes.iter_mut().find(|p| p.address == address && address & 0x80 == 0).ok_or(UsbError::Unsupported)?;
-        if data.len() > PAGE {
+        let pipe = device.pipes.iter_mut().find(|p| p.address == address && (!data_in || p.on_request)).ok_or(UsbError::Unsupported)?;
+        if length > BIG {
             return Err(UsbError::Unsupported);
         }
         let dci = pipe.dci;
-        pipe.buffer.write(data);
-        let at = pipe.ring.push(&mut pipe.ring_page, Trb::normal(pipe.buffer.address(), data.len() as u32));
+        let (pointer, physical) = if length <= PAGE {
+            (pipe.buffer.pointer, pipe.buffer.address())
+        } else {
+            let big = pipe.big.get_or_insert_with(Big::new);
+            (big.pointer, big.address())
+        };
+        if !data_in {
+            // SAFETY: the buffer holds `length` bytes (a page, or `BIG`).
+            unsafe { core::ptr::copy_nonoverlapping(data.as_ptr(), pointer, length) };
+        }
+        let at = pipe.ring.push(&mut pipe.ring_page, Trb::normal(physical, length as u32));
+        pipe.fresh = false;
         self.ring_doorbell(slot, dci);
         let mut result = None;
-        wait_until(1_000_000, || {
+        // A disk answers within a few hundred microseconds or a few
+        // milliseconds: looked for more often than a millisecond apart at
+        // first (other tasks run meanwhile, if any wait).
+        let start = apic::now_us();
+        loop {
             while let Some(event) = self.next_event() {
                 match event {
-                    Event::Transfer { trb, code, slot: s, dci: d, .. } if s == slot && d == dci && trb == at => {
-                        result = Some(if code == trb::SUCCESS || code == trb::SHORT_PACKET { Ok(()) } else { Err(code) });
-                        return true;
+                    Event::Transfer { trb, code, remaining, slot: s, dci: d } if s == slot && d == dci && trb == at => {
+                        result = Some(if code == trb::SUCCESS || code == trb::SHORT_PACKET { Ok(length.saturating_sub(remaining as usize)) } else { Err(code) });
                     }
                     other => self.dispatch(other),
                 }
             }
-            false
-        });
-        match result {
-            Some(Ok(())) => Ok(()),
-            Some(Err(code)) => {
-                let _ = self.reset_endpoint(slot, dci);
-                Err(if code == 6 { UsbError::Stall } else { UsbError::Failed(code) })
+            let waited = apic::now_us() - start;
+            if result.is_some() || waited > timeout_us {
+                break;
             }
+            if waited < 100 {
+                core::hint::spin_loop();
+            } else if waited < 5_000 {
+                sched::yield_now();
+            } else {
+                sched::sleep_us(1000);
+            }
+        }
+        match result {
+            Some(Ok(moved)) => {
+                if data_in {
+                    // SAFETY: as above; `moved` is at most `length`.
+                    unsafe { core::ptr::copy_nonoverlapping(pointer, into.as_mut_ptr(), moved) };
+                }
+                Ok(moved)
+            }
+            Some(Err(code)) => {
+                // The endpoint halted: the controller's side of it back to
+                // running (the device's: `clear_halt`).
+                let _ = self.reset_endpoint(slot, dci);
+                Err(if code == trb::STALL { UsbError::Stall } else { UsbError::Failed(code) })
+            }
+            // (The transfer is still there: `clear_halt` takes it away.)
             None => Err(UsbError::Timeout),
         }
+    }
+
+    /// Endpoint `address` back to its start on both sides: the transfer
+    /// that never ended given up and the controller's data toggle reset
+    /// (a halted endpoint's was when it halted: `reset_endpoint`), then
+    /// the device's (CLEAR_FEATURE ENDPOINT_HALT).
+    fn clear_halt(&mut self, slot: u8, address: u8) -> Result<(), UsbError> {
+        let device = self.devices.get_mut(slot as usize).and_then(|d| d.as_mut()).ok_or(UsbError::Gone)?;
+        let place = device.place;
+        let pipe = device.pipes.iter_mut().find(|p| p.address == address).ok_or(UsbError::Unsupported)?;
+        let dci = pipe.dci;
+        if !pipe.fresh {
+            // Stopped (refused if it is already), then dropped and added
+            // again, its ring from where the next transfer goes.
+            pipe.context.dequeue = pipe.ring.dequeue_pointer(pipe.ring_page.address());
+            let words = pipe.context.words();
+            pipe.fresh = true;
+            let _ = self.command(Trb::stop_endpoint(slot, dci));
+            self.input_context(slot).ok_or(UsbError::Gone)?.zero();
+            self.write_context(slot, 0, &[1 << dci, 1 << dci | 1]);
+            self.write_context(slot, 1, &place.words());
+            self.write_context(slot, 1 + dci as usize, &words);
+            self.command(Trb::configure_endpoint(self.input_context(slot).ok_or(UsbError::Gone)?.address(), slot))?;
+        }
+        self.control(slot, Setup::clear_endpoint_halt(address), &[], 0).map(|_| ())
     }
 
     /// The device in `slot` is a hub: its slot context says so (and how
@@ -1104,7 +1218,25 @@ impl Control for Requests<'_> {
     }
 
     fn send(&mut self, endpoint: u8, data: &[u8]) -> Result<(), UsbError> {
-        self.controller.send(self.slot, endpoint, data)
+        self.send_within(endpoint, data, 1000)
+    }
+
+    fn send_within(&mut self, endpoint: u8, data: &[u8], timeout_ms: u32) -> Result<(), UsbError> {
+        if endpoint & 0x80 != 0 {
+            return Err(UsbError::Unsupported);
+        }
+        self.controller.bulk(self.slot, endpoint, data, &mut [], timeout_ms as u64 * 1000).map(|_| ())
+    }
+
+    fn receive(&mut self, endpoint: u8, buffer: &mut [u8], timeout_ms: u32) -> Result<usize, UsbError> {
+        if endpoint & 0x80 == 0 {
+            return Err(UsbError::Unsupported);
+        }
+        self.controller.bulk(self.slot, endpoint, &[], buffer, timeout_ms as u64 * 1000)
+    }
+
+    fn clear_halt(&mut self, endpoint: u8) -> Result<(), UsbError> {
+        self.controller.clear_halt(self.slot, endpoint)
     }
 
     fn child_attached(&mut self, port: u8, speed: u8) {

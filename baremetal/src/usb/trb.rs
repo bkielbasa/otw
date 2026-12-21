@@ -27,6 +27,7 @@ pub const ADDRESS_DEVICE: u8 = 11;
 pub const CONFIGURE_ENDPOINT: u8 = 12;
 pub const EVALUATE_CONTEXT: u8 = 13;
 pub const RESET_ENDPOINT: u8 = 14;
+pub const STOP_ENDPOINT: u8 = 15;
 pub const SET_TR_DEQUEUE: u8 = 16;
 pub const NO_OP_COMMAND: u8 = 23;
 pub const TRANSFER_EVENT: u8 = 32;
@@ -35,6 +36,7 @@ pub const PORT_STATUS_CHANGE: u8 = 34;
 
 // Completion codes.
 pub const SUCCESS: u8 = 1;
+pub const STALL: u8 = 6;
 pub const SHORT_PACKET: u8 = 13;
 
 const CYCLE: u32 = 1 << 0;
@@ -95,6 +97,13 @@ impl Trb {
     /// Take a halted endpoint (after a stall or error) back to stopped.
     pub fn reset_endpoint(slot: u8, dci: u8) -> Self {
         let mut trb = Self::of_type(RESET_ENDPOINT).slot(slot);
+        trb.control |= (dci as u32) << 16;
+        trb
+    }
+
+    /// Stop an endpoint's transfers (one that never ended is given up).
+    pub fn stop_endpoint(slot: u8, dci: u8) -> Self {
+        let mut trb = Self::of_type(STOP_ENDPOINT).slot(slot);
         trb.control |= (dci as u32) << 16;
         trb
     }
@@ -366,6 +375,8 @@ mod tests {
         assert_eq!((trb.kind(), trb.control >> 24, trb.control >> 16 & 0x1F), (RESET_ENDPOINT, 2, 3));
         let trb = Trb::set_tr_dequeue(0x9001, 2, 3);
         assert_eq!((trb.kind(), trb.parameter, trb.control >> 16 & 0x1F), (SET_TR_DEQUEUE, 0x9001, 3));
+        let trb = Trb::stop_endpoint(4, 5);
+        assert_eq!((trb.kind(), trb.control >> 24, trb.control >> 16 & 0x1F), (STOP_ENDPOINT, 4, 5));
         assert_eq!(Trb::disable_slot(5).control >> 24, 5);
         assert_eq!(Trb::configure_endpoint(1, 1).kind(), CONFIGURE_ENDPOINT);
         assert_eq!(Trb::evaluate_context(1, 1).kind(), EVALUATE_CONTEXT);

@@ -633,9 +633,64 @@ pub fn device_path_partition(path: &[u8]) -> Option<[u8; 16]> {
     None
 }
 
+/// Whether a UEFI device path goes through a USB device (a messaging node
+/// of the USB kinds: by port, by class, by serial number): the firmware
+/// loaded the file from a USB stick or disk. None: no path to tell from.
+pub fn device_path_usb(path: &[u8]) -> Option<bool> {
+    let mut at = 0;
+    let mut nodes = 0;
+    while at + 4 <= path.len() {
+        let (kind, subtype) = (path[at], path[at + 1]);
+        let length = u16::from_le_bytes([path[at + 2], path[at + 3]]) as usize;
+        if kind == 0x7F || length < 4 || at + length > path.len() {
+            break;
+        }
+        // Messaging (3): USB (5), USB class (15), USB WWID (16).
+        if kind == 3 && matches!(subtype, 5 | 15 | 16) {
+            return Some(true);
+        }
+        nodes += 1;
+        at += length;
+    }
+    (nodes > 0).then_some(false)
+}
+
 #[cfg(test)]
 mod device_path_tests {
-    use super::device_path_partition;
+    use super::{device_path_partition, device_path_usb};
+
+    #[test]
+    fn a_path_through_a_usb_port_is_a_usb_boot() {
+        let guid = [7u8; 16];
+        // PciRoot/Pci/USB(port 2)/USB(port 1, behind a hub)/HD(...)/file.
+        let mut stick = node(2, 1, &[0; 8]);
+        stick.extend(node(1, 1, &[0, 0x14]));
+        stick.extend(node(3, 5, &[2, 0]));
+        stick.extend(node(3, 5, &[1, 0]));
+        stick.extend(hard_drive(guid, 2));
+        stick.extend(node(0x7F, 0xFF, &[]));
+        assert_eq!(device_path_usb(&stick), Some(true));
+        assert_eq!(device_path_partition(&stick), Some(guid));
+        // By serial number (USB WWID), as some firmware names sticks.
+        let mut named = node(1, 1, &[0, 0x14]);
+        named.extend(node(3, 16, &[0; 10]));
+        named.extend(node(0x7F, 0xFF, &[]));
+        assert_eq!(device_path_usb(&named), Some(true));
+        // NVMe and SATA: not USB.
+        let mut nvme = node(1, 1, &[0, 3]);
+        nvme.extend(node(3, 23, &[1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]));
+        nvme.extend(hard_drive(guid, 2));
+        nvme.extend(node(0x7F, 0xFF, &[]));
+        assert_eq!(device_path_usb(&nvme), Some(false));
+        let mut sata = node(1, 1, &[2, 0x1F]);
+        sata.extend(node(3, 18, &[0; 6]));
+        sata.extend(node(0x7F, 0xFF, &[]));
+        assert_eq!(device_path_usb(&sata), Some(false));
+        // Nothing to tell from: an empty path, a broken one.
+        assert_eq!(device_path_usb(&node(0x7F, 0xFF, &[])), None);
+        assert_eq!(device_path_usb(&[]), None);
+        assert_eq!(device_path_usb(&[3, 5, 2, 0]), None);
+    }
 
     fn node(kind: u8, subtype: u8, data: &[u8]) -> Vec<u8> {
         let mut out = vec![kind, subtype];

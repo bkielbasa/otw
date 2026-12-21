@@ -34,6 +34,11 @@ The other CPUs halt at their next interrupt.
   The next start copies the report to `EFI\OTW\CRASH.TXT` and to
   `C:\OTW\CRASH.TXT`, marks it shown, and asks on the desktop whether to
   open it (Notepad). Format: `otw_vm::kernel::crash::saved`.
+  Not when OTW was started from a USB disk (#1180): that disk is reached
+  through its controller's task and the scheduler, and neither runs once
+  the kernel has stopped. The start's log says so, and the crash screen's
+  footer says the report was not saved and why; it is on the screen (and
+  its QR code) and in the serial log.
 - **Reading it from an image:** `otw-disk cat IMAGE OTW EFI/OTW/CRASH.TXT`.
 - **To report it (#485).** The crash screen shows a QR code in its top
   right corner (black on a white square, 3 pixels a module at 1024x768,

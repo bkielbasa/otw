@@ -1,0 +1,326 @@
+//! USB mass storage units as disks of the kernel's (`crate::disk::Disk`),
+//! like NVMe and SATA ones. A unit's commands (`storage`) run in its
+//! controller's task, the only one that talks to the device; a read or a
+//! write from any other task is queued for it and waited for.
+//!
+//! A unit ready at the kernel's start is offered as the system disk
+//! (`take_found`): OTW started from a USB stick finds its boot partition
+//! and drive C: there (#1180). Units plugged in later are driven but not
+//! yet given a drive letter (#685).
+
+use alloc::boxed::Box;
+use alloc::collections::VecDeque;
+use alloc::string::String;
+use alloc::sync::Arc;
+use alloc::vec;
+use alloc::vec::Vec;
+use core::sync::atomic::{AtomicU32, Ordering};
+
+use super::class::{Control, Function, InputEvent, UsbError};
+use super::descriptor::{DeviceDescriptor, Endpoint, Interface};
+use super::storage::{self, Ready, Unit};
+use crate::disk::Disk;
+use crate::sync::SpinLock;
+use crate::{apic, log, sched};
+
+/// How long a unit may take to become ready after it is plugged in (a
+/// disk spinning up).
+const READY_WITHIN_US: u64 = 30_000_000;
+/// How often it is asked meanwhile.
+const READY_EVERY_US: u64 = 100_000;
+/// How long a task waits for its read or write before it gives up on the
+/// controller's task.
+const ANSWER_WITHIN_US: u64 = 300_000_000;
+/// Reads and writes served before the controller looks at its other
+/// devices again.
+const JOBS_AT_ONCE: usize = 16;
+
+const UNPLUGGED: &str = "the USB disk was unplugged";
+
+enum Work {
+    Read { lba: u64, length: usize },
+    Write { lba: u64, data: Vec<u8> },
+    Flush,
+}
+
+/// A read or write some task waits for.
+struct Job {
+    work: Work,
+    /// What it gave (a read: the sectors).
+    result: SpinLock<Option<Result<Vec<u8>, &'static str>>>,
+    /// 0 until the result is there; what the task waits on.
+    done: AtomicU32,
+}
+
+impl Job {
+    fn finish(&self, result: Result<Vec<u8>, &'static str>) {
+        *self.result.lock() = Some(result);
+        self.done.store(1, Ordering::SeqCst);
+        sched::wake(&self.done, true);
+    }
+}
+
+/// What the disk and its unit's driver share: the work waiting (None:
+/// the device is gone).
+struct Shared {
+    queue: SpinLock<Option<VecDeque<Arc<Job>>>>,
+}
+
+pub struct UsbDisk {
+    name: String,
+    sector_size: usize,
+    sectors: u64,
+    shared: Arc<Shared>,
+}
+
+impl UsbDisk {
+    /// Have the controller's task do `work`, and wait for it.
+    fn run(&self, work: Work) -> Result<Vec<u8>, &'static str> {
+        let job = Arc::new(Job { work, result: SpinLock::new(None), done: AtomicU32::new(0) });
+        match self.shared.queue.lock().as_mut() {
+            Some(queue) => queue.push_back(job.clone()),
+            None => return Err(UNPLUGGED),
+        }
+        super::work_arrived();
+        let start = apic::now_us();
+        while job.done.load(Ordering::SeqCst) == 0 {
+            if apic::now_us() - start > ANSWER_WITHIN_US {
+                return Err("the USB disk did not answer in time");
+            }
+            sched::wait_on(&job.done, 0, 100_000);
+        }
+        let result = job.result.lock().take();
+        result.unwrap_or(Err(UNPLUGGED))
+    }
+}
+
+impl Disk for UsbDisk {
+    fn name(&self) -> String {
+        self.name.clone()
+    }
+
+    fn sector_size(&self) -> usize {
+        self.sector_size
+    }
+
+    fn sectors(&self) -> u64 {
+        self.sectors
+    }
+
+    fn read(&self, lba: u64, buffer: &mut [u8]) -> Result<(), &'static str> {
+        // (The last sector of a read that ends within one is read whole.)
+        let length = buffer.len().div_ceil(self.sector_size) * self.sector_size;
+        let data = self.run(Work::Read { lba, length })?;
+        let n = buffer.len();
+        buffer.copy_from_slice(data.get(..n).ok_or("the USB disk gave less data than asked")?);
+        Ok(())
+    }
+
+    fn writable(&self) -> bool {
+        true
+    }
+
+    fn write(&self, lba: u64, data: &[u8]) -> Result<(), &'static str> {
+        if data.len() % self.sector_size != 0 {
+            return Err("a write of part of a sector");
+        }
+        self.run(Work::Write { lba, data: data.to_vec() }).map(|_| ())
+    }
+
+    fn flush(&self) -> Result<(), &'static str> {
+        self.run(Work::Flush).map(|_| ())
+    }
+
+    /// Not when the kernel stops: a USB disk is reached through its
+    /// controller's task and the scheduler, and neither runs then.
+    fn write_stopped(&self, _lba: u64, _data: &[u8]) -> Result<(), &'static str> {
+        Err("a USB disk cannot be written when the kernel stops")
+    }
+
+    fn flush_stopped(&self) -> Result<(), &'static str> {
+        Err("a USB disk cannot be written when the kernel stops")
+    }
+
+    fn writes_when_stopped(&self) -> bool {
+        false
+    }
+}
+
+/// Units that became ready and nobody took yet.
+static FOUND: SpinLock<Vec<Arc<dyn Disk>>> = SpinLock::new(Vec::new());
+/// Units set up and not yet ready or given up (the kernel's start waits
+/// for them).
+static STARTING: AtomicU32 = AtomicU32::new(0);
+
+/// The USB disks that became ready since the last call.
+pub fn take_found() -> Vec<Arc<dyn Disk>> {
+    core::mem::take(&mut *FOUND.lock())
+}
+
+/// How many USB disks are being started (found, not ready yet).
+pub fn starting() -> u32 {
+    STARTING.load(Ordering::SeqCst)
+}
+
+enum State {
+    /// Asked whether it is ready, until `deadline`; next at `next`.
+    Starting { next: u64, deadline: u64 },
+    Ready,
+    Failed,
+}
+
+struct Stick {
+    unit: Unit,
+    shared: Arc<Shared>,
+    state: State,
+    /// The disk, while it waits to be taken (to withdraw it if unplugged).
+    offered: Option<Arc<dyn Disk>>,
+}
+
+/// The interfaces this driver takes: mass storage with SCSI commands over
+/// the bulk-only transport.
+pub fn probe(_device: &DeviceDescriptor, interface: &Interface) -> Option<Box<dyn Function>> {
+    let unit = Unit::of(interface)?;
+    Some(Box::new(Stick { unit, shared: Arc::new(Shared { queue: SpinLock::new(Some(VecDeque::new())) }), state: State::Failed, offered: None }))
+}
+
+impl Stick {
+    fn label(&self) -> String {
+        let name = alloc::format!("{} {}", self.unit.vendor, self.unit.product);
+        match name.trim() {
+            "" => String::from("USB disk"),
+            name => alloc::format!("USB disk {name}"),
+        }
+    }
+
+    /// No longer starting: ready, or given up.
+    fn started(&mut self, state: State) {
+        if matches!(self.state, State::Starting { .. }) {
+            STARTING.fetch_sub(1, Ordering::SeqCst);
+        }
+        self.state = state;
+    }
+
+    /// Ask whether the unit is ready; it becomes a disk when it is.
+    fn settle(&mut self, control: &mut dyn Control, now_us: u64) {
+        let State::Starting { deadline, .. } = self.state else { return };
+        match self.unit.make_ready(control) {
+            Ok(Ready::Yes) => {
+                let disk: Arc<dyn Disk> = Arc::new(UsbDisk { name: self.label(), sector_size: self.unit.block_size, sectors: self.unit.blocks, shared: self.shared.clone() });
+                log!(
+                    "OTW kernel: USB: {}: {} MiB in sectors of {} bytes{}",
+                    disk.name(),
+                    self.unit.blocks * self.unit.block_size as u64 >> 20,
+                    self.unit.block_size,
+                    if self.unit.units > 1 { alloc::format!(" (the first of its {} units)", self.unit.units) } else { String::new() }
+                );
+                // A kernel built to try the recovery on a real controller
+                // (OTW_TEST_USB_RESET=1, never for releases): a transfer
+                // that never ends (a status asked for when none is due),
+                // the reset recovery, and the disk read as before.
+                if option_env!("OTW_TEST_USB_RESET").is_some_and(|v| v != "0") {
+                    let mut before = vec![0u8; self.unit.block_size];
+                    let mut after = before.clone();
+                    let read = self.unit.read(control, 0, &mut before);
+                    let stuck = control.receive(self.unit.endpoints()[0].address, &mut [0u8; storage::CSW_LENGTH], 200);
+                    self.unit.reset_recovery(control);
+                    let again = self.unit.read(control, 0, &mut after);
+                    // And how fast it reads: 32 MiB from its start.
+                    let mut block = vec![0u8; storage::MAX_TRANSFER];
+                    let blocks = (32 << 20) / storage::MAX_TRANSFER as u64;
+                    let step = (storage::MAX_TRANSFER / self.unit.block_size) as u64;
+                    let start = apic::now_us();
+                    let ok = (0..blocks.min(self.unit.blocks / step)).all(|i| self.unit.read(control, i * step, &mut block).is_ok());
+                    log!("OTW kernel: USB: {}: speed test: 32 MiB read in {} ms ({})", disk.name(), (apic::now_us() - start) / 1000, if ok { "all read" } else { "a read failed" });
+                    log!("OTW kernel: USB: {}: recovery test: read {read:?}, a status not due {stuck:?}, read after the recovery {again:?}, the same bytes: {}", disk.name(), before == after);
+                }
+                FOUND.lock().push(disk.clone());
+                self.offered = Some(disk);
+                self.started(State::Ready);
+            }
+            Ok(Ready::NotYet) if now_us < deadline => self.state = State::Starting { next: now_us + READY_EVERY_US, deadline },
+            Ok(Ready::NotYet) => {
+                log!("OTW kernel: USB: {}: not ready after {} seconds: given up", self.label(), READY_WITHIN_US / 1_000_000);
+                self.started(State::Failed);
+            }
+            Err(error) => {
+                log!("OTW kernel: USB: {}: cannot be used: {}", self.label(), error.text());
+                self.started(State::Failed);
+            }
+        }
+    }
+
+    fn serve(&mut self, control: &mut dyn Control) {
+        for _ in 0..JOBS_AT_ONCE {
+            let Some(job) = self.shared.queue.lock().as_mut().and_then(|q| q.pop_front()) else { return };
+            let result = match &job.work {
+                Work::Read { lba, length } => {
+                    let mut data = vec![0u8; *length];
+                    self.unit.read(control, *lba, &mut data).map(|()| data)
+                }
+                Work::Write { lba, data } => self.unit.write(control, *lba, data).map(|()| Vec::new()),
+                Work::Flush => self.unit.flush(control).map(|()| Vec::new()),
+            };
+            if let Err(error) = &result {
+                log!("OTW kernel: USB: {}: {}", self.label(), error.text());
+            }
+            job.finish(result.map_err(|e| e.text()));
+        }
+        // More waiting: the controller comes back at once.
+        if self.shared.queue.lock().as_ref().is_some_and(|q| !q.is_empty()) {
+            super::work_arrived();
+        }
+    }
+}
+
+impl Function for Stick {
+    fn name(&self) -> &'static str {
+        "mass storage"
+    }
+
+    fn endpoints(&self) -> Vec<Endpoint> {
+        self.unit.endpoints().to_vec()
+    }
+
+    fn on_request(&self) -> bool {
+        true
+    }
+
+    fn start(&mut self, control: &mut dyn Control) -> Result<(), UsbError> {
+        self.unit.identify(control).map_err(|error| {
+            log!("OTW kernel: USB: mass storage: {}", error.text());
+            match error {
+                storage::Error::Gone => UsbError::Gone,
+                storage::Error::Transport(error) => error,
+                _ => UsbError::Unsupported,
+            }
+        })?;
+        let now = apic::now_us();
+        STARTING.fetch_add(1, Ordering::SeqCst);
+        self.state = State::Starting { next: now, deadline: now + READY_WITHIN_US };
+        self.settle(control, now);
+        Ok(())
+    }
+
+    fn report(&mut self, _endpoint: u8, _data: &[u8], _now_us: u64, _input: &mut Vec<InputEvent>) {}
+
+    fn tick(&mut self, control: &mut dyn Control, now_us: u64, _input: &mut Vec<InputEvent>) {
+        match self.state {
+            State::Starting { next, .. } if now_us >= next => self.settle(control, now_us),
+            State::Ready => self.serve(control),
+            _ => {}
+        }
+    }
+
+    fn removed(&mut self, _input: &mut Vec<InputEvent>) {
+        self.started(State::Failed);
+        // Nothing more is queued; what waits fails.
+        let waiting = self.shared.queue.lock().take();
+        for job in waiting.into_iter().flatten() {
+            job.finish(Err(UNPLUGGED));
+        }
+        if let Some(offered) = self.offered.take() {
+            FOUND.lock().retain(|disk| !Arc::ptr_eq(disk, &offered));
+        }
+    }
+}

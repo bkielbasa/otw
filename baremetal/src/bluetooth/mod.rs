@@ -197,11 +197,10 @@ impl Function for Adapter {
     }
 
     fn start(&mut self, _control: &mut dyn Control) -> Result<(), UsbError> {
-        let store = keys::load(&Disk);
-        self.host = Some(Host::new(self.vendor, store.as_deref(), Box::new(random)));
-        REQUESTS.lock().clear();
-        self.event_parts.clear();
-        self.acl_parts.clear();
+        // The host starts at the first tick with drive C: there (its keys
+        // and the adapter's firmware are files): the kernel may still be
+        // waiting for the disk it was started from (a USB one, #1180).
+        self.host = None;
         Ok(())
     }
 
@@ -220,6 +219,13 @@ impl Function for Adapter {
     }
 
     fn tick(&mut self, control: &mut dyn Control, now_us: u64, input: &mut Vec<InputEvent>) {
+        if self.host.is_none() && crate::usb::files_ready() {
+            let store = keys::load(&Disk);
+            self.host = Some(Host::new(self.vendor, store.as_deref(), Box::new(random)));
+            REQUESTS.lock().clear();
+            self.event_parts.clear();
+            self.acl_parts.clear();
+        }
         let Some(host) = self.host.as_mut() else { return };
         host.tick(now_us);
         let requests: Vec<Request> = REQUESTS.lock().drain(..).collect();

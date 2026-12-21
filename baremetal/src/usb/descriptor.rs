@@ -48,6 +48,12 @@ impl Setup {
         Self { request_type: 0, request: 9, value: value as u16, index: 0, length: 0 }
     }
 
+    /// CLEAR_FEATURE(ENDPOINT_HALT): the endpoint works again after a
+    /// stall, its data toggle back at DATA0.
+    pub fn clear_endpoint_halt(endpoint: u8) -> Self {
+        Self { request_type: 0x02, request: 1, value: 0, index: endpoint as u16, length: 0 }
+    }
+
     /// HID SET_PROTOCOL: boot (true) or report protocol.
     pub fn set_protocol(interface: u8, boot: bool) -> Self {
         Self { request_type: 0x21, request: 0x0B, value: !boot as u16, index: interface as u16, length: 0 }
@@ -251,6 +257,29 @@ mod tests {
         let endpoint = configuration.interfaces[0].endpoints[0];
         assert!(endpoint.is_in());
         assert_eq!((endpoint.number(), endpoint.dci(), endpoint.transfer_type(), endpoint.packet_size()), (1, 3, INTERRUPT, 8));
+    }
+
+    #[test]
+    fn a_superspeed_sticks_configuration() {
+        // Mass storage, SCSI, bulk-only; each endpoint followed by its
+        // SuperSpeed companion descriptor (type 0x30), which is passed over.
+        let stick = [
+            9, 2, 44, 0, 1, 1, 0, 0x80, 0x70, // configuration
+            9, 4, 0, 0, 2, 0x08, 0x06, 0x50, 0, // interface 0
+            7, 5, 0x81, 2, 0x00, 0x04, 0, // endpoint 1 in, bulk, 1024 bytes
+            6, 0x30, 15, 0, 0, 0, // companion: bursts of 16
+            7, 5, 0x02, 2, 0x00, 0x04, 0, // endpoint 2 out, bulk
+            6, 0x30, 15, 0, 0, 0,
+        ];
+        let configuration = Configuration::parse(&stick).unwrap();
+        let interface = &configuration.interfaces[0];
+        assert_eq!((interface.class, interface.subclass, interface.protocol), (0x08, 0x06, 0x50));
+        assert_eq!(interface.endpoints.iter().map(|e| (e.address, e.transfer_type(), e.packet_size(), e.dci())).collect::<Vec<_>>(), [(0x81, BULK, 1024, 3), (0x02, BULK, 1024, 4)]);
+    }
+
+    #[test]
+    fn clearing_an_endpoints_halt_names_the_endpoint() {
+        assert_eq!(Setup::clear_endpoint_halt(0x81).bytes(), [0x02, 1, 0, 0, 0x81, 0, 0, 0]);
     }
 
     #[test]

@@ -160,18 +160,19 @@ const MODE_CREATE: u64 = 0x8000_0000_0000_0000;
 const LOADER_DATA: u32 = 2;
 
 /// The GPT partition GUID of the partition the kernel was loaded from
-/// (from its device's device path), if the firmware says.
+/// (from its device's device path), if the firmware says; and whether
+/// that device is a USB one (a stick), if there is a path to tell from.
 #[cfg(not(test))]
-pub unsafe fn boot_partition(image: Handle, system: *mut SystemTable) -> Option<[u8; 16]> {
+pub unsafe fn boot_partition(image: Handle, system: *mut SystemTable) -> (Option<[u8; 16]>, Option<bool>) {
     let boot = (*system).boot_services;
     let mut loaded: *mut c_void = core::ptr::null_mut();
     if ((*boot).handle_protocol)(image, &LOADED_IMAGE_GUID, &mut loaded) != SUCCESS || loaded.is_null() {
-        return None;
+        return (None, None);
     }
     let device = (*(loaded as *mut LoadedImage)).device_handle;
     let mut path: *mut c_void = core::ptr::null_mut();
     if ((*boot).handle_protocol)(device, &DEVICE_PATH_GUID, &mut path) != SUCCESS || path.is_null() {
-        return None;
+        return (None, None);
     }
     // The nodes up to the end node, at most 1 KiB.
     let start = path as *const u8;
@@ -187,7 +188,8 @@ pub unsafe fn boot_partition(image: Handle, system: *mut SystemTable) -> Option<
             break;
         }
     }
-    otw_vm::filesystem::device_path_partition(core::slice::from_raw_parts(start, length))
+    let path = core::slice::from_raw_parts(start, length);
+    (otw_vm::filesystem::device_path_partition(path), otw_vm::filesystem::device_path_usb(path))
 }
 
 /// The partition the kernel was loaded from: its root directory.

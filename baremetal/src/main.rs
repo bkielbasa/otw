@@ -18,6 +18,7 @@ mod ahci;
 #[cfg_attr(target_arch = "x86_64", path = "arch/x86_64/apic.rs")]
 #[cfg_attr(target_arch = "aarch64", path = "arch/aarch64/irq.rs")]
 mod apic;
+mod boot_disk;
 #[cfg_attr(target_arch = "x86_64", path = "arch/x86_64/mod.rs")]
 #[cfg_attr(target_arch = "aarch64", path = "arch/aarch64/mod.rs")]
 mod arch;
@@ -118,6 +119,9 @@ pub struct BootInfo {
     /// The GPT GUID of the partition the kernel was loaded from (the EFI
     /// system partition where the screen mode is kept), if known.
     pub boot_partition: Option<[u8; 16]>,
+    /// Whether the firmware loaded the kernel from a USB device (a stick),
+    /// if its device path says.
+    pub boot_usb: Option<bool>,
     /// Seconds since 1970 from UEFI RuntimeServices->GetTime before
     /// ExitBootServices, or 0.
     pub boot_unix_time: u64,
@@ -447,7 +451,17 @@ fn kernel_main2_body(regions: &Vec<Region>) -> ! {
         io::ps2_route_interrupts(&machine);
     }
 
-    let (disks, drive_c) = find_disks(info.boot_partition);
+    // A profile of where the CPUs' time goes, in the status report every
+    // ten seconds (a kernel built with OTW_PROFILE=1).
+    if option_env!("OTW_PROFILE").is_some_and(|v| v != "0") {
+        profile::start();
+        otw_vm::kernel::lock::PROFILING.store(true, core::sync::atomic::Ordering::Relaxed);
+    }
+    // USB keyboards and mice (and what else is plugged in), found and
+    // driven by tasks of their own; before the disks, since the one the
+    // kernel was started from may be a USB stick.
+    let usb_controllers = usb::start(&pci::scan());
+    let (disks, drive_c) = find_disks(info.boot_partition, info.boot_usb, usb_controllers);
     log!("OTW kernel: disks found ({} ms)", ms_since_start());
     if let Some(drive) = &drive_c {
         power::drive_c_mounted(drive);
@@ -472,15 +486,6 @@ fn kernel_main2_body(regions: &Vec<Region>) -> ! {
     if option_env!("OTW_TEST_FAIL_BOOT").is_some_and(|v| v != "0") {
         fatal("this kernel was built to stop before its desktop (OTW_TEST_FAIL_BOOT)");
     }
-    // A profile of where the CPUs' time goes, in the status report every
-    // ten seconds (a kernel built with OTW_PROFILE=1).
-    if option_env!("OTW_PROFILE").is_some_and(|v| v != "0") {
-        profile::start();
-        otw_vm::kernel::lock::PROFILING.store(true, core::sync::atomic::Ordering::Relaxed);
-    }
-    // USB keyboards and mice (and what else is plugged in), found and
-    // driven by tasks of their own.
-    usb::start(&pci::scan());
     if !net::init(&pci::scan()) {
         log!("OTW kernel: no network card this kernel drives");
     }
@@ -499,6 +504,8 @@ fn kernel_main2_body(regions: &Vec<Region>) -> ! {
     // OTW's library gets its clock, files and log from here on.
     let kernel: &'static system::Kernel = alloc::boxed::Box::leak(alloc::boxed::Box::new(system::Kernel::new(drive_c.clone())));
     otw_vm::platform::set_system(kernel);
+    // (USB class drivers that keep files on drive C: start now.)
+    usb::set_files_ready();
     // A thread of a process ended in the middle of a call stops where it
     // finds the process's lock abandoned (#349).
     otw_vm::kernel::lock::set_on_abandoned(runner::on_abandoned_lock);
@@ -531,9 +538,52 @@ fn kernel_main2_body(regions: &Vec<Region>) -> ! {
     desktop::run(&system)
 }
 
-/// The disks on NVMe and AHCI controllers, and drive C: among their
-/// partitions.
-fn find_disks(boot_partition: Option<[u8; 16]>) -> (Vec<String>, Option<disk::fat32::Fat32FileSystem>) {
+/// A disk found at the start, and what of OTW's is on it.
+struct FoundDisk {
+    disk: Arc<dyn disk::Disk>,
+    usb: bool,
+    /// The EFI system partition the firmware named, and its first sector.
+    boot_partition: Option<(disk::fat32::Fat32FileSystem, u64)>,
+    drive_c: Option<disk::fat32::Fat32FileSystem>,
+}
+
+/// Look at a disk: its partitions, its NTFS volumes (drives D: on), and
+/// whether it has the boot partition or a drive C:.
+fn look_at(disk: &Arc<dyn disk::Disk>, usb: bool, boot_partition: Option<[u8; 16]>, names: &mut Vec<String>) -> FoundDisk {
+    disk::register(disk);
+    let size_mib = disk.sectors() * disk.sector_size() as u64 >> 20;
+    log!("OTW kernel: disk {} ({} MiB)", disk.name(), size_mib);
+    names.push(alloc::format!("{} ({} MiB)", disk.name(), size_mib));
+    disk::find_ntfs(disk);
+    let mut found = FoundDisk { disk: disk.clone(), usb, boot_partition: None, drive_c: None };
+    for partition in disk::partitions(disk) {
+        log!("OTW kernel:   partition {:?} at sector {}", partition.name, partition.first_lba);
+        // The EFI system partition the kernel was loaded from (not
+        // another system's): where the screen mode for the next start
+        // is kept, and where the boot path reads it.
+        if found.boot_partition.is_none() && partition.type_guid == disk::ESP && Some(partition.unique_guid) == boot_partition {
+            let volume = Arc::new(disk::PartitionVolume::new(&partition));
+            if let Ok(fs) = disk::fat32::Fat32FileSystem::from_volume(volume) {
+                found.boot_partition = Some((fs, partition.first_lba));
+            }
+        }
+        if found.drive_c.is_none() && partition.name == "OTW-C" {
+            let volume = Arc::new(disk::PartitionVolume::new(&partition));
+            match disk::fat32::Fat32FileSystem::from_volume(volume) {
+                Ok(fs) => found.drive_c = Some(fs),
+                Err(error) => log!("OTW kernel: drive C: on {} cannot be read: {error}", disk.name()),
+            }
+        }
+    }
+    found
+}
+
+/// The disks on NVMe and AHCI controllers and the USB ones there at the
+/// start, and the boot partition and drive C: among their partitions:
+/// those of the disk the kernel was started from (`boot_disk`). A kernel
+/// the firmware loaded from a USB stick waits for it: its controller's
+/// task finds it a second or a few after the kernel starts.
+fn find_disks(boot_partition: Option<[u8; 16]>, boot_usb: Option<bool>, usb_controllers: usize) -> (Vec<String>, Option<disk::fat32::Fat32FileSystem>) {
     let mut disks: Vec<Arc<dyn disk::Disk>> = Vec::new();
     for device in pci::scan() {
         match (device.class, device.subclass, device.interface) {
@@ -547,34 +597,39 @@ fn find_disks(boot_partition: Option<[u8; 16]>) -> (Vec<String>, Option<disk::fa
         }
     }
     let mut names = Vec::new();
-    let mut drive_c = None;
-    for disk in &disks {
-        disk::register(disk);
-        let size_mib = disk.sectors() * disk.sector_size() as u64 >> 20;
-        log!("OTW kernel: disk {} ({} MiB)", disk.name(), size_mib);
-        names.push(alloc::format!("{} ({} MiB)", disk.name(), size_mib));
-        disk::find_ntfs(disk);
-        for partition in disk::partitions(disk) {
-            log!("OTW kernel:   partition {:?} at sector {}", partition.name, partition.first_lba);
-            // The EFI system partition the kernel was loaded from (not
-            // another system's): where the screen mode for the next start
-            // is kept, and where the boot path reads it.
-            if partition.type_guid == disk::ESP && Some(partition.unique_guid) == boot_partition {
-                let volume = Arc::new(disk::PartitionVolume::new(&partition));
-                if let Ok(fs) = disk::fat32::Fat32FileSystem::from_volume(volume) {
-                    vga::set_esp(fs);
-                    crash::esp_found(disk, partition.first_lba);
-                }
+    let mut found: Vec<FoundDisk> = disks.iter().map(|disk| look_at(disk, false, boot_partition, &mut names)).collect();
+    let started = apic::now_us();
+    let mut said = false;
+    let seen = loop {
+        for disk in usb::disk::take_found() {
+            found.push(look_at(&disk, true, boot_partition, &mut names));
+        }
+        let seen: Vec<boot_disk::Seen> = found.iter().map(|f| boot_disk::Seen { usb: f.usb, boot_partition: f.boot_partition.is_some(), drive_c: f.drive_c.is_some() }).collect();
+        let waited_ms = (apic::now_us() - started) / 1000;
+        if !boot_disk::wait_more(boot_usb, boot_partition.is_some(), &seen, usb_controllers, usb::disk::starting(), waited_ms) {
+            if said {
+                log!("OTW kernel: waited {waited_ms} ms for USB disks");
             }
-            if drive_c.is_none() && partition.name == "OTW-C" {
-                let volume = Arc::new(disk::PartitionVolume::new(&partition));
-                match disk::fat32::Fat32FileSystem::from_volume(volume) {
-                    Ok(fs) => drive_c = Some(fs),
-                    Err(error) => log!("OTW kernel: drive C: cannot be read: {error}"),
-                }
-            }
+            break seen;
+        }
+        if !said {
+            said = true;
+            log!("OTW kernel: {}: waiting for USB disks", if boot_usb == Some(true) { "started from a USB disk" } else { "no drive C: on the internal disks" });
+        }
+        sched::sleep_us(10_000);
+    };
+    let choice = boot_disk::choose(boot_usb, &seen);
+    if let Some(index) = choice.boot_partition {
+        if let Some((fs, first_lba)) = found[index].boot_partition.take() {
+            log!("OTW kernel: the boot partition is on {}", found[index].disk.name());
+            vga::set_esp(fs);
+            crash::esp_found(&found[index].disk, first_lba);
         }
     }
+    let drive_c = choice.drive_c.and_then(|i| {
+        log!("OTW kernel: drive C: is on {}", found[i].disk.name());
+        found[i].drive_c.take()
+    });
     (names, drive_c)
 }
 
@@ -607,7 +662,7 @@ unsafe fn take_machine(image: uefi::Handle, system: *mut uefi::SystemTable) -> (
         Some(gop) => choose_mode(gop, wanted),
         None => ([(0u16, 0u16); 64], 0),
     };
-    let boot_partition = uefi::boot_partition(image, system);
+    let (boot_partition, boot_usb) = uefi::boot_partition(image, system);
     let (framebuffer, width, height, stride, bgr, framebuffer_end) = match gop {
         Some(gop) => {
             let mode = &*(*gop).mode;
@@ -685,6 +740,7 @@ unsafe fn take_machine(image: uefi::Handle, system: *mut uefi::SystemTable) -> (
         modes,
         mode_count,
         boot_partition,
+        boot_usb,
         boot_unix_time,
     };
     (info, regions, count)

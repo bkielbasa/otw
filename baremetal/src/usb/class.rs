@@ -51,6 +51,25 @@ pub trait Control {
         Err(UsbError::Unsupported)
     }
 
+    /// `send`, waiting up to `timeout_ms` for it to go (a disk may take
+    /// seconds over a write).
+    fn send_within(&mut self, endpoint: u8, data: &[u8], _timeout_ms: u32) -> Result<(), UsbError> {
+        self.send(endpoint, data)
+    }
+    /// Read up to `buffer.len()` bytes from endpoint `endpoint` (bulk, going
+    /// in, of a function that reads `on_request`); how many came (fewer:
+    /// the device ended the transfer with a short packet).
+    fn receive(&mut self, _endpoint: u8, _buffer: &mut [u8], _timeout_ms: u32) -> Result<usize, UsbError> {
+        Err(UsbError::Unsupported)
+    }
+    /// Take endpoint `endpoint` out of its halt (after a stall), or back to
+    /// its start after a transfer that never ended: what the controller
+    /// keeps of it (a transfer left over, the data toggle) and the device's
+    /// side (CLEAR_FEATURE ENDPOINT_HALT).
+    fn clear_halt(&mut self, _endpoint: u8) -> Result<(), UsbError> {
+        Err(UsbError::Unsupported)
+    }
+
     // For hubs (the others leave these be).
 
     /// Wait (for ports to power up, a port reset).
@@ -81,6 +100,12 @@ pub trait Function {
     /// The endpoints to open. What interrupt and bulk endpoints going in
     /// bring is handed to `report`; those going out take `Control::send`.
     fn endpoints(&self) -> Vec<Endpoint>;
+    /// Whether the function reads its endpoints going in itself, when it
+    /// wants to (`Control::receive`: a disk's answers), instead of being
+    /// handed whatever comes (`report`).
+    fn on_request(&self) -> bool {
+        false
+    }
     /// Set the device up (after its configuration is chosen and the
     /// endpoints are open).
     fn start(&mut self, control: &mut dyn Control) -> Result<(), UsbError>;

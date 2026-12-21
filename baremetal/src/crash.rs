@@ -46,6 +46,9 @@ static SYMBOLS: SpinLock<Option<Symbols>> = SpinLock::new(None);
 static ESP_PARTITION: SpinLock<Option<(Arc<dyn Disk>, u64)>> = SpinLock::new(None);
 /// Where the report goes: the disk, and the sectors of `CRASH.BIN`.
 static PLACE: SpinLock<Option<(Arc<dyn Disk>, Vec<u64>)>> = SpinLock::new(None);
+/// The boot partition is on a USB disk, which cannot be written once the
+/// kernel has stopped: the crash screen says so.
+static ON_USB: AtomicBool = AtomicBool::new(false);
 /// The CPU that is stopping the kernel (+1; 0: none yet).
 static STOPPING: AtomicUsize = AtomicUsize::new(0);
 /// Set once the kernel stops: the other CPUs halt at their next interrupt.
@@ -117,6 +120,13 @@ pub fn after_disks() -> bool {
         }
     }
     let Some((disk, first_lba)) = ESP_PARTITION.lock().clone() else { return found };
+    if !disk.writes_when_stopped() {
+        // A USB disk is reached through its controller's task and the
+        // scheduler; neither runs once the kernel has stopped (#1180).
+        log!("OTW kernel: started from a USB disk: a crash report is shown and logged, but cannot be saved to it");
+        ON_USB.store(true, Ordering::SeqCst);
+        return found;
+    }
     let sectors = esp
         .file_extents(saved::BIN_PATH)
         .ok()
@@ -253,6 +263,8 @@ pub fn stop(reason: &str, at: Where, last_line: &str) -> bool {
     let footer = vec![
         String::from(if saved {
             "This report was saved on the boot partition (EFI\\OTW\\CRASH.TXT): OTW shows it at the next start."
+        } else if ON_USB.load(Ordering::SeqCst) {
+            "This report was not saved: OTW runs from a USB disk, which it cannot write to once it has stopped. It is in the log (serial port) only."
         } else {
             "This report could not be saved: it is in the log (serial port) only."
         }),

@@ -68,13 +68,15 @@ Growing extends the image file and drive C:'s partition (the last one), and enla
 
 The App Center (`apps/app-center` — `app-center-gui.exe`, `app-center.exe`, and `otw-update.exe`) is put in `C:\Program Files\App Center`, with a shortcut on the desktop: `make image` fetches `llvm-mingw` into `~/.local/share/otw-toolchain` (no root needed; `OTW_NO_FETCH=1` uses only an already-installed toolchain) and builds the App Center for `{x86_64,aarch64}-pc-windows-gnullvm` (and the native ARM64 `C:\OTW\*.EXE` programs when `ARCH=aarch64`). Without a Windows toolchain the image is built without the App Center (`OTW_APP_CENTER=0` leaves it out on purpose).
 
-`make os` opens a window in a desktop session; without one the screen is at `vnc://127.0.0.1:5901` (`VM_DISPLAY=gtk` or `sdl` to choose). Other settings, all in `scripts/run-os.sh`: `OS_IMAGE`, `VM_CPUS`, `VM_MEMORY`, `VM_DISK` (`nvme` or `sata`), `VM_NIC` (`e1000`, `e1000e` or `igb` for an Intel card instead of virtio), `VM_DISK2` (a second disk, such as an NTFS volume), `VM_HOSTFWD`, `VM_PCAP`, `VM_QMP`, `VM_SERIAL` (the kernel's log goes to the serial port).
+`make os` opens a window in a desktop session; without one the screen is at `vnc://127.0.0.1:5901` (`VM_DISPLAY=gtk` or `sdl` to choose). Other settings, all in `scripts/run-os.sh`: `OS_IMAGE`, `VM_CPUS`, `VM_MEMORY`, `VM_DISK` (`nvme`, `sata`, or `usb`: a USB stick on xHCI as the only disk), `VM_NIC` (`e1000`, `e1000e` or `igb` for an Intel card instead of virtio), `VM_DISK2` (a second disk, such as an NTFS volume), `VM_HOSTFWD`, `VM_PCAP`, `VM_QMP`, `VM_SERIAL` (the kernel's log goes to the serial port).
 
 On a real machine:
 
 ```sh
 sudo dd if=target/os/otw.img of=/dev/sdX bs=4M conv=fsync status=progress
 ```
+
+`/dev/sdX` is the whole stick (see `lsblk`; not a partition such as `sdX1`): everything on it is overwritten. Then start the machine from it: UEFI boot, Secure Boot off, the stick chosen in the firmware's boot menu (often F12, F9 or Esc at power-on). OTW runs from the stick alone and leaves the internal disk as it is: the kernel takes its boot partition and drive C: from the disk the firmware loaded it from, and waits for the stick's USB controller to find it (up to 20 seconds; sticks on a hub and slow ones too). What is saved goes to the stick, so shut down from the Start menu before pulling it out. The stick has to be on an xHCI controller (any USB port of a PC made since about 2012) and speak the usual bulk-only protocol (UAS-only disk cases are not driven yet). A crash report is shown and logged but not saved when OTW runs from a USB disk.
 
 ## For developers
 
