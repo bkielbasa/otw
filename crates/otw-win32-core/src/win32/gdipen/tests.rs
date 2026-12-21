@@ -158,10 +158,12 @@ fn a_wide_pen_covers_each_pixel_once_so_xor_draws_its_overlaps_once() {
 }
 
 #[test]
-fn a_rectangle_with_a_wide_pen_has_round_corners_unless_mitred() {
+fn a_rectangle_with_a_wide_pen_has_mitred_corners_unless_round_joined() {
     let ctx = ApiContext::default();
     let mut m = Sparse::new(4);
-    for (pen_style, corner) in [(None, WHITE), (Some(FLAT | PS_JOIN_MITER), RED)] {
+    // CreatePen's pen, round-joined in other shapes, mitres a Rectangle's
+    // corners (#1196, caps1196); an extended round-joined pen does not.
+    for (pen_style, corner) in [(None, RED), (Some(FLAT | PS_JOIN_MITER), RED), (Some(FLAT), WHITE)] {
         let dc = canvas(&ctx, &mut m);
         let pen = match pen_style {
             None => gdi(&ctx, &mut m, "CreatePen", &[0, 5, RED]),

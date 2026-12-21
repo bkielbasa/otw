@@ -1004,9 +1004,9 @@ static void run_world1081(void)
    ALTERNATE for some), StrokePath and StrokeAndFillPath; in MM_TEXT,
    clockwise, under world transforms and in a mapping; and dashed
    geometric pens the same way. */
-enum { G_ELLIPSE, G_ROUNDRECT, G_ARC, G_CHORD, G_PIE, G_ARCTO, G_BEZIER, G_POLYLINE };
-static const char *gnames[] = {"ellipse", "roundrect", "arc", "chord", "pie", "arcto", "bezier", "polyline"};
-static const int gcount[] = {2, 3, 4, 4, 4, 5, 4, 3};
+enum { G_ELLIPSE, G_ROUNDRECT, G_ARC, G_CHORD, G_PIE, G_ARCTO, G_BEZIER, G_POLYLINE, G_RECTANGLE };
+static const char *gnames[] = {"ellipse", "roundrect", "arc", "chord", "pie", "arcto", "bezier", "polyline", "rectangle"};
+static const int gcount[] = {2, 3, 4, 4, 4, 5, 4, 3, 2};
 
 static void figure1102(HDC d, int kind, const POINT *p)
 {
@@ -1022,6 +1022,7 @@ static void figure1102(HDC d, int kind, const POINT *p)
         break;
     case G_BEZIER: PolyBezier(d, p, 4); break;
     case G_POLYLINE: Polyline(d, p, 3); break;
+    case G_RECTANGLE: Rectangle(d, p[0].x, p[0].y, p[1].x, p[1].y); break;
     }
 }
 
@@ -2012,8 +2013,90 @@ static void run_tiny1195(void)
         }
 }
 
+/* ------------------------------------------------- round caps1196 */
+
+/* "rect1196" (#1196): Rectangle with wide pens, the one shape Windows
+   does not draw as its widened path: CreatePen's solid and
+   PS_INSIDEFRAME pens, ExtCreatePen's geometric ones with each join and
+   cap, geometric PS_INSIDEFRAME pens and wide dashed ones, 2 to 12
+   wide, boxes large, small, given backwards, narrower than the pen and
+   tiny, with and without a brush, clockwise, under world transforms (a
+   turn among them) and in a mapping. */
+static void run_rect1196(void)
+{
+    static const SETUP plain = {"text", 0, {1, 0, 0, 1, 0, 0}, 0, 0, 0, 0, 0};
+    static const SETUP setups[] = {
+        {"clockwise", 0, {1, 0, 0, 1, 0, 0}, 0, 0, 0, 0, 1},
+        {"advanced", 1, {1, 0, 0, 1, 0, 0}, 0, 0, 0, 0, 0},
+        {"world1.5", 1, {1.5f, 0, 0, 1.5f, 0, 0}, 0, 0, 0, 0, 0},
+        {"world1+0.25,0.5", 1, {1, 0, 0, 1, 0.25f, 0.5f}, 0, 0, 0, 0, 0},
+        {"world2,1.25", 1, {2, 0, 0, 1.25f, 0, 0}, 0, 0, 0, 0, 0},
+        {"rot30", 1, {0.866025f, 0.5f, -0.5f, 0.866025f, 16, 0}, 0, 0, 0, 0, 0},
+        {"map1.25,1.5", 0, {1, 0, 0, 1, 0, 0}, 4, 4, 5, 6, 0},
+    };
+    static const struct { const char *name; DWORD style; int create; } pens[] = {
+        {"pen", PS_SOLID, 1},
+        {"inside", PS_INSIDEFRAME, 1},
+        {"cdash", PS_DASH, 1},
+        {"miter", PS_GEOMETRIC | PS_SOLID | PS_ENDCAP_FLAT | PS_JOIN_MITER, 0},
+        {"bevel", PS_GEOMETRIC | PS_SOLID | PS_ENDCAP_FLAT | PS_JOIN_BEVEL, 0},
+        {"roundj", PS_GEOMETRIC | PS_SOLID | PS_ENDCAP_FLAT | PS_JOIN_ROUND, 0},
+        {"square", PS_GEOMETRIC | PS_SOLID | PS_ENDCAP_SQUARE | PS_JOIN_MITER, 0},
+        {"roundr", PS_GEOMETRIC | PS_SOLID | PS_ENDCAP_ROUND | PS_JOIN_ROUND, 0},
+        {"insidem", PS_GEOMETRIC | PS_INSIDEFRAME | PS_ENDCAP_FLAT | PS_JOIN_MITER, 0},
+        {"insideb", PS_GEOMETRIC | PS_INSIDEFRAME | PS_ENDCAP_FLAT | PS_JOIN_BEVEL, 0},
+        {"insidej", PS_GEOMETRIC | PS_INSIDEFRAME | PS_ENDCAP_ROUND | PS_JOIN_ROUND, 0},
+    };
+    static const struct { const char *name; DWORD style; } dpens[] = {
+        {"dash-flat", PS_GEOMETRIC | PS_DASH | PS_ENDCAP_FLAT | PS_JOIN_MITER},
+        {"dot-round", PS_GEOMETRIC | PS_DOT | PS_ENDCAP_ROUND | PS_JOIN_ROUND},
+        {"dashdot-square", PS_GEOMETRIC | PS_DASHDOT | PS_ENDCAP_SQUARE | PS_JOIN_BEVEL},
+    };
+    static const POINT boxes[][2] = {
+        {{10, 12}, {41, 33}},
+        {{6, 7}, {26, 22}},
+        {{20, 10}, {24, 50}},
+        {{41, 33}, {10, 12}},
+        {{20, 20}, {22, 22}},
+        {{10, 12}, {11, 40}},
+    };
+    static const int widths[] = {2, 3, 4, 5, 6, 7, 8, 12};
+    static const int some[] = {0, 3, 5};
+    LOGBRUSH lb = {BS_SOLID, 0, 0};
+    int p, w, k, s;
+    cw = CW; ch = CH;
+    dc = canvas(CW, CH, &bits, 32);
+    for (p = 0; p < (int)(sizeof(pens) / sizeof(pens[0])); p++)
+        for (w = 0; w < 8; w++) {
+            HPEN pen = pens[p].create ? CreatePen(pens[p].style, widths[w], 0) : ExtCreatePen(pens[p].style, widths[w], &lb, 0, NULL);
+            if (!pen)
+                printf("pen1196 %s %d failed %lu\n", pens[p].name, widths[w], GetLastError());
+            else
+                for (k = 0; k < 6; k++)
+                    one_shape(&plain, pens[p].name, pen, widths[w], G_RECTANGLE, boxes[k], k < 3);
+            DeleteObject(pen);
+        }
+    for (s = 0; s < (int)(sizeof(setups) / sizeof(setups[0])); s++)
+        for (p = 0; p < 3; p++)
+            for (w = 1; w < 7; w += 3) {
+                int q = p == 0 ? 0 : p == 1 ? 1 : 5;
+                HPEN pen = pens[q].create ? CreatePen(pens[q].style, widths[w], 0) : ExtCreatePen(pens[q].style, widths[w], &lb, 0, NULL);
+                for (k = 0; k < 2; k++)
+                    one_shape(&setups[s], pens[q].name, pen, widths[w], G_RECTANGLE, boxes[k], k == 0);
+                DeleteObject(pen);
+            }
+    for (p = 0; p < 3; p++)
+        for (w = 0; w < 3; w++) {
+            HPEN pen = ExtCreatePen(dpens[p].style, widths[some[w] + 1], &lb, 0, NULL);
+            one_shape(&plain, dpens[p].name, pen, widths[some[w] + 1], G_RECTANGLE, boxes[0], 1);
+            DeleteObject(pen);
+        }
+}
+
 int main(int argc, char **argv)
 {
+    if (argc >= 2 && !strcmp(argv[1], "rect1196"))
+        run_rect1196();
     if (argc >= 2 && !strcmp(argv[1], "tiny1195"))
         run_tiny1195();
     if (argc >= 2 && !strcmp(argv[1], "arc1195"))

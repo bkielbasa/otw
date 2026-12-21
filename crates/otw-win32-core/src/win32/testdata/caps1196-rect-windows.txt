@@ -1,0 +1,3544 @@
+shape1102 text pen 2 rectangle 10,12 41,33
+  pen 11-13:9-41 13-31:9-11,39-41 31-33:9-41
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path differs
+  brushed pen 11-13:9-41 13-31:9-11,39-41 31-33:9-41
+  brushed brush 13-31:11-39
+  strokefill pen 11-12:10-40 12-13:9-41 13-31:9-11,39-41 31-33:9-41
+  strokefill brush 13-31:11-39
+shape1102 text pen 2 rectangle 6,7 26,22
+  pen 6-8:5-26 8-20:5-7,24-26 20-22:5-26
+  path16 4 400,112,6 96,112,2 96,336,2 400,336,3
+  path differs
+  brushed pen 6-8:5-26 8-20:5-7,24-26 20-22:5-26
+  brushed brush 8-20:7-24
+  strokefill pen 6-7:6-25 7-8:5-26 8-20:5-7,24-26 20-22:5-26
+  strokefill brush 8-20:7-24
+shape1102 text pen 2 rectangle 20,10 24,50
+  pen 9-11:19-24 11-48:19-21,22-24 48-50:19-24
+  path16 4 368,160,6 320,160,2 320,784,2 368,784,3
+  path differs
+  brushed pen 9-11:19-24 11-48:19-21,22-24 48-50:19-24
+  brushed brush 11-48:21-22
+  strokefill pen 9-10:20-23 10-11:19-24 11-48:19-21,22-24 48-50:19-24
+  strokefill brush 11-48:21-22
+shape1102 text pen 2 rectangle 41,33 10,12
+  pen 11-13:9-41 13-31:9-11,39-41 31-33:9-41
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path differs
+shape1102 text pen 2 rectangle 20,20 22,22
+  pen 19-22:19-22
+  path16 4 336,320,6 320,320,2 320,336,2 336,336,3
+  path differs
+shape1102 text pen 2 rectangle 10,12 11,40
+  pen 12-39:9-11
+  path16 4 160,192,6 160,192,2 160,624,2 160,624,3
+  path differs
+shape1102 text pen 3 rectangle 10,12 41,33
+  pen 11-14:9-42 14-31:9-12,39-42 31-34:9-42
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path differs
+  brushed pen 11-14:9-42 14-31:9-12,39-42 31-34:9-42
+  brushed brush 14-31:12-39
+  strokefill pen 11-12:9-41 12-14:9-42 14-31:9-12,39-42 31-33:9-42 33-34:10-41
+  strokefill brush 14-31:12-39
+shape1102 text pen 3 rectangle 6,7 26,22
+  pen 6-9:5-27 9-20:5-8,24-27 20-23:5-27
+  path16 4 400,112,6 96,112,2 96,336,2 400,336,3
+  path differs
+  brushed pen 6-9:5-27 9-20:5-8,24-27 20-23:5-27
+  brushed brush 9-20:8-24
+  strokefill pen 6-7:5-26 7-9:5-27 9-20:5-8,24-27 20-22:5-27 22-23:6-26
+  strokefill brush 9-20:8-24
+shape1102 text pen 3 rectangle 20,10 24,50
+  pen 9-51:19-25
+  path16 4 368,160,6 320,160,2 320,784,2 368,784,3
+  path differs
+  brushed pen 9-51:19-25
+  brushed brush -
+  strokefill pen 9-10:19-24 10-50:19-25 50-51:20-24
+  strokefill brush -
+shape1102 text pen 3 rectangle 41,33 10,12
+  pen 11-14:9-42 14-31:9-12,39-42 31-34:9-42
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path differs
+shape1102 text pen 3 rectangle 20,20 22,22
+  pen 19-23:19-23
+  path16 4 336,320,6 320,320,2 320,336,2 336,336,3
+  path differs
+shape1102 text pen 3 rectangle 10,12 11,40
+  pen 12-39:9-12
+  path16 4 160,192,6 160,192,2 160,624,2 160,624,3
+  path differs
+shape1102 text pen 4 rectangle 10,12 41,33
+  pen 10-14:8-42 14-30:8-12,38-42 30-34:8-42
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path differs
+  brushed pen 10-14:8-42 14-30:8-12,38-42 30-34:8-42
+  brushed brush 14-30:12-38
+  strokefill pen 10-11:10-40 11-12:9-42 12-14:8-42 14-30:8-12,38-42 30-32:8-42 32-34:9-42
+  strokefill brush 14-30:12-38
+shape1102 text pen 4 rectangle 6,7 26,22
+  pen 5-9:4-27 9-19:4-8,23-27 19-23:4-27
+  path16 4 400,112,6 96,112,2 96,336,2 400,336,3
+  path differs
+  brushed pen 5-9:4-27 9-19:4-8,23-27 19-23:4-27
+  brushed brush 9-19:8-23
+  strokefill pen 5-6:6-25 6-7:5-27 7-9:4-27 9-19:4-8,23-27 19-21:4-27 21-23:5-27
+  strokefill brush 9-19:8-23
+shape1102 text pen 4 rectangle 20,10 24,50
+  pen 8-51:18-25
+  path16 4 368,160,6 320,160,2 320,784,2 368,784,3
+  path differs
+  brushed pen 8-51:18-25
+  brushed brush -
+  strokefill pen 8-9:20-23 9-10:19-25 10-49:18-25 49-51:19-25
+  strokefill brush -
+shape1102 text pen 4 rectangle 41,33 10,12
+  pen 10-14:8-42 14-30:8-12,38-42 30-34:8-42
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path differs
+shape1102 text pen 4 rectangle 20,20 22,22
+  pen 18-23:18-23
+  path16 4 336,320,6 320,320,2 320,336,2 336,336,3
+  path differs
+shape1102 text pen 4 rectangle 10,12 11,40
+  pen 12-39:8-12
+  path16 4 160,192,6 160,192,2 160,624,2 160,624,3
+  path differs
+shape1102 text pen 5 rectangle 10,12 41,33
+  pen 10-15:8-43 15-30:8-13,38-43 30-35:8-43
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path differs
+  brushed pen 10-15:8-43 15-30:8-13,38-43 30-35:8-43
+  brushed brush 15-30:13-38
+  strokefill pen 10-11:9-42 11-15:8-43 15-30:8-13,38-43 30-34:8-43 34-35:9-42
+  strokefill brush 15-30:13-38
+shape1102 text pen 5 rectangle 6,7 26,22
+  pen 5-10:4-28 10-19:4-9,23-28 19-24:4-28
+  path16 4 400,112,6 96,112,2 96,336,2 400,336,3
+  path differs
+  brushed pen 5-10:4-28 10-19:4-9,23-28 19-24:4-28
+  brushed brush 10-19:9-23
+  strokefill pen 5-6:5-27 6-10:4-28 10-19:4-9,23-28 19-23:4-28 23-24:5-27
+  strokefill brush 10-19:9-23
+shape1102 text pen 5 rectangle 20,10 24,50
+  pen 8-52:18-26
+  path16 4 368,160,6 320,160,2 320,784,2 368,784,3
+  path differs
+  brushed pen 8-52:18-26
+  brushed brush -
+  strokefill pen 8-9:19-25 9-51:18-26 51-52:19-25
+  strokefill brush -
+shape1102 text pen 5 rectangle 41,33 10,12
+  pen 10-15:8-43 15-30:8-13,38-43 30-35:8-43
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path differs
+shape1102 text pen 5 rectangle 20,20 22,22
+  pen 18-24:18-24
+  path16 4 336,320,6 320,320,2 320,336,2 336,336,3
+  path differs
+shape1102 text pen 5 rectangle 10,12 11,40
+  pen 12-39:8-13
+  path16 4 160,192,6 160,192,2 160,624,2 160,624,3
+  path differs
+shape1102 text pen 6 rectangle 10,12 41,33
+  pen 9-15:7-43 15-29:7-13,37-43 29-35:7-43
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path differs
+  brushed pen 9-15:7-43 15-29:7-13,37-43 29-35:7-43
+  brushed brush 15-29:13-37
+  strokefill pen 9-10:10-40 10-11:9-42 11-12:8-43 12-15:7-43 15-29:7-13,37-43 29-32:7-43 32-34:8-43 34-35:9-42
+  strokefill brush 15-29:13-37
+shape1102 text pen 6 rectangle 6,7 26,22
+  pen 4-10:3-28 10-18:3-9,22-28 18-24:3-28
+  path16 4 400,112,6 96,112,2 96,336,2 400,336,3
+  path differs
+  brushed pen 4-10:3-28 10-18:3-9,22-28 18-24:3-28
+  brushed brush 10-18:9-22
+  strokefill pen 4-5:6-25 5-6:5-27 6-7:4-28 7-10:3-28 10-18:3-9,22-28 18-21:3-28 21-23:4-28 23-24:5-27
+  strokefill brush 10-18:9-22
+shape1102 text pen 6 rectangle 20,10 24,50
+  pen 7-52:17-26
+  path16 4 368,160,6 320,160,2 320,784,2 368,784,3
+  path differs
+  brushed pen 7-52:17-26
+  brushed brush -
+  strokefill pen 7-8:20-23 8-9:19-25 9-10:18-26 10-49:17-26 49-51:18-26 51-52:19-25
+  strokefill brush -
+shape1102 text pen 6 rectangle 41,33 10,12
+  pen 9-15:7-43 15-29:7-13,37-43 29-35:7-43
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path differs
+shape1102 text pen 6 rectangle 20,20 22,22
+  pen 17-24:17-24
+  path16 4 336,320,6 320,320,2 320,336,2 336,336,3
+  path differs
+shape1102 text pen 6 rectangle 10,12 11,40
+  pen 12-39:7-13
+  path16 4 160,192,6 160,192,2 160,624,2 160,624,3
+  path differs
+shape1102 text pen 7 rectangle 10,12 41,33
+  pen 9-16:7-44 16-29:7-14,37-44 29-36:7-44
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path differs
+  brushed pen 9-16:7-44 16-29:7-14,37-44 29-36:7-44
+  brushed brush 16-29:14-37
+  strokefill pen 9-10:9-42 10-11:8-43 11-16:7-44 16-29:7-14,37-44 29-34:7-44 34-35:8-43 35-36:9-42
+  strokefill brush 16-29:14-37
+shape1102 text pen 7 rectangle 6,7 26,22
+  pen 4-11:3-29 11-18:3-10,22-29 18-25:3-29
+  path16 4 400,112,6 96,112,2 96,336,2 400,336,3
+  path differs
+  brushed pen 4-11:3-29 11-18:3-10,22-29 18-25:3-29
+  brushed brush 11-18:10-22
+  strokefill pen 4-5:5-27 5-6:4-28 6-11:3-29 11-18:3-10,22-29 18-23:3-29 23-24:4-28 24-25:5-27
+  strokefill brush 11-18:10-22
+shape1102 text pen 7 rectangle 20,10 24,50
+  pen 7-53:17-27
+  path16 4 368,160,6 320,160,2 320,784,2 368,784,3
+  path differs
+  brushed pen 7-53:17-27
+  brushed brush -
+  strokefill pen 7-8:19-25 8-9:18-26 9-51:17-27 51-52:18-26 52-53:19-25
+  strokefill brush -
+shape1102 text pen 7 rectangle 41,33 10,12
+  pen 9-16:7-44 16-29:7-14,37-44 29-36:7-44
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path differs
+shape1102 text pen 7 rectangle 20,20 22,22
+  pen 17-25:17-25
+  path16 4 336,320,6 320,320,2 320,336,2 336,336,3
+  path differs
+shape1102 text pen 7 rectangle 10,12 11,40
+  pen 12-39:7-14
+  path16 4 160,192,6 160,192,2 160,624,2 160,624,3
+  path differs
+shape1102 text pen 8 rectangle 10,12 41,33
+  pen 8-16:6-44 16-28:6-14,36-44 28-36:6-44
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path differs
+  brushed pen 8-16:6-44 16-28:6-14,36-44 28-36:6-44
+  brushed brush 16-28:14-36
+  strokefill pen 8-9:10-40 9-10:8-43 10-12:7-44 12-16:6-44 16-28:6-14,36-44 28-33:6-44 33-35:7-44 35-36:8-43
+  strokefill brush 16-28:14-36
+shape1102 text pen 8 rectangle 6,7 26,22
+  pen 3-11:2-29 11-17:2-10,21-29 17-25:2-29
+  path16 4 400,112,6 96,112,2 96,336,2 400,336,3
+  path differs
+  brushed pen 3-11:2-29 11-17:2-10,21-29 17-25:2-29
+  brushed brush 11-17:10-21
+  strokefill pen 3-4:6-25 4-5:4-28 5-7:3-29 7-11:2-29 11-17:2-10,21-29 17-22:2-29 22-24:3-29 24-25:4-28
+  strokefill brush 11-17:10-21
+shape1102 text pen 8 rectangle 20,10 24,50
+  pen 6-53:16-27
+  path16 4 368,160,6 320,160,2 320,784,2 368,784,3
+  path differs
+  brushed pen 6-53:16-27
+  brushed brush -
+  strokefill pen 6-7:20-23 7-8:18-26 8-10:17-27 10-50:16-27 50-52:17-27 52-53:18-26
+  strokefill brush -
+shape1102 text pen 8 rectangle 41,33 10,12
+  pen 8-16:6-44 16-28:6-14,36-44 28-36:6-44
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path differs
+shape1102 text pen 8 rectangle 20,20 22,22
+  pen 16-25:16-25
+  path16 4 336,320,6 320,320,2 320,336,2 336,336,3
+  path differs
+shape1102 text pen 8 rectangle 10,12 11,40
+  pen 12-39:6-14
+  path16 4 160,192,6 160,192,2 160,624,2 160,624,3
+  path differs
+shape1102 text pen 12 rectangle 10,12 41,33
+  pen 6-18:4-46 18-26:4-16,34-46 26-38:4-46
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path differs
+  brushed pen 6-18:4-46 18-26:4-16,34-46 26-38:4-46
+  brushed brush 18-26:16-34
+  strokefill pen 6-7:10-40 7-8:8-43 8-10:6-45 10-12:5-46 12-18:4-46 18-26:4-16,34-46 26-33:4-46 33-35:5-46 35-37:6-45 37-38:8-43
+  strokefill brush 18-26:16-34
+shape1102 text pen 12 rectangle 6,7 26,22
+  pen 1-13:0-31 13-15:0-12,19-31 15-27:0-31
+  path16 4 400,112,6 96,112,2 96,336,2 400,336,3
+  path differs
+  brushed pen 1-13:0-31 13-15:0-12,19-31 15-27:0-31
+  brushed brush 13-15:12-19
+  strokefill pen 1-2:6-25 2-3:4-28 3-5:2-30 5-7:1-31 7-13:0-31 13-15:0-12,19-31 15-22:0-31 22-24:1-31 24-26:2-30 26-27:4-28
+  strokefill brush 13-15:12-19
+shape1102 text pen 12 rectangle 20,10 24,50
+  pen 4-55:14-29
+  path16 4 368,160,6 320,160,2 320,784,2 368,784,3
+  path differs
+  brushed pen 4-55:14-29
+  brushed brush -
+  strokefill pen 4-5:20-23 5-6:18-26 6-8:16-28 8-10:15-29 10-50:14-29 50-52:15-29 52-54:16-28 54-55:18-26
+  strokefill brush -
+shape1102 text pen 12 rectangle 41,33 10,12
+  pen 6-18:4-46 18-26:4-16,34-46 26-38:4-46
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path differs
+shape1102 text pen 12 rectangle 20,20 22,22
+  pen 14-27:14-27
+  path16 4 336,320,6 320,320,2 320,336,2 336,336,3
+  path differs
+shape1102 text pen 12 rectangle 10,12 11,40
+  pen 12-39:4-16
+  path16 4 160,192,6 160,192,2 160,624,2 160,624,3
+  path differs
+shape1102 text inside 2 rectangle 10,12 41,33
+  pen 12-14:10-41 14-31:10-12,39-41 31-33:10-41
+  path16 4 640,208,6 176,208,2 176,512,2 640,512,3
+  path differs
+  brushed pen 12-14:10-41 14-31:10-12,39-41 31-33:10-41
+  brushed brush 14-31:12-39
+  strokefill pen 12-13:11-40 13-14:10-41 14-31:10-12,39-41 31-33:10-41
+  strokefill brush 14-31:12-39
+shape1102 text inside 2 rectangle 6,7 26,22
+  pen 7-9:6-26 9-20:6-8,24-26 20-22:6-26
+  path16 4 400,128,6 112,128,2 112,336,2 400,336,3
+  path differs
+  brushed pen 7-9:6-26 9-20:6-8,24-26 20-22:6-26
+  brushed brush 9-20:8-24
+  strokefill pen 7-8:7-25 8-9:6-26 9-20:6-8,24-26 20-22:6-26
+  strokefill brush 9-20:8-24
+shape1102 text inside 2 rectangle 20,10 24,50
+  pen 10-50:20-24
+  path16 4 368,176,6 336,176,2 336,784,2 368,784,3
+  path differs
+  brushed pen 10-50:20-24
+  brushed brush -
+  strokefill pen 10-11:21-23 11-50:20-24
+  strokefill brush -
+shape1102 text inside 2 rectangle 41,33 10,12
+  pen 12-14:10-41 14-31:10-12,39-41 31-33:10-41
+  path16 4 640,208,6 176,208,2 176,512,2 640,512,3
+  path differs
+shape1102 text inside 2 rectangle 20,20 22,22
+  pen 21-22:21-22
+  path16 4 336,336,6 336,336,2 336,336,2 336,336,3
+  path same
+shape1102 text inside 2 rectangle 10,12 11,40
+  pen 12-40:10-11
+  path16 4 176,192,6 160,192,2 160,640,2 176,640,3
+  path differs
+shape1102 text inside 3 rectangle 10,12 41,33
+  pen 12-15:10-41 15-30:10-13,38-41 30-33:10-41
+  path16 4 632,216,6 184,216,2 184,504,2 632,504,3
+  path differs
+  brushed pen 12-15:10-41 15-30:10-13,38-41 30-33:10-41
+  brushed brush 15-30:13-38
+  strokefill pen 12-13:11-40 13-15:10-41 15-30:10-13,38-41 30-33:10-41
+  strokefill brush 15-30:13-38
+shape1102 text inside 3 rectangle 6,7 26,22
+  pen 7-10:6-26 10-19:6-9,23-26 19-22:6-26
+  path16 4 392,136,6 120,136,2 120,328,2 392,328,3
+  path differs
+  brushed pen 7-10:6-26 10-19:6-9,23-26 19-22:6-26
+  brushed brush 10-19:9-23
+  strokefill pen 7-8:7-25 8-10:6-26 10-19:6-9,23-26 19-22:6-26
+  strokefill brush 10-19:9-23
+shape1102 text inside 3 rectangle 20,10 24,50
+  pen 10-50:20-24
+  path16 4 360,184,6 344,184,2 344,776,2 360,776,3
+  path differs
+  brushed pen 10-50:20-24
+  brushed brush -
+  strokefill pen 10-11:21-23 11-50:20-24
+  strokefill brush -
+shape1102 text inside 3 rectangle 41,33 10,12
+  pen 12-15:10-41 15-30:10-13,38-41 30-33:10-41
+  path16 4 632,216,6 184,216,2 184,504,2 632,504,3
+  path differs
+shape1102 text inside 3 rectangle 20,20 22,22
+  pen 20-22:20-22
+  path16 4 352,320,6 320,320,2 320,352,2 352,352,3
+  path differs
+shape1102 text inside 3 rectangle 10,12 11,40
+  pen 12-40:10-11
+  path16 4 176,192,6 160,192,2 160,640,2 176,640,3
+  path differs
+shape1102 text inside 4 rectangle 10,12 41,33
+  pen 12-16:10-41 16-29:10-14,37-41 29-33:10-41
+  path16 4 624,224,6 192,224,2 192,496,2 624,496,3
+  path differs
+  brushed pen 12-16:10-41 16-29:10-14,37-41 29-33:10-41
+  brushed brush 16-29:14-37
+  strokefill pen 12-13:12-39 13-14:11-41 14-16:10-41 16-29:10-14,37-41 29-31:10-41 31-33:11-41
+  strokefill brush 16-29:14-37
+shape1102 text inside 4 rectangle 6,7 26,22
+  pen 7-11:6-26 11-18:6-10,22-26 18-22:6-26
+  path16 4 384,144,6 128,144,2 128,320,2 384,320,3
+  path differs
+  brushed pen 7-11:6-26 11-18:6-10,22-26 18-22:6-26
+  brushed brush 11-18:10-22
+  strokefill pen 7-8:8-24 8-9:7-26 9-11:6-26 11-18:6-10,22-26 18-20:6-26 20-22:7-26
+  strokefill brush 11-18:10-22
+shape1102 text inside 4 rectangle 20,10 24,50
+  pen 12-48:20-24
+  path16 4 352,192,6 352,192,2 352,768,2 352,768,3
+  path differs
+  brushed pen 12-48:20-24
+  brushed brush -
+  strokefill pen 11-12:21-24 12-49:20-24 49-50:21-24
+  strokefill brush -
+shape1102 text inside 4 rectangle 41,33 10,12
+  pen 12-16:10-41 16-29:10-14,37-41 29-33:10-41
+  path16 4 624,224,6 192,224,2 192,496,2 624,496,3
+  path differs
+shape1102 text inside 4 rectangle 20,20 22,22
+  pen 20-22:20-22
+  path16 4 352,320,6 320,320,2 320,352,2 352,352,3
+  path differs
+shape1102 text inside 4 rectangle 10,12 11,40
+  pen 12-40:10-11
+  path16 4 176,192,6 160,192,2 160,640,2 176,640,3
+  path differs
+shape1102 text inside 5 rectangle 10,12 41,33
+  pen 12-17:10-41 17-28:10-15,36-41 28-33:10-41
+  path16 4 616,232,6 200,232,2 200,488,2 616,488,3
+  path differs
+  brushed pen 12-17:10-41 17-28:10-15,36-41 28-33:10-41
+  brushed brush 17-28:15-36
+  strokefill pen 12-13:12-39 13-14:11-41 14-17:10-41 17-28:10-15,36-41 28-32:10-41 32-33:11-41
+  strokefill brush 17-28:15-36
+shape1102 text inside 5 rectangle 6,7 26,22
+  pen 7-12:6-26 12-17:6-11,21-26 17-22:6-26
+  path16 4 376,152,6 136,152,2 136,312,2 376,312,3
+  path differs
+  brushed pen 7-12:6-26 12-17:6-11,21-26 17-22:6-26
+  brushed brush 12-17:11-21
+  strokefill pen 7-8:8-24 8-9:7-26 9-12:6-26 12-17:6-11,21-26 17-21:6-26 21-22:7-26
+  strokefill brush 12-17:11-21
+shape1102 text inside 5 rectangle 20,10 24,50
+  pen 10-50:20-24
+  path16 4 384,160,6 320,160,2 320,800,2 384,800,3
+  path differs
+  brushed pen 10-50:20-24
+  brushed brush -
+  strokefill pen 8-9:19-26 9-52:18-27 52-53:19-26
+  strokefill brush -
+shape1102 text inside 5 rectangle 41,33 10,12
+  pen 12-17:10-41 17-28:10-15,36-41 28-33:10-41
+  path16 4 616,232,6 200,232,2 200,488,2 616,488,3
+  path differs
+shape1102 text inside 5 rectangle 20,20 22,22
+  pen 20-22:20-22
+  path16 4 352,320,6 320,320,2 320,352,2 352,352,3
+  path differs
+shape1102 text inside 5 rectangle 10,12 11,40
+  pen 12-40:10-11
+  path16 4 176,192,6 160,192,2 160,640,2 176,640,3
+  path differs
+shape1102 text inside 6 rectangle 10,12 41,33
+  pen 12-18:10-41 18-27:10-16,35-41 27-33:10-41
+  path16 4 608,240,6 208,240,2 208,480,2 608,480,3
+  path differs
+  brushed pen 12-18:10-41 18-27:10-16,35-41 27-33:10-41
+  brushed brush 18-27:16-35
+  strokefill pen 12-13:13-38 13-14:12-40 14-15:11-41 15-18:10-41 18-27:10-16,35-41 27-30:10-41 30-32:11-41 32-33:12-40
+  strokefill brush 18-27:16-35
+shape1102 text inside 6 rectangle 6,7 26,22
+  pen 7-13:6-26 13-16:6-12,20-26 16-22:6-26
+  path16 4 368,160,6 144,160,2 144,304,2 368,304,3
+  path differs
+  brushed pen 7-13:6-26 13-16:6-12,20-26 16-22:6-26
+  brushed brush 13-16:12-20
+  strokefill pen 7-8:9-23 8-9:8-25 9-10:7-26 10-13:6-26 13-16:6-12,20-26 16-19:6-26 19-21:7-26 21-22:8-25
+  strokefill brush 13-16:12-20
+shape1102 text inside 6 rectangle 20,10 24,50
+  pen 10-50:20-24
+  path16 4 384,160,6 320,160,2 320,800,2 384,800,3
+  path differs
+  brushed pen 10-50:20-24
+  brushed brush -
+  strokefill pen 7-8:20-24 8-9:19-26 9-10:18-27 10-50:17-27 50-52:18-27 52-53:19-26
+  strokefill brush -
+shape1102 text inside 6 rectangle 41,33 10,12
+  pen 12-18:10-41 18-27:10-16,35-41 27-33:10-41
+  path16 4 608,240,6 208,240,2 208,480,2 608,480,3
+  path differs
+shape1102 text inside 6 rectangle 20,20 22,22
+  pen 20-22:20-22
+  path16 4 352,320,6 320,320,2 320,352,2 352,352,3
+  path differs
+shape1102 text inside 6 rectangle 10,12 11,40
+  pen 12-40:10-11
+  path16 4 176,192,6 160,192,2 160,640,2 176,640,3
+  path differs
+shape1102 text inside 7 rectangle 10,12 41,33
+  pen 12-19:10-41 19-26:10-17,34-41 26-33:10-41
+  path16 4 600,248,6 216,248,2 216,472,2 600,472,3
+  path differs
+  brushed pen 12-19:10-41 19-26:10-17,34-41 26-33:10-41
+  brushed brush 19-26:17-34
+  strokefill pen 12-13:14-38 13-14:12-40 14-16:11-41 16-19:10-41 19-26:10-17,34-41 26-30:10-41 30-32:11-41 32-33:12-40
+  strokefill brush 19-26:17-34
+shape1102 text inside 7 rectangle 6,7 26,22
+  pen 7-14:6-26 14-15:6-13,19-26 15-22:6-26
+  path16 4 360,168,6 152,168,2 152,296,2 360,296,3
+  path differs
+  brushed pen 7-14:6-26 14-15:6-13,19-26 15-22:6-26
+  brushed brush 14-15:13-19
+  strokefill pen 7-8:10-23 8-9:8-25 9-11:7-26 11-14:6-26 14-15:6-13,19-26 15-19:6-26 19-21:7-26 21-22:8-25
+  strokefill brush 14-15:13-19
+shape1102 text inside 7 rectangle 20,10 24,50
+  pen 10-50:20-24
+  path16 4 384,160,6 320,160,2 320,800,2 384,800,3
+  path differs
+  brushed pen 10-50:20-24
+  brushed brush -
+  strokefill pen 7-8:19-26 8-9:18-27 9-52:17-28 52-53:18-27 53-54:19-26
+  strokefill brush -
+shape1102 text inside 7 rectangle 41,33 10,12
+  pen 12-19:10-41 19-26:10-17,34-41 26-33:10-41
+  path16 4 600,248,6 216,248,2 216,472,2 600,472,3
+  path differs
+shape1102 text inside 7 rectangle 20,20 22,22
+  pen 20-22:20-22
+  path16 4 352,320,6 320,320,2 320,352,2 352,352,3
+  path differs
+shape1102 text inside 7 rectangle 10,12 11,40
+  pen 12-40:10-11
+  path16 4 176,192,6 160,192,2 160,640,2 176,640,3
+  path differs
+shape1102 text inside 8 rectangle 10,12 41,33
+  pen 12-20:10-41 20-25:10-18,33-41 25-33:10-41
+  path16 4 592,256,6 224,256,2 224,464,2 592,464,3
+  path differs
+  brushed pen 12-20:10-41 20-25:10-18,33-41 25-33:10-41
+  brushed brush 20-25:18-33
+  strokefill pen 12-13:14-37 13-14:12-40 14-16:11-41 16-20:10-41 20-25:10-18,33-41 25-30:10-41 30-32:11-41 32-33:12-40
+  strokefill brush 20-25:18-33
+shape1102 text inside 8 rectangle 6,7 26,22
+  pen 7-22:6-26
+  path16 4 352,176,6 160,176,2 160,288,2 352,288,3
+  path differs
+  brushed pen 7-22:6-26
+  brushed brush -
+  strokefill pen 7-8:10-22 8-9:8-25 9-11:7-26 11-19:6-26 19-21:7-26 21-22:8-25
+  strokefill brush -
+shape1102 text inside 8 rectangle 20,10 24,50
+  pen 10-50:20-24
+  path16 4 384,160,6 320,160,2 320,800,2 384,800,3
+  path differs
+  brushed pen 10-50:20-24
+  brushed brush -
+  strokefill pen 6-7:20-24 7-8:18-27 8-10:17-28 10-51:16-28 51-53:17-28 53-54:18-27
+  strokefill brush -
+shape1102 text inside 8 rectangle 41,33 10,12
+  pen 12-20:10-41 20-25:10-18,33-41 25-33:10-41
+  path16 4 592,256,6 224,256,2 224,464,2 592,464,3
+  path differs
+shape1102 text inside 8 rectangle 20,20 22,22
+  pen 20-22:20-22
+  path16 4 352,320,6 320,320,2 320,352,2 352,352,3
+  path differs
+shape1102 text inside 8 rectangle 10,12 11,40
+  pen 12-40:10-11
+  path16 4 176,192,6 160,192,2 160,640,2 176,640,3
+  path differs
+shape1102 text inside 12 rectangle 10,12 41,33
+  pen 12-33:10-41
+  path16 4 560,288,6 256,288,2 256,432,2 560,432,3
+  path differs
+  brushed pen 12-33:10-41
+  brushed brush -
+  strokefill pen 12-13:16-35 13-14:14-38 14-16:12-40 16-18:11-41 18-28:10-41 28-30:11-41 30-32:12-40 32-33:14-38
+  strokefill brush -
+shape1102 text inside 12 rectangle 6,7 26,22
+  pen 7-22:6-26
+  path16 4 320,208,6 192,208,2 192,256,2 320,256,3
+  path differs
+  brushed pen 7-22:6-26
+  brushed brush -
+  strokefill pen 7-8:12-20 8-9:10-23 9-11:8-25 11-13:7-26 13-17:6-26 17-19:7-26 19-21:8-25 21-22:10-23
+  strokefill brush -
+shape1102 text inside 12 rectangle 20,10 24,50
+  pen 10-50:20-24
+  path16 4 384,160,6 320,160,2 320,800,2 384,800,3
+  path differs
+  brushed pen 10-50:20-24
+  brushed brush -
+  strokefill pen 4-5:20-24 5-6:18-27 6-8:16-29 8-10:15-30 10-51:14-30 51-53:15-30 53-55:16-29 55-56:18-27
+  strokefill brush -
+shape1102 text inside 12 rectangle 41,33 10,12
+  pen 12-33:10-41
+  path16 4 560,288,6 256,288,2 256,432,2 560,432,3
+  path differs
+shape1102 text inside 12 rectangle 20,20 22,22
+  pen 20-22:20-22
+  path16 4 352,320,6 320,320,2 320,352,2 352,352,3
+  path differs
+shape1102 text inside 12 rectangle 10,12 11,40
+  pen 12-40:10-11
+  path16 4 176,192,6 160,192,2 160,640,2 176,640,3
+  path differs
+shape1102 text cdash 2 rectangle 10,12 41,33
+  pen 11-13:9-41 13-31:9-11,39-41 31-33:9-41
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path differs
+  brushed pen 11-13:9-41 13-31:9-11,39-41 31-33:9-41
+  brushed brush 13-31:11-39
+  strokefill pen 11-12:10-40 12-13:9-41 13-31:9-11,39-41 31-33:9-41
+  strokefill brush 13-31:11-39
+shape1102 text cdash 2 rectangle 6,7 26,22
+  pen 6-8:5-26 8-20:5-7,24-26 20-22:5-26
+  path16 4 400,112,6 96,112,2 96,336,2 400,336,3
+  path differs
+  brushed pen 6-8:5-26 8-20:5-7,24-26 20-22:5-26
+  brushed brush 8-20:7-24
+  strokefill pen 6-7:6-25 7-8:5-26 8-20:5-7,24-26 20-22:5-26
+  strokefill brush 8-20:7-24
+shape1102 text cdash 2 rectangle 20,10 24,50
+  pen 9-11:19-24 11-48:19-21,22-24 48-50:19-24
+  path16 4 368,160,6 320,160,2 320,784,2 368,784,3
+  path differs
+  brushed pen 9-11:19-24 11-48:19-21,22-24 48-50:19-24
+  brushed brush 11-48:21-22
+  strokefill pen 9-10:20-23 10-11:19-24 11-48:19-21,22-24 48-50:19-24
+  strokefill brush 11-48:21-22
+shape1102 text cdash 2 rectangle 41,33 10,12
+  pen 11-13:9-41 13-31:9-11,39-41 31-33:9-41
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path differs
+shape1102 text cdash 2 rectangle 20,20 22,22
+  pen 19-22:19-22
+  path16 4 336,320,6 320,320,2 320,336,2 336,336,3
+  path differs
+shape1102 text cdash 2 rectangle 10,12 11,40
+  pen 12-39:9-11
+  path16 4 160,192,6 160,192,2 160,624,2 160,624,3
+  path differs
+shape1102 text cdash 3 rectangle 10,12 41,33
+  pen 11-14:9-42 14-31:9-12,39-42 31-34:9-42
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path differs
+  brushed pen 11-14:9-42 14-31:9-12,39-42 31-34:9-42
+  brushed brush 14-31:12-39
+  strokefill pen 11-12:9-41 12-14:9-42 14-31:9-12,39-42 31-33:9-42 33-34:10-41
+  strokefill brush 14-31:12-39
+shape1102 text cdash 3 rectangle 6,7 26,22
+  pen 6-9:5-27 9-20:5-8,24-27 20-23:5-27
+  path16 4 400,112,6 96,112,2 96,336,2 400,336,3
+  path differs
+  brushed pen 6-9:5-27 9-20:5-8,24-27 20-23:5-27
+  brushed brush 9-20:8-24
+  strokefill pen 6-7:5-26 7-9:5-27 9-20:5-8,24-27 20-22:5-27 22-23:6-26
+  strokefill brush 9-20:8-24
+shape1102 text cdash 3 rectangle 20,10 24,50
+  pen 9-51:19-25
+  path16 4 368,160,6 320,160,2 320,784,2 368,784,3
+  path differs
+  brushed pen 9-51:19-25
+  brushed brush -
+  strokefill pen 9-10:19-24 10-50:19-25 50-51:20-24
+  strokefill brush -
+shape1102 text cdash 3 rectangle 41,33 10,12
+  pen 11-14:9-42 14-31:9-12,39-42 31-34:9-42
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path differs
+shape1102 text cdash 3 rectangle 20,20 22,22
+  pen 19-23:19-23
+  path16 4 336,320,6 320,320,2 320,336,2 336,336,3
+  path differs
+shape1102 text cdash 3 rectangle 10,12 11,40
+  pen 12-39:9-12
+  path16 4 160,192,6 160,192,2 160,624,2 160,624,3
+  path differs
+shape1102 text cdash 4 rectangle 10,12 41,33
+  pen 10-14:8-42 14-30:8-12,38-42 30-34:8-42
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path differs
+  brushed pen 10-14:8-42 14-30:8-12,38-42 30-34:8-42
+  brushed brush 14-30:12-38
+  strokefill pen 10-11:10-40 11-12:9-42 12-14:8-42 14-30:8-12,38-42 30-32:8-42 32-34:9-42
+  strokefill brush 14-30:12-38
+shape1102 text cdash 4 rectangle 6,7 26,22
+  pen 5-9:4-27 9-19:4-8,23-27 19-23:4-27
+  path16 4 400,112,6 96,112,2 96,336,2 400,336,3
+  path differs
+  brushed pen 5-9:4-27 9-19:4-8,23-27 19-23:4-27
+  brushed brush 9-19:8-23
+  strokefill pen 5-6:6-25 6-7:5-27 7-9:4-27 9-19:4-8,23-27 19-21:4-27 21-23:5-27
+  strokefill brush 9-19:8-23
+shape1102 text cdash 4 rectangle 20,10 24,50
+  pen 8-51:18-25
+  path16 4 368,160,6 320,160,2 320,784,2 368,784,3
+  path differs
+  brushed pen 8-51:18-25
+  brushed brush -
+  strokefill pen 8-9:20-23 9-10:19-25 10-49:18-25 49-51:19-25
+  strokefill brush -
+shape1102 text cdash 4 rectangle 41,33 10,12
+  pen 10-14:8-42 14-30:8-12,38-42 30-34:8-42
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path differs
+shape1102 text cdash 4 rectangle 20,20 22,22
+  pen 18-23:18-23
+  path16 4 336,320,6 320,320,2 320,336,2 336,336,3
+  path differs
+shape1102 text cdash 4 rectangle 10,12 11,40
+  pen 12-39:8-12
+  path16 4 160,192,6 160,192,2 160,624,2 160,624,3
+  path differs
+shape1102 text cdash 5 rectangle 10,12 41,33
+  pen 10-15:8-43 15-30:8-13,38-43 30-35:8-43
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path differs
+  brushed pen 10-15:8-43 15-30:8-13,38-43 30-35:8-43
+  brushed brush 15-30:13-38
+  strokefill pen 10-11:9-42 11-15:8-43 15-30:8-13,38-43 30-34:8-43 34-35:9-42
+  strokefill brush 15-30:13-38
+shape1102 text cdash 5 rectangle 6,7 26,22
+  pen 5-10:4-28 10-19:4-9,23-28 19-24:4-28
+  path16 4 400,112,6 96,112,2 96,336,2 400,336,3
+  path differs
+  brushed pen 5-10:4-28 10-19:4-9,23-28 19-24:4-28
+  brushed brush 10-19:9-23
+  strokefill pen 5-6:5-27 6-10:4-28 10-19:4-9,23-28 19-23:4-28 23-24:5-27
+  strokefill brush 10-19:9-23
+shape1102 text cdash 5 rectangle 20,10 24,50
+  pen 8-52:18-26
+  path16 4 368,160,6 320,160,2 320,784,2 368,784,3
+  path differs
+  brushed pen 8-52:18-26
+  brushed brush -
+  strokefill pen 8-9:19-25 9-51:18-26 51-52:19-25
+  strokefill brush -
+shape1102 text cdash 5 rectangle 41,33 10,12
+  pen 10-15:8-43 15-30:8-13,38-43 30-35:8-43
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path differs
+shape1102 text cdash 5 rectangle 20,20 22,22
+  pen 18-24:18-24
+  path16 4 336,320,6 320,320,2 320,336,2 336,336,3
+  path differs
+shape1102 text cdash 5 rectangle 10,12 11,40
+  pen 12-39:8-13
+  path16 4 160,192,6 160,192,2 160,624,2 160,624,3
+  path differs
+shape1102 text cdash 6 rectangle 10,12 41,33
+  pen 9-15:7-43 15-29:7-13,37-43 29-35:7-43
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path differs
+  brushed pen 9-15:7-43 15-29:7-13,37-43 29-35:7-43
+  brushed brush 15-29:13-37
+  strokefill pen 9-10:10-40 10-11:9-42 11-12:8-43 12-15:7-43 15-29:7-13,37-43 29-32:7-43 32-34:8-43 34-35:9-42
+  strokefill brush 15-29:13-37
+shape1102 text cdash 6 rectangle 6,7 26,22
+  pen 4-10:3-28 10-18:3-9,22-28 18-24:3-28
+  path16 4 400,112,6 96,112,2 96,336,2 400,336,3
+  path differs
+  brushed pen 4-10:3-28 10-18:3-9,22-28 18-24:3-28
+  brushed brush 10-18:9-22
+  strokefill pen 4-5:6-25 5-6:5-27 6-7:4-28 7-10:3-28 10-18:3-9,22-28 18-21:3-28 21-23:4-28 23-24:5-27
+  strokefill brush 10-18:9-22
+shape1102 text cdash 6 rectangle 20,10 24,50
+  pen 7-52:17-26
+  path16 4 368,160,6 320,160,2 320,784,2 368,784,3
+  path differs
+  brushed pen 7-52:17-26
+  brushed brush -
+  strokefill pen 7-8:20-23 8-9:19-25 9-10:18-26 10-49:17-26 49-51:18-26 51-52:19-25
+  strokefill brush -
+shape1102 text cdash 6 rectangle 41,33 10,12
+  pen 9-15:7-43 15-29:7-13,37-43 29-35:7-43
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path differs
+shape1102 text cdash 6 rectangle 20,20 22,22
+  pen 17-24:17-24
+  path16 4 336,320,6 320,320,2 320,336,2 336,336,3
+  path differs
+shape1102 text cdash 6 rectangle 10,12 11,40
+  pen 12-39:7-13
+  path16 4 160,192,6 160,192,2 160,624,2 160,624,3
+  path differs
+shape1102 text cdash 7 rectangle 10,12 41,33
+  pen 9-16:7-44 16-29:7-14,37-44 29-36:7-44
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path differs
+  brushed pen 9-16:7-44 16-29:7-14,37-44 29-36:7-44
+  brushed brush 16-29:14-37
+  strokefill pen 9-10:9-42 10-11:8-43 11-16:7-44 16-29:7-14,37-44 29-34:7-44 34-35:8-43 35-36:9-42
+  strokefill brush 16-29:14-37
+shape1102 text cdash 7 rectangle 6,7 26,22
+  pen 4-11:3-29 11-18:3-10,22-29 18-25:3-29
+  path16 4 400,112,6 96,112,2 96,336,2 400,336,3
+  path differs
+  brushed pen 4-11:3-29 11-18:3-10,22-29 18-25:3-29
+  brushed brush 11-18:10-22
+  strokefill pen 4-5:5-27 5-6:4-28 6-11:3-29 11-18:3-10,22-29 18-23:3-29 23-24:4-28 24-25:5-27
+  strokefill brush 11-18:10-22
+shape1102 text cdash 7 rectangle 20,10 24,50
+  pen 7-53:17-27
+  path16 4 368,160,6 320,160,2 320,784,2 368,784,3
+  path differs
+  brushed pen 7-53:17-27
+  brushed brush -
+  strokefill pen 7-8:19-25 8-9:18-26 9-51:17-27 51-52:18-26 52-53:19-25
+  strokefill brush -
+shape1102 text cdash 7 rectangle 41,33 10,12
+  pen 9-16:7-44 16-29:7-14,37-44 29-36:7-44
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path differs
+shape1102 text cdash 7 rectangle 20,20 22,22
+  pen 17-25:17-25
+  path16 4 336,320,6 320,320,2 320,336,2 336,336,3
+  path differs
+shape1102 text cdash 7 rectangle 10,12 11,40
+  pen 12-39:7-14
+  path16 4 160,192,6 160,192,2 160,624,2 160,624,3
+  path differs
+shape1102 text cdash 8 rectangle 10,12 41,33
+  pen 8-16:6-44 16-28:6-14,36-44 28-36:6-44
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path differs
+  brushed pen 8-16:6-44 16-28:6-14,36-44 28-36:6-44
+  brushed brush 16-28:14-36
+  strokefill pen 8-9:10-40 9-10:8-43 10-12:7-44 12-16:6-44 16-28:6-14,36-44 28-33:6-44 33-35:7-44 35-36:8-43
+  strokefill brush 16-28:14-36
+shape1102 text cdash 8 rectangle 6,7 26,22
+  pen 3-11:2-29 11-17:2-10,21-29 17-25:2-29
+  path16 4 400,112,6 96,112,2 96,336,2 400,336,3
+  path differs
+  brushed pen 3-11:2-29 11-17:2-10,21-29 17-25:2-29
+  brushed brush 11-17:10-21
+  strokefill pen 3-4:6-25 4-5:4-28 5-7:3-29 7-11:2-29 11-17:2-10,21-29 17-22:2-29 22-24:3-29 24-25:4-28
+  strokefill brush 11-17:10-21
+shape1102 text cdash 8 rectangle 20,10 24,50
+  pen 6-53:16-27
+  path16 4 368,160,6 320,160,2 320,784,2 368,784,3
+  path differs
+  brushed pen 6-53:16-27
+  brushed brush -
+  strokefill pen 6-7:20-23 7-8:18-26 8-10:17-27 10-50:16-27 50-52:17-27 52-53:18-26
+  strokefill brush -
+shape1102 text cdash 8 rectangle 41,33 10,12
+  pen 8-16:6-44 16-28:6-14,36-44 28-36:6-44
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path differs
+shape1102 text cdash 8 rectangle 20,20 22,22
+  pen 16-25:16-25
+  path16 4 336,320,6 320,320,2 320,336,2 336,336,3
+  path differs
+shape1102 text cdash 8 rectangle 10,12 11,40
+  pen 12-39:6-14
+  path16 4 160,192,6 160,192,2 160,624,2 160,624,3
+  path differs
+shape1102 text cdash 12 rectangle 10,12 41,33
+  pen 6-18:4-46 18-26:4-16,34-46 26-38:4-46
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path differs
+  brushed pen 6-18:4-46 18-26:4-16,34-46 26-38:4-46
+  brushed brush 18-26:16-34
+  strokefill pen 6-7:10-40 7-8:8-43 8-10:6-45 10-12:5-46 12-18:4-46 18-26:4-16,34-46 26-33:4-46 33-35:5-46 35-37:6-45 37-38:8-43
+  strokefill brush 18-26:16-34
+shape1102 text cdash 12 rectangle 6,7 26,22
+  pen 1-13:0-31 13-15:0-12,19-31 15-27:0-31
+  path16 4 400,112,6 96,112,2 96,336,2 400,336,3
+  path differs
+  brushed pen 1-13:0-31 13-15:0-12,19-31 15-27:0-31
+  brushed brush 13-15:12-19
+  strokefill pen 1-2:6-25 2-3:4-28 3-5:2-30 5-7:1-31 7-13:0-31 13-15:0-12,19-31 15-22:0-31 22-24:1-31 24-26:2-30 26-27:4-28
+  strokefill brush 13-15:12-19
+shape1102 text cdash 12 rectangle 20,10 24,50
+  pen 4-55:14-29
+  path16 4 368,160,6 320,160,2 320,784,2 368,784,3
+  path differs
+  brushed pen 4-55:14-29
+  brushed brush -
+  strokefill pen 4-5:20-23 5-6:18-26 6-8:16-28 8-10:15-29 10-50:14-29 50-52:15-29 52-54:16-28 54-55:18-26
+  strokefill brush -
+shape1102 text cdash 12 rectangle 41,33 10,12
+  pen 6-18:4-46 18-26:4-16,34-46 26-38:4-46
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path differs
+shape1102 text cdash 12 rectangle 20,20 22,22
+  pen 14-27:14-27
+  path16 4 336,320,6 320,320,2 320,336,2 336,336,3
+  path differs
+shape1102 text cdash 12 rectangle 10,12 11,40
+  pen 12-39:4-16
+  path16 4 160,192,6 160,192,2 160,624,2 160,624,3
+  path differs
+shape1102 text miter 2 rectangle 10,12 41,33
+  pen 11-13:9-41 13-31:9-11,39-41 31-33:9-41
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+  brushed pen 11-13:9-41 13-31:9-11,39-41 31-33:9-41
+  brushed brush 13-31:11-39
+  strokefill same
+shape1102 text miter 2 rectangle 6,7 26,22
+  pen 6-8:5-26 8-20:5-7,24-26 20-22:5-26
+  path16 4 400,112,6 96,112,2 96,336,2 400,336,3
+  path same
+  brushed pen 6-8:5-26 8-20:5-7,24-26 20-22:5-26
+  brushed brush 8-20:7-24
+  strokefill same
+shape1102 text miter 2 rectangle 20,10 24,50
+  pen 9-11:19-24 11-48:19-21,22-24 48-50:19-24
+  path16 4 368,160,6 320,160,2 320,784,2 368,784,3
+  path same
+  brushed pen 9-11:19-24 11-48:19-21,22-24 48-50:19-24
+  brushed brush 11-48:21-22
+  strokefill same
+shape1102 text miter 2 rectangle 41,33 10,12
+  pen 11-13:9-41 13-31:9-11,39-41 31-33:9-41
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+shape1102 text miter 2 rectangle 20,20 22,22
+  pen 19-22:19-22
+  path16 4 336,320,6 320,320,2 320,336,2 336,336,3
+  path same
+shape1102 text miter 2 rectangle 10,12 11,40
+  pen 12-39:9-11
+  path16 4 160,192,6 160,192,2 160,624,2 160,624,3
+  path same
+shape1102 text miter 3 rectangle 10,12 41,33
+  pen 11-14:9-42 14-31:9-12,39-42 31-34:9-42
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+  brushed pen 11-14:9-42 14-31:9-12,39-42 31-34:9-42
+  brushed brush 14-31:12-39
+  strokefill same
+shape1102 text miter 3 rectangle 6,7 26,22
+  pen 6-9:5-27 9-20:5-8,24-27 20-23:5-27
+  path16 4 400,112,6 96,112,2 96,336,2 400,336,3
+  path same
+  brushed pen 6-9:5-27 9-20:5-8,24-27 20-23:5-27
+  brushed brush 9-20:8-24
+  strokefill same
+shape1102 text miter 3 rectangle 20,10 24,50
+  pen 9-51:19-25
+  path16 4 368,160,6 320,160,2 320,784,2 368,784,3
+  path same
+  brushed pen 9-51:19-25
+  brushed brush -
+  strokefill same
+shape1102 text miter 3 rectangle 41,33 10,12
+  pen 11-14:9-42 14-31:9-12,39-42 31-34:9-42
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+shape1102 text miter 3 rectangle 20,20 22,22
+  pen 19-23:19-23
+  path16 4 336,320,6 320,320,2 320,336,2 336,336,3
+  path same
+shape1102 text miter 3 rectangle 10,12 11,40
+  pen 12-39:9-12
+  path16 4 160,192,6 160,192,2 160,624,2 160,624,3
+  path same
+shape1102 text miter 4 rectangle 10,12 41,33
+  pen 10-14:8-42 14-30:8-12,38-42 30-34:8-42
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+  brushed pen 10-14:8-42 14-30:8-12,38-42 30-34:8-42
+  brushed brush 14-30:12-38
+  strokefill same
+shape1102 text miter 4 rectangle 6,7 26,22
+  pen 5-9:4-27 9-19:4-8,23-27 19-23:4-27
+  path16 4 400,112,6 96,112,2 96,336,2 400,336,3
+  path same
+  brushed pen 5-9:4-27 9-19:4-8,23-27 19-23:4-27
+  brushed brush 9-19:8-23
+  strokefill same
+shape1102 text miter 4 rectangle 20,10 24,50
+  pen 8-51:18-25
+  path16 4 368,160,6 320,160,2 320,784,2 368,784,3
+  path same
+  brushed pen 8-51:18-25
+  brushed brush -
+  strokefill same
+shape1102 text miter 4 rectangle 41,33 10,12
+  pen 10-14:8-42 14-30:8-12,38-42 30-34:8-42
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+shape1102 text miter 4 rectangle 20,20 22,22
+  pen 18-23:18-23
+  path16 4 336,320,6 320,320,2 320,336,2 336,336,3
+  path same
+shape1102 text miter 4 rectangle 10,12 11,40
+  pen 12-39:8-12
+  path16 4 160,192,6 160,192,2 160,624,2 160,624,3
+  path same
+shape1102 text miter 5 rectangle 10,12 41,33
+  pen 10-15:8-43 15-30:8-13,38-43 30-35:8-43
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+  brushed pen 10-15:8-43 15-30:8-13,38-43 30-35:8-43
+  brushed brush 15-30:13-38
+  strokefill same
+shape1102 text miter 5 rectangle 6,7 26,22
+  pen 5-10:4-28 10-19:4-9,23-28 19-24:4-28
+  path16 4 400,112,6 96,112,2 96,336,2 400,336,3
+  path same
+  brushed pen 5-10:4-28 10-19:4-9,23-28 19-24:4-28
+  brushed brush 10-19:9-23
+  strokefill same
+shape1102 text miter 5 rectangle 20,10 24,50
+  pen 8-52:18-26
+  path16 4 368,160,6 320,160,2 320,784,2 368,784,3
+  path same
+  brushed pen 8-52:18-26
+  brushed brush -
+  strokefill same
+shape1102 text miter 5 rectangle 41,33 10,12
+  pen 10-15:8-43 15-30:8-13,38-43 30-35:8-43
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+shape1102 text miter 5 rectangle 20,20 22,22
+  pen 18-24:18-24
+  path16 4 336,320,6 320,320,2 320,336,2 336,336,3
+  path same
+shape1102 text miter 5 rectangle 10,12 11,40
+  pen 12-39:8-13
+  path16 4 160,192,6 160,192,2 160,624,2 160,624,3
+  path same
+shape1102 text miter 6 rectangle 10,12 41,33
+  pen 9-15:7-43 15-29:7-13,37-43 29-35:7-43
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+  brushed pen 9-15:7-43 15-29:7-13,37-43 29-35:7-43
+  brushed brush 15-29:13-37
+  strokefill same
+shape1102 text miter 6 rectangle 6,7 26,22
+  pen 4-10:3-28 10-18:3-9,22-28 18-24:3-28
+  path16 4 400,112,6 96,112,2 96,336,2 400,336,3
+  path same
+  brushed pen 4-10:3-28 10-18:3-9,22-28 18-24:3-28
+  brushed brush 10-18:9-22
+  strokefill same
+shape1102 text miter 6 rectangle 20,10 24,50
+  pen 7-52:17-26
+  path16 4 368,160,6 320,160,2 320,784,2 368,784,3
+  path same
+  brushed pen 7-52:17-26
+  brushed brush -
+  strokefill same
+shape1102 text miter 6 rectangle 41,33 10,12
+  pen 9-15:7-43 15-29:7-13,37-43 29-35:7-43
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+shape1102 text miter 6 rectangle 20,20 22,22
+  pen 17-24:17-24
+  path16 4 336,320,6 320,320,2 320,336,2 336,336,3
+  path same
+shape1102 text miter 6 rectangle 10,12 11,40
+  pen 12-39:7-13
+  path16 4 160,192,6 160,192,2 160,624,2 160,624,3
+  path same
+shape1102 text miter 7 rectangle 10,12 41,33
+  pen 9-16:7-44 16-29:7-14,37-44 29-36:7-44
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+  brushed pen 9-16:7-44 16-29:7-14,37-44 29-36:7-44
+  brushed brush 16-29:14-37
+  strokefill same
+shape1102 text miter 7 rectangle 6,7 26,22
+  pen 4-11:3-29 11-18:3-10,22-29 18-25:3-29
+  path16 4 400,112,6 96,112,2 96,336,2 400,336,3
+  path same
+  brushed pen 4-11:3-29 11-18:3-10,22-29 18-25:3-29
+  brushed brush 11-18:10-22
+  strokefill same
+shape1102 text miter 7 rectangle 20,10 24,50
+  pen 7-53:17-27
+  path16 4 368,160,6 320,160,2 320,784,2 368,784,3
+  path same
+  brushed pen 7-53:17-27
+  brushed brush -
+  strokefill same
+shape1102 text miter 7 rectangle 41,33 10,12
+  pen 9-16:7-44 16-29:7-14,37-44 29-36:7-44
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+shape1102 text miter 7 rectangle 20,20 22,22
+  pen 17-25:17-25
+  path16 4 336,320,6 320,320,2 320,336,2 336,336,3
+  path same
+shape1102 text miter 7 rectangle 10,12 11,40
+  pen 12-39:7-14
+  path16 4 160,192,6 160,192,2 160,624,2 160,624,3
+  path same
+shape1102 text miter 8 rectangle 10,12 41,33
+  pen 8-16:6-44 16-28:6-14,36-44 28-36:6-44
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+  brushed pen 8-16:6-44 16-28:6-14,36-44 28-36:6-44
+  brushed brush 16-28:14-36
+  strokefill same
+shape1102 text miter 8 rectangle 6,7 26,22
+  pen 3-11:2-29 11-17:2-10,21-29 17-25:2-29
+  path16 4 400,112,6 96,112,2 96,336,2 400,336,3
+  path same
+  brushed pen 3-11:2-29 11-17:2-10,21-29 17-25:2-29
+  brushed brush 11-17:10-21
+  strokefill same
+shape1102 text miter 8 rectangle 20,10 24,50
+  pen 6-53:16-27
+  path16 4 368,160,6 320,160,2 320,784,2 368,784,3
+  path same
+  brushed pen 6-53:16-27
+  brushed brush -
+  strokefill same
+shape1102 text miter 8 rectangle 41,33 10,12
+  pen 8-16:6-44 16-28:6-14,36-44 28-36:6-44
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+shape1102 text miter 8 rectangle 20,20 22,22
+  pen 16-25:16-25
+  path16 4 336,320,6 320,320,2 320,336,2 336,336,3
+  path same
+shape1102 text miter 8 rectangle 10,12 11,40
+  pen 12-39:6-14
+  path16 4 160,192,6 160,192,2 160,624,2 160,624,3
+  path same
+shape1102 text miter 12 rectangle 10,12 41,33
+  pen 6-18:4-46 18-26:4-16,34-46 26-38:4-46
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+  brushed pen 6-18:4-46 18-26:4-16,34-46 26-38:4-46
+  brushed brush 18-26:16-34
+  strokefill same
+shape1102 text miter 12 rectangle 6,7 26,22
+  pen 1-13:0-31 13-15:0-12,19-31 15-27:0-31
+  path16 4 400,112,6 96,112,2 96,336,2 400,336,3
+  path same
+  brushed pen 1-13:0-31 13-15:0-12,19-31 15-27:0-31
+  brushed brush 13-15:12-19
+  strokefill same
+shape1102 text miter 12 rectangle 20,10 24,50
+  pen 4-55:14-29
+  path16 4 368,160,6 320,160,2 320,784,2 368,784,3
+  path same
+  brushed pen 4-55:14-29
+  brushed brush -
+  strokefill same
+shape1102 text miter 12 rectangle 41,33 10,12
+  pen 6-18:4-46 18-26:4-16,34-46 26-38:4-46
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+shape1102 text miter 12 rectangle 20,20 22,22
+  pen 14-27:14-27
+  path16 4 336,320,6 320,320,2 320,336,2 336,336,3
+  path same
+shape1102 text miter 12 rectangle 10,12 11,40
+  pen 12-39:4-16
+  path16 4 160,192,6 160,192,2 160,624,2 160,624,3
+  path same
+shape1102 text bevel 2 rectangle 10,12 41,33
+  pen 11-12:10-40 12-13:9-41 13-31:9-11,39-41 31-33:9-41
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+  brushed pen 11-12:10-40 12-13:9-41 13-31:9-11,39-41 31-33:9-41
+  brushed brush 13-31:11-39
+  strokefill same
+shape1102 text bevel 2 rectangle 6,7 26,22
+  pen 6-7:6-25 7-8:5-26 8-20:5-7,24-26 20-22:5-26
+  path16 4 400,112,6 96,112,2 96,336,2 400,336,3
+  path same
+  brushed pen 6-7:6-25 7-8:5-26 8-20:5-7,24-26 20-22:5-26
+  brushed brush 8-20:7-24
+  strokefill same
+shape1102 text bevel 2 rectangle 20,10 24,50
+  pen 9-10:20-23 10-11:19-24 11-48:19-21,22-24 48-50:19-24
+  path16 4 368,160,6 320,160,2 320,784,2 368,784,3
+  path same
+  brushed pen 9-10:20-23 10-11:19-24 11-48:19-21,22-24 48-50:19-24
+  brushed brush 11-48:21-22
+  strokefill same
+shape1102 text bevel 2 rectangle 41,33 10,12
+  pen 11-12:10-40 12-13:9-41 13-31:9-11,39-41 31-33:9-41
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+shape1102 text bevel 2 rectangle 20,20 22,22
+  pen 19-20:20-21 20-22:19-22
+  path16 4 336,320,6 320,320,2 320,336,2 336,336,3
+  path same
+shape1102 text bevel 2 rectangle 10,12 11,40
+  pen 12-39:9-11
+  path16 4 160,192,6 160,192,2 160,624,2 160,624,3
+  path same
+shape1102 text bevel 3 rectangle 10,12 41,33
+  pen 11-12:10-41 12-14:9-42 14-31:9-12,39-42 31-33:9-42 33-34:10-41
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+  brushed pen 11-12:10-41 12-14:9-42 14-31:9-12,39-42 31-33:9-42 33-34:10-41
+  brushed brush 14-31:12-39
+  strokefill same
+shape1102 text bevel 3 rectangle 6,7 26,22
+  pen 6-7:6-26 7-9:5-27 9-20:5-8,24-27 20-22:5-27 22-23:6-26
+  path16 4 400,112,6 96,112,2 96,336,2 400,336,3
+  path same
+  brushed pen 6-7:6-26 7-9:5-27 9-20:5-8,24-27 20-22:5-27 22-23:6-26
+  brushed brush 9-20:8-24
+  strokefill same
+shape1102 text bevel 3 rectangle 20,10 24,50
+  pen 9-10:20-24 10-50:19-25 50-51:20-24
+  path16 4 368,160,6 320,160,2 320,784,2 368,784,3
+  path same
+  brushed pen 9-10:20-24 10-50:19-25 50-51:20-24
+  brushed brush -
+  strokefill same
+shape1102 text bevel 3 rectangle 41,33 10,12
+  pen 11-12:10-41 12-14:9-42 14-31:9-12,39-42 31-33:9-42 33-34:10-41
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+shape1102 text bevel 3 rectangle 20,20 22,22
+  pen 19-20:20-22 20-22:19-23 22-23:20-22
+  path16 4 336,320,6 320,320,2 320,336,2 336,336,3
+  path same
+shape1102 text bevel 3 rectangle 10,12 11,40
+  pen 12-39:9-12
+  path16 4 160,192,6 160,192,2 160,624,2 160,624,3
+  path same
+shape1102 text bevel 4 rectangle 10,12 41,33
+  pen 10-11:10-40 11-12:9-41 12-14:8-42 14-30:8-12,38-42 30-33:8-42 33-34:9-41
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+  brushed pen 10-11:10-40 11-12:9-41 12-14:8-42 14-30:8-12,38-42 30-33:8-42 33-34:9-41
+  brushed brush 14-30:12-38
+  strokefill same
+shape1102 text bevel 4 rectangle 6,7 26,22
+  pen 5-6:6-25 6-7:5-26 7-9:4-27 9-19:4-8,23-27 19-22:4-27 22-23:5-26
+  path16 4 400,112,6 96,112,2 96,336,2 400,336,3
+  path same
+  brushed pen 5-6:6-25 6-7:5-26 7-9:4-27 9-19:4-8,23-27 19-22:4-27 22-23:5-26
+  brushed brush 9-19:8-23
+  strokefill same
+shape1102 text bevel 4 rectangle 20,10 24,50
+  pen 8-9:20-23 9-10:19-24 10-50:18-25 50-51:19-24
+  path16 4 368,160,6 320,160,2 320,784,2 368,784,3
+  path same
+  brushed pen 8-9:20-23 9-10:19-24 10-50:18-25 50-51:19-24
+  brushed brush -
+  strokefill same
+shape1102 text bevel 4 rectangle 41,33 10,12
+  pen 10-11:10-40 11-12:9-41 12-14:8-42 14-30:8-12,38-42 30-33:8-42 33-34:9-41
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+shape1102 text bevel 4 rectangle 20,20 22,22
+  pen 18-19:20-21 19-20:19-22 20-22:18-23 22-23:19-22
+  path16 4 336,320,6 320,320,2 320,336,2 336,336,3
+  path same
+shape1102 text bevel 4 rectangle 10,12 11,40
+  pen 12-39:8-12
+  path16 4 160,192,6 160,192,2 160,624,2 160,624,3
+  path same
+shape1102 text bevel 5 rectangle 10,12 41,33
+  pen 10-11:10-41 11-12:9-42 12-15:8-43 15-30:8-13,38-43 30-33:8-43 33-34:9-42 34-35:10-41
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+  brushed pen 10-11:10-41 11-12:9-42 12-15:8-43 15-30:8-13,38-43 30-33:8-43 33-34:9-42 34-35:10-41
+  brushed brush 15-30:13-38
+  strokefill same
+shape1102 text bevel 5 rectangle 6,7 26,22
+  pen 5-6:6-26 6-7:5-27 7-10:4-28 10-19:4-9,23-28 19-22:4-28 22-23:5-27 23-24:6-26
+  path16 4 400,112,6 96,112,2 96,336,2 400,336,3
+  path same
+  brushed pen 5-6:6-26 6-7:5-27 7-10:4-28 10-19:4-9,23-28 19-22:4-28 22-23:5-27 23-24:6-26
+  brushed brush 10-19:9-23
+  strokefill same
+shape1102 text bevel 5 rectangle 20,10 24,50
+  pen 8-9:20-24 9-10:19-25 10-50:18-26 50-51:19-25 51-52:20-24
+  path16 4 368,160,6 320,160,2 320,784,2 368,784,3
+  path same
+  brushed pen 8-9:20-24 9-10:19-25 10-50:18-26 50-51:19-25 51-52:20-24
+  brushed brush -
+  strokefill same
+shape1102 text bevel 5 rectangle 41,33 10,12
+  pen 10-11:10-41 11-12:9-42 12-15:8-43 15-30:8-13,38-43 30-33:8-43 33-34:9-42 34-35:10-41
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+shape1102 text bevel 5 rectangle 20,20 22,22
+  pen 18-19:20-22 19-20:19-23 20-22:18-24 22-23:19-23 23-24:20-22
+  path16 4 336,320,6 320,320,2 320,336,2 336,336,3
+  path same
+shape1102 text bevel 5 rectangle 10,12 11,40
+  pen 12-39:8-13
+  path16 4 160,192,6 160,192,2 160,624,2 160,624,3
+  path same
+shape1102 text bevel 6 rectangle 10,12 41,33
+  pen 9-10:10-40 10-11:9-41 11-12:8-42 12-15:7-43 15-29:7-13,37-43 29-33:7-43 33-34:8-42 34-35:9-41
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+  brushed pen 9-10:10-40 10-11:9-41 11-12:8-42 12-15:7-43 15-29:7-13,37-43 29-33:7-43 33-34:8-42 34-35:9-41
+  brushed brush 15-29:13-37
+  strokefill same
+shape1102 text bevel 6 rectangle 6,7 26,22
+  pen 4-5:6-25 5-6:5-26 6-7:4-27 7-10:3-28 10-18:3-9,22-28 18-22:3-28 22-23:4-27 23-24:5-26
+  path16 4 400,112,6 96,112,2 96,336,2 400,336,3
+  path same
+  brushed pen 4-5:6-25 5-6:5-26 6-7:4-27 7-10:3-28 10-18:3-9,22-28 18-22:3-28 22-23:4-27 23-24:5-26
+  brushed brush 10-18:9-22
+  strokefill same
+shape1102 text bevel 6 rectangle 20,10 24,50
+  pen 7-8:20-23 8-9:19-24 9-10:18-25 10-50:17-26 50-51:18-25 51-52:19-24
+  path16 4 368,160,6 320,160,2 320,784,2 368,784,3
+  path same
+  brushed pen 7-8:20-23 8-9:19-24 9-10:18-25 10-50:17-26 50-51:18-25 51-52:19-24
+  brushed brush -
+  strokefill same
+shape1102 text bevel 6 rectangle 41,33 10,12
+  pen 9-10:10-40 10-11:9-41 11-12:8-42 12-15:7-43 15-29:7-13,37-43 29-33:7-43 33-34:8-42 34-35:9-41
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+shape1102 text bevel 6 rectangle 20,20 22,22
+  pen 17-18:20-21 18-19:19-22 19-20:18-23 20-22:17-24 22-23:18-23 23-24:19-22
+  path16 4 336,320,6 320,320,2 320,336,2 336,336,3
+  path same
+shape1102 text bevel 6 rectangle 10,12 11,40
+  pen 12-39:7-13
+  path16 4 160,192,6 160,192,2 160,624,2 160,624,3
+  path same
+shape1102 text bevel 7 rectangle 10,12 41,33
+  pen 9-10:10-41 10-11:9-42 11-12:8-43 12-16:7-44 16-29:7-14,37-44 29-33:7-44 33-34:8-43 34-35:9-42 35-36:10-41
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+  brushed pen 9-10:10-41 10-11:9-42 11-12:8-43 12-16:7-44 16-29:7-14,37-44 29-33:7-44 33-34:8-43 34-35:9-42 35-36:10-41
+  brushed brush 16-29:14-37
+  strokefill same
+shape1102 text bevel 7 rectangle 6,7 26,22
+  pen 4-5:6-26 5-6:5-27 6-7:4-28 7-11:3-29 11-18:3-10,22-29 18-22:3-29 22-23:4-28 23-24:5-27 24-25:6-26
+  path16 4 400,112,6 96,112,2 96,336,2 400,336,3
+  path same
+  brushed pen 4-5:6-26 5-6:5-27 6-7:4-28 7-11:3-29 11-18:3-10,22-29 18-22:3-29 22-23:4-28 23-24:5-27 24-25:6-26
+  brushed brush 11-18:10-22
+  strokefill same
+shape1102 text bevel 7 rectangle 20,10 24,50
+  pen 7-8:20-24 8-9:19-25 9-10:18-26 10-50:17-27 50-51:18-26 51-52:19-25 52-53:20-24
+  path16 4 368,160,6 320,160,2 320,784,2 368,784,3
+  path same
+  brushed pen 7-8:20-24 8-9:19-25 9-10:18-26 10-50:17-27 50-51:18-26 51-52:19-25 52-53:20-24
+  brushed brush -
+  strokefill same
+shape1102 text bevel 7 rectangle 41,33 10,12
+  pen 9-10:10-41 10-11:9-42 11-12:8-43 12-16:7-44 16-29:7-14,37-44 29-33:7-44 33-34:8-43 34-35:9-42 35-36:10-41
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+shape1102 text bevel 7 rectangle 20,20 22,22
+  pen 17-18:20-22 18-19:19-23 19-20:18-24 20-22:17-25 22-23:18-24 23-24:19-23 24-25:20-22
+  path16 4 336,320,6 320,320,2 320,336,2 336,336,3
+  path same
+shape1102 text bevel 7 rectangle 10,12 11,40
+  pen 12-39:7-14
+  path16 4 160,192,6 160,192,2 160,624,2 160,624,3
+  path same
+shape1102 text bevel 8 rectangle 10,12 41,33
+  pen 8-9:10-40 9-10:9-41 10-11:8-42 11-12:7-43 12-16:6-44 16-28:6-14,36-44 28-33:6-44 33-34:7-43 34-35:8-42 35-36:9-41
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+  brushed pen 8-9:10-40 9-10:9-41 10-11:8-42 11-12:7-43 12-16:6-44 16-28:6-14,36-44 28-33:6-44 33-34:7-43 34-35:8-42 35-36:9-41
+  brushed brush 16-28:14-36
+  strokefill same
+shape1102 text bevel 8 rectangle 6,7 26,22
+  pen 3-4:6-25 4-5:5-26 5-6:4-27 6-7:3-28 7-11:2-29 11-17:2-10,21-29 17-22:2-29 22-23:3-28 23-24:4-27 24-25:5-26
+  path16 4 400,112,6 96,112,2 96,336,2 400,336,3
+  path same
+  brushed pen 3-4:6-25 4-5:5-26 5-6:4-27 6-7:3-28 7-11:2-29 11-17:2-10,21-29 17-22:2-29 22-23:3-28 23-24:4-27 24-25:5-26
+  brushed brush 11-17:10-21
+  strokefill same
+shape1102 text bevel 8 rectangle 20,10 24,50
+  pen 6-7:20-23 7-8:19-24 8-9:18-25 9-10:17-26 10-50:16-27 50-51:17-26 51-52:18-25 52-53:19-24
+  path16 4 368,160,6 320,160,2 320,784,2 368,784,3
+  path same
+  brushed pen 6-7:20-23 7-8:19-24 8-9:18-25 9-10:17-26 10-50:16-27 50-51:17-26 51-52:18-25 52-53:19-24
+  brushed brush -
+  strokefill same
+shape1102 text bevel 8 rectangle 41,33 10,12
+  pen 8-9:10-40 9-10:9-41 10-11:8-42 11-12:7-43 12-16:6-44 16-28:6-14,36-44 28-33:6-44 33-34:7-43 34-35:8-42 35-36:9-41
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+shape1102 text bevel 8 rectangle 20,20 22,22
+  pen 16-17:20-21 17-18:19-22 18-19:18-23 19-20:17-24 20-22:16-25 22-23:17-24 23-24:18-23 24-25:19-22
+  path16 4 336,320,6 320,320,2 320,336,2 336,336,3
+  path same
+shape1102 text bevel 8 rectangle 10,12 11,40
+  pen 12-39:6-14
+  path16 4 160,192,6 160,192,2 160,624,2 160,624,3
+  path same
+shape1102 text bevel 12 rectangle 10,12 41,33
+  pen 6-7:10-40 7-8:9-41 8-9:8-42 9-10:7-43 10-11:6-44 11-12:5-45 12-18:4-46 18-26:4-16,34-46 26-33:4-46 33-34:5-45 34-35:6-44 35-36:7-43 36-37:8-42 37-38:9-41
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+  brushed pen 6-7:10-40 7-8:9-41 8-9:8-42 9-10:7-43 10-11:6-44 11-12:5-45 12-18:4-46 18-26:4-16,34-46 26-33:4-46 33-34:5-45 34-35:6-44 35-36:7-43 36-37:8-42 37-38:9-41
+  brushed brush 18-26:16-34
+  strokefill same
+shape1102 text bevel 12 rectangle 6,7 26,22
+  pen 1-2:6-25 2-3:5-26 3-4:4-27 4-5:3-28 5-6:2-29 6-7:1-30 7-13:0-31 13-15:0-12,19-31 15-22:0-31 22-23:1-30 23-24:2-29 24-25:3-28 25-26:4-27 26-27:5-26
+  path16 4 400,112,6 96,112,2 96,336,2 400,336,3
+  path same
+  brushed pen 1-2:6-25 2-3:5-26 3-4:4-27 4-5:3-28 5-6:2-29 6-7:1-30 7-13:0-31 13-15:0-12,19-31 15-22:0-31 22-23:1-30 23-24:2-29 24-25:3-28 25-26:4-27 26-27:5-26
+  brushed brush 13-15:12-19
+  strokefill same
+shape1102 text bevel 12 rectangle 20,10 24,50
+  pen 4-5:20-23 5-6:19-24 6-7:18-25 7-8:17-26 8-9:16-27 9-10:15-28 10-50:14-29 50-51:15-28 51-52:16-27 52-53:17-26 53-54:18-25 54-55:19-24
+  path16 4 368,160,6 320,160,2 320,784,2 368,784,3
+  path same
+  brushed pen 4-5:20-23 5-6:19-24 6-7:18-25 7-8:17-26 8-9:16-27 9-10:15-28 10-50:14-29 50-51:15-28 51-52:16-27 52-53:17-26 53-54:18-25 54-55:19-24
+  brushed brush -
+  strokefill same
+shape1102 text bevel 12 rectangle 41,33 10,12
+  pen 6-7:10-40 7-8:9-41 8-9:8-42 9-10:7-43 10-11:6-44 11-12:5-45 12-18:4-46 18-26:4-16,34-46 26-33:4-46 33-34:5-45 34-35:6-44 35-36:7-43 36-37:8-42 37-38:9-41
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+shape1102 text bevel 12 rectangle 20,20 22,22
+  pen 14-15:20-21 15-16:19-22 16-17:18-23 17-18:17-24 18-19:16-25 19-20:15-26 20-22:14-27 22-23:15-26 23-24:16-25 24-25:17-24 25-26:18-23 26-27:19-22
+  path16 4 336,320,6 320,320,2 320,336,2 336,336,3
+  path same
+shape1102 text bevel 12 rectangle 10,12 11,40
+  pen 12-39:4-16
+  path16 4 160,192,6 160,192,2 160,624,2 160,624,3
+  path same
+shape1102 text roundj 2 rectangle 10,12 41,33
+  pen 11-12:10-40 12-13:9-41 13-31:9-11,39-41 31-32:9-41 32-33:10-41
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+  brushed pen 11-12:10-40 12-13:9-41 13-31:9-11,39-41 31-32:9-41 32-33:10-41
+  brushed brush 13-31:11-39
+  strokefill same
+shape1102 text roundj 2 rectangle 6,7 26,22
+  pen 6-7:6-25 7-8:5-26 8-20:5-7,24-26 20-21:5-26 21-22:6-26
+  path16 4 400,112,6 96,112,2 96,336,2 400,336,3
+  path same
+  brushed pen 6-7:6-25 7-8:5-26 8-20:5-7,24-26 20-21:5-26 21-22:6-26
+  brushed brush 8-20:7-24
+  strokefill same
+shape1102 text roundj 2 rectangle 20,10 24,50
+  pen 9-10:20-23 10-11:19-24 11-48:19-21,22-24 48-49:19-24 49-50:20-24
+  path16 4 368,160,6 320,160,2 320,784,2 368,784,3
+  path same
+  brushed pen 9-10:20-23 10-11:19-24 11-48:19-21,22-24 48-49:19-24 49-50:20-24
+  brushed brush 11-48:21-22
+  strokefill same
+shape1102 text roundj 2 rectangle 41,33 10,12
+  pen 11-12:10-40 12-13:9-41 13-31:9-11,39-41 31-32:9-41 32-33:10-41
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+shape1102 text roundj 2 rectangle 20,20 22,22
+  pen 19-20:20-21 20-21:19-22 21-22:20-22
+  path16 4 336,320,6 320,320,2 320,336,2 336,336,3
+  path same
+shape1102 text roundj 2 rectangle 10,12 11,40
+  pen 12-39:9-11 39-40:10-11
+  path16 4 160,192,6 160,192,2 160,624,2 160,624,3
+  path same
+shape1102 text roundj 3 rectangle 10,12 41,33
+  pen 11-12:10-41 12-14:9-42 14-31:9-12,39-42 31-33:9-42 33-34:10-41
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+  brushed pen 11-12:10-41 12-14:9-42 14-31:9-12,39-42 31-33:9-42 33-34:10-41
+  brushed brush 14-31:12-39
+  strokefill same
+shape1102 text roundj 3 rectangle 6,7 26,22
+  pen 6-7:6-26 7-9:5-27 9-20:5-8,24-27 20-22:5-27 22-23:6-26
+  path16 4 400,112,6 96,112,2 96,336,2 400,336,3
+  path same
+  brushed pen 6-7:6-26 7-9:5-27 9-20:5-8,24-27 20-22:5-27 22-23:6-26
+  brushed brush 9-20:8-24
+  strokefill same
+shape1102 text roundj 3 rectangle 20,10 24,50
+  pen 9-10:20-24 10-50:19-25 50-51:20-24
+  path16 4 368,160,6 320,160,2 320,784,2 368,784,3
+  path same
+  brushed pen 9-10:20-24 10-50:19-25 50-51:20-24
+  brushed brush -
+  strokefill same
+shape1102 text roundj 3 rectangle 41,33 10,12
+  pen 11-12:10-41 12-14:9-42 14-31:9-12,39-42 31-33:9-42 33-34:10-41
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+shape1102 text roundj 3 rectangle 20,20 22,22
+  pen 19-20:20-22 20-22:19-23 22-23:20-22
+  path16 4 336,320,6 320,320,2 320,336,2 336,336,3
+  path same
+shape1102 text roundj 3 rectangle 10,12 11,40
+  pen 11-12:10-11 12-40:9-12 40-41:10-11
+  path16 4 160,192,6 160,192,2 160,624,2 160,624,3
+  path same
+shape1102 text roundj 4 rectangle 10,12 41,33
+  pen 10-11:10-40 11-12:9-42 12-14:8-42 14-30:8-12,38-42 30-32:8-42 32-33:8-38,39-42 33-34:9-42
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+  brushed pen 10-11:10-40 11-12:9-42 12-14:8-42 14-30:8-12,38-42 30-32:8-42 32-33:8-38,39-42 33-34:9-42
+  brushed brush 14-30:12-38
+  strokefill same
+shape1102 text roundj 4 rectangle 6,7 26,22
+  pen 5-6:6-25 6-7:5-27 7-9:4-27 9-19:4-8,23-27 19-21:4-27 21-22:4-23,24-27 22-23:5-27
+  path16 4 400,112,6 96,112,2 96,336,2 400,336,3
+  path same
+  brushed pen 5-6:6-25 6-7:5-27 7-9:4-27 9-19:4-8,23-27 19-21:4-27 21-22:4-23,24-27 22-23:5-27
+  brushed brush 9-19:8-23
+  strokefill same
+shape1102 text roundj 4 rectangle 20,10 24,50
+  pen 8-9:20-23 9-10:19-25 10-49:18-25 49-50:18-21,22-25 50-51:19-25
+  path16 4 368,160,6 320,160,2 320,784,2 368,784,3
+  path same
+  brushed pen 8-9:20-23 9-10:19-25 10-49:18-25 49-50:18-21,22-25 50-51:19-25
+  brushed brush -
+  strokefill same
+shape1102 text roundj 4 rectangle 41,33 10,12
+  pen 10-11:10-40 11-12:9-42 12-14:8-42 14-30:8-12,38-42 30-32:8-42 32-33:8-38,39-42 33-34:9-42
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+shape1102 text roundj 4 rectangle 20,20 22,22
+  pen 18-19:20-21 19-20:19-23 20-21:18-23 21-22:18-19,20-23 22-23:19-23
+  path16 4 336,320,6 320,320,2 320,336,2 336,336,3
+  path same
+shape1102 text roundj 4 rectangle 10,12 11,40
+  pen 11-12:9-12 12-39:8-12 39-41:9-12
+  path16 4 160,192,6 160,192,2 160,624,2 160,624,3
+  path same
+shape1102 text roundj 5 rectangle 10,12 41,33
+  pen 10-11:9-42 11-15:8-43 15-30:8-13,38-43 30-34:8-43 34-35:9-42
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+  brushed pen 10-11:9-42 11-15:8-43 15-30:8-13,38-43 30-34:8-43 34-35:9-42
+  brushed brush 15-30:13-38
+  strokefill same
+shape1102 text roundj 5 rectangle 6,7 26,22
+  pen 5-6:5-27 6-10:4-28 10-19:4-9,23-28 19-23:4-28 23-24:5-27
+  path16 4 400,112,6 96,112,2 96,336,2 400,336,3
+  path same
+  brushed pen 5-6:5-27 6-10:4-28 10-19:4-9,23-28 19-23:4-28 23-24:5-27
+  brushed brush 10-19:9-23
+  strokefill same
+shape1102 text roundj 5 rectangle 20,10 24,50
+  pen 8-9:19-25 9-51:18-26 51-52:19-25
+  path16 4 368,160,6 320,160,2 320,784,2 368,784,3
+  path same
+  brushed pen 8-9:19-25 9-51:18-26 51-52:19-25
+  brushed brush -
+  strokefill same
+shape1102 text roundj 5 rectangle 41,33 10,12
+  pen 10-11:9-42 11-15:8-43 15-30:8-13,38-43 30-34:8-43 34-35:9-42
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+shape1102 text roundj 5 rectangle 20,20 22,22
+  pen 18-19:19-23 19-23:18-24 23-24:19-23
+  path16 4 336,320,6 320,320,2 320,336,2 336,336,3
+  path same
+shape1102 text roundj 5 rectangle 10,12 11,40
+  pen 10-11:9-12 11-41:8-13 41-42:9-12
+  path16 4 160,192,6 160,192,2 160,624,2 160,624,3
+  path same
+shape1102 text roundj 6 rectangle 10,12 41,33
+  pen 9-10:10-40 10-11:9-42 11-12:8-43 12-15:7-43 15-29:7-13,37-43 29-32:7-43 32-33:7-37,38-43 33-34:8-43 34-35:9-42
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+  brushed pen 9-10:10-40 10-11:9-42 11-12:8-43 12-15:7-43 15-29:7-13,37-43 29-32:7-43 32-33:7-37,38-43 33-34:8-43 34-35:9-42
+  brushed brush 15-29:13-37
+  strokefill same
+shape1102 text roundj 6 rectangle 6,7 26,22
+  pen 4-5:6-25 5-6:5-27 6-7:4-28 7-10:3-28 10-18:3-9,22-28 18-21:3-28 21-22:3-22,23-28 22-23:4-28 23-24:5-27
+  path16 4 400,112,6 96,112,2 96,336,2 400,336,3
+  path same
+  brushed pen 4-5:6-25 5-6:5-27 6-7:4-28 7-10:3-28 10-18:3-9,22-28 18-21:3-28 21-22:3-22,23-28 22-23:4-28 23-24:5-27
+  brushed brush 10-18:9-22
+  strokefill same
+shape1102 text roundj 6 rectangle 20,10 24,50
+  pen 7-8:20-23 8-9:19-25 9-10:18-26 10-49:17-26 49-50:17-20,21-26 50-51:18-26 51-52:19-25
+  path16 4 368,160,6 320,160,2 320,784,2 368,784,3
+  path same
+  brushed pen 7-8:20-23 8-9:19-25 9-10:18-26 10-49:17-26 49-50:17-20,21-26 50-51:18-26 51-52:19-25
+  brushed brush -
+  strokefill same
+shape1102 text roundj 6 rectangle 41,33 10,12
+  pen 9-10:10-40 10-11:9-42 11-12:8-43 12-15:7-43 15-29:7-13,37-43 29-32:7-43 32-33:7-37,38-43 33-34:8-43 34-35:9-42
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+shape1102 text roundj 6 rectangle 20,20 22,22
+  pen 17-18:20-21 18-19:19-23 19-20:18-24 20-21:17-24 21-22:17-18,19-24 22-23:18-24 23-24:19-23
+  path16 4 336,320,6 320,320,2 320,336,2 336,336,3
+  path same
+shape1102 text roundj 6 rectangle 10,12 11,40
+  pen 10-11:9-12 11-12:8-13 12-39:7-13 39-41:8-13 41-42:9-12
+  path16 4 160,192,6 160,192,2 160,624,2 160,624,3
+  path same
+shape1102 text roundj 7 rectangle 10,12 41,33
+  pen 9-10:9-42 10-11:8-43 11-16:7-44 16-29:7-14,37-44 29-34:7-44 34-35:8-43 35-36:9-42
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+  brushed pen 9-10:9-42 10-11:8-43 11-16:7-44 16-29:7-14,37-44 29-34:7-44 34-35:8-43 35-36:9-42
+  brushed brush 16-29:14-37
+  strokefill same
+shape1102 text roundj 7 rectangle 6,7 26,22
+  pen 4-5:5-27 5-6:4-28 6-11:3-29 11-18:3-10,22-29 18-23:3-29 23-24:4-28 24-25:5-27
+  path16 4 400,112,6 96,112,2 96,336,2 400,336,3
+  path same
+  brushed pen 4-5:5-27 5-6:4-28 6-11:3-29 11-18:3-10,22-29 18-23:3-29 23-24:4-28 24-25:5-27
+  brushed brush 11-18:10-22
+  strokefill same
+shape1102 text roundj 7 rectangle 20,10 24,50
+  pen 7-8:19-25 8-9:18-26 9-51:17-27 51-52:18-26 52-53:19-25
+  path16 4 368,160,6 320,160,2 320,784,2 368,784,3
+  path same
+  brushed pen 7-8:19-25 8-9:18-26 9-51:17-27 51-52:18-26 52-53:19-25
+  brushed brush -
+  strokefill same
+shape1102 text roundj 7 rectangle 41,33 10,12
+  pen 9-10:9-42 10-11:8-43 11-16:7-44 16-29:7-14,37-44 29-34:7-44 34-35:8-43 35-36:9-42
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+shape1102 text roundj 7 rectangle 20,20 22,22
+  pen 17-18:19-23 18-19:18-24 19-23:17-25 23-24:18-24 24-25:19-23
+  path16 4 336,320,6 320,320,2 320,336,2 336,336,3
+  path same
+shape1102 text roundj 7 rectangle 10,12 11,40
+  pen 9-10:9-12 10-11:8-13 11-41:7-14 41-42:8-13 42-43:9-12
+  path16 4 160,192,6 160,192,2 160,624,2 160,624,3
+  path same
+shape1102 text roundj 8 rectangle 10,12 41,33
+  pen 8-9:10-40 9-10:8-43 10-12:7-44 12-16:6-44 16-28:6-14,36-44 28-33:6-44 33-35:7-44 35-36:8-43
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+  brushed pen 8-9:10-40 9-10:8-43 10-12:7-44 12-16:6-44 16-28:6-14,36-44 28-33:6-44 33-35:7-44 35-36:8-43
+  brushed brush 16-28:14-36
+  strokefill same
+shape1102 text roundj 8 rectangle 6,7 26,22
+  pen 3-4:6-25 4-5:4-28 5-7:3-29 7-11:2-29 11-17:2-10,21-29 17-22:2-29 22-24:3-29 24-25:4-28
+  path16 4 400,112,6 96,112,2 96,336,2 400,336,3
+  path same
+  brushed pen 3-4:6-25 4-5:4-28 5-7:3-29 7-11:2-29 11-17:2-10,21-29 17-22:2-29 22-24:3-29 24-25:4-28
+  brushed brush 11-17:10-21
+  strokefill same
+shape1102 text roundj 8 rectangle 20,10 24,50
+  pen 6-7:20-23 7-8:18-26 8-10:17-27 10-50:16-27 50-52:17-27 52-53:18-26
+  path16 4 368,160,6 320,160,2 320,784,2 368,784,3
+  path same
+  brushed pen 6-7:20-23 7-8:18-26 8-10:17-27 10-50:16-27 50-52:17-27 52-53:18-26
+  brushed brush -
+  strokefill same
+shape1102 text roundj 8 rectangle 41,33 10,12
+  pen 8-9:10-40 9-10:8-43 10-12:7-44 12-16:6-44 16-28:6-14,36-44 28-33:6-44 33-35:7-44 35-36:8-43
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+shape1102 text roundj 8 rectangle 20,20 22,22
+  pen 16-17:20-21 17-18:18-24 18-20:17-25 20-22:16-25 22-24:17-25 24-25:18-24
+  path16 4 336,320,6 320,320,2 320,336,2 336,336,3
+  path same
+shape1102 text roundj 8 rectangle 10,12 11,40
+  pen 9-10:8-13 10-12:7-14 12-40:6-14 40-42:7-14 42-43:8-13
+  path16 4 160,192,6 160,192,2 160,624,2 160,624,3
+  path same
+shape1102 text roundj 12 rectangle 10,12 41,33
+  pen 6-7:10-40 7-8:8-43 8-10:6-45 10-12:5-46 12-18:4-46 18-26:4-16,34-46 26-32:4-46 32-35:5-46 35-37:6-45 37-38:8-43
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+  brushed pen 6-7:10-40 7-8:8-43 8-10:6-45 10-12:5-46 12-18:4-46 18-26:4-16,34-46 26-32:4-46 32-35:5-46 35-37:6-45 37-38:8-43
+  brushed brush 18-26:16-34
+  strokefill same
+shape1102 text roundj 12 rectangle 6,7 26,22
+  pen 1-2:6-25 2-3:4-28 3-5:2-30 5-7:1-31 7-13:0-31 13-15:0-12,19-31 15-21:0-31 21-24:1-31 24-26:2-30 26-27:4-28
+  path16 4 400,112,6 96,112,2 96,336,2 400,336,3
+  path same
+  brushed pen 1-2:6-25 2-3:4-28 3-5:2-30 5-7:1-31 7-13:0-31 13-15:0-12,19-31 15-21:0-31 21-24:1-31 24-26:2-30 26-27:4-28
+  brushed brush 13-15:12-19
+  strokefill same
+shape1102 text roundj 12 rectangle 20,10 24,50
+  pen 4-5:20-23 5-6:18-26 6-8:16-28 8-10:15-29 10-49:14-29 49-52:15-29 52-54:16-28 54-55:18-26
+  path16 4 368,160,6 320,160,2 320,784,2 368,784,3
+  path same
+  brushed pen 4-5:20-23 5-6:18-26 6-8:16-28 8-10:15-29 10-49:14-29 49-52:15-29 52-54:16-28 54-55:18-26
+  brushed brush -
+  strokefill same
+shape1102 text roundj 12 rectangle 41,33 10,12
+  pen 6-7:10-40 7-8:8-43 8-10:6-45 10-12:5-46 12-18:4-46 18-26:4-16,34-46 26-32:4-46 32-35:5-46 35-37:6-45 37-38:8-43
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+shape1102 text roundj 12 rectangle 20,20 22,22
+  pen 14-15:20-21 15-16:18-24 16-18:16-26 18-20:15-27 20-21:14-27 21-24:15-27 24-26:16-26 26-27:18-24
+  path16 4 336,320,6 320,320,2 320,336,2 336,336,3
+  path same
+shape1102 text roundj 12 rectangle 10,12 11,40
+  pen 7-8:8-13 8-10:6-15 10-12:5-16 12-39:4-16 39-42:5-16 42-44:6-15 44-45:8-13
+  path16 4 160,192,6 160,192,2 160,624,2 160,624,3
+  path same
+shape1102 text square 2 rectangle 10,12 41,33
+  pen 11-13:9-41 13-31:9-11,39-41 31-33:9-41
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+  brushed pen 11-13:9-41 13-31:9-11,39-41 31-33:9-41
+  brushed brush 13-31:11-39
+  strokefill same
+shape1102 text square 2 rectangle 6,7 26,22
+  pen 6-8:5-26 8-20:5-7,24-26 20-22:5-26
+  path16 4 400,112,6 96,112,2 96,336,2 400,336,3
+  path same
+  brushed pen 6-8:5-26 8-20:5-7,24-26 20-22:5-26
+  brushed brush 8-20:7-24
+  strokefill same
+shape1102 text square 2 rectangle 20,10 24,50
+  pen 9-11:19-24 11-48:19-21,22-24 48-50:19-24
+  path16 4 368,160,6 320,160,2 320,784,2 368,784,3
+  path same
+  brushed pen 9-11:19-24 11-48:19-21,22-24 48-50:19-24
+  brushed brush 11-48:21-22
+  strokefill same
+shape1102 text square 2 rectangle 41,33 10,12
+  pen 11-13:9-41 13-31:9-11,39-41 31-33:9-41
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+shape1102 text square 2 rectangle 20,20 22,22
+  pen 19-22:19-22
+  path16 4 336,320,6 320,320,2 320,336,2 336,336,3
+  path same
+shape1102 text square 2 rectangle 10,12 11,40
+  pen 12-39:9-11
+  path16 4 160,192,6 160,192,2 160,624,2 160,624,3
+  path same
+shape1102 text square 3 rectangle 10,12 41,33
+  pen 11-14:9-42 14-31:9-12,39-42 31-34:9-42
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+  brushed pen 11-14:9-42 14-31:9-12,39-42 31-34:9-42
+  brushed brush 14-31:12-39
+  strokefill same
+shape1102 text square 3 rectangle 6,7 26,22
+  pen 6-9:5-27 9-20:5-8,24-27 20-23:5-27
+  path16 4 400,112,6 96,112,2 96,336,2 400,336,3
+  path same
+  brushed pen 6-9:5-27 9-20:5-8,24-27 20-23:5-27
+  brushed brush 9-20:8-24
+  strokefill same
+shape1102 text square 3 rectangle 20,10 24,50
+  pen 9-51:19-25
+  path16 4 368,160,6 320,160,2 320,784,2 368,784,3
+  path same
+  brushed pen 9-51:19-25
+  brushed brush -
+  strokefill same
+shape1102 text square 3 rectangle 41,33 10,12
+  pen 11-14:9-42 14-31:9-12,39-42 31-34:9-42
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+shape1102 text square 3 rectangle 20,20 22,22
+  pen 19-23:19-23
+  path16 4 336,320,6 320,320,2 320,336,2 336,336,3
+  path same
+shape1102 text square 3 rectangle 10,12 11,40
+  pen 12-39:9-12
+  path16 4 160,192,6 160,192,2 160,624,2 160,624,3
+  path same
+shape1102 text square 4 rectangle 10,12 41,33
+  pen 10-14:8-42 14-30:8-12,38-42 30-34:8-42
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+  brushed pen 10-14:8-42 14-30:8-12,38-42 30-34:8-42
+  brushed brush 14-30:12-38
+  strokefill same
+shape1102 text square 4 rectangle 6,7 26,22
+  pen 5-9:4-27 9-19:4-8,23-27 19-23:4-27
+  path16 4 400,112,6 96,112,2 96,336,2 400,336,3
+  path same
+  brushed pen 5-9:4-27 9-19:4-8,23-27 19-23:4-27
+  brushed brush 9-19:8-23
+  strokefill same
+shape1102 text square 4 rectangle 20,10 24,50
+  pen 8-51:18-25
+  path16 4 368,160,6 320,160,2 320,784,2 368,784,3
+  path same
+  brushed pen 8-51:18-25
+  brushed brush -
+  strokefill same
+shape1102 text square 4 rectangle 41,33 10,12
+  pen 10-14:8-42 14-30:8-12,38-42 30-34:8-42
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+shape1102 text square 4 rectangle 20,20 22,22
+  pen 18-23:18-23
+  path16 4 336,320,6 320,320,2 320,336,2 336,336,3
+  path same
+shape1102 text square 4 rectangle 10,12 11,40
+  pen 12-39:8-12
+  path16 4 160,192,6 160,192,2 160,624,2 160,624,3
+  path same
+shape1102 text square 5 rectangle 10,12 41,33
+  pen 10-15:8-43 15-30:8-13,38-43 30-35:8-43
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+  brushed pen 10-15:8-43 15-30:8-13,38-43 30-35:8-43
+  brushed brush 15-30:13-38
+  strokefill same
+shape1102 text square 5 rectangle 6,7 26,22
+  pen 5-10:4-28 10-19:4-9,23-28 19-24:4-28
+  path16 4 400,112,6 96,112,2 96,336,2 400,336,3
+  path same
+  brushed pen 5-10:4-28 10-19:4-9,23-28 19-24:4-28
+  brushed brush 10-19:9-23
+  strokefill same
+shape1102 text square 5 rectangle 20,10 24,50
+  pen 8-52:18-26
+  path16 4 368,160,6 320,160,2 320,784,2 368,784,3
+  path same
+  brushed pen 8-52:18-26
+  brushed brush -
+  strokefill same
+shape1102 text square 5 rectangle 41,33 10,12
+  pen 10-15:8-43 15-30:8-13,38-43 30-35:8-43
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+shape1102 text square 5 rectangle 20,20 22,22
+  pen 18-24:18-24
+  path16 4 336,320,6 320,320,2 320,336,2 336,336,3
+  path same
+shape1102 text square 5 rectangle 10,12 11,40
+  pen 12-39:8-13
+  path16 4 160,192,6 160,192,2 160,624,2 160,624,3
+  path same
+shape1102 text square 6 rectangle 10,12 41,33
+  pen 9-15:7-43 15-29:7-13,37-43 29-35:7-43
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+  brushed pen 9-15:7-43 15-29:7-13,37-43 29-35:7-43
+  brushed brush 15-29:13-37
+  strokefill same
+shape1102 text square 6 rectangle 6,7 26,22
+  pen 4-10:3-28 10-18:3-9,22-28 18-24:3-28
+  path16 4 400,112,6 96,112,2 96,336,2 400,336,3
+  path same
+  brushed pen 4-10:3-28 10-18:3-9,22-28 18-24:3-28
+  brushed brush 10-18:9-22
+  strokefill same
+shape1102 text square 6 rectangle 20,10 24,50
+  pen 7-52:17-26
+  path16 4 368,160,6 320,160,2 320,784,2 368,784,3
+  path same
+  brushed pen 7-52:17-26
+  brushed brush -
+  strokefill same
+shape1102 text square 6 rectangle 41,33 10,12
+  pen 9-15:7-43 15-29:7-13,37-43 29-35:7-43
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+shape1102 text square 6 rectangle 20,20 22,22
+  pen 17-24:17-24
+  path16 4 336,320,6 320,320,2 320,336,2 336,336,3
+  path same
+shape1102 text square 6 rectangle 10,12 11,40
+  pen 12-39:7-13
+  path16 4 160,192,6 160,192,2 160,624,2 160,624,3
+  path same
+shape1102 text square 7 rectangle 10,12 41,33
+  pen 9-16:7-44 16-29:7-14,37-44 29-36:7-44
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+  brushed pen 9-16:7-44 16-29:7-14,37-44 29-36:7-44
+  brushed brush 16-29:14-37
+  strokefill same
+shape1102 text square 7 rectangle 6,7 26,22
+  pen 4-11:3-29 11-18:3-10,22-29 18-25:3-29
+  path16 4 400,112,6 96,112,2 96,336,2 400,336,3
+  path same
+  brushed pen 4-11:3-29 11-18:3-10,22-29 18-25:3-29
+  brushed brush 11-18:10-22
+  strokefill same
+shape1102 text square 7 rectangle 20,10 24,50
+  pen 7-53:17-27
+  path16 4 368,160,6 320,160,2 320,784,2 368,784,3
+  path same
+  brushed pen 7-53:17-27
+  brushed brush -
+  strokefill same
+shape1102 text square 7 rectangle 41,33 10,12
+  pen 9-16:7-44 16-29:7-14,37-44 29-36:7-44
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+shape1102 text square 7 rectangle 20,20 22,22
+  pen 17-25:17-25
+  path16 4 336,320,6 320,320,2 320,336,2 336,336,3
+  path same
+shape1102 text square 7 rectangle 10,12 11,40
+  pen 12-39:7-14
+  path16 4 160,192,6 160,192,2 160,624,2 160,624,3
+  path same
+shape1102 text square 8 rectangle 10,12 41,33
+  pen 8-16:6-44 16-28:6-14,36-44 28-36:6-44
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+  brushed pen 8-16:6-44 16-28:6-14,36-44 28-36:6-44
+  brushed brush 16-28:14-36
+  strokefill same
+shape1102 text square 8 rectangle 6,7 26,22
+  pen 3-11:2-29 11-17:2-10,21-29 17-25:2-29
+  path16 4 400,112,6 96,112,2 96,336,2 400,336,3
+  path same
+  brushed pen 3-11:2-29 11-17:2-10,21-29 17-25:2-29
+  brushed brush 11-17:10-21
+  strokefill same
+shape1102 text square 8 rectangle 20,10 24,50
+  pen 6-53:16-27
+  path16 4 368,160,6 320,160,2 320,784,2 368,784,3
+  path same
+  brushed pen 6-53:16-27
+  brushed brush -
+  strokefill same
+shape1102 text square 8 rectangle 41,33 10,12
+  pen 8-16:6-44 16-28:6-14,36-44 28-36:6-44
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+shape1102 text square 8 rectangle 20,20 22,22
+  pen 16-25:16-25
+  path16 4 336,320,6 320,320,2 320,336,2 336,336,3
+  path same
+shape1102 text square 8 rectangle 10,12 11,40
+  pen 12-39:6-14
+  path16 4 160,192,6 160,192,2 160,624,2 160,624,3
+  path same
+shape1102 text square 12 rectangle 10,12 41,33
+  pen 6-18:4-46 18-26:4-16,34-46 26-38:4-46
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+  brushed pen 6-18:4-46 18-26:4-16,34-46 26-38:4-46
+  brushed brush 18-26:16-34
+  strokefill same
+shape1102 text square 12 rectangle 6,7 26,22
+  pen 1-13:0-31 13-15:0-12,19-31 15-27:0-31
+  path16 4 400,112,6 96,112,2 96,336,2 400,336,3
+  path same
+  brushed pen 1-13:0-31 13-15:0-12,19-31 15-27:0-31
+  brushed brush 13-15:12-19
+  strokefill same
+shape1102 text square 12 rectangle 20,10 24,50
+  pen 4-55:14-29
+  path16 4 368,160,6 320,160,2 320,784,2 368,784,3
+  path same
+  brushed pen 4-55:14-29
+  brushed brush -
+  strokefill same
+shape1102 text square 12 rectangle 41,33 10,12
+  pen 6-18:4-46 18-26:4-16,34-46 26-38:4-46
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+shape1102 text square 12 rectangle 20,20 22,22
+  pen 14-27:14-27
+  path16 4 336,320,6 320,320,2 320,336,2 336,336,3
+  path same
+shape1102 text square 12 rectangle 10,12 11,40
+  pen 12-39:4-16
+  path16 4 160,192,6 160,192,2 160,624,2 160,624,3
+  path same
+shape1102 text roundr 2 rectangle 10,12 41,33
+  pen 11-12:10-40 12-13:9-41 13-31:9-11,39-41 31-33:9-41
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+  brushed pen 11-12:10-40 12-13:9-41 13-31:9-11,39-41 31-33:9-41
+  brushed brush 13-31:11-39
+  strokefill same
+shape1102 text roundr 2 rectangle 6,7 26,22
+  pen 6-7:6-25 7-8:5-26 8-20:5-7,24-26 20-22:5-26
+  path16 4 400,112,6 96,112,2 96,336,2 400,336,3
+  path same
+  brushed pen 6-7:6-25 7-8:5-26 8-20:5-7,24-26 20-22:5-26
+  brushed brush 8-20:7-24
+  strokefill same
+shape1102 text roundr 2 rectangle 20,10 24,50
+  pen 9-10:20-23 10-11:19-24 11-48:19-21,22-24 48-50:19-24
+  path16 4 368,160,6 320,160,2 320,784,2 368,784,3
+  path same
+  brushed pen 9-10:20-23 10-11:19-24 11-48:19-21,22-24 48-50:19-24
+  brushed brush 11-48:21-22
+  strokefill same
+shape1102 text roundr 2 rectangle 41,33 10,12
+  pen 11-12:10-40 12-13:9-41 13-31:9-11,39-41 31-33:9-41
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+shape1102 text roundr 2 rectangle 20,20 22,22
+  pen 19-20:20-21 20-22:19-22
+  path16 4 336,320,6 320,320,2 320,336,2 336,336,3
+  path same
+shape1102 text roundr 2 rectangle 10,12 11,40
+  pen 12-40:9-11
+  path16 4 160,192,6 160,192,2 160,624,2 160,624,3
+  path same
+shape1102 text roundr 3 rectangle 10,12 41,33
+  pen 11-12:9-41 12-14:9-42 14-31:9-12,39-42 31-33:9-42 33-34:10-41
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+  brushed pen 11-12:9-41 12-14:9-42 14-31:9-12,39-42 31-33:9-42 33-34:10-41
+  brushed brush 14-31:12-39
+  strokefill same
+shape1102 text roundr 3 rectangle 6,7 26,22
+  pen 6-7:5-26 7-9:5-27 9-20:5-8,24-27 20-22:5-27 22-23:6-26
+  path16 4 400,112,6 96,112,2 96,336,2 400,336,3
+  path same
+  brushed pen 6-7:5-26 7-9:5-27 9-20:5-8,24-27 20-22:5-27 22-23:6-26
+  brushed brush 9-20:8-24
+  strokefill same
+shape1102 text roundr 3 rectangle 20,10 24,50
+  pen 9-10:19-24 10-50:19-25 50-51:20-24
+  path16 4 368,160,6 320,160,2 320,784,2 368,784,3
+  path same
+  brushed pen 9-10:19-24 10-50:19-25 50-51:20-24
+  brushed brush -
+  strokefill same
+shape1102 text roundr 3 rectangle 41,33 10,12
+  pen 11-12:9-41 12-14:9-42 14-31:9-12,39-42 31-33:9-42 33-34:10-41
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+shape1102 text roundr 3 rectangle 20,20 22,22
+  pen 19-20:19-22 20-22:19-23 22-23:20-22
+  path16 4 336,320,6 320,320,2 320,336,2 336,336,3
+  path same
+shape1102 text roundr 3 rectangle 10,12 11,40
+  pen 11-12:10-11 12-40:9-12 40-41:10-11
+  path16 4 160,192,6 160,192,2 160,624,2 160,624,3
+  path same
+shape1102 text roundr 4 rectangle 10,12 41,33
+  pen 10-11:10-40 11-12:9-42 12-14:8-42 14-30:8-12,38-42 30-32:8-42 32-34:9-42
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+  brushed pen 10-11:10-40 11-12:9-42 12-14:8-42 14-30:8-12,38-42 30-32:8-42 32-34:9-42
+  brushed brush 14-30:12-38
+  strokefill same
+shape1102 text roundr 4 rectangle 6,7 26,22
+  pen 5-6:6-25 6-7:5-27 7-9:4-27 9-19:4-8,23-27 19-21:4-27 21-23:5-27
+  path16 4 400,112,6 96,112,2 96,336,2 400,336,3
+  path same
+  brushed pen 5-6:6-25 6-7:5-27 7-9:4-27 9-19:4-8,23-27 19-21:4-27 21-23:5-27
+  brushed brush 9-19:8-23
+  strokefill same
+shape1102 text roundr 4 rectangle 20,10 24,50
+  pen 8-9:20-23 9-10:19-25 10-49:18-25 49-51:19-25
+  path16 4 368,160,6 320,160,2 320,784,2 368,784,3
+  path same
+  brushed pen 8-9:20-23 9-10:19-25 10-49:18-25 49-51:19-25
+  brushed brush -
+  strokefill same
+shape1102 text roundr 4 rectangle 41,33 10,12
+  pen 10-11:10-40 11-12:9-42 12-14:8-42 14-30:8-12,38-42 30-32:8-42 32-34:9-42
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+shape1102 text roundr 4 rectangle 20,20 22,22
+  pen 18-19:20-21 19-20:19-23 20-21:18-23 21-23:19-23
+  path16 4 336,320,6 320,320,2 320,336,2 336,336,3
+  path same
+shape1102 text roundr 4 rectangle 10,12 11,40
+  pen 11-12:9-12 12-40:8-12 40-41:9-12
+  path16 4 160,192,6 160,192,2 160,624,2 160,624,3
+  path same
+shape1102 text roundr 5 rectangle 10,12 41,33
+  pen 10-11:9-42 11-15:8-43 15-30:8-13,38-43 30-34:8-43 34-35:9-42
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+  brushed pen 10-11:9-42 11-15:8-43 15-30:8-13,38-43 30-34:8-43 34-35:9-42
+  brushed brush 15-30:13-38
+  strokefill same
+shape1102 text roundr 5 rectangle 6,7 26,22
+  pen 5-6:5-27 6-10:4-28 10-19:4-9,23-28 19-23:4-28 23-24:5-27
+  path16 4 400,112,6 96,112,2 96,336,2 400,336,3
+  path same
+  brushed pen 5-6:5-27 6-10:4-28 10-19:4-9,23-28 19-23:4-28 23-24:5-27
+  brushed brush 10-19:9-23
+  strokefill same
+shape1102 text roundr 5 rectangle 20,10 24,50
+  pen 8-9:19-25 9-51:18-26 51-52:19-25
+  path16 4 368,160,6 320,160,2 320,784,2 368,784,3
+  path same
+  brushed pen 8-9:19-25 9-51:18-26 51-52:19-25
+  brushed brush -
+  strokefill same
+shape1102 text roundr 5 rectangle 41,33 10,12
+  pen 10-11:9-42 11-15:8-43 15-30:8-13,38-43 30-34:8-43 34-35:9-42
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+shape1102 text roundr 5 rectangle 20,20 22,22
+  pen 18-19:19-23 19-23:18-24 23-24:19-23
+  path16 4 336,320,6 320,320,2 320,336,2 336,336,3
+  path same
+shape1102 text roundr 5 rectangle 10,12 11,40
+  pen 10-11:9-12 11-41:8-13 41-42:9-12
+  path16 4 160,192,6 160,192,2 160,624,2 160,624,3
+  path same
+shape1102 text roundr 6 rectangle 10,12 41,33
+  pen 9-10:10-40 10-11:9-42 11-12:8-43 12-15:7-43 15-29:7-13,37-43 29-32:7-43 32-34:8-43 34-35:9-42
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+  brushed pen 9-10:10-40 10-11:9-42 11-12:8-43 12-15:7-43 15-29:7-13,37-43 29-32:7-43 32-34:8-43 34-35:9-42
+  brushed brush 15-29:13-37
+  strokefill same
+shape1102 text roundr 6 rectangle 6,7 26,22
+  pen 4-5:6-25 5-6:5-27 6-7:4-28 7-10:3-28 10-18:3-9,22-28 18-21:3-28 21-23:4-28 23-24:5-27
+  path16 4 400,112,6 96,112,2 96,336,2 400,336,3
+  path same
+  brushed pen 4-5:6-25 5-6:5-27 6-7:4-28 7-10:3-28 10-18:3-9,22-28 18-21:3-28 21-23:4-28 23-24:5-27
+  brushed brush 10-18:9-22
+  strokefill same
+shape1102 text roundr 6 rectangle 20,10 24,50
+  pen 7-8:20-23 8-9:19-25 9-10:18-26 10-49:17-26 49-51:18-26 51-52:19-25
+  path16 4 368,160,6 320,160,2 320,784,2 368,784,3
+  path same
+  brushed pen 7-8:20-23 8-9:19-25 9-10:18-26 10-49:17-26 49-51:18-26 51-52:19-25
+  brushed brush -
+  strokefill same
+shape1102 text roundr 6 rectangle 41,33 10,12
+  pen 9-10:10-40 10-11:9-42 11-12:8-43 12-15:7-43 15-29:7-13,37-43 29-32:7-43 32-34:8-43 34-35:9-42
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+shape1102 text roundr 6 rectangle 20,20 22,22
+  pen 17-18:20-21 18-19:19-23 19-20:18-24 20-21:17-24 21-23:18-24 23-24:19-23
+  path16 4 336,320,6 320,320,2 320,336,2 336,336,3
+  path same
+shape1102 text roundr 6 rectangle 10,12 11,40
+  pen 10-11:9-12 11-12:8-13 12-40:7-13 40-41:8-13 41-42:9-12
+  path16 4 160,192,6 160,192,2 160,624,2 160,624,3
+  path same
+shape1102 text roundr 7 rectangle 10,12 41,33
+  pen 9-10:9-42 10-11:8-43 11-16:7-44 16-29:7-14,37-44 29-34:7-44 34-35:8-43 35-36:9-42
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+  brushed pen 9-10:9-42 10-11:8-43 11-16:7-44 16-29:7-14,37-44 29-34:7-44 34-35:8-43 35-36:9-42
+  brushed brush 16-29:14-37
+  strokefill same
+shape1102 text roundr 7 rectangle 6,7 26,22
+  pen 4-5:5-27 5-6:4-28 6-11:3-29 11-18:3-10,22-29 18-23:3-29 23-24:4-28 24-25:5-27
+  path16 4 400,112,6 96,112,2 96,336,2 400,336,3
+  path same
+  brushed pen 4-5:5-27 5-6:4-28 6-11:3-29 11-18:3-10,22-29 18-23:3-29 23-24:4-28 24-25:5-27
+  brushed brush 11-18:10-22
+  strokefill same
+shape1102 text roundr 7 rectangle 20,10 24,50
+  pen 7-8:19-25 8-9:18-26 9-51:17-27 51-52:18-26 52-53:19-25
+  path16 4 368,160,6 320,160,2 320,784,2 368,784,3
+  path same
+  brushed pen 7-8:19-25 8-9:18-26 9-51:17-27 51-52:18-26 52-53:19-25
+  brushed brush -
+  strokefill same
+shape1102 text roundr 7 rectangle 41,33 10,12
+  pen 9-10:9-42 10-11:8-43 11-16:7-44 16-29:7-14,37-44 29-34:7-44 34-35:8-43 35-36:9-42
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+shape1102 text roundr 7 rectangle 20,20 22,22
+  pen 17-18:19-23 18-19:18-24 19-23:17-25 23-24:18-24 24-25:19-23
+  path16 4 336,320,6 320,320,2 320,336,2 336,336,3
+  path same
+shape1102 text roundr 7 rectangle 10,12 11,40
+  pen 9-10:9-12 10-11:8-13 11-41:7-14 41-42:8-13 42-43:9-12
+  path16 4 160,192,6 160,192,2 160,624,2 160,624,3
+  path same
+shape1102 text roundr 8 rectangle 10,12 41,33
+  pen 8-9:10-40 9-10:8-43 10-12:7-44 12-16:6-44 16-28:6-14,36-44 28-33:6-44 33-35:7-44 35-36:8-43
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+  brushed pen 8-9:10-40 9-10:8-43 10-12:7-44 12-16:6-44 16-28:6-14,36-44 28-33:6-44 33-35:7-44 35-36:8-43
+  brushed brush 16-28:14-36
+  strokefill same
+shape1102 text roundr 8 rectangle 6,7 26,22
+  pen 3-4:6-25 4-5:4-28 5-7:3-29 7-11:2-29 11-17:2-10,21-29 17-22:2-29 22-24:3-29 24-25:4-28
+  path16 4 400,112,6 96,112,2 96,336,2 400,336,3
+  path same
+  brushed pen 3-4:6-25 4-5:4-28 5-7:3-29 7-11:2-29 11-17:2-10,21-29 17-22:2-29 22-24:3-29 24-25:4-28
+  brushed brush 11-17:10-21
+  strokefill same
+shape1102 text roundr 8 rectangle 20,10 24,50
+  pen 6-7:20-23 7-8:18-26 8-10:17-27 10-50:16-27 50-52:17-27 52-53:18-26
+  path16 4 368,160,6 320,160,2 320,784,2 368,784,3
+  path same
+  brushed pen 6-7:20-23 7-8:18-26 8-10:17-27 10-50:16-27 50-52:17-27 52-53:18-26
+  brushed brush -
+  strokefill same
+shape1102 text roundr 8 rectangle 41,33 10,12
+  pen 8-9:10-40 9-10:8-43 10-12:7-44 12-16:6-44 16-28:6-14,36-44 28-33:6-44 33-35:7-44 35-36:8-43
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+shape1102 text roundr 8 rectangle 20,20 22,22
+  pen 16-17:20-21 17-18:18-24 18-20:17-25 20-22:16-25 22-24:17-25 24-25:18-24
+  path16 4 336,320,6 320,320,2 320,336,2 336,336,3
+  path same
+shape1102 text roundr 8 rectangle 10,12 11,40
+  pen 9-10:8-13 10-12:7-14 12-40:6-14 40-42:7-14 42-43:8-13
+  path16 4 160,192,6 160,192,2 160,624,2 160,624,3
+  path same
+shape1102 text roundr 12 rectangle 10,12 41,33
+  pen 6-7:10-40 7-8:8-43 8-10:6-45 10-12:5-46 12-18:4-46 18-26:4-16,34-46 26-33:4-46 33-35:5-46 35-37:6-45 37-38:8-43
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+  brushed pen 6-7:10-40 7-8:8-43 8-10:6-45 10-12:5-46 12-18:4-46 18-26:4-16,34-46 26-33:4-46 33-35:5-46 35-37:6-45 37-38:8-43
+  brushed brush 18-26:16-34
+  strokefill same
+shape1102 text roundr 12 rectangle 6,7 26,22
+  pen 1-2:6-25 2-3:4-28 3-5:2-30 5-7:1-31 7-13:0-31 13-15:0-12,19-31 15-22:0-31 22-24:1-31 24-26:2-30 26-27:4-28
+  path16 4 400,112,6 96,112,2 96,336,2 400,336,3
+  path same
+  brushed pen 1-2:6-25 2-3:4-28 3-5:2-30 5-7:1-31 7-13:0-31 13-15:0-12,19-31 15-22:0-31 22-24:1-31 24-26:2-30 26-27:4-28
+  brushed brush 13-15:12-19
+  strokefill same
+shape1102 text roundr 12 rectangle 20,10 24,50
+  pen 4-5:20-23 5-6:18-26 6-8:16-28 8-10:15-29 10-50:14-29 50-52:15-29 52-54:16-28 54-55:18-26
+  path16 4 368,160,6 320,160,2 320,784,2 368,784,3
+  path same
+  brushed pen 4-5:20-23 5-6:18-26 6-8:16-28 8-10:15-29 10-50:14-29 50-52:15-29 52-54:16-28 54-55:18-26
+  brushed brush -
+  strokefill same
+shape1102 text roundr 12 rectangle 41,33 10,12
+  pen 6-7:10-40 7-8:8-43 8-10:6-45 10-12:5-46 12-18:4-46 18-26:4-16,34-46 26-33:4-46 33-35:5-46 35-37:6-45 37-38:8-43
+  path16 4 640,192,6 160,192,2 160,512,2 640,512,3
+  path same
+shape1102 text roundr 12 rectangle 20,20 22,22
+  pen 14-15:20-21 15-16:18-24 16-18:16-26 18-20:15-27 20-22:14-27 22-24:15-27 24-26:16-26 26-27:18-24
+  path16 4 336,320,6 320,320,2 320,336,2 336,336,3
+  path same
+shape1102 text roundr 12 rectangle 10,12 11,40
+  pen 7-8:8-13 8-10:6-15 10-12:5-16 12-40:4-16 40-42:5-16 42-44:6-15 44-45:8-13
+  path16 4 160,192,6 160,192,2 160,624,2 160,624,3
+  path same
+shape1102 text insidem 2 rectangle 10,12 41,33
+  pen 12-14:10-41 14-31:10-12,39-41 31-33:10-41
+  path16 4 640,208,6 176,208,2 176,512,2 640,512,3
+  path same
+  brushed pen 12-14:10-41 14-31:10-12,39-41 31-33:10-41
+  brushed brush 14-31:12-39
+  strokefill same
+shape1102 text insidem 2 rectangle 6,7 26,22
+  pen 7-9:6-26 9-20:6-8,24-26 20-22:6-26
+  path16 4 400,128,6 112,128,2 112,336,2 400,336,3
+  path same
+  brushed pen 7-9:6-26 9-20:6-8,24-26 20-22:6-26
+  brushed brush 9-20:8-24
+  strokefill same
+shape1102 text insidem 2 rectangle 20,10 24,50
+  pen 10-50:20-24
+  path16 4 368,176,6 336,176,2 336,784,2 368,784,3
+  path same
+  brushed pen 10-50:20-24
+  brushed brush -
+  strokefill same
+shape1102 text insidem 2 rectangle 41,33 10,12
+  pen 12-14:10-41 14-31:10-12,39-41 31-33:10-41
+  path16 4 640,208,6 176,208,2 176,512,2 640,512,3
+  path same
+shape1102 text insidem 2 rectangle 20,20 22,22
+  pen -
+  path16 4 336,336,6 336,336,2 336,336,2 336,336,3
+  path same
+shape1102 text insidem 2 rectangle 10,12 11,40
+  pen 12-40:10-11
+  path16 4 176,192,6 160,192,2 160,640,2 176,640,3
+  path differs
+shape1102 text insidem 3 rectangle 10,12 41,33
+  pen 12-15:10-41 15-30:10-13,38-41 30-33:10-41
+  path16 4 632,216,6 184,216,2 184,504,2 632,504,3
+  path same
+  brushed pen 12-15:10-41 15-30:10-13,38-41 30-33:10-41
+  brushed brush 15-30:13-38
+  strokefill same
+shape1102 text insidem 3 rectangle 6,7 26,22
+  pen 7-10:6-26 10-19:6-9,23-26 19-22:6-26
+  path16 4 392,136,6 120,136,2 120,328,2 392,328,3
+  path same
+  brushed pen 7-10:6-26 10-19:6-9,23-26 19-22:6-26
+  brushed brush 10-19:9-23
+  strokefill same
+shape1102 text insidem 3 rectangle 20,10 24,50
+  pen 10-50:20-24
+  path16 4 360,184,6 344,184,2 344,776,2 360,776,3
+  path same
+  brushed pen 10-50:20-24
+  brushed brush -
+  strokefill same
+shape1102 text insidem 3 rectangle 41,33 10,12
+  pen 12-15:10-41 15-30:10-13,38-41 30-33:10-41
+  path16 4 632,216,6 184,216,2 184,504,2 632,504,3
+  path same
+shape1102 text insidem 3 rectangle 20,20 22,22
+  pen 20-22:20-22
+  path16 4 352,320,6 320,320,2 320,352,2 352,352,3
+  path differs
+shape1102 text insidem 3 rectangle 10,12 11,40
+  pen 12-40:10-11
+  path16 4 176,192,6 160,192,2 160,640,2 176,640,3
+  path differs
+shape1102 text insidem 4 rectangle 10,12 41,33
+  pen 12-16:10-41 16-29:10-14,37-41 29-33:10-41
+  path16 4 624,224,6 192,224,2 192,496,2 624,496,3
+  path same
+  brushed pen 12-16:10-41 16-29:10-14,37-41 29-33:10-41
+  brushed brush 16-29:14-37
+  strokefill same
+shape1102 text insidem 4 rectangle 6,7 26,22
+  pen 7-11:6-26 11-18:6-10,22-26 18-22:6-26
+  path16 4 384,144,6 128,144,2 128,320,2 384,320,3
+  path same
+  brushed pen 7-11:6-26 11-18:6-10,22-26 18-22:6-26
+  brushed brush 11-18:10-22
+  strokefill same
+shape1102 text insidem 4 rectangle 20,10 24,50
+  pen 12-48:20-24
+  path16 4 352,192,6 352,192,2 352,768,2 352,768,3
+  path same
+  brushed pen 12-48:20-24
+  brushed brush -
+  strokefill same
+shape1102 text insidem 4 rectangle 41,33 10,12
+  pen 12-16:10-41 16-29:10-14,37-41 29-33:10-41
+  path16 4 624,224,6 192,224,2 192,496,2 624,496,3
+  path same
+shape1102 text insidem 4 rectangle 20,20 22,22
+  pen 20-22:20-22
+  path16 4 352,320,6 320,320,2 320,352,2 352,352,3
+  path differs
+shape1102 text insidem 4 rectangle 10,12 11,40
+  pen 12-40:10-11
+  path16 4 176,192,6 160,192,2 160,640,2 176,640,3
+  path differs
+shape1102 text insidem 5 rectangle 10,12 41,33
+  pen 12-17:10-41 17-28:10-15,36-41 28-33:10-41
+  path16 4 616,232,6 200,232,2 200,488,2 616,488,3
+  path same
+  brushed pen 12-17:10-41 17-28:10-15,36-41 28-33:10-41
+  brushed brush 17-28:15-36
+  strokefill same
+shape1102 text insidem 5 rectangle 6,7 26,22
+  pen 7-12:6-26 12-17:6-11,21-26 17-22:6-26
+  path16 4 376,152,6 136,152,2 136,312,2 376,312,3
+  path same
+  brushed pen 7-12:6-26 12-17:6-11,21-26 17-22:6-26
+  brushed brush 12-17:11-21
+  strokefill same
+shape1102 text insidem 5 rectangle 20,10 24,50
+  pen 10-50:20-24
+  path16 4 384,160,6 320,160,2 320,800,2 384,800,3
+  path differs
+  brushed pen 10-50:20-24
+  brushed brush -
+  strokefill pen 8-53:18-27
+  strokefill brush -
+shape1102 text insidem 5 rectangle 41,33 10,12
+  pen 12-17:10-41 17-28:10-15,36-41 28-33:10-41
+  path16 4 616,232,6 200,232,2 200,488,2 616,488,3
+  path same
+shape1102 text insidem 5 rectangle 20,20 22,22
+  pen 20-22:20-22
+  path16 4 352,320,6 320,320,2 320,352,2 352,352,3
+  path differs
+shape1102 text insidem 5 rectangle 10,12 11,40
+  pen 12-40:10-11
+  path16 4 176,192,6 160,192,2 160,640,2 176,640,3
+  path differs
+shape1102 text insidem 6 rectangle 10,12 41,33
+  pen 12-18:10-41 18-27:10-16,35-41 27-33:10-41
+  path16 4 608,240,6 208,240,2 208,480,2 608,480,3
+  path same
+  brushed pen 12-18:10-41 18-27:10-16,35-41 27-33:10-41
+  brushed brush 18-27:16-35
+  strokefill same
+shape1102 text insidem 6 rectangle 6,7 26,22
+  pen 7-13:6-26 13-16:6-12,20-26 16-22:6-26
+  path16 4 368,160,6 144,160,2 144,304,2 368,304,3
+  path same
+  brushed pen 7-13:6-26 13-16:6-12,20-26 16-22:6-26
+  brushed brush 13-16:12-20
+  strokefill same
+shape1102 text insidem 6 rectangle 20,10 24,50
+  pen 10-50:20-24
+  path16 4 384,160,6 320,160,2 320,800,2 384,800,3
+  path differs
+  brushed pen 10-50:20-24
+  brushed brush -
+  strokefill pen 7-53:17-27
+  strokefill brush -
+shape1102 text insidem 6 rectangle 41,33 10,12
+  pen 12-18:10-41 18-27:10-16,35-41 27-33:10-41
+  path16 4 608,240,6 208,240,2 208,480,2 608,480,3
+  path same
+shape1102 text insidem 6 rectangle 20,20 22,22
+  pen 20-22:20-22
+  path16 4 352,320,6 320,320,2 320,352,2 352,352,3
+  path differs
+shape1102 text insidem 6 rectangle 10,12 11,40
+  pen 12-40:10-11
+  path16 4 176,192,6 160,192,2 160,640,2 176,640,3
+  path differs
+shape1102 text insidem 7 rectangle 10,12 41,33
+  pen 12-19:10-41 19-26:10-17,34-41 26-33:10-41
+  path16 4 600,248,6 216,248,2 216,472,2 600,472,3
+  path same
+  brushed pen 12-19:10-41 19-26:10-17,34-41 26-33:10-41
+  brushed brush 19-26:17-34
+  strokefill same
+shape1102 text insidem 7 rectangle 6,7 26,22
+  pen 7-14:6-26 14-15:6-13,19-26 15-22:6-26
+  path16 4 360,168,6 152,168,2 152,296,2 360,296,3
+  path same
+  brushed pen 7-14:6-26 14-15:6-13,19-26 15-22:6-26
+  brushed brush 14-15:13-19
+  strokefill same
+shape1102 text insidem 7 rectangle 20,10 24,50
+  pen 10-50:20-24
+  path16 4 384,160,6 320,160,2 320,800,2 384,800,3
+  path differs
+  brushed pen 10-50:20-24
+  brushed brush -
+  strokefill pen 7-54:17-28
+  strokefill brush -
+shape1102 text insidem 7 rectangle 41,33 10,12
+  pen 12-19:10-41 19-26:10-17,34-41 26-33:10-41
+  path16 4 600,248,6 216,248,2 216,472,2 600,472,3
+  path same
+shape1102 text insidem 7 rectangle 20,20 22,22
+  pen 20-22:20-22
+  path16 4 352,320,6 320,320,2 320,352,2 352,352,3
+  path differs
+shape1102 text insidem 7 rectangle 10,12 11,40
+  pen 12-40:10-11
+  path16 4 176,192,6 160,192,2 160,640,2 176,640,3
+  path differs
+shape1102 text insidem 8 rectangle 10,12 41,33
+  pen 12-20:10-41 20-25:10-18,33-41 25-33:10-41
+  path16 4 592,256,6 224,256,2 224,464,2 592,464,3
+  path same
+  brushed pen 12-20:10-41 20-25:10-18,33-41 25-33:10-41
+  brushed brush 20-25:18-33
+  strokefill same
+shape1102 text insidem 8 rectangle 6,7 26,22
+  pen 7-22:6-26
+  path16 4 352,176,6 160,176,2 160,288,2 352,288,3
+  path same
+  brushed pen 7-22:6-26
+  brushed brush -
+  strokefill same
+shape1102 text insidem 8 rectangle 20,10 24,50
+  pen 10-50:20-24
+  path16 4 384,160,6 320,160,2 320,800,2 384,800,3
+  path differs
+  brushed pen 10-50:20-24
+  brushed brush -
+  strokefill pen 6-54:16-28
+  strokefill brush -
+shape1102 text insidem 8 rectangle 41,33 10,12
+  pen 12-20:10-41 20-25:10-18,33-41 25-33:10-41
+  path16 4 592,256,6 224,256,2 224,464,2 592,464,3
+  path same
+shape1102 text insidem 8 rectangle 20,20 22,22
+  pen 20-22:20-22
+  path16 4 352,320,6 320,320,2 320,352,2 352,352,3
+  path differs
+shape1102 text insidem 8 rectangle 10,12 11,40
+  pen 12-40:10-11
+  path16 4 176,192,6 160,192,2 160,640,2 176,640,3
+  path differs
+shape1102 text insidem 12 rectangle 10,12 41,33
+  pen 12-33:10-41
+  path16 4 560,288,6 256,288,2 256,432,2 560,432,3
+  path same
+  brushed pen 12-33:10-41
+  brushed brush -
+  strokefill same
+shape1102 text insidem 12 rectangle 6,7 26,22
+  pen 7-22:6-26
+  path16 4 320,208,6 192,208,2 192,256,2 320,256,3
+  path same
+  brushed pen 7-22:6-26
+  brushed brush -
+  strokefill same
+shape1102 text insidem 12 rectangle 20,10 24,50
+  pen 10-50:20-24
+  path16 4 384,160,6 320,160,2 320,800,2 384,800,3
+  path differs
+  brushed pen 10-50:20-24
+  brushed brush -
+  strokefill pen 4-56:14-30
+  strokefill brush -
+shape1102 text insidem 12 rectangle 41,33 10,12
+  pen 12-33:10-41
+  path16 4 560,288,6 256,288,2 256,432,2 560,432,3
+  path same
+shape1102 text insidem 12 rectangle 20,20 22,22
+  pen 20-22:20-22
+  path16 4 352,320,6 320,320,2 320,352,2 352,352,3
+  path differs
+shape1102 text insidem 12 rectangle 10,12 11,40
+  pen 12-40:10-11
+  path16 4 176,192,6 160,192,2 160,640,2 176,640,3
+  path differs
+shape1102 text insideb 2 rectangle 10,12 41,33
+  pen 12-13:11-40 13-14:10-41 14-31:10-12,39-41 31-33:10-41
+  path16 4 640,208,6 176,208,2 176,512,2 640,512,3
+  path same
+  brushed pen 12-13:11-40 13-14:10-41 14-31:10-12,39-41 31-33:10-41
+  brushed brush 14-31:12-39
+  strokefill same
+shape1102 text insideb 2 rectangle 6,7 26,22
+  pen 7-8:7-25 8-9:6-26 9-20:6-8,24-26 20-22:6-26
+  path16 4 400,128,6 112,128,2 112,336,2 400,336,3
+  path same
+  brushed pen 7-8:7-25 8-9:6-26 9-20:6-8,24-26 20-22:6-26
+  brushed brush 9-20:8-24
+  strokefill same
+shape1102 text insideb 2 rectangle 20,10 24,50
+  pen 10-11:21-23 11-50:20-24
+  path16 4 368,176,6 336,176,2 336,784,2 368,784,3
+  path same
+  brushed pen 10-11:21-23 11-50:20-24
+  brushed brush -
+  strokefill same
+shape1102 text insideb 2 rectangle 41,33 10,12
+  pen 12-13:11-40 13-14:10-41 14-31:10-12,39-41 31-33:10-41
+  path16 4 640,208,6 176,208,2 176,512,2 640,512,3
+  path same
+shape1102 text insideb 2 rectangle 20,20 22,22
+  pen -
+  path16 4 336,336,6 336,336,2 336,336,2 336,336,3
+  path same
+shape1102 text insideb 2 rectangle 10,12 11,40
+  pen 12-40:10-11
+  path16 4 176,192,6 160,192,2 160,640,2 176,640,3
+  path differs
+shape1102 text insideb 3 rectangle 10,12 41,33
+  pen 12-13:12-40 13-14:11-41 14-15:10-41 15-30:10-13,38-41 30-32:10-41 32-33:11-41
+  path16 4 632,216,6 184,216,2 184,504,2 632,504,3
+  path same
+  brushed pen 12-13:12-40 13-14:11-41 14-15:10-41 15-30:10-13,38-41 30-32:10-41 32-33:11-41
+  brushed brush 15-30:13-38
+  strokefill same
+shape1102 text insideb 3 rectangle 6,7 26,22
+  pen 7-8:8-25 8-9:7-26 9-10:6-26 10-19:6-9,23-26 19-21:6-26 21-22:7-26
+  path16 4 392,136,6 120,136,2 120,328,2 392,328,3
+  path same
+  brushed pen 7-8:8-25 8-9:7-26 9-10:6-26 10-19:6-9,23-26 19-21:6-26 21-22:7-26
+  brushed brush 10-19:9-23
+  strokefill same
+shape1102 text insideb 3 rectangle 20,10 24,50
+  pen 10-11:22-23 11-12:21-24 12-49:20-24 49-50:21-24
+  path16 4 360,184,6 344,184,2 344,776,2 360,776,3
+  path same
+  brushed pen 10-11:22-23 11-12:21-24 12-49:20-24 49-50:21-24
+  brushed brush -
+  strokefill same
+shape1102 text insideb 3 rectangle 41,33 10,12
+  pen 12-13:12-40 13-14:11-41 14-15:10-41 15-30:10-13,38-41 30-32:10-41 32-33:11-41
+  path16 4 632,216,6 184,216,2 184,504,2 632,504,3
+  path same
+shape1102 text insideb 3 rectangle 20,20 22,22
+  pen 20-22:20-22
+  path16 4 352,320,6 320,320,2 320,352,2 352,352,3
+  path differs
+shape1102 text insideb 3 rectangle 10,12 11,40
+  pen 12-40:10-11
+  path16 4 176,192,6 160,192,2 160,640,2 176,640,3
+  path differs
+shape1102 text insideb 4 rectangle 10,12 41,33
+  pen 12-13:12-39 13-14:11-40 14-16:10-41 16-29:10-14,37-41 29-32:10-41 32-33:11-40
+  path16 4 624,224,6 192,224,2 192,496,2 624,496,3
+  path same
+  brushed pen 12-13:12-39 13-14:11-40 14-16:10-41 16-29:10-14,37-41 29-32:10-41 32-33:11-40
+  brushed brush 16-29:14-37
+  strokefill same
+shape1102 text insideb 4 rectangle 6,7 26,22
+  pen 7-8:8-24 8-9:7-25 9-11:6-26 11-18:6-10,22-26 18-21:6-26 21-22:7-25
+  path16 4 384,144,6 128,144,2 128,320,2 384,320,3
+  path same
+  brushed pen 7-8:8-24 8-9:7-25 9-11:6-26 11-18:6-10,22-26 18-21:6-26 21-22:7-25
+  brushed brush 11-18:10-22
+  strokefill same
+shape1102 text insideb 4 rectangle 20,10 24,50
+  pen 12-48:20-24
+  path16 4 352,192,6 352,192,2 352,768,2 352,768,3
+  path same
+  brushed pen 12-48:20-24
+  brushed brush -
+  strokefill same
+shape1102 text insideb 4 rectangle 41,33 10,12
+  pen 12-13:12-39 13-14:11-40 14-16:10-41 16-29:10-14,37-41 29-32:10-41 32-33:11-40
+  path16 4 624,224,6 192,224,2 192,496,2 624,496,3
+  path same
+shape1102 text insideb 4 rectangle 20,20 22,22
+  pen 20-22:20-22
+  path16 4 352,320,6 320,320,2 320,352,2 352,352,3
+  path differs
+shape1102 text insideb 4 rectangle 10,12 11,40
+  pen 12-40:10-11
+  path16 4 176,192,6 160,192,2 160,640,2 176,640,3
+  path differs
+shape1102 text insideb 5 rectangle 10,12 41,33
+  pen 12-13:13-39 13-14:12-40 14-15:11-41 15-17:10-41 17-28:10-15,36-41 28-31:10-41 31-32:11-41 32-33:12-40
+  path16 4 616,232,6 200,232,2 200,488,2 616,488,3
+  path same
+  brushed pen 12-13:13-39 13-14:12-40 14-15:11-41 15-17:10-41 17-28:10-15,36-41 28-31:10-41 31-32:11-41 32-33:12-40
+  brushed brush 17-28:15-36
+  strokefill same
+shape1102 text insideb 5 rectangle 6,7 26,22
+  pen 7-8:9-24 8-9:8-25 9-10:7-26 10-12:6-26 12-17:6-11,21-26 17-20:6-26 20-21:7-26 21-22:8-25
+  path16 4 376,152,6 136,152,2 136,312,2 376,312,3
+  path same
+  brushed pen 7-8:9-24 8-9:8-25 9-10:7-26 10-12:6-26 12-17:6-11,21-26 17-20:6-26 20-21:7-26 21-22:8-25
+  brushed brush 12-17:11-21
+  strokefill same
+shape1102 text insideb 5 rectangle 20,10 24,50
+  pen 10-50:20-24
+  path16 4 384,160,6 320,160,2 320,800,2 384,800,3
+  path differs
+  brushed pen 10-50:20-24
+  brushed brush -
+  strokefill pen 8-9:20-25 9-10:19-26 10-51:18-27 51-52:19-26 52-53:20-25
+  strokefill brush -
+shape1102 text insideb 5 rectangle 41,33 10,12
+  pen 12-13:13-39 13-14:12-40 14-15:11-41 15-17:10-41 17-28:10-15,36-41 28-31:10-41 31-32:11-41 32-33:12-40
+  path16 4 616,232,6 200,232,2 200,488,2 616,488,3
+  path same
+shape1102 text insideb 5 rectangle 20,20 22,22
+  pen 20-22:20-22
+  path16 4 352,320,6 320,320,2 320,352,2 352,352,3
+  path differs
+shape1102 text insideb 5 rectangle 10,12 11,40
+  pen 12-40:10-11
+  path16 4 176,192,6 160,192,2 160,640,2 176,640,3
+  path differs
+shape1102 text insideb 6 rectangle 10,12 41,33
+  pen 12-13:13-38 13-14:12-39 14-15:11-40 15-18:10-41 18-27:10-16,35-41 27-31:10-41 31-32:11-40 32-33:12-39
+  path16 4 608,240,6 208,240,2 208,480,2 608,480,3
+  path same
+  brushed pen 12-13:13-38 13-14:12-39 14-15:11-40 15-18:10-41 18-27:10-16,35-41 27-31:10-41 31-32:11-40 32-33:12-39
+  brushed brush 18-27:16-35
+  strokefill same
+shape1102 text insideb 6 rectangle 6,7 26,22
+  pen 7-8:9-23 8-9:8-24 9-10:7-25 10-13:6-26 13-16:6-12,20-26 16-20:6-26 20-21:7-25 21-22:8-24
+  path16 4 368,160,6 144,160,2 144,304,2 368,304,3
+  path same
+  brushed pen 7-8:9-23 8-9:8-24 9-10:7-25 10-13:6-26 13-16:6-12,20-26 16-20:6-26 20-21:7-25 21-22:8-24
+  brushed brush 13-16:12-20
+  strokefill same
+shape1102 text insideb 6 rectangle 20,10 24,50
+  pen 10-50:20-24
+  path16 4 384,160,6 320,160,2 320,800,2 384,800,3
+  path differs
+  brushed pen 10-50:20-24
+  brushed brush -
+  strokefill pen 7-8:20-24 8-9:19-25 9-10:18-26 10-51:17-27 51-52:18-26 52-53:19-25
+  strokefill brush -
+shape1102 text insideb 6 rectangle 41,33 10,12
+  pen 12-13:13-38 13-14:12-39 14-15:11-40 15-18:10-41 18-27:10-16,35-41 27-31:10-41 31-32:11-40 32-33:12-39
+  path16 4 608,240,6 208,240,2 208,480,2 608,480,3
+  path same
+shape1102 text insideb 6 rectangle 20,20 22,22
+  pen 20-22:20-22
+  path16 4 352,320,6 320,320,2 320,352,2 352,352,3
+  path differs
+shape1102 text insideb 6 rectangle 10,12 11,40
+  pen 12-40:10-11
+  path16 4 176,192,6 160,192,2 160,640,2 176,640,3
+  path differs
+shape1102 text insideb 7 rectangle 10,12 41,33
+  pen 12-13:14-38 13-14:13-39 14-15:12-40 15-16:11-41 16-19:10-41 19-26:10-17,34-41 26-30:10-41 30-31:11-41 31-32:12-40 32-33:13-39
+  path16 4 600,248,6 216,248,2 216,472,2 600,472,3
+  path same
+  brushed pen 12-13:14-38 13-14:13-39 14-15:12-40 15-16:11-41 16-19:10-41 19-26:10-17,34-41 26-30:10-41 30-31:11-41 31-32:12-40 32-33:13-39
+  brushed brush 19-26:17-34
+  strokefill same
+shape1102 text insideb 7 rectangle 6,7 26,22
+  pen 7-8:10-23 8-9:9-24 9-10:8-25 10-11:7-26 11-14:6-26 14-15:6-13,19-26 15-19:6-26 19-20:7-26 20-21:8-25 21-22:9-24
+  path16 4 360,168,6 152,168,2 152,296,2 360,296,3
+  path same
+  brushed pen 7-8:10-23 8-9:9-24 9-10:8-25 10-11:7-26 11-14:6-26 14-15:6-13,19-26 15-19:6-26 19-20:7-26 20-21:8-25 21-22:9-24
+  brushed brush 14-15:13-19
+  strokefill same
+shape1102 text insideb 7 rectangle 20,10 24,50
+  pen 10-50:20-24
+  path16 4 384,160,6 320,160,2 320,800,2 384,800,3
+  path differs
+  brushed pen 10-50:20-24
+  brushed brush -
+  strokefill pen 7-8:20-25 8-9:19-26 9-10:18-27 10-51:17-28 51-52:18-27 52-53:19-26 53-54:20-25
+  strokefill brush -
+shape1102 text insideb 7 rectangle 41,33 10,12
+  pen 12-13:14-38 13-14:13-39 14-15:12-40 15-16:11-41 16-19:10-41 19-26:10-17,34-41 26-30:10-41 30-31:11-41 31-32:12-40 32-33:13-39
+  path16 4 600,248,6 216,248,2 216,472,2 600,472,3
+  path same
+shape1102 text insideb 7 rectangle 20,20 22,22
+  pen 20-22:20-22
+  path16 4 352,320,6 320,320,2 320,352,2 352,352,3
+  path differs
+shape1102 text insideb 7 rectangle 10,12 11,40
+  pen 12-40:10-11
+  path16 4 176,192,6 160,192,2 160,640,2 176,640,3
+  path differs
+shape1102 text insideb 8 rectangle 10,12 41,33
+  pen 12-13:14-37 13-14:13-38 14-15:12-39 15-16:11-40 16-20:10-41 20-25:10-18,33-41 25-30:10-41 30-31:11-40 31-32:12-39 32-33:13-38
+  path16 4 592,256,6 224,256,2 224,464,2 592,464,3
+  path same
+  brushed pen 12-13:14-37 13-14:13-38 14-15:12-39 15-16:11-40 16-20:10-41 20-25:10-18,33-41 25-30:10-41 30-31:11-40 31-32:12-39 32-33:13-38
+  brushed brush 20-25:18-33
+  strokefill same
+shape1102 text insideb 8 rectangle 6,7 26,22
+  pen 7-8:10-22 8-9:9-23 9-10:8-24 10-11:7-25 11-19:6-26 19-20:7-25 20-21:8-24 21-22:9-23
+  path16 4 352,176,6 160,176,2 160,288,2 352,288,3
+  path same
+  brushed pen 7-8:10-22 8-9:9-23 9-10:8-24 10-11:7-25 11-19:6-26 19-20:7-25 20-21:8-24 21-22:9-23
+  brushed brush -
+  strokefill same
+shape1102 text insideb 8 rectangle 20,10 24,50
+  pen 10-50:20-24
+  path16 4 384,160,6 320,160,2 320,800,2 384,800,3
+  path differs
+  brushed pen 10-50:20-24
+  brushed brush -
+  strokefill pen 6-7:20-24 7-8:19-25 8-9:18-26 9-10:17-27 10-51:16-28 51-52:17-27 52-53:18-26 53-54:19-25
+  strokefill brush -
+shape1102 text insideb 8 rectangle 41,33 10,12
+  pen 12-13:14-37 13-14:13-38 14-15:12-39 15-16:11-40 16-20:10-41 20-25:10-18,33-41 25-30:10-41 30-31:11-40 31-32:12-39 32-33:13-38
+  path16 4 592,256,6 224,256,2 224,464,2 592,464,3
+  path same
+shape1102 text insideb 8 rectangle 20,20 22,22
+  pen 20-22:20-22
+  path16 4 352,320,6 320,320,2 320,352,2 352,352,3
+  path differs
+shape1102 text insideb 8 rectangle 10,12 11,40
+  pen 12-40:10-11
+  path16 4 176,192,6 160,192,2 160,640,2 176,640,3
+  path differs
+shape1102 text insideb 12 rectangle 10,12 41,33
+  pen 12-13:16-35 13-14:15-36 14-15:14-37 15-16:13-38 16-17:12-39 17-18:11-40 18-28:10-41 28-29:11-40 29-30:12-39 30-31:13-38 31-32:14-37 32-33:15-36
+  path16 4 560,288,6 256,288,2 256,432,2 560,432,3
+  path same
+  brushed pen 12-13:16-35 13-14:15-36 14-15:14-37 15-16:13-38 16-17:12-39 17-18:11-40 18-28:10-41 28-29:11-40 29-30:12-39 30-31:13-38 31-32:14-37 32-33:15-36
+  brushed brush -
+  strokefill same
+shape1102 text insideb 12 rectangle 6,7 26,22
+  pen 7-8:12-20 8-9:11-21 9-10:10-22 10-11:9-23 11-12:8-24 12-13:7-25 13-17:6-26 17-18:7-25 18-19:8-24 19-20:9-23 20-21:10-22 21-22:11-21
+  path16 4 320,208,6 192,208,2 192,256,2 320,256,3
+  path same
+  brushed pen 7-8:12-20 8-9:11-21 9-10:10-22 10-11:9-23 11-12:8-24 12-13:7-25 13-17:6-26 17-18:7-25 18-19:8-24 19-20:9-23 20-21:10-22 21-22:11-21
+  brushed brush -
+  strokefill same
+shape1102 text insideb 12 rectangle 20,10 24,50
+  pen 10-50:20-24
+  path16 4 384,160,6 320,160,2 320,800,2 384,800,3
+  path differs
+  brushed pen 10-50:20-24
+  brushed brush -
+  strokefill pen 4-5:20-24 5-6:19-25 6-7:18-26 7-8:17-27 8-9:16-28 9-10:15-29 10-51:14-30 51-52:15-29 52-53:16-28 53-54:17-27 54-55:18-26 55-56:19-25
+  strokefill brush -
+shape1102 text insideb 12 rectangle 41,33 10,12
+  pen 12-13:16-35 13-14:15-36 14-15:14-37 15-16:13-38 16-17:12-39 17-18:11-40 18-28:10-41 28-29:11-40 29-30:12-39 30-31:13-38 31-32:14-37 32-33:15-36
+  path16 4 560,288,6 256,288,2 256,432,2 560,432,3
+  path same
+shape1102 text insideb 12 rectangle 20,20 22,22
+  pen 20-22:20-22
+  path16 4 352,320,6 320,320,2 320,352,2 352,352,3
+  path differs
+shape1102 text insideb 12 rectangle 10,12 11,40
+  pen 12-40:10-11
+  path16 4 176,192,6 160,192,2 160,640,2 176,640,3
+  path differs
+shape1102 text insidej 2 rectangle 10,12 41,33
+  pen 12-13:11-40 13-14:10-41 14-31:10-12,39-41 31-33:10-41
+  path16 4 640,208,6 176,208,2 176,512,2 640,512,3
+  path same
+  brushed pen 12-13:11-40 13-14:10-41 14-31:10-12,39-41 31-33:10-41
+  brushed brush 14-31:12-39
+  strokefill same
+shape1102 text insidej 2 rectangle 6,7 26,22
+  pen 7-8:7-25 8-9:6-26 9-20:6-8,24-26 20-22:6-26
+  path16 4 400,128,6 112,128,2 112,336,2 400,336,3
+  path same
+  brushed pen 7-8:7-25 8-9:6-26 9-20:6-8,24-26 20-22:6-26
+  brushed brush 9-20:8-24
+  strokefill same
+shape1102 text insidej 2 rectangle 20,10 24,50
+  pen 10-11:21-23 11-50:20-24
+  path16 4 368,176,6 336,176,2 336,784,2 368,784,3
+  path same
+  brushed pen 10-11:21-23 11-50:20-24
+  brushed brush -
+  strokefill same
+shape1102 text insidej 2 rectangle 41,33 10,12
+  pen 12-13:11-40 13-14:10-41 14-31:10-12,39-41 31-33:10-41
+  path16 4 640,208,6 176,208,2 176,512,2 640,512,3
+  path same
+shape1102 text insidej 2 rectangle 20,20 22,22
+  pen 21-22:21-22
+  path16 4 336,336,6 336,336,2 336,336,2 336,336,3
+  path same
+shape1102 text insidej 2 rectangle 10,12 11,40
+  pen 12-40:10-11
+  path16 4 176,192,6 160,192,2 160,640,2 176,640,3
+  path differs
+shape1102 text insidej 3 rectangle 10,12 41,33
+  pen 12-13:11-40 13-15:10-41 15-30:10-13,38-41 30-33:10-41
+  path16 4 632,216,6 184,216,2 184,504,2 632,504,3
+  path same
+  brushed pen 12-13:11-40 13-15:10-41 15-30:10-13,38-41 30-33:10-41
+  brushed brush 15-30:13-38
+  strokefill same
+shape1102 text insidej 3 rectangle 6,7 26,22
+  pen 7-8:7-25 8-10:6-26 10-19:6-9,23-26 19-22:6-26
+  path16 4 392,136,6 120,136,2 120,328,2 392,328,3
+  path same
+  brushed pen 7-8:7-25 8-10:6-26 10-19:6-9,23-26 19-22:6-26
+  brushed brush 10-19:9-23
+  strokefill same
+shape1102 text insidej 3 rectangle 20,10 24,50
+  pen 10-11:21-23 11-50:20-24
+  path16 4 360,184,6 344,184,2 344,776,2 360,776,3
+  path same
+  brushed pen 10-11:21-23 11-50:20-24
+  brushed brush -
+  strokefill same
+shape1102 text insidej 3 rectangle 41,33 10,12
+  pen 12-13:11-40 13-15:10-41 15-30:10-13,38-41 30-33:10-41
+  path16 4 632,216,6 184,216,2 184,504,2 632,504,3
+  path same
+shape1102 text insidej 3 rectangle 20,20 22,22
+  pen 20-22:20-22
+  path16 4 352,320,6 320,320,2 320,352,2 352,352,3
+  path differs
+shape1102 text insidej 3 rectangle 10,12 11,40
+  pen 12-40:10-11
+  path16 4 176,192,6 160,192,2 160,640,2 176,640,3
+  path differs
+shape1102 text insidej 4 rectangle 10,12 41,33
+  pen 12-13:12-39 13-14:11-41 14-16:10-41 16-29:10-14,37-41 29-31:10-41 31-33:11-41
+  path16 4 624,224,6 192,224,2 192,496,2 624,496,3
+  path same
+  brushed pen 12-13:12-39 13-14:11-41 14-16:10-41 16-29:10-14,37-41 29-31:10-41 31-33:11-41
+  brushed brush 16-29:14-37
+  strokefill same
+shape1102 text insidej 4 rectangle 6,7 26,22
+  pen 7-8:8-24 8-9:7-26 9-11:6-26 11-18:6-10,22-26 18-20:6-26 20-22:7-26
+  path16 4 384,144,6 128,144,2 128,320,2 384,320,3
+  path same
+  brushed pen 7-8:8-24 8-9:7-26 9-11:6-26 11-18:6-10,22-26 18-20:6-26 20-22:7-26
+  brushed brush 11-18:10-22
+  strokefill same
+shape1102 text insidej 4 rectangle 20,10 24,50
+  pen 11-12:21-24 12-49:20-24 49-50:21-24
+  path16 4 352,192,6 352,192,2 352,768,2 352,768,3
+  path same
+  brushed pen 11-12:21-24 12-49:20-24 49-50:21-24
+  brushed brush -
+  strokefill same
+shape1102 text insidej 4 rectangle 41,33 10,12
+  pen 12-13:12-39 13-14:11-41 14-16:10-41 16-29:10-14,37-41 29-31:10-41 31-33:11-41
+  path16 4 624,224,6 192,224,2 192,496,2 624,496,3
+  path same
+shape1102 text insidej 4 rectangle 20,20 22,22
+  pen 20-22:20-22
+  path16 4 352,320,6 320,320,2 320,352,2 352,352,3
+  path differs
+shape1102 text insidej 4 rectangle 10,12 11,40
+  pen 12-40:10-11
+  path16 4 176,192,6 160,192,2 160,640,2 176,640,3
+  path differs
+shape1102 text insidej 5 rectangle 10,12 41,33
+  pen 12-13:12-39 13-14:11-41 14-17:10-41 17-28:10-15,36-41 28-32:10-41 32-33:11-41
+  path16 4 616,232,6 200,232,2 200,488,2 616,488,3
+  path same
+  brushed pen 12-13:12-39 13-14:11-41 14-17:10-41 17-28:10-15,36-41 28-32:10-41 32-33:11-41
+  brushed brush 17-28:15-36
+  strokefill same
+shape1102 text insidej 5 rectangle 6,7 26,22
+  pen 7-8:8-24 8-9:7-26 9-12:6-26 12-17:6-11,21-26 17-21:6-26 21-22:7-26
+  path16 4 376,152,6 136,152,2 136,312,2 376,312,3
+  path same
+  brushed pen 7-8:8-24 8-9:7-26 9-12:6-26 12-17:6-11,21-26 17-21:6-26 21-22:7-26
+  brushed brush 12-17:11-21
+  strokefill same
+shape1102 text insidej 5 rectangle 20,10 24,50
+  pen 10-50:20-24
+  path16 4 384,160,6 320,160,2 320,800,2 384,800,3
+  path differs
+  brushed pen 10-50:20-24
+  brushed brush -
+  strokefill pen 8-9:19-26 9-52:18-27 52-53:19-26
+  strokefill brush -
+shape1102 text insidej 5 rectangle 41,33 10,12
+  pen 12-13:12-39 13-14:11-41 14-17:10-41 17-28:10-15,36-41 28-32:10-41 32-33:11-41
+  path16 4 616,232,6 200,232,2 200,488,2 616,488,3
+  path same
+shape1102 text insidej 5 rectangle 20,20 22,22
+  pen 20-22:20-22
+  path16 4 352,320,6 320,320,2 320,352,2 352,352,3
+  path differs
+shape1102 text insidej 5 rectangle 10,12 11,40
+  pen 12-40:10-11
+  path16 4 176,192,6 160,192,2 160,640,2 176,640,3
+  path differs
+shape1102 text insidej 6 rectangle 10,12 41,33
+  pen 12-13:13-38 13-14:12-40 14-15:11-41 15-18:10-41 18-27:10-16,35-41 27-30:10-41 30-32:11-41 32-33:12-40
+  path16 4 608,240,6 208,240,2 208,480,2 608,480,3
+  path same
+  brushed pen 12-13:13-38 13-14:12-40 14-15:11-41 15-18:10-41 18-27:10-16,35-41 27-30:10-41 30-32:11-41 32-33:12-40
+  brushed brush 18-27:16-35
+  strokefill same
+shape1102 text insidej 6 rectangle 6,7 26,22
+  pen 7-8:9-23 8-9:8-25 9-10:7-26 10-13:6-26 13-16:6-12,20-26 16-19:6-26 19-21:7-26 21-22:8-25
+  path16 4 368,160,6 144,160,2 144,304,2 368,304,3
+  path same
+  brushed pen 7-8:9-23 8-9:8-25 9-10:7-26 10-13:6-26 13-16:6-12,20-26 16-19:6-26 19-21:7-26 21-22:8-25
+  brushed brush 13-16:12-20
+  strokefill same
+shape1102 text insidej 6 rectangle 20,10 24,50
+  pen 10-50:20-24
+  path16 4 384,160,6 320,160,2 320,800,2 384,800,3
+  path differs
+  brushed pen 10-50:20-24
+  brushed brush -
+  strokefill pen 7-8:20-24 8-9:19-26 9-10:18-27 10-50:17-27 50-52:18-27 52-53:19-26
+  strokefill brush -
+shape1102 text insidej 6 rectangle 41,33 10,12
+  pen 12-13:13-38 13-14:12-40 14-15:11-41 15-18:10-41 18-27:10-16,35-41 27-30:10-41 30-32:11-41 32-33:12-40
+  path16 4 608,240,6 208,240,2 208,480,2 608,480,3
+  path same
+shape1102 text insidej 6 rectangle 20,20 22,22
+  pen 20-22:20-22
+  path16 4 352,320,6 320,320,2 320,352,2 352,352,3
+  path differs
+shape1102 text insidej 6 rectangle 10,12 11,40
+  pen 12-40:10-11
+  path16 4 176,192,6 160,192,2 160,640,2 176,640,3
+  path differs
+shape1102 text insidej 7 rectangle 10,12 41,33
+  pen 12-13:14-38 13-14:12-40 14-16:11-41 16-19:10-41 19-26:10-17,34-41 26-30:10-41 30-32:11-41 32-33:12-40
+  path16 4 600,248,6 216,248,2 216,472,2 600,472,3
+  path same
+  brushed pen 12-13:14-38 13-14:12-40 14-16:11-41 16-19:10-41 19-26:10-17,34-41 26-30:10-41 30-32:11-41 32-33:12-40
+  brushed brush 19-26:17-34
+  strokefill same
+shape1102 text insidej 7 rectangle 6,7 26,22
+  pen 7-8:10-23 8-9:8-25 9-11:7-26 11-14:6-26 14-15:6-13,19-26 15-19:6-26 19-21:7-26 21-22:8-25
+  path16 4 360,168,6 152,168,2 152,296,2 360,296,3
+  path same
+  brushed pen 7-8:10-23 8-9:8-25 9-11:7-26 11-14:6-26 14-15:6-13,19-26 15-19:6-26 19-21:7-26 21-22:8-25
+  brushed brush 14-15:13-19
+  strokefill same
+shape1102 text insidej 7 rectangle 20,10 24,50
+  pen 10-50:20-24
+  path16 4 384,160,6 320,160,2 320,800,2 384,800,3
+  path differs
+  brushed pen 10-50:20-24
+  brushed brush -
+  strokefill pen 7-8:19-26 8-9:18-27 9-52:17-28 52-53:18-27 53-54:19-26
+  strokefill brush -
+shape1102 text insidej 7 rectangle 41,33 10,12
+  pen 12-13:14-38 13-14:12-40 14-16:11-41 16-19:10-41 19-26:10-17,34-41 26-30:10-41 30-32:11-41 32-33:12-40
+  path16 4 600,248,6 216,248,2 216,472,2 600,472,3
+  path same
+shape1102 text insidej 7 rectangle 20,20 22,22
+  pen 20-22:20-22
+  path16 4 352,320,6 320,320,2 320,352,2 352,352,3
+  path differs
+shape1102 text insidej 7 rectangle 10,12 11,40
+  pen 12-40:10-11
+  path16 4 176,192,6 160,192,2 160,640,2 176,640,3
+  path differs
+shape1102 text insidej 8 rectangle 10,12 41,33
+  pen 12-13:14-37 13-14:12-40 14-16:11-41 16-20:10-41 20-25:10-18,33-41 25-30:10-41 30-32:11-41 32-33:12-40
+  path16 4 592,256,6 224,256,2 224,464,2 592,464,3
+  path same
+  brushed pen 12-13:14-37 13-14:12-40 14-16:11-41 16-20:10-41 20-25:10-18,33-41 25-30:10-41 30-32:11-41 32-33:12-40
+  brushed brush 20-25:18-33
+  strokefill same
+shape1102 text insidej 8 rectangle 6,7 26,22
+  pen 7-8:10-22 8-9:8-25 9-11:7-26 11-19:6-26 19-21:7-26 21-22:8-25
+  path16 4 352,176,6 160,176,2 160,288,2 352,288,3
+  path same
+  brushed pen 7-8:10-22 8-9:8-25 9-11:7-26 11-19:6-26 19-21:7-26 21-22:8-25
+  brushed brush -
+  strokefill same
+shape1102 text insidej 8 rectangle 20,10 24,50
+  pen 10-50:20-24
+  path16 4 384,160,6 320,160,2 320,800,2 384,800,3
+  path differs
+  brushed pen 10-50:20-24
+  brushed brush -
+  strokefill pen 6-7:20-24 7-8:18-27 8-10:17-28 10-51:16-28 51-53:17-28 53-54:18-27
+  strokefill brush -
+shape1102 text insidej 8 rectangle 41,33 10,12
+  pen 12-13:14-37 13-14:12-40 14-16:11-41 16-20:10-41 20-25:10-18,33-41 25-30:10-41 30-32:11-41 32-33:12-40
+  path16 4 592,256,6 224,256,2 224,464,2 592,464,3
+  path same
+shape1102 text insidej 8 rectangle 20,20 22,22
+  pen 20-22:20-22
+  path16 4 352,320,6 320,320,2 320,352,2 352,352,3
+  path differs
+shape1102 text insidej 8 rectangle 10,12 11,40
+  pen 12-40:10-11
+  path16 4 176,192,6 160,192,2 160,640,2 176,640,3
+  path differs
+shape1102 text insidej 12 rectangle 10,12 41,33
+  pen 12-13:16-35 13-14:14-38 14-16:12-40 16-18:11-41 18-28:10-41 28-30:11-41 30-32:12-40 32-33:14-38
+  path16 4 560,288,6 256,288,2 256,432,2 560,432,3
+  path same
+  brushed pen 12-13:16-35 13-14:14-38 14-16:12-40 16-18:11-41 18-28:10-41 28-30:11-41 30-32:12-40 32-33:14-38
+  brushed brush -
+  strokefill same
+shape1102 text insidej 12 rectangle 6,7 26,22
+  pen 7-8:12-20 8-9:10-23 9-11:8-25 11-13:7-26 13-17:6-26 17-19:7-26 19-21:8-25 21-22:10-23
+  path16 4 320,208,6 192,208,2 192,256,2 320,256,3
+  path same
+  brushed pen 7-8:12-20 8-9:10-23 9-11:8-25 11-13:7-26 13-17:6-26 17-19:7-26 19-21:8-25 21-22:10-23
+  brushed brush -
+  strokefill same
+shape1102 text insidej 12 rectangle 20,10 24,50
+  pen 10-50:20-24
+  path16 4 384,160,6 320,160,2 320,800,2 384,800,3
+  path differs
+  brushed pen 10-50:20-24
+  brushed brush -
+  strokefill pen 4-5:20-24 5-6:18-27 6-8:16-29 8-10:15-30 10-51:14-30 51-53:15-30 53-55:16-29 55-56:18-27
+  strokefill brush -
+shape1102 text insidej 12 rectangle 41,33 10,12
+  pen 12-13:16-35 13-14:14-38 14-16:12-40 16-18:11-41 18-28:10-41 28-30:11-41 30-32:12-40 32-33:14-38
+  path16 4 560,288,6 256,288,2 256,432,2 560,432,3
+  path same
+shape1102 text insidej 12 rectangle 20,20 22,22
+  pen 20-22:20-22
+  path16 4 352,320,6 320,320,2 320,352,2 352,352,3
+  path differs
+shape1102 text insidej 12 rectangle 10,12 11,40
+  pen 12-40:10-11
+  path16 4 176,192,6 160,192,2 160,640,2 176,640,3
+  path differs
+shape1102 clockwise pen 3 rectangle 10,12 41,33
+  pen 11-14:9-42 14-31:9-12,39-42 31-34:9-42
+  path16 4 640,512,6 160,512,2 160,192,2 640,192,3
+  path differs
+  brushed pen 11-14:9-42 14-31:9-12,39-42 31-34:9-42
+  brushed brush 14-31:12-39
+  strokefill pen 11-12:10-41 12-14:9-42 14-31:9-12,39-42 31-33:9-42 33-34:10-41
+  strokefill brush 14-31:12-39
+shape1102 clockwise pen 3 rectangle 6,7 26,22
+  pen 6-9:5-27 9-20:5-8,24-27 20-23:5-27
+  path16 4 400,336,6 96,336,2 96,112,2 400,112,3
+  path differs
+shape1102 clockwise pen 6 rectangle 10,12 41,33
+  pen 9-15:7-43 15-29:7-13,37-43 29-35:7-43
+  path16 4 640,512,6 160,512,2 160,192,2 640,192,3
+  path differs
+  brushed pen 9-15:7-43 15-29:7-13,37-43 29-35:7-43
+  brushed brush 15-29:13-37
+  strokefill pen 9-10:11-41 10-11:9-42 11-13:8-43 13-15:7-43 15-29:7-13,37-43 29-33:7-43 33-34:8-43 34-35:9-42
+  strokefill brush 15-29:13-37
+shape1102 clockwise pen 6 rectangle 6,7 26,22
+  pen 4-10:3-28 10-18:3-9,22-28 18-24:3-28
+  path16 4 400,336,6 96,336,2 96,112,2 400,112,3
+  path differs
+shape1102 clockwise inside 3 rectangle 10,12 41,33
+  pen 12-15:10-41 15-30:10-13,38-41 30-33:10-41
+  path16 4 632,504,6 184,504,2 184,216,2 632,216,3
+  path differs
+  brushed pen 12-15:10-41 15-30:10-13,38-41 30-33:10-41
+  brushed brush 15-30:13-38
+  strokefill pen 12-13:11-40 13-15:10-41 15-30:10-13,38-41 30-33:10-41
+  strokefill brush 15-30:13-38
+shape1102 clockwise inside 3 rectangle 6,7 26,22
+  pen 7-10:6-26 10-19:6-9,23-26 19-22:6-26
+  path16 4 392,328,6 120,328,2 120,136,2 392,136,3
+  path differs
+shape1102 clockwise inside 6 rectangle 10,12 41,33
+  pen 12-18:10-41 18-27:10-16,35-41 27-33:10-41
+  path16 4 608,480,6 208,480,2 208,240,2 608,240,3
+  path differs
+  brushed pen 12-18:10-41 18-27:10-16,35-41 27-33:10-41
+  brushed brush 18-27:16-35
+  strokefill pen 12-13:14-39 13-14:12-40 14-16:11-41 16-18:10-41 18-27:10-16,35-41 27-31:10-41 31-32:11-41 32-33:12-40
+  strokefill brush 18-27:16-35
+shape1102 clockwise inside 6 rectangle 6,7 26,22
+  pen 7-13:6-26 13-16:6-12,20-26 16-22:6-26
+  path16 4 368,304,6 144,304,2 144,160,2 368,160,3
+  path differs
+shape1102 clockwise roundj 3 rectangle 10,12 41,33
+  pen 11-12:10-41 12-14:9-42 14-31:9-12,39-42 31-33:9-42 33-34:10-41
+  path16 4 640,512,6 160,512,2 160,192,2 640,192,3
+  path same
+  brushed pen 11-12:10-41 12-14:9-42 14-31:9-12,39-42 31-33:9-42 33-34:10-41
+  brushed brush 14-31:12-39
+  strokefill same
+shape1102 clockwise roundj 3 rectangle 6,7 26,22
+  pen 6-7:6-26 7-9:5-27 9-20:5-8,24-27 20-22:5-27 22-23:6-26
+  path16 4 400,336,6 96,336,2 96,112,2 400,112,3
+  path same
+shape1102 clockwise roundj 6 rectangle 10,12 41,33
+  pen 9-10:10-40 10-11:9-42 11-13:8-43 13-15:7-43 15-29:7-13,37-43 29-33:7-43 33-34:8-43 34-35:9-42
+  path16 4 640,512,6 160,512,2 160,192,2 640,192,3
+  path same
+  brushed pen 9-10:10-40 10-11:9-42 11-13:8-43 13-15:7-43 15-29:7-13,37-43 29-33:7-43 33-34:8-43 34-35:9-42
+  brushed brush 15-29:13-37
+  strokefill same
+shape1102 clockwise roundj 6 rectangle 6,7 26,22
+  pen 4-5:6-25 5-6:5-27 6-8:4-28 8-10:3-28 10-18:3-9,22-28 18-22:3-28 22-23:4-28 23-24:5-27
+  path16 4 400,336,6 96,336,2 96,112,2 400,112,3
+  path same
+shape1102 advanced pen 3 rectangle 10,12 41,33
+  pen 11-14:9-43 14-32:9-12,40-43 32-35:9-43
+  path16 4 656,192,6 160,192,2 160,528,2 656,528,3
+  path differs
+  brushed pen 11-14:9-43 14-32:9-12,40-43 32-35:9-43
+  brushed brush 14-32:12-40
+  strokefill pen 11-12:9-42 12-14:9-43 14-32:9-12,40-43 32-34:9-43 34-35:10-42
+  strokefill brush 14-32:12-40
+shape1102 advanced pen 3 rectangle 6,7 26,22
+  pen 6-9:5-28 9-21:5-8,25-28 21-24:5-28
+  path16 4 416,112,6 96,112,2 96,352,2 416,352,3
+  path differs
+shape1102 advanced pen 6 rectangle 10,12 41,33
+  pen 9-15:7-44 15-30:7-13,38-44 30-36:7-44
+  path16 4 656,192,6 160,192,2 160,528,2 656,528,3
+  path differs
+  brushed pen 9-15:7-44 15-30:7-13,38-44 30-36:7-44
+  brushed brush 15-30:13-38
+  strokefill pen 9-10:10-41 10-11:9-43 11-12:8-44 12-15:7-44 15-30:7-13,38-44 30-33:7-44 33-35:8-44 35-36:9-43
+  strokefill brush 15-30:13-38
+shape1102 advanced pen 6 rectangle 6,7 26,22
+  pen 4-10:3-29 10-19:3-9,23-29 19-25:3-29
+  path16 4 416,112,6 96,112,2 96,352,2 416,352,3
+  path differs
+shape1102 advanced inside 3 rectangle 10,12 41,33
+  pen 12-15:10-41 15-30:10-13,38-41 30-33:10-41
+  path16 4 632,216,6 184,216,2 184,504,2 632,504,3
+  path differs
+  brushed pen 12-15:10-41 15-30:10-13,38-41 30-33:10-41
+  brushed brush 15-30:13-38
+  strokefill pen 12-13:11-40 13-15:10-41 15-30:10-13,38-41 30-33:10-41
+  strokefill brush 15-30:13-38
+shape1102 advanced inside 3 rectangle 6,7 26,22
+  pen 7-10:6-26 10-19:6-9,23-26 19-22:6-26
+  path16 4 392,136,6 120,136,2 120,328,2 392,328,3
+  path differs
+shape1102 advanced inside 6 rectangle 10,12 41,33
+  pen 12-18:10-41 18-27:10-16,35-41 27-33:10-41
+  path16 4 608,240,6 208,240,2 208,480,2 608,480,3
+  path differs
+  brushed pen 12-18:10-41 18-27:10-16,35-41 27-33:10-41
+  brushed brush 18-27:16-35
+  strokefill pen 12-13:13-38 13-14:12-40 14-15:11-41 15-18:10-41 18-27:10-16,35-41 27-30:10-41 30-32:11-41 32-33:12-40
+  strokefill brush 18-27:16-35
+shape1102 advanced inside 6 rectangle 6,7 26,22
+  pen 7-13:6-26 13-16:6-12,20-26 16-22:6-26
+  path16 4 368,160,6 144,160,2 144,304,2 368,304,3
+  path differs
+shape1102 advanced roundj 3 rectangle 10,12 41,33
+  pen 11-12:10-42 12-14:9-43 14-32:9-12,40-43 32-34:9-43 34-35:10-42
+  path16 4 656,192,6 160,192,2 160,528,2 656,528,3
+  path same
+  brushed pen 11-12:10-42 12-14:9-43 14-32:9-12,40-43 32-34:9-43 34-35:10-42
+  brushed brush 14-32:12-40
+  strokefill same
+shape1102 advanced roundj 3 rectangle 6,7 26,22
+  pen 6-7:6-27 7-9:5-28 9-21:5-8,25-28 21-23:5-28 23-24:6-27
+  path16 4 416,112,6 96,112,2 96,352,2 416,352,3
+  path same
+shape1102 advanced roundj 6 rectangle 10,12 41,33
+  pen 9-10:10-41 10-11:9-43 11-12:8-44 12-15:7-44 15-30:7-13,38-44 30-33:7-44 33-34:7-38,39-44 34-35:8-44 35-36:9-43
+  path16 4 656,192,6 160,192,2 160,528,2 656,528,3
+  path same
+  brushed pen 9-10:10-41 10-11:9-43 11-12:8-44 12-15:7-44 15-30:7-13,38-44 30-33:7-44 33-34:7-38,39-44 34-35:8-44 35-36:9-43
+  brushed brush 15-30:13-38
+  strokefill same
+shape1102 advanced roundj 6 rectangle 6,7 26,22
+  pen 4-5:6-26 5-6:5-28 6-7:4-29 7-10:3-29 10-19:3-9,23-29 19-22:3-29 22-23:3-23,24-29 23-24:4-29 24-25:5-28
+  path16 4 416,112,6 96,112,2 96,352,2 416,352,3
+  path same
+shape1102 world1.5 pen 3 rectangle 10,12 41,33
+  pen 16-21:13-64 21-47:13-18,59-64 47-52:13-64
+  path16 4 984,288,6 240,288,2 240,792,2 984,792,3
+  path differs
+  brushed pen 16-21:13-64 21-47:13-18,59-64 47-52:13-64
+  brushed brush 21-47:18-59
+  strokefill pen 16-17:14-63 17-21:13-64 21-47:13-18,59-64 47-52:13-64
+  strokefill brush 21-47:18-59
+shape1102 world1.5 pen 3 rectangle 6,7 26,22
+  pen 8-13:7-42 13-31:7-12,37-42 31-36:7-42
+  path16 4 624,168,6 144,168,2 144,528,2 624,528,3
+  path differs
+shape1102 world1.5 pen 6 rectangle 10,12 41,33
+  pen 14-23:11-64 23-45:11-20,57-64 45-54:11-64
+  path16 4 984,288,6 240,288,2 240,792,2 984,792,3
+  path differs
+  brushed pen 14-23:11-64 23-45:11-20,57-64 45-54:11-64
+  brushed brush 23-45:20-57
+  strokefill pen 14-15:14-63 15-17:12-64 17-23:11-64 23-45:11-20,57-64 45-51:11-64 51-53:12-64 53-54:13-64
+  strokefill brush 23-45:20-57
+shape1102 world1.5 pen 6 rectangle 6,7 26,22
+  pen 6-15:5-44 15-29:5-14,35-44 29-38:5-44
+  path16 4 624,168,6 144,168,2 144,528,2 624,528,3
+  path differs
+shape1102 world1.5 inside 3 rectangle 10,12 41,33
+  pen 18-23:15-62 23-45:15-20,57-62 45-50:15-62
+  path16 4 948,324,6 276,324,2 276,756,2 948,756,3
+  path differs
+  brushed pen 18-23:15-62 23-45:15-20,57-62 45-50:15-62
+  brushed brush 23-45:20-57
+  strokefill pen 18-19:17-61 19-20:16-62 20-23:15-62 23-45:15-20,57-62 45-49:15-62 49-50:16-61
+  strokefill brush 23-45:20-57
+shape1102 world1.5 inside 3 rectangle 6,7 26,22
+  pen 11-16:9-40 16-29:9-14,35-40 29-34:9-40
+  path16 4 588,204,6 180,204,2 180,492,2 588,492,3
+  path differs
+shape1102 world1.5 inside 6 rectangle 10,12 41,33
+  pen 18-27:15-62 27-41:15-24,53-62 41-50:15-62
+  path16 4 912,360,6 312,360,2 312,720,2 912,720,3
+  path differs
+  brushed pen 18-27:15-62 27-41:15-24,53-62 41-50:15-62
+  brushed brush 27-41:24-53
+  strokefill pen 18-19:20-57 19-20:18-60 20-21:17-61 21-22:16-61 22-23:16-62 23-27:15-62 27-41:15-24,53-62 41-46:15-62 46-47:16-62 47-48:16-61 48-49:17-61 49-50:19-59
+  strokefill brush 27-41:24-53
+shape1102 world1.5 inside 6 rectangle 6,7 26,22
+  pen 11-20:9-39 20-24:9-18,30-39 24-33:9-39
+  path16 4 552,240,6 216,240,2 216,456,2 552,456,3
+  path differs
+shape1102 world1.5 roundj 3 rectangle 10,12 41,33
+  pen 16-17:14-63 17-21:13-64 21-47:13-18,59-64 47-52:13-64
+  path16 4 984,288,6 240,288,2 240,792,2 984,792,3
+  path same
+  brushed pen 16-17:14-63 17-21:13-64 21-47:13-18,59-64 47-52:13-64
+  brushed brush 21-47:18-59
+  strokefill same
+shape1102 world1.5 roundj 3 rectangle 6,7 26,22
+  pen 8-9:9-40 9-10:7-41 10-13:7-42 13-31:7-12,37-42 31-35:7-42 35-36:8-41
+  path16 4 624,168,6 144,168,2 144,528,2 624,528,3
+  path same
+shape1102 world1.5 roundj 6 rectangle 10,12 41,33
+  pen 14-15:14-63 15-17:12-64 17-23:11-64 23-45:11-20,57-64 45-51:11-64 51-53:12-64 53-54:13-64
+  path16 4 984,288,6 240,288,2 240,792,2 984,792,3
+  path same
+  brushed pen 14-15:14-63 15-17:12-64 17-23:11-64 23-45:11-20,57-64 45-51:11-64 51-53:12-64 53-54:13-64
+  brushed brush 23-45:20-57
+  strokefill same
+shape1102 world1.5 roundj 6 rectangle 6,7 26,22
+  pen 6-7:9-39 7-8:7-42 8-10:6-43 10-15:5-44 15-29:5-14,35-44 29-35:5-44 35-37:6-43 37-38:8-41
+  path16 4 624,168,6 144,168,2 144,528,2 624,528,3
+  path same
+shape1102 world1+0.25,0.5 pen 3 rectangle 10,12 41,33
+  pen 11-14:9-43 14-32:9-12,40-43 32-35:9-43
+  path16 4 660,200,6 164,200,2 164,536,2 660,536,3
+  path differs
+  brushed pen 11-14:9-43 14-32:9-12,40-43 32-35:9-43
+  brushed brush 14-32:12-40
+  strokefill pen 11-12:10-42 12-14:9-43 14-32:9-12,40-43 32-35:9-43
+  strokefill brush 14-32:12-40
+shape1102 world1+0.25,0.5 pen 3 rectangle 6,7 26,22
+  pen 6-9:5-28 9-21:5-8,25-28 21-24:5-28
+  path16 4 420,120,6 100,120,2 100,360,2 420,360,3
+  path differs
+shape1102 world1+0.25,0.5 pen 6 rectangle 10,12 41,33
+  pen 10-16:8-45 16-31:8-14,39-45 31-37:8-45
+  path16 4 660,200,6 164,200,2 164,536,2 660,536,3
+  path differs
+  brushed pen 10-16:8-45 16-31:8-14,39-45 31-37:8-45
+  brushed brush 16-31:14-39
+  strokefill pen 10-11:9-43 11-12:8-44 12-16:8-45 16-31:8-14,39-45 31-35:8-45 35-36:8-44 36-37:9-43
+  strokefill brush 16-31:14-39
+shape1102 world1+0.25,0.5 pen 6 rectangle 6,7 26,22
+  pen 5-11:4-30 11-20:4-10,24-30 20-26:4-30
+  path16 4 420,120,6 100,120,2 100,360,2 420,360,3
+  path differs
+shape1102 world1+0.25,0.5 inside 3 rectangle 10,12 41,33
+  pen 13-16:11-42 16-31:11-14,39-42 31-34:11-42
+  path16 4 636,224,6 188,224,2 188,512,2 636,512,3
+  path differs
+  brushed pen 13-16:11-42 16-31:11-14,39-42 31-34:11-42
+  brushed brush 16-31:14-39
+  strokefill pen 13-14:11-41 14-16:11-42 16-31:11-14,39-42 31-33:11-42 33-34:11-41
+  strokefill brush 16-31:14-39
+shape1102 world1+0.25,0.5 inside 3 rectangle 6,7 26,22
+  pen 8-11:7-27 11-20:7-10,24-27 20-23:7-27
+  path16 4 396,144,6 124,144,2 124,336,2 396,336,3
+  path differs
+shape1102 world1+0.25,0.5 inside 6 rectangle 10,12 41,33
+  pen 13-19:11-42 19-28:11-17,36-42 28-34:11-42
+  path16 4 612,248,6 212,248,2 212,488,2 612,488,3
+  path differs
+  brushed pen 13-19:11-42 19-28:11-17,36-42 28-34:11-42
+  brushed brush 19-28:17-36
+  strokefill pen 13-14:12-40 14-15:11-41 15-19:11-42 19-28:11-17,36-42 28-32:11-42 32-33:11-41 33-34:12-40
+  strokefill brush 19-28:17-36
+shape1102 world1+0.25,0.5 inside 6 rectangle 6,7 26,22
+  pen 8-14:7-27 14-17:7-13,21-27 17-23:7-27
+  path16 4 372,168,6 148,168,2 148,312,2 372,312,3
+  path differs
+shape1102 world1+0.25,0.5 roundj 3 rectangle 10,12 41,33
+  pen 11-12:10-42 12-14:9-43 14-32:9-12,40-43 32-35:9-43
+  path16 4 660,200,6 164,200,2 164,536,2 660,536,3
+  path same
+  brushed pen 11-12:10-42 12-14:9-43 14-32:9-12,40-43 32-35:9-43
+  brushed brush 14-32:12-40
+  strokefill same
+shape1102 world1+0.25,0.5 roundj 3 rectangle 6,7 26,22
+  pen 6-7:6-27 7-9:5-28 9-21:5-8,25-28 21-24:5-28
+  path16 4 420,120,6 100,120,2 100,360,2 420,360,3
+  path same
+shape1102 world1+0.25,0.5 roundj 6 rectangle 10,12 41,33
+  pen 10-11:9-43 11-12:8-44 12-16:8-45 16-31:8-14,39-45 31-35:8-45 35-36:8-44 36-37:9-43
+  path16 4 660,200,6 164,200,2 164,536,2 660,536,3
+  path same
+  brushed pen 10-11:9-43 11-12:8-44 12-16:8-45 16-31:8-14,39-45 31-35:8-45 35-36:8-44 36-37:9-43
+  brushed brush 16-31:14-39
+  strokefill same
+shape1102 world1+0.25,0.5 roundj 6 rectangle 6,7 26,22
+  pen 5-6:5-28 6-7:4-29 7-11:4-30 11-20:4-10,24-30 20-24:4-30 24-25:4-29 25-26:5-28
+  path16 4 420,120,6 100,120,2 100,360,2 420,360,3
+  path same
+shape1102 world2,1.25 pen 3 rectangle 10,12 41,33
+  pen 13-17:17-64 17-40:17-23 40-44:17-64
+  path16 4 1312,240,6 320,240,2 320,660,2 1312,660,3
+  path differs
+  brushed pen 13-17:17-64 17-40:17-23 40-44:17-64
+  brushed brush 17-40:23-64
+  strokefill pen 13-14:20-64 14-15:18-64 15-17:17-64 17-40:17-23 40-42:17-64 42-43:18-64 43-44:20-64
+  strokefill brush 17-40:23-64
+shape1102 world2,1.25 pen 3 rectangle 6,7 26,22
+  pen 7-11:9-55 11-26:9-15,49-55 26-30:9-55
+  path16 4 832,140,6 192,140,2 192,440,2 832,440,3
+  path differs
+shape1102 world2,1.25 pen 6 rectangle 10,12 41,33
+  pen 11-19:14-64 19-38:14-26 38-46:14-64
+  path16 4 1312,240,6 320,240,2 320,660,2 1312,660,3
+  path differs
+  brushed pen 11-19:14-64 19-38:14-26 38-46:14-64
+  brushed brush 19-38:26-64
+  strokefill pen 11-12:20-64 12-13:18-64 13-14:16-64 14-15:15-64 15-19:14-64 19-38:14-26 38-42:14-64 42-43:15-64 43-44:16-64 44-45:17-64 45-46:20-64
+  strokefill brush 19-38:26-64
+shape1102 world2,1.25 pen 6 rectangle 6,7 26,22
+  pen 5-13:6-58 13-24:6-18,46-58 24-32:6-58
+  path16 4 832,140,6 192,140,2 192,440,2 832,440,3
+  path differs
+shape1102 world2,1.25 inside 3 rectangle 10,12 41,33
+  pen 15-19:20-64 19-38:20-26 38-42:20-64
+  path16 4 1264,270,6 368,270,2 368,630,2 1264,630,3
+  path differs
+  brushed pen 15-19:20-64 19-38:20-26 38-42:20-64
+  brushed brush 19-38:26-64
+  strokefill pen 15-16:23-64 16-17:21-64 17-19:20-64 19-38:20-26 38-40:20-64 40-41:21-64 41-42:22-64
+  strokefill brush 19-38:26-64
+shape1102 world2,1.25 inside 3 rectangle 6,7 26,22
+  pen 9-13:12-52 13-24:12-18,46-52 24-28:12-52
+  path16 4 784,170,6 240,170,2 240,410,2 784,410,3
+  path differs
+shape1102 world2,1.25 inside 6 rectangle 10,12 41,33
+  pen 15-23:20-64 23-34:20-32 34-42:20-64
+  path16 4 1216,300,6 416,300,2 416,600,2 1216,600,3
+  path differs
+  brushed pen 15-23:20-64 23-34:20-32 34-42:20-64
+  brushed brush 23-34:32-64
+  strokefill pen 15-16:26-64 16-17:23-64 17-18:22-64 18-19:21-64 19-23:20-64 23-34:20-32 34-38:20-64 38-40:21-64 40-41:22-64 41-42:25-64
+  strokefill brush 23-34:32-64
+shape1102 world2,1.25 inside 6 rectangle 6,7 26,22
+  pen 9-17:12-52 17-20:12-24,40-52 20-28:12-52
+  path16 4 736,200,6 288,200,2 288,380,2 736,380,3
+  path differs
+shape1102 world2,1.25 roundj 3 rectangle 10,12 41,33
+  pen 13-14:20-64 14-15:18-64 15-17:17-64 17-40:17-23 40-42:17-64 42-43:18-64 43-44:20-64
+  path16 4 1312,240,6 320,240,2 320,660,2 1312,660,3
+  path same
+  brushed pen 13-14:20-64 14-15:18-64 15-17:17-64 17-40:17-23 40-42:17-64 42-43:18-64 43-44:20-64
+  brushed brush 17-40:23-64
+  strokefill same
+shape1102 world2,1.25 roundj 3 rectangle 6,7 26,22
+  pen 7-8:12-53 8-9:10-55 9-11:9-55 11-26:9-15,49-55 26-28:9-55 28-29:10-55 29-30:11-54
+  path16 4 832,140,6 192,140,2 192,440,2 832,440,3
+  path same
+shape1102 world2,1.25 roundj 6 rectangle 10,12 41,33
+  pen 11-12:20-64 12-13:18-64 13-14:16-64 14-15:15-64 15-19:14-64 19-38:14-26 38-42:14-64 42-43:15-64 43-44:16-64 44-45:17-64 45-46:20-64
+  path16 4 1312,240,6 320,240,2 320,660,2 1312,660,3
+  path same
+  brushed pen 11-12:20-64 12-13:18-64 13-14:16-64 14-15:15-64 15-19:14-64 19-38:14-26 38-42:14-64 42-43:15-64 43-44:16-64 44-45:17-64 45-46:20-64
+  brushed brush 19-38:26-64
+  strokefill same
+shape1102 world2,1.25 roundj 6 rectangle 6,7 26,22
+  pen 5-6:12-53 6-7:9-56 7-8:8-57 8-9:7-58 9-13:6-58 13-24:6-18,46-58 24-28:6-58 28-29:7-58 29-30:7-57 30-31:8-57 31-32:11-53
+  path16 4 832,140,6 192,140,2 192,440,2 832,440,3
+  path same
+shape1102 rot30 pen 3 rectangle 10,12 41,33
+  pen 14-15:18-20 15-16:18-22 16-17:17-23 17-18:16-25 18-19:16-19,21-27 19-20:15-19,22-29 20-21:15-18,24-30 21-22:14-18,26-32 22-23:14-17,28-34 23-24:13-17,29-35 24-25:12-16,31-37 25-26:12-15,33-39 26-27:11-15,34-41 27-28:11-14,36-42 28-29:10-14,38-44 29-30:10-13,40-46 30-31:9-13,41-48 31-32:8-12,43-48 32-33:8-11,44-47 33-34:7-11,43-47 34-35:7-13,42-46 35-36:8-14,42-45 36-37:10-16,41-45 37-38:12-18,41-44 38-39:13-19,40-44 39-40:15-21,40-43 40-41:17-23,39-43 41-42:18-25,38-42 42-43:20-26,38-41 43-44:22-28,37-41 44-45:24-30,37-40 45-46:25-32,36-40 46-47:27-33,35-39 47-48:29-38 48-49:31-38 49-50:32-37 50-51:34-37
+  path16 4 728,494,6 299,246,2 131,537,2 560,785,3
+  path differs
+  brushed pen 14-15:18-20 15-16:18-22 16-17:17-23 17-18:16-25 18-19:16-19,21-27 19-20:15-19,22-29 20-21:15-18,24-30 21-22:14-18,26-32 22-23:14-17,28-34 23-24:13-17,29-35 24-25:12-16,31-37 25-26:12-15,33-39 26-27:11-15,34-41 27-28:11-14,36-42 28-29:10-14,38-44 29-30:10-13,40-46 30-31:9-13,41-48 31-32:8-12,43-48 32-33:8-11,44-47 33-34:7-11,43-47 34-35:7-13,42-46 35-36:8-14,42-45 36-37:10-16,41-45 37-38:12-18,41-44 38-39:13-19,40-44 39-40:15-21,40-43 40-41:17-23,39-43 41-42:18-25,38-42 42-43:20-26,38-41 43-44:22-28,37-41 44-45:24-30,37-40 45-46:25-32,36-40 46-47:27-33,35-39 47-48:29-38 48-49:31-38 49-50:32-37 50-51:34-37
+  brushed brush 18-19:19-21 19-20:19-22 20-21:18-24 21-22:18-26 22-23:17-28 23-24:17-29 24-25:16-31 25-26:15-33 26-27:15-34 27-28:14-36 28-29:14-38 29-30:13-40 30-31:13-41 31-32:12-43 32-33:11-44 33-34:11-43 34-35:13-42 35-36:14-42 36-37:16-41 37-38:18-41 38-39:19-40 39-40:21-40 40-41:23-39 41-42:25-38 42-43:26-38 43-44:28-37 44-45:30-37 45-46:32-36 46-47:33-35
+  strokefill pen 14-15:19-20 15-16:18-22 16-17:17-23 17-18:16-25 18-19:16-19,21-27 19-20:15-19,22-29 20-21:15-18,24-30 21-22:14-18,26-32 22-23:14-17,28-34 23-24:13-17,29-35 24-25:12-16,31-37 25-26:12-15,33-39 26-27:11-15,34-41 27-28:11-14,36-42 28-29:10-14,38-44 29-30:10-13,40-46 30-31:9-13,41-47 31-32:8-12,43-47 32-33:8-11,44-47 33-34:7-11,43-47 34-35:7-13,42-46 35-36:8-14,42-45 36-37:10-16,41-45 37-38:12-18,41-44 38-39:13-19,40-44 39-40:15-21,40-43 40-41:17-23,39-43 41-42:18-25,38-42 42-43:20-26,38-41 43-44:22-28,37-41 44-45:24-30,37-40 45-46:25-32,36-40 46-47:27-33,35-39 47-48:29-38 48-49:31-38 49-50:32-37 50-51:34-37
+  strokefill brush 18-19:19-21 19-20:19-22 20-21:18-24 21-22:18-26 22-23:17-28 23-24:17-29 24-25:16-31 25-26:15-33 26-27:15-34 27-28:14-36 28-29:14-38 29-30:13-40 30-31:13-41 31-32:12-43 32-33:11-44 33-34:11-43 34-35:13-42 35-36:14-42 36-37:16-41 37-38:18-41 38-39:19-40 39-40:21-40 40-41:23-39 41-42:25-38 42-43:26-38 43-44:28-37 44-45:30-37 45-46:32-36 46-47:33-35
+shape1102 rot30 pen 3 rectangle 6,7 26,22
+  pen 8-9:17-19 9-10:16-21 10-11:16-23 11-12:15-25 12-13:15-18,20-26 13-14:14-18,22-28 14-15:14-17,24-30 15-16:13-17,25-32 16-17:12-16,27-33 17-18:12-15,29-35 18-19:11-15,31-37 19-20:11-14,32-37 20-21:10-14,33-37 21-22:10-13,33-36 22-23:9-14,32-36 23-24:9-15,31-35 24-25:11-17,31-34 25-26:13-19,30-34 26-27:14-21,30-33 27-28:16-22,29-33 28-29:18-24,29-32 29-30:20-26,28-32 30-31:21-31 31-32:23-30 32-33:25-30 33-34:27-29 34-35:28-29
+  path16 4 560,305,6 283,145,2 163,353,2 440,513,3
+  path differs
+shape1102 rot30 pen 6 rectangle 10,12 41,33
+  pen 12-13:18-19 13-14:17-20 14-15:17-22 15-16:16-24 16-17:16-26 17-18:15-27 18-19:15-29 19-20:14-31 20-21:13-20,22-33 21-22:13-19,24-34 22-23:12-18,25-36 23-24:12-18,27-38 24-25:11-17,29-39 25-26:11-17,31-41 26-27:10-16,32-43 27-28:9-16,34-45 28-29:9-15,36-46 29-30:8-14,37-48 30-31:8-14,39-50 31-32:7-13,41-49 32-33:7-13,42-48 33-34:6-13,42-48 34-35:5-15,41-47 35-36:6-16,41-47 36-37:8-18,40-46 37-38:9-20,39-46 38-39:11-22,39-45 39-40:13-23,38-44 40-41:14-25,38-44 41-42:16-27,37-43 42-43:18-29,36-43 43-44:20-30,36-42 44-45:21-32,35-41 45-46:23-34,35-41 46-47:25-40 47-48:27-40 48-49:28-39 49-50:30-39 50-51:32-38 51-52:34-37 52-53:35-37
+  path16 4 728,494,6 299,246,2 131,537,2 560,785,3
+  path differs
+  brushed pen 12-13:18-19 13-14:17-20 14-15:17-22 15-16:16-24 16-17:16-26 17-18:15-27 18-19:15-29 19-20:14-31 20-21:13-20,22-33 21-22:13-19,24-34 22-23:12-18,25-36 23-24:12-18,27-38 24-25:11-17,29-39 25-26:11-17,31-41 26-27:10-16,32-43 27-28:9-16,34-45 28-29:9-15,36-46 29-30:8-14,37-48 30-31:8-14,39-50 31-32:7-13,41-49 32-33:7-13,42-48 33-34:6-13,42-48 34-35:5-15,41-47 35-36:6-16,41-47 36-37:8-18,40-46 37-38:9-20,39-46 38-39:11-22,39-45 39-40:13-23,38-44 40-41:14-25,38-44 41-42:16-27,37-43 42-43:18-29,36-43 43-44:20-30,36-42 44-45:21-32,35-41 45-46:23-34,35-41 46-47:25-40 47-48:27-40 48-49:28-39 49-50:30-39 50-51:32-38 51-52:34-37 52-53:35-37
+  brushed brush 20-21:20-22 21-22:19-24 22-23:18-25 23-24:18-27 24-25:17-29 25-26:17-31 26-27:16-32 27-28:16-34 28-29:15-36 29-30:14-37 30-31:14-39 31-32:13-41 32-34:13-42 34-35:15-41 35-36:16-41 36-37:18-40 37-38:20-39 38-39:22-39 39-40:23-38 40-41:25-38 41-42:27-37 42-43:29-36 43-44:30-36 44-45:32-35 45-46:34-35
+  strokefill pen 13-14:18-21 14-15:17-23 15-16:16-24 16-17:15-26 17-18:15-28 18-19:14-30 19-20:14-31 20-21:13-20,21-33 21-22:13-19,23-35 22-23:12-19,25-36 23-24:11-18,27-38 24-25:11-18,28-40 25-26:10-17,30-42 26-27:10-16,32-43 27-28:9-16,33-45 28-29:9-15,35-47 29-30:8-15,37-48 30-31:7-14,39-49 31-32:7-14,40-49 32-33:6-13,42-49 33-34:6-14,41-48 34-35:6-15,41-48 35-36:6-17,40-47 36-37:7-19,40-46 37-38:9-20,39-46 38-39:11-22,39-45 39-40:12-24,38-45 40-41:14-26,37-44 41-42:16-27,37-44 42-43:17-29,36-43 43-44:19-31,36-42 44-45:21-33,35-42 45-46:23-41 46-47:24-41 47-48:26-40 48-49:28-39 49-50:30-39 50-51:31-38 51-52:33-38 52-53:35-36
+  strokefill brush 20-21:20-21 21-22:19-23 22-23:19-25 23-24:18-27 24-25:18-28 25-26:17-30 26-27:16-32 27-28:16-33 28-29:15-35 29-30:15-37 30-31:14-39 31-32:14-40 32-33:13-42 33-34:14-41 34-35:15-41 35-36:17-40 36-37:19-40 37-38:20-39 38-39:22-39 39-40:24-38 40-41:26-37 41-42:27-37 42-43:29-36 43-44:31-36 44-45:33-35
+shape1102 rot30 pen 6 rectangle 6,7 26,22
+  pen 6-7:17-18 7-8:16-20 8-9:16-22 9-10:15-23 10-11:15-25 11-12:14-27 12-13:13-29 13-14:13-19,20-30 14-15:12-18,21-32 15-16:12-18,23-34 16-17:11-17,25-36 17-18:11-17,27-37 18-19:10-16,28-39 19-20:9-16,30-39 20-21:9-15,32-38 21-22:8-14,31-37 22-23:8-16,31-37 23-24:7-18,30-36 24-25:9-19,30-36 25-26:10-21,29-35 26-27:12-23,28-35 27-28:14-25,28-34 28-29:16-26,27-33 29-30:17-33 30-31:19-32 31-32:21-32 32-33:23-31 33-34:24-31 34-35:26-30 35-36:28-29
+  path16 4 560,305,6 283,145,2 163,353,2 440,513,3
+  path differs
+shape1102 rot30 inside 3 rectangle 10,12 41,33
+  pen 16-17:19-20 17-18:18-22 18-19:18-24 19-20:17-26 20-21:16-20,21-27 21-22:16-19,23-29 22-23:15-19,25-31 23-24:15-18,26-32 24-25:14-18,28-34 25-26:14-17,30-36 26-27:13-17,31-38 27-28:12-16,33-39 28-29:12-15,35-41 29-30:11-15,37-43 30-31:11-14,38-45 31-32:10-14,40-46 32-33:10-13,42-45 33-34:9-14,41-45 34-35:9-16,41-44 35-36:11-17,40-44 36-37:13-19,40-43 37-38:15-21,39-43 38-39:16-22,38-42 39-40:18-24,38-41 40-41:20-26,37-41 41-42:21-28,37-40 42-43:23-29,36-40 43-44:25-31,35-39 44-45:27-33,35-38 45-46:28-38 46-47:30-37 47-48:32-37 48-49:34-36 49-50:35-36
+  path16 4 695,503,6 308,279,2 164,528,2 551,752,3
+  path differs
+  brushed pen 16-17:19-20 17-18:18-22 18-19:18-24 19-20:17-26 20-21:16-20,21-27 21-22:16-19,23-29 22-23:15-19,25-31 23-24:15-18,26-32 24-25:14-18,28-34 25-26:14-17,30-36 26-27:13-17,31-38 27-28:12-16,33-39 28-29:12-15,35-41 29-30:11-15,37-43 30-31:11-14,38-45 31-32:10-14,40-46 32-33:10-13,42-45 33-34:9-14,41-45 34-35:9-16,41-44 35-36:11-17,40-44 36-37:13-19,40-43 37-38:15-21,39-43 38-39:16-22,38-42 39-40:18-24,38-41 40-41:20-26,37-41 41-42:21-28,37-40 42-43:23-29,36-40 43-44:25-31,35-39 44-45:27-33,35-38 45-46:28-38 46-47:30-37 47-48:32-37 48-49:34-36 49-50:35-36
+  brushed brush 20-21:20-21 21-22:19-23 22-23:19-25 23-24:18-26 24-25:18-28 25-26:17-30 26-27:17-31 27-28:16-33 28-29:15-35 29-30:15-37 30-31:14-38 31-32:14-40 32-33:13-42 33-34:14-41 34-35:16-41 35-36:17-40 36-37:19-40 37-38:21-39 38-39:22-38 39-40:24-38 40-41:26-37 41-42:28-37 42-43:29-36 43-44:31-35 44-45:33-35
+  strokefill pen 16-17:19-20 17-18:18-22 18-19:18-24 19-20:17-26 20-21:16-20,21-27 21-22:16-19,23-29 22-23:15-19,25-31 23-24:15-18,26-32 24-25:14-18,28-34 25-26:14-17,30-36 26-27:13-17,31-38 27-28:12-16,33-39 28-29:12-15,35-41 29-30:11-15,37-43 30-31:11-14,38-44 31-32:10-14,40-45 32-33:10-13,42-45 33-34:9-14,41-45 34-35:10-16,41-44 35-36:11-17,40-44 36-37:13-19,40-43 37-38:15-21,39-43 38-39:16-22,38-42 39-40:18-24,38-41 40-41:20-26,37-41 41-42:21-28,37-40 42-43:23-29,36-40 43-44:25-31,35-39 44-45:27-33,35-38 45-46:28-38 46-47:30-37 47-48:32-37 48-49:34-36
+  strokefill brush 20-21:20-21 21-22:19-23 22-23:19-25 23-24:18-26 24-25:18-28 25-26:17-30 26-27:17-31 27-28:16-33 28-29:15-35 29-30:15-37 30-31:14-38 31-32:14-40 32-33:13-42 33-34:14-41 34-35:16-41 35-36:17-40 36-37:19-40 37-38:21-39 38-39:22-38 39-40:24-38 40-41:26-37 41-42:28-37 42-43:29-36 43-44:31-35 44-45:33-35
+shape1102 rot30 inside 3 rectangle 6,7 26,22
+  pen 10-11:18-20 11-12:17-22 12-13:16-23 13-14:16-25 14-15:15-19,21-27 15-16:15-18,22-29 16-17:14-18,24-30 17-18:14-17,26-32 18-19:13-17,28-34 19-20:12-16,29-35 20-21:12-15,31-35 21-22:11-15,31-34 22-23:11-17,30-34 23-24:12-18,30-33 24-25:14-20,29-33 25-26:16-22,29-32 26-27:17-24,28-32 27-28:19-25,27-31 28-29:21-30 29-30:23-30 30-31:24-29 31-32:26-29
+  path16 4 527,314,6 292,178,2 196,344,2 431,480,3
+  path differs
+shape1102 rot30 inside 6 rectangle 10,12 41,33
+  pen 16-17:19-20 17-18:19-21 18-19:18-23 19-20:18-25 20-21:17-27 21-22:16-28 22-23:16-30 23-24:15-32 24-25:15-21,23-33 25-26:14-20,25-35 26-27:13-20,26-37 27-28:13-19,28-39 28-29:12-18,30-40 29-30:12-18,31-42 30-31:11-17,33-44 31-32:11-17,35-45 32-33:10-17,37-45 33-34:9-19,38-44 34-35:10-21,38-44 35-36:12-23,37-43 36-37:14-24,37-43 37-38:15-26,36-42 38-39:17-28,35-42 39-40:19-29,35-41 40-41:21-31,34-40 41-42:22-33,34-40 42-43:24-39 43-44:26-39 44-45:27-38 45-46:29-37 46-47:31-37 47-48:33-36 48-49:34-36
+  path16 4 663,512,6 317,312,2 196,519,2 542,719,3
+  path differs
+  brushed pen 16-17:19-20 17-18:19-21 18-19:18-23 19-20:18-25 20-21:17-27 21-22:16-28 22-23:16-30 23-24:15-32 24-25:15-21,23-33 25-26:14-20,25-35 26-27:13-20,26-37 27-28:13-19,28-39 28-29:12-18,30-40 29-30:12-18,31-42 30-31:11-17,33-44 31-32:11-17,35-45 32-33:10-17,37-45 33-34:9-19,38-44 34-35:10-21,38-44 35-36:12-23,37-43 36-37:14-24,37-43 37-38:15-26,36-42 38-39:17-28,35-42 39-40:19-29,35-41 40-41:21-31,34-40 41-42:22-33,34-40 42-43:24-39 43-44:26-39 44-45:27-38 45-46:29-37 46-47:31-37 47-48:33-36 48-49:34-36
+  brushed brush 24-25:21-23 25-26:20-25 26-27:20-26 27-28:19-28 28-29:18-30 29-30:18-31 30-31:17-33 31-32:17-35 32-33:17-37 33-34:19-38 34-35:21-38 35-36:23-37 36-37:24-37 37-38:26-36 38-39:28-35 39-40:29-35 40-41:31-34 41-42:33-34
+  strokefill pen 17-18:19-22 18-19:18-24 19-20:17-25 20-21:17-27 21-22:16-29 22-23:15-30 23-24:15-32 24-25:14-21,22-34 25-26:14-20,24-36 26-27:13-20,26-37 27-28:13-19,27-39 28-29:12-19,29-41 29-30:11-18,31-43 30-31:11-18,33-44 31-32:10-17,34-45 32-33:10-18,36-45 33-34:10-20,38-45 34-35:10-21,37-44 35-36:11-23,37-44 36-37:13-25,36-43 37-38:15-26,36-42 38-39:17-28,35-42 39-40:18-30,34-41 40-41:20-32,34-41 41-42:22-40 42-43:23-39 43-44:25-39 44-45:27-38 45-46:29-38 46-47:30-37 47-48:32-36
+  strokefill brush 24-25:21-22 25-26:20-24 26-27:20-26 27-28:19-27 28-29:19-29 29-30:18-31 30-31:18-33 31-32:17-34 32-33:18-36 33-34:20-38 34-35:21-37 35-36:23-37 36-37:25-36 37-38:26-36 38-39:28-35 39-40:30-34 40-41:32-34
+shape1102 rot30 inside 6 rectangle 6,7 26,22
+  pen 10-11:18-19 11-12:18-21 12-13:17-23 13-14:16-24 14-15:16-26 15-16:15-28 16-17:15-30 17-18:14-20,21-31 18-19:13-20,22-33 19-20:13-19,24-35 20-21:12-18,26-35 21-22:12-20,28-34 22-23:11-22,27-33 23-24:13-24,27-33 24-25:15-25,26-32 25-26:16-32 26-27:18-31 27-28:20-31 28-29:22-30 29-30:23-29 30-31:25-29 31-32:27-28
+  path16 4 495,323,6 301,211,2 228,335,2 422,447,3
+  path differs
+shape1102 rot30 roundj 3 rectangle 10,12 41,33
+  pen 14-15:19-20 15-16:18-22 16-17:17-23 17-18:16-25 18-19:16-19,21-27 19-20:15-19,22-29 20-21:15-18,24-30 21-22:14-18,26-32 22-23:14-17,28-34 23-24:13-17,29-35 24-25:12-16,31-37 25-26:12-15,33-39 26-27:11-15,34-41 27-28:11-14,36-42 28-29:10-14,38-44 29-30:10-13,40-46 30-31:9-13,41-47 31-32:8-12,43-47 32-33:8-11,44-47 33-34:7-11,43-47 34-35:7-13,42-46 35-36:8-14,42-45 36-37:10-16,41-45 37-38:12-18,41-44 38-39:13-19,40-44 39-40:15-21,40-43 40-41:17-23,39-43 41-42:18-25,38-42 42-43:20-26,38-41 43-44:22-28,37-41 44-45:24-30,37-40 45-46:25-32,36-40 46-47:27-33,35-39 47-48:29-38 48-49:31-38 49-50:32-37 50-51:34-37
+  path16 4 728,494,6 299,246,2 131,537,2 560,785,3
+  path same
+  brushed pen 14-15:19-20 15-16:18-22 16-17:17-23 17-18:16-25 18-19:16-19,21-27 19-20:15-19,22-29 20-21:15-18,24-30 21-22:14-18,26-32 22-23:14-17,28-34 23-24:13-17,29-35 24-25:12-16,31-37 25-26:12-15,33-39 26-27:11-15,34-41 27-28:11-14,36-42 28-29:10-14,38-44 29-30:10-13,40-46 30-31:9-13,41-47 31-32:8-12,43-47 32-33:8-11,44-47 33-34:7-11,43-47 34-35:7-13,42-46 35-36:8-14,42-45 36-37:10-16,41-45 37-38:12-18,41-44 38-39:13-19,40-44 39-40:15-21,40-43 40-41:17-23,39-43 41-42:18-25,38-42 42-43:20-26,38-41 43-44:22-28,37-41 44-45:24-30,37-40 45-46:25-32,36-40 46-47:27-33,35-39 47-48:29-38 48-49:31-38 49-50:32-37 50-51:34-37
+  brushed brush 18-19:19-21 19-20:19-22 20-21:18-24 21-22:18-26 22-23:17-28 23-24:17-29 24-25:16-31 25-26:15-33 26-27:15-34 27-28:14-36 28-29:14-38 29-30:13-40 30-31:13-41 31-32:12-43 32-33:11-44 33-34:11-43 34-35:13-42 35-36:14-42 36-37:16-41 37-38:18-41 38-39:19-40 39-40:21-40 40-41:23-39 41-42:25-38 42-43:26-38 43-44:28-37 44-45:30-37 45-46:32-36 46-47:33-35
+  strokefill same
+shape1102 rot30 roundj 3 rectangle 6,7 26,22
+  pen 8-9:17-19 9-10:16-21 10-11:16-23 11-12:15-25 12-13:15-18,20-26 13-14:14-18,22-28 14-15:14-17,24-30 15-16:13-17,25-32 16-17:12-16,27-33 17-18:12-15,29-35 18-19:11-15,31-36 19-20:11-14,32-37 20-21:10-14,33-37 21-22:10-13,33-36 22-23:9-14,32-36 23-24:10-15,31-35 24-25:11-17,31-34 25-26:13-19,30-34 26-27:14-21,30-33 27-28:16-22,29-33 28-29:18-24,29-32 29-30:20-26,28-32 30-31:21-31 31-32:23-30 32-33:25-30 33-34:27-29
+  path16 4 560,305,6 283,145,2 163,353,2 440,513,3
+  path same
+shape1102 rot30 roundj 6 rectangle 10,12 41,33
+  pen 13-14:18-20 14-15:17-22 15-16:16-24 16-17:16-26 17-18:15-27 18-19:15-29 19-20:14-31 20-21:13-20,22-33 21-22:13-19,24-34 22-23:12-18,25-36 23-24:12-18,27-38 24-25:11-17,29-39 25-26:11-17,31-41 26-27:10-16,32-43 27-28:9-16,34-45 28-29:9-15,36-46 29-30:8-14,37-48 30-31:8-14,39-49 31-32:7-13,41-49 32-33:7-13,42-48 33-34:6-13,42-48 34-35:6-15,41-47 35-36:6-16,41-47 36-37:7-18,40-46 37-38:9-20,39-46 38-39:11-22,39-45 39-40:13-23,38-44 40-41:14-25,38-44 41-42:16-27,37-43 42-43:18-29,36-43 43-44:20-30,36-42 44-45:21-32,35-41 45-46:23-34,35-41 46-47:25-40 47-48:27-40 48-49:28-39 49-50:30-39 50-51:32-38 51-52:34-38 52-53:35-36
+  path16 4 728,494,6 299,246,2 131,537,2 560,785,3
+  path same
+  brushed pen 13-14:18-20 14-15:17-22 15-16:16-24 16-17:16-26 17-18:15-27 18-19:15-29 19-20:14-31 20-21:13-20,22-33 21-22:13-19,24-34 22-23:12-18,25-36 23-24:12-18,27-38 24-25:11-17,29-39 25-26:11-17,31-41 26-27:10-16,32-43 27-28:9-16,34-45 28-29:9-15,36-46 29-30:8-14,37-48 30-31:8-14,39-49 31-32:7-13,41-49 32-33:7-13,42-48 33-34:6-13,42-48 34-35:6-15,41-47 35-36:6-16,41-47 36-37:7-18,40-46 37-38:9-20,39-46 38-39:11-22,39-45 39-40:13-23,38-44 40-41:14-25,38-44 41-42:16-27,37-43 42-43:18-29,36-43 43-44:20-30,36-42 44-45:21-32,35-41 45-46:23-34,35-41 46-47:25-40 47-48:27-40 48-49:28-39 49-50:30-39 50-51:32-38 51-52:34-38 52-53:35-36
+  brushed brush 20-21:20-22 21-22:19-24 22-23:18-25 23-24:18-27 24-25:17-29 25-26:17-31 26-27:16-32 27-28:16-34 28-29:15-36 29-30:14-37 30-31:14-39 31-32:13-41 32-34:13-42 34-35:15-41 35-36:16-41 36-37:18-40 37-38:20-39 38-39:22-39 39-40:23-38 40-41:25-38 41-42:27-37 42-43:29-36 43-44:30-36 44-45:32-35 45-46:34-35
+  strokefill same
+shape1102 rot30 roundj 6 rectangle 6,7 26,22
+  pen 7-8:16-20 8-9:16-22 9-10:15-23 10-11:15-25 11-12:14-27 12-13:13-29 13-14:13-19,20-30 14-15:12-18,21-32 15-16:12-18,23-34 16-17:11-17,25-36 17-18:11-17,27-37 18-19:10-16,28-38 19-20:9-16,30-38 20-21:9-15,32-38 21-22:8-14,31-37 22-23:8-16,31-37 23-24:8-18,30-36 24-25:9-19,30-36 25-26:10-21,29-35 26-27:12-23,28-35 27-28:14-25,28-34 28-29:16-26,27-33 29-30:17-33 30-31:19-32 31-32:21-32 32-33:23-31 33-34:24-31 34-35:26-30 35-36:27-29
+  path16 4 560,305,6 283,145,2 163,353,2 440,513,3
+  path same
+shape1102 map1.25,1.5 pen 3 rectangle 10,12 41,33
+  pen 16-21:11-53 21-48:11-15,49-53 48-53:11-53
+  path16 4 816,288,6 208,288,2 208,800,2 816,800,3
+  path differs
+  brushed pen 16-21:11-53 21-48:11-15,49-53 48-53:11-53
+  brushed brush 21-48:15-49
+  strokefill pen 16-17:13-52 17-18:12-53 18-21:11-53 21-48:11-15,49-53 48-51:11-53 51-52:12-53 52-53:13-52
+  strokefill brush 21-48:15-49
+shape1102 map1.25,1.5 pen 3 rectangle 6,7 26,22
+  pen 9-14:6-35 14-31:6-10,31-35 31-36:6-35
+  path16 4 528,176,6 128,176,2 128,528,2 528,528,3
+  path differs
+shape1102 map1.25,1.5 pen 6 rectangle 10,12 41,33
+  pen 14-23:9-55 23-46:9-17,47-55 46-55:9-55
+  path16 4 816,288,6 208,288,2 208,800,2 816,800,3
+  path differs
+  brushed pen 14-23:9-55 23-46:9-17,47-55 46-55:9-55
+  brushed brush 23-46:17-47
+  strokefill pen 14-15:13-52 15-16:11-54 16-18:10-55 18-23:9-55 23-46:9-17,47-55 46-51:9-55 51-53:10-55 53-54:11-54 54-55:13-52
+  strokefill brush 23-46:17-47
+shape1102 map1.25,1.5 pen 6 rectangle 6,7 26,22
+  pen 7-16:4-37 16-29:4-12,29-37 29-38:4-37
+  path16 4 528,176,6 128,176,2 128,528,2 528,528,3
+  path differs
+shape1102 map1.25,1.5 inside 3 rectangle 10,12 41,33
+  pen 18-23:13-52 23-46:13-17,48-52 46-51:13-52
+  path16 4 786,324,6 238,324,2 238,764,2 786,764,3
+  path differs
+  brushed pen 18-23:13-52 23-46:13-17,48-52 46-51:13-52
+  brushed brush 23-46:17-48
+  strokefill pen 18-19:15-50 19-20:14-51 20-23:13-52 23-46:13-17,48-52 46-49:13-52 49-50:14-51 50-51:15-50
+  strokefill brush 23-46:17-48
+shape1102 map1.25,1.5 inside 3 rectangle 6,7 26,22
+  pen 11-16:8-34 16-29:8-12,30-34 29-34:8-34
+  path16 4 498,212,6 158,212,2 158,492,2 498,492,3
+  path differs
+shape1102 map1.25,1.5 inside 6 rectangle 10,12 41,33
+  pen 18-27:13-52 27-41:13-21,44-52 41-50:13-52
+  path16 4 756,360,6 268,360,2 268,728,2 756,728,3
+  path differs
+  brushed pen 18-27:13-52 27-41:13-21,44-52 41-50:13-52
+  brushed brush 27-41:21-44
+  strokefill pen 18-19:17-48 19-20:15-50 20-22:14-51 22-27:13-52 27-41:13-21,44-52 41-47:13-52 47-49:14-51 49-50:15-50
+  strokefill brush 27-41:21-44
+shape1102 map1.25,1.5 inside 6 rectangle 6,7 26,22
+  pen 11-20:8-34 20-24:8-16,26-34 24-33:8-34
+  path16 4 468,248,6 188,248,2 188,456,2 468,456,3
+  path differs
+shape1102 map1.25,1.5 roundj 3 rectangle 10,12 41,33
+  pen 16-17:13-52 17-18:12-53 18-21:11-53 21-48:11-15,49-53 48-50:11-53 50-52:12-53 52-53:13-52
+  path16 4 816,288,6 208,288,2 208,800,2 816,800,3
+  path same
+  brushed pen 16-17:13-52 17-18:12-53 18-21:11-53 21-48:11-15,49-53 48-50:11-53 50-52:12-53 52-53:13-52
+  brushed brush 21-48:15-49
+  strokefill same
+shape1102 map1.25,1.5 roundj 3 rectangle 6,7 26,22
+  pen 9-10:8-34 10-11:7-35 11-14:6-35 14-31:6-10,31-35 31-33:6-35 33-35:7-35 35-36:8-34
+  path16 4 528,176,6 128,176,2 128,528,2 528,528,3
+  path same
+shape1102 map1.25,1.5 roundj 6 rectangle 10,12 41,33
+  pen 14-15:13-52 15-16:11-54 16-18:10-55 18-23:9-55 23-46:9-17,47-55 46-50:9-55 50-53:10-55 53-54:11-54 54-55:13-52
+  path16 4 816,288,6 208,288,2 208,800,2 816,800,3
+  path same
+  brushed pen 14-15:13-52 15-16:11-54 16-18:10-55 18-23:9-55 23-46:9-17,47-55 46-50:9-55 50-53:10-55 53-54:11-54 54-55:13-52
+  brushed brush 23-46:17-47
+  strokefill same
+shape1102 map1.25,1.5 roundj 6 rectangle 6,7 26,22
+  pen 7-8:8-34 8-9:6-36 9-11:5-37 11-16:4-37 16-29:4-12,29-37 29-33:4-37 33-36:5-37 36-37:6-36 37-38:8-34
+  path16 4 528,176,6 128,176,2 128,528,2 528,528,3
+  path same
+shape1102 text dash-flat 3 rectangle 10,12 41,33
+  pen 11-14:9-17,20-29,32-43 14-17:40-43 17-20:9-12,40-43 20-23:9-12 23-26:9-12,40-43 26-29:40-43 29-32:9-12,40-43 32-35:9-15,18-27,30-39
+  path16 4 656,192,6 160,192,2 160,528,2 656,528,3
+  path same
+  brushed pen 11-14:9-17,20-29,32-43 14-17:40-43 17-20:9-12,40-43 20-23:9-12 23-26:9-12,40-43 26-29:40-43 29-32:9-12,40-43 32-35:9-15,18-27,30-39
+  brushed brush 12-14:17-20,29-32 14-17:10-40 17-20:12-40 20-23:12-41 23-26:12-40 26-29:10-40 29-32:12-40 32-33:15-18,27-30,39-41
+  strokefill same
+shape1102 text dash-flat 6 rectangle 10,12 41,33
+  pen 9-15:7-17,23-44 15-20:7-13,38-44 20-23:7-13 26-29:38-44 29-30:7-13,38-44 30-36:7-24,30-44
+  path16 4 656,192,6 160,192,2 160,528,2 656,528,3
+  path same
+  brushed pen 9-15:7-17,23-44 15-20:7-13,38-44 20-23:7-13 26-29:38-44 29-30:7-13,38-44 30-36:7-24,30-44
+  brushed brush 12-15:17-23 15-20:13-38 20-23:13-41 23-26:10-41 26-29:10-38 29-30:13-38 30-33:24-30
+  strokefill same
+shape1102 text dash-flat 8 rectangle 10,12 41,33
+  pen 8-13:17-45 13-16:6-14,17-45 16-20:6-14,37-45 20-28:6-14 28-29:6-14,37-45 29-37:6-14,22-45
+  path16 4 656,192,6 160,192,2 160,528,2 656,528,3
+  path same
+  brushed pen 8-13:17-45 13-16:6-14,17-45 16-20:6-14,37-45 20-28:6-14 28-29:6-14,37-45 29-37:6-14,22-45
+  brushed brush 12-13:10-17 13-16:14-17 16-20:14-37 20-28:14-41 28-29:14-37 29-33:14-22
+  strokefill same
+shape1102 text dot-round 3 rectangle 10,12 41,33
+  pen 11-12:11-12,17-18,23-24,29-30,35-36,41-42 12-13:10-13,16-19,22-25,28-31,34-37,40-43 13-14:11-12,17-18,23-24,29-30,35-36,41-42 14-15:40-43 15-16:41-42 16-17:10-11 17-18:9-12 18-19:10-11 19-20:41-42 20-21:40-43 21-22:41-42 22-23:10-11 23-24:9-12 24-25:10-11 25-26:41-42 26-27:40-43 27-28:41-42 28-29:10-11 29-30:9-12 30-31:10-11 31-32:41-42 32-33:12-13,18-19,24-25,30-31,36-37,40-43 33-34:11-14,17-20,23-26,29-32,35-38,41-42 34-35:12-13,18-19,24-25,30-31,36-37
+  path16 4 656,192,6 160,192,2 160,528,2 656,528,3
+  path same
+  brushed pen 11-12:11-12,17-18,23-24,29-30,35-36,41-42 12-13:10-13,16-19,22-25,28-31,34-37,40-43 13-14:11-12,17-18,23-24,29-30,35-36,41-42 14-15:40-43 15-16:41-42 16-17:10-11 17-18:9-12 18-19:10-11 19-20:41-42 20-21:40-43 21-22:41-42 22-23:10-11 23-24:9-12 24-25:10-11 25-26:41-42 26-27:40-43 27-28:41-42 28-29:10-11 29-30:9-12 30-31:10-11 31-32:41-42 32-33:12-13,18-19,24-25,30-31,36-37,40-43 33-34:11-14,17-20,23-26,29-32,35-38,41-42 34-35:12-13,18-19,24-25,30-31,36-37
+  brushed brush 12-13:13-16,19-22,25-28,31-34,37-40 13-14:10-11,12-17,18-23,24-29,30-35,36-41 14-15:10-40 15-16:10-41 16-17:11-41 17-18:12-41 18-19:11-41 19-20:10-41 20-21:10-40 21-22:10-41 22-23:11-41 23-24:12-41 24-25:11-41 25-26:10-41 26-27:10-40 27-28:10-41 28-29:11-41 29-30:12-41 30-31:11-41 31-32:10-41 32-33:10-12,13-18,19-24,25-30,31-36,37-40
+  strokefill same
+shape1102 text dot-round 6 rectangle 10,12 41,33
+  pen 10-11:16-19,28-31,40-43 11-14:15-20,27-32,39-44 14-15:16-19,28-31,40-43 15-16:9-12 16-18:8-13 18-19:8-13,40-43 19-20:9-12,39-44 20-22:39-44 22-23:40-43 27-28:9-12 28-30:8-13 30-31:8-13,40-43 31-32:9-12,17-20,29-32,39-44 32-34:16-21,28-33,39-44 34-35:16-21,28-33,40-43 35-36:17-20,29-32
+  path16 4 656,192,6 160,192,2 160,528,2 656,528,3
+  path same
+  brushed pen 10-11:16-19,28-31,40-43 11-14:15-20,27-32,39-44 14-15:16-19,28-31,40-43 15-16:9-12 16-18:8-13 18-19:8-13,40-43 19-20:9-12,39-44 20-22:39-44 22-23:40-43 27-28:9-12 28-30:8-13 30-31:8-13,40-43 31-32:9-12,17-20,29-32,39-44 32-34:16-21,28-33,39-44 34-35:16-21,28-33,40-43 35-36:17-20,29-32
+  brushed brush 12-14:10-15,20-27,32-39 14-15:10-16,19-28,31-40 15-16:12-41 16-18:13-41 18-19:13-40 19-20:12-39 20-22:10-39 22-23:10-40 23-27:10-41 27-28:12-41 28-30:13-41 30-31:13-40 31-32:12-17,20-29,32-39 32-33:10-16,21-28,33-39
+  strokefill same
+shape1102 text dot-round 8 rectangle 10,12 41,33
+  pen 9-10:23-28,39-44 10-11:8-13,22-29,38-45 11-13:7-14,22-29,38-45 13-14:6-14,22-29,38-45 14-15:7-14,22-29,38-45 15-16:7-14,23-28,39-44 16-17:8-13 17-18:39-44 18-20:38-45 20-21:37-45 21-23:38-45 23-24:39-44 26-27:8-13 27-29:7-14 29-30:6-14 30-31:7-14,20-25,36-41 31-32:7-14,19-26,35-42 32-33:8-13,19-26,35-42 33-36:19-26,35-42 36-37:20-25,36-41
+  path16 4 656,192,6 160,192,2 160,528,2 656,528,3
+  path same
+  brushed pen 9-10:23-28,39-44 10-11:8-13,22-29,38-45 11-13:7-14,22-29,38-45 13-14:6-14,22-29,38-45 14-15:7-14,22-29,38-45 15-16:7-14,23-28,39-44 16-17:8-13 17-18:39-44 18-20:38-45 20-21:37-45 21-23:38-45 23-24:39-44 26-27:8-13 27-29:7-14 29-30:6-14 30-31:7-14,20-25,36-41 31-32:7-14,19-26,35-42 32-33:8-13,19-26,35-42 33-36:19-26,35-42 36-37:20-25,36-41
+  brushed brush 12-15:14-22,29-38 15-16:14-23,28-39 16-17:13-41 17-18:10-39 18-20:10-38 20-21:10-37 21-23:10-38 23-24:10-39 24-26:10-41 26-27:13-41 27-30:14-41 30-31:14-20,25-36 31-32:14-19,26-35 32-33:13-19,26-35
+  strokefill same
+shape1102 text dashdot-square 3 rectangle 10,12 41,33
+  pen 11-14:10-13,16-25,28-31,34-43 14-16:40-43 16-19:9-12 19-25:9-12,40-43 25-28:40-43 28-31:9-12 31-32:40-43 32-34:11-20,23-26,29-38,40-43 34-35:11-20,23-26,29-38
+  path16 4 656,192,6 160,192,2 160,528,2 656,528,3
+  path same
+  brushed pen 11-14:10-13,16-25,28-31,34-43 14-16:40-43 16-19:9-12 19-25:9-12,40-43 25-28:40-43 28-31:9-12 31-32:40-43 32-34:11-20,23-26,29-38,40-43 34-35:11-20,23-26,29-38
+  brushed brush 12-14:13-16,25-28,31-34 14-16:10-40 16-19:12-41 19-25:12-40 25-28:10-40 28-31:12-41 31-32:10-40 32-33:10-11,20-23,26-29,38-40
+  strokefill same
+shape1102 text dashdot-square 6 rectangle 10,12 41,33
+  pen 9-14:14-20,26-44 14-15:7-13,14-20,26-44 15-17:7-13 17-23:7-13,38-44 23-29:7-13 29-30:7-13,38-44 30-32:7-13,15-21,27-44 32-34:15-21,27-44 34-35:15-21,27-43 35-36:15-21,27-42
+  path16 4 656,192,6 160,192,2 160,528,2 656,528,3
+  path same
+  brushed pen 9-14:14-20,26-44 14-15:7-13,14-20,26-44 15-17:7-13 17-23:7-13,38-44 23-29:7-13 29-30:7-13,38-44 30-32:7-13,15-21,27-44 32-34:15-21,27-44 34-35:15-21,27-43 35-36:15-21,27-42
+  brushed brush 12-14:10-14,20-26 14-15:13-14,20-26 15-17:13-41 17-23:13-38 23-29:13-41 29-30:13-38 30-32:13-15,21-27 32-33:10-15,21-27
+  strokefill same
+shape1102 text dashdot-square 8 rectangle 10,12 41,33
+  pen 8-9:21-41 9-10:6-14,21-42 10-11:6-14,21-43 11-12:6-14,21-44 12-16:6-14,21-45 16-17:6-14,37-45 17-24:37-45 25-29:6-14 29-34:6-26,34-42 34-35:7-26,34-42 35-36:8-26,34-42 36-37:9-26,34-42
+  path16 4 656,192,6 160,192,2 160,528,2 656,528,3
+  path same
+  brushed pen 8-9:21-41 9-10:6-14,21-42 10-11:6-14,21-43 11-12:6-14,21-44 12-16:6-14,21-45 16-17:6-14,37-45 17-24:37-45 25-29:6-14 29-34:6-26,34-42 34-35:7-26,34-42 35-36:8-26,34-42 36-37:9-26,34-42
+  brushed brush 12-16:14-21 16-17:14-37 17-24:10-37 24-25:10-41 25-29:14-41 29-33:26-34
+  strokefill same

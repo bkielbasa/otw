@@ -1392,7 +1392,12 @@ pub fn dispatch(
             ok(1)
         }
         "Rectangle" => {
+            let inset = crate::win32::gdipath::shape_inset(ctx, args[0]);
+            let old_style = crate::win32::gdipath::old_style_pen(ctx, args[0]);
             with_dc(ctx, memory, args[0], |target, dctx| {
+                if crate::win32::gdipath::draw_wide_rect(target, dctx, [a(1), a(2), a(3), a(4)], inset, old_style) {
+                    return;
+                }
                 if dctx.stroke.is_null() && !dctx.attrs.mirrored() && (dctx.attrs.advanced || dctx.attrs.map_mode != 1) {
                     null_pen_rect(target, dctx, [a(1), a(2), a(3), a(4)]);
                     return;

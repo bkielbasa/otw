@@ -72,8 +72,9 @@ pub(super) fn stroke_logical_as(target: &mut Target<'_>, ctx: &DrawCtx, logical:
     stroke_polyline(target, ctx, &device, closed);
 }
 
-/// Rectangle with a pen drawn through a region (geometric or wide), as
-/// Windows does (Wine's dibdrv_Rectangle): the outline is the four
+/// Rectangle with a pen drawn through a region (geometric or wide) that
+/// `gdipath::draw_wide_rect` does not draw (dashed pens, a mirrored DC, a
+/// played metafile), as Wine's dibdrv_Rectangle does: the outline is the four
 /// sides joined as the pen joins them (a wide plain pen's corners are
 /// round), going round the way SetArcDirection says, and the brush
 /// fills what is inside it and not under the pen.

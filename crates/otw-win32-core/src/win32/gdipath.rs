@@ -28,7 +28,7 @@ use crate::{
             self,
             fixed::{self, P16},
         },
-        gfx::{self, Region},
+        gfx::{self, Rect, Region},
         ttfont::{outline_figures, Segment},
         ApiContext, ApiOutcome, GuestMemory,
     },
@@ -464,6 +464,21 @@ fn inset_box(attrs: &DcAttrs, c: [(f64, f64); 2], inset: f64) -> [(f64, f64); 2]
     [(l0, t0), (r0, b0)]
 }
 
+/// Rectangle's box: [`frame_corners`], or the whole box when a
+/// PS_INSIDEFRAME pen is wider than it (see [`add_rectangle`]).
+fn rect_corners(attrs: &DcAttrs, x1: i32, y1: i32, x2: i32, y2: i32, inset: f64) -> Option<[(f64, f64); 2]> {
+    if inset != 0.0 {
+        let (a, b) = (path_point64(attrs, x1, y1), path_point64(attrs, x2, y2));
+        let (c0, c1) = ((a.0.min(b.0), a.1.min(b.1)), (a.0.max(b.0), a.1.max(b.1)));
+        let l = linear(attrs).map(f64::from);
+        let (dx, dy) = (l[0].hypot(l[1]) * inset, l[2].hypot(l[3]) * inset);
+        if 2.0 * dx > c1.0 - c0.0 || 2.0 * dy > c1.1 - c0.1 {
+            return (attrs.advanced || (c0.0 != c1.0 && c0.1 != c1.1)).then_some([c0, c1]);
+        }
+    }
+    frame_corners(attrs, x1, y1, x2, y2, inset)
+}
+
 /// Half the width of the DC's pen (logical units) if it is a
 /// PS_INSIDEFRAME pen, which draws a shape inside its box (#429); else 0.
 fn inside_frame(ctx: &ApiContext, attrs: &DcAttrs) -> f64 {
@@ -476,9 +491,33 @@ fn inside_frame(ctx: &ApiContext, attrs: &DcAttrs) -> f64 {
 /// Rectangle: four lines from the top-right corner, counterclockwise on
 /// the screen (clockwise with AD_CLOCKWISE), closed. `inset`: see
 /// `frame_corners`.
+///
+/// A PS_INSIDEFRAME pen wider than the box (either way) leaves the whole
+/// box, its right and bottom edges kept, not moved in at all (measured,
+/// caps1196 `rect1196`: pen 5 in Rectangle(20,10,24,50) is 20 to 24 by
+/// 10 to 50, pen 4 the line x = 22 from 12 to 48).
+///
+/// Under a world transform that turns or shears, each corner of the box
+/// (moved in by `inset` logical units) is where the transform puts it,
+/// to the nearest sixteenth (caps1196 `rect1196`, turned 30 degrees:
+/// Rectangle(10,12,41,33) from (45.5,30.875), its top right corner).
 fn add_rectangle(path: &mut Path, attrs: &DcAttrs, x1: i32, y1: i32, x2: i32, y2: i32, inset: f64) {
-    let Some([c0, c1]) = frame_corners(attrs, x1, y1, x2, y2, inset) else { return };
-    let mut points = [(c1.0, c0.1), c0, (c0.0, c1.1), c1];
+    let l = linear(attrs);
+    let mut points = if attrs.advanced && (l[1] != 0.0 || l[2] != 0.0) {
+        let (mut lo, mut hi) = ((f64::from(x1.min(x2)), f64::from(y1.min(y2))), (f64::from(x1.max(x2)), f64::from(y1.max(y2))));
+        if 2.0 * inset <= hi.0 - lo.0 && 2.0 * inset <= hi.1 - lo.1 {
+            lo = (lo.0 + inset, lo.1 + inset);
+            hi = (hi.0 - inset, hi.1 - inset);
+        }
+        let at = |x: f64, y: f64| {
+            let (dx, dy) = to_device64(attrs, x, y);
+            ((dx * 16.0 + 0.5).floor() / 16.0, (dy * 16.0 + 0.5).floor() / 16.0)
+        };
+        [at(hi.0, lo.1), at(lo.0, lo.1), at(lo.0, hi.1), at(hi.0, hi.1)]
+    } else {
+        let Some([c0, c1]) = rect_corners(attrs, x1, y1, x2, y2, inset) else { return };
+        [(c1.0, c0.1), c0, (c0.0, c1.1), c1]
+    };
     if attrs.arc_direction == 2 {
         points.reverse();
     }
@@ -901,20 +940,84 @@ pub fn draw_wide_beziers(target: &mut gfx::Target<'_>, dctx: &gdi::DrawCtx, logi
     stroke_and_fill(target, dctx, &path, false)
 }
 
+/// Whether the DC's pen is an old-style one (CreatePen, not
+/// ExtCreatePen), which draws a Rectangle with mitred corners.
+pub fn old_style_pen(ctx: &ApiContext, hdc: u32) -> bool {
+    let Some(attrs) = attrs(ctx, hdc) else { return false };
+    matches!(ctx.shared.borrow().gdi.objects.get(&attrs.pen), Some(GdiObject::Pen(pen)) if pen.ext.is_none())
+}
+
+/// Rectangle (`a`: its arguments after the DC) with a solid wide pen
+/// (#1196). Rectangle is the one shape Windows does not draw as
+/// FillPath of WidenPath with the DC's pen, but all of it is measured
+/// (caps1196 `rect1196`, 621 rectangles):
+///
+/// - an ExtCreatePen pen draws the call's path widened, its joins
+///   included (FillPath of WidenPath: 240 of 240 with mitre, bevel and
+///   round joins, square and round caps);
+/// - an old-style pen (`old_style`: CreatePen, solid or dashed, which
+///   are round-joined everywhere else) draws it with mitred corners:
+///   every picture is that of the same width's mitre-joined
+///   ExtCreatePen pen;
+/// - a PS_INSIDEFRAME pen draws its path (moved in, see
+///   [`add_rectangle`]) widened the same way and kept to the box: a pen
+///   wider than the box fills the box, nothing outside it.
+///
+/// With a brush the brush is inside the path where the pen is not.
+/// False, drawing nothing, for another pen.
+pub fn draw_wide_rect(target: &mut gfx::Target<'_>, dctx: &gdi::DrawCtx, a: [i32; 4], inset: f64, old_style: bool) -> bool {
+    let pen = &dctx.pen;
+    if pen.null || !pen.region || pen.width <= 1 || !pen.dashes.is_empty() || dctx.attrs.mirrored() || dctx.attrs.compat_shapes {
+        return false;
+    }
+    let attrs = &dctx.attrs;
+    let mut path = Path::opened(path_point(attrs, attrs.pos.0, attrs.pos.1));
+    add_rectangle(&mut path, attrs, a[0], a[1], a[2], a[3], inset);
+    let mut pen = pen.clone();
+    if old_style {
+        pen.join = gdipen::PS_JOIN_MITER;
+    }
+    let l = linear(attrs).map(f64::from);
+    let (p, q) = (path_point64(attrs, a[0], a[1]), path_point64(attrs, a[2], a[3]));
+    let (dx, dy) = (l[0].hypot(l[1]) * inset, l[2].hypot(l[3]) * inset);
+    let wider = inset != 0.0 && l[1] == 0.0 && l[2] == 0.0 && (2.0 * dx > (p.0 - q.0).abs() || 2.0 * dy > (p.1 - q.1).abs());
+    let clip = wider.then(|| {
+        let px = |v: f64, o: i32| v.ceil() as i32 + o;
+        let (ox, oy) = dctx.origin;
+        Rect::new(px(p.0.min(q.0), ox), px(p.1.min(q.1), oy), px(p.0.max(q.0), ox), px(p.1.max(q.1), oy))
+    });
+    stroke_and_fill_with(target, dctx, &pen, &path, true, clip)
+}
+
 /// `path` drawn by the DC's solid wide pen, with the brush inside it for
 /// `fill`: the brush where the pen is not, then the pen, each pixel once.
 fn stroke_and_fill(target: &mut gfx::Target<'_>, dctx: &gdi::DrawCtx, path: &Path, fill: bool) -> bool {
+    let pen = dctx.pen.clone();
+    stroke_and_fill_with(target, dctx, &pen, path, fill, None)
+}
+
+/// [`stroke_and_fill`] with `pen`, all of it kept to `clip`.
+fn stroke_and_fill_with(target: &mut gfx::Target<'_>, dctx: &gdi::DrawCtx, pen: &gdipen::PenDraw, path: &Path, fill: bool, clip: Option<Rect>) -> bool {
     let traces = surface_traces(path, dctx.origin, false);
     let mut cover = gdipen::Coverage::default();
-    if !gdipen::widen_traces(&dctx.pen, &traces, &mut cover) {
+    if !gdipen::widen_traces(pen, &traces, &mut cover) {
         return false;
+    }
+    if let Some(c) = clip {
+        let mut kept = gdipen::Coverage::default();
+        for (y, x0, x1) in cover.spans() {
+            if (c.top..c.bottom).contains(&y) {
+                kept.add_span(y, x0.max(c.left), x1.min(c.right));
+            }
+        }
+        cover = kept;
     }
     if fill && !dctx.fill.is_null() {
         let figures: Vec<Vec<P16>> = traces.iter().filter(|t| t.points.len() >= 2).map(|t| t.points.clone()).collect();
         let interior = fixed::fill_rule(&figures, true);
         target.fill_spans(&cover.uncovered(&interior), &dctx.fill, dctx.attrs.rop2, dctx.brush_origin(), dctx.mono);
     }
-    gdipen::paint(target, &dctx.pen, &cover);
+    gdipen::paint(target, pen, &cover);
     true
 }
 

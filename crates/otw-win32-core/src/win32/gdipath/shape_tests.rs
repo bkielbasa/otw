@@ -1,7 +1,8 @@
 //! Paths, WidenPath and wide pens' shapes against Windows (#1102): the
 //! `caps1032b` join round's closed shapes (testdata/caps1032b-shapes) and
 //! the `caps1102` rounds (testdata/caps1102-shape, -box and -mode), made
-//! on OTW through the API and compared in sixteenths of a pixel and
+//! on OTW through the API, and Rectangle's own round `caps1196`
+//! (testdata/caps1196-rect, #1196), compared in sixteenths of a pixel and
 //! pixel by pixel. What is not yet Windows' is counted, so a change that
 //! moves a count shows.
 
@@ -20,6 +21,8 @@ const BOXES: &str = include_str!("../testdata/caps1102-box-windows.txt");
 const MODES: &str = include_str!("../testdata/caps1102-mode-windows.txt");
 /// The `caps1195` rounds (#1195): square caps at the ends of arcs,
 /// Béziers and lines, and a Bézier ending along an edge of its pen.
+/// The `caps1196` round (#1196): Rectangle with wide pens.
+const RECTS: &str = include_str!("../testdata/caps1196-rect-windows.txt");
 const CAPS: [&str; 3] = [include_str!("../testdata/caps1195-cap-windows.txt"), include_str!("../testdata/caps1195-arc-windows.txt"), include_str!("../testdata/caps1195-tiny-windows.txt")];
 /// The probe's canvas, and where the tests keep theirs.
 const SIZE: i32 = 64;
@@ -237,12 +240,17 @@ impl Dc {
         let pen = match c.pen.as_str() {
             "pen" => dc.call("CreatePen", &[0, c.width, 0]),
             "inside" => dc.call("CreatePen", &[6, c.width, 0]),
+            "cdash" => dc.call("CreatePen", &[1, c.width, 0]),
             other => {
                 let style = match other {
                     "miter" => 0x200 | 0x2000,
                     "bevel" => 0x200 | 0x1000,
                     "roundj" => 0x200,
                     "square" => 0x100 | 0x2000,
+                    "roundr" => 0,
+                    "insidem" => 6 | 0x200 | 0x2000,
+                    "insideb" => 6 | 0x200 | 0x1000,
+                    "insidej" => 6,
                     "dash-flat" => 1 | 0x200 | 0x2000,
                     "dot-round" => 2,
                     "dashdot-square" => 3 | 0x100 | 0x1000,
@@ -260,6 +268,7 @@ impl Dc {
             "world1.5" => (world([1.5, 0.0, 0.0, 1.5, 0.0, 0.0]), None, false),
             "world1+0.25,0.5" => (world([1.0, 0.0, 0.0, 1.0, 0.25, 0.5]), None, false),
             "world2,1.25" => (world([2.0, 0.0, 0.0, 1.25, 0.0, 0.0]), None, false),
+            "rot30" => (world([0.866025, 0.5, -0.5, 0.866025, 16.0, 0.0]), None, false),
             "map1.25,1.5" => (None, Some((4, 4, 5, 6)), false),
             other => panic!("setup {other}"),
         };
@@ -461,10 +470,11 @@ fn widen_path_makes_windows_outlines_of_windows_paths() {
 /// The calls themselves, StrokePath and StrokeAndFillPath with a wide
 /// pen, pixel by pixel against what Windows drew.
 ///
-/// Not Windows' yet, besides what the outlines lack: Rectangle with a
-/// round pen 4 or more wide or a PS_INSIDEFRAME one (not its widened
-/// path), and a closed shape with a brush, whose pen Windows draws a few
-/// pixels larger than without one (StrokeAndFillPath too).
+/// Not Windows' yet, besides what the outlines lack: a closed shape with
+/// a brush, whose pen Windows draws a few pixels larger than without one
+/// (StrokeAndFillPath too). (Rectangle, not its widened path with an
+/// old-style or PS_INSIDEFRAME pen: all 30 here are Windows' pixels,
+/// #1196.)
 #[test]
 fn wide_pens_draw_shapes_and_paths_as_windows_does() {
     // pen: cases, drawn right, StrokePath right; with a brush: cases,
@@ -501,7 +511,132 @@ fn wide_pens_draw_shapes_and_paths_as_windows_does() {
         let windows = if c.strokefill_same { brushed } else { c.strokefill.as_ref().unwrap() };
         t[5] += u32::from(dc.pixels() == *windows);
     }
-    assert_eq!(table(&tally), "bevel: 47 33 23 0 0 0\ndash-flat: 6 2 2 0 0 0\ndashdot-square: 6 1 1 0 0 0\ndot-round: 6 0 0 0 0 0\ninside: 57 52 32 0 0 0\nmiter: 132 123 108 8 3 1\npen: 132 117 107 8 3 2\nroundj: 47 37 25 0 0 0\nsquare: 47 37 22 0 0 0\n", "pen: cases, drawn, StrokePath; brushed cases, drawn, StrokeAndFillPath");
+    assert_eq!(table(&tally), "bevel: 47 38 23 0 0 0\ndash-flat: 6 2 2 0 0 0\ndashdot-square: 6 1 1 0 0 0\ndot-round: 6 0 0 0 0 0\ninside: 57 57 32 0 0 0\nmiter: 132 123 108 8 3 1\npen: 132 122 107 8 3 2\nroundj: 47 40 25 0 0 0\nsquare: 47 37 22 0 0 0\n", "pen: cases, drawn, StrokePath; brushed cases, drawn, StrokeAndFillPath");
+}
+
+/// Pixels written as row runs, `Y0-Y1:X0-X1,X2-X3 …` (rows Y0 to Y1,
+/// each with the same spans, all half open), `-` for none: how the
+/// `caps1196` file keeps its pictures.
+fn runs(s: &str) -> Pixels {
+    let mut out = Pixels::new();
+    for run in s.split_whitespace().filter(|r| *r != "-") {
+        let (rows, spans) = run.split_once(':').unwrap();
+        let (y0, y1) = rows.split_once('-').map(|(a, b)| (a.parse::<i32>().unwrap(), b.parse::<i32>().unwrap())).unwrap();
+        for span in spans.split(',') {
+            let (x0, x1) = span.split_once('-').map(|(a, b)| (a.parse::<i32>().unwrap(), b.parse::<i32>().unwrap())).unwrap();
+            out.extend((y0..y1).flat_map(|y| (x0..x1).map(move |x| (x, y))));
+        }
+    }
+    out
+}
+
+/// One `rect1196` Rectangle: the case (its head) and what Windows drew:
+/// the pen's pixels, the call's path, with a brush the pen's and the
+/// brush's pixels, and StrokeAndFillPath's (None: the call's).
+struct Rect1196 {
+    case: Case,
+    pen: Pixels,
+    path16: Vec<(i32, i32, u8)>,
+    brushed: Option<(Pixels, Pixels)>,
+    strokefill: Option<(Pixels, Pixels)>,
+}
+
+fn rects1196() -> Vec<Rect1196> {
+    let mut out: Vec<Rect1196> = Vec::new();
+    for l in RECTS.lines() {
+        if !l.starts_with(' ') {
+            let head = cases(l).pop().unwrap();
+            out.push(Rect1196 { case: head, pen: Pixels::new(), path16: Vec::new(), brushed: None, strokefill: None });
+            continue;
+        }
+        let r = out.last_mut().unwrap();
+        let t = l.trim_start();
+        let (key, rest) = t.split_once(' ').unwrap_or((t, ""));
+        match key {
+            "pen" => r.pen = runs(rest),
+            "path16" => {
+                r.path16 = rest
+                    .split_whitespace()
+                    .skip(1)
+                    .filter(|s| *s != "|")
+                    .map(|s| {
+                        let v: Vec<i32> = s.split(',').map(|n| n.parse().unwrap()).collect();
+                        (v[0], v[1], v[2] as u8)
+                    })
+                    .collect()
+            }
+            "brushed" | "strokefill" if rest != "same" => {
+                let (which, rest) = rest.split_once(' ').unwrap();
+                let slot = if key == "brushed" { &mut r.brushed } else { &mut r.strokefill };
+                let pair = slot.get_or_insert_with(Default::default);
+                if which == "pen" {
+                    pair.0 = runs(rest);
+                } else {
+                    pair.1 = runs(rest);
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// Rectangle with wide pens against Windows (#1196, testdata/caps1196
+/// `rect1196`): 621 Rectangles of CreatePen's solid, dashed and
+/// PS_INSIDEFRAME pens and ExtCreatePen's geometric ones (each join,
+/// square and round caps, PS_INSIDEFRAME, dashed), 2 to 12 wide, in
+/// boxes larger and smaller than the pen, given backwards, clockwise,
+/// under world transforms (a turn among them) and in a mapping: the
+/// pen's pixels, the call's path, with a brush the pen's and the
+/// brush's pixels, and StrokeAndFillPath of the path.
+///
+/// Not Windows' yet: dashed geometric pens (#1192); round joins round a
+/// box a pixel wide (Rectangle(10,12,11,40)) or a PS_INSIDEFRAME path
+/// that is a line or a point; under a turn, mitred corners (the outline
+/// a few pixels out along the sides), a PS_INSIDEFRAME pen's corners a
+/// sixteenth off, and StrokeAndFillPath.
+#[test]
+fn rectangles_with_wide_pens_are_windows_pixels() {
+    // setup pen: cases, drawn right, path right; brushed cases, drawn
+    // right, StrokeAndFillPath right.
+    let mut tally: BTreeMap<String, [u32; 6]> = BTreeMap::new();
+    for r in rects1196() {
+        let c = &r.case;
+        let t = tally.entry(format!("{} {}", c.setup, c.pen)).or_default();
+        let mut dc = Dc::new(c);
+        let hdc = dc.hdc;
+        t[0] += 1;
+        dc.figure(c);
+        t[1] += u32::from(dc.pixels().0 == r.pen);
+        dc.path(c);
+        t[2] += u32::from(dc.points16() == r.path16);
+        dc.call("AbortPath", &[hdc]);
+        let Some(brushed) = &r.brushed else { continue };
+        t[3] += 1;
+        dc.clear();
+        dc.brush(Some(0x80_8080));
+        dc.figure(c);
+        t[4] += u32::from(dc.pixels() == *brushed);
+        dc.clear();
+        dc.path(c);
+        assert_eq!(dc.call("StrokeAndFillPath", &[hdc]), 1);
+        t[5] += u32::from(dc.pixels() == *r.strokefill.as_ref().unwrap_or(brushed));
+    }
+    let windows = concat!(
+        "advanced inside: 4 4 4 2 2 2\nadvanced pen: 4 4 4 2 2 2\nadvanced roundj: 4 4 4 2 2 2\n",
+        "clockwise inside: 4 4 4 2 2 2\nclockwise pen: 4 4 4 2 2 2\nclockwise roundj: 4 4 4 2 2 2\n",
+        "map1.25,1.5 inside: 4 4 4 2 2 2\nmap1.25,1.5 pen: 4 4 4 2 2 2\nmap1.25,1.5 roundj: 4 4 4 2 2 2\n",
+        "rot30 inside: 4 1 1 2 0 0\nrot30 pen: 4 2 4 2 1 0\nrot30 roundj: 4 4 4 2 2 0\n",
+        "text bevel: 48 48 48 24 24 24\ntext cdash: 48 48 48 24 24 24\n",
+        "text dash-flat: 3 0 3 3 0 3\ntext dashdot-square: 3 0 3 3 0 1\ntext dot-round: 3 0 3 3 0 0\n",
+        "text inside: 48 47 48 24 24 23\ntext insideb: 48 48 48 24 24 24\ntext insidej: 48 46 48 24 23 23\ntext insidem: 48 48 48 24 24 24\n",
+        "text miter: 48 48 48 24 24 24\ntext pen: 48 48 48 24 24 24\ntext roundj: 48 43 48 24 24 24\n",
+        "text roundr: 48 43 48 24 24 24\ntext square: 48 48 48 24 24 24\n",
+        "world1+0.25,0.5 inside: 4 4 4 2 2 2\nworld1+0.25,0.5 pen: 4 4 4 2 2 2\nworld1+0.25,0.5 roundj: 4 4 4 2 2 2\n",
+        "world1.5 inside: 4 4 4 2 2 2\nworld1.5 pen: 4 4 4 2 2 2\nworld1.5 roundj: 4 4 4 2 2 2\n",
+        "world2,1.25 inside: 4 4 4 2 2 2\nworld2,1.25 pen: 4 4 4 2 2 2\nworld2,1.25 roundj: 4 4 4 2 2 2\n",
+    );
+    assert_eq!(table(&tally), windows, "setup pen: cases, drawn, path; brushed cases, drawn, StrokeAndFillPath");
 }
 
 /// A head line's words and the lines under it, for the box round.
