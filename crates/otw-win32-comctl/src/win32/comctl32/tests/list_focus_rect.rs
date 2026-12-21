@@ -75,14 +75,14 @@ fn frame(get: &dyn Fn(i32, i32) -> Option<u32>, xs: (i32, i32), ys: (i32, i32), 
 /// its focus and UI state, each row's runs of one colour, and the text's
 /// line after it.
 #[derive(Default)]
-struct Picture<'a> {
-    head: &'a str,
-    rows: Vec<(i32, Vec<(i32, i32, u32)>)>,
+pub(super) struct Picture<'a> {
+    pub(super) head: &'a str,
+    pub(super) rows: Vec<(i32, Vec<(i32, i32, u32)>)>,
 }
 
 /// The runs of lv1263's output: each its steps, a step its name, its
 /// line, the text's line and the picture a p step took before them.
-fn runs_of(oracle: &str) -> Vec<(&str, Vec<(&str, &str, &str, Option<Picture<'_>>)>)> {
+pub(super) fn runs_of(oracle: &str) -> Vec<(&str, Vec<(&str, &str, &str, Option<Picture<'_>>)>)> {
     let mut runs: Vec<(&str, Vec<(&str, &str, &str, Option<Picture<'_>>)>)> = Vec::new();
     let mut picture: Option<Picture<'_>> = None;
     for line in oracle.lines() {
@@ -120,8 +120,10 @@ fn runs_of(oracle: &str) -> Vec<(&str, Vec<(&str, &str, &str, Option<Picture<'_>
 /// item 0's text (t), its state (x3 focused, x2 selected and focused),
 /// the keyboard focus (f1), LVS_EX_FULLROWSELECT (w), LVS_SHOWSELALWAYS
 /// (y), WM_UPDATEUISTATE's UISF_HIDEFOCUS (u1 set, u0 cleared), Tahoma
-/// (Ft); the pictures (p, ps) nothing.
-fn apply(bench: &Bench<'_>, program: &mut Program, lv: u32, name: &str, fonts: (u32, u32), tahoma: u32) {
+/// (Ft); lv1284's: the focus taken away (f0, to the parent),
+/// LVM_SETBKCOLOR 204080 (b1), image lists of 16 and 32 of 133557 (m1);
+/// the pictures (p, ps) nothing.
+pub(super) fn apply(bench: &Bench<'_>, program: &mut Program, lv: u32, name: &str, fonts: (u32, u32), tahoma: u32) {
     let ctx = bench.ctx;
     match name.split_at(1) {
         ("O", _) => fill(ctx, program, lv, &[("Name", 100)], &[]),
@@ -131,6 +133,15 @@ fn apply(bench: &Bench<'_>, program: &mut Program, lv: u32, name: &str, fonts: (
             let image = crate::win32::icon::IconImage { width: size, height: size, pixels: vec![Some(0); (size * size) as usize] };
             ctx.shared.borrow_mut().ext.get_mut::<crate::win32::commctrl::ImageLists>().get_mut(&(0x00AB_0000 + size as u32)).unwrap().images = vec![image; 3];
         }
+        ("m", "1") => {
+            for (step, size) in [("S16", 16), ("L32", 32)] {
+                bench.step(program, lv, step, fonts);
+                let image = crate::win32::icon::IconImage { width: size, height: size, pixels: vec![Some(0x13_3557); (size * size) as usize] };
+                ctx.shared.borrow_mut().ext.get_mut::<crate::win32::commctrl::ImageLists>().get_mut(&(0x00AB_0000 + size as u32)).unwrap().images = vec![image; 3];
+            }
+        }
+        ("b", n) => drop(listview_proc(ctx, program, lv, 0x1001, 0, if n == "1" { 0x0080_4020 } else { 0xFF00_0000 })),
+        ("f", "0") => drop(user::set_focus(ctx, program, PARENT)),
         ("t", n) => drop(super::list_sort::set_item_text(ctx, program, lv, 0, 0, Some(TEXTS[n.parse::<usize>().unwrap()]))),
         ("x", n) => drop(set_item_state(ctx, program, lv, 0, [0, 2, 3, 1][n.parse::<usize>().unwrap()], 3)),
         ("f", "1") => drop(user::set_focus(ctx, program, lv)),
@@ -147,7 +158,7 @@ fn apply(bench: &Bench<'_>, program: &mut Program, lv: u32, name: &str, fonts: (
 }
 
 /// "a b c d" after `key` in `line`.
-fn four(line: &str, key: &str) -> [i32; 4] {
+pub(super) fn four(line: &str, key: &str) -> [i32; 4] {
     let rest = &line[line.find(key).unwrap() + key.len()..];
     let n: Vec<i32> = rest.split(' ').take(4).map(|n| n.parse().unwrap()).collect();
     [n[0], n[1], n[2], n[3]]
@@ -346,19 +357,11 @@ fn the_icon_views_focus_rectangle_as_on_windows() {
                     Frame { left: f.left - by[0], top: f.top - by[1], right: f.right.map(|r| r - right_by), bottom: f.bottom - by[3], on_white: f.on_white }
                 };
                 let ends_label = theirs.is_some_and(|f| f.right == Some(their_label[2] - 1));
-                let mut want = theirs.map(|f| place(f, their_bounds, their_label, their_label[0] + extent, ends_label));
+                let want = theirs.map(|f| place(f, their_bounds, their_label, their_label[0] + extent, ends_label));
                 let ours_text = if text.is_empty() { 0 } else { text_width(&ctx, lv, text) };
                 let got = got.map(|f| place(f, our_bounds, our_label, our_label[0] + ours_text, ends_label));
                 if KNOWN.contains(&run) {
                     continue;
-                }
-                // (Version 6's Explorer theme draws a selected item's
-                // highlight over its bounds, OTW not yet, #1284: what
-                // the dots are on not compared.)
-                if explorer && !list_view && picture.head.contains(" item sf ") {
-                    if let (Some(w), Some(g)) = (want.as_mut(), got) {
-                        w.on_white = g.on_white;
-                    }
                 }
                 if got != want {
                     wrong.borrow_mut().push(at(&format!("the frame {got:?} for {want:?} (Windows' bounds {their_bounds:?} label {their_label:?}, OTW's {our_bounds:?} {our_label:?})")));

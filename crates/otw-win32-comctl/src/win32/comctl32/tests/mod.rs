@@ -37,6 +37,7 @@ mod list_report_labels;
 mod list_focus_rect;
 mod list_hit_outside;
 mod list_rows_gap;
+mod list_selection_look;
 mod list_view_rect;
 mod list_sort;
 mod propsheet;

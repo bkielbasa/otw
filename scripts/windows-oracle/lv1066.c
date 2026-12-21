@@ -66,6 +66,10 @@
  * images and style, alone and in a report list, with item 0's top.
  * `lv1276` (#1276, both versions): where a report list's rows start
  * after LVM_SETEXTENDEDLISTVIEWSTYLE, by call, font and when it is sent.
+ * `lv1284` (#1284, #1274, both versions): lv1263's picture of a selected
+ * item in each view, with and without the Explorer theme, without the
+ * keyboard focus, with LVS_SHOWSELALWAYS, on another background and
+ * with coloured images.
  * `lv1187` (#1187, both versions, built 32- and 64-bit): LVM_SETICONSPACING
  * of -1 spelled as (LPARAM)-1 and as MAKELPARAM(-1, -1), and halves of -1.
  *
@@ -1480,6 +1484,35 @@ static void step1125(HWND lv, const char *step, HIMAGELIST *by_size) {
      * bounds, runs of one colour, as WM_PRINTCLIENT draws it (ps: on the
      * screen after RedrawWindow).) */
     case 'y': SetWindowLongW(lv, GWL_STYLE, (GetWindowLongW(lv, GWL_STYLE) & ~LVS_SHOWSELALWAYS) | (n ? LVS_SHOWSELALWAYS : 0)); InvalidateRect(lv, 0, TRUE); break;
+    /* (lv1284: b1 LVM_SETBKCOLOR 204080 (RGB 0x20, 0x40, 0x80), b0
+     * CLR_DEFAULT; m1 small and normal image lists of 16 and 32 whose
+     * three images are all 133557 (RGB 0x13, 0x35, 0x57).) */
+    case 'b': SendMessageW(lv, LVM_SETBKCOLOR, 0, n ? (LPARAM)RGB(0x20, 0x40, 0x80) : (LPARAM)CLR_DEFAULT); InvalidateRect(lv, 0, TRUE); break;
+    case 'm': {
+        static HIMAGELIST coloured[2];
+        for (int k = 0; k < 2 && !coloured[1]; k++) {
+            int size = k ? 32 : 16;
+            coloured[k] = ImageList_Create(size, size, ILC_COLOR32, 3, 1);
+            HDC screen = GetDC(0);
+            HDC mem = CreateCompatibleDC(screen);
+            HBRUSH brush = CreateSolidBrush(RGB(0x13, 0x35, 0x57));
+            RECT all = {0, 0, size, size};
+            for (int i = 0; i < 3; i++) {
+                HBITMAP bmp = CreateCompatibleBitmap(screen, size, size);
+                HGDIOBJ was = SelectObject(mem, bmp);
+                FillRect(mem, &all, brush);
+                SelectObject(mem, was);
+                ImageList_Add(coloured[k], bmp, 0);
+                DeleteObject(bmp);
+            }
+            DeleteObject(brush);
+            DeleteDC(mem);
+            ReleaseDC(0, screen);
+        }
+        SendMessageW(lv, LVM_SETIMAGELIST, LVSIL_SMALL, (LPARAM)coloured[0]);
+        SendMessageW(lv, LVM_SETIMAGELIST, LVSIL_NORMAL, (LPARAM)coloured[1]);
+        break;
+    }
     case 'u': SendMessageW(lv, WM_UPDATEUISTATE, MAKEWPARAM(n ? UIS_SET : UIS_CLEAR, UISF_HIDEFOCUS), 0); break;
     case 'p': {
         RECT b, lb, cr;
@@ -1908,6 +1941,27 @@ static const char *const runs1273[] = {
     "Vicon E t0 f1 x3 p", "Vicon L32 t0 f1 x3 p", "Vicon f1 x3 u1 p u0 p", "Vicon t3 f1 x3 p x2 p", "Vicon L32 Fa f1 x3 p",
     "Vlist E t0 f1 x3 p", "Vlist E t4 f1 x3 p", "Vlist E X16 I1 f1 x3 p", "Vsmall E t0 f1 x3 p", "Vsmall E t4 f1 x3 p",
     "Vsmall E X16 I1 f1 x3 p", "Vicon E t4 f1 x3 p", "Vicon E X16 I1 f1 x3 p", "Vicon E t1 f1 x3 p", "Vlist S16 t0 f1 x3 p",
+};
+
+/* lv1284 (#1284, #1274, both versions): a selected item in each view
+ * with and without the Explorer theme (E): selected without the
+ * keyboard focus (x1), with LVS_SHOWSELALWAYS (y1), with the focus
+ * (f1), selected and focused (x2), the focus taken away (f0); on a
+ * background of 204080 (b1); with images of 133557 (m1). */
+static const char *const runs1284[] = {
+    "Vsmall E S16 x1 p y1 p f1 p x2 p f0 p", "Vicon E L32 x1 p y1 p f1 p x2 p f0 p", "Vlist E S16 x1 p y1 p f1 p x2 p f0 p",
+    "Vreport O E S16 x1 p y1 p f1 p x2 p f0 p", "Vreport O E S16 w1 x1 p y1 p f1 p x2 p f0 p", "Vreport O O E w1 f1 x2 p",
+    "Vsmall E b1 f1 x2 p y1 f0 p", "Vicon E b1 f1 x2 p", "Vlist E b1 f1 x2 p", "Vreport O E b1 f1 x2 p",
+    "Vsmall E m1 f1 x2 p y1 f0 p", "Vicon E m1 f1 x2 p", "Vreport O E m1 f1 x2 p",
+    "Vsmall S16 x1 p y1 p f1 p x2 p f0 p", "Vicon L32 x1 p y1 p f1 p x2 p f0 p", "Vlist S16 x1 p y1 p f1 p x2 p f0 p",
+    "Vreport O S16 x1 p y1 p f1 p x2 p f0 p", "Vreport O S16 w1 f1 x2 p y1 f0 p",
+    "Vsmall m1 f1 x2 p y1 f0 p", "Vicon m1 f1 x2 p y1 f0 p", "Vlist m1 f1 x2 p", "Vreport O m1 f1 x2 p y1 f0 p",
+    "Vsmall b1 S16 f1 x2 p", "Vicon b1 L32 f1 x2 p",
+    /* (WM_PRINTCLIENT leaves LVM_SETBKCOLOR's background out: b1 on the
+     * screen, ps; the focus taken away without LVS_SHOWSELALWAYS.) */
+    "Vsmall E b1 f1 x2 ps", "Vicon E b1 L32 f1 x2 ps", "Vreport O E b1 S16 f1 x2 ps", "Vsmall b1 S16 f1 x2 ps",
+    "Vsmall E f1 x2 p f0 p", "Vsmall E x1 p f1 p f0 p", "Vicon E f1 x2 p f0 p", "Vreport O E f1 x2 p f0 p", "Vlist E f1 x2 p f0 p",
+    "Vsmall f1 x2 p f0 p", "Vsmall E b1 y1 S16 x1 ps", "Vicon E b1 y1 L32 x1 ps", "Vlist E b1 y1 x1 ps",
 };
 
 /* lv1237 (#1237, both versions): what a real click (B), a double click
@@ -2859,14 +2913,16 @@ int main(int argc, char **argv) {
         printf("done\n");
         return 0;
     }
-    if (argc > 1 && (!strcmp(argv[1], "lv1263") || !strcmp(argv[1], "lv1273"))) {
-        int r1273 = !strcmp(argv[1], "lv1273");
+    if (argc > 1 && (!strcmp(argv[1], "lv1263") || !strcmp(argv[1], "lv1273") || !strcmp(argv[1], "lv1284"))) {
+        int r1273 = !strcmp(argv[1], "lv1273"), r1284 = !strcmp(argv[1], "lv1284");
         parts1124 = parts1205 = parts1201 = parts1219 = parts1236 = parts1249 = 1;
         SetForegroundWindow(top);
         SetCursorPos(5, 5);
         spin(100);
         printf("%s: foreground %d uistate %u\n", argv[1], GetForegroundWindow() == top, (UINT)SendMessageW(top, WM_QUERYUISTATE, 0, 0));
-        if (r1273)
+        if (r1284)
+            lv1125(runs1284, (int)(sizeof runs1284 / sizeof runs1284[0]), 0);
+        else if (r1273)
             lv1125(runs1273, (int)(sizeof runs1273 / sizeof runs1273[0]), 0);
         else
             lv1125(runs1263, (int)(sizeof runs1263 / sizeof runs1263[0]), 0);

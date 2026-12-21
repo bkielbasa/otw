@@ -55,6 +55,138 @@ pub(crate) fn paint_image(p: &mut user::Painter<'_>, x: i32, y: i32, image: &cra
     });
 }
 
+/// How a selected item's image is drawn with the highlight colour
+/// (#1274; Windows Server 2025, `scripts/windows-oracle/lv1066.c` rounds
+/// lv1263 and lv1284, runs 50880877267 and 50890961168,
+/// `testdata/lv1263*-windows.txt`, `lv1284*-windows.txt`): ImageList_Draw's
+/// ILD_BLEND50 while the list has the focus, version 5 as a checkerboard
+/// of the image and the highlight (the image's pixels whose x + y in the
+/// image is even the highlight: "Vicon m1" an image at 21, 2 is 0078d4 at
+/// 21, 2 and 133557 at 22, 2), version 6 half and half, each channel's sum
+/// halved down (133557 and 0078d4: 095695); without the focus, with
+/// LVS_SHOWSELALWAYS, version 6's ILD_BLEND25, a quarter of the
+/// highlight and three of the image, down (0e4576), version 5's image
+/// as it is. Not the state image; not with version 6's Explorer theme.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum ImageBlend {
+    Checkered(u32),
+    Half(u32),
+    Quarter(u32),
+}
+
+/// The blend of a selected (`selected`, as custom drawing left it)
+/// item's image, if any: `v6` comctl32 version 6, `explorer` its
+/// Explorer theme, `focused` the list has the keyboard focus.
+pub(super) fn image_blend(v6: bool, explorer: bool, selected: bool, focused: bool, show_always: bool) -> Option<ImageBlend> {
+    let highlight = crate::win32::gdi::sys_color(13);
+    match (selected && !explorer, focused, show_always, v6) {
+        (false, ..) => None,
+        (true, true, _, false) => Some(ImageBlend::Checkered(highlight)),
+        (true, true, _, true) => Some(ImageBlend::Half(highlight)),
+        (true, false, true, true) => Some(ImageBlend::Quarter(highlight)),
+        _ => None,
+    }
+}
+
+/// A pixel `pixel` of an image at (`column`, `row`) in it, blended.
+pub(super) fn blended(pixel: u32, column: i32, row: i32, blend: ImageBlend) -> u32 {
+    let mix = |a: u32, b: u32, weight: u32| (0..3).fold(0, |out, shift| {
+        let (a, b) = ((a >> (shift * 8)) & 0xFF, (b >> (shift * 8)) & 0xFF);
+        out | ((a * weight + b * (4 - weight)) / 4) << (shift * 8)
+    });
+    match blend {
+        ImageBlend::Checkered(colour) => if (column + row) & 1 == 0 { colour } else { pixel },
+        ImageBlend::Half(colour) => mix(pixel, colour, 2),
+        ImageBlend::Quarter(colour) => mix(pixel, colour, 3),
+    }
+}
+
+/// Draw a list item's image with its top left at (x, y), blended with
+/// the highlight when selected (`image_blend`).
+fn paint_item_image(p: &mut user::Painter<'_>, x: i32, y: i32, image: &crate::win32::icon::IconImage, blend: Option<ImageBlend>) {
+    let Some(blend) = blend else { return paint_image(p, x, y, image) };
+    let mut image = image.clone();
+    for row in 0..image.height {
+        for column in 0..image.width {
+            if let Some(pixel) = image.pixels[(row * image.width + column) as usize].as_mut() {
+                *pixel = blended(*pixel & 0xFF_FFFF, column, row, blend);
+            }
+        }
+    }
+    paint_image(p, x, y, &image);
+}
+
+/// What version 6's Explorer theme draws a selected item with (#1284;
+/// Windows Server 2025, `scripts/windows-oracle/lv1066.c` round lv1284,
+/// run 50890961168, `testdata/lv1284v6-windows.txt`, and lv1273's
+/// pictures): a pixel's border round its rectangle, its four corners and
+/// its inside each a colour of the theme over what is under it, as
+/// (colour, alpha): selected, with the list's keyboard focus or without
+/// it and without LVS_SHOWSELALWAYS, a 0078d4 border, its corners 0078d4
+/// at 51 and the inside 008cff at 51 (cce4f6 and cce8ff on the window's
+/// white, 1a4b90 and 1a4f99 on 204080: "Vsmall E b1 f1 x2 ps"); without
+/// the focus with LVS_SHOWSELALWAYS black, the border at 107, the
+/// corners at 98 and the inside at 38 (949494, 9d9d9d and d9d9d9 on
+/// white, 13254a, 14274f and 1b366d on 204080: "Vsmall E b1 y1 S16 x1
+/// ps"). (A list never focused, or the focus taken away, draws it as
+/// with the focus: "Vsmall E x1 p f1 p f0 p".)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct ThemeSelection {
+    pub(super) border: (u32, u32),
+    pub(super) corner: (u32, u32),
+    pub(super) inside: (u32, u32),
+}
+
+/// The Explorer theme's look of a selected item: `focused` the list
+/// has the keyboard focus.
+pub(super) fn explorer_selection(focused: bool, show_always: bool) -> ThemeSelection {
+    if !focused && show_always {
+        ThemeSelection { border: (0, 107), corner: (0, 98), inside: (0, 38) }
+    } else {
+        ThemeSelection { border: (0x00_78D4, 255), corner: (0x00_78D4, 51), inside: (0x00_8CFF, 51) }
+    }
+}
+
+/// `colour` at `alpha` over `under`, each channel rounded (the theme's
+/// premultiplied image: 008cff at 51 over 204080 is 1a4f99).
+pub(super) fn over(under: u32, (colour, alpha): (u32, u32)) -> u32 {
+    (0..3).fold(0, |out, shift| {
+        let (c, u) = ((colour >> (shift * 8)) & 0xFF, (under >> (shift * 8)) & 0xFF);
+        let value = (c * alpha + 127) / 255 + (u * (255 - alpha) + 127) / 255;
+        out | value.min(255) << (shift * 8)
+    })
+}
+
+/// Draw the Explorer theme's selection over `rect` (the item's bounds;
+/// a report row's: `report_selection_rect`).
+fn paint_theme_selection(p: &mut user::Painter<'_>, rect: crate::win32::gfx::Rect, look: ThemeSelection) {
+    let (right, bottom) = (rect.right - 1, rect.bottom - 1);
+    for y in rect.top..=bottom {
+        for x in rect.left..=right {
+            let (edge_x, edge_y) = (x == rect.left || x == right, y == rect.top || y == bottom);
+            let part = match (edge_x, edge_y) {
+                (true, true) => look.corner,
+                (false, false) => look.inside,
+                _ => look.border,
+            };
+            let at = (p.place(x, 1) + p.ox, y + p.oy);
+            if let Some(under) = p.surface.get(at.0, at.1) {
+                p.pixel(x, y, over(under & 0xFF_FFFF, part));
+            }
+        }
+    }
+}
+
+/// Where the Explorer theme draws a report row's selection (#1284,
+/// lv1263 and lv1284): from the select bounds' left to 2 short of the
+/// first column's end ("Vreport O E S16" 4..97 of a column of 100,
+/// the image inside), with LVS_EX_FULLROWSELECT the row's bounds (0..99;
+/// two columns 0..199, once).
+fn report_selection_rect(rects: &ItemRects, first_end: i32, full_row: bool) -> crate::win32::gfx::Rect {
+    let b = rects.bounds;
+    if full_row { b } else { crate::win32::gfx::Rect::new(rects.select.left, b.top, first_end - 2, b.bottom) }
+}
+
 /// Draw a list's texts: in its TrueType font with that face, or in the
 /// bitmap face through the painter, each clipped to its cell.
 pub(crate) fn draw_texts(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u32, font: &ListFont, texts: &[ListText]) {
@@ -261,9 +393,16 @@ fn paint_icons(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, view: 
             let state_at = layout.state_image_at(rects, *state);
             let state_image = state_at.filter(|_| layout.check_box_left(0).is_none()).and_then(|(.., index)| list_image(ctx, layout.state_list, index).1);
             let highlight = highlight_rect(rects, view, item_font.width(label));
+            // (Version 6's Explorer theme draws a selected item's
+            // selection over its bounds first, the images over it, #1284.)
+            let theme_selection = (explorer && selected).then(|| explorer_selection(focused, show_always));
+            let blend = image_blend(themed, explorer, selected, focused, show_always);
             {
                 let mut shared = ctx.shared.borrow_mut();
                 user::with_painter(&mut shared, hwnd, true, |p| {
+                    if let Some(look) = theme_selection {
+                        paint_theme_selection(p, rects.bounds, look);
+                    }
                     if let Some((x, y, index)) = state_at {
                         match (layout.check_box_at(rects, x, y), &state_image) {
                             (Some(r#box), _) => paint_checkbox(p, r#box, index == 1),
@@ -272,19 +411,26 @@ fn paint_icons(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, view: 
                         }
                     }
                     if let Some(image) = image {
-                        paint_image(p, image_at.0, image_at.1, image);
+                        paint_item_image(p, image_at.0, image_at.1, image, blend);
                     }
-                    if let Some(colour) = selection_colour(focused, show_always).filter(|_| selected) {
-                        p.fill(highlight, colour);
-                    } else if let Some(colour) = text_bk {
-                        p.fill(rects.text, colour);
+                    match (theme_selection, selection_colour(focused, show_always).filter(|_| selected)) {
+                        (Some(_), _) => {}
+                        (None, Some(colour)) => p.fill(highlight, colour),
+                        (None, None) => {
+                            if let Some(colour) = text_bk {
+                                p.fill(rects.text, colour);
+                            }
+                        }
                     }
                 });
             }
+            // (The Explorer theme's selected label in the text colour,
+            // black on its selection.)
+            let highlighted = selected && !explorer;
             let (item_font, label) = item_label(item_font, view, themed, label, rects.label.width());
             let lines = layout.label_lines(*index, &label, &item_font);
-            let mut texts = icon_texts(&item_font, &[(lines, *rects, selected)], focused);
-            if let Some(colour) = text.filter(|_| !(selected && focused)) {
+            let mut texts = icon_texts(&item_font, &[(lines, *rects, highlighted)], focused);
+            if let Some(colour) = text.filter(|_| !(highlighted && focused)) {
                 texts.iter_mut().for_each(|t| t.color = colour);
             }
             draw_texts(ctx, memory, hwnd, hdc, &item_font, &texts);
@@ -651,6 +797,14 @@ pub(super) fn paint_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
                 continue;
             }
             let mut cell_font = if item_flags & CDRF_NEWFONT != 0 { ListFont::of_handle(ctx, dc_font_colour(ctx, hdc, None).0).like(&font) } else { ListFont::of(ctx, hwnd) };
+            // Version 6's Explorer theme's selection, once over the row's
+            // part before its cells (#1284).
+            let theme_selection = (layout.explorer && spec.1 & CDIS_SELECTED != 0).then(|| explorer_selection(focused, show_always));
+            if let Some(look) = theme_selection {
+                let at = report_selection_rect(&layout.item(row as i32, cell_font.width(label)), layout.first_end(), full_row);
+                let mut shared = ctx.shared.borrow_mut();
+                user::with_painter(&mut shared, hwnd, true, |p| paint_theme_selection(p, at, look));
+            }
             for &sub in &layout.order {
                 let cell = layout.cell(row as i32, sub).unwrap_or(rects.bounds);
                 let sub_flags = match &draw {
@@ -681,30 +835,25 @@ pub(super) fn paint_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
                 let first = sub == 0;
                 let rects = layout.item(row as i32, cell_font.width(label));
                 let selected = spec.1 & CDIS_SELECTED != 0;
-                let highlight = row_highlight(first, full_row, selected, focused, show_always);
+                // (The Explorer theme's selection drawn already, the
+                // label in the text colour on it.)
+                let covered = theme_selection.is_some() && (first || full_row);
+                let highlight = row_highlight(first, full_row, selected, focused, show_always).filter(|_| !layout.explorer);
                 let label_cell = Rect::new(rects.label.left, cell.top, cell.right, cell.bottom);
+                let blend = image_blend(themed, layout.explorer, selected, focused, show_always);
                 {
                     let mut shared = ctx.shared.borrow_mut();
                     user::with_painter(&mut shared, hwnd, true, |p| {
-                        if let Some(colour) = text_bk {
+                        if let Some(colour) = text_bk.filter(|_| !covered) {
                             p.fill(if first { label_cell } else { cell }, colour);
                         }
                         // (#1249; lv1066.c round lv1249, run 50869902850:
                         // the label from its left to its text's end, "S16"
                         // 18..58; with LVS_EX_FULLROWSELECT to the cell's
-                        // end, 18..99; version 6's Explorer theme from the
-                        // select bounds' left to 2 short of the first
-                        // column's end, "E S16" 4..97, the whole cell with
-                        // LVS_EX_FULLROWSELECT, 0..99.)
+                        // end, 18..99. The Explorer theme's:
+                        // `report_selection_rect`.)
                         if let Some(colour) = highlight {
-                            let explorer = Rect::new(rects.select.left, cell.top, layout.first_end() - 2, cell.bottom);
-                            let label = match (layout.explorer, full_row) {
-                                (true, true) => cell,
-                                (true, false) => explorer,
-                                (false, true) => label_cell,
-                                (false, false) => rects.text,
-                            };
-                            p.fill(if first { label } else { cell }, colour);
+                            p.fill(if !first { cell } else if full_row { label_cell } else { rects.text }, colour);
                         }
                         if !first {
                             return;
@@ -723,7 +872,7 @@ pub(super) fn paint_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
                             }
                         }
                         if let (Some((_, ih)), Some(Some(image))) = (layout.image, row_images.get(row)) {
-                            paint_image(p, rects.icon.left, y + (row_height - ih) / 2, image);
+                            paint_item_image(p, rects.icon.left, y + (row_height - ih) / 2, image, blend);
                         }
                     });
                 }
