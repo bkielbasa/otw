@@ -506,46 +506,114 @@ fn get_message_idles_without_the_lock_where_waits_do_not_park() {
     assert_eq!((message.message, message.wparam), (0x0113, 9), "WM_TIMER of timer 9");
 }
 
+/// A thread on the desktop (as `OnDesktop`) that another thread wakes for
+/// messages at each look of its wait: where the wait asks whether to
+/// stop, its interest registered and the park still to come. One wake at
+/// a time: the next is made once a park ended by the last. The wait is
+/// told to stop after `wakes` of them, or once a park ran out.
+struct WokenAtEachLook {
+    thread: OnDesktop,
+    pid: u32,
+    wakes: u32,
+    /// The wakes made, and this thread's parks (ended by a wake, run
+    /// out) before the first.
+    made: core::cell::Cell<u32>,
+    before: (u32, u32),
+}
+impl WokenAtEachLook {
+    /// The parks of the wait a wake ended, and those that ran out.
+    fn parks(&self) -> (u32, u32) {
+        let (by_wake, ran_out) = crate::win32::kobj::parks_of_this_thread();
+        (by_wake - self.before.0, ran_out - self.before.1)
+    }
+}
+impl GuestMemory for WokenAtEachLook {
+    fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+        self.thread.read_bytes(va, len)
+    }
+    fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+        self.thread.write_bytes(va, bytes)
+    }
+    fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+        self.thread.write_u32(va, value)
+    }
+    fn ptr_size(&self) -> u32 {
+        8
+    }
+    fn current_thread(&self) -> u32 {
+        self.thread.current_thread()
+    }
+    fn is_worker(&self) -> bool {
+        true
+    }
+    fn others_running(&self) -> bool {
+        true
+    }
+    fn has_host(&self) -> bool {
+        true
+    }
+    fn parks_for_messages(&self) -> bool {
+        true
+    }
+    fn pump(&mut self, block: bool) {
+        self.thread.pump(block)
+    }
+    fn stopping(&self) -> bool {
+        let (by_wake, ran_out) = self.parks();
+        if ran_out > 0 || by_wake == self.wakes {
+            return true;
+        }
+        if by_wake == self.made.get() {
+            // As the desktop does from its own thread.
+            let pid = self.pid;
+            std::thread::spawn(move || crate::win32::kobj::wake(pid, crate::win32::kobj::KEY_MESSAGES)).join().unwrap();
+            self.made.set(self.made.get() + 1);
+        }
+        false
+    }
+}
+
 #[test]
 fn a_parked_wait_for_messages_is_woken_for_them() {
     // The desktop gives a program input and wakes its threads waiting
     // for messages (`kobj::wake(pid, KEY_MESSAGES)`): a parked wait
-    // looks again at once.
+    // looks again at once. The wait has no timeout and no message ever
+    // comes, so it parks `MESSAGE_PARK_LIMIT_MS` at a time unless woken.
+    // It is woken in step with its looks, twenty times, and each of its
+    // parks is ended by one of the wakes; none runs out. (Nothing here
+    // is measured against the clock: counting looks in 300 ms failed on
+    // a CI runner that gave the test's threads too little time, #1131.)
     let ctx = ApiContext::default();
     ctx.shared.borrow_mut().x64 = true;
     ctx.shared.borrow_mut().pid = 0x7_6000;
-    // The waker wakes until the wait is over, and the wait is long, so
-    // a busy CI runner that starts the waker late or sleeps it for
-    // more than a millisecond still wakes the wait many more times than
-    // the unwoken looks (macOS ARM64 CI got too few in 60 ms). A runner
-    // that gives this test's two threads almost no time at all shows
-    // nothing either way (the same runner looked 55 and 63 times in
-    // 300 ms, fewer than an unwoken wait on a quiet host, #1131): the
-    // measurement is made again, a few times, before it counts.
-    let mut seen = Vec::new();
-    for _ in 0..5 {
-        let mut thread = on_desktop();
-        let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let waker = {
-            let done = done.clone();
-            std::thread::spawn(move || {
-                let mut wakes = 0u32;
-                while !done.load(std::sync::atomic::Ordering::SeqCst) {
-                    crate::win32::kobj::wake(0x7_6000, crate::win32::kobj::KEY_MESSAGES);
-                    wakes += 1;
-                    std::thread::sleep(std::time::Duration::from_millis(1));
-                }
-                wakes
-            })
-        };
-        let outcome = wait_for(&ctx, &mut thread, Wait { messages: true, ..Wait::default() }, 300);
-        done.store(true, std::sync::atomic::Ordering::SeqCst);
-        let wakes = waker.join().unwrap();
-        assert!(matches!(outcome, Outcome::Timeout));
-        if thread.1.get() > unwoken_looks(300) {
-            return;
-        }
-        seen.push((thread.1.get(), wakes));
-    }
-    panic!("woken: (looks, wakes) in 300 ms, five times: {seen:?}; unwoken looks {}", unwoken_looks(300));
+    let mut thread = WokenAtEachLook {
+        thread: on_desktop(),
+        pid: 0x7_6000,
+        wakes: 20,
+        made: core::cell::Cell::new(0),
+        before: crate::win32::kobj::parks_of_this_thread(),
+    };
+    let outcome = wait_for(&ctx, &mut thread, Wait { messages: true, ..Wait::default() }, INFINITE);
+    assert!(matches!(outcome, Outcome::Timeout), "the wait gave way when told to stop");
+    assert_eq!((thread.made.get(), thread.parks()), (20, (20, 0)), "wakes made, (parks a wake ended, parks that ran out)");
+}
+
+#[test]
+fn a_wake_for_another_process_leaves_a_wait_for_messages_parked() {
+    // The other side of the test above, and what shows it can fail: the
+    // wakes go to another process's waits for messages, the wait's first
+    // park runs out, and no park is ended by a wake.
+    let ctx = ApiContext::default();
+    ctx.shared.borrow_mut().x64 = true;
+    ctx.shared.borrow_mut().pid = 0x7_6010;
+    let mut thread = WokenAtEachLook {
+        thread: on_desktop(),
+        pid: 0x7_6011,
+        wakes: 20,
+        made: core::cell::Cell::new(0),
+        before: crate::win32::kobj::parks_of_this_thread(),
+    };
+    let outcome = wait_for(&ctx, &mut thread, Wait { messages: true, ..Wait::default() }, INFINITE);
+    assert!(matches!(outcome, Outcome::Timeout));
+    assert_eq!((thread.made.get(), thread.parks()), (1, (0, 1)), "wakes made, (parks a wake ended, parks that ran out)");
 }

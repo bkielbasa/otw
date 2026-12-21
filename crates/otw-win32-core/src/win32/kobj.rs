@@ -1720,8 +1720,25 @@ pub fn park(timeout: std::time::Duration) -> bool {
         let woken = std::mem::replace(&mut *woken, false);
         count(3, 1);
         count(4, woken as u64);
+        #[cfg(test)]
+        PARKS.with(|parks| {
+            let (by_wake, ran_out) = parks.get();
+            parks.set((by_wake + woken as u32, ran_out + !woken as u32));
+        });
         woken
     })
+}
+
+#[cfg(test)]
+thread_local! {
+    static PARKS: core::cell::Cell<(u32, u32)> = core::cell::Cell::new((0, 0));
+}
+
+/// How many of this thread's parks a wake ended, and how many ran out:
+/// what tells a test that a wake ended a park without measuring time.
+#[cfg(test)]
+pub(crate) fn parks_of_this_thread() -> (u32, u32) {
+    PARKS.with(|parks| parks.get())
 }
 
 /// Wake the threads waiting for `key` of process `pid`.
