@@ -1,0 +1,530 @@
+# a new file
+new CREATE_NEW 0: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 0
+new CREATE_ALWAYS 0: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 0
+new OPEN_ALWAYS 0: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 0
+new CREATE_NEW 0x1: ok (error 0), handle 0x21, name 0x21, closed 0x21, size 0
+new CREATE_ALWAYS 0x1: ok (error 0), handle 0x21, name 0x21, closed 0x21, size 0
+new OPEN_ALWAYS 0x1: ok (error 0), handle 0x21, name 0x21, closed 0x21, size 0
+new CREATE_NEW 0x2: ok (error 0), handle 0x22, name 0x22, closed 0x22, size 0
+new CREATE_ALWAYS 0x2: ok (error 0), handle 0x22, name 0x22, closed 0x22, size 0
+new OPEN_ALWAYS 0x2: ok (error 0), handle 0x22, name 0x22, closed 0x22, size 0
+new CREATE_NEW 0x4: ok (error 0), handle 0x24, name 0x24, closed 0x24, size 0
+new CREATE_ALWAYS 0x4: ok (error 0), handle 0x24, name 0x24, closed 0x24, size 0
+new OPEN_ALWAYS 0x4: ok (error 0), handle 0x24, name 0x24, closed 0x24, size 0
+new CREATE_NEW 0x20: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 0
+new CREATE_ALWAYS 0x20: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 0
+new OPEN_ALWAYS 0x20: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 0
+new CREATE_NEW 0x80: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 0
+new CREATE_ALWAYS 0x80: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 0
+new OPEN_ALWAYS 0x80: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 0
+new CREATE_NEW 0x100: ok (error 0), handle 0x120, name 0x120, closed 0x120, size 0
+new CREATE_ALWAYS 0x100: ok (error 0), handle 0x120, name 0x120, closed 0x120, size 0
+new OPEN_ALWAYS 0x100: ok (error 0), handle 0x120, name 0x120, closed 0x120, size 0
+new CREATE_NEW 0x2000: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 0
+new CREATE_ALWAYS 0x2000: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 0
+new OPEN_ALWAYS 0x2000: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 0
+new CREATE_NEW 0x3: ok (error 0), handle 0x23, name 0x23, closed 0x23, size 0
+new CREATE_ALWAYS 0x3: ok (error 0), handle 0x23, name 0x23, closed 0x23, size 0
+new OPEN_ALWAYS 0x3: ok (error 0), handle 0x23, name 0x23, closed 0x23, size 0
+new CREATE_NEW 0x6: ok (error 0), handle 0x26, name 0x26, closed 0x26, size 0
+new CREATE_ALWAYS 0x6: ok (error 0), handle 0x26, name 0x26, closed 0x26, size 0
+new OPEN_ALWAYS 0x6: ok (error 0), handle 0x26, name 0x26, closed 0x26, size 0
+new CREATE_NEW 0x81: ok (error 0), handle 0x21, name 0x21, closed 0x21, size 0
+new CREATE_ALWAYS 0x81: ok (error 0), handle 0x21, name 0x21, closed 0x21, size 0
+new OPEN_ALWAYS 0x81: ok (error 0), handle 0x21, name 0x21, closed 0x21, size 0
+new CREATE_NEW 0x82: ok (error 0), handle 0x22, name 0x22, closed 0x22, size 0
+new CREATE_ALWAYS 0x82: ok (error 0), handle 0x22, name 0x22, closed 0x22, size 0
+new OPEN_ALWAYS 0x82: ok (error 0), handle 0x22, name 0x22, closed 0x22, size 0
+new CREATE_NEW 0x180: ok (error 0), handle 0x120, name 0x120, closed 0x120, size 0
+new CREATE_ALWAYS 0x180: ok (error 0), handle 0x120, name 0x120, closed 0x120, size 0
+new OPEN_ALWAYS 0x180: ok (error 0), handle 0x120, name 0x120, closed 0x120, size 0
+new CREATE_NEW 0x102: ok (error 0), handle 0x122, name 0x122, closed 0x122, size 0
+new CREATE_ALWAYS 0x102: ok (error 0), handle 0x122, name 0x122, closed 0x122, size 0
+new OPEN_ALWAYS 0x102: ok (error 0), handle 0x122, name 0x122, closed 0x122, size 0
+new CREATE_NEW 0x2001: ok (error 0), handle 0x21, name 0x21, closed 0x21, size 0
+new CREATE_ALWAYS 0x2001: ok (error 0), handle 0x21, name 0x21, closed 0x21, size 0
+new OPEN_ALWAYS 0x2001: ok (error 0), handle 0x21, name 0x21, closed 0x21, size 0
+new CREATE_NEW 0x127: ok (error 0), handle 0x127, name 0x127, closed 0x127, size 0
+new CREATE_ALWAYS 0x127: ok (error 0), handle 0x127, name 0x127, closed 0x127, size 0
+new OPEN_ALWAYS 0x127: ok (error 0), handle 0x127, name 0x127, closed 0x127, size 0
+new CREATE_NEW 0x2127: ok (error 0), handle 0x127, name 0x127, closed 0x127, size 0
+new CREATE_ALWAYS 0x2127: ok (error 0), handle 0x127, name 0x127, closed 0x127, size 0
+new OPEN_ALWAYS 0x2127: ok (error 0), handle 0x127, name 0x127, closed 0x127, size 0
+new CREATE_NEW 0x10: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 0
+new CREATE_ALWAYS 0x10: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 0
+new OPEN_ALWAYS 0x10: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 0
+new CREATE_NEW 0x40: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 0
+new CREATE_ALWAYS 0x40: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 0
+new OPEN_ALWAYS 0x40: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 0
+new CREATE_NEW 0x200: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 0
+new CREATE_ALWAYS 0x200: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 0
+new OPEN_ALWAYS 0x200: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 0
+new CREATE_NEW 0x400: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 0
+new CREATE_ALWAYS 0x400: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 0
+new OPEN_ALWAYS 0x400: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 0
+new CREATE_NEW 0x800: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 0
+new CREATE_ALWAYS 0x800: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 0
+new OPEN_ALWAYS 0x800: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 0
+new CREATE_NEW 0x1000: ok (error 0), handle 0x1020, name 0x1020, closed 0x1020, size 0
+new CREATE_ALWAYS 0x1000: ok (error 0), handle 0x1020, name 0x1020, closed 0x1020, size 0
+new OPEN_ALWAYS 0x1000: ok (error 0), handle 0x1020, name 0x1020, closed 0x1020, size 0
+new CREATE_NEW 0x4000: ok (error 0), handle 0x4020, name 0x4020, closed 0x4020, size 0
+new CREATE_ALWAYS 0x4000: ok (error 0), handle 0x4020, name 0x4020, closed 0x4020, size 0
+new OPEN_ALWAYS 0x4000: ok (error 0), handle 0x4020, name 0x4020, closed 0x4020, size 0
+new CREATE_NEW 0x8000: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 0
+new CREATE_ALWAYS 0x8000: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 0
+new OPEN_ALWAYS 0x8000: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 0
+new CREATE_NEW 0x10000: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 0
+new CREATE_ALWAYS 0x10000: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 0
+new OPEN_ALWAYS 0x10000: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 0
+new CREATE_NEW 0x20000: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 0
+new CREATE_ALWAYS 0x20000: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 0
+new OPEN_ALWAYS 0x20000: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 0
+new CREATE_NEW 0x40000: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 0
+new CREATE_ALWAYS 0x40000: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 0
+new OPEN_ALWAYS 0x40000: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 0
+new CREATE_NEW 0x400000: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 0
+new CREATE_ALWAYS 0x400000: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 0
+new OPEN_ALWAYS 0x400000: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 0
+new CREATE_NEW 0x8000002: ok (error 0), handle 0x22, name 0x22, closed 0x22, size 0
+new CREATE_ALWAYS 0x8000002: ok (error 0), handle 0x22, name 0x22, closed 0x22, size 0
+new OPEN_ALWAYS 0x8000002: ok (error 0), handle 0x22, name 0x22, closed 0x22, size 0
+new CREATE_NEW 0x10000101: ok (error 0), handle 0x121, name 0x121, closed 0x121, size 0
+new CREATE_ALWAYS 0x10000101: ok (error 0), handle 0x121, name 0x121, closed 0x121, size 0
+new OPEN_ALWAYS 0x10000101: ok (error 0), handle 0x121, name 0x121, closed 0x121, size 0
+new CREATE_NEW 0x80000001: ok (error 0), handle 0x21, name 0x21, closed 0x21, size 0
+new CREATE_ALWAYS 0x80000001: ok (error 0), handle 0x21, name 0x21, closed 0x21, size 0
+new OPEN_ALWAYS 0x80000001: ok (error 0), handle 0x21, name 0x21, closed 0x21, size 0
+# a file that is there (64 bytes)
+there 0x80 CREATE_ALWAYS 0: ok (error 183), handle 0x20, name 0x20, closed 0x20, size 0
+there 0x80 CREATE_ALWAYS 0x80: ok (error 183), handle 0x20, name 0x20, closed 0x20, size 0
+there 0x80 CREATE_ALWAYS 0x2: ok (error 183), handle 0x22, name 0x22, closed 0x22, size 0
+there 0x80 CREATE_ALWAYS 0x4: ok (error 183), handle 0x24, name 0x24, closed 0x24, size 0
+there 0x80 CREATE_ALWAYS 0x6: ok (error 183), handle 0x26, name 0x26, closed 0x26, size 0
+there 0x80 CREATE_ALWAYS 0x1: ok (error 183), handle 0x21, name 0x21, closed 0x21, size 0
+there 0x80 CREATE_ALWAYS 0x100: ok (error 183), handle 0x120, name 0x120, closed 0x120, size 0
+there 0x80 CREATE_ALWAYS 0x2000: ok (error 183), handle 0x20, name 0x20, closed 0x20, size 0
+there 0x80 CREATE_ALWAYS 0x27: ok (error 183), handle 0x27, name 0x27, closed 0x27, size 0
+there 0x80 TRUNCATE_EXISTING 0: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 0
+there 0x80 TRUNCATE_EXISTING 0x80: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 0
+there 0x80 TRUNCATE_EXISTING 0x2: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 0
+there 0x80 TRUNCATE_EXISTING 0x4: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 0
+there 0x80 TRUNCATE_EXISTING 0x6: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 0
+there 0x80 TRUNCATE_EXISTING 0x1: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 0
+there 0x80 TRUNCATE_EXISTING 0x100: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 0
+there 0x80 TRUNCATE_EXISTING 0x2000: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 0
+there 0x80 TRUNCATE_EXISTING 0x27: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 0
+there 0x80 OPEN_ALWAYS 0: ok (error 183), handle 0x80, name 0x80, closed 0x80, size 64
+there 0x80 OPEN_ALWAYS 0x80: ok (error 183), handle 0x80, name 0x80, closed 0x80, size 64
+there 0x80 OPEN_ALWAYS 0x2: ok (error 183), handle 0x80, name 0x80, closed 0x80, size 64
+there 0x80 OPEN_ALWAYS 0x4: ok (error 183), handle 0x80, name 0x80, closed 0x80, size 64
+there 0x80 OPEN_ALWAYS 0x6: ok (error 183), handle 0x80, name 0x80, closed 0x80, size 64
+there 0x80 OPEN_ALWAYS 0x1: ok (error 183), handle 0x80, name 0x80, closed 0x80, size 64
+there 0x80 OPEN_ALWAYS 0x100: ok (error 183), handle 0x80, name 0x80, closed 0x80, size 64
+there 0x80 OPEN_ALWAYS 0x2000: ok (error 183), handle 0x80, name 0x80, closed 0x80, size 64
+there 0x80 OPEN_ALWAYS 0x27: ok (error 183), handle 0x80, name 0x80, closed 0x80, size 64
+there 0x80 OPEN_EXISTING 0: ok (error 0), handle 0x80, name 0x80, closed 0x80, size 64
+there 0x80 OPEN_EXISTING 0x80: ok (error 0), handle 0x80, name 0x80, closed 0x80, size 64
+there 0x80 OPEN_EXISTING 0x2: ok (error 0), handle 0x80, name 0x80, closed 0x80, size 64
+there 0x80 OPEN_EXISTING 0x4: ok (error 0), handle 0x80, name 0x80, closed 0x80, size 64
+there 0x80 OPEN_EXISTING 0x6: ok (error 0), handle 0x80, name 0x80, closed 0x80, size 64
+there 0x80 OPEN_EXISTING 0x1: ok (error 0), handle 0x80, name 0x80, closed 0x80, size 64
+there 0x80 OPEN_EXISTING 0x100: ok (error 0), handle 0x80, name 0x80, closed 0x80, size 64
+there 0x80 OPEN_EXISTING 0x2000: ok (error 0), handle 0x80, name 0x80, closed 0x80, size 64
+there 0x80 OPEN_EXISTING 0x27: ok (error 0), handle 0x80, name 0x80, closed 0x80, size 64
+there 0x20 CREATE_ALWAYS 0: ok (error 183), handle 0x20, name 0x20, closed 0x20, size 0
+there 0x20 CREATE_ALWAYS 0x80: ok (error 183), handle 0x20, name 0x20, closed 0x20, size 0
+there 0x20 CREATE_ALWAYS 0x2: ok (error 183), handle 0x22, name 0x22, closed 0x22, size 0
+there 0x20 CREATE_ALWAYS 0x4: ok (error 183), handle 0x24, name 0x24, closed 0x24, size 0
+there 0x20 CREATE_ALWAYS 0x6: ok (error 183), handle 0x26, name 0x26, closed 0x26, size 0
+there 0x20 CREATE_ALWAYS 0x1: ok (error 183), handle 0x21, name 0x21, closed 0x21, size 0
+there 0x20 CREATE_ALWAYS 0x100: ok (error 183), handle 0x120, name 0x120, closed 0x120, size 0
+there 0x20 CREATE_ALWAYS 0x2000: ok (error 183), handle 0x20, name 0x20, closed 0x20, size 0
+there 0x20 CREATE_ALWAYS 0x27: ok (error 183), handle 0x27, name 0x27, closed 0x27, size 0
+there 0x20 TRUNCATE_EXISTING 0: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 0
+there 0x20 TRUNCATE_EXISTING 0x80: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 0
+there 0x20 TRUNCATE_EXISTING 0x2: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 0
+there 0x20 TRUNCATE_EXISTING 0x4: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 0
+there 0x20 TRUNCATE_EXISTING 0x6: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 0
+there 0x20 TRUNCATE_EXISTING 0x1: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 0
+there 0x20 TRUNCATE_EXISTING 0x100: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 0
+there 0x20 TRUNCATE_EXISTING 0x2000: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 0
+there 0x20 TRUNCATE_EXISTING 0x27: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 0
+there 0x20 OPEN_ALWAYS 0: ok (error 183), handle 0x20, name 0x20, closed 0x20, size 64
+there 0x20 OPEN_ALWAYS 0x80: ok (error 183), handle 0x20, name 0x20, closed 0x20, size 64
+there 0x20 OPEN_ALWAYS 0x2: ok (error 183), handle 0x20, name 0x20, closed 0x20, size 64
+there 0x20 OPEN_ALWAYS 0x4: ok (error 183), handle 0x20, name 0x20, closed 0x20, size 64
+there 0x20 OPEN_ALWAYS 0x6: ok (error 183), handle 0x20, name 0x20, closed 0x20, size 64
+there 0x20 OPEN_ALWAYS 0x1: ok (error 183), handle 0x20, name 0x20, closed 0x20, size 64
+there 0x20 OPEN_ALWAYS 0x100: ok (error 183), handle 0x20, name 0x20, closed 0x20, size 64
+there 0x20 OPEN_ALWAYS 0x2000: ok (error 183), handle 0x20, name 0x20, closed 0x20, size 64
+there 0x20 OPEN_ALWAYS 0x27: ok (error 183), handle 0x20, name 0x20, closed 0x20, size 64
+there 0x20 OPEN_EXISTING 0: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 64
+there 0x20 OPEN_EXISTING 0x80: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 64
+there 0x20 OPEN_EXISTING 0x2: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 64
+there 0x20 OPEN_EXISTING 0x4: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 64
+there 0x20 OPEN_EXISTING 0x6: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 64
+there 0x20 OPEN_EXISTING 0x1: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 64
+there 0x20 OPEN_EXISTING 0x100: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 64
+there 0x20 OPEN_EXISTING 0x2000: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 64
+there 0x20 OPEN_EXISTING 0x27: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 64
+there 0x2 CREATE_ALWAYS 0: err 5, closed 0x2, size 64
+there 0x2 CREATE_ALWAYS 0x80: err 5, closed 0x2, size 64
+there 0x2 CREATE_ALWAYS 0x2: ok (error 183), handle 0x22, name 0x22, closed 0x22, size 0
+there 0x2 CREATE_ALWAYS 0x4: err 5, closed 0x2, size 64
+there 0x2 CREATE_ALWAYS 0x6: ok (error 183), handle 0x26, name 0x26, closed 0x26, size 0
+there 0x2 CREATE_ALWAYS 0x1: err 5, closed 0x2, size 64
+there 0x2 CREATE_ALWAYS 0x100: err 5, closed 0x2, size 64
+there 0x2 CREATE_ALWAYS 0x2000: err 5, closed 0x2, size 64
+there 0x2 CREATE_ALWAYS 0x27: ok (error 183), handle 0x27, name 0x27, closed 0x27, size 0
+there 0x2 TRUNCATE_EXISTING 0: ok (error 0), handle 0x22, name 0x22, closed 0x22, size 0
+there 0x2 TRUNCATE_EXISTING 0x80: ok (error 0), handle 0x22, name 0x22, closed 0x22, size 0
+there 0x2 TRUNCATE_EXISTING 0x2: ok (error 0), handle 0x22, name 0x22, closed 0x22, size 0
+there 0x2 TRUNCATE_EXISTING 0x4: ok (error 0), handle 0x22, name 0x22, closed 0x22, size 0
+there 0x2 TRUNCATE_EXISTING 0x6: ok (error 0), handle 0x22, name 0x22, closed 0x22, size 0
+there 0x2 TRUNCATE_EXISTING 0x1: ok (error 0), handle 0x22, name 0x22, closed 0x22, size 0
+there 0x2 TRUNCATE_EXISTING 0x100: ok (error 0), handle 0x22, name 0x22, closed 0x22, size 0
+there 0x2 TRUNCATE_EXISTING 0x2000: ok (error 0), handle 0x22, name 0x22, closed 0x22, size 0
+there 0x2 TRUNCATE_EXISTING 0x27: ok (error 0), handle 0x22, name 0x22, closed 0x22, size 0
+there 0x2 OPEN_ALWAYS 0: ok (error 183), handle 0x2, name 0x2, closed 0x2, size 64
+there 0x2 OPEN_ALWAYS 0x80: ok (error 183), handle 0x2, name 0x2, closed 0x2, size 64
+there 0x2 OPEN_ALWAYS 0x2: ok (error 183), handle 0x2, name 0x2, closed 0x2, size 64
+there 0x2 OPEN_ALWAYS 0x4: ok (error 183), handle 0x2, name 0x2, closed 0x2, size 64
+there 0x2 OPEN_ALWAYS 0x6: ok (error 183), handle 0x2, name 0x2, closed 0x2, size 64
+there 0x2 OPEN_ALWAYS 0x1: ok (error 183), handle 0x2, name 0x2, closed 0x2, size 64
+there 0x2 OPEN_ALWAYS 0x100: ok (error 183), handle 0x2, name 0x2, closed 0x2, size 64
+there 0x2 OPEN_ALWAYS 0x2000: ok (error 183), handle 0x2, name 0x2, closed 0x2, size 64
+there 0x2 OPEN_ALWAYS 0x27: ok (error 183), handle 0x2, name 0x2, closed 0x2, size 64
+there 0x2 OPEN_EXISTING 0: ok (error 0), handle 0x2, name 0x2, closed 0x2, size 64
+there 0x2 OPEN_EXISTING 0x80: ok (error 0), handle 0x2, name 0x2, closed 0x2, size 64
+there 0x2 OPEN_EXISTING 0x2: ok (error 0), handle 0x2, name 0x2, closed 0x2, size 64
+there 0x2 OPEN_EXISTING 0x4: ok (error 0), handle 0x2, name 0x2, closed 0x2, size 64
+there 0x2 OPEN_EXISTING 0x6: ok (error 0), handle 0x2, name 0x2, closed 0x2, size 64
+there 0x2 OPEN_EXISTING 0x1: ok (error 0), handle 0x2, name 0x2, closed 0x2, size 64
+there 0x2 OPEN_EXISTING 0x100: ok (error 0), handle 0x2, name 0x2, closed 0x2, size 64
+there 0x2 OPEN_EXISTING 0x2000: ok (error 0), handle 0x2, name 0x2, closed 0x2, size 64
+there 0x2 OPEN_EXISTING 0x27: ok (error 0), handle 0x2, name 0x2, closed 0x2, size 64
+there 0x4 CREATE_ALWAYS 0: err 5, closed 0x4, size 64
+there 0x4 CREATE_ALWAYS 0x80: err 5, closed 0x4, size 64
+there 0x4 CREATE_ALWAYS 0x2: err 5, closed 0x4, size 64
+there 0x4 CREATE_ALWAYS 0x4: ok (error 183), handle 0x24, name 0x24, closed 0x24, size 0
+there 0x4 CREATE_ALWAYS 0x6: ok (error 183), handle 0x26, name 0x26, closed 0x26, size 0
+there 0x4 CREATE_ALWAYS 0x1: err 5, closed 0x4, size 64
+there 0x4 CREATE_ALWAYS 0x100: err 5, closed 0x4, size 64
+there 0x4 CREATE_ALWAYS 0x2000: err 5, closed 0x4, size 64
+there 0x4 CREATE_ALWAYS 0x27: ok (error 183), handle 0x27, name 0x27, closed 0x27, size 0
+there 0x4 TRUNCATE_EXISTING 0: ok (error 0), handle 0x24, name 0x24, closed 0x24, size 0
+there 0x4 TRUNCATE_EXISTING 0x80: ok (error 0), handle 0x24, name 0x24, closed 0x24, size 0
+there 0x4 TRUNCATE_EXISTING 0x2: ok (error 0), handle 0x24, name 0x24, closed 0x24, size 0
+there 0x4 TRUNCATE_EXISTING 0x4: ok (error 0), handle 0x24, name 0x24, closed 0x24, size 0
+there 0x4 TRUNCATE_EXISTING 0x6: ok (error 0), handle 0x24, name 0x24, closed 0x24, size 0
+there 0x4 TRUNCATE_EXISTING 0x1: ok (error 0), handle 0x24, name 0x24, closed 0x24, size 0
+there 0x4 TRUNCATE_EXISTING 0x100: ok (error 0), handle 0x24, name 0x24, closed 0x24, size 0
+there 0x4 TRUNCATE_EXISTING 0x2000: ok (error 0), handle 0x24, name 0x24, closed 0x24, size 0
+there 0x4 TRUNCATE_EXISTING 0x27: ok (error 0), handle 0x24, name 0x24, closed 0x24, size 0
+there 0x4 OPEN_ALWAYS 0: ok (error 183), handle 0x4, name 0x4, closed 0x4, size 64
+there 0x4 OPEN_ALWAYS 0x80: ok (error 183), handle 0x4, name 0x4, closed 0x4, size 64
+there 0x4 OPEN_ALWAYS 0x2: ok (error 183), handle 0x4, name 0x4, closed 0x4, size 64
+there 0x4 OPEN_ALWAYS 0x4: ok (error 183), handle 0x4, name 0x4, closed 0x4, size 64
+there 0x4 OPEN_ALWAYS 0x6: ok (error 183), handle 0x4, name 0x4, closed 0x4, size 64
+there 0x4 OPEN_ALWAYS 0x1: ok (error 183), handle 0x4, name 0x4, closed 0x4, size 64
+there 0x4 OPEN_ALWAYS 0x100: ok (error 183), handle 0x4, name 0x4, closed 0x4, size 64
+there 0x4 OPEN_ALWAYS 0x2000: ok (error 183), handle 0x4, name 0x4, closed 0x4, size 64
+there 0x4 OPEN_ALWAYS 0x27: ok (error 183), handle 0x4, name 0x4, closed 0x4, size 64
+there 0x4 OPEN_EXISTING 0: ok (error 0), handle 0x4, name 0x4, closed 0x4, size 64
+there 0x4 OPEN_EXISTING 0x80: ok (error 0), handle 0x4, name 0x4, closed 0x4, size 64
+there 0x4 OPEN_EXISTING 0x2: ok (error 0), handle 0x4, name 0x4, closed 0x4, size 64
+there 0x4 OPEN_EXISTING 0x4: ok (error 0), handle 0x4, name 0x4, closed 0x4, size 64
+there 0x4 OPEN_EXISTING 0x6: ok (error 0), handle 0x4, name 0x4, closed 0x4, size 64
+there 0x4 OPEN_EXISTING 0x1: ok (error 0), handle 0x4, name 0x4, closed 0x4, size 64
+there 0x4 OPEN_EXISTING 0x100: ok (error 0), handle 0x4, name 0x4, closed 0x4, size 64
+there 0x4 OPEN_EXISTING 0x2000: ok (error 0), handle 0x4, name 0x4, closed 0x4, size 64
+there 0x4 OPEN_EXISTING 0x27: ok (error 0), handle 0x4, name 0x4, closed 0x4, size 64
+there 0x6 CREATE_ALWAYS 0: err 5, closed 0x6, size 64
+there 0x6 CREATE_ALWAYS 0x80: err 5, closed 0x6, size 64
+there 0x6 CREATE_ALWAYS 0x2: err 5, closed 0x6, size 64
+there 0x6 CREATE_ALWAYS 0x4: err 5, closed 0x6, size 64
+there 0x6 CREATE_ALWAYS 0x6: ok (error 183), handle 0x26, name 0x26, closed 0x26, size 0
+there 0x6 CREATE_ALWAYS 0x1: err 5, closed 0x6, size 64
+there 0x6 CREATE_ALWAYS 0x100: err 5, closed 0x6, size 64
+there 0x6 CREATE_ALWAYS 0x2000: err 5, closed 0x6, size 64
+there 0x6 CREATE_ALWAYS 0x27: ok (error 183), handle 0x27, name 0x27, closed 0x27, size 0
+there 0x6 TRUNCATE_EXISTING 0: ok (error 0), handle 0x26, name 0x26, closed 0x26, size 0
+there 0x6 TRUNCATE_EXISTING 0x80: ok (error 0), handle 0x26, name 0x26, closed 0x26, size 0
+there 0x6 TRUNCATE_EXISTING 0x2: ok (error 0), handle 0x26, name 0x26, closed 0x26, size 0
+there 0x6 TRUNCATE_EXISTING 0x4: ok (error 0), handle 0x26, name 0x26, closed 0x26, size 0
+there 0x6 TRUNCATE_EXISTING 0x6: ok (error 0), handle 0x26, name 0x26, closed 0x26, size 0
+there 0x6 TRUNCATE_EXISTING 0x1: ok (error 0), handle 0x26, name 0x26, closed 0x26, size 0
+there 0x6 TRUNCATE_EXISTING 0x100: ok (error 0), handle 0x26, name 0x26, closed 0x26, size 0
+there 0x6 TRUNCATE_EXISTING 0x2000: ok (error 0), handle 0x26, name 0x26, closed 0x26, size 0
+there 0x6 TRUNCATE_EXISTING 0x27: ok (error 0), handle 0x26, name 0x26, closed 0x26, size 0
+there 0x6 OPEN_ALWAYS 0: ok (error 183), handle 0x6, name 0x6, closed 0x6, size 64
+there 0x6 OPEN_ALWAYS 0x80: ok (error 183), handle 0x6, name 0x6, closed 0x6, size 64
+there 0x6 OPEN_ALWAYS 0x2: ok (error 183), handle 0x6, name 0x6, closed 0x6, size 64
+there 0x6 OPEN_ALWAYS 0x4: ok (error 183), handle 0x6, name 0x6, closed 0x6, size 64
+there 0x6 OPEN_ALWAYS 0x6: ok (error 183), handle 0x6, name 0x6, closed 0x6, size 64
+there 0x6 OPEN_ALWAYS 0x1: ok (error 183), handle 0x6, name 0x6, closed 0x6, size 64
+there 0x6 OPEN_ALWAYS 0x100: ok (error 183), handle 0x6, name 0x6, closed 0x6, size 64
+there 0x6 OPEN_ALWAYS 0x2000: ok (error 183), handle 0x6, name 0x6, closed 0x6, size 64
+there 0x6 OPEN_ALWAYS 0x27: ok (error 183), handle 0x6, name 0x6, closed 0x6, size 64
+there 0x6 OPEN_EXISTING 0: ok (error 0), handle 0x6, name 0x6, closed 0x6, size 64
+there 0x6 OPEN_EXISTING 0x80: ok (error 0), handle 0x6, name 0x6, closed 0x6, size 64
+there 0x6 OPEN_EXISTING 0x2: ok (error 0), handle 0x6, name 0x6, closed 0x6, size 64
+there 0x6 OPEN_EXISTING 0x4: ok (error 0), handle 0x6, name 0x6, closed 0x6, size 64
+there 0x6 OPEN_EXISTING 0x6: ok (error 0), handle 0x6, name 0x6, closed 0x6, size 64
+there 0x6 OPEN_EXISTING 0x1: ok (error 0), handle 0x6, name 0x6, closed 0x6, size 64
+there 0x6 OPEN_EXISTING 0x100: ok (error 0), handle 0x6, name 0x6, closed 0x6, size 64
+there 0x6 OPEN_EXISTING 0x2000: ok (error 0), handle 0x6, name 0x6, closed 0x6, size 64
+there 0x6 OPEN_EXISTING 0x27: ok (error 0), handle 0x6, name 0x6, closed 0x6, size 64
+there 0x1 CREATE_ALWAYS 0: err 5, closed 0x1, size 64
+there 0x1 CREATE_ALWAYS 0x80: err 5, closed 0x1, size 64
+there 0x1 CREATE_ALWAYS 0x2: err 5, closed 0x1, size 64
+there 0x1 CREATE_ALWAYS 0x4: err 5, closed 0x1, size 64
+there 0x1 CREATE_ALWAYS 0x6: err 5, closed 0x1, size 64
+there 0x1 CREATE_ALWAYS 0x1: err 5, closed 0x1, size 64
+there 0x1 CREATE_ALWAYS 0x100: err 5, closed 0x1, size 64
+there 0x1 CREATE_ALWAYS 0x2000: err 5, closed 0x1, size 64
+there 0x1 CREATE_ALWAYS 0x27: err 5, closed 0x1, size 64
+there 0x1 TRUNCATE_EXISTING 0: err 5, closed 0x1, size 64
+there 0x1 TRUNCATE_EXISTING 0x80: err 5, closed 0x1, size 64
+there 0x1 TRUNCATE_EXISTING 0x2: err 5, closed 0x1, size 64
+there 0x1 TRUNCATE_EXISTING 0x4: err 5, closed 0x1, size 64
+there 0x1 TRUNCATE_EXISTING 0x6: err 5, closed 0x1, size 64
+there 0x1 TRUNCATE_EXISTING 0x1: err 5, closed 0x1, size 64
+there 0x1 TRUNCATE_EXISTING 0x100: err 5, closed 0x1, size 64
+there 0x1 TRUNCATE_EXISTING 0x2000: err 5, closed 0x1, size 64
+there 0x1 TRUNCATE_EXISTING 0x27: err 5, closed 0x1, size 64
+there 0x1 OPEN_ALWAYS 0: err 5, closed 0x1, size 64
+there 0x1 OPEN_ALWAYS 0x80: err 5, closed 0x1, size 64
+there 0x1 OPEN_ALWAYS 0x2: err 5, closed 0x1, size 64
+there 0x1 OPEN_ALWAYS 0x4: err 5, closed 0x1, size 64
+there 0x1 OPEN_ALWAYS 0x6: err 5, closed 0x1, size 64
+there 0x1 OPEN_ALWAYS 0x1: err 5, closed 0x1, size 64
+there 0x1 OPEN_ALWAYS 0x100: err 5, closed 0x1, size 64
+there 0x1 OPEN_ALWAYS 0x2000: err 5, closed 0x1, size 64
+there 0x1 OPEN_ALWAYS 0x27: err 5, closed 0x1, size 64
+there 0x1 OPEN_EXISTING 0: err 5, closed 0x1, size 64
+there 0x1 OPEN_EXISTING 0x80: err 5, closed 0x1, size 64
+there 0x1 OPEN_EXISTING 0x2: err 5, closed 0x1, size 64
+there 0x1 OPEN_EXISTING 0x4: err 5, closed 0x1, size 64
+there 0x1 OPEN_EXISTING 0x6: err 5, closed 0x1, size 64
+there 0x1 OPEN_EXISTING 0x1: err 5, closed 0x1, size 64
+there 0x1 OPEN_EXISTING 0x100: err 5, closed 0x1, size 64
+there 0x1 OPEN_EXISTING 0x2000: err 5, closed 0x1, size 64
+there 0x1 OPEN_EXISTING 0x27: err 5, closed 0x1, size 64
+there 0x100 CREATE_ALWAYS 0: ok (error 183), handle 0x120, name 0x120, closed 0x120, size 0
+there 0x100 CREATE_ALWAYS 0x80: ok (error 183), handle 0x120, name 0x120, closed 0x120, size 0
+there 0x100 CREATE_ALWAYS 0x2: ok (error 183), handle 0x122, name 0x122, closed 0x122, size 0
+there 0x100 CREATE_ALWAYS 0x4: ok (error 183), handle 0x124, name 0x124, closed 0x124, size 0
+there 0x100 CREATE_ALWAYS 0x6: ok (error 183), handle 0x126, name 0x126, closed 0x126, size 0
+there 0x100 CREATE_ALWAYS 0x1: ok (error 183), handle 0x121, name 0x121, closed 0x121, size 0
+there 0x100 CREATE_ALWAYS 0x100: ok (error 183), handle 0x120, name 0x120, closed 0x120, size 0
+there 0x100 CREATE_ALWAYS 0x2000: ok (error 183), handle 0x120, name 0x120, closed 0x120, size 0
+there 0x100 CREATE_ALWAYS 0x27: ok (error 183), handle 0x127, name 0x127, closed 0x127, size 0
+there 0x100 TRUNCATE_EXISTING 0: ok (error 0), handle 0x120, name 0x120, closed 0x120, size 0
+there 0x100 TRUNCATE_EXISTING 0x80: ok (error 0), handle 0x120, name 0x120, closed 0x120, size 0
+there 0x100 TRUNCATE_EXISTING 0x2: ok (error 0), handle 0x120, name 0x120, closed 0x120, size 0
+there 0x100 TRUNCATE_EXISTING 0x4: ok (error 0), handle 0x120, name 0x120, closed 0x120, size 0
+there 0x100 TRUNCATE_EXISTING 0x6: ok (error 0), handle 0x120, name 0x120, closed 0x120, size 0
+there 0x100 TRUNCATE_EXISTING 0x1: ok (error 0), handle 0x120, name 0x120, closed 0x120, size 0
+there 0x100 TRUNCATE_EXISTING 0x100: ok (error 0), handle 0x120, name 0x120, closed 0x120, size 0
+there 0x100 TRUNCATE_EXISTING 0x2000: ok (error 0), handle 0x120, name 0x120, closed 0x120, size 0
+there 0x100 TRUNCATE_EXISTING 0x27: ok (error 0), handle 0x120, name 0x120, closed 0x120, size 0
+there 0x100 OPEN_ALWAYS 0: ok (error 183), handle 0x100, name 0x100, closed 0x100, size 64
+there 0x100 OPEN_ALWAYS 0x80: ok (error 183), handle 0x100, name 0x100, closed 0x100, size 64
+there 0x100 OPEN_ALWAYS 0x2: ok (error 183), handle 0x100, name 0x100, closed 0x100, size 64
+there 0x100 OPEN_ALWAYS 0x4: ok (error 183), handle 0x100, name 0x100, closed 0x100, size 64
+there 0x100 OPEN_ALWAYS 0x6: ok (error 183), handle 0x100, name 0x100, closed 0x100, size 64
+there 0x100 OPEN_ALWAYS 0x1: ok (error 183), handle 0x100, name 0x100, closed 0x100, size 64
+there 0x100 OPEN_ALWAYS 0x100: ok (error 183), handle 0x100, name 0x100, closed 0x100, size 64
+there 0x100 OPEN_ALWAYS 0x2000: ok (error 183), handle 0x100, name 0x100, closed 0x100, size 64
+there 0x100 OPEN_ALWAYS 0x27: ok (error 183), handle 0x100, name 0x100, closed 0x100, size 64
+there 0x100 OPEN_EXISTING 0: ok (error 0), handle 0x100, name 0x100, closed 0x100, size 64
+there 0x100 OPEN_EXISTING 0x80: ok (error 0), handle 0x100, name 0x100, closed 0x100, size 64
+there 0x100 OPEN_EXISTING 0x2: ok (error 0), handle 0x100, name 0x100, closed 0x100, size 64
+there 0x100 OPEN_EXISTING 0x4: ok (error 0), handle 0x100, name 0x100, closed 0x100, size 64
+there 0x100 OPEN_EXISTING 0x6: ok (error 0), handle 0x100, name 0x100, closed 0x100, size 64
+there 0x100 OPEN_EXISTING 0x1: ok (error 0), handle 0x100, name 0x100, closed 0x100, size 64
+there 0x100 OPEN_EXISTING 0x100: ok (error 0), handle 0x100, name 0x100, closed 0x100, size 64
+there 0x100 OPEN_EXISTING 0x2000: ok (error 0), handle 0x100, name 0x100, closed 0x100, size 64
+there 0x100 OPEN_EXISTING 0x27: ok (error 0), handle 0x100, name 0x100, closed 0x100, size 64
+there 0x2000 CREATE_ALWAYS 0: ok (error 183), handle 0x2020, name 0x2020, closed 0x2020, size 0
+there 0x2000 CREATE_ALWAYS 0x80: ok (error 183), handle 0x2020, name 0x2020, closed 0x2020, size 0
+there 0x2000 CREATE_ALWAYS 0x2: ok (error 183), handle 0x2022, name 0x2022, closed 0x2022, size 0
+there 0x2000 CREATE_ALWAYS 0x4: ok (error 183), handle 0x2024, name 0x2024, closed 0x2024, size 0
+there 0x2000 CREATE_ALWAYS 0x6: ok (error 183), handle 0x2026, name 0x2026, closed 0x2026, size 0
+there 0x2000 CREATE_ALWAYS 0x1: ok (error 183), handle 0x2021, name 0x2021, closed 0x2021, size 0
+there 0x2000 CREATE_ALWAYS 0x100: ok (error 183), handle 0x2120, name 0x2120, closed 0x2120, size 0
+there 0x2000 CREATE_ALWAYS 0x2000: ok (error 183), handle 0x2020, name 0x2020, closed 0x2020, size 0
+there 0x2000 CREATE_ALWAYS 0x27: ok (error 183), handle 0x2027, name 0x2027, closed 0x2027, size 0
+there 0x2000 TRUNCATE_EXISTING 0: ok (error 0), handle 0x2020, name 0x2020, closed 0x2020, size 0
+there 0x2000 TRUNCATE_EXISTING 0x80: ok (error 0), handle 0x2020, name 0x2020, closed 0x2020, size 0
+there 0x2000 TRUNCATE_EXISTING 0x2: ok (error 0), handle 0x2020, name 0x2020, closed 0x2020, size 0
+there 0x2000 TRUNCATE_EXISTING 0x4: ok (error 0), handle 0x2020, name 0x2020, closed 0x2020, size 0
+there 0x2000 TRUNCATE_EXISTING 0x6: ok (error 0), handle 0x2020, name 0x2020, closed 0x2020, size 0
+there 0x2000 TRUNCATE_EXISTING 0x1: ok (error 0), handle 0x2020, name 0x2020, closed 0x2020, size 0
+there 0x2000 TRUNCATE_EXISTING 0x100: ok (error 0), handle 0x2020, name 0x2020, closed 0x2020, size 0
+there 0x2000 TRUNCATE_EXISTING 0x2000: ok (error 0), handle 0x2020, name 0x2020, closed 0x2020, size 0
+there 0x2000 TRUNCATE_EXISTING 0x27: ok (error 0), handle 0x2020, name 0x2020, closed 0x2020, size 0
+there 0x2000 OPEN_ALWAYS 0: ok (error 183), handle 0x2000, name 0x2000, closed 0x2000, size 64
+there 0x2000 OPEN_ALWAYS 0x80: ok (error 183), handle 0x2000, name 0x2000, closed 0x2000, size 64
+there 0x2000 OPEN_ALWAYS 0x2: ok (error 183), handle 0x2000, name 0x2000, closed 0x2000, size 64
+there 0x2000 OPEN_ALWAYS 0x4: ok (error 183), handle 0x2000, name 0x2000, closed 0x2000, size 64
+there 0x2000 OPEN_ALWAYS 0x6: ok (error 183), handle 0x2000, name 0x2000, closed 0x2000, size 64
+there 0x2000 OPEN_ALWAYS 0x1: ok (error 183), handle 0x2000, name 0x2000, closed 0x2000, size 64
+there 0x2000 OPEN_ALWAYS 0x100: ok (error 183), handle 0x2000, name 0x2000, closed 0x2000, size 64
+there 0x2000 OPEN_ALWAYS 0x2000: ok (error 183), handle 0x2000, name 0x2000, closed 0x2000, size 64
+there 0x2000 OPEN_ALWAYS 0x27: ok (error 183), handle 0x2000, name 0x2000, closed 0x2000, size 64
+there 0x2000 OPEN_EXISTING 0: ok (error 0), handle 0x2000, name 0x2000, closed 0x2000, size 64
+there 0x2000 OPEN_EXISTING 0x80: ok (error 0), handle 0x2000, name 0x2000, closed 0x2000, size 64
+there 0x2000 OPEN_EXISTING 0x2: ok (error 0), handle 0x2000, name 0x2000, closed 0x2000, size 64
+there 0x2000 OPEN_EXISTING 0x4: ok (error 0), handle 0x2000, name 0x2000, closed 0x2000, size 64
+there 0x2000 OPEN_EXISTING 0x6: ok (error 0), handle 0x2000, name 0x2000, closed 0x2000, size 64
+there 0x2000 OPEN_EXISTING 0x1: ok (error 0), handle 0x2000, name 0x2000, closed 0x2000, size 64
+there 0x2000 OPEN_EXISTING 0x100: ok (error 0), handle 0x2000, name 0x2000, closed 0x2000, size 64
+there 0x2000 OPEN_EXISTING 0x2000: ok (error 0), handle 0x2000, name 0x2000, closed 0x2000, size 64
+there 0x2000 OPEN_EXISTING 0x27: ok (error 0), handle 0x2000, name 0x2000, closed 0x2000, size 64
+there 0x23 CREATE_ALWAYS 0: err 5, closed 0x23, size 64
+there 0x23 CREATE_ALWAYS 0x80: err 5, closed 0x23, size 64
+there 0x23 CREATE_ALWAYS 0x2: err 5, closed 0x23, size 64
+there 0x23 CREATE_ALWAYS 0x4: err 5, closed 0x23, size 64
+there 0x23 CREATE_ALWAYS 0x6: err 5, closed 0x23, size 64
+there 0x23 CREATE_ALWAYS 0x1: err 5, closed 0x23, size 64
+there 0x23 CREATE_ALWAYS 0x100: err 5, closed 0x23, size 64
+there 0x23 CREATE_ALWAYS 0x2000: err 5, closed 0x23, size 64
+there 0x23 CREATE_ALWAYS 0x27: err 5, closed 0x23, size 64
+there 0x23 TRUNCATE_EXISTING 0: err 5, closed 0x23, size 64
+there 0x23 TRUNCATE_EXISTING 0x80: err 5, closed 0x23, size 64
+there 0x23 TRUNCATE_EXISTING 0x2: err 5, closed 0x23, size 64
+there 0x23 TRUNCATE_EXISTING 0x4: err 5, closed 0x23, size 64
+there 0x23 TRUNCATE_EXISTING 0x6: err 5, closed 0x23, size 64
+there 0x23 TRUNCATE_EXISTING 0x1: err 5, closed 0x23, size 64
+there 0x23 TRUNCATE_EXISTING 0x100: err 5, closed 0x23, size 64
+there 0x23 TRUNCATE_EXISTING 0x2000: err 5, closed 0x23, size 64
+there 0x23 TRUNCATE_EXISTING 0x27: err 5, closed 0x23, size 64
+there 0x23 OPEN_ALWAYS 0: err 5, closed 0x23, size 64
+there 0x23 OPEN_ALWAYS 0x80: err 5, closed 0x23, size 64
+there 0x23 OPEN_ALWAYS 0x2: err 5, closed 0x23, size 64
+there 0x23 OPEN_ALWAYS 0x4: err 5, closed 0x23, size 64
+there 0x23 OPEN_ALWAYS 0x6: err 5, closed 0x23, size 64
+there 0x23 OPEN_ALWAYS 0x1: err 5, closed 0x23, size 64
+there 0x23 OPEN_ALWAYS 0x100: err 5, closed 0x23, size 64
+there 0x23 OPEN_ALWAYS 0x2000: err 5, closed 0x23, size 64
+there 0x23 OPEN_ALWAYS 0x27: err 5, closed 0x23, size 64
+there 0x23 OPEN_EXISTING 0: err 5, closed 0x23, size 64
+there 0x23 OPEN_EXISTING 0x80: err 5, closed 0x23, size 64
+there 0x23 OPEN_EXISTING 0x2: err 5, closed 0x23, size 64
+there 0x23 OPEN_EXISTING 0x4: err 5, closed 0x23, size 64
+there 0x23 OPEN_EXISTING 0x6: err 5, closed 0x23, size 64
+there 0x23 OPEN_EXISTING 0x1: err 5, closed 0x23, size 64
+there 0x23 OPEN_EXISTING 0x100: err 5, closed 0x23, size 64
+there 0x23 OPEN_EXISTING 0x2000: err 5, closed 0x23, size 64
+there 0x23 OPEN_EXISTING 0x27: err 5, closed 0x23, size 64
+there 0x2106 CREATE_ALWAYS 0: err 5, closed 0x2106, size 64
+there 0x2106 CREATE_ALWAYS 0x80: err 5, closed 0x2106, size 64
+there 0x2106 CREATE_ALWAYS 0x2: err 5, closed 0x2106, size 64
+there 0x2106 CREATE_ALWAYS 0x4: err 5, closed 0x2106, size 64
+there 0x2106 CREATE_ALWAYS 0x6: ok (error 183), handle 0x2126, name 0x2126, closed 0x2126, size 0
+there 0x2106 CREATE_ALWAYS 0x1: err 5, closed 0x2106, size 64
+there 0x2106 CREATE_ALWAYS 0x100: err 5, closed 0x2106, size 64
+there 0x2106 CREATE_ALWAYS 0x2000: err 5, closed 0x2106, size 64
+there 0x2106 CREATE_ALWAYS 0x27: ok (error 183), handle 0x2127, name 0x2127, closed 0x2127, size 0
+there 0x2106 TRUNCATE_EXISTING 0: ok (error 0), handle 0x2126, name 0x2126, closed 0x2126, size 0
+there 0x2106 TRUNCATE_EXISTING 0x80: ok (error 0), handle 0x2126, name 0x2126, closed 0x2126, size 0
+there 0x2106 TRUNCATE_EXISTING 0x2: ok (error 0), handle 0x2126, name 0x2126, closed 0x2126, size 0
+there 0x2106 TRUNCATE_EXISTING 0x4: ok (error 0), handle 0x2126, name 0x2126, closed 0x2126, size 0
+there 0x2106 TRUNCATE_EXISTING 0x6: ok (error 0), handle 0x2126, name 0x2126, closed 0x2126, size 0
+there 0x2106 TRUNCATE_EXISTING 0x1: ok (error 0), handle 0x2126, name 0x2126, closed 0x2126, size 0
+there 0x2106 TRUNCATE_EXISTING 0x100: ok (error 0), handle 0x2126, name 0x2126, closed 0x2126, size 0
+there 0x2106 TRUNCATE_EXISTING 0x2000: ok (error 0), handle 0x2126, name 0x2126, closed 0x2126, size 0
+there 0x2106 TRUNCATE_EXISTING 0x27: ok (error 0), handle 0x2126, name 0x2126, closed 0x2126, size 0
+there 0x2106 OPEN_ALWAYS 0: ok (error 183), handle 0x2106, name 0x2106, closed 0x2106, size 64
+there 0x2106 OPEN_ALWAYS 0x80: ok (error 183), handle 0x2106, name 0x2106, closed 0x2106, size 64
+there 0x2106 OPEN_ALWAYS 0x2: ok (error 183), handle 0x2106, name 0x2106, closed 0x2106, size 64
+there 0x2106 OPEN_ALWAYS 0x4: ok (error 183), handle 0x2106, name 0x2106, closed 0x2106, size 64
+there 0x2106 OPEN_ALWAYS 0x6: ok (error 183), handle 0x2106, name 0x2106, closed 0x2106, size 64
+there 0x2106 OPEN_ALWAYS 0x1: ok (error 183), handle 0x2106, name 0x2106, closed 0x2106, size 64
+there 0x2106 OPEN_ALWAYS 0x100: ok (error 183), handle 0x2106, name 0x2106, closed 0x2106, size 64
+there 0x2106 OPEN_ALWAYS 0x2000: ok (error 183), handle 0x2106, name 0x2106, closed 0x2106, size 64
+there 0x2106 OPEN_ALWAYS 0x27: ok (error 183), handle 0x2106, name 0x2106, closed 0x2106, size 64
+there 0x2106 OPEN_EXISTING 0: ok (error 0), handle 0x2106, name 0x2106, closed 0x2106, size 64
+there 0x2106 OPEN_EXISTING 0x80: ok (error 0), handle 0x2106, name 0x2106, closed 0x2106, size 64
+there 0x2106 OPEN_EXISTING 0x2: ok (error 0), handle 0x2106, name 0x2106, closed 0x2106, size 64
+there 0x2106 OPEN_EXISTING 0x4: ok (error 0), handle 0x2106, name 0x2106, closed 0x2106, size 64
+there 0x2106 OPEN_EXISTING 0x6: ok (error 0), handle 0x2106, name 0x2106, closed 0x2106, size 64
+there 0x2106 OPEN_EXISTING 0x1: ok (error 0), handle 0x2106, name 0x2106, closed 0x2106, size 64
+there 0x2106 OPEN_EXISTING 0x100: ok (error 0), handle 0x2106, name 0x2106, closed 0x2106, size 64
+there 0x2106 OPEN_EXISTING 0x2000: ok (error 0), handle 0x2106, name 0x2106, closed 0x2106, size 64
+there 0x2106 OPEN_EXISTING 0x27: ok (error 0), handle 0x2106, name 0x2106, closed 0x2106, size 64
+# the same, opened for reading only
+there 0x80 read CREATE_ALWAYS 0x2: ok (error 183), handle 0x22, name 0x22, closed 0x22, size 0
+there 0x80 read TRUNCATE_EXISTING 0: err 87, closed 0x80, size 64
+there 0x20 read CREATE_ALWAYS 0x2: ok (error 183), handle 0x22, name 0x22, closed 0x22, size 0
+there 0x20 read TRUNCATE_EXISTING 0: err 87, closed 0x20, size 64
+there 0x2 read CREATE_ALWAYS 0x2: ok (error 183), handle 0x22, name 0x22, closed 0x22, size 0
+there 0x2 read TRUNCATE_EXISTING 0: err 87, closed 0x2, size 64
+there 0x4 read CREATE_ALWAYS 0x2: err 5, closed 0x4, size 64
+there 0x4 read TRUNCATE_EXISTING 0: err 87, closed 0x4, size 64
+there 0x6 read CREATE_ALWAYS 0x2: err 5, closed 0x6, size 64
+there 0x6 read TRUNCATE_EXISTING 0: err 87, closed 0x6, size 64
+there 0x1 read CREATE_ALWAYS 0x2: err 5, closed 0x1, size 64
+there 0x1 read TRUNCATE_EXISTING 0: err 87, closed 0x1, size 64
+there 0x100 read CREATE_ALWAYS 0x2: ok (error 183), handle 0x122, name 0x122, closed 0x122, size 0
+there 0x100 read TRUNCATE_EXISTING 0: err 87, closed 0x100, size 64
+there 0x2000 read CREATE_ALWAYS 0x2: ok (error 183), handle 0x2022, name 0x2022, closed 0x2022, size 0
+there 0x2000 read TRUNCATE_EXISTING 0: err 87, closed 0x2000, size 64
+there 0x23 read CREATE_ALWAYS 0x2: err 5, closed 0x23, size 64
+there 0x23 read TRUNCATE_EXISTING 0: err 87, closed 0x23, size 64
+there 0x2106 read CREATE_ALWAYS 0x2: err 5, closed 0x2106, size 64
+there 0x2106 read TRUNCATE_EXISTING 0: err 87, closed 0x2106, size 64
+# a template handle (template.data: read-only, hidden, temporary, not content indexed)
+template is 0x2103
+template read CREATE_NEW 0: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 0
+template read CREATE_NEW 0x4: ok (error 0), handle 0x24, name 0x24, closed 0x24, size 0
+template read CREATE_NEW 0x80: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 0
+template read CREATE_ALWAYS 0: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 0
+template read CREATE_ALWAYS 0 over a file: ok (error 183), handle 0x20, name 0x20, closed 0x20, size 0
+template read CREATE_ALWAYS 0x4 over a file: ok (error 183), handle 0x24, name 0x24, closed 0x24, size 0
+template read OPEN_ALWAYS 0: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 0
+template read OPEN_ALWAYS 0 over a file: ok (error 183), handle 0x80, name 0x80, closed 0x80, size 64
+template read OPEN_EXISTING 0 over a file: ok (error 0), handle 0x80, name 0x80, closed 0x80, size 64
+template read TRUNCATE_EXISTING 0 over a file: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 0
+template attributes CREATE_NEW 0: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 0
+template none CREATE_NEW 0: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 0
+template write CREATE_NEW 0: template err 5
+template bad CREATE_NEW 0: ok (error 0), handle 0x20, name 0x20, closed 0x20, size 0
+# a read-only file made for writing
+create ok, write ok, set end ok, another open for writing err 5, DeleteFile err 5, closed 0x21, size 4
+# SetFileAttributes on a file made plainly
+set 0: ok, closed 0x80, size 64
+set 0x1: ok, closed 0x1, size 64
+set 0x2: ok, closed 0x2, size 64
+set 0x4: ok, closed 0x4, size 64
+set 0x20: ok, closed 0x20, size 64
+set 0x80: ok, closed 0x80, size 64
+set 0x100: ok, closed 0x100, size 64
+set 0x2000: ok, closed 0x2000, size 64
+set 0x3: ok, closed 0x3, size 64
+set 0x6: ok, closed 0x6, size 64
+set 0x81: ok, closed 0x1, size 64
+set 0x82: ok, closed 0x2, size 64
+set 0x180: ok, closed 0x100, size 64
+set 0x102: ok, closed 0x102, size 64
+set 0x2001: ok, closed 0x2001, size 64
+set 0x127: ok, closed 0x127, size 64
+set 0x2127: ok, closed 0x2127, size 64
+set 0x10: ok, closed 0x80, size 64
+set 0x40: ok, closed 0x80, size 64
+set 0x200: ok, closed 0x80, size 64
+set 0x400: ok, closed 0x80, size 64
+set 0x800: ok, closed 0x80, size 64
+set 0x1000: ok, closed 0x1000, size 64
+set 0x4000: ok, closed 0x80, size 64
+set 0x8000: ok, closed 0x80, size 64
+set 0x10000: ok, closed 0x80, size 64
+set 0x20000: ok, closed 0x20000, size 64
+set 0x40000: ok, closed 0x80, size 64
+set 0x400000: ok, closed 0x80, size 64
+set 0x8000002: ok, closed 0x2, size 64
+set 0x10000101: ok, closed 0x101, size 64
+set 0x80000001: ok, closed 0x1, size 64

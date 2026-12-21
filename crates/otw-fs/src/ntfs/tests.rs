@@ -1180,6 +1180,11 @@ fn attributes_are_set_and_kept() {
     fs.set_attributes("/Folder/Moved.txt", 0).unwrap();
     assert_eq!(fs.entry("/Folder/Moved.txt").unwrap().attributes, 0);
     assert!(matches!(fs.set_attributes("/None.txt", 0), Err(NtfsError::NotFound(_))));
+    // Temporary, offline, not content indexed and no scrub data are kept
+    // too; what SetFileAttributes drops (sparse, compressed, encrypted)
+    // is not set (`attr1242.c`, #1242).
+    fs.set_attributes("/Folder/Moved.txt", 0x2_3120 | 0x4A00).unwrap();
+    assert_eq!(reopen(&volume).entry("/Folder/Moved.txt").unwrap().attributes, 0x2_3120);
 }
 
 /// SetFileTime on NTFS (#753): the creation, write and access times go

@@ -5,8 +5,9 @@
 //! Attributes: on the bare-metal kernel the drive keeps them (FAT's
 //! attribute byte, NTFS's $STANDARD_INFORMATION). On a host drive,
 //! FILE_ATTRIBUTE_READONLY of a file is its write permission (what stops
-//! the host writing it too), and hidden, system and archive (and a
-//! folder's read-only) are kept beside it in an extended attribute
+//! the host writing it too), and the others SetFileAttributes keeps
+//! (hidden, system, archive, temporary, ...; a folder's read-only) beside
+//! it in an extended attribute
 //! (`user.otw.attributes`), which goes with the file when it is moved and
 //! away with it when it is deleted. A file nothing was set for is
 //! FILE_ATTRIBUTE_ARCHIVE, as a file Windows makes is.
@@ -29,8 +30,36 @@ pub const SYSTEM: u32 = 0x4;
 pub const DIRECTORY: u32 = 0x10;
 pub const ARCHIVE: u32 = 0x20;
 pub const NORMAL: u32 = 0x80;
-/// What SetFileAttributes keeps of what it is given.
-pub const KEPT: u32 = READONLY | HIDDEN | SYSTEM | ARCHIVE;
+pub const TEMPORARY: u32 = 0x100;
+pub const OFFLINE: u32 = 0x1000;
+pub const NOT_CONTENT_INDEXED: u32 = 0x2000;
+pub const NO_SCRUB_DATA: u32 = 0x20000;
+/// What SetFileAttributes keeps of what it is given (`attr1242.c`).
+pub const KEPT: u32 = READONLY | HIDDEN | SYSTEM | ARCHIVE | TEMPORARY | OFFLINE | NOT_CONTENT_INDEXED | NO_SCRUB_DATA;
+/// What CreateFile gives a file it makes of the attributes it is given:
+/// not FILE_ATTRIBUTE_NOT_CONTENT_INDEXED nor NO_SCRUB_DATA
+/// (`attr1242.c`). (Windows keeps FILE_ATTRIBUTE_ENCRYPTED too, and
+/// encrypts the file: OTW has no encryption to give it.)
+const CREATED: u32 = KEPT & !(NOT_CONTENT_INDEXED | NO_SCRUB_DATA);
+
+/// The attributes CreateFile leaves a file with that it makes or empties
+/// (`given`: the attribute bits of dwFlagsAndAttributes; `there`: the
+/// attributes, as [`of`] gives them, of the file that was there, None if
+/// none was; `replaced`: CREATE_ALWAYS, else TRUNCATE_EXISTING), as
+/// `attr1242.c` measured on Windows: a new file has the ones given, and
+/// archive; CREATE_ALWAYS adds them and archive to the file's own, and
+/// may not replace a read-only file, nor a hidden or system one without
+/// those given (ERROR_ACCESS_DENIED); TRUNCATE_EXISTING adds archive
+/// alone. Err: a Win32 error code.
+pub fn created(given: u32, there: Option<u32>, replaced: bool) -> Result<u32, u32> {
+    let Some(there) = there.map(|a| a & KEPT) else {
+        return Ok(given & CREATED | ARCHIVE);
+    };
+    if there & READONLY != 0 || (replaced && there & (HIDDEN | SYSTEM) & !given != 0) {
+        return Err(5);
+    }
+    Ok(there | if replaced { given & CREATED } else { 0 } | ARCHIVE)
+}
 
 /// The FILE_ATTRIBUTE_* flags of the file or folder `host` (`metadata`
 /// its metadata), as GetFileAttributes gives them: FILE_ATTRIBUTE_NORMAL

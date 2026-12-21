@@ -587,6 +587,12 @@ pub fn dispatch(
                 return ok(handle);
             }
             let (read, write, append) = file_access(access);
+            // TRUNCATE_EXISTING with no right to write: a bad parameter,
+            // the file untouched (`attr1242.c`).
+            if disposition == 5 && !write {
+                set_error(ctx, ERROR_INVALID_PARAMETER);
+                return ok(INVALID);
+            }
             let (create, truncate, must_not_exist) = match disposition {
                 1 => (true, false, true),
                 2 => (true, true, false),
@@ -647,6 +653,17 @@ pub fn dispatch(
                 if delete_on_close && refused() {
                     return Err(Failed::Open(5));
                 }
+                // The attributes a file made or emptied is left with: the
+                // ones dwFlagsAndAttributes gives, and archive; a hidden or
+                // system file CREATE_ALWAYS may not replace without them
+                // (`attr1242.c`, `fileattr::created`). (Not a folder's,
+                // which no disposition makes or empties.)
+                let attributes = if null_device || !(made || truncate) || host.is_dir() {
+                    None
+                } else {
+                    let there = if made { None } else { crate::win32::fileattr::of_path(&host) };
+                    Some(crate::win32::fileattr::created(args[5], there, disposition == 2).map_err(Failed::Open)?)
+                };
                 let file = if null_device {
                     None
                 } else {
@@ -657,6 +674,11 @@ pub fn dispatch(
                     }
                     Some(crt::open_host_with(&host, read, write || create || truncate, create, truncate, must_not_exist, append).map_err(Failed::Open)?)
                 };
+                // (Once open: the handle that made a read-only file still
+                // writes it.)
+                if let Some(attributes) = attributes {
+                    let _ = crate::win32::fileattr::set(&host, attributes);
+                }
                 Ok((share_key, file, made))
             });
             let opened = match opened {
@@ -1801,6 +1823,8 @@ mod eof_tests;
 mod ports_tests;
 #[cfg(test)]
 mod delete_tests;
+#[cfg(test)]
+mod attr_tests;
 #[cfg(test)]
 mod shown_tests;
 #[cfg(test)]
