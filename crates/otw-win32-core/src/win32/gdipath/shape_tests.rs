@@ -279,6 +279,7 @@ impl Dc {
             "world1.5" => (world([1.5, 0.0, 0.0, 1.5, 0.0, 0.0]), None, false),
             "world1+0.25,0.5" => (world([1.0, 0.0, 0.0, 1.0, 0.25, 0.5]), None, false),
             "world2,1.25" => (world([2.0, 0.0, 0.0, 1.25, 0.0, 0.0]), None, false),
+            "world1.25+0.375,0.625" => (world([1.25, 0.0, 0.0, 1.25, 0.375, 0.625]), None, false),
             "rot30" => (world([0.866025, 0.5, -0.5, 0.866025, 16.0, 0.0]), None, false),
             "map1.25,1.5" => (None, Some((4, 4, 5, 6)), false),
             "world0.5" => (world([0.5, 0.0, 0.0, 0.5, 0.0, 0.0]), None, false),
@@ -980,3 +981,4 @@ fn square_caps_and_a_curve_along_the_pens_edge_are_windows() {
 }
 
 mod dash;
+mod poly;

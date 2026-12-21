@@ -943,6 +943,38 @@ pub fn draw_wide_beziers(target: &mut gfx::Target<'_>, dctx: &gdi::DrawCtx, logi
     stroke_and_fill(target, dctx, &path, false)
 }
 
+/// Polygon and PolyPolygon (`logical`: all the points, `counts`: each
+/// polygon's) in GM_ADVANCED with a pen the 28.4 widener draws: the
+/// call's path, its points where the world transform puts them to the
+/// sixteenth, widened and filled, the brush inside it (in the DC's fill
+/// mode) where the pen is not (#1232; measured, caps1192 `dash1192` and
+/// caps1232 `poly1232`: each is FillPath of WidenPath of its path). In
+/// GM_COMPATIBLE the points are whole pixels anyway. False, drawing
+/// nothing, for another pen or DC.
+pub fn draw_wide_polygons(target: &mut gfx::Target<'_>, dctx: &gdi::DrawCtx, logical: &[(i32, i32)], counts: &[u32]) -> bool {
+    let attrs = &dctx.attrs;
+    if !attrs.advanced || !widens16(dctx) || attrs.compat_shapes || counts.is_empty() || counts.iter().any(|&n| n < 2) {
+        return false;
+    }
+    let mut path = Path::opened(path_point(attrs, attrs.pos.0, attrs.pos.1));
+    let mut at = 0usize;
+    for &n in counts {
+        let figure = &logical[at.min(logical.len())..(at + n as usize).min(logical.len())];
+        at += n as usize;
+        for (i, &(x, y)) in figure.iter().enumerate() {
+            let p = path_point(attrs, x, y);
+            if i == 0 {
+                path.begin(p);
+            } else {
+                path.line(p);
+            }
+        }
+        path.close();
+    }
+    let pen = dctx.pen.clone();
+    stroke_and_fill_with(target, dctx, &pen, &path, true, None, attrs.poly_fill == 2)
+}
+
 /// Whether the DC's pen is an old-style one (CreatePen, not
 /// ExtCreatePen), which draws a Rectangle with mitred corners.
 pub fn old_style_pen(ctx: &ApiContext, hdc: u32) -> bool {
@@ -989,18 +1021,19 @@ pub fn draw_wide_rect(target: &mut gfx::Target<'_>, dctx: &gdi::DrawCtx, a: [i32
         let (ox, oy) = dctx.origin;
         Rect::new(px(p.0.min(q.0), ox), px(p.1.min(q.1), oy), px(p.0.max(q.0), ox), px(p.1.max(q.1), oy))
     });
-    stroke_and_fill_with(target, dctx, &pen, &path, true, clip)
+    stroke_and_fill_with(target, dctx, &pen, &path, true, clip, true)
 }
 
 /// `path` drawn by the DC's solid wide pen, with the brush inside it for
 /// `fill`: the brush where the pen is not, then the pen, each pixel once.
 fn stroke_and_fill(target: &mut gfx::Target<'_>, dctx: &gdi::DrawCtx, path: &Path, fill: bool) -> bool {
     let pen = dctx.pen.clone();
-    stroke_and_fill_with(target, dctx, &pen, path, fill, None)
+    stroke_and_fill_with(target, dctx, &pen, path, fill, None, true)
 }
 
-/// [`stroke_and_fill`] with `pen`, all of it kept to `clip`.
-fn stroke_and_fill_with(target: &mut gfx::Target<'_>, dctx: &gdi::DrawCtx, pen: &gdipen::PenDraw, path: &Path, fill: bool, clip: Option<Rect>) -> bool {
+/// [`stroke_and_fill`] with `pen`, all of it kept to `clip`, the brush
+/// inside the path by the winding rule or (`!winding`) the alternate one.
+fn stroke_and_fill_with(target: &mut gfx::Target<'_>, dctx: &gdi::DrawCtx, pen: &gdipen::PenDraw, path: &Path, fill: bool, clip: Option<Rect>, winding: bool) -> bool {
     let traces = surface_traces(path, dctx.origin, false);
     let mut cover = gdipen::Coverage::default();
     if !gdipen::widen_traces(pen, &traces, &mut cover) {
@@ -1017,7 +1050,7 @@ fn stroke_and_fill_with(target: &mut gfx::Target<'_>, dctx: &gdi::DrawCtx, pen: 
     }
     if fill && !dctx.fill.is_null() {
         let figures: Vec<Vec<P16>> = traces.iter().filter(|t| t.points.len() >= 2).map(|t| t.points.clone()).collect();
-        let interior = fixed::fill_rule(&figures, true);
+        let interior = fixed::fill_rule(&figures, winding);
         target.fill_spans(&cover.uncovered(&interior), &dctx.fill, dctx.attrs.rop2, dctx.brush_origin(), dctx.mono);
     }
     gdipen::paint(target, pen, &cover);

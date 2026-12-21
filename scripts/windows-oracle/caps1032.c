@@ -2383,8 +2383,153 @@ static void run_tie1192(void)
                 one_dash(&plain, &pens[p], ws[w], &figs[k]);
 }
 
+/* ------------------------------------------------- round poly1232 */
+
+/* "poly1232" (#1232): Polygon and PolyPolygon with solid and dashed
+   geometric pens 3 and 6 wide, in MM_TEXT, GM_ADVANCED, under world
+   transforms that put the points between pixels and in a mapping. Each
+   case as dash1192's (KIND `polygon`, or `polypolygon:N,M,...` with the
+   polygons' counts), then the same with a grey brush in the case's fill
+   mode (`alternate` or `winding` after the points): `strokefill same`
+   when StrokeAndFillPath of the path paints what the call did, else
+   `strokefill differs` and both pictures ('#' pen, '+' brush). */
+typedef struct { int n, counts[3], winding; POINT p[10]; } PFIG;
+
+static void poly1232(HDC d, const PFIG *f)
+{
+    if (f->counts[1])
+        PolyPolygon(d, f->p, f->counts, f->counts[2] ? 3 : 2);
+    else
+        Polygon(d, f->p, f->n);
+}
+
+static void one_poly(const SETUP *s, const DPEN *dp, int width, const PFIG *f)
+{
+    static DWORD drawn[CW * CH];
+    LOGBRUSH lb = {BS_SOLID, 0, 0};
+    HBRUSH grey;
+    HPEN pen, old;
+    int i;
+    printf("poly1232 %s %lx:- %d ", s->name, dp->style, width);
+    if (f->counts[1]) {
+        printf("polypolygon:%d", f->counts[0]);
+        for (i = 1; i < 3 && f->counts[i]; i++)
+            printf(",%d", f->counts[i]);
+    } else {
+        printf("polygon");
+    }
+    for (i = 0; i < f->n; i++)
+        printf(" %ld,%ld", f->p[i].x, f->p[i].y);
+    printf(" %s\n", f->winding ? "winding" : "alternate");
+    pen = ExtCreatePen(dp->style, width, &lb, 0, NULL);
+    if (!pen) {
+        printf("  pen failed %lu\n", GetLastError());
+        return;
+    }
+    clear();
+    SelectObject(dc, GetStockObject(NULL_BRUSH));
+    old = SelectObject(dc, pen);
+    setup1102(dc, s);
+    SetPolyFillMode(dc, f->winding ? WINDING : ALTERNATE);
+    poly1232(dc, f);
+    GdiFlush();
+    memcpy(drawn, bits, sizeof(drawn));
+    clear();
+    BeginPath(dc);
+    poly1232(dc, f);
+    EndPath(dc);
+    path_points(dc, "path16", 16, 1);
+    if (!WidenPath(dc))
+        printf("  widen failed %lu\n", GetLastError());
+    path_points(dc, "outline16", 16, 0);
+    SelectObject(dc, GetStockObject(BLACK_BRUSH));
+    SetPolyFillMode(dc, WINDING);
+    FillPath(dc);
+    if (same_as(drawn)) {
+        printf("  path same\n");
+    } else {
+        printf("  path differs\n");
+        grid(drawn);
+    }
+    clear();
+    SelectObject(dc, GetStockObject(NULL_BRUSH));
+    BeginPath(dc);
+    poly1232(dc, f);
+    EndPath(dc);
+    StrokePath(dc);
+    if (same_as(drawn)) {
+        printf("  stroke same\n");
+    } else {
+        printf("  stroke differs\n");
+        grid(bits);
+    }
+    grey = CreateSolidBrush(RGB(128, 128, 128));
+    SelectObject(dc, grey);
+    SetPolyFillMode(dc, f->winding ? WINDING : ALTERNATE);
+    clear();
+    poly1232(dc, f);
+    GdiFlush();
+    memcpy(drawn, bits, sizeof(drawn));
+    clear();
+    BeginPath(dc);
+    poly1232(dc, f);
+    EndPath(dc);
+    StrokeAndFillPath(dc);
+    if (same_as(drawn)) {
+        printf("  strokefill same\n");
+        grid3(drawn);
+    } else {
+        printf("  strokefill differs\n");
+        grid3(drawn);
+        grid3(bits);
+    }
+    SelectObject(dc, GetStockObject(NULL_BRUSH));
+    DeleteObject(grey);
+    unset1102(dc);
+    SelectObject(dc, old);
+    DeleteObject(pen);
+}
+
+static void run_poly1232(void)
+{
+    static const SETUP setups[] = {
+        {"text", 0, {1, 0, 0, 1, 0, 0}, 0, 0, 0, 0, 0},
+        {"advanced", 1, {1, 0, 0, 1, 0, 0}, 0, 0, 0, 0, 0},
+        {"world1.5", 1, {1.5f, 0, 0, 1.5f, 0, 0}, 0, 0, 0, 0, 0},
+        {"world1+0.25,0.5", 1, {1, 0, 0, 1, 0.25f, 0.5f}, 0, 0, 0, 0, 0},
+        {"world2,1.25", 1, {2, 0, 0, 1.25f, 0, 0}, 0, 0, 0, 0, 0},
+        {"world0.5", 1, {0.5f, 0, 0, 0.5f, 0, 0}, 0, 0, 0, 0, 0},
+        {"world1.25+0.375,0.625", 1, {1.25f, 0, 0, 1.25f, 0.375f, 0.625f}, 0, 0, 0, 0, 0},
+        {"map1.25,1.5", 0, {1, 0, 0, 1, 0, 0}, 4, 4, 5, 6, 0},
+    };
+    static const DPEN pens[] = {
+        {GEO | PS_SOLID | PS_ENDCAP_FLAT | PS_JOIN_MITER, 0, {0}},
+        {GEO | PS_SOLID | PS_ENDCAP_ROUND | PS_JOIN_ROUND, 0, {0}},
+        {GEO | PS_SOLID | PS_ENDCAP_SQUARE | PS_JOIN_BEVEL, 0, {0}},
+        {GEO | PS_DASH | PS_ENDCAP_FLAT | PS_JOIN_MITER, 0, {0}},
+    };
+    static const PFIG figs[] = {
+        {4, {4}, 0, {{10, 10}, {50, 14}, {44, 50}, {14, 40}}},
+        {3, {3}, 0, {{30, 6}, {56, 50}, {6, 50}}},
+        {5, {5}, 1, {{32, 4}, {50, 58}, {4, 22}, {60, 22}, {14, 58}}},
+        {3, {3}, 0, {{8, 8}, {56, 20}, {8, 28}}},
+        {7, {4, 3}, 1, {{6, 6}, {40, 8}, {36, 40}, {8, 36}, {20, 20}, {58, 30}, {28, 58}}},
+    };
+    static const int ws[] = {3, 6};
+    int s, p, w, k;
+    cw = CW; ch = CH;
+    dc = canvas(CW, CH, &bits, 32);
+    for (s = 0; s < (int)(sizeof(setups) / sizeof(setups[0])); s++)
+        for (p = 0; p < (int)(sizeof(pens) / sizeof(pens[0])); p++)
+            for (w = 0; w < (int)(sizeof(ws) / sizeof(ws[0])); w++)
+                for (k = 0; k < (int)(sizeof(figs) / sizeof(figs[0])); k++)
+                    one_poly(&setups[s], &pens[p], ws[w], &figs[k]);
+}
+
 int main(int argc, char **argv)
 {
+    if (argc >= 2 && !strcmp(argv[1], "poly1232"))
+        run_poly1232();
     if (argc >= 2 && !strcmp(argv[1], "rect1196"))
         run_rect1196();
     if (argc >= 2 && !strcmp(argv[1], "tie1192"))

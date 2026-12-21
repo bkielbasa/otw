@@ -1376,6 +1376,11 @@ pub fn dispatch(
             let total = counts.iter().fold(0u32, |a, &c| a.saturating_add(c));
             let points = read_points(memory, args[1], total);
             with_dc(ctx, memory, args[0], |target, dctx| {
+                // A wide pen in GM_ADVANCED: the path's points in
+                // sixteenths, widened (#1232).
+                if crate::win32::gdipath::draw_wide_polygons(target, dctx, &points, &counts) {
+                    return;
+                }
                 let device: Vec<(i32, i32)> = points.iter().map(|p| dctx.pt(p.0, p.1)).collect();
                 let mut polygons: Vec<&[(i32, i32)]> = Vec::new();
                 let mut at = 0usize;

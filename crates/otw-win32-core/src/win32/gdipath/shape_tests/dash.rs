@@ -181,9 +181,8 @@ fn dashed_pens_widen_windows_paths_into_windows_dashes() {
 /// again with each LineTo.
 ///
 /// Not Windows' yet: Arc, Chord and Pie where OTW's arc is sixteenths
-/// off Windows' (#1193: the dashes then start and end elsewhere), and
-/// Polygon in GM_ADVANCED between points that are not whole pixels,
-/// which OTW draws between whole ones (#1232).
+/// off Windows' (#1193: the dashes then start and end elsewhere).
+/// (Polygon in GM_ADVANCED widens its points' sixteenths, #1232.)
 #[test]
 fn dashed_pens_draw_as_windows_does() {
     // kind: cases, drawn right, StrokePath right.
@@ -212,7 +211,7 @@ fn dashed_pens_draw_as_windows_does() {
     }
     assert_eq!(
         table(&tally),
-        "arc: 14 12 12\nbezier: 256 256 256\nbezier advanced: 60 60 60\nbezier solid: 112 112 112\nchord: 14 3 3\nclosed: 60 60 60\nellipse: 172 172 172\nellipse advanced: 50 50 50\nellipse solid: 28 28 28\nlineto: 14 14 14\npie: 14 12 12\npolygon: 48 48 48\npolygon advanced: 60 10 60\npolyline: 294 294 294\npolyline advanced: 140 140 140\npolyline solid: 84 84 84\nroundrect: 38 38 38\ntwo: 14 14 14\n",
+        "arc: 14 12 12\nbezier: 256 256 256\nbezier advanced: 60 60 60\nbezier solid: 112 112 112\nchord: 14 3 3\nclosed: 60 60 60\nellipse: 172 172 172\nellipse advanced: 50 50 50\nellipse solid: 28 28 28\nlineto: 14 14 14\npie: 14 12 12\npolygon: 48 48 48\npolygon advanced: 60 60 60\npolyline: 294 294 294\npolyline advanced: 140 140 140\npolyline solid: 84 84 84\nroundrect: 38 38 38\ntwo: 14 14 14\n",
         "kind: cases, drawn, StrokePath"
     );
 }
