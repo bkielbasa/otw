@@ -28,6 +28,9 @@
  * `lv1186` (#1186, both versions): lv1084b's runs and more with
  * LVM_GETORIGIN and the bar's position after each step, at the top and
  * after a line.
+ * `lv1205` (#1205, both versions): lv1124's lines with the font's
+ * average character and LVM_GETCOLUMNWIDTH, for the small spacing with
+ * state images, other fonts and changes of view.
  *
  *   cl /nologo /W3 lv1066.c user32.lib gdi32.lib comctl32.lib uxtheme.lib
  *   cl /nologo /W3 /DLV_V6 /Felv1066v6.exe lv1066.c user32.lib gdi32.lib comctl32.lib uxtheme.lib
@@ -925,6 +928,7 @@ static void lv1084b(void) {
  * SPI_ICONVERTICALSPACING, Tc "ImmersiveColorSet"). */
 static ICONMETRICSW metrics1125;
 static int parts1124;
+static int parts1205;
 
 static void system1125(const char *what) {
     ICONMETRICSW im;
@@ -938,9 +942,20 @@ static void step1125(HWND lv, const char *step, HIMAGELIST *by_size) {
     static const DWORD styles[] = {LVS_ICON, LVS_SMALLICON, LVS_LIST, LVS_REPORT};
     static const DWORD views[] = {LV_VIEW_ICON, LV_VIEW_SMALLICON, LV_VIEW_LIST, LV_VIEW_DETAILS};
     static const char *const names[] = {"icon", "small", "list", "report"};
-    static HFONT arial;
-    if (!arial)
+    static HFONT arial, others[9];
+    if (!arial) {
         arial = CreateFontW(-20, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, 0, 0, L"Arial");
+        /* (lv1205's: Ft, Fc, Fs, Fr, Fb, Fm, Fv, Fg, Fn.) */
+        others[0] = CreateFontW(-11, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, 0, 0, L"Tahoma");
+        others[1] = CreateFontW(-16, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, 0, 0, L"Courier New");
+        others[2] = CreateFontW(-20, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, 0, 0, L"Segoe UI");
+        others[3] = CreateFontW(-24, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, 0, 0, L"Times New Roman");
+        others[4] = CreateFontW(-12, 0, 0, 0, FW_BOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0, 0, 0, L"Segoe UI");
+        others[5] = CreateFontW(-11, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, 0, 0, L"MS Sans Serif");
+        others[6] = CreateFontW(-13, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, 0, 0, L"Verdana");
+        others[7] = CreateFontW(-15, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, 0, 0, L"Georgia");
+        others[8] = CreateFontW(-13, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, 0, 0, L"Consolas");
+    }
     int n = atoi(step + 1);
     switch (step[0]) {
     case 'L': SendMessageW(lv, LVM_SETIMAGELIST, LVSIL_NORMAL, (LPARAM)by_size[n]); break;
@@ -948,7 +963,12 @@ static void step1125(HWND lv, const char *step, HIMAGELIST *by_size) {
     /* (A list of its own each time: LVS_EX_CHECKBOXES destroys the
      * state list it takes the place of, LVS_SHAREIMAGELISTS or not.) */
     case 'X': SendMessageW(lv, LVM_SETIMAGELIST, LVSIL_STATE, (LPARAM)(n ? images(n) : 0)); break;
-    case 'F': SendMessageW(lv, WM_SETFONT, (WPARAM)(step[1] == '0' ? 0 : step[1] == 'a' ? arial : segoe), TRUE); break;
+    case 'F': {
+        static const char letters[] = "tcsrbmvgn";
+        const char *which = step[1] ? strchr(letters, step[1]) : 0;
+        SendMessageW(lv, WM_SETFONT, (WPARAM)(step[1] == '0' ? 0 : step[1] == 'a' ? arial : which ? others[which - letters] : segoe), TRUE);
+        break;
+    }
     case 'C': SendMessageW(lv, LVM_SETEXTENDEDLISTVIEWSTYLE, LVS_EX_CHECKBOXES, n ? LVS_EX_CHECKBOXES : 0); break;
     case 'E':
         if (step[1] == '0')
@@ -1005,6 +1025,10 @@ static void step1125(HWND lv, const char *step, HIMAGELIST *by_size) {
     HDC dc = GetDC(lv);
     HGDIOBJ old = SelectObject(dc, used ? used : GetStockObject(SYSTEM_FONT));
     GetTextMetricsW(dc, &tm);
+    /* (lv1205: a "0", and the letters' average as dialogs take it.) */
+    SIZE zero = {0, 0}, letters = {0, 0};
+    GetTextExtentPoint32W(dc, L"0", 1, &zero);
+    GetTextExtentPoint32W(dc, L"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz", 52, &letters);
     SelectObject(dc, old);
     ReleaseDC(lv, dc);
     printf("  %s: %s large %u x %u small %u x %u font %ld at", step, names[view == LVS_ICON ? 0 : view == LVS_SMALLICON ? 1 : view == LVS_LIST ? 2 : 3], LOWORD(large), HIWORD(large), LOWORD(small), HIWORD(small), tm.tmHeight);
@@ -1023,6 +1047,8 @@ static void step1125(HWND lv, const char *step, HIMAGELIST *by_size) {
         rect_of(lv, 0, LVIR_LABEL, &b);
         printf(" label %ld %ld %ld %ld", b.left, b.top, b.right, b.bottom);
     }
+    if (parts1205)
+        printf(" ave %ld zero %ld letters %ld max %ld column %d", tm.tmAveCharWidth, zero.cx, (letters.cx / 26 + 1) / 2, tm.tmMaxCharWidth, view == LVS_REPORT ? -1 : (int)SendMessageW(lv, LVM_GETCOLUMNWIDTH, 0, 0));
     if (view == LVS_ICON || view == LVS_SMALLICON) {
         SCROLLINFO si = {sizeof si, SIF_ALL};
         SendMessageW(lv, WM_VSCROLL, SB_TOP, 0);
@@ -1135,6 +1161,55 @@ static const char *const runs1124[] = {
     "Vicon L32 F", "Vicon F L32 T", "Vicon F L32 Ti", "Vicon F L32 Tn", "Vicon F L32 Tx", "Vicon L32 F0", "Vicon L32 H", "Vicon L32 Y", "Vicon L32 E", "Vicon L32 E H", "Vicon L32 P", "Vicon L32 R",
     "Vicon L32 C1 C0", "Vicon L32 C0", "Vicon X32 X0", "Vicon L32 X16 X0", "Vicon L32 S16", "Vicon L32 L16", "Vicon L32 L0 F", "Vicon L16 L32 F", "Vicon L32 Mreport Micon", "Vicon L32 Vicon", "Vicon L32 Micon",
     "Vsmall S16 Vicon L32 F", "Vsmall S16 L32 Vicon", "Vsmall S32 L16 Vicon T", "Vsmall X16 Vicon", "Vsmall C1 Vicon", "Vsmall S16 Vicon Fa Vsmall",
+};
+
+/* lv1205 (#1205, both versions): what #1124 left. lv1124's lines with
+ * the font's average character width and LVM_GETCOLUMNWIDTH after them
+ * (fonts Ft Tahoma -11, Fc Courier New -16, Fs Segoe UI -20, Fr Times
+ * New Roman -24, Fb Segoe UI bold -12, Fm MS Sans Serif -11, Fv Verdana
+ * -13, Fg Georgia -15 and Fn Consolas -13 too; the width of a "0", the
+ * letters' average and the widest character; no column in report view,
+ * where version 5 answers what it finds for a list with no columns): the
+ * small spacing after a change of view in other
+ * fonts; which WM_SETTINGCHANGE measures the small icons' rows; a report
+ * with the Explorer theme; state images and check boxes in the small
+ * spacing over small images and changes of view; version 5's column
+ * after list and report views and the size of its check boxes; a list
+ * view's column and row in version 6. */
+static const char *const runs1205[] = {
+    "Vsmall S16 Vicon Fa Vsmall", "Vsmall Vicon Fa Vsmall", "Vsmall Fa Vicon Vsmall", "Vsmall Fa Vlist Vsmall", "Vsmall S16 Fa Vlist Vsmall",
+    "Vsmall Fa S16", "Vsmall Fa S16 F S32", "Vsmall Ft Vlist Vsmall", "Vsmall Fc Vlist Vsmall", "Vsmall Fs Vicon Vsmall", "Vsmall Fr Vicon Vsmall",
+    "Vsmall S32 Vicon Fa Vsmall", "Vsmall Fa Vicon F Vsmall", "Vicon Fa Vsmall", "Vicon Fa Vsmall Vicon", "Vlist Fa Vsmall", "Vreport Fa Vsmall",
+    "Vsmall Fa Mlist Msmall", "Vsmall Fa Vlist", "Vsmall Fa X16 Vlist Vsmall", "Vsmall Fa Vreport", "Vsmall Fa Vlist Vsmall F Vlist Vsmall",
+    "Vsmall Fc S16", "Vsmall Ft S16", "Vlist Fa S16", "Vlist Fc", "Vsmall F Vlist Vsmall", "Vsmall Vicon Fa F0 Vsmall", "Vsmall Fa", "Vsmall Fa T",
+    "Vsmall E Ti", "Vsmall E Tn", "Vsmall E Tx", "Vsmall E Tw", "Vsmall E Th", "Vsmall S16 E Tn", "Vsmall S16 E Tx", "Vsmall F E Tn", "Vsmall F E T",
+    "Vsmall S16 S0 Vlist Vsmall E S16", "Vsmall S16 S0 E S16", "Vsmall S16 Vlist Vsmall E S16", "Vsmall S16 S0 Vlist Vsmall E S32",
+    "Vsmall S32 S0 Vlist Vsmall S32", "Vsmall S16 S0 Vlist Vsmall E S16 S0 S16", "Vreport E", "Vreport E T", "Vreport E F", "Vreport E S16",
+    "Vreport E S32", "Vsmall E Vreport", "Vsmall E T Vreport", "Vsmall E T Mreport", "Vsmall E Mreport Msmall", "Vsmall E S32 Mreport",
+    "Vreport E Vsmall", "Vsmall Mreport", "Vsmall S16 Mreport", "Vsmall E T Vlist", "Vsmall X16 X0 S16", "Vsmall X16 S16 S0", "Vsmall X16 S0",
+    "Vsmall S16 X16 S32", "Vsmall C1 S16", "Vsmall C1 C0 S16", "Vsmall X16 Vlist Vsmall X0", "Vsmall X16 Vlist Vsmall X0 S16",
+    "Vsmall X16 Vlist Vsmall X32", "Vsmall X16 Vlist Vsmall X32 S16", "Vsmall X16 Vreport", "Vsmall X16 Vreport Vsmall", "Vsmall X16 Mreport Msmall",
+    "Vsmall X16 Vicon Vsmall", "Vreport X16 S16", "Vlist X16 S16", "Vlist X16 Vsmall", "Vreport X16 Vsmall", "Vsmall X16 F", "Vsmall E X32",
+    "Vsmall E S16 X32", "Vsmall E X16 Vlist Vsmall", "Vsmall E C1 Vlist Vsmall", "Vsmall X32 X16", "Vsmall S32 X48", "Vlist X32 X0", "Vlist C1",
+    "Vsmall X16 Vlist X0", "Vsmall X16 Vlist S16", "Vicon X16 S16 Vsmall", "Vsmall C1 X16 Vlist Vsmall", "Vsmall X16 C1 Vlist Vsmall",
+    "Vsmall X16 C1 C0 Vlist Vsmall", "Vsmall X32", "Vsmall X16 Vlist Vsmall", "Vsmall C1 Vlist Vsmall", "Vlist Vsmall", "Vreport Vsmall",
+    "Vlist Vsmall Vlist Vsmall", "Vlist S16 Vsmall", "Vlist S16 Vsmall Vlist Vsmall", "Vlist Vsmall S16 Vlist Vsmall", "Vlist Vreport Vsmall",
+    "Vreport Vlist", "Vreport S16 Vlist", "Vlist Vicon", "Vlist S16 Vicon", "Vsmall Vlist Vsmall", "Vsmall S16 Vlist Vsmall",
+    "Vsmall S16 Vreport Vsmall", "Vlist C1 Vsmall", "Vlist S16 Vsmall Vicon Vsmall", "Vreport Vicon Vsmall", "Vlist Vsmall Vicon", "Vsmall Vicon",
+    "Vsmall Vicon Vlist Vsmall", "Vlist S16 S0 Vsmall", "Vsmall S16 S0 Vlist Vsmall", "Vsmall L32 C1", "Vsmall S32 C1", "Vsmall S16 L32 C1",
+    "Vsmall S32 L16 C1", "Vicon L48 C1", "Vicon C1 L32", "Vicon L32 C1 Vsmall", "Vsmall L32 C1 Vicon", "Vlist S32 C1", "Vreport L32 C1",
+    "Vicon S32 C1", "Vicon S16 L32 C1", "Vsmall S32 S0 C1", "Vsmall S16 C1 C0", "Vlist Vsmall Vlist", "Vlist S16 Vsmall Vlist", "Vlist Mreport Mlist",
+    "Vlist S16 S32", "Vlist Vicon Vlist", "Vicon Vlist", "Vicon S16 Vlist", "Vicon L32 Vlist", "Vicon L32 Mlist", "Vicon L32 Mreport",
+    "Vicon L32 Vreport", "Vicon L32 Msmall", "Vicon S16 L32 Mreport", "Vlist F", "Vsmall Mlist Micon", "Vsmall S16 Mlist Micon",
+    "Vsmall S16 Vlist Vicon", "Vsmall Fs S16", "Vsmall Fr S16", "Vsmall Fb S16", "Vsmall Fm S16", "Vsmall Fv S16", "Vsmall Fg S16", "Vsmall Fn S16",
+    "Vsmall Fs Vlist Vsmall", "Vsmall Fr Vlist Vsmall", "Vsmall Fb Vlist Vsmall", "Vsmall Fm Vlist Vsmall", "Vsmall Fv Vlist Vsmall",
+    "Vsmall Fg Vlist Vsmall", "Vsmall Fn Vlist Vsmall", "Vlist Fc S16", "Vsmall X32 X16 F", "Vsmall X32 X16 T", "Vsmall X32 X16 Vlist Vsmall",
+    "Vsmall E T E0 X16", "Vsmall E T E0 X0", "Vsmall X32 X16 X0", "Vsmall X32 X0 X16", "Vsmall X32 X16 S32 S16", "Vlist X32 X16", "Vicon X32 X16",
+    "Vicon X32 X16 F", "Vsmall X32 X0 F", "Vsmall X32 X0 T", "Vsmall X32 X0 S16", "Vsmall X32 X0 C1", "Vsmall X16 X32 X0 F", "Vsmall X32 X48 X16",
+    "Vsmall S32 S0 X16", "Vsmall S32 S0 F", "Vsmall S32 S0 C1 F", "Vsmall S32 S0 Ti", "Vsmall S32 S0 X0", "Vsmall X32 C1", "Vsmall X32 E",
+    "Vsmall X32 X16 C1 C0", "Vsmall Vlist Vreport", "Vsmall X16 Vlist Vreport", "Vsmall X16 Vlist Mreport", "Vicon X16 Vreport", "Vicon S16 Vreport",
+    "Vicon L32 S16 Vreport Vsmall", "Vlist S16 Vsmall Vlist Vreport", "Vicon L32 Vreport Vlist", "Vicon L32 Vreport Vicon",
+    "Vsmall S16 Vlist Vreport Vicon",
 };
 
 /* lv1085 (#1085, both versions): LVM_GETVIEWRECT. A line a step: the
@@ -1477,6 +1552,13 @@ int main(int argc, char **argv) {
     if (argc > 1 && !strcmp(argv[1], "lv1124")) {
         parts1124 = 1;
         lv1125(runs1124, (int)(sizeof runs1124 / sizeof runs1124[0]), 0);
+        DestroyWindow(top);
+        printf("done\n");
+        return 0;
+    }
+    if (argc > 1 && !strcmp(argv[1], "lv1205")) {
+        parts1124 = parts1205 = 1;
+        lv1125(runs1205, (int)(sizeof runs1205 / sizeof runs1205[0]), 0);
         DestroyWindow(top);
         printf("done\n");
         return 0;

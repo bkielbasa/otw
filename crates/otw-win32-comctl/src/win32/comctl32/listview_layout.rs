@@ -183,6 +183,23 @@ impl ListFont {
         self.truetype.as_ref().map_or(ROW_HEIGHT - 2, |font| font.text_metrics().height)
     }
 
+    /// Sixteen of the font's characters, as the small icons' and a list
+    /// view's width counts them (#1205; `count_column`): of its average
+    /// character (tmAveCharWidth) in comctl32 version 6, of a "0" in
+    /// version 5. None for the bitmap face, whose lists keep
+    /// `LIST_COLUMN`. Windows Server 2025 and 2022
+    /// (`scripts/windows-oracle/lv1066.c` round lv1205, run 50827234073,
+    /// `testdata/lv1205*-windows.txt`; small images of 16 given to a
+    /// small icon list in each font, "Vsmall Fr S16" and the like):
+    /// Times New Roman -24 (average 10, "0" 12) 176 x 31 in version 6
+    /// and 208 x 28 in version 5; Arial -20 (9, 11) 160 and 192; MS Sans
+    /// Serif -11 (5, 6) 96 and 112; Verdana -13 (7, 8) 128 and 144;
+    /// Segoe UI -12 (6, 6) 112 in both.
+    pub(super) fn column_base(&self, v6: bool) -> Option<i32> {
+        let font = self.truetype.as_ref()?;
+        Some(16 * if v6 { font.text_metrics().average_width } else { self.extent_width(&[u16::from(b'0')]) })
+    }
+
     /// A row of the report, list and small icon views: the font's height
     /// or the small images' when that is more, and a pixel, as Windows
     /// makes it: in Segoe UI 9 (a cell of 15) 16 without an image list
@@ -546,9 +563,10 @@ pub(super) fn header_height(ctx: &ApiContext, hwnd: u32) -> i32 {
     }
 }
 
-/// A row's height in report view: the font's, or the small images'.
+/// A row's height in report view: the font's, or the small or state
+/// images' (`row_images`).
 pub(super) fn row_height(ctx: &ApiContext, hwnd: u32) -> i32 {
-    ListFont::of(ctx, hwnd).row_height(small_room(ctx, hwnd))
+    ListFont::of(ctx, hwnd).row_height(row_images(ctx, hwnd))
 }
 
 /// The list's view: LVM_SETVIEW's, else its style's (LVS_TYPEMASK).
@@ -670,18 +688,78 @@ const CHECK_BOX_ROOM: i32 = 13;
 /// a change of view: Windows' list then has a state list, the check
 /// boxes' or one given since ("Vsmall C1 X16 T" 43 x 59), where OTW
 /// draws its check boxes without one.
+///
+/// The rows are as high as these (`row_images`, #1205), so: a state
+/// list given after a higher one leaves version 6's height ("Vsmall
+/// X32 X16" stays 96 x 33, and after WM_SETFONT and WM_SETTINGCHANGE;
+/// "Vsmall X32 X48 X16" 49), until small images of another height look
+/// at the state list as it is (`state_as_it_is`: "Vsmall X32 X16 S32
+/// S16" ends 131 x 19, "Vsmall X32 X0 S16" 112 x 19), check boxes or a
+/// change of view ("Vsmall X32 X16 Vlist Vsmall" 115 x 19). Version 5
+/// looks at its state list as it is every time ("Vsmall X32 X16" 96 x
+/// 17, "Vsmall X32 X0" 96 x 16): its `anew` is always.
 pub(super) fn note_images(ctx: &ApiContext, hwnd: u32, which: usize, anew: bool) {
     let (images, boxes) = with_list(ctx, hwnd, |list| (list.images[which], list.ex_style & LVS_EX_CHECKBOXES != 0));
     let size = list_image(ctx, images, -1).0;
+    let v6 = ctx.shared.borrow().uxtheme.themed;
     if size.is_some() || (anew && !(which == 2 && boxes)) {
-        with_list(ctx, hwnd, |list| list.image_rooms[which] = size.unwrap_or((0, 0)));
+        with_list(ctx, hwnd, |list| {
+            let was = list.image_rooms[which];
+            list.image_rooms[which] = size.unwrap_or((0, 0));
+            if which == 2 && v6 && !anew {
+                list.image_rooms[2].1 = list.image_rooms[2].1.max(was.1);
+            }
+        });
+    }
+}
+
+/// Version 6, small images of another height given: the rows are
+/// measured with the state list as it is then, whatever higher one the
+/// list had before (`note_images`).
+pub(super) fn state_as_it_is(ctx: &ApiContext, hwnd: u32) {
+    if ctx.shared.borrow().uxtheme.themed {
+        note_images(ctx, hwnd, 2, true);
     }
 }
 
 /// LVS_EX_CHECKBOXES was turned on: its state images are the ones kept
-/// for version 6's large spacing.
+/// for version 6's large spacing, and the ones the rows are as high as
+/// (#1205). Version 6's are 13; version 5's are the size of the small
+/// images the list was given, else of its large images, else 16
+/// (Windows, lv1066.c rounds lv1125b and lv1205: version 5's "Vsmall
+/// C1" 96 x 17, "Vsmall L32 C1" 96 x 33, "Vsmall S16 L32 C1" 112 x 17,
+/// "Vicon L48 C1" 96 x 49, "Vicon C1 L32" stays 96 x 17; and the column
+/// it then measures, "Vicon L32 C1 Vsmall" 83 x 33). Version 6 turning
+/// them on measures the rows with the small list as it is: one taken
+/// away no longer makes them high, though it keeps its room across
+/// ("Vsmall S32 S0 C1" 128 x 19 with the icon rectangle 48 wide, and 19
+/// still after WM_SETFONT).
 pub(super) fn note_check_boxes(ctx: &ApiContext, hwnd: u32) {
-    with_list(ctx, hwnd, |list| list.image_rooms[2] = (CHECK_BOX_ROOM, CHECK_BOX_ROOM));
+    if ctx.shared.borrow().uxtheme.themed {
+        with_list(ctx, hwnd, |list| {
+            list.image_rooms[2] = (CHECK_BOX_ROOM, CHECK_BOX_ROOM);
+            if list.images[1] == 0 {
+                list.image_rooms[1].1 = 0;
+            }
+        });
+        return;
+    }
+    let large = with_list(ctx, hwnd, |list| list.images[0]);
+    let large = list_image(ctx, large, -1).0;
+    with_list(ctx, hwnd, |list| {
+        let small = Some(list.image_rooms[1]).filter(|&size| size != (0, 0));
+        list.image_rooms[2] = small.or(large).unwrap_or((16, 16));
+    });
+}
+
+/// LVS_EX_CHECKBOXES was turned off: version 5's rows are no longer as
+/// high as the check boxes ("Vsmall C1 C0" 96 x 16, "Vicon L32 C1 C0"
+/// 96 x 16); version 6 keeps what it measured ("Vicon L32 C1 C0" 96 x
+/// 33).
+pub(super) fn note_no_check_boxes(ctx: &ApiContext, hwnd: u32) {
+    if !ctx.shared.borrow().uxtheme.themed {
+        with_list(ctx, hwnd, |list| list.image_rooms[2] = (0, 0));
+    }
 }
 
 /// The small images' room (#1124): the size of the small images the list
@@ -701,6 +779,49 @@ pub(super) fn note_check_boxes(ctx: &ApiContext, hwnd: u32) {
 /// and 0 0 16 17 after the same steps).
 pub(super) fn small_room(ctx: &ApiContext, hwnd: u32) -> Option<(i32, i32)> {
     with_list(ctx, hwnd, |list| Some(list.image_rooms[1]).filter(|&size| size != (0, 0)))
+}
+
+/// The images a row of the small icon, list and report views is as high
+/// as (#1205): the small images' room, as high as the state images'
+/// when that is more; None with neither. Windows Server 2025 and 2022
+/// (`scripts/windows-oracle/lv1066.c` rounds lv1125b and lv1205, runs
+/// 50810622124 and 50827234073): a state list of 32 makes version 6's
+/// small icons 96 x 33 at once ("Vsmall X32"; 96 x 19 with one of 16,
+/// whose 17 is under the text's 19), its list view's rows 33 ("Vlist
+/// X32") and a report's ("Vreport S16 X32", items at 24 and 57);
+/// version 5's rows are 17 with a state list of 16 and 33 with one of
+/// 32 in each view ("Vsmall X16", "Vlist X16", "Vreport X16", "Vsmall
+/// X32"). Version 6 keeps the state images' height when their list is
+/// taken away ("Vsmall X16 X32 X0" stays 33, `note_images`); version
+/// 5's rows go back ("Vsmall X32 X0" 96 x 16).
+pub(super) fn row_images(ctx: &ApiContext, hwnd: u32) -> Option<(i32, i32)> {
+    let (small, state) = with_list(ctx, hwnd, |list| (list.image_rooms[1], list.image_rooms[2]));
+    Some((small.0, small.1.max(state.1))).filter(|&size| size.1 != 0)
+}
+
+/// Count what version 6's small icons and list view are wide by
+/// (#1205): sixteen of the font's average characters (`column_base`)
+/// and the state images' width and 3 while the list has a state list or
+/// check boxes (`state_counted`). Windows counts at a change of view
+/// into small icons or list view and when small images are given, not
+/// when a state list is given or taken away, check boxes are turned on
+/// or off, the font changes or the small images are taken away (rounds
+/// lv1125b and lv1205): "Vsmall X16" stays 96 x 19 and is 115 x 19
+/// after "Vlist Vsmall", "Vsmall X16 S16" 131 x 19 (and still after
+/// S0), "Vsmall C1 Vlist Vsmall" 112 x 19 (check boxes of 13), "Vicon
+/// X32 Vsmall" 131 x 33, "Vsmall X16 X0 S16" 112 x 19, "Vsmall X16
+/// Vlist Vsmall X0" stays 115 and S16 then makes 112. The font: "Vsmall
+/// Fa Vlist Vsmall" (Arial -20, average 9) 144 x 27, "Vsmall Fa S16"
+/// 160 x 27, staying after WM_SETFONT of Segoe UI 9 until S32 makes 128
+/// x 33; that was #1124's "Vsmall S16 Vicon Fa Vsmall" 160 x 27.
+pub(super) fn count_column(ctx: &ApiContext, hwnd: u32) {
+    let v6 = ctx.shared.borrow().uxtheme.themed;
+    let base = ListFont::of(ctx, hwnd).column_base(v6);
+    with_list(ctx, hwnd, |list| {
+        list.column_base = base;
+        let live = list.images[2] != 0 || list.ex_style & LVS_EX_CHECKBOXES != 0;
+        list.state_counted = if v6 && live && list.image_rooms[2].0 > 0 { list.image_rooms[2].0 + 3 } else { 0 };
+    });
 }
 
 /// Whether WM_SETTINGCHANGE(wparam, lparam) takes version 6's large
@@ -735,6 +856,18 @@ pub(super) fn icon_cell_size(view: u32, image: Option<(i32, i32)>, widest: i32, 
     }
     debug_assert!(view == LVS_SMALLICON);
     (column.unwrap_or(iw + LIST_COLUMN), height)
+}
+
+/// What a small icon's or a list view's cell is wider than
+/// `icon_cell_size` has it (#1205), while no column is set or measured:
+/// by sixteen of the font's characters as last counted where they are
+/// not `LIST_COLUMN` (`base`), and by the state images' room as version
+/// 6 last counted it (`state`). A list view's labels make up for the
+/// first where they are the wider (`widest`).
+pub(super) fn counted_room(view: u32, widest: i32, base: Option<i32>, state: i32) -> i32 {
+    let base = base.unwrap_or(LIST_COLUMN);
+    let labels = if view == LVS_LIST { widest + LIST_LABEL_PADDING } else { 0 };
+    labels.max(base) - labels.max(LIST_COLUMN) + state
 }
 
 /// An icon view's items: their labels (asked of the parent when it keeps
@@ -829,12 +962,13 @@ pub(super) fn small_icon_rows_now(text: i32, image: i32, measured: bool, explore
 /// height than the last (not of another list of the same height, nor of
 /// none) or of another state list (none too); LVS_EX_CHECKBOXES turned
 /// on, and WM_THEMECHANGED while they are on; a change of view (the
-/// style's or LVM_SETVIEW's); WM_SETTINGCHANGE of the icon title font
-/// or of nothing named. Not at WM_THEMECHANGED itself, SetWindowTheme,
-/// the normal list, other extended styles, WM_SIZE, items added or
-/// arranged, LVM_SETICONSPACING, WM_SYSCOLORCHANGE or WM_SETTINGCHANGE
-/// of other settings (runs 50596318848 and 50596489553, lv1087b and
-/// lv1087c).
+/// style's or LVM_SETVIEW's); WM_SETTINGCHANGE of the icon title font,
+/// the non-client metrics, the icon metrics or nothing named
+/// (`settings_measure_spacing`; #1205, round lv1205). Not at
+/// WM_THEMECHANGED itself, SetWindowTheme, the normal list, other
+/// extended styles, WM_SIZE, items added or arranged,
+/// LVM_SETICONSPACING, WM_SYSCOLORCHANGE or WM_SETTINGCHANGE of other
+/// settings (runs 50596318848 and 50596489553, lv1087b and lv1087c).
 pub(super) fn measure_small_rows(ctx: &ApiContext, hwnd: u32) {
     measure_small_rows_alone(ctx, hwnd);
     measure_small_in_icons(ctx, hwnd);
@@ -880,15 +1014,32 @@ pub(super) fn measure_small_in_icons(ctx: &ApiContext, hwnd: u32) {
     });
 }
 
-/// LVM_GETITEMSPACING(TRUE)'s answer of a version 6 list in large icons
-/// (`measure_small_in_icons`); None in the other views and in version
-/// 5, which answer the small icons' cell.
-pub(super) fn small_spacing_in_icons(ctx: &ApiContext, hwnd: u32) -> Option<(i32, i32)> {
-    if !ctx.shared.borrow().uxtheme.themed || view_of(ctx, hwnd) != LVS_ICON {
-        return None;
+/// LVM_GETITEMSPACING(TRUE)'s answer of a list in `view`. Version 5
+/// answers the small icons' cell in every view. Version 6 answers it in
+/// small icons; in large icons a spacing of its own
+/// (`measure_small_in_icons`); in list view that view's column and row
+/// (#1205: "Vsmall Vlist" 51 x 16, "Vlist S16" 112 x 17, "Vlist X32" 96
+/// x 33, and LVM_GETCOLUMNWIDTH the same there); in report view a row
+/// of the text and 4 or the images and 1, with no pixel more for the
+/// Explorer theme ("Vsmall E T" 96 x 20 and then "Mreport" 96 x 19,
+/// "Vreport E S32" 128 x 33), and the width the list answered before it
+/// came there (`note_view`). Windows Server 2025 and 2022, lv1066.c
+/// rounds lv1124, lv1125b and lv1205.
+pub(super) fn small_answer(ctx: &ApiContext, hwnd: u32, view: u32) -> (i32, i32) {
+    let font = ListFont::of(ctx, hwnd);
+    let small = |font: &ListFont| IconLayout::of(ctx, hwnd, LVS_SMALLICON, font, &[icon_widest(ctx, hwnd, LVS_SMALLICON, font)]).cell;
+    if !ctx.shared.borrow().uxtheme.themed {
+        return small(&font);
     }
-    let kept = with_list(ctx, hwnd, |list| list.small_in_icons);
-    Some(kept.unwrap_or_else(|| (LIST_COLUMN, ListFont::of(ctx, hwnd).text_height() + 1)))
+    match view {
+        LVS_ICON => with_list(ctx, hwnd, |list| list.small_in_icons).unwrap_or_else(|| (LIST_COLUMN, font.text_height() + 1)),
+        LVS_LIST => IconLayout::of(ctx, hwnd, LVS_LIST, &font, &[icon_widest(ctx, hwnd, LVS_LIST, &font)]).cell,
+        LVS_REPORT => {
+            let width = with_list(ctx, hwnd, |list| list.report_width).unwrap_or_else(|| small(&font).0);
+            (width, small_icon_rows_v6(font.text_height(), row_images(ctx, hwnd).map_or(0, |i| i.1), false).1)
+        }
+        _ => small(&font),
+    }
 }
 
 /// Make the list's own font, the icon title font (Segoe UI 9), and set
@@ -954,19 +1105,26 @@ impl IconLayout {
         // (The small images' room stays when their list is taken away,
         // #1124.)
         let image = if view == LVS_ICON { list_image(ctx, list, -1).0 } else { small_room(ctx, hwnd) };
+        // (The rows are as high as the state images too, #1205.)
+        let tall = if view == LVS_ICON { None } else { row_images(ctx, hwnd) };
         let v6 = (view == LVS_SMALLICON && ctx.shared.borrow().uxtheme.themed).then(|| {
             let explorer = explorer_themed(ctx, hwnd);
             let measured = with_list(ctx, hwnd, |list| list.small_rows);
-            (explorer, small_icon_rows_now(font.text_height(), image.map_or(0, |i| i.1), measured, explorer))
+            (explorer, small_icon_rows_now(font.text_height(), tall.map_or(0, |i| i.1), measured, explorer))
         });
         let row = match v6 {
             Some((_, (_, pitch))) => pitch,
-            None => font.row_height(if view == LVS_ICON { None } else { image }),
+            None => font.row_height(tall),
         };
         let v6 = v6.map(|(explorer, (bounds, _))| (explorer, bounds));
         // (Large icons are as far apart as the images their spacing was
         // last taken from say, #1084.)
-        let cell = icon_cell_size(view, if view == LVS_ICON { spaced_by } else { image }, widths.iter().copied().max().unwrap_or(0), row, spacing, column);
+        let widest = widths.iter().copied().max().unwrap_or(0);
+        let mut cell = icon_cell_size(view, if view == LVS_ICON { spaced_by } else { image }, widest, row, spacing, column);
+        if view != LVS_ICON && column.is_none() {
+            let (base, state) = with_list(ctx, hwnd, |list| (list.column_base, list.state_counted));
+            cell.0 += counted_room(view, widest, base, state);
+        }
         let top = header_height(ctx, hwnd);
         let (width, height) = client_size(ctx, hwnd);
         let style = list_style(ctx, hwnd);
@@ -1213,31 +1371,82 @@ fn slots_per_line(room: (i32, i32), cell: (i32, i32), down: bool) -> i32 {
 /// measures a list view's column again (#976: Windows' is then the small
 /// images, the widest label and 12: 51 for a label of 39, 67 with
 /// images of 16, where it was 96).
+///
+/// When the column is measured (#1205; Windows Server 2025 and 2022,
+/// lv1066.c rounds lv1124, lv1125b and lv1205, run 50827234073): the
+/// state images, the small images' room, the widest label and 12.
+/// Version 5 measures it where the list leaves large icons, and where
+/// it comes to small icons or large icons and the icon view it was last
+/// in was the other of the two (`small_placed`, small icons for a list
+/// made in them and large icons for any other): "Vlist Vsmall" and
+/// "Vreport Vsmall" 51 x 16, "Vlist S16 S0 Vsmall" 67 x 17, "Vsmall
+/// Vicon" 51 x 16, "Vsmall S16 Vlist Vicon" 67 x 17, "Vicon X32 Vsmall"
+/// 83 x 33; not "Vsmall Vlist Vsmall" (96 x 16), "Vlist Vicon" (96 x
+/// 16) or "Vlist Vsmall S16 Vlist Vsmall" (112 x 17). Version 6
+/// measures it for its list view alone, at each change into it ("Vsmall
+/// Vlist" 51 x 16, "Vsmall X16 Vlist" 70 x 17 with the state images and
+/// 3, "Vsmall S16 X32 Vlist" 102 x 33); its small icons are counted
+/// again instead (`count_column`). Its report view goes on answering
+/// the width of the view it came from ("Vsmall Vlist Vreport" 51 x 19,
+/// "Vsmall X16 Vreport" 96 x 19), but from large icons the large
+/// images, the state images, the widest label and 12 ("Vicon L32
+/// Vreport" 83 x 19, "Vicon L32 S16 Vreport" 83 too, "Vicon X16
+/// Vreport" 70, "Vicon S16 Vreport" 51), and its large icons the width
+/// of the view before ("Vsmall S16 Vlist Vicon" 67 x 16, "Vicon L32
+/// Vreport Vicon" 83 x 33).
 pub(super) fn note_view(ctx: &ApiContext, hwnd: u32) {
     let view = view_of(ctx, hwnd);
-    let Some(was) = with_list(ctx, hwnd, |list| list.shown_view.replace(view)) else { return };
+    let Some(was) = with_list(ctx, hwnd, |list| list.shown_view.replace(view)) else {
+        with_list(ctx, hwnd, |list| list.small_placed = view == LVS_SMALLICON);
+        return;
+    };
     if was == view {
         return;
     }
+    let v6 = ctx.shared.borrow().uxtheme.themed;
+    let widest = |ctx: &ApiContext| icon_widths(ctx, hwnd, &ListFont::of(ctx, hwnd)).into_iter().max().unwrap_or(0) + LIST_LABEL_PADDING;
     // (Version 6's large icons' spacing is taken again, #1084, from
     // the lists as they are, #1125, which also forgets the room of small
     // images taken away, #1124; then its small icons' rows are measured
     // again, #1087. A list coming to large icons goes on answering the
     // small spacing's width it answered before, #1187.)
-    if ctx.shared.borrow().uxtheme.themed {
-        if view == LVS_ICON {
-            let font = ListFont::of(ctx, hwnd);
-            let width = IconLayout::of(ctx, hwnd, LVS_SMALLICON, &font, &[]).cell.0;
-            with_list(ctx, hwnd, |list| list.small_in_icons = Some((width, 0)));
-        }
+    if v6 {
+        let before = small_answer(ctx, hwnd, was).0;
         measure_icon_spacing(ctx, hwnd, true, true);
+        let state = |list: &super::listview::ListView| {
+            let live = list.images[2] != 0 || list.ex_style & LVS_EX_CHECKBOXES != 0;
+            if live && list.image_rooms[2].0 > 0 { list.image_rooms[2].0 + 3 } else { 0 }
+        };
+        match view {
+            LVS_ICON => with_list(ctx, hwnd, |list| list.small_in_icons = Some((before, 0))),
+            LVS_REPORT if was == LVS_ICON => {
+                let labels = widest(ctx);
+                with_list(ctx, hwnd, |list| list.report_width = Some(list.image_rooms[0].0 + state(list) + labels));
+            }
+            LVS_REPORT => with_list(ctx, hwnd, |list| list.report_width = Some(before)),
+            LVS_LIST => {
+                count_column(ctx, hwnd);
+                let labels = widest(ctx);
+                with_list(ctx, hwnd, |list| list.measured_column = Some(list.state_counted + list.image_rooms[1].0 + labels));
+            }
+            _ => count_column(ctx, hwnd),
+        }
     }
     measure_small_rows(ctx, hwnd);
-    if was == LVS_ICON {
-        let font = ListFont::of(ctx, hwnd);
-        let widest = icon_widths(ctx, hwnd, &font).into_iter().max().unwrap_or(0);
-        let image = small_room(ctx, hwnd).map_or(0, |i| i.0);
-        with_list(ctx, hwnd, |list| list.measured_column = Some(image + widest + LIST_LABEL_PADDING));
+    if !v6 {
+        let placed = with_list(ctx, hwnd, |list| {
+            let placed = list.small_placed;
+            list.small_placed = match view {
+                LVS_ICON => false,
+                LVS_SMALLICON => true,
+                _ => placed,
+            };
+            placed
+        });
+        if was == LVS_ICON || (view == LVS_ICON && placed) || (view == LVS_SMALLICON && !placed) {
+            let labels = widest(ctx);
+            with_list(ctx, hwnd, |list| list.measured_column = Some(list.image_rooms[2].0 + list.image_rooms[1].0 + labels));
+        }
     }
     if matches!((was, view), (LVS_ICON, LVS_SMALLICON) | (LVS_SMALLICON, LVS_ICON)) {
         with_list(ctx, hwnd, |list| {

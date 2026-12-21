@@ -420,11 +420,15 @@ fn a_drag_on_no_item_selects_with_a_marquee() {
             // The small icons: the cells the frame overlaps.
             listview_proc(&ctx, &mut program, list, 0x108E, LVS_SMALLICON, 0);
             let (c1, c2) = (rect(&mut program, 1), rect(&mut program, 2));
-            // (Cells of 96, three to a row of 300, #976: from past the
-            // row's last cell back along the row.)
-            assert_eq!((c1.top, c2.top, c1.left, c2.left), (0, 0, 96, 192));
+            // (A list made in report view measures its column as it
+            // comes to small icons, #1205: the widest label and 12,
+            // all five in a row of 300. From past the row's last cell
+            // back along the row.)
+            let cell = listview_proc(&ctx, &mut program, list, 0x1033, 1, 0) as i32 & 0xFFFF;
+            assert!(cell < 60, "{cell}");
+            assert_eq!((c1.top, c2.top, c1.left, c2.left), (0, 0, cell, 2 * cell));
             drag(&ctx, &mut program, (290, 8), &[(289, 8), (c1.left + 2, c1.top + 2)], 0);
-            assert_eq!(selection(&ctx, &mut program, list).0, vec![1, 2], "{ptr_size}: small icons");
+            assert_eq!(selection(&ctx, &mut program, list).0, vec![1, 2, 3, 4], "{ptr_size}: small icons");
         }
     }
 }

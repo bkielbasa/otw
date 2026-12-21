@@ -498,15 +498,15 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
         // MAKELONG(cx, cy).
         0x1033 => {
             note_view(ctx, hwnd);
+            // (A version 6 list answers a small spacing of its own in
+            // large icons, #1187, and in list and report views, #1205.)
+            if wparam != 0 {
+                let cell = small_answer(ctx, hwnd, view_of(ctx, hwnd));
+                return icon_spacing_answer(ctx, hwnd, LVS_SMALLICON, cell);
+            }
             let font = ListFont::of(ctx, hwnd);
-            let view = if wparam != 0 { LVS_SMALLICON } else { LVS_ICON };
-            // (A version 6 list in large icons answers a small spacing
-            // of its own, #1187.)
-            let cell = match small_spacing_in_icons(ctx, hwnd).filter(|_| wparam != 0) {
-                Some(cell) => cell,
-                None => IconLayout::of(ctx, hwnd, view, &font, &[icon_widest(ctx, hwnd, view, &font)]).cell,
-            };
-            icon_spacing_answer(ctx, hwnd, view, cell)
+            let cell = IconLayout::of(ctx, hwnd, LVS_ICON, &font, &[]).cell;
+            icon_spacing_answer(ctx, hwnd, LVS_ICON, cell)
         }
         // LVM_SETICONSPACING(0, MAKELONG(cx, cy)): the large icons'
         // spacing, -1 for the image list's again; answers the spacing
@@ -701,9 +701,12 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
             // again (#1087), as their state list does.
             // (And their state images' size is kept for the large icons'
             // spacing, #1125.)
-            if old & LVS_EX_CHECKBOXES == 0 && with_list(ctx, hwnd, |list| list.ex_style & LVS_EX_CHECKBOXES != 0) {
+            let boxes = with_list(ctx, hwnd, |list| list.ex_style & LVS_EX_CHECKBOXES != 0);
+            if old & LVS_EX_CHECKBOXES == 0 && boxes {
                 note_check_boxes(ctx, hwnd);
                 measure_small_rows(ctx, hwnd);
+            } else if old & LVS_EX_CHECKBOXES != 0 && !boxes {
+                note_no_check_boxes(ctx, hwnd);
             }
             // LVS_EX_HEADERDRAGDROP is the header's HDS_DRAGDROP (#605).
             let header = header_of(ctx, hwnd);
@@ -763,15 +766,32 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
             // #1124; version 6 takes the large spacing from the three
             // later, #1125, large images given set it without the state
             // images.)
+            // (The rows are as high as the state images, which version
+            // 5 looks at as they are; small images given count what the
+            // small icons and a list view are wide by again and take the
+            // place of a measured column, and small images taken away
+            // undo version 5's, #1205.)
+            let v6 = ctx.shared.borrow().uxtheme.themed;
             let was = with_list(ctx, hwnd, |list| list.image_rooms[1].1);
             if wparam < 3 {
-                note_images(ctx, hwnd, wparam as usize, false);
+                note_images(ctx, hwnd, wparam as usize, wparam == 2 && !v6);
             }
             let measure = match wparam {
                 1 => with_list(ctx, hwnd, |list| list.image_rooms[1].1) != was,
                 2 => old.is_some_and(|old| old != lparam),
                 _ => false,
             };
+            if wparam == 1 {
+                if measure {
+                    state_as_it_is(ctx, hwnd);
+                }
+                if lparam != 0 {
+                    count_column(ctx, hwnd);
+                }
+                if lparam != 0 || !v6 {
+                    with_list(ctx, hwnd, |list| (list.measured_column, list.report_width) = (None, None));
+                }
+            }
             match (measure, wparam) {
                 (true, 1) => measure_small_rows_alone(ctx, hwnd),
                 (true, _) => measure_small_rows(ctx, hwnd),
@@ -1281,8 +1301,9 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
         // WM_THEMECHANGED (SetWindowTheme sends it) measures version 6's
         // small icons' rows again while the list has check boxes, whose
         // state list follows the theme; WM_SETTINGCHANGE of the icon
-        // title font, or of nothing named, while the list has its own
-        // font (none set; #1087, lv1087b and lv1087c). WM_SETTINGCHANGE
+        // title font, the non-client or icon metrics, or of nothing
+        // named, while the list has its own font (none set; #1087,
+        // lv1087b and lv1087c; #1205). WM_SETTINGCHANGE
         // of the fonts and metrics takes version 6's large icons'
         // spacing again, with the state images (#1125: 43 x 56 in a list
         // with check boxes and no images).
@@ -1291,17 +1312,16 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                 measure_icon_spacing(ctx, hwnd, false, true);
                 invalidate_control(ctx, hwnd);
             }
+            // (The non-client and icon metrics measure the rows too,
+            // #1205: "Vsmall E Tn" and "Vsmall E Tx" 96 x 20 as "Vsmall
+            // E Ti"; "Vsmall E Tw", "Vsmall E Th" and, with a font set,
+            // "Vsmall F E Tn" stay 96 x 19. lv1066.c round lv1205.)
             let measure = match msg {
                 0x031A => with_list(ctx, hwnd, |list| list.ex_style & LVS_EX_CHECKBOXES != 0),
-                _ => (wparam == SPI_SETICONTITLELOGFONT || (wparam == 0 && lparam == 0)) && with_list(ctx, hwnd, |list| list.own_font != 0),
+                _ => settings_measure_spacing(wparam, lparam) && with_list(ctx, hwnd, |list| list.own_font != 0),
             };
             if measure {
                 measure_small_rows(ctx, hwnd);
-            } else if msg == 0x001A && settings_measure_spacing(wparam, lparam) && with_list(ctx, hwnd, |list| list.own_font != 0) {
-                // (The non-client and icon metrics too measure what a
-                // version 6 list in large icons answers for the small
-                // spacing, #1187.)
-                measure_small_in_icons(ctx, hwnd);
             }
             user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam)
         }

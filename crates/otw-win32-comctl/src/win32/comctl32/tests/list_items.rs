@@ -556,24 +556,26 @@ fn list_texts_in_a_truetype_font_are_drawn_with_it_and_clipped() {
 /// #525: an icon view in a TrueType font makes its labels
 /// (LVM_GETITEMRECT) as wide as their text and 4, and its rows as
 /// high as the font's; a hit test finds the image and the label.
-/// (#976: small icons' cells are 96 and the image wide, the image at
-/// the cell's left, the label right of it; two to a row of 300.)
+/// (#976: the image is at the cell's left, the label right of it.
+/// #1205: a list made in report view measures its column as it comes
+/// to small icons, the images, the widest label and 12.)
 #[test]
 fn an_icon_view_in_a_truetype_font_measures_its_labels() {
     let ctx = ApiContext::default();
     let mut memory = Sparse::default();
     let Some((handle, font)) = dejavu(&ctx) else { return };
     let hwnd = report(&ctx, &mut memory, handle, &[], &[&[b"One"], &[b"Mmm"], &[b"il"]]);
-    listview_proc(&ctx, &mut memory, hwnd, 0x108E, LVS_SMALLICON, 0);
     let images = 0x00A1_0002;
     ctx.shared.borrow_mut().ext.get_mut::<crate::win32::commctrl::ImageLists>().insert(images, crate::win32::commctrl::ImageList { width: 16, height: 16, ..Default::default() });
     listview_proc(&ctx, &mut memory, hwnd, 0x1003, 1, images);
-    let cell = 96 + 16;
+    listview_proc(&ctx, &mut memory, hwnd, 0x108E, LVS_SMALLICON, 0);
+    let cell = 16 + font.ansi_width(b"Mmm") + 12;
+    assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x1033, 1, 0) as i32 & 0xFFFF, cell);
     let row = font.text_metrics().height.max(16) + 1;
     use crate::win32::gfx::Rect;
     let second = item_rect(&ctx, &mut memory, hwnd, 1, None, LVIR_LABEL).unwrap();
     assert_eq!(second, Rect::new(cell + 16, 0, cell + 16 + font.ansi_width(b"Mmm") + 4, row));
-    assert_eq!(item_rect(&ctx, &mut memory, hwnd, 2, None, LVIR_ICON), Some(Rect::new(0, row, 16, 2 * row)));
+    assert_eq!(item_rect(&ctx, &mut memory, hwnd, 2, None, LVIR_ICON), Some(Rect::new(2 * cell, 0, 2 * cell + 16, row)));
     assert_eq!(hit(&ctx, &mut memory, hwnd, second.left + 3, 5, false).0, 1);
     assert_eq!(hit(&ctx, &mut memory, hwnd, cell + 4, 5, false), (1, 0x55, LVHT_ONITEMICON));
     assert_eq!(hit(&ctx, &mut memory, hwnd, second.right + 1, 5, false).2, LVHT_NOWHERE, "past the label, in the cell");

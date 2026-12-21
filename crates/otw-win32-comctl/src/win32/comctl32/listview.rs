@@ -461,6 +461,24 @@ pub struct ListView {
     /// the view it came from and the height as last measured there.
     /// None: as made, `LIST_COLUMN` and the font's cell and 1.
     pub(super) small_in_icons: Option<(i32, i32)>,
+    /// The state images' room in the width of version 6's small icons
+    /// and list view (#1205; `count_state`): their width and 3 as they
+    /// were at the last change of view or small images given, 0 with
+    /// none then.
+    pub(super) state_counted: i32,
+    /// Sixteen of the font's characters as the list last counted them
+    /// for the small icons' and a list view's width (#1205;
+    /// `count_column`); None: `LIST_COLUMN`, the icon title font's.
+    pub(super) column_base: Option<i32>,
+    /// Version 5: whether the icon view the list was last in is small
+    /// icons (#1205; `note_view`): it measures its column where that
+    /// changes.
+    pub(super) small_placed: bool,
+    /// What LVM_GETITEMSPACING(TRUE) answers across while a version 6
+    /// list is in report view (#1205; `note_view`): the width it
+    /// answered in the view it came from, or the one it measures coming
+    /// from large icons. None: the small icons'.
+    pub(super) report_width: Option<i32>,
     /// The font the list made for itself, the icon title font, while no
     /// other is set (#1123; `own_font`); 0 once a program's font is.
     pub(super) own_font: u32,
