@@ -173,6 +173,18 @@ pub struct Font {
     /// record for (`cell_em`): TEXTMETRIC's internal leading is what the
     /// cell has over it, not over the scale's em.
     pub fitted_em: Option<i32>,
+    /// Device pixels a logical unit is along the page and up it, where
+    /// the DC scales without turning (`on_dc`): the font is then made on
+    /// the device at the LOGFONT's size there (`ppem`, `metric`, the
+    /// widths and outlines are the device's) and what it answers in
+    /// logical units is scaled back. 1.0 both in MM_TEXT.
+    pub across: f32,
+    pub up: f32,
+    /// The em asked for, in device pixels, before it is rounded to a
+    /// whole one (a scaled DC's: lfHeight -16 where a logical unit is two
+    /// thirds of a pixel is 10.67, made at 11): TEXTMETRIC's internal
+    /// leading is the cell's height over it, scaled back.
+    pub asked_em: f32,
 }
 
 /// Fonts that are TrueType on Windows but that OTW keeps on its bitmap
@@ -335,6 +347,25 @@ impl Font {
 
     /// The font a LOGFONT selects among `db`'s.
     pub fn realize_in(db: &fonts::FontDb, state: &State, lf: &LogFont) -> Option<Font> {
+        Self::realize_scaled_in(db, state, lf, (1.0, 1.0))
+    }
+
+    /// The font a LOGFONT (as a DC has it, `gdi::LogFont::on_dc`) selects
+    /// on a DC where a logical unit is `scale` device pixels along the
+    /// page and up it, without turning. Windows makes it on the device
+    /// (measured: scripts/windows-oracle/hfont1228.c and hfont1254.c,
+    /// #1254): an em height is the em times the length up the page,
+    /// rounded to a whole pixel; a cell height is that cell, unrounded,
+    /// as the 16.16 scale it makes (lfHeight 16 where a logical unit is
+    /// two thirds of a pixel is DejaVu Sans' cell of 10.67, 10 pixels
+    /// high); a width is the width along the page, rounded. The font is
+    /// square on the device, so where x and y scale apart its logical
+    /// widths are not its heights' shape (DejaVu Sans of 16 where a
+    /// logical unit is 2 by 3 pixels: the 48 pixel em, its average width
+    /// 12 logical units).
+    pub fn realize_scaled_in(db: &fonts::FontDb, state: &State, lf: &LogFont, scale: (f64, f64)) -> Option<Font> {
+        let (across, up) = scale;
+        let scaled = across != 1.0 || up != 1.0;
         let name = unicode::ansi_to_string(&lf.face);
         let weight = if lf.weight <= 0 { 400 } else { lf.weight };
         let looked_up = vector_font(lf).map_or(name.trim(), |(_, family)| family);
@@ -355,6 +386,9 @@ impl Font {
             bold: false,
             vdmx: None,
             fitted_em: None,
+            across: across as f32,
+            up: up as f32,
+            asked_em: 0.0,
         };
         font.oblique = lf.italic && font.face.style == 0;
         font.bold = weight > 550 && font.face.weight <= 550;
@@ -372,14 +406,36 @@ impl Font {
         // scale, so its height is the cell asked for even where the
         // whole em is a little larger or smaller.
         let fixed = |numerator: f32, denominator: f32| (numerator as f64 * 65536.0 / (denominator as f64).max(1.0) + 0.5) as i32;
+        // On a scaled DC: the height in device pixels, whole (what the
+        // VDMX table is looked up with), and the cell asked for there.
+        let pixels = |v: i32, by: f64| if by == 1.0 || v == 0 { v } else { crate::win32::gdi::half_up(f64::from(v.unsigned_abs()) * by).clamp(1, i32::MAX / 2) * v.signum() };
+        let cell = f64::from(height) * up;
+        let height = pixels(height, up);
         if height > 0 {
-            font.metric = fixed(height as f32, ascent + descent);
+            font.metric = if scaled { (cell * 65536.0 / f64::from(ascent + descent).max(1.0) + 0.5) as i32 } else { fixed(height as f32, ascent + descent) };
             let em = upem * font.metric as f32 / 65536.0;
             let whole = font.table_u16(b"head", 16) & 8 != 0 || font.data.table(b"fpgm").is_some();
             font.ppem = if whole { em.round() } else { em }.clamp(1.0, 16384.0);
         } else {
             font.ppem = (-(height as f32)).clamp(1.0, 16384.0);
             font.metric = fixed(font.ppem, upem);
+            font.asked_em = -cell as f32;
+            if scaled {
+                // The em on the device unrounded, as the 16.16 scale the
+                // cell is measured at (lfHeight -7 where a logical unit is
+                // half a pixel: DejaVu Sans' em of 3.5, its cell 3 and 1,
+                // 8 logical units high; rounded to 4 it would be 10), its
+                // glyphs at the whole em nearest it, halves up.
+                font.metric = (-cell * 65536.0 / f64::from(upem).max(1.0) + 0.5) as i32;
+                // (A font that allows fractions of a pixel per em keeps
+                // it: Selawik's "Hello, World" at -7 where a logical
+                // unit is half a pixel is 38 units long, at the em of
+                // 3.5, not 42 at 4.)
+                let whole = font.table_u16(b"head", 16) & 8 != 0 || font.data.table(b"fpgm").is_some();
+                if !whole {
+                    font.ppem = (-cell as f32).clamp(1.0, 16384.0);
+                }
+            }
         }
         // Where the font has a VDMX record for the size, Windows takes its
         // em and cell from there.
@@ -397,10 +453,14 @@ impl Font {
             font.ppem = em as f32;
             font.fitted_em = Some(em);
         }
-        if lf.width != 0 {
+        // (On a scaled DC the width along the page in device pixels,
+        // unrounded: lfWidth 10 where a logical unit is two thirds of a
+        // pixel is 6.67, an average width of 10 logical units.)
+        let width = (f64::from(lf.width.unsigned_abs()) * across) as f32;
+        if width != 0.0 {
             let average = font.os2(2) as i16 as f32 * font.ppem / upem;
             if average > 0.0 {
-                font.x_scale = lf.width.unsigned_abs() as f32 / average;
+                font.x_scale = width / average;
             }
         }
         Some(font)
@@ -416,11 +476,46 @@ impl Font {
 
     /// A vertical measure in font units, in logical units.
     fn sy(&self, value: f32) -> i32 {
-        (value * self.scale()).round() as i32
+        (value * self.logical_scale() / self.up).round() as i32
     }
 
     fn sx(&self, value: f32) -> i32 {
-        (value * self.scale() * self.x_scale).round() as i32
+        (value * self.logical_scale() * self.x_scale / self.across).round() as i32
+    }
+
+    /// Device pixels per font unit that the logical measures (`sx`, `sy`:
+    /// OUTLINETEXTMETRIC's) are scaled by: on a scaled DC the 16.16 scale
+    /// of the em asked for there, unrounded, as TEXTMETRIC's
+    /// (`realize_scaled_in`); else the em's.
+    fn logical_scale(&self) -> f32 {
+        if self.scaled() {
+            (f64::from(self.metric) / 65536.0) as f32
+        } else {
+            self.scale()
+        }
+    }
+
+    /// Whether the font is made on the device of a scaled DC
+    /// (`realize_scaled_in`): its sizes are the device's.
+    pub fn scaled(&self) -> bool {
+        self.across != 1.0 || self.up != 1.0
+    }
+
+    /// Device pixels along the page in logical units, halves up, as
+    /// Windows scales a font's widths back (`gdi::half_up`).
+    pub fn logical_x(&self, pixels: f32) -> i32 {
+        if self.across == 1.0 {
+            return pixels.round() as i32;
+        }
+        crate::win32::gdi::half_up(f64::from(pixels) / f64::from(self.across))
+    }
+
+    /// Device pixels up the page in logical units, halves up.
+    pub fn logical_y(&self, pixels: f32) -> i32 {
+        if self.up == 1.0 {
+            return pixels.round() as i32;
+        }
+        crate::win32::gdi::half_up(f64::from(pixels) / f64::from(self.up))
     }
 
     /// A measure in font units at the size TEXTMETRIC is scaled by
@@ -462,10 +557,19 @@ impl Font {
 
     /// Font units (x right, y up) to logical units (y up): the size, the
     /// stretch, the slant and (`rotate`) the escapement, as (xx, yx, xy,
-    /// yy).
+    /// yy). On a scaled DC the device font's size in logical units.
     pub fn matrix(&self, rotate: bool) -> [f32; 4] {
+        self.matrix_by(rotate, self.across, self.up)
+    }
+
+    /// `matrix` to device pixels: the font at its size on the device.
+    pub fn device_matrix(&self, rotate: bool) -> [f32; 4] {
+        self.matrix_by(rotate, 1.0, 1.0)
+    }
+
+    fn matrix_by(&self, rotate: bool, across: f32, up: f32) -> [f32; 4] {
         let s = self.scale();
-        let m = [s * self.x_scale, 0.0, if self.oblique { OBLIQUE * s } else { 0.0 }, s];
+        let m = [s * self.x_scale / across, 0.0, if self.oblique { OBLIQUE * s / across } else { 0.0 }, s / up];
         if rotate && self.angle != 0.0 {
             let (sin, cos) = self.angle.sin_cos();
             mul([cos, sin, -sin, cos], m)
@@ -481,8 +585,47 @@ impl Font {
     /// 9.77), else the design width scaled and rounded — as for a font
     /// without instructions and a stretched one (#888).
     /// CLEARTYPE_NATURAL_QUALITY has widths of its own
-    /// (`FaceData::natural_advance`, #903).
+    /// (`FaceData::natural_advance`, #903). On a scaled DC the device
+    /// font's advance scaled back, halves up (GetCharWidth32, #1254).
     pub fn advance(&self, glyph: u16) -> i32 {
+        let pixels = self.device_advance(glyph);
+        if self.across == 1.0 {
+            return pixels;
+        }
+        self.logical_x(pixels as f32)
+    }
+
+    /// The glyph's advance in logical units, unrounded: where the device
+    /// font places the next glyph (on a scaled DC its whole pixels
+    /// there).
+    pub fn advance_exact(&self, glyph: u16) -> f32 {
+        self.device_advance(glyph) as f32 / self.across
+    }
+
+    /// Advances in device pixels as logical ones whose sums are the
+    /// device sums scaled back, halves up: GetTextExtentPoint32 scales a
+    /// line's width back as a whole (DejaVu Sans of 16 where two device
+    /// pixels are a logical unit: "Hello, World" 98, the 32 pixel em's
+    /// 196 halved; hfont1228.c, #1254).
+    pub fn logical_advances(&self, pixels: &[i32]) -> Vec<i32> {
+        if self.across == 1.0 {
+            return pixels.to_vec();
+        }
+        let (mut sum, mut before) = (0i64, 0);
+        pixels
+            .iter()
+            .map(|&p| {
+                sum += i64::from(p);
+                let at = self.logical_x(sum as f32);
+                let step = at - before;
+                before = at;
+                step
+            })
+            .collect()
+    }
+
+    /// The glyph's advance on the device, in whole pixels.
+    pub fn device_advance(&self, glyph: u16) -> i32 {
         let bold = i32::from(self.bold);
         if self.x_scale == 1.0 {
             if self.natural {
@@ -502,7 +645,7 @@ impl Font {
                 }
             }
         }
-        self.sx(self.data.horizontal(glyph).0 as f32) + bold
+        (self.data.horizontal(glyph).0 as f32 * self.scale() * self.x_scale).round() as i32 + bold
     }
 
     /// The glyph as the font's instructions fit it to the pixel grid at
@@ -592,7 +735,7 @@ impl Font {
                     let levels = if self.bold { levels.bolder() } else { levels };
                     return Some(levels.clipped(-cell.1, cell.0));
                 }
-                let m = self.matrix(false);
+                let m = self.device_matrix(false);
                 let unit = |v: f32| (v * 64.0).round() as i32;
                 let contours = outline_or_box(self, glyph)
                     .into_iter()
@@ -666,8 +809,69 @@ impl Font {
         (self.sx(hhea(12)), self.sx(hhea(14)))
     }
 
-    /// TEXTMETRIC's values.
+    /// TEXTMETRIC's values, in logical units. On a scaled DC
+    /// (`realize_scaled_in`) the device font's scaled back as Windows
+    /// does it (measured: scripts/windows-oracle/hfont1228.c and
+    /// hfont1254.c, #1254): the height and the ascent each halves up
+    /// (`gdi::half_up`, as a raster font's, #1255), the descent the
+    /// height less the ascent; the internal leading that height over the
+    /// em asked for (`asked_em`) in logical units, rounded (lfHeight -16
+    /// where a logical unit is two thirds of a pixel: 20 high, 4 over the
+    /// 16 asked for, where the 11 pixel em is 16.5 units); the
+    /// external leading and the average width the design's at the 16.16
+    /// scale scaled back (DejaVu Sans' average in MM_HIMETRIC is 215,
+    /// where the 16 pixel em's 8 scaled back would be 212), and so is the
+    /// greatest width (DejaVu Sans' 56 at -20 doubled, not 57). (DejaVu Sans with no height
+    /// where two device pixels are a logical unit: 10 8 2 2, its 16
+    /// pixel em's 19 15 4 halved, not the 8 pixel em's 9 7 2 1.)
     pub fn text_metrics(&self) -> TextMetrics {
+        let device = self.device_metrics();
+        if !self.scaled() {
+            return device;
+        }
+        let (across, up) = (f64::from(self.across), f64::from(self.up));
+        let back = |v: f64, by: f64| crate::win32::gdi::half_up(v / by);
+        let height = back(f64::from(device.height), up);
+        let ascent = back(f64::from(device.ascent), up);
+        let em = match self.fitted_em {
+            Some(em) => f64::from(em),
+            None if self.asked_em > 0.0 => f64::from(self.asked_em),
+            None => f64::from(self.upem()) * f64::from(self.metric) / 65536.0,
+        };
+        let design = |units: f32, by: f64| back(f64::from(units) * f64::from(self.metric) / 65536.0, by);
+        let (ascent_units, descent_units) = self.win_metrics();
+        let hhea = |at| self.table_u16(b"hhea", at) as i16 as f32;
+        let gap = hhea(8) - ((ascent_units + descent_units) - (hhea(4) - hhea(6)));
+        let bold = f64::from(i32::from(self.bold));
+        let average = if self.has_os2() && (self.os2(2) as i16) > 0 {
+            back(f64::from(self.os2(2) as i16) * f64::from(self.metric) / 65536.0 * f64::from(self.x_scale) + bold, across)
+        } else {
+            back(f64::from(device.average_width), across)
+        };
+        TextMetrics {
+            height,
+            ascent,
+            descent: height - ascent,
+            internal_leading: height - back(em, up),
+            external_leading: design(gap, up).max(0),
+            average_width: average,
+            max_width: {
+                let head = |at| f64::from(self.table_u16(b"head", at) as i16);
+                back((head(40) - head(36)) * f64::from(self.metric) / 65536.0 * f64::from(self.x_scale) + bold, across)
+            },
+            ..device
+        }
+    }
+
+    /// The ascent and descent of the font's cell on the device, in
+    /// pixels: where its glyphs' pixels are cut off.
+    pub fn device_cell(&self) -> (i32, i32) {
+        let tm = self.device_metrics();
+        (tm.ascent, tm.descent)
+    }
+
+    /// TEXTMETRIC's values at the font's size on the device.
+    fn device_metrics(&self) -> TextMetrics {
         let (ascent_units, descent_units) = self.win_metrics();
         let upem = self.upem();
         let (ascent, descent) = self.vdmx.unwrap_or((self.metric_units(ascent_units), self.metric_units(descent_units)));
@@ -726,7 +930,11 @@ impl Font {
 
     /// A glyph's metrics through `extra` (a matrix applied after the
     /// font's own, y up), with its outline in logical units (y up, from
-    /// the glyph's origin): as the font draws it, smoothed or not.
+    /// the glyph's origin): as the font draws it, smoothed or not. On a
+    /// scaled DC in device pixels, the device font's: GetGlyphOutline
+    /// answers so there (DejaVu Sans with no height where two device
+    /// pixels are a logical unit: 'W' 16 by 12, advancing 17, as MM_TEXT's
+    /// 16 pixel em; hfont1254.c, #1254).
     pub fn glyph_metrics(&self, glyph: u16, extra: Option<[f32; 4]>, rotate: bool) -> GlyphMetrics {
         self.glyph_metrics_as(glyph, extra, rotate, self.parts(), true)
     }
@@ -742,7 +950,7 @@ impl Font {
         let extra = extra.filter(|e| *e != [1.0, 0.0, 0.0, 1.0]);
         let upright = extra.is_none() && (!rotate || self.angle == 0.0);
         let fitted = if fit && upright { self.fitted_as(glyph, parts > 1) } else { None };
-        let base = self.matrix(rotate);
+        let base = self.device_matrix(rotate);
         let full = extra.map_or(base, |e| mul(e, base));
         // In 1/64 units, as rasterisers place points.
         let snap = |v: f32| (v * 64.0).round() / 64.0;
@@ -778,15 +986,14 @@ impl Font {
         let (left, right, bottom, top) = if empty { (0, 0, 0, 0) } else { (x0.floor() as i32, x1.ceil() as i32, y0.floor() as i32, y1.ceil() as i32) };
         let units = self.data.horizontal(glyph).0 as f32;
         let increment = if upright {
-            (self.advance(glyph), 0)
+            (self.device_advance(glyph), 0)
         } else {
             let (vx, vy) = apply(full, units, 0.0);
             (vx.round() as i32, -(vy.round() as i32))
         };
         // Upright: the rasteriser's own pixels.
         let levels = if fit && upright && !empty {
-            let tm = self.text_metrics();
-            self.pixels(glyph, parts, (tm.ascent, tm.descent))
+            self.pixels(glyph, parts, self.device_cell())
         } else {
             None
         };
@@ -797,11 +1004,20 @@ impl Font {
         GlyphMetrics { black, origin, increment, empty, contours, levels }
     }
 
-    /// ABC widths of a glyph.
+    /// ABC widths of a glyph. On a scaled DC the device glyph's A and B
+    /// scaled back, halves up, and C what the advance (`advance`) leaves
+    /// (DejaVu Sans of 16 where two device pixels are a logical unit: 'W'
+    /// 1 15 0, of the 32 pixel em's 1 30 1 and advance of 32;
+    /// hfont1254.c, #1254).
     pub fn abc(&self, glyph: u16) -> (i32, u32, i32) {
         let m = self.glyph_metrics(glyph, None, false);
-        let a = m.origin.0;
-        (a, m.black.0, m.increment.0 - a - m.black.0 as i32)
+        if self.across == 1.0 {
+            let a = m.origin.0;
+            return (a, m.black.0, m.increment.0 - a - m.black.0 as i32);
+        }
+        let a = self.logical_x(m.origin.0 as f32);
+        let b = self.logical_x(m.black.0 as f32).max(0);
+        (a, b as u32, self.advance(glyph) - a - b)
     }
 
     /// The name table's string with this ID.
@@ -1359,8 +1575,29 @@ pub fn dc_font(ctx: &ApiContext, hdc: u32) -> Option<(Font, DcAttrs)> {
         // (The width it is mirrored in now, #805.)
         attrs.layout_width = gdi::mirror::width(&shared, dc);
     }
-    let font = Font::realize(&shared.ttfont, &shared.gdi.dc_font(&attrs))?;
+    let font = Font::realize_scaled_in(fonts::db(), &shared.ttfont, &shared.gdi.dc_font(&attrs), device_scale(&attrs))?;
     Some((font, attrs))
+}
+
+/// How many device pixels a logical unit is along the page and up it, on
+/// a DC that scales without turning or shearing: a TrueType font is made
+/// there (`Font::realize_scaled_in`, #1254). (1, 1) in MM_TEXT, and
+/// where the DC turns or shears, whose fonts OTW still makes in logical
+/// units; so too under a world transform that scales x and y apart,
+/// which Windows does not make square on the device (DejaVu Sans of 16
+/// with x scaled by 2: its average width 8, as in MM_TEXT, where a
+/// mapping mode of 2 by 1 has 4; hfont1228.c, #1254 leaves it).
+pub fn device_scale(attrs: &DcAttrs) -> (f64, f64) {
+    let [xx, yx, xy, yy] = gdipath::linear(attrs).map(f64::from);
+    let one = |v: f64| if v.is_finite() && v > 0.0 && (v - 1.0).abs() > 1e-6 { v } else { 1.0 };
+    if yx.abs() > 1e-6 || xy.abs() > 1e-6 {
+        return (1.0, 1.0);
+    }
+    let w = &attrs.world;
+    if attrs.advanced && (w[1] != 0.0 || w[2] != 0.0 || (w[0].abs() - w[3].abs()).abs() > 1e-6) {
+        return (1.0, 1.0);
+    }
+    (one(xx.abs()), one(yy.abs()))
 }
 
 /// The world transform's linear part in glyph space (y up).
@@ -1437,6 +1674,7 @@ fn linked_font(db: &fonts::FontDb, state: &State, lf: &LogFont, base: &Font, nam
     font.ppem = base.ppem;
     font.metric = (base.ppem as f64 * 65536.0 / font.upem().max(1.0) as f64 + 0.5) as i32;
     font.x_scale = base.x_scale;
+    (font.across, font.up, font.asked_em) = (base.across, base.up, base.asked_em);
     font.vdmx = None;
     font.fitted_em = None;
     Some(font)
@@ -1607,7 +1845,6 @@ pub fn layout_linked(fonts: &[Font], dc_attrs: &DcAttrs, x: i32, y: i32, glyphs:
     let (frame, x, y) = dc_attrs.text_frame(x, y);
     let attrs = &frame;
     let font = &fonts[0];
-    let tm = font.text_metrics();
     let advances: Vec<(f32, f32)> = glyphs
         .iter()
         .enumerate()
@@ -1616,7 +1853,9 @@ pub fn layout_linked(fonts: &[Font], dc_attrs: &DcAttrs, x: i32, y: i32, glyphs:
             Some(dx) => (dx.get(i).copied().unwrap_or(0) as f32, 0.0),
             None if !g.visible => (0.0, 0.0),
             // SetTextCharacterExtra's space after each character.
-            None => ((fonts[g.font].advance(g.glyph) + attrs.char_extra) as f32, 0.0),
+            // (On a scaled DC the device font's advances, unrounded in
+            // logical units: the glyphs at their device places.)
+            None => (fonts[g.font].advance_exact(g.glyph) + attrs.char_extra as f32, 0.0),
         })
         .collect();
     let total: f32 = advances.iter().map(|a| a.0).sum();
@@ -1634,25 +1873,29 @@ pub fn layout_linked(fonts: &[Font], dc_attrs: &DcAttrs, x: i32, y: i32, glyphs:
     };
     ox += along.0 * shift;
     oy += along.1 * shift;
+    let lin = gdipath::linear(attrs);
+    // A font made on a scaled DC's device (`Font::realize_scaled_in`) is
+    // drawn there as MM_TEXT draws it, upright where y is flipped too:
+    // its device glyphs at their device places, the cell its device
+    // cell (Windows draws DejaVu Sans with no height where two device
+    // pixels are a logical unit as its 16 pixel em in MM_TEXT, to the
+    // pixel; hfont1254.c, #1254).
+    let on_device = font.scaled() && font.angle == 0.0 && lin[0] > 0.0 && lin[1] == 0.0 && lin[2] == 0.0;
+    let plain = (lin == [1.0, 0.0, 0.0, 1.0] || on_device) && font.angle == 0.0;
+    let (ascent, descent) = font.device_cell();
+    // (Device pixels down the page a logical unit down it is.)
+    let pixel = if on_device { lin[3] } else { 1.0 };
     let drop = match align & 24 {
         24 => 0.0,
-        8 => -(tm.descent as f32),
-        _ => tm.ascent as f32,
+        8 => -(descent as f32) / pixel,
+        _ => ascent as f32 / pixel,
     };
     ox += down.0 * drop;
     oy += down.1 * drop;
-    let lin = gdipath::linear(attrs);
-    let plain = lin == [1.0, 0.0, 0.0, 1.0] && font.angle == 0.0;
     let matrices: Vec<[f32; 4]> = fonts.iter().map(|f| f.matrix(true)).collect();
     let mut contours = Vec::new();
     let mut pixels = plain.then(Vec::new);
-    let cells: Vec<(i32, i32)> = fonts
-        .iter()
-        .map(|f| {
-            let tm = f.text_metrics();
-            (tm.ascent, tm.descent)
-        })
-        .collect();
+    let cells: Vec<(i32, i32)> = fonts.iter().map(Font::device_cell).collect();
     let (mut pen_x, mut pen_y) = (0.0f32, 0.0f32);
     for (g, advance) in glyphs.iter().zip(&advances) {
         if !g.visible {
@@ -1695,8 +1938,9 @@ pub fn layout_linked(fonts: &[Font], dc_attrs: &DcAttrs, x: i32, y: i32, glyphs:
             }
         }
         if fonts[g.font].bold {
-            // A logical unit along the baseline, on the device.
-            contours.extend(embolden(glyph, apply(lin, along.0, along.1)));
+            // A logical unit along the baseline, on the device (a
+            // device pixel for a font made there).
+            contours.extend(embolden(glyph, if on_device { (1.0, 0.0) } else { apply(lin, along.0, along.1) }));
         } else {
             contours.extend(glyph);
         }
@@ -1715,7 +1959,8 @@ pub fn layout_linked(fonts: &[Font], dc_attrs: &DcAttrs, x: i32, y: i32, glyphs:
     let cell = plain.then(|| {
         let (left, baseline) = gdipath::to_device(attrs, ox, oy);
         let (left, baseline) = (left.round() as i32, baseline.round() as i32);
-        (left, baseline - tm.ascent, left + total.round() as i32, baseline + tm.descent, baseline)
+        let total = if on_device { total * lin[0] } else { total };
+        (left, baseline - ascent, left + total.round() as i32, baseline + descent, baseline)
     });
     Run { contours, end, cell, font: font.clone(), pixels }
 }
@@ -1823,13 +2068,15 @@ pub fn draw_run(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, option
             let font = &run.font;
             let post = font.data.table(b"post");
             let mut lines = Vec::new();
+            // (In device pixels: the font's size there.)
+            let sy = |v: f32| (v * font.scale()).round() as i32;
             if font.underline {
                 let position = post.map_or(-(font.upem() / 10.0), |t| be16(t, 8) as i16 as f32);
                 let size = post.map_or(font.upem() / 20.0, |t| be16(t, 10) as i16 as f32);
-                lines.push((-font.sy(position), font.sy(size).max(1)));
+                lines.push((-sy(position), sy(size).max(1)));
             }
             if font.strike {
-                lines.push((-font.sy(font.os2(28) as i16 as f32), font.sy(font.os2(26) as i16 as f32).max(1)));
+                lines.push((-sy(font.os2(28) as i16 as f32), sy(font.os2(26) as i16 as f32).max(1)));
             }
             for (offset, size) in lines {
                 for y in baseline + offset..baseline + offset + size {
@@ -2149,9 +2396,11 @@ fn font_call(memory: &mut dyn GuestMemory, name: &str, args: &[u32], font: &Font
             let Some(mat) = memory.read_bytes(mat_va, 16) else { return GDI_ERROR };
             let fixed = |i: usize| i32::from_le_bytes([mat[i * 4], mat[i * 4 + 1], mat[i * 4 + 2], mat[i * 4 + 3]]) as f32 / 65536.0;
             let mat2 = [fixed(0), fixed(1), fixed(2), fixed(3)];
+            // (A font made on a scaled DC's device has the world
+            // transform's scale in its size already.)
             let extra = match world_up(attrs) {
-                Some(world) => mul(mat2, world),
-                None => mat2,
+                Some(world) if !font.scaled() => mul(mat2, world),
+                _ => mat2,
             };
             let glyph = if format & GGO_GLYPH_INDEX != 0 { code as u16 } else { font.glyph(code_point(code, wide)) };
             let kind = format & !(GGO_GLYPH_INDEX | GGO_UNHINTED);
@@ -2286,8 +2535,9 @@ fn font_call(memory: &mut dyn GuestMemory, name: &str, args: &[u32], font: &Font
             let mut extents = Vec::new();
             let (max, fit_va, dx_va, size_va) = if name == "GetTextExtentPointI" { (i32::MAX, 0, 0, args[3]) } else { (args[3] as i32, args[4], args[5], args[6]) };
             let mut fit = 0u32;
-            for &g in &glyphs {
-                width += font.advance(g);
+            let pixels: Vec<i32> = glyphs.iter().map(|&g| font.device_advance(g)).collect();
+            for advance in font.logical_advances(&pixels) {
+                width += advance;
                 extents.push(width);
                 if width <= max || fit_va == 0 {
                     fit += 1;
@@ -2378,8 +2628,12 @@ pub fn unit_advances(linked: &Linked, attrs: &DcAttrs, text: &[u16]) -> Vec<i32>
         return line.widths;
     }
     let mut advances = vec![0; units];
-    for (g, &start) in linked.glyphs.iter().zip(&linked.starts) {
-        advances[start] = if g.visible { linked.fonts[g.font].advance(g.glyph) + attrs.char_extra } else { 0 };
+    // (On a scaled DC the device font's, scaled back as the line goes:
+    // `Font::logical_advances`.)
+    let pixels: Vec<i32> = linked.glyphs.iter().map(|g| if g.visible { linked.fonts[g.font].device_advance(g.glyph) } else { 0 }).collect();
+    let logical = linked.fonts[0].logical_advances(&pixels);
+    for ((g, &start), advance) in linked.glyphs.iter().zip(&linked.starts).zip(logical) {
+        advances[start] = if g.visible { advance + attrs.char_extra } else { 0 };
     }
     advances
 }

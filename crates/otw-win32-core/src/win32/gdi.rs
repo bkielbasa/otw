@@ -40,6 +40,8 @@ mod text_tests;
 #[cfg(test)]
 mod raster_tests;
 #[cfg(test)]
+mod truetype_scaled_tests;
+#[cfg(test)]
 mod compose_tests;
 #[cfg(test)]
 mod dib_tests;

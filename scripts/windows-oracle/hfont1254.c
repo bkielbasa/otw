@@ -1,0 +1,208 @@
+/* TrueType fonts under a mapping mode or world transform that scales
+ * without turning (#1254): hfont1228.c found that Windows makes such a
+ * font on the device and scales its metrics back to logical units; this
+ * prints, for some of OTW's fonts at many heights, everything a program
+ * measures a font with there, to tell how each value is scaled back and
+ * rounded.
+ *
+ *     cl /nologo /W3 hfont1254.c gdi32.lib user32.lib
+ *     hfont1254.exe REPO\fonts > hfont1254.txt
+ *
+ * Lines:
+ *   file NAME added N
+ *   dpi N N
+ *   font "FACE" weight W: face "GOT"
+ *   MODE h HEIGHT w WIDTH
+ *        tm HEIGHT ASCENT DESCENT INTERNAL EXTERNAL AVERAGE MAX
+ *        ext CX CY                       (GetTextExtentPoint32, TEXT)
+ *        exex E1 .. E12                  (GetTextExtentExPoint's extents)
+ *        long CX                         (GetTextExtentPoint32, LONG)
+ *        cw W I                          (GetCharWidth32 of 'W', 'i')
+ *        abc A B C A B C                 (GetCharABCWidths of 'W', 'i')
+ *        gm BX BY OX OY IX IY            (GetGlyphOutline GGO_METRICS of
+ *                                         'W', the identity MAT2)
+ *        otm EM ASC DESC GAP CAP X L T R B MACASC MACDESC MACGAP
+ *            USIZE UPOS SSIZE SPOS       (GetOutlineTextMetrics)
+ *        ink L T R B N                   (the device box of the ink of
+ *                                         INK drawn by TextOut at the
+ *                                         logical origin, device (400,
+ *                                         400), and how many pixels;
+ *                                         "ink none" when nothing)
+ */
+#include <windows.h>
+#include <stdio.h>
+#include <string.h>
+
+static const char *FILES[] = {
+    "DejaVuSans.ttf", "DejaVuSerif.ttf", "LiberationSans-Regular.ttf", "LiberationSans-Bold.ttf",
+    "Carlito-Regular.ttf", "selawk.ttf",
+};
+
+typedef struct {
+    const wchar_t *face;
+    int weight;
+} FACE;
+static const FACE FACES[] = {
+    {L"DejaVu Sans", 400}, {L"DejaVu Serif", 400}, {L"Liberation Sans", 400}, {L"Liberation Sans", 700},
+    {L"Carlito", 400}, {L"Selawik", 400},
+};
+
+typedef struct {
+    const char *name;
+    int map;
+    int wx, wy, vx, vy;
+    double world[4];
+} MODE;
+
+static const MODE MODES[] = {
+    {"text", MM_TEXT, 0, 0, 0, 0, {0}},
+    {"x2", MM_ANISOTROPIC, 1, 1, 2, 2, {0}},
+    {"x3", MM_ANISOTROPIC, 1, 1, 3, 3, {0}},
+    {"half", MM_ANISOTROPIC, 2, 2, 1, 1, {0}},
+    {"d3", MM_ANISOTROPIC, 3, 3, 2, 2, {0}},
+    {"x3by2", MM_ANISOTROPIC, 2, 2, 3, 3, {0}},
+    {"x2y3", MM_ANISOTROPIC, 1, 1, 2, 3, {0}},
+    {"x3y2", MM_ANISOTROPIC, 1, 1, 3, 2, {0}},
+    {"x1y2", MM_ANISOTROPIC, 1, 1, 1, 2, {0}},
+    {"x2y1", MM_ANISOTROPIC, 1, 1, 2, 1, {0}},
+    {"x2yneg2", MM_ANISOTROPIC, 1, 1, 2, -2, {0}},
+    {"lometric", MM_LOMETRIC, 0, 0, 0, 0, {0}},
+    {"himetric", MM_HIMETRIC, 0, 0, 0, 0, {0}},
+    {"loenglish", MM_LOENGLISH, 0, 0, 0, 0, {0}},
+    {"twips", MM_TWIPS, 0, 0, 0, 0, {0}},
+    {"w2", MM_TEXT, 0, 0, 0, 0, {2, 0, 0, 2}},
+    {"w1y3", MM_TEXT, 0, 0, 0, 0, {1, 0, 0, 3}},
+    {"whalf", MM_TEXT, 0, 0, 0, 0, {0.5, 0, 0, 0.5}},
+};
+
+typedef struct {
+    int height, width;
+} SIZEPAIR;
+static const SIZEPAIR SIZES[] = {
+    {0, 0}, {-7, 0}, {-8, 0}, {-11, 0}, {-13, 0}, {-16, 0}, {-20, 0}, {-37, 0},
+    {8, 0}, {11, 0}, {13, 0}, {16, 0}, {24, 0}, {0, 10}, {-16, 10}, {16, 7},
+};
+
+static const wchar_t TEXT[] = L"Hello, World";
+static const wchar_t LONGTEXT[] = L"The quick brown fox jumps over the lazy dog 0123456789 WAVE iiii";
+static const wchar_t INK[] = L"Hello";
+
+#define DW 1600
+#define DH 900
+static DWORD *bits;
+
+static void line(HDC dc, const char *mode, const FACE *face, int height, int width) {
+    LOGFONTW lf = {0};
+    lf.lfHeight = height;
+    lf.lfWidth = width;
+    lf.lfWeight = face->weight;
+    lf.lfCharSet = DEFAULT_CHARSET;
+    wcscpy(lf.lfFaceName, face->face);
+    HGDIOBJ old = SelectObject(dc, CreateFontIndirectW(&lf));
+    TEXTMETRICW tm;
+    SIZE size = {0}, ex = {0}, lsize = {0};
+    INT exts[16] = {0};
+    INT fit = 0, cw = 0, ci = 0;
+    ABC aw = {0}, ai = {0};
+    GLYPHMETRICS gm = {0};
+    MAT2 identity = {{0, 1}, {0, 0}, {0, 0}, {0, 1}};
+    char otmbuf[2048];
+    OUTLINETEXTMETRICW *otm = (OUTLINETEXTMETRICW *)otmbuf;
+    memset(otmbuf, 0, sizeof otmbuf);
+    GetTextMetricsW(dc, &tm);
+    GetTextExtentPoint32W(dc, TEXT, (int)wcslen(TEXT), &size);
+    GetTextExtentExPointW(dc, TEXT, (int)wcslen(TEXT), 0, NULL, exts, &ex);
+    GetTextExtentPoint32W(dc, LONGTEXT, (int)wcslen(LONGTEXT), &lsize);
+    GetCharWidth32W(dc, 'W', 'W', &cw);
+    GetCharWidth32W(dc, 'i', 'i', &ci);
+    GetCharABCWidthsW(dc, 'W', 'W', &aw);
+    GetCharABCWidthsW(dc, 'i', 'i', &ai);
+    GetGlyphOutlineW(dc, 'W', GGO_METRICS, &gm, 0, NULL, &identity);
+    if (!GetOutlineTextMetricsW(dc, sizeof otmbuf, otm))
+        memset(otmbuf, 0, sizeof otmbuf);
+    printf("%s h %d w %d tm %ld %ld %ld %ld %ld %ld %ld ext %ld %ld exex", mode, height, width, tm.tmHeight, tm.tmAscent, tm.tmDescent,
+           tm.tmInternalLeading, tm.tmExternalLeading, tm.tmAveCharWidth, tm.tmMaxCharWidth, size.cx, size.cy);
+    for (int k = 0; k < (int)wcslen(TEXT); k++)
+        printf(" %d", exts[k]);
+    printf(" long %ld cw %d %d abc %d %u %d %d %u %d gm %u %u %ld %ld %d %d", lsize.cx, cw, ci, aw.abcA, aw.abcB, aw.abcC, ai.abcA, ai.abcB,
+           ai.abcC, gm.gmBlackBoxX, gm.gmBlackBoxY, gm.gmptGlyphOrigin.x, gm.gmptGlyphOrigin.y, gm.gmCellIncX, gm.gmCellIncY);
+    printf(" otm %u %d %d %u %u %u %ld %ld %ld %ld %d %d %u %u %d %u %d", otm->otmEMSquare, otm->otmAscent, otm->otmDescent, otm->otmLineGap,
+           otm->otmsCapEmHeight, otm->otmsXHeight, otm->otmrcFontBox.left, otm->otmrcFontBox.top, otm->otmrcFontBox.right,
+           otm->otmrcFontBox.bottom, otm->otmMacAscent, otm->otmMacDescent, otm->otmMacLineGap, otm->otmsUnderscoreSize,
+           otm->otmsUnderscorePosition, otm->otmsStrikeoutSize, otm->otmsStrikeoutPosition);
+    memset(bits, 0xFF, DW * DH * 4);
+    GdiFlush();
+    TextOutW(dc, 0, 0, INK, (int)wcslen(INK));
+    GdiFlush();
+    int l = DW, t = DH, r = -1, b = -1, n = 0;
+    for (int y = 0; y < DH; y++)
+        for (int x = 0; x < DW; x++)
+            if ((bits[y * DW + x] & 0xFFFFFF) != 0xFFFFFF) {
+                n++;
+                if (x < l) l = x;
+                if (x > r) r = x;
+                if (y < t) t = y;
+                if (y > b) b = y;
+            }
+    if (r < 0)
+        printf(" ink none\n");
+    else
+        printf(" ink %d %d %d %d %d\n", l, t, r + 1, b + 1, n);
+    DeleteObject(SelectObject(dc, old));
+}
+
+int main(int argc, char **argv) {
+    for (int k = 0; k < (int)(sizeof FILES / sizeof FILES[0]) && argc > 1; k++) {
+        char path[MAX_PATH];
+        snprintf(path, sizeof path, "%s\\%s", argv[1], FILES[k]);
+        printf("file %s added %d\n", FILES[k], AddFontResourceExA(path, FR_PRIVATE, 0));
+    }
+    HDC screen = GetDC(NULL);
+    HDC dc = CreateCompatibleDC(screen);
+    BITMAPINFO bi = {0};
+    bi.bmiHeader.biSize = sizeof bi.bmiHeader;
+    bi.bmiHeader.biWidth = DW;
+    bi.bmiHeader.biHeight = -DH;
+    bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 32;
+    HBITMAP dib = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, (void **)&bits, NULL, 0);
+    SelectObject(dc, dib);
+    SetBkMode(dc, TRANSPARENT);
+    SetTextColor(dc, RGB(0, 0, 0));
+    printf("dpi %d %d\n", GetDeviceCaps(dc, LOGPIXELSX), GetDeviceCaps(dc, LOGPIXELSY));
+
+    for (int f = 0; f < (int)(sizeof FACES / sizeof FACES[0]); f++) {
+        const FACE *face = &FACES[f];
+        wchar_t got[LF_FACESIZE] = L"";
+        LOGFONTW lf = {0};
+        lf.lfWeight = face->weight;
+        lf.lfCharSet = DEFAULT_CHARSET;
+        wcscpy(lf.lfFaceName, face->face);
+        HGDIOBJ old = SelectObject(dc, CreateFontIndirectW(&lf));
+        GetTextFaceW(dc, LF_FACESIZE, got);
+        DeleteObject(SelectObject(dc, old));
+        printf("font \"%ls\" weight %d: face \"%ls\"\n", face->face, face->weight, got);
+        for (int m = 0; m < (int)(sizeof MODES / sizeof MODES[0]); m++) {
+            const MODE *mode = &MODES[m];
+            int saved = SaveDC(dc);
+            SetMapMode(dc, mode->map);
+            if (mode->map == MM_ANISOTROPIC) {
+                SetWindowExtEx(dc, mode->wx, mode->wy, NULL);
+                SetViewportExtEx(dc, mode->vx, mode->vy, NULL);
+            }
+            SetViewportOrgEx(dc, 400, 400, NULL);
+            if (mode->world[0] != 0 || mode->world[1] != 0) {
+                XFORM x = {(FLOAT)mode->world[0], (FLOAT)mode->world[1], (FLOAT)mode->world[2], (FLOAT)mode->world[3], 0, 0};
+                SetGraphicsMode(dc, GM_ADVANCED);
+                if (!SetWorldTransform(dc, &x))
+                    printf("%s world refused\n", mode->name);
+            }
+            for (int k = 0; k < (int)(sizeof SIZES / sizeof SIZES[0]); k++)
+                line(dc, mode->name, face, SIZES[k].height, SIZES[k].width);
+            RestoreDC(dc, saved);
+        }
+    }
+    DeleteDC(dc);
+    ReleaseDC(NULL, screen);
+    return 0;
+}

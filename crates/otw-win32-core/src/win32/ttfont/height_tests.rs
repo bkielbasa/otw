@@ -461,13 +461,10 @@ fn no_height_on_a_scaled_dc_is_16_device_pixels_in_whole_logical_units() {
 const ISOTROPIC: [&str; 14] = ["text", "x2", "x2yneg2", "x3", "d3", "half", "x3by2", "lometric", "himetric", "loenglish", "hienglish", "twips", "w2", "whalf"];
 
 /// OTW's fonts by their own names on a scaled DC are made at the em
-/// Windows makes them at, and where x and y scale alike their external
-/// leading and average width (the design's at that em) are Windows'. The
-/// cell is not always: Windows makes a font on the device (square there)
-/// and scales its cell back, OTW makes every font, of an explicit height
-/// too, in logical units (#1228 leaves that: Liberation Sans in
-/// MM_HIMETRIC is 450 high on Windows, its 16 pixel cell of 17 scaled,
-/// and 473 in OTW, the design cell of the 423 unit em).
+/// Windows makes them at (on the device where the DC does not turn,
+/// #1254: the device em over the length of a logical unit up the page),
+/// and where x and y scale alike their external leading and average width
+/// (the design's at that em) are Windows'.
 #[test]
 fn ours_without_a_height_on_a_scaled_dc_have_windows_em() {
     let (ctx, mut memory) = (ApiContext::default(), Sparse::new(4));
@@ -482,7 +479,7 @@ fn ours_without_a_height_on_a_scaled_dc_have_windows_em() {
             let tm = face.at(mode.name, 0, 0);
             let m = font.text_metrics();
             let ours = [m.height, m.ascent, m.descent, m.internal_leading, m.external_leading, m.average_width, m.max_width];
-            assert_eq!(font.ppem, em(tm) as f32, "{} in {}", face.face, mode.name);
+            assert_eq!((font.ppem / font.up).round(), em(tm) as f32, "{} in {}", face.face, mode.name);
             if ISOTROPIC.contains(&mode.name) {
                 // From the design at the logical em on Windows too (the
                 // average a unit more at times: DejaVu Sans in
@@ -511,4 +508,78 @@ fn the_em_of_a_cell_outside_a_vdmx_table_is_the_one_whose_cell_fits() {
     let verdana = faces.iter().find(|f| f.face == "Verdana").unwrap();
     let em = |height: i32| verdana.at(height)[0] - verdana.at(height)[3];
     assert_eq!((verdana.at(-8)[0], em(8), em(9)), (10, 6, 7));
+}
+
+/// OTW's TEXTMETRIC (seven values) and extent of "Hello, World" on a DC.
+fn dc_measures(ctx: &ApiContext, memory: &mut Sparse, hdc: u32) -> (Vec<i32>, Vec<i32>) {
+    let call = |memory: &mut Sparse, name: &str, args: &[u32]| crate::win32::dispatch_with_memory(ctx, memory, "GDI32.dll", &crate::kernel::pe::ImportName::ByName(name.into()), args, 0).unwrap_or_else(|| panic!("{name}")).value;
+    call(memory, "GetTextMetricsW", &[hdc, 0x1000]);
+    let tm = memory.read_bytes(0x1000, 28).unwrap();
+    let tm: Vec<i32> = tm.chunks_exact(4).map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
+    let text: Vec<u8> = "Hello, World".encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
+    let _ = memory.write_bytes(0x1100, &text);
+    call(memory, "GetTextExtentPoint32W", &[hdc, 0x1100, 12, 0x1200]);
+    let ext = memory.read_bytes(0x1200, 8).unwrap();
+    (tm, vec![i32::from_le_bytes([ext[0], ext[1], ext[2], ext[3]]), i32::from_le_bytes([ext[4], ext[5], ext[6], ext[7]])])
+}
+
+/// OTW's fonts on hfont1228's scaled DCs: TEXTMETRIC and the extent of
+/// "Hello, World" against Windows', at lfHeight 0, -16, 16 and 0 with a
+/// width of 10, 52 lines a mode. Where the DC scales without turning the
+/// font is made on the device and scaled back (#1254); before, in logical
+/// units, x2 had 18 and 42 lines off, half 40 and 46, d3 34 and 51, the
+/// metric modes all 52. Left: the fonts of one or two device pixels
+/// (MM_HIMETRIC, MM_HIENGLISH, MM_TWIPS at -16 and 16), the greatest width
+/// with a width given, world transforms that scale x and y apart, turned
+/// and sheared ones.
+#[test]
+fn ours_on_a_scaled_dc_are_windows_but_in_these_lines() {
+    if Font::realize(&State::default(), &logfont("DejaVu Sans", 0, 0, 400)).is_none_or(|f| f.face.family != "DejaVu Sans") {
+        return;
+    }
+    let (ctx, mut memory) = (ApiContext::default(), Sparse::new(4));
+    let mut off = Vec::new();
+    for mode in &MODES {
+        let (mut tm_off, mut ext_off) = (0, 0);
+        for face in scaled_measured().iter().filter(|f| OURS.contains(&f.face.as_str())) {
+            for (h, w) in [(0, 0), (-16, 0), (16, 0), (0, 10)] {
+                let hdc = scaled_dc(&ctx, &mut memory, mode, &face.face, h, w, face.weight);
+                let (tm, ext) = dc_measures(&ctx, &mut memory, hdc);
+                let windows = face.at(mode.name, h, w);
+                tm_off += usize::from(tm[..] != windows[..7]);
+                ext_off += usize::from(ext[..] != windows[8..10]);
+            }
+        }
+        off.push((mode.name, tm_off, ext_off));
+    }
+    let expected = [
+        ("text", 1, 2),
+        ("x2", 0, 0),
+        ("x2y3", 0, 0),
+        ("x3y2", 0, 0),
+        ("x1y2", 1, 2),
+        ("x2y1", 0, 0),
+        ("x2yneg2", 0, 0),
+        ("x3", 0, 0),
+        ("d3", 0, 1),
+        ("half", 0, 0),
+        ("x3by2", 8, 1),
+        ("lometric", 2, 4),
+        ("himetric", 30, 29),
+        ("loenglish", 9, 1),
+        ("hienglish", 15, 13),
+        ("twips", 30, 26),
+        ("w2", 0, 0),
+        ("w2y1", 0, 39),
+        ("w1y3", 12, 21),
+        ("whalf", 0, 0),
+        ("w1.5", 8, 1),
+        ("rot30", 52, 51),
+        ("rot30x2", 50, 50),
+        ("rot90", 52, 52),
+        ("rot90x2y3", 40, 47),
+        ("shear", 51, 52),
+        ("w2+x2", 0, 0),
+    ];
+    assert_eq!(off, expected);
 }

@@ -131,14 +131,21 @@ fn the_matrix_and_the_world_transform_scale_the_glyph() {
     // 1384/64 and 1493/64 rounded out; the advance 1401/64.
     assert_eq!(&doubled[..16], &[22, 0, 0, 0, 24, 0, 0, 0, 0, 0, 0, 0, 24, 0, 0, 0]);
     assert_eq!(&doubled[16..], &[22, 0, 0, 0]);
-    // The same through the world transform, in GM_ADVANCED.
+    // A world transform doubling the DC makes the font on the device, at
+    // 32 pixels: its glyph is the 32 pixel em's, fitted there, as in
+    // MM_TEXT (Windows: DejaVu Sans' 'W' at -16 doubled by the world
+    // transform or the mapping mode is 30 by 23, advancing 32, its glyph
+    // with no height doubled MM_TEXT's 16 pixel one; hfont1254.c, #1254).
     gdi(&ctx, &mut memory, "SetGraphicsMode", &[hdc, 2]);
     let xform: Vec<u8> = [2.0f32, 0.0, 0.0, 2.0, 0.0, 0.0].iter().flat_map(|v| v.to_le_bytes()).collect();
     let _ = memory.write_bytes(0x600, &xform);
     assert_eq!(gdi(&ctx, &mut memory, "SetWorldTransform", &[hdc, 0x600]), 1);
     let _ = memory.write_bytes(0x300, &IDENTITY_MAT2);
     gdi(&ctx, &mut memory, "GetGlyphOutlineW", &[hdc, A, GGO_METRICS | GGO_GLYPH_INDEX, 0x400, 0, 0, 0x300]);
-    assert_eq!(memory.read_bytes(0x400, 20).unwrap(), doubled);
+    let world = memory.read_bytes(0x400, 20).unwrap();
+    let big = dc_with_font(&ctx, &mut memory, -32, "DejaVu Sans");
+    gdi(&ctx, &mut memory, "GetGlyphOutlineW", &[big, A, GGO_METRICS | GGO_GLYPH_INDEX, 0x400, 0, 0, 0x300]);
+    assert_eq!(world, memory.read_bytes(0x400, 20).unwrap());
 }
 
 #[test]
