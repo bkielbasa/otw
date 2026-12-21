@@ -551,8 +551,9 @@ fn a_wide_pen_draws_an_ellipse_along_the_trace_and_inside_frame_moves_it_in() {
         let drawn = reds(&ctx, &mut m, dc);
         // Inside the pen's ring, the brush.
         assert_eq!(px(&ctx, &mut m, dc, 15, 15), BLUE, "style {style}");
-        // The pen's pixels are those of its widened path, filled, as on
-        // Windows (#1102; `gdipath::shape_tests` has its pictures).
+        // The pen's pixels are those of its path flattened, widened and
+        // filled, as on Windows with a brush (#1102, #1194;
+        // `gdipath::shape_tests` has its pictures).
         let other = canvas(&ctx, &mut m);
         gdi(&ctx, &mut m, "SelectObject", &[other, pen]);
         gdi(&ctx, &mut m, "SelectObject", &[other, red]);
@@ -560,15 +561,17 @@ fn a_wide_pen_draws_an_ellipse_along_the_trace_and_inside_frame_moves_it_in() {
         gdi(&ctx, &mut m, "BeginPath", &[other]);
         gdi(&ctx, &mut m, "Ellipse", &[other, 10, 10, 20, 20]);
         gdi(&ctx, &mut m, "EndPath", &[other]);
+        assert_eq!(gdi(&ctx, &mut m, "FlattenPath", &[other]), 1);
         assert_eq!(gdi(&ctx, &mut m, "WidenPath", &[other]), 1);
         assert_eq!(gdi(&ctx, &mut m, "FillPath", &[other]), 1);
         assert_eq!(drawn, reds(&ctx, &mut m, other), "style {style}");
         // The path's top is row 10 and the band a row and a half either
         // side of it; a PS_INSIDEFRAME pen's path is a row and a half in,
-        // and its band stays in the box.
+        // and its band stays in the box (reaching its edge where the
+        // flattened curve's joins stick out).
         let (left, top) = (drawn.iter().map(|p| p.0).min().unwrap(), drawn.iter().map(|p| p.1).min().unwrap());
         let (right, bottom) = (drawn.iter().map(|p| p.0).max().unwrap(), drawn.iter().map(|p| p.1).max().unwrap());
-        assert_eq!((left, top, right, bottom), if style == 6 { (11, 11, 19, 19) } else { (9, 9, 20, 20) }, "style {style}");
+        assert_eq!((left, top, right, bottom), if style == 6 { (10, 10, 19, 19) } else { (9, 9, 20, 20) }, "style {style}");
     }
 }
 

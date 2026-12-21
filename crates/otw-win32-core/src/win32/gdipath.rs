@@ -898,7 +898,8 @@ pub fn shape_inset(ctx: &ApiContext, hdc: u32) -> f64 {
 /// the path the call makes, widened in sixteenths and filled, over the
 /// brush's fill of that path for the closed ones (measured, caps1102
 /// "shape1102": each of them is FillPath of WidenPath, and with a brush
-/// StrokeAndFillPath). False, drawing nothing, for another pen.
+/// StrokeAndFillPath, which widens the path flattened: caps1194
+/// "brush1194", #1194). False, drawing nothing, for another pen.
 pub fn draw_wide_shape(target: &mut gfx::Target<'_>, dctx: &gdi::DrawCtx, name: &str, a: &[i32], inset: f64) -> bool {
     // Not while an enhanced metafile plays: its shapes are GM_COMPATIBLE's
     // under its transform (#1036), which a path there would not be.
@@ -1041,7 +1042,19 @@ fn stroke_and_fill(target: &mut gfx::Target<'_>, dctx: &gdi::DrawCtx, path: &Pat
 
 /// [`stroke_and_fill`] with `pen`, all of it kept to `clip`, the brush
 /// inside the path by the winding rule or (`!winding`) the alternate one.
+/// With a brush the pen widens the path flattened, a line and a join of
+/// the pen's at every point of a curve, as StrokeAndFillPath does; with
+/// none the curve as one smooth line, as StrokePath does (#1194;
+/// measured, caps1194 `brush1194`: 240 shapes and paths).
 fn stroke_and_fill_with(target: &mut gfx::Target<'_>, dctx: &gdi::DrawCtx, pen: &gdipen::PenDraw, path: &Path, fill: bool, clip: Option<Rect>, winding: bool) -> bool {
+    let fill = fill && !dctx.fill.is_null();
+    let flat;
+    let path = if fill {
+        flat = path.flattened();
+        &flat
+    } else {
+        path
+    };
     let traces = surface_traces(path, dctx.origin, false);
     let mut cover = gdipen::Coverage::default();
     if !gdipen::widen_traces(pen, &traces, &mut cover) {
@@ -1056,7 +1069,7 @@ fn stroke_and_fill_with(target: &mut gfx::Target<'_>, dctx: &gdi::DrawCtx, pen: 
         }
         cover = kept;
     }
-    if fill && !dctx.fill.is_null() {
+    if fill {
         let figures: Vec<Vec<P16>> = traces.iter().filter(|t| t.points.len() >= 2).map(|t| t.points.clone()).collect();
         let interior = fixed::fill_rule(&figures, winding);
         target.fill_spans(&cover.uncovered(&interior), &dctx.fill, dctx.attrs.rop2, dctx.brush_origin(), dctx.mono);
@@ -1244,7 +1257,18 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 // measured, caps1102: StrokePath is FillPath of WidenPath
                 // in all 380 cases).
                 let mut cover = gdipen::Coverage::default();
-                if stroke && widens16(dctx) && gdipen::widen_traces(&dctx.pen, &surface_traces(&path, dctx.origin, fill), &mut cover) {
+                // With a brush, StrokeAndFillPath widens the path
+                // flattened, a join at every point of a curve (#1194;
+                // measured, caps1194: its pen is StrokePath's of the
+                // flattened path; with NULL_BRUSH StrokePath's).
+                let flat;
+                let widened = if fill && !dctx.fill.is_null() {
+                    flat = path.flattened();
+                    &flat
+                } else {
+                    &path
+                };
+                if stroke && widens16(dctx) && gdipen::widen_traces(&dctx.pen, &surface_traces(widened, dctx.origin, fill), &mut cover) {
                     gdipen::paint(target, &dctx.pen, &cover);
                 } else if stroke && !dctx.pen.null {
                     for (polygon, closed) in &polygons {

@@ -2783,12 +2783,163 @@ static void run_miter1233(void)
             }
 }
 
+/* ------------------------------------------------- round brush1194 */
+
+/* The canvas's pixels of one class as row runs "Y0-Y1:X0-X1,X2-X3 ..."
+   (rows Y0 to Y1 with the same spans, all half open), "-" for none:
+   `pen` the black pixels, else the other ones not white. */
+static void runs1194(const char *label, int pen)
+{
+    static char prev[1024], row[1024];
+    int x, y, y0 = 0, n = 0;
+    GdiFlush();
+    printf("  %s", label);
+    prev[0] = 0;
+    for (y = 0; y <= ch; y++) {
+        int len = 0;
+        row[0] = 0;
+        for (x = 0; y < ch && x < cw; x++) {
+            DWORD c = bits[y * cw + x] & 0xFFFFFF;
+            int in = pen ? c == 0 : c != 0 && c != 0xFFFFFF;
+            if (in && (x == 0 || !(pen ? (bits[y * cw + x - 1] & 0xFFFFFF) == 0 : ((bits[y * cw + x - 1] & 0xFFFFFF) != 0 && (bits[y * cw + x - 1] & 0xFFFFFF) != 0xFFFFFF)))) {
+                int e = x;
+                while (e < cw) {
+                    DWORD d = bits[y * cw + e] & 0xFFFFFF;
+                    if (!(pen ? d == 0 : d != 0 && d != 0xFFFFFF))
+                        break;
+                    e++;
+                }
+                len += sprintf(row + len, "%s%d-%d", len ? "," : "", x, e);
+            }
+        }
+        if (strcmp(row, prev)) {
+            if (prev[0]) {
+                printf(" %d-%d:%s", y0, y, prev);
+                n++;
+            }
+            strcpy(prev, row);
+            y0 = y;
+        }
+    }
+    if (!n)
+        printf(" -");
+    printf("\n");
+}
+
+/* "brush1194" (#1194): closed shapes (Ellipse, RoundRect, Chord, Pie)
+   and paths of open ones (Arc, PolyBezier) with wide pens, with and
+   without a brush. "brush1194 SETUP PEN W FIGURE P...", then:
+   `pen`: the call with NULL_BRUSH; for the closed shapes `brushed pen`
+   and `brushed brush`: the call with a grey brush (ALTERNATE);
+   `strokefill pen`, `strokefill brush`: StrokeAndFillPath of the call's
+   path with the grey brush; `hollow pen`: StrokeAndFillPath with
+   NULL_BRUSH; `flatstroke pen`: StrokePath of the path after
+   FlattenPath. All as row runs. */
+static void one_brush(const SETUP *s, const char *pname, HPEN pen, int width, int kind, const POINT *pts)
+{
+    HBRUSH grey = CreateSolidBrush(RGB(128, 128, 128));
+    int closed = kind == G_ELLIPSE || kind == G_ROUNDRECT || kind == G_CHORD || kind == G_PIE;
+    int i;
+    printf("brush1194 %s %s %d %s", s->name, pname, width, gnames[kind]);
+    for (i = 0; i < gcount[kind]; i++)
+        printf(" %ld,%ld", pts[i].x, pts[i].y);
+    printf("\n");
+    SelectObject(dc, pen);
+    setup1102(dc, s);
+    SetPolyFillMode(dc, ALTERNATE);
+    clear();
+    SelectObject(dc, GetStockObject(NULL_BRUSH));
+    figure1102(dc, kind, pts);
+    runs1194("pen", 1);
+    SelectObject(dc, grey);
+    if (closed) {
+        clear();
+        figure1102(dc, kind, pts);
+        runs1194("brushed pen", 1);
+        runs1194("brushed brush", 0);
+    }
+    clear();
+    BeginPath(dc);
+    figure1102(dc, kind, pts);
+    EndPath(dc);
+    StrokeAndFillPath(dc);
+    runs1194("strokefill pen", 1);
+    runs1194("strokefill brush", 0);
+    SelectObject(dc, GetStockObject(NULL_BRUSH));
+    clear();
+    BeginPath(dc);
+    figure1102(dc, kind, pts);
+    EndPath(dc);
+    StrokeAndFillPath(dc);
+    runs1194("hollow pen", 1);
+    clear();
+    BeginPath(dc);
+    figure1102(dc, kind, pts);
+    EndPath(dc);
+    FlattenPath(dc);
+    StrokePath(dc);
+    runs1194("flatstroke pen", 1);
+    SetPolyFillMode(dc, WINDING);
+    SelectObject(dc, GetStockObject(BLACK_BRUSH));
+    unset1102(dc);
+    DeleteObject(grey);
+}
+
+static void run_brush1194(void)
+{
+    static const SETUP plain = {"text", 0, {1, 0, 0, 1, 0, 0}, 0, 0, 0, 0, 0};
+    static const SETUP setups[] = {
+        {"clockwise", 0, {1, 0, 0, 1, 0, 0}, 0, 0, 0, 0, 1},
+        {"world1.5", 1, {1.5f, 0, 0, 1.5f, 0, 0}, 0, 0, 0, 0, 0},
+        {"world1.25+0.375,0.625", 1, {1.25f, 0, 0, 1.25f, 0.375f, 0.625f}, 0, 0, 0, 0, 0},
+        {"map1.25,1.5", 0, {1, 0, 0, 1, 0, 0}, 4, 4, 5, 6, 0},
+    };
+    static const POINT larger[][4] = {
+        {{11, 9}, {40, 50}},
+        {{8, 8}, {50, 40}, {20, 14}},
+        {{10, 12}, {47, 37}, {47, 14}, {12, 40}},
+        {{10, 12}, {47, 37}, {47, 14}, {12, 40}},
+        {{10, 12}, {47, 37}, {47, 14}, {12, 40}},
+        {{10, 40}, {20, 5}, {40, 60}, {55, 20}},
+    };
+    static const POINT lesser[][4] = {
+        {{6, 7}, {26, 22}},
+        {{6, 7}, {26, 22}, {8, 6}},
+        {{6, 7}, {26, 22}, {26, 8}, {7, 22}},
+        {{6, 7}, {26, 22}, {26, 8}, {7, 22}},
+        {{6, 7}, {26, 22}, {26, 8}, {7, 22}},
+        {{5, 20}, {10, 3}, {20, 28}, {27, 10}},
+    };
+    static const int kinds[] = {G_ELLIPSE, G_ROUNDRECT, G_ARC, G_CHORD, G_PIE, G_BEZIER};
+    static const int widths[] = {3, 5, 6, 7};
+    int p, w, k, s;
+    cw = CW; ch = CH;
+    dc = canvas(CW, CH, &bits, 32);
+    for (p = 0; p < 6; p++)
+        for (w = 0; w < 4; w++) {
+            HPEN pen = jpen(p, widths[w]);
+            for (k = 0; k < 6; k++)
+                one_brush(&plain, jpens[p].name, pen, widths[w], kinds[k], larger[k]);
+            DeleteObject(pen);
+        }
+    for (s = 0; s < (int)(sizeof(setups) / sizeof(setups[0])); s++)
+        for (p = 1; p < 6; p += 4) /* miter and inside */
+            for (w = 0; w < 4; w += 2) {
+                HPEN pen = jpen(p, widths[w]);
+                for (k = 0; k < 6; k++)
+                    one_brush(&setups[s], jpens[p].name, pen, widths[w], kinds[k], lesser[k]);
+                DeleteObject(pen);
+            }
+}
+
 int main(int argc, char **argv)
 {
     if (argc >= 2 && !strcmp(argv[1], "miter1233"))
         run_miter1233();
     if (argc >= 2 && !strcmp(argv[1], "fold1235"))
         run_fold1235();
+    if (argc >= 2 && !strcmp(argv[1], "brush1194"))
+        run_brush1194();
     if (argc >= 2 && !strcmp(argv[1], "arc1193"))
         run_arc1193();
     if (argc >= 2 && !strcmp(argv[1], "poly1232"))

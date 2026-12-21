@@ -479,11 +479,11 @@ fn widen_path_makes_windows_outlines_of_windows_paths() {
 /// The calls themselves, StrokePath and StrokeAndFillPath with a wide
 /// pen, pixel by pixel against what Windows drew.
 ///
-/// Not Windows' yet, besides what the outlines lack: a closed shape with
-/// a brush, whose pen Windows draws a few pixels larger than without one
-/// (StrokeAndFillPath too). (Rectangle, not its widened path with an
-/// old-style or PS_INSIDEFRAME pen: all 30 here are Windows' pixels,
-/// #1196.)
+/// A closed shape with a brush, and StrokeAndFillPath, widen the path
+/// flattened, which makes the pen a few pixels larger than without a
+/// brush (#1194; `brush` has more of it). (Rectangle, not its widened
+/// path with an old-style or PS_INSIDEFRAME pen: all 30 here are
+/// Windows' pixels, #1196.)
 #[test]
 fn wide_pens_draw_shapes_and_paths_as_windows_does() {
     // pen: cases, drawn right, StrokePath right; with a brush: cases,
@@ -520,7 +520,7 @@ fn wide_pens_draw_shapes_and_paths_as_windows_does() {
         let windows = if c.strokefill_same { brushed } else { c.strokefill.as_ref().unwrap() };
         t[5] += u32::from(dc.pixels() == *windows);
     }
-    assert_eq!(table(&tally), "bevel: 47 47 32 0 0 0\ndash-flat: 6 6 6 0 0 0\ndashdot-square: 6 6 6 0 0 0\ndot-round: 6 6 6 0 0 0\ninside: 57 57 32 0 0 0\nmiter: 132 132 117 8 4 1\npen: 132 132 117 8 4 2\nroundj: 47 47 32 0 0 0\nsquare: 47 47 32 0 0 0\n", "pen: cases, drawn, StrokePath; brushed cases, drawn, StrokeAndFillPath");
+    assert_eq!(table(&tally), "bevel: 47 47 32 0 0 0\ndash-flat: 6 6 6 0 0 0\ndashdot-square: 6 6 6 0 0 0\ndot-round: 6 6 6 0 0 0\ninside: 57 57 32 0 0 0\nmiter: 132 132 117 8 8 8\npen: 132 132 117 8 8 8\nroundj: 47 47 32 0 0 0\nsquare: 47 47 32 0 0 0\n", "pen: cases, drawn, StrokePath; brushed cases, drawn, StrokeAndFillPath");
 }
 
 /// Pixels written as row runs, `Y0-Y1:X0-X1,X2-X3 …` (rows Y0 to Y1,
@@ -981,6 +981,7 @@ fn square_caps_and_a_curve_along_the_pens_edge_are_windows() {
     assert_eq!(table(&tally), "advanced square: 34\nmap1.25,1.5 miter: 8\nmap1.25,1.5 pen: 8\nmap1.25,1.5 square: 8\nsq1195: 97\nsqline1195: 192\ntext square: 122\nworld1+0.25,0.5 square: 8\nworld1.5 square: 8\nworld2,1.25 square: 8\n", "setup and pen: cases");
 }
 
+mod brush;
 mod dash;
 mod poly;
 
