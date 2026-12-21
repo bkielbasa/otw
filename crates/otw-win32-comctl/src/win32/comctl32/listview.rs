@@ -458,6 +458,15 @@ pub struct ListView {
     /// Version 6's small icons start at their points across (LVM_GETORIGIN's
     /// x 0), not 2 right of them (-2; #1213, `retake_small_left`).
     pub(super) small_flush: bool,
+    /// The first cell each of version 6's small icons, in their order,
+    /// may take under LVS_AUTOARRANGE (#1214; `place_small_again`):
+    /// none but where the items were placed again past the cells others
+    /// still took.
+    pub(super) small_from: Vec<usize>,
+    /// Version 6's small icons are to be placed again past where the
+    /// items still are when next arranged (#1214): small or state
+    /// images given, check boxes turned on or off.
+    pub(super) small_again: bool,
     /// What the large icons' spacing was last taken from (#1084, #1125;
     /// `measure_icon_spacing`): the size it is `ICON_SPACING` more than,
     /// None for none. Not the large image list's as it is now: one taken

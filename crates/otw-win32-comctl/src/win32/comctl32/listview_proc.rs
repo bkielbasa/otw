@@ -498,6 +498,7 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                 place_icons(ctx, hwnd);
             } else {
                 retake_small_left(ctx, hwnd, Retake::Again);
+                small_from_start(ctx, hwnd);
                 arrange_icons(ctx, hwnd);
             }
             invalidate_control(ctx, hwnd);
@@ -571,6 +572,7 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                 measure_icon_spacing(ctx, hwnd, false, true);
             }
             retake_small_left(ctx, hwnd, Retake::Again);
+            small_from_start(ctx, hwnd);
             invalidate_control(ctx, hwnd);
             was
         }
@@ -715,6 +717,12 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
         }
         // LVM_SETEXTENDEDLISTVIEWSTYLE(mask, style), LVM_GETEXTENDEDLISTVIEWSTYLE
         0x1036 => {
+            // (Check boxes turned on or off place version 6's small icons
+            // again past where they are, #1214.)
+            let mask = if wparam == 0 { u32::MAX } else { wparam };
+            if with_list(ctx, hwnd, |list| ((list.ex_style & !mask) | (lparam & mask)) ^ list.ex_style) & LVS_EX_CHECKBOXES != 0 {
+                small_again(ctx, hwnd);
+            }
             let old = with_list(ctx, hwnd, |list| {
                 let old = list.ex_style;
                 let mask = if wparam == 0 { u32::MAX } else { wparam };
@@ -791,6 +799,12 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
         // version 5, in version 6 only in the large icon view (#1084).
         0x1003 => {
             note_view(ctx, hwnd);
+            // (Small images given and a state list given or taken away
+            // place version 6's small icons again past where they are,
+            // #1214.)
+            if (wparam == 1 && lparam != 0) || wparam == 2 {
+                small_again(ctx, hwnd);
+            }
             let old = with_list(ctx, hwnd, |list| list.images.get_mut(wparam as usize).map(|slot| core::mem::replace(slot, lparam)));
             // (The list keeps the size of a list given: the small
             // images' is their room, which a list taken away leaves,
@@ -1411,6 +1425,7 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
             // across again, #1213; "Vsmall S16 Tw" 0.)
             if msg == 0x001A {
                 retake_small_left(ctx, hwnd, Retake::Again);
+                small_from_start(ctx, hwnd);
             }
             user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam)
         }

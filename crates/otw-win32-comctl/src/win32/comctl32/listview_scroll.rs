@@ -143,14 +143,27 @@ pub(super) fn sync_list_scroll(ctx: &ApiContext, memory: &mut dyn GuestMemory, h
         // -28, SB_HORZ 0..169 page 169.
         let extent = layout.extent(&widths);
         let key = (extent, (width, height), view | style & LVS_NOSCROLL);
-        let origin = with_list(ctx, hwnd, |list| (list.scrolled_across, list.scrolled));
         // (After LVA_SNAPTOGRID the view rectangle is the one before it:
         // Windows' bars stay as they were, though items go past them.)
         let kept = with_list(ctx, hwnd, |list| match core::mem::take(&mut list.snapped) {
             true => list.view_rect.map(|kept| (kept.0, key, kept.2)),
             false => list.view_rect.filter(|kept| kept.1 == key),
         });
-        let rect = kept.map_or_else(|| extent.map_or((origin.0, origin.1, origin.0, origin.1), |e| (e.0.min(origin.0), e.1.min(origin.1), e.2, e.3)), |kept| kept.0);
+        // (Version 6's small icons, #1214: a view rectangle taken again
+        // keeps the origin inside the view down, from the items' points
+        // to its last page; LVM_GETORIGIN 283 with the items placed
+        // again from 285 and the bar at 0, or 458 with the bar at its
+        // last, 460, where they went from 594 back to 0.)
+        let small = layout.small_v6() && scrolls && kept.is_none();
+        let down_view = layout.view_v6(&widths).filter(|_| small).zip(extent).map(|(view, e)| (view.1, e.3));
+        let keep_inside = |page: i32| {
+            if let Some((top, bottom)) = down_view {
+                with_list(ctx, hwnd, |list| list.scrolled = list.scrolled.min(bottom - page).max(top));
+            }
+        };
+        keep_inside(room);
+        let origin = with_list(ctx, hwnd, |list| (list.scrolled_across, list.scrolled));
+        let rect = kept.map_or_else(|| extent.map_or((origin.0, origin.1, origin.0, origin.1), |e| (e.0.min(origin.0), down_view.map_or(e.1, |view| view.0).min(origin.1), e.2, e.3)), |kept| kept.0);
         let size = (rect.2 - rect.0, rect.3 - rect.1);
         // Each bar's way: shown while the view is wider (higher) than the
         // client area, or as wide and reaching past it; not shown but
@@ -190,6 +203,7 @@ pub(super) fn sync_list_scroll(ctx: &ApiContext, memory: &mut dyn GuestMemory, h
         user::show_scroll_bar(ctx, memory, hwnd, 0, horizontal);
         user::show_scroll_bar(ctx, memory, hwnd, 1, vertical);
         let page = ((room - if horizontal { bar } else { 0 }).max(0), (width - if vertical { bar } else { 0 }).max(0));
+        keep_inside(page.0);
         let derive = kept.is_none();
         // A bar not shown (#978; Windows, lvicon927.c, run 50481418143):
         // one that never was keeps the range a window's bar has before it

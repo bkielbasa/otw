@@ -305,6 +305,14 @@ fn a_click_on_a_state_image_and_space_toggle_check_boxes_as_on_windows() {
                 }
                 _ => bench.step(program, lv, step, fonts),
             }
+            // (The probe's line of the icon views' bar, which leaves the
+            // list at its top: "Vsmall E S16 C1" bounds 2 -487 before it,
+            // #1214.)
+            if matches!(view_of(&ctx, lv), LVS_ICON | LVS_SMALLICON) {
+                for code in [6, 1, 6] {
+                    listview_proc(&ctx, program, lv, 0x0115, code, 0);
+                }
+            }
             program.seen.clear();
         }
         counts.push((clicks, keys, lines, rows));

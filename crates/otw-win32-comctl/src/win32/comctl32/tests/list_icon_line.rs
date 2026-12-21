@@ -1059,6 +1059,8 @@ fn state_images_and_check_boxes_in_the_small_icon_and_list_views_as_on_windows()
                 // (Version 6's small icons' place across, #1213.)
                 if v6 && view == LVS_SMALLICON {
                     check("bounds' left in the client", bounds.0, wbounds[0]);
+                    // (And down, where they were placed again, #1214.)
+                    check("bounds' top in the client", bounds.1, wbounds[1]);
                 }
                 check("bounds' left", bounds.0 - ours.0, wbounds[0] - theirs[0]);
                 check("label's left", our_label.0 - ours.0, label[0] - theirs[0]);
@@ -1066,6 +1068,14 @@ fn state_images_and_check_boxes_in_the_small_icon_and_list_views_as_on_windows()
                     let at = numbers(&rest[rest.find(" at ").unwrap()..rest.find(" bounds ").unwrap()]);
                     let (_, point) = super::list_icons::lv_position(&ctx, program, lv, 0);
                     check("position", point.0 - ours.0, at[0] - theirs[0]);
+                }
+                // (The probe's line of the icon views' bar, which leaves
+                // the list at its top for the hits and the ink: "Vsmall E
+                // S16 X16" bounds 2 -487 before it, #1214.)
+                if matches!(view, LVS_ICON | LVS_SMALLICON) {
+                    for code in [6, 1, 6] {
+                        listview_proc(&ctx, program, lv, 0x0115, code, 0);
+                    }
                 }
                 parts += 1;
             }
@@ -1346,11 +1356,13 @@ fn signed(text: &str) -> Vec<i32> {
 /// run 50823049349, kept as `testdata/lv1186-windows.txt` and
 /// `lv1186v6-windows.txt`; Server 2022 the same), for both versions:
 /// lv1084b's runs and eight more, by the style and, in version 6, by
-/// LVM_SETVIEW. Compared after each step in the icon views: SB_VERT's
-/// position after SB_TOP, SB_LINEDOWN and SB_TOP again; how far
-/// LVM_GETORIGIN went with it; the origin's y where Windows' list is at
-/// its items' top (version 5: everywhere), and its x but in version 6's
-/// small icons.
+/// LVM_SETVIEW. Compared after each step in the icon views:
+/// LVM_GETORIGIN and SB_VERT's position after the step, SB_TOP,
+/// SB_LINEDOWN and SB_TOP again. And #1214: in version 6's small icons
+/// the list and its bar are apart after some steps, where the items were
+/// placed again past where they were (`place_small_again`) and the
+/// origin kept inside the view: "Vicon Vsmall" 283 with the bar at 0,
+/// "Vicon L32 Vsmall" 0 with the bar at 2.
 #[test]
 fn the_icons_bar_and_origin_go_together_over_changes_of_view_and_images_as_on_windows() {
     for (oracle, v6) in [(include_str!("../../testdata/lv1186-windows.txt"), false), (include_str!("../../testdata/lv1186v6-windows.txt"), true)] {
@@ -1360,7 +1372,7 @@ fn the_icons_bar_and_origin_go_together_over_changes_of_view_and_images_as_on_wi
         let bench = Bench { ctx: &ctx, v6 };
         let fonts = (font_handle(&ctx, "Segoe UI", -12), font_handle(&ctx, "Arial", -20));
         let (mut lv, mut setview, mut name) = (0, false, "");
-        let (mut steps, mut compared, mut placed, mut settled, mut across) = (0, 0, 0, 0, 0);
+        let (mut steps, mut compared, mut apart, mut across) = (0, 0, 0, 0);
         for line in oracle.lines() {
             if let Some(run) = line.strip_prefix("lv1084b ") {
                 setview = run.starts_with("LVM_SETVIEW");
@@ -1406,21 +1418,12 @@ fn the_icons_bar_and_origin_go_together_over_changes_of_view_and_images_as_on_wi
             // The list goes as far as its bar, and back.
             assert_eq!((at.1 - top.1, back), (at.2, top), "{what}");
             assert_eq!((ours_at.1 - ours_top.1, ours_back), (at.2, ours_top), "{what}");
-            // Where the list is with its bar at the top: at its items'
-            // top, 2 above in version 6's small icons. (Windows' is
-            // elsewhere after some steps, 283 or 592 down with the bar
-            // at 0: not OTW's, #1214.)
-            if top.1 == if small6 { -2 } else { 0 } {
-                assert_eq!(ours_top.1, top.1, "{what}");
-                placed += 1;
-                // (And after the step, before anything scrolls: Windows'
-                // small icons a view was changed to are at 0 with the bar
-                // at 2 until then, #1214.)
-                if after == top {
-                    assert_eq!((ours_after.1, ours_after.2), (after.1, after.2), "{what}");
-                    settled += 1;
-                }
-            }
+            // Where the list is, after the step and with its bar at the
+            // top: at its items' top, 2 above in version 6's small icons,
+            // but where they were placed again (#1214: 283 and 592 with
+            // the bar at 0, 283 with it at 285, 0 with it at 2).
+            assert_eq!((ours_after.1, ours_after.2, ours_top.1), (after.1, after.2, top.1), "{what}");
+            apart += usize::from(after.1 - after.2 != if small6 { -2 } else { 0 } || top.1 != if small6 { -2 } else { 0 });
             // Across: 0, but in version 6's small icons -2 until the list
             // takes its place across again with small or state images
             // (#1213: "Vicon L32 Vsmall S16 L16 A" 0 from A on, "Vicon
@@ -1429,11 +1432,108 @@ fn the_icons_bar_and_origin_go_together_over_changes_of_view_and_images_as_on_wi
             across += usize::from(small6 && top.0 == 0);
             compared += 1;
         }
-        // (Steps, those in an icon view, those with Windows' list at its
-        // items' top, those of them there before anything scrolled, and
-        // version 6's small icons at their points across.)
-        assert_eq!((steps, compared, placed, settled, across), if v6 { (218, 179, 159, 128, 15) } else { (109, 97, 97, 97, 0) }, "version 6 {v6}");
+        // (Steps, those in an icon view, those whose list and bar were
+        // apart or whose list was not at its items' top, and version 6's
+        // small icons at their points across.)
+        assert_eq!((steps, compared, apart, across), if v6 { (218, 179, 20, 15) } else { (109, 97, 0, 0) }, "version 6 {v6}");
     }
+}
+
+/// #1214: version 6's small icons placed again past where the others
+/// still are (`place_small_again`) and the list kept inside its view
+/// (`sync_list_scroll`), replayed from Windows Server 2025
+/// (`scripts/windows-oracle/lv1066.c` rounds lv1124, lv1125, lv1201,
+/// lv1205 and lv1219, `testdata/lv1124v6-windows.txt`,
+/// `lv1125v6-windows.txt`, `lv1201v6-windows.txt`, `lv1205v6-windows.txt`
+/// and `lv1219v6-windows.txt`; Server 2022 the same). After each step in
+/// small icons: items 0 to 4's LVM_GETITEMPOSITION ("Vsmall S32" 0,594
+/// 0,627 ..., "Vicon Vsmall" 0,285 0,304 ...), item 0's bounds' top in
+/// the client area (where the list is down: "Vsmall X32 C1" -458, the
+/// last page) and SB_VERT's range; then the probe's line of the bar
+/// (SB_TOP, SB_LINEDOWN, SB_TOP), which leaves the list at its top.
+///
+/// Set aside: the steps of a run after a font other than Segoe UI 9 was
+/// set (WM_SETFONT or the system's Arial -20, G2): Windows leaves its
+/// items where they were over WM_SETFONT ("Vsmall L16 Fa" 0,19 with rows
+/// of 27) where OTW puts them in the new rows, and OTW's stand-ins for
+/// the other fonts have other cells (Arial -20: 22, Windows' 23); and
+/// those after SetWindowTheme whose range alone differs: Windows' view
+/// keeps the bounds' height it was taken with ("Vsmall E" 0..575 with
+/// bounds 18 high, OTW's 0..574), and the one step where the theme
+/// given placed the items again ("Vsmall X16 C1 E" at 0,580 with rows of
+/// 20; not "Vsmall E S16 S0 E0", which stays at 580 in rows of 20: not
+/// followed).
+#[test]
+fn version_6s_small_icons_are_placed_again_past_where_the_others_still_are_as_on_windows() {
+    let mut wrong = Vec::new();
+    let mut counts = Vec::new();
+    for oracle in [
+        include_str!("../../testdata/lv1124v6-windows.txt"),
+        include_str!("../../testdata/lv1125v6-windows.txt"),
+        include_str!("../../testdata/lv1201v6-windows.txt"),
+        include_str!("../../testdata/lv1205v6-windows.txt"),
+        include_str!("../../testdata/lv1219v6-windows.txt"),
+    ] {
+        let (ctx, mut program, _) = program_list(4, 0);
+        let program = &mut program;
+        ctx.shared.borrow_mut().uxtheme.themed = true;
+        let bench = Bench { ctx: &ctx, v6: true };
+        let fonts = (font_handle(&ctx, "Segoe UI", -12), font_handle(&ctx, "Arial", -20));
+        let others = [("t", "Tahoma", -11), ("c", "Courier New", -16), ("s", "Segoe UI", -20), ("r", "Times New Roman", -24), ("b", "Segoe UI Bold", -12), ("m", "MS Sans Serif", -11), ("v", "Verdana", -13), ("g", "Georgia", -15), ("n", "Consolas", -13)]
+            .map(|(letter, face, height)| (letter, font_handle(&ctx, face, height)));
+        let (mut lv, mut name) = (0, "");
+        // Whether the run set another font, or the theme.
+        let (mut fonted, mut themed) = (false, false);
+        // Steps compared, those the same; set aside for the font, the
+        // theme.
+        let (mut compared, mut same, mut for_font, mut for_theme) = (0, 0, 0, 0);
+        for line in oracle.lines() {
+            if let Some(run) = line.strip_prefix("lv1125: ") {
+                (name, lv) = (run, bench.start(program, run));
+                (fonted, themed) = (run.starts_with("G2"), false);
+                continue;
+            }
+            // (A step's own line: the view's name after it.)
+            let Some((step, rest)) = line.strip_prefix("  ").and_then(|l| l.split_once(": ")) else { continue };
+            if lv == 0 || step.contains(' ') || !["icon ", "small ", "list ", "report "].iter().any(|view| rest.starts_with(view)) {
+                continue;
+            }
+            match others.iter().find(|(letter, _)| step.strip_prefix('F') == Some(letter)) {
+                Some(&(_, font)) => drop(listview_proc(&ctx, program, lv, user::WM_SETFONT, font, 1)),
+                None => bench.step(program, lv, step, fonts),
+            }
+            fonted |= (step.starts_with('F') && !matches!(step, "F" | "F0")) || step == "G2";
+            themed |= matches!(step, "E" | "E0");
+            let view = view_of(&ctx, lv);
+            if !matches!(view, LVS_ICON | LVS_SMALLICON) {
+                continue;
+            }
+            if view == LVS_SMALLICON {
+                let at = rest.find(" at ").unwrap();
+                let theirs = (signed(&rest[at..rest.find(" bounds ").unwrap()]), rect_after(rest, " bounds ")[1], signed(&rest[rest.find(" SB_VERT ").unwrap()..])[1]);
+                let points: Vec<i32> = (0..5).flat_map(|index| <[i32; 2]>::from(super::list_icons::lv_position(&ctx, program, lv, index).1)).collect();
+                let ours = (points, lv_rect(&ctx, program, lv, 0, 0).1, list_bar(&ctx, lv, 1).1);
+                compared += 1;
+                if ours == theirs {
+                    same += 1;
+                } else if fonted {
+                    for_font += 1;
+                } else if themed && ((&ours.0, ours.1) == (&theirs.0, theirs.1) || (name, step) == ("Vsmall X16 C1 E", "E")) {
+                    for_theme += 1;
+                } else {
+                    wrong.push(format!("{name}: {step}: OTW {ours:?} for {theirs:?}"));
+                }
+            }
+            for code in [6, 1, 6] {
+                listview_proc(&ctx, program, lv, 0x0115, code, 0);
+            }
+        }
+        counts.push((compared, same, for_font, for_theme));
+    }
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.iter().take(80).cloned().collect::<Vec<_>>().join("\n"));
+    // (Small icon steps compared, those the same, those set aside for
+    // the font and for the theme: lv1124, lv1125, lv1201, lv1205, lv1219.)
+    assert_eq!(counts, [(97, 92, 2, 3), (558, 526, 16, 16), (243, 227, 15, 1), (476, 374, 67, 35), (48, 47, 0, 1)]);
 }
 
 /// #1213: version 6's small icons start 2 right of their points

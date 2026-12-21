@@ -1814,6 +1814,11 @@ impl IconLayout {
         view
     }
 
+    /// Whether these are version 6's small icons.
+    pub(super) fn small_v6(&self) -> bool {
+        self.v6.is_some()
+    }
+
     /// Item `index`'s parts, its label `text_width` wide.
     pub(super) fn item(&self, index: usize, text_width: i32) -> ItemRects {
         let rects = self.content_item(index, text_width);
@@ -1930,6 +1935,9 @@ pub(super) fn note_view(ctx: &ApiContext, hwnd: u32) {
     }
     let v6 = ctx.shared.borrow().uxtheme.themed;
     let widest = |ctx: &ApiContext| icon_widths(ctx, hwnd, &ListFont::of(ctx, hwnd)).into_iter().max().unwrap_or(0) + LIST_LABEL_PADDING;
+    // (The column of the view left, as many to a row as the client area
+    // holds now: where version 6's small icons are first put, #1214.)
+    let mut column = 0;
     // (Version 6's large icons' spacing is taken again, #1084, from
     // the lists as they are, #1125, which also forgets the room of small
     // images taken away, #1124; then its small icons' rows are measured
@@ -1937,11 +1945,23 @@ pub(super) fn note_view(ctx: &ApiContext, hwnd: u32) {
     // small spacing's width it answered before, #1187.)
     if v6 {
         let before = small_answer(ctx, hwnd, was).0;
-        measure_icon_spacing(ctx, hwnd, true, true);
         let state = |list: &super::listview::ListView| {
             let live = list.images[2] != 0 || list.ex_style & LVS_EX_CHECKBOXES != 0;
             if live && list.image_rooms[2].0 > 0 { list.image_rooms[2].0 + 3 } else { 0 }
         };
+        // (From large icons the large images' room the list kept, the
+        // small images it has, the state images, the widest label and
+        // 12: "Vicon L32 Vsmall", "Vicon L16 L0 Vsmall", "Vicon S16
+        // Vsmall" and "Vicon X16 Vsmall" one to a row, "Vicon S16 S0
+        // Vsmall" two. Both images together not measured.)
+        if was == LVS_ICON {
+            let labels = widest(ctx);
+            let small = list_image(ctx, with_list(ctx, hwnd, |list| list.images[1]), -1).0.map_or(0, |size| size.0);
+            column = with_list(ctx, hwnd, |list| list.image_rooms[0].0 + small + state(list) + labels);
+        } else {
+            column = before;
+        }
+        measure_icon_spacing(ctx, hwnd, true, true);
         match view {
             LVS_ICON => with_list(ctx, hwnd, |list| list.small_in_icons = Some((before, 0))),
             LVS_REPORT if was == LVS_ICON => {
@@ -1980,7 +2000,26 @@ pub(super) fn note_view(ctx: &ApiContext, hwnd: u32) {
             list.items.kept.iter_mut().for_each(|item| item.place = None);
         });
     }
+    // (Version 6's small icons come to their cells past those of the
+    // column of the view left, and the list with its origin at 0 is
+    // then kept inside its view: `place_small_again`, `sync_list_scroll`,
+    // #1214.)
+    // (Version 6's origin is 0,0 at any change of view, as LVM_SETVIEW
+    // has it in both: "Vlist L32 Vicon Vlist L16 Vsmall Vicon" large
+    // icons at 0,0 after small icons at 283.)
+    small_from_start(ctx, hwnd);
+    if v6 {
+        if view == LVS_SMALLICON && list_style(ctx, hwnd) & LVS_AUTOARRANGE != 0 && !with_list(ctx, hwnd, |list| list.items.is_virtual()) {
+            place_small_again(ctx, hwnd, Before::Column(column));
+        }
+        let down = if view == LVS_SMALLICON { SMALL_ABOVE } else { 0 };
+        with_list(ctx, hwnd, |list| (list.scrolled, list.scrolled_across) = (down, 0));
+    }
 }
+
+/// How far version 6's small icons' bounds are under their points: their
+/// LVM_GETORIGIN is `scrolled` less it (#1066).
+pub(super) const SMALL_ABOVE: i32 = 2;
 
 /// Large and small icons take their places (#977; Windows, lvicon927.c,
 /// run 50481418143, and lv977.c, run 50496805347). Each item keeps a
@@ -2152,14 +2191,22 @@ pub(super) fn arrange_icons(ctx: &ApiContext, hwnd: u32) {
     let widths = icon_widths(ctx, hwnd, &font);
     let layout = IconLayout::of(ctx, hwnd, view, &font, &widths);
     let (dx, dy) = (-layout.origin.0, layout.top - layout.origin.1);
+    // (Version 6's small icons each from the cell it was last placed
+    // again in, #1214: past where the others still were.)
+    let small = layout.small_v6() && list_style(ctx, hwnd) & LVS_AUTOARRANGE != 0;
+    if small && with_list(ctx, hwnd, |list| core::mem::take(&mut list.small_again)) {
+        place_small_again(ctx, hwnd, Before::Places(&layout.places));
+    }
+    let from = if small { with_list(ctx, hwnd, |list| list.small_from.clone()) } else { Vec::new() };
     let mut points = Vec::new();
     let (mut slot, mut before): (usize, Option<crate::win32::gfx::Rect>) = (0, None);
     // (Version 6's large icons with a state list go on to the next cell
     // however far down the one before reaches: #1245, lv1245, "Vicon L32
     // C1 P" at 14,2 14,42 14,82 with bounds 54 high and cells of 40.)
     let overlap = !(view == LVS_ICON && layout.themed && layout.large_state.is_some());
-    for index in icon_order(&layout) {
+    for (nth, index) in icon_order(&layout).into_iter().enumerate() {
         let cell = |slot: usize| icon_cell(slot, layout.per_line, layout.down, layout.cell);
+        slot = slot.max(from.get(nth).copied().unwrap_or(0));
         while overlap && before.is_some_and(|shown| !cell(slot).intersect(&shown).is_empty()) {
             slot += 1;
         }
@@ -2176,6 +2223,98 @@ pub(super) fn arrange_icons(ctx: &ApiContext, hwnd: u32) {
             }
         }
     });
+}
+
+/// Where version 6's small icons were before they are placed again
+/// (`place_small_again`): at their places, or for a change of view in
+/// the cells of a column this wide, as many to a row as the client area
+/// holds, as high as the small icons' rows.
+pub(super) enum Before<'a> {
+    Places(&'a [Option<(i32, i32)>]),
+    Column(i32),
+}
+
+/// Version 6's small icons placed again under LVS_AUTOARRANGE (#1214):
+/// each in their order goes, from the cell after the one before it, to
+/// the first cell no other item's bounds overlap where that item still
+/// is (`before`; those placed already where they went), and is arranged
+/// from there on (`small_from`). Windows Server 2025 and 2022
+/// (`scripts/windows-oracle/lv1066.c` rounds lv1124, lv1125, lv1186,
+/// lv1201 and lv1205): 30 items one to a row of 19, given small images
+/// of 32 (rows of 33), go from 594, the first cell below item 29's
+/// bounds at 551 ("Vsmall S32" at 0,594 0,627), and with the Explorer
+/// theme's rows of 20 from 580 ("Vsmall E S16"); a state list given or
+/// taken away, or check boxes turned on, do the same ("Vsmall X32",
+/// "Vsmall S32 X16" back at 0,0). A change into small icons first puts
+/// the items in the cells of the column the list measured for the view
+/// it leaves, as many to a row as its client area held (two of 51 in
+/// 129 beside the bar, from large icons with no images: 15 rows, so
+/// from 285, "Vicon Vsmall" and "Vsmall L16 Vlist Vsmall" at 0,285;
+/// one of 70 with state images of 16 or 83 with large images of 32: at
+/// 0,0). From 285, small images of 32 put items 0 to 19 at 0 to 627,
+/// item 20 at 891 below item 29's bounds and the rest after it ("Vsmall
+/// S32 S0 Vlist Vsmall S32": SB_VERT 0..1226). Small images taken away,
+/// large images, WM_SETFONT and the theme
+/// leave them ("Vicon Vsmall F" and "Vsmall S32 S0" stay); LVM_ARRANGE,
+/// WM_SETTINGCHANGE and LVM_SETICONSPACING arrange them from the first
+/// cell (`small_from_start`).
+pub(super) fn place_small_again(ctx: &ApiContext, hwnd: u32, before: Before) {
+    let font = ListFont::of(ctx, hwnd);
+    let widths = icon_widths(ctx, hwnd, &font);
+    let mut layout = IconLayout::of(ctx, hwnd, LVS_SMALLICON, &font, &widths);
+    layout.places = match before {
+        Before::Places(places) => places.to_vec(),
+        Before::Column(width) => {
+            // (As many to a row as the client area holds, beside the
+            // vertical bar where their rows need it.)
+            let room = room_without_bars(ctx, hwnd);
+            let fit = |room: i32| (room / width.max(1)).max(1) as usize;
+            let mut per_row = fit(room.0);
+            if widths.len().div_ceil(per_row) as i32 * layout.cell.1 > room.1 {
+                per_row = fit(room.0 - user::SCROLL_SIZE);
+            }
+            (0..widths.len()).map(|index| Some(((index % per_row) as i32 * width, (index / per_row) as i32 * layout.cell.1))).collect()
+        }
+    };
+    let order = icon_order(&layout);
+    // Each item's bounds where it still is: the ones after it in the
+    // order are (those before went to cells before its).
+    let taken: Vec<Option<crate::win32::gfx::Rect>> = layout.places.iter().enumerate().map(|(index, place)| place.map(|point| layout.place_bounds(index, point, widths.get(index).copied().unwrap_or(0)))).collect();
+    let (mut from, mut slot) = (Vec::with_capacity(order.len()), 0);
+    let cell = |slot: usize| icon_cell(slot, layout.per_line, layout.down, layout.cell);
+    for nth in 0..order.len() {
+        while slot < 1 << 24 && order[nth + 1..].iter().any(|&other| taken[other].is_some_and(|rect| !cell(slot).intersect(&rect).is_empty())) {
+            slot += 1;
+        }
+        from.push(slot);
+        slot += 1;
+    }
+    // (None where they go where an arrangement puts them anyway.)
+    if from.iter().enumerate().all(|(nth, &slot)| slot == nth) {
+        from.clear();
+    }
+    with_list(ctx, hwnd, |list| list.small_from = from);
+}
+
+/// Version 6's small icons are placed again past where they still are
+/// when next arranged (`place_small_again`), called before the change:
+/// small images given, a
+/// state list given or taken away, check boxes turned on or off
+/// (#1214: "Vsmall C1 X32 C0" back at 0,0 from 594).
+pub(super) fn small_again(ctx: &ApiContext, hwnd: u32) {
+    if ctx.shared.borrow().uxtheme.themed && view_of(ctx, hwnd) == LVS_SMALLICON && list_style(ctx, hwnd) & LVS_AUTOARRANGE != 0 {
+        // (Where they are before the change: the items not yet asked
+        // for take their places first.)
+        settle_icons(ctx, hwnd);
+        with_list(ctx, hwnd, |list| list.small_again = true);
+    }
+}
+
+/// Version 6's small icons are arranged from the first cell again
+/// (#1214): LVM_ARRANGE, WM_SETTINGCHANGE, LVM_SETICONSPACING ("Vicon
+/// Vsmall A", "Vsmall S32 T", "Vsmall S16 X32 P" at 0,0).
+pub(super) fn small_from_start(ctx: &ApiContext, hwnd: u32) {
+    with_list(ctx, hwnd, |list| (list.small_from, list.small_again) = (Vec::new(), false));
 }
 
 /// LVM_ARRANGE(LVA_SNAPTOGRID): each large or small icon goes to its
