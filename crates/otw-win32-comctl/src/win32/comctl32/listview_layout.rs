@@ -2291,17 +2291,31 @@ pub(super) fn item_rects(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
 /// past the client. Version 5's LVM_SUBITEMHITTEST in the report view
 /// left or right of the columns finds nothing there, not a side
 /// ("-20:-1/48 -1,-1.-1/1").
+///
+/// LVM_SUBITEMHITTEST does not stop at the client (#1265; lv1260 and
+/// lv1066.c round lv1265, run 50881119493, Server 2025 and 2022 the
+/// same): version 6 finds items there by their places in every view
+/// (large icons with the bars, client 99 high: "y 570: 0:-1/1
+/// 39,39.0/4"), and so does version 5 in a report's columns after the
+/// first; there, and in version 6's report and list views, the row is
+/// the distance from the first row's top over the row's height
+/// truncated toward zero, so a part of a row above the first is the
+/// first ("no header", "y -1: 0:-1/1 0,0.0/4"). Version 5 answers rows
+/// above that too, as negative items, all but -1 ("far, x 150": "-28:-2.1/4
+/// ... -130:-9.1/4", "-12:-1.1/1"). See `subitem_hit` and
+/// `list_subitem_hit` for the parts.
 pub(super) fn hit_test(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, x: i32, y: i32, subitems: bool) -> (i32, i32, u32) {
     let (width, height) = client_size(ctx, hwnd);
     let view = view_of(ctx, hwnd);
     let report = view == LVS_REPORT;
-    let (columns, top, total) = with_list(ctx, hwnd, |list| (list.columns.clone(), list.top, list.items.len()));
+    let v6 = ctx.shared.borrow().uxtheme.themed;
+    let (columns, top, total, ex_style) = with_list(ctx, hwnd, |list| (list.columns.clone(), list.top, list.items.len(), list.ex_style));
     let layout = report.then(|| report_layout(ctx, hwnd, &columns));
     let column = layout.as_ref().map_or(Some(0), |layout| layout.column_at(x));
     let miss = |flags: u32| (-1, column.map_or(-1, |c| c as i32), flags);
     let outside = if x < 0 { LVHT_TOLEFT } else if x >= width { LVHT_TORIGHT } else { 0 } | if y < 0 { LVHT_ABOVE } else if y >= height { LVHT_BELOW } else { 0 };
-    if outside != 0 {
-        let v6 = ctx.shared.borrow().uxtheme.themed;
+    let unclipped = subitems && (v6 || report && column.is_some_and(|c| c != 0));
+    if outside != 0 && !unclipped {
         let side = v6 || subitems && column.is_none();
         return miss(if side { LVHT_NOWHERE } else { outside });
     }
@@ -2310,19 +2324,31 @@ pub(super) fn hit_test(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
         settle_icons(ctx, hwnd);
         let widths: Vec<i32> = icon_items(ctx, memory, hwnd).iter().map(|(label, ..)| font.line_width(label)).collect();
         let layout = IconLayout::of(ctx, hwnd, view, &font, &widths);
+        if subitems && v6 && view == LVS_LIST {
+            return list_subitem_hit(&layout, &widths, x, y).unwrap_or(miss(LVHT_NOWHERE));
+        }
         return widths.iter().enumerate().find_map(|(i, &w)| layout.hit_item(i, w).hit(x, y).map(|flags| (i as i32, 0, flags))).unwrap_or(miss(LVHT_NOWHERE));
     };
     let full_row = full_row(ctx, hwnd);
     // The row at y, under the header too: a list scrolled down finds
     // the rows it hides there, in both versions (lv1260, "report, bars
     // scrolled": "y 0: ... 0:2/4" in version 5, "0:1/4" in version 6).
-    let row = (y - layout.header).div_euclid(layout.row_height);
-    let index = top as i64 + row as i64;
-    if index < 0 || index >= total as i64 {
+    let (pitch, first) = (layout.row_height, layout.header - top as i32 * layout.row_height);
+    let sub = column.filter(|&c| c != 0);
+    let truncated = subitems && (v6 || sub.is_some());
+    let index = if truncated { ((y - first) / pitch) as i64 } else { (y - first).div_euclid(pitch) as i64 };
+    let found = (0..total as i64).contains(&index) || subitems && !v6 && sub.is_some() && index < -1;
+    if !found {
         return miss(LVHT_NOWHERE);
     }
+    if let (true, Some(sub)) = (subitems, sub) {
+        return (index as i32, sub as i32, subitem_hit(&layout, sub, ex_style, x));
+    }
     let index = index as usize;
+    let row = index as i32 - top as i32;
     let rects = layout.item(row, font.width(&display_text(ctx, memory, hwnd, index, 0)));
+    // (The parts across, at a row truncated to from above or below it.)
+    let y = y.clamp(rects.bounds.top, rects.bounds.bottom - 1);
     let in_row = rects.bounds.contains(x, y) || columns.is_empty() && x < layout.list_width;
     // A whole row's other places (#1249; lv1066.c round lv1249, run
     // 50870483110, two columns of 100, "O O w1"): version 5 finds
@@ -2330,16 +2356,59 @@ pub(super) fn hit_test(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
     // version 6 the label to the first column's end and LVHT_ONITEM
     // after it ("0:0/4 100:0/e").
     let rest_of_row = if layout.v6 && x < layout.first_end() { LVHT_ONITEMLABEL } else { LVHT_ONITEM };
-    let flags = match (layout.hit(&rects, x, y), subitems) {
-        (Some(flags), _) if column.unwrap_or(0) == 0 => Some(flags),
-        _ if subitems && column.is_some() => Some(LVHT_ONITEMLABEL),
+    // LVM_SUBITEMHITTEST in version 6 (#1265; lv1260 and lv1265): the
+    // first column's item past its parts with LVHT_NOWHERE ("90:-1/1
+    // 0,0.0/1"), left of the columns the item, subitem -1, on its label
+    // ("-20:-1/1 0,0.-1/4"); version 5 there finds what LVM_HITTEST does
+    // ("60:-1/1 -1,-1.0/1").
+    let flags = match layout.hit(&rects, x, y) {
+        Some(flags) if column.unwrap_or(0) == 0 => Some(flags),
         _ if full_row && in_row => Some(rest_of_row),
+        _ if subitems && v6 && column == Some(0) => Some(LVHT_NOWHERE),
+        _ if subitems && v6 && column.is_none() && !columns.is_empty() && x < -layout.left => return (index as i32, -1, LVHT_ONITEMLABEL),
         _ => None,
     };
     match flags {
         Some(flags) => (index as i32, column.unwrap_or(0) as i32, flags),
         None => miss(LVHT_NOWHERE),
     }
+}
+
+/// What LVM_SUBITEMHITTEST finds of a report's subitem `sub` (a column
+/// after the first) at x: LVHT_ONITEMICON from its cell's left to as
+/// far as the small images are wide, LVHT_ONITEMLABEL after it (#1265;
+/// lv1066.c round lv1265, run 50881119493, columns of 100: with no
+/// small images "100:-1/1 0,0.1/2 101:-1/1 0,0.1/4", with small images
+/// of 16 2 to 116 and 4 from 118, the same with a state list, check
+/// boxes and large images only as with none). Version 6 has that room
+/// only with LVS_EX_SUBITEMIMAGES ("small images": "101:-1/1 0,0.1/4";
+/// "subitem images": "116:-1/1 0,0.1/2 118:-1/1 0,0.1/4").
+fn subitem_hit(layout: &ReportLayout, sub: usize, ex_style: u32, x: i32) -> u32 {
+    const LVS_EX_SUBITEMIMAGES: u32 = 0x2;
+    let room = if !layout.v6 || ex_style & LVS_EX_SUBITEMIMAGES != 0 { layout.image.map_or(0, |(width, _)| width) } else { 0 };
+    if x <= layout.left_of(sub) + room {
+        LVHT_ONITEMICON
+    } else {
+        LVHT_ONITEMLABEL
+    }
+}
+
+/// Version 6's LVM_SUBITEMHITTEST in the list view (#1265; lv1260, run
+/// 50876277559, columns of 96 and rows of 16): the item whose column
+/// and row the point is in, those of a point less than a column left
+/// of the first or a row above it the first's ("list, no bars": "y -1:
+/// 0:-1/1 0,0.0/4"), past the client too ("list, bars", a client 146
+/// wide: "146:-1/1 6,6.0/1"); its part across at x, LVHT_NOWHERE past
+/// its label and LVHT_ONITEMSTATEICON left of it ("-20:-1/1 0,0.0/8").
+fn list_subitem_hit(layout: &IconLayout, widths: &[i32], x: i32, y: i32) -> Option<(i32, i32, u32)> {
+    let first = layout.hit_item(0, *widths.first()?).bounds;
+    let (across, down) = layout.cell;
+    let x_in = if x < first.left && x > first.left - across { first.left } else { x };
+    let y_in = if y < first.top && y > first.top - down { first.top } else { y };
+    widths.iter().enumerate().find_map(|(i, &w)| {
+        let rects = layout.hit_item(i, w);
+        rects.bounds.contains(x_in, y_in).then(|| (i as i32, 0, if x < rects.bounds.left { LVHT_ONITEMSTATEICON } else { rects.hit(x, y_in).unwrap_or(LVHT_NOWHERE) }))
+    })
 }
 
 /// LVM_SETCOLUMNWIDTH's measured widths: LVSCW_AUTOSIZE, the widest

@@ -56,6 +56,9 @@
  * `lv1263` (#1263, both versions): the focus rectangle of a focused
  * item, selected or not, in each view: the colour of each pixel of item
  * 0's bounds.
+ * `lv1265` (#1265, both versions): LVM_SUBITEMHITTEST far above a report
+ * list's items, and across its rows with images, state images and check
+ * boxes.
  * `lv1187` (#1187, both versions, built 32- and 64-bit): LVM_SETICONSPACING
  * of -1 spelled as (LPARAM)-1 and as MAKELPARAM(-1, -1), and halves of -1.
  *
@@ -2334,6 +2337,99 @@ static void lv1260(void) {
     }
 }
 
+/* lv1265 (#1265, both versions): LVM_SUBITEMHITTEST in lv1260's report
+ * list of 3 items (300 x 200, no bars): "far": at x 150 (the second
+ * column), 20 (the first) and 250 (past the columns) at every y from
+ * -130 to 0, "y:item.sub/flags", to find the rows far above the items;
+ * then with images, lv1260's "x:item/flags item,iItem.sub/flags" at
+ * points across the row inside and outside the client: small images of
+ * 16 (item i image i), a state list of 16 (state image 1), both, check
+ * boxes, LVS_EX_SUBITEMIMAGES with small images (subitem 1 image 1),
+ * large images only. */
+static void probe1265(const char *what, HWND lv) {
+    RECT cr, b0, i0, l0;
+    GetClientRect(lv, &cr);
+    rect_of(lv, 0, LVIR_BOUNDS, &b0);
+    rect_of(lv, 0, LVIR_ICON, &i0);
+    rect_of(lv, 0, LVIR_LABEL, &l0);
+    printf("%s: client %ld x %ld item 0 %ld %ld %ld %ld icon %ld %ld %ld %ld label %ld %ld %ld %ld\n", what, cr.right, cr.bottom, b0.left, b0.top, b0.right, b0.bottom, i0.left, i0.top, i0.right, i0.bottom, l0.left, l0.top, l0.right, l0.bottom);
+    int xs[] = {-20, 0, 1, 3, 5, 10, 19, 21, 25, 30, 40, 60, 90, 99, 100, 101, 102, 104, 110, 116, 118, 120, 150, 199, 200, 295, 316};
+    int mid = (b0.top + b0.bottom) / 2;
+    int ys[] = {-20, b0.top, mid, b0.bottom - 1, mid + (b0.bottom - b0.top) * 2, (int)cr.bottom + 5};
+    for (int j = 0; j < 6; j++) {
+        printf("  y %d:", ys[j]);
+        for (int i = 0; i < (int)(sizeof xs / sizeof xs[0]); i++) {
+            LVHITTESTINFO h;
+            memset(&h, 0, sizeof h);
+            h.pt.x = xs[i];
+            h.pt.y = ys[j];
+            int item = (int)SendMessageW(lv, LVM_HITTEST, 0, (LPARAM)&h);
+            LVHITTESTINFO s;
+            memset(&s, 0, sizeof s);
+            s.pt.x = xs[i];
+            s.pt.y = ys[j];
+            s.iItem = s.iSubItem = 85;
+            int sitem = (int)SendMessageW(lv, LVM_SUBITEMHITTEST, 0, (LPARAM)&s);
+            printf(" %d:%d/%x %d,%d.%d/%x", xs[i], item, h.flags, sitem, s.iItem, s.iSubItem, s.flags);
+        }
+        printf("\n");
+    }
+}
+
+static void lv1265(void) {
+    char what[160];
+    HWND lv = make1260(LVS_REPORT, 300, 200, 3, 0);
+    static const int far_xs[] = {150, 20, 250};
+    for (int k = 0; k < 3; k++) {
+        printf("lv1265 far, x %d:", far_xs[k]);
+        for (int y = -130; y <= 0; y++) {
+            LVHITTESTINFO s;
+            memset(&s, 0, sizeof s);
+            s.pt.x = far_xs[k];
+            s.pt.y = y;
+            s.iItem = s.iSubItem = 85;
+            int sitem = (int)SendMessageW(lv, LVM_SUBITEMHITTEST, 0, (LPARAM)&s);
+            printf(" %d:%d.%d/%x", y, sitem, s.iSubItem, s.flags);
+        }
+        printf("\n");
+    }
+    DestroyWindow(lv);
+    static const char *const cases[] = {"small images", "state images", "small and state images", "check boxes", "subitem images", "large images"};
+    for (int c = 0; c < 6; c++) {
+        lv = make1260(LVS_REPORT, 300, 200, 3, 0);
+        if (c == 0 || c == 2 || c == 4)
+            SendMessageW(lv, LVM_SETIMAGELIST, LVSIL_SMALL, (LPARAM)images(16));
+        if (c == 1 || c == 2)
+            SendMessageW(lv, LVM_SETIMAGELIST, LVSIL_STATE, (LPARAM)images(16));
+        if (c == 3)
+            SendMessageW(lv, LVM_SETEXTENDEDLISTVIEWSTYLE, LVS_EX_CHECKBOXES, LVS_EX_CHECKBOXES);
+        if (c == 4)
+            SendMessageW(lv, LVM_SETEXTENDEDLISTVIEWSTYLE, LVS_EX_SUBITEMIMAGES, LVS_EX_SUBITEMIMAGES);
+        if (c == 5)
+            SendMessageW(lv, LVM_SETIMAGELIST, LVSIL_NORMAL, (LPARAM)images(32));
+        for (int i = 0; i < 3; i++) {
+            LVITEMW it;
+            memset(&it, 0, sizeof it);
+            it.mask = LVIF_IMAGE | LVIF_STATE;
+            it.iItem = i;
+            it.iImage = i;
+            it.state = INDEXTOSTATEIMAGEMASK(1);
+            it.stateMask = c == 1 || c == 2 ? LVIS_STATEIMAGEMASK : 0;
+            SendMessageW(lv, LVM_SETITEMW, 0, (LPARAM)&it);
+            if (c == 4) {
+                it.mask = LVIF_IMAGE;
+                it.iSubItem = 1;
+                it.iImage = 1;
+                SendMessageW(lv, LVM_SETITEMW, 0, (LPARAM)&it);
+            }
+        }
+        spin(20);
+        sprintf(what, "lv1265 %s", cases[c]);
+        probe1265(what, lv);
+        DestroyWindow(lv);
+    }
+}
+
 int main(int argc, char **argv) {
     setvbuf(stdout, 0, _IONBF, 0);
     /* (lv1237's clicks wait out the double-click time.) */
@@ -2445,6 +2541,12 @@ int main(int argc, char **argv) {
         spin(100);
         printf("lv1249: foreground %d\n", GetForegroundWindow() == top);
         lv1125(runs1249, (int)(sizeof runs1249 / sizeof runs1249[0]), 0);
+        DestroyWindow(top);
+        printf("done\n");
+        return 0;
+    }
+    if (argc > 1 && !strcmp(argv[1], "lv1265")) {
+        lv1265();
         DestroyWindow(top);
         printf("done\n");
         return 0;
