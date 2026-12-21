@@ -45,7 +45,7 @@
 //! `--force` (measured: "it has been modified").
 
 use crate::error::{Error, Result};
-use crate::manifest::Installer;
+use crate::manifest::{Arch, Installer};
 use crate::upgrade::{InstalledApp, RegValue, Scope, System};
 use crate::zip::{safe_relative, Archive};
 use std::io;
@@ -214,8 +214,13 @@ fn stage(
     entry: &Entry,
     download: &Path,
     dir: &Path,
+    on: &Arch,
 ) -> Result<Staged> {
     let _ = std::fs::remove_dir_all(dir);
+    if installer.installer_type != "zip" {
+        // An exe made for a processor OTW here cannot run is not put in place.
+        crate::select::check_program(download, on)?;
+    }
     std::fs::create_dir_all(dir)?;
     if installer.installer_type != "zip" {
         let name = match &entry.target {
@@ -258,6 +263,9 @@ fn stage(
                 nested.relative_path, installer.url
             )));
         }
+        // The same for each program the manifest names; the staging folder
+        // is removed by the caller, so nothing stays.
+        crate::select::check_program(&dir.join(&rel), on)?;
         let Some(links_dir) = &links_dir else {
             continue;
         };
@@ -414,6 +422,18 @@ pub fn update(
     app: &InstalledApp,
     new: &NewVersion,
 ) -> Result<()> {
+    update_on(system, files, app, new, &crate::select::native_arch())
+}
+
+/// [`update`] on a computer with the processor `on`: a program made for
+/// another one that cannot run here is refused before any file moves.
+pub fn update_on(
+    system: &mut dyn System,
+    files: &mut dyn Files,
+    app: &InstalledApp,
+    new: &NewVersion,
+    on: &Arch,
+) -> Result<()> {
     if !app.portable {
         return Err(Error::Unsupported(format!(
             "{} was not installed as a portable program",
@@ -442,7 +462,7 @@ pub fn update(
         done: Vec::new(),
     };
     let _ = std::fs::remove_dir_all(&swap.backup);
-    let staged = match stage(&*files, new.installer, &entry, new.download, &swap.staging) {
+    let staged = match stage(&*files, new.installer, &entry, new.download, &swap.staging, on) {
         Ok(s) => s,
         Err(e) => {
             swap.clean_up();
@@ -902,6 +922,99 @@ pub(crate) mod tests {
                 .count(),
             1
         );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    fn pe(machine: u16, tag: &[u8]) -> Vec<u8> {
+        let mut head = vec![0u8; 0x200];
+        head[..2].copy_from_slice(b"MZ");
+        head[0x3C..0x40].copy_from_slice(&0x80u32.to_le_bytes());
+        head[0x80..0x84].copy_from_slice(b"PE\0\0");
+        head[0x84..0x86].copy_from_slice(&machine.to_le_bytes());
+        head[0x100..0x100 + tag.len()].copy_from_slice(tag);
+        head
+    }
+
+    fn untouched(location: &Path, old: &[u8]) {
+        assert_eq!(std::fs::read(location.join("jq.exe")).unwrap(), old);
+        let parent = location.parent().unwrap();
+        assert_eq!(std::fs::read_dir(parent).unwrap().count(), 1, "no staging left");
+    }
+
+    #[test]
+    fn a_portable_exe_for_another_processor_is_refused_and_leaves_nothing() {
+        let dir = temp_dir("portable-exe-arch");
+        let old = pe(0xAA64, b"old");
+        let (mut m, location, _) = jq_machine(&dir, &old);
+        let download = dir.join("jq-windows-amd64.exe");
+        std::fs::write(&download, pe(0x8664, b"new")).unwrap();
+        let jq = m.apps[0].clone();
+        let new = NewVersion {
+            installer: &portable_exe(),
+            download: &download,
+            sha256: "ab",
+            version: "1.8.2",
+        };
+        let err = update_on(&mut m, &mut RealFiles, &jq, &new, &Arch::Arm64).unwrap_err();
+        assert!(
+            matches!(&err, Error::OtherProcessor { made_for, on, .. } if made_for == "x64" && on == "arm64"),
+            "{err:?}"
+        );
+        untouched(&location, &old);
+        assert_eq!(value(&m, "DisplayVersion"), "1.8.1");
+        // An x86 portable still installs on x64; an arm64 one on ARM64.
+        std::fs::write(&download, pe(0x14C, b"x86")).unwrap();
+        update_on(&mut m, &mut RealFiles, &jq, &new, &Arch::X64).unwrap();
+        assert_eq!(std::fs::read(location.join("jq.exe")).unwrap(), pe(0x14C, b"x86"));
+        std::fs::write(&download, pe(0xAA64, b"arm")).unwrap();
+        update_on(&mut m, &mut RealFiles, &jq, &new, &Arch::Arm64).unwrap();
+        assert_eq!(std::fs::read(location.join("jq.exe")).unwrap(), pe(0xAA64, b"arm"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_zip_whose_named_exe_is_for_another_processor_is_refused_and_leaves_nothing() {
+        let dir = temp_dir("portable-zip-arch");
+        let (mut m, location, _) = rg_machine(&dir);
+        let (installer, download) = rg_zip(&dir);
+        let x64 = pe(0x8664, b"rg");
+        std::fs::write(
+            &download,
+            crate::zip::build(&[
+                ("ripgrep-16.0.0-x86_64-pc-windows-msvc/rg.exe", &x64),
+                ("ripgrep-16.0.0-x86_64-pc-windows-msvc/other.exe", &pe(0x8664, b"o")),
+            ]),
+        )
+        .unwrap();
+        let rg = m.apps[0].clone();
+        let new = NewVersion {
+            installer: &installer,
+            download: &download,
+            sha256: "ab",
+            version: "16.0.0",
+        };
+        let err = update_on(&mut m, &mut RealFiles, &rg, &new, &Arch::Arm64).unwrap_err();
+        assert!(err.to_string().contains("rg.exe is an x64 program"), "{err}");
+        let old = location.join("ripgrep-15.2.0-x86_64-pc-windows-msvc");
+        assert_eq!(std::fs::read(old.join("rg.exe")).unwrap(), b"MZ rg 15");
+        assert!(!location.join("ripgrep-16.0.0-x86_64-pc-windows-msvc").exists());
+        assert_eq!(std::fs::read_dir(location.parent().unwrap()).unwrap().count(), 1);
+        assert_eq!(value(&m, "DisplayVersion"), "15.2.0");
+        // On x64 it is put in place; a program the manifest does not
+        // name is not looked at (other.exe is the wrong processor there too).
+        update_on(&mut m, &mut RealFiles, &rg, &new, &Arch::X64).unwrap();
+        // An arm64 exe on ARM64 passes beside an unnamed x64 one.
+        let (mut m2, _, _) = rg_machine(&temp_dir("portable-zip-arch2"));
+        std::fs::write(
+            &download,
+            crate::zip::build(&[
+                ("ripgrep-16.0.0-x86_64-pc-windows-msvc/rg.exe", &pe(0xAA64, b"rg")),
+                ("ripgrep-16.0.0-x86_64-pc-windows-msvc/other.exe", &x64),
+            ]),
+        )
+        .unwrap();
+        let rg2 = m2.apps[0].clone();
+        update_on(&mut m2, &mut RealFiles, &rg2, &new, &Arch::Arm64).unwrap();
         std::fs::remove_dir_all(dir).unwrap();
     }
 
