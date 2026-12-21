@@ -31,6 +31,7 @@ mod list_scroll;
 mod list_icons;
 mod list_icon_arrange;
 mod list_icon_line;
+mod list_checks;
 mod list_view_rect;
 mod list_sort;
 mod propsheet;
@@ -443,11 +444,11 @@ impl GuestMemory for Program {
                 let at = format!("{} {}", view.get32(self, 9) as i32, view.get32(self, 10) as i32);
                 Seen(code, view.get32(self, 4) as i32, view.get32(self, 5) as i32, Some(at))
             }
-            // LVN_ITEMCHANGED: uNewState and uOldState too;
+            // LVN_ITEMCHANGED (and LVN_ITEMCHANGING): uNewState and uOldState too;
             // LVN_ODSTATECHANGED (NMLVODSTATECHANGE, laid out as
             // NMLISTVIEW's first fields): iFrom, iTo and the states
             // (#765).
-            -101 | -115 => {
+            -100 | -101 | -115 => {
                 let view = View::new(&self.memory, &NMLISTVIEW, lparam);
                 let states = format!("{:x} {:x}", view.get32(self, 6), view.get32(self, 7));
                 Seen(code, view.get32(self, 4) as i32, view.get32(self, 5) as i32, Some(states))

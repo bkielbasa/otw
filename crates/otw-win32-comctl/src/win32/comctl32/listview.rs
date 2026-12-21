@@ -41,6 +41,9 @@ pub(super) const LVIS_FOCUSED: u32 = 0x1;
 pub(super) const LVIS_SELECTED: u32 = 0x2;
 pub(super) const LVIS_STATEIMAGEMASK: u32 = 0xF000;
 pub(super) const LVN_ITEMCHANGED: u32 = -101i32 as u32;
+/// An item's state about to change; the parent's nonzero answer
+/// refuses it (sent before a check box's toggle, #1237).
+pub(super) const LVN_ITEMCHANGING: u32 = -100i32 as u32;
 /// An item dragged with the left or the right button (#741).
 pub(super) const LVN_BEGINDRAG: u32 = -109i32 as u32;
 pub(super) const LVN_BEGINRDRAG: u32 = -111i32 as u32;
@@ -876,7 +879,7 @@ fn notify_list_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, cod
     }
     let _ = memory.write_bytes(block, &vec![0u8; size as usize]);
     let view = crate::win32::x64::View::new(memory, &crate::win32::x64::NMLISTVIEW, block);
-    let changed = if code == LVN_ITEMCHANGED { 8 } else { 0 };
+    let changed = if matches!(code, LVN_ITEMCHANGED | LVN_ITEMCHANGING) { 8 } else { 0 };
     for (index, value) in [(0, hwnd), (1, id), (2, code), (4, item as u32), (5, sub), (6, new_state), (7, old_state), (8, changed), (9, at.0 as u32), (10, at.1 as u32), (11, lparam)] {
         view.set(memory, index, value);
     }
@@ -915,9 +918,12 @@ pub(super) fn set_states(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
         for &(index, state, mask) in wanted {
             if let Some(old) = list.items.state(index) {
                 let new = (old & !mask) | (state & mask);
+                // (The parent is told the states under the mask, as
+                // Windows' uNewState and uOldState: a selected item's
+                // check box toggled is "new 2000 old 1000", #1237.)
                 if new != old {
                     list.items.set_state(index, new);
-                    changes.push((index, new, old));
+                    changes.push((index, new & mask, old & mask));
                 }
             }
         }
@@ -989,6 +995,33 @@ pub(super) fn set_state(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u3
         wanted
     });
     set_states(ctx, memory, hwnd, &wanted);
+}
+
+/// The state image index after `index` in a state list of `count`
+/// images: the next, the first (1) past the last; 0 (none) is followed
+/// by 1. Check boxes go 1, 2, 1; a program's list of three 1, 2, 3, 1
+/// (#1237, lv1066.c round lv1237).
+pub(super) fn next_check(index: u32, count: u32) -> u32 {
+    if index + 1 > count.max(1) { 1 } else { index + 1 }
+}
+
+/// LVS_EX_CHECKBOXES: item `index`'s check box toggled, by a click on
+/// its state image or by Space, as Windows' list (#1237): its state image
+/// index the next (`next_check`) of the state list's, the parent asked
+/// first (LVN_ITEMCHANGING, uChanged LVIF_STATE; a nonzero answer leaves
+/// it) and then told (LVN_ITEMCHANGED). The selection and the focus stay.
+pub(super) fn toggle_check(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize) {
+    let Some((old, states)) = with_list(ctx, hwnd, |list| list.items.state(index).map(|state| (state, list.images[2]))) else { return };
+    let count = {
+        let shared = ctx.shared.borrow();
+        let lists = shared.ext.find::<crate::win32::commctrl::ImageLists>();
+        lists.and_then(|lists| lists.get(&states)).map_or(2, |list| list.images.len() as u32)
+    };
+    let next = next_check((old & LVIS_STATEIMAGEMASK) >> 12, count) << 12;
+    if notify_list(ctx, memory, hwnd, LVN_ITEMCHANGING, index as i32, 0, next, old & LVIS_STATEIMAGEMASK) != 0 || !is_window(ctx, hwnd) {
+        return;
+    }
+    set_state(ctx, memory, hwnd, index, next, LVIS_STATEIMAGEMASK);
 }
 
 /// Item `index` selected and focused alone, the selection mark (a click,

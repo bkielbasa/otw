@@ -1094,6 +1094,21 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                 edit_timer(ctx, memory, hwnd, true);
             }
             user::set_focus(ctx, memory, hwnd);
+            // On an item's state image (where LVM_HITTEST finds it, in
+            // every view; #1237): NM_CLICK (NM_DBLCLK) and, with check
+            // boxes, the box toggled after it; the selection, the focus
+            // and the drag stay out, and a double click opens nothing,
+            // as in both versions of Windows' list.
+            let (hit, _, flags) = hit_test(ctx, memory, hwnd, x, y, false);
+            if hit >= 0 && flags == LVHT_ONITEMSTATEICON {
+                with_list(ctx, hwnd, |list| list.slow_click = None);
+                edit_timer(ctx, memory, hwnd, false);
+                notify_at(ctx, memory, hwnd, if msg == 0x0203 { NM_DBLCLK } else { NM_CLICK }, hit, (x, y));
+                if is_window(ctx, hwnd) && with_list(ctx, hwnd, |list| list.ex_style & LVS_EX_CHECKBOXES != 0) {
+                    toggle_check(ctx, memory, hwnd, hit as usize);
+                }
+                return 0;
+            }
             let index = match pressed_item(ctx, memory, hwnd, x, y) {
                 Pressed::Scrolled => return 0,
                 Pressed::Item(index) => Some(index),
@@ -1125,12 +1140,6 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                 notify_at(ctx, memory, hwnd, if msg == 0x0203 { NM_DBLCLK } else { NM_CLICK }, -1, (x, y));
                 return 0;
             };
-            let checkboxes = with_list(ctx, hwnd, |list| list.ex_style & LVS_EX_CHECKBOXES != 0);
-            if checkboxes && x < 18 && view_of(ctx, hwnd) == LVS_REPORT {
-                let state = with_list(ctx, hwnd, |list| list.items.state(index).unwrap_or(0));
-                let checked = (state & LVIS_STATEIMAGEMASK) >> 12 == 2;
-                set_state(ctx, memory, hwnd, index, if checked { 1 << 12 } else { 2 << 12 }, LVIS_STATEIMAGEMASK);
-            }
             if msg == 0x0203 {
                 // The first click selected already; a double click on one
                 // of several selected items opens them all.
@@ -1272,14 +1281,28 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                     let Some(next) = grid_of(ctx, memory, hwnd).key(crate::win32::listselect::turned(wparam, mirrored), focused) else { return 0 };
                     next
                 }
-                // Space: the focused item's checkbox toggles, and it is
-                // selected (Ctrl+Space: toggled).
+                // Space: the focused item's check box toggles, then it is
+                // selected; Ctrl+Space: its selection toggles, then its
+                // check box (#1237: both versions, measured).
                 0x20 => {
                     let Some(index) = focused else { return 0 };
-                    if with_list(ctx, hwnd, |list| list.ex_style & LVS_EX_CHECKBOXES != 0) {
-                        let state = with_list(ctx, hwnd, |list| list.items.state(index).unwrap_or(0));
-                        let checked = (state & LVIS_STATEIMAGEMASK) >> 12 == 2;
-                        set_state(ctx, memory, hwnd, index, if checked { 1 << 12 } else { 2 << 12 }, LVIS_STATEIMAGEMASK);
+                    let boxes = with_list(ctx, hwnd, |list| list.ex_style & LVS_EX_CHECKBOXES != 0);
+                    let ctrl = ctx.shared.borrow().gui.keys[0x11] & 0x80 != 0;
+                    if ctrl {
+                        key_selection(ctx, memory, hwnd, index, true);
+                    }
+                    if boxes && is_window(ctx, hwnd) {
+                        toggle_check(ctx, memory, hwnd, index);
+                    }
+                    if ctrl {
+                        return 0;
+                    }
+                    // (Space on a focused item that is selected leaves the
+                    // others selected: "A1 W" keeps item 1, #1237.)
+                    let shift = ctx.shared.borrow().gui.keys[0x10] & 0x80 != 0;
+                    let kept = with_list(ctx, hwnd, |list| list.items.state(index).is_some_and(|s| s & (LVIS_FOCUSED | LVIS_SELECTED) == LVIS_FOCUSED | LVIS_SELECTED));
+                    if !shift && kept {
+                        return 0;
                     }
                     index
                 }

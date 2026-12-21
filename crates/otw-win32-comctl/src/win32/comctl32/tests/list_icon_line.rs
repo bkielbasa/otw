@@ -8,9 +8,9 @@ use super::list_scroll::list_bar;
 use super::*;
 
 /// One list of a replay of lv1084: the image lists by size, the fonts.
-struct Bench<'a> {
-    ctx: &'a ApiContext,
-    v6: bool,
+pub(super) struct Bench<'a> {
+    pub(super) ctx: &'a ApiContext,
+    pub(super) v6: bool,
 }
 
 impl Bench<'_> {
@@ -40,7 +40,7 @@ impl Bench<'_> {
     /// The list of one of lv1066.c's runs (`run1125`), made in the
     /// view its first step names, of 30 items; G steps before that one
     /// change the system's icon metrics before the list is made.
-    fn start(&self, program: &mut Program, run: &str) -> u32 {
+    pub(super) fn start(&self, program: &mut Program, run: &str) -> u32 {
         let mut steps = run.split(' ');
         let view = loop {
             let step = steps.next().unwrap();
@@ -139,7 +139,7 @@ impl Bench<'_> {
     /// spacing set (P 60 x 40, R -1), WM_THEMECHANGED (H),
     /// WM_SYSCOLORCHANGE (Y), WM_SETTINGCHANGE (T and its kinds) and
     /// the system's icon metrics (G, `system`).
-    fn step(&self, program: &mut Program, lv: u32, step: &str, (segoe, arial): (u32, u32)) {
+    pub(super) fn step(&self, program: &mut Program, lv: u32, step: &str, (segoe, arial): (u32, u32)) {
         if let Some(kind) = step.strip_prefix('G') {
             return self.system(program, kind);
         }
@@ -1128,7 +1128,7 @@ fn state_images_and_check_boxes_are_drawn_before_the_items_images() {
 }
 
 /// LVM_HITTEST at (x, y): the item and the flags.
-fn hit_at(ctx: &ApiContext, program: &mut Program, lv: u32, x: i32, y: i32) -> (i32, u32) {
+pub(super) fn hit_at(ctx: &ApiContext, program: &mut Program, lv: u32, x: i32, y: i32) -> (i32, u32) {
     for (offset, value) in [(0, x as u32), (4, y as u32), (8, 0), (12, 0)] {
         program.write_u32(0x7_1000 + offset, value).unwrap();
     }
