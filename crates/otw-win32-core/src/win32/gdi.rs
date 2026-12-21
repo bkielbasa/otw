@@ -38,6 +38,8 @@ mod test_support;
 #[cfg(test)]
 mod text_tests;
 #[cfg(test)]
+mod raster_tests;
+#[cfg(test)]
 mod compose_tests;
 #[cfg(test)]
 mod dib_tests;
@@ -228,6 +230,111 @@ impl LogFont {
             return gfx::system_face();
         }
         gfx::pick_face(self.cell_height(), self.weight >= 600)
+    }
+
+    /// The raster font a DC with these attributes draws this LOGFONT (as
+    /// selected, before `on_dc`) in. Windows realizes a raster font on
+    /// the device: the LOGFONT's height in device pixels (by the length
+    /// of a logical unit up the page, rounded, at least 1; no height
+    /// stays the device's default) and its width in device pixels (along
+    /// the page) select the font MM_TEXT selects for them, which is drawn
+    /// at its device size, and its metrics, extents and widths are that
+    /// font's scaled back to logical units, halves up (measured:
+    /// scripts/windows-oracle/hfont1255.c, #1255: 1477 lines of seven
+    /// raster fonts in eleven modes, the ink of each drawn string as
+    /// MM_TEXT's at the device height). Where a logical unit is a pixel
+    /// both ways it is the LOGFONT itself.
+    pub fn on_device(self, attrs: &DcAttrs) -> DeviceFont {
+        let [xx, yx, xy, yy] = crate::win32::gdipath::linear(attrs);
+        let usable = |v: f64| if v.is_finite() && v > 0.0 && (v - 1.0).abs() > 1e-6 { v } else { 1.0 };
+        let across = usable(f64::from(xx).hypot(f64::from(yx)));
+        let up = usable(f64::from(xy).hypot(f64::from(yy)));
+        let mut font = self;
+        let device = |v: i32, scale: f64| {
+            if v == 0 || scale == 1.0 {
+                return v;
+            }
+            let pixels = f64::from(half_up(f64::from(v.unsigned_abs()) * scale)).clamp(1.0, f64::from(i32::MAX / 2)) as i32;
+            pixels * v.signum()
+        };
+        font.height = device(font.height, up);
+        font.width = device(font.width, across);
+        let face = font.face();
+        DeviceFont { font, face, across, up }
+    }
+}
+
+/// `v` rounded to a whole number, halves up, a millionth of it either
+/// way taken as exact: the DC's transform is single precision, so two
+/// thirds of a pixel times 19.5 is 19.4999990 (MS Sans Serif's ascent
+/// of 13 at two thirds is 20 on Windows, hfont1255.c).
+pub fn half_up(v: f64) -> i32 {
+    (v + 0.5 + v.abs() * 1e-6).floor() as i32
+}
+
+/// A raster font as a DC realizes it (`LogFont::on_device`): the LOGFONT
+/// in device pixels, the bitmap face that selects, and how many device
+/// pixels a logical unit is along the page and up it.
+#[derive(Clone)]
+pub struct DeviceFont {
+    pub font: LogFont,
+    pub face: &'static FontFace,
+    pub across: f64,
+    pub up: f64,
+}
+
+impl DeviceFont {
+    /// Device pixels along the page in logical units, halves up.
+    pub fn logical_x(&self, pixels: i32) -> i32 {
+        Self::back(pixels, self.across)
+    }
+
+    /// Device pixels up the page in logical units, halves up.
+    pub fn logical_y(&self, pixels: i32) -> i32 {
+        Self::back(pixels, self.up)
+    }
+
+    fn back(pixels: i32, scale: f64) -> i32 {
+        if scale == 1.0 {
+            return pixels;
+        }
+        half_up(f64::from(pixels) / scale)
+    }
+
+    /// The width of `text` in logical units: the device face's, scaled
+    /// back as a whole (GetTextExtentPoint32).
+    pub fn text_width(&self, text: &[u8]) -> i32 {
+        self.logical_x(self.face.text_width(text))
+    }
+
+    /// A character's advance in logical units (GetCharWidth).
+    pub fn advance(&self, byte: u8) -> i32 {
+        self.logical_x(self.face.advance(byte))
+    }
+
+    /// The cell's height and ascent in logical units.
+    pub fn cell(&self) -> (i32, i32) {
+        (self.logical_y(self.face.height), self.logical_y(self.face.ascent))
+    }
+
+    /// Logical advances (ExtTextOut's lpDx) as device ones: each
+    /// character's logical place along the page in device pixels.
+    pub fn device_advances(&self, advances: &[i32]) -> Vec<i32> {
+        if self.across == 1.0 {
+            return advances.to_vec();
+        }
+        let mut place = 0i64;
+        let mut before = 0;
+        advances
+            .iter()
+            .map(|&a| {
+                place += i64::from(a);
+                let at = half_up(place as f64 * self.across);
+                let step = at - before;
+                before = at;
+                step
+            })
+            .collect()
     }
 }
 
@@ -759,6 +866,12 @@ impl GdiState {
         self.font(attrs.font).on_dc(attrs)
     }
 
+    /// The bitmap face a DC with these attributes draws its font in, on
+    /// the device (`LogFont::on_device`).
+    pub fn dc_raster(&self, attrs: &DcAttrs) -> DeviceFont {
+        self.font(attrs.font).on_device(attrs)
+    }
+
     fn palette_of(&self, dc: &DcAttrs) -> Vec<Rgb> {
         match self.objects.get(&dc.palette) {
             Some(GdiObject::Palette(entries)) => entries.clone(),
@@ -927,8 +1040,11 @@ pub struct DrawCtx {
     pub pen: gdipen::PenDraw,
     pub fill: Fill,
     pub mono: MonoColors,
+    /// The bitmap face text is drawn in, on the device (`raster.face`).
     pub face: &'static FontFace,
     pub font: LogFont,
+    /// The DC's font as a raster font on the device (`LogFont::on_device`).
+    pub raster: DeviceFont,
 }
 
 impl DrawCtx {
@@ -1056,6 +1172,7 @@ fn resolve(shared: &SharedState, hdc: u32) -> Option<Resolved> {
         _ => None,
     };
     let font = gdi.dc_font(&dc.attrs);
+    let raster = gdi.dc_raster(&dc.attrs);
     let mut attrs = dc.attrs.clone();
     if attrs.mirrored() {
         attrs.layout_width = mirror::width(shared, dc);
@@ -1065,8 +1182,9 @@ fn resolve(shared: &SharedState, hdc: u32) -> Option<Resolved> {
         pen: gdi.pen_draw(&dc.attrs, origin),
         fill: gdi.fill_of(&dc.attrs, dc.attrs.brush),
         mono: gdi.mono_colors(&dc.attrs),
-        face: font.face(),
+        face: raster.face,
         font,
+        raster,
         attrs,
         origin,
     };

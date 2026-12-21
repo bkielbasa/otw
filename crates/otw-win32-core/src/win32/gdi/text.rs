@@ -103,11 +103,11 @@ pub fn text_extent(ctx: &ApiContext, hdc: u32, text: &[u8]) -> (i32, i32) {
         .get(&hdc)
         .map(|dc| dc.attrs.clone())
         .unwrap_or_default();
-    let face = shared.gdi.dc_font(&attrs).face();
-    (
-        face.text_width(text) + attrs.char_extra * text.len() as i32,
-        face.height,
-    )
+    // (On a scaled DC the device face's width scaled back as a whole:
+    // MS Sans Serif's 74 of "Hello, World" 37 where two device pixels
+    // are a logical unit, 25 at three; hfont1255.c, #1255.)
+    let font = shared.gdi.dc_raster(&attrs);
+    (font.text_width(text) + attrs.char_extra * text.len() as i32, font.cell().0)
 }
 
 /// A line of text drawn at a logical point (the top left of its cell) in
@@ -158,8 +158,8 @@ pub fn text_line_dir(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x
 /// How DrawText measures its lines: the DC's TrueType font, or its
 /// bitmap face.
 enum LineFont {
-    /// The face, and the DC (for text past it, `mixed`).
-    Bitmap(&'static FontFace, u32),
+    /// The face on the device, and the DC (for text past it, `mixed`).
+    Bitmap(DeviceFont, u32),
     TrueType(crate::win32::ttfont::Font, DcAttrs),
 }
 
@@ -179,7 +179,7 @@ impl LineFont {
         }
         let shared = ctx.shared.borrow();
         let attrs = shared.gdi.dcs.get(&hdc).map(|dc| dc.attrs.clone()).unwrap_or_default();
-        LineFont::Bitmap(shared.gdi.dc_font(&attrs).face(), hdc)
+        LineFont::Bitmap(shared.gdi.dc_raster(&attrs), hdc)
     }
 
     /// Each code unit's advance.
@@ -188,7 +188,7 @@ impl LineFont {
             LineFont::Bitmap(_, hdc) if crate::win32::ttfont::beyond_bitmap(units) => {
                 mixed::advances_on_dc(ctx, *hdc, units).map(|(advances, _)| advances).unwrap_or_else(|| vec![0; units.len()])
             }
-            LineFont::Bitmap(face, _) => crate::win32::unicode::wide_to_ansi(units).iter().map(|&b| face.advance(b)).collect(),
+            LineFont::Bitmap(font, _) => crate::win32::unicode::wide_to_ansi(units).iter().map(|&b| font.advance(b)).collect(),
             LineFont::TrueType(font, attrs) => {
                 let linked = crate::win32::ttfont::link_on_dc(ctx, attrs, font, units);
                 crate::win32::ttfont::unit_advances(&linked, attrs, units)
@@ -198,7 +198,7 @@ impl LineFont {
 
     pub(super) fn width(&self, ctx: &ApiContext, units: &[u16]) -> i32 {
         match self {
-            LineFont::Bitmap(face, _) if !crate::win32::ttfont::beyond_bitmap(units) => face.text_width(&crate::win32::unicode::wide_to_ansi(units)),
+            LineFont::Bitmap(font, _) if !crate::win32::ttfont::beyond_bitmap(units) => font.text_width(&crate::win32::unicode::wide_to_ansi(units)),
             _ => match self.line(ctx, units, None, false) {
                 Some(line) => line.width(),
                 None => self.advances(ctx, units).iter().sum(),
@@ -264,7 +264,7 @@ impl LineFont {
     /// The line height and the ascent.
     pub(super) fn cell(&self) -> (i32, i32) {
         match self {
-            LineFont::Bitmap(face, _) => (face.height, face.ascent),
+            LineFont::Bitmap(font, _) => font.cell(),
             LineFont::TrueType(font, _) => {
                 let tm = font.text_metrics();
                 (tm.height, tm.ascent)

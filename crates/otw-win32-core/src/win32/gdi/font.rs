@@ -159,18 +159,27 @@ pub(super) fn logfont_bytes(font: &LogFont) -> Vec<u8> {
 }
 
 pub(crate) fn textmetric_bytes(font: &LogFont) -> Vec<u8> {
-    let face = font.face();
-    let descent = face.height - face.ascent;
+    textmetric_bytes_on(&DeviceFont { font: font.clone(), face: font.face(), across: 1.0, up: 1.0 })
+}
+
+/// TEXTMETRIC of a raster font as a DC realizes it: its device face's,
+/// scaled back to logical units halves up, the descent the height less
+/// the ascent (measured: scripts/windows-oracle/hfont1255.c, #1255; MS
+/// Sans Serif's cell of 16 two device pixels a logical unit is 8 7 1 2,
+/// the average width 4 of 7, at two thirds 24 20 4 5 and 11).
+pub(crate) fn textmetric_bytes_on(device: &DeviceFont) -> Vec<u8> {
+    let (font, face) = (&device.font, device.face);
     let internal = (face.height - (font.cell_height() as f32 / 1.2) as i32).max(0);
+    let (height, ascent) = device.cell();
     let mut bytes = Vec::with_capacity(56);
     for value in [
-        face.height,
-        face.ascent,
-        descent,
-        internal,
+        height,
+        ascent,
+        height - ascent,
+        device.logical_y(internal),
         0,
-        face.average_width(),
-        face.max_width(),
+        device.logical_x(face.average_width()),
+        device.logical_x(face.max_width()),
         if face.bold { 700 } else { 400 },
         0,
         96,

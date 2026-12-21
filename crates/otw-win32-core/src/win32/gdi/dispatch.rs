@@ -2080,6 +2080,9 @@ pub fn dispatch(
                     (x, y)
                 };
                 let face = dctx.face;
+                // (lpDx is logical: on a scaled DC its places on the
+                // device, the raster font drawn at its device size.)
+                let dx = dx.as_deref().map(|widths| dctx.raster.device_advances(widths));
                 let width = match &dx {
                     Some(widths) => widths.iter().sum(),
                     None => face.text_width(&text) + dctx.attrs.char_extra * text.len() as i32,
@@ -2115,7 +2118,7 @@ pub fn dispatch(
                 };
                 text_run_rising(&mut sub, dctx, sx, sy, &text, dx.as_deref(), &rises, opaque);
                 if align & 1 != 0 {
-                    new_pos = Some(updated_pos(align, (lx, ly), width));
+                    new_pos = Some(updated_pos(align, (lx, ly), dctx.raster.logical_x(width)));
                 }
             });
             if let Some(pos) = new_pos {
@@ -2140,9 +2143,10 @@ pub fn dispatch(
                     .get(&args[0])
                     .map(|dc| dc.attrs.clone())
                     .unwrap_or_default();
-                shared.gdi.dc_font(&attrs)
+                shared.gdi.dc_raster(&attrs)
             };
-            let metrics = textmetric_bytes(&font);
+            let metrics = textmetric_bytes_on(&font);
+            let font = font.font;
             if std::env::var_os("OTW_TRACE_GDI").is_some() {
                 let height = i32::from_le_bytes([metrics[0], metrics[1], metrics[2], metrics[3]]);
                 eprintln!("[gdi] GetTextMetrics dc={:#x} face={:?} height={height}", args[0], String::from_utf8_lossy(&font.face));
@@ -2182,7 +2186,7 @@ pub fn dispatch(
                     .get(&args[0])
                     .map(|dc| dc.attrs.clone())
                     .unwrap_or_default();
-                shared.gdi.dc_font(&attrs).face()
+                shared.gdi.dc_raster(&attrs)
             };
             let mut bytes = Vec::new();
             for code in args[1]..=args[2].min(args[1] + 1024) {
