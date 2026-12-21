@@ -1744,4 +1744,217 @@ mod tests {
         let windows: String = MOVE1199.lines().skip(1).map(|l| format!("{l}\n")).collect();
         assert_eq!(out, windows);
     }
+
+    // The share modes of a handle a child holds once its parent closed
+    // its own (inherited, passed as a standard handle, duplicated into
+    // it), against what Windows did (`share1198.c`'s run,
+    // `testdata/share1198-windows.txt`, #1198).
+
+    const SHARE1198: &str = include_str!("testdata/share1198-windows.txt");
+    const FILE1198: &str = "C:\\Share1198Dir\\target.data";
+    const OTHER1198: &str = "C:\\Share1198Dir\\other.data";
+    const MOVED1198: &str = "C:\\Share1198Dir\\moved.data";
+
+    /// `share1198.c`'s two files, on the test's drive C:; the folder on
+    /// the host.
+    fn share1198_drive() -> (crate::win32::crt::TestDir, ::std::path::PathBuf) {
+        let drive = crate::win32::crt::TestDir::drive("share1198");
+        let dir = drive.join("Share1198Dir");
+        ::std::fs::create_dir_all(&dir).unwrap();
+        for name in ["target.data", "other.data"] {
+            ::std::fs::write(dir.join(name), [0u8; 64]).unwrap();
+        }
+        (drive, dir)
+    }
+
+    /// The lines of `section` of share1198's output, each with its
+    /// newline.
+    fn share1198(section: &str) -> String {
+        let lines = SHARE1198.lines().skip_while(|l| *l != format!("== {section}")).skip(1);
+        let found: String = lines.take_while(|l| !l.is_empty()).map(|l| format!("{l}\n")).collect();
+        assert!(!found.is_empty(), "no `{section}`");
+        found
+    }
+
+    impl Process {
+        /// `share1198.c`'s tries: what this process may do with `path`
+        /// now (a file it deleted is made again in `dir`).
+        fn tries(&mut self, when: &str, path: &str, dir: &::std::path::Path) -> String {
+            let open = |me: &mut Self, access: u32, share: u32| match me.call("CreateFileA", &[path], &[access, share, 0, 3, 0, 0]) {
+                (u32::MAX, code) => format!("err {code}"),
+                (handle, _) => {
+                    assert_eq!(me.res("CloseHandle", &[handle]), "ok");
+                    "ok".to_string()
+                }
+            };
+            let (all, rw, attributes) = (open(self, 0x8000_0000, 7), open(self, 0x8000_0000, 3), open(self, 0, 0));
+            let mut moved = self.res_of("MoveFileA", &[path, MOVED1198]);
+            if moved == "ok" {
+                moved = format!("ok (back {})", self.res_of("MoveFileA", &[MOVED1198, path]));
+            }
+            let deleted = self.res_of("DeleteFileA", &[path]);
+            if deleted == "ok" {
+                ::std::fs::write(dir.join(path.rsplit('\\').next().unwrap()), [0u8; 64]).unwrap();
+            }
+            format!("  {when}: open read sharing all {all}, sharing read+write {rw}, attributes sharing nothing {attributes}, MoveFile {moved}, DeleteFile {deleted}\n")
+        }
+
+        /// Opened with `access` and `share`, inheritable or not, as
+        /// `share1198.c`'s open_file.
+        fn open_inheritable(&mut self, path: &str, access: u32, share: u32, inheritable: bool) -> u32 {
+            use crate::win32::GuestMemory;
+            // SECURITY_ATTRIBUTES { 12, NULL, bInheritHandle }
+            let sa = 0x2E00;
+            for (i, value) in [12, 0, u32::from(inheritable)].into_iter().enumerate() {
+                self.m.write_u32(sa + 4 * i as u32, value).unwrap();
+            }
+            let handle = self.call("CreateFileA", &[path], &[access, share, sa, 3, 0, 0]).0;
+            assert_ne!(handle, u32::MAX, "{path}");
+            handle
+        }
+
+        /// The child CreateProcess starts with `options`.
+        fn start(&self, options: crate::win32::LaunchOptions) -> Process {
+            let mut started = crate::win32::spawn::prepare(&self.ctx, b"C:\\SHARE1198.EXE", b"SHARE1198.EXE child", b"", options, true);
+            let ctx = crate::win32::ApiContext { shared: started.state(), ..Default::default() };
+            Process { ctx, m: crate::win32::nt6::testing::Sparse::new(4) }
+        }
+
+        /// `share1198.c`'s child's size: GetFileSizeEx of `handle`.
+        fn size(&mut self, handle: u32) -> String {
+            self.res("GetFileSizeEx", &[handle, 0x2C00])
+        }
+
+        /// The process ended: its handles are closed.
+        fn end(&self) {
+            let pid = self.ctx.shared.borrow().pid;
+            crate::win32::kobj::with(|k| k.close_all(pid));
+        }
+    }
+
+    const READ_WRITE: u32 = 0xC000_0000;
+    const READ: u32 = 0x8000_0000;
+
+    #[test]
+    fn an_inherited_handle_keeps_its_share_mode_after_its_parent_closes_its_own_as_on_windows() {
+        use ::std::fmt::Write;
+        let (_drive, dir) = share1198_drive();
+        let inherit = || crate::win32::LaunchOptions { inherit: true, ..Default::default() };
+
+        let mut parent = Process::new();
+        let mut out = String::new();
+        let h = parent.open_inheritable(FILE1198, READ_WRITE, 0, true);
+        writeln!(out, "parent: open ok\nchild: start ok").unwrap();
+        let mut child = parent.start(inherit());
+        out += &parent.tries("both hold it", FILE1198, &dir);
+        writeln!(out, "parent: close {}", parent.res("CloseHandle", &[h])).unwrap();
+        out += &parent.tries("the child holds it", FILE1198, &dir);
+        writeln!(out, "child: size {}, close {}", child.size(h), child.res("CloseHandle", &[h])).unwrap();
+        out += &parent.tries("nobody holds it", FILE1198, &dir);
+        child.end();
+        writeln!(out, "child: ended ok").unwrap();
+        assert_eq!(out, share1198("inherited, read and write, sharing nothing"));
+
+        let mut out = String::new();
+        let h = parent.open_inheritable(FILE1198, READ, 3, true);
+        writeln!(out, "parent: open ok\nchild: start ok").unwrap();
+        let mut child = parent.start(inherit());
+        writeln!(out, "parent: close {}", parent.res("CloseHandle", &[h])).unwrap();
+        out += &parent.tries("the child holds it", FILE1198, &dir);
+        writeln!(out, "child: size {}", child.size(h)).unwrap();
+        child.end();
+        writeln!(out, "child: ended ok").unwrap();
+        out += &parent.tries("the child ended", FILE1198, &dir);
+        assert_eq!(out, share1198("inherited, read, sharing read and write; the child ends"));
+
+        let mut out = String::new();
+        let h = parent.open_inheritable(FILE1198, READ_WRITE, 0, true);
+        writeln!(out, "parent: open ok\nchild: start ok").unwrap();
+        let child = parent.start(crate::win32::LaunchOptions::default());
+        writeln!(out, "parent: close {}", parent.res("CloseHandle", &[h])).unwrap();
+        out += &parent.tries("only the parent held it", FILE1198, &dir);
+        child.end();
+        assert_eq!(out, share1198("inheritable, but bInheritHandles FALSE"));
+    }
+
+    #[test]
+    fn only_the_listed_handles_keep_their_share_modes_in_the_child_as_on_windows() {
+        use ::std::fmt::Write;
+        let (_drive, dir) = share1198_drive();
+        let mut parent = Process::new();
+        let mut out = String::new();
+        let h = parent.open_inheritable(FILE1198, READ_WRITE, 0, true);
+        let h2 = parent.open_inheritable(OTHER1198, READ_WRITE, 0, true);
+        writeln!(out, "parent: open ok, other ok\nchild: start ok").unwrap();
+        // PROC_THREAD_ATTRIBUTE_HANDLE_LIST naming the other file only.
+        let mut child = parent.start(crate::win32::LaunchOptions { inherit: true, handles: Some(vec![h2]), ..Default::default() });
+        writeln!(out, "parent: close {}, other {}", parent.res("CloseHandle", &[h]), parent.res("CloseHandle", &[h2])).unwrap();
+        out += &parent.tries("not listed", FILE1198, &dir);
+        out += &parent.tries("listed", OTHER1198, &dir);
+        writeln!(out, "child: size {}, other {}", child.size(h), child.size(h2)).unwrap();
+        writeln!(out, "child: close other {}", child.res("CloseHandle", &[h2])).unwrap();
+        out += &parent.tries("listed, closed by the child", OTHER1198, &dir);
+        child.end();
+        writeln!(out, "child: ended ok").unwrap();
+        assert_eq!(out, share1198("a handle list naming the other file only"));
+    }
+
+    #[test]
+    fn a_standard_handle_keeps_its_share_mode_in_the_child_only_when_inherited_as_on_windows() {
+        use ::std::fmt::Write;
+        let (_drive, dir) = share1198_drive();
+        let mut parent = Process::new();
+        let with_error = |h: u32| crate::win32::LaunchOptions { inherit: true, std_handles: Some([0, 0, h]), ..Default::default() };
+
+        let mut out = String::new();
+        let h = parent.open_inheritable(FILE1198, READ_WRITE, 0, true);
+        writeln!(out, "parent: open ok\nchild: start ok").unwrap();
+        let mut child = parent.start(with_error(h));
+        let error = child.ctx.shared.borrow().std_handles[2];
+        assert_eq!(error, h);
+        writeln!(out, "parent: close {}", parent.res("CloseHandle", &[h])).unwrap();
+        out += &parent.tries("the child holds it", FILE1198, &dir);
+        writeln!(out, "child: size {}, close {}", child.size(error), child.res("CloseHandle", &[error])).unwrap();
+        out += &parent.tries("nobody holds it", FILE1198, &dir);
+        child.end();
+        writeln!(out, "child: ended ok").unwrap();
+        assert_eq!(out, share1198("standard error, inheritable"));
+
+        // Not inheritable: on Windows the child's standard error is no
+        // handle of its own (its size: ERROR_INVALID_HANDLE). OTW gives it
+        // one to the same file, which holds no share mode; that line is
+        // not compared (#1209).
+        let mut out = String::new();
+        let h = parent.open_inheritable(FILE1198, READ_WRITE, 0, false);
+        writeln!(out, "parent: open ok\nchild: start ok").unwrap();
+        let child = parent.start(with_error(h));
+        out += &parent.tries("both hold it", FILE1198, &dir);
+        writeln!(out, "parent: close {}", parent.res("CloseHandle", &[h])).unwrap();
+        out += &parent.tries("the parent closed it", FILE1198, &dir);
+        writeln!(out, "child: size err 6").unwrap();
+        child.end();
+        writeln!(out, "child: ended ok").unwrap();
+        assert_eq!(out, share1198("standard error, not inheritable"));
+    }
+
+    #[test]
+    fn a_handle_duplicated_into_the_child_keeps_its_share_mode_as_on_windows() {
+        use ::std::fmt::Write;
+        let (_drive, dir) = share1198_drive();
+        let mut parent = Process::new();
+        let mut out = String::new();
+        let h = parent.open_inheritable(FILE1198, READ_WRITE, 0, false);
+        writeln!(out, "parent: open ok\nchild: start ok").unwrap();
+        let mut child = parent.start(crate::win32::LaunchOptions { inherit: true, ..Default::default() });
+        let process = crate::win32::sync::open_process(&parent.ctx, child.ctx.shared.borrow().pid);
+        let (got, c) = parent.duplicate_with(h, process, 2);
+        writeln!(out, "parent: duplicate {got}").unwrap();
+        writeln!(out, "parent: close {}", parent.res("CloseHandle", &[h])).unwrap();
+        out += &parent.tries("the child holds it", FILE1198, &dir);
+        writeln!(out, "child: size {}, close {}", child.size(c), child.res("CloseHandle", &[c])).unwrap();
+        out += &parent.tries("nobody holds it", FILE1198, &dir);
+        child.end();
+        writeln!(out, "child: ended ok").unwrap();
+        assert_eq!(out, share1198("DuplicateHandle into the child"));
+    }
 }

@@ -1,0 +1,65 @@
+Windows 6.2.9200
+
+== inherited, read and write, sharing nothing
+parent: open ok
+child: start ok
+  both hold it: open read sharing all err 32, sharing read+write err 32, attributes sharing nothing ok, MoveFile err 32, DeleteFile err 32
+parent: close ok
+  the child holds it: open read sharing all err 32, sharing read+write err 32, attributes sharing nothing ok, MoveFile err 32, DeleteFile err 32
+child: size ok, close ok
+  nobody holds it: open read sharing all ok, sharing read+write ok, attributes sharing nothing ok, MoveFile ok (back ok), DeleteFile ok
+child: ended ok
+
+== inherited, read, sharing read and write; the child ends
+parent: open ok
+child: start ok
+parent: close ok
+  the child holds it: open read sharing all ok, sharing read+write ok, attributes sharing nothing ok, MoveFile err 32, DeleteFile err 32
+child: size ok
+child: ended ok
+  the child ended: open read sharing all ok, sharing read+write ok, attributes sharing nothing ok, MoveFile ok (back ok), DeleteFile ok
+
+== inheritable, but bInheritHandles FALSE
+parent: open ok
+child: start ok
+parent: close ok
+  only the parent held it: open read sharing all ok, sharing read+write ok, attributes sharing nothing ok, MoveFile ok (back ok), DeleteFile ok
+
+== a handle list naming the other file only
+parent: open ok, other ok
+child: start ok
+parent: close ok, other ok
+  not listed: open read sharing all ok, sharing read+write ok, attributes sharing nothing ok, MoveFile ok (back ok), DeleteFile ok
+  listed: open read sharing all err 32, sharing read+write err 32, attributes sharing nothing ok, MoveFile err 32, DeleteFile err 32
+child: size err 6, other ok
+child: close other ok
+  listed, closed by the child: open read sharing all ok, sharing read+write ok, attributes sharing nothing ok, MoveFile ok (back ok), DeleteFile ok
+child: ended ok
+
+== standard error, inheritable
+parent: open ok
+child: start ok
+parent: close ok
+  the child holds it: open read sharing all err 32, sharing read+write err 32, attributes sharing nothing ok, MoveFile err 32, DeleteFile err 32
+child: size ok, close ok
+  nobody holds it: open read sharing all ok, sharing read+write ok, attributes sharing nothing ok, MoveFile ok (back ok), DeleteFile ok
+child: ended ok
+
+== standard error, not inheritable
+parent: open ok
+child: start ok
+  both hold it: open read sharing all err 32, sharing read+write err 32, attributes sharing nothing ok, MoveFile err 32, DeleteFile err 32
+parent: close ok
+  the parent closed it: open read sharing all ok, sharing read+write ok, attributes sharing nothing ok, MoveFile ok (back ok), DeleteFile ok
+child: size err 6
+child: ended ok
+
+== DuplicateHandle into the child
+parent: open ok
+child: start ok
+parent: duplicate ok
+parent: close ok
+  the child holds it: open read sharing all err 32, sharing read+write err 32, attributes sharing nothing ok, MoveFile err 32, DeleteFile err 32
+child: size ok, close ok
+  nobody holds it: open read sharing all ok, sharing read+write ok, attributes sharing nothing ok, MoveFile ok (back ok), DeleteFile ok
+child: ended ok

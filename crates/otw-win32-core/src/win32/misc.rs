@@ -316,13 +316,21 @@ pub fn dispatch(
             ctx.shared.borrow_mut().last_error = 2;
             0
         }
-        "GetFileSizeEx" => match crate::win32::crt::file_size(ctx, args[0]) {
-            Some(size) => {
-                let _ = memory.write_bytes(args[1], &size.to_le_bytes());
-                1
+        "GetFileSizeEx" => {
+            // (Of a file another process passed too, and a handle that is
+            // none fails with ERROR_INVALID_HANDLE: `share1198.c`, #1198.)
+            crate::win32::ipc::adopt_files(ctx, &[u64::from(args[0])]);
+            match crate::win32::crt::file_size(ctx, args[0]) {
+                Some(size) => {
+                    let _ = memory.write_bytes(args[1], &size.to_le_bytes());
+                    1
+                }
+                None => {
+                    ctx.shared.borrow_mut().last_error = 6;
+                    0
+                }
             }
-            None => 0,
-        },
+        }
         // FindFirstFileEx(name, info level, data, search op, filter, flags):
         // the standard information, every match.
         "FindFirstFileExW" | "FindFirstFileExA" => {

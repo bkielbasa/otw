@@ -391,15 +391,6 @@ pub fn prepare(parent: &ApiContext, path: &[u8], command_line: &[u8], directory:
         None if options.inherit => parent.shared.borrow().std_handles,
         None => [0; 3],
     };
-    let std_handles = wanted.map(|handle| std_handle_for(parent, parent_pid, pid, handle));
-    // What it gets of a console.
-    crate::win32::console::child_created(parent_pid, pid, options.creation_flags, options.hidden, options.title.clone());
-    // (A service takes none of the caller's scripted input.)
-    let lent = !helper && !options.service;
-    if lent {
-        // What a program it started before gave back comes first.
-        reclaim_script(parent);
-    }
     // The parent's own handles it gets: those marked inheritable, or
     // those listed (PROC_THREAD_ATTRIBUTE_HANDLE_LIST), when it lets the
     // child inherit handles. A file opened without an inheritable
@@ -412,6 +403,15 @@ pub fn prepare(parent: &ApiContext, path: &[u8], command_line: &[u8], directory:
     } else {
         Vec::new()
     };
+    let std_handles = wanted.map(|handle| std_handle_for(parent, parent_pid, pid, handle, &own));
+    // What it gets of a console.
+    crate::win32::console::child_created(parent_pid, pid, options.creation_flags, options.hidden, options.title.clone());
+    // (A service takes none of the caller's scripted input.)
+    let lent = !helper && !options.service;
+    if lent {
+        // What a program it started before gave back comes first.
+        reclaim_script(parent);
+    }
     // Its parent's process and thread handles (#299).
     let objects: Vec<(u32, crate::win32::sync::Object)> =
         own.iter().filter_map(|&handle| Some((handle, crate::win32::sync::handed_down(parent, handle)?))).collect();
@@ -432,6 +432,13 @@ pub fn prepare(parent: &ApiContext, path: &[u8], command_line: &[u8], directory:
     } else {
         Vec::new()
     };
+    // Each is the same open file as its parent's, with its access and
+    // share mode: it stands in the way of other opens, of a rename and of
+    // a delete until the child closes it or ends, the parent's closed or
+    // not (`share1198.c`, #1198).
+    for (handle, _, _) in &files {
+        crate::win32::shares::with(|s| s.duplicate((state.pid, *handle), (pid, *handle)));
+    }
     // What stays inheritable in the child, as in its parent.
     let own_inheritable = own.iter().copied().filter(|handle| state.own_inheritable.contains(handle)).collect();
     let next_handle = state.next_handle;
@@ -495,9 +502,15 @@ pub fn prepare(parent: &ApiContext, path: &[u8], command_line: &[u8], directory:
 /// The child's handle for standard handle `handle` of its parent: the
 /// same one when it inherited it, else a handle of its own to the same
 /// pipe or file; 0 (the console) for the console or what it cannot have.
-fn std_handle_for(parent: &ApiContext, parent_pid: u32, pid: u32, handle: u32) -> u32 {
+/// `inherited`: the parent's own handles the child inherits (a file among
+/// them is its standard handle by the same number, the one open file
+/// with one share mode: `share1198.c`, #1198).
+fn std_handle_for(parent: &ApiContext, parent_pid: u32, pid: u32, handle: u32, inherited: &[u32]) -> u32 {
     if is_console(handle) {
         return 0;
+    }
+    if inherited.contains(&handle) && parent.shared.borrow().files.contains_key(&handle) {
+        return handle;
     }
     if let Some(own) = kobj::with(|k| {
         if k.owns(pid, handle) {
