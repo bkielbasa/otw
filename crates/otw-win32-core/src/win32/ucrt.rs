@@ -130,6 +130,10 @@ pub struct State {
     fds: HashMap<i32, Fd>,
     /// The descriptors' translation modes (#942); one not here is text.
     fd_text: HashMap<i32, FdText>,
+    /// A read or write of a descriptor's file that a byte-range lock
+    /// refused during the call (#1179): the call ends with errno EACCES
+    /// and _doserrno ERROR_LOCK_VIOLATION ([`call`]).
+    lock_refused: bool,
     seed: u32,
     started: Option<std::time::Instant>,
     strings: HashMap<String, u32>,

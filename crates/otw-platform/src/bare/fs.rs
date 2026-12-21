@@ -405,6 +405,11 @@ impl File {
     pub fn sync_data(&self) -> io::Result<()> {
         self.sync_all()
     }
+    /// Whether every write goes to the end of the file (opened with
+    /// `OpenOptions::append`), wherever the position is.
+    pub fn appends(&self) -> bool {
+        self.0.lock().unwrap_or_else(super::sync::PoisonError::into_inner).append
+    }
     pub fn try_clone(&self) -> io::Result<File> {
         let file = self.0.lock().unwrap_or_else(super::sync::PoisonError::into_inner);
         Ok(File(super::sync::Mutex::new(OpenFile {

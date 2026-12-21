@@ -254,6 +254,32 @@ pub fn file_size(ctx: &ApiContext, handle: u32) -> Option<u64> {
     shared.files.get(&handle)?.metadata().ok().map(|m| m.len())
 }
 
+/// Whether every write of `handle` goes to the end of the file, wherever
+/// its position is: a handle opened with FILE_APPEND_DATA alone, by
+/// `_O_APPEND` or by fopen's "a" (the host's own append mode, #580,
+/// which its copies share).
+pub fn appends(ctx: &ApiContext, handle: u32) -> bool {
+    ctx.shared.borrow().files.get(&handle).is_some_and(host_appends)
+}
+
+#[cfg(all(feature = "std", unix))]
+fn host_appends(file: &std::fs::File) -> bool {
+    use ::std::os::unix::io::AsRawFd;
+    // SAFETY: F_GETFL only reads the open descriptor's flags.
+    let flags = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_GETFL) };
+    flags >= 0 && flags & libc::O_APPEND != 0
+}
+
+#[cfg(not(feature = "std"))]
+fn host_appends(file: &std::fs::File) -> bool {
+    file.appends()
+}
+
+#[cfg(all(feature = "std", not(unix)))]
+fn host_appends(_: &std::fs::File) -> bool {
+    false
+}
+
 pub fn close_file(ctx: &ApiContext, handle: u32) -> bool {
     if is_null_handle(ctx, handle) {
         return ctx.shared.borrow_mut().file_paths.remove(&handle).is_some();

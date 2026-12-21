@@ -94,6 +94,9 @@ pub(super) fn fd_write(ctx: &ApiContext, fd: i32, bytes: &[u8]) -> Option<usize>
         Fd::Std(_) => None,
         Fd::File(handle) => {
             let out = translated(bytes);
+            if lock_refuses(ctx, handle, out.len(), true) {
+                return None;
+            }
             let written = crt::write_file(ctx, handle, &out)?;
             Some(if written == out.len() { bytes.len() } else { written.min(bytes.len()) })
         }
@@ -210,8 +213,30 @@ pub(super) fn fd_read_raw(ctx: &ApiContext, fd: i32, length: usize) -> Option<Ve
     match fd_of(ctx, fd)? {
         Fd::Std(0) => Some(crate::win32::console::read_std(ctx, length).unwrap_or_default()),
         Fd::Std(_) => Some(Vec::new()),
+        Fd::File(handle) if lock_refuses(ctx, handle, length, false) => None,
         Fd::File(handle) => crt::read_file(ctx, handle, length),
     }
+}
+
+/// Whether a byte-range lock refuses this read or write of `length`
+/// bytes of a descriptor's file where it would be made (`nt::io_blocked`,
+/// as ReadFile and WriteFile ask): the C runtime's I/O goes through them
+/// on Windows, and fails as they do (#1179, lock1179.c): the last error
+/// ERROR_LOCK_VIOLATION, nothing read or written, the position where it
+/// was; the C call then says EACCES ([`call`]).
+fn lock_refuses(ctx: &ApiContext, handle: u32, length: usize, write: bool) -> bool {
+    if !crate::win32::nt::io_blocked(ctx, handle, length as u64, write) {
+        return false;
+    }
+    ctx.shared.borrow_mut().last_error = crate::win32::locks::ERROR_LOCK_VIOLATION;
+    state(ctx, |s| s.lock_refused = true);
+    true
+}
+
+/// Whether a read or write of this call was refused by a lock (so far):
+/// a stream it failed takes its error flag, not its end-of-file one.
+pub(super) fn lock_refused(ctx: &ApiContext) -> bool {
+    state(ctx, |s| s.lock_refused)
 }
 
 /// A descriptor was positioned: what a text-mode read left is gone.
@@ -236,6 +261,9 @@ pub(super) fn open_path(ctx: &ApiContext, path: &[u8], flags: u32, mode: textmod
     let append = flags & 8 != 0;
     match crt::open_file_with(ctx, path, read, write, create, truncate, exclusive && create, append) {
         Ok(handle) => {
+            // Its path, as CreateFile notes one: the file's byte-range
+            // locks are found by it (`nt::io_blocked`, #1179).
+            ctx.shared.borrow_mut().file_paths.entry(handle).or_insert_with(|| path.to_vec());
             if flags & 8 != 0 {
                 crt::seek_file(ctx, handle, 0, 2);
             }

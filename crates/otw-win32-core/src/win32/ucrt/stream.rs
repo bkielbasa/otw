@@ -251,9 +251,15 @@ pub(super) fn stream_read(ctx: &ApiContext, file: u64, length: usize) -> Vec<u8>
             }
         }
         let whole = buffered_read(ctx, file, stream.fd, &mut out, length);
+        let refused = lock_refused(ctx);
         update_stream(ctx, file, |s| {
             s.pushed = pushed;
-            if !whole {
+            // A read a lock refused is an error, not the file's end
+            // (#1179): a fill reads a whole buffer, so a lock anywhere in
+            // it refuses even bytes before the lock (lock1179.c).
+            if refused {
+                s.error = true;
+            } else if !whole {
                 s.eof = true;
             }
         });
@@ -283,9 +289,12 @@ pub(super) fn stream_read(ctx: &ApiContext, file: u64, length: usize) -> Vec<u8>
         }
     }
     let eof = out.len() < length;
+    let refused = lock_refused(ctx);
     update_stream(ctx, file, |s| {
         s.pushed = pushed;
-        if eof {
+        if refused {
+            s.error = true;
+        } else if eof {
             s.eof = true;
         }
     });
@@ -359,7 +368,16 @@ pub(super) fn close_fd(ctx: &ApiContext, fd: i32) -> bool {
         // the file was closed under the second and every read of
         // LibreOffice's help files failed with EBADF (#482).
         Some((Fd::File(_), true)) => true,
-        Some((Fd::File(handle), false)) => crt::close_file(ctx, handle),
+        Some((Fd::File(handle), false)) => {
+            // As CloseHandle: the handle's path and the locks of its open
+            // file (when no duplicate keeps it) go with it (#1179).
+            let pid = ctx.shared.borrow().pid;
+            crate::win32::locks::with(|locks| locks.release(pid, Some(handle)));
+            crate::win32::shares::with(|shares| shares.release(pid, Some(handle)));
+            let closed = crt::close_file(ctx, handle);
+            ctx.shared.borrow_mut().file_paths.remove(&handle);
+            closed
+        }
         Some((Fd::Std(_), _)) => true,
         None => (0..=2).contains(&fd),
     }

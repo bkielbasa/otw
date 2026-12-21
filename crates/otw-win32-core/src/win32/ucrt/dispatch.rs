@@ -7,8 +7,20 @@ use crate::platform::prelude::*;
 
 use super::*;
 
-/// Perform a C library call.
+/// Perform a C library call. One whose read or write of a file a
+/// byte-range lock refused (`_read`, `_write`, `fread`, `fflush`,
+/// `fclose`, `fgets`...) leaves errno EACCES and _doserrno
+/// ERROR_LOCK_VIOLATION, as Windows' (#1179, lock1179.c).
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
+    state(ctx, |s| s.lock_refused = false);
+    let outcome = call_unchecked(ctx, memory, name, a);
+    if state(ctx, |s| core::mem::take(&mut s.lock_refused)) {
+        set_dos_error(ctx, memory, crate::win32::locks::ERROR_LOCK_VIOLATION);
+    }
+    outcome
+}
+
+fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
     let name = alias(name.strip_prefix("_o_").unwrap_or(name));
     let count = arg_count(name)?;
     if let Some(outcome) = crate::win32::console::conio::call(ctx, memory, name, a) {

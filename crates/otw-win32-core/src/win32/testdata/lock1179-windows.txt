@@ -1,0 +1,98 @@
+Windows 10.0.26100
+
+== the C runtime; the holder locks bytes 0-15 and 1000-1015 exclusively; file of 4096 bytes
+holder: lock 0-15 ok
+holder: lock 1000-1015 ok
+_wopen: 3
+  _read 4 at 4: -1, errno 13, _doserrno 33
+  position after: 4
+  _write 4 at 4: -1, errno 13, _doserrno 33
+  position after: 4
+  _read 0 at 4: 0, errno 0, _doserrno 0
+  _write 0 at 4: 0, errno 0, _doserrno 0
+  _read 4 at 100: 4, errno 0, _doserrno 0
+  _write 4 at 100: 4, errno 0, _doserrno 0
+  _read 8 at 12 (bytes 12-19, partly locked): -1, errno 13, _doserrno 33
+  text mode: _read 4 at 4: -1, errno 13, _doserrno 33
+  text mode: _write 4 at 4: -1, errno 13, _doserrno 33
+_wfopen r+b: ok
+  fread 4 at 4: 0, ferror 1, errno 13, _doserrno 33, ftell 4
+  fread 4 at 100: 0, ferror 1, errno 13, _doserrno 33, ftell 100
+  fread 4 at 900 (its buffer would reach the lock at 1000): 0, ferror 1, errno 13, _doserrno 33, ftell 900
+  fwrite 4 at 4: 4, ferror 0, errno 0
+  then fflush: -1, ferror 1, errno 13, _doserrno 33, ftell 4
+  fwrite 4 at 200: 4, fflush 0, ferror 0
+  unbuffered: fwrite 4 at 4: 0, ferror 1, errno 13, _doserrno 33, ftell 4
+  unbuffered: fread 4 at 4: 0, ferror 1, errno 13, _doserrno 33, ftell 4
+  fclose: 0, errno 0
+fclose with a buffered write at 4 not flushed: -1, errno 13, _doserrno 33
+
+== append-only writes; the holder locks the 16 bytes past the end of the file exclusively (and 0-15)
+FILE_APPEND_DATA handle: ok; size 4096
+holder: lock 4096-4111 ok
+  append-only WriteFile 4: err 33, moved 0, size 4096, position 4096
+  append-only WriteFile 4 with an OVERLAPPED offset of 200: err 33, moved 0, size 4096, position 4096
+  append-only WriteFile 4 with an OVERLAPPED offset of 4 (locked): err 33, moved 0, size 4096, position 4096
+  read-write handle, WriteFile 4 at OVERLAPPED 0xFFFFFFFF:0xFFFFFFFF (the end): err 33, moved 0, size 4096, position 4096
+  read-write handle at 200, WriteFile 4: ok, moved 4, size 4096, position 204
+  _O_APPEND _write 4: -1, errno 13, _doserrno 33
+  size 4096
+  fopen ab: fwrite 4: 4, fflush -1, ferror 1, errno 13, _doserrno 33, size 4096
+holder: unlock 4096-4111 ok
+  then append-only WriteFile 4 (bytes 0-15 still locked, the position 0): ok, moved 4, size 4100, position 4100
+append-and-read handle: its own shared lock of 4096-4111 ok
+  its WriteFile 4: err 33, moved 0, size 4096, position 4096
+append-and-read handle: its own exclusive lock of 4096-4111 ok
+  its WriteFile 4: ok, moved 4, size 4100, position 4100
+
+== zero bytes, partial overlaps, past the end; the holder locks 0-15 (and 5000-5015) exclusively
+holder: lock 5000-5015 ok
+  ReadFile 0 at 4: ok, moved 0, size 4096, position 0
+  WriteFile 0 at 4: ok, moved 0, size 4096, position 0
+  ReadFile 0 at the position 4 (no OVERLAPPED): ok, moved 0, size 4096, position 4
+  WriteFile 0 at the position 4 (no OVERLAPPED): ok, moved 0, size 4096, position 4
+  ReadFile 8 at 12 (12-19): err 33, moved 0, size 4096, position 12
+  WriteFile 8 at 12 (12-19): err 33, moved 0, size 4096, position 12
+  ReadFile 4 at 16 (just past): ok, moved 4, size 4096, position 20
+  ReadFile 4 at 5000 (locked, past the end at 4096): err 33, moved 0, size 4096, position 5000
+  ReadFile 4 at 4500 (free, past the end): err 38, moved 0, size 4096, position 5000
+  ReadFile 8192 at 0 (starting in the lock): err 33, moved 0, size 4096, position 0
+  ReadFile 8000 at 100 (free bytes, then past the end over the lock at 5000): err 33, moved 0, size 4096, position 100
+  ReadFile 900 at 100 (free bytes, then the lock at 1000... none: free): ok, moved 900, size 4096, position 1000
+  WriteFile 4 at 5000 (locked, past the end): err 33, moved 0, size 4096, position 5000
+  WriteFile 4 at 4500 (free, past the end): ok, moved 4, size 4504, position 4504
+
+== where a refused read or write leaves the position (the other handle)
+  at 1000, ReadFile 4 with an OVERLAPPED offset of 4: err 33, moved 0, size 4096, position 4
+  at 1000, WriteFile 4 with an OVERLAPPED offset of 4: err 33, moved 0, size 4096, position 4
+  at 4, ReadFile 4: err 33, moved 0, size 4096, position 4
+  at 4, WriteFile 4: err 33, moved 0, size 4096, position 4
+  at 1000, ReadFile 4 with an OVERLAPPED offset of 200 (free): ok, moved 4, size 4096, position 204
+
+== SetEndOfFile across a lock (the other handle; file of 4096 bytes)
+  to 8 (inside the lock 0-15): ok, moved 12345, size 8, position 8
+  to 0 (cutting off the whole lock 0-15): ok, moved 12345, size 0, position 0
+holder: lock 1000-1015 ok
+  to 500 (cutting off the lock 1000-1015): ok, moved 12345, size 500, position 500
+holder: lock 5000-5015 ok
+  to 8192 (growing over the lock 5000-5015): ok, moved 12345, size 8192, position 8192
+  to 5008 (growing into it): ok, moved 12345, size 5008, position 5008
+  SetFileInformationByHandle FileEndOfFileInfo to 8: ok, moved 12345, size 8, position 5008
+  _chsize to 8: 0, errno 0, _doserrno 0
+  size 8
+holder: a shared lock of 0-15 instead ok
+  other handle, to 8: ok, moved 12345, size 8, position 8
+  the holder itself, to 8: ok, moved 12345, size 8, position 8
+  the holder's own WriteFile 0 at 4: ok, moved 0, size 4096, position 4096
+  the holder's own WriteFile 4 at 4: err 33, moved 0, size 4096, position 4
+holder: an exclusive lock of 0-15 again ok
+
+== a mapped view of the other handle; the holder locks 0-15 exclusively
+CreateFileMapping ok
+MapViewOfFile ok
+  read byte 4 through the view: ok (0)
+  write byte 4 through the view: ok
+  FlushViewOfFile ok
+  the holder reads byte 4: ok, 'M'
+holder: mapped first, then lock 0-15 ok
+  write byte 5 through the view: ok

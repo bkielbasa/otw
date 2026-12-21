@@ -764,7 +764,11 @@ pub fn dispatch(
         }
         "ReadFile" | "_lread" => {
             let overlapped = if name == "ReadFile" { args[4] } else { 0 };
-            seek_to_overlapped(ctx, memory, args[0], overlapped);
+            // No bytes leave the position where it was, an OVERLAPPED's
+            // offset aside (lock1179.c, #1179).
+            if args[2] != 0 {
+                seek_to_overlapped(ctx, memory, args[0], overlapped);
+            }
             if crate::win32::nt::io_blocked(ctx, args[0], u64::from(args[2]), false) {
                 // Another handle's exclusive lock is on the range (#1126).
                 if name == "ReadFile" && args[3] != 0 {
@@ -809,11 +813,18 @@ pub fn dispatch(
                 return ok(0);
             };
             let overlapped = if name == "WriteFile" { args[4] } else { 0 };
-            seek_to_overlapped(ctx, memory, args[0], overlapped);
+            if !bytes.is_empty() {
+                seek_to_overlapped(ctx, memory, args[0], overlapped);
+            }
             trace_io(ctx, args[0], format_args!("write {} at {:?}", bytes.len(), crt::seek_file(ctx, args[0], 0, 1)));
             if crate::win32::nt::io_blocked(ctx, args[0], bytes.len() as u64, true) {
                 // A lock is on the range: another handle's, or a shared
-                // one (this handle's own too) (#1126).
+                // one (this handle's own too) (#1126). A handle that
+                // appends was refused at the end of the file, and is left
+                // there (#1179).
+                if crt::appends(ctx, args[0]) {
+                    crt::seek_file(ctx, args[0], 0, 2);
+                }
                 if name == "WriteFile" && args[3] != 0 {
                     let _ = memory.write_u32(args[3], 0);
                 }

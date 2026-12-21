@@ -167,14 +167,22 @@ fn lock_party(ctx: &ApiContext, file: u32) -> Option<(String, crate::win32::lock
 /// Whether a byte-range lock keeps this handle from reading (`write`
 /// false) or writing `length` bytes where its file position is: ReadFile
 /// and WriteFile then fail with ERROR_LOCK_VIOLATION (#1126). The owner is
-/// named as [`lock_range`] names it.
+/// named as [`lock_range`] names it. A write of a handle that appends is
+/// checked at the end of the file, where it goes, whatever its position
+/// or an OVERLAPPED's offset says (#1179, lock1179.c). No bytes meet no
+/// lock; the whole length asked is checked, past the end of the file too.
 pub fn io_blocked(ctx: &ApiContext, file: u32, length: u64, write: bool) -> bool {
     // (Nearly every read and write: no file is locked.)
     if length == 0 || crate::win32::locks::with(|locks| locks.is_empty()) {
         return false;
     }
     let Some((key, owner)) = lock_party(ctx, file) else { return false };
-    let Some(start) = crate::win32::crt::seek_file(ctx, file, 0, 1) else { return false };
+    let start = if write && crate::win32::crt::appends(ctx, file) {
+        crate::win32::crt::file_size(ctx, file)
+    } else {
+        crate::win32::crt::seek_file(ctx, file, 0, 1)
+    };
+    let Some(start) = start else { return false };
     crate::win32::locks::with(|locks| locks.blocks(&key, owner, start, length, write))
 }
 
