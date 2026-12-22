@@ -184,7 +184,7 @@ fn lvm_scroll_moves_as_on_windows() {
             // furthest left at 1 in Windows ("Item 0" 35 wide, "item0 4 0
             // 39 21"), at 0 in OTW, whose stand-in for Tahoma measures the
             // labels a pixel wider (3 0 39 21): Windows moves 1, OTW none,
-            // #1301. Version 6's small icons in Arial 20 go one to a row
+            // #1377. Version 6's small icons in Arial 20 go one to a row
             // beside the bar their items bring since #1312
             // (`rows_beside_bar`), its large icons from 0 since #1208.)
             let unlike = matches!((v6, view, font.as_str()), (false, LVS_ICON, "Tahoma 8"));
@@ -317,9 +317,10 @@ fn origin_in(line: &str) -> (i32, i32) {
 
 /// lv1300's list `title` ("LVS_ICON, 190 x 150, 6 items[, no images |
 /// LVS_ALIGNLEFT | LVS_NOSCROLL | LVS_AUTOARRANGE], before"): lv1085's
-/// lists, labels as wide as Windows' ("item 3" 33, "item 10" 39), and
-/// what is done before the step.
-pub(super) fn make1300(ctx: &ApiContext, program: &mut Program, title: &str, v6: bool) -> u32 {
+/// lists in their own font, the icon title font, as Windows' are in both
+/// versions (#1353), labels as wide as Windows' ("item 3" 33, "item 10"
+/// 39), and what is done before the step.
+pub(super) fn make1300(ctx: &ApiContext, program: &mut Program, title: &str) -> u32 {
     let parts: Vec<&str> = title.split(", ").collect();
     let view = if parts[0] == "LVS_ICON" { LVS_ICON } else { LVS_SMALLICON };
     let (width, height) = parts[1].split_once(" x ").unwrap();
@@ -334,7 +335,6 @@ pub(super) fn make1300(ctx: &ApiContext, program: &mut Program, title: &str, v6:
             }
     });
     let list = sized_list(ctx, program, view | style | 0x40, width.parse().unwrap(), height.parse().unwrap());
-    let list = if v6 { list } else { faced(ctx, list) };
     if !parts.contains(&"no images") {
         listview_proc(ctx, program, list, 0x1003, 1, image_list_of(ctx, 0x00AC_0010, 16));
         listview_proc(ctx, program, list, 0x1003, 0, image_list_of(ctx, 0x00AC_0020, 32));
@@ -399,7 +399,7 @@ fn lvm_scroll_of_icons_with_no_room_as_on_windows() {
             let (by, ret) = what.split_once(" ret ").unwrap();
             let (dx, dy) = by.split_once(',').unwrap();
             let (dx, dy): (i32, i32) = (dx.parse().unwrap(), dy.parse().unwrap());
-            let list = make1300(&ctx, program, title, v6);
+            let list = make1300(&ctx, program, title);
             let ours_before = origin_of(&ctx, program, list).1;
             let got = listview_proc(&ctx, program, list, 0x1014, dx as u32, dy as u32);
             let ours = origin_of(&ctx, program, list).1;

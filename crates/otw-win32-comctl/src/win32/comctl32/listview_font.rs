@@ -257,6 +257,39 @@ impl ListFont {
 /// DT_END_ELLIPSIS makes of the text in the column less 4).
 pub(super) const LIST_LABEL_MARGINS: i32 = 4;
 
+/// Where version 6 puts a large icon's label `width` wide under its icon
+/// rectangle `left..right` of the client: in the middle, the half pixel
+/// of an odd difference rounded toward 0 (C's division of the client's
+/// numbers). So a label a pixel wider than its icon starts a pixel left
+/// of it, but not where the icon starts at the client's left edge
+/// (#1353; Windows, `lv1066.c` rounds lv1312 and lv1273, runs
+/// 51009484825 and 50884900474: "Item 10", 43, under icons 86..128 at
+/// 85, and under 3..45 with the view's origin -3 at 2; "" and "A longer
+/// label of item 0", 43, under 0..42 at 0; a label of 75 under 2..76 at
+/// 1). So the view rectangle, made of the labels as the client sees them
+/// now, depends on the origin: lv1260's 40 items, a label of 43 in the
+/// first column, have a view from -2 at the origin 0, lv1312's 13 from -3
+/// at -3 (`IconLayout::view_v6`). In the items' own coordinates the half
+/// pixel goes left (`IconLayout::with_state`). Version 5 centres the
+/// label on the image (`icon_item_rects`).
+pub(super) fn v6_label_left(left: i32, right: i32, width: i32) -> i32 {
+    (left + right - width) / 2
+}
+
+/// Version 6's large icon `rects` in the items' coordinates as the
+/// client `dx` across from them sees them: the label where
+/// `v6_label_left` puts it, the bounds and select bounds with it.
+pub(super) fn v6_label_seen(rects: ItemRects, dx: i32) -> ItemRects {
+    let icon = rects.icon.offset(dx, 0);
+    let left = v6_label_left(icon.left, icon.right, rects.label.width()) - dx;
+    if left == rects.label.left {
+        return rects;
+    }
+    let label = rects.label.offset(left - rects.label.left, 0);
+    let bounds = rects.icon.union(&label);
+    ItemRects { bounds, label, select: bounds, text: label, ..rects }
+}
+
 /// `ListFont::list_mode_label`'s rule: `text`, whose DrawText line is
 /// `line` wide and whose pieces TextOut draws `extent` wide, in a label
 /// rectangle `label` wide.

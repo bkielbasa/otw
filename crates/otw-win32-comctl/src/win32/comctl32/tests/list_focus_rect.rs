@@ -524,7 +524,7 @@ fn the_dots_phase_follows_the_views_origin_as_on_windows() {
     // (Frames found at Windows' place; those with the dots on the odd
     // pixels; those where OTW's item is elsewhere, #1351: all but 16 of
     // version 6's a label or a row of the stand-in fonts 1 to 5 pixels
-    // other than Windows' (#1353); those 16 version 6's small icons with
+    // other than Windows' (#1377); those 16 version 6's small icons with
     // item 0 put at 100,50 or further, Windows' origin then 0 across and
     // OTW's -2, their labels 1 short too, and with Arial -20 7 higher.)
     assert_eq!(seen, [(40, 38, 63), (40, 33, 63)]);

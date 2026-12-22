@@ -1519,12 +1519,13 @@ impl IconLayout {
     /// the image and as much of the spacing as is left either side of it
     /// (`(spacing - image) / 2` each, so an odd spacing's cell less a
     /// pixel), 4 higher than the image; the label 1 under it, in its
-    /// middle; the bounds and the select bounds both ("Vicon" of 43 with no
-    /// images at 21,2: bounds 0 0 42 22, icon 0 0 42 4, label 2 5 39 22;
-    /// "Vicon L32" of 75: 0 0 74 54, 0 0 74 36, 18 37 55 54; "Vicon L32 P"
-    /// of 60: 0 0 60 54 at 14,2; "Vicon L16" of 59: 0 0 58 38; "Vicon L32
-    /// t4", a label of two lines 70 wide: 2 37 72 69; "Vicon t4" wider
-    /// than the icon, 43: label 0 5 43 37). Version 5's are
+    /// middle (`v6_label_left`, #1353); the bounds and the select bounds
+    /// both ("Vicon" of 43 with no images at 21,2: bounds 0 0 42 22,
+    /// icon 0 0 42 4, label 2 5 39 22; "Vicon L32" of 75: 0 0 74 54, 0 0
+    /// 74 36, 18 37 55 54; "Vicon L32 P" of 60: 0 0 60 54 at 14,2;
+    /// "Vicon L16" of 59: 0 0 58 38; "Vicon L32 t4", a label of two lines
+    /// 70 wide: 2 37 72 69; "Vicon t4" wider than the icon, 43: label 0 5
+    /// 43 37). Version 5's are
     /// `icon_item_rects`' (13 0 61 55 of 75).
     fn with_state(&self, index: usize, at: crate::win32::gfx::Rect, rects: ItemRects) -> ItemRects {
         use crate::win32::gfx::Rect;
@@ -1535,7 +1536,7 @@ impl IconLayout {
             let high = self.large_state.map_or(0, |(_, height)| height).max(self.kept_state);
             let icon = Rect::new(at.left - beside, top, at.left + beside + iw + self.state_room(), top + ih.max(high) + 4);
             let (label_width, label_height) = (rects.label.width(), rects.label.height());
-            let label = Rect::sized(icon.left + (icon.width() - label_width) / 2, icon.bottom + 1, label_width, label_height);
+            let label = Rect::sized(icon.left + (icon.width() - label_width).div_euclid(2), icon.bottom + 1, label_width, label_height);
             let bounds = icon.union(&label);
             let state = self.large_state.map(|(width, height)| Rect::sized(at.left, at.top + (ih - height).max(0) / 2, width, height));
             return ItemRects { bounds, icon, label, select: bounds, state, text: label };
@@ -1718,7 +1719,8 @@ impl IconLayout {
     pub(super) fn view_v6(&self, widths: &[i32]) -> Option<(i32, i32, i32, i32)> {
         let mut view: Option<(i32, i32, i32, i32)> = None;
         for (index, &width) in widths.iter().enumerate() {
-            let rects = self.content_item(index, width);
+            // (Its labels where the client sees them now, #1353.)
+            let rects = if self.view == LVS_ICON && self.themed { v6_label_seen(self.content_item(index, width), -self.origin.0) } else { self.content_item(index, width) };
             let b = rects.bounds;
             let r = if self.view == LVS_ICON {
                 let (icon, label) = (rects.icon, rects.label);
@@ -1743,6 +1745,7 @@ impl IconLayout {
     pub(super) fn item(&self, index: usize, text_width: i32) -> ItemRects {
         let rects = self.content_item(index, text_width);
         let (dx, dy) = (-self.origin.0, self.top - self.origin.1);
+        let rects = if self.view == LVS_ICON && self.themed { v6_label_seen(rects, dx) } else { rects };
         ItemRects {
             bounds: rects.bounds.offset(dx, dy),
             icon: rects.icon.offset(dx, dy),
