@@ -263,6 +263,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 return ok(0);
             };
             let handle = create(ctx, None, Object::Thread { id, exit: None });
+            ctx.shared.borrow_mut().sync.start_routines.insert(id, args[2]);
             if args[4] & CREATE_SUSPENDED != 0 {
                 // Its suspend count is 1 (#642).
                 crate::kernel::suspend::suspend(id);

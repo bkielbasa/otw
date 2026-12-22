@@ -27,6 +27,9 @@ mod hstring;
 mod exports;
 mod security;
 mod remote;
+mod thread_info;
+#[cfg(test)]
+pub(crate) mod thread_info_tests;
 #[cfg(test)]
 mod system_tests;
 #[cfg(test)]
@@ -487,8 +490,19 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let _ = memory.write_bytes(p(0), &[0u8; 4]);
             ok(0)
         }
-        "GetThreadId" => ok(crate::win32::sync::thread_id_of(ctx, memory, p(0)).unwrap_or(0) as u64),
-        "GetProcessIdOfThread" => ok(crate::win32::sync::thread_process_of(ctx, p(0)).unwrap_or(0) as u64),
+        // A handle that names no thread (a process's, NULL, a closed one, a
+        // file): 0 with ERROR_INVALID_HANDLE, as on Windows (#1327).
+        "GetThreadId" | "GetProcessIdOfThread" => {
+            let id = if name == "GetThreadId" {
+                crate::win32::sync::thread_id_of(ctx, memory, p(0))
+            } else {
+                crate::win32::sync::thread_process_of(ctx, p(0))
+            };
+            if id.is_none() {
+                set_error(ctx, 6);
+            }
+            ok(u64::from(id.unwrap_or(0)))
+        }
         // (thread, &pending): OTW finishes every I/O request before the
         // call that made it returns, so no thread ever has one pending
         // (.NET's thread pool asks before letting an idle worker go).
@@ -504,7 +518,13 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let _ = memory.write_u32(p(1), 0);
             ok(1)
         }
-        "GetProcessId" => ok(1),
+        "GetProcessId" => {
+            let pid = if p(0) == u32::MAX { Some(ctx.shared.borrow().pid) } else { crate::win32::sync::process_id(ctx, p(0)) };
+            if pid.is_none() {
+                set_error(ctx, 6);
+            }
+            ok(u64::from(pid.unwrap_or(0)))
+        }
         // (process, module, buffer, size): this process's modules.
         "K32GetModuleFileNameExW" => {
             let me = p(0) == u32::MAX || crate::win32::sync::process_id(ctx, p(0)) == Some(ctx.shared.borrow().pid);
@@ -728,7 +748,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let Some(crate::win32::remote::Reply::Value(peb)) = crate::win32::remote::ask(target, crate::win32::remote::Request::Peb) else {
                 return ok(0xC000_010A); // STATUS_PROCESS_IS_TERMINATING
             };
-            for (index, value) in [0u64, peb, 1, u64::from(target), u64::from(ctx.shared.borrow().pid), 0].into_iter().enumerate() {
+            // ExitStatus (STATUS_PENDING while it runs), PebBaseAddress,
+            // AffinityMask, BasePriority, UniqueProcessId (its own id, as
+            // on Windows, #1327), InheritedFromUniqueProcessId.
+            let mask = crate::win32::processor_mask(crate::win32::processor_count(ctx, size == 8));
+            for (index, value) in [0x103u64, peb, mask, 8, u64::from(target), u64::from(ctx.shared.borrow().pid)].into_iter().enumerate() {
                 let _ = memory.write_ptr(p(2) + index as u32 * size, value);
             }
             if p(4) != 0 {
@@ -766,8 +790,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             let teb = memory.current_tib();
             let peb = if size == 8 { memory.read_u64(teb + 0x60).unwrap_or(0) } else { memory.read_u32(teb + 0x30).unwrap_or(0) as u64 };
-            let mut values = vec![0u64, peb, 1, 8, 1, 0];
-            values.truncate(6);
+            // (The same of this process: its id, #1327.)
+            let mask = crate::win32::processor_mask(crate::win32::processor_count(ctx, size == 8));
+            let values = [0x103u64, peb, mask, 8, u64::from(ctx.shared.borrow().pid), 0];
             for (index, value) in values.into_iter().enumerate() {
                 let _ = memory.write_ptr(p(2) + index as u32 * size, value);
             }
@@ -1631,8 +1656,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             ok(status)
         }
+        "NtQueryInformationThread" => ok(u64::from(thread_info::query(ctx, memory, a))),
         // Native calls for what OTW does not offer through them.
-        "NtQuerySection" | "NtQueryInformationThread" | "NtSetInformationProcess" | "NtQuerySystemInformation"
+        "NtQuerySection" | "NtSetInformationProcess" | "NtQuerySystemInformation"
         | "NtOpenDirectoryObject" | "NtQueryDirectoryObject" | "NtCreateFile"
         | "NtDeviceIoControlFile" | "NtFsControlFile" | "NtCancelIoFileEx" | "LdrResolveDelayLoadedAPI"
         | "NtCreateSection" => ok(STATUS_NOT_IMPLEMENTED),

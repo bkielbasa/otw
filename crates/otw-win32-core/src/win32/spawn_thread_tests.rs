@@ -102,6 +102,61 @@ fn a_started_programs_first_thread_id_is_its_own_and_names_it_everywhere() {
     crate::win32::tid::thread_ended(mine);
 }
 
+/// #1327: a started program's process and thread handles as Windows
+/// tells of them (`tid1327.c`, the 32-bit run: `nt::thread_info_tests`):
+/// GetProcessId of the thread handle and GetThreadId and
+/// GetProcessIdOfThread of the process handle fail with
+/// ERROR_INVALID_HANDLE; NtQueryInformationThread of the thread handle
+/// gives the child's ids, its TEB (asked of the child) and its entry
+/// point while it runs, its exit code once it ended; the process handle
+/// is no thread. Windows' child was suspended: running, it tells the
+/// same. Not replayed: the handles opened with too few rights (OTW keeps
+/// no handle's access), the start address and the process's basic
+/// information once the child ended (OTW asks the child for them).
+#[test]
+fn a_started_programs_handles_name_its_process_and_first_thread_as_on_windows() {
+    use crate::win32::nt::thread_info_tests::{image, replay, Probe, X86};
+    static FIRST: AtomicU32 = AtomicU32::new(0);
+    static READY: AtomicBool = AtomicBool::new(false);
+    static GO: AtomicBool = AtomicBool::new(false);
+    fn child(ctx: &ApiContext, memory: &mut Sparse) -> u32 {
+        image(memory);
+        // Its first thread's TEB, as the kernel keeps it.
+        let first = ctx.first_thread_id();
+        ctx.shared.borrow_mut().sync.tebs.insert(first, 0x7FFD_E000);
+        FIRST.store(first, Ordering::SeqCst);
+        READY.store(true, Ordering::SeqCst);
+        // It runs, in calls (where it answers what it is asked).
+        while !GO.load(Ordering::SeqCst) {
+            call(ctx, memory, "Sleep", &[1]);
+        }
+        7
+    }
+    let (ctx, mut memory) = parent(child);
+    let (process, thread) = create_process(&ctx, &mut memory, false, 0, None);
+    let (pid, first) = (memory.read_u32(INFO + 8).unwrap(), memory.read_u32(INFO + 12).unwrap());
+    while !READY.load(Ordering::SeqCst) {
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    assert_eq!(FIRST.load(Ordering::SeqCst), first);
+    let mut probe = Probe::new(&ctx, &mut memory);
+    probe.names.extend([(u64::from(pid), "child.pid"), (u64::from(first), "child.tid")]);
+    let (process, thread) = (u64::from(process), u64::from(thread));
+    let mut ours = vec![probe.ids("child process", process), probe.ids("child thread", thread)];
+    ours.extend(probe.classes("child thread suspended", thread));
+    ours.push(probe.query("child process basic", process, 0, 28, false));
+    ours.push(probe.process_basic("child process", process));
+    GO.store(true, Ordering::SeqCst);
+    assert_eq!(probe.call("KERNEL32.dll", "WaitForSingleObject", &[process, u64::from(INFINITE)]).0, 0);
+    ours.push(probe.ids("child process exited", process));
+    ours.push(probe.ids("child thread exited", thread));
+    ours.push(probe.query("child thread exited basic", thread, 0, 28, false));
+    ours.push(probe.query("child thread exited io pending", thread, 16, 4, false));
+    assert_eq!(probe.call("KERNEL32.dll", "CloseHandle", &[thread]).0, 1);
+    ours.push(probe.ids("child thread closed", thread));
+    replay(X86, &ours);
+}
+
 #[test]
 fn create_process_returns_at_once_and_waiting_on_the_process_waits_for_its_end() {
     static GO: AtomicBool = AtomicBool::new(false);

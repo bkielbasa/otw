@@ -202,6 +202,68 @@ pub fn thread_process_of(ctx: &ApiContext, handle: u32) -> Option<u32> {
     }
 }
 
+/// The thread a handle names, as NtQueryInformationThread tells of it
+/// (#1327): its process, its id and its exit code once it ended. None for
+/// a handle that names no thread.
+pub fn thread_of(ctx: &ApiContext, memory: &dyn GuestMemory, handle: u32) -> Option<ThreadOf> {
+    super::threads::refresh_processes(ctx);
+    let id = thread_id_of(ctx, memory, handle)?;
+    let pid = thread_process_of(ctx, handle)?;
+    let exit = match ctx.shared.borrow().sync.objects.get(&handle) {
+        Some(Object::Thread { exit, .. }) | Some(Object::Process { exit, .. }) => *exit,
+        // Another process's: its code is not known here.
+        Some(Object::RemoteThread { id, .. }) if !crate::win32::tid::alive(*id) => Some(0),
+        _ => None,
+    };
+    Some(ThreadOf { pid, id, exit })
+}
+
+/// See [`thread_of`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ThreadOf {
+    pub pid: u32,
+    pub id: u32,
+    pub exit: Option<u32>,
+}
+
+/// A thread of this process, as NtQueryInformationThread tells of it
+/// (#1327): its TEB (0 when not known) and its start address, the routine
+/// CreateThread was given, else the program's entry point (its first
+/// thread's, as on Windows).
+pub fn thread_facts(ctx: &ApiContext, memory: &mut dyn GuestMemory, id: u32) -> (u64, u64) {
+    let teb = if id == memory.current_thread() {
+        u64::from(memory.current_tib())
+    } else {
+        memory.thread_teb(id).or_else(|| ctx.shared.borrow().sync.tebs.get(&id).map(|&t| u64::from(t))).unwrap_or(0)
+    };
+    let routine = ctx.shared.borrow().sync.start_routines.get(&id).copied();
+    let start = match routine {
+        Some(start) => u64::from(start),
+        None => program_entry(memory).unwrap_or(0),
+    };
+    (teb, start)
+}
+
+/// The program's entry point: its image (the PEB's ImageBaseAddress)
+/// and the headers' AddressOfEntryPoint.
+fn program_entry(memory: &mut dyn GuestMemory) -> Option<u64> {
+    let teb = memory.current_tib();
+    let wide = memory.ptr_size() == 8;
+    let base = if wide {
+        let peb = memory.read_u64(teb + 0x60)? as u32;
+        memory.read_u64(peb + 0x10)?
+    } else {
+        let peb = memory.read_u32(teb + 0x30)?;
+        u64::from(memory.read_u32(peb + 8)?)
+    };
+    if base == 0 || base >> 32 != 0 {
+        return None;
+    }
+    let headers = base as u32 + memory.read_u32(base as u32 + 0x3C)?;
+    let entry = memory.read_u32(headers + 0x28)?;
+    (entry != 0).then_some(base + u64::from(entry))
+}
+
 /// Whether the thread a handle names has ended (a handle that names no
 /// thread: ended).
 pub fn thread_handle_ended(ctx: &ApiContext, handle: u32) -> bool {
@@ -653,10 +715,13 @@ pub fn reset_event(sync: &mut SyncState, handle: u32) {
     }
 }
 
-/// The process a process handle of this process names.
+/// The process a process handle of this process names (not a started
+/// program's thread handle: on Windows GetProcessId of one fails, #1327).
 pub fn process_id(ctx: &ApiContext, handle: u32) -> Option<u32> {
-    if let Some(Object::Process { pid, .. }) = ctx.shared.borrow().sync.objects.get(&handle) {
-        return Some(*pid);
+    match ctx.shared.borrow().sync.objects.get(&handle) {
+        Some(Object::Process { pid, thread: None, .. }) => return Some(*pid),
+        Some(Object::Process { thread: Some(_), .. }) => return None,
+        _ => {}
     }
     let me = ctx.shared.borrow().pid;
     crate::win32::kobj::with(|k| match k.get(me, handle) {

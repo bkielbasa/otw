@@ -172,6 +172,9 @@ pub struct SyncState {
     /// Start routines of new threads and their parameters (pointer-sized:
     /// a 64-bit program's whole, #283), by start token.
     pub(crate) starts: HashMap<u32, (u32, u64)>,
+    /// The start routine of each thread CreateThread made, by thread id
+    /// (NtQueryInformationThread's ThreadQuerySetWin32StartAddress, #1327).
+    pub(crate) start_routines: HashMap<u32, u32>,
     next_start: u32,
     /// Modules that asked for no thread notifications.
     pub quiet_modules: HashSet<u32>,

@@ -224,7 +224,7 @@ mod tests {
             ("ntdll.dll", "NtDuplicateObject", 7), ("ntdll.dll", "NtMapViewOfSection", 10),
             ("ntdll.dll", "NtOpenDirectoryObject", 3), ("ntdll.dll", "NtOpenFile", 6), ("ntdll.dll", "NtOpenKey", 3),
             ("ntdll.dll", "NtQueryDirectoryObject", 7), ("ntdll.dll", "NtQueryInformationProcess", 5),
-            ("ntdll.dll", "NtQueryObject", 5), ("ntdll.dll", "NtQueryVirtualMemory", 6),
+            ("ntdll.dll", "NtQueryInformationThread", 5), ("ntdll.dll", "NtQueryObject", 5), ("ntdll.dll", "NtQueryVirtualMemory", 6),
             ("ntdll.dll", "NtReadFile", 9), ("ntdll.dll", "NtReadVirtualMemory", 5),
             ("ntdll.dll", "NtUnmapViewOfSection", 2), ("ntdll.dll", "NtWriteFile", 9),
             ("api-ms-win-core-path-l1-1-0.dll", "PathCchCanonicalize", 3),

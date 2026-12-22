@@ -1,0 +1,101 @@
+pointer size 8, basic size 48
+current process: GetProcessId ret self.pid err 0; GetThreadId ret 0 err 6; GetProcessIdOfThread ret 0 err 6
+current thread: GetProcessId ret 0 err 6; GetThreadId ret self.tid err 0; GetProcessIdOfThread ret self.pid err 0
+null: GetProcessId ret 0 err 6; GetThreadId ret 0 err 6; GetProcessIdOfThread ret 0 err 6
+own thread limited: GetProcessId ret 0 err 6; GetThreadId ret self.tid err 0; GetProcessIdOfThread ret self.pid err 0
+own thread limited basic class 0 len 48: status 0x00000000, returned 48, exit 0x103, teb set, client self.pid self.tid, affinity process, priority 7, base 0
+own thread synchronize: GetProcessId ret 0 err 6; GetThreadId ret 0 err 5; GetProcessIdOfThread ret 0 err 5
+own thread synchronize basic class 0 len 48: status 0xC0000022, returned unset, untouched
+own process limited: GetProcessId ret self.pid err 0; GetThreadId ret 0 err 6; GetProcessIdOfThread ret 0 err 6
+own process synchronize: GetProcessId ret 0 err 5; GetThreadId ret 0 err 6; GetProcessIdOfThread ret 0 err 6
+current thread basic class 0 len 48: status 0x00000000, returned 48, exit 0x103, teb set, client self.pid self.tid, affinity process, priority 7, base 0
+current thread basic class 0 len 47: status 0xC0000004, returned unset, untouched
+current thread basic class 0 len 56: status 0xC0000004, returned unset, untouched
+current thread basic class 0 len 48: status 0x00000000, returned -, exit 0x103, teb set, client self.pid self.tid, affinity process, priority 7, base 0
+current thread basic class 0 len 0: status 0xC0000004, returned unset, untouched
+current thread start class 9 len 8: status 0x00000000, returned 8, start exe.entry
+current thread start class 9 len 7: status 0xC0000004, returned unset, untouched
+current thread start class 9 len 16: status 0xC0000004, returned unset, untouched
+current thread io pending class 16 len 4: status 0x00000000, returned 4, pending 0
+current thread io pending class 16 len 3: status 0xC0000004, returned unset, untouched
+current thread io pending class 16 len 8: status 0xC0000004, returned unset, untouched
+current thread unknown class 200 len 16: status 0xC0000003, returned unset, untouched
+current process basic class 0 len 48: status 0xC0000024, returned unset, untouched
+null basic class 0 len 48: status 0xC0000008, returned unset, untouched
+current process process basic: status 0x00000000, returned 48, pid self.pid, exit 0x103
+worker: GetProcessId ret 0 err 6; GetThreadId ret worker.tid err 0; GetProcessIdOfThread ret self.pid err 0
+worker suspended basic class 0 len 48: status 0x00000000, returned 48, exit 0x103, teb set, client self.pid worker.tid, affinity process, priority 6, base 0
+worker suspended start class 9 len 8: status 0x00000000, returned 8, start worker.entry
+worker exited: GetProcessId ret 0 err 6; GetThreadId ret worker.tid err 0; GetProcessIdOfThread ret self.pid err 0
+worker exited basic class 0 len 48: status 0x00000000, returned 48, exit 0x5, teb 0, client self.pid worker.tid, affinity process, priority 6, base 0
+worker exited start class 9 len 8: status 0x00000000, returned 8, start worker.entry
+dwProcessId child.pid, dwThreadId child.tid
+child process: GetProcessId ret child.pid err 0; GetThreadId ret 0 err 6; GetProcessIdOfThread ret 0 err 6
+child thread: GetProcessId ret 0 err 6; GetThreadId ret child.tid err 0; GetProcessIdOfThread ret child.pid err 0
+child thread limited: GetProcessId ret 0 err 6; GetThreadId ret child.tid err 0; GetProcessIdOfThread ret child.pid err 0
+child thread limited basic class 0 len 48: status 0x00000000, returned 48, exit 0x103, teb set, client child.pid child.tid, affinity process, priority 6, base 0
+child thread query: GetProcessId ret 0 err 6; GetThreadId ret child.tid err 0; GetProcessIdOfThread ret child.pid err 0
+child thread synchronize: GetProcessId ret 0 err 6; GetThreadId ret 0 err 5; GetProcessIdOfThread ret 0 err 5
+child thread synchronize basic class 0 len 48: status 0xC0000022, returned unset, untouched
+child thread synchronize start class 9 len 8: status 0xC0000022, returned unset, untouched
+child process limited: GetProcessId ret child.pid err 0; GetThreadId ret 0 err 6; GetProcessIdOfThread ret 0 err 6
+child process synchronize: GetProcessId ret 0 err 5; GetThreadId ret 0 err 6; GetProcessIdOfThread ret 0 err 6
+child thread suspended basic class 0 len 48: status 0x00000000, returned 48, exit 0x103, teb set, client child.pid child.tid, affinity process, priority 6, base 0
+child thread suspended basic class 0 len 47: status 0xC0000004, returned unset, untouched
+child thread suspended basic class 0 len 56: status 0xC0000004, returned unset, untouched
+child thread suspended basic class 0 len 48: status 0x00000000, returned -, exit 0x103, teb set, client child.pid child.tid, affinity process, priority 6, base 0
+child thread suspended basic class 0 len 0: status 0xC0000004, returned unset, untouched
+child thread suspended start class 9 len 8: status 0x00000000, returned 8, start exe.entry
+child thread suspended start class 9 len 7: status 0xC0000004, returned unset, untouched
+child thread suspended start class 9 len 16: status 0xC0000004, returned unset, untouched
+child thread suspended io pending class 16 len 4: status 0x00000000, returned 4, pending 0
+child thread suspended io pending class 16 len 3: status 0xC0000004, returned unset, untouched
+child thread suspended io pending class 16 len 8: status 0xC0000004, returned unset, untouched
+child thread suspended unknown class 200 len 16: status 0xC0000003, returned unset, untouched
+child process basic class 0 len 48: status 0xC0000024, returned unset, untouched
+child process process basic: status 0x00000000, returned 48, pid child.pid, exit 0x103
+event: GetProcessId ret 0 err 6; GetThreadId ret 0 err 6; GetProcessIdOfThread ret 0 err 6
+event basic class 0 len 48: status 0xC0000024, returned unset, untouched
+file: GetProcessId ret 0 err 6; GetThreadId ret 0 err 6; GetProcessIdOfThread ret 0 err 6
+file basic class 0 len 48: status 0xC0000024, returned unset, untouched
+closed: GetProcessId ret 0 err 6; GetThreadId ret 0 err 6; GetProcessIdOfThread ret 0 err 6
+closed basic class 0 len 48: status 0xC0000008, returned unset, untouched
+child: own ids == dwProcessId yes, == dwThreadId yes
+child: current process: GetProcessId ret self.pid err 0; GetThreadId ret 0 err 6; GetProcessIdOfThread ret 0 err 6
+child: current thread: GetProcessId ret 0 err 6; GetThreadId ret self.tid err 0; GetProcessIdOfThread ret self.pid err 0
+child: null: GetProcessId ret 0 err 6; GetThreadId ret 0 err 6; GetProcessIdOfThread ret 0 err 6
+child: own thread limited: GetProcessId ret 0 err 6; GetThreadId ret self.tid err 0; GetProcessIdOfThread ret self.pid err 0
+child: own thread limited basic class 0 len 48: status 0x00000000, returned 48, exit 0x103, teb set, client self.pid self.tid, affinity process, priority 7, base 0
+child: own thread synchronize: GetProcessId ret 0 err 6; GetThreadId ret 0 err 5; GetProcessIdOfThread ret 0 err 5
+child: own thread synchronize basic class 0 len 48: status 0xC0000022, returned unset, untouched
+child: own process limited: GetProcessId ret self.pid err 0; GetThreadId ret 0 err 6; GetProcessIdOfThread ret 0 err 6
+child: own process synchronize: GetProcessId ret 0 err 5; GetThreadId ret 0 err 6; GetProcessIdOfThread ret 0 err 6
+child: current thread basic class 0 len 48: status 0x00000000, returned 48, exit 0x103, teb set, client self.pid self.tid, affinity process, priority 7, base 0
+child: current thread basic class 0 len 47: status 0xC0000004, returned unset, untouched
+child: current thread basic class 0 len 56: status 0xC0000004, returned unset, untouched
+child: current thread basic class 0 len 48: status 0x00000000, returned -, exit 0x103, teb set, client self.pid self.tid, affinity process, priority 7, base 0
+child: current thread basic class 0 len 0: status 0xC0000004, returned unset, untouched
+child: current thread start class 9 len 8: status 0x00000000, returned 8, start exe.entry
+child: current thread start class 9 len 7: status 0xC0000004, returned unset, untouched
+child: current thread start class 9 len 16: status 0xC0000004, returned unset, untouched
+child: current thread io pending class 16 len 4: status 0x00000000, returned 4, pending 0
+child: current thread io pending class 16 len 3: status 0xC0000004, returned unset, untouched
+child: current thread io pending class 16 len 8: status 0xC0000004, returned unset, untouched
+child: current thread unknown class 200 len 16: status 0xC0000003, returned unset, untouched
+child: current process basic class 0 len 48: status 0xC0000024, returned unset, untouched
+child: null basic class 0 len 48: status 0xC0000008, returned unset, untouched
+child: current process process basic: status 0x00000000, returned 48, pid self.pid, exit 0x103
+child: worker: GetProcessId ret 0 err 6; GetThreadId ret worker.tid err 0; GetProcessIdOfThread ret self.pid err 0
+child: worker suspended basic class 0 len 48: status 0x00000000, returned 48, exit 0x103, teb set, client self.pid worker.tid, affinity process, priority 6, base 0
+child: worker suspended start class 9 len 8: status 0x00000000, returned 8, start worker.entry
+child: worker exited: GetProcessId ret 0 err 6; GetThreadId ret worker.tid err 0; GetProcessIdOfThread ret self.pid err 0
+child: worker exited basic class 0 len 48: status 0x00000000, returned 48, exit 0x5, teb 0, client self.pid worker.tid, affinity process, priority 6, base 0
+child: worker exited start class 9 len 8: status 0x00000000, returned 8, start worker.entry
+child process exited: GetProcessId ret child.pid err 0; GetThreadId ret 0 err 6; GetProcessIdOfThread ret 0 err 6
+child thread exited: GetProcessId ret 0 err 6; GetThreadId ret child.tid err 0; GetProcessIdOfThread ret child.pid err 0
+child thread exited basic class 0 len 48: status 0x00000000, returned 48, exit 0x7, teb 0, client child.pid child.tid, affinity process, priority 7, base 0
+child thread exited start class 9 len 8: status 0x00000000, returned 8, start exe.entry
+child thread exited io pending class 16 len 4: status 0x00000000, returned 4, pending 0
+child process exited process basic: status 0x00000000, returned 48, pid child.pid, exit 0x7
+child thread reopened after exit: handle err 0
+child thread closed: GetProcessId ret 0 err 6; GetThreadId ret 0 err 6; GetProcessIdOfThread ret 0 err 6

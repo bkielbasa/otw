@@ -1371,7 +1371,13 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             crate::win32::spawn::set_own_inheritable(ctx, handle, p(1) != 0);
             ok(handle as u64)
         }
-        "GetProcessId" => ok(process_of(ctx, p(0)).unwrap_or(0) as u64),
+        // A handle that names no process (a started program's thread
+        // handle among them): 0 with ERROR_INVALID_HANDLE, as on Windows
+        // (#1327).
+        "GetProcessId" => match process_of(ctx, p(0)) {
+            Some(pid) => ok(u64::from(pid)),
+            None => fail(6, 0),
+        },
         "NtQuerySection" => {
             // (section, class, buffer, length, &returned):
             // SECTION_BASIC_INFORMATION is base, attributes, size.

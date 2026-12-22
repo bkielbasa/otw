@@ -37,6 +37,9 @@ pub enum Request {
     Query { address: u64 },
     /// Its PEB's address (NtQueryInformationProcess).
     Peb,
+    /// A thread of it, by id (NtQueryInformationThread, #1327): the
+    /// answer is its TEB and its start address, 8 bytes each.
+    Thread { id: u32 },
     /// Map a view of a section there (NtMapViewOfSection, #208): its
     /// handle to the section (given to it for the request), the view's
     /// page protection, offset, size (0: the rest of the section) and
@@ -225,6 +228,10 @@ pub fn perform(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: Request)
             let teb = memory.current_tib();
             let peb = if memory.ptr_size() == 8 { memory.read_u64(teb + 0x60).unwrap_or(0) } else { u64::from(memory.read_u32(teb + 0x30).unwrap_or(0)) };
             Reply::Value(peb)
+        }
+        Request::Thread { id } => {
+            let (teb, start) = crate::win32::sync::thread_facts(ctx, memory, id);
+            Reply::Bytes([teb.to_le_bytes(), start.to_le_bytes()].concat())
         }
         Request::MapView { section, protect, offset, size, address } => {
             match crate::win32::ntfile::map_here(ctx, memory, section, protect, offset, size, address) {
