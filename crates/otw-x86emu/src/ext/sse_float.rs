@@ -264,6 +264,24 @@ impl Mx {
         }
     }
 
+    /// `roundps`..`roundsd` (#1330): a lane rounded to an integral value
+    /// by `rc`. IE only for an SNaN (a NaN comes back quieted), PE unless
+    /// `no_pe` (imm8 bit 3); no DE (DAZ reads a denormal as a zero).
+    pub fn integral<T: Lane>(&mut self, a: T, rc: sf::Round, no_pe: bool) -> T {
+        let x = a.unpack();
+        if x.is_nan() {
+            if x.kind == Kind::SNaN {
+                self.pre |= flag::IE;
+            }
+            return a.quiet();
+        }
+        let (n, inexact) = sf::round_to_integral(self.quiet_number(x), rc);
+        if inexact && !no_pe {
+            self.post |= flag::PE;
+        }
+        self.out(sf::exact_of(n))
+    }
+
     /// A signed integer to a float lane.
     pub fn from_int<T: Lane>(&mut self, v: i64) -> T {
         let n = Num::from_int(v);

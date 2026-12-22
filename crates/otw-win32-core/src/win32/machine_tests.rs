@@ -254,8 +254,9 @@ const FEATURE_BITS: [(u32, usize, u32); 9] = [
 
 /// Windows on ARM's x86 emulation reports CX8, MMX, SSE, RDTSC, SSE2,
 /// NX, SSE3, RDTSCP, SSSE3, SSE4.1 and SSE4.2 to an x86 program, each as
-/// its CPUID says. OTW's interpreter runs SSE2 and below: it reports
-/// those (no NX, as on x64), and its CPUID says the same.
+/// its CPUID says. OTW's interpreter runs SSE4.2 and below (#1330): it
+/// reports those (no NX, as on x64, no RDTSCP), and its CPUID says the
+/// same.
 #[test]
 fn processor_features_follow_the_interpreters_cpuid() {
     let section = "windows-11-arm x86";
@@ -266,10 +267,11 @@ fn processor_features_follow_the_interpreters_cpuid() {
     let ours_leaf1 = crate::kernel::x86emu::default_cpuid(1, 0);
     for (feature, register, bit) in FEATURE_BITS {
         assert_eq!(theirs.contains(&feature), windows_leaf1[register] & 1 << bit != 0, "Windows' feature {feature}");
-        assert_eq!(crate::win32::xp::processor_feature(feature), ours_leaf1[register] & 1 << bit != 0, "OTW's feature {feature}");
+        let told = crate::kernel::processor::x86_features(ours_leaf1) >> feature & 1 != 0;
+        assert_eq!(told, ours_leaf1[register] & 1 << bit != 0, "OTW's feature {feature}");
     }
-    let ours: Vec<u32> = (0..96).filter(|&f| crate::win32::xp::processor_feature(f)).collect();
-    assert_eq!(ours, [2, 3, 6, 8, 10]);
+    let ours: Vec<u32> = (0..96).filter(|&f| crate::kernel::processor::x86_features(ours_leaf1) >> f & 1 != 0).collect();
+    assert_eq!(ours, [2, 3, 6, 8, 10, 13, 36, 37, 38]);
     assert!(ours.iter().all(|f| theirs.contains(f)), "nothing Windows' emulation lacks");
 }
 
@@ -456,9 +458,9 @@ fn processor_features_are_each_programs_processors() {
     let theirs: Vec<u32> = windows_features(arm64).into_iter().filter(|f| *f != 12 && !(46..=59).contains(f)).collect();
     assert_eq!(present(arm64), theirs);
     let x64 = present("windows-11-arm x64");
-    assert_eq!(x64, [2, 3, 6, 8, 10, 14]);
+    assert_eq!(x64, [2, 3, 6, 8, 10, 13, 14, 36, 37, 38]);
     assert!(x64.iter().all(|f| windows_features("windows-11-arm x64").contains(f)));
-    assert_eq!(present("windows-11-arm x86"), [2, 3, 6, 8, 10]);
+    assert_eq!(present("windows-11-arm x86"), [2, 3, 6, 8, 10, 13, 36, 37, 38]);
     assert_eq!(present("windows-2025 x64"), [2, 3, 6, 8, 10]);
     assert_eq!(present("windows-2025 x86"), [2, 3, 6, 8, 10]);
 }

@@ -54,6 +54,7 @@ use crate::tests::TestMemory;
 use crate::{Cpu, Exit, Seg};
 
 mod long64;
+mod sse4_forms;
 mod sse_forms;
 mod x87_forms;
 
@@ -113,6 +114,19 @@ pub(crate) mod k {
     pub const FCOMI: u32 = 0x100_0000;
     /// C0, C2, C3 not compared (undefined; QEMU's fsqrt sets them).
     pub const NO_CC: u32 = 0x200_0000;
+    /// No NaN lanes (horizontal sums, dot products: two NaNs meet in one
+    /// operation, and QEMU picks between them by the x87's rule, #1330).
+    pub const NO_NAN: u32 = 0x400_0000;
+    /// Strings: elements of a small alphabet with zeros at times, small
+    /// lengths in EAX and EDX at times (the SSE4.2 compares, #1330).
+    pub const STRINGS: u32 = 0x800_0000;
+    /// Register forms with two different registers (QEMU 5.0's
+    /// horizontal sums write the destination while they read the source:
+    /// `phaddw xmm1, xmm1` comes out wrong there, #1330).
+    pub const DISTINCT: u32 = 0x1000_0000;
+    /// TOP and the tags not compared: QEMU 5.0's SSSE3 forms on MMX
+    /// registers do not enter MMX mode (the CPUs do, #1330).
+    pub const NO_MMX_MODE: u32 = 0x2000_0000;
 }
 
 /// ModRM of an x87/SSE form.
@@ -308,6 +322,54 @@ fn int_value(rng: &mut Rng) -> u64 {
 
 /// 128 bits of lanes.
 fn lanes128(rng: &mut Rng, form: &XForm) -> u128 {
+    if form.kind & k::STRINGS != 0 {
+        return string128(rng);
+    }
+    let v = any_lanes128(rng, form);
+    if form.kind & k::NO_NAN == 0 {
+        return v;
+    }
+    let lane = if form.kind & k::PD != 0 { 64 } else { 32 };
+    no_double_nans(v, v, lane)
+}
+
+/// 16 bytes or 8 words of a string: an alphabet with its edges (signed
+/// and unsigned), zeros at times, or anything.
+fn string128(rng: &mut Rng) -> u128 {
+    let mut v = 0u128;
+    if rng.chance(35) {
+        for i in 0..8 {
+            let w: u16 = if rng.chance(6) { 0 } else { rng.pick(&[0x61, 0x62, 0x63, 0x8000, 0x7FFF, 0xFFFF, 0x0161, 0x6100]) };
+            v |= (w as u128) << (16 * i);
+        }
+    } else if rng.chance(10) {
+        v = rng.next() as u128 | (rng.next() as u128) << 64;
+    } else {
+        for i in 0..16 {
+            let b: u8 = if rng.chance(5) { 0 } else { rng.pick(&[b'a', b'b', b'c', b'a', b'b', 0x80, 0xFF, 0x7F, 0x01]) };
+            v |= (b as u128) << (8 * i);
+        }
+    }
+    v
+}
+
+/// An explicit string length other than i32::MIN and i64::MIN: QEMU 5.0
+/// takes their absolute values as negative lengths and runs off its
+/// arrays (Unicorn crashes); `ext_sse4` has them.
+pub(crate) fn not_min(v: u64) -> u64 {
+    if v as u32 == 0x8000_0000 || v == 1 << 63 {
+        v ^ 1
+    } else {
+        v
+    }
+}
+
+/// A small explicit string length (EAX, EDX): -20..20, often in range.
+pub(crate) fn string_length(rng: &mut Rng) -> i64 {
+    rng.below(41) as i64 - 20
+}
+
+fn any_lanes128(rng: &mut Rng, form: &XForm) -> u128 {
     let finite = false;
     if form.kind & k::RCP != 0 {
         let mut v = 0u128;
@@ -387,6 +449,14 @@ pub(crate) fn generate(form: &XForm, rng: &mut Rng) -> (State, XState) {
     if form.kind & k::EDI_DATA != 0 {
         state.regs[7] = (DATA + 0x200 + rng.below(0x1000)) as u32;
     }
+    if form.kind & k::STRINGS != 0 {
+        for r in [0, 2] {
+            if rng.chance(75) {
+                state.regs[r] = string_length(rng) as u32;
+            }
+            state.regs[r] = not_min(state.regs[r] as u64) as u32;
+        }
+    }
     if form.kind & (k::PUSH | k::PUSH2) != 0 {
         let p = f.phys(7);
         f.valid &= !(1 << p);
@@ -436,7 +506,10 @@ pub(crate) fn generate(form: &XForm, rng: &mut Rng) -> (State, XState) {
         XM::Any => rng.chance(40),
     };
     if !memory && matches!(form.modrm, XM::RegAny | XM::Reg(_) | XM::Any) {
-        let rm = rng.below(8) as u8;
+        let mut rm = rng.below(8) as u8;
+        if form.kind & k::DISTINCT != 0 && rm == reg_field {
+            rm = (rm + 1) & 7;
+        }
         code.push(0xC0 | reg_field << 3 | rm);
         if form.lanes == Lanes::Float && form.kind & k::MMX == 0 {
             let d = ext.xmm[reg_field as usize];
@@ -519,7 +592,13 @@ pub(crate) fn generate(form: &XForm, rng: &mut Rng) -> (State, XState) {
         }
     }
     if form.imm {
-        code.push(if form.kind & k::IMM8 != 0 { rng.below(8) as u8 } else { rng.next() as u8 });
+        let mut imm = if form.kind & k::IMM8 != 0 { rng.below(8) as u8 } else { rng.next() as u8 };
+        if form.kind & k::STRINGS != 0 && (imm >> 2) & 3 == 3 {
+            // Not "equal ordered": QEMU 5.0 misses its matches that run
+            // past the end of the operand (`measured_sse4` has them).
+            imm ^= 4;
+        }
+        code.push(imm);
     }
     state.code = code;
     state.code_at = super::CODE_AT;
@@ -737,13 +816,16 @@ fn compare_ext(form: &XForm, ours: &XAfter, theirs: &XAfter, outcome: Outcome) -
     if form.kind & k::C1 != 0 {
         sw_mask |= 0x200;
     }
+    if form.kind & k::NO_MMX_MODE != 0 {
+        sw_mask &= !0x3800;
+    }
     if ours.sw & sw_mask != theirs.sw & sw_mask {
         why.push(format!("fsw: ours {:#06x}, unicorn {:#06x}", ours.sw, theirs.sw));
     }
     if ours.cw != theirs.cw {
         why.push(format!("fcw: ours {:#06x}, unicorn {:#06x}", ours.cw, theirs.cw));
     }
-    let empty = |tw: u16, i: usize| (tw >> (2 * i)) & 3 == 3;
+    let empty = |tw: u16, i: usize| form.kind & k::NO_MMX_MODE == 0 && (tw >> (2 * i)) & 3 == 3;
     for i in 0..8 {
         if empty(ours.tags, i) != empty(theirs.tags, i) {
             why.push(format!("R{i} empty: ours {}, unicorn {}", empty(ours.tags, i), empty(theirs.tags, i)));

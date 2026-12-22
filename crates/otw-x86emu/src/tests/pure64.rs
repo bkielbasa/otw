@@ -516,7 +516,7 @@ fn cpuid_in_64_bit_mode_is_the_x64_processors() {
     cpu.gpr[reg::EAX] = 1;
     cpu.step(&mut mem).unwrap();
     assert_eq!(cpu.r32(reg::EAX), 0x0060_0F01, "family 21, as Windows on ARM's emulation says");
-    assert_eq!(cpu.r32(reg::ECX), 1 << 13, "CMPXCHG16B, which the interpreter runs");
+    assert_eq!(cpu.r32(reg::ECX), 1 << 13 | crate::default_cpuid(1, 0)[2], "CMPXCHG16B, which the interpreter runs, and SSE3-SSE4.2 and POPCNT (#1330)");
     assert_eq!(cpu.r32(reg::EDX), crate::default_cpuid(1, 0)[3], "the 32-bit features");
     cpu.gpr[reg::EAX] = 0x8000_0001;
     cpu.step(&mut mem).unwrap();

@@ -200,6 +200,17 @@ pub(crate) fn generate64(form: &XForm, rng: &mut Rng, state: &mut State, at: u64
         }
         (None, _) => {}
     }
+    if form.kind & k::STRINGS != 0 {
+        // pcmpestri/m: lengths whose upper half is the lower's sign
+        // (QEMU 5.0 reads EAX/EDX with REX.W too; the CPUs RAX/RDX, which
+        // `measured_sse4` replays).
+        for r in [0, 2] {
+            if rng.chance(75) {
+                state.regs[r] = super::string_length(rng) as u64;
+            }
+            state.regs[r] = super::not_min(state.regs[r] as u32 as i32 as i64 as u64);
+        }
+    }
     if form.kind & k::EDI_DATA != 0 {
         // maskmovq/maskmovdqu: DS:RDI (EDI with 67, FS with 64).
         let t = s32.regs[7] as u64;

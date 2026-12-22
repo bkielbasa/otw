@@ -193,8 +193,9 @@ pub const BRAND: &[u8; 48] = b"                                    Virtual CPU\0
 
 /// CPUID as the interpreter can back it: Windows on ARM's emulated
 /// processor (its vendor, signature and brand string, #1339) with the
-/// FPU, TSC, CMPXCHG8B, CMOV, MMX, FXSAVE, SSE and SSE2, and nothing it
-/// does not run (no SSE3 and later, which Windows' emulation has).
+/// FPU, TSC, CMPXCHG8B, CMOV, MMX, FXSAVE, SSE, SSE2, SSE3, SSSE3,
+/// SSE4.1, SSE4.2 and POPCNT (#1330), and nothing it does not run (no
+/// MONITOR, AVX or later, which Windows' emulation partly has).
 pub const fn default_cpuid(leaf: u32, _subleaf: u32) -> [u32; 4] {
     const FPU: u32 = 1 << 0;
     const TSC: u32 = 1 << 4;
@@ -204,12 +205,18 @@ pub const fn default_cpuid(leaf: u32, _subleaf: u32) -> [u32; 4] {
     const FXSR: u32 = 1 << 24;
     const SSE: u32 = 1 << 25;
     const SSE2: u32 = 1 << 26;
+    // Leaf 1 ECX.
+    const SSE3: u32 = 1 << 0;
+    const SSSE3: u32 = 1 << 9;
+    const SSE41: u32 = 1 << 19;
+    const SSE42: u32 = 1 << 20;
+    const POPCNT: u32 = 1 << 23;
     const fn word(bytes: &[u8], at: usize) -> u32 {
         u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]])
     }
     match leaf {
         0 => [1, word(VENDOR, 0), word(VENDOR, 8), word(VENDOR, 4)],
-        1 => [SIGNATURE, 0, 0, FPU | TSC | CX8 | CMOV | MMX | FXSR | SSE | SSE2],
+        1 => [SIGNATURE, 0, SSE3 | SSSE3 | SSE41 | SSE42 | POPCNT, FPU | TSC | CX8 | CMOV | MMX | FXSR | SSE | SSE2],
         0x8000_0000 => [0x8000_0004, word(VENDOR, 0), word(VENDOR, 8), word(VENDOR, 4)],
         0x8000_0002..=0x8000_0004 => {
             let at = (leaf - 0x8000_0002) as usize * 16;
@@ -231,7 +238,7 @@ pub const VENDOR64: &[u8; 12] = b"AuthenticAMD";
 /// processor's vendor, signature and brand string (#1345) with what the
 /// interpreter runs in 64-bit mode: [`default_cpuid`]'s features,
 /// CMPXCHG16B, and in leaf 0x80000001 LAHF/SAHF, PREFETCHW, SYSCALL and
-/// long mode (not Windows' SSE3 and later, AVX, NX or RDTSCP).
+/// long mode (not Windows' AVX, NX or RDTSCP).
 pub const fn x64_cpuid(leaf: u32, subleaf: u32) -> [u32; 4] {
     const CX16: u32 = 1 << 13;
     const LAHF: u32 = 1 << 0;
@@ -244,7 +251,7 @@ pub const fn x64_cpuid(leaf: u32, subleaf: u32) -> [u32; 4] {
     let x86 = default_cpuid(leaf, subleaf);
     match leaf {
         0 => [x86[0], word(VENDOR64, 0), word(VENDOR64, 8), word(VENDOR64, 4)],
-        1 => [SIGNATURE64, 0, CX16, x86[3]],
+        1 => [SIGNATURE64, 0, CX16 | x86[2], x86[3]],
         0x8000_0000 => [x86[0], word(VENDOR64, 0), word(VENDOR64, 8), word(VENDOR64, 4)],
         0x8000_0001 => [SIGNATURE64, 0, LAHF | PREFETCHW, SYSCALL | LM],
         _ => x86,

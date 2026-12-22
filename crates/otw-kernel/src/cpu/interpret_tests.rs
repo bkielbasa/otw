@@ -116,23 +116,23 @@ fn a_fault_is_left_to_unicorn() {
     assert_eq!(interpreted.interpreter.unwrap().faults.get(), 1);
 }
 
-/// An instruction the interpreter does not have (SSE3's `haddps`; it
-/// reports SSE2 and no later): Unicorn runs it, the interpreter goes on
-/// after it, and it is counted (and logged) as one it lacks.
+/// An instruction the interpreter does not have (`smsw`, of the system
+/// instructions it leaves alone; SSE3 and later it runs since #1330):
+/// Unicorn runs it, the interpreter goes on after it, and it is counted
+/// (and logged) as one it lacks.
 #[test]
 fn an_instruction_the_interpreter_lacks_runs_in_unicorn() {
     let code = [
-        0xB8, 0x00, 0x00, 0x80, 0x3F, // mov eax, 1.0f
-        0x66, 0x0F, 0x6E, 0xC0, // movd xmm0, eax
-        0xF2, 0x0F, 0x7C, 0xC0, // haddps xmm0, xmm0
-        0x66, 0x0F, 0x7E, 0xC1, // movd ecx, xmm0
+        0xB8, 0x00, 0x00, 0x00, 0x00, // mov eax, 0
+        0x0F, 0x01, 0xE0, // smsw eax
+        0x89, 0xC1, // mov ecx, eax
     ];
     let (plain, interpreted) = (run(&code, false), run(&code, true));
     assert_eq!((plain.result, interpreted.result), (Ok(()), Ok(())));
-    assert_eq!(interpreted.registers[1], 0x3F80_0000, "ECX: 1.0 + 0.0");
+    assert_eq!(interpreted.registers[1], interpreted.registers[0], "ECX: what smsw gave EAX");
     assert_eq!(interpreted.registers, plain.registers);
     let interpreter = interpreted.interpreter.unwrap();
-    assert_eq!((interpreter.missing.get(), interpreter.interpreted.get()), (1, 3));
+    assert_eq!((interpreter.missing.get(), interpreter.interpreted.get()), (1, 2));
 }
 
 /// Threads that take turns (#1107) change at the end of a time slice

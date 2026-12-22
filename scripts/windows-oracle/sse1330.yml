@@ -1,0 +1,35 @@
+# SSE3 to SSE4.2 as the CPU runs them (#1330): the string compares in
+# every imm8 mode, alignment faults, rounds, dot products and horizontal
+# sums at their edges. Built on x64 Windows, run on two servers.
+name: sse1330
+on:
+  push:
+    branches: [ci-1330]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: Run
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 /MT sse1330.c /Feout/sse1330.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "out\sse1330.exe > out\sse1330.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\sse1330.txt
+          Get-Content out\sse1330.txt -TotalCount 80
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sse1330-${{ matrix.os }}
+          path: scripts/windows-oracle/out/sse1330.txt

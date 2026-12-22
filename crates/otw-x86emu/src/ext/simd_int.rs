@@ -179,3 +179,151 @@ pub(super) fn byte_mask(v: u128, width: u32) -> u32 {
     }
     m
 }
+
+/// Adjacent pairs of lanes through `f`: those of `a` into the low half,
+/// those of `b` into the high (`phaddw` .. `phsubsw`).
+fn horizontal(a: u128, b: u128, lane: u32, width: u32, f: impl Fn(u64, u64) -> u64) -> u128 {
+    let mask = (1u128 << lane) - 1;
+    let half = width / lane / 2;
+    let mut r = 0u128;
+    for i in 0..2 * half {
+        let (src, k) = if i < half { (a, i) } else { (b, i - half) };
+        let x = (src >> (2 * k * lane)) & mask;
+        let y = (src >> ((2 * k + 1) * lane)) & mask;
+        r |= (f(x as u64, y as u64) as u128 & mask) << (i * lane);
+    }
+    r
+}
+
+/// `pshufb`: each byte of `b` picks a byte of `a` (its low 4 bits, 3 for
+/// MMX), or zero when its top bit is set.
+pub(super) fn pshufb(a: u128, b: u128, width: u32) -> u128 {
+    let n = width / 8;
+    let mut r = 0u128;
+    for i in 0..n {
+        let c = (b >> (8 * i)) as u8;
+        if c & 0x80 == 0 {
+            let v = (a >> (8 * (c as u32 & (n - 1)))) as u8;
+            r |= (v as u128) << (8 * i);
+        }
+    }
+    r
+}
+
+/// `palignr`: `a` (high) and `b` (low) together, shifted right by `imm`
+/// bytes; the low `width` bits.
+pub(super) fn palignr(a: u128, b: u128, imm: u8, width: u32) -> u128 {
+    let n = width / 8;
+    let mut r = 0u128;
+    for i in 0..n {
+        let at = i + imm as u32;
+        let v = if at < n {
+            (b >> (8 * at)) as u8
+        } else if at < 2 * n {
+            (a >> (8 * (at - n))) as u8
+        } else {
+            0
+        };
+        r |= (v as u128) << (8 * i);
+    }
+    r
+}
+
+/// The two-operand `0F 38` operations (`a` the destination, `b` the
+/// source): SSSE3's on MMX (`width` 64) and XMM, SSE4.1's and `pcmpgtq`
+/// (XMM only: the caller checks). `None` when `op` is not one.
+pub(super) fn int_op38(op: u8, a: u128, b: u128, width: u32) -> Option<u128> {
+    let w = width;
+    Some(match op {
+        0x00 => pshufb(a, b, w),
+        0x01 => horizontal(a, b, 16, w, |x, y| x.wrapping_add(y)),
+        0x02 => horizontal(a, b, 32, w, |x, y| x.wrapping_add(y)),
+        0x03 => horizontal(a, b, 16, w, |x, y| sat_s(sx(x, 16) + sx(y, 16), 16)),
+        0x04 => map2(a, b, 16, w, |x, y| {
+            let p = |i: u32| ((x >> (8 * i)) & 0xFF) as i64 * sx((y >> (8 * i)) & 0xFF, 8);
+            sat_s(p(0) + p(1), 16)
+        }),
+        0x05 => horizontal(a, b, 16, w, |x, y| x.wrapping_sub(y)),
+        0x06 => horizontal(a, b, 32, w, |x, y| x.wrapping_sub(y)),
+        0x07 => horizontal(a, b, 16, w, |x, y| sat_s(sx(x, 16) - sx(y, 16), 16)),
+        0x08..=0x0A => {
+            let lane = 8 << (op - 0x08);
+            map2(a, b, lane, w, |x, y| match sx(y, lane) {
+                s if s < 0 => x.wrapping_neg(),
+                0 => 0,
+                _ => x,
+            })
+        }
+        0x0B => map2(a, b, 16, w, |x, y| ((((sx(x, 16) * sx(y, 16)) >> 14) + 1) >> 1) as u64),
+        0x1C..=0x1E => {
+            let lane = 8 << (op - 0x1C);
+            map2(a, b, lane, w, |_, y| sx(y, lane).unsigned_abs())
+        }
+        0x28 => map2(a, b, 64, w, |x, y| (x as u32 as i32 as i64).wrapping_mul(y as u32 as i32 as i64) as u64),
+        0x29 => map2(a, b, 64, w, |x, y| if x == y { !0 } else { 0 }),
+        0x2B => pack(a, b, 32, w, false),
+        0x37 => map2(a, b, 64, w, |x, y| if (x as i64) > (y as i64) { !0 } else { 0 }),
+        0x38 => map2(a, b, 8, w, |x, y| if sx(x, 8) < sx(y, 8) { x } else { y }),
+        0x39 => map2(a, b, 32, w, |x, y| if sx(x, 32) < sx(y, 32) { x } else { y }),
+        0x3A => map2(a, b, 16, w, |x, y| x.min(y)),
+        0x3B => map2(a, b, 32, w, |x, y| x.min(y)),
+        0x3C => map2(a, b, 8, w, |x, y| if sx(x, 8) > sx(y, 8) { x } else { y }),
+        0x3D => map2(a, b, 32, w, |x, y| if sx(x, 32) > sx(y, 32) { x } else { y }),
+        0x3E => map2(a, b, 16, w, |x, y| x.max(y)),
+        0x3F => map2(a, b, 32, w, |x, y| x.max(y)),
+        0x40 => map2(a, b, 32, w, |x, y| x.wrapping_mul(y)),
+        _ => return None,
+    })
+}
+
+/// `pmovsx*`/`pmovzx*`: the low lanes of `from` bits of `src` widened to
+/// `to` bits, sign- or zero-extended.
+pub(super) fn widen(src: u128, from: u32, to: u32, signed: bool) -> u128 {
+    let mask = (1u64 << from) - 1;
+    let lane = if to == 64 { u64::MAX } else { (1u64 << to) - 1 };
+    let mut r = 0u128;
+    for i in 0..128 / to {
+        let v = (src >> (i * from)) as u64 & mask;
+        let v = if signed { sx(v, from) as u64 } else { v };
+        r |= ((v & lane) as u128) << (i * to);
+    }
+    r
+}
+
+/// Lanes of `lane` bits from `b` where `pick` says, else from `a`.
+pub(super) fn blend(a: u128, b: u128, lane: u32, pick: impl Fn(u32) -> bool) -> u128 {
+    let mask = if lane == 64 { u64::MAX as u128 } else { (1u128 << lane) - 1 };
+    let mut r = 0u128;
+    for i in 0..128 / lane {
+        let src = if pick(i) { b } else { a };
+        r |= src & (mask << (i * lane));
+    }
+    r
+}
+
+/// `phminposuw`: the least unsigned word (the first of equal ones) and
+/// its index above it; the rest zero.
+pub(super) fn phminposuw(b: u128) -> u128 {
+    let mut best = (0xFFFFu128 + 1, 0u128);
+    for i in 0..8 {
+        let v = (b >> (16 * i)) & 0xFFFF;
+        if v < best.0 {
+            best = (v, i);
+        }
+    }
+    best.0 | best.1 << 16
+}
+
+/// `mpsadbw`: eight sums of absolute differences between four bytes of
+/// `b` (the block `imm` bits 1-0 pick) and four of `a` from byte `i`
+/// (from the block bit 2 picks).
+pub(super) fn mpsadbw(a: u128, b: u128, imm: u8) -> u128 {
+    let byte = |v: u128, i: u32| (v >> (8 * i)) as u8;
+    let (oa, ob) = (4 * ((imm as u32 >> 2) & 1), 4 * (imm as u32 & 3));
+    let mut r = 0u128;
+    for i in 0..8 {
+        let s: u32 = (0..4).map(|k| byte(a, oa + i + k).abs_diff(byte(b, ob + k)) as u32).sum();
+        r |= (s as u128) << (16 * i);
+    }
+    r
+}

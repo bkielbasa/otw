@@ -1,5 +1,6 @@
 //! The MMX, SSE and SSE2 opcodes (`0F 10`-`FE`, `0F AE /0-3`): operands,
-//! moves, shuffles, the floating-point and integer forms.
+//! moves, shuffles, the floating-point and integer forms; the SSE3 ones
+//! and the three-byte maps go on to `sse3`, `map38` and `map3a` (#1330).
 //!
 //! The mandatory prefix is the last F2/F3, else 66. A 128-bit memory
 //! operand of a packed instruction must be 16-byte aligned (`#GP`), but
@@ -18,7 +19,7 @@ use crate::state::{flags as ef, reg, Exit, Seg, Size};
 
 /// A mandatory prefix.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum P {
+pub(super) enum P {
     None,
     X66,
     F3,
@@ -42,12 +43,12 @@ fn pd(a: u128, b: u128, mut f: impl FnMut(u64, u64) -> u64) -> u128 {
 }
 
 #[inline(always)]
-fn low32(v: u128, x: u32) -> u128 {
+pub(super) fn low32(v: u128, x: u32) -> u128 {
     (v & !0xFFFF_FFFF) | x as u128
 }
 
 #[inline(always)]
-fn low64(v: u128, x: u64) -> u128 {
+pub(super) fn low64(v: u128, x: u64) -> u128 {
     (v & !(u64::MAX as u128)) | x as u128
 }
 
@@ -68,7 +69,7 @@ fn lane_op<T: Lane>(mx: &mut Mx, op: u8, imm: u8, a: T, b: T) -> T {
 }
 
 impl<M: Memory> Exec<'_, M> {
-    fn prefix(&self) -> P {
+    pub(super) fn prefix(&self) -> P {
         match self.i.rep {
             0xF3 => P::F3,
             0xF2 => P::F2,
@@ -78,18 +79,18 @@ impl<M: Memory> Exec<'_, M> {
     }
 
     #[inline(always)]
-    fn xmm(&self, r: u8) -> u128 {
+    pub(super) fn xmm(&self, r: u8) -> u128 {
         self.cpu.ext.xmm[r as usize]
     }
 
     #[inline(always)]
-    fn set_xmm(&mut self, r: u8, v: u128) {
+    pub(super) fn set_xmm(&mut self, r: u8, v: u128) {
         self.cpu.ext.xmm[r as usize] = v;
     }
 
     /// A 128-bit operand (`aligned`: `#GP` unless 16-byte aligned).
     #[inline(always)]
-    fn read128(&mut self, loc: Loc, aligned: bool) -> Result<u128, Exit> {
+    pub(super) fn read128(&mut self, loc: Loc, aligned: bool) -> Result<u128, Exit> {
         match loc {
             Loc::Reg(r) => Ok(self.xmm(r)),
             Loc::Mem(at) => {
@@ -103,7 +104,7 @@ impl<M: Memory> Exec<'_, M> {
         }
     }
 
-    fn write128(&mut self, loc: Loc, v: u128, aligned: bool) -> Result<(), Exit> {
+    pub(super) fn write128(&mut self, loc: Loc, v: u128, aligned: bool) -> Result<(), Exit> {
         match loc {
             Loc::Reg(r) => {
                 self.set_xmm(r, v);
@@ -121,7 +122,7 @@ impl<M: Memory> Exec<'_, M> {
 
     /// The low 32 or 64 bits of an XMM operand, or memory of that size.
     #[inline(always)]
-    fn read_low(&mut self, loc: Loc, size: Size) -> Result<u64, Exit> {
+    pub(super) fn read_low(&mut self, loc: Loc, size: Size) -> Result<u64, Exit> {
         match loc {
             Loc::Reg(r) => Ok(self.xmm(r) as u64 & size.mask()),
             Loc::Mem(at) => self.load(at, size),
@@ -130,7 +131,7 @@ impl<M: Memory> Exec<'_, M> {
 
     /// An MMX operand: a register or 64 bits of memory.
     #[inline(always)]
-    fn read_mm(&mut self, loc: Loc) -> Result<u64, Exit> {
+    pub(super) fn read_mm(&mut self, loc: Loc) -> Result<u64, Exit> {
         match loc {
             Loc::Reg(r) => Ok(self.cpu.ext.fpu.mm(r)),
             Loc::Mem(at) => self.load(at, Size::Q),
@@ -139,7 +140,7 @@ impl<M: Memory> Exec<'_, M> {
 
     /// Puts the x87 into MMX mode (after the instruction's checks).
     #[inline(always)]
-    fn mmx_mode(&mut self) {
+    pub(super) fn mmx_mode(&mut self) {
         let f = &mut self.cpu.ext.fpu;
         f.top = 0;
         f.valid = 0xFF;
@@ -147,14 +148,14 @@ impl<M: Memory> Exec<'_, M> {
 
     /// Writes an MMX register (MMX mode).
     #[inline(always)]
-    fn write_mm(&mut self, r: u8, v: u64) {
+    pub(super) fn write_mm(&mut self, r: u8, v: u64) {
         self.mmx_mode();
         self.cpu.ext.fpu.set_mm(r, v);
     }
 
     /// Sets MXCSR's flags from a computation; `#XM` when one is unmasked
     /// (before computing: only those before computing are set).
-    fn sse_commit(&mut self, mx: &Mx) -> Result<(), Exit> {
+    pub(super) fn sse_commit(&mut self, mx: &Mx) -> Result<(), Exit> {
         let unmasked = !mx.masks & 0x3F;
         if mx.pre & unmasked != 0 {
             self.cpu.ext.mxcsr |= mx.pre as u32;
@@ -173,6 +174,13 @@ impl<M: Memory> Exec<'_, M> {
     pub(crate) fn simd(&mut self, op: u8) -> Result<(), Exit> {
         let p = self.prefix();
         match op {
+            // The three-byte maps: SSSE3, SSE4.1, SSE4.2 (#1330).
+            0x38 => self.map38(),
+            0x3A => self.map3a(),
+            // SSE3 (#1330).
+            0x12 | 0x16 if p == P::F3 || (op == 0x12 && p == P::F2) => self.sse3(op, p),
+            0x7C | 0x7D | 0xD0 if p == P::X66 || p == P::F2 => self.sse3(op, p),
+            0xF0 if p == P::F2 => self.sse3(op, p),
             0xAE => self.group15_simd(p),
             0x10..=0x17 | 0x28 | 0x29 | 0x2B | 0x50 | 0x54..=0x57 | 0xC6 => self.sse_move(op, p),
             0x2A | 0x2C..=0x2F | 0x5A | 0x5B | 0xE6 => self.sse_convert(op, p),

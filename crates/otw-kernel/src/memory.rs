@@ -74,14 +74,24 @@ pub fn shared_user_data_for(machine: u16, major: u32, minor: u32, build: u32) ->
 }
 
 /// KUSER_SHARED_DATA's ProcessorFeatures: on x64 Windows what
-/// IsProcessorFeaturePresent says (the x86 features OTW tells of, as its
-/// interpreter's CPUID says them); on Windows on ARM the ARM64
+/// IsProcessorFeaturePresent says (the x86 features OTW tells of there,
+/// [`X64_MACHINE_FEATURES`]); on Windows on ARM the ARM64
 /// processor's (`arm`) with the x86 ones its emulation offers, whatever
 /// the program (testdata/arch1339-windows.txt).
 pub fn machine_features(arm: Option<&super::processor::ArmRegisters>) -> u128 {
     let x86 = super::processor::x86_features(crate::x86emu::default_cpuid(1, 0));
-    x86 | arm.map_or(0, super::processor::ArmRegisters::features)
+    match arm {
+        Some(arm) => x86 | arm.features(),
+        None => x86 & X64_MACHINE_FEATURES,
+    }
 }
+
+/// The x86 features OTW tells of on an x64 machine, of those the
+/// interpreter's CPUID says: CMPXCHG8B (2), MMX (3), SSE (6), RDTSC (8)
+/// and SSE2 (10), which every x86-64 processor has. The SSE3 and later
+/// ones the interpreter runs since #1330 are told of on ARM64 only, so
+/// that on x64 nothing changed with them.
+pub const X64_MACHINE_FEATURES: u128 = 1 << 2 | 1 << 3 | 1 << 6 | 1 << 8 | 1 << 10;
 
 /// NTDLL's headers, for programs that read their own module list or look
 /// functions up in its export table (filled by `win32::nt::ntdll_exports`).

@@ -273,7 +273,7 @@ fn cpuid_and_rdtsc_answer_from_the_configuration() {
     assert_eq!(cpu.r32(reg::EDX) & (1 << 15 | 1 << 8 | 1 << 4), 1 << 15 | 1 << 8 | 1 << 4, "CMOV, CX8, TSC");
     let fpu_mmx_fxsr_sse_sse2 = 1 << 0 | 1 << 23 | 1 << 24 | 1 << 25 | 1 << 26;
     assert_eq!(cpu.r32(reg::EDX) & fpu_mmx_fxsr_sse_sse2, fpu_mmx_fxsr_sse_sse2, "FPU, MMX, FXSR, SSE, SSE2 (#1321)");
-    assert_eq!(cpu.r32(reg::ECX), 0, "no SSE3 and later");
+    assert_eq!(cpu.r32(reg::ECX), 1 << 0 | 1 << 9 | 1 << 19 | 1 << 20 | 1 << 23, "SSE3, SSSE3, SSE4.1, SSE4.2, POPCNT (#1330); no MONITOR, AVX or later");
     cpu.config.rdtsc = |retired| retired * 1000 + (5 << 32);
     cpu.step(&mut mem).unwrap();
     assert_eq!((cpu.r32(reg::EAX), cpu.r32(reg::EDX)), (2000, 5));

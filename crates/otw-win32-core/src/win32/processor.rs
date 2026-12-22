@@ -167,10 +167,11 @@ pub fn system_info(shared: &SharedState, native: bool) -> Option<[u32; 4]> {
 /// The processor features a program is told of (IsProcessorFeaturePresent),
 /// a mask of `PF_*` numbers: as its CPUID says them for x86 and x64
 /// programs (the interpreter's; an x64 program's on an ARM64 machine adds
-/// CMPXCHG16B), the processor's for an ARM64 one.
+/// CMPXCHG16B), the processor's for an ARM64 one. On an x64 machine the
+/// five of [`X64_MACHINE_FEATURES`](crate::kernel::memory::X64_MACHINE_FEATURES).
 pub fn features(shared: &SharedState) -> u128 {
     if !on_arm64(shared) {
-        return x86_features(default_cpuid(1, 0));
+        return x86_features(default_cpuid(1, 0)) & crate::kernel::memory::X64_MACHINE_FEATURES;
     }
     match program(shared) {
         Program::X86 => x86_features(default_cpuid(1, 0)),

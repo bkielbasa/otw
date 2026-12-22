@@ -10,6 +10,9 @@
 //! - `x87`, `x87_more`: the register stack, the status, control and tag
 //!   words, every x87 instruction, the environment and `fnsave` images.
 //! - `sse`, `sse_float`, `simd_int`: MMX, SSE and SSE2.
+//! - `sse3`, `map38`, `map3a`, `sse42`: SSE3, SSSE3, SSE4.1 and SSE4.2
+//!   (#1330): the `0F 38` and `0F 3A` maps, the string compares and
+//!   CRC-32C.
 //!
 //! # Exceptions
 //!
@@ -20,9 +23,13 @@
 //! (`#XM`), precise: the instruction does not write its destination,
 //! MXCSR has the flags, EIP is at it.
 
+mod map38;
+mod map3a;
 mod simd_int;
 pub(crate) mod softfloat;
 mod sse;
+mod sse3;
+mod sse42;
 mod sse_float;
 mod wide;
 mod x87;

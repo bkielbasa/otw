@@ -120,11 +120,11 @@ pub fn unhandled_exception_filter(ctx: &ApiContext, memory: &mut dyn GuestMemory
 /// processor has (and the emulated one of the test runner): installers
 /// check for SSE2 before they go on (Firefox's: "requires a processor
 /// with SSE2 support"). The others are not reported, so runtimes keep to
-/// their plain paths (no `int 29h` fast fail, no XSAVE). They are what the
-/// interpreter's CPUID says: CMPXCHG8B (2), MMX (3), SSE (6), RDTSC (8)
-/// and SSE2 (10).
+/// their plain paths (no `int 29h` fast fail, no XSAVE). They are those
+/// of the interpreter's CPUID an x64 machine tells of: CMPXCHG8B (2), MMX
+/// (3), SSE (6), RDTSC (8) and SSE2 (10).
 pub fn processor_feature(feature: u32) -> bool {
-    let features = crate::kernel::processor::x86_features(crate::kernel::x86emu::default_cpuid(1, 0));
+    let features = crate::kernel::processor::x86_features(crate::kernel::x86emu::default_cpuid(1, 0)) & crate::kernel::memory::X64_MACHINE_FEATURES;
     feature < 128 && features >> feature & 1 != 0
 }
 
