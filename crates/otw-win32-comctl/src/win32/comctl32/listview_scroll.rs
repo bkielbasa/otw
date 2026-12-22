@@ -600,8 +600,12 @@ pub(super) fn label_boxes(ctx: &ApiContext, hwnd: u32, font: &ListFont) -> Vec<L
 /// line 43 wide; 56 of 60: "abcd efghi", 56, one line 60 wide), and
 /// with LVS_NOLABELWRAP, whatever its width (111 for "wide label number
 /// 0", 107). Wider, it breaks as DrawText's DT_WORDBREAK |
-/// DT_EDITCONTROL does in that room (`wrapped_extent`: a word wider than
-/// the room in pieces) and is as wide as its widest line and 4 ("wide
+/// DT_EDITCONTROL | DT_CENTER does in that room
+/// (`centered_wrapped_extent`: a word wider than the room in pieces, a
+/// line broken at a blank without it) and is as wide as its widest line
+/// and 4 (#1399, lv1066.c round lv1399, run 51094828104, both versions,
+/// Segoe UI 9 and Tahoma 8, spacings 28 to 80: "Item 0" in 32 is "Item"
+/// and 4, 28, where "Item " would fit; lv977: "wide
 /// label", 53: 29 on 2 lines; "one two three four five six seven" in
 /// 39: 39 on 6 lines; in 116: 102 on 2); shown on 2 lines at most but
 /// for the focused item, and on one when its words do not break
@@ -611,26 +615,35 @@ pub(super) fn label_box(ctx: &ApiContext, hwnd: u32, font: &ListFont, text: &[u1
     if list_style(ctx, hwnd) & LVS_NOLABELWRAP != 0 {
         return LabelBox { width: single + 4, folded: 0, lines: 0 };
     }
-    let room = large_cell_of(ctx, hwnd).0 - 4;
+    let width = |piece: &[u16]| if piece.is_empty() { 0 } else { font.line_width(piece) };
+    wrapped_label(&width, text, single, large_cell_of(ctx, hwnd).0 - 4)
+}
+
+/// `label_box` of a label that may wrap, `width` measuring a piece of
+/// it, in `room` (the spacing less 4).
+pub(super) fn wrapped_label(width: &dyn Fn(&[u16]) -> i32, text: &[u16], single: i32, room: i32) -> LabelBox {
     if single <= room {
         return LabelBox { width: single + 4, folded: 1, lines: 1 };
     }
-    let width = |piece: &[u16]| if piece.is_empty() { 0 } else { font.line_width(piece) };
-    let (widest, lines) = crate::win32::controls::wrapped_extent(&width, text, room.max(1));
-    LabelBox { width: widest + 4, folded: word_lines(&width, text, room).len().min(2) as i32, lines }
+    let (widest, lines) = crate::win32::controls::centered_wrapped_extent(width, text, room.max(1));
+    LabelBox { width: widest + 4, folded: word_lines(width, text, room).len().min(2) as i32, lines }
 }
 
 /// `text` on lines of `room` pixels, broken at its blanks only (a word
 /// wider than the room on a line of its own), as DrawText's
-/// DT_WORDBREAK breaks it.
+/// DT_WORDBREAK breaks it (a blank that ends the text hangs past the
+/// room, never on a line of its own: #1399).
 pub(super) fn word_lines(width: &dyn Fn(&[u16]) -> i32, text: &[u16], room: i32) -> Vec<Vec<u16>> {
     let space = u16::from(b' ');
     let mut lines = Vec::new();
     let mut line: Vec<u16> = Vec::new();
-    for word in text.split(|u| *u == space) {
+    let words: Vec<&[u16]> = text.split(|u| *u == space).collect();
+    for (index, word) in words.iter().copied().enumerate() {
         let joined = if line.is_empty() { word.to_vec() } else { [line.as_slice(), &[space], word].concat() };
         if line.is_empty() || width(&joined) <= room {
             line = joined;
+        } else if word.is_empty() && index + 1 == words.len() {
+            break;
         } else {
             lines.push(core::mem::replace(&mut line, word.to_vec()));
         }
@@ -640,17 +653,22 @@ pub(super) fn word_lines(width: &dyn Fn(&[u16]) -> i32, text: &[u16], room: i32)
 }
 
 /// `text` on lines of `room` pixels as DrawText's DT_WORDBREAK |
-/// DT_EDITCONTROL breaks it (`controls::wrapped_extent`'s lines): a word
-/// wider than the room in pieces of the characters that fit.
+/// DT_EDITCONTROL breaks it (`controls::centered_wrapped_extent`'s
+/// lines): a word wider than the room in pieces of the characters that
+/// fit, a blank that ends the text hanging past the room.
 pub(super) fn piece_lines(width: &dyn Fn(&[u16]) -> i32, text: &[u16], room: i32) -> Vec<Vec<u16>> {
     let space = u16::from(b' ');
     let mut lines = Vec::new();
     let mut line: Vec<u16> = Vec::new();
-    for word in text.split(|u| *u == space) {
+    let words: Vec<&[u16]> = text.split(|u| *u == space).collect();
+    for (index, word) in words.iter().copied().enumerate() {
         let joined = if line.is_empty() { word.to_vec() } else { [line.as_slice(), &[space], word].concat() };
         if width(&joined) <= room {
             line = joined;
             continue;
+        }
+        if word.is_empty() && index + 1 == words.len() {
+            break;
         }
         if !line.is_empty() {
             lines.push(core::mem::take(&mut line));

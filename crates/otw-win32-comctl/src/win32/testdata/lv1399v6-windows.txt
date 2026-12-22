@@ -1,0 +1,2032 @@
+ext segoe9 "Item 0" 3 7 13 24 27 33
+ext segoe9 "Item 10" 3 7 13 24 27 33 39
+ext segoe9 "aa bb cc" 6 12 15 22 29 32 38 44
+ext segoe9 "a  b" 6 9 12 19
+ext segoe9 "Item 0 " 3 7 13 24 27 33 36
+ext segoe9 "averyveryverylongword" 6 12 18 22 28 34 40 44 50 56 62 66 72 75 82 89 96 105 112 116 123
+ext segoe9 "wide label" 9 12 19 25 28 31 37 44 50 53
+ext segoe9 "abcd efghi" 6 13 19 26 29 35 39 46 53 56
+ext segoe9 "one two three four" 7 14 20 23 27 36 43 46 50 57 61 67 73 76 80 87 94 98
+ext tahoma8 "Item 0" 4 8 14 22 25 31
+ext tahoma8 "Item 10" 4 8 14 22 25 31 37
+ext tahoma8 "aa bb cc" 6 12 15 21 27 30 35 40
+ext tahoma8 "a  b" 6 9 12 18
+ext tahoma8 "Item 0 " 4 8 14 22 25 31 34
+ext tahoma8 "averyveryverylongword" 6 12 18 22 28 34 40 44 50 56 62 66 72 74 80 86 92 100 106 110 116
+ext tahoma8 "wide label" 8 10 16 22 25 27 33 39 45 47
+ext tahoma8 "abcd efghi" 6 12 17 23 26 32 36 42 48 50
+ext tahoma8 "one two three four" 6 12 18 21 25 33 39 42 46 52 56 62 68 71 75 81 87 91
+spacing 28 font own
+  0 "Item 0" label 2 37 30 69
+  1 "Item 10" label 30 37 58 69
+  2 "aa bb cc" label 63 37 81 69
+  3 "a  b" label 88 37 111 54
+  4 "Item 0 " label 114 37 142 69
+  5 "averyveryverylongword" label 142 37 169 54
+  6 "wide label" label 171 37 197 69
+  7 "abcd efghi" label 198 37 226 69
+  8 "one two three four" label 227 37 253 69
+  focused 0 "Item 0" label 2 37 30 69
+  focused 1 "Item 10" label 30 37 58 69
+  focused 2 "aa bb cc" label 63 37 81 84
+  focused 3 "a  b" label 88 37 111 54
+  focused 4 "Item 0 " label 114 37 142 69
+  focused 5 "averyveryverylongword" label 142 37 169 129
+  focused 6 "wide label" label 171 37 197 99
+  focused 7 "abcd efghi" label 198 37 226 99
+  focused 8 "one two three four" label 227 37 253 114
+spacing 29 font own
+  0 "Item 0" label 2 37 30 69
+  1 "Item 10" label 31 37 59 69
+  2 "aa bb cc" label 65 37 83 69
+  3 "a  b" label 91 37 114 54
+  4 "Item 0 " label 118 37 146 69
+  5 "averyveryverylongword" label 147 37 174 54
+  6 "wide label" label 175 37 204 69
+  7 "abcd efghi" label 205 37 233 69
+  8 "one two three four" label 235 37 261 69
+  focused 0 "Item 0" label 2 37 30 69
+  focused 1 "Item 10" label 31 37 59 69
+  focused 2 "aa bb cc" label 65 37 83 84
+  focused 3 "a  b" label 91 37 114 54
+  focused 4 "Item 0 " label 118 37 146 69
+  focused 5 "averyveryverylongword" label 147 37 174 129
+  focused 6 "wide label" label 175 37 204 69
+  focused 7 "abcd efghi" label 205 37 233 99
+  focused 8 "one two three four" label 235 37 261 114
+spacing 30 font own
+  0 "Item 0" label 2 37 30 69
+  1 "Item 10" label 32 37 60 69
+  2 "aa bb cc" label 67 37 85 69
+  3 "a  b" label 94 37 117 54
+  4 "Item 0 " label 122 37 150 69
+  5 "averyveryverylongword" label 152 37 179 54
+  6 "wide label" label 181 37 210 69
+  7 "abcd efghi" label 211 37 241 69
+  8 "one two three four" label 243 37 269 69
+  focused 0 "Item 0" label 2 37 30 69
+  focused 1 "Item 10" label 32 37 60 69
+  focused 2 "aa bb cc" label 67 37 85 84
+  focused 3 "a  b" label 94 37 117 54
+  focused 4 "Item 0 " label 122 37 150 69
+  focused 5 "averyveryverylongword" label 152 37 179 129
+  focused 6 "wide label" label 181 37 210 69
+  focused 7 "abcd efghi" label 211 37 241 84
+  focused 8 "one two three four" label 243 37 269 114
+spacing 31 font own
+  0 "Item 0" label 2 37 30 69
+  1 "Item 10" label 33 37 61 69
+  2 "aa bb cc" label 69 37 87 69
+  3 "a  b" label 97 37 120 54
+  4 "Item 0 " label 126 37 154 69
+  5 "averyveryverylongword" label 155 37 186 54
+  6 "wide label" label 187 37 216 69
+  7 "abcd efghi" label 217 37 248 69
+  8 "one two three four" label 248 37 279 69
+  focused 0 "Item 0" label 2 37 30 69
+  focused 1 "Item 10" label 33 37 61 69
+  focused 2 "aa bb cc" label 69 37 87 84
+  focused 3 "a  b" label 97 37 120 54
+  focused 4 "Item 0 " label 126 37 154 69
+  focused 5 "averyveryverylongword" label 155 37 186 129
+  focused 6 "wide label" label 187 37 216 69
+  focused 7 "abcd efghi" label 217 37 248 69
+  focused 8 "one two three four" label 248 37 279 99
+spacing 32 font own
+  0 "Item 0" label 2 37 30 69
+  1 "Item 10" label 34 37 62 69
+  2 "aa bb cc" label 71 37 89 69
+  3 "a  b" label 100 37 123 54
+  4 "Item 0 " label 130 37 158 69
+  5 "averyveryverylongword" label 160 37 192 54
+  6 "wide label" label 193 37 222 69
+  7 "abcd efghi" label 224 37 255 69
+  8 "one two three four" label 256 37 287 69
+  focused 0 "Item 0" label 2 37 30 69
+  focused 1 "Item 10" label 34 37 62 69
+  focused 2 "aa bb cc" label 71 37 89 84
+  focused 3 "a  b" label 100 37 123 54
+  focused 4 "Item 0 " label 130 37 158 69
+  focused 5 "averyveryverylongword" label 160 37 192 114
+  focused 6 "wide label" label 193 37 222 69
+  focused 7 "abcd efghi" label 224 37 255 69
+  focused 8 "one two three four" label 256 37 287 99
+spacing 33 font own
+  0 "Item 0" label 2 37 30 69
+  1 "Item 10" label 35 37 63 69
+  2 "aa bb cc" label 65 37 98 69
+  3 "a  b" label 103 37 126 54
+  4 "Item 0 " label 134 37 162 69
+  5 "averyveryverylongword" label 165 37 197 54
+  6 "wide label" label 199 37 228 69
+  7 "abcd efghi" label 231 37 262 69
+  8 "one two three four" label 264 37 295 69
+  focused 0 "Item 0" label 2 37 30 69
+  focused 1 "Item 10" label 35 37 63 69
+  focused 2 "aa bb cc" label 65 37 98 69
+  focused 3 "a  b" label 103 37 126 54
+  focused 4 "Item 0 " label 134 37 162 69
+  focused 5 "averyveryverylongword" label 165 37 197 114
+  focused 6 "wide label" label 199 37 228 69
+  focused 7 "abcd efghi" label 231 37 262 69
+  focused 8 "one two three four" label 264 37 295 99
+spacing 34 font own
+  0 "Item 0" label 3 37 31 69
+  1 "Item 10" label 37 37 65 69
+  2 "aa bb cc" label 68 37 101 69
+  3 "a  b" label 107 37 130 54
+  4 "Item 0 " label 139 37 167 69
+  5 "averyveryverylongword" label 170 37 204 54
+  6 "wide label" label 206 37 235 69
+  7 "abcd efghi" label 239 37 270 69
+  8 "one two three four" label 273 37 304 69
+  focused 0 "Item 0" label 3 37 31 69
+  focused 1 "Item 10" label 37 37 65 69
+  focused 2 "aa bb cc" label 68 37 101 69
+  focused 3 "a  b" label 107 37 130 54
+  focused 4 "Item 0 " label 139 37 167 69
+  focused 5 "averyveryverylongword" label 170 37 204 114
+  focused 6 "wide label" label 206 37 235 69
+  focused 7 "abcd efghi" label 239 37 270 69
+  focused 8 "one two three four" label 273 37 304 99
+spacing 35 font own
+  0 "Item 0" label 3 37 31 69
+  1 "Item 10" label 38 37 66 69
+  2 "aa bb cc" label 70 37 103 69
+  3 "a  b" label 110 37 133 54
+  4 "Item 0 " label 143 37 171 69
+  5 "averyveryverylongword" label 175 37 209 54
+  6 "wide label" label 212 37 241 69
+  7 "abcd efghi" label 246 37 277 69
+  8 "one two three four" label 281 37 312 69
+  focused 0 "Item 0" label 3 37 31 69
+  focused 1 "Item 10" label 38 37 66 69
+  focused 2 "aa bb cc" label 70 37 103 69
+  focused 3 "a  b" label 110 37 133 54
+  focused 4 "Item 0 " label 143 37 171 69
+  focused 5 "averyveryverylongword" label 175 37 209 114
+  focused 6 "wide label" label 212 37 241 69
+  focused 7 "abcd efghi" label 246 37 277 69
+  focused 8 "one two three four" label 281 37 312 99
+spacing 36 font own
+  0 "Item 0" label 4 37 32 69
+  1 "Item 10" label 40 37 68 69
+  2 "aa bb cc" label 73 37 106 69
+  3 "a  b" label 114 37 137 54
+  4 "Item 0 " label 148 37 176 69
+  5 "averyveryverylongword" label 181 37 215 54
+  6 "wide label" label 219 37 248 69
+  7 "abcd efghi" label 254 37 285 69
+  8 "one two three four" label 290 37 321 69
+  focused 0 "Item 0" label 4 37 32 69
+  focused 1 "Item 10" label 40 37 68 69
+  focused 2 "aa bb cc" label 73 37 106 69
+  focused 3 "a  b" label 114 37 137 54
+  focused 4 "Item 0 " label 148 37 176 69
+  focused 5 "averyveryverylongword" label 181 37 215 114
+  focused 6 "wide label" label 219 37 248 69
+  focused 7 "abcd efghi" label 254 37 285 69
+  focused 8 "one two three four" label 290 37 321 99
+spacing 37 font own
+  0 "Item 0" label 2 37 39 54
+  1 "Item 10" label 44 37 72 69
+  2 "aa bb cc" label 78 37 111 69
+  3 "a  b" label 120 37 143 54
+  4 "Item 0 " label 150 37 187 54
+  5 "averyveryverylongword" label 187 37 224 54
+  6 "wide label" label 228 37 257 69
+  7 "abcd efghi" label 264 37 295 69
+  8 "one two three four" label 301 37 332 69
+  focused 0 "Item 0" label 2 37 39 54
+  focused 1 "Item 10" label 44 37 72 69
+  focused 2 "aa bb cc" label 78 37 111 69
+  focused 3 "a  b" label 120 37 143 54
+  focused 4 "Item 0 " label 150 37 187 54
+  focused 5 "averyveryverylongword" label 187 37 224 114
+  focused 6 "wide label" label 228 37 257 69
+  focused 7 "abcd efghi" label 264 37 295 69
+  focused 8 "one two three four" label 301 37 332 99
+spacing 38 font own
+  0 "Item 0" label 2 37 39 54
+  1 "Item 10" label 45 37 73 69
+  2 "aa bb cc" label 80 37 113 69
+  3 "a  b" label 123 37 146 54
+  4 "Item 0 " label 154 37 191 54
+  5 "averyveryverylongword" label 192 37 230 54
+  6 "wide label" label 234 37 263 69
+  7 "abcd efghi" label 271 37 302 69
+  8 "one two three four" label 309 37 340 69
+  focused 0 "Item 0" label 2 37 39 54
+  focused 1 "Item 10" label 45 37 73 69
+  focused 2 "aa bb cc" label 80 37 113 69
+  focused 3 "a  b" label 123 37 146 54
+  focused 4 "Item 0 " label 154 37 191 54
+  focused 5 "averyveryverylongword" label 192 37 230 99
+  focused 6 "wide label" label 234 37 263 69
+  focused 7 "abcd efghi" label 271 37 302 69
+  focused 8 "one two three four" label 309 37 340 99
+spacing 39 font own
+  0 "Item 0" label 2 37 39 54
+  1 "Item 10" label 46 37 74 69
+  2 "aa bb cc" label 82 37 115 69
+  3 "a  b" label 126 37 149 54
+  4 "Item 0 " label 158 37 195 54
+  5 "averyveryverylongword" label 197 37 235 54
+  6 "wide label" label 240 37 269 69
+  7 "abcd efghi" label 278 37 309 69
+  8 "one two three four" label 317 37 348 69
+  focused 0 "Item 0" label 2 37 39 54
+  focused 1 "Item 10" label 46 37 74 69
+  focused 2 "aa bb cc" label 82 37 115 69
+  focused 3 "a  b" label 126 37 149 54
+  focused 4 "Item 0 " label 158 37 195 54
+  focused 5 "averyveryverylongword" label 197 37 235 99
+  focused 6 "wide label" label 240 37 269 69
+  focused 7 "abcd efghi" label 278 37 309 69
+  focused 8 "one two three four" label 317 37 348 99
+spacing 40 font own
+  0 "Item 0" label 2 37 39 54
+  1 "Item 10" label 47 37 75 69
+  2 "aa bb cc" label 84 37 117 69
+  3 "a  b" label 129 37 152 54
+  4 "Item 0 " label 161 37 201 54
+  5 "averyveryverylongword" label 202 37 240 54
+  6 "wide label" label 246 37 275 69
+  7 "abcd efghi" label 285 37 316 69
+  8 "one two three four" label 325 37 356 69
+  focused 0 "Item 0" label 2 37 39 54
+  focused 1 "Item 10" label 47 37 75 69
+  focused 2 "aa bb cc" label 84 37 117 69
+  focused 3 "a  b" label 129 37 152 54
+  focused 4 "Item 0 " label 161 37 201 54
+  focused 5 "averyveryverylongword" label 202 37 240 99
+  focused 6 "wide label" label 246 37 275 69
+  focused 7 "abcd efghi" label 285 37 316 69
+  focused 8 "one two three four" label 325 37 356 99
+spacing 41 font own
+  0 "Item 0" label 2 37 39 54
+  1 "Item 10" label 48 37 76 69
+  2 "aa bb cc" label 86 37 119 69
+  3 "a  b" label 132 37 155 54
+  4 "Item 0 " label 165 37 205 54
+  5 "averyveryverylongword" label 207 37 245 54
+  6 "wide label" label 252 37 281 69
+  7 "abcd efghi" label 292 37 323 69
+  8 "one two three four" label 333 37 364 69
+  focused 0 "Item 0" label 2 37 39 54
+  focused 1 "Item 10" label 48 37 76 69
+  focused 2 "aa bb cc" label 86 37 119 69
+  focused 3 "a  b" label 132 37 155 54
+  focused 4 "Item 0 " label 165 37 205 54
+  focused 5 "averyveryverylongword" label 207 37 245 99
+  focused 6 "wide label" label 252 37 281 69
+  focused 7 "abcd efghi" label 292 37 323 69
+  focused 8 "one two three four" label 333 37 364 99
+spacing 42 font own
+  0 "Item 0" label 2 37 39 54
+  1 "Item 10" label 49 37 77 69
+  2 "aa bb cc" label 88 37 121 69
+  3 "a  b" label 135 37 158 54
+  4 "Item 0 " label 169 37 209 54
+  5 "averyveryverylongword" label 210 37 252 54
+  6 "wide label" label 258 37 287 69
+  7 "abcd efghi" label 299 37 330 69
+  8 "one two three four" label 341 37 372 69
+  focused 0 "Item 0" label 2 37 39 54
+  focused 1 "Item 10" label 49 37 77 69
+  focused 2 "aa bb cc" label 88 37 121 69
+  focused 3 "a  b" label 135 37 158 54
+  focused 4 "Item 0 " label 169 37 209 54
+  focused 5 "averyveryverylongword" label 210 37 252 99
+  focused 6 "wide label" label 258 37 287 69
+  focused 7 "abcd efghi" label 299 37 330 69
+  focused 8 "one two three four" label 341 37 372 99
+spacing 43 font own
+  0 "Item 0" label 2 37 39 54
+  1 "Item 10" label 42 37 85 54
+  2 "aa bb cc" label 90 37 123 69
+  3 "a  b" label 138 37 161 54
+  4 "Item 0 " label 173 37 213 54
+  5 "averyveryverylongword" label 215 37 257 54
+  6 "wide label" label 264 37 293 69
+  7 "abcd efghi" label 306 37 337 69
+  8 "one two three four" label 349 37 380 69
+  focused 0 "Item 0" label 2 37 39 54
+  focused 1 "Item 10" label 42 37 85 54
+  focused 2 "aa bb cc" label 90 37 123 69
+  focused 3 "a  b" label 138 37 161 54
+  focused 4 "Item 0 " label 173 37 213 54
+  focused 5 "averyveryverylongword" label 215 37 257 99
+  focused 6 "wide label" label 264 37 293 69
+  focused 7 "abcd efghi" label 306 37 337 69
+  focused 8 "one two three four" label 349 37 380 99
+spacing 44 font own
+  0 "Item 0" label 3 37 40 54
+  1 "Item 10" label 44 37 87 54
+  2 "aa bb cc" label 93 37 126 69
+  3 "a  b" label 142 37 165 54
+  4 "Item 0 " label 178 37 218 54
+  5 "averyveryverylongword" label 220 37 264 54
+  6 "wide label" label 271 37 300 69
+  7 "abcd efghi" label 314 37 345 69
+  8 "one two three four" label 358 37 389 69
+  focused 0 "Item 0" label 3 37 40 54
+  focused 1 "Item 10" label 44 37 87 54
+  focused 2 "aa bb cc" label 93 37 126 69
+  focused 3 "a  b" label 142 37 165 54
+  focused 4 "Item 0 " label 178 37 218 54
+  focused 5 "averyveryverylongword" label 220 37 264 99
+  focused 6 "wide label" label 271 37 300 69
+  focused 7 "abcd efghi" label 314 37 345 69
+  focused 8 "one two three four" label 358 37 389 99
+spacing 45 font own
+  0 "Item 0" label 3 37 40 54
+  1 "Item 10" label 45 37 88 54
+  2 "aa bb cc" label 95 37 128 69
+  3 "a  b" label 145 37 168 54
+  4 "Item 0 " label 182 37 222 54
+  5 "averyveryverylongword" label 224 37 269 54
+  6 "wide label" label 277 37 306 69
+  7 "abcd efghi" label 321 37 352 69
+  8 "one two three four" label 366 37 397 69
+  focused 0 "Item 0" label 3 37 40 54
+  focused 1 "Item 10" label 45 37 88 54
+  focused 2 "aa bb cc" label 95 37 128 69
+  focused 3 "a  b" label 145 37 168 54
+  focused 4 "Item 0 " label 182 37 222 54
+  focused 5 "averyveryverylongword" label 224 37 269 99
+  focused 6 "wide label" label 277 37 306 69
+  focused 7 "abcd efghi" label 321 37 352 69
+  focused 8 "one two three four" label 366 37 397 99
+spacing 46 font own
+  0 "Item 0" label 4 37 41 54
+  1 "Item 10" label 47 37 90 54
+  2 "aa bb cc" label 98 37 131 69
+  3 "a  b" label 149 37 172 54
+  4 "Item 0 " label 187 37 227 54
+  5 "averyveryverylongword" label 230 37 276 54
+  6 "wide label" label 284 37 313 69
+  7 "abcd efghi" label 329 37 360 69
+  8 "one two three four" label 375 37 406 69
+  focused 0 "Item 0" label 4 37 41 54
+  focused 1 "Item 10" label 47 37 90 54
+  focused 2 "aa bb cc" label 98 37 131 69
+  focused 3 "a  b" label 149 37 172 54
+  focused 4 "Item 0 " label 187 37 227 54
+  focused 5 "averyveryverylongword" label 230 37 276 84
+  focused 6 "wide label" label 284 37 313 69
+  focused 7 "abcd efghi" label 329 37 360 69
+  focused 8 "one two three four" label 375 37 406 99
+spacing 47 font own
+  0 "Item 0" label 4 37 41 54
+  1 "Item 10" label 48 37 91 54
+  2 "aa bb cc" label 100 37 133 69
+  3 "a  b" label 152 37 175 54
+  4 "Item 0 " label 191 37 231 54
+  5 "averyveryverylongword" label 235 37 281 54
+  6 "wide label" label 290 37 319 69
+  7 "abcd efghi" label 336 37 367 69
+  8 "one two three four" label 375 37 422 69
+  focused 0 "Item 0" label 4 37 41 54
+  focused 1 "Item 10" label 48 37 91 54
+  focused 2 "aa bb cc" label 100 37 133 69
+  focused 3 "a  b" label 152 37 175 54
+  focused 4 "Item 0 " label 191 37 231 54
+  focused 5 "averyveryverylongword" label 235 37 281 84
+  focused 6 "wide label" label 290 37 319 69
+  focused 7 "abcd efghi" label 336 37 367 69
+  focused 8 "one two three four" label 375 37 422 84
+spacing 48 font own
+  0 "Item 0" label 5 37 42 54
+  1 "Item 10" label 50 37 93 54
+  2 "aa bb cc" label 96 37 144 54
+  3 "a  b" label 156 37 179 54
+  4 "Item 0 " label 196 37 236 54
+  5 "averyveryverylongword" label 240 37 288 54
+  6 "wide label" label 297 37 326 69
+  7 "abcd efghi" label 344 37 375 69
+  8 "one two three four" label 384 37 431 69
+  focused 0 "Item 0" label 5 37 42 54
+  focused 1 "Item 10" label 50 37 93 54
+  focused 2 "aa bb cc" label 96 37 144 54
+  focused 3 "a  b" label 156 37 179 54
+  focused 4 "Item 0 " label 196 37 236 54
+  focused 5 "averyveryverylongword" label 240 37 288 84
+  focused 6 "wide label" label 297 37 326 69
+  focused 7 "abcd efghi" label 344 37 375 69
+  focused 8 "one two three four" label 384 37 431 84
+spacing 49 font own
+  0 "Item 0" label 5 37 42 54
+  1 "Item 10" label 51 37 94 54
+  2 "aa bb cc" label 98 37 146 54
+  3 "a  b" label 159 37 182 54
+  4 "Item 0 " label 200 37 240 54
+  5 "averyveryverylongword" label 244 37 293 54
+  6 "wide label" label 303 37 332 69
+  7 "abcd efghi" label 351 37 382 69
+  8 "one two three four" label 392 37 439 69
+  focused 0 "Item 0" label 5 37 42 54
+  focused 1 "Item 10" label 51 37 94 54
+  focused 2 "aa bb cc" label 98 37 146 54
+  focused 3 "a  b" label 159 37 182 54
+  focused 4 "Item 0 " label 200 37 240 54
+  focused 5 "averyveryverylongword" label 244 37 293 84
+  focused 6 "wide label" label 303 37 332 69
+  focused 7 "abcd efghi" label 351 37 382 69
+  focused 8 "one two three four" label 392 37 439 84
+spacing 50 font own
+  0 "Item 0" label 6 37 43 54
+  1 "Item 10" label 53 37 96 54
+  2 "aa bb cc" label 101 37 149 54
+  3 "a  b" label 163 37 186 54
+  4 "Item 0 " label 205 37 245 54
+  5 "averyveryverylongword" label 250 37 299 54
+  6 "wide label" label 310 37 339 69
+  7 "abcd efghi" label 359 37 390 69
+  8 "one two three four" label 401 37 448 69
+  focused 0 "Item 0" label 6 37 43 54
+  focused 1 "Item 10" label 53 37 96 54
+  focused 2 "aa bb cc" label 101 37 149 54
+  focused 3 "a  b" label 163 37 186 54
+  focused 4 "Item 0 " label 205 37 245 54
+  focused 5 "averyveryverylongword" label 250 37 299 84
+  focused 6 "wide label" label 310 37 339 69
+  focused 7 "abcd efghi" label 359 37 390 69
+  focused 8 "one two three four" label 401 37 448 84
+spacing 51 font own
+  0 "Item 0" label 6 37 43 54
+  1 "Item 10" label 54 37 97 54
+  2 "aa bb cc" label 103 37 151 54
+  3 "a  b" label 166 37 189 54
+  4 "Item 0 " label 209 37 249 54
+  5 "averyveryverylongword" label 255 37 304 54
+  6 "wide label" label 316 37 345 69
+  7 "abcd efghi" label 366 37 397 69
+  8 "one two three four" label 409 37 456 69
+  focused 0 "Item 0" label 6 37 43 54
+  focused 1 "Item 10" label 54 37 97 54
+  focused 2 "aa bb cc" label 103 37 151 54
+  focused 3 "a  b" label 166 37 189 54
+  focused 4 "Item 0 " label 209 37 249 54
+  focused 5 "averyveryverylongword" label 255 37 304 84
+  focused 6 "wide label" label 316 37 345 69
+  focused 7 "abcd efghi" label 366 37 397 69
+  focused 8 "one two three four" label 409 37 456 84
+spacing 52 font own
+  0 "Item 0" label 7 37 44 54
+  1 "Item 10" label 56 37 99 54
+  2 "aa bb cc" label 106 37 154 54
+  3 "a  b" label 170 37 193 54
+  4 "Item 0 " label 214 37 254 54
+  5 "averyveryverylongword" label 261 37 310 54
+  6 "wide label" label 323 37 352 69
+  7 "abcd efghi" label 374 37 405 69
+  8 "one two three four" label 418 37 465 69
+  focused 0 "Item 0" label 7 37 44 54
+  focused 1 "Item 10" label 56 37 99 54
+  focused 2 "aa bb cc" label 106 37 154 54
+  focused 3 "a  b" label 170 37 193 54
+  focused 4 "Item 0 " label 214 37 254 54
+  focused 5 "averyveryverylongword" label 261 37 310 84
+  focused 6 "wide label" label 323 37 352 69
+  focused 7 "abcd efghi" label 374 37 405 69
+  focused 8 "one two three four" label 418 37 465 84
+spacing 53 font own
+  0 "Item 0" label 7 37 44 54
+  1 "Item 10" label 57 37 100 54
+  2 "aa bb cc" label 108 37 156 54
+  3 "a  b" label 173 37 196 54
+  4 "Item 0 " label 218 37 258 54
+  5 "averyveryverylongword" label 266 37 315 54
+  6 "wide label" label 329 37 358 69
+  7 "abcd efghi" label 381 37 412 69
+  8 "one two three four" label 426 37 473 69
+  focused 0 "Item 0" label 7 37 44 54
+  focused 1 "Item 10" label 57 37 100 54
+  focused 2 "aa bb cc" label 108 37 156 54
+  focused 3 "a  b" label 173 37 196 54
+  focused 4 "Item 0 " label 218 37 258 54
+  focused 5 "averyveryverylongword" label 266 37 315 84
+  focused 6 "wide label" label 329 37 358 69
+  focused 7 "abcd efghi" label 381 37 412 69
+  focused 8 "one two three four" label 426 37 473 84
+spacing 54 font own
+  0 "Item 0" label 8 37 45 54
+  1 "Item 10" label 59 37 102 54
+  2 "aa bb cc" label 111 37 159 54
+  3 "a  b" label 177 37 200 54
+  4 "Item 0 " label 223 37 263 54
+  5 "averyveryverylongword" label 270 37 324 54
+  6 "wide label" label 336 37 365 69
+  7 "abcd efghi" label 389 37 420 69
+  8 "one two three four" label 435 37 482 69
+  focused 0 "Item 0" label 8 37 45 54
+  focused 1 "Item 10" label 59 37 102 54
+  focused 2 "aa bb cc" label 111 37 159 54
+  focused 3 "a  b" label 177 37 200 54
+  focused 4 "Item 0 " label 223 37 263 54
+  focused 5 "averyveryverylongword" label 270 37 324 84
+  focused 6 "wide label" label 336 37 365 69
+  focused 7 "abcd efghi" label 389 37 420 69
+  focused 8 "one two three four" label 435 37 482 84
+spacing 55 font own
+  0 "Item 0" label 8 37 45 54
+  1 "Item 10" label 60 37 103 54
+  2 "aa bb cc" label 113 37 161 54
+  3 "a  b" label 180 37 203 54
+  4 "Item 0 " label 227 37 267 54
+  5 "averyveryverylongword" label 275 37 329 54
+  6 "wide label" label 342 37 371 69
+  7 "abcd efghi" label 396 37 427 69
+  8 "one two three four" label 443 37 490 69
+  focused 0 "Item 0" label 8 37 45 54
+  focused 1 "Item 10" label 60 37 103 54
+  focused 2 "aa bb cc" label 113 37 161 54
+  focused 3 "a  b" label 180 37 203 54
+  focused 4 "Item 0 " label 227 37 267 54
+  focused 5 "averyveryverylongword" label 275 37 329 84
+  focused 6 "wide label" label 342 37 371 69
+  focused 7 "abcd efghi" label 396 37 427 69
+  focused 8 "one two three four" label 443 37 490 84
+spacing 56 font own
+  0 "Item 0" label 9 37 46 54
+  1 "Item 10" label 62 37 105 54
+  2 "aa bb cc" label 116 37 164 54
+  3 "a  b" label 184 37 207 54
+  4 "Item 0 " label 232 37 272 54
+  5 "averyveryverylongword" label 281 37 335 54
+  6 "wide label" label 349 37 378 69
+  7 "abcd efghi" label 404 37 435 69
+  8 "one two three four" label 448 37 504 69
+  focused 0 "Item 0" label 9 37 46 54
+  focused 1 "Item 10" label 62 37 105 54
+  focused 2 "aa bb cc" label 116 37 164 54
+  focused 3 "a  b" label 184 37 207 54
+  focused 4 "Item 0 " label 232 37 272 54
+  focused 5 "averyveryverylongword" label 281 37 335 84
+  focused 6 "wide label" label 349 37 378 69
+  focused 7 "abcd efghi" label 404 37 435 69
+  focused 8 "one two three four" label 448 37 504 69
+spacing 57 font own
+  0 "Item 0" label 9 37 46 54
+  1 "Item 10" label 63 37 106 54
+  2 "aa bb cc" label 118 37 166 54
+  3 "a  b" label 187 37 210 54
+  4 "Item 0 " label 236 37 276 54
+  5 "averyveryverylongword" label 286 37 340 54
+  6 "wide label" label 341 37 398 54
+  7 "abcd efghi" label 411 37 442 69
+  8 "one two three four" label 456 37 512 69
+  focused 0 "Item 0" label 9 37 46 54
+  focused 1 "Item 10" label 63 37 106 54
+  focused 2 "aa bb cc" label 118 37 166 54
+  focused 3 "a  b" label 187 37 210 54
+  focused 4 "Item 0 " label 236 37 276 54
+  focused 5 "averyveryverylongword" label 286 37 340 84
+  focused 6 "wide label" label 341 37 398 54
+  focused 7 "abcd efghi" label 411 37 442 69
+  focused 8 "one two three four" label 456 37 512 69
+spacing 58 font own
+  0 "Item 0" label 10 37 47 54
+  1 "Item 10" label 65 37 108 54
+  2 "aa bb cc" label 121 37 169 54
+  3 "a  b" label 191 37 214 54
+  4 "Item 0 " label 241 37 281 54
+  5 "averyveryverylongword" label 292 37 346 54
+  6 "wide label" label 348 37 405 54
+  7 "abcd efghi" label 419 37 450 69
+  8 "one two three four" label 465 37 521 69
+  focused 0 "Item 0" label 10 37 47 54
+  focused 1 "Item 10" label 65 37 108 54
+  focused 2 "aa bb cc" label 121 37 169 54
+  focused 3 "a  b" label 191 37 214 54
+  focused 4 "Item 0 " label 241 37 281 54
+  focused 5 "averyveryverylongword" label 292 37 346 84
+  focused 6 "wide label" label 348 37 405 54
+  focused 7 "abcd efghi" label 419 37 450 69
+  focused 8 "one two three four" label 465 37 521 69
+spacing 59 font own
+  0 "Item 0" label 10 37 47 54
+  1 "Item 10" label 66 37 109 54
+  2 "aa bb cc" label 123 37 171 54
+  3 "a  b" label 194 37 217 54
+  4 "Item 0 " label 245 37 285 54
+  5 "averyveryverylongword" label 294 37 353 54
+  6 "wide label" label 354 37 411 54
+  7 "abcd efghi" label 426 37 457 69
+  8 "one two three four" label 473 37 529 69
+  focused 0 "Item 0" label 10 37 47 54
+  focused 1 "Item 10" label 66 37 109 54
+  focused 2 "aa bb cc" label 123 37 171 54
+  focused 3 "a  b" label 194 37 217 54
+  focused 4 "Item 0 " label 245 37 285 54
+  focused 5 "averyveryverylongword" label 294 37 353 84
+  focused 6 "wide label" label 354 37 411 54
+  focused 7 "abcd efghi" label 426 37 457 69
+  focused 8 "one two three four" label 473 37 529 69
+spacing 60 font own
+  0 "Item 0" label 11 37 48 54
+  1 "Item 10" label 68 37 111 54
+  2 "aa bb cc" label 126 37 174 54
+  3 "a  b" label 198 37 221 54
+  4 "Item 0 " label 250 37 290 54
+  5 "averyveryverylongword" label 300 37 360 54
+  6 "wide label" label 361 37 418 54
+  7 "abcd efghi" label 420 37 480 54
+  8 "one two three four" label 482 37 538 69
+  focused 0 "Item 0" label 11 37 48 54
+  focused 1 "Item 10" label 68 37 111 54
+  focused 2 "aa bb cc" label 126 37 174 54
+  focused 3 "a  b" label 198 37 221 54
+  focused 4 "Item 0 " label 250 37 290 54
+  focused 5 "averyveryverylongword" label 300 37 360 84
+  focused 6 "wide label" label 361 37 418 54
+  focused 7 "abcd efghi" label 420 37 480 54
+  focused 8 "one two three four" label 482 37 538 69
+spacing 61 font own
+  0 "Item 0" label 11 37 48 54
+  1 "Item 10" label 69 37 112 54
+  2 "aa bb cc" label 128 37 176 54
+  3 "a  b" label 201 37 224 54
+  4 "Item 0 " label 254 37 294 54
+  5 "averyveryverylongword" label 305 37 365 54
+  6 "wide label" label 367 37 424 54
+  7 "abcd efghi" label 427 37 487 54
+  8 "one two three four" label 490 37 546 69
+  focused 0 "Item 0" label 11 37 48 54
+  focused 1 "Item 10" label 69 37 112 54
+  focused 2 "aa bb cc" label 128 37 176 54
+  focused 3 "a  b" label 201 37 224 54
+  focused 4 "Item 0 " label 254 37 294 54
+  focused 5 "averyveryverylongword" label 305 37 365 84
+  focused 6 "wide label" label 367 37 424 54
+  focused 7 "abcd efghi" label 427 37 487 54
+  focused 8 "one two three four" label 490 37 546 69
+spacing 62 font own
+  0 "Item 0" label 12 37 49 54
+  1 "Item 10" label 71 37 114 54
+  2 "aa bb cc" label 131 37 179 54
+  3 "a  b" label 205 37 228 54
+  4 "Item 0 " label 259 37 299 54
+  5 "averyveryverylongword" label 311 37 371 54
+  6 "wide label" label 374 37 431 54
+  7 "abcd efghi" label 435 37 495 54
+  8 "one two three four" label 499 37 555 69
+  focused 0 "Item 0" label 12 37 49 54
+  focused 1 "Item 10" label 71 37 114 54
+  focused 2 "aa bb cc" label 131 37 179 54
+  focused 3 "a  b" label 205 37 228 54
+  focused 4 "Item 0 " label 259 37 299 54
+  focused 5 "averyveryverylongword" label 311 37 371 84
+  focused 6 "wide label" label 374 37 431 54
+  focused 7 "abcd efghi" label 435 37 495 54
+  focused 8 "one two three four" label 499 37 555 69
+spacing 63 font own
+  0 "Item 0" label 12 37 49 54
+  1 "Item 10" label 72 37 115 54
+  2 "aa bb cc" label 133 37 181 54
+  3 "a  b" label 208 37 231 54
+  4 "Item 0 " label 263 37 303 54
+  5 "averyveryverylongword" label 316 37 376 54
+  6 "wide label" label 380 37 437 54
+  7 "abcd efghi" label 442 37 502 54
+  8 "one two three four" label 507 37 563 69
+  focused 0 "Item 0" label 12 37 49 54
+  focused 1 "Item 10" label 72 37 115 54
+  focused 2 "aa bb cc" label 133 37 181 54
+  focused 3 "a  b" label 208 37 231 54
+  focused 4 "Item 0 " label 263 37 303 54
+  focused 5 "averyveryverylongword" label 316 37 376 84
+  focused 6 "wide label" label 380 37 437 54
+  focused 7 "abcd efghi" label 442 37 502 54
+  focused 8 "one two three four" label 507 37 563 69
+spacing 64 font own
+  0 "Item 0" label 13 37 50 54
+  1 "Item 10" label 74 37 117 54
+  2 "aa bb cc" label 136 37 184 54
+  3 "a  b" label 212 37 235 54
+  4 "Item 0 " label 268 37 308 54
+  5 "averyveryverylongword" label 320 37 384 54
+  6 "wide label" label 387 37 444 54
+  7 "abcd efghi" label 450 37 510 54
+  8 "one two three four" label 516 37 572 69
+  focused 0 "Item 0" label 13 37 50 54
+  focused 1 "Item 10" label 74 37 117 54
+  focused 2 "aa bb cc" label 136 37 184 54
+  focused 3 "a  b" label 212 37 235 54
+  focused 4 "Item 0 " label 268 37 308 54
+  focused 5 "averyveryverylongword" label 320 37 384 84
+  focused 6 "wide label" label 387 37 444 54
+  focused 7 "abcd efghi" label 450 37 510 54
+  focused 8 "one two three four" label 516 37 572 69
+spacing 65 font own
+  0 "Item 0" label 13 37 50 54
+  1 "Item 10" label 75 37 118 54
+  2 "aa bb cc" label 138 37 186 54
+  3 "a  b" label 215 37 238 54
+  4 "Item 0 " label 272 37 312 54
+  5 "averyveryverylongword" label 325 37 389 54
+  6 "wide label" label 393 37 450 54
+  7 "abcd efghi" label 457 37 517 54
+  8 "one two three four" label 524 37 580 69
+  focused 0 "Item 0" label 13 37 50 54
+  focused 1 "Item 10" label 75 37 118 54
+  focused 2 "aa bb cc" label 138 37 186 54
+  focused 3 "a  b" label 215 37 238 54
+  focused 4 "Item 0 " label 272 37 312 54
+  focused 5 "averyveryverylongword" label 325 37 389 84
+  focused 6 "wide label" label 393 37 450 54
+  focused 7 "abcd efghi" label 457 37 517 54
+  focused 8 "one two three four" label 524 37 580 69
+spacing 66 font own
+  0 "Item 0" label 14 37 51 54
+  1 "Item 10" label 77 37 120 54
+  2 "aa bb cc" label 141 37 189 54
+  3 "a  b" label 219 37 242 54
+  4 "Item 0 " label 277 37 317 54
+  5 "averyveryverylongword" label 330 37 396 54
+  6 "wide label" label 400 37 457 54
+  7 "abcd efghi" label 465 37 525 54
+  8 "one two three four" label 533 37 589 69
+  focused 0 "Item 0" label 14 37 51 54
+  focused 1 "Item 10" label 77 37 120 54
+  focused 2 "aa bb cc" label 141 37 189 54
+  focused 3 "a  b" label 219 37 242 54
+  focused 4 "Item 0 " label 277 37 317 54
+  focused 5 "averyveryverylongword" label 330 37 396 69
+  focused 6 "wide label" label 400 37 457 54
+  focused 7 "abcd efghi" label 465 37 525 54
+  focused 8 "one two three four" label 533 37 589 69
+spacing 67 font own
+  0 "Item 0" label 14 37 51 54
+  1 "Item 10" label 78 37 121 54
+  2 "aa bb cc" label 143 37 191 54
+  3 "a  b" label 222 37 245 54
+  4 "Item 0 " label 281 37 321 54
+  5 "averyveryverylongword" label 335 37 401 54
+  6 "wide label" label 406 37 463 54
+  7 "abcd efghi" label 472 37 532 54
+  8 "one two three four" label 5 65572 61 65604
+  focused 0 "Item 0" label 14 37 51 54
+  focused 1 "Item 10" label 78 37 121 54
+  focused 2 "aa bb cc" label 143 37 191 54
+  focused 3 "a  b" label 222 37 245 54
+  focused 4 "Item 0 " label 281 37 321 54
+  focused 5 "averyveryverylongword" label 335 37 401 69
+  focused 6 "wide label" label 406 37 463 54
+  focused 7 "abcd efghi" label 472 37 532 54
+  focused 8 "one two three four" label 5 65572 61 65604
+spacing 68 font own
+  0 "Item 0" label 15 37 52 54
+  1 "Item 10" label 80 37 123 54
+  2 "aa bb cc" label 146 37 194 54
+  3 "a  b" label 226 37 249 54
+  4 "Item 0 " label 286 37 326 54
+  5 "averyveryverylongword" label 341 37 407 54
+  6 "wide label" label 413 37 470 54
+  7 "abcd efghi" label 480 37 540 54
+  8 "one two three four" label 6 65572 62 65604
+  focused 0 "Item 0" label 15 37 52 54
+  focused 1 "Item 10" label 80 37 123 54
+  focused 2 "aa bb cc" label 146 37 194 54
+  focused 3 "a  b" label 226 37 249 54
+  focused 4 "Item 0 " label 286 37 326 54
+  focused 5 "averyveryverylongword" label 341 37 407 69
+  focused 6 "wide label" label 413 37 470 54
+  focused 7 "abcd efghi" label 480 37 540 54
+  focused 8 "one two three four" label 6 65572 62 65604
+spacing 69 font own
+  0 "Item 0" label 15 37 52 54
+  1 "Item 10" label 81 37 124 54
+  2 "aa bb cc" label 148 37 196 54
+  3 "a  b" label 229 37 252 54
+  4 "Item 0 " label 290 37 330 54
+  5 "averyveryverylongword" label 346 37 412 54
+  6 "wide label" label 419 37 476 54
+  7 "abcd efghi" label 487 37 547 54
+  8 "one two three four" label 6 65572 62 65604
+  focused 0 "Item 0" label 15 37 52 54
+  focused 1 "Item 10" label 81 37 124 54
+  focused 2 "aa bb cc" label 148 37 196 54
+  focused 3 "a  b" label 229 37 252 54
+  focused 4 "Item 0 " label 290 37 330 54
+  focused 5 "averyveryverylongword" label 346 37 412 69
+  focused 6 "wide label" label 419 37 476 54
+  focused 7 "abcd efghi" label 487 37 547 54
+  focused 8 "one two three four" label 6 65572 62 65604
+spacing 70 font own
+  0 "Item 0" label 16 37 53 54
+  1 "Item 10" label 83 37 126 54
+  2 "aa bb cc" label 151 37 199 54
+  3 "a  b" label 233 37 256 54
+  4 "Item 0 " label 295 37 335 54
+  5 "averyveryverylongword" label 350 37 420 54
+  6 "wide label" label 426 37 483 54
+  7 "abcd efghi" label 495 37 555 54
+  8 "one two three four" label 7 65572 63 65604
+  focused 0 "Item 0" label 16 37 53 54
+  focused 1 "Item 10" label 83 37 126 54
+  focused 2 "aa bb cc" label 151 37 199 54
+  focused 3 "a  b" label 233 37 256 54
+  focused 4 "Item 0 " label 295 37 335 54
+  focused 5 "averyveryverylongword" label 350 37 420 69
+  focused 6 "wide label" label 426 37 483 54
+  focused 7 "abcd efghi" label 495 37 555 54
+  focused 8 "one two three four" label 7 65572 63 65604
+spacing 71 font own
+  0 "Item 0" label 16 37 53 54
+  1 "Item 10" label 84 37 127 54
+  2 "aa bb cc" label 153 37 201 54
+  3 "a  b" label 236 37 259 54
+  4 "Item 0 " label 299 37 339 54
+  5 "averyveryverylongword" label 355 37 425 54
+  6 "wide label" label 432 37 489 54
+  7 "abcd efghi" label 502 37 562 54
+  8 "one two three four" label 7 65572 63 65604
+  focused 0 "Item 0" label 16 37 53 54
+  focused 1 "Item 10" label 84 37 127 54
+  focused 2 "aa bb cc" label 153 37 201 54
+  focused 3 "a  b" label 236 37 259 54
+  focused 4 "Item 0 " label 299 37 339 54
+  focused 5 "averyveryverylongword" label 355 37 425 69
+  focused 6 "wide label" label 432 37 489 54
+  focused 7 "abcd efghi" label 502 37 562 54
+  focused 8 "one two three four" label 7 65572 63 65604
+spacing 72 font own
+  0 "Item 0" label 17 37 54 54
+  1 "Item 10" label 86 37 129 54
+  2 "aa bb cc" label 156 37 204 54
+  3 "a  b" label 240 37 263 54
+  4 "Item 0 " label 304 37 344 54
+  5 "averyveryverylongword" label 361 37 431 54
+  6 "wide label" label 439 37 496 54
+  7 "abcd efghi" label 510 37 570 54
+  8 "one two three four" label 8 65572 64 65604
+  focused 0 "Item 0" label 17 37 54 54
+  focused 1 "Item 10" label 86 37 129 54
+  focused 2 "aa bb cc" label 156 37 204 54
+  focused 3 "a  b" label 240 37 263 54
+  focused 4 "Item 0 " label 304 37 344 54
+  focused 5 "averyveryverylongword" label 361 37 431 69
+  focused 6 "wide label" label 439 37 496 54
+  focused 7 "abcd efghi" label 510 37 570 54
+  focused 8 "one two three four" label 8 65572 64 65604
+spacing 73 font own
+  0 "Item 0" label 17 37 54 54
+  1 "Item 10" label 87 37 130 54
+  2 "aa bb cc" label 158 37 206 54
+  3 "a  b" label 243 37 266 54
+  4 "Item 0 " label 308 37 348 54
+  5 "averyveryverylongword" label 366 37 436 54
+  6 "wide label" label 445 37 502 54
+  7 "abcd efghi" label 6 65572 66 65589
+  8 "one two three four" label 81 65572 137 65604
+  focused 0 "Item 0" label 17 37 54 54
+  focused 1 "Item 10" label 87 37 130 54
+  focused 2 "aa bb cc" label 158 37 206 54
+  focused 3 "a  b" label 243 37 266 54
+  focused 4 "Item 0 " label 308 37 348 54
+  focused 5 "averyveryverylongword" label 366 37 436 69
+  focused 6 "wide label" label 445 37 502 54
+  focused 7 "abcd efghi" label 6 65572 66 65589
+  focused 8 "one two three four" label 81 65572 137 65604
+spacing 74 font own
+  0 "Item 0" label 18 37 55 54
+  1 "Item 10" label 89 37 132 54
+  2 "aa bb cc" label 161 37 209 54
+  3 "a  b" label 247 37 270 54
+  4 "Item 0 " label 313 37 353 54
+  5 "averyveryverylongword" label 372 37 442 54
+  6 "wide label" label 452 37 509 54
+  7 "abcd efghi" label 7 65572 67 65589
+  8 "one two three four" label 83 65572 139 65604
+  focused 0 "Item 0" label 18 37 55 54
+  focused 1 "Item 10" label 89 37 132 54
+  focused 2 "aa bb cc" label 161 37 209 54
+  focused 3 "a  b" label 247 37 270 54
+  focused 4 "Item 0 " label 313 37 353 54
+  focused 5 "averyveryverylongword" label 372 37 442 69
+  focused 6 "wide label" label 452 37 509 54
+  focused 7 "abcd efghi" label 7 65572 67 65589
+  focused 8 "one two three four" label 83 65572 139 65604
+spacing 75 font own
+  0 "Item 0" label 18 37 55 54
+  1 "Item 10" label 90 37 133 54
+  2 "aa bb cc" label 163 37 211 54
+  3 "a  b" label 250 37 273 54
+  4 "Item 0 " label 317 37 357 54
+  5 "averyveryverylongword" label 377 37 447 54
+  6 "wide label" label 458 37 515 54
+  7 "abcd efghi" label 7 65572 67 65589
+  8 "one two three four" label 84 65572 140 65604
+  focused 0 "Item 0" label 18 37 55 54
+  focused 1 "Item 10" label 90 37 133 54
+  focused 2 "aa bb cc" label 163 37 211 54
+  focused 3 "a  b" label 250 37 273 54
+  focused 4 "Item 0 " label 317 37 357 54
+  focused 5 "averyveryverylongword" label 377 37 447 69
+  focused 6 "wide label" label 458 37 515 54
+  focused 7 "abcd efghi" label 7 65572 67 65589
+  focused 8 "one two three four" label 84 65572 140 65604
+spacing 76 font own
+  0 "Item 0" label 19 37 56 54
+  1 "Item 10" label 92 37 135 54
+  2 "aa bb cc" label 166 37 214 54
+  3 "a  b" label 254 37 277 54
+  4 "Item 0 " label 322 37 362 54
+  5 "averyveryverylongword" label 380 37 456 54
+  6 "wide label" label 465 37 522 54
+  7 "abcd efghi" label 8 65572 68 65589
+  8 "one two three four" label 86 65572 142 65604
+  focused 0 "Item 0" label 19 37 56 54
+  focused 1 "Item 10" label 92 37 135 54
+  focused 2 "aa bb cc" label 166 37 214 54
+  focused 3 "a  b" label 254 37 277 54
+  focused 4 "Item 0 " label 322 37 362 54
+  focused 5 "averyveryverylongword" label 380 37 456 69
+  focused 6 "wide label" label 465 37 522 54
+  focused 7 "abcd efghi" label 8 65572 68 65589
+  focused 8 "one two three four" label 86 65572 142 65604
+spacing 77 font own
+  0 "Item 0" label 19 37 56 54
+  1 "Item 10" label 93 37 136 54
+  2 "aa bb cc" label 168 37 216 54
+  3 "a  b" label 257 37 280 54
+  4 "Item 0 " label 326 37 366 54
+  5 "averyveryverylongword" label 385 37 461 54
+  6 "wide label" label 471 37 528 54
+  7 "abcd efghi" label 8 65572 68 65589
+  8 "one two three four" label 76 65572 153 65604
+  focused 0 "Item 0" label 19 37 56 54
+  focused 1 "Item 10" label 93 37 136 54
+  focused 2 "aa bb cc" label 168 37 216 54
+  focused 3 "a  b" label 257 37 280 54
+  focused 4 "Item 0 " label 326 37 366 54
+  focused 5 "averyveryverylongword" label 385 37 461 69
+  focused 6 "wide label" label 471 37 528 54
+  focused 7 "abcd efghi" label 8 65572 68 65589
+  focused 8 "one two three four" label 76 65572 153 65604
+spacing 78 font own
+  0 "Item 0" label 20 37 57 54
+  1 "Item 10" label 95 37 138 54
+  2 "aa bb cc" label 171 37 219 54
+  3 "a  b" label 261 37 284 54
+  4 "Item 0 " label 331 37 371 54
+  5 "averyveryverylongword" label 391 37 467 54
+  6 "wide label" label 478 37 535 54
+  7 "abcd efghi" label 9 65572 69 65589
+  8 "one two three four" label 78 65572 155 65604
+  focused 0 "Item 0" label 20 37 57 54
+  focused 1 "Item 10" label 95 37 138 54
+  focused 2 "aa bb cc" label 171 37 219 54
+  focused 3 "a  b" label 261 37 284 54
+  focused 4 "Item 0 " label 331 37 371 54
+  focused 5 "averyveryverylongword" label 391 37 467 69
+  focused 6 "wide label" label 478 37 535 54
+  focused 7 "abcd efghi" label 9 65572 69 65589
+  focused 8 "one two three four" label 78 65572 155 65604
+spacing 79 font own
+  0 "Item 0" label 20 37 57 54
+  1 "Item 10" label 96 37 139 54
+  2 "aa bb cc" label 173 37 221 54
+  3 "a  b" label 264 37 287 54
+  4 "Item 0 " label 335 37 375 54
+  5 "averyveryverylongword" label 394 37 473 54
+  6 "wide label" label 484 37 541 54
+  7 "abcd efghi" label 9 65572 69 65589
+  8 "one two three four" label 79 65572 156 65604
+  focused 0 "Item 0" label 20 37 57 54
+  focused 1 "Item 10" label 96 37 139 54
+  focused 2 "aa bb cc" label 173 37 221 54
+  focused 3 "a  b" label 264 37 287 54
+  focused 4 "Item 0 " label 335 37 375 54
+  focused 5 "averyveryverylongword" label 394 37 473 69
+  focused 6 "wide label" label 484 37 541 54
+  focused 7 "abcd efghi" label 9 65572 69 65589
+  focused 8 "one two three four" label 79 65572 156 65604
+spacing 80 font own
+  0 "Item 0" label 21 37 58 54
+  1 "Item 10" label 98 37 141 54
+  2 "aa bb cc" label 176 37 224 54
+  3 "a  b" label 268 37 291 54
+  4 "Item 0 " label 340 37 380 54
+  5 "averyveryverylongword" label 400 37 479 54
+  6 "wide label" label 491 37 548 54
+  7 "abcd efghi" label 10 65572 70 65589
+  8 "one two three four" label 81 65572 158 65604
+  focused 0 "Item 0" label 21 37 58 54
+  focused 1 "Item 10" label 98 37 141 54
+  focused 2 "aa bb cc" label 176 37 224 54
+  focused 3 "a  b" label 268 37 291 54
+  focused 4 "Item 0 " label 340 37 380 54
+  focused 5 "averyveryverylongword" label 400 37 479 69
+  focused 6 "wide label" label 491 37 548 54
+  focused 7 "abcd efghi" label 10 65572 70 65589
+  focused 8 "one two three four" label 81 65572 158 65604
+spacing 28 font tahoma8
+  0 "Item 0" label 2 37 28 65
+  1 "Item 10" label 30 37 56 65
+  2 "aa bb cc" label 63 37 79 65
+  3 "a  b" label 88 37 110 52
+  4 "Item 0 " label 114 37 140 65
+  5 "averyveryverylongword" label 141 37 169 52
+  6 "wide label" label 170 37 196 65
+  7 "abcd efghi" label 197 37 225 65
+  8 "one two three four" label 227 37 251 65
+  focused 0 "Item 0" label 2 37 28 65
+  focused 1 "Item 10" label 30 37 56 65
+  focused 2 "aa bb cc" label 63 37 79 78
+  focused 3 "a  b" label 88 37 110 52
+  focused 4 "Item 0 " label 114 37 140 65
+  focused 5 "averyveryverylongword" label 141 37 169 117
+  focused 6 "wide label" label 170 37 196 65
+  focused 7 "abcd efghi" label 197 37 225 65
+  focused 8 "one two three four" label 227 37 251 104
+spacing 29 font tahoma8
+  0 "Item 0" label 2 37 28 65
+  1 "Item 10" label 31 37 57 65
+  2 "aa bb cc" label 58 37 87 65
+  3 "a  b" label 91 37 113 52
+  4 "Item 0 " label 118 37 144 65
+  5 "averyveryverylongword" label 146 37 174 52
+  6 "wide label" label 176 37 202 65
+  7 "abcd efghi" label 204 37 232 65
+  8 "one two three four" label 235 37 259 65
+  focused 0 "Item 0" label 2 37 28 65
+  focused 1 "Item 10" label 31 37 57 65
+  focused 2 "aa bb cc" label 58 37 87 65
+  focused 3 "a  b" label 91 37 113 52
+  focused 4 "Item 0 " label 118 37 144 65
+  focused 5 "averyveryverylongword" label 146 37 174 117
+  focused 6 "wide label" label 176 37 202 65
+  focused 7 "abcd efghi" label 204 37 232 65
+  focused 8 "one two three four" label 235 37 259 104
+spacing 30 font tahoma8
+  0 "Item 0" label 2 37 28 65
+  1 "Item 10" label 32 37 58 65
+  2 "aa bb cc" label 60 37 89 65
+  3 "a  b" label 94 37 116 52
+  4 "Item 0 " label 122 37 148 65
+  5 "averyveryverylongword" label 150 37 180 52
+  6 "wide label" label 182 37 208 65
+  7 "abcd efghi" label 211 37 239 65
+  8 "one two three four" label 240 37 270 65
+  focused 0 "Item 0" label 2 37 28 65
+  focused 1 "Item 10" label 32 37 58 65
+  focused 2 "aa bb cc" label 60 37 89 65
+  focused 3 "a  b" label 94 37 116 52
+  focused 4 "Item 0 " label 122 37 148 65
+  focused 5 "averyveryverylongword" label 150 37 180 104
+  focused 6 "wide label" label 182 37 208 65
+  focused 7 "abcd efghi" label 211 37 239 65
+  focused 8 "one two three four" label 240 37 270 91
+spacing 31 font tahoma8
+  0 "Item 0" label 3 37 29 65
+  1 "Item 10" label 34 37 60 65
+  2 "aa bb cc" label 62 37 93 65
+  3 "a  b" label 98 37 120 52
+  4 "Item 0 " label 127 37 153 65
+  5 "averyveryverylongword" label 156 37 186 52
+  6 "wide label" label 189 37 215 65
+  7 "abcd efghi" label 219 37 247 65
+  8 "one two three four" label 249 37 279 65
+  focused 0 "Item 0" label 3 37 29 65
+  focused 1 "Item 10" label 34 37 60 65
+  focused 2 "aa bb cc" label 62 37 93 65
+  focused 3 "a  b" label 98 37 120 52
+  focused 4 "Item 0 " label 127 37 153 65
+  focused 5 "averyveryverylongword" label 156 37 186 104
+  focused 6 "wide label" label 189 37 215 65
+  focused 7 "abcd efghi" label 219 37 247 65
+  focused 8 "one two three four" label 249 37 279 91
+spacing 32 font tahoma8
+  0 "Item 0" label 3 37 29 65
+  1 "Item 10" label 35 37 61 65
+  2 "aa bb cc" label 64 37 95 65
+  3 "a  b" label 101 37 123 52
+  4 "Item 0 " label 131 37 157 65
+  5 "averyveryverylongword" label 160 37 192 52
+  6 "wide label" label 195 37 221 65
+  7 "abcd efghi" label 226 37 254 65
+  8 "one two three four" label 257 37 287 65
+  focused 0 "Item 0" label 3 37 29 65
+  focused 1 "Item 10" label 35 37 61 65
+  focused 2 "aa bb cc" label 64 37 95 65
+  focused 3 "a  b" label 101 37 123 52
+  focused 4 "Item 0 " label 131 37 157 65
+  focused 5 "averyveryverylongword" label 160 37 192 104
+  focused 6 "wide label" label 195 37 221 65
+  focused 7 "abcd efghi" label 226 37 254 65
+  focused 8 "one two three four" label 257 37 287 91
+spacing 33 font tahoma8
+  0 "Item 0" label 3 37 29 65
+  1 "Item 10" label 36 37 62 65
+  2 "aa bb cc" label 66 37 97 65
+  3 "a  b" label 104 37 126 52
+  4 "Item 0 " label 135 37 161 65
+  5 "averyveryverylongword" label 165 37 197 52
+  6 "wide label" label 201 37 227 65
+  7 "abcd efghi" label 233 37 261 65
+  8 "one two three four" label 265 37 295 65
+  focused 0 "Item 0" label 3 37 29 65
+  focused 1 "Item 10" label 36 37 62 65
+  focused 2 "aa bb cc" label 66 37 97 65
+  focused 3 "a  b" label 104 37 126 52
+  focused 4 "Item 0 " label 135 37 161 65
+  focused 5 "averyveryverylongword" label 165 37 197 104
+  focused 6 "wide label" label 201 37 227 65
+  focused 7 "abcd efghi" label 233 37 261 65
+  focused 8 "one two three four" label 265 37 295 91
+spacing 34 font tahoma8
+  0 "Item 0" label 4 37 30 65
+  1 "Item 10" label 38 37 64 65
+  2 "aa bb cc" label 69 37 100 65
+  3 "a  b" label 108 37 130 52
+  4 "Item 0 " label 140 37 166 65
+  5 "averyveryverylongword" label 170 37 204 52
+  6 "wide label" label 208 37 234 65
+  7 "abcd efghi" label 241 37 269 65
+  8 "one two three four" label 274 37 304 65
+  focused 0 "Item 0" label 4 37 30 65
+  focused 1 "Item 10" label 38 37 64 65
+  focused 2 "aa bb cc" label 69 37 100 65
+  focused 3 "a  b" label 108 37 130 52
+  focused 4 "Item 0 " label 140 37 166 65
+  focused 5 "averyveryverylongword" label 170 37 204 91
+  focused 6 "wide label" label 208 37 234 65
+  focused 7 "abcd efghi" label 241 37 269 65
+  focused 8 "one two three four" label 274 37 304 91
+spacing 35 font tahoma8
+  0 "Item 0" label 2 37 37 52
+  1 "Item 10" label 42 37 68 65
+  2 "aa bb cc" label 74 37 105 65
+  3 "a  b" label 114 37 136 52
+  4 "Item 0 " label 142 37 177 52
+  5 "averyveryverylongword" label 178 37 212 52
+  6 "wide label" label 217 37 243 65
+  7 "abcd efghi" label 251 37 279 65
+  8 "one two three four" label 285 37 315 65
+  focused 0 "Item 0" label 2 37 37 52
+  focused 1 "Item 10" label 42 37 68 65
+  focused 2 "aa bb cc" label 74 37 105 65
+  focused 3 "a  b" label 114 37 136 52
+  focused 4 "Item 0 " label 142 37 177 52
+  focused 5 "averyveryverylongword" label 178 37 212 91
+  focused 6 "wide label" label 217 37 243 65
+  focused 7 "abcd efghi" label 251 37 279 65
+  focused 8 "one two three four" label 285 37 315 91
+spacing 36 font tahoma8
+  0 "Item 0" label 2 37 37 52
+  1 "Item 10" label 43 37 69 65
+  2 "aa bb cc" label 76 37 107 65
+  3 "a  b" label 117 37 139 52
+  4 "Item 0 " label 146 37 181 52
+  5 "averyveryverylongword" label 183 37 217 52
+  6 "wide label" label 223 37 249 65
+  7 "abcd efghi" label 258 37 286 65
+  8 "one two three four" label 293 37 323 65
+  focused 0 "Item 0" label 2 37 37 52
+  focused 1 "Item 10" label 43 37 69 65
+  focused 2 "aa bb cc" label 76 37 107 65
+  focused 3 "a  b" label 117 37 139 52
+  focused 4 "Item 0 " label 146 37 181 52
+  focused 5 "averyveryverylongword" label 183 37 217 91
+  focused 6 "wide label" label 223 37 249 65
+  focused 7 "abcd efghi" label 258 37 286 65
+  focused 8 "one two three four" label 293 37 323 91
+spacing 37 font tahoma8
+  0 "Item 0" label 2 37 37 52
+  1 "Item 10" label 44 37 70 65
+  2 "aa bb cc" label 78 37 109 65
+  3 "a  b" label 120 37 142 52
+  4 "Item 0 " label 150 37 185 52
+  5 "averyveryverylongword" label 188 37 222 52
+  6 "wide label" label 229 37 255 65
+  7 "abcd efghi" label 265 37 293 65
+  8 "one two three four" label 301 37 331 65
+  focused 0 "Item 0" label 2 37 37 52
+  focused 1 "Item 10" label 44 37 70 65
+  focused 2 "aa bb cc" label 78 37 109 65
+  focused 3 "a  b" label 120 37 142 52
+  focused 4 "Item 0 " label 150 37 185 52
+  focused 5 "averyveryverylongword" label 188 37 222 91
+  focused 6 "wide label" label 229 37 255 65
+  focused 7 "abcd efghi" label 265 37 293 65
+  focused 8 "one two three four" label 301 37 331 91
+spacing 38 font tahoma8
+  0 "Item 0" label 2 37 37 52
+  1 "Item 10" label 45 37 71 65
+  2 "aa bb cc" label 80 37 111 65
+  3 "a  b" label 123 37 145 52
+  4 "Item 0 " label 153 37 191 52
+  5 "averyveryverylongword" label 191 37 229 52
+  6 "wide label" label 235 37 261 65
+  7 "abcd efghi" label 272 37 300 65
+  8 "one two three four" label 309 37 339 65
+  focused 0 "Item 0" label 2 37 37 52
+  focused 1 "Item 10" label 45 37 71 65
+  focused 2 "aa bb cc" label 80 37 111 65
+  focused 3 "a  b" label 123 37 145 52
+  focused 4 "Item 0 " label 153 37 191 52
+  focused 5 "averyveryverylongword" label 191 37 229 91
+  focused 6 "wide label" label 235 37 261 65
+  focused 7 "abcd efghi" label 272 37 300 65
+  focused 8 "one two three four" label 309 37 339 91
+spacing 39 font tahoma8
+  0 "Item 0" label 2 37 37 52
+  1 "Item 10" label 46 37 72 65
+  2 "aa bb cc" label 82 37 113 65
+  3 "a  b" label 126 37 148 52
+  4 "Item 0 " label 157 37 195 52
+  5 "averyveryverylongword" label 196 37 234 52
+  6 "wide label" label 241 37 267 65
+  7 "abcd efghi" label 279 37 307 65
+  8 "one two three four" label 317 37 347 65
+  focused 0 "Item 0" label 2 37 37 52
+  focused 1 "Item 10" label 46 37 72 65
+  focused 2 "aa bb cc" label 82 37 113 65
+  focused 3 "a  b" label 126 37 148 52
+  focused 4 "Item 0 " label 157 37 195 52
+  focused 5 "averyveryverylongword" label 196 37 234 91
+  focused 6 "wide label" label 241 37 267 65
+  focused 7 "abcd efghi" label 279 37 307 65
+  focused 8 "one two three four" label 317 37 347 91
+spacing 40 font tahoma8
+  0 "Item 0" label 2 37 37 52
+  1 "Item 10" label 47 37 73 65
+  2 "aa bb cc" label 84 37 115 65
+  3 "a  b" label 129 37 151 52
+  4 "Item 0 " label 161 37 199 52
+  5 "averyveryverylongword" label 201 37 239 52
+  6 "wide label" label 247 37 273 65
+  7 "abcd efghi" label 286 37 314 65
+  8 "one two three four" label 325 37 355 65
+  focused 0 "Item 0" label 2 37 37 52
+  focused 1 "Item 10" label 47 37 73 65
+  focused 2 "aa bb cc" label 84 37 115 65
+  focused 3 "a  b" label 129 37 151 52
+  focused 4 "Item 0 " label 161 37 199 52
+  focused 5 "averyveryverylongword" label 201 37 239 91
+  focused 6 "wide label" label 247 37 273 65
+  focused 7 "abcd efghi" label 286 37 314 65
+  focused 8 "one two three four" label 325 37 355 91
+spacing 41 font tahoma8
+  0 "Item 0" label 2 37 37 52
+  1 "Item 10" label 40 37 81 52
+  2 "aa bb cc" label 86 37 117 65
+  3 "a  b" label 132 37 154 52
+  4 "Item 0 " label 165 37 203 52
+  5 "averyveryverylongword" label 206 37 244 52
+  6 "wide label" label 253 37 279 65
+  7 "abcd efghi" label 293 37 321 65
+  8 "one two three four" label 333 37 363 65
+  focused 0 "Item 0" label 2 37 37 52
+  focused 1 "Item 10" label 40 37 81 52
+  focused 2 "aa bb cc" label 86 37 117 65
+  focused 3 "a  b" label 132 37 154 52
+  focused 4 "Item 0 " label 165 37 203 52
+  focused 5 "averyveryverylongword" label 206 37 244 91
+  focused 6 "wide label" label 253 37 279 65
+  focused 7 "abcd efghi" label 293 37 321 65
+  focused 8 "one two three four" label 333 37 363 91
+spacing 42 font tahoma8
+  0 "Item 0" label 3 37 38 52
+  1 "Item 10" label 42 37 83 52
+  2 "aa bb cc" label 89 37 120 65
+  3 "a  b" label 136 37 158 52
+  4 "Item 0 " label 170 37 208 52
+  5 "averyveryverylongword" label 210 37 252 52
+  6 "wide label" label 260 37 286 65
+  7 "abcd efghi" label 301 37 329 65
+  8 "one two three four" label 342 37 372 65
+  focused 0 "Item 0" label 3 37 38 52
+  focused 1 "Item 10" label 42 37 83 52
+  focused 2 "aa bb cc" label 89 37 120 65
+  focused 3 "a  b" label 136 37 158 52
+  focused 4 "Item 0 " label 170 37 208 52
+  focused 5 "averyveryverylongword" label 210 37 252 91
+  focused 6 "wide label" label 260 37 286 65
+  focused 7 "abcd efghi" label 301 37 329 65
+  focused 8 "one two three four" label 342 37 372 91
+spacing 43 font tahoma8
+  0 "Item 0" label 3 37 38 52
+  1 "Item 10" label 43 37 84 52
+  2 "aa bb cc" label 91 37 122 65
+  3 "a  b" label 139 37 161 52
+  4 "Item 0 " label 174 37 212 52
+  5 "averyveryverylongword" label 215 37 257 52
+  6 "wide label" label 266 37 292 65
+  7 "abcd efghi" label 308 37 336 65
+  8 "one two three four" label 343 37 386 65
+  focused 0 "Item 0" label 3 37 38 52
+  focused 1 "Item 10" label 43 37 84 52
+  focused 2 "aa bb cc" label 91 37 122 65
+  focused 3 "a  b" label 139 37 161 52
+  focused 4 "Item 0 " label 174 37 212 52
+  focused 5 "averyveryverylongword" label 215 37 257 91
+  focused 6 "wide label" label 266 37 292 65
+  focused 7 "abcd efghi" label 308 37 336 65
+  focused 8 "one two three four" label 343 37 386 78
+spacing 44 font tahoma8
+  0 "Item 0" label 4 37 39 52
+  1 "Item 10" label 45 37 86 52
+  2 "aa bb cc" label 88 37 132 52
+  3 "a  b" label 143 37 165 52
+  4 "Item 0 " label 179 37 217 52
+  5 "averyveryverylongword" label 220 37 264 52
+  6 "wide label" label 273 37 299 65
+  7 "abcd efghi" label 316 37 344 65
+  8 "one two three four" label 352 37 395 65
+  focused 0 "Item 0" label 4 37 39 52
+  focused 1 "Item 10" label 45 37 86 52
+  focused 2 "aa bb cc" label 88 37 132 52
+  focused 3 "a  b" label 143 37 165 52
+  focused 4 "Item 0 " label 179 37 217 52
+  focused 5 "averyveryverylongword" label 220 37 264 78
+  focused 6 "wide label" label 273 37 299 65
+  focused 7 "abcd efghi" label 316 37 344 65
+  focused 8 "one two three four" label 352 37 395 78
+spacing 45 font tahoma8
+  0 "Item 0" label 4 37 39 52
+  1 "Item 10" label 46 37 87 52
+  2 "aa bb cc" label 90 37 134 52
+  3 "a  b" label 146 37 168 52
+  4 "Item 0 " label 183 37 221 52
+  5 "averyveryverylongword" label 225 37 269 52
+  6 "wide label" label 279 37 305 65
+  7 "abcd efghi" label 323 37 351 65
+  8 "one two three four" label 360 37 403 65
+  focused 0 "Item 0" label 4 37 39 52
+  focused 1 "Item 10" label 46 37 87 52
+  focused 2 "aa bb cc" label 90 37 134 52
+  focused 3 "a  b" label 146 37 168 52
+  focused 4 "Item 0 " label 183 37 221 52
+  focused 5 "averyveryverylongword" label 225 37 269 78
+  focused 6 "wide label" label 279 37 305 65
+  focused 7 "abcd efghi" label 323 37 351 65
+  focused 8 "one two three four" label 360 37 403 78
+spacing 46 font tahoma8
+  0 "Item 0" label 5 37 40 52
+  1 "Item 10" label 48 37 89 52
+  2 "aa bb cc" label 93 37 137 52
+  3 "a  b" label 150 37 172 52
+  4 "Item 0 " label 188 37 226 52
+  5 "averyveryverylongword" label 231 37 275 52
+  6 "wide label" label 286 37 312 65
+  7 "abcd efghi" label 331 37 359 65
+  8 "one two three four" label 369 37 412 65
+  focused 0 "Item 0" label 5 37 40 52
+  focused 1 "Item 10" label 48 37 89 52
+  focused 2 "aa bb cc" label 93 37 137 52
+  focused 3 "a  b" label 150 37 172 52
+  focused 4 "Item 0 " label 188 37 226 52
+  focused 5 "averyveryverylongword" label 231 37 275 78
+  focused 6 "wide label" label 286 37 312 65
+  focused 7 "abcd efghi" label 331 37 359 65
+  focused 8 "one two three four" label 369 37 412 78
+spacing 47 font tahoma8
+  0 "Item 0" label 5 37 40 52
+  1 "Item 10" label 49 37 90 52
+  2 "aa bb cc" label 95 37 139 52
+  3 "a  b" label 153 37 175 52
+  4 "Item 0 " label 192 37 230 52
+  5 "averyveryverylongword" label 236 37 280 52
+  6 "wide label" label 292 37 318 65
+  7 "abcd efghi" label 338 37 366 65
+  8 "one two three four" label 377 37 420 65
+  focused 0 "Item 0" label 5 37 40 52
+  focused 1 "Item 10" label 49 37 90 52
+  focused 2 "aa bb cc" label 95 37 139 52
+  focused 3 "a  b" label 153 37 175 52
+  focused 4 "Item 0 " label 192 37 230 52
+  focused 5 "averyveryverylongword" label 236 37 280 78
+  focused 6 "wide label" label 292 37 318 65
+  focused 7 "abcd efghi" label 338 37 366 65
+  focused 8 "one two three four" label 377 37 420 78
+spacing 48 font tahoma8
+  0 "Item 0" label 6 37 41 52
+  1 "Item 10" label 51 37 92 52
+  2 "aa bb cc" label 98 37 142 52
+  3 "a  b" label 157 37 179 52
+  4 "Item 0 " label 197 37 235 52
+  5 "averyveryverylongword" label 240 37 288 52
+  6 "wide label" label 299 37 325 65
+  7 "abcd efghi" label 346 37 374 65
+  8 "one two three four" label 386 37 429 65
+  focused 0 "Item 0" label 6 37 41 52
+  focused 1 "Item 10" label 51 37 92 52
+  focused 2 "aa bb cc" label 98 37 142 52
+  focused 3 "a  b" label 157 37 179 52
+  focused 4 "Item 0 " label 197 37 235 52
+  focused 5 "averyveryverylongword" label 240 37 288 78
+  focused 6 "wide label" label 299 37 325 65
+  focused 7 "abcd efghi" label 346 37 374 65
+  focused 8 "one two three four" label 386 37 429 78
+spacing 49 font tahoma8
+  0 "Item 0" label 6 37 41 52
+  1 "Item 10" label 52 37 93 52
+  2 "aa bb cc" label 100 37 144 52
+  3 "a  b" label 160 37 182 52
+  4 "Item 0 " label 201 37 239 52
+  5 "averyveryverylongword" label 245 37 293 52
+  6 "wide label" label 305 37 331 65
+  7 "abcd efghi" label 353 37 381 65
+  8 "one two three four" label 394 37 437 65
+  focused 0 "Item 0" label 6 37 41 52
+  focused 1 "Item 10" label 52 37 93 52
+  focused 2 "aa bb cc" label 100 37 144 52
+  focused 3 "a  b" label 160 37 182 52
+  focused 4 "Item 0 " label 201 37 239 52
+  focused 5 "averyveryverylongword" label 245 37 293 78
+  focused 6 "wide label" label 305 37 331 65
+  focused 7 "abcd efghi" label 353 37 381 65
+  focused 8 "one two three four" label 394 37 437 78
+spacing 50 font tahoma8
+  0 "Item 0" label 7 37 42 52
+  1 "Item 10" label 54 37 95 52
+  2 "aa bb cc" label 103 37 147 52
+  3 "a  b" label 164 37 186 52
+  4 "Item 0 " label 206 37 244 52
+  5 "averyveryverylongword" label 251 37 299 52
+  6 "wide label" label 312 37 338 65
+  7 "abcd efghi" label 361 37 389 65
+  8 "one two three four" label 403 37 446 65
+  focused 0 "Item 0" label 7 37 42 52
+  focused 1 "Item 10" label 54 37 95 52
+  focused 2 "aa bb cc" label 103 37 147 52
+  focused 3 "a  b" label 164 37 186 52
+  focused 4 "Item 0 " label 206 37 244 52
+  focused 5 "averyveryverylongword" label 251 37 299 78
+  focused 6 "wide label" label 312 37 338 65
+  focused 7 "abcd efghi" label 361 37 389 65
+  focused 8 "one two three four" label 403 37 446 78
+spacing 51 font tahoma8
+  0 "Item 0" label 7 37 42 52
+  1 "Item 10" label 55 37 96 52
+  2 "aa bb cc" label 105 37 149 52
+  3 "a  b" label 167 37 189 52
+  4 "Item 0 " label 210 37 248 52
+  5 "averyveryverylongword" label 256 37 304 52
+  6 "wide label" label 305 37 356 52
+  7 "abcd efghi" label 368 37 396 65
+  8 "one two three four" label 411 37 454 65
+  focused 0 "Item 0" label 7 37 42 52
+  focused 1 "Item 10" label 55 37 96 52
+  focused 2 "aa bb cc" label 105 37 149 52
+  focused 3 "a  b" label 167 37 189 52
+  focused 4 "Item 0 " label 210 37 248 52
+  focused 5 "averyveryverylongword" label 256 37 304 78
+  focused 6 "wide label" label 305 37 356 52
+  focused 7 "abcd efghi" label 368 37 396 65
+  focused 8 "one two three four" label 411 37 454 78
+spacing 52 font tahoma8
+  0 "Item 0" label 8 37 43 52
+  1 "Item 10" label 57 37 98 52
+  2 "aa bb cc" label 108 37 152 52
+  3 "a  b" label 171 37 193 52
+  4 "Item 0 " label 215 37 253 52
+  5 "averyveryverylongword" label 260 37 312 52
+  6 "wide label" label 312 37 363 52
+  7 "abcd efghi" label 376 37 404 65
+  8 "one two three four" label 420 37 463 65
+  focused 0 "Item 0" label 8 37 43 52
+  focused 1 "Item 10" label 57 37 98 52
+  focused 2 "aa bb cc" label 108 37 152 52
+  focused 3 "a  b" label 171 37 193 52
+  focused 4 "Item 0 " label 215 37 253 52
+  focused 5 "averyveryverylongword" label 260 37 312 78
+  focused 6 "wide label" label 312 37 363 52
+  focused 7 "abcd efghi" label 376 37 404 65
+  focused 8 "one two three four" label 420 37 463 78
+spacing 53 font tahoma8
+  0 "Item 0" label 8 37 43 52
+  1 "Item 10" label 58 37 99 52
+  2 "aa bb cc" label 110 37 154 52
+  3 "a  b" label 174 37 196 52
+  4 "Item 0 " label 219 37 257 52
+  5 "averyveryverylongword" label 265 37 317 52
+  6 "wide label" label 318 37 369 52
+  7 "abcd efghi" label 383 37 411 65
+  8 "one two three four" label 423 37 476 65
+  focused 0 "Item 0" label 8 37 43 52
+  focused 1 "Item 10" label 58 37 99 52
+  focused 2 "aa bb cc" label 110 37 154 52
+  focused 3 "a  b" label 174 37 196 52
+  focused 4 "Item 0 " label 219 37 257 52
+  focused 5 "averyveryverylongword" label 265 37 317 78
+  focused 6 "wide label" label 318 37 369 52
+  focused 7 "abcd efghi" label 383 37 411 65
+  focused 8 "one two three four" label 423 37 476 65
+spacing 54 font tahoma8
+  0 "Item 0" label 9 37 44 52
+  1 "Item 10" label 60 37 101 52
+  2 "aa bb cc" label 113 37 157 52
+  3 "a  b" label 178 37 200 52
+  4 "Item 0 " label 224 37 262 52
+  5 "averyveryverylongword" label 270 37 324 52
+  6 "wide label" label 325 37 376 52
+  7 "abcd efghi" label 378 37 432 52
+  8 "one two three four" label 432 37 485 65
+  focused 0 "Item 0" label 9 37 44 52
+  focused 1 "Item 10" label 60 37 101 52
+  focused 2 "aa bb cc" label 113 37 157 52
+  focused 3 "a  b" label 178 37 200 52
+  focused 4 "Item 0 " label 224 37 262 52
+  focused 5 "averyveryverylongword" label 270 37 324 78
+  focused 6 "wide label" label 325 37 376 52
+  focused 7 "abcd efghi" label 378 37 432 52
+  focused 8 "one two three four" label 432 37 485 65
+spacing 55 font tahoma8
+  0 "Item 0" label 9 37 44 52
+  1 "Item 10" label 61 37 102 52
+  2 "aa bb cc" label 115 37 159 52
+  3 "a  b" label 181 37 203 52
+  4 "Item 0 " label 228 37 266 52
+  5 "averyveryverylongword" label 275 37 329 52
+  6 "wide label" label 331 37 382 52
+  7 "abcd efghi" label 385 37 439 52
+  8 "one two three four" label 440 37 493 65
+  focused 0 "Item 0" label 9 37 44 52
+  focused 1 "Item 10" label 61 37 102 52
+  focused 2 "aa bb cc" label 115 37 159 52
+  focused 3 "a  b" label 181 37 203 52
+  focused 4 "Item 0 " label 228 37 266 52
+  focused 5 "averyveryverylongword" label 275 37 329 78
+  focused 6 "wide label" label 331 37 382 52
+  focused 7 "abcd efghi" label 385 37 439 52
+  focused 8 "one two three four" label 440 37 493 65
+spacing 56 font tahoma8
+  0 "Item 0" label 10 37 45 52
+  1 "Item 10" label 63 37 104 52
+  2 "aa bb cc" label 118 37 162 52
+  3 "a  b" label 185 37 207 52
+  4 "Item 0 " label 233 37 271 52
+  5 "averyveryverylongword" label 281 37 335 52
+  6 "wide label" label 338 37 389 52
+  7 "abcd efghi" label 393 37 447 52
+  8 "one two three four" label 449 37 502 65
+  focused 0 "Item 0" label 10 37 45 52
+  focused 1 "Item 10" label 63 37 104 52
+  focused 2 "aa bb cc" label 118 37 162 52
+  focused 3 "a  b" label 185 37 207 52
+  focused 4 "Item 0 " label 233 37 271 52
+  focused 5 "averyveryverylongword" label 281 37 335 78
+  focused 6 "wide label" label 338 37 389 52
+  focused 7 "abcd efghi" label 393 37 447 52
+  focused 8 "one two three four" label 449 37 502 65
+spacing 57 font tahoma8
+  0 "Item 0" label 10 37 45 52
+  1 "Item 10" label 64 37 105 52
+  2 "aa bb cc" label 120 37 164 52
+  3 "a  b" label 188 37 210 52
+  4 "Item 0 " label 237 37 275 52
+  5 "averyveryverylongword" label 286 37 340 52
+  6 "wide label" label 344 37 395 52
+  7 "abcd efghi" label 400 37 454 52
+  8 "one two three four" label 457 37 510 65
+  focused 0 "Item 0" label 10 37 45 52
+  focused 1 "Item 10" label 64 37 105 52
+  focused 2 "aa bb cc" label 120 37 164 52
+  focused 3 "a  b" label 188 37 210 52
+  focused 4 "Item 0 " label 237 37 275 52
+  focused 5 "averyveryverylongword" label 286 37 340 78
+  focused 6 "wide label" label 344 37 395 52
+  focused 7 "abcd efghi" label 400 37 454 52
+  focused 8 "one two three four" label 457 37 510 65
+spacing 58 font tahoma8
+  0 "Item 0" label 11 37 46 52
+  1 "Item 10" label 66 37 107 52
+  2 "aa bb cc" label 123 37 167 52
+  3 "a  b" label 192 37 214 52
+  4 "Item 0 " label 242 37 280 52
+  5 "averyveryverylongword" label 292 37 346 52
+  6 "wide label" label 351 37 402 52
+  7 "abcd efghi" label 408 37 462 52
+  8 "one two three four" label 466 37 519 65
+  focused 0 "Item 0" label 11 37 46 52
+  focused 1 "Item 10" label 66 37 107 52
+  focused 2 "aa bb cc" label 123 37 167 52
+  focused 3 "a  b" label 192 37 214 52
+  focused 4 "Item 0 " label 242 37 280 52
+  focused 5 "averyveryverylongword" label 292 37 346 78
+  focused 6 "wide label" label 351 37 402 52
+  focused 7 "abcd efghi" label 408 37 462 52
+  focused 8 "one two three four" label 466 37 519 65
+spacing 59 font tahoma8
+  0 "Item 0" label 11 37 46 52
+  1 "Item 10" label 67 37 108 52
+  2 "aa bb cc" label 125 37 169 52
+  3 "a  b" label 195 37 217 52
+  4 "Item 0 " label 246 37 284 52
+  5 "averyveryverylongword" label 297 37 351 52
+  6 "wide label" label 357 37 408 52
+  7 "abcd efghi" label 415 37 469 52
+  8 "one two three four" label 474 37 527 65
+  focused 0 "Item 0" label 11 37 46 52
+  focused 1 "Item 10" label 67 37 108 52
+  focused 2 "aa bb cc" label 125 37 169 52
+  focused 3 "a  b" label 195 37 217 52
+  focused 4 "Item 0 " label 246 37 284 52
+  focused 5 "averyveryverylongword" label 297 37 351 78
+  focused 6 "wide label" label 357 37 408 52
+  focused 7 "abcd efghi" label 415 37 469 52
+  focused 8 "one two three four" label 474 37 527 65
+spacing 60 font tahoma8
+  0 "Item 0" label 12 37 47 52
+  1 "Item 10" label 69 37 110 52
+  2 "aa bb cc" label 128 37 172 52
+  3 "a  b" label 199 37 221 52
+  4 "Item 0 " label 251 37 289 52
+  5 "averyveryverylongword" label 300 37 360 52
+  6 "wide label" label 364 37 415 52
+  7 "abcd efghi" label 423 37 477 52
+  8 "one two three four" label 483 37 536 65
+  focused 0 "Item 0" label 12 37 47 52
+  focused 1 "Item 10" label 69 37 110 52
+  focused 2 "aa bb cc" label 128 37 172 52
+  focused 3 "a  b" label 199 37 221 52
+  focused 4 "Item 0 " label 251 37 289 52
+  focused 5 "averyveryverylongword" label 300 37 360 78
+  focused 6 "wide label" label 364 37 415 52
+  focused 7 "abcd efghi" label 423 37 477 52
+  focused 8 "one two three four" label 483 37 536 65
+spacing 61 font tahoma8
+  0 "Item 0" label 12 37 47 52
+  1 "Item 10" label 70 37 111 52
+  2 "aa bb cc" label 130 37 174 52
+  3 "a  b" label 202 37 224 52
+  4 "Item 0 " label 255 37 293 52
+  5 "averyveryverylongword" label 305 37 365 52
+  6 "wide label" label 370 37 421 52
+  7 "abcd efghi" label 430 37 484 52
+  8 "one two three four" label 491 37 544 65
+  focused 0 "Item 0" label 12 37 47 52
+  focused 1 "Item 10" label 70 37 111 52
+  focused 2 "aa bb cc" label 130 37 174 52
+  focused 3 "a  b" label 202 37 224 52
+  focused 4 "Item 0 " label 255 37 293 52
+  focused 5 "averyveryverylongword" label 305 37 365 78
+  focused 6 "wide label" label 370 37 421 52
+  focused 7 "abcd efghi" label 430 37 484 52
+  focused 8 "one two three four" label 491 37 544 65
+spacing 62 font tahoma8
+  0 "Item 0" label 13 37 48 52
+  1 "Item 10" label 72 37 113 52
+  2 "aa bb cc" label 133 37 177 52
+  3 "a  b" label 206 37 228 52
+  4 "Item 0 " label 260 37 298 52
+  5 "averyveryverylongword" label 311 37 371 52
+  6 "wide label" label 377 37 428 52
+  7 "abcd efghi" label 438 37 492 52
+  8 "one two three four" label 500 37 553 65
+  focused 0 "Item 0" label 13 37 48 52
+  focused 1 "Item 10" label 72 37 113 52
+  focused 2 "aa bb cc" label 133 37 177 52
+  focused 3 "a  b" label 206 37 228 52
+  focused 4 "Item 0 " label 260 37 298 52
+  focused 5 "averyveryverylongword" label 311 37 371 78
+  focused 6 "wide label" label 377 37 428 52
+  focused 7 "abcd efghi" label 438 37 492 52
+  focused 8 "one two three four" label 500 37 553 65
+spacing 63 font tahoma8
+  0 "Item 0" label 13 37 48 52
+  1 "Item 10" label 73 37 114 52
+  2 "aa bb cc" label 135 37 179 52
+  3 "a  b" label 209 37 231 52
+  4 "Item 0 " label 264 37 302 52
+  5 "averyveryverylongword" label 316 37 376 52
+  6 "wide label" label 383 37 434 52
+  7 "abcd efghi" label 445 37 499 52
+  8 "one two three four" label 508 37 561 65
+  focused 0 "Item 0" label 13 37 48 52
+  focused 1 "Item 10" label 73 37 114 52
+  focused 2 "aa bb cc" label 135 37 179 52
+  focused 3 "a  b" label 209 37 231 52
+  focused 4 "Item 0 " label 264 37 302 52
+  focused 5 "averyveryverylongword" label 316 37 376 78
+  focused 6 "wide label" label 383 37 434 52
+  focused 7 "abcd efghi" label 445 37 499 52
+  focused 8 "one two three four" label 508 37 561 65
+spacing 64 font tahoma8
+  0 "Item 0" label 14 37 49 52
+  1 "Item 10" label 75 37 116 52
+  2 "aa bb cc" label 138 37 182 52
+  3 "a  b" label 213 37 235 52
+  4 "Item 0 " label 269 37 307 52
+  5 "averyveryverylongword" label 320 37 384 52
+  6 "wide label" label 390 37 441 52
+  7 "abcd efghi" label 453 37 507 52
+  8 "one two three four" label 517 37 570 65
+  focused 0 "Item 0" label 14 37 49 52
+  focused 1 "Item 10" label 75 37 116 52
+  focused 2 "aa bb cc" label 138 37 182 52
+  focused 3 "a  b" label 213 37 235 52
+  focused 4 "Item 0 " label 269 37 307 52
+  focused 5 "averyveryverylongword" label 320 37 384 65
+  focused 6 "wide label" label 390 37 441 52
+  focused 7 "abcd efghi" label 453 37 507 52
+  focused 8 "one two three four" label 517 37 570 65
+spacing 65 font tahoma8
+  0 "Item 0" label 14 37 49 52
+  1 "Item 10" label 76 37 117 52
+  2 "aa bb cc" label 140 37 184 52
+  3 "a  b" label 216 37 238 52
+  4 "Item 0 " label 273 37 311 52
+  5 "averyveryverylongword" label 325 37 389 52
+  6 "wide label" label 396 37 447 52
+  7 "abcd efghi" label 460 37 514 52
+  8 "one two three four" label 525 37 578 65
+  focused 0 "Item 0" label 14 37 49 52
+  focused 1 "Item 10" label 76 37 117 52
+  focused 2 "aa bb cc" label 140 37 184 52
+  focused 3 "a  b" label 216 37 238 52
+  focused 4 "Item 0 " label 273 37 311 52
+  focused 5 "averyveryverylongword" label 325 37 389 65
+  focused 6 "wide label" label 396 37 447 52
+  focused 7 "abcd efghi" label 460 37 514 52
+  focused 8 "one two three four" label 525 37 578 65
+spacing 66 font tahoma8
+  0 "Item 0" label 15 37 50 52
+  1 "Item 10" label 78 37 119 52
+  2 "aa bb cc" label 143 37 187 52
+  3 "a  b" label 220 37 242 52
+  4 "Item 0 " label 278 37 316 52
+  5 "averyveryverylongword" label 330 37 396 52
+  6 "wide label" label 403 37 454 52
+  7 "abcd efghi" label 468 37 522 52
+  8 "one two three four" label 534 37 587 65
+  focused 0 "Item 0" label 15 37 50 52
+  focused 1 "Item 10" label 78 37 119 52
+  focused 2 "aa bb cc" label 143 37 187 52
+  focused 3 "a  b" label 220 37 242 52
+  focused 4 "Item 0 " label 278 37 316 52
+  focused 5 "averyveryverylongword" label 330 37 396 65
+  focused 6 "wide label" label 403 37 454 52
+  focused 7 "abcd efghi" label 468 37 522 52
+  focused 8 "one two three four" label 534 37 587 65
+spacing 67 font tahoma8
+  0 "Item 0" label 15 37 50 52
+  1 "Item 10" label 79 37 120 52
+  2 "aa bb cc" label 145 37 189 52
+  3 "a  b" label 223 37 245 52
+  4 "Item 0 " label 282 37 320 52
+  5 "averyveryverylongword" label 335 37 401 52
+  6 "wide label" label 409 37 460 52
+  7 "abcd efghi" label 475 37 529 52
+  8 "one two three four" label 6 65572 59 65600
+  focused 0 "Item 0" label 15 37 50 52
+  focused 1 "Item 10" label 79 37 120 52
+  focused 2 "aa bb cc" label 145 37 189 52
+  focused 3 "a  b" label 223 37 245 52
+  focused 4 "Item 0 " label 282 37 320 52
+  focused 5 "averyveryverylongword" label 335 37 401 65
+  focused 6 "wide label" label 409 37 460 52
+  focused 7 "abcd efghi" label 475 37 529 52
+  focused 8 "one two three four" label 6 65572 59 65600
+spacing 68 font tahoma8
+  0 "Item 0" label 16 37 51 52
+  1 "Item 10" label 81 37 122 52
+  2 "aa bb cc" label 148 37 192 52
+  3 "a  b" label 227 37 249 52
+  4 "Item 0 " label 287 37 325 52
+  5 "averyveryverylongword" label 341 37 407 52
+  6 "wide label" label 416 37 467 52
+  7 "abcd efghi" label 483 37 537 52
+  8 "one two three four" label 7 65572 60 65600
+  focused 0 "Item 0" label 16 37 51 52
+  focused 1 "Item 10" label 81 37 122 52
+  focused 2 "aa bb cc" label 148 37 192 52
+  focused 3 "a  b" label 227 37 249 52
+  focused 4 "Item 0 " label 287 37 325 52
+  focused 5 "averyveryverylongword" label 341 37 407 65
+  focused 6 "wide label" label 416 37 467 52
+  focused 7 "abcd efghi" label 483 37 537 52
+  focused 8 "one two three four" label 7 65572 60 65600
+spacing 69 font tahoma8
+  0 "Item 0" label 16 37 51 52
+  1 "Item 10" label 82 37 123 52
+  2 "aa bb cc" label 150 37 194 52
+  3 "a  b" label 230 37 252 52
+  4 "Item 0 " label 291 37 329 52
+  5 "averyveryverylongword" label 346 37 412 52
+  6 "wide label" label 422 37 473 52
+  7 "abcd efghi" label 490 37 544 52
+  8 "one two three four" label 7 65572 60 65600
+  focused 0 "Item 0" label 16 37 51 52
+  focused 1 "Item 10" label 82 37 123 52
+  focused 2 "aa bb cc" label 150 37 194 52
+  focused 3 "a  b" label 230 37 252 52
+  focused 4 "Item 0 " label 291 37 329 52
+  focused 5 "averyveryverylongword" label 346 37 412 65
+  focused 6 "wide label" label 422 37 473 52
+  focused 7 "abcd efghi" label 490 37 544 52
+  focused 8 "one two three four" label 7 65572 60 65600
+spacing 70 font tahoma8
+  0 "Item 0" label 17 37 52 52
+  1 "Item 10" label 84 37 125 52
+  2 "aa bb cc" label 153 37 197 52
+  3 "a  b" label 234 37 256 52
+  4 "Item 0 " label 296 37 334 52
+  5 "averyveryverylongword" label 350 37 420 52
+  6 "wide label" label 429 37 480 52
+  7 "abcd efghi" label 498 37 552 52
+  8 "one two three four" label 8 65572 61 65600
+  focused 0 "Item 0" label 17 37 52 52
+  focused 1 "Item 10" label 84 37 125 52
+  focused 2 "aa bb cc" label 153 37 197 52
+  focused 3 "a  b" label 234 37 256 52
+  focused 4 "Item 0 " label 296 37 334 52
+  focused 5 "averyveryverylongword" label 350 37 420 65
+  focused 6 "wide label" label 429 37 480 52
+  focused 7 "abcd efghi" label 498 37 552 52
+  focused 8 "one two three four" label 8 65572 61 65600
+spacing 71 font tahoma8
+  0 "Item 0" label 17 37 52 52
+  1 "Item 10" label 85 37 126 52
+  2 "aa bb cc" label 155 37 199 52
+  3 "a  b" label 237 37 259 52
+  4 "Item 0 " label 300 37 338 52
+  5 "averyveryverylongword" label 355 37 425 52
+  6 "wide label" label 435 37 486 52
+  7 "abcd efghi" label 505 37 559 52
+  8 "one two three four" label 8 65572 61 65600
+  focused 0 "Item 0" label 17 37 52 52
+  focused 1 "Item 10" label 85 37 126 52
+  focused 2 "aa bb cc" label 155 37 199 52
+  focused 3 "a  b" label 237 37 259 52
+  focused 4 "Item 0 " label 300 37 338 52
+  focused 5 "averyveryverylongword" label 355 37 425 65
+  focused 6 "wide label" label 435 37 486 52
+  focused 7 "abcd efghi" label 505 37 559 52
+  focused 8 "one two three four" label 8 65572 61 65600
+spacing 72 font tahoma8
+  0 "Item 0" label 20 37 55 52
+  1 "Item 10" label 89 37 130 52
+  2 "aa bb cc" label 160 37 204 52
+  3 "a  b" label 243 37 265 52
+  4 "Item 0 " label 307 37 345 52
+  5 "averyveryverylongword" label 363 37 433 52
+  6 "wide label" label 444 37 495 52
+  7 "abcd efghi" label 515 37 569 52
+  8 "one two three four" label 2 65572 74 65600
+  focused 0 "Item 0" label 20 37 55 52
+  focused 1 "Item 10" label 89 37 130 52
+  focused 2 "aa bb cc" label 160 37 204 52
+  focused 3 "a  b" label 243 37 265 52
+  focused 4 "Item 0 " label 307 37 345 52
+  focused 5 "averyveryverylongword" label 363 37 433 65
+  focused 6 "wide label" label 444 37 495 52
+  focused 7 "abcd efghi" label 515 37 569 52
+  focused 8 "one two three four" label 2 65572 74 65600
+spacing 73 font tahoma8
+  0 "Item 0" label 18 37 53 52
+  1 "Item 10" label 88 37 129 52
+  2 "aa bb cc" label 160 37 204 52
+  3 "a  b" label 244 37 266 52
+  4 "Item 0 " label 309 37 347 52
+  5 "averyveryverylongword" label 366 37 436 52
+  6 "wide label" label 448 37 499 52
+  7 "abcd efghi" label 9 65572 63 65587
+  8 "one two three four" label 73 65572 145 65600
+  focused 0 "Item 0" label 18 37 53 52
+  focused 1 "Item 10" label 88 37 129 52
+  focused 2 "aa bb cc" label 160 37 204 52
+  focused 3 "a  b" label 244 37 266 52
+  focused 4 "Item 0 " label 309 37 347 52
+  focused 5 "averyveryverylongword" label 366 37 436 65
+  focused 6 "wide label" label 448 37 499 52
+  focused 7 "abcd efghi" label 9 65572 63 65587
+  focused 8 "one two three four" label 73 65572 145 65600
+spacing 74 font tahoma8
+  0 "Item 0" label 19 37 54 52
+  1 "Item 10" label 90 37 131 52
+  2 "aa bb cc" label 163 37 207 52
+  3 "a  b" label 248 37 270 52
+  4 "Item 0 " label 314 37 352 52
+  5 "averyveryverylongword" label 372 37 442 52
+  6 "wide label" label 455 37 506 52
+  7 "abcd efghi" label 10 65572 64 65587
+  8 "one two three four" label 75 65572 147 65600
+  focused 0 "Item 0" label 19 37 54 52
+  focused 1 "Item 10" label 90 37 131 52
+  focused 2 "aa bb cc" label 163 37 207 52
+  focused 3 "a  b" label 248 37 270 52
+  focused 4 "Item 0 " label 314 37 352 52
+  focused 5 "averyveryverylongword" label 372 37 442 65
+  focused 6 "wide label" label 455 37 506 52
+  focused 7 "abcd efghi" label 10 65572 64 65587
+  focused 8 "one two three four" label 75 65572 147 65600
+spacing 75 font tahoma8
+  0 "Item 0" label 19 37 54 52
+  1 "Item 10" label 91 37 132 52
+  2 "aa bb cc" label 165 37 209 52
+  3 "a  b" label 251 37 273 52
+  4 "Item 0 " label 318 37 356 52
+  5 "averyveryverylongword" label 377 37 447 52
+  6 "wide label" label 461 37 512 52
+  7 "abcd efghi" label 10 65572 64 65587
+  8 "one two three four" label 76 65572 148 65600
+  focused 0 "Item 0" label 19 37 54 52
+  focused 1 "Item 10" label 91 37 132 52
+  focused 2 "aa bb cc" label 165 37 209 52
+  focused 3 "a  b" label 251 37 273 52
+  focused 4 "Item 0 " label 318 37 356 52
+  focused 5 "averyveryverylongword" label 377 37 447 65
+  focused 6 "wide label" label 461 37 512 52
+  focused 7 "abcd efghi" label 10 65572 64 65587
+  focused 8 "one two three four" label 76 65572 148 65600
+spacing 76 font tahoma8
+  0 "Item 0" label 20 37 55 52
+  1 "Item 10" label 93 37 134 52
+  2 "aa bb cc" label 168 37 212 52
+  3 "a  b" label 255 37 277 52
+  4 "Item 0 " label 323 37 361 52
+  5 "averyveryverylongword" label 380 37 456 52
+  6 "wide label" label 468 37 519 52
+  7 "abcd efghi" label 11 65572 65 65587
+  8 "one two three four" label 78 65572 150 65600
+  focused 0 "Item 0" label 20 37 55 52
+  focused 1 "Item 10" label 93 37 134 52
+  focused 2 "aa bb cc" label 168 37 212 52
+  focused 3 "a  b" label 255 37 277 52
+  focused 4 "Item 0 " label 323 37 361 52
+  focused 5 "averyveryverylongword" label 380 37 456 65
+  focused 6 "wide label" label 468 37 519 52
+  focused 7 "abcd efghi" label 11 65572 65 65587
+  focused 8 "one two three four" label 78 65572 150 65600
+spacing 77 font tahoma8
+  0 "Item 0" label 20 37 55 52
+  1 "Item 10" label 94 37 135 52
+  2 "aa bb cc" label 170 37 214 52
+  3 "a  b" label 258 37 280 52
+  4 "Item 0 " label 327 37 365 52
+  5 "averyveryverylongword" label 385 37 461 52
+  6 "wide label" label 474 37 525 52
+  7 "abcd efghi" label 11 65572 65 65587
+  8 "one two three four" label 79 65572 151 65600
+  focused 0 "Item 0" label 20 37 55 52
+  focused 1 "Item 10" label 94 37 135 52
+  focused 2 "aa bb cc" label 170 37 214 52
+  focused 3 "a  b" label 258 37 280 52
+  focused 4 "Item 0 " label 327 37 365 52
+  focused 5 "averyveryverylongword" label 385 37 461 65
+  focused 6 "wide label" label 474 37 525 52
+  focused 7 "abcd efghi" label 11 65572 65 65587
+  focused 8 "one two three four" label 79 65572 151 65600
+spacing 78 font tahoma8
+  0 "Item 0" label 21 37 56 52
+  1 "Item 10" label 96 37 137 52
+  2 "aa bb cc" label 173 37 217 52
+  3 "a  b" label 262 37 284 52
+  4 "Item 0 " label 332 37 370 52
+  5 "averyveryverylongword" label 390 37 468 52
+  6 "wide label" label 481 37 532 52
+  7 "abcd efghi" label 12 65572 66 65587
+  8 "one two three four" label 81 65572 153 65600
+  focused 0 "Item 0" label 21 37 56 52
+  focused 1 "Item 10" label 96 37 137 52
+  focused 2 "aa bb cc" label 173 37 217 52
+  focused 3 "a  b" label 262 37 284 52
+  focused 4 "Item 0 " label 332 37 370 52
+  focused 5 "averyveryverylongword" label 390 37 468 65
+  focused 6 "wide label" label 481 37 532 52
+  focused 7 "abcd efghi" label 12 65572 66 65587
+  focused 8 "one two three four" label 81 65572 153 65600
+spacing 79 font tahoma8
+  0 "Item 0" label 21 37 56 52
+  1 "Item 10" label 97 37 138 52
+  2 "aa bb cc" label 175 37 219 52
+  3 "a  b" label 265 37 287 52
+  4 "Item 0 " label 336 37 374 52
+  5 "averyveryverylongword" label 395 37 473 52
+  6 "wide label" label 487 37 538 52
+  7 "abcd efghi" label 12 65572 66 65587
+  8 "one two three four" label 82 65572 154 65600
+  focused 0 "Item 0" label 21 37 56 52
+  focused 1 "Item 10" label 97 37 138 52
+  focused 2 "aa bb cc" label 175 37 219 52
+  focused 3 "a  b" label 265 37 287 52
+  focused 4 "Item 0 " label 336 37 374 52
+  focused 5 "averyveryverylongword" label 395 37 473 65
+  focused 6 "wide label" label 487 37 538 52
+  focused 7 "abcd efghi" label 12 65572 66 65587
+  focused 8 "one two three four" label 82 65572 154 65600
+spacing 80 font tahoma8
+  0 "Item 0" label 22 37 57 52
+  1 "Item 10" label 99 37 140 52
+  2 "aa bb cc" label 178 37 222 52
+  3 "a  b" label 269 37 291 52
+  4 "Item 0 " label 341 37 379 52
+  5 "averyveryverylongword" label 401 37 479 52
+  6 "wide label" label 494 37 545 52
+  7 "abcd efghi" label 13 65572 67 65587
+  8 "one two three four" label 84 65572 156 65600
+  focused 0 "Item 0" label 22 37 57 52
+  focused 1 "Item 10" label 99 37 140 52
+  focused 2 "aa bb cc" label 178 37 222 52
+  focused 3 "a  b" label 269 37 291 52
+  focused 4 "Item 0 " label 341 37 379 52
+  focused 5 "averyveryverylongword" label 401 37 479 65
+  focused 6 "wide label" label 494 37 545 52
+  focused 7 "abcd efghi" label 13 65572 67 65587
+  focused 8 "one two three four" label 84 65572 156 65600

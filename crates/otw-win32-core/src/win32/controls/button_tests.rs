@@ -392,6 +392,69 @@ fn a_label_is_broken_into_lines_as_drawtext_breaks_it() {
     assert_eq!(wrapped_extent(&width, &two, i32::MAX), (30, 2), "a line feed ends a line");
 }
 
+/// #1399: DrawText's DT_CALCRECT with DT_WORDBREAK | DT_EDITCONTROL
+/// (`wrapped_extent`) and with DT_CENTER | DT_NOPREFIX as well
+/// (`centered_wrapped_extent`), replayed from Windows Server 2025
+/// (`lv1066.c` round lv1399, run 51094828104, Server 2022 the same;
+/// `testdata/drawtext1399-windows.txt`): nine texts in Segoe UI 9 and
+/// Tahoma 8 in widths 20 to 80, each line's width and height, with the
+/// characters' widths Windows measured ("ext" lines). A line broken at
+/// a blank counts the blank when it fits, but not with DT_CENTER; a
+/// blank that ends the text never starts a line.
+#[test]
+fn drawtext_breaks_lines_as_on_windows() {
+    const ORACLE: &str = include_str!("../testdata/drawtext1399-windows.txt");
+    let mut advances: Vec<(&str, char, i32)> = Vec::new();
+    let (mut checked, mut wrong) = (0, Vec::new());
+    for line in ORACLE.lines() {
+        let (head, rest) = line.split_once(" \"").unwrap();
+        let (text, cells) = rest.split_once("\" ").unwrap();
+        let mut words = head.split(' ');
+        let (kind, font) = (words.next().unwrap(), words.next().unwrap());
+        if kind == "ext" {
+            let ext: Vec<i32> = cells.split(' ').map(|x| x.parse().unwrap()).collect();
+            for (i, c) in text.chars().enumerate() {
+                advances.push((font, c, ext[i] - if i == 0 { 0 } else { ext[i - 1] }));
+            }
+            continue;
+        }
+        let centered = words.next().unwrap().contains("|C|");
+        let width = |piece: &[u16]| piece.iter().map(|&u| advances.iter().find(|(f, c, _)| *f == font && *c as u32 == u32::from(u)).unwrap().2).sum::<i32>();
+        let units: Vec<u16> = text.encode_utf16().collect();
+        let line_height = if font == "segoe9" { 15 } else { 13 };
+        for cell in cells.split(' ') {
+            let (room, rect) = cell.split_once(':').unwrap();
+            let rect: Vec<i32> = rect.split(',').map(|x| x.parse().unwrap()).collect();
+            let room: i32 = room.parse().unwrap();
+            let ours = if centered { centered_wrapped_extent(&width, &units, room) } else { wrapped_extent(&width, &units, room) };
+            checked += 1;
+            if ours != (rect[1] - rect[0], rect[2] / line_height) {
+                wrong.push(format!("{line:.40} in {room}: OTW {ours:?}, Windows {rect:?}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+    assert_eq!(checked, 36 * 61);
+}
+
+/// #1399: the blank after a broken line, and the one that ends the
+/// text, every character 10 wide but the blank 5.
+#[test]
+fn a_centered_line_broken_at_a_blank_leaves_the_blank_out() {
+    let width = |piece: &[u16]| piece.iter().map(|&u| if u == u16::from(b' ') { 5 } else { 10 }).sum::<i32>();
+    let text: Vec<u16> = "nnnn n".encode_utf16().collect();
+    assert_eq!(wrapped_extent(&width, &text, 50), (45, 2), "nnnn and its blank");
+    assert_eq!(centered_wrapped_extent(&width, &text, 50), (40, 2), "nnnn alone");
+    assert_eq!(centered_wrapped_extent(&width, &text, 55), (55, 1));
+    let trailing: Vec<u16> = "nnnn n ".encode_utf16().collect();
+    for room in [55, 56, 59] {
+        assert_eq!(wrapped_extent(&width, &trailing, room), (55, 1), "the last blank hangs in {room}");
+        assert_eq!(centered_wrapped_extent(&width, &trailing, room), (55, 1), "the last blank hangs in {room}");
+    }
+    assert_eq!(centered_wrapped_extent(&width, &trailing, 60), (60, 1), "and counts where it fits");
+    assert_eq!(centered_wrapped_extent(&width, &trailing, 50), (40, 2), "the n and its blank on the second line");
+}
+
 /// In a themed program a button shows the pointer over it (PBS_HOT,
 /// CBS_UNCHECKEDHOT, #488): WM_MOUSEMOVE turns it hot and asks for
 /// WM_MOUSELEAVE, which turns it back. Classic and disabled buttons

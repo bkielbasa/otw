@@ -155,8 +155,11 @@ fn a_selected_items_colours_as_on_windows() {
     }
     let wrong = wrong.into_inner();
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
-    // (Pictures compared; pixels.)
-    assert_eq!(counts, [(17, 2178), (17, 7414), (21, 12679), (21, 24824), (79, 44083), (79, 103916)]);
+    // (Pictures compared; pixels. #1399: a long label broken without the
+    // blank after its first line is a pixel narrower than Windows' in
+    // OTW's Segoe UI, not 2 wider, so version 5's "t3" and "t4" bounds
+    // compare a little less of the images and version 6's more labels.)
+    assert_eq!(counts, [(17, 2178), (17, 7414), (21, 12600), (21, 25036), (79, 44083), (79, 103916)]);
 }
 
 /// A flat colour of lv1298's pictures (not a text's ink), or its dot of
@@ -306,8 +309,9 @@ fn a_labels_background_as_on_windows() {
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
     // (Pictures compared, pixels, pictures OTW lays out otherwise. Version
     // 6's "Vsmall o1 Fa q" has its items held 19 apart over Arial -20 as
-    // Windows has them, #1279.)
-    assert_eq!(counts, [(52, 198844, 5), (55, 245284, 2), (2, 18933, 0), (2, 20054, 0), (25, 38732, 0), (25, 41359, 0)], "{skipped:?}");
+    // Windows has them, #1279. #1399: the "t4" runs' "q" pictures compare
+    // a few more pixels with the labels broken as on Windows.)
+    assert_eq!(counts, [(52, 198873, 5), (55, 245325, 2), (2, 18933, 0), (2, 20054, 0), (25, 38732, 0), (25, 41359, 0)], "{skipped:?}");
 }
 
 /// #1298: the order of an icon view's NM_CUSTOMDRAW notifications and

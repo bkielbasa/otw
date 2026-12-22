@@ -40,9 +40,9 @@ fn signed(text: &str) -> Vec<i32> {
 /// rooms kept when their lists are taken away or smaller ones given
 /// ("Vicon L32 L0" still at 21,2 and 0 0 74 54, "Vicon X32 X0" 0 0 42 54,
 /// "Vicon X32 X16" 0 0 61 54, "Vicon X32 C1 C0" 0 0 42 35). The label's
-/// width is taken as Windows' where OTW's text is within 2 of it (OTW's
-/// Segoe UI being Selawik), in the middle of the icon rectangle all the
-/// same.
+/// width is taken as Windows' where OTW's text is within 1 of it (OTW's
+/// Segoe UI being Selawik, #1377; 2 before a broken line's blank was
+/// left out, #1399), in the middle of the icon rectangle all the same.
 ///
 /// Set aside, as in the small icons' replay (#1214): the steps of a run
 /// after a font other than Segoe UI 9 was set (OTW's stand-ins for the
@@ -92,7 +92,7 @@ fn version_6s_large_icons_rectangles_positions_and_bar_as_on_windows() {
             let ours_label = lv_rect(&ctx, program, lv, 0, 2);
             let width = ours_label.2 - ours_label.0;
             let mut bounds = bounds;
-            if width != label[2] - label[0] && (width - (label[2] - label[0])).abs() <= 2 {
+            if width != label[2] - label[0] && (width - (label[2] - label[0])).abs() <= 1 {
                 let left = icon[0] + (icon[2] - icon[0] - width) / 2;
                 label = [left, label[1], left + width, label[3]];
                 bounds = [bounds[0].min(left), bounds[1], bounds[2].max(left + width).max(icon[2]), bounds[3]];
@@ -298,13 +298,65 @@ fn a_new_icon_spacing_breaks_the_labels_again_as_on_windows() {
             bench.step(program, lv, step, fonts);
         }
         let label = lv_rect(&ctx, program, lv, 0, 2);
-        // (Two lines in the room of 32, narrower than it; the width is the
-        // font's and the blank's after "Item", #1399.)
+        // (Two lines in the room of 32, "Item" and 4 wide without the
+        // blank after it, #1399; in OTW's font's width of "Item".)
         assert_eq!((label.1, label.3), if v6 { (37, 69) } else { (38, 70) });
-        assert!(label.2 - label.0 < 32 && label.0 >= 0 && label.2 <= 32, "{label:?}");
+        let item = ListFont::of(&ctx, lv).line_width(&"Item".encode_utf16().collect::<Vec<u16>>());
+        assert_eq!(label.2 - label.0, item + 4, "{label:?}");
+        assert!(label.0 >= 0 && label.2 <= 32, "{label:?}");
         for step in ["G0", "T"] {
             bench.step(program, lv, step, fonts);
         }
         assert_eq!(lv_rect(&ctx, program, lv, 0, 2), line);
     }
+}
+
+/// #1399: a large icon's label in the icon spacings 28 to 80, as wide as
+/// it breaks with DrawText's DT_WORDBREAK | DT_EDITCONTROL | DT_CENTER
+/// in the spacing less 4 (a line broken at a blank without it) and 4, on
+/// 2 lines at most but focused, replayed from Windows Server 2025
+/// (`lv1066.c` round lv1399, run 51094828104, version 6 kept; version 5
+/// and Server 2022 the same widths and heights;
+/// `testdata/lv1399v6-windows.txt`) in the list's own Segoe UI 9 and in
+/// Tahoma 8, with the characters' widths Windows measured ("ext" lines:
+/// OTW's stand-in for Segoe UI measures otherwise, #1377). "Item 0" in a
+/// spacing of 32 is "Item" / "0", 28 wide, where "Item " would fit.
+#[test]
+fn large_icon_labels_break_as_on_windows() {
+    use crate::win32::comctl32::listview_scroll::wrapped_label;
+    const ORACLE: &str = include_str!("../../testdata/lv1399v6-windows.txt");
+    let mut advances: Vec<(&str, char, i32)> = Vec::new();
+    let (mut spacing, mut font) = (0, "");
+    let (mut checked, mut wrong) = (0, Vec::new());
+    for line in ORACLE.lines() {
+        if let Some(rest) = line.strip_prefix("ext ") {
+            let (face, rest) = rest.split_once(" \"").unwrap();
+            let (text, ext) = rest.split_once("\" ").unwrap();
+            let ext: Vec<i32> = ext.split(' ').map(|x| x.parse().unwrap()).collect();
+            for (i, c) in text.chars().enumerate() {
+                advances.push((if face == "segoe9" { "own" } else { face }, c, ext[i] - if i == 0 { 0 } else { ext[i - 1] }));
+            }
+            continue;
+        }
+        if let Some(rest) = line.strip_prefix("spacing ") {
+            let (s, f) = rest.split_once(" font ").unwrap();
+            (spacing, font) = (s.parse().unwrap(), f);
+            continue;
+        }
+        let (head, rest) = line.split_once(" \"").unwrap();
+        let (text, rect) = rest.split_once("\" label ").unwrap();
+        let rect: Vec<i32> = rect.split(' ').map(|x| x.parse().unwrap()).collect();
+        let focused = head.contains("focused");
+        let width = |piece: &[u16]| piece.iter().map(|&u| advances.iter().find(|(f, c, _)| *f == font && *c as u32 == u32::from(u)).unwrap().2).sum::<i32>();
+        let units: Vec<u16> = text.encode_utf16().collect();
+        let label = wrapped_label(&width, &units, width(&units), spacing - 4);
+        let rows = if focused { label.lines } else { label.folded };
+        let ours = (label.width, rows * if font == "own" { 15 } else { 13 } + 2);
+        checked += 1;
+        if ours != (rect[2] - rect[0], rect[3] - rect[1]) {
+            wrong.push(format!("spacing {spacing} {font}: {line}: OTW {ours:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.iter().take(40).cloned().collect::<Vec<_>>().join("\n"));
+    assert_eq!(checked, 2 * 53 * 9 * 2);
 }

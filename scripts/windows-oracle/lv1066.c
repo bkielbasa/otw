@@ -84,6 +84,8 @@
  * shows after an item is put.
  * `lv1358` (#1358, both versions): where small icons' LVM_GETORIGIN x
  * of -2 goes after item 0 is put at points across a grid.
+ * `lv1399` (#1399, both versions): DrawText's DT_CALCRECT of words
+ * broken onto lines, and large icons' labels broken in icon spacings.
  * `lv1207` (#1207, both versions): LVM_ARRANGE and LVS_AUTOARRANGE of
  * large and small icons, in rows and in columns, with the origin moved
  * first; LVM_SCROLL and the bars' ends after.
@@ -4126,6 +4128,95 @@ static void lv1358(void) {
                 }
 }
 
+/* lv1399 (#1399, both versions): how a large icon's label broken onto
+ * lines is measured. Two layers, measured apart.
+ * 1. DrawText alone, in Segoe UI 9 (-12) and Tahoma 8 (-11) on a screen
+ *    DC: "ext FONT "TEXT" X ..." is GetTextExtentPoint32W's cx of the
+ *    text's first 1..n characters; "calc FONT FLAGS "TEXT"" then
+ *    "W:L,R,B" for widths 20..80: DT_CALCRECT of the text in 0,0,W,200
+ *    with FLAGS (WB DT_WORDBREAK, EC DT_EDITCONTROL, C DT_CENTER, NP
+ *    DT_NOPREFIX): the rectangle's left, right and bottom.
+ * 2. The list view: LVS_ICON (images of 32, LVS_AUTOARRANGE) in the
+ *    list's own font and in Tahoma 8, LVM_SETICONSPACING cx from 28 to
+ *    80 (cy -1) before the items; "spacing S font F" then for each item
+ *    "  i "TEXT" label L T R B bounds L T R B"; then the list focused and
+ *    each item in turn LVIS_FOCUSED: "  focused i label ... bounds ...". */
+static const WCHAR *const texts1399[] = {L"Item 0", L"Item 10", L"aa bb cc", L"a  b", L"Item 0 ", L"averyveryverylongword", L"wide label", L"abcd efghi", L"one two three four"};
+#define TEXTS1399 ((int)(sizeof texts1399 / sizeof texts1399[0]))
+
+static void lv1399_drawtext(void) {
+    HFONT fonts[2] = {CreateFontW(-12, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, 0, 0, L"Segoe UI"), CreateFontW(-11, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, 0, 0, L"Tahoma")};
+    static const char *const font_names[2] = {"segoe9", "tahoma8"};
+    static const UINT flags[] = {DT_WORDBREAK, DT_WORDBREAK | DT_EDITCONTROL, DT_WORDBREAK | DT_CENTER | DT_NOPREFIX, DT_WORDBREAK | DT_EDITCONTROL | DT_CENTER | DT_NOPREFIX};
+    static const char *const flag_names[] = {"WB", "WB|EC", "WB|C|NP", "WB|EC|C|NP"};
+    HDC dc = GetDC(0);
+    for (int f = 0; f < 2; f++) {
+        HGDIOBJ old = SelectObject(dc, fonts[f]);
+        for (int t = 0; t < TEXTS1399; t++) {
+            int n = lstrlenW(texts1399[t]);
+            printf("ext %s \"%ls\"", font_names[f], texts1399[t]);
+            for (int k = 1; k <= n; k++) {
+                SIZE s;
+                GetTextExtentPoint32W(dc, texts1399[t], k, &s);
+                printf(" %ld", s.cx);
+            }
+            printf("\n");
+            for (int g = 0; g < (int)(sizeof flags / sizeof flags[0]); g++) {
+                printf("calc %s %s \"%ls\"", font_names[f], flag_names[g], texts1399[t]);
+                for (int w = 20; w <= 80; w++) {
+                    RECT r = {0, 0, w, 200};
+                    DrawTextW(dc, texts1399[t], -1, &r, flags[g] | DT_CALCRECT);
+                    printf(" %d:%ld,%ld,%ld", w, r.left, r.right, r.bottom);
+                }
+                printf("\n");
+            }
+        }
+        SelectObject(dc, old);
+    }
+    ReleaseDC(0, dc);
+}
+
+static void lv1399_list(void) {
+    HIMAGELIST s32 = images(32);
+    HFONT tahoma = CreateFontW(-11, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, 0, 0, L"Tahoma");
+    for (int f = 0; f < 2; f++)
+        for (int s = 28; s <= 80; s++) {
+            printf("spacing %d font %s\n", s, f ? "tahoma8" : "own");
+            HWND lv = CreateWindowExW(WS_EX_CLIENTEDGE, WC_LISTVIEWW, L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | LVS_SHAREIMAGELISTS | LVS_AUTOARRANGE | LVS_ICON, 10, 10, 600, 400, top, 0, GetModuleHandleW(0), 0);
+            if (f)
+                SendMessageW(lv, WM_SETFONT, (WPARAM)tahoma, TRUE);
+            SendMessageW(lv, LVM_SETIMAGELIST, LVSIL_NORMAL, (LPARAM)s32);
+            SendMessageW(lv, LVM_SETICONSPACING, 0, MAKELPARAM(s, 0xFFFF));
+            for (int i = 0; i < TEXTS1399; i++) {
+                LVITEMW it;
+                memset(&it, 0, sizeof it);
+                it.mask = LVIF_TEXT | LVIF_IMAGE;
+                it.iItem = i;
+                it.pszText = (WCHAR *)texts1399[i];
+                SendMessageW(lv, LVM_INSERTITEMW, 0, (LPARAM)&it);
+            }
+            spin(20);
+            for (int pass = 0; pass < 2; pass++) {
+                if (pass)
+                    SetFocus(lv);
+                for (int i = 0; i < TEXTS1399; i++) {
+                    if (pass) {
+                        LVITEMW st;
+                        memset(&st, 0, sizeof st);
+                        st.stateMask = LVIS_FOCUSED;
+                        st.state = LVIS_FOCUSED;
+                        SendMessageW(lv, LVM_SETITEMSTATE, i, (LPARAM)&st);
+                    }
+                    RECT l, b;
+                    rect_of(lv, i, LVIR_LABEL, &l);
+                    rect_of(lv, i, LVIR_BOUNDS, &b);
+                    printf("  %s%d \"%ls\" label %ld %ld %ld %ld bounds %ld %ld %ld %ld\n", pass ? "focused " : "", i, texts1399[i], l.left, l.top, l.right, l.bottom, b.left, b.top, b.right, b.bottom);
+                }
+            }
+            DestroyWindow(lv);
+        }
+}
+
 /* lv1207 (#1207, both versions): where LVM_ARRANGE (and LVS_AUTOARRANGE)
  * puts large and small icons with the origin moved first, by
  * LVM_SCROLL or by an item put left and SB_LEFT, in rows and in
@@ -4593,6 +4684,13 @@ int main(int argc, char **argv) {
     }
     if (argc > 1 && !strcmp(argv[1], "lv1207")) {
         lv1207();
+        DestroyWindow(top);
+        printf("done\n");
+        return 0;
+    }
+    if (argc > 1 && !strcmp(argv[1], "lv1399")) {
+        lv1399_drawtext();
+        lv1399_list();
         DestroyWindow(top);
         printf("done\n");
         return 0;

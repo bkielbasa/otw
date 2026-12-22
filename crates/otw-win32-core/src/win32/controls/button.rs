@@ -607,22 +607,47 @@ pub(super) const BCM_GETIDEALSIZE: u32 = 0x1601;
 /// left of it starts the next line, which goes on with the next words;
 /// a line that ends where a word follows counts the blank after it when
 /// that fits too ("nnnnn mm" and "nnnnnn" in 92 pixels: 90 wide, not
-/// 85); a line feed ends a line. `width` measures a piece of a line.
+/// 85); a line feed ends a line. A blank that ends the text never
+/// starts a line of its own: it counts when it fits and hangs past the
+/// room when not (#1399, `lv1066.c` round lv1399, run 51094828104,
+/// Segoe UI 9 and Tahoma 8: "Item 0 " in 33 to 35 one line 33 wide, in
+/// 36 on 36). `width` measures a piece of a line.
 pub fn wrapped_extent(width: &dyn Fn(&[u16]) -> i32, text: &[u16], room: i32) -> (i32, i32) {
+    wrap_extent(width, text, room, true)
+}
+
+/// `wrapped_extent` with DT_CENTER as well (DT_WORDBREAK |
+/// DT_EDITCONTROL | DT_CENTER, as a list view's large icon labels are
+/// measured): a line broken at a blank never counts the blank, whether
+/// it fits or not (#1399, `lv1066.c` round lv1399, run 51094828104, in
+/// Segoe UI 9 and Tahoma 8, widths 20 to 80: "Item 0" in 27 to 32 is
+/// "Item" / "0", 24 wide, where without DT_CENTER it is 27, "Item "; "aa
+/// bb cc" in 29 to 43, 29 not 32). The blank that ends the text counts
+/// when it fits, as without DT_CENTER.
+pub fn centered_wrapped_extent(width: &dyn Fn(&[u16]) -> i32, text: &[u16], room: i32) -> (i32, i32) {
+    wrap_extent(width, text, room, false)
+}
+
+fn wrap_extent(width: &dyn Fn(&[u16]) -> i32, text: &[u16], room: i32, broken_blank: bool) -> (i32, i32) {
     let (newline, space) = (u16::from(b'\n'), u16::from(b' '));
     let (mut widest, mut lines) = (0, 0);
     for paragraph in text.split(|u| *u == newline) {
         let paragraph = paragraph.strip_suffix(&[u16::from(b'\r')]).unwrap_or(paragraph);
         let mut line: Vec<u16> = Vec::new();
-        for word in paragraph.split(|u| *u == space) {
+        let words: Vec<&[u16]> = paragraph.split(|u| *u == space).collect();
+        for (index, word) in words.iter().copied().enumerate() {
             let joined = if line.is_empty() { word.to_vec() } else { [line.as_slice(), &[space], word].concat() };
             if width(&joined) <= room {
                 line = joined;
                 continue;
             }
+            if word.is_empty() && index + 1 == words.len() {
+                // The blank that ends the text hangs.
+                break;
+            }
             if !line.is_empty() {
                 let with_blank = width(&[line.as_slice(), &[space]].concat());
-                widest = widest.max(if with_blank <= room { with_blank } else { width(&line) });
+                widest = widest.max(if broken_blank && with_blank <= room { with_blank } else { width(&line) });
                 lines += 1;
             }
             // The word alone, cut where it does not fit.

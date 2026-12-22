@@ -344,7 +344,7 @@ fn large_icons_labels_break_into_lines() {
     };
     let font = ListFont::of(&ctx, PARENT);
     let width = |text: &str| font.line_width(&units(text));
-    let pieces = |text: &str, room: i32| crate::win32::controls::wrapped_extent(&|piece: &[u16]| if piece.is_empty() { 0 } else { font.line_width(piece) }, &units(text), room);
+    let pieces = |text: &str, room: i32| crate::win32::controls::centered_wrapped_extent(&|piece: &[u16]| if piece.is_empty() { 0 } else { font.line_width(piece) }, &units(text), room);
     let plain = measure(&mut program, 43, None, 0);
     // On one line: the text and 4, a row and a pixel high, in the
     // middle of the image (no image list: a cell's 21).
