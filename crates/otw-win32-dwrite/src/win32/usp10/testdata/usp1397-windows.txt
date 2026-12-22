@@ -1,0 +1,189 @@
+fp "System" h 0 face "System" tm first 32 8482 8364 32 charset 0 height 16
+  props hr 00000000 cb 16 blank 32 def 128 inv 32 kash 65535 kw 0
+  cmap def hr 00000001 128 brk hr 00000000 32
+fp "System" h -8 face "System" tm first 32 8482 8364 32 charset 0 height 16
+  props hr 00000000 cb 16 blank 32 def 128 inv 32 kash 65535 kw 0
+  cmap def hr 00000001 128 brk hr 00000000 32
+fp "System" h -10 face "System" tm first 32 8482 8364 32 charset 0 height 16
+  props hr 00000000 cb 16 blank 32 def 128 inv 32 kash 65535 kw 0
+  cmap def hr 00000001 128 brk hr 00000000 32
+fp "System" h -11 face "System" tm first 32 8482 8364 32 charset 0 height 16
+  props hr 00000000 cb 16 blank 32 def 128 inv 32 kash 65535 kw 0
+  cmap def hr 00000001 128 brk hr 00000000 32
+fp "System" h -13 face "System" tm first 32 8482 8364 32 charset 0 height 16
+  props hr 00000000 cb 16 blank 32 def 128 inv 32 kash 65535 kw 0
+  cmap def hr 00000001 128 brk hr 00000000 32
+fp "System" h -16 face "System" tm first 32 8482 8364 32 charset 0 height 16
+  props hr 00000000 cb 16 blank 32 def 128 inv 32 kash 65535 kw 0
+  cmap def hr 00000001 128 brk hr 00000000 32
+fp "System" h -19 face "System" tm first 32 8482 8364 32 charset 0 height 16
+  props hr 00000000 cb 16 blank 32 def 128 inv 32 kash 65535 kw 0
+  cmap def hr 00000001 128 brk hr 00000000 32
+fp "System" h -24 face "System" tm first 32 8482 8364 32 charset 0 height 32
+  props hr 00000000 cb 16 blank 32 def 128 inv 32 kash 65535 kw 0
+  cmap def hr 00000001 128 brk hr 00000000 32
+fp "System" h -32 face "System" tm first 32 8482 8364 32 charset 0 height 32
+  props hr 00000000 cb 16 blank 32 def 128 inv 32 kash 65535 kw 0
+  cmap def hr 00000001 128 brk hr 00000000 32
+fp "MS Sans Serif" h 0 face "MS Sans Serif" tm first 32 8482 129 32 charset 0 height 16
+  props hr 00000000 cb 16 blank 32 def 129 inv 32 kash 65535 kw 0
+  cmap def hr 00000001 129 brk hr 00000000 32
+fp "MS Sans Serif" h -8 face "MS Sans Serif" tm first 32 8482 129 32 charset 0 height 13
+  props hr 00000000 cb 16 blank 32 def 129 inv 32 kash 65535 kw 0
+  cmap def hr 00000001 129 brk hr 00000000 32
+fp "MS Sans Serif" h -10 face "MS Sans Serif" tm first 32 8482 129 32 charset 0 height 13
+  props hr 00000000 cb 16 blank 32 def 129 inv 32 kash 65535 kw 0
+  cmap def hr 00000001 129 brk hr 00000000 32
+fp "MS Sans Serif" h -11 face "MS Sans Serif" tm first 32 8482 129 32 charset 0 height 13
+  props hr 00000000 cb 16 blank 32 def 129 inv 32 kash 65535 kw 0
+  cmap def hr 00000001 129 brk hr 00000000 32
+fp "MS Sans Serif" h -13 face "MS Sans Serif" tm first 32 8482 129 32 charset 0 height 16
+  props hr 00000000 cb 16 blank 32 def 129 inv 32 kash 65535 kw 0
+  cmap def hr 00000001 129 brk hr 00000000 32
+fp "MS Sans Serif" h -16 face "MS Sans Serif" tm first 32 8482 129 32 charset 0 height 20
+  props hr 00000000 cb 16 blank 32 def 129 inv 32 kash 65535 kw 0
+  cmap def hr 00000001 129 brk hr 00000000 32
+fp "MS Sans Serif" h -19 face "MS Sans Serif" tm first 32 8482 129 32 charset 0 height 24
+  props hr 00000000 cb 16 blank 32 def 129 inv 32 kash 65535 kw 0
+  cmap def hr 00000001 129 brk hr 00000000 32
+fp "MS Sans Serif" h -24 face "MS Sans Serif" tm first 32 8482 129 32 charset 0 height 29
+  props hr 00000000 cb 16 blank 32 def 129 inv 32 kash 65535 kw 0
+  cmap def hr 00000001 129 brk hr 00000000 32
+fp "MS Sans Serif" h -32 face "MS Sans Serif" tm first 32 8482 129 32 charset 0 height 37
+  props hr 00000000 cb 16 blank 32 def 129 inv 32 kash 65535 kw 0
+  cmap def hr 00000001 129 brk hr 00000000 32
+fp "MS Serif" h 0 face "MS Serif" tm first 32 8482 8364 32 charset 0 height 16
+  props hr 00000000 cb 16 blank 32 def 128 inv 32 kash 65535 kw 0
+  cmap def hr 00000001 128 brk hr 00000000 32
+fp "MS Serif" h -8 face "MS Serif" tm first 32 8482 8364 32 charset 0 height 10
+  props hr 00000000 cb 16 blank 32 def 128 inv 32 kash 65535 kw 0
+  cmap def hr 00000001 128 brk hr 00000000 32
+fp "MS Serif" h -10 face "MS Serif" tm first 32 8482 8364 32 charset 0 height 11
+  props hr 00000000 cb 16 blank 32 def 128 inv 32 kash 65535 kw 0
+  cmap def hr 00000001 128 brk hr 00000000 32
+fp "MS Serif" h -11 face "MS Serif" tm first 32 8482 8364 32 charset 0 height 13
+  props hr 00000000 cb 16 blank 32 def 128 inv 32 kash 65535 kw 0
+  cmap def hr 00000001 128 brk hr 00000000 32
+fp "MS Serif" h -13 face "MS Serif" tm first 32 8482 8364 32 charset 0 height 16
+  props hr 00000000 cb 16 blank 32 def 128 inv 32 kash 65535 kw 0
+  cmap def hr 00000001 128 brk hr 00000000 32
+fp "MS Serif" h -16 face "MS Serif" tm first 32 8482 8364 32 charset 0 height 19
+  props hr 00000000 cb 16 blank 32 def 128 inv 32 kash 65535 kw 0
+  cmap def hr 00000001 128 brk hr 00000000 32
+fp "MS Serif" h -19 face "MS Serif" tm first 32 8482 8364 32 charset 0 height 21
+  props hr 00000000 cb 16 blank 32 def 128 inv 32 kash 65535 kw 0
+  cmap def hr 00000001 128 brk hr 00000000 32
+fp "MS Serif" h -24 face "MS Serif" tm first 32 8482 8364 32 charset 0 height 27
+  props hr 00000000 cb 16 blank 32 def 128 inv 32 kash 65535 kw 0
+  cmap def hr 00000001 128 brk hr 00000000 32
+fp "MS Serif" h -32 face "MS Serif" tm first 32 8482 8364 32 charset 0 height 35
+  props hr 00000000 cb 16 blank 32 def 128 inv 32 kash 65535 kw 0
+  cmap def hr 00000001 128 brk hr 00000000 32
+fp "Courier" h 0 face "Courier" tm first 32 8482 8364 32 charset 0 height 16
+  props hr 00000000 cb 16 blank 32 def 128 inv 32 kash 65535 kw 0
+  cmap def hr 00000001 128 brk hr 00000000 32
+fp "Courier" h -8 face "Courier" tm first 32 8482 8364 32 charset 0 height 13
+  props hr 00000000 cb 16 blank 32 def 128 inv 32 kash 65535 kw 0
+  cmap def hr 00000001 128 brk hr 00000000 32
+fp "Courier" h -10 face "Courier" tm first 32 8482 8364 32 charset 0 height 13
+  props hr 00000000 cb 16 blank 32 def 128 inv 32 kash 65535 kw 0
+  cmap def hr 00000001 128 brk hr 00000000 32
+fp "Courier" h -11 face "Courier" tm first 32 8482 8364 32 charset 0 height 13
+  props hr 00000000 cb 16 blank 32 def 128 inv 32 kash 65535 kw 0
+  cmap def hr 00000001 128 brk hr 00000000 32
+fp "Courier" h -13 face "Courier" tm first 32 8482 8364 32 charset 0 height 13
+  props hr 00000000 cb 16 blank 32 def 128 inv 32 kash 65535 kw 0
+  cmap def hr 00000001 128 brk hr 00000000 32
+fp "Courier" h -16 face "Courier" tm first 32 8482 8364 32 charset 0 height 16
+  props hr 00000000 cb 16 blank 32 def 128 inv 32 kash 65535 kw 0
+  cmap def hr 00000001 128 brk hr 00000000 32
+fp "Courier" h -19 face "Courier" tm first 32 8482 8364 32 charset 0 height 16
+  props hr 00000000 cb 16 blank 32 def 128 inv 32 kash 65535 kw 0
+  cmap def hr 00000001 128 brk hr 00000000 32
+fp "Courier" h -24 face "Courier" tm first 32 8482 8364 32 charset 0 height 20
+  props hr 00000000 cb 16 blank 32 def 128 inv 32 kash 65535 kw 0
+  cmap def hr 00000001 128 brk hr 00000000 32
+fp "Courier" h -32 face "Courier" tm first 32 8482 8364 32 charset 0 height 32
+  props hr 00000000 cb 16 blank 32 def 128 inv 32 kash 65535 kw 0
+  cmap def hr 00000001 128 brk hr 00000000 32
+fp "Fixedsys" h 0 face "Fixedsys" tm first 32 8482 8364 32 charset 0 height 15
+  props hr 00000000 cb 16 blank 32 def 128 inv 32 kash 65535 kw 0
+  cmap def hr 00000001 128 brk hr 00000000 32
+fp "Fixedsys" h -8 face "Fixedsys" tm first 32 8482 8364 32 charset 0 height 15
+  props hr 00000000 cb 16 blank 32 def 128 inv 32 kash 65535 kw 0
+  cmap def hr 00000001 128 brk hr 00000000 32
+fp "Fixedsys" h -10 face "Fixedsys" tm first 32 8482 8364 32 charset 0 height 15
+  props hr 00000000 cb 16 blank 32 def 128 inv 32 kash 65535 kw 0
+  cmap def hr 00000001 128 brk hr 00000000 32
+fp "Fixedsys" h -11 face "Fixedsys" tm first 32 8482 8364 32 charset 0 height 15
+  props hr 00000000 cb 16 blank 32 def 128 inv 32 kash 65535 kw 0
+  cmap def hr 00000001 128 brk hr 00000000 32
+fp "Fixedsys" h -13 face "Fixedsys" tm first 32 8482 8364 32 charset 0 height 15
+  props hr 00000000 cb 16 blank 32 def 128 inv 32 kash 65535 kw 0
+  cmap def hr 00000001 128 brk hr 00000000 32
+fp "Fixedsys" h -16 face "Fixedsys" tm first 32 8482 8364 32 charset 0 height 15
+  props hr 00000000 cb 16 blank 32 def 128 inv 32 kash 65535 kw 0
+  cmap def hr 00000001 128 brk hr 00000000 32
+fp "Fixedsys" h -19 face "Fixedsys" tm first 32 8482 8364 32 charset 0 height 15
+  props hr 00000000 cb 16 blank 32 def 128 inv 32 kash 65535 kw 0
+  cmap def hr 00000001 128 brk hr 00000000 32
+fp "Fixedsys" h -24 face "Fixedsys" tm first 32 8482 8364 32 charset 0 height 30
+  props hr 00000000 cb 16 blank 32 def 128 inv 32 kash 65535 kw 0
+  cmap def hr 00000001 128 brk hr 00000000 32
+fp "Fixedsys" h -32 face "Fixedsys" tm first 32 8482 8364 32 charset 0 height 30
+  props hr 00000000 cb 16 blank 32 def 128 inv 32 kash 65535 kw 0
+  cmap def hr 00000001 128 brk hr 00000000 32
+fp "Terminal" h 0 face "Terminal" tm first 0 8482 96 0 charset 255 height 16
+  props hr 00000000 cb 16 blank 32 def 96 inv 32 kash 65535 kw 0
+  cmap def hr 00000001 96 brk hr 00000000 0
+fp "Terminal" h -8 face "Terminal" tm first 0 8482 96 0 charset 255 height 8
+  props hr 00000000 cb 16 blank 32 def 96 inv 32 kash 65535 kw 0
+  cmap def hr 00000001 96 brk hr 00000000 0
+fp "Terminal" h -10 face "Terminal" tm first 0 8482 96 0 charset 255 height 8
+  props hr 00000000 cb 16 blank 32 def 96 inv 32 kash 65535 kw 0
+  cmap def hr 00000001 96 brk hr 00000000 0
+fp "Terminal" h -11 face "Terminal" tm first 0 8482 96 0 charset 255 height 8
+  props hr 00000000 cb 16 blank 32 def 96 inv 32 kash 65535 kw 0
+  cmap def hr 00000001 96 brk hr 00000000 0
+fp "Terminal" h -13 face "Terminal" tm first 1 8482 32 32 charset 255 height 12
+  props hr 00000000 cb 16 blank 32 def 288 inv 32 kash 65535 kw 0
+  cmap def hr 00000000 32 brk hr 00000000 32
+fp "Terminal" h -16 face "Terminal" tm first 0 8482 96 0 charset 255 height 16
+  props hr 00000000 cb 16 blank 32 def 96 inv 32 kash 65535 kw 0
+  cmap def hr 00000001 96 brk hr 00000000 0
+fp "Terminal" h -19 face "Terminal" tm first 0 8482 31 31 charset 255 height 18
+  props hr 00000000 cb 16 blank 32 def 31 inv 32 kash 65535 kw 0
+  cmap def hr 00000001 31 brk hr 00000001 31
+fp "Terminal" h -24 face "Terminal" tm first 1 8482 32 32 charset 255 height 24
+  props hr 00000000 cb 16 blank 32 def 288 inv 32 kash 65535 kw 0
+  cmap def hr 00000000 32 brk hr 00000000 32
+fp "Terminal" h -32 face "Terminal" tm first 0 8482 96 0 charset 255 height 32
+  props hr 00000000 cb 16 blank 32 def 96 inv 32 kash 65535 kw 0
+  cmap def hr 00000001 96 brk hr 00000000 0
+fp "Small Fonts" h 0 face "Small Fonts" tm first 32 8482 8364 32 charset 0 height 16
+  props hr 00000000 cb 16 blank 32 def 128 inv 32 kash 65535 kw 0
+  cmap def hr 00000001 128 brk hr 00000000 32
+fp "Small Fonts" h -8 face "Small Fonts" tm first 32 8482 8364 32 charset 0 height 10
+  props hr 00000000 cb 16 blank 32 def 128 inv 32 kash 65535 kw 0
+  cmap def hr 00000001 128 brk hr 00000000 32
+fp "Small Fonts" h -10 face "Small Fonts" tm first 32 8482 8364 32 charset 0 height 12
+  props hr 00000000 cb 16 blank 32 def 128 inv 32 kash 65535 kw 0
+  cmap def hr 00000001 128 brk hr 00000000 32
+fp "Small Fonts" h -11 face "Small Fonts" tm first 32 8482 8364 32 charset 0 height 13
+  props hr 00000000 cb 16 blank 32 def 128 inv 32 kash 65535 kw 0
+  cmap def hr 00000001 128 brk hr 00000000 32
+fp "Small Fonts" h -13 face "Small Fonts" tm first 32 8482 8364 32 charset 0 height 13
+  props hr 00000000 cb 16 blank 32 def 128 inv 32 kash 65535 kw 0
+  cmap def hr 00000001 128 brk hr 00000000 32
+fp "Small Fonts" h -16 face "Small Fonts" tm first 32 8482 8364 32 charset 0 height 20
+  props hr 00000000 cb 16 blank 32 def 128 inv 32 kash 65535 kw 0
+  cmap def hr 00000001 128 brk hr 00000000 32
+fp "Small Fonts" h -19 face "Small Fonts" tm first 32 8482 8364 32 charset 0 height 22
+  props hr 00000000 cb 16 blank 32 def 128 inv 32 kash 65535 kw 0
+  cmap def hr 00000001 128 brk hr 00000000 32
+fp "Small Fonts" h -24 face "Small Fonts" tm first 32 8482 8364 32 charset 0 height 30
+  props hr 00000000 cb 16 blank 32 def 128 inv 32 kash 65535 kw 0
+  cmap def hr 00000001 128 brk hr 00000000 32
+fp "Small Fonts" h -32 face "Small Fonts" tm first 32 8482 8364 32 charset 0 height 40
+  props hr 00000000 cb 16 blank 32 def 128 inv 32 kash 65535 kw 0
+  cmap def hr 00000001 128 brk hr 00000000 32

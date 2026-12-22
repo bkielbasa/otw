@@ -79,12 +79,39 @@ pub(super) fn analysis_with(memory: &mut dyn GuestMemory, psa: u64, raster: bool
     analysis
 }
 
-/// A raster font's SCRIPT_FONTPROPERTIES, as Windows gives the System
-/// font's (#829, run 50312675457): wgBlank and wgInvalid the space,
-/// wgDefault its default character, no kashida.
-pub const RASTER_FONT_PROPERTIES: [u16; 4] = [0x20, RASTER_DEFAULT, 0x20, 0xFFFF];
-/// The bitmap faces' default character (tmDefaultChar; the System
-/// font's on Windows: 128).
+/// A raster font's SCRIPT_FONTPROPERTIES (usp1289.exe 1397, #1397, run
+/// 51117631924: the same on Server 2025 and 2022, each bitmap face at
+/// lfHeight 0, -8 to -32): wgBlank and wgInvalid the space, no kashida,
+/// wgDefault the glyph ScriptGetCMap gives the face's default character
+/// (`raster_default`).
+pub fn raster_font_properties(font: &gdi::LogFont) -> [u16; 4] {
+    [0x20, raster_default(font), 0x20, 0xFFFF]
+}
+
+/// The glyph a bitmap face draws a character it lacks as, the face's
+/// tmDefaultChar's: MS Sans Serif's is its byte 0x81 (129), System's,
+/// MS Serif's, Courier's, Fixedsys' and Small Fonts' their 0x80 (128;
+/// their tmDefaultChar is the euro sign, U+20AC, ScriptGetCMap giving
+/// it 128 and S_FALSE). Terminal's is its own at each strike (an OEM
+/// face, tmFirstChar 0, but 1 in the 12 and 24 pixel strikes): 96 at
+/// 8, 16 and 32 pixels, 31 at 18, and 288 (the space, 32, and 256) at
+/// 12 and 24. OTW's strikes are not Windows' (#1395): the face's
+/// strike is the one Windows would pick for the LOGFONT's height.
+pub fn raster_default(font: &gdi::LogFont) -> u16 {
+    let name: Vec<u8> = font.face.iter().copied().take_while(|&b| b != 0).collect();
+    let name = String::from_utf8_lossy(&name).to_ascii_lowercase();
+    match name.as_str() {
+        "ms sans serif" => 129,
+        "terminal" => match [8, 12, 16, 18, 24, 32].into_iter().rev().find(|&h| h <= if font.height == 0 { 16 } else { font.height.abs() }).unwrap_or(8) {
+            12 | 24 => 288,
+            18 => 31,
+            _ => 96,
+        },
+        _ => 128,
+    }
+}
+/// The default glyph of the System font's face, where a character the
+/// bitmap face lacks is drawn (`raster_glyph`).
 const RASTER_DEFAULT: u16 = 128;
 
 /// Whether ScriptShape refuses an item of this script on a raster font

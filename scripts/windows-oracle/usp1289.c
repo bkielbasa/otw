@@ -1110,6 +1110,45 @@ static void round98(HDC dc, int n) {
     }
 }
 
+/* `usp1289.exe 1397` (#1397): a raster face's SCRIPT_FONTPROPERTIES
+ * beside its TEXTMETRIC, for each face at each height:
+ *   fp "FACE" h HEIGHT face "GOT" tm first LAST DEFAULT BREAK charset CS
+ *      height H hr HR cb CB blank B def D inv I kash K kw W
+ *      cmap hr HR def G hr HR brk G
+ */
+static void round97(HDC dc) {
+    static const wchar_t *faces[] = {L"System", L"MS Sans Serif", L"MS Serif", L"Courier", L"Fixedsys", L"Terminal", L"Small Fonts"};
+    static const int heights[] = {0, -8, -10, -11, -13, -16, -19, -24, -32};
+    for (int f = 0; f < 7; f++)
+        for (int k = 0; k < 9; k++) {
+            HFONT font = make(faces[f], heights[k]);
+            HGDIOBJ old = SelectObject(dc, font);
+            wchar_t got[64] = {0};
+            GetTextFaceW(dc, 64, got);
+            TEXTMETRICW tm;
+            GetTextMetricsW(dc, &tm);
+            printf("fp \"%ls\" h %d face \"%ls\" tm first %u %u %u %u charset %u height %ld\n", faces[f], heights[k], got,
+                   (unsigned)tm.tmFirstChar, (unsigned)tm.tmLastChar, (unsigned)tm.tmDefaultChar, (unsigned)tm.tmBreakChar,
+                   (unsigned)tm.tmCharSet, (long)tm.tmHeight);
+            SCRIPT_CACHE sc = NULL;
+            SCRIPT_FONTPROPERTIES fp;
+            memset(&fp, 0, sizeof fp);
+            fp.cBytes = sizeof fp;
+            HRESULT hr = ScriptGetFontProperties(dc, &sc, &fp);
+            printf("  props hr %08lx cb %d blank %u def %u inv %u kash %u kw %d\n", (unsigned long)hr, fp.cBytes,
+                   (unsigned)fp.wgBlank, (unsigned)fp.wgDefault, (unsigned)fp.wgInvalid, (unsigned)fp.wgKashida,
+                   fp.iKashidaWidth);
+            WCHAR ch[2] = {tm.tmDefaultChar, tm.tmBreakChar};
+            WORD g[2] = {0xEEEE, 0xEEEE};
+            HRESULT h1 = ScriptGetCMap(dc, &sc, ch, 1, 0, &g[0]);
+            HRESULT h2 = ScriptGetCMap(dc, &sc, ch + 1, 1, 0, &g[1]);
+            printf("  cmap def hr %08lx %u brk hr %08lx %u\n", (unsigned long)h1, (unsigned)g[0], (unsigned long)h2, (unsigned)g[1]);
+            ScriptFreeCache(&sc);
+            SelectObject(dc, old);
+            DeleteObject(font);
+        }
+}
+
 int main(int argc, char **argv) {
     HDC screen = GetDC(NULL);
     HDC dc = CreateCompatibleDC(screen);
@@ -1129,6 +1168,10 @@ int main(int argc, char **argv) {
     }
     if (argc > 2 && strcmp(argv[1], "1398") == 0) {
         round98(dc, atoi(argv[2]));
+        return 0;
+    }
+    if (argc > 1 && strcmp(argv[1], "1397") == 0) {
+        round97(dc);
         return 0;
     }
     printf("dpi %d %d\n", GetDeviceCaps(dc, LOGPIXELSX), GetDeviceCaps(dc, LOGPIXELSY));

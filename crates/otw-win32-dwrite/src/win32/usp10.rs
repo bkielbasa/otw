@@ -592,8 +592,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
             match cache_font(ctx, memory, a[0] as u32, a[1]) {
                 Ok(_) if read_u32(memory, a[2]) != 16 => u64::from(E_INVALIDARG),
                 Ok(font) => {
-                    let raster = cache_raster(ctx, memory, a[0] as u32, a[1]).is_some();
-                    write_u16s(memory, a[2] + 4, &if raster { RASTER_FONT_PROPERTIES } else { font_properties(&font) });
+                    let raster = cache_raster(ctx, memory, a[0] as u32, a[1]);
+                    write_u16s(memory, a[2] + 4, &match raster {
+                        Some(raster) => raster_font_properties(&raster.font),
+                        None => font_properties(&font),
+                    });
                     write_u32(memory, a[2] + 12, 0);
                     u64::from(S_OK)
                 }
@@ -929,6 +932,8 @@ mod gdi_support;
 mod raster_scaled_tests;
 #[cfg(test)]
 mod cache_tests;
+#[cfg(test)]
+mod raster_props_tests;
 #[cfg(test)]
 mod usp_guest_tests;
 #[cfg(test)]
