@@ -363,7 +363,7 @@ fn raise(runner: &Runner, regs: &mut UserRegs, vector: u8, error: u64, fault_add
         return runner.fail_step(format!("{name} at {at:#x}"));
     }
     if long {
-        let mut full = to_full(cpu);
+        let mut full = x86guest::cpu_registers(cpu);
         full.rip = at;
         let (rsp, record, context, frame) = abi64::dispatch_frame(code, at, &params, &full);
         if !runner.write(rsp, &frame) {
@@ -502,9 +502,9 @@ pub(crate) fn setup_callback(runner: &Runner, caller: &UserRegs, function: u64, 
     if cpu.base[teb_segment(long)] == 0 {
         cpu.base[teb_segment(long)] = runner.current_tib();
     }
-    let mut full = to_full(&cpu);
-    otw_vm::kernel::levels::inherit_nonvolatile(&mut full, &to_full(from), long);
-    from_full(&mut cpu, &full, false);
+    let mut full = x86guest::cpu_registers(&cpu);
+    otw_vm::kernel::levels::inherit_nonvolatile(&mut full, &x86guest::cpu_registers(from), long);
+    x86guest::set_cpu_registers(&mut cpu, &full, false);
     if long {
         let (rsp, stack, registers) = abi64::callback_frame(from.gpr[reg::ESP], args, CALLBACK_RETURN);
         runner.write(rsp, &stack);
@@ -570,37 +570,20 @@ pub(crate) fn to_registers(regs: &UserRegs) -> Registers {
     Registers { eax: g(reg::EAX), ebx: g(reg::EBX), ecx: g(reg::ECX), edx: g(reg::EDX), esi: g(reg::ESI), edi: g(reg::EDI), ebp: g(reg::EBP), esp: g(reg::ESP) }
 }
 
-fn to_full(cpu: &Cpu) -> FullRegisters {
-    FullRegisters {
-        gpr: cpu.gpr,
-        rip: cpu.rip,
-        eflags: cpu.eflags as u64,
-        mxcsr: cpu.ext.mxcsr,
-        xmm: cpu.ext.xmm.map(u128::to_le_bytes),
-        ..FullRegisters::default()
-    }
-}
-
-fn from_full(cpu: &mut Cpu, full: &FullRegisters, with_pc: bool) {
-    // A 32-bit thread's upper halves stay zero.
-    let mask = width(cpu);
-    cpu.gpr = full.gpr.map(|value| value & mask);
-    if with_pc {
-        cpu.rip = full.rip & mask;
-        // Arithmetic flags and DF from the context; interrupts stay on.
-        cpu.eflags = ((full.eflags as u32) & 0xCD5) | 0x202;
-    }
-    cpu.ext.mxcsr = full.mxcsr & 0xFFFF;
-    cpu.ext.xmm = full.xmm.map(u128::from_le_bytes);
-}
-
+/// The interpreter's registers (`x86guest::cpu_registers`): what
+/// GetThreadContext, a suspension and the crash dump take of the thread
+/// (#1341). Never while the interpreter runs: a thread on a CPU of its
+/// own parks them in `suspend` itself between runs, with the lock
+/// (`Runner::hold_if_suspended`), and another thread reads them only off
+/// the CPU or in a call, which cannot end without the lock the reader
+/// holds (`Runner::thread_registers`).
 pub(crate) fn to_full_registers(regs: &UserRegs) -> FullRegisters {
-    to_full(&thread(regs).cpu)
+    x86guest::cpu_registers(&thread(regs).cpu)
 }
 
 pub(crate) fn from_full_registers(regs: &mut UserRegs, full: &FullRegisters, teb: u64, with_pc: bool) {
     let cpu = &mut thread_mut(regs).cpu;
-    from_full(cpu, full, with_pc);
+    x86guest::set_cpu_registers(cpu, full, with_pc);
     if teb != 0 {
         cpu.base[teb_segment(long(cpu))] = teb;
     }

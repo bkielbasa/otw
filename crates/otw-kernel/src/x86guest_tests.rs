@@ -541,3 +541,47 @@ fn a_store_across_two_pages_never_lands_in_a_frame_let_go_while_looking_up_the_s
     // SAFETY: a spare frame of `pages`.
     assert_eq!(unsafe { *pages.spare(0).add(PAGE as usize - 1) }, 2, "the new frame has it");
 }
+
+/// What GetThreadContext, a suspension and the crash dump take of an x86
+/// or x64 thread on the aarch64 kernel (#1341): the interpreter's own
+/// registers, no ARM64 ones; a 32-bit thread's 32 bits wide.
+#[test]
+fn a_thread_s_registers_are_the_interpreter_s_own_x86_or_x64_ones() {
+    for long in [false, true] {
+        let mut cpu = Cpu::new();
+        if long {
+            cpu.mode = Mode::Long64;
+        }
+        for (index, value) in cpu.gpr.iter_mut().enumerate() {
+            *value = 0xAAAA_0000_0000_0000 | (index as u64 + 1) << 8;
+        }
+        cpu.rip = 0xAAAA_0000_0040_12F9;
+        cpu.eflags = 0x246;
+        cpu.ext.mxcsr = 0x1FA0;
+        cpu.ext.xmm[3] = 0x1122_3344_5566_7788_99AA_BBCC_DDEE_FF00;
+        let full = crate::x86guest::cpu_registers(&cpu);
+        let mask = if long { u64::MAX } else { 0xFFFF_FFFF };
+        assert_eq!(full.gpr[reg::ESP], (0xAAAA_0000_0000_0000 | 5 << 8) & mask, "long {long}");
+        assert_eq!(full.gpr[reg::EAX], 0x100 | (0xAAAA_0000_0000_0000 & mask));
+        assert_eq!((full.rip, full.eflags, full.mxcsr), (0xAAAA_0000_0040_12F9 & mask, 0x246, 0x1FA0));
+        assert_eq!(full.xmm[3], 0x1122_3344_5566_7788_99AA_BBCC_DDEE_FF00u128.to_le_bytes());
+        // Nothing of an ARM64 thread: a dump of it is an x86 or AMD64 CONTEXT.
+        assert_eq!((full.arm64_x, full.arm64_sp, full.arm64_pc, full.cpsr), ([0; 31], 0, 0, 0));
+
+        // Back (SetThreadContext, a resume): the flags it may change,
+        // interrupts on; a 32-bit thread's upper halves zero.
+        let mut again = Cpu::new();
+        again.mode = cpu.mode;
+        let mut given = full.clone();
+        given.gpr[reg::EBX] = 0xFFFF_FFFF_1234_5678;
+        given.eflags = 0xFFFF_FFFF;
+        crate::x86guest::set_cpu_registers(&mut again, &given, true);
+        assert_eq!(again.gpr[reg::EBX], 0xFFFF_FFFF_1234_5678 & mask);
+        assert_eq!((again.rip, again.eflags), (full.rip, 0xCD5 | 0x202));
+        assert_eq!((again.ext.mxcsr, again.ext.xmm[3]), (0x1FA0, cpu.ext.xmm[3]));
+        let mut kept = Cpu::new();
+        kept.rip = 0x40_1000;
+        crate::x86guest::set_cpu_registers(&mut kept, &given, false);
+        assert_eq!(kept.rip, 0x40_1000, "the instruction pointer only with_pc");
+    }
+}

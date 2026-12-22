@@ -46,7 +46,8 @@
 
 use core::sync::atomic::{fence, AtomicBool, AtomicU16, AtomicU32, AtomicU64, AtomicU8, Ordering};
 
-use crate::x86emu::{Access, Fault, Memory};
+use crate::memory::FullRegisters;
+use crate::x86emu::{Access, Cpu, Fault, Memory, Mode};
 
 /// The guest's page size.
 pub const PAGE: u64 = 0x1000;
@@ -363,6 +364,50 @@ unsafe fn store(host: usize, data: &[u8]) {
             }
         }
     }
+}
+
+/// What a register of `cpu`'s width holds of a value: all 64 bits for an
+/// x64 thread, the low 32 for a 32-bit one.
+fn width(cpu: &Cpu) -> u64 {
+    if cpu.mode == Mode::Long64 {
+        u64::MAX
+    } else {
+        0xFFFF_FFFF
+    }
+}
+
+/// An x86 or x64 thread's registers as the rest of OTW takes them
+/// (GetThreadContext, the crash dump, a thread parked for SuspendThread,
+/// #1341): the interpreter's own CPU state, never the ARM64 registers of
+/// the kernel task running it, so the `arm64_*` fields stay empty and a
+/// dump of the thread is an x86 or AMD64 CONTEXT. A 32-bit thread's are
+/// 32 bits wide (its stack pointer an address the dump can read).
+pub fn cpu_registers(cpu: &Cpu) -> FullRegisters {
+    let mask = width(cpu);
+    FullRegisters {
+        gpr: cpu.gpr.map(|value| value & mask),
+        rip: cpu.rip & mask,
+        eflags: cpu.eflags as u64,
+        mxcsr: cpu.ext.mxcsr,
+        xmm: cpu.ext.xmm.map(u128::to_le_bytes),
+        ..FullRegisters::default()
+    }
+}
+
+/// The thread goes on from `full` (SetThreadContext, a resume after a
+/// suspension): its general registers, and with `with_pc` its
+/// instruction pointer and the arithmetic flags and DF (interrupts stay
+/// on); MXCSR and the XMM registers. A 32-bit thread's upper halves stay
+/// zero.
+pub fn set_cpu_registers(cpu: &mut Cpu, full: &FullRegisters, with_pc: bool) {
+    let mask = width(cpu);
+    cpu.gpr = full.gpr.map(|value| value & mask);
+    if with_pc {
+        cpu.rip = full.rip & mask;
+        cpu.eflags = ((full.eflags as u32) & 0xCD5) | 0x202;
+    }
+    cpu.ext.mxcsr = full.mxcsr & 0xFFFF;
+    cpu.ext.xmm = full.xmm.map(u128::from_le_bytes);
 }
 
 /// Whether the program may have an address there at all: below 4 GiB for

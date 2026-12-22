@@ -1395,6 +1395,164 @@ mod tests {
         }
     }
 
+    /// An x86 or x64 process on the aarch64 kernel (#1341): its threads
+    /// run under the interpreter on CPUs of their own, the view is not
+    /// ARM64's, and a thread asked to stop parks the interpreter's
+    /// registers as the runner does (`hold_if_suspended`), read back from
+    /// `suspend` (`Runner::thread_registers`).
+    struct Interpreted<'a> {
+        inner: &'a mut dyn GuestMemory,
+        x64: bool,
+        /// Thread `SPINNER`'s CPU, spinning in its own code.
+        spinner: crate::kernel::x86emu::Cpu,
+    }
+
+    const SPINNER: u32 = 0x1341_0002;
+
+    impl GuestMemory for Interpreted<'_> {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.inner.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.inner.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.inner.write_u32(va, value)
+        }
+        fn ptr_size(&self) -> u32 {
+            if self.x64 { 8 } else { 4 }
+        }
+        fn current_thread(&self) -> u32 {
+            1
+        }
+        fn current_tib(&self) -> u32 {
+            0x7_0000
+        }
+        fn thread_teb(&self, id: u32) -> Option<u64> {
+            (id == SPINNER).then_some(0x7_1000)
+        }
+        fn others_running(&self) -> bool {
+            true
+        }
+        fn kick_thread(&mut self, id: u32) {
+            if id == SPINNER && crate::kernel::suspend::asked(id) {
+                crate::kernel::suspend::park(id, crate::kernel::x86guest::cpu_registers(&self.spinner), false);
+            }
+        }
+        fn thread_registers(&mut self, id: u32) -> Option<FullRegisters> {
+            crate::kernel::suspend::parked(id).map(|parked| parked.registers)
+        }
+    }
+
+    /// CRASH32.EXE and CRASH.EXE (x64) on the aarch64 kernel (#1341):
+    /// the dump is of the program's own processor (0, 9), the faulting
+    /// thread's exception record and CONTEXT as the kernel raised them
+    /// from the interpreter's registers, and the thread spinning on a CPU
+    /// of its own is suspended for the dump and in it with its x86 or
+    /// AMD64 CONTEXT and its stack, then let go.
+    #[test]
+    fn an_x86_or_x64_process_under_the_interpreter_on_arm64_dumps_its_own_processor_s_contexts() {
+        use crate::kernel::x86emu::{reg, Cpu, Mode};
+        for x64 in [false, true] {
+            let (ctx, mut inner) = crate::win32::nt6::testing::x64();
+            ctx.shared.borrow_mut().main_thread = 1;
+            crate::win32::sync::new_thread_handle(&ctx, SPINNER);
+            let cpu = |rip: u64, sp: u64| {
+                let mut cpu = Cpu::new();
+                if x64 {
+                    cpu.mode = Mode::Long64;
+                }
+                // (A 32-bit thread's upper halves are not its own.)
+                let junk = if x64 { 0 } else { 0xDEAD_0000_0000_0000 };
+                for (index, value) in cpu.gpr.iter_mut().enumerate() {
+                    *value = junk | (index as u64 + 1);
+                }
+                cpu.gpr[reg::ESP] = junk | sp;
+                cpu.gpr[reg::EAX] = 0x10;
+                cpu.rip = rip;
+                cpu.eflags = 0x246;
+                cpu
+            };
+            let (fault_sp, spin_sp) = if x64 { (0x1F_FDF0u64, 0x100F_FF80u64) } else { (0x1F_FEC4, 0x100F_FFE0) };
+            let faulting = cpu(0x40_12F9, fault_sp);
+            let spinner = cpu(0x40_1230, spin_sp);
+            // The spinner's TEB: its stack ends at 0x1010_0000.
+            if x64 {
+                let _ = inner.write_bytes(0x7_1008, &0x1010_0000u64.to_le_bytes());
+            } else {
+                let _ = inner.write_u32(0x7_1004, 0x1010_0000);
+            }
+            let _ = inner.write_bytes(spin_sp as u32, b"spinner's frame");
+            // The access violation as the kernel raises it (x86.rs `raise`).
+            let (code, params) = crate::kernel::abi32::exception_for(crate::kernel::abi32::vector::PAGE, 2, 0x10);
+            let full = crate::kernel::x86guest::cpu_registers(&faulting);
+            let (record, context) = if x64 {
+                let (rsp, record, context, frame) = crate::kernel::abi64::dispatch_frame(code, full.rip, &params, &full);
+                let _ = inner.write_bytes(rsp as u32, &frame);
+                (record as u32, context as u32)
+            } else {
+                let r = |index: usize| full.gpr[index] as u32;
+                let registers = crate::kernel::abi32::Context32 {
+                    eax: r(reg::EAX),
+                    ecx: r(reg::ECX),
+                    edx: r(reg::EDX),
+                    ebx: r(reg::EBX),
+                    esp: r(reg::ESP),
+                    ebp: r(reg::EBP),
+                    esi: r(reg::ESI),
+                    edi: r(reg::EDI),
+                    eip: full.rip as u32,
+                    eflags: full.eflags as u32,
+                    cs: crate::kernel::abi32::CODE_SELECTOR,
+                    ss: crate::kernel::abi32::DATA_SELECTOR,
+                };
+                let (base, frame) = crate::kernel::abi32::dispatch_frame(code, full.rip as u32, &params, &registers);
+                let _ = inner.write_bytes(base, &frame);
+                (base + 12, base + 12 + crate::kernel::eh::RECORD_SIZE)
+            };
+            let mut memory = Interpreted { inner: &mut inner, x64, spinner };
+            let bytes = crash_dump(&ctx, &mut memory, record, context);
+            // Let go after it (its registers stay parked until it goes on).
+            assert_eq!(crate::kernel::suspend::count(SPINNER), 0, "x64 {x64}");
+            crate::kernel::suspend::forget(SPINNER);
+
+            let system = stream(&bytes, SYSTEM_INFO);
+            assert_eq!(u16::from_le_bytes([system[0], system[1]]), if x64 { 9 } else { 0 });
+            // Per processor: CONTEXT size, ContextFlags (where, its kind),
+            // the stack and instruction pointers.
+            let (size, flags_at, kind, sp_at, ip_at) = if x64 { (0x4D0, 0x30, 0x10_0000, 0x98, 0xF8) } else { (0x2CC, 0, 0x1_0000, 0xC4, 0xB8) };
+            let value = |at: usize| if x64 { u64::from_le_bytes(bytes[at..at + 8].try_into().unwrap()) } else { u32_at(&bytes, at) as u64 };
+            let exception = stream(&bytes, EXCEPTION);
+            assert_eq!((u32_at(exception, 0), u32_at(exception, 8)), (1, 0xC000_0005));
+            assert_eq!(u64::from_le_bytes(exception[8 + 16..8 + 24].try_into().unwrap()), 0x40_12F9);
+            assert_eq!(u64::from_le_bytes(exception[8 + 40..8 + 48].try_into().unwrap()), 0x10, "the address it wrote");
+            let (context_size, at) = (u32_at(exception, 160) as usize, u32_at(exception, 164) as usize);
+            assert_eq!(context_size, size);
+            assert_ne!(u32_at(&bytes, at + flags_at) & kind, 0);
+            assert_eq!((value(at + ip_at), value(at + sp_at)), (0x40_12F9, fault_sp));
+            assert_eq!(value(at + if x64 { 0x78 } else { 0xB0 }), 0x10, "Rax / Eax");
+
+            let threads = stream(&bytes, THREAD_LIST);
+            assert_eq!(u32_at(threads, 0), 2);
+            let entry = |i: usize| &threads[4 + 48 * i..4 + 48 * (i + 1)];
+            assert_eq!((u32_at(entry(0), 0), u32_at(entry(1), 0)), (1, SPINNER));
+            // The faulting thread: the exception's context, its stack from
+            // the pointer in it.
+            assert_eq!(u32_at(entry(0), 44) as usize, at);
+            assert_eq!(u64::from_le_bytes(entry(0)[24..32].try_into().unwrap()), fault_sp);
+            // The spinner: its processor's CONTEXT from the interpreter's
+            // registers, its stack from its pointer up to its TEB's base.
+            let (spin_size, spin_at) = (u32_at(entry(1), 40) as usize, u32_at(entry(1), 44) as usize);
+            assert_eq!(spin_size, size);
+            assert_ne!(u32_at(&bytes, spin_at + flags_at) & kind, 0);
+            assert_eq!((value(spin_at + ip_at), value(spin_at + sp_at)), (0x40_1230, spin_sp));
+            let stack = (u64::from_le_bytes(entry(1)[24..32].try_into().unwrap()), u32_at(entry(1), 32) as u64);
+            assert_eq!(stack, (spin_sp, 0x1010_0000 - spin_sp));
+            let frame = u32_at(entry(1), 36) as usize;
+            assert_eq!(&bytes[frame..frame + 15], b"spinner's frame");
+        }
+    }
+
     #[test]
     fn get_thread_context_gives_another_thread_s_registers_with_the_caller_s_flags() {
         let (ctx, mut inner) = crate::win32::nt6::testing::x64();
