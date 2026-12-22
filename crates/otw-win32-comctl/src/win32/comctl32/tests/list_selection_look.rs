@@ -304,8 +304,10 @@ fn a_labels_background_as_on_windows() {
     }
     let wrong = wrong.into_inner();
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
-    // (Pictures compared, pixels, pictures OTW lays out otherwise.)
-    assert_eq!(counts, [(52, 198844, 5), (55, 245284, 2), (2, 18933, 0), (1, 11146, 1), (25, 38732, 0), (25, 41359, 0)], "{skipped:?}");
+    // (Pictures compared, pixels, pictures OTW lays out otherwise. Version
+    // 6's "Vsmall o1 Fa q" has its items held 19 apart over Arial -20 as
+    // Windows has them, #1279.)
+    assert_eq!(counts, [(52, 198844, 5), (55, 245284, 2), (2, 18933, 0), (2, 20054, 0), (25, 38732, 0), (25, 41359, 0)], "{skipped:?}");
 }
 
 /// #1298: the order of an icon view's NM_CUSTOMDRAW notifications and

@@ -1606,8 +1606,16 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                 0x031A => with_list(ctx, hwnd, |list| list.ex_style & LVS_EX_CHECKBOXES != 0),
                 _ => settings_measure_spacing(wparam, lparam) && with_list(ctx, hwnd, |list| list.own_font != 0),
             };
+            // (Version 6's small icons measured so are placed again past
+            // where they are, and else keep the view rectangle, #1279:
+            // `theme_keeps_view`.)
+            if msg == 0x031A && measure {
+                small_again(ctx, hwnd);
+            }
             if measure {
                 measure_small_rows(ctx, hwnd);
+            } else if msg == 0x031A {
+                theme_keeps_view(ctx, memory, hwnd);
             }
             // (Any setting: version 6's small icons take where they start
             // across again, #1213; "Vsmall S16 Tw" 0.)

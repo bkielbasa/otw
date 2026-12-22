@@ -2162,6 +2162,15 @@ pub(super) fn place_icons(ctx: &ApiContext, hwnd: u32) {
 /// large icons arrange them in the rows the font and images make ("Vsmall
 /// S16 T", "P", "Vsmall S16 o3" 0,17; "Vsmall S16 Vicon S0 Vsmall" 0,0
 /// 67,0 0,17).
+///
+/// Version 6's small icons are held by WM_SETFONT alone (#1279; lv1066.c
+/// rounds lv1124, lv1125 and lv1205): "Vsmall Fa" stays at 0,0 0,19 0,38
+/// with bounds 27 high and SB_VERT 0..583 (their bounds as they are),
+/// "Fa F0" and "Fa S16 F" (at 0,594 0,621 in rows of 19) too. Any change
+/// of view lets them go ("Vsmall Fa Vlist Vsmall" and "Mlist Msmall" 0,27);
+/// WM_SETTINGCHANGE arranges them ("Vsmall Fa T" 0,27), and small images
+/// or a state list given place them again past where they are held
+/// (`small_again`: "Vsmall Fa S16" from 0,594).
 pub(super) fn hold_arrangement(ctx: &ApiContext, hwnd: u32, msg: u32, after: bool) {
     match msg {
         0x1003 | 0x1036 | 0x0030 if !after => {
@@ -2169,7 +2178,7 @@ pub(super) fn hold_arrangement(ctx: &ApiContext, hwnd: u32, msg: u32, after: boo
             let view = view_of(ctx, hwnd);
             let held = matches!((msg, view), (0x1003 | 0x1036, LVS_ICON) | (_, LVS_SMALLICON));
             let placed = with_list(ctx, hwnd, |list| list.arrangement_held != Some(view) && !list.items.is_virtual() && list.items.len() > 0);
-            if v5 && held && placed && list_style(ctx, hwnd) & LVS_AUTOARRANGE != 0 {
+            if (v5 && held || !v5 && (msg, view) == (0x0030, LVS_SMALLICON)) && placed && list_style(ctx, hwnd) & LVS_AUTOARRANGE != 0 {
                 settle_icons(ctx, hwnd);
                 with_list(ctx, hwnd, |list| (list.arrangement_held, list.bars_held) = (Some(view), true));
             }
@@ -2180,7 +2189,7 @@ pub(super) fn hold_arrangement(ctx: &ApiContext, hwnd: u32, msg: u32, after: boo
         // area on the way: a size of the window unmeasured, #1319.)
         0x007D | 0x108E if after => {
             with_list(ctx, hwnd, |list| list.scroll_held = false);
-            if view_of(ctx, hwnd) == LVS_ICON || list_style(ctx, hwnd) & LVS_AUTOARRANGE == 0 {
+            if view_of(ctx, hwnd) == LVS_ICON || list_style(ctx, hwnd) & LVS_AUTOARRANGE == 0 || ctx.shared.borrow().uxtheme.themed {
                 with_list(ctx, hwnd, |list| list.arrangement_held = None);
             }
         }
@@ -2458,8 +2467,9 @@ pub(super) fn small_again(ctx: &ApiContext, hwnd: u32) {
     if ctx.shared.borrow().uxtheme.themed && view_of(ctx, hwnd) == LVS_SMALLICON && list_style(ctx, hwnd) & LVS_AUTOARRANGE != 0 {
         // (Where they are before the change: the items not yet asked
         // for take their places first.)
+        // (From where WM_SETFONT held them, #1279.)
         settle_icons(ctx, hwnd);
-        with_list(ctx, hwnd, |list| list.small_again = true);
+        with_list(ctx, hwnd, |list| (list.small_again, list.arrangement_held) = (true, None));
     }
 }
 

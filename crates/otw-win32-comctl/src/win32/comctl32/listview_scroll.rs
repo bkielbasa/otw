@@ -395,6 +395,24 @@ pub(super) fn sync_list_scroll(ctx: &ApiContext, memory: &mut dyn GuestMemory, h
     layout_header(ctx, memory, hwnd);
 }
 
+/// Version 6's small icons keep their view rectangle, and so their bars'
+/// ranges, over WM_THEMECHANGED (SetWindowTheme sends it) that does not
+/// measure their rows (no check boxes), though the theme makes their
+/// bounds another height (#1279; Windows Server 2025 and 2022,
+/// `scripts/windows-oracle/lv1066.c` rounds lv1124, lv1125 and lv1205,
+/// `testdata/lv1125v6-windows.txt`: "Vsmall E" SB_VERT 0..575 as before,
+/// item 29 at 551 with bounds 18 high; "Vsmall E S16 S0 E0" 0..604 with
+/// them 20 high; "Vsmall S16 E H" 0..575). What takes it again later is
+/// what changes the items' extent: WM_SETTINGCHANGE that measures the
+/// rows ("Vsmall E T" 0..604), images that place them again.
+pub(super) fn theme_keeps_view(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
+    if ctx.shared.borrow().uxtheme.themed && view_of(ctx, hwnd) == LVS_SMALLICON {
+        // (As after LVA_SNAPTOGRID: the view rectangle the bars had.)
+        with_list(ctx, hwnd, |list| list.snapped = true);
+        sync_list_scroll(ctx, memory, hwnd);
+    }
+}
+
 /// Version 6's room for large and small icons added without
 /// LVS_AUTOARRANGE (`place_icons`), `room` as the client area is without
 /// the vertical bar (`full` its width then): rows as wide as fit beside

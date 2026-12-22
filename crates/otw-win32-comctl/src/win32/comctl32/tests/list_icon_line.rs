@@ -1548,17 +1548,17 @@ fn the_icons_bar_and_origin_go_together_over_changes_of_view_and_images_as_on_wi
 /// last page) and SB_VERT's range; then the probe's line of the bar
 /// (SB_TOP, SB_LINEDOWN, SB_TOP), which leaves the list at its top.
 ///
-/// Set aside: the steps of a run after a font other than Segoe UI 9 was
-/// set (WM_SETFONT or the system's Arial -20, G2): Windows leaves its
-/// items where they were over WM_SETFONT ("Vsmall L16 Fa" 0,19 with rows
-/// of 27) where OTW puts them in the new rows, and OTW's stand-ins for
-/// the other fonts have other cells (Arial -20: 22, Windows' 23); and
-/// those after SetWindowTheme whose range alone differs: Windows' view
-/// keeps the bounds' height it was taken with ("Vsmall E" 0..575 with
-/// bounds 18 high, OTW's 0..574), and the one step where the theme
-/// given placed the items again ("Vsmall X16 C1 E" at 0,580 with rows of
-/// 20; not "Vsmall E S16 S0 E0", which stays at 580 in rows of 20: not
-/// followed).
+/// WM_SETFONT leaves the items where they were ("Vsmall L16 Fa" 0,19
+/// with rows of 27, `hold_arrangement`), and SetWindowTheme the view's
+/// range ("Vsmall E" 0..575 with bounds 18 high, `theme_keeps_view`), or
+/// with check boxes places them again ("Vsmall X16 C1 E" at 0,580 in rows
+/// of 20) (#1279).
+///
+/// Set aside: the steps of a run from the first whose small icons'
+/// rows (LVM_GETITEMSPACING(TRUE)) are not Windows', OTW's stand-ins for
+/// the other fonts having other cells (Arial -20: 22, Windows' 23, #1377;
+/// rows of 26 for 27), except that items held where WM_SETFONT found
+/// them must have Windows' points.
 #[test]
 fn version_6s_small_icons_are_placed_again_past_where_the_others_still_are_as_on_windows() {
     let mut wrong = Vec::new();
@@ -1578,15 +1578,14 @@ fn version_6s_small_icons_are_placed_again_past_where_the_others_still_are_as_on
         let others = [("t", "Tahoma", -11), ("c", "Courier New", -16), ("s", "Segoe UI", -20), ("r", "Times New Roman", -24), ("b", "Segoe UI Bold", -12), ("m", "MS Sans Serif", -11), ("v", "Verdana", -13), ("g", "Georgia", -15), ("n", "Consolas", -13)]
             .map(|(letter, face, height)| (letter, font_handle(&ctx, face, height)));
         let (mut lv, mut name) = (0, "");
-        // Whether the run set another font, or the theme.
-        let (mut fonted, mut themed) = (false, false);
-        // Steps compared, those the same; set aside for the font, the
-        // theme.
-        let (mut compared, mut same, mut for_font, mut for_theme) = (0, 0, 0, 0);
+        // Whether the run's small icons were in rows of another height
+        // than Windows' (a stand-in font's cells).
+        let mut skewed = false;
+        // Steps compared, those the same; set aside for the font's cells.
+        let (mut compared, mut same, mut for_font) = (0, 0, 0);
         for line in oracle.lines() {
             if let Some(run) = line.strip_prefix("lv1125: ") {
-                (name, lv) = (run, bench.start(program, run));
-                (fonted, themed) = (run.starts_with("G2"), false);
+                (name, lv, skewed) = (run, bench.start(program, run), false);
                 continue;
             }
             // (A step's own line: the view's name after it.)
@@ -1598,8 +1597,6 @@ fn version_6s_small_icons_are_placed_again_past_where_the_others_still_are_as_on
                 Some(&(_, font)) => drop(listview_proc(&ctx, program, lv, user::WM_SETFONT, font, 1)),
                 None => bench.step(program, lv, step, fonts),
             }
-            fonted |= (step.starts_with('F') && !matches!(step, "F" | "F0")) || step == "G2";
-            themed |= matches!(step, "E" | "E0");
             let view = view_of(&ctx, lv);
             if !matches!(view, LVS_ICON | LVS_SMALLICON) {
                 continue;
@@ -1610,12 +1607,18 @@ fn version_6s_small_icons_are_placed_again_past_where_the_others_still_are_as_on
                 let points: Vec<i32> = (0..5).flat_map(|index| <[i32; 2]>::from(super::list_icons::lv_position(&ctx, program, lv, index).1)).collect();
                 let ours = (points, lv_rect(&ctx, program, lv, 0, 0).1, list_bar(&ctx, lv, 1).1);
                 compared += 1;
+                // (The rows: LVM_GETITEMSPACING(TRUE)'s height, Windows'
+                // on the line.)
+                let their_row = numbers(&rest[rest.find(" small ").unwrap()..])[1];
+                // (Items held where WM_SETFONT found them, in the rows of
+                // before while those were Windows' too, do not depend on
+                // the new font's cells: their points are compared.)
+                let held = !skewed && theirs.0[3] - theirs.0[1] != their_row;
+                skewed |= (listview_proc(&ctx, program, lv, 0x1033, 1, 0) >> 16) as i32 != their_row;
                 if ours == theirs {
                     same += 1;
-                } else if fonted {
+                } else if skewed && !(held && ours.0 != theirs.0) {
                     for_font += 1;
-                } else if themed && ((&ours.0, ours.1) == (&theirs.0, theirs.1) || (name, step) == ("Vsmall X16 C1 E", "E")) {
-                    for_theme += 1;
                 } else {
                     wrong.push(format!("{name}: {step}: OTW {ours:?} for {theirs:?}"));
                 }
@@ -1624,12 +1627,60 @@ fn version_6s_small_icons_are_placed_again_past_where_the_others_still_are_as_on
                 listview_proc(&ctx, program, lv, 0x0115, code, 0);
             }
         }
-        counts.push((compared, same, for_font, for_theme));
+        counts.push((compared, same, for_font));
     }
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.iter().take(80).cloned().collect::<Vec<_>>().join("\n"));
     // (Small icon steps compared, those the same, those set aside for
-    // the font and for the theme: lv1124, lv1125, lv1201, lv1205, lv1219.)
-    assert_eq!(counts, [(97, 92, 2, 3), (558, 526, 16, 16), (243, 227, 15, 1), (476, 376, 65, 35), (48, 47, 0, 1)]);
+    // the font's cells: lv1124, lv1125, lv1201, lv1205, lv1219.)
+    assert_eq!(counts, [(97, 95, 2), (558, 542, 16), (243, 228, 15), (476, 422, 54), (48, 48, 0)]);
+}
+
+/// #1279: version 6's small icons under LVS_AUTOARRANGE stay where they
+/// were over WM_SETFONT, their bounds and range those of the new font
+/// (lv1205v6 "Vsmall Fs S16": Segoe UI -20 keeps 0,19 with bounds 2 2 61
+/// 34 and SB_VERT 0..588), until a change of view puts them in the new
+/// rows ("Vsmall Fs Vlist Vsmall" 0,32, 0..965) or small images place
+/// them again past where they are (0,608 0,640); SetWindowTheme
+/// keeps the view's range though the bounds are 18 high ("Vsmall E"
+/// 0..575), and with check boxes places them again in the theme's rows
+/// of 20 ("Vsmall X16 C1 E" 0,580, 0..604).
+#[test]
+fn version_6s_small_icons_stay_over_a_font_and_keep_their_range_over_the_theme() {
+    let (ctx, mut program, _) = program_list(4, 0);
+    let program = &mut program;
+    ctx.shared.borrow_mut().uxtheme.themed = true;
+    let bench = Bench { ctx: &ctx, v6: true };
+    let fonts = (font_handle(&ctx, "Segoe UI", -12), font_handle(&ctx, "Arial", -20));
+    let big = font_handle(&ctx, "Segoe UI", -20);
+    let state = |program: &mut Program, lv: u32| {
+        // (Item 1's point, item 0's bounds' top and bottom, SB_VERT's
+        // last.)
+        // (Asked in the probe's order: the points, then the bounds.)
+        let point = super::list_icons::lv_position(&ctx, program, lv, 1).1;
+        let bounds = lv_rect(&ctx, program, lv, 0, 0);
+        (point, (bounds.1, bounds.3), list_bar(&ctx, lv, 1).1)
+    };
+    for (run, after) in [
+        ("Vsmall Fs", ((0, 19), (2, 34), 588)),
+        ("Vsmall Fs S16", ((0, 640), (2, 34), 965)),
+        ("Vsmall Fs Vlist Vsmall", ((0, 32), (0, 32), 965)),
+        ("Vsmall E", ((0, 19), (2, 20), 575)),
+        ("Vsmall E T", ((0, 20), (2, 21), 604)),
+        ("Vsmall X16 C1 E", ((0, 600), (2, 21), 604)),
+    ] {
+        let lv = bench.start(program, run);
+        for step in run.split(' ').skip(1) {
+            // (The probe's line of the bar after each step before.)
+            for code in [6, 1, 6] {
+                listview_proc(&ctx, program, lv, 0x0115, code, 0);
+            }
+            match step {
+                "Fs" => drop(listview_proc(&ctx, program, lv, user::WM_SETFONT, big, 1)),
+                _ => bench.step(program, lv, step, fonts),
+            }
+        }
+        assert_eq!(state(program, lv), after, "{run}");
+    }
 }
 
 /// #1213: version 6's small icons start 2 right of their points
