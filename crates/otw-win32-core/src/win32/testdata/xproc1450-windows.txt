@@ -1,0 +1,15 @@
+event | pull from sleeping: dup ok; granted 0x001F0003
+event | pull from suspended: suspended 0; dup ok; granted 0x001F0003
+event | pull from exited: ended 0x0; dup err 5
+mutex | pull from sleeping: dup ok; granted 0x001F0001
+mutex | pull from suspended: suspended 0; dup ok; granted 0x001F0001
+mutex | pull from exited: ended 0x0; dup err 5
+semaphore | pull from sleeping: dup ok; granted 0x001F0003
+semaphore | pull from suspended: suspended 0; dup ok; granted 0x001F0003
+semaphore | pull from exited: ended 0x0; dup err 5
+timer | pull from sleeping: dup ok; granted 0x001F0003
+timer | pull from suspended: suspended 0; dup ok; granted 0x001F0003
+timer | pull from exited: ended 0x0; dup err 5
+process | pull from sleeping: dup ok; granted 0x001FFFFF
+process | pull from suspended: suspended 0; dup ok; granted 0x001FFFFF
+process | pull from exited: ended 0x0; dup err 5

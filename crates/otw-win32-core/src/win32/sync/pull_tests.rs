@@ -1,0 +1,445 @@
+//! DuplicateHandle out of another process of an event, mutex, semaphore or
+//! waitable timer that process never shared (#1450): its state is its own
+//! (#102), so it is asked to share it (`remote::share_out`) and does at its
+//! next call or, asleep in a wait, woken to. Replayed against what Windows
+//! printed for `xproc1380.c` round pull1450
+//! (`testdata/xproc1450-windows.txt`, the same on Server 2025 and 2022,
+//! 64-bit and 32-bit): the pull works out of a process asleep and out of
+//! one suspended, with the access of a push; out of one that ended it
+//! fails with ERROR_ACCESS_DENIED, whatever the handle.
+//!
+//! Each source process runs on a host thread of its own (`Source`), doing
+//! what the test hands it, while the test's thread is the puller.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use ::std::sync::mpsc::{channel, Receiver, Sender};
+use ::std::time::{Duration, Instant};
+
+use crate::kernel::memory::GuestMemory;
+use crate::kernel::pe::ImportName;
+use crate::kernel::syscall::{Args, SystemCalls};
+use crate::win32::gdi::dib_view_tests::Views;
+use crate::win32::{kobj, ApiContext};
+
+const WINDOWS: &str = include_str!("../testdata/xproc1450-windows.txt");
+const OUT: u32 = 0x2000;
+const INFO: u32 = 0x2400;
+const SCRATCH: u32 = 0x2600;
+const WAIT_TIMEOUT: u64 = 0x102;
+/// DuplicateHandle's options.
+const SAME_ACCESS: u32 = 2;
+const CLOSE_SOURCE: u32 = 1;
+const PROCESS_DUP_HANDLE: u64 = 0x40;
+/// How long a test waits for a source's answer before it fails.
+const PATIENCE: Duration = Duration::from_secs(20);
+
+/// A 64-bit process of the harness: its state and memory, its one thread.
+struct Proc {
+    ctx: ApiContext,
+    m: Views,
+}
+
+impl Proc {
+    /// A new process, which serves what others ask of it (`remote::open`).
+    fn new() -> Proc {
+        let ctx = ApiContext::default();
+        let pid = kobj::with(|k| k.new_pid(0, false));
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            shared.x64 = true;
+            shared.pid = pid;
+        }
+        let mut m = Views::new(8);
+        m.thread = crate::win32::tid::new_thread(pid);
+        crate::win32::remote::open(pid);
+        Proc { ctx, m }
+    }
+
+    fn pid(&self) -> u32 {
+        self.ctx.shared.borrow().pid
+    }
+
+    /// KERNEL32's (or NTDLL's) `name`: its value and the last error.
+    fn call_in(&mut self, dll: &str, name: &str, args: &[u64]) -> (u64, u32) {
+        self.ctx.shared.borrow_mut().last_error = 0;
+        let import = ImportName::ByName(name.into());
+        let outcome = SystemCalls::call(&self.ctx, &mut self.m, dll, &import, &Args::from_wide(args, true), 0).unwrap_or_else(|| panic!("{name}"));
+        (outcome.wide.unwrap_or(u64::from(outcome.value)), self.ctx.shared.borrow().last_error)
+    }
+
+    fn call(&mut self, name: &str, args: &[u64]) -> (u64, u32) {
+        self.call_in("kernel32.dll", name, args)
+    }
+
+    fn value(&mut self, name: &str, args: &[u64]) -> u64 {
+        self.call(name, args).0
+    }
+
+    fn wait(&mut self, handle: u64, ms: u32) -> u64 {
+        self.value("WaitForSingleObject", &[handle, u64::from(ms)]) as u32 as u64
+    }
+
+    /// A handle to process `pid` with `access`.
+    fn open_process(&mut self, access: u64, pid: u32) -> u64 {
+        let process = self.value("OpenProcess", &[access, 0, u64::from(pid)]);
+        assert_ne!(process, 0);
+        process
+    }
+
+    /// DuplicateHandle of `handle` out of `process` into this one: the
+    /// copy, or the error.
+    fn pull(&mut self, process: u64, handle: u64, access: u32, options: u32) -> Result<u64, u32> {
+        self.m.write_bytes(OUT, &[0; 8]).unwrap();
+        match self.call("DuplicateHandle", &[process, handle, u64::MAX, u64::from(OUT), u64::from(access), 0, u64::from(options)]) {
+            (0, error) => Err(error),
+            _ => Ok(self.m.read_u64(OUT).unwrap()),
+        }
+    }
+
+    /// NtQueryObject's GrantedAccess of `handle`.
+    fn granted(&mut self, handle: u64) -> u32 {
+        self.m.write_bytes(INFO, &[0; 56]).unwrap();
+        let (status, _) = self.call_in("ntdll.dll", "NtQueryObject", &[handle, 0, u64::from(INFO), 56, u64::from(SCRATCH + 0x40)]);
+        assert_eq!(status as u32, 0);
+        self.m.read_u32(INFO + 4).unwrap()
+    }
+
+    /// SetWaitableTimer due `ms` from now, once.
+    fn set_timer(&mut self, timer: u64, ms: i64) -> u64 {
+        self.m.write_bytes(SCRATCH, &(-ms * 10_000).to_le_bytes()).unwrap();
+        self.value("SetWaitableTimer", &[timer, u64::from(SCRATCH), 0, 0, 0, 0])
+    }
+}
+
+type Job = Box<dyn FnOnce(&mut Proc) -> u64 + Send>;
+
+/// A process on a host thread of its own, doing the jobs it is handed in
+/// turn. Between jobs it makes no call (a program running its own code);
+/// it ends (`remote::close`, its handles closed) when dropped.
+struct Source {
+    jobs: Option<Sender<Job>>,
+    done: Receiver<u64>,
+    pid: u32,
+    thread: u32,
+    host: Option<::std::thread::JoinHandle<()>>,
+}
+
+impl Source {
+    fn new() -> Source {
+        let (jobs, take) = channel::<Job>();
+        let (give, done) = channel();
+        let (ids, said) = channel();
+        let host = ::std::thread::spawn(move || {
+            let mut p = Proc::new();
+            let pid = p.pid();
+            ids.send((pid, p.m.thread)).unwrap();
+            while let Ok(job) = take.recv() {
+                if give.send(job(&mut p)).is_err() {
+                    break;
+                }
+            }
+            crate::win32::remote::close(pid);
+            kobj::with(|k| k.close_all(pid));
+        });
+        let (pid, thread) = said.recv().unwrap();
+        Source { jobs: Some(jobs), done, pid, thread, host: Some(host) }
+    }
+
+    /// Hand it `job`, not waiting for it.
+    fn start(&self, job: impl FnOnce(&mut Proc) -> u64 + Send + 'static) {
+        self.jobs.as_ref().unwrap().send(Box::new(job)).unwrap();
+    }
+
+    /// What its job handed before gave.
+    fn result(&self) -> u64 {
+        self.done.recv_timeout(PATIENCE).expect("the source answered")
+    }
+
+    fn run(&self, job: impl FnOnce(&mut Proc) -> u64 + Send + 'static) -> u64 {
+        self.start(job);
+        self.result()
+    }
+
+    /// Make `name` there, its value.
+    fn value(&self, name: &'static str, args: &[u64]) -> u64 {
+        let args = args.to_vec();
+        self.run(move |p| p.value(name, &args))
+    }
+
+    /// Start a wait of its on its own `handle` (up to 10 s), and let it
+    /// fall asleep in it.
+    fn start_wait(&self, handle: u64) {
+        self.start(move |p| p.wait(handle, 10_000));
+        ::std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+impl Drop for Source {
+    fn drop(&mut self) {
+        self.jobs.take();
+        if let Some(host) = self.host.take() {
+            let _ = host.join();
+        }
+    }
+}
+
+/// The puller, with a PROCESS_DUP_HANDLE handle to `source`.
+fn puller_of(source: &Source) -> (Proc, u64) {
+    let mut puller = Proc::new();
+    let process = puller.open_process(PROCESS_DUP_HANDLE, source.pid);
+    (puller, process)
+}
+
+fn end(p: &Proc) {
+    let pid = p.pid();
+    crate::win32::remote::close(pid);
+    kobj::with(|k| k.close_all(pid));
+}
+
+#[test]
+fn an_event_never_shared_is_pulled_out_of_a_process_asleep_in_a_wait_on_it_and_is_one_object_both_ways() {
+    let source = Source::new();
+    let event = source.value("CreateEventW", &[0, 0, 0, 0]);
+    source.start_wait(event);
+    let (mut puller, process) = puller_of(&source);
+    let started = Instant::now();
+    let copy = puller.pull(process, event, 0, SAME_ACCESS).expect("pulled");
+    assert!(started.elapsed() < Duration::from_secs(5), "the waiting source was not woken to share it");
+    assert_eq!(puller.granted(copy), 0x001F_0003);
+    // The puller sets it: the source's wait ends, and took it (auto-reset).
+    assert_ne!(puller.value("SetEvent", &[copy]), 0);
+    assert_eq!(source.result(), 0);
+    assert_eq!(puller.wait(copy, 0), WAIT_TIMEOUT);
+    // The source sets it: the puller sees it.
+    assert_ne!(source.value("SetEvent", &[event]), 0);
+    assert_eq!(puller.wait(copy, 0), 0);
+    end(&puller);
+}
+
+#[test]
+fn a_semaphore_never_shared_is_pulled_out_of_a_process_asleep_in_a_wait_on_it_and_is_one_object_both_ways() {
+    let source = Source::new();
+    let semaphore = source.value("CreateSemaphoreW", &[0, 0, 10, 0]);
+    source.start_wait(semaphore);
+    let (mut puller, process) = puller_of(&source);
+    let copy = puller.pull(process, semaphore, 0, SAME_ACCESS).expect("pulled");
+    assert_eq!(puller.granted(copy), 0x001F_0003);
+    assert_ne!(puller.value("ReleaseSemaphore", &[copy, 1, 0]), 0);
+    assert_eq!(source.result(), 0);
+    assert_eq!(puller.wait(copy, 0), WAIT_TIMEOUT, "the source's wait took the count");
+    assert_ne!(source.value("ReleaseSemaphore", &[semaphore, 1, 0]), 0);
+    assert_eq!(puller.wait(copy, 0), 0);
+    end(&puller);
+}
+
+#[test]
+fn a_mutex_never_shared_is_pulled_out_of_a_process_asleep_in_a_wait_and_is_one_object_both_ways() {
+    let source = Source::new();
+    // Owned by the source's thread from its creation.
+    let mutex = source.value("CreateMutexW", &[0, 1, 0]);
+    let event = source.value("CreateEventW", &[0, 0, 0, 0]);
+    source.start_wait(event);
+    let (mut puller, process) = puller_of(&source);
+    let copy = puller.pull(process, mutex, 0, SAME_ACCESS).expect("pulled");
+    assert_eq!(puller.granted(copy), 0x001F_0001);
+    assert_eq!(puller.wait(copy, 0), WAIT_TIMEOUT, "still the source's");
+    let wake = puller.pull(process, event, 0, SAME_ACCESS).expect("pulled");
+    assert_ne!(puller.value("SetEvent", &[wake]), 0);
+    assert_eq!(source.result(), 0);
+    // The source lets it go: the puller takes it; and back.
+    assert_ne!(source.value("ReleaseMutex", &[mutex]), 0);
+    assert_eq!(puller.wait(copy, 0), 0);
+    assert_ne!(puller.value("ReleaseMutex", &[copy]), 0);
+    assert_eq!(source.run(move |p| p.wait(mutex, 0)), 0);
+    end(&puller);
+}
+
+#[test]
+fn a_waitable_timer_never_shared_is_pulled_out_of_a_process_asleep_in_a_wait_on_it_and_is_one_timer_both_ways() {
+    let source = Source::new();
+    // (Manual-reset.)
+    let timer = source.value("CreateWaitableTimerW", &[0, 1, 0]);
+    source.start_wait(timer);
+    let (mut puller, process) = puller_of(&source);
+    let copy = puller.pull(process, timer, 0, SAME_ACCESS).expect("pulled");
+    assert_eq!(puller.granted(copy), 0x001F_0003);
+    assert_ne!(puller.set_timer(copy, 1), 0);
+    assert_eq!(source.result(), 0, "the source's wait ends when the puller's setting is due");
+    // Set again by the source: not signalled until due, for the puller too.
+    assert_ne!(source.run(move |p| p.set_timer(timer, 300)), 0);
+    assert_eq!(puller.wait(copy, 0), WAIT_TIMEOUT);
+    assert_eq!(puller.wait(copy, 5_000), 0);
+    end(&puller);
+}
+
+#[test]
+fn a_process_asleep_in_a_wait_on_the_puller_shares_what_it_pulls() {
+    // The source waits on the puller's process (as a sandboxed child
+    // waits on its broker); the puller duplicates the source's event out
+    // of it meanwhile. Asked of no one, it waited for good (#1450).
+    let source = Source::new();
+    let event = source.value("CreateEventW", &[0, 1, 0, 0]);
+    let (mut puller, process) = puller_of(&source);
+    let puller_pid = puller.pid();
+    let theirs = source.run(move |p| p.open_process(0x0010_0000, puller_pid));
+    source.start(move |p| p.wait(theirs, 10_000));
+    ::std::thread::sleep(Duration::from_millis(100));
+    let started = Instant::now();
+    let copy = puller.pull(process, event, 0, SAME_ACCESS).expect("pulled");
+    assert!(started.elapsed() < Duration::from_secs(5), "the source waiting on the puller did not answer");
+    assert_ne!(puller.value("SetEvent", &[copy]), 0);
+    // The puller ends: the source's wait on it ends, and its event is set.
+    kobj::end(puller_pid, 0);
+    assert_eq!(source.result(), 0);
+    assert_eq!(source.run(move |p| p.wait(event, 0)), 0);
+    end(&puller);
+}
+
+#[test]
+fn two_processes_pulling_out_of_each_other_at_once_both_get_their_copy() {
+    // Each asks the other to share while it waits for its own answer.
+    let source = Source::new();
+    let event = source.value("CreateEventW", &[0, 1, 0, 0]);
+    let (mut puller, process) = puller_of(&source);
+    let mine = puller.value("CreateEventW", &[0, 1, 0, 0]);
+    let puller_pid = puller.pid();
+    let theirs = source.run(move |p| p.open_process(PROCESS_DUP_HANDLE, puller_pid));
+    source.start(move |p| p.pull(theirs, mine, 0, SAME_ACCESS).unwrap_or(0));
+    let copy = puller.pull(process, event, 0, SAME_ACCESS).expect("pulled");
+    let their_copy = source.result();
+    assert_ne!(their_copy, 0, "the source's pull out of the puller");
+    assert_ne!(puller.value("SetEvent", &[copy]), 0);
+    assert_eq!(source.run(move |p| p.wait(event, 0)), 0);
+    assert_ne!(source.run(move |p| p.value("SetEvent", &[their_copy])), 0);
+    assert_eq!(puller.wait(mine, 0), 0);
+    end(&puller);
+}
+
+#[test]
+fn a_pull_out_of_a_process_that_ends_before_it_answers_fails_with_access_denied() {
+    // The source runs its own code (no call) and ends meanwhile.
+    let source = Source::new();
+    let event = source.value("CreateEventW", &[0, 1, 0, 0]);
+    let (mut puller, process) = puller_of(&source);
+    let pid = source.pid;
+    source.start(move |_| {
+        ::std::thread::sleep(Duration::from_millis(200));
+        crate::win32::remote::close(pid);
+        kobj::end(pid, 0);
+        0
+    });
+    let started = Instant::now();
+    assert_eq!(puller.pull(process, event, 0, SAME_ACCESS), Err(5));
+    assert!(started.elapsed() < Duration::from_secs(5));
+    assert_eq!(source.result(), 0);
+    end(&puller);
+}
+
+#[test]
+fn a_pull_never_shared_has_the_access_of_a_push_and_close_source_closes_the_sources_handle() {
+    // As `testdata/xproc1380-windows.txt`'s event lines: a reduced mask,
+    // nothing for 0 and MAXIMUM_ALLOWED, every right asked for.
+    let source = Source::new();
+    let (mut puller, process) = puller_of(&source);
+    // (What the source sleeps on meanwhile.)
+    let stop = source.value("CreateEventW", &[0, 0, 0, 0]);
+    for (access, granted) in [(0x0010_0000u32, 0x0010_0000u32), (0, 0), (0x0200_0000, 0), (0x001F_0003, 0x001F_0003)] {
+        let event = source.value("CreateEventW", &[0, 1, 1, 0]);
+        source.start_wait(stop);
+        let copy = puller.pull(process, event, access, 0).expect("pulled");
+        assert_eq!(puller.granted(copy), granted, "asked for {access:#x}");
+        let set = puller.call("SetEvent", &[copy]);
+        assert_eq!(set.0 != 0, granted & 2 != 0, "SetEvent with {granted:#x}: {set:?}");
+        let wake = puller.pull(process, stop, 0, SAME_ACCESS).expect("pulled");
+        assert_ne!(puller.value("SetEvent", &[wake]), 0);
+        assert_eq!(source.result(), 0);
+        puller.value("CloseHandle", &[wake]);
+        puller.value("CloseHandle", &[copy]);
+        source.value("CloseHandle", &[event]);
+    }
+    let event = source.value("CreateEventW", &[0, 1, 0, 0]);
+    source.start_wait(event);
+    let copy = puller.pull(process, event, 0, SAME_ACCESS | CLOSE_SOURCE).expect("pulled");
+    assert_eq!(puller.granted(copy), 0x001F_0003);
+    // The source's wait holds the object; the handle is gone at its next
+    // call.
+    assert_ne!(puller.value("SetEvent", &[copy]), 0);
+    assert_eq!(source.result(), 0);
+    let info = source.run(move |p| p.call("GetHandleInformation", &[event, u64::from(SCRATCH)]).1 as u64);
+    assert_eq!(info, 6, "the source's handle is closed");
+    end(&puller);
+}
+
+/// Round pull1450's line of `kind` out of a source in `state` ("sleeping":
+/// asleep in a wait; "suspended": that, its thread suspended; "exited").
+fn line(kind: &str, state: &str) -> String {
+    let source = Source::new();
+    let held = match kind {
+        "event" => source.value("CreateEventW", &[0, 0, 0, 0]),
+        "mutex" => source.value("CreateMutexW", &[0, 1, 0]),
+        "semaphore" => source.value("CreateSemaphoreW", &[0, 0, 10, 0]),
+        "timer" => source.value("CreateWaitableTimerW", &[0, 1, 0]),
+        "process" => source.run(|p| {
+            p.m.write_bytes(OUT, &[0; 8]).unwrap();
+            p.call("DuplicateHandle", &[u64::MAX, u64::MAX, u64::MAX, u64::from(OUT), 0, 0, u64::from(SAME_ACCESS)]);
+            p.m.read_u64(OUT).unwrap()
+        }),
+        _ => unreachable!(),
+    };
+    // What ends its wait: an event of its own, never shared either.
+    let release = source.value("CreateEventW", &[0, 0, 0, 0]);
+    let (mut puller, process) = puller_of(&source);
+    let mut out = format!("{kind} | pull from {state}:");
+    match state {
+        "exited" => {
+            let pid = source.pid;
+            source.run(move |_| {
+                crate::win32::remote::close(pid);
+                kobj::end(pid, 0);
+                0
+            });
+            // (The probe's handle from CreateProcess has every right.)
+            let every = puller.open_process(0x001F_FFFF, pid);
+            out += &format!(" ended 0x{:X};", puller.wait(every, 0));
+        }
+        _ => {
+            source.start_wait(release);
+            if state == "suspended" {
+                // (SuspendThread on its only thread.)
+                out += &format!(" suspended {};", crate::kernel::suspend::suspend(source.thread).unwrap());
+            }
+        }
+    }
+    match puller.pull(process, held, 0, SAME_ACCESS) {
+        Ok(copy) => out += &format!(" dup ok; granted 0x{:08X}", puller.granted(copy)),
+        Err(error) => out += &format!(" dup err {error}"),
+    }
+    if state != "exited" {
+        let wake = puller.pull(process, release, 0, SAME_ACCESS).expect("pulled");
+        assert_ne!(puller.value("SetEvent", &[wake]), 0);
+        if state == "suspended" {
+            crate::kernel::suspend::resume(source.thread);
+        }
+        assert_eq!(source.result(), 0);
+    }
+    end(&puller);
+    out
+}
+
+#[test]
+fn pulls_out_of_a_process_asleep_suspended_or_ended_go_as_on_windows() {
+    let mut ours = Vec::new();
+    for kind in ["event", "mutex", "semaphore", "timer", "process"] {
+        for state in ["sleeping", "suspended", "exited"] {
+            ours.push(line(kind, state));
+        }
+    }
+    let windows: Vec<&str> = WINDOWS.lines().collect();
+    let differ: Vec<String> = ours.iter().zip(&windows).filter(|(o, w)| o != *w).map(|(o, w)| format!("\n ours: {o}\n Windows: {w}")).collect();
+    assert!(differ.is_empty(), "{} lines differ:{}", differ.len(), differ.concat());
+    assert_eq!(ours.len(), windows.len());
+}

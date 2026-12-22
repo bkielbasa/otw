@@ -34,6 +34,15 @@
  * DUPLICATE_CLOSE_SOURCE. (A handle the parent closed before the child
  * pulls it is not measurable so: CreateProcess's handles take its value.)
  *
+ * Round pull1450 (`xproc1380.exe pull1450`, #1450): the parent pulls out of
+ * a holder (`xproc1380.exe holder KIND MODE`: this program again) a fresh
+ * event, mutex, semaphore, waitable timer or process handle the holder
+ * made and never shared, the holder asleep (Sleep(INFINITE)), asleep and
+ * suspended (SuspendThread on its only thread), or ended (it returns once
+ * it wrote the value). One line per case:
+ *
+ *   KIND | MODE: dup ok; granted 0xMASK   or   KIND | MODE: dup err N
+ *
  * cl /nologo /W3 /MT xproc1380.c */
 #define _CRT_SECURE_NO_WARNINGS
 #include <windows.h>
@@ -374,6 +383,76 @@ static void run_case(const char *exe, const KIND *kind, const char *mode) {
     if (!(close_source && source == full)) CloseHandle(full);
 }
 
+/* Round pull1450's holder: makes a fresh object of `kind`, shares it with
+ * no one, hands its value over (written whole: renamed into place), then
+ * sleeps for good or, with MODE "exited", ends. */
+static int holder(const char *kind, const char *mode) {
+    HANDLE h = NULL;
+    FILE *f;
+    if (!strcmp(kind, "event")) h = CreateEventW(NULL, FALSE, FALSE, NULL);
+    else if (!strcmp(kind, "mutex")) h = CreateMutexW(NULL, TRUE, NULL);
+    else if (!strcmp(kind, "semaphore")) h = CreateSemaphoreW(NULL, 0, 10, NULL);
+    else if (!strcmp(kind, "timer")) h = CreateWaitableTimerW(NULL, TRUE, NULL);
+    else if (!strcmp(kind, "process")) DuplicateHandle(GetCurrentProcess(), GetCurrentProcess(), GetCurrentProcess(), &h, 0, FALSE, DUPLICATE_SAME_ACCESS);
+    f = fopen("xproc1450-h.tmp", "w");
+    if (!f) return 2;
+    fprintf(f, "%llx\n", (unsigned long long)(ULONG_PTR)h);
+    fclose(f);
+    MoveFileExA("xproc1450-h.tmp", "xproc1380-h.txt", MOVEFILE_REPLACE_EXISTING);
+    if (!strcmp(mode, "exited")) return 0;
+    Sleep(INFINITE);
+    return 0;
+}
+
+static void pull_case(const char *exe, const char *kind, const char *mode) {
+    char command[MAX_PATH + 128];
+    STARTUPINFOA si;
+    PROCESS_INFORMATION pi;
+    HANDLE value = NULL, h = NULL;
+    int tries;
+    printf("%s | pull from %s:", kind, mode);
+    DeleteFileA("xproc1380-h.txt");
+    ZeroMemory(&si, sizeof si);
+    si.cb = sizeof si;
+    _snprintf(command, sizeof command, "\"%s\" holder %s %s", exe, kind, mode);
+    if (!CreateProcessA(exe, command, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) {
+        printf(" spawn err %lu\n", GetLastError());
+        return;
+    }
+    for (tries = 0; tries < 200 && !value; tries++) {
+        Sleep(50);
+        value = read_value();
+    }
+    if (!value) {
+        printf(" no value\n");
+        TerminateProcess(pi.hProcess, 1);
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+        return;
+    }
+    if (!strcmp(mode, "exited")) {
+        printf(" ended 0x%lX;", WaitForSingleObject(pi.hProcess, 10000));
+    } else {
+        /* (Asleep by now: it slept right after the value was in place.) */
+        Sleep(200);
+        if (!strcmp(mode, "suspended")) printf(" suspended %lu;", SuspendThread(pi.hThread));
+    }
+    SetLastError(0);
+    if (DuplicateHandle(pi.hProcess, value, GetCurrentProcess(), &h, 0, FALSE, DUPLICATE_SAME_ACCESS)) {
+        out = stdout;
+        printf(" dup ok; ");
+        granted("granted", h);
+        printf("\n");
+        CloseHandle(h);
+    } else {
+        printf(" dup err %lu\n", GetLastError());
+    }
+    TerminateProcess(pi.hProcess, 0);
+    WaitForSingleObject(pi.hProcess, 10000);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+}
+
 int main(int argc, char **argv) {
     char exe[MAX_PATH];
     static char zeros[SIZE];
@@ -382,9 +461,18 @@ int main(int argc, char **argv) {
     HANDLE file;
     query_object = (query_fn)GetProcAddress(GetModuleHandleA("ntdll.dll"), "NtQueryObject");
     if (argc == 5 && !strcmp(argv[1], "child")) return child(argv[2], argv[3], strtoul(argv[4], NULL, 10));
+    if (argc == 4 && !strcmp(argv[1], "holder")) return holder(argv[2], argv[3]);
     setvbuf(stdout, NULL, _IONBF, 0);
     printf("pointer size %u\n", (unsigned)sizeof(void *));
     GetModuleFileNameA(NULL, exe, MAX_PATH);
+    if (argc == 2 && !strcmp(argv[1], "pull1450")) {
+        static const char *held[] = {"event", "mutex", "semaphore", "timer", "process"};
+        static const char *states[] = {"sleeping", "suspended", "exited"};
+        for (k = 0; k < sizeof held / sizeof held[0]; k++)
+            for (m = 0; m < sizeof states / sizeof states[0]; m++) pull_case(exe, held[k], states[m]);
+        DeleteFileA("xproc1380-h.txt");
+        return 0;
+    }
     file = CreateFileA("xproc1380-f.bin", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
                        CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
     WriteFile(file, zeros, SIZE, &written, NULL);

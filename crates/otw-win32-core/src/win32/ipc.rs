@@ -1336,6 +1336,24 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if p(0) != u32::MAX && sync::access::denies(ctx, p(0), PROCESS_DUP_HANDLE) {
                 return fail(ERROR_ACCESS_DENIED, 0);
             }
+            // So does a source process that ended, whatever the handle
+            // (`xproc1380.c` round pull1450, #1450).
+            if source != me && kobj::exit_code(source).is_some() {
+                return fail(ERROR_ACCESS_DENIED, 0);
+            }
+            // Another process's event, mutex, semaphore or waitable timer
+            // it never shared (its state its own, #102): it shares it,
+            // asked, and the copy is made below as of one shared (#1450).
+            if source != me
+                && p(1) != 0
+                && p(1) < kobj::FIRST_HANDLE
+                && !kobj::with(|k| k.owns(source, p(1)))
+                && !kobj::exported::has(source, p(1))
+            {
+                if let Err(error) = crate::win32::remote::share_out(ctx, source, p(1), ERROR_ACCESS_DENIED) {
+                    return fail(error, 0);
+                }
+            }
             if source == me && sync::was_closed(ctx, p(1)) {
                 // A handle the program closed (#305).
                 return fail(ERROR_INVALID_HANDLE, 0);

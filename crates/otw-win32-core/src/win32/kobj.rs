@@ -1964,6 +1964,14 @@ pub fn wake(pid: u32, key: u64) {
     count(2, n as u64);
 }
 
+/// Wake every thread of process `pid` that sleeps in a wait, whatever it
+/// waits for: each looks again, and serves what another process asked of
+/// it (`remote::serve_shares`, #1450).
+pub fn wake_process(pid: u32) {
+    let n = unpark_picked(|registry, unpark| registry.iter().filter(|((p, _), _)| *p == pid).flat_map(|(_, parkers)| parkers).for_each(unpark));
+    count(2, n as u64);
+}
+
 /// Have each process waiting on shared objects look at them: one of its
 /// waiting threads (which takes in pipe data and notes ended processes for
 /// the whole process, waking the threads that wait for them by key).

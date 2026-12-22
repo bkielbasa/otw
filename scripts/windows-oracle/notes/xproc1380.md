@@ -1,10 +1,11 @@
 ---
 program: xproc1380.c
-issues: [1380, 1429]
+issues: [1380, 1429, 1450]
 prints: "What access a handle has in another process: put there by DuplicateHandle, duplicated out of its parent by the child, or inherited, for sections, events, mutexes, semaphores, process, thread and file handles (#1380)"
 kept_as:
   - crates/otw-win32-core/src/win32/testdata/xproc1380-windows.txt
   - crates/otw-win32-core/src/win32/testdata/xproc1429-windows.txt
+  - crates/otw-win32-core/src/win32/testdata/xproc1450-windows.txt
 ---
 
 # xproc1380: `xproc1380.c`
@@ -29,9 +30,15 @@ Round pull1429 (`xproc1380.exe pull1429`, #1429; kept as `testdata/xproc1429-win
 - A DUPLICATE_SAME_ACCESS pull with DUPLICATE_CLOSE_SOURCE keeps the source's mask and closes the parent's handle, for every kind.
 - (The run also had a pull of a handle the parent closed before: Windows gave the value to CreateProcess's handles, so the child pulled those; the mode was dropped from the probe and its lines from the kept data.)
 
+Round pull1450 (`xproc1380.exe pull1450`, #1450; kept as `testdata/xproc1450-windows.txt`, every line but the pointer size and exit code, the four runs the same; replayed by `sync::pull_tests`): the parent pulls out of a holder (this program again) a fresh event, mutex (owned), semaphore, waitable timer or process handle the holder made and never shared:
+
+- Out of a holder asleep (Sleep(INFINITE)) and out of one asleep and suspended (SuspendThread on its only thread), the pull works with the source's every right (DUPLICATE_SAME_ACCESS: 0x1F0003, 0x1F0001, 0x1F0003, 0x1F0003, 0x1FFFFF).
+- Out of a holder that ended (its process handle signalled), it fails with ERROR_ACCESS_DENIED for every kind, the process handle included.
+
 ## Runs
 
 | Run | Date | Windows | Branch |
 | --- | --- | --- | --- |
 | 51078634763 | 2026-12-22 | Server 2025 and Server 2022, x64 and x86, the same output for each | `ci-1380` (deleted) |
 | 51144713308 | 2026-12-22 | Server 2025 and Server 2022, x64 and x86, round pull1429 (and the first round again, unchanged) | `ci-1429` (deleted) |
+| 51168125722 | 2026-12-22 | Server 2025 and Server 2022, x64 and x86, round pull1450 (the other rounds again, unchanged) | `ci-1450` (deleted) |

@@ -10,6 +10,10 @@
 //! target suspended, then reads the target's PEB and headers, allocates
 //! and writes its interception thunks, patches the target's NTDLL and
 //! sets the target's variables, all before the target runs.
+//!
+//! A process is asked the same way to share an event, mutex, semaphore or
+//! waitable timer of its own another duplicates out of it (#1450); that
+//! request it also serves while its threads sleep in waits.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -47,6 +51,10 @@ pub enum Request {
     MapView { section: u32, protect: u32, offset: u64, size: u64, address: u64 },
     /// Unmap the view at `address` there (NtUnmapViewOfSection).
     UnmapView { address: u64 },
+    /// Share its own event, mutex, semaphore or waitable timer `handle`
+    /// (`sync::share`), for another process to duplicate it out (#1450).
+    /// Served at its next call and by its waits (`serve_shares`).
+    Share { handle: u32 },
 }
 
 /// The answer.
@@ -110,6 +118,14 @@ pub fn close(pid: u32) {
 /// Ask process `pid` to do `request` and wait for its answer (`None`: it
 /// does not answer — not running, ended, or too busy).
 pub fn ask(pid: u32, request: Request) -> Option<Reply> {
+    ask_with(pid, request, || {})
+}
+
+/// `ask`, doing `meanwhile` (with the caller's process's lock) each time
+/// it looks for the answer. A share (`Request::Share`) wakes the threads
+/// of `pid` that sleep in a wait, one of which serves it (#1450).
+fn ask_with(pid: u32, request: Request, mut meanwhile: impl FnMut()) -> Option<Reply> {
+    let wake = matches!(request, Request::Share { .. });
     let id = {
         let mut board = board();
         board.next += 1;
@@ -119,8 +135,12 @@ pub fn ask(pid: u32, request: Request) -> Option<Reply> {
     };
     WAITING.fetch_add(1, Ordering::Relaxed);
     kobj::notify();
+    if wake {
+        kobj::wake_process(pid);
+    }
     let started = std::time::Instant::now();
     loop {
+        meanwhile();
         let generation = kobj::generation();
         {
             let mut board = board();
@@ -163,6 +183,71 @@ pub fn serve(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
         let reply = perform(ctx, memory, request);
         board().channels.entry(pid).or_default().replies.insert(id, reply);
         kobj::notify();
+    }
+}
+
+/// Serve the shares other processes asked of this one (`Request::Share`,
+/// #1450), and nothing else: what a thread of it does before it sleeps in
+/// a wait, so that a process whose threads all wait (on the very process
+/// that asks, say) answers. Whether it served one. While none is asked
+/// anywhere it costs the sleeping thread one look at a counter.
+pub fn serve_shares(ctx: &ApiContext) -> bool {
+    if WAITING.load(Ordering::Relaxed) == 0 {
+        return false;
+    }
+    let pid = ctx.shared.borrow().pid;
+    let mut served = false;
+    loop {
+        let next = {
+            let mut board = board();
+            let next = board.channels.get_mut(&pid).and_then(|c| {
+                let at = c.requests.iter().position(|(_, r)| matches!(r, Request::Share { .. }))?;
+                Some(c.requests.remove(at))
+            });
+            if next.is_some() {
+                WAITING.fetch_sub(1, Ordering::Relaxed);
+            }
+            next
+        };
+        let Some((id, Request::Share { handle })) = next else {
+            return served;
+        };
+        let reply = share(ctx, handle);
+        board().channels.entry(pid).or_default().replies.insert(id, reply);
+        kobj::notify();
+        served = true;
+    }
+}
+
+/// Share this process's `handle` for another (`Request::Share`).
+fn share(ctx: &ApiContext, handle: u32) -> Reply {
+    if crate::win32::sync::share(ctx, handle) {
+        Reply::Value(1)
+    } else {
+        Reply::Failed(6) // ERROR_INVALID_HANDLE: no such object here
+    }
+}
+
+/// Process `source` shares its own event, mutex, semaphore or waitable
+/// timer `handle` (one it never shared: its state is its own, #102), for
+/// the caller to duplicate it out of it as it was shared (#1450): asked,
+/// it does so at its next call, or one of its threads asleep in a wait is
+/// woken to; the caller serves meanwhile the shares asked of its own
+/// process (two processes duplicating out of each other at once). Whether
+/// it is shared now: false when it is no such handle there, or `source`
+/// does not answer (`PATIENCE`); `Err(ended)` when `source` ended before it
+/// answered (`ended`: the error the caller gives for an ended source).
+pub fn share_out(ctx: &ApiContext, source: u32, handle: u32, ended: u32) -> Result<bool, u32> {
+    if !serving(source) {
+        return if kobj::exit_code(source).is_some() { Err(ended) } else { Ok(false) };
+    }
+    match ask_with(source, Request::Share { handle }, || {
+        serve_shares(ctx);
+    }) {
+        Some(Reply::Value(_)) => Ok(true),
+        // (`close`: it ended with the request unanswered.)
+        Some(Reply::Failed(299)) => Err(ended),
+        _ => Ok(false),
     }
 }
 
@@ -250,6 +335,7 @@ pub fn perform(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: Request)
                 Reply::Failed(487) // ERROR_INVALID_ADDRESS
             }
         }
+        Request::Share { handle } => share(ctx, handle),
     }
 }
 

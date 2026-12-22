@@ -52,6 +52,11 @@ pub(crate) fn park_for_messages(ctx: &ApiContext, memory: &mut dyn GuestMemory, 
     if ms == 0 {
         return;
     }
+    // What another process asked this one to share (#1450), before it
+    // sleeps.
+    if crate::win32::remote::serve_shares(ctx) {
+        return;
+    }
     let _doing = std::doing("wait: park for messages");
     crate::kernel::lock::unlocked(|| {
         memory.sync_memory();
@@ -356,6 +361,9 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
             if run_ready_threads(ctx, memory) {
                 continue;
             }
+            // (Suspended, its process still shares what another asks of
+            // it, as on Windows: `xproc1380.c` round pull1450, #1450.)
+            crate::win32::remote::serve_shares(ctx);
             crate::kernel::lock::unlocked(|| {
                 memory.sync_memory();
                 crate::win32::kobj::park(std::time::Duration::from_millis(10))
@@ -490,7 +498,14 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
             continue;
         }
         drop(doing);
-        // Nothing else can run.
+        // Nothing else can run. What another process asked this one to
+        // share first (DuplicateHandle out of it, #1450): this thread may
+        // be the one it waits for, and it may be waiting on that process.
+        // (Only here, about to sleep: a wait that ends at its first look
+        // never comes this far.)
+        if crate::win32::remote::serve_shares(ctx) {
+            continue;
+        }
         let on_programs = {
             let shared = ctx.shared.borrow();
             wait.handles.iter().any(|h| matches!(shared.sync.objects.get(h), Some(Object::Process { exit: None, .. })))
