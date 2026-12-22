@@ -339,7 +339,8 @@ fn enumerated_families_have_windows_precisions() {
     let mut checked = 0;
     for name in ["Arial", "Courier New", "MS Sans Serif", "Times New Roman", "System", "Wingdings"] {
         let mut memory = Recording { memory: Sparse::new(4), seen: Vec::new() };
-        super::font::enum_font_families(&ctx, &mut memory, Some(name.as_bytes().to_vec()), 0x1000, 0, true);
+        let request = EnumRequest::new(EnumCall::Ex, Some(name.as_bytes().to_vec()), 1);
+        enum_font_families(&ctx, &mut memory, &request, 0x1000, 0, true);
         let (kind, lf) = memory.seen.first().unwrap_or_else(|| panic!("{name}"));
         let got = fields_of(lf, true);
         let (_, windows_kind, first) = windows.iter().find(|(of, _, _)| of == name).unwrap();

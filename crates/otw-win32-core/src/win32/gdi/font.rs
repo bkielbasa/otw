@@ -1,4 +1,5 @@
-//! Fonts: the families enumerated, LOGFONT and TEXTMETRIC as the guest sees them.
+//! Fonts: LOGFONT and TEXTMETRIC as the guest sees them (the families
+//! enumerated: `enum_fonts`).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -6,116 +7,6 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::*;
-
-/// Run `draw` on the surface behind `hdc`. Returns `None` for DCs without a
-/// surface (information contexts) or invalid handles.
-/// EnumFontFamilies(Ex): call `callback(ENUMLOGFONTEX*, NEWTEXTMETRICEX*,
-/// type, lparam)` for each font family (matching `filter`, a face name, if
-/// given), with Unicode structures when `wide`.
-pub fn enum_font_families(
-    ctx: &ApiContext,
-    memory: &mut dyn GuestMemory,
-    filter: Option<Vec<u8>>,
-    callback: u32,
-    lparam: u32,
-    wide: bool,
-) -> u32 {
-    let filter = filter.filter(|face| !face.is_empty()).map(|face| face.to_ascii_lowercase());
-    // (face, pitch-and-family, type) — TRUETYPE_FONTTYPE 4, RASTER 1.
-    let mut families: Vec<(Vec<u8>, u8, u32)> = [
-        (&b"Arial"[..], 0x22, 4),
-        (b"Courier New", 0x31, 4),
-        (b"MS Sans Serif", 0x22, 1),
-        (b"Times New Roman", 0x12, 4),
-        (b"System", 0x22, 1),
-        (b"Wingdings", 0x02, 4),
-    ]
-    .into_iter()
-    .map(|(face, pitch, kind)| (face.to_vec(), pitch, kind))
-    .collect();
-    // TrueType families beyond these: fonts a program added, and any
-    // family of the fonts folder asked for by name.
-    for face in crate::win32::ttfont::more_families(ctx, filter.as_deref()) {
-        if !families.iter().any(|(known, _, _)| known.eq_ignore_ascii_case(&face)) {
-            families.push((face, 0x22, 4));
-        }
-    }
-    let buffer = ctx.shared.borrow_mut().heap.alloc(512).unwrap_or(0);
-    if buffer == 0 {
-        return 0;
-    }
-    let widen = |bytes: &[u8]| -> Vec<u8> { bytes.iter().flat_map(|&b| [b, 0]).collect() };
-    let mut result = 1;
-    for (face, pitch, kind) in families {
-        let face = &face[..];
-        if filter.as_ref().is_some_and(|filter| face.to_ascii_lowercase() != *filter) {
-            continue;
-        }
-        let font = LogFont {
-            height: 16,
-            width: 7,
-            escapement: 0,
-            weight: 400,
-            italic: false,
-            underline: false,
-            strike: false,
-            charset: 0,
-            pitch,
-            // As Windows enumerates them (raster1290.c round out1415,
-            // #1415): DRAFT_QUALITY, CLIP_STROKE_PRECIS, and
-            // OUT_STROKE_PRECIS for a TrueType font, OUT_STRING_PRECIS
-            // for a raster one.
-            quality: 1,
-            orientation: 0,
-            out_precision: if kind == 4 { 3 } else { 1 },
-            clip_precision: 2,
-            face: face.to_vec(),
-        };
-        let logfont = logfont_bytes(&font);
-        let mut full = face.to_vec();
-        full.resize(64, 0);
-        let mut style = b"Regular".to_vec();
-        style.resize(32, 0);
-        let mut tm = textmetric_bytes(&font);
-        let (elf, tm, tm_offset) = if wide {
-            // ENUMLOGFONTEXW: LOGFONTW, then full name, style and script.
-            let mut elf = logfont[..28].to_vec();
-            elf.extend(widen(&logfont[28..60]));
-            elf.extend(widen(&full));
-            elf.extend(widen(&style));
-            elf.resize(348, 0);
-            // TEXTMETRICW has WCHAR first/last/default/break characters.
-            let mut wide_tm = tm[..44].to_vec();
-            wide_tm.extend(widen(&tm[44..48]));
-            wide_tm.extend_from_slice(&tm[48..53]);
-            wide_tm.resize(100, 0);
-            (elf, wide_tm, 352)
-        } else {
-            let mut elf = logfont;
-            elf.extend_from_slice(&full);
-            elf.extend_from_slice(&style);
-            elf.resize(156, 0);
-            tm.extend_from_slice(&[0u8; 24]);
-            tm.truncate(80);
-            (elf, tm, 160)
-        };
-        let _ = memory.write_bytes(buffer, &elf);
-        let _ = memory.write_bytes(buffer + tm_offset, &tm);
-        let lparam = crate::win32::x64::whole(ctx, lparam);
-        match memory.call_guest_wide(callback, &[u64::from(buffer), u64::from(buffer + tm_offset), u64::from(kind), lparam]) {
-            Some(value) => {
-                let value = value as u32;
-                result = value;
-                if value == 0 {
-                    break;
-                }
-            }
-            None => break,
-        }
-    }
-    ctx.shared.borrow_mut().heap.free(buffer);
-    result
-}
 
 pub(super) fn read_logfont(memory: &mut dyn GuestMemory, va: u32) -> Option<LogFont> {
     let bytes = memory.read_bytes(va, 60)?;

@@ -937,7 +937,8 @@ pub fn dispatch(
         "EnumObjects" => 0,
         "EnumFontsW" => {
             let filter = (args[1] != 0).then(|| unicode::wide_to_ansi(&unicode::read_wstr(memory, args[1])));
-            crate::win32::gdi::enum_font_families(ctx, memory, filter, args[2], args[3], true)
+            let request = crate::win32::gdi::EnumRequest::new(crate::win32::gdi::EnumCall::Fonts, filter, 1);
+            crate::win32::gdi::enum_font_families(ctx, memory, &request, args[2], args[3], true)
         }
         "GetCharABCWidthsA" | "GetCharABCWidthsW" => {
             // (dc, first, last, ABC*): each width as the B part.
@@ -975,7 +976,8 @@ pub fn dispatch(
         }
         "EnumFontFamiliesW" => {
             let filter = (args[1] != 0).then(|| unicode::wide_to_ansi(&unicode::read_wstr(memory, args[1])));
-            crate::win32::gdi::enum_font_families(ctx, memory, filter, args[2], args[3], true)
+            let request = crate::win32::gdi::EnumRequest::new(crate::win32::gdi::EnumCall::Families, filter, 1);
+            crate::win32::gdi::enum_font_families(ctx, memory, &request, args[2], args[3], true)
         }
         "GetCharacterPlacementA" | "GetCharacterPlacementW" => {
             // (dc, text, count, max extent, GCP_RESULTS*, flags): the extent,

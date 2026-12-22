@@ -36,6 +36,8 @@ jobs:
           "exit=$LASTEXITCODE" | Add-Content out\map1394.txt
           cmd /c "bin\raster1290.exe out1415 > out\out1415.txt 2>&1"
           "exit=$LASTEXITCODE" | Add-Content out\out1415.txt
+          cmd /c "bin\raster1290.exe enum1427 > out\enum1427.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\enum1427.txt
       - uses: actions/upload-artifact@v4
         with:
           name: raster1290-${{ matrix.os }}

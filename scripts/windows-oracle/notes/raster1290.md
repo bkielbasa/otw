@@ -1,13 +1,14 @@
 ---
 program: raster1290.c
-issues: [1290, 1394, 1415]
-prints: "for System, MS Sans Serif, Courier, MS Serif, Fixedsys and Terminal at six charsets: the font the mapper gives, and per call (TextOutW, ExtTextOutW with ETO_IGNORELANGUAGE and ETO_GLYPH_INDEX, DrawTextW, TabbedTextOutW, the extents, GetCharWidth32W, GetGlyphIndicesW, GetCharacterPlacementW, the A calls) whether each character the font lacks is its default character or linked; which code points make GDI link a line; round map1394: the face the mapper gives each raster name at nineteen charsets, heights, weights, italic, output precisions and qualities; round out1415: the face each lfOutPrecision 0 to 10 gives raster, TrueType and vector names, GetObject's LOGFONT of an HFONT, the stock fonts', NONCLIENTMETRICS' and EnumFontFamiliesExW's LOGFONTs"
+issues: [1290, 1394, 1415, 1427]
+prints: "for System, MS Sans Serif, Courier, MS Serif, Fixedsys and Terminal at six charsets: the font the mapper gives, and per call (TextOutW, ExtTextOutW with ETO_IGNORELANGUAGE and ETO_GLYPH_INDEX, DrawTextW, TabbedTextOutW, the extents, GetCharWidth32W, GetGlyphIndicesW, GetCharacterPlacementW, the A calls) whether each character the font lacks is its default character or linked; which code points make GDI link a line; round map1394: the face the mapper gives each raster name at nineteen charsets, heights, weights, italic, output precisions and qualities; round out1415: the face each lfOutPrecision 0 to 10 gives raster, TrueType and vector names, GetObject's LOGFONT of an HFONT, the stock fonts', NONCLIENTMETRICS' and EnumFontFamiliesExW's LOGFONTs; round enum1427: EnumFontFamiliesExW, EnumFontFamiliesW and EnumFontsW callback by callback for 66 names and every family, and what the callback's return value does"
 kept_as:
   - crates/otw-win32-core/src/win32/gdi/testdata/raster1290-windows.txt
   - crates/otw-win32-core/src/win32/gdi/testdata/raster1290-chars-windows.txt
   - crates/otw-win32-core/src/win32/gdi/testdata/raster1290-scan-windows.txt
   - crates/otw-win32-core/src/win32/ttfont/testdata/map1394-windows.txt
   - crates/otw-win32-core/src/win32/gdi/testdata/out1415-windows.txt
+  - crates/otw-win32-core/src/win32/gdi/testdata/enum1427-windows.txt
 ---
 
 # raster1290: `raster1290.c`
@@ -125,3 +126,54 @@ are the same line for line). Server 2025's kept as
 - EnumFontFamiliesExW's LOGFONT: OUT_STROKE_PRECIS (3) for a TrueType
   and a vector font, OUT_STRING_PRECIS (1) for a raster one,
   CLIP_STROKE_PRECIS, DRAFT_QUALITY.
+
+## Round enum1427 (#1427)
+
+`raster1290.exe enum1427`: runs 51149687386 and 51150451195 (the second
+adds the other names OTW has a font for; 2026-12-22, Server 2025 and
+2022), branch `ci-1427`, a copy of `raster1290.yml` with this step
+alone. Server 2025's output, trimmed to the faces OTW has, is kept as
+`gdi/testdata/enum1427-windows.txt` (replayed by
+`gdi/enum_fonts_tests.rs`). Server 2022 has fewer families (no Segoe
+Fluent Icons) and sets NTM_DSIG and NTM_TT_OPENTYPE on Segoe UI, which
+2025's does not; the rest is the same.
+
+- EnumFontFamiliesExW with a name at DEFAULT_CHARSET: each style the
+  family has, in the order Regular, Bold, Bold Italic, Italic, once per
+  charset the style's own fsCsb[0] gives (Arial's italics have no
+  Arabic), in the order Western, Japanese, Hangul, Johab, GB2312, Big5,
+  Hebrew, Arabic, Greek, Turkish, Baltic, Central European, Cyrillic,
+  Thai, Vietnamese; Symbol for the symbol fonts. OEM_CHARSET is never
+  among them; asked for, it is given to the styles of some fonts (Arial,
+  Tahoma, Segoe UI, Consolas, Courier New) and not others (Calibri,
+  Verdana, Georgia), not by fsCsb's OEM bit (Segoe UI and Calibri have
+  the same 0x200001ff). At another charset each style that has it once.
+- A TrueType face is enumerated at an em of 32 pixels: lfHeight its cell
+  (Arial 36, Tahoma 39, Segoe UI 43), lfWidth its average width (Arial
+  14, bold 15), the TEXTMETRIC that size's with tmCharSet the charset
+  enumerated; ntmSizeEM, ntmCellHeight and ntmAvgWidth in design units.
+  lfItalic and tmItalic 255. elfFullName the face's full name ("Arial
+  Bold"; the regular's the family's, but Yu Gothic's "Yu Gothic
+  Regular"), elfStyle its subfamily (Segoe UI Semibold's and Black's
+  "Regular"), elfScript the charset's name ("Western", "OEM/DOS",
+  "CHINESE_GB2312"). ntmFlags NTM_REGULAR, NTM_BOLD, NTM_ITALIC by the
+  subfamily; a raster font's with NTM_NONNEGATIVE_AC.
+- A raster font: each size of its files (MS Sans Serif 12, 13 x 5 to
+  46 x 20; MS Serif 14; Small Fonts 12; Terminal 11 at OEM_CHARSET),
+  font type 1, at its one charset. The vector fonts (Modern, Roman,
+  Script): font type 0, OEM_CHARSET only.
+- A FontSubstitutes name is enumerated under that name with its font's
+  styles and full names (MS Shell Dlg: Microsoft Sans Serif; MS Shell
+  Dlg 2: Tahoma; Helv: MS Sans Serif's sizes; Tms Rmn: MS Serif's).
+  EnumFontFamiliesW and EnumFontsW of a family also give the charset
+  substitutes (Arial CE, Arial CYR, Arabic Transparent...): not kept.
+- EnumFontFamiliesW and EnumFontsW with a name: each style once at its
+  first charset (a raster font each size); with NULL, each family once.
+- An empty name to EnumFontFamiliesExW: every family, the raster fonts
+  first (System, Terminal, Fixedsys, Courier, MS Serif, MS Sans Serif,
+  Small Fonts), then Modern, Roman, Script, then the TrueType families;
+  each once per charset it has (its first style that has it) at
+  DEFAULT_CHARSET, once at another charset where a style has it.
+- A callback returning 0 stops it and the call returns 0; otherwise the
+  call returns the last callback's value (7, -1); 1 where no callback
+  was made (a name no font has).

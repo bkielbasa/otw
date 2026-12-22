@@ -2302,7 +2302,12 @@ pub fn dispatch(
             } else {
                 None
             };
-            ok(enum_font_families(ctx, memory, filter, args[2], args[3], false))
+            let (call, charset) = if name == "EnumFontFamiliesA" {
+                (EnumCall::Families, 1)
+            } else {
+                (EnumCall::Ex, if args[1] != 0 { memory.read_bytes(args[1] + 23, 1).map_or(1, |b| b[0]) } else { 1 })
+            };
+            ok(enum_font_families(ctx, memory, &EnumRequest::new(call, filter, charset), args[2], args[3], false))
         }
 
         // ── Printing ──

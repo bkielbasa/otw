@@ -33,6 +33,19 @@
  *   enumof "FACE" then enum type N lf ... (EnumFontFamiliesExW at
  *        DEFAULT_CHARSET: each callback's LOGFONTW and font type)
  *
+ * Round enum1427 (#1427), `raster1290.exe enum1427`, prints only:
+ *   ex "FACE" cs CHARSET (EnumFontFamiliesExW), fam "FACE"
+ *   (EnumFontFamiliesW), fonts "FACE" (EnumFontsW), then per callback
+ *   e type N lf ... [full "FULL" style "STYLE"] [script "SCRIPT"]
+ *       tm HEIGHT ASCENT DESCENT INTERNAL EXTERNAL AVE MAX WEIGHT ITALIC
+ *       UNDERLINED STRUCK FIRST LAST DEFAULT BREAK PITCHFAMILY CHARSET
+ *       OVERHANG [ntm FLAGS [SIZEEM CELLHEIGHT AVGWIDTH] [usb 4 x HEX
+ *       csb 2 x HEX]], and ret RESULT calls N
+ *   exa: EnumFontFamiliesExA's ENUMLOGFONTEXA for Arial
+ *   stop N ret R / stopfam: the callback returns 0 on its Nth call, else R
+ *   all cs N / allfam / allfonts: every family (an empty name, a NULL
+ *       one): f type N "FACE" cs N wt N it N style "S" script "S"
+ *
  * Lines:
  *   cp ACP OEMCP
  *   font "FACE" cs CHARSET h HEIGHT got "FACE" tmcs N ptf N first N last N
@@ -593,6 +606,169 @@ static void out1415(HDC dc) {
     }
 }
 
+/* Round enum1427 (#1427): what each enumeration call gives back, callback
+ * by callback. The callback's lparam says which structures it gets. */
+typedef struct {
+    int kind; /* 0 EnumFontFamiliesExW, 1 EnumFontFamiliesW, 2 EnumFontsW, 3 all-families (short lines) */
+    int calls;
+    int stop_after; /* return 0 on this callback (1-based), else return `ret` */
+    int ret;
+} ENUMCTX;
+
+static int CALLBACK enum1427_proc(const LOGFONTW *lf, const TEXTMETRICW *tm, DWORD type, LPARAM param) {
+    ENUMCTX *c = (ENUMCTX *)param;
+    c->calls++;
+    if (c->kind >= 3) {
+        /* 3 EnumFontFamiliesExW, 4 EnumFontFamiliesW, 5 EnumFontsW. */
+        const ENUMLOGFONTEXW *elf = (const ENUMLOGFONTEXW *)lf;
+        printf("f type %lu \"", type);
+        for (const wchar_t *p = lf->lfFaceName; *p; p++)
+            printf(*p < 0x80 ? "%c" : "\\u%04x", *p);
+        printf("\" cs %d wt %ld it %d h %ld w %ld", lf->lfCharSet, lf->lfWeight, lf->lfItalic, lf->lfHeight, lf->lfWidth);
+        if (c->kind <= 4) {
+            printf(" style \"");
+            for (const wchar_t *p = elf->elfStyle; *p && p < elf->elfStyle + LF_FACESIZE; p++)
+                printf(*p < 0x80 ? "%c" : "\\u%04x", *p);
+            printf("\"");
+        }
+        if (c->kind == 3) {
+            printf(" script \"");
+            for (const wchar_t *p = elf->elfScript; *p && p < elf->elfScript + LF_FACESIZE; p++)
+                printf(*p < 0x80 ? "%c" : "\\u%04x", *p);
+            printf("\"");
+        }
+        printf("\n");
+    } else {
+        printf("e type %lu ", type);
+        print_lf(lf);
+        if (c->kind <= 1) {
+            const ENUMLOGFONTW *elf = (const ENUMLOGFONTW *)lf;
+            printf(" full \"%ls\" style \"%ls\"", elf->elfFullName, elf->elfStyle);
+        }
+        if (c->kind == 0)
+            printf(" script \"%ls\"", ((const ENUMLOGFONTEXW *)lf)->elfScript);
+        printf(" tm %ld %ld %ld %ld %ld %ld %ld %ld %d %d %d %d %d %d %d %d %d %d", tm->tmHeight, tm->tmAscent, tm->tmDescent,
+               tm->tmInternalLeading, tm->tmExternalLeading, tm->tmAveCharWidth, tm->tmMaxCharWidth, tm->tmWeight, tm->tmItalic,
+               tm->tmUnderlined, tm->tmStruckOut, tm->tmFirstChar, tm->tmLastChar, tm->tmDefaultChar, tm->tmBreakChar,
+               tm->tmPitchAndFamily, tm->tmCharSet, (int)tm->tmOverhang);
+        if (c->kind <= 1 && (type & TRUETYPE_FONTTYPE)) {
+            const NEWTEXTMETRICEXW *n = (const NEWTEXTMETRICEXW *)tm;
+            printf(" ntm %08lx %u %u %u", n->ntmTm.ntmFlags, n->ntmTm.ntmSizeEM, n->ntmTm.ntmCellHeight, n->ntmTm.ntmAvgWidth);
+            if (c->kind == 0)
+                printf(" usb %08lx %08lx %08lx %08lx csb %08lx %08lx", n->ntmFontSig.fsUsb[0], n->ntmFontSig.fsUsb[1], n->ntmFontSig.fsUsb[2],
+                       n->ntmFontSig.fsUsb[3], n->ntmFontSig.fsCsb[0], n->ntmFontSig.fsCsb[1]);
+        } else if (c->kind <= 1) {
+            const NEWTEXTMETRICW *n = (const NEWTEXTMETRICW *)tm;
+            printf(" ntm %08lx", n->ntmFlags);
+        }
+        printf("\n");
+    }
+    if (c->stop_after && c->calls == c->stop_after)
+        return 0;
+    return c->ret;
+}
+
+static int CALLBACK enum1427_a(const LOGFONTA *lf, const TEXTMETRICA *tm, DWORD type, LPARAM param) {
+    ENUMCTX *c = (ENUMCTX *)param;
+    const ENUMLOGFONTEXA *elf = (const ENUMLOGFONTEXA *)lf;
+    c->calls++;
+    printf("ea type %lu \"%s\" cs %d wt %ld full \"%s\" style \"%s\" script \"%s\" tm %ld %ld\n", type, lf->lfFaceName, lf->lfCharSet,
+           lf->lfWeight, (const char *)elf->elfFullName, (const char *)elf->elfStyle, (const char *)elf->elfScript, tm->tmHeight,
+           tm->tmAveCharWidth);
+    return 1;
+}
+
+static void enum1427(HDC dc) {
+    static const wchar_t *faces[] = {L"Arial", L"Tahoma", L"Segoe UI", L"Courier New", L"Times New Roman", L"Microsoft Sans Serif",
+                                     L"Symbol", L"Marlett", L"Wingdings", L"Webdings", L"MS Shell Dlg", L"MS Shell Dlg 2", L"MS Sans Serif",
+                                     L"System", L"Terminal", L"Fixedsys", L"Courier", L"Modern", L"Calibri", L"Consolas",
+                                     L"Segoe UI Symbol", L"Lucida Console", L"Verdana", L"Georgia", L"No Such Face"};
+    static const int charsets[] = {DEFAULT_CHARSET, ANSI_CHARSET, SYMBOL_CHARSET, OEM_CHARSET, RUSSIAN_CHARSET};
+    for (int f = 0; f < (int)(sizeof faces / sizeof faces[0]); f++) {
+        for (int s = 0; s < (int)(sizeof charsets / sizeof charsets[0]); s++) {
+            LOGFONTW lf = {0};
+            lf.lfCharSet = (BYTE)charsets[s];
+            wcscpy(lf.lfFaceName, faces[f]);
+            ENUMCTX c = {0, 0, 0, 1};
+            printf("ex \"%ls\" cs %d\n", faces[f], charsets[s]);
+            int r = EnumFontFamiliesExW(dc, &lf, (FONTENUMPROCW)enum1427_proc, (LPARAM)&c, 0);
+            printf("ret %d calls %d\n", r, c.calls);
+        }
+        ENUMCTX c = {1, 0, 0, 1};
+        printf("fam \"%ls\"\n", faces[f]);
+        int r = EnumFontFamiliesW(dc, faces[f], (FONTENUMPROCW)enum1427_proc, (LPARAM)&c);
+        printf("ret %d calls %d\n", r, c.calls);
+        ENUMCTX d = {2, 0, 0, 1};
+        printf("fonts \"%ls\"\n", faces[f]);
+        r = EnumFontsW(dc, faces[f], (FONTENUMPROCW)enum1427_proc, (LPARAM)&d);
+        printf("ret %d calls %d\n", r, d.calls);
+    }
+    /* The other Windows names OTW has a font standing in for: each style
+     * and charset, and whether it is enumerated at OEM_CHARSET. */
+    static const wchar_t *more[] = {L"Calibri Light", L"Cambria", L"Cambria Math", L"Segoe UI Light", L"Segoe UI Semilight",
+                                    L"Segoe UI Semibold", L"Segoe UI Black", L"Trebuchet MS", L"Lucida Sans Unicode", L"Segoe UI Emoji",
+                                    L"MS Gothic", L"MS PGothic", L"MS UI Gothic", L"MS Mincho", L"MS PMincho", L"Meiryo", L"Meiryo UI",
+                                    L"Yu Gothic", L"Yu Gothic UI", L"Yu Mincho", L"SimSun", L"NSimSun", L"SimHei", L"Microsoft YaHei",
+                                    L"Microsoft YaHei UI", L"DengXian", L"PMingLiU", L"MingLiU", L"Microsoft JhengHei",
+                                    L"Microsoft JhengHei UI", L"Malgun Gothic", L"Gulim", L"Dotum", L"Batang", L"Segoe Fluent Icons",
+                                    L"Segoe MDL2 Assets", L"Roman", L"Script", L"Small Fonts", L"MS Serif", L"Helv", L"Tms Rmn"};
+    static const int more_cs[] = {DEFAULT_CHARSET, OEM_CHARSET};
+    for (int f = 0; f < (int)(sizeof more / sizeof more[0]); f++)
+        for (int s = 0; s < 2; s++) {
+            LOGFONTW lf = {0};
+            lf.lfCharSet = (BYTE)more_cs[s];
+            wcscpy(lf.lfFaceName, more[f]);
+            ENUMCTX c = {0, 0, 0, 1};
+            printf("ex \"%ls\" cs %d\n", more[f], more_cs[s]);
+            int r = EnumFontFamiliesExW(dc, &lf, (FONTENUMPROCW)enum1427_proc, (LPARAM)&c, 0);
+            printf("ret %d calls %d\n", r, c.calls);
+        }
+    /* The A call's ENUMLOGFONTEXA. */
+    {
+        LOGFONTA lf = {0};
+        lf.lfCharSet = DEFAULT_CHARSET;
+        strcpy(lf.lfFaceName, "Arial");
+        ENUMCTX c = {0, 0, 0, 1};
+        printf("exa \"Arial\" cs 1\n");
+        int r = EnumFontFamiliesExA(dc, &lf, (FONTENUMPROCA)enum1427_a, (LPARAM)&c, 0);
+        printf("ret %d calls %d\n", r, c.calls);
+    }
+    /* What the callback's return value does. */
+    static const int stops[][2] = {{1, 1}, {3, 1}, {0, 7}, {0, -1}, {0, 0}};
+    for (int k = 0; k < 5; k++) {
+        LOGFONTW lf = {0};
+        lf.lfCharSet = DEFAULT_CHARSET;
+        wcscpy(lf.lfFaceName, L"Arial");
+        ENUMCTX c = {3, 0, stops[k][0], stops[k][1]};
+        printf("stop %d ret %d\n", stops[k][0], stops[k][1]);
+        int r = EnumFontFamiliesExW(dc, &lf, (FONTENUMPROCW)enum1427_proc, (LPARAM)&c, 0);
+        printf("ret %d calls %d\n", r, c.calls);
+        ENUMCTX d = {4, 0, stops[k][0], stops[k][1]};
+        printf("stopfam %d ret %d\n", stops[k][0], stops[k][1]);
+        r = EnumFontFamiliesW(dc, L"Arial", (FONTENUMPROCW)enum1427_proc, (LPARAM)&d);
+        printf("ret %d calls %d\n", r, d.calls);
+    }
+    /* Every family: an empty name at four charsets, a NULL name to the
+     * older calls. */
+    static const int all_cs[] = {DEFAULT_CHARSET, ANSI_CHARSET, SYMBOL_CHARSET, OEM_CHARSET};
+    for (int s = 0; s < 4; s++) {
+        LOGFONTW lf = {0};
+        lf.lfCharSet = (BYTE)all_cs[s];
+        ENUMCTX c = {3, 0, 0, 1};
+        printf("all cs %d\n", all_cs[s]);
+        int r = EnumFontFamiliesExW(dc, &lf, (FONTENUMPROCW)enum1427_proc, (LPARAM)&c, 0);
+        printf("ret %d calls %d\n", r, c.calls);
+    }
+    ENUMCTX c = {4, 0, 0, 1};
+    printf("allfam\n");
+    int r = EnumFontFamiliesW(dc, NULL, (FONTENUMPROCW)enum1427_proc, (LPARAM)&c);
+    printf("ret %d calls %d\n", r, c.calls);
+    ENUMCTX d = {5, 0, 0, 1};
+    printf("allfonts\n");
+    r = EnumFontsW(dc, NULL, (FONTENUMPROCW)enum1427_proc, (LPARAM)&d);
+    printf("ret %d calls %d\n", r, d.calls);
+}
+
 int main(int argc, char **argv) {
     HDC screen = GetDC(NULL);
     HDC dc = CreateCompatibleDC(screen);
@@ -621,6 +797,10 @@ int main(int argc, char **argv) {
     }
     if (argc > 1 && !strcmp(argv[1], "out1415")) {
         out1415(dc);
+        return 0;
+    }
+    if (argc > 1 && !strcmp(argv[1], "enum1427")) {
+        enum1427(dc);
         return 0;
     }
 

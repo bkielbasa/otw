@@ -25,6 +25,7 @@ mod compose;
 mod dib;
 mod dib_view;
 mod font;
+mod enum_fonts;
 mod shapes;
 mod text;
 mod api;
@@ -32,7 +33,8 @@ mod objects;
 mod dispatch;
 mod blit;
 mod blend;
-pub use self::{colors::*, compose::*, dib::*, font::*, shapes::*, text::*, api::*, objects::*, dispatch::*};
+pub(crate) use self::font::*;
+pub use self::{colors::*, compose::*, dib::*, enum_fonts::*, shapes::*, text::*, api::*, objects::*, dispatch::*};
 use self::{blit::*, blend::*};
 #[cfg(test)]
 mod test_support;
@@ -40,6 +42,8 @@ mod test_support;
 mod text_tests;
 #[cfg(test)]
 mod out_precision_tests;
+#[cfg(test)]
+mod enum_fonts_tests;
 #[cfg(test)]
 mod raster_tests;
 #[cfg(test)]
