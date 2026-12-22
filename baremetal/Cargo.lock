@@ -563,6 +563,7 @@ name = "otw-kernel"
 version = "0.1.0"
 dependencies = [
  "otw-platform",
+ "otw-x86emu",
 ]
 
 [[package]]
@@ -722,6 +723,10 @@ dependencies = [
  "otw-platform",
  "otw-win32-core",
 ]
+
+[[package]]
+name = "otw-x86emu"
+version = "0.1.0"
 
 [[package]]
 name = "p256"

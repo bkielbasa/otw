@@ -427,6 +427,7 @@ pub fn run(system: &System) -> ! {
     // The services set to start automatically, before anyone logs on
     // (#143).
     start_services();
+    start_boot_program();
     crate::report::start();
     // Processes that end but keep their lock in a call for good are given
     // up (#572).
@@ -552,6 +553,30 @@ fn start_services() {
             }
             crate::process::Ended::Failed(why) => log!("OTW kernel: services.exe failed: {why}"),
             crate::process::Ended::Missing(missing) => log!("OTW kernel: services.exe cannot run: {missing}"),
+        }
+    });
+}
+
+/// OTW_BOOT_RUN (the kernel's configuration, OTW_KERNEL_ENV at its
+/// build: "OTW_BOOT_RUN=C:\\HELLO.EXE;C:\\OTHER.EXE"): programs started
+/// one after another as the desktop comes up, before anyone logs on, and
+/// how each ended in the log. For trying programs on a machine or a VM
+/// without a hand on it (#1323).
+fn start_boot_program() {
+    let Ok(list) = otw_vm::platform::env::var("OTW_BOOT_RUN") else { return };
+    log!("OTW kernel: OTW_BOOT_RUN starts {list}");
+    crate::sched::spawn(move || for line in list.split(';').filter(|p| !p.is_empty()) {
+        // "C:\\SETUP.EXE /S": the program, then its arguments.
+        let end = line.to_ascii_lowercase().find(".exe").map_or(line.len(), |at| at + 4);
+        let path = &line[..end];
+        let name = String::from(path.rsplit('\\').next().unwrap_or(path));
+        match crate::process::run(path, &format!("{name}{}", &line[end..]), None) {
+            crate::process::Ended::Exited(code) => log!("OTW kernel: OTW_BOOT_RUN: {name} exited with {code:#x}"),
+            crate::process::Ended::Terminated(code) | crate::process::Ended::Crashed(code) => {
+                log!("OTW kernel: OTW_BOOT_RUN: {name} was ended ({code:#x})")
+            }
+            crate::process::Ended::Failed(why) => log!("OTW kernel: OTW_BOOT_RUN: {name} failed: {why}"),
+            crate::process::Ended::Missing(missing) => log!("OTW kernel: OTW_BOOT_RUN: {name} cannot run: {missing}"),
         }
     });
 }

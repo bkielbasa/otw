@@ -103,6 +103,11 @@ pub(super) fn run_process(shared: Rc<RefCell<SharedState>>, path: &str, command_
         return (Ended::Failed(String::from(why)), shared);
     }
     let x64 = main.is64;
+    // An x86 program on the aarch64 kernel runs under the interpreter
+    // (#1323): its threads take turns on one CPU for now (its locked
+    // instructions are atomic only so), as a thread of each process at
+    // a time already enters the subsystem.
+    let parallel = parallel && !(Arch::IS_ARM64 && !x64);
     let (address_waiters, vectored_handlers, heap) = {
         let state = shared.borrow();
         (state.sync.address_waiters.clone(), state.nt.vectored_count.clone(), state.heap.same())
@@ -297,7 +302,7 @@ pub(super) fn run_process(shared: Rc<RefCell<SharedState>>, path: &str, command_
             runner.read(tib + 0x30, 4).map(|b| u32::from_le_bytes(b[..4].try_into().unwrap_or_default()) as u64)
         };
         let mut full = Arch::to_full_registers(&regs);
-        if Arch::IS_ARM64 {
+        if runner.arm64() {
             // X0, X1, X2; LR stays the thread-end thunk (#140).
             let first = otw_vm::kernel::syscall::first_thread_arm64(top, entry, peb.unwrap_or(0));
             full.arm64_pc = thunk;

@@ -792,6 +792,23 @@ impl AddressSpace {
         .then(|| (to_virtual(value & ADDR_MASK_4K) + (address & 0xFFF)) as *mut u8)
     }
 
+    /// Where the kernel finds the byte at `address` when code at EL0 may
+    /// access it as the MMU would decide: the page mapped and readable at
+    /// EL0, and writable there (not shared copy-on-write) for a `write`,
+    /// not UXN for an `execute`. What the x86 interpreter checks a
+    /// translated program's accesses with (#1323): any other access is
+    /// the program's page fault, handled as an EL0 one.
+    pub fn user_access(&self, address: u64, write: bool, execute: bool) -> Option<*mut u8> {
+        let entry = self.entry(address, false)?;
+        let value = unsafe { core::ptr::read_volatile(entry) };
+        let ap = value & (0b11 << 6);
+        let allowed = (value & (DESC_VALID | DESC_PAGE)) == (DESC_VALID | DESC_PAGE)
+            && ap & (0b01 << 6) != 0
+            && (!write || (ap == AP_RW_EL0 && !needs_cow(value)))
+            && (!execute || value & UXN == 0);
+        allowed.then(|| (to_virtual(value & ADDR_MASK_4K) + (address & 0xFFF)) as *mut u8)
+    }
+
     pub fn is_mapped(&self, address: u64) -> bool {
         self.translate(address).is_some()
     }

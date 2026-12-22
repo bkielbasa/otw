@@ -113,7 +113,7 @@ impl Runner {
         }
         let (mut full, in_call) = if let Some(thread) = self.waiting.borrow().iter().find(|t| t.id == id) {
             let pc = Arch::to_full_registers(&thread.regs);
-            let at = if cfg!(target_arch = "aarch64") { pc.arm64_pc } else { pc.rip };
+            let at = if self.arm64() { pc.arm64_pc } else { pc.rip };
             (pc, self.entries.iter().any(|e| e.thunk_va as u64 == at))
         } else {
             // On a CPU of its own, stopped by SuspendThread in its own
@@ -127,7 +127,7 @@ impl Runner {
         };
         if in_call {
             let x64 = self.x64;
-            otw_vm::kernel::memory::at_call_return(&mut full, x64, cfg!(target_arch = "aarch64"), &mut |at| {
+            otw_vm::kernel::memory::at_call_return(&mut full, x64, self.arm64(), &mut |at| {
                 if x64 { self.read_u64(at) } else { self.read_u32(at).map(u64::from) }
             });
         }

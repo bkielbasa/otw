@@ -18,7 +18,6 @@ pub enum UserExit {
 }
 
 #[repr(C, align(64))]
-#[derive(Clone, Copy)]
 pub struct UserRegs {
     pub x: [u64; 31],
     pub sp: u64,
@@ -31,6 +30,9 @@ pub struct UserRegs {
     pub fpsr: u64,
     pub _pad: u64,
     pub q: [[u8; 16]; 32],
+    /// A thread of an x86 program (#1323): its CPU, which the x86
+    /// interpreter runs in place of `run` (none of the above is used).
+    pub x86: Option<alloc::boxed::Box<crate::process::x86::Thread>>,
 }
 
 impl UserRegs {
@@ -47,6 +49,7 @@ impl UserRegs {
             fpsr: 0,
             _pad: 0,
             q: [[0; 16]; 32],
+            x86: None,
         }
     }
 }
@@ -146,7 +149,8 @@ global_asm!(
 );
 
 extern "C" {
-    fn otw_enter_user(regs: *mut UserRegs, slot: *mut u64);
+    // (`regs`: a `UserRegs`, whose registers the assembly reads and writes.)
+    fn otw_enter_user(regs: *mut u8, slot: *mut u64);
     fn otw_leave_user(saved_sp: u64) -> !;
 }
 
@@ -158,7 +162,7 @@ pub fn run(regs: &mut UserRegs) {
     if regs.x[18] == 0 && task.teb != 0 {
         regs.x[18] = task.teb;
     }
-    unsafe { otw_enter_user(regs, &mut task.entry_rsp) };
+    unsafe { otw_enter_user(regs as *mut UserRegs as *mut u8, &mut task.entry_rsp) };
 }
 
 pub fn leave(frame: &Frame, simd: *const u8, kind: UserExit) -> ! {
@@ -189,5 +193,6 @@ const _: () = {
     assert!(core::mem::offset_of!(UserRegs, fpcr) == 296);
     assert!(core::mem::offset_of!(UserRegs, fpsr) == 304);
     assert!(core::mem::offset_of!(UserRegs, q) == 320);
-    assert!(core::mem::size_of::<UserRegs>() == 832);
+    // (`x86` after the registers the assembly loads and saves.)
+    assert!(core::mem::offset_of!(UserRegs, x86) == 832);
 };

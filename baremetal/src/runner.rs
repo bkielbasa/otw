@@ -131,7 +131,7 @@ pub(crate) trait ArchProcess {
     fn to_registers(regs: &UserRegs) -> Registers;
     fn to_full_registers(regs: &UserRegs) -> FullRegisters;
     fn from_full_registers(regs: &mut UserRegs, full: &FullRegisters, teb: u64, with_pc: bool);
-    fn resume_from_full(full: &FullRegisters) -> Resume;
+    fn resume_from_full(regs: &UserRegs, full: &FullRegisters) -> Resume;
     fn apply_resume(regs: &mut UserRegs, teb: u64, resume: Resume, full: Option<FullRegisters>);
 }
 
@@ -359,6 +359,66 @@ struct NativeMemory<'a> {
 }
 
 impl Runner {
+    /// An ARM64 process (on the aarch64 kernel; an x86 one there runs
+    /// under the interpreter, #1323).
+    pub(crate) fn arm64(&self) -> bool {
+        Arch::IS_ARM64 && self.x64
+    }
+
+    /// An x86 process's import thunks (`abi32::THUNK_CODE`; x64's are the
+    /// same), the machine code bound to imports after them, and the
+    /// callback return: what the x86_64 kernel's CPU and the aarch64
+    /// kernel's interpreter (#1323) run alike.
+    pub(crate) fn write_x86_thunks(&self) {
+        use otw_vm::kernel::abi32;
+        // Imports: each thunk makes a system call (`int 0x80; ret`).
+        let thunks = self.entries.len() as u64 + 1;
+        self.reserve(THUNK_BASE as u64, thunks * THUNK_STRIDE as u64);
+        let mut code = Vec::with_capacity((thunks * THUNK_STRIDE as u64) as usize);
+        for _ in 0..thunks {
+            code.extend_from_slice(&abi32::THUNK_CODE);
+        }
+        self.write(THUNK_BASE as u64, &code);
+        // Small functions the subsystem has machine code for run as that code,
+        // after the thunks: called millions of times, they are far faster
+        // without a system call.
+        let thunk_end = (THUNK_BASE as u64 + thunks * THUNK_STRIDE as u64 + PAGE - 1) & !(PAGE - 1);
+        let mut leaves: Vec<u8> = Vec::new();
+        let mut placed: Vec<(&'static [u8], u64)> = Vec::new();
+        let mut bound = 0;
+        for entry in self.entries.iter().filter(|e| e.slot_va != 0) {
+            let Some(native) = self.syscalls.native(self.x64, &entry.dll, &entry.name) else { continue };
+            // Code with a slow path is placed once for each import (it
+            // jumps to that import's thunk).
+            let shared = (!native.slow).then(|| placed.iter().find(|(code, _)| core::ptr::eq(*code, native.code))).flatten();
+            let at = match shared {
+                Some(&(_, at)) => at,
+                None => {
+                    let at = thunk_end + leaves.len() as u64;
+                    leaves.extend_from_slice(&otw_vm::kernel::syscall::placed(native, at, entry.thunk_va as u64));
+                    leaves.resize((leaves.len() + 15) & !15, 0xCC);
+                    if !native.slow {
+                        placed.push((native.code, at));
+                    }
+                    at
+                }
+            };
+            self.syscalls.native_placed(native, at);
+            let slot_size = if self.x64 { 8 } else { 4 };
+            self.write(entry.slot_va as u64, &at.to_le_bytes()[..slot_size]);
+            bound += 1;
+        }
+        self.code.set((THUNK_BASE as u64, thunk_end + leaves.len() as u64));
+        if !leaves.is_empty() {
+            self.reserve(thunk_end, leaves.len() as u64);
+            self.write(thunk_end, &leaves);
+            log!("OTW kernel: {bound} imports run as machine code");
+        }
+        // Where callbacks return.
+        self.reserve(CALLBACK_RETURN, PAGE);
+        self.write(CALLBACK_RETURN, &abi32::CALLBACK_RETURN_CODE);
+    }
+
     pub(crate) fn reserve(&self, start: u64, size: u64) {
         let start = start & !(PAGE - 1);
         let end = (start + size + PAGE - 1) & !(PAGE - 1);
@@ -1052,7 +1112,7 @@ impl Runner {
             let mut full = Arch::to_full_registers(regs);
             full.rip = thunk;
             full.arm64_pc = thunk;
-            *self.resume.borrow_mut() = Some(Arch::resume_from_full(&full));
+            *self.resume.borrow_mut() = Some(Arch::resume_from_full(regs, &full));
             *self.resume_full.borrow_mut() = Some(full);
         } else {
             let mut resume = Arch::longjmp_resume(regs);
@@ -1097,7 +1157,7 @@ impl Runner {
                     // (On at the sentinel, which ends the outer level.)
                     full.rip = CALLBACK_RETURN;
                     full.arm64_pc = CALLBACK_RETURN;
-                    *self.resume.borrow_mut() = Some(Arch::resume_from_full(&full));
+                    *self.resume.borrow_mut() = Some(Arch::resume_from_full(&regs, &full));
                     *self.resume_full.borrow_mut() = Some(full);
                 } else {
                     *self.resume.borrow_mut() = Some(Arch::longjmp_resume(&regs));

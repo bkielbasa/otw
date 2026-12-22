@@ -112,11 +112,13 @@ fn layers_only_use_the_layers_below_them() {
 /// The crates below the Win32 core, each with what it may use.
 const BELOW_THE_CORE: &[(&str, &[&str])] = &[
     ("otw-platform", &[]),
-    ("otw-kernel", &["otw-platform"]),
-    ("otw-fs", &["otw-platform", "otw-kernel"]),
-    ("otw-shader", &["otw-platform"]),
     // The x86 interpreter for the aarch64 kernel (#1314): nothing of OTW.
     ("otw-x86emu", &[]),
+    // The kernel shares the 32-bit x86 ABI (`abi32`) and the hosted
+    // runner's interpreter mode over the interpreter (#1323).
+    ("otw-kernel", &["otw-platform", "otw-x86emu"]),
+    ("otw-fs", &["otw-platform", "otw-kernel"]),
+    ("otw-shader", &["otw-platform"]),
     ("otw-win32-core", &["otw-platform", "otw-kernel", "otw-fs", "otw-shader"]),
 ];
 

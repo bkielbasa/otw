@@ -129,8 +129,9 @@ fn headers_for(machine: u16, is64: bool) -> Vec<u8> {
     image
 }
 
-/// OTW on ARM64 runs ARM64 programs only, on x64 all but ARM64 ones
-/// (#1315), as each kernel's loader (`ArchProcess::supports_image`).
+/// OTW on ARM64 runs ARM64 programs and 32-bit x86 ones (#1323; x64
+/// ones not yet), on x64 all but ARM64 ones (#1315), as each kernel's
+/// loader (`ArchProcess::supports_image`).
 #[test]
 fn a_program_for_another_processor_is_told_apart() {
     let x86 = headers_for(0x14C, false);
@@ -138,14 +139,16 @@ fn a_program_for_another_processor_is_told_apart() {
     let arm64 = headers_for(0xAA64, true);
     assert_eq!(pe_machine(&x64), Some(0x8664));
     assert_eq!(pe_machine(b"MZ OTW: msiexec runs built in"), None);
-    assert_eq!(other_machine(&x86, Cpu::Arm64), Some(0x14C));
+    assert_eq!(other_machine(&x86, Cpu::Arm64), None, "the interpreter runs it");
     assert_eq!(other_machine(&x64, Cpu::Arm64), Some(0x8664));
     assert_eq!(other_machine(&arm64, Cpu::Arm64), None);
     assert_eq!(other_machine(&x86, Cpu::X64), None);
     assert_eq!(other_machine(&x64, Cpu::X64), None);
     assert_eq!(other_machine(&arm64, Cpu::X64), Some(0xAA64));
-    // An ARM64 machine in a PE32 is no ARM64 program either.
+    // An ARM64 machine in a PE32 is no ARM64 program either, nor an
+    // x86 machine in a PE32+ an x86 one.
     assert_eq!(other_machine(&headers_for(0xAA64, false), Cpu::Arm64), Some(0xAA64));
+    assert_eq!(other_machine(&headers_for(0x14C, true), Cpu::Arm64), Some(0x14C));
     // No PE program: starting it fails its own way.
     assert_eq!(other_machine(b"#!/bin/sh", Cpu::Arm64), None);
     assert_eq!(other_machine(&x64[..0x84], Cpu::Arm64), None, "cut short");
@@ -160,7 +163,7 @@ fn the_shell_names_the_program_and_its_processor() {
     let (title, text) = other_machine_notice("npp.8.9.Installer.x64.exe", 0x8664, Cpu::Arm64);
     assert_eq!(title, "npp.8.9.Installer.x64.exe");
     assert!(text.starts_with("npp.8.9.Installer.x64.exe can't run on this computer. It is made for x64 processors, and this computer has an ARM64 processor."), "{text}");
-    assert!(text.contains("does not run x86 or x64 programs yet"), "{text}");
+    assert!(text.contains("does not run x64 programs yet; look for an ARM64 or 32-bit x86 version"), "{text}");
     let (_, text) = other_machine_notice("tool.exe", 0xAA64, Cpu::X64);
     assert!(text.contains("made for ARM64 processors, and this computer has an x64 processor"), "{text}");
     assert!(!text.contains("yet"), "{text}");

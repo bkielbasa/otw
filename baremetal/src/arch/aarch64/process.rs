@@ -20,6 +20,10 @@ use crate::user::{self, UserExit, UserRegs};
 
 pub use crate::runner::{profile_report, report, run, Ended};
 
+/// x86 programs' threads, under the interpreter (#1323).
+#[path = "x86.rs"]
+pub(crate) mod x86;
+
 const INSN_SVC_0: u32 = 0xD400_0001;
 const INSN_SVC_1: u32 = 0xD400_0021;
 
@@ -34,14 +38,18 @@ pub(crate) struct Arch;
 impl ArchProcess for Arch {
     const IS_ARM64: bool = true;
 
+    /// ARM64 programs, and 32-bit x86 ones under the interpreter (#1323).
     fn supports_image(image: &PeImage) -> Result<(), &'static str> {
-        if !image.is_arm64() {
-            return Err("x86/x64 Windows programs on ARM64 come in a later milestone.");
+        if !image.is_arm64() && image.is64 {
+            return Err("x64 Windows programs on ARM64 come in a later milestone.");
         }
         Ok(())
     }
 
     fn write_thunks_and_sentinel(runner: &Runner) {
+        if !runner.x64 {
+            return runner.write_x86_thunks();
+        }
         let thunks = runner.entries.len() as u64 + 1;
         let thunk_bytes = thunks * THUNK_STRIDE as u64;
         let thunk_end = (THUNK_BASE as u64 + thunk_bytes + PAGE - 1) & !(PAGE - 1);
@@ -74,6 +82,7 @@ impl ArchProcess for Arch {
     }
 
     fn clear_thread_block() {
+        x86::report();
         let task = crate::sched::current();
         task.cr3 = 0;
         crate::sched::set_current_teb(0);
@@ -89,6 +98,9 @@ impl ArchProcess for Arch {
         param: Option<u64>,
         return_thunk: u64,
     ) -> UserRegs {
+        if !_x64 {
+            return x86::init_thread_regs(_runner, tib, top, entry, param, return_thunk);
+        }
         let sp = match param {
             Some(_) => (top - 0x40) & !0xF,
             None => top & !0xF,
@@ -103,12 +115,18 @@ impl ArchProcess for Arch {
     }
 
     fn dll_init_caller(_x64: bool, tib: u64, sp: u64) -> UserRegs {
+        if !_x64 {
+            return x86::dll_init_caller(tib, sp);
+        }
         let mut regs = UserRegs::new(true, 0, sp & !0xF);
         regs.x[18] = tib;
         regs
     }
 
     fn step_unlocked(runner: &Runner, regs: &mut UserRegs) -> bool {
+        if regs.x86.is_some() {
+            return x86::step_unlocked(runner, regs);
+        }
         loop {
             user::run(regs);
             if regs.exit_kind == UserExit::Preempt as u64 {
@@ -141,6 +159,9 @@ impl ArchProcess for Arch {
     }
 
     fn step_sync(runner: &Runner, regs: &mut UserRegs) -> UserStep {
+        if regs.x86.is_some() {
+            return x86::step_sync(runner, regs);
+        }
         let ec = ((regs.esr >> 26) & 0x3F) as u8;
         let iss = (regs.esr & 0x01FF_FFFF) as u32;
         let _tag = (crate::profile::on() && matches!(ec, 0x20 | 0x24))
@@ -212,6 +233,10 @@ impl ArchProcess for Arch {
         static PREEMPT: &str = "[timer: back to the kernel]";
         static FAULT: &str = "[page fault]";
         static OTHER: &str = "[fault or callback return]";
+        static X86: &str = "[x86 interpreter]";
+        if regs.x86.is_some() {
+            return &X86;
+        }
         if regs.exit_kind == UserExit::Preempt as u64 {
             return &PREEMPT;
         }
@@ -222,22 +247,37 @@ impl ArchProcess for Arch {
     }
 
     fn stack_pointer(regs: &UserRegs) -> u64 {
+        if regs.x86.is_some() {
+            return x86::stack_pointer(regs);
+        }
         regs.sp
     }
 
     fn set_pc(regs: &mut UserRegs, pc: u64) {
+        if regs.x86.is_some() {
+            return x86::set_pc(regs, pc);
+        }
         regs.pc = pc;
     }
 
     fn return_value(regs: &UserRegs) -> u64 {
+        if regs.x86.is_some() {
+            return x86::return_value(regs);
+        }
         regs.x[0]
     }
 
-    fn read_return_address(_runner: &Runner, regs: &UserRegs, _x64: bool) -> Option<u64> {
+    fn read_return_address(runner: &Runner, regs: &UserRegs, _x64: bool) -> Option<u64> {
+        if regs.x86.is_some() {
+            return x86::read_return_address(runner, regs);
+        }
         Some(regs.x[30])
     }
 
     fn read_arg(runner: &Runner, regs: &UserRegs, _x64: bool, index: usize) -> Option<u64> {
+        if regs.x86.is_some() {
+            return x86::read_arg(runner, regs, index);
+        }
         if index < 8 {
             Some(regs.x[index])
         } else {
@@ -246,6 +286,9 @@ impl ArchProcess for Arch {
     }
 
     fn complete_call(regs: &mut UserRegs, _x64: bool, return_address: u64, outcome: &ApiOutcome) {
+        if regs.x86.is_some() {
+            return x86::complete_call(regs, return_address, outcome);
+        }
         regs.x[0] = outcome.wide.unwrap_or_else(|| widen(outcome.value));
         regs.pc = return_address;
     }
@@ -258,6 +301,9 @@ impl ArchProcess for Arch {
         _ebp: Option<u64>,
         _ecx: Option<u64>,
     ) -> Box<UserRegs> {
+        if caller.x86.is_some() {
+            return x86::setup_callback(runner, caller, function, args, _ebp, _ecx);
+        }
         let stack_slots = args.len().saturating_sub(8);
         let stack_bytes = ((stack_slots * 8 + 15) & !15) as u64;
         let sp = (caller.sp - 0x200 - stack_bytes) & !0xF;
@@ -289,6 +335,9 @@ impl ArchProcess for Arch {
     }
 
     fn longjmp_resume(regs: &UserRegs) -> Resume {
+        if regs.x86.is_some() {
+            return x86::longjmp_resume(regs);
+        }
         Resume {
             eip: CALLBACK_RETURN as u32,
             esp: regs.sp as u32,
@@ -298,21 +347,33 @@ impl ArchProcess for Arch {
     }
 
     fn xmm(regs: &UserRegs, index: usize) -> u64 {
+        if regs.x86.is_some() {
+            return x86::xmm(regs, index);
+        }
         u64::from_le_bytes(regs.q[index.min(31)][..8].try_into().unwrap())
     }
 
     fn set_xmm0(regs: &mut UserRegs, bits: u64) {
+        if regs.x86.is_some() {
+            return x86::set_vector(regs, 0, bits);
+        }
         regs.q[0][..8].copy_from_slice(&bits.to_le_bytes());
         regs.q[0][8..].fill(0);
     }
 
     /// AAPCS64: the floats in V0-V7 in their order, the others in X0-X7.
-    fn float_args(args: &[u64], floats: &[bool], _x64: bool) -> (Vec<u64>, Vec<(usize, u64)>) {
+    fn float_args(args: &[u64], floats: &[bool], x64: bool) -> (Vec<u64>, Vec<(usize, u64)>) {
+        if !x64 {
+            return x86::float_args(args);
+        }
         let (integers, vectors) = otw_vm::kernel::memory::split_arm64_args(args, floats);
         (integers, vectors.into_iter().take(8).enumerate().collect())
     }
 
     fn set_vector(regs: &mut UserRegs, index: usize, bits: u64) {
+        if regs.x86.is_some() {
+            return x86::set_vector(regs, index, bits);
+        }
         let register = &mut regs.q[index.min(31)];
         register[..8].copy_from_slice(&bits.to_le_bytes());
         register[8..].fill(0);
@@ -320,10 +381,16 @@ impl ArchProcess for Arch {
 
     /// AAPCS64: D0, the low 64 bits of V0.
     fn float_result(regs: &UserRegs, _x64: bool) -> u64 {
+        if regs.x86.is_some() {
+            return x86::float_result(regs);
+        }
         Self::xmm(regs, 0)
     }
 
     fn to_registers(r: &UserRegs) -> Registers {
+        if r.x86.is_some() {
+            return x86::to_registers(r);
+        }
         Registers {
             eax: r.x[0] as u32,
             ebx: r.x[19] as u32,
@@ -337,6 +404,9 @@ impl ArchProcess for Arch {
     }
 
     fn to_full_registers(regs: &UserRegs) -> FullRegisters {
+        if regs.x86.is_some() {
+            return x86::to_full_registers(regs);
+        }
         FullRegisters {
             arm64_x: regs.x,
             arm64_sp: regs.sp,
@@ -350,6 +420,9 @@ impl ArchProcess for Arch {
     }
 
     fn from_full_registers(regs: &mut UserRegs, full: &FullRegisters, teb: u64, with_pc: bool) {
+        if regs.x86.is_some() {
+            return x86::from_full_registers(regs, full, teb, with_pc);
+        }
         regs.x = full.arm64_x;
         regs.x[18] = teb;
         regs.sp = full.arm64_sp;
@@ -362,7 +435,10 @@ impl ArchProcess for Arch {
         regs.q = full.v;
     }
 
-    fn resume_from_full(registers: &FullRegisters) -> Resume {
+    fn resume_from_full(regs: &UserRegs, registers: &FullRegisters) -> Resume {
+        if regs.x86.is_some() {
+            return x86::resume_from_full(registers);
+        }
         Resume {
             eip: registers.arm64_pc as u32,
             esp: registers.arm64_sp as u32,
@@ -372,6 +448,9 @@ impl ArchProcess for Arch {
     }
 
     fn apply_resume(regs: &mut UserRegs, teb: u64, resume: Resume, full: Option<FullRegisters>) {
+        if regs.x86.is_some() {
+            return x86::apply_resume(regs, teb, resume, full);
+        }
         match full {
             Some(full) => Self::from_full_registers(regs, &full, teb, true),
             None => {

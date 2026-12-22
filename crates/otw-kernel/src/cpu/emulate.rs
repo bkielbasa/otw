@@ -133,7 +133,12 @@ pub(super) fn emulate(
             if let Some(slot) = state.borrow().denied_fetch.as_ref() {
                 slot.store(super::space::NO_FETCH, Ordering::SeqCst);
             }
-            let result = flags.run_guest(uc, pc, until as u64, timeout, count).unwrap_or_else(|| {
+            let interpreter = state.borrow().interpreter.clone().filter(|_| timeout == 0 && count == 0);
+            let ran = match interpreter {
+                Some(interpreter) => super::interpret::run_guest(uc, state, &interpreter, pc, until as u64),
+                None => flags.run_guest(uc, pc, until as u64, timeout, count),
+            };
+            let result = ran.unwrap_or_else(|| {
                 let reg = if state.borrow().x64 { Reg::RIP } else { Reg::EIP };
                 let _ = uc.reg_write(reg, pc);
                 Ok(())
@@ -184,7 +189,7 @@ pub(super) fn emulate(
             // Stopped to apply another CPU's unmap or service an external event: go on if not ended.
             let (stopped, interrupted) = flags.take_stops(uc);
             // Or stopped because its time slice ran out (#1107).
-            let sliced = flags.take_slice(uc);
+            let sliced = flags.take_slice(uc) | state.borrow().interpreter.as_ref().is_some_and(|i| i.take_slice());
             if (stopped || interrupted || sliced) && result.is_ok() {
                 let (worker, process, x64) = {
                     let s = state.borrow();

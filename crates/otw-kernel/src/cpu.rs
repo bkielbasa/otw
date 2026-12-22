@@ -46,6 +46,7 @@ mod guest_calls;
 mod guest_memory;
 mod hooks;
 mod host_stack;
+mod interpret;
 mod process;
 mod registers;
 mod state;
@@ -64,6 +65,8 @@ mod engine_tests;
 mod nested_tests;
 #[cfg(test)]
 mod slice_tests;
+#[cfg(test)]
+mod interpret_tests;
 pub use self::{process::*};
 pub(crate) use self::{guest_calls::*, host_stack::*, state::*};
 use self::{build::*, diagnostics::*, emulate::*, fault::*, hooks::*, registers::*, thread_setup::*, win95::*, workers::*};

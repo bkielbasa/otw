@@ -277,6 +277,14 @@ pub(super) fn build<'a>(
     // raise floating-point exceptions for any that are clear.
     uc.reg_write(Reg::FPCW, 0x027F)
         .map_err(|error| RunError::Unicorn("initialising the FPU control word", error))?;
+    // And every x87 register empty (Unicorn starts them valid; an
+    // interpreter that checks the stack (OTW_X86EMU) would overflow it).
+    uc.reg_write(Reg::FPTAG, 0xFFFF)
+        .map_err(|error| RunError::Unicorn("initialising the FPU tag word", error))?;
+    // SSE's the same: every exception masked (Unicorn starts at 0, which
+    // it does not raise #XM for; an interpreter that does would).
+    uc.reg_write(Reg::MXCSR, 0x1F80)
+        .map_err(|error| RunError::Unicorn("initialising MXCSR", error))?;
 
     {
         let mut initial_state = state.borrow_mut();

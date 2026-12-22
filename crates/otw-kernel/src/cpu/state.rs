@@ -197,6 +197,8 @@ pub(super) struct RunState<'a> {
     pub(super) shared_buffers: std::collections::HashMap<u64, (u64, Option<u32>)>,
     /// Views of sections, by address: the section's memory and the size.
     pub(super) section_views: std::collections::HashMap<u32, u64>,
+    /// A 32-bit CPU that interprets its code (`OTW_X86EMU`, #1323).
+    pub(super) interpreter: Option<Rc<super::interpret::Interpreter>>,
 }
 
 impl<'a> RunState<'a> {
@@ -236,6 +238,7 @@ impl<'a> RunState<'a> {
             large_address_aware: false,
             shared_buffers: std::collections::HashMap::new(),
             section_views: std::collections::HashMap::new(),
+            interpreter: None,
         }
     }
 }

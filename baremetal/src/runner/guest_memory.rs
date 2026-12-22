@@ -225,7 +225,7 @@ impl GuestMemory for NativeMemory<'_> {
     }
 
     fn is_arm64(&self) -> bool {
-        Arch::IS_ARM64
+        self.runner.arm64()
     }
 
     fn xmm(&mut self, index: usize) -> u64 {
@@ -339,7 +339,7 @@ impl GuestMemory for NativeMemory<'_> {
     }
 
     fn request_resume_full(&mut self, registers: FullRegisters) {
-        *self.runner.resume.borrow_mut() = Some(Arch::resume_from_full(&registers));
+        *self.runner.resume.borrow_mut() = Some(Arch::resume_from_full(self.regs(), &registers));
         *self.runner.resume_full.borrow_mut() = Some(registers);
     }
 

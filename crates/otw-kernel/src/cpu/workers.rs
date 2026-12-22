@@ -315,5 +315,7 @@ pub(super) fn start_registers(uc: &mut Unicorn<'_, ()>, x64: bool, start: Worker
         }
     }
     uc.reg_write(Reg::EFLAGS, 0x202)?;
+    uc.reg_write(Reg::FPTAG, 0xFFFF)?;
+    uc.reg_write(Reg::MXCSR, 0x1F80)?;
     uc.reg_write(Reg::FPCW, 0x027F)
 }

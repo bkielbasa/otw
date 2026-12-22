@@ -371,13 +371,16 @@ pub fn machine_name(machine: u16) -> &'static str {
 /// The machine of the program in `bytes` (its headers) when a kernel on
 /// `cpu` cannot run it, as the kernel's loader would refuse it
 /// (`ArchProcess::supports_image`): on ARM64 every program but an ARM64
-/// one (x86 and x64 programs need a translator OTW does not have yet,
-/// #1314), on x64 an ARM64 one. None when it runs, or is no PE program.
+/// one and a 32-bit x86 one, which the x86 interpreter runs (#1323; x64
+/// programs need more of it, #1314), on x64 an ARM64 one. None when it
+/// runs, or is no PE program.
 pub fn other_machine(bytes: &[u8], cpu: Cpu) -> Option<u16> {
     let machine = pe_machine(bytes)?;
-    let arm64 = machine == crate::kernel::pe::IMAGE_FILE_MACHINE_ARM64 && headers_are_64bit(bytes)?;
+    let is64 = headers_are_64bit(bytes)?;
+    let arm64 = machine == crate::kernel::pe::IMAGE_FILE_MACHINE_ARM64 && is64;
+    let x86 = machine == crate::kernel::pe::IMAGE_FILE_MACHINE_I386 && !is64;
     match cpu {
-        Cpu::Arm64 => (!arm64).then_some(machine),
+        Cpu::Arm64 => (!arm64 && !x86).then_some(machine),
         Cpu::X64 => arm64.then_some(machine),
     }
 }
@@ -404,8 +407,8 @@ pub fn other_machine_notice(name: &str, machine: u16, cpu: Cpu) -> (String, Stri
         "{name} can't run on this computer. It is made for {made_for} processors, and this computer has an {} processor.",
         cpu.name()
     );
-    if cpu == Cpu::Arm64 && matches!(made_for, "x86" | "x64") {
-        text.push_str(" OTW on ARM64 does not run x86 or x64 programs yet; look for an ARM64 version of it.");
+    if cpu == Cpu::Arm64 && made_for == "x64" {
+        text.push_str(" OTW on ARM64 does not run x64 programs yet; look for an ARM64 or 32-bit x86 version of it.");
     } else {
         text.push_str(" Look for a version of it made for this computer.");
     }

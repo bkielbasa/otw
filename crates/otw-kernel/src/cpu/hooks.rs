@@ -702,5 +702,13 @@ pub(super) fn install_hooks<'a>(
         }
     })
     .map_err(|error| RunError::Unicorn("installing interrupt hook", error))?;
+    // OTW_X86EMU: a 32-bit CPU interprets its code (#1323); Unicorn runs
+    // the instructions hooked above.
+    if super::interpret::wanted() && !engine_x64(uc) {
+        let mut hooked = vec![(THUNK_BASE as u64, thunk_end as u64)];
+        hooked.extend(VXD_GATES.iter().map(|&gate| (gate as u64, gate as u64 + 1)));
+        let slice = if state.borrow().process.parallel { 0 } else { super::host_stack::insn_slice() };
+        state.borrow_mut().interpreter = Some(Rc::new(super::interpret::Interpreter::new(hooked, slice)));
+    }
     Ok((code_trace, trace_code))
 }

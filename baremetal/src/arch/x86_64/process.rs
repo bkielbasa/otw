@@ -4,12 +4,11 @@
 
 use alloc::boxed::Box;
 use alloc::format;
-use alloc::vec;
 use alloc::vec::Vec;
 
+use otw_vm::kernel::abi32::{self, exception_name};
 use otw_vm::kernel::context64;
 use otw_vm::kernel::eh;
-use otw_vm::kernel::iat::{THUNK_BASE, THUNK_STRIDE};
 use otw_vm::kernel::memory::{ApiOutcome, FullRegisters, Registers, Resume};
 use otw_vm::kernel::pe::PeImage;
 use otw_vm::kernel::syscall::widen;
@@ -34,54 +33,7 @@ impl ArchProcess for Arch {
     }
 
     fn write_thunks_and_sentinel(runner: &Runner) {
-        // Imports: each thunk makes a system call (`int 0x80; ret`).
-        let thunks = runner.entries.len() as u64 + 1;
-        runner.reserve(THUNK_BASE as u64, thunks * THUNK_STRIDE as u64);
-        let mut code = Vec::with_capacity((thunks * THUNK_STRIDE as u64) as usize);
-        for _ in 0..thunks {
-            code.extend_from_slice(&[0xCD, 0x80, 0xC3, 0x90]);
-        }
-        runner.write(THUNK_BASE as u64, &code);
-        // Small functions the subsystem has machine code for run as that code,
-        // after the thunks: called millions of times, they are far faster
-        // without a system call.
-        {
-            let thunk_end = (THUNK_BASE as u64 + thunks * THUNK_STRIDE as u64 + PAGE - 1) & !(PAGE - 1);
-            let mut leaves: Vec<u8> = Vec::new();
-            let mut placed: Vec<(&'static [u8], u64)> = Vec::new();
-            let mut bound = 0;
-            for entry in runner.entries.iter().filter(|e| e.slot_va != 0) {
-                let Some(native) = runner.syscalls.native(runner.x64, &entry.dll, &entry.name) else { continue };
-                // Code with a slow path is placed once for each import (it
-                // jumps to that import's thunk).
-                let shared = (!native.slow).then(|| placed.iter().find(|(code, _)| core::ptr::eq(*code, native.code))).flatten();
-                let at = match shared {
-                    Some(&(_, at)) => at,
-                    None => {
-                        let at = thunk_end + leaves.len() as u64;
-                        leaves.extend_from_slice(&otw_vm::kernel::syscall::placed(native, at, entry.thunk_va as u64));
-                        leaves.resize((leaves.len() + 15) & !15, 0xCC);
-                        if !native.slow {
-                            placed.push((native.code, at));
-                        }
-                        at
-                    }
-                };
-                runner.syscalls.native_placed(native, at);
-                let slot_size = if runner.x64 { 8 } else { 4 };
-                runner.write(entry.slot_va as u64, &at.to_le_bytes()[..slot_size]);
-                bound += 1;
-            }
-            runner.code.set((THUNK_BASE as u64, thunk_end + leaves.len() as u64));
-            if !leaves.is_empty() {
-                runner.reserve(thunk_end, leaves.len() as u64);
-                runner.write(thunk_end, &leaves);
-                log!("OTW kernel: {bound} imports run as machine code");
-            }
-        }
-        // Where callbacks return.
-        runner.reserve(CALLBACK_RETURN, PAGE);
-        runner.write(CALLBACK_RETURN, &[0xCD, 0x81]);
+        runner.write_x86_thunks();
     }
 
     fn init_peb64(runner: &Runner, peb: u64) {
@@ -128,15 +80,9 @@ impl ArchProcess for Arch {
         return_thunk: u64,
     ) -> UserRegs {
         match param {
-            None => {
-                let mut sp = top & !0xF;
-                if x64 {
-                    sp -= 8;
-                    runner.write(sp, &return_thunk.to_le_bytes());
-                } else {
-                    sp -= 4;
-                    runner.write(sp, &(return_thunk as u32).to_le_bytes());
-                }
+            None if x64 => {
+                let sp = (top & !0xF) - 8;
+                runner.write(sp, &return_thunk.to_le_bytes());
                 UserRegs::new(x64, entry, sp)
             }
             Some(param) if x64 => {
@@ -146,10 +92,9 @@ impl ArchProcess for Arch {
                 regs.rcx = param;
                 regs
             }
-            Some(param) => {
-                let esp = top - 0x10;
-                runner.write(esp, &(return_thunk as u32).to_le_bytes());
-                runner.write(esp + 4, &(param as u32).to_le_bytes());
+            _ => {
+                let (esp, stack) = abi32::thread_stack(top, param, return_thunk);
+                runner.write(esp, &stack);
                 UserRegs::new(false, entry, esp)
             }
         }
@@ -258,7 +203,7 @@ impl ArchProcess for Arch {
         } else if x64 {
             runner.read_u64(regs.rsp + 8 + index as u64 * 8)
         } else {
-            runner.read_u32(regs.rsp + 4 + index as u64 * 4).map(u64::from)
+            abi32::argument(regs.rsp, index, |at| runner.read_u32(at))
         }
     }
 
@@ -267,12 +212,12 @@ impl ArchProcess for Arch {
             regs.rax = outcome.wide.unwrap_or_else(|| widen(outcome.value));
             regs.rsp += 8;
         } else {
-            regs.rax = outcome.value as u64;
-            // A 64-bit result comes back in EDX:EAX.
-            if let Some(wide) = outcome.wide {
-                regs.rdx = wide >> 32;
+            let (eax, edx, esp) = abi32::call_return(regs.rsp, outcome);
+            regs.rax = eax;
+            if let Some(edx) = edx {
+                regs.rdx = edx;
             }
-            regs.rsp += 4 + outcome.arg_count as u64 * 4;
+            regs.rsp = esp;
         }
         regs.rip = return_address;
     }
@@ -311,12 +256,9 @@ impl ArchProcess for Arch {
             regs.r8 = get(2);
             regs.r9 = get(3);
         } else {
-            for &value in args.iter().rev() {
-                sp -= 4;
-                runner.write(sp, &(value as u32).to_le_bytes());
-            }
-            sp -= 4;
-            runner.write(sp, &(CALLBACK_RETURN as u32).to_le_bytes());
+            let (esp, stack) = abi32::callback_stack(caller.rsp, args, CALLBACK_RETURN);
+            runner.write(esp, &stack);
+            sp = esp;
             regs.rbp = ebp.unwrap_or(caller.rbp);
             regs.rcx = ecx.unwrap_or(0);
         }
@@ -387,7 +329,7 @@ impl ArchProcess for Arch {
         set_full_registers(regs, full, with_pc);
     }
 
-    fn resume_from_full(registers: &FullRegisters) -> Resume {
+    fn resume_from_full(_regs: &UserRegs, registers: &FullRegisters) -> Resume {
         Resume {
             eip: registers.rip as u32,
             esp: registers.gpr[4] as u32,
@@ -544,20 +486,7 @@ fn raise_fault(runner: &Runner, regs: &mut UserRegs, vector: u8) -> UserStep {
         runner.end(Ended::Exited(eh::STATUS_STACK_BUFFER_OVERRUN));
         return UserStep::Ended;
     }
-    let (code, params): (u32, Vec<u64>) = match vector {
-        0 => (eh::STATUS_INTEGER_DIVIDE_BY_ZERO, Vec::new()),
-        3 => (0x8000_0003, Vec::new()),
-        4 => (0xC000_0095, Vec::new()),
-        6 => (0xC000_001D, Vec::new()),
-        13 => (eh::STATUS_ACCESS_VIOLATION, vec![0, u64::MAX]),
-        // Read 0, write 1, execute 8 (DEP).
-        14 => (
-            eh::STATUS_ACCESS_VIOLATION,
-            vec![if regs.error & 0x10 != 0 { 8 } else { (regs.error >> 1) & 1 }, regs.fault_address],
-        ),
-        16 | 19 => (0xC000_0090, Vec::new()),
-        _ => (eh::STATUS_ACCESS_VIOLATION, vec![0, 0]),
-    };
+    let (code, params) = abi32::exception_for(vector, regs.error, regs.fault_address);
     // A breakpoint reports the int3 itself.
     let at = if vector == 3 { regs.rip - 1 } else { regs.rip };
     log!("OTW kernel: {} at {at:#x} ({:#x})", exception_name(vector), regs.fault_address);
@@ -592,38 +521,21 @@ fn raise_fault(runner: &Runner, regs: &mut UserRegs, vector: u8) -> UserStep {
         regs.rcx = record;
         regs.rdx = context;
     } else {
-        let esp = regs.rsp as u32;
-        let base = esp.wrapping_sub(0x40 + 12 + eh::RECORD_SIZE + eh::CONTEXT_SIZE) & !0xF;
-        let (record, context) = (base + 12, base + 12 + eh::RECORD_SIZE);
-        let mut frame = vec![0u8; (12 + eh::RECORD_SIZE + eh::CONTEXT_SIZE) as usize];
-        let mut put = |offset: u32, value: u32| frame[offset as usize..offset as usize + 4].copy_from_slice(&value.to_le_bytes());
-        put(0, at as u32);
-        put(4, record);
-        put(8, context);
-        put(12, code);
-        put(12 + 12, at as u32);
-        put(12 + 16, params.len() as u32);
-        for (i, p) in params.iter().enumerate() {
-            put(12 + 20 + i as u32 * 4, *p as u32);
-        }
-        let c = 12 + eh::RECORD_SIZE;
-        put(c, 0x0001_0007); // CONTEXT_FULL
-        for (offset, value) in [
-            (eh::CTX_EDI, regs.rdi),
-            (eh::CTX_ESI, regs.rsi),
-            (eh::CTX_EBX, regs.rbx),
-            (eh::CTX_EDX, regs.rdx),
-            (eh::CTX_ECX, regs.rcx),
-            (eh::CTX_EAX, regs.rax),
-            (eh::CTX_EBP, regs.rbp),
-            (eh::CTX_EFLAGS, regs.rflags),
-            (eh::CTX_ESP, regs.rsp),
-            (eh::CTX_EIP, at),
-        ] {
-            put(c + offset, value as u32);
-        }
-        put(c + 0xBC, arch::USER_CODE32 as u32);
-        put(c + 0xC8, arch::USER_DATA as u32);
+        let context = abi32::Context32 {
+            eax: regs.rax as u32,
+            ecx: regs.rcx as u32,
+            edx: regs.rdx as u32,
+            ebx: regs.rbx as u32,
+            esp: regs.rsp as u32,
+            ebp: regs.rbp as u32,
+            esi: regs.rsi as u32,
+            edi: regs.rdi as u32,
+            eip: at as u32,
+            eflags: regs.rflags as u32,
+            cs: arch::USER_CODE32 as u16,
+            ss: arch::USER_DATA as u16,
+        };
+        let (base, frame) = abi32::dispatch_frame(code, at as u32, &params, &context);
         if !runner.write(base as u64, &frame) {
             return runner.fail_step(format!("{} at {at:#x} (cannot raise it)", exception_name(vector)));
         }
@@ -631,15 +543,4 @@ fn raise_fault(runner: &Runner, regs: &mut UserRegs, vector: u8) -> UserStep {
     }
     regs.rip = runner.dispatcher;
     UserStep::Resume
-}
-
-fn exception_name(vector: u8) -> &'static str {
-    match vector {
-        0 => "division by zero",
-        3 => "breakpoint",
-        6 => "invalid instruction",
-        13 => "protection fault",
-        14 => "access violation",
-        _ => "exception",
-    }
 }

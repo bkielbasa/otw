@@ -80,7 +80,7 @@ impl GuestMemory for UnicornGuestMemory<'_, '_, '_, '_> {
     fn compare_exchange_u32(&mut self, va: u32, current: u32, new: u32) -> Option<Result<u32, u32>> {
         if let Some(run) = self.run {
             let space = run.borrow().process.space.clone();
-            if let Some(outcome) = space.compare_exchange_u32(va as u64, current, new) {
+            if let Some(outcome) = super::interpret::atomically(|| space.compare_exchange_u32(va as u64, current, new)) {
                 return Some(outcome);
             }
         }
