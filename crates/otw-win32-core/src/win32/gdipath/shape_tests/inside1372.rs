@@ -16,8 +16,7 @@ use crate::platform::prelude::*;
 use super::*;
 
 /// Cases that differ from Windows where the solid pen does too.
-const EXCUSED_PATHS: usize = 48;
-const EXCUSED_PIXELS: usize = 1481;
+const EXCUSED_PIXELS: usize = 1480;
 
 const LINES: &str = include_str!("../../testdata/caps1372-inside-windows.txt");
 
@@ -221,10 +220,10 @@ fn check(same: impl Fn(&Case) -> bool, known: &[&str]) -> (Vec<String>, usize) {
     (tally.iter().filter(|(_, t)| t[0] != t[1]).map(|(k, t)| format!("{k}: {} of {}", t[1], t[0])).collect(), excused)
 }
 
-/// Every path is Windows' to the sixteenth, but where the solid pen's
-/// is not: scaled by 1.45 and 1.49, and in a mapping of 1.45, whose boxes
-/// fall between sixteenths, some Ellipses' and RoundRects' curve points
-/// are a sixteenth off with any pen (#1384).
+/// Every path is Windows' to the sixteenth, also scaled by 1.45 and 1.49
+/// and in a mapping of 1.45, whose boxes fall between sixteenths: the
+/// Ellipses' and RoundRects' quarters are built from the box's corners
+/// (#1384).
 #[test]
 fn inside_frame_paths_without_a_turn_and_under_uneven_scales_are_windows() {
     let all = cases();
@@ -235,9 +234,36 @@ fn inside_frame_paths_without_a_turn_and_under_uneven_scales_are_windows() {
             eprintln!("{}\n  windows {:?}\n  ours    {:?}", c.head, c.path, ours);
         }
         ours == c.path
-    }, &["x1.45", "x1.49", "map1.45"]);
+    }, &[]);
     assert_eq!(differ, Vec::<String>::new());
-    assert_eq!(excused, EXCUSED_PATHS);
+    assert_eq!(excused, 0);
+}
+
+/// Without a turn too an Ellipse's and a RoundRect's quarters are built
+/// each from its corner of the box in sixteenths, the half axes made whole
+/// upwards, not round the box's middle (#1384).
+#[test]
+fn quarters_without_a_turn_are_built_from_the_box_corners() {
+    let shape = |setup: &'static str, shape: &'static str, args: Vec<i32>| {
+        path_of(&Case { head: "", setup, pen: "pen", width: 1, shape, args, path: Vec::new(), px: [[0; 5]; 2] })
+    };
+    // Scaled by 1.45: 116 to 696 by 209 to 464 (208.8 rounded); V is 128
+    // (255 halved upwards), so the right end is 128 down from the top
+    // right corner, the left 128 up from the bottom left, both controls
+    // 71 above their own ends.
+    assert_eq!(
+        shape("x1.45", "ellipse", vec![5, 9, 30, 20]),
+        [
+            (696, 337), (696, 266), (567, 209), (406, 209), (245, 209), (116, 266), (116, 336),
+            (116, 407), (245, 464), (406, 464), (567, 464), (696, 407), (696, 337)
+        ]
+    );
+    // Scaled by 1.49 (143 to 620 by 167 to 524): U 239, the top end 381
+    // for the first quarter and 382 for the second, whose control is
+    // ceil(k · 239) = 132 from its own end, 250; the corners 7 wide are
+    // U · 7/20 = 83.65, 84 sixteenths: 536 and 227 on the top side.
+    assert_eq!(shape("x1.49", "ellipse", vec![6, 7, 26, 22])[1..5], [(620, 247), (513, 167), (381, 167), (250, 167)]);
+    assert_eq!(shape("x1.49", "roundrect", vec![6, 7, 26, 22, 7, 9])[3..6], [(536, 167), (227, 167), (180, 167)]);
 }
 
 /// The boxes of the pen's and the brush's pixels are Windows', but

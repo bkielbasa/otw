@@ -834,13 +834,39 @@ fn shape_quad(attrs: &DcAttrs, x1: i32, y1: i32, x2: i32, y2: i32, frame: Frame,
     skewed_inside(attrs, x1, y1, x2, y2, frame, clockwise)
 }
 
+/// The device box `c` (top left, bottom right) on a DC whose transform
+/// keeps the axes as a [`Quad`] in sixteenths, for a figure drawn
+/// `clockwise` or not: K0 its logical top right ([`box_oval`]'s C + U + V,
+/// wherever a transform that mirrors puts it), K1 top left, K2 bottom
+/// left, K3 bottom right.
+fn box_quad(attrs: &DcAttrs, c: [(f64, f64); 2], clockwise: bool) -> Quad {
+    let (sx, sy) = box_axes(attrs);
+    let up = if clockwise { sy } else { -sy };
+    let q16 = |v: f64| (v * 16.0 + 0.5).floor() as i64;
+    let (l, t, r, b) = (q16(c[0].0), q16(c[0].1), q16(c[1].0), q16(c[1].1));
+    let (xu, xd) = if sx < 0.0 { (l, r) } else { (r, l) };
+    let (yv, yd) = if up < 0.0 { (t, b) } else { (b, t) };
+    [(xu, yv), (xd, yv), (xd, yd), (xu, yd)]
+}
+
 /// The [`Oval`] of an Ellipse's or RoundRect's box as the DC's pen
 /// places it (`frame_corners`, or a [`shape_quad`]'s); None for none.
+///
+/// Its whole quarters are built from the box's corners as a turned box's
+/// are ([`quad_bezier`]) also where the transform keeps the axes
+/// (measured, caps1032 `inside1372`, #1384: scaled by 1.45,
+/// Ellipse(5,9,30,20) is 116 to 696 by 209 to 464 sixteenths, V half_up
+/// of 255, so its right end is (696,337), 128 down from the top right
+/// corner, its left (116,336), 128 up from the bottom left, and each
+/// quarter's control points ceil(k·128) = 71 from its own end: (696,266)
+/// and (116,266); the box's middle, 336.5, would put both ends at 337;
+/// every Ellipse and RoundRect path of the probe without a turn).
 fn shape_oval(attrs: &DcAttrs, x1: i32, y1: i32, x2: i32, y2: i32, frame: Frame, clockwise: bool) -> Option<Oval> {
     if let Some(q) = shape_quad(attrs, x1, y1, x2, y2, frame, clockwise) {
         return Some(quad_oval(q));
     }
-    Some(box_oval(attrs, frame_corners(attrs, x1, y1, x2, y2, frame)?, clockwise))
+    let c = frame_corners(attrs, x1, y1, x2, y2, frame)?;
+    Some(quad_oval(box_quad(attrs, c, clockwise)))
 }
 
 /// A shape's device box (top left, bottom right) drawn with a
@@ -1041,12 +1067,17 @@ fn add_round_rect(path: &mut Path, attrs: &DcAttrs, x1: i32, y1: i32, x2: i32, y
     let (xn, yn) = ((-1.0, -x.0), (-1.0, -y.0));
     let mut corners = [oval.part(x, y), oval.part(xn, y), oval.part(xn, yn), oval.part(x, yn)];
     if let Some(q) = oval.quad {
-        // Under a turn each corner is built from the box's corner with
-        // the corners' radii ([`Corners::round_rect`]; the call's box, also
-        // for a PS_INSIDEFRAME pen, whose moved-in U and V it scales:
-        // measured, caps1032 `inside1234`, #1234, all 864 such RoundRects).
+        // Each corner is built from the box's corner with the corners'
+        // radii ([`Corners::round_rect`]; the call's box, also for a
+        // PS_INSIDEFRAME pen, whose moved-in U and V it scales: measured,
+        // caps1032 `inside1234`, #1234, all 864 such RoundRects under a
+        // turn; `inside1372`, #1384, all of them without one, where the
+        // corners shrink with a box less its right and bottom edges too:
+        // caps1102, RoundRect(8,8,50,40,20,14) in GM_COMPATIBLE has V 248
+        // sixteenths and corners 248 · 14/32 = 108.5, 109, high). A flat
+        // box without a turn has no corners.
         let (w, h) = ((i64::from(x2) - i64::from(x1)).abs(), (i64::from(y2) - i64::from(y1)).abs());
-        let (ew, eh) = (i64::from(ew).abs().min(w), i64::from(eh).abs().min(h));
+        let (ew, eh) = if (w == 0 || h == 0) && !turns(attrs) { (0, 0) } else { (i64::from(ew).abs().min(w), i64::from(eh).abs().min(h)) };
         let radii = q.round_rect(ew, w, eh, h);
         for c in &mut corners {
             c.quad = Some(radii);
@@ -1067,35 +1098,10 @@ fn add_round_rect(path: &mut Path, attrs: &DcAttrs, x1: i32, y1: i32, x2: i32, y
 /// height as parts of the box's (at most 1).
 fn round_rect_oval(attrs: &DcAttrs, a: [i32; 4], ew: i32, eh: i32, frame: Frame, clockwise: bool) -> Option<(Oval, f64, f64)> {
     let [x1, y1, x2, y2] = a;
-    if let Some(q) = shape_quad(attrs, x1, y1, x2, y2, frame, clockwise) {
-        // The parts only place the corners' frames; their points are the
-        // box's corners' (`add_round_rect`).
-        let part = |e: i32, d: i32| if d == 0 { 0.0 } else { f64::from(e.unsigned_abs().min(d.unsigned_abs())) / f64::from(d.unsigned_abs()) };
-        return Some((quad_oval(q), part(ew, x2 - x1), part(eh, y2 - y1)));
-    }
-    let [c0, c1] = frame_corners(attrs, x1, y1, x2, y2, frame)?;
-    let (l, t, r, b) = (c0.0, c0.1, c1.0, c1.1);
-    // The corners' size and the rectangle's where the transform puts
-    // them, unrounded: the corners shrink as the rectangle the path
-    // keeps (whole pixels in GM_COMPATIBLE, less its edges) is smaller
-    // than that one, and their radii are whole sixteenths, halves up,
-    // the same at every corner (measured, caps1102: RoundRect(8,8,50,40,
-    // 20,14) has corners 108.5 sixteenths high, which is 109 from the top
-    // and from the bottom; in a mapping of 1.5, RoundRect(6,7,26,22,8,6)
-    // on 22 of its 22.5 pixels has corners of 9 * 22 / 22.5 pixels; a
-    // PS_INSIDEFRAME pen 3 wide in (8,8,50,40) has corners of 20 by 14
-    // at 39/42 and 29/32 of their size).
-    let dev = |x: i32, y: i32| to_device64(attrs, x as f64, y as f64);
-    let (o, e, p1, p2) = (dev(0, 0), dev(ew, eh), dev(x1, y1), dev(x2, y2));
-    let (full_w, full_h) = ((p2.0 - p1.0).abs(), (p2.1 - p1.1).abs());
-    let (mut ew, mut eh) = ((e.0 - o.0).abs().min(full_w), (e.1 - o.1).abs().min(full_h));
-    if ew == 0.0 || eh == 0.0 || full_w == 0.0 || full_h == 0.0 {
-        (ew, eh) = (0.0, 0.0);
-    }
-    let radius = |d: f64| (d * 8.0 + 0.5).floor() / 16.0;
-    let (rx, ry) = if ew == 0.0 { (0.0, 0.0) } else { (radius(ew * (r - l) / full_w), radius(eh * (b - t) / full_h)) };
-    let part = |radius: f64, d: f64| if d == 0.0 { 0.0 } else { 2.0 * radius / d };
-    Some((box_oval(attrs, [c0, c1], clockwise), part(rx, r - l), part(ry, b - t)))
+    // The parts only place the corners' frames; their points are the
+    // box's corners' (`add_round_rect`).
+    let part = |e: i32, d: i32| if d == 0 { 0.0 } else { f64::from(e.unsigned_abs().min(d.unsigned_abs())) / f64::from(d.unsigned_abs()) };
+    Some((shape_oval(attrs, x1, y1, x2, y2, frame, clockwise)?, part(ew, x2 - x1), part(eh, y2 - y1)))
 }
 
 /// What follows an arc in a path.
