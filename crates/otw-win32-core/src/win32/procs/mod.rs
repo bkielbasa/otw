@@ -591,7 +591,8 @@ pub fn describe(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Info {
     let mut modules = vec![Module {
         name: main.rsplit('\\').next().unwrap_or(&main).to_string(),
         path: main.clone(),
-        base: ctx.image_base as u64,
+        // Where it runs: the high base of a program mapped twice (#1470).
+        base: crate::win32::vmem::images::public_base(memory, ctx.image_base),
         size: image_size(memory, ctx.image_base),
     }];
     for module in ctx.modules.borrow().iter().filter(|m| m.image_base != ctx.image_base) {

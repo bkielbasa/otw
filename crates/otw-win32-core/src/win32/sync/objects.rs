@@ -271,7 +271,9 @@ fn program_entry(memory: &mut dyn GuestMemory) -> Option<u64> {
         let peb = memory.read_u32(teb + 0x30)?;
         u64::from(memory.read_u32(peb + 8)?)
     };
-    if base == 0 || base >> 32 != 0 {
+    // (A program mapped twice is named at its high base, #1470: its
+    // headers read at the low view.)
+    if base == 0 || (base >> 32 != 0 && crate::win32::vmem::images::high_base(memory, base as u32) != Some(base)) {
         return None;
     }
     let headers = base as u32 + memory.read_u32(base as u32 + 0x3C)?;

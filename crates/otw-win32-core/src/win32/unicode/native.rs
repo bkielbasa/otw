@@ -536,7 +536,9 @@ pub(super) fn native(
                 let module = if name == "GetModuleHandleExA" { args[1] } else { ansi_arg(ctx, memory, &mut temps, args[1]) };
                 call_a(ctx, memory, dll, "GetModuleHandleA", &[module], caller)
             };
-            let _ = memory.write_ptr(args[2], u64::from(module));
+            // (Where it runs: the high base of a program mapped twice, #1470.)
+            let public = crate::win32::vmem::images::public_base(memory, module);
+            let _ = memory.write_ptr(args[2], public);
             u32::from(module != 0)
         }
         // ── USER32 ──

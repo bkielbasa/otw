@@ -47,6 +47,8 @@ mod collided_tests;
 #[cfg(test)]
 mod guest_run_tests;
 #[cfg(test)]
+mod high_base_tests;
+#[cfg(test)]
 mod noncontinuable_tests;
 #[cfg(test)]
 mod test_support;
@@ -381,8 +383,16 @@ fn table_of(ctx: &ApiContext, memory: &mut dyn GuestMemory, base: u32) -> Rc<Vec
 
 /// RtlLookupFunctionEntry: the image (or table) base and the address of
 /// the RUNTIME_FUNCTION covering `pc`.
+/// For a pc in the high view of a program mapped twice, both are in that
+/// view, where the program runs (#1470): its handlers are called there,
+/// and DISPATCHER_CONTEXT's ImageBase is its HMODULE.
 pub fn lookup(ctx: &ApiContext, memory: &mut dyn GuestMemory, pc: u64) -> Option<(u64, u64)> {
-    let pc = image_view(ctx, memory, pc);
+    let view = image_view(ctx, memory, pc);
+    let shift = pc - view;
+    lookup_low(ctx, memory, view).map(|(base, entry)| if shift == 0 { (base, entry) } else { (base + shift, entry + shift) })
+}
+
+fn lookup_low(ctx: &ApiContext, memory: &mut dyn GuestMemory, pc: u64) -> Option<(u64, u64)> {
     if let Some((base, _)) = module_of(ctx, memory, pc) {
         let table = table_of(ctx, memory, base);
         let rva = (pc - base as u64) as u32;

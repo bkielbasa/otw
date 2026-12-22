@@ -291,6 +291,62 @@ pub fn high_base(memory: &mut dyn GuestMemory, base: u32) -> Option<u64> {
     (linked > u64::from(u32::MAX) && linked as u32 == base).then_some(linked)
 }
 
+// ── The base the program sees (#1470) ────────────────────────────────────
+//
+// Inside the subsystem a module is where it knows it (`image_base`, 32
+// bits: the low view of a program mapped twice). What the program is told
+// (GetModuleHandle, LoadLibrary, the PEB's ImageBaseAddress, toolhelp and
+// EnumProcessModules, RtlPcToFileHeader, RtlLookupFunctionEntry and the
+// DISPATCHER_CONTEXT, GetProcAddress and resources in it) is where it runs,
+// as on Windows: `public_base` and `public_address` on the way out. What
+// it gives back (an HMODULE, an address in its image) may be either view:
+// `internal_address` on the way in (the 64-bit calls' narrowing to 32 bits
+// gives the same for the high view).
+
+/// The base the program is told for the module the subsystem knows at
+/// `base`: its high base for a program mapped twice (`high_base`), `base`
+/// for every other one.
+pub fn public_base(memory: &mut dyn GuestMemory, base: u32) -> u64 {
+    high_base(memory, base).unwrap_or(u64::from(base))
+}
+
+/// An address `va` as the program sees it: the same place in the high
+/// view for an address in a program mapped twice (`high_base`), `va` for
+/// any other address.
+pub fn public_address(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u32) -> u64 {
+    let base = ctx.modules.try_borrow().ok().and_then(|modules| {
+        modules.iter().find(|m| va >= m.image_base && va - m.image_base < m.size).map(|m| m.image_base)
+    });
+    match base.and_then(|base| Some((base, high_base(memory, base)?))) {
+        Some((base, high)) => high + u64::from(va - base),
+        None => u64::from(va),
+    }
+}
+
+/// Name the program's image in its PEB (ImageBaseAddress), where it runs
+/// (`public_base`): a broker reads it there. Done as the process starts.
+pub fn name_in_peb(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
+    let teb = memory.current_tib();
+    if memory.ptr_size() == 8 {
+        if let Some(peb) = memory.read_u64(teb + 0x60).filter(|&p| p != 0 && p >> 32 == 0) {
+            let base = public_base(memory, ctx.image_base);
+            let _ = memory.write_u64(peb as u32 + 0x10, base);
+        }
+    } else if let Some(peb) = memory.read_u32(teb + 0x30).filter(|&p| p != 0 && ctx.shared.borrow().needs_nt) {
+        // ImageBaseAddress at 8 in a 32-bit NT program's PEB: Firefox's
+        // launcher and sandbox broker read it in their child and check
+        // `MZ` there (#194). (Win95's KERNEL32 does not look there.)
+        let _ = memory.write_u32(peb + 8, ctx.image_base);
+    }
+}
+
+/// A module base or an address in a module the program gives, at either
+/// view of a program mapped twice, as the subsystem knows it (the low
+/// view); any other address cut to 32 bits, as the 64-bit calls' do.
+pub fn internal_address(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u64) -> u32 {
+    image_at(ctx, memory, address).map_or(address as u32, |at| at.low)
+}
+
 /// A loaded image an address is in, at either of its addresses (#1449).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ImageAt {
@@ -358,3 +414,7 @@ pub fn give_rights(ctx: &ApiContext, memory: &mut dyn GuestMemory, base: u32) {
 #[cfg(test)]
 #[path = "images_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "public_base_tests.rs"]
+pub(crate) mod public_base_tests;

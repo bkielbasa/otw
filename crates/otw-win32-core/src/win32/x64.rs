@@ -448,6 +448,18 @@ fn returns_code(name: &str, args: &[u64]) -> bool {
     }
 }
 
+/// Whether a function's result is a module's base or an address in a
+/// module's image, given where the program runs: the high view of a
+/// program mapped twice (#1470, `vmem::images::public_address`).
+fn returns_image_address(name: &str) -> bool {
+    matches!(
+        name,
+        "GetModuleHandleA" | "GetModuleHandleW" | "LoadLibraryA" | "LoadLibraryW" | "LoadLibraryExA" | "LoadLibraryExW"
+            | "GetProcAddress" | "FindResourceA" | "FindResourceW" | "FindResourceExA" | "FindResourceExW" | "LoadResource"
+            | "LockResource" | "ImageNtHeader"
+    )
+}
+
 // ── Data above 4 GiB ─────────────────────────────────────────────────────
 //
 // Code a 64-bit program hands over becomes a thunk; its data cannot. A
@@ -979,6 +991,10 @@ pub fn call(
         // A value the subsystem gave back whole.
         None => match given {
             Some((low, whole)) if low == outcome.value => whole,
+            _ if returns_image_address(x64_name) => {
+                let public = crate::win32::vmem::images::public_address(ctx, memory, outcome.value);
+                if public == u64::from(outcome.value) { widen(outcome.value) } else { public }
+            }
             _ => widen(outcome.value),
         },
     };
@@ -1008,9 +1024,14 @@ fn x64_function(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             mask
         }
         "RtlPcToFileHeader" => {
-            let base = module_base(ctx, args[0] as u32);
-            let _ = memory.write_bytes(args[1] as u32, &(base as u64).to_le_bytes());
-            base as u64
+            // Either view of a program mapped twice; told where it runs (#1470).
+            let pc = crate::win32::vmem::images::internal_address(ctx, memory, args[0]);
+            let base = match module_base(ctx, pc) {
+                0 => 0,
+                base => crate::win32::vmem::images::public_base(memory, base),
+            };
+            let _ = memory.write_bytes(args[1] as u32, &base.to_le_bytes());
+            base
         }
         "InitOnceExecuteOnce" => {
             crate::win32::modern::call64(ctx, memory, name, args)?

@@ -538,17 +538,7 @@ impl SystemCalls for ApiContext {
 
     fn starting(&self, memory: &mut dyn GuestMemory) -> Option<u32> {
         // The PEB names the program's image (a broker reads it there).
-        let teb = memory.current_tib();
-        if memory.ptr_size() == 8 {
-            if let Some(peb) = memory.read_u64(teb + 0x60).filter(|&p| p != 0 && p >> 32 == 0) {
-                let _ = memory.write_u64(peb as u32 + 0x10, u64::from(self.image_base));
-            }
-        } else if let Some(peb) = memory.read_u32(teb + 0x30).filter(|&p| p != 0 && self.shared.borrow().needs_nt) {
-            // ImageBaseAddress at 8 in a 32-bit NT program's PEB: Firefox's
-            // launcher and sandbox broker read it in their child and check
-            // `MZ` there (#194). (Win95's KERNEL32 does not look there.)
-            let _ = memory.write_u32(peb + 8, self.image_base);
-        }
+        crate::win32::vmem::images::name_in_peb(self, memory);
         // NTDLL's exports and their stubs, before anything runs (they are
         // at the same places in every process, as Windows' are: a broker
         // reads its target's stubs at its own NTDLL's addresses).

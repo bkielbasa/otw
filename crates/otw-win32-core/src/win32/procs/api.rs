@@ -391,7 +391,9 @@ fn run(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) ->
             let Some(info) = target(ctx, a[0]).and_then(|pid| info_of(ctx, memory, pid)) else {
                 return Some(fail(ctx, ERROR_INVALID_HANDLE));
             };
-            let module = if a[1] == 0 { info.modules.first() } else { info.modules.iter().find(|m| m.base == a[1]) };
+            // (A program mapped twice by either of its bases, #1470.)
+            let named = |m: &&super::Module| m.base == a[1] || (m.base >> 32 != 0 && m.base as u32 == a[1] as u32);
+            let module = if a[1] == 0 { info.modules.first() } else { info.modules.iter().find(named) };
             let Some(module) = module.cloned() else {
                 return Some(fail(ctx, ERROR_INVALID_HANDLE));
             };
