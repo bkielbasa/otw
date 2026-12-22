@@ -478,6 +478,9 @@ pub struct ListView {
     /// items still are when next arranged (#1214): small or state
     /// images given, check boxes turned on or off.
     pub(super) small_again: bool,
+    /// The list has had an item (#1306): version 6's icons have no
+    /// origin of their own before their first (`sync_list_scroll`).
+    pub(super) had_items: bool,
     /// What the large icons' spacing was last taken from (#1084, #1125;
     /// `measure_icon_spacing`): the size it is `ICON_SPACING` more than,
     /// None for none. Not the large image list's as it is now: one taken

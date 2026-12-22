@@ -236,18 +236,37 @@ fn lvm_getviewrect_of_version_5s_icons_is_their_bounds_and_the_client_area() {
 fn lvm_getviewrect_of_version_6s_icons_is_their_items_alone() {
     let (same, elsewhere) = replay_icons(V6, true);
     // (Version 6's large icons' bounds are their cells', #1208: "made" 0
-    // 0 149 204. The 150 steps (183 before #1300's LVM_SCROLL rule met these bounds) whose origin or items are not Windows'
-    // are the origin's, each list from its first such step on, the rule
-    // holding in each: across a list whose horizontal bar never was
-    // (LVM_SCROLL 10,0 and SB_LINERIGHT) and after an item put left of
-    // the others and back, #1305 (large icons 62, small icons 61);
-    // version 6's small icons' origin 0,0 with LVS_NOSCROLL and in a
-    // list that never had an item, #1306 (33); LVS_ALIGNLEFT's columns
-    // and rows, #1307 (large 8, small 19). Its small icons' origin
-    // across as made is Windows', #1213, and down, kept inside the view
-    // where its rectangle is taken again, #1214: "item 3 at 30,20", "400
-    // x 300", "its size again" -2.)
-    assert_eq!((same, elsewhere.len()), (158, 150), "{}", elsewhere.join("\n"));
+    // 0 149 204. Its origin goes inside the view rectangle where that is
+    // taken again, the view not the origin's (#1305: item 3 at -20,2,
+    // -35,0; at 300,200, 0,5), is 0,0 with LVS_NOSCROLL and before the
+    // first item (#1306), and past 0 goes back to 0 at
+    // LVM_DELETEALLITEMS (#1305). The 18 steps whose origin or items are
+    // not Windows' are LVS_ALIGNLEFT small icons' columns and rows, #1307
+    // (150 before #1305 and #1306, 183 before #1300). Its small icons'
+    // origin across as made is Windows', #1213, and down, kept inside
+    // the view, #1214.)
+    assert_eq!((same, elsewhere.len()), (290, 18), "{}", elsewhere.join("\n"));
+}
+
+/// #1305, #1306: where version 6's origin of large and small icons is
+/// not their view's (`v6_origin`), from lv1085v6 (OTW's origin of small
+/// icons 2 down, and 2 across without the small images' room, from its
+/// answer: offset 2,2).
+#[test]
+fn version_6s_origin_with_no_scrolling_no_items_and_emptied() {
+    // LVS_NOSCROLL: 0,0 whatever OTW had.
+    assert_eq!(v6_origin((-20, 30), (2, 2), false, true, false), Some((2, 2)));
+    assert_eq!(v6_origin((-20, 30), (0, 0), false, true, true), Some((0, 0)));
+    // A list that never had an item: 0,0; one that has: its view's.
+    assert_eq!(v6_origin((0, 0), (2, 2), true, false, false), Some((2, 2)));
+    assert_eq!(v6_origin((0, 0), (2, 2), true, true, false), None);
+    // Emptied: large icons 0,34 to 0,0, 32,0 to 0,0; small icons 0,7 to
+    // 0,0, -2,7 (no images) to -2,0, 10,-2 to 0,-2.
+    assert_eq!(v6_origin((0, 34), (0, 0), true, true, true), Some((0, 0)));
+    assert_eq!(v6_origin((32, 0), (0, 0), true, true, true), Some((0, 0)));
+    assert_eq!(v6_origin((0, 9), (0, 2), true, true, true), Some((0, 2)));
+    assert_eq!(v6_origin((0, 9), (2, 2), true, true, true), Some((0, 2)));
+    assert_eq!(v6_origin((10, 0), (0, 2), true, true, true), Some((0, 0)));
 }
 
 /// #1085, the same run's "lv1085 rows": version 5's list and report

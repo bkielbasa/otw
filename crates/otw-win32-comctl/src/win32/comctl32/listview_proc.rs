@@ -94,8 +94,9 @@ fn view_rect_answer(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) -
                     }
                 }
             });
-            let above = if view == LVS_SMALLICON { 2 } else { 0 };
-            let rect = layout.view_v6(&widths).map_or((-origin.0, above - origin.1, -origin.0, above - origin.1), scrolled);
+            // (None where the origin is: 0 2 0 2 at 0,-2, 2 0 2 0 at -2,0.)
+            let answer = origin_answer(ctx, hwnd);
+            let rect = layout.view_v6(&widths).map_or((-answer.0, -answer.1, -answer.0, -answer.1), scrolled);
             if list_style(ctx, hwnd) & LVS_NOSCROLL != 0 { union(rect, (0, 0, width, height)) } else { rect }
         }
     }
@@ -273,6 +274,15 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                 list.room = None;
                 list.list_view = None;
             });
+            // (Version 6's icons' origin past 0 goes back to it, #1305.)
+            if ctx.shared.borrow().uxtheme.themed && matches!(view_of(ctx, hwnd), LVS_ICON | LVS_SMALLICON) {
+                let offset = origin_offset(ctx, hwnd);
+                with_list(ctx, hwnd, |list| {
+                    if let Some(origin) = v6_origin((list.scrolled_across, list.scrolled), offset, true, true, true) {
+                        (list.scrolled_across, list.scrolled) = origin;
+                    }
+                });
+            }
             invalidate_control(ctx, hwnd);
             1
         }
@@ -1178,15 +1188,9 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                 let _ = memory.write_u32(lparam + 4, y as u32);
                 return 1;
             }
-            let (across, scrolled, flush) = with_list(ctx, hwnd, |list| (list.scrolled_across, list.scrolled, list.small_flush));
-            // (Version 6's small icons: 2 above, where their bounds are 2
-            // under their points; #1066, lv1066.c, run 50547136013:
-            // "origin 0,-2" as made, 0,19 at SB_VERT's 21. And 2 left
-            // where they are 2 right of them, #1213.)
-            let above = if view_of(ctx, hwnd) == LVS_SMALLICON && ctx.shared.borrow().uxtheme.themed { 2 } else { 0 };
-            let left = if above != 0 && !flush { 2 } else { 0 };
-            let _ = memory.write_u32(lparam, (across - left) as u32);
-            let _ = memory.write_u32(lparam + 4, (scrolled - above) as u32);
+            let (x, y) = origin_answer(ctx, hwnd);
+            let _ = memory.write_u32(lparam, x as u32);
+            let _ = memory.write_u32(lparam + 4, y as u32);
             1
         }
         // LVM_GETIMAGELIST and the rest: none.

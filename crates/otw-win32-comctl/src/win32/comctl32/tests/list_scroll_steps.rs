@@ -413,11 +413,12 @@ fn lvm_scroll_of_icons_with_no_room_as_on_windows() {
     // page 91) and OTW did not, 24; its small icons' bar down, 18 and 3;
     // LVS_ALIGNLEFT's bar across after LVM_SCROLL, 9; a vertical bar
     // Windows shows and OTW does not with item 0 at 400,2, 7; small
-    // icons' bounds from 2 down in Windows, 6. Version 6's 107 (253 before #1208's rectangles): its large
-    // icons' rectangles and LVS_ALIGNLEFT lists, #1208 and #1307, and its
-    // small icons' view after an item put aside.)
+    // icons' bounds from 2 down in Windows, 6. Version 6's 85 (107 before
+    // #1305's origin inside the view, 253 before #1208's rectangles): its
+    // LVS_ALIGNLEFT lists, #1307, its large icons far across with an item
+    // put aside, and its small icons' view after an item put aside.)
     let v5 = elsewhere.iter().filter(|line| line.starts_with("version 6 false")).count();
-    assert_eq!((same, v5, elsewhere.len() - v5), (3282, 67, 107), "{}", elsewhere.join("\n"));
+    assert_eq!((same, v5, elsewhere.len() - v5), (3304, 67, 85), "{}", elsewhere.join("\n"));
 }
 
 /// #1300: `no_bar_scroll`'s rule alone, in Windows' numbers (lv1085,

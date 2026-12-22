@@ -134,6 +134,17 @@ pub(super) fn sync_list_scroll(ctx: &ApiContext, memory: &mut dyn GuestMemory, h
                 }
             }
         });
+        let v6 = ctx.shared.borrow().uxtheme.themed;
+        if v6 {
+            let offset = origin_offset(ctx, hwnd);
+            with_list(ctx, hwnd, |list| {
+                list.had_items |= total > 0;
+                if let Some(origin) = v6_origin((list.scrolled_across, list.scrolled), offset, scrolls, list.had_items, false) {
+                    (list.scrolled_across, list.scrolled) = origin;
+                    list.synced = (origin.1, origin.0);
+                }
+            });
+        }
         let room = (height - layout.top).max(0);
         // The view rectangle (#989; Windows, lv977.c and lv989.c, runs
         // 50496805347 and 50504499585): the items' bounds and the origin,
@@ -163,7 +174,16 @@ pub(super) fn sync_list_scroll(ctx: &ApiContext, memory: &mut dyn GuestMemory, h
         };
         keep_inside(room);
         let origin = with_list(ctx, hwnd, |list| (list.scrolled_across, list.scrolled));
-        let rect = kept.map_or_else(|| extent.map_or((origin.0, origin.1, origin.0, origin.1), |e| (e.0.min(origin.0), down_view.map_or(e.1, |view| view.0).min(origin.1), e.2, e.3)), |kept| kept.0);
+        // (Version 6's is its items alone, `IconLayout::view_v6`, not the
+        // origin, #1305: large icons with item 3 at -20,2 and the origin
+        // at -35 make SB_HORZ 0..114 page 109 pos 6, and with it put at
+        // 300,200 0..352 pos 0, the origin back at 0.)
+        let fresh = || match (v6, layout.view_v6(&widths)) {
+            (true, Some(view)) => view,
+            (true, None) => (origin.0, origin.1, origin.0, origin.1),
+            _ => extent.map_or((origin.0, origin.1, origin.0, origin.1), |e| (e.0.min(origin.0), down_view.map_or(e.1, |view| view.0).min(origin.1), e.2, e.3)),
+        };
+        let rect = kept.map_or_else(fresh, |kept| kept.0);
         let size = (rect.2 - rect.0, rect.3 - rect.1);
         // Each bar's way: shown while the view is wider (higher) than the
         // client area, or as wide and reaching past it; not shown but
@@ -179,6 +199,19 @@ pub(super) fn sync_list_scroll(ctx: &ApiContext, memory: &mut dyn GuestMemory, h
         // Taken with the view rectangle, not again as the view scrolls.
         let ways = kept.map_or_else(
             || {
+                // (Version 6's origin goes inside its view, `fresh`: a
+                // view that fits is where it starts, no bar set. Its bars
+                // come for the items' bounds and 2 past them, as version
+                // 5's: Windows' 40 large icons in rows of three cells of
+                // 43, 128 wide, show both in a client area of 150 x 120,
+                // lv1066.c round lv1260, run 50876277559, "icon, bars":
+                // client 129 x 99. The ranges are the view's: `rect`.)
+                let rect = match (v6, extent) {
+                    (true, Some(e)) => (rect.0, rect.1, rect.2.max(e.2), rect.3.max(e.3)),
+                    _ => rect,
+                };
+                let size = (rect.2 - rect.0, rect.3 - rect.1);
+                let origin = if v6 { (rect.0, rect.1) } else { origin };
                 let reaches = |start: i32, end: i32, at: i32, room: i32| start < at || end > at + room;
                 let needs = |extent: i32, start: i32, end: i32, at: i32, room: i32| extent > room || extent == room && reaches(start, end, at, room);
                 let (mut vertical, mut horizontal) = (false, false);
@@ -205,6 +238,17 @@ pub(super) fn sync_list_scroll(ctx: &ApiContext, memory: &mut dyn GuestMemory, h
         let page = ((room - if horizontal { bar } else { 0 }).max(0), (width - if vertical { bar } else { 0 }).max(0));
         keep_inside(page.0);
         let derive = kept.is_none();
+        // Version 6's origin, a view rectangle taken again, goes inside
+        // it, from its start to its last page, whatever the bars (#1305;
+        // lv1085v6: small icons with item 3 at -20,2 and no bar across,
+        // origin -20,-2; large icons with it at 300,200, origin 0,5 and
+        // SB_HORZ 0..352 pos 0, from -20).
+        if derive && v6 && scrolls && total > 0 {
+            with_list(ctx, hwnd, |list| {
+                list.scrolled_across = list.scrolled_across.min(rect.2 - page.1).max(rect.0);
+                list.scrolled = list.scrolled.min(rect.3 - page.0).max(rect.1);
+            });
+        }
         // A bar not shown (#978; Windows, lvicon927.c, run 50481418143):
         // one that never was keeps the range a window's bar has before it
         // is set, 0..100 with no page, once the other bar was shown or
@@ -318,6 +362,46 @@ pub(super) fn sync_list_scroll(ctx: &ApiContext, memory: &mut dyn GuestMemory, h
         }
     }
     layout_header(ctx, memory, hwnd);
+}
+
+/// How far LVM_GETORIGIN's answer of large or small icons is before
+/// where OTW keeps them scrolled to (`scrolled_across`, `scrolled`):
+/// version 6's small icons 2 above, where their bounds are 2 under their
+/// points (#1066, lv1066.c, run 50547136013: "origin 0,-2" as made, 0,19
+/// at SB_VERT's 21), and 2 left where they are 2 right of them (#1213).
+pub(super) fn origin_offset(ctx: &ApiContext, hwnd: u32) -> (i32, i32) {
+    let above = if view_of(ctx, hwnd) == LVS_SMALLICON && ctx.shared.borrow().uxtheme.themed { 2 } else { 0 };
+    let left = if above != 0 && !with_list(ctx, hwnd, |list| list.small_flush) { 2 } else { 0 };
+    (left, above)
+}
+
+/// LVM_GETORIGIN's point of large or small icons.
+pub(super) fn origin_answer(ctx: &ApiContext, hwnd: u32) -> (i32, i32) {
+    let offset = origin_offset(ctx, hwnd);
+    with_list(ctx, hwnd, |list| (list.scrolled_across - offset.0, list.scrolled - offset.1))
+}
+
+/// Version 6's origin of large or small icons where it is not their
+/// view's (#1305, #1306; Windows Server 2025, `lv1066.c` round lv1085,
+/// run 50818262551, `testdata/lv1085v6-windows.txt`), given OTW's
+/// (`scrolled`, as `scrolled_across` and `scrolled` are) and the
+/// offset of its answer (`origin_offset`); None where it is the view's
+/// (`sync_list_scroll`).
+///
+/// * LVS_NOSCROLL: 0,0 always, small icons' bounds at their points
+///   ("LVS_SMALLICON, 130 x 70, 8 items, LVS_NOSCROLL": origin 0,0,
+///   items 0 0 53 152, after an item put at -20,2 and LVM_SCROLL too).
+/// * A list that never had an item: 0,0 ("LVS_SMALLICON, 190 x 150, no
+///   items": 0,0 and view 0 0 0 0 until "one item" makes it 0,-2).
+/// * `emptied` (LVM_DELETEALLITEMS): what was past 0 goes back to 0,
+///   what was before it stays (0,34 to 0,0; small icons 0,7 to 0,0,
+///   -2,7 with no images to -2,0, 10,-2 to 0,-2).
+pub(super) fn v6_origin(scrolled: (i32, i32), offset: (i32, i32), scrolls: bool, had_items: bool, emptied: bool) -> Option<(i32, i32)> {
+    match () {
+        _ if !scrolls || !had_items => Some(offset),
+        _ if emptied => Some((scrolled.0.min(offset.0), scrolled.1.min(offset.1))),
+        _ => None,
+    }
 }
 
 /// The widths of an icon view's labels in its font, kept while no label,
