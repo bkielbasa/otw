@@ -357,6 +357,9 @@ pub fn template_logfont(style: u32, font: &TemplateFont) -> LogFont {
         charset: 1, // DEFAULT_CHARSET
         pitch: 0,
         quality: 0,
+        orientation: 0,
+        out_precision: 0,
+        clip_precision: 0,
         face: Vec::new(),
     };
     if font.point_size == MESSAGE_FONT_POINTS {
@@ -629,6 +632,9 @@ pub fn create_dialog_from(
             charset: 0,
             pitch: 0x22,
             quality: 0,
+            orientation: 0,
+            out_precision: 0,
+            clip_precision: 0,
             face: b"MS Sans Serif".to_vec(),
         })),
         (None, None) => 0,

@@ -100,6 +100,9 @@ pub fn realize(state: &ttfont::State, family: &str, style: u32, em: f32) -> Opti
         charset: 1,
         pitch: 0,
         quality: 0,
+        orientation: 0,
+        out_precision: 0,
+        clip_precision: 0,
         face: family.as_bytes().to_vec(),
     };
     let base = Font::realize_in(fonts::db(), state, &lf)?;

@@ -94,7 +94,7 @@ fn a_rebar_measures_its_labels_in_the_font_wm_setfont_gives() {
     insert(&ctx, &mut memory, hwnd, 0, "Address", 0, (100, 10));
     let small = header_of(&ctx, &mut memory, hwnd, 0).0;
     assert_eq!(small, 4 + width_of(&ctx, "Address") + 4);
-    let lf = crate::win32::gdi::LogFont { height: -30, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, face: b"MS Sans Serif".to_vec() };
+    let lf = crate::win32::gdi::LogFont { height: -30, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, orientation: 0, out_precision: 0, clip_precision: 0, face: b"MS Sans Serif".to_vec() };
     let big = ctx.shared.borrow_mut().gdi.insert(crate::win32::gdi::GdiObject::Font(lf));
     rebar_proc(&ctx, &mut memory, hwnd, user::WM_SETFONT, big, 1);
     assert_eq!(rebar_proc(&ctx, &mut memory, hwnd, 0x0031, 0, 0), big, "WM_GETFONT");

@@ -91,6 +91,9 @@ fn a_raster_fonts_size_on_the_device_is_the_same_at_every_origin() {
         charset: 0,
         pitch: 0,
         quality: 0,
+        orientation: 0,
+        out_precision: 0,
+        clip_precision: 0,
         face: b"MS Sans Serif".to_vec(),
     };
     each(|zero, at, what| {

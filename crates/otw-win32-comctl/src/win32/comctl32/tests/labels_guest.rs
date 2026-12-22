@@ -423,7 +423,7 @@ fn labels_guest(v6: bool) -> Option<usize> {
         ..ApiContext::default()
     };
     // lfQuality NONANTIALIASED_QUALITY, as the guest's font.
-    let lf = crate::win32::gdi::LogFont { height: -16, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 3, face: b"DejaVu Sans".to_vec() };
+    let lf = crate::win32::gdi::LogFont { height: -16, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 3, orientation: 0, out_precision: 0, clip_precision: 0, face: b"DejaVu Sans".to_vec() };
     let font = ctx.shared.borrow_mut().gdi.insert(crate::win32::gdi::GdiObject::Font(lf));
     if !crate::win32::ttfont::handle_font(&ctx.shared.borrow(), font).is_some_and(|f| f.face.win_family == "DejaVu Sans") {
         eprintln!("skipping: DejaVu Sans is not in the fonts folder");
@@ -688,7 +688,7 @@ fn labels_guest(v6: bool) -> Option<usize> {
     run.equal("a status bar's height in its font, a line and 7 (4 in version 6)", status_height, line + if v6 { 4 } else { 7 });
     {
         // BCM_GETIDEALSIZE of each kind of button, in two fonts.
-        let lf = crate::win32::gdi::LogFont { height: -24, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, face: b"DejaVu Sans".to_vec() };
+        let lf = crate::win32::gdi::LogFont { height: -24, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, orientation: 0, out_precision: 0, clip_precision: 0, face: b"DejaVu Sans".to_vec() };
         let big = run.ctx.shared.borrow_mut().gdi.insert(crate::win32::gdi::GdiObject::Font(lf));
         let big_plain = run.measure_in(big, PLAIN_AT);
         let (zero, big_zero, big_line) = (run.extent(font, zero, 1), run.extent(big, zero, 1), run.line_of(big));

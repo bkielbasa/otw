@@ -298,7 +298,7 @@ fn ink_in(ctx: &ApiContext, memory: &mut Reads, canvas: &mut Canvas, mode: &Mode
 }
 
 fn ours(face: &str) -> bool {
-    let lf = crate::win32::gdi::LogFont { height: -16, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset: 1, pitch: 0, quality: 0, face: face.as_bytes().to_vec() };
+    let lf = crate::win32::gdi::LogFont { height: -16, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset: 1, pitch: 0, quality: 0, orientation: 0, out_precision: 0, clip_precision: 0, face: face.as_bytes().to_vec() };
     ttfont::Font::realize(&ttfont::State::default(), &lf).is_some_and(|f| f.face.family == face || f.face.win_family == face)
 }
 

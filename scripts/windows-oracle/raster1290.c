@@ -17,6 +17,22 @@
  *        and no name at 19 charsets and four heights, then at five
  *        charsets bold, italic, four output precisions, four qualities)
  *
+ * Round out1415 (#1415), `raster1290.exe out1415`, prints only:
+ *   out "FACE" cs CHARSET h HEIGHT prec OUTPRECISION got "FACE" tmcs N
+ *       ptf N tm HEIGHT ASCENT INTERNAL AVE MAX wt WEIGHT it ITALIC
+ *       obj SIZEW SIZEA lf HEIGHT WIDTH ESC ORIENT WEIGHT ITALIC UNDERLINE
+ *       STRIKE CHARSET OUTPREC CLIPPREC QUALITY PITCHFAMILY "FACE"
+ *       a OUTPREC CLIPPREC QUALITY PITCHFAMILY "FACE"
+ *       (19 names, raster, TrueType, vector and none, at ANSI, DEFAULT
+ *        and EASTEUROPE charsets, lfHeight 0 and -11, lfOutPrecision 0 to
+ *        10; lf is GetObjectW's LOGFONTW of the HFONT, a GetObjectA's)
+ *   back ... (the same, the other fields at odd values)
+ *   stock N obj SIZE lf ...   (GetObjectW of GetStockObject(10..17))
+ *   ncm N lf ... / icon lf ... (SPI_GETNONCLIENTMETRICS' five fonts,
+ *        SPI_GETICONTITLELOGFONT)
+ *   enumof "FACE" then enum type N lf ... (EnumFontFamiliesExW at
+ *        DEFAULT_CHARSET: each callback's LOGFONTW and font type)
+ *
  * Lines:
  *   cp ACP OEMCP
  *   font "FACE" cs CHARSET h HEIGHT got "FACE" tmcs N ptf N first N last N
@@ -465,6 +481,118 @@ static void map1394(HDC dc) {
     }
 }
 
+/* Round out1415: a LOGFONT's every byte field as GetObjectW gives it
+ * back, and what each output precision maps a name to. */
+static void print_lf(const LOGFONTW *lf) {
+    printf("lf %ld %ld %ld %ld %ld %d %d %d %d %d %d %d %d \"%ls\"", lf->lfHeight, lf->lfWidth, lf->lfEscapement, lf->lfOrientation,
+           lf->lfWeight, lf->lfItalic, lf->lfUnderline, lf->lfStrikeOut, lf->lfCharSet, lf->lfOutPrecision, lf->lfClipPrecision,
+           lf->lfQuality, lf->lfPitchAndFamily, lf->lfFaceName);
+}
+
+static void out_line(HDC dc, const char *tag, const LOGFONTW *asked) {
+    HFONT font = CreateFontIndirectW(asked);
+    HGDIOBJ old = SelectObject(dc, font);
+    WCHAR got[LF_FACESIZE] = {0};
+    GetTextFaceW(dc, LF_FACESIZE, got);
+    TEXTMETRICW tm;
+    GetTextMetricsW(dc, &tm);
+    LOGFONTW back = {0};
+    int size = GetObjectW(font, sizeof back, &back);
+    LOGFONTA back_a = {0};
+    int size_a = GetObjectA(font, sizeof back_a, &back_a);
+    printf("%s \"%ls\" cs %d h %ld prec %d got \"%ls\" tmcs %d ptf %d tm %ld %ld %ld %ld %ld wt %ld it %d obj %d %d ", tag, asked->lfFaceName,
+           asked->lfCharSet, asked->lfHeight, asked->lfOutPrecision, got, tm.tmCharSet, tm.tmPitchAndFamily, tm.tmHeight, tm.tmAscent,
+           tm.tmInternalLeading, tm.tmAveCharWidth, tm.tmMaxCharWidth, tm.tmWeight, tm.tmItalic, size, size_a);
+    print_lf(&back);
+    printf(" a %d %d %d %d \"%s\"\n", back_a.lfOutPrecision, back_a.lfClipPrecision, back_a.lfQuality, back_a.lfPitchAndFamily,
+           back_a.lfFaceName);
+    DeleteObject(SelectObject(dc, old));
+}
+
+static int CALLBACK enum_proc(const LOGFONTW *lf, const TEXTMETRICW *tm, DWORD type, LPARAM seen) {
+    (void)tm;
+    printf("enum type %lu ", type);
+    print_lf(lf);
+    printf("\n");
+    (void)seen;
+    return 1;
+}
+
+static void out1415(HDC dc) {
+    static const wchar_t *faces[] = {L"MS Sans Serif", L"System", L"Courier", L"MS Serif", L"Fixedsys", L"Terminal", L"Small Fonts",
+                                     L"Helv", L"Tms Rmn", L"Arial", L"Times New Roman", L"Courier New", L"Tahoma", L"MS Shell Dlg",
+                                     L"Modern", L"Roman", L"Script", L"No Such Face", L""};
+    static const int charsets[] = {ANSI_CHARSET, DEFAULT_CHARSET, EASTEUROPE_CHARSET};
+    static const int heights[] = {0, -11};
+    for (int f = 0; f < (int)(sizeof faces / sizeof faces[0]); f++)
+        for (int c = 0; c < 3; c++)
+            for (int h = 0; h < 2; h++)
+                for (int p = 0; p <= 10; p++) {
+                    LOGFONTW lf = {0};
+                    lf.lfHeight = heights[h];
+                    lf.lfWeight = 400;
+                    lf.lfCharSet = (BYTE)charsets[c];
+                    lf.lfOutPrecision = (BYTE)p;
+                    wcscpy(lf.lfFaceName, faces[f]);
+                    out_line(dc, "out", &lf);
+                }
+    /* Odd values of the other fields, read back. */
+    static const int odd[][9] = {
+        {450, 900, 1, 1, 1, 3, 2, 5, 0x31},   {0, 900, 2, 255, 7, 7, 0x10, 6, 0x22}, {900, 0, 0, 0, 0, 10, 0x40, 4, 0x12},
+        {0, 0, 0, 0, 0, 11, 0x80, 7, 0xFF},   {0, 0, 0, 0, 0, 255, 0xFF, 255, 0x03}, {0, 0, 0, 0, 0, 8, 3, 1, 0x42},
+        {0, 0, 0, 0, 0, 9, 1, 2, 0x50},
+    };
+    static const wchar_t *back_faces[] = {L"MS Sans Serif", L"Arial", L"No Such Face"};
+    for (int f = 0; f < 3; f++)
+        for (int o = 0; o < (int)(sizeof odd / sizeof odd[0]); o++) {
+            LOGFONTW lf = {0};
+            lf.lfHeight = -13;
+            lf.lfWidth = 5;
+            lf.lfEscapement = odd[o][0];
+            lf.lfOrientation = odd[o][1];
+            lf.lfWeight = 700;
+            lf.lfItalic = (BYTE)odd[o][2];
+            lf.lfUnderline = (BYTE)odd[o][3];
+            lf.lfStrikeOut = (BYTE)odd[o][4];
+            lf.lfOutPrecision = (BYTE)odd[o][5];
+            lf.lfClipPrecision = (BYTE)odd[o][6];
+            lf.lfQuality = (BYTE)odd[o][7];
+            lf.lfPitchAndFamily = (BYTE)odd[o][8];
+            wcscpy(lf.lfFaceName, back_faces[f]);
+            out_line(dc, "back", &lf);
+        }
+    for (int s = 10; s <= 17; s++) {
+        LOGFONTW lf = {0};
+        int size = GetObjectW(GetStockObject(s), sizeof lf, &lf);
+        printf("stock %d obj %d ", s, size);
+        print_lf(&lf);
+        printf("\n");
+    }
+    NONCLIENTMETRICSW ncm = {0};
+    ncm.cbSize = sizeof ncm;
+    SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof ncm, &ncm, 0);
+    const LOGFONTW *nc[] = {&ncm.lfCaptionFont, &ncm.lfSmCaptionFont, &ncm.lfMenuFont, &ncm.lfStatusFont, &ncm.lfMessageFont};
+    for (int i = 0; i < 5; i++) {
+        printf("ncm %d ", i);
+        print_lf(nc[i]);
+        printf("\n");
+    }
+    LOGFONTW icon = {0};
+    SystemParametersInfoW(SPI_GETICONTITLELOGFONT, sizeof icon, &icon, 0);
+    printf("icon ");
+    print_lf(&icon);
+    printf("\n");
+    static const wchar_t *enum_faces[] = {L"Arial", L"Courier New", L"MS Sans Serif", L"Times New Roman", L"System", L"Wingdings",
+                                          L"Terminal", L"Courier", L"Modern", L"Small Fonts", L"Fixedsys"};
+    for (int f = 0; f < (int)(sizeof enum_faces / sizeof enum_faces[0]); f++) {
+        LOGFONTW lf = {0};
+        lf.lfCharSet = DEFAULT_CHARSET;
+        wcscpy(lf.lfFaceName, enum_faces[f]);
+        printf("enumof \"%ls\"\n", enum_faces[f]);
+        EnumFontFamiliesExW(dc, &lf, enum_proc, 0, 0);
+    }
+}
+
 int main(int argc, char **argv) {
     HDC screen = GetDC(NULL);
     HDC dc = CreateCompatibleDC(screen);
@@ -489,6 +617,10 @@ int main(int argc, char **argv) {
     }
     if (argc > 1 && !strcmp(argv[1], "map1394")) {
         map1394(dc);
+        return 0;
+    }
+    if (argc > 1 && !strcmp(argv[1], "out1415")) {
+        out1415(dc);
         return 0;
     }
 

@@ -82,7 +82,7 @@ fn measured() -> Vec<Measured> {
 }
 
 fn logfont(face: &str, height: i32, width: i32, weight: i32) -> LogFont {
-    LogFont { height, width, escapement: 0, weight, italic: false, underline: false, strike: false, charset: 1, pitch: 0, quality: 0, face: face.as_bytes().to_vec() }
+    LogFont { height, width, escapement: 0, weight, italic: false, underline: false, strike: false, charset: 1, pitch: 0, quality: 0, orientation: 0, out_precision: 0, clip_precision: 0, face: face.as_bytes().to_vec() }
 }
 
 /// The families of the font files the probe added on Windows: OTW's own.

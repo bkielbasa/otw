@@ -413,7 +413,7 @@ fn a_controls_line_past_the_face_is_drawn_as_textoutw_draws_it() {
     let units: Vec<u16> = "Zażółć 😀 漢字".encode_utf16().collect();
     let line = FaceLine::new(&ctx, face, &units);
     let FaceLine::Mixed(mixed) = &line else { panic!("laid out with linked fonts") };
-    let lf = LogFont { height: face.height, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, face: Vec::new() };
+    let lf = LogFont { height: face.height, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, orientation: 0, out_precision: 0, clip_precision: 0, face: Vec::new() };
     assert_eq!(line.width(face), layout(&ctx, face, &lf, 0, &units).width());
     assert_eq!(mixed.pieces.len(), "Zażółć 😀 漢字".chars().count());
     // Drawn: the CJK characters ink their own glyphs, unlike '?'.

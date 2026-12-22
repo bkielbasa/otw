@@ -39,7 +39,7 @@ const WINDOWS: &str = include_str!("testdata/fontink-windows.txt");
 const OUTLINES: &str = include_str!("testdata/fontoutline-windows.txt");
 
 fn logfont(face: &str, height: i32, weight: i32, italic: bool, quality: u8) -> LogFont {
-    LogFont { height, width: 0, escapement: 0, weight, italic, underline: false, strike: false, charset: 1, pitch: 0, quality, face: face.as_bytes().to_vec() }
+    LogFont { height, width: 0, escapement: 0, weight, italic, underline: false, strike: false, charset: 1, pitch: 0, quality, orientation: 0, out_precision: 0, clip_precision: 0, face: face.as_bytes().to_vec() }
 }
 
 fn quad(text: &str) -> [i32; 4] {

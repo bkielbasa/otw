@@ -31,7 +31,7 @@ fn a_captions_title_past_the_code_page_is_drawn_with_its_own_glyphs() {
         assert!(caption_title(&shared, &window("Okno", 400)).is_none(), "the code page's title as bytes");
         let Some(FaceLine::Mixed(mixed)) = caption_title(&shared, &window(name, 400)) else { panic!("laid out with linked fonts") };
         assert_eq!(mixed.units, units.len(), "whole");
-        let lf = crate::win32::gdi::LogFont { height: face.height, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, face: Vec::new() };
+        let lf = crate::win32::gdi::LogFont { height: face.height, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, orientation: 0, out_precision: 0, clip_precision: 0, face: Vec::new() };
         assert_eq!(mixed.advances, crate::win32::gdi::mixed::layout(&ctx, face, &lf, 0, &units).advances, "as TextOutW lays it out");
         // Too wide for its room: cut whole characters, "..." after.
         let Some(FaceLine::Mixed(cut)) = caption_title(&shared, &window(name, 150)) else { panic!() };

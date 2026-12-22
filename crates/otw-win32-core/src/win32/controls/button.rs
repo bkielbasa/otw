@@ -769,7 +769,7 @@ pub fn command_link_fonts(ctx: &ApiContext) -> (u32, u32) {
     if made.0 != 0 && shared.gdi.objects.contains_key(&made.0) && shared.gdi.objects.contains_key(&made.1) {
         return (made.0, made.1);
     }
-    let font = |height: i32| GdiObject::Font(LogFont { height, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset: 1, pitch: 0, quality: 0, face: b"Segoe UI".to_vec() });
+    let font = |height: i32| GdiObject::Font(LogFont { height, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset: 1, pitch: 0, quality: 0, orientation: 0, out_precision: 0, clip_precision: 0, face: b"Segoe UI".to_vec() });
     let fonts = (shared.gdi.insert(font(-16)), shared.gdi.insert(font(-12)));
     *shared.gui.ext.get_mut::<LinkFonts>() = LinkFonts(fonts.0, fonts.1);
     fonts

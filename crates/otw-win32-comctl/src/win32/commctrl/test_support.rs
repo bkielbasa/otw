@@ -268,7 +268,7 @@ pub(super) fn repaint(ctx: &ApiContext, program: &mut TbProgram) -> Surface {
 }
 
 pub(super) fn font(ctx: &ApiContext, face: &str, height: i32) -> u32 {
-    let lf = gdi::LogFont { height, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, face: face.as_bytes().to_vec() };
+    let lf = gdi::LogFont { height, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, orientation: 0, out_precision: 0, clip_precision: 0, face: face.as_bytes().to_vec() };
     ctx.shared.borrow_mut().gdi.insert(gdi::GdiObject::Font(lf))
 }
 

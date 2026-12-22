@@ -211,7 +211,7 @@ fn a_virtual_list_of_100_million_rows_keeps_only_its_count_and_states() {
 }
 /// A GDI font of this face and height (a LOGFONT's lfHeight).
 pub(super) fn font_handle(ctx: &ApiContext, face: &str, height: i32) -> u32 {
-    let lf = crate::win32::gdi::LogFont { height, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, face: face.as_bytes().to_vec() };
+    let lf = crate::win32::gdi::LogFont { height, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, orientation: 0, out_precision: 0, clip_precision: 0, face: face.as_bytes().to_vec() };
     ctx.shared.borrow_mut().gdi.insert(crate::win32::gdi::GdiObject::Font(lf))
 }
 

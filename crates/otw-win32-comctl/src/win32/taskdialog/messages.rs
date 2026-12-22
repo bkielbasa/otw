@@ -56,6 +56,9 @@ pub fn open(ctx: &ApiContext, memory: &mut dyn GuestMemory, config: Config) -> u
         charset: 1,
         pitch: 0,
         quality: 0,
+        orientation: 0,
+        out_precision: 0,
+        clip_precision: 0,
         face: b"MS Shell Dlg 2".to_vec(),
     }));
     let (style, ex_style) = styles(&config);

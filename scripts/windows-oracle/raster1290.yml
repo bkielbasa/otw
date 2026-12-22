@@ -1,6 +1,6 @@
 # Characters a raster font lacks, call by call (#1290), and the face the
-# mapper gives a raster name at each charset (round map1394, #1394). Run on Server
-# 2025 and 2022.
+# mapper gives a raster name at each charset (round map1394, #1394) and at
+# each output precision (round out1415, #1415). Run on Server 2025 and 2022.
 name: raster1290
 on:
   push:
@@ -34,6 +34,8 @@ jobs:
           "exit=$LASTEXITCODE" | Add-Content out\raster1290-scan.txt
           cmd /c "bin\raster1290.exe map1394 > out\map1394.txt 2>&1"
           "exit=$LASTEXITCODE" | Add-Content out\map1394.txt
+          cmd /c "bin\raster1290.exe out1415 > out\out1415.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\out1415.txt
       - uses: actions/upload-artifact@v4
         with:
           name: raster1290-${{ matrix.os }}

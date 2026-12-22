@@ -46,7 +46,7 @@ fn a_bands_header_is_drawn() {
 #[test]
 fn an_unthemed_rebars_label_is_text_outs_line_in_its_font_with_the_prefix_drawn() {
     let (ctx, mut memory, hwnd) = bar();
-    let lf = crate::win32::gdi::LogFont { height: -16, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, face: b"DejaVu Sans".to_vec() };
+    let lf = crate::win32::gdi::LogFont { height: -16, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, orientation: 0, out_precision: 0, clip_precision: 0, face: b"DejaVu Sans".to_vec() };
     let font = ctx.shared.borrow_mut().gdi.insert(crate::win32::gdi::GdiObject::Font(lf));
     if !crate::win32::ttfont::handle_font(&ctx.shared.borrow(), font).is_some_and(|f| f.face.win_family == "DejaVu Sans") {
         eprintln!("skipping: DejaVu Sans is not in the fonts folder");
@@ -78,7 +78,7 @@ fn an_unthemed_rebars_label_is_text_outs_line_in_its_font_with_the_prefix_drawn(
 fn a_themed_rebars_label_is_in_the_gui_font_with_its_prefix_underlined() {
     let (ctx, mut memory, hwnd) = bar();
     ctx.shared.borrow_mut().uxtheme.themed = true;
-    let lf = crate::win32::gdi::LogFont { height: -30, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, face: b"MS Sans Serif".to_vec() };
+    let lf = crate::win32::gdi::LogFont { height: -30, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, orientation: 0, out_precision: 0, clip_precision: 0, face: b"MS Sans Serif".to_vec() };
     let big = ctx.shared.borrow_mut().gdi.insert(crate::win32::gdi::GdiObject::Font(lf));
     rebar_proc(&ctx, &mut memory, hwnd, user::WM_SETFONT, big, 1);
     assert_eq!(rebar_proc(&ctx, &mut memory, hwnd, 0x0031, 0, 0), big, "WM_GETFONT");

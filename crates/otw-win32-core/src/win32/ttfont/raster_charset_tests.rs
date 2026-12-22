@@ -92,6 +92,9 @@ fn logfont(line: &Line) -> LogFont {
         charset: line.charset,
         pitch: 0,
         quality: line.quality,
+        orientation: 0,
+        out_precision: line.precision,
+        clip_precision: 0,
         face: line.name.as_bytes().to_vec(),
     }
 }
@@ -178,33 +181,34 @@ fn the_measurements_are_all_there_and_a_raster_name_elsewhere_is_a_name_no_font_
 
 /// Windows gives a raster font only at its charsets (`gdi::raster_charsets`),
 /// whatever the height, weight, italic and quality and every output
-/// precision but OUT_TT_ONLY_PRECIS, which OTW does not keep.
+/// precision but OUT_TT_ONLY_PRECIS, under which it never does (#1415).
 #[test]
 fn a_raster_font_is_itself_only_at_its_charsets() {
     let mut checked = 0;
-    for line in measured().iter().filter(|l| raster(l) && l.precision != OUT_TT_ONLY_PRECIS) {
+    for line in measured().iter().filter(|l| raster(l)) {
         let lf = logfont(line);
         assert!(lf.raster_name());
-        assert_eq!(lf.raster(), line.face == line.name, "{:?} at {}", line.name, line.charset);
+        assert_eq!(lf.raster(), line.face == line.name, "{:?} at {} precision {}", line.name, line.charset, line.precision);
+        if line.precision == OUT_TT_ONLY_PRECIS {
+            assert_ne!(line.face, line.name, "Windows: OUT_TT_ONLY_PRECIS is never a raster font");
+        }
         checked += 1;
     }
-    assert_eq!(checked, 9 * (19 * 4 + 5 * 9));
-    for line in measured().iter().filter(|l| raster(l) && l.precision == OUT_TT_ONLY_PRECIS) {
-        assert_ne!(line.face, line.name, "Windows: OUT_TT_ONLY_PRECIS is never a raster font");
-    }
+    assert_eq!(checked, 9 * (19 * 4 + 5 * 10));
 }
 
 /// Elsewhere it is the TrueType font Windows maps a name no font has to:
 /// GetTextFace answers it, TEXTMETRIC's charset is the one asked for and
 /// TMPF_TRUETYPE is set; where it is itself it keeps its name and is no
-/// TrueType font.
+/// TrueType font. Under OUT_TT_ONLY_PRECIS it is that font at every
+/// charset (#1415).
 #[test]
 fn elsewhere_it_is_the_mapped_truetype_font() {
     let (ctx, mut memory) = (ApiContext::default(), Sparse::new(4));
     let truetype = !fonts::db().faces.is_empty();
     let mut checked = 0;
     let mut differ = Vec::new();
-    for line in measured().iter().filter(|l| raster(l) && l.precision != OUT_TT_ONLY_PRECIS && followed(l)) {
+    for line in measured().iter().filter(|l| raster(l) && followed(l)) {
         let hdc = dc(&ctx, &mut memory, line);
         let what = format!("{:?} cs {} h {} w {} i {} q {}", line.name, line.charset, line.height, line.weight, line.italic, line.quality);
         assert_eq!(text_face(&ctx, &mut memory, hdc), line.face, "{what}");
@@ -232,7 +236,7 @@ fn elsewhere_it_is_the_mapped_truetype_font() {
         call(&ctx, &mut memory, "DeleteDC", &[hdc]);
         checked += 1;
     }
-    assert_eq!(checked, 9 * (17 * 4 + 5 * 9));
+    assert_eq!(checked, 9 * (17 * 4 + 5 * 10));
     // (Arial's sizes are its stand-in's, not followed here: #1377.)
     let count = differ.len();
     differ.sort();

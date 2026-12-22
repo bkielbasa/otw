@@ -84,6 +84,9 @@ pub fn icon_title_font(gui: &GuiState) -> crate::win32::gdi::LogFont {
         charset: bytes[23],
         pitch: bytes[27],
         quality: bytes[26],
+        orientation: v(12),
+        out_precision: bytes[24],
+        clip_precision: bytes[25],
         face: face[..end].to_vec(),
     }
 }

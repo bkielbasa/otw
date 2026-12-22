@@ -333,8 +333,8 @@ fn draw(ctx: &ApiContext, hdc: u32, rec: Record, bounds: Option<RectL>) {
 /// A LOGFONTW and the rest of an EXTLOGFONTW, as Windows writes a font
 /// record (full name and style empty, the PANOSE "no fit").
 fn logfont_w(lf: &LogFont) -> Vec<u8> {
-    let mut b = words(&[lf.height as u32, lf.width as u32, lf.escapement as u32, lf.escapement as u32, lf.weight as u32]);
-    b.extend([lf.italic as u8, lf.underline as u8, lf.strike as u8, lf.charset, 0, 0, lf.quality, lf.pitch]);
+    let mut b = words(&[lf.height as u32, lf.width as u32, lf.escapement as u32, lf.orientation as u32, lf.weight as u32]);
+    b.extend([lf.italic as u8, lf.underline as u8, lf.strike as u8, lf.charset, lf.out_precision, lf.clip_precision, lf.quality, lf.pitch]);
     let mut face: Vec<u16> = unicode::ansi_to_wide(&lf.face);
     face.resize(32, 0);
     face[31] = 0;

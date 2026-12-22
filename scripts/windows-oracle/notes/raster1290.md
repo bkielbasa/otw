@@ -1,12 +1,13 @@
 ---
 program: raster1290.c
-issues: [1290, 1394]
-prints: "for System, MS Sans Serif, Courier, MS Serif, Fixedsys and Terminal at six charsets: the font the mapper gives, and per call (TextOutW, ExtTextOutW with ETO_IGNORELANGUAGE and ETO_GLYPH_INDEX, DrawTextW, TabbedTextOutW, the extents, GetCharWidth32W, GetGlyphIndicesW, GetCharacterPlacementW, the A calls) whether each character the font lacks is its default character or linked; which code points make GDI link a line; round map1394: the face the mapper gives each raster name at nineteen charsets, heights, weights, italic, output precisions and qualities"
+issues: [1290, 1394, 1415]
+prints: "for System, MS Sans Serif, Courier, MS Serif, Fixedsys and Terminal at six charsets: the font the mapper gives, and per call (TextOutW, ExtTextOutW with ETO_IGNORELANGUAGE and ETO_GLYPH_INDEX, DrawTextW, TabbedTextOutW, the extents, GetCharWidth32W, GetGlyphIndicesW, GetCharacterPlacementW, the A calls) whether each character the font lacks is its default character or linked; which code points make GDI link a line; round map1394: the face the mapper gives each raster name at nineteen charsets, heights, weights, italic, output precisions and qualities; round out1415: the face each lfOutPrecision 0 to 10 gives raster, TrueType and vector names, GetObject's LOGFONT of an HFONT, the stock fonts', NONCLIENTMETRICS' and EnumFontFamiliesExW's LOGFONTs"
 kept_as:
   - crates/otw-win32-core/src/win32/gdi/testdata/raster1290-windows.txt
   - crates/otw-win32-core/src/win32/gdi/testdata/raster1290-chars-windows.txt
   - crates/otw-win32-core/src/win32/gdi/testdata/raster1290-scan-windows.txt
   - crates/otw-win32-core/src/win32/ttfont/testdata/map1394-windows.txt
+  - crates/otw-win32-core/src/win32/gdi/testdata/out1415-windows.txt
 ---
 
 # raster1290: `raster1290.c`
@@ -86,4 +87,41 @@ on 2025.
 - Height (0, -11, -13, -16), bold, italic, the quality and the output
   precisions OUT_RASTER_PRECIS, OUT_TT_PRECIS and OUT_DEVICE_PRECIS do
   not change which; OUT_TT_ONLY_PRECIS makes every raster name Arial (Tms Rmn Times New Roman),
-  at the five charsets tried (not followed by OTW: it keeps no lfOutPrecision).
+  at the five charsets tried (followed since #1415, round out1415 below).
+
+## Round out1415 (#1415)
+
+Run 51117862291 (2026-12-22, Server 2025 and 2022, the step
+`raster1290.exe out1415` alone on branch `ci-1415`; the two outputs
+are the same line for line). Server 2025's kept as
+`gdi/testdata/out1415-windows.txt`, replayed by
+`gdi/out_precision_tests.rs`.
+
+- lfOutPrecision 0 to 6, 8 and 9 (and 11, 255) change nothing.
+  OUT_TT_ONLY_PRECIS (7): every raster name (at every charset, Terminal
+  at DEFAULT_CHARSET too) and the vector fonts (Modern, Roman, Script at
+  DEFAULT_CHARSET) are a name no font has: Arial at ANSI, DEFAULT and
+  EASTEUROPE_CHARSET; Tms Rmn Arial where it is itself without it,
+  Times New Roman at EASTEUROPE_CHARSET as before. A TrueType name
+  (Arial, Times New Roman, Courier New, Tahoma, MS Shell Dlg) is itself.
+  OUT_PS_ONLY_PRECIS (10): on a screen DC every name is the System font
+  itself (tmHeight 16, ascent 13, internal leading 3, average 7, max 14,
+  weight 700, tmCharSet 0, tmPitchAndFamily 33) whatever the height,
+  weight and charset asked.
+- GetObjectW (92 bytes) and GetObjectA (60) give back every field as it
+  was given: lfOrientation apart from lfEscapement, lfOutPrecision,
+  lfClipPrecision, lfQuality and lfPitchAndFamily, values no constant
+  has (precision 11 and 255, clip 0xFF, quality 255) and lfItalic 2,
+  lfUnderline 255, lfStrikeOut 7 as they are (OTW gives those as 1).
+- The stock fonts: OEM_FIXED_FONT Terminal 12 x 8 OEM_CHARSET, out 1,
+  clip 2, quality 2, pitch and family 49; ANSI_FIXED_FONT Courier
+  12 x 9, out 0, clip 2, quality 2, 1; ANSI_VAR_FONT MS Sans Serif
+  12 x 9, 0 2 2 2; SYSTEM_FONT and DEVICE_DEFAULT_FONT System 16 x 7
+  bold, 1 2 2 34; SYSTEM_FIXED_FONT Fixedsys 15 x 8, 1 2 2 49;
+  DEFAULT_GUI_FONT MS Shell Dlg -11, every byte field 0.
+- SPI_GETNONCLIENTMETRICS' five fonts and SPI_GETICONTITLELOGFONT:
+  Segoe UI -12, DEFAULT_CHARSET, out 0, clip 0, CLEARTYPE_QUALITY,
+  pitch and family 0.
+- EnumFontFamiliesExW's LOGFONT: OUT_STROKE_PRECIS (3) for a TrueType
+  and a vector font, OUT_STRING_PRECIS (1) for a raster one,
+  CLIP_STROKE_PRECIS, DRAFT_QUALITY.

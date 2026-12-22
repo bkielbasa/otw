@@ -61,7 +61,14 @@ pub fn enum_font_families(
             strike: false,
             charset: 0,
             pitch,
-            quality: 0,
+            // As Windows enumerates them (raster1290.c round out1415,
+            // #1415): DRAFT_QUALITY, CLIP_STROKE_PRECIS, and
+            // OUT_STROKE_PRECIS for a TrueType font, OUT_STRING_PRECIS
+            // for a raster one.
+            quality: 1,
+            orientation: 0,
+            out_precision: if kind == 4 { 3 } else { 1 },
+            clip_precision: 2,
             face: face.to_vec(),
         };
         let logfont = logfont_bytes(&font);
@@ -126,6 +133,9 @@ pub(super) fn read_logfont(memory: &mut dyn GuestMemory, va: u32) -> Option<LogF
         charset: bytes[23],
         pitch: bytes[27],
         quality: bytes[26],
+        orientation: v(12),
+        out_precision: bytes[24],
+        clip_precision: bytes[25],
         face: face_bytes[..end].to_vec(),
     })
 }
@@ -136,7 +146,7 @@ pub(super) fn logfont_bytes(font: &LogFont) -> Vec<u8> {
         font.height,
         font.width,
         font.escapement,
-        font.escapement,
+        font.orientation,
         font.weight,
     ] {
         bytes.extend_from_slice(&value.to_le_bytes());
@@ -146,8 +156,8 @@ pub(super) fn logfont_bytes(font: &LogFont) -> Vec<u8> {
         font.underline as u8,
         font.strike as u8,
         font.charset,
-        0,
-        0,
+        font.out_precision,
+        font.clip_precision,
         font.quality,
         font.pitch,
     ]);

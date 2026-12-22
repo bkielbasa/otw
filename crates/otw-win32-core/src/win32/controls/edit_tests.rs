@@ -636,7 +636,7 @@ fn a_bitmap_face_edit_draws_what_its_code_page_lacks_in_truetype() {
 #[test]
 fn a_raster_font_without_a_height_measures_what_it_lacks_at_the_cell_it_draws() {
     let ctx = ApiContext::default();
-    let lf = gdi::LogFont { height: 0, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, face: b"MS Sans Serif".to_vec() };
+    let lf = gdi::LogFont { height: 0, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, orientation: 0, out_precision: 0, clip_precision: 0, face: b"MS Sans Serif".to_vec() };
     let handle = ctx.shared.borrow_mut().gdi.insert(GdiObject::Font(lf.clone()));
     let font = EditFont::of(&ctx.shared.borrow(), handle);
     assert!(!font.truetype);

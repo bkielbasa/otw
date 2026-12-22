@@ -417,7 +417,7 @@ fn a_changed_item_repaints_its_row_and_version_6_measures_it_as_windows() {
                 _ => (CDRF_NOTIFYITEMDRAW | CDRF_NOTIFYPOSTPAINT, CDRF_NOTIFYPOSTPAINT),
             };
             if case.contains("CDRF_NEWFONT") {
-                let lf = crate::win32::gdi::LogFont { height: -30, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, face: b"Arial".to_vec() };
+                let lf = crate::win32::gdi::LogFont { height: -30, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, orientation: 0, out_precision: 0, clip_precision: 0, face: b"Arial".to_vec() };
                 program.draw_font = Some(ctx.shared.borrow_mut().gdi.insert(crate::win32::gdi::GdiObject::Font(lf)));
             }
             let hwnd = program.hwnd;

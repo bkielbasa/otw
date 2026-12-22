@@ -202,6 +202,9 @@ pub fn shell_dialog_font(ctx: &ApiContext) -> u32 {
         charset: 1,
         pitch: 0,
         quality: 0,
+        orientation: 0,
+        out_precision: 0,
+        clip_precision: 0,
         face: b"MS Shell Dlg 2".to_vec(),
     }));
     shared.gui.ext.get_mut::<ShellFont>().0 = font;

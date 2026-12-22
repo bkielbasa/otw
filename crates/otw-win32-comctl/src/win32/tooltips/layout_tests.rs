@@ -20,7 +20,7 @@ use super::test_support::{BUF, PARENT, TEXT, TI, TOOL, create_tip, hover, info, 
 fn a_tip_is_as_big_as_windows_makes_it_in_the_font_wm_setfont_gives() {
     let (ctx, mut p) = program(8, true);
     let tip = create_tip(&ctx, &mut p, TTS_NOPREFIX);
-    let lf = crate::win32::gdi::LogFont { height: -16, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, face: b"DejaVu Sans".to_vec() };
+    let lf = crate::win32::gdi::LogFont { height: -16, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, orientation: 0, out_precision: 0, clip_precision: 0, face: b"DejaVu Sans".to_vec() };
     let dejavu = ctx.shared.borrow_mut().gdi.insert(crate::win32::gdi::GdiObject::Font(lf));
     if !crate::win32::ttfont::handle_font(&ctx.shared.borrow(), dejavu).is_some_and(|f| f.face.win_family == "DejaVu Sans") {
         eprintln!("skipping: DejaVu Sans is not in the fonts folder");

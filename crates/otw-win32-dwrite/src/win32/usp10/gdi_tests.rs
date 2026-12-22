@@ -201,7 +201,7 @@ fn a_bitmap_faces_arabic_is_shaped_in_truetype() {
         return;
     }
     let face = gfx::pick_face(13, false);
-    let system = LogFont { height: 16, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, face: b"System".to_vec() };
+    let system = LogFont { height: 16, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, orientation: 0, out_precision: 0, clip_precision: 0, face: b"System".to_vec() };
     let lf = gdi::mixed::fallback_logfont(face, &system);
     let units = w("ab سلام.txt");
     let mixed = gdi::mixed::layout(&ctx, face, &lf, 0, &units);

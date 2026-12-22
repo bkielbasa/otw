@@ -175,8 +175,8 @@ fn create_record(object: &GdiObject) -> Option<(u16, Vec<u8>)> {
         // italic, underline, strike-out, charset, precisions, quality,
         // pitch and family, and the face (32 bytes, zero-padded).
         GdiObject::Font(lf) => {
-            let mut bytes = words(&[w(lf.height as u32), w(lf.width as u32), w(lf.escapement as u32), w(lf.escapement as u32), w(lf.weight as u32)]);
-            bytes.extend_from_slice(&[u8::from(lf.italic), u8::from(lf.underline), u8::from(lf.strike), lf.charset, 0, 0, lf.quality, lf.pitch]);
+            let mut bytes = words(&[w(lf.height as u32), w(lf.width as u32), w(lf.escapement as u32), w(lf.orientation as u32), w(lf.weight as u32)]);
+            bytes.extend_from_slice(&[u8::from(lf.italic), u8::from(lf.underline), u8::from(lf.strike), lf.charset, lf.out_precision, lf.clip_precision, lf.quality, lf.pitch]);
             let mut face = lf.face.clone();
             face.truncate(31);
             face.resize(32, 0);

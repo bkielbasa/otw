@@ -134,7 +134,7 @@ fn windows_linked(units: &[u16], measured: &Measured) -> bool {
 }
 
 fn logfont(face: &str, charset: u8, height: i32) -> LogFont {
-    LogFont { height, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset, pitch: 0, quality: 0, face: face.as_bytes().to_vec() }
+    LogFont { height, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset, pitch: 0, quality: 0, orientation: 0, out_precision: 0, clip_precision: 0, face: face.as_bytes().to_vec() }
 }
 
 fn wide(text: &str) -> Vec<u16> {

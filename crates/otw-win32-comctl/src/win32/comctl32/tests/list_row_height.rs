@@ -49,7 +49,7 @@ fn lines(text: &str) -> Vec<Line<'_>> {
 
 /// A GDI font of a face, lfHeight and weight.
 fn font_of(ctx: &ApiContext, face: &str, height: i32, weight: i32) -> u32 {
-    let lf = crate::win32::gdi::LogFont { height, width: 0, escapement: 0, weight, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, face: face.as_bytes().to_vec() };
+    let lf = crate::win32::gdi::LogFont { height, width: 0, escapement: 0, weight, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, orientation: 0, out_precision: 0, clip_precision: 0, face: face.as_bytes().to_vec() };
     ctx.shared.borrow_mut().gdi.insert(crate::win32::gdi::GdiObject::Font(lf))
 }
 

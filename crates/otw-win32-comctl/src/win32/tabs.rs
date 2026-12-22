@@ -202,7 +202,7 @@ fn font_metrics(ctx: &ApiContext, hwnd: u32) -> (i32, i32) {
         return (tm.height, tm.average_width);
     }
     let face = if font == 0 {
-        gdi::LogFont { height: 16, width: 0, escapement: 0, weight: 700, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, face: b"System".to_vec() }.face()
+        gdi::LogFont { height: 16, width: 0, escapement: 0, weight: 700, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, orientation: 0, out_precision: 0, clip_precision: 0, face: b"System".to_vec() }.face()
     } else {
         shared.gdi.font(font).face()
     };
@@ -1257,7 +1257,7 @@ mod tests {
         let ctx = ApiContext::default();
         let hwnd = 0x400;
         let font = |face: &str| {
-            let lf = gdi::LogFont { height: -16, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, face: face.as_bytes().to_vec() };
+            let lf = gdi::LogFont { height: -16, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, orientation: 0, out_precision: 0, clip_precision: 0, face: face.as_bytes().to_vec() };
             ctx.shared.borrow_mut().gdi.insert(gdi::GdiObject::Font(lf))
         };
         let (dejavu, raster) = (font("DejaVu Sans"), font("MS Sans Serif"));
@@ -1369,7 +1369,7 @@ mod tests {
     #[test]
     fn a_tab_is_as_wide_as_draw_text_measures_its_label_in_version_6() {
         let ctx = ApiContext::default();
-        let lf = crate::win32::gdi::LogFont { height: -16, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, face: b"DejaVu Sans".to_vec() };
+        let lf = crate::win32::gdi::LogFont { height: -16, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, orientation: 0, out_precision: 0, clip_precision: 0, face: b"DejaVu Sans".to_vec() };
         let font = ctx.shared.borrow_mut().gdi.insert(crate::win32::gdi::GdiObject::Font(lf));
         if !crate::win32::ttfont::handle_font(&ctx.shared.borrow(), font).is_some_and(|f| f.face.win_family == "DejaVu Sans") {
             eprintln!("skipping: DejaVu Sans is not in the fonts folder");
@@ -2006,7 +2006,7 @@ mod tests {
         assert_eq!(fonts, 8);
         // OTW, in DejaVu Sans 16 (when the fonts folder has it).
         let ctx = ApiContext::default();
-        let lf = gdi::LogFont { height: -16, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, face: b"DejaVu Sans".to_vec() };
+        let lf = gdi::LogFont { height: -16, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, orientation: 0, out_precision: 0, clip_precision: 0, face: b"DejaVu Sans".to_vec() };
         let font = ctx.shared.borrow_mut().gdi.insert(gdi::GdiObject::Font(lf));
         let Some(truetype) = crate::win32::ttfont::handle_font(&ctx.shared.borrow(), font).filter(|f| f.face.win_family == "DejaVu Sans") else {
             eprintln!("skipping: DejaVu Sans is not in the fonts folder");
@@ -2168,7 +2168,7 @@ mod tests {
     }
 
     fn font980(ctx: &ApiContext, height: i32, face: &str) -> u32 {
-        let lf = gdi::LogFont { height, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, face: face.as_bytes().to_vec() };
+        let lf = gdi::LogFont { height, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, orientation: 0, out_precision: 0, clip_precision: 0, face: face.as_bytes().to_vec() };
         ctx.shared.borrow_mut().gdi.insert(gdi::GdiObject::Font(lf))
     }
 

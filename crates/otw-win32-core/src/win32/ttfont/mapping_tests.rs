@@ -64,7 +64,7 @@ fn followed(line: &Line) -> bool {
 }
 
 fn logfont(name: &str, height: i32, pitch: u8, charset: u8) -> LogFont {
-    LogFont { height, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset, pitch, quality: 0, face: name.as_bytes().to_vec() }
+    LogFont { height, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset, pitch, quality: 0, orientation: 0, out_precision: 0, clip_precision: 0, face: name.as_bytes().to_vec() }
 }
 
 fn call(ctx: &ApiContext, memory: &mut Sparse, name: &str, args: &[u32]) -> u32 {

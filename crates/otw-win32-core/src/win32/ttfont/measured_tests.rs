@@ -84,7 +84,7 @@ fn asked() -> Vec<Asked> {
 }
 
 fn logfont(face: &str, height: i32, weight: i32, italic: bool) -> LogFont {
-    LogFont { height, width: 0, escapement: 0, weight, italic, underline: false, strike: false, charset: 1, pitch: 0, quality: 0, face: face.as_bytes().to_vec() }
+    LogFont { height, width: 0, escapement: 0, weight, italic, underline: false, strike: false, charset: 1, pitch: 0, quality: 0, orientation: 0, out_precision: 0, clip_precision: 0, face: face.as_bytes().to_vec() }
 }
 
 /// The font a face asked for realizes, where OTW's stand-in for it does

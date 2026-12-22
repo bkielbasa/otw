@@ -208,6 +208,9 @@ pub fn dispatch(
                 charset: args[8] as u8,
                 pitch: args[12] as u8,
                 quality: args[11] as u8,
+                orientation: a(3),
+                out_precision: args[9] as u8,
+                clip_precision: args[10] as u8,
                 face,
             };
             let handle = ctx.shared.borrow_mut().gdi.insert(GdiObject::Font(font));

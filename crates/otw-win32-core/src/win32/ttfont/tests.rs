@@ -460,6 +460,9 @@ fn names_and_pitches_choose_a_face() {
         charset: 0,
         pitch,
         quality: 0,
+        orientation: 0,
+        out_precision: 0,
+        clip_precision: 0,
         face: face.as_bytes().to_vec(),
     };
     let Some(sans) = db.family_index("Arial") else {
@@ -495,6 +498,9 @@ fn a_logfont_selects_a_variable_fonts_named_instance_and_draws_it_there() {
         charset: 0,
         pitch: 0,
         quality: 0,
+        orientation: 0,
+        out_precision: 0,
+        clip_precision: 0,
         face: face.as_bytes().to_vec(),
     };
     let regular = Font::realize_in(&db, &state, &lf("Test Var", 400)).unwrap();
@@ -532,7 +538,7 @@ fn fetched_fonts() -> Option<std::path::PathBuf> {
 }
 
 fn logfont(face: &str, weight: i32, italic: bool) -> LogFont {
-    LogFont { height: -16, width: 0, escapement: 0, weight, italic, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, face: face.as_bytes().to_vec() }
+    LogFont { height: -16, width: 0, escapement: 0, weight, italic, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, orientation: 0, out_precision: 0, clip_precision: 0, face: face.as_bytes().to_vec() }
 }
 
 #[test]

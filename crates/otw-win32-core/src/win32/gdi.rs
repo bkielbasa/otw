@@ -39,6 +39,8 @@ mod test_support;
 #[cfg(test)]
 mod text_tests;
 #[cfg(test)]
+mod out_precision_tests;
+#[cfg(test)]
 mod raster_tests;
 #[cfg(test)]
 mod mixed_scaled_tests;
@@ -149,8 +151,21 @@ pub struct LogFont {
     /// lfQuality: NONANTIALIASED_QUALITY (3) draws TrueType glyphs
     /// without smoothing.
     pub quality: u8,
+    /// lfOrientation, lfOutPrecision and lfClipPrecision as the program
+    /// gave them: GetObject gives every field back as it was (measured:
+    /// scripts/windows-oracle/raster1290.c round out1415, #1415).
+    /// OUT_TT_ONLY_PRECIS and OUT_PS_ONLY_PRECIS change the font the
+    /// mapper gives (`tt_only`, `ps_only`).
+    pub orientation: i32,
+    pub out_precision: u8,
+    pub clip_precision: u8,
     pub face: Vec<u8>,
 }
+
+/// lfOutPrecision OUT_TT_ONLY_PRECIS.
+pub const OUT_TT_ONLY_PRECIS: u8 = 7;
+/// lfOutPrecision OUT_PS_ONLY_PRECIS.
+pub const OUT_PS_ONLY_PRECIS: u8 = 10;
 
 /// Windows' raster fonts by name: the ones whose size at lfHeight 0 is
 /// the one their cell of 16 selects (hfont1181.c: 16 high, Fixedsys 15).
@@ -190,8 +205,20 @@ impl LogFont {
             charset: 0,
             pitch: 0x22,
             quality: 0,
+            orientation: 0,
+            out_precision: 0,
+            clip_precision: 0,
             face: face.to_vec(),
         }
+    }
+
+    /// A stock font: `named`, with the output and clip precisions and
+    /// the quality GetObject gives for Windows' (measured: raster1290.c
+    /// round out1415, #1415: OUT_STRING_PRECIS for OEM_FIXED_FONT,
+    /// SYSTEM_FONT, DEVICE_DEFAULT_FONT and SYSTEM_FIXED_FONT, else
+    /// OUT_DEFAULT_PRECIS; CLIP_STROKE_PRECIS and PROOF_QUALITY).
+    fn stock(face: &[u8], height: i32, weight: i32, out_precision: u8) -> Self {
+        Self { out_precision, clip_precision: 2, quality: 2, ..Self::named(face, height, weight) }
     }
 
     /// Cell height in pixels, following the Win32 sign convention: negative
@@ -246,10 +273,45 @@ impl LogFont {
     /// TMPF_TRUETYPE; MS PGothic at SHIFTJIS_CHARSET), a TrueType font
     /// (measured: scripts/windows-oracle/raster1290.c round map1394,
     /// #1394, the same on Server 2025 and 2022 and whatever the height,
-    /// weight, italic, quality and output precision but
-    /// OUT_TT_ONLY_PRECIS, which OTW does not keep).
+    /// weight, italic, quality and output precision). Under
+    /// OUT_TT_ONLY_PRECIS (`tt_only`) never: the name is a name no font
+    /// has at every charset (round out1415, #1415).
     pub fn raster(&self) -> bool {
+        !self.tt_only() && self.raster_charset()
+    }
+
+    /// Whether the charset is one Windows gives the raster font named at.
+    fn raster_charset(&self) -> bool {
         raster_charsets(&self.face).is_some_and(|sets| sets.contains(&self.charset))
+    }
+
+    /// lfOutPrecision OUT_TT_ONLY_PRECIS: Windows gives no raster or
+    /// vector font for it, their names are names no font has (Arial at
+    /// ANSI, DEFAULT and EASTEUROPE_CHARSET, Tms Rmn too where it is
+    /// itself without it), a TrueType name its own font (measured:
+    /// scripts/windows-oracle/raster1290.c round out1415, #1415, every
+    /// other value 0 to 9 the same as OUT_DEFAULT_PRECIS).
+    pub fn tt_only(&self) -> bool {
+        self.out_precision == OUT_TT_ONLY_PRECIS
+    }
+
+    /// lfOutPrecision OUT_PS_ONLY_PRECIS: on the screen (no PostScript
+    /// font) Windows gives the System font itself (SYSTEM_FONT's: its
+    /// cell of 16, bold, ANSI_CHARSET) whatever the name, height, weight
+    /// and charset (measured: round out1415, #1415).
+    pub fn ps_only(&self) -> bool {
+        self.out_precision == OUT_PS_ONLY_PRECIS
+    }
+
+    /// The font the mapper realizes for this LOGFONT where it is not the
+    /// LOGFONT itself: under OUT_PS_ONLY_PRECIS the System font
+    /// (`ps_only`).
+    pub fn realized(self) -> LogFont {
+        if self.ps_only() {
+            LogFont::stock(b"System", 16, 700, 1)
+        } else {
+            self
+        }
     }
 
     /// The font Windows' mapper gives a raster font's name at a charset it
@@ -257,11 +319,13 @@ impl LogFont {
     /// name no font has to (`ttfont::mapped_family`), but Times New Roman
     /// for Tms Rmn where that is Arial (measured: scripts/windows-oracle/
     /// raster1290.c round map1394, #1394: Tms Rmn at MAC_CHARSET, the
-    /// European charsets and OEM_CHARSET; MS Serif is Arial there).
+    /// European charsets and OEM_CHARSET; MS Serif is Arial there). Not at
+    /// the charsets it is itself at (ANSI, DEFAULT_CHARSET): there
+    /// OUT_TT_ONLY_PRECIS makes it Arial (round out1415, #1415).
     pub fn raster_elsewhere(&self) -> &'static str {
         let family = crate::win32::ttfont::mapped_family(self.pitch, self.charset);
         let tms_rmn = crate::win32::unicode::ansi_to_string(&self.face).trim().eq_ignore_ascii_case("Tms Rmn");
-        if tms_rmn && family == "Arial" {
+        if tms_rmn && family == "Arial" && !self.raster_charset() {
             "Times New Roman"
         } else {
             family
@@ -882,16 +946,13 @@ impl Default for GdiState {
             (7, GdiObject::Pen(Pen::plain(0, 0, 0x000000))),
             (8, GdiObject::Pen(Pen::plain(5, 1, 0))),
             // OEM_FIXED_FONT: Terminal at OEM_CHARSET (hfont1181.c).
-            (10, GdiObject::Font(LogFont { charset: 255, ..LogFont::named(b"Terminal", 12, 400) })),
-            (11, GdiObject::Font(LogFont::named(b"Courier", 13, 400))),
-            (
-                12,
-                GdiObject::Font(LogFont::named(b"MS Sans Serif", 13, 400)),
-            ),
-            (13, GdiObject::Font(LogFont::named(b"System", 16, 700))),
-            (14, GdiObject::Font(LogFont::named(b"System", 16, 700))),
+            (10, GdiObject::Font(LogFont { charset: 255, ..LogFont::stock(b"Terminal", 12, 400, 1) })),
+            (11, GdiObject::Font(LogFont::stock(b"Courier", 13, 400, 0))),
+            (12, GdiObject::Font(LogFont::stock(b"MS Sans Serif", 13, 400, 0))),
+            (13, GdiObject::Font(LogFont::stock(b"System", 16, 700, 1))),
+            (14, GdiObject::Font(LogFont::stock(b"System", 16, 700, 1))),
             (15, GdiObject::Palette(default_palette())),
-            (16, GdiObject::Font(LogFont::named(b"Fixedsys", 15, 400))),
+            (16, GdiObject::Font(LogFont::stock(b"Fixedsys", 15, 400, 1))),
             // DEFAULT_GUI_FONT: "MS Shell Dlg" 8, as on Windows XP and
             // later (FontSubstitutes makes it Microsoft Sans Serif; GDI here
             // draws it with OTW's bitmap face, `ttfont::BITMAP_STAND_INS`).
@@ -990,9 +1051,12 @@ impl GdiState {
         (STOCK_BASE..DYNAMIC_BASE).contains(&handle)
     }
 
+    /// The font a DC with `handle` selected measures and draws in: the
+    /// LOGFONT as the mapper realizes it (`LogFont::realized`; GetObject
+    /// reads the object itself).
     pub fn font(&self, handle: u32) -> LogFont {
         match self.objects.get(&handle) {
-            Some(GdiObject::Font(font)) => font.clone(),
+            Some(GdiObject::Font(font)) => font.clone().realized(),
             _ => LogFont::named(b"MS Sans Serif", -11, 400),
         }
     }

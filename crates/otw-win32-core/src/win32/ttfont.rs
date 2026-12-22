@@ -252,14 +252,14 @@ fn known(db: &fonts::FontDb, state: &State, name: &str) -> bool {
 
 /// Windows' vector fonts and the TrueType family OTW draws each with.
 /// They are themselves only at DEFAULT_CHARSET and OEM_CHARSET; at any
-/// other charset Windows maps them as a name no font has
-/// (measured: scripts/windows-oracle/hfont1252.c, #1252).
+/// other charset (and under OUT_TT_ONLY_PRECIS, #1415) Windows maps them
+/// as a name no font has (measured: windows-oracle/hfont1252.c, #1252).
 const VECTOR_FONTS: [(&str, &str); 3] = [("Modern", "Arial"), ("Roman", "Times New Roman"), ("Script", "Arial")];
 
 /// The vector font a LOGFONT is, with the family OTW draws it with.
 fn vector_font(lf: &LogFont) -> Option<(&'static str, &'static str)> {
     let name = unicode::ansi_to_string(&lf.face);
-    VECTOR_FONTS.into_iter().find(|(vector, _)| vector.eq_ignore_ascii_case(name.trim())).filter(|_| matches!(lf.charset, 1 | 255))
+    VECTOR_FONTS.into_iter().find(|(vector, _)| vector.eq_ignore_ascii_case(name.trim())).filter(|_| matches!(lf.charset, 1 | 255) && !lf.tt_only())
 }
 
 /// The font Windows' mapper gives a LOGFONT with no name or a name no
@@ -2551,7 +2551,7 @@ impl FaceLine {
     }
 
     fn logfont(face: &crate::win32::gfx::FontFace) -> LogFont {
-        LogFont { height: face.height, width: 0, escapement: 0, weight: if face.bold { 700 } else { 400 }, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, face: Vec::new() }
+        LogFont { height: face.height, width: 0, escapement: 0, weight: if face.bold { 700 } else { 400 }, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, orientation: 0, out_precision: 0, clip_precision: 0, face: Vec::new() }
     }
 
     /// Its width in `face` (what it was laid out in).

@@ -182,6 +182,9 @@ pub fn fallback_logfont(face: &FontFace, lf: &LogFont) -> LogFont {
         charset: 0,
         pitch: 0,
         quality: lf.quality,
+        orientation: 0,
+        out_precision: 0,
+        clip_precision: 0,
         face: FIRST.as_bytes().to_vec(),
     }
 }

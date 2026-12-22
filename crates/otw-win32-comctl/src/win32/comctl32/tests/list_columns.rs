@@ -532,7 +532,7 @@ fn lv_cd(stage: u32, item: i32, rect: (i32, i32, i32, i32), state: u32, lparam: 
 #[test]
 fn version_5_cuts_a_list_mode_label_to_the_width_of_draw_texts_line() {
     let ctx = ApiContext::default();
-    let lf = crate::win32::gdi::LogFont { height: -16, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, face: b"DejaVu Sans".to_vec() };
+    let lf = crate::win32::gdi::LogFont { height: -16, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, orientation: 0, out_precision: 0, clip_precision: 0, face: b"DejaVu Sans".to_vec() };
     let handle = ctx.shared.borrow_mut().gdi.insert(crate::win32::gdi::GdiObject::Font(lf));
     if !crate::win32::ttfont::handle_font(&ctx.shared.borrow(), handle).is_some_and(|f| f.face.win_family == "DejaVu Sans") {
         eprintln!("skipping: DejaVu Sans is not in the fonts folder");
@@ -584,7 +584,7 @@ fn version_5_cuts_a_list_mode_label_to_the_width_of_draw_texts_line() {
 #[test]
 fn a_list_mode_items_label_is_cut_in_version_5_and_whole_in_version_6() {
     let ctx = ApiContext::default();
-    let lf = crate::win32::gdi::LogFont { height: -16, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, face: b"DejaVu Sans".to_vec() };
+    let lf = crate::win32::gdi::LogFont { height: -16, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, orientation: 0, out_precision: 0, clip_precision: 0, face: b"DejaVu Sans".to_vec() };
     let handle = ctx.shared.borrow_mut().gdi.insert(crate::win32::gdi::GdiObject::Font(lf));
     if !crate::win32::ttfont::handle_font(&ctx.shared.borrow(), handle).is_some_and(|f| f.face.win_family == "DejaVu Sans") {
         eprintln!("skipping: DejaVu Sans is not in the fonts folder");

@@ -126,7 +126,7 @@ fn a_tip_tells_its_tools_window_of_its_drawing_as_windows() {
         out.dedup();
         out
     };
-    let lf = crate::win32::gdi::LogFont { height: -30, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, face: b"Arial".to_vec() };
+    let lf = crate::win32::gdi::LogFont { height: -30, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, orientation: 0, out_precision: 0, clip_precision: 0, face: b"Arial".to_vec() };
     let mut checked = 0;
     for (oracle, themed) in [(include_str!("../testdata/draw1013-windows.txt"), false), (include_str!("../testdata/draw1013v6-windows.txt"), true)] {
         let section: Vec<&str> = oracle.lines().skip_while(|l| !l.starts_with("tip (#1013)")).skip(1).take_while(|l| !l.starts_with("tree")).collect();

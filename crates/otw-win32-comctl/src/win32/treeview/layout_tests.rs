@@ -18,7 +18,7 @@ fn a_tree_in_a_truetype_font_measures_its_labels_with_it() {
     let ctx = ApiContext::default();
     let mut memory = Sparse::default();
     let font = |face: &str, height: i32| {
-        let lf = crate::win32::gdi::LogFont { height, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, face: face.as_bytes().to_vec() };
+        let lf = crate::win32::gdi::LogFont { height, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, orientation: 0, out_precision: 0, clip_precision: 0, face: face.as_bytes().to_vec() };
         ctx.shared.borrow_mut().gdi.insert(crate::win32::gdi::GdiObject::Font(lf))
     };
     let (dejavu, raster) = (font("DejaVu Sans", -16), font("MS Sans Serif", -11));
@@ -63,7 +63,7 @@ fn a_trees_rows_are_as_high_as_its_font() {
     let ctx = ApiContext::default();
     let mut memory = Sparse::default();
     let font = |face: &str, height: i32| {
-        let lf = crate::win32::gdi::LogFont { height, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, face: face.as_bytes().to_vec() };
+        let lf = crate::win32::gdi::LogFont { height, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, orientation: 0, out_precision: 0, clip_precision: 0, face: face.as_bytes().to_vec() };
         ctx.shared.borrow_mut().gdi.insert(crate::win32::gdi::GdiObject::Font(lf))
     };
     let (dejavu, smaller, raster) = (font("DejaVu Sans", -16), font("DejaVu Sans", -15), font("MS Sans Serif", -11));

@@ -109,6 +109,9 @@ pub(crate) fn logfont_of(lf: &[u8]) -> LogFont {
         strike: byte(22) != 0,
         charset: byte(23),
         quality: byte(26),
+        orientation: 0,
+        out_precision: 0,
+        clip_precision: 0,
         pitch: byte(27),
         face: String::from_utf16_lossy(&face).into_bytes(),
     }
@@ -544,6 +547,9 @@ impl Gdi {
             charset: 0,
             pitch: 0,
             quality: 0,
+            orientation: 0,
+            out_precision: 0,
+            clip_precision: 0,
             face: b"System".to_vec(),
         });
         let Some(base) = ttfont::Font::realize_in(fonts::db(), player.fonts, &lf) else { return };
