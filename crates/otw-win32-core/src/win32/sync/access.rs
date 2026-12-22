@@ -206,6 +206,11 @@ pub fn kind_of(ctx: &ApiContext, handle: u32) -> Option<Kind> {
     if crate::win32::ipc::mapping_of(ctx, handle).is_some() {
         return Some(Kind::Section);
     }
+    // (A thread another process gave this one, not taken in yet: #1400.)
+    let me = ctx.shared.borrow().pid;
+    if crate::win32::kobj::with(|k| matches!(k.get(me, handle), Some(crate::win32::kobj::Object::Thread { .. }))) {
+        return Some(Kind::Thread);
+    }
     super::process_id(ctx, handle).map(|_| Kind::Process)
 }
 
@@ -278,8 +283,9 @@ fn kept_in(pid: u32, handle: u32, kind: Kind) -> u32 {
 pub fn kept_kind(pid: u32, handle: u32) -> Option<Kind> {
     use crate::win32::kobj::Object;
     crate::win32::kobj::with(|k| match k.get(pid, handle)? {
-        Object::Section { .. } | Object::ReservedSection { .. } => Some(Kind::Section),
+        Object::Section { .. } | Object::ReservedSection { .. } | Object::FileMapping { .. } => Some(Kind::Section),
         Object::Process { .. } => Some(Kind::Process),
+        Object::Thread { .. } => Some(Kind::Thread),
         Object::Event { .. } | Object::Mutex { .. } | Object::Semaphore { .. } | Object::Timer { .. } => Some(Kind::Object),
         _ => None,
     })
@@ -466,4 +472,91 @@ pub fn of(ctx: &ApiContext, handle: u32) -> u32 {
 /// Whether `handle` lacks `right` (any of its bits gives it).
 pub fn denies(ctx: &ApiContext, handle: u32, right: u32) -> bool {
     of(ctx, handle) & right == 0
+}
+
+/// A file handle's rights (#1400).
+pub const FILE_READ_DATA: u32 = 0x1;
+pub const FILE_WRITE_DATA: u32 = 0x2;
+pub const FILE_APPEND_DATA: u32 = 0x4;
+const FILE_READ_ATTRIBUTES: u32 = 0x80;
+/// Every right of a file (FILE_ALL_ACCESS).
+pub const FILE_ALL_ACCESS: u32 = 0x001F_01FF;
+/// What the generic rights are on a file (FILE_GENERIC_READ,
+/// FILE_GENERIC_WRITE, FILE_GENERIC_EXECUTE: `winnt.h`; `faccess1400.c`
+/// measured the three).
+const FILE_GENERIC_READ: u32 = 0x0012_0089;
+const FILE_GENERIC_WRITE: u32 = 0x0012_0116;
+const FILE_GENERIC_EXECUTE: u32 = 0x0012_00A0;
+
+/// The rights `desired` names on a file: the generic ones mapped.
+fn file_mapped(desired: u32) -> u32 {
+    let mut granted = desired & FILE_ALL_ACCESS;
+    for (bit, rights) in [(GENERIC_READ, FILE_GENERIC_READ), (GENERIC_WRITE, FILE_GENERIC_WRITE), (GENERIC_EXECUTE, FILE_GENERIC_EXECUTE), (GENERIC_ALL, FILE_ALL_ACCESS)] {
+        if desired & bit != 0 {
+            granted |= rights;
+        }
+    }
+    granted
+}
+
+/// CreateFile's grant for `desired` (`faccess1400.c`): the rights asked
+/// for, generic ones mapped, with SYNCHRONIZE and FILE_READ_ATTRIBUTES,
+/// FILE_FLAG_OVERLAPPED or not (0 gives 0x100080); MAXIMUM_ALLOWED every
+/// right (OTW checks no file's security here).
+pub fn on_open_file(desired: u32) -> u32 {
+    if desired & MAXIMUM_ALLOWED != 0 {
+        return FILE_ALL_ACCESS;
+    }
+    file_mapped(desired) | SYNCHRONIZE | FILE_READ_ATTRIBUTES
+}
+
+/// DuplicateHandle's grant for a copy of a file handle granted `source`
+/// (`faccess1400.c`, `xproc1380.c`): the source's for
+/// DUPLICATE_SAME_ACCESS, else what was asked, generic rights mapped,
+/// nothing for 0 and MAXIMUM_ALLOWED; asking for a right the source has
+/// not fails with ERROR_ACCESS_DENIED, even one the file was opened with
+/// (a FILE_GENERIC_READ copy of a handle opened to read and write cannot
+/// be copied with FILE_WRITE_DATA), unlike the other kinds' copies.
+pub fn on_duplicate_file(source: u32, desired: u32, options: u32) -> Result<u32, u32> {
+    if options & DUPLICATE_SAME_ACCESS != 0 {
+        return Ok(source);
+    }
+    let asked = file_mapped(desired & !MAXIMUM_ALLOWED);
+    if asked & !source != 0 {
+        return Err(5); // ERROR_ACCESS_DENIED
+    }
+    Ok(asked)
+}
+
+/// The access of this process's file handle `handle`, if it was given
+/// one: kept here, or in `kobj` for a file another process gave it. None:
+/// every right (a handle OTW made with no mask, as before #1400).
+pub fn file_of(ctx: &ApiContext, handle: u32) -> Option<u32> {
+    let me = {
+        let shared = ctx.shared.borrow();
+        if let Some(&access) = shared.file_access.get(&handle) {
+            return Some(access);
+        }
+        if handle < crate::win32::kobj::FIRST_HANDLE || !crate::win32::kobj::any_file_access() {
+            return None;
+        }
+        shared.pid
+    };
+    crate::win32::kobj::with(|k| k.file_access(me, handle))
+}
+
+/// Keep `access` (None: every right) as this process's file handle
+/// `handle`'s.
+pub fn set_file(ctx: &ApiContext, handle: u32, access: Option<u32>) {
+    let mut shared = ctx.shared.borrow_mut();
+    match access {
+        Some(access) => shared.file_access.insert(handle, access),
+        None => shared.file_access.remove(&handle),
+    };
+}
+
+/// Whether this process's file handle `handle` was granted none of
+/// `rights` (a handle given no access has them all, as before #1400).
+pub fn file_denies(ctx: &ApiContext, handle: u32, rights: u32) -> bool {
+    file_of(ctx, handle).is_some_and(|granted| granted & rights == 0)
 }

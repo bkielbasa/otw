@@ -105,6 +105,7 @@ pub(super) fn refuse_closed(ctx: &ApiContext, handle: u32) -> bool {
 pub(super) fn sweep(ctx: &ApiContext) {
     let gone_shared: Vec<(u32, u32)> = {
         let mut shared = ctx.shared.borrow_mut();
+        let me = shared.pid;
         let sync = &mut shared.sync;
         if sync.zombies.is_empty() {
             return;
@@ -123,6 +124,11 @@ pub(super) fn sweep(ctx: &ApiContext) {
             sync.access.remove(&handle);
             if sync.objects.remove(&handle).is_some() {
                 sync.processes.retain(|&h| h != handle);
+                if handle >= crate::win32::kobj::FIRST_HANDLE && !sync.shared.contains_key(&handle) {
+                    // A thread handle another process gave (#1400): its
+                    // handle in `kobj` goes too.
+                    gone_shared.push((me, handle));
+                }
             }
             if let Some(pid) = sync.shared.remove(&handle) {
                 gone_shared.push((pid, handle));

@@ -842,6 +842,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // whether the view may be executable: its sandbox's IPC memory
             // among them (#360).
             const SIZE: u32 = 0x38;
+            if p(0) == 0 || crate::win32::sync::was_closed(ctx, p(0)) {
+                // No handle (xproc1380.c: the NULL a refused DuplicateHandle
+                // left).
+                return ok(0xC000_0008); // STATUS_INVALID_HANDLE
+            }
             let me = ctx.shared.borrow().pid;
             // A process's, thread's or file mapping's: what it was made,
             // opened or duplicated with (#1336, #1368; a section's has
@@ -853,6 +858,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let access = access::kind_of(ctx, p(0))
                 .map(|kind| access::of_kind(ctx, kind, p(0)))
                 .or_else(|| access::object_granted(ctx, p(0)))
+                // A file's (#1400).
+                .or_else(|| access::file_of(ctx, p(0)))
                 .or_else(|| crate::win32::kobj::with(|k| k.get(me, p(0)).map(|_| 0x001F_FFFF)));
             let Some(access) = access else { return ok(STATUS_NOT_IMPLEMENTED) };
             if p(4) != 0 {

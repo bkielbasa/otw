@@ -70,6 +70,17 @@ pub enum Object {
     /// A process's own token (OpenProcessToken): changes to it change
     /// what the process runs as.
     ProcessToken { pid: u32 },
+    /// A thread (thread ids are system-wide, `tid`) of process `pid`, a
+    /// handle to which a process gave another (#1400): signalled once the
+    /// thread ends. The receiving process takes it in as a thread handle
+    /// of its own when it first uses it (`ipc::adopt_files`).
+    Thread { id: u32, pid: u32 },
+    /// A file's mapping (`xp`) a process gave another (#1400): the file (a handle of the mapping's own), its name, the
+    /// mapping's size and page protection. The receiving process takes it
+    /// in as a mapping of its own when it first uses it; its views are
+    /// read from the file, as the giver's are (what a view of the giver's
+    /// wrote reaches them once it reached the file, #1369).
+    FileMapping { file: Arc<std::fs::File>, path: Vec<u8>, size: u32, protect: u32 },
 }
 
 impl std::fmt::Debug for Object {
@@ -87,6 +98,8 @@ impl std::fmt::Debug for Object {
             Object::Timer { manual, due, period } => write!(f, "Timer(manual {manual}, due {due:?}, period {period})"),
             Object::Token { token } => write!(f, "Token({})", token.user.name),
             Object::ProcessToken { pid } => write!(f, "ProcessToken({pid})"),
+            Object::Thread { id, pid } => write!(f, "Thread({id} of {pid})"),
+            Object::FileMapping { path, size, .. } => write!(f, "FileMapping({}, {size:#x})", String::from_utf8_lossy(path)),
         }
     }
 }
@@ -223,6 +236,10 @@ pub struct Kernel {
     /// process can duplicate it out (#1380). A duplicate starts with its
     /// source's; `sync::access` sets what DuplicateHandle granted.
     access: HashMap<(u32, u32), (bool, u32)>,
+    /// The access of handles to open files (`Object::File`), by (process,
+    /// handle): the handle's granted mask (#1400: `sync::access::file_of`).
+    /// A duplicate starts with its source's; none: every right, as before.
+    file_access: HashMap<(u32, u32), u32>,
     /// Pipe ends opened without overlapped I/O (CreatePipe's; a
     /// CreateNamedPipe or CreateFile without FILE_FLAG_OVERLAPPED), by
     /// object: its duplicates and inherited handles are the same open end
@@ -307,6 +324,15 @@ static REVOKED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize:
 /// How many handles have an access of their own here (`Kernel::access`):
 /// a process looks there only while there are any.
 static ACCESS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Whether a handle to an open file was ever given an access here
+/// (`Kernel::file_access`): a process looks there only then.
+static FILE_ACCESS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether a file handle may have an access here (`Kernel::file_access`).
+pub fn any_file_access() -> bool {
+    FILE_ACCESS.load(std::sync::atomic::Ordering::Relaxed)
+}
 
 /// Whether any handle has an access of its own here (`Kernel::access`).
 pub fn any_access() -> bool {
@@ -393,6 +419,18 @@ pub fn take_packets(pid: u32) -> Vec<Packet> {
 /// threads of one ended while it computed stop.
 pub static TERMINATIONS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
+/// Whether a process was ever given a handle to another's thread here
+/// (`Kernel::thread_handle`): a thread's end looks for its waiters only
+/// then.
+static THREADS_GIVEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Thread `id` ended: see [`Kernel::thread_ended`].
+pub fn thread_ended(id: u32) {
+    if THREADS_GIVEN.load(std::sync::atomic::Ordering::Relaxed) {
+        with(|k| k.thread_ended(id));
+    }
+}
+
 /// Process `pid` ended with `code`: see [`Kernel::end`].
 pub fn end(pid: u32, code: u32) -> bool {
     with(|k| k.end(pid, code))
@@ -468,7 +506,28 @@ impl Kernel {
         if let Some(&access) = self.access.get(&(pid, handle)) {
             self.set_access(target, new, Some(access));
         }
+        if let Some(&access) = self.file_access.get(&(pid, handle)) {
+            self.file_access.insert((target, new), access);
+        }
         Some(new)
+    }
+
+    /// Keep `access` (the granted mask; None: every right) as `pid`'s
+    /// handle `handle`'s to an open file (`file_access`).
+    pub fn set_file_access(&mut self, pid: u32, handle: u32, access: Option<u32>) {
+        if access.is_some() {
+            FILE_ACCESS.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        match access {
+            Some(access) => self.file_access.insert((pid, handle), access),
+            None => self.file_access.remove(&(pid, handle)),
+        };
+    }
+
+    /// `pid`'s handle `handle`'s access to an open file, if it was given
+    /// one (`file_access`).
+    pub fn file_access(&self, pid: u32, handle: u32) -> Option<u32> {
+        self.file_access.get(&(pid, handle)).copied()
     }
 
     /// Keep `access` (whether a section's, the granted mask) as `pid`'s
@@ -498,6 +557,7 @@ impl Kernel {
         };
         self.inheritable.remove(&(pid, handle));
         self.set_access(pid, handle, None);
+        self.file_access.remove(&(pid, handle));
         if self.revoked.remove(&(pid, handle)) {
             REVOKED.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
         }
@@ -800,7 +860,8 @@ impl Kernel {
         // The threads of every process waiting on a handle to it here
         // (#1403: one another process gave theirs) are woken, once the
         // lock is let go.
-        let handles_to_it: Vec<u64> = self.objects.iter().filter(|(_, o)| matches!(o, Object::Process { pid: p } if *p == pid)).map(|(&id, _)| id).collect();
+        // (And on a handle to one of its threads, #1400: they ended too.)
+        let handles_to_it: Vec<u64> = self.objects.iter().filter(|(_, o)| matches!(o, Object::Process { pid: p } | Object::Thread { pid: p, .. } if *p == pid)).map(|(&id, _)| id).collect();
         for id in handles_to_it {
             self.wake_waiters(id);
         }
@@ -1218,15 +1279,32 @@ impl Kernel {
             // signalled once it has ended, and for good (the handle keeps
             // the process's exit code: `end` forgets no process).
             Object::Process { pid } => !self.running(*pid),
+            // A thread another process gave it (#1400): once it has ended.
+            Object::Thread { id, .. } => !crate::win32::tid::alive(*id),
             _ => return None,
         })
     }
 
     /// Whether `pid`'s handle is one a wait looks at here
     /// (`sync_signaled`): a shared event, mutex, semaphore or timer, or a
-    /// process another process gave it (#1403).
+    /// process (#1403) or thread (#1400) another process gave it.
     pub fn waitable(&self, pid: u32, handle: u32) -> bool {
-        self.sync_kind(pid, handle).is_some() || matches!(self.get(pid, handle), Some(Object::Process { .. }))
+        self.sync_kind(pid, handle).is_some() || matches!(self.get(pid, handle), Some(Object::Process { .. } | Object::Thread { .. }))
+    }
+
+    /// A handle in `owner` to thread `id` of process `pid` (#1400).
+    pub fn thread_handle(&mut self, owner: u32, id: u32, pid: u32) -> u32 {
+        THREADS_GIVEN.store(true, std::sync::atomic::Ordering::Relaxed);
+        self.create(owner, Object::Thread { id, pid })
+    }
+
+    /// Thread `id` ended: the threads of every process waiting on a handle
+    /// to it here are woken, once the lock is let go (#1400).
+    pub fn thread_ended(&mut self, id: u32) {
+        let handles_to_it: Vec<u64> = self.objects.iter().filter(|(_, o)| matches!(o, Object::Thread { id: t, .. } if *t == id)).map(|(&id, _)| id).collect();
+        for object in handles_to_it {
+            self.wake_waiters(object);
+        }
     }
 
     /// A wait of `thread` of process `pid` that `handle` (signalled)

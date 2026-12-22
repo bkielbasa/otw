@@ -114,6 +114,16 @@ fn handle_args(name: &str) -> &'static [usize] {
     }
 }
 
+/// Take in what another process gave this one among the handles `name`
+/// takes (`ipc::adopt_files`: a file, a thread, a file's mapping, #1400),
+/// before the call looks at them.
+pub fn adopt_given(ctx: &ApiContext, name: &str, args: &[u64]) {
+    let handles: Vec<u64> = handle_args(name).iter().filter_map(|&i| args.get(i).copied()).filter(|&h| h >= u64::from(kobj::FIRST_HANDLE)).collect();
+    if !handles.is_empty() {
+        crate::win32::ipc::adopt_files(ctx, &handles);
+    }
+}
+
 /// KERNEL32's or NTDLL's `name` with its handles as Windows reads them
 /// ([`untag`]); None when none of them changes.
 pub fn untagged(ctx: &ApiContext, name: &str, args: &crate::kernel::syscall::Args) -> Option<crate::kernel::syscall::Args> {
@@ -279,6 +289,14 @@ pub fn refused(ctx: &ApiContext, name: &str, args: &[u64]) -> Option<(u32, usize
     // A standard value whose handle was closed (#1231).
     if is_closed_std(ctx, handle) {
         return Some((ERROR_INVALID_HANDLE, count));
+    }
+    // A file handle without the right (#1400, `faccess1400.c`): ReadFile
+    // needs FILE_READ_DATA, WriteFile FILE_WRITE_DATA or FILE_APPEND_DATA.
+    use crate::win32::sync::access;
+    match name {
+        "ReadFile" if access::file_denies(ctx, handle, access::FILE_READ_DATA) => return Some((ERROR_ACCESS_DENIED, count)),
+        "WriteFile" if access::file_denies(ctx, handle, access::FILE_WRITE_DATA | access::FILE_APPEND_DATA) => return Some((ERROR_ACCESS_DENIED, count)),
+        _ => {}
     }
     if matches!(name, "GetFileSizeEx" | "ReadFile" | "WriteFile") {
         return None;

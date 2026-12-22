@@ -220,6 +220,11 @@ pub struct Child {
     /// inheritable, to the copy of itself it starts as
     /// `-burn.filehandle.*`), and the parent's next handle number.
     files: Vec<(u32, std::fs::File, Vec<u8>)>,
+    /// The access of those of them given one (#1400).
+    file_access: Vec<(u32, u32)>,
+    /// Its parent's files' mappings it gets, by number, with their access
+    /// (#1400: `xp::give_mapping`).
+    mappings: Vec<(u32, kobj::Object, u32)>,
     /// Its parent's NUL devices it gets, by number, with their path.
     null_devices: Vec<(u32, Vec<u8>)>,
     next_handle: u32,
@@ -471,10 +476,11 @@ pub fn is_helper(parent: &ApiContext, child64: bool, options: &LaunchOptions) ->
 }
 
 /// Whether `handle` is one of this process's own (not a `kobj` handle):
-/// a file, or a process, thread or other object of `sync`.
+/// a file, a file's mapping (#1400), or a process, thread or other object
+/// of `sync`.
 pub fn is_own(ctx: &ApiContext, handle: u32) -> bool {
     let shared = ctx.shared.borrow();
-    shared.files.contains_key(&handle) || shared.file_paths.contains_key(&handle) || shared.sync.objects.contains_key(&handle)
+    shared.files.contains_key(&handle) || shared.file_paths.contains_key(&handle) || shared.file_mappings.contains_key(&handle) || shared.sync.objects.contains_key(&handle)
 }
 
 /// Mark (or unmark) a handle of this process's own inheritable: a child
@@ -570,6 +576,15 @@ pub fn prepare(parent: &ApiContext, path: &[u8], command_line: &[u8], directory:
         .iter()
         .filter_map(|&handle| Some((handle, crate::win32::sync::handed_down(parent, handle)?, crate::win32::sync::access::of(parent, handle))))
         .collect();
+    // Its parent's files' mappings (#1400), at their numbers, with their
+    // access.
+    let mappings: Vec<(u32, kobj::Object, u32)> = own
+        .iter()
+        .filter_map(|&handle| {
+            use crate::win32::sync::access;
+            Some((handle, crate::win32::xp::give_mapping(parent, handle)?, access::of_kind(parent, access::Kind::Section, handle)))
+        })
+        .collect();
     // The NUL devices it inherits, and those among its parent's standard
     // handles duplicated for it (by the same number).
     let null_devices: Vec<(u32, u32, Vec<u8>)> = own
@@ -603,6 +618,8 @@ pub fn prepare(parent: &ApiContext, path: &[u8], command_line: &[u8], directory:
     for (handle, _, _) in &files {
         crate::win32::shares::with(|s| s.duplicate((state.pid, *handle), (pid, *handle)));
     }
+    // And the access its parent's had (#1400).
+    let file_access = files.iter().filter_map(|(handle, _, _)| Some((*handle, *state.file_access.get(handle)?))).collect();
     // What stays inheritable in the child, as in its parent.
     let own_inheritable = own
         .iter()
@@ -665,6 +682,8 @@ pub fn prepare(parent: &ApiContext, path: &[u8], command_line: &[u8], directory:
         std_handles_duplicated: duplicated,
         std_given: options.std_handles.is_some(),
         files,
+        file_access,
+        mappings,
         null_devices,
         next_handle,
         sync_handles,
@@ -707,6 +726,7 @@ impl Child {
                 state.files.insert(handle, file);
                 state.file_paths.insert(handle, path);
             }
+            state.file_access.extend(self.file_access.drain(..));
             for (handle, path) in self.null_devices.drain(..) {
                 state.file_paths.insert(handle, path);
             }
@@ -721,6 +741,16 @@ impl Child {
             state.own_inheritable.extend(self.own_inheritable.drain(..));
             if let Some(block) = &self.environment {
                 crate::win32::env::set_given(&mut state.env, block, &self.token);
+            }
+        }
+        if !self.mappings.is_empty() {
+            use crate::win32::sync::access;
+            let ctx = crate::win32::ApiContext { shared: shared.clone(), ..Default::default() };
+            for (handle, mapping, granted) in self.mappings.drain(..) {
+                if let kobj::Object::FileMapping { file, path, size, protect } = mapping {
+                    crate::win32::xp::take_in_mapping(&ctx, handle, &file, &path, size, protect);
+                    access::set_of(&ctx, access::Kind::Section, handle, granted);
+                }
             }
         }
         shared

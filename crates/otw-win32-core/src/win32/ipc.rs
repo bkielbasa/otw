@@ -507,6 +507,8 @@ pub fn mapping_of(ctx: &ApiContext, handle: u32) -> Option<(u64, u32)> {
     let me = pid(ctx);
     let section = kobj::with(|k| match k.get(me, handle) {
         Some(Object::Section { size, protect, .. } | Object::ReservedSection { size, protect, .. }) => Some((*size, *protect)),
+        // A file's another process gave this one, not taken in yet (#1400).
+        Some(Object::FileMapping { size, protect, .. }) => Some((u64::from(*size), *protect)),
         _ => None,
     });
     section.or_else(|| {
@@ -543,7 +545,8 @@ pub(crate) fn section_basic_information(memory: &mut dyn GuestMemory, buffer: u3
 fn object_type(ctx: &ApiContext, handle: u32) -> &'static str {
     let me = pid(ctx);
     let shared = kobj::with(|k| match k.get(me, handle) {
-        Some(Object::Section { .. } | Object::ReservedSection { .. }) => Some("Section"),
+        Some(Object::Section { .. } | Object::ReservedSection { .. } | Object::FileMapping { .. }) => Some("Section"),
+        Some(Object::Thread { .. }) => Some("Thread"),
         Some(Object::PipeEnd { .. }) => Some("File"),
         Some(Object::Process { .. }) => Some("Process"),
         Some(Object::File { .. }) => Some("File"),
@@ -1270,6 +1273,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 return ok(1);
             }
             cancel(ctx, memory, p(0), None);
+            if ctx.shared.borrow().file_mappings.contains_key(&p(0)) {
+                // A file's mapping another process gave (#1400).
+                crate::win32::xp::forget_mapping(ctx, memory, p(0));
+            }
             close_object(ctx, p(0));
             if trace(ctx) {
                 eprintln!("[ipc {me}] CloseHandle {:#x}", p(0));
@@ -1326,19 +1333,38 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 return fail(ERROR_INVALID_HANDLE, 0);
             }
             // (This process's handle to a shared event, mutex, semaphore or
-            // timer is closed through `sync`, which knows it.)
-            let own_sync = |handle: u32| source == me && kobj::with(|k| k.sync_kind(me, handle).is_some());
+            // timer is closed through `sync`, which knows it, and so is a
+            // thread another process gave it once taken in, #1400.)
+            let own_sync = |handle: u32| source == me && (kobj::with(|k| k.sync_kind(me, handle).is_some()) || ctx.shared.borrow().sync.has(handle));
             if kobj::with(|k| k.owns(source, p(1))) {
                 // The copy's access: the source's (DUPLICATE_SAME_ACCESS) or
                 // the one asked for, in whichever process it goes to, read
                 // before the source may close (#1336, #1368, #1373, #1380).
                 let rights = sync::access::kept_kind(source, p(1)).map(|kind| (kind, sync::access::source_access(ctx, source, p(1), kind)));
+                // An open file's: no right the source had not (#1400).
+                let file_rights = if kobj::with(|k| matches!(k.get(source, p(1)), Some(Object::File { .. }))) {
+                    let kept = if source == me { sync::access::file_of(ctx, p(1)) } else { kobj::with(|k| k.file_access(source, p(1))) };
+                    match kept.map(|granted| sync::access::on_duplicate_file(granted, p(4), p(6))) {
+                        Some(Err(error)) => return fail(error, 0),
+                        Some(Ok(access)) => Some(access),
+                        None => None,
+                    }
+                } else {
+                    None
+                };
                 let close_here = close_source && !own_sync(p(1));
+                if close_source && source == me && ctx.shared.borrow().file_mappings.contains_key(&p(1)) {
+                    // A file's mapping another process gave this one (#1400).
+                    crate::win32::xp::forget_mapping(ctx, memory, p(1));
+                }
                 let new = kobj::with(|k| {
                     let new = k.duplicate(source, p(1), target, None);
                     if let Some(new) = new {
                         if p(5) != 0 {
                             k.set_inheritable(target, new, true);
+                        }
+                        if file_rights.is_some() {
+                            k.set_file_access(target, new, file_rights);
                         }
                     }
                     if close_here && source != me && k.sync_kind(source, p(1)).is_some() {
@@ -1384,6 +1410,35 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 }
                 _ => None,
             };
+            // A thread of this process's or one it has a handle to (#1400):
+            // a handle to it there, as for a process.
+            let own_thread = match p(1) {
+                0xFFFF_FFFE => Some((memory.current_thread(), me, sync::access::ALL_ACCESS)),
+                handle if source == me && sync::access::kind_of(ctx, handle) == Some(sync::access::Kind::Thread) => {
+                    sync::thread_and_process(ctx, handle).map(|(id, pid)| (id, pid, sync::access::of(ctx, handle)))
+                }
+                _ => None,
+            };
+            if let Some((id, pid, source_access)) = own_thread.filter(|_| source == me) {
+                let new = kobj::with(|k| {
+                    let new = k.thread_handle(target, id, pid);
+                    if p(5) != 0 {
+                        k.set_inheritable(target, new, true);
+                    }
+                    new
+                });
+                sync::access::grant_in(target, new, sync::access::Kind::Thread, source_access, p(4), p(6));
+                if close_source && p(1) != 0xFFFF_FFFE {
+                    sync::close(ctx, p(1));
+                }
+                if trace(ctx) {
+                    eprintln!("[ipc {me}] DuplicateHandle thread {id} {:#x} into {target} = {new:#x}", p(1));
+                }
+                if p(3) != 0 {
+                    let _ = memory.write_ptr(p(3), new as u64);
+                }
+                return ok(1);
+            }
             if let Some((pid, source_access)) = own_process.filter(|_| source == me) {
                 let new = kobj::with(|k| k.process_handle(target, pid));
                 sync::access::grant_in(target, new, sync::access::Kind::Process, source_access, p(4), p(6));
@@ -1426,19 +1481,54 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 }
                 return ok(u64::from(new.is_some()));
             }
+            if let Some(mapping) = crate::win32::xp::give_mapping(ctx, p(1)).filter(|_| source == me) {
+                // A file's mapping of this process (#1400): a mapping of
+                // the same file there, with the access asked for.
+                use sync::access::{self, Kind};
+                let source_access = access::of_kind(ctx, Kind::Section, p(1));
+                let new = kobj::with(|k| {
+                    let new = k.create(target, mapping);
+                    if p(5) != 0 {
+                        k.set_inheritable(target, new, true);
+                    }
+                    new
+                });
+                access::grant_in(target, new, Kind::Section, source_access, p(4), p(6));
+                if close_source {
+                    crate::win32::xp::forget_mapping(ctx, memory, p(1));
+                }
+                if trace(ctx) {
+                    eprintln!("[ipc {me}] DuplicateHandle mapping {:#x} into {target} = {new:#x}", p(1));
+                }
+                if p(3) != 0 {
+                    let _ = memory.write_ptr(p(3), new as u64);
+                }
+                return ok(1);
+            }
             if source == me {
-                // A file of this process: the other gets the same open file.
+                // A file of this process: the other gets the same open file,
+                // with no right its handle had not (#1400).
+                let file_rights = match sync::access::file_of(ctx, p(1)).map(|granted| sync::access::on_duplicate_file(granted, p(4), p(6))) {
+                    Some(Err(error)) if ctx.shared.borrow().files.contains_key(&p(1)) => return fail(error, 0),
+                    Some(Ok(access)) => Some(access),
+                    _ => None,
+                };
                 let file = {
                     let shared = ctx.shared.borrow();
                     shared.files.get(&p(1)).and_then(|f| f.try_clone().ok()).map(|f| (f, shared.file_paths.get(&p(1)).cloned().unwrap_or_default()))
                 };
                 if let Some((file, path)) = file {
-                    let new = kobj::with(|k| k.create(target, Object::File { file: std::sync::Arc::new(file), path }));
+                    let new = kobj::with(|k| {
+                        let new = k.create(target, Object::File { file: std::sync::Arc::new(file), path });
+                        k.set_file_access(target, new, file_rights);
+                        new
+                    });
                     crate::win32::shares::with(|s| s.duplicate((me, p(1)), (target, new)));
                     if close_source {
                         let closed = {
                             let mut shared = ctx.shared.borrow_mut();
                             shared.file_paths.remove(&p(1));
+                            shared.file_access.remove(&p(1));
                             shared.files.remove(&p(1))
                         };
                         crate::win32::shares::release(me, Some(p(1)));
@@ -1646,6 +1736,7 @@ pub fn close_object(ctx: &ApiContext, handle: u32) {
     let file = {
         let mut shared = ctx.shared.borrow_mut();
         shared.file_paths.remove(&handle);
+        shared.file_access.remove(&handle);
         shared.own_inheritable.remove(&handle);
         shared.files.remove(&handle)
     };
@@ -1671,18 +1762,36 @@ pub fn adopt_files(ctx: &ApiContext, args: &[u64]) {
         if arg > u32::MAX as u64 || handle < kobj::FIRST_HANDLE || handle >= kobj::FIRST_HANDLE + 0x100_0000 {
             continue;
         }
-        if ctx.shared.borrow().files.contains_key(&handle) {
-            continue;
+        {
+            let shared = ctx.shared.borrow();
+            if shared.files.contains_key(&handle) || shared.file_mappings.contains_key(&handle) || shared.sync.has(handle) {
+                continue;
+            }
         }
         let me = pid(ctx);
-        let file = kobj::with(|k| match k.get(me, handle) {
-            Some(Object::File { file, path }) => file.try_clone().ok().map(|f| (f, path.clone())),
+        enum Given {
+            File(std::fs::File, Vec<u8>),
+            Thread(u32, u32),
+            Mapping(std::sync::Arc<std::fs::File>, Vec<u8>, u32, u32),
+        }
+        let given = kobj::with(|k| match k.get(me, handle) {
+            Some(Object::File { file, path }) => file.try_clone().ok().map(|f| Given::File(f, path.clone())),
+            Some(&Object::Thread { id, pid }) => Some(Given::Thread(id, pid)),
+            Some(Object::FileMapping { file, path, size, protect }) => Some(Given::Mapping(file.clone(), path.clone(), *size, *protect)),
             _ => None,
         });
-        if let Some((file, path)) = file {
-            let mut shared = ctx.shared.borrow_mut();
-            shared.files.insert(handle, file);
-            shared.file_paths.insert(handle, path);
+        match given {
+            Some(Given::File(file, path)) => {
+                let mut shared = ctx.shared.borrow_mut();
+                shared.files.insert(handle, file);
+                shared.file_paths.insert(handle, path);
+            }
+            // A thread or a file's mapping another process gave this one
+            // (#1400): a handle of this process's own to it from now on,
+            // whose access stays in `kobj` with the handle.
+            Some(Given::Thread(id, owner)) => sync::take_in_thread(ctx, handle, id, owner),
+            Some(Given::Mapping(file, path, size, protect)) => crate::win32::xp::take_in_mapping(ctx, handle, &file, &path, size, protect),
+            None => {}
         }
     }
 }

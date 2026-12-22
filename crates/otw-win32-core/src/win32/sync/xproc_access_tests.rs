@@ -9,13 +9,11 @@
 //! mask of its DUPLICATE_SAME_ACCESS copy.
 //!
 //! Each case runs with two processes in the harness: the parent's state,
-//! and the child's `spawn::prepare` made. Not replayed, as OTW cannot hand
-//! these to another process at all (#1400): a file's mapping (`xp`) and a
-//! file (neither keeps an access of its own in OTW), a thread handle put
-//! into or duplicated out of another process, and a process handle
-//! duplicated out of another process (this process's own process and
-//! thread handles live in its own state, which another process cannot
-//! reach).
+//! and the child's `spawn::prepare` made. A thread handle, a file's
+//! mapping (`xp`) and a file go into the child and are inherited with
+//! their access (#1400). Not replayed: a process, thread, file or file's
+//! mapping handle duplicated out of another process (`travels`), as these
+//! live in that process's own state, which another process cannot reach.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -33,6 +31,8 @@ const OUT: u32 = 0x2000;
 const INFO: u32 = 0x2400;
 const SCRATCH: u32 = 0x2600;
 const SIZE: u64 = 0x1_0000;
+/// The probe's file's name (the parent's file the file mappings are of).
+const NAME: u32 = 0x2800;
 
 /// A kind of the probe's: its name, its small right and its every right.
 struct Kind {
@@ -43,11 +43,13 @@ struct Kind {
 
 const KINDS: &[Kind] = &[
     Kind { name: "section", reduced: 4, all: 0x000F_001F },
+    Kind { name: "filesection", reduced: 4, all: 0x000F_001F },
     Kind { name: "event", reduced: 0x0010_0000, all: 0x001F_0003 },
     Kind { name: "mutex", reduced: 0x0010_0000, all: 0x001F_0001 },
     Kind { name: "semaphore", reduced: 0x0010_0000, all: 0x001F_0003 },
     Kind { name: "process", reduced: 0x1000, all: 0x001F_FFFF },
     Kind { name: "thread", reduced: 0x800, all: 0x001F_FFFF },
+    Kind { name: "file", reduced: 0x0012_0089, all: 0x001F_01FF },
 ];
 
 const MODES: &[&str] = &[
@@ -78,9 +80,7 @@ const MODES: &[&str] = &[
 /// `mode` does (see the top).
 fn travels(kind: &str, mode: &str) -> bool {
     match kind {
-        "filesection" | "file" => false,
-        "thread" => mode.starts_with("inherit"),
-        "process" => !mode.starts_with("pull"),
+        "filesection" | "file" | "thread" | "process" => !mode.starts_with("pull"),
         _ => true,
     }
 }
@@ -91,6 +91,8 @@ struct Proc {
     wide: bool,
     /// A thread of this process's that runs (the probe's sleeper).
     thread: u32,
+    /// The probe's file, opened to read and write (the parent's).
+    file: u64,
 }
 
 impl Proc {
@@ -153,7 +155,7 @@ impl Proc {
     fn actions(&mut self, kind: &str, handle: u64) -> String {
         let mut out = String::new();
         match kind {
-            "section" => {
+            "section" | "filesection" => {
                 for (name, desired) in [("read", 4u64), ("write", 2), ("copy", 1)] {
                     let (view, error) = self.kernel32("MapViewOfFile", &[handle, desired, 0, 0, 0]);
                     out += &Self::result(name, (view, error));
@@ -184,6 +186,12 @@ impl Proc {
                 out += &Self::result("exitcode", self.kernel32("GetExitCodeThread", &[handle, u64::from(SCRATCH)]));
                 out += &self.wait(handle);
             }
+            "file" => {
+                for (name, call) in [("read", "ReadFile"), ("write", "WriteFile")] {
+                    self.kernel32("SetFilePointer", &[handle, 0, 0, 0]);
+                    out += &Self::result(name, self.kernel32(call, &[handle, u64::from(SCRATCH), 1, u64::from(SCRATCH + 8), 0]));
+                }
+            }
             _ => unreachable!(),
         }
         out
@@ -194,6 +202,11 @@ impl Proc {
         let me = self.me();
         match kind {
             "section" => self.kernel32("CreateFileMappingW", &[me, 0, 4, 0, SIZE, 0]).0,
+            "filesection" => {
+                let file = self.file;
+                self.kernel32("CreateFileMappingW", &[file, 0, 4, 0, SIZE, 0]).0
+            }
+            "file" => self.open(),
             "event" => self.kernel32("CreateEventW", &[0, 1, 1, 0]).0,
             "mutex" => self.kernel32("CreateMutexW", &[0, 0, 0]).0,
             "semaphore" => self.kernel32("CreateSemaphoreW", &[0, 1, 10, 0]).0,
@@ -201,6 +214,14 @@ impl Proc {
             "thread" => u64::from(super::new_thread_handle(&self.ctx, self.thread)),
             _ => unreachable!(),
         }
+    }
+
+    /// The probe's file opened to read and write, sharing everything.
+    fn open(&mut self) -> u64 {
+        self.m.write_bytes(NAME, b"C:\\xproc1380-f.bin\0").unwrap();
+        let (file, error) = self.kernel32("CreateFileA", &[u64::from(NAME), 0xC000_0000, 7, 0, 3, 0x80, 0]);
+        assert_ne!(file as u32, u32::MAX, "opened: error {error}");
+        file
     }
 }
 
@@ -277,7 +298,7 @@ fn case(parent: &mut Proc, kind: &Kind, mode: &str) -> String {
     let mut started = crate::win32::spawn::prepare(&parent.ctx, b"C:\\XPROC1380.EXE", b"XPROC1380.EXE child", b"", options, true);
     let ctx = ApiContext { shared: started.state(), ..Default::default() };
     ctx.shared.borrow_mut().x64 = parent.wide;
-    let mut child = Proc { ctx, m: Views::new(if parent.wide { 8 } else { 4 }), wide: parent.wide, thread: 0 };
+    let mut child = Proc { ctx, m: Views::new(if parent.wide { 8 } else { 4 }), wide: parent.wide, thread: 0, file: 0 };
     let child_pid = child.pid();
     let mut value = source;
     if push {
@@ -331,6 +352,8 @@ fn case(parent: &mut Proc, kind: &Kind, mode: &str) -> String {
 
 /// The probe's lines OTW can replay, in its order, of OTW's answers.
 fn lines(wide: bool) -> Vec<String> {
+    let drive = crate::win32::crt::TestDir::drive(&format!("xproc1380-{wide}"));
+    ::std::fs::write(drive.join("xproc1380-f.bin"), vec![0u8; SIZE as usize]).unwrap();
     let ctx = ApiContext::default();
     let pid = kobj::with(|k| k.new_pid(0, false));
     {
@@ -338,7 +361,11 @@ fn lines(wide: bool) -> Vec<String> {
         shared.x64 = wide;
         shared.pid = pid;
     }
-    let mut parent = Proc { ctx, m: Views::new(if wide { 8 } else { 4 }), wide, thread: crate::win32::tid::new_thread(pid) };
+    let thread = crate::win32::tid::new_thread(pid);
+    let mut parent = Proc { ctx, m: Views::new(if wide { 8 } else { 4 }), wide, thread, file: 0 };
+    // (Its sleeper is the thread running: GetCurrentThread's.)
+    parent.m.thread = thread;
+    parent.file = parent.open();
     let mut out = Vec::new();
     for kind in KINDS {
         for &mode in MODES {
@@ -390,7 +417,7 @@ fn a_section_duplicated_read_only_into_a_child_maps_no_writable_view_there() {
         shared.x64 = true;
         shared.pid = pid;
     }
-    let mut parent = Proc { ctx, m: Views::new(8), wide: true, thread: 0 };
+    let mut parent = Proc { ctx, m: Views::new(8), wide: true, thread: 0, file: 0 };
     let me = parent.me();
     let section = parent.kernel32("CreateFileMappingW", &[me, 0, 4, 0, SIZE, 0]).0;
     let view = parent.kernel32("MapViewOfFile", &[section, 6, 0, 0, 0]).0;
@@ -398,7 +425,7 @@ fn a_section_duplicated_read_only_into_a_child_maps_no_writable_view_there() {
     let mut started = crate::win32::spawn::prepare(&parent.ctx, b"C:\\CHILD.EXE", b"CHILD.EXE", b"", LaunchOptions::default(), true);
     let ctx = ApiContext { shared: started.state(), ..Default::default() };
     ctx.shared.borrow_mut().x64 = true;
-    let mut child = Proc { ctx, m: Views::new(8), wide: true, thread: 0 };
+    let mut child = Proc { ctx, m: Views::new(8), wide: true, thread: 0, file: 0 };
     let child_pid = child.pid();
     let process = parent.kernel32("OpenProcess", &[0x001F_FFFF, 0, u64::from(child_pid)]).0;
     // DuplicateHandle(GetCurrentProcess(), section, child, &theirs,
@@ -444,4 +471,76 @@ fn an_event_duplicated_with_generic_read_or_maximum_allowed_gets_what_windows_gr
     assert_eq!(on_duplicate_object(0x001F_FFFF, 0, 0), 0);
     assert_eq!(on_duplicate_object(0x0010_0000, 0x001F_0003, 0), 0x001F_0003, "more than the source had");
     assert_eq!(on_duplicate_object(0x0010_0000, 0, 2), 0x0010_0000);
+}
+
+/// Two processes of the harness: a parent and the child it started, each
+/// with a drive file `xproc1380-f.bin` of `SIZE` bytes of `fill`.
+fn parent_and_child(name: &str, fill: u8) -> (Proc, Proc, crate::win32::crt::TestDir) {
+    let drive = crate::win32::crt::TestDir::drive(name);
+    ::std::fs::write(drive.join("xproc1380-f.bin"), vec![fill; SIZE as usize]).unwrap();
+    let ctx = ApiContext::default();
+    let pid = kobj::with(|k| k.new_pid(0, false));
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        shared.x64 = true;
+        shared.pid = pid;
+    }
+    let mut parent = Proc { ctx, m: Views::new(8), wide: true, thread: crate::win32::tid::new_thread(pid), file: 0 };
+    parent.file = parent.open();
+    let mut started = crate::win32::spawn::prepare(&parent.ctx, b"C:\\CHILD.EXE", b"CHILD.EXE", b"", LaunchOptions::default(), true);
+    let ctx = ApiContext { shared: started.state(), ..Default::default() };
+    ctx.shared.borrow_mut().x64 = true;
+    (parent, Proc { ctx, m: Views::new(8), wide: true, thread: 0, file: 0 }, drive)
+}
+
+/// A thread handle put into another process (#1400) is signalled there
+/// once the thread ends, and a wait on it is woken then.
+#[test]
+fn a_thread_put_into_another_process_is_signalled_there_when_it_ends() {
+    let (mut parent, mut child, _drive) = parent_and_child("xproc1400-thread", 0);
+    let me = parent.me();
+    let thread = parent.make("thread");
+    let process = parent.kernel32("OpenProcess", &[0x001F_FFFF, 0, u64::from(child.pid())]).0;
+    let theirs = parent.dup(me, thread, process, 0, false, 2).unwrap();
+    assert_eq!(child.kernel32("GetThreadId", &[theirs]).0, u64::from(parent.thread));
+    assert_eq!(child.wait(theirs), "; wait 0x102", "running");
+    // A wait on it in `kobj` (not taken in yet) is woken by the end.
+    let later = parent.dup(me, thread, process, 0, false, 2).unwrap();
+    let id = kobj::with(|k| k.object_id(child.pid(), later as u32)).unwrap();
+    crate::win32::tid::thread_ended(parent.thread);
+    kobj::with(|k| {
+        k.thread_ended(parent.thread);
+        assert!(k.take_woken().contains(&(child.pid(), kobj::KEY_HANDLE | later)), "its waiters woken ({id})");
+    });
+    assert_eq!(child.wait(theirs), "; wait 0x0", "ended");
+    assert_eq!(child.wait(later), "; wait 0x0");
+    kobj::with(|k| k.close_all(child.pid()));
+}
+
+/// A file's mapping put into another process (#1400) maps views of the
+/// same file there, with the access it was given; what the giver writes
+/// to the file is in a view mapped after (a view's bytes are its own
+/// process's: what one process's view writes reaches another's views only
+/// through the file, #1401).
+#[test]
+fn a_files_mapping_put_into_another_process_maps_the_file_there() {
+    let (mut parent, mut child, _drive) = parent_and_child("xproc1400-mapping", b'.');
+    let me = parent.me();
+    let mapping = parent.make("filesection");
+    let process = parent.kernel32("OpenProcess", &[0x001F_FFFF, 0, u64::from(child.pid())]).0;
+    let theirs = parent.dup(me, mapping, process, 4, false, 1).unwrap();
+    assert_eq!(parent.kernel32("GetHandleInformation", &[mapping, u64::from(SCRATCH)]), (0, 6), "DUPLICATE_CLOSE_SOURCE closed it");
+    assert_eq!(child.granted("granted", theirs), "granted 0x00000004");
+    assert_eq!(child.kernel32("MapViewOfFile", &[theirs, 2, 0, 0, 0]), (0, 5), "FILE_MAP_WRITE");
+    let view = child.kernel32("MapViewOfFile", &[theirs, 4, 0, 0, 0]).0;
+    assert_ne!(view, 0);
+    assert_eq!(child.m.read_bytes(view as u32, 2).unwrap(), b"..");
+    let file = parent.file;
+    parent.m.write_bytes(SCRATCH, b"xy").unwrap();
+    assert_eq!(parent.kernel32("WriteFile", &[file, u64::from(SCRATCH), 2, u64::from(SCRATCH + 8), 0]).0, 1);
+    let again = child.kernel32("MapViewOfFile", &[theirs, 4, 0, 0, 0]).0;
+    assert_eq!(child.m.read_bytes(again as u32, 2).unwrap(), b"xy");
+    assert_eq!(child.kernel32("CloseHandle", &[theirs]).0, 1);
+    assert_eq!(child.kernel32("MapViewOfFile", &[theirs, 4, 0, 0, 0]).0, 0, "closed");
+    kobj::with(|k| k.close_all(child.pid()));
 }

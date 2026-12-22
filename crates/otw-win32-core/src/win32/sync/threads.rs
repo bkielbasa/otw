@@ -16,6 +16,40 @@ pub fn new_thread_handle(ctx: &ApiContext, id: u32) -> u32 {
     create(ctx, None, Object::Thread { id, exit })
 }
 
+/// Take in a handle `handle` to thread `id` of process `owner` another
+/// process gave this one (#1400: kept in `kobj`, with its access, which
+/// stays there): from now on a thread handle of this process's own, one
+/// of its own threads' or another process's (as OpenThread makes them).
+/// One a wait already took in as `kobj`'s stays so.
+pub fn take_in_thread(ctx: &ApiContext, handle: u32, id: u32, owner: u32) {
+    let mut shared = ctx.shared.borrow_mut();
+    if shared.sync.has(handle) {
+        return;
+    }
+    let object = if owner == shared.pid {
+        // (As `create` notes a thread handle of its own.)
+        let exit = *shared.sync.threads.entry(id).or_insert(None);
+        if exit.is_none() {
+            crate::kernel::terminate::note_handle(shared.pid, handle, id);
+        }
+        Object::Thread { id, exit }
+    } else {
+        Object::RemoteThread { id, pid: owner }
+    };
+    shared.sync.objects.insert(handle, object);
+}
+
+/// A thread handle `handle` of this process names (not the pseudo
+/// handle): its thread and that thread's process (#1400).
+pub fn thread_and_process(ctx: &ApiContext, handle: u32) -> Option<(u32, u32)> {
+    let shared = ctx.shared.borrow();
+    match shared.sync.objects.get(&handle)? {
+        &Object::Thread { id, .. } => Some((id, shared.pid)),
+        &Object::RemoteThread { id, pid } | &Object::Process { pid, thread: Some(id), .. } => Some((id, pid)),
+        _ => None,
+    }
+}
+
 /// The thread a handle of this process names, if it is a thread's (not
 /// the pseudo handle).
 pub fn thread_of_handle(ctx: &ApiContext, handle: u32) -> Option<u32> {

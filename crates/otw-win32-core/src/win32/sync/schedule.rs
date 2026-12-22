@@ -228,6 +228,8 @@ pub fn run_new_thread(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u3
 /// storage go, mutexes it held are abandoned.
 pub fn thread_exited(ctx: &ApiContext, thread: u32, code: u32) {
     crate::win32::tid::thread_ended(thread);
+    // Another process's waits on a handle to it end (#1400).
+    crate::win32::kobj::thread_ended(thread);
     // Its low-level hooks go with it (#803).
     crate::win32::llhook::thread_ended(ctx.shared.borrow().pid, thread);
     // (TerminateThread's word to it, if any, is done with: #582; and its

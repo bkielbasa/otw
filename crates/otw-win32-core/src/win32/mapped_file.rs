@@ -153,6 +153,12 @@ impl Section {
     fn len(&self) -> u64 {
         self.file.metadata().map_or(0, |m| m.len())
     }
+
+    /// Another handle of the mapping's file (for a mapping given to
+    /// another process, #1400).
+    pub fn clone_file(&self) -> Option<std::fs::File> {
+        self.file.try_clone().ok()
+    }
 }
 
 /// `Section::read` of an open file.

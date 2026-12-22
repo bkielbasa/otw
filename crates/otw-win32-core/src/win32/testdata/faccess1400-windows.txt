@@ -1,0 +1,192 @@
+open 0x00000000: granted 0x00100080; read err 5; write err 5
+open 0x00000000 overlapped: granted 0x00100080
+open 0x00000001: granted 0x00100081; read ok; write err 5
+open 0x00000001 overlapped: granted 0x00100081
+open 0x00000002: granted 0x00100082; read err 5; write ok
+open 0x00000002 overlapped: granted 0x00100082
+open 0x00000004: granted 0x00100084; read err 5; write ok
+open 0x00000004 overlapped: granted 0x00100084
+open 0x00000080: granted 0x00100080; read err 5; write err 5
+open 0x00000080 overlapped: granted 0x00100080
+open 0x00100000: granted 0x00100080; read err 5; write err 5
+open 0x00100000 overlapped: granted 0x00100080
+open 0x00020000: granted 0x00120080; read err 5; write err 5
+open 0x00020000 overlapped: granted 0x00120080
+open 0x00010000: granted 0x00110080; read err 5; write err 5
+open 0x00010000 overlapped: granted 0x00110080
+open 0x80000000: granted 0x00120089; read ok; write err 5
+open 0x80000000 overlapped: granted 0x00120089
+open 0x40000000: granted 0x00120196; read err 5; write ok
+open 0x40000000 overlapped: granted 0x00120196
+open 0xC0000000: granted 0x0012019F; read ok; write ok
+open 0xC0000000 overlapped: granted 0x0012019F
+open 0x20000000: granted 0x001200A0; read err 5; write err 5
+open 0x20000000 overlapped: granted 0x001200A0
+open 0x10000000: granted 0x001F01FF; read ok; write ok
+open 0x10000000 overlapped: granted 0x001F01FF
+open 0x02000000: granted 0x001F01FF; read ok; write ok
+open 0x02000000 overlapped: granted 0x001F01FF
+open 0x00120089: granted 0x00120089; read ok; write err 5
+open 0x00120089 overlapped: granted 0x00120089
+open 0x00120116: granted 0x00120196; read err 5; write ok
+open 0x00120116 overlapped: granted 0x00120196
+open 0x001F01FF: granted 0x001F01FF; read ok; write ok
+open 0x001F01FF overlapped: granted 0x001F01FF
+open 0x00000003: granted 0x00100083; read ok; write ok
+open 0x00000003 overlapped: granted 0x00100083
+open 0x00120114: granted 0x00120194; read err 5; write ok
+open 0x00120114 overlapped: granted 0x00120194
+dup 0x80000000 ask 0x00000000: granted 0x00000000; read err 5; write err 5
+dup 0x80000000 ask 0x02000000: granted 0x00000000; read err 5; write err 5
+dup 0x80000000 ask 0x00000001: granted 0x00000001; read ok; write err 5
+dup 0x80000000 ask 0x00000002: err 5
+dup 0x80000000 ask 0x00000004: err 5
+dup 0x80000000 ask 0x00000008: granted 0x00000008; read err 5; write err 5
+dup 0x80000000 ask 0x00000010: err 5
+dup 0x80000000 ask 0x00000020: err 5
+dup 0x80000000 ask 0x00000080: granted 0x00000080; read err 5; write err 5
+dup 0x80000000 ask 0x00000100: err 5
+dup 0x80000000 ask 0x00100000: granted 0x00100000; read err 5; write err 5
+dup 0x80000000 ask 0x00020000: granted 0x00020000; read err 5; write err 5
+dup 0x80000000 ask 0x00010000: err 5
+dup 0x80000000 ask 0x00040000: err 5
+dup 0x80000000 ask 0x00080000: err 5
+dup 0x80000000 ask 0x80000000: granted 0x00120089; read ok; write err 5
+dup 0x80000000 ask 0x40000000: err 5
+dup 0x80000000 ask 0x20000000: err 5
+dup 0x80000000 ask 0x10000000: err 5
+dup 0x80000000 ask 0x00120089: granted 0x00120089; read ok; write err 5
+dup 0x80000000 ask 0x00120116: err 5
+dup 0x80000000 ask 0x001F01FF: err 5
+dup 0x40000000 ask 0x00000000: granted 0x00000000; read err 5; write err 5
+dup 0x40000000 ask 0x02000000: granted 0x00000000; read err 5; write err 5
+dup 0x40000000 ask 0x00000001: err 5
+dup 0x40000000 ask 0x00000002: granted 0x00000002; read err 5; write ok
+dup 0x40000000 ask 0x00000004: granted 0x00000004; read err 5; write ok
+dup 0x40000000 ask 0x00000008: err 5
+dup 0x40000000 ask 0x00000010: granted 0x00000010; read err 5; write err 5
+dup 0x40000000 ask 0x00000020: err 5
+dup 0x40000000 ask 0x00000080: granted 0x00000080; read err 5; write err 5
+dup 0x40000000 ask 0x00000100: granted 0x00000100; read err 5; write err 5
+dup 0x40000000 ask 0x00100000: granted 0x00100000; read err 5; write err 5
+dup 0x40000000 ask 0x00020000: granted 0x00020000; read err 5; write err 5
+dup 0x40000000 ask 0x00010000: err 5
+dup 0x40000000 ask 0x00040000: err 5
+dup 0x40000000 ask 0x00080000: err 5
+dup 0x40000000 ask 0x80000000: err 5
+dup 0x40000000 ask 0x40000000: granted 0x00120116; read err 5; write ok
+dup 0x40000000 ask 0x20000000: err 5
+dup 0x40000000 ask 0x10000000: err 5
+dup 0x40000000 ask 0x00120089: err 5
+dup 0x40000000 ask 0x00120116: granted 0x00120116; read err 5; write ok
+dup 0x40000000 ask 0x001F01FF: err 5
+dup 0xC0000000 ask 0x00000000: granted 0x00000000; read err 5; write err 5
+dup 0xC0000000 ask 0x02000000: granted 0x00000000; read err 5; write err 5
+dup 0xC0000000 ask 0x00000001: granted 0x00000001; read ok; write err 5
+dup 0xC0000000 ask 0x00000002: granted 0x00000002; read err 5; write ok
+dup 0xC0000000 ask 0x00000004: granted 0x00000004; read err 5; write ok
+dup 0xC0000000 ask 0x00000008: granted 0x00000008; read err 5; write err 5
+dup 0xC0000000 ask 0x00000010: granted 0x00000010; read err 5; write err 5
+dup 0xC0000000 ask 0x00000020: err 5
+dup 0xC0000000 ask 0x00000080: granted 0x00000080; read err 5; write err 5
+dup 0xC0000000 ask 0x00000100: granted 0x00000100; read err 5; write err 5
+dup 0xC0000000 ask 0x00100000: granted 0x00100000; read err 5; write err 5
+dup 0xC0000000 ask 0x00020000: granted 0x00020000; read err 5; write err 5
+dup 0xC0000000 ask 0x00010000: err 5
+dup 0xC0000000 ask 0x00040000: err 5
+dup 0xC0000000 ask 0x00080000: err 5
+dup 0xC0000000 ask 0x80000000: granted 0x00120089; read ok; write err 5
+dup 0xC0000000 ask 0x40000000: granted 0x00120116; read err 5; write ok
+dup 0xC0000000 ask 0x20000000: err 5
+dup 0xC0000000 ask 0x10000000: err 5
+dup 0xC0000000 ask 0x00120089: granted 0x00120089; read ok; write err 5
+dup 0xC0000000 ask 0x00120116: granted 0x00120116; read err 5; write ok
+dup 0xC0000000 ask 0x001F01FF: err 5
+dup 0x00000001 ask 0x00000000: granted 0x00000000; read err 5; write err 5
+dup 0x00000001 ask 0x02000000: granted 0x00000000; read err 5; write err 5
+dup 0x00000001 ask 0x00000001: granted 0x00000001; read ok; write err 5
+dup 0x00000001 ask 0x00000002: err 5
+dup 0x00000001 ask 0x00000004: err 5
+dup 0x00000001 ask 0x00000008: err 5
+dup 0x00000001 ask 0x00000010: err 5
+dup 0x00000001 ask 0x00000020: err 5
+dup 0x00000001 ask 0x00000080: granted 0x00000080; read err 5; write err 5
+dup 0x00000001 ask 0x00000100: err 5
+dup 0x00000001 ask 0x00100000: granted 0x00100000; read err 5; write err 5
+dup 0x00000001 ask 0x00020000: err 5
+dup 0x00000001 ask 0x00010000: err 5
+dup 0x00000001 ask 0x00040000: err 5
+dup 0x00000001 ask 0x00080000: err 5
+dup 0x00000001 ask 0x80000000: err 5
+dup 0x00000001 ask 0x40000000: err 5
+dup 0x00000001 ask 0x20000000: err 5
+dup 0x00000001 ask 0x10000000: err 5
+dup 0x00000001 ask 0x00120089: err 5
+dup 0x00000001 ask 0x00120116: err 5
+dup 0x00000001 ask 0x001F01FF: err 5
+dup 0x10000000 ask 0x00000000: granted 0x00000000; read err 5; write err 5
+dup 0x10000000 ask 0x02000000: granted 0x00000000; read err 5; write err 5
+dup 0x10000000 ask 0x00000001: granted 0x00000001; read ok; write err 5
+dup 0x10000000 ask 0x00000002: granted 0x00000002; read err 5; write ok
+dup 0x10000000 ask 0x00000004: granted 0x00000004; read err 5; write ok
+dup 0x10000000 ask 0x00000008: granted 0x00000008; read err 5; write err 5
+dup 0x10000000 ask 0x00000010: granted 0x00000010; read err 5; write err 5
+dup 0x10000000 ask 0x00000020: granted 0x00000020; read err 5; write err 5
+dup 0x10000000 ask 0x00000080: granted 0x00000080; read err 5; write err 5
+dup 0x10000000 ask 0x00000100: granted 0x00000100; read err 5; write err 5
+dup 0x10000000 ask 0x00100000: granted 0x00100000; read err 5; write err 5
+dup 0x10000000 ask 0x00020000: granted 0x00020000; read err 5; write err 5
+dup 0x10000000 ask 0x00010000: granted 0x00010000; read err 5; write err 5
+dup 0x10000000 ask 0x00040000: granted 0x00040000; read err 5; write err 5
+dup 0x10000000 ask 0x00080000: granted 0x00080000; read err 5; write err 5
+dup 0x10000000 ask 0x80000000: granted 0x00120089; read ok; write err 5
+dup 0x10000000 ask 0x40000000: granted 0x00120116; read err 5; write ok
+dup 0x10000000 ask 0x20000000: granted 0x001200A0; read err 5; write err 5
+dup 0x10000000 ask 0x10000000: granted 0x001F01FF; read ok; write ok
+dup 0x10000000 ask 0x00120089: granted 0x00120089; read ok; write err 5
+dup 0x10000000 ask 0x00120116: granted 0x00120116; read err 5; write ok
+dup 0x10000000 ask 0x001F01FF: granted 0x001F01FF; read ok; write ok
+dup 0xC0000000 as 0x00120089 ask 0x00000000: granted 0x00000000; read err 5; write err 5
+dup 0xC0000000 as 0x00120089 ask 0x02000000: granted 0x00000000; read err 5; write err 5
+dup 0xC0000000 as 0x00120089 ask 0x00000001: granted 0x00000001; read ok; write err 5
+dup 0xC0000000 as 0x00120089 ask 0x00000002: err 5
+dup 0xC0000000 as 0x00120089 ask 0x00000004: err 5
+dup 0xC0000000 as 0x00120089 ask 0x00000008: granted 0x00000008; read err 5; write err 5
+dup 0xC0000000 as 0x00120089 ask 0x00000010: err 5
+dup 0xC0000000 as 0x00120089 ask 0x00000020: err 5
+dup 0xC0000000 as 0x00120089 ask 0x00000080: granted 0x00000080; read err 5; write err 5
+dup 0xC0000000 as 0x00120089 ask 0x00000100: err 5
+dup 0xC0000000 as 0x00120089 ask 0x00100000: granted 0x00100000; read err 5; write err 5
+dup 0xC0000000 as 0x00120089 ask 0x00020000: granted 0x00020000; read err 5; write err 5
+dup 0xC0000000 as 0x00120089 ask 0x00010000: err 5
+dup 0xC0000000 as 0x00120089 ask 0x00040000: err 5
+dup 0xC0000000 as 0x00120089 ask 0x00080000: err 5
+dup 0xC0000000 as 0x00120089 ask 0x80000000: granted 0x00120089; read ok; write err 5
+dup 0xC0000000 as 0x00120089 ask 0x40000000: err 5
+dup 0xC0000000 as 0x00120089 ask 0x20000000: err 5
+dup 0xC0000000 as 0x00120089 ask 0x10000000: err 5
+dup 0xC0000000 as 0x00120089 ask 0x00120089: granted 0x00120089; read ok; write err 5
+dup 0xC0000000 as 0x00120089 ask 0x00120116: err 5
+dup 0xC0000000 as 0x00120089 ask 0x001F01FF: err 5
+dup 0xC0000000 as 0x00100000 ask 0x00000000: granted 0x00000000; read err 5; write err 5
+dup 0xC0000000 as 0x00100000 ask 0x02000000: granted 0x00000000; read err 5; write err 5
+dup 0xC0000000 as 0x00100000 ask 0x00000001: err 5
+dup 0xC0000000 as 0x00100000 ask 0x00000002: err 5
+dup 0xC0000000 as 0x00100000 ask 0x00000004: err 5
+dup 0xC0000000 as 0x00100000 ask 0x00000008: err 5
+dup 0xC0000000 as 0x00100000 ask 0x00000010: err 5
+dup 0xC0000000 as 0x00100000 ask 0x00000020: err 5
+dup 0xC0000000 as 0x00100000 ask 0x00000080: err 5
+dup 0xC0000000 as 0x00100000 ask 0x00000100: err 5
+dup 0xC0000000 as 0x00100000 ask 0x00100000: granted 0x00100000; read err 5; write err 5
+dup 0xC0000000 as 0x00100000 ask 0x00020000: err 5
+dup 0xC0000000 as 0x00100000 ask 0x00010000: err 5
+dup 0xC0000000 as 0x00100000 ask 0x00040000: err 5
+dup 0xC0000000 as 0x00100000 ask 0x00080000: err 5
+dup 0xC0000000 as 0x00100000 ask 0x80000000: err 5
+dup 0xC0000000 as 0x00100000 ask 0x40000000: err 5
+dup 0xC0000000 as 0x00100000 ask 0x20000000: err 5
+dup 0xC0000000 as 0x00100000 ask 0x10000000: err 5
+dup 0xC0000000 as 0x00100000 ask 0x00120089: err 5
+dup 0xC0000000 as 0x00100000 ask 0x00120116: err 5
+dup 0xC0000000 as 0x00100000 ask 0x001F01FF: err 5

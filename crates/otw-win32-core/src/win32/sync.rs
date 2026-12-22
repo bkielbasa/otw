@@ -504,6 +504,8 @@ mod map_access_tests;
 #[cfg(test)]
 mod xproc_access_tests;
 #[cfg(test)]
+mod file_access_tests;
+#[cfg(test)]
 mod pseudo_wait_tests;
 #[cfg(test)]
 mod refuse_tests;

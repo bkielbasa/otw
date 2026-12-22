@@ -21,11 +21,13 @@ pub(crate) struct Views {
     /// The program's rights to pages, by page, where it may not write
     /// (#1408: `set_page_access`).
     rights: BTreeMap<u32, crate::kernel::memory::PageAccess>,
+    /// The running thread (`sync::xproc_access_tests` names its own).
+    pub(crate) thread: u32,
 }
 
 impl Views {
     pub(crate) fn new(ptr_size: u32) -> Views {
-        Views { plain: crate::win32::nt6::testing::Sparse::new(ptr_size), views: BTreeMap::new(), regions: 0x6000_0000, rights: BTreeMap::new() }
+        Views { plain: crate::win32::nt6::testing::Sparse::new(ptr_size), views: BTreeMap::new(), regions: 0x6000_0000, rights: BTreeMap::new(), thread: 1 }
     }
 
     /// What the program may do with the page at `va`.
@@ -117,6 +119,9 @@ impl GuestMemory for Views {
     fn unmap(&mut self, va: u32, size: u32) -> bool {
         self.forget_rights(va, size);
         true
+    }
+    fn current_thread(&self) -> u32 {
+        self.thread
     }
 }
 

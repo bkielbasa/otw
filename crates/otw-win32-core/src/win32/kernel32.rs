@@ -727,6 +727,10 @@ pub fn dispatch(
                     // (NUL keeps the device's name: it is no file.)
                     if !null_device {
                         ctx.shared.borrow_mut().file_paths.insert(handle, path);
+                        // The handle's access: what ReadFile and WriteFile
+                        // through it and its copies may do (#1400).
+                        let granted = crate::win32::sync::access::on_open_file(access);
+                        crate::win32::sync::access::set_file(ctx, handle, Some(granted));
                     }
                     // Inheritable when its SECURITY_ATTRIBUTES says (#298).
                     crate::win32::spawn::set_own_inheritable(ctx, handle, crate::win32::sync::inherits(memory, args[3]));
@@ -795,6 +799,7 @@ pub fn dispatch(
             {
                 let mut shared = ctx.shared.borrow_mut();
                 shared.file_paths.remove(&args[0]);
+                shared.file_access.remove(&args[0]);
                 shared.own_inheritable.remove(&args[0]);
                 // A folder's listing NtQueryDirectoryFile was going through.
                 shared.finds.remove(&args[0]);
@@ -1171,12 +1176,27 @@ pub fn dispatch(
                 set_error(ctx, 6); // ERROR_INVALID_HANDLE
                 return ok(0);
             } else {
+                // A file's copy has no right its source had not (#1400:
+                // `sync::access::on_duplicate_file`).
+                let rights = match crate::win32::sync::access::file_of(ctx, args[1]) {
+                    Some(source) if ctx.shared.borrow().files.contains_key(&args[1]) => match crate::win32::sync::access::on_duplicate_file(source, args[4], args[6]) {
+                        Ok(granted) => Some(granted),
+                        Err(error) => {
+                            set_error(ctx, error);
+                            return ok(0);
+                        }
+                    },
+                    _ => None,
+                };
                 let mut shared = ctx.shared.borrow_mut();
                 let clone = shared.files.get(&args[1]).and_then(|f| f.try_clone().ok());
                 match clone {
                     Some(file) => {
                         let handle = shared.alloc_kernel_handle() | 0x0070_0000;
                         shared.files.insert(handle, file);
+                        if let Some(rights) = rights {
+                            shared.file_access.insert(handle, rights);
+                        }
                         if let Some(path) = shared.file_paths.get(&args[1]).cloned() {
                             shared.file_paths.insert(handle, path);
                         }

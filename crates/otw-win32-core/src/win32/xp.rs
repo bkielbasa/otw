@@ -369,6 +369,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             if file != 0 && !image {
                 crate::win32::mapped_file::made(ctx, handle, file);
             }
+            // Inheritable as its SECURITY_ATTRIBUTES say (#1400).
+            crate::win32::spawn::set_own_inheritable(ctx, handle, crate::win32::sync::inherits(memory, args[1]));
             // The handle's rights follow the protection (#1368:
             // `sync::access`; an image's were not measured: every right).
             use crate::win32::sync::access;
@@ -672,6 +674,65 @@ pub fn duplicate_mapping(ctx: &ApiContext, handle: u32) -> Option<u32> {
     drop(shared);
     crate::win32::mapped_file::duplicated(ctx, handle, copy);
     Some(copy)
+}
+
+/// This process's file's mapping `handle` as another process gets it
+/// (#1400: DuplicateHandle into it, inheritance): the mapping's file (its
+/// own handle of it, the program's may be closed), the file's name, the
+/// mapping's size and protection. None for a handle that is no file's
+/// mapping, and for an executable's (SEC_IMAGE), which stays this
+/// process's.
+pub fn give_mapping(ctx: &ApiContext, handle: u32) -> Option<crate::win32::kobj::Object> {
+    let (file, size, protect, path) = {
+        let shared = ctx.shared.borrow();
+        let (file, size) = shared.file_mappings.get(&handle).copied().filter(|&(file, _)| file != 0)?;
+        if shared.image_mappings.contains(&handle) {
+            return None;
+        }
+        let protect = shared.file_mapping_protect.get(&handle).copied().unwrap_or(4) & 0xFF;
+        (file, size, protect, shared.file_paths.get(&file).cloned().unwrap_or_default())
+    };
+    let clone = match crate::win32::mapped_file::file_of(ctx, handle) {
+        Some(section) => section.clone_file(),
+        None => ctx.shared.borrow().files.get(&file).and_then(|f| f.try_clone().ok()),
+    }?;
+    Some(crate::win32::kobj::Object::FileMapping { file: std::sync::Arc::new(clone), path, size, protect })
+}
+
+/// Take in a file's mapping another process gave this one as its handle
+/// `handle` (#1400: `give_mapping`): a mapping of this process's own of
+/// the same file from now on, the handle keeping the access it was given
+/// (`kobj`). Its views read the file as it is when each is mapped.
+pub fn take_in_mapping(ctx: &ApiContext, handle: u32, file: &std::fs::File, path: &[u8], size: u32, protect: u32) {
+    let Ok(clone) = file.try_clone() else { return };
+    // (The mapping keeps a handle of the file of its own, made through a
+    // number the program never sees, then let go.)
+    let inner = {
+        let mut shared = ctx.shared.borrow_mut();
+        let inner = shared.alloc_handle();
+        shared.files.insert(inner, clone);
+        shared.file_paths.insert(inner, path.to_vec());
+        shared.file_mappings.insert(handle, (inner, size));
+        shared.file_mapping_protect.insert(handle, protect);
+        inner
+    };
+    crate::win32::mapped_file::made(ctx, handle, inner);
+    let mut shared = ctx.shared.borrow_mut();
+    shared.files.remove(&inner);
+    shared.file_paths.remove(&inner);
+}
+
+/// The mapping `handle` is closed for good (DuplicateHandle's
+/// DUPLICATE_CLOSE_SOURCE as it gives it to another process, or the
+/// CloseHandle of one another gave this process): what its views wrote
+/// goes to the file, and the handle names no mapping any more (#1400).
+pub fn forget_mapping(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32) {
+    crate::win32::mapped_file::closed(ctx, memory, handle);
+    let mut shared = ctx.shared.borrow_mut();
+    shared.file_mappings.remove(&handle);
+    shared.file_mapping_protect.remove(&handle);
+    shared.own_inheritable.remove(&handle);
+    shared.sync.section_access.remove(&handle);
 }
 
 /// A view of an open file, read into the process's memory at `view`.

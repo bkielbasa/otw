@@ -363,6 +363,10 @@ impl ApiContext {
             }
             None => args,
         };
+        // What another process gave this one, taken in (#1400).
+        if let Some(text) = name.as_str() {
+            crate::win32::no_handle::adopt_given(self, text, args.all_wide());
+        }
         // A value that is no handle, or no file (#1223).
         if let Some((error, count)) = name.as_str().and_then(|text| crate::win32::no_handle::refused(self, text, args.all_wide())) {
             self.shared.borrow_mut().last_error = error;
