@@ -120,8 +120,9 @@ fn version_6s_large_icons_rectangles_positions_and_bar_as_on_windows() {
     }
     assert!(wrong.is_empty(), "{} wrong ({counts:?}):\n{}", wrong.len(), wrong.iter().take(120).cloned().collect::<Vec<_>>().join("\n"));
     // (Large icon steps compared, those whose rectangles and bar are
-    // Windows', those set aside for the font: lv1124, lv1201, lv1205.)
-    assert_eq!(counts, [(123, 122, 1), (111, 104, 7), (87, 77, 10)]);
+    // Windows', those set aside for the font: lv1124, lv1201, lv1205;
+    // since OTW's fonts measure as Windows' (#1377) one.)
+    assert_eq!(counts, [(123, 123, 0), (111, 111, 0), (87, 86, 1)]);
 }
 
 /// #1208: version 6's large icons under LVS_AUTOARRANGE go on to the

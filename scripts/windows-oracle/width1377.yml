@@ -1,0 +1,39 @@
+# Advance widths and metrics of Segoe UI, Tahoma and Arial (#1377). Run
+# on Server 2025 and 2022.
+name: width1377
+on:
+  push:
+    branches: [ci-1377]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: width1377
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT width1377.c gdi32.lib user32.lib /Febin/width1377.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\width1377.exe > out\width1377.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\width1377.txt
+          cmd /c "bin\width1377.exe dt > out\width1377-dt.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\width1377-dt.txt
+          cmd /c "bin\width1377.exe weights > out\width1377-weights.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\width1377-weights.txt
+          cmd /c "bin\width1377.exe kern > out\width1377-kern.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\width1377-kern.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: width1377-${{ matrix.os }}
+          path: scripts/windows-oracle/out

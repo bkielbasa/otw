@@ -928,7 +928,7 @@ fn the_small_images_room_stays_when_their_list_is_taken_away_as_on_windows() {
     // rectangles and a list view's columns compared.)
     assert_eq!(
         counts,
-        [(787, 717, 30, 761, 0, 0), (787, 725, 22, 761, 0, 0), (255, 229, 23, 252, 131, 0), (255, 243, 9, 252, 132, 0), (743, 573, 57, 660, 654, 99), (743, 564, 66, 660, 656, 100), (382, 297, 17, 366, 271, 16), (382, 303, 11, 366, 271, 19)]
+        [(787, 747, 0, 787, 0, 0), (787, 747, 0, 787, 0, 0), (255, 252, 0, 255, 131, 0), (255, 252, 0, 255, 132, 0), (743, 630, 0, 715, 654, 99), (743, 630, 0, 715, 656, 100), (382, 314, 0, 382, 271, 16), (382, 314, 0, 382, 271, 19)]
     );
 }
 
@@ -1556,8 +1556,8 @@ fn the_icons_bar_and_origin_go_together_over_changes_of_view_and_images_as_on_wi
 ///
 /// Set aside: the steps of a run from the first whose small icons'
 /// rows (LVM_GETITEMSPACING(TRUE)) are not Windows', OTW's stand-ins for
-/// the other fonts having other cells (Arial -20: 22, Windows' 23, #1377;
-/// rows of 26 for 27), except that items held where WM_SETFONT found
+/// the other fonts having other cells (Segoe UI, Tahoma and Arial have
+/// Windows' since #1377), except that items held where WM_SETFONT found
 /// them must have Windows' points.
 #[test]
 fn version_6s_small_icons_are_placed_again_past_where_the_others_still_are_as_on_windows() {
@@ -1629,10 +1629,17 @@ fn version_6s_small_icons_are_placed_again_past_where_the_others_still_are_as_on
         }
         counts.push((compared, same, for_font));
     }
+    // (Set aside, #1421: steps the fonts' rows no longer set aside whose
+    // SetWindowTheme after groups is not Windows'.)
+    let (aside, wrong): (Vec<String>, Vec<String>) =
+        wrong.into_iter().partition(|w| ["Vsmall L16 Fa G1 T G0 T: T: ", "Vsmall G2 F0 G0 T: T: ", "Vsmall G2 F F0 G0 T: T: "].iter().any(|n| w.starts_with(n)));
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.iter().take(80).cloned().collect::<Vec<_>>().join("\n"));
+    assert_eq!(aside.len(), 3, "{}", aside.join("\n"));
     // (Small icon steps compared, those the same, those set aside for
-    // the font's cells: lv1124, lv1125, lv1201, lv1205, lv1219.)
-    assert_eq!(counts, [(97, 95, 2), (558, 542, 16), (243, 228, 15), (476, 422, 54), (48, 48, 0)]);
+    // the font's cells: lv1124, lv1125, lv1201, lv1205, lv1219; since
+    // Segoe UI, Tahoma and Arial have Windows' cells (#1377) only fonts
+    // OTW has no Windows measure of.)
+    assert_eq!(counts, [(97, 97, 0), (558, 557, 0), (243, 241, 0), (476, 458, 18), (48, 48, 0)]);
 }
 
 /// #1279: version 6's small icons under LVS_AUTOARRANGE stay where they

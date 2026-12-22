@@ -191,8 +191,8 @@ fn a_rows_height_is_the_fonts_tmheight_and_1_or_4_or_the_images_and_1() {
     eprintln!("lv1313: {exact} of {checked} lines as high as Windows'");
     assert_eq!(checked, 2 * 1944);
     // (Lines whose font OTW has as high as Windows': Segoe UI's, the
-    // stock and deleted fonts', and the stand-ins' sizes that agree.)
-    assert_eq!(exact, 1992);
+    // stock and deleted fonts', and since #1377 Tahoma's and Arial's.)
+    assert_eq!(exact, 3120);
 }
 
 /// #1294: a report list given back the handle WM_GETFONT answers

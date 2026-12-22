@@ -522,12 +522,11 @@ fn the_dots_phase_follows_the_views_origin_as_on_windows() {
     let wrong = wrong.into_inner();
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
     // (Frames found at Windows' place; those with the dots on the odd
-    // pixels; those where OTW's item is elsewhere, #1351: all but 16 of
-    // version 6's a label or a row of the stand-in fonts 1 to 5 pixels
-    // other than Windows' (#1377); those 16 version 6's small icons with
-    // item 0 put at 100,50 or further, Windows' origin then 0 across and
-    // OTW's -2, their labels 1 short too, and with Arial -20 7 higher.)
-    assert_eq!(seen, [(40, 38, 63), (40, 33, 63)]);
+    // pixels; those where OTW's item is elsewhere, #1351: since the
+    // stand-in fonts measure as Windows' (#1377) 4 of version 6's small
+    // icons with item 0 put at 100,50 or further, Windows' origin then 0
+    // across and OTW's -2.)
+    assert_eq!(seen, [(103, 88, 0), (99, 65, 4)]);
 }
 
 /// What the line lv1066.c prints after each step (`state1125`) asks of

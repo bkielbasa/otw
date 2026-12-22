@@ -123,7 +123,7 @@ fn bars_of(ctx: &ApiContext, list: u32) -> [(i32, i32, u32, i32); 2] {
 #[test]
 fn lvm_scroll_moves_as_on_windows() {
     let mut wrong = Vec::new();
-    let (mut checked, mut aside, mut aside_steps) = (0, 0, 0);
+    let (mut checked, mut aside) = (0, 0);
     for (oracle, v6) in [(include_str!("../../testdata/lv1275-windows.txt"), false), (include_str!("../../testdata/lv1275v6-windows.txt"), true)] {
         let (ctx, mut program, first) = program_list(4, 0);
         let program = &mut program;
@@ -180,23 +180,14 @@ fn lvm_scroll_moves_as_on_windows() {
                 wrong.push(format!("{what}: answered {ret} for {}", step.ret));
             }
             let ours = bars_of(&ctx, lv);
-            // (Aside: version 5's large icons in Tahoma 8 across, a label
-            // furthest left at 1 in Windows ("Item 0" 35 wide, "item0 4 0
-            // 39 21"), at 0 in OTW, whose stand-in for Tahoma measures the
-            // labels a pixel wider (3 0 39 21): Windows moves 1, OTW none,
-            // #1377. Version 6's small icons in Arial 20 go one to a row
-            // beside the bar their items bring since #1312
-            // (`rows_beside_bar`), its large icons from 0 since #1208.)
-            let unlike = matches!((v6, view, font.as_str()), (false, LVS_ICON, "Tahoma 8"));
-            let across_aside = unlike && step.by.0 != 0;
-            aside_steps += across_aside as usize;
+            // (Version 5's large icons in Tahoma 8 across, a label furthest
+            // left at 1 ("Item 0" 35 wide, "item0 4 0 39 21"), as on
+            // Windows since OTW's Tahoma measures as Windows', #1377.
+            // Version 6's small icons in Arial 20 go one to a row beside
+            // the bar their items bring since #1312 (`rows_beside_bar`), its
+            // large icons from 0 since #1208.)
             for bar in 0..2 {
                 let theirs = step.bars[bar];
-                if bar == 1 && across_aside {
-                    before_ours[bar] = ours[bar].3;
-                    before_theirs[bar] = theirs.3;
-                    continue;
-                }
                 let (their_last, our_last) = (last_of(theirs), last_of(ours[bar]));
                 let want = if theirs.3 == their_last && their_last > 0 {
                     our_last
@@ -213,7 +204,7 @@ fn lvm_scroll_moves_as_on_windows() {
             }
             // Large and small icons across: as far as Windows' from where
             // each list was made (#1300: not at all where the items fit).
-            if matches!(view, LVS_ICON | LVS_SMALLICON) && !across_aside {
+            if matches!(view, LVS_ICON | LVS_SMALLICON) {
                 let ours = origin_of(&ctx, program, lv).1 .0 - made_ours;
                 if ours != step.origin.1 - made_theirs {
                     wrong.push(format!("{what}: {ours} across for {}", step.origin.1 - made_theirs));
@@ -256,7 +247,7 @@ fn lvm_scroll_moves_as_on_windows() {
     }
     let (set_aside, wrong): (Vec<String>, Vec<String>) = wrong.into_iter().partition(|w| w.ends_with("(aside)"));
     assert!(wrong.is_empty(), "{} of {checked} wrong:\n{}", wrong.len(), wrong.join("\n"));
-    assert!(checked >= 2700 && aside <= 9 && aside_steps <= 24, "{checked} checked, {aside} blocks and {aside_steps} steps aside:\n{}", set_aside.join("\n"));
+    assert!(checked >= 2700 && aside <= 9, "{checked} checked, {aside} blocks aside:\n{}", set_aside.join("\n"));
 }
 
 /// #1275: a list view's columns for every dx from 3 columns and 3 pixels

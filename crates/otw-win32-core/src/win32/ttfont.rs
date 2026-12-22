@@ -201,6 +201,9 @@ pub struct Font {
     /// Turned or sheared on the device (`turned`, #1374): made there
     /// stretched, its cell and advances its own.
     pub turn: Turn,
+    /// Windows' own widths and cell where it stands in for Segoe UI,
+    /// Tahoma or Arial (`measured`, #1377).
+    pub measured: Option<measured::Measured>,
 }
 
 /// Fonts that are TrueType on Windows but that OTW keeps on its bitmap
@@ -433,6 +436,7 @@ impl Font {
             asked_em: 0.0,
             stretched: false,
             turn: Turn::Upright,
+            measured: None,
         };
         font.oblique = lf.italic && font.face.style == 0;
         font.bold = weight > 550 && font.face.weight <= 550;
@@ -496,6 +500,10 @@ impl Font {
             let em = cell_em(height, upem as i64, (ascent + descent) as i64);
             font.ppem = em as f32;
             font.fitted_em = Some(em);
+        }
+        font.measured = measured::for_logfont(db, state, lf, &font);
+        if let Some(m) = font.measured.as_ref().filter(|_| height < 0) {
+            font.vdmx = Some(m.cell());
         }
         // (On a scaled DC the width along the page in device pixels,
         // unrounded: lfWidth 10 where a logical unit is two thirds of a
@@ -681,6 +689,9 @@ impl Font {
         // (Flipped, `device_flip`, a font is stretched with no stretch:
         // never fitted.)
         if self.x_scale == 1.0 && !self.stretched {
+            if let Some(width) = self.measured.as_ref().filter(|_| self.turn == Turn::Upright).and_then(|m| m.advance(glyph)) {
+                return width;
+            }
             if self.natural {
                 // At a whole number of pixels per em, also where the
                 // other qualities measure a font at a fraction of one
@@ -1107,35 +1118,6 @@ impl Font {
         }
         out
     }
-}
-
-/// The VDMX record (em, yMax, yMin) a LOGFONT height selects among a
-/// font's, which are in the order of their ems: for an em (negative) that
-/// em's; for a cell (positive) the first record at least that high if it
-/// is exactly that high, else the one before it. Measured on Segoe UI
-/// (scripts/windows-oracle/segoe1083.c), whose cells do not only grow
-/// (131 pixels per em: 174, 132: 176, 133: 175): a cell of 175 has the
-/// 131 record (174 high, though 133's would fit) and one of 176 the 132
-/// one. None, and the design metrics scaled: no record of that em, a
-/// cell lower than the first record's (Segoe UI's 9, under its 7 pixel
-/// em's 10) or higher than every record's (its 341 over the 255 pixel
-/// em's 339).
-fn vdmx_pick(entries: impl Iterator<Item = (i32, i32, i32)>, height: i32) -> Option<(i32, i32, i32)> {
-    let mut entries = entries;
-    let picked = if height > 0 {
-        let mut before = None;
-        loop {
-            let entry = entries.next()?;
-            match (entry.1 - entry.2).cmp(&height) {
-                core::cmp::Ordering::Less => before = Some(entry),
-                core::cmp::Ordering::Equal => break Some(entry),
-                core::cmp::Ordering::Greater => break before,
-            }
-        }
-    } else {
-        entries.find(|&(ppem, _, _)| ppem == -height)
-    };
-    picked.filter(|&(ppem, high, low)| ppem > 0 && high - low > 0)
 }
 
 /// The em, in pixels, LOGFONT's lfHeight 0 stands for in a TrueType font:
@@ -2969,7 +2951,9 @@ pub fn tabbed_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, uni
 }
 
 mod metrics;
+pub(crate) use metrics::vdmx_pick;
 pub use metrics::{GlyphMetrics, TextMetrics};
+mod measured;
 mod segoe_ui;
 mod turned;
 pub use turned::Turn;

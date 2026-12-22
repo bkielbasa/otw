@@ -114,7 +114,9 @@ impl Font {
         let last = if self.has_os2() { self.os2(66) } else { 0xFFFF };
         let break_char = if self.has_os2() && self.os2(92) != 0 { self.os2(92) } else { 0x20 };
         let default = if self.has_os2() && self.os2(90) != 0 { self.os2(90) } else { break_char.saturating_sub(1) };
-        TextMetrics {
+        // Windows' own for Segoe UI, Tahoma and Arial (#1377).
+        let measured = self.measured.as_ref().filter(|_| self.x_scale == 1.0 && self.width_metric == 0 && self.turn == Turn::Upright);
+        let tm = TextMetrics {
             height: ascent + descent,
             ascent,
             descent,
@@ -146,6 +148,14 @@ impl Font {
             // TMPF_TRUETYPE.
             pitch_and_family: family | if fixed { 0 } else { 1 } | 2 | 4,
             charset: if self.face.symbol { 2 } else if matches!(self.charset, 1 | 2) { 0 } else { self.charset },
+        };
+        match measured {
+            Some(m) => {
+                let (external_leading, average_width, max_width) = m.widths();
+                let weight = if m.emboldened() { 700 } else { tm.weight };
+                TextMetrics { external_leading, average_width, max_width, weight, ..tm }
+            }
+            None => tm,
         }
     }
 }
@@ -346,4 +356,33 @@ impl GlyphMetrics {
         }
         out
     }
+}
+
+/// The VDMX record (em, yMax, yMin) a LOGFONT height selects among a
+/// font's, which are in the order of their ems: for an em (negative) that
+/// em's; for a cell (positive) the first record at least that high if it
+/// is exactly that high, else the one before it. Measured on Segoe UI
+/// (scripts/windows-oracle/segoe1083.c), whose cells do not only grow
+/// (131 pixels per em: 174, 132: 176, 133: 175): a cell of 175 has the
+/// 131 record (174 high, though 133's would fit) and one of 176 the 132
+/// one. None, and the design metrics scaled: no record of that em, a
+/// cell lower than the first record's (Segoe UI's 9, under its 7 pixel
+/// em's 10) or higher than every record's (its 341 over the 255 pixel
+/// em's 339).
+pub(crate) fn vdmx_pick(entries: impl Iterator<Item = (i32, i32, i32)>, height: i32) -> Option<(i32, i32, i32)> {
+    let mut entries = entries;
+    let picked = if height > 0 {
+        let mut before = None;
+        loop {
+            let entry = entries.next()?;
+            match (entry.1 - entry.2).cmp(&height) {
+                core::cmp::Ordering::Less => before = Some(entry),
+                core::cmp::Ordering::Equal => break Some(entry),
+                core::cmp::Ordering::Greater => break before,
+            }
+        }
+    } else {
+        entries.find(|&(ppem, _, _)| ppem == -height)
+    };
+    picked.filter(|&(ppem, high, low)| ppem > 0 && high - low > 0)
 }

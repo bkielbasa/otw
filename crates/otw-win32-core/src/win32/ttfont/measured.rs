@@ -1,0 +1,215 @@
+//! Windows' own advance widths and cells for Segoe UI, Tahoma and Arial
+//! over the fonts standing in for them (#1377).
+//!
+//! Selawik, Wine's Tahoma and Liberation Sans have the design widths of
+//! the faces they stand for, or nearly, but not their hinted ones: "Item
+//! 0" in Segoe UI 9 (an em of 12 pixels) is 33 pixels on Windows and 32
+//! in Selawik, Tahoma 8 (11 pixels) 31 and 32, and Arial at 20 pixels
+//! has a cell of 23 and an average width of 9 where Liberation Sans has
+//! 22 and 12. A list view's labels, a dialog's controls and every other
+//! layout made from them follow. So where a program asks for one of the
+//! three (by name, a FontSubstitutes name for it, or a name no font has,
+//! which Windows maps to Arial) and gets its stand-in, the widths of the
+//! characters the face and the stand-in both have, and the cell and the
+//! average and greatest widths of an em height, are Windows'
+//! (`measured_data`, measured by scripts/windows-oracle/width1377.c on
+//! Windows Server 2025: the same in every lfQuality, CLEARTYPE_NATURAL's
+//! too; Server 2022's differ in a few hinted widths of Segoe UI and
+//! Arial Italic). The glyphs stay the stand-in's. Every width GDI gives
+//! comes from `Font::device_advance`, so GetCharWidth32, the extents,
+//! GetCharABCWidths (C is what the advance leaves), GetGlyphOutline's
+//! advance, TextOut's and DrawText's placing and Uniscribe's ScriptPlace
+//! take these alike; DirectWrite's measuring (its own font collection,
+//! `FaceData::device_advance`) does not.
+//!
+//! The face Windows gives for a weight (scripts/windows-oracle/width1377.c
+//! `weights`, every 50 from 100 to 900): the regular face to 550, at 600
+//! the regular face emboldened (each width but a zero one a pixel more,
+//! the average and greatest widths too), the bold face from 650; an
+//! italic face asked for at 550 is the bold italic one. Tahoma has no
+//! italic face (Windows slants the regular one): not here, nor Segoe UI
+//! Semibold at another weight than its own.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, OnceLock};
+
+use crate::win32::{
+    fonts::{self, Face, FaceData},
+    gdi::LogFont,
+    unicode,
+};
+
+#[path = "measured_data.rs"]
+mod measured_data;
+
+/// A face's measured characters and sizes (`measured_data`).
+pub(super) struct MeasuredFace {
+    /// The Windows family a program asks for.
+    pub family: &'static str,
+    pub bold: bool,
+    pub italic: bool,
+    pub upem: u16,
+    /// The characters, as (first, count), ascending.
+    pub runs: &'static [(u16, u16)],
+    /// Each character's design advance, in font units.
+    pub design: &'static [u16],
+    pub sizes: &'static [MeasuredSize],
+}
+
+/// A face's numbers at an em of `ppem` pixels.
+pub(super) struct MeasuredSize {
+    pub ppem: u8,
+    /// TEXTMETRIC's ascent and descent.
+    pub cell: (u8, u8),
+    pub external: u8,
+    pub average: u16,
+    pub max: u16,
+    /// The widths that are not the design advance scaled and rounded:
+    /// (index << 4 | width - scaled + 8), by index ascending.
+    pub widths: &'static [u16],
+}
+
+/// A font's measured numbers: the size, whether Windows emboldens the
+/// face, and the widths by the stand-in's glyph.
+#[derive(Clone)]
+pub struct Measured {
+    size: &'static MeasuredSize,
+    emboldened: bool,
+    widths: Arc<HashMap<u16, i32>>,
+}
+
+/// The stand-in OTW's set has for each family (another font a host has
+/// in its place does not have the table).
+fn stand_in(family: &str) -> &'static str {
+    match family {
+        "Tahoma" => "Tahoma",
+        "Arial" => "Liberation Sans",
+        _ => "Selawik",
+    }
+}
+
+/// The face Windows gives for `family` (the name asked for, after
+/// FontSubstitutes) at `weight` and `italic`: its index in
+/// `measured_data::FACES` and whether it is emboldened.
+fn windows_face(family: &str, weight: i32, italic: bool) -> Option<(usize, bool)> {
+    let family = ["Segoe UI", "Segoe UI Semibold", "Tahoma", "Arial"].into_iter().find(|f| f.eq_ignore_ascii_case(family))?;
+    // To the nearest 50, as measured.
+    let weight = (weight + 25) / 50 * 50;
+    if family == "Segoe UI Semibold" && (weight > 550 || italic) {
+        return None;
+    }
+    if family == "Tahoma" && italic {
+        return None;
+    }
+    let (bold, emboldened) = match weight {
+        ..=500 => (false, false),
+        550 => (italic, false),
+        600 => (false, true),
+        _ => (true, false),
+    };
+    let faces = &measured_data::FACES;
+    let at = faces.iter().position(|f| f.family == family && f.bold == bold && f.italic == italic)?;
+    Some((at, emboldened))
+}
+
+/// The design advance scaled to `ppem`, rounded.
+fn scaled(design: u16, ppem: i32, upem: u16) -> i32 {
+    (i32::from(design) * ppem * 2 + i32::from(upem)) / (2 * i32::from(upem))
+}
+
+/// The widths of `face` at `size` by the glyph of `data` each character
+/// is (the first character of a glyph decides it).
+fn widths_by_glyph(face: &MeasuredFace, size: &MeasuredSize, glyph: &dyn Fn(u32) -> u16) -> HashMap<u16, i32> {
+    let ppem = i32::from(size.ppem);
+    let mut deltas = size.widths.iter().map(|&w| (usize::from(w >> 4), i32::from(w & 15) - 8)).peekable();
+    let mut out = HashMap::new();
+    let mut index = 0;
+    for &(first, count) in face.runs {
+        for c in u32::from(first)..u32::from(first) + u32::from(count) {
+            let mut width = scaled(face.design[index], ppem, face.upem);
+            if let Some((_, delta)) = deltas.next_if(|&(at, _)| at == index) {
+                width += delta;
+            }
+            let g = glyph(c);
+            if g != 0 {
+                out.entry(g).or_insert(width);
+            }
+            index += 1;
+        }
+    }
+    out
+}
+
+/// The measured numbers for a font asked for as `family` (after
+/// FontSubstitutes) at `weight` and `italic`, realized as `face` at a
+/// whole `ppem`; None where Windows' are not measured.
+pub(super) fn measured(family: &str, weight: i32, italic: bool, face: &Face, data: &Arc<FaceData>, ppem: f32) -> Option<Measured> {
+    let (at, emboldened) = windows_face(family, weight, italic)?;
+    let windows = &measured_data::FACES[at];
+    if face.family != stand_in(windows.family) || ppem != ppem.round() {
+        return None;
+    }
+    let size = windows.sizes.iter().find(|s| f32::from(s.ppem) == ppem)?;
+    type Cache = HashMap<(usize, usize, u8), (Arc<FaceData>, Arc<HashMap<u16, i32>>)>;
+    static CACHE: OnceLock<Mutex<Cache>> = OnceLock::new();
+    let key = (Arc::as_ptr(data) as usize, at, size.ppem);
+    let mut cache = CACHE.get_or_init(|| Mutex::new(HashMap::new())).lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let widths = cache
+        .entry(key)
+        .or_insert_with(|| (data.clone(), Arc::new(widths_by_glyph(windows, size, &|c| data.glyph_index(c)))))
+        .1
+        .clone();
+    Some(Measured { size, emboldened, widths })
+}
+
+/// `measured` for a LOGFONT realized as `font`: the name it asks for
+/// after FontSubstitutes, or Windows' font for a name no font has
+/// (`mapped_family`); not a vector font's.
+pub(super) fn for_logfont(db: &fonts::FontDb, state: &super::State, lf: &LogFont, font: &super::Font) -> Option<Measured> {
+    if super::vector_font(lf).is_some() {
+        return None;
+    }
+    let name = unicode::ansi_to_string(&lf.face);
+    let substituted = fonts::substitute(name.trim());
+    let family = if windows_face(substituted, 400, false).is_some() || super::known(db, state, &name) {
+        substituted
+    } else {
+        super::mapped_family(lf.pitch, lf.charset)
+    };
+    let weight = if lf.weight <= 0 { 400 } else { lf.weight };
+    measured(family, weight, lf.italic, &font.face, &font.data, font.ppem)
+}
+
+impl Measured {
+    /// Whether Windows emboldens the face (TEXTMETRIC's weight is 700).
+    pub fn emboldened(&self) -> bool {
+        self.emboldened
+    }
+
+    /// The glyph's advance in pixels, where it is one of the measured
+    /// characters'.
+    pub fn advance(&self, glyph: u16) -> Option<i32> {
+        let width = *self.widths.get(&glyph)?;
+        Some(width + i32::from(self.emboldened && width > 0))
+    }
+
+    /// TEXTMETRIC's ascent and descent at an em height.
+    pub fn cell(&self) -> (i32, i32) {
+        (i32::from(self.size.cell.0), i32::from(self.size.cell.1))
+    }
+
+    /// TEXTMETRIC's external leading, average and greatest widths.
+    pub fn widths(&self) -> (i32, i32, i32) {
+        let more = i32::from(self.emboldened);
+        (i32::from(self.size.external), i32::from(self.size.average) + more, i32::from(self.size.max) + more)
+    }
+}
+
+#[cfg(test)]
+#[path = "measured_tests.rs"]
+mod tests;

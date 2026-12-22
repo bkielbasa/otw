@@ -35,9 +35,8 @@ fn make(ctx: &ApiContext, program: &mut Program, view: u32, count: u32) -> u32 {
 
 /// A state line of lv1085's (the client area, the bars, LVM_GETORIGIN,
 /// LVM_GETVIEWRECT, the items' bounds together) or an item line of
-/// lv1358's (item 0's point and bounds) against the list; within a pixel
-/// at the right of SB_HORZ's last, the view, the items' and item 0's
-/// bounds (OTW's small icons' label is 1 short of Windows', #1353).
+/// lv1358's (item 0's point and bounds) against the list, exactly (the
+/// small icons' labels Windows' width since #1377).
 fn compare(ctx: &ApiContext, program: &mut Program, list: u32, line: &str) -> Option<String> {
     let (theirs, ours) = match line.split_once(": item 0 ") {
         Some((_, rest)) => {
@@ -61,8 +60,7 @@ fn compare(ctx: &ApiContext, program: &mut Program, list: u32, line: &str) -> Op
             (theirs, ours)
         }
     };
-    let loose: &[usize] = if theirs.len() == 6 { &[4] } else { &[3, 16, 21] };
-    let same = ours.len() == theirs.len() && ours.iter().zip(&theirs).enumerate().all(|(at, (o, t))| o == t || loose.contains(&at) && (o - t).abs() <= 1);
+    let same = ours == theirs;
     (!same).then(|| format!("{line}\n    OTW: {ours:?}"))
 }
 

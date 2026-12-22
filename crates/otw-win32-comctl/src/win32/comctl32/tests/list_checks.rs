@@ -822,11 +822,13 @@ fn version_6_large_icons_with_a_state_list_place_hit_and_paint_as_on_windows() {
         finish(&ctx, program, lv, name, label_top, &mut inks, &mut wrong);
         counts.push((lines, hits, painted, resized, placed));
     }
+    // ("A longer label of item 0" breaks as on Windows since #1399 and #1377.)
     assert!(wrong.is_empty(), "{} wrong ({counts:?}):\n{}", wrong.len(), wrong.iter().take(120).cloned().collect::<Vec<_>>().join("\n"));
     // (Lines compared, parts hit, k steps' ink compared, labels of
-    // another width, lines with no state list whose positions alone are
+    // another width (none since OTW's Segoe UI measures as Windows',
+    // #1377), lines with no state list whose positions alone are
     // compared.)
-    assert_eq!(counts, [(67, 445, 13, 67, 0), (38, 382, 12, 38, 29)]);
+    assert_eq!(counts, [(67, 445, 13, 0, 0), (38, 382, 12, 0, 29)]);
 }
 
 /// #1253: version 5's large icons under LVS_AUTOARRANGE stay where they

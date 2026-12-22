@@ -144,5 +144,6 @@ fn version_5s_rows_start_2_lower_once_an_extended_style_is_sent() {
             checked += 1;
         }
     }
-    assert_eq!((checked, exact), (2 * 4 * 13 * 11, 869), "checked, and at Windows' own top");
+    // (1111 since Tahoma and Arial have Windows' cells, #1377.)
+    assert_eq!((checked, exact), (2 * 4 * 13 * 11, 1111), "checked, and at Windows' own top");
 }

@@ -360,13 +360,8 @@ fn scriptplace_leaves_the_character_extra_out_and_a_cache_needs_no_dc() {
         ours.push(("cheight".into(), format!("{hr:08x} {}", memory.read_u32(0x2B00).unwrap() as i32)));
         free(&ctx, &mut memory);
         gdi(&ctx, &mut memory, "RestoreDC", &[hdc, saved]);
-        let mut windows = extra_lines(family);
-        if family == 1 {
-            // (OTW's Arial, Liberation Sans, is 17 high at -16, Arial 18.)
-            assert_eq!(ours.pop().unwrap().1, format!("{S_OK:08x} 17"));
-            windows.pop();
-        }
-        assert_eq!(ours, windows, "family {family}");
+        // (Arial at -16 is 18 high, as Windows' since #1377.)
+        assert_eq!(ours, extra_lines(family), "family {family}");
     }
 }
 

@@ -1056,9 +1056,10 @@ fn tahomas_vdmx_gives_the_em_and_cell_of_a_height() {
     assert_eq!(font.ppem, 15.0);
     let tm = font.text_metrics();
     assert_eq!((tm.height, tm.ascent, tm.descent, tm.internal_leading), (20, 16, 4, 5));
-    // An em of 12 takes its record's cell: 16, not 12 + 2.
+    // An em of 12 asked for as Tahoma has Windows' Tahoma's cell (14: 12
+    // and 2, width1377.c, #1377), not its record's 16.
     let tm = at(-12).text_metrics();
-    assert_eq!((tm.height, tm.ascent, tm.descent, tm.internal_leading), (16, 13, 3, 4));
+    assert_eq!((tm.height, tm.ascent, tm.descent, tm.internal_leading), (14, 12, 2, 2));
     // GetTextMetrics and the outline metrics agree.
     assert_eq!(at(-12).outline_text_metrics(true, false)[4..64], tm.bytes_w()[..]);
 }

@@ -100,8 +100,9 @@ fn a_header_is_as_high_as_on_windows() {
         }
     }
     // (Windows' own number where OTW's font is as high as Windows', or
-    // both under a themed header's 24.)
-    assert_eq!((checked, exact), (2 * 4 * 3 * 3 * 5, 198));
+    // both under a themed header's 24: 288 since Tahoma and Arial have
+    // Windows' cells, #1377.)
+    assert_eq!((checked, exact), (2 * 4 * 3 * 3 * 5, 288));
 }
 
 /// #1278: a report list's header, from the same run's list lines: its
@@ -170,5 +171,6 @@ fn a_report_lists_rows_start_under_its_header_as_on_windows() {
             checked += 1;
         }
     }
-    assert_eq!((checked, exact), (2 * 4 * 3 * 3 * 2, 108));
+    // (144 since Tahoma and Arial have Windows' cells, #1377.)
+    assert_eq!((checked, exact), (2 * 4 * 3 * 3 * 2, 144));
 }

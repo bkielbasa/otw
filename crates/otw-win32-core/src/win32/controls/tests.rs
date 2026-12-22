@@ -719,7 +719,7 @@ pub(super) fn parsed(bytes: &[u8]) -> DialogTemplate {
 /// raster font (MS Sans Serif) they keep the bitmap face.
 #[test]
 fn check_boxes_group_boxes_and_list_boxes_draw_in_their_truetype_font() {
-    let label = "Mmmmmmmmmm";
+    let label = "WWWWWWWWWW";
     for face in ["MS Shell Dlg 2", "MS Sans Serif"] {
         let ctx = ApiContext::default();
         let mut memory = Sparse::default();
@@ -868,7 +868,7 @@ fn drop_list_of(ctx: &ApiContext, memory: &mut Sparse, combo: u32, items: &[&str
 /// the list box's 14-pixel rows.
 #[test]
 fn a_combo_boxs_drop_down_list_draws_in_its_truetype_font() {
-    let label = "Mmmmmmmmmm";
+    let label = "WWWWWWWWWW";
     for face in ["MS Shell Dlg 2", "MS Sans Serif"] {
         let ctx = ApiContext::default();
         let mut memory = Sparse::default();

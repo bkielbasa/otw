@@ -1,0 +1,340 @@
+/* The advance widths and metrics GDI gives Segoe UI, Tahoma and Arial at
+ * the sizes programs use (#1377). OTW's stand-ins (Selawik, Wine's Tahoma,
+ * Liberation Sans) have other hinted widths: a list view's label of
+ * "Item 0" in Segoe UI 9 is 33 on Windows and 32 in Selawik. For each face
+ * asked for (name, weight, italic), each lfHeight -6..-36, -40, -48 and
+ * each lfQuality (DEFAULT, NONANTIALIASED, ANTIALIASED, CLEARTYPE,
+ * CLEARTYPE_NATURAL): TEXTMETRIC, OUTLINETEXTMETRIC's numbers, the number
+ * of kerning pairs, GetCharWidth32W of the characters the face has in the
+ * Latin, Greek, Cyrillic and punctuation blocks, whether GetCharABCWidthsW
+ * sums to those widths, and GetTextExtentPoint32W of a few strings against
+ * the widths' sum. Per face: its design advances (GGO_METRICS |
+ * GGO_UNHINTED at an em of its units per em) and, for cell heights 6..60,
+ * TEXTMETRIC.
+ *
+ *     cl /nologo /W3 width1377.c gdi32.lib user32.lib
+ *     width1377.exe > width1377.txt
+ *     width1377.exe dt > width1377-dt.txt
+ *     width1377.exe weights > width1377-weights.txt
+ *     width1377.exe kern > width1377-kern.txt
+ *
+ * `dt`: per face and em height, DrawTextW's DT_CALCRECT width of the
+ * strings and GetTextExtentPoint32W's ("d H: DT/GTE ..."). `weights`: the
+ * face each weight from 100 to 900 selects of Segoe UI, Tahoma and Arial,
+ * upright and italic (its full name, and 'a''s width at an em of 2048:
+ * one more where Windows emboldens the regular face).
+ *
+ * Lines:
+ *   dpi D smoothing S type T
+ *   font "FACE" weight W italic I: face "GOT" tmWeight W tmItalic I em UPEM kp N
+ *   design START: ADV ... ("-": no glyph), per block
+ *   cell H tm HEIGHT ASCENT DESCENT INTERNAL EXTERNAL AVERAGE MAX
+ *   h H q Q tm HEIGHT ASCENT DESCENT INTERNAL EXTERNAL AVERAGE MAX OVERHANG
+ *   otm ASCENT DESCENT LINEGAP CAPH XH BOX(4) MACA MACD MACG MINPPEM
+ *       SUB(4) SUP(4) STRIKE(2) UNDER(2) SLOPE(2) ANGLE
+ *   w START: WIDTH ... per block ("-": no glyph)
+ *   abc MISMATCHES [CP A B C WIDTH]...
+ *   x "TEXT" CX CY SUM
+ */
+#include <windows.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <math.h>
+
+typedef struct {
+    const wchar_t *face;
+    int weight;
+    int italic;
+} FACE;
+static const FACE FACES[] = {
+    {L"Segoe UI", 400, 0}, {L"Segoe UI", 700, 0}, {L"Segoe UI", 400, 1}, {L"Segoe UI", 700, 1},
+    {L"Segoe UI Semibold", 400, 0}, {L"Segoe UI", 600, 0},
+    {L"Tahoma", 400, 0}, {L"Tahoma", 700, 0},
+    {L"Arial", 400, 0}, {L"Arial", 700, 0}, {L"Arial", 400, 1}, {L"Arial", 700, 1},
+};
+static const int BLOCKS[][2] = {
+    {0x0020, 0x024F}, {0x0370, 0x03FF}, {0x0400, 0x052F}, {0x1E00, 0x1EFF},
+    {0x2000, 0x206F}, {0x20A0, 0x20CF}, {0x2100, 0x215F}, {0xFB00, 0xFB06},
+};
+#define NBLOCKS (int)(sizeof BLOCKS / sizeof BLOCKS[0])
+static const int QUALITIES[] = {0, 3, 4, 5, 6};
+static const wchar_t *TEXTS[] = {
+    L"Item 0", L"Item 10", L"Hello, World", L"The quick brown fox jumps over the lazy dog",
+    L"AVATAR To Tw Yo", L"\x0395\x03bb\x03bb\x03b7\x03bd\x03b9\x03ba\x03ac \x041a\x0438\x0440\x0438\x043b\x043b\x0438\x0446\x0430",
+    L"\x201cQuoted\x201d \x2013 \x2026 \x20ac" L"5",
+};
+
+static HFONT make(const FACE *face, int height, int quality) {
+    LOGFONTW lf = {0};
+    lf.lfHeight = height;
+    lf.lfWeight = face->weight;
+    lf.lfItalic = (BYTE)face->italic;
+    lf.lfCharSet = DEFAULT_CHARSET;
+    lf.lfQuality = (BYTE)quality;
+    wcscpy(lf.lfFaceName, face->face);
+    return CreateFontIndirectW(&lf);
+}
+
+/* Whether the selected font has each character of the block. */
+static void present(HDC dc, int first, int last, WORD *out) {
+    wchar_t text[0x400];
+    int n = last - first + 1;
+    for (int i = 0; i < n; i++)
+        text[i] = (wchar_t)(first + i);
+    GetGlyphIndicesW(dc, text, n, out, GGI_MARK_NONEXISTING_GLYPHS);
+}
+
+static void design(HDC dc, const FACE *face, int upem) {
+    HFONT font = make(face, -upem, 0);
+    HGDIOBJ old = SelectObject(dc, font);
+    MAT2 m = {{0, 1}, {0, 0}, {0, 0}, {0, 1}};
+    for (int b = 0; b < NBLOCKS; b++) {
+        WORD glyphs[0x400];
+        present(dc, BLOCKS[b][0], BLOCKS[b][1], glyphs);
+        printf("design %04X:", BLOCKS[b][0]);
+        for (int c = BLOCKS[b][0]; c <= BLOCKS[b][1]; c++) {
+            GLYPHMETRICS gm;
+            if (glyphs[c - BLOCKS[b][0]] == 0xFFFF || GetGlyphOutlineW(dc, c, GGO_METRICS | GGO_UNHINTED, &gm, 0, NULL, &m) == GDI_ERROR)
+                printf(" -");
+            else
+                printf(" %d", gm.gmCellIncX);
+        }
+        printf("\n");
+    }
+    SelectObject(dc, old);
+    DeleteObject(font);
+}
+
+static void measure(HDC dc, const FACE *face, int height, int quality) {
+    HFONT font = make(face, height, quality);
+    HGDIOBJ old = SelectObject(dc, font);
+    TEXTMETRICW tm;
+    GetTextMetricsW(dc, &tm);
+    printf("h %d q %d tm %ld %ld %ld %ld %ld %ld %ld %ld\n", height, quality, tm.tmHeight, tm.tmAscent, tm.tmDescent, tm.tmInternalLeading,
+           tm.tmExternalLeading, tm.tmAveCharWidth, tm.tmMaxCharWidth, tm.tmOverhang);
+    static char buf[4096];
+    OUTLINETEXTMETRICW *o = (OUTLINETEXTMETRICW *)buf;
+    if (GetOutlineTextMetricsW(dc, sizeof buf, o)) {
+        printf("otm %d %d %u %u %d %ld %ld %ld %ld %d %d %u %u %ld %ld %ld %ld %ld %ld %ld %ld %u %d %u %d %d %d %d\n", o->otmAscent,
+               o->otmDescent, o->otmLineGap, o->otmsCapEmHeight, o->otmsXHeight, o->otmrcFontBox.left, o->otmrcFontBox.bottom,
+               o->otmrcFontBox.right, o->otmrcFontBox.top, o->otmMacAscent, o->otmMacDescent, o->otmMacLineGap, o->otmusMinimumPPEM,
+               o->otmptSubscriptSize.x, o->otmptSubscriptSize.y, o->otmptSubscriptOffset.x, o->otmptSubscriptOffset.y,
+               o->otmptSuperscriptSize.x, o->otmptSuperscriptSize.y, o->otmptSuperscriptOffset.x, o->otmptSuperscriptOffset.y,
+               o->otmsStrikeoutSize, o->otmsStrikeoutPosition, o->otmsUnderscoreSize, o->otmsUnderscorePosition, o->otmsCharSlopeRise,
+               o->otmsCharSlopeRun, o->otmItalicAngle);
+    }
+    int mismatches = 0;
+    char bad[512] = "";
+    for (int b = 0; b < NBLOCKS; b++) {
+        int first = BLOCKS[b][0], last = BLOCKS[b][1], n = last - first + 1;
+        WORD glyphs[0x400];
+        INT widths[0x400];
+        ABC abc[0x400];
+        present(dc, first, last, glyphs);
+        GetCharWidth32W(dc, first, last, widths);
+        GetCharABCWidthsW(dc, first, last, abc);
+        printf("w %04X:", first);
+        for (int i = 0; i < n; i++) {
+            if (glyphs[i] == 0xFFFF) {
+                printf(" -");
+                continue;
+            }
+            printf(" %d", widths[i]);
+            int sum = abc[i].abcA + (int)abc[i].abcB + abc[i].abcC;
+            if (sum != widths[i]) {
+                if (mismatches < 8) {
+                    char one[64];
+                    sprintf(one, " %04X %d %u %d %d", first + i, abc[i].abcA, abc[i].abcB, abc[i].abcC, widths[i]);
+                    strcat(bad, one);
+                }
+                mismatches++;
+            }
+        }
+        printf("\n");
+    }
+    printf("abc %d%s\n", mismatches, bad);
+    for (int t = 0; t < (int)(sizeof TEXTS / sizeof TEXTS[0]); t++) {
+        int len = (int)wcslen(TEXTS[t]), sum = 0;
+        SIZE size;
+        GetTextExtentPoint32W(dc, TEXTS[t], len, &size);
+        for (int i = 0; i < len; i++) {
+            INT w;
+            GetCharWidth32W(dc, TEXTS[t][i], TEXTS[t][i], &w);
+            sum += w;
+        }
+        printf("x %d %ld %ld %d\n", t, size.cx, size.cy, sum);
+    }
+    SelectObject(dc, old);
+    DeleteObject(font);
+}
+
+/* `dt`: DrawTextW's DT_CALCRECT width of the strings against
+ * GetTextExtentPoint32W's, per face and height. */
+static void drawn(HDC dc) {
+    for (int f = 0; f < (int)(sizeof FACES / sizeof FACES[0]); f++) {
+        printf("font \"%ls\" weight %d italic %d\n", FACES[f].face, FACES[f].weight, FACES[f].italic);
+        for (int h = 6; h <= 48; h++) {
+            if (h > 36 && h != 40 && h != 48)
+                continue;
+            HFONT font = make(&FACES[f], -h, 0);
+            HGDIOBJ old = SelectObject(dc, font);
+            printf("d %d:", -h);
+            for (int t = 0; t < (int)(sizeof TEXTS / sizeof TEXTS[0]); t++) {
+                RECT r = {0, 0, 0, 0};
+                SIZE size;
+                int len = (int)wcslen(TEXTS[t]);
+                DrawTextW(dc, TEXTS[t], len, &r, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
+                GetTextExtentPoint32W(dc, TEXTS[t], len, &size);
+                printf(" %ld/%ld", r.right - r.left, size.cx);
+            }
+            printf("\n");
+            SelectObject(dc, old);
+            DeleteObject(font);
+        }
+    }
+}
+
+/* `weights`: the face each weight selects, real or emboldened (its full
+ * name and 'a''s advance at an em of 2048). */
+static void weights(HDC dc) {
+    static const wchar_t *NAMES[] = {L"Segoe UI", L"Tahoma", L"Arial"};
+    for (int n = 0; n < 3; n++)
+        for (int italic = 0; italic < 2; italic++)
+            for (int w = 100; w <= 900; w += 50) {
+                FACE face = {NAMES[n], w, italic};
+                HFONT font = make(&face, -2048, 0);
+                HGDIOBJ old = SelectObject(dc, font);
+                static char buf[4096];
+                OUTLINETEXTMETRICW *o = (OUTLINETEXTMETRICW *)buf;
+                INT a = 0;
+                GetCharWidth32W(dc, 'a', 'a', &a);
+                if (GetOutlineTextMetricsW(dc, sizeof buf, o))
+                    printf("weight \"%ls\" %d %d: tmWeight %ld full \"%ls\" a %d\n", NAMES[n], w, italic, o->otmTextMetrics.tmWeight,
+                           (wchar_t *)(buf + (size_t)o->otmpFullName), a);
+                SelectObject(dc, old);
+                DeleteObject(font);
+            }
+}
+
+/* The selected font's kerning pairs (a buffer of `*count`). */
+static KERNINGPAIR *pairs_of(HDC dc, DWORD *count) {
+    *count = GetKerningPairsW(dc, 0, NULL);
+    KERNINGPAIR *kp = (KERNINGPAIR *)calloc(*count + 1, sizeof(KERNINGPAIR));
+    *count = GetKerningPairsW(dc, *count, kp);
+    return kp;
+}
+
+/* `kern`: each face's kerning pairs at an em of its units per em
+ * ("k FIRST SECOND AMOUNT" in hex and units); per em height, how many
+ * pairs are not that amount scaled and rounded (and the first few), and
+ * per string DrawTextW's width, the extent, and the extent with the
+ * pairs of its adjacent characters at that height. */
+static void kern(HDC dc) {
+    for (int f = 0; f < (int)(sizeof FACES / sizeof FACES[0]); f++) {
+        printf("font \"%ls\" weight %d italic %d\n", FACES[f].face, FACES[f].weight, FACES[f].italic);
+        HFONT font = make(&FACES[f], -2048, 0);
+        HGDIOBJ old = SelectObject(dc, font);
+        DWORD n;
+        KERNINGPAIR *design = pairs_of(dc, &n);
+        for (DWORD i = 0; i < n; i++)
+            printf("k %04X %04X %d\n", design[i].wFirst, design[i].wSecond, design[i].iKernAmount);
+        SelectObject(dc, old);
+        DeleteObject(font);
+        for (int h = 6; h <= 48; h++) {
+            if (h > 36 && h != 40 && h != 48)
+                continue;
+            font = make(&FACES[f], -h, 0);
+            old = SelectObject(dc, font);
+            DWORD m;
+            KERNINGPAIR *kp = pairs_of(dc, &m);
+            int off = 0;
+            char bad[256] = "";
+            for (DWORD i = 0; i < m && i < n; i++) {
+                int scaled = (int)floor(design[i].iKernAmount * (double)h / 2048.0 + 0.5);
+                if (kp[i].wFirst != design[i].wFirst || kp[i].wSecond != design[i].wSecond || kp[i].iKernAmount != scaled) {
+                    if (off < 6) {
+                        char one[48];
+                        sprintf(one, " %04X.%04X %d/%d", kp[i].wFirst, kp[i].wSecond, kp[i].iKernAmount, design[i].iKernAmount);
+                        strcat(bad, one);
+                    }
+                    off++;
+                }
+            }
+            printf("kh %d: pairs %lu off %d%s\n", -h, m, off, bad);
+            printf("kd %d:", -h);
+            for (int t = 0; t < (int)(sizeof TEXTS / sizeof TEXTS[0]); t++) {
+                RECT r = {0, 0, 0, 0};
+                SIZE size;
+                int len = (int)wcslen(TEXTS[t]), sum = 0;
+                DrawTextW(dc, TEXTS[t], len, &r, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
+                GetTextExtentPoint32W(dc, TEXTS[t], len, &size);
+                for (int i = 0; i + 1 < len; i++)
+                    for (DWORD j = 0; j < m; j++)
+                        if (kp[j].wFirst == TEXTS[t][i] && kp[j].wSecond == TEXTS[t][i + 1])
+                            sum += kp[j].iKernAmount;
+                printf(" %ld/%ld/%ld", r.right - r.left, size.cx, size.cx + sum);
+            }
+            printf("\n");
+            free(kp);
+            SelectObject(dc, old);
+            DeleteObject(font);
+        }
+        free(design);
+    }
+}
+
+int main(int argc, char **argv) {
+    HDC screen = GetDC(NULL);
+    HDC dc = CreateCompatibleDC(screen);
+    if (argc > 1 && !strcmp(argv[1], "dt")) {
+        drawn(dc);
+        return 0;
+    }
+    if (argc > 1 && !strcmp(argv[1], "kern")) {
+        kern(dc);
+        return 0;
+    }
+    if (argc > 1 && !strcmp(argv[1], "weights")) {
+        weights(dc);
+        return 0;
+    }
+    UINT smoothing = 0, type = 0;
+    SystemParametersInfoW(SPI_GETFONTSMOOTHING, 0, &smoothing, 0);
+    SystemParametersInfoW(SPI_GETFONTSMOOTHINGTYPE, 0, &type, 0);
+    printf("dpi %d smoothing %u type %u\n", GetDeviceCaps(dc, LOGPIXELSY), smoothing, type);
+    for (int f = 0; f < (int)(sizeof FACES / sizeof FACES[0]); f++) {
+        HFONT font = make(&FACES[f], -12, 0);
+        HGDIOBJ old = SelectObject(dc, font);
+        TEXTMETRICW tm;
+        GetTextMetricsW(dc, &tm);
+        wchar_t got[LF_FACESIZE] = L"";
+        GetTextFaceW(dc, LF_FACESIZE, got);
+        static char buf[4096];
+        OUTLINETEXTMETRICW *o = (OUTLINETEXTMETRICW *)buf;
+        int upem = GetOutlineTextMetricsW(dc, sizeof buf, o) ? (int)o->otmEMSquare : 2048;
+        DWORD pairs = GetKerningPairsW(dc, 0, NULL);
+        printf("font \"%ls\" weight %d italic %d: face \"%ls\" tmWeight %ld tmItalic %d em %d kp %lu\n", FACES[f].face, FACES[f].weight,
+               FACES[f].italic, got, tm.tmWeight, tm.tmItalic != 0, upem, pairs);
+        SelectObject(dc, old);
+        DeleteObject(font);
+        design(dc, &FACES[f], upem);
+        for (int h = 6; h <= 60; h++) {
+            font = make(&FACES[f], h, 0);
+            old = SelectObject(dc, font);
+            GetTextMetricsW(dc, &tm);
+            printf("cell %d tm %ld %ld %ld %ld %ld %ld %ld\n", h, tm.tmHeight, tm.tmAscent, tm.tmDescent, tm.tmInternalLeading, tm.tmExternalLeading,
+                   tm.tmAveCharWidth, tm.tmMaxCharWidth);
+            SelectObject(dc, old);
+            DeleteObject(font);
+        }
+        for (int h = 6; h <= 48; h++) {
+            if (h > 36 && h != 40 && h != 48)
+                continue;
+            for (int q = 0; q < (int)(sizeof QUALITIES / sizeof QUALITIES[0]); q++)
+                measure(dc, &FACES[f], -h, QUALITIES[q]);
+        }
+    }
+    DeleteDC(dc);
+    ReleaseDC(NULL, screen);
+    return 0;
+}
