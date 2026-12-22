@@ -443,17 +443,16 @@ fn map_reserved_view(
         return Err(87); // ERROR_INVALID_PARAMETER
     }
     let length = (length + 0xFFF) & !0xFFF;
-    // Room for the whole view, on a 64 KiB boundary.
-    let base = if address != 0 {
-        if address as u64 % PIECE != 0 {
-            return Err(487);
-        }
-        address
-    } else {
-        let room = memory.map_region(crate::kernel::memory::SEPARATE_BASE, (length + PIECE) as u32).ok_or(8u32)?;
-        memory.unmap(room, (length + PIECE) as u32);
-        ((room as u64 + PIECE - 1) & !(PIECE - 1)) as u32
-    };
+    if address as u64 % PIECE != 0 {
+        return Err(487);
+    }
+    if length > u64::from(u32::MAX) {
+        return Err(8); // ERROR_NOT_ENOUGH_MEMORY
+    }
+    // Room for the whole view on 64 KiB, where VirtualAlloc reserves
+    // (#1409, #1482), the pieces mapped there.
+    let base = crate::win32::vmem::place(ctx, memory, address, length as u32)?;
+    memory.unmap(base, length as u32);
     let mut mapped = Vec::new();
     let mut at = 0u64;
     while at < length {
@@ -1220,7 +1219,19 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let (shared_memory, size) = section;
             let offset = (arg(2) << 32) | (arg(3) & 0xFFFF_FFFF);
             let length = if arg(4) != 0 { arg(4) } else { size.saturating_sub(offset) };
-            let preferred = if name == "MapViewOfFileEx" && p(5) != 0 { p(5) } else { crate::kernel::memory::SEPARATE_BASE };
+            let wanted = if name == "MapViewOfFileEx" { p(5) } else { 0 };
+            // An allocation of its own on 64 KiB, as every view is (#1409,
+            // #1482): where VirtualAlloc reserves, at the address asked
+            // for (something there: ERROR_INVALID_ADDRESS) or where there
+            // is room; the section's pages mapped there.
+            let Some(room) = u32::try_from(length).ok().and_then(|n| n.max(1).checked_next_multiple_of(0x1000)) else {
+                return fail(8, 0); // ERROR_NOT_ENOUGH_MEMORY
+            };
+            let at = match crate::win32::vmem::place(ctx, memory, wanted, room) {
+                Ok(at) => at,
+                Err(code) => return fail(code, 0),
+            };
+            memory.unmap(at, room);
             // A copy-on-write view (FILE_MAP_COPY) is memory of its own,
             // the section's bytes as they are now (#1408): what it writes
             // reaches no other view.
@@ -1232,16 +1243,19 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             } else {
                 (shared_memory, offset as usize)
             };
-            let Some(view) = memory.map_section(backing, from, length as u32, preferred) else {
-                if trace(ctx) {
-                    eprintln!("[ipc {me}] {name} {:#x}: no room for {length:#x} bytes at {preferred:#x}", p(0));
+            // (A back end maps at the address it is given when it is free.)
+            let view = match memory.map_section(backing, from, length as u32, at) {
+                Some(view) if view == at => view,
+                other => {
+                    if trace(ctx) {
+                        eprintln!("[ipc {me}] {name} {:#x}: {length:#x} bytes not mapped at {at:#x} ({other:x?})", p(0));
+                    }
+                    if let Some(view) = other {
+                        memory.unmap_section(view);
+                    }
+                    return fail(if other.is_some() && wanted != 0 { 487 } else { 8 }, 0);
                 }
-                return fail(8, 0);
             };
-            if name == "MapViewOfFileEx" && p(5) != 0 && view != p(5) {
-                memory.unmap_section(view);
-                return fail(487, 0); // ERROR_INVALID_ADDRESS
-            }
             ctx.shared.borrow_mut().ipc.views.insert(view);
             crate::win32::vmem::views::record(ctx, memory, view, length as u32, protect, crate::win32::vmem::views::Kind::Committed, None);
             if trace(ctx) {
@@ -2024,6 +2038,11 @@ mod tests {
     }
 
     impl Views {
+        fn free(&self, at: u32, size: u32) -> bool {
+            let end = u64::from(at) + u64::from(size.max(1));
+            !self.views.iter().any(|(&base, (_, _, length))| u64::from(at) < u64::from(base) + u64::from(*length) && u64::from(base) < end)
+        }
+
         fn view_of(&self, va: u32) -> Option<*mut u8> {
             let (&base, (memory, offset, size)) = self.views.range(..=va).next_back()?;
             (va - base < *size).then(|| memory.pointer(offset + (va - base) as usize))
@@ -2060,19 +2079,27 @@ mod tests {
         fn ptr_size(&self) -> u32 {
             if self.narrow { 4 } else { 8 }
         }
-        fn map_region(&mut self, _preferred: u32, _size: u32) -> Option<u32> {
-            Some(0x2000_1000)
+        // (Room is wherever no view is: the first free page from
+        // 0x2000_1000, not on 64 KiB, as a back end may find it.)
+        fn map_region(&mut self, _preferred: u32, size: u32) -> Option<u32> {
+            let mut at = 0x2000_1000;
+            while !self.free(at, size) {
+                at = at.checked_add(0x1000)?;
+            }
+            Some(at)
+        }
+        fn map_exact(&mut self, va: u32, size: u32) -> bool {
+            self.free(va, size)
         }
         fn unmap(&mut self, _va: u32, _size: u32) -> bool {
             true
         }
         fn map_section(&mut self, memory: std::sync::Arc<crate::kernel::memory::SharedMemory>, offset: usize, size: u32, preferred: u32) -> Option<u32> {
-            // At `preferred` when it is free, else the next free 64 KiB
-            // boundary above it, as the back ends do.
-            let taken = |at: u32| self.views.iter().any(|(&base, (_, _, length))| at < base + length && base < at + size);
-            let mut at = preferred;
-            while taken(at) {
-                at = (at & !0xFFFF).checked_add(0x1_0000)?;
+            // At `preferred` when it is free, else the first free page
+            // above it, as the bare-metal back end finds room.
+            let mut at = preferred & !0xFFF;
+            while !self.free(at, size) {
+                at = at.checked_add(0x1000)?;
             }
             self.views.insert(at, (memory, offset, size));
             Some(at)

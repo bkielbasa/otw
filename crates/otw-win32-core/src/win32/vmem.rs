@@ -268,6 +268,16 @@ pub fn place(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32, lengt
             // Kept on 64 KiB boundaries.
             memory.unmap(base, length);
             let aligned = base.checked_add(GRANULARITY - 1).ok_or(8u32)? & !(GRANULARITY - 1);
+            if memory.map_exact(aligned, length) {
+                return Ok(aligned);
+            }
+            // Something at the boundary after a gap (the rest of a small
+            // view's granule, #1482): room for the length and a granule
+            // more, which holds a boundary with the length after it.
+            let wider = length.checked_add(GRANULARITY - PAGE).ok_or(8u32)?;
+            let base = memory.map_region(preferred, wider).ok_or(8u32)?;
+            memory.unmap(base, wider);
+            let aligned = base.checked_add(GRANULARITY - 1).ok_or(8u32)? & !(GRANULARITY - 1);
             if !memory.map_exact(aligned, length) {
                 return Err(8);
             }

@@ -119,10 +119,17 @@ impl GuestMemory for Views {
     fn ptr_size(&self) -> u32 {
         self.plain.ptr_size()
     }
+    // As the bare-metal back end finds room (`Runner::find_free`): at
+    // `preferred` when it is free, else the first free page from the
+    // next 64 KiB boundary up, so a caller that wants a view on 64 KiB
+    // must say where (#1482).
     fn map_section(&mut self, memory: Arc<SharedMemory>, offset: usize, size: u32, preferred: u32) -> Option<u32> {
-        let mut at = preferred;
-        while !self.free(at, size) {
-            at = (at & !0xFFFF).checked_add(0x1_0000)?;
+        let mut at = preferred & !0xFFF;
+        if !self.free(at, size) {
+            at = (preferred & !0xFFFF).checked_add(0x1_0000)?;
+            while let Some(end) = self.taken(at, size) {
+                at = u32::try_from(end.next_multiple_of(0x1000)).ok()?;
+            }
         }
         self.views.insert(at, (memory, offset, size));
         Some(at)

@@ -199,18 +199,35 @@ int main(void) {
     WriteFile(file, bytes, sizeof bytes, &written, NULL);
     file_mapping = CreateFileMappingA(file, NULL, PAGE_READWRITE, 0, 0, NULL);
     paging_mapping = CreateFileMappingA(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, FILE_SIZE, NULL);
+    /* (#1482) A named section of the paging file, as processes share. */
+    HANDLE named_mapping = CreateFileMappingA(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, FILE_SIZE, "Local\\view1482");
     SYSTEM_INFO system;
     GetSystemInfo(&system);
     printf("system: page 0x%lX granularity 0x%lX\n", system.dwPageSize, system.dwAllocationGranularity);
-    const char *kinds[] = {"file", "paging"};
-    HANDLE mappings[] = {file_mapping, paging_mapping};
-    for (int k = 0; k < 2; k++) {
+    const char *kinds[] = {"file", "paging", "named"};
+    HANDLE mappings[] = {file_mapping, paging_mapping, named_mapping};
+    for (int k = 0; k < 3; k++) {
         offsets(kinds[k], mappings[k]);
         addresses(kinds[k], mappings[k]);
         small_view(kinds[k], mappings[k]);
         unmaps(kinds[k], mappings[k]);
         many(kinds[k], mappings[k]);
     }
+    /* (#1482) The named section mapped twice, once through a handle of
+     * OpenFileMapping: two views, each on 64 KiB, the same memory. */
+    HANDLE opened = OpenFileMappingA(FILE_MAP_ALL_ACCESS, FALSE, "Local\\view1482");
+    char *one = MapViewOfFile(named_mapping, FILE_MAP_WRITE, 0, 0, 0x100);
+    char *two = MapViewOfFile(opened, FILE_MAP_WRITE, 0, 0, 0x100);
+    int shared = 0;
+    if (one && two) {
+        one[0x10] = 'Q';
+        shared = two[0x10] == 'Q';
+    }
+    printf("twice named: one on64k %d two on64k %d apart %d shared %d\n", one && ((ULONG_PTR)one & 0xFFFF) == 0, two && ((ULONG_PTR)two & 0xFFFF) == 0, one && two && one != two, shared);
+    if (one) UnmapViewOfFile(one);
+    if (two) UnmapViewOfFile(two);
+    CloseHandle(opened);
+    CloseHandle(named_mapping);
     CloseHandle(paging_mapping);
     CloseHandle(file_mapping);
     CloseHandle(file);

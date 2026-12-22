@@ -3,7 +3,9 @@
 //! and `-x86.txt`): every view, in a 32-bit program too, is an allocation
 //! of its own on 64 KiB, given back whole by UnmapViewOfFile at any
 //! address in it; an offset or an address not on 64 KiB is
-//! ERROR_MAPPED_ALIGNMENT, an address taken ERROR_INVALID_ADDRESS.
+//! ERROR_MAPPED_ALIGNMENT, an address taken ERROR_INVALID_ADDRESS. A
+//! file's mapping, the paging file's and a named one of the paging file
+//! (#1482: the sections processes share, `ipc`) alike.
 //!
 //! Left out, on both sides: the `next granule` part (whether the granule
 //! after a view is free depends on what else the process mapped there:
@@ -172,7 +174,52 @@ impl Probe<'_> {
         self.end(out);
         assert_eq!(self.m.mapped(), before, "{kind}: address space taken by views not given back");
     }
+
+    /// A section name of this process alone (sections with a name are
+    /// every test's), written at NAME_AT for CreateFileMappingW.
+    fn section_name(&mut self, what: &str) -> String {
+        let pid = self.ctx.shared.borrow().pid;
+        format!("Local\\{what}-{pid}-{}", self.wide)
+    }
+
+    fn put_name(&mut self, name: &str) {
+        let wide: Vec<u8> = name.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+        self.m.write_bytes(NAME_AT, &wide).unwrap();
+    }
+
+    /// CreateFileMappingW of the paging file with a name.
+    fn make_named(&mut self, protect: u32, size: u32, name: &str) -> u64 {
+        self.put_name(name);
+        let me = self.me();
+        self.k32("CreateFileMappingW", &[me, 0, u64::from(protect), 0, u64::from(size), u64::from(NAME_AT)]).0
+    }
+
+    /// The probe's `twice named`: the section mapped through its handle
+    /// and through OpenFileMapping's: two views on 64 KiB, the same memory.
+    fn twice(&mut self, out: &mut Vec<String>, h: u64, name: &str) {
+        self.put_name(name);
+        let opened = self.k32("OpenFileMappingW", &[u64::from(0xF_001Fu32), 0, u64::from(NAME_AT)]).0;
+        let one = self.map(h, FILE_MAP_WRITE, 0, 0x100).0;
+        let two = self.map(opened, FILE_MAP_WRITE, 0, 0x100).0;
+        let mut shared = false;
+        if one != 0 && two != 0 {
+            self.m.write_bytes(one as u32 + 0x10, b"Q").unwrap();
+            shared = self.m.read_bytes(two as u32 + 0x10, 1).unwrap() == b"Q";
+        }
+        let on64k = |v: u64| u8::from(v != 0 && v & 0xFFFF == 0);
+        self.push(&format!("twice named: one on64k {} two on64k {} apart {} shared {}", on64k(one), on64k(two), u8::from(one != 0 && two != 0 && one != two), u8::from(shared)));
+        self.end(out);
+        for view in [one, two] {
+            if view != 0 {
+                self.unmap(view);
+            }
+        }
+        self.close(opened);
+    }
 }
+
+/// Where the probe's section names go.
+const NAME_AT: u32 = 0x3000;
 
 /// The probe's lines of OTW's answers for a 64-bit or a 32-bit program.
 fn placement_lines(wide: bool) -> Vec<String> {
@@ -180,15 +227,20 @@ fn placement_lines(wide: bool) -> Vec<String> {
     let mut p = Probe { ctx: &ctx, m: &mut memory, wide, line: String::new() };
     let file = p.make(u64::from(FILE), PAGE_READWRITE, 0);
     let paging = p.make(p.me(), PAGE_READWRITE, FILE_SIZE);
-    assert!(file != 0 && paging != 0);
+    // (#1482) A named section of the paging file, as processes share.
+    let name = p.section_name("view1482");
+    let named = p.make_named(PAGE_READWRITE, FILE_SIZE, &name);
+    assert!(file != 0 && paging != 0 && named != 0);
     let mut out = vec!["system: page 0x1000 granularity 0x10000".to_string()];
-    for (kind, h) in [("file", file), ("paging", paging)] {
+    for (kind, h) in [("file", file), ("paging", paging), ("named", named)] {
         p.offsets(&mut out, kind, h);
         p.addresses(&mut out, kind, h);
         p.small(&mut out, kind, h);
         p.unmaps(&mut out, kind, h);
         p.many(&mut out, kind, h);
     }
+    p.twice(&mut out, named, &name);
+    p.close(named);
     p.close(paging);
     p.close(file);
     out
@@ -276,5 +328,66 @@ fn a_view_is_mapped_where_the_program_asks() {
         assert_eq!(p.m.read_bytes((r + 0x1_0000) as u32, 1).unwrap(), vec![0x5A], "{wide}: the file's bytes");
         p.unmap(r + 0x1_0000);
         p.close(h);
+    }
+}
+
+/// #1482: a named section's views mapped and unmapped 1,000 times, one at
+/// a time, each on 64 KiB, and all the address space given back, in 32-
+/// and 64-bit programs (and a SEC_RESERVE section's too).
+#[test]
+fn a_thousand_views_of_a_shared_section_give_their_address_space_back() {
+    const SEC_RESERVE: u32 = 0x400_0000;
+    for wide in [false, true] {
+        let (ctx, mut memory, _dir) = process(wide, 0x1_0000);
+        let mut p = Probe { ctx: &ctx, m: &mut memory, wide, line: String::new() };
+        for protect in [PAGE_READWRITE, PAGE_READWRITE | SEC_RESERVE] {
+            let name = p.section_name(&format!("cycles1482-{protect:x}"));
+            let h = p.make_named(protect, 0x2_0000, &name);
+            assert_ne!(h, 0, "{wide} {protect:#x}");
+            let before = p.m.mapped();
+            for cycle in 0..1000 {
+                let (view, error) = p.map(h, FILE_MAP_WRITE, 0, 0x1_8000);
+                assert!(view != 0 && view & 0xFFFF == 0, "{wide} {protect:#x} cycle {cycle}: {view:#x} error {error}");
+                assert_eq!(p.k32("UnmapViewOfFile", &[view + 0x1_0000]).0, 1, "{wide} {protect:#x} cycle {cycle}: unmapped at an address inside");
+            }
+            assert_eq!(p.m.mapped(), before, "{wide} {protect:#x}: address space not given back");
+            p.close(h);
+        }
+    }
+}
+
+/// #1482: two processes map a named section of the paging file: each
+/// view an allocation of its own on 64 KiB (VirtualQuery: MEM_MAPPED, its
+/// own allocation base), the same memory both ways.
+#[test]
+fn two_processes_share_a_named_sections_views_on_64_kib() {
+    for wide in [false, true] {
+        let (first, mut fm, _d1) = process(wide, 0x1000);
+        let (second, mut sm, _d2) = process(wide, 0x1000);
+        let mut a = Probe { ctx: &first, m: &mut fm, wide, line: String::new() };
+        let name = a.section_name("share1482");
+        let mine = a.make_named(PAGE_READWRITE, 0x1_0000, &name);
+        // Something below where views go, so the next free page is not on 64 KiB.
+        a.k32("VirtualAlloc", &[0, 0x1000, MEM_RESERVE | MEM_COMMIT, 4]);
+        let here = a.map(mine, FILE_MAP_WRITE, 0, 0x2000).0;
+        assert!(here != 0 && here & 0xFFFF == 0, "{wide}: {here:#x}");
+        assert!(a.m.program_write(here as u32 + 0x10, b"first"));
+        let mut b = Probe { ctx: &second, m: &mut sm, wide, line: String::new() };
+        let theirs = b.make_named(PAGE_READWRITE, 0x1_0000, &name);
+        assert_eq!(second.shared.borrow().last_error, 183, "{wide}: ERROR_ALREADY_EXISTS");
+        let there = b.map(theirs, FILE_MAP_WRITE, 0, 0).0;
+        assert!(there != 0 && there & 0xFFFF == 0, "{wide}: {there:#x}");
+        assert_eq!(b.m.read_bytes(there as u32 + 0x10, 5).unwrap(), b"first", "{wide}");
+        assert!(b.m.program_write(there as u32 + 0x20, b"second"));
+        b.unmap(there);
+        b.close(theirs);
+        let mut a = Probe { ctx: &first, m: &mut fm, wide, line: String::new() };
+        assert_eq!(a.m.read_bytes(here as u32 + 0x20, 6).unwrap(), b"second", "{wide}: the same memory both ways");
+        let mut out = Vec::new();
+        a.place_q("view", here, here + 0x1800);
+        a.end(&mut out);
+        assert_eq!(out[0], "; view b+0x1000 a=b+0x0 ap 0x4 size 0x1000 state 0x1000 prot 0x4 type 0x40000", "{wide}");
+        a.unmap(here);
+        a.close(mine);
     }
 }
