@@ -26,6 +26,11 @@ use super::*;
 use crate::win32::ttfont;
 
 const WINDOWS: &str = include_str!("testdata/hfont1254-windows.txt");
+/// hfont1254.c's round 1281 on Windows Server 2025 (run 51016820799;
+/// Server 2022 the same, line for line): DejaVu Sans and Liberation Sans
+/// under world transforms and GM_ADVANCED mappings that scale x and y
+/// apart or flip (`MODES_1281`), at 21 heights and widths (#1281).
+const WINDOWS_1281: &str = include_str!("testdata/hfont1281-windows.txt");
 
 /// The fields of a line, in the probe's order, and how many numbers each
 /// has.
@@ -48,9 +53,13 @@ impl Line {
 }
 
 fn measured() -> Vec<Line> {
+    measured_in(WINDOWS)
+}
+
+fn measured_in(windows: &str) -> Vec<Line> {
     let (mut face, mut weight) = (String::new(), 0);
     let mut lines = Vec::new();
-    for line in WINDOWS.lines() {
+    for line in windows.lines() {
         if let Some(rest) = line.strip_prefix("font \"") {
             let (name, rest) = rest.split_once("\" weight ").unwrap();
             face = name.to_string();
@@ -112,6 +121,43 @@ const MODES: [Mode; 18] = [
     mode("w1y3", MM_TEXT, (1, 1), (1, 1), Some((1.0, 3.0))),
     mode("whalf", MM_TEXT, (1, 1), (1, 1), Some((0.5, 0.5))),
 ];
+
+/// Round 1281's modes, in its order: GM_ADVANCED in all but MM_TEXT (an
+/// identity world transform where only the mapping scales).
+const MODES_1281: [Mode; 20] = [
+    mode("text", MM_TEXT, (1, 1), (1, 1), None),
+    mode("w2y1", MM_TEXT, (1, 1), (1, 1), Some((2.0, 1.0))),
+    mode("w1y2", MM_TEXT, (1, 1), (1, 1), Some((1.0, 2.0))),
+    mode("w1y3", MM_TEXT, (1, 1), (1, 1), Some((1.0, 3.0))),
+    mode("w3y1", MM_TEXT, (1, 1), (1, 1), Some((3.0, 1.0))),
+    mode("w2y3", MM_TEXT, (1, 1), (1, 1), Some((2.0, 3.0))),
+    mode("w3y2", MM_TEXT, (1, 1), (1, 1), Some((3.0, 2.0))),
+    mode("w1.5y1", MM_TEXT, (1, 1), (1, 1), Some((1.5, 1.0))),
+    mode("w1y1.5", MM_TEXT, (1, 1), (1, 1), Some((1.0, 1.5))),
+    mode("whalfy1", MM_TEXT, (1, 1), (1, 1), Some((0.5, 1.0))),
+    mode("w2yneg1", MM_TEXT, (1, 1), (1, 1), Some((2.0, -1.0))),
+    mode("adv+x2y1", MM_ANISOTROPIC, (1, 1), (2, 1), Some((1.0, 1.0))),
+    mode("adv+x1y3", MM_ANISOTROPIC, (1, 1), (1, 3), Some((1.0, 1.0))),
+    mode("w2y1+x1y2", MM_ANISOTROPIC, (1, 1), (1, 2), Some((2.0, 1.0))),
+    mode("w1y2+x2y1", MM_ANISOTROPIC, (1, 1), (2, 1), Some((1.0, 2.0))),
+    mode("w1y3+x2", MM_ANISOTROPIC, (1, 1), (2, 2), Some((1.0, 3.0))),
+    mode("w2yneg2", MM_TEXT, (1, 1), (1, 1), Some((2.0, -2.0))),
+    mode("wneg2y1", MM_TEXT, (1, 1), (1, 1), Some((-2.0, 1.0))),
+    mode("adv+x2yneg2", MM_ANISOTROPIC, (1, 1), (2, -2), Some((1.0, 1.0))),
+    mode("adv+lometric", 2, (1, 1), (1, 1), Some((1.0, 1.0))),
+];
+
+/// Where `ink` draws: a DC this wide and high whose logical origin is at
+/// this device point, the probe's (400, 400).
+struct Frame {
+    width: i32,
+    height: i32,
+    origin: (i32, i32),
+}
+
+const FRAME: Frame = Frame { width: 320, height: 160, origin: (20, 20) };
+/// (Round 1281's ink lies from device (214, 330) to (676, 609).)
+const FRAME_1281: Frame = Frame { width: 480, height: 290, origin: (190, 72) };
 
 fn set_mode(ctx: &ApiContext, memory: &mut Reads, hdc: u32, mode: &Mode) {
     gdi(ctx, memory, "SetMapMode", &[hdc, mode.map]);
@@ -186,27 +232,31 @@ fn measure(ctx: &ApiContext, memory: &mut Reads, hdc: u32) -> Vec<Vec<i32>> {
 /// The device box of the ink of "Hello" drawn by TextOutW at the logical
 /// origin, which is device (20, 20) here, moved to the probe's (400, 400).
 fn ink(ctx: &ApiContext, memory: &mut Reads, mode: &Mode, face: &str, weight: i32, height: i32, width: i32) -> Vec<i32> {
-    const W: i32 = 320;
-    const H: i32 = 160;
-    let (dc, bits) = section_dc(ctx, memory, W as u32, &vec![0x00FF_FFFF; (W * H) as usize], 0x1_0000);
+    ink_in(ctx, memory, &FRAME, mode, face, weight, height, width)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn ink_in(ctx: &ApiContext, memory: &mut Reads, frame: &Frame, mode: &Mode, face: &str, weight: i32, height: i32, width: i32) -> Vec<i32> {
+    let (w, h) = (frame.width, frame.height);
+    let (dc, bits) = section_dc(ctx, memory, w as u32, &vec![0x00FF_FFFF; (w * h) as usize], 0x1_0000);
     set_mode(ctx, memory, dc, mode);
-    gdi(ctx, memory, "SetViewportOrgEx", &[dc, 20, 20, 0]);
+    gdi(ctx, memory, "SetViewportOrgEx", &[dc, frame.origin.0 as u32, frame.origin.1 as u32, 0]);
     select_font(ctx, memory, dc, face, weight, height, width);
     gdi(ctx, memory, "SetBkMode", &[dc, 1]);
     let n = utf16(memory, 0x900, "Hello");
     assert_eq!(gdi(ctx, memory, "TextOutW", &[dc, 0, 0, 0x900, n]), 1);
-    let pixels = words(memory, bits, (W * H) as usize);
-    let mut bounds = [W, H, -1, -1];
+    let pixels = words(memory, bits, (w * h) as usize);
+    let mut bounds = [w, h, -1, -1];
     for (i, p) in pixels.iter().enumerate() {
         if p & 0xFF_FFFF != 0xFF_FFFF {
-            let (x, y) = (i as i32 % W, i as i32 / W);
+            let (x, y) = (i as i32 % w, i as i32 / w);
             bounds = [bounds[0].min(x), bounds[1].min(y), bounds[2].max(x + 1), bounds[3].max(y + 1)];
         }
     }
     if bounds[2] < 0 {
         return Vec::new();
     }
-    bounds.iter().map(|v| v + 380).collect()
+    [bounds[0] + 400 - frame.origin.0, bounds[1] + 400 - frame.origin.1, bounds[2] + 400 - frame.origin.0, bounds[3] + 400 - frame.origin.1].to_vec()
 }
 
 fn ours(face: &str) -> bool {
@@ -217,10 +267,14 @@ fn ours(face: &str) -> bool {
 /// Per mode, how many of the measured lines differ in each field (the ink
 /// of DejaVu Sans and Liberation Sans only, by its box).
 fn differences() -> Vec<(&'static str, [usize; 9])> {
+    differences_in(WINDOWS, &MODES, &FRAME)
+}
+
+fn differences_in(windows: &str, modes: &[Mode], frame: &Frame) -> Vec<(&'static str, [usize; 9])> {
     let (ctx, mut memory) = setup();
-    let lines = measured();
+    let lines = measured_in(windows);
     let mut out = Vec::new();
-    for mode in &MODES {
+    for mode in modes {
         let mut counts = [0usize; 9];
         for line in lines.iter().filter(|l| l.mode == mode.name) {
             let hdc = gdi(&ctx, &mut memory, "CreateCompatibleDC", &[0]);
@@ -240,7 +294,7 @@ fn differences() -> Vec<(&'static str, [usize; 9])> {
             }
             if line.face == "DejaVu Sans" || (line.face == "Liberation Sans" && line.weight == 400) {
                 let windows = line.field("ink");
-                let got = ink(&ctx, &mut memory, mode, &line.face, line.weight, line.height, line.width);
+                let got = ink_in(&ctx, &mut memory, frame, mode, &line.face, line.weight, line.height, line.width);
                 if got[..] != windows[..windows.len().min(4)] {
                     counts[8] += 1;
                     if std::env::var_os("OTW_SHOW_1254").is_some_and(|f| f == "ink") {
@@ -260,6 +314,52 @@ fn the_measurements_are_all_there() {
     assert_eq!(lines.len(), 6 * MODES.len() * 16);
     assert!(lines.iter().all(|l| l.values.iter().zip(FIELDS).all(|(v, (name, n))| v.len() == n || (name == "ink" && v.is_empty()))));
     assert_eq!(WINDOWS.lines().find(|l| l.starts_with("dpi")), Some("dpi 96 96"));
+    let lines = measured_in(WINDOWS_1281);
+    assert_eq!(lines.len(), 2 * MODES_1281.len() * 21);
+    assert!(lines.iter().all(|l| l.values.iter().zip(FIELDS).all(|(v, (name, n))| v.len() == n || (name == "ink" && v.len() == 5))));
+    assert!(MODES_1281.iter().all(|m| lines.iter().any(|l| l.mode == m.name)));
+}
+
+/// Round 1281's lines (of 42 a mode) where OTW is not Windows, by field
+/// as `a_truetype_font_on_a_scaled_dc_is_windows_but_in_these_lines`
+/// (the ink of both faces). In GM_ADVANCED a font is stretched on the
+/// device as a logical unit is (`ttfont::device_stretched`): its extents
+/// are Windows' but where MM_TEXT's are not (a width given) and in one
+/// line (DejaVu Sans with a cell of 11 a half again as wide, 58 where
+/// Windows has 59); the ABC widths, glyph boxes and ink are off as much
+/// as MM_TEXT's (the ink by a pixel at its edges). Left as they were
+/// (#1354): y flipped in GM_ADVANCED, where Windows draws the text upside
+/// down (but in MM_LOMETRIC), answers GetGlyphOutline flipped and, where
+/// x and y scale alike, does not fit the font to the grid (w2yneg2's
+/// "Hello, World" at no height 49 long, w2's 47); x flipped.
+#[test]
+fn a_stretched_truetype_font_is_windows_but_in_these_lines() {
+    if !ours("DejaVu Sans") {
+        return;
+    }
+    let expected: [(&str, [usize; 9]); 20] = [
+        ("text", [4, 2, 2, 2, 2, 30, 21, 9, 35]),
+        ("w2y1", [2, 0, 0, 2, 0, 24, 17, 1, 40]),
+        ("w1y2", [3, 2, 2, 2, 2, 16, 12, 2, 36]),
+        ("w1y3", [2, 2, 2, 2, 2, 14, 14, 0, 35]),
+        ("w3y1", [2, 0, 0, 0, 0, 17, 16, 1, 39]),
+        ("w2y3", [0, 0, 0, 2, 0, 23, 13, 0, 42]),
+        ("w3y2", [1, 0, 1, 1, 0, 13, 10, 2, 42]),
+        ("w1.5y1", [2, 1, 1, 1, 0, 24, 21, 1, 42]),
+        ("w1y1.5", [5, 2, 2, 2, 2, 20, 17, 2, 42]),
+        ("whalfy1", [2, 0, 0, 0, 0, 19, 16, 1, 42]),
+        ("w2yneg1", [2, 0, 0, 2, 0, 24, 42, 1, 42]),
+        ("adv+x2y1", [2, 0, 0, 2, 0, 24, 17, 1, 42]),
+        ("adv+x1y3", [2, 2, 2, 2, 2, 14, 14, 0, 42]),
+        ("w2y1+x1y2", [1, 0, 0, 1, 0, 24, 18, 2, 42]),
+        ("w1y2+x2y1", [1, 0, 0, 1, 0, 24, 18, 2, 42]),
+        ("w1y3+x2", [0, 0, 0, 2, 0, 20, 11, 0, 42]),
+        ("w2yneg2", [1, 24, 27, 30, 10, 30, 42, 2, 42]),
+        ("wneg2y1", [2, 0, 0, 2, 0, 24, 42, 1, 42]),
+        ("adv+x2yneg2", [1, 24, 27, 30, 10, 30, 42, 2, 42]),
+        ("adv+lometric", [3, 2, 16, 10, 1, 24, 10, 5, 42]),
+    ];
+    assert_eq!(differences_in(WINDOWS_1281, &MODES_1281, &FRAME_1281), expected);
 }
 
 /// Per mode, the lines (of 96) where OTW is not Windows, by field: TEXTMETRIC,
@@ -272,8 +372,9 @@ fn the_measurements_are_all_there() {
 /// differences (the ABC widths, the glyph boxes and the ink of smoothing
 /// OTW does not do as Windows, positive heights' OUTLINETEXTMETRIC) are in
 /// every mode; MM_HIMETRIC and MM_TWIPS make fonts of one or two device
-/// pixels of the explicit heights, which Windows sizes otherwise; a world
-/// transform of 1 by 3 is not made on the device (`ttfont::device_scale`).
+/// pixels of the explicit heights, which Windows sizes otherwise. A world
+/// transform of 1 by 3 is stretched on the device (#1281; before, in
+/// logical units, [21, 49, 39, 46, 26, 61, 46, 24, 32]).
 #[test]
 fn a_truetype_font_on_a_scaled_dc_is_windows_but_in_these_lines() {
     if !ours("DejaVu Sans") {
@@ -296,7 +397,7 @@ fn a_truetype_font_on_a_scaled_dc_is_windows_but_in_these_lines() {
         ("loenglish", [12, 0, 2, 14, 0, 41, 37, 15, 27]),
         ("twips", [80, 78, 78, 78, 78, 84, 84, 80, 31]),
         ("w2", [3, 0, 0, 1, 0, 41, 27, 4, 26]),
-        ("w1y3", [21, 49, 39, 46, 26, 61, 46, 24, 32]),
+        ("w1y3", [3, 2, 2, 2, 2, 29, 39, 1, 27]),
         ("whalf", [3, 0, 0, 3, 0, 34, 28, 3, 25]),
     ];
     assert_eq!(differences(), expected);
@@ -386,6 +487,46 @@ fn a_font_is_square_on_the_device() {
     assert_eq!((&got[0], &got[1], &got[2]), (&windows.field("tm").to_vec(), &windows.field("ext").to_vec(), &windows.field("exex").to_vec()));
 }
 
+/// In GM_ADVANCED a font is stretched on the device as a logical unit is:
+/// DejaVu Sans of -16 under a world transform of 1 by 3 is the 48 pixel
+/// em a third as wide, its TEXTMETRIC MM_TEXT's, its advances the design
+/// widths at 16 pixels rounded ("Hello, World" 97, where the 16 pixel em
+/// fitted to the grid has 94; 'W' 16, 'i' 4), 'W' 16 by 35 pixels; under
+/// 2 by 1, and with no world transform on a mapping of 2 by 1, the 32
+/// pixel em's widths halved (98; average width 8, where GM_COMPATIBLE's
+/// mapping of 2 by 1 has 4); a cell height at the em it asks for,
+/// unrounded (16 under 2 by 1: the em of 13.74 twice as wide, 85, where
+/// the whole em of 14 would give 86).
+#[test]
+fn a_font_in_gm_advanced_is_stretched_on_the_device() {
+    if !ours("DejaVu Sans") {
+        return;
+    }
+    let (ctx, mut memory) = setup();
+    let lines = measured_in(WINDOWS_1281);
+    let at = |memory: &mut Reads, mode: &str, height: i32| {
+        let hdc = gdi(&ctx, memory, "CreateCompatibleDC", &[0]);
+        set_mode(&ctx, memory, hdc, MODES.iter().chain(&MODES_1281).find(|m| m.name == mode).unwrap());
+        select_font(&ctx, memory, hdc, "DejaVu Sans", 400, height, 0);
+        measure(&ctx, memory, hdc)
+    };
+    let windows = |mode: &str, height: i32| lines.iter().find(|l| l.face == "DejaVu Sans" && l.mode == mode && l.height == height && l.width == 0).unwrap();
+    let text = at(&mut memory, "text", -16);
+    let got = at(&mut memory, "w1y3", -16);
+    assert_eq!((&got[0], got[1][0], &got[4], &got[6][..2]), (&text[0], 97, &vec![16, 4], &[16, 35][..]));
+    for (k, field) in ["tm", "ext", "exex", "long", "cw"].iter().enumerate() {
+        assert_eq!(got[k], windows("w1y3", -16).field(field), "w1y3 {field}");
+    }
+    for mode in ["w2y1", "adv+x2y1"] {
+        let got = at(&mut memory, mode, -16);
+        assert_eq!((got[0][5], got[1][0]), (8, 98), "{mode}");
+        assert_eq!(got[2], windows(mode, -16).field("exex"), "{mode}");
+    }
+    assert_eq!(at(&mut memory, "x2y1", -16)[0][5], 4);
+    assert_eq!(at(&mut memory, "w2y1", 16)[1][0], 85);
+    assert_eq!(windows("w2y1", 16).field("ext")[0], 85);
+}
+
 /// The ink of a font made on the device is MM_TEXT's at the device size,
 /// upright where y is flipped: DejaVu Sans with no height doubled is drawn
 /// as MM_TEXT draws -16 (Windows' boxes the same too).
@@ -404,21 +545,26 @@ fn a_font_on_a_scaled_dc_is_drawn_at_its_device_size() {
     }
 }
 
-/// MM_TEXT and the DCs that turn, shear or scale x and y apart by a world
-/// transform keep the font in logical units.
+/// MM_TEXT and the DCs that turn or shear keep the font in logical units;
+/// GM_ADVANCED stretches it where x and y scale apart, GM_COMPATIBLE's
+/// mapping does not.
 #[test]
 fn only_a_dc_that_scales_without_turning_makes_the_font_on_the_device() {
     let (ctx, mut memory) = setup();
     let scale = |memory: &mut Reads, mode: &Mode| {
         let hdc = gdi(&ctx, memory, "CreateCompatibleDC", &[0]);
         set_mode(&ctx, memory, hdc, mode);
-        ttfont::device_scale(&ctx.shared.borrow().gdi.dcs[&hdc].attrs)
+        let shared = ctx.shared.borrow();
+        let attrs = &shared.gdi.dcs[&hdc].attrs;
+        (ttfont::device_scale(attrs), ttfont::device_stretched(attrs))
     };
-    let of = |name: &str| MODES.iter().find(|m| m.name == name).unwrap();
-    assert_eq!(scale(&mut memory, of("text")), (1.0, 1.0));
-    assert_eq!(scale(&mut memory, of("x2y3")), (2.0, 3.0));
-    assert_eq!(scale(&mut memory, of("w2")), (2.0, 2.0));
-    assert_eq!(scale(&mut memory, of("w1y3")), (1.0, 1.0));
+    let of = |name: &str| MODES.iter().chain(&MODES_1281).find(|m| m.name == name).unwrap();
+    assert_eq!(scale(&mut memory, of("text")), ((1.0, 1.0), false));
+    assert_eq!(scale(&mut memory, of("x2y3")), ((2.0, 3.0), false));
+    assert_eq!(scale(&mut memory, of("w2")), ((2.0, 2.0), false));
+    assert_eq!(scale(&mut memory, of("w1y3")), ((1.0, 3.0), true));
+    assert_eq!(scale(&mut memory, of("adv+x2y1")), ((2.0, 1.0), true));
+    assert_eq!(scale(&mut memory, of("w2y1+x1y2")), ((2.0, 2.0), false));
     let hdc = gdi(&ctx, &mut memory, "CreateCompatibleDC", &[0]);
     gdi(&ctx, &mut memory, "SetGraphicsMode", &[hdc, 2]);
     let xform: Vec<u8> = [0.0f32, 1.0, -1.0, 0.0, 0.0, 0.0].iter().flat_map(|v| v.to_le_bytes()).collect();

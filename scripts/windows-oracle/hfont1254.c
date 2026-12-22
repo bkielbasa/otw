@@ -7,6 +7,14 @@
  *
  *     cl /nologo /W3 hfont1254.c gdi32.lib user32.lib
  *     hfont1254.exe REPO\fonts > hfont1254.txt
+ *     hfont1254.exe REPO\fonts 1281 > hfont1281.txt
+ *
+ * Round 1281 (#1281): DejaVu Sans and Liberation Sans under world
+ * transforms that scale x and y apart ((2, 1), (1, 2), (1, 3), (3, 1),
+ * (2, 3), (3, 2), (1.5, 1), (1, 1.5), (1/2, 1), (2, -1)), GM_ADVANCED with
+ * no world transform on mappings that scale x and y apart, and world
+ * transforms on such mappings, flipping ones, at 21 heights and widths;
+ * the same lines.
  *
  * Lines:
  *   file NAME added N
@@ -75,12 +83,39 @@ static const MODE MODES[] = {
     {"whalf", MM_TEXT, 0, 0, 0, 0, {0.5, 0, 0, 0.5}},
 };
 
+static const MODE MODES1281[] = {
+    {"text", MM_TEXT, 0, 0, 0, 0, {0}},
+    {"w2y1", MM_TEXT, 0, 0, 0, 0, {2, 0, 0, 1}},
+    {"w1y2", MM_TEXT, 0, 0, 0, 0, {1, 0, 0, 2}},
+    {"w1y3", MM_TEXT, 0, 0, 0, 0, {1, 0, 0, 3}},
+    {"w3y1", MM_TEXT, 0, 0, 0, 0, {3, 0, 0, 1}},
+    {"w2y3", MM_TEXT, 0, 0, 0, 0, {2, 0, 0, 3}},
+    {"w3y2", MM_TEXT, 0, 0, 0, 0, {3, 0, 0, 2}},
+    {"w1.5y1", MM_TEXT, 0, 0, 0, 0, {1.5, 0, 0, 1}},
+    {"w1y1.5", MM_TEXT, 0, 0, 0, 0, {1, 0, 0, 1.5}},
+    {"whalfy1", MM_TEXT, 0, 0, 0, 0, {0.5, 0, 0, 1}},
+    {"w2yneg1", MM_TEXT, 0, 0, 0, 0, {2, 0, 0, -1}},
+    {"adv+x2y1", MM_ANISOTROPIC, 1, 1, 2, 1, {1, 0, 0, 1}},
+    {"adv+x1y3", MM_ANISOTROPIC, 1, 1, 1, 3, {1, 0, 0, 1}},
+    {"w2y1+x1y2", MM_ANISOTROPIC, 1, 1, 1, 2, {2, 0, 0, 1}},
+    {"w1y2+x2y1", MM_ANISOTROPIC, 1, 1, 2, 1, {1, 0, 0, 2}},
+    {"w1y3+x2", MM_ANISOTROPIC, 1, 1, 2, 2, {1, 0, 0, 3}},
+    {"w2yneg2", MM_TEXT, 0, 0, 0, 0, {2, 0, 0, -2}},
+    {"wneg2y1", MM_TEXT, 0, 0, 0, 0, {-2, 0, 0, 1}},
+    {"adv+x2yneg2", MM_ANISOTROPIC, 1, 1, 2, -2, {1, 0, 0, 1}},
+    {"adv+lometric", MM_LOMETRIC, 0, 0, 0, 0, {1, 0, 0, 1}},
+};
+
 typedef struct {
     int height, width;
 } SIZEPAIR;
 static const SIZEPAIR SIZES[] = {
     {0, 0}, {-7, 0}, {-8, 0}, {-11, 0}, {-13, 0}, {-16, 0}, {-20, 0}, {-37, 0},
     {8, 0}, {11, 0}, {13, 0}, {16, 0}, {24, 0}, {0, 10}, {-16, 10}, {16, 7},
+};
+static const SIZEPAIR SIZES1281[] = {
+    {0, 0}, {-7, 0}, {-8, 0}, {-10, 0}, {-11, 0}, {-12, 0}, {-13, 0}, {-14, 0}, {-16, 0}, {-20, 0}, {-24, 0},
+    {-30, 0}, {-37, 0}, {8, 0}, {11, 0}, {13, 0}, {16, 0}, {24, 0}, {0, 10}, {-16, 10}, {16, 7},
 };
 
 static const wchar_t TEXT[] = L"Hello, World";
@@ -171,7 +206,15 @@ int main(int argc, char **argv) {
     SetTextColor(dc, RGB(0, 0, 0));
     printf("dpi %d %d\n", GetDeviceCaps(dc, LOGPIXELSX), GetDeviceCaps(dc, LOGPIXELSY));
 
+    int round1281 = argc > 2 && strcmp(argv[2], "1281") == 0;
+    const MODE *modes = round1281 ? MODES1281 : MODES;
+    int nmodes = round1281 ? (int)(sizeof MODES1281 / sizeof MODES1281[0]) : (int)(sizeof MODES / sizeof MODES[0]);
+    const SIZEPAIR *sizes = round1281 ? SIZES1281 : SIZES;
+    int nsizes = round1281 ? (int)(sizeof SIZES1281 / sizeof SIZES1281[0]) : (int)(sizeof SIZES / sizeof SIZES[0]);
     for (int f = 0; f < (int)(sizeof FACES / sizeof FACES[0]); f++) {
+        /* Round 1281: DejaVu Sans and Liberation Sans. */
+        if (round1281 && f != 0 && f != 2)
+            continue;
         const FACE *face = &FACES[f];
         wchar_t got[LF_FACESIZE] = L"";
         LOGFONTW lf = {0};
@@ -182,8 +225,8 @@ int main(int argc, char **argv) {
         GetTextFaceW(dc, LF_FACESIZE, got);
         DeleteObject(SelectObject(dc, old));
         printf("font \"%ls\" weight %d: face \"%ls\"\n", face->face, face->weight, got);
-        for (int m = 0; m < (int)(sizeof MODES / sizeof MODES[0]); m++) {
-            const MODE *mode = &MODES[m];
+        for (int m = 0; m < nmodes; m++) {
+            const MODE *mode = &modes[m];
             int saved = SaveDC(dc);
             SetMapMode(dc, mode->map);
             if (mode->map == MM_ANISOTROPIC) {
@@ -197,8 +240,8 @@ int main(int argc, char **argv) {
                 if (!SetWorldTransform(dc, &x))
                     printf("%s world refused\n", mode->name);
             }
-            for (int k = 0; k < (int)(sizeof SIZES / sizeof SIZES[0]); k++)
-                line(dc, mode->name, face, SIZES[k].height, SIZES[k].width);
+            for (int k = 0; k < nsizes; k++)
+                line(dc, mode->name, face, sizes[k].height, sizes[k].width);
             RestoreDC(dc, saved);
         }
     }

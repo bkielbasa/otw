@@ -530,8 +530,9 @@ fn dc_measures(ctx: &ApiContext, memory: &mut Sparse, hdc: u32) -> (Vec<i32>, Ve
 /// units, x2 had 18 and 42 lines off, half 40 and 46, d3 34 and 51, the
 /// metric modes all 52. Left: the fonts of one or two device pixels
 /// (MM_HIMETRIC, MM_HIENGLISH, MM_TWIPS at -16 and 16), the greatest width
-/// with a width given, world transforms that scale x and y apart, turned
-/// and sheared ones.
+/// with a width given, turned and sheared world transforms. One that
+/// scales x and y apart is stretched on the device (#1281; before, w2y1
+/// had 0 and 39 lines off, w1y3 12 and 21).
 #[test]
 fn ours_on_a_scaled_dc_are_windows_but_in_these_lines() {
     if Font::realize(&State::default(), &logfont("DejaVu Sans", 0, 0, 400)).is_none_or(|f| f.face.family != "DejaVu Sans") {
@@ -570,8 +571,8 @@ fn ours_on_a_scaled_dc_are_windows_but_in_these_lines() {
         ("hienglish", 15, 13),
         ("twips", 30, 26),
         ("w2", 0, 0),
-        ("w2y1", 0, 39),
-        ("w1y3", 12, 21),
+        ("w2y1", 0, 1),
+        ("w1y3", 1, 2),
         ("whalf", 0, 0),
         ("w1.5", 8, 1),
         ("rot30", 52, 51),

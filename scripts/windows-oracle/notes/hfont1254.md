@@ -1,9 +1,10 @@
 ---
 program: hfont1254.c
-issues: [1254]
+issues: [1254, 1281]
 prints: "for six of OTW's TrueType faces in eighteen modes that scale without turning, at sixteen heights and widths: TEXTMETRIC, extents, GetTextExtentExPoint's extents, GetCharWidth32, GetCharABCWidths, GetGlyphOutline's GGO_METRICS, GetOutlineTextMetrics and the device box of the ink of TextOut"
 kept_as:
   - crates/otw-win32-core/src/win32/gdi/testdata/hfont1254-windows.txt
+  - crates/otw-win32-core/src/win32/gdi/testdata/hfont1281-windows.txt
 ---
 
 # hfont1254: `hfont1254.c`
@@ -43,5 +44,46 @@ make of the explicit heights.
   flipped.
 - A world transform that scales x and y apart (1 by 3) does not make the
   font square on the device (hfont1228.c's 2 by 1 too: DejaVu Sans' average
-  width stays 8 at 16); OTW leaves such transforms, turned and sheared
-  ones, as they were.
+  width stays 8 at 16): round 1281 below. OTW leaves turned and sheared
+  transforms as they were.
+
+## Round 1281
+
+`hfont1254.exe FONTS 1281`: DejaVu Sans and Liberation Sans under world
+transforms of (2, 1), (1, 2), (1, 3), (3, 1), (2, 3), (3, 2), (1.5, 1),
+(1, 1.5), (1/2, 1), (2, -1), (2, -2), (-2, 1), GM_ADVANCED with an
+identity world transform on mappings of 2 by 1, 1 by 3, 2 by -2 and
+MM_LOMETRIC, and world transforms on mappings that scale the other way,
+at 21 heights and widths. Run 51016820799 (2026-12-22, Windows Server
+2025 and 2022, a workflow with this step alone on branch `ci-1281`, 96
+dpi); the two outputs are the same line for line, Server 2025's is kept
+as `crates/otw-win32-core/src/win32/gdi/testdata/hfont1281-windows.txt`
+(replayed by `gdi/truetype_scaled_tests.rs`).
+
+- In GM_ADVANCED a TrueType font is not square on the device but
+  stretched as a logical unit is, by the world transform and the mapping
+  alike (a mapping of 2 by 1 with no world transform answers as a world
+  transform of 2 by 1; a world transform of 2 by 1 on a mapping of 1 by 2
+  as an isotropic 2). GM_COMPATIBLE's mappings make it square.
+- Its em is the one up the page, as where it is square, and TEXTMETRIC
+  is that font's scaled back: DejaVu Sans at -16 under (1, 3) is MM_TEXT's
+  19 15 4 3 0 8 45 (the 48 pixel em's cell over 3), with no height the
+  em of 5 (6 5 1 1 0 3 14).
+- Its advances are the design widths at the em along the page, rounded
+  on the device, never fitted to the grid, and scaled back as the line
+  goes: "Hello, World" at -16 is 97 under (1, 3), (1, 2) and (1, 1.5)
+  (the design widths at 16 pixels, where the fitted 16 pixel em has 94),
+  98 under (2, 1) (the design at 32, halved), 99 under (1.5, 1), 98 under
+  (1/2, 1) (the design at 8, doubled). A cell height's em is the 16.16
+  scale's, unrounded (16 under (2, 1): the em of 13.74 twice as wide,
+  85), and so is an em height's on the device (no height under (1, 1.5):
+  the em of 11, 16.5 pixels high, 67).
+- GetGlyphOutline's box is the design outline stretched on the device
+  ('W' at -16 under (1, 3): 16 by 35, advancing 16).
+- Flipped (not OTW's yet, #1354): y flipped by the world transform or an
+  anisotropic mapping draws the text upside down above its origin and
+  GetGlyphOutline answers it flipped; MM_LOMETRIC's y draws it upright.
+  Where x and y scale alike and y is flipped the font is not fitted
+  either ((2, -2) with no height: 49 long, where (2, 2) has 47), nor in
+  MM_LOMETRIC (-37: 230 where GM_COMPATIBLE has 214). x flipped mirrors
+  it.

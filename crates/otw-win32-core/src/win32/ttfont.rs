@@ -185,6 +185,10 @@ pub struct Font {
     /// thirds of a pixel is 10.67, made at 11): TEXTMETRIC's internal
     /// leading is the cell's height over it, scaled back.
     pub asked_em: f32,
+    /// Stretched on the device as a logical unit is, not square
+    /// (`realize_scaled_in`, `device_stretched`): `x_scale` is the
+    /// stretch, and the advances are the design's at the 16.16 scale.
+    pub stretched: bool,
 }
 
 /// Fonts that are TrueType on Windows but that OTW keeps on its bitmap
@@ -347,7 +351,7 @@ impl Font {
 
     /// The font a LOGFONT selects among `db`'s.
     pub fn realize_in(db: &fonts::FontDb, state: &State, lf: &LogFont) -> Option<Font> {
-        Self::realize_scaled_in(db, state, lf, (1.0, 1.0))
+        Self::realize_scaled_in(db, state, lf, (1.0, 1.0), false)
     }
 
     /// The font a LOGFONT (as a DC has it, `gdi::LogFont::on_dc`) selects
@@ -362,8 +366,15 @@ impl Font {
     /// square on the device, so where x and y scale apart its logical
     /// widths are not its heights' shape (DejaVu Sans of 16 where a
     /// logical unit is 2 by 3 pixels: the 48 pixel em, its average width
-    /// 12 logical units).
-    pub fn realize_scaled_in(db: &fonts::FontDb, state: &State, lf: &LogFont, scale: (f64, f64)) -> Option<Font> {
+    /// 12 logical units). `stretched` (GM_ADVANCED, `device_stretched`):
+    /// not square but stretched as a logical unit is, the em up the page
+    /// and the stretch along it as a LOGFONT width makes it (`x_scale`),
+    /// so its advances are the design's at the em along the page, rounded
+    /// on the device, its glyphs the design's stretched (hfont1254.c
+    /// round 1281, #1281: DejaVu Sans of 16 under a world transform of 1
+    /// by 3 is the 48 pixel em a third as wide, "Hello, World" 97 long
+    /// where the 16 pixel em fitted to the grid has 94).
+    pub fn realize_scaled_in(db: &fonts::FontDb, state: &State, lf: &LogFont, scale: (f64, f64), stretched: bool) -> Option<Font> {
         let (across, up) = scale;
         let scaled = across != 1.0 || up != 1.0;
         let name = unicode::ansi_to_string(&lf.face);
@@ -389,6 +400,7 @@ impl Font {
             across: across as f32,
             up: up as f32,
             asked_em: 0.0,
+            stretched: false,
         };
         font.oblique = lf.italic && font.face.style == 0;
         font.bold = weight > 550 && font.face.weight <= 550;
@@ -462,6 +474,9 @@ impl Font {
             if average > 0.0 {
                 font.x_scale = width / average;
             }
+        } else if stretched {
+            font.x_scale = (across / up) as f32;
+            font.stretched = true;
         }
         Some(font)
     }
@@ -645,7 +660,12 @@ impl Font {
                 }
             }
         }
-        (self.data.horizontal(glyph).0 as f32 * self.scale() * self.x_scale).round() as i32 + bold
+        // (Stretched on the device, at the em asked for there unrounded:
+        // DejaVu Sans of a cell of 16 under a world transform of 2 by 1 is
+        // the em of 13.74 twice as wide, "Hello, World" 85 long, where the
+        // whole em of 14 would make it 86; #1281.)
+        let scale = if self.stretched { (f64::from(self.metric) / 65536.0) as f32 } else { self.scale() };
+        (self.data.horizontal(glyph).0 as f32 * scale * self.x_scale).round() as i32 + bold
     }
 
     /// The glyph as the font's instructions fit it to the pixel grid at
@@ -1389,7 +1409,7 @@ pub fn dc_font(ctx: &ApiContext, hdc: u32) -> Option<(Font, DcAttrs)> {
         // (The width it is mirrored in now, #805.)
         attrs.layout_width = gdi::mirror::width(&shared, dc);
     }
-    let font = Font::realize_scaled_in(fonts::db(), &shared.ttfont, &shared.gdi.dc_font(&attrs), device_scale(&attrs))?;
+    let font = Font::realize_scaled_in(fonts::db(), &shared.ttfont, &shared.gdi.dc_font(&attrs), device_scale(&attrs), device_stretched(&attrs))?;
     Some((font, attrs))
 }
 
@@ -1397,21 +1417,25 @@ pub fn dc_font(ctx: &ApiContext, hdc: u32) -> Option<(Font, DcAttrs)> {
 /// a DC that scales without turning or shearing: a TrueType font is made
 /// there (`Font::realize_scaled_in`, #1254). (1, 1) in MM_TEXT, and
 /// where the DC turns or shears, whose fonts OTW still makes in logical
-/// units; so too under a world transform that scales x and y apart,
-/// which Windows does not make square on the device (DejaVu Sans of 16
-/// with x scaled by 2: its average width 8, as in MM_TEXT, where a
-/// mapping mode of 2 by 1 has 4; hfont1228.c, #1254 leaves it).
+/// units.
 pub fn device_scale(attrs: &DcAttrs) -> (f64, f64) {
     let [xx, yx, xy, yy] = gdipath::linear(attrs).map(f64::from);
     let one = |v: f64| if v.is_finite() && v > 0.0 && (v - 1.0).abs() > 1e-6 { v } else { 1.0 };
     if yx.abs() > 1e-6 || xy.abs() > 1e-6 {
         return (1.0, 1.0);
     }
-    let w = &attrs.world;
-    if attrs.advanced && (w[1] != 0.0 || w[2] != 0.0 || (w[0].abs() - w[3].abs()).abs() > 1e-6) {
-        return (1.0, 1.0);
-    }
     (one(xx.abs()), one(yy.abs()))
+}
+
+/// Whether the font made on the device (`device_scale`) is stretched
+/// there as the DC stretches a logical unit, not square: in GM_ADVANCED,
+/// by the world transform and the mapping alike (DejaVu Sans of 16 under
+/// a world transform of 2 by 1, and with none on a mapping of 2 by 1:
+/// its average width 8, as in MM_TEXT, where GM_COMPATIBLE's mapping of
+/// 2 by 1 has 4; hfont1254.c round 1281, #1281).
+pub fn device_stretched(attrs: &DcAttrs) -> bool {
+    let (across, up) = device_scale(attrs);
+    attrs.advanced && (across - up).abs() > 1e-6
 }
 
 /// The world transform's linear part in glyph space (y up).
@@ -1488,7 +1512,7 @@ fn linked_font(db: &fonts::FontDb, state: &State, lf: &LogFont, base: &Font, nam
     font.ppem = base.ppem;
     font.metric = (base.ppem as f64 * 65536.0 / font.upem().max(1.0) as f64 + 0.5) as i32;
     font.x_scale = base.x_scale;
-    (font.across, font.up, font.asked_em) = (base.across, base.up, base.asked_em);
+    (font.across, font.up, font.asked_em, font.stretched) = (base.across, base.up, base.asked_em, base.stretched);
     font.vdmx = None;
     font.fitted_em = None;
     Some(font)
@@ -1697,8 +1721,10 @@ pub fn layout_linked(fonts: &[Font], dc_attrs: &DcAttrs, x: i32, y: i32, glyphs:
     let on_device = font.scaled() && font.angle == 0.0 && lin[0] > 0.0 && lin[1] == 0.0 && lin[2] == 0.0;
     let plain = (lin == [1.0, 0.0, 0.0, 1.0] || on_device) && font.angle == 0.0;
     let (ascent, descent) = font.device_cell();
-    // (Device pixels down the page a logical unit down it is.)
-    let pixel = if on_device { lin[3] } else { 1.0 };
+    // (Device pixels down the page a logical unit down it is: for a font
+    // made on the device but drawn through the transform, its cell's
+    // pixels up the page.)
+    let pixel = if on_device { lin[3] } else { font.up };
     let drop = match align & 24 {
         24 => 0.0,
         8 => -(descent as f32) / pixel,
