@@ -158,6 +158,11 @@ const JUSTIFY_ARABIC_BLANK: u16 = 1;
 const CLUSTER_START: u16 = 0x10;
 const DIACRITIC: u16 = 0x20;
 const ZERO_WIDTH: u16 = 0x40;
+/// SCRIPT_VISATTR's fShapeReserved low bit (0x100): Windows sets it on
+/// every glyph ScriptShape gives but a control item's (usp1289.exe 1456,
+/// #1474). What it means is not known; it reads as the glyph being one
+/// the shaper chose, not the control item's own.
+const SHAPE_RESERVED: u16 = 0x100;
 
 // SCRIPT_LOGATTR's bits.
 const LA_SOFT_BREAK: u8 = 1;

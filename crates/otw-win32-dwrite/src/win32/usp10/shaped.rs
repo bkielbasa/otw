@@ -150,7 +150,9 @@ pub fn shape_logical_how(text: &[u16], analysis: Analysis, blank: u16, compose: 
         for (i, &unit) in text.iter().enumerate() {
             cluster_of[i] = i;
             unit_of.push(i);
-            let justify = if unit == 0x20 { JUSTIFY_BLANK } else { JUSTIFY_CHARACTER };
+            // (A control item's characters are blanks on a bitmap face as
+            // on a TrueType one: U+0001, U+0007, U+007F, class 4; #1474.)
+            let justify = if unit == 0x20 || control { JUSTIFY_BLANK } else { JUSTIFY_CHARACTER };
             if is_joiner(unit) {
                 // (No class, as with glyph indices below.)
                 glyphs.push(blank_glyph(0x20));

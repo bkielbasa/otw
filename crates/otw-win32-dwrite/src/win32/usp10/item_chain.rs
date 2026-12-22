@@ -115,8 +115,21 @@ pub(super) fn shape_item(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u3
         return Err(E_OUTOFMEMORY);
     }
     if let Some(face) = &raster {
-        for (glyph, &attr) in shaped.glyphs.iter_mut().zip(&shaped.visattrs) {
-            glyph.glyph = raster_glyph(&face.font, glyph.glyph, attr & ZERO_WIDTH != 0);
+        for (glyph, attr) in shaped.glyphs.iter_mut().zip(&mut shaped.visattrs) {
+            // A C1 control character outside the OEM faces is the blank
+            // glyph, of no width: fZeroWidth (U+0081, U+008D: 0x54; in
+            // Terminal 0x14 with the character's own byte; #1474).
+            if (0x80..=0x9F).contains(&glyph.glyph) && !gdi::mixed::bitmap_oem(&face.font) {
+                *attr |= ZERO_WIDTH;
+            }
+            glyph.glyph = raster_glyph(&face.font, glyph.glyph, *attr & ZERO_WIDTH != 0);
+        }
+    }
+    // Windows' fShapeReserved low bit, on every glyph but a control
+    // item's (TrueType faces too; #1474).
+    if analysis.script() != script::CONTROL {
+        for attr in &mut shaped.visattrs {
+            *attr |= SHAPE_RESERVED;
         }
     }
     Ok((text, shaped))

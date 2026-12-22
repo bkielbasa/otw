@@ -301,7 +301,6 @@ fn on_a_bitmap_face_the_open_type_pair_gives_the_faces_bytes() {
         for (k, item) in run.items.iter().enumerate() {
             let what = format!("{} {} {:04x?} item {k}", run.face, run.height, run.text);
             if ours.get(k) != Some(&(item.at, item.len, item.tag)) {
-                // U+FFFD: Windows tags its item `latn`, OTW 0.
                 other_items += 1;
                 continue;
             }
@@ -315,18 +314,16 @@ fn on_a_bitmap_face_the_open_type_pair_gives_the_faces_bytes() {
                     continue;
                 }
                 assert_eq!(mine.run(), plain.run(), "{what} tag {tag:08x}");
-                // Windows' visual attributes have fShapeReserved's low bit
-                // (0x100) set, ScriptShape's too; OTW leaves it clear.
-                let visattrs: Vec<u16> = windows.visattrs.iter().map(|v| v & 0xFF).collect();
                 assert_eq!((&mine.clusters, &mine.props), (&windows.clusters, &windows.props), "{what} tag {tag:08x}");
                 assert_eq!(mine.glyphs, windows.glyphs, "{what} tag {tag:08x}");
-                // Not yet: a control character's (U+0001, U+0007, U+007F
-                // 0x14, U+0081 and U+008D 0x54 outside Terminal), which is
-                // ScriptShape's too; OTW's 0x12.
-                visattrs_windows += usize::from(mine.visattrs == visattrs);
+                // The visual attributes whole: a control character's
+                // 0x14 (justification 4, cluster start; U+0081 and U+008D
+                // outside Terminal 0x54, also zero width) and fShapeReserved's
+                // low bit (0x100) on every glyph but a control item's.
+                visattrs_windows += usize::from(mine.visattrs == windows.visattrs);
                 taken += 1;
             }
         }
     }
-    assert_eq!((calls, taken, visattrs_windows, other_items), (1863, 1350, 945, 27));
+    assert_eq!((calls, taken, visattrs_windows, other_items), (1944, 1404, 1404, 0));
 }

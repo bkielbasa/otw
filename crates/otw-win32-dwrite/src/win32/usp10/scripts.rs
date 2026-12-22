@@ -516,6 +516,12 @@ pub fn char_script(text: &[u16], index: usize) -> (u16, usize) {
     if emoji(unit) {
         return (EMOJI, 1);
     }
+    // U+FFFD, the replacement character, is of the Latin script to
+    // Windows (script 5, tagged `latn`, #1475; its neighbours of the
+    // specials block are not measured).
+    if unit == 0xFFFD {
+        return (LATIN, 1);
+    }
     // The code points Windows has no script for, and the invisible
     // operators and deprecated format characters, which are of the
     // control script to it (and two Vedic signs; #1002).
