@@ -2147,6 +2147,167 @@ static void run_inside1234(void)
             }
 }
 
+/* "inside1372" (#1372): whether a PS_INSIDEFRAME pen one device pixel
+   wide (or thinner) moves a shape's box in without a turn, and how the
+   pen's width is measured on the device when x and y scale differently:
+   CreatePen's and ExtCreatePen's (geometric, flat, mitred)
+   PS_INSIDEFRAME pens 0 to 5 wide and the solid pen 1 wide, Rectangle,
+   Ellipse and RoundRect of three boxes, in MM_TEXT, GM_ADVANCED scales
+   that keep the axes, flips, MM_ANISOTROPIC mappings, and scales uneven
+   in x and y before and after a 30 degree turn, shears. Each case: the
+   path in sixteenths, then the call drawn with a grey brush on a fresh
+   DC: the count and box of the pen's black pixels and of the brush's
+   grey ones. */
+static void px_boxes(void)
+{
+    int x, y, k, n[2] = {0, 0}, l[2], t[2], r[2], b[2];
+    GdiFlush();
+    for (k = 0; k < 2; k++) {
+        l[k] = cw; t[k] = ch; r[k] = -1; b[k] = -1;
+    }
+    for (y = 0; y < ch; y++)
+        for (x = 0; x < cw; x++) {
+            DWORD c = bits[y * cw + x] & 0xFFFFFF;
+            k = c == 0 ? 0 : c == 0x808080 ? 1 : -1;
+            if (k < 0)
+                continue;
+            n[k]++;
+            if (x < l[k]) l[k] = x;
+            if (y < t[k]) t[k] = y;
+            if (x > r[k]) r[k] = x;
+            if (y > b[k]) b[k] = y;
+        }
+    printf("  px");
+    for (k = 0; k < 2; k++)
+        if (n[k])
+            printf(" %d %d %d %d %d", n[k], l[k], t[k], r[k] + 1, b[k] + 1);
+        else
+            printf(" 0 0 0 0 0");
+    printf("\n");
+}
+
+static void run_inside1372(void)
+{
+    static const struct {
+        const char *name;
+        int advanced;
+        XFORM x;
+        int wex, wey, vex, vey, vox, voy; /* a mapping when wex is not 0 */
+        int clockwise;
+    } setups[] = {
+        {"text", 0, {1, 0, 0, 1, 0, 0}, 0, 0, 0, 0, 0, 0, 0},
+        {"textcw", 0, {1, 0, 0, 1, 0, 0}, 0, 0, 0, 0, 0, 0, 1},
+        {"advanced", 1, {1, 0, 0, 1, 0, 0}, 0, 0, 0, 0, 0, 0, 0},
+        {"x2", 1, {2, 0, 0, 2, 0, 0}, 0, 0, 0, 0, 0, 0, 0},
+        {"x2y1", 1, {2, 0, 0, 1, 0, 0}, 0, 0, 0, 0, 0, 0, 0},
+        {"x1y2", 1, {1, 0, 0, 2, 0, 0}, 0, 0, 0, 0, 0, 0, 0},
+        {"x3y2", 1, {3, 0, 0, 2, 0, 0}, 0, 0, 0, 0, 0, 0, 0},
+        {"x1.5", 1, {1.5f, 0, 0, 1.5f, 0, 0}, 0, 0, 0, 0, 0, 0, 0},
+        {"x0.5", 1, {0.5f, 0, 0, 0.5f, 0, 0}, 0, 0, 0, 0, 0, 0, 0},
+        {"x0.5y2", 1, {0.5f, 0, 0, 2, 0, 0}, 0, 0, 0, 0, 0, 0, 0},
+        {"x2y0.5", 1, {2, 0, 0, 0.5f, 0, 0}, 0, 0, 0, 0, 0, 0, 0},
+        {"flipx", 1, {-1, 0, 0, 1, 60, 0}, 0, 0, 0, 0, 0, 0, 0},
+        {"flipy", 1, {1, 0, 0, -1, 0, 60}, 0, 0, 0, 0, 0, 0, 0},
+        {"map2,1", 0, {1, 0, 0, 1, 0, 0}, 1, 1, 2, 1, 0, 0, 0},
+        {"map1.5,2", 0, {1, 0, 0, 1, 0, 0}, 2, 2, 3, 4, 0, 0, 0},
+        {"map0.5,1.5", 0, {1, 0, 0, 1, 0, 0}, 4, 4, 2, 6, 0, 0, 0},
+        {"map1,-1", 0, {1, 0, 0, 1, 0, 0}, 1, 1, 1, -1, 0, 60, 0},
+        {"x2y1rot30", 1, {1.732051f, 1, -0.5f, 0.866025f, 55, 43}, 0, 0, 0, 0, 0, 0, 0},
+        {"rot30x2y1", 1, {1.732051f, 0.5f, -1, 0.866025f, 65, 53}, 0, 0, 0, 0, 0, 0, 0},
+        {"x0.5y2rot30", 1, {0.433013f, 0.25f, -1, 1.732051f, 91, 40}, 0, 0, 0, 0, 0, 0, 0},
+        {"x2y0.5rot30", 1, {1.732051f, 1, -0.25f, 0.433013f, 50, 51}, 0, 0, 0, 0, 0, 0, 0},
+        {"rot30x0.5y2", 1, {0.433013f, 1, -0.25f, 1.732051f, 76, 25}, 0, 0, 0, 0, 0, 0, 0},
+        {"rot30x2y0.5", 1, {1.732051f, 0.25f, -1, 0.433013f, 65, 66}, 0, 0, 0, 0, 0, 0, 0},
+        {"x1.5y0.8rot30", 1, {1.299038f, 0.75f, -0.4f, 0.69282f, 62, 51}, 0, 0, 0, 0, 0, 0, 0},
+        {"x0.8y1.5rot30", 1, {0.69282f, 0.4f, -0.75f, 1.299038f, 81, 46}, 0, 0, 0, 0, 0, 0, 0},
+        {"shear", 1, {1, 0, 0.5f, 1, 50, 60}, 0, 0, 0, 0, 0, 0, 0},
+        {"sheary", 1, {1, 0.5f, 0, 1, 60, 50}, 0, 0, 0, 0, 0, 0, 0},
+        /* where a pen stops being one pixel wide */
+        {"x1.25", 1, {1.25f, 0, 0, 1.25f, 0, 0}, 0, 0, 0, 0, 0, 0, 0},
+        {"x1.375", 1, {1.375f, 0, 0, 1.375f, 0, 0}, 0, 0, 0, 0, 0, 0, 0},
+        {"x1.45", 1, {1.45f, 0, 0, 1.45f, 0, 0}, 0, 0, 0, 0, 0, 0, 0},
+        {"x1.49", 1, {1.49f, 0, 0, 1.49f, 0, 0}, 0, 0, 0, 0, 0, 0, 0},
+        {"shear0.8", 1, {1, 0, 0.8f, 1, 20, 20}, 0, 0, 0, 0, 0, 0, 0},
+        {"shear0.9", 1, {1, 0, 0.9f, 1, 20, 20}, 0, 0, 0, 0, 0, 0, 0},
+        {"shear1", 1, {1, 0, 1, 1, 20, 20}, 0, 0, 0, 0, 0, 0, 0},
+        {"sheary0.9", 1, {1, 0.9f, 0, 1, 20, 20}, 0, 0, 0, 0, 0, 0, 0},
+        {"map1.25", 0, {1, 0, 0, 1, 0, 0}, 4, 4, 5, 5, 0, 0, 0},
+        {"map1.375", 0, {1, 0, 0, 1, 0, 0}, 8, 8, 11, 11, 0, 0, 0},
+        {"map1.45", 0, {1, 0, 0, 1, 0, 0}, 20, 20, 29, 29, 0, 0, 0},
+        {"map1.25,3", 0, {1, 0, 0, 1, 0, 0}, 4, 4, 5, 12, 0, 0, 0},
+        {"map3,0.5", 0, {1, 0, 0, 1, 0, 0}, 2, 2, 6, 1, 0, 0, 0},
+        {"advmap0.5,2", 1, {1, 0, 0, 1, 0, 0}, 2, 2, 1, 4, 0, 0, 0},
+        {"advmap2,0.5", 1, {1, 0, 0, 1, 0, 0}, 2, 2, 4, 1, 0, 0, 0},
+        {"x0.5y2map2,0.5", 1, {0.5f, 0, 0, 2, 0, 0}, 2, 2, 4, 1, 0, 0, 0},
+    };
+    static const POINT boxes[][3] = {
+        {{6, 7}, {26, 22}, {7, 9}},
+        {{5, 9}, {30, 20}, {12, 6}},
+        {{12, 5}, {23, 37}, {5, 11}},
+    };
+    static const int kinds[] = {G_RECTANGLE, G_ELLIPSE, G_ROUNDRECT};
+    LOGBRUSH lb = {BS_SOLID, 0, 0};
+    HBRUSH grey = CreateSolidBrush(RGB(128, 128, 128));
+    int s, p, w, k, f, i, pass;
+    for (s = 0; s < (int)(sizeof(setups) / sizeof(setups[0])); s++)
+        for (p = 0; p < 3; p++)
+            for (w = p ? 0 : 1; w <= (p ? 5 : 1); w++) {
+                const char *pname = p == 0 ? "pen" : p == 1 ? "inside" : "extinside";
+                HPEN pen = p == 0 ? CreatePen(PS_SOLID, 1, 0) : p == 1 ? CreatePen(PS_INSIDEFRAME, w, 0)
+                    : ExtCreatePen(PS_GEOMETRIC | PS_INSIDEFRAME | PS_ENDCAP_FLAT | PS_JOIN_MITER, w, &lb, 0, NULL);
+                if (!pen) {
+                    printf("inside1372 %s %s %d failed %lu\n", setups[s].name, pname, w, GetLastError());
+                    continue;
+                }
+                for (k = 0; k < (int)(sizeof(boxes) / sizeof(boxes[0])); k++)
+                    for (f = 0; f < 3; f++) {
+                        printf("inside1372 %s %s %d %s", setups[s].name, pname, w, gnames[kinds[f]]);
+                        for (i = 0; i < gcount[kinds[f]]; i++)
+                            printf(" %ld,%ld", boxes[k][i].x, boxes[k][i].y);
+                        printf("\n");
+                        /* a fresh DC each time: one whose world transform
+                           was ever set keeps a box's right and bottom
+                           edges in GM_COMPATIBLE */
+                        for (pass = 0; pass < 2; pass++) {
+                            HDC d;
+                            HBITMAP old;
+                            cw = 160; ch = 160;
+                            d = canvas(cw, ch, &bits, 32);
+                            dc = d;
+                            clear();
+                            SelectObject(d, pen);
+                            SelectObject(d, pass ? (HGDIOBJ)grey : GetStockObject(NULL_BRUSH));
+                            if (setups[s].advanced) {
+                                SetGraphicsMode(d, GM_ADVANCED);
+                                SetWorldTransform(d, &setups[s].x);
+                            }
+                            if (setups[s].wex) {
+                                map(d, MM_ANISOTROPIC, setups[s].wex, setups[s].wey, setups[s].vex, setups[s].vey);
+                                SetViewportOrgEx(d, setups[s].vox, setups[s].voy, NULL);
+                            }
+                            SetArcDirection(d, setups[s].clockwise ? AD_CLOCKWISE : AD_COUNTERCLOCKWISE);
+                            if (!pass) {
+                                BeginPath(d);
+                                figure1102(d, kinds[f], boxes[k]);
+                                EndPath(d);
+                                path_points(d, "path16", 16, 0);
+                                AbortPath(d);
+                            } else {
+                                figure1102(d, kinds[f], boxes[k]);
+                                px_boxes();
+                            }
+                            SelectObject(d, GetStockObject(BLACK_PEN));
+                            SelectObject(d, GetStockObject(WHITE_BRUSH));
+                            old = (HBITMAP)GetCurrentObject(d, OBJ_BITMAP);
+                            DeleteDC(d);
+                            DeleteObject(old);
+                        }
+                    }
+                DeleteObject(pen);
+            }
+    DeleteObject(grey);
+}
+
 /* ------------------------------------------------- round dash1192 */
 
 /* "dash1192" (#1192): dashed geometric pens. Each case is a figure drawn
@@ -3209,6 +3370,8 @@ int main(int argc, char **argv)
         run_rect1196();
     if (argc >= 2 && !strcmp(argv[1], "inside1234"))
         run_inside1234();
+    if (argc >= 2 && !strcmp(argv[1], "inside1372"))
+        run_inside1372();
     if (argc >= 2 && !strcmp(argv[1], "tie1192"))
         run_tie1192();
     if (argc >= 2 && !strcmp(argv[1], "tiny1192"))

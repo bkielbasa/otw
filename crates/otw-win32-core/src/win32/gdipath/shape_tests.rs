@@ -1018,6 +1018,7 @@ fn square_caps_and_a_curve_along_the_pens_edge_are_windows() {
 mod brush;
 mod dash;
 mod inside;
+mod inside1372;
 mod null;
 mod poly;
 mod thin;

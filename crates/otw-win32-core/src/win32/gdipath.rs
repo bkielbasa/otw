@@ -625,8 +625,8 @@ enum Frame {
 }
 
 impl Frame {
-    fn of_inset(inset: f64) -> Frame {
-        if inset == 0.0 { Frame::Pen } else { Frame::Inside(inset) }
+    fn of_inset(inset: Option<f64>) -> Frame {
+        inset.map_or(Frame::Pen, Frame::Inside)
     }
 
     /// Half a PS_INSIDEFRAME pen's width, else 0: all a Rectangle takes
@@ -732,9 +732,11 @@ fn box_oval(attrs: &DcAttrs, c: [(f64, f64); 2], clockwise: bool) -> Oval {
 /// (120,4) for (120,0)).
 fn turned_quad(attrs: &DcAttrs, x1: i32, y1: i32, x2: i32, y2: i32, inset: f64, clockwise: bool, null: bool) -> Quad {
     let (lo, hi) = ((f64::from(x1.min(x2)), f64::from(y1.min(y2))), (f64::from(x1.max(x2)), f64::from(y1.max(y2))));
+    // Where a path keeps the corners: sixteenths in GM_ADVANCED, whole
+    // pixels in GM_COMPATIBLE.
     let at = |(x, y): (f64, f64)| {
-        let (dx, dy) = to_device64(attrs, x, y);
-        ((dx * 16.0 + 0.5).floor() as i64, (dy * 16.0 + 0.5).floor() as i64)
+        let (dx, dy) = path_point64(attrs, x as i32, y as i32);
+        ((dx * 16.0).round() as i64, (dy * 16.0).round() as i64)
     };
     let (top, bottom) = if clockwise { (hi.1, lo.1) } else { (lo.1, hi.1) };
     let (k0, k1, k2) = (at((hi.0, top)), at((lo.0, top)), at((lo.0, bottom)));
@@ -769,9 +771,9 @@ fn turned_quad(attrs: &DcAttrs, x1: i32, y1: i32, x2: i32, y2: i32, inset: f64, 
 /// 30 degrees a pen of 7 moves the top left corner by 20.497 and 76.497,
 /// (21,77); a pen of 11 by 32.21 and 120.21, (32,120)); the third and
 /// fourth corners by those negated, so every box of a pen has the same
-/// moves. A pen one pixel wide on the device leaves the box (turned or
-/// sheared; turned and scaled by 1.5 it moves it in), and so does a pen
-/// wider or higher than the logical box.
+/// moves. A pen wider or higher than the logical box leaves the box; so
+/// does CreatePen's pen one pixel wide on the device, which is not an
+/// inside frame at all ([`inside_moves`]).
 fn inside_offsets(attrs: &DcAttrs, inset: f64, w: f64, h: f64, clockwise: bool) -> Option<(Q16, Q16)> {
     if inset == 0.0 || 2.0 * inset > w || 2.0 * inset > h {
         return None;
@@ -781,14 +783,6 @@ fn inside_offsets(attrs: &DcAttrs, inset: f64, w: f64, h: f64, clockwise: bool) 
         let p = to_device64(attrs, x, y);
         ((p.0 - o.0) * 16.0, (p.1 - o.1) * 16.0)
     };
-    // The pen's device width in sixteenths along the logical x axis, whole
-    // (a turn's float matrix is a hair off a length of 1). Not the y
-    // axis's: sheared by half of y, 1.118 long, a pen of 1 moves nothing
-    // (its determinant, 1, would fit too).
-    let ux = moved(1.0, 0.0);
-    if (2.0 * inset * ux.0.hypot(ux.1)).round() <= 16.0 {
-        return None;
-    }
     let down = if clockwise { -inset } else { inset };
     let round = |v: (f64, f64)| ((v.0 + 0.75).floor() as i64, (v.1 + 0.75).floor() as i64);
     Some((round(moved(-inset, down)), round(moved(inset, down))))
@@ -809,11 +803,43 @@ fn turned_oval(attrs: &DcAttrs, x1: i32, y1: i32, x2: i32, y2: i32, frame: Frame
     quad_oval(turned_quad(attrs, x1, y1, x2, y2, frame.inset(), clockwise, frame == Frame::Null))
 }
 
-/// The [`Oval`] of an Ellipse's or RoundRect's box as the DC's pen
-/// places it (`frame_corners`, or `turned_oval`); None for none.
-fn shape_oval(attrs: &DcAttrs, x1: i32, y1: i32, x2: i32, y2: i32, frame: Frame, clockwise: bool) -> Option<Oval> {
+/// A PS_INSIDEFRAME pen's box on a DC whose transform keeps the axes,
+/// where its moves make it a parallelogram: [`turned_quad`]'s, which it
+/// is everywhere, but most moves are whole sixteenths, and then it is the
+/// box [`inset_box`] moves in. None for another pen and where it is a box.
+///
+/// Measured (caps1032 `inside1372`, #1372): scaled by 1.45, ExtCreatePen's
+/// pen of 1 moves Rectangle(6,7,26,22)'s corners (603,162) (139,162)
+/// (139,510) (603,510) sixteenths by (-11,12) and (12,12), each
+/// coordinate of 11.6 as floor(v + 3/4), and the other two by those
+/// negated: (592,174) (151,174) (150,498) (591,498). In a mapping of
+/// 1.45 the corners are whole pixels first, (608,160) and so on.
+fn skewed_inside(attrs: &DcAttrs, x1: i32, y1: i32, x2: i32, y2: i32, frame: Frame, clockwise: bool) -> Option<Quad> {
+    let Frame::Inside(inset) = frame else { return None };
     if turns(attrs) {
-        return Some(turned_oval(attrs, x1, y1, x2, y2, frame, clockwise));
+        return None;
+    }
+    let q = turned_quad(attrs, x1, y1, x2, y2, inset, clockwise, false);
+    let boxed = |a: Q16, b: Q16| a.0 == b.0 || a.1 == b.1;
+    let square = (0..4).all(|i| boxed(q[i], q[(i + 1) % 4]));
+    (!square).then_some(q)
+}
+
+/// The quad of a shape's box where it is not a box on the device: under
+/// a transform that turns or shears ([`turned_quad`]), or
+/// [`skewed_inside`]'s.
+fn shape_quad(attrs: &DcAttrs, x1: i32, y1: i32, x2: i32, y2: i32, frame: Frame, clockwise: bool) -> Option<Quad> {
+    if turns(attrs) {
+        return Some(turned_quad(attrs, x1, y1, x2, y2, frame.inset(), clockwise, frame == Frame::Null));
+    }
+    skewed_inside(attrs, x1, y1, x2, y2, frame, clockwise)
+}
+
+/// The [`Oval`] of an Ellipse's or RoundRect's box as the DC's pen
+/// places it (`frame_corners`, or a [`shape_quad`]'s); None for none.
+fn shape_oval(attrs: &DcAttrs, x1: i32, y1: i32, x2: i32, y2: i32, frame: Frame, clockwise: bool) -> Option<Oval> {
+    if let Some(q) = shape_quad(attrs, x1, y1, x2, y2, frame, clockwise) {
+        return Some(quad_oval(q));
     }
     Some(box_oval(attrs, frame_corners(attrs, x1, y1, x2, y2, frame)?, clockwise))
 }
@@ -844,8 +870,8 @@ fn inset_box(attrs: &DcAttrs, c: [(f64, f64); 2], inset: f64) -> [(f64, f64); 2]
 
 /// Rectangle's box: [`frame_corners`], or the whole box when a
 /// PS_INSIDEFRAME pen is wider than it (see [`add_rectangle`]).
-fn rect_corners(attrs: &DcAttrs, x1: i32, y1: i32, x2: i32, y2: i32, inset: f64) -> Option<[(f64, f64); 2]> {
-    if inset != 0.0 {
+fn rect_corners(attrs: &DcAttrs, x1: i32, y1: i32, x2: i32, y2: i32, frame: Frame) -> Option<[(f64, f64); 2]> {
+    if let Frame::Inside(inset) = frame {
         let (a, b) = (path_point64(attrs, x1, y1), path_point64(attrs, x2, y2));
         let (c0, c1) = ((a.0.min(b.0), a.1.min(b.1)), (a.0.max(b.0), a.1.max(b.1)));
         let l = linear(attrs).map(f64::from);
@@ -854,16 +880,51 @@ fn rect_corners(attrs: &DcAttrs, x1: i32, y1: i32, x2: i32, y2: i32, inset: f64)
             return (attrs.advanced || (c0.0 != c1.0 && c0.1 != c1.1)).then_some([c0, c1]);
         }
     }
-    frame_corners(attrs, x1, y1, x2, y2, Frame::of_inset(inset))
+    frame_corners(attrs, x1, y1, x2, y2, frame)
 }
 
 /// Half the width of the DC's pen (logical units) if it is a
-/// PS_INSIDEFRAME pen, which draws a shape inside its box (#429); else 0.
-fn inside_frame(ctx: &ApiContext, attrs: &DcAttrs) -> f64 {
+/// PS_INSIDEFRAME pen that draws a shape inside its box (#429); None for
+/// another pen, which leaves the box as it is.
+///
+/// Measured (caps1032 `inside1372`, #1372: CreatePen's and ExtCreatePen's
+/// geometric PS_INSIDEFRAME pens 0 to 5 wide in MM_TEXT, under 29 world
+/// transforms, 9 mappings and 3 of both): ExtCreatePen's geometric pen always moves
+/// the box in, by half its width, so one of width 0 by nothing, its box
+/// keeping its right and bottom edges in GM_COMPATIBLE as a moved-in box
+/// does (Rectangle(6,7,26,22) is 6 to 26 by 7 to 22 where CreatePen's
+/// is 6 to 25 by 7 to 21). CreatePen's moves it only when the pen is
+/// wider than a pixel on the device ([`inside_moves`]); otherwise it is
+/// any one-pixel pen, the box not moved and its edges lost in
+/// GM_COMPATIBLE.
+fn inside_frame(ctx: &ApiContext, attrs: &DcAttrs) -> Option<f64> {
     match ctx.shared.borrow().gdi.objects.get(&attrs.pen) {
-        Some(GdiObject::Pen(pen)) if pen.style & gdipen::PS_STYLE_MASK == gdipen::PS_INSIDEFRAME => f64::from(pen.width.max(1)) / 2.0,
-        _ => 0.0,
+        Some(GdiObject::Pen(pen)) if pen.style & gdipen::PS_STYLE_MASK == gdipen::PS_INSIDEFRAME => {
+            let geometric = pen.ext.is_some() && pen.style & gdipen::PS_TYPE_MASK == gdipen::PS_GEOMETRIC;
+            (geometric || inside_moves(attrs, pen.width)).then(|| f64::from(pen.width.max(0)) / 2.0)
+        }
+        _ => None,
     }
+}
+
+/// Whether CreatePen's PS_INSIDEFRAME pen `width` wide moves a shape's
+/// box in: when it is more than a pixel wide on the device, its width in
+/// sixteenths rounded and then to whole pixels, halves up (as a pen is
+/// drawn, [`DcAttrs::pen_size`]). Without a world transform (GM_COMPATIBLE,
+/// or GM_ADVANCED's identity) the width counts along x alone; under one
+/// the longer of the logical axes counts (measured, caps1032
+/// `inside1372`, #1372: a pen of 1 moves nothing in MM_TEXT, scaled by
+/// 1.45 (23.2 sixteenths), sheared by the whole of y (the y axis 1.414
+/// long), turned (#1234) or flipped; it moves the box scaled by 1.49
+/// (23.84), by 0.5 across and 2 down, and by 2 across and 0.5 down turned
+/// 30 degrees; a pen of 2 moves nothing scaled by a half, nor in a
+/// mapping of 0.5 across and 1.5 or 2 down, nor in GM_ADVANCED's
+/// identity with that mapping, where the same scale as a world transform
+/// moves a pen of 1).
+fn inside_moves(attrs: &DcAttrs, width: i32) -> bool {
+    let (dx, dy) = attrs.pen_size(width);
+    let world = attrs.advanced && attrs.world[..4] != [1.0, 0.0, 0.0, 1.0];
+    (if world { dx.max(dy) } else { dx }) > 1
 }
 
 /// How the DC's pen places a shape's box in a path: [`Frame`].
@@ -888,17 +949,19 @@ fn pen_frame(ctx: &ApiContext, attrs: &DcAttrs) -> Frame {
 /// (caps1196 `rect1196`, turned 30 degrees: Rectangle(10,12,41,33) from
 /// (45.5,30.875), its top right corner; fill1349 `xf`, #1355: turned 45
 /// degrees its fourth corner is the parallelogram's).
-fn add_rectangle(path: &mut Path, attrs: &DcAttrs, x1: i32, y1: i32, x2: i32, y2: i32, inset: f64) {
-    let points = if turns(attrs) {
+fn add_rectangle(path: &mut Path, attrs: &DcAttrs, x1: i32, y1: i32, x2: i32, y2: i32, frame: Frame) {
+    // The null pen's Rectangle is any pen's.
+    let frame = if frame == Frame::Null { Frame::Pen } else { frame };
+    let points = if let Some(q) = shape_quad(attrs, x1, y1, x2, y2, frame, attrs.arc_direction == 2) {
         // In the order the figure goes: for AD_CLOCKWISE the quad starts
         // at the bottom right already.
-        turned_quad(attrs, x1, y1, x2, y2, inset, attrs.arc_direction == 2, false).map(|(x, y)| (x as f64 / 16.0, y as f64 / 16.0))
+        q.map(|(x, y)| (x as f64 / 16.0, y as f64 / 16.0))
     } else {
         // The logical box's top right, top left, bottom left and bottom
         // right corners, wherever a transform that mirrors puts them
         // (measured, fill1349 `xf`: mirrored, Rectangle(6,7,26,22) starts
         // at its left on the device, flipped at its bottom).
-        let Some([c0, c1]) = rect_corners(attrs, x1, y1, x2, y2, inset) else { return };
+        let Some([c0, c1]) = rect_corners(attrs, x1, y1, x2, y2, frame) else { return };
         let (sx, sy) = box_axes(attrs);
         let (r, l) = if sx < 0.0 { (c0.0, c1.0) } else { (c1.0, c0.0) };
         let (t, b) = if sy < 0.0 { (c1.1, c0.1) } else { (c0.1, c1.1) };
@@ -966,7 +1029,7 @@ fn add_ellipse(path: &mut Path, attrs: &DcAttrs, x1: i32, y1: i32, x2: i32, y2: 
 #[allow(clippy::too_many_arguments)]
 fn add_round_rect(path: &mut Path, attrs: &DcAttrs, x1: i32, y1: i32, x2: i32, y2: i32, ew: i32, eh: i32, frame: Frame) {
     if ew == 0 || eh == 0 {
-        return add_rectangle(path, attrs, x1, y1, x2, y2, frame.inset());
+        return add_rectangle(path, attrs, x1, y1, x2, y2, frame);
     }
     let clockwise = attrs.arc_direction == 2;
     let Some((oval, fx, fy)) = round_rect_oval(attrs, [x1, y1, x2, y2], ew, eh, frame, clockwise) else { return };
@@ -1005,11 +1068,11 @@ fn add_round_rect(path: &mut Path, attrs: &DcAttrs, x1: i32, y1: i32, x2: i32, y
 /// height as parts of the box's (at most 1).
 fn round_rect_oval(attrs: &DcAttrs, a: [i32; 4], ew: i32, eh: i32, frame: Frame, clockwise: bool) -> Option<(Oval, f64, f64)> {
     let [x1, y1, x2, y2] = a;
-    if turns(attrs) {
+    if let Some(q) = shape_quad(attrs, x1, y1, x2, y2, frame, clockwise) {
         // The parts only place the corners' frames; their points are the
         // box's corners' (`add_round_rect`).
         let part = |e: i32, d: i32| if d == 0 { 0.0 } else { f64::from(e.unsigned_abs().min(d.unsigned_abs())) / f64::from(d.unsigned_abs()) };
-        return Some((turned_oval(attrs, x1, y1, x2, y2, frame, clockwise), part(ew, x2 - x1), part(eh, y2 - y1)));
+        return Some((quad_oval(q), part(ew, x2 - x1), part(eh, y2 - y1)));
     }
     let [c0, c1] = frame_corners(attrs, x1, y1, x2, y2, frame)?;
     let (l, t, r, b) = (c0.0, c0.1, c1.0, c1.1);
@@ -1329,10 +1392,11 @@ fn nib_fits(attrs: &DcAttrs, solid: bool) -> bool {
     solid && near(w[0], w[3]) && near(w[1], -w[2]) && w[0].hypot(w[1]) > 0.0
 }
 
-/// Half the width of the DC's pen if it is a PS_INSIDEFRAME pen, for
-/// [`draw_wide_shape`].
-pub fn shape_inset(ctx: &ApiContext, hdc: u32) -> f64 {
-    attrs(ctx, hdc).map_or(0.0, |a| inside_frame(ctx, &a))
+/// Half the width of the DC's pen if it is a PS_INSIDEFRAME pen that
+/// moves a shape's box in ([`inside_frame`]), for [`draw_wide_shape`]
+/// and [`draw_wide_rect`].
+pub fn shape_inset(ctx: &ApiContext, hdc: u32) -> Option<f64> {
+    attrs(ctx, hdc).and_then(|a| inside_frame(ctx, &a))
 }
 
 /// Ellipse, RoundRect, Arc, ArcTo, Chord and Pie (`a`: their arguments
@@ -1342,7 +1406,7 @@ pub fn shape_inset(ctx: &ApiContext, hdc: u32) -> f64 {
 /// "shape1102": each of them is FillPath of WidenPath, and with a brush
 /// StrokeAndFillPath, which widens the path flattened: caps1194
 /// "brush1194", #1194). False, drawing nothing, for another pen.
-pub fn draw_wide_shape(target: &mut gfx::Target<'_>, dctx: &gdi::DrawCtx, name: &str, a: &[i32], inset: f64) -> bool {
+pub fn draw_wide_shape(target: &mut gfx::Target<'_>, dctx: &gdi::DrawCtx, name: &str, a: &[i32], inset: Option<f64>) -> bool {
     // Not while an enhanced metafile plays: its shapes are GM_COMPATIBLE's
     // under its transform (#1036), which a path there would not be.
     if !widens16(dctx) || dctx.attrs.compat_shapes {
@@ -1495,7 +1559,7 @@ pub fn old_style_pen(ctx: &ApiContext, hdc: u32) -> bool {
 ///
 /// With a brush the brush is inside the path where the pen is not.
 /// False, drawing nothing, for another pen.
-pub fn draw_wide_rect(target: &mut gfx::Target<'_>, dctx: &gdi::DrawCtx, a: [i32; 4], inset: f64, old_style: bool) -> bool {
+pub fn draw_wide_rect(target: &mut gfx::Target<'_>, dctx: &gdi::DrawCtx, a: [i32; 4], inset: Option<f64>, old_style: bool) -> bool {
     let pen = &dctx.pen;
     // A 1-wide ExtCreatePen pen draws its path too (measured, thin1197
     // `geo1`: it keeps the right and bottom edges where a path does).
@@ -1504,13 +1568,14 @@ pub fn draw_wide_rect(target: &mut gfx::Target<'_>, dctx: &gdi::DrawCtx, a: [i32
     }
     let attrs = &dctx.attrs;
     let mut path = Path::opened(path_point(attrs, attrs.pos.0, attrs.pos.1));
-    add_rectangle(&mut path, attrs, a[0], a[1], a[2], a[3], inset);
+    add_rectangle(&mut path, attrs, a[0], a[1], a[2], a[3], Frame::of_inset(inset));
     let mut pen = pen.clone();
     if old_style {
         pen.join = gdipen::PS_JOIN_MITER;
     }
     let l = linear(attrs).map(f64::from);
     let (p, q) = (path_point64(attrs, a[0], a[1]), path_point64(attrs, a[2], a[3]));
+    let inset = inset.unwrap_or(0.0);
     let (dx, dy) = (l[0].hypot(l[1]) * inset, l[2].hypot(l[3]) * inset);
     let wider = inset != 0.0 && l[1] == 0.0 && l[2] == 0.0 && (2.0 * dx > (p.0 - q.0).abs() || 2.0 * dy > (p.1 - q.1).abs());
     let clip = wider.then(|| {
@@ -1935,7 +2000,6 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, arg
     // The null pen's Ellipse, RoundRect, Arc, ArcTo, Chord and Pie are
     // of another box (`null_box`); its Rectangle is any pen's.
     let frame = if matches!(name, "Rectangle" | "Ellipse" | "RoundRect" | "Arc" | "ArcTo" | "Chord" | "Pie") { pen_frame(ctx, &attrs) } else { Frame::Pen };
-    let inset = frame.inset();
     let mut added = Path::default();
     {
         let mut shared = ctx.shared.borrow_mut();
@@ -2064,7 +2128,7 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, arg
                 new_pos = logical.last().copied();
             }
         }
-        "Rectangle" => add_rectangle(path, &attrs, a(1), a(2), a(3), a(4), inset),
+        "Rectangle" => add_rectangle(path, &attrs, a(1), a(2), a(3), a(4), frame),
         "Ellipse" => add_ellipse(path, &attrs, a(1), a(2), a(3), a(4), frame),
         "RoundRect" => add_round_rect(path, &attrs, a(1), a(2), a(3), a(4), a(5), a(6), frame),
         "Arc" | "ArcTo" | "Chord" | "Pie" => {
