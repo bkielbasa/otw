@@ -215,16 +215,12 @@ fn the_mapper_follows_the_output_precision() {
         if (raster || truetype) && pitch & TRUETYPE != line.pitch & TRUETYPE {
             wrong.push(format!("pitch {pitch} for {}: {what}", line.pitch));
         }
-        // (A raster font asked for at DEFAULT_CHARSET: tmCharSet its own
-        // on Windows, the one asked in OTW, whatever the precision: #1428.)
-        let raster_default = raster && line.asked.numbers[8] == 1;
-        if (raster || truetype) && !raster_default && tm_charset != line.tm_charset {
+        if (raster || truetype) && tm_charset != line.tm_charset {
             wrong.push(format!("charset {tm_charset} for {}: {what}", line.tm_charset));
         }
-        // The System font OUT_PS_ONLY_PRECIS gives. (tmMaxCharWidth: OTW's
-        // System face's own 15 for Windows' 14; System asked for by name
-        // at -11 has OTW's internal leading: #1428.)
-        if line.asked.numbers[9] == 10 && (tm[..4].to_vec(), tm[5]) != (line.tm[..4].to_vec(), line.tm[5]) {
+        // The System font, whatever asked it (the cell of 16 and 13 over the
+        // baseline, 3 of internal leading, 7 and 14 wide, bold: #1428).
+        if line.face == "System" && tm != line.tm {
             wrong.push(format!("tm {tm:?} for {:?}: {what}", line.tm));
         }
         call(&ctx, &mut memory, "DeleteDC", &[hdc]);

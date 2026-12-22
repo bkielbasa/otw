@@ -59,6 +59,11 @@ pub(super) fn logfont_bytes(font: &LogFont) -> Vec<u8> {
     bytes
 }
 
+/// The System font's tmMaxCharWidth on Windows, 14 (measured: raster1290.c
+/// round out1415, #1428); OTW's own face has a 15 wide permille sign,
+/// which draws as it does.
+const SYSTEM_MAX_WIDTH: i32 = 14;
+
 pub(crate) fn textmetric_bytes(font: &LogFont) -> Vec<u8> {
     textmetric_bytes_on(&DeviceFont { font: font.clone(), face: font.face(), across: 1.0, up: 1.0 })
 }
@@ -70,7 +75,8 @@ pub(crate) fn textmetric_bytes(font: &LogFont) -> Vec<u8> {
 /// the average width 4 of 7, at two thirds 24 20 4 5 and 11).
 pub(crate) fn textmetric_bytes_on(device: &DeviceFont) -> Vec<u8> {
     let (font, face) = (&device.font, device.face);
-    let internal = (face.height - (font.drawn_cell() as f32 / 1.2) as i32).max(0);
+    // (The System font's em is its ascent: 3 over it at every size asked, #1428.)
+    let internal = if face.system { face.height - face.ascent } else { (face.height - (font.drawn_cell() as f32 / 1.2) as i32).max(0) };
     let (height, ascent) = device.cell();
     let mut bytes = Vec::with_capacity(56);
     for value in [
@@ -80,7 +86,7 @@ pub(crate) fn textmetric_bytes_on(device: &DeviceFont) -> Vec<u8> {
         device.logical_y(internal),
         0,
         device.logical_x(face.average_width()),
-        device.logical_x(face.max_width()),
+        device.logical_x(if face.system { SYSTEM_MAX_WIDTH } else { face.max_width() }),
         if face.bold { 700 } else { 400 },
         0,
         96,
@@ -94,7 +100,7 @@ pub(crate) fn textmetric_bytes_on(device: &DeviceFont) -> Vec<u8> {
         font.underline as u8,
         font.strike as u8,
         0x22,
-        font.charset,
+        font.own_charset().unwrap_or(font.charset),
     ]);
     bytes.resize(56, 0);
     bytes

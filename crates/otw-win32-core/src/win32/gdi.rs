@@ -285,6 +285,18 @@ impl LogFont {
         !self.tt_only() && self.raster_charset()
     }
 
+    /// The charset Windows' TEXTMETRIC gives the raster font this LOGFONT
+    /// is (`raster`): the font's own whatever charset was asked, 0 but
+    /// Terminal's OEM_CHARSET-like 255 (measured: raster1290.c round
+    /// out1415, #1428). None where it is no raster font.
+    pub fn own_charset(&self) -> Option<u8> {
+        if !self.raster() {
+            return None;
+        }
+        let name = crate::win32::unicode::ansi_to_string(&self.face);
+        Some(if name.trim().eq_ignore_ascii_case("Terminal") { 255 } else { 0 })
+    }
+
     /// Whether the charset is one Windows gives the raster font named at.
     fn raster_charset(&self) -> bool {
         raster_charsets(&self.face).is_some_and(|sets| sets.contains(&self.charset))
