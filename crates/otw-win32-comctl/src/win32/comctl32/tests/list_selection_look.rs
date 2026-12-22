@@ -305,7 +305,7 @@ fn a_labels_background_as_on_windows() {
     let wrong = wrong.into_inner();
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
     // (Pictures compared, pixels, pictures OTW lays out otherwise.)
-    assert_eq!(counts, [(50, 184120, 7), (54, 241234, 3), (0, 0, 2), (1, 11146, 1), (25, 38732, 0), (25, 41359, 0)], "{skipped:?}");
+    assert_eq!(counts, [(51, 194866, 6), (54, 241234, 3), (2, 18933, 0), (1, 11146, 1), (25, 38732, 0), (25, 41359, 0)], "{skipped:?}");
 }
 
 /// #1298: the order of an icon view's NM_CUSTOMDRAW notifications and
