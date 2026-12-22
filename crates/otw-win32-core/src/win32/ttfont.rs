@@ -1865,7 +1865,7 @@ pub fn draw_run(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, option
     gdi::with_dc(ctx, memory, hdc, |target, dctx| {
         let (ox, oy) = dctx.origin;
         if let Some(r) = rect.filter(|_| options & ETO_OPAQUE != 0) {
-            let device = dctx.rect(r.left, r.top, r.right, r.bottom);
+            let device = dctx.rect_rounded(r.left, r.top, r.right, r.bottom);
             target.fill_rect(device, &crate::win32::gfx::Fill::Solid(dctx.bk_color()), crate::win32::gfx::R2_COPYPEN, (0, 0), dctx.mono);
         }
         // (OPAQUE fills the cell with ETO_OPAQUE's rectangle too: where
@@ -1876,7 +1876,7 @@ pub fn draw_run(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, option
                 // DT_LEFT box on a mirrored DC ends at its rectangle).
                 let mut cell = crate::win32::gfx::Rect::new(l + ox, t + oy, r + ox, b + oy);
                 if let Some(r) = rect.filter(|_| options & ETO_CLIPPED != 0) {
-                    let to = dctx.rect(r.left, r.top, r.right, r.bottom);
+                    let to = dctx.rect_rounded(r.left, r.top, r.right, r.bottom);
                     cell = crate::win32::gfx::Rect::new(cell.left.max(to.left), cell.top.max(to.top), cell.right.min(to.right), cell.bottom.min(to.bottom));
                 }
                 if cell.left < cell.right && cell.top < cell.bottom {
@@ -1885,7 +1885,7 @@ pub fn draw_run(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, option
             }
         }
         let clip = match rect.filter(|_| options & ETO_CLIPPED != 0) {
-            Some(r) => target.clip.intersect_rect(&dctx.rect(r.left, r.top, r.right, r.bottom)),
+            Some(r) => target.clip.intersect_rect(&dctx.rect_rounded(r.left, r.top, r.right, r.bottom)),
             None => target.clip.clone(),
         };
         let color = dctx.text_color();

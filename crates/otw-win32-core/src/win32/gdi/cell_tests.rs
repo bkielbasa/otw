@@ -239,13 +239,13 @@ fn ours_cell(ctx: &ApiContext, memory: &mut Reads, canvas: &mut Canvas, windows:
 fn left_out(line: &CellLine) -> Option<u32> {
     let truetype = line.font != "mssans";
     match (line.mode.as_str(), line.align.as_str()) {
-        // (The red left of the glyphs: what ink covers whole is not red.)
-        (_, "clip") => Some(1389),
+        // (The red left of the glyphs: what ink covers whole is not red;
+        // the clipped edge's coverage.)
+        (_, "clip") => Some(1439),
         // (An odd extent, logical or on the device.)
         (_, "C") if line.ext[0] % 2 == 1 || line.cell.len() == 4 && (line.cell[2] - line.cell[0]) % 2 == 1 => Some(1386),
         // (TA_UPDATECP's position on a flipping mapping.)
         ("comp+xneg1y1" | "comp+x1yneg1", "U") if truetype => Some(1388),
-        ("w1.5y1" | "w1.25" | "moved" | "moved3q", "rect") => Some(1389),
         ("comp+lometric" | "adv+lometric", "dx" | "dxR") => Some(1391),
         ("wneg1yneg1", _) if !truetype => Some(1392),
         _ => None,
@@ -259,8 +259,9 @@ fn left_out(line: &CellLine) -> Option<u32> {
 /// leads, right to left) and overhangs the run's end, where Windows does
 /// not widen the background for it (the last character, a space, has no
 /// overhang, #1407). TA_UPDATECP's position is Windows' but where #1388
-/// says. And how many lines that is: of the 3675 kept, 3029 backgrounds
-/// are Windows' outright (2690 before #1396 and a mirrored DC in GM_ADVANCED
+/// says. And how many lines that is: of the 3675 kept, 3044 backgrounds
+/// are Windows' outright (3029 before ETO_OPAQUE's rectangle rounded its
+/// halves up, #1389; 2690 before #1396 and a mirrored DC in GM_ADVANCED
 /// running the other way, #1390; 2797 before GM_COMPATIBLE's flipping
 /// mappings drew TrueType text upright, #1387).
 #[test]
@@ -303,8 +304,32 @@ fn the_opaque_background_is_windows_where_the_text_is() {
     // before #1396: taken with OTW drawing at a nonzero
     // origin, where the scale read as two device points' difference made
     // MM_LOMETRIC's and MM_LOENGLISH's fonts look stretched; and before
-    // #1390; (1605, 2797) before #1387.)
-    assert_eq!((same_text, cells_same), (2204, 3029));
+    // #1390; (1605, 2797) before #1387; 3029 before #1389.)
+    assert_eq!((same_text, cells_same), (2204, 3044));
+}
+
+/// ETO_OPAQUE's rectangle (-3, -2, 50, 20) under a fractional world
+/// transform (#1389): each edge where the transform puts it, rounded to
+/// the nearest pixel, halves up, as FillRect rounds (`DrawCtx::
+/// rect_rounded`): under 1.5 by 1 its left, -4.5, is -4; under 1.25 its
+/// top, -2.5, is -2 and its right, 62.5, 63; moved by (0.5, 0.25) its
+/// left, -2.5, is -2 and its right, 50.5, 51; moved by (0.75, 0.75) its
+/// top, -1.25, is -1 and its bottom, 20.75, 21. Every font, whatever its
+/// text: the rectangle is what is red.
+#[test]
+fn eto_opaques_rectangle_rounds_its_halves_up() {
+    let dejavu = ours("DejaVu Sans");
+    let (ctx, mut memory) = setup();
+    let mut canvas = Canvas::new(&ctx, &mut memory, &CELL_FRAME);
+    let fractional = |l: &&CellLine| matches!(l.mode.as_str(), "w1.5y1" | "w1.25" | "moved" | "moved3q") && l.align == "rect";
+    let lines: Vec<CellLine> = windows_cells().into_iter().filter(|l| fractional(&l) && (dejavu || l.font == "mssans")).collect();
+    assert_eq!(lines.len(), if dejavu { 20 } else { 4 });
+    for line in &lines {
+        let ours = ours_cell(&ctx, &mut memory, &mut canvas, line);
+        assert_eq!(ours.cell, line.cell, "{} {}", line.mode, line.font);
+    }
+    let cells: Vec<&[i32]> = lines.iter().filter(|l| l.font == "mssans").map(|l| l.cell.as_slice()).collect();
+    assert_eq!(cells, [[396, 398, 475, 420], [396, 398, 463, 425], [398, 398, 451, 420], [398, 399, 451, 421]]);
 }
 
 /// A mapping of -1 by 1 or 1 by -1 in GM_COMPATIBLE (#1387): TrueType
@@ -345,7 +370,7 @@ fn a_flipping_mapping_in_gm_compatible_draws_text_upright() {
 /// device), unfitted (DejaVu Sans' "Hello" 40 long), its glyphs mirror
 /// images, TA_UPDATECP's position moved to the logical left; its extent,
 /// background and position Windows' in every TrueType line but those of
-/// an odd TA_CENTER (#1386), ETO_CLIPPED's (#1389), the empty string's
+/// an odd TA_CENTER (#1386), ETO_CLIPPED's (#1439), the empty string's
 /// extent (#1405) and these: the oblique 'f', mirrored, a column left of
 /// Windows' (#1406, as under a world flip of x), its background with it,
 /// and in "f " widened for an 'f' that is not the last character (#1407).
@@ -360,7 +385,7 @@ fn a_mirrored_dc_in_gm_advanced_runs_the_other_way() {
     let mut canvas = Canvas::new(&ctx, &mut memory, &CELL_FRAME);
     let (mut checked, mut wrong) = (0, Vec::new());
     let cases = windows_cells();
-    let cases = cases.iter().filter(|l| l.mode == "adv+rtl" && l.font != "mssans" && !matches!(left_out(l), Some(1386 | 1389)));
+    let cases = cases.iter().filter(|l| l.mode == "adv+rtl" && l.font != "mssans" && !matches!(left_out(l), Some(1386 | 1439)));
     for line in cases {
         let ours = ours_cell(&ctx, &mut memory, &mut canvas, line);
         checked += 1;

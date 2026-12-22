@@ -641,7 +641,7 @@ pub fn draw_laid(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i3
         }
         let opaque = rect.filter(|_| options & ttfont::ETO_OPAQUE != 0);
         if let Some(r) = opaque {
-            target.fill_rect(dctx.rect(r.left, r.top, r.right, r.bottom), &gfx::Fill::Solid(dctx.bk_color()), gfx::R2_COPYPEN, (0, 0), dctx.mono);
+            target.fill_rect(dctx.rect_rounded(r.left, r.top, r.right, r.bottom), &gfx::Fill::Solid(dctx.bk_color()), gfx::R2_COPYPEN, (0, 0), dctx.mono);
         }
         if dctx.attrs.bk_mode == 2 && width > 0 {
             // (With ETO_OPAQUE's rectangle too; none for an empty run.
@@ -650,7 +650,7 @@ pub fn draw_laid(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i3
             target.fill_rect(Rect::new(sx, sy, sx + width + super::mirror::opaque_extra(&dctx.attrs), sy + face.height), &gfx::Fill::Solid(dctx.bk_color()), gfx::R2_COPYPEN, (0, 0), dctx.mono);
         }
         let clip = match rect.filter(|_| options & ttfont::ETO_CLIPPED != 0) {
-            Some(r) => target.clip.intersect_rect(&dctx.rect(r.left, r.top, r.right, r.bottom)),
+            Some(r) => target.clip.intersect_rect(&dctx.rect_rounded(r.left, r.top, r.right, r.bottom)),
             None => target.clip.clone(),
         };
         let mut sub = Target { surface: target.surface, clip: &clip };

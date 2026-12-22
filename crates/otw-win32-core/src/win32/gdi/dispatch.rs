@@ -2180,7 +2180,7 @@ pub fn dispatch(
                 let opaque = rect.filter(|_| options & 2 != 0);
                 let clip_rect = rect.filter(|_| options & 4 != 0);
                 if let Some(r) = opaque {
-                    let device = dctx.rect(r.left, r.top, r.right, r.bottom);
+                    let device = dctx.rect_rounded(r.left, r.top, r.right, r.bottom);
                     target.fill_rect(
                         device,
                         &Fill::Solid(dctx.bk_color()),
@@ -2192,7 +2192,7 @@ pub fn dispatch(
                 let clip = match clip_rect {
                     Some(r) => target
                         .clip
-                        .intersect_rect(&dctx.rect(r.left, r.top, r.right, r.bottom)),
+                        .intersect_rect(&dctx.rect_rounded(r.left, r.top, r.right, r.bottom)),
                     None => target.clip.clone(),
                 };
                 let mut sub = Target {

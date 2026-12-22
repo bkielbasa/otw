@@ -1264,7 +1264,8 @@ impl DrawCtx {
     /// A logical rectangle on the surface as FillRect fills it: each
     /// corner where the transform puts it in sixteenths of a pixel,
     /// rounded to the nearest pixel, halves up (31 x 23 onto 48 x 24:
-    /// 11 is 11.48, 11.5 in sixteenths, so 12; #1036).
+    /// 11 is 11.48, 11.5 in sixteenths, so 12; #1036), and ExtTextOut
+    /// its ETO_OPAQUE and ETO_CLIPPED rectangle (-4.5 is -4, #1389).
     pub fn rect_rounded(&self, left: i32, top: i32, right: i32, bottom: i32) -> Rect {
         if self.attrs.mirrored() || (!self.attrs.advanced && self.attrs.map_mode == 1) {
             return self.rect(left, top, right, bottom);
