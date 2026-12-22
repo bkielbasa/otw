@@ -1841,8 +1841,13 @@ pub struct FontFace {
     /// tmMaxCharWidth where it is not the widest glyph's advance (a bold
     /// stretch's, `stretched_face`); 0 for that.
     pub widest: i32,
+    /// An italic raster font's shear (`italic_face`): how far right the
+    /// top row of the cell is drawn, each two rows down one less; None
+    /// upright.
+    pub italic: Option<i32>,
 }
 
+#[derive(Clone)]
 pub struct Glyph {
     pub advance: i32,
     pub stride: usize,
@@ -1913,6 +1918,93 @@ impl FontFace {
         let row = (self.ascent / up) * 2 / 3 * up;
         row..row + up
     }
+
+    /// How far right row `y` of the cell is drawn: an italic face's
+    /// shear (`italic_face`), 0 upright.
+    pub fn slant(&self, y: i32) -> i32 {
+        self.italic.map_or(0, |top| top - y / 2)
+    }
+
+    /// How far right an italic face draws its underline or strikeout on
+    /// row `row`: half the rows of the strike (before a stretch up) from
+    /// it to the ascent, the underline under it not at all (measured:
+    /// scripts/windows-oracle/hfont1255.c round ita1476, #1476: MS Sans
+    /// Serif's strikeout on row 8 of the cell of 13 one right, on row 9
+    /// of 16 two, the same stretched twice; Courier's on row 7 of 13 two).
+    pub fn line_slant(&self, row: i32) -> i32 {
+        let up = self.stretch.1;
+        self.italic.map_or(0, |_| ((self.ascent / up - row / up) / 2).max(0))
+    }
+
+    /// Whether the italic face drops this pixel of a glyph: an emboldened
+    /// face's added column, the bold strike's last, where the shear puts
+    /// it on a whole multiple of 8 (round ita1476: MS Sans Serif's bold
+    /// italic 'f' of 13 has no pixel at 8 on row 2, 'l' twice up none at
+    /// 8 on rows 18 and 19; 36 bold italic glyphs of four faces exact).
+    fn drops(&self, byte: u8, x: i32, y: i32) -> bool {
+        self.italic.is_some() && self.bold && !self.system && x == self.advance(byte) - 1 && (x + self.slant(y)) % 8 == 0
+    }
+
+    /// Whether the glyph of `byte` drawn at 0 inks (x, y) of the cell, an
+    /// italic face's sheared (`slant`).
+    pub fn inked(&self, byte: u8, x: i32, y: i32) -> bool {
+        let source = x - self.slant(y);
+        self.pixel(byte, source, y) && !self.drops(byte, source, y)
+    }
+
+    /// tmOverhang, in pixels: the shear's top row, and a column for an
+    /// emboldened face (round ita1476 and str1269: MS Sans Serif's cell
+    /// of 13 bold is 1, italic 6, both 7; twice up 1, 12 and 13; the
+    /// System font's, bold of its own, 0 and 7).
+    pub fn overhang(&self) -> i32 {
+        self.shear_overhang() + i32::from(self.bold && !self.system)
+    }
+
+    /// The shear's part of `overhang`: (height - 1) / 2 italic, else 0.
+    pub fn shear_overhang(&self) -> i32 {
+        self.italic.map_or(0, |_| (self.height - 1) / 2)
+    }
+}
+
+/// How far right Windows draws the top row of `upright` italic:
+/// (height - 1) / 2, one more where the face is a stretch emboldened
+/// (round ita1476: MS Sans Serif bold italic twice up from 13 is 13 at
+/// the top, 12 italic; at 13 bold italic 6, as italic).
+pub fn italic_top(upright: &FontFace) -> i32 {
+    let emboldened = upright.bold && !upright.system;
+    (upright.height - 1) / 2 + i32::from(emboldened && upright.stretch != (1, 1))
+}
+
+/// `face` drawn italic as Windows' GDI draws a raster font asked italic,
+/// made once each: each row of the cell sheared right by `top` less half
+/// the rows above it (`FontFace::slant`), after any stretch, the widths
+/// upright (measured: scripts/windows-oracle/hfont1255.c round ita1476,
+/// #1476: 'l', 'H' and 'f' of MS Sans Serif, MS Serif, Courier and the
+/// System font at their strikes and stretched 2 to 3 times, italic and
+/// bold italic, pixel for pixel; the top row is (tmHeight - 1) / 2 right,
+/// a column more for an emboldened stretch).
+pub fn italic_face(face: &'static FontFace, top: i32) -> &'static FontFace {
+    debug_assert!(face.italic.is_none());
+    type Key = (usize, i32);
+    static MADE: std::sync::Mutex<Vec<(Key, &'static FontFace)>> = std::sync::Mutex::new(Vec::new());
+    let key = (face as *const FontFace as usize, top);
+    let mut made = MADE.lock().expect("italic faces");
+    if let Some(&(_, done)) = made.iter().find(|(k, _)| *k == key) {
+        return done;
+    }
+    let italic: &'static FontFace = Box::leak(Box::new(FontFace {
+        bold: face.bold,
+        system: face.system,
+        height: face.height,
+        ascent: face.ascent,
+        average: face.average,
+        glyphs: face.glyphs.clone(),
+        stretch: face.stretch,
+        widest: face.widest,
+        italic: Some(top),
+    }));
+    made.push((key, italic));
+    italic
 }
 
 /// `face` stretched `along` times along the page and `up` times up it,
@@ -1961,6 +2053,7 @@ pub fn stretched_face(face: &'static FontFace, along: i32, up: i32, bold: Option
         glyphs,
         stretch: (along, up),
         widest: bold.map_or(0, |b| b.max_width() * along),
+        italic: None,
     }));
     made.push((key, stretched));
     stretched
@@ -2095,6 +2188,7 @@ fn parse_font(blob: &[u8]) -> Vec<FontFace> {
             glyphs,
             stretch: (1, 1),
             widest: 0,
+            italic: None,
         });
     }
     faces
@@ -2136,10 +2230,12 @@ pub fn draw_text(
     let mut pen_x = x;
     for &byte in text {
         let glyph = face.glyph(byte);
+        // (An italic face's rows sheared right, `FontFace::inked`.)
         for gy in 0..face.height {
+            let slant = face.slant(gy);
             for gx in 0..glyph.advance {
-                if face.pixel(byte, gx, gy) {
-                    target.plot(pen_x + gx, y + gy, color, R2_COPYPEN);
+                if face.inked(byte, gx + slant, gy) {
+                    target.plot(pen_x + gx + slant, y + gy, color, R2_COPYPEN);
                 }
             }
         }

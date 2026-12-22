@@ -73,21 +73,27 @@ fn stretched() -> Vec<LogFont> {
     fonts
 }
 
-/// Measure and draw agree for every stretch: the realized face is the
-/// strike stretched, the ink of a drawn line lies within its extent and
-/// the widths of its characters add up to the extent.
+/// Measure and draw agree for every stretch, upright, italic and bold
+/// italic: the realized face is the strike stretched, the ink of a drawn
+/// line lies within its extent (and tmOverhang past it italic, #1476) and
+/// the widths of its characters add up to the extent, which italic is
+/// the upright one's.
 #[test]
 fn a_stretched_raster_font_is_drawn_as_it_is_measured() {
     let (ctx, mut memory) = setup();
-    for font in stretched() {
-        let at = format!("{} {} {} {}", String::from_utf8_lossy(&font.face), font.height, font.width, font.weight);
+    for (upright, italic) in stretched().into_iter().flat_map(|font| [(font.clone(), false), (font, true)]) {
+        let mut font = upright.clone();
+        font.italic = italic;
+        let at = format!("{} {} {} {} {italic}", String::from_utf8_lossy(&font.face), font.height, font.width, font.weight);
         let face = font.face();
         assert_ne!(face.stretch, (1, 1), "{at}");
         let (ink, extent, sum) = drawn(&ctx, &mut memory, &font, b"Hello, World");
         let ink = ink.unwrap_or_else(|| panic!("no ink: {at}"));
         assert_eq!(sum, extent[0], "{at}");
         assert_eq!(extent[1], face.height, "{at}");
-        assert!(ink[0] >= 8 && ink[1] >= 8 && ink[2] <= 8 + extent[0] && ink[3] <= 8 + extent[1], "{at}: ink {ink:?} extent {extent:?}");
+        assert_eq!(extent, drawn(&ctx, &mut memory, &upright, b"Hello, World").1, "{at}");
+        let overhang = if italic { face.shear_overhang() } else { 0 };
+        assert!(ink[0] >= 8 && ink[1] >= 8 && ink[2] <= 8 + extent[0] + overhang && ink[3] <= 8 + extent[1], "{at}: ink {ink:?} extent {extent:?}");
         // Underlined: the line's rows are the stretched row under the
         // ascent, as deep as the stretch up.
         let mut underlined = font.clone();

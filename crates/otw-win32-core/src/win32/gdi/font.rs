@@ -85,6 +85,10 @@ pub(crate) fn textmetric_bytes_on(device: &DeviceFont) -> Vec<u8> {
         _ => (face.height - (font.drawn_cell() as f32 / 1.2) as i32).max(0),
     };
     let (height, ascent) = device.cell();
+    // (The System font italic is a column wider on average and at most,
+    // each stretched: 8 and 15 of 7 and 14, twice 16 and 30; no other
+    // face's widths change: hfont1255.c round ita1476, #1476.)
+    let wider = if face.system && face.italic.is_some() { along } else { 0 };
     let mut bytes = Vec::with_capacity(56);
     for value in [
         height,
@@ -92,20 +96,23 @@ pub(crate) fn textmetric_bytes_on(device: &DeviceFont) -> Vec<u8> {
         height - ascent,
         device.logical_y(internal),
         0,
-        device.logical_x(face.average_width()),
-        device.logical_x(if face.system { SYSTEM_MAX_WIDTH * along } else { face.max_width() }),
+        device.logical_x(face.average_width() + wider),
+        device.logical_x(if face.system { SYSTEM_MAX_WIDTH * along } else { face.max_width() } + wider),
         if face.bold { 700 } else { 400 },
-        0,
+        device.overhang(),
         96,
         96,
     ] {
         bytes.extend_from_slice(&value.to_le_bytes());
     }
     bytes.extend_from_slice(&[0x20, 0xFF, 0x1F, 0x20]);
+    // (tmItalic, tmUnderlined and tmStruckOut are 255 where set: round
+    // str1269 and ita1476, #1476.)
+    let flag = |set: bool| if set { 0xFF } else { 0 };
     bytes.extend_from_slice(&[
-        font.italic as u8,
-        font.underline as u8,
-        font.strike as u8,
+        flag(font.italic),
+        flag(font.underline),
+        flag(font.strike),
         0x22,
         font.own_charset().unwrap_or(font.charset),
     ]);

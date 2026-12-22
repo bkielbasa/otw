@@ -116,6 +116,7 @@ static void line(HDC dc, const char *mode, const wchar_t *face, int height, int 
 
 static void str1269(HDC dc);
 static void wid1269(HDC dc);
+static void ita1476(HDC dc);
 
 int main(int argc, char **argv) {
     HDC screen = GetDC(NULL);
@@ -137,6 +138,10 @@ int main(int argc, char **argv) {
     }
     if (argc > 1 && strcmp(argv[1], "wid1269") == 0) {
         wid1269(dc);
+        return 0;
+    }
+    if (argc > 1 && strcmp(argv[1], "ita1476") == 0) {
+        ita1476(dc);
         return 0;
     }
 
@@ -311,5 +316,146 @@ static void wid1269(HDC dc) {
         for (int k = 0; k < (int)(sizeof WHEIGHTS / sizeof WHEIGHTS[0]); k++)
             for (int w = 1; w <= 30; w++)
                 pick(dc, WFACES[f], WHEIGHTS[k], w);
+    }
+}
+
+/* Round ita1476 (#1476): a raster font emboldened and italicized, run as
+ * `hfont1255.exe ita1476`. In MM_TEXT, for MS Sans Serif, MS Serif,
+ * Courier and the System font, at their own strikes and stretched:
+ *
+ *   ita FACE h H w W style STYLE tm HEIGHT ASCENT AVERAGE MAX OVERHANG
+ *       WEIGHT ITALIC ext X HELLO F ext16 HELLO cw X H F L abc RET A B C
+ *       calc W bg L R rbg L R right L R cp DX ink L T R B line L T R B
+ *   dump FACE h H w W style STYLE ch C x X0 cols N rows M
+ *   |#..#...   (M rows, '#' ink, from device (X0, 8))
+ *
+ * STYLE is regular, bold (700), italic, bolditalic, italicunder (italic
+ * and underlined) or italicstrike (italic and struck out). ext: Get
+ * TextExtentPoint32W of "X", "Hello" and "f"; ext16 GetTextExtentPointW
+ * of "Hello"; cw GetCharWidth32W of X, H, f and l; abc GetCharABCWidthsW
+ * of 'H' (its result, then A B C, 0 0 0 when it fails); calc the width
+ * of DrawTextW's DT_CALCRECT of "Hello"; bg the left and right of the
+ * OPAQUE background of "Hello" drawn at (8, 8), rbg of it drawn TA_RIGHT
+ * at (300, 8); right the ink's left and right drawn TA_RIGHT at (300, 8);
+ * cp how far TA_UPDATECP moves the pen for "Hello"; ink the box of the
+ * ink of "Hello" at (8, 8), line of "  " ("none" without ink). The dumps
+ * are 'l', 'H', 'f' and "Hello" ("  " underlined or struck out) drawn at
+ * (8, 8), the cell's rows, from 4 left of the origin to 4 past the
+ * extent plus tmOverhang.
+ */
+static HFONT styled1476(const wchar_t *face, int height, int width, int style) {
+    LOGFONTW lf = {0};
+    lf.lfHeight = height;
+    lf.lfWidth = width;
+    lf.lfWeight = (style == 1 || style == 3) ? 700 : 400;
+    lf.lfItalic = style >= 2 && style != 1;
+    lf.lfUnderline = style == 4;
+    lf.lfStrikeOut = style == 5;
+    lf.lfCharSet = DEFAULT_CHARSET;
+    wcscpy(lf.lfFaceName, face);
+    return CreateFontIndirectW(&lf);
+}
+
+/* The left and right of what differs from `fill` after `s` is drawn at
+ * (x, 8) OPAQUE (white on black ink) on a bitmap filled with `fill`. */
+static void bg_of(HDC dc, const wchar_t *s, int x, int lr[2]) {
+    for (int i = 0; i < DW * DH; i++)
+        bits[i] = 0x808080;
+    GdiFlush();
+    SetBkMode(dc, OPAQUE);
+    SetBkColor(dc, RGB(255, 255, 255));
+    TextOutW(dc, x, 8, s, (int)wcslen(s));
+    GdiFlush();
+    SetBkMode(dc, TRANSPARENT);
+    lr[0] = MW, lr[1] = -1;
+    for (int y = 0; y < MH; y++)
+        for (int xx = 0; xx < MW; xx++)
+            if ((bits[y * DW + xx] & 0xFFFFFF) != 0x808080) {
+                if (xx < lr[0]) lr[0] = xx;
+                if (xx + 1 > lr[1]) lr[1] = xx + 1;
+            }
+}
+
+static void ita1476(HDC dc) {
+    static const char *STYLES[] = {"regular", "bold", "italic", "bolditalic", "italicunder", "italicstrike"};
+    static const struct { const wchar_t *face; int h, w; } CASES[] = {
+        {L"MS Sans Serif", 13, 0}, {L"MS Sans Serif", 16, 0}, {L"MS Sans Serif", 26, 0}, {L"MS Sans Serif", 32, 0},
+        {L"MS Sans Serif", 0, 14}, {L"MS Sans Serif", 32, 21},
+        {L"System", 16, 0}, {L"System", 32, 0},
+        {L"Courier", 13, 0}, {L"Courier", 26, 0},
+        {L"MS Serif", 13, 0}, {L"MS Serif", 16, 0}, {L"MS Serif", 26, 0}, {L"MS Serif", 32, 0},
+    };
+    static const wchar_t *DUMPS[] = {L"l", L"H", L"f", L"Hello"};
+    SetMapMode(dc, MM_TEXT);
+    for (int c = 0; c < (int)(sizeof CASES / sizeof CASES[0]); c++) {
+        for (int st = 0; st < 6; st++) {
+            HFONT f = styled1476(CASES[c].face, CASES[c].h, CASES[c].w, st);
+            HGDIOBJ old = SelectObject(dc, f);
+            TEXTMETRICW tm;
+            SIZE ex = {0}, eh = {0}, ef = {0}, e16 = {0};
+            INT cx = 0, ch = 0, cf = 0, cl = 0;
+            ABC abc = {0};
+            RECT calc = {0, 0, 0, 0};
+            POINT cp;
+            int box[4], linebox[4], bg[2], rbg[2], right[4];
+            GetTextMetricsW(dc, &tm);
+            GetTextExtentPoint32W(dc, L"X", 1, &ex);
+            GetTextExtentPoint32W(dc, L"Hello", 5, &eh);
+            GetTextExtentPoint32W(dc, L"f", 1, &ef);
+            GetTextExtentPointW(dc, L"Hello", 5, &e16);
+            GetCharWidth32W(dc, 'X', 'X', &cx);
+            GetCharWidth32W(dc, 'H', 'H', &ch);
+            GetCharWidth32W(dc, 'f', 'f', &cf);
+            GetCharWidth32W(dc, 'l', 'l', &cl);
+            BOOL abcok = GetCharABCWidthsW(dc, 'H', 'H', &abc);
+            DrawTextW(dc, L"Hello", 5, &calc, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
+            bg_of(dc, L"Hello", 8, bg);
+            SetTextAlign(dc, TA_RIGHT);
+            bg_of(dc, L"Hello", 300, rbg);
+            memset(bits, 0xFF, DW * DH * 4);
+            GdiFlush();
+            TextOutW(dc, 300, 8, L"Hello", 5);
+            GdiFlush();
+            right[0] = MW, right[2] = -1;
+            for (int y = 0; y < MH; y++)
+                for (int x = 0; x < MW; x++)
+                    if ((bits[y * DW + x] & 0xFFFFFF) != 0xFFFFFF) {
+                        if (x < right[0]) right[0] = x;
+                        if (x + 1 > right[2]) right[2] = x + 1;
+                    }
+            SetTextAlign(dc, TA_UPDATECP);
+            MoveToEx(dc, 8, 8, NULL);
+            TextOutW(dc, 0, 0, L"Hello", 5);
+            GetCurrentPositionEx(dc, &cp);
+            SetTextAlign(dc, TA_LEFT | TA_TOP | TA_NOUPDATECP);
+            ink_of(dc, L"  ", NULL, linebox);
+            ink_of(dc, L"Hello", NULL, box);
+            printf("ita %ls h %d w %d style %s tm %ld %ld %ld %ld %ld %ld %d ext %ld %ld %ld ext16 %ld cw %d %d %d %d abc %d %d %u %d calc %ld bg %d %d rbg %d %d right %d %d cp %ld",
+                   CASES[c].face, CASES[c].h, CASES[c].w, STYLES[st], tm.tmHeight, tm.tmAscent, tm.tmAveCharWidth, tm.tmMaxCharWidth, tm.tmOverhang,
+                   tm.tmWeight, tm.tmItalic, ex.cx, eh.cx, ef.cx, e16.cx, cx, ch, cf, cl, abcok ? 1 : 0, abc.abcA, abc.abcB, abc.abcC,
+                   calc.right - calc.left, bg[0], bg[1], rbg[0], rbg[1], right[0], right[2], cp.x - 8);
+            print_box("ink", box);
+            print_box("line", linebox);
+            printf("\n");
+            for (int d = 0; d < 4; d++) {
+                const wchar_t *s = st >= 4 ? (d == 3 ? L"  " : NULL) : DUMPS[d];
+                if (!s)
+                    continue;
+                SIZE se = {0};
+                GetTextExtentPoint32W(dc, s, (int)wcslen(s), &se);
+                int x0 = 4, cols = 4 + se.cx + tm.tmOverhang + 4, rows = tm.tmHeight;
+                ink_of(dc, s, NULL, box);
+                printf("dump %ls h %d w %d style %s ch %ls x %d cols %d rows %d\n", CASES[c].face, CASES[c].h, CASES[c].w, STYLES[st],
+                       wcscmp(s, L"  ") == 0 ? L"spaces" : s, x0, cols, rows);
+                for (int y = 8; y < 8 + rows; y++) {
+                    putchar('|');
+                    for (int x = x0; x < x0 + cols; x++)
+                        putchar((bits[y * DW + x] & 0xFFFFFF) != 0xFFFFFF ? '#' : '.');
+                    putchar('\n');
+                }
+            }
+            SelectObject(dc, old);
+            DeleteObject(f);
+        }
     }
 }

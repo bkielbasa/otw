@@ -940,13 +940,15 @@ pub fn dispatch(
             crate::win32::gdi::enum_font_families(ctx, memory, &request, args[2], args[3], true)
         }
         "GetCharABCWidthsA" | "GetCharABCWidthsW" => {
-            // (dc, first, last, ABC*): each width as the B part.
+            // (dc, first, last, ABC*): each width as the B part, an italic
+            // raster font's shear added to it and taken off C (#1476).
             let (first, last) = (args[1], args[2].min(args[1] + 0xFFFF));
+            let shear = crate::win32::gdi::dc_shear(ctx, args[0]) as u32;
             let widths = ctx.shared.borrow_mut().heap.alloc((last - first + 1) * 4).unwrap_or(0);
             call(ctx, memory, "GDI32.dll", "GetCharWidthA", &[args[0], first.min(255), last.min(255), widths]);
             for index in 0..=(last - first) {
                 let width = if first + index <= 255 { memory.read_u32(widths + index * 4).unwrap_or(0) } else { 8 };
-                let abc = [0u32, width, 0];
+                let abc = [0u32, width + shear, shear.wrapping_neg()];
                 let bytes: Vec<u8> = abc.iter().flat_map(|v| v.to_le_bytes()).collect();
                 let _ = memory.write_bytes(args[3] + index * 12, &bytes);
             }

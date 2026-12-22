@@ -371,7 +371,8 @@ fn plan(name: &str) -> Option<Plan> {
         }),
         // GDI32
         "TextOutW" => Wrap("TextOutA", &[Counted(3, 4)]),
-        "GetTextExtentPoint32W" | "GetTextExtentPointW" => Wrap("GetTextExtentPoint32A", &[Counted(1, 2)]),
+        "GetTextExtentPoint32W" => Wrap("GetTextExtentPoint32A", &[Counted(1, 2)]),
+        "GetTextExtentPointW" => Wrap("GetTextExtentPointA", &[Counted(1, 2)]),
         "CreateDCW" => Wrap("CreateDCA", &[In(0), In(1), In(2)]),
         "CreateICW" => Wrap("CreateICA", &[In(0), In(1), In(2)]),
         // COMDLG32: CHOOSECOLOR holds no strings the dialog uses.

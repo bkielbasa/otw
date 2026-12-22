@@ -1,10 +1,11 @@
 ---
 program: hfont1255.c
-issues: [1255, 1269]
-prints: "for the seven raster fonts, the TEXTMETRIC each height and width selects in MM_TEXT (and, run as `hfont1255.exe str1269`, stretched fonts' styles and ink, #1269), then in fourteen mapping modes and world transforms TEXTMETRIC, the extent, GetCharWidth32, GetTextFace and the device ink of a drawn string"
+issues: [1255, 1269, 1476]
+prints: "for the seven raster fonts, the TEXTMETRIC each height and width selects in MM_TEXT (and, run as `hfont1255.exe str1269`, stretched fonts' styles and ink, #1269; as `hfont1255.exe ita1476`, bold and italic raster fonts' TEXTMETRIC, extents, ABC widths, backgrounds and glyph ink, #1476), then in fourteen mapping modes and world transforms TEXTMETRIC, the extent, GetCharWidth32, GetTextFace and the device ink of a drawn string"
 kept_as:
   - crates/otw-win32-core/src/win32/gdi/testdata/hfont1255-windows.txt
   - crates/otw-win32-core/src/win32/gdi/testdata/str1269-windows.txt
+  - crates/otw-win32-core/src/win32/gdi/testdata/ita1476-windows.txt
 ---
 
 # hfont1255: `hfont1255.c`
@@ -88,3 +89,44 @@ System font at 32, plain, bold, italic, underlined and struck out.
   and 24 of 6 and 12); tmOverhang 1.
 - Italic is sheared after the stretch: tmOverhang is (tmHeight - 1) / 2
   (12 at 26, 15 at 32, 19 at 39).
+
+## Bold and italic (#1476)
+
+Round `ita1476` (`hfont1255.exe ita1476`; `ita FACE h H w W style STYLE
+tm ... ext ... ext16 ... cw ... abc ... calc ... bg ... rbg ... right ...
+cp ... ink ... line ...` and `dump` blocks of the ink, see the round's
+comment), run 51189694175 (2026-12-22, Server 2025 and 2022 the same, a
+workflow with this step alone on branch `ci-1476`), kept without the
+dumps of "Hello" as `ita1476-windows.txt` and replayed by
+`gdi/italic_tests.rs`: MS Sans Serif at 13, 16, 26, 32, no height with
+width 14 and 32 with width 21, the System font at 16 and 32, Courier at
+13 and 26, MS Serif at 13, 16, 26 and 32; regular, bold, italic, bold
+italic, italic underlined and italic struck out.
+
+- tmOverhang is 1 bold, (tmHeight - 1) / 2 italic, their sum bold
+  italic; the System font, bold of its own, 0 bold and (tmHeight - 1) /
+  2 italic. tmItalic is 255. Italic changes no width but the System
+  font's: tmAveCharWidth and tmMaxCharWidth a column more, stretched
+  (8 and 15 of 7 and 14, twice 16 and 30).
+- GetTextExtentPoint32 and GetCharWidth32 count no overhang;
+  GetTextExtentPoint (not ...32) and DrawText's DT_CALCRECT count it
+  once (MS Sans Serif 13's "Hello", 24, is 30 italic; bold, 29, is 30).
+  GetCharABCWidths does not fail on a raster font: A 0, B the width and
+  C 0, italic B the width and (tmHeight - 1) / 2, C minus that (bold's
+  column is in the width, not the overhang).
+- The OPAQUE background is the extent and tmOverhang wide; TA_RIGHT puts
+  the extent's end at the anchor, the background reaching the overhang
+  past it; TA_UPDATECP moves the pen by the extent.
+- The shear: row y of the cell (after any stretch) is drawn
+  (tmHeight - 1) / 2 - y / 2 right, so the top row by the shear's
+  overhang and every two rows one less (13: rows 2 and 3 by 5, row 10 by
+  1). A stretch emboldened is sheared one more (26 bold italic: 11 on
+  row 4, 10 italic); a strike emboldened not. Bold italic is the bold
+  glyph sheared, but the column emboldening added (the bold glyph's
+  last) is not drawn where the shear puts it on a multiple of 8 ('f' of
+  13 on row 2, 'l' twice up on rows 18 and 19). All 84 italic and bold
+  italic 'l', 'H' and 'f' are so, pixel for pixel.
+- The underline is straight and as wide as the extent; the strikeout is
+  as wide, moved right by half the strike's rows (before a stretch) from
+  it to the ascent: MS Sans Serif 13's on row 8 one, 16's on row 9 two,
+  Courier 13's on row 7 two, the same stretched.

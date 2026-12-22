@@ -55,10 +55,12 @@ pub fn text_run_cell(target: &mut Target<'_>, ctx: &DrawCtx, (x, y): (i32, i32),
     };
     // (OPAQUE fills the cell with ETO_OPAQUE's rectangle too; an empty
     // run has none. One wider on a mirrored or flipping DC, as Windows:
-    // #828, #1360.)
+    // #828, #1360; tmOverhang wider, past the right end of the extent
+    // TA_RIGHT puts at the anchor: hfont1255.c round ita1476, #1476.)
     if ctx.attrs.bk_mode == 2 && width > 0 {
+        let overhang = if dx.is_none() { ctx.raster.overhang_pixels() } else { 0 };
         target.fill_rect(
-            Rect::new(x, y, x + cell.unwrap_or(width) + mirror::opaque_extra(&ctx.attrs), y + face.height),
+            Rect::new(x, y, x + cell.unwrap_or(width) + overhang + mirror::opaque_extra(&ctx.attrs), y + face.height),
             &Fill::Solid(ctx.bk_color()),
             gfx::R2_COPYPEN,
             (0, 0),
@@ -70,9 +72,6 @@ pub fn text_run_cell(target: &mut Target<'_>, ctx: &DrawCtx, (x, y): (i32, i32),
     for (index, byte) in text.iter().enumerate() {
         gfx::draw_text(target, face, pen_x, y - lift, &[*byte], ctx.text_color(), false);
         lift += rises.get(index).copied().unwrap_or(0);
-        if ctx.font.italic {
-            // Built-in faces are upright; italic requests render upright.
-        }
         pen_x += match dx {
             Some(widths) => widths.get(index).copied().unwrap_or(face.advance(*byte)),
             None => face.advance(*byte) + ctx.attrs.char_extra,
@@ -80,7 +79,9 @@ pub fn text_run_cell(target: &mut Target<'_>, ctx: &DrawCtx, (x, y): (i32, i32),
     }
     let lines = [(ctx.font.underline, face.underline_rows()), (ctx.font.strike, face.strikeout_rows())];
     for row in lines.into_iter().filter(|line| line.0).flat_map(|line| line.1) {
-        for px in x..x + width {
+        // (An italic face's strikeout sheared as its strike's row: #1476.)
+        let slant = face.line_slant(row);
+        for px in x + slant..x + slant + width {
             target.plot(px, y + row, ctx.text_color(), gfx::R2_COPYPEN);
         }
     }
@@ -207,6 +208,31 @@ pub fn text_extent(ctx: &ApiContext, hdc: u32, text: &[u8]) -> (i32, i32) {
     // are a logical unit, 25 at three; hfont1255.c, #1255.)
     let font = shared.gdi.dc_raster(&attrs);
     (font.text_width(text) + attrs.char_extra * text.len() as i32, font.cell().0)
+}
+
+/// tmOverhang of the DC's font: its raster font's (`DeviceFont::overhang`),
+/// 0 for a TrueType font. GetTextExtentPoint (not ...32) and DT_CALCRECT
+/// count it once in a line's width (hfont1255.c round ita1476, #1476).
+pub fn dc_overhang(ctx: &ApiContext, hdc: u32) -> i32 {
+    raster_of_dc(ctx, hdc).map_or(0, |font| font.overhang())
+}
+
+/// The part of `dc_overhang` an italic raster font's shear makes, which
+/// GetCharABCWidths adds to each B and takes off each C (MS Sans Serif
+/// 13's 'H', 0 8 0 upright, is 0 14 -6 italic and 0 15 -6 bold italic:
+/// round ita1476, #1476).
+pub fn dc_shear(ctx: &ApiContext, hdc: u32) -> i32 {
+    raster_of_dc(ctx, hdc).map_or(0, |font| if font.font.raster() { font.logical_x(font.face.shear_overhang()) } else { 0 })
+}
+
+/// The DC's font as a raster font on the device; None for TrueType.
+fn raster_of_dc(ctx: &ApiContext, hdc: u32) -> Option<DeviceFont> {
+    if crate::win32::ttfont::is_truetype(ctx, hdc) {
+        return None;
+    }
+    let shared = ctx.shared.borrow();
+    let attrs = shared.gdi.dcs.get(&hdc).map(|dc| dc.attrs.clone()).unwrap_or_default();
+    Some(shared.gdi.dc_raster(&attrs))
 }
 
 /// A line of text drawn at a logical point (the top left of its cell) in
@@ -357,6 +383,15 @@ impl LineFont {
                 let line = crate::win32::ttfont::shaped_line(&linked, &attrs, units, options, None)?;
                 Some((line.owners, line.advances))
             }
+        }
+    }
+
+    /// tmOverhang: a raster font's (`DeviceFont::overhang`), 0 for a
+    /// TrueType font.
+    pub(super) fn overhang(&self) -> i32 {
+        match self {
+            LineFont::Bitmap(font, _) => font.overhang(),
+            LineFont::TrueType(..) => 0,
         }
     }
 
@@ -511,9 +546,12 @@ pub fn draw_text_wide(
     let (line_height, ascent) = font.cell();
     let total_height = line_height * lines.len().max(1) as i32;
     if format & DT_CALCRECT != 0 {
+        // (A raster font's line is tmOverhang wider than its extent: MS
+        // Sans Serif 13's "Hello", 24, is 30 italic, bold 29 is 30,
+        // hfont1255.c round ita1476, #1476.)
         let width = lines
             .iter()
-            .map(|(line, _)| font.width(ctx, line))
+            .map(|(line, _)| if line.is_empty() { 0 } else { font.width(ctx, line) + font.overhang() })
             .max()
             .unwrap_or(0);
         let mut out = rect;

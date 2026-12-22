@@ -52,6 +52,8 @@ mod raster_tests;
 #[cfg(test)]
 mod stretch_tests;
 #[cfg(test)]
+mod italic_tests;
+#[cfg(test)]
 mod mixed_scaled_tests;
 #[cfg(test)]
 mod truetype_scaled_tests;
@@ -367,8 +369,17 @@ impl LogFont {
     /// Windows' font mapper picks for any height up to it), else the face
     /// nearest its cell height (at least `smallest_cell`) and weight; a
     /// raster font the mapper stretches is its strike stretched
-    /// (`stretched`, #1269).
+    /// (`stretched`, #1269), one asked italic that sheared (#1476).
     pub fn face(&self) -> &'static FontFace {
+        let upright = self.upright_face();
+        if !(self.italic && self.raster()) {
+            return upright;
+        }
+        gfx::italic_face(upright, gfx::italic_top(upright))
+    }
+
+    /// `face` drawn upright.
+    fn upright_face(&self) -> &'static FontFace {
         if let Some(stretched) = self.stretched() {
             return stretched;
         }
@@ -522,6 +533,17 @@ impl DeviceFont {
     /// The cell's height and ascent in logical units.
     pub fn cell(&self) -> (i32, i32) {
         (self.logical_y(self.face.height), self.logical_y(self.face.ascent))
+    }
+
+    /// tmOverhang in device pixels: a raster font's emboldening and shear
+    /// (`FontFace::overhang`), 0 for any other face.
+    pub fn overhang_pixels(&self) -> i32 {
+        if self.font.raster() { self.face.overhang() } else { 0 }
+    }
+
+    /// tmOverhang in logical units (#1476).
+    pub fn overhang(&self) -> i32 {
+        self.logical_x(self.overhang_pixels())
     }
 
     /// Device advances as logical ones whose sums are the device sums

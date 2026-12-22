@@ -2246,8 +2246,10 @@ pub fn dispatch(
             let text = memory
                 .read_bytes(args[1], (args[2] as usize).min(4096))
                 .unwrap_or_default();
-            // (No text is no extent: 0 by 0, not the font's height, #1405.)
+            // (No text is no extent: 0 by 0, not the font's height, #1405.
+            // GetTextExtentPoint counts tmOverhang once, ...32 not, #1476.)
             let (w, h) = if text.is_empty() { (0, 0) } else { text_extent(ctx, args[0], &text) };
+            let w = if name == "GetTextExtentPointA" && !text.is_empty() { w + dc_overhang(ctx, args[0]) } else { w };
             write_point(memory, args[3], (w, h));
             ok(1)
         }
