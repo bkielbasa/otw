@@ -1623,7 +1623,7 @@ fn version_6s_small_icons_are_placed_again_past_where_the_others_still_are_as_on
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.iter().take(80).cloned().collect::<Vec<_>>().join("\n"));
     // (Small icon steps compared, those the same, those set aside for
     // the font and for the theme: lv1124, lv1125, lv1201, lv1205, lv1219.)
-    assert_eq!(counts, [(97, 92, 2, 3), (558, 526, 16, 16), (243, 227, 15, 1), (476, 374, 67, 35), (48, 47, 0, 1)]);
+    assert_eq!(counts, [(97, 92, 2, 3), (558, 526, 16, 16), (243, 227, 15, 1), (476, 376, 65, 35), (48, 47, 0, 1)]);
 }
 
 /// #1213: version 6's small icons start 2 right of their points

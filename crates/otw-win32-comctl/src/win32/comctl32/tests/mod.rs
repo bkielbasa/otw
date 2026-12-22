@@ -39,6 +39,7 @@ mod list_focus_rect;
 mod list_hit_outside;
 mod list_label_hits;
 mod list_rows_gap;
+mod list_row_height;
 mod list_selection_look;
 mod list_custom_colours;
 mod list_view_rect;

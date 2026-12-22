@@ -3634,8 +3634,197 @@ static void lv1275b(void) {
     }
 }
 
+/* lv1313: a report and a list view's rows from their font and images.
+ * Each line: the font's TEXTMETRIC (height, ascent, descent, internal
+ * and external leading) as a DC with it selected answers, the header's
+ * height, item 0's LVIR_BOUNDS, item 1's top, LVM_GETCOUNTPERPAGE,
+ * LVM_APPROXIMATEVIEWRECT of the 3 items and LVM_GETITEMSPACING(TRUE),
+ * for a list 300 x 200 with 3 items (a column of 100 in report view).
+ * "lv1313 fonts": Segoe UI, Tahoma, Arial, Courier New and MS Sans
+ * Serif at -8 to -32, normal and bold, with no small images and small
+ * images of 16 and 32. "lv1313 extras": a few of them with
+ * LVS_EX_GRIDLINES, LVM_SETEXTENDEDLISTVIEWSTYLE of nothing, state
+ * images of 16, 24 and 40, the Explorer theme before and after the font,
+ * LVM_SETICONSPACING of 60 x 60. "lv1313 default": no font, WM_SETFONT
+ * of WM_GETFONT's handle, of the stock fonts, a font then NULL, with
+ * GetObject of the handle WM_GETFONT answers. */
+static void tm1313(HFONT font, TEXTMETRICW *tm) {
+    HDC dc = GetDC(0);
+    HGDIOBJ old = SelectObject(dc, font ? (HGDIOBJ)font : GetStockObject(SYSTEM_FONT));
+    memset(tm, 0, sizeof *tm);
+    GetTextMetricsW(dc, tm);
+    SelectObject(dc, old);
+    ReleaseDC(0, dc);
+}
+
+static HWND make1313(DWORD view, int explorer) {
+    HWND lv = CreateWindowExW(WS_EX_CLIENTEDGE, WC_LISTVIEWW, L"", WS_CHILD | WS_VISIBLE | LVS_SHAREIMAGELISTS | view, 10, 10, 300, 200, top, 0, GetModuleHandleW(0), 0);
+    if (explorer)
+        SetWindowTheme(lv, L"Explorer", 0);
+    return lv;
+}
+
+static void fill1313(HWND lv, DWORD view) {
+    if (view == LVS_REPORT) {
+        LVCOLUMNW c;
+        memset(&c, 0, sizeof c);
+        c.mask = LVCF_WIDTH | LVCF_TEXT;
+        c.cx = 100;
+        c.pszText = L"Name";
+        SendMessageW(lv, LVM_INSERTCOLUMNW, 0, (LPARAM)&c);
+    }
+    for (int i = 0; i < 3; i++) {
+        LVITEMW it;
+        memset(&it, 0, sizeof it);
+        it.mask = LVIF_TEXT | LVIF_IMAGE;
+        it.iItem = i;
+        it.pszText = (LPWSTR)names[i];
+        SendMessageW(lv, LVM_INSERTITEMW, 0, (LPARAM)&it);
+    }
+}
+
+static void line1313(const char *what, HWND lv, HFONT font) {
+    TEXTMETRICW tm;
+    tm1313(font, &tm);
+    RECT r0, r1, hr;
+    rect_of(lv, 0, LVIR_BOUNDS, &r0);
+    rect_of(lv, 1, LVIR_BOUNDS, &r1);
+    HWND header = (HWND)SendMessageW(lv, LVM_GETHEADER, 0, 0);
+    int hh = 0;
+    if (header && IsWindowVisible(header) && GetWindowRect(header, &hr))
+        hh = hr.bottom - hr.top;
+    DWORD approx = (DWORD)SendMessageW(lv, LVM_APPROXIMATEVIEWRECT, (WPARAM)-1, MAKELPARAM(-1, -1));
+    DWORD spacing = (DWORD)SendMessageW(lv, LVM_GETITEMSPACING, TRUE, 0);
+    printf("lv1313 %s: tm %ld %ld %ld %ld %ld; header %d; row0 %ld %ld %ld %ld; row1 %ld; per page %d; approx %d %d; spacing %d %d\n", what, tm.tmHeight, tm.tmAscent, tm.tmDescent, tm.tmInternalLeading, tm.tmExternalLeading, hh, r0.left, r0.top, r0.right, r0.bottom, r1.top, (int)SendMessageW(lv, LVM_GETCOUNTPERPAGE, 0, 0), LOWORD(approx), HIWORD(approx), LOWORD(spacing), HIWORD(spacing));
+}
+
+static const char *view1313(DWORD view) {
+    return view == LVS_REPORT ? "report" : "list";
+}
+
+static void lv1313_fonts(void) {
+    static const WCHAR *const faces[] = {L"Segoe UI", L"Tahoma", L"Arial", L"Courier New", L"MS Sans Serif"};
+    static const char *const faces8[] = {"Segoe UI", "Tahoma", "Arial", "Courier New", "MS Sans Serif"};
+    HIMAGELIST lists[3] = {0, images(16), images(32)};
+    static const int sizes[3] = {0, 16, 32};
+    static const DWORD views[2] = {LVS_REPORT, LVS_LIST};
+    for (int f = 0; f < 5; f++)
+        for (int weight = FW_NORMAL; weight <= FW_BOLD; weight += FW_BOLD - FW_NORMAL)
+            for (int h = -8; h >= -32; h--) {
+                HFONT font = CreateFontW(h, 0, 0, 0, weight, 0, 0, 0, DEFAULT_CHARSET, 0, 0, 0, 0, faces[f]);
+                for (int v = 0; v < 2; v++)
+                    for (int s = 0; s < 3; s++) {
+                        HWND lv = make1313(views[v], 0);
+                        SendMessageW(lv, WM_SETFONT, (WPARAM)font, TRUE);
+                        if (lists[s])
+                            SendMessageW(lv, LVM_SETIMAGELIST, LVSIL_SMALL, (LPARAM)lists[s]);
+                        fill1313(lv, views[v]);
+                        char what[160];
+                        sprintf(what, "%s %d %s, %s, small %d", faces8[f], h, weight == FW_BOLD ? "bold" : "normal", view1313(views[v]), sizes[s]);
+                        line1313(what, lv, font);
+                        DestroyWindow(lv);
+                    }
+                DeleteObject(font);
+            }
+}
+
+static void lv1313_extras(void) {
+    static const struct {
+        const WCHAR *face;
+        int height, weight;
+        const char *name;
+    } fonts[] = {{L"Segoe UI", -12, FW_NORMAL, "Segoe UI -12"}, {L"Tahoma", -11, FW_NORMAL, "Tahoma -11"}, {L"Arial", -27, FW_NORMAL, "Arial -27"}, {L"Arial", -20, FW_NORMAL, "Arial -20"}, {L"Courier New", -20, FW_NORMAL, "Courier New -20"}, {L"MS Sans Serif", -11, FW_NORMAL, "MS Sans Serif -11"}, {L"Segoe UI", -24, FW_BOLD, "Segoe UI -24 bold"}};
+    HIMAGELIST lists[3] = {0, images(16), images(32)};
+    static const int sizes[3] = {0, 16, 32};
+    HIMAGELIST states[3] = {images(16), images(24), images(40)};
+    static const DWORD views[2] = {LVS_REPORT, LVS_LIST};
+    static const char *const extras[] = {"gridlines", "ex style of nothing", "state 16", "state 24", "state 40", "Explorer before the font", "Explorer after the font", "icon spacing 60 x 60", "gridlines before the font"};
+    for (int f = 0; f < (int)(sizeof fonts / sizeof fonts[0]); f++) {
+        HFONT font = CreateFontW(fonts[f].height, 0, 0, 0, fonts[f].weight, 0, 0, 0, DEFAULT_CHARSET, 0, 0, 0, 0, fonts[f].face);
+        for (int v = 0; v < 2; v++)
+            for (int s = 0; s < 3; s++)
+                for (int e = 0; e < (int)(sizeof extras / sizeof extras[0]); e++) {
+                    HWND lv = make1313(views[v], e == 5);
+                    if (e == 8)
+                        SendMessageW(lv, LVM_SETEXTENDEDLISTVIEWSTYLE, LVS_EX_GRIDLINES, LVS_EX_GRIDLINES);
+                    SendMessageW(lv, WM_SETFONT, (WPARAM)font, TRUE);
+                    if (e == 6)
+                        SetWindowTheme(lv, L"Explorer", 0);
+                    if (lists[s])
+                        SendMessageW(lv, LVM_SETIMAGELIST, LVSIL_SMALL, (LPARAM)lists[s]);
+                    if (e == 0)
+                        SendMessageW(lv, LVM_SETEXTENDEDLISTVIEWSTYLE, LVS_EX_GRIDLINES, LVS_EX_GRIDLINES);
+                    if (e == 1)
+                        SendMessageW(lv, LVM_SETEXTENDEDLISTVIEWSTYLE, 0, 0);
+                    if (e >= 2 && e <= 4)
+                        SendMessageW(lv, LVM_SETIMAGELIST, LVSIL_STATE, (LPARAM)states[e - 2]);
+                    if (e == 7)
+                        SendMessageW(lv, LVM_SETICONSPACING, 0, MAKELPARAM(60, 60));
+                    fill1313(lv, views[v]);
+                    char what[200];
+                    sprintf(what, "%s, %s, small %d, %s", fonts[f].name, view1313(views[v]), sizes[s], extras[e]);
+                    line1313(what, lv, font);
+                    DestroyWindow(lv);
+                }
+        DeleteObject(font);
+    }
+}
+
+static void lv1313_default(void) {
+    HIMAGELIST lists[3] = {0, images(16), images(32)};
+    static const int sizes[3] = {0, 16, 32};
+    static const DWORD views[2] = {LVS_REPORT, LVS_LIST};
+    static const char *const cases[] = {"no font", "WM_SETFONT of WM_GETFONT's", "WM_SETFONT of 0", "SYSTEM_FONT", "DEFAULT_GUI_FONT", "ANSI_VAR_FONT", "Segoe UI -12 then NULL", "Arial -27 then NULL", "WM_GETFONT's then NULL", "Segoe UI -12 made", "no font, items first, then WM_SETFONT of WM_GETFONT's"};
+    for (int v = 0; v < 2; v++)
+        for (int s = 0; s < 3; s++)
+            for (int c = 0; c < (int)(sizeof cases / sizeof cases[0]); c++) {
+                HWND lv = make1313(views[v], 0);
+                HFONT made = 0;
+                if (c == 10) {
+                    fill1313(lv, views[v]);
+                    SendMessageW(lv, WM_SETFONT, SendMessageW(lv, WM_GETFONT, 0, 0), TRUE);
+                }
+                if (c == 1 || c == 8)
+                    SendMessageW(lv, WM_SETFONT, SendMessageW(lv, WM_GETFONT, 0, 0), TRUE);
+                if (c == 2)
+                    SendMessageW(lv, WM_SETFONT, 0, TRUE);
+                if (c == 3)
+                    SendMessageW(lv, WM_SETFONT, (WPARAM)GetStockObject(SYSTEM_FONT), TRUE);
+                if (c == 4)
+                    SendMessageW(lv, WM_SETFONT, (WPARAM)GetStockObject(DEFAULT_GUI_FONT), TRUE);
+                if (c == 5)
+                    SendMessageW(lv, WM_SETFONT, (WPARAM)GetStockObject(ANSI_VAR_FONT), TRUE);
+                if (c == 6 || c == 9)
+                    made = CreateFontW(-12, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, 0, 0, L"Segoe UI");
+                if (c == 7)
+                    made = CreateFontW(-27, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, 0, 0, L"Arial");
+                if (made)
+                    SendMessageW(lv, WM_SETFONT, (WPARAM)made, TRUE);
+                if (c == 6 || c == 7 || c == 8)
+                    SendMessageW(lv, WM_SETFONT, 0, TRUE);
+                if (lists[s])
+                    SendMessageW(lv, LVM_SETIMAGELIST, LVSIL_SMALL, (LPARAM)lists[s]);
+                if (c != 10)
+                    fill1313(lv, views[v]);
+                HFONT answer = (HFONT)SendMessageW(lv, WM_GETFONT, 0, 0);
+                LOGFONTW lf;
+                memset(&lf, 0, sizeof lf);
+                int got = GetObjectW(answer, sizeof lf, &lf);
+                char what[240];
+                sprintf(what, "%s, %s, small %d (WM_GETFONT: %s, GetObject %d, %ld %ld, %ls)", cases[c], view1313(views[v]), sizes[s], answer ? "a font" : "0", got, lf.lfHeight, lf.lfWeight, lf.lfFaceName);
+                /* (The font measured: the one WM_GETFONT answers when it
+                 * still names one, else the system font.) */
+                line1313(what, lv, got ? answer : 0);
+                DestroyWindow(lv);
+                if (made)
+                    DeleteObject(made);
+            }
+}
+
 int main(int argc, char **argv) {
     setvbuf(stdout, 0, _IONBF, 0);
+    if (argc > 1 && !strcmp(argv[1], "lv1313"))
+        watch_ms = 1200000;
     if (argc > 1 && (!strcmp(argv[1], "lv1275") || !strcmp(argv[1], "lv1300")))
         watch_ms = 900000;
     /* (lv1237's clicks wait out the double-click time.) */
@@ -3663,6 +3852,17 @@ int main(int argc, char **argv) {
     HIMAGELIST lists[3] = {0, images(16), images(32)};
     static const int sizes[3] = {0, 16, 32};
     spin(100);
+    if (argc > 1 && !strcmp(argv[1], "lv1313")) {
+        printf("lv1313 default\n");
+        lv1313_default();
+        printf("lv1313 extras\n");
+        lv1313_extras();
+        printf("lv1313 fonts\n");
+        lv1313_fonts();
+        DestroyWindow(top);
+        printf("done\n");
+        return 0;
+    }
     if (argc > 1 && !strcmp(argv[1], "lv1085")) {
         lv1085();
         DestroyWindow(top);

@@ -429,12 +429,13 @@ pub(super) fn rows_top(ctx: &ApiContext, hwnd: u32) -> i32 {
 /// text and 4, or the images and 1 (#1236; lv1066.c round lv1236, run
 /// 50856691219: "Vreport O" in Segoe UI 9, cells of 15, rows of 19 at
 /// 24, 43; "X32" 33; version 5 16 and 33), as LVM_GETITEMSPACING answers
-/// them there (`small_answer`).
+/// them there (`small_answer`); in any font, its tmHeight (`ListFont::
+/// cell`; #1294, lv1313: the system font's 16 makes rows of 20).
 pub(super) fn row_height(ctx: &ApiContext, hwnd: u32) -> i32 {
     let font = ListFont::of(ctx, hwnd);
     let images = row_images(ctx, hwnd);
-    if ctx.shared.borrow().uxtheme.themed && font.truetype.is_some() {
-        return small_icon_rows_v6(font.text_height(), images.map_or(0, |i| i.1), false).1;
+    if ctx.shared.borrow().uxtheme.themed {
+        return small_icon_rows_v6(font.cell(), images.map_or(0, |i| i.1), false).1;
     }
     font.row_height(images)
 }
@@ -1098,7 +1099,7 @@ pub(super) fn small_answer(ctx: &ApiContext, hwnd: u32, view: u32) -> (i32, i32)
         LVS_LIST => IconLayout::of(ctx, hwnd, LVS_LIST, &font, &[icon_widest(ctx, hwnd, LVS_LIST, &font)]).cell,
         LVS_REPORT => {
             let width = with_list(ctx, hwnd, |list| list.report_width).unwrap_or_else(|| small(&font).0);
-            (width, small_icon_rows_v6(font.text_height(), row_images(ctx, hwnd).map_or(0, |i| i.1), false).1)
+            (width, small_icon_rows_v6(font.cell(), row_images(ctx, hwnd).map_or(0, |i| i.1), false).1)
         }
         _ => small(&font),
     }
@@ -1247,10 +1248,11 @@ impl IconLayout {
         let v6 = (view == LVS_SMALLICON && ctx.shared.borrow().uxtheme.themed).then(|| {
             let explorer = explorer_themed(ctx, hwnd);
             let measured = with_list(ctx, hwnd, |list| list.small_rows);
-            (explorer, small_icon_rows_now(font.text_height(), tall.map_or(0, |i| i.1), measured, explorer))
+            (explorer, small_icon_rows_now(font.cell(), tall.map_or(0, |i| i.1), measured, explorer))
         });
         let row = match v6 {
             Some((_, (_, pitch))) => pitch,
+            None if view == LVS_ICON => font.icon_label_row(),
             None => font.row_height(tall),
         };
         let v6 = v6.map(|(explorer, (bounds, _))| (explorer, bounds));

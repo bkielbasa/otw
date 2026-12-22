@@ -311,15 +311,16 @@ fn lvm_getviewrect_of_a_list_and_a_report_view_as_on_windows() {
                 }
                 assert!(common_step(&ctx, program, list, what, (300, 120)), "{what}");
                 let (got, rect) = lv_view(&ctx, program, list);
-                // (Where each is scrolled to, in rows: OTW's are not
-                // Windows' 19 in this font, so they scroll otherwise.
-                // Version 6's origin is the columns' pixels and the rows
-                // above the top one.)
+                // (Where each is scrolled to, in rows, which are as high
+                // as Windows' here (#1313). Version 6's origin is the
+                // columns' pixels and the rows above the top one.)
                 let scrolled = v6 && view == LVS_REPORT;
                 let items = listview_proc(&ctx, program, list, 0x1004, 0, 0);
                 // (Each's rows: Windows' are its small spacing's height.)
                 let (row, row_windows) = if scrolled && items > 0 { (lv_rect(&ctx, program, list, 0, 0), signed(lines[0])[3]) } else { ((0, 0, 0, 1), 1) };
                 let row = row.3 - row.1;
+                // (Version 6's report rows: 19 in Segoe UI 9, as Windows'.)
+                assert_eq!(row, row_windows, "version 6 {v6}: {title}: {what}");
                 let by = if scrolled { (list_bar(&ctx, list, 0).2, list_bar(&ctx, list, 1).2 * row) } else { (0, 0) };
                 let from = if scrolled { (windows[1], windows[2]) } else { (0, 0) };
                 assert_eq!((rect.1 % row, rect.3 % row, windows[5] % row_windows, windows[7] % row_windows), (0, 0, 0, 0), "version 6 {v6}: {title}: {what}");

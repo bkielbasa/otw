@@ -159,20 +159,52 @@ impl ListFont {
         Some(16 * if v6 { font.text_metrics().average_width } else { self.extent_width(&[u16::from(b'0')]) })
     }
 
-    /// A row of the report, list and small icon views: the font's height
-    /// or the small images' when that is more, and a pixel, as Windows
-    /// makes it: in Segoe UI 9 (a cell of 15) 16 without an image list
-    /// and 17 with images of 16 (lv977-windows.txt, "LVS_REPORT, images
-    /// 0 ... bounds 0 0 80 16"; lv1066-windows.txt, round 2: "Segoe UI
-    /// -12, images 0: tmHeight 15, C 16", "Arial -9, images 0: tmHeight
-    /// 12, C 13"). The bitmap face keeps OTW's 16, or the small
-    /// images' height and a pixel when that is more (Windows' system
-    /// font: rows of 17 with images of 16, 33 with images of 32;
-    /// lv977.c, run 50496805347).
+    /// The font's tmHeight as GetTextMetrics answers it, which a list
+    /// view's rows are made of (`row_height`): a TrueType font's, a
+    /// raster font's (MS Sans Serif -11 13, System 16) and, for a handle
+    /// that names no font (the list's own font once deleted, #1294), the
+    /// system font's 16, which Windows measures in then (lv1313: "WM_SETFONT
+    /// of WM_GETFONT's ... GetObject 0 ...: tm 16 13 3 3 0"). No handle at
+    /// all, which no list has on Windows (a list made has its own font),
+    /// is OTW's bitmap face standing in for Segoe UI 9: its 15, as the
+    /// replays that draw in it count on (`ROW_HEIGHT` a row in version 5).
+    pub(super) fn cell(&self) -> i32 {
+        if let Some(font) = &self.truetype {
+            return font.text_metrics().height;
+        }
+        let shared = self.ctx.shared.borrow();
+        match shared.gdi.objects.get(&self.handle) {
+            _ if self.handle == 0 => ROW_HEIGHT - 1,
+            Some(crate::win32::gdi::GdiObject::Font(font)) => font.face().height,
+            _ => crate::win32::gfx::system_face().height,
+        }
+    }
+
+    /// A row of the report and list views (and version 5's small icons):
+    /// the font's tmHeight (`cell`) and a pixel, or the small or state
+    /// images' height and a pixel when that is more; version 6's report
+    /// rows are the text and 4 (`small_icon_rows_v6`). Neither the external
+    /// leading, LVS_EX_GRIDLINES, the Explorer theme nor
+    /// LVM_SETICONSPACING counts. Windows Server 2025 and 2022
+    /// (`scripts/windows-oracle/lv1066.c` round lv1313, run 51001382278,
+    /// `testdata/lv1313-windows.txt` and `lv1313v6-windows.txt`): 1944
+    /// lines each, Segoe UI, Tahoma, Arial, Courier New and MS Sans Serif
+    /// at -8 to -32, normal and bold, small images of 0, 16 and 32, state
+    /// images of 16, 24 and 40, the stock fonts and a list's own font
+    /// deleted, all fit ("Arial -27 bold, report, small 0: tm 32 ...;
+    /// row0 0 36 100 69" in version 5; Segoe UI -12 rows of 16, 17 with
+    /// images of 16, 19 in version 6's report).
     pub(super) fn row_height(&self, image: Option<(i32, i32)>) -> i32 {
+        self.cell().max(image.map_or(0, |i| i.1)) + 1
+    }
+
+    /// A large icon label's line: the font's height and a pixel, OTW's 16
+    /// in the bitmap face (as the icon views' replays pin it; lv1313
+    /// measured no icon view).
+    pub(super) fn icon_label_row(&self) -> i32 {
         match &self.truetype {
-            Some(_) => self.text_height().max(image.map_or(0, |i| i.1)) + 1,
-            None => ROW_HEIGHT.max(image.map_or(0, |i| i.1 + 1)),
+            Some(_) => self.text_height() + 1,
+            None => ROW_HEIGHT,
         }
     }
 

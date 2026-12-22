@@ -345,9 +345,11 @@ fn a_report_view_in_a_truetype_font_measures_rows_items_and_strings() {
     assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x101D, 0, 0) as i32, first);
     listview_proc(&ctx, &mut memory, hwnd, 0x101E, 1, LVSCW_AUTOSIZE_USEHEADER as u32);
     assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x101D, 1, 0) as i32, 300 - first);
-    // A raster font keeps the bitmap face.
+    // A raster font keeps the bitmap face's header; its rows are its
+    // tmHeight and 1 (#1313; lv1313 "ANSI_VAR_FONT, report, small 0":
+    // MS Sans Serif's tm 13, row0 0 17 100 31).
     ctx.shared.borrow_mut().gui.window_mut(hwnd).unwrap().font = font_handle(&ctx, "MS Sans Serif", -11);
-    assert_eq!((row_height(&ctx, hwnd), header_height(&ctx, hwnd)), (ROW_HEIGHT, HEADER_HEIGHT));
+    assert_eq!((row_height(&ctx, hwnd), header_height(&ctx, hwnd)), (14, HEADER_HEIGHT));
     assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x1011, 0, text) as i32, user::text_width(b"Mmm"));
 }
 

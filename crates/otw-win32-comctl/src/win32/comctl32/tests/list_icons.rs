@@ -698,7 +698,7 @@ fn small_icon_rows_are_measured_again_where_windows_measures_them() {
         assert_eq!(pitch - bounds, i32::from(explorer), "{line}: Windows' bounds by the theme now");
         let measured: Vec<bool> = [false, true].into_iter().filter(|&m| small_icon_rows_now(cell, image, m, explorer) == (bounds, pitch)).collect();
         assert!(!measured.is_empty(), "{line}: Windows' rows by the rule");
-        let ours_cell = ListFont::of(ctx, lv).text_height();
+        let ours_cell = ListFont::of(ctx, lv).cell();
         let spacing = listview_proc(ctx, program, lv, 0x1033, 1, 0) >> 16;
         let rect = lv_rect(ctx, program, lv, 0, LVIR_BOUNDS);
         let ours = (rect.3 - rect.1, spacing as i32);

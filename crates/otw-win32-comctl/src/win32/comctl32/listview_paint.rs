@@ -213,7 +213,7 @@ pub(super) fn icon_texts(font: &ListFont, items: &[(Vec<Vec<u16>>, ItemRects, bo
     use crate::win32::gdi::sys_color;
     // (A label on more lines than one: a line each 15 pixels with the
     // system font, the first where one line's would be.)
-    let pitch = font.row_height(None) - 1;
+    let pitch = if font.truetype.is_some() { font.text_height() } else { ROW_HEIGHT - 1 };
     let mut texts = Vec::new();
     for (lines, rects, selected) in items {
         let color = if *selected && focused { sys_color(14) } else { sys_color(8) };
