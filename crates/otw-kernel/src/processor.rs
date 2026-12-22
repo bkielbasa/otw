@@ -215,10 +215,11 @@ pub fn smbios_processor(table: &[u8]) -> Option<FirmwareProcessor> {
         if kind == 127 || length < 4 || at + length > table.len() {
             return None;
         }
-        // The strings: NUL-terminated, the set ended by another NUL.
+        // The strings: NUL-terminated, the set ended by another NUL (or,
+        // when a firmware leaves that out, by the table's end).
         let strings = at + length;
         let mut end = strings;
-        while end + 1 < table.len() && (table[end] != 0 || table[end + 1] != 0) {
+        while end < table.len() && !(table[end] == 0 && table.get(end + 1) == Some(&0)) {
             end += 1;
         }
         if kind == 4 && length > 0x17 {
@@ -237,6 +238,69 @@ pub fn smbios_processor(table: &[u8]) -> Option<FirmwareProcessor> {
         at = end + 2;
     }
     None
+}
+
+/// The most of a structure table that is read (an SMBIOS 3 entry point
+/// gives only a maximum size, up to 4 GiB).
+pub const SMBIOS_TABLE_MAX: usize = 1 << 16;
+
+/// The bytes of an entry point read to find its table: SMBIOS 3's is
+/// 0x18 long, the 32-bit one 0x1F; both say their length, at most 32.
+pub const SMBIOS_ENTRY_MAX: usize = 32;
+
+/// Where an SMBIOS entry point (`entry`, the bytes at the address the
+/// firmware gives, as many as are there up to [`SMBIOS_ENTRY_MAX`]) says
+/// its structure table is: the address and the size to read, at most
+/// [`SMBIOS_TABLE_MAX`]. None for one that does not hold: a wrong anchor,
+/// a length the fields do not fit or past what was read, a checksum that
+/// does not add to 0, a table at 0, of size 0 or past the end of the
+/// address space. Real machines boot the kernel, and their firmware is
+/// not always right.
+pub fn smbios_table(entry: &[u8]) -> Option<(u64, usize)> {
+    let (length, fields) = if entry.starts_with(b"_SM3_") {
+        (*entry.get(6)? as usize, 0x18)
+    } else if entry.starts_with(b"_SM_") {
+        (*entry.get(5)? as usize, 0x1C)
+    } else {
+        return None;
+    };
+    if length < fields || length > SMBIOS_ENTRY_MAX || length > entry.len() {
+        return None;
+    }
+    if entry[..length].iter().fold(0u8, |sum, &b| sum.wrapping_add(b)) != 0 {
+        return None;
+    }
+    let (address, size) = if fields == 0x18 {
+        (u64::from_le_bytes(entry[0x10..0x18].try_into().ok()?), u32::from_le_bytes(entry[0x0C..0x10].try_into().ok()?) as u64)
+    } else {
+        (u32::from_le_bytes(entry[0x18..0x1C].try_into().ok()?) as u64, u16::from_le_bytes([entry[0x16], entry[0x17]]) as u64)
+    };
+    if address == 0 || size == 0 {
+        return None;
+    }
+    let size = size.min(SMBIOS_TABLE_MAX as u64);
+    address.checked_add(size)?;
+    Some((address, size as usize))
+}
+
+/// How many of the `want` bytes from `address` lie, without a gap, in
+/// the firmware memory map's `ranges` (start, size in bytes): what of a
+/// table the firmware names can be read while its boot services map that
+/// memory (UEFI maps everything in its memory map, nothing else).
+pub fn covered_length(ranges: impl Iterator<Item = (u64, u64)> + Clone, address: u64, want: usize) -> usize {
+    let end = address.saturating_add(want as u64);
+    let mut at = address;
+    // Each step leaves a range behind for good: at most one per range.
+    for _ in 0..=ranges.clone().count() {
+        if at >= end {
+            break;
+        }
+        let Some(next) = ranges.clone().filter(|&(start, size)| start <= at && at < start.saturating_add(size)).map(|(start, size)| start.saturating_add(size)).max() else {
+            break;
+        };
+        at = next.min(end);
+    }
+    (at - address) as usize
 }
 
 #[cfg(test)]
@@ -298,6 +362,137 @@ mod tests {
         assert_eq!((found.manufacturer(), found.version(), found.mhz), ("MICROSOFT CORPORATION", "Cobalt 100", 3400));
         assert_eq!(smbios_processor(&[127, 4, 0, 0, 0, 0]), None);
         assert_eq!(smbios_processor(&[]), None);
+    }
+
+    /// A type 4 structure `length` long naming manufacturer string 1 and
+    /// version string 2, at 2000 MHz.
+    fn type_4(length: u8) -> Vec<u8> {
+        let mut processor = vec![0u8; length as usize];
+        processor[0] = 4;
+        processor[1] = length;
+        if length > 0x17 {
+            processor[0x07] = 1;
+            processor[0x10] = 2;
+            processor[0x16..0x18].copy_from_slice(&2000u16.to_le_bytes());
+        }
+        processor
+    }
+
+    #[test]
+    fn a_firmwares_wrong_structure_table_gives_none_or_what_is_there() {
+        // A type 4 structure shorter than the fields read: skipped, and
+        // with nothing after it, None.
+        let mut table = type_4(0x10);
+        table.extend_from_slice(b"Maker\0Chip\0\0");
+        assert_eq!(smbios_processor(&table), None);
+        // A length byte under the header's 4, or past the table's end.
+        assert_eq!(smbios_processor(&[4, 2, 0, 0, 0, 0]), None);
+        assert_eq!(smbios_processor(&[4, 0x30, 0, 0, 0, 0]), None);
+        // String numbers past the string set: empty strings.
+        let mut table = type_4(0x1A);
+        table[0x07] = 5;
+        table[0x10] = 255;
+        table.extend_from_slice(b"Maker\0\0");
+        let found = smbios_processor(&table).unwrap();
+        assert_eq!((found.manufacturer(), found.version(), found.mhz), ("", "", 2000));
+        // No type 127 at the end, and the structure before the type 4 one
+        // never ends its strings: the table's end is the end.
+        let mut table = vec![1u8, 4, 0, 0];
+        table.extend_from_slice(b"no end");
+        assert_eq!(smbios_processor(&table), None);
+        table.push(0);
+        assert_eq!(smbios_processor(&table), None);
+        // The type 4 structure's strings without their terminator inside
+        // the size: what is there, no further.
+        let mut table = type_4(0x1A);
+        table.extend_from_slice(b"Maker\0Chip");
+        let found = smbios_processor(&table).unwrap();
+        assert_eq!((found.manufacturer(), found.version()), ("Maker", "Chip"));
+        let mut table = type_4(0x1A);
+        table.extend_from_slice(b"Mak");
+        assert_eq!(smbios_processor(&table).unwrap().manufacturer(), "Mak");
+        // A string set longer than FirmwareProcessor keeps: cut at 64.
+        let mut table = type_4(0x1A);
+        table.extend_from_slice(&[b'x'; 100]);
+        table.extend_from_slice(b"\0\0");
+        assert_eq!(smbios_processor(&table).unwrap().manufacturer().len(), 64);
+    }
+
+    /// An entry point with its checksum byte (at `sum`) set.
+    fn summed(mut entry: Vec<u8>, sum: usize) -> Vec<u8> {
+        let length = entry.len();
+        entry[sum] = 0;
+        entry[sum] = 0u8.wrapping_sub(entry[..length].iter().fold(0u8, |s, &b| s.wrapping_add(b)));
+        entry
+    }
+
+    fn entry_3(length: u8, size: u32, address: u64) -> Vec<u8> {
+        let mut entry = vec![0u8; length as usize];
+        entry[..5].copy_from_slice(b"_SM3_");
+        entry[6] = length;
+        if length >= 0x18 {
+            entry[0x0C..0x10].copy_from_slice(&size.to_le_bytes());
+            entry[0x10..0x18].copy_from_slice(&address.to_le_bytes());
+        }
+        summed(entry, 5)
+    }
+
+    fn entry_2(size: u16, address: u32) -> Vec<u8> {
+        let mut entry = vec![0u8; 0x1F];
+        entry[..4].copy_from_slice(b"_SM_");
+        entry[5] = 0x1F;
+        entry[0x10..0x15].copy_from_slice(b"_DMI_");
+        entry[0x16..0x18].copy_from_slice(&size.to_le_bytes());
+        entry[0x18..0x1C].copy_from_slice(&address.to_le_bytes());
+        summed(entry, 4)
+    }
+
+    #[test]
+    fn an_smbios_entry_point_gives_its_table_only_when_it_holds() {
+        assert_eq!(smbios_table(&entry_3(0x18, 0x1234, 0x7FFF_0000)), Some((0x7FFF_0000, 0x1234)));
+        assert_eq!(smbios_table(&entry_2(0x300, 0xF_0000)), Some((0xF_0000, 0x300)));
+        // Size 0, or a table at 0.
+        assert_eq!(smbios_table(&entry_3(0x18, 0, 0x7FFF_0000)), None);
+        assert_eq!(smbios_table(&entry_2(0, 0xF_0000)), None);
+        assert_eq!(smbios_table(&entry_2(0x300, 0)), None);
+        // A huge 3.0 size: read at most SMBIOS_TABLE_MAX.
+        assert_eq!(smbios_table(&entry_3(0x18, u32::MAX, 0x1000)), Some((0x1000, SMBIOS_TABLE_MAX)));
+        // A table that would run past the end of the address space.
+        assert_eq!(smbios_table(&entry_3(0x18, 0x100, u64::MAX - 0x10)), None);
+        // A length the fields do not fit, one past what was read, or past
+        // what an entry point can be.
+        assert_eq!(smbios_table(&entry_3(0x10, 0x100, 0x1000)), None);
+        assert_eq!(smbios_table(&entry_3(0x18, 0x100, 0x1000)[..0x14]), None);
+        let mut long = entry_3(0x18, 0x100, 0x1000);
+        long[6] = 0x40;
+        assert_eq!(smbios_table(&summed(long, 5)), None);
+        assert_eq!(smbios_table(&entry_2(0x300, 0xF_0000)[..0x1C]), None);
+        // A checksum that does not add to 0, the wrong anchor, nothing.
+        let mut wrong = entry_2(0x300, 0xF_0000);
+        wrong[0x18] ^= 1;
+        assert_eq!(smbios_table(&wrong), None);
+        let mut anchor = entry_3(0x18, 0x100, 0x1000);
+        anchor[3] = b'X';
+        assert_eq!(smbios_table(&summed(anchor, 5)), None);
+        assert_eq!(smbios_table(b"_SM3"), None);
+        assert_eq!(smbios_table(&[]), None);
+    }
+
+    #[test]
+    fn only_what_the_memory_map_covers_is_read() {
+        let map = [(0x1000u64, 0x1000u64), (0x2000, 0x2000), (0x8000, 0x1000)];
+        let covered = |address, want| covered_length(map.iter().copied(), address, want);
+        // Inside one range, across adjacent ones, cut at a gap.
+        assert_eq!(covered(0x1800, 0x100), 0x100);
+        assert_eq!(covered(0x1800, 0x2000), 0x2000);
+        assert_eq!(covered(0x3000, 0x4000), 0x1000);
+        // Not in the map at all, or nothing wanted.
+        assert_eq!(covered(0x5000, 0x10), 0);
+        assert_eq!(covered(0x0, 0x10), 0);
+        assert_eq!(covered(0x1000, 0), 0);
+        // No map; a range at the top of the address space.
+        assert_eq!(covered_length(core::iter::empty(), 0x1000, 0x10), 0);
+        assert_eq!(covered_length([(u64::MAX - 0xFFF, u64::MAX)].into_iter(), u64::MAX - 0x10, 0x100), 0x10);
     }
 
     #[test]

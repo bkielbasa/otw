@@ -688,7 +688,6 @@ unsafe fn take_machine(image: uefi::Handle, system: *mut uefi::SystemTable) -> (
         None => (core::ptr::null_mut(), 0, 0, 0, true, 0),
     };
     let rsdp = uefi::find_acpi(system);
-    let firmware_processor = uefi::find_smbios_processor(system);
     let boot_unix_time = uefi::boot_unix_time(system);
 
     // The memory map, in a buffer on the stack; ExitBootServices needs the
@@ -699,6 +698,7 @@ unsafe fn take_machine(image: uefi::Handle, system: *mut uefi::SystemTable) -> (
     let mut descriptor_size = 0usize;
     let mut version = 0u32;
     let mut tries = 0;
+    let mut firmware_processor = None;
     loop {
         map_size = buffer.len();
         let status = ((*boot).get_memory_map)(&mut map_size, buffer.as_mut_ptr(), &mut key, &mut descriptor_size, &mut version);
@@ -706,6 +706,11 @@ unsafe fn take_machine(image: uefi::Handle, system: *mut uefi::SystemTable) -> (
             log!("OTW kernel: cannot read the memory map ({status:#x}, {map_size} bytes)");
             uefi::print(system, "OTW: cannot read the memory map\n");
             halt();
+        }
+        // The SMBIOS table, read only where the map says memory is (this
+        // reads memory and calls nothing: the map's key stays).
+        if tries == 0 {
+            firmware_processor = uefi::find_smbios_processor(system, &buffer[..map_size.min(buffer.len())], descriptor_size);
         }
         if ((*boot).exit_boot_services)(image, key) == uefi::SUCCESS {
             break;

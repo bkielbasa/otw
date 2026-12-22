@@ -431,33 +431,43 @@ const SMBIOS_GUID: [u8; 16] = [0x31, 0x2d, 0x9d, 0xeb, 0x88, 0x2d, 0xd3, 0x11, 0
 
 /// The processor the firmware's SMBIOS table describes (its 3.0 entry
 /// point preferred), read while boot services still map it; what Windows
-/// on ARM names the processor and its maker by (#1345).
-pub unsafe fn find_smbios_processor(system: *mut SystemTable) -> Option<otw_vm::kernel::processor::FirmwareProcessor> {
+/// on ARM names the processor and its maker by (#1345). `map` is the
+/// firmware's memory map (`descriptor_size` apart): nothing outside it is
+/// read, and nothing past an entry point's or table's own size, so a
+/// firmware's wrong pointer or size gives None (real machines boot this).
+pub unsafe fn find_smbios_processor(system: *mut SystemTable, map: &[u8], descriptor_size: usize) -> Option<otw_vm::kernel::processor::FirmwareProcessor> {
+    use otw_vm::kernel::processor::{covered_length, smbios_processor, smbios_table, SMBIOS_ENTRY_MAX};
+    if descriptor_size < core::mem::size_of::<MemoryDescriptor>() {
+        return None;
+    }
+    let ranges = map.chunks_exact(descriptor_size).map(|d| {
+        let d = core::ptr::read_unaligned(d.as_ptr() as *const MemoryDescriptor);
+        (d.physical_start, d.number_of_pages.saturating_mul(4096))
+    });
     let count = (*system).number_of_table_entries;
     let table = (*system).configuration_table as *const u8;
-    let mut found: Option<(u64, usize)> = None;
+    if table.is_null() {
+        return None;
+    }
+    // The 3.0 entry point's table, else the 32-bit one's.
+    let mut found: [Option<(u64, usize)>; 2] = [None, None];
     for i in 0..count {
         let entry = table.add(i * 24);
         let guid = core::slice::from_raw_parts(entry, 16);
-        let pointer = core::ptr::read_unaligned(entry.add(16) as *const u64) as *const u8;
-        if pointer.is_null() {
+        let which = if guid == SMBIOS3_GUID { 0 } else if guid == SMBIOS_GUID { 1 } else { continue };
+        let pointer = core::ptr::read_unaligned(entry.add(16) as *const u64);
+        if pointer == 0 || found[which].is_some() {
             continue;
         }
-        if guid == SMBIOS3_GUID && core::slice::from_raw_parts(pointer, 5) == b"_SM3_" {
-            let size = core::ptr::read_unaligned(pointer.add(0x0C) as *const u32) as usize;
-            found = Some((core::ptr::read_unaligned(pointer.add(0x10) as *const u64), size));
-            break;
-        }
-        if guid == SMBIOS_GUID && found.is_none() && core::slice::from_raw_parts(pointer, 4) == b"_SM_" {
-            let size = core::ptr::read_unaligned(pointer.add(0x16) as *const u16) as usize;
-            found = Some((core::ptr::read_unaligned(pointer.add(0x18) as *const u32) as u64, size));
-        }
+        let mut bytes = [0u8; SMBIOS_ENTRY_MAX];
+        let n = covered_length(ranges.clone(), pointer, SMBIOS_ENTRY_MAX);
+        core::ptr::copy_nonoverlapping(pointer as *const u8, bytes.as_mut_ptr(), n);
+        found[which] = smbios_table(&bytes[..n]);
     }
-    let (address, size) = found?;
-    if address == 0 {
-        return None;
-    }
-    otw_vm::kernel::processor::smbios_processor(core::slice::from_raw_parts(address as *const u8, size.min(1 << 16)))
+    found.iter().flatten().find_map(|&(address, size)| {
+        let n = covered_length(ranges.clone(), address, size);
+        smbios_processor(core::slice::from_raw_parts(address as *const u8, n))
+    })
 }
 
 /// The ACPI root pointer from the configuration table (2.0 preferred).
