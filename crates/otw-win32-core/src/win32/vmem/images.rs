@@ -22,6 +22,12 @@
 //! own writes into an image later (an import bound by OTW, a remote
 //! process's WriteProcessMemory, TLS) go through the kernel's or Unicorn's
 //! own write path, which the program's rights do not stop.
+//!
+//! A 64-bit program linked above 4 GiB without relocations runs at that
+//! base, and the same pages are the image at the base cut to 32 bits,
+//! where the subsystem knows it (#129). The rights are given at both
+//! addresses; DEP, VirtualProtect and VirtualQuery take an address in the
+//! high view as the same place in the low one (#1449: `image_at`).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -267,14 +273,70 @@ pub fn access_of(protect: u32) -> PageAccess {
     }
 }
 
+const IMAGE_FILE_DLL: u32 = 0x2000;
+
+/// The base above 4 GiB the image laid out at `base` runs at as well: a
+/// 64-bit program linked there without relocations, mapped at its
+/// preferred base and at that base cut to 32 bits, where the subsystem
+/// knows it (#129, `PeImage::high_base`): the same pages at both
+/// addresses. Told by its header, which keeps the base it was linked for.
+/// None for every other image.
+pub fn high_base(memory: &mut dyn GuestMemory, base: u32) -> Option<u64> {
+    let pe = base.checked_add(memory.read_u32(base + 0x3C)?)?;
+    // (Characteristics: the high half of the word at +20.)
+    if memory.read_u32(pe + 20)? >> 16 & IMAGE_FILE_DLL != 0 || memory.read_u32(pe + 24)? & 0xFFFF != 0x20B {
+        return None;
+    }
+    let linked = memory.read_u64(pe + 24 + 24)?;
+    (linked > u64::from(u32::MAX) && linked as u32 == base).then_some(linked)
+}
+
+/// A loaded image an address is in, at either of its addresses (#1449).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ImageAt {
+    /// Its base where the subsystem knows it (`LoadedModule::image_base`).
+    pub base: u32,
+    pub size: u32,
+    /// The base above 4 GiB it runs at too (`high_base`).
+    pub high: Option<u64>,
+    /// The address as the same place at `base`.
+    pub low: u32,
+}
+
+/// The loaded image `address` is in: an address below 4 GiB in a module,
+/// or one in the high view of a program mapped twice (`high_base`), told
+/// as the same place in the low one. None for any other address (or while
+/// the module list is in use: asked from a page fault).
+pub fn image_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u64) -> Option<ImageAt> {
+    let low = address as u32;
+    let (base, size) = ctx.modules.try_borrow().ok()?.iter().find(|m| low >= m.image_base && low < m.image_base.saturating_add(m.size)).map(|m| (m.image_base, m.size))?;
+    let high = high_base(memory, base);
+    if address > u64::from(u32::MAX) && !high.is_some_and(|high| address >= high && address - high < u64::from(size)) {
+        return None;
+    }
+    Some(ImageAt { base, size, high, low })
+}
+
+/// Give [va, va + size) of the image at `base` the program's `access` at
+/// each address it has: the high view's pages too (`high_base`), which
+/// are the same pages, so its writes there fault as at `base`.
+pub fn set_access(memory: &mut dyn GuestMemory, base: u32, high: Option<u64>, va: u32, size: u32, access: PageAccess) {
+    memory.set_page_access(u64::from(va), u64::from(size), access);
+    if let Some(high) = high {
+        memory.set_page_access(high + u64::from(va - base), u64::from(size), access);
+    }
+}
+
 /// Give the pages of the loaded image at `base` the rights of their
 /// protection (its sections', or VirtualProtect's where it changed them),
-/// a run of one access at a time. Done by the loader once it has written
-/// the image, before its code runs. Nothing for an address that is no
-/// loaded module's, or headers that cannot be read.
+/// a run of one access at a time, at each address it has (`set_access`).
+/// Done by the loader once it has written the image, before its code
+/// runs. Nothing for an address that is no loaded module's, or headers
+/// that cannot be read.
 pub fn give_rights(ctx: &ApiContext, memory: &mut dyn GuestMemory, base: u32) {
     let Some(size) = ctx.modules.borrow().iter().find(|m| m.image_base == base).map(|m| m.size) else { return };
     let Some(sections) = sections(memory, base) else { return };
+    let high = high_base(memory, base);
     let count = size.div_ceil(PAGE);
     let access_at = |index: u32| {
         let page = base.wrapping_add(index * PAGE);
@@ -288,7 +350,7 @@ pub fn give_rights(ctx: &ApiContext, memory: &mut dyn GuestMemory, base: u32) {
         while next < count && access_at(next) == access {
             next += 1;
         }
-        memory.set_page_access(u64::from(base) + u64::from(index * PAGE), u64::from((next - index) * PAGE), access);
+        set_access(memory, base, high, base.wrapping_add(index * PAGE), (next - index) * PAGE, access);
         index = next;
     }
 }

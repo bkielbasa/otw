@@ -100,6 +100,11 @@ fn range_at(ranges: &BTreeMap<u32, (u32, u32)>, address: u32) -> Option<u32> {
 /// VirtualAlloc blocks and heap memory, from their protection; None for
 /// memory OTW does not describe (the CPU back end decides).
 pub fn executable(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u64) -> Option<bool> {
+    // The high view of a program mapped twice (#129): as its low view.
+    let address = match u32::try_from(address) {
+        Ok(_) => address,
+        Err(_) => u64::from(images::image_at(ctx, memory, address)?.low),
+    };
     let page = u32::try_from(address).ok()? & !(PAGE - 1);
     let x64;
     {
@@ -380,8 +385,8 @@ pub fn protect(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32, siz
 
 fn protect_pages(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32, first: u32, end: u32, protect: u32) -> Option<u32> {
     if find(&ctx.shared.borrow().vmem, address).is_none() {
-        let image = ctx.modules.borrow().iter().find(|m| first >= m.image_base && first < m.image_base.saturating_add(m.size)).map(|m| m.image_base.saturating_add(m.size));
-        let Some(image_end) = image else {
+        let image = ctx.modules.borrow().iter().find(|m| first >= m.image_base && first < m.image_base.saturating_add(m.size)).map(|m| (m.image_base, m.image_base.saturating_add(m.size)));
+        let Some((image_base, image_end)) = image else {
             // Heap memory or a 32-bit VirtualAlloc block.
             let mut shared = ctx.shared.borrow_mut();
             let old = range_at(&shared.vmem.ranges, first).unwrap_or(0x40);
@@ -398,8 +403,14 @@ fn protect_pages(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32, f
             images::note_writable(ctx, memory, page, kept);
             ctx.shared.borrow_mut().vmem.image_pages.insert(page, kept);
         }
+        // At both of its addresses where the program runs at its base
+        // above 4 GiB too (#129, #1449): the same pages.
         let stop = end.min(image_end);
-        memory.set_page_access(u64::from(first), u64::from(stop - first), images::access_of(protect));
+        let high = images::high_base(memory, image_base);
+        images::set_access(memory, image_base, high, first, stop - first, images::access_of(protect));
+        if let Some(high) = high {
+            memory.protection_changed(high + u64::from(first - image_base), u64::from(stop - first));
+        }
         return Some(old);
     }
     let mut shared = ctx.shared.borrow_mut();
@@ -443,6 +454,23 @@ pub(crate) fn image_query(ctx: &ApiContext, memory: &mut dyn GuestMemory, page: 
     let (base, size) = ctx.modules.borrow().iter().find(|m| page >= m.image_base && page < m.image_base + m.size).map(|m| (m.image_base, m.size))?;
     let (protect, length) = images::run(ctx, memory, base, size, page).unwrap_or((0x40, PAGE));
     Some([page, base, 0x80, length, MEM_COMMIT, protect, MEM_IMAGE])
+}
+
+/// MEMORY_BASIC_INFORMATION values for an address in the high view of a
+/// program mapped at its base above 4 GiB as well as low (#129, #1449):
+/// as `image_query` says of the low one, at the high addresses, where
+/// Windows has the image. None for any other address.
+pub fn image_query_high(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u64) -> Option<[u64; 7]> {
+    if address <= u64::from(u32::MAX) {
+        return None;
+    }
+    let at = images::image_at(ctx, memory, address)?;
+    let shift = at.high? - u64::from(at.base);
+    let values = image_query(ctx, memory, at.low & !(PAGE - 1))?;
+    let mut wide = values.map(u64::from);
+    wide[0] += shift;
+    wide[1] += shift;
+    Some(wide)
 }
 
 /// MEMORY_BASIC_INFORMATION values for an address: base, allocation base,

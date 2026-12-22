@@ -1811,7 +1811,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 }
             }
         }
-        "VirtualQueryEx" => ok(win32(ctx, memory, "KERNEL32.dll", "VirtualQuery", &[p(1), p(2), p(3), 0]) as u64),
+        // (All 64 bits of the address: memory above 4 GiB, #1449.)
+        "VirtualQueryEx" => call(ctx, memory, "VirtualQuery", &[arg(1), arg(2), arg(3)]),
         "GetNamedSecurityInfoW" => {
             let name = String::from_utf16_lossy(&unicode::read_wstr(memory, p(0)));
             let object = crate::win32::security::api::named_object(ctx, &name, p(1));
@@ -2037,7 +2038,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(1)
         }
         "VirtualProtect" => ok(win32(ctx, memory, "KERNEL32.dll", "VirtualProtect", &[p(0), p(1), p(2), p(3)]) as u64),
-        "VirtualQuery" => match vmem::query_high(ctx, arg(0)) {
+        // A high reservation, or the high view of a program mapped at its
+        // base above 4 GiB as well as low (#129, #1449). (VirtualProtect
+        // there reaches the image through the low view, which gives the
+        // rights at both.)
+        "VirtualQuery" => match vmem::query_high(ctx, arg(0)).or_else(|| vmem::image_query_high(ctx, memory, arg(0))) {
             Some(values) => {
                 if arg(2) < 48 {
                     set_error(ctx, 24);

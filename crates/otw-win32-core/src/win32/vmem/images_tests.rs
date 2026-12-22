@@ -186,6 +186,133 @@ fn load_library_binds_the_imports_then_makes_their_read_only_section_so() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A 64-bit program linked at 0x1_4000_0000 without relocations (MinGW's
+/// vlc-cache-gen.exe): mapped there, where it runs, and at that base cut
+/// to 32 bits, where the subsystem knows it (#129): the same pages.
+const LOW: u32 = 0x4000_0000;
+const HIGH: u64 = 0x1_4000_0000;
+const MEM_IMAGE: u32 = 0x100_0000;
+
+/// Such a program laid out at LOW (headers, code at 0x1000, read-only data
+/// at 0x2000, data at 0x3000..0x5000) and loaded: rights given.
+fn high_program() -> (ApiContext, Memory) {
+    let ctx = ApiContext::default();
+    ctx.shared.borrow_mut().x64 = true;
+    let mut memory = Memory::new(8);
+    let sections = [(0x1000, 0x1000, CODE), (0x2000, 0x1000, RDATA), (0x3000, 0x2000, DATA)];
+    let pe = LOW + 0x80;
+    memory.write_bytes(LOW, b"MZ").unwrap();
+    memory.write_u32(LOW + 0x3C, 0x80).unwrap();
+    memory.write_bytes(pe, b"PE\0\0").unwrap();
+    memory.write_bytes(pe + 6, &(sections.len() as u16).to_le_bytes()).unwrap();
+    // SizeOfOptionalHeader; Characteristics 0x2F (a program, relocations
+    // stripped); PE32+, its ImageBase the high one.
+    memory.write_bytes(pe + 20, &[0xF0, 0, 0x2F, 0]).unwrap();
+    memory.write_bytes(pe + 24, &0x20Bu16.to_le_bytes()).unwrap();
+    memory.write_bytes(pe + 24 + 24, &HIGH.to_le_bytes()).unwrap();
+    for (index, &(rva, virtual_size, flags)) in sections.iter().enumerate() {
+        let header = pe + 24 + 0xF0 + index as u32 * 40;
+        memory.write_u32(header + 8, virtual_size).unwrap();
+        memory.write_u32(header + 12, rva).unwrap();
+        memory.write_u32(header + 36, flags).unwrap();
+    }
+    ctx.modules.borrow_mut().push(crate::win32::LoadedModule { name: "VLC-CACHE-GEN.EXE".into(), image_base: LOW, size: 0x5000, ..Default::default() });
+    note_loaded(&ctx, &mut memory, LOW);
+    give_rights(&ctx, &mut memory, LOW);
+    (ctx, memory)
+}
+
+/// VirtualQuery (the 64-bit entry point) at `at`: base, allocation base,
+/// size, protection, type.
+fn query64(ctx: &ApiContext, memory: &mut Memory, at: u64) -> (u64, u64, u64, u32, u32) {
+    const INFO: u32 = 0x2000_0000;
+    let returned = crate::win32::nt::call(ctx, memory, "VirtualQuery", &[at, u64::from(INFO), 48]).unwrap().value;
+    assert_eq!(returned, 48, "VirtualQuery at {at:#x}");
+    let bytes = memory.read_bytes(INFO, 48).unwrap();
+    let wide = |at: usize| u64::from_le_bytes(bytes[at..at + 8].try_into().unwrap());
+    let word = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
+    (wide(0), wide(8), wide(24), word(36), word(40))
+}
+
+/// The program's writes at its own (high) addresses fault where Windows'
+/// would: the headers, its code and read-only data, the access violation
+/// at the address written; at the low view too. Its data is written there
+/// and seen at the low view, and VirtualQuery at the high address says the
+/// image is there, the data page PAGE_WRITECOPY until written, then
+/// PAGE_READWRITE, a region of its own. DEP knows the high view's code
+/// from its data.
+#[test]
+fn a_program_mapped_above_4_gib_has_its_sections_rights_at_its_own_addresses() {
+    let (ctx, mut memory) = high_program();
+    assert_eq!(high_base(&mut memory, LOW), Some(HIGH));
+    for (rva, writes) in [(0x10u32, false), (0x1004, false), (0x2FF0, false), (0x3008, true), (0x4FF8, true)] {
+        let high = HIGH + u64::from(rva);
+        let expected = if writes { Ok(()) } else { Err(high) };
+        assert_eq!(memory.program_write64(high, &[0x5A]), expected, "the program's write at the high {rva:#x}");
+        assert_eq!(memory.program_write(LOW + rva, &[0x5A]), writes, "the program's write at the low {rva:#x}");
+    }
+    // A write straddling the end of the read-only data into the data
+    // faults at the first byte it may not write.
+    assert_eq!(memory.program_write64(HIGH + 0x2FFE, &[1, 2, 3, 4]), Err(HIGH + 0x2FFE));
+    assert_eq!(memory.read_u32(LOW + 0x3008).unwrap() & 0xFF, 0x5A, "the same pages");
+    // VirtualQuery at the high addresses: the image there, as on Windows.
+    assert_eq!(query64(&ctx, &mut memory, HIGH + 0x10), (HIGH, HIGH, 0x1000, 0x02, MEM_IMAGE));
+    assert_eq!(query64(&ctx, &mut memory, HIGH + 0x1800), (HIGH + 0x1000, HIGH, 0x1000, 0x20, MEM_IMAGE));
+    assert_eq!(query64(&ctx, &mut memory, HIGH + 0x3008), (HIGH + 0x3000, HIGH, 0x2000, 0x04, MEM_IMAGE), "both written");
+    assert_eq!(query64(&ctx, &mut memory, HIGH + 0x4000), (HIGH + 0x4000, HIGH, 0x1000, 0x04, MEM_IMAGE), "written");
+    // VirtualQueryEx of the process itself the same.
+    const INFO: u32 = 0x2000_0100;
+    assert_eq!(crate::win32::nt::call(&ctx, &mut memory, "VirtualQueryEx", &[u64::MAX, HIGH + 0x1800, u64::from(INFO), 48]).unwrap().value, 48);
+    assert_eq!(memory.read_u64(INFO).unwrap(), HIGH + 0x1000);
+    // Code may run in the high view's code, not its data.
+    assert_eq!(crate::win32::vmem::executable(&ctx, &mut memory, HIGH + 0x1004), Some(true));
+    assert_eq!(crate::win32::vmem::executable(&ctx, &mut memory, HIGH + 0x3008), Some(false));
+    // Past the image, or an image with no high view: nothing of the image.
+    assert_eq!(image_at(&ctx, &mut memory, HIGH + 0x5000), None);
+    assert_eq!(crate::win32::vmem::image_query_high(&ctx, &mut memory, HIGH + 0x5000), None);
+}
+
+/// A data page not written yet is PAGE_WRITECOPY at the high address, and
+/// once written there PAGE_READWRITE (#1448: the pages are the same).
+#[test]
+fn a_write_at_the_high_view_turns_its_data_page_from_write_copy_to_read_write() {
+    let (ctx, mut memory) = high_program();
+    assert_eq!(query64(&ctx, &mut memory, HIGH + 0x3000), (HIGH + 0x3000, HIGH, 0x2000, 0x08, MEM_IMAGE));
+    memory.program_write64(HIGH + 0x4010, &[7]).unwrap();
+    assert_eq!(query64(&ctx, &mut memory, HIGH + 0x3000), (HIGH + 0x3000, HIGH, 0x1000, 0x08, MEM_IMAGE));
+    assert_eq!(query64(&ctx, &mut memory, HIGH + 0x4000), (HIGH + 0x4000, HIGH, 0x1000, 0x04, MEM_IMAGE));
+}
+
+/// VirtualProtect at the high address (the 64-bit entry point) answers
+/// the old protection and changes what the program's write does at both
+/// of the image's addresses; one at the low address changes the high one
+/// too; VirtualQuery at the high address agrees.
+#[test]
+fn virtual_protect_at_the_high_view_changes_the_rights_at_both_addresses() {
+    let (ctx, mut memory) = high_program();
+    const OLD: u32 = 0x2000_0200;
+    let at = HIGH + 0x1010;
+    assert!(memory.program_write64(at, &[0xCC]).is_err());
+    assert_eq!(crate::win32::nt::call(&ctx, &mut memory, "VirtualProtect", &[at, 5, 0x40, u64::from(OLD)]).unwrap().value, 1);
+    assert_eq!(memory.read_u32(OLD), Some(0x20));
+    assert_eq!(memory.program_write64(at, &[0xE9, 1, 2, 3, 4]), Ok(()));
+    assert!(memory.program_write(LOW + 0x1010, &[0xE9]));
+    assert_eq!(query64(&ctx, &mut memory, at).3, 0x40);
+    assert!(memory.program_write64(HIGH + 0x2000, &[1]).is_err(), "the next page keeps its rights");
+    // Back to read-execute at the low address: both fault again.
+    assert_eq!(crate::win32::vmem::virtual_protect(&ctx, &mut memory, LOW + 0x1010, 1, 0x20), Ok(0x40));
+    assert_eq!(memory.program_write64(at, &[0x90]), Err(at));
+    assert!(!memory.program_write(LOW + 0x1010, &[0x90]));
+    assert_eq!(query64(&ctx, &mut memory, at).3, 0x20);
+    // The headers made writable and back.
+    assert_eq!(crate::win32::nt::call(&ctx, &mut memory, "VirtualProtect", &[HIGH, 1, 0x04, u64::from(OLD)]).unwrap().value, 1);
+    assert_eq!(memory.read_u32(OLD), Some(0x02));
+    assert_eq!(memory.program_write64(HIGH + 0x40, &[1]), Ok(()));
+    assert_eq!(crate::win32::nt::call(&ctx, &mut memory, "VirtualProtect", &[HIGH, 1, 0x02, u64::from(OLD)]).unwrap().value, 1);
+    assert_eq!(memory.read_u32(OLD), Some(0x04), "written: PAGE_READWRITE");
+    assert_eq!(memory.program_write64(HIGH + 0x40, &[1]), Err(HIGH + 0x40));
+}
+
 /// What `scripts/windows-oracle/img1448.c` measured on Windows (#1448) of
 /// the DLL `img1448d.c`: loaded at its base (`fixed`), away from it with
 /// its base taken, so NTDLL relocated it (`moved`), and built
