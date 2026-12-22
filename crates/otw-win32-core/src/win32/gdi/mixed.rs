@@ -316,19 +316,28 @@ pub fn layout_on_dc_dir(ctx: &ApiContext, hdc: u32, units: &[u16], dir: Option<b
     Some((logical(&raster, mixed), raster))
 }
 
-/// Each code unit's advance in the DC's bitmap face, unshaped, each
-/// device advance scaled back to logical units on its own, halves up
-/// (not the line's places, `logical`): what ScriptPlace gives a raster
-/// font's glyphs on a scaled DC (usp1289.c, #1289: MS Sans Serif's
-/// "Ab cd" where two device pixels are a unit 5 4 2 4 4, of 9 8 3 7 8),
-/// then their places snapped to the device's pixels
+/// The DC's bitmap face as the DC realizes it now (on its device, at
+/// its mapping): what a SCRIPT_CACHE first used on the DC keeps and
+/// measures with from then on, whatever DC, state or font it is used
+/// with (usp1289.exe 1376, #1376).
+pub fn raster_on_dc(ctx: &ApiContext, hdc: u32) -> Option<DeviceFont> {
+    dc_face(ctx, hdc).map(|(raster, _)| raster)
+}
+
+/// Each code unit's advance in a realized bitmap face (`raster_on_dc`),
+/// unshaped, each device advance scaled back to logical units on its
+/// own, halves up (not the line's places, `logical`): what ScriptPlace
+/// gives a raster font's glyphs on a scaled DC (usp1289.c, #1289: MS
+/// Sans Serif's "Ab cd" where two device pixels are a unit 5 4 2 4 4, of
+/// 9 8 3 7 8), then their places snapped to the device's pixels
 /// (`DeviceFont::snapped_advances`, #1366: where a unit is 2/3 of a
-/// pixel the same "Ab cd" is 14 12 6 10 12, of 14 12 5 11 12).
-pub fn each_advance_on_dc(ctx: &ApiContext, hdc: u32, units: &[u16]) -> Option<Vec<i32>> {
-    let (raster, attrs) = dc_face(ctx, hdc)?;
-    let mixed = layout_dir(ctx, raster.face, &raster.font, device_extra(&raster, attrs.char_extra), units, None);
+/// pixel the same "Ab cd" is 14 12 6 10 12, of 14 12 5 11 12). With no
+/// SetTextCharacterExtra: ScriptPlace leaves it out (#1376, "Ab cd" 9 8
+/// 3 7 8 with an extra of 3).
+pub fn each_advance_in(ctx: &ApiContext, raster: &DeviceFont, units: &[u16]) -> Vec<i32> {
+    let mixed = layout_dir(ctx, raster.face, &raster.font, 0, units, None);
     let each: Vec<i32> = mixed.unit_advances().into_iter().map(|a| raster.logical_x(a)).collect();
-    Some(raster.snapped_advances(&each))
+    raster.snapped_advances(&each)
 }
 
 /// The TrueType fonts a bitmap face's line is shaped in: DejaVu Sans

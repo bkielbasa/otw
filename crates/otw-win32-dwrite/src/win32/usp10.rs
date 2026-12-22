@@ -170,13 +170,18 @@ const ETO_CLIPPED: u32 = 4;
 
 // ── The process's state ──────────────────────────────────────────────────
 
-/// A SCRIPT_CACHE: the font it was made for, and when that is a raster
-/// font (GDI's bitmap faces) the DC it was made on, whose face measures
-/// its characters.
+/// A SCRIPT_CACHE: the font of the DC it was first used on, as that DC
+/// realized it then, and when that is a raster font (GDI's bitmap faces)
+/// the face on that DC's device. Windows keeps them for the cache's life
+/// (usp1289.exe 1376, #1376): used later with another mapping, another
+/// DC or another font selected, the cache still shapes, places, gives
+/// ABC widths, height and font properties as on that first DC (MS Sans
+/// Serif's "Ab cd" 9 8 3 7 8 at any scale, even with Arial selected);
+/// only ScriptTextOut draws with the DC's font.
 #[derive(Clone)]
 struct Cache {
     font: Font,
-    raster_dc: Option<u32>,
+    raster: Option<gdi::DeviceFont>,
 }
 
 /// A run of a string analysis: an item's glyphs, clusters, visual
@@ -570,8 +575,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
             }
             match cache_font(ctx, memory, a[0] as u32, a[1]) {
                 Ok(font) => {
-                    // A raster font's: its bitmap face's cell.
-                    let raster = raster_dc(ctx, memory, a[0] as u32, a[1]).and_then(|dc| gdi::mixed::layout_on_dc(ctx, dc, &[])).map(|(_, face)| face.cell().0);
+                    // A raster font's: its bitmap face's cell, on the DC
+                    // the cache was first used on (#1376).
+                    let raster = cache_raster(ctx, memory, a[0] as u32, a[1]).map(|face| face.cell().0);
                     write_u32(memory, a[2], raster.unwrap_or(font.text_metrics().height) as u32);
                     u64::from(S_OK)
                 }
@@ -586,7 +592,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
             match cache_font(ctx, memory, a[0] as u32, a[1]) {
                 Ok(_) if read_u32(memory, a[2]) != 16 => u64::from(E_INVALIDARG),
                 Ok(font) => {
-                    let raster = raster_dc(ctx, memory, a[0] as u32, a[1]).is_some();
+                    let raster = cache_raster(ctx, memory, a[0] as u32, a[1]).is_some();
                     write_u16s(memory, a[2] + 4, &if raster { RASTER_FONT_PROPERTIES } else { font_properties(&font) });
                     write_u32(memory, a[2] + 12, 0);
                     u64::from(S_OK)
@@ -620,7 +626,15 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
             }
             match cache_font(ctx, memory, a[0] as u32, a[1]) {
                 Ok(font) => {
-                    let (aw, bw, cw) = glyph_abc(&font, a[2] as u16);
+                    // A raster font's glyph (its character): no overhangs,
+                    // its advance as ScriptPlace gives it alone, on the DC
+                    // the cache was first used on (#1366, #1376: MS Sans
+                    // Serif's 'A' 0 9 0, where a unit is 2/3 of a pixel
+                    // 0 14 0).
+                    let (aw, bw, cw) = match cache_raster(ctx, memory, a[0] as u32, a[1]) {
+                        Some(face) => (0, gdi::mixed::each_advance_in(ctx, &face, &[a[2] as u16])[0], 0),
+                        None => glyph_abc(&font, a[2] as u16),
+                    };
                     write_i32s(memory, a[3], &[aw, bw, cw]);
                     u64::from(S_OK)
                 }
@@ -913,6 +927,8 @@ mod gdi_tests;
 mod gdi_support;
 #[cfg(test)]
 mod raster_scaled_tests;
+#[cfg(test)]
+mod cache_tests;
 #[cfg(test)]
 mod usp_guest_tests;
 #[cfg(test)]

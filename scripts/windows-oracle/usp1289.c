@@ -28,6 +28,7 @@
 #include <windows.h>
 #include <usp10.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static const wchar_t *FACES[] = {L"MS Sans Serif", L"System", L"Courier"};
@@ -725,6 +726,260 @@ static void round66c(HDC screen) {
             }
 }
 
+/* `usp1289.exe 1376 N` (#1376): what a SCRIPT_CACHE keeps of the DC
+ * state it was first used in. Case N (or every case in one process with
+ * "all") takes one family's fonts (0: MS Sans Serif at no height, 1:
+ * Arial at -16) and two states A and B, each one of STATES76: a mapping
+ * on the first DC or a second one, and the font selected (the family's
+ * own, another height, another face, the other family). One cache is
+ * used at A, then at B, then at A again, then freed and a new one used
+ * at B:
+ *
+ *   case N F A B
+ *   a|b|back|f STATE shape HR G.. place HR ADV.. abc A B C new HR ADV..
+ *       gabc HR A B C A B C cheight HR H props HR BLANK DEFAULT INVALID
+ *       KASHIDA sto COLS.. ssa HR SIZE lw W.. out COLS..
+ *       ("Ab cd" shaped and placed with the cache; "new": "Wmil" placed
+ *        with it, glyphs it has not met; ScriptGetGlyphABCWidth of 'A's
+ *        and 'W's glyph, ScriptCacheGetHeight, ScriptGetFontProperties;
+ *        the device columns ScriptTextOut of "Ab cd" inks at the origin;
+ *        ScriptStringAnalyse's size and logical widths of "Ab cd" and the
+ *        columns of its ScriptStringOut, which takes no cache)
+ */
+typedef struct {
+    const char *name;
+    int dc, map, wx, wy, vx, vy;
+    float world;
+    int font;
+} STATE76;
+
+static const STATE76 STATES76[] = {
+    {"text", 0, MM_TEXT, 0, 0, 0, 0, 0, 0},
+    {"a15", 0, MM_ANISOTROPIC, 2, 2, 3, 3, 0, 0},
+    {"d3", 0, MM_ANISOTROPIC, 3, 3, 2, 2, 0, 0},
+    {"lom", 0, MM_LOMETRIC, 0, 0, 0, 0, 0, 0},
+    {"w2", 0, MM_TEXT, 0, 0, 0, 0, 2, 0},
+    {"dc2", 1, MM_TEXT, 0, 0, 0, 0, 0, 0},
+    {"dc2a15", 1, MM_ANISOTROPIC, 2, 2, 3, 3, 0, 0},
+    {"height", 0, MM_TEXT, 0, 0, 0, 0, 0, 1},
+    {"face", 0, MM_TEXT, 0, 0, 0, 0, 0, 2},
+    {"cross", 0, MM_TEXT, 0, 0, 0, 0, 0, 3},
+};
+
+/* (A, B) by index into STATES76. */
+static const int PAIRS76[][2] = {
+    {0, 1}, {0, 2}, {0, 3}, {0, 4}, {0, 5}, {0, 6}, {0, 7}, {0, 8}, {0, 9},
+    {1, 0}, {2, 0}, {3, 0}, {4, 0}, {6, 0}, {7, 0}, {8, 0}, {9, 0},
+    {1, 2}, {2, 1}, {1, 5},
+};
+#define NPAIRS76 ((int)(sizeof PAIRS76 / sizeof PAIRS76[0]))
+
+static HDC dcs76[2];
+static DWORD *bits76[2];
+static HFONT fonts76[2][4];
+
+static int enter76(const STATE76 *st, int f) {
+    HDC dc = dcs76[st->dc];
+    bits = bits76[st->dc];
+    int saved = SaveDC(dc);
+    SetMapMode(dc, st->map);
+    if (st->map == MM_ANISOTROPIC) {
+        SetWindowExtEx(dc, st->wx, st->wy, NULL);
+        SetViewportExtEx(dc, st->vx, st->vy, NULL);
+    }
+    SetViewportOrgEx(dc, 400, 400, NULL);
+    if (st->world != 0) {
+        XFORM x = {st->world, 0, 0, st->world, 0, 0};
+        SetGraphicsMode(dc, GM_ADVANCED);
+        SetWorldTransform(dc, &x);
+    }
+    SelectObject(dc, fonts76[f][st->font]);
+    return saved;
+}
+
+static void report76(const char *tag, const STATE76 *st, int f, SCRIPT_CACHE *sc) {
+    int saved = enter76(st, f);
+    HDC dc = dcs76[st->dc];
+    const wchar_t *t = L"Ab cd";
+    printf("%s %s shape", tag, st->name);
+    SCRIPT_ITEM items[16];
+    int count = 0, ng = 0, adv[64] = {0};
+    WORD glyphs[64] = {0}, clusters[64];
+    SCRIPT_VISATTR va[64];
+    GOFFSET off[64];
+    ABC abc = {0};
+    ScriptItemize(t, 5, 16, NULL, NULL, items, &count);
+    SCRIPT_ANALYSIS a = items[0].a;
+    HRESULT hr = ScriptShape(dc, sc, t, 5, 64, &a, glyphs, clusters, va, &ng);
+    printf(" %08lx", (unsigned long)hr);
+    for (int i = 0; i < ng; i++)
+        printf(" %u", glyphs[i]);
+    hr = ScriptPlace(dc, sc, glyphs, ng, va, &a, adv, off, &abc);
+    printf(" place %08lx", (unsigned long)hr);
+    for (int i = 0; i < ng; i++)
+        printf(" %d", adv[i]);
+    printf(" abc %d %u %d", abc.abcA, abc.abcB, abc.abcC);
+
+    int nadv[64] = {0}, nng = 0;
+    ABC nabc;
+    WORD nglyphs[64] = {0};
+    {
+        const wchar_t *w = L"Wmil";
+        SCRIPT_ITEM it[8];
+        int c = 0;
+        ScriptItemize(w, 4, 8, NULL, NULL, it, &c);
+        SCRIPT_ANALYSIS na = it[0].a;
+        WORD ncl[8];
+        SCRIPT_VISATTR nva[8];
+        GOFFSET noff[8];
+        hr = ScriptShape(dc, sc, w, 4, 64, &na, nglyphs, ncl, nva, &nng);
+        if (hr == S_OK)
+            hr = ScriptPlace(dc, sc, nglyphs, nng, nva, &na, nadv, noff, &nabc);
+        printf(" new %08lx", (unsigned long)hr);
+        for (int i = 0; i < nng; i++)
+            printf(" %d", nadv[i]);
+    }
+    WORD which[2] = {glyphs[0], nglyphs[0]};
+    printf(" gabc");
+    for (int i = 0; i < 2; i++) {
+        ABC g = {0};
+        hr = ScriptGetGlyphABCWidth(dc, sc, which[i], &g);
+        if (i == 0)
+            printf(" %08lx", (unsigned long)hr);
+        printf(" %d %u %d", g.abcA, g.abcB, g.abcC);
+    }
+    long h = -1;
+    hr = ScriptCacheGetHeight(dc, sc, &h);
+    printf(" cheight %08lx %ld", (unsigned long)hr, h);
+    SCRIPT_FONTPROPERTIES fp = {0};
+    fp.cBytes = sizeof fp;
+    hr = ScriptGetFontProperties(dc, sc, &fp);
+    printf(" props %08lx %u %u %u %u", (unsigned long)hr, fp.wgBlank, fp.wgDefault, fp.wgInvalid, fp.wgKashida);
+
+    clear();
+    hr = ScriptTextOut(dc, sc, 0, 0, 0, NULL, &a, NULL, 0, glyphs, ng, adv, NULL, off);
+    printf(" sto");
+    if (hr == S_OK)
+        cols(-1, 0, DW - 1);
+    else
+        printf(" failed %08lx", (unsigned long)hr);
+
+    SCRIPT_STRING_ANALYSIS ssa = NULL;
+    hr = ScriptStringAnalyse(dc, t, 5, 5 * 3 / 2 + 16, -1, SSA_GLYPHS, 0, NULL, NULL, NULL, NULL, NULL, &ssa);
+    printf(" ssa %08lx", (unsigned long)hr);
+    if (hr == S_OK) {
+        const SIZE *ps = ScriptString_pSize(ssa);
+        int lw[8] = {0};
+        ScriptStringGetLogicalWidths(ssa, lw);
+        printf(" %ld lw", ps ? ps->cx : -1);
+        for (int i = 0; i < 5; i++)
+            printf(" %d", lw[i]);
+        clear();
+        ScriptStringOut(ssa, 0, 0, 0, NULL, 0, 0, FALSE);
+        printf(" out");
+        cols(-1, 0, DW - 1);
+        ScriptStringFree(&ssa);
+    }
+    printf("\n");
+    RestoreDC(dc, saved);
+}
+
+static void case76(int n) {
+    int f = n / NPAIRS76;
+    const STATE76 *A = &STATES76[PAIRS76[n % NPAIRS76][0]], *B = &STATES76[PAIRS76[n % NPAIRS76][1]];
+    printf("case %d %d %s %s\n", n, f, A->name, B->name);
+    SCRIPT_CACHE sc = NULL;
+    report76("a", A, f, &sc);
+    report76("b", B, f, &sc);
+    report76("back", A, f, &sc);
+    ScriptFreeCache(&sc);
+    report76("f", B, f, &sc);
+    ScriptFreeCache(&sc);
+}
+
+/* `usp1289.exe 1376 x`: SetTextCharacterExtra and no DC.
+ *
+ *   x F TAG HR ADV..
+ *       (ScriptShape and ScriptPlace of "Ab cd" on the first DC in
+ *        MM_TEXT with the family's font. e0, e3: a fresh cache with a
+ *        character extra of 0 and 3; e0then3, e3then0: that cache again
+ *        with the other extra; plain: a fresh cache, extra 0; null: that
+ *        cache once the DC is window 2 viewport 3, with no DC; dc: with
+ *        the DC; cheight: ScriptCacheGetHeight with no DC)
+ */
+static void xline76(const char *tag, int f, HDC dc, SCRIPT_CACHE *sc) {
+    int adv[64] = {0}, ng = 0;
+    ABC abc;
+    HRESULT hr;
+    place_text(dc, sc, L"Ab cd", 5, adv, &abc, &ng, &hr);
+    printf("x %d %s %08lx", f, tag, (unsigned long)hr);
+    for (int i = 0; i < ng; i++)
+        printf(" %d", adv[i]);
+    printf("\n");
+}
+
+static void extra76(int f) {
+    HDC dc = dcs76[0];
+    int saved = SaveDC(dc);
+    SelectObject(dc, fonts76[f][0]);
+    SCRIPT_CACHE sc = NULL;
+    SetTextCharacterExtra(dc, 0);
+    xline76("e0", f, dc, &sc);
+    SetTextCharacterExtra(dc, 3);
+    xline76("e0then3", f, dc, &sc);
+    ScriptFreeCache(&sc);
+    xline76("e3", f, dc, &sc);
+    SetTextCharacterExtra(dc, 0);
+    xline76("e3then0", f, dc, &sc);
+    ScriptFreeCache(&sc);
+    xline76("plain", f, dc, &sc);
+    SetMapMode(dc, MM_ANISOTROPIC);
+    SetWindowExtEx(dc, 2, 2, NULL);
+    SetViewportExtEx(dc, 3, 3, NULL);
+    xline76("null", f, NULL, &sc);
+    xline76("dc", f, dc, &sc);
+    long h = -1;
+    HRESULT hr = ScriptCacheGetHeight(NULL, &sc, &h);
+    printf("x %d cheight %08lx %ld\n", f, (unsigned long)hr, h);
+    ScriptFreeCache(&sc);
+    RestoreDC(dc, saved);
+}
+
+static void round76(HDC first, HDC screen, const char *which) {
+    static const wchar_t *faces[2][4] = {
+        {L"MS Sans Serif", L"MS Sans Serif", L"Courier", L"Arial"},
+        {L"Arial", L"Arial", L"Times New Roman", L"MS Sans Serif"},
+    };
+    static const int heights[2][4] = {{0, -24, 0, -16}, {-16, -24, -16, 0}};
+    dcs76[0] = first;
+    bits76[0] = bits;
+    HDC dc2 = CreateCompatibleDC(screen);
+    BITMAPINFO bi = {0};
+    bi.bmiHeader.biSize = sizeof bi.bmiHeader;
+    bi.bmiHeader.biWidth = DW;
+    bi.bmiHeader.biHeight = -DH;
+    bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 32;
+    SelectObject(dc2, CreateDIBSection(dc2, &bi, DIB_RGB_COLORS, (void **)&bits76[1], NULL, 0));
+    SetBkMode(dc2, TRANSPARENT);
+    SetTextColor(dc2, RGB(0, 0, 0));
+    dcs76[1] = dc2;
+    for (int f = 0; f < 2; f++)
+        for (int k = 0; k < 4; k++)
+            fonts76[f][k] = make(faces[f][k], heights[f][k]);
+    if (strcmp(which, "x") == 0) {
+        extra76(0);
+        extra76(1);
+    } else if (strcmp(which, "all") == 0) {
+        for (int n = 0; n < 2 * NPAIRS76; n++)
+            case76(n);
+    } else {
+        int n = atoi(which);
+        if (n >= 0 && n < 2 * NPAIRS76)
+            case76(n);
+    }
+}
+
 int main(int argc, char **argv) {
     HDC screen = GetDC(NULL);
     HDC dc = CreateCompatibleDC(screen);
@@ -738,6 +993,10 @@ int main(int argc, char **argv) {
     SelectObject(dc, dib);
     SetBkMode(dc, TRANSPARENT);
     SetTextColor(dc, RGB(0, 0, 0));
+    if (argc > 2 && strcmp(argv[1], "1376") == 0) {
+        round76(dc, screen, argv[2]);
+        return 0;
+    }
     printf("dpi %d %d\n", GetDeviceCaps(dc, LOGPIXELSX), GetDeviceCaps(dc, LOGPIXELSY));
     if (argc > 1 && strcmp(argv[1], "1366") == 0) {
         round66(dc);

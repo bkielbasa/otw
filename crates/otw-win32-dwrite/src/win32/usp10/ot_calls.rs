@@ -448,7 +448,9 @@ pub(super) fn script_text_out(ctx: &ApiContext, memory: &mut dyn GuestMemory, a:
         return hr;
     }
     let count = count.max(0) as usize;
-    let analysis = item_analysis(ctx, memory, hdc, psc, psa);
+    // Drawn with the DC's font as it is now, not the cache's (#1376).
+    let raster = dc_raster(ctx, hdc);
+    let analysis = analysis_with(memory, psa, raster);
     let mut glyphs = read_u16s(memory, glyphs_at, count);
     let mut advances = read_i32s(memory, if justify_at != 0 { justify_at } else { advances_at }, count);
     let mut natural = read_i32s(memory, advances_at, count);
@@ -477,7 +479,7 @@ pub(super) fn script_text_out(ctx: &ApiContext, memory: &mut dyn GuestMemory, a:
     x += sx;
     y += sy;
     let rect = read_rect(memory, rect_at);
-    let drawn = if analysis.no_glyph_index() && raster_dc(ctx, memory, hdc, psc).is_some() {
+    let drawn = if analysis.no_glyph_index() && raster {
         // Characters in the DC's bitmap face, as ExtTextOutW draws them
         // (#799): each at its advance, in Uniscribe's order and unshaped
         // (ETO_IGNORELANGUAGE: GDI does not shape them again, #798).

@@ -85,7 +85,7 @@ pub(super) fn script_shape(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[
     // of the chain look at the DC's font themselves (`item_analysis`).
     let analysis = item_analysis(ctx, memory, hdc, psc, psa);
     let text = read_u16s(memory, chars, count as usize);
-    let raster = raster_dc(ctx, memory, hdc, psc).is_some();
+    let raster = cache_raster(ctx, memory, hdc, psc).is_some();
     if raster && raster_lacks_script(analysis.script()) {
         return shaping::USP_E_SCRIPT_NOT_IN_FONT;
     }
@@ -139,8 +139,9 @@ pub(super) fn script_place(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[
     // fNoGlyphIndex on a raster font: the characters' advances in its
     // bitmap face, as GetTextExtentExPointW gives them, unshaped (they
     // are Uniscribe's glyphs already, #798); on a scaled DC each one's
-    // device advance scaled back on its own (#1289).
-    let raster = if analysis.no_glyph_index() { raster_dc(ctx, memory, hdc, psc).and_then(|dc| gdi::mixed::each_advance_on_dc(ctx, dc, &glyphs)) } else { None };
+    // device advance scaled back on its own (#1289). The face as the DC
+    // the cache was first used on realized it (#1376).
+    let raster = if analysis.no_glyph_index() { cache_raster(ctx, memory, hdc, psc).map(|face| gdi::mixed::each_advance_in(ctx, &face, &glyphs)) } else { None };
     for (k, (&glyph, &attr)) in glyphs.iter().zip(&visattrs).enumerate() {
         if attr & ZERO_WIDTH != 0 {
             advances.push(0);

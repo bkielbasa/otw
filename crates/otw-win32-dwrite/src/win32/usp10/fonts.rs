@@ -17,7 +17,8 @@ pub(super) fn dc_font(ctx: &ApiContext, hdc: u32) -> Option<(Font, LogFont)> {
 }
 
 /// The font of a SCRIPT_CACHE (`psc`), made from the DC's when it has
-/// none yet (E_PENDING without a DC).
+/// none yet (E_PENDING without a DC). Once made, the cache's font is the
+/// one it measures with, whatever DC it is given (`Cache`, #1376).
 pub(super) fn cache_font(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, psc: u64) -> Result<Font, u32> {
     if psc == 0 {
         return Err(E_INVALIDARG);
@@ -32,33 +33,47 @@ pub(super) fn cache_font(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u3
         return Err(E_PENDING);
     }
     let (font, _) = dc_font(ctx, hdc).ok_or(E_INVALIDARG)?;
-    let raster_dc = (!ttfont::is_truetype(ctx, hdc)).then_some(hdc);
+    let raster = if ttfont::is_truetype(ctx, hdc) { None } else { gdi::mixed::raster_on_dc(ctx, hdc) };
     let token = alloc(ctx, 16);
-    ctx.shared.borrow_mut().ext.get_mut::<State>().caches.insert(token, Cache { font: font.clone(), raster_dc });
+    ctx.shared.borrow_mut().ext.get_mut::<State>().caches.insert(token, Cache { font: font.clone(), raster });
     write_ptr(memory, psc, u64::from(token));
     Ok(font)
 }
 
-/// The DC whose raster font (System, MS Sans Serif: a bitmap face) the
-/// item chain's calls measure and draw with (#799): `hdc` when its font
-/// is one, else (no DC given) the one the cache was made on, while it
-/// lives; None for a TrueType font.
-pub(super) fn raster_dc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, psc: u64) -> Option<u32> {
-    if hdc != 0 {
-        return (!ttfont::is_truetype(ctx, hdc)).then_some(hdc);
-    }
+/// The raster font (System, MS Sans Serif: a bitmap face) the item
+/// chain's calls measure with (#799), as realized on the DC the cache
+/// was first used on (#1376: not the DC given now, which may have
+/// another mapping or font); with no cache yet, `hdc`'s. None for a
+/// TrueType font.
+pub(super) fn cache_raster(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, psc: u64) -> Option<gdi::DeviceFont> {
     let token = if psc != 0 { read_ptr(memory, psc) as u32 } else { 0 };
-    let shared = ctx.shared.borrow();
-    let dc = shared.ext.get::<State>().caches.get(&token)?.raster_dc?;
-    shared.gdi.dcs.contains_key(&dc).then_some(dc)
+    if let Some(cache) = ctx.shared.borrow().ext.get::<State>().caches.get(&token) {
+        return cache.raster.clone();
+    }
+    dc_raster(ctx, hdc).then(|| gdi::mixed::raster_on_dc(ctx, hdc)).flatten()
+}
+
+/// Whether the DC's font is a raster one: ScriptTextOut draws with the
+/// DC's font as it is, a raster font's glyphs as its characters, whatever
+/// the cache was made for (#1376: an Arial cache's glyphs 36 69 3 70 71
+/// drawn on MS Sans Serif's DC as those characters).
+pub(super) fn dc_raster(ctx: &ApiContext, hdc: u32) -> bool {
+    hdc != 0 && ctx.shared.borrow().gdi.dcs.contains_key(&hdc) && !ttfont::is_truetype(ctx, hdc)
 }
 
 /// An item's SCRIPT_ANALYSIS at `psa` (0: none) as the chain's calls use
-/// it: with fNoGlyphIndex when the DC's (or the cache's) font is a raster
-/// one, whatever the caller's says (Windows does not set it there, #829).
+/// it: with fNoGlyphIndex when the cache's font (with none yet, the DC's)
+/// is a raster one, whatever the caller's says (Windows does not set it
+/// there, #829).
 pub(super) fn item_analysis(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, psc: u64, psa: u64) -> Analysis {
+    let raster = cache_raster(ctx, memory, hdc, psc).is_some();
+    analysis_with(memory, psa, raster)
+}
+
+/// The SCRIPT_ANALYSIS at `psa`, with fNoGlyphIndex when `raster`.
+pub(super) fn analysis_with(memory: &mut dyn GuestMemory, psa: u64, raster: bool) -> Analysis {
     let analysis = Analysis(if psa != 0 { read_u32(memory, psa) } else { 0 });
-    if !analysis.no_glyph_index() && raster_dc(ctx, memory, hdc, psc).is_some() {
+    if !analysis.no_glyph_index() && raster {
         return analysis.with(15, true);
     }
     analysis
