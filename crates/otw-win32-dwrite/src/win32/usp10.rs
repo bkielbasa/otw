@@ -942,3 +942,5 @@ mod edit_tests;
 mod run_abc_tests;
 #[cfg(test)]
 mod glyph_abc_tests;
+#[cfg(test)]
+mod measured_kern_tests;

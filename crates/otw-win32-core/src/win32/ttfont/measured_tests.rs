@@ -238,8 +238,16 @@ fn extents_widths_and_abc_sums_agree_with_windows() {
                 let _ = memory.write_bytes(0x900, &[0u8; 16]);
                 user(&ctx, &mut memory, "DrawTextW", &[hdc, 0x600, units.len() as u32, 0x900, 0x400 | 0x20 | 0x800]);
                 let r = i32s(&mut memory, 0x900, 4);
-                // (Where Windows kerns the line, its pairs' amounts are
-                // Windows' fonts', not the stand-ins': not compared.)
+                // The extent with Windows' kerning of each adjacent pair
+                // (#1420) is DrawTextW's width, kerned or not.
+                let kerning = font.measured_kerning().expect("measured");
+                let glyphs: Vec<u16> = text.chars().map(|c| font.glyph(c as u32)).collect();
+                let pairs: i32 = glyphs.windows(2).map(|g| kerning.kerning(g[0], g[1])).sum();
+                if measured + pairs != width {
+                    wrong.push(format!("{} {} {} at {height}, {text:?}: kerned {} for {width}", face.face, face.weight, face.italic, measured + pairs));
+                }
+                // (Kerned, DrawTextW's line is Uniscribe's, which this crate
+                // has not: replayed in otw-win32-dwrite, usp10/measured_kern_tests.rs.)
                 if width != measured {
                     kerned += 1;
                     continue;

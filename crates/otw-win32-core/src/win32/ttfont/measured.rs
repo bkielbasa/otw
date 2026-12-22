@@ -22,6 +22,12 @@
 //! take these alike; DirectWrite's measuring (its own font collection,
 //! `FaceData::device_advance`) does not.
 //!
+//! DrawText's kerning is Windows' too (#1420, `Measured::kerning`): the
+//! amount DrawTextW kerns each pair of characters by, measured pair by
+//! pair; Uniscribe's lines (`usp10`'s ScriptStringAnalyse, which DrawText
+//! draws and measures with) kern by it in place of the stand-in's own
+//! `kern` feature, and not at all in Tahoma and Segoe UI Italic.
+//!
 //! The face Windows gives for a weight (scripts/windows-oracle/width1377.c
 //! `weights`, every 50 from 100 to 900): the regular face to 550, at 600
 //! the regular face emboldened (each width but a zero one a pixel more,
@@ -46,6 +52,8 @@ use crate::win32::{
 
 #[path = "measured_data.rs"]
 mod measured_data;
+#[path = "measured_kern_data.rs"]
+mod measured_kern_data;
 
 /// A face's measured characters and sizes (`measured_data`).
 pub(super) struct MeasuredFace {
@@ -59,6 +67,10 @@ pub(super) struct MeasuredFace {
     /// Each character's design advance, in font units.
     pub design: &'static [u16],
     pub sizes: &'static [MeasuredSize],
+    /// What DrawText kerns a pair of the characters by, in font units:
+    /// (first << 21 | second << 10 | amount + 512), the characters'
+    /// indices, ascending (none: it does not kern).
+    pub kerning: &'static [u32],
 }
 
 /// A face's numbers at an em of `ppem` pixels.
@@ -81,6 +93,8 @@ pub struct Measured {
     size: &'static MeasuredSize,
     emboldened: bool,
     widths: Arc<HashMap<u16, i32>>,
+    /// DrawText's kerning at this size by the pair of glyphs (not 0).
+    kerning: Arc<HashMap<(u16, u16), i32>>,
 }
 
 /// The stand-in OTW's set has for each family (another font a host has
@@ -145,6 +159,26 @@ fn widths_by_glyph(face: &MeasuredFace, size: &MeasuredSize, glyph: &dyn Fn(u32)
     out
 }
 
+/// The face's kerning at `ppem` by the pair of glyphs of `data` its
+/// characters are (the first pair of characters decides a pair of glyphs):
+/// each amount scaled and rounded, as DrawText's are at every size
+/// measured (#1420).
+fn kerning_by_glyph(face: &MeasuredFace, ppem: i32, glyph: &dyn Fn(u32) -> u16) -> HashMap<(u16, u16), i32> {
+    let upem = i32::from(face.upem);
+    let characters: Vec<u32> = face.runs.iter().flat_map(|&(first, count)| u32::from(first)..u32::from(first) + u32::from(count)).collect();
+    let mut out = HashMap::new();
+    for &pair in face.kerning {
+        let amount = (pair & 0x3FF) as i32 - 512;
+        let pixels = (2 * amount * ppem + upem).div_euclid(2 * upem);
+        let (a, b) = (glyph(characters[(pair >> 21) as usize]), glyph(characters[(pair >> 10 & 0x7FF) as usize]));
+        if a != 0 && b != 0 {
+            out.entry((a, b)).or_insert(pixels);
+        }
+    }
+    out.retain(|_, pixels| *pixels != 0);
+    out
+}
+
 /// The measured numbers for a font asked for as `family` (after
 /// FontSubstitutes) at `weight` and `italic`, realized as `face` at a
 /// whole `ppem`; None where Windows' are not measured.
@@ -155,16 +189,21 @@ pub(super) fn measured(family: &str, weight: i32, italic: bool, face: &Face, dat
         return None;
     }
     let size = windows.sizes.iter().find(|s| f32::from(s.ppem) == ppem)?;
-    type Cache = HashMap<(usize, usize, u8), (Arc<FaceData>, Arc<HashMap<u16, i32>>)>;
+    type Glyphs = (Arc<HashMap<u16, i32>>, Arc<HashMap<(u16, u16), i32>>);
+    type Cache = HashMap<(usize, usize, u8), (Arc<FaceData>, Glyphs)>;
     static CACHE: OnceLock<Mutex<Cache>> = OnceLock::new();
     let key = (Arc::as_ptr(data) as usize, at, size.ppem);
     let mut cache = CACHE.get_or_init(|| Mutex::new(HashMap::new())).lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let widths = cache
+    let (widths, kerning) = cache
         .entry(key)
-        .or_insert_with(|| (data.clone(), Arc::new(widths_by_glyph(windows, size, &|c| data.glyph_index(c)))))
+        .or_insert_with(|| {
+            let glyph = |c| data.glyph_index(c);
+            let kerning = kerning_by_glyph(windows, i32::from(size.ppem), &glyph);
+            (data.clone(), (Arc::new(widths_by_glyph(windows, size, &glyph)), Arc::new(kerning)))
+        })
         .1
         .clone();
-    Some(Measured { size, emboldened, widths })
+    Some(Measured { size, emboldened, widths, kerning })
 }
 
 /// `measured` for a LOGFONT realized as `font`: the name it asks for
@@ -185,7 +224,31 @@ pub(super) fn for_logfont(db: &fonts::FontDb, state: &super::State, lf: &LogFont
     measured(family, weight, lf.italic, &font.face, &font.data, font.ppem)
 }
 
+impl super::Font {
+    /// Windows' kerning for a font standing in for Segoe UI, Tahoma or
+    /// Arial (`Measured::kerning`), upright: what Uniscribe's lines
+    /// (DrawText's) kern it by in place of the font's own kerning. None:
+    /// the font's own.
+    pub fn measured_kerning(&self) -> Option<&Measured> {
+        self.measured.as_ref().filter(|_| self.turn == super::Turn::Upright)
+    }
+}
+
 impl Measured {
+    /// What DrawTextW kerns the pair of glyphs by, in pixels (#1420,
+    /// scripts/windows-oracle/width1377.c `pairs`, runs 51130964215 and
+    /// 51131604575): Segoe UI's regular, bold and semibold faces (the
+    /// regular one emboldened at 600 too) and Arial's four by the pairs
+    /// their own kerning (GPOS) gives, some of which GetKerningPairs has
+    /// not; Tahoma and Segoe UI Italic not at all, though
+    /// GetKerningPairs gives them pairs. Each pair's amount in font units
+    /// scaled to the em and rounded (floor(amount * em / units + 0.5)),
+    /// at every size measured; a line's kerning is its pairs' sum.
+    /// GetTextExtentPoint32 and TextOut do not kern.
+    pub fn kerning(&self, left: u16, right: u16) -> i32 {
+        self.kerning.get(&(left, right)).copied().unwrap_or(0)
+    }
+
     /// Whether Windows emboldens the face (TEXTMETRIC's weight is 700).
     pub fn emboldened(&self) -> bool {
         self.emboldened

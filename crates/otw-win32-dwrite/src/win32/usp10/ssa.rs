@@ -207,6 +207,21 @@ struct Shaper<'a> {
     device: Option<&'a gdi::DeviceFont>,
 }
 
+/// A left-to-right run's advances kerned by `kerning` (Windows' measured
+/// pairs, `ttfont::Font::measured_kerning`): each glyph of font `font`
+/// by its pair with the next, both visible and not zero-width. On Windows
+/// (#1420, scripts/windows-oracle/width1377.c `pairs` and `dt`) DrawTextW
+/// of a line in Segoe UI or Arial is GetTextExtentPoint32W's width with
+/// each adjacent pair's amount, as two characters alone measure it.
+fn kern_measured(kerning: &dyn Fn(u16, u16) -> i32, font: usize, glyphs: &[LinkedGlyph], visattrs: &[u16], advances: &mut [i32]) {
+    let shown = |g: usize| glyphs[g].font == font && glyphs[g].visible && visattrs.get(g).is_some_and(|&a| a & ZERO_WIDTH == 0);
+    for g in 1..glyphs.len().min(advances.len()) {
+        if shown(g - 1) && shown(g) {
+            advances[g - 1] += kerning(glyphs[g - 1].glyph, glyphs[g].glyph);
+        }
+    }
+}
+
 /// Each item of a string shaped and placed, as ScriptStringAnalyse(SSA_GLYPHS)
 /// does it (and GDI's text of complex scripts, `lpk`): a glyph per
 /// character, the script's OpenType features in the run's font, GPOS;
@@ -282,14 +297,21 @@ fn shape_items(shaper: &Shaper, text: &[u16], items: &[Item], flags: u32, hidden
             Some(measure) => measure(&codes),
             None => shaped.glyphs.iter().zip(&shaped.visattrs).map(|(g, &attr)| if attr & ZERO_WIDTH != 0 || !g.visible { 0 } else { shaper.fonts[g.font].advance(g.glyph) }).collect(),
         };
+        // A font standing in for Segoe UI, Tahoma or Arial kerns as
+        // Windows' face does, not by its own `kern` (#1420).
+        let measured = shaper.fonts.get(font_k).filter(|_| shaper.raster.is_none()).and_then(|f| f.measured_kerning());
         // GPOS: kerning and marks on their bases.
         let mut offsets = if !glyphs.is_empty() && glyphs.len() == advances.len() {
             let font = &shaper.fonts[font_k];
-            let positions = shaping::position(tables(font), shaping::script_tag(item.analysis.script()), [0; 4], shaping::default_gpos(item.analysis.script()), &glyphs);
+            let features: Vec<[u8; 4]> = shaping::default_gpos(item.analysis.script()).iter().copied().filter(|t| measured.is_none() || t != b"kern").collect();
+            let positions = shaping::position(tables(font), shaping::script_tag(item.analysis.script()), [0; 4], &features, &glyphs);
             shaping::placements(&positions, &glyphs, item.analysis.reversed(), &mut advances, font_scale(font))
         } else {
             vec![(0, 0); advances.len()]
         };
+        if let Some(measured) = measured.filter(|_| !item.analysis.reversed()) {
+            kern_measured(&|a, b| measured.kerning(a, b), font_k, &shaped.glyphs, &shaped.visattrs, &mut advances);
+        }
         // On a raster font's DC the bitmap face keeps what TextOutW keeps
         // of a shaped line: a cluster of one character it has, still that
         // character's glyph and not moved, at the face's advance.

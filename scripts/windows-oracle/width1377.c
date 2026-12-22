@@ -283,9 +283,87 @@ static void kern(HDC dc) {
     }
 }
 
+/* `pairs` (#1420): the kerning DrawTextW gives each pair of characters,
+ * DT_CALCRECT's width of the two less their GetCharWidth32W widths, for
+ * the characters U+0020..U+007E, U+00A0..U+017F (not the soft hyphen)
+ * and common punctuation the face has, in the faces that kern, at em
+ * heights 11..16, 20, 24, 32 and 2048 (the design units). `pairs greek`:
+ * Arial's four faces with Greek (U+0370..U+03FF) and Cyrillic
+ * (U+0400..U+052F) too, at 16, 24 and 2048. Per face and height ("ph H
+ * chars N singles S": S characters whose DrawTextW width alone is not
+ * their width), a line per first character with its non-zero pairs:
+ * "p FIRST: SECOND=AMOUNT ...". */
+static void pairs(HDC dc, int greek) {
+    static const FACE KERNED[] = {
+        {L"Segoe UI", 400, 0}, {L"Segoe UI", 700, 0}, {L"Segoe UI Semibold", 400, 0}, {L"Segoe UI", 600, 0},
+        {L"Arial", 400, 0}, {L"Arial", 700, 0}, {L"Arial", 400, 1}, {L"Arial", 700, 1},
+    };
+    static const int HEIGHTS[] = {11, 12, 13, 14, 15, 16, 20, 24, 32, 2048};
+    static const int GREEK_HEIGHTS[] = {16, 24, 2048};
+    static const wchar_t PUNCT[] = {0x2013, 0x2014, 0x2018, 0x2019, 0x201A, 0x201C, 0x201D, 0x201E, 0x2020,
+                                    0x2021, 0x2022, 0x2026, 0x2030, 0x2039, 0x203A, 0x20AC, 0x2122};
+    static wchar_t all[1024], chars[1024];
+    static WORD glyphs[1024];
+    static INT widths[1024];
+    static char line[32768];
+    int n = 0;
+    for (int c = 0x20; c <= 0x17F; c++)
+        if (c < 0x7F || (c >= 0xA0 && c != 0xAD))
+            all[n++] = (wchar_t)c;
+    for (int i = 0; i < (int)(sizeof PUNCT / sizeof PUNCT[0]); i++)
+        all[n++] = PUNCT[i];
+    if (greek)
+        for (int c = 0x370; c <= 0x52F; c++)
+            all[n++] = (wchar_t)c;
+    const int *heights = greek ? GREEK_HEIGHTS : HEIGHTS;
+    int nheights = greek ? (int)(sizeof GREEK_HEIGHTS / sizeof GREEK_HEIGHTS[0]) : (int)(sizeof HEIGHTS / sizeof HEIGHTS[0]);
+    for (int f = greek ? 4 : 0; f < (int)(sizeof KERNED / sizeof KERNED[0]); f++) {
+        printf("pf \"%ls\" weight %d italic %d\n", KERNED[f].face, KERNED[f].weight, KERNED[f].italic);
+        for (int k = 0; k < nheights; k++) {
+            HFONT font = make(&KERNED[f], -heights[k], 0);
+            HGDIOBJ old = SelectObject(dc, font);
+            GetGlyphIndicesW(dc, all, n, glyphs, GGI_MARK_NONEXISTING_GLYPHS);
+            int m = 0, singles = 0;
+            for (int i = 0; i < n; i++) {
+                if (glyphs[i] == 0xFFFF)
+                    continue;
+                chars[m] = all[i];
+                GetCharWidth32W(dc, all[i], all[i], &widths[m]);
+                RECT r = {0, 0, 0, 0};
+                DrawTextW(dc, &chars[m], 1, &r, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
+                if (r.right - r.left != widths[m])
+                    singles++;
+                m++;
+            }
+            printf("ph %d chars %d singles %d\n", -heights[k], m, singles);
+            for (int a = 0; a < m; a++) {
+                int at = sprintf(line, "p %04X:", chars[a]), any = 0;
+                for (int b = 0; b < m; b++) {
+                    wchar_t two[2] = {chars[a], chars[b]};
+                    RECT r = {0, 0, 0, 0};
+                    DrawTextW(dc, two, 2, &r, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
+                    int amount = (int)(r.right - r.left) - widths[a] - widths[b];
+                    if (amount != 0 && at < (int)sizeof line - 32) {
+                        at += sprintf(line + at, " %04X=%d", chars[b], amount);
+                        any = 1;
+                    }
+                }
+                if (any)
+                    printf("%s\n", line);
+            }
+            SelectObject(dc, old);
+            DeleteObject(font);
+        }
+    }
+}
+
 int main(int argc, char **argv) {
     HDC screen = GetDC(NULL);
     HDC dc = CreateCompatibleDC(screen);
+    if (argc > 1 && !strcmp(argv[1], "pairs")) {
+        pairs(dc, argc > 2 && !strcmp(argv[2], "greek"));
+        return 0;
+    }
     if (argc > 1 && !strcmp(argv[1], "dt")) {
         drawn(dc);
         return 0;

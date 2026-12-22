@@ -17,17 +17,26 @@ Only measured numbers: no outlines, bitmaps, names or other data of the
 fonts. The raw output is not in the repository (the probe's notes say how
 to make it again).
 
-usage: scripts/gen-measured-widths.py RAW.txt RAW-dt.txt
-  writes crates/otw-win32-core/src/win32/ttfont/measured_data.rs and
+Kerning (#1420, the `pairs` rounds): per face, the amount DrawTextW kerns
+each pair of characters by at an em of 2048 (the design units), where it
+is not 0; at every other measured em DrawTextW's amount is that scaled
+and rounded (floor(amount * em / 2048 + 0.5)), which this checks. Tahoma
+and Segoe UI Italic are not kerned (no pairs).
+
+usage: scripts/gen-measured-widths.py RAW.txt RAW-dt.txt RAW-pairs.txt RAW-greek.txt
+  writes crates/otw-win32-core/src/win32/ttfont/measured_data.rs,
+  crates/otw-win32-core/src/win32/ttfont/measured_kern_data.rs and
   crates/otw-win32-core/src/win32/ttfont/testdata/width1377-windows.txt
 """
 import os
 import sys
+import unicodedata
 
 from fontTools.ttLib import TTFont
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, 'crates/otw-win32-core/src/win32/ttfont/measured_data.rs')
+KERN = os.path.join(ROOT, 'crates/otw-win32-core/src/win32/ttfont/measured_kern_data.rs')
 KEPT = os.path.join(ROOT, 'crates/otw-win32-core/src/win32/ttfont/testdata/width1377-windows.txt')
 
 # The faces the table has: (the probe's font line's start, family, bold,
@@ -90,6 +99,56 @@ def parse(path):
     return faces
 
 
+def parse_pairs(paths):
+    """{pf line: {em: {(first, second): amount}}} from the `pairs` rounds."""
+    faces, cur, em = {}, None, None
+    for path in paths:
+        for line in open(path, encoding='utf-8'):
+            line = line.rstrip('\r\n')
+            if line.startswith('pf '):
+                cur = faces.setdefault(line[3:], {})
+            elif line.startswith('ph '):
+                p = line.split()
+                em = -int(p[1])
+                assert p[5] == '0', line
+                cur.setdefault(em, {})
+            elif line.startswith('p '):
+                first, rest = line[2:].split(':')
+                for item in rest.split():
+                    second, amount = item.split('=')
+                    key = (int(first, 16), int(second, 16))
+                    # A combining mark (U+0483..U+0489) is not kerned:
+                    # its ink makes the pair wider or narrower.
+                    if any(unicodedata.category(chr(c)) in ('Mn', 'Me') for c in key):
+                        continue
+                    assert cur[em].get(key, int(amount)) == int(amount), (line, key)
+                    cur[em][key] = int(amount)
+    return faces
+
+
+def kerning(measured, key, cps, upem):
+    """The face's pairs of characters it and its stand-in have, in design
+    units, checked against every measured em."""
+    sizes = measured.get(key)
+    if sizes is None:
+        return []
+    design = sizes[upem]
+    for em, amounts in sizes.items():
+        for pair in set(amounts) | set(design):
+            # (Greek and Cyrillic are measured at 16, 24 and 2048 alone.)
+            if em not in (16, 24, upem) and any(0x370 <= c < 0x530 for c in pair):
+                continue
+            want = (2 * design.get(pair, 0) * em + upem) // (2 * upem)
+            assert amounts.get(pair, 0) == want, (key, em, pair)
+    index = {cp: i for i, cp in enumerate(cps)}
+    out = []
+    for (a, b), v in sorted(design.items()):
+        if a in index and b in index:
+            assert index[a] < 2048 and index[b] < 2048 and -512 <= v < 512, (key, a, b, v)
+            out.append(index[a] << 21 | index[b] << 10 | (v + 512))
+    return out
+
+
 def runs(cps):
     out = []
     for cp in cps:
@@ -115,6 +174,7 @@ def wrap(items, indent, width=140):
 def main():
     raw, dt = sys.argv[1], sys.argv[2]
     faces = parse(raw)
+    measured = parse_pairs(sys.argv[3:5])
     out = []
     total = 0
     for key, family, bold, italic, file in FACES:
@@ -140,7 +200,8 @@ def main():
                     deltas.append(index[cp] << 4 | (delta + 8))
             total += len(deltas)
             sizes.append((ppem, ascent, descent, external, average, maximum, deltas))
-        out.append((family, bold, italic, upem, runs(cps), [f['design'][cp] for cp in cps], sizes))
+        kern = kerning(measured, key, cps, upem)
+        out.append((family, bold, italic, upem, runs(cps), [f['design'][cp] for cp in cps], sizes, kern))
 
     src = [
         '//! Advance widths and cells GDI gives Segoe UI, Tahoma and Arial (#1377):',
@@ -160,12 +221,23 @@ def main():
         '//! the widths that are not the design advance scaled and rounded, each as',
         '//! (index << 4 | width - scaled + 8), the index into the face\'s',
         '//! characters (`runs`, ascending).',
+        '//!',
+        "//! Kerning (#1420): the amount DrawTextW kerns a pair of those characters",
+        '//! by at an em of 2048 pixels (the design units) where it is not 0, as',
+        "//! (first << 21 | second << 10 | amount + 512), the characters' indices,",
+        '//! ascending; at the other ems it measured (11 to',
+        "//! 16, 20, 24 and 32) DrawTextW's amount is that scaled and rounded. The",
+        "//! pairs of U+0020..U+007E, U+00A0..U+017F and common punctuation, and in",
+        '//! Arial Greek and Cyrillic too (runs 51130964215 and 51131604575, the',
+        "//! probe's `pairs` rounds). Tahoma and Segoe UI Italic: none, DrawTextW",
+        '//! does not kern them.',
         '',
+        'use super::measured_kern_data::KERNING as K;',
         'use super::{MeasuredFace as F, MeasuredSize as S};',
         '',
         'pub(super) const FACES: [F; %d] = [' % len(out),
     ]
-    for family, bold, italic, upem, rs, design, sizes in out:
+    for at, (family, bold, italic, upem, rs, design, sizes, kern) in enumerate(out):
         src.append('    F {')
         src.append('        family: "%s",' % family)
         src.append('        bold: %s,' % ('true' if bold else 'false'))
@@ -187,9 +259,29 @@ def main():
                 src.append(wrap([str(d) for d in deltas], '                '))
                 src.append('            ] },')
         src.append('        ],')
+        src.append('        kerning: K[%d],' % at)
         src.append('    },')
     src.append('];')
     open(OUT, 'w').write('\n'.join(src) + '\n')
+
+    # The kerning in a file of its own (a source file's length is limited).
+    src = [
+        '//! The pairs DrawTextW kerns in Segoe UI and Arial (#1420), a face of',
+        "//! `measured_data::FACES` each, in its order: generated by",
+        '//! scripts/gen-measured-widths.py; do not edit by hand. What the numbers',
+        "//! are and where they are from: `measured_data`'s header.",
+        '',
+        'pub(super) const KERNING: [&[u32]; %d] = [' % len(out),
+    ]
+    for family, bold, italic, upem, rs, design, sizes, kern in out:
+        if kern:
+            src.append('    &[')
+            src.append(wrap([str(k) for k in kern], '        '))
+            src.append('    ],')
+        else:
+            src.append('    &[],')
+    src.append('];')
+    open(KERN, 'w').write('\n'.join(src) + '\n')
 
     # The replay's lines: every face's font and cell lines, each height's
     # TEXTMETRIC and extents, the widths at KEPT_WIDTHS, DrawText's lines.
@@ -210,7 +302,7 @@ def main():
         elif line.startswith('d '):
             kept.append(line)
     open(KEPT, 'w').write('\n'.join(kept) + '\n')
-    print('faces %d, characters %d, widths kept %d, %d bytes of source' % (len(out), sum(len(o[5]) for o in out), total, os.path.getsize(OUT)), file=sys.stderr)
+    print('faces %d, characters %d, widths kept %d, kerning pairs %d, %d bytes of source' % (len(out), sum(len(o[5]) for o in out), total, sum(len(o[7]) for o in out), os.path.getsize(OUT) + os.path.getsize(KERN)), file=sys.stderr)
 
 
 if __name__ == '__main__':

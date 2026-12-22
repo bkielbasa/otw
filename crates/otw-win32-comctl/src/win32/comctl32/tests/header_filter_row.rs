@@ -324,8 +324,10 @@ fn the_filter_row_is_drawn_as_on_windows() {
     // way, a known count: in the text slots (Windows' grey words in an
     // empty filter, its fonts' letters), the funnel, the titles' last two
     // rows (OTW's flat look and theme parts), right of the items. Fewer
-    // in the text slots since OTW's fonts measure as Windows', #1377.)
-    assert_eq!((compared, own), (86960, [47426, 5568, 15864, 29110]));
+    // in the text slots since OTW's fonts measure as Windows', #1377;
+    // more again since their letters are kerned as Windows', #1420: the
+    // stand-ins' other letters at Windows' places.)
+    assert_eq!((compared, own), (86960, [47738, 5568, 15864, 29110]));
 }
 
 /// Columns of the row y (in the cell 0..`to`) whose pixel is `colour`.

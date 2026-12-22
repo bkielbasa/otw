@@ -15,7 +15,18 @@
 //! the widths that are not the design advance scaled and rounded, each as
 //! (index << 4 | width - scaled + 8), the index into the face's
 //! characters (`runs`, ascending).
+//!
+//! Kerning (#1420): the amount DrawTextW kerns a pair of those characters
+//! by at an em of 2048 pixels (the design units) where it is not 0, as
+//! (first << 21 | second << 10 | amount + 512), the characters' indices,
+//! ascending; at the other ems it measured (11 to
+//! 16, 20, 24 and 32) DrawTextW's amount is that scaled and rounded. The
+//! pairs of U+0020..U+007E, U+00A0..U+017F and common punctuation, and in
+//! Arial Greek and Cyrillic too (runs 51130964215 and 51131604575, the
+//! probe's `pairs` rounds). Tahoma and Segoe UI Italic: none, DrawTextW
+//! does not kern them.
 
+use super::measured_kern_data::KERNING as K;
 use super::{MeasuredFace as F, MeasuredSize as S};
 
 pub(super) const FACES: [F; 11] = [
@@ -107,6 +118,7 @@ pub(super) const FACES: [F; 11] = [
             S { ppem: 40, cell: (43, 11), external: 0, average: 22, max: 103, widths: &[] },
             S { ppem: 48, cell: (52, 13), external: 0, average: 26, max: 123, widths: &[] },
         ],
+        kerning: K[0],
     },
     F {
         family: "Segoe UI",
@@ -209,6 +221,7 @@ pub(super) const FACES: [F; 11] = [
             ] },
             S { ppem: 48, cell: (52, 13), external: 0, average: 28, max: 123, widths: &[] },
         ],
+        kerning: K[1],
     },
     F {
         family: "Segoe UI",
@@ -303,6 +316,7 @@ pub(super) const FACES: [F; 11] = [
             S { ppem: 40, cell: (43, 11), external: 0, average: 22, max: 75, widths: &[] },
             S { ppem: 48, cell: (52, 13), external: 0, average: 26, max: 90, widths: &[] },
         ],
+        kerning: K[2],
     },
     F {
         family: "Segoe UI",
@@ -403,6 +417,7 @@ pub(super) const FACES: [F; 11] = [
             S { ppem: 40, cell: (43, 11), external: 0, average: 24, max: 80, widths: &[] },
             S { ppem: 48, cell: (52, 13), external: 0, average: 28, max: 96, widths: &[] },
         ],
+        kerning: K[3],
     },
     F {
         family: "Segoe UI Semibold",
@@ -501,6 +516,7 @@ pub(super) const FACES: [F; 11] = [
             S { ppem: 40, cell: (43, 11), external: 0, average: 23, max: 103, widths: &[] },
             S { ppem: 48, cell: (52, 13), external: 0, average: 27, max: 123, widths: &[] },
         ],
+        kerning: K[4],
     },
     F {
         family: "Tahoma",
@@ -641,6 +657,7 @@ pub(super) const FACES: [F; 11] = [
             S { ppem: 40, cell: (40, 8), external: 0, average: 18, max: 98, widths: &[] },
             S { ppem: 48, cell: (48, 10), external: 0, average: 21, max: 118, widths: &[] },
         ],
+        kerning: K[5],
     },
     F {
         family: "Tahoma",
@@ -784,6 +801,7 @@ pub(super) const FACES: [F; 11] = [
                 3673,
             ] },
         ],
+        kerning: K[6],
     },
     F {
         family: "Arial",
@@ -1252,6 +1270,7 @@ pub(super) const FACES: [F; 11] = [
                 18103, 18135, 18151, 18774, 18791, 18806, 18823, 18838, 18855, 18870, 18887, 19546, 19911, 20169, 20201,
             ] },
         ],
+        kerning: K[7],
     },
     F {
         family: "Arial",
@@ -1708,6 +1727,7 @@ pub(super) const FACES: [F; 11] = [
                 18873, 19545, 19914, 20169,
             ] },
         ],
+        kerning: K[8],
     },
     F {
         family: "Arial",
@@ -1973,6 +1993,7 @@ pub(super) const FACES: [F; 11] = [
                 19270, 19335, 19543, 20172,
             ] },
         ],
+        kerning: K[9],
     },
     F {
         family: "Arial",
@@ -2288,5 +2309,6 @@ pub(super) const FACES: [F; 11] = [
                 14041, 14681, 15655, 15687, 18103, 18135, 19193, 19546, 19911, 20169,
             ] },
         ],
+        kerning: K[10],
     },
 ];
