@@ -135,8 +135,8 @@ fn a_closed_handle_is_no_handle_to_any_call_as_on_windows() {
 
 #[test]
 fn a_value_never_handed_out_is_no_handle_as_on_windows() {
-    // One where OTW's files are numbered, one where its kernel objects
-    // are (`kobj`).
+    // One far above the process's own handles (its files and finds
+    // among them, #1464), one where its kernel objects are (`kobj`).
     each_bitness(|p| {
         for value in [0x0070_FFF0_i64, i64::from(crate::win32::kobj::FIRST_HANDLE + 0x00F0_0000)] {
             assert_eq!(p.describe("never handed out", value, true), windows("never handed out"), "{value:#x}, x64 {}", p.x64);

@@ -168,6 +168,11 @@ pub struct SharedState {
     /// The contents of mappings backed by the paging file (no file),
     /// as of the last view unmapped or synchronised.
     pub section_bytes: HashMap<u32, Vec<u8>>,
+    /// How many more times DuplicateHandle gave such a mapping's handle
+    /// as its own copy (its bytes are kept by handle, so a copy is the
+    /// same value): a CloseHandle of it closes one of them, the last the
+    /// mapping (#1463).
+    pub section_copies: HashMap<u32, u32>,
     /// The large and small system image lists (SHGetFileInfo).
     pub system_image_lists: [u32; 2],
     /// Class objects registered with CoRegisterClassObject.
@@ -433,6 +438,7 @@ impl Default for SharedState {
             mapped_views: HashMap::new(),
             mapped_files: Default::default(),
             section_bytes: HashMap::new(),
+            section_copies: HashMap::new(),
             token: security::store::default_token(),
         }
     }

@@ -794,6 +794,32 @@ pub fn dispatch(
                 // An open registry key (a copy DuplicateHandle made, #329).
                 return ok(1);
             }
+            if name == "CloseHandle" && ctx.shared.borrow().file_mappings.contains_key(&args[0]) {
+                // A file's mapping: the handle is no handle from now on
+                // (GetHandleInformation, DuplicateHandle and CloseHandle
+                // fail with ERROR_INVALID_HANDLE); its views stay, holding
+                // its section, and what they wrote goes to the file
+                // (#1369, #1463). A paging-file mapping DuplicateHandle
+                // gave as its own copy closes with its last value.
+                let copy = {
+                    let mut shared = ctx.shared.borrow_mut();
+                    match shared.section_copies.get_mut(&args[0]) {
+                        Some(n) => {
+                            *n -= 1;
+                            if *n <= 1 {
+                                shared.section_copies.remove(&args[0]);
+                            }
+                            true
+                        }
+                        None => false,
+                    }
+                };
+                if !copy {
+                    crate::win32::xp::forget_mapping(ctx, memory, args[0]);
+                    ctx.shared.borrow_mut().section_bytes.remove(&args[0]);
+                }
+                return ok(1);
+            }
             // A file's mapping: what its views wrote, to the file (#1369).
             crate::win32::mapped_file::closed(ctx, memory, args[0]);
             {
@@ -1192,7 +1218,7 @@ pub fn dispatch(
                 let clone = shared.files.get(&args[1]).and_then(|f| f.try_clone().ok());
                 match clone {
                     Some(file) => {
-                        let handle = shared.alloc_kernel_handle() | 0x0070_0000;
+                        let handle = shared.alloc_kernel_handle();
                         shared.files.insert(handle, file);
                         if let Some(rights) = rights {
                             shared.file_access.insert(handle, rights);
@@ -1211,8 +1237,15 @@ pub fn dispatch(
                         duplicate_file_port(ctx, args[1], handle);
                         handle
                     }
-                    // (Objects of other kinds: the same handle, as before.)
-                    None => args[1],
+                    // (Objects of other kinds: the same handle, as before.
+                    // A paging-file mapping's is counted: it closes with
+                    // its last CloseHandle, #1463.)
+                    None => {
+                        if shared.file_mappings.contains_key(&args[1]) {
+                            *shared.section_copies.entry(args[1]).or_insert(1) += 1;
+                        }
+                        args[1]
+                    }
                 }
             };
             if duplicate != args[1] {
@@ -1586,7 +1619,7 @@ pub fn dispatch(
                     let entry_name = crt::path_out(ctx, memory, entry_name);
                     write_find_data(memory, args[1], &entry_name, metadata, (details[0].0, &details[0].1));
                     let mut shared = ctx.shared.borrow_mut();
-                    let handle = shared.alloc_kernel_handle() | 0x0071_0000;
+                    let handle = shared.alloc_kernel_handle();
                     shared.finds.insert(handle, crate::win32::FindSearch { entries, next: 1, details });
                     ok(handle)
                 }

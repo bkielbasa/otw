@@ -155,7 +155,7 @@ pub fn open_host_with(
 /// A new guest handle for an open file.
 pub fn register_file(ctx: &ApiContext, file: std::fs::File) -> u32 {
     let mut shared = ctx.shared.borrow_mut();
-    let handle = shared.alloc_kernel_handle() | 0x0070_0000;
+    let handle = shared.alloc_kernel_handle();
     shared.files.insert(handle, file);
     handle
 }
@@ -163,7 +163,7 @@ pub fn register_file(ctx: &ApiContext, file: std::fs::File) -> u32 {
 /// A new guest handle for the NUL device.
 pub fn register_null_device(ctx: &ApiContext) -> u32 {
     let mut shared = ctx.shared.borrow_mut();
-    let handle = shared.alloc_kernel_handle() | 0x0070_0000;
+    let handle = shared.alloc_kernel_handle();
     shared.file_paths.insert(handle, NUL_DEVICE.to_vec());
     handle
 }

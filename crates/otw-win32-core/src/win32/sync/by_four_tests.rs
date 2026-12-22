@@ -86,9 +86,8 @@ fn a_closed_handle_with_any_tag_is_no_handle_not_its_open_neighbour() {
     for wide in [true, false] {
         with_probe(wide, |p| {
             let backing = file(p, 100);
-            // (A file's mapping the program closed is still known to OTW:
-            // #1463.)
-            for (i, kind) in KINDS.into_iter().enumerate().filter(|(_, k)| !matches!(k, Kind::Mapping)) {
+            // (A file's mapping too, #1463.)
+            for (i, kind) in KINDS.into_iter().enumerate() {
                 let open = make(p, kind, 2 * i as u32, backing);
                 let closed = make(p, kind, 2 * i as u32 + 1, backing);
                 assert_eq!(closed, open + 4, "{kind:?}");

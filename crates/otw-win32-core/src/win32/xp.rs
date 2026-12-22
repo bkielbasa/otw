@@ -738,8 +738,10 @@ pub fn take_in_mapping(ctx: &ApiContext, handle: u32, file: &std::fs::File, path
 
 /// The mapping `handle` is closed for good (DuplicateHandle's
 /// DUPLICATE_CLOSE_SOURCE as it gives it to another process, or the
-/// CloseHandle of one another gave this process): what its views wrote
-/// goes to the file, and the handle names no mapping any more (#1400).
+/// CloseHandle of one another gave this process, #1400, or of its own,
+/// #1463): what its views wrote goes to the file, and the handle names no
+/// mapping any more. Its views stay (`mapped_views`, `image_mappings` and
+/// `mapped_file`'s views keep what UnmapViewOfFile needs).
 pub fn forget_mapping(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32) {
     crate::win32::mapped_file::closed(ctx, memory, handle);
     let mut shared = ctx.shared.borrow_mut();

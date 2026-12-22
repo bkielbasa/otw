@@ -28,7 +28,7 @@ pub(super) fn std_handle_for(parent: &ApiContext, parent_pid: u32, pid: u32, han
     }
     // NUL: another number (`prepare` gives it the device).
     if crate::win32::crt::is_null_handle(parent, handle) {
-        return parent.shared.borrow_mut().alloc_kernel_handle() | 0x0070_0000;
+        return parent.shared.borrow_mut().alloc_kernel_handle();
     }
     let inheritable = parent.shared.borrow().own_inheritable.contains(&handle);
     if let Some(own) = kobj::with(|k| {
