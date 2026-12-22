@@ -65,7 +65,211 @@ static const unsigned char stub[] = {
     0xC3,                                                 /* ret */
 };
 
-int main(void) {
+/* Round 1335 (`fpu1321.exe canon1335`): accesses that start canonical
+ * and run past the end of the lower half (or start below the upper
+ * half, or wrap at 2^64), as the CPU faults them and Windows reports
+ * them. Each case loads RAX, RCX, RDX, RBX, RBP, RSI, RDI, XMM0 and XMM1
+ * from a block, runs one instruction, and a vectored handler prints the
+ * exception code, its parameters and RIP's offset from the instruction,
+ * then resumes at the stub's end (which restores RSP). */
+typedef struct {
+    unsigned long long rax, rcx, rdx, rbx, unused, rbp, rsi, rdi;
+    unsigned long long xmm0[2], xmm1[2];
+} Regs;
+
+static unsigned char *canon_code;
+static unsigned long long canon_insn, canon_done;
+static volatile int canon_hit;
+
+static LONG CALLBACK canon_handler(EXCEPTION_POINTERS *e) {
+    EXCEPTION_RECORD *r = e->ExceptionRecord;
+    CONTEXT *c = e->ContextRecord;
+    if (c->Rip < (ULONG_PTR)canon_code || c->Rip >= (ULONG_PTR)canon_code + 0x1000) return EXCEPTION_CONTINUE_SEARCH;
+    canon_hit = 1;
+    printf(" code %08lx params %lu", r->ExceptionCode, r->NumberParameters);
+    if (r->NumberParameters >= 2) printf(" info %llx %llx", (unsigned long long)r->ExceptionInformation[0], (unsigned long long)r->ExceptionInformation[1]);
+    printf(" rip %+lld\n", (long long)(c->Rip - canon_insn));
+    c->Rip = canon_done;
+    return EXCEPTION_CONTINUE_EXECUTION;
+}
+
+static void canon_case(const char *name, const unsigned char *insn, int n, Regs *regs) {
+    static const unsigned char head[] = {
+        0x53, 0x55, 0x56, 0x57,                         /* push rbx, rbp, rsi, rdi */
+        0x49, 0xBB, 0, 0, 0, 0, 0, 0, 0, 0,             /* mov r11, &saved */
+        0x49, 0x89, 0x23,                               /* mov [r11], rsp */
+        0xF3, 0x0F, 0x6F, 0x41, 0x40,                   /* movdqu xmm0, [rcx+0x40] */
+        0xF3, 0x0F, 0x6F, 0x49, 0x50,                   /* movdqu xmm1, [rcx+0x50] */
+        0x48, 0x8B, 0x01,                               /* mov rax, [rcx] */
+        0x48, 0x8B, 0x51, 0x10,                         /* mov rdx, [rcx+0x10] */
+        0x48, 0x8B, 0x59, 0x18,                         /* mov rbx, [rcx+0x18] */
+        0x48, 0x8B, 0x69, 0x28,                         /* mov rbp, [rcx+0x28] */
+        0x48, 0x8B, 0x71, 0x30,                         /* mov rsi, [rcx+0x30] */
+        0x48, 0x8B, 0x79, 0x38,                         /* mov rdi, [rcx+0x38] */
+        0x48, 0x8B, 0x49, 0x08,                         /* mov rcx, [rcx+8] */
+    };
+    static const unsigned char tail[] = {
+        0x49, 0xBB, 0, 0, 0, 0, 0, 0, 0, 0,             /* done: mov r11, &saved */
+        0x49, 0x8B, 0x23,                               /* mov rsp, [r11] */
+        0x0F, 0x77,                                     /* emms */
+        0x5F, 0x5E, 0x5D, 0x5B,                         /* pop rdi, rsi, rbp, rbx */
+        0xC3,                                           /* ret */
+    };
+    unsigned char *p = canon_code;
+    unsigned long long saved = (unsigned long long)(canon_code + 0xF00);
+    memcpy(p, head, sizeof head);
+    memcpy(p + 6, &saved, 8);
+    p += sizeof head;
+    canon_insn = (unsigned long long)p;
+    memcpy(p, insn, n);
+    p += n;
+    canon_done = (unsigned long long)p;
+    memcpy(p, tail, sizeof tail);
+    memcpy(p + 2, &saved, 8);
+    FlushInstructionCache(GetCurrentProcess(), canon_code, 0x1000);
+    printf("%s:", name);
+    canon_hit = 0;
+    ((void (*)(Regs *))canon_code)(regs);
+    if (!canon_hit) printf(" no exception\n");
+}
+
+static void canon1335(void) {
+    static const unsigned char mov_rax_m[] = {0x48, 0x8B, 0x01};          /* mov rax, [rcx] */
+    static const unsigned char mov_eax_m[] = {0x8B, 0x01};                /* mov eax, [rcx] */
+    static const unsigned char mov_m_rax[] = {0x48, 0x89, 0x01};          /* mov [rcx], rax */
+    static const unsigned char mov_rax_bp[] = {0x48, 0x8B, 0x45, 0x00};   /* mov rax, [rbp] (SS) */
+    static const unsigned char mov_bp_rax[] = {0x48, 0x89, 0x45, 0x00};   /* mov [rbp], rax (SS) */
+    static const unsigned char ds_rax_bp[] = {0x3E, 0x48, 0x8B, 0x45, 0x00}; /* mov rax, ds:[rbp] */
+    static const unsigned char ss_rax_m[] = {0x36, 0x48, 0x8B, 0x01};     /* mov rax, ss:[rcx] */
+    static const unsigned char add_m_rax[] = {0x48, 0x01, 0x01};          /* add [rcx], rax */
+    static const unsigned char movdqu_ld[] = {0xF3, 0x0F, 0x6F, 0x01};    /* movdqu xmm0, [rcx] */
+    static const unsigned char movdqu_st[] = {0xF3, 0x0F, 0x7F, 0x01};    /* movdqu [rcx], xmm0 */
+    static const unsigned char fld_m80[] = {0xDB, 0x29};                  /* fld tbyte [rcx] */
+    static const unsigned char fxsave_m[] = {0x0F, 0xAE, 0x01};           /* fxsave [rcx] */
+    static const unsigned char fxrstor_m[] = {0x0F, 0xAE, 0x09};          /* fxrstor [rcx] */
+    static const unsigned char fnsave_m[] = {0xDD, 0x31};                 /* fnsave [rcx] (108 bytes) */
+    static const unsigned char lodsq[] = {0x48, 0xAD};
+    static const unsigned char ss_lodsq[] = {0x36, 0x48, 0xAD};
+    static const unsigned char stosq[] = {0x48, 0xAB};
+    static const unsigned char push_m[] = {0xFF, 0x31};                   /* push qword [rcx] */
+    static const unsigned char cmpxchg16b_m[] = {0x48, 0x0F, 0xC7, 0x09}; /* cmpxchg16b [rcx] */
+    static const unsigned char maskmovdqu[] = {0x66, 0x0F, 0xF7, 0xC1};   /* maskmovdqu xmm0, xmm1 */
+    static const unsigned char ss_maskmovdqu[] = {0x36, 0x66, 0x0F, 0xF7, 0xC1};
+    static const unsigned char maskmovq[] = {0xF2, 0x0F, 0xD6, 0xC0, 0xF2, 0x0F, 0xD6, 0xC9, 0x0F, 0xF7, 0xC1}; /* movdq2q mm0, xmm0; movdq2q mm1, xmm1; maskmovq mm0, mm1 */
+    const unsigned long long top = 0x00007FFFFFFFFFFFULL + 1;
+    Regs r;
+    setvbuf(stdout, NULL, _IONBF, 0);
+    printf("round 1335: rip offsets from the faulting instruction's first byte\n");
+    canon_code = VirtualAlloc((void *)0x123456790000ULL, 0x1000, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE);
+    if (!canon_code) canon_code = VirtualAlloc(NULL, 0x1000, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE);
+    if (!canon_code) { printf("VirtualAlloc failed\n"); return; }
+    AddVectoredExceptionHandler(1, canon_handler);
+#define CASE(name, insn, reg, value) do { memset(&r, 0, sizeof r); r.reg = (value); canon_case(name, insn, sizeof insn, &r); } while (0)
+    CASE("mov rax,[top-8] (ends at the top)", mov_rax_m, rcx, top - 8);
+    CASE("mov rax,[top-4] (crosses)", mov_rax_m, rcx, top - 4);
+    CASE("mov rax,[top-1] (crosses)", mov_rax_m, rcx, top - 1);
+    CASE("mov eax,[top-4] (ends at the top)", mov_eax_m, rcx, top - 4);
+    CASE("mov [top-4],rax (crosses)", mov_m_rax, rcx, top - 4);
+    CASE("add [top-4],rax (crosses)", add_m_rax, rcx, top - 4);
+    CASE("mov rax,[top] (non-canonical)", mov_rax_m, rcx, top);
+    CASE("mov rax,[rbp=top-4] (SS, crosses)", mov_rax_bp, rbp, top - 4);
+    CASE("mov [rbp=top-4],rax (SS, crosses)", mov_bp_rax, rbp, top - 4);
+    CASE("mov rax,[rbp=top] (SS, non-canonical)", mov_rax_bp, rbp, top);
+    CASE("mov rax,[rbp=top-8] (SS, ends at the top)", mov_rax_bp, rbp, top - 8);
+    CASE("mov rax,ds:[rbp=top-4] (DS override, crosses)", ds_rax_bp, rbp, top - 4);
+    CASE("mov rax,ss:[rcx=top-4] (SS override, crosses)", ss_rax_m, rcx, top - 4);
+    CASE("mov rax,[-4] (wraps at 2^64)", mov_rax_m, rcx, 0xFFFFFFFFFFFFFFFCULL);
+    CASE("mov rax,[-8] (ends at 2^64)", mov_rax_m, rcx, 0xFFFFFFFFFFFFFFF8ULL);
+    CASE("mov rax,[-0x1000] (kernel page)", mov_rax_m, rcx, 0xFFFFFFFFFFFFF000ULL);
+    CASE("mov rax,[0xFFFF7FFFFFFFFFFC] (starts below the upper half)", mov_rax_m, rcx, 0xFFFF7FFFFFFFFFFCULL);
+    CASE("mov rax,[0xFFFF800000000000] (upper half's first byte)", mov_rax_m, rcx, 0xFFFF800000000000ULL);
+    CASE("movdqu xmm0,[top-8] (crosses)", movdqu_ld, rcx, top - 8);
+    CASE("movdqu xmm0,[top-16] (ends at the top)", movdqu_ld, rcx, top - 16);
+    CASE("movdqu [top-1],xmm0 (crosses)", movdqu_st, rcx, top - 1);
+    CASE("fld tbyte [top-8] (crosses)", fld_m80, rcx, top - 8);
+    CASE("fld tbyte [top-10] (ends at the top)", fld_m80, rcx, top - 10);
+    CASE("fxsave [top-0x1F0] (crosses)", fxsave_m, rcx, top - 0x1F0);
+    CASE("fxsave [top-0x200] (ends at the top)", fxsave_m, rcx, top - 0x200);
+    CASE("fxrstor [top-0x1F0] (crosses)", fxrstor_m, rcx, top - 0x1F0);
+    CASE("fnsave [top-0x60] (crosses)", fnsave_m, rcx, top - 0x60);
+    CASE("fnsave [top-0x6C] (ends at the top)", fnsave_m, rcx, top - 0x6C);
+    CASE("lodsq rsi=top-4 (crosses)", lodsq, rsi, top - 4);
+    CASE("ss: lodsq rsi=top-4 (crosses)", ss_lodsq, rsi, top - 4);
+    CASE("stosq rdi=top-4 (crosses)", stosq, rdi, top - 4);
+    CASE("push qword [top-4] (crosses)", push_m, rcx, top - 4);
+    CASE("cmpxchg16b [top-16] (ends at the top)", cmpxchg16b_m, rcx, top - 16);
+    /* maskmovdqu: xmm0 the data, xmm1 the mask (top bit of each byte). */
+    memset(&r, 0, sizeof r); r.rdi = top - 8; r.xmm1[0] = 0x80;
+    canon_case("maskmovdqu rdi=top-8 mask byte 0 (in the lower half)", maskmovdqu, sizeof maskmovdqu, &r);
+    memset(&r, 0, sizeof r); r.rdi = top - 8; r.xmm1[0] = 0x80ULL << 56;
+    canon_case("maskmovdqu rdi=top-8 mask byte 7 (the last byte below the top)", maskmovdqu, sizeof maskmovdqu, &r);
+    memset(&r, 0, sizeof r); r.rdi = top - 8; r.xmm1[1] = 0x80ULL << 56;
+    canon_case("maskmovdqu rdi=top-8 mask byte 15 (non-canonical)", maskmovdqu, sizeof maskmovdqu, &r);
+    memset(&r, 0, sizeof r); r.rdi = top - 8;
+    canon_case("maskmovdqu rdi=top-8 mask 0", maskmovdqu, sizeof maskmovdqu, &r);
+    memset(&r, 0, sizeof r); r.rdi = top;
+    canon_case("maskmovdqu rdi=top mask 0", maskmovdqu, sizeof maskmovdqu, &r);
+    memset(&r, 0, sizeof r); r.rdi = top; r.xmm1[0] = 0x80;
+    canon_case("maskmovdqu rdi=top mask byte 0", maskmovdqu, sizeof maskmovdqu, &r);
+    memset(&r, 0, sizeof r); r.rdi = top - 8; r.xmm1[1] = 0x80ULL << 56;
+    canon_case("ss: maskmovdqu rdi=top-8 mask byte 15", ss_maskmovdqu, sizeof ss_maskmovdqu, &r);
+    memset(&r, 0, sizeof r); r.rdi = top - 8; r.xmm1[0] = 0x80;
+    canon_case("ss: maskmovdqu rdi=top-8 mask byte 0", ss_maskmovdqu, sizeof ss_maskmovdqu, &r);
+    memset(&r, 0, sizeof r); r.rdi = top; r.xmm1[0] = 0x80;
+    canon_case("ss: maskmovdqu rdi=top mask byte 0", ss_maskmovdqu, sizeof ss_maskmovdqu, &r);
+    memset(&r, 0, sizeof r); r.rdi = top - 4; r.xmm1[0] = 0x80;
+    canon_case("maskmovq rdi=top-4 mask byte 0", maskmovq, sizeof maskmovq, &r);
+    memset(&r, 0, sizeof r); r.rdi = top - 4; r.xmm1[0] = 0x80ULL << 56;
+    canon_case("maskmovq rdi=top-4 mask byte 7 (non-canonical)", maskmovq, sizeof maskmovq, &r);
+    memset(&r, 0, sizeof r); r.rdi = top - 4;
+    canon_case("maskmovq rdi=top-4 mask 0", maskmovq, sizeof maskmovq, &r);
+    /* Which segment a fault is #SS for, and the pieces of the x87
+     * images and m80 (a piece wholly below the top page faults there
+     * first: #PF at its address; one that crosses is #GP). */
+    {
+        static const unsigned char fs_rax_bp[] = {0x64, 0x48, 0x8B, 0x45, 0x00};      /* mov rax, fs:[rbp] */
+        static const unsigned char gs_rax_bp[] = {0x65, 0x48, 0x8B, 0x45, 0x00};      /* mov rax, gs:[rbp] */
+        static const unsigned char rax_rcx_rbp[] = {0x48, 0x8B, 0x04, 0x29};          /* mov rax, [rcx+rbp] */
+        static const unsigned char rax_rbp_rcx[] = {0x48, 0x8B, 0x44, 0x0D, 0x00};    /* mov rax, [rbp+rcx+0] */
+        static const unsigned char fstp_m80[] = {0xD9, 0xE8, 0xDB, 0x39};             /* fld1; fstp tbyte [rcx] */
+        static const unsigned char fbld_m80[] = {0xDF, 0x21};                         /* fbld [rcx] */
+        static const unsigned char fbstp_m80[] = {0xD9, 0xE8, 0xDF, 0x31};            /* fld1; fbstp [rcx] */
+        static const unsigned char fnstenv_m[] = {0xD9, 0x31};                        /* fnstenv [rcx] (28 bytes) */
+        static const unsigned char o16_fnstenv_m[] = {0x66, 0xD9, 0x31};              /* fnstenv [rcx] (14 bytes) */
+        static const unsigned char fldenv_m[] = {0xD9, 0x21};                         /* fldenv [rcx] */
+        static const unsigned char frstor_m[] = {0xDD, 0x21};                         /* frstor [rcx] */
+        unsigned long long gs = __readgsqword(0x30);
+        printf("gs base %llx\n", gs);
+        CASE("mov rax,fs:[rbp=top-4] (FS override, crosses)", fs_rax_bp, rbp, top - 4);
+        CASE("mov rax,gs:[rbp=top-4-gs] (GS override, crosses)", gs_rax_bp, rbp, top - 4 - gs);
+        memset(&r, 0, sizeof r); r.rcx = top - 4;
+        canon_case("mov rax,[rcx=top-4+rbp=0] (index RBP, crosses)", rax_rcx_rbp, sizeof rax_rcx_rbp, &r);
+        memset(&r, 0, sizeof r); r.rbp = top - 4;
+        canon_case("mov rax,[rbp=top-4+rcx=0] (base RBP in a SIB, crosses)", rax_rbp_rcx, sizeof rax_rbp_rcx, &r);
+        CASE("fld tbyte [top-4] (crosses)", fld_m80, rcx, top - 4);
+        CASE("fld tbyte [top-2] (crosses)", fld_m80, rcx, top - 2);
+        CASE("fstp tbyte [top-8] (crosses)", fstp_m80, rcx, top - 8);
+        CASE("fstp tbyte [top-4] (crosses)", fstp_m80, rcx, top - 4);
+        CASE("fbld [top-8] (crosses)", fbld_m80, rcx, top - 8);
+        CASE("fbstp [top-8] (crosses)", fbstp_m80, rcx, top - 8);
+        CASE("fnstenv [top-4] (crosses)", fnstenv_m, rcx, top - 4);
+        CASE("fnstenv [top-2] (crosses)", fnstenv_m, rcx, top - 2);
+        CASE("fnstenv [top-0x10] (crosses)", fnstenv_m, rcx, top - 0x10);
+        CASE("o16 fnstenv [top-2] (crosses)", o16_fnstenv_m, rcx, top - 2);
+        CASE("o16 fnstenv [top-1] (crosses)", o16_fnstenv_m, rcx, top - 1);
+        CASE("fldenv [top-4] (crosses)", fldenv_m, rcx, top - 4);
+        CASE("fldenv [top-2] (crosses)", fldenv_m, rcx, top - 2);
+        CASE("fldenv [top-0x10] (crosses)", fldenv_m, rcx, top - 0x10);
+        CASE("fnsave [top-4] (crosses)", fnsave_m, rcx, top - 4);
+        CASE("fnsave [top-2] (crosses)", fnsave_m, rcx, top - 2);
+        CASE("frstor [top-4] (crosses)", frstor_m, rcx, top - 4);
+        CASE("frstor [top-0x60] (crosses)", frstor_m, rcx, top - 0x60);
+        CASE("fxsave [top-0x10] (crosses)", fxsave_m, rcx, top - 0x10);
+    }
+#undef CASE
+}
+
+int main(int argc, char **argv) {
     int info[4];
     char brand[49] = {0};
     unsigned char *page, *data, *img;
@@ -80,7 +284,11 @@ int main(void) {
     printf("cpu: %s\n", brand);
     __cpuidex(info, 7, 0);
     printf("fdp_excptn_only %d fcs_fds_deprecated %d\n", (info[1] >> 6) & 1, (info[1] >> 13) & 1);
-    page = VirtualAlloc((void *)0x123456780000ULL, 0x4000, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE);
+    if (argc > 1 && strcmp(argv[1], "canon1335") == 0) {
+        canon1335();
+        return 0;
+    }
+    page =VirtualAlloc((void *)0x123456780000ULL, 0x4000, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE);
     if (!page) page = VirtualAlloc(NULL, 0x4000, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE);
     if (!page) { printf("VirtualAlloc failed\n"); return 1; }
     data = page + 0x1000;

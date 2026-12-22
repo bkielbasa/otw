@@ -639,14 +639,18 @@ impl<M: Memory> Exec<'_, M> {
     }
 
     /// `maskmovq`/`maskmovdqu`: the bytes of `v` whose mask byte has its
-    /// top bit set, to DS:EDI.
+    /// top bit set, to DS:EDI. In 64-bit mode all `n` bytes at RDI must
+    /// be canonical, whatever the mask (none set too): `#GP`, an SS
+    /// override ignored (#1335, measured on an Intel Xeon 8370C; AMD's
+    /// EPYC 7763 page-faults at RDI first when RDI's page is unmapped).
+    /// With no byte set nothing is accessed (no page fault).
     fn mask_move(&mut self, v: u128, mask: u128, n: u32) -> Result<(), Exit> {
         let bits = si::byte_mask(mask, n * 8);
+        let di = self.cpu.gpr[reg::EDI] & self.i.addrsize.mask();
+        let at = self.linear(Seg::Ds, di, n as usize)?;
         if bits == 0 {
             return Ok(());
         }
-        let di = self.cpu.gpr[reg::EDI] & self.i.addrsize.mask();
-        let at = self.linear(Seg::Ds, di)?;
         let (first, last) = (bits.trailing_zeros(), 31 - bits.leading_zeros());
         let mut buf = [0u8; 16];
         let span = &mut buf[first as usize..=last as usize];

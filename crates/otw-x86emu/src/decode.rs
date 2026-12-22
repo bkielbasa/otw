@@ -1,7 +1,7 @@
 //! Fetching, prefixes, ModRM/SIB and operands: what every instruction
 //! shares; [`Cpu::step`] and [`Cpu::run`].
 
-use crate::long::canonical;
+use crate::long::{canonical, canonical_span};
 use crate::memory::Memory;
 use crate::state::{flags, reg, Cpu, Exit, Mode, Seg, Size};
 
@@ -380,7 +380,7 @@ impl<M: Memory> Exec<'_, M> {
             // Not checked here: a non-canonical address faults when it
             // is accessed (`check_at`), after the decoder's `#UD`s, and
             // not for an operand nothing accesses (prefetch).
-            let seg = self.i.seg.unwrap_or(seg);
+            let seg = self.seg_or(seg);
             self.i.mem_ss = seg == Seg::Ss;
             let base = match seg {
                 Seg::Fs | Seg::Gs => self.cpu.base[seg as usize],
@@ -388,16 +388,19 @@ impl<M: Memory> Exec<'_, M> {
             };
             return Ok(Loc::Mem(base.wrapping_add(offset)));
         }
-        Ok(Loc::Mem(self.linear(seg, offset)?))
+        // (32-bit mode: any override counts, the length does not matter.)
+        Ok(Loc::Mem(self.linear_in(self.i.seg.unwrap_or(seg), offset, 1)?))
     }
 
-    /// In 64-bit mode, `#GP` (`#SS` for a stack-segment operand) if the
-    /// ModRM operand's linear address `at` is not canonical. Every access
-    /// to an address from [`Exec::modrm`] goes through this (`load`,
-    /// `store`, `get_rmw` do it).
+    /// In 64-bit mode, `#GP` (`#SS` for a stack-segment operand) if any
+    /// of the `len` bytes of the ModRM operand at linear address `at` is
+    /// not canonical (#1335: the last byte too). Every access to an
+    /// address from [`Exec::modrm`] goes through this (`load`, `store`,
+    /// `get_rmw` do it); the others were checked whole by
+    /// [`Exec::linear_in`], so this passes for them.
     #[inline(always)]
-    pub fn check_at(&self, at: u64) -> Result<(), Exit> {
-        if self.i.long && !canonical(at) {
+    pub fn check_at(&self, at: u64, len: usize) -> Result<(), Exit> {
+        if self.i.long && !canonical_span(at, len as u64) {
             return Err(if self.i.mem_ss { Exit::StackFault } else { Exit::GeneralProtection });
         }
         Ok(())
@@ -412,17 +415,32 @@ impl<M: Memory> Exec<'_, M> {
         }
     }
 
-    /// The linear address of `offset` in the override segment or `seg`.
+    /// The segment of an access whose default segment is `seg`: the
+    /// override's. In 64-bit mode only an FS or GS override counts: the
+    /// CPUs ignore ES, CS, SS and DS prefixes there, for the fault too
+    /// (`ds:[rbp]` past the canonical range is `#SS`, `ss:[rcx]` and
+    /// `ss: lodsq` are `#GP`; measured on Windows x64, #1335).
     #[inline(always)]
-    pub fn linear(&self, seg: Seg, offset: u64) -> Result<u64, Exit> {
-        self.linear_in(self.i.seg.unwrap_or(seg), offset)
+    pub fn seg_or(&self, seg: Seg) -> Seg {
+        match self.i.seg {
+            Some(s) if !self.i.long || matches!(s, Seg::Fs | Seg::Gs) => s,
+            _ => seg,
+        }
     }
 
-    /// The linear address of `offset` in `seg` (no override). In 64-bit
-    /// mode only FS and GS have a base, and the address must be
-    /// canonical: `#SS` for the stack segment, `#GP` for the others.
+    /// The linear address of an access of `len` bytes at `offset` in the
+    /// override segment or `seg` ([`Exec::seg_or`]).
     #[inline(always)]
-    pub fn linear_in(&self, seg: Seg, offset: u64) -> Result<u64, Exit> {
+    pub fn linear(&self, seg: Seg, offset: u64, len: usize) -> Result<u64, Exit> {
+        self.linear_in(self.seg_or(seg), offset, len)
+    }
+
+    /// The linear address of an access of `len` bytes at `offset` in
+    /// `seg` (no override). In 64-bit mode only FS and GS have a base,
+    /// and all `len` bytes must be canonical (#1335): `#SS` for the stack
+    /// segment, `#GP` for the others.
+    #[inline(always)]
+    pub fn linear_in(&self, seg: Seg, offset: u64, len: usize) -> Result<u64, Exit> {
         if !self.i.long {
             return Ok((self.cpu.base[seg as usize].wrapping_add(offset)) & 0xFFFF_FFFF);
         }
@@ -430,7 +448,7 @@ impl<M: Memory> Exec<'_, M> {
             Seg::Fs | Seg::Gs => self.cpu.base[seg as usize].wrapping_add(offset),
             _ => offset,
         };
-        if canonical(at) {
+        if canonical_span(at, len as u64) {
             Ok(at)
         } else if seg == Seg::Ss {
             Err(Exit::StackFault)
@@ -536,7 +554,7 @@ impl<M: Memory> Exec<'_, M> {
 
     #[inline(always)]
     pub fn load(&mut self, at: u64, size: Size) -> Result<u64, Exit> {
-        self.check_at(at)?;
+        self.check_at(at, size.bytes())?;
         let mut b = [0u8; 8];
         self.mem.read(at, &mut b[..size.bytes()])?;
         Ok(u64::from_le_bytes(b))
@@ -544,7 +562,7 @@ impl<M: Memory> Exec<'_, M> {
 
     #[inline(always)]
     pub fn store(&mut self, at: u64, size: Size, value: u64) -> Result<(), Exit> {
-        self.check_at(at)?;
+        self.check_at(at, size.bytes())?;
         self.mem.write(at, &value.to_le_bytes()[..size.bytes()])?;
         Ok(())
     }
@@ -563,7 +581,7 @@ impl<M: Memory> Exec<'_, M> {
         match loc {
             Loc::Reg(r) => Ok(self.reg(r, size)),
             Loc::Mem(at) => {
-                self.check_at(at)?;
+                self.check_at(at, size.bytes())?;
                 let mut b = [0u8; 8];
                 self.mem.read_for_write(at, &mut b[..size.bytes()])?;
                 Ok(u64::from_le_bytes(b))
@@ -598,16 +616,17 @@ impl<M: Memory> Exec<'_, M> {
         self.cpu.gpr[reg::ESP].wrapping_add(delta) & self.sp_mask()
     }
 
-    /// The stack's linear address of ESP + `delta`.
+    /// The stack's linear address of `len` bytes at ESP + `delta` (in
+    /// 64-bit mode `#SS` unless all are canonical).
     #[inline(always)]
-    fn stack_at(&self, delta: u64) -> Result<u64, Exit> {
-        self.linear_in(Seg::Ss, self.sp_plus(delta))
+    fn stack_at(&self, delta: u64, len: usize) -> Result<u64, Exit> {
+        self.linear_in(Seg::Ss, self.sp_plus(delta), len)
     }
 
     #[inline(always)]
     pub fn push(&mut self, value: u64, size: Size) -> Result<(), Exit> {
         let delta = (size.bytes() as u64).wrapping_neg();
-        let at = self.stack_at(delta)?;
+        let at = self.stack_at(delta, size.bytes())?;
         self.store(at, size, value)?;
         self.cpu.gpr[reg::ESP] = self.sp_plus(delta);
         Ok(())
@@ -615,7 +634,7 @@ impl<M: Memory> Exec<'_, M> {
 
     #[inline(always)]
     pub fn pop(&mut self, size: Size) -> Result<u64, Exit> {
-        let at = self.stack_at(0)?;
+        let at = self.stack_at(0, size.bytes())?;
         let value = self.load(at, size)?;
         self.cpu.gpr[reg::ESP] = self.sp_plus(size.bytes() as u64);
         Ok(value)
@@ -623,13 +642,13 @@ impl<M: Memory> Exec<'_, M> {
 
     /// Reads `buf.len()` bytes at ESP + `delta` (`popa`, `ret`).
     pub fn stack_read(&mut self, delta: u64, buf: &mut [u8]) -> Result<(), Exit> {
-        let at = self.stack_at(delta)?;
+        let at = self.stack_at(delta, buf.len())?;
         self.mem.read(at, buf).map_err(Exit::from)
     }
 
     /// Writes bytes at ESP + `delta` (`pusha`).
     pub fn stack_write(&mut self, delta: u64, data: &[u8]) -> Result<(), Exit> {
-        let at = self.stack_at(delta)?;
+        let at = self.stack_at(delta, data.len())?;
         self.mem.write(at, data).map_err(Exit::from)
     }
 

@@ -56,8 +56,12 @@
 //! operands, 64-bit pushes, pops and near branches (Intel's: 66 does not
 //! cut them), 32-bit results zero-extended, `movsxd`, `cmpxchg16b`,
 //! `movabs`, FS and GS bases of 64 bits, the others 0. Addresses must be
-//! canonical (48 bits): `#GP` ([`Exit::GeneralProtection`]), or `#SS`
-//! ([`Exit::StackFault`]) for a stack reference; a branch to a
+//! canonical (48 bits), every byte of an access (#1335: one that runs
+//! past 2^47 faults whole; one that wraps at 2^64 does not; the x87's
+//! m80 and images in pieces): `#GP` ([`Exit::GeneralProtection`]), or
+//! `#SS` ([`Exit::StackFault`]) for a stack reference (the stack, a base
+//! of RSP or RBP; ES, CS, SS and DS prefixes count for nothing, FS and
+//! GS do); a branch to a
 //! non-canonical address faults at the branch. The opcodes the mode does
 //! not have are `#UD`. `syscall` is [`Exit::Syscall`] with RIP after it,
 //! RCX and R11 as the CPU sets them; `sysret` and `swapgs` are `#GP`.

@@ -18,6 +18,17 @@ pub(crate) fn canonical(at: u64) -> bool {
     ((at as i64) << 16 >> 16) as u64 == at
 }
 
+/// Whether all `len` bytes (1 to 2^47) from `at` are canonical (#1335):
+/// the CPUs check the whole access, so one that starts below 2^47 and
+/// runs past it is `#GP`/`#SS`, one that ends at 2^47 - 1 is not. Moved
+/// up by 2^47 the canonical addresses are the one range [0, 2^48) with
+/// the wrap at 2^64 inside it, so one comparison does: an access that
+/// wraps from the top of the upper half to 0 is canonical.
+#[inline(always)]
+pub(crate) fn canonical_span(at: u64, len: u64) -> bool {
+    at.wrapping_add(1 << 47) <= (1 << 48) - len
+}
+
 /// The one-byte opcodes 64-bit mode does not have (`#UD`): push/pop of
 /// ES, CS, SS, DS; the BCD adjustments; pusha, popa; bound (EVEX
 /// there: no AVX-512); 82 (80's alias); far call and jump direct; les,
@@ -155,7 +166,7 @@ impl<M: Memory> Exec<'_, M> {
     /// at `at` (16-byte aligned, else `#GP`); RCX:RBX in if equal, else
     /// the bytes into RDX:RAX (and written back as they were).
     pub(crate) fn cmpxchg16b(&mut self, at: u64) -> Result<(), Exit> {
-        self.check_at(at)?;
+        self.check_at(at, 16)?;
         if at & 15 != 0 {
             return Err(Exit::GeneralProtection);
         }

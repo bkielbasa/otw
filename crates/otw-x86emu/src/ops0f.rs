@@ -275,7 +275,7 @@ impl<M: Memory> Exec<'_, M> {
     }
 
     fn cmpxchg8b(&mut self, at: u64) -> Result<(), Exit> {
-        self.check_at(at)?;
+        self.check_at(at, 8)?;
         let mut b = [0u8; 8];
         self.mem.read_for_write(at, &mut b)?;
         let dest = u64::from_le_bytes(b);

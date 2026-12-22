@@ -226,7 +226,7 @@ impl<M: Memory> Exec<'_, M> {
                     Size::Q => self.imm64()?,
                     _ => self.imm32()?,
                 };
-                let at = self.linear(Seg::Ds, offset)?;
+                let at = self.linear(Seg::Ds, offset, size.bytes())?;
                 if op < 0xA2 {
                     let v = self.load(at, size)?;
                     self.set_reg(0, size, v);
@@ -327,7 +327,7 @@ impl<M: Memory> Exec<'_, M> {
             0xD7 => {
                 let amask = self.i.addrsize.mask();
                 let offset = self.cpu.gpr[reg::EBX].wrapping_add(self.reg(0, Size::B)) & amask;
-                let at = self.linear(Seg::Ds, offset)?;
+                let at = self.linear(Seg::Ds, offset, 1)?;
                 let v = self.load(at, Size::B)?;
                 self.set_reg(0, Size::B, v);
                 Ok(())
@@ -698,7 +698,7 @@ impl<M: Memory> Exec<'_, M> {
             let mut bp = self.cpu.gpr[reg::EBP];
             for _ in 1..level {
                 bp = bp.wrapping_sub(n) & self.sp_mask();
-                let at = self.linear_in(Seg::Ss, bp)?;
+                let at = self.linear_in(Seg::Ss, bp, size.bytes())?;
                 let v = self.load(at, size)?;
                 self.push(v, size)?;
             }

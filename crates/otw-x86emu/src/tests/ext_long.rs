@@ -210,7 +210,8 @@ fn misaligned_packed_operands_are_gp_in_64_bit_mode() {
 }
 
 /// A non-canonical operand address: `#GP`, or `#SS` when the segment is
-/// SS (a base of RSP or RBP, or a 36 prefix; FS overrides that), before
+/// SS (a base of RSP or RBP; FS overrides that, a 36 or 3E prefix does
+/// not count: measured, #1335), before
 /// anything changes, for every kind of x87/SSE access (one load, m80,
 /// m128, the images, a masked move at RDI). A 67 prefix cuts the address
 /// to 32 bits: canonical then.
@@ -228,8 +229,9 @@ fn non_canonical_operands_are_gp_or_ss() {
         (&[0x0F, 0x28, 0x00][..], Exit::GeneralProtection),
         (&[0x0F, 0x28, 0x04, 0x24], Exit::StackFault),
         (&[0x0F, 0x28, 0x45, 0x00], Exit::StackFault),
-        // ss: movaps xmm0, [rax]; fs: movaps xmm0, [rbp+0]
-        (&[0x36, 0x0F, 0x28, 0x00], Exit::StackFault),
+        // ss: movaps xmm0, [rax]; ds: movaps xmm0, [rbp+0]; fs: the same
+        (&[0x36, 0x0F, 0x28, 0x00], Exit::GeneralProtection),
+        (&[0x3E, 0x0F, 0x28, 0x45, 0x00], Exit::StackFault),
         (&[0x64, 0x0F, 0x28, 0x45, 0x00], Exit::GeneralProtection),
         // movd xmm0, [rax]; cvtsi2sd xmm0, qword [rsp]; movq [r9], xmm8
         (&[0x66, 0x0F, 0x6E, 0x00], Exit::GeneralProtection),
@@ -246,9 +248,9 @@ fn non_canonical_operands_are_gp_or_ss() {
         (&[0xD9, 0x30], Exit::GeneralProtection),
         (&[0xDD, 0x20], Exit::GeneralProtection),
         (&[0x0F, 0xAE, 0x10], Exit::GeneralProtection),
-        // maskmovdqu xmm0, xmm1 (all bytes): DS:RDI, SS:RDI with 36
+        // maskmovdqu xmm0, xmm1 (all bytes): DS:RDI, a 36 prefix ignored
         (&[0x66, 0x0F, 0xF7, 0xC1], Exit::GeneralProtection),
-        (&[0x36, 0x66, 0x0F, 0xF7, 0xC1], Exit::StackFault),
+        (&[0x36, 0x66, 0x0F, 0xF7, 0xC1], Exit::GeneralProtection),
         // maskmovq mm0, mm1
         (&[0x0F, 0xF7, 0xC1], Exit::GeneralProtection),
     ] {

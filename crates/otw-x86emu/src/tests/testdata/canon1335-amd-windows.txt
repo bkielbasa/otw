@@ -1,0 +1,73 @@
+# fpu1321.c round 1335 (64-bit build, `fpu1321.exe canon1335`), run 50995586385 (2026-12-22, branch ci-1335), Windows Server 2025 on an AMD EPYC 7763 (48-bit linear addresses). top = 2^47. Replayed by tests/canon64.rs.
+cpu: AMD EPYC 7763 64-Core Processor
+fdp_excptn_only 0 fcs_fds_deprecated 0
+round 1335: rip offsets from the faulting instruction's first byte
+mov rax,[top-8] (ends at the top): code c0000005 params 2 info 0 7ffffffffff8 rip +0
+mov rax,[top-4] (crosses): code c0000005 params 2 info 0 ffffffffffffffff rip +0
+mov rax,[top-1] (crosses): code c0000005 params 2 info 0 ffffffffffffffff rip +0
+mov eax,[top-4] (ends at the top): code c0000005 params 2 info 0 7ffffffffffc rip +0
+mov [top-4],rax (crosses): code c0000005 params 2 info 0 ffffffffffffffff rip +0
+add [top-4],rax (crosses): code c0000005 params 2 info 0 ffffffffffffffff rip +0
+mov rax,[top] (non-canonical): code c0000005 params 2 info 0 ffffffffffffffff rip +0
+mov rax,[rbp=top-4] (SS, crosses): code c0000005 params 2 info 3 0 rip +0
+mov [rbp=top-4],rax (SS, crosses): code c0000005 params 2 info 3 0 rip +0
+mov rax,[rbp=top] (SS, non-canonical): code c0000005 params 2 info 3 0 rip +0
+mov rax,[rbp=top-8] (SS, ends at the top): code c0000005 params 2 info 0 7ffffffffff8 rip +0
+mov rax,ds:[rbp=top-4] (DS override, crosses): code c0000005 params 2 info 3 0 rip +0
+mov rax,ss:[rcx=top-4] (SS override, crosses): code c0000005 params 2 info 0 ffffffffffffffff rip +0
+mov rax,[-4] (wraps at 2^64): code c0000005 params 2 info 0 fffffffffffffffc rip +0
+mov rax,[-8] (ends at 2^64): code c0000005 params 2 info 0 fffffffffffffff8 rip +0
+mov rax,[-0x1000] (kernel page): code c0000005 params 2 info 0 fffffffffffff000 rip +0
+mov rax,[0xFFFF7FFFFFFFFFFC] (starts below the upper half): code c0000005 params 2 info 0 ffffffffffffffff rip +0
+mov rax,[0xFFFF800000000000] (upper half's first byte): code c0000005 params 2 info 0 ffff800000000000 rip +0
+movdqu xmm0,[top-8] (crosses): code c0000005 params 2 info 0 ffffffffffffffff rip +0
+movdqu xmm0,[top-16] (ends at the top): code c0000005 params 2 info 0 7ffffffffff0 rip +0
+movdqu [top-1],xmm0 (crosses): code c0000005 params 2 info 0 ffffffffffffffff rip +0
+fld tbyte [top-8] (crosses): code c0000005 params 2 info 0 7ffffffffff8 rip +0
+fld tbyte [top-10] (ends at the top): code c0000005 params 2 info 0 7ffffffffff6 rip +0
+fxsave [top-0x1F0] (crosses): code c0000005 params 2 info 0 ffffffffffffffff rip +0
+fxsave [top-0x200] (ends at the top): code c0000005 params 2 info 1 7fffffffffff rip +0
+fxrstor [top-0x1F0] (crosses): code c0000005 params 2 info 0 ffffffffffffffff rip +0
+fnsave [top-0x60] (crosses): code c0000005 params 2 info 1 7fffffffffa0 rip +0
+fnsave [top-0x6C] (ends at the top): code c0000005 params 2 info 1 7fffffffff94 rip +0
+lodsq rsi=top-4 (crosses): code c0000005 params 2 info 0 ffffffffffffffff rip +0
+ss: lodsq rsi=top-4 (crosses): code c0000005 params 2 info 0 ffffffffffffffff rip +0
+stosq rdi=top-4 (crosses): code c0000005 params 2 info 0 ffffffffffffffff rip +0
+push qword [top-4] (crosses): code c0000005 params 2 info 0 ffffffffffffffff rip +0
+cmpxchg16b [top-16] (ends at the top): code c0000005 params 2 info 1 7ffffffffff0 rip +0
+maskmovdqu rdi=top-8 mask byte 0 (in the lower half): code c0000005 params 2 info 1 7ffffffffff8 rip +0
+maskmovdqu rdi=top-8 mask byte 7 (the last byte below the top): code c0000005 params 2 info 1 7ffffffffff8 rip +0
+maskmovdqu rdi=top-8 mask byte 15 (non-canonical): code c0000005 params 2 info 1 7ffffffffff8 rip +0
+maskmovdqu rdi=top-8 mask 0: code c0000005 params 2 info 1 7ffffffffff8 rip +0
+maskmovdqu rdi=top mask 0: code c0000005 params 2 info 0 ffffffffffffffff rip +0
+maskmovdqu rdi=top mask byte 0: code c0000005 params 2 info 0 ffffffffffffffff rip +0
+ss: maskmovdqu rdi=top-8 mask byte 15: code c0000005 params 2 info 1 7ffffffffff8 rip +0
+ss: maskmovdqu rdi=top-8 mask byte 0: code c0000005 params 2 info 1 7ffffffffff8 rip +0
+ss: maskmovdqu rdi=top mask byte 0: code c0000005 params 2 info 0 ffffffffffffffff rip +0
+maskmovq rdi=top-4 mask byte 0: code c0000005 params 2 info 0 ffffffffffffffff rip +8
+maskmovq rdi=top-4 mask byte 7 (non-canonical): code c0000005 params 2 info 0 ffffffffffffffff rip +8
+maskmovq rdi=top-4 mask 0: code c0000005 params 2 info 0 ffffffffffffffff rip +8
+gs base e483825000
+mov rax,fs:[rbp=top-4] (FS override, crosses): code c0000005 params 2 info 0 ffffffffffffffff rip +0
+mov rax,gs:[rbp=top-4-gs] (GS override, crosses): code c0000005 params 2 info 0 ffffffffffffffff rip +0
+mov rax,[rcx=top-4+rbp=0] (index RBP, crosses): code c0000005 params 2 info 0 ffffffffffffffff rip +0
+mov rax,[rbp=top-4+rcx=0] (base RBP in a SIB, crosses): code c0000005 params 2 info 3 0 rip +0
+fld tbyte [top-4] (crosses): code c0000005 params 2 info 0 ffffffffffffffff rip +0
+fld tbyte [top-2] (crosses): code c0000005 params 2 info 0 ffffffffffffffff rip +0
+fstp tbyte [top-8] (crosses): code c0000005 params 2 info 1 7ffffffffff8 rip +2
+fstp tbyte [top-4] (crosses): code c0000005 params 2 info 0 ffffffffffffffff rip +2
+fbld [top-8] (crosses): code c0000005 params 2 info 0 7ffffffffff8 rip +0
+fbstp [top-8] (crosses): code c0000005 params 2 info 1 7ffffffffff8 rip +2
+fnstenv [top-4] (crosses): code c0000005 params 2 info 1 7ffffffffffc rip +0
+fnstenv [top-2] (crosses): code c0000005 params 2 info 0 ffffffffffffffff rip +0
+fnstenv [top-0x10] (crosses): code c0000005 params 2 info 1 7ffffffffff0 rip +0
+o16 fnstenv [top-2] (crosses): code c0000005 params 2 info 1 7ffffffffffe rip +0
+o16 fnstenv [top-1] (crosses): code c0000005 params 2 info 0 ffffffffffffffff rip +0
+fldenv [top-4] (crosses): code c0000005 params 2 info 0 7ffffffffffc rip +0
+fldenv [top-2] (crosses): code c0000005 params 2 info 0 ffffffffffffffff rip +0
+fldenv [top-0x10] (crosses): code c0000005 params 2 info 0 7ffffffffff0 rip +0
+fnsave [top-4] (crosses): code c0000005 params 2 info 1 7ffffffffffc rip +0
+fnsave [top-2] (crosses): code c0000005 params 2 info 0 ffffffffffffffff rip +0
+frstor [top-4] (crosses): code c0000005 params 2 info 0 7ffffffffffc rip +0
+frstor [top-0x60] (crosses): code c0000005 params 2 info 0 7fffffffffa0 rip +0
+fxsave [top-0x10] (crosses): code c0000005 params 2 info 0 ffffffffffffffff rip +0

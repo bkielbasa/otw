@@ -63,7 +63,8 @@ fn address(rng: &mut Rng, state: &mut State, rex: &mut u8, prefixes: &mut Vec<u8
     if fs {
         prefixes.push(0x64);
     } else if rng.chance(12) {
-        // Ignored in 64-bit mode (but SS's #SS for a non-canonical one).
+        // Ignored in 64-bit mode, for a non-canonical operand's #GP/#SS
+        // too (measured, #1335).
         prefixes.push(rng.pick(&[0x26, 0x2E, 0x36, 0x3E]));
     }
     let off = if fs { t.wrapping_sub(FS_BASE) } else { t };

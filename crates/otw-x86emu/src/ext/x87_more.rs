@@ -564,7 +564,7 @@ impl<M: Memory> Exec<'_, M> {
     pub(super) fn fnstenv(&mut self, at: u64) -> Result<(), Exit> {
         let mut buf = [0u8; 28];
         let n = self.env_image(&mut buf);
-        self.ext_write(at, &buf[..n])?;
+        self.x87_write(at, &buf[..n], n, n / 7)?;
         // Every exception masked: nothing is pending any more, ES and B
         // clear (measured: fnsave after fnstenv with a zero divide
         // pending stores FSW 0x3804, the flag kept, ES and B not).
@@ -577,7 +577,7 @@ impl<M: Memory> Exec<'_, M> {
     pub(super) fn fldenv(&mut self, at: u64) -> Result<(), Exit> {
         let mut buf = [0u8; 28];
         let n = if self.i.opsize == Size::W { 14 } else { 28 };
-        self.ext_read(at, &mut buf[..n])?;
+        self.x87_read(at, &mut buf[..n], n, n / 7)?;
         self.load_env(&buf);
         Ok(())
     }
@@ -590,7 +590,7 @@ impl<M: Memory> Exec<'_, M> {
             let at = n + 10 * i as usize;
             buf[at..at + 10].copy_from_slice(&f.st(i).to_bytes());
         }
-        self.ext_write(at, &buf[..n + 80])?;
+        self.x87_write(at, &buf[..n + 80], n, n / 7)?;
         self.cpu.ext.fpu = Fpu::default();
         Ok(())
     }
@@ -598,7 +598,7 @@ impl<M: Memory> Exec<'_, M> {
     pub(super) fn frstor(&mut self, at: u64) -> Result<(), Exit> {
         let mut buf = [0u8; 108];
         let n = if self.i.opsize == Size::W { 14 } else { 28 };
-        self.ext_read(at, &mut buf[..n + 80])?;
+        self.x87_read(at, &mut buf[..n + 80], n, n / 7)?;
         self.load_env(&buf);
         let f = &mut self.cpu.ext.fpu;
         for i in 0..8u8 {
@@ -647,7 +647,7 @@ impl<M: Memory> Exec<'_, M> {
                 }
             }
         };
-        self.ext_write(at, &bytes)?;
+        self.x87_write(at, &bytes, 0, 1)?;
         self.cpu.ext.fpu.pop();
         Ok(())
     }

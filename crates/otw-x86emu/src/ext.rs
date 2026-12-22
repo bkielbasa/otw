@@ -29,6 +29,7 @@ mod x87;
 mod x87_more;
 
 use crate::decode::Exec;
+use crate::long::canonical;
 use crate::memory::Memory;
 use crate::state::Exit;
 pub use softfloat::X80;
@@ -202,24 +203,80 @@ impl<M: Memory> Exec<'_, M> {
 
     /// The memory accesses of x87/SSE operands at ModRM addresses that
     /// are not one `load`/`store` (images, m80, m128, masked moves): the
-    /// one place for checks on such addresses (#1322's canonical check).
+    /// one place for checks on such addresses (#1322's canonical check,
+    /// of every byte of the image: #1335).
     #[inline(always)]
     pub(crate) fn ext_read(&mut self, at: u64, buf: &mut [u8]) -> Result<(), Exit> {
-        self.check_at(at)?;
+        self.check_at(at, buf.len())?;
         self.mem.read(at, buf)?;
         Ok(())
     }
 
     #[inline(always)]
     pub(crate) fn ext_read_for_write(&mut self, at: u64, buf: &mut [u8]) -> Result<(), Exit> {
-        self.check_at(at)?;
+        self.check_at(at, buf.len())?;
         self.mem.read_for_write(at, buf)?;
         Ok(())
     }
 
     #[inline(always)]
     pub(crate) fn ext_write(&mut self, at: u64, data: &[u8]) -> Result<(), Exit> {
-        self.check_at(at)?;
+        self.check_at(at, data.len())?;
+        self.mem.write(at, data)?;
+        Ok(())
+    }
+
+    /// The x87's m80 operands and its environment and save images are
+    /// accessed in pieces, each checked for canonical on its own (#1335,
+    /// measured on Windows x64): an m80 as its 8-byte
+    /// significand then its 2-byte exponent; an image as the
+    /// environment's fields (`field` bytes each, `env` bytes of them: 2
+    /// of the 14-byte image, 4 of the 28-byte one, so `env / 7`),
+    /// then each register's 10 bytes as an m80. So an operand that runs
+    /// past the end of the canonical lower half faults in its first piece
+    /// that does: a page fault in an earlier one comes first (on Windows
+    /// the page below that end is never mapped: `fld tbyte` at 2^47 - 8,
+    /// `fnstenv` at 2^47 - 4 page-fault there, at 2^47 - 4 and - 2 they
+    /// are `#GP`). `Err` holds how many bytes come before that piece and
+    /// the fault; fxsave/fxrstor and the SSE operands are checked whole.
+    fn x87_pieces(&self, at: u64, len: usize, env: usize, field: usize) -> Result<(), (usize, Exit)> {
+        let Err(fault) = self.check_at(at, len) else { return Ok(()) };
+        // Not all canonical: `at` is (the first non-canonical byte at
+        // `c`, 2^47) or nothing is accessed.
+        let c = if canonical(at) { (1u64 << 47).wrapping_sub(at) as usize } else { 0 };
+        let before = if c < env {
+            c - c % field
+        } else {
+            let r = (c - env) % 10;
+            c - r + if r >= 8 { 8 } else { 0 }
+        };
+        Err((before, fault))
+    }
+
+    /// Reads an x87 m80 or image ([`Exec::x87_pieces`]).
+    pub(crate) fn x87_read(&mut self, at: u64, buf: &mut [u8], env: usize, field: usize) -> Result<(), Exit> {
+        if let Err((before, fault)) = self.x87_pieces(at, buf.len(), env, field) {
+            if before > 0 {
+                self.mem.read(at, &mut buf[..before])?;
+            }
+            return Err(fault);
+        }
+        self.mem.read(at, buf)?;
+        Ok(())
+    }
+
+    /// Writes an x87 m80 or image ([`Exec::x87_pieces`]). The pieces
+    /// before a faulting one keep their bytes (a fault leaves memory as
+    /// it was): their page fault comes from writing back what they hold.
+    pub(crate) fn x87_write(&mut self, at: u64, data: &[u8], env: usize, field: usize) -> Result<(), Exit> {
+        if let Err((before, fault)) = self.x87_pieces(at, data.len(), env, field) {
+            if before > 0 {
+                let mut probe = [0u8; 108];
+                self.mem.read_for_write(at, &mut probe[..before])?;
+                self.mem.write(at, &probe[..before])?;
+            }
+            return Err(fault);
+        }
         self.mem.write(at, data)?;
         Ok(())
     }

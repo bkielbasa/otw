@@ -422,9 +422,10 @@ impl<M: Memory> Exec<'_, M> {
         }
     }
 
+    /// An m80 operand (in pieces: `x87_pieces`).
     fn load_bytes<const N: usize>(&mut self, at: u64) -> Result<[u8; N], Exit> {
         let mut b = [0u8; N];
-        self.ext_read(at, &mut b)?;
+        self.x87_read(at, &mut b, 0, 1)?;
         Ok(b)
     }
 
@@ -507,7 +508,7 @@ impl<M: Memory> Exec<'_, M> {
                     } else {
                         f.st(0)
                     };
-                    self.ext_write(at, &v.to_bytes())?;
+                    self.x87_write(at, &v.to_bytes(), 0, 1)?;
                     self.cpu.ext.fpu.pop();
                     Ok(())
                 }
