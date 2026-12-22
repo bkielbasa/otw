@@ -1346,3 +1346,6 @@ impl Drop for ServiceMark {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod machine_tests;

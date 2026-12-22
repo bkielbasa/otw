@@ -174,10 +174,26 @@ impl Default for Config {
     }
 }
 
-/// CPUID as the interpreter can back it: a family 6 "GenuineIntel" CPU
-/// with the FPU, TSC, CMPXCHG8B, CMOV, MMX, FXSAVE, SSE and SSE2, and
-/// nothing it does not run (no SSE3 and later).
-pub fn default_cpuid(leaf: u32, _subleaf: u32) -> [u32; 4] {
+/// The processor's signature (CPUID leaf 1's EAX): family 15, model 4,
+/// stepping 10, as Windows on ARM's x86 emulation tells a 32-bit program
+/// (#1339); GetSystemInfo's level and revision say the same.
+pub const SIGNATURE: u32 = 0x0000_0F4A;
+
+/// CPUID leaf 0's vendor, as Windows on ARM's x86 emulation says it
+/// (EBX, EDX, ECX: "Virtual CPU ", #1339).
+pub const VENDOR: &[u8; 12] = b"Virtual CPU ";
+
+/// The brand string of leaves 0x80000002-4: Windows on ARM's emulation's
+/// ("Virtual CPU" right-aligned in 47 characters, then the clock: "...
+/// Virtual CPU @ 3.19GHz", #1339), without a clock the interpreter does
+/// not know.
+pub const BRAND: &[u8; 48] = b"                                    Virtual CPU\0";
+
+/// CPUID as the interpreter can back it: Windows on ARM's emulated
+/// processor (its vendor, signature and brand string, #1339) with the
+/// FPU, TSC, CMPXCHG8B, CMOV, MMX, FXSAVE, SSE and SSE2, and nothing it
+/// does not run (no SSE3 and later, which Windows' emulation has).
+pub const fn default_cpuid(leaf: u32, _subleaf: u32) -> [u32; 4] {
     const FPU: u32 = 1 << 0;
     const TSC: u32 = 1 << 4;
     const CX8: u32 = 1 << 8;
@@ -186,11 +202,17 @@ pub fn default_cpuid(leaf: u32, _subleaf: u32) -> [u32; 4] {
     const FXSR: u32 = 1 << 24;
     const SSE: u32 = 1 << 25;
     const SSE2: u32 = 1 << 26;
+    const fn word(bytes: &[u8], at: usize) -> u32 {
+        u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]])
+    }
     match leaf {
-        // "GenuineIntel": EBX, EDX, ECX.
-        0 => [1, 0x756E_6547, 0x6C65_746E, 0x4965_6E69],
-        // Family 6, model 15, stepping 1.
-        1 => [0x0000_06F1, 0, 0, FPU | TSC | CX8 | CMOV | MMX | FXSR | SSE | SSE2],
+        0 => [1, word(VENDOR, 0), word(VENDOR, 8), word(VENDOR, 4)],
+        1 => [SIGNATURE, 0, 0, FPU | TSC | CX8 | CMOV | MMX | FXSR | SSE | SSE2],
+        0x8000_0000 => [0x8000_0004, word(VENDOR, 0), word(VENDOR, 8), word(VENDOR, 4)],
+        0x8000_0002..=0x8000_0004 => {
+            let at = (leaf - 0x8000_0002) as usize * 16;
+            [word(BRAND, at), word(BRAND, at + 4), word(BRAND, at + 8), word(BRAND, at + 12)]
+        }
         _ => [0; 4],
     }
 }

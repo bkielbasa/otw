@@ -19,6 +19,29 @@ const CAL_RETURN_NUMBER: u32 = 0x2000_0000;
 const CAL_GREGORIAN: u32 = 1;
 const ENUM_ALL_CALENDARS: u32 = 0xFFFF_FFFF;
 
+/// Where 32-bit ARM programs' system files would be, as
+/// GetSystemWow64Directory2 names the folder (OTW runs none).
+const SYSARM32: &str = "C:\\WINDOWS\\SysArm32";
+
+/// GetMachineTypeAttributes' answer on a `native` machine for programs of
+/// `machine`, as Windows answers on x64 and on ARM64
+/// (testdata/arch1339-windows.txt): user mode (1), kernel mode (2), under
+/// WOW64 (4). x86 runs under WOW64 on both; the machine's own runs in
+/// both modes; x64 runs in user mode on ARM64 (emulated, #1338); 32-bit
+/// ARM and ARM64EC are no machine of their own.
+pub fn machine_type_attributes(native: u16, machine: u16) -> u32 {
+    use crate::kernel::pe::{IMAGE_FILE_MACHINE_AMD64 as AMD64, IMAGE_FILE_MACHINE_ARM64 as ARM64, IMAGE_FILE_MACHINE_I386 as I386};
+    const USER: u32 = 1;
+    const KERNEL: u32 = 2;
+    const WOW64: u32 = 4;
+    match machine {
+        I386 => USER | WOW64,
+        _ if machine == native => USER | KERNEL,
+        AMD64 if native == ARM64 => USER,
+        _ => 0,
+    }
+}
+
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "IsNLSDefinedString" | "IsNormalizedString" => 5,
@@ -30,7 +53,8 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "EnumCalendarInfoExEx" => 6,
         "EnumTimeFormatsEx" => 4,
         "SetThreadDescription" | "GetThreadDescription" | "GetTempPath2W" => 2,
-        "IsWow64Process2" => 3,
+        "IsWow64Process2" | "GetSystemWow64Directory2W" => 3,
+        "GetMachineTypeAttributes" | "IsWow64GuestMachineSupported" => 2,
         "IsValidLocaleName" => 1,
         _ => return None,
     })
@@ -292,6 +316,39 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let _ = memory.write_ptr(p(1), 0);
             0x8000_4001 // E_NOTIMPL
         }
+        // (machine, &attributes): what the machine runs a program of
+        // `machine` in, as Windows answers (testdata/arch1339-windows.txt).
+        "GetMachineTypeAttributes" => {
+            let attributes = machine_type_attributes(ctx.shared.borrow().native_machine(), p(0) as u16);
+            let _ = memory.write_u32(p(1), attributes);
+            0 // S_OK
+        }
+        // (machine, &supported): only x86 runs under WOW64, on x64 and
+        // ARM64 machines alike (testdata/arch1339-windows.txt).
+        "IsWow64GuestMachineSupported" => {
+            let _ = memory.write_u32(p(1), u32::from(p(0) as u16 == crate::kernel::pe::IMAGE_FILE_MACHINE_I386));
+            0 // S_OK
+        }
+        // (buffer, size, machine): SysWOW64 for x86, SysArm32 for 32-bit
+        // ARM; another machine fails with ERROR_BAD_ARGUMENTS
+        // (testdata/arch1339-windows.txt). As GetSystemWow64DirectoryW:
+        // the size needed (with its NUL) when the buffer is too small.
+        "GetSystemWow64Directory2W" => {
+            let folder = match p(2) as u16 {
+                crate::kernel::pe::IMAGE_FILE_MACHINE_I386 => crate::win32::crt::SYSWOW64,
+                0x01C4 => SYSARM32,
+                _ => {
+                    super::set_error(ctx, 160);
+                    return Some(0);
+                }
+            };
+            let path: Vec<u16> = folder.encode_utf16().collect();
+            if (p(1) as usize) <= path.len() {
+                return Some(path.len() as u64 + 1);
+            }
+            crate::win32::unicode::write_wide(memory, p(0), &path, true);
+            path.len() as u64
+        }
         "GetTempPath2W" => crate::win32::dispatch_with_memory(ctx, memory, "KERNEL32.dll", &crate::kernel::pe::ImportName::ByName("GetTempPathW".into()), &[p(0), p(1)], 0)
             .map_or(0, |o| o.value as u64),
         "IsWow64Process2" => {
@@ -303,10 +360,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let process_machine: u16 = if wow64 { 0x014C } else { 0 };
             let _ = memory.write_bytes(p(1), &process_machine.to_le_bytes());
             if p(2) != 0 {
-                let native_machine = if memory.is_arm64() || ctx.shared.borrow().arm64 {
+                // The machine's: ARM64 on the aarch64 kernel, to an x86
+                // program too, as Windows on ARM answers (#1339).
+                let native_machine = if memory.is_arm64() {
                     crate::kernel::pe::IMAGE_FILE_MACHINE_ARM64
                 } else {
-                    crate::kernel::pe::IMAGE_FILE_MACHINE_AMD64
+                    ctx.shared.borrow().native_machine()
                 };
                 let _ = memory.write_bytes(p(2), &native_machine.to_le_bytes());
             }

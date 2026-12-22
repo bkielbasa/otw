@@ -30,6 +30,11 @@ pub struct SharedState {
     pub x64: bool,
     /// An ARM64 (`0xAA64`) 64-bit process.
     pub arm64: bool,
+    /// The machine is an ARM64 one ([`SharedState::native_machine`]): the
+    /// aarch64 kernel's, where an x86 program runs under the interpreter
+    /// as Windows on ARM runs one under WOW64's emulation (#1339), or an
+    /// ARM64 program's when OTW runs hosted.
+    pub native_arm64: bool,
     /// A 32-bit process whose image is large address aware: 4 GiB, as
     /// under WOW64, with its system DLLs' handles below 2 GiB (#250).
     pub large_address_aware: bool,
@@ -315,6 +320,7 @@ impl Default for SharedState {
             ext: dlls::Ext::default(),
             x64: false,
             arm64: false,
+            native_arm64: Self::KERNEL_ARM64,
             large_address_aware: false,
             needs_nt: false,
             started_by_nt: false,
@@ -423,11 +429,32 @@ impl SharedState {
         hwnd
     }
 
+    /// Whether this kernel runs on ARM64 (the aarch64 kernel; hosted OTW
+    /// takes the machine from the program, [`SharedState::native_arm64`]).
+    pub const KERNEL_ARM64: bool = matches!(crate::win32::spawn::THIS_CPU, Some(crate::win32::spawn::Cpu::Arm64));
+
+    /// The machine's own PE machine value, as IsWow64Process2 answers it
+    /// for its native machine: ARM64 (`0xAA64`) or x64 (`0x8664`).
+    pub fn native_machine(&self) -> u16 {
+        if self.native_arm64 || self.arm64 {
+            crate::kernel::pe::IMAGE_FILE_MACHINE_ARM64
+        } else {
+            crate::kernel::pe::IMAGE_FILE_MACHINE_AMD64
+        }
+    }
+
+    /// A 32-bit x86 program on an ARM64 machine (#1339): what Windows on
+    /// ARM's emulation tells one.
+    pub fn x86_on_arm64(&self) -> bool {
+        !self.x64 && self.native_machine() == crate::kernel::pe::IMAGE_FILE_MACHINE_ARM64
+    }
+
     /// Clear all per-process state before another desktop shortcut starts.
     /// The `Rc` itself is preserved so the host GUI keeps observing it.
     pub fn reset_for_process(&mut self) {
         self.gui = GuiState::default();
         self.arm64 = false;
+        self.native_arm64 = Self::KERNEL_ARM64;
         self.heap_next = HEAP_BASE;
         self.next_handle = 0x200;
         self.registered_messages = 0xC000;

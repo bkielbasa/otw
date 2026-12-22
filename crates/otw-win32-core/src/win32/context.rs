@@ -142,6 +142,7 @@ impl ApiContext {
         shared.borrow_mut().x64 = image.main().is64;
         shared.borrow_mut().command_line = image.command_line.clone();
         shared.borrow_mut().arm64 = image.main().is_arm64();
+        shared.borrow_mut().native_arm64 = crate::win32::SharedState::KERNEL_ARM64 || image.main().is_arm64();
         shared.borrow_mut().large_address_aware = !image.main().is64 && image.main().large_address_aware();
         shared.borrow_mut().needs_nt = !image.main().is64 && unicode::needs_nt(image.main());
         shared.borrow_mut().supported_os = image.main().supported_os().into_iter().max();

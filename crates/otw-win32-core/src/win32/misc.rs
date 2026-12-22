@@ -160,6 +160,17 @@ pub fn arg_count(name: &str) -> Option<usize> {
     })
 }
 
+/// SYSTEM_INFO's processor level for an x86 program on an ARM64 machine:
+/// the family of the processor the interpreter's CPUID says (15, as
+/// Windows on ARM's emulation tells one, #1339).
+pub const X86_ON_ARM64_LEVEL: u32 = (crate::kernel::x86emu::default_cpuid(1, 0)[0] >> 8) & 0xF;
+
+/// ... and its revision: model and stepping (0x040A).
+pub const X86_ON_ARM64_REVISION: u32 = {
+    let signature = crate::kernel::x86emu::default_cpuid(1, 0)[0];
+    (signature >> 4 & 0xF) << 8 | signature & 0xF
+};
+
 fn call(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
@@ -666,14 +677,22 @@ pub fn dispatch(
             // programs, an x64 processor for 64-bit ones, and for the
             // machine itself (GetNativeSystemInfo) as WOW64 programs see it.
             let wow64 = name == "GetNativeSystemInfo" && ctx.shared.borrow().needs_nt;
-            let (architecture, kind, level) = if memory.ptr_size() == 8 || wow64 { (9, 8664, 6) } else { (0, 586, 5) };
+            let (architecture, mut kind, mut level) = if memory.ptr_size() == 8 || wow64 { (9, 8664, 6) } else { (0, 586, 5) };
+            let mut revision = 0;
+            if memory.ptr_size() == 4 && ctx.shared.borrow().x86_on_arm64() {
+                // An x86 program on Windows on ARM is told of the emulated
+                // processor, even by GetNativeSystemInfo, whose machine is
+                // x64 then (testdata/arch1339-windows.txt): the family,
+                // model and stepping the interpreter's CPUID says.
+                (kind, level, revision) = (586, X86_ON_ARM64_LEVEL, X86_ON_ARM64_REVISION);
+            }
             // lpMaximumApplicationAddress: 4 GiB for a large-address-aware
             // 32-bit process, as under WOW64 (#250).
             let top = if memory.ptr_size() == 4 && ctx.shared.borrow().large_address_aware { 0xFFFE_FFFF } else { 0x7FFE_FFFF };
             // The processors the program's threads run on (#468).
             let processors = crate::win32::processor_count(ctx, memory.ptr_size() == 8);
             let mask = crate::win32::processor_mask(processors);
-            let values = [architecture, 0, 0x1000, 0x1_0000, top, mask as u32, processors, kind, 0x1_0000, level, 0];
+            let values = [architecture, 0, 0x1000, 0x1_0000, top, mask as u32, processors, kind, 0x1_0000, level, revision];
             crate::win32::x64::write_struct(memory, &crate::win32::x64::SYSTEM_INFO, args[0], &values);
             if memory.ptr_size() == 8 && args[0] != 0 {
                 // dwActiveProcessorMask is a DWORD_PTR: all 64 bits.

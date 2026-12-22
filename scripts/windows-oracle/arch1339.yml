@@ -1,0 +1,73 @@
+# What an x86, x64 and ARM64 program is told about the machine on Windows
+# on ARM (windows-11-arm) and, for comparison, on x64 Windows (#1339).
+# Built once on x64 Windows for the three machines, run on both.
+name: arch1339
+on:
+  push:
+    branches: [ci-1339]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: x86
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin | Out-Null
+          cl /nologo /W3 /MT arch1339.c advapi32.lib /Febin/arch1339-x86.exe
+          if ($LASTEXITCODE) { exit 1 }
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          cl /nologo /W3 /MT arch1339.c advapi32.lib /Febin/arch1339-x64.exe
+          if ($LASTEXITCODE) { exit 1 }
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64_arm64
+      - name: arm64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          cl /nologo /W3 /MT arch1339.c advapi32.lib /Febin/arch1339-arm64.exe
+          if ($LASTEXITCODE) { exit 1 }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arch1339-bin
+          path: scripts/windows-oracle/bin/*.exe
+  run:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-11-arm, windows-2025]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: arch1339-bin
+          path: bin
+      - name: Run
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          foreach ($m in 'x86', 'x64', 'arm64') {
+            cmd /c "bin\arch1339-$m.exe > out\arch1339-$m.txt 2>&1"
+            "exit=$LASTEXITCODE" | Add-Content "out\arch1339-$m.txt"
+          }
+          Get-ComputerInfo | Select-Object OsName, OsVersion, OsArchitecture, CsProcessors | Format-List | Out-File out/os.txt
+          Get-Content out/os.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arch1339-${{ matrix.os }}
+          path: out

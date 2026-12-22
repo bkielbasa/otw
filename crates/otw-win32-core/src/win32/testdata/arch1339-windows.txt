@@ -1,0 +1,784 @@
+# arch1339.exe (scripts/windows-oracle/arch1339.c), run 50987714019 (2026-12-22):
+# built for x86, x64 and ARM64 on windows-2025, run on windows-11-arm
+# (Windows 11 Enterprise 10.0.26200, ARM64, Cobalt 200) and on windows-2025
+# (x64). Each section is one program; IsProcessorFeaturePresent lines that
+# answered 0 and the 64-bit registry view (the same as the program's) are
+# left out. See scripts/windows-oracle/notes/arch1339.md.
+
+[windows-11-arm x86]
+build=x86
+version=6.2.9200
+GetSystemInfo.wProcessorArchitecture=0
+GetSystemInfo.dwPageSize=4096
+GetSystemInfo.lpMinimumApplicationAddress=00010000
+GetSystemInfo.lpMaximumApplicationAddress=7FFEFFFF
+GetSystemInfo.dwActiveProcessorMaskNonzero=1
+GetSystemInfo.dwNumberOfProcessorsNonzero=1
+GetSystemInfo.dwProcessorType=586
+GetSystemInfo.dwAllocationGranularity=65536
+GetSystemInfo.wProcessorLevel=15
+GetSystemInfo.wProcessorRevision=0x040a
+GetNativeSystemInfo.wProcessorArchitecture=9
+GetNativeSystemInfo.dwPageSize=4096
+GetNativeSystemInfo.lpMinimumApplicationAddress=00010000
+GetNativeSystemInfo.lpMaximumApplicationAddress=7FFEFFFF
+GetNativeSystemInfo.dwActiveProcessorMaskNonzero=1
+GetNativeSystemInfo.dwNumberOfProcessorsNonzero=1
+GetNativeSystemInfo.dwProcessorType=586
+GetNativeSystemInfo.dwAllocationGranularity=65536
+GetNativeSystemInfo.wProcessorLevel=15
+GetNativeSystemInfo.wProcessorRevision=0x040a
+IsWow64Process=1 wow64=1
+IsWow64Process2=1 process=0x014c native=0xaa64
+IsWow64Process2.nullNative=1 process=0x014c
+GetMachineTypeAttributes(0x014c)=0x00000000 attrs=0x5
+IsWow64GuestMachineSupported(0x014c)=0x00000000 supported=1
+GetMachineTypeAttributes(0x01c4)=0x00000000 attrs=0x0
+IsWow64GuestMachineSupported(0x01c4)=0x00000000 supported=0
+GetMachineTypeAttributes(0x8664)=0x00000000 attrs=0x1
+IsWow64GuestMachineSupported(0x8664)=0x00000000 supported=0
+GetMachineTypeAttributes(0xaa64)=0x00000000 attrs=0x3
+IsWow64GuestMachineSupported(0xaa64)=0x00000000 supported=0
+GetMachineTypeAttributes(0xa641)=0x00000000 attrs=0x0
+IsWow64GuestMachineSupported(0xa641)=0x00000000 supported=0
+IsProcessorFeaturePresent(2)=1
+IsProcessorFeaturePresent(3)=1
+IsProcessorFeaturePresent(6)=1
+IsProcessorFeaturePresent(8)=1
+IsProcessorFeaturePresent(10)=1
+IsProcessorFeaturePresent(12)=1
+IsProcessorFeaturePresent(13)=1
+IsProcessorFeaturePresent(32)=1
+IsProcessorFeaturePresent(36)=1
+IsProcessorFeaturePresent(37)=1
+IsProcessorFeaturePresent(38)=1
+KUSER.NativeProcessorArchitecture=12
+KUSER.NtMajorVersion=10
+KUSER.ProcessorFeatures=0011001010101110001100011101011110101110000111110101100111000000
+env.PROCESSOR_ARCHITECTURE=x86
+env.PROCESSOR_ARCHITEW6432=ARM64
+env.PROCESSOR_IDENTIFIER=ARMv8 (64-bit) Family 8 Model D84 Revision   1, MICROSOFT CORPORATION
+env.PROCESSOR_LEVEL=3460
+env.PROCESSOR_REVISION=0001
+env.ProgramFiles=C:\Program Files (x86)
+env.ProgramFiles(x86)=C:\Program Files (x86)
+env.ProgramFiles(Arm)=C:\Program Files (Arm)
+env.ProgramW6432=C:\Program Files
+env.CommonProgramFiles=C:\Program Files (x86)\Common Files
+env.CommonProgramFiles(x86)=C:\Program Files (x86)\Common Files
+env.CommonProgramFiles(Arm)=C:\Program Files (Arm)\Common Files
+env.CommonProgramW6432=C:\Program Files\Common Files
+env.ComSpec=C:\Windows\system32\cmd.exe
+env.windir=C:\Windows
+env.SystemRoot=C:\Windows
+env.NUMBER_OF_PROCESSORS_set=1
+GetSystemDirectory=C:\Windows\system32
+GetWindowsDirectory=C:\Windows
+GetSystemWow64Directory=C:\Windows\SysWOW64
+GetSystemWow64Directory2(0x014c)=C:\Windows\SysWOW64
+GetSystemWow64Directory2(0x01c4)=C:\Windows\SysArm32
+GetSystemWow64Directory2(0x8664)=<0 err=160>
+GetSystemWow64Directory2(0xaa64)=<0 err=160>
+NtQuerySystemInformation(1)=0x00000000 len=12 arch=0 level=15 rev=0x040a features=0x00000000
+RtlGetNativeSystemInformation(1)=0x00000000 len=12 arch=12 level=3460 rev=0x0001 features=0xa0000001
+reg.Component Information=type3:00000000000000000000000000000000
+reg.Identifier=REG_SZ:ARMv8 (64-bit) Family 8 Model D84 Revision   1
+reg.Configuration Data=type9:ffffffffffffffff0000000000000000
+reg.VendorIdentifier=REG_SZ:MICROSOFT CORPORATION
+reg.FeatureSet=REG_DWORD:0x20000000
+reg.~MHz=REG_DWORD:0x00000c7d
+reg.CP 4020=REG_QWORD:0x1100000101111111
+reg.CP 4021=REG_QWORD:0x0000000000000020
+reg.CP 4028=REG_QWORD:0x000000f010305408
+reg.CP 4029=REG_QWORD:0x0000000000000000
+reg.CP 402C=REG_QWORD:0x0000000000000000
+reg.CP 402D=REG_QWORD:0x0000000000000000
+reg.CP 4030=REG_QWORD:0x1221111110212120
+reg.CP 4031=REG_QWORD:0x0010111100211002
+reg.CP 4038=REG_QWORD:0x2000011100101025
+reg.CP 4039=REG_QWORD:0x0000101000201002
+reg.CP 403A=REG_QWORD:0x1000001100101011
+reg.CP 4000=REG_QWORD:0x00000000410fd841
+reg.CP 5801=REG_QWORD:0x00000000b444c004
+reg.CP 4080=REG_QWORD:0x0000100030d059dd
+reg.CP 4081=REG_QWORD:0x0000000000000000
+reg.CP 4100=REG_QWORD:0x00c00001022c6000
+reg.CP 4510=REG_QWORD:0x444400ff444400ff
+reg.ProcessorNameString=REG_SZ:Cobalt 200
+cpuid(0x00000000)=0000000d 74726956 20555043 206c6175
+cpuid(0x00000001)=00000f4a 00040000 02982203 17808111
+cpuid(0x00000007)=00000000 00000000 00000000 00000000
+cpuid(0x80000000)=80000008 74726956 20555043 206c6175
+cpuid(0x80000001)=00000f4a 00000000 00000101 28100000
+cpuid(0x80000002)=20202020 20202020 20202020 20202020
+cpuid(0x80000003)=20202020 20202020 69562020 61757472
+cpuid(0x80000004)=5043206c 20402055 39312e33 007a4847
+cpuid.vendor=Virtual CPU 
+cpuid.brand=                          Virtual CPU @ 3.19GHz
+machine.GetSystemDirectory\cmd.exe=0x014c
+machine.C:\Windows\System32\cmd.exe=0x014c
+machine.C:\Windows\SysWOW64\cmd.exe=0x014c
+machine.C:\Windows\Sysnative\cmd.exe=0xaa64
+machine.C:\Windows\SysArm32\cmd.exe=0x014c
+machine.C:\Windows\SyChpe32\kernel32.dll=0x014c
+child.cmd.IsWow64Process2=1 process=0x014c native=0xaa64
+child.cmd.image=C:\Windows\SysWOW64\cmd.exe
+child.cmd.out=x86 ARM64 ARMv8 (64-bit) Family 8 Model D84 Revision   1, MICROSOFT CORPORATION
+child.cmd.exit=0
+child.cmdx86.IsWow64Process2=1 process=0x014c native=0xaa64
+child.cmdx86.image=C:\Windows\SysWOW64\cmd.exe
+child.cmdx86.exit=32
+child.sysnative.IsWow64Process2=1 process=0x0000 native=0xaa64
+child.sysnative.image=C:\Windows\System32\cmd.exe
+child.sysnative.out=ARM64 %PROCESSOR_ARCHITEW6432%
+child.sysnative.exit=0
+child.system32.IsWow64Process2=1 process=0x014c native=0xaa64
+child.system32.image=C:\Windows\SysWOW64\cmd.exe
+child.system32.out=x86 ARM64
+child.system32.exit=0
+child.set.IsWow64Process2=1 process=0x014c native=0xaa64
+child.set.image=C:\Windows\SysWOW64\cmd.exe
+child.set.out=PROCESSOR_ARCHITECTURE=x86
+child.set.out=PROCESSOR_ARCHITEW6432=ARM64
+child.set.out=PROCESSOR_IDENTIFIER=ARMv8 (64-bit) Family 8 Model D84 Revision   1, MICROSOFT CORPORATION
+child.set.out=PROCESSOR_LEVEL=3460
+child.set.out=PROCESSOR_REVISION=0001
+child.set.out=ProgramFiles=C:\Program Files (x86)
+child.set.out=ProgramFiles(Arm)=C:\Program Files (Arm)
+child.set.out=ProgramFiles(x86)=C:\Program Files (x86)
+child.set.out=CommonProgramFiles=C:\Program Files (x86)\Common Files
+child.set.out=CommonProgramFiles(Arm)=C:\Program Files (Arm)\Common Files
+child.set.out=CommonProgramFiles(x86)=C:\Program Files (x86)\Common Files
+child.set.exit=0
+exit=0
+
+[windows-11-arm x64]
+build=x64
+version=6.2.9200
+GetSystemInfo.wProcessorArchitecture=9
+GetSystemInfo.dwPageSize=4096
+GetSystemInfo.lpMinimumApplicationAddress=0000000000010000
+GetSystemInfo.lpMaximumApplicationAddress=00007FFFFFFEFFFF
+GetSystemInfo.dwActiveProcessorMaskNonzero=1
+GetSystemInfo.dwNumberOfProcessorsNonzero=1
+GetSystemInfo.dwProcessorType=8664
+GetSystemInfo.dwAllocationGranularity=65536
+GetSystemInfo.wProcessorLevel=21
+GetSystemInfo.wProcessorRevision=0x0001
+GetNativeSystemInfo.wProcessorArchitecture=9
+GetNativeSystemInfo.dwPageSize=4096
+GetNativeSystemInfo.lpMinimumApplicationAddress=0000000000010000
+GetNativeSystemInfo.lpMaximumApplicationAddress=00007FFFFFFEFFFF
+GetNativeSystemInfo.dwActiveProcessorMaskNonzero=1
+GetNativeSystemInfo.dwNumberOfProcessorsNonzero=1
+GetNativeSystemInfo.dwProcessorType=8664
+GetNativeSystemInfo.dwAllocationGranularity=65536
+GetNativeSystemInfo.wProcessorLevel=21
+GetNativeSystemInfo.wProcessorRevision=0x0001
+IsWow64Process=1 wow64=0
+IsWow64Process2=1 process=0x0000 native=0xaa64
+IsWow64Process2.nullNative=1 process=0x0000
+GetMachineTypeAttributes(0x014c)=0x00000000 attrs=0x5
+IsWow64GuestMachineSupported(0x014c)=0x00000000 supported=1
+GetMachineTypeAttributes(0x01c4)=0x00000000 attrs=0x0
+IsWow64GuestMachineSupported(0x01c4)=0x00000000 supported=0
+GetMachineTypeAttributes(0x8664)=0x00000000 attrs=0x1
+IsWow64GuestMachineSupported(0x8664)=0x00000000 supported=0
+GetMachineTypeAttributes(0xaa64)=0x00000000 attrs=0x3
+IsWow64GuestMachineSupported(0xaa64)=0x00000000 supported=0
+GetMachineTypeAttributes(0xa641)=0x00000000 attrs=0x0
+IsWow64GuestMachineSupported(0xa641)=0x00000000 supported=0
+IsProcessorFeaturePresent(2)=1
+IsProcessorFeaturePresent(3)=1
+IsProcessorFeaturePresent(6)=1
+IsProcessorFeaturePresent(8)=1
+IsProcessorFeaturePresent(10)=1
+IsProcessorFeaturePresent(12)=1
+IsProcessorFeaturePresent(13)=1
+IsProcessorFeaturePresent(14)=1
+IsProcessorFeaturePresent(17)=1
+IsProcessorFeaturePresent(18)=1
+IsProcessorFeaturePresent(19)=1
+IsProcessorFeaturePresent(22)=1
+IsProcessorFeaturePresent(23)=1
+IsProcessorFeaturePresent(24)=1
+IsProcessorFeaturePresent(25)=1
+IsProcessorFeaturePresent(27)=1
+IsProcessorFeaturePresent(28)=1
+IsProcessorFeaturePresent(29)=1
+IsProcessorFeaturePresent(30)=1
+IsProcessorFeaturePresent(31)=1
+IsProcessorFeaturePresent(32)=1
+IsProcessorFeaturePresent(34)=1
+IsProcessorFeaturePresent(36)=1
+IsProcessorFeaturePresent(37)=1
+IsProcessorFeaturePresent(38)=1
+IsProcessorFeaturePresent(39)=1
+IsProcessorFeaturePresent(40)=1
+IsProcessorFeaturePresent(43)=1
+IsProcessorFeaturePresent(44)=1
+IsProcessorFeaturePresent(45)=1
+IsProcessorFeaturePresent(46)=1
+IsProcessorFeaturePresent(47)=1
+IsProcessorFeaturePresent(49)=1
+IsProcessorFeaturePresent(51)=1
+IsProcessorFeaturePresent(52)=1
+IsProcessorFeaturePresent(55)=1
+IsProcessorFeaturePresent(56)=1
+IsProcessorFeaturePresent(57)=1
+IsProcessorFeaturePresent(64)=1
+IsProcessorFeaturePresent(65)=1
+IsProcessorFeaturePresent(66)=1
+IsProcessorFeaturePresent(67)=1
+IsProcessorFeaturePresent(68)=1
+KUSER.NativeProcessorArchitecture=12
+KUSER.NtMajorVersion=10
+KUSER.ProcessorFeatures=0011001010101110001100011101011110101110000111110101100111000000
+env.PROCESSOR_ARCHITECTURE=AMD64
+env.PROCESSOR_ARCHITEW6432=<unset err=203>
+env.PROCESSOR_IDENTIFIER=ARMv8 (64-bit) Family 8 Model D84 Revision   1, MICROSOFT CORPORATION
+env.PROCESSOR_LEVEL=3460
+env.PROCESSOR_REVISION=0001
+env.ProgramFiles=C:\Program Files
+env.ProgramFiles(x86)=C:\Program Files (x86)
+env.ProgramFiles(Arm)=C:\Program Files (Arm)
+env.ProgramW6432=C:\Program Files
+env.CommonProgramFiles=C:\Program Files\Common Files
+env.CommonProgramFiles(x86)=C:\Program Files (x86)\Common Files
+env.CommonProgramFiles(Arm)=C:\Program Files (Arm)\Common Files
+env.CommonProgramW6432=C:\Program Files\Common Files
+env.ComSpec=C:\Windows\system32\cmd.exe
+env.windir=C:\Windows
+env.SystemRoot=C:\Windows
+env.NUMBER_OF_PROCESSORS_set=1
+GetSystemDirectory=C:\Windows\system32
+GetWindowsDirectory=C:\Windows
+GetSystemWow64Directory=C:\Windows\SysWOW64
+GetSystemWow64Directory2(0x014c)=C:\Windows\SysWOW64
+GetSystemWow64Directory2(0x01c4)=C:\Windows\SysArm32
+GetSystemWow64Directory2(0x8664)=<0 err=160>
+GetSystemWow64Directory2(0xaa64)=<0 err=160>
+NtQuerySystemInformation(1)=0x00000000 len=12 arch=9 level=21 rev=0x0001 features=0xa0000001
+RtlGetNativeSystemInformation(1)=0x00000000 len=12 arch=12 level=3460 rev=0x0001 features=0xa0000001
+reg.Component Information=type3:00000000000000000000000000000000
+reg.Identifier=REG_SZ:ARMv8 (64-bit) Family 8 Model D84 Revision   1
+reg.Configuration Data=type9:ffffffffffffffff0000000000000000
+reg.VendorIdentifier=REG_SZ:MICROSOFT CORPORATION
+reg.FeatureSet=REG_DWORD:0x20000000
+reg.~MHz=REG_DWORD:0x00000c7d
+reg.CP 4020=REG_QWORD:0x1100000101111111
+reg.CP 4021=REG_QWORD:0x0000000000000020
+reg.CP 4028=REG_QWORD:0x000000f010305408
+reg.CP 4029=REG_QWORD:0x0000000000000000
+reg.CP 402C=REG_QWORD:0x0000000000000000
+reg.CP 402D=REG_QWORD:0x0000000000000000
+reg.CP 4030=REG_QWORD:0x1221111110212120
+reg.CP 4031=REG_QWORD:0x0010111100211002
+reg.CP 4038=REG_QWORD:0x2000011100101025
+reg.CP 4039=REG_QWORD:0x0000101000201002
+reg.CP 403A=REG_QWORD:0x1000001100101011
+reg.CP 4000=REG_QWORD:0x00000000410fd841
+reg.CP 5801=REG_QWORD:0x00000000b444c004
+reg.CP 4080=REG_QWORD:0x0000100030d059dd
+reg.CP 4081=REG_QWORD:0x0000000000000000
+reg.CP 4100=REG_QWORD:0x00c00001022c6000
+reg.CP 4510=REG_QWORD:0x444400ff444400ff
+reg.ProcessorNameString=REG_SZ:Cobalt 200
+cpuid(0x00000000)=0000000d 68747541 444d4163 69746e65
+cpuid(0x00000001)=00600f01 00040800 7ed83203 17888911
+cpuid(0x00000007)=00000000 00002129 00000000 00000000
+cpuid(0x80000000)=80000008 68747541 444d4163 69746e65
+cpuid(0x80000001)=00600f01 00000000 00000121 28100800
+cpuid(0x80000002)=20202020 20202020 20202020 20202020
+cpuid(0x80000003)=20202020 20202020 69562020 61757472
+cpuid(0x80000004)=5043206c 20402055 39312e33 007a4847
+cpuid.vendor=AuthenticAMD
+cpuid.brand=                          Virtual CPU @ 3.19GHz
+machine.GetSystemDirectory\cmd.exe=0xaa64
+machine.C:\Windows\System32\cmd.exe=0xaa64
+machine.C:\Windows\SysWOW64\cmd.exe=0x014c
+machine.C:\Windows\Sysnative\cmd.exe=<open err=3>
+machine.C:\Windows\SysArm32\cmd.exe=<open err=3>
+machine.C:\Windows\SyChpe32\kernel32.dll=0x014c
+child.cmd.IsWow64Process2=1 process=0x0000 native=0xaa64
+child.cmd.image=C:\Windows\System32\cmd.exe
+child.cmd.out=AMD64 %PROCESSOR_ARCHITEW6432% ARMv8 (64-bit) Family 8 Model D84 Revision   1, MICROSOFT CORPORATION
+child.cmd.exit=0
+child.cmdx86.IsWow64Process2=1 process=0x0000 native=0xaa64
+child.cmdx86.image=C:\Windows\System32\cmd.exe
+child.cmdx86.exit=0
+child.sysnative=<CreateProcess err=2>
+child.system32.IsWow64Process2=1 process=0x0000 native=0xaa64
+child.system32.image=C:\Windows\System32\cmd.exe
+child.system32.out=AMD64 %PROCESSOR_ARCHITEW6432%
+child.system32.exit=0
+child.set.IsWow64Process2=1 process=0x0000 native=0xaa64
+child.set.image=C:\Windows\System32\cmd.exe
+child.set.out=PROCESSOR_ARCHITECTURE=AMD64
+child.set.out=PROCESSOR_IDENTIFIER=ARMv8 (64-bit) Family 8 Model D84 Revision   1, MICROSOFT CORPORATION
+child.set.out=PROCESSOR_LEVEL=3460
+child.set.out=PROCESSOR_REVISION=0001
+child.set.out=ProgramFiles=C:\Program Files
+child.set.out=ProgramFiles(Arm)=C:\Program Files (Arm)
+child.set.out=ProgramFiles(x86)=C:\Program Files (x86)
+child.set.out=CommonProgramFiles=C:\Program Files\Common Files
+child.set.out=CommonProgramFiles(Arm)=C:\Program Files (Arm)\Common Files
+child.set.out=CommonProgramFiles(x86)=C:\Program Files (x86)\Common Files
+child.set.exit=0
+exit=0
+
+[windows-11-arm arm64]
+build=arm64
+version=6.2.9200
+GetSystemInfo.wProcessorArchitecture=12
+GetSystemInfo.dwPageSize=4096
+GetSystemInfo.lpMinimumApplicationAddress=0000000000010000
+GetSystemInfo.lpMaximumApplicationAddress=00007FFFFFFEFFFF
+GetSystemInfo.dwActiveProcessorMaskNonzero=1
+GetSystemInfo.dwNumberOfProcessorsNonzero=1
+GetSystemInfo.dwProcessorType=0
+GetSystemInfo.dwAllocationGranularity=65536
+GetSystemInfo.wProcessorLevel=3460
+GetSystemInfo.wProcessorRevision=0x0001
+GetNativeSystemInfo.wProcessorArchitecture=12
+GetNativeSystemInfo.dwPageSize=4096
+GetNativeSystemInfo.lpMinimumApplicationAddress=0000000000010000
+GetNativeSystemInfo.lpMaximumApplicationAddress=00007FFFFFFEFFFF
+GetNativeSystemInfo.dwActiveProcessorMaskNonzero=1
+GetNativeSystemInfo.dwNumberOfProcessorsNonzero=1
+GetNativeSystemInfo.dwProcessorType=0
+GetNativeSystemInfo.dwAllocationGranularity=65536
+GetNativeSystemInfo.wProcessorLevel=3460
+GetNativeSystemInfo.wProcessorRevision=0x0001
+IsWow64Process=1 wow64=0
+IsWow64Process2=1 process=0x0000 native=0xaa64
+IsWow64Process2.nullNative=1 process=0x0000
+GetMachineTypeAttributes(0x014c)=0x00000000 attrs=0x5
+IsWow64GuestMachineSupported(0x014c)=0x00000000 supported=1
+GetMachineTypeAttributes(0x01c4)=0x00000000 attrs=0x0
+IsWow64GuestMachineSupported(0x01c4)=0x00000000 supported=0
+GetMachineTypeAttributes(0x8664)=0x00000000 attrs=0x1
+IsWow64GuestMachineSupported(0x8664)=0x00000000 supported=0
+GetMachineTypeAttributes(0xaa64)=0x00000000 attrs=0x3
+IsWow64GuestMachineSupported(0xaa64)=0x00000000 supported=0
+GetMachineTypeAttributes(0xa641)=0x00000000 attrs=0x0
+IsWow64GuestMachineSupported(0xa641)=0x00000000 supported=0
+IsProcessorFeaturePresent(2)=1
+IsProcessorFeaturePresent(12)=1
+IsProcessorFeaturePresent(18)=1
+IsProcessorFeaturePresent(19)=1
+IsProcessorFeaturePresent(23)=1
+IsProcessorFeaturePresent(24)=1
+IsProcessorFeaturePresent(25)=1
+IsProcessorFeaturePresent(27)=1
+IsProcessorFeaturePresent(29)=1
+IsProcessorFeaturePresent(30)=1
+IsProcessorFeaturePresent(31)=1
+IsProcessorFeaturePresent(34)=1
+IsProcessorFeaturePresent(43)=1
+IsProcessorFeaturePresent(44)=1
+IsProcessorFeaturePresent(45)=1
+IsProcessorFeaturePresent(46)=1
+IsProcessorFeaturePresent(47)=1
+IsProcessorFeaturePresent(49)=1
+IsProcessorFeaturePresent(51)=1
+IsProcessorFeaturePresent(52)=1
+IsProcessorFeaturePresent(55)=1
+IsProcessorFeaturePresent(56)=1
+IsProcessorFeaturePresent(57)=1
+IsProcessorFeaturePresent(64)=1
+IsProcessorFeaturePresent(65)=1
+IsProcessorFeaturePresent(66)=1
+IsProcessorFeaturePresent(67)=1
+IsProcessorFeaturePresent(68)=1
+KUSER.NativeProcessorArchitecture=12
+KUSER.NtMajorVersion=10
+KUSER.ProcessorFeatures=0011001010101110001100011101011110101110000111110101100111000000
+env.PROCESSOR_ARCHITECTURE=ARM64
+env.PROCESSOR_ARCHITEW6432=<unset err=203>
+env.PROCESSOR_IDENTIFIER=ARMv8 (64-bit) Family 8 Model D84 Revision   1, MICROSOFT CORPORATION
+env.PROCESSOR_LEVEL=3460
+env.PROCESSOR_REVISION=0001
+env.ProgramFiles=C:\Program Files
+env.ProgramFiles(x86)=C:\Program Files (x86)
+env.ProgramFiles(Arm)=C:\Program Files (Arm)
+env.ProgramW6432=C:\Program Files
+env.CommonProgramFiles=C:\Program Files\Common Files
+env.CommonProgramFiles(x86)=C:\Program Files (x86)\Common Files
+env.CommonProgramFiles(Arm)=C:\Program Files (Arm)\Common Files
+env.CommonProgramW6432=C:\Program Files\Common Files
+env.ComSpec=C:\Windows\system32\cmd.exe
+env.windir=C:\Windows
+env.SystemRoot=C:\Windows
+env.NUMBER_OF_PROCESSORS_set=1
+GetSystemDirectory=C:\Windows\system32
+GetWindowsDirectory=C:\Windows
+GetSystemWow64Directory=C:\Windows\SysWOW64
+GetSystemWow64Directory2(0x014c)=C:\Windows\SysWOW64
+GetSystemWow64Directory2(0x01c4)=C:\Windows\SysArm32
+GetSystemWow64Directory2(0x8664)=<0 err=160>
+GetSystemWow64Directory2(0xaa64)=<0 err=160>
+NtQuerySystemInformation(1)=0x00000000 len=12 arch=12 level=3460 rev=0x0001 features=0xa0000001
+RtlGetNativeSystemInformation(1)=0x00000000 len=12 arch=12 level=3460 rev=0x0001 features=0xa0000001
+reg.Component Information=type3:00000000000000000000000000000000
+reg.Identifier=REG_SZ:ARMv8 (64-bit) Family 8 Model D84 Revision   1
+reg.Configuration Data=type9:ffffffffffffffff0000000000000000
+reg.VendorIdentifier=REG_SZ:MICROSOFT CORPORATION
+reg.FeatureSet=REG_DWORD:0x20000000
+reg.~MHz=REG_DWORD:0x00000c7d
+reg.CP 4020=REG_QWORD:0x1100000101111111
+reg.CP 4021=REG_QWORD:0x0000000000000020
+reg.CP 4028=REG_QWORD:0x000000f010305408
+reg.CP 4029=REG_QWORD:0x0000000000000000
+reg.CP 402C=REG_QWORD:0x0000000000000000
+reg.CP 402D=REG_QWORD:0x0000000000000000
+reg.CP 4030=REG_QWORD:0x1221111110212120
+reg.CP 4031=REG_QWORD:0x0010111100211002
+reg.CP 4038=REG_QWORD:0x2000011100101025
+reg.CP 4039=REG_QWORD:0x0000101000201002
+reg.CP 403A=REG_QWORD:0x1000001100101011
+reg.CP 4000=REG_QWORD:0x00000000410fd841
+reg.CP 5801=REG_QWORD:0x00000000b444c004
+reg.CP 4080=REG_QWORD:0x0000100030d059dd
+reg.CP 4081=REG_QWORD:0x0000000000000000
+reg.CP 4100=REG_QWORD:0x00c00001022c6000
+reg.CP 4510=REG_QWORD:0x444400ff444400ff
+reg.ProcessorNameString=REG_SZ:Cobalt 200
+machine.GetSystemDirectory\cmd.exe=0xaa64
+machine.C:\Windows\System32\cmd.exe=0xaa64
+machine.C:\Windows\SysWOW64\cmd.exe=0x014c
+machine.C:\Windows\Sysnative\cmd.exe=<open err=3>
+machine.C:\Windows\SysArm32\cmd.exe=<open err=3>
+machine.C:\Windows\SyChpe32\kernel32.dll=0x014c
+child.cmd.IsWow64Process2=1 process=0x0000 native=0xaa64
+child.cmd.image=C:\Windows\System32\cmd.exe
+child.cmd.out=ARM64 %PROCESSOR_ARCHITEW6432% ARMv8 (64-bit) Family 8 Model D84 Revision   1, MICROSOFT CORPORATION
+child.cmd.exit=0
+child.cmdx86.IsWow64Process2=1 process=0x0000 native=0xaa64
+child.cmdx86.image=C:\Windows\System32\cmd.exe
+child.cmdx86.exit=0
+child.sysnative=<CreateProcess err=2>
+child.system32.IsWow64Process2=1 process=0x0000 native=0xaa64
+child.system32.image=C:\Windows\System32\cmd.exe
+child.system32.out=ARM64 %PROCESSOR_ARCHITEW6432%
+child.system32.exit=0
+child.set.IsWow64Process2=1 process=0x0000 native=0xaa64
+child.set.image=C:\Windows\System32\cmd.exe
+child.set.out=PROCESSOR_ARCHITECTURE=ARM64
+child.set.out=PROCESSOR_IDENTIFIER=ARMv8 (64-bit) Family 8 Model D84 Revision   1, MICROSOFT CORPORATION
+child.set.out=PROCESSOR_LEVEL=3460
+child.set.out=PROCESSOR_REVISION=0001
+child.set.out=ProgramFiles=C:\Program Files
+child.set.out=ProgramFiles(Arm)=C:\Program Files (Arm)
+child.set.out=ProgramFiles(x86)=C:\Program Files (x86)
+child.set.out=CommonProgramFiles=C:\Program Files\Common Files
+child.set.out=CommonProgramFiles(Arm)=C:\Program Files (Arm)\Common Files
+child.set.out=CommonProgramFiles(x86)=C:\Program Files (x86)\Common Files
+child.set.exit=0
+exit=0
+
+[windows-2025 x86]
+build=x86
+version=6.2.9200
+GetSystemInfo.wProcessorArchitecture=0
+GetSystemInfo.dwPageSize=4096
+GetSystemInfo.lpMinimumApplicationAddress=00010000
+GetSystemInfo.lpMaximumApplicationAddress=7FFEFFFF
+GetSystemInfo.dwActiveProcessorMaskNonzero=1
+GetSystemInfo.dwNumberOfProcessorsNonzero=1
+GetSystemInfo.dwProcessorType=586
+GetSystemInfo.dwAllocationGranularity=65536
+GetSystemInfo.wProcessorLevel=25
+GetSystemInfo.wProcessorRevision=0x1101
+GetNativeSystemInfo.wProcessorArchitecture=9
+GetNativeSystemInfo.dwPageSize=4096
+GetNativeSystemInfo.lpMinimumApplicationAddress=00010000
+GetNativeSystemInfo.lpMaximumApplicationAddress=FFFEFFFF
+GetNativeSystemInfo.dwActiveProcessorMaskNonzero=1
+GetNativeSystemInfo.dwNumberOfProcessorsNonzero=1
+GetNativeSystemInfo.dwProcessorType=8664
+GetNativeSystemInfo.dwAllocationGranularity=65536
+GetNativeSystemInfo.wProcessorLevel=25
+GetNativeSystemInfo.wProcessorRevision=0x1101
+IsWow64Process=1 wow64=1
+IsWow64Process2=1 process=0x014c native=0x8664
+IsWow64Process2.nullNative=1 process=0x014c
+GetMachineTypeAttributes(0x014c)=0x00000000 attrs=0x5
+IsWow64GuestMachineSupported(0x014c)=0x00000000 supported=1
+GetMachineTypeAttributes(0x01c4)=0x00000000 attrs=0x0
+IsWow64GuestMachineSupported(0x01c4)=0x00000000 supported=0
+GetMachineTypeAttributes(0x8664)=0x00000000 attrs=0x3
+IsWow64GuestMachineSupported(0x8664)=0x00000000 supported=0
+GetMachineTypeAttributes(0xaa64)=0x00000000 attrs=0x0
+IsWow64GuestMachineSupported(0xaa64)=0x00000000 supported=0
+GetMachineTypeAttributes(0xa641)=0x00000000 attrs=0x0
+IsWow64GuestMachineSupported(0xa641)=0x00000000 supported=0
+IsProcessorFeaturePresent(2)=1
+IsProcessorFeaturePresent(3)=1
+IsProcessorFeaturePresent(6)=1
+IsProcessorFeaturePresent(8)=1
+IsProcessorFeaturePresent(9)=1
+IsProcessorFeaturePresent(10)=1
+IsProcessorFeaturePresent(12)=1
+IsProcessorFeaturePresent(13)=1
+IsProcessorFeaturePresent(14)=1
+IsProcessorFeaturePresent(17)=1
+IsProcessorFeaturePresent(21)=1
+IsProcessorFeaturePresent(22)=1
+IsProcessorFeaturePresent(23)=1
+IsProcessorFeaturePresent(28)=1
+IsProcessorFeaturePresent(32)=1
+IsProcessorFeaturePresent(33)=1
+IsProcessorFeaturePresent(36)=1
+IsProcessorFeaturePresent(37)=1
+IsProcessorFeaturePresent(38)=1
+IsProcessorFeaturePresent(39)=1
+IsProcessorFeaturePresent(40)=1
+IsProcessorFeaturePresent(41)=1
+IsProcessorFeaturePresent(42)=1
+IsProcessorFeaturePresent(60)=1
+KUSER.NativeProcessorArchitecture=9
+KUSER.NtMajorVersion=10
+KUSER.ProcessorFeatures=0011001011101110010001110000100011001111111000000000000000001000
+env.PROCESSOR_ARCHITECTURE=x86
+env.PROCESSOR_ARCHITEW6432=AMD64
+env.PROCESSOR_IDENTIFIER=AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD
+env.PROCESSOR_LEVEL=25
+env.PROCESSOR_REVISION=1101
+env.ProgramFiles=C:\Program Files (x86)
+env.ProgramFiles(x86)=C:\Program Files (x86)
+env.ProgramFiles(Arm)=<unset err=203>
+env.ProgramW6432=C:\Program Files
+env.CommonProgramFiles=C:\Program Files (x86)\Common Files
+env.CommonProgramFiles(x86)=C:\Program Files (x86)\Common Files
+env.CommonProgramFiles(Arm)=<unset err=203>
+env.CommonProgramW6432=C:\Program Files\Common Files
+env.ComSpec=C:\Windows\system32\cmd.exe
+env.windir=C:\Windows
+env.SystemRoot=C:\Windows
+env.NUMBER_OF_PROCESSORS_set=1
+GetSystemDirectory=C:\Windows\system32
+GetWindowsDirectory=C:\Windows
+GetSystemWow64Directory=C:\Windows\SysWOW64
+GetSystemWow64Directory2(0x014c)=C:\Windows\SysWOW64
+GetSystemWow64Directory2(0x01c4)=C:\Windows\SysArm32
+GetSystemWow64Directory2(0x8664)=<0 err=160>
+GetSystemWow64Directory2(0xaa64)=<0 err=160>
+NtQuerySystemInformation(1)=0x00000000 len=12 arch=0 level=25 rev=0x1101 features=0xb8bbbdff
+RtlGetNativeSystemInformation(1)=0x00000000 len=12 arch=9 level=25 rev=0x1101 features=0xb8bbbdff
+reg.Component Information=type3:00000000000000000000000000000000
+reg.Identifier=REG_SZ:AMD64 Family 25 Model 17 Stepping 1
+reg.Configuration Data=type9:ffffffffffffffff0000000000000000
+reg.ProcessorNameString=REG_SZ:AMD EPYC 9V74 80-Core Processor                
+reg.VendorIdentifier=REG_SZ:AuthenticAMD
+reg.FeatureSet=REG_DWORD:0x383b3dff
+reg.~MHz=REG_DWORD:0x00000a24
+reg.Update Revision=type3:ffffffff
+reg.Patch Source=REG_DWORD:0x00000001
+reg.Record Type=REG_DWORD:0x00000001
+reg.CPU Family Model Stepping=REG_DWORD:0x00a10f11
+reg.CPU Meta Data=REG_DWORD:0x00000000
+reg.Firmware Record Version=REG_DWORD:0xffffffff
+reg.Previous Record Version=REG_DWORD:0xffffffff
+reg.Current Record Version=REG_DWORD:0xffffffff
+reg.Preferred Record Version=REG_DWORD:0x00000000
+reg.Patch Configuration Used=REG_DWORD:0x00000000
+reg.Update Status=REG_DWORD:0x00000006
+reg.Update Environment=REG_DWORD:0x00000001
+reg.Previous Update Revision=type3:ffffffff
+reg.Platform Specific Field 1=REG_DWORD:0x00000000
+cpuid(0x00000000)=0000000d 68747541 444d4163 69746e65
+cpuid(0x00000001)=00a10f11 02100800 feda3203 178bfbff
+cpuid(0x00000007)=00000001 f1bf07a9 00405fc6 00000010
+cpuid(0x80000000)=80000021 68747541 444d4163 69746e65
+cpuid(0x80000001)=00a10f11 40000000 004003f3 2fd3fbff
+cpuid(0x80000002)=20444d41 43595045 37563920 30382034
+cpuid(0x80000003)=726f432d 72502065 7365636f 20726f73
+cpuid(0x80000004)=20202020 20202020 20202020 00202020
+cpuid.vendor=AuthenticAMD
+cpuid.brand=AMD EPYC 9V74 80-Core Processor                
+machine.GetSystemDirectory\cmd.exe=0x014c
+machine.C:\Windows\System32\cmd.exe=0x014c
+machine.C:\Windows\SysWOW64\cmd.exe=0x014c
+machine.C:\Windows\Sysnative\cmd.exe=0x8664
+machine.C:\Windows\SysArm32\cmd.exe=0x014c
+machine.C:\Windows\SyChpe32\kernel32.dll=<open err=3>
+child.cmd.IsWow64Process2=1 process=0x014c native=0x8664
+child.cmd.image=C:\Windows\SysWOW64\cmd.exe
+child.cmd.out=x86 AMD64 AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD
+child.cmd.exit=0
+child.cmdx86.IsWow64Process2=1 process=0x014c native=0x8664
+child.cmdx86.image=C:\Windows\SysWOW64\cmd.exe
+child.cmdx86.exit=32
+child.sysnative.IsWow64Process2=1 process=0x0000 native=0x8664
+child.sysnative.image=C:\Windows\System32\cmd.exe
+child.sysnative.out=AMD64 %PROCESSOR_ARCHITEW6432%
+child.sysnative.exit=0
+child.system32.IsWow64Process2=1 process=0x014c native=0x8664
+child.system32.image=C:\Windows\SysWOW64\cmd.exe
+child.system32.out=x86 AMD64
+child.system32.exit=0
+child.set.IsWow64Process2=1 process=0x014c native=0x8664
+child.set.image=C:\Windows\SysWOW64\cmd.exe
+child.set.out=PROCESSOR_ARCHITECTURE=x86
+child.set.out=PROCESSOR_ARCHITEW6432=AMD64
+child.set.out=PROCESSOR_IDENTIFIER=AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD
+child.set.out=PROCESSOR_LEVEL=25
+child.set.out=PROCESSOR_REVISION=1101
+child.set.out=ProgramFiles=C:\Program Files (x86)
+child.set.out=ProgramFiles(x86)=C:\Program Files (x86)
+child.set.out=CommonProgramFiles=C:\Program Files (x86)\Common Files
+child.set.out=CommonProgramFiles(x86)=C:\Program Files (x86)\Common Files
+child.set.exit=0
+exit=0
+
+[windows-2025 x64]
+build=x64
+version=6.2.9200
+GetSystemInfo.wProcessorArchitecture=9
+GetSystemInfo.dwPageSize=4096
+GetSystemInfo.lpMinimumApplicationAddress=0000000000010000
+GetSystemInfo.lpMaximumApplicationAddress=00007FFFFFFEFFFF
+GetSystemInfo.dwActiveProcessorMaskNonzero=1
+GetSystemInfo.dwNumberOfProcessorsNonzero=1
+GetSystemInfo.dwProcessorType=8664
+GetSystemInfo.dwAllocationGranularity=65536
+GetSystemInfo.wProcessorLevel=25
+GetSystemInfo.wProcessorRevision=0x1101
+GetNativeSystemInfo.wProcessorArchitecture=9
+GetNativeSystemInfo.dwPageSize=4096
+GetNativeSystemInfo.lpMinimumApplicationAddress=0000000000010000
+GetNativeSystemInfo.lpMaximumApplicationAddress=00007FFFFFFEFFFF
+GetNativeSystemInfo.dwActiveProcessorMaskNonzero=1
+GetNativeSystemInfo.dwNumberOfProcessorsNonzero=1
+GetNativeSystemInfo.dwProcessorType=8664
+GetNativeSystemInfo.dwAllocationGranularity=65536
+GetNativeSystemInfo.wProcessorLevel=25
+GetNativeSystemInfo.wProcessorRevision=0x1101
+IsWow64Process=1 wow64=0
+IsWow64Process2=1 process=0x0000 native=0x8664
+IsWow64Process2.nullNative=1 process=0x0000
+GetMachineTypeAttributes(0x014c)=0x00000000 attrs=0x5
+IsWow64GuestMachineSupported(0x014c)=0x00000000 supported=1
+GetMachineTypeAttributes(0x01c4)=0x00000000 attrs=0x0
+IsWow64GuestMachineSupported(0x01c4)=0x00000000 supported=0
+GetMachineTypeAttributes(0x8664)=0x00000000 attrs=0x3
+IsWow64GuestMachineSupported(0x8664)=0x00000000 supported=0
+GetMachineTypeAttributes(0xaa64)=0x00000000 attrs=0x0
+IsWow64GuestMachineSupported(0xaa64)=0x00000000 supported=0
+GetMachineTypeAttributes(0xa641)=0x00000000 attrs=0x0
+IsWow64GuestMachineSupported(0xa641)=0x00000000 supported=0
+IsProcessorFeaturePresent(2)=1
+IsProcessorFeaturePresent(3)=1
+IsProcessorFeaturePresent(6)=1
+IsProcessorFeaturePresent(8)=1
+IsProcessorFeaturePresent(9)=1
+IsProcessorFeaturePresent(10)=1
+IsProcessorFeaturePresent(12)=1
+IsProcessorFeaturePresent(13)=1
+IsProcessorFeaturePresent(14)=1
+IsProcessorFeaturePresent(17)=1
+IsProcessorFeaturePresent(21)=1
+IsProcessorFeaturePresent(22)=1
+IsProcessorFeaturePresent(23)=1
+IsProcessorFeaturePresent(28)=1
+IsProcessorFeaturePresent(32)=1
+IsProcessorFeaturePresent(33)=1
+IsProcessorFeaturePresent(36)=1
+IsProcessorFeaturePresent(37)=1
+IsProcessorFeaturePresent(38)=1
+IsProcessorFeaturePresent(39)=1
+IsProcessorFeaturePresent(40)=1
+IsProcessorFeaturePresent(41)=1
+IsProcessorFeaturePresent(42)=1
+IsProcessorFeaturePresent(60)=1
+KUSER.NativeProcessorArchitecture=9
+KUSER.NtMajorVersion=10
+KUSER.ProcessorFeatures=0011001011101110010001110000100011001111111000000000000000001000
+env.PROCESSOR_ARCHITECTURE=AMD64
+env.PROCESSOR_ARCHITEW6432=<unset err=203>
+env.PROCESSOR_IDENTIFIER=AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD
+env.PROCESSOR_LEVEL=25
+env.PROCESSOR_REVISION=1101
+env.ProgramFiles=C:\Program Files
+env.ProgramFiles(x86)=C:\Program Files (x86)
+env.ProgramFiles(Arm)=<unset err=203>
+env.ProgramW6432=C:\Program Files
+env.CommonProgramFiles=C:\Program Files\Common Files
+env.CommonProgramFiles(x86)=C:\Program Files (x86)\Common Files
+env.CommonProgramFiles(Arm)=<unset err=203>
+env.CommonProgramW6432=C:\Program Files\Common Files
+env.ComSpec=C:\Windows\system32\cmd.exe
+env.windir=C:\Windows
+env.SystemRoot=C:\Windows
+env.NUMBER_OF_PROCESSORS_set=1
+GetSystemDirectory=C:\Windows\system32
+GetWindowsDirectory=C:\Windows
+GetSystemWow64Directory=C:\Windows\SysWOW64
+GetSystemWow64Directory2(0x014c)=C:\Windows\SysWOW64
+GetSystemWow64Directory2(0x01c4)=C:\Windows\SysArm32
+GetSystemWow64Directory2(0x8664)=<0 err=160>
+GetSystemWow64Directory2(0xaa64)=<0 err=160>
+NtQuerySystemInformation(1)=0x00000000 len=12 arch=9 level=25 rev=0x1101 features=0xb8bbbdff
+RtlGetNativeSystemInformation(1)=0x00000000 len=12 arch=9 level=25 rev=0x1101 features=0xb8bbbdff
+reg.Component Information=type3:00000000000000000000000000000000
+reg.Identifier=REG_SZ:AMD64 Family 25 Model 17 Stepping 1
+reg.Configuration Data=type9:ffffffffffffffff0000000000000000
+reg.ProcessorNameString=REG_SZ:AMD EPYC 9V74 80-Core Processor                
+reg.VendorIdentifier=REG_SZ:AuthenticAMD
+reg.FeatureSet=REG_DWORD:0x383b3dff
+reg.~MHz=REG_DWORD:0x00000a24
+reg.Update Revision=type3:ffffffff
+reg.Patch Source=REG_DWORD:0x00000001
+reg.Record Type=REG_DWORD:0x00000001
+reg.CPU Family Model Stepping=REG_DWORD:0x00a10f11
+reg.CPU Meta Data=REG_DWORD:0x00000000
+reg.Firmware Record Version=REG_DWORD:0xffffffff
+reg.Previous Record Version=REG_DWORD:0xffffffff
+reg.Current Record Version=REG_DWORD:0xffffffff
+reg.Preferred Record Version=REG_DWORD:0x00000000
+reg.Patch Configuration Used=REG_DWORD:0x00000000
+reg.Update Status=REG_DWORD:0x00000006
+reg.Update Environment=REG_DWORD:0x00000001
+reg.Previous Update Revision=type3:ffffffff
+reg.Platform Specific Field 1=REG_DWORD:0x00000000
+cpuid(0x00000000)=0000000d 68747541 444d4163 69746e65
+cpuid(0x00000001)=00a10f11 00100800 feda3203 178bfbff
+cpuid(0x00000007)=00000001 f1bf07a9 00405fc6 00000010
+cpuid(0x80000000)=80000021 68747541 444d4163 69746e65
+cpuid(0x80000001)=00a10f11 40000000 004003f3 2fd3fbff
+cpuid(0x80000002)=20444d41 43595045 37563920 30382034
+cpuid(0x80000003)=726f432d 72502065 7365636f 20726f73
+cpuid(0x80000004)=20202020 20202020 20202020 00202020
+cpuid.vendor=AuthenticAMD
+cpuid.brand=AMD EPYC 9V74 80-Core Processor                
+machine.GetSystemDirectory\cmd.exe=0x8664
+machine.C:\Windows\System32\cmd.exe=0x8664
+machine.C:\Windows\SysWOW64\cmd.exe=0x014c
+machine.C:\Windows\Sysnative\cmd.exe=<open err=3>
+machine.C:\Windows\SysArm32\cmd.exe=<open err=3>
+machine.C:\Windows\SyChpe32\kernel32.dll=<open err=3>
+child.cmd.IsWow64Process2=1 process=0x0000 native=0x8664
+child.cmd.image=C:\Windows\System32\cmd.exe
+child.cmd.out=AMD64 %PROCESSOR_ARCHITEW6432% AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD
+child.cmd.exit=0
+child.cmdx86.IsWow64Process2=1 process=0x0000 native=0x8664
+child.cmdx86.image=C:\Windows\System32\cmd.exe
+child.cmdx86.exit=0
+child.sysnative=<CreateProcess err=2>
+child.system32.IsWow64Process2=1 process=0x0000 native=0x8664
+child.system32.image=C:\Windows\System32\cmd.exe
+child.system32.out=AMD64 %PROCESSOR_ARCHITEW6432%
+child.system32.exit=0
+child.set.IsWow64Process2=1 process=0x0000 native=0x8664
+child.set.image=C:\Windows\System32\cmd.exe
+child.set.out=PROCESSOR_ARCHITECTURE=AMD64
+child.set.out=PROCESSOR_IDENTIFIER=AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD
+child.set.out=PROCESSOR_LEVEL=25
+child.set.out=PROCESSOR_REVISION=1101
+child.set.out=ProgramFiles=C:\Program Files
+child.set.out=ProgramFiles(x86)=C:\Program Files (x86)
+child.set.out=CommonProgramFiles=C:\Program Files\Common Files
+child.set.out=CommonProgramFiles(x86)=C:\Program Files (x86)\Common Files
+child.set.exit=0
+exit=0

@@ -104,7 +104,7 @@ fn path_for_nt(path: &str) -> String {
 /// Before #653 only a 64-bit process had them, and 32-bit IrfanView,
 /// finding no `APPDATA`, kept its settings in `\IrfanView`, which did not
 /// exist.
-fn defaults(kind: Kind, token: &crate::win32::security::Token, processors: u32) -> Vec<(String, String)> {
+fn defaults(kind: Kind, machine: Machine, token: &crate::win32::security::Token, processors: u32) -> Vec<(String, String)> {
     let comspec = if kind == Kind::Windows95 { COMSPEC_95 } else { COMSPEC_NT };
     let mut vars: Vec<(String, String)> = [
         comspec,
@@ -142,8 +142,8 @@ fn defaults(kind: Kind, token: &crate::win32::security::Token, processors: u32) 
         ] {
             vars.push((name.to_string(), value));
         }
-        program_files(&mut vars, kind == Kind::Wow64);
-        architecture(&mut vars, kind == Kind::Wow64);
+        program_files(&mut vars, kind == Kind::Wow64, machine);
+        architecture(&mut vars, kind == Kind::Wow64, machine);
     }
     // A user's own name and folders (the legacy user keeps Windows 95's).
     if let Some(user) = crate::win32::security::profile::environment(token) {
@@ -170,16 +170,42 @@ fn host_variables(vars: &mut Vec<(String, String)>, host: impl Iterator<Item = (
     }
 }
 
-/// The processor variables 64-bit Windows gives a process: `AMD64` to a
-/// 64-bit one; `x86` to a 32-bit one under WOW64 (`wow64`), with the
-/// machine's own in `PROCESSOR_ARCHITEW6432`, whatever its parent had.
-fn architecture(vars: &mut Vec<(String, String)>, wow64: bool) {
+/// The machine a process's processor variables name (#1339).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Machine {
+    /// The program is an ARM64 one.
+    arm64_program: bool,
+    /// The machine is an ARM64 one (`SharedState::native_machine`).
+    arm64: bool,
+}
+
+impl Machine {
+    /// This kernel's machine, for a program of its own kind.
+    const KERNEL: Machine = Machine { arm64_program: crate::win32::SharedState::KERNEL_ARM64, arm64: crate::win32::SharedState::KERNEL_ARM64 };
+
+    fn of(shared: &crate::win32::SharedState) -> Self {
+        Machine { arm64_program: shared.arm64, arm64: shared.native_machine() == crate::kernel::pe::IMAGE_FILE_MACHINE_ARM64 }
+    }
+
+    /// The machine's name in `PROCESSOR_ARCHITEW6432`.
+    fn native(self) -> &'static str {
+        if self.arm64 { "ARM64" } else { "AMD64" }
+    }
+}
+
+/// The processor variables 64-bit Windows gives a process: its own to a
+/// 64-bit one (`ARM64` to an ARM64 program, `AMD64` to an x64 one, on
+/// Windows on ARM too); `x86` to a 32-bit one under WOW64 (`wow64`), with
+/// the machine's own in `PROCESSOR_ARCHITEW6432` (`ARM64` on Windows on
+/// ARM, testdata/arch1339-windows.txt), whatever its parent had.
+fn architecture(vars: &mut Vec<(String, String)>, wow64: bool, machine: Machine) {
     vars.retain(|(k, _)| !k.eq_ignore_ascii_case("PROCESSOR_ARCHITECTURE") && !k.eq_ignore_ascii_case("PROCESSOR_ARCHITEW6432"));
     if wow64 {
         vars.push(("PROCESSOR_ARCHITECTURE".to_string(), "x86".to_string()));
-        vars.push(("PROCESSOR_ARCHITEW6432".to_string(), "AMD64".to_string()));
+        vars.push(("PROCESSOR_ARCHITEW6432".to_string(), machine.native().to_string()));
     } else {
-        vars.push(("PROCESSOR_ARCHITECTURE".to_string(), "AMD64".to_string()));
+        let own = if machine.arm64_program { "ARM64" } else { "AMD64" };
+        vars.push(("PROCESSOR_ARCHITECTURE".to_string(), own.to_string()));
     }
 }
 
@@ -203,38 +229,48 @@ fn app_container_folders(vars: &mut Vec<(String, String)>, token: &crate::win32:
 /// The program files variables 64-bit Windows gives a process: a 32-bit
 /// one under WOW64 (`wow64`) has the (x86) folders as `ProgramFiles` and
 /// `CommonProgramFiles`, a 64-bit one the 64-bit folders, whatever its
-/// parent had (#483).
-fn program_files(vars: &mut Vec<(String, String)>, wow64: bool) {
+/// parent had (#483). Windows on ARM names its 32-bit ARM programs'
+/// folders too, `ProgramFiles(Arm)` and `CommonProgramFiles(Arm)`, to
+/// every process (testdata/arch1339-windows.txt).
+fn program_files(vars: &mut Vec<(String, String)>, wow64: bool, machine: Machine) {
     let x86 = crate::win32::PROGRAM_FILES_X86;
     let x64 = crate::win32::PROGRAM_FILES;
     let common = |folder: &str| format!("{folder}\\Common Files");
     let (files, common_files) = if wow64 { (x86.to_string(), common(x86)) } else { (x64.to_string(), common(x64)) };
-    for (name, value) in [
+    let mut set = vec![
         ("ProgramFiles", files),
         ("ProgramFiles(x86)", x86.to_string()),
         ("ProgramW6432", x64.to_string()),
         ("CommonProgramFiles", common_files),
         ("CommonProgramFiles(x86)", common(x86)),
         ("CommonProgramW6432", common(x64)),
-    ] {
+    ];
+    if machine.arm64 {
+        set.push(("ProgramFiles(Arm)", PROGRAM_FILES_ARM.to_string()));
+        set.push(("CommonProgramFiles(Arm)", common(PROGRAM_FILES_ARM)));
+    }
+    for (name, value) in set {
         vars.retain(|(k, _)| !k.eq_ignore_ascii_case(name));
         vars.push((name.to_string(), value));
     }
 }
 
+/// Windows on ARM's folder for 32-bit ARM programs.
+const PROGRAM_FILES_ARM: &str = "C:\\Program Files (Arm)";
+
 fn with<R>(ctx: &ApiContext, f: impl FnOnce(&mut Vec<(String, String)>) -> R) -> R {
-    let (kind, token, processors, fresh, program) = {
+    let (kind, machine, token, processors, fresh, program) = {
         let shared = ctx.shared.borrow();
         let fresh = shared.env.vars.is_none();
         let program = if fresh { String::from_utf8_lossy(&shared.program_path).into_owned() } else { String::new() };
-        (Kind::of(&shared), shared.token.clone(), shared.processors, fresh, program)
+        (Kind::of(&shared), Machine::of(&shared), shared.token.clone(), shared.processors, fresh, program)
     };
     let (x64, wow64) = (kind == Kind::X64, kind == Kind::Wow64);
     // A program started with no environment given (by the shell, as
     // Explorer starts one through ShellExecuteEx): the folders its App
     // Paths key names come first on PATH (#581).
     let first = fresh.then(|| {
-        let mut vars = defaults(kind, &token, processors);
+        let mut vars = defaults(kind, machine, &token, processors);
         if !program.is_empty() {
             if let Some((_, path)) = vars.iter_mut().find(|(k, _)| k.eq_ignore_ascii_case("PATH")) {
                 *path = crate::win32::assoc::app_path_env(&program, path, &token.hkcu().join("\\"));
@@ -245,11 +281,11 @@ fn with<R>(ctx: &ApiContext, f: impl FnOnce(&mut Vec<(String, String)>) -> R) ->
     let mut shared = ctx.shared.borrow_mut();
     let state = &mut shared.env;
     let given = state.vars.is_some();
-    let vars = state.vars.get_or_insert_with(|| first.unwrap_or_else(|| defaults(kind, &token, processors)));
+    let vars = state.vars.get_or_insert_with(|| first.unwrap_or_else(|| defaults(kind, machine, &token, processors)));
     if !state.completed && (wow64 || (x64 && given && vars.iter().any(|(k, _)| k.eq_ignore_ascii_case("ProgramFiles")))) {
         // As 64-bit Windows sets them up for a 32-bit process, and back
         // for a 64-bit one a 32-bit process starts.
-        program_files(vars, wow64);
+        program_files(vars, wow64, machine);
     }
     if (x64 || wow64) && given && !state.completed {
         // A program for Windows NT started from a Windows 95 one (OTW's
@@ -257,8 +293,8 @@ fn with<R>(ctx: &ApiContext, f: impl FnOnce(&mut Vec<(String, String)>) -> R) ->
         // all the same, as every process on Windows does: .NET's
         // application host finds the runtime in %ProgramFiles%\dotnet,
         // IrfanView its settings in %APPDATA% (#653).
-        let windows_95: Vec<String> = defaults(Kind::Windows95, &token, processors).into_iter().map(|(k, _)| k).collect();
-        for (name, value) in defaults(kind, &token, processors) {
+        let windows_95: Vec<String> = defaults(Kind::Windows95, machine, &token, processors).into_iter().map(|(k, _)| k).collect();
+        for (name, value) in defaults(kind, machine, &token, processors) {
             let nt_only = !windows_95.iter().any(|k| k.eq_ignore_ascii_case(&name));
             if nt_only && !vars.iter().any(|(k, _)| k.eq_ignore_ascii_case(&name)) {
                 vars.push((name, value));
@@ -266,7 +302,7 @@ fn with<R>(ctx: &ApiContext, f: impl FnOnce(&mut Vec<(String, String)>) -> R) ->
         }
         // Its processor, whatever its parent's was (#535: a 64-bit
         // command prompt a 32-bit program starts says AMD64).
-        architecture(vars, wow64);
+        architecture(vars, wow64, machine);
         // Windows 95's command interpreter is the 64-bit one for it: the
         // one in System32 (#659).
         if let Some((name, value)) = vars.iter_mut().find(|(k, _)| k.eq_ignore_ascii_case(COMSPEC_95.0)) {
@@ -340,7 +376,7 @@ pub fn with_program_path(block: &mut Vec<String>, program: &str, hkcu: &str) {
 /// (a 64-bit program's): for the shell's own use, such as `%USERPROFILE%`
 /// typed in the Run dialog.
 pub fn for_user(token: &crate::win32::security::Token) -> Vec<(String, String)> {
-    defaults(Kind::X64, token, 1)
+    defaults(Kind::X64, Machine::KERNEL, token, 1)
 }
 
 /// Replace `%NAME%` references with their values.

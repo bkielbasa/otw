@@ -95,7 +95,7 @@ mod state;
 mod string;
 
 pub use memory::{Access, Fault, Memory};
-pub use state::{flags, reg, Config, Cpu, Exit, Mode, Seg, Size};
+pub use state::{default_cpuid, flags, reg, Config, Cpu, Exit, Mode, Seg, Size};
 
 #[cfg(test)]
 mod tests;

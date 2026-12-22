@@ -267,7 +267,7 @@ fn cpuid_and_rdtsc_answer_from_the_configuration() {
     let (mut cpu, mut mem) = machine(&[0x0F, 0xA2, 0x0F, 0xA2, 0x0F, 0x31]);
     cpu.run(&mut mem, 1);
     let vendor: std::vec::Vec<u8> = [reg::EBX, reg::EDX, reg::ECX].iter().flat_map(|r| cpu.r32(*r).to_le_bytes()).collect();
-    assert_eq!(&vendor, b"GenuineIntel");
+    assert_eq!(&vendor, b"Virtual CPU ", "Windows on ARM's emulated processor's (#1339)");
     cpu.gpr[reg::EAX] = 1;
     cpu.step(&mut mem).unwrap();
     assert_eq!(cpu.r32(reg::EDX) & (1 << 15 | 1 << 8 | 1 << 4), 1 << 15 | 1 << 8 | 1 << 4, "CMOV, CX8, TSC");

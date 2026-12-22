@@ -961,26 +961,31 @@ pub fn stub_program(function: &str) -> Vec<u8> {
 /// Windows' own small programs that OTW carries out itself, by file name:
 /// RUNDLL32.EXE, MSIEXEC.EXE, the console host and the command interpreter.
 pub fn builtin_program(file: &str) -> Option<Vec<u8>> {
-    match file.to_ascii_uppercase().as_str() {
-        "RUNDLL32.EXE" => Some(stub_program("OTW_RunDll32")),
+    builtin_stub(file).map(|(function, subsystem)| stub_program_for(function, subsystem))
+}
+
+/// [`builtin_program`]'s stub: the function it runs and its subsystem.
+fn builtin_stub(file: &str) -> Option<(&'static str, u16)> {
+    Some(match file.to_ascii_uppercase().as_str() {
+        "RUNDLL32.EXE" => ("OTW_RunDll32", 2),
         // Windows Installer's (`msi::msiexec`).
-        "MSIEXEC.EXE" => Some(stub_program("OTW_MsiExec")),
-        "CONHOST.EXE" => Some(stub_program("OTW_ConHost")),
+        "MSIEXEC.EXE" => ("OTW_MsiExec", 2),
+        "CONHOST.EXE" => ("OTW_ConHost", 2),
         // A console program.
-        "CMD.EXE" => Some(stub_program_for("OTW_Cmd", 3)),
+        "CMD.EXE" => ("OTW_Cmd", 3),
         // COM servers' registration (`regsvr32`); 64-bit for a 64-bit DLL
         // (`builtin_program_for`).
-        "REGSVR32.EXE" => Some(stub_program("OTW_RegSvr32")),
+        "REGSVR32.EXE" => ("OTW_RegSvr32", 2),
         // The service control manager's command line (`services::sc`).
-        "SC.EXE" => Some(stub_program_for("OTW_Sc", 3)),
+        "SC.EXE" => ("OTW_Sc", 3),
         // Network settings from the command line: its DNS-over-HTTPS
         // commands (`netcfg::doh::netsh`, #526).
-        "NETSH.EXE" => Some(stub_program_for("OTW_Netsh", 3)),
+        "NETSH.EXE" => ("OTW_Netsh", 3),
         // The service control manager at boot: the automatic services
         // started (`services::boot`); no console, no window.
-        "SERVICES.EXE" => Some(stub_program("OTW_Services")),
-        _ => None,
-    }
+        "SERVICES.EXE" => ("OTW_Services", 2),
+        _ => return None,
+    })
 }
 
 /// [`builtin_program`] at `path` for the command line it is started with:
@@ -997,7 +1002,28 @@ pub fn builtin_program(file: &str) -> Option<Vec<u8>> {
 /// (#535); started by a Windows 95 program (or the shell) they are the
 /// 32-bit kind told Windows 95.
 pub fn builtin_program_for(path: &[u8], command_line: &[u8], directory: &[u8], by_nt: bool) -> Option<Vec<u8>> {
+    builtin_program_on(path, command_line, directory, by_nt, THIS_CPU)
+}
+
+/// [`builtin_program_for`] on a kernel for `cpu` (None: hosted). On ARM64
+/// the built-in programs are ARM64 ones, but SysWOW64's are x86 ones, as
+/// Windows on ARM's SysWOW64 holds x86 programs (its cmd.exe is one, and
+/// a 32-bit program's `cmd.exe /c echo %PROCESSOR_ARCHITECTURE%` prints
+/// x86, testdata/arch1339-windows.txt): the interpreter runs them under
+/// WOW64 (#1339), and so does one given a 32-bit DLL built for Windows NT
+/// (#689), as Windows' ARM64 rundll32 and regsvr32 hand those on.
+pub fn builtin_program_on(path: &[u8], command_line: &[u8], directory: &[u8], by_nt: bool, cpu: Option<Cpu>) -> Option<Vec<u8>> {
     let file = String::from_utf8_lossy(path.rsplit(|&b| b == b'\\').next().unwrap_or(path)).into_owned();
+    if cpu == Some(Cpu::Arm64) {
+        let (function, subsystem) = builtin_stub(&file)?;
+        if in_syswow64(path) || loads_dll_for_nt(&file, command_line, directory) {
+            if trace() {
+                eprintln!("[process] {} runs as the x86 {file}", String::from_utf8_lossy(path));
+            }
+            return Some(as_wow64_program(stub_program_x86_for(function, subsystem)));
+        }
+        return Some(stub_program_arm64_for(function, subsystem));
+    }
     let program = builtin_program(&file)?;
     if builtin_is64(path, command_line, directory, by_nt) {
         let (function, subsystem) = X64_BUILTINS.iter().find(|(name, ..)| name.eq_ignore_ascii_case(&file)).map_or(("OTW_RegSvr32", 2), |&(_, function, subsystem)| (function, subsystem));
@@ -1229,6 +1255,14 @@ pub fn stub_program_for(function: &str, subsystem: u16) -> Vec<u8> {
     }
     #[cfg(not(all(not(feature = "std"), target_arch = "aarch64")))]
     {
+        stub_program_x86_for(function, subsystem)
+    }
+}
+
+/// [`stub_program_for`] as a 32-bit x86 image, whatever the kernel's
+/// processor: on ARM64, SysWOW64's built-in programs, which the x86
+/// interpreter runs (#1339).
+pub fn stub_program_x86_for(function: &str, subsystem: u16) -> Vec<u8> {
     let mut file = vec![0u8; 0x400];
     let put = |file: &mut Vec<u8>, at: usize, bytes: &[u8]| file[at..at + bytes.len()].copy_from_slice(bytes);
     let put32 = |file: &mut Vec<u8>, at: usize, value: u32| file[at..at + 4].copy_from_slice(&value.to_le_bytes());
@@ -1282,7 +1316,6 @@ pub fn stub_program_for(function: &str, subsystem: u16) -> Vec<u8> {
     put(&mut file, text + 0x62, function.as_bytes());
     put(&mut file, text + 0x80, b"KERNEL32.dll");
     file
-    }
 }
 
 #[cfg(test)]
