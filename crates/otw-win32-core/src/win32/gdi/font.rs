@@ -85,6 +85,11 @@ pub(crate) fn textmetric_bytes_on(device: &DeviceFont) -> Vec<u8> {
         _ => (face.height - (font.drawn_cell() as f32 / 1.2) as i32).max(0),
     };
     let (height, ascent) = device.cell();
+    // tmOverhang of a raster face (measured: round str1269, Windows' 1 bold
+    // and not System's, (tmHeight - 1) / 2 italic, System's too; the italic
+    // shear is after the stretch). Bold italic has no measurement: italic
+    // is taken to win.
+    let overhang = if font.italic { (height - 1) / 2 } else { i32::from(face.bold && !face.system) };
     let mut bytes = Vec::with_capacity(56);
     for value in [
         height,
@@ -95,7 +100,7 @@ pub(crate) fn textmetric_bytes_on(device: &DeviceFont) -> Vec<u8> {
         device.logical_x(face.average_width()),
         device.logical_x(if face.system { SYSTEM_MAX_WIDTH * along } else { face.max_width() }),
         if face.bold { 700 } else { 400 },
-        0,
+        overhang,
         96,
         96,
     ] {

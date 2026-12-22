@@ -223,3 +223,44 @@ fn ordinary_raster_sizes_are_not_stretched() {
     assert_eq!(small.stretch().map(|s| (s.strike.cell, s.up)), Some((8, 2)));
     assert!(std::ptr::eq(small.face(), before(&small)));
 }
+
+/// TEXTMETRIC's overhang of a raster font is Windows': 1 when bold (not
+/// System's), (tmHeight - 1) / 2 when italic (System's too), 0 otherwise,
+/// stretched or not (round str1269). Bold italic has no row and is not
+/// checked.
+#[test]
+fn a_stretched_raster_fonts_overhang_is_windows() {
+    let (ctx, mut memory) = setup();
+    let (mut checked, mut wrong) = (0, Vec::new());
+    let faces = [
+        ("MS Sans Serif", 13, 0),
+        ("MS Sans Serif", 16, 0),
+        ("MS Sans Serif", 26, 0),
+        ("MS Sans Serif", 32, 0),
+        ("MS Sans Serif", 39, 0),
+        ("MS Sans Serif", 64, 0),
+        ("MS Sans Serif", 0, 14),
+        ("MS Sans Serif", 32, 21),
+        ("Courier", 26, 0),
+        ("System", 32, 0),
+    ];
+    for (face, height, width) in faces {
+        for (style, weight, italic) in [("plain", 400, false), ("bold", 700, false), ("italic", 400, true)] {
+            let line = windows(face, height, width, style);
+            // tm HEIGHT ASCENT DESCENT INTERNAL AVERAGE MAX OVERHANG ...
+            let overhang = line[line.iter().position(|f| f == "tm").unwrap() + 1 + 6].parse::<i32>().unwrap();
+            let mut font = logfont(face, height, width, weight, false);
+            font.italic = italic;
+            let hdc = gdi(&ctx, &mut memory, "CreateCompatibleDC", &[0]);
+            select(&ctx, &mut memory, hdc, &font);
+            gdi(&ctx, &mut memory, "GetTextMetricsA", &[hdc, 0xA00]);
+            let ours = words(&mut memory, 0xA00, 9)[8] as i32;
+            if ours != overhang {
+                wrong.push(format!("{face} h {height} w {width} {style}: ours {ours} windows {overhang}"));
+            }
+            checked += 1;
+        }
+    }
+    assert_eq!(wrong, Vec::<String>::new());
+    assert_eq!(checked, 30);
+}
