@@ -14,8 +14,9 @@
 //!   Under a world transform that turns, that ellipse is built in the
 //!   turned frame ([`turned_nib`], #1256).
 //! - A round cap at A for a line in direction d: the nib's vertex L
-//!   furthest to the line's left (n = (dy, -dx); ties to the largest x,
-//!   then y), R = -L. The outline starts at A + L snapped to the nearest
+//!   furthest to the line's left (n = (dy, -dx); of an edge's two ends
+//!   the one a search of the half Windows flattens finds first,
+//!   [`support`]), R = -L. The outline starts at A + L snapped to the nearest
 //!   half pixel (ties away from zero), runs through the nib's vertices
 //!   round the back to A + R snapped; the end cap is its mirror at B.
 //!   Round a point on a pixel corner each vertex is "pulled" a
@@ -289,32 +290,44 @@ pub fn flatten_bezier(p: [(f64, f64); 4], out: &mut Vec<P16>) {
 }
 
 /// The nib's vertex furthest along `n`, the left of a line. A line along
-/// an edge has both its ends as far: the one further along the line's
-/// longer axis, x when it runs more across than down (and at 45
-/// degrees), y when more down.
+/// an edge has both its ends as far; which one it takes is how a search
+/// of the half Windows flattens finds them: that half H (from the +x
+/// axis round through -y, the nib's first half backwards) is gone
+/// through from its start, keeping the first vertex furthest along `n`
+/// and the last one furthest against it; the vertex is the first, or
+/// the negation of the last when that is as far or further. So of two
+/// ends in H the earlier, of two in its mirror the later, and of one in
+/// each the mirror's.
 ///
-/// Measured: the fans of round caps (lines across, down and at 45
-/// degrees: the larger x, then y) and caps1195-cap, a Bézier ending
-/// along the edge 17,51 of a 7.5 by 9 pixel pen's polygon, its mirror
-/// images and each backwards: the end with the larger y all eight times,
-/// which has the smaller x in four.
-///
-/// The diamond of a pen one pixel wide takes y at 45 degrees too
-/// (measured, caps1192 "tie1192": lines and curves starting each
-/// diagonal way; up and right the cap starts at -8,0 and down and left
-/// at 0,8, where the wider pens' start at the vertex with the larger x).
+/// Measured (caps1032 `tie1362`, #1362: round, square and flat-capped
+/// round-joined pens 2 to 12 wide, two-line polylines whose first or
+/// last line runs exactly along each edge of the nib, all 11880 outlines
+/// to the sixteenth): a line along (1,-2) takes (-24,-24) of the pen 4
+/// wide, the end with the larger x, but (-16,0) of the pen 2 wide, the
+/// one with the larger y, as the first is in H and the second in its
+/// mirror. The same search gives the round caps of the fans (lines
+/// across, down and at 45 degrees), caps1195-cap's Bézier along the edge
+/// 17,51 of a 7.5 by 9 pixel pen's polygon and its mirror images, and
+/// the diamond of a pen one pixel wide (caps1192 "tie1192": up and right
+/// the cap starts at -8,0, down and left at 0,8).
 fn support(nib: &[P16], n: P16) -> P16 {
-    let diamond = nib.len() == 4 && nib.contains(&(8, 0)) && nib.contains(&(0, 8));
-    let down = n.0.abs() > n.1.abs() || (diamond && n.0.abs() == n.1.abs());
-    let key = |p: P16| if down { (p.1, p.0) } else { p };
-    let mut best = nib[0];
-    for &p in nib {
-        let (a, b) = (dot(p, n), dot(best, n));
-        if a > b || (a == b && key(p) > key(best)) {
-            best = p;
+    let k = nib.len();
+    if k < 2 {
+        return nib.first().copied().unwrap_or((0, 0));
+    }
+    let half = nib[..k / 2].iter().rev();
+    let (mut far, mut near) = (nib[k / 2 - 1], nib[k / 2 - 1]);
+    let (mut most, mut least) = (dot(far, n), dot(near, n));
+    for &p in half {
+        let v = dot(p, n);
+        if v > most {
+            (far, most) = (p, v);
+        }
+        if v <= least {
+            (near, least) = (p, v);
         }
     }
-    best
+    if most > -least { far } else { neg(near) }
 }
 
 /// The vertices strictly between `a` and `b`, going round by
@@ -372,12 +385,13 @@ fn place(nib: &[P16], d: P16) -> Option<Place> {
 }
 
 /// The [`Place`] a join counts its vertices from: a line along an edge
-/// belongs to the end of it a round pen's side is at ([`support`]: the
-/// one with the larger x, then y), fully turned when that is its start.
+/// belongs to the end of it a round pen's side is at ([`support`]),
+/// fully turned when that is its start (measured, caps1032 `tie1362`:
+/// the flat-capped round joins after lines along each edge, #1362).
 fn join_place(nib: &[P16], d: P16) -> Option<Place> {
     let at = place(nib, d)?;
     let before = (at.vertex + nib.len() - 1) % nib.len();
-    if at.turn == 0 && nib[before] > nib[at.vertex] {
+    if at.turn == 0 && support(nib, (d.1, -d.0)) == nib[before] {
         return Some(Place { vertex: before, turn: at.of, of: at.of });
     }
     Some(at)
@@ -415,7 +429,12 @@ fn flat_side(nib: &[P16], d: P16) -> P16 {
     // The edge the point is on, and its place from the edge's middle as
     // num / of of the edge (-1/2 to 1/2).
     let (from, to, num) = if at.past() { (at.vertex, (at.vertex + 1) % k, at.turn - at.of) } else { ((at.vertex + k - 1) % k, at.vertex, at.turn) };
-    let seam = at.vertex >= k / 2;
+    // A line running exactly along the edge from the last vertex, not
+    // reversed, has its point at that edge's middle, which rounds down
+    // too (measured, caps1032 `tie1362`, #1362: the pen 7 wide along
+    // 16,-39 has its left side at -48,-24, the middle -48,-19.5; along
+    // -16,39 at 48,16).
+    let seam = at.vertex >= k / 2 || (at.vertex == 0 && at.turn == 0 && sign == 1);
     let (from, to) = (nib[from], nib[to]);
     // Twice the point, then the nearest half pixel.
     let coordinate = |from: i32, to: i32, across: bool| {

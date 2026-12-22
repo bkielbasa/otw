@@ -760,16 +760,69 @@ fn a_square_cap_is_out_by_the_lines_whole_logical_length() {
     assert_eq!(square_shift(&pen((80, 96), (1.25, 1.5)), (64, 48)), (71, 53));
 }
 
-/// A line along an edge of the polygon has its side at the edge's end
-/// further along the line's longer axis (#1195, caps1195-cap).
+/// A line along an edge of the polygon has its side at the end of the
+/// edge a search of the half Windows flattens finds (#1362, caps1032
+/// `tie1362`; #1195, caps1195-cap; caps1192 "tie1192"): of two ends in
+/// that half the earlier, of two in its mirror the later, of one in each
+/// the mirror's. So the same line takes the larger x of one pen's edge
+/// and the larger y of another's.
 #[test]
-fn a_line_along_an_edge_takes_the_end_along_its_longer_axis() {
-    let nib = [(-60, 0), (-43, -51), (0, -72), (43, -51), (60, 0), (43, 51), (0, 72), (-43, 51)];
-    let left = |d: P16| support(&nib, (d.1, -d.0));
-    assert_eq!(left((17, -51)), (-60, 0));
-    assert_eq!(left((-17, 51)), (43, 51));
-    assert_eq!(left((-17, -51)), (-43, 51));
-    assert_eq!(left((17, 51)), (60, 0));
+fn a_line_along_an_edge_takes_the_end_the_search_of_the_flattened_half_finds() {
+    // caps1195-cap: a 7.5 by 9 pixel pen's polygon, a Bézier ending along
+    // its edge 17,51, its mirror images and each backwards.
+    let nib = [(-43, -51), (0, -72), (43, -51), (60, 0), (43, 51), (0, 72), (-43, 51), (-60, 0)];
+    let left = |nib: &[P16], d: P16| support(nib, (d.1, -d.0));
+    assert_eq!(left(&nib, (17, -51)), (-60, 0));
+    assert_eq!(left(&nib, (-17, 51)), (43, 51));
+    assert_eq!(left(&nib, (-17, -51)), (-43, 51));
+    assert_eq!(left(&nib, (17, 51)), (60, 0));
+    // tie1362: along 1,-2 the pen 4 wide takes -24,-24 (both ends in the
+    // flattened half, the earlier), the pen 2 wide -16,0 (in the mirror).
+    let four = super::nib((4, 4), (32, 32));
+    assert_eq!(left(&four, (1, -2)), (-24, -24));
+    assert_eq!(left(&four, (-1, 2)), (32, 8));
+    assert_eq!(left(&four, (1, 2)), (32, -8));
+    assert_eq!(left(&four, (-1, -2)), (-24, 24));
+    let two = super::nib((2, 2), (16, 16));
+    assert_eq!(left(&two, (1, -2)), (-16, 0));
+    assert_eq!(left(&two, (-1, 2)), (8, 16));
+    // Across and down: the larger x, the larger y.
+    assert_eq!(left(&four, (1, 0)), (8, -32));
+    assert_eq!(left(&four, (0, 1)), (32, 8));
+    // tie1192: the one-pixel diamond up and right starts at -8,0, down
+    // and left at 0,8.
+    let diamond = super::nib((1, 1), (8, 8));
+    assert_eq!(left(&diamond, (1, -1)), (-8, 0));
+    assert_eq!(left(&diamond, (-1, 1)), (0, 8));
+}
+
+/// A square-capped round-joined pen's join after a line along the nib's
+/// edge (#1362, caps1257 "text squarej 4 zig": its second line 160,-320
+/// runs along the edge -32,-8 to -24,-24): the sides are -24,-24 and
+/// 24,24, the round pen's of that line.
+#[test]
+fn a_round_join_after_a_line_along_an_edge_is_windows() {
+    let zig = [(128, 320), (416, 480), (576, 160), (864, 416)];
+    let windows = "116,280 84,328 392,504 409,511 423,511 440,504 600,184 576,160 552,184 864,461 912,413 600,136 583,129 569,129 552,136 392,456 416,480 440,456";
+    assert_eq!(outline(pen("squarej", (4, 4)), &zig, false).unwrap(), figures(windows));
+    // The round pen 2 wide along 1,-2 starts and joins at -16,0 and 16,0
+    // (tie1362 "round 2 1,-2 on 30 fwd").
+    let windows = "1136,1536 1145,1551 1159,1551 1168,1536 1296,1280 1280,1280 1288,1296 1496,1152 1503,1136 1495,1121 1480,1120 1272,1264 1265,1280 1264,1280";
+    assert_eq!(outline(pen("round", (2, 2)), &[(1152, 1536), (1280, 1280), (1488, 1136)], false).unwrap(), figures(windows));
+}
+
+/// A flat cap's side on a line exactly along the edge from the polygon's
+/// last vertex is the edge's middle rounded down, reversed rounded up
+/// (#1362, tie1362: the pen 7 wide, edge -56,0 to -40,-39); a flat-capped
+/// round join counts its vertices from the round pen's end of that edge
+/// ("flat 7 16,-39 on 30 fwd": the inner side goes back over 40,39).
+#[test]
+fn a_flat_side_and_join_along_the_edge_from_the_last_vertex() {
+    let seven = super::nib((7, 7), (56, 56));
+    assert_eq!(flat_side(&seven, (16, -39)), (-48, -24));
+    assert_eq!(flat_side(&seven, (-16, 39)), (48, 16));
+    let windows = "976,1880 1072,1928 1328,1304 1280,1280 1312,1320 1319,1318 1328,1304 1280,1280 1312,1320 1520,1160 1456,1080 1248,1240 1241,1242 1225,1280 1232,1256";
+    assert_eq!(outline(pen("roundj", (7, 7)), &[(1024, 1904), (1280, 1280), (1488, 1120)], false).unwrap(), figures(windows));
 }
 
 fn polyline(points: &[P16], closed: bool) -> Trace {
@@ -863,10 +916,8 @@ const CAPS1257: &str = include_str!("../../testdata/caps1257-cap-windows.txt");
 /// 6) and wide ones.
 ///
 /// Pens 7 wide and more under the turn have the nib built turned (#1256,
-/// [`turned_nib`]). Known difference: in MM_TEXT the
-/// square-capped round-joined pens 4 to 6 wide of `zig`, whose second
-/// line runs along an edge of the nib and whose join Windows starts and
-/// ends at that edge's other vertex (the pixels are the same).
+/// [`turned_nib`]). The joins of `zig`, whose second line runs along an
+/// edge of the nib, are at the end of it [`support`] finds (#1362).
 #[test]
 fn caps_and_joins_that_differ_are_windows_outline_and_pixels() {
     // setup pen narrow|wide: cases, outlines Windows', pictures Windows'.
@@ -896,7 +947,7 @@ fn caps_and_joins_that_differ_are_windows_outline_and_pixels() {
         "rot30 squarej narrow: 95 95 95\nrot30 squarej wide: 114 114 114\n",
         "text roundb narrow: 95 95 95\ntext roundb wide: 114 114 114\n",
         "text roundm narrow: 95 95 95\ntext roundm wide: 114 114 114\n",
-        "text squarej narrow: 95 92 95\ntext squarej wide: 114 114 114\n",
+        "text squarej narrow: 95 95 95\ntext squarej wide: 114 114 114\n",
     );
     assert_eq!(table, windows, "setup pen: cases, outline, pixels");
 }
@@ -971,4 +1022,41 @@ fn a_flat_side_by_the_turned_nibs_seam_rounds_down() {
     assert_eq!(flat_side(&nib11, (-352, 609)), (80, 40));
     let nib12 = turned_nib((12, 12), (96, 96), probe_turn(45.0)).unwrap();
     assert_eq!(flat_side(&nib12, (-68, 520)), (96, 8));
+}
+
+const TIE1362: &str = include_str!("../../testdata/caps1362-tie-windows.txt");
+
+/// Joins after a line exactly along an edge of the pen's polygon against
+/// Windows (#1362, testdata/caps1362 `tie1362`): round-joined pens with
+/// round, square and flat caps, 2 to 12 wide, in MM_TEXT, a line along
+/// each edge in each sense into 80,80 then a turn of 30 or 150 degrees
+/// either way, drawn forwards and backwards: WidenPath's outline to the
+/// sixteenth and the pixels the call drew on the probe's 160 by 160
+/// canvas, all of them.
+#[test]
+fn joins_after_a_line_along_an_edge_are_windows_outline_and_pixels() {
+    // cap: cases, outlines Windows', pictures Windows'.
+    let mut tally: BTreeMap<&str, [u32; 3]> = BTreeMap::new();
+    let mut lines = TIE1362.lines();
+    while let Some(head) = lines.next() {
+        let path = lines.next().unwrap().trim_start().strip_prefix("path16 ").unwrap();
+        let outline16 = lines.next().unwrap().trim_start().strip_prefix("outline16 ").unwrap();
+        let drawn = lines.next().unwrap().trim_start().strip_prefix("pen ").unwrap();
+        let f: Vec<&str> = head.split_whitespace().collect();
+        let w: i32 = f[2].parse().unwrap();
+        let kind = match f[1] {
+            "round" => "round",
+            "square" => "squarej",
+            _ => "roundj",
+        };
+        let pts: Vec<P16> = path.split_whitespace().skip(1).map(|t| pt(t.rsplit_once(',').unwrap().0)).collect();
+        let mine = outline(pen(kind, (w, w)), &pts, false).unwrap_or_default();
+        let drawn_by: BTreeSet<(i32, i32)> = pixels(&fill(&mine)).into_iter().filter(|&(x, y)| (0..160).contains(&x) && (0..160).contains(&y)).collect();
+        let t = tally.entry(f[1]).or_default();
+        t[0] += 1;
+        t[1] += u32::from(mine == figures(outline16));
+        t[2] += u32::from(drawn_by == run_pixels(drawn));
+    }
+    let table: String = tally.iter().map(|(k, v)| format!("{k}: {} {} {}\n", v[0], v[1], v[2])).collect();
+    assert_eq!(table, "flat: 880 880 880\nround: 880 880 880\nsquare: 880 880 880\n", "cap: cases, outline, pixels");
 }

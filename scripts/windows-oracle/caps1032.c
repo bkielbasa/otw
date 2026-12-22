@@ -18,6 +18,7 @@
  * cl /nologo /W3 caps1032.c user32.lib gdi32.lib msimg32.lib */
 #include <windows.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <math.h>
 
@@ -2939,6 +2940,106 @@ static void run_cap1257(void)
             }
 }
 
+/* ------------------------------------------------- round tie1362 */
+
+/* "tie1362" (#1362): which of an edge's two vertices a round join takes
+   after a line that runs exactly along that edge of the pen's polygon.
+   ExtCreatePen's geometric pens with round joins and round (`round`),
+   square (`square`) and flat (`flat`) caps, 2 to 12 wide, in MM_TEXT on
+   a 160 by 160 canvas: for each edge of the pen's polygon (its direction
+   in whole pixels, both senses: the edges of OTW's nib, measured in
+   caps1032b and caps1081), a polyline whose first line ends at 80,80
+   running exactly along the edge (`on`, at least 16 pixels long) or
+   with its start a pixel to either side across it (`plus`: y + 1, or x +
+   1 for a line more down than across; `minus` the other way), then a
+   second line 16 pixels long turning by TURN degrees (positive
+   clockwise on the screen, y down); `fwd` drawn as such, `back` the
+   same points in reverse (the line along the edge last, the other
+   sense). Each case `tie1362 CAP W EX,EY VARIANT TURN ORDER`, the path
+   in sixteenths with its types, WidenPath's outline in sixteenths and
+   the call's pixels as row runs (`pen`). */
+static void run_tie1362(void)
+{
+    static const struct { const char *name; DWORD style; } pens[] = {
+        {"round", PS_GEOMETRIC | PS_SOLID | PS_ENDCAP_ROUND | PS_JOIN_ROUND},
+        {"square", PS_GEOMETRIC | PS_SOLID | PS_ENDCAP_SQUARE | PS_JOIN_ROUND},
+        {"flat", PS_GEOMETRIC | PS_SOLID | PS_ENDCAP_FLAT | PS_JOIN_ROUND},
+    };
+    static const struct { int w, n; int e[16][2]; } nibs[] = {
+        {2, 6, {{1, 0}, {1, 2}, {-1, 2}, {-1, 0}, {-1, -2}, {1, -2}}},
+        {3, 8, {{1, -1}, {1, 0}, {1, 1}, {0, 1}, {-1, 1}, {-1, 0}, {-1, -1}, {0, -1}}},
+        {4, 12, {{1, -2}, {2, -1}, {1, 0}, {2, 1}, {1, 2}, {0, 1}, {-1, 2}, {-2, 1}, {-1, 0}, {-2, -1}, {-1, -2}, {0, -1}}},
+        {5, 16, {{1, -2}, {1, -1}, {2, -1}, {1, 0}, {2, 1}, {1, 1}, {1, 2}, {0, 1}, {-1, 2}, {-1, 1}, {-2, 1}, {-1, 0}, {-2, -1}, {-1, -1}, {-1, -2}, {0, -1}}},
+        {6, 16, {{1, -2}, {1, -1}, {2, -1}, {1, 0}, {2, 1}, {1, 1}, {1, 2}, {0, 1}, {-1, 2}, {-1, 1}, {-2, 1}, {-1, 0}, {-2, -1}, {-1, -1}, {-1, -2}, {0, -1}}},
+        {7, 8, {{40, -17}, {40, 17}, {16, 39}, {-16, 39}, {-40, 17}, {-40, -17}, {-16, -39}, {16, -39}}},
+        {8, 8, {{45, -19}, {46, 19}, {2, 5}, {-19, 45}, {-45, 19}, {-46, -19}, {-2, -5}, {19, -45}}},
+        {9, 8, {{17, -7}, {17, 7}, {7, 17}, {-7, 17}, {-17, 7}, {-17, -7}, {-7, -17}, {7, -17}}},
+        {10, 8, {{19, -8}, {19, 8}, {23, 56}, {-23, 56}, {-19, 8}, {-19, -8}, {-23, -56}, {23, -56}}},
+        {11, 8, {{31, -13}, {31, 13}, {13, 31}, {-13, 31}, {-31, 13}, {-31, -13}, {-13, -31}, {13, -31}}},
+        {12, 12, {{3, -2}, {19, -4}, {19, 4}, {3, 2}, {7, 17}, {-7, 17}, {-3, 2}, {-19, 4}, {-19, -4}, {-3, -2}, {-7, -17}, {7, -17}}},
+    };
+    static const int turns[] = {-150, -90, -30, 30, 90, 150};
+    static const char *variants[] = {"on", "plus", "minus"};
+    LOGBRUSH lb = {BS_SOLID, 0, 0};
+    int p, i, j, v, t, o;
+    cw = 160; ch = 160;
+    dc = canvas(cw, ch, &bits, 32);
+    for (p = 0; p < (int)(sizeof(pens) / sizeof(pens[0])); p++)
+        for (i = 0; i < (int)(sizeof(nibs) / sizeof(nibs[0])); i++) {
+            int w = nibs[i].w;
+            HPEN pen = ExtCreatePen(pens[p].style, w, &lb, 0, NULL);
+            HPEN old;
+            if (!pen) {
+                printf("tie1362 %s %d failed %lu\n", pens[p].name, w, GetLastError());
+                continue;
+            }
+            old = SelectObject(dc, pen);
+            SelectObject(dc, GetStockObject(NULL_BRUSH));
+            for (j = 0; j < nibs[i].n; j++) {
+                int ex = nibs[i].e[j][0], ey = nibs[i].e[j][1];
+                double len = sqrt((double)(ex * ex + ey * ey));
+                int m = (int)ceil(16.0 / len);
+                for (v = 0; v < 3; v++)
+                    for (t = 0; t < (int)(sizeof(turns) / sizeof(turns[0])); t++)
+                        for (o = 0; o < 2; o++) {
+                            POINT q[3];
+                            double a = atan2((double)ey, (double)ex) + turns[t] * 3.14159265358979323846 / 180.0;
+                            int off = v == 1 ? 1 : v == 2 ? -1 : 0;
+                            q[0].x = 80 - m * ex;
+                            q[0].y = 80 - m * ey;
+                            if (abs(ex) >= abs(ey))
+                                q[0].y += off;
+                            else
+                                q[0].x += off;
+                            q[1].x = 80;
+                            q[1].y = 80;
+                            q[2].x = 80 + (int)floor(16.0 * cos(a) + 0.5);
+                            q[2].y = 80 + (int)floor(16.0 * sin(a) + 0.5);
+                            if (o) {
+                                POINT s = q[0];
+                                q[0] = q[2];
+                                q[2] = s;
+                            }
+                            printf("tie1362 %s %d %d,%d %s %d %s\n", pens[p].name, w, ex, ey, variants[v], turns[t], o ? "back" : "fwd");
+                            clear();
+                            Polyline(dc, q, 3);
+                            GdiFlush();
+                            BeginPath(dc);
+                            Polyline(dc, q, 3);
+                            EndPath(dc);
+                            path_points(dc, "path16", 16, 1);
+                            if (!WidenPath(dc))
+                                printf("  widen failed %lu\n", GetLastError());
+                            path_points(dc, "outline16", 16, 0);
+                            AbortPath(dc);
+                            runs1194("pen", 1);
+                        }
+            }
+            SelectObject(dc, old);
+            DeleteObject(pen);
+        }
+}
+
 /* ------------------------------------------------- round brush1194 */
 
 /* The canvas's pixels of one class as row runs "Y0-Y1:X0-X1,X2-X3 ..."
@@ -3090,6 +3191,8 @@ static void run_brush1194(void)
 
 int main(int argc, char **argv)
 {
+    if (argc >= 2 && !strcmp(argv[1], "tie1362"))
+        run_tie1362();
     if (argc >= 2 && !strcmp(argv[1], "cap1257"))
         run_cap1257();
     if (argc >= 2 && !strcmp(argv[1], "miter1233"))
