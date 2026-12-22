@@ -40,6 +40,7 @@ mod list_hit_outside;
 mod list_label_hits;
 mod list_rows_gap;
 mod list_selection_look;
+mod list_custom_colours;
 mod list_view_rect;
 mod list_view_column;
 mod list_icon_bounds;
@@ -188,6 +189,10 @@ struct Program {
     /// stages, items and subitems whose answer is CDRF_SKIPDEFAULT.
     draw_colours: std::collections::HashMap<(u32, u32), (u32, u32)>,
     draw_skips: Vec<(u32, i32, u32)>,
+    /// The colours a list's item and subitem stages arrived with (#1329):
+    /// stage, item, subitem, clrText, clrTextBk. `KEEP` as a stage's
+    /// clrText in `draw_colours` leaves it as it came.
+    draw_seen: Vec<(u32, i32, u32, u32, u32)>,
     /// HDN_GETDISPINFO's answer: the text, image and mask flags added.
     dispinfo: (String, i32, u32),
     /// NM_CUSTOMDRAW: the uItemState the parent leaves at a stage
@@ -213,12 +218,15 @@ struct Program {
     context_menus: Vec<(u32, u32)>,
 }
 
+/// `draw_colours`' clrText that leaves the structure's own.
+const KEEP: u32 = 0xFFFE_FFFF;
+
 /// A program's PFNLVCOMPARE (#712).
 const COMPARE_PROC: u32 = 0x40_9800;
 
 impl Program {
     fn new(ptr_size: u32) -> Self {
-        Self { memory: crate::win32::nt6::testing::Sparse::new(ptr_size), seen: Vec::new(), answers: Default::default(), commands: Vec::new(), draw_answers: Default::default(), draw_colours: Default::default(), draw_skips: Vec::new(), dispinfo: Default::default(), drawn: Vec::new(), draw_states: Default::default(), scrolls: Vec::new(), compares: Vec::new(), compare: None, compare_fails_at: usize::MAX, host: false, waits: 0, context_menus: Vec::new() }
+        Self { memory: crate::win32::nt6::testing::Sparse::new(ptr_size), seen: Vec::new(), answers: Default::default(), commands: Vec::new(), draw_answers: Default::default(), draw_colours: Default::default(), draw_skips: Vec::new(), draw_seen: Vec::new(), dispinfo: Default::default(), drawn: Vec::new(), draw_states: Default::default(), scrolls: Vec::new(), compares: Vec::new(), compare: None, compare_fails_at: usize::MAX, host: false, waits: 0, context_menus: Vec::new() }
     }
 
     /// The NM_CUSTOMDRAWs seen, and forget all (#609).
@@ -302,8 +310,12 @@ impl GuestMemory for Program {
                 let sub = if stage & CDDS_SUBITEM != 0 { lv.get32(self, NMLV_SUBITEM) } else { 0 };
                 let more = if stage & CDDS_SUBITEM != 0 { format!("{more} sub {sub}") } else { more };
                 self.seen.push(Seen(code, stage as i32, item, Some(more)));
+                let came = (lv.get32(self, NMLV_TEXT), lv.get32(self, NMLV_TEXTBK));
+                self.draw_seen.push((stage, item, sub, came.0, came.1));
                 if let Some(&(text, back)) = self.draw_colours.get(&(stage, sub)) {
-                    lv.set(self, NMLV_TEXT, text);
+                    if text != KEEP {
+                        lv.set(self, NMLV_TEXT, text);
+                    }
                     lv.set(self, NMLV_TEXTBK, back);
                 }
                 if let Some(&state) = self.draw_states.get(&stage) {

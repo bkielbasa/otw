@@ -547,6 +547,13 @@ impl ListDraw {
         (view.get32(memory, NMLV_TEXT), view.get32(memory, NMLV_TEXTBK))
     }
 
+    /// Put the text and text background colours in the structure.
+    pub(super) fn set_colours(&self, memory: &mut dyn GuestMemory, (text, text_bk): (u32, u32)) {
+        let view = self.view(memory);
+        view.set(memory, NMLV_TEXT, text);
+        view.set(memory, NMLV_TEXTBK, text_bk);
+    }
+
     pub(super) fn end(self, ctx: &ApiContext) {
         user::free_scratch(ctx, self.block);
     }
@@ -643,6 +650,38 @@ pub(super) fn report_draw_rect(v6: bool, explorer: bool, cell: crate::win32::gfx
         return Rect::new(cell.left, 0, cell.right, 0);
     }
     Rect::new(icon_left.unwrap_or(cell.left), cell.top, cell.right - if explorer { 2 } else { 0 }, cell.bottom)
+}
+
+/// The colours (COLORREFs) a report row's cell was drawn in, which version
+/// 6's subitem post-paint stage (CDDS_ITEMPOSTPAINT | CDDS_SUBITEM)
+/// carries in clrText and clrTextBk instead of what the structure held
+/// (#1329; lv1066.c round lv1329, runs 50993431233,
+/// `testdata/lv1329*-windows.txt`; the next stage has the structure's
+/// again, and version 5 carries the structure's throughout): a
+/// highlighted cell the highlight text and highlight colours when the list
+/// has the focus ("r0 f1 x2" ffffff d47800, with a parent's colours
+/// too), the window text colour and the button face's with
+/// LVS_SHOWSELALWAYS without it ("y1 r1 f0 x1" 000000 f0f0f0, whatever
+/// the parent set); a cell of a selected row in the Explorer theme the
+/// structure's text and CLR_NONE ("E r1 f1 x2" 1020c0 ffffffff, in every
+/// cell of the row); any other what the structure held, CLR_DEFAULT
+/// resolved to the window text colour and the window's ("r0" 000000
+/// ffffff, "l1 r0" the list's c06010 and ffffff, "r3" 000000 ffffff for
+/// the parent's CLR_DEFAULT, "h0 r0" 000000 and CLR_NONE kept).
+/// `highlight` is the colour the cell was highlighted with, `focused`
+/// whether the list has the focus.
+pub(super) fn report_drawn_colours(held: (u32, u32), highlight: Option<u32>, focused: bool, explorer_selection: bool) -> (u32, u32) {
+    use crate::win32::gdi::sys_color;
+    use crate::win32::gfx::rgb_to_colorref;
+    let system = |index: u32| rgb_to_colorref(sys_color(index));
+    if let Some(fill) = highlight {
+        return (system(if focused { 14 } else { 8 }), rgb_to_colorref(fill));
+    }
+    let text = if held.0 == CLR_DEFAULT { system(8) } else { held.0 };
+    if explorer_selection {
+        return (text, CLR_NONE);
+    }
+    (text, if held.1 == CLR_DEFAULT { system(5) } else { held.1 })
 }
 
 /// Where a report row's label's highlight would end without version 6's
@@ -998,11 +1037,25 @@ pub(super) fn paint_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
                     });
                 }
                 let highlighted = highlight.is_some() && focused;
-                if let Some(text) = cell_text(&layout, &cell_font, row as i32, item, sub, highlighted, text) {
+                // (A highlighted cell's text is the highlight text colour, or
+                // with LVS_SHOWSELALWAYS and no focus the window text colour,
+                // the parent's colour or not: #1329, lv1329 "y1 r1 f0 x1" and
+                // "w1 r1 f0 y1 x1" black text on f0f0f0, both versions.)
+                if let Some(text) = cell_text(&layout, &cell_font, row as i32, item, sub, highlighted, text.filter(|_| highlight.is_none())) {
                     draw_texts(ctx, memory, hwnd, hdc, &cell_font, &[text]);
                 }
                 if sub_flags & CDRF_NOTIFYPOSTPAINT != 0 {
+                    // Version 6's post-paint stage carries the colours the
+                    // cell was drawn in (`report_drawn_colours`), the
+                    // structure's own again after it.
+                    let held = if themed { draw.as_ref().map(|d| d.colours(memory)) } else { None };
+                    if let (Some(d), Some(held)) = (&draw, held) {
+                        d.set_colours(memory, report_drawn_colours(held, highlight, focused, theme_selection.is_some()));
+                    }
                     ask(memory, CDDS_ITEMPOSTPAINT | CDDS_SUBITEM, cd_cell, spec, sub as u32);
+                    if let (Some(d), Some(held)) = (&draw, held) {
+                        d.set_colours(memory, held);
+                    }
                 }
             }
             // The focused item's dotted rectangle, over its cells, while

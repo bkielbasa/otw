@@ -93,6 +93,9 @@
  * `lv1318` (#1318, #1325, both versions): lv1298's pictures of a report
  * row with a second column (d1), and NM_CUSTOMDRAW's subitem stages (e1)
  * and item state by UI state (u1, v1).
+ * `lv1329` (#1329, both versions): NM_CUSTOMDRAW's colours and the rest
+ * of its structure at every stage of a report, by what the parent sets,
+ * the list's colours, selection and theme, and the cells' pixels.
  *
  *   cl /nologo /W3 lv1066.c user32.lib gdi32.lib comctl32.lib uxtheme.lib
  *   cl /nologo /W3 /DLV_V6 /Felv1066v6.exe lv1066.c user32.lib gdi32.lib comctl32.lib uxtheme.lib
@@ -1319,17 +1322,52 @@ static int sub1318;
 /* (lv1308's round: its o steps move item 4; else o is lv1298's.) */
 static int round1308;
 
+/* (lv1329: r0 the parent changes nothing; r1 sets clrText and clrTextBk
+ * at every item's prepaint and answers CDRF_NEWFONT; r2 at subitem 1's
+ * prepaint only; r3 gives CLR_DEFAULT back at the item's prepaint, r4
+ * CLR_NONE; r5 sets them at subitem 0's prepaint only; r6 sets only
+ * clrTextBk at the item's prepaint; r7 sets both at the item's prepaint
+ * and answers no CDRF_NEWFONT; r8 sets both at the control's prepaint.
+ * The mode stays for the runs's paints; ext1329 prints more of the
+ * structure.) */
+static int mode1329, ext1329;
+
+static DWORD colours1329(NMLVCUSTOMDRAW *cd, int mode) {
+    if (mode == 3 || mode == 4) {
+        cd->clrText = cd->clrTextBk = mode == 3 ? CLR_DEFAULT : CLR_NONE;
+        return CDRF_NEWFONT;
+    }
+    cd->clrTextBk = RGB(0xe0, 0xe0, 0x60);
+    if (mode != 6)
+        cd->clrText = RGB(0xc0, 0x20, 0x10);
+    return mode == 7 ? CDRF_DODEFAULT : CDRF_NEWFONT;
+}
+
 static LRESULT CALLBACK parent1298(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
-    if (msg == WM_NOTIFY && cd1298 && ((NMHDR *)lparam)->code == NM_CUSTOMDRAW) {
+    if (msg == WM_NOTIFY && (cd1298 || mode1329) && ((NMHDR *)lparam)->code == NM_CUSTOMDRAW) {
         NMLVCUSTOMDRAW *cd = (NMLVCUSTOMDRAW *)lparam;
         NMCUSTOMDRAW *n = &cd->nmcd;
-        printf("    cd stage %x item %d state %x rc %ld %ld %ld %ld text %06x textbk %06x sub %d\n", (UINT)n->dwDrawStage, (int)n->dwItemSpec, n->uItemState, n->rc.left, n->rc.top, n->rc.right, n->rc.bottom, (UINT)cd->clrText, (UINT)cd->clrTextBk, cd->iSubItem);
+        if (cd1298) {
+            printf("    cd stage %x item %d state %x rc %ld %ld %ld %ld text %06x textbk %06x sub %d", (UINT)n->dwDrawStage, (int)n->dwItemSpec, n->uItemState, n->rc.left, n->rc.top, n->rc.right, n->rc.bottom, (UINT)cd->clrText, (UINT)cd->clrTextBk, cd->iSubItem);
+            if (ext1329)
+                printf(" face %06x effect %d phase %d part %d state %d align %u type %u rctext %ld %ld %ld %ld", (UINT)cd->clrFace, cd->iIconEffect, cd->iIconPhase, cd->iPartId, cd->iStateId, cd->uAlign, (UINT)cd->dwItemType, cd->rcText.left, cd->rcText.top, cd->rcText.right, cd->rcText.bottom);
+            printf("\n");
+        }
+        int subs = sub1318 || mode1329 == 2 || mode1329 == 5;
         if (n->dwDrawStage == CDDS_PREPAINT)
-            return CDRF_NOTIFYITEMDRAW | CDRF_NOTIFYPOSTPAINT;
-        if (n->dwDrawStage == CDDS_ITEMPREPAINT)
-            return CDRF_NOTIFYPOSTPAINT | (sub1318 ? CDRF_NOTIFYSUBITEMDRAW : 0);
-        if (n->dwDrawStage == (CDDS_ITEMPREPAINT | CDDS_SUBITEM))
-            return CDRF_NOTIFYPOSTPAINT;
+            return CDRF_NOTIFYITEMDRAW | CDRF_NOTIFYPOSTPAINT | (mode1329 == 8 ? colours1329(cd, 8) : 0);
+        if (n->dwDrawStage == CDDS_ITEMPREPAINT) {
+            DWORD r = CDRF_NOTIFYPOSTPAINT | (subs ? CDRF_NOTIFYSUBITEMDRAW : 0);
+            if (mode1329 == 1 || mode1329 == 3 || mode1329 == 4 || mode1329 == 6 || mode1329 == 7)
+                r |= colours1329(cd, mode1329);
+            return r;
+        }
+        if (n->dwDrawStage == (CDDS_ITEMPREPAINT | CDDS_SUBITEM)) {
+            DWORD r = CDRF_NOTIFYPOSTPAINT;
+            if ((mode1329 == 2 && cd->iSubItem == 1) || (mode1329 == 5 && cd->iSubItem == 0))
+                r |= colours1329(cd, mode1329);
+            return r;
+        }
         return CDRF_DODEFAULT;
     }
     return DefWindowProcW(hwnd, msg, wparam, lparam);
@@ -1683,6 +1721,79 @@ static void step1125(HWND lv, const char *step, HIMAGELIST *by_size) {
         }
         break;
     }
+    /* (lv1329: r0..r8 the parent's colours (see `colours1329`); l0
+     * LVM_SETTEXTCOLOR CLR_DEFAULT, l1 RGB(0x10, 0x60, 0xc0); j for
+     * items 0 and 1, their label's and subitem 1's cell: the cell, its
+     * pixel at the left and at the right end, and its four commonest
+     * colours with their counts, as WM_PRINTCLIENT draws it.) */
+    case 'r': mode1329 = n; ext1329 = 1; InvalidateRect(lv, 0, TRUE); break;
+    case 'l':
+        SendMessageW(lv, LVM_SETTEXTCOLOR, 0, n ? (LPARAM)RGB(0x10, 0x60, 0xc0) : (LPARAM)CLR_DEFAULT);
+        InvalidateRect(lv, 0, TRUE);
+        printf("  %s answers %08x\n", step, (UINT)SendMessageW(lv, LVM_GETTEXTCOLOR, 0, 0));
+        break;
+    case 'j': {
+        RECT cr;
+        GetClientRect(lv, &cr);
+        BITMAPINFO bi;
+        memset(&bi, 0, sizeof bi);
+        bi.bmiHeader.biSize = sizeof bi.bmiHeader;
+        bi.bmiHeader.biWidth = cr.right;
+        bi.bmiHeader.biHeight = -cr.bottom;
+        bi.bmiHeader.biPlanes = 1;
+        bi.bmiHeader.biBitCount = 32;
+        DWORD *bits = 0;
+        HDC dc = CreateCompatibleDC(0);
+        HBITMAP bmp = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, (void **)&bits, 0, 0);
+        HGDIOBJ old = SelectObject(dc, bmp);
+        RECT all = {0, 0, cr.right, cr.bottom};
+        FillRect(dc, &all, (HBRUSH)GetStockObject(WHITE_BRUSH));
+        SendMessageW(lv, WM_PRINTCLIENT, (WPARAM)dc, PRF_CLIENT | PRF_ERASEBKGND);
+        GdiFlush();
+        for (int i = 0; i < 2; i++)
+            for (int col = 0; col < 2; col++) {
+                RECT r;
+                if (col == 0)
+                    rect_of(lv, i, LVIR_LABEL, &r);
+                else {
+                    r.top = col;
+                    r.left = LVIR_BOUNDS;
+                    SendMessageW(lv, LVM_GETSUBITEMRECT, i, (LPARAM)&r);
+                }
+                DWORD seen[24];
+                int counts[24], kinds = 0;
+                for (int y = r.top; y < r.bottom && y < cr.bottom; y++)
+                    for (int x = r.left; x < r.right && x < cr.right; x++) {
+                        DWORD c = bits[y * cr.right + x] & 0xFFFFFF;
+                        int k = 0;
+                        while (k < kinds && seen[k] != c)
+                            k++;
+                        if (k == kinds && kinds < 24) {
+                            seen[k] = c;
+                            counts[k] = 0;
+                            kinds++;
+                        }
+                        if (k < kinds)
+                            counts[k]++;
+                    }
+                printf("  j item %d col %d cell %ld %ld %ld %ld left %06x right %06x top:", i, col, r.left, r.top, r.right, r.bottom, (UINT)(bits[(r.top + 2) * cr.right + r.left + 1] & 0xFFFFFF), (UINT)(bits[(r.top + 2) * cr.right + r.right - 2] & 0xFFFFFF));
+                for (int t = 0; t < 4; t++) {
+                    int best = -1;
+                    for (int k = 0; k < kinds; k++)
+                        if (counts[k] > 0 && (best < 0 || counts[k] > counts[best]))
+                            best = k;
+                    if (best < 0)
+                        break;
+                    printf(" %06x:%d", (UINT)seen[best], counts[best]);
+                    counts[best] = 0;
+                }
+                printf("\n");
+            }
+        SelectObject(dc, old);
+        DeleteObject(bmp);
+        DeleteDC(dc);
+        break;
+    }
     case 'e': sub1318 = n; break;
     case 'v': SendMessageW(lv, WM_UPDATEUISTATE, MAKEWPARAM(n ? UIS_SET : UIS_CLEAR, UISF_HIDEACCEL), 0); break;
     case 'c':
@@ -1910,6 +2021,7 @@ static void run1125(const char *text, HIMAGELIST *by_size) {
     printf("lv1125: %s\n", run);
     given1201 = 0;
     refuse1237 = 0;
+    mode1329 = ext1329 = 0;
     char *step = strtok(run, " ");
     /* (lv1201: G steps before the view's are done before the list is
      * made.) */
@@ -2250,6 +2362,33 @@ static const char *const runs1318[] = {
     "Vreport O d1 u1 c", "Vreport O d1 v1 c", "Vreport O d1 u1 v1 c", "Vicon v1 c", "Vicon u1 c",
     "Vreport O S16 d1 e1 c", "Vreport O X16 d1 e1 c", "Vreport O C1 d1 e1 c", "Vreport O S16 d1 E e1 c",
     "Vreport O S16 d1 h2 x3 p", "Vreport O S16 d1 h2 u1 f1 x3 p", "Vreport O S16 d1 E h2 f1 x3 p",
+};
+
+/* lv1329 (#1329, both versions): lv1318's report with a second column
+ * and the parent asking for each subitem's stages (e1): NM_CUSTOMDRAW's
+ * colours and the rest of its structure at every stage (c, r0..r8: what
+ * the parent sets, see `colours1329`), with LVM_SETTEXTCOLOR (l),
+ * LVM_SETTEXTBKCOLOR (h), selected and focused or not, LVS_SHOWSELALWAYS
+ * (y1), full row select (w1) and the Explorer theme (E); and the cells'
+ * pixels (j) so what is drawn and what the stages tell can be compared. */
+static const char *const runs1329[] = {
+    "Vreport O d1 e1 r0 c j", "Vreport O d1 e1 r1 c j", "Vreport O d1 e1 r2 c j", "Vreport O d1 e1 r3 c j",
+    "Vreport O d1 e1 r4 c j", "Vreport O d1 e1 r5 c j", "Vreport O d1 e1 r6 c j", "Vreport O d1 e1 r7 c j",
+    "Vreport O d1 e1 r8 c j", "Vreport O d1 e1 r0 f1 x2 c j", "Vreport O d1 e1 r1 f1 x2 c j", "Vreport O d1 e1 r2 f1 x2 c j",
+    "Vreport O d1 e1 r3 f1 x2 c j", "Vreport O d1 e1 r4 f1 x2 c j", "Vreport O d1 e1 r5 f1 x2 c j",
+    "Vreport O d1 e1 r6 f1 x2 c j", "Vreport O d1 e1 r7 f1 x2 c j", "Vreport O d1 e1 r8 f1 x2 c j",
+    "Vreport O d1 e1 r0 f0 x1 c j", "Vreport O d1 e1 r1 f0 x1 c j", "Vreport O d1 e1 r2 f0 x1 c j",
+    "Vreport O d1 e1 r5 f0 x1 c j", "Vreport O d1 e1 r3 f0 x1 c j", "Vreport O d1 e1 y1 r0 f0 x1 c j",
+    "Vreport O d1 e1 y1 r1 f0 x1 c j", "Vreport O d1 e1 y1 r2 f0 x1 c j", "Vreport O d1 e1 w1 r0 f1 x2 c j",
+    "Vreport O d1 e1 w1 r1 f1 x2 c j", "Vreport O d1 e1 w1 r2 f1 x2 c j", "Vreport O d1 e1 w1 r5 f1 x2 c j",
+    "Vreport O d1 e1 w1 r1 f0 y1 x1 c j", "Vreport O d1 e1 r0 f1 x3 c j", "Vreport O d1 e1 r1 f1 x3 c j",
+    "Vreport O d1 e1 E r0 c j", "Vreport O d1 e1 E r1 c j", "Vreport O d1 e1 E r2 c j", "Vreport O d1 e1 E r0 f1 x2 c j",
+    "Vreport O d1 e1 E r1 f1 x2 c j", "Vreport O d1 e1 E r2 f1 x2 c j", "Vreport O d1 e1 l1 r0 c j", "Vreport O d1 e1 l1 r1 c j",
+    "Vreport O d1 e1 l1 r3 c j", "Vreport O d1 e1 l1 r4 c j", "Vreport O d1 e1 l1 h2 r0 c j", "Vreport O d1 e1 l1 h2 r3 c j",
+    "Vreport O d1 e1 l1 h2 r4 c j", "Vreport O d1 e1 l1 r0 f1 x2 c j", "Vreport O d1 e1 l1 r1 f1 x2 c j",
+    "Vreport O d1 e1 l1 r3 f1 x2 c j", "Vreport O d1 e1 l0 h3 r0 c j", "Vreport O d1 e1 h0 r0 c j", "Vreport O d1 e1 h0 r1 c j",
+    "Vreport O d1 e1 l1 h2 E r0 c j", "Vreport O d1 e1 l1 h2 E r1 c j", "Vreport O d1 e1 l1 h2 r0 f1 x2 c j",
+    "Vreport O d1 e1 l1 h2 r0 f0 x1 c j",
 };
 
 /* lv1237 (#1237, both versions): what a real click (B), a double click
@@ -3506,7 +3645,7 @@ int main(int argc, char **argv) {
     HINSTANCE inst = GetModuleHandleW(0);
     WNDCLASSW wc;
     memset(&wc, 0, sizeof wc);
-    wc.lpfnWndProc = argc > 1 && !strcmp(argv[1], "lv1237") ? parent1237 : argc > 1 && (!strcmp(argv[1], "lv1298") || !strcmp(argv[1], "lv1318")) ? parent1298 : DefWindowProcW;
+    wc.lpfnWndProc = argc > 1 && !strcmp(argv[1], "lv1237") ? parent1237 : argc > 1 && (!strcmp(argv[1], "lv1298") || !strcmp(argv[1], "lv1318") || !strcmp(argv[1], "lv1329")) ? parent1298 : DefWindowProcW;
     wc.hInstance = inst;
     wc.lpszClassName = L"Lv1066Plain";
     wc.hbrBackground = (HBRUSH)GetStockObject(WHITE_BRUSH);
@@ -3672,14 +3811,16 @@ int main(int argc, char **argv) {
         printf("done\n");
         return 0;
     }
-    if (argc > 1 && (!strcmp(argv[1], "lv1263") || !strcmp(argv[1], "lv1273") || !strcmp(argv[1], "lv1284") || !strcmp(argv[1], "lv1298") || !strcmp(argv[1], "lv1318"))) {
-        int r1273 = !strcmp(argv[1], "lv1273"), r1284 = !strcmp(argv[1], "lv1284"), r1298 = !strcmp(argv[1], "lv1298"), r1318 = !strcmp(argv[1], "lv1318");
+    if (argc > 1 && (!strcmp(argv[1], "lv1263") || !strcmp(argv[1], "lv1273") || !strcmp(argv[1], "lv1284") || !strcmp(argv[1], "lv1298") || !strcmp(argv[1], "lv1318") || !strcmp(argv[1], "lv1329"))) {
+        int r1273 = !strcmp(argv[1], "lv1273"), r1284 = !strcmp(argv[1], "lv1284"), r1298 = !strcmp(argv[1], "lv1298"), r1318 = !strcmp(argv[1], "lv1318"), r1329 = !strcmp(argv[1], "lv1329");
         parts1124 = parts1205 = parts1201 = parts1219 = parts1236 = parts1249 = 1;
         SetForegroundWindow(top);
         SetCursorPos(5, 5);
         spin(100);
         printf("%s: foreground %d uistate %u\n", argv[1], GetForegroundWindow() == top, (UINT)SendMessageW(top, WM_QUERYUISTATE, 0, 0));
-        if (r1318)
+        if (r1329)
+            lv1125(runs1329, (int)(sizeof runs1329 / sizeof runs1329[0]), 0);
+        else if (r1318)
             lv1125(runs1318, (int)(sizeof runs1318 / sizeof runs1318[0]), 0);
         else if (r1298 && argc > 2 && !strcmp(argv[2], "b"))
             lv1125(runs1298b, (int)(sizeof runs1298b / sizeof runs1298b[0]), 0);
