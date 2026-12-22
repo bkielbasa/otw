@@ -235,7 +235,7 @@ fn a_status_bar_leaves_room_for_a_grip_as_windows_does() {
     // Made before the parent was sizable: no room.
     let line = ORACLE.lines().find(|l| l.contains("made without WS_THICKFRAME, the parent sizable afterwards")).unwrap();
     assert!(line.ends_with("SB_GETRECT 0 0 2 404 22"), "{line}");
-    assert_eq!((grip_room(0, false), grip_room(SBARS_SIZEGRIP, false), grip_room(0, true)), (0, 18, 18));
+    assert_eq!((grip_room(0, false, false, false), grip_room(SBARS_SIZEGRIP, false, false, false), grip_room(0, true, false, false)), (0, 18, 18));
 }
 
 /// #488: a themed program's status bar is the theme's: the STATUS

@@ -1,0 +1,68 @@
+sb1303: comctl32 5, SM_CXVSCROLL 17, SM_CXSIZEFRAME 4
+  WS_OVERLAPPEDWINDOW, client 200, SBARS_SIZEGRIP
+    themed: style 50000100; bar client 200 x 22, parent client 200 x 300; SB_GETRECT 2 (182, 2, 182, 22), 1 (102, 2, 182, 22)
+    after WM_SIZE: style 50000100; bar client 200 x 22, parent client 200 x 300; SB_GETRECT 2 (182, 2, 182, 22), 1 (102, 2, 182, 22)
+  WS_OVERLAPPEDWINDOW, client 200, no grip
+    themed: style 50000000; bar client 200 x 22, parent client 200 x 300; SB_GETRECT 2 (182, 2, 182, 22), 1 (102, 2, 182, 22)
+    after WM_SIZE: style 50000000; bar client 200 x 22, parent client 200 x 300; SB_GETRECT 2 (182, 2, 182, 22), 1 (102, 2, 182, 22)
+  WS_OVERLAPPEDWINDOW, client 404, SBARS_SIZEGRIP
+    themed: style 50000100; bar client 404 x 22, parent client 404 x 300; SB_GETRECT 2 (202, 2, 386, 22), 1 (102, 2, 200, 22)
+    after WM_SIZE: style 50000100; bar client 404 x 22, parent client 404 x 300; SB_GETRECT 2 (202, 2, 386, 22), 1 (102, 2, 200, 22)
+  WS_OVERLAPPEDWINDOW, client 404, no grip
+    themed: style 50000000; bar client 404 x 22, parent client 404 x 300; SB_GETRECT 2 (202, 2, 386, 22), 1 (102, 2, 200, 22)
+    after WM_SIZE: style 50000000; bar client 404 x 22, parent client 404 x 300; SB_GETRECT 2 (202, 2, 386, 22), 1 (102, 2, 200, 22)
+  WS_OVERLAPPEDWINDOW, client 1000, SBARS_SIZEGRIP
+    themed: style 50000100; bar client 1000 x 22, parent client 1000 x 300; SB_GETRECT 2 (202, 2, 982, 22), 1 (102, 2, 200, 22)
+    after WM_SIZE: style 50000100; bar client 1000 x 22, parent client 1000 x 300; SB_GETRECT 2 (202, 2, 982, 22), 1 (102, 2, 200, 22)
+  WS_OVERLAPPEDWINDOW, client 1000, no grip
+    themed: style 50000000; bar client 1000 x 22, parent client 1000 x 300; SB_GETRECT 2 (202, 2, 982, 22), 1 (102, 2, 200, 22)
+    after WM_SIZE: style 50000000; bar client 1000 x 22, parent client 1000 x 300; SB_GETRECT 2 (202, 2, 982, 22), 1 (102, 2, 200, 22)
+  CCS_TOP, no grip
+    themed: style 50000001; bar client 404 x 22, parent client 404 x 300; SB_GETRECT 2 (202, 2, 404, 22), 1 (102, 2, 200, 22)
+    after WM_SIZE: style 50000001; bar client 404 x 22, parent client 404 x 300; SB_GETRECT 2 (202, 2, 404, 22), 1 (102, 2, 200, 22)
+  CCS_TOP | SBARS_SIZEGRIP
+    themed: style 50000101; bar client 404 x 22, parent client 404 x 300; SB_GETRECT 2 (202, 2, 386, 22), 1 (102, 2, 200, 22)
+    after WM_SIZE: style 50000101; bar client 404 x 22, parent client 404 x 300; SB_GETRECT 2 (202, 2, 386, 22), 1 (102, 2, 200, 22)
+  CCS_NOPARENTALIGN, no grip
+    themed: style 50000008; bar client 0 x 22, parent client 404 x 300; SB_GETRECT 2 (0, 2, 0, 22), 1 (0, 2, 0, 22)
+    after WM_SIZE: style 50000008; bar client 0 x 22, parent client 404 x 300; SB_GETRECT 2 (0, 2, 0, 22), 1 (0, 2, 0, 22)
+  WS_POPUP | WS_THICKFRAME, no grip
+    themed: style 50000000; bar client 286 x 22, parent client 286 x 186; SB_GETRECT 2 (202, 2, 268, 22), 1 (102, 2, 200, 22)
+    after WM_SIZE: style 50000000; bar client 286 x 22, parent client 286 x 186; SB_GETRECT 2 (202, 2, 268, 22), 1 (102, 2, 200, 22)
+  WS_POPUP | WS_THICKFRAME, SBARS_SIZEGRIP
+    themed: style 50000100; bar client 286 x 22, parent client 286 x 186; SB_GETRECT 2 (202, 2, 268, 22), 1 (102, 2, 200, 22)
+    after WM_SIZE: style 50000100; bar client 286 x 22, parent client 286 x 186; SB_GETRECT 2 (202, 2, 268, 22), 1 (102, 2, 200, 22)
+  WS_POPUP | WS_CAPTION, no grip
+    themed: style 50000000; bar client 284 x 22, parent client 284 x 161; SB_GETRECT 2 (202, 2, 284, 22), 1 (102, 2, 200, 22)
+    after WM_SIZE: style 50000000; bar client 284 x 22, parent client 284 x 161; SB_GETRECT 2 (202, 2, 284, 22), 1 (102, 2, 200, 22)
+  WS_POPUP | WS_CAPTION, SBARS_SIZEGRIP
+    themed: style 50000100; bar client 284 x 22, parent client 284 x 161; SB_GETRECT 2 (202, 2, 266, 22), 1 (102, 2, 200, 22)
+    after WM_SIZE: style 50000100; bar client 284 x 22, parent client 284 x 161; SB_GETRECT 2 (202, 2, 266, 22), 1 (102, 2, 200, 22)
+  WS_CHILD of a sizable window, no grip
+    themed: style 50000000; bar client 300 x 22, parent client 300 x 200; SB_GETRECT 2 (202, 2, 300, 22), 1 (102, 2, 200, 22)
+    after WM_SIZE: style 50000000; bar client 300 x 22, parent client 300 x 200; SB_GETRECT 2 (202, 2, 300, 22), 1 (102, 2, 200, 22)
+  WS_CHILD of a sizable window, SBARS_SIZEGRIP
+    themed: style 50000100; bar client 300 x 22, parent client 300 x 200; SB_GETRECT 2 (202, 2, 282, 22), 1 (102, 2, 200, 22)
+    after WM_SIZE: style 50000100; bar client 300 x 22, parent client 300 x 200; SB_GETRECT 2 (202, 2, 282, 22), 1 (102, 2, 200, 22)
+  no WS_THICKFRAME, no grip
+    themed: style 50000000; bar client 404 x 22, parent client 404 x 300; SB_GETRECT 2 (202, 2, 404, 22), 1 (102, 2, 200, 22)
+    after WM_SIZE: style 50000000; bar client 404 x 22, parent client 404 x 300; SB_GETRECT 2 (202, 2, 404, 22), 1 (102, 2, 200, 22)
+  no WS_THICKFRAME, SBARS_SIZEGRIP
+    themed: style 50000100; bar client 404 x 22, parent client 404 x 300; SB_GETRECT 2 (202, 2, 386, 22), 1 (102, 2, 200, 22)
+    after WM_SIZE: style 50000100; bar client 404 x 22, parent client 404 x 300; SB_GETRECT 2 (202, 2, 386, 22), 1 (102, 2, 200, 22)
+  made without WS_THICKFRAME, the parent sizable afterwards
+    themed: style 50000000; bar client 404 x 22, parent client 404 x 300; SB_GETRECT 2 (202, 2, 404, 22), 1 (102, 2, 200, 22)
+  bars made before the parent was maximized (SBARS_SIZEGRIP, then none)
+    grip, as maximized: style 50000100; bar client 404 x 22, parent client 1024 x 697; SB_GETRECT 2 (202, 2, 404, 22), 1 (102, 2, 200, 22)
+    no grip, as maximized: style 50000000; bar client 404 x 22, parent client 1024 x 697; SB_GETRECT 2 (202, 2, 404, 22), 1 (102, 2, 200, 22)
+    grip, after WM_SIZE: style 50000100; bar client 1024 x 22, parent client 1024 x 697; SB_GETRECT 2 (202, 2, 1024, 22), 1 (102, 2, 200, 22)
+    no grip, after WM_SIZE: style 50000000; bar client 1024 x 22, parent client 1024 x 697; SB_GETRECT 2 (202, 2, 1024, 22), 1 (102, 2, 200, 22)
+  made in the maximized parent, SBARS_SIZEGRIP
+    themed: style 50000100; bar client 1024 x 22, parent client 1024 x 697; SB_GETRECT 2 (202, 2, 1024, 22), 1 (102, 2, 200, 22)
+    after WM_SIZE: style 50000100; bar client 1024 x 22, parent client 1024 x 697; SB_GETRECT 2 (202, 2, 1024, 22), 1 (102, 2, 200, 22)
+  made in the maximized parent, no grip
+    themed: style 50000000; bar client 1024 x 22, parent client 1024 x 697; SB_GETRECT 2 (202, 2, 1024, 22), 1 (102, 2, 200, 22)
+    after WM_SIZE: style 50000000; bar client 1024 x 22, parent client 1024 x 697; SB_GETRECT 2 (202, 2, 1024, 22), 1 (102, 2, 200, 22)
+  restored again, SBARS_SIZEGRIP
+    themed: style 50000100; bar client 404 x 22, parent client 404 x 300; SB_GETRECT 2 (202, 2, 386, 22), 1 (102, 2, 200, 22)
+    after WM_SIZE: style 50000100; bar client 404 x 22, parent client 404 x 300; SB_GETRECT 2 (202, 2, 386, 22), 1 (102, 2, 200, 22)

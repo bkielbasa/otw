@@ -49,7 +49,14 @@ pub(super) fn with_status<R>(ctx: &ApiContext, hwnd: u32, f: impl FnOnce(&mut St
 }
 
 /// How much a status bar's last part leaves at its right for the size
-/// grip: 18 with SBARS_SIZEGRIP, and without it when the bar was made in
+/// grip: 18 (16 in a bar that draws themed, comctl32 version 6: #1303;
+/// sb1303.c, run 50934911185, Windows Server 2025 and 2022: SB_GETRECT's
+/// right is 388, 984 and 184 in clients 404, 1000 and 200 wide, 386, 982
+/// and 182 after SetWindowTheme(L"", L""), and 388 again after
+/// SetWindowTheme(NULL, NULL); the grip's room is taken at each query, as
+/// is the parent being maximized: none then, 1024 of 1024, in both
+/// versions, themed or not, a bar made before or after the parent was
+/// maximized, and the usual again once it is restored) with SBARS_SIZEGRIP, and without it when the bar was made in
 /// a parent with WS_THICKFRAME (not CCS_TOP). Windows Server 2022 and
 /// 2025, comctl32 version 5 (#1008; bars985.c, run 50504366329, and
 /// bars1008.c, run 50509578644): SB_GETRECT's right is 386 in a client
@@ -58,14 +65,26 @@ pub(super) fn with_status<R>(ctx: &ApiContext, hwnd: u32, f: impl FnOnce(&mut St
 /// WS_POPUP, a WS_POPUP | WS_CAPTION, a WS_CHILD of a sizable window, a
 /// window that had no WS_THICKFRAME when the bar was made (and has it
 /// now); the bar's style does not change.
-pub(super) fn grip_room(style: u32, sizable_parent: bool) -> i32 {
-    if style & SBARS_SIZEGRIP != 0 || sizable_parent { 18 } else { 0 }
+pub(super) fn grip_room(style: u32, sizable_parent: bool, themed: bool, maximized: bool) -> i32 {
+    if maximized || (style & SBARS_SIZEGRIP == 0 && !sizable_parent) {
+        0
+    } else if themed {
+        16
+    } else {
+        18
+    }
 }
 
 pub(super) fn status_rects(ctx: &ApiContext, hwnd: u32) -> Vec<Rect> {
     let (width, height) = client(ctx, hwnd);
     let style = style_of(ctx, hwnd);
-    let grip = grip_room(style, with_status(ctx, hwnd, |s| s.sizable_parent));
+    let maximized = {
+        let shared = ctx.shared.borrow();
+        let parent = shared.gui.window(hwnd).map_or(0, |w| w.parent);
+        shared.gui.window(parent).is_some_and(|p| p.maximized)
+    };
+    let themed = crate::win32::uxtheme::draws_themed(ctx, hwnd);
+    let grip = grip_room(style, with_status(ctx, hwnd, |s| s.sizable_parent), themed, maximized);
     with_status(ctx, hwnd, |status| {
         if status.simple || status.parts.is_empty() {
             return vec![Rect::new(0, 2, width - grip, height)];
@@ -75,8 +94,12 @@ pub(super) fn status_rects(ctx: &ApiContext, hwnd: u32) -> Vec<Rect> {
             .parts
             .iter()
             .map(|&right| {
-                let right = if right < 0 { width - grip } else { right.min(width) };
-                let rect = Rect::new(left, 2, right, height);
+                // A part reaching past the room is cut to it, and one
+                // wholly past it is empty at its end (#1303: sb1303.c, a
+                // client 200 wide with parts 100, 200, -1: part 1 ends at
+                // 184 and part 2 is (184, 2, 184, 23) themed).
+                let right = if right < 0 { width - grip } else { right.min(width - grip) };
+                let rect = Rect::new(left.min(right), 2, right, height);
                 left = right + 2;
                 rect
             })
@@ -356,7 +379,10 @@ pub(super) fn status_texts(ctx: &ApiContext, status: &StatusBar, font: &LabelFon
 /// inks 135 pixels in version 5 and 127 in version 6).
 pub(crate) fn status_font(ctx: &ApiContext, hwnd: u32) -> LabelFont {
     let font = LabelFont::of_window(ctx, hwnd);
-    if ctx.shared.borrow().uxtheme.themed {
+    // The bar's own theme state (#1304; sb1291.c, run 50900365383:
+    // "Twelve chars here" is 94 wide and 93 kerned; a themed bar cuts it
+    // off from a part 96, one after SetWindowTheme(L"", L"") from 97).
+    if crate::win32::uxtheme::draws_themed(ctx, hwnd) {
         font.drawn()
     } else {
         font
