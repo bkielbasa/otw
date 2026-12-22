@@ -377,6 +377,22 @@ pub fn mirrored_run_left(align: u32, sx: i32, width: i32) -> i32 {
     }
 }
 
+/// Whether a mirrored DC's TrueType text is drawn mirrored too: in
+/// GM_ADVANCED the mirror is the DC's flip of x, as a world transform of
+/// (-1, 1) is (`ttfont::device_flip`), and the font is the unfitted one
+/// such a flip makes (`ttfont::device_stretched`). The run is laid out as
+/// on the unmirrored DC (`DcAttrs::text_frame`: from the mirrored point,
+/// TA_LEFT and TA_RIGHT swapped, a right-to-left paragraph's order) and
+/// then mirrored about that point, so it runs the other way from it than
+/// GM_COMPATIBLE's, its glyphs mirror images. Windows (cell1360.c, #1390):
+/// DejaVu Sans' "Hello" 40 long, unfitted, from device x 400 to 440 with
+/// TA_LEFT where GM_COMPATIBLE's 36 end at 400; TA_UPDATECP's position
+/// 40 to the logical left; " f" with the 'f' at the right, "f " at the
+/// left, its oblique leaning back.
+pub fn mirrors_text(attrs: &DcAttrs) -> bool {
+    attrs.advanced && attrs.mirrored()
+}
+
 /// How much wider an OPAQUE background is than its run on a mirrored DC,
 /// or one whose mapping or world transform flips x or y (once, both
 /// flipped): one device unit at the right (it covers the mirrored point

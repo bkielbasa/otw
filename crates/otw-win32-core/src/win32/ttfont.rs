@@ -1317,7 +1317,7 @@ pub fn dc_font(ctx: &ApiContext, hdc: u32) -> Option<(Font, DcAttrs)> {
     let lf = shared.gdi.dc_font(&attrs);
     // (Turned or sheared, made on the device stretched: #1374.)
     let turned = turned::device_turn(&attrs, lf.escapement);
-    let (scale, stretched) = turned.map_or_else(|| (device_scale(&attrs), device_stretched(&attrs)), |(scale, _)| (scale, true));
+    let (scale, stretched) = turned.map_or_else(|| (device_scale(&attrs), device_stretched(&attrs) || gdi::mirror::mirrors_text(&attrs)), |(scale, _)| (scale, true));
     let mut font = Font::realize_scaled_in(fonts::db(), &shared.ttfont, &lf, scale, stretched)?;
     font.turn = turned.map_or(Turn::Upright, |(_, turn)| turn);
     Some((font, attrs))
@@ -1647,6 +1647,8 @@ pub fn layout_linked(fonts: &[Font], dc_attrs: &DcAttrs, x: i32, y: i32, glyphs:
     let attrs = &frame;
     let font = &fonts[0];
     let (mirrored, flipped) = device_flip(attrs);
+    // (And GM_ADVANCED's mirrored DC: `mirror::mirrors_text`.)
+    let mirrored = mirrored != gdi::mirror::mirrors_text(dc_attrs);
     if (mirrored || flipped) && font.angle == 0.0 {
         // Drawn as on the DC that does not flip, then mirrored about the
         // device point it is drawn at (hfont1254.c round 1354, #1354:

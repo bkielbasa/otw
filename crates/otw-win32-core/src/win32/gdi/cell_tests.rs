@@ -244,7 +244,6 @@ fn left_out(line: &CellLine) -> Option<u32> {
         // (An odd extent, logical or on the device.)
         (_, "C") if line.ext[0] % 2 == 1 || line.cell.len() == 4 && (line.cell[2] - line.cell[0]) % 2 == 1 => Some(1386),
         ("comp+xneg1y1" | "comp+x1yneg1", _) if truetype => Some(1387),
-        ("adv+rtl", _) => Some(1390),
         ("w1.5y1" | "w1.25" | "moved" | "moved3q", "rect") => Some(1389),
         ("comp+lometric" | "adv+lometric", "dx" | "dxR") => Some(1391),
         ("wneg1yneg1", _) if !truetype => Some(1392),
@@ -258,9 +257,10 @@ fn left_out(line: &CellLine) -> Option<u32> {
 /// oblique "f " on a mirrored DC, whose 'f' is drawn last (the space
 /// leads, right to left) and overhangs the run's end, where Windows does
 /// not widen the background for it (the last character, a space, has no
-/// overhang). TA_UPDATECP's position is Windows' but where #1388 says.
-/// And how many lines that is: of the 3675 kept, 2714 backgrounds are
-/// Windows' outright (2690 before #1396).
+/// overhang, #1407). TA_UPDATECP's position is Windows' but where #1388
+/// says. And how many lines that is: of the 3675 kept, 2797 backgrounds
+/// are Windows' outright (2690 before #1396 and a mirrored DC in GM_ADVANCED
+/// running the other way, #1390).
 #[test]
 fn the_opaque_background_is_windows_where_the_text_is() {
     let dejavu = ours("DejaVu Sans");
@@ -298,6 +298,54 @@ fn the_opaque_background_is_windows_where_the_text_is() {
     );
     // ((1550, 2690) before #1396: taken with OTW drawing at a nonzero
     // origin, where the scale read as two device points' difference made
-    // MM_LOMETRIC's and MM_LOENGLISH's fonts look stretched.)
-    assert_eq!((same_text, cells_same), (1597, 2714));
+    // MM_LOMETRIC's and MM_LOENGLISH's fonts look stretched; and before
+    // #1390.)
+    assert_eq!((same_text, cells_same), (1605, 2797));
+}
+
+/// A mirrored DC in GM_ADVANCED (#1390): its TrueType text runs from the
+/// point the other way than GM_COMPATIBLE's (TA_LEFT to the right on the
+/// device), unfitted (DejaVu Sans' "Hello" 40 long), its glyphs mirror
+/// images, TA_UPDATECP's position moved to the logical left; its extent,
+/// background and position Windows' in every TrueType line but those of
+/// an odd TA_CENTER (#1386), ETO_CLIPPED's (#1389), the empty string's
+/// extent (#1405) and these: the oblique 'f', mirrored, a column left of
+/// Windows' (#1406, as under a world flip of x), its background with it,
+/// and in "f " widened for an 'f' that is not the last character (#1407).
+/// (MS Sans Serif is drawn by a TrueType stand-in there, as under world
+/// flips.)
+#[test]
+fn a_mirrored_dc_in_gm_advanced_runs_the_other_way() {
+    if !ours("DejaVu Sans") {
+        return;
+    }
+    let (ctx, mut memory) = setup();
+    let mut canvas = Canvas::new(&ctx, &mut memory, &CELL_FRAME);
+    let (mut checked, mut wrong) = (0, Vec::new());
+    let cases = windows_cells();
+    let cases = cases.iter().filter(|l| l.mode == "adv+rtl" && l.font != "mssans" && !l.text.is_empty() && !matches!(left_out(l), Some(1386 | 1389)));
+    for line in cases {
+        let ours = ours_cell(&ctx, &mut memory, &mut canvas, line);
+        checked += 1;
+        if (&ours.ext, &ours.cell, &ours.pos) != (&line.ext, &line.cell, &line.pos) {
+            wrong.push(format!("{} |{}| {}: windows {:?} {:?} {:?}, ours {:?} {:?} {:?}", line.font, line.text, line.align, line.ext, line.cell, line.pos, ours.ext, ours.cell, ours.pos));
+        }
+    }
+    assert_eq!(
+        wrong,
+        [
+            "dejavuON |f| L: windows [6, 19] [399, 400, 407, 419] [0, 0], ours [6, 19] [398, 400, 407, 419] [0, 0]",
+            "dejavuON |f| R: windows [6, 19] [393, 400, 401, 419] [0, 0], ours [6, 19] [392, 400, 401, 419] [0, 0]",
+            "dejavuON |f| C: windows [6, 19] [396, 400, 404, 419] [0, 0], ours [6, 19] [395, 400, 404, 419] [0, 0]",
+            "dejavuON |f| U: windows [6, 19] [399, 400, 407, 419] [-6, 0], ours [6, 19] [398, 400, 407, 419] [-6, 0]",
+            "dejavuON |f | L: windows [11, 19] [400, 400, 412, 419] [0, 0], ours [11, 19] [398, 400, 412, 419] [0, 0]",
+            "dejavuON |f | R: windows [11, 19] [389, 400, 401, 419] [0, 0], ours [11, 19] [387, 400, 401, 419] [0, 0]",
+            "dejavuON |f | U: windows [11, 19] [400, 400, 412, 419] [-11, 0], ours [11, 19] [398, 400, 412, 419] [-11, 0]",
+            "dejavuON |Wf| L: windows [22, 19] [399, 400, 423, 419] [0, 0], ours [22, 19] [398, 400, 423, 419] [0, 0]",
+            "dejavuON |Wf| R: windows [22, 19] [377, 400, 401, 419] [0, 0], ours [22, 19] [376, 400, 401, 419] [0, 0]",
+            "dejavuON |Wf| C: windows [22, 19] [388, 400, 412, 419] [0, 0], ours [22, 19] [387, 400, 412, 419] [0, 0]",
+            "dejavuON |Wf| U: windows [22, 19] [399, 400, 423, 419] [-22, 0], ours [22, 19] [398, 400, 423, 419] [-22, 0]",
+        ]
+    );
+    assert_eq!(checked, 98);
 }
