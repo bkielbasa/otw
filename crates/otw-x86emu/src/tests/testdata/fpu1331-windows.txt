@@ -1,0 +1,13 @@
+# fpu1321.c round 1331 (64-bit build), run 50934048531 (2026-12-22, branch ci-1331), Windows Server 2025 on an AMD EPYC 7763 (48-bit linear addresses).
+code 0000123456780000 fdiv at 0000123456780016 operand at 0000123456781008 image at 0000123456782000
+fxsave: 7b 03 84 b8 80 00 72 04 16 00 78 56 33 00 00 00 08 10 78 56 2b 00 00 00 80 1f 00 00 ff ff 02 00
+fxsave xmm8: a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 aa ab ac ad ae af
+fxsave64: 7b 03 84 b8 80 00 72 04 16 00 78 56 34 12 00 00 08 10 78 56 34 12 00 00 80 1f 00 00 ff ff 02 00
+fxsave64 xmm8: a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 aa ab ac ad ae af
+fnstenv: 7b 03 ff ff 84 b8 ff ff ff 3f ff ff 16 00 78 56 33 00 72 04 08 10 78 56 2b 00 ff ff
+fnsave: 7f 03 ff ff 04 38 ff ff ff 3f ff ff 16 00 78 56 33 00 72 04 08 10 78 56 2b 00 ff ff
+fxsave64 after fxrstor64: 7b 03 84 80 00 00 23 01 88 77 66 55 44 33 00 00 00 ff ee dd cc bb ff ff 80 1f 00 00 ff ff 02 00
+fxsave64 after fxrstor: 7b 03 84 80 00 00 23 01 44 33 22 11 00 00 00 00 cc bb aa 99 00 00 00 00 80 1f 00 00 ff ff 02 00
+fxsave after fxrstor: 7b 03 84 80 00 00 23 01 44 33 22 11 66 55 00 00 cc bb aa 99 ee dd 00 00 80 1f 00 00 ff ff 02 00
+REX.W fnstenv: 7b 03 ff ff 00 30 ff ff ff 0f ff ff 5a 00 78 56 33 00 eb 01 cc bb aa 99 ee dd ff ff
+REX.W fnsave: 7f 03 ff ff 00 30 ff ff ff 0f ff ff 5a 00 78 56 33 00 eb 01 cc bb aa 99 ee dd ff ff 35 c2 68 21 a2 da 0f c9 00 40 00 00 00 00 00 00 00 80 ff 3f 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00

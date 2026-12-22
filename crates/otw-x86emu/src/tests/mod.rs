@@ -6,6 +6,7 @@ use std::vec::Vec;
 
 use crate::{Access, Fault, Memory};
 
+mod ext_long;
 mod ext_sse;
 mod ext_x87;
 mod pure;

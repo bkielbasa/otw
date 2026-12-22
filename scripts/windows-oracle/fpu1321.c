@@ -1,6 +1,7 @@
 /* The x87 and SSE as the CPU runs them (#1321), for OTW's x86
  * interpreter (crates/otw-x86emu): what QEMU, its differential oracle,
- * does not model. A 32-bit program (MSVC inline assembly):
+ * does not model. A 32-bit program (MSVC inline assembly; built with
+ * the x64 tools it is round 1331's 64-bit probe, see `_WIN64` below):
  *
  *   cl /nologo /W3 fpu1321.c        (x86 tools)
  *   fpu1321.exe ..\..\crates\otw-x86emu\src\tests\testdata\x87_transcendental.rs.in
@@ -19,6 +20,113 @@
 #include <stdio.h>
 #include <string.h>
 #include <intrin.h>
+
+#ifdef _WIN64
+/* Round 1331, the 64-bit build (x64 tools: `cl /nologo /W3 fpu1321.c`):
+ * the images in 64-bit mode. MSVC has no x64 inline assembly, so the
+ * instructions are bytes in a page above 4 GiB (the operands' addresses
+ * too, to see what is cut to 32 bits). An unmasked zero divide is left
+ * pending so that AMD's fxsave writes FIP, FDP and FOP (it stores zeros
+ * otherwise). Prints: fxsave and fxsave64 (REX.W) after `fdiv m64` at a
+ * known RIP and operand address; fnstenv and fnsave in 64-bit mode;
+ * fxsave64 after fxrstor64 and after fxrstor of images whose FIP/FDP
+ * fields are patterns (ZE pending in them too); XMM8 in the images;
+ * fnstenv and fnsave with REX.W after fld1, fldpi. */
+static void dump(const char *name, const unsigned char *p, int n) {
+    int i;
+    printf("%s:", name);
+    for (i = 0; i < n; i++) printf(" %02x", p[i]);
+    printf("\n");
+}
+
+static const unsigned char stub[] = {
+    0xF3, 0x44, 0x0F, 0x7F, 0x81, 0x00, 0x0F, 0x00, 0x00, /* movdqu [rcx+0xF00], xmm8 */
+    0xF3, 0x44, 0x0F, 0x6F, 0x42, 0x10,                   /* movdqu xmm8, [rdx+0x10] */
+    0xDB, 0xE3,                                           /* fninit */
+    0xD9, 0x6A, 0x20,                                     /* fldcw [rdx+0x20] (ZE unmasked) */
+    0xDD, 0x02,                                           /* fld qword [rdx] (1.0) */
+    0xDC, 0x72, 0x08,                                     /* +0x16: fdiv qword [rdx+8] (0.0): pending */
+    0x0F, 0xAE, 0x01,                                     /* fxsave [rcx] */
+    0x48, 0x0F, 0xAE, 0x81, 0x00, 0x02, 0x00, 0x00,       /* fxsave64 [rcx+0x200] */
+    0xD9, 0xB1, 0x00, 0x04, 0x00, 0x00,                   /* fnstenv [rcx+0x400] */
+    0xDD, 0xB1, 0x20, 0x04, 0x00, 0x00,                   /* fnsave [rcx+0x420] */
+    0x48, 0x0F, 0xAE, 0x89, 0x00, 0x05, 0x00, 0x00,       /* fxrstor64 [rcx+0x500] */
+    0x48, 0x0F, 0xAE, 0x81, 0x00, 0x07, 0x00, 0x00,       /* fxsave64 [rcx+0x700] */
+    0x0F, 0xAE, 0x89, 0x00, 0x09, 0x00, 0x00,             /* fxrstor [rcx+0x900] */
+    0x48, 0x0F, 0xAE, 0x81, 0x00, 0x0B, 0x00, 0x00,       /* fxsave64 [rcx+0xB00] */
+    0x0F, 0xAE, 0x81, 0x00, 0x0D, 0x00, 0x00,             /* fxsave [rcx+0xD00] */
+    0xDB, 0xE2,                                           /* fnclex */
+    0xD9, 0xE8,                                           /* fld1 */
+    0xD9, 0xEB,                                           /* fldpi */
+    0x48, 0xD9, 0xB1, 0x40, 0x0E, 0x00, 0x00,             /* REX.W fnstenv [rcx+0xE40] */
+    0x48, 0xDD, 0xB1, 0x80, 0x0E, 0x00, 0x00,             /* REX.W fnsave [rcx+0xE80] */
+    0xF3, 0x44, 0x0F, 0x6F, 0x81, 0x00, 0x0F, 0x00, 0x00, /* movdqu xmm8, [rcx+0xF00] */
+    0xDB, 0xE3,                                           /* fninit */
+    0xC3,                                                 /* ret */
+};
+
+int main(void) {
+    int info[4];
+    char brand[49] = {0};
+    unsigned char *page, *data, *img;
+    double one = 1.0, zero = 0.0;
+    unsigned short cw = 0x037B;
+    unsigned long long v;
+    unsigned int d;
+    unsigned short w;
+    __cpuid(info, 0x80000002); memcpy(brand, info, 16);
+    __cpuid(info, 0x80000003); memcpy(brand + 16, info, 16);
+    __cpuid(info, 0x80000004); memcpy(brand + 32, info, 16);
+    printf("cpu: %s\n", brand);
+    __cpuidex(info, 7, 0);
+    printf("fdp_excptn_only %d fcs_fds_deprecated %d\n", (info[1] >> 6) & 1, (info[1] >> 13) & 1);
+    page = VirtualAlloc((void *)0x123456780000ULL, 0x4000, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE);
+    if (!page) page = VirtualAlloc(NULL, 0x4000, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE);
+    if (!page) { printf("VirtualAlloc failed\n"); return 1; }
+    data = page + 0x1000;
+    img = page + 0x2000;
+    memcpy(page, stub, sizeof stub);
+    memcpy(data, &one, 8);
+    memcpy(data + 8, &zero, 8);
+    for (d = 0; d < 16; d++) data[0x10 + d] = (unsigned char)(0xA0 + d);
+    memcpy(data + 0x20, &cw, 2);
+    printf("code %p fdiv at %p operand at %p image at %p\n", page, page + 0x16, data + 8, img);
+    /* The images to load: the current state, ES and ZE pending, the
+     * FIP/FDP fields patterns. */
+    _fxsave64(img + 0x500);
+    memcpy(img + 0x500, &cw, 2);
+    w = 0x8084;
+    memcpy(img + 0x502, &w, 2);
+    w = 0x0123;
+    memcpy(img + 0x506, &w, 2);
+    v = 0x1122334455667788ULL; memcpy(img + 0x508, &v, 8);
+    v = 0x99AABBCCDDEEFF00ULL; memcpy(img + 0x510, &v, 8);
+    memcpy(img + 0x900, img + 0x500, 512);
+    d = 0x11223344; memcpy(img + 0x908, &d, 4);
+    w = 0x5566; memcpy(img + 0x90C, &w, 2);
+    w = 0x7788; memcpy(img + 0x90E, &w, 2);
+    d = 0x99AABBCC; memcpy(img + 0x910, &d, 4);
+    w = 0xDDEE; memcpy(img + 0x914, &w, 2);
+    w = 0xFF00; memcpy(img + 0x916, &w, 2);
+    __try {
+        ((void (*)(unsigned char *, unsigned char *))page)(img, data);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        printf("stub: exception %08lx\n", GetExceptionCode());
+    }
+    dump("fxsave", img, 32);
+    dump("fxsave xmm8", img + 288, 16);
+    dump("fxsave64", img + 0x200, 32);
+    dump("fxsave64 xmm8", img + 0x200 + 288, 16);
+    dump("fnstenv", img + 0x400, 28);
+    dump("fnsave", img + 0x420, 28);
+    dump("fxsave64 after fxrstor64", img + 0x700, 32);
+    dump("fxsave64 after fxrstor", img + 0xB00, 32);
+    dump("fxsave after fxrstor", img + 0xD00, 32);
+    dump("REX.W fnstenv", img + 0xE40, 28);
+    dump("REX.W fnsave", img + 0xE80, 108);
+    return 0;
+}
+#else
 
 #pragma pack(push, 1)
 typedef struct { unsigned long long sig; unsigned short se; } X80;
@@ -459,3 +567,4 @@ int main(int argc, char **argv) {
     if (argc > 1) transcendental(argv[1]);
     return 0;
 }
+#endif

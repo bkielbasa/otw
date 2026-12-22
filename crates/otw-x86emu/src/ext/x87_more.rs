@@ -520,9 +520,9 @@ impl<M: Memory> Exec<'_, M> {
                 0xFFFF_0000 | cw as u32,
                 0xFFFF_0000 | sw as u32,
                 0xFFFF_0000 | tw as u32,
-                f.fip,
+                f.fip as u32,
                 f.fcs as u32 | ((f.fop as u32 & 0x7FF) << 16),
-                f.fdp,
+                f.fdp as u32,
                 0xFFFF_0000 | f.fds as u32,
             ];
             for (i, d) in dwords.iter().enumerate() {
@@ -541,19 +541,19 @@ impl<M: Memory> Exec<'_, M> {
             f.cw = w(0);
             f.set_status(w(2));
             f.set_tag_word(w(4));
-            f.fip = w(6) as u32;
+            f.fip = w(6) as u64;
             f.fcs = w(8);
-            f.fdp = w(10) as u32;
+            f.fdp = w(10) as u64;
             f.fds = w(12);
             14
         } else {
             f.cw = w(0);
             f.set_status(w(4));
             f.set_tag_word(w(8));
-            f.fip = d(12);
+            f.fip = d(12) as u64;
             f.fcs = w(16);
             f.fop = w(18) & 0x7FF;
-            f.fdp = d(20);
+            f.fdp = d(20) as u64;
             f.fds = w(24);
             28
         };
@@ -565,7 +565,12 @@ impl<M: Memory> Exec<'_, M> {
         let mut buf = [0u8; 28];
         let n = self.env_image(&mut buf);
         self.ext_write(at, &buf[..n])?;
-        self.cpu.ext.fpu.cw |= 0x3F;
+        // Every exception masked: nothing is pending any more, ES and B
+        // clear (measured: fnsave after fnstenv with a zero divide
+        // pending stores FSW 0x3804, the flag kept, ES and B not).
+        let f = &mut self.cpu.ext.fpu;
+        f.cw |= 0x3F;
+        f.summarize();
         Ok(())
     }
 
@@ -647,9 +652,20 @@ impl<M: Memory> Exec<'_, M> {
         Ok(())
     }
 
+    /// Whether `fxsave`/`fxrstor` use the 64-bit image (`fxsave64`, REX.W
+    /// in 64-bit mode): FIP at 8 and FDP at 16 as 64 bits, no selectors.
+    /// Without REX.W the image is the 32-bit one in 64-bit mode too (the
+    /// low halves, FCS and FDS; a 32-bit FIP/FDP loaded zero-extends).
+    /// Measured on Windows x64 (`fpu1321.c`, round 1331). The other images
+    /// (fnstenv, fnsave) ignore REX.W.
+    fn image64(&self) -> bool {
+        self.i.long && self.i.rex & 8 != 0
+    }
+
     /// `fxsave`: the FPU, MXCSR and XMM registers in a 512-byte image
     /// (16-byte aligned, else `#GP`). Bytes it does not define (the
-    /// registers' padding, 288 on) are left as they were.
+    /// registers' padding, 288 on in 32-bit mode, 416 on in 64-bit mode)
+    /// are left as they were.
     pub(super) fn fxsave(&mut self, at: u64) -> Result<(), Exit> {
         if at & 15 != 0 {
             return Err(Exit::GeneralProtection);
@@ -662,12 +678,17 @@ impl<M: Memory> Exec<'_, M> {
         buf[4] = f.valid;
         buf[5] = 0;
         buf[6..8].copy_from_slice(&(f.fop & 0x7FF).to_le_bytes());
-        buf[8..12].copy_from_slice(&f.fip.to_le_bytes());
-        buf[12..14].copy_from_slice(&f.fcs.to_le_bytes());
-        buf[14..16].fill(0);
-        buf[16..20].copy_from_slice(&f.fdp.to_le_bytes());
-        buf[20..22].copy_from_slice(&f.fds.to_le_bytes());
-        buf[22..24].fill(0);
+        if self.image64() {
+            buf[8..16].copy_from_slice(&f.fip.to_le_bytes());
+            buf[16..24].copy_from_slice(&f.fdp.to_le_bytes());
+        } else {
+            buf[8..12].copy_from_slice(&(f.fip as u32).to_le_bytes());
+            buf[12..14].copy_from_slice(&f.fcs.to_le_bytes());
+            buf[14..16].fill(0);
+            buf[16..20].copy_from_slice(&(f.fdp as u32).to_le_bytes());
+            buf[20..22].copy_from_slice(&f.fds.to_le_bytes());
+            buf[22..24].fill(0);
+        }
         buf[24..28].copy_from_slice(&self.cpu.ext.mxcsr.to_le_bytes());
         buf[28..32].copy_from_slice(&mxcsr::WRITABLE.to_le_bytes());
         for i in 0..8u8 {
@@ -692,19 +713,30 @@ impl<M: Memory> Exec<'_, M> {
         self.ext_read(at, &mut buf)?;
         let w = |i: usize| u16::from_le_bytes([buf[i], buf[i + 1]]);
         let d = |i: usize| u32::from_le_bytes([buf[i], buf[i + 1], buf[i + 2], buf[i + 3]]);
+        let q = |i: usize| u64::from_le_bytes([buf[i], buf[i + 1], buf[i + 2], buf[i + 3], buf[i + 4], buf[i + 5], buf[i + 6], buf[i + 7]]);
         let mx = d(24);
         if mx & !mxcsr::WRITABLE != 0 {
             return Err(Exit::GeneralProtection);
         }
+        let image64 = self.image64();
         let f = &mut self.cpu.ext.fpu;
         f.cw = w(0);
         f.set_status(w(2));
         f.valid = buf[4];
         f.fop = w(6) & 0x7FF;
-        f.fip = d(8);
-        f.fcs = w(12);
-        f.fdp = d(16);
-        f.fds = w(20);
+        if image64 {
+            // Canonical: sign-extended from bit 47, as the CPUs keep
+            // them (measured: bits 63-48 of the image are not kept; the
+            // selectors are not in this image and stay).
+            let canon = |v: u64| ((v as i64) << 16 >> 16) as u64;
+            f.fip = canon(q(8));
+            f.fdp = canon(q(16));
+        } else {
+            f.fip = d(8) as u64;
+            f.fcs = w(12);
+            f.fdp = d(16) as u64;
+            f.fds = w(20);
+        }
         for i in 0..8u8 {
             let o = 32 + 16 * i as usize;
             let p = f.phys(i);

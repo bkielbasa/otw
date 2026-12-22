@@ -414,10 +414,10 @@ impl<M: Memory> Exec<'_, M> {
     fn note_x87(&mut self, op: u8, operand: Option<u64>) {
         let f = &mut self.cpu.ext.fpu;
         f.fop = ((op as u16 & 7) << 8) | self.i.modrm as u16;
-        f.fip = self.i.start as u32;
+        f.fip = self.i.start;
         f.fcs = self.cpu.selector[Seg::Cs as usize];
         if operand.is_some() {
-            f.fdp = self.i.ea as u32;
+            f.fdp = self.i.ea;
             f.fds = self.cpu.selector[self.i.seg.unwrap_or(Seg::Ds) as usize];
         }
     }

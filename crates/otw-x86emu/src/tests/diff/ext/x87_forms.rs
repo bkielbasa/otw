@@ -6,7 +6,7 @@ use std::vec::Vec;
 use super::{check_xforms, k, x, Mt, XForm, XM};
 
 /// Arithmetic and compares with memory and register operands.
-fn arithmetic() -> Vec<XForm> {
+pub(super) fn arithmetic() -> Vec<XForm> {
     let names = ["fadd", "fmul", "fcom", "fcomp", "fsub", "fsubr", "fdiv", "fdivr"];
     let mut v = Vec::new();
     for (op, mt, what) in [(0xD8, Mt::F32, "m32"), (0xDC, Mt::F64, "m64"), (0xDA, Mt::I32, "m32int"), (0xDE, Mt::I16, "m16int")] {
@@ -39,7 +39,7 @@ fn arithmetic() -> Vec<XForm> {
 }
 
 /// Loads, stores, moves, the stack.
-fn moves() -> Vec<XForm> {
+pub(super) fn moves() -> Vec<XForm> {
     let mut v = std::vec![
         x("fld m32", &[0xD9], XM::Mem(0), Mt::F32, k::PUSH | k::NO_SNAN),
         x("fld m64", &[0xDD], XM::Mem(0), Mt::F64, k::PUSH | k::NO_SNAN),
@@ -93,7 +93,7 @@ fn moves() -> Vec<XForm> {
 }
 
 /// Control: words, environment, save images.
-fn control() -> Vec<XForm> {
+pub(super) fn control() -> Vec<XForm> {
     std::vec![
         x("fldcw", &[0xD9], XM::Mem(5), Mt::I16, 0),
         x("fnstcw", &[0xD9], XM::Mem(7), Mt::I16, 0),
@@ -114,7 +114,7 @@ fn control() -> Vec<XForm> {
 
 /// The transcendental instructions (QEMU: host doubles, so compared to
 /// 2^-48), on arguments where they are defined.
-fn transcendental() -> Vec<XForm> {
+pub(super) fn transcendental() -> Vec<XForm> {
     std::vec![
         x("fsin", &[0xD9, 0xFE], XM::None, Mt::F32, k::APPROX | k::MODERATE | k::DOUBLES),
         x("fcos", &[0xD9, 0xFF], XM::None, Mt::F32, k::APPROX | k::MODERATE | k::DOUBLES),

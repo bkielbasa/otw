@@ -16,7 +16,7 @@ fn imm(mut f: XForm) -> XForm {
 }
 
 /// The floating-point arithmetic: packed and scalar, singles and doubles.
-fn float_arith() -> Vec<XForm> {
+pub(super) fn float_arith() -> Vec<XForm> {
     let mut v = Vec::new();
     for (op, name) in [(0x58, "add"), (0x59, "mul"), (0x5C, "sub"), (0x5D, "min"), (0x5E, "div"), (0x5F, "max"), (0x51, "sqrt")] {
         // (min/max under DAZ: QEMU returns a denormal operand as it was.)
@@ -42,7 +42,7 @@ fn float_arith() -> Vec<XForm> {
 }
 
 /// Conversions.
-fn conversions() -> Vec<XForm> {
+pub(super) fn conversions() -> Vec<XForm> {
     std::vec![
         x("cvtpi2ps", &[0x0F, 0x2A], XM::RegAny, Mt::M64, k::MMX),
         x("cvtpi2pd", &[0x66, 0x0F, 0x2A], XM::RegAny, Mt::M64, k::MMX),
@@ -70,7 +70,7 @@ fn conversions() -> Vec<XForm> {
 }
 
 /// Moves, logic, shuffles of float lanes.
-fn float_moves() -> Vec<XForm> {
+pub(super) fn float_moves() -> Vec<XForm> {
     let mut v = std::vec![
         x("movups", &[0x0F, 0x10], XM::Any, Mt::M128, 0),
         x("movupd", &[0x66, 0x0F, 0x10], XM::Any, Mt::M128, k::PD),
@@ -111,7 +111,7 @@ fn float_moves() -> Vec<XForm> {
 }
 
 /// The integer forms, MMX (no prefix) and SSE2 (66).
-fn integer() -> Vec<XForm> {
+pub(super) fn integer() -> Vec<XForm> {
     let ops: Vec<u8> = (0x60..=0x6B).chain(0x74..=0x76).chain(0xD1..=0xD5).chain(0xD8..=0xE5).chain(0xE8..=0xEF).chain(0xF1..=0xF6).chain(0xF8..=0xFE).collect();
     let mut v = Vec::new();
     for op in ops {
@@ -124,7 +124,7 @@ fn integer() -> Vec<XForm> {
 }
 
 /// Integer moves, shuffles, inserts, masks, shifts by immediates.
-fn integer_moves() -> Vec<XForm> {
+pub(super) fn integer_moves() -> Vec<XForm> {
     let mut v = std::vec![
         int(x("movd mm,r/m32", &[0x0F, 0x6E], XM::Any, Mt::M32, k::MMX)),
         int(x("movd xmm,r/m32", &[0x66, 0x0F, 0x6E], XM::Any, Mt::M32, 0)),

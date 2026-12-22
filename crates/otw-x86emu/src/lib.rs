@@ -73,7 +73,10 @@
 //! In [`ext`] the ModRM `reg` field is `reg_field()` (three bits: x87,
 //! MMX, a group's `/n`) or `modrm_reg()` (REX.R added: XMM0-15), and a
 //! register r/m from `modrm()` is 0-15 (REX.B added): x87 and MMX take
-//! its low three bits.
+//! its low three bits. In 64-bit mode FIP and FDP are 64 bits: `fxsave`
+//! and `fxrstor` with REX.W store and load them whole (`fxsave64`), the
+//! other images their low halves; both `fxsave` forms hold XMM8-15 there
+//! (#1331, measured on Windows x64).
 
 #![no_std]
 #![forbid(unsafe_code)]

@@ -46,13 +46,14 @@ use std::format;
 use std::string::String;
 use std::vec::Vec;
 
-use unicorn_engine::RegisterX86 as Ux;
+use unicorn_engine::{RegisterX86 as Ux, Unicorn};
 
 use super::{compare, random_state, After, Oracle, Outcome, Rng, State, REGIONS, SELECTORS};
 use crate::ext::{Extended, X80};
 use crate::tests::TestMemory;
 use crate::{Cpu, Exit, Seg};
 
+mod long64;
 mod sse_forms;
 mod x87_forms;
 
@@ -575,8 +576,17 @@ pub(crate) struct XAfter {
     pub sw: u16,
     pub cw: u16,
     pub tags: u16,
-    pub xmm: [u128; 8],
+    /// XMM0-15 (8-15 zero in 32-bit mode).
+    pub xmm: [u128; 16],
     pub mxcsr: u32,
+}
+
+impl XAfter {
+    /// What a run of the interpreter left.
+    pub(crate) fn of(cpu: &Cpu) -> XAfter {
+        let f = &cpu.ext.fpu;
+        XAfter { regs: f.regs, sw: f.status(), cw: f.cw, tags: f.tag_word(), xmm: cpu.ext.xmm, mxcsr: cpu.ext.mxcsr }
+    }
 }
 
 fn run_ours(state: &State, xs: &XState) -> (After, XAfter) {
@@ -617,62 +627,83 @@ fn run_ours(state: &State, xs: &XState) -> (After, XAfter) {
         eflags: cpu.eflags,
         memory: REGIONS.iter().map(|&(start, len, _)| mem.peek(start, len as usize)).collect(),
     };
-    let f = &cpu.ext.fpu;
-    let mut xmm = [0u128; 8];
-    xmm.copy_from_slice(&cpu.ext.xmm[..8]);
-    (after, XAfter { regs: f.regs, sw: f.status(), cw: f.cw, tags: f.tag_word(), xmm, mxcsr: cpu.ext.mxcsr })
+    (after, XAfter::of(&cpu))
 }
 
-const XMMS: [Ux; 8] = [Ux::XMM0, Ux::XMM1, Ux::XMM2, Ux::XMM3, Ux::XMM4, Ux::XMM5, Ux::XMM6, Ux::XMM7];
+const XMMS: [Ux; 16] = [
+    Ux::XMM0,
+    Ux::XMM1,
+    Ux::XMM2,
+    Ux::XMM3,
+    Ux::XMM4,
+    Ux::XMM5,
+    Ux::XMM6,
+    Ux::XMM7,
+    Ux::XMM8,
+    Ux::XMM9,
+    Ux::XMM10,
+    Ux::XMM11,
+    Ux::XMM12,
+    Ux::XMM13,
+    Ux::XMM14,
+    Ux::XMM15,
+];
 const STS: [Ux; 8] = [Ux::ST0, Ux::ST1, Ux::ST2, Ux::ST3, Ux::ST4, Ux::ST5, Ux::ST6, Ux::ST7];
 
-impl Oracle {
-    /// CR0.NE (x87 errors as #MF) and CR4.OSFXSR, OSXMMEXCPT.
-    fn enable_fpu(&mut self) {
-        let cr0 = self.uc.reg_read(Ux::CR0).unwrap();
-        self.uc.reg_write(Ux::CR0, cr0 | 1 << 5).unwrap();
-        let cr4 = self.uc.reg_read(Ux::CR4).unwrap();
-        self.uc.reg_write(Ux::CR4, cr4 | 1 << 9 | 1 << 10).unwrap();
-    }
+/// CR0.NE (x87 errors as #MF) and CR4.OSFXSR, OSXMMEXCPT.
+pub(crate) fn enable_fpu(uc: &mut Unicorn<'static, ()>) {
+    let cr0 = uc.reg_read(Ux::CR0).unwrap();
+    uc.reg_write(Ux::CR0, cr0 | 1 << 5).unwrap();
+    let cr4 = uc.reg_read(Ux::CR4).unwrap();
+    uc.reg_write(Ux::CR4, cr4 | 1 << 9 | 1 << 10).unwrap();
+}
 
+/// Puts the x87 and SSE state (the first `n` XMM registers) in Unicorn.
+pub(crate) fn put_ext(uc: &mut Unicorn<'static, ()>, ext: &Extended, n: usize) {
+    let f = &ext.fpu;
+    uc.reg_write(Ux::FPCW, f.cw as u64).unwrap();
+    uc.reg_write(Ux::FPSW, f.status() as u64).unwrap();
+    for i in 0..8u8 {
+        uc.reg_write_long(STS[i as usize], &f.st(i).to_bytes()).unwrap();
+    }
+    uc.reg_write(Ux::FPTAG, f.tag_word() as u64).unwrap();
+    uc.reg_write(Ux::MXCSR, ext.mxcsr as u64).unwrap();
+    for i in 0..n {
+        uc.reg_write_long(XMMS[i], &ext.xmm[i].to_le_bytes()).unwrap();
+    }
+}
+
+/// The x87 and SSE state Unicorn has (the first `n` XMM registers).
+pub(crate) fn get_ext(uc: &Unicorn<'static, ()>, n: usize) -> XAfter {
+    let sw = uc.reg_read(Ux::FPSW).unwrap() as u16;
+    let top = ((sw >> 11) & 7) as usize;
+    let mut regs = [X80::ZERO; 8];
+    for i in 0..8 {
+        let b = uc.reg_read_long(STS[i]).unwrap();
+        regs[(top + i) & 7] = X80::from_bytes(&b);
+    }
+    let mut xmm = [0u128; 16];
+    for i in 0..n {
+        let b = uc.reg_read_long(XMMS[i]).unwrap();
+        let mut a = [0u8; 16];
+        a.copy_from_slice(&b);
+        xmm[i] = u128::from_le_bytes(a);
+    }
+    XAfter {
+        regs,
+        sw,
+        cw: uc.reg_read(Ux::FPCW).unwrap() as u16,
+        tags: uc.reg_read(Ux::FPTAG).unwrap() as u16,
+        xmm,
+        mxcsr: uc.reg_read(Ux::MXCSR).unwrap() as u32,
+    }
+}
+
+impl Oracle {
     fn run_ext(&mut self, state: &State, xs: &XState) -> (After, XAfter) {
-        let f = &xs.ext.fpu;
-        let uc = &mut self.uc;
-        uc.reg_write(Ux::FPCW, f.cw as u64).unwrap();
-        uc.reg_write(Ux::FPSW, f.status() as u64).unwrap();
-        for i in 0..8u8 {
-            uc.reg_write_long(STS[i as usize], &f.st(i).to_bytes()).unwrap();
-        }
-        uc.reg_write(Ux::FPTAG, f.tag_word() as u64).unwrap();
-        uc.reg_write(Ux::MXCSR, xs.ext.mxcsr as u64).unwrap();
-        for i in 0..8 {
-            uc.reg_write_long(XMMS[i], &xs.ext.xmm[i].to_le_bytes()).unwrap();
-        }
+        put_ext(&mut self.uc, &xs.ext, 8);
         let after = self.run(state, false);
-        let uc = &self.uc;
-        let sw = uc.reg_read(Ux::FPSW).unwrap() as u16;
-        let top = ((sw >> 11) & 7) as usize;
-        let mut regs = [X80::ZERO; 8];
-        for i in 0..8 {
-            let b = uc.reg_read_long(STS[i]).unwrap();
-            regs[(top + i) & 7] = X80::from_bytes(&b);
-        }
-        let mut xmm = [0u128; 8];
-        for i in 0..8 {
-            let b = uc.reg_read_long(XMMS[i]).unwrap();
-            let mut a = [0u8; 16];
-            a.copy_from_slice(&b);
-            xmm[i] = u128::from_le_bytes(a);
-        }
-        let x = XAfter {
-            regs,
-            sw,
-            cw: uc.reg_read(Ux::FPCW).unwrap() as u16,
-            tags: uc.reg_read(Ux::FPTAG).unwrap() as u16,
-            xmm,
-            mxcsr: uc.reg_read(Ux::MXCSR).unwrap() as u32,
-        };
-        (after, x)
+        (after, get_ext(&self.uc, 8))
     }
 }
 
@@ -733,7 +764,7 @@ fn compare_ext(form: &XForm, ours: &XAfter, theirs: &XAfter, outcome: Outcome) -
             why.push(format!("R{i}: ours {:04x}:{:016x}, unicorn {:04x}:{:016x}", a.se, a.sig, b.se, b.sig));
         }
     }
-    for i in 0..8 {
+    for i in 0..16 {
         if ours.xmm[i] != theirs.xmm[i] {
             why.push(format!("xmm{i}: ours {:032x}, unicorn {:032x}", ours.xmm[i], theirs.xmm[i]));
         }
@@ -749,7 +780,7 @@ fn compare_ext(form: &XForm, ours: &XAfter, theirs: &XAfter, outcome: Outcome) -
 /// The number of cases that ran to their end.
 pub(crate) fn check_xforms(forms: &[XForm], cases: usize, seed: u64) -> usize {
     let mut oracle = Oracle::new();
-    oracle.enable_fpu();
+    enable_fpu(&mut oracle.uc);
     let mut rng = Rng::new(seed);
     let mut failures = Vec::new();
     let mut done = 0;

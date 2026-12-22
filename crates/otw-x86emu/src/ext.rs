@@ -65,11 +65,13 @@ pub struct Fpu {
     /// word's empty or not; the rest of the tags follows the contents.
     pub valid: u8,
     /// The last non-control instruction: its opcode (11 bits), address
-    /// and selector, and its memory operand's.
+    /// and selector, and its memory operand's (offsets of 64 bits in
+    /// 64-bit mode: `fxsave64` stores them whole, the other images their
+    /// low 32 bits).
     pub fop: u16,
-    pub fip: u32,
+    pub fip: u64,
     pub fcs: u16,
-    pub fdp: u32,
+    pub fdp: u64,
     pub fds: u16,
 }
 

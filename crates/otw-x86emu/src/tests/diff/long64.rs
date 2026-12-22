@@ -58,19 +58,19 @@ pub(crate) struct State {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Outcome {
+pub(crate) enum Outcome {
     Done,
     Fault(u64, Access),
     Vector(u8),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct After {
-    outcome: Outcome,
-    regs: [u64; 16],
-    rip: u64,
-    eflags: u32,
-    memory: Vec<Vec<u8>>,
+pub(crate) struct After {
+    pub outcome: Outcome,
+    pub regs: [u64; 16],
+    pub rip: u64,
+    pub eflags: u32,
+    pub memory: Vec<Vec<u8>>,
 }
 
 /// A 64-bit register value: mostly part 1's (addresses in the regions,
@@ -289,6 +289,12 @@ fn address_bytes(rng: &mut Rng, code: &mut Vec<u8>, mode: u8, rm: u8) {
 }
 
 fn run_ours(state: &State, until_end: bool, selectors: [u16; 6]) -> After {
+    run_ours_with(state, until_end, selectors, |_| {}).0
+}
+
+/// `run_ours` with `setup` on the CPU before it starts (the x87/SSE
+/// state); the CPU after.
+pub(crate) fn run_ours_with(state: &State, until_end: bool, selectors: [u16; 6], setup: impl FnOnce(&mut Cpu)) -> (After, Cpu) {
     let mut mem = TestMemory::default();
     mem.map(CODE, 0x1000, R | W | X);
     for (i, &(start, len, perms)) in REGIONS.iter().enumerate() {
@@ -305,6 +311,7 @@ fn run_ours(state: &State, until_end: bool, selectors: [u16; 6]) -> After {
     cpu.selector = selectors;
     cpu.base[Seg::Fs as usize] = FS_BASE;
     cpu.base[Seg::Gs as usize] = GS_BASE;
+    setup(&mut cpu);
     let end = state.code_at + state.code.len() as u64;
     let mut outcome = Outcome::Done;
     for n in 0..100_000 {
@@ -320,18 +327,21 @@ fn run_ours(state: &State, until_end: bool, selectors: [u16; 6]) -> After {
                 Exit::InvalidOpcode => Outcome::Vector(6),
                 Exit::StackFault => Outcome::Vector(12),
                 Exit::GeneralProtection => Outcome::Vector(13),
+                Exit::FloatingPoint => Outcome::Vector(16),
+                Exit::SimdFloatingPoint => Outcome::Vector(19),
                 other => panic!("{other:?} from {:02X?}", state.code),
             };
             break;
         }
     }
-    After {
+    let after = After {
         outcome,
         regs: cpu.gpr,
         rip: cpu.rip,
         eflags: cpu.eflags,
         memory: REGIONS.iter().map(|&(start, len, _)| mem.peek(start, len as usize)).collect(),
-    }
+    };
+    (after, cpu)
 }
 
 const GPRS: [Ux; 16] = [
@@ -355,9 +365,9 @@ const GPRS: [Ux; 16] = [
 
 /// Unicorn in 64-bit mode, set up once per test.
 pub(crate) struct Oracle {
-    uc: Unicorn<'static, ()>,
+    pub uc: Unicorn<'static, ()>,
     seen: Rc<RefCell<Option<(Outcome, u64)>>>,
-    selectors: [u16; 6],
+    pub selectors: [u16; 6],
 }
 
 impl Oracle {
@@ -414,7 +424,7 @@ impl Oracle {
         Oracle { uc, seen, selectors }
     }
 
-    fn run(&mut self, state: &State, until_end: bool) -> After {
+    pub fn run(&mut self, state: &State, until_end: bool) -> After {
         let uc = &mut self.uc;
         let mut code_page = std::vec![0u8; 0x1000];
         let off = (state.code_at - CODE) as usize;
@@ -460,7 +470,7 @@ impl Oracle {
     }
 }
 
-fn compare(state: &State, ours: &After, theirs: &After, undef: u32, rmw: bool, any_read: bool) -> Option<String> {
+pub(crate) fn compare(state: &State, ours: &After, theirs: &After, undef: u32, rmw: bool, any_read: bool) -> Option<String> {
     let mut why = Vec::new();
     let end = state.code_at + state.code.len() as u64;
     let mut rip_too = true;
