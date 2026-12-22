@@ -51,6 +51,7 @@ pub mod image;
 pub mod loader;
 pub mod lock;
 pub mod memory;
+pub mod page_rights;
 pub mod pe;
 pub mod processor;
 pub mod clrimage;

@@ -26,6 +26,16 @@ impl GuestMemory for Arm64GuestMemory<'_, '_, '_, '_> {
         }
     }
 
+    fn set_page_access(&mut self, va: u64, size: u64, access: crate::memory::PageAccess) -> bool {
+        let Some(run) = self.run else { return false };
+        let (space, cursor) = {
+            let state = run.borrow();
+            (state.process.space.clone(), state.cursor)
+        };
+        let Some(mut cursor) = cursor else { return false };
+        space.set_access(self.uc, &mut cursor, va, size, access)
+    }
+
     fn keeps_data_from_running(&mut self) -> Option<bool> {
         let run = self.run?;
         let space = run.borrow().process.space.clone();

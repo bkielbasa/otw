@@ -153,7 +153,7 @@ pub fn alloc(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32, size:
     // code, mapped twice): its memory is there already; the view says
     // which protections it takes (#1378).
     if address != 0 {
-        if let Some(committed) = views::commit(ctx, address, size, kind, protect) {
+        if let Some(committed) = views::commit(ctx, memory, address, size, kind, protect) {
             let start = committed?;
             let end = (address as u64 + size as u64).next_multiple_of(PAGE as u64).min(u32::MAX as u64) as u32;
             memory.protection_changed(start as u64, (end - start) as u64);
@@ -344,7 +344,7 @@ pub fn free(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32, size: 
 /// view takes the protections Windows lets it have (#1378: `views`); the
 /// rest of memory any.
 pub fn virtual_protect(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32, size: u32, new: u32) -> Result<u32, views::Refused> {
-    match views::protect(ctx, address, size, new) {
+    match views::protect(ctx, memory, address, size, new) {
         Some(Err(refusal)) => Err(refusal),
         // (The ranges too: they say whether code may run there.)
         Some(Ok(old)) => {
@@ -430,7 +430,7 @@ fn image_protection(ctx: &ApiContext, memory: &mut dyn GuestMemory, page: u32) -
 pub fn query(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32) -> [u32; 7] {
     let page = address & !(PAGE - 1);
     // A view of a section: as mapped (#1378).
-    if let Some(values) = views::query(ctx, address) {
+    if let Some(values) = views::query(ctx, memory, address) {
         return values;
     }
     {

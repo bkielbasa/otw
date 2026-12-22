@@ -169,17 +169,16 @@ pub fn needs_copy(entry: u64) -> bool {
     entry & (PRESENT | COPY_ON_WRITE) == PRESENT | COPY_ON_WRITE
 }
 
-/// The entry of a copy-on-write page (`old`) once copied to `physical`:
-/// the process's own frame, writable, as executable as it was.
-pub fn copied_entry(old: u64, physical: u64) -> u64 {
-    physical | PRESENT | WRITABLE | USER | (old & NO_EXECUTE)
-}
+/// Ours: the program's rights to the page are cut (a read-only or
+/// no-access view, #1408): its write faults as its access violation, never
+/// a copy; the kernel writes it as before. What a page's entry becomes
+/// (`with_access`) and a copied page's (`copied`):
+/// `otw_kernel::page_rights::x86_64`, where they are tested.
+pub const RESTRICTED: u64 = 1 << 11;
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    const ADDRESS_BITS: u64 = 0x000F_FFFF_FFFF_F000;
 
     #[test]
     fn a_shared_page_is_read_only_until_written_then_the_processs_own() {
@@ -189,15 +188,7 @@ mod tests {
         assert_ne!(shared & USER, 0);
         assert!(needs_copy(shared));
         assert!(needs_copy(shared | NO_EXECUTE));
-        // Copied, it is a writable frame of the process's own (freed with
-        // it), executable or not as before.
-        let copied = copied_entry(shared, 0x6789_A000);
-        assert_eq!(copied & ADDRESS_BITS, 0x6789_A000);
-        assert_ne!(copied & WRITABLE, 0);
-        assert_eq!(copied & (SHARED | COPY_ON_WRITE), 0);
-        assert!(!needs_copy(copied));
-        assert_eq!(copied & NO_EXECUTE, 0);
-        assert_ne!(copied_entry(shared | NO_EXECUTE, 0x6789_A000) & NO_EXECUTE, 0);
+        // (Copied: `otw_kernel::page_rights`' tests.)
         // Pages of the process's own and other shared memory never are.
         assert!(!needs_copy(user_page_entry(0x1000, false)));
         assert!(!needs_copy(user_page_entry(0x1000, true)));

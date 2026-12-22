@@ -48,6 +48,10 @@ impl GuestMemory for NativeMemory<'_> {
         self.runner.space.forbid_execute(va, size);
     }
 
+    fn set_page_access(&mut self, va: u64, size: u64, access: memory::PageAccess) -> bool {
+        self.runner.space.set_access(va, size, access)
+    }
+
     fn keeps_data_from_running(&mut self) -> Option<bool> {
         Some(self.runner.space.keeps_data_from_running())
     }

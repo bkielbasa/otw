@@ -12,6 +12,24 @@ use crate::arch::tables::{
     cow_page_desc, device_page_desc, kernel_page_desc, needs_cow, tcr_el1, user_page_desc,
 };
 use crate::protection::KernelPage;
+use otw_vm::kernel::memory::PageAccess;
+use otw_vm::kernel::page_rights::aarch64 as rights;
+
+// A page's rights are worked out in `page_rights`, with these bits.
+const _: () = {
+    use crate::arch::tables::{AP_RO_EL0, AP_RO_EL1, SOFTWARE_COW, SOFTWARE_RESTRICTED};
+    assert!(
+        rights::DESC_VALID == DESC_VALID
+            && rights::DESC_PAGE == DESC_PAGE
+            && rights::AP_RW_EL0 == AP_RW_EL0
+            && rights::AP_RW_EL1 == AP_RW_EL1
+            && rights::AP_RO_EL0 == AP_RO_EL0
+            && rights::AP_RO_EL1 == AP_RO_EL1
+            && rights::UXN == UXN
+            && rights::SOFTWARE_COW == SOFTWARE_COW
+            && rights::SOFTWARE_RESTRICTED == SOFTWARE_RESTRICTED
+    );
+};
 use crate::sync::SpinLock;
 
 pub const DIRECT_BASE: u64 = 0xFFFF_8000_0000_0000;
@@ -787,14 +805,55 @@ impl AddressSpace {
         true
     }
 
+    /// What EL0 may do with the mapped pages of [address, address + size)
+    /// (#1408): a read-only or no-access page faults on the program's
+    /// write (or access) as its access violation, the x86 interpreter's
+    /// too (`user_access`); the kernel still writes it
+    /// (`translate_for_write`).
+    pub fn set_access(&self, address: u64, size: u64, access: PageAccess) -> bool {
+        let mut page = address & !0xFFF;
+        let end = address.saturating_add(size).saturating_add(0xFFF) & !0xFFF;
+        let mut changed = false;
+        while page < end {
+            if let Some(entry) = self.entry(page, false) {
+                unsafe {
+                    let new = rights::with_access(*entry, access);
+                    if new != *entry {
+                        *entry = new;
+                        changed = true;
+                    }
+                }
+            }
+            page += FOUR_KIB;
+        }
+        if changed {
+            self.changed();
+            flush_tlb_all();
+        }
+        true
+    }
+
+    /// The program's write fault on the page at `address`: a copy of a
+    /// shared copy-on-write frame of its own. False when it is not mapped,
+    /// the program may not write it (#1408) or no memory is left.
     pub fn copy_on_write(&self, address: u64) -> bool {
+        self.make_own(address, false)
+    }
+
+    /// `copy_on_write`, for the program (`kernel` false) or for the
+    /// kernel's own write, which a page the program may only read does not
+    /// stop (its copy stays as read-only to the program).
+    fn make_own(&self, address: u64, kernel: bool) -> bool {
         let Some(entry) = self.entry(address, false) else { return false };
         let old = unsafe { *entry };
         if (old & (DESC_VALID | DESC_PAGE)) != (DESC_VALID | DESC_PAGE) {
             return false;
         }
         if !needs_cow(old) {
-            return (old & (0b11 << 6)) == AP_RW_EL0;
+            return kernel || (old & (0b11 << 6)) == AP_RW_EL0;
+        }
+        if !kernel && !rights::program_copies(old) {
+            return false;
         }
         let layout = core::alloc::Layout::from_size_align(4096, 4096).unwrap();
         let frame = unsafe { alloc::alloc::alloc(layout) };
@@ -805,7 +864,7 @@ impl AddressSpace {
         unsafe {
             core::ptr::copy_nonoverlapping(to_virtual(old & ADDR_MASK_4K) as *const u8, frame, 4096);
             asm!("dsb ishst", options(nostack, preserves_flags));
-            *entry = copied_cow_desc(old, new_phys);
+            *entry = rights::copied(old, copied_cow_desc(old, new_phys));
         }
         self.changed();
         if (old & UXN) == 0 {
@@ -869,7 +928,7 @@ impl AddressSpace {
     }
 
     pub fn translate_for_write(&self, address: u64) -> Option<*mut u8> {
-        if !self.copy_on_write(address) {
+        if !self.make_own(address, true) {
             return None;
         }
         self.translate(address)

@@ -47,6 +47,9 @@ pub const UXN: u64 = 1 << 54;
 /// OS-managed software bits in `[58:55]`.
 pub const SOFTWARE_SHARED: u64 = 1 << 55;
 pub const SOFTWARE_COW: u64 = 1 << 56;
+/// The program's rights to the page are cut (a read-only or no-access
+/// view, #1408): `otw_kernel::page_rights::aarch64`.
+pub const SOFTWARE_RESTRICTED: u64 = 1 << 57;
 
 /// Output physical address masks (48-bit OA).
 pub const ADDR_MASK_4K: u64 = 0x0000_FFFF_FFFF_F000;

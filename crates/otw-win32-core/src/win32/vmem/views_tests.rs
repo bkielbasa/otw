@@ -4,11 +4,11 @@
 //! 2025 and 2022): the probe's steps made here, each line OTW's answer
 //! printed as the probe prints Windows'.
 //!
-//! Left out, on both sides: what follows a write to a view in the `copy`
-//! lines (OTW neither faults on a write to a read-only view nor turns a
-//! written copy-on-write page PAGE_READWRITE: its page tables do not
-//! carry a view's protection), and the `image` parts of the `names` line
-//! (the program's own module is no view). Path lengths differ: a size the
+//! The probe's write to a view (`copy` lines) is the program's write as
+//! its page tables let it (#1408: the test memory keeps the rights
+//! `set_page_access` gives, and refuses the write a read-only page would
+//! fault on). Left out, on both sides: the `image` parts of the `names`
+//! line (the program's own module is no view). Path lengths differ: a size the
 //! probe printed that is the file's NT path's (`returned 152`) is compared
 //! as that.
 
@@ -354,8 +354,14 @@ impl Probe<'_> {
         self.push(&format!("copy {kind} 0x{protect:X} 0x{desired:X}: {word}"));
         if v != 0 {
             self.q("before", v, v);
-            // (What follows a write is not replayed: see the top.)
-            self.push("; write");
+            let written = self.m.program_write(v as u32 + 0x1000, &[1]);
+            self.push(&format!("; write {}", if written { "ok" } else { "faults" }));
+            self.q("base", v, v);
+            self.q("written", v, v + 0x1000);
+            self.q("after", v, v + 0x2000);
+            let read = self.m.read_bytes(v as u32 + 0x2000, 1).unwrap()[0];
+            self.push(&format!("; read {read}"));
+            self.q("read", v, v + 0x2000);
             self.unmap(v);
         }
         self.end(out);
@@ -686,14 +692,10 @@ fn lines(wide: bool, windows: &str) -> Vec<String> {
     out
 }
 
-/// A line as compared: a `copy` line up to its write, the `names` line
-/// without the program's own module and with the sizes its file's NT
-/// path's length gives (`head` bytes of UNICODE_STRING, then the path and a
-/// NUL) said as that.
+/// A line as compared: the `names` line without the program's own module
+/// and with the sizes its file's NT path's length gives (`head` bytes of
+/// UNICODE_STRING, then the path and a NUL) said as that.
 fn compared(line: &str, head: i64) -> String {
-    if line.starts_with("copy ") {
-        return line.find("; write").map_or(line, |end| &line[..end + "; write".len()]).to_string();
-    }
     if !line.starts_with("names:") {
         return line.to_string();
     }
@@ -758,4 +760,178 @@ fn a_read_only_view_is_said_read_only_and_mapped() {
     let lines = lines(true, X64);
     let line = lines.iter().find(|line| line.starts_with("matrix paging readwrite:")).unwrap();
     assert!(line.starts_with("matrix paging readwrite:; read ok; base b+0x0 a=view ap 0x2 size 0x10000 state 0x1000 prot 0x2 type 0x40000;"), "{line}");
+}
+
+/// A process of `wide` bits with the file FILE (`size` bytes of 0x5A) open
+/// to read and write; its folder kept alive by the returned value.
+fn process(wide: bool, size: usize) -> (ApiContext, Memory, crate::win32::crt::TestDir) {
+    let ctx = ApiContext::default();
+    let pid = crate::win32::kobj::with(|k| k.new_pid(0, false));
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        shared.x64 = wide;
+        shared.pid = pid;
+    }
+    let dir = crate::win32::crt::TestDir::new(&format!("rights1408-{pid}-{wide}"));
+    let path = dir.join("rights.bin");
+    ::std::fs::write(&path, vec![0x5Au8; size]).unwrap();
+    let file = ::std::fs::OpenOptions::new().read(true).write(true).open(&path).unwrap();
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        shared.files.insert(FILE, file);
+        shared.file_paths.insert(FILE, b"C:\\rights1408\\rights.bin".to_vec());
+    }
+    (ctx, Memory::new(if wide { 8 } else { 4 }), dir)
+}
+
+use crate::kernel::memory::PageAccess;
+
+/// #1408: a FILE_MAP_READ view, of a section in the paging file or of a
+/// file, is read-only in the page tables (the program's write is its
+/// access violation; OTW still fills it), FILE_MAP_WRITE and FILE_MAP_COPY
+/// views are not, and unmapped, the pages have every right again. For a
+/// 64-bit and a 32-bit program (whose views of files are blocks of its
+/// heap: only the pages wholly its own).
+#[test]
+fn a_read_only_view_is_read_only_in_the_page_tables() {
+    for wide in [true, false] {
+        let (ctx, mut memory, _dir) = process(wide, 0x10000);
+        let mut p = Probe { ctx: &ctx, m: &mut memory, wide, line: String::new() };
+        let paging = p.me();
+        for (kind, source) in [("paging", paging), ("file", u64::from(FILE))] {
+            let h = p.make(source, PAGE_READWRITE, SIZE);
+            let read = p.map(h, FILE_MAP_READ, 0, 0).0;
+            let write = p.map(h, FILE_MAP_WRITE, 0, 0).0;
+            let copy = p.map(h, FILE_MAP_COPY, 0, 0).0;
+            assert!(read != 0 && write != 0 && copy != 0, "{kind} {wide}");
+            let (read, write, copy) = (read as u32, write as u32, copy as u32);
+            // A heap block's first and last pages may be shared with other
+            // blocks: the second page is the view's own in any case.
+            assert_eq!(p.m.access_at(read + 0x1000), PageAccess::ReadOnly, "{kind} {wide}");
+            assert!(!p.m.program_write(read + 0x1004, &[1]), "the program's write faults: {kind} {wide}");
+            assert_eq!(p.m.read_bytes(read + 0x1004, 1).unwrap(), vec![if kind == "file" { 0x5A } else { 0 }], "filled, unwritten: {kind} {wide}");
+            for at in [write, copy] {
+                assert_eq!(p.m.access_at(at + 0x1000), PageAccess::ReadWrite, "{kind} {wide}");
+                assert!(p.m.program_write(at + 0x1004, &[1]), "{kind} {wide}");
+            }
+            p.unmap(u64::from(read));
+            assert_eq!(p.m.access_at(read + 0x1000), PageAccess::ReadWrite, "unmapped: {kind} {wide}");
+            p.unmap(u64::from(write));
+            p.unmap(u64::from(copy));
+            p.close(h);
+        }
+        // A PAGE_READONLY section's FILE_MAP_READ view and NtMapViewOfSection's.
+        let h = p.make(paging, PAGE_READONLY, SIZE);
+        let view = p.map(h, FILE_MAP_READ, 0, 0).0 as u32;
+        assert_eq!(p.m.access_at(view), PageAccess::ReadOnly);
+        assert_eq!(p.m.access_at(view + SIZE - 0x1000), PageAccess::ReadOnly);
+        p.unmap(u64::from(view));
+        p.close(h);
+    }
+}
+
+/// #1408: VirtualProtect in a view gives its pages their rights in the page
+/// tables: PAGE_READONLY a write fault, PAGE_NOACCESS any access's, back to
+/// PAGE_READWRITE neither; a refused protection changes nothing.
+#[test]
+fn virtual_protect_in_a_view_reaches_the_page_tables() {
+    for wide in [true, false] {
+        let (ctx, mut memory, _dir) = process(wide, 0x10000);
+        let mut p = Probe { ctx: &ctx, m: &mut memory, wide, line: String::new() };
+        let h = p.make(p.me(), PAGE_READWRITE, SIZE);
+        let v = p.map(h, FILE_MAP_WRITE, 0, 0).0 as u32;
+        assert_eq!(p.virtual_protect(u64::from(v + 0x1000), 0x2000, PAGE_READONLY), Ok(PAGE_READWRITE));
+        assert_eq!((p.m.access_at(v), p.m.access_at(v + 0x1000), p.m.access_at(v + 0x2000), p.m.access_at(v + 0x3000)), (PageAccess::ReadWrite, PageAccess::ReadOnly, PageAccess::ReadOnly, PageAccess::ReadWrite));
+        assert!(!p.m.program_write(v + 0x1FFF, &[1, 2]), "a write across into the read-only page");
+        assert_eq!(p.virtual_protect(u64::from(v + 0x1800), 0x10, 1), Ok(PAGE_READONLY));
+        assert_eq!(p.m.access_at(v + 0x1000), PageAccess::NoAccess);
+        assert_eq!(p.m.access_at(v + 0x2000), PageAccess::ReadOnly);
+        assert_eq!(p.virtual_protect(u64::from(v), SIZE, PAGE_EXECUTE_READWRITE), Err(87), "refused: the view is not executable");
+        assert_eq!(p.m.access_at(v + 0x1000), PageAccess::NoAccess, "a refusal changes nothing");
+        assert_eq!(p.virtual_protect(u64::from(v), SIZE, PAGE_READWRITE), Ok(PAGE_READWRITE));
+        assert!((0..SIZE).step_by(0x1000).all(|at| p.m.access_at(v + at) == PageAccess::ReadWrite));
+        assert!(p.m.program_write(v + 0x1004, &[1]));
+        // An executable view: PAGE_EXECUTE_READ is read-only too.
+        let hx = p.make(p.me(), PAGE_EXECUTE_READWRITE, SIZE);
+        let x = p.map(hx, FILE_MAP_WRITE | FILE_MAP_EXECUTE, 0, 0).0 as u32;
+        assert_eq!(p.virtual_protect(u64::from(x), 0x1000, PAGE_EXECUTE_READ), Ok(PAGE_EXECUTE_READWRITE));
+        assert_eq!(p.m.access_at(x), PageAccess::ReadOnly);
+        assert_eq!(p.virtual_protect(u64::from(x), 0x1000, PAGE_EXECUTE_WRITECOPY), Ok(PAGE_EXECUTE_READ));
+        assert_eq!(p.m.access_at(x), PageAccess::ReadWrite, "copy-on-write: the view's own memory, written without a fault");
+        for (view, handle) in [(v, h), (x, hx)] {
+            p.unmap(u64::from(view));
+            p.close(handle);
+        }
+    }
+}
+
+/// #1408: a FILE_MAP_COPY view of a section in the paging file is memory of
+/// its own: what it writes no other view sees, and the pages it wrote are
+/// PAGE_READWRITE (PAGE_EXECUTE_READWRITE) in VirtualQuery, each its own
+/// region. The known difference from Windows, pinned: the view is a copy
+/// from when it was mapped, so what another view writes later to a page
+/// it has not written is not seen there (Windows shares such a page).
+#[test]
+fn a_copy_view_of_a_paging_file_section_writes_only_itself() {
+    for wide in [true, false] {
+        let (ctx, mut memory, _dir) = process(wide, 0x10000);
+        let mut p = Probe { ctx: &ctx, m: &mut memory, wide, line: String::new() };
+        for (protect, desired, written_protect, copy_protect) in
+            [(PAGE_READWRITE, FILE_MAP_COPY, PAGE_READWRITE, PAGE_WRITECOPY), (PAGE_EXECUTE_READWRITE, FILE_MAP_COPY | FILE_MAP_EXECUTE, PAGE_EXECUTE_READWRITE, PAGE_EXECUTE_WRITECOPY)]
+        {
+            let h = p.make(p.me(), protect, SIZE);
+            let shared = p.map(h, FILE_MAP_WRITE, 0, 0).0 as u32;
+            assert!(p.m.program_write(shared + 0x1000, &[7, 7]));
+            let copy = p.map(h, desired, 0, 0).0 as u32;
+            assert_eq!(p.m.read_bytes(copy + 0x1000, 2).unwrap(), vec![7, 7], "the section's bytes when mapped");
+            assert!(p.m.program_write(copy + 0x1000, &[9]));
+            assert_eq!(p.m.read_bytes(shared + 0x1000, 2).unwrap(), vec![7, 7], "the copy's write reaches no other view");
+            let other = p.map(h, FILE_MAP_READ, 0, 0).0 as u32;
+            assert_eq!(p.m.read_bytes(other + 0x1000, 2).unwrap(), vec![7, 7], "nor a view mapped after");
+            assert_eq!(p.m.read_bytes(copy + 0x1000, 2).unwrap(), vec![9, 7], "the copy keeps its own");
+            // Known difference: a later write by another view to a page the
+            // copy has not written is not seen in the copy.
+            assert!(p.m.program_write(shared + 0x3000, &[5]));
+            assert_eq!(p.m.read_bytes(copy + 0x3000, 1).unwrap(), vec![0], "(Windows: 5)");
+            // VirtualQuery: the written page PAGE_READWRITE, its own region.
+            let regions: Vec<(u64, u64, u64)> = [0u32, 0x1000, 0x2000]
+                .iter()
+                .map(|&at| {
+                    p.m.write_bytes(MBI, &[0; 48]).unwrap();
+                    let size = p.mbi_size();
+                    p.k32("VirtualQuery", &[u64::from(copy + at), u64::from(MBI), size]);
+                    let m = p.read_mbi();
+                    (m[0] - u64::from(copy), m[3], m[5])
+                })
+                .collect();
+            let (w, c) = (u64::from(written_protect), u64::from(copy_protect));
+            assert_eq!(regions, vec![(0, 0x1000, c), (0x1000, 0x1000, w), (0x2000, u64::from(SIZE) - 0x2000, c)], "{wide} {protect:#x}");
+            for view in [shared, copy, other] {
+                p.unmap(u64::from(view));
+            }
+            p.close(h);
+        }
+    }
+}
+
+/// #1408: OTW's own writes into a read-only view go on: WriteFile's bytes
+/// reach a FILE_MAP_READ view of the file (`mapped_file`), the program's
+/// write there still faults.
+#[test]
+fn writefile_reaches_a_read_only_view_of_its_file() {
+    for wide in [true, false] {
+        let (ctx, mut memory, _dir) = process(wide, 0x10000);
+        let mut p = Probe { ctx: &ctx, m: &mut memory, wide, line: String::new() };
+        let h = p.make(u64::from(FILE), PAGE_READONLY, 0);
+        let v = p.map(h, FILE_MAP_READ, 0, 0).0 as u32;
+        assert_eq!(p.m.access_at(v + 0x2000), PageAccess::ReadOnly);
+        p.m.write_bytes(BUFFER, &[1, 2, 3]).unwrap();
+        p.k32("SetFilePointer", &[u64::from(FILE), 0x2000, 0, 0]);
+        let (done, error) = p.k32("WriteFile", &[u64::from(FILE), u64::from(BUFFER), 3, u64::from(OUT), 0]);
+        assert_ne!(done, 0, "WriteFile: {error}");
+        assert_eq!(p.m.read_bytes(v + 0x2000, 3).unwrap(), vec![1, 2, 3], "{wide}");
+        assert!(!p.m.program_write(v + 0x2000, &[4]));
+        p.unmap(u64::from(v));
+        p.close(h);
+    }
 }

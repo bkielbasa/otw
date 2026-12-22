@@ -402,6 +402,27 @@ fn cancel(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, overlappe
 
 const SEC_RESERVE: u32 = 0x400_0000;
 
+/// A copy-on-write view's memory (#1408): `length` bytes of the section
+/// `section` from `offset`, copied as they are now. Windows shares the
+/// section's pages until the view writes one, so a page this view has not
+/// written still shows what another view writes there later; this copy
+/// does not (a page of it is the view's own from the start).
+fn private_copy(section: &crate::kernel::memory::SharedMemory, offset: usize, length: usize) -> Option<std::sync::Arc<crate::kernel::memory::SharedMemory>> {
+    let own = crate::kernel::memory::SharedMemory::new(length)?;
+    const PIECE: usize = 64 << 10;
+    let end = offset.saturating_add(length).min(section.len());
+    let mut at = offset.min(end);
+    while at < end {
+        let piece = section.read(at, PIECE.min(end - at));
+        // (Pages never written stay the host's zero pages.)
+        if piece.iter().any(|&b| b != 0) {
+            own.write_at(at - offset, &piece);
+        }
+        at += piece.len().max(1);
+    }
+    Some(own)
+}
+
 /// Map `length` bytes of a reserved section from `offset` (a multiple of
 /// 64 KiB) at `address`, or where there is room: each 64 KiB piece of the
 /// section is the same memory in every view of it.
@@ -1170,7 +1191,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                     Ok(view) => {
                         let length = ctx.shared.borrow().ipc.reserved_views.get(&view).map_or(0, |&(length, _)| length);
                         let kind = crate::win32::vmem::views::Kind::Reserved { section: pieces, offset };
-                        crate::win32::vmem::views::record(ctx, view, length, protect, kind, None);
+                        crate::win32::vmem::views::record(ctx, memory, view, length, protect, kind, None);
                         ok(view as u64)
                     }
                     Err(code) => fail(code, 0),
@@ -1189,7 +1210,18 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let offset = (arg(2) << 32) | (arg(3) & 0xFFFF_FFFF);
             let length = if arg(4) != 0 { arg(4) } else { size.saturating_sub(offset) };
             let preferred = if name == "MapViewOfFileEx" && p(5) != 0 { p(5) } else { crate::kernel::memory::SEPARATE_BASE };
-            let Some(view) = memory.map_section(shared_memory, offset as usize, length as u32, preferred) else {
+            // A copy-on-write view (FILE_MAP_COPY) is memory of its own,
+            // the section's bytes as they are now (#1408): what it writes
+            // reaches no other view.
+            let (backing, from) = if matches!(protect & 0xFF, 0x08 | 0x80) {
+                match private_copy(&shared_memory, offset as usize, length as usize) {
+                    Some(own) => (own, 0),
+                    None => return fail(8, 0),
+                }
+            } else {
+                (shared_memory, offset as usize)
+            };
+            let Some(view) = memory.map_section(backing, from, length as u32, preferred) else {
                 if trace(ctx) {
                     eprintln!("[ipc {me}] {name} {:#x}: no room for {length:#x} bytes at {preferred:#x}", p(0));
                 }
@@ -1200,7 +1232,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 return fail(487, 0); // ERROR_INVALID_ADDRESS
             }
             ctx.shared.borrow_mut().ipc.views.insert(view);
-            crate::win32::vmem::views::record(ctx, view, length as u32, protect, crate::win32::vmem::views::Kind::Committed, None);
+            crate::win32::vmem::views::record(ctx, memory, view, length as u32, protect, crate::win32::vmem::views::Kind::Committed, None);
             if trace(ctx) {
                 eprintln!("[ipc {me}] MapViewOfFile {:#x} at {view:#x} ({length:#x} bytes)", p(0));
             }
@@ -1210,7 +1242,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let view = p(0);
             let removed = ctx.shared.borrow_mut().ipc.reserved_views.remove(&view);
             if let Some((_, pieces)) = removed {
-                crate::win32::vmem::views::forget(ctx, view);
+                crate::win32::vmem::views::forget(ctx, memory, view);
                 for piece in pieces {
                     memory.unmap_section(piece);
                 }
@@ -1219,7 +1251,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if !ctx.shared.borrow_mut().ipc.views.remove(&view) {
                 return None;
             }
-            crate::win32::vmem::views::forget(ctx, view);
+            crate::win32::vmem::views::forget(ctx, memory, view);
             memory.unmap_section(view);
             ok(1)
         }

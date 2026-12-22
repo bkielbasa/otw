@@ -41,6 +41,9 @@ enum Change {
     /// Code in [start, end) changed (FlushInstructionCache): its cached
     /// translations go.
     Code { start: u64, end: u64 },
+    /// What the program may do in [start, end) changed (#1408): Unicorn's
+    /// rights there (bits of `Prot`).
+    Protect { start: u64, end: u64, prot: u32 },
 }
 
 /// No fetch was denied (`install_dep`'s slot).
@@ -78,6 +81,10 @@ struct Inner {
     /// The CPUs got the TLB fill hook (`install_dep`): DEP can be turned
     /// off and on again while the process runs (SetProcessDEPPolicy).
     dep_hooked: bool,
+    /// Ranges the program may only read, or not touch (#1408: views mapped
+    /// read-only, pages VirtualProtect made so): start to (end, `Prot`
+    /// bits). Every other mapped page has every right.
+    restricted: BTreeMap<u64, (u64, u32)>,
 }
 
 struct Pool {
@@ -421,6 +428,28 @@ impl Inner {
         taken
     }
 
+    /// Give [start, end) the rights `prot` (bits of `Prot`; None: every
+    /// right again) in the restricted ranges; the pieces of it that were
+    /// restricted before.
+    fn restrict(&mut self, start: u64, end: u64, prot: Option<u32>) -> Vec<(u64, u64)> {
+        let cut: Vec<(u64, u64, u32)> = self.restricted.range(..end).filter(|(_, &(e, _))| e > start).map(|(&s, &(e, p))| (s, e, p)).collect();
+        let mut taken = Vec::new();
+        for (s, e, p) in cut {
+            self.restricted.remove(&s);
+            if s < start {
+                self.restricted.insert(s, (start, p));
+            }
+            if e > end {
+                self.restricted.insert(end, (e, p));
+            }
+            taken.push((s.max(start), e.min(end)));
+        }
+        if let Some(prot) = prot {
+            self.restricted.insert(start, (end, prot));
+        }
+        taken
+    }
+
     fn push(&mut self, cpu: u32, change: Change) {
         self.log.push_back(change);
         let end = self.end();
@@ -626,6 +655,13 @@ impl AddressSpace {
         if cut.is_empty() {
             return false;
         }
+        // Rights cut there come back (#1408): pool memory stays mapped,
+        // and is given out again.
+        let freed = inner.restrict(start, end, None);
+        for &(s, e) in &freed {
+            protect_mapped(uc, s, e, Prot::ALL.0);
+            inner.push(cursor.0, Change::Protect { start: s, end: e, prot: Prot::ALL.0 });
+        }
         // Pool memory stays mapped in every CPU: giving it back is
         // bookkeeping. Other memory is unmapped, and a hole it filled in
         // the pool gets the pool's memory back.
@@ -664,7 +700,7 @@ impl AddressSpace {
         }
         if only_pool {
             drop(inner);
-            if !revoked.is_empty() {
+            if !revoked.is_empty() || !freed.is_empty() {
                 self.barrier(cursor.0);
             }
             return true;
@@ -748,6 +784,10 @@ impl AddressSpace {
                 }
                 Change::Execute => flush = true,
                 Change::Code { start, end } => remove_translations(uc, *start, *end),
+                Change::Protect { start, end, prot } => {
+                    protect_mapped(uc, *start, *end, *prot);
+                    flush = true;
+                }
             }
         }
         drop(batch);
@@ -862,6 +902,10 @@ impl AddressSpace {
             let _ = unsafe { uc.mem_map_ptr(start, mapping.size, prot, pointer) };
         }
         drop(batch);
+        // With the rights the program has there (#1408).
+        for (&start, &(end, prot)) in &inner.restricted {
+            protect_mapped(uc, start, end, prot);
+        }
         inner.next_cpu += 1;
         let id = inner.next_cpu;
         let end = inner.end();
@@ -1083,6 +1127,41 @@ impl AddressSpace {
         }
     }
 
+    /// What the program may do in the mapped pages of [start, start +
+    /// size) (#1408), in this CPU at once and in the others before they
+    /// run on: a read-only page's write, or a no-access page's access, is
+    /// Unicorn's protection fault there (the program's access violation),
+    /// the interpreter's too (it goes by the regions' rights). OTW's own
+    /// writes go on (`uc.mem_write` and the host memory ignore them).
+    pub fn set_access(&self, uc: &mut Unicorn<'_, ()>, cursor: &mut Cursor, start: u64, size: u64, access: crate::memory::PageAccess) -> bool {
+        use crate::memory::PageAccess;
+        let (start, end) = (start & !0xFFF, start.saturating_add(size).saturating_add(0xFFF) & !0xFFF);
+        if end <= start {
+            return true;
+        }
+        self.sync(uc, cursor);
+        let mut inner = self.lock();
+        let prot = match access {
+            PageAccess::ReadWrite => None,
+            PageAccess::ReadOnly => Some(Prot::READ.0 | Prot::EXEC.0),
+            PageAccess::NoAccess => Some(Prot::NONE.0),
+        };
+        let before = inner.restrict(start, end, prot);
+        let pieces = if prot.is_some() { vec![(start, end)] } else { before };
+        if pieces.is_empty() {
+            return true;
+        }
+        let bits = prot.unwrap_or(Prot::ALL.0);
+        for &(s, e) in &pieces {
+            protect_mapped(uc, s, e, bits);
+            inner.push(cursor.0, Change::Protect { start: s, end: e, prot: bits });
+        }
+        drop(inner);
+        let _ = uc.ctl_flush_tlb();
+        self.barrier(cursor.0);
+        true
+    }
+
     /// Whether `address` is mapped in the record (perhaps not yet in a CPU
     /// that has not synced).
     pub fn contains(&self, address: u64) -> bool {
@@ -1113,6 +1192,18 @@ impl AddressSpace {
         // alive by `memory`; CPUs change them with host atomics too.
         let value = unsafe { std::sync::atomic::AtomicU32::from_ptr(memory.pointer(offset) as *mut u32) };
         Some(value.compare_exchange(current, new, std::sync::atomic::Ordering::SeqCst, std::sync::atomic::Ordering::SeqCst))
+    }
+}
+
+/// Give the regions of `uc` in [start, end) the rights `prot` (bits of
+/// `Prot`), the parts not mapped skipped.
+fn protect_mapped(uc: &mut Unicorn<'_, ()>, start: u64, end: u64, prot: u32) {
+    let regions: Vec<(u64, u64)> = uc.mem_regions().unwrap_or_default().iter().map(|r| (r.begin, r.end)).collect();
+    for (begin, last) in regions {
+        let (from, to) = (begin.max(start), last.saturating_add(1).min(end));
+        if from < to {
+            let _ = uc.mem_protect(from, to - from, Prot(prot));
+        }
     }
 }
 
@@ -1941,5 +2032,74 @@ mod tests {
         assert!(highest(&uc) <= before + 0x8_0000, "offsets freed are used again: {:#x} from {before:#x}", highest(&uc));
         drop(uc);
         drop(memories);
+    }
+
+    /// Run `code` at 0x40_0000 with RBX `at`: Unicorn's error, if any.
+    fn access(uc: &mut Unicorn<'_, ()>, code: &[u8], at: u64) -> Result<(), unicorn_engine::uc_error> {
+        const CODE: u64 = 0x40_0000;
+        uc.mem_write(CODE, code).unwrap();
+        uc.reg_write(unicorn_engine::RegisterX86::RBX, at).unwrap();
+        uc.emu_start(CODE, CODE + code.len() as u64, 0, 0)
+    }
+
+    const WRITE: [u8; 2] = [0x89, 0x03]; // mov [rbx], eax
+    const READ: [u8; 2] = [0x8B, 0x03]; // mov eax, [rbx]
+
+    /// #1408, with DEP's TLB fill hook or without: a page made read-only
+    /// is a protection fault on the program's write (its access
+    /// violation), not on its read nor on OTW's own write; no-access, on
+    /// its read too; every right again, neither. A CPU attached later
+    /// starts with the same rights, and unmapping gives them back.
+    #[test]
+    fn a_read_only_page_faults_on_the_programs_write_alone() {
+        use crate::memory::PageAccess;
+        use unicorn_engine::{uc_error, Arch, Mode};
+        const DATA: u64 = 0x80_0000;
+        for dep in [false, true] {
+            let space = Arc::new(AddressSpace::new());
+            if dep {
+                space.keep_data_from_running();
+            }
+            let mut uc = Unicorn::new(Arch::X86, Mode::MODE_64).unwrap();
+            if dep {
+                assert!(space.install_dep(&mut uc).unwrap().is_some());
+            }
+            let mut cursor = space.attach(&mut uc);
+            assert!(space.map(&mut uc, &mut cursor, 0x40_0000, 0x1000));
+            assert!(space.map(&mut uc, &mut cursor, DATA, 0x3000));
+            if dep {
+                assert!(space.allow_execute(&mut uc, &mut cursor, 0x40_0000, 0x40_1000));
+            }
+            assert!(space.set_access(&mut uc, &mut cursor, DATA + 0x1000, 0x1000, PageAccess::ReadOnly));
+            assert_eq!(access(&mut uc, &WRITE, DATA + 0x1004), Err(uc_error::WRITE_PROT), "dep {dep}");
+            assert_eq!(access(&mut uc, &READ, DATA + 0x1004), Ok(()), "dep {dep}");
+            assert_eq!(access(&mut uc, &WRITE, DATA + 0x0FFC), Ok(()), "the page before: dep {dep}");
+            assert_eq!(access(&mut uc, &WRITE, DATA + 0x2000), Ok(()), "the page after: dep {dep}");
+            uc.mem_write(DATA + 0x1008, &[7]).unwrap();
+            let mut byte = [0];
+            uc.mem_read(DATA + 0x1008, &mut byte).unwrap();
+            assert_eq!(byte, [7], "OTW's own write goes on");
+            // Another CPU of the process, made now.
+            let mut other = Unicorn::new(Arch::X86, Mode::MODE_64).unwrap();
+            if dep {
+                assert!(space.install_dep(&mut other).unwrap().is_some());
+            }
+            let mut other_cursor = space.attach(&mut other);
+            assert_eq!(access(&mut other, &WRITE, DATA + 0x1004), Err(uc_error::WRITE_PROT), "a CPU made later: dep {dep}");
+            assert!(space.set_access(&mut uc, &mut cursor, DATA + 0x1000, 0x1000, PageAccess::NoAccess));
+            assert_eq!(access(&mut uc, &READ, DATA + 0x1004), Err(uc_error::READ_PROT), "dep {dep}");
+            space.sync(&mut other, &mut other_cursor);
+            assert_eq!(access(&mut other, &READ, DATA + 0x1004), Err(uc_error::READ_PROT), "the other CPU, synced: dep {dep}");
+            assert!(space.set_access(&mut uc, &mut cursor, DATA, 0x3000, PageAccess::ReadWrite));
+            assert_eq!(access(&mut uc, &WRITE, DATA + 0x1004), Ok(()), "dep {dep}");
+            space.sync(&mut other, &mut other_cursor);
+            assert_eq!(access(&mut other, &WRITE, DATA + 0x1004), Ok(()), "dep {dep}");
+            // Unmapped and mapped again: every right.
+            assert!(space.set_access(&mut uc, &mut cursor, DATA + 0x1000, 0x1000, PageAccess::ReadOnly));
+            assert!(space.unmap(&mut uc, &mut cursor, DATA, 0x3000));
+            assert!(space.map(&mut uc, &mut cursor, DATA, 0x3000));
+            assert_eq!(access(&mut uc, &WRITE, DATA + 0x1004), Ok(()), "dep {dep}");
+            space.detach(other_cursor);
+        }
     }
 }

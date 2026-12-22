@@ -82,7 +82,7 @@ pub struct State {
 
 /// A page's hash: a word changed anywhere changes it (each step is a
 /// bijection of the hash so far).
-fn hash(bytes: &[u8]) -> u64 {
+pub(crate) fn hash(bytes: &[u8]) -> u64 {
     let mut h = bytes.len() as u64;
     let mut words = bytes.chunks_exact(8);
     for word in &mut words {
@@ -198,6 +198,21 @@ fn hashes(memory: &mut dyn GuestMemory, at: u32, length: u32) -> Vec<u64> {
         pages.push(memory.read_bytes(at.wrapping_add(start as u32), n).map_or(0, |bytes| hash(&bytes)));
     }
     pages
+}
+
+/// Whether the program wrote page `index` of the view at `at` (its bytes
+/// are no longer the file's it was given): a copy-on-write view's, which
+/// VirtualQuery says PAGE_READWRITE of then (#1408). None for a view that
+/// keeps no hashes (a read-only one) or no such page.
+pub fn page_written(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u32, index: usize) -> Option<bool> {
+    let (kept, n) = {
+        let shared = ctx.shared.borrow();
+        let view = shared.mapped_files.views.get(&at)?;
+        let kept = *view.pages.as_ref()?.get(index)?;
+        (kept, (u64::from(view.length) - index as u64 * PAGE).min(PAGE) as usize)
+    };
+    let bytes = memory.read_bytes(at.wrapping_add((index as u64 * PAGE) as u32), n)?;
+    Some(hash(&bytes) != kept)
 }
 
 /// MapViewOfFile mapped a view of `length` bytes of `mapping` at `at`,

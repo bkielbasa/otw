@@ -18,11 +18,34 @@ pub(crate) struct Views {
     views: BTreeMap<u32, (Arc<SharedMemory>, usize, u32)>,
     /// Where the next [`GuestMemory::map_region`] goes.
     regions: u32,
+    /// The program's rights to pages, by page, where it may not write
+    /// (#1408: `set_page_access`).
+    rights: BTreeMap<u32, crate::kernel::memory::PageAccess>,
 }
 
 impl Views {
     pub(crate) fn new(ptr_size: u32) -> Views {
-        Views { plain: crate::win32::nt6::testing::Sparse::new(ptr_size), views: BTreeMap::new(), regions: 0x6000_0000 }
+        Views { plain: crate::win32::nt6::testing::Sparse::new(ptr_size), views: BTreeMap::new(), regions: 0x6000_0000, rights: BTreeMap::new() }
+    }
+
+    /// What the program may do with the page at `va`.
+    pub(crate) fn access_at(&self, va: u32) -> crate::kernel::memory::PageAccess {
+        self.rights.get(&(va & !0xFFF)).copied().unwrap_or(crate::kernel::memory::PageAccess::ReadWrite)
+    }
+
+    /// The program's own write, as its page tables let it: false (its
+    /// access violation, nothing written) where a page may not be written.
+    pub(crate) fn program_write(&mut self, va: u32, bytes: &[u8]) -> bool {
+        let last = va + bytes.len().max(1) as u32 - 1;
+        if (va & !0xFFF..=last).step_by(0x1000).any(|page| self.access_at(page) != crate::kernel::memory::PageAccess::ReadWrite) {
+            return false;
+        }
+        self.write_bytes(va, bytes).is_some()
+    }
+
+    fn forget_rights(&mut self, va: u32, size: u32) {
+        let end = va.saturating_add(size);
+        self.rights.retain(|&page, _| page < va & !0xFFF || page >= end);
     }
 
     fn view_of(&self, va: u32) -> Option<*mut u8> {
@@ -68,7 +91,22 @@ impl GuestMemory for Views {
         Some(at)
     }
     fn unmap_section(&mut self, va: u32) -> bool {
-        self.views.remove(&va).is_some()
+        let removed = self.views.remove(&va);
+        if let Some((_, _, size)) = &removed {
+            self.forget_rights(va, *size);
+        }
+        removed.is_some()
+    }
+    fn set_page_access(&mut self, va: u64, size: u64, access: crate::kernel::memory::PageAccess) -> bool {
+        let (start, end) = (va & !0xFFF, (va + size + 0xFFF) & !0xFFF);
+        for page in (start..end).step_by(0x1000) {
+            if access == crate::kernel::memory::PageAccess::ReadWrite {
+                self.rights.remove(&(page as u32));
+            } else {
+                self.rights.insert(page as u32, access);
+            }
+        }
+        true
     }
     // (A 64-bit process's views of files: plain memory of their own.)
     fn map_region(&mut self, _preferred: u32, size: u32) -> Option<u32> {
@@ -76,7 +114,8 @@ impl GuestMemory for Views {
         self.regions += (size + 0xFFFF) & !0xFFFF;
         Some(at)
     }
-    fn unmap(&mut self, _va: u32, _size: u32) -> bool {
+    fn unmap(&mut self, va: u32, size: u32) -> bool {
+        self.forget_rights(va, size);
         true
     }
 }

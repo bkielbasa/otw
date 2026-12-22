@@ -11,10 +11,21 @@
 //! region per run of pages of one protection and state, in whole pages.
 //!
 //! VirtualProtect, VirtualAlloc(MEM_COMMIT) and VirtualFree in a view are
-//! checked against it as Windows does. This is bookkeeping only: OTW's page
-//! tables keep a view writable whatever it reports (a read-only view does
-//! not fault on a write), and a FILE_MAP_COPY view stays PAGE_WRITECOPY
-//! when written, where Windows makes the written page PAGE_READWRITE.
+//! checked against it as Windows does.
+//!
+//! The page tables carry a view's protection (#1408,
+//! `GuestMemory::set_page_access`): a page the program may only read
+//! (PAGE_READONLY, PAGE_EXECUTE, PAGE_EXECUTE_READ) faults on its write, a
+//! PAGE_NOACCESS page on any access, as Windows' access violation; OTW
+//! itself still fills and writes back such pages. A copy-on-write page
+//! (PAGE_WRITECOPY, PAGE_EXECUTE_WRITECOPY) is the view's own memory, so
+//! the program writes it without a fault; VirtualQuery tells a page it
+//! wrote by its bytes (a hash kept from when it was mapped, or
+//! `mapped_file`'s for a view of a file) and says PAGE_READWRITE
+//! (PAGE_EXECUTE_READWRITE) of it, its own region, as Windows does after
+//! the first write. A page written with the bytes it had is not told
+//! apart. A view in a block of the process's heap (a 32-bit program's view
+//! of a file) has the rights only of the pages wholly its own.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -23,6 +34,7 @@ use crate::platform::prelude::*;
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::kernel::memory::PageAccess;
 use crate::win32::{ApiContext, GuestMemory};
 
 const PAGE: u32 = 0x1000;
@@ -56,6 +68,15 @@ struct View {
     /// A SEC_RESERVE section's view: the section (its id) and where in it
     /// the view starts.
     section: Option<(usize, u64)>,
+    /// Its length in bytes.
+    length: u32,
+    /// In a block of the heap: only the pages wholly inside it are its own
+    /// (to give rights to).
+    in_heap: bool,
+    /// The hash of each copy-on-write page as mapped (0 for the others):
+    /// a page whose bytes differ was written. None for a view of a file,
+    /// whose pages `mapped_file` keeps (it brings the file's changes in).
+    hashes: Option<Vec<u64>>,
 }
 
 /// The views of a process, by address, and which pages of its SEC_RESERVE
@@ -72,6 +93,8 @@ type Pieces = std::sync::Mutex<BTreeMap<u64, std::sync::Arc<crate::kernel::memor
 pub enum Kind {
     /// A committed section (SEC_COMMIT, a file).
     Committed,
+    /// A committed section's view in a block of the process's heap.
+    InHeap,
     /// A SEC_RESERVE section (its pieces) from `offset`.
     Reserved { section: crate::win32::kobj::Pieces, offset: u64 },
     /// An executable laid out at the view (SEC_IMAGE): each page's
@@ -91,13 +114,15 @@ fn refused(status: u32) -> Refused {
 }
 
 /// Remember the view at `base`, `length` bytes, mapped with page
-/// protection `protect`; `file` the NT path of its file.
-pub fn record(ctx: &ApiContext, base: u32, length: u32, protect: u32, kind: Kind, file: Option<String>) {
+/// protection `protect` (its memory filled), `file` the NT path of its
+/// file, and give its pages their rights.
+pub fn record(ctx: &ApiContext, memory: &mut dyn GuestMemory, base: u32, length: u32, protect: u32, kind: Kind, file: Option<String>) {
     let count = (length.max(1) as u64).div_ceil(u64::from(PAGE)) as usize;
+    let in_heap = matches!(kind, Kind::InHeap);
     let mut shared = ctx.shared.borrow_mut();
     let state = &mut shared.vmem.views;
     let (pages, image, section) = match kind {
-        Kind::Committed => (vec![protect; count], false, None),
+        Kind::Committed | Kind::InHeap => (vec![protect; count], false, None),
         Kind::Reserved { section, offset } => {
             // (A section's id is its address: one gone leaves its pages.)
             let id = std::sync::Arc::as_ptr(&section) as usize;
@@ -115,12 +140,114 @@ pub fn record(ctx: &ApiContext, base: u32, length: u32, protect: u32, kind: Kind
         }
     };
     let protect = if image { PAGE_EXECUTE_WRITECOPY } else { protect };
-    state.views.insert(base, View { protect, image, pages, file, section });
+    let own_hashes = image || file.is_none();
+    drop(shared);
+    let hashes = own_hashes.then(|| {
+        (0..count).map(|i| if copy_on_write(pages[i]) { page_hash(memory, base, length, i).unwrap_or(0) } else { 0 }).collect()
+    });
+    let view = View { protect, image, pages, file, section, length, in_heap, hashes };
+    // (A new view's pages have every right already.)
+    if view.pages.iter().any(|&p| access_of(p) != PageAccess::ReadWrite) {
+        give_rights(memory, base, &view, 0, count);
+    }
+    ctx.shared.borrow_mut().vmem.views.views.insert(base, view);
 }
 
-/// Forget the view at `base` (unmapped).
-pub fn forget(ctx: &ApiContext, base: u32) {
-    ctx.shared.borrow_mut().vmem.views.views.remove(&base);
+/// Forget the view at `base` (to be unmapped): its pages get every right
+/// back (a heap block's go back to the heap).
+pub fn forget(ctx: &ApiContext, memory: &mut dyn GuestMemory, base: u32) {
+    let removed = ctx.shared.borrow_mut().vmem.views.views.remove(&base);
+    if let Some(view) = removed {
+        if view.pages.iter().any(|&p| access_of(p) != PageAccess::ReadWrite) {
+            let (start, end) = own_pages(base, &view, 0, view.pages.len());
+            if start < end {
+                memory.set_page_access(start, end - start, PageAccess::ReadWrite);
+            }
+        }
+    }
+}
+
+/// Whether a page protection is copy-on-write.
+fn copy_on_write(protect: u32) -> bool {
+    matches!(protect & 0xFF, 0x08 | 0x80)
+}
+
+/// What the program may do with a page of this protection (0: a
+/// reserved page, left as it is). Copy-on-write pages are the view's own
+/// memory: written without a fault.
+fn access_of(protect: u32) -> PageAccess {
+    match protect & 0xFF {
+        0x01 => PageAccess::NoAccess,
+        0x02 | 0x10 | 0x20 => PageAccess::ReadOnly,
+        _ => PageAccess::ReadWrite,
+    }
+}
+
+/// The hash of page `index` of the view at `base` (`length` bytes).
+fn page_hash(memory: &mut dyn GuestMemory, base: u32, length: u32, index: usize) -> Option<u64> {
+    let start = index as u32 * PAGE;
+    let n = length.saturating_sub(start).min(PAGE) as usize;
+    memory.read_bytes(base.wrapping_add(start), n).map(|bytes| crate::win32::mapped_file::hash(&bytes))
+}
+
+/// The addresses [start, end) of the whole pages that are the view's own
+/// among its pages [first, end): all of them, but in a heap block only
+/// those wholly inside it.
+fn own_pages(base: u32, view: &View, first: usize, end: usize) -> (u64, u64) {
+    let page = u64::from(PAGE);
+    let from = u64::from(base) + first as u64 * page;
+    let to = u64::from(base) + end as u64 * page;
+    if !view.in_heap {
+        return (from, to);
+    }
+    let to = to.min(u64::from(base) + u64::from(view.length));
+    (from.next_multiple_of(page), to & !(page - 1))
+}
+
+/// Give the pages [first, end) of the view at `base` the rights their
+/// protections give (#1408), a run of one access at a time. In a heap
+/// block a page spans two of the view's: the more of their rights.
+fn give_rights(memory: &mut dyn GuestMemory, base: u32, view: &View, first: usize, end: usize) {
+    let (start, stop) = own_pages(base, view, first, end);
+    let rank = |a: PageAccess| match a {
+        PageAccess::NoAccess => 0,
+        PageAccess::ReadOnly => 1,
+        PageAccess::ReadWrite => 2,
+    };
+    let access_at = |at: u64| {
+        let offset = at - u64::from(base);
+        let first = (offset / u64::from(PAGE)) as usize;
+        let last = ((offset + u64::from(PAGE) - 1) / u64::from(PAGE)) as usize;
+        (first..=last.min(view.pages.len() - 1)).map(|i| access_of(view.pages[i])).max_by_key(|&a| rank(a)).unwrap_or(PageAccess::ReadWrite)
+    };
+    let mut at = start;
+    while at < stop {
+        let access = access_at(at);
+        let mut next = at + u64::from(PAGE);
+        while next < stop && access_at(next) == access {
+            next += u64::from(PAGE);
+        }
+        memory.set_page_access(at, next - at, access);
+        at = next;
+    }
+}
+
+/// The protection VirtualQuery says page `index` of the view at `base`
+/// has: a copy-on-write page the program wrote is PAGE_READWRITE
+/// (PAGE_EXECUTE_READWRITE), as on Windows after its first write.
+fn seen(ctx: &ApiContext, memory: &mut dyn GuestMemory, base: u32, view: &View, index: usize) -> u32 {
+    let page = view.pages[index];
+    if !copy_on_write(page) {
+        return page;
+    }
+    let written = match &view.hashes {
+        Some(hashes) => page_hash(memory, base, view.length, index).is_some_and(|now| now != hashes[index]),
+        None => crate::win32::mapped_file::page_written(ctx, memory, base, index).unwrap_or(false),
+    };
+    if !written {
+        return page;
+    }
+    page & !0xFF | if page & 0xFF == 0x80 { 0x40 } else { 0x04 }
 }
 
 fn find(views: &Views, address: u32) -> Option<(u32, &View)> {
@@ -135,12 +262,15 @@ pub fn contains(ctx: &ApiContext, address: u32) -> bool {
 
 /// MEMORY_BASIC_INFORMATION's values (base, allocation base, allocation
 /// protection, size, state, protection, type) for `address` in a view.
-pub fn query(ctx: &ApiContext, address: u32) -> Option<[u32; 7]> {
-    let shared = ctx.shared.borrow();
-    let (base, view) = find(&shared.vmem.views, address)?;
+pub fn query(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32) -> Option<[u32; 7]> {
+    let (base, view) = {
+        let shared = ctx.shared.borrow();
+        let (base, view) = find(&shared.vmem.views, address)?;
+        (base, view.clone())
+    };
     let index = ((address - base) / PAGE) as usize;
-    let page = view.pages[index];
-    let run = view.pages[index..].iter().take_while(|&&p| p == page).count() as u32;
+    let page = seen(ctx, memory, base, &view, index);
+    let run = (index..view.pages.len()).take_while(|&i| seen(ctx, memory, base, &view, i) == page).count() as u32;
     Some([
         base + index as u32 * PAGE,
         base,
@@ -212,8 +342,40 @@ pub fn check_protect(ctx: &ApiContext, address: u32, size: u32, new: u32) -> Opt
 
 /// VirtualProtect in a view: the first page's old protection, or the
 /// refusal; None for an address that is no view's. (Reserved pages keep
-/// being reserved.)
-pub fn protect(ctx: &ApiContext, address: u32, size: u32, new: u32) -> Option<Result<u32, Refused>> {
+/// being reserved.) The pages get the rights of their new protection.
+pub fn protect(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32, size: u32, new: u32) -> Option<Result<u32, Refused>> {
+    let before = {
+        let shared = ctx.shared.borrow();
+        find(&shared.vmem.views, address).map(|(_, view)| view.pages.clone())
+    };
+    let result = protect_record(ctx, address, size, new)?;
+    if result.is_ok() {
+        let shared = ctx.shared.borrow();
+        if let Some(Ok((base, first, end))) = pages_of(&shared.vmem.views, address, size) {
+            let mut view = shared.vmem.views.views[&base].clone();
+            drop(shared);
+            give_rights(memory, base, &view, first, end);
+            // A page made copy-on-write now: written from what it holds now.
+            if let (Some(hashes), Some(before)) = (view.hashes.as_mut(), before) {
+                let mut changed = false;
+                for i in first..end {
+                    if copy_on_write(view.pages[i]) && !copy_on_write(before[i]) {
+                        hashes[i] = page_hash(memory, base, view.length, i).unwrap_or(0);
+                        changed = true;
+                    }
+                }
+                if changed {
+                    if let Some(kept) = ctx.shared.borrow_mut().vmem.views.views.get_mut(&base) {
+                        kept.hashes = view.hashes;
+                    }
+                }
+            }
+        }
+    }
+    Some(result)
+}
+
+fn protect_record(ctx: &ApiContext, address: u32, size: u32, new: u32) -> Option<Result<u32, Refused>> {
     let mut shared = ctx.shared.borrow_mut();
     let views = &mut shared.vmem.views;
     let (base, first, end) = match pages_of(views, address, size)? {
@@ -238,7 +400,20 @@ pub fn protect(ctx: &ApiContext, address: u32, size: u32, new: u32) -> Option<Re
 /// committed with `protect` (a SEC_RESERVE section's for every view of
 /// it), the first page's address; None for an address that is no view's.
 /// Reserving there is ERROR_INVALID_ADDRESS, as is running past the view.
-pub fn commit(ctx: &ApiContext, address: u32, size: u32, kind: u32, protect: u32) -> Option<Result<u32, u32>> {
+pub fn commit(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32, size: u32, kind: u32, protect: u32) -> Option<Result<u32, u32>> {
+    let result = commit_record(ctx, address, size, kind, protect)?;
+    if result.is_ok() {
+        let shared = ctx.shared.borrow();
+        if let Some(Ok((base, first, end))) = pages_of(&shared.vmem.views, address, size) {
+            let view = shared.vmem.views.views[&base].clone();
+            drop(shared);
+            give_rights(memory, base, &view, first, end);
+        }
+    }
+    Some(result)
+}
+
+fn commit_record(ctx: &ApiContext, address: u32, size: u32, kind: u32, protect: u32) -> Option<Result<u32, u32>> {
     let mut shared = ctx.shared.borrow_mut();
     let views = &mut shared.vmem.views;
     let found = pages_of(views, address, size)?;

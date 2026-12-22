@@ -844,6 +844,18 @@ pub fn split_arm64_args(args: &[u64], floats: &[bool]) -> (Vec<u64>, Vec<u64>) {
     (integers, vectors)
 }
 
+/// What a program may do with a page of its memory, as its page tables say
+/// (`GuestMemory::set_page_access`, #1408).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PageAccess {
+    /// Read and write (as every page is until told otherwise).
+    ReadWrite,
+    /// Read only: a write faults.
+    ReadOnly,
+    /// Neither: any access faults.
+    NoAccess,
+}
+
 /// Minimal guest-memory view available to API handlers.
 pub trait GuestMemory {
     fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>>;
@@ -1033,6 +1045,18 @@ pub trait GuestMemory {
     /// CPU drops what it translated there. 64-bit addresses: a 64-bit
     /// program's memory above 4 GiB too (SpiderMonkey's JIT code, #522).
     fn protection_changed(&mut self, _va: u64, _size: u64) {}
+
+    /// What the program may do with the whole pages of [va, va + size)
+    /// (#1408: a view mapped read-only, or made read-only or no-access by
+    /// VirtualProtect): its own accesses beyond that fault as Windows' do
+    /// (an access violation with the write flag and the address). OTW's
+    /// own reads and writes there (filling a view, writing it back) go on
+    /// as before. Whether running code there is allowed stays DEP's
+    /// (`protection_changed`). False where the back end keeps no rights
+    /// per page (a test's memory, or one that does not).
+    fn set_page_access(&mut self, _va: u64, _size: u64, _access: PageAccess) -> bool {
+        false
+    }
 
     /// Whether the CPU back end keeps this process's data from running
     /// (DEP); None for a view that does not know (no back end).
@@ -1426,6 +1450,9 @@ impl<M: GuestMemory + ?Sized> GuestMemory for AsDyn<'_, M> {
     }
     fn protection_changed(&mut self, va: u64, size: u64) {
         self.0.protection_changed(va, size)
+    }
+    fn set_page_access(&mut self, va: u64, size: u64, access: PageAccess) -> bool {
+        self.0.set_page_access(va, size, access)
     }
     fn keeps_data_from_running(&mut self) -> Option<bool> {
         self.0.keeps_data_from_running()

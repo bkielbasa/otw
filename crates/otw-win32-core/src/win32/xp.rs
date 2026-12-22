@@ -458,9 +458,15 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             // What VirtualQuery says of it (#1378).
             {
                 use crate::win32::vmem::views;
-                let kind = if image { views::Kind::Image(views::image_pages(memory, view, length)) } else { views::Kind::Committed };
+                let kind = if image {
+                    views::Kind::Image(views::image_pages(memory, view, length))
+                } else if own {
+                    views::Kind::Committed
+                } else {
+                    views::Kind::InHeap
+                };
                 let name = (file != 0).then(|| views::nt_path_of_file(ctx, file)).flatten();
-                views::record(ctx, view, length, protect, kind, name);
+                views::record(ctx, memory, view, length, protect, kind, name);
             }
             ok(view)
         }
@@ -473,7 +479,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             }
             let removed = ctx.shared.borrow_mut().mapped_views.remove(&args[0]);
             if removed.is_some() {
-                crate::win32::vmem::views::forget(ctx, args[0]);
+                crate::win32::vmem::views::forget(ctx, memory, args[0]);
             }
             if let Some((mapping, _, length)) = removed {
                 let image = ctx.shared.borrow().image_mappings.contains(&mapping);

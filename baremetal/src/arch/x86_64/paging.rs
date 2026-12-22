@@ -13,9 +13,22 @@ use core::sync::atomic::{AtomicU64, Ordering};
 use core::sync::atomic::AtomicBool;
 
 use crate::protection::{
-    copied_entry, copy_on_write_entry, is_user_range, kernel_page_bits, needs_copy, user_page_entry, KernelPage, NO_EXECUTE, PRESENT, SHARED,
-    USER, WRITABLE,
+    copy_on_write_entry, is_user_range, kernel_page_bits, needs_copy, user_page_entry, KernelPage, COPY_ON_WRITE, NO_EXECUTE, PRESENT, RESTRICTED,
+    SHARED, USER, WRITABLE,
 };
+use otw_vm::kernel::memory::PageAccess;
+use otw_vm::kernel::page_rights::x86_64 as rights;
+
+// A page's rights are worked out in `page_rights`, with these bits.
+const _: () = assert!(
+    rights::PRESENT == PRESENT
+        && rights::WRITABLE == WRITABLE
+        && rights::USER == USER
+        && rights::SHARED == SHARED
+        && rights::COPY_ON_WRITE == COPY_ON_WRITE
+        && rights::RESTRICTED == RESTRICTED
+        && rights::NO_EXECUTE == NO_EXECUTE
+);
 
 pub const DIRECT_BASE: u64 = 0xFFFF_8000_0000_0000;
 
@@ -531,10 +544,46 @@ impl AddressSpace {
         true
     }
 
-    /// Make the page at `address` writable if it is a copy-on-write page:
-    /// a copy of the shared frame of this process's own. False when it is
-    /// not mapped or no memory is left for the copy.
+    /// What the program may do with the pages of [address, address +
+    /// size) that are mapped (#1408): a read-only or no-access page faults
+    /// on the program's write (or access) as its access violation; the
+    /// kernel still writes it (`translate_for_write`).
+    pub fn set_access(&self, address: u64, size: u64, access: PageAccess) -> bool {
+        let mut page = address & !0xFFF;
+        let end = address.saturating_add(size).saturating_add(0xFFF) & !0xFFF;
+        let mut changed = false;
+        while page < end {
+            if let Some(entry) = self.entry(page, false) {
+                unsafe {
+                    let new = rights::with_access(*entry, access);
+                    if new != *entry {
+                        *entry = new;
+                        asm!("invlpg [{}]", in(reg) page);
+                        changed = true;
+                    }
+                }
+            }
+            page += 4096;
+        }
+        if changed {
+            // Other CPUs running the program may still have the old rights.
+            shootdown();
+        }
+        true
+    }
+
+    /// Make the page at `address` writable for the program's write fault
+    /// if it is a copy-on-write page: a copy of the shared frame of this
+    /// process's own. False when it is not mapped, the program may not
+    /// write it (#1408) or no memory is left for the copy.
     pub fn copy_on_write(&self, address: u64) -> bool {
+        self.make_own(address, false)
+    }
+
+    /// `copy_on_write`, for the program (`kernel` false) or for the
+    /// kernel's own write, which a page the program may only read does not
+    /// stop (its copy stays as read-only to the program).
+    fn make_own(&self, address: u64, kernel: bool) -> bool {
         let Some(entry) = self.entry(address, false) else { return false };
         let old = unsafe { *entry };
         if old & PRESENT == 0 {
@@ -542,7 +591,10 @@ impl AddressSpace {
         }
         if !needs_copy(old) {
             // Writable already (another CPU copied it meanwhile), or not.
-            return old & WRITABLE != 0;
+            return if kernel { rights::kernel_writes(old) } else { old & WRITABLE != 0 };
+        }
+        if !kernel && !rights::program_copies(old) {
+            return false;
         }
         let layout = core::alloc::Layout::from_size_align(4096, 4096).unwrap();
         let frame = unsafe { alloc::alloc::alloc(layout) };
@@ -551,7 +603,7 @@ impl AddressSpace {
         }
         unsafe {
             core::ptr::copy_nonoverlapping(to_virtual(old & ADDRESS) as *const u8, frame, 4096);
-            *entry = copied_entry(old, to_physical(frame as u64));
+            *entry = rights::copied(old, to_physical(frame as u64));
             asm!("invlpg [{}]", in(reg) address & !0xFFF);
         }
         // Other CPUs running the program still see the shared frame.
@@ -595,7 +647,7 @@ impl AddressSpace {
     /// Where the kernel writes the byte at `address` for the program: a
     /// copy-on-write page is copied first.
     pub fn translate_for_write(&self, address: u64) -> Option<*mut u8> {
-        if !self.copy_on_write(address) {
+        if !self.make_own(address, true) {
             return None;
         }
         self.translate(address)
