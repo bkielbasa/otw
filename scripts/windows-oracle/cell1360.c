@@ -31,6 +31,8 @@
  *   rectbk   ETO_OPAQUE of (10, 5, 20, 8), OPAQUE
  *   clip     ETO_CLIPPED of (10, 5, 20, 8), OPAQUE
  *   null     ETO_OPAQUE with no rectangle, OPAQUE
+ *
+ * `cell1360.exe REPO\fonts 1391` prints round1391's lines alone (#1391).
  */
 #include <windows.h>
 #include <stdio.h>
@@ -191,6 +193,79 @@ static void one(HDC dc, const char *mode, const char *font, const wchar_t *text,
     SetBkMode(dc, TRANSPARENT);
 }
 
+/* Round 1391 (`cell1360.exe FONTS 1391`): lpDx on mappings where a
+ * logical unit is a fraction of a pixel or more than one but not a whole
+ * number. "Hello" with lpDx of {U, U, U, U + K*S, U} (K -1 to 3, "dxK")
+ * and {U, U, U, U, 3U} ("dxb"), TA_LEFT and TA_RIGHT (an "R" more), so the
+ * last glyph's logical place lands on several fractions of a pixel; the
+ * fonts of the kept lines, each at the logical height TH (TrueType) or
+ * RH (MS Sans Serif). Lines as the main round's. */
+typedef struct {
+    const char *name;
+    int advanced, map, wx, wy, vx, vy;
+    int u, s, th, rh;
+} MODE1391;
+
+static const MODE1391 MODES1391[] = {
+    {"comp+lometric", 0, MM_LOMETRIC, 0, 0, 0, 0, 10, 1, -16, -11},
+    {"adv+lometric", 1, MM_LOMETRIC, 0, 0, 0, 0, 10, 1, -16, -11},
+    {"comp+loenglish", 0, MM_LOENGLISH, 0, 0, 0, 0, 4, 1, -17, -11},
+    {"comp+twips", 0, MM_TWIPS, 0, 0, 0, 0, 57, 4, -240, -165},
+    {"comp+x3/2", 0, MM_ANISOTROPIC, 2, 2, 3, 3, 3, 1, -11, -7},
+    {"comp+x2/3", 0, MM_ANISOTROPIC, 3, 3, 2, 2, 5, 1, -24, -16},
+    {"comp+x96/254", 0, MM_ANISOTROPIC, 254, 254, 96, 96, 10, 1, -16, -11},
+    {"comp+x96/-254", 0, MM_ANISOTROPIC, 254, 254, 96, -96, 10, 1, -16, -11},
+    {"comp+x3/-2", 0, MM_ANISOTROPIC, 2, 2, 3, -3, 3, 1, -11, -7},
+    {"comp+x2/-3", 0, MM_ANISOTROPIC, 3, 3, 2, -2, 5, 1, -24, -16},
+};
+
+static void round1391(HDC dc) {
+    static const char *KEPT[] = {"dejavuA", "dejavuN", "dejavuON", "dejavuC", "mssans"};
+    for (int f = 0; f < (int)(sizeof FONTS / sizeof FONTS[0]); f++) {
+        const FONT *font = &FONTS[f];
+        int kept = 0;
+        for (int k = 0; k < 5; k++)
+            kept |= !strcmp(font->name, KEPT[k]);
+        if (!kept)
+            continue;
+        for (int m = 0; m < (int)(sizeof MODES1391 / sizeof MODES1391[0]); m++) {
+            const MODE1391 *mode = &MODES1391[m];
+            MODE plain = {mode->name, mode->advanced, mode->map, mode->wx, mode->wy, mode->vx, mode->vy, {1, 0, 0, 1, 0, 0}};
+            int saved = SaveDC(dc);
+            set_mode(dc, &plain);
+            if (!strcmp(font->name, "mssans")) {
+                SIZE we, ve;
+                GetWindowExtEx(dc, &we);
+                GetViewportExtEx(dc, &ve);
+                printf("extents %s window %ld %ld viewport %ld %ld\n", mode->name, we.cx, we.cy, ve.cx, ve.cy);
+            }
+            LOGFONTW lf = {0};
+            lf.lfHeight = strcmp(font->name, "mssans") ? mode->th : mode->rh;
+            lf.lfWeight = 400;
+            lf.lfItalic = (BYTE)font->italic;
+            lf.lfQuality = (BYTE)font->quality;
+            lf.lfCharSet = DEFAULT_CHARSET;
+            wcscpy(lf.lfFaceName, font->face);
+            HGDIOBJ old = SelectObject(dc, CreateFontIndirectW(&lf));
+            one(dc, mode->name, font->name, L"Hello", "L", TA_LEFT, 0, 0, NULL, NULL, 1);
+            for (int k = -1; k <= 4; k++) {
+                int u = mode->u;
+                INT dx[5] = {u, u, u, k < 4 ? u + k * mode->s : u, k < 4 ? u : 3 * u};
+                char name[16];
+                if (k < 4)
+                    snprintf(name, sizeof name, "dx%d", k);
+                else
+                    snprintf(name, sizeof name, "dxb");
+                one(dc, mode->name, font->name, L"Hello", name, TA_LEFT, 0, 0, NULL, dx, 1);
+                strcat(name, "R");
+                one(dc, mode->name, font->name, L"Hello", name, TA_RIGHT, 0, 0, NULL, dx, 1);
+            }
+            DeleteObject(SelectObject(dc, old));
+            RestoreDC(dc, saved);
+        }
+    }
+}
+
 int main(int argc, char **argv) {
     static const char *FILES[] = {"DejaVuSans.ttf", "DejaVuSans-Oblique.ttf"};
     for (int k = 0; k < 2 && argc > 1; k++) {
@@ -217,6 +292,12 @@ int main(int argc, char **argv) {
         SystemParametersInfoW(SPI_GETFONTSMOOTHING, 0, &smoothing, 0);
         SystemParametersInfoW(SPI_GETFONTSMOOTHINGTYPE, 0, &type, 0);
         printf("smoothing %d type %u\n", smoothing, type);
+    }
+    if (argc > 2 && !strcmp(argv[2], "1391")) {
+        round1391(dc);
+        DeleteDC(dc);
+        ReleaseDC(NULL, screen);
+        return 0;
     }
     for (int f = 0; f < (int)(sizeof FONTS / sizeof FONTS[0]); f++) {
         const FONT *font = &FONTS[f];

@@ -103,8 +103,12 @@ fn box_of(words: &[&str], at: usize) -> (Vec<i32>, usize) {
 }
 
 fn windows_cells() -> Vec<CellLine> {
+    cells_in(WINDOWS_1360)
+}
+
+fn cells_in(kept: &str) -> Vec<CellLine> {
     let mut out = Vec::new();
-    for line in WINDOWS_1360.lines() {
+    for line in kept.lines() {
         let Some((head, rest)) = line.split_once(": ext ") else { continue };
         let (mode, rest_head) = head.split_once(' ').unwrap();
         let (font, rest_head) = rest_head.split_once(' ').unwrap();
@@ -157,9 +161,14 @@ fn cell_dc(ctx: &ApiContext, memory: &mut Reads, canvas: &mut Canvas, mode: &Cel
 }
 
 fn cell_font(ctx: &ApiContext, memory: &mut Reads, dc: u32, font: &str) {
-    let &(_, face, height, italic, quality) = CELL_FONTS.iter().find(|f| f.0 == font).unwrap();
+    cell_font_at(ctx, memory, dc, font, None);
+}
+
+/// `cell_font`, at a logical `height` other than its own.
+fn cell_font_at(ctx: &ApiContext, memory: &mut Reads, dc: u32, font: &str, height: Option<i32>) {
+    let &(_, face, own, italic, quality) = CELL_FONTS.iter().find(|f| f.0 == font).unwrap();
     let mut logfont = vec![0u8; 60];
-    logfont[..4].copy_from_slice(&height.to_le_bytes());
+    logfont[..4].copy_from_slice(&height.unwrap_or(own).to_le_bytes());
     logfont[16..20].copy_from_slice(&400i32.to_le_bytes());
     logfont[20] = u8::from(italic);
     logfont[23] = 1;
@@ -244,7 +253,6 @@ fn left_out(line: &CellLine) -> Option<u32> {
         (_, "clip") => Some(1439),
         // (TA_UPDATECP's position on a flipping mapping.)
         ("comp+xneg1y1" | "comp+x1yneg1", "U") if truetype => Some(1388),
-        ("comp+lometric" | "adv+lometric", "dx" | "dxR") => Some(1391),
         ("wneg1yneg1", _) if !truetype => Some(1392),
         _ => None,
     }
@@ -260,7 +268,8 @@ fn left_out(line: &CellLine) -> Option<u32> {
 /// says. TA_CENTER's run of odd length starts half of it before the point
 /// rounded up, down where the DC mirrors or the transform flips (#1386,
 /// `mirror::centred_left`). And how many lines that is: of the 3675 kept,
-/// 3210 backgrounds are Windows' outright (3044 before #1386; 3029 before
+/// 3226 backgrounds are Windows' outright (3210 before lpDx on MM_LOMETRIC
+/// was placed as Windows places it, #1391; 3044 before #1386; 3029 before
 /// ETO_OPAQUE's rectangle rounded its halves up, #1389; 2690 before
 /// #1396 and a mirrored DC in GM_ADVANCED
 /// running the other way, #1390; 2797 before GM_COMPATIBLE's flipping
@@ -305,8 +314,9 @@ fn the_opaque_background_is_windows_where_the_text_is() {
     // before #1396: taken with OTW drawing at a nonzero
     // origin, where the scale read as two device points' difference made
     // MM_LOMETRIC's and MM_LOENGLISH's fonts look stretched; and before
-    // #1390; (1605, 2797) before #1387; 3029 before #1389; (2204, 3044) before #1386.)
-    assert_eq!((same_text, cells_same), (2282, 3210));
+    // #1390; (1605, 2797) before #1387; 3029 before #1389; (2204, 3044) before #1386;
+    // (2282, 3210) before #1391.)
+    assert_eq!((same_text, cells_same), (2285, 3226));
 }
 
 /// ETO_OPAQUE's rectangle (-3, -2, 50, 20) under a fractional world
@@ -415,3 +425,8 @@ fn a_mirrored_dc_in_gm_advanced_runs_the_other_way() {
     // (98 before #1405 took the lines of "" in and #1386 the odd TA_CENTER ones.)
     assert_eq!(checked, 136);
 }
+
+/// lpDx where a logical unit is not a whole pixel (#1391), with these
+/// helpers.
+#[path = "cell_dx_tests.rs"]
+mod dx_mappings;

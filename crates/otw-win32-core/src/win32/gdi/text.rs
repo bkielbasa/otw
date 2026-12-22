@@ -42,6 +42,12 @@ pub fn text_run_rising(
     dx: Option<&[i32]>,
     rises: &[i32],
 ) -> i32 {
+    text_run_cell(target, ctx, (x, y), text, dx, rises, None)
+}
+
+/// `text_run_rising` with its OPAQUE cell `cell` wide where lpDx's places
+/// say (`placed_cell`), else its width.
+pub fn text_run_cell(target: &mut Target<'_>, ctx: &DrawCtx, (x, y): (i32, i32), text: &[u8], dx: Option<&[i32]>, rises: &[i32], cell: Option<i32>) -> i32 {
     let face = ctx.face;
     let width = match dx {
         Some(widths) => widths.iter().take(text.len()).sum(),
@@ -52,7 +58,7 @@ pub fn text_run_rising(
     // #828, #1360.)
     if ctx.attrs.bk_mode == 2 && width > 0 {
         target.fill_rect(
-            Rect::new(x, y, x + width + mirror::opaque_extra(&ctx.attrs), y + face.height),
+            Rect::new(x, y, x + cell.unwrap_or(width) + mirror::opaque_extra(&ctx.attrs), y + face.height),
             &Fill::Solid(ctx.bk_color()),
             gfx::R2_COPYPEN,
             (0, 0),
@@ -103,6 +109,87 @@ pub fn background(run: &crate::win32::ttfont::Run, attrs: &DcAttrs) -> Option<(i
     }
     let wider = i32::from(run.font.cleartype);
     Some((l - wider, t, r + wider + mirror::opaque_extra(attrs), b))
+}
+
+/// Where ExtTextOut's lpDx puts a run's glyphs on a DC where a logical
+/// unit is `scale` device pixels along it (`dx_places`), in device
+/// pixels from the reference point.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DxPlaces {
+    /// The run's start: its cell's left and its first glyph's place.
+    pub start: i32,
+    /// Each glyph's place.
+    pub glyphs: Vec<i32>,
+    /// How far right of each glyph's place its black box's right edge
+    /// counts in the cell (its place from the start, rounded up, less
+    /// where it is drawn).
+    pub lifts: Vec<i32>,
+    /// The run's end: its length from the start, rounded up.
+    pub end: i32,
+}
+
+/// lpDx's places (TA_LEFT, or TA_RIGHT where `right`) where a logical
+/// unit is `scale` device pixels along the run, as Windows places them
+/// (cell1360.c round 1391, #1391): each glyph's place along the run is
+/// the running logical sum of the lpDx before it, scaled, in sixteenths
+/// of a pixel (nearest), so the error does not build up (MM_LOMETRIC's
+/// 10s at 3.78 pixels: 0, 4, 8, 11, 15, not 4 each); the run as long as
+/// the whole sum so taken. TA_RIGHT starts that length before the point:
+/// where the DC flips (`from_fraction`: MM_LOMETRIC, MM_LOENGLISH,
+/// MM_TWIPS, a mapping of 2 by -3) at that fraction of a pixel, the start
+/// and each glyph rounded to the pixel there, halves up; elsewhere (3 by
+/// 2, 2 by 3, a world scale of 1.25) the start is the point less the
+/// length rounded, halves up, and each glyph that start plus its own
+/// place rounded. The cell runs from the start to the length rounded up,
+/// widened to the glyphs' right edges each taken at its place from the
+/// start rounded up: a pixel right of the ink where a glyph's place was
+/// rounded down (MS Sans Serif's "Hello" with lpDx of 10 on MM_LOMETRIC:
+/// the 'o' drawn at 15 for 15.12, its 6 wide box to 22, not 21).
+pub fn dx_places(dx: &[i32], scale: f64, right: bool, from_fraction: bool) -> DxPlaces {
+    let fix = |logical: i64| (logical as f64 * scale * 16.0 + 0.5).floor() as i64;
+    let px = |f: i64| (f + 8).div_euclid(16) as i32;
+    let up = |f: i64| (f + 15).div_euclid(16) as i32;
+    let mut sum = 0i64;
+    let rels: Vec<i64> = dx
+        .iter()
+        .map(|&d| {
+            let rel = fix(sum);
+            sum += i64::from(d);
+            rel
+        })
+        .collect();
+    let total = fix(sum);
+    let x0 = if right { -total } else { 0 };
+    let start = if from_fraction { px(x0) } else { -px(-x0) };
+    let glyphs: Vec<i32> = rels.iter().map(|&r| if from_fraction { px(x0 + r) } else { start + px(r) }).collect();
+    let lifts = rels.iter().zip(&glyphs).map(|(&r, &g)| start + up(r) - g).collect();
+    DxPlaces { start, glyphs, lifts, end: start + up(total) }
+}
+
+/// `dx_places` for a raster font's run on the DC (`across`: device
+/// pixels a logical unit along it), TA_LEFT or TA_RIGHT where a unit is
+/// not a whole pixel; none with ETO_PDY (`pdy`), TA_CENTER, TA_UPDATECP
+/// or on a mirrored DC (not measured), whose lpDx stays
+/// `DeviceFont::device_advances`'.
+pub fn raster_places(attrs: &DcAttrs, across: f64, align: u32, dx: &[i32], pdy: bool) -> Option<DxPlaces> {
+    let [xx, _, _, yy] = crate::win32::gdipath::linear(attrs);
+    let placeable = !pdy && align & 6 != 6 && align & 1 == 0 && !attrs.mirrored() && across.fract() != 0.0;
+    placeable.then(|| dx_places(dx, across, align & 6 == 2, xx < 0.0 || yy < 0.0))
+}
+
+/// Each character's step from lpDx's places (`dx_places`): to the next
+/// one's place, the last's to the run's end.
+pub fn placed_steps(places: &DxPlaces) -> Vec<i32> {
+    let at = &places.glyphs;
+    (0..at.len()).map(|i| at.get(i + 1).copied().unwrap_or(places.end.max(at[i])) - at[i]).collect()
+}
+
+/// The width of a run's cell from its start where lpDx placed it: to its
+/// end, or to a piece's right edge (`pieces`: its first character and
+/// its advance) at its place rounded up if that is further (`dx_places`).
+pub fn placed_cell(places: &DxPlaces, pieces: &[(usize, i32)]) -> i32 {
+    let edge = |&(unit, advance): &(usize, i32)| places.glyphs.get(unit).map_or(i32::MIN, |at| at + advance + places.lifts[unit]);
+    pieces.iter().map(edge).fold(places.end, i32::max) - places.start
 }
 
 /// Text extent of `text` in the DC's font: as TrueType when the font

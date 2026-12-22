@@ -1606,6 +1606,12 @@ pub fn layout(font: &Font, attrs: &DcAttrs, x: i32, y: i32, glyphs: &[u16], dx: 
 /// Glyphs of several fonts laid out on one baseline, the first font's
 /// (the DC's): its cell, ascent and descent place the run.
 pub fn layout_linked(fonts: &[Font], dc_attrs: &DcAttrs, x: i32, y: i32, glyphs: &[LinkedGlyph], dx: Option<&[i32]>, pdy: bool) -> Run {
+    layout_placed(fonts, dc_attrs, x, y, glyphs, dx, pdy, false)
+}
+
+/// (`flips`: drawn upright for a DC that flips, its lpDx so placed: `gdi::dx_places`.)
+#[allow(clippy::too_many_arguments)]
+fn layout_placed(fonts: &[Font], dc_attrs: &DcAttrs, x: i32, y: i32, glyphs: &[LinkedGlyph], dx: Option<&[i32]>, pdy: bool, flips: bool) -> Run {
     // A mirrored DC's text is laid out left to right where its run lies
     // mirrored (#805): on the DC unmirrored, from the point moved there.
     let (frame, x, y) = dc_attrs.text_frame(x, y);
@@ -1629,7 +1635,7 @@ pub fn layout_linked(fonts: &[Font], dc_attrs: &DcAttrs, x: i32, y: i32, glyphs:
         (upright.map_mode, upright.advanced) = (1, true);
         (upright.window_org, upright.viewport_org, upright.window_ext, upright.viewport_ext, upright.pos) = ((0, 0), (cx, cy), (1, 1), (1, 1), (0, 0));
         upright.world = [xx.abs(), 0.0, 0.0, yy.abs(), 0.0, 0.0];
-        let mut run = layout_linked(fonts, &upright, 0, 0, glyphs, dx, pdy);
+        let mut run = layout_placed(fonts, &upright, 0, 0, glyphs, dx, pdy, true);
         // (TA_CENTER where it flips: half an odd run rounded down, a pixel right of upright's, #1386; mirrored, it is.)
         let n = match run.cell { Some((l, _, r, _, _)) if !mirrored && attrs.text_align & 6 == 6 => (r - l) & 1, _ => 0 };
         let (mx, my) = (|v: f32| if mirrored { 2.0 * cx as f32 - v } else { v + n as f32 }, |v: f32| if flipped { 2.0 * cy as f32 - v } else { v });
@@ -1684,6 +1690,9 @@ pub fn layout_linked(fonts: &[Font], dc_attrs: &DcAttrs, x: i32, y: i32, glyphs:
     let on_device = font.scaled() && font.angle == 0.0 && lin[0] > 0.0 && lin[1] == 0.0 && lin[2] == 0.0;
     let plain = (lin == [1.0, 0.0, 0.0, 1.0] || on_device) && font.angle == 0.0;
     let shift = gdi::mirror::run_shift(align, total, plain.then_some(lin[0]), dc_attrs.mirrored());
+    // (lpDx where a logical unit is not a whole pixel along it, #1391.)
+    let places = dx.filter(|_| on_device && !pdy && !update && align & 6 != 6 && !dc_attrs.mirrored()).map(|dx| gdi::dx_places(dx, f64::from(lin[0]), align & 6 == 2, flips || lin[3] < 0.0));
+    let point = gdipath::to_device(attrs, ox, oy).0.round() as i32;
     (ox, oy) = (ox + along.0 * shift, oy + along.1 * shift);
     let (ascent, descent) = font.device_cell();
     // (Device pixels down the page a logical unit down it is: for a font
@@ -1703,7 +1712,7 @@ pub fn layout_linked(fonts: &[Font], dc_attrs: &DcAttrs, x: i32, y: i32, glyphs:
     let mut black = None;
     let cells: Vec<(i32, i32)> = fonts.iter().map(Font::device_cell).collect();
     let (mut pen_x, mut pen_y) = (0.0f32, 0.0f32);
-    for (g, advance) in glyphs.iter().zip(&advances) {
+    for (i, (g, advance)) in glyphs.iter().zip(&advances).enumerate() {
         if !g.visible {
             pen_x += advance.0;
             pen_y += advance.1;
@@ -1714,7 +1723,7 @@ pub fn layout_linked(fonts: &[Font], dc_attrs: &DcAttrs, x: i32, y: i32, glyphs:
         let ly = oy + along.1 * pen_x + down.1 * -pen_y;
         let (mut gx, mut gy) = gdipath::to_device(attrs, lx, ly);
         if plain {
-            gx = gx.round();
+            gx = places.as_ref().and_then(|p| p.glyphs.get(i)).map_or(gx.round(), |&at| (point + at) as f32);
             gy = gy.round();
         }
         // Upright and unscaled: the outline the font's instructions fit
@@ -1740,7 +1749,7 @@ pub fn layout_linked(fonts: &[Font], dc_attrs: &DcAttrs, x: i32, y: i32, glyphs:
             let font = &fonts[g.font];
             if let Some(levels) = font.pixels(g.glyph, font.parts(), cells[g.font]) {
                 if levels.width > 0 {
-                    let (l, r) = (gx as i32 + levels.left, gx as i32 + levels.left + levels.width as i32);
+                    let (l, r) = (gx as i32 + levels.left, gx as i32 + levels.left + levels.width as i32 + places.as_ref().and_then(|p| p.lifts.get(i)).copied().unwrap_or(0));
                     black = Some(black.map_or((l, r), |(bl, br): (i32, i32)| (bl.min(l), br.max(r))));
                 }
                 let full = levels.full;
@@ -1772,6 +1781,7 @@ pub fn layout_linked(fonts: &[Font], dc_attrs: &DcAttrs, x: i32, y: i32, glyphs:
         let total = if on_device { total * lin[0] } else { total };
         (left, baseline - ascent, left + total.round() as i32, baseline + descent, baseline)
     });
+    let cell = cell.map(|c| places.as_ref().map_or(c, |p| (point + p.start, c.1, point + p.end, c.3, c.4)));
     Run { contours, end, cell, font: font.clone(), pixels, flipped: false, black }
 }
 

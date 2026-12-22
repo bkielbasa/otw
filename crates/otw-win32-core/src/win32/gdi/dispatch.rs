@@ -2177,13 +2177,21 @@ pub fn dispatch(
                 let face = dctx.face;
                 // (lpDx is logical: on a scaled DC its places on the
                 // device, the raster font drawn at its device size.)
-                let dx = dx.as_deref().map(|widths| dctx.raster.device_advances(widths));
+                // (Where a logical unit is not a whole pixel along the
+                // run, Windows' places: `raster_places`, #1391.)
+                let places = dx.as_deref().and_then(|widths| raster_places(&dctx.attrs, dctx.raster.across, align, widths, pdy));
+                let dx = match &places {
+                    Some(p) => Some(placed_steps(p)),
+                    None => dx.as_deref().map(|widths| dctx.raster.device_advances(widths)),
+                };
                 let width = match &dx {
                     Some(widths) => widths.iter().sum(),
                     None => face.text_width(&text) + dctx.attrs.char_extra * text.len() as i32,
                 };
                 // (Left to right where a mirrored DC's run lies, #805.)
                 let (sx, mut sy) = dctx.text_left(lx, ly, align, width);
+                let sx = places.as_ref().map_or(sx, |p| dctx.text_left(lx, ly, 0, 0).0 + p.start);
+                let cell = places.as_ref().map(|p| placed_cell(p, &text.iter().enumerate().map(|(i, &b)| (i, face.advance(b))).collect::<Vec<_>>()));
                 match align & 24 {
                     8 => sy -= face.height,
                     24 => sy -= face.ascent,
@@ -2211,7 +2219,7 @@ pub fn dispatch(
                     surface: target.surface,
                     clip: &clip,
                 };
-                text_run_rising(&mut sub, dctx, sx, sy, &text, dx.as_deref(), &rises);
+                text_run_cell(&mut sub, dctx, (sx, sy), &text, dx.as_deref(), &rises, cell);
                 if align & 1 != 0 {
                     new_pos = Some(updated_pos(align, (lx, ly), dctx.raster.logical_x(width)));
                 }

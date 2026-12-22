@@ -551,14 +551,20 @@ fn out(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32, y: i32,
     // Laid out and drawn on the device (`dc_face`), lpDx's logical
     // places there (as a raster font's own text, #1255; ETO_PDY's rises
     // as they are).
-    let dx = dx.map(|dx| device_dx(&raster, dx, pdy));
+    // (Where a logical unit is not a whole pixel along the run, Windows'
+    // places: `gdi::raster_places`, #1391.)
+    let places = dx.and_then(|dx| super::raster_places(&attrs, raster.across, align, dx, pdy));
+    let dx = match &places {
+        Some(p) => Some(super::placed_steps(p)),
+        None => dx.map(|dx| device_dx(&raster, dx, pdy)),
+    };
     let extra = device_extra(&raster, attrs.char_extra);
     let (mixed, steps) = if gdi && unlinked(&raster, units, options, dir) {
         with_dx(layout_unlinked(raster.face, extra, units), units, dx.as_deref(), pdy)
     } else {
         laid_with_dx(ctx, raster.face, &raster.font, extra, units, dir, dx.as_deref(), pdy)
     };
-    draw_laid(ctx, memory, hdc, x, y, options, rect, &mixed, raster.face, &steps, aligned)
+    draw_placed(ctx, memory, hdc, (x, y), options, rect, &mixed, raster.face, &steps, aligned, places.as_ref())
 }
 
 /// ExtTextOut's logical lpDx (ETO_PDY's pairs when `pdy`) with each x
@@ -627,6 +633,13 @@ fn with_dx(mut mixed: Mixed, units: &[u16], dx: Option<&[i32]>, pdy: bool) -> (M
 /// so.
 #[allow(clippy::too_many_arguments)]
 pub fn draw_laid(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32, y: i32, options: u32, rect: Option<Rect>, mixed: &Mixed, face: &FontFace, steps: &[i32], aligned: bool) -> u32 {
+    draw_placed(ctx, memory, hdc, (x, y), options, rect, mixed, face, steps, aligned, None)
+}
+
+/// `draw_laid` where lpDx's `places` (`gdi::dx_places`) start the run
+/// and size its cell.
+#[allow(clippy::too_many_arguments)]
+fn draw_placed(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, (x, y): (i32, i32), options: u32, rect: Option<Rect>, mixed: &Mixed, face: &FontFace, steps: &[i32], aligned: bool, places: Option<&super::DxPlaces>) -> u32 {
     let width: i32 = steps.iter().sum();
     let mut new_pos = None;
     gdi::with_dc(ctx, memory, hdc, |target, dctx| {
@@ -634,6 +647,7 @@ pub fn draw_laid(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i3
         let (lx, ly) = if align & 1 != 0 { dctx.attrs.pos } else { (x, y) };
         // (Left to right where a mirrored DC's run lies, #805.)
         let (sx, mut sy) = dctx.text_left(lx, ly, align, width);
+        let (sx, cell) = places.map_or((sx, width), |p| (dctx.text_left(lx, ly, 0, 0).0 + p.start, super::placed_cell(p, &mixed.starts.iter().copied().zip(mixed.advances.iter().copied()).collect::<Vec<_>>())));
         match align & 24 {
             8 => sy -= face.height,
             24 => sy -= face.ascent,
@@ -647,7 +661,7 @@ pub fn draw_laid(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i3
             // (With ETO_OPAQUE's rectangle too; none for an empty run.
             // One wider on a mirrored or flipping DC, as Windows: #828,
             // #845, #1360.)
-            target.fill_rect(Rect::new(sx, sy, sx + width + super::mirror::opaque_extra(&dctx.attrs), sy + face.height), &gfx::Fill::Solid(dctx.bk_color()), gfx::R2_COPYPEN, (0, 0), dctx.mono);
+            target.fill_rect(Rect::new(sx, sy, sx + cell + super::mirror::opaque_extra(&dctx.attrs), sy + face.height), &gfx::Fill::Solid(dctx.bk_color()), gfx::R2_COPYPEN, (0, 0), dctx.mono);
         }
         let clip = match rect.filter(|_| options & ttfont::ETO_CLIPPED != 0) {
             Some(r) => target.clip.intersect_rect(&dctx.rect_rounded(r.left, r.top, r.right, r.bottom)),
