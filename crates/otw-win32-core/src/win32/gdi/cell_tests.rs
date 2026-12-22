@@ -242,8 +242,6 @@ fn left_out(line: &CellLine) -> Option<u32> {
         // (The red left of the glyphs: what ink covers whole is not red;
         // the clipped edge's coverage.)
         (_, "clip") => Some(1439),
-        // (An odd extent, logical or on the device.)
-        (_, "C") if line.ext[0] % 2 == 1 || line.cell.len() == 4 && (line.cell[2] - line.cell[0]) % 2 == 1 => Some(1386),
         // (TA_UPDATECP's position on a flipping mapping.)
         ("comp+xneg1y1" | "comp+x1yneg1", "U") if truetype => Some(1388),
         ("comp+lometric" | "adv+lometric", "dx" | "dxR") => Some(1391),
@@ -259,9 +257,12 @@ fn left_out(line: &CellLine) -> Option<u32> {
 /// leads, right to left) and overhangs the run's end, where Windows does
 /// not widen the background for it (the last character, a space, has no
 /// overhang, #1407). TA_UPDATECP's position is Windows' but where #1388
-/// says. And how many lines that is: of the 3675 kept, 3044 backgrounds
-/// are Windows' outright (3029 before ETO_OPAQUE's rectangle rounded its
-/// halves up, #1389; 2690 before #1396 and a mirrored DC in GM_ADVANCED
+/// says. TA_CENTER's run of odd length starts half of it before the point
+/// rounded up, down where the DC mirrors or the transform flips (#1386,
+/// `mirror::centred_left`). And how many lines that is: of the 3675 kept,
+/// 3210 backgrounds are Windows' outright (3044 before #1386; 3029 before
+/// ETO_OPAQUE's rectangle rounded its halves up, #1389; 2690 before
+/// #1396 and a mirrored DC in GM_ADVANCED
 /// running the other way, #1390; 2797 before GM_COMPATIBLE's flipping
 /// mappings drew TrueType text upright, #1387).
 #[test]
@@ -304,8 +305,8 @@ fn the_opaque_background_is_windows_where_the_text_is() {
     // before #1396: taken with OTW drawing at a nonzero
     // origin, where the scale read as two device points' difference made
     // MM_LOMETRIC's and MM_LOENGLISH's fonts look stretched; and before
-    // #1390; (1605, 2797) before #1387; 3029 before #1389.)
-    assert_eq!((same_text, cells_same), (2204, 3044));
+    // #1390; (1605, 2797) before #1387; 3029 before #1389; (2204, 3044) before #1386.)
+    assert_eq!((same_text, cells_same), (2282, 3210));
 }
 
 /// ETO_OPAQUE's rectangle (-3, -2, 50, 20) under a fractional world
@@ -338,10 +339,11 @@ fn eto_opaques_rectangle_rounds_its_halves_up() {
 /// SetTextCharacterExtra rightwards; its OPAQUE background a column wider
 /// at the right; ETO_OPAQUE's and ETO_CLIPPED's rectangles mapped (one at
 /// logical 10..20 lies left of the text, so it clips all of it away). Each
-/// line's background Windows', but those of TA_UPDATECP (#1388) and of an
-/// odd TA_CENTER (#1386), and its ink but ClearType's colour fringe left
-/// of an 'f' (OTW smooths in grey: the ink a column right of Windows',
-/// as in MM_TEXT's lines, 8 per mapping).
+/// line's background Windows', but those of TA_UPDATECP (#1388), TA_CENTER's
+/// run of odd length half of it before the point rounded down (#1386), and
+/// its ink but ClearType's colour fringe left of an 'f' (OTW smooths in
+/// grey: the ink a column right of Windows', as in MM_TEXT's lines, 12 per
+/// mapping).
 #[test]
 fn a_flipping_mapping_in_gm_compatible_draws_text_upright() {
     if !ours("DejaVu Sans") {
@@ -362,15 +364,15 @@ fn a_flipping_mapping_in_gm_compatible_draws_text_upright() {
         }
     }
     assert_eq!(wrong, Vec::<String>::new());
-    assert_eq!((checked, fringe), (172, 16));
+    assert_eq!((checked, fringe), (216, 24));
 }
 
 /// A mirrored DC in GM_ADVANCED (#1390): its TrueType text runs from the
 /// point the other way than GM_COMPATIBLE's (TA_LEFT to the right on the
 /// device), unfitted (DejaVu Sans' "Hello" 40 long), its glyphs mirror
 /// images, TA_UPDATECP's position moved to the logical left; its extent,
-/// background and position Windows' in every TrueType line but those of
-/// an odd TA_CENTER (#1386), ETO_CLIPPED's (#1439), the empty string's
+/// background and position Windows' (TA_CENTER's odd run too, #1386) in
+/// every TrueType line but ETO_CLIPPED's (#1439), the empty string's
 /// extent (#1405) and these: the oblique 'f', mirrored, a column left of
 /// Windows' (#1406, as under a world flip of x), its background with it,
 /// and in "f " widened for an 'f' that is not the last character (#1407).
@@ -385,7 +387,7 @@ fn a_mirrored_dc_in_gm_advanced_runs_the_other_way() {
     let mut canvas = Canvas::new(&ctx, &mut memory, &CELL_FRAME);
     let (mut checked, mut wrong) = (0, Vec::new());
     let cases = windows_cells();
-    let cases = cases.iter().filter(|l| l.mode == "adv+rtl" && l.font != "mssans" && !matches!(left_out(l), Some(1386 | 1439)));
+    let cases = cases.iter().filter(|l| l.mode == "adv+rtl" && l.font != "mssans" && left_out(l) != Some(1439));
     for line in cases {
         let ours = ours_cell(&ctx, &mut memory, &mut canvas, line);
         checked += 1;
@@ -402,6 +404,7 @@ fn a_mirrored_dc_in_gm_advanced_runs_the_other_way() {
             "dejavuON |f| U: windows [6, 19] [399, 400, 407, 419] [-6, 0], ours [6, 19] [398, 400, 407, 419] [-6, 0]",
             "dejavuON |f | L: windows [11, 19] [400, 400, 412, 419] [0, 0], ours [11, 19] [398, 400, 412, 419] [0, 0]",
             "dejavuON |f | R: windows [11, 19] [389, 400, 401, 419] [0, 0], ours [11, 19] [387, 400, 401, 419] [0, 0]",
+            "dejavuON |f | C: windows [11, 19] [395, 400, 407, 419] [0, 0], ours [11, 19] [393, 400, 407, 419] [0, 0]",
             "dejavuON |f | U: windows [11, 19] [400, 400, 412, 419] [-11, 0], ours [11, 19] [398, 400, 412, 419] [-11, 0]",
             "dejavuON |Wf| L: windows [22, 19] [399, 400, 423, 419] [0, 0], ours [22, 19] [398, 400, 423, 419] [0, 0]",
             "dejavuON |Wf| R: windows [22, 19] [377, 400, 401, 419] [0, 0], ours [22, 19] [376, 400, 401, 419] [0, 0]",
@@ -409,6 +412,6 @@ fn a_mirrored_dc_in_gm_advanced_runs_the_other_way() {
             "dejavuON |Wf| U: windows [22, 19] [399, 400, 423, 419] [-22, 0], ours [22, 19] [398, 400, 423, 419] [-22, 0]",
         ]
     );
-    // (98 before #1405 took the lines of "" in.)
-    assert_eq!(checked, 114);
+    // (98 before #1405 took the lines of "" in and #1386 the odd TA_CENTER ones.)
+    assert_eq!(checked, 136);
 }

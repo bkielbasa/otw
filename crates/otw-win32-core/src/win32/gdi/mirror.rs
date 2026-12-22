@@ -240,7 +240,7 @@ impl DrawCtx {
     /// point `(x, y)` aligned by `align` (SetTextAlign's bits). On a
     /// mirrored DC (as Windows, #828) TA_LEFT ends the run at the
     /// mirrored point and TA_RIGHT starts it there: one to the left of
-    /// the mirror image of the unmirrored run.
+    /// the mirror image of the unmirrored run. TA_CENTER: [`centred_left`].
     pub fn text_left(&self, x: i32, y: i32, align: u32, width: i32) -> (i32, i32) {
         let (sx, sy) = self.pt(x, y);
         if self.attrs.mirrored() {
@@ -248,7 +248,7 @@ impl DrawCtx {
         }
         let x = match align & TA_CENTER {
             TA_RIGHT => sx - width,
-            TA_CENTER => sx - width / 2,
+            TA_CENTER => centred_left(sx, width, opaque_extra(&self.attrs) != 0),
             _ => sx,
         };
         (x, sy)
@@ -375,6 +375,37 @@ pub fn mirrored_run_left(align: u32, sx: i32, width: i32) -> i32 {
         TA_CENTER => sx - width / 2,
         _ => sx - width,
     }
+}
+
+/// How far along the baseline (logical units) a TrueType run `total`
+/// long starts from its reference point: TA_RIGHT its length, TA_CENTER
+/// half of it; where the run is drawn upright to the pixel, a logical
+/// unit `scale` device pixels along it, half its device length rounded
+/// up, so it starts as TA_LEFT's would that many whole pixels left
+/// (#1386: Windows puts DejaVu Sans' space of 5 at device 397 to 402
+/// for x 400, "Hello", 51 wide under a world scale of 1.25, at 374), but
+/// rounded down where the DC is `mirrored` (as [`centred_left`]).
+pub fn run_shift(align: u32, total: f32, scale: Option<f32>, mirrored: bool) -> f32 {
+    match (align & TA_CENTER, scale) {
+        (TA_RIGHT, _) => -total,
+        (TA_CENTER, Some(s)) if s > 0.0 && mirrored => -(total * s / 2.0 + 1e-3).floor() / s,
+        (TA_CENTER, Some(s)) if s > 0.0 => -(total * s / 2.0 - 1e-3).ceil() / s,
+        (TA_CENTER, _) => -total / 2.0,
+        _ => 0.0,
+    }
+}
+
+/// The device left of a run `width` wide centred on device x `sx`: half
+/// its width before it, rounded up; rounded down where the DC is mirrored
+/// or its mapping or world transform flips x or y (`flipped`, as
+/// [`opaque_extra`]'s column at the right). Windows (cell1360.c, #1386):
+/// a space of 5 at x 400 covers 397 to 402 in MM_TEXT, 398 to 403 on a
+/// mirrored DC, under mappings of -1 by 1 and 1 by -1 and world
+/// transforms of (-1, 1), (1, -1) and (-1, -1); MS Sans Serif's 'f', 3
+/// wide, 398 to 401 and 399 to 402; DejaVu Sans' "Hello", 37 wide, 381
+/// to 418 and 382 to 419.
+pub fn centred_left(sx: i32, width: i32, flipped: bool) -> i32 {
+    sx - (width + i32::from(!flipped)).div_euclid(2)
 }
 
 /// Whether a mirrored DC's TrueType text is drawn mirrored too: in

@@ -1664,21 +1664,23 @@ pub fn layout_linked(fonts: &[Font], dc_attrs: &DcAttrs, x: i32, y: i32, glyphs:
         (upright.window_org, upright.viewport_org, upright.window_ext, upright.viewport_ext, upright.pos) = ((0, 0), (cx, cy), (1, 1), (1, 1), (0, 0));
         upright.world = [xx.abs(), 0.0, 0.0, yy.abs(), 0.0, 0.0];
         let mut run = layout_linked(fonts, &upright, 0, 0, glyphs, dx, pdy);
-        let (mx, my) = (|v: f32| if mirrored { 2.0 * cx as f32 - v } else { v }, |v: f32| if flipped { 2.0 * cy as f32 - v } else { v });
+        // (TA_CENTER where it flips: half an odd run rounded down, a pixel right of upright's, #1386; mirrored, it is.)
+        let n = match run.cell { Some((l, _, r, _, _)) if !mirrored && attrs.text_align & 6 == 6 => (r - l) & 1, _ => 0 };
+        let (mx, my) = (|v: f32| if mirrored { 2.0 * cx as f32 - v } else { v + n as f32 }, |v: f32| if flipped { 2.0 * cy as f32 - v } else { v });
         for point in run.contours.iter_mut().flatten() {
             (point.0, point.1) = (mx(point.0), my(point.1));
         }
         if let Some(pixels) = run.pixels.as_mut() {
             for p in pixels.iter_mut() {
-                (p.0, p.1) = (if mirrored { 2 * cx - 1 - p.0 } else { p.0 }, if flipped { 2 * cy - 1 - p.1 } else { p.1 });
+                (p.0, p.1) = (if mirrored { 2 * cx - 1 - p.0 } else { p.0 + n }, if flipped { 2 * cy - 1 - p.1 } else { p.1 });
             }
         }
         run.cell = run.cell.map(|(l, t, r, b, baseline)| {
-            let (l, r) = if mirrored { (2 * cx - r, 2 * cx - l) } else { (l, r) };
+            let (l, r) = if mirrored { (2 * cx - r, 2 * cx - l) } else { (l + n, r + n) };
             let (t, b, baseline) = if flipped { (2 * cy - b, 2 * cy - t, 2 * cy - baseline) } else { (t, b, baseline) };
             (l, t, r, b, baseline)
         });
-        run.black = run.black.map(|(l, r)| if mirrored { (2 * cx - r, 2 * cx - l) } else { (l, r) });
+        run.black = run.black.map(|(l, r)| if mirrored { (2 * cx - r, 2 * cx - l) } else { (l + n, r + n) });
         run.flipped = flipped;
         // (TA_UPDATECP: moved from the DC's own position as far.)
         run.end = run.end.map(|(ex, ey)| (dc_attrs.pos.0 + ex, dc_attrs.pos.1 + ey));
@@ -1705,13 +1707,6 @@ pub fn layout_linked(fonts: &[Font], dc_attrs: &DcAttrs, x: i32, y: i32, glyphs:
     let align = attrs.text_align;
     let update = align & 1 != 0;
     let (mut ox, mut oy) = if update { (attrs.pos.0 as f32, attrs.pos.1 as f32) } else { (x as f32, y as f32) };
-    let shift = match align & 6 {
-        2 => -total,
-        6 => -total / 2.0,
-        _ => 0.0,
-    };
-    ox += along.0 * shift;
-    oy += along.1 * shift;
     let lin = gdipath::linear(attrs);
     // A font made on a scaled DC's device (`Font::realize_scaled_in`) is
     // drawn there as MM_TEXT draws it, upright where y is flipped too
@@ -1722,6 +1717,8 @@ pub fn layout_linked(fonts: &[Font], dc_attrs: &DcAttrs, x: i32, y: i32, glyphs:
     // pixel; hfont1254.c, #1254).
     let on_device = font.scaled() && font.angle == 0.0 && lin[0] > 0.0 && lin[1] == 0.0 && lin[2] == 0.0;
     let plain = (lin == [1.0, 0.0, 0.0, 1.0] || on_device) && font.angle == 0.0;
+    let shift = gdi::mirror::run_shift(align, total, plain.then_some(lin[0]), dc_attrs.mirrored());
+    (ox, oy) = (ox + along.0 * shift, oy + along.1 * shift);
     let (ascent, descent) = font.device_cell();
     // (Device pixels down the page a logical unit down it is: for a font
     // made on the device but drawn through the transform, its cell's

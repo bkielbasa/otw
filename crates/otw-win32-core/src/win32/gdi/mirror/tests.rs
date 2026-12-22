@@ -1849,3 +1849,45 @@ fn update_cp_with_cells_on_a_mirrored_dc_is_windows() {
         assert_eq!((g_profile(&bits(&ctx, bitmap)), at), (profile.to_string(), then as i32), "{text:?} align {align} from {from} mirrored {mirrored}");
     }
 }
+
+/// TA_CENTER's run (#1386, cell1360.c on Windows Server 2025, run
+/// 51061627445): half its length before the point rounded up, a space of
+/// 5 at 400 over 397 to 402, MS Sans Serif's 'f' (3) over 398 to 401,
+/// "Hello" (37) from 381; rounded down where the DC mirrors or the
+/// transform flips (398, 399, 382), as `opaque_extra` widens the
+/// background there; even lengths centred exactly.
+#[test]
+fn a_centred_run_of_odd_length_starts_half_of_it_rounded_up_before_the_point() {
+    assert_eq!(centred_left(400, 5, false), 397);
+    assert_eq!(centred_left(400, 3, false), 398);
+    assert_eq!(centred_left(400, 37, false), 381);
+    assert_eq!(centred_left(400, 6, false), 397);
+    assert_eq!(centred_left(400, 5, true), 398);
+    assert_eq!(centred_left(400, 3, true), 399);
+    assert_eq!(centred_left(400, 37, true), 382);
+    assert_eq!(centred_left(400, 6, true), 397);
+    assert_eq!(centred_left(-3, 5, false), -6, "left of the origin too");
+    assert_eq!(mirrored_run_left(6, 400, 5), centred_left(400, 5, true), "a mirrored DC's raster run");
+    let flipped = DcAttrs { map_mode: 8, window_ext: (1, 1), viewport_ext: (-1, 1), ..DcAttrs::default() };
+    assert_eq!((opaque_extra(&DcAttrs::default()), opaque_extra(&flipped)), (0, 1), "which way it rounds");
+}
+
+/// A TrueType run's start along the baseline in logical units: TA_LEFT
+/// none, TA_RIGHT its length; TA_CENTER, drawn upright to the pixel,
+/// whole device pixels, half the device length rounded up (down on a
+/// mirrored DC): "Hello", 51 pixels under a world scale of 1.25 (40.8
+/// logical), at 374 for 400, as Windows; 82 under a scale of 2 at 359.
+/// Not to the pixel (turned, sheared), half the length exactly.
+#[test]
+fn a_centred_truetype_run_starts_whole_device_pixels_before_the_point() {
+    assert_eq!(run_shift(0, 37.0, Some(1.0), false), 0.0);
+    assert_eq!(run_shift(2, 37.0, Some(1.0), false), -37.0);
+    assert_eq!(run_shift(6, 37.0, Some(1.0), false), -19.0);
+    assert_eq!(run_shift(6, 37.0, Some(1.0), true), -18.0);
+    assert_eq!(run_shift(6, 36.0, Some(1.0), false), -18.0);
+    assert!((400.0 + 1.25 * run_shift(6, 51.0 / 1.25, Some(1.25), false) - 374.0).abs() < 1e-4);
+    assert!((400.0 + 2.0 * run_shift(6, 41.0, Some(2.0), false) - 359.0).abs() < 1e-4);
+    // (A sum of advances a hair off a whole pixel still is one.)
+    assert_eq!(run_shift(6, 36.000_004, Some(1.0), false), -18.0);
+    assert_eq!(run_shift(6, 37.0, None, false), -18.5);
+}
