@@ -51,7 +51,8 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "GetProcessImageFileNameA" | "K32GetProcessImageFileNameW" | "K32GetProcessImageFileNameA" => 3,
         "GetModuleFileNameExW" | "GetModuleFileNameExA" | "K32GetModuleFileNameExW" | "K32GetModuleFileNameExA" | "GetModuleBaseNameW"
         | "GetModuleBaseNameA" | "K32GetModuleBaseNameW" | "K32GetModuleBaseNameA" | "QueryFullProcessImageNameW" | "QueryFullProcessImageNameA"
-        | "EnumProcessModules" | "K32EnumProcessModules" | "NtQuerySystemInformation" | "ZwQuerySystemInformation" => 4,
+        | "EnumProcessModules" | "K32EnumProcessModules" | "NtQuerySystemInformation" | "ZwQuerySystemInformation"
+        | "RtlGetNativeSystemInformation" => 4,
         "GetProcessTimes" | "EnumProcessModulesEx" | "K32EnumProcessModulesEx" => 5,
         _ => return None,
     })
@@ -520,6 +521,13 @@ fn run(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) ->
         }
         // (class, buffer, length, &returned)
         "NtQuerySystemInformation" | "ZwQuerySystemInformation" => system_information(ctx, memory, p(0), p(1), p(2), p(3)),
+        // The same, but SystemProcessorInformation is the machine's
+        // whatever the program (an x86 one on Windows on ARM is told of
+        // the ARM64 processor, #1345).
+        "RtlGetNativeSystemInformation" if p(0) == SYSTEM_PROCESSOR_INFORMATION => {
+            processor_information(ctx, memory, true, p(1), p(2), p(3))
+        }
+        "RtlGetNativeSystemInformation" => system_information(ctx, memory, p(0), p(1), p(2), p(3)),
         _ => return None,
     })
 }
@@ -588,6 +596,20 @@ fn answer(memory: &mut dyn GuestMemory, buffer: u32, length: u32, returned: u32,
     STATUS_SUCCESS
 }
 
+/// SystemProcessorInformation's class.
+const SYSTEM_PROCESSOR_INFORMATION: u32 = 1;
+
+/// SYSTEM_PROCESSOR_INFORMATION on an ARM64 machine as Windows on ARM
+/// answers it (`native`: RtlGetNativeSystemInformation's); 12 bytes, a
+/// shorter buffer gets STATUS_INFO_LENGTH_MISMATCH and the size
+/// (testdata/arch1345-windows.txt). Not on an x64 machine, as before.
+fn processor_information(ctx: &ApiContext, memory: &mut dyn GuestMemory, native: bool, buffer: u32, length: u32, returned: u32) -> u64 {
+    match crate::win32::processor::processor_information(&ctx.shared.borrow(), native) {
+        Some(bytes) => answer(memory, buffer, length, returned, &bytes),
+        None => STATUS_NOT_IMPLEMENTED,
+    }
+}
+
 fn system_information(ctx: &ApiContext, memory: &mut dyn GuestMemory, class: u32, buffer: u32, length: u32, returned: u32) -> u64 {
     let size = memory.ptr_size();
     let cpus = load::cpu_count() as u32;
@@ -604,6 +626,7 @@ fn system_information(ctx: &ApiContext, memory: &mut dyn GuestMemory, class: u32
             let bytes = l.end(size as usize);
             answer(memory, buffer, length, returned, &bytes)
         }
+        SYSTEM_PROCESSOR_INFORMATION => processor_information(ctx, memory, false, buffer, length, returned),
         // SystemPerformanceInformation: the idle time and the memory.
         2 => {
             let ((idle, _, _), _) = system_times();

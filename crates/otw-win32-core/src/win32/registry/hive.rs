@@ -189,6 +189,43 @@ impl Registry {
         // run saved.
         let processors = crate::win32::machine_processors().clamp(1, 64).to_string();
         key.set_value("NUMBER_OF_PROCESSORS", REG_SZ, sz(processors.as_bytes()));
+        self.seed_processor(crate::win32::SharedState::KERNEL_ARM64 || crate::win32::arm_machine().is_some());
+    }
+
+    /// An ARM64 machine's processor as Windows on ARM describes it (#1345):
+    /// `HARDWARE\DESCRIPTION\System` and a `CentralProcessor\N` key per
+    /// processor, and the session manager's processor variables (ARM64,
+    /// where 64-bit Windows says AMD64). An x64 machine's stay as they
+    /// were.
+    pub(super) fn seed_processor(&mut self, arm64: bool) {
+        use crate::win32::processor::{self, Value};
+        if !arm64 {
+            return;
+        }
+        let environment = split("HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment");
+        self.root.create(&environment);
+        let key = self.root.find_mut(&environment).expect("created");
+        key.set_value("PROCESSOR_ARCHITECTURE", REG_SZ, sz(b"ARM64"));
+        for (name, value) in processor::variables(true).into_iter().flatten() {
+            key.set_value(name, REG_SZ, sz(value.as_bytes()));
+        }
+        let system = split(processor::SYSTEM_KEY);
+        self.root.create(&system);
+        self.root.find_mut(&system).expect("created").set_value("Identifier", REG_SZ, sz(processor::SYSTEM_IDENTIFIER.as_bytes()));
+        let values = processor::central_processor_values();
+        for index in 0..crate::win32::machine_processors().clamp(1, 64) {
+            let path = split(&format!("{}\\CentralProcessor\\{index}", processor::SYSTEM_KEY));
+            self.root.create(&path);
+            let key = self.root.find_mut(&path).expect("created");
+            for (name, value) in &values {
+                match value {
+                    Value::Sz(text) => key.set_value(name, REG_SZ, sz(text.as_bytes())),
+                    Value::Dword(number) => key.set_value(name, REG_DWORD, number.to_le_bytes().to_vec()),
+                    Value::Qword(number) => key.set_value(name, REG_QWORD, number.to_le_bytes().to_vec()),
+                    Value::Raw(kind, bytes) => key.set_value(name, *kind, bytes.clone()),
+                }
+            }
+        }
     }
 
     /// What Windows 95 Setup leaves for programs to find.

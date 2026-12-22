@@ -3,7 +3,7 @@
 use crate::alu;
 use crate::decode::{Exec, Loc};
 use crate::memory::Memory;
-use crate::state::{flags::*, reg, Exit, Seg, Size};
+use crate::state::{flags::*, reg, Exit, Mode, Seg, Size};
 
 impl<M: Memory> Exec<'_, M> {
     pub(crate) fn op0f(&mut self) -> Result<(), Exit> {
@@ -89,7 +89,8 @@ impl<M: Memory> Exec<'_, M> {
             0xA2 => {
                 let leaf = self.cpu.gpr[reg::EAX] as u32;
                 let sub = self.cpu.gpr[reg::ECX] as u32;
-                let [a, b, c, d] = (self.cpu.config.cpuid)(leaf, sub);
+                let cpuid = if self.cpu.mode == Mode::Long64 { self.cpu.config.cpuid64 } else { self.cpu.config.cpuid };
+                let [a, b, c, d] = cpuid(leaf, sub);
                 self.cpu.gpr[reg::EAX] = a as u64;
                 self.cpu.gpr[reg::EBX] = b as u64;
                 self.cpu.gpr[reg::ECX] = c as u64;

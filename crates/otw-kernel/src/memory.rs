@@ -50,11 +50,16 @@ pub fn shared_user_data(major: u32, minor: u32, build: u32) -> Vec<u8> {
 /// and ImageNumberHigh (0x2C, 0x2E) are the machine's own. NSIS's
 /// `IsNativeAMD64` reads ImageNumberHigh when IsWow64Process2 is not to be
 /// had; Firefox's 32-bit stub installer installs 64-bit Firefox only when
-/// it says x64 (#146).
+/// it says x64 (#146). NativeProcessorArchitecture and ProcessorFeatures
+/// are the machine's too ([`machine_features`]; the aarch64 kernel puts
+/// its processor's in with `processor::put_in_shared_user_data`).
 pub fn shared_user_data_for(machine: u16, major: u32, minor: u32, build: u32) -> Vec<u8> {
     let mut page = vec![0u8; 0x1000];
     page[0x2C..0x2E].copy_from_slice(&machine.to_le_bytes());
     page[0x2E..0x30].copy_from_slice(&machine.to_le_bytes());
+    let arm64 = machine == super::pe::IMAGE_FILE_MACHINE_ARM64;
+    let features = machine_features(arm64.then(super::processor::ArmRegisters::default).as_ref());
+    super::processor::put_in_shared_user_data(&mut page, if arm64 { 12 } else { 9 }, features);
     let mut put = |offset: usize, value: u32| page[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
     put(0x260, build);
     put(0x264, 1);
@@ -66,6 +71,16 @@ pub fn shared_user_data_for(machine: u16, major: u32, minor: u32, build: u32) ->
         page[0x30 + 2 * i..0x32 + 2 * i].copy_from_slice(&unit.to_le_bytes());
     }
     page
+}
+
+/// KUSER_SHARED_DATA's ProcessorFeatures: on x64 Windows what
+/// IsProcessorFeaturePresent says (the x86 features OTW tells of, as its
+/// interpreter's CPUID says them); on Windows on ARM the ARM64
+/// processor's (`arm`) with the x86 ones its emulation offers, whatever
+/// the program (testdata/arch1339-windows.txt).
+pub fn machine_features(arm: Option<&super::processor::ArmRegisters>) -> u128 {
+    let x86 = super::processor::x86_features(crate::x86emu::default_cpuid(1, 0));
+    x86 | arm.map_or(0, super::processor::ArmRegisters::features)
 }
 
 /// NTDLL's headers, for programs that read their own module list or look

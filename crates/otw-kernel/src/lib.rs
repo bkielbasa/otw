@@ -52,6 +52,7 @@ pub mod loader;
 pub mod lock;
 pub mod memory;
 pub mod pe;
+pub mod processor;
 pub mod clrimage;
 pub mod recent;
 pub mod resources;

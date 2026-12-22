@@ -473,3 +473,47 @@ fn new_users_start_from_the_defaults() {
     crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
     let _ = std::fs::remove_dir_all(root);
 }
+
+/// On an ARM64 machine the registry describes its processor as Windows on
+/// ARM does (#1345): a CentralProcessor key per processor with the
+/// machine's values, the system's identifier, and the session manager's
+/// processor variables (ARM64, not AMD64). An x64 machine's stay.
+#[test]
+fn an_arm64_machine_describes_its_processor() {
+    let empty = || Registry {
+        file: std::path::PathBuf::from("/nonexistent/REGISTRY.REG"),
+        root: Key::default(),
+        handles: HashMap::new(),
+        next_handle: 0x0C00_0010,
+        dirty: false,
+        saved: Instant::now(),
+        shared_dirty: false,
+        synced: 0,
+        transactions: Transactions::default(),
+    };
+    let environment = split("HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment");
+    let mut x64 = empty();
+    x64.seed_nt();
+    assert_eq!(x64.root.find(&environment).unwrap().value("PROCESSOR_ARCHITECTURE").map(|v| v.data.clone()), Some(sz(b"AMD64")));
+    assert!(x64.root.find(&split("HKEY_LOCAL_MACHINE\\HARDWARE")).is_none());
+
+    crate::win32::set_arm_machine(crate::win32::machine_tests::cobalt_200());
+    let mut arm = empty();
+    arm.seed_nt();
+    crate::win32::processor::forget_arm_machine();
+    let section = "windows-11-arm x86";
+    let theirs = |name: &str| crate::win32::machine_tests::windows(section, name);
+    let session = arm.root.find(&environment).unwrap();
+    assert_eq!(session.value("PROCESSOR_ARCHITECTURE").map(|v| v.data.clone()), Some(sz(b"ARM64")));
+    assert_eq!(session.value("PROCESSOR_LEVEL").map(|v| v.data.clone()), Some(sz(theirs("env.PROCESSOR_LEVEL").as_bytes())));
+    for index in 0..crate::win32::machine_processors().clamp(1, 64) {
+        let key = arm.root.find(&split(&format!("HKEY_LOCAL_MACHINE\\HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\{index}"))).unwrap();
+        let identifier = key.value("Identifier").unwrap();
+        assert_eq!((identifier.kind, identifier.data.clone()), (REG_SZ, sz(theirs("reg.Identifier").trim_start_matches("REG_SZ:").as_bytes())));
+        let midr = key.value("CP 4000").unwrap();
+        assert_eq!((midr.kind, midr.data.clone()), (REG_QWORD, 0x410F_D841u64.to_le_bytes().to_vec()));
+        assert_eq!(key.value("~MHz").map(|v| v.kind), Some(REG_DWORD));
+    }
+    let system = arm.root.find(&split("HKEY_LOCAL_MACHINE\\HARDWARE\\DESCRIPTION\\System")).unwrap();
+    assert_eq!(system.value("Identifier").map(|v| v.data.clone()), Some(sz(b"ARM processor family")));
+}

@@ -231,7 +231,14 @@ pub(super) fn run_process(shared: Rc<RefCell<SharedState>>, path: &str, command_
         let version = otw_vm::win32::unicode::os_version(runner.vm.api_context());
         runner.reserve(memory::SHARED_USER_DATA as u64, PAGE);
         let machine = if cfg!(target_arch = "aarch64") { otw_vm::kernel::pe::IMAGE_FILE_MACHINE_ARM64 } else { otw_vm::kernel::pe::IMAGE_FILE_MACHINE_AMD64 };
-        runner.write(memory::SHARED_USER_DATA as u64, &memory::shared_user_data_for(machine, version.major, version.minor, version.build));
+        let mut page = memory::shared_user_data_for(machine, version.major, version.minor, version.build);
+        // The machine's processor features (#1345): its ARM64 processor's
+        // on the aarch64 kernel.
+        if let Some(arm) = otw_vm::win32::arm_machine() {
+            let features = memory::machine_features(Some(&arm.registers));
+            otw_vm::kernel::processor::put_in_shared_user_data(&mut page, 12, features);
+        }
+        runner.write(memory::SHARED_USER_DATA as u64, &page);
     }
     // The first thread's information block and its TLS.
     let tib = TIB_BASE as u64;

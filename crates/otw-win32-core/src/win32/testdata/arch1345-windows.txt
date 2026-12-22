@@ -1,0 +1,166 @@
+# arch1345.exe (scripts/windows-oracle/arch1345.c), run 50993517378 (2026-12-22):
+# built for x86, x64 and ARM64 on windows-2025, run on windows-11-arm
+# (Windows 11, ARM64, a Cobalt 100 this time) and on windows-2025 (x64, an
+# Intel Xeon this time; the ARM64 build does not run there). Each section
+# is one program. See scripts/windows-oracle/notes/arch1345.md.
+
+[windows-11-arm x86]
+build=x86
+KUSER.ImageNumberLow=0xaa64
+KUSER.ImageNumberHigh=0xaa64
+NtQuerySystemInformation(1,0)=0xc0000004 len=12 bytes=cccccccccccccccccccccccccccccccc
+NtQuerySystemInformation(1,8)=0xc0000004 len=12 bytes=cccccccccccccccccccccccccccccccc
+NtQuerySystemInformation(1,11)=0xc0000004 len=12 bytes=cccccccccccccccccccccccccccccccc
+NtQuerySystemInformation(1,12)=0x00000000 len=12 bytes=00000f000a04040000000000cccccccc
+NtQuerySystemInformation(1,16)=0x00000000 len=12 bytes=00000f000a04040000000000cccccccc
+cp.VendorIdentifier=REG_SZ:MICROSOFT CORPORATION
+cp.ProcessorNameString=REG_SZ:Cobalt 100
+cp.~MHz=REG_DWORD:0x00000d47
+cp1.Identifier=REG_SZ:ARMv8 (64-bit) Family 8 Model D49 Revision   0
+system.Identifier=REG_SZ:ARM processor family
+sm.PROCESSOR_ARCHITECTURE=REG_SZ:ARM64
+sm.PROCESSOR_IDENTIFIER=REG_SZ:ARMv8 (64-bit) Family 8 Model D49 Revision   0, MICROSOFT CORPORATION
+sm.PROCESSOR_LEVEL=REG_SZ:3401
+sm.PROCESSOR_REVISION=REG_SZ:0000
+smbios.size=1236
+smbios.version=3.1
+smbios.4.0.length=51
+smbios.4.0.socket=None
+smbios.4.0.type=3
+smbios.4.0.family=254
+smbios.4.0.manufacturer=MICROSOFT CORPORATION
+smbios.4.0.id=0000000000000000
+smbios.4.0.version=Cobalt 100
+smbios.4.0.maxSpeed=3400
+smbios.4.0.currentSpeed=3400
+smbios.4.0.family2=280
+exit=0
+
+[windows-11-arm x64]
+build=x64
+KUSER.ImageNumberLow=0xaa64
+KUSER.ImageNumberHigh=0xaa64
+NtQuerySystemInformation(1,0)=0xc0000004 len=12 bytes=cccccccccccccccccccccccccccccccc
+NtQuerySystemInformation(1,8)=0xc0000004 len=12 bytes=cccccccccccccccccccccccccccccccc
+NtQuerySystemInformation(1,11)=0xc0000004 len=12 bytes=cccccccccccccccccccccccccccccccc
+NtQuerySystemInformation(1,12)=0x00000000 len=12 bytes=0900150001000400010000a0cccccccc
+NtQuerySystemInformation(1,16)=0x00000000 len=12 bytes=0900150001000400010000a0cccccccc
+cp.VendorIdentifier=REG_SZ:MICROSOFT CORPORATION
+cp.ProcessorNameString=REG_SZ:Cobalt 100
+cp.~MHz=REG_DWORD:0x00000d47
+cp1.Identifier=REG_SZ:ARMv8 (64-bit) Family 8 Model D49 Revision   0
+system.Identifier=REG_SZ:ARM processor family
+sm.PROCESSOR_ARCHITECTURE=REG_SZ:ARM64
+sm.PROCESSOR_IDENTIFIER=REG_SZ:ARMv8 (64-bit) Family 8 Model D49 Revision   0, MICROSOFT CORPORATION
+sm.PROCESSOR_LEVEL=REG_SZ:3401
+sm.PROCESSOR_REVISION=REG_SZ:0000
+smbios.size=1236
+smbios.version=3.1
+smbios.4.0.length=51
+smbios.4.0.socket=None
+smbios.4.0.type=3
+smbios.4.0.family=254
+smbios.4.0.manufacturer=MICROSOFT CORPORATION
+smbios.4.0.id=0000000000000000
+smbios.4.0.version=Cobalt 100
+smbios.4.0.maxSpeed=3400
+smbios.4.0.currentSpeed=3400
+smbios.4.0.family2=280
+exit=0
+
+[windows-11-arm arm64]
+build=arm64
+KUSER.ImageNumberLow=0xaa64
+KUSER.ImageNumberHigh=0xaa64
+NtQuerySystemInformation(1,0)=0xc0000004 len=12 bytes=cccccccccccccccccccccccccccccccc
+NtQuerySystemInformation(1,8)=0xc0000004 len=12 bytes=cccccccccccccccccccccccccccccccc
+NtQuerySystemInformation(1,11)=0xc0000004 len=12 bytes=cccccccccccccccccccccccccccccccc
+NtQuerySystemInformation(1,12)=0x00000000 len=12 bytes=0c00490d00000400010000a0cccccccc
+NtQuerySystemInformation(1,16)=0x00000000 len=12 bytes=0c00490d00000400010000a0cccccccc
+cp.VendorIdentifier=REG_SZ:MICROSOFT CORPORATION
+cp.ProcessorNameString=REG_SZ:Cobalt 100
+cp.~MHz=REG_DWORD:0x00000d47
+cp1.Identifier=REG_SZ:ARMv8 (64-bit) Family 8 Model D49 Revision   0
+system.Identifier=REG_SZ:ARM processor family
+sm.PROCESSOR_ARCHITECTURE=REG_SZ:ARM64
+sm.PROCESSOR_IDENTIFIER=REG_SZ:ARMv8 (64-bit) Family 8 Model D49 Revision   0, MICROSOFT CORPORATION
+sm.PROCESSOR_LEVEL=REG_SZ:3401
+sm.PROCESSOR_REVISION=REG_SZ:0000
+smbios.size=1236
+smbios.version=3.1
+smbios.4.0.length=51
+smbios.4.0.socket=None
+smbios.4.0.type=3
+smbios.4.0.family=254
+smbios.4.0.manufacturer=MICROSOFT CORPORATION
+smbios.4.0.id=0000000000000000
+smbios.4.0.version=Cobalt 100
+smbios.4.0.maxSpeed=3400
+smbios.4.0.currentSpeed=3400
+smbios.4.0.family2=280
+exit=0
+
+[windows-2025 x86]
+build=x86
+KUSER.ImageNumberLow=0x8664
+KUSER.ImageNumberHigh=0x8664
+NtQuerySystemInformation(1,0)=0xc0000004 len=12 bytes=cccccccccccccccccccccccccccccccc
+NtQuerySystemInformation(1,8)=0xc0000004 len=12 bytes=cccccccccccccccccccccccccccccccc
+NtQuerySystemInformation(1,11)=0xc0000004 len=12 bytes=cccccccccccccccccccccccccccccccc
+NtQuerySystemInformation(1,12)=0x00000000 len=12 bytes=0000060002cf0400ffbd9bb1cccccccc
+NtQuerySystemInformation(1,16)=0x00000000 len=12 bytes=0000060002cf0400ffbd9bb1cccccccc
+cp.VendorIdentifier=REG_SZ:GenuineIntel
+cp.ProcessorNameString=REG_SZ:INTEL(R) XEON(R) PLATINUM 8573C
+cp.~MHz=REG_DWORD:0x000008fc
+cp1.Identifier=REG_SZ:Intel64 Family 6 Model 207 Stepping 2
+system.Identifier=REG_SZ:AT/AT COMPATIBLE
+sm.PROCESSOR_ARCHITECTURE=REG_SZ:AMD64
+sm.PROCESSOR_IDENTIFIER=REG_SZ:Intel64 Family 6 Model 207 Stepping 2, GenuineIntel
+sm.PROCESSOR_LEVEL=REG_SZ:6
+sm.PROCESSOR_REVISION=REG_SZ:cf02
+smbios.size=1228
+smbios.version=3.1
+smbios.4.0.length=51
+smbios.4.0.socket=None
+smbios.4.0.type=3
+smbios.4.0.family=179
+smbios.4.0.manufacturer=Intel(R) Corporation
+smbios.4.0.id=0000000000000000
+smbios.4.0.version=INTEL(R) XEON(R) PLATINUM 8573C
+smbios.4.0.maxSpeed=4200
+smbios.4.0.currentSpeed=2300
+smbios.4.0.family2=179
+exit=0
+
+[windows-2025 x64]
+build=x64
+KUSER.ImageNumberLow=0x8664
+KUSER.ImageNumberHigh=0x8664
+NtQuerySystemInformation(1,0)=0xc0000004 len=12 bytes=cccccccccccccccccccccccccccccccc
+NtQuerySystemInformation(1,8)=0xc0000004 len=12 bytes=cccccccccccccccccccccccccccccccc
+NtQuerySystemInformation(1,11)=0xc0000004 len=12 bytes=cccccccccccccccccccccccccccccccc
+NtQuerySystemInformation(1,12)=0x00000000 len=12 bytes=0900060002cf0400ffbd9bb1cccccccc
+NtQuerySystemInformation(1,16)=0x00000000 len=12 bytes=0900060002cf0400ffbd9bb1cccccccc
+cp.VendorIdentifier=REG_SZ:GenuineIntel
+cp.ProcessorNameString=REG_SZ:INTEL(R) XEON(R) PLATINUM 8573C
+cp.~MHz=REG_DWORD:0x000008fc
+cp1.Identifier=REG_SZ:Intel64 Family 6 Model 207 Stepping 2
+system.Identifier=REG_SZ:AT/AT COMPATIBLE
+sm.PROCESSOR_ARCHITECTURE=REG_SZ:AMD64
+sm.PROCESSOR_IDENTIFIER=REG_SZ:Intel64 Family 6 Model 207 Stepping 2, GenuineIntel
+sm.PROCESSOR_LEVEL=REG_SZ:6
+sm.PROCESSOR_REVISION=REG_SZ:cf02
+smbios.size=1228
+smbios.version=3.1
+smbios.4.0.length=51
+smbios.4.0.socket=None
+smbios.4.0.type=3
+smbios.4.0.family=179
+smbios.4.0.manufacturer=Intel(R) Corporation
+smbios.4.0.id=0000000000000000
+smbios.4.0.version=INTEL(R) XEON(R) PLATINUM 8573C
+smbios.4.0.maxSpeed=4200
+smbios.4.0.currentSpeed=2300
+smbios.4.0.family2=179
+exit=0
+

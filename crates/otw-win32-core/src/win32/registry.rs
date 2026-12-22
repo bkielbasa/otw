@@ -71,6 +71,7 @@ const REG_SZ: u32 = 1;
 const REG_DWORD: u32 = 4;
 const REG_EXPAND_SZ: u32 = 2;
 const REG_MULTI_SZ: u32 = 7;
+const REG_QWORD: u32 = 11;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Key {

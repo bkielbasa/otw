@@ -125,6 +125,8 @@ pub struct BootInfo {
     /// Seconds since 1970 from UEFI RuntimeServices->GetTime before
     /// ExitBootServices, or 0.
     pub boot_unix_time: u64,
+    /// The processor the firmware's SMBIOS table names (#1345).
+    pub firmware_processor: Option<otw_vm::kernel::processor::FirmwareProcessor>,
 }
 
 /// A region of the firmware's memory map.
@@ -509,6 +511,13 @@ fn kernel_main2_body(regions: &Vec<Region>) -> ! {
     // A thread of a process ended in the middle of a call stops where it
     // finds the process's lock abandoned (#349).
     otw_vm::kernel::lock::set_on_abandoned(runner::on_abandoned_lock);
+    // The processor programs are told of, as Windows on ARM describes it
+    // (#1345): its registers and what the firmware names it.
+    #[cfg(target_arch = "aarch64")]
+    otw_vm::win32::set_arm_machine(otw_vm::win32::ArmMachine {
+        registers: process::id_registers(),
+        firmware: info.firmware_processor.unwrap_or(otw_vm::kernel::processor::FirmwareProcessor::NONE),
+    });
     // What programs asked to move or delete at this start (MoveFileEx with
     // MOVEFILE_DELAY_UNTIL_REBOOT, WININIT.INI), before any program runs.
     if drive_c.is_some() {
@@ -679,6 +688,7 @@ unsafe fn take_machine(image: uefi::Handle, system: *mut uefi::SystemTable) -> (
         None => (core::ptr::null_mut(), 0, 0, 0, true, 0),
     };
     let rsdp = uefi::find_acpi(system);
+    let firmware_processor = uefi::find_smbios_processor(system);
     let boot_unix_time = uefi::boot_unix_time(system);
 
     // The memory map, in a buffer on the stack; ExitBootServices needs the
@@ -742,6 +752,7 @@ unsafe fn take_machine(image: uefi::Handle, system: *mut uefi::SystemTable) -> (
         boot_partition,
         boot_usb,
         boot_unix_time,
+        firmware_processor,
     };
     (info, regions, count)
 }

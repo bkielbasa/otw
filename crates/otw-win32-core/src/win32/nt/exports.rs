@@ -32,6 +32,8 @@ pub(crate) const NTDLL_EXPORTS: &[&str] = &[
     "RtlRemoveVectoredContinueHandler",
     // Chromium's sandbox makes its AppContainer tokens with it (#76).
     "NtCreateLowBoxToken", "RtlDeriveCapabilitySidsFromName",
+    // The machine's processor whatever the program's (#1345).
+    "RtlGetNativeSystemInformation",
 ];
 
 /// The size of each export's stub in NTDLL's image.

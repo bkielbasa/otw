@@ -164,13 +164,15 @@ pub enum Exit {
 pub struct Config {
     /// `cpuid`: (EAX, ECX) in, (EAX, EBX, ECX, EDX) out.
     pub cpuid: fn(u32, u32) -> [u32; 4],
+    /// ... in 64-bit mode (an x64 program's processor).
+    pub cpuid64: fn(u32, u32) -> [u32; 4],
     /// `rdtsc`: the time stamp counter; given the instructions retired.
     pub rdtsc: fn(u64) -> u64,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Config { cpuid: default_cpuid, rdtsc: |retired| retired }
+        Config { cpuid: default_cpuid, cpuid64: x64_cpuid, rdtsc: |retired| retired }
     }
 }
 
@@ -214,6 +216,38 @@ pub const fn default_cpuid(leaf: u32, _subleaf: u32) -> [u32; 4] {
             [word(BRAND, at), word(BRAND, at + 4), word(BRAND, at + 8), word(BRAND, at + 12)]
         }
         _ => [0; 4],
+    }
+}
+
+/// The signature an x64 program is told of (CPUID leaf 1's EAX): family
+/// 21 (0xF + 6), model 0, stepping 1, as Windows on ARM's x64 emulation
+/// says it (#1345); GetSystemInfo's level 21 and revision 1 follow.
+pub const SIGNATURE64: u32 = 0x0060_0F01;
+
+/// The vendor Windows on ARM's x64 emulation gives (#1345).
+pub const VENDOR64: &[u8; 12] = b"AuthenticAMD";
+
+/// CPUID for an x64 program (64-bit mode): Windows on ARM's emulated x64
+/// processor's vendor, signature and brand string (#1345) with what the
+/// interpreter runs in 64-bit mode: [`default_cpuid`]'s features,
+/// CMPXCHG16B, and in leaf 0x80000001 LAHF/SAHF, PREFETCHW, SYSCALL and
+/// long mode (not Windows' SSE3 and later, AVX, NX or RDTSCP).
+pub const fn x64_cpuid(leaf: u32, subleaf: u32) -> [u32; 4] {
+    const CX16: u32 = 1 << 13;
+    const LAHF: u32 = 1 << 0;
+    const PREFETCHW: u32 = 1 << 8;
+    const SYSCALL: u32 = 1 << 11;
+    const LM: u32 = 1 << 29;
+    const fn word(bytes: &[u8], at: usize) -> u32 {
+        u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]])
+    }
+    let x86 = default_cpuid(leaf, subleaf);
+    match leaf {
+        0 => [x86[0], word(VENDOR64, 0), word(VENDOR64, 8), word(VENDOR64, 4)],
+        1 => [SIGNATURE64, 0, CX16, x86[3]],
+        0x8000_0000 => [x86[0], word(VENDOR64, 0), word(VENDOR64, 8), word(VENDOR64, 4)],
+        0x8000_0001 => [SIGNATURE64, 0, LAHF | PREFETCHW, SYSCALL | LM],
+        _ => x86,
     }
 }
 

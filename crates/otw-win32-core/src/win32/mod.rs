@@ -140,6 +140,7 @@ mod guistate;
 mod shared;
 mod context;
 mod processors;
+pub mod processor;
 
 use std::{
     cell::RefCell,
@@ -160,6 +161,7 @@ pub use crate::kernel::memory::{
     HEAP_SIZE,
 };
 pub use self::{launcher::*, heap::*, guistate::*, shared::*, context::*, processors::*};
+pub use self::processor::{arm_machine, set_arm_machine, ArmMachine};
 
 pub use notifyicon::TrayIcon;
 

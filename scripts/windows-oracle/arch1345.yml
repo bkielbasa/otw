@@ -1,0 +1,73 @@
+# What arch1339.c left out about the processor (#1345): KUSER image numbers,
+# SMBIOS type 4 beside the CentralProcessor key, SystemProcessorInformation
+# with short buffers. Built once on x64 Windows for three machines, run on both.
+name: arch1345
+on:
+  push:
+    branches: [ci-1345]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: x86
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin | Out-Null
+          cl /nologo /W3 /MT arch1345.c advapi32.lib /Febin/arch1345-x86.exe
+          if ($LASTEXITCODE) { exit 1 }
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          cl /nologo /W3 /MT arch1345.c advapi32.lib /Febin/arch1345-x64.exe
+          if ($LASTEXITCODE) { exit 1 }
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64_arm64
+      - name: arm64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          cl /nologo /W3 /MT arch1345.c advapi32.lib /Febin/arch1345-arm64.exe
+          if ($LASTEXITCODE) { exit 1 }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arch1345-bin
+          path: scripts/windows-oracle/bin/*.exe
+  run:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-11-arm, windows-2025]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: arch1345-bin
+          path: bin
+      - name: Run
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          foreach ($m in 'x86', 'x64', 'arm64') {
+            cmd /c "bin\arch1345-$m.exe > out\arch1345-$m.txt 2>&1"
+            "exit=$LASTEXITCODE" | Add-Content "out\arch1345-$m.txt"
+          }
+          Get-ComputerInfo | Select-Object OsName, OsVersion, OsArchitecture, CsProcessors | Format-List | Out-File out/os.txt
+          Get-Content out/os.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arch1345-${{ matrix.os }}
+          path: out

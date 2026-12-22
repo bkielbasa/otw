@@ -120,16 +120,12 @@ pub fn unhandled_exception_filter(ctx: &ApiContext, memory: &mut dyn GuestMemory
 /// processor has (and the emulated one of the test runner): installers
 /// check for SSE2 before they go on (Firefox's: "requires a processor
 /// with SSE2 support"). The others are not reported, so runtimes keep to
-/// their plain paths (no `int 29h` fast fail, no XSAVE).
+/// their plain paths (no `int 29h` fast fail, no XSAVE). They are what the
+/// interpreter's CPUID says: CMPXCHG8B (2), MMX (3), SSE (6), RDTSC (8)
+/// and SSE2 (10).
 pub fn processor_feature(feature: u32) -> bool {
-    matches!(
-        feature,
-        2 // PF_COMPARE_EXCHANGE_DOUBLE (CMPXCHG8B)
-            | 3 // PF_MMX_INSTRUCTIONS_AVAILABLE
-            | 6 // PF_XMMI_INSTRUCTIONS_AVAILABLE (SSE)
-            | 8 // PF_RDTSC_INSTRUCTION_AVAILABLE
-            | 10 // PF_XMMI64_INSTRUCTIONS_AVAILABLE (SSE2)
-    )
+    let features = crate::kernel::processor::x86_features(crate::kernel::x86emu::default_cpuid(1, 0));
+    feature < 128 && features >> feature & 1 != 0
 }
 
 fn filetime(duration: std::time::Duration) -> u64 {
@@ -156,7 +152,12 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             ok(1)
         }
         "IsDebuggerPresent" => ok(debugger_present(ctx) as u32),
-        "IsProcessorFeaturePresent" => ok(processor_feature(args[0]) as u32),
+        // As the program's processor says (an ARM64 program's or an x64
+        // one's on an ARM64 machine, #1345), else [`processor_feature`].
+        "IsProcessorFeaturePresent" => {
+            let features = crate::win32::processor::features(&ctx.shared.borrow());
+            ok(u32::from(args[0] < 128 && features >> args[0] & 1 != 0))
+        }
         "UnhandledExceptionFilter" => ok(unhandled_exception_filter(ctx, memory, u64::from(args[0])) as u32),
         "SetUnhandledExceptionFilter" => {
             let mut shared = ctx.shared.borrow_mut();

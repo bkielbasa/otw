@@ -160,17 +160,6 @@ pub fn arg_count(name: &str) -> Option<usize> {
     })
 }
 
-/// SYSTEM_INFO's processor level for an x86 program on an ARM64 machine:
-/// the family of the processor the interpreter's CPUID says (15, as
-/// Windows on ARM's emulation tells one, #1339).
-pub const X86_ON_ARM64_LEVEL: u32 = (crate::kernel::x86emu::default_cpuid(1, 0)[0] >> 8) & 0xF;
-
-/// ... and its revision: model and stepping (0x040A).
-pub const X86_ON_ARM64_REVISION: u32 = {
-    let signature = crate::kernel::x86emu::default_cpuid(1, 0)[0];
-    (signature >> 4 & 0xF) << 8 | signature & 0xF
-};
-
 fn call(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
@@ -677,14 +666,15 @@ pub fn dispatch(
             // programs, an x64 processor for 64-bit ones, and for the
             // machine itself (GetNativeSystemInfo) as WOW64 programs see it.
             let wow64 = name == "GetNativeSystemInfo" && ctx.shared.borrow().needs_nt;
-            let (architecture, mut kind, mut level) = if memory.ptr_size() == 8 || wow64 { (9, 8664, 6) } else { (0, 586, 5) };
+            let (mut architecture, mut kind, mut level) = if memory.ptr_size() == 8 || wow64 { (9, 8664, 6) } else { (0, 586, 5) };
             let mut revision = 0;
-            if memory.ptr_size() == 4 && ctx.shared.borrow().x86_on_arm64() {
-                // An x86 program on Windows on ARM is told of the emulated
-                // processor, even by GetNativeSystemInfo, whose machine is
-                // x64 then (testdata/arch1339-windows.txt): the family,
-                // model and stepping the interpreter's CPUID says.
-                (kind, level, revision) = (586, X86_ON_ARM64_LEVEL, X86_ON_ARM64_REVISION);
+            // On an ARM64 machine as Windows on ARM tells each program
+            // (testdata/arch1339-windows.txt): an x86 one of the emulated
+            // processor, even by GetNativeSystemInfo, whose machine is x64
+            // then; an x64 one of its emulated processor; an ARM64 one of
+            // the machine's.
+            if let Some(told) = crate::win32::processor::system_info(&ctx.shared.borrow(), wow64) {
+                [architecture, kind, level, revision] = told;
             }
             // lpMaximumApplicationAddress: 4 GiB for a large-address-aware
             // 32-bit process, as under WOW64 (#250).

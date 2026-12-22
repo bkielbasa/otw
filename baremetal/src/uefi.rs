@@ -426,6 +426,40 @@ pub unsafe fn print(system: *mut SystemTable, text: &str) {
 const ACPI_20_GUID: [u8; 16] = [0x71, 0xe8, 0x68, 0x88, 0xf1, 0xe4, 0xd3, 0x11, 0xbc, 0x22, 0x00, 0x80, 0xc7, 0x3c, 0x88, 0x81];
 const ACPI_10_GUID: [u8; 16] = [0x30, 0x2d, 0x9d, 0xeb, 0x88, 0x2d, 0xd3, 0x11, 0x9a, 0x16, 0x00, 0x90, 0x27, 0x3f, 0xc1, 0x4d];
 
+const SMBIOS3_GUID: [u8; 16] = [0x44, 0x15, 0xfd, 0xf2, 0x94, 0x97, 0x2c, 0x4a, 0x99, 0x2e, 0xe5, 0xbb, 0xcf, 0x20, 0xe3, 0x94];
+const SMBIOS_GUID: [u8; 16] = [0x31, 0x2d, 0x9d, 0xeb, 0x88, 0x2d, 0xd3, 0x11, 0x9a, 0x16, 0x00, 0x90, 0x27, 0x3f, 0xc1, 0x4d];
+
+/// The processor the firmware's SMBIOS table describes (its 3.0 entry
+/// point preferred), read while boot services still map it; what Windows
+/// on ARM names the processor and its maker by (#1345).
+pub unsafe fn find_smbios_processor(system: *mut SystemTable) -> Option<otw_vm::kernel::processor::FirmwareProcessor> {
+    let count = (*system).number_of_table_entries;
+    let table = (*system).configuration_table as *const u8;
+    let mut found: Option<(u64, usize)> = None;
+    for i in 0..count {
+        let entry = table.add(i * 24);
+        let guid = core::slice::from_raw_parts(entry, 16);
+        let pointer = core::ptr::read_unaligned(entry.add(16) as *const u64) as *const u8;
+        if pointer.is_null() {
+            continue;
+        }
+        if guid == SMBIOS3_GUID && core::slice::from_raw_parts(pointer, 5) == b"_SM3_" {
+            let size = core::ptr::read_unaligned(pointer.add(0x0C) as *const u32) as usize;
+            found = Some((core::ptr::read_unaligned(pointer.add(0x10) as *const u64), size));
+            break;
+        }
+        if guid == SMBIOS_GUID && found.is_none() && core::slice::from_raw_parts(pointer, 4) == b"_SM_" {
+            let size = core::ptr::read_unaligned(pointer.add(0x16) as *const u16) as usize;
+            found = Some((core::ptr::read_unaligned(pointer.add(0x18) as *const u32) as u64, size));
+        }
+    }
+    let (address, size) = found?;
+    if address == 0 {
+        return None;
+    }
+    otw_vm::kernel::processor::smbios_processor(core::slice::from_raw_parts(address as *const u8, size.min(1 << 16)))
+}
+
 /// The ACPI root pointer from the configuration table (2.0 preferred).
 pub unsafe fn find_acpi(system: *mut SystemTable) -> u64 {
     let count = (*system).number_of_table_entries;

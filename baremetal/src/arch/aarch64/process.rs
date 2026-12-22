@@ -482,6 +482,40 @@ fn emulate_el0_mrs(regs: &mut UserRegs, iss: u32) -> bool {
     if op0 != 3 || op1 != 0 || crn != 0 {
         return false;
     }
+    let Some(value) = id_register(crm, op2) else { return false };
+    if rt < 31 {
+        regs.x[rt] = value;
+    }
+    regs.pc = regs.pc.wrapping_add(4);
+    true
+}
+
+/// The processor's registers as a program reads them (with `mrs`, which
+/// [`emulate_el0_mrs`] answers, and CTR_EL0, which it reads itself): what
+/// Windows on ARM's CentralProcessor key, IsProcessorFeaturePresent and
+/// SYSTEM_INFO tell programs of (#1345).
+pub fn id_registers() -> otw_vm::kernel::processor::ArmRegisters {
+    let id = |crm, op2| id_register(crm, op2).unwrap_or(0);
+    let ctr: u64;
+    unsafe { asm!("mrs {}, ctr_el0", out(reg) ctr, options(nomem, nostack, preserves_flags)) };
+    otw_vm::kernel::processor::ArmRegisters {
+        midr: id(0, 0),
+        pfr0: id(4, 0),
+        pfr1: id(4, 1),
+        isar0: id(6, 0),
+        isar1: id(6, 1),
+        mmfr0: id(7, 0),
+        mmfr1: id(7, 1),
+        mmfr2: id(7, 2),
+        ctr,
+    }
+}
+
+/// The ID register `mrs` names by (CRm, op2) under op0 3, op1 0, CRn 0, as
+/// a program is given it: SVE (ID_AA64PFR0_EL1[35:32]) and pointer
+/// authentication (ID_AA64ISAR1_EL1's APA, API, GPA, GPI) left out, those
+/// OTW does not offer read as zero.
+fn id_register(crm: u32, op2: u32) -> Option<u64> {
     let value: u64 = match (crm, op2) {
         (0, 0) => {
             let v: u64;
@@ -515,13 +549,9 @@ fn emulate_el0_mrs(regs: &mut UserRegs, iss: u32) -> bool {
             v
         }
         (4..=7, _) => 0,
-        _ => return false,
+        _ => return None,
     };
-    if rt < 31 {
-        regs.x[rt] = value;
-    }
-    regs.pc = regs.pc.wrapping_add(4);
-    true
+    Some(value)
 }
 
 fn raise_fault(runner: &Runner, regs: &mut UserRegs, code: u32, params: &[u64]) -> UserStep {

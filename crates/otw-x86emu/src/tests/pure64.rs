@@ -503,3 +503,25 @@ fn speed_of_a_simple_loop_in_64_bit_mode() {
     assert_eq!(cpu.retired, 1 + 6 * N + 1);
     std::println!("x86emu 64-bit: {} instructions in {:.3} s: {:.1} million per second", cpu.retired, seconds, cpu.retired as f64 / seconds / 1e6);
 }
+
+/// CPUID in 64-bit mode answers from `cpuid64`: an x64 program's
+/// processor, Windows on ARM's emulated "AuthenticAMD" one with
+/// CMPXCHG16B and long mode (#1345); 32-bit code keeps its own.
+#[test]
+fn cpuid_in_64_bit_mode_is_the_x64_processors() {
+    let (mut cpu, mut mem) = machine64(&[0x0F, 0xA2, 0x0F, 0xA2, 0x0F, 0xA2]);
+    cpu.step(&mut mem).unwrap();
+    let vendor: Vec<u8> = [reg::EBX, reg::EDX, reg::ECX].iter().flat_map(|r| cpu.r32(*r).to_le_bytes()).collect();
+    assert_eq!(&vendor, b"AuthenticAMD");
+    cpu.gpr[reg::EAX] = 1;
+    cpu.step(&mut mem).unwrap();
+    assert_eq!(cpu.r32(reg::EAX), 0x0060_0F01, "family 21, as Windows on ARM's emulation says");
+    assert_eq!(cpu.r32(reg::ECX), 1 << 13, "CMPXCHG16B, which the interpreter runs");
+    assert_eq!(cpu.r32(reg::EDX), crate::default_cpuid(1, 0)[3], "the 32-bit features");
+    cpu.gpr[reg::EAX] = 0x8000_0001;
+    cpu.step(&mut mem).unwrap();
+    assert_eq!(cpu.r32(reg::EDX) & 1 << 29, 1 << 29, "long mode");
+    let (mut cpu, mut mem) = machine(&[0x0F, 0xA2]);
+    cpu.step(&mut mem).unwrap();
+    assert_eq!(cpu.r32(reg::EBX).to_le_bytes(), *b"Virt", "a 32-bit program's: Virtual CPU");
+}

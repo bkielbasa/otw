@@ -144,6 +144,11 @@ fn defaults(kind: Kind, machine: Machine, token: &crate::win32::security::Token,
         }
         program_files(&mut vars, kind == Kind::Wow64, machine);
         architecture(&mut vars, kind == Kind::Wow64, machine);
+        // The machine's processor, the same for every program, on Windows
+        // on ARM (#1345).
+        for (name, value) in crate::win32::processor::variables(machine.arm64).into_iter().flatten() {
+            vars.push((name.to_string(), value));
+        }
     }
     // A user's own name and folders (the legacy user keeps Windows 95's).
     if let Some(user) = crate::win32::security::profile::environment(token) {
