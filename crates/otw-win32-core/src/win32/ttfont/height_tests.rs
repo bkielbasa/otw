@@ -529,14 +529,18 @@ fn dc_measures(ctx: &ApiContext, memory: &mut Sparse, hdc: u32) -> (Vec<i32>, Ve
 /// font is made on the device and scaled back (#1254); before, in logical
 /// units, x2 had 18 and 42 lines off, half 40 and 46, d3 34 and 51, the
 /// metric modes all 52. Left: the fonts of one or two device pixels
-/// (MM_HIMETRIC, MM_HIENGLISH, MM_TWIPS at -16 and 16), turned and
-/// sheared world transforms. One that scales x and y apart is stretched
+/// (MM_HIMETRIC, MM_HIENGLISH, MM_TWIPS at -16 and 16). Turned and
+/// sheared, the font is made on the device too, with a cell of its own
+/// (`ttfont::turned`, #1374; before, rot30 had 52 and 51 lines off,
+/// rot30x2 50 and 50, rot90 52 and 52, rot90x2y3 41 and 47, shear 51 and
+/// 52); left: some advances turned by a right angle, which Windows rounds
+/// otherwise than to the pixel, and shears with a width given. One that scales x and y apart is stretched
 /// on the device (#1281; before, w2y1 had 0 and 39 lines off, w1y3 12 and
 /// 21). With a width given the greatest width is the design box at the
 /// width's own scale (`Font::design_max_width`, #1283; before, x3by2 and
 /// w1.5 had 8 TEXTMETRICs off, MM_LOENGLISH 9, MM_TEXT 1: DejaVu Sans' 56
-/// for 55; rot90x2y3, whose font Windows makes on the device and OTW does
-/// not, one more: DejaVu Sans' 55 for 56).
+/// for 55; rot90x2y3, whose font OTW made in logical units until #1374,
+/// one more: DejaVu Sans' 55 for 56).
 #[test]
 fn ours_on_a_scaled_dc_are_windows_but_in_these_lines() {
     if Font::realize(&State::default(), &logfont("DejaVu Sans", 0, 0, 400)).is_none_or(|f| f.face.family != "DejaVu Sans") {
@@ -579,11 +583,11 @@ fn ours_on_a_scaled_dc_are_windows_but_in_these_lines() {
         ("w1y3", 0, 2),
         ("whalf", 0, 0),
         ("w1.5", 0, 1),
-        ("rot30", 52, 51),
-        ("rot30x2", 50, 50),
-        ("rot90", 52, 52),
-        ("rot90x2y3", 41, 47),
-        ("shear", 51, 52),
+        ("rot30", 1, 3),
+        ("rot30x2", 1, 1),
+        ("rot90", 1, 11),
+        ("rot90x2y3", 3, 10),
+        ("shear", 1, 15),
         ("w2+x2", 0, 0),
     ];
     assert_eq!(off, expected);

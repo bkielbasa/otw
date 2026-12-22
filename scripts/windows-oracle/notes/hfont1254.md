@@ -1,11 +1,12 @@
 ---
 program: hfont1254.c
-issues: [1254, 1281, 1354, 1283]
+issues: [1254, 1281, 1354, 1283, 1374]
 prints: "for six of OTW's TrueType faces in eighteen modes that scale without turning, at sixteen heights and widths: TEXTMETRIC, extents, GetTextExtentExPoint's extents, GetCharWidth32, GetCharABCWidths, GetGlyphOutline's GGO_METRICS, GetOutlineTextMetrics and the device box of the ink of TextOut"
 kept_as:
   - crates/otw-win32-core/src/win32/gdi/testdata/hfont1254-windows.txt
   - crates/otw-win32-core/src/win32/gdi/testdata/hfont1281-windows.txt
   - crates/otw-win32-core/src/win32/gdi/testdata/hfont1354-windows.txt
+  - crates/otw-win32-core/src/win32/gdi/testdata/hfont1374-windows.txt
 ---
 
 # hfont1254: `hfont1254.c`
@@ -144,3 +145,47 @@ the outputs are the same line for line, Server 2025's is kept as
   fitted at the em rounded. No height in MM_LOMETRIC is 42 logical units
   (12 points, rounded), the em of 15.87 pixels (Liberation Sans flipped:
   230 long, where 16 pixels would give 233).
+
+## Round 1374
+
+`hfont1254.exe FONTS 1374`: DejaVu Sans, Liberation Sans, Carlito,
+Caladea and Selawik under world transforms that turn by 30, 45, 90, 180,
+270 and 330 degrees, turn doubled, scale by 2 by 3 (or 2 by 1, 1 by 2)
+before and after a turn, shear x by a half and a quarter and y by a
+half, a turn on an anisotropic mapping of 2, and escapements of 90 and
+30 degrees in GM_COMPATIBLE, GM_ADVANCED, on a scale of 2 by 3 and on a
+turn they undo; at sixteen heights and widths, round 1254's lines (the
+font lines without the face got). Run 51071273706 (2026-12-22, Windows
+Server 2025 and 2022, a workflow with this step alone on branch
+`ci-1374`, 96 dpi); the outputs are the same line for line, Server
+2025's is kept as
+`crates/otw-win32-core/src/win32/gdi/testdata/hfont1374-windows.txt`
+(replayed by `gdi/truetype_turned_tests.rs`).
+
+- The font's turn is the transform's and the escapement's together:
+  an escapement of 90 degrees on a turn of 90 is upright (DejaVu Sans
+  at -16: MM_TEXT's 19 15 4 3, 94 long); an escapement alone in
+  GM_COMPATIBLE turns it as a world transform does.
+- Turned or sheared, the font is made on the device: its em is the
+  height times the length of a logical unit up the font, its stretch a
+  logical unit's along its baseline; no height is still 16 pixels up the
+  page (a scale of 2 by 3 with an escapement of 90 degrees: the em of 5).
+  A turn of 180 degrees is a flip (round 1354).
+- It is never fitted. Turned by a right angle its advances are the
+  design widths at that size each rounded to a pixel for most fonts
+  and sizes (DejaVu Sans at -16: 97; 47 of 65 lines, Carlito and
+  Selawik some a pixel longer); at other angles and sheared they are
+  rounded to a sixteenth of a pixel and the line scaled back as it goes
+  (98; 267 of 325 lines). GetCharWidth32 there is the advance unrounded,
+  scaled back (DejaVu Sans' 'i' at -16 doubled and turned by 30: 4, the
+  32 pixel em's 8.89 halved).
+- TEXTMETRIC's ascent and descent are a cell of the turned font's own:
+  turned by a right angle the Windows ascent and descent, at other
+  angles or sheared the design box's (head yMax, yMin), each on the
+  device plus about 28/2048 of the em, rounded up (fitted: 1568 of 1625
+  ascents and descents), then scaled back as the upright font's
+  (DejaVu Sans at -16: 20 16 4 4 turned by 90, 28 20 8 12 by 30, 29 21 8
+  13 sheared by a half, where its em is 17.9 pixels). The widths,
+  external leading and GetOutlineTextMetrics are the upright font's.
+- GetGlyphOutline answers the device glyph as the DC turns it ('W' at
+  -16 doubled and turned by 30: 33 by 33, advancing (27, 16)).

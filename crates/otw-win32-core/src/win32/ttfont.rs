@@ -198,6 +198,9 @@ pub struct Font {
     /// (`realize_scaled_in`, `device_stretched`): `x_scale` is the
     /// stretch, and the advances are the design's at the 16.16 scale.
     pub stretched: bool,
+    /// Turned or sheared on the device (`turned`, #1374): made there
+    /// stretched, its cell and advances its own.
+    pub turn: Turn,
 }
 
 /// Fonts that are TrueType on Windows but that OTW keeps on its bitmap
@@ -412,6 +415,7 @@ impl Font {
             up: up as f32,
             asked_em: 0.0,
             stretched: false,
+            turn: Turn::Upright,
         };
         font.oblique = lf.italic && font.face.style == 0;
         font.bold = weight > 550 && font.face.weight <= 550;
@@ -616,6 +620,9 @@ impl Font {
     /// font's advance scaled back, halves up (GetCharWidth32, #1254).
     pub fn advance(&self, glyph: u16) -> i32 {
         let pixels = self.device_advance(glyph);
+        if self.turn == Turn::Any {
+            return self.logical_advances(&[self.device_sixteenths(glyph)])[0];
+        }
         if self.across == 1.0 {
             return pixels;
         }
@@ -626,24 +633,24 @@ impl Font {
     /// font places the next glyph (on a scaled DC its whole pixels
     /// there).
     pub fn advance_exact(&self, glyph: u16) -> f32 {
-        self.device_advance(glyph) as f32 / self.across
+        self.device_sixteenths(glyph) as f32 / 16.0 / self.across
     }
 
-    /// Advances in device pixels as logical ones whose sums are the
-    /// device sums scaled back, halves up: GetTextExtentPoint32 scales a
-    /// line's width back as a whole (DejaVu Sans of 16 where two device
-    /// pixels are a logical unit: "Hello, World" 98, the 32 pixel em's
-    /// 196 halved; hfont1228.c, #1254).
-    pub fn logical_advances(&self, pixels: &[i32]) -> Vec<i32> {
-        if self.across == 1.0 {
-            return pixels.to_vec();
+    /// Advances in sixteenths of a device pixel (`device_sixteenths`) as
+    /// logical ones whose sums are the device sums scaled back, halves up:
+    /// GetTextExtentPoint32 scales a line's width back as a whole (DejaVu
+    /// Sans of 16 where two device pixels are a logical unit: "Hello,
+    /// World" 98, the 32 pixel em's 196 halved; hfont1228.c, #1254).
+    pub fn logical_advances(&self, sixteenths: &[i32]) -> Vec<i32> {
+        if self.across == 1.0 && self.turn != Turn::Any {
+            return sixteenths.iter().map(|s| s / 16).collect();
         }
         let (mut sum, mut before) = (0i64, 0);
-        pixels
+        sixteenths
             .iter()
             .map(|&p| {
                 sum += i64::from(p);
-                let at = self.logical_x(sum as f32);
+                let at = crate::win32::gdi::half_up(sum as f64 / 16.0 / f64::from(self.across));
                 let step = at - before;
                 before = at;
                 step
@@ -1307,7 +1314,12 @@ pub fn dc_font(ctx: &ApiContext, hdc: u32) -> Option<(Font, DcAttrs)> {
         // (The width it is mirrored in now, #805.)
         attrs.layout_width = gdi::mirror::width(&shared, dc);
     }
-    let font = Font::realize_scaled_in(fonts::db(), &shared.ttfont, &shared.gdi.dc_font(&attrs), device_scale(&attrs), device_stretched(&attrs))?;
+    let lf = shared.gdi.dc_font(&attrs);
+    // (Turned or sheared, made on the device stretched: #1374.)
+    let turned = turned::device_turn(&attrs, lf.escapement);
+    let (scale, stretched) = turned.map_or_else(|| (device_scale(&attrs), device_stretched(&attrs)), |(scale, _)| (scale, true));
+    let mut font = Font::realize_scaled_in(fonts::db(), &shared.ttfont, &lf, scale, stretched)?;
+    font.turn = turned.map_or(Turn::Upright, |(_, turn)| turn);
     Some((font, attrs))
 }
 
@@ -2243,6 +2255,7 @@ fn font_call(memory: &mut dyn GuestMemory, name: &str, args: &[u32], font: &Font
             let flips = flip.0 || flip.1;
             let identity = mat2 == [1.0, 0.0, 0.0, 1.0];
             let extra = match world_up(attrs) {
+                _ if font.turn != Turn::Upright => mul(mat2, font.turned_extra(attrs)),
                 Some(world) if !font.scaled() && !flips && (world[1] != 0.0 || world[2] != 0.0) => mul(mat2, world),
                 _ if flips && !identity => mul(mat2, [if flip.0 { -1.0 } else { 1.0 }, 0.0, 0.0, if flip.1 { -1.0 } else { 1.0 }]),
                 _ => mat2,
@@ -2385,7 +2398,7 @@ fn font_call(memory: &mut dyn GuestMemory, name: &str, args: &[u32], font: &Font
             let mut extents = Vec::new();
             let (max, fit_va, dx_va, size_va) = if name == "GetTextExtentPointI" { (i32::MAX, 0, 0, args[3]) } else { (args[3] as i32, args[4], args[5], args[6]) };
             let mut fit = 0u32;
-            let pixels: Vec<i32> = glyphs.iter().map(|&g| font.device_advance(g)).collect();
+            let pixels: Vec<i32> = glyphs.iter().map(|&g| font.device_sixteenths(g)).collect();
             for advance in font.logical_advances(&pixels) {
                 width += advance;
                 extents.push(width);
@@ -2480,7 +2493,7 @@ pub fn unit_advances(linked: &Linked, attrs: &DcAttrs, text: &[u16]) -> Vec<i32>
     let mut advances = vec![0; units];
     // (On a scaled DC the device font's, scaled back as the line goes:
     // `Font::logical_advances`.)
-    let pixels: Vec<i32> = linked.glyphs.iter().map(|g| if g.visible { linked.fonts[g.font].device_advance(g.glyph) } else { 0 }).collect();
+    let pixels: Vec<i32> = linked.glyphs.iter().map(|g| if g.visible { linked.fonts[g.font].device_sixteenths(g.glyph) } else { 0 }).collect();
     let logical = linked.fonts[0].logical_advances(&pixels);
     for ((g, &start), advance) in linked.glyphs.iter().zip(&linked.starts).zip(logical) {
         advances[start] = if g.visible { advance + attrs.char_extra } else { 0 };
@@ -2883,6 +2896,8 @@ pub fn tabbed_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, uni
 mod metrics;
 pub use metrics::{GlyphMetrics, TextMetrics};
 mod segoe_ui;
+mod turned;
+pub use turned::Turn;
 
 #[cfg(test)]
 mod advance_tests;

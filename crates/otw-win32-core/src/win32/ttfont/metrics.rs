@@ -86,7 +86,12 @@ impl Font {
     fn device_metrics(&self) -> TextMetrics {
         let (ascent_units, descent_units) = self.win_metrics();
         let upem = self.upem();
-        let (ascent, descent) = self.vdmx.unwrap_or((self.metric_units(ascent_units), self.metric_units(descent_units)));
+        let (ascent, descent) = if self.turn != Turn::Upright {
+            // (Turned: its own cell, #1374.)
+            self.turned_cell()
+        } else {
+            self.vdmx.unwrap_or((self.metric_units(ascent_units), self.metric_units(descent_units)))
+        };
         let hhea = |at| self.table_u16(b"hhea", at) as i16 as f32;
         let gap = hhea(8) - ((ascent_units + descent_units) - (hhea(4) - hhea(6)));
         let average = if self.has_os2() { self.metric_width(self.os2(2) as i16 as f32) } else { 0 };

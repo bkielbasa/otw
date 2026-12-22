@@ -32,6 +32,16 @@
  *
  *     hfont1254.exe REPO\fonts 1354 > hfont1354.txt
  *
+ * Round 1374 (#1374): turns and shears. DejaVu Sans, Liberation Sans,
+ * Carlito, Caladea (added from REPO\fonts) and Selawik under world
+ * transforms that turn by 30, 45, 90, 180, 270 and 330 degrees, scale by
+ * 2 by 3 or 2 by 1 before or after a turn, shear, and escapements of 90
+ * and 30 degrees (GM_COMPATIBLE, GM_ADVANCED, on a turn or a scale), at
+ * sixteen heights and widths (`MODES1374`, `SIZES1374`); the same lines,
+ * after "font "FACE" weight W" alone.
+ *
+ *     hfont1254.exe REPO\fonts 1374 > hfont1374.txt
+ *
  * Lines:
  *   file NAME added N
  *   dpi N N
@@ -138,6 +148,53 @@ static const MODE MODES1354[] = {
     {"adv+xneg2y2", MM_ANISOTROPIC, 1, 1, -2, 2, {1, 0, 0, 1}},
     {"adv+win1neg1x2", MM_ANISOTROPIC, 1, -1, 2, 2, {1, 0, 0, 1}},
 };
+/* Round 1374: turns and shears. c30 = cos 30, s30 = sin 30 and so on;
+ * "s23r30" scales by (2, 3) then turns by 30 degrees (the matrix S R),
+ * "r30s23" turns then scales (R S); "esc..." set lfEscapement and
+ * lfOrientation to that many tenths of a degree (`esc` below). */
+#define C30 0.86602540378
+#define S45 0.70710678118
+typedef struct {
+    MODE m;
+    int esc;
+} TURN;
+static const TURN MODES1374[] = {
+    {{"text", MM_TEXT, 0, 0, 0, 0, {0}}, 0},
+    {{"r30", MM_TEXT, 0, 0, 0, 0, {C30, 0.5, -0.5, C30}}, 0},
+    {{"r45", MM_TEXT, 0, 0, 0, 0, {S45, S45, -S45, S45}}, 0},
+    {{"r90", MM_TEXT, 0, 0, 0, 0, {0, 1, -1, 0}}, 0},
+    {{"r180", MM_TEXT, 0, 0, 0, 0, {-1, 0, 0, -1}}, 0},
+    {{"r270", MM_TEXT, 0, 0, 0, 0, {0, -1, 1, 0}}, 0},
+    {{"r330", MM_TEXT, 0, 0, 0, 0, {C30, -0.5, 0.5, C30}}, 0},
+    {{"r30x2", MM_TEXT, 0, 0, 0, 0, {2 * C30, 1, -1, 2 * C30}}, 0},
+    {{"s23r30", MM_TEXT, 0, 0, 0, 0, {2 * C30, 1, -1.5, 3 * C30}}, 0},
+    {{"r30s23", MM_TEXT, 0, 0, 0, 0, {2 * C30, 1.5, -1, 3 * C30}}, 0},
+    {{"s23r45", MM_TEXT, 0, 0, 0, 0, {2 * S45, 2 * S45, -3 * S45, 3 * S45}}, 0},
+    {{"r45s23", MM_TEXT, 0, 0, 0, 0, {2 * S45, 3 * S45, -2 * S45, 3 * S45}}, 0},
+    {{"s23r90", MM_TEXT, 0, 0, 0, 0, {0, 2, -3, 0}}, 0},
+    {{"r90s23", MM_TEXT, 0, 0, 0, 0, {0, 3, -2, 0}}, 0},
+    {{"s21r30", MM_TEXT, 0, 0, 0, 0, {2 * C30, 1, -0.5, C30}}, 0},
+    {{"r30s21", MM_TEXT, 0, 0, 0, 0, {2 * C30, 0.5, -1, C30}}, 0},
+    {{"s12r90", MM_TEXT, 0, 0, 0, 0, {0, 1, -2, 0}}, 0},
+    {{"shx", MM_TEXT, 0, 0, 0, 0, {1, 0, 0.5, 1}}, 0},
+    {{"shxq", MM_TEXT, 0, 0, 0, 0, {1, 0, 0.25, 1}}, 0},
+    {{"shy", MM_TEXT, 0, 0, 0, 0, {1, 0.5, 0, 1}}, 0},
+    {{"x2+r30", MM_ANISOTROPIC, 1, 1, 2, 2, {C30, 0.5, -0.5, C30}}, 0},
+    {{"esc900", MM_TEXT, 0, 0, 0, 0, {0}}, 900},
+    {{"esc300", MM_TEXT, 0, 0, 0, 0, {0}}, 300},
+    {{"adv+esc900", MM_TEXT, 0, 0, 0, 0, {1, 0, 0, 1}}, 900},
+    {{"adv+esc300", MM_TEXT, 0, 0, 0, 0, {1, 0, 0, 1}}, 300},
+    {{"w2y3+esc900", MM_TEXT, 0, 0, 0, 0, {2, 0, 0, 3}}, 900},
+    {{"w2y3+esc300", MM_TEXT, 0, 0, 0, 0, {2, 0, 0, 3}}, 300},
+    {{"r90+esc900", MM_TEXT, 0, 0, 0, 0, {0, 1, -1, 0}}, 900},
+    {{"r30+esc300", MM_TEXT, 0, 0, 0, 0, {C30, 0.5, -0.5, C30}}, 300},
+};
+static const char *FILES1374[] = {"Caladea-Regular.ttf"};
+static const FACE FACES1374[] = {
+    {L"DejaVu Sans", 400}, {L"Liberation Sans", 400}, {L"Carlito", 400}, {L"Caladea", 400}, {L"Selawik", 400},
+};
+static int escapement;
+
 static const MODE PICTURED1281[] = {
     {"w2y1", MM_TEXT, 0, 0, 0, 0, {2, 0, 0, 1}},
     {"w2yneg1", MM_TEXT, 0, 0, 0, 0, {2, 0, 0, -1}},
@@ -158,6 +215,10 @@ static const SIZEPAIR SIZES1281[] = {
     {0, 0}, {-7, 0}, {-8, 0}, {-10, 0}, {-11, 0}, {-12, 0}, {-13, 0}, {-14, 0}, {-16, 0}, {-20, 0}, {-24, 0},
     {-30, 0}, {-37, 0}, {8, 0}, {11, 0}, {13, 0}, {16, 0}, {24, 0}, {0, 10}, {-16, 10}, {16, 7},
 };
+static const SIZEPAIR SIZES1374[] = {
+    {0, 0}, {-8, 0}, {-11, 0}, {-13, 0}, {-16, 0}, {-20, 0}, {-24, 0}, {-37, 0},
+    {8, 0}, {11, 0}, {13, 0}, {16, 0}, {24, 0}, {0, 10}, {-16, 10}, {16, 7},
+};
 
 static const wchar_t TEXT[] = L"Hello, World";
 static const wchar_t LONGTEXT[] = L"The quick brown fox jumps over the lazy dog 0123456789 WAVE iiii";
@@ -171,6 +232,7 @@ static void line(HDC dc, const char *mode, const FACE *face, int height, int wid
     LOGFONTW lf = {0};
     lf.lfHeight = height;
     lf.lfWidth = width;
+    lf.lfEscapement = lf.lfOrientation = escapement;
     lf.lfWeight = face->weight;
     lf.lfCharSet = DEFAULT_CHARSET;
     wcscpy(lf.lfFaceName, face->face);
@@ -338,6 +400,28 @@ int main(int argc, char **argv) {
     SetTextColor(dc, RGB(0, 0, 0));
     printf("dpi %d %d\n", GetDeviceCaps(dc, LOGPIXELSX), GetDeviceCaps(dc, LOGPIXELSY));
 
+    if (argc > 2 && strcmp(argv[2], "1374") == 0) {
+        for (int k = 0; k < (int)(sizeof FILES1374 / sizeof FILES1374[0]); k++) {
+            char path[MAX_PATH];
+            snprintf(path, sizeof path, "%s\\%s", argv[1], FILES1374[k]);
+            printf("file %s added %d\n", FILES1374[k], AddFontResourceExA(path, FR_PRIVATE, 0));
+        }
+        for (int f = 0; f < (int)(sizeof FACES1374 / sizeof FACES1374[0]); f++) {
+            const FACE *face = &FACES1374[f];
+            printf("font \"%ls\" weight %d\n", face->face, face->weight);
+            for (int m = 0; m < (int)(sizeof MODES1374 / sizeof MODES1374[0]); m++) {
+                int saved = set_mode(dc, &MODES1374[m].m);
+                escapement = MODES1374[m].esc;
+                for (int k = 0; k < (int)(sizeof SIZES1374 / sizeof SIZES1374[0]); k++)
+                    line(dc, MODES1374[m].m.name, face, SIZES1374[k].height, SIZES1374[k].width);
+                escapement = 0;
+                RestoreDC(dc, saved);
+            }
+        }
+        DeleteDC(dc);
+        ReleaseDC(NULL, screen);
+        return 0;
+    }
     int round1354 = argc > 2 && strcmp(argv[2], "1354") == 0;
     int round1281 = round1354 || (argc > 2 && strcmp(argv[2], "1281") == 0);
     const MODE *modes = round1354 ? MODES1354 : round1281 ? MODES1281 : MODES;

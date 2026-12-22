@@ -63,7 +63,8 @@ fn measured_in(windows: &str) -> Vec<Line> {
         if let Some(rest) = line.strip_prefix("font \"") {
             let (name, rest) = rest.split_once("\" weight ").unwrap();
             face = name.to_string();
-            weight = rest.split_once(':').unwrap().0.parse().unwrap();
+            // (Round 1374 prints no face got.)
+            weight = rest.split_once(':').map_or(rest, |r| r.0).parse().unwrap();
             continue;
         }
         let words: Vec<&str> = line.split_whitespace().collect();
@@ -663,9 +664,9 @@ fn a_font_on_a_scaled_dc_is_drawn_at_its_device_size() {
     }
 }
 
-/// MM_TEXT and the DCs that turn or shear keep the font in logical units;
-/// GM_ADVANCED stretches it where x and y scale apart, GM_COMPATIBLE's
-/// mapping does not.
+/// MM_TEXT keeps the font in logical units; GM_ADVANCED stretches it where
+/// x and y scale apart, GM_COMPATIBLE's mapping does not. (A DC that turns
+/// or shears is `ttfont::device_turn`'s, #1374: `turned_tests`.)
 #[test]
 fn only_a_dc_that_scales_without_turning_makes_the_font_on_the_device() {
     let (ctx, mut memory) = setup();
@@ -698,3 +699,7 @@ mod flip_tests;
 /// The OPAQUE background behind text (#1360), with these helpers.
 #[path = "cell_tests.rs"]
 mod cell_tests;
+
+/// Turns and shears (#1374), with these helpers.
+#[path = "truetype_turned_tests.rs"]
+mod turned_tests;
