@@ -1328,6 +1328,10 @@ mod std_tests;
 mod handle_none_tests;
 
 #[cfg(test)]
+#[path = "createfile_w_tests.rs"]
+mod createfile_w_tests;
+
+#[cfg(test)]
 #[path = "std_close_tests.rs"]
 mod std_close_tests;
 

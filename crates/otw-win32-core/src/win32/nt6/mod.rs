@@ -227,6 +227,19 @@ pub mod testing {
         }
     }
 
+    /// `text` as a call to `function` takes it in guest memory: UTF-16
+    /// with a two-byte terminator for a W function, else the bytes with
+    /// one zero byte. (A test that wrote UTF-8 for CreateFileW saw
+    /// ERROR_FILE_NOT_FOUND, #1411: the function read "C:\\..." as
+    /// the wide characters made of two letters each.)
+    pub fn guest_string(function: &str, text: &str) -> Vec<u8> {
+        if function.ends_with('W') {
+            text.encode_utf16().chain(Some(0)).flat_map(u16::to_le_bytes).collect()
+        } else {
+            [text.as_bytes(), &[0]].concat()
+        }
+    }
+
     const PAGE: usize = 0x1000;
 
     /// A page of [`Bytes`]: its bytes, and which of them were written.

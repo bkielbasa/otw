@@ -338,7 +338,7 @@ mod tests {
             let mut args = Vec::new();
             for (i, text) in strings.iter().enumerate() {
                 let at = 0x0001_0000 + 0x4000 * i as u32;
-                self.m.write_bytes(at, &[text.as_bytes(), &[0]].concat()).unwrap();
+                self.m.write_bytes(at, &crate::win32::nt6::testing::guest_string(name, text)).unwrap();
                 args.push(at);
             }
             args.extend_from_slice(rest);
