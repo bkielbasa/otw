@@ -35,6 +35,7 @@ mod list_icons;
 mod list_icon_arrange;
 mod list_icon_line;
 mod list_icon_rows;
+mod list_icon_bar_across;
 mod list_origin_bar;
 mod list_checks;
 mod list_report_labels;

@@ -19,7 +19,7 @@ use super::*;
 /// labels as wide as Windows' Segoe UI 9 has them (33, from "Item 10"
 /// 39: the bounds of lv1312's places lines), and placed as the probe's
 /// painted list has them.
-fn add(ctx: &ApiContext, program: &mut Program, list: u32, from: u32, to: u32) {
+pub(super) fn add(ctx: &ApiContext, program: &mut Program, list: u32, from: u32, to: u32) {
     for index in from..to {
         insert_item(ctx, program, list, Some(&format!("Item {index}")), index, 0, 0);
     }
@@ -30,7 +30,7 @@ fn add(ctx: &ApiContext, program: &mut Program, list: u32, from: u32, to: u32) {
 
 /// lv1066.c's `make1312`: a list of the view, `width` x `height`, in
 /// Segoe UI 9 with `count` items.
-fn make(ctx: &ApiContext, program: &mut Program, view: u32, (width, height): (i32, i32), count: u32) -> u32 {
+pub(super) fn make(ctx: &ApiContext, program: &mut Program, view: u32, (width, height): (i32, i32), count: u32) -> u32 {
     let list = sized_list(ctx, program, view | 0x40, width, height);
     listview_proc(ctx, program, list, user::WM_SETFONT, font_handle(ctx, "Segoe UI", -12), 1);
     add(ctx, program, list, 0, count);
@@ -47,7 +47,7 @@ fn same(ours: &[i32], theirs: &[i32]) -> bool {
 /// A state line of lv1085's against the list: the client area, the bars
 /// (min, max, page, pos), LVM_GETORIGIN, LVM_GETVIEWRECT and the items'
 /// bounds together (`same`).
-fn compare_state(ctx: &ApiContext, program: &mut Program, list: u32, line: &str, wrong: &mut Vec<String>) {
+pub(super) fn compare_state(ctx: &ApiContext, program: &mut Program, list: u32, line: &str, wrong: &mut Vec<String>) {
     let mut theirs = signed(line.split_once(" client ").unwrap().1.split_once(';').unwrap().0);
     for bar in ["; H ", "; V "] {
         theirs.extend_from_slice(&signed(line.split_once(bar).unwrap().1.split_once(';').unwrap().0)[1..]);

@@ -109,7 +109,8 @@ fn view_rect_answer(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) -
             });
             // (None where the origin is: 0 2 0 2 at 0,-2, 2 0 2 0 at -2,0.)
             let answer = origin_answer(ctx, hwnd);
-            let rect = layout.view_v6(&widths).map_or((-answer.0, -answer.1, -answer.0, -answer.1), scrolled);
+            // (Large icons' as the bars took it, #1332: `kept_view_v6`.)
+            let rect = kept_view_v6(ctx, hwnd, view, layout.extent(&widths)).map_or_else(|| layout.view_v6(&widths), |seen| layout.view_v6_seen(&widths, seen)).map_or((-answer.0, -answer.1, -answer.0, -answer.1), scrolled);
             if list_style(ctx, hwnd) & LVS_NOSCROLL != 0 { union(rect, (0, 0, width, height)) } else { rect }
         }
     }

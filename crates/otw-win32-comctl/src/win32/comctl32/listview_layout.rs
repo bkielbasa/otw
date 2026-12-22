@@ -1296,6 +1296,9 @@ impl IconLayout {
         }
         let down = style & LVS_ALIGNLEFT != 0;
         let room = columns_room(ctx, hwnd, room_without_bars(ctx, hwnd));
+        // (Version 6's large icons arranged in rows beside the bar they
+        // bring, as those added are, #1332: `arranged_beside_bar`.)
+        let room = arranged_beside_bar(ctx, hwnd, view, room, cell, down, places.len());
         let per_line = slots_per_line(room, cell, down);
         let (boxes, unfolded) = if view == LVS_ICON {
             let focused = ctx.shared.borrow().gui.focus_hwnd == hwnd;
@@ -1729,10 +1732,16 @@ impl IconLayout {
     /// 120; with no images, 2 right of the points, 2 2 39 154: 0 0 43 158).
     /// None for no items.
     pub(super) fn view_v6(&self, widths: &[i32]) -> Option<(i32, i32, i32, i32)> {
+        self.view_v6_seen(widths, self.origin.0)
+    }
+
+    /// `view_v6` with large icons' labels where the client saw them at
+    /// the origin `seen` across (#1332: `kept_view_v6`).
+    pub(super) fn view_v6_seen(&self, widths: &[i32], seen: i32) -> Option<(i32, i32, i32, i32)> {
         let mut view: Option<(i32, i32, i32, i32)> = None;
         for (index, &width) in widths.iter().enumerate() {
             // (Its labels where the client sees them now, #1353.)
-            let rects = if self.view == LVS_ICON && self.themed { v6_label_seen(self.content_item(index, width), -self.origin.0) } else { self.content_item(index, width) };
+            let rects = if self.view == LVS_ICON && self.themed { v6_label_seen(self.content_item(index, width), -seen) } else { self.content_item(index, width) };
             let b = rects.bounds;
             let r = if self.view == LVS_ICON {
                 let (icon, label) = (rects.icon, rects.label);
@@ -1746,6 +1755,11 @@ impl IconLayout {
             view = Some(view.map_or(r, |v| (v.0.min(r.0), v.1.min(r.1), v.2.max(r.2), v.3.max(r.3))));
         }
         view
+    }
+
+    /// The origin across the layout was taken at.
+    pub(super) fn origin_x(&self) -> i32 {
+        self.origin.0
     }
 
     /// Whether these are version 6's small icons.

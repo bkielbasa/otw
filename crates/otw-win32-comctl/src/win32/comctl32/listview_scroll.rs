@@ -156,7 +156,7 @@ pub(super) fn sync_list_scroll(ctx: &ApiContext, memory: &mut dyn GuestMemory, h
         // item at -20,300 among large icons of 75 makes it 170 wide from
         // -28, SB_HORZ 0..169 page 169.
         let extent = layout.extent(&widths);
-        let key = (extent, (width, height), view | style & LVS_NOSCROLL);
+        let key = view_key(extent, (width, height), view, style);
         // (After LVA_SNAPTOGRID the view rectangle is the one before it:
         // Windows' bars stay as they were, though items go past them.)
         // (Version 5's large icons held where they were arranged keep
@@ -289,6 +289,7 @@ pub(super) fn sync_list_scroll(ctx: &ApiContext, memory: &mut dyn GuestMemory, h
             list.view_rect = Some((rect, key, ways));
             if derive {
                 list.view_extent = extent;
+                list.view_seen = layout.origin_x();
             }
             (list.bars_shown, list.bars_set)
         });
@@ -411,6 +412,54 @@ pub(super) fn theme_keeps_view(ctx: &ApiContext, memory: &mut dyn GuestMemory, h
         with_list(ctx, hwnd, |list| list.snapped = true);
         sync_list_scroll(ctx, memory, hwnd);
     }
+}
+
+/// What a kept view rectangle of large and small icons holds for: the
+/// items' extent, the room without the bars, the view and LVS_NOSCROLL.
+type ViewKey = (Option<(i32, i32, i32, i32)>, (i32, i32), u32);
+
+fn view_key(extent: Option<(i32, i32, i32, i32)>, room: (i32, i32), view: u32, style: u32) -> ViewKey {
+    (extent, room, view | style & LVS_NOSCROLL)
+}
+
+/// The origin across at which version 6's large icons' view rectangle
+/// was last taken by the bars (`sync_list_scroll`), while it holds:
+/// LVM_GETVIEWRECT has their labels where the client saw them then, not
+/// as it sees them now (`IconLayout::view_v6_seen`), so it moves by what
+/// the view scrolls and no more (#1332; Windows Server 2025 and 2022,
+/// `lv1066.c` round lv1332, run 51137644400,
+/// `testdata/lv1332v6-windows.txt`: 40 icons of 43 in rows of three made
+/// with the origin at 0, view -2 0 130 583, labels "Item 10" of 43 under
+/// icons 0..42 at 0; SB_LEFT to the origin -2 answers 0 0 132 583, though
+/// those labels are at 1 now; two to a row made with the origin at -3, 0
+/// 0 90 841, and SB_RIGHT to 97 -100 0 -10 841).
+pub(super) fn kept_view_v6(ctx: &ApiContext, hwnd: u32, view: u32, extent: Option<(i32, i32, i32, i32)>) -> Option<i32> {
+    if view != LVS_ICON || !ctx.shared.borrow().uxtheme.themed {
+        return None;
+    }
+    let room = ctx.shared.borrow().gui.window(hwnd).map(|w| {
+        let (l, t, r, b) = user::nc_insets_for(w.style & !(user::WS_VSCROLL | user::WS_HSCROLL), w.ex_style, false);
+        (w.width - l - r, w.height - t - b)
+    })?;
+    let key = view_key(extent, room, view, list_style(ctx, hwnd));
+    with_list(ctx, hwnd, |list| list.view_rect.filter(|kept| kept.1 == key).map(|_| list.view_seen))
+}
+
+/// Version 6's room for large icons arranged (`IconLayout::of`, so
+/// LVS_AUTOARRANGE and LVM_ARRANGE): rows beside the vertical bar where
+/// all `count` of them in rows of the room without it take more rows than
+/// its height holds, as for those added (`rows_beside_bar`; #1332, Windows
+/// Server 2025 and 2022, `lv1066.c` round lv1332, run 51137644400,
+/// `testdata/lv1332v6-windows.txt`): 40 icons of 43 with LVS_AUTOARRANGE
+/// in a client 142 to 145 wide go two to a row in the 125 to 128 the bar
+/// leaves (view 0 0 90 841, no bar across), where version 5 keeps three
+/// and shows both bars; in 146 three to the 129 (view 132 wide, both
+/// bars). Small icons are not measured and take the room as it is.
+pub(super) fn arranged_beside_bar(ctx: &ApiContext, hwnd: u32, view: u32, room: (i32, i32), cell: (i32, i32), down: bool, count: usize) -> (i32, i32) {
+    if view != LVS_ICON {
+        return room;
+    }
+    rows_beside_bar(ctx, hwnd, room, room.0, cell, down, count)
 }
 
 /// Version 6's room for large and small icons added without

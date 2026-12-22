@@ -420,6 +420,9 @@ pub struct ListView {
     /// last taken (#1085: what version 5's LVM_GETVIEWRECT answers,
     /// scrolled; LVA_SNAPTOGRID leaves it).
     pub(super) view_extent: Option<(i32, i32, i32, i32)>,
+    /// Version 6's large icons: the origin across their view rectangle was
+    /// last taken at, where its labels were seen (#1332: `kept_view_v6`).
+    pub(super) view_seen: i32,
     /// A version 6 list view's view rectangle's size (#1085: its columns
     /// and the rows of one, as they were when its items were last
     /// counted or its images or font set, a change of the window's size

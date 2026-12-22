@@ -87,6 +87,9 @@
  * `lv1312` (#1312, both versions): where icons added without
  * LVS_AUTOARRANGE go as their bars come, and the origin the way no bar
  * shows after an item is put.
+ * `lv1332` (#1332, both versions): when large icons' bar across comes,
+ * for client widths a pixel apart around three cells, and how far
+ * SB_RIGHT and LVM_SCROLL move it.
  * `lv1358` (#1358, both versions): where small icons' LVM_GETORIGIN x
  * of -2 goes after item 0 is put at points across a grid.
  * `lv1399` (#1399, both versions): DrawText's DT_CALCRECT of words
@@ -4080,6 +4083,44 @@ static void lv1312(void) {
             }
 }
 
+/* lv1332 (#1332, both versions): when large icons' bar across comes,
+ * lv1312's lists ("Item i" in Segoe UI 9, no images) of 40 items (the
+ * bar down shown) and of 3 (one row, none down) with and without
+ * LVS_AUTOARRANGE, made a pixel wider at a time around the width of
+ * three cells: lv1085's state line as made, after WM_HSCROLL SB_RIGHT,
+ * SB_LEFT, LVM_SCROLL 10 and -20 across; then each made 300 wide and
+ * sized down to the width. */
+static void lv1332(void) {
+    static const int counts[] = {40, 3};
+    for (int c = 0; c < 2; c++)
+        for (int a = 0; a < 2; a++)
+            for (int sized = 0; sized < 2; sized++)
+                for (int w = 146; w <= 156; w++) {
+                    /* (The client: w less the border's 4, less the bar
+                     * down's 17 for 40 items.) */
+                    int width = counts[c] == 3 ? w - 17 : w;
+                    printf("lv1332 %d items%s, %d x 120%s\n", counts[c], a ? ", LVS_AUTOARRANGE" : "", width, sized ? ", sized from 300" : "");
+                    HWND lv = make1312(LVS_ICON | (a ? LVS_AUTOARRANGE : 0), sized ? 300 : width, 120, counts[c]);
+                    if (sized) {
+                        SetWindowPos(lv, 0, 0, 0, width, 120, SWP_NOMOVE | SWP_NOZORDER);
+                        spin(30);
+                    }
+                    state1085("made", lv);
+                    SendMessageW(lv, WM_HSCROLL, SB_RIGHT, 0);
+                    state1085("SB_RIGHT", lv);
+                    SendMessageW(lv, WM_HSCROLL, SB_LEFT, 0);
+                    state1085("SB_LEFT", lv);
+                    int got = (int)SendMessageW(lv, LVM_SCROLL, 10, 0);
+                    char what[32];
+                    sprintf(what, "LVM_SCROLL 10 (%d)", got);
+                    state1085(what, lv);
+                    got = (int)SendMessageW(lv, LVM_SCROLL, -20, 0);
+                    sprintf(what, "LVM_SCROLL -20 (%d)", got);
+                    state1085(what, lv);
+                    DestroyWindow(lv);
+                }
+}
+
 /* lv1358 (#1358, both versions): where LVM_GETORIGIN's x goes after item 0
  * is put, for small icons whose bounds start 2 right of their points
  * (origin -2: the small images given after the items, as lv1125's
@@ -4951,6 +4992,12 @@ int main(int argc, char **argv) {
     }
     if (argc > 1 && !strcmp(argv[1], "lv1312")) {
         lv1312();
+        DestroyWindow(top);
+        printf("done\n");
+        return 0;
+    }
+    if (argc > 1 && !strcmp(argv[1], "lv1332")) {
+        lv1332();
         DestroyWindow(top);
         printf("done\n");
         return 0;
