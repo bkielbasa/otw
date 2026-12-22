@@ -346,12 +346,14 @@ fn headers_guests_header_tells_its_parent_what_windows_does() {
         // "keep 1000", "timeout 1000": 0 changes nothing.
         assert_eq!(send(&ctx, &mut program, header, HDM_SETFILTERCHANGETIMEOUT, 0, 0), 1000, "{ptr_size}: keep");
         assert_eq!(send(&ctx, &mut program, header, HDM_SETFILTERCHANGETIMEOUT, 0, 300), 1000, "{ptr_size}: timeout");
-        // "dropdownrect 294 0 310 18", "overflowrect 1 384 40 400".
+        // "dropdownrect 294 0 310 18", "overflowrect 1 384 40 400" (OTW's
+        // guest lines; the titles now end where Windows starts the
+        // filter row, 17 of 36, #1288).
         let r = 0x7_3300;
         assert_eq!(send(&ctx, &mut program, header, HDM_GETITEMDROPDOWNRECT, 2, r), 1, "{ptr_size}");
-        assert_eq!(crate::win32::gdi::read_rect(&mut program, r), Some(Rect::new(294, 0, 310, 18)), "{ptr_size}: the drop-down part");
+        assert_eq!(crate::win32::gdi::read_rect(&mut program, r), Some(Rect::new(294, 0, 310, 17)), "{ptr_size}: the drop-down part");
         assert_eq!(send(&ctx, &mut program, header, HDM_GETOVERFLOWRECT, 0, r), 1, "{ptr_size}");
-        assert_eq!(crate::win32::gdi::read_rect(&mut program, r), Some(Rect::new(384, 40, 400, 58)), "{ptr_size}: the overflow button, on the screen");
+        assert_eq!(crate::win32::gdi::read_rect(&mut program, r), Some(Rect::new(384, 40, 400, 57)), "{ptr_size}: the overflow button, on the screen");
         // What the first screenshot showed: the checkbox ticked,
         // "abc" in the first filter, a funnel on the second's button,
         // the date in the third, the chevron; no drop-down arrow.
@@ -388,10 +390,11 @@ fn headers_guests_header_tells_its_parent_what_windows_does() {
         send(&ctx, &mut program, edit, 0x0100, 0x0D, 0);
         assert_eq!(program.take(), vec![Seen(N_FILTERCHANGE, 0, -1, None), Seen(N_ENDFILTEREDIT, 0, -1, None)], "{ptr_size}");
         assert_eq!(read(&mut program, 0), (HDF_STRING | HDF_CHECKBOX, HDFT_ISSTRING, "xy".into()), "{ptr_size}: change 0 0 xy");
-        // The second's button: "button 1 204 18 220", answered TRUE:
+        // The second's button: "button 1 204 18 220" (OTW's guest line;
+        // Windows' is 17 wide from the filter row's 17, #1288), answered TRUE:
         // "change 1 1 42".
         program.answers.insert(N_FILTERBTNCLICK, 1);
-        assert_eq!(click(&ctx, &mut program, 212, 27), vec![Seen(N_FILTERBTNCLICK, 1, 204, Some("204 18 220 36".into())), Seen(N_FILTERCHANGE, 1, -1, None)], "{ptr_size}");
+        assert_eq!(click(&ctx, &mut program, 212, 27), vec![Seen(N_FILTERBTNCLICK, 1, 203, Some("203 17 220 36".into())), Seen(N_FILTERCHANGE, 1, -1, None)], "{ptr_size}");
         assert_eq!(read(&mut program, 1), (HDF_STRING | HDF_RIGHT, HDFT_ISNUMBER, "42".into()), "{ptr_size}: change 1 1 42");
         // The third's date picker: "01", "05", "2027", Enter:
         // "change 2 2 2027-01-05 2" (a Tuesday).

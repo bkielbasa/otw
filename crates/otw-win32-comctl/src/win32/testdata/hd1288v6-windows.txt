@@ -1,0 +1,2384 @@
+lv1066: comctl32 version 6
+hd1288 font none: tmHeight 16 ascent 13
+hd1288 font Segoe UI -8: tmHeight 11 ascent 9
+hd1288 font Tahoma -11: tmHeight 13 ascent 11
+hd1288 font Segoe UI -12: tmHeight 15 ascent 12
+hd1288 font Arial -20: tmHeight 23 ascent 19
+hd1288 font Segoe UI -32: tmHeight 45 ascent 36
+hd1288 none, theme default, images 0, HDS_FILTERBAR, height +0: layout 45 client 300 x 45 theme 1
+  items 0 0 100 45, 100 0 220 45
+  hit col 50: -1--1 100 -1 0-21 2 0 22-44 10 0 45-45 200 -1
+  hit col 92: -1--1 100 -1 0-21 4 0 22-44 20 0 45-45 200 -1
+  hit row 42: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 24 77 42 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 24 197 42 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 22 100 45 item 0
+hd1288 none, theme default, images 0, HDS_FILTERBAR, height +16: layout 45 client 300 x 61 theme 1
+  items 0 0 100 61, 100 0 220 61
+  hit col 50: -1--1 100 -1 0-29 2 0 30-60 10 0 61-61 200 -1
+  hit col 92: -1--1 100 -1 0-29 4 0 30-60 20 0 61-61 200 -1
+  hit row 58: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 32 77 58 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 32 197 58 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 30 100 61 item 0
+hd1288 none, theme default, images 0, HDS_FILTERBAR, height -8: layout 45 client 300 x 37 theme 1
+  items 0 0 100 37, 100 0 220 37
+  hit col 50: -1--1 100 -1 0-17 2 0 18-36 10 0 37-37 200 -1
+  hit col 92: -1--1 100 -1 0-17 4 0 18-36 20 0 37-37 200 -1
+  hit row 34: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 20 77 34 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 20 197 34 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 18 100 37 item 0
+hd1288 none, theme default, images 0, HDS_BUTTONS|HDS_FILTERBAR, height +0: layout 45 client 300 x 45 theme 1
+  items 0 0 100 45, 100 0 220 45
+  hit col 50: -1--1 100 -1 0-21 2 0 22-44 10 0 45-45 200 -1
+  hit col 92: -1--1 100 -1 0-21 4 0 22-44 20 0 45-45 200 -1
+  hit row 42: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 24 77 42 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 24 197 42 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 22 100 45 item 0
+hd1288 none, theme default, images 0, HDS_BUTTONS|HDS_FILTERBAR, height +16: layout 45 client 300 x 61 theme 1
+  items 0 0 100 61, 100 0 220 61
+  hit col 50: -1--1 100 -1 0-29 2 0 30-60 10 0 61-61 200 -1
+  hit col 92: -1--1 100 -1 0-29 4 0 30-60 20 0 61-61 200 -1
+  hit row 58: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 32 77 58 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 32 197 58 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 30 100 61 item 0
+hd1288 none, theme default, images 0, HDS_BUTTONS|HDS_FILTERBAR, height -8: layout 45 client 300 x 37 theme 1
+  items 0 0 100 37, 100 0 220 37
+  hit col 50: -1--1 100 -1 0-17 2 0 18-36 10 0 37-37 200 -1
+  hit col 92: -1--1 100 -1 0-17 4 0 18-36 20 0 37-37 200 -1
+  hit row 34: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 20 77 34 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 20 197 34 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 18 100 37 item 0
+hd1288 none, theme default, images 0, HDS_BUTTONS, height +0: layout 24 client 300 x 24 theme 1
+  items 0 0 100 24, 100 0 220 24
+  hit col 50: -1--1 100 -1 0-23 2 0 24-24 200 -1
+  hit col 92: -1--1 100 -1 0-23 4 0 24-24 200 -1
+  hit row 21: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 none, theme default, images 0, HDS_BUTTONS, height +16: layout 24 client 300 x 40 theme 1
+  items 0 0 100 40, 100 0 220 40
+  hit col 50: -1--1 100 -1 0-39 2 0 40-40 200 -1
+  hit col 92: -1--1 100 -1 0-39 4 0 40-40 200 -1
+  hit row 37: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 none, theme default, images 0, HDS_BUTTONS, height -8: layout 24 client 300 x 16 theme 1
+  items 0 0 100 16, 100 0 220 16
+  hit col 50: -1--1 100 -1 0-15 2 0 16-16 200 -1
+  hit col 92: -1--1 100 -1 0-15 4 0 16-16 200 -1
+  hit row 13: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 none, theme default, images 16, HDS_FILTERBAR, height +0: layout 45 client 300 x 45 theme 1
+  items 0 0 100 45, 100 0 220 45
+  hit col 50: -1--1 100 -1 0-21 2 0 22-44 10 0 45-45 200 -1
+  hit col 92: -1--1 100 -1 0-21 4 0 22-44 20 0 45-45 200 -1
+  hit row 42: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 24 77 42 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 24 197 42 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 22 100 45 item 0
+hd1288 none, theme default, images 16, HDS_FILTERBAR, height +16: layout 45 client 300 x 61 theme 1
+  items 0 0 100 61, 100 0 220 61
+  hit col 50: -1--1 100 -1 0-29 2 0 30-60 10 0 61-61 200 -1
+  hit col 92: -1--1 100 -1 0-29 4 0 30-60 20 0 61-61 200 -1
+  hit row 58: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 32 77 58 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 32 197 58 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 30 100 61 item 0
+hd1288 none, theme default, images 16, HDS_FILTERBAR, height -8: layout 45 client 300 x 37 theme 1
+  items 0 0 100 37, 100 0 220 37
+  hit col 50: -1--1 100 -1 0-17 2 0 18-36 10 0 37-37 200 -1
+  hit col 92: -1--1 100 -1 0-17 4 0 18-36 20 0 37-37 200 -1
+  hit row 34: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 20 77 34 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 20 197 34 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 18 100 37 item 0
+hd1288 none, theme default, images 16, HDS_BUTTONS|HDS_FILTERBAR, height +0: layout 45 client 300 x 45 theme 1
+  items 0 0 100 45, 100 0 220 45
+  hit col 50: -1--1 100 -1 0-21 2 0 22-44 10 0 45-45 200 -1
+  hit col 92: -1--1 100 -1 0-21 4 0 22-44 20 0 45-45 200 -1
+  hit row 42: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 24 77 42 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 24 197 42 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 22 100 45 item 0
+hd1288 none, theme default, images 16, HDS_BUTTONS|HDS_FILTERBAR, height +16: layout 45 client 300 x 61 theme 1
+  items 0 0 100 61, 100 0 220 61
+  hit col 50: -1--1 100 -1 0-29 2 0 30-60 10 0 61-61 200 -1
+  hit col 92: -1--1 100 -1 0-29 4 0 30-60 20 0 61-61 200 -1
+  hit row 58: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 32 77 58 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 32 197 58 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 30 100 61 item 0
+hd1288 none, theme default, images 16, HDS_BUTTONS|HDS_FILTERBAR, height -8: layout 45 client 300 x 37 theme 1
+  items 0 0 100 37, 100 0 220 37
+  hit col 50: -1--1 100 -1 0-17 2 0 18-36 10 0 37-37 200 -1
+  hit col 92: -1--1 100 -1 0-17 4 0 18-36 20 0 37-37 200 -1
+  hit row 34: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 20 77 34 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 20 197 34 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 18 100 37 item 0
+hd1288 none, theme default, images 16, HDS_BUTTONS, height +0: layout 24 client 300 x 24 theme 1
+  items 0 0 100 24, 100 0 220 24
+  hit col 50: -1--1 100 -1 0-23 2 0 24-24 200 -1
+  hit col 92: -1--1 100 -1 0-23 4 0 24-24 200 -1
+  hit row 21: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 none, theme default, images 16, HDS_BUTTONS, height +16: layout 24 client 300 x 40 theme 1
+  items 0 0 100 40, 100 0 220 40
+  hit col 50: -1--1 100 -1 0-39 2 0 40-40 200 -1
+  hit col 92: -1--1 100 -1 0-39 4 0 40-40 200 -1
+  hit row 37: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 none, theme default, images 16, HDS_BUTTONS, height -8: layout 24 client 300 x 16 theme 1
+  items 0 0 100 16, 100 0 220 16
+  hit col 50: -1--1 100 -1 0-15 2 0 16-16 200 -1
+  hit col 92: -1--1 100 -1 0-15 4 0 16-16 200 -1
+  hit row 13: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 none, theme off, images 0, HDS_FILTERBAR, height +0: layout 41 client 300 x 41 theme 0
+  items 0 0 100 41, 100 0 220 41
+  hit col 50: -1--1 100 -1 0-19 2 0 20-40 10 0 41-41 200 -1
+  hit col 92: -1--1 100 -1 0-19 4 0 20-40 20 0 41-41 200 -1
+  hit row 38: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 22 77 38 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 22 197 38 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 20 100 41 item 0
+hd1288 none, theme off, images 0, HDS_FILTERBAR, height +16: layout 41 client 300 x 57 theme 0
+  items 0 0 100 57, 100 0 220 57
+  hit col 50: -1--1 100 -1 0-27 2 0 28-56 10 0 57-57 200 -1
+  hit col 92: -1--1 100 -1 0-27 4 0 28-56 20 0 57-57 200 -1
+  hit row 54: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 30 77 54 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 30 197 54 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 28 100 57 item 0
+hd1288 none, theme off, images 0, HDS_FILTERBAR, height -8: layout 41 client 300 x 33 theme 0
+  items 0 0 100 33, 100 0 220 33
+  hit col 50: -1--1 100 -1 0-15 2 0 16-32 10 0 33-33 200 -1
+  hit col 92: -1--1 100 -1 0-15 4 0 16-32 20 0 33-33 200 -1
+  hit row 30: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 18 77 30 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 18 197 30 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 16 100 33 item 0
+hd1288 none, theme off, images 0, HDS_BUTTONS|HDS_FILTERBAR, height +0: layout 41 client 300 x 41 theme 0
+  items 0 0 100 41, 100 0 220 41
+  hit col 50: -1--1 100 -1 0-19 2 0 20-40 10 0 41-41 200 -1
+  hit col 92: -1--1 100 -1 0-19 4 0 20-40 20 0 41-41 200 -1
+  hit row 38: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 22 77 38 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 22 197 38 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 20 100 41 item 0
+hd1288 none, theme off, images 0, HDS_BUTTONS|HDS_FILTERBAR, height +16: layout 41 client 300 x 57 theme 0
+  items 0 0 100 57, 100 0 220 57
+  hit col 50: -1--1 100 -1 0-27 2 0 28-56 10 0 57-57 200 -1
+  hit col 92: -1--1 100 -1 0-27 4 0 28-56 20 0 57-57 200 -1
+  hit row 54: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 30 77 54 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 30 197 54 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 28 100 57 item 0
+hd1288 none, theme off, images 0, HDS_BUTTONS|HDS_FILTERBAR, height -8: layout 41 client 300 x 33 theme 0
+  items 0 0 100 33, 100 0 220 33
+  hit col 50: -1--1 100 -1 0-15 2 0 16-32 10 0 33-33 200 -1
+  hit col 92: -1--1 100 -1 0-15 4 0 16-32 20 0 33-33 200 -1
+  hit row 30: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 18 77 30 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 18 197 30 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 16 100 33 item 0
+hd1288 none, theme off, images 0, HDS_BUTTONS, height +0: layout 20 client 300 x 20 theme 0
+  items 0 0 100 20, 100 0 220 20
+  hit col 50: -1--1 100 -1 0-19 2 0 20-20 200 -1
+  hit col 92: -1--1 100 -1 0-19 4 0 20-20 200 -1
+  hit row 17: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 none, theme off, images 0, HDS_BUTTONS, height +16: layout 20 client 300 x 36 theme 0
+  items 0 0 100 36, 100 0 220 36
+  hit col 50: -1--1 100 -1 0-35 2 0 36-36 200 -1
+  hit col 92: -1--1 100 -1 0-35 4 0 36-36 200 -1
+  hit row 33: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 none, theme off, images 0, HDS_BUTTONS, height -8: layout 20 client 300 x 12 theme 0
+  items 0 0 100 12, 100 0 220 12
+  hit col 50: -1--1 100 -1 0-11 2 0 12-12 200 -1
+  hit col 92: -1--1 100 -1 0-11 4 0 12-12 200 -1
+  hit row 9: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 none, theme off, images 16, HDS_FILTERBAR, height +0: layout 41 client 300 x 41 theme 0
+  items 0 0 100 41, 100 0 220 41
+  hit col 50: -1--1 100 -1 0-19 2 0 20-40 10 0 41-41 200 -1
+  hit col 92: -1--1 100 -1 0-19 4 0 20-40 20 0 41-41 200 -1
+  hit row 38: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 22 77 38 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 22 197 38 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 20 100 41 item 0
+hd1288 none, theme off, images 16, HDS_FILTERBAR, height +16: layout 41 client 300 x 57 theme 0
+  items 0 0 100 57, 100 0 220 57
+  hit col 50: -1--1 100 -1 0-27 2 0 28-56 10 0 57-57 200 -1
+  hit col 92: -1--1 100 -1 0-27 4 0 28-56 20 0 57-57 200 -1
+  hit row 54: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 30 77 54 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 30 197 54 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 28 100 57 item 0
+hd1288 none, theme off, images 16, HDS_FILTERBAR, height -8: layout 41 client 300 x 33 theme 0
+  items 0 0 100 33, 100 0 220 33
+  hit col 50: -1--1 100 -1 0-15 2 0 16-32 10 0 33-33 200 -1
+  hit col 92: -1--1 100 -1 0-15 4 0 16-32 20 0 33-33 200 -1
+  hit row 30: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 18 77 30 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 18 197 30 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 16 100 33 item 0
+hd1288 none, theme off, images 16, HDS_BUTTONS|HDS_FILTERBAR, height +0: layout 41 client 300 x 41 theme 0
+  items 0 0 100 41, 100 0 220 41
+  hit col 50: -1--1 100 -1 0-19 2 0 20-40 10 0 41-41 200 -1
+  hit col 92: -1--1 100 -1 0-19 4 0 20-40 20 0 41-41 200 -1
+  hit row 38: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 22 77 38 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 22 197 38 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 20 100 41 item 0
+hd1288 none, theme off, images 16, HDS_BUTTONS|HDS_FILTERBAR, height +16: layout 41 client 300 x 57 theme 0
+  items 0 0 100 57, 100 0 220 57
+  hit col 50: -1--1 100 -1 0-27 2 0 28-56 10 0 57-57 200 -1
+  hit col 92: -1--1 100 -1 0-27 4 0 28-56 20 0 57-57 200 -1
+  hit row 54: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 30 77 54 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 30 197 54 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 28 100 57 item 0
+hd1288 none, theme off, images 16, HDS_BUTTONS|HDS_FILTERBAR, height -8: layout 41 client 300 x 33 theme 0
+  items 0 0 100 33, 100 0 220 33
+  hit col 50: -1--1 100 -1 0-15 2 0 16-32 10 0 33-33 200 -1
+  hit col 92: -1--1 100 -1 0-15 4 0 16-32 20 0 33-33 200 -1
+  hit row 30: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 18 77 30 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 18 197 30 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 16 100 33 item 0
+hd1288 none, theme off, images 16, HDS_BUTTONS, height +0: layout 20 client 300 x 20 theme 0
+  items 0 0 100 20, 100 0 220 20
+  hit col 50: -1--1 100 -1 0-19 2 0 20-20 200 -1
+  hit col 92: -1--1 100 -1 0-19 4 0 20-20 200 -1
+  hit row 17: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 none, theme off, images 16, HDS_BUTTONS, height +16: layout 20 client 300 x 36 theme 0
+  items 0 0 100 36, 100 0 220 36
+  hit col 50: -1--1 100 -1 0-35 2 0 36-36 200 -1
+  hit col 92: -1--1 100 -1 0-35 4 0 36-36 200 -1
+  hit row 33: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 none, theme off, images 16, HDS_BUTTONS, height -8: layout 20 client 300 x 12 theme 0
+  items 0 0 100 12, 100 0 220 12
+  hit col 50: -1--1 100 -1 0-11 2 0 12-12 200 -1
+  hit col 92: -1--1 100 -1 0-11 4 0 12-12 200 -1
+  hit row 9: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 none, theme Explorer, images 0, HDS_FILTERBAR, height +0: layout 45 client 300 x 45 theme 1
+  items 0 0 100 45, 100 0 220 45
+  hit col 50: -1--1 100 -1 0-21 2 0 22-44 10 0 45-45 200 -1
+  hit col 92: -1--1 100 -1 0-21 4 0 22-44 20 0 45-45 200 -1
+  hit row 42: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 24 77 42 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 24 197 42 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 22 100 45 item 0
+hd1288 none, theme Explorer, images 0, HDS_FILTERBAR, height +16: layout 45 client 300 x 61 theme 1
+  items 0 0 100 61, 100 0 220 61
+  hit col 50: -1--1 100 -1 0-29 2 0 30-60 10 0 61-61 200 -1
+  hit col 92: -1--1 100 -1 0-29 4 0 30-60 20 0 61-61 200 -1
+  hit row 58: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 32 77 58 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 32 197 58 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 30 100 61 item 0
+hd1288 none, theme Explorer, images 0, HDS_FILTERBAR, height -8: layout 45 client 300 x 37 theme 1
+  items 0 0 100 37, 100 0 220 37
+  hit col 50: -1--1 100 -1 0-17 2 0 18-36 10 0 37-37 200 -1
+  hit col 92: -1--1 100 -1 0-17 4 0 18-36 20 0 37-37 200 -1
+  hit row 34: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 20 77 34 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 20 197 34 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 18 100 37 item 0
+hd1288 none, theme Explorer, images 0, HDS_BUTTONS|HDS_FILTERBAR, height +0: layout 45 client 300 x 45 theme 1
+  items 0 0 100 45, 100 0 220 45
+  hit col 50: -1--1 100 -1 0-21 2 0 22-44 10 0 45-45 200 -1
+  hit col 92: -1--1 100 -1 0-21 4 0 22-44 20 0 45-45 200 -1
+  hit row 42: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 24 77 42 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 24 197 42 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 22 100 45 item 0
+hd1288 none, theme Explorer, images 0, HDS_BUTTONS|HDS_FILTERBAR, height +16: layout 45 client 300 x 61 theme 1
+  items 0 0 100 61, 100 0 220 61
+  hit col 50: -1--1 100 -1 0-29 2 0 30-60 10 0 61-61 200 -1
+  hit col 92: -1--1 100 -1 0-29 4 0 30-60 20 0 61-61 200 -1
+  hit row 58: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 32 77 58 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 32 197 58 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 30 100 61 item 0
+hd1288 none, theme Explorer, images 0, HDS_BUTTONS|HDS_FILTERBAR, height -8: layout 45 client 300 x 37 theme 1
+  items 0 0 100 37, 100 0 220 37
+  hit col 50: -1--1 100 -1 0-17 2 0 18-36 10 0 37-37 200 -1
+  hit col 92: -1--1 100 -1 0-17 4 0 18-36 20 0 37-37 200 -1
+  hit row 34: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 20 77 34 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 20 197 34 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 18 100 37 item 0
+hd1288 none, theme Explorer, images 0, HDS_BUTTONS, height +0: layout 24 client 300 x 24 theme 1
+  items 0 0 100 24, 100 0 220 24
+  hit col 50: -1--1 100 -1 0-23 2 0 24-24 200 -1
+  hit col 92: -1--1 100 -1 0-23 4 0 24-24 200 -1
+  hit row 21: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 none, theme Explorer, images 0, HDS_BUTTONS, height +16: layout 24 client 300 x 40 theme 1
+  items 0 0 100 40, 100 0 220 40
+  hit col 50: -1--1 100 -1 0-39 2 0 40-40 200 -1
+  hit col 92: -1--1 100 -1 0-39 4 0 40-40 200 -1
+  hit row 37: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 none, theme Explorer, images 0, HDS_BUTTONS, height -8: layout 24 client 300 x 16 theme 1
+  items 0 0 100 16, 100 0 220 16
+  hit col 50: -1--1 100 -1 0-15 2 0 16-16 200 -1
+  hit col 92: -1--1 100 -1 0-15 4 0 16-16 200 -1
+  hit row 13: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 none, theme Explorer, images 16, HDS_FILTERBAR, height +0: layout 45 client 300 x 45 theme 1
+  items 0 0 100 45, 100 0 220 45
+  hit col 50: -1--1 100 -1 0-21 2 0 22-44 10 0 45-45 200 -1
+  hit col 92: -1--1 100 -1 0-21 4 0 22-44 20 0 45-45 200 -1
+  hit row 42: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 24 77 42 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 24 197 42 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 22 100 45 item 0
+hd1288 none, theme Explorer, images 16, HDS_FILTERBAR, height +16: layout 45 client 300 x 61 theme 1
+  items 0 0 100 61, 100 0 220 61
+  hit col 50: -1--1 100 -1 0-29 2 0 30-60 10 0 61-61 200 -1
+  hit col 92: -1--1 100 -1 0-29 4 0 30-60 20 0 61-61 200 -1
+  hit row 58: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 32 77 58 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 32 197 58 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 30 100 61 item 0
+hd1288 none, theme Explorer, images 16, HDS_FILTERBAR, height -8: layout 45 client 300 x 37 theme 1
+  items 0 0 100 37, 100 0 220 37
+  hit col 50: -1--1 100 -1 0-17 2 0 18-36 10 0 37-37 200 -1
+  hit col 92: -1--1 100 -1 0-17 4 0 18-36 20 0 37-37 200 -1
+  hit row 34: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 20 77 34 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 20 197 34 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 18 100 37 item 0
+hd1288 none, theme Explorer, images 16, HDS_BUTTONS|HDS_FILTERBAR, height +0: layout 45 client 300 x 45 theme 1
+  items 0 0 100 45, 100 0 220 45
+  hit col 50: -1--1 100 -1 0-21 2 0 22-44 10 0 45-45 200 -1
+  hit col 92: -1--1 100 -1 0-21 4 0 22-44 20 0 45-45 200 -1
+  hit row 42: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 24 77 42 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 24 197 42 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 22 100 45 item 0
+hd1288 none, theme Explorer, images 16, HDS_BUTTONS|HDS_FILTERBAR, height +16: layout 45 client 300 x 61 theme 1
+  items 0 0 100 61, 100 0 220 61
+  hit col 50: -1--1 100 -1 0-29 2 0 30-60 10 0 61-61 200 -1
+  hit col 92: -1--1 100 -1 0-29 4 0 30-60 20 0 61-61 200 -1
+  hit row 58: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 32 77 58 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 32 197 58 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 30 100 61 item 0
+hd1288 none, theme Explorer, images 16, HDS_BUTTONS|HDS_FILTERBAR, height -8: layout 45 client 300 x 37 theme 1
+  items 0 0 100 37, 100 0 220 37
+  hit col 50: -1--1 100 -1 0-17 2 0 18-36 10 0 37-37 200 -1
+  hit col 92: -1--1 100 -1 0-17 4 0 18-36 20 0 37-37 200 -1
+  hit row 34: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 20 77 34 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 20 197 34 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 18 100 37 item 0
+hd1288 none, theme Explorer, images 16, HDS_BUTTONS, height +0: layout 24 client 300 x 24 theme 1
+  items 0 0 100 24, 100 0 220 24
+  hit col 50: -1--1 100 -1 0-23 2 0 24-24 200 -1
+  hit col 92: -1--1 100 -1 0-23 4 0 24-24 200 -1
+  hit row 21: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 none, theme Explorer, images 16, HDS_BUTTONS, height +16: layout 24 client 300 x 40 theme 1
+  items 0 0 100 40, 100 0 220 40
+  hit col 50: -1--1 100 -1 0-39 2 0 40-40 200 -1
+  hit col 92: -1--1 100 -1 0-39 4 0 40-40 200 -1
+  hit row 37: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 none, theme Explorer, images 16, HDS_BUTTONS, height -8: layout 24 client 300 x 16 theme 1
+  items 0 0 100 16, 100 0 220 16
+  hit col 50: -1--1 100 -1 0-15 2 0 16-16 200 -1
+  hit col 92: -1--1 100 -1 0-15 4 0 16-16 200 -1
+  hit row 13: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Segoe UI -8, theme default, images 0, HDS_FILTERBAR, height +0: layout 40 client 300 x 40 theme 1
+  items 0 0 100 40, 100 0 220 40
+  hit col 50: -1--1 100 -1 0-18 2 0 19-39 10 0 40-40 200 -1
+  hit col 92: -1--1 100 -1 0-18 4 0 19-39 20 0 40-40 200 -1
+  hit row 37: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 21 77 36 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 21 197 36 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 19 100 40 item 0
+hd1288 Segoe UI -8, theme default, images 0, HDS_FILTERBAR, height +16: layout 40 client 300 x 56 theme 1
+  items 0 0 100 56, 100 0 220 56
+  hit col 50: -1--1 100 -1 0-26 2 0 27-55 10 0 56-56 200 -1
+  hit col 92: -1--1 100 -1 0-26 4 0 27-55 20 0 56-56 200 -1
+  hit row 53: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 29 77 52 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 29 197 52 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 27 100 56 item 0
+hd1288 Segoe UI -8, theme default, images 0, HDS_FILTERBAR, height -8: layout 40 client 300 x 32 theme 1
+  items 0 0 100 32, 100 0 220 32
+  hit col 50: -1--1 100 -1 0-14 2 0 15-31 10 0 32-32 200 -1
+  hit col 92: -1--1 100 -1 0-14 4 0 15-31 20 0 32-32 200 -1
+  hit row 29: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 17 77 28 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 17 197 28 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 15 100 32 item 0
+hd1288 Segoe UI -8, theme default, images 0, HDS_BUTTONS|HDS_FILTERBAR, height +0: layout 40 client 300 x 40 theme 1
+  items 0 0 100 40, 100 0 220 40
+  hit col 50: -1--1 100 -1 0-18 2 0 19-39 10 0 40-40 200 -1
+  hit col 92: -1--1 100 -1 0-18 4 0 19-39 20 0 40-40 200 -1
+  hit row 37: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 21 77 36 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 21 197 36 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 19 100 40 item 0
+hd1288 Segoe UI -8, theme default, images 0, HDS_BUTTONS|HDS_FILTERBAR, height +16: layout 40 client 300 x 56 theme 1
+  items 0 0 100 56, 100 0 220 56
+  hit col 50: -1--1 100 -1 0-26 2 0 27-55 10 0 56-56 200 -1
+  hit col 92: -1--1 100 -1 0-26 4 0 27-55 20 0 56-56 200 -1
+  hit row 53: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 29 77 52 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 29 197 52 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 27 100 56 item 0
+hd1288 Segoe UI -8, theme default, images 0, HDS_BUTTONS|HDS_FILTERBAR, height -8: layout 40 client 300 x 32 theme 1
+  items 0 0 100 32, 100 0 220 32
+  hit col 50: -1--1 100 -1 0-14 2 0 15-31 10 0 32-32 200 -1
+  hit col 92: -1--1 100 -1 0-14 4 0 15-31 20 0 32-32 200 -1
+  hit row 29: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 17 77 28 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 17 197 28 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 15 100 32 item 0
+hd1288 Segoe UI -8, theme default, images 0, HDS_BUTTONS, height +0: layout 24 client 300 x 24 theme 1
+  items 0 0 100 24, 100 0 220 24
+  hit col 50: -1--1 100 -1 0-23 2 0 24-24 200 -1
+  hit col 92: -1--1 100 -1 0-23 4 0 24-24 200 -1
+  hit row 21: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Segoe UI -8, theme default, images 0, HDS_BUTTONS, height +16: layout 24 client 300 x 40 theme 1
+  items 0 0 100 40, 100 0 220 40
+  hit col 50: -1--1 100 -1 0-39 2 0 40-40 200 -1
+  hit col 92: -1--1 100 -1 0-39 4 0 40-40 200 -1
+  hit row 37: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Segoe UI -8, theme default, images 0, HDS_BUTTONS, height -8: layout 24 client 300 x 16 theme 1
+  items 0 0 100 16, 100 0 220 16
+  hit col 50: -1--1 100 -1 0-15 2 0 16-16 200 -1
+  hit col 92: -1--1 100 -1 0-15 4 0 16-16 200 -1
+  hit row 13: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Segoe UI -8, theme default, images 16, HDS_FILTERBAR, height +0: layout 40 client 300 x 40 theme 1
+  items 0 0 100 40, 100 0 220 40
+  hit col 50: -1--1 100 -1 0-18 2 0 19-39 10 0 40-40 200 -1
+  hit col 92: -1--1 100 -1 0-18 4 0 19-39 20 0 40-40 200 -1
+  hit row 37: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 21 77 36 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 21 197 36 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 19 100 40 item 0
+hd1288 Segoe UI -8, theme default, images 16, HDS_FILTERBAR, height +16: layout 40 client 300 x 56 theme 1
+  items 0 0 100 56, 100 0 220 56
+  hit col 50: -1--1 100 -1 0-26 2 0 27-55 10 0 56-56 200 -1
+  hit col 92: -1--1 100 -1 0-26 4 0 27-55 20 0 56-56 200 -1
+  hit row 53: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 29 77 52 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 29 197 52 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 27 100 56 item 0
+hd1288 Segoe UI -8, theme default, images 16, HDS_FILTERBAR, height -8: layout 40 client 300 x 32 theme 1
+  items 0 0 100 32, 100 0 220 32
+  hit col 50: -1--1 100 -1 0-14 2 0 15-31 10 0 32-32 200 -1
+  hit col 92: -1--1 100 -1 0-14 4 0 15-31 20 0 32-32 200 -1
+  hit row 29: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 17 77 28 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 17 197 28 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 15 100 32 item 0
+hd1288 Segoe UI -8, theme default, images 16, HDS_BUTTONS|HDS_FILTERBAR, height +0: layout 40 client 300 x 40 theme 1
+  items 0 0 100 40, 100 0 220 40
+  hit col 50: -1--1 100 -1 0-18 2 0 19-39 10 0 40-40 200 -1
+  hit col 92: -1--1 100 -1 0-18 4 0 19-39 20 0 40-40 200 -1
+  hit row 37: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 21 77 36 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 21 197 36 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 19 100 40 item 0
+hd1288 Segoe UI -8, theme default, images 16, HDS_BUTTONS|HDS_FILTERBAR, height +16: layout 40 client 300 x 56 theme 1
+  items 0 0 100 56, 100 0 220 56
+  hit col 50: -1--1 100 -1 0-26 2 0 27-55 10 0 56-56 200 -1
+  hit col 92: -1--1 100 -1 0-26 4 0 27-55 20 0 56-56 200 -1
+  hit row 53: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 29 77 52 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 29 197 52 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 27 100 56 item 0
+hd1288 Segoe UI -8, theme default, images 16, HDS_BUTTONS|HDS_FILTERBAR, height -8: layout 40 client 300 x 32 theme 1
+  items 0 0 100 32, 100 0 220 32
+  hit col 50: -1--1 100 -1 0-14 2 0 15-31 10 0 32-32 200 -1
+  hit col 92: -1--1 100 -1 0-14 4 0 15-31 20 0 32-32 200 -1
+  hit row 29: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 17 77 28 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 17 197 28 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 15 100 32 item 0
+hd1288 Segoe UI -8, theme default, images 16, HDS_BUTTONS, height +0: layout 24 client 300 x 24 theme 1
+  items 0 0 100 24, 100 0 220 24
+  hit col 50: -1--1 100 -1 0-23 2 0 24-24 200 -1
+  hit col 92: -1--1 100 -1 0-23 4 0 24-24 200 -1
+  hit row 21: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Segoe UI -8, theme default, images 16, HDS_BUTTONS, height +16: layout 24 client 300 x 40 theme 1
+  items 0 0 100 40, 100 0 220 40
+  hit col 50: -1--1 100 -1 0-39 2 0 40-40 200 -1
+  hit col 92: -1--1 100 -1 0-39 4 0 40-40 200 -1
+  hit row 37: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Segoe UI -8, theme default, images 16, HDS_BUTTONS, height -8: layout 24 client 300 x 16 theme 1
+  items 0 0 100 16, 100 0 220 16
+  hit col 50: -1--1 100 -1 0-15 2 0 16-16 200 -1
+  hit col 92: -1--1 100 -1 0-15 4 0 16-16 200 -1
+  hit row 13: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Segoe UI -8, theme off, images 0, HDS_FILTERBAR, height +0: layout 31 client 300 x 31 theme 0
+  items 0 0 100 31, 100 0 220 31
+  hit col 50: -1--1 100 -1 0-14 2 0 15-30 10 0 31-31 200 -1
+  hit col 92: -1--1 100 -1 0-14 4 0 15-30 20 0 31-31 200 -1
+  hit row 28: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 17 77 28 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 17 197 28 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 15 100 31 item 0
+hd1288 Segoe UI -8, theme off, images 0, HDS_FILTERBAR, height +16: layout 31 client 300 x 47 theme 0
+  items 0 0 100 47, 100 0 220 47
+  hit col 50: -1--1 100 -1 0-22 2 0 23-46 10 0 47-47 200 -1
+  hit col 92: -1--1 100 -1 0-22 4 0 23-46 20 0 47-47 200 -1
+  hit row 44: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 25 77 44 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 25 197 44 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 23 100 47 item 0
+hd1288 Segoe UI -8, theme off, images 0, HDS_FILTERBAR, height -8: layout 31 client 300 x 23 theme 0
+  items 0 0 100 23, 100 0 220 23
+  hit col 50: -1--1 100 -1 0-10 2 0 11-22 10 0 23-23 200 -1
+  hit col 92: -1--1 100 -1 0-10 4 0 11-22 20 0 23-23 200 -1
+  hit row 20: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 13 77 20 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 13 197 20 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 11 100 23 item 0
+hd1288 Segoe UI -8, theme off, images 0, HDS_BUTTONS|HDS_FILTERBAR, height +0: layout 31 client 300 x 31 theme 0
+  items 0 0 100 31, 100 0 220 31
+  hit col 50: -1--1 100 -1 0-14 2 0 15-30 10 0 31-31 200 -1
+  hit col 92: -1--1 100 -1 0-14 4 0 15-30 20 0 31-31 200 -1
+  hit row 28: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 17 77 28 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 17 197 28 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 15 100 31 item 0
+hd1288 Segoe UI -8, theme off, images 0, HDS_BUTTONS|HDS_FILTERBAR, height +16: layout 31 client 300 x 47 theme 0
+  items 0 0 100 47, 100 0 220 47
+  hit col 50: -1--1 100 -1 0-22 2 0 23-46 10 0 47-47 200 -1
+  hit col 92: -1--1 100 -1 0-22 4 0 23-46 20 0 47-47 200 -1
+  hit row 44: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 25 77 44 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 25 197 44 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 23 100 47 item 0
+hd1288 Segoe UI -8, theme off, images 0, HDS_BUTTONS|HDS_FILTERBAR, height -8: layout 31 client 300 x 23 theme 0
+  items 0 0 100 23, 100 0 220 23
+  hit col 50: -1--1 100 -1 0-10 2 0 11-22 10 0 23-23 200 -1
+  hit col 92: -1--1 100 -1 0-10 4 0 11-22 20 0 23-23 200 -1
+  hit row 20: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 13 77 20 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 13 197 20 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 11 100 23 item 0
+hd1288 Segoe UI -8, theme off, images 0, HDS_BUTTONS, height +0: layout 15 client 300 x 15 theme 0
+  items 0 0 100 15, 100 0 220 15
+  hit col 50: -1--1 100 -1 0-14 2 0 15-15 200 -1
+  hit col 92: -1--1 100 -1 0-14 4 0 15-15 200 -1
+  hit row 12: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Segoe UI -8, theme off, images 0, HDS_BUTTONS, height +16: layout 15 client 300 x 31 theme 0
+  items 0 0 100 31, 100 0 220 31
+  hit col 50: -1--1 100 -1 0-30 2 0 31-31 200 -1
+  hit col 92: -1--1 100 -1 0-30 4 0 31-31 200 -1
+  hit row 28: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Segoe UI -8, theme off, images 0, HDS_BUTTONS, height -8: layout 15 client 300 x 7 theme 0
+  items 0 0 100 7, 100 0 220 7
+  hit col 50: -1--1 100 -1 0-6 2 0 7-7 200 -1
+  hit col 92: -1--1 100 -1 0-6 4 0 7-7 200 -1
+  hit row 4: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Segoe UI -8, theme off, images 16, HDS_FILTERBAR, height +0: layout 31 client 300 x 31 theme 0
+  items 0 0 100 31, 100 0 220 31
+  hit col 50: -1--1 100 -1 0-14 2 0 15-30 10 0 31-31 200 -1
+  hit col 92: -1--1 100 -1 0-14 4 0 15-30 20 0 31-31 200 -1
+  hit row 28: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 17 77 28 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 17 197 28 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 15 100 31 item 0
+hd1288 Segoe UI -8, theme off, images 16, HDS_FILTERBAR, height +16: layout 31 client 300 x 47 theme 0
+  items 0 0 100 47, 100 0 220 47
+  hit col 50: -1--1 100 -1 0-22 2 0 23-46 10 0 47-47 200 -1
+  hit col 92: -1--1 100 -1 0-22 4 0 23-46 20 0 47-47 200 -1
+  hit row 44: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 25 77 44 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 25 197 44 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 23 100 47 item 0
+hd1288 Segoe UI -8, theme off, images 16, HDS_FILTERBAR, height -8: layout 31 client 300 x 23 theme 0
+  items 0 0 100 23, 100 0 220 23
+  hit col 50: -1--1 100 -1 0-10 2 0 11-22 10 0 23-23 200 -1
+  hit col 92: -1--1 100 -1 0-10 4 0 11-22 20 0 23-23 200 -1
+  hit row 20: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 13 77 20 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 13 197 20 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 11 100 23 item 0
+hd1288 Segoe UI -8, theme off, images 16, HDS_BUTTONS|HDS_FILTERBAR, height +0: layout 31 client 300 x 31 theme 0
+  items 0 0 100 31, 100 0 220 31
+  hit col 50: -1--1 100 -1 0-14 2 0 15-30 10 0 31-31 200 -1
+  hit col 92: -1--1 100 -1 0-14 4 0 15-30 20 0 31-31 200 -1
+  hit row 28: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 17 77 28 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 17 197 28 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 15 100 31 item 0
+hd1288 Segoe UI -8, theme off, images 16, HDS_BUTTONS|HDS_FILTERBAR, height +16: layout 31 client 300 x 47 theme 0
+  items 0 0 100 47, 100 0 220 47
+  hit col 50: -1--1 100 -1 0-22 2 0 23-46 10 0 47-47 200 -1
+  hit col 92: -1--1 100 -1 0-22 4 0 23-46 20 0 47-47 200 -1
+  hit row 44: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 25 77 44 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 25 197 44 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 23 100 47 item 0
+hd1288 Segoe UI -8, theme off, images 16, HDS_BUTTONS|HDS_FILTERBAR, height -8: layout 31 client 300 x 23 theme 0
+  items 0 0 100 23, 100 0 220 23
+  hit col 50: -1--1 100 -1 0-10 2 0 11-22 10 0 23-23 200 -1
+  hit col 92: -1--1 100 -1 0-10 4 0 11-22 20 0 23-23 200 -1
+  hit row 20: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 13 77 20 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 13 197 20 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 11 100 23 item 0
+hd1288 Segoe UI -8, theme off, images 16, HDS_BUTTONS, height +0: layout 15 client 300 x 15 theme 0
+  items 0 0 100 15, 100 0 220 15
+  hit col 50: -1--1 100 -1 0-14 2 0 15-15 200 -1
+  hit col 92: -1--1 100 -1 0-14 4 0 15-15 200 -1
+  hit row 12: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Segoe UI -8, theme off, images 16, HDS_BUTTONS, height +16: layout 15 client 300 x 31 theme 0
+  items 0 0 100 31, 100 0 220 31
+  hit col 50: -1--1 100 -1 0-30 2 0 31-31 200 -1
+  hit col 92: -1--1 100 -1 0-30 4 0 31-31 200 -1
+  hit row 28: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Segoe UI -8, theme off, images 16, HDS_BUTTONS, height -8: layout 15 client 300 x 7 theme 0
+  items 0 0 100 7, 100 0 220 7
+  hit col 50: -1--1 100 -1 0-6 2 0 7-7 200 -1
+  hit col 92: -1--1 100 -1 0-6 4 0 7-7 200 -1
+  hit row 4: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Segoe UI -8, theme Explorer, images 0, HDS_FILTERBAR, height +0: layout 40 client 300 x 40 theme 1
+  items 0 0 100 40, 100 0 220 40
+  hit col 50: -1--1 100 -1 0-18 2 0 19-39 10 0 40-40 200 -1
+  hit col 92: -1--1 100 -1 0-18 4 0 19-39 20 0 40-40 200 -1
+  hit row 37: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 21 77 36 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 21 197 36 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 19 100 40 item 0
+hd1288 Segoe UI -8, theme Explorer, images 0, HDS_FILTERBAR, height +16: layout 40 client 300 x 56 theme 1
+  items 0 0 100 56, 100 0 220 56
+  hit col 50: -1--1 100 -1 0-26 2 0 27-55 10 0 56-56 200 -1
+  hit col 92: -1--1 100 -1 0-26 4 0 27-55 20 0 56-56 200 -1
+  hit row 53: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 29 77 52 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 29 197 52 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 27 100 56 item 0
+hd1288 Segoe UI -8, theme Explorer, images 0, HDS_FILTERBAR, height -8: layout 40 client 300 x 32 theme 1
+  items 0 0 100 32, 100 0 220 32
+  hit col 50: -1--1 100 -1 0-14 2 0 15-31 10 0 32-32 200 -1
+  hit col 92: -1--1 100 -1 0-14 4 0 15-31 20 0 32-32 200 -1
+  hit row 29: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 17 77 28 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 17 197 28 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 15 100 32 item 0
+hd1288 Segoe UI -8, theme Explorer, images 0, HDS_BUTTONS|HDS_FILTERBAR, height +0: layout 40 client 300 x 40 theme 1
+  items 0 0 100 40, 100 0 220 40
+  hit col 50: -1--1 100 -1 0-18 2 0 19-39 10 0 40-40 200 -1
+  hit col 92: -1--1 100 -1 0-18 4 0 19-39 20 0 40-40 200 -1
+  hit row 37: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 21 77 36 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 21 197 36 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 19 100 40 item 0
+hd1288 Segoe UI -8, theme Explorer, images 0, HDS_BUTTONS|HDS_FILTERBAR, height +16: layout 40 client 300 x 56 theme 1
+  items 0 0 100 56, 100 0 220 56
+  hit col 50: -1--1 100 -1 0-26 2 0 27-55 10 0 56-56 200 -1
+  hit col 92: -1--1 100 -1 0-26 4 0 27-55 20 0 56-56 200 -1
+  hit row 53: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 29 77 52 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 29 197 52 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 27 100 56 item 0
+hd1288 Segoe UI -8, theme Explorer, images 0, HDS_BUTTONS|HDS_FILTERBAR, height -8: layout 40 client 300 x 32 theme 1
+  items 0 0 100 32, 100 0 220 32
+  hit col 50: -1--1 100 -1 0-14 2 0 15-31 10 0 32-32 200 -1
+  hit col 92: -1--1 100 -1 0-14 4 0 15-31 20 0 32-32 200 -1
+  hit row 29: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 17 77 28 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 17 197 28 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 15 100 32 item 0
+hd1288 Segoe UI -8, theme Explorer, images 0, HDS_BUTTONS, height +0: layout 24 client 300 x 24 theme 1
+  items 0 0 100 24, 100 0 220 24
+  hit col 50: -1--1 100 -1 0-23 2 0 24-24 200 -1
+  hit col 92: -1--1 100 -1 0-23 4 0 24-24 200 -1
+  hit row 21: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Segoe UI -8, theme Explorer, images 0, HDS_BUTTONS, height +16: layout 24 client 300 x 40 theme 1
+  items 0 0 100 40, 100 0 220 40
+  hit col 50: -1--1 100 -1 0-39 2 0 40-40 200 -1
+  hit col 92: -1--1 100 -1 0-39 4 0 40-40 200 -1
+  hit row 37: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Segoe UI -8, theme Explorer, images 0, HDS_BUTTONS, height -8: layout 24 client 300 x 16 theme 1
+  items 0 0 100 16, 100 0 220 16
+  hit col 50: -1--1 100 -1 0-15 2 0 16-16 200 -1
+  hit col 92: -1--1 100 -1 0-15 4 0 16-16 200 -1
+  hit row 13: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Segoe UI -8, theme Explorer, images 16, HDS_FILTERBAR, height +0: layout 40 client 300 x 40 theme 1
+  items 0 0 100 40, 100 0 220 40
+  hit col 50: -1--1 100 -1 0-18 2 0 19-39 10 0 40-40 200 -1
+  hit col 92: -1--1 100 -1 0-18 4 0 19-39 20 0 40-40 200 -1
+  hit row 37: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 21 77 36 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 21 197 36 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 19 100 40 item 0
+hd1288 Segoe UI -8, theme Explorer, images 16, HDS_FILTERBAR, height +16: layout 40 client 300 x 56 theme 1
+  items 0 0 100 56, 100 0 220 56
+  hit col 50: -1--1 100 -1 0-26 2 0 27-55 10 0 56-56 200 -1
+  hit col 92: -1--1 100 -1 0-26 4 0 27-55 20 0 56-56 200 -1
+  hit row 53: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 29 77 52 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 29 197 52 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 27 100 56 item 0
+hd1288 Segoe UI -8, theme Explorer, images 16, HDS_FILTERBAR, height -8: layout 40 client 300 x 32 theme 1
+  items 0 0 100 32, 100 0 220 32
+  hit col 50: -1--1 100 -1 0-14 2 0 15-31 10 0 32-32 200 -1
+  hit col 92: -1--1 100 -1 0-14 4 0 15-31 20 0 32-32 200 -1
+  hit row 29: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 17 77 28 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 17 197 28 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 15 100 32 item 0
+hd1288 Segoe UI -8, theme Explorer, images 16, HDS_BUTTONS|HDS_FILTERBAR, height +0: layout 40 client 300 x 40 theme 1
+  items 0 0 100 40, 100 0 220 40
+  hit col 50: -1--1 100 -1 0-18 2 0 19-39 10 0 40-40 200 -1
+  hit col 92: -1--1 100 -1 0-18 4 0 19-39 20 0 40-40 200 -1
+  hit row 37: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 21 77 36 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 21 197 36 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 19 100 40 item 0
+hd1288 Segoe UI -8, theme Explorer, images 16, HDS_BUTTONS|HDS_FILTERBAR, height +16: layout 40 client 300 x 56 theme 1
+  items 0 0 100 56, 100 0 220 56
+  hit col 50: -1--1 100 -1 0-26 2 0 27-55 10 0 56-56 200 -1
+  hit col 92: -1--1 100 -1 0-26 4 0 27-55 20 0 56-56 200 -1
+  hit row 53: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 29 77 52 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 29 197 52 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 27 100 56 item 0
+hd1288 Segoe UI -8, theme Explorer, images 16, HDS_BUTTONS|HDS_FILTERBAR, height -8: layout 40 client 300 x 32 theme 1
+  items 0 0 100 32, 100 0 220 32
+  hit col 50: -1--1 100 -1 0-14 2 0 15-31 10 0 32-32 200 -1
+  hit col 92: -1--1 100 -1 0-14 4 0 15-31 20 0 32-32 200 -1
+  hit row 29: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 17 77 28 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 17 197 28 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 15 100 32 item 0
+hd1288 Segoe UI -8, theme Explorer, images 16, HDS_BUTTONS, height +0: layout 24 client 300 x 24 theme 1
+  items 0 0 100 24, 100 0 220 24
+  hit col 50: -1--1 100 -1 0-23 2 0 24-24 200 -1
+  hit col 92: -1--1 100 -1 0-23 4 0 24-24 200 -1
+  hit row 21: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Segoe UI -8, theme Explorer, images 16, HDS_BUTTONS, height +16: layout 24 client 300 x 40 theme 1
+  items 0 0 100 40, 100 0 220 40
+  hit col 50: -1--1 100 -1 0-39 2 0 40-40 200 -1
+  hit col 92: -1--1 100 -1 0-39 4 0 40-40 200 -1
+  hit row 37: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Segoe UI -8, theme Explorer, images 16, HDS_BUTTONS, height -8: layout 24 client 300 x 16 theme 1
+  items 0 0 100 16, 100 0 220 16
+  hit col 50: -1--1 100 -1 0-15 2 0 16-16 200 -1
+  hit col 92: -1--1 100 -1 0-15 4 0 16-16 200 -1
+  hit row 13: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Tahoma -11, theme default, images 0, HDS_FILTERBAR, height +0: layout 42 client 300 x 42 theme 1
+  items 0 0 100 42, 100 0 220 42
+  hit col 50: -1--1 100 -1 0-19 2 0 20-41 10 0 42-42 200 -1
+  hit col 92: -1--1 100 -1 0-19 4 0 20-41 20 0 42-42 200 -1
+  hit row 39: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 22 77 38 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 22 197 38 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 20 100 42 item 0
+hd1288 Tahoma -11, theme default, images 0, HDS_FILTERBAR, height +16: layout 42 client 300 x 58 theme 1
+  items 0 0 100 58, 100 0 220 58
+  hit col 50: -1--1 100 -1 0-27 2 0 28-57 10 0 58-58 200 -1
+  hit col 92: -1--1 100 -1 0-27 4 0 28-57 20 0 58-58 200 -1
+  hit row 55: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 30 77 54 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 30 197 54 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 28 100 58 item 0
+hd1288 Tahoma -11, theme default, images 0, HDS_FILTERBAR, height -8: layout 42 client 300 x 34 theme 1
+  items 0 0 100 34, 100 0 220 34
+  hit col 50: -1--1 100 -1 0-15 2 0 16-33 10 0 34-34 200 -1
+  hit col 92: -1--1 100 -1 0-15 4 0 16-33 20 0 34-34 200 -1
+  hit row 31: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 18 77 30 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 18 197 30 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 16 100 34 item 0
+hd1288 Tahoma -11, theme default, images 0, HDS_BUTTONS|HDS_FILTERBAR, height +0: layout 42 client 300 x 42 theme 1
+  items 0 0 100 42, 100 0 220 42
+  hit col 50: -1--1 100 -1 0-19 2 0 20-41 10 0 42-42 200 -1
+  hit col 92: -1--1 100 -1 0-19 4 0 20-41 20 0 42-42 200 -1
+  hit row 39: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 22 77 38 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 22 197 38 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 20 100 42 item 0
+hd1288 Tahoma -11, theme default, images 0, HDS_BUTTONS|HDS_FILTERBAR, height +16: layout 42 client 300 x 58 theme 1
+  items 0 0 100 58, 100 0 220 58
+  hit col 50: -1--1 100 -1 0-27 2 0 28-57 10 0 58-58 200 -1
+  hit col 92: -1--1 100 -1 0-27 4 0 28-57 20 0 58-58 200 -1
+  hit row 55: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 30 77 54 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 30 197 54 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 28 100 58 item 0
+hd1288 Tahoma -11, theme default, images 0, HDS_BUTTONS|HDS_FILTERBAR, height -8: layout 42 client 300 x 34 theme 1
+  items 0 0 100 34, 100 0 220 34
+  hit col 50: -1--1 100 -1 0-15 2 0 16-33 10 0 34-34 200 -1
+  hit col 92: -1--1 100 -1 0-15 4 0 16-33 20 0 34-34 200 -1
+  hit row 31: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 18 77 30 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 18 197 30 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 16 100 34 item 0
+hd1288 Tahoma -11, theme default, images 0, HDS_BUTTONS, height +0: layout 24 client 300 x 24 theme 1
+  items 0 0 100 24, 100 0 220 24
+  hit col 50: -1--1 100 -1 0-23 2 0 24-24 200 -1
+  hit col 92: -1--1 100 -1 0-23 4 0 24-24 200 -1
+  hit row 21: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Tahoma -11, theme default, images 0, HDS_BUTTONS, height +16: layout 24 client 300 x 40 theme 1
+  items 0 0 100 40, 100 0 220 40
+  hit col 50: -1--1 100 -1 0-39 2 0 40-40 200 -1
+  hit col 92: -1--1 100 -1 0-39 4 0 40-40 200 -1
+  hit row 37: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Tahoma -11, theme default, images 0, HDS_BUTTONS, height -8: layout 24 client 300 x 16 theme 1
+  items 0 0 100 16, 100 0 220 16
+  hit col 50: -1--1 100 -1 0-15 2 0 16-16 200 -1
+  hit col 92: -1--1 100 -1 0-15 4 0 16-16 200 -1
+  hit row 13: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Tahoma -11, theme default, images 16, HDS_FILTERBAR, height +0: layout 42 client 300 x 42 theme 1
+  items 0 0 100 42, 100 0 220 42
+  hit col 50: -1--1 100 -1 0-19 2 0 20-41 10 0 42-42 200 -1
+  hit col 92: -1--1 100 -1 0-19 4 0 20-41 20 0 42-42 200 -1
+  hit row 39: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 22 77 38 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 22 197 38 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 20 100 42 item 0
+hd1288 Tahoma -11, theme default, images 16, HDS_FILTERBAR, height +16: layout 42 client 300 x 58 theme 1
+  items 0 0 100 58, 100 0 220 58
+  hit col 50: -1--1 100 -1 0-27 2 0 28-57 10 0 58-58 200 -1
+  hit col 92: -1--1 100 -1 0-27 4 0 28-57 20 0 58-58 200 -1
+  hit row 55: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 30 77 54 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 30 197 54 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 28 100 58 item 0
+hd1288 Tahoma -11, theme default, images 16, HDS_FILTERBAR, height -8: layout 42 client 300 x 34 theme 1
+  items 0 0 100 34, 100 0 220 34
+  hit col 50: -1--1 100 -1 0-15 2 0 16-33 10 0 34-34 200 -1
+  hit col 92: -1--1 100 -1 0-15 4 0 16-33 20 0 34-34 200 -1
+  hit row 31: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 18 77 30 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 18 197 30 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 16 100 34 item 0
+hd1288 Tahoma -11, theme default, images 16, HDS_BUTTONS|HDS_FILTERBAR, height +0: layout 42 client 300 x 42 theme 1
+  items 0 0 100 42, 100 0 220 42
+  hit col 50: -1--1 100 -1 0-19 2 0 20-41 10 0 42-42 200 -1
+  hit col 92: -1--1 100 -1 0-19 4 0 20-41 20 0 42-42 200 -1
+  hit row 39: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 22 77 38 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 22 197 38 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 20 100 42 item 0
+hd1288 Tahoma -11, theme default, images 16, HDS_BUTTONS|HDS_FILTERBAR, height +16: layout 42 client 300 x 58 theme 1
+  items 0 0 100 58, 100 0 220 58
+  hit col 50: -1--1 100 -1 0-27 2 0 28-57 10 0 58-58 200 -1
+  hit col 92: -1--1 100 -1 0-27 4 0 28-57 20 0 58-58 200 -1
+  hit row 55: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 30 77 54 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 30 197 54 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 28 100 58 item 0
+hd1288 Tahoma -11, theme default, images 16, HDS_BUTTONS|HDS_FILTERBAR, height -8: layout 42 client 300 x 34 theme 1
+  items 0 0 100 34, 100 0 220 34
+  hit col 50: -1--1 100 -1 0-15 2 0 16-33 10 0 34-34 200 -1
+  hit col 92: -1--1 100 -1 0-15 4 0 16-33 20 0 34-34 200 -1
+  hit row 31: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 18 77 30 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 18 197 30 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 16 100 34 item 0
+hd1288 Tahoma -11, theme default, images 16, HDS_BUTTONS, height +0: layout 24 client 300 x 24 theme 1
+  items 0 0 100 24, 100 0 220 24
+  hit col 50: -1--1 100 -1 0-23 2 0 24-24 200 -1
+  hit col 92: -1--1 100 -1 0-23 4 0 24-24 200 -1
+  hit row 21: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Tahoma -11, theme default, images 16, HDS_BUTTONS, height +16: layout 24 client 300 x 40 theme 1
+  items 0 0 100 40, 100 0 220 40
+  hit col 50: -1--1 100 -1 0-39 2 0 40-40 200 -1
+  hit col 92: -1--1 100 -1 0-39 4 0 40-40 200 -1
+  hit row 37: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Tahoma -11, theme default, images 16, HDS_BUTTONS, height -8: layout 24 client 300 x 16 theme 1
+  items 0 0 100 16, 100 0 220 16
+  hit col 50: -1--1 100 -1 0-15 2 0 16-16 200 -1
+  hit col 92: -1--1 100 -1 0-15 4 0 16-16 200 -1
+  hit row 13: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Tahoma -11, theme off, images 0, HDS_FILTERBAR, height +0: layout 35 client 300 x 35 theme 0
+  items 0 0 100 35, 100 0 220 35
+  hit col 50: -1--1 100 -1 0-16 2 0 17-34 10 0 35-35 200 -1
+  hit col 92: -1--1 100 -1 0-16 4 0 17-34 20 0 35-35 200 -1
+  hit row 32: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 19 77 32 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 19 197 32 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 17 100 35 item 0
+hd1288 Tahoma -11, theme off, images 0, HDS_FILTERBAR, height +16: layout 35 client 300 x 51 theme 0
+  items 0 0 100 51, 100 0 220 51
+  hit col 50: -1--1 100 -1 0-24 2 0 25-50 10 0 51-51 200 -1
+  hit col 92: -1--1 100 -1 0-24 4 0 25-50 20 0 51-51 200 -1
+  hit row 48: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 27 77 48 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 27 197 48 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 25 100 51 item 0
+hd1288 Tahoma -11, theme off, images 0, HDS_FILTERBAR, height -8: layout 35 client 300 x 27 theme 0
+  items 0 0 100 27, 100 0 220 27
+  hit col 50: -1--1 100 -1 0-12 2 0 13-26 10 0 27-27 200 -1
+  hit col 92: -1--1 100 -1 0-12 4 0 13-26 20 0 27-27 200 -1
+  hit row 24: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 15 77 24 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 15 197 24 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 13 100 27 item 0
+hd1288 Tahoma -11, theme off, images 0, HDS_BUTTONS|HDS_FILTERBAR, height +0: layout 35 client 300 x 35 theme 0
+  items 0 0 100 35, 100 0 220 35
+  hit col 50: -1--1 100 -1 0-16 2 0 17-34 10 0 35-35 200 -1
+  hit col 92: -1--1 100 -1 0-16 4 0 17-34 20 0 35-35 200 -1
+  hit row 32: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 19 77 32 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 19 197 32 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 17 100 35 item 0
+hd1288 Tahoma -11, theme off, images 0, HDS_BUTTONS|HDS_FILTERBAR, height +16: layout 35 client 300 x 51 theme 0
+  items 0 0 100 51, 100 0 220 51
+  hit col 50: -1--1 100 -1 0-24 2 0 25-50 10 0 51-51 200 -1
+  hit col 92: -1--1 100 -1 0-24 4 0 25-50 20 0 51-51 200 -1
+  hit row 48: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 27 77 48 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 27 197 48 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 25 100 51 item 0
+hd1288 Tahoma -11, theme off, images 0, HDS_BUTTONS|HDS_FILTERBAR, height -8: layout 35 client 300 x 27 theme 0
+  items 0 0 100 27, 100 0 220 27
+  hit col 50: -1--1 100 -1 0-12 2 0 13-26 10 0 27-27 200 -1
+  hit col 92: -1--1 100 -1 0-12 4 0 13-26 20 0 27-27 200 -1
+  hit row 24: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 15 77 24 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 15 197 24 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 13 100 27 item 0
+hd1288 Tahoma -11, theme off, images 0, HDS_BUTTONS, height +0: layout 17 client 300 x 17 theme 0
+  items 0 0 100 17, 100 0 220 17
+  hit col 50: -1--1 100 -1 0-16 2 0 17-17 200 -1
+  hit col 92: -1--1 100 -1 0-16 4 0 17-17 200 -1
+  hit row 14: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Tahoma -11, theme off, images 0, HDS_BUTTONS, height +16: layout 17 client 300 x 33 theme 0
+  items 0 0 100 33, 100 0 220 33
+  hit col 50: -1--1 100 -1 0-32 2 0 33-33 200 -1
+  hit col 92: -1--1 100 -1 0-32 4 0 33-33 200 -1
+  hit row 30: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Tahoma -11, theme off, images 0, HDS_BUTTONS, height -8: layout 17 client 300 x 9 theme 0
+  items 0 0 100 9, 100 0 220 9
+  hit col 50: -1--1 100 -1 0-8 2 0 9-9 200 -1
+  hit col 92: -1--1 100 -1 0-8 4 0 9-9 200 -1
+  hit row 6: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Tahoma -11, theme off, images 16, HDS_FILTERBAR, height +0: layout 35 client 300 x 35 theme 0
+  items 0 0 100 35, 100 0 220 35
+  hit col 50: -1--1 100 -1 0-16 2 0 17-34 10 0 35-35 200 -1
+  hit col 92: -1--1 100 -1 0-16 4 0 17-34 20 0 35-35 200 -1
+  hit row 32: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 19 77 32 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 19 197 32 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 17 100 35 item 0
+hd1288 Tahoma -11, theme off, images 16, HDS_FILTERBAR, height +16: layout 35 client 300 x 51 theme 0
+  items 0 0 100 51, 100 0 220 51
+  hit col 50: -1--1 100 -1 0-24 2 0 25-50 10 0 51-51 200 -1
+  hit col 92: -1--1 100 -1 0-24 4 0 25-50 20 0 51-51 200 -1
+  hit row 48: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 27 77 48 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 27 197 48 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 25 100 51 item 0
+hd1288 Tahoma -11, theme off, images 16, HDS_FILTERBAR, height -8: layout 35 client 300 x 27 theme 0
+  items 0 0 100 27, 100 0 220 27
+  hit col 50: -1--1 100 -1 0-12 2 0 13-26 10 0 27-27 200 -1
+  hit col 92: -1--1 100 -1 0-12 4 0 13-26 20 0 27-27 200 -1
+  hit row 24: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 15 77 24 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 15 197 24 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 13 100 27 item 0
+hd1288 Tahoma -11, theme off, images 16, HDS_BUTTONS|HDS_FILTERBAR, height +0: layout 35 client 300 x 35 theme 0
+  items 0 0 100 35, 100 0 220 35
+  hit col 50: -1--1 100 -1 0-16 2 0 17-34 10 0 35-35 200 -1
+  hit col 92: -1--1 100 -1 0-16 4 0 17-34 20 0 35-35 200 -1
+  hit row 32: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 19 77 32 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 19 197 32 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 17 100 35 item 0
+hd1288 Tahoma -11, theme off, images 16, HDS_BUTTONS|HDS_FILTERBAR, height +16: layout 35 client 300 x 51 theme 0
+  items 0 0 100 51, 100 0 220 51
+  hit col 50: -1--1 100 -1 0-24 2 0 25-50 10 0 51-51 200 -1
+  hit col 92: -1--1 100 -1 0-24 4 0 25-50 20 0 51-51 200 -1
+  hit row 48: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 27 77 48 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 27 197 48 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 25 100 51 item 0
+hd1288 Tahoma -11, theme off, images 16, HDS_BUTTONS|HDS_FILTERBAR, height -8: layout 35 client 300 x 27 theme 0
+  items 0 0 100 27, 100 0 220 27
+  hit col 50: -1--1 100 -1 0-12 2 0 13-26 10 0 27-27 200 -1
+  hit col 92: -1--1 100 -1 0-12 4 0 13-26 20 0 27-27 200 -1
+  hit row 24: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 15 77 24 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 15 197 24 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 13 100 27 item 0
+hd1288 Tahoma -11, theme off, images 16, HDS_BUTTONS, height +0: layout 17 client 300 x 17 theme 0
+  items 0 0 100 17, 100 0 220 17
+  hit col 50: -1--1 100 -1 0-16 2 0 17-17 200 -1
+  hit col 92: -1--1 100 -1 0-16 4 0 17-17 200 -1
+  hit row 14: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Tahoma -11, theme off, images 16, HDS_BUTTONS, height +16: layout 17 client 300 x 33 theme 0
+  items 0 0 100 33, 100 0 220 33
+  hit col 50: -1--1 100 -1 0-32 2 0 33-33 200 -1
+  hit col 92: -1--1 100 -1 0-32 4 0 33-33 200 -1
+  hit row 30: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Tahoma -11, theme off, images 16, HDS_BUTTONS, height -8: layout 17 client 300 x 9 theme 0
+  items 0 0 100 9, 100 0 220 9
+  hit col 50: -1--1 100 -1 0-8 2 0 9-9 200 -1
+  hit col 92: -1--1 100 -1 0-8 4 0 9-9 200 -1
+  hit row 6: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Tahoma -11, theme Explorer, images 0, HDS_FILTERBAR, height +0: layout 42 client 300 x 42 theme 1
+  items 0 0 100 42, 100 0 220 42
+  hit col 50: -1--1 100 -1 0-19 2 0 20-41 10 0 42-42 200 -1
+  hit col 92: -1--1 100 -1 0-19 4 0 20-41 20 0 42-42 200 -1
+  hit row 39: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 22 77 38 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 22 197 38 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 20 100 42 item 0
+hd1288 Tahoma -11, theme Explorer, images 0, HDS_FILTERBAR, height +16: layout 42 client 300 x 58 theme 1
+  items 0 0 100 58, 100 0 220 58
+  hit col 50: -1--1 100 -1 0-27 2 0 28-57 10 0 58-58 200 -1
+  hit col 92: -1--1 100 -1 0-27 4 0 28-57 20 0 58-58 200 -1
+  hit row 55: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 30 77 54 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 30 197 54 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 28 100 58 item 0
+hd1288 Tahoma -11, theme Explorer, images 0, HDS_FILTERBAR, height -8: layout 42 client 300 x 34 theme 1
+  items 0 0 100 34, 100 0 220 34
+  hit col 50: -1--1 100 -1 0-15 2 0 16-33 10 0 34-34 200 -1
+  hit col 92: -1--1 100 -1 0-15 4 0 16-33 20 0 34-34 200 -1
+  hit row 31: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 18 77 30 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 18 197 30 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 16 100 34 item 0
+hd1288 Tahoma -11, theme Explorer, images 0, HDS_BUTTONS|HDS_FILTERBAR, height +0: layout 42 client 300 x 42 theme 1
+  items 0 0 100 42, 100 0 220 42
+  hit col 50: -1--1 100 -1 0-19 2 0 20-41 10 0 42-42 200 -1
+  hit col 92: -1--1 100 -1 0-19 4 0 20-41 20 0 42-42 200 -1
+  hit row 39: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 22 77 38 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 22 197 38 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 20 100 42 item 0
+hd1288 Tahoma -11, theme Explorer, images 0, HDS_BUTTONS|HDS_FILTERBAR, height +16: layout 42 client 300 x 58 theme 1
+  items 0 0 100 58, 100 0 220 58
+  hit col 50: -1--1 100 -1 0-27 2 0 28-57 10 0 58-58 200 -1
+  hit col 92: -1--1 100 -1 0-27 4 0 28-57 20 0 58-58 200 -1
+  hit row 55: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 30 77 54 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 30 197 54 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 28 100 58 item 0
+hd1288 Tahoma -11, theme Explorer, images 0, HDS_BUTTONS|HDS_FILTERBAR, height -8: layout 42 client 300 x 34 theme 1
+  items 0 0 100 34, 100 0 220 34
+  hit col 50: -1--1 100 -1 0-15 2 0 16-33 10 0 34-34 200 -1
+  hit col 92: -1--1 100 -1 0-15 4 0 16-33 20 0 34-34 200 -1
+  hit row 31: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 18 77 30 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 18 197 30 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 16 100 34 item 0
+hd1288 Tahoma -11, theme Explorer, images 0, HDS_BUTTONS, height +0: layout 24 client 300 x 24 theme 1
+  items 0 0 100 24, 100 0 220 24
+  hit col 50: -1--1 100 -1 0-23 2 0 24-24 200 -1
+  hit col 92: -1--1 100 -1 0-23 4 0 24-24 200 -1
+  hit row 21: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Tahoma -11, theme Explorer, images 0, HDS_BUTTONS, height +16: layout 24 client 300 x 40 theme 1
+  items 0 0 100 40, 100 0 220 40
+  hit col 50: -1--1 100 -1 0-39 2 0 40-40 200 -1
+  hit col 92: -1--1 100 -1 0-39 4 0 40-40 200 -1
+  hit row 37: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Tahoma -11, theme Explorer, images 0, HDS_BUTTONS, height -8: layout 24 client 300 x 16 theme 1
+  items 0 0 100 16, 100 0 220 16
+  hit col 50: -1--1 100 -1 0-15 2 0 16-16 200 -1
+  hit col 92: -1--1 100 -1 0-15 4 0 16-16 200 -1
+  hit row 13: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Tahoma -11, theme Explorer, images 16, HDS_FILTERBAR, height +0: layout 42 client 300 x 42 theme 1
+  items 0 0 100 42, 100 0 220 42
+  hit col 50: -1--1 100 -1 0-19 2 0 20-41 10 0 42-42 200 -1
+  hit col 92: -1--1 100 -1 0-19 4 0 20-41 20 0 42-42 200 -1
+  hit row 39: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 22 77 38 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 22 197 38 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 20 100 42 item 0
+hd1288 Tahoma -11, theme Explorer, images 16, HDS_FILTERBAR, height +16: layout 42 client 300 x 58 theme 1
+  items 0 0 100 58, 100 0 220 58
+  hit col 50: -1--1 100 -1 0-27 2 0 28-57 10 0 58-58 200 -1
+  hit col 92: -1--1 100 -1 0-27 4 0 28-57 20 0 58-58 200 -1
+  hit row 55: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 30 77 54 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 30 197 54 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 28 100 58 item 0
+hd1288 Tahoma -11, theme Explorer, images 16, HDS_FILTERBAR, height -8: layout 42 client 300 x 34 theme 1
+  items 0 0 100 34, 100 0 220 34
+  hit col 50: -1--1 100 -1 0-15 2 0 16-33 10 0 34-34 200 -1
+  hit col 92: -1--1 100 -1 0-15 4 0 16-33 20 0 34-34 200 -1
+  hit row 31: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 18 77 30 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 18 197 30 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 16 100 34 item 0
+hd1288 Tahoma -11, theme Explorer, images 16, HDS_BUTTONS|HDS_FILTERBAR, height +0: layout 42 client 300 x 42 theme 1
+  items 0 0 100 42, 100 0 220 42
+  hit col 50: -1--1 100 -1 0-19 2 0 20-41 10 0 42-42 200 -1
+  hit col 92: -1--1 100 -1 0-19 4 0 20-41 20 0 42-42 200 -1
+  hit row 39: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 22 77 38 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 22 197 38 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 20 100 42 item 0
+hd1288 Tahoma -11, theme Explorer, images 16, HDS_BUTTONS|HDS_FILTERBAR, height +16: layout 42 client 300 x 58 theme 1
+  items 0 0 100 58, 100 0 220 58
+  hit col 50: -1--1 100 -1 0-27 2 0 28-57 10 0 58-58 200 -1
+  hit col 92: -1--1 100 -1 0-27 4 0 28-57 20 0 58-58 200 -1
+  hit row 55: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 30 77 54 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 30 197 54 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 28 100 58 item 0
+hd1288 Tahoma -11, theme Explorer, images 16, HDS_BUTTONS|HDS_FILTERBAR, height -8: layout 42 client 300 x 34 theme 1
+  items 0 0 100 34, 100 0 220 34
+  hit col 50: -1--1 100 -1 0-15 2 0 16-33 10 0 34-34 200 -1
+  hit col 92: -1--1 100 -1 0-15 4 0 16-33 20 0 34-34 200 -1
+  hit row 31: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 18 77 30 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 18 197 30 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 16 100 34 item 0
+hd1288 Tahoma -11, theme Explorer, images 16, HDS_BUTTONS, height +0: layout 24 client 300 x 24 theme 1
+  items 0 0 100 24, 100 0 220 24
+  hit col 50: -1--1 100 -1 0-23 2 0 24-24 200 -1
+  hit col 92: -1--1 100 -1 0-23 4 0 24-24 200 -1
+  hit row 21: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Tahoma -11, theme Explorer, images 16, HDS_BUTTONS, height +16: layout 24 client 300 x 40 theme 1
+  items 0 0 100 40, 100 0 220 40
+  hit col 50: -1--1 100 -1 0-39 2 0 40-40 200 -1
+  hit col 92: -1--1 100 -1 0-39 4 0 40-40 200 -1
+  hit row 37: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Tahoma -11, theme Explorer, images 16, HDS_BUTTONS, height -8: layout 24 client 300 x 16 theme 1
+  items 0 0 100 16, 100 0 220 16
+  hit col 50: -1--1 100 -1 0-15 2 0 16-16 200 -1
+  hit col 92: -1--1 100 -1 0-15 4 0 16-16 200 -1
+  hit row 13: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Segoe UI -12, theme default, images 0, HDS_FILTERBAR, height +0: layout 44 client 300 x 44 theme 1
+  items 0 0 100 44, 100 0 220 44
+  hit col 50: -1--1 100 -1 0-20 2 0 21-43 10 0 44-44 200 -1
+  hit col 92: -1--1 100 -1 0-20 4 0 21-43 20 0 44-44 200 -1
+  hit row 41: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 23 77 40 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 23 197 40 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 21 100 44 item 0
+hd1288 Segoe UI -12, theme default, images 0, HDS_FILTERBAR, height +16: layout 44 client 300 x 60 theme 1
+  items 0 0 100 60, 100 0 220 60
+  hit col 50: -1--1 100 -1 0-28 2 0 29-59 10 0 60-60 200 -1
+  hit col 92: -1--1 100 -1 0-28 4 0 29-59 20 0 60-60 200 -1
+  hit row 57: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 31 77 56 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 31 197 56 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 29 100 60 item 0
+hd1288 Segoe UI -12, theme default, images 0, HDS_FILTERBAR, height -8: layout 44 client 300 x 36 theme 1
+  items 0 0 100 36, 100 0 220 36
+  hit col 50: -1--1 100 -1 0-16 2 0 17-35 10 0 36-36 200 -1
+  hit col 92: -1--1 100 -1 0-16 4 0 17-35 20 0 36-36 200 -1
+  hit row 33: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 19 77 32 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 19 197 32 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 17 100 36 item 0
+hd1288 Segoe UI -12, theme default, images 0, HDS_BUTTONS|HDS_FILTERBAR, height +0: layout 44 client 300 x 44 theme 1
+  items 0 0 100 44, 100 0 220 44
+  hit col 50: -1--1 100 -1 0-20 2 0 21-43 10 0 44-44 200 -1
+  hit col 92: -1--1 100 -1 0-20 4 0 21-43 20 0 44-44 200 -1
+  hit row 41: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 23 77 40 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 23 197 40 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 21 100 44 item 0
+hd1288 Segoe UI -12, theme default, images 0, HDS_BUTTONS|HDS_FILTERBAR, height +16: layout 44 client 300 x 60 theme 1
+  items 0 0 100 60, 100 0 220 60
+  hit col 50: -1--1 100 -1 0-28 2 0 29-59 10 0 60-60 200 -1
+  hit col 92: -1--1 100 -1 0-28 4 0 29-59 20 0 60-60 200 -1
+  hit row 57: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 31 77 56 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 31 197 56 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 29 100 60 item 0
+hd1288 Segoe UI -12, theme default, images 0, HDS_BUTTONS|HDS_FILTERBAR, height -8: layout 44 client 300 x 36 theme 1
+  items 0 0 100 36, 100 0 220 36
+  hit col 50: -1--1 100 -1 0-16 2 0 17-35 10 0 36-36 200 -1
+  hit col 92: -1--1 100 -1 0-16 4 0 17-35 20 0 36-36 200 -1
+  hit row 33: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 19 77 32 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 19 197 32 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 17 100 36 item 0
+hd1288 Segoe UI -12, theme default, images 0, HDS_BUTTONS, height +0: layout 24 client 300 x 24 theme 1
+  items 0 0 100 24, 100 0 220 24
+  hit col 50: -1--1 100 -1 0-23 2 0 24-24 200 -1
+  hit col 92: -1--1 100 -1 0-23 4 0 24-24 200 -1
+  hit row 21: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Segoe UI -12, theme default, images 0, HDS_BUTTONS, height +16: layout 24 client 300 x 40 theme 1
+  items 0 0 100 40, 100 0 220 40
+  hit col 50: -1--1 100 -1 0-39 2 0 40-40 200 -1
+  hit col 92: -1--1 100 -1 0-39 4 0 40-40 200 -1
+  hit row 37: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Segoe UI -12, theme default, images 0, HDS_BUTTONS, height -8: layout 24 client 300 x 16 theme 1
+  items 0 0 100 16, 100 0 220 16
+  hit col 50: -1--1 100 -1 0-15 2 0 16-16 200 -1
+  hit col 92: -1--1 100 -1 0-15 4 0 16-16 200 -1
+  hit row 13: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Segoe UI -12, theme default, images 16, HDS_FILTERBAR, height +0: layout 44 client 300 x 44 theme 1
+  items 0 0 100 44, 100 0 220 44
+  hit col 50: -1--1 100 -1 0-20 2 0 21-43 10 0 44-44 200 -1
+  hit col 92: -1--1 100 -1 0-20 4 0 21-43 20 0 44-44 200 -1
+  hit row 41: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 23 77 40 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 23 197 40 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 21 100 44 item 0
+hd1288 Segoe UI -12, theme default, images 16, HDS_FILTERBAR, height +16: layout 44 client 300 x 60 theme 1
+  items 0 0 100 60, 100 0 220 60
+  hit col 50: -1--1 100 -1 0-28 2 0 29-59 10 0 60-60 200 -1
+  hit col 92: -1--1 100 -1 0-28 4 0 29-59 20 0 60-60 200 -1
+  hit row 57: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 31 77 56 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 31 197 56 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 29 100 60 item 0
+hd1288 Segoe UI -12, theme default, images 16, HDS_FILTERBAR, height -8: layout 44 client 300 x 36 theme 1
+  items 0 0 100 36, 100 0 220 36
+  hit col 50: -1--1 100 -1 0-16 2 0 17-35 10 0 36-36 200 -1
+  hit col 92: -1--1 100 -1 0-16 4 0 17-35 20 0 36-36 200 -1
+  hit row 33: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 19 77 32 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 19 197 32 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 17 100 36 item 0
+hd1288 Segoe UI -12, theme default, images 16, HDS_BUTTONS|HDS_FILTERBAR, height +0: layout 44 client 300 x 44 theme 1
+  items 0 0 100 44, 100 0 220 44
+  hit col 50: -1--1 100 -1 0-20 2 0 21-43 10 0 44-44 200 -1
+  hit col 92: -1--1 100 -1 0-20 4 0 21-43 20 0 44-44 200 -1
+  hit row 41: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 23 77 40 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 23 197 40 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 21 100 44 item 0
+hd1288 Segoe UI -12, theme default, images 16, HDS_BUTTONS|HDS_FILTERBAR, height +16: layout 44 client 300 x 60 theme 1
+  items 0 0 100 60, 100 0 220 60
+  hit col 50: -1--1 100 -1 0-28 2 0 29-59 10 0 60-60 200 -1
+  hit col 92: -1--1 100 -1 0-28 4 0 29-59 20 0 60-60 200 -1
+  hit row 57: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 31 77 56 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 31 197 56 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 29 100 60 item 0
+hd1288 Segoe UI -12, theme default, images 16, HDS_BUTTONS|HDS_FILTERBAR, height -8: layout 44 client 300 x 36 theme 1
+  items 0 0 100 36, 100 0 220 36
+  hit col 50: -1--1 100 -1 0-16 2 0 17-35 10 0 36-36 200 -1
+  hit col 92: -1--1 100 -1 0-16 4 0 17-35 20 0 36-36 200 -1
+  hit row 33: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 19 77 32 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 19 197 32 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 17 100 36 item 0
+hd1288 Segoe UI -12, theme default, images 16, HDS_BUTTONS, height +0: layout 24 client 300 x 24 theme 1
+  items 0 0 100 24, 100 0 220 24
+  hit col 50: -1--1 100 -1 0-23 2 0 24-24 200 -1
+  hit col 92: -1--1 100 -1 0-23 4 0 24-24 200 -1
+  hit row 21: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Segoe UI -12, theme default, images 16, HDS_BUTTONS, height +16: layout 24 client 300 x 40 theme 1
+  items 0 0 100 40, 100 0 220 40
+  hit col 50: -1--1 100 -1 0-39 2 0 40-40 200 -1
+  hit col 92: -1--1 100 -1 0-39 4 0 40-40 200 -1
+  hit row 37: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Segoe UI -12, theme default, images 16, HDS_BUTTONS, height -8: layout 24 client 300 x 16 theme 1
+  items 0 0 100 16, 100 0 220 16
+  hit col 50: -1--1 100 -1 0-15 2 0 16-16 200 -1
+  hit col 92: -1--1 100 -1 0-15 4 0 16-16 200 -1
+  hit row 13: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Segoe UI -12, theme off, images 0, HDS_FILTERBAR, height +0: layout 39 client 300 x 39 theme 0
+  items 0 0 100 39, 100 0 220 39
+  hit col 50: -1--1 100 -1 0-18 2 0 19-38 10 0 39-39 200 -1
+  hit col 92: -1--1 100 -1 0-18 4 0 19-38 20 0 39-39 200 -1
+  hit row 36: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 21 77 36 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 21 197 36 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 19 100 39 item 0
+hd1288 Segoe UI -12, theme off, images 0, HDS_FILTERBAR, height +16: layout 39 client 300 x 55 theme 0
+  items 0 0 100 55, 100 0 220 55
+  hit col 50: -1--1 100 -1 0-26 2 0 27-54 10 0 55-55 200 -1
+  hit col 92: -1--1 100 -1 0-26 4 0 27-54 20 0 55-55 200 -1
+  hit row 52: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 29 77 52 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 29 197 52 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 27 100 55 item 0
+hd1288 Segoe UI -12, theme off, images 0, HDS_FILTERBAR, height -8: layout 39 client 300 x 31 theme 0
+  items 0 0 100 31, 100 0 220 31
+  hit col 50: -1--1 100 -1 0-14 2 0 15-30 10 0 31-31 200 -1
+  hit col 92: -1--1 100 -1 0-14 4 0 15-30 20 0 31-31 200 -1
+  hit row 28: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 17 77 28 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 17 197 28 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 15 100 31 item 0
+hd1288 Segoe UI -12, theme off, images 0, HDS_BUTTONS|HDS_FILTERBAR, height +0: layout 39 client 300 x 39 theme 0
+  items 0 0 100 39, 100 0 220 39
+  hit col 50: -1--1 100 -1 0-18 2 0 19-38 10 0 39-39 200 -1
+  hit col 92: -1--1 100 -1 0-18 4 0 19-38 20 0 39-39 200 -1
+  hit row 36: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 21 77 36 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 21 197 36 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 19 100 39 item 0
+hd1288 Segoe UI -12, theme off, images 0, HDS_BUTTONS|HDS_FILTERBAR, height +16: layout 39 client 300 x 55 theme 0
+  items 0 0 100 55, 100 0 220 55
+  hit col 50: -1--1 100 -1 0-26 2 0 27-54 10 0 55-55 200 -1
+  hit col 92: -1--1 100 -1 0-26 4 0 27-54 20 0 55-55 200 -1
+  hit row 52: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 29 77 52 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 29 197 52 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 27 100 55 item 0
+hd1288 Segoe UI -12, theme off, images 0, HDS_BUTTONS|HDS_FILTERBAR, height -8: layout 39 client 300 x 31 theme 0
+  items 0 0 100 31, 100 0 220 31
+  hit col 50: -1--1 100 -1 0-14 2 0 15-30 10 0 31-31 200 -1
+  hit col 92: -1--1 100 -1 0-14 4 0 15-30 20 0 31-31 200 -1
+  hit row 28: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 17 77 28 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 17 197 28 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 15 100 31 item 0
+hd1288 Segoe UI -12, theme off, images 0, HDS_BUTTONS, height +0: layout 19 client 300 x 19 theme 0
+  items 0 0 100 19, 100 0 220 19
+  hit col 50: -1--1 100 -1 0-18 2 0 19-19 200 -1
+  hit col 92: -1--1 100 -1 0-18 4 0 19-19 200 -1
+  hit row 16: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Segoe UI -12, theme off, images 0, HDS_BUTTONS, height +16: layout 19 client 300 x 35 theme 0
+  items 0 0 100 35, 100 0 220 35
+  hit col 50: -1--1 100 -1 0-34 2 0 35-35 200 -1
+  hit col 92: -1--1 100 -1 0-34 4 0 35-35 200 -1
+  hit row 32: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Segoe UI -12, theme off, images 0, HDS_BUTTONS, height -8: layout 19 client 300 x 11 theme 0
+  items 0 0 100 11, 100 0 220 11
+  hit col 50: -1--1 100 -1 0-10 2 0 11-11 200 -1
+  hit col 92: -1--1 100 -1 0-10 4 0 11-11 200 -1
+  hit row 8: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Segoe UI -12, theme off, images 16, HDS_FILTERBAR, height +0: layout 39 client 300 x 39 theme 0
+  items 0 0 100 39, 100 0 220 39
+  hit col 50: -1--1 100 -1 0-18 2 0 19-38 10 0 39-39 200 -1
+  hit col 92: -1--1 100 -1 0-18 4 0 19-38 20 0 39-39 200 -1
+  hit row 36: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 21 77 36 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 21 197 36 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 19 100 39 item 0
+hd1288 Segoe UI -12, theme off, images 16, HDS_FILTERBAR, height +16: layout 39 client 300 x 55 theme 0
+  items 0 0 100 55, 100 0 220 55
+  hit col 50: -1--1 100 -1 0-26 2 0 27-54 10 0 55-55 200 -1
+  hit col 92: -1--1 100 -1 0-26 4 0 27-54 20 0 55-55 200 -1
+  hit row 52: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 29 77 52 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 29 197 52 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 27 100 55 item 0
+hd1288 Segoe UI -12, theme off, images 16, HDS_FILTERBAR, height -8: layout 39 client 300 x 31 theme 0
+  items 0 0 100 31, 100 0 220 31
+  hit col 50: -1--1 100 -1 0-14 2 0 15-30 10 0 31-31 200 -1
+  hit col 92: -1--1 100 -1 0-14 4 0 15-30 20 0 31-31 200 -1
+  hit row 28: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 17 77 28 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 17 197 28 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 15 100 31 item 0
+hd1288 Segoe UI -12, theme off, images 16, HDS_BUTTONS|HDS_FILTERBAR, height +0: layout 39 client 300 x 39 theme 0
+  items 0 0 100 39, 100 0 220 39
+  hit col 50: -1--1 100 -1 0-18 2 0 19-38 10 0 39-39 200 -1
+  hit col 92: -1--1 100 -1 0-18 4 0 19-38 20 0 39-39 200 -1
+  hit row 36: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 21 77 36 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 21 197 36 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 19 100 39 item 0
+hd1288 Segoe UI -12, theme off, images 16, HDS_BUTTONS|HDS_FILTERBAR, height +16: layout 39 client 300 x 55 theme 0
+  items 0 0 100 55, 100 0 220 55
+  hit col 50: -1--1 100 -1 0-26 2 0 27-54 10 0 55-55 200 -1
+  hit col 92: -1--1 100 -1 0-26 4 0 27-54 20 0 55-55 200 -1
+  hit row 52: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 29 77 52 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 29 197 52 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 27 100 55 item 0
+hd1288 Segoe UI -12, theme off, images 16, HDS_BUTTONS|HDS_FILTERBAR, height -8: layout 39 client 300 x 31 theme 0
+  items 0 0 100 31, 100 0 220 31
+  hit col 50: -1--1 100 -1 0-14 2 0 15-30 10 0 31-31 200 -1
+  hit col 92: -1--1 100 -1 0-14 4 0 15-30 20 0 31-31 200 -1
+  hit row 28: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 17 77 28 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 17 197 28 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 15 100 31 item 0
+hd1288 Segoe UI -12, theme off, images 16, HDS_BUTTONS, height +0: layout 19 client 300 x 19 theme 0
+  items 0 0 100 19, 100 0 220 19
+  hit col 50: -1--1 100 -1 0-18 2 0 19-19 200 -1
+  hit col 92: -1--1 100 -1 0-18 4 0 19-19 200 -1
+  hit row 16: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Segoe UI -12, theme off, images 16, HDS_BUTTONS, height +16: layout 19 client 300 x 35 theme 0
+  items 0 0 100 35, 100 0 220 35
+  hit col 50: -1--1 100 -1 0-34 2 0 35-35 200 -1
+  hit col 92: -1--1 100 -1 0-34 4 0 35-35 200 -1
+  hit row 32: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Segoe UI -12, theme off, images 16, HDS_BUTTONS, height -8: layout 19 client 300 x 11 theme 0
+  items 0 0 100 11, 100 0 220 11
+  hit col 50: -1--1 100 -1 0-10 2 0 11-11 200 -1
+  hit col 92: -1--1 100 -1 0-10 4 0 11-11 200 -1
+  hit row 8: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Segoe UI -12, theme Explorer, images 0, HDS_FILTERBAR, height +0: layout 44 client 300 x 44 theme 1
+  items 0 0 100 44, 100 0 220 44
+  hit col 50: -1--1 100 -1 0-20 2 0 21-43 10 0 44-44 200 -1
+  hit col 92: -1--1 100 -1 0-20 4 0 21-43 20 0 44-44 200 -1
+  hit row 41: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 23 77 40 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 23 197 40 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 21 100 44 item 0
+hd1288 Segoe UI -12, theme Explorer, images 0, HDS_FILTERBAR, height +16: layout 44 client 300 x 60 theme 1
+  items 0 0 100 60, 100 0 220 60
+  hit col 50: -1--1 100 -1 0-28 2 0 29-59 10 0 60-60 200 -1
+  hit col 92: -1--1 100 -1 0-28 4 0 29-59 20 0 60-60 200 -1
+  hit row 57: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 31 77 56 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 31 197 56 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 29 100 60 item 0
+hd1288 Segoe UI -12, theme Explorer, images 0, HDS_FILTERBAR, height -8: layout 44 client 300 x 36 theme 1
+  items 0 0 100 36, 100 0 220 36
+  hit col 50: -1--1 100 -1 0-16 2 0 17-35 10 0 36-36 200 -1
+  hit col 92: -1--1 100 -1 0-16 4 0 17-35 20 0 36-36 200 -1
+  hit row 33: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 19 77 32 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 19 197 32 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 17 100 36 item 0
+hd1288 Segoe UI -12, theme Explorer, images 0, HDS_BUTTONS|HDS_FILTERBAR, height +0: layout 44 client 300 x 44 theme 1
+  items 0 0 100 44, 100 0 220 44
+  hit col 50: -1--1 100 -1 0-20 2 0 21-43 10 0 44-44 200 -1
+  hit col 92: -1--1 100 -1 0-20 4 0 21-43 20 0 44-44 200 -1
+  hit row 41: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 23 77 40 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 23 197 40 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 21 100 44 item 0
+hd1288 Segoe UI -12, theme Explorer, images 0, HDS_BUTTONS|HDS_FILTERBAR, height +16: layout 44 client 300 x 60 theme 1
+  items 0 0 100 60, 100 0 220 60
+  hit col 50: -1--1 100 -1 0-28 2 0 29-59 10 0 60-60 200 -1
+  hit col 92: -1--1 100 -1 0-28 4 0 29-59 20 0 60-60 200 -1
+  hit row 57: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 31 77 56 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 31 197 56 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 29 100 60 item 0
+hd1288 Segoe UI -12, theme Explorer, images 0, HDS_BUTTONS|HDS_FILTERBAR, height -8: layout 44 client 300 x 36 theme 1
+  items 0 0 100 36, 100 0 220 36
+  hit col 50: -1--1 100 -1 0-16 2 0 17-35 10 0 36-36 200 -1
+  hit col 92: -1--1 100 -1 0-16 4 0 17-35 20 0 36-36 200 -1
+  hit row 33: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 19 77 32 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 19 197 32 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 17 100 36 item 0
+hd1288 Segoe UI -12, theme Explorer, images 0, HDS_BUTTONS, height +0: layout 24 client 300 x 24 theme 1
+  items 0 0 100 24, 100 0 220 24
+  hit col 50: -1--1 100 -1 0-23 2 0 24-24 200 -1
+  hit col 92: -1--1 100 -1 0-23 4 0 24-24 200 -1
+  hit row 21: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Segoe UI -12, theme Explorer, images 0, HDS_BUTTONS, height +16: layout 24 client 300 x 40 theme 1
+  items 0 0 100 40, 100 0 220 40
+  hit col 50: -1--1 100 -1 0-39 2 0 40-40 200 -1
+  hit col 92: -1--1 100 -1 0-39 4 0 40-40 200 -1
+  hit row 37: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Segoe UI -12, theme Explorer, images 0, HDS_BUTTONS, height -8: layout 24 client 300 x 16 theme 1
+  items 0 0 100 16, 100 0 220 16
+  hit col 50: -1--1 100 -1 0-15 2 0 16-16 200 -1
+  hit col 92: -1--1 100 -1 0-15 4 0 16-16 200 -1
+  hit row 13: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Segoe UI -12, theme Explorer, images 16, HDS_FILTERBAR, height +0: layout 44 client 300 x 44 theme 1
+  items 0 0 100 44, 100 0 220 44
+  hit col 50: -1--1 100 -1 0-20 2 0 21-43 10 0 44-44 200 -1
+  hit col 92: -1--1 100 -1 0-20 4 0 21-43 20 0 44-44 200 -1
+  hit row 41: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 23 77 40 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 23 197 40 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 21 100 44 item 0
+hd1288 Segoe UI -12, theme Explorer, images 16, HDS_FILTERBAR, height +16: layout 44 client 300 x 60 theme 1
+  items 0 0 100 60, 100 0 220 60
+  hit col 50: -1--1 100 -1 0-28 2 0 29-59 10 0 60-60 200 -1
+  hit col 92: -1--1 100 -1 0-28 4 0 29-59 20 0 60-60 200 -1
+  hit row 57: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 31 77 56 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 31 197 56 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 29 100 60 item 0
+hd1288 Segoe UI -12, theme Explorer, images 16, HDS_FILTERBAR, height -8: layout 44 client 300 x 36 theme 1
+  items 0 0 100 36, 100 0 220 36
+  hit col 50: -1--1 100 -1 0-16 2 0 17-35 10 0 36-36 200 -1
+  hit col 92: -1--1 100 -1 0-16 4 0 17-35 20 0 36-36 200 -1
+  hit row 33: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 19 77 32 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 19 197 32 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 17 100 36 item 0
+hd1288 Segoe UI -12, theme Explorer, images 16, HDS_BUTTONS|HDS_FILTERBAR, height +0: layout 44 client 300 x 44 theme 1
+  items 0 0 100 44, 100 0 220 44
+  hit col 50: -1--1 100 -1 0-20 2 0 21-43 10 0 44-44 200 -1
+  hit col 92: -1--1 100 -1 0-20 4 0 21-43 20 0 44-44 200 -1
+  hit row 41: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 23 77 40 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 23 197 40 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 21 100 44 item 0
+hd1288 Segoe UI -12, theme Explorer, images 16, HDS_BUTTONS|HDS_FILTERBAR, height +16: layout 44 client 300 x 60 theme 1
+  items 0 0 100 60, 100 0 220 60
+  hit col 50: -1--1 100 -1 0-28 2 0 29-59 10 0 60-60 200 -1
+  hit col 92: -1--1 100 -1 0-28 4 0 29-59 20 0 60-60 200 -1
+  hit row 57: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 31 77 56 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 31 197 56 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 29 100 60 item 0
+hd1288 Segoe UI -12, theme Explorer, images 16, HDS_BUTTONS|HDS_FILTERBAR, height -8: layout 44 client 300 x 36 theme 1
+  items 0 0 100 36, 100 0 220 36
+  hit col 50: -1--1 100 -1 0-16 2 0 17-35 10 0 36-36 200 -1
+  hit col 92: -1--1 100 -1 0-16 4 0 17-35 20 0 36-36 200 -1
+  hit row 33: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 19 77 32 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 19 197 32 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 17 100 36 item 0
+hd1288 Segoe UI -12, theme Explorer, images 16, HDS_BUTTONS, height +0: layout 24 client 300 x 24 theme 1
+  items 0 0 100 24, 100 0 220 24
+  hit col 50: -1--1 100 -1 0-23 2 0 24-24 200 -1
+  hit col 92: -1--1 100 -1 0-23 4 0 24-24 200 -1
+  hit row 21: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Segoe UI -12, theme Explorer, images 16, HDS_BUTTONS, height +16: layout 24 client 300 x 40 theme 1
+  items 0 0 100 40, 100 0 220 40
+  hit col 50: -1--1 100 -1 0-39 2 0 40-40 200 -1
+  hit col 92: -1--1 100 -1 0-39 4 0 40-40 200 -1
+  hit row 37: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Segoe UI -12, theme Explorer, images 16, HDS_BUTTONS, height -8: layout 24 client 300 x 16 theme 1
+  items 0 0 100 16, 100 0 220 16
+  hit col 50: -1--1 100 -1 0-15 2 0 16-16 200 -1
+  hit col 92: -1--1 100 -1 0-15 4 0 16-16 200 -1
+  hit row 13: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Arial -20, theme default, images 0, HDS_FILTERBAR, height +0: layout 55 client 300 x 55 theme 1
+  items 0 0 100 55, 100 0 220 55
+  hit col 50: -1--1 100 -1 0-26 2 0 27-54 10 0 55-55 200 -1
+  hit col 92: -1--1 100 -1 0-26 4 0 27-54 20 0 55-55 200 -1
+  hit row 52: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 29 77 52 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 29 197 52 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 27 100 55 item 0
+hd1288 Arial -20, theme default, images 0, HDS_FILTERBAR, height +16: layout 55 client 300 x 71 theme 1
+  items 0 0 100 71, 100 0 220 71
+  hit col 50: -1--1 100 -1 0-34 2 0 35-70 10 0 71-71 200 -1
+  hit col 92: -1--1 100 -1 0-34 4 0 35-70 20 0 71-71 200 -1
+  hit row 68: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 37 77 68 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 37 197 68 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 35 100 71 item 0
+hd1288 Arial -20, theme default, images 0, HDS_FILTERBAR, height -8: layout 55 client 300 x 47 theme 1
+  items 0 0 100 47, 100 0 220 47
+  hit col 50: -1--1 100 -1 0-22 2 0 23-46 10 0 47-47 200 -1
+  hit col 92: -1--1 100 -1 0-22 4 0 23-46 20 0 47-47 200 -1
+  hit row 44: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 25 77 44 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 25 197 44 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 23 100 47 item 0
+hd1288 Arial -20, theme default, images 0, HDS_BUTTONS|HDS_FILTERBAR, height +0: layout 55 client 300 x 55 theme 1
+  items 0 0 100 55, 100 0 220 55
+  hit col 50: -1--1 100 -1 0-26 2 0 27-54 10 0 55-55 200 -1
+  hit col 92: -1--1 100 -1 0-26 4 0 27-54 20 0 55-55 200 -1
+  hit row 52: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 29 77 52 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 29 197 52 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 27 100 55 item 0
+hd1288 Arial -20, theme default, images 0, HDS_BUTTONS|HDS_FILTERBAR, height +16: layout 55 client 300 x 71 theme 1
+  items 0 0 100 71, 100 0 220 71
+  hit col 50: -1--1 100 -1 0-34 2 0 35-70 10 0 71-71 200 -1
+  hit col 92: -1--1 100 -1 0-34 4 0 35-70 20 0 71-71 200 -1
+  hit row 68: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 37 77 68 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 37 197 68 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 35 100 71 item 0
+hd1288 Arial -20, theme default, images 0, HDS_BUTTONS|HDS_FILTERBAR, height -8: layout 55 client 300 x 47 theme 1
+  items 0 0 100 47, 100 0 220 47
+  hit col 50: -1--1 100 -1 0-22 2 0 23-46 10 0 47-47 200 -1
+  hit col 92: -1--1 100 -1 0-22 4 0 23-46 20 0 47-47 200 -1
+  hit row 44: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 25 77 44 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 25 197 44 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 23 100 47 item 0
+hd1288 Arial -20, theme default, images 0, HDS_BUTTONS, height +0: layout 27 client 300 x 27 theme 1
+  items 0 0 100 27, 100 0 220 27
+  hit col 50: -1--1 100 -1 0-26 2 0 27-27 200 -1
+  hit col 92: -1--1 100 -1 0-26 4 0 27-27 200 -1
+  hit row 24: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Arial -20, theme default, images 0, HDS_BUTTONS, height +16: layout 27 client 300 x 43 theme 1
+  items 0 0 100 43, 100 0 220 43
+  hit col 50: -1--1 100 -1 0-42 2 0 43-43 200 -1
+  hit col 92: -1--1 100 -1 0-42 4 0 43-43 200 -1
+  hit row 40: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Arial -20, theme default, images 0, HDS_BUTTONS, height -8: layout 27 client 300 x 19 theme 1
+  items 0 0 100 19, 100 0 220 19
+  hit col 50: -1--1 100 -1 0-18 2 0 19-19 200 -1
+  hit col 92: -1--1 100 -1 0-18 4 0 19-19 200 -1
+  hit row 16: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Arial -20, theme default, images 16, HDS_FILTERBAR, height +0: layout 55 client 300 x 55 theme 1
+  items 0 0 100 55, 100 0 220 55
+  hit col 50: -1--1 100 -1 0-26 2 0 27-54 10 0 55-55 200 -1
+  hit col 92: -1--1 100 -1 0-26 4 0 27-54 20 0 55-55 200 -1
+  hit row 52: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 29 77 52 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 29 197 52 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 27 100 55 item 0
+hd1288 Arial -20, theme default, images 16, HDS_FILTERBAR, height +16: layout 55 client 300 x 71 theme 1
+  items 0 0 100 71, 100 0 220 71
+  hit col 50: -1--1 100 -1 0-34 2 0 35-70 10 0 71-71 200 -1
+  hit col 92: -1--1 100 -1 0-34 4 0 35-70 20 0 71-71 200 -1
+  hit row 68: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 37 77 68 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 37 197 68 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 35 100 71 item 0
+hd1288 Arial -20, theme default, images 16, HDS_FILTERBAR, height -8: layout 55 client 300 x 47 theme 1
+  items 0 0 100 47, 100 0 220 47
+  hit col 50: -1--1 100 -1 0-22 2 0 23-46 10 0 47-47 200 -1
+  hit col 92: -1--1 100 -1 0-22 4 0 23-46 20 0 47-47 200 -1
+  hit row 44: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 25 77 44 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 25 197 44 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 23 100 47 item 0
+hd1288 Arial -20, theme default, images 16, HDS_BUTTONS|HDS_FILTERBAR, height +0: layout 55 client 300 x 55 theme 1
+  items 0 0 100 55, 100 0 220 55
+  hit col 50: -1--1 100 -1 0-26 2 0 27-54 10 0 55-55 200 -1
+  hit col 92: -1--1 100 -1 0-26 4 0 27-54 20 0 55-55 200 -1
+  hit row 52: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 29 77 52 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 29 197 52 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 27 100 55 item 0
+hd1288 Arial -20, theme default, images 16, HDS_BUTTONS|HDS_FILTERBAR, height +16: layout 55 client 300 x 71 theme 1
+  items 0 0 100 71, 100 0 220 71
+  hit col 50: -1--1 100 -1 0-34 2 0 35-70 10 0 71-71 200 -1
+  hit col 92: -1--1 100 -1 0-34 4 0 35-70 20 0 71-71 200 -1
+  hit row 68: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 37 77 68 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 37 197 68 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 35 100 71 item 0
+hd1288 Arial -20, theme default, images 16, HDS_BUTTONS|HDS_FILTERBAR, height -8: layout 55 client 300 x 47 theme 1
+  items 0 0 100 47, 100 0 220 47
+  hit col 50: -1--1 100 -1 0-22 2 0 23-46 10 0 47-47 200 -1
+  hit col 92: -1--1 100 -1 0-22 4 0 23-46 20 0 47-47 200 -1
+  hit row 44: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 25 77 44 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 25 197 44 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 23 100 47 item 0
+hd1288 Arial -20, theme default, images 16, HDS_BUTTONS, height +0: layout 27 client 300 x 27 theme 1
+  items 0 0 100 27, 100 0 220 27
+  hit col 50: -1--1 100 -1 0-26 2 0 27-27 200 -1
+  hit col 92: -1--1 100 -1 0-26 4 0 27-27 200 -1
+  hit row 24: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Arial -20, theme default, images 16, HDS_BUTTONS, height +16: layout 27 client 300 x 43 theme 1
+  items 0 0 100 43, 100 0 220 43
+  hit col 50: -1--1 100 -1 0-42 2 0 43-43 200 -1
+  hit col 92: -1--1 100 -1 0-42 4 0 43-43 200 -1
+  hit row 40: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Arial -20, theme default, images 16, HDS_BUTTONS, height -8: layout 27 client 300 x 19 theme 1
+  items 0 0 100 19, 100 0 220 19
+  hit col 50: -1--1 100 -1 0-18 2 0 19-19 200 -1
+  hit col 92: -1--1 100 -1 0-18 4 0 19-19 200 -1
+  hit row 16: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Arial -20, theme off, images 0, HDS_FILTERBAR, height +0: layout 55 client 300 x 55 theme 0
+  items 0 0 100 55, 100 0 220 55
+  hit col 50: -1--1 100 -1 0-26 2 0 27-54 10 0 55-55 200 -1
+  hit col 92: -1--1 100 -1 0-26 4 0 27-54 20 0 55-55 200 -1
+  hit row 52: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 29 77 52 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 29 197 52 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 27 100 55 item 0
+hd1288 Arial -20, theme off, images 0, HDS_FILTERBAR, height +16: layout 55 client 300 x 71 theme 0
+  items 0 0 100 71, 100 0 220 71
+  hit col 50: -1--1 100 -1 0-34 2 0 35-70 10 0 71-71 200 -1
+  hit col 92: -1--1 100 -1 0-34 4 0 35-70 20 0 71-71 200 -1
+  hit row 68: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 37 77 68 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 37 197 68 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 35 100 71 item 0
+hd1288 Arial -20, theme off, images 0, HDS_FILTERBAR, height -8: layout 55 client 300 x 47 theme 0
+  items 0 0 100 47, 100 0 220 47
+  hit col 50: -1--1 100 -1 0-22 2 0 23-46 10 0 47-47 200 -1
+  hit col 92: -1--1 100 -1 0-22 4 0 23-46 20 0 47-47 200 -1
+  hit row 44: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 25 77 44 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 25 197 44 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 23 100 47 item 0
+hd1288 Arial -20, theme off, images 0, HDS_BUTTONS|HDS_FILTERBAR, height +0: layout 55 client 300 x 55 theme 0
+  items 0 0 100 55, 100 0 220 55
+  hit col 50: -1--1 100 -1 0-26 2 0 27-54 10 0 55-55 200 -1
+  hit col 92: -1--1 100 -1 0-26 4 0 27-54 20 0 55-55 200 -1
+  hit row 52: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 29 77 52 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 29 197 52 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 27 100 55 item 0
+hd1288 Arial -20, theme off, images 0, HDS_BUTTONS|HDS_FILTERBAR, height +16: layout 55 client 300 x 71 theme 0
+  items 0 0 100 71, 100 0 220 71
+  hit col 50: -1--1 100 -1 0-34 2 0 35-70 10 0 71-71 200 -1
+  hit col 92: -1--1 100 -1 0-34 4 0 35-70 20 0 71-71 200 -1
+  hit row 68: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 37 77 68 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 37 197 68 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 35 100 71 item 0
+hd1288 Arial -20, theme off, images 0, HDS_BUTTONS|HDS_FILTERBAR, height -8: layout 55 client 300 x 47 theme 0
+  items 0 0 100 47, 100 0 220 47
+  hit col 50: -1--1 100 -1 0-22 2 0 23-46 10 0 47-47 200 -1
+  hit col 92: -1--1 100 -1 0-22 4 0 23-46 20 0 47-47 200 -1
+  hit row 44: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 25 77 44 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 25 197 44 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 23 100 47 item 0
+hd1288 Arial -20, theme off, images 0, HDS_BUTTONS, height +0: layout 27 client 300 x 27 theme 0
+  items 0 0 100 27, 100 0 220 27
+  hit col 50: -1--1 100 -1 0-26 2 0 27-27 200 -1
+  hit col 92: -1--1 100 -1 0-26 4 0 27-27 200 -1
+  hit row 24: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Arial -20, theme off, images 0, HDS_BUTTONS, height +16: layout 27 client 300 x 43 theme 0
+  items 0 0 100 43, 100 0 220 43
+  hit col 50: -1--1 100 -1 0-42 2 0 43-43 200 -1
+  hit col 92: -1--1 100 -1 0-42 4 0 43-43 200 -1
+  hit row 40: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Arial -20, theme off, images 0, HDS_BUTTONS, height -8: layout 27 client 300 x 19 theme 0
+  items 0 0 100 19, 100 0 220 19
+  hit col 50: -1--1 100 -1 0-18 2 0 19-19 200 -1
+  hit col 92: -1--1 100 -1 0-18 4 0 19-19 200 -1
+  hit row 16: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Arial -20, theme off, images 16, HDS_FILTERBAR, height +0: layout 55 client 300 x 55 theme 0
+  items 0 0 100 55, 100 0 220 55
+  hit col 50: -1--1 100 -1 0-26 2 0 27-54 10 0 55-55 200 -1
+  hit col 92: -1--1 100 -1 0-26 4 0 27-54 20 0 55-55 200 -1
+  hit row 52: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 29 77 52 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 29 197 52 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 27 100 55 item 0
+hd1288 Arial -20, theme off, images 16, HDS_FILTERBAR, height +16: layout 55 client 300 x 71 theme 0
+  items 0 0 100 71, 100 0 220 71
+  hit col 50: -1--1 100 -1 0-34 2 0 35-70 10 0 71-71 200 -1
+  hit col 92: -1--1 100 -1 0-34 4 0 35-70 20 0 71-71 200 -1
+  hit row 68: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 37 77 68 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 37 197 68 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 35 100 71 item 0
+hd1288 Arial -20, theme off, images 16, HDS_FILTERBAR, height -8: layout 55 client 300 x 47 theme 0
+  items 0 0 100 47, 100 0 220 47
+  hit col 50: -1--1 100 -1 0-22 2 0 23-46 10 0 47-47 200 -1
+  hit col 92: -1--1 100 -1 0-22 4 0 23-46 20 0 47-47 200 -1
+  hit row 44: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 25 77 44 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 25 197 44 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 23 100 47 item 0
+hd1288 Arial -20, theme off, images 16, HDS_BUTTONS|HDS_FILTERBAR, height +0: layout 55 client 300 x 55 theme 0
+  items 0 0 100 55, 100 0 220 55
+  hit col 50: -1--1 100 -1 0-26 2 0 27-54 10 0 55-55 200 -1
+  hit col 92: -1--1 100 -1 0-26 4 0 27-54 20 0 55-55 200 -1
+  hit row 52: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 29 77 52 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 29 197 52 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 27 100 55 item 0
+hd1288 Arial -20, theme off, images 16, HDS_BUTTONS|HDS_FILTERBAR, height +16: layout 55 client 300 x 71 theme 0
+  items 0 0 100 71, 100 0 220 71
+  hit col 50: -1--1 100 -1 0-34 2 0 35-70 10 0 71-71 200 -1
+  hit col 92: -1--1 100 -1 0-34 4 0 35-70 20 0 71-71 200 -1
+  hit row 68: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 37 77 68 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 37 197 68 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 35 100 71 item 0
+hd1288 Arial -20, theme off, images 16, HDS_BUTTONS|HDS_FILTERBAR, height -8: layout 55 client 300 x 47 theme 0
+  items 0 0 100 47, 100 0 220 47
+  hit col 50: -1--1 100 -1 0-22 2 0 23-46 10 0 47-47 200 -1
+  hit col 92: -1--1 100 -1 0-22 4 0 23-46 20 0 47-47 200 -1
+  hit row 44: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 25 77 44 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 25 197 44 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 23 100 47 item 0
+hd1288 Arial -20, theme off, images 16, HDS_BUTTONS, height +0: layout 27 client 300 x 27 theme 0
+  items 0 0 100 27, 100 0 220 27
+  hit col 50: -1--1 100 -1 0-26 2 0 27-27 200 -1
+  hit col 92: -1--1 100 -1 0-26 4 0 27-27 200 -1
+  hit row 24: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Arial -20, theme off, images 16, HDS_BUTTONS, height +16: layout 27 client 300 x 43 theme 0
+  items 0 0 100 43, 100 0 220 43
+  hit col 50: -1--1 100 -1 0-42 2 0 43-43 200 -1
+  hit col 92: -1--1 100 -1 0-42 4 0 43-43 200 -1
+  hit row 40: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Arial -20, theme off, images 16, HDS_BUTTONS, height -8: layout 27 client 300 x 19 theme 0
+  items 0 0 100 19, 100 0 220 19
+  hit col 50: -1--1 100 -1 0-18 2 0 19-19 200 -1
+  hit col 92: -1--1 100 -1 0-18 4 0 19-19 200 -1
+  hit row 16: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Arial -20, theme Explorer, images 0, HDS_FILTERBAR, height +0: layout 55 client 300 x 55 theme 1
+  items 0 0 100 55, 100 0 220 55
+  hit col 50: -1--1 100 -1 0-26 2 0 27-54 10 0 55-55 200 -1
+  hit col 92: -1--1 100 -1 0-26 4 0 27-54 20 0 55-55 200 -1
+  hit row 52: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 29 77 52 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 29 197 52 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 27 100 55 item 0
+hd1288 Arial -20, theme Explorer, images 0, HDS_FILTERBAR, height +16: layout 55 client 300 x 71 theme 1
+  items 0 0 100 71, 100 0 220 71
+  hit col 50: -1--1 100 -1 0-34 2 0 35-70 10 0 71-71 200 -1
+  hit col 92: -1--1 100 -1 0-34 4 0 35-70 20 0 71-71 200 -1
+  hit row 68: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 37 77 68 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 37 197 68 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 35 100 71 item 0
+hd1288 Arial -20, theme Explorer, images 0, HDS_FILTERBAR, height -8: layout 55 client 300 x 47 theme 1
+  items 0 0 100 47, 100 0 220 47
+  hit col 50: -1--1 100 -1 0-22 2 0 23-46 10 0 47-47 200 -1
+  hit col 92: -1--1 100 -1 0-22 4 0 23-46 20 0 47-47 200 -1
+  hit row 44: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 25 77 44 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 25 197 44 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 23 100 47 item 0
+hd1288 Arial -20, theme Explorer, images 0, HDS_BUTTONS|HDS_FILTERBAR, height +0: layout 55 client 300 x 55 theme 1
+  items 0 0 100 55, 100 0 220 55
+  hit col 50: -1--1 100 -1 0-26 2 0 27-54 10 0 55-55 200 -1
+  hit col 92: -1--1 100 -1 0-26 4 0 27-54 20 0 55-55 200 -1
+  hit row 52: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 29 77 52 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 29 197 52 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 27 100 55 item 0
+hd1288 Arial -20, theme Explorer, images 0, HDS_BUTTONS|HDS_FILTERBAR, height +16: layout 55 client 300 x 71 theme 1
+  items 0 0 100 71, 100 0 220 71
+  hit col 50: -1--1 100 -1 0-34 2 0 35-70 10 0 71-71 200 -1
+  hit col 92: -1--1 100 -1 0-34 4 0 35-70 20 0 71-71 200 -1
+  hit row 68: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 37 77 68 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 37 197 68 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 35 100 71 item 0
+hd1288 Arial -20, theme Explorer, images 0, HDS_BUTTONS|HDS_FILTERBAR, height -8: layout 55 client 300 x 47 theme 1
+  items 0 0 100 47, 100 0 220 47
+  hit col 50: -1--1 100 -1 0-22 2 0 23-46 10 0 47-47 200 -1
+  hit col 92: -1--1 100 -1 0-22 4 0 23-46 20 0 47-47 200 -1
+  hit row 44: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 25 77 44 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 25 197 44 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 23 100 47 item 0
+hd1288 Arial -20, theme Explorer, images 0, HDS_BUTTONS, height +0: layout 27 client 300 x 27 theme 1
+  items 0 0 100 27, 100 0 220 27
+  hit col 50: -1--1 100 -1 0-26 2 0 27-27 200 -1
+  hit col 92: -1--1 100 -1 0-26 4 0 27-27 200 -1
+  hit row 24: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Arial -20, theme Explorer, images 0, HDS_BUTTONS, height +16: layout 27 client 300 x 43 theme 1
+  items 0 0 100 43, 100 0 220 43
+  hit col 50: -1--1 100 -1 0-42 2 0 43-43 200 -1
+  hit col 92: -1--1 100 -1 0-42 4 0 43-43 200 -1
+  hit row 40: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Arial -20, theme Explorer, images 0, HDS_BUTTONS, height -8: layout 27 client 300 x 19 theme 1
+  items 0 0 100 19, 100 0 220 19
+  hit col 50: -1--1 100 -1 0-18 2 0 19-19 200 -1
+  hit col 92: -1--1 100 -1 0-18 4 0 19-19 200 -1
+  hit row 16: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Arial -20, theme Explorer, images 16, HDS_FILTERBAR, height +0: layout 55 client 300 x 55 theme 1
+  items 0 0 100 55, 100 0 220 55
+  hit col 50: -1--1 100 -1 0-26 2 0 27-54 10 0 55-55 200 -1
+  hit col 92: -1--1 100 -1 0-26 4 0 27-54 20 0 55-55 200 -1
+  hit row 52: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 29 77 52 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 29 197 52 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 27 100 55 item 0
+hd1288 Arial -20, theme Explorer, images 16, HDS_FILTERBAR, height +16: layout 55 client 300 x 71 theme 1
+  items 0 0 100 71, 100 0 220 71
+  hit col 50: -1--1 100 -1 0-34 2 0 35-70 10 0 71-71 200 -1
+  hit col 92: -1--1 100 -1 0-34 4 0 35-70 20 0 71-71 200 -1
+  hit row 68: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 37 77 68 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 37 197 68 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 35 100 71 item 0
+hd1288 Arial -20, theme Explorer, images 16, HDS_FILTERBAR, height -8: layout 55 client 300 x 47 theme 1
+  items 0 0 100 47, 100 0 220 47
+  hit col 50: -1--1 100 -1 0-22 2 0 23-46 10 0 47-47 200 -1
+  hit col 92: -1--1 100 -1 0-22 4 0 23-46 20 0 47-47 200 -1
+  hit row 44: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 25 77 44 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 25 197 44 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 23 100 47 item 0
+hd1288 Arial -20, theme Explorer, images 16, HDS_BUTTONS|HDS_FILTERBAR, height +0: layout 55 client 300 x 55 theme 1
+  items 0 0 100 55, 100 0 220 55
+  hit col 50: -1--1 100 -1 0-26 2 0 27-54 10 0 55-55 200 -1
+  hit col 92: -1--1 100 -1 0-26 4 0 27-54 20 0 55-55 200 -1
+  hit row 52: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 29 77 52 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 29 197 52 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 27 100 55 item 0
+hd1288 Arial -20, theme Explorer, images 16, HDS_BUTTONS|HDS_FILTERBAR, height +16: layout 55 client 300 x 71 theme 1
+  items 0 0 100 71, 100 0 220 71
+  hit col 50: -1--1 100 -1 0-34 2 0 35-70 10 0 71-71 200 -1
+  hit col 92: -1--1 100 -1 0-34 4 0 35-70 20 0 71-71 200 -1
+  hit row 68: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 37 77 68 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 37 197 68 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 35 100 71 item 0
+hd1288 Arial -20, theme Explorer, images 16, HDS_BUTTONS|HDS_FILTERBAR, height -8: layout 55 client 300 x 47 theme 1
+  items 0 0 100 47, 100 0 220 47
+  hit col 50: -1--1 100 -1 0-22 2 0 23-46 10 0 47-47 200 -1
+  hit col 92: -1--1 100 -1 0-22 4 0 23-46 20 0 47-47 200 -1
+  hit row 44: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 25 77 44 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 25 197 44 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 23 100 47 item 0
+hd1288 Arial -20, theme Explorer, images 16, HDS_BUTTONS, height +0: layout 27 client 300 x 27 theme 1
+  items 0 0 100 27, 100 0 220 27
+  hit col 50: -1--1 100 -1 0-26 2 0 27-27 200 -1
+  hit col 92: -1--1 100 -1 0-26 4 0 27-27 200 -1
+  hit row 24: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Arial -20, theme Explorer, images 16, HDS_BUTTONS, height +16: layout 27 client 300 x 43 theme 1
+  items 0 0 100 43, 100 0 220 43
+  hit col 50: -1--1 100 -1 0-42 2 0 43-43 200 -1
+  hit col 92: -1--1 100 -1 0-42 4 0 43-43 200 -1
+  hit row 40: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Arial -20, theme Explorer, images 16, HDS_BUTTONS, height -8: layout 27 client 300 x 19 theme 1
+  items 0 0 100 19, 100 0 220 19
+  hit col 50: -1--1 100 -1 0-18 2 0 19-19 200 -1
+  hit col 92: -1--1 100 -1 0-18 4 0 19-19 200 -1
+  hit row 16: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Segoe UI -32, theme default, images 0, HDS_FILTERBAR, height +0: layout 99 client 300 x 99 theme 1
+  items 0 0 100 99, 100 0 220 99
+  hit col 50: -1--1 100 -1 0-48 2 0 49-98 10 0 99-99 200 -1
+  hit col 92: -1--1 100 -1 0-48 4 0 49-98 20 0 99-99 200 -1
+  hit row 96: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 51 77 96 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 51 197 96 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 49 100 99 item 0
+hd1288 Segoe UI -32, theme default, images 0, HDS_FILTERBAR, height +16: layout 99 client 300 x 115 theme 1
+  items 0 0 100 115, 100 0 220 115
+  hit col 50: -1--1 100 -1 0-56 2 0 57-114 10 0 115-115 200 -1
+  hit col 92: -1--1 100 -1 0-56 4 0 57-114 20 0 115-115 200 -1
+  hit row 112: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 59 77 112 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 59 197 112 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 57 100 115 item 0
+hd1288 Segoe UI -32, theme default, images 0, HDS_FILTERBAR, height -8: layout 99 client 300 x 91 theme 1
+  items 0 0 100 91, 100 0 220 91
+  hit col 50: -1--1 100 -1 0-44 2 0 45-90 10 0 91-91 200 -1
+  hit col 92: -1--1 100 -1 0-44 4 0 45-90 20 0 91-91 200 -1
+  hit row 88: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 47 77 88 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 47 197 88 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 45 100 91 item 0
+hd1288 Segoe UI -32, theme default, images 0, HDS_BUTTONS|HDS_FILTERBAR, height +0: layout 99 client 300 x 99 theme 1
+  items 0 0 100 99, 100 0 220 99
+  hit col 50: -1--1 100 -1 0-48 2 0 49-98 10 0 99-99 200 -1
+  hit col 92: -1--1 100 -1 0-48 4 0 49-98 20 0 99-99 200 -1
+  hit row 96: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 51 77 96 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 51 197 96 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 49 100 99 item 0
+hd1288 Segoe UI -32, theme default, images 0, HDS_BUTTONS|HDS_FILTERBAR, height +16: layout 99 client 300 x 115 theme 1
+  items 0 0 100 115, 100 0 220 115
+  hit col 50: -1--1 100 -1 0-56 2 0 57-114 10 0 115-115 200 -1
+  hit col 92: -1--1 100 -1 0-56 4 0 57-114 20 0 115-115 200 -1
+  hit row 112: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 59 77 112 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 59 197 112 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 57 100 115 item 0
+hd1288 Segoe UI -32, theme default, images 0, HDS_BUTTONS|HDS_FILTERBAR, height -8: layout 99 client 300 x 91 theme 1
+  items 0 0 100 91, 100 0 220 91
+  hit col 50: -1--1 100 -1 0-44 2 0 45-90 10 0 91-91 200 -1
+  hit col 92: -1--1 100 -1 0-44 4 0 45-90 20 0 91-91 200 -1
+  hit row 88: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 47 77 88 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 47 197 88 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 45 100 91 item 0
+hd1288 Segoe UI -32, theme default, images 0, HDS_BUTTONS, height +0: layout 49 client 300 x 49 theme 1
+  items 0 0 100 49, 100 0 220 49
+  hit col 50: -1--1 100 -1 0-48 2 0 49-49 200 -1
+  hit col 92: -1--1 100 -1 0-48 4 0 49-49 200 -1
+  hit row 46: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Segoe UI -32, theme default, images 0, HDS_BUTTONS, height +16: layout 49 client 300 x 65 theme 1
+  items 0 0 100 65, 100 0 220 65
+  hit col 50: -1--1 100 -1 0-64 2 0 65-65 200 -1
+  hit col 92: -1--1 100 -1 0-64 4 0 65-65 200 -1
+  hit row 62: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Segoe UI -32, theme default, images 0, HDS_BUTTONS, height -8: layout 49 client 300 x 41 theme 1
+  items 0 0 100 41, 100 0 220 41
+  hit col 50: -1--1 100 -1 0-40 2 0 41-41 200 -1
+  hit col 92: -1--1 100 -1 0-40 4 0 41-41 200 -1
+  hit row 38: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Segoe UI -32, theme default, images 16, HDS_FILTERBAR, height +0: layout 99 client 300 x 99 theme 1
+  items 0 0 100 99, 100 0 220 99
+  hit col 50: -1--1 100 -1 0-48 2 0 49-98 10 0 99-99 200 -1
+  hit col 92: -1--1 100 -1 0-48 4 0 49-98 20 0 99-99 200 -1
+  hit row 96: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 51 77 96 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 51 197 96 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 49 100 99 item 0
+hd1288 Segoe UI -32, theme default, images 16, HDS_FILTERBAR, height +16: layout 99 client 300 x 115 theme 1
+  items 0 0 100 115, 100 0 220 115
+  hit col 50: -1--1 100 -1 0-56 2 0 57-114 10 0 115-115 200 -1
+  hit col 92: -1--1 100 -1 0-56 4 0 57-114 20 0 115-115 200 -1
+  hit row 112: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 59 77 112 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 59 197 112 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 57 100 115 item 0
+hd1288 Segoe UI -32, theme default, images 16, HDS_FILTERBAR, height -8: layout 99 client 300 x 91 theme 1
+  items 0 0 100 91, 100 0 220 91
+  hit col 50: -1--1 100 -1 0-44 2 0 45-90 10 0 91-91 200 -1
+  hit col 92: -1--1 100 -1 0-44 4 0 45-90 20 0 91-91 200 -1
+  hit row 88: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 47 77 88 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 47 197 88 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 45 100 91 item 0
+hd1288 Segoe UI -32, theme default, images 16, HDS_BUTTONS|HDS_FILTERBAR, height +0: layout 99 client 300 x 99 theme 1
+  items 0 0 100 99, 100 0 220 99
+  hit col 50: -1--1 100 -1 0-48 2 0 49-98 10 0 99-99 200 -1
+  hit col 92: -1--1 100 -1 0-48 4 0 49-98 20 0 99-99 200 -1
+  hit row 96: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 51 77 96 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 51 197 96 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 49 100 99 item 0
+hd1288 Segoe UI -32, theme default, images 16, HDS_BUTTONS|HDS_FILTERBAR, height +16: layout 99 client 300 x 115 theme 1
+  items 0 0 100 115, 100 0 220 115
+  hit col 50: -1--1 100 -1 0-56 2 0 57-114 10 0 115-115 200 -1
+  hit col 92: -1--1 100 -1 0-56 4 0 57-114 20 0 115-115 200 -1
+  hit row 112: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 59 77 112 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 59 197 112 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 57 100 115 item 0
+hd1288 Segoe UI -32, theme default, images 16, HDS_BUTTONS|HDS_FILTERBAR, height -8: layout 99 client 300 x 91 theme 1
+  items 0 0 100 91, 100 0 220 91
+  hit col 50: -1--1 100 -1 0-44 2 0 45-90 10 0 91-91 200 -1
+  hit col 92: -1--1 100 -1 0-44 4 0 45-90 20 0 91-91 200 -1
+  hit row 88: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 47 77 88 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 47 197 88 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 45 100 91 item 0
+hd1288 Segoe UI -32, theme default, images 16, HDS_BUTTONS, height +0: layout 49 client 300 x 49 theme 1
+  items 0 0 100 49, 100 0 220 49
+  hit col 50: -1--1 100 -1 0-48 2 0 49-49 200 -1
+  hit col 92: -1--1 100 -1 0-48 4 0 49-49 200 -1
+  hit row 46: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Segoe UI -32, theme default, images 16, HDS_BUTTONS, height +16: layout 49 client 300 x 65 theme 1
+  items 0 0 100 65, 100 0 220 65
+  hit col 50: -1--1 100 -1 0-64 2 0 65-65 200 -1
+  hit col 92: -1--1 100 -1 0-64 4 0 65-65 200 -1
+  hit row 62: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Segoe UI -32, theme default, images 16, HDS_BUTTONS, height -8: layout 49 client 300 x 41 theme 1
+  items 0 0 100 41, 100 0 220 41
+  hit col 50: -1--1 100 -1 0-40 2 0 41-41 200 -1
+  hit col 92: -1--1 100 -1 0-40 4 0 41-41 200 -1
+  hit row 38: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Segoe UI -32, theme off, images 0, HDS_FILTERBAR, height +0: layout 99 client 300 x 99 theme 0
+  items 0 0 100 99, 100 0 220 99
+  hit col 50: -1--1 100 -1 0-48 2 0 49-98 10 0 99-99 200 -1
+  hit col 92: -1--1 100 -1 0-48 4 0 49-98 20 0 99-99 200 -1
+  hit row 96: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 51 77 96 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 51 197 96 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 49 100 99 item 0
+hd1288 Segoe UI -32, theme off, images 0, HDS_FILTERBAR, height +16: layout 99 client 300 x 115 theme 0
+  items 0 0 100 115, 100 0 220 115
+  hit col 50: -1--1 100 -1 0-56 2 0 57-114 10 0 115-115 200 -1
+  hit col 92: -1--1 100 -1 0-56 4 0 57-114 20 0 115-115 200 -1
+  hit row 112: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 59 77 112 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 59 197 112 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 57 100 115 item 0
+hd1288 Segoe UI -32, theme off, images 0, HDS_FILTERBAR, height -8: layout 99 client 300 x 91 theme 0
+  items 0 0 100 91, 100 0 220 91
+  hit col 50: -1--1 100 -1 0-44 2 0 45-90 10 0 91-91 200 -1
+  hit col 92: -1--1 100 -1 0-44 4 0 45-90 20 0 91-91 200 -1
+  hit row 88: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 47 77 88 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 47 197 88 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 45 100 91 item 0
+hd1288 Segoe UI -32, theme off, images 0, HDS_BUTTONS|HDS_FILTERBAR, height +0: layout 99 client 300 x 99 theme 0
+  items 0 0 100 99, 100 0 220 99
+  hit col 50: -1--1 100 -1 0-48 2 0 49-98 10 0 99-99 200 -1
+  hit col 92: -1--1 100 -1 0-48 4 0 49-98 20 0 99-99 200 -1
+  hit row 96: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 51 77 96 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 51 197 96 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 49 100 99 item 0
+hd1288 Segoe UI -32, theme off, images 0, HDS_BUTTONS|HDS_FILTERBAR, height +16: layout 99 client 300 x 115 theme 0
+  items 0 0 100 115, 100 0 220 115
+  hit col 50: -1--1 100 -1 0-56 2 0 57-114 10 0 115-115 200 -1
+  hit col 92: -1--1 100 -1 0-56 4 0 57-114 20 0 115-115 200 -1
+  hit row 112: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 59 77 112 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 59 197 112 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 57 100 115 item 0
+hd1288 Segoe UI -32, theme off, images 0, HDS_BUTTONS|HDS_FILTERBAR, height -8: layout 99 client 300 x 91 theme 0
+  items 0 0 100 91, 100 0 220 91
+  hit col 50: -1--1 100 -1 0-44 2 0 45-90 10 0 91-91 200 -1
+  hit col 92: -1--1 100 -1 0-44 4 0 45-90 20 0 91-91 200 -1
+  hit row 88: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 47 77 88 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 47 197 88 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 45 100 91 item 0
+hd1288 Segoe UI -32, theme off, images 0, HDS_BUTTONS, height +0: layout 49 client 300 x 49 theme 0
+  items 0 0 100 49, 100 0 220 49
+  hit col 50: -1--1 100 -1 0-48 2 0 49-49 200 -1
+  hit col 92: -1--1 100 -1 0-48 4 0 49-49 200 -1
+  hit row 46: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Segoe UI -32, theme off, images 0, HDS_BUTTONS, height +16: layout 49 client 300 x 65 theme 0
+  items 0 0 100 65, 100 0 220 65
+  hit col 50: -1--1 100 -1 0-64 2 0 65-65 200 -1
+  hit col 92: -1--1 100 -1 0-64 4 0 65-65 200 -1
+  hit row 62: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Segoe UI -32, theme off, images 0, HDS_BUTTONS, height -8: layout 49 client 300 x 41 theme 0
+  items 0 0 100 41, 100 0 220 41
+  hit col 50: -1--1 100 -1 0-40 2 0 41-41 200 -1
+  hit col 92: -1--1 100 -1 0-40 4 0 41-41 200 -1
+  hit row 38: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Segoe UI -32, theme off, images 16, HDS_FILTERBAR, height +0: layout 99 client 300 x 99 theme 0
+  items 0 0 100 99, 100 0 220 99
+  hit col 50: -1--1 100 -1 0-48 2 0 49-98 10 0 99-99 200 -1
+  hit col 92: -1--1 100 -1 0-48 4 0 49-98 20 0 99-99 200 -1
+  hit row 96: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 51 77 96 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 51 197 96 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 49 100 99 item 0
+hd1288 Segoe UI -32, theme off, images 16, HDS_FILTERBAR, height +16: layout 99 client 300 x 115 theme 0
+  items 0 0 100 115, 100 0 220 115
+  hit col 50: -1--1 100 -1 0-56 2 0 57-114 10 0 115-115 200 -1
+  hit col 92: -1--1 100 -1 0-56 4 0 57-114 20 0 115-115 200 -1
+  hit row 112: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 59 77 112 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 59 197 112 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 57 100 115 item 0
+hd1288 Segoe UI -32, theme off, images 16, HDS_FILTERBAR, height -8: layout 99 client 300 x 91 theme 0
+  items 0 0 100 91, 100 0 220 91
+  hit col 50: -1--1 100 -1 0-44 2 0 45-90 10 0 91-91 200 -1
+  hit col 92: -1--1 100 -1 0-44 4 0 45-90 20 0 91-91 200 -1
+  hit row 88: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 47 77 88 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 47 197 88 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 45 100 91 item 0
+hd1288 Segoe UI -32, theme off, images 16, HDS_BUTTONS|HDS_FILTERBAR, height +0: layout 99 client 300 x 99 theme 0
+  items 0 0 100 99, 100 0 220 99
+  hit col 50: -1--1 100 -1 0-48 2 0 49-98 10 0 99-99 200 -1
+  hit col 92: -1--1 100 -1 0-48 4 0 49-98 20 0 99-99 200 -1
+  hit row 96: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 51 77 96 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 51 197 96 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 49 100 99 item 0
+hd1288 Segoe UI -32, theme off, images 16, HDS_BUTTONS|HDS_FILTERBAR, height +16: layout 99 client 300 x 115 theme 0
+  items 0 0 100 115, 100 0 220 115
+  hit col 50: -1--1 100 -1 0-56 2 0 57-114 10 0 115-115 200 -1
+  hit col 92: -1--1 100 -1 0-56 4 0 57-114 20 0 115-115 200 -1
+  hit row 112: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 59 77 112 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 59 197 112 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 57 100 115 item 0
+hd1288 Segoe UI -32, theme off, images 16, HDS_BUTTONS|HDS_FILTERBAR, height -8: layout 99 client 300 x 91 theme 0
+  items 0 0 100 91, 100 0 220 91
+  hit col 50: -1--1 100 -1 0-44 2 0 45-90 10 0 91-91 200 -1
+  hit col 92: -1--1 100 -1 0-44 4 0 45-90 20 0 91-91 200 -1
+  hit row 88: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 47 77 88 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 47 197 88 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 45 100 91 item 0
+hd1288 Segoe UI -32, theme off, images 16, HDS_BUTTONS, height +0: layout 49 client 300 x 49 theme 0
+  items 0 0 100 49, 100 0 220 49
+  hit col 50: -1--1 100 -1 0-48 2 0 49-49 200 -1
+  hit col 92: -1--1 100 -1 0-48 4 0 49-49 200 -1
+  hit row 46: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Segoe UI -32, theme off, images 16, HDS_BUTTONS, height +16: layout 49 client 300 x 65 theme 0
+  items 0 0 100 65, 100 0 220 65
+  hit col 50: -1--1 100 -1 0-64 2 0 65-65 200 -1
+  hit col 92: -1--1 100 -1 0-64 4 0 65-65 200 -1
+  hit row 62: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Segoe UI -32, theme off, images 16, HDS_BUTTONS, height -8: layout 49 client 300 x 41 theme 0
+  items 0 0 100 41, 100 0 220 41
+  hit col 50: -1--1 100 -1 0-40 2 0 41-41 200 -1
+  hit col 92: -1--1 100 -1 0-40 4 0 41-41 200 -1
+  hit row 38: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Segoe UI -32, theme Explorer, images 0, HDS_FILTERBAR, height +0: layout 99 client 300 x 99 theme 1
+  items 0 0 100 99, 100 0 220 99
+  hit col 50: -1--1 100 -1 0-48 2 0 49-98 10 0 99-99 200 -1
+  hit col 92: -1--1 100 -1 0-48 4 0 49-98 20 0 99-99 200 -1
+  hit row 96: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 51 77 96 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 51 197 96 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 49 100 99 item 0
+hd1288 Segoe UI -32, theme Explorer, images 0, HDS_FILTERBAR, height +16: layout 99 client 300 x 115 theme 1
+  items 0 0 100 115, 100 0 220 115
+  hit col 50: -1--1 100 -1 0-56 2 0 57-114 10 0 115-115 200 -1
+  hit col 92: -1--1 100 -1 0-56 4 0 57-114 20 0 115-115 200 -1
+  hit row 112: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 59 77 112 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 59 197 112 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 57 100 115 item 0
+hd1288 Segoe UI -32, theme Explorer, images 0, HDS_FILTERBAR, height -8: layout 99 client 300 x 91 theme 1
+  items 0 0 100 91, 100 0 220 91
+  hit col 50: -1--1 100 -1 0-44 2 0 45-90 10 0 91-91 200 -1
+  hit col 92: -1--1 100 -1 0-44 4 0 45-90 20 0 91-91 200 -1
+  hit row 88: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 47 77 88 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 47 197 88 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 45 100 91 item 0
+hd1288 Segoe UI -32, theme Explorer, images 0, HDS_BUTTONS|HDS_FILTERBAR, height +0: layout 99 client 300 x 99 theme 1
+  items 0 0 100 99, 100 0 220 99
+  hit col 50: -1--1 100 -1 0-48 2 0 49-98 10 0 99-99 200 -1
+  hit col 92: -1--1 100 -1 0-48 4 0 49-98 20 0 99-99 200 -1
+  hit row 96: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 51 77 96 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 51 197 96 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 49 100 99 item 0
+hd1288 Segoe UI -32, theme Explorer, images 0, HDS_BUTTONS|HDS_FILTERBAR, height +16: layout 99 client 300 x 115 theme 1
+  items 0 0 100 115, 100 0 220 115
+  hit col 50: -1--1 100 -1 0-56 2 0 57-114 10 0 115-115 200 -1
+  hit col 92: -1--1 100 -1 0-56 4 0 57-114 20 0 115-115 200 -1
+  hit row 112: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 59 77 112 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 59 197 112 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 57 100 115 item 0
+hd1288 Segoe UI -32, theme Explorer, images 0, HDS_BUTTONS|HDS_FILTERBAR, height -8: layout 99 client 300 x 91 theme 1
+  items 0 0 100 91, 100 0 220 91
+  hit col 50: -1--1 100 -1 0-44 2 0 45-90 10 0 91-91 200 -1
+  hit col 92: -1--1 100 -1 0-44 4 0 45-90 20 0 91-91 200 -1
+  hit row 88: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 47 77 88 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 47 197 88 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 45 100 91 item 0
+hd1288 Segoe UI -32, theme Explorer, images 0, HDS_BUTTONS, height +0: layout 49 client 300 x 49 theme 1
+  items 0 0 100 49, 100 0 220 49
+  hit col 50: -1--1 100 -1 0-48 2 0 49-49 200 -1
+  hit col 92: -1--1 100 -1 0-48 4 0 49-49 200 -1
+  hit row 46: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Segoe UI -32, theme Explorer, images 0, HDS_BUTTONS, height +16: layout 49 client 300 x 65 theme 1
+  items 0 0 100 65, 100 0 220 65
+  hit col 50: -1--1 100 -1 0-64 2 0 65-65 200 -1
+  hit col 92: -1--1 100 -1 0-64 4 0 65-65 200 -1
+  hit row 62: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Segoe UI -32, theme Explorer, images 0, HDS_BUTTONS, height -8: layout 49 client 300 x 41 theme 1
+  items 0 0 100 41, 100 0 220 41
+  hit col 50: -1--1 100 -1 0-40 2 0 41-41 200 -1
+  hit col 92: -1--1 100 -1 0-40 4 0 41-41 200 -1
+  hit row 38: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Segoe UI -32, theme Explorer, images 16, HDS_FILTERBAR, height +0: layout 99 client 300 x 99 theme 1
+  items 0 0 100 99, 100 0 220 99
+  hit col 50: -1--1 100 -1 0-48 2 0 49-98 10 0 99-99 200 -1
+  hit col 92: -1--1 100 -1 0-48 4 0 49-98 20 0 99-99 200 -1
+  hit row 96: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 51 77 96 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 51 197 96 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 49 100 99 item 0
+hd1288 Segoe UI -32, theme Explorer, images 16, HDS_FILTERBAR, height +16: layout 99 client 300 x 115 theme 1
+  items 0 0 100 115, 100 0 220 115
+  hit col 50: -1--1 100 -1 0-56 2 0 57-114 10 0 115-115 200 -1
+  hit col 92: -1--1 100 -1 0-56 4 0 57-114 20 0 115-115 200 -1
+  hit row 112: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 59 77 112 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 59 197 112 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 57 100 115 item 0
+hd1288 Segoe UI -32, theme Explorer, images 16, HDS_FILTERBAR, height -8: layout 99 client 300 x 91 theme 1
+  items 0 0 100 91, 100 0 220 91
+  hit col 50: -1--1 100 -1 0-44 2 0 45-90 10 0 91-91 200 -1
+  hit col 92: -1--1 100 -1 0-44 4 0 45-90 20 0 91-91 200 -1
+  hit row 88: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 47 77 88 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 47 197 88 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 45 100 91 item 0
+hd1288 Segoe UI -32, theme Explorer, images 16, HDS_BUTTONS|HDS_FILTERBAR, height +0: layout 99 client 300 x 99 theme 1
+  items 0 0 100 99, 100 0 220 99
+  hit col 50: -1--1 100 -1 0-48 2 0 49-98 10 0 99-99 200 -1
+  hit col 92: -1--1 100 -1 0-48 4 0 49-98 20 0 99-99 200 -1
+  hit row 96: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 51 77 96 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 51 197 96 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 49 100 99 item 0
+hd1288 Segoe UI -32, theme Explorer, images 16, HDS_BUTTONS|HDS_FILTERBAR, height +16: layout 99 client 300 x 115 theme 1
+  items 0 0 100 115, 100 0 220 115
+  hit col 50: -1--1 100 -1 0-56 2 0 57-114 10 0 115-115 200 -1
+  hit col 92: -1--1 100 -1 0-56 4 0 57-114 20 0 115-115 200 -1
+  hit row 112: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 59 77 112 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 59 197 112 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 57 100 115 item 0
+hd1288 Segoe UI -32, theme Explorer, images 16, HDS_BUTTONS|HDS_FILTERBAR, height -8: layout 99 client 300 x 91 theme 1
+  items 0 0 100 91, 100 0 220 91
+  hit col 50: -1--1 100 -1 0-44 2 0 45-90 10 0 91-91 200 -1
+  hit col 92: -1--1 100 -1 0-44 4 0 45-90 20 0 91-91 200 -1
+  hit row 88: -1--1 800 -1 0-82 10 0 83-99 20 0 100-107 4 0 108-202 10 1 203-219 20 1 220-227 4 1 228-299 1 -1 300-300 400 -1
+  edit 0: answer 1, edit 1 at 6 47 77 88 style 54000080 ex 0
+  edit 1: answer 1, edit 1 at 106 47 197 88 style 54000080 ex 0
+  button at 91: 1 notes, rc 83 45 100 91 item 0
+hd1288 Segoe UI -32, theme Explorer, images 16, HDS_BUTTONS, height +0: layout 49 client 300 x 49 theme 1
+  items 0 0 100 49, 100 0 220 49
+  hit col 50: -1--1 100 -1 0-48 2 0 49-49 200 -1
+  hit col 92: -1--1 100 -1 0-48 4 0 49-49 200 -1
+  hit row 46: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Segoe UI -32, theme Explorer, images 16, HDS_BUTTONS, height +16: layout 49 client 300 x 65 theme 1
+  items 0 0 100 65, 100 0 220 65
+  hit col 50: -1--1 100 -1 0-64 2 0 65-65 200 -1
+  hit col 92: -1--1 100 -1 0-64 4 0 65-65 200 -1
+  hit row 62: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+hd1288 Segoe UI -32, theme Explorer, images 16, HDS_BUTTONS, height -8: layout 49 client 300 x 41 theme 1
+  items 0 0 100 41, 100 0 220 41
+  hit col 50: -1--1 100 -1 0-40 2 0 41-41 200 -1
+  hit col 92: -1--1 100 -1 0-40 4 0 41-41 200 -1
+  hit row 38: -1--1 800 -1 0-91 2 0 92-107 4 0 108-211 2 1 212-227 4 1 228-299 1 -1 300-300 400 -1
+  button at -1: 0 notes, rc 0 0 0 0 item -1
+done

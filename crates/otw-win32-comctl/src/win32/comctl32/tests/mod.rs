@@ -24,6 +24,7 @@ mod list_header_edit;
 mod list_selection;
 mod list_columns;
 mod header_filters;
+mod header_filter_row;
 mod header_height;
 mod datetime;
 mod updown;

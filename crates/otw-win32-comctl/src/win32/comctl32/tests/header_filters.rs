@@ -315,7 +315,9 @@ fn a_filter_is_typed_in_place() {
         let edit = with_header(&ctx, header, |hd| hd.filter_edit).expect("an edit").hwnd;
         let window = ctx.shared.borrow().gui.window(edit).cloned().unwrap();
         assert_eq!((window.class.as_str(), window.parent, window.text.as_slice()), ("Edit", header, &b"abc"[..]), "{ptr_size}");
-        assert_eq!((window.x, window.y, window.width), (2, h + 2, 84 - 4), "over the cell, left of the button");
+        // (6 in from the cell's sides, its button 17 wide: Windows',
+        // hd1288-windows.txt.)
+        assert_eq!((window.x, window.y, window.width), (6, h + 2, 83 - 6 - 6), "over the cell, left of the button");
         assert_eq!(ctx.shared.borrow().gui.focus_hwnd, edit);
         assert_eq!(program.take(), vec![Seen(N_BEGINFILTEREDIT, 0, -1, None)]);
         // Typed: the timeout runs; when it is up the filter changes.
@@ -370,11 +372,11 @@ fn a_filter_button_click_may_change_the_filter() {
         let h = ListFont::of(&ctx, list).header_height();
         send(&ctx, &mut program, header, 0x0201, 0, at(95, h + 3));
         // (The button down to the header's bottom: twice the titles and
-        // a pixel, lv1278-windows.txt.)
-        assert_eq!(program.take(), vec![Seen(N_FILTERBTNCLICK, 0, 84, Some(format!("84 {h} 100 {}", 2 * h + 1)))], "{ptr_size}");
+        // a pixel, lv1278-windows.txt; 17 wide, hd1288-windows.txt.)
+        assert_eq!(program.take(), vec![Seen(N_FILTERBTNCLICK, 0, 83, Some(format!("83 {h} 100 {}", 2 * h + 1)))], "{ptr_size}");
         program.answers.insert(N_FILTERBTNCLICK, 1);
         send(&ctx, &mut program, header, 0x0201, 0, at(150, h + 3));
-        assert_eq!(program.take(), vec![Seen(N_FILTERBTNCLICK, 1, 144, Some(format!("144 {h} 160 {}", 2 * h + 1))), Seen(N_FILTERCHANGE, 1, -1, None)]);
+        assert_eq!(program.take(), vec![Seen(N_FILTERBTNCLICK, 1, 143, Some(format!("143 {h} 160 {}", 2 * h + 1))), Seen(N_FILTERCHANGE, 1, -1, None)]);
     }
 }
 

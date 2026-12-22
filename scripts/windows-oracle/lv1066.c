@@ -104,8 +104,11 @@
  * `lv1329` (#1329, both versions): NM_CUSTOMDRAW's colours and the rest
  * of its structure at every stage of a report, by what the parent sets,
  * the list's colours, selection and theme, and the cells' pixels.
+ * `hd1288` (#1288, both versions): where an HDS_FILTERBAR header's
+ * filter row is, by font, theme, image list, HDS_BUTTONS and the
+ * window's height (see `hd1288`).
  *
- *   cl /nologo /W3 lv1066.c user32.lib gdi32.lib comctl32.lib uxtheme.lib
+ *   cl/nologo /W3 lv1066.c user32.lib gdi32.lib comctl32.lib uxtheme.lib
  *   cl /nologo /W3 /DLV_V6 /Felv1066v6.exe lv1066.c user32.lib gdi32.lib comctl32.lib uxtheme.lib
  *
  * Without LV_V6 no manifest: comctl32 version 5. */
@@ -3330,6 +3333,291 @@ static void lv1278(void) {
                 }
 }
 
+/* hd1288 (#1288, both versions): where an HDS_FILTERBAR header's filter
+ * row is. A header (300 wide, two items of 100 and 120, "Name" and
+ * "Size") in each font, theme (as made, SetWindowTheme(L"", L""),
+ * "Explorer"), image list (none, 16) and style (HDS_FILTERBAR,
+ * HDS_BUTTONS | HDS_FILTERBAR, HDS_BUTTONS for comparison), its window
+ * HDM_LAYOUT's height, 16 more or 8 less. Each case: `layout` HDM_LAYOUT's
+ * answer for 0,0,300,200 and the client; `items` HDM_GETITEMRECT of both;
+ * `hit col X` HDM_HITTEST down column X (y -1 to the client's bottom),
+ * runs `y0-y1 flags item`; `hit row Y` along row Y (x -1 to 300); `edit`
+ * HDM_EDITFILTER's answer for item 0 and the Edit window it made, in the
+ * header's client, then for item 1; `button` HDN_FILTERBTNCLICK's
+ * rectangle and item after a click at item 0's button (its middle,
+ * found by the row's hits), the answer FALSE; `px col X` the colours
+ * WM_PRINTCLIENT puts down column X, runs `y0-y1 rrggbb`; `px row Y`
+ * along row Y. */
+static int got1288;
+static RECT btn1288;
+static int btnitem1288;
+
+static LRESULT CALLBACK parent1288(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
+    if (msg == WM_NOTIFY && ((NMHDR *)lparam)->code == HDN_FILTERBTNCLICK) {
+        NMHDFILTERBTNCLICK *n = (NMHDFILTERBTNCLICK *)lparam;
+        got1288++;
+        btn1288 = n->rc;
+        btnitem1288 = n->iItem;
+        return FALSE;
+    }
+    return DefWindowProcW(hwnd, msg, wparam, lparam);
+}
+
+static void hits1288(HWND hdr, int col, int x0, int x1, int fixed) {
+    int from = x0, flags = -1, item = -2;
+    printf("  hit %s %d:", col ? "col" : "row", fixed);
+    for (int v = x0; v <= x1; v++) {
+        HDHITTESTINFO h;
+        memset(&h, 0, sizeof h);
+        h.pt.x = col ? fixed : v;
+        h.pt.y = col ? v : fixed;
+        SendMessageW(hdr, HDM_HITTEST, 0, (LPARAM)&h);
+        if ((int)h.flags != flags || h.iItem != item) {
+            if (flags >= 0)
+                printf(" %d-%d %x %d", from, v - 1, flags, item);
+            from = v;
+            flags = (int)h.flags;
+            item = h.iItem;
+        }
+    }
+    printf(" %d-%d %x %d\n", from, x1, flags, item);
+}
+
+static int button_x1288(HWND hdr, int y) {
+    int first = -1, last = -1;
+    for (int x = 0; x < 100; x++) {
+        HDHITTESTINFO h;
+        memset(&h, 0, sizeof h);
+        h.pt.x = x;
+        h.pt.y = y;
+        SendMessageW(hdr, HDM_HITTEST, 0, (LPARAM)&h);
+        if (h.flags & HHT_ONFILTERBUTTON) {
+            if (first < 0)
+                first = x;
+            last = x;
+        }
+    }
+    return first < 0 ? -1 : (first + last) / 2;
+}
+
+static void pixels1288(HWND hdr, int w, int h, const int *cols, int ncols, const int *rows, int nrows) {
+    BITMAPINFO bi;
+    memset(&bi, 0, sizeof bi);
+    bi.bmiHeader.biSize = sizeof bi.bmiHeader;
+    bi.bmiHeader.biWidth = w;
+    bi.bmiHeader.biHeight = -h;
+    bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 32;
+    DWORD *bits = 0;
+    HDC dc = CreateCompatibleDC(0);
+    HBITMAP bmp = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, (void **)&bits, 0, 0);
+    HGDIOBJ old = SelectObject(dc, bmp);
+    RECT all = {0, 0, w, h};
+    FillRect(dc, &all, (HBRUSH)GetStockObject(WHITE_BRUSH));
+    SendMessageW(hdr, WM_PRINTCLIENT, (WPARAM)dc, PRF_CLIENT | PRF_ERASEBKGND);
+    GdiFlush();
+    for (int c = 0; c < ncols; c++) {
+        printf("  px col %d:", cols[c]);
+        int from = 0;
+        for (int y = 1; y <= h; y++)
+            if (y == h || (bits[y * w + cols[c]] & 0xFFFFFF) != (bits[from * w + cols[c]] & 0xFFFFFF)) {
+                printf(" %d-%d %06lx", from, y - 1, bits[from * w + cols[c]] & 0xFFFFFF);
+                from = y;
+            }
+        printf("\n");
+    }
+    for (int r = 0; r < nrows; r++) {
+        if (rows[r] < 0 || rows[r] >= h)
+            continue;
+        printf("  px row %d:", rows[r]);
+        int from = 0;
+        DWORD *line = bits + rows[r] * w;
+        for (int x = 1; x <= w; x++)
+            if (x == w || (line[x] & 0xFFFFFF) != (line[from] & 0xFFFFFF)) {
+                printf(" %d-%d %06lx", from, x - 1, line[from] & 0xFFFFFF);
+                from = x;
+            }
+        printf("\n");
+    }
+    SelectObject(dc, old);
+    DeleteObject(bmp);
+    DeleteDC(dc);
+}
+
+static void edit1288(HWND hdr, int item) {
+    int ok = (int)SendMessageW(hdr, HDM_EDITFILTER, item, FALSE);
+    HWND edit = FindWindowExW(hdr, 0, L"Edit", 0);
+    RECT r = {0, 0, 0, 0};
+    DWORD style = 0;
+    if (edit) {
+        GetWindowRect(edit, &r);
+        MapWindowPoints(0, hdr, (POINT *)&r, 2);
+        style = (DWORD)GetWindowLongW(edit, GWL_STYLE);
+    }
+    printf("  edit %d: answer %d, edit %d at %ld %ld %ld %ld style %lx ex %lx\n", item, ok, edit != 0, r.left, r.top, r.right, r.bottom, style, edit ? (DWORD)GetWindowLongW(edit, GWL_EXSTYLE) : 0);
+    SetFocus(top);
+    spin(5);
+}
+
+/* (hd1288 b: the whole picture, every row's runs, of a header in the
+ * system font, Segoe UI 9 and Arial -20, each theme, HDS_FILTERBAR with
+ * and without HDS_BUTTONS, no images, HDM_LAYOUT's height and 16 more,
+ * its filters empty and item 0's "abc" (HDFT_ISSTRING).) */
+static void hd1288b(void) {
+    static const struct {
+        const WCHAR *face;
+        int height;
+        const char *name;
+    } fonts[] = {{0, 0, "none"}, {L"Segoe UI", -12, "Segoe UI -12"}, {L"Arial", -20, "Arial -20"}};
+    static const char *const themes[] = {"default", "off", "Explorer"};
+    static const struct {
+        DWORD style;
+        const char *name;
+    } styles[] = {{HDS_FILTERBAR, "HDS_FILTERBAR"}, {HDS_BUTTONS | HDS_FILTERBAR, "HDS_BUTTONS|HDS_FILTERBAR"}};
+    printf("hd1288b colours: face %06lx shadow %06lx dark %06lx light %06lx highlight %06lx window %06lx gray %06lx text %06lx\n", GetSysColor(COLOR_BTNFACE), GetSysColor(COLOR_BTNSHADOW), GetSysColor(COLOR_3DDKSHADOW), GetSysColor(COLOR_3DLIGHT), GetSysColor(COLOR_BTNHIGHLIGHT), GetSysColor(COLOR_WINDOW), GetSysColor(COLOR_GRAYTEXT), GetSysColor(COLOR_WINDOWTEXT));
+    for (int f = 0; f < 3; f++)
+        for (int t = 0; t < 3; t++)
+            for (int s = 0; s < 2; s++)
+                for (int e = 0; e < 2; e++)
+                    for (int v = 0; v < 2; v++) {
+                        HFONT font = fonts[f].face ? CreateFontW(fonts[f].height, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, 0, 0, fonts[f].face) : 0;
+                        HWND hdr = CreateWindowExW(0, WC_HEADERW, L"", WS_CHILD | WS_VISIBLE | HDS_HORZ | styles[s].style, 0, 0, 300, 30, top, 0, GetModuleHandleW(0), 0);
+                        if (t == 1)
+                            SetWindowTheme(hdr, L"", L"");
+                        if (t == 2)
+                            SetWindowTheme(hdr, L"Explorer", 0);
+                        if (font)
+                            SendMessageW(hdr, WM_SETFONT, (WPARAM)font, TRUE);
+                        static const WCHAR *const texts[] = {L"Name", L"Size"};
+                        static const int widths[] = {100, 120};
+                        for (int k = 0; k < 2; k++) {
+                            HDITEMW it;
+                            memset(&it, 0, sizeof it);
+                            it.mask = HDI_TEXT | HDI_WIDTH | HDI_FORMAT;
+                            it.cxy = widths[k];
+                            it.pszText = (WCHAR *)texts[k];
+                            it.fmt = HDF_LEFT | HDF_STRING;
+                            SendMessageW(hdr, HDM_INSERTITEMW, k, (LPARAM)&it);
+                        }
+                        if (v) {
+                            HD_TEXTFILTERW tf = {L"abc", 10};
+                            HDITEMW it;
+                            memset(&it, 0, sizeof it);
+                            it.mask = HDI_FILTER;
+                            it.type = HDFT_ISSTRING;
+                            it.pvFilter = &tf;
+                            SendMessageW(hdr, HDM_SETITEMW, 0, (LPARAM)&it);
+                        }
+                        RECT rc = {0, 0, 300, 200};
+                        WINDOWPOS wp;
+                        memset(&wp, 0, sizeof wp);
+                        HDLAYOUT hl = {&rc, &wp};
+                        SendMessageW(hdr, HDM_LAYOUT, 0, (LPARAM)&hl);
+                        int h = wp.cy + (e ? 16 : 0);
+                        SetWindowPos(hdr, 0, 0, 0, 300, h, SWP_NOZORDER | SWP_NOACTIVATE);
+                        spin(5);
+                        printf("hd1288b %s, theme %s, %s, height %+d, %s: client 300 x %d\n", fonts[f].name, themes[t], styles[s].name, e ? 16 : 0, v ? "item 0 abc" : "empty", h);
+                        int rows[80];
+                        for (int y = 0; y < h && y < 80; y++)
+                            rows[y] = y;
+                        pixels1288(hdr, 300, h, 0, 0, rows, h < 80 ? h : 80);
+                        DestroyWindow(hdr);
+                        if (font)
+                            DeleteObject(font);
+                    }
+}
+
+static void hd1288(void) {
+    static const struct {
+        const WCHAR *face;
+        int height;
+        const char *name;
+    } fonts[] = {{0, 0, "none"}, {L"Segoe UI", -8, "Segoe UI -8"}, {L"Tahoma", -11, "Tahoma -11"}, {L"Segoe UI", -12, "Segoe UI -12"}, {L"Arial", -20, "Arial -20"}, {L"Segoe UI", -32, "Segoe UI -32"}};
+    static const char *const themes[] = {"default", "off", "Explorer"};
+    static const struct {
+        DWORD style;
+        const char *name;
+    } styles[] = {{HDS_FILTERBAR, "HDS_FILTERBAR"}, {HDS_BUTTONS | HDS_FILTERBAR, "HDS_BUTTONS|HDS_FILTERBAR"}, {HDS_BUTTONS, "HDS_BUTTONS"}};
+    static const int sizes[] = {0, 16};
+    static const int extra[] = {0, 16, -8};
+    enum { NF = sizeof fonts / sizeof fonts[0] };
+    HFONT made[NF];
+    for (int f = 0; f < NF; f++) {
+        made[f] = fonts[f].face ? CreateFontW(fonts[f].height, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, 0, 0, fonts[f].face) : 0;
+        HDC dc = GetDC(0);
+        HGDIOBJ old = SelectObject(dc, made[f] ? made[f] : GetStockObject(SYSTEM_FONT));
+        TEXTMETRICW tm;
+        GetTextMetricsW(dc, &tm);
+        SelectObject(dc, old);
+        ReleaseDC(0, dc);
+        printf("hd1288 font %s: tmHeight %ld ascent %ld\n", fonts[f].name, tm.tmHeight, tm.tmAscent);
+    }
+    for (int f = 0; f < NF; f++)
+        for (int t = 0; t < 3; t++)
+            for (int i = 0; i < 2; i++)
+                for (int s = 0; s < 3; s++)
+                    for (int e = 0; e < 3; e++) {
+                        HWND hdr = CreateWindowExW(0, WC_HEADERW, L"", WS_CHILD | WS_VISIBLE | HDS_HORZ | styles[s].style, 0, 0, 300, 30, top, 0, GetModuleHandleW(0), 0);
+                        if (t == 1)
+                            SetWindowTheme(hdr, L"", L"");
+                        if (t == 2)
+                            SetWindowTheme(hdr, L"Explorer", 0);
+                        if (made[f])
+                            SendMessageW(hdr, WM_SETFONT, (WPARAM)made[f], TRUE);
+                        if (sizes[i])
+                            SendMessageW(hdr, HDM_SETIMAGELIST, 0, (LPARAM)images(sizes[i]));
+                        static const WCHAR *const texts[] = {L"Name", L"Size"};
+                        static const int widths[] = {100, 120};
+                        for (int k = 0; k < 2; k++) {
+                            HDITEMW it;
+                            memset(&it, 0, sizeof it);
+                            it.mask = HDI_TEXT | HDI_WIDTH | HDI_FORMAT | (sizes[i] ? HDI_IMAGE : 0);
+                            it.cxy = widths[k];
+                            it.pszText = (WCHAR *)texts[k];
+                            it.fmt = HDF_LEFT | HDF_STRING | (sizes[i] ? HDF_IMAGE : 0);
+                            it.iImage = 0;
+                            SendMessageW(hdr, HDM_INSERTITEMW, k, (LPARAM)&it);
+                        }
+                        RECT rc = {0, 0, 300, 200};
+                        WINDOWPOS wp;
+                        memset(&wp, 0, sizeof wp);
+                        HDLAYOUT hl = {&rc, &wp};
+                        SendMessageW(hdr, HDM_LAYOUT, 0, (LPARAM)&hl);
+                        int h = wp.cy + extra[e];
+                        SetWindowPos(hdr, 0, 0, 0, 300, h, SWP_NOZORDER | SWP_NOACTIVATE);
+                        spin(5);
+                        RECT cr;
+                        GetClientRect(hdr, &cr);
+                        printf("hd1288 %s, theme %s, images %d, %s, height %+d: layout %d client %ld x %ld theme %d\n", fonts[f].name, themes[t], sizes[i], styles[s].name, extra[e], wp.cy, cr.right, cr.bottom, GetWindowTheme(hdr) != 0);
+                        RECT a, b;
+                        SendMessageW(hdr, HDM_GETITEMRECT, 0, (LPARAM)&a);
+                        SendMessageW(hdr, HDM_GETITEMRECT, 1, (LPARAM)&b);
+                        printf("  items %ld %ld %ld %ld, %ld %ld %ld %ld\n", a.left, a.top, a.right, a.bottom, b.left, b.top, b.right, b.bottom);
+                        hits1288(hdr, 1, -1, cr.bottom, 50);
+                        hits1288(hdr, 1, -1, cr.bottom, 92);
+                        hits1288(hdr, 0, -1, 300, cr.bottom - 3);
+                        int bx = button_x1288(hdr, cr.bottom - 3);
+                        if (styles[s].style & HDS_FILTERBAR) {
+                            edit1288(hdr, 0);
+                            edit1288(hdr, 1);
+                        }
+                        got1288 = 0;
+                        if (bx >= 0) {
+                            LPARAM at = MAKELPARAM(bx, cr.bottom - 3);
+                            SendMessageW(hdr, WM_LBUTTONDOWN, MK_LBUTTON, at);
+                            SendMessageW(hdr, WM_LBUTTONUP, 0, at);
+                            spin(5);
+                        }
+                        printf("  button at %d: %d notes, rc %ld %ld %ld %ld item %d\n", bx, got1288, got1288 ? btn1288.left : 0, got1288 ? btn1288.top : 0, got1288 ? btn1288.right : 0, got1288 ? btn1288.bottom : 0, got1288 ? btnitem1288 : -1);
+                        SetFocus(top);
+                        spin(5);
+                        static const int cols[] = {50, 92, 150, 250};
+                        int rows[3] = {cr.bottom - 3, cr.bottom / 2, 2};
+                        pixels1288(hdr, cr.right, cr.bottom, cols, 4, rows, 3);
+                        DestroyWindow(hdr);
+                    }
+}
+
 /* lv1276 (#1276, both versions): where a report list's rows start after
  * LVM_SETEXTENDEDLISTVIEWSTYLE. A list 300 x 200 (a 3D border, two
  * columns of 100, three items) in each font, with each call (or none),
@@ -4087,7 +4375,7 @@ int main(int argc, char **argv) {
     HINSTANCE inst = GetModuleHandleW(0);
     WNDCLASSW wc;
     memset(&wc, 0, sizeof wc);
-    wc.lpfnWndProc = argc > 1 && !strcmp(argv[1], "lv1237") ? parent1237 : argc > 1 && (!strcmp(argv[1], "lv1298") || !strcmp(argv[1], "lv1318") || !strcmp(argv[1], "lv1329")) ? parent1298 : DefWindowProcW;
+    wc.lpfnWndProc = argc > 1 && !strcmp(argv[1], "hd1288") ? parent1288 : argc > 1 && !strcmp(argv[1], "lv1237") ? parent1237 : argc > 1 && (!strcmp(argv[1], "lv1298") || !strcmp(argv[1], "lv1318") || !strcmp(argv[1], "lv1329")) ? parent1298 : DefWindowProcW;
     wc.hInstance = inst;
     wc.lpszClassName = L"Lv1066Plain";
     wc.hbrBackground = (HBRUSH)GetStockObject(WHITE_BRUSH);
@@ -4213,6 +4501,17 @@ int main(int argc, char **argv) {
     }
     if (argc > 1 && !strcmp(argv[1], "lv1276")) {
         lv1276();
+        DestroyWindow(top);
+        printf("done\n");
+        return 0;
+    }
+    if (argc > 1 && !strcmp(argv[1], "hd1288")) {
+        INITCOMMONCONTROLSEX hicc = {sizeof hicc, ICC_LISTVIEW_CLASSES | ICC_WIN95_CLASSES};
+        InitCommonControlsEx(&hicc);
+        if (argc > 2 && !strcmp(argv[2], "b"))
+            hd1288b();
+        else
+            hd1288();
         DestroyWindow(top);
         printf("done\n");
         return 0;

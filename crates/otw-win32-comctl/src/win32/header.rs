@@ -264,8 +264,11 @@ pub const DROPDOWN: i32 = 16;
 const DROPDOWN_DIVIDER: i32 = 3;
 /// The overflow button's width, at the header's right (#619).
 pub const OVERFLOW: i32 = 16;
-/// A filter's button: its width at the right of its cell (#608).
-pub const FILTER_BUTTON: i32 = 16;
+/// A filter's button: its width at the right of its cell (#608), from
+/// the filter row's top to the header's bottom (#1288, Windows' 17 in
+/// every font and theme: HDN_FILTERBTNCLICK's 83, 22, 100, 45 for an
+/// item of 100 in a header 45 high, hd1288-windows.txt).
+pub const FILTER_BUTTON: i32 = 17;
 /// A checkbox's size, and its room before the title (#608).
 const CHECKBOX: i32 = 13;
 /// How long after the last key a filter being typed changes (Windows'
@@ -609,10 +612,19 @@ impl Header {
         }
         if let Some(top) = bar {
             if y >= top && y < size.1 && x >= 0 && x < size.0 {
+                // A divider is grabbed there too, but only right of it:
+                // its button reaches the item's right (#1288,
+                // hd1288-windows.txt: items of 100 and 120, "0-82
+                // filter, 83-99 button, 100-107 divider 0, 108-202
+                // filter 1").
+                let (flags, item) = self.hit(x, y, size);
+                if flags & (HHT_ONDIVIDER | HHT_ONDIVOPEN) != 0 && x >= rects[item as usize].right {
+                    return (flags, item);
+                }
                 return match self.order.iter().find(|&&i| x >= rects[i].left && x < rects[i].right) {
                     Some(&index) if x >= rects[index].right - FILTER_BUTTON => (HHT_ONFILTERBUTTON, index as i32),
                     Some(&index) => (HHT_ONFILTER, index as i32),
-                    None => (HHT_NOWHERE, -1),
+                    None => (flags, item),
                 };
             }
         }
@@ -647,6 +659,27 @@ pub fn checkbox_rect(title: Rect) -> Rect {
 pub fn filter_cells(rect: Rect, top: i32, bottom: i32) -> (Rect, Rect) {
     let button_left = (rect.right - FILTER_BUTTON).max(rect.left);
     (Rect::new(rect.left, top, button_left, bottom), Rect::new(button_left, top, rect.right, bottom))
+}
+
+/// Where a filter row starting at `top` ends as Windows draws it (#1288,
+/// `testdata/hd1288b-windows.txt`): its cells' black line at twice the
+/// top, so a row as high as the titles and a pixel; in a header of even
+/// height a row of the background is left under it (44 high: the line
+/// at 42), the buttons reaching the bottom.
+pub fn filter_row_bottom(top: i32) -> i32 {
+    2 * top + 1
+}
+
+/// Where a filter's text goes in its cell (`cell`, left of its button,
+/// from the row's top), a line `line` high (tmHeight), as Windows draws
+/// it (#1288, `testdata/hd1288b-windows.txt`): 6 in from the cell's
+/// left, up to 6 before its button (the Edit's right), in the middle of the row down to
+/// [`filter_row_bottom`] (version 6 paints its window colour behind the
+/// text, as wide as the text: 6 to 28 for "abc" in the system font, rows
+/// 22 to 37 of a row 20 to 41; Segoe UI 9 in a header 44 high from 24).
+pub fn filter_text_slot(cell: Rect, line: i32) -> Rect {
+    let top = cell.top + (filter_row_bottom(cell.top) - cell.top - line) / 2;
+    Rect::new(cell.left + 6, top, (cell.right - 6).max(cell.left + 6), top + line)
 }
 
 pub fn with_header<R>(ctx: &ApiContext, hwnd: u32, f: impl FnOnce(&mut Header) -> R) -> R {
@@ -700,10 +733,30 @@ pub fn height_of(text: i32, themed: bool, filter_bar: bool) -> i32 {
     if filter_bar { titles + text + 1 } else { titles }
 }
 
-/// Where the filter row starts (HDS_FILTERBAR, #608): the lower half of
-/// the header.
+/// Where the filter row starts (HDS_FILTERBAR, #608): see [`filter_top`].
 fn bar_top(ctx: &ApiContext, hwnd: u32) -> Option<i32> {
-    (style_of(ctx, hwnd) & HDS_FILTERBAR != 0).then(|| client_size(ctx, hwnd).1 / 2)
+    (style_of(ctx, hwnd) & HDS_FILTERBAR != 0).then(|| filter_top(client_size(ctx, hwnd).1))
+}
+
+/// Where an HDS_FILTERBAR header `height` high starts its filter row,
+/// the titles above it, as Windows has it (#1288,
+/// `scripts/windows-oracle/lv1066.c` round hd1288, run 51021001453,
+/// `testdata/hd1288-windows.txt`): half of the height less a pixel,
+/// whatever the font, theme, image list or HDS_BUTTONS, and in a window
+/// higher or lower than HDM_LAYOUT's (45 high, themed: 22; 40: 19; 61:
+/// 30). The themed titles' 24 do not count: HDM_HITTEST finds the
+/// filters from 22 in a themed Segoe UI 9 header 45 high.
+pub fn filter_top(height: i32) -> i32 {
+    (height - 1).div_euclid(2)
+}
+
+/// Where HDM_EDITFILTER's Edit goes in an item's filter cell (`cell`,
+/// left of its button, from the row's `top`), as Windows puts it
+/// (#1288, `testdata/hd1288-windows.txt`): 6 in from each side, 2 under
+/// the row's top, down to twice the top less 2 (header 45 high: 6, 24,
+/// 77, 42 in an item of 100).
+pub fn filter_edit_rect(cell: Rect) -> Rect {
+    Rect::new(cell.left + 6, cell.top + 2, (cell.right - 6).max(cell.left + 7), (2 * cell.top - 2).max(cell.top + 3))
 }
 
 /// What (x, y) in the header is on, its filter row and checkboxes
@@ -1749,24 +1802,26 @@ pub fn begin_filter_edit(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
     let size = client_size(ctx, hwnd);
     // Without HDS_FILTERBAR Windows edits it all the same (HDM_EDITFILTER
     // answers TRUE, Wine's tests): where the row would be (#619).
-    let top = bar_top(ctx, hwnd).unwrap_or(size.1 / 2);
+    let top = bar_top(ctx, hwnd).unwrap_or(filter_top(size.1));
     let Some((rect, filter)) = with_header(ctx, hwnd, |h| h.items.get(index).map(|item| (h.rects(size.1)[index], item.filter.clone()))) else { return 0 };
     let (cell, _) = filter_cells(rect, top, size.1);
     // A date is picked with a date picker, as Windows does (#626).
     if filter.kind & 0xF == HDFT_ISDATE {
         return begin_date_filter_edit(ctx, memory, hwnd, index, cell, &filter);
     }
-    // WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL, ES_NUMBER for a number.
+    // WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | ES_AUTOHSCROLL (Windows'
+    // 54000080, #1288), ES_NUMBER for a number.
     let number = if filter.kind & 0xF == HDFT_ISNUMBER { 0x2000 } else { 0 };
+    let place = filter_edit_rect(cell);
     let params = user::CreateParams {
         class: "Edit".into(),
         title: unicode::wide_to_ansi(&filter.shown()),
         title_wide: Some(filter.shown()),
-        style: 0x5000_0000 | 0x80 | number,
-        x: cell.left + 2,
-        y: cell.top + 2,
-        width: (cell.width() - 4).max(1),
-        height: (cell.height() - 4).max(1),
+        style: 0x5400_0000 | 0x80 | number,
+        x: place.left,
+        y: place.top,
+        width: place.width(),
+        height: place.height(),
         parent: hwnd,
         ..Default::default()
     };
@@ -2057,8 +2112,9 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     }
     let right = rects.iter().map(|r| r.right).max().unwrap_or(0);
     // In a themed program each item is the theme's HP_HEADERITEM in its
-    // state (normal, hot, pressed, sorted), the space after them too, the
-    // titles in its colour and not pushed when pressed (#488).
+    // state (normal, hot, pressed, sorted), the space after them too (as
+    // high as the header, beside the filter row too, #1288), the titles
+    // in its colour and not pushed when pressed (#488).
     let themed = crate::win32::uxtheme::draws_themed(ctx, hwnd);
     {
         let mut shared = ctx.shared.borrow_mut();
@@ -2066,9 +2122,9 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
             p.fill(client, sys_color(15));
             if right < width {
                 if themed {
-                    crate::win32::uxtheme::draw::part(p, crate::win32::uxtheme::look::Class::Header, 1, 1, Rect::new(right, 0, width, title_height));
+                    crate::win32::uxtheme::draw::part(p, crate::win32::uxtheme::look::Class::Header, 1, 1, Rect::new(right, 0, width, height));
                 } else {
-                    p.raised_button(Rect::new(right, 0, width, title_height));
+                    p.raised_button(Rect::new(right, 0, width, height));
                 }
             }
         });
@@ -2142,26 +2198,41 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
             custom_draw(ctx, memory, hwnd, hdc, CDDS_ITEMPOSTPAINT, rect, (index as u32, 0, item.lparam));
         }
     }
-    // The filter row (#608): each item's filter in a field, its button
-    // (a funnel) at its right.
+    // The filter row (#608), as Windows draws it (#1288,
+    // `testdata/hd1288b-windows.txt`): each item's cell on the button
+    // face (version 5: the window's colour) over a black line, its
+    // filter's text in its slot, its button raised at its right with a
+    // funnel.
     if let Some(top) = bar {
         let full = header.rects(height);
-        let cells: Vec<(Rect, Rect, Vec<u16>)> = header
+        let version6 = ctx.shared.borrow().uxtheme.themed;
+        let line = font.text_height();
+        let bottom = filter_row_bottom(top).min(height);
+        let cells: Vec<(Rect, Rect, Rect, Vec<u16>, i32)> = header
             .order
             .iter()
             .map(|&index| {
                 let (cell, button) = filter_cells(full[index], top, height);
-                (cell, button, header.items[index].filter.shown_in(ctx))
+                let text = header.items[index].filter.shown_in(ctx);
+                let slot = filter_text_slot(cell, line);
+                let fitted = font.fit(&text, slot.width());
+                let width = font.width(&fitted);
+                (cell, button, slot, fitted, width)
             })
             .collect();
         {
             let mut shared = ctx.shared.borrow_mut();
             user::with_painter(&mut shared, hwnd, true, |p| {
-                for (cell, button, _) in &cells {
-                    let field = Rect::new(cell.left + 1, cell.top + 1, (cell.right - 1).max(cell.left + 1), cell.bottom - 1);
-                    p.fill(field, sys_color(5));
-                    p.sunken(field);
-                    p.raised_button(*button);
+                for (cell, button, slot, text, width) in &cells {
+                    p.fill(Rect::new(cell.left, top, cell.right, bottom - 1), sys_color(if version6 { 15 } else { 5 }));
+                    p.hline(cell.left, cell.right, bottom - 1, 0x000000);
+                    // Version 6 puts the text on the window's colour, as
+                    // wide as it is.
+                    if version6 && !text.is_empty() {
+                        p.fill(Rect::new(slot.left, slot.top, (slot.left + width).min(slot.right), slot.bottom), sys_color(5));
+                    }
+                    p.fill(*button, sys_color(15));
+                    p.edge(*button, sys_color(22), sys_color(20), sys_color(21), sys_color(16));
                     // The funnel: a triangle narrowing down, a stem.
                     let (cx, cy) = (button.left + button.width() / 2, button.top + button.height() / 2 - 3);
                     for row in 0..4 {
@@ -2173,11 +2244,8 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
         }
         let texts: Vec<ListText> = cells
             .iter()
-            .filter(|(_, _, text)| !text.is_empty())
-            .map(|(cell, _, text)| {
-                let clip = Rect::new(cell.left + 2, cell.top + 1, (cell.right - 2).max(cell.left + 2), cell.bottom - 1);
-                ListText { x: cell.left + 4, y: font.text_top(cell.top, cell.height()), text: font.fit(text, clip.width() - 2), clip, color: sys_color(8) }
-            })
+            .filter(|(_, _, _, text, _)| !text.is_empty())
+            .map(|(_, _, slot, text, _)| ListText { x: slot.left, y: slot.top, text: text.clone(), clip: *slot, color: sys_color(8) })
             .collect();
         crate::win32::comctl32::draw_texts(ctx, memory, hwnd, hdc, &font, &texts);
     }
