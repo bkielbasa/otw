@@ -369,3 +369,27 @@ fn scriptplace_leaves_the_character_extra_out_and_a_cache_needs_no_dc() {
         assert_eq!(ours, windows, "family {family}");
     }
 }
+
+/// The scale a cache first used at window 3 viewport 2 places with is the
+/// mapping's, wherever the viewport's origin is (#1396: at (40, 10) the
+/// scale read from two device points came out a hair over 2/3 and placed
+/// "Ab cd" 13 12 3 11 12; Windows has the 14 12 6 10 12 of `d3` at any
+/// origin, measured at (20, 8) and (400, 400)).
+#[test]
+fn a_caches_scale_does_not_depend_on_the_viewports_origin() {
+    let (ctx, mut memory) = crate::win32::nt6::testing::x86();
+    let bench = bench(&ctx, &mut memory);
+    let hdc = bench.dcs[0];
+    for origin in [(0, 0), (20, 8), (40, 10), (400, 400), (-3000, 7), (100_000, 100_000)] {
+        let saved = gdi(&ctx, &mut memory, "SaveDC", &[hdc]);
+        gdi(&ctx, &mut memory, "SetMapMode", &[hdc, MM_ANISOTROPIC]);
+        gdi(&ctx, &mut memory, "SetWindowExtEx", &[hdc, 3, 3, 0]);
+        gdi(&ctx, &mut memory, "SetViewportExtEx", &[hdc, 2, 2, 0]);
+        gdi(&ctx, &mut memory, "SetViewportOrgEx", &[hdc, origin.0 as u32, origin.1 as u32, 0]);
+        let _ = memory.write_u32(0x2200, 0);
+        let (shaped, _, placed, advances, _) = shape_place(&ctx, &mut memory, hdc, "Ab cd", 0);
+        assert_eq!((shaped, placed, advances), (S_OK, S_OK, vec![14, 12, 6, 10, 12]), "origin {origin:?}");
+        free(&ctx, &mut memory);
+        gdi(&ctx, &mut memory, "RestoreDC", &[hdc, saved]);
+    }
+}

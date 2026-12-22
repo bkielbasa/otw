@@ -778,10 +778,9 @@ fn inside_offsets(attrs: &DcAttrs, inset: f64, w: f64, h: f64, clockwise: bool) 
     if inset == 0.0 || 2.0 * inset > w || 2.0 * inset > h {
         return None;
     }
-    let o = to_device64(attrs, 0.0, 0.0);
     let moved = |x: f64, y: f64| {
-        let p = to_device64(attrs, x, y);
-        ((p.0 - o.0) * 16.0, (p.1 - o.1) * 16.0)
+        let p = vector_to_device(attrs, x, y);
+        (p.0 * 16.0, p.1 * 16.0)
     };
     let down = if clockwise { -inset } else { inset };
     let round = |v: (f64, f64)| ((v.0 + 0.75).floor() as i64, (v.1 + 0.75).floor() as i64);
@@ -1138,8 +1137,8 @@ fn add_arc(path: &mut Path, attrs: &DcAttrs, rect: [i32; 4], start: (i32, i32), 
         let (lx, ly) = ((f64::from(rect[0]) + f64::from(rect[2])) / 2.0, (f64::from(rect[1]) + f64::from(rect[3])) / 2.0);
         let (hw, hh) = ((f64::from(rect[2]) - f64::from(rect[0])).abs() / 2.0, (f64::from(rect[3]) - f64::from(rect[1])).abs() / 2.0);
         let c = to_device64(attrs, lx, ly);
-        let (r, u) = (to_device64(attrs, lx + hw, ly), to_device64(attrs, lx, if clockwise { ly + hh } else { ly - hh }));
-        Oval { c, u: (r.0 - c.0, r.1 - c.1), v: (u.0 - c.0, u.1 - c.1), quad: None }
+        let (u, v) = (vector_to_device(attrs, hw, 0.0), vector_to_device(attrs, 0.0, if clockwise { hh } else { -hh }));
+        Oval { c, u, v, quad: None }
     } else {
         let (a, b) = (exact(rect[0], rect[1]), exact(rect[2], rect[3]));
         box_oval(attrs, [(a.0.min(b.0), a.1.min(b.1)), (a.0.max(b.0), a.1.max(b.1))], clockwise)
@@ -1302,11 +1301,30 @@ fn gdi_round(v: f64) -> i32 {
 
 /// The linear part of logical to device units, as (xx, yx, xy, yy): a
 /// logical vector (x, y) is (xx·x + xy·y, yx·x + yy·y) on the device.
+/// Read from the extents and the world transform's coefficients
+/// ([`vector_to_device`]), never from two points' difference, whose
+/// origin would eat the low bits (#1396).
 pub fn linear(attrs: &DcAttrs) -> [f32; 4] {
-    let o = to_device(attrs, 0.0, 0.0);
-    let x = to_device(attrs, 1.0, 0.0);
-    let y = to_device(attrs, 0.0, 1.0);
-    [x.0 - o.0, x.1 - o.1, y.0 - o.0, y.1 - o.1]
+    let x = vector_to_device(attrs, 1.0, 0.0);
+    let y = vector_to_device(attrs, 0.0, 1.0);
+    [x.0 as f32, x.1 as f32, y.0 as f32, y.1 as f32]
+}
+
+/// A logical vector in device units: the world transform's and the
+/// mapping's linear part alone, no origin, translation or mirroring
+/// offset taking part (#1396). Worked out as [`to_device64`] works out
+/// the point (x, y) on the same DC with every origin and translation 0,
+/// so it is that point exactly there; a mirrored DC negates x.
+pub(crate) fn vector_to_device(attrs: &DcAttrs, x: f64, y: f64) -> (f64, f64) {
+    let w = attrs.world.map(f64::from);
+    let (px, py) = (x * w[0] + y * w[2], x * w[1] + y * w[3]);
+    let (dx, dy) = if attrs.map_mode == 1 {
+        (px, py)
+    } else {
+        let we = (if attrs.window_ext.0 == 0 { 1 } else { attrs.window_ext.0 }, if attrs.window_ext.1 == 0 { 1 } else { attrs.window_ext.1 });
+        (px * attrs.viewport_ext.0 as f64 / we.0 as f64, py * attrs.viewport_ext.1 as f64 / we.1 as f64)
+    };
+    (if attrs.mirrored() { -dx } else { dx }, dy)
 }
 
 /// `path` widened by `pen` (#325): the outline worked out in logical
@@ -1429,9 +1447,13 @@ fn shape_path(attrs: &DcAttrs, name: &str, a: &[i32], frame: Frame) -> Option<Pa
             // not its widened path; with the null pen only corners of
             // no size are (fill1349: the null pen's RoundRect(10,10,30,
             // 23,2,5) fills its path, 224 pixels).
-            let (o, e) = (attrs.lp_to_dp(0, 0), attrs.lp_to_dp(a[4], a[5]));
+            // The corners' size on the device: the scale alone, whatever
+            // the origins (#1396).
+            let mut flat = attrs.clone();
+            (flat.window_org, flat.viewport_org, flat.world[4], flat.world[5]) = ((0, 0), (0, 0), 0.0, 0.0);
+            let e = flat.lp_to_dp_ltr(a[4], a[5]);
             let least = if frame == Frame::Null { 0 } else { 2 };
-            if (e.0 - o.0).abs() <= least || (e.1 - o.1).abs() <= least {
+            if e.0.abs() <= least || e.1.abs() <= least {
                 return None;
             }
             add_round_rect(&mut path, attrs, a[0], a[1], a[2], a[3], a[4], a[5], frame)
@@ -2573,3 +2595,6 @@ mod widen_tests;
 
 #[cfg(test)]
 mod shape_tests;
+
+#[cfg(test)]
+mod origin_tests;

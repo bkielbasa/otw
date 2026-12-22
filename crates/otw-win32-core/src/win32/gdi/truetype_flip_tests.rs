@@ -153,7 +153,10 @@ fn a_flipping_truetype_font_is_windows_but_in_these_lines() {
         ("w2yneg2+x1yneg1", [0, 0, 0, 1, 0, 21, 18, 2, 35]),
         ("lometric+w1yneg1", [1, 0, 16, 2, 0, 14, 8, 5, 28]),
         ("lometric+wneg1y1", [1, 0, 16, 2, 0, 14, 8, 5, 28]),
-        ("adv+loenglish", [0, 6, 6, 9, 6, 33, 26, 5, 40]),
+        // (40 before #1396: taken with OTW drawing at a nonzero origin,
+        // where the scale read as two device points' difference made the
+        // font look stretched.)
+        ("adv+loenglish", [0, 6, 6, 9, 6, 33, 26, 5, 37]),
         ("adv+x96yneg96by254", [1, 0, 0, 0, 0, 14, 9, 4, 28]),
         ("adv+iso2neg2", [0, 0, 0, 1, 0, 18, 20, 2, 41]),
         ("adv+xneg2y2", [0, 0, 0, 1, 0, 18, 20, 2, 41]),
@@ -318,10 +321,18 @@ fn flipped_text_lies_where_windows_draws_it() {
     let expected: [(&str, i32, bool, bool, bool, usize); 36] = [
         ("adv+iso2neg2", -16, false, false, false, 358),
         ("adv+iso2neg2", 0, false, false, false, 216),
-        ("adv+loenglish", -16, false, false, false, 214),
-        ("adv+loenglish", 0, false, false, false, 263),
-        ("adv+lometric", -16, true, false, true, 63),
-        ("adv+lometric", 0, false, false, false, 273),
+        // MM_LOENGLISH and MM_LOMETRIC in GM_ADVANCED: before #1396 these
+        // four were taken with OTW drawing at a nonzero origin, where the
+        // scale read as two device points' difference made the font look
+        // stretched (-16: 214 and (true, false, true, 63); 0: (false,
+        // false, false, 263) and (false, false, false, 273)). The two -16
+        // lines that got worse are #1359's behaviour (advances from about
+        // 14 pixels up are the design's at the em, unrounded), which the
+        // accidental stretched flag stood in for.
+        ("adv+loenglish", -16, false, false, false, 228),
+        ("adv+loenglish", 0, true, false, true, 183),
+        ("adv+lometric", -16, false, false, false, 51),
+        ("adv+lometric", 0, true, false, true, 183),
         ("adv+win1neg1x2", -16, false, false, false, 358),
         ("adv+win1neg1x2", 0, false, false, false, 216),
         ("adv+x1yneg1", -16, false, false, false, 216),

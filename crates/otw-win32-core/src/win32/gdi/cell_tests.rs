@@ -259,8 +259,8 @@ fn left_out(line: &CellLine) -> Option<u32> {
 /// leads, right to left) and overhangs the run's end, where Windows does
 /// not widen the background for it (the last character, a space, has no
 /// overhang). TA_UPDATECP's position is Windows' but where #1388 says.
-/// And how many lines that is: of the 3675 kept, 2690 backgrounds are
-/// Windows' outright.
+/// And how many lines that is: of the 3675 kept, 2714 backgrounds are
+/// Windows' outright (2690 before #1396).
 #[test]
 fn the_opaque_background_is_windows_where_the_text_is() {
     let dejavu = ours("DejaVu Sans");
@@ -296,5 +296,8 @@ fn the_opaque_background_is_windows_where_the_text_is() {
             "rtl dejavuON |f | U: windows [389, 400, 401, 419] [11, 0], ours [389, 400, 402, 419] [11, 0]",
         ]
     );
-    assert_eq!((same_text, cells_same), (1550, 2690));
+    // ((1550, 2690) before #1396: taken with OTW drawing at a nonzero
+    // origin, where the scale read as two device points' difference made
+    // MM_LOMETRIC's and MM_LOENGLISH's fonts look stretched.)
+    assert_eq!((same_text, cells_same), (1597, 2714));
 }

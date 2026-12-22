@@ -124,8 +124,8 @@ impl DrawCtx {
     pub fn pt_sixteenths(&self, x: i32, y: i32) -> (f64, f64) {
         let q = |v: f64| (v * 16.0 + 0.5).floor() / 16.0;
         let (ox, oy) = crate::win32::gdipath::to_device64(&self.attrs, 0.0, 0.0);
-        let (px, py) = crate::win32::gdipath::to_device64(&self.attrs, x as f64, y as f64);
-        (q(px - ox) + q(ox) + self.origin.0 as f64, q(py - oy) + q(oy) + self.origin.1 as f64)
+        let (px, py) = crate::win32::gdipath::vector_to_device(&self.attrs, x as f64, y as f64);
+        (q(px) + q(ox) + self.origin.0 as f64, q(py) + q(oy) + self.origin.1 as f64)
     }
 
     /// A logical point on the surface, unrounded (PlgBlt's).

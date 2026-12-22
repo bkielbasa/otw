@@ -400,7 +400,10 @@ fn a_stretched_truetype_font_is_windows_but_in_these_lines() {
         ("w2yneg2", [0, 0, 0, 1, 0, 18, 20, 2, 41]),
         ("wneg2y1", [0, 0, 0, 2, 0, 19, 17, 1, 40]),
         ("adv+x2yneg2", [0, 0, 0, 1, 0, 18, 20, 2, 41]),
-        ("adv+lometric", [1, 2, 16, 10, 1, 24, 10, 5, 34]),
+        // (34 before #1396: taken with OTW drawing at a nonzero origin,
+        // where the scale read as two device points' difference made the
+        // font look stretched.)
+        ("adv+lometric", [1, 2, 16, 10, 1, 24, 10, 5, 33]),
     ];
     assert_eq!(differences_in(WINDOWS_1281, &MODES_1281, &FRAME_1281), expected);
 }
