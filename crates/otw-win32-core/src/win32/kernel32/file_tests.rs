@@ -278,3 +278,39 @@ fn parallel_default_contexts_keep_their_own_shares_and_locks() {
     let handles = handles.into_inner().unwrap();
     assert_eq!(handles[0], handles[1], "both contexts' handles have the same number");
 }
+
+/// #1297: a test's state made another process (its pid set to a new
+/// one, as the spawn tests' parent is) and dropped with a file open lets
+/// go of the file's share mode and byte-range lock. Kept, they named the
+/// file by its host inode, which the host gave to a file another test
+/// made after this test's folder was removed: that test's CreateFile
+/// failed with a sharing violation, once in tens of parallel runs.
+#[test]
+fn a_state_made_another_process_lets_go_of_its_files_shares_and_locks_as_it_goes() {
+    use crate::win32::{GuestMemory, ImportName};
+    let drive = crate::win32::crt::TestDir::drive("dropped-shares");
+    ::std::fs::write(drive.join("held.txt"), b"a file held").unwrap();
+    let call = |ctx: &ApiContext, m: &mut crate::win32::nt6::testing::Sparse, name: &str, args: &[u32]| -> (u32, u32) {
+        ctx.shared.borrow_mut().last_error = 0;
+        let value = crate::win32::dispatch_with_memory(ctx, m, "KERNEL32.dll", &ImportName::ByName(name.into()), args, 0).unwrap_or_else(|| panic!("{name}")).value;
+        (value, ctx.shared.borrow().last_error)
+    };
+    let mut m = crate::win32::nt6::testing::Sparse::new(4);
+    m.write_bytes(0x1_0000, b"C:\\held.txt\0").unwrap();
+    {
+        let holder = ApiContext::default();
+        holder.shared.borrow_mut().pid = crate::win32::kobj::with(|k| k.new_pid(0, false));
+        // GENERIC_READ | GENERIC_WRITE, sharing nothing, OPEN_EXISTING;
+        // the first 16 bytes locked; never closed.
+        let handle = call(&holder, &mut m, "CreateFileA", &[0x1_0000, 0xC000_0000, 0, 0, 3, 0, 0]).0;
+        assert_ne!(handle, u32::MAX);
+        assert_eq!(call(&holder, &mut m, "LockFile", &[handle, 0, 0, 16, 0]).0, 1);
+        let other = ApiContext::default();
+        assert_eq!(call(&other, &mut m, "CreateFileA", &[0x1_0000, 0x8000_0000, 7, 0, 3, 0, 0]), (u32::MAX, 32), "held while the state lives");
+    }
+    let ctx = ApiContext::default();
+    let handle = call(&ctx, &mut m, "CreateFileA", &[0x1_0000, 0xC000_0000, 0, 0, 3, 0, 0]).0;
+    assert_ne!(handle, u32::MAX, "the share mode went with the state");
+    assert_eq!(call(&ctx, &mut m, "LockFile", &[handle, 0, 0, 16, 0]).0, 1, "and the lock");
+    assert_eq!(call(&ctx, &mut m, "CloseHandle", &[handle]).0, 1);
+}

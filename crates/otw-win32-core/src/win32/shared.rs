@@ -278,9 +278,25 @@ fn test_process() -> Option<u32> {
 /// A unit test's state ends its process with it ([`test_process`]): its
 /// windows, files, locks and sounds go, and its window handles' slot is
 /// free again.
+///
+/// A test that made it another process (`pid` set to a new one, as the
+/// spawn tests' parent is) leaves that process running, but the files
+/// the state holds close with it all the same: their share modes and
+/// byte-range locks go too. Left in the kernel-wide tables, which key a
+/// file by its host device and inode (`shares::key`), they outlived the
+/// file once the test's folder was removed, and the host gave the inode
+/// to a file another test made next: its CreateFile was refused as a
+/// sharing violation (#1297).
 #[cfg(any(test, feature = "testing"))]
 impl Drop for SharedState {
     fn drop(&mut self) {
+        if self.pid != self.test_process && self.pid != 0 {
+            let pid = self.pid;
+            for &handle in self.files.keys() {
+                crate::win32::locks::with(|locks| locks.release(pid, Some(handle)));
+                crate::win32::shares::release(pid, Some(handle));
+            }
+        }
         if self.test_process != 0 {
             let pid = self.test_process;
             crate::win32::kobj::with(|k| k.end(pid, 0));
