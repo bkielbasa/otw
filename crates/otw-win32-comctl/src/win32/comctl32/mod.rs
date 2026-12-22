@@ -22,6 +22,7 @@ use crate::win32::{
 
 mod propsheet;
 mod listview;
+mod listview_font;
 mod listview_layout;
 mod listview_paint;
 mod listview_header;
@@ -31,6 +32,7 @@ mod listview_scroll;
 
 pub use self::propsheet::*;
 pub use self::listview::*;
+pub(crate) use self::listview_font::*;
 pub(crate) use self::listview_layout::*;
 pub(crate) use self::listview_paint::*;
 pub use self::listview_header::*;
