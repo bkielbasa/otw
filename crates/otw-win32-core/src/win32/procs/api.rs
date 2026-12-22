@@ -52,7 +52,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "GetModuleFileNameExW" | "GetModuleFileNameExA" | "K32GetModuleFileNameExW" | "K32GetModuleFileNameExA" | "GetModuleBaseNameW"
         | "GetModuleBaseNameA" | "K32GetModuleBaseNameW" | "K32GetModuleBaseNameA" | "QueryFullProcessImageNameW" | "QueryFullProcessImageNameA"
         | "EnumProcessModules" | "K32EnumProcessModules" | "NtQuerySystemInformation" | "ZwQuerySystemInformation"
-        | "RtlGetNativeSystemInformation" => 4,
+        | "RtlGetNativeSystemInformation" | "GetMappedFileNameW" | "GetMappedFileNameA" | "K32GetMappedFileNameW" | "K32GetMappedFileNameA" => 4,
         "GetProcessTimes" | "EnumProcessModulesEx" | "K32EnumProcessModulesEx" => 5,
         _ => return None,
     })
@@ -159,7 +159,7 @@ pub fn system_times() -> ((u64, u64, u64), Vec<(u64, u64, u64)>) {
 }
 
 /// The NT path of a program (`\Device\HarddiskVolume1\...`).
-fn device_path(path: &str) -> String {
+pub(crate) fn device_path(path: &str) -> String {
     match path.as_bytes() {
         [drive, b':', ..] => format!("\\Device\\HarddiskVolume{}{}", (drive.to_ascii_uppercase().saturating_sub(b'C')) as u32 + 1, &path[2..]),
         _ => path.to_string(),
@@ -398,6 +398,27 @@ fn run(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) ->
                 set_error(ctx, ERROR_INSUFFICIENT_BUFFER);
             }
             written as u64
+        }
+        // (process, address, buffer, characters): the NT path of the file
+        // a view at `address` shows (#1378, `vq1378.c`): its length; cut
+        // to fit with a NUL, the buffer's length and
+        // ERROR_INSUFFICIENT_BUFFER; a view of the paging file 0 and
+        // ERROR_FILE_INVALID, memory that is no view 0 and
+        // ERROR_UNEXP_NET_ERR (STATUS_INVALID_ADDRESS's). (This process's
+        // views.)
+        "GetMappedFileNameW" | "GetMappedFileNameA" | "K32GetMappedFileNameW" | "K32GetMappedFileNameA" => {
+            use crate::win32::vmem::views;
+            let text = match views::file_name(ctx, p(1)) {
+                Ok(text) => text,
+                Err(views::STATUS_FILE_INVALID) => return Some(fail(ctx, 1006)),
+                Err(_) => return Some(fail(ctx, 59)),
+            };
+            let written = write_cut(memory, p(2), p(3), &text, wide);
+            if text_units(&text, wide) >= p(3) {
+                set_error(ctx, ERROR_INSUFFICIENT_BUFFER);
+                return Some(u64::from(p(3)));
+            }
+            u64::from(written)
         }
         // (process, buffer, characters): the NT path.
         "GetProcessImageFileNameW" | "GetProcessImageFileNameA" | "K32GetProcessImageFileNameW" | "K32GetProcessImageFileNameA" => {

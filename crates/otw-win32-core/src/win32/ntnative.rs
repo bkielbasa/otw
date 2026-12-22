@@ -324,6 +324,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             let base = memory.read_ptr(p(1)).unwrap_or(0) as u32;
             let size = memory.read_ptr(p(2)).unwrap_or(0) as u32;
+            // A view's refusals have their own status (#1378).
+            if let Some(Err(refusal)) = crate::win32::vmem::views::check_protect(ctx, base, size, p(3)) {
+                return done(refusal.status.unwrap_or(STATUS_INVALID_PARAMETER));
+            }
             let changed = win32(ctx, memory, "KERNEL32.dll", "VirtualProtect", &[base, size, p(3), p(4)]) != 0;
             done(if changed { STATUS_SUCCESS } else { STATUS_INVALID_PARAMETER })
         }

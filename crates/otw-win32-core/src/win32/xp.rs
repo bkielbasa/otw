@@ -238,9 +238,17 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             ok(1)
         }
         "VirtualProtect" => {
-            let old = crate::win32::vmem::protect(ctx, memory, args[0], args[1], args[2]).unwrap_or(0x40);
-            let _ = memory.write_u32(args[3], old);
-            ok(1)
+            // (A view takes only what its own protection allows, #1378.)
+            match crate::win32::vmem::virtual_protect(ctx, memory, args[0], args[1], args[2]) {
+                Ok(old) => {
+                    let _ = memory.write_u32(args[3], old);
+                    ok(1)
+                }
+                Err(refusal) => {
+                    ctx.shared.borrow_mut().last_error = refusal.error;
+                    ok(0)
+                }
+            }
         }
         "EncodePointer" | "DecodePointer" => ok(args[0]),
         "InitializeCriticalSectionAndSpinCount" => ok(1),
@@ -447,6 +455,13 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             if file != 0 && !image {
                 crate::win32::mapped_file::mapped(ctx, memory, view, args[0], u64::from(offset), length, protect);
             }
+            // What VirtualQuery says of it (#1378).
+            {
+                use crate::win32::vmem::views;
+                let kind = if image { views::Kind::Image(views::image_pages(memory, view, length)) } else { views::Kind::Committed };
+                let name = (file != 0).then(|| views::nt_path_of_file(ctx, file)).flatten();
+                views::record(ctx, view, length, protect, kind, name);
+            }
             ok(view)
         }
         "UnmapViewOfFile" => {
@@ -457,6 +472,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 crate::win32::mapped_file::unmapped(ctx, memory, args[0]);
             }
             let removed = ctx.shared.borrow_mut().mapped_views.remove(&args[0]);
+            if removed.is_some() {
+                crate::win32::vmem::views::forget(ctx, args[0]);
+            }
             if let Some((mapping, _, length)) = removed {
                 let image = ctx.shared.borrow().image_mappings.contains(&mapping);
                 if own_view_region(ctx, image) {

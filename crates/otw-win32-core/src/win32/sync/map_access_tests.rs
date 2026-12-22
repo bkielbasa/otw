@@ -4,9 +4,8 @@
 //! mask (NtQueryObject), what MapViewOfFile answers for each desired
 //! access, CreateDIBSection, and NtMapViewOfSection for each protection.
 //!
-//! Two things are not replayed: a view's protection is the one OTW maps it
-//! with (`access::view_protect`, NtMapViewOfSection's own), not what
-//! VirtualQuery says of it (#1378); and a file's mapping has no name in OTW
+//! A view's protection is what VirtualQuery says of it, as the probe asks
+//! (#1378). One thing is not replayed: a file's mapping has no name in OTW
 //! (`xp`), so the probe's OpenFileMapping lines of the file's mappings are
 //! left out (#1379).
 
@@ -29,6 +28,7 @@ const BASE: u32 = 0x2100;
 const OFFSET: u32 = 0x2200;
 const VIEW_SIZE: u32 = 0x2300;
 const INFO: u32 = 0x2400;
+const MBI: u32 = 0x2500;
 const NAME: u32 = 0x3000;
 const SIZE: u32 = 0x1_0000;
 const FILE: u32 = 0x500;
@@ -104,6 +104,14 @@ impl Probe<'_> {
         })
     }
 
+    /// VirtualQuery's Protect of the view at `view` (#1378).
+    fn protect_of(&mut self, view: u64) -> u32 {
+        self.m.write_bytes(MBI, &[0; 48]).unwrap();
+        let (size, _) = self.call("kernel32.dll", "VirtualQuery", &[view, u64::from(MBI), 48]);
+        assert_ne!(size, 0, "VirtualQuery of the view at {view:#x}");
+        self.m.read_u32(MBI + if self.wide { 36 } else { 20 }).unwrap()
+    }
+
     /// The probe's line of `handle`.
     fn line(&mut self, mapping: &str, what: &str, handle: u64, open_error: u32) {
         let head = format!("{mapping} | {what}: ");
@@ -117,7 +125,8 @@ impl Probe<'_> {
         for &(name, desired) in VIEWS {
             let (view, error) = self.call("kernel32.dll", "MapViewOfFile", &[handle, u64::from(desired), 0, 0, 0]);
             if view != 0 {
-                line += &format!("; {name} ok 0x{:X}", view_protect(desired));
+                let protect = self.protect_of(view);
+                line += &format!("; {name} ok 0x{protect:X}");
                 self.call("kernel32.dll", "UnmapViewOfFile", &[view]);
             } else {
                 line += &format!("; {name} err {error}");
@@ -139,7 +148,8 @@ impl Probe<'_> {
             let status = self.call("ntdll.dll", "NtMapViewOfSection", &args).0 as u32;
             let base = self.ptr(BASE);
             if status == 0 && base != 0 {
-                line += &format!("; n{protect:02X} ok 0x{protect:X}");
+                let given = self.protect_of(base);
+                line += &format!("; n{protect:02X} ok 0x{given:X}");
                 self.call("ntdll.dll", "NtUnmapViewOfSection", &[me, base]);
             } else {
                 line += &format!("; n{protect:02X} 0x{status:08X}");

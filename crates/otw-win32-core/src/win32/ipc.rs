@@ -1151,8 +1151,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // A view the handle has not the rights for, or the section's
             // protection does not allow: ERROR_ACCESS_DENIED or
             // ERROR_INVALID_PARAMETER (#1368: `sync::access`).
+            // (The protection is what VirtualQuery says of the view, #1378.)
+            let mut protect = 0x04;
             if kobj::with(|k| matches!(k.get(me, p(0)), Some(Object::Section { .. } | Object::ReservedSection { .. }))) {
-                let protect = sync::access::requested_protect(ctx, p(1));
+                protect = sync::access::requested_protect(ctx, p(1));
                 if let Err(status) = sync::access::check_view(ctx, p(0), protect) {
                     return fail(sync::access::view_error(status), 0);
                 }
@@ -1165,7 +1167,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 let offset = (arg(2) << 32) | (arg(3) & 0xFFFF_FFFF);
                 let address = if name == "MapViewOfFileEx" { p(5) } else { 0 };
                 return match map_reserved_view(ctx, memory, &pieces, size, offset, arg(4), address) {
-                    Ok(view) => ok(view as u64),
+                    Ok(view) => {
+                        let length = ctx.shared.borrow().ipc.reserved_views.get(&view).map_or(0, |&(length, _)| length);
+                        let kind = crate::win32::vmem::views::Kind::Reserved { section: pieces, offset };
+                        crate::win32::vmem::views::record(ctx, view, length, protect, kind, None);
+                        ok(view as u64)
+                    }
                     Err(code) => fail(code, 0),
                 };
             }
@@ -1193,6 +1200,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 return fail(487, 0); // ERROR_INVALID_ADDRESS
             }
             ctx.shared.borrow_mut().ipc.views.insert(view);
+            crate::win32::vmem::views::record(ctx, view, length as u32, protect, crate::win32::vmem::views::Kind::Committed, None);
             if trace(ctx) {
                 eprintln!("[ipc {me}] MapViewOfFile {:#x} at {view:#x} ({length:#x} bytes)", p(0));
             }
@@ -1200,7 +1208,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         "UnmapViewOfFile" | "UnmapViewOfFileEx" => {
             let view = p(0);
-            if let Some((_, pieces)) = ctx.shared.borrow_mut().ipc.reserved_views.remove(&view) {
+            let removed = ctx.shared.borrow_mut().ipc.reserved_views.remove(&view);
+            if let Some((_, pieces)) = removed {
+                crate::win32::vmem::views::forget(ctx, view);
                 for piece in pieces {
                     memory.unmap_section(piece);
                 }
@@ -1209,6 +1219,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if !ctx.shared.borrow_mut().ipc.views.remove(&view) {
                 return None;
             }
+            crate::win32::vmem::views::forget(ctx, view);
             memory.unmap_section(view);
             ok(1)
         }

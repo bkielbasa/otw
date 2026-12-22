@@ -49,7 +49,11 @@ pub struct State {
     /// A heap was made with HEAP_CREATE_ENABLE_EXECUTE: code may run in
     /// heap memory (OTW's heaps share their pages).
     pub executable_heap: bool,
+    /// Views of sections, as Windows reports them (#1378).
+    pub views: views::Views,
 }
+
+pub mod views;
 
 /// PAGE_EXECUTE, _READ, _READWRITE, _WRITECOPY.
 pub fn runs(protect: u32) -> bool {
@@ -145,8 +149,18 @@ pub fn alloc(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32, size:
     if size == 0 {
         return Err(87);
     }
-    // Committing in a view of a reserved section (the .NET runtime's code,
-    // mapped twice): its memory is there already.
+    // Committing in a view (of a reserved section: the .NET runtime's
+    // code, mapped twice): its memory is there already; the view says
+    // which protections it takes (#1378).
+    if address != 0 {
+        if let Some(committed) = views::commit(ctx, address, size, kind, protect) {
+            let start = committed?;
+            let end = (address as u64 + size as u64).next_multiple_of(PAGE as u64).min(u32::MAX as u64) as u32;
+            memory.protection_changed(start as u64, (end - start) as u64);
+            set_range(&mut ctx.shared.borrow_mut().vmem.ranges, start, end, Some(protect));
+            return Ok(start);
+        }
+    }
     if address != 0 && crate::win32::ipc::in_reserved_view(ctx, address) {
         if kind & MEM_COMMIT == 0 {
             return Err(487);
@@ -269,6 +283,10 @@ pub fn heap_alloc(ctx: &ApiContext, memory: &mut dyn GuestMemory, size: u32) -> 
 }
 
 pub fn free(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32, size: u32, kind: u32) -> Result<(), u32> {
+    // A view is neither decommitted nor released (#1378).
+    if let Some(error) = views::free(ctx, address) {
+        return Err(error);
+    }
     if kind & MEM_DECOMMIT != 0 && crate::win32::ipc::in_reserved_view(ctx, address) {
         // Decommitted pages of a reserved section's view read as zeros
         // when committed again.
@@ -320,6 +338,24 @@ pub fn free(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32, size: 
         return Ok(());
     }
     Err(87)
+}
+
+/// VirtualProtect: the old protection of the first page, or why not. A
+/// view takes the protections Windows lets it have (#1378: `views`); the
+/// rest of memory any.
+pub fn virtual_protect(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32, size: u32, new: u32) -> Result<u32, views::Refused> {
+    match views::protect(ctx, address, size, new) {
+        Some(Err(refusal)) => Err(refusal),
+        // (The ranges too: they say whether code may run there.)
+        Some(Ok(old)) => {
+            let first = address & !(PAGE - 1);
+            let end = (address as u64 + size.max(1) as u64).next_multiple_of(PAGE as u64).min(u32::MAX as u64) as u32;
+            set_range(&mut ctx.shared.borrow_mut().vmem.ranges, first, end, Some(new));
+            memory.protection_changed(first as u64, (end - first) as u64);
+            Ok(old)
+        }
+        None => Ok(protect(ctx, memory, address, size, new).unwrap_or(0x40)),
+    }
 }
 
 /// VirtualProtect: the old protection of the first page.
@@ -393,6 +429,10 @@ fn image_protection(ctx: &ApiContext, memory: &mut dyn GuestMemory, page: u32) -
 /// allocation protection, size, state, protection, type.
 pub fn query(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32) -> [u32; 7] {
     let page = address & !(PAGE - 1);
+    // A view of a section: as mapped (#1378).
+    if let Some(values) = views::query(ctx, address) {
+        return values;
+    }
     {
         let shared = ctx.shared.borrow();
         if let Some((base, region)) = find(&shared.vmem, address) {
