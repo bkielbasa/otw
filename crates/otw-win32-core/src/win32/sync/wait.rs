@@ -99,20 +99,37 @@ fn next_timer(ctx: &ApiContext, wait: &Wait) -> Option<u64> {
 /// ends and the jobs it hears from post to it), an overlapped pipe
 /// operation under way (another process's end finishes it and sets its
 /// event), another process's thread (its end), a waitable timer that is
-/// set (its due time), the console's input (the user types). Started
-/// programs' ends are waited for before (`on_programs`); the sound, the
-/// completion routines and the messages make a wait not `endless`.
+/// set (its due time), the console's input (the user types), and an
+/// event, mutex, semaphore or timer of its own never shared while another
+/// live process holds a handle to this one with PROCESS_DUP_HANDLE: that
+/// process may duplicate it out of this one (`remote::share_out`, served
+/// by this wait before it sleeps) and set it (#1465), as a process that
+/// hands another the value of its event and waits for it to be set
+/// expects. Started programs' ends are waited for before (`on_programs`);
+/// the sound, the completion routines and the messages make a wait not
+/// `endless`.
 fn set_from_outside(ctx: &ApiContext, wait: &Wait) -> bool {
     if !wait.inputs.is_empty() || crate::win32::ipc::has_pending(ctx) {
         return true;
     }
-    let shared = ctx.shared.borrow();
-    wait.handles.iter().any(|h| {
-        shared.sync.shared.contains_key(h)
-            || shared.nt.ports.contains_key(h)
-            || matches!(shared.sync.objects.get(h), Some(Object::RemoteThread { .. } | Object::Timer { due: Some(_), .. }))
-    })
+    let (pid, pullable) = {
+        let shared = ctx.shared.borrow();
+        let outside = wait.handles.iter().any(|h| {
+            shared.sync.shared.contains_key(h)
+                || shared.nt.ports.contains_key(h)
+                || matches!(shared.sync.objects.get(h), Some(Object::RemoteThread { .. } | Object::Timer { due: Some(_), .. }))
+        });
+        if outside {
+            return true;
+        }
+        let pullable = wait.handles.iter().any(|h| matches!(shared.sync.objects.get(h), Some(Object::Event { .. } | Object::Mutex { .. } | Object::Semaphore { .. } | Object::Timer { .. })));
+        (shared.pid, pullable)
+    };
+    pullable && crate::win32::kobj::with(|k| k.held_by_another(pid, PROCESS_DUP_HANDLE))
 }
+
+/// The right a handle to a process needs for DuplicateHandle out of it.
+const PROCESS_DUP_HANDLE: u32 = 0x40;
 
 /// How a wait ended.
 #[cfg_attr(test, derive(Debug))]

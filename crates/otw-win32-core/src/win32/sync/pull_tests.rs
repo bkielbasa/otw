@@ -176,6 +176,16 @@ impl Source {
         self.start(move |p| p.wait(handle, 10_000));
         ::std::thread::sleep(Duration::from_millis(100));
     }
+
+    /// Start a wait of its on its own `handle`, INFINITE.
+    fn start_endless(&self, handle: u64) {
+        self.start(move |p| p.wait(handle, u32::MAX));
+    }
+
+    /// Whether the job handed before is still under way a while from now.
+    fn still_waiting(&self) -> bool {
+        self.done.recv_timeout(Duration::from_millis(300)).is_err()
+    }
 }
 
 impl Drop for Source {
@@ -372,6 +382,80 @@ fn a_pull_never_shared_has_the_access_of_a_push_and_close_source_closes_the_sour
     let info = source.run(move |p| p.call("GetHandleInformation", &[event, u64::from(SCRATCH)]).1 as u64);
     assert_eq!(info, 6, "the source's handle is closed");
     end(&puller);
+}
+
+/// #1465: the source's one thread waits INFINITE on its own `create`d
+/// object, never shared, while the puller holds PROCESS_DUP_HANDLE to its
+/// process; the puller pulls it and, later, `set`s it. The wait goes on
+/// through the pull and ends at the set, not before: the "nothing else can
+/// run" answer (#274/#281) is not for an object another process can reach.
+/// What the source's wait gave, and the puller with its copy.
+fn endless_wait_through_a_pull(create: &'static str, args: &'static [u64], set: impl FnOnce(&mut Proc, u64)) -> (u64, Proc, u64) {
+    let source = Source::new();
+    let held = source.value(create, args);
+    let (mut puller, process) = puller_of(&source);
+    source.start_endless(held);
+    assert!(source.still_waiting(), "{create}: it ended before anything was pulled or set");
+    let copy = puller.pull(process, held, 0, SAME_ACCESS).expect("pulled");
+    assert!(source.still_waiting(), "{create}: it ended with the pull, nothing set");
+    set(&mut puller, copy);
+    let started = Instant::now();
+    let result = source.result();
+    assert!(started.elapsed() < Duration::from_secs(5), "{create}: not woken by the set");
+    (result, puller, copy)
+}
+
+#[test]
+fn a_lone_threads_endless_wait_on_its_own_event_goes_on_through_a_pull_until_the_puller_sets_it() {
+    let (result, mut puller, copy) = endless_wait_through_a_pull("CreateEventW", &[0, 0, 0, 0], |p, copy| {
+        assert_ne!(p.value("SetEvent", &[copy]), 0);
+    });
+    assert_eq!(result, 0);
+    assert_eq!(puller.wait(copy, 0), WAIT_TIMEOUT, "auto-reset: the source's wait took it");
+    end(&puller);
+}
+
+#[test]
+fn a_lone_threads_endless_wait_on_its_own_semaphore_goes_on_through_a_pull_until_the_puller_releases_it() {
+    let (result, mut puller, copy) = endless_wait_through_a_pull("CreateSemaphoreW", &[0, 0, 10, 0], |p, copy| {
+        assert_ne!(p.value("ReleaseSemaphore", &[copy, 1, 0]), 0);
+    });
+    assert_eq!(result, 0);
+    assert_eq!(puller.wait(copy, 0), WAIT_TIMEOUT, "the source's wait took the count");
+    end(&puller);
+}
+
+#[test]
+fn a_lone_threads_endless_wait_on_its_own_unset_timer_goes_on_through_a_pull_until_the_pullers_setting_is_due() {
+    // (Manual-reset, never set by the source.)
+    let (result, mut puller, copy) = endless_wait_through_a_pull("CreateWaitableTimerW", &[0, 1, 0], |p, copy| {
+        assert_ne!(p.set_timer(copy, 50), 0);
+    });
+    assert_eq!(result, 0);
+    assert_eq!(puller.wait(copy, 0), 0, "manual-reset: still signalled");
+    end(&puller);
+}
+
+#[test]
+fn a_lone_threads_endless_wait_no_other_process_can_pull_from_still_ends_at_once() {
+    // The rule of #274/#281 where it still holds: the other process's
+    // handle lacks PROCESS_DUP_HANDLE (PROCESS_QUERY_LIMITED_INFORMATION
+    // and SYNCHRONIZE), then a holder with it closed its handle, then one
+    // ended.
+    let source = Source::new();
+    let event = source.value("CreateEventW", &[0, 0, 0, 0]);
+    let mut other = Proc::new();
+    other.open_process(0x0010_1000, source.pid);
+    assert_eq!(source.run(move |p| p.wait(event, u32::MAX)), 0);
+    let (mut puller, process) = puller_of(&source);
+    puller.value("CloseHandle", &[process]);
+    assert_eq!(source.run(move |p| p.wait(event, u32::MAX)), 0);
+    let (puller2, _) = puller_of(&source);
+    end(&puller2);
+    kobj::end(puller2.pid(), 0);
+    assert_eq!(source.run(move |p| p.wait(event, u32::MAX)), 0);
+    end(&puller);
+    end(&other);
 }
 
 /// Round pull1450's line of `kind` out of a source in `state` ("sleeping":

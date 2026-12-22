@@ -741,6 +741,22 @@ impl Kernel {
         self.create(owner, Object::Process { pid })
     }
 
+    /// Whether another live process holds a handle to process `pid` with
+    /// `right` (PROCESS_DUP_HANDLE: it could duplicate any of `pid`'s
+    /// objects out of it, #1465): one of these (a copy it was given, one
+    /// it inherited) or one of its own (`exported`: OpenProcess, the
+    /// handle CreateProcess gave a parent).
+    pub fn held_by_another(&self, pid: u32, right: u32) -> bool {
+        let alive = |holder: u32| holder != pid && self.processes.get(&holder).is_none_or(|p| p.exit.is_none());
+        let here = self.handles.iter().any(|(&(holder, handle), id)| {
+            matches!(self.objects.get(id), Some(Object::Process { pid: target }) if *target == pid)
+                && alive(holder)
+                && self.access.get(&(holder, handle)).is_none_or(|&(_, granted)| granted & right != 0)
+        });
+        // (`exported`'s lock is taken under this one, never the other way.)
+        here || exported::holders_of(pid, right).into_iter().any(alive)
+    }
+
     /// The handles process `pid` has to objects kept here.
     /// The handles process `pid` has to objects kept here.
     pub fn handles_of(&self, pid: u32) -> Vec<u32> {
@@ -2323,6 +2339,35 @@ mod tests {
         assert!(crate::win32::shares::with(|s| s.check(file, rw, 0)).is_err());
         k.end(child, 0x7f);
         assert_eq!(crate::win32::shares::with(|s| s.check(file, rw, 0)), Ok(()));
+    }
+
+    #[test]
+    fn a_process_is_held_by_another_while_a_live_other_has_a_handle_to_it_with_the_right() {
+        // #1465: who could duplicate an object out of `child`.
+        const DUP: u32 = 0x40;
+        let (mut k, _, child) = parent_and_child();
+        let other = k.new_pid(0, false);
+        assert!(!k.held_by_another(child, DUP));
+        // Its own handle to itself does not count.
+        let own = k.process_handle(child, child);
+        assert!(!k.held_by_another(child, DUP));
+        k.close(child, own);
+        // A copy in `other` (here): with every right, then without the one.
+        let copy = k.process_handle(other, child);
+        assert!(k.held_by_another(child, DUP));
+        k.set_access(other, copy, Some((false, 0x0010_1000)));
+        assert!(!k.held_by_another(child, DUP));
+        k.set_access(other, copy, None);
+        assert!(k.held_by_another(child, DUP));
+        k.close(other, copy);
+        assert!(!k.held_by_another(child, DUP));
+        // One of `other`'s own (`exported`), until `other` ends.
+        exported::publish(other, 0x1464, exported::Exported::Process { pid: child }, Some(DUP | 0x1000));
+        assert!(k.held_by_another(child, DUP));
+        assert!(!k.held_by_another(child, 0x1), "PROCESS_TERMINATE it lacks");
+        k.processes.get_mut(&other).unwrap().exit = Some(0);
+        assert!(!k.held_by_another(child, DUP), "an ended holder");
+        exported::forget_process(other);
     }
 
     #[test]

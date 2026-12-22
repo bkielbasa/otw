@@ -109,6 +109,21 @@ pub fn set_access(pid: u32, handle: u32, access: Option<u32>) -> bool {
     }
 }
 
+/// The other processes whose own handles to process `pid` have `right`
+/// (any of its bits), each once (#1465: who could pull an object out of
+/// it).
+pub fn holders_of(pid: u32, right: u32) -> Vec<u32> {
+    let mut holders: Vec<u32> = directory()
+        .entries
+        .iter()
+        .filter(|(&(holder, _), entry)| holder != pid && matches!(entry.object, Exported::Process { pid: target } if target == pid) && entry.access.is_none_or(|granted| granted & right != 0))
+        .map(|(&(holder, _), _)| holder)
+        .collect();
+    holders.sort_unstable();
+    holders.dedup();
+    holders
+}
+
 /// Process `pid` closed its `handle`.
 pub fn withdraw(pid: u32, handle: u32) {
     let removed = directory().entries.remove(&(pid, handle));
