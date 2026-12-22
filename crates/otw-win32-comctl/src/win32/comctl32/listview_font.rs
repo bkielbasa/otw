@@ -234,10 +234,14 @@ impl ListFont {
     }
 
     /// Where text goes down in a cell `top`..`top + height`: in its
-    /// middle (the bitmap face a pixel under a row's top, as before).
+    /// middle, a raster font's (MS Sans Serif) by its own height (`cell`;
+    /// lv1259: version 6 draws it at "DrawTextW rect 6 26" in a row of 17
+    /// from 24); OTW's bitmap face a pixel under a row's top, as before.
     pub(crate) fn text_top(&self, top: i32, height: i32) -> i32 {
+        let raster = self.handle != 0 && matches!(self.ctx.shared.borrow().gdi.objects.get(&self.handle), Some(crate::win32::gdi::GdiObject::Font(_)));
         match &self.truetype {
             Some(_) => top + (height - self.text_height()) / 2,
+            None if raster => top + (height - self.cell()) / 2,
             None => top + (height - ROW_HEIGHT) / 2 + 1,
         }
     }

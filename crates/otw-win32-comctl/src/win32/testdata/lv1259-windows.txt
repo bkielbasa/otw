@@ -1,0 +1,272 @@
+lv1066: comctl32 version 5
+font Tahoma -8 weight 400: face Tahoma height 10 ascent 8 ave 4 max 20 overhang 0 pitch 27
+  text 'Item 0' extent 24 first abc  0 3 0 bounds 0 14 100 25 label 2 14 100 25
+    ExtTextOutW 4,14 options 2 rect 2 14 100 25 'Item 0'
+  printed: first ink 4 (label 2); TextOutW 0 ExtTextOutW 0 clipped 0
+  text 'W' extent 7 first abc  0 8 -1 bounds 0 14 100 25 label 2 14 100 25
+    ExtTextOutW 4,14 options 2 rect 2 14 100 25 'W'
+  printed: first ink 3 (label 2); TextOutW -1 ExtTextOutW -1 clipped -1
+  text 'jW' extent 9 first abc  -1 3 0 bounds 0 14 100 25 label 2 14 100 25
+    ExtTextOutW 4,14 options 2 rect 2 14 100 25 'jW'
+  printed: first ink 3 (label 2); TextOutW -1 ExtTextOutW -1 clipped -1
+font Tahoma -9 weight 400: face Tahoma height 11 ascent 9 ave 4 max 22 overhang 0 pitch 27
+  text 'Item 0' extent 28 first abc  0 4 0 bounds 0 15 100 27 label 2 15 100 27
+    ExtTextOutW 4,15 options 2 rect 2 15 100 27 'Item 0'
+  printed: first ink 4 (label 2); TextOutW 0 ExtTextOutW 0 clipped 0
+  text 'W' extent 8 first abc  0 8 0 bounds 0 15 100 27 label 2 15 100 27
+    ExtTextOutW 4,15 options 2 rect 2 15 100 27 'W'
+  printed: first ink 3 (label 2); TextOutW -1 ExtTextOutW -1 clipped -1
+  text 'jW' extent 11 first abc  0 3 0 bounds 0 15 100 27 label 2 15 100 27
+    ExtTextOutW 4,15 options 2 rect 2 15 100 27 'jW'
+  printed: first ink 3 (label 2); TextOutW -1 ExtTextOutW -1 clipped -1
+font Tahoma -10 weight 400: face Tahoma height 12 ascent 10 ave 4 max 25 overhang 0 pitch 27
+  text 'Item 0' extent 28 first abc  0 4 0 bounds 0 16 100 29 label 2 16 100 29
+    ExtTextOutW 4,16 options 2 rect 2 16 100 29 'Item 0'
+  printed: first ink 4 (label 2); TextOutW 0 ExtTextOutW 0 clipped 0
+  text 'W' extent 10 first abc  0 10 0 bounds 0 16 100 29 label 2 16 100 29
+    ExtTextOutW 4,16 options 2 rect 2 16 100 29 'W'
+  printed: first ink 4 (label 2); TextOutW 0 ExtTextOutW 0 clipped 0
+  text 'jW' extent 13 first abc  -1 4 0 bounds 0 16 100 29 label 2 16 100 29
+    ExtTextOutW 4,16 options 2 rect 2 16 100 29 'jW'
+  printed: first ink 3 (label 2); TextOutW -1 ExtTextOutW -1 clipped -1
+font Tahoma -11 weight 400: face Tahoma height 13 ascent 11 ave 5 max 27 overhang 0 pitch 27
+  text 'Item 0' extent 31 first abc  -1 4 1 bounds 0 17 100 31 label 2 17 100 31
+    ExtTextOutW 4,17 options 2 rect 2 17 100 31 'Item 0'
+  printed: first ink 3 (label 2); TextOutW -1 ExtTextOutW -1 clipped -1
+  text 'W' extent 10 first abc  -1 11 0 bounds 0 17 100 31 label 2 17 100 31
+    ExtTextOutW 4,17 options 2 rect 2 17 100 31 'W'
+  printed: first ink 3 (label 2); TextOutW -1 ExtTextOutW -1 clipped -1
+  text 'jW' extent 13 first abc  -1 3 1 bounds 0 17 100 31 label 2 17 100 31
+    ExtTextOutW 4,17 options 2 rect 2 17 100 31 'jW'
+  printed: first ink 2 (label 2); TextOutW -2 ExtTextOutW -2 clipped -2
+font Tahoma -12 weight 400: face Tahoma height 14 ascent 12 ave 5 max 29 overhang 0 pitch 27
+  text 'Item 0' extent 37 first abc  0 4 0 bounds 0 18 100 33 label 2 18 100 33
+    ExtTextOutW 4,18 options 2 rect 2 18 100 33 'Item 0'
+  printed: first ink 4 (label 2); TextOutW 0 ExtTextOutW 0 clipped 0
+  text 'W' extent 12 first abc  0 12 0 bounds 0 18 100 33 label 2 18 100 33
+    ExtTextOutW 4,18 options 2 rect 2 18 100 33 'W'
+  printed: first ink 4 (label 2); TextOutW 0 ExtTextOutW 0 clipped 0
+  text 'jW' extent 15 first abc  -2 4 1 bounds 0 18 100 33 label 2 18 100 33
+    ExtTextOutW 4,18 options 2 rect 2 18 100 33 'jW'
+  printed: first ink 2 (label 2); TextOutW -2 ExtTextOutW -2 clipped -2
+font Tahoma -13 weight 400: face Tahoma height 16 ascent 13 ave 6 max 32 overhang 0 pitch 27
+  text 'Item 0' extent 37 first abc  0 5 -1 bounds 0 20 100 37 label 2 20 100 37
+    ExtTextOutW 4,20 options 2 rect 2 20 100 37 'Item 0'
+  printed: first ink 4 (label 2); TextOutW 0 ExtTextOutW 0 clipped 0
+  text 'W' extent 12 first abc  0 12 0 bounds 0 20 100 37 label 2 20 100 37
+    ExtTextOutW 4,20 options 2 rect 2 20 100 37 'W'
+  printed: first ink 4 (label 2); TextOutW 0 ExtTextOutW 0 clipped 0
+  text 'jW' extent 16 first abc  -1 5 0 bounds 0 20 100 37 label 2 20 100 37
+    ExtTextOutW 4,20 options 2 rect 2 20 100 37 'jW'
+  printed: first ink 3 (label 2); TextOutW -1 ExtTextOutW -1 clipped -1
+font Tahoma -14 weight 400: face Tahoma height 17 ascent 14 ave 6 max 34 overhang 0 pitch 27
+  text 'Item 0' extent 40 first abc  0 5 -1 bounds 0 21 100 39 label 2 21 100 39
+    ExtTextOutW 4,21 options 2 rect 2 21 100 39 'Item 0'
+  printed: first ink 3 (label 2); TextOutW -1 ExtTextOutW -1 clipped -1
+  text 'W' extent 14 first abc  0 14 0 bounds 0 21 100 39 label 2 21 100 39
+    ExtTextOutW 4,21 options 2 rect 2 21 100 39 'W'
+  printed: first ink 4 (label 2); TextOutW 0 ExtTextOutW 0 clipped 0
+  text 'jW' extent 18 first abc  -1 5 0 bounds 0 21 100 39 label 2 21 100 39
+    ExtTextOutW 4,21 options 2 rect 2 21 100 39 'jW'
+  printed: first ink 3 (label 2); TextOutW -1 ExtTextOutW -1 clipped -1
+font Tahoma -16 weight 400: face Tahoma height 19 ascent 16 ave 7 max 39 overhang 0 pitch 27
+  text 'Item 0' extent 47 first abc  0 5 1 bounds 0 23 100 43 label 2 23 100 43
+    ExtTextOutW 4,23 options 2 rect 2 23 100 43 'Item 0'
+  printed: first ink 4 (label 2); TextOutW 0 ExtTextOutW 0 clipped 0
+  text 'W' extent 14 first abc  0 14 0 bounds 0 23 100 43 label 2 23 100 43
+    ExtTextOutW 4,23 options 2 rect 2 23 100 43 'W'
+  printed: first ink 4 (label 2); TextOutW 0 ExtTextOutW 0 clipped 0
+  text 'jW' extent 19 first abc  -1 5 1 bounds 0 23 100 43 label 2 23 100 43
+    ExtTextOutW 4,23 options 2 rect 2 23 100 43 'jW'
+  printed: first ink 3 (label 2); TextOutW -1 ExtTextOutW -1 clipped -1
+font Tahoma -20 weight 400: face Tahoma height 24 ascent 20 ave 9 max 49 overhang 0 pitch 27
+  text 'Item 0' extent 59 first abc  0 7 0 bounds 0 28 100 53 label 2 28 100 53
+    ExtTextOutW 4,28 options 2 rect 2 28 100 53 'Item 0'
+  printed: first ink 4 (label 2); TextOutW 0 ExtTextOutW 0 clipped 0
+  text 'W' extent 18 first abc  0 18 0 bounds 0 28 100 53 label 2 28 100 53
+    ExtTextOutW 4,28 options 2 rect 2 28 100 53 'W'
+  printed: first ink 4 (label 2); TextOutW 0 ExtTextOutW 0 clipped 0
+  text 'jW' extent 24 first abc  -1 6 1 bounds 0 28 100 53 label 2 28 100 53
+    ExtTextOutW 4,28 options 2 rect 2 28 100 53 'jW'
+  printed: first ink 3 (label 2); TextOutW -1 ExtTextOutW -1 clipped -1
+font Tahoma -11 weight 700: face Tahoma height 13 ascent 11 ave 6 max 32 overhang 0 pitch 27
+  text 'Item 0' extent 38 first abc  0 5 0 bounds 0 17 100 31 label 2 17 100 31
+    ExtTextOutW 4,17 options 2 rect 2 17 100 31 'Item 0'
+  printed: first ink 4 (label 2); TextOutW 0 ExtTextOutW 0 clipped 0
+  text 'W' extent 11 first abc  0 11 0 bounds 0 17 100 31 label 2 17 100 31
+    ExtTextOutW 4,17 options 2 rect 2 17 100 31 'W'
+  printed: first ink 4 (label 2); TextOutW 0 ExtTextOutW 0 clipped 0
+  text 'jW' extent 15 first abc  -1 5 0 bounds 0 17 100 31 label 2 17 100 31
+    ExtTextOutW 4,17 options 2 rect 2 17 100 31 'jW'
+  printed: first ink 3 (label 2); TextOutW -1 ExtTextOutW -1 clipped -1
+font Segoe UI -9 weight 400: face Segoe UI height 12 ascent 10 ave 5 max 23 overhang 0 pitch 27
+  text 'Item 0' extent 25 first abc  0 2 0 bounds 0 16 100 29 label 2 16 100 29
+    ExtTextOutW 4,16 options 2 rect 2 16 100 29 'Item 0'
+  printed: first ink 4 (label 2); TextOutW 0 ExtTextOutW 0 clipped 0
+  text 'W' extent 8 first abc  0 8 0 bounds 0 16 100 29 label 2 16 100 29
+    ExtTextOutW 4,16 options 2 rect 2 16 100 29 'W'
+  printed: first ink 3 (label 2); TextOutW -1 ExtTextOutW -1 clipped -1
+  text 'jW' extent 10 first abc  -1 3 0 bounds 0 16 100 29 label 2 16 100 29
+    ExtTextOutW 4,16 options 2 rect 2 16 100 29 'jW'
+  printed: first ink 2 (label 2); TextOutW -2 ExtTextOutW -2 clipped -2
+font Segoe UI -11 weight 400: face Segoe UI height 13 ascent 11 ave 6 max 28 overhang 0 pitch 27
+  text 'Item 0' extent 31 first abc  1 1 1 bounds 0 17 100 31 label 2 17 100 31
+    ExtTextOutW 4,17 options 2 rect 2 17 100 31 'Item 0'
+  printed: first ink 4 (label 2); TextOutW 0 ExtTextOutW 0 clipped 0
+  text 'W' extent 11 first abc  0 11 0 bounds 0 17 100 31 label 2 17 100 31
+    ExtTextOutW 4,17 options 2 rect 2 17 100 31 'W'
+  printed: first ink 4 (label 2); TextOutW 0 ExtTextOutW 0 clipped 0
+  text 'jW' extent 14 first abc  -1 4 0 bounds 0 17 100 31 label 2 17 100 31
+    ExtTextOutW 4,17 options 2 rect 2 17 100 31 'jW'
+  printed: first ink 2 (label 2); TextOutW -2 ExtTextOutW -2 clipped -2
+font Segoe UI -12 weight 400: face Segoe UI height 15 ascent 12 ave 6 max 31 overhang 0 pitch 27
+  text 'Item 0' extent 33 first abc  1 1 1 bounds 0 19 100 35 label 2 19 100 35
+    ExtTextOutW 4,19 options 2 rect 2 19 100 35 'Item 0'
+  printed: first ink 4 (label 2); TextOutW 0 ExtTextOutW 0 clipped 0
+  text 'W' extent 11 first abc  0 11 0 bounds 0 19 100 35 label 2 19 100 35
+    ExtTextOutW 4,19 options 2 rect 2 19 100 35 'W'
+  printed: first ink 4 (label 2); TextOutW 0 ExtTextOutW 0 clipped 0
+  text 'jW' extent 14 first abc  -2 5 0 bounds 0 19 100 35 label 2 19 100 35
+    ExtTextOutW 4,19 options 2 rect 2 19 100 35 'jW'
+  printed: first ink 2 (label 2); TextOutW -2 ExtTextOutW -2 clipped -2
+font Segoe UI -13 weight 400: face Segoe UI height 17 ascent 14 ave 7 max 33 overhang 0 pitch 27
+  text 'Item 0' extent 36 first abc  1 1 1 bounds 0 21 100 39 label 2 21 100 39
+    ExtTextOutW 4,21 options 2 rect 2 21 100 39 'Item 0'
+  printed: first ink 4 (label 2); TextOutW 0 ExtTextOutW 0 clipped 0
+  text 'W' extent 12 first abc  0 12 0 bounds 0 21 100 39 label 2 21 100 39
+    ExtTextOutW 4,21 options 2 rect 2 21 100 39 'W'
+  printed: first ink 4 (label 2); TextOutW 0 ExtTextOutW 0 clipped 0
+  text 'jW' extent 15 first abc  -2 5 0 bounds 0 21 100 39 label 2 21 100 39
+    ExtTextOutW 4,21 options 2 rect 2 21 100 39 'jW'
+  printed: first ink 2 (label 2); TextOutW -2 ExtTextOutW -2 clipped -2
+font Segoe UI -15 weight 400: face Segoe UI height 20 ascent 16 ave 8 max 39 overhang 0 pitch 27
+  text 'Item 0' extent 42 first abc  1 2 1 bounds 0 24 100 45 label 2 24 100 45
+    ExtTextOutW 4,24 options 2 rect 2 24 100 45 'Item 0'
+  printed: first ink 5 (label 2); TextOutW 1 ExtTextOutW 1 clipped 1
+  text 'W' extent 14 first abc  0 14 0 bounds 0 24 100 45 label 2 24 100 45
+    ExtTextOutW 4,24 options 2 rect 2 24 100 45 'W'
+  printed: first ink 4 (label 2); TextOutW 0 ExtTextOutW 0 clipped 0
+  text 'jW' extent 18 first abc  -2 5 1 bounds 0 24 100 45 label 2 24 100 45
+    ExtTextOutW 4,24 options 2 rect 2 24 100 45 'jW'
+  printed: first ink 2 (label 2); TextOutW -2 ExtTextOutW -2 clipped -2
+font Segoe UI -20 weight 400: face Segoe UI height 28 ascent 23 ave 11 max 51 overhang 0 pitch 27
+  text 'Item 0' extent 55 first abc  1 3 1 bounds 0 32 100 61 label 2 32 100 61
+    ExtTextOutW 4,32 options 2 rect 2 32 100 61 'Item 0'
+  printed: first ink 5 (label 2); TextOutW 1 ExtTextOutW 1 clipped 1
+  text 'W' extent 19 first abc  0 19 0 bounds 0 32 100 61 label 2 32 100 61
+    ExtTextOutW 4,32 options 2 rect 2 32 100 61 'W'
+  printed: first ink 4 (label 2); TextOutW 0 ExtTextOutW 0 clipped 0
+  text 'jW' extent 24 first abc  -2 6 1 bounds 0 32 100 61 label 2 32 100 61
+    ExtTextOutW 4,32 options 2 rect 2 32 100 61 'jW'
+  printed: first ink 1 (label 2); TextOutW -3 ExtTextOutW -3 clipped -2
+font Arial -11 weight 400: face Arial height 14 ascent 11 ave 5 max 29 overhang 0 pitch 27
+  text 'Item 0' extent 28 first abc  0 2 0 bounds 0 18 100 33 label 2 18 100 33
+    ExtTextOutW 4,18 options 2 rect 2 18 100 33 'Item 0'
+  printed: first ink 4 (label 2); TextOutW 0 ExtTextOutW 0 clipped 0
+  text 'W' extent 10 first abc  0 10 0 bounds 0 18 100 33 label 2 18 100 33
+    ExtTextOutW 4,18 options 2 rect 2 18 100 33 'W'
+  printed: first ink 4 (label 2); TextOutW 0 ExtTextOutW 0 clipped 0
+  text 'jW' extent 12 first abc  -1 3 0 bounds 0 18 100 33 label 2 18 100 33
+    ExtTextOutW 4,18 options 2 rect 2 18 100 33 'jW'
+  printed: first ink 3 (label 2); TextOutW -1 ExtTextOutW -1 clipped -1
+font Arial -12 weight 400: face Arial height 15 ascent 12 ave 5 max 32 overhang 0 pitch 27
+  text 'Item 0' extent 34 first abc  0 2 1 bounds 0 19 100 35 label 2 19 100 35
+    ExtTextOutW 4,19 options 2 rect 2 19 100 35 'Item 0'
+  printed: first ink 4 (label 2); TextOutW 0 ExtTextOutW 0 clipped 0
+  text 'W' extent 11 first abc  0 11 0 bounds 0 19 100 35 label 2 19 100 35
+    ExtTextOutW 4,19 options 2 rect 2 19 100 35 'W'
+  printed: first ink 4 (label 2); TextOutW 0 ExtTextOutW 0 clipped 0
+  text 'jW' extent 14 first abc  -1 4 0 bounds 0 19 100 35 label 2 19 100 35
+    ExtTextOutW 4,19 options 2 rect 2 19 100 35 'jW'
+  printed: first ink 3 (label 2); TextOutW -1 ExtTextOutW -1 clipped -1
+font Arial -13 weight 400: face Arial height 16 ascent 13 ave 6 max 35 overhang 0 pitch 27
+  text 'Item 0' extent 36 first abc  0 2 1 bounds 0 20 100 37 label 2 20 100 37
+    ExtTextOutW 4,20 options 2 rect 2 20 100 37 'Item 0'
+  printed: first ink 4 (label 2); TextOutW 0 ExtTextOutW 0 clipped 0
+  text 'W' extent 13 first abc  0 13 0 bounds 0 20 100 37 label 2 20 100 37
+    ExtTextOutW 4,20 options 2 rect 2 20 100 37 'W'
+  printed: first ink 4 (label 2); TextOutW 0 ExtTextOutW 0 clipped 0
+  text 'jW' extent 16 first abc  -1 4 0 bounds 0 20 100 37 label 2 20 100 37
+    ExtTextOutW 4,20 options 2 rect 2 20 100 37 'jW'
+  printed: first ink 3 (label 2); TextOutW -1 ExtTextOutW -1 clipped -1
+font Arial -20 weight 400: face Arial height 23 ascent 19 ave 9 max 53 overhang 0 pitch 27
+  text 'Item 0' extent 56 first abc  2 2 2 bounds 0 27 100 51 label 2 27 100 51
+    ExtTextOutW 4,27 options 2 rect 2 27 100 51 'Item 0'
+  printed: first ink 5 (label 2); TextOutW 1 ExtTextOutW 1 clipped 1
+  text 'W' extent 19 first abc  0 19 0 bounds 0 27 100 51 label 2 27 100 51
+    ExtTextOutW 4,27 options 2 rect 2 27 100 51 'W'
+  printed: first ink 4 (label 2); TextOutW 0 ExtTextOutW 0 clipped 0
+  text 'jW' extent 23 first abc  -1 4 1 bounds 0 27 100 51 label 2 27 100 51
+    ExtTextOutW 4,27 options 2 rect 2 27 100 51 'jW'
+  printed: first ink 2 (label 2); TextOutW -2 ExtTextOutW -2 clipped -2
+font Verdana -11 weight 400: face Verdana height 13 ascent 11 ave 6 max 23 overhang 0 pitch 27
+  text 'Item 0' extent 38 first abc  1 3 1 bounds 0 17 100 31 label 2 17 100 31
+    ExtTextOutW 4,17 options 2 rect 2 17 100 31 'Item 0'
+  printed: first ink 4 (label 2); TextOutW 0 ExtTextOutW 0 clipped 0
+  text 'W' extent 11 first abc  0 11 0 bounds 0 17 100 31 label 2 17 100 31
+    ExtTextOutW 4,17 options 2 rect 2 17 100 31 'W'
+  printed: first ink 4 (label 2); TextOutW 0 ExtTextOutW 0 clipped 0
+  text 'jW' extent 15 first abc  -1 4 1 bounds 0 17 100 31 label 2 17 100 31
+    ExtTextOutW 4,17 options 2 rect 2 17 100 31 'jW'
+  printed: first ink 3 (label 2); TextOutW -1 ExtTextOutW -1 clipped -1
+font Microsoft Sans Serif -11 weight 400: face Microsoft Sans Serif height 13 ascent 11 ave 5 max 23 overhang 0 pitch 27
+  text 'Item 0' extent 29 first abc  0 2 1 bounds 0 17 100 31 label 2 17 100 31
+    ExtTextOutW 4,17 options 2 rect 2 17 100 31 'Item 0'
+  printed: first ink 4 (label 2); TextOutW 0 ExtTextOutW 0 clipped 0
+  text 'W' extent 11 first abc  0 11 0 bounds 0 17 100 31 label 2 17 100 31
+    ExtTextOutW 4,17 options 2 rect 2 17 100 31 'W'
+  printed: first ink 4 (label 2); TextOutW 0 ExtTextOutW 0 clipped 0
+  text 'jW' extent 13 first abc  -2 3 1 bounds 0 17 100 31 label 2 17 100 31
+    ExtTextOutW 4,17 options 2 rect 2 17 100 31 'jW'
+  printed: first ink 2 (label 2); TextOutW -2 ExtTextOutW -2 clipped -2
+font MS Sans Serif -11 weight 400: face MS Sans Serif height 13 ascent 11 ave 5 max 11 overhang 0 pitch 21
+  text 'Item 0' extent 29 first abc  0 3 0 bounds 0 17 100 31 label 2 17 100 31
+    ExtTextOutW 4,17 options 2 rect 2 17 100 31 'Item 0'
+  printed: first ink 5 (label 2); TextOutW 1 ExtTextOutW 1 clipped 1
+  text 'W' extent 11 first abc  0 11 0 bounds 0 17 100 31 label 2 17 100 31
+    ExtTextOutW 4,17 options 2 rect 2 17 100 31 'W'
+  printed: first ink 4 (label 2); TextOutW 0 ExtTextOutW 0 clipped 0
+  text 'jW' extent 13 first abc  0 2 0 bounds 0 17 100 31 label 2 17 100 31
+    ExtTextOutW 4,17 options 2 rect 2 17 100 31 'jW'
+  printed: first ink 5 (label 2); TextOutW 1 ExtTextOutW 1 clipped 1
+font Courier New -11 weight 400: face Courier New height 14 ascent 11 ave 7 max 8 overhang 0 pitch 36
+  text 'Item 0' extent 42 first abc  1 5 1 bounds 0 18 100 33 label 2 18 100 33
+    ExtTextOutW 4,18 options 2 rect 2 18 100 33 'Item 0'
+  printed: first ink 5 (label 2); TextOutW 1 ExtTextOutW 1 clipped 1
+  text 'W' extent 7 first abc  0 7 0 bounds 0 18 100 33 label 2 18 100 33
+    ExtTextOutW 4,18 options 2 rect 2 18 100 33 'W'
+  printed: first ink 4 (label 2); TextOutW 0 ExtTextOutW 0 clipped 0
+  text 'jW' extent 14 first abc  1 4 2 bounds 0 18 100 33 label 2 18 100 33
+    ExtTextOutW 4,18 options 2 rect 2 18 100 33 'jW'
+  printed: first ink 4 (label 2); TextOutW 0 ExtTextOutW 0 clipped 0
+font Courier New -13 weight 400: face Courier New height 16 ascent 12 ave 8 max 10 overhang 0 pitch 36
+  text 'Item 0' extent 48 first abc  1 6 1 bounds 0 20 100 37 label 2 20 100 37
+    ExtTextOutW 4,20 options 2 rect 2 20 100 37 'Item 0'
+  printed: first ink 5 (label 2); TextOutW 1 ExtTextOutW 1 clipped 1
+  text 'W' extent 8 first abc  0 8 0 bounds 0 20 100 37 label 2 20 100 37
+    ExtTextOutW 4,20 options 2 rect 2 20 100 37 'W'
+  printed: first ink 3 (label 2); TextOutW -1 ExtTextOutW -1 clipped -1
+  text 'jW' extent 16 first abc  1 5 2 bounds 0 20 100 37 label 2 20 100 37
+    ExtTextOutW 4,20 options 2 rect 2 20 100 37 'jW'
+  printed: first ink 4 (label 2); TextOutW 0 ExtTextOutW 0 clipped 0
+font Times New Roman -11 weight 400: face Times New Roman height 14 ascent 11 ave 4 max 29 overhang 0 pitch 17
+  text 'Item 0' extent 31 first abc  0 4 0 bounds 0 18 100 33 label 2 18 100 33
+    ExtTextOutW 4,18 options 2 rect 2 18 100 33 'Item 0'
+  printed: first ink 4 (label 2); TextOutW 0 ExtTextOutW 0 clipped 0
+  text 'W' extent 11 first abc  0 11 0 bounds 0 18 100 33 label 2 18 100 33
+    ExtTextOutW 4,18 options 2 rect 2 18 100 33 'W'
+  printed: first ink 3 (label 2); TextOutW -1 ExtTextOutW -1 clipped -1
+  text 'jW' extent 14 first abc  -1 4 0 bounds 0 18 100 33 label 2 18 100 33
+    ExtTextOutW 4,18 options 2 rect 2 18 100 33 'jW'
+  printed: first ink 2 (label 2); TextOutW -2 ExtTextOutW -2 clipped -2
+font Times New Roman -13 weight 400: face Times New Roman height 15 ascent 12 ave 5 max 34 overhang 0 pitch 17
+  text 'Item 0' extent 32 first abc  0 4 0 bounds 0 19 100 35 label 2 19 100 35
+    ExtTextOutW 4,19 options 2 rect 2 19 100 35 'Item 0'
+  printed: first ink 4 (label 2); TextOutW 0 ExtTextOutW 0 clipped 0
+  text 'W' extent 13 first abc  0 13 0 bounds 0 19 100 35 label 2 19 100 35
+    ExtTextOutW 4,19 options 2 rect 2 19 100 35 'W'
+  printed: first ink 3 (label 2); TextOutW -1 ExtTextOutW -1 clipped -1
+  text 'jW' extent 16 first abc  -2 5 0 bounds 0 19 100 35 label 2 19 100 35
+    ExtTextOutW 4,19 options 2 rect 2 19 100 35 'jW'
+  printed: first ink 2 (label 2); TextOutW -2 ExtTextOutW -2 clipped -2
+done

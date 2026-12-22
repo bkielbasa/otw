@@ -107,6 +107,121 @@ fn row_runs(ctx: &ApiContext, lv: u32, y: i32, (from, to): (i32, i32)) -> Vec<(i
     runs
 }
 
+/// One label lv1259 hooked the drawing of: the font, item 0's text,
+/// bounds and label, and the call's point and rectangle (ExtTextOutW's
+/// in version 5, DrawTextW's in version 6, whose point is its
+/// rectangle's top left).
+struct Hooked<'a> {
+    face: &'a str,
+    height: i32,
+    weight: i32,
+    /// The font's tmHeight.
+    tm: i32,
+    text: &'a str,
+    bounds: [i32; 4],
+    label: [i32; 4],
+    at: (i32, i32),
+    rect: [i32; 4],
+}
+
+/// The labels of lv1259's output.
+fn hooked_labels(oracle: &str) -> Vec<Hooked<'_>> {
+    let (mut font, mut text, mut labels) = (("", 0, 0, 0), None, Vec::new());
+    for line in oracle.lines() {
+        if let Some(rest) = line.strip_prefix("font ") {
+            let (name, metrics) = rest.split_once(':').unwrap();
+            let (face_height, weight) = name.split_once(" weight ").unwrap();
+            let (face, height) = face_height.rsplit_once(' ').unwrap();
+            let tm = metrics.split(" height ").nth(1).unwrap().split(' ').next().unwrap().parse().unwrap();
+            font = (face, height.parse().unwrap(), weight.parse().unwrap(), tm);
+        } else if let Some(rest) = line.strip_prefix("  text '") {
+            let (t, rest) = rest.split_once('\'').unwrap();
+            text = Some((t, four(rest, " bounds "), four(rest, " label ")));
+        } else if let Some(call) = line.strip_prefix("    ") {
+            let (text, bounds, label) = text.take().unwrap();
+            let rect = four(call, " rect ");
+            let at = match call.strip_prefix("ExtTextOutW ") {
+                Some(point) => {
+                    let (x, rest) = point.split_once(',').unwrap();
+                    (x.parse().unwrap(), rest.split(' ').next().unwrap().parse().unwrap())
+                }
+                None => (rect[0], rect[1]),
+            };
+            labels.push(Hooked { face: font.0, height: font.1, weight: font.2, tm: font.3, text, bounds, label, at, rect });
+        }
+    }
+    labels
+}
+
+/// How far into its label version 5 draws "Item 0" in Tahoma -11, as
+/// lv1259 hooked it.
+fn tahoma_11_v5_origin() -> i32 {
+    let labels = hooked_labels(include_str!("../../testdata/lv1259-windows.txt"));
+    let hooked = labels.iter().find(|l| (l.face, l.height, l.weight, l.text) == ("Tahoma", -11, 400, "Item 0")).unwrap();
+    hooked.at.0 - hooked.label[0]
+}
+
+/// #1259: where a report view draws item 0's label, replayed from the
+/// text calls the list makes on Windows Server 2025 (Server 2022 the
+/// same; `scripts/windows-oracle/lv1066.c` round lv1259, run
+/// 51132114823, `testdata/lv1259-windows.txt` and
+/// `lv1259v6-windows.txt`): in 27 fonts (Tahoma -8 to -20 and bold,
+/// Segoe UI, Arial, Verdana, Microsoft Sans Serif, MS Sans Serif,
+/// Courier New, Times New Roman) and 3 texts, 2 into the label at the
+/// row's top in version 5 clipped to the label (ExtTextOutW with
+/// ETO_CLIPPED), 2 into it in the row's middle in version 6 and clipped
+/// to that rectangle, which ends 2 short of the column's end (DrawTextW).
+/// Item 0's label is compared too; the label's bottom and the text's
+/// top only where OTW's font is as high as Windows' (not OTW's stand-ins
+/// for Courier New and Times New Roman, #1432).
+#[test]
+fn a_report_views_label_is_drawn_where_windows_draws_it_in_every_font() {
+    let mut wrong = Vec::new();
+    let (mut seen, mut heights) = (Vec::new(), 0);
+    for (oracle, v6) in [(include_str!("../../testdata/lv1259-windows.txt"), false), (include_str!("../../testdata/lv1259v6-windows.txt"), true)] {
+        let (ctx, mut program, first) = program_list(4, 0);
+        let program = &mut program;
+        ctx.shared.borrow_mut().uxtheme.themed = v6;
+        ctx.shared.borrow_mut().gui.window_mut(first).unwrap().visible = false;
+        let bench = Bench { ctx: &ctx, v6 };
+        let labels = hooked_labels(oracle);
+        for hooked in &labels {
+            let lv = bench.start(program, "Vreport");
+            ctx.shared.borrow_mut().gui.window_mut(lv).unwrap().visible = false;
+            fill(&ctx, program, lv, &[("Name", 100)], &[]);
+            let face = hooked.face.as_bytes().to_vec();
+            let lf = crate::win32::gdi::LogFont { height: hooked.height, width: 0, escapement: 0, weight: hooked.weight, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, orientation: 0, out_precision: 0, clip_precision: 0, face };
+            let font = ctx.shared.borrow_mut().gdi.insert(crate::win32::gdi::GdiObject::Font(lf));
+            listview_proc(&ctx, program, lv, user::WM_SETFONT, font, 1);
+            super::list_sort::set_item_text(&ctx, program, lv, 0, 0, Some(hooked.text));
+            let bounds = lv_rect(&ctx, program, lv, 0, 0);
+            let label = lv_rect(&ctx, program, lv, 0, 2);
+            let columns = with_list(&ctx, lv, |list| list.columns.clone());
+            let layout = report_layout(&ctx, lv, &columns);
+            let item = with_list(&ctx, lv, |list| list.items.get(0)).unwrap();
+            let font = ListFont::of(&ctx, lv);
+            let drawn = cell_text(&layout, &font, 0, &item, 0, false, None).unwrap();
+            let (left, top) = (bounds.0, bounds.1);
+            let mut ours = vec![label.0 - left, label.2 - left, drawn.x - left, drawn.clip.left - left, drawn.clip.right - left];
+            let [bx, by, ..] = hooked.bounds;
+            let mut theirs = vec![hooked.label[0] - bx, hooked.label[2] - bx, hooked.at.0 - bx, hooked.rect[0] - bx, hooked.rect[2] - bx];
+            if font.cell() == hooked.tm {
+                ours.extend([label.3 - top, drawn.y - top]);
+                theirs.extend([hooked.label[3] - by, hooked.at.1 - by]);
+                heights += 1;
+            }
+            if ours != theirs {
+                wrong.push(format!("version 6 {v6}, {} {} {} '{}': label left, right, text x, clip left, right (label bottom, text y) {ours:?} for {theirs:?}", hooked.face, hooked.height, hooked.weight, hooked.text));
+            }
+        }
+        seen.push(labels.len());
+    }
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+    assert_eq!(seen, [81, 81]);
+    // (Courier New -11 and -13 and Times New Roman -11 not.)
+    assert_eq!(heights, 2 * 81 - 2 * 9, "labels whose heights were compared");
+}
+
 /// #1249: a report view's label, replayed from Windows Server 2025
 /// (Server 2022 the same but for the ink of version 6's check boxes;
 /// `scripts/windows-oracle/lv1066.c` round lv1249, runs 50869902850 and
@@ -223,16 +338,22 @@ fn a_report_views_label_text_highlight_and_hits_as_on_windows() {
                 listview_proc(&ctx, program, lv, 0x000F, 0, 0);
                 // Where the text is drawn, in an item not selected.
                 let selected = step.text.contains(" item s");
-                // (Not version 5's in Tahoma 8, whose ink starts a column
-                // further left than TextOut's of the text, #1259.)
-                if !selected && !text.is_empty() && !(run.contains("Ft") && !v6) {
+                if !selected && !text.is_empty() {
                     let own: i32 = step.text.split(" own ink ").nth(1).unwrap().split('-').next().unwrap().parse().unwrap();
                     let ink = step.rows.iter().flat_map(|(_, runs)| runs.iter().map(|r| r.0)).filter(|&x| x >= label[0]).min().unwrap();
                     let columns = with_list(&ctx, lv, |list| list.columns.clone());
                     let layout = report_layout(&ctx, lv, &columns);
                     let item = with_list(&ctx, lv, |list| list.items.get(0)).unwrap();
                     let drawn = cell_text(&layout, &ListFont::of(&ctx, lv), 0, &item, 0, false, None).unwrap();
-                    check("text's left", drawn.x - ours.0, ink - own - theirs[0]);
+                    // (Version 5's Tahoma 8 "I" inks a column left of the
+                    // point it is drawn at on the screen and from it in
+                    // the DIB TextOut drew in: that point as lv1259
+                    // hooked it, #1259.)
+                    let origin = match run.contains("Ft") && !v6 {
+                        true => label[0] + tahoma_11_v5_origin(),
+                        false => ink - own,
+                    };
+                    check("text's left", drawn.x - ours.0, origin - theirs[0]);
                     origins += 1;
                 }
                 if ink_compared {
@@ -252,5 +373,5 @@ fn a_report_views_label_text_highlight_and_hits_as_on_windows() {
     let wrong = wrong.into_inner();
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.iter().take(80).cloned().collect::<Vec<_>>().join("\n"));
     // (Steps; parts hit; texts' places; last rows of ink.)
-    assert_eq!(counts, [(186, 871, 15, 40), (186, 750, 17, 40)]);
+    assert_eq!(counts, [(186, 871, 17, 40), (186, 750, 17, 40)]);
 }

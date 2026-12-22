@@ -53,6 +53,11 @@
  * `lv1249` (#1249, both versions): lv1236's lines for a report view's
  * label, selected or not, in other texts and fonts, with the ink on each
  * row of item 0's bounds.
+ * `lv1259` (#1259, both versions): the text calls a report view makes to
+ * draw item 0's label in many fonts, logged by patching the list's
+ * module's imports, with each font's metrics; the same calls in
+ * WM_PRINTCLIENT into a DIB, the first ink there and TextOutW's and
+ * ExtTextOutW's first ink of the text in such a DIB.
  * `lv1260` (#1260, both versions): LVM_HITTEST and LVM_SUBITEMHITTEST
  * outside the client and at its edges, in each view.
  * `lv1263` (#1263, both versions): the focus rectangle of a focused
@@ -4508,6 +4513,243 @@ static void lv1313_default(void) {
             }
 }
 
+/* lv1259 (#1259, both versions): how a report view draws item 0's label
+ * in many fonts. The list's module's imports of the GDI and USER text
+ * calls are patched to log each call (its point, options, rectangle,
+ * text and the DC's alignment, extra and origins) during one paint of
+ * item 0 not selected, with the font's metrics and the first characters'
+ * ABC widths beside them. */
+static int logging1259;
+
+static void dc1259(HDC dc) {
+    POINT wo = {0, 0}, vo = {0, 0};
+    GetWindowOrgEx(dc, &wo);
+    GetViewportOrgEx(dc, &vo);
+    printf(" align %x extra %d map %d window %ld,%ld viewport %ld,%ld bk %d\n", GetTextAlign(dc), GetTextCharacterExtra(dc), GetMapMode(dc), wo.x, wo.y, vo.x, vo.y, GetBkMode(dc));
+}
+
+typedef BOOL(WINAPI *ext_t1259)(HDC, int, int, UINT, const RECT *, LPCWSTR, UINT, const INT *);
+typedef BOOL(WINAPI *out_t1259)(HDC, int, int, LPCWSTR, int);
+typedef int(WINAPI *draw_t1259)(HDC, LPCWSTR, int, LPRECT, UINT);
+typedef int(WINAPI *drawex_t1259)(HDC, LPWSTR, int, LPRECT, UINT, LPDRAWTEXTPARAMS);
+typedef BOOL(WINAPI *extent_t1259)(HDC, LPCWSTR, int, LPSIZE);
+static ext_t1259 real_ext1259;
+static out_t1259 real_out1259;
+static draw_t1259 real_draw1259;
+static drawex_t1259 real_drawex1259;
+static extent_t1259 real_extent1259;
+
+static BOOL WINAPI ext1259(HDC dc, int x, int y, UINT o, const RECT *r, LPCWSTR s, UINT c, const INT *dx) {
+    if (logging1259) {
+        int sum = 0;
+        for (UINT i = 0; dx && s && i < c; i++)
+            sum += dx[i];
+        printf("    ExtTextOutW %d,%d options %x", x, y, o);
+        if (r)
+            printf(" rect %ld %ld %ld %ld", r->left, r->top, r->right, r->bottom);
+        printf(" '%.*ls' dx %s %d", s ? (int)c : 0, s ? s : L"", dx ? "yes" : "no", sum);
+        dc1259(dc);
+    }
+    return real_ext1259(dc, x, y, o, r, s, c, dx);
+}
+
+static BOOL WINAPI out1259(HDC dc, int x, int y, LPCWSTR s, int c) {
+    if (logging1259) {
+        printf("    TextOutW %d,%d '%.*ls'", x, y, c, s);
+        dc1259(dc);
+    }
+    return real_out1259(dc, x, y, s, c);
+}
+
+static int WINAPI draw1259(HDC dc, LPCWSTR s, int c, LPRECT r, UINT f) {
+    if (logging1259) {
+        printf("    DrawTextW rect %ld %ld %ld %ld flags %x '%.*ls'", r->left, r->top, r->right, r->bottom, f, c < 0 ? lstrlenW(s) : c, s);
+        dc1259(dc);
+    }
+    return real_draw1259(dc, s, c, r, f);
+}
+
+static int WINAPI drawex1259(HDC dc, LPWSTR s, int c, LPRECT r, UINT f, LPDRAWTEXTPARAMS p) {
+    if (logging1259) {
+        printf("    DrawTextExW rect %ld %ld %ld %ld flags %x '%.*ls'", r->left, r->top, r->right, r->bottom, f, c < 0 ? lstrlenW(s) : c, s);
+        if (p)
+            printf(" margins %d %d tab %d", p->iLeftMargin, p->iRightMargin, p->iTabLength);
+        dc1259(dc);
+    }
+    return real_drawex1259(dc, s, c, r, f, p);
+}
+
+static BOOL WINAPI extent1259(HDC dc, LPCWSTR s, int c, LPSIZE size) {
+    BOOL ok = real_extent1259(dc, s, c, size);
+    if (logging1259)
+        printf("    GetTextExtentPoint32W '%.*ls' %ld x %ld\n", c, s, size->cx, size->cy);
+    return ok;
+}
+
+static void *hook_for1259(const char *name) {
+    if (!strcmp(name, "ExtTextOutW"))
+        return (void *)ext1259;
+    if (!strcmp(name, "TextOutW"))
+        return (void *)out1259;
+    if (!strcmp(name, "DrawTextW"))
+        return (void *)draw1259;
+    if (!strcmp(name, "DrawTextExW"))
+        return (void *)drawex1259;
+    if (!strcmp(name, "GetTextExtentPoint32W"))
+        return (void *)extent1259;
+    return 0;
+}
+
+static void patch_table1259(BYTE *base, IMAGE_THUNK_DATA *names, IMAGE_THUNK_DATA *iat, const char *dll) {
+    for (; names->u1.AddressOfData; names++, iat++) {
+        if (IMAGE_SNAP_BY_ORDINAL(names->u1.Ordinal))
+            continue;
+        IMAGE_IMPORT_BY_NAME *n = (IMAGE_IMPORT_BY_NAME *)(base + names->u1.AddressOfData);
+        void *mine = hook_for1259((const char *)n->Name);
+        if (!mine)
+            continue;
+        DWORD old;
+        VirtualProtect(&iat->u1.Function, sizeof iat->u1.Function, PAGE_READWRITE, &old);
+        iat->u1.Function = (ULONG_PTR)mine;
+        VirtualProtect(&iat->u1.Function, sizeof iat->u1.Function, old, &old);
+        printf("  hooked %s from %s\n", (const char *)n->Name, dll);
+    }
+}
+
+static void patch1259(HMODULE module) {
+    BYTE *base = (BYTE *)module;
+    IMAGE_NT_HEADERS *nt = (IMAGE_NT_HEADERS *)(base + ((IMAGE_DOS_HEADER *)base)->e_lfanew);
+    IMAGE_DATA_DIRECTORY dir = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
+    for (IMAGE_IMPORT_DESCRIPTOR *imp = (IMAGE_IMPORT_DESCRIPTOR *)(base + dir.VirtualAddress); dir.VirtualAddress && imp->Name; imp++)
+        if (imp->OriginalFirstThunk)
+            patch_table1259(base, (IMAGE_THUNK_DATA *)(base + imp->OriginalFirstThunk), (IMAGE_THUNK_DATA *)(base + imp->FirstThunk), (const char *)(base + imp->Name));
+    IMAGE_DATA_DIRECTORY delay = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT];
+    for (IMAGE_DELAYLOAD_DESCRIPTOR *d = (IMAGE_DELAYLOAD_DESCRIPTOR *)(base + delay.VirtualAddress); delay.VirtualAddress && d->DllNameRVA; d++)
+        patch_table1259(base, (IMAGE_THUNK_DATA *)(base + d->ImportNameTableRVA), (IMAGE_THUNK_DATA *)(base + d->ImportAddressTableRVA), (const char *)(base + d->DllNameRVA));
+}
+
+/* (lv1259: the first column of ink in a DIB of 400 x 60, from x 0 and
+ * rows top..bottom, or -1.) */
+static int first_ink1259(const DWORD *bits, int top, int bottom) {
+    for (int x = 0; x < 400; x++)
+        for (int y = top; y < bottom; y++)
+            if ((bits[y * 400 + x] & 0xFFFFFF) != 0xFFFFFF)
+                return x;
+    return -1;
+}
+
+/* (lv1259: WM_PRINTCLIENT of the list into a DIB, its calls logged and
+ * the first ink of item 0's label row; then in the same kind of DIB the
+ * text drawn at x 100 by TextOutW, ExtTextOutW and ExtTextOutW with
+ * ETO_CLIPPED to x 98.., each's first ink less 100.) */
+static void print1259(HWND lv, HFONT font, const WCHAR *text, const RECT *label) {
+    HDC dc = CreateCompatibleDC(0);
+    BITMAPINFO bi;
+    memset(&bi, 0, sizeof bi);
+    bi.bmiHeader.biSize = sizeof bi.bmiHeader;
+    bi.bmiHeader.biWidth = 400;
+    bi.bmiHeader.biHeight = -60;
+    bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 32;
+    DWORD *bits = 0;
+    HBITMAP bmp = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, (void **)&bits, 0, 0);
+    HGDIOBJ old = SelectObject(dc, bmp);
+    RECT all = {0, 0, 400, 60};
+    FillRect(dc, &all, (HBRUSH)GetStockObject(WHITE_BRUSH));
+    logging1259 = 1;
+    SendMessageW(lv, WM_PRINTCLIENT, (WPARAM)dc, PRF_CLIENT | PRF_ERASEBKGND);
+    logging1259 = 0;
+    GdiFlush();
+    int printed = first_ink1259(bits, label->top, label->bottom < 60 ? label->bottom : 60);
+    HGDIOBJ old_font = SelectObject(dc, font);
+    SetTextColor(dc, RGB(0, 0, 0));
+    SetBkMode(dc, TRANSPARENT);
+    int ways[3];
+    for (int way = 0; way < 3; way++) {
+        FillRect(dc, &all, (HBRUSH)GetStockObject(WHITE_BRUSH));
+        RECT clip = {98, 0, 300, 40};
+        if (way == 0)
+            real_out1259(dc, 100, 4, text, lstrlenW(text));
+        else
+            real_ext1259(dc, 100, 4, way == 2 ? ETO_CLIPPED : 0, way == 2 ? &clip : 0, text, lstrlenW(text), 0);
+        GdiFlush();
+        int x = first_ink1259(bits, 0, 60);
+        ways[way] = x < 0 ? -999 : x - 100;
+    }
+    printf("  printed: first ink %d (label %ld); TextOutW %d ExtTextOutW %d clipped %d\n", printed, label->left, ways[0], ways[1], ways[2]);
+    SelectObject(dc, old_font);
+    SelectObject(dc, old);
+    DeleteObject(bmp);
+    DeleteDC(dc);
+}
+
+static void lv1259(void) {
+    static const struct {
+        const WCHAR *face;
+        int height, weight;
+    } fonts[] = {
+        {L"Tahoma", -8, 400}, {L"Tahoma", -9, 400}, {L"Tahoma", -10, 400}, {L"Tahoma", -11, 400}, {L"Tahoma", -12, 400}, {L"Tahoma", -13, 400},
+        {L"Tahoma", -14, 400}, {L"Tahoma", -16, 400}, {L"Tahoma", -20, 400}, {L"Tahoma", -11, 700},
+        {L"Segoe UI", -9, 400}, {L"Segoe UI", -11, 400}, {L"Segoe UI", -12, 400}, {L"Segoe UI", -13, 400}, {L"Segoe UI", -15, 400}, {L"Segoe UI", -20, 400},
+        {L"Arial", -11, 400}, {L"Arial", -12, 400}, {L"Arial", -13, 400}, {L"Arial", -20, 400}, {L"Verdana", -11, 400},
+        {L"Microsoft Sans Serif", -11, 400}, {L"MS Sans Serif", -11, 400}, {L"Courier New", -11, 400}, {L"Courier New", -13, 400},
+        {L"Times New Roman", -11, 400}, {L"Times New Roman", -13, 400},
+    };
+    static const WCHAR *const texts[] = {L"Item 0", L"W", L"jW"};
+    HMODULE gdi = GetModuleHandleW(L"gdi32.dll"), user = GetModuleHandleW(L"user32.dll");
+    real_ext1259 = (ext_t1259)GetProcAddress(gdi, "ExtTextOutW");
+    real_out1259 = (out_t1259)GetProcAddress(gdi, "TextOutW");
+    real_extent1259 = (extent_t1259)GetProcAddress(gdi, "GetTextExtentPoint32W");
+    real_draw1259 = (draw_t1259)GetProcAddress(user, "DrawTextW");
+    real_drawex1259 = (drawex_t1259)GetProcAddress(user, "DrawTextExW");
+    int patched = 0;
+    for (int f = 0; f < (int)(sizeof fonts / sizeof fonts[0]); f++) {
+        HWND lv = make(LVS_REPORT, 300, 200, 0, 0, 1, 0);
+        if (!patched) {
+            HMODULE module = (HMODULE)GetClassLongPtrW(lv, GCLP_HMODULE);
+            WCHAR path[MAX_PATH];
+            GetModuleFileNameW(module, path, MAX_PATH);
+            printf("lv1259: list module %ls\n", path);
+            patch1259(module);
+            patched = 1;
+        }
+        HFONT font = CreateFontW(fonts[f].height, 0, 0, 0, fonts[f].weight, 0, 0, 0, DEFAULT_CHARSET, 0, 0, 0, 0, fonts[f].face);
+        SendMessageW(lv, WM_SETFONT, (WPARAM)font, TRUE);
+        spin(20);
+        HDC dc = GetDC(lv);
+        HGDIOBJ old = SelectObject(dc, font);
+        TEXTMETRICW tm;
+        GetTextMetricsW(dc, &tm);
+        WCHAR face[LF_FACESIZE];
+        GetTextFaceW(dc, LF_FACESIZE, face);
+        printf("font %ls %d weight %d: face %ls height %ld ascent %ld ave %ld max %ld overhang %ld pitch %x\n", fonts[f].face, fonts[f].height, fonts[f].weight, face, tm.tmHeight, tm.tmAscent, tm.tmAveCharWidth, tm.tmMaxCharWidth, tm.tmOverhang, tm.tmPitchAndFamily);
+        for (int t = 0; t < (int)(sizeof texts / sizeof texts[0]); t++) {
+            ABC abc = {0, 0, 0};
+            BOOL got = GetCharABCWidthsW(dc, texts[t][0], texts[t][0], &abc);
+            SIZE extent = {0, 0};
+            real_extent1259(dc, texts[t], lstrlenW(texts[t]), &extent);
+            LVITEMW item;
+            memset(&item, 0, sizeof item);
+            item.iSubItem = 0;
+            item.pszText = (WCHAR *)texts[t];
+            SendMessageW(lv, LVM_SETITEMTEXTW, 0, (LPARAM)&item);
+            spin(20);
+            RECT bounds, label;
+            rect_of(lv, 0, LVIR_BOUNDS, &bounds);
+            rect_of(lv, 0, LVIR_LABEL, &label);
+            printf("  text '%ls' extent %ld first abc %s %d %u %d bounds %ld %ld %ld %ld label %ld %ld %ld %ld\n", texts[t], extent.cx, got ? "" : "(none)", abc.abcA, abc.abcB, abc.abcC, bounds.left, bounds.top, bounds.right, bounds.bottom, label.left, label.top, label.right, label.bottom);
+            logging1259 = 1;
+            RedrawWindow(lv, 0, 0, RDW_INVALIDATE | RDW_ERASE | RDW_UPDATENOW);
+            logging1259 = 0;
+            print1259(lv, font, texts[t], &label);
+        }
+        SelectObject(dc, old);
+        ReleaseDC(lv, dc);
+        DestroyWindow(lv);
+        DeleteObject(font);
+    }
+}
+
 int main(int argc, char **argv) {
     setvbuf(stdout, 0, _IONBF, 0);
     if (argc > 1 && !strcmp(argv[1], "lv1313"))
@@ -4641,6 +4883,12 @@ int main(int argc, char **argv) {
         spin(100);
         printf("lv1249: foreground %d\n", GetForegroundWindow() == top);
         lv1125(runs1249, (int)(sizeof runs1249 / sizeof runs1249[0]), 0);
+        DestroyWindow(top);
+        printf("done\n");
+        return 0;
+    }
+    if (argc > 1 && !strcmp(argv[1], "lv1259")) {
+        lv1259();
         DestroyWindow(top);
         printf("done\n");
         return 0;

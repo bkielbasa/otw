@@ -520,8 +520,9 @@ fn column_texts_are_cut_with_an_ellipsis_to_their_column() {
         }
         assert_eq!(&shown[1..2], [&units("Size")[..]]);
         assert_eq!(&shown[4..], [&units("il")[..], &units("12")[..]]);
-        // Each text in its own column, its rows a row apart.
-        assert_eq!((texts[2].clip.left, texts[2].clip.right, texts[3].clip.left, texts[3].clip.right), (2, 68, 70, 128));
+        // Each text in its own column, its rows a row apart (version 5's
+        // label clipped to the column's end, lv1259, #1259).
+        assert_eq!((texts[2].clip.left, texts[2].clip.right, texts[3].clip.left, texts[3].clip.right), (2, 70, 70, 128));
         assert_eq!(texts[4].clip.top - texts[2].clip.top, layout.row_height);
         assert_eq!(texts[2].clip.top, layout.header);
     }

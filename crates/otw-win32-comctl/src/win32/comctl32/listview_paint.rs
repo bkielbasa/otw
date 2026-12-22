@@ -284,6 +284,21 @@ fn title_texts(layout: &ReportLayout<'_>, font: &ListFont) -> Vec<ListText> {
 /// format (#605, #606); in `colour`, else the window's text colour; in
 /// the highlight's when `highlighted` (a selected label in the list's
 /// focus, each cell of a full-row-select row, #620).
+///
+/// The label's text goes 2 into its label in every font, clipped to the
+/// label in version 5 (ExtTextOutW, ETO_CLIPPED) and to its own
+/// rectangle, 2 short of the column's end, in version 6 (DrawTextW).
+/// Windows Server 2025 and 2022, the list's imports of the text calls
+/// patched (`scripts/windows-oracle/lv1066.c` round lv1259, runs
+/// 51131055366 and 51132114823, `testdata/lv1259*-windows.txt`): Tahoma
+/// -8 to -20, bold too, Segoe UI, Arial, Verdana, Microsoft Sans Serif,
+/// MS Sans Serif, Courier New and Times New Roman, "Item 0", "W" and
+/// "jW", 81 labels each: version 5 "ExtTextOutW 4,17 options 2 rect 2
+/// 17 100 31" for item 0's label 2 17 100 31 in Tahoma -11, version 6
+/// "DrawTextW rect 6 26 98 41" for its label 4 24 100 41. The printed
+/// ink starts at that point plus TextOutW's first ink of the text in
+/// version 5, never left of the point in version 6 ("jW"). (Tahoma
+/// -11's "I" inks from a column left of its point, A width -1, #1259.)
 pub(super) fn cell_text(layout: &ReportLayout<'_>, font: &ListFont, row: i32, item: &ListItem, sub: usize, highlighted: bool, colour: Option<u32>) -> Option<ListText> {
     use crate::win32::{gdi::sys_color, gfx::Rect};
     let row_height = layout.row_height;
@@ -292,9 +307,13 @@ pub(super) fn cell_text(layout: &ReportLayout<'_>, font: &ListFont, row: i32, it
         let label = item.texts.first().cloned().unwrap_or_default();
         let rects = layout.item(row, font.width(&label));
         let y = rects.bounds.top;
-        let clip = Rect::new(rects.label.left, y, (layout.first_end() - 2).min(layout.list_width), y + row_height);
         let at = rects.label.left + 2;
-        return Some(ListText { x: at, y: font.text_top(y, row_height), text: font.fit(&label, clip.right - at), clip, color });
+        let room = (layout.first_end() - 2).min(layout.list_width) - at;
+        let clip = match font.lines {
+            true => Rect::new(at, y, at + room, y + row_height),
+            false => Rect::new(rects.label.left, y, layout.first_end().min(layout.list_width), y + row_height),
+        };
+        return Some(ListText { x: at, y: font.text_top(y, row_height), text: font.fit(&label, room), clip, color });
     }
     let text = item.texts.get(sub)?;
     let (at, text, clip) = layout.subitem_text(font, row, sub, text)?;
