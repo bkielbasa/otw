@@ -358,11 +358,12 @@ fn paint_icons(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, view: 
         });
     }
     let draw = ListDraw::begin(ctx, memory, hwnd, hdc);
+    let cues = keyboard_cues(ctx, hwnd);
     let flags = draw.as_ref().map_or(0, |d| d.ask(ctx, memory, CDDS_PREPAINT, client, (0, 0, 0), 0));
     if flags & CDRF_SKIPDEFAULT == 0 {
         for (index, label, rects, state, lparam, image) in &shown {
             let mut selected = state & LVIS_SELECTED != 0;
-            let cd_state = if selected { CDIS_SELECTED } else { 0 } | if state & LVIS_FOCUSED != 0 && focused { CDIS_FOCUS } else { 0 };
+            let cd_state = if selected { CDIS_SELECTED } else { 0 } | if state & LVIS_FOCUSED != 0 && focused { CDIS_FOCUS } else { 0 } | cues;
             let spec = (*index as u32, cd_state, *lparam);
             let cd_rect = custom_draw_rect(themed, rects.bounds);
             let item_flags = match &draw {
@@ -569,13 +570,44 @@ fn custom_colour(colorref: u32) -> Option<u32> {
 /// h2": item 0's label 19 38 56 55 all 408020, item 3's image under it
 /// hidden; "Vicon L32 b1": white on the window's 204080; "Vicon L32 h0":
 /// item 3's image through it; "Vlist S16 h2" 16..52, the text and 4). The
-/// report view's: #1318.
+/// report view's label and subitem cells alike (#1318; lv1066.c round
+/// lv1318, run 50928659044, `testdata/lv1318*-windows.txt`, both
+/// versions: "Vreport O S16 d1 b1 h3 ps" the label 18..99 and the subitem
+/// 100..123 white on 204080, "h0" nothing; where: `report_label_fill`).
 pub(super) fn label_background(colorref: u32) -> Option<u32> {
     match colorref {
         CLR_NONE => None,
         CLR_DEFAULT => Some(crate::win32::gdi::sys_color(5)),
         other => custom_colour(other),
     }
+}
+
+/// What a report row's label is filled with its text background over
+/// (#1318; lv1066.c rounds lv1298 and lv1318, runs 50909252860 and
+/// 50928659044, `testdata/lv1318*-windows.txt`): from the label's left to
+/// its column's end (`label_cell`; version 5 "Vreport O S16 d1 h2" 18..99,
+/// version 6 20..99), but in version 6 only the highlight's rectangle
+/// (`text`, 20..60) while the label is highlighted (selected with the
+/// focus, or with LVS_SHOWSELALWAYS) or is the focused item (`focus`,
+/// LVIS_FOCUSED, the list's focus and UISF_HIDEFOCUS whatever they are):
+/// the rest of the column left as the background ("f1 x2", "x3" and "u1
+/// f1 x3" 61..99 white, on LVM_SETBKCOLOR's 204080 204080; with the
+/// Explorer theme `text` is 2 shorter, "E f1 x3" 20..58). Version 5
+/// fills to the column's end always ("f1 x2" 59..99 408020), and
+/// version 6 with LVS_EX_FULLROWSELECT too.
+pub(super) fn report_label_fill(v6: bool, full_row: bool, highlighted: bool, focus: bool, label_cell: crate::win32::gfx::Rect, text: crate::win32::gfx::Rect) -> crate::win32::gfx::Rect {
+    if v6 && !full_row && (highlighted || focus) { text } else { label_cell }
+}
+
+/// CDIS_SHOWKEYBOARDCUES: every item stage's uItemState carries it while
+/// the list's UI state shows the focus (#1325; lv1066.c round lv1318, run
+/// 50928659044, both versions, report view and large icons: 200 with
+/// WM_QUERYUISTATE 0 and 2 (UISF_HIDEACCEL), 0 with 1 (UISF_HIDEFOCUS)
+/// and 3; item 0 selected and focused 211).
+pub(super) const CDIS_SHOWKEYBOARDCUES: u32 = 0x200;
+
+fn keyboard_cues(ctx: &ApiContext, hwnd: u32) -> u32 {
+    if with_list(ctx, hwnd, |list| list.hide_focus) { 0 } else { CDIS_SHOWKEYBOARDCUES }
 }
 
 /// Whether a view's items are painted, and custom drawn, from the last
@@ -591,6 +623,37 @@ pub(super) fn paint_order(view: u32) -> bool {
 /// 0 0 0 42 22), version 5 an empty one (0 0 0 0, every view).
 pub(super) fn custom_draw_rect(v6: bool, bounds: crate::win32::gfx::Rect) -> crate::win32::gfx::Rect {
     if v6 { bounds } else { crate::win32::gfx::Rect::new(0, 0, 0, 0) }
+}
+
+/// The rectangle a report row's subitem stages of NM_CUSTOMDRAW carry
+/// (#1318; lv1066.c round lv1318, runs 50928659044 and 50929035701,
+/// `testdata/lv1318*-windows.txt`, "e1": the parent asks for each
+/// subitem): version 5 the cell's left and right, its top and bottom 0
+/// (columns of 100 and 24: 0 0 100 0, 100 0 124 0); version 6 the cell,
+/// the first column's from the item's image's left (`icon_left`: 4 24 100
+/// 43; after a state list of 16 23, after check boxes 20), with the
+/// Explorer theme 2 short of its right (4 24 98 43, 100 24 122 43). The
+/// item stages carry what the structure holds: version 6 the row's bounds
+/// before its cells, version 5 nothing it sets (0 0 0 0 from the paint's
+/// start); after the cells, both, the last cell's (CDDS_ITEMPOSTPAINT,
+/// and version 5's next CDDS_ITEMPREPAINT, 100 0 124 0).
+pub(super) fn report_draw_rect(v6: bool, explorer: bool, cell: crate::win32::gfx::Rect, icon_left: Option<i32>) -> crate::win32::gfx::Rect {
+    use crate::win32::gfx::Rect;
+    if !v6 {
+        return Rect::new(cell.left, 0, cell.right, 0);
+    }
+    Rect::new(icon_left.unwrap_or(cell.left), cell.top, cell.right - if explorer { 2 } else { 0 }, cell.bottom)
+}
+
+/// Where a report row's label's highlight would end without version 6's
+/// Explorer theme (#1263: its focus rectangle and fill are measured
+/// from there).
+fn plain_text_right(layout: &mut super::listview_layout::ReportLayout<'_>, row: i32, width: i32) -> i32 {
+    let explorer = layout.explorer;
+    layout.explorer = false;
+    let plain = layout.item(row, width).text.right;
+    layout.explorer = explorer;
+    plain
 }
 
 /// The list shows its selection when it has not the focus too.
@@ -806,19 +869,25 @@ pub(super) fn paint_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
     let show_always = ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| w.style & LVS_SHOWSELALWAYS != 0);
     let (list_colours, full_row, hide_focus) = with_list(ctx, hwnd, |list| ((list.text_colour.unwrap_or(CLR_DEFAULT), list.text_bk_colour.unwrap_or(CLR_DEFAULT)), list.ex_style & LVS_EX_FULLROWSELECT != 0, list.hide_focus));
     let ask = |memory: &mut dyn GuestMemory, stage: u32, rect: Rect, item: (u32, u32, u32), sub: u32| draw.as_ref().map_or(0, |d| d.ask(ctx, memory, stage, rect, item, sub));
+    let cues = keyboard_cues(ctx, hwnd);
     let flags = ask(memory, CDDS_PREPAINT, client, (0, 0, 0), 0);
+    // The rectangle the item stages carry (`report_draw_rect`).
+    let mut last = Rect::new(0, 0, 0, 0);
     if flags & CDRF_SKIPDEFAULT == 0 {
         for (row, item) in shown.iter().enumerate() {
             let index = top + row;
             let label = item.texts.first().map_or(&[][..], |t| t);
             let rects = layout.item(row as i32, font.width(label));
-            let state = if item.state & LVIS_SELECTED != 0 { CDIS_SELECTED } else { 0 } | if item.state & LVIS_FOCUSED != 0 && focused { CDIS_FOCUS } else { 0 };
+            let state = if item.state & LVIS_SELECTED != 0 { CDIS_SELECTED } else { 0 } | if item.state & LVIS_FOCUSED != 0 && focused { CDIS_FOCUS } else { 0 } | cues;
             let mut spec = (index as u32, state, item.lparam);
+            if themed {
+                last = rects.bounds;
+            }
             let item_flags = match &draw {
                 Some(d) if flags & CDRF_NOTIFYITEMDRAW != 0 => {
                     d.reset(memory);
                     dc_font_colour(ctx, hdc, Some((font.handle(), sys_color(8))));
-                    let answer = d.ask(ctx, memory, CDDS_ITEMPREPAINT, rects.bounds, spec, 0);
+                    let answer = d.ask(ctx, memory, CDDS_ITEMPREPAINT, last, spec, 0);
                     // The state as the parent left it: one clearing
                     // CDIS_SELECTED keeps its own colours (#620).
                     spec.1 = d.state(memory);
@@ -838,11 +907,22 @@ pub(super) fn paint_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
                 let mut shared = ctx.shared.borrow_mut();
                 user::with_painter(&mut shared, hwnd, true, |p| paint_theme_selection(p, at, look));
             }
+            // The highlight's rectangle a focused label is filled over in
+            // version 6 (`report_label_fill`): with the Explorer theme from
+            // the label's left to 2 short of where it ends without it
+            // (lv1318 "Vreport O S16 d1 E h2 f1 x3" 20..58 of 20..60).
+            let fill_text = {
+                let rects = layout.item(row as i32, cell_font.width(label));
+                let plain = plain_text_right(&mut layout, row as i32, cell_font.width(label));
+                if layout.explorer { Rect::new(rects.text.left, rects.text.top, plain - 2, rects.text.bottom) } else { rects.text }
+            };
             for &sub in &layout.order {
                 let cell = layout.cell(row as i32, sub).unwrap_or(rects.bounds);
+                let cd_cell = report_draw_rect(themed, layout.explorer, cell, (sub == 0).then_some(rects.icon.left));
                 let sub_flags = match &draw {
                     Some(d) if item_flags & CDRF_NOTIFYSUBITEMDRAW != 0 => {
-                        let flags = d.ask(ctx, memory, CDDS_ITEMPREPAINT | CDDS_SUBITEM, cell, spec, sub as u32);
+                        last = cd_cell;
+                        let flags = d.ask(ctx, memory, CDDS_ITEMPREPAINT | CDDS_SUBITEM, cd_cell, spec, sub as u32);
                         spec.1 = d.state(memory);
                         if flags & CDRF_NEWFONT != 0 {
                             cell_font = ListFont::of_handle(ctx, dc_font_colour(ctx, hdc, None).0).like(&font);
@@ -861,7 +941,7 @@ pub(super) fn paint_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
                     Some(d) if flags & CDRF_NOTIFYITEMDRAW != 0 => d.colours(memory),
                     _ => list_colours,
                 };
-                let (text, text_bk) = (custom_colour(text), custom_colour(text_bk));
+                let (text, text_bk) = (custom_colour(text), label_background(text_bk));
                 // The first column's cell: the checkbox, the image, the
                 // label highlighted when selected (its text; with
                 // LVS_EX_FULLROWSELECT the rest of the row too, #620).
@@ -870,15 +950,23 @@ pub(super) fn paint_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
                 let selected = spec.1 & CDIS_SELECTED != 0;
                 // (The Explorer theme's selection drawn already, the
                 // label in the text colour on it.)
-                let covered = theme_selection.is_some() && (first || full_row);
+                // Its subitems are not filled with the text background
+                // either (#1318; lv1318 "Vreport O S16 d1 E h2 f1 x2":
+                // 98..126 white, the subitem's cell 100..123 among them).
+                let covered = theme_selection.is_some();
                 let highlight = row_highlight(first, full_row, selected, focused, show_always).filter(|_| !layout.explorer);
-                let label_cell = Rect::new(rects.label.left, cell.top, cell.right, cell.bottom);
+                // (Version 6's Explorer theme fills each cell 2 short of
+                // its right, lv1318 "Vreport O S16 d1 E h2" 20..97 and
+                // 100..121 in columns of 100 and 24.)
+                let cell_right = cell.right - if layout.explorer { 2 } else { 0 };
+                let label_cell = Rect::new(rects.label.left, cell.top, cell_right, cell.bottom);
+                let filled = if first { report_label_fill(themed, full_row, highlight.is_some(), item.state & LVIS_FOCUSED != 0, label_cell, fill_text) } else { Rect::new(cell.left, cell.top, cell_right, cell.bottom) };
                 let blend = image_blend(themed, layout.explorer, selected, focused, show_always);
                 {
                     let mut shared = ctx.shared.borrow_mut();
                     user::with_painter(&mut shared, hwnd, true, |p| {
                         if let Some(colour) = text_bk.filter(|_| !covered) {
-                            p.fill(if first { label_cell } else { cell }, colour);
+                            p.fill(filled, colour);
                         }
                         // (#1249; lv1066.c round lv1249, run 50869902850:
                         // the label from its left to its text's end, "S16"
@@ -914,7 +1002,7 @@ pub(super) fn paint_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
                     draw_texts(ctx, memory, hwnd, hdc, &cell_font, &[text]);
                 }
                 if sub_flags & CDRF_NOTIFYPOSTPAINT != 0 {
-                    ask(memory, CDDS_ITEMPOSTPAINT | CDDS_SUBITEM, cell, spec, sub as u32);
+                    ask(memory, CDDS_ITEMPOSTPAINT | CDDS_SUBITEM, cd_cell, spec, sub as u32);
                 }
             }
             // The focused item's dotted rectangle, over its cells, while
@@ -923,20 +1011,13 @@ pub(super) fn paint_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
             if spec.1 & CDIS_FOCUS != 0 && !hide_focus {
                 let width = cell_font.width(label);
                 let rects = layout.item(row as i32, width);
-                let plain = if layout.explorer {
-                    layout.explorer = false;
-                    let plain = layout.item(row as i32, width).text.right;
-                    layout.explorer = true;
-                    plain
-                } else {
-                    rects.text.right
-                };
+                let plain = plain_text_right(&mut layout, row as i32, width);
                 let frame = report_focus_rect(&rects, plain, layout.explorer, full_row);
                 let mut shared = ctx.shared.borrow_mut();
                 user::with_painter(&mut shared, hwnd, true, |p| dotted_frame(p, frame));
             }
             if item_flags & CDRF_NOTIFYPOSTPAINT != 0 {
-                ask(memory, CDDS_ITEMPOSTPAINT, rects.bounds, spec, 0);
+                ask(memory, CDDS_ITEMPOSTPAINT, last, spec, 0);
             }
         }
     }

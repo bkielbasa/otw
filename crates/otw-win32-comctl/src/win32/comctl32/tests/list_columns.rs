@@ -694,14 +694,16 @@ fn a_list_mode_label_in_a_narrow_column_is_cut_as_windows_cuts_it() {
 /// each of its cells in the header's order (CDDS_SUBITEM, iSubItem,
 /// the cell); CDRF_NOTIFYPOSTPAINT after each and the whole; a row
 /// skipped (CDRF_SKIPDEFAULT) gets no more; the whole skipped, no
-/// rows. Both layouts.
+/// rows. Both layouts. Version 5's rectangles (#1318, lv1318 "e1": the
+/// item stages what the subitem stages left, a cell's left and right
+/// only) and CDIS_SHOWKEYBOARDCUES in each item's state (#1325).
 #[test]
 fn a_list_asks_its_parent_to_custom_draw_its_rows() {
+    use super::super::listview_paint::CDIS_SHOWKEYBOARDCUES as CUES;
     use crate::win32::header::{CDDS_ITEMPOSTPAINT, CDDS_ITEMPREPAINT, CDDS_POSTPAINT, CDDS_PREPAINT, CDIS_SELECTED, CDRF_NOTIFYITEMDRAW, CDRF_NOTIFYPOSTPAINT};
     for ptr_size in [4, 8] {
         let (ctx, mut program, list) = program_list(ptr_size, LVS_REPORT);
         fill(&ctx, &mut program, list, &[("Name", 100), ("Size", 60)], &["One", "Two"]);
-        let (h, r) = (ListFont::of(&ctx, list).header_height(), row_height(&ctx, list));
         program.take_drawn();
         listview_proc(&ctx, &mut program, list, 0x000F, 0, 0);
         assert_eq!(program.take_drawn(), vec![lv_cd(CDDS_PREPAINT, 0, (0, 0, 300, 200), 0, 0, None)], "{ptr_size}: asked once, nothing more wanted");
@@ -712,8 +714,8 @@ fn a_list_asks_its_parent_to_custom_draw_its_rows() {
             program.take_drawn(),
             vec![
                 lv_cd(CDDS_PREPAINT, 0, (0, 0, 300, 200), 0, 0, None),
-                lv_cd(CDDS_ITEMPREPAINT, 0, (0, h, 160, h + r), 0, 0x50, None),
-                lv_cd(CDDS_ITEMPREPAINT, 1, (0, h + r, 160, h + 2 * r), CDIS_SELECTED, 0x51, None),
+                lv_cd(CDDS_ITEMPREPAINT, 0, (0, 0, 0, 0), CUES, 0x50, None),
+                lv_cd(CDDS_ITEMPREPAINT, 1, (0, 0, 0, 0), CUES | CDIS_SELECTED, 0x51, None),
                 lv_cd(CDDS_POSTPAINT, 0, (0, 0, 300, 200), 0, 0, None),
             ],
             "{ptr_size}"
@@ -733,12 +735,12 @@ fn a_list_asks_its_parent_to_custom_draw_its_rows() {
             seen[..7].to_vec(),
             vec![
                 lv_cd(CDDS_PREPAINT, 0, (0, 0, 300, 200), 0, 0, None),
-                lv_cd(CDDS_ITEMPREPAINT, 0, (0, h, 160, h + r), 0, 0x50, None),
-                lv_cd(sub, 0, (0, h, 60, h + r), 0, 0x50, Some(1)),
-                lv_cd(sub_post, 0, (0, h, 60, h + r), 0, 0x50, Some(1)),
-                lv_cd(sub, 0, (60, h, 160, h + r), 0, 0x50, Some(0)),
-                lv_cd(sub_post, 0, (60, h, 160, h + r), 0, 0x50, Some(0)),
-                lv_cd(CDDS_ITEMPOSTPAINT, 0, (0, h, 160, h + r), 0, 0x50, None),
+                lv_cd(CDDS_ITEMPREPAINT, 0, (0, 0, 0, 0), CUES, 0x50, None),
+                lv_cd(sub, 0, (0, 0, 60, 0), CUES, 0x50, Some(1)),
+                lv_cd(sub_post, 0, (0, 0, 60, 0), CUES, 0x50, Some(1)),
+                lv_cd(sub, 0, (60, 0, 160, 0), CUES, 0x50, Some(0)),
+                lv_cd(sub_post, 0, (60, 0, 160, 0), CUES, 0x50, Some(0)),
+                lv_cd(CDDS_ITEMPOSTPAINT, 0, (60, 0, 160, 0), CUES, 0x50, None),
             ],
             "{ptr_size}"
         );
@@ -838,9 +840,11 @@ fn a_lists_colours_are_kept_and_given_to_custom_drawing() {
 
 /// #609: an icon view is custom-drawn item by item too (no subitems):
 /// version 6 each item's bounds, version 5 an empty rectangle (#1298,
-/// lv1298 "Vlist c"); one skipped is not drawn.
+/// lv1298 "Vlist c"); one skipped is not drawn. Each item's state with
+/// CDIS_SHOWKEYBOARDCUES (#1325).
 #[test]
 fn an_icon_view_is_custom_drawn_item_by_item() {
+    use super::super::listview_paint::CDIS_SHOWKEYBOARDCUES;
     use crate::win32::header::{CDDS_ITEMPREPAINT, CDDS_PREPAINT, CDRF_NOTIFYITEMDRAW};
     for (ptr_size, v6) in [(4, false), (8, false), (4, true)] {
         let (ctx, mut program, list) = program_list(ptr_size, LVS_LIST);
@@ -859,7 +863,7 @@ fn an_icon_view_is_custom_drawn_item_by_item() {
             })
             .collect();
         let expected: Vec<Seen> = core::iter::once(lv_cd(CDDS_PREPAINT, 0, (0, 0, 300, 200), 0, 0, None))
-            .chain((0..2).map(|i| lv_cd(CDDS_ITEMPREPAINT, i, (bounds[i as usize].left, bounds[i as usize].top, bounds[i as usize].right, bounds[i as usize].bottom), 0, 0x50 + i as u32, None)))
+            .chain((0..2).map(|i| lv_cd(CDDS_ITEMPREPAINT, i, (bounds[i as usize].left, bounds[i as usize].top, bounds[i as usize].right, bounds[i as usize].bottom), CDIS_SHOWKEYBOARDCUES, 0x50 + i as u32, None)))
             .collect();
         assert_eq!(seen, expected, "{ptr_size} version 6 {v6}");
     }

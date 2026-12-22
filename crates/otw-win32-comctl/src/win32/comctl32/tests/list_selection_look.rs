@@ -182,7 +182,11 @@ fn flat(colour: u32) -> bool {
 /// selected and not, with and without the focus, version 5's large icons
 /// overlapping (their labels over the next row's images), and version 5's
 /// small icons 16 apart in bounds 17 high (the row under an image the
-/// next item's image, o1's images telling which). Every pixel of item 0's
+/// next item's image, o1's images telling which); #1318: the report
+/// view's rows, with a second column (round lv1318, run 50929035701,
+/// `testdata/lv1318*-windows.txt`: LVS_SHOWSELALWAYS,
+/// LVS_EX_FULLROWSELECT, a focused item not selected, UISF_HIDEFOCUS, the
+/// Explorer theme). Every pixel of item 0's
 /// bounds (p) and of the client's top left (q, where the items 0 to 4 are
 /// where Windows has them) that is not a text's ink in either, against
 /// OTW's.
@@ -195,6 +199,8 @@ fn a_labels_background_as_on_windows() {
         (include_str!("../../testdata/lv1298v6-windows.txt"), true),
         (include_str!("../../testdata/lv1298b-windows.txt"), false),
         (include_str!("../../testdata/lv1298bv6-windows.txt"), true),
+        (include_str!("../../testdata/lv1318-windows.txt"), false),
+        (include_str!("../../testdata/lv1318v6-windows.txt"), true),
     ] {
         let (ctx, mut program, first) = program_list(4, 0);
         let program = &mut program;
@@ -206,9 +212,9 @@ fn a_labels_background_as_on_windows() {
         let (mut pictures, mut pixels, mut elsewhere) = (0, 0, 0);
         let mut lv = 0;
         for (run, steps) in runs_of(oracle) {
-            // (The report view's: #1318. The bench's lists are one per
-            // size: a state list of 16 would be o1's small list.)
-            if run.starts_with("Vreport") || run.contains("o1 X16") {
+            // (The bench's lists are one per size: a state list of 16
+            // would be o1's small list.)
+            if run.contains("o1 X16") {
                 continue;
             }
             if lv != 0 {
@@ -217,6 +223,7 @@ fn a_labels_background_as_on_windows() {
             lv = bench.start(program, run);
             with_list(&ctx, lv, |list| list.items.kept.iter_mut().enumerate().for_each(|(i, item)| item.image = i as i32 % 3));
             let background = run.split(' ').any(|s| s == "b1");
+            let explorer = v6 && run.split(' ').any(|s| s == "E");
             for (name, line, _text_line, picture) in steps {
                 apply(&bench, program, lv, name, fonts, tahoma);
                 let Some(picture) = picture else { continue };
@@ -284,7 +291,9 @@ fn a_labels_background_as_on_windows() {
                         // (A focus rectangle's dot on either pixel, its
                         // phase #1286's; a label a pixel wider or
                         // narrower, OTW's Segoe UI being Selawik.)
-                        let fits = |x: i32| colour(x, y).map(system).is_some_and(|want| got == want || got == want ^ 0xFF_FFFF);
+                        // (The Explorer theme's selection is its own
+                        // colours, not the system's highlight.)
+                        let fits = |x: i32| colour(x, y).map(|c| if explorer { c } else { system(c) }).is_some_and(|want| got == want || got == want ^ 0xFF_FFFF);
                         if !fits(x) && !fits(x - 1) && !fits(x + 1) && bad.len() < 3 {
                             bad.push(format!("({x}, {y}) {got:06x} for {want:06x}"));
                         }
@@ -301,16 +310,16 @@ fn a_labels_background_as_on_windows() {
     let wrong = wrong.into_inner();
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
     // (Pictures compared, pixels, pictures OTW lays out otherwise.)
-    assert_eq!(counts, [(47, 180105, 7), (51, 236957, 3), (0, 0, 2), (1, 11146, 1)], "{skipped:?}");
+    assert_eq!(counts, [(50, 184120, 7), (54, 241234, 3), (0, 0, 2), (1, 11146, 1), (25, 38732, 0), (25, 41359, 0)], "{skipped:?}");
 }
 
 /// #1298: the order of an icon view's NM_CUSTOMDRAW notifications and
 /// their rectangles, replayed from Windows Server 2025 (lv1298, run
 /// 50909252860, its c steps: the parent asks for each item's and the
 /// paint's post-paint stage): the large and small icon views from the
-/// last item shown to the first, the list view from the first; version
-/// 5's item stages with an empty rectangle, version 6's with the item's
-/// bounds.
+/// last item shown to the first, the list and report views from the
+/// first; version 5's item stages with an empty rectangle, version 6's
+/// with the item's bounds (the report view's too, #1318).
 #[test]
 fn an_icon_views_custom_drawing_as_on_windows() {
     use crate::win32::header::{CDDS_ITEMPREPAINT, CDDS_PREPAINT, CDRF_NOTIFYITEMDRAW, CDRF_NOTIFYPOSTPAINT};
@@ -343,7 +352,7 @@ fn an_icon_views_custom_drawing_as_on_windows() {
             }
         }
         for (run, steps) in runs_of(oracle) {
-            if !run.ends_with(" c") || run.starts_with("Vreport") {
+            if !run.ends_with(" c") {
                 continue;
             }
             if lv != 0 {
@@ -394,7 +403,126 @@ fn an_icon_views_custom_drawing_as_on_windows() {
     }
     let wrong = wrong.into_inner();
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
-    assert_eq!(counts, [7, 7]);
+    assert_eq!(counts, [8, 8]);
+}
+
+/// #1318, #1325: a report view's NM_CUSTOMDRAW item and subitem stages
+/// and a list's item state by UI state, replayed from Windows Server 2025
+/// (`scripts/windows-oracle/lv1066.c` round lv1318, runs 50928659044 and
+/// 50929035701, `testdata/lv1318*-windows.txt`, its c steps: the parent
+/// asks for each item's post-paint stage, and with e1 for each subitem's
+/// stages): every item stage's stage, item, uItemState (with
+/// CDIS_SHOWKEYBOARDCUES unless UISF_HIDEFOCUS), rectangle and iSubItem,
+/// in order, against OTW's; in the large icon view the stages and states.
+#[test]
+fn a_report_views_custom_drawing_as_on_windows() {
+    use super::super::listview_paint::{CDDS_SUBITEM, CDRF_NOTIFYSUBITEMDRAW};
+    use crate::win32::header::{CDDS_ITEMPREPAINT, CDDS_PREPAINT, CDRF_NOTIFYITEMDRAW, CDRF_NOTIFYPOSTPAINT};
+    type Stage = (u32, i32, u32, [i32; 4], u32);
+    let wrong = core::cell::RefCell::new(Vec::<String>::new());
+    let mut counts = Vec::new();
+    for (oracle, v6) in [(include_str!("../../testdata/lv1318-windows.txt"), false), (include_str!("../../testdata/lv1318v6-windows.txt"), true)] {
+        let (ctx, mut program, first) = program_list(4, 0);
+        let program = &mut program;
+        ctx.shared.borrow_mut().uxtheme.themed = v6;
+        ctx.shared.borrow_mut().gui.window_mut(first).unwrap().visible = false;
+        let bench = Bench { ctx: &ctx, v6 };
+        let fonts = (font_handle(&ctx, "Segoe UI", -12), font_handle(&ctx, "Arial", -20));
+        let tahoma = font_handle(&ctx, "Tahoma", -11);
+        let mut theirs = std::collections::HashMap::<&str, Vec<Stage>>::new();
+        let mut run = "";
+        for line in oracle.lines() {
+            if let Some(name) = line.strip_prefix("lv1125: ") {
+                run = name;
+            } else if let Some(rest) = line.strip_prefix("    cd stage ") {
+                let n: Vec<&str> = rest.split(' ').collect();
+                let stage = u32::from_str_radix(n[0], 16).unwrap();
+                if stage & 0x1_0000 != 0 {
+                    let rect = [n[6], n[7], n[8], n[9]].map(|v| v.parse().unwrap());
+                    theirs.entry(run).or_default().push((stage, n[2].parse().unwrap(), u32::from_str_radix(n[4], 16).unwrap(), rect, n[15].parse().unwrap()));
+                }
+            }
+        }
+        let (mut runs, mut stages, mut lv, mut subitems) = (0, 0, 0, false);
+        for (run, steps) in runs_of(oracle) {
+            if !run.ends_with(" c") {
+                continue;
+            }
+            if lv != 0 {
+                ctx.shared.borrow_mut().gui.window_mut(lv).unwrap().visible = false;
+            }
+            lv = bench.start(program, run);
+            for (name, ..) in steps {
+                apply(&bench, program, lv, name, fonts, tahoma);
+            }
+            // (lv1066.c's e1 stays for the runs after it.)
+            subitems |= run.split(' ').any(|s| s == "e1");
+            program.draw_answers.insert(CDDS_PREPAINT, CDRF_NOTIFYITEMDRAW | CDRF_NOTIFYPOSTPAINT);
+            program.draw_answers.insert(CDDS_ITEMPREPAINT, CDRF_NOTIFYPOSTPAINT | if subitems { CDRF_NOTIFYSUBITEMDRAW } else { 0 });
+            program.draw_answers.insert(CDDS_ITEMPREPAINT | CDDS_SUBITEM, CDRF_NOTIFYPOSTPAINT);
+            program.take();
+            ctx.shared.borrow_mut().gui.window_mut(lv).unwrap().visible = true;
+            user::invalidate_all(&mut ctx.shared.borrow_mut().gui, lv);
+            listview_proc(&ctx, program, lv, 0x000F, 0, 0);
+            program.draw_answers.clear();
+            let ours: Vec<Stage> = program
+                .take_drawn()
+                .into_iter()
+                .filter(|s| s.1 as u32 & 0x1_0000 != 0)
+                .map(|s| {
+                    let n: Vec<&str> = s.3.as_deref().unwrap().split(' ').collect();
+                    let rect = [n[0], n[1], n[2], n[3]].map(|v| v.parse().unwrap());
+                    (s.1 as u32, s.2, n[4].parse().unwrap(), rect, n.get(7).map_or(0, |v| v.parse().unwrap()))
+                })
+                .collect();
+            // (The items both show; in the icon views each lays its
+            // items out, the rectangles left out.)
+            let report = run.starts_with("Vreport");
+            let want = &theirs[run];
+            let shown = |list: &[Stage], i: i32| list.iter().any(|s| s.1 == i);
+            let both = |list: &[Stage]| list.iter().filter(|s| shown(&ours, s.1) && shown(want, s.1)).map(|s| if report { *s } else { (s.0, s.1, s.2, [0; 4], s.4) }).collect::<Vec<_>>();
+            let (a, b) = (both(&ours), both(want));
+            if a != b || a.is_empty() {
+                let at = a.iter().zip(&b).position(|(x, y)| x != y).unwrap_or(a.len().min(b.len()));
+                wrong.borrow_mut().push(format!("version 6 {v6}, {run}: from stage {at}: {:?} for {:?}", &a[at..(at + 3).min(a.len())], &b[at..(at + 3).min(b.len())]));
+            }
+            stages += a.len();
+            runs += 1;
+        }
+        counts.push((runs, stages));
+    }
+    let wrong = wrong.into_inner();
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+    // (Runs; stages compared.)
+    assert_eq!(counts, [(13, 384), (13, 284)]);
+}
+
+/// #1318, #1325: a report row's label fill (`report_label_fill`), its
+/// custom drawing's subitem rectangles (`report_draw_rect`) and
+/// CDIS_SHOWKEYBOARDCUES, as lv1318 measured them.
+#[test]
+fn a_report_rows_label_fill_and_custom_draw_rectangles() {
+    use super::super::listview_paint::{report_draw_rect, report_label_fill, CDIS_SHOWKEYBOARDCUES};
+    use crate::win32::gfx::Rect;
+    let (label, text) = (Rect::new(20, 24, 100, 43), Rect::new(20, 24, 61, 43));
+    // Version 5: to the column's end always.
+    for (highlighted, focus) in [(false, false), (true, false), (false, true), (true, true)] {
+        assert_eq!(report_label_fill(false, false, highlighted, focus, label, text), label);
+    }
+    // Version 6: the highlight's rectangle when highlighted or focused,
+    // but with LVS_EX_FULLROWSELECT.
+    assert_eq!(report_label_fill(true, false, false, false, label, text), label);
+    assert_eq!(report_label_fill(true, false, true, false, label, text), text);
+    assert_eq!(report_label_fill(true, false, false, true, label, text), text);
+    assert_eq!(report_label_fill(true, true, true, true, label, text), label);
+    let (first, second) = (Rect::new(0, 24, 100, 43), Rect::new(100, 24, 124, 43));
+    assert_eq!(report_draw_rect(false, false, first, Some(2)), Rect::new(0, 0, 100, 0));
+    assert_eq!(report_draw_rect(false, true, second, None), Rect::new(100, 0, 124, 0));
+    assert_eq!(report_draw_rect(true, false, first, Some(23)), Rect::new(23, 24, 100, 43));
+    assert_eq!(report_draw_rect(true, false, second, None), second);
+    assert_eq!(report_draw_rect(true, true, first, Some(4)), Rect::new(4, 24, 98, 43));
+    assert_eq!(report_draw_rect(true, true, second, None), Rect::new(100, 24, 122, 43));
+    assert_eq!(CDIS_SHOWKEYBOARDCUES, 0x200);
 }
 
 /// #1298: an icon view's label background (`label_background`), its

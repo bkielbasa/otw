@@ -168,7 +168,24 @@ pub(super) fn apply(bench: &Bench<'_>, program: &mut Program, lv: u32, name: &st
                 ctx.shared.borrow_mut().ext.get_mut::<crate::win32::commctrl::ImageLists>().get_mut(&(0x00AB_0000 + size as u32)).unwrap().images = (0..3).map(image).collect();
             }
         }
-        ("p" | "q" | "c", _) => {}
+        // (lv1318's: d1 a second column of 24, "Sub" each item's subitem;
+        // v1 WM_UPDATEUISTATE's UISF_HIDEACCEL set, v0 cleared; e1 the
+        // parent asking for the subitems, the replay's own.)
+        ("d", "1") => {
+            use crate::win32::nt6::testing::wide;
+            let (text, column) = (0x6_0F00, 0x5_0000);
+            program.write_bytes(text, &wide("Size")).unwrap();
+            let view = crate::win32::x64::View::new(program, &crate::win32::x64::LVCOLUMN, column);
+            for (field, value) in [(0, 0x7), (1, 0), (2, 24), (3, text)] {
+                view.set(program, field, value);
+            }
+            assert_eq!(listview_proc(ctx, program, lv, 0x1061, 1, column), 1);
+            for item in 0..listview_proc(ctx, program, lv, 0x1004, 0, 0) {
+                super::list_sort::set_item_text(ctx, program, lv, item, 1, Some("Sub"));
+            }
+        }
+        ("v", n) => drop(listview_proc(ctx, program, lv, 0x0128, if n == "1" { 1 } else { 2 } | 2 << 16, 0)),
+        ("p" | "q" | "c" | "e", _) => {}
         ("F", "t") => drop(listview_proc(ctx, program, lv, user::WM_SETFONT, tahoma, 1)),
         _ => bench.step(program, lv, name, fonts),
     }
