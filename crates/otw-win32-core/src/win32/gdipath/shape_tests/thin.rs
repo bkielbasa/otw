@@ -133,8 +133,11 @@ fn draw(c: &Thin) -> (Pixels, Pixels) {
 /// call's path (whose box keeps its right and bottom edges in
 /// GM_ADVANCED and on a DC whose world transform was once set, #1197),
 /// over the brush's fill of it, and Rectangle keeps its edges in
-/// GM_ADVANCED only. Not yet: the null pen's brush (#1349), the one
-/// difference counted, by setup and shape.
+/// GM_ADVANCED only. The null pen's brush fills the path the call makes
+/// with the null pen, of a box of its own (#1349). Not yet: under the
+/// mirroring transform the null pen's Chord and Pie fill one pixel more
+/// than Windows, (38,11), their arc's control points being a sixteenth
+/// off there with any pen (#1350).
 #[test]
 fn thin_shapes_by_graphics_mode_and_world_transform_are_windows_pixels() {
     let cases = thin_cases();
@@ -144,9 +147,9 @@ fn thin_shapes_by_graphics_mode_and_world_transform_are_windows_pixels() {
         let (pen, brush) = draw(c);
         if pen != c.pen_pixels || brush != c.brush_pixels {
             eprintln!("differs: {} pen {}/{} brush {}/{}", c.head, pen.len(), c.pen_pixels.len(), brush.len(), c.brush_pixels.len());
-            *differ.entry(format!("{} {}", c.pen, c.shape)).or_default() += 1;
+            *differ.entry(format!("{} {} {}", c.setup, c.pen, c.shape)).or_default() += 1;
         }
     }
-    let expected: BTreeMap<String, u32> = ["chord", "ellipse", "pie", "roundrect"].iter().map(|s| (format!("null {s}"), 12)).collect();
+    let expected: BTreeMap<String, u32> = ["chord", "pie"].iter().map(|s| (format!("adv-mirror null {s}"), 1)).collect();
     assert_eq!(differ, expected);
 }

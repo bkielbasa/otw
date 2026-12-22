@@ -167,6 +167,8 @@ pub(super) struct Dc {
     pub ctx: ApiContext,
     pub m: Sparse,
     pub hdc: u32,
+    /// The canvas's width and height.
+    pub size: i32,
 }
 
 impl Dc {
@@ -176,17 +178,22 @@ impl Dc {
 
     /// A memory DC on a white canvas the probe's size, a null brush in it.
     pub fn canvas() -> Dc {
+        Dc::sized(SIZE)
+    }
+
+    /// The same on a canvas `size` wide and high.
+    pub fn sized(size: i32) -> Dc {
         let ctx = ApiContext::default();
         let mut m = Sparse::new(4);
         let hdc = call(&ctx, &mut m, "CreateCompatibleDC", &[0]);
-        let mut bmi: Vec<u8> = [40u32, SIZE as u32, (-SIZE) as u32].iter().flat_map(|v| v.to_le_bytes()).collect();
+        let mut bmi: Vec<u8> = [40u32, size as u32, (-size) as u32].iter().flat_map(|v| v.to_le_bytes()).collect();
         bmi.extend(1u16.to_le_bytes());
         bmi.extend(32u16.to_le_bytes());
         bmi.extend([0u8; 24]);
         m.write_bytes(BMI, &bmi);
         let bitmap = call(&ctx, &mut m, "CreateDIBSection", &[hdc, BMI, 0, BITS, 0, 0]);
         call(&ctx, &mut m, "SelectObject", &[hdc, bitmap]);
-        let mut dc = Dc { ctx, m, hdc };
+        let mut dc = Dc { ctx, m, hdc, size };
         dc.clear();
         dc.brush(None);
         dc
@@ -194,16 +201,16 @@ impl Dc {
 
     pub fn clear(&mut self) {
         let bits = self.m.read_u32(BITS).unwrap();
-        self.m.write_bytes(bits, &vec![0xFF; (SIZE * SIZE * 4) as usize]);
+        self.m.write_bytes(bits, &vec![0xFF; (self.size * self.size * 4) as usize]);
     }
 
     /// The black pixels (the pen's) and the grey ones (the brush's).
     pub fn pixels(&mut self) -> (Pixels, Pixels) {
         let bits = self.m.read_u32(BITS).unwrap();
-        let bytes = self.m.read_bytes(bits, (SIZE * SIZE * 4) as usize).unwrap();
+        let bytes = self.m.read_bytes(bits, (self.size * self.size * 4) as usize).unwrap();
         let (mut pen, mut brush) = (Pixels::new(), Pixels::new());
         for (i, pixel) in bytes.chunks_exact(4).enumerate() {
-            let at = (i as i32 % SIZE, i as i32 / SIZE);
+            let at = (i as i32 % self.size, i as i32 / self.size);
             match pixel[0] {
                 0 => {
                     pen.insert(at);
@@ -1010,6 +1017,7 @@ fn square_caps_and_a_curve_along_the_pens_edge_are_windows() {
 
 mod brush;
 mod dash;
+mod null;
 mod poly;
 mod thin;
 

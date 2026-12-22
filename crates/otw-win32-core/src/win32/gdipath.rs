@@ -427,12 +427,69 @@ fn loses_edges(attrs: &DcAttrs) -> bool {
     !attrs.advanced && !attrs.world_was_set
 }
 
-/// A shape's box as `corners`, or for a PS_INSIDEFRAME pen (`inset`, half
-/// its width in logical units, not zero) moved in as `inset_box` says.
-fn frame_corners(attrs: &DcAttrs, x1: i32, y1: i32, x2: i32, y2: i32, inset: f64) -> Option<[(f64, f64); 2]> {
-    if inset == 0.0 {
-        return corners(attrs, x1, y1, x2, y2);
+/// How the DC's pen places the box of an Ellipse, RoundRect, Arc, ArcTo,
+/// Chord or Pie.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Frame {
+    /// Any other pen: the box as [`corners`] gives it.
+    Pen,
+    /// A PS_INSIDEFRAME pen, half its width in logical units: the box
+    /// moved in ([`inset_box`]).
+    Inside(f64),
+    /// The null pen: [`null_box`].
+    Null,
+}
+
+impl Frame {
+    fn of_inset(inset: f64) -> Frame {
+        if inset == 0.0 { Frame::Pen } else { Frame::Inside(inset) }
     }
+
+    /// Half a PS_INSIDEFRAME pen's width, else 0: all a Rectangle takes
+    /// from its pen (its path is the same with the null pen).
+    fn inset(self) -> f64 {
+        match self {
+            Frame::Inside(inset) => inset,
+            _ => 0.0,
+        }
+    }
+}
+
+/// The box of an Ellipse, RoundRect, Arc, ArcTo, Chord or Pie made with
+/// the null pen, from the box `c` another pen has ([`corners`]): a
+/// quarter of a pixel larger on every side, and where the box loses its
+/// right and bottom edges, one more pixel smaller there first; None when
+/// that leaves nothing. Under a transform that turns or shears it is the
+/// other pens' box.
+///
+/// Measured (fill1349, #1349): Ellipse(5,5,25,20) is 5 to 24 by 5 to 19
+/// with a pen and 4.75 to 23.25 by 4.75 to 18.25 with NULL_PEN in
+/// GM_COMPATIBLE, 5 to 25 by 5 to 20 and 4.75 to 25.25 by 4.75 to 20.25
+/// in GM_ADVANCED (and back in GM_COMPATIBLE after a transform); scaled
+/// by 2 the quarter is still a quarter of a pixel, as in a mapping;
+/// turned 30 degrees the two paths are the same; Ellipse(5,5,6,6) has no
+/// path in GM_COMPATIBLE. So the null pen's fill, which is FillPath of
+/// this path in every one of the 4312 pictures of the probe, is the
+/// region CreateEllipticRgn makes in GM_COMPATIBLE, and in GM_ADVANCED
+/// covers the pixels the pen would have drawn.
+fn null_box(attrs: &DcAttrs, c: [(f64, f64); 2]) -> Option<[(f64, f64); 2]> {
+    let l = linear(attrs);
+    if l[1] != 0.0 || l[2] != 0.0 {
+        return Some(c);
+    }
+    let less = if loses_edges(attrs) { 1.0 } else { 0.0 };
+    let (c0, c1) = ((c[0].0 - 0.25, c[0].1 - 0.25), (c[1].0 - less + 0.25, c[1].1 - less + 0.25));
+    (c1.0 >= c0.0 && c1.1 >= c0.1).then_some([c0, c1])
+}
+
+/// A shape's box as `corners`, for a PS_INSIDEFRAME pen moved in as
+/// `inset_box` says, for the null pen as `null_box` says.
+fn frame_corners(attrs: &DcAttrs, x1: i32, y1: i32, x2: i32, y2: i32, frame: Frame) -> Option<[(f64, f64); 2]> {
+    let inset = match frame {
+        Frame::Pen => return corners(attrs, x1, y1, x2, y2),
+        Frame::Null => return null_box(attrs, corners(attrs, x1, y1, x2, y2)?),
+        Frame::Inside(inset) => inset,
+    };
     let (a, b) = (path_point64(attrs, x1, y1), path_point64(attrs, x2, y2));
     let (c0, c1) = ((a.0.min(b.0), a.1.min(b.1)), (a.0.max(b.0), a.1.max(b.1)));
     if !attrs.advanced && (c0.0 == c1.0 || c0.1 == c1.1) {
@@ -477,7 +534,7 @@ fn rect_corners(attrs: &DcAttrs, x1: i32, y1: i32, x2: i32, y2: i32, inset: f64)
             return (attrs.advanced || (c0.0 != c1.0 && c0.1 != c1.1)).then_some([c0, c1]);
         }
     }
-    frame_corners(attrs, x1, y1, x2, y2, inset)
+    frame_corners(attrs, x1, y1, x2, y2, Frame::of_inset(inset))
 }
 
 /// Half the width of the DC's pen (logical units) if it is a
@@ -486,6 +543,14 @@ fn inside_frame(ctx: &ApiContext, attrs: &DcAttrs) -> f64 {
     match ctx.shared.borrow().gdi.objects.get(&attrs.pen) {
         Some(GdiObject::Pen(pen)) if pen.style & gdipen::PS_STYLE_MASK == gdipen::PS_INSIDEFRAME => f64::from(pen.width.max(1)) / 2.0,
         _ => 0.0,
+    }
+}
+
+/// How the DC's pen places a shape's box in a path: [`Frame`].
+fn pen_frame(ctx: &ApiContext, attrs: &DcAttrs) -> Frame {
+    match ctx.shared.borrow().gdi.objects.get(&attrs.pen) {
+        Some(GdiObject::Pen(pen)) if pen.style & gdipen::PS_STYLE_MASK == gdipen::PS_NULL => Frame::Null,
+        _ => Frame::of_inset(inside_frame(ctx, attrs)),
     }
 }
 
@@ -558,8 +623,8 @@ fn push_closed(path: &mut Path, attrs: &DcAttrs, mut points: Vec<(f32, f32)>, ki
 /// offset from a side: so the last point is the first, where Wine's
 /// offsets from the bottom left a box of odd height a pixel short
 /// (Windows: (39,30) both ends for Ellipse(20,20,40,40)).
-fn add_ellipse(path: &mut Path, attrs: &DcAttrs, x1: i32, y1: i32, x2: i32, y2: i32, inset: f64) {
-    let Some(corners) = frame_corners(attrs, x1, y1, x2, y2, inset) else { return };
+fn add_ellipse(path: &mut Path, attrs: &DcAttrs, x1: i32, y1: i32, x2: i32, y2: i32, frame: Frame) {
+    let Some(corners) = frame_corners(attrs, x1, y1, x2, y2, frame) else { return };
     let mut points = Vec::with_capacity(13);
     for (i, &(from, to)) in QUARTERS.iter().enumerate() {
         arc_part(&mut points, corners, from, to, i == 0, Snap::Fixed { clockwise: attrs.arc_direction == 2 });
@@ -579,11 +644,11 @@ fn add_ellipse(path: &mut Path, attrs: &DcAttrs, x1: i32, y1: i32, x2: i32, y2: 
 /// top at 35 + 2.5 · 24/25 = 37.4, which is 37 on Windows, where a
 /// corner of 5 in the smaller rectangle puts it at 37.5, 38 (#339).
 #[allow(clippy::too_many_arguments)]
-fn add_round_rect(path: &mut Path, attrs: &DcAttrs, x1: i32, y1: i32, x2: i32, y2: i32, ew: i32, eh: i32, inset: f64) {
+fn add_round_rect(path: &mut Path, attrs: &DcAttrs, x1: i32, y1: i32, x2: i32, y2: i32, ew: i32, eh: i32, frame: Frame) {
     if ew == 0 || eh == 0 {
-        return add_rectangle(path, attrs, x1, y1, x2, y2, inset);
+        return add_rectangle(path, attrs, x1, y1, x2, y2, frame.inset());
     }
-    let Some([c0, c1]) = frame_corners(attrs, x1, y1, x2, y2, inset) else { return };
+    let Some([c0, c1]) = frame_corners(attrs, x1, y1, x2, y2, frame) else { return };
     let (l, t, r, b) = (c0.0, c0.1, c1.0, c1.1);
     // The corners' size and the rectangle's where the transform puts
     // them, unrounded: the corners shrink as the rectangle the path
@@ -636,7 +701,7 @@ enum ArcEnd {
 /// as one Bézier per quadrant it crosses, built as Windows builds them
 /// (`arc`, #1193). The first starts the figure (a line to it for ArcTo).
 #[allow(clippy::too_many_arguments)]
-fn add_arc(path: &mut Path, attrs: &DcAttrs, rect: [i32; 4], start: (i32, i32), end: (i32, i32), clockwise: bool, kind: ArcEnd, inset: f64) {
+fn add_arc(path: &mut Path, attrs: &DcAttrs, rect: [i32; 4], start: (i32, i32), end: (i32, i32), clockwise: bool, kind: ArcEnd, frame: Frame) {
     if rect[0] == rect[2] || rect[1] == rect[3] {
         return;
     }
@@ -663,19 +728,25 @@ fn add_arc(path: &mut Path, attrs: &DcAttrs, rect: [i32; 4], start: (i32, i32), 
     let l = linear(attrs);
     let clockwise = clockwise != (attrs.advanced && l[0] * l[3] - l[1] * l[2] < 0.0);
     // In the arc's frame: y up for an arc drawn counterclockwise.
-    let frame = if clockwise { 1.0 } else { -1.0 };
+    let up = if clockwise { 1.0 } else { -1.0 };
     let radial = |p: (i32, i32)| {
         let p = exact(p.0, p.1);
-        ((p.0 - mid.0) / half.0, frame * (p.1 - mid.1) / half.1)
+        ((p.0 - mid.0) / half.0, up * (p.1 - mid.1) / half.1)
     };
     let arc = arc::between_radials(radial(start), radial(end));
     // A PS_INSIDEFRAME pen's arc is of the box moved in (and not less
     // its right and bottom edges); GM_COMPATIBLE leaves out the right
-    // and bottom edges.
-    if inset != 0.0 {
+    // and bottom edges; the null pen's box is `null_box` of that one
+    // (fill1349: Arc and ArcTo as Chord and Pie, no path at all for
+    // Arc(10,10,11,30,…) in GM_COMPATIBLE).
+    if let Frame::Inside(inset) = frame {
         c = inset_box(attrs, c, inset);
     } else if loses_edges(attrs) {
         c[1] = (c[1].0 - 1.0, c[1].1 - 1.0);
+    }
+    if frame == Frame::Null {
+        let Some(b) = null_box(attrs, c) else { return };
+        c = b;
     }
     // A Pie's centre is the middle of the ellipse's box, kept to the
     // sixteenth (measured, caps1102: (28,24) for Pie(10,12,47,37) and
@@ -911,7 +982,7 @@ pub fn draw_wide_shape(target: &mut gfx::Target<'_>, dctx: &gdi::DrawCtx, name: 
     if !widens16(dctx) || dctx.attrs.compat_shapes {
         return false;
     }
-    let Some(path) = shape_path(&dctx.attrs, name, a, inset) else { return false };
+    let Some(path) = shape_path(&dctx.attrs, name, a, Frame::of_inset(inset)) else { return false };
     let closed = !matches!(name, "Arc" | "ArcTo");
     stroke_and_fill(target, dctx, &path, closed)
 }
@@ -919,18 +990,21 @@ pub fn draw_wide_shape(target: &mut gfx::Target<'_>, dctx: &gdi::DrawCtx, name: 
 /// The path Ellipse, RoundRect, Arc, ArcTo, Chord or Pie (`a`: their
 /// arguments after the DC) makes; None for another call, and for a
 /// RoundRect whose corners make it a Rectangle.
-fn shape_path(attrs: &DcAttrs, name: &str, a: &[i32], inset: f64) -> Option<Path> {
+fn shape_path(attrs: &DcAttrs, name: &str, a: &[i32], frame: Frame) -> Option<Path> {
     let mut path = Path::opened(path_point(attrs, attrs.pos.0, attrs.pos.1));
     match (name, a.len()) {
-        ("Ellipse", 4) => add_ellipse(&mut path, attrs, a[0], a[1], a[2], a[3], inset),
+        ("Ellipse", 4) => add_ellipse(&mut path, attrs, a[0], a[1], a[2], a[3], frame),
         ("RoundRect", 6) => {
             // Corners of two pixels or less are a Rectangle, which is
-            // not its widened path.
+            // not its widened path; with the null pen only corners of
+            // no size are (fill1349: the null pen's RoundRect(10,10,30,
+            // 23,2,5) fills its path, 224 pixels).
             let (o, e) = (attrs.lp_to_dp(0, 0), attrs.lp_to_dp(a[4], a[5]));
-            if (e.0 - o.0).abs() <= 2 || (e.1 - o.1).abs() <= 2 {
+            let least = if frame == Frame::Null { 0 } else { 2 };
+            if (e.0 - o.0).abs() <= least || (e.1 - o.1).abs() <= least {
                 return None;
             }
-            add_round_rect(&mut path, attrs, a[0], a[1], a[2], a[3], a[4], a[5], inset)
+            add_round_rect(&mut path, attrs, a[0], a[1], a[2], a[3], a[4], a[5], frame)
         }
         ("Arc" | "ArcTo" | "Chord" | "Pie", 8) => {
             let kind = match name {
@@ -939,7 +1013,7 @@ fn shape_path(attrs: &DcAttrs, name: &str, a: &[i32], inset: f64) -> Option<Path
                 "Chord" => ArcEnd::Chord,
                 _ => ArcEnd::Pie,
             };
-            add_arc(&mut path, attrs, [a[0], a[1], a[2], a[3]], (a[4], a[5]), (a[6], a[7]), attrs.arc_direction == 2, kind, inset)
+            add_arc(&mut path, attrs, [a[0], a[1], a[2], a[3]], (a[4], a[5]), (a[6], a[7]), attrs.arc_direction == 2, kind, frame)
         }
         _ => return None,
     }
@@ -954,14 +1028,15 @@ fn shape_path(attrs: &DcAttrs, name: &str, a: &[i32], inset: f64) -> Option<Path
 /// back in GM_COMPATIBLE on a DC whose world transform was once not the
 /// identity (measured, thin1197: Ellipse(6,7,26,22) is 6,7 to 27,23
 /// there and 6,7 to 26,22 on a fresh DC, every pen's pixels Windows'
-/// in all twelve setups; the null pen's brush is not yet, #1349). False,
-/// drawing nothing, for another pen, a mirrored DC or a played metafile.
+/// in all twelve setups). The null pen's path is of another box
+/// ([`null_box`], #1349). False, drawing nothing, for another pen, a
+/// mirrored DC or a played metafile.
 pub fn draw_thin_shape(target: &mut gfx::Target<'_>, dctx: &gdi::DrawCtx, name: &str, a: &[i32]) -> bool {
     let pen = &dctx.pen;
     if dctx.attrs.compat_shapes || dctx.attrs.mirrored() || !(pen.null || (!pen.region && pen.dashes.is_empty() && pen.gap.is_none())) {
         return false;
     }
-    let Some(path) = shape_path(&dctx.attrs, name, a, 0.0) else { return false };
+    let Some(path) = shape_path(&dctx.attrs, name, a, if pen.null { Frame::Null } else { Frame::Pen }) else { return false };
     let closed = !matches!(name, "Arc" | "ArcTo");
     let traces = surface_traces(&path.flattened(), dctx.origin, false);
     if closed && !dctx.fill.is_null() {
@@ -1491,7 +1566,10 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, arg
     }
     // A PS_INSIDEFRAME pen's shapes and arcs go in by half its width
     // (not AngleArc's, which has no box).
-    let inset = if matches!(name, "Rectangle" | "Ellipse" | "RoundRect" | "Arc" | "ArcTo" | "Chord" | "Pie") { inside_frame(ctx, &attrs) } else { 0.0 };
+    // The null pen's Ellipse, RoundRect, Arc, ArcTo, Chord and Pie are
+    // of another box (`null_box`); its Rectangle is any pen's.
+    let frame = if matches!(name, "Rectangle" | "Ellipse" | "RoundRect" | "Arc" | "ArcTo" | "Chord" | "Pie") { pen_frame(ctx, &attrs) } else { Frame::Pen };
+    let inset = frame.inset();
     let mut added = Path::default();
     {
         let mut shared = ctx.shared.borrow_mut();
@@ -1621,8 +1699,8 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, arg
             }
         }
         "Rectangle" => add_rectangle(path, &attrs, a(1), a(2), a(3), a(4), inset),
-        "Ellipse" => add_ellipse(path, &attrs, a(1), a(2), a(3), a(4), inset),
-        "RoundRect" => add_round_rect(path, &attrs, a(1), a(2), a(3), a(4), a(5), a(6), inset),
+        "Ellipse" => add_ellipse(path, &attrs, a(1), a(2), a(3), a(4), frame),
+        "RoundRect" => add_round_rect(path, &attrs, a(1), a(2), a(3), a(4), a(5), a(6), frame),
         "Arc" | "ArcTo" | "Chord" | "Pie" => {
             let kind = match name {
                 "Arc" => ArcEnd::Arc,
@@ -1631,7 +1709,7 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, arg
                 _ => ArcEnd::Pie,
             };
             let rect = [a(1), a(2), a(3), a(4)];
-            add_arc(path, &attrs, rect, (a(5), a(6)), (a(7), a(8)), attrs.arc_direction == 2, kind, inset);
+            add_arc(path, &attrs, rect, (a(5), a(6)), (a(7), a(8)), attrs.arc_direction == 2, kind, frame);
             if kind == ArcEnd::To {
                 new_pos = gdi::arc_end(rect[0], rect[1], rect[2], rect[3], (a(7), a(8)));
             }
