@@ -217,11 +217,8 @@ fn elsewhere_it_is_the_mapped_truetype_font() {
             assert_eq!(is_truetype(&ctx, hdc), truetype, "{what}");
             if truetype {
                 assert_eq!(pitch & TRUETYPE, line.pitch & TRUETYPE, "{what}");
-                // (At MAC_CHARSET Windows' tmCharSet is ANSI_CHARSET's, a
-                // TrueType font's at it whatever its name: not followed.)
-                if line.charset != 77 {
-                    assert_eq!(tm_charset, line.tm_charset, "{what}");
-                }
+                // (MAC_CHARSET's tmCharSet is ANSI_CHARSET's: #1416.)
+                assert_eq!(tm_charset, line.tm_charset, "{what}");
                 if line.face == "Arial" && line.weight == 400 && !line.italic {
                     assert_eq!(default_char, line.default_char, "{what}");
                     if tm != line.tm {

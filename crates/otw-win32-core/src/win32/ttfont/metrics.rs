@@ -156,7 +156,7 @@ impl Font {
             // TMPF_FIXED_PITCH (set for a variable pitch), TMPF_VECTOR,
             // TMPF_TRUETYPE.
             pitch_and_family: family | if fixed { 0 } else { 1 } | 2 | 4,
-            charset: if self.face.symbol { 2 } else if matches!(self.charset, 1 | 2) { 0 } else { self.charset },
+            charset: if self.face.symbol { 2 } else if matches!(self.charset, 1 | 2 | 77) { 0 } else { self.charset },
         };
         match measured {
             Some(m) => {
