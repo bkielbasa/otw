@@ -562,8 +562,12 @@ fn bar_hits(ctx: &ApiContext, p: &mut Program, tip: u32, bar: u32, what: &str) -
 /// tooltip with the parent silent gives its own tool (lpszText NULL) at
 /// its buttons in version 5, nothing in version 6 (no tip shown yet);
 /// with the parent giving texts, the buttons'. A tool the program adds
-/// (with a text) is found. The toolbar's own tooltip's lines of part 2
-/// are compared.
+/// (with a text) is found. A tooltip of ours given the same tools as
+/// callbacks marks them TTF_UNICODE (the toolbar answers its
+/// WM_NOTIFYFORMAT Unicode) and finds the buttons' tools only, the
+/// parent answering TTN_GETDISPINFOW: the toolbar asks the parent for
+/// its buttons alone, the tooltip no parent itself (#1296). Every line
+/// of part 2 is compared.
 #[test]
 fn a_hit_test_passes_over_a_tool_without_text_as_windows_does() {
     let mut wrong = Vec::new();
@@ -573,13 +577,13 @@ fn a_hit_test_passes_over_a_tool_without_text_as_windows_does() {
         let mut got: Vec<String> = Vec::new();
         for answer in [false, true] {
             let header = format!("part 2, a toolbar's tooltip, the parent {}:", if answer { "giving each tool a text" } else { "silent" });
-            // (The lines of a tooltip of ours given the toolbar's tools
-            // depend on what the toolbar answers another tooltip: #1296.)
-            want.extend(oracle.lines().skip_while(|l| *l != header).skip(1).take(5));
+            want.extend(oracle.lines().skip_while(|l| *l != header).skip(1).take(9));
             let (ctx, mut p) = program(8, true);
             ctx.shared.borrow_mut().uxtheme.themed = themed;
             p.format = NFR_UNICODE;
+            // (tip1280.c's parent answers TTN_GETDISPINFOW alone.)
             p.reply_own = answer.then(|| "Tip".to_string());
+            p.reply_wide_only = true;
             let style = 0x5000_0000 | 0x4 | 0x8 | 0x40 | TBSTYLE_TOOLTIPS;
             let params = user::CreateParams { class: "ToolbarWindow32".into(), style, parent: PARENT, x: 10, y: 180, width: 500, height: 40, ..Default::default() };
             let bar = user::create_window(&ctx, &mut p, params);
@@ -602,6 +606,32 @@ fn a_hit_test_passes_over_a_tool_without_text_as_windows_does() {
             got.push(format!("  TTM_ADDTOOLW 7 -> {}", user::send(&ctx, &mut p, own, TTM_ADDTOOLW, 0, TI)));
             got.push(bar_tools(&ctx, &mut p, own, bar));
             got.push(bar_hits(&ctx, &mut p, own, bar, "the toolbar's with 7"));
+            // A tooltip of ours given the same tools, texts a callback,
+            // then a text each (#1296).
+            let mine = create_tip(&ctx, &mut p, 0);
+            let count = user::send(&ctx, &mut p, own, TTM_GETTOOLCOUNT, 0, 0);
+            let callback = if p.ptr_size() == 8 { u64::MAX } else { u64::from(u32::MAX) };
+            for i in 0..count {
+                blank(&mut p, TI);
+                user::send(&ctx, &mut p, own, TTM_ENUMTOOLSW, i, TI);
+                let view = View::new(&p, &TOOLINFO, TI);
+                let flags = view.get32(&mut p, TI_FLAGS);
+                view.set(&mut p, TI_FLAGS, flags & TTF_IDISHWND);
+                view.set_wide(&mut p, TI_TEXT, callback);
+                user::send(&ctx, &mut p, mine, TTM_ADDTOOLW, 0, TI);
+            }
+            got.push(bar_tools(&ctx, &mut p, mine, bar));
+            got.push(bar_hits(&ctx, &mut p, mine, bar, "ours"));
+            let text = text_at(&mut p, TEXT + 0x100, "Text", true);
+            for _ in 0..count {
+                blank(&mut p, TI);
+                user::send(&ctx, &mut p, mine, TTM_ENUMTOOLSW, 0, TI);
+                user::send(&ctx, &mut p, mine, TTM_DELTOOLW, 0, TI);
+                View::new(&p, &TOOLINFO, TI).set_wide(&mut p, TI_TEXT, text);
+                user::send(&ctx, &mut p, mine, TTM_ADDTOOLW, 0, TI);
+            }
+            got.push(bar_tools(&ctx, &mut p, mine, bar));
+            got.push(bar_hits(&ctx, &mut p, mine, bar, "ours with texts"));
         }
         assert_eq!(want.len(), got.len(), "v6 {themed}");
         for (w, g) in want.iter().zip(&got) {
@@ -611,6 +641,6 @@ fn a_hit_test_passes_over_a_tool_without_text_as_windows_does() {
             }
         }
     }
-    assert_eq!(checked, 2 * 2 * 5);
+    assert_eq!(checked, 2 * 2 * 9);
     assert!(wrong.is_empty(), "{} of {checked} lines differ:\n{}", wrong.len(), wrong.join("\n"));
 }

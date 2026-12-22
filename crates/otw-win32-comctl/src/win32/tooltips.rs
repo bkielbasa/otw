@@ -6,8 +6,7 @@
 //! whole window (TTF_IDISHWND), with text kept here as UTF-16 (an A
 //! message's through the code page), a string resource, or asked for
 //! when shown (LPSTR_TEXTCALLBACK: TTN_GETDISPINFOA/W to the tool's
-//! window, in the character set its WM_NOTIFYFORMAT answered, then to its
-//! parent if that gave nothing). The tooltip sees the pointer through the
+//! window alone, in the character set its WM_NOTIFYFORMAT answered). The tooltip sees the pointer through the
 //! mouse messages relayed to it (TTM_RELAYEVENT, or its own subclass of
 //! the tool's window with TTF_SUBCLASS): resting on a tool for the
 //! initial delay shows it below the pointer (TTN_SHOW first), moving
@@ -69,6 +68,8 @@ mod leave_tests;
 mod size_tests;
 #[cfg(test)]
 mod text_copy_tests;
+#[cfg(test)]
+mod foreign_tip_tests;
 pub use self::{layout::*, control_tips::*};
 use self::paint::*;
 
@@ -175,6 +176,7 @@ const BTNS_SHOWTEXT: u8 = 0x40;
 const WM_NOTIFY: u32 = 0x004E;
 const WM_NOTIFYFORMAT: u32 = 0x0055;
 const NF_QUERY: u32 = 3;
+const NF_REQUERY: u32 = 4;
 const NFR_ANSI: u32 = 1;
 const NFR_UNICODE: u32 = 2;
 const WM_MOUSEMOVE: u32 = 0x0200;
@@ -822,9 +824,8 @@ fn new_dispinfo(ctx: &ApiContext, memory: &mut dyn GuestMemory, from: u32, id: u
     block
 }
 
-/// TTN_GETDISPINFOA/W for a callback tool, sent to the tool's window, and
-/// to its parent if that left no text (as native comctl32 does): the
-/// text; with TTF_DI_SETITEM the tool keeps it.
+/// TTN_GETDISPINFOA/W for a callback tool, sent to the tool's window (not
+/// its parent): the text; with TTF_DI_SETITEM the tool keeps it.
 fn get_dispinfo(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize) -> Vec<u16> {
     let Some(tool) = with_tip(ctx, hwnd, |t| t.tools.get(index).cloned()) else { return Vec::new() };
     let wide = tool.wide();
@@ -855,34 +856,24 @@ fn get_dispinfo(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index
             }
         });
     }
-    if text.is_empty() && control_tips::is_toolbars_own(ctx, hwnd, tool.hwnd) {
-        // A toolbar's own tool: the toolbar has asked its parent already.
-        // Version 5 asks the toolbar TTN_GETDISPINFOA too, which the
-        // toolbar passes on; version 6 nothing more (#1211; tip1211.c,
-        // run 50837291482, Windows Server 2022 and 2025).
-        // (A themed program is a version 6 one.)
-        if !ctx.shared.borrow().uxtheme.themed && wide {
-            user::free_scratch(ctx, block);
-            let a = new_dispinfo(ctx, memory, hwnd, tool.id, TTN_GETDISPINFOA, tool.flags, tool.lparam, false);
-            if a == 0 {
-                return text;
-            }
-            user::send(ctx, memory, tool.hwnd, WM_NOTIFY, tool.id as u32, a);
-            text = dispinfo_text(ctx, memory, a, false).1;
-            user::free_scratch(ctx, a);
+    // Nothing: the window's parent is not asked (#1296; tb1296.c, run
+    // 50988969783: a plain window's tool, its parent answering, gets no
+    // text). A toolbar's tool (its own tooltip's or another's): version
+    // 5 asks the toolbar TTN_GETDISPINFOA too, which the toolbar passes
+    // to its parent; version 6 nothing more (#1211, tip1211.c, run
+    // 50837291482; #1296, tb1296.c: not a plain window).
+    // (A themed program is a version 6 one.)
+    let toolbar = ctx.shared.borrow().gui.window(tool.hwnd).is_some_and(|w| w.class.eq_ignore_ascii_case("ToolbarWindow32"));
+    if text.is_empty() && toolbar && wide && !ctx.shared.borrow().uxtheme.themed {
+        user::free_scratch(ctx, block);
+        let a = new_dispinfo(ctx, memory, hwnd, tool.id, TTN_GETDISPINFOA, tool.flags, tool.lparam, false);
+        if a == 0 {
             return text;
         }
-    } else if text.is_empty() && !control_tips::is_status_bars_own(ctx, hwnd, tool.hwnd) {
-        // (A status bar's own tool: the bar asked its parent itself if
-        // the part shows a tip; #1267, sb1267.c, run 50888810708.)
-        let parent = {
-            let shared = ctx.shared.borrow();
-            shared.gui.window(tool.hwnd).map_or(0, |w| if w.parent != 0 { w.parent } else { w.owner })
-        };
-        if parent != 0 {
-            user::send(ctx, memory, parent, WM_NOTIFY, tool.id as u32, block);
-            text = dispinfo_text(ctx, memory, block, wide).1;
-        }
+        user::send(ctx, memory, tool.hwnd, WM_NOTIFY, tool.id as u32, a);
+        text = dispinfo_text(ctx, memory, a, false).1;
+        user::free_scratch(ctx, a);
+        return text;
     }
     user::free_scratch(ctx, block);
     text
@@ -1369,10 +1360,18 @@ fn message(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, 
             }
             user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam)
         }
-        // WM_CREATE: hidden, the defaults.
+        // WM_CREATE: hidden, the defaults; the window it was made for
+        // (CREATESTRUCT's hwndParent) asked WM_NOTIFYFORMAT: a program's
+        // tooltip asks the program's window; the top-level window that
+        // owns a toolbar's own tooltip is not asked (#1296; tb1296.c,
+        // run 50988969783, comctl32 versions 5 and 6).
         0x0001 => {
             with_tip(ctx, hwnd, |t| *t = Tooltip::default());
             user::set_window_pos(ctx, memory, hwnd, 0, 0, 0, 0, 0, SWP_NOZORDER | SWP_HIDEWINDOW | SWP_NOACTIVATE);
+            let owner = if lparam != 0 { View::new(memory, &crate::win32::x64::CREATESTRUCT, lparam).get32(memory, 3) } else { 0 };
+            if exists(ctx, owner) {
+                user::send(ctx, memory, owner, WM_NOTIFYFORMAT, hwnd, NF_QUERY);
+            }
             0
         }
         // WM_DESTROY: the subclasses undone.

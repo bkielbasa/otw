@@ -10,7 +10,7 @@ use crate::win32::nt6::testing::Sparse;
 
 pub(super) const PARENT: u32 = 0x100;
 pub(super) const PARENT_PROC: u32 = 0x40_9000;
-const PROCS: [(u32, &str); 5] = [
+pub(super) const PROCS: [(u32, &str); 5] = [
     (0x7000_0400, "OTW_TooltipProc"),
     (0x7000_0404, "OTW_TooltipSubclassProc"),
     (0x7000_0408, "OTW_SubclassProc"),
@@ -43,6 +43,9 @@ pub(super) struct Program {
     /// `OWN_REPLY`, "W" or "A" after it as asked), lpszText pointed at
     /// it, as `tip1211.c`'s parent does.
     pub(super) reply_own: Option<String>,
+    /// #1296: `reply_own` to TTN_GETDISPINFOW alone, as `tip1280.c`'s
+    /// parent.
+    pub(super) reply_wide_only: bool,
     /// #1211: the notifications as `tip1211.c`'s parent prints them.
     pub(super) log: String,
     /// #1229: how many times WM_NOTIFYFORMAT was asked.
@@ -69,7 +72,7 @@ pub(super) const OWN_REPLY: u32 = 0x2_F000;
 
 impl Program {
     pub(super) fn new(ptr_size: u32) -> Self {
-        Self { memory: Sparse::new(ptr_size), seen: Vec::new(), format: 0, reply: None, reply_flags: 0, info_tip: None, drawn: Vec::new(), draw_answers: (0, 0), put_font: None, put_red: false, red_always: false, ctx: None, reply_own: None, log: String::new(), format_asked: 0 }
+        Self { memory: Sparse::new(ptr_size), seen: Vec::new(), format: 0, reply: None, reply_flags: 0, info_tip: None, drawn: Vec::new(), draw_answers: (0, 0), put_font: None, put_red: false, red_always: false, ctx: None, reply_own: None, reply_wide_only: false, log: String::new(), format_asked: 0 }
     }
 
     /// A notification written down as `tip1211.c`'s parent prints it.
@@ -176,7 +179,8 @@ impl GuestMemory for Program {
         match code {
             TTN_GETDISPINFOA | TTN_GETDISPINFOW => {
                 let wide = code == TTN_GETDISPINFOW;
-                if let Some(text) = self.reply_own.clone() {
+                if self.reply_wide_only && !wide {
+                } else if let Some(text) = self.reply_own.clone() {
                     let at = OWN_REPLY + if wide { 0 } else { 0x200 };
                     crate::win32::nt6::write_text(self, at, &format!("{text}{}", if wide { "W" } else { "A" }), wide);
                     View::new(&self.memory, if wide { &DISPINFO_W } else { &DISPINFO_A }, lparam).set(self, DI_TEXT, at);

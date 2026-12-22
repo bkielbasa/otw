@@ -153,9 +153,9 @@ fn set_dispinfo_block(ctx: &ApiContext, memory: &mut dyn GuestMemory, block: u32
 /// own procedure: made at the first mouse move over it (or TB_GETTOOLTIPS)
 /// with a tool for each button, the mouse messages relayed to it, its
 /// TTN_GETDISPINFO answered (TBN_GETINFOTIP, else the parent asked, else
-/// a label TBSTYLE_EX_MIXEDBUTTONS hides);
-/// WM_NOTIFYFORMAT from it answered Unicode. Some(answer) when the
-/// message is taken.
+/// a label TBSTYLE_EX_MIXEDBUTTONS hides; another tooltip's too);
+/// WM_NOTIFYFORMAT answered Unicode. Some(answer) when the message is
+/// taken.
 pub fn toolbar_message(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> Option<u32> {
     let tip = control_tip(ctx, hwnd).map_or(0, |c| c.tip);
     let wants = style_of(ctx, hwnd) & TBSTYLE_TOOLTIPS != 0;
@@ -187,22 +187,29 @@ pub fn toolbar_message(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
             }
             None
         }
-        WM_NOTIFYFORMAT if tip != 0 && wparam == tip => Some(NFR_UNICODE),
+        // WM_NOTIFYFORMAT: NF_QUERY answered Unicode whoever asks (its
+        // own tooltip, another, its parent, none); NF_REQUERY asks the
+        // parent and gives its answer (#1296; tb1296.c, run 50988969783,
+        // comctl32 versions 5 and 6, a Unicode and an ANSI parent).
+        WM_NOTIFYFORMAT if lparam == NF_REQUERY => {
+            let (parent, _) = crate::win32::commctrl::toolbar_notify_target(ctx, hwnd);
+            Some(if exists(ctx, parent) { user::send(ctx, memory, parent, WM_NOTIFYFORMAT, hwnd, NF_QUERY) } else { 0 })
+        }
+        WM_NOTIFYFORMAT => Some(NFR_UNICODE),
         WM_NOTIFY if lparam != 0 => {
             let view = View::new(memory, &crate::win32::x64::NMHDR, lparam);
             let (from, code) = (view.get32(memory, 0), view.get32(memory, 2));
-            if tip == 0 || from != tip {
-                return None;
-            }
             match code {
+                // From any tooltip as from its own, TBSTYLE_TOOLTIPS or
+                // not (#1296; tb1296.c, run 50988969783).
                 TTN_GETDISPINFOW => Some(toolbar_dispinfo(ctx, memory, hwnd, lparam)),
                 // Passed to the parent as it came, nothing asked before it
-                // (#1211; tip1211.c, run 50837291482).
+                // (#1211; tip1211.c, run 50837291482), for any id (#1296).
                 TTN_GETDISPINFOA => {
                     let (parent, _) = crate::win32::commctrl::toolbar_notify_target(ctx, hwnd);
                     Some(if exists(ctx, parent) { user::send(ctx, memory, parent, WM_NOTIFY, wparam, lparam) } else { 0 })
                 }
-                TTN_SHOW | TTN_POP => Some(0),
+                TTN_SHOW | TTN_POP if tip != 0 && from == tip => Some(0),
                 _ => None,
             }
         }
@@ -335,8 +342,10 @@ fn toolbar_dispinfo(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, b
             unicode::ansi_to_wide(&crate::win32::read_cstr(memory, at))
         };
         user::free_scratch(ctx, info);
+        // lpszText at the toolbar's own copy, szText left alone (#1296;
+        // tb1296.c, run 50988969783: "other \"InfoW\"").
         if !units.is_empty() {
-            set_dispinfo_text(ctx, memory, block, &units);
+            set_dispinfo_block(ctx, memory, block, &units);
             return 0;
         }
     }
@@ -353,12 +362,6 @@ fn toolbar_dispinfo(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, b
         set_dispinfo_block(ctx, memory, block, &button.label);
     }
     answer
-}
-
-/// Whether `tool_window` is a toolbar whose own tooltip `tip` is.
-pub(super) fn is_toolbars_own(ctx: &ApiContext, tip: u32, tool_window: u32) -> bool {
-    let toolbar = ctx.shared.borrow().gui.window(tool_window).is_some_and(|w| w.class.eq_ignore_ascii_case("ToolbarWindow32"));
-    toolbar && control_tip(ctx, tool_window).is_some_and(|c| c.tip == tip)
 }
 
 /// A toolbar button as its tooltip sees it.
@@ -468,12 +471,6 @@ fn create_status_tip(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) 
         with_control_tip(ctx, hwnd, |c| c.tip = tip);
     }
     tip
-}
-
-/// Whether `tool_window` is a status bar whose own tooltip `tip` is.
-pub(super) fn is_status_bars_own(ctx: &ApiContext, tip: u32, tool_window: u32) -> bool {
-    let bar = ctx.shared.borrow().gui.window(tool_window).is_some_and(|w| w.class.eq_ignore_ascii_case("msctls_statusbar32"));
-    bar && control_tip(ctx, tool_window).is_some_and(|c| c.tip == tip)
 }
 
 fn status_part_count(ctx: &ApiContext, hwnd: u32) -> usize {

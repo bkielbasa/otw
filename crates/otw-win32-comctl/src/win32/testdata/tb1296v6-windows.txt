@@ -1,0 +1,590 @@
+tb1296: comctl32 6, 64-bit
+  Unicode parent, TBSTYLE_TOOLTIPS, parent silent: parent WM_NOTIFYFORMAT(from ToolbarWindow32, NF_QUERY) -> 2 parent notify -12(from bar, id 102) parent notify -19(from bar, id 102) parent WM_NOTIFYFORMAT(from tooltips_class32, NF_QUERY) -> 2; TB_GETTOOLTIPS own
+    WM_NOTIFYFORMAT: ours NF_QUERY -> 2; own NF_QUERY -> 2; parent NF_QUERY -> 2; 0 NF_QUERY -> 2;
+    ours asks 1: W -> 0 parent TBN_GETINFOTIPW(from bar, item 1, 1024, "") parent TTN_GETDISPINFOW(from ours, id 1, szText "", flags 40, lParam 55, hinst 0); other "Text" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 1, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    ours asks 2: W -> 0 parent TBN_GETINFOTIPW(from bar, item 2, 1024, "") parent TTN_GETDISPINFOW(from ours, id 2, szText "", flags 40, lParam 55, hinst 0); other "Numbered" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 2, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    ours asks 3: W -> 0 parent TBN_GETINFOTIPW(from bar, item 3, 1024, "") parent TTN_GETDISPINFOW(from ours, id 3, szText "", flags 40, lParam 55, hinst 0); szText "" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 3, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    ours asks 4: W -> 0 parent TBN_GETINFOTIPW(from bar, item 4, 1024, "") parent TTN_GETDISPINFOW(from ours, id 4, szText "", flags 40, lParam 55, hinst 0); other "None" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 4, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    ours asks 5: W -> 0 parent TBN_GETINFOTIPW(from bar, item 5, 1024, "") parent TTN_GETDISPINFOW(from ours, id 5, szText "", flags 40, lParam 55, hinst 0); szText "" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 5, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    ours asks 7: W -> 0; szText "" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 7, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    ours asks bar: W -> 0; szText "" flags 41 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id bar, szText "", flags 1, lParam 55, hinst 0); szText "" flags 1 lParam 55 hinst 0
+    own asks 1: W -> 0 parent TBN_GETINFOTIPW(from bar, item 1, 1024, "") parent TTN_GETDISPINFOW(from own, id 1, szText "", flags 40, lParam 55, hinst 0); other "Text" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id 1, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    own asks 2: W -> 0 parent TBN_GETINFOTIPW(from bar, item 2, 1024, "") parent TTN_GETDISPINFOW(from own, id 2, szText "", flags 40, lParam 55, hinst 0); other "Numbered" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id 2, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    own asks 3: W -> 0 parent TBN_GETINFOTIPW(from bar, item 3, 1024, "") parent TTN_GETDISPINFOW(from own, id 3, szText "", flags 40, lParam 55, hinst 0); szText "" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id 3, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    own asks 4: W -> 0 parent TBN_GETINFOTIPW(from bar, item 4, 1024, "") parent TTN_GETDISPINFOW(from own, id 4, szText "", flags 40, lParam 55, hinst 0); other "None" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id 4, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    own asks 5: W -> 0 parent TBN_GETINFOTIPW(from bar, item 5, 1024, "") parent TTN_GETDISPINFOW(from own, id 5, szText "", flags 40, lParam 55, hinst 0); szText "" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id 5, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    own asks 7: W -> 0; szText "" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id 7, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    own asks bar: W -> 0; szText "" flags 41 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id bar, szText "", flags 1, lParam 55, hinst 0); szText "" flags 1 lParam 55 hinst 0
+    add bar -> 1 flags 41 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 1 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 2 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 3 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 4 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 5 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 7 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    text bar: bar<-TTN_GETDISPINFOW(from ours, id bar, szText "", flags 41, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id bar, szText "", flags 41, lParam 0, hinst 0); ""
+    text 1: bar<-TTN_GETDISPINFOW(from ours, id 1, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPW(from bar, item 1, 1024, "") parent TTN_GETDISPINFOW(from ours, id 1, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 1, other "Text", flags 40, lParam 0, hinst 0); "Text"
+    text 2: bar<-TTN_GETDISPINFOW(from ours, id 2, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPW(from bar, item 2, 1024, "") parent TTN_GETDISPINFOW(from ours, id 2, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 2, other "Numbered", flags 40, lParam 0, hinst 0); "Numbered"
+    text 3: bar<-TTN_GETDISPINFOW(from ours, id 3, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPW(from bar, item 3, 1024, "") parent TTN_GETDISPINFOW(from ours, id 3, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 3, szText "", flags 40, lParam 0, hinst 0); ""
+    text 4: bar<-TTN_GETDISPINFOW(from ours, id 4, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPW(from bar, item 4, 1024, "") parent TTN_GETDISPINFOW(from ours, id 4, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 4, other "None", flags 40, lParam 0, hinst 0); "None"
+    text 5: bar<-TTN_GETDISPINFOW(from ours, id 5, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPW(from bar, item 5, 1024, "") parent TTN_GETDISPINFOW(from ours, id 5, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 5, szText "", flags 40, lParam 0, hinst 0); ""
+    text 7: bar<-TTN_GETDISPINFOW(from ours, id 7, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 7, szText "", flags 40, lParam 0, hinst 0); ""
+    add 9 -> 1 flags 40 pane<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add pane -> 1 flags 41 pane<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    text 9: pane<-TTN_GETDISPINFOW(from ours, id 9, szText "", flags 40, lParam 0, hinst 0); ""
+    text pane: pane<-TTN_GETDISPINFOW(from ours, id pane, szText "", flags 41, lParam 0, hinst 0); ""
+    WM_NOTIFYFORMAT: ours NF_REQUERY -> 2 parent WM_NOTIFYFORMAT(from bar, NF_QUERY) -> 2;
+  Unicode parent, TBSTYLE_TOOLTIPS, parent answering TTN_GETDISPINFO: parent WM_NOTIFYFORMAT(from ToolbarWindow32, NF_QUERY) -> 2 parent notify -12(from bar, id 102) parent notify -19(from bar, id 102) parent WM_NOTIFYFORMAT(from tooltips_class32, NF_QUERY) -> 2; TB_GETTOOLTIPS own
+    WM_NOTIFYFORMAT: ours NF_QUERY -> 2; own NF_QUERY -> 2; parent NF_QUERY -> 2; 0 NF_QUERY -> 2;
+    ours asks 1: W -> 0 parent TBN_GETINFOTIPW(from bar, item 1, 1024, "") parent TTN_GETDISPINFOW(from ours, id 1, szText "", flags 40, lParam 55, hinst 0); other "ParentW" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 1, szText "", flags 0, lParam 55, hinst 0); other "ParentA" flags 0 lParam 55 hinst 0
+    ours asks 2: W -> 0 parent TBN_GETINFOTIPW(from bar, item 2, 1024, "") parent TTN_GETDISPINFOW(from ours, id 2, szText "", flags 40, lParam 55, hinst 0); other "ParentW" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 2, szText "", flags 0, lParam 55, hinst 0); other "ParentA" flags 0 lParam 55 hinst 0
+    ours asks 3: W -> 0 parent TBN_GETINFOTIPW(from bar, item 3, 1024, "") parent TTN_GETDISPINFOW(from ours, id 3, szText "", flags 40, lParam 55, hinst 0); other "ParentW" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 3, szText "", flags 0, lParam 55, hinst 0); other "ParentA" flags 0 lParam 55 hinst 0
+    ours asks 4: W -> 0 parent TBN_GETINFOTIPW(from bar, item 4, 1024, "") parent TTN_GETDISPINFOW(from ours, id 4, szText "", flags 40, lParam 55, hinst 0); other "ParentW" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 4, szText "", flags 0, lParam 55, hinst 0); other "ParentA" flags 0 lParam 55 hinst 0
+    ours asks 5: W -> 0 parent TBN_GETINFOTIPW(from bar, item 5, 1024, "") parent TTN_GETDISPINFOW(from ours, id 5, szText "", flags 40, lParam 55, hinst 0); other "ParentW" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 5, szText "", flags 0, lParam 55, hinst 0); other "ParentA" flags 0 lParam 55 hinst 0
+    ours asks 7: W -> 0; szText "" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 7, szText "", flags 0, lParam 55, hinst 0); other "ParentA" flags 0 lParam 55 hinst 0
+    ours asks bar: W -> 0; szText "" flags 41 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id bar, szText "", flags 1, lParam 55, hinst 0); other "ParentA" flags 1 lParam 55 hinst 0
+    own asks 1: W -> 0 parent TBN_GETINFOTIPW(from bar, item 1, 1024, "") parent TTN_GETDISPINFOW(from own, id 1, szText "", flags 40, lParam 55, hinst 0); other "ParentW" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id 1, szText "", flags 0, lParam 55, hinst 0); other "ParentA" flags 0 lParam 55 hinst 0
+    own asks 2: W -> 0 parent TBN_GETINFOTIPW(from bar, item 2, 1024, "") parent TTN_GETDISPINFOW(from own, id 2, szText "", flags 40, lParam 55, hinst 0); other "ParentW" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id 2, szText "", flags 0, lParam 55, hinst 0); other "ParentA" flags 0 lParam 55 hinst 0
+    own asks 3: W -> 0 parent TBN_GETINFOTIPW(from bar, item 3, 1024, "") parent TTN_GETDISPINFOW(from own, id 3, szText "", flags 40, lParam 55, hinst 0); other "ParentW" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id 3, szText "", flags 0, lParam 55, hinst 0); other "ParentA" flags 0 lParam 55 hinst 0
+    own asks 4: W -> 0 parent TBN_GETINFOTIPW(from bar, item 4, 1024, "") parent TTN_GETDISPINFOW(from own, id 4, szText "", flags 40, lParam 55, hinst 0); other "ParentW" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id 4, szText "", flags 0, lParam 55, hinst 0); other "ParentA" flags 0 lParam 55 hinst 0
+    own asks 5: W -> 0 parent TBN_GETINFOTIPW(from bar, item 5, 1024, "") parent TTN_GETDISPINFOW(from own, id 5, szText "", flags 40, lParam 55, hinst 0); other "ParentW" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id 5, szText "", flags 0, lParam 55, hinst 0); other "ParentA" flags 0 lParam 55 hinst 0
+    own asks 7: W -> 0; szText "" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id 7, szText "", flags 0, lParam 55, hinst 0); other "ParentA" flags 0 lParam 55 hinst 0
+    own asks bar: W -> 0; szText "" flags 41 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id bar, szText "", flags 1, lParam 55, hinst 0); other "ParentA" flags 1 lParam 55 hinst 0
+    add bar -> 1 flags 41 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 1 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 2 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 3 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 4 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 5 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 7 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    text bar: bar<-TTN_GETDISPINFOW(from ours, id bar, szText "", flags 41, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id bar, szText "", flags 41, lParam 0, hinst 0); ""
+    text 1: bar<-TTN_GETDISPINFOW(from ours, id 1, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPW(from bar, item 1, 1024, "") parent TTN_GETDISPINFOW(from ours, id 1, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 1, other "ParentW", flags 40, lParam 0, hinst 0); "ParentW"
+    text 2: bar<-TTN_GETDISPINFOW(from ours, id 2, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPW(from bar, item 2, 1024, "") parent TTN_GETDISPINFOW(from ours, id 2, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 2, other "ParentW", flags 40, lParam 0, hinst 0); "ParentW"
+    text 3: bar<-TTN_GETDISPINFOW(from ours, id 3, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPW(from bar, item 3, 1024, "") parent TTN_GETDISPINFOW(from ours, id 3, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 3, other "ParentW", flags 40, lParam 0, hinst 0); "ParentW"
+    text 4: bar<-TTN_GETDISPINFOW(from ours, id 4, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPW(from bar, item 4, 1024, "") parent TTN_GETDISPINFOW(from ours, id 4, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 4, other "ParentW", flags 40, lParam 0, hinst 0); "ParentW"
+    text 5: bar<-TTN_GETDISPINFOW(from ours, id 5, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPW(from bar, item 5, 1024, "") parent TTN_GETDISPINFOW(from ours, id 5, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 5, other "ParentW", flags 40, lParam 0, hinst 0); "ParentW"
+    text 7: bar<-TTN_GETDISPINFOW(from ours, id 7, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 7, szText "", flags 40, lParam 0, hinst 0); ""
+    add 9 -> 1 flags 40 pane<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add pane -> 1 flags 41 pane<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    text 9: pane<-TTN_GETDISPINFOW(from ours, id 9, szText "", flags 40, lParam 0, hinst 0); ""
+    text pane: pane<-TTN_GETDISPINFOW(from ours, id pane, szText "", flags 41, lParam 0, hinst 0); ""
+    WM_NOTIFYFORMAT: ours NF_REQUERY -> 2 parent WM_NOTIFYFORMAT(from bar, NF_QUERY) -> 2;
+  Unicode parent, TBSTYLE_TOOLTIPS, parent answering TBN_GETINFOTIP: parent WM_NOTIFYFORMAT(from ToolbarWindow32, NF_QUERY) -> 2 parent notify -12(from bar, id 102) parent notify -19(from bar, id 102) parent WM_NOTIFYFORMAT(from tooltips_class32, NF_QUERY) -> 2; TB_GETTOOLTIPS own
+    WM_NOTIFYFORMAT: ours NF_QUERY -> 2; own NF_QUERY -> 2; parent NF_QUERY -> 2; 0 NF_QUERY -> 2;
+    ours asks 1: W -> 0 parent TBN_GETINFOTIPW(from bar, item 1, 1024, ""); other "InfoW" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 1, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    ours asks 2: W -> 0 parent TBN_GETINFOTIPW(from bar, item 2, 1024, ""); other "InfoW" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 2, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    ours asks 3: W -> 0 parent TBN_GETINFOTIPW(from bar, item 3, 1024, ""); other "InfoW" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 3, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    ours asks 4: W -> 0 parent TBN_GETINFOTIPW(from bar, item 4, 1024, ""); other "InfoW" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 4, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    ours asks 5: W -> 0 parent TBN_GETINFOTIPW(from bar, item 5, 1024, ""); other "InfoW" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 5, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    ours asks 7: W -> 0; szText "" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 7, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    ours asks bar: W -> 0; szText "" flags 41 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id bar, szText "", flags 1, lParam 55, hinst 0); szText "" flags 1 lParam 55 hinst 0
+    own asks 1: W -> 0 parent TBN_GETINFOTIPW(from bar, item 1, 1024, ""); other "InfoW" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id 1, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    own asks 2: W -> 0 parent TBN_GETINFOTIPW(from bar, item 2, 1024, ""); other "InfoW" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id 2, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    own asks 3: W -> 0 parent TBN_GETINFOTIPW(from bar, item 3, 1024, ""); other "InfoW" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id 3, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    own asks 4: W -> 0 parent TBN_GETINFOTIPW(from bar, item 4, 1024, ""); other "InfoW" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id 4, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    own asks 5: W -> 0 parent TBN_GETINFOTIPW(from bar, item 5, 1024, ""); other "InfoW" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id 5, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    own asks 7: W -> 0; szText "" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id 7, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    own asks bar: W -> 0; szText "" flags 41 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id bar, szText "", flags 1, lParam 55, hinst 0); szText "" flags 1 lParam 55 hinst 0
+    add bar -> 1 flags 41 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 1 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 2 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 3 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 4 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 5 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 7 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    text bar: bar<-TTN_GETDISPINFOW(from ours, id bar, szText "", flags 41, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id bar, szText "", flags 41, lParam 0, hinst 0); ""
+    text 1: bar<-TTN_GETDISPINFOW(from ours, id 1, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPW(from bar, item 1, 1024, "") -> TTN_GETDISPINFOW(from ours, id 1, other "InfoW", flags 40, lParam 0, hinst 0); "InfoW"
+    text 2: bar<-TTN_GETDISPINFOW(from ours, id 2, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPW(from bar, item 2, 1024, "") -> TTN_GETDISPINFOW(from ours, id 2, other "InfoW", flags 40, lParam 0, hinst 0); "InfoW"
+    text 3: bar<-TTN_GETDISPINFOW(from ours, id 3, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPW(from bar, item 3, 1024, "") -> TTN_GETDISPINFOW(from ours, id 3, other "InfoW", flags 40, lParam 0, hinst 0); "InfoW"
+    text 4: bar<-TTN_GETDISPINFOW(from ours, id 4, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPW(from bar, item 4, 1024, "") -> TTN_GETDISPINFOW(from ours, id 4, other "InfoW", flags 40, lParam 0, hinst 0); "InfoW"
+    text 5: bar<-TTN_GETDISPINFOW(from ours, id 5, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPW(from bar, item 5, 1024, "") -> TTN_GETDISPINFOW(from ours, id 5, other "InfoW", flags 40, lParam 0, hinst 0); "InfoW"
+    text 7: bar<-TTN_GETDISPINFOW(from ours, id 7, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 7, szText "", flags 40, lParam 0, hinst 0); ""
+    add 9 -> 1 flags 40 pane<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add pane -> 1 flags 41 pane<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    text 9: pane<-TTN_GETDISPINFOW(from ours, id 9, szText "", flags 40, lParam 0, hinst 0); ""
+    text pane: pane<-TTN_GETDISPINFOW(from ours, id pane, szText "", flags 41, lParam 0, hinst 0); ""
+    WM_NOTIFYFORMAT: ours NF_REQUERY -> 2 parent WM_NOTIFYFORMAT(from bar, NF_QUERY) -> 2;
+  Unicode parent, no TBSTYLE_TOOLTIPS, parent silent: parent WM_NOTIFYFORMAT(from ToolbarWindow32, NF_QUERY) -> 2 parent notify -12(from bar, id 102) parent WM_NOTIFYFORMAT(from tooltips_class32, NF_QUERY) -> 2; TB_GETTOOLTIPS 0
+    WM_NOTIFYFORMAT: ours NF_QUERY -> 2; parent NF_QUERY -> 2; 0 NF_QUERY -> 2;
+    ours asks 1: W -> 0 parent TBN_GETINFOTIPW(from bar, item 1, 1024, "") parent TTN_GETDISPINFOW(from ours, id 1, szText "", flags 40, lParam 55, hinst 0); other "Text" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 1, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    ours asks 2: W -> 0 parent TBN_GETINFOTIPW(from bar, item 2, 1024, "") parent TTN_GETDISPINFOW(from ours, id 2, szText "", flags 40, lParam 55, hinst 0); other "Numbered" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 2, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    ours asks 3: W -> 0 parent TBN_GETINFOTIPW(from bar, item 3, 1024, "") parent TTN_GETDISPINFOW(from ours, id 3, szText "", flags 40, lParam 55, hinst 0); szText "" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 3, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    ours asks 4: W -> 0 parent TBN_GETINFOTIPW(from bar, item 4, 1024, "") parent TTN_GETDISPINFOW(from ours, id 4, szText "", flags 40, lParam 55, hinst 0); other "None" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 4, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    ours asks 5: W -> 0 parent TBN_GETINFOTIPW(from bar, item 5, 1024, "") parent TTN_GETDISPINFOW(from ours, id 5, szText "", flags 40, lParam 55, hinst 0); szText "" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 5, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    ours asks 7: W -> 0; szText "" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 7, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    ours asks bar: W -> 0; szText "" flags 41 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id bar, szText "", flags 1, lParam 55, hinst 0); szText "" flags 1 lParam 55 hinst 0
+    add bar -> 1 flags 41 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 1 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 2 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 3 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 4 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 5 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 7 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    text bar: bar<-TTN_GETDISPINFOW(from ours, id bar, szText "", flags 41, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id bar, szText "", flags 41, lParam 0, hinst 0); ""
+    text 1: bar<-TTN_GETDISPINFOW(from ours, id 1, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPW(from bar, item 1, 1024, "") parent TTN_GETDISPINFOW(from ours, id 1, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 1, other "Text", flags 40, lParam 0, hinst 0); "Text"
+    text 2: bar<-TTN_GETDISPINFOW(from ours, id 2, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPW(from bar, item 2, 1024, "") parent TTN_GETDISPINFOW(from ours, id 2, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 2, other "Numbered", flags 40, lParam 0, hinst 0); "Numbered"
+    text 3: bar<-TTN_GETDISPINFOW(from ours, id 3, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPW(from bar, item 3, 1024, "") parent TTN_GETDISPINFOW(from ours, id 3, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 3, szText "", flags 40, lParam 0, hinst 0); ""
+    text 4: bar<-TTN_GETDISPINFOW(from ours, id 4, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPW(from bar, item 4, 1024, "") parent TTN_GETDISPINFOW(from ours, id 4, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 4, other "None", flags 40, lParam 0, hinst 0); "None"
+    text 5: bar<-TTN_GETDISPINFOW(from ours, id 5, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPW(from bar, item 5, 1024, "") parent TTN_GETDISPINFOW(from ours, id 5, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 5, szText "", flags 40, lParam 0, hinst 0); ""
+    text 7: bar<-TTN_GETDISPINFOW(from ours, id 7, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 7, szText "", flags 40, lParam 0, hinst 0); ""
+    add 9 -> 1 flags 40 pane<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add pane -> 1 flags 41 pane<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    text 9: pane<-TTN_GETDISPINFOW(from ours, id 9, szText "", flags 40, lParam 0, hinst 0); ""
+    text pane: pane<-TTN_GETDISPINFOW(from ours, id pane, szText "", flags 41, lParam 0, hinst 0); ""
+    WM_NOTIFYFORMAT: ours NF_REQUERY -> 2 parent WM_NOTIFYFORMAT(from bar, NF_QUERY) -> 2;
+  Unicode parent, no TBSTYLE_TOOLTIPS, parent answering TTN_GETDISPINFO: parent WM_NOTIFYFORMAT(from ToolbarWindow32, NF_QUERY) -> 2 parent notify -12(from bar, id 102) parent WM_NOTIFYFORMAT(from tooltips_class32, NF_QUERY) -> 2; TB_GETTOOLTIPS 0
+    WM_NOTIFYFORMAT: ours NF_QUERY -> 2; parent NF_QUERY -> 2; 0 NF_QUERY -> 2;
+    ours asks 1: W -> 0 parent TBN_GETINFOTIPW(from bar, item 1, 1024, "") parent TTN_GETDISPINFOW(from ours, id 1, szText "", flags 40, lParam 55, hinst 0); other "ParentW" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 1, szText "", flags 0, lParam 55, hinst 0); other "ParentA" flags 0 lParam 55 hinst 0
+    ours asks 2: W -> 0 parent TBN_GETINFOTIPW(from bar, item 2, 1024, "") parent TTN_GETDISPINFOW(from ours, id 2, szText "", flags 40, lParam 55, hinst 0); other "ParentW" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 2, szText "", flags 0, lParam 55, hinst 0); other "ParentA" flags 0 lParam 55 hinst 0
+    ours asks 3: W -> 0 parent TBN_GETINFOTIPW(from bar, item 3, 1024, "") parent TTN_GETDISPINFOW(from ours, id 3, szText "", flags 40, lParam 55, hinst 0); other "ParentW" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 3, szText "", flags 0, lParam 55, hinst 0); other "ParentA" flags 0 lParam 55 hinst 0
+    ours asks 4: W -> 0 parent TBN_GETINFOTIPW(from bar, item 4, 1024, "") parent TTN_GETDISPINFOW(from ours, id 4, szText "", flags 40, lParam 55, hinst 0); other "ParentW" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 4, szText "", flags 0, lParam 55, hinst 0); other "ParentA" flags 0 lParam 55 hinst 0
+    ours asks 5: W -> 0 parent TBN_GETINFOTIPW(from bar, item 5, 1024, "") parent TTN_GETDISPINFOW(from ours, id 5, szText "", flags 40, lParam 55, hinst 0); other "ParentW" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 5, szText "", flags 0, lParam 55, hinst 0); other "ParentA" flags 0 lParam 55 hinst 0
+    ours asks 7: W -> 0; szText "" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 7, szText "", flags 0, lParam 55, hinst 0); other "ParentA" flags 0 lParam 55 hinst 0
+    ours asks bar: W -> 0; szText "" flags 41 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id bar, szText "", flags 1, lParam 55, hinst 0); other "ParentA" flags 1 lParam 55 hinst 0
+    add bar -> 1 flags 41 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 1 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 2 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 3 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 4 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 5 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 7 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    text bar: bar<-TTN_GETDISPINFOW(from ours, id bar, szText "", flags 41, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id bar, szText "", flags 41, lParam 0, hinst 0); ""
+    text 1: bar<-TTN_GETDISPINFOW(from ours, id 1, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPW(from bar, item 1, 1024, "") parent TTN_GETDISPINFOW(from ours, id 1, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 1, other "ParentW", flags 40, lParam 0, hinst 0); "ParentW"
+    text 2: bar<-TTN_GETDISPINFOW(from ours, id 2, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPW(from bar, item 2, 1024, "") parent TTN_GETDISPINFOW(from ours, id 2, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 2, other "ParentW", flags 40, lParam 0, hinst 0); "ParentW"
+    text 3: bar<-TTN_GETDISPINFOW(from ours, id 3, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPW(from bar, item 3, 1024, "") parent TTN_GETDISPINFOW(from ours, id 3, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 3, other "ParentW", flags 40, lParam 0, hinst 0); "ParentW"
+    text 4: bar<-TTN_GETDISPINFOW(from ours, id 4, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPW(from bar, item 4, 1024, "") parent TTN_GETDISPINFOW(from ours, id 4, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 4, other "ParentW", flags 40, lParam 0, hinst 0); "ParentW"
+    text 5: bar<-TTN_GETDISPINFOW(from ours, id 5, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPW(from bar, item 5, 1024, "") parent TTN_GETDISPINFOW(from ours, id 5, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 5, other "ParentW", flags 40, lParam 0, hinst 0); "ParentW"
+    text 7: bar<-TTN_GETDISPINFOW(from ours, id 7, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 7, szText "", flags 40, lParam 0, hinst 0); ""
+    add 9 -> 1 flags 40 pane<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add pane -> 1 flags 41 pane<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    text 9: pane<-TTN_GETDISPINFOW(from ours, id 9, szText "", flags 40, lParam 0, hinst 0); ""
+    text pane: pane<-TTN_GETDISPINFOW(from ours, id pane, szText "", flags 41, lParam 0, hinst 0); ""
+    WM_NOTIFYFORMAT: ours NF_REQUERY -> 2 parent WM_NOTIFYFORMAT(from bar, NF_QUERY) -> 2;
+  Unicode parent, no TBSTYLE_TOOLTIPS, parent answering TBN_GETINFOTIP: parent WM_NOTIFYFORMAT(from ToolbarWindow32, NF_QUERY) -> 2 parent notify -12(from bar, id 102) parent WM_NOTIFYFORMAT(from tooltips_class32, NF_QUERY) -> 2; TB_GETTOOLTIPS 0
+    WM_NOTIFYFORMAT: ours NF_QUERY -> 2; parent NF_QUERY -> 2; 0 NF_QUERY -> 2;
+    ours asks 1: W -> 0 parent TBN_GETINFOTIPW(from bar, item 1, 1024, ""); other "InfoW" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 1, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    ours asks 2: W -> 0 parent TBN_GETINFOTIPW(from bar, item 2, 1024, ""); other "InfoW" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 2, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    ours asks 3: W -> 0 parent TBN_GETINFOTIPW(from bar, item 3, 1024, ""); other "InfoW" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 3, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    ours asks 4: W -> 0 parent TBN_GETINFOTIPW(from bar, item 4, 1024, ""); other "InfoW" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 4, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    ours asks 5: W -> 0 parent TBN_GETINFOTIPW(from bar, item 5, 1024, ""); other "InfoW" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 5, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    ours asks 7: W -> 0; szText "" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 7, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    ours asks bar: W -> 0; szText "" flags 41 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id bar, szText "", flags 1, lParam 55, hinst 0); szText "" flags 1 lParam 55 hinst 0
+    add bar -> 1 flags 41 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 1 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 2 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 3 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 4 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 5 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 7 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    text bar: bar<-TTN_GETDISPINFOW(from ours, id bar, szText "", flags 41, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id bar, szText "", flags 41, lParam 0, hinst 0); ""
+    text 1: bar<-TTN_GETDISPINFOW(from ours, id 1, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPW(from bar, item 1, 1024, "") -> TTN_GETDISPINFOW(from ours, id 1, other "InfoW", flags 40, lParam 0, hinst 0); "InfoW"
+    text 2: bar<-TTN_GETDISPINFOW(from ours, id 2, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPW(from bar, item 2, 1024, "") -> TTN_GETDISPINFOW(from ours, id 2, other "InfoW", flags 40, lParam 0, hinst 0); "InfoW"
+    text 3: bar<-TTN_GETDISPINFOW(from ours, id 3, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPW(from bar, item 3, 1024, "") -> TTN_GETDISPINFOW(from ours, id 3, other "InfoW", flags 40, lParam 0, hinst 0); "InfoW"
+    text 4: bar<-TTN_GETDISPINFOW(from ours, id 4, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPW(from bar, item 4, 1024, "") -> TTN_GETDISPINFOW(from ours, id 4, other "InfoW", flags 40, lParam 0, hinst 0); "InfoW"
+    text 5: bar<-TTN_GETDISPINFOW(from ours, id 5, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPW(from bar, item 5, 1024, "") -> TTN_GETDISPINFOW(from ours, id 5, other "InfoW", flags 40, lParam 0, hinst 0); "InfoW"
+    text 7: bar<-TTN_GETDISPINFOW(from ours, id 7, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 7, szText "", flags 40, lParam 0, hinst 0); ""
+    add 9 -> 1 flags 40 pane<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add pane -> 1 flags 41 pane<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    text 9: pane<-TTN_GETDISPINFOW(from ours, id 9, szText "", flags 40, lParam 0, hinst 0); ""
+    text pane: pane<-TTN_GETDISPINFOW(from ours, id pane, szText "", flags 41, lParam 0, hinst 0); ""
+    WM_NOTIFYFORMAT: ours NF_REQUERY -> 2 parent WM_NOTIFYFORMAT(from bar, NF_QUERY) -> 2;
+  Unicode parent, TB_SETTOOLTIPS ours, parent silent: parent WM_NOTIFYFORMAT(from ToolbarWindow32, NF_QUERY) -> 2 parent notify -12(from bar, id 102) parent notify -19(from bar, id 102) parent WM_NOTIFYFORMAT(from tooltips_class32, NF_QUERY) -> 2; TB_GETTOOLTIPS ours
+    WM_NOTIFYFORMAT: ours NF_QUERY -> 2; own NF_QUERY -> 2; parent NF_QUERY -> 2; 0 NF_QUERY -> 2;
+    ours asks 1: W -> 0 parent TBN_GETINFOTIPW(from bar, item 1, 1024, "") parent TTN_GETDISPINFOW(from ours, id 1, szText "", flags 40, lParam 55, hinst 0); other "Text" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 1, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    ours asks 2: W -> 0 parent TBN_GETINFOTIPW(from bar, item 2, 1024, "") parent TTN_GETDISPINFOW(from ours, id 2, szText "", flags 40, lParam 55, hinst 0); other "Numbered" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 2, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    ours asks 3: W -> 0 parent TBN_GETINFOTIPW(from bar, item 3, 1024, "") parent TTN_GETDISPINFOW(from ours, id 3, szText "", flags 40, lParam 55, hinst 0); szText "" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 3, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    ours asks 4: W -> 0 parent TBN_GETINFOTIPW(from bar, item 4, 1024, "") parent TTN_GETDISPINFOW(from ours, id 4, szText "", flags 40, lParam 55, hinst 0); other "None" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 4, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    ours asks 5: W -> 0 parent TBN_GETINFOTIPW(from bar, item 5, 1024, "") parent TTN_GETDISPINFOW(from ours, id 5, szText "", flags 40, lParam 55, hinst 0); szText "" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 5, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    ours asks 7: W -> 0; szText "" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 7, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    ours asks bar: W -> 0; szText "" flags 41 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id bar, szText "", flags 1, lParam 55, hinst 0); szText "" flags 1 lParam 55 hinst 0
+    own asks 1: W -> 0 parent TBN_GETINFOTIPW(from bar, item 1, 1024, "") parent TTN_GETDISPINFOW(from own, id 1, szText "", flags 40, lParam 55, hinst 0); other "Text" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id 1, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    own asks 2: W -> 0 parent TBN_GETINFOTIPW(from bar, item 2, 1024, "") parent TTN_GETDISPINFOW(from own, id 2, szText "", flags 40, lParam 55, hinst 0); other "Numbered" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id 2, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    own asks 3: W -> 0 parent TBN_GETINFOTIPW(from bar, item 3, 1024, "") parent TTN_GETDISPINFOW(from own, id 3, szText "", flags 40, lParam 55, hinst 0); szText "" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id 3, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    own asks 4: W -> 0 parent TBN_GETINFOTIPW(from bar, item 4, 1024, "") parent TTN_GETDISPINFOW(from own, id 4, szText "", flags 40, lParam 55, hinst 0); other "None" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id 4, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    own asks 5: W -> 0 parent TBN_GETINFOTIPW(from bar, item 5, 1024, "") parent TTN_GETDISPINFOW(from own, id 5, szText "", flags 40, lParam 55, hinst 0); szText "" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id 5, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    own asks 7: W -> 0; szText "" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id 7, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    own asks bar: W -> 0; szText "" flags 41 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id bar, szText "", flags 1, lParam 55, hinst 0); szText "" flags 1 lParam 55 hinst 0
+    add bar -> 1 flags 41 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 1 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 2 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 3 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 4 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 5 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 7 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    text bar: bar<-TTN_GETDISPINFOW(from ours, id bar, szText "", flags 41, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id bar, szText "", flags 41, lParam 0, hinst 0); ""
+    text 1: bar<-TTN_GETDISPINFOW(from ours, id 1, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPW(from bar, item 1, 1024, "") parent TTN_GETDISPINFOW(from ours, id 1, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 1, other "Text", flags 40, lParam 0, hinst 0); "Text"
+    text 2: bar<-TTN_GETDISPINFOW(from ours, id 2, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPW(from bar, item 2, 1024, "") parent TTN_GETDISPINFOW(from ours, id 2, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 2, other "Numbered", flags 40, lParam 0, hinst 0); "Numbered"
+    text 3: bar<-TTN_GETDISPINFOW(from ours, id 3, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPW(from bar, item 3, 1024, "") parent TTN_GETDISPINFOW(from ours, id 3, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 3, szText "", flags 40, lParam 0, hinst 0); ""
+    text 4: bar<-TTN_GETDISPINFOW(from ours, id 4, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPW(from bar, item 4, 1024, "") parent TTN_GETDISPINFOW(from ours, id 4, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 4, other "None", flags 40, lParam 0, hinst 0); "None"
+    text 5: bar<-TTN_GETDISPINFOW(from ours, id 5, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPW(from bar, item 5, 1024, "") parent TTN_GETDISPINFOW(from ours, id 5, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 5, szText "", flags 40, lParam 0, hinst 0); ""
+    text 7: bar<-TTN_GETDISPINFOW(from ours, id 7, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 7, szText "", flags 40, lParam 0, hinst 0); ""
+    add 9 -> 1 flags 40 pane<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add pane -> 1 flags 41 pane<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    text 9: pane<-TTN_GETDISPINFOW(from ours, id 9, szText "", flags 40, lParam 0, hinst 0); ""
+    text pane: pane<-TTN_GETDISPINFOW(from ours, id pane, szText "", flags 41, lParam 0, hinst 0); ""
+    WM_NOTIFYFORMAT: ours NF_REQUERY -> 2 parent WM_NOTIFYFORMAT(from bar, NF_QUERY) -> 2;
+  Unicode parent, TB_SETTOOLTIPS ours, parent answering TTN_GETDISPINFO: parent WM_NOTIFYFORMAT(from ToolbarWindow32, NF_QUERY) -> 2 parent notify -12(from bar, id 102) parent notify -19(from bar, id 102) parent WM_NOTIFYFORMAT(from tooltips_class32, NF_QUERY) -> 2; TB_GETTOOLTIPS ours
+    WM_NOTIFYFORMAT: ours NF_QUERY -> 2; own NF_QUERY -> 2; parent NF_QUERY -> 2; 0 NF_QUERY -> 2;
+    ours asks 1: W -> 0 parent TBN_GETINFOTIPW(from bar, item 1, 1024, "") parent TTN_GETDISPINFOW(from ours, id 1, szText "", flags 40, lParam 55, hinst 0); other "ParentW" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 1, szText "", flags 0, lParam 55, hinst 0); other "ParentA" flags 0 lParam 55 hinst 0
+    ours asks 2: W -> 0 parent TBN_GETINFOTIPW(from bar, item 2, 1024, "") parent TTN_GETDISPINFOW(from ours, id 2, szText "", flags 40, lParam 55, hinst 0); other "ParentW" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 2, szText "", flags 0, lParam 55, hinst 0); other "ParentA" flags 0 lParam 55 hinst 0
+    ours asks 3: W -> 0 parent TBN_GETINFOTIPW(from bar, item 3, 1024, "") parent TTN_GETDISPINFOW(from ours, id 3, szText "", flags 40, lParam 55, hinst 0); other "ParentW" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 3, szText "", flags 0, lParam 55, hinst 0); other "ParentA" flags 0 lParam 55 hinst 0
+    ours asks 4: W -> 0 parent TBN_GETINFOTIPW(from bar, item 4, 1024, "") parent TTN_GETDISPINFOW(from ours, id 4, szText "", flags 40, lParam 55, hinst 0); other "ParentW" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 4, szText "", flags 0, lParam 55, hinst 0); other "ParentA" flags 0 lParam 55 hinst 0
+    ours asks 5: W -> 0 parent TBN_GETINFOTIPW(from bar, item 5, 1024, "") parent TTN_GETDISPINFOW(from ours, id 5, szText "", flags 40, lParam 55, hinst 0); other "ParentW" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 5, szText "", flags 0, lParam 55, hinst 0); other "ParentA" flags 0 lParam 55 hinst 0
+    ours asks 7: W -> 0; szText "" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 7, szText "", flags 0, lParam 55, hinst 0); other "ParentA" flags 0 lParam 55 hinst 0
+    ours asks bar: W -> 0; szText "" flags 41 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id bar, szText "", flags 1, lParam 55, hinst 0); other "ParentA" flags 1 lParam 55 hinst 0
+    own asks 1: W -> 0 parent TBN_GETINFOTIPW(from bar, item 1, 1024, "") parent TTN_GETDISPINFOW(from own, id 1, szText "", flags 40, lParam 55, hinst 0); other "ParentW" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id 1, szText "", flags 0, lParam 55, hinst 0); other "ParentA" flags 0 lParam 55 hinst 0
+    own asks 2: W -> 0 parent TBN_GETINFOTIPW(from bar, item 2, 1024, "") parent TTN_GETDISPINFOW(from own, id 2, szText "", flags 40, lParam 55, hinst 0); other "ParentW" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id 2, szText "", flags 0, lParam 55, hinst 0); other "ParentA" flags 0 lParam 55 hinst 0
+    own asks 3: W -> 0 parent TBN_GETINFOTIPW(from bar, item 3, 1024, "") parent TTN_GETDISPINFOW(from own, id 3, szText "", flags 40, lParam 55, hinst 0); other "ParentW" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id 3, szText "", flags 0, lParam 55, hinst 0); other "ParentA" flags 0 lParam 55 hinst 0
+    own asks 4: W -> 0 parent TBN_GETINFOTIPW(from bar, item 4, 1024, "") parent TTN_GETDISPINFOW(from own, id 4, szText "", flags 40, lParam 55, hinst 0); other "ParentW" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id 4, szText "", flags 0, lParam 55, hinst 0); other "ParentA" flags 0 lParam 55 hinst 0
+    own asks 5: W -> 0 parent TBN_GETINFOTIPW(from bar, item 5, 1024, "") parent TTN_GETDISPINFOW(from own, id 5, szText "", flags 40, lParam 55, hinst 0); other "ParentW" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id 5, szText "", flags 0, lParam 55, hinst 0); other "ParentA" flags 0 lParam 55 hinst 0
+    own asks 7: W -> 0; szText "" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id 7, szText "", flags 0, lParam 55, hinst 0); other "ParentA" flags 0 lParam 55 hinst 0
+    own asks bar: W -> 0; szText "" flags 41 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id bar, szText "", flags 1, lParam 55, hinst 0); other "ParentA" flags 1 lParam 55 hinst 0
+    add bar -> 1 flags 41 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 1 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 2 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 3 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 4 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 5 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 7 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    text bar: bar<-TTN_GETDISPINFOW(from ours, id bar, szText "", flags 41, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id bar, szText "", flags 41, lParam 0, hinst 0); ""
+    text 1: bar<-TTN_GETDISPINFOW(from ours, id 1, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPW(from bar, item 1, 1024, "") parent TTN_GETDISPINFOW(from ours, id 1, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 1, other "ParentW", flags 40, lParam 0, hinst 0); "ParentW"
+    text 2: bar<-TTN_GETDISPINFOW(from ours, id 2, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPW(from bar, item 2, 1024, "") parent TTN_GETDISPINFOW(from ours, id 2, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 2, other "ParentW", flags 40, lParam 0, hinst 0); "ParentW"
+    text 3: bar<-TTN_GETDISPINFOW(from ours, id 3, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPW(from bar, item 3, 1024, "") parent TTN_GETDISPINFOW(from ours, id 3, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 3, other "ParentW", flags 40, lParam 0, hinst 0); "ParentW"
+    text 4: bar<-TTN_GETDISPINFOW(from ours, id 4, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPW(from bar, item 4, 1024, "") parent TTN_GETDISPINFOW(from ours, id 4, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 4, other "ParentW", flags 40, lParam 0, hinst 0); "ParentW"
+    text 5: bar<-TTN_GETDISPINFOW(from ours, id 5, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPW(from bar, item 5, 1024, "") parent TTN_GETDISPINFOW(from ours, id 5, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 5, other "ParentW", flags 40, lParam 0, hinst 0); "ParentW"
+    text 7: bar<-TTN_GETDISPINFOW(from ours, id 7, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 7, szText "", flags 40, lParam 0, hinst 0); ""
+    add 9 -> 1 flags 40 pane<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add pane -> 1 flags 41 pane<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    text 9: pane<-TTN_GETDISPINFOW(from ours, id 9, szText "", flags 40, lParam 0, hinst 0); ""
+    text pane: pane<-TTN_GETDISPINFOW(from ours, id pane, szText "", flags 41, lParam 0, hinst 0); ""
+    WM_NOTIFYFORMAT: ours NF_REQUERY -> 2 parent WM_NOTIFYFORMAT(from bar, NF_QUERY) -> 2;
+  Unicode parent, TB_SETTOOLTIPS ours, parent answering TBN_GETINFOTIP: parent WM_NOTIFYFORMAT(from ToolbarWindow32, NF_QUERY) -> 2 parent notify -12(from bar, id 102) parent notify -19(from bar, id 102) parent WM_NOTIFYFORMAT(from tooltips_class32, NF_QUERY) -> 2; TB_GETTOOLTIPS ours
+    WM_NOTIFYFORMAT: ours NF_QUERY -> 2; own NF_QUERY -> 2; parent NF_QUERY -> 2; 0 NF_QUERY -> 2;
+    ours asks 1: W -> 0 parent TBN_GETINFOTIPW(from bar, item 1, 1024, ""); other "InfoW" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 1, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    ours asks 2: W -> 0 parent TBN_GETINFOTIPW(from bar, item 2, 1024, ""); other "InfoW" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 2, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    ours asks 3: W -> 0 parent TBN_GETINFOTIPW(from bar, item 3, 1024, ""); other "InfoW" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 3, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    ours asks 4: W -> 0 parent TBN_GETINFOTIPW(from bar, item 4, 1024, ""); other "InfoW" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 4, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    ours asks 5: W -> 0 parent TBN_GETINFOTIPW(from bar, item 5, 1024, ""); other "InfoW" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 5, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    ours asks 7: W -> 0; szText "" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 7, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    ours asks bar: W -> 0; szText "" flags 41 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id bar, szText "", flags 1, lParam 55, hinst 0); szText "" flags 1 lParam 55 hinst 0
+    own asks 1: W -> 0 parent TBN_GETINFOTIPW(from bar, item 1, 1024, ""); other "InfoW" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id 1, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    own asks 2: W -> 0 parent TBN_GETINFOTIPW(from bar, item 2, 1024, ""); other "InfoW" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id 2, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    own asks 3: W -> 0 parent TBN_GETINFOTIPW(from bar, item 3, 1024, ""); other "InfoW" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id 3, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    own asks 4: W -> 0 parent TBN_GETINFOTIPW(from bar, item 4, 1024, ""); other "InfoW" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id 4, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    own asks 5: W -> 0 parent TBN_GETINFOTIPW(from bar, item 5, 1024, ""); other "InfoW" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id 5, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    own asks 7: W -> 0; szText "" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id 7, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    own asks bar: W -> 0; szText "" flags 41 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id bar, szText "", flags 1, lParam 55, hinst 0); szText "" flags 1 lParam 55 hinst 0
+    add bar -> 1 flags 41 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 1 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 2 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 3 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 4 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 5 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 7 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    text bar: bar<-TTN_GETDISPINFOW(from ours, id bar, szText "", flags 41, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id bar, szText "", flags 41, lParam 0, hinst 0); ""
+    text 1: bar<-TTN_GETDISPINFOW(from ours, id 1, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPW(from bar, item 1, 1024, "") -> TTN_GETDISPINFOW(from ours, id 1, other "InfoW", flags 40, lParam 0, hinst 0); "InfoW"
+    text 2: bar<-TTN_GETDISPINFOW(from ours, id 2, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPW(from bar, item 2, 1024, "") -> TTN_GETDISPINFOW(from ours, id 2, other "InfoW", flags 40, lParam 0, hinst 0); "InfoW"
+    text 3: bar<-TTN_GETDISPINFOW(from ours, id 3, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPW(from bar, item 3, 1024, "") -> TTN_GETDISPINFOW(from ours, id 3, other "InfoW", flags 40, lParam 0, hinst 0); "InfoW"
+    text 4: bar<-TTN_GETDISPINFOW(from ours, id 4, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPW(from bar, item 4, 1024, "") -> TTN_GETDISPINFOW(from ours, id 4, other "InfoW", flags 40, lParam 0, hinst 0); "InfoW"
+    text 5: bar<-TTN_GETDISPINFOW(from ours, id 5, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPW(from bar, item 5, 1024, "") -> TTN_GETDISPINFOW(from ours, id 5, other "InfoW", flags 40, lParam 0, hinst 0); "InfoW"
+    text 7: bar<-TTN_GETDISPINFOW(from ours, id 7, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 7, szText "", flags 40, lParam 0, hinst 0); ""
+    add 9 -> 1 flags 40 pane<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add pane -> 1 flags 41 pane<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    text 9: pane<-TTN_GETDISPINFOW(from ours, id 9, szText "", flags 40, lParam 0, hinst 0); ""
+    text pane: pane<-TTN_GETDISPINFOW(from ours, id pane, szText "", flags 41, lParam 0, hinst 0); ""
+    WM_NOTIFYFORMAT: ours NF_REQUERY -> 2 parent WM_NOTIFYFORMAT(from bar, NF_QUERY) -> 2;
+  ANSI parent, TBSTYLE_TOOLTIPS, parent silent: parent WM_NOTIFYFORMAT(from ToolbarWindow32, NF_QUERY) -> 1 parent notify -12(from bar, id 102) parent notify -19(from bar, id 102) parent WM_NOTIFYFORMAT(from tooltips_class32, NF_QUERY) -> 1; TB_GETTOOLTIPS own
+    WM_NOTIFYFORMAT: ours NF_QUERY -> 2; own NF_QUERY -> 2; parent NF_QUERY -> 2; 0 NF_QUERY -> 2;
+    ours asks 1: W -> 0 parent TBN_GETINFOTIPA(from bar, item 1, 1024, "") parent TTN_GETDISPINFOA(from ours, id 1, szText "", flags 40, lParam 55, hinst 0); other "Text" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 1, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    ours asks 2: W -> 0 parent TBN_GETINFOTIPA(from bar, item 2, 1024, "") parent TTN_GETDISPINFOA(from ours, id 2, szText "", flags 40, lParam 55, hinst 0); other "Numbered" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 2, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    ours asks 3: W -> 0 parent TBN_GETINFOTIPA(from bar, item 3, 1024, "") parent TTN_GETDISPINFOA(from ours, id 3, szText "", flags 40, lParam 55, hinst 0); szText "" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 3, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    ours asks 4: W -> 0 parent TBN_GETINFOTIPA(from bar, item 4, 1024, "") parent TTN_GETDISPINFOA(from ours, id 4, szText "", flags 40, lParam 55, hinst 0); other "None" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 4, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    ours asks 5: W -> 0 parent TBN_GETINFOTIPA(from bar, item 5, 1024, "") parent TTN_GETDISPINFOA(from ours, id 5, szText "", flags 40, lParam 55, hinst 0); szText "" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 5, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    ours asks 7: W -> 0; szText "" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 7, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    ours asks bar: W -> 0; szText "" flags 41 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id bar, szText "", flags 1, lParam 55, hinst 0); szText "" flags 1 lParam 55 hinst 0
+    own asks 1: W -> 0 parent TBN_GETINFOTIPA(from bar, item 1, 1024, "") parent TTN_GETDISPINFOA(from own, id 1, szText "", flags 40, lParam 55, hinst 0); other "Text" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id 1, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    own asks 2: W -> 0 parent TBN_GETINFOTIPA(from bar, item 2, 1024, "") parent TTN_GETDISPINFOA(from own, id 2, szText "", flags 40, lParam 55, hinst 0); other "Numbered" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id 2, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    own asks 3: W -> 0 parent TBN_GETINFOTIPA(from bar, item 3, 1024, "") parent TTN_GETDISPINFOA(from own, id 3, szText "", flags 40, lParam 55, hinst 0); szText "" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id 3, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    own asks 4: W -> 0 parent TBN_GETINFOTIPA(from bar, item 4, 1024, "") parent TTN_GETDISPINFOA(from own, id 4, szText "", flags 40, lParam 55, hinst 0); other "None" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id 4, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    own asks 5: W -> 0 parent TBN_GETINFOTIPA(from bar, item 5, 1024, "") parent TTN_GETDISPINFOA(from own, id 5, szText "", flags 40, lParam 55, hinst 0); szText "" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id 5, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    own asks 7: W -> 0; szText "" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id 7, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    own asks bar: W -> 0; szText "" flags 41 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id bar, szText "", flags 1, lParam 55, hinst 0); szText "" flags 1 lParam 55 hinst 0
+    add bar -> 1 flags 41 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 1 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 2 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 3 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 4 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 5 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 7 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    text bar: bar<-TTN_GETDISPINFOW(from ours, id bar, szText "", flags 41, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id bar, szText "", flags 41, lParam 0, hinst 0); ""
+    text 1: bar<-TTN_GETDISPINFOW(from ours, id 1, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPA(from bar, item 1, 1024, "") parent TTN_GETDISPINFOA(from ours, id 1, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 1, other "Text", flags 40, lParam 0, hinst 0); "Text"
+    text 2: bar<-TTN_GETDISPINFOW(from ours, id 2, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPA(from bar, item 2, 1024, "") parent TTN_GETDISPINFOA(from ours, id 2, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 2, other "Numbered", flags 40, lParam 0, hinst 0); "Numbered"
+    text 3: bar<-TTN_GETDISPINFOW(from ours, id 3, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPA(from bar, item 3, 1024, "") parent TTN_GETDISPINFOA(from ours, id 3, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 3, szText "", flags 40, lParam 0, hinst 0); ""
+    text 4: bar<-TTN_GETDISPINFOW(from ours, id 4, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPA(from bar, item 4, 1024, "") parent TTN_GETDISPINFOA(from ours, id 4, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 4, other "None", flags 40, lParam 0, hinst 0); "None"
+    text 5: bar<-TTN_GETDISPINFOW(from ours, id 5, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPA(from bar, item 5, 1024, "") parent TTN_GETDISPINFOA(from ours, id 5, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 5, szText "", flags 40, lParam 0, hinst 0); ""
+    text 7: bar<-TTN_GETDISPINFOW(from ours, id 7, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 7, szText "", flags 40, lParam 0, hinst 0); ""
+    add 9 -> 1 flags 0 pane<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 1
+    add pane -> 1 flags 1 pane<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 1
+    text 9: pane<-TTN_GETDISPINFOA(from ours, id 9, szText "", flags 0, lParam 0, hinst 0); ""
+    text pane: pane<-TTN_GETDISPINFOA(from ours, id pane, szText "", flags 1, lParam 0, hinst 0); ""
+    WM_NOTIFYFORMAT: ours NF_REQUERY -> 1 parent WM_NOTIFYFORMAT(from bar, NF_QUERY) -> 1;
+  ANSI parent, TBSTYLE_TOOLTIPS, parent answering TTN_GETDISPINFO: parent WM_NOTIFYFORMAT(from ToolbarWindow32, NF_QUERY) -> 1 parent notify -12(from bar, id 102) parent notify -19(from bar, id 102) parent WM_NOTIFYFORMAT(from tooltips_class32, NF_QUERY) -> 1; TB_GETTOOLTIPS own
+    WM_NOTIFYFORMAT: ours NF_QUERY -> 2; own NF_QUERY -> 2; parent NF_QUERY -> 2; 0 NF_QUERY -> 2;
+    ours asks 1: W -> 0 parent TBN_GETINFOTIPA(from bar, item 1, 1024, "") parent TTN_GETDISPINFOA(from ours, id 1, szText "", flags 40, lParam 55, hinst 0); szText "ParentA" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 1, szText "", flags 0, lParam 55, hinst 0); other "ParentA" flags 0 lParam 55 hinst 0
+    ours asks 2: W -> 0 parent TBN_GETINFOTIPA(from bar, item 2, 1024, "") parent TTN_GETDISPINFOA(from ours, id 2, szText "", flags 40, lParam 55, hinst 0); szText "ParentA" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 2, szText "", flags 0, lParam 55, hinst 0); other "ParentA" flags 0 lParam 55 hinst 0
+    ours asks 3: W -> 0 parent TBN_GETINFOTIPA(from bar, item 3, 1024, "") parent TTN_GETDISPINFOA(from ours, id 3, szText "", flags 40, lParam 55, hinst 0); szText "ParentA" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 3, szText "", flags 0, lParam 55, hinst 0); other "ParentA" flags 0 lParam 55 hinst 0
+    ours asks 4: W -> 0 parent TBN_GETINFOTIPA(from bar, item 4, 1024, "") parent TTN_GETDISPINFOA(from ours, id 4, szText "", flags 40, lParam 55, hinst 0); szText "ParentA" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 4, szText "", flags 0, lParam 55, hinst 0); other "ParentA" flags 0 lParam 55 hinst 0
+    ours asks 5: W -> 0 parent TBN_GETINFOTIPA(from bar, item 5, 1024, "") parent TTN_GETDISPINFOA(from ours, id 5, szText "", flags 40, lParam 55, hinst 0); szText "ParentA" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 5, szText "", flags 0, lParam 55, hinst 0); other "ParentA" flags 0 lParam 55 hinst 0
+    ours asks 7: W -> 0; szText "" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 7, szText "", flags 0, lParam 55, hinst 0); other "ParentA" flags 0 lParam 55 hinst 0
+    ours asks bar: W -> 0; szText "" flags 41 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id bar, szText "", flags 1, lParam 55, hinst 0); other "ParentA" flags 1 lParam 55 hinst 0
+    own asks 1: W -> 0 parent TBN_GETINFOTIPA(from bar, item 1, 1024, "") parent TTN_GETDISPINFOA(from own, id 1, szText "", flags 40, lParam 55, hinst 0); szText "ParentA" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id 1, szText "", flags 0, lParam 55, hinst 0); other "ParentA" flags 0 lParam 55 hinst 0
+    own asks 2: W -> 0 parent TBN_GETINFOTIPA(from bar, item 2, 1024, "") parent TTN_GETDISPINFOA(from own, id 2, szText "", flags 40, lParam 55, hinst 0); szText "ParentA" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id 2, szText "", flags 0, lParam 55, hinst 0); other "ParentA" flags 0 lParam 55 hinst 0
+    own asks 3: W -> 0 parent TBN_GETINFOTIPA(from bar, item 3, 1024, "") parent TTN_GETDISPINFOA(from own, id 3, szText "", flags 40, lParam 55, hinst 0); szText "ParentA" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id 3, szText "", flags 0, lParam 55, hinst 0); other "ParentA" flags 0 lParam 55 hinst 0
+    own asks 4: W -> 0 parent TBN_GETINFOTIPA(from bar, item 4, 1024, "") parent TTN_GETDISPINFOA(from own, id 4, szText "", flags 40, lParam 55, hinst 0); szText "ParentA" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id 4, szText "", flags 0, lParam 55, hinst 0); other "ParentA" flags 0 lParam 55 hinst 0
+    own asks 5: W -> 0 parent TBN_GETINFOTIPA(from bar, item 5, 1024, "") parent TTN_GETDISPINFOA(from own, id 5, szText "", flags 40, lParam 55, hinst 0); szText "ParentA" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id 5, szText "", flags 0, lParam 55, hinst 0); other "ParentA" flags 0 lParam 55 hinst 0
+    own asks 7: W -> 0; szText "" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id 7, szText "", flags 0, lParam 55, hinst 0); other "ParentA" flags 0 lParam 55 hinst 0
+    own asks bar: W -> 0; szText "" flags 41 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id bar, szText "", flags 1, lParam 55, hinst 0); other "ParentA" flags 1 lParam 55 hinst 0
+    add bar -> 1 flags 41 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 1 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 2 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 3 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 4 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 5 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 7 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    text bar: bar<-TTN_GETDISPINFOW(from ours, id bar, szText "", flags 41, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id bar, szText "", flags 41, lParam 0, hinst 0); ""
+    text 1: bar<-TTN_GETDISPINFOW(from ours, id 1, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPA(from bar, item 1, 1024, "") parent TTN_GETDISPINFOA(from ours, id 1, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 1, szText "ParentA", flags 40, lParam 0, hinst 0); "ParentA"
+    text 2: bar<-TTN_GETDISPINFOW(from ours, id 2, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPA(from bar, item 2, 1024, "") parent TTN_GETDISPINFOA(from ours, id 2, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 2, szText "ParentA", flags 40, lParam 0, hinst 0); "ParentA"
+    text 3: bar<-TTN_GETDISPINFOW(from ours, id 3, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPA(from bar, item 3, 1024, "") parent TTN_GETDISPINFOA(from ours, id 3, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 3, szText "ParentA", flags 40, lParam 0, hinst 0); "ParentA"
+    text 4: bar<-TTN_GETDISPINFOW(from ours, id 4, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPA(from bar, item 4, 1024, "") parent TTN_GETDISPINFOA(from ours, id 4, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 4, szText "ParentA", flags 40, lParam 0, hinst 0); "ParentA"
+    text 5: bar<-TTN_GETDISPINFOW(from ours, id 5, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPA(from bar, item 5, 1024, "") parent TTN_GETDISPINFOA(from ours, id 5, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 5, szText "ParentA", flags 40, lParam 0, hinst 0); "ParentA"
+    text 7: bar<-TTN_GETDISPINFOW(from ours, id 7, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 7, szText "", flags 40, lParam 0, hinst 0); ""
+    add 9 -> 1 flags 0 pane<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 1
+    add pane -> 1 flags 1 pane<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 1
+    text 9: pane<-TTN_GETDISPINFOA(from ours, id 9, szText "", flags 0, lParam 0, hinst 0); ""
+    text pane: pane<-TTN_GETDISPINFOA(from ours, id pane, szText "", flags 1, lParam 0, hinst 0); ""
+    WM_NOTIFYFORMAT: ours NF_REQUERY -> 1 parent WM_NOTIFYFORMAT(from bar, NF_QUERY) -> 1;
+  ANSI parent, TBSTYLE_TOOLTIPS, parent answering TBN_GETINFOTIP: parent WM_NOTIFYFORMAT(from ToolbarWindow32, NF_QUERY) -> 1 parent notify -12(from bar, id 102) parent notify -19(from bar, id 102) parent WM_NOTIFYFORMAT(from tooltips_class32, NF_QUERY) -> 1; TB_GETTOOLTIPS own
+    WM_NOTIFYFORMAT: ours NF_QUERY -> 2; own NF_QUERY -> 2; parent NF_QUERY -> 2; 0 NF_QUERY -> 2;
+    ours asks 1: W -> 0 parent TBN_GETINFOTIPA(from bar, item 1, 1024, ""); other "InfoA" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 1, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    ours asks 2: W -> 0 parent TBN_GETINFOTIPA(from bar, item 2, 1024, ""); other "InfoA" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 2, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    ours asks 3: W -> 0 parent TBN_GETINFOTIPA(from bar, item 3, 1024, ""); other "InfoA" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 3, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    ours asks 4: W -> 0 parent TBN_GETINFOTIPA(from bar, item 4, 1024, ""); other "InfoA" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 4, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    ours asks 5: W -> 0 parent TBN_GETINFOTIPA(from bar, item 5, 1024, ""); other "InfoA" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 5, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    ours asks 7: W -> 0; szText "" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 7, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    ours asks bar: W -> 0; szText "" flags 41 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id bar, szText "", flags 1, lParam 55, hinst 0); szText "" flags 1 lParam 55 hinst 0
+    own asks 1: W -> 0 parent TBN_GETINFOTIPA(from bar, item 1, 1024, ""); other "InfoA" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id 1, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    own asks 2: W -> 0 parent TBN_GETINFOTIPA(from bar, item 2, 1024, ""); other "InfoA" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id 2, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    own asks 3: W -> 0 parent TBN_GETINFOTIPA(from bar, item 3, 1024, ""); other "InfoA" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id 3, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    own asks 4: W -> 0 parent TBN_GETINFOTIPA(from bar, item 4, 1024, ""); other "InfoA" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id 4, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    own asks 5: W -> 0 parent TBN_GETINFOTIPA(from bar, item 5, 1024, ""); other "InfoA" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id 5, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    own asks 7: W -> 0; szText "" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id 7, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    own asks bar: W -> 0; szText "" flags 41 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id bar, szText "", flags 1, lParam 55, hinst 0); szText "" flags 1 lParam 55 hinst 0
+    add bar -> 1 flags 41 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 1 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 2 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 3 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 4 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 5 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 7 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    text bar: bar<-TTN_GETDISPINFOW(from ours, id bar, szText "", flags 41, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id bar, szText "", flags 41, lParam 0, hinst 0); ""
+    text 1: bar<-TTN_GETDISPINFOW(from ours, id 1, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPA(from bar, item 1, 1024, "") -> TTN_GETDISPINFOW(from ours, id 1, other "InfoA", flags 40, lParam 0, hinst 0); "InfoA"
+    text 2: bar<-TTN_GETDISPINFOW(from ours, id 2, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPA(from bar, item 2, 1024, "") -> TTN_GETDISPINFOW(from ours, id 2, other "InfoA", flags 40, lParam 0, hinst 0); "InfoA"
+    text 3: bar<-TTN_GETDISPINFOW(from ours, id 3, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPA(from bar, item 3, 1024, "") -> TTN_GETDISPINFOW(from ours, id 3, other "InfoA", flags 40, lParam 0, hinst 0); "InfoA"
+    text 4: bar<-TTN_GETDISPINFOW(from ours, id 4, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPA(from bar, item 4, 1024, "") -> TTN_GETDISPINFOW(from ours, id 4, other "InfoA", flags 40, lParam 0, hinst 0); "InfoA"
+    text 5: bar<-TTN_GETDISPINFOW(from ours, id 5, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPA(from bar, item 5, 1024, "") -> TTN_GETDISPINFOW(from ours, id 5, other "InfoA", flags 40, lParam 0, hinst 0); "InfoA"
+    text 7: bar<-TTN_GETDISPINFOW(from ours, id 7, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 7, szText "", flags 40, lParam 0, hinst 0); ""
+    add 9 -> 1 flags 0 pane<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 1
+    add pane -> 1 flags 1 pane<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 1
+    text 9: pane<-TTN_GETDISPINFOA(from ours, id 9, szText "", flags 0, lParam 0, hinst 0); ""
+    text pane: pane<-TTN_GETDISPINFOA(from ours, id pane, szText "", flags 1, lParam 0, hinst 0); ""
+    WM_NOTIFYFORMAT: ours NF_REQUERY -> 1 parent WM_NOTIFYFORMAT(from bar, NF_QUERY) -> 1;
+  ANSI parent, no TBSTYLE_TOOLTIPS, parent silent: parent WM_NOTIFYFORMAT(from ToolbarWindow32, NF_QUERY) -> 1 parent notify -12(from bar, id 102) parent WM_NOTIFYFORMAT(from tooltips_class32, NF_QUERY) -> 1; TB_GETTOOLTIPS 0
+    WM_NOTIFYFORMAT: ours NF_QUERY -> 2; parent NF_QUERY -> 2; 0 NF_QUERY -> 2;
+    ours asks 1: W -> 0 parent TBN_GETINFOTIPA(from bar, item 1, 1024, "") parent TTN_GETDISPINFOA(from ours, id 1, szText "", flags 40, lParam 55, hinst 0); other "Text" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 1, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    ours asks 2: W -> 0 parent TBN_GETINFOTIPA(from bar, item 2, 1024, "") parent TTN_GETDISPINFOA(from ours, id 2, szText "", flags 40, lParam 55, hinst 0); other "Numbered" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 2, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    ours asks 3: W -> 0 parent TBN_GETINFOTIPA(from bar, item 3, 1024, "") parent TTN_GETDISPINFOA(from ours, id 3, szText "", flags 40, lParam 55, hinst 0); szText "" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 3, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    ours asks 4: W -> 0 parent TBN_GETINFOTIPA(from bar, item 4, 1024, "") parent TTN_GETDISPINFOA(from ours, id 4, szText "", flags 40, lParam 55, hinst 0); other "None" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 4, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    ours asks 5: W -> 0 parent TBN_GETINFOTIPA(from bar, item 5, 1024, "") parent TTN_GETDISPINFOA(from ours, id 5, szText "", flags 40, lParam 55, hinst 0); szText "" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 5, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    ours asks 7: W -> 0; szText "" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 7, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    ours asks bar: W -> 0; szText "" flags 41 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id bar, szText "", flags 1, lParam 55, hinst 0); szText "" flags 1 lParam 55 hinst 0
+    add bar -> 1 flags 41 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 1 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 2 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 3 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 4 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 5 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 7 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    text bar: bar<-TTN_GETDISPINFOW(from ours, id bar, szText "", flags 41, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id bar, szText "", flags 41, lParam 0, hinst 0); ""
+    text 1: bar<-TTN_GETDISPINFOW(from ours, id 1, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPA(from bar, item 1, 1024, "") parent TTN_GETDISPINFOA(from ours, id 1, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 1, other "Text", flags 40, lParam 0, hinst 0); "Text"
+    text 2: bar<-TTN_GETDISPINFOW(from ours, id 2, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPA(from bar, item 2, 1024, "") parent TTN_GETDISPINFOA(from ours, id 2, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 2, other "Numbered", flags 40, lParam 0, hinst 0); "Numbered"
+    text 3: bar<-TTN_GETDISPINFOW(from ours, id 3, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPA(from bar, item 3, 1024, "") parent TTN_GETDISPINFOA(from ours, id 3, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 3, szText "", flags 40, lParam 0, hinst 0); ""
+    text 4: bar<-TTN_GETDISPINFOW(from ours, id 4, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPA(from bar, item 4, 1024, "") parent TTN_GETDISPINFOA(from ours, id 4, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 4, other "None", flags 40, lParam 0, hinst 0); "None"
+    text 5: bar<-TTN_GETDISPINFOW(from ours, id 5, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPA(from bar, item 5, 1024, "") parent TTN_GETDISPINFOA(from ours, id 5, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 5, szText "", flags 40, lParam 0, hinst 0); ""
+    text 7: bar<-TTN_GETDISPINFOW(from ours, id 7, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 7, szText "", flags 40, lParam 0, hinst 0); ""
+    add 9 -> 1 flags 0 pane<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 1
+    add pane -> 1 flags 1 pane<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 1
+    text 9: pane<-TTN_GETDISPINFOA(from ours, id 9, szText "", flags 0, lParam 0, hinst 0); ""
+    text pane: pane<-TTN_GETDISPINFOA(from ours, id pane, szText "", flags 1, lParam 0, hinst 0); ""
+    WM_NOTIFYFORMAT: ours NF_REQUERY -> 1 parent WM_NOTIFYFORMAT(from bar, NF_QUERY) -> 1;
+  ANSI parent, no TBSTYLE_TOOLTIPS, parent answering TTN_GETDISPINFO: parent WM_NOTIFYFORMAT(from ToolbarWindow32, NF_QUERY) -> 1 parent notify -12(from bar, id 102) parent WM_NOTIFYFORMAT(from tooltips_class32, NF_QUERY) -> 1; TB_GETTOOLTIPS 0
+    WM_NOTIFYFORMAT: ours NF_QUERY -> 2; parent NF_QUERY -> 2; 0 NF_QUERY -> 2;
+    ours asks 1: W -> 0 parent TBN_GETINFOTIPA(from bar, item 1, 1024, "") parent TTN_GETDISPINFOA(from ours, id 1, szText "", flags 40, lParam 55, hinst 0); szText "ParentA" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 1, szText "", flags 0, lParam 55, hinst 0); other "ParentA" flags 0 lParam 55 hinst 0
+    ours asks 2: W -> 0 parent TBN_GETINFOTIPA(from bar, item 2, 1024, "") parent TTN_GETDISPINFOA(from ours, id 2, szText "", flags 40, lParam 55, hinst 0); szText "ParentA" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 2, szText "", flags 0, lParam 55, hinst 0); other "ParentA" flags 0 lParam 55 hinst 0
+    ours asks 3: W -> 0 parent TBN_GETINFOTIPA(from bar, item 3, 1024, "") parent TTN_GETDISPINFOA(from ours, id 3, szText "", flags 40, lParam 55, hinst 0); szText "ParentA" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 3, szText "", flags 0, lParam 55, hinst 0); other "ParentA" flags 0 lParam 55 hinst 0
+    ours asks 4: W -> 0 parent TBN_GETINFOTIPA(from bar, item 4, 1024, "") parent TTN_GETDISPINFOA(from ours, id 4, szText "", flags 40, lParam 55, hinst 0); szText "ParentA" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 4, szText "", flags 0, lParam 55, hinst 0); other "ParentA" flags 0 lParam 55 hinst 0
+    ours asks 5: W -> 0 parent TBN_GETINFOTIPA(from bar, item 5, 1024, "") parent TTN_GETDISPINFOA(from ours, id 5, szText "", flags 40, lParam 55, hinst 0); szText "ParentA" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 5, szText "", flags 0, lParam 55, hinst 0); other "ParentA" flags 0 lParam 55 hinst 0
+    ours asks 7: W -> 0; szText "" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 7, szText "", flags 0, lParam 55, hinst 0); other "ParentA" flags 0 lParam 55 hinst 0
+    ours asks bar: W -> 0; szText "" flags 41 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id bar, szText "", flags 1, lParam 55, hinst 0); other "ParentA" flags 1 lParam 55 hinst 0
+    add bar -> 1 flags 41 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 1 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 2 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 3 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 4 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 5 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 7 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    text bar: bar<-TTN_GETDISPINFOW(from ours, id bar, szText "", flags 41, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id bar, szText "", flags 41, lParam 0, hinst 0); ""
+    text 1: bar<-TTN_GETDISPINFOW(from ours, id 1, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPA(from bar, item 1, 1024, "") parent TTN_GETDISPINFOA(from ours, id 1, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 1, szText "ParentA", flags 40, lParam 0, hinst 0); "ParentA"
+    text 2: bar<-TTN_GETDISPINFOW(from ours, id 2, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPA(from bar, item 2, 1024, "") parent TTN_GETDISPINFOA(from ours, id 2, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 2, szText "ParentA", flags 40, lParam 0, hinst 0); "ParentA"
+    text 3: bar<-TTN_GETDISPINFOW(from ours, id 3, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPA(from bar, item 3, 1024, "") parent TTN_GETDISPINFOA(from ours, id 3, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 3, szText "ParentA", flags 40, lParam 0, hinst 0); "ParentA"
+    text 4: bar<-TTN_GETDISPINFOW(from ours, id 4, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPA(from bar, item 4, 1024, "") parent TTN_GETDISPINFOA(from ours, id 4, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 4, szText "ParentA", flags 40, lParam 0, hinst 0); "ParentA"
+    text 5: bar<-TTN_GETDISPINFOW(from ours, id 5, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPA(from bar, item 5, 1024, "") parent TTN_GETDISPINFOA(from ours, id 5, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 5, szText "ParentA", flags 40, lParam 0, hinst 0); "ParentA"
+    text 7: bar<-TTN_GETDISPINFOW(from ours, id 7, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 7, szText "", flags 40, lParam 0, hinst 0); ""
+    add 9 -> 1 flags 0 pane<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 1
+    add pane -> 1 flags 1 pane<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 1
+    text 9: pane<-TTN_GETDISPINFOA(from ours, id 9, szText "", flags 0, lParam 0, hinst 0); ""
+    text pane: pane<-TTN_GETDISPINFOA(from ours, id pane, szText "", flags 1, lParam 0, hinst 0); ""
+    WM_NOTIFYFORMAT: ours NF_REQUERY -> 1 parent WM_NOTIFYFORMAT(from bar, NF_QUERY) -> 1;
+  ANSI parent, no TBSTYLE_TOOLTIPS, parent answering TBN_GETINFOTIP: parent WM_NOTIFYFORMAT(from ToolbarWindow32, NF_QUERY) -> 1 parent notify -12(from bar, id 102) parent WM_NOTIFYFORMAT(from tooltips_class32, NF_QUERY) -> 1; TB_GETTOOLTIPS 0
+    WM_NOTIFYFORMAT: ours NF_QUERY -> 2; parent NF_QUERY -> 2; 0 NF_QUERY -> 2;
+    ours asks 1: W -> 0 parent TBN_GETINFOTIPA(from bar, item 1, 1024, ""); other "InfoA" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 1, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    ours asks 2: W -> 0 parent TBN_GETINFOTIPA(from bar, item 2, 1024, ""); other "InfoA" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 2, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    ours asks 3: W -> 0 parent TBN_GETINFOTIPA(from bar, item 3, 1024, ""); other "InfoA" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 3, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    ours asks 4: W -> 0 parent TBN_GETINFOTIPA(from bar, item 4, 1024, ""); other "InfoA" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 4, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    ours asks 5: W -> 0 parent TBN_GETINFOTIPA(from bar, item 5, 1024, ""); other "InfoA" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 5, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    ours asks 7: W -> 0; szText "" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 7, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    ours asks bar: W -> 0; szText "" flags 41 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id bar, szText "", flags 1, lParam 55, hinst 0); szText "" flags 1 lParam 55 hinst 0
+    add bar -> 1 flags 41 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 1 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 2 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 3 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 4 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 5 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 7 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    text bar: bar<-TTN_GETDISPINFOW(from ours, id bar, szText "", flags 41, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id bar, szText "", flags 41, lParam 0, hinst 0); ""
+    text 1: bar<-TTN_GETDISPINFOW(from ours, id 1, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPA(from bar, item 1, 1024, "") -> TTN_GETDISPINFOW(from ours, id 1, other "InfoA", flags 40, lParam 0, hinst 0); "InfoA"
+    text 2: bar<-TTN_GETDISPINFOW(from ours, id 2, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPA(from bar, item 2, 1024, "") -> TTN_GETDISPINFOW(from ours, id 2, other "InfoA", flags 40, lParam 0, hinst 0); "InfoA"
+    text 3: bar<-TTN_GETDISPINFOW(from ours, id 3, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPA(from bar, item 3, 1024, "") -> TTN_GETDISPINFOW(from ours, id 3, other "InfoA", flags 40, lParam 0, hinst 0); "InfoA"
+    text 4: bar<-TTN_GETDISPINFOW(from ours, id 4, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPA(from bar, item 4, 1024, "") -> TTN_GETDISPINFOW(from ours, id 4, other "InfoA", flags 40, lParam 0, hinst 0); "InfoA"
+    text 5: bar<-TTN_GETDISPINFOW(from ours, id 5, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPA(from bar, item 5, 1024, "") -> TTN_GETDISPINFOW(from ours, id 5, other "InfoA", flags 40, lParam 0, hinst 0); "InfoA"
+    text 7: bar<-TTN_GETDISPINFOW(from ours, id 7, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 7, szText "", flags 40, lParam 0, hinst 0); ""
+    add 9 -> 1 flags 0 pane<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 1
+    add pane -> 1 flags 1 pane<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 1
+    text 9: pane<-TTN_GETDISPINFOA(from ours, id 9, szText "", flags 0, lParam 0, hinst 0); ""
+    text pane: pane<-TTN_GETDISPINFOA(from ours, id pane, szText "", flags 1, lParam 0, hinst 0); ""
+    WM_NOTIFYFORMAT: ours NF_REQUERY -> 1 parent WM_NOTIFYFORMAT(from bar, NF_QUERY) -> 1;
+  ANSI parent, TB_SETTOOLTIPS ours, parent silent: parent WM_NOTIFYFORMAT(from ToolbarWindow32, NF_QUERY) -> 1 parent notify -12(from bar, id 102) parent notify -19(from bar, id 102) parent WM_NOTIFYFORMAT(from tooltips_class32, NF_QUERY) -> 1; TB_GETTOOLTIPS ours
+    WM_NOTIFYFORMAT: ours NF_QUERY -> 2; own NF_QUERY -> 2; parent NF_QUERY -> 2; 0 NF_QUERY -> 2;
+    ours asks 1: W -> 0 parent TBN_GETINFOTIPA(from bar, item 1, 1024, "") parent TTN_GETDISPINFOA(from ours, id 1, szText "", flags 40, lParam 55, hinst 0); other "Text" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 1, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    ours asks 2: W -> 0 parent TBN_GETINFOTIPA(from bar, item 2, 1024, "") parent TTN_GETDISPINFOA(from ours, id 2, szText "", flags 40, lParam 55, hinst 0); other "Numbered" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 2, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    ours asks 3: W -> 0 parent TBN_GETINFOTIPA(from bar, item 3, 1024, "") parent TTN_GETDISPINFOA(from ours, id 3, szText "", flags 40, lParam 55, hinst 0); szText "" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 3, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    ours asks 4: W -> 0 parent TBN_GETINFOTIPA(from bar, item 4, 1024, "") parent TTN_GETDISPINFOA(from ours, id 4, szText "", flags 40, lParam 55, hinst 0); other "None" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 4, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    ours asks 5: W -> 0 parent TBN_GETINFOTIPA(from bar, item 5, 1024, "") parent TTN_GETDISPINFOA(from ours, id 5, szText "", flags 40, lParam 55, hinst 0); szText "" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 5, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    ours asks 7: W -> 0; szText "" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 7, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    ours asks bar: W -> 0; szText "" flags 41 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id bar, szText "", flags 1, lParam 55, hinst 0); szText "" flags 1 lParam 55 hinst 0
+    own asks 1: W -> 0 parent TBN_GETINFOTIPA(from bar, item 1, 1024, "") parent TTN_GETDISPINFOA(from own, id 1, szText "", flags 40, lParam 55, hinst 0); other "Text" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id 1, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    own asks 2: W -> 0 parent TBN_GETINFOTIPA(from bar, item 2, 1024, "") parent TTN_GETDISPINFOA(from own, id 2, szText "", flags 40, lParam 55, hinst 0); other "Numbered" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id 2, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    own asks 3: W -> 0 parent TBN_GETINFOTIPA(from bar, item 3, 1024, "") parent TTN_GETDISPINFOA(from own, id 3, szText "", flags 40, lParam 55, hinst 0); szText "" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id 3, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    own asks 4: W -> 0 parent TBN_GETINFOTIPA(from bar, item 4, 1024, "") parent TTN_GETDISPINFOA(from own, id 4, szText "", flags 40, lParam 55, hinst 0); other "None" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id 4, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    own asks 5: W -> 0 parent TBN_GETINFOTIPA(from bar, item 5, 1024, "") parent TTN_GETDISPINFOA(from own, id 5, szText "", flags 40, lParam 55, hinst 0); szText "" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id 5, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    own asks 7: W -> 0; szText "" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id 7, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    own asks bar: W -> 0; szText "" flags 41 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id bar, szText "", flags 1, lParam 55, hinst 0); szText "" flags 1 lParam 55 hinst 0
+    add bar -> 1 flags 41 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 1 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 2 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 3 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 4 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 5 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 7 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    text bar: bar<-TTN_GETDISPINFOW(from ours, id bar, szText "", flags 41, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id bar, szText "", flags 41, lParam 0, hinst 0); ""
+    text 1: bar<-TTN_GETDISPINFOW(from ours, id 1, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPA(from bar, item 1, 1024, "") parent TTN_GETDISPINFOA(from ours, id 1, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 1, other "Text", flags 40, lParam 0, hinst 0); "Text"
+    text 2: bar<-TTN_GETDISPINFOW(from ours, id 2, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPA(from bar, item 2, 1024, "") parent TTN_GETDISPINFOA(from ours, id 2, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 2, other "Numbered", flags 40, lParam 0, hinst 0); "Numbered"
+    text 3: bar<-TTN_GETDISPINFOW(from ours, id 3, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPA(from bar, item 3, 1024, "") parent TTN_GETDISPINFOA(from ours, id 3, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 3, szText "", flags 40, lParam 0, hinst 0); ""
+    text 4: bar<-TTN_GETDISPINFOW(from ours, id 4, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPA(from bar, item 4, 1024, "") parent TTN_GETDISPINFOA(from ours, id 4, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 4, other "None", flags 40, lParam 0, hinst 0); "None"
+    text 5: bar<-TTN_GETDISPINFOW(from ours, id 5, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPA(from bar, item 5, 1024, "") parent TTN_GETDISPINFOA(from ours, id 5, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 5, szText "", flags 40, lParam 0, hinst 0); ""
+    text 7: bar<-TTN_GETDISPINFOW(from ours, id 7, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 7, szText "", flags 40, lParam 0, hinst 0); ""
+    add 9 -> 1 flags 0 pane<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 1
+    add pane -> 1 flags 1 pane<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 1
+    text 9: pane<-TTN_GETDISPINFOA(from ours, id 9, szText "", flags 0, lParam 0, hinst 0); ""
+    text pane: pane<-TTN_GETDISPINFOA(from ours, id pane, szText "", flags 1, lParam 0, hinst 0); ""
+    WM_NOTIFYFORMAT: ours NF_REQUERY -> 1 parent WM_NOTIFYFORMAT(from bar, NF_QUERY) -> 1;
+  ANSI parent, TB_SETTOOLTIPS ours, parent answering TTN_GETDISPINFO: parent WM_NOTIFYFORMAT(from ToolbarWindow32, NF_QUERY) -> 1 parent notify -12(from bar, id 102) parent notify -19(from bar, id 102) parent WM_NOTIFYFORMAT(from tooltips_class32, NF_QUERY) -> 1; TB_GETTOOLTIPS ours
+    WM_NOTIFYFORMAT: ours NF_QUERY -> 2; own NF_QUERY -> 2; parent NF_QUERY -> 2; 0 NF_QUERY -> 2;
+    ours asks 1: W -> 0 parent TBN_GETINFOTIPA(from bar, item 1, 1024, "") parent TTN_GETDISPINFOA(from ours, id 1, szText "", flags 40, lParam 55, hinst 0); szText "ParentA" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 1, szText "", flags 0, lParam 55, hinst 0); other "ParentA" flags 0 lParam 55 hinst 0
+    ours asks 2: W -> 0 parent TBN_GETINFOTIPA(from bar, item 2, 1024, "") parent TTN_GETDISPINFOA(from ours, id 2, szText "", flags 40, lParam 55, hinst 0); szText "ParentA" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 2, szText "", flags 0, lParam 55, hinst 0); other "ParentA" flags 0 lParam 55 hinst 0
+    ours asks 3: W -> 0 parent TBN_GETINFOTIPA(from bar, item 3, 1024, "") parent TTN_GETDISPINFOA(from ours, id 3, szText "", flags 40, lParam 55, hinst 0); szText "ParentA" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 3, szText "", flags 0, lParam 55, hinst 0); other "ParentA" flags 0 lParam 55 hinst 0
+    ours asks 4: W -> 0 parent TBN_GETINFOTIPA(from bar, item 4, 1024, "") parent TTN_GETDISPINFOA(from ours, id 4, szText "", flags 40, lParam 55, hinst 0); szText "ParentA" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 4, szText "", flags 0, lParam 55, hinst 0); other "ParentA" flags 0 lParam 55 hinst 0
+    ours asks 5: W -> 0 parent TBN_GETINFOTIPA(from bar, item 5, 1024, "") parent TTN_GETDISPINFOA(from ours, id 5, szText "", flags 40, lParam 55, hinst 0); szText "ParentA" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 5, szText "", flags 0, lParam 55, hinst 0); other "ParentA" flags 0 lParam 55 hinst 0
+    ours asks 7: W -> 0; szText "" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 7, szText "", flags 0, lParam 55, hinst 0); other "ParentA" flags 0 lParam 55 hinst 0
+    ours asks bar: W -> 0; szText "" flags 41 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id bar, szText "", flags 1, lParam 55, hinst 0); other "ParentA" flags 1 lParam 55 hinst 0
+    own asks 1: W -> 0 parent TBN_GETINFOTIPA(from bar, item 1, 1024, "") parent TTN_GETDISPINFOA(from own, id 1, szText "", flags 40, lParam 55, hinst 0); szText "ParentA" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id 1, szText "", flags 0, lParam 55, hinst 0); other "ParentA" flags 0 lParam 55 hinst 0
+    own asks 2: W -> 0 parent TBN_GETINFOTIPA(from bar, item 2, 1024, "") parent TTN_GETDISPINFOA(from own, id 2, szText "", flags 40, lParam 55, hinst 0); szText "ParentA" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id 2, szText "", flags 0, lParam 55, hinst 0); other "ParentA" flags 0 lParam 55 hinst 0
+    own asks 3: W -> 0 parent TBN_GETINFOTIPA(from bar, item 3, 1024, "") parent TTN_GETDISPINFOA(from own, id 3, szText "", flags 40, lParam 55, hinst 0); szText "ParentA" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id 3, szText "", flags 0, lParam 55, hinst 0); other "ParentA" flags 0 lParam 55 hinst 0
+    own asks 4: W -> 0 parent TBN_GETINFOTIPA(from bar, item 4, 1024, "") parent TTN_GETDISPINFOA(from own, id 4, szText "", flags 40, lParam 55, hinst 0); szText "ParentA" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id 4, szText "", flags 0, lParam 55, hinst 0); other "ParentA" flags 0 lParam 55 hinst 0
+    own asks 5: W -> 0 parent TBN_GETINFOTIPA(from bar, item 5, 1024, "") parent TTN_GETDISPINFOA(from own, id 5, szText "", flags 40, lParam 55, hinst 0); szText "ParentA" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id 5, szText "", flags 0, lParam 55, hinst 0); other "ParentA" flags 0 lParam 55 hinst 0
+    own asks 7: W -> 0; szText "" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id 7, szText "", flags 0, lParam 55, hinst 0); other "ParentA" flags 0 lParam 55 hinst 0
+    own asks bar: W -> 0; szText "" flags 41 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id bar, szText "", flags 1, lParam 55, hinst 0); other "ParentA" flags 1 lParam 55 hinst 0
+    add bar -> 1 flags 41 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 1 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 2 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 3 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 4 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 5 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 7 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    text bar: bar<-TTN_GETDISPINFOW(from ours, id bar, szText "", flags 41, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id bar, szText "", flags 41, lParam 0, hinst 0); ""
+    text 1: bar<-TTN_GETDISPINFOW(from ours, id 1, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPA(from bar, item 1, 1024, "") parent TTN_GETDISPINFOA(from ours, id 1, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 1, szText "ParentA", flags 40, lParam 0, hinst 0); "ParentA"
+    text 2: bar<-TTN_GETDISPINFOW(from ours, id 2, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPA(from bar, item 2, 1024, "") parent TTN_GETDISPINFOA(from ours, id 2, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 2, szText "ParentA", flags 40, lParam 0, hinst 0); "ParentA"
+    text 3: bar<-TTN_GETDISPINFOW(from ours, id 3, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPA(from bar, item 3, 1024, "") parent TTN_GETDISPINFOA(from ours, id 3, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 3, szText "ParentA", flags 40, lParam 0, hinst 0); "ParentA"
+    text 4: bar<-TTN_GETDISPINFOW(from ours, id 4, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPA(from bar, item 4, 1024, "") parent TTN_GETDISPINFOA(from ours, id 4, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 4, szText "ParentA", flags 40, lParam 0, hinst 0); "ParentA"
+    text 5: bar<-TTN_GETDISPINFOW(from ours, id 5, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPA(from bar, item 5, 1024, "") parent TTN_GETDISPINFOA(from ours, id 5, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 5, szText "ParentA", flags 40, lParam 0, hinst 0); "ParentA"
+    text 7: bar<-TTN_GETDISPINFOW(from ours, id 7, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 7, szText "", flags 40, lParam 0, hinst 0); ""
+    add 9 -> 1 flags 0 pane<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 1
+    add pane -> 1 flags 1 pane<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 1
+    text 9: pane<-TTN_GETDISPINFOA(from ours, id 9, szText "", flags 0, lParam 0, hinst 0); ""
+    text pane: pane<-TTN_GETDISPINFOA(from ours, id pane, szText "", flags 1, lParam 0, hinst 0); ""
+    WM_NOTIFYFORMAT: ours NF_REQUERY -> 1 parent WM_NOTIFYFORMAT(from bar, NF_QUERY) -> 1;
+  ANSI parent, TB_SETTOOLTIPS ours, parent answering TBN_GETINFOTIP: parent WM_NOTIFYFORMAT(from ToolbarWindow32, NF_QUERY) -> 1 parent notify -12(from bar, id 102) parent notify -19(from bar, id 102) parent WM_NOTIFYFORMAT(from tooltips_class32, NF_QUERY) -> 1; TB_GETTOOLTIPS ours
+    WM_NOTIFYFORMAT: ours NF_QUERY -> 2; own NF_QUERY -> 2; parent NF_QUERY -> 2; 0 NF_QUERY -> 2;
+    ours asks 1: W -> 0 parent TBN_GETINFOTIPA(from bar, item 1, 1024, ""); other "InfoA" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 1, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    ours asks 2: W -> 0 parent TBN_GETINFOTIPA(from bar, item 2, 1024, ""); other "InfoA" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 2, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    ours asks 3: W -> 0 parent TBN_GETINFOTIPA(from bar, item 3, 1024, ""); other "InfoA" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 3, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    ours asks 4: W -> 0 parent TBN_GETINFOTIPA(from bar, item 4, 1024, ""); other "InfoA" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 4, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    ours asks 5: W -> 0 parent TBN_GETINFOTIPA(from bar, item 5, 1024, ""); other "InfoA" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 5, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    ours asks 7: W -> 0; szText "" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id 7, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    ours asks bar: W -> 0; szText "" flags 41 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from ours, id bar, szText "", flags 1, lParam 55, hinst 0); szText "" flags 1 lParam 55 hinst 0
+    own asks 1: W -> 0 parent TBN_GETINFOTIPA(from bar, item 1, 1024, ""); other "InfoA" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id 1, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    own asks 2: W -> 0 parent TBN_GETINFOTIPA(from bar, item 2, 1024, ""); other "InfoA" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id 2, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    own asks 3: W -> 0 parent TBN_GETINFOTIPA(from bar, item 3, 1024, ""); other "InfoA" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id 3, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    own asks 4: W -> 0 parent TBN_GETINFOTIPA(from bar, item 4, 1024, ""); other "InfoA" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id 4, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    own asks 5: W -> 0 parent TBN_GETINFOTIPA(from bar, item 5, 1024, ""); other "InfoA" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id 5, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    own asks 7: W -> 0; szText "" flags 40 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id 7, szText "", flags 0, lParam 55, hinst 0); szText "" flags 0 lParam 55 hinst 0
+    own asks bar: W -> 0; szText "" flags 41 lParam 55 hinst 0; A -> 0 parent TTN_GETDISPINFOA(from own, id bar, szText "", flags 1, lParam 55, hinst 0); szText "" flags 1 lParam 55 hinst 0
+    add bar -> 1 flags 41 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 1 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 2 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 3 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 4 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 5 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    add 7 -> 1 flags 40 bar<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 2
+    text bar: bar<-TTN_GETDISPINFOW(from ours, id bar, szText "", flags 41, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id bar, szText "", flags 41, lParam 0, hinst 0); ""
+    text 1: bar<-TTN_GETDISPINFOW(from ours, id 1, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPA(from bar, item 1, 1024, "") -> TTN_GETDISPINFOW(from ours, id 1, other "InfoA", flags 40, lParam 0, hinst 0); "InfoA"
+    text 2: bar<-TTN_GETDISPINFOW(from ours, id 2, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPA(from bar, item 2, 1024, "") -> TTN_GETDISPINFOW(from ours, id 2, other "InfoA", flags 40, lParam 0, hinst 0); "InfoA"
+    text 3: bar<-TTN_GETDISPINFOW(from ours, id 3, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPA(from bar, item 3, 1024, "") -> TTN_GETDISPINFOW(from ours, id 3, other "InfoA", flags 40, lParam 0, hinst 0); "InfoA"
+    text 4: bar<-TTN_GETDISPINFOW(from ours, id 4, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPA(from bar, item 4, 1024, "") -> TTN_GETDISPINFOW(from ours, id 4, other "InfoA", flags 40, lParam 0, hinst 0); "InfoA"
+    text 5: bar<-TTN_GETDISPINFOW(from ours, id 5, szText "", flags 40, lParam 0, hinst 0) parent TBN_GETINFOTIPA(from bar, item 5, 1024, "") -> TTN_GETDISPINFOW(from ours, id 5, other "InfoA", flags 40, lParam 0, hinst 0); "InfoA"
+    text 7: bar<-TTN_GETDISPINFOW(from ours, id 7, szText "", flags 40, lParam 0, hinst 0) -> TTN_GETDISPINFOW(from ours, id 7, szText "", flags 40, lParam 0, hinst 0); ""
+    add 9 -> 1 flags 0 pane<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 1
+    add pane -> 1 flags 1 pane<-WM_NOTIFYFORMAT(from ours, NF_QUERY) -> 1
+    text 9: pane<-TTN_GETDISPINFOA(from ours, id 9, szText "", flags 0, lParam 0, hinst 0); ""
+    text pane: pane<-TTN_GETDISPINFOA(from ours, id pane, szText "", flags 1, lParam 0, hinst 0); ""
+    WM_NOTIFYFORMAT: ours NF_REQUERY -> 1 parent WM_NOTIFYFORMAT(from bar, NF_QUERY) -> 1;
+done

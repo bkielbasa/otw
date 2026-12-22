@@ -252,6 +252,11 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
             let parent = ctx.shared.borrow().gui.window(hwnd).map(|w| w.parent).unwrap_or(0);
             with_toolbar(ctx, hwnd, |t| t.parent = parent);
             give_bar_font(ctx, hwnd);
+            // The parent asked WM_NOTIFYFORMAT (#1296; tb1296.c, run
+            // 50988969783, comctl32 versions 5 and 6).
+            if parent != 0 {
+                user::send(ctx, memory, parent, 0x0055 /* WM_NOTIFYFORMAT */, hwnd, 3 /* NF_QUERY */);
+            }
             0
         }
         0x0002 => {
