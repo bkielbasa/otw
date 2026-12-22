@@ -982,14 +982,15 @@ pub(crate) mod tests {
         let (mut m, location, _) = rg_machine(&dir);
         let (installer, download) = rg_zip(&dir);
         let x64 = pe(0x8664, b"rg");
-        std::fs::write(
-            &download,
+        // A 32-bit ARM program runs nowhere (an x64 one runs on ARM64 too,
+        // under the interpreter, #1338).
+        let zip_of = |rg: &[u8]| {
             crate::zip::build(&[
-                ("ripgrep-16.0.0-x86_64-pc-windows-msvc/rg.exe", &x64),
-                ("ripgrep-16.0.0-x86_64-pc-windows-msvc/other.exe", &pe(0x8664, b"o")),
-            ]),
-        )
-        .unwrap();
+                ("ripgrep-16.0.0-x86_64-pc-windows-msvc/rg.exe", rg),
+                ("ripgrep-16.0.0-x86_64-pc-windows-msvc/other.exe", &pe(0x1C4, b"o")),
+            ])
+        };
+        std::fs::write(&download, zip_of(&pe(0x1C4, b"rg"))).unwrap();
         let rg = m.apps[0].clone();
         let new = NewVersion {
             installer: &installer,
@@ -998,14 +999,16 @@ pub(crate) mod tests {
             version: "16.0.0",
         };
         let err = update_on(&mut m, &mut RealFiles, &rg, &new, &Arch::Arm64).unwrap_err();
-        assert!(err.to_string().contains("rg.exe is an x64 program"), "{err}");
+        assert!(err.to_string().contains("rg.exe is made for arm processors"), "{err}");
         let old = location.join("ripgrep-15.2.0-x86_64-pc-windows-msvc");
         assert_eq!(std::fs::read(old.join("rg.exe")).unwrap(), b"MZ rg 15");
         assert!(!location.join("ripgrep-16.0.0-x86_64-pc-windows-msvc").exists());
         assert_eq!(std::fs::read_dir(location.parent().unwrap()).unwrap().count(), 1);
         assert_eq!(value(&m, "DisplayVersion"), "15.2.0");
-        // On x64 it is put in place; a program the manifest does not
-        // name is not looked at (other.exe is the wrong processor there too).
+        // With an x64 rg.exe it is put in place, on x64 as on ARM64; a
+        // program the manifest does not name is not looked at (other.exe
+        // is for the wrong processor on both).
+        std::fs::write(&download, zip_of(&x64)).unwrap();
         update_on(&mut m, &mut RealFiles, &rg, &new, &Arch::X64).unwrap();
         // An arm64 exe on ARM64 passes beside an unnamed x64 one.
         let (mut m2, _, _) = rg_machine(&temp_dir("portable-zip-arch2"));

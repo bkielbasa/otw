@@ -201,9 +201,19 @@ impl std::fmt::Display for NoChoice {
     }
 }
 
-/// Ranks every installer that can be used; best first.
+/// Whether OTW on `on` runs an installer of this architecture, and the
+/// program it installs, under its interpreter: an x86 or x64 one on ARM64
+/// (#1323, #1338). The processor itself runs every other one that runs.
+pub fn interpreted(installer: Option<&Arch>, on: &Arch) -> bool {
+    *on == Arch::Arm64 && matches!(installer, Some(Arch::X86 | Arch::X64))
+}
+
+/// Ranks every installer that can be used; best first. One the processor
+/// runs itself comes before any that needs the interpreter, whatever its
+/// type: an ARM64 msi before an x64 setup program on ARM64, since the
+/// program installed is interpreted, and many times slower, ever after.
 pub fn rank<'a>(installers: &'a [Installer], prefs: &Preferences) -> Vec<&'a Installer> {
-    let mut scored: Vec<(usize, (Support, u8, u8, u8), &Installer)> = installers
+    let mut scored: Vec<(usize, (bool, Support, u8, u8, u8), &Installer)> = installers
         .iter()
         .enumerate()
         .filter_map(|(i, inst)| {
@@ -212,12 +222,13 @@ pub fn rank<'a>(installers: &'a [Installer], prefs: &Preferences) -> Vec<&'a Ins
             if group == Support::Packaged && !prefs.allow_packaged {
                 return None;
             }
+            let direct = !interpreted(inst.architecture.as_ref(), &prefs.arch);
             let locale = match (&inst.locale, &prefs.locale) {
                 (Some(have), Some(want)) if have.eq_ignore_ascii_case(want) => 2,
                 (None, _) => 1,
                 _ => 0,
             };
-            Some((i, (group, arch, type_rank, locale), inst))
+            Some((i, (direct, group, arch, type_rank, locale), inst))
         })
         .collect();
     scored.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
@@ -536,6 +547,37 @@ mod tests {
     }
 
     #[test]
+    fn arm64_takes_what_its_processor_runs_before_what_is_interpreted() {
+        // Of two setup programs the ARM64 one; an ARM64 msi before an x86
+        // or x64 setup program, though a setup program is the better type.
+        for other in [Arch::X86, Arch::X64] {
+            let list = [
+                inst(Some(other.clone()), "nullsoft", None, "other.exe"),
+                inst(Some(Arch::Arm64), "wix", None, "arm64.msi"),
+            ];
+            assert_eq!(choose(&list, &prefs(Arch::Arm64)).unwrap().installer.url, "arm64.msi");
+            assert!(interpreted(Some(&other), &Arch::Arm64));
+        }
+        // On x64 the processor runs x86 itself: the type decides, as before.
+        let list = [
+            inst(Some(Arch::X86), "nullsoft", None, "x86.exe"),
+            inst(Some(Arch::X64), "wix", None, "x64.msi"),
+        ];
+        assert_eq!(choose(&list, &prefs(Arch::X64)).unwrap().installer.url, "x86.exe");
+        assert!(!interpreted(Some(&Arch::X86), &Arch::X64));
+        assert!(!interpreted(Some(&Arch::Arm64), &Arch::Arm64));
+        assert!(!interpreted(Some(&Arch::Neutral), &Arch::Arm64));
+        assert!(!interpreted(None, &Arch::Arm64));
+        // With nothing for the processor itself, the interpreted ones as
+        // ranked: x86 before x64.
+        let list = [
+            inst(Some(Arch::X64), "nullsoft", None, "x64.exe"),
+            inst(Some(Arch::X86), "nullsoft", None, "x86.exe"),
+        ];
+        assert_eq!(choose(&list, &prefs(Arch::Arm64)).unwrap().installer.url, "x86.exe");
+    }
+
+    #[test]
     fn arm64_packaged_x64_installers_stay_packaged() {
         // A Store package is a Store package first; on x64 the same.
         let m = fixture("windowsterminal-1.25.yaml");
@@ -544,8 +586,10 @@ mod tests {
             Err(NoChoice::OnlyPackaged { .. })
         ));
         match choose(&m.installers, &prefs(Arch::Arm64)) {
-            // The x86 package too: ARM64 Windows runs x86 programs.
-            Err(NoChoice::OnlyPackaged { available }) => assert_eq!(available, ["x86 msix", "arm64 msix"]),
+            // The x86 and x64 packages too: OTW on ARM64 runs those programs.
+            Err(NoChoice::OnlyPackaged { available }) => {
+                assert_eq!(available, ["x86 msix", "x64 msix", "arm64 msix"])
+            }
             r => panic!("unexpected {r:?}"),
         }
         // Asked for packages too, an x64 one is taken.
