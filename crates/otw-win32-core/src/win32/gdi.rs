@@ -29,6 +29,7 @@ mod dib_view;
 mod font;
 mod enum_fonts;
 mod shapes;
+pub mod strikes;
 mod text;
 mod api;
 mod objects;
@@ -48,6 +49,8 @@ mod out_precision_tests;
 mod enum_fonts_tests;
 #[cfg(test)]
 mod raster_tests;
+#[cfg(test)]
+mod stretch_tests;
 #[cfg(test)]
 mod mixed_scaled_tests;
 #[cfg(test)]
@@ -362,9 +365,17 @@ impl LogFont {
     /// The bitmap face GDI draws this font with: the System font's own
     /// face for "System" (it has one size, 16 pixels at 96 dpi, which
     /// Windows' font mapper picks for any height up to it), else the face
-    /// nearest its cell height (at least `smallest_cell`) and weight.
+    /// nearest its cell height (at least `smallest_cell`) and weight; a
+    /// raster font the mapper stretches is its strike stretched
+    /// (`stretched`, #1269).
     pub fn face(&self) -> &'static FontFace {
-        if self.face.eq_ignore_ascii_case(b"System") && self.cell_height() <= 16 {
+        if let Some(stretched) = self.stretched() {
+            return stretched;
+        }
+        // (The System font is its one strike at any height the mapper
+        // gives a raster font: hfont1255.c, #1269; a stock one, which it
+        // does not stretch, up to 16.)
+        if self.face.eq_ignore_ascii_case(b"System") && (self.cell_height() <= 16 || self.stretch().is_some()) {
             return gfx::system_face();
         }
         gfx::pick_face(self.drawn_cell(), self.weight >= 600)
@@ -380,6 +391,45 @@ impl LogFont {
         let name = crate::win32::unicode::ansi_to_string(&self.face);
         let smallest = self.raster() && ["MS Sans Serif", "Courier"].iter().any(|n| n.eq_ignore_ascii_case(name.trim()));
         if smallest { self.cell_height().max(13) } else { self.cell_height() }
+    }
+
+    /// The strike and stretch Windows' mapper gives this raster font for
+    /// its height and width (`strikes::pick`); None for no raster font, one
+    /// whose strikes are not in the table (Terminal, #1455), or one of
+    /// PROOF_QUALITY, which Windows never stretches (the stock fonts:
+    /// ANSI_VAR_FONT, MS Sans Serif 12 by 9, is the cell of 13 and 5 wide,
+    /// raster1290.c round stock1425, #1425, where at DEFAULT_QUALITY 12 by
+    /// 9 is the cell of 16, hfont1255.c round wid1269).
+    pub fn stretch(&self) -> Option<strikes::Stretch> {
+        if !self.raster() || self.quality == 2 {
+            return None;
+        }
+        let name = crate::win32::unicode::ansi_to_string(&self.face);
+        strikes::strikes(&name).map(|strikes| strikes::pick(strikes, self.height, self.width))
+    }
+
+    /// The face of a raster font the mapper stretches: OTW's face of the
+    /// strike's cell stretched as Windows stretches the strike, pixel for
+    /// pixel (`gfx::stretched_face`; MS Sans Serif at 32 is the cell of
+    /// 16 twice up and along, at no height and a width of 14 twice
+    /// along). None where it is not stretched, or OTW has no face of the
+    /// strike's cell (its are 11, 13, 16, 20, 24, 32, 40 and 52 high and
+    /// the System font's 16, not Windows' strikes, #1455): there the face
+    /// nearest the cell height, as for the others.
+    fn stretched(&self) -> Option<&'static FontFace> {
+        let stretch = self.stretch().filter(|s| (s.along, s.up) != (1, 1))?;
+        let cell = stretch.strike.cell;
+        let system = self.face.eq_ignore_ascii_case(b"System");
+        let face = if system { gfx::system_face() } else { gfx::pick_face(cell, false) };
+        let bold = if self.weight >= 600 && !system {
+            Some(gfx::pick_face(cell, true)).filter(|bold| bold.height == cell)
+        } else {
+            None
+        };
+        if face.height != cell || (self.weight >= 600 && !system && bold.is_none()) {
+            return None;
+        }
+        Some(gfx::stretched_face(face, stretch.along, stretch.up, bold))
     }
 
     /// The raster font a DC with these attributes draws this LOGFONT (as
@@ -1148,8 +1198,19 @@ impl GdiState {
 
     /// The bitmap face a DC with these attributes draws its font in, on
     /// the device (`LogFont::on_device`).
+    ///
+    /// The stock System fonts (SYSTEM_FONT, DEVICE_DEFAULT_FONT) are
+    /// realized with no height and width, though GetObject says 16 by 7:
+    /// on Windows they are 16 device pixels high at every scale, 5 where
+    /// a logical unit is 3 pixels up, never stretched as CreateFont's 16
+    /// is (measured: scripts/windows-oracle/ext1405.c round scale1436,
+    /// #1436; in MM_TEXT both are the cell of 16).
     pub fn dc_raster(&self, attrs: &DcAttrs) -> DeviceFont {
-        self.font(attrs.font).on_device(attrs)
+        let mut font = self.font(attrs.font);
+        if Self::is_stock(attrs.font) && font.face.eq_ignore_ascii_case(b"System") {
+            (font.height, font.width) = (0, 0);
+        }
+        font.on_device(attrs)
     }
 
     fn palette_of(&self, dc: &DcAttrs) -> Vec<Rgb> {

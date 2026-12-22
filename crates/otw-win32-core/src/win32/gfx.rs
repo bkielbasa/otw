@@ -1835,6 +1835,12 @@ pub struct FontFace {
     /// rendered from DejaVu Sans).
     pub average: i32,
     pub glyphs: Vec<Glyph>,
+    /// How many times a face of the font file is stretched along the
+    /// page and up it (`stretched_face`); (1, 1) for the file's own.
+    pub stretch: (i32, i32),
+    /// tmMaxCharWidth where it is not the widest glyph's advance (a bold
+    /// stretch's, `stretched_face`); 0 for that.
+    pub widest: i32,
 }
 
 pub struct Glyph {
@@ -1871,6 +1877,9 @@ impl FontFace {
     }
 
     pub fn max_width(&self) -> i32 {
+        if self.widest > 0 {
+            return self.widest;
+        }
         self.glyphs
             .iter()
             .map(|glyph| glyph.advance)
@@ -1887,6 +1896,74 @@ impl FontFace {
         let row = y as usize * glyph.stride;
         glyph.bits[row + x as usize / 8] & (0x80 >> (x % 8)) != 0
     }
+
+    /// The rows of the cell an underline covers: the one under the
+    /// ascent, and in a stretch that row stretched (measured:
+    /// scripts/windows-oracle/hfont1255.c round str1269, #1269: MS Sans
+    /// Serif's cell of 16 twice is underlined 2 rows deep at 28).
+    pub fn underline_rows(&self) -> core::ops::Range<i32> {
+        let up = self.stretch.1;
+        self.ascent + up..self.ascent + 2 * up
+    }
+
+    /// The rows of the cell a strikeout covers: two thirds up the
+    /// ascent, stretched as the face is (round str1269).
+    pub fn strikeout_rows(&self) -> core::ops::Range<i32> {
+        let up = self.stretch.1;
+        let row = (self.ascent / up) * 2 / 3 * up;
+        row..row + up
+    }
+}
+
+/// `face` stretched `along` times along the page and `up` times up it,
+/// each pixel a block of `along` by `up`, as Windows' GDI stretches a
+/// raster font by whole multiples (measured: scripts/windows-oracle/
+/// hfont1255.c round str1269, #1269: every stretch of MS Sans Serif,
+/// Courier and the System font, 2 to 4 up, 1 to 3 along, is the strike's
+/// ink replicated pixel for pixel, its underline and strikeout too).
+/// Emboldened (`bold`, the strike's bold face) after the stretch, a
+/// column more each glyph (Windows: 'l' 4 is 5 bold at 13 twice, "Hello"
+/// 5 wider), though TEXTMETRIC's average and greatest widths are the
+/// bold strike's stretched (12 and 24 of 6 and 12). Made once each.
+pub fn stretched_face(face: &'static FontFace, along: i32, up: i32, bold: Option<&'static FontFace>) -> &'static FontFace {
+    type Key = (usize, i32, i32, bool);
+    static MADE: std::sync::Mutex<Vec<(Key, &'static FontFace)>> = std::sync::Mutex::new(Vec::new());
+    let key = (face as *const FontFace as usize, along, up, bold.is_some());
+    let mut made = MADE.lock().expect("stretched faces");
+    if let Some(&(_, done)) = made.iter().find(|(k, _)| *k == key) {
+        return done;
+    }
+    let extra = i32::from(bold.is_some());
+    let glyphs = face
+        .glyphs
+        .iter()
+        .map(|glyph| {
+            let advance = glyph.advance * along + extra;
+            let stride = (advance as usize).div_ceil(8);
+            let mut bits = vec![0u8; stride * (face.height * up) as usize];
+            let source = |x: i32, y: i32| x >= 0 && x < glyph.advance * along && glyph.bits[(y / up) as usize * glyph.stride + (x / along) as usize / 8] & (0x80 >> ((x / along) % 8)) != 0;
+            for y in 0..face.height * up {
+                for x in 0..advance {
+                    if source(x, y) || (extra == 1 && source(x - 1, y)) {
+                        bits[y as usize * stride + x as usize / 8] |= 0x80 >> (x % 8);
+                    }
+                }
+            }
+            Glyph { advance, stride, bits }
+        })
+        .collect();
+    let stretched: &'static FontFace = Box::leak(Box::new(FontFace {
+        bold: face.bold || bold.is_some(),
+        system: face.system,
+        height: face.height * up,
+        ascent: face.ascent * up,
+        average: bold.unwrap_or(face).average_width() * along,
+        glyphs,
+        stretch: (along, up),
+        widest: bold.map_or(0, |b| b.max_width() * along),
+    }));
+    made.push((key, stretched));
+    stretched
 }
 
 static FONT_BLOB: &[u8] = include_bytes!("../../../../binaries/fonts/OTWSANS.FNT");
@@ -2016,6 +2093,8 @@ fn parse_font(blob: &[u8]) -> Vec<FontFace> {
             ascent,
             average,
             glyphs,
+            stretch: (1, 1),
+            widest: 0,
         });
     }
     faces
@@ -2069,10 +2148,9 @@ pub fn draw_text(
         }
         pen_x += glyph.advance;
     }
-    if underline {
-        let uy = y + face.ascent + 1;
+    for uy in face.underline_rows().filter(|_| underline) {
         for px in x..pen_x {
-            target.plot(px, uy, color, R2_COPYPEN);
+            target.plot(px, y + uy, color, R2_COPYPEN);
         }
     }
     pen_x - x

@@ -1,9 +1,10 @@
 ---
 program: hfont1255.c
-issues: [1255]
-prints: "for the seven raster fonts, the TEXTMETRIC each height and width selects in MM_TEXT, then in fourteen mapping modes and world transforms TEXTMETRIC, the extent, GetCharWidth32, GetTextFace and the device ink of a drawn string"
+issues: [1255, 1269]
+prints: "for the seven raster fonts, the TEXTMETRIC each height and width selects in MM_TEXT (and, run as `hfont1255.exe str1269`, stretched fonts' styles and ink, #1269), then in fourteen mapping modes and world transforms TEXTMETRIC, the extent, GetCharWidth32, GetTextFace and the device ink of a drawn string"
 kept_as:
   - crates/otw-win32-core/src/win32/gdi/testdata/hfont1255-windows.txt
+  - crates/otw-win32-core/src/win32/gdi/testdata/str1269-windows.txt
 ---
 
 # hfont1255: `hfont1255.c`
@@ -30,7 +31,60 @@ the same line for line, Server 2025's is kept.
   along, to come nearer a height or a width: MS Sans Serif's cell of 16
   is 32 at lfHeight 32 (twice, its average width 14), 13 is 26 and 39,
   20 is 40; a width of 11 or more doubles it along the page (average 14),
-  18 triples it. OTW's bitmap faces do not stretch (#1255 leaves it).
+  18 triples it. OTW stretches them since #1269 (below).
 - Turned by 30 degrees every raster font is Arial (GetTextFace says so,
   TMPF_TRUETYPE set); turned by 90 degrees it stays the raster font,
   its ink turned.
+
+## The mapper's stretch (#1269)
+
+Every `pick` line is one of the face's strikes stretched a whole number
+of times up the page (1 to 8) and along it (1 to 5). The strikes (the
+lines no stretch of a smaller one gives): MS Sans Serif 13 16 20 24 25 29
+(two, internal leading 5 and 6) 36 37 46; MS Serif 10 11 13 16 19 20 21 23
+27 (two) 33 35 43; Courier 13 16 20 25; System 16; Fixedsys 15; Small
+Fonts 3 5 6 8 10 (two, 4 and 5 wide; the second only a width gives) 11
+12 13. Terminal's lines are other strikes (#1455).
+
+Round `wid1269` (`hfont1255.exe wid1269`: `font` and `pick` lines for MS
+Sans Serif, MS Serif, Courier, System and Small Fonts at lfHeight -11,
+-13, 8, 10, 12, 13, 14, 16, 20, 24, 26, 32 and 40 with lfWidth 1 to 30),
+run 51176785123 (2026-12-22, Server 2025 and 2022 the same, branch
+`ci-1269`), kept as `wid1269-windows.txt`.
+
+Fitted to both (`gdi/strikes.rs`, replayed by `gdi/raster_tests.rs`):
+each strike is tried 1 to 8 times up, along as many times (5 at most) or,
+with a width, the multiple of its average nearest the width; the cost, in
+tenths of a pixel, is 10 a pixel short of the height, 30 and 20 a pixel
+over it, 6 + 2 x the stretch up for a stretch; with no width 25 for a
+stretch along unlike the one up; with a width 5 a pixel of average short
+of it, 6 and 4 a pixel over it, 44 and 10 a step for a stretch along
+unlike the one up. The cheapest wins, the first of equals (smallest
+strike, fewest times up). A negative height is held to the em at the
+candidate's proportion (em x cell / (cell - internal leading)): the
+System font's cell of 16 twice at -23, once at -22. With no width all but
+30 of 966 lines (Courier from 58 up and at -58, fixed pitch; MS Serif at
+-59 and 91, MS Sans Serif at 91, the System font at 92, 18 of Small
+Fonts); with a width 2135 of 2430 (#1473; cell, internal leading and
+average width compared). Under PROOF_QUALITY Windows
+does not stretch (the stock ANSI_VAR_FONT, MS Sans Serif 12 by 9, is the
+cell of 13 and 5 wide, raster1290.c round stock1425, where at
+DEFAULT_QUALITY 12 by 9 is the cell of 16).
+
+Round `str1269` (`hfont1255.exe str1269`; `str FACE h H w W style STYLE tm
+... cw l W ext CX ink L T R B line L T R B rep NX NY MISS`), run
+51175070181 (2026-12-22, Server 2025 and 2022 the same, a workflow with
+this step alone on branch `ci-1269`), kept as `str1269-windows.txt` and
+replayed by `gdi/stretch_tests.rs`: MS Sans Serif at 13, 16, 26, 32, 39,
+64, no height with width 14 and 32 with width 21, Courier at 26 and the
+System font at 32, plain, bold, italic, underlined and struck out.
+
+- A stretch is the strike's pixels replicated, NX by NY each (0 pixels
+  differ, plain, underlined and struck out); the underline and
+  strikeout are the strike's rows stretched (2 deep at twice).
+- Bold is emboldened after the stretch: a column more each character
+  ('l' 4 at the cell of 13 twice is 5 bold, "Hello" 48 is 53), though
+  tmAveCharWidth and tmMaxCharWidth are the bold strike's stretched (12
+  and 24 of 6 and 12); tmOverhang 1.
+- Italic is sheared after the stretch: tmOverhang is (tmHeight - 1) / 2
+  (12 at 26, 15 at 32, 19 at 39).

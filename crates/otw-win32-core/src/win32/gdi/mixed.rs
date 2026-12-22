@@ -768,16 +768,10 @@ fn draw_placed(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, (x, y):
         let mut sub = Target { surface: target.surface, clip: &clip };
         let color = dctx.text_color();
         draw(&mut sub, face, mixed, sx, sy, steps, color, dctx.font.quality != 3);
-        if dctx.font.underline {
-            let uy = sy + face.ascent + 1;
+        let lines = [(dctx.font.underline, face.underline_rows()), (dctx.font.strike, face.strikeout_rows())];
+        for row in lines.into_iter().filter(|line| line.0).flat_map(|line| line.1) {
             for px in sx..sx + width {
-                sub.plot(px, uy, color, gfx::R2_COPYPEN);
-            }
-        }
-        if dctx.font.strike {
-            let ky = sy + face.ascent * 2 / 3;
-            for px in sx..sx + width {
-                sub.plot(px, ky, color, gfx::R2_COPYPEN);
+                sub.plot(px, sy + row, color, gfx::R2_COPYPEN);
             }
         }
         if align & 1 != 0 {

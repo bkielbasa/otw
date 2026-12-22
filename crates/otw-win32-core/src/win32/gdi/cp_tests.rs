@@ -150,8 +150,9 @@ fn ta_updatecp_leaves_the_position_where_windows_does() {
     assert_eq!(wrong, Vec::<String>::new());
     if dejavu {
         // ((5637, 243) before #1454 gave MM_LOMETRIC Windows' extents and
-        // its 600 lines were left out, #1462.)
-        assert_eq!((checked, other_width), (6225, 255));
+        // its 600 lines were left out, #1462; (6225, 255) before a raster
+        // font was Windows' strike stretched, #1269.)
+        assert_eq!((checked, other_width), (6258, 222));
     }
 }
 

@@ -137,7 +137,7 @@ fn probe_dc(ctx: &ApiContext, memory: &mut Reads, font: &str, mode: &str) -> u32
 fn text_extents_of_no_text_are_zero_by_zero_as_windows() {
     let (ctx, mut memory) = setup();
     let mut wrong = Vec::new();
-    let (mut checked, mut skipped) = (0, 0);
+    let mut checked = 0;
     for font in ["arial", "mssans", "system", "guifont"] {
         for mode in ["text", "aniso2x3"] {
             let hdc = probe_dc(&ctx, &mut memory, font, mode);
@@ -145,13 +145,6 @@ fn text_extents_of_no_text_are_zero_by_zero_as_windows() {
                 let prefix = format!("{font} {mode}");
                 for ours in ours_for(&ctx, &mut memory, hdc, &prefix, label) {
                     let line = WINDOWS_1405.lines().find(|l| l.split_once(": ").map(|l| l.0) == ours.split_once(": ").map(|o| o.0)).unwrap_or_else(|| panic!("no line for {ours}"));
-                    // (A raster font on a scaled DC makes a line a pixel
-                    // too high where Windows scales its height back, an
-                    // issue of its own: the system font 17 for 5.)
-                    if font != "arial" && font != "guifont" && mode == "aniso2x3" && (ours.contains("GetTabbedTextExtentW \"\"") || ours.contains("SINGLELINE) \"\"")) {
-                        skipped += 1;
-                        continue;
-                    }
                     checked += 1;
                     if line != ours {
                         wrong.push(format!("windows {line}\n    ours {ours}"));
@@ -161,5 +154,92 @@ fn text_extents_of_no_text_are_zero_by_zero_as_windows() {
         }
     }
     assert_eq!(wrong, Vec::<String>::new());
-    assert_eq!((checked, skipped), (8 * 46 - 6, 6));
+    assert_eq!(checked, 8 * 46);
 }
+
+const WINDOWS_1436: &str = include_str!("testdata/scale1436-windows.txt");
+
+/// A raster font's line height on a scaled DC (#1436, `testdata/
+/// scale1436-windows.txt`, ext1405.c's round scale1436, run 51159216125,
+/// Server 2025 and 2022 the same): MS Sans Serif -13, the stock System
+/// font and the System font at 16, with and without a width of 7, in
+/// MM_ANISOTROPIC with a window of 1, 2 and 3 and seven viewports:
+/// tmHeight, the extent of "X", DrawTextW DT_SINGLELINE|DT_CALCRECT's
+/// and GetTabbedTextExtentW's height of "" and "X". A cell of 16 where a
+/// logical unit is 2, 3 or 4 pixels up the page is stretched that many
+/// times and scaled back (16, as MM_TEXT's); the stock System font is no
+/// height (16 device pixels: 5 at three).
+#[test]
+fn a_raster_fonts_line_height_on_a_scaled_dc_is_the_stretched_face_scaled_back() {
+    let (ctx, mut memory) = setup();
+    let (mut checked, mut halves, mut wrong, mut no_face) = (0, 0, Vec::new(), Vec::new());
+    for line in WINDOWS_1436.lines() {
+        // scale FONT VXxVY/WxW: tm H A D EL X CX CY dt0 R B dtX R B tab0 H tabX H
+        let (head, tail) = line.split_once(": ").unwrap();
+        let mut head = head.split(' ').skip(1);
+        let (name, mode) = (head.next().unwrap(), head.next().unwrap());
+        let (view, win) = mode.split_once('/').unwrap();
+        let n = |t: &str, i: usize| -> u32 { t.split('x').nth(i).unwrap().parse().unwrap() };
+        let hdc = gdi(&ctx, &mut memory, "CreateCompatibleDC", &[0]);
+        match name {
+            "mssans13" => select_font(&ctx, &mut memory, hdc, "MS Sans Serif", 400, -13, 0),
+            "systemstock" => {
+                let stock = gdi(&ctx, &mut memory, "GetStockObject", &[13]);
+                gdi(&ctx, &mut memory, "SelectObject", &[hdc, stock]);
+            }
+            "system16" => select_font(&ctx, &mut memory, hdc, "System", 700, 16, 0),
+            _ => select_font(&ctx, &mut memory, hdc, "System", 700, 16, 7),
+        }
+        gdi(&ctx, &mut memory, "SetMapMode", &[hdc, MM_ANISOTROPIC]);
+        gdi(&ctx, &mut memory, "SetWindowExtEx", &[hdc, n(win, 0), n(win, 1), 0]);
+        gdi(&ctx, &mut memory, "SetViewportExtEx", &[hdc, n(view, 0), n(view, 1), 0]);
+        memory.write_bytes(WIDE, &[b'X', 0, 0, 0]);
+        let tm = {
+            gdi(&ctx, &mut memory, "GetTextMetricsW", &[hdc, 0x900]);
+            ints(&mut memory, 0x900, 3)
+        };
+        gdi(&ctx, &mut memory, "GetTextExtentPoint32W", &[hdc, WIDE, 1, SIZE]);
+        let x = ints(&mut memory, SIZE, 2);
+        let mut draw = |text: u32, count: u32| {
+            memory.write_bytes(RECT, &[0, 0, 0, 0, 0, 0, 0, 0, 100, 0, 0, 0, 100, 0, 0, 0]);
+            let ret = user(&ctx, &mut memory, "DrawTextW", &[hdc, text, count, RECT, 0x420]);
+            (ret, ints(&mut memory, RECT, 4)[3] as u32)
+        };
+        let (d0, dx) = (draw(WIDE + 2, 0), draw(WIDE, 1));
+        let tab0 = user(&ctx, &mut memory, "GetTabbedTextExtentW", &[hdc, WIDE + 2, 0, 0, 0]) >> 16;
+        let tabx = user(&ctx, &mut memory, "GetTabbedTextExtentW", &[hdc, WIDE, 1, 0, 0]) >> 16;
+        let ours = format!("tm {} {} {} 0 X {} {} dt0 {} {} dtX {} {} tab0 {} tabX {}", tm[0], tm[1], tm[0] - tm[1], x[0], x[1], d0.0, d0.1, dx.0, dx.1, tab0, tabx);
+        // Every line is Windows' where OTW has a face of the strike the
+        // mapper gives the font at its device size; where it has none
+        // (MS Sans Serif's 25, 29, 36 and 37, #1455), the face nearest
+        // the cell is not Windows' strike, and the line is counted.
+        let device = {
+            let shared = ctx.shared.borrow();
+            shared.gdi.dc_raster(&shared.gdi.dcs[&hdc].attrs)
+        };
+        let has_face = device.font.stretch().is_none_or(|s| [11, 13, 16, 20, 24].contains(&s.strike.cell));
+        checked += 1;
+        if ours == tail {
+            continue;
+        }
+        if HALVES.contains(&format!("{name} {mode}").as_str()) {
+            halves += 1;
+        } else if has_face {
+            wrong.push(format!("{name} {mode}\n  windows {tail}\n  ours    {ours}"));
+        } else {
+            no_face.push(format!("{name} {mode} {}", device.font.stretch().unwrap().strike.cell));
+        }
+    }
+    assert_eq!((checked, halves), (84, HALVES.len()));
+    assert_eq!(wrong, Vec::<String>::new());
+    // (MS Sans Serif's strikes of 25, 29 and 36, where Windows' device
+    // em is 20, 23 and 30 or 31.)
+    assert_eq!(no_face, ["mssans13 5x7/1x1 36", "mssans13 2x3/2x2 25", "mssans13 4x3/2x2 25", "mssans13 5x7/2x2 29", "mssans13 5x7/3x3 36"]);
+}
+
+/// The lines where Windows takes a half down scaling a metric back by
+/// three halves up the page with a third along it (window 3 by 3,
+/// viewport 1 by 2: MS Sans Serif's cell of 13 is 19, its ascent of 11
+/// 16, the System font's ascent of 13 is 19, an 'X' of 9 13), where OTW
+/// takes it up as hfont1255.c's isotropic two thirds does (#1472).
+const HALVES: [&str; 5] = ["mssans13 1x2/3x3", "systemstock 1x2/3x3", "systemstock 2x1/3x3", "system16 1x2/3x3", "system16w7 1x2/3x3"];

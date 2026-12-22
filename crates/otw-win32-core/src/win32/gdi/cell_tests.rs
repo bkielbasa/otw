@@ -318,8 +318,10 @@ fn the_opaque_background_is_windows_where_the_text_is() {
     // MM_LOMETRIC's and MM_LOENGLISH's fonts look stretched; and before
     // #1390; (1605, 2797) before #1387; 3029 before #1389; (2204, 3044) before #1386;
     // (2282, 3210) before #1391; (2285, 3226) before #1425, when MS Sans Serif
-    // under the cell of 13 was drawn in the cell of 11.)
-    assert_eq!((same_text, cells_same), (2325, 3282));
+    // under the cell of 13 was drawn in the cell of 11; (2325, 3282)
+    // before #1269, when MS Sans Serif past 25 was OTW's nearest face, not
+    // Windows' strike stretched.)
+    assert_eq!((same_text, cells_same), (2345, 3310));
 }
 
 /// ETO_OPAQUE's rectangle (-3, -2, 50, 20) under a fractional world

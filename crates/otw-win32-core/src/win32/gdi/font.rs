@@ -76,7 +76,14 @@ pub(crate) fn textmetric_bytes(font: &LogFont) -> Vec<u8> {
 pub(crate) fn textmetric_bytes_on(device: &DeviceFont) -> Vec<u8> {
     let (font, face) = (&device.font, device.face);
     // (The System font's em is its ascent: 3 over it at every size asked, #1428.)
-    let internal = if face.system { face.height - face.ascent } else { (face.height - (font.drawn_cell() as f32 / 1.2) as i32).max(0) };
+    // A stretch's is Windows' strike's stretched (MS Sans Serif's cell of
+    // 13 twice, 4; hfont1255.c, #1269).
+    let (along, up) = face.stretch;
+    let internal = match font.stretch() {
+        _ if face.system => face.height - face.ascent,
+        Some(stretch) if up > 1 => stretch.strike.internal * up,
+        _ => (face.height - (font.drawn_cell() as f32 / 1.2) as i32).max(0),
+    };
     let (height, ascent) = device.cell();
     let mut bytes = Vec::with_capacity(56);
     for value in [
@@ -86,7 +93,7 @@ pub(crate) fn textmetric_bytes_on(device: &DeviceFont) -> Vec<u8> {
         device.logical_y(internal),
         0,
         device.logical_x(face.average_width()),
-        device.logical_x(if face.system { SYSTEM_MAX_WIDTH } else { face.max_width() }),
+        device.logical_x(if face.system { SYSTEM_MAX_WIDTH * along } else { face.max_width() }),
         if face.bold { 700 } else { 400 },
         0,
         96,

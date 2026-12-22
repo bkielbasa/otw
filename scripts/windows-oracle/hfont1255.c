@@ -114,7 +114,10 @@ static void line(HDC dc, const char *mode, const wchar_t *face, int height, int 
     DeleteObject(SelectObject(dc, old));
 }
 
-int main(void) {
+static void str1269(HDC dc);
+static void wid1269(HDC dc);
+
+int main(int argc, char **argv) {
     HDC screen = GetDC(NULL);
     HDC dc = CreateCompatibleDC(screen);
     BITMAPINFO bi = {0};
@@ -128,6 +131,14 @@ int main(void) {
     SetBkMode(dc, TRANSPARENT);
     SetTextColor(dc, RGB(0, 0, 0));
     printf("dpi %d %d\n", GetDeviceCaps(dc, LOGPIXELSX), GetDeviceCaps(dc, LOGPIXELSY));
+    if (argc > 1 && strcmp(argv[1], "str1269") == 0) {
+        str1269(dc);
+        return 0;
+    }
+    if (argc > 1 && strcmp(argv[1], "wid1269") == 0) {
+        wid1269(dc);
+        return 0;
+    }
 
     for (int f = 0; f < (int)(sizeof FACES / sizeof FACES[0]); f++) {
         const wchar_t *face = FACES[f];
@@ -163,4 +174,142 @@ int main(void) {
     DeleteDC(dc);
     ReleaseDC(NULL, screen);
     return 0;
+}
+
+/* Round str1269 (#1269): a stretched raster font's styles and ink, run as
+ * `hfont1255.exe str1269`.
+ *
+ *   str FACE h H w W style STYLE tm HEIGHT ASCENT DESCENT INTERNAL AVERAGE
+ *       MAX OVERHANG WEIGHT ITALIC UNDERLINED STRUCKOUT cw l W ext CX
+ *       ink L T R B line L T R B rep NX NY MISS
+ *
+ * STYLE is plain, bold (700), italic, underline or strikeout. TEXTMETRIC,
+ * GetCharWidth32 of 'l' and 'W', the extent of "Hello", the ink box of
+ * "Hello" and of two spaces (the underline or strikeout alone; "none"
+ * without ink) drawn by TextOut at (8, 8) in MM_TEXT, and for a stretch of
+ * a strike NX along by NY up: how many pixels of the ink of "Hello" are
+ * not the strike's (in the same style) at ((x - 8) / NX, (y - 8) / NY),
+ * 0 where the stretch is the strike's pixels replicated.
+ */
+#define MW 800
+#define MH 400
+static unsigned char inked[2][MW * MH];
+
+static HFONT styled(const wchar_t *face, int height, int width, int style) {
+    LOGFONTW lf = {0};
+    lf.lfHeight = height;
+    lf.lfWidth = width;
+    lf.lfWeight = style == 1 ? 700 : 400;
+    lf.lfItalic = style == 2;
+    lf.lfUnderline = style == 3;
+    lf.lfStrikeOut = style == 4;
+    lf.lfCharSet = DEFAULT_CHARSET;
+    wcscpy(lf.lfFaceName, face);
+    return CreateFontIndirectW(&lf);
+}
+
+/* The ink of `s` drawn at (8, 8) into `map`, its box into `box` (r < 0
+ * for none). */
+static void ink_of(HDC dc, const wchar_t *s, unsigned char *map, int box[4]) {
+    memset(bits, 0xFF, DW * DH * 4);
+    GdiFlush();
+    TextOutW(dc, 8, 8, s, (int)wcslen(s));
+    GdiFlush();
+    box[0] = MW, box[1] = MH, box[2] = -1, box[3] = -1;
+    for (int y = 0; y < MH; y++)
+        for (int x = 0; x < MW; x++) {
+            int on = (bits[y * DW + x] & 0xFFFFFF) != 0xFFFFFF;
+            if (map)
+                map[y * MW + x] = (unsigned char)on;
+            if (on) {
+                if (x < box[0]) box[0] = x;
+                if (y < box[1]) box[1] = y;
+                if (x + 1 > box[2]) box[2] = x + 1;
+                if (y + 1 > box[3]) box[3] = y + 1;
+            }
+        }
+}
+
+static void print_box(const char *name, const int box[4]) {
+    if (box[2] < 0)
+        printf(" %s none", name);
+    else
+        printf(" %s %d %d %d %d", name, box[0], box[1], box[2], box[3]);
+}
+
+static void str1269(HDC dc) {
+    static const char *STYLES[] = {"plain", "bold", "italic", "underline", "strikeout"};
+    /* face, height, width, and the strike it stretches (height, width)
+     * NX along by NY up; NX 0 for no stretch. */
+    static const struct { const wchar_t *face; int h, w, bh, bw, nx, ny; } CASES[] = {
+        {L"MS Sans Serif", 13, 0, 0, 0, 0, 0},
+        {L"MS Sans Serif", 16, 0, 0, 0, 0, 0},
+        {L"MS Sans Serif", 26, 0, 13, 0, 2, 2},
+        {L"MS Sans Serif", 32, 0, 16, 0, 2, 2},
+        {L"MS Sans Serif", 39, 0, 13, 0, 3, 3},
+        {L"MS Sans Serif", 64, 0, 16, 0, 4, 4},
+        {L"MS Sans Serif", 0, 14, 16, 0, 2, 1},
+        {L"MS Sans Serif", 32, 21, 16, 0, 3, 2},
+        {L"Courier", 26, 0, 13, 0, 2, 2},
+        {L"System", 32, 0, 16, 0, 2, 2},
+    };
+    SetMapMode(dc, MM_TEXT);
+    for (int c = 0; c < (int)(sizeof CASES / sizeof CASES[0]); c++) {
+        for (int st = 0; st < 5; st++) {
+            HFONT f = styled(CASES[c].face, CASES[c].h, CASES[c].w, st);
+            HGDIOBJ old = SelectObject(dc, f);
+            TEXTMETRICW tm;
+            INT cl = 0, cw = 0;
+            SIZE ext = {0};
+            int box[4], line[4];
+            GetTextMetricsW(dc, &tm);
+            GetCharWidth32W(dc, 'l', 'l', &cl);
+            GetCharWidth32W(dc, 'W', 'W', &cw);
+            GetTextExtentPoint32W(dc, L"Hello", 5, &ext);
+            ink_of(dc, L"  ", NULL, line);
+            ink_of(dc, L"Hello", inked[0], box);
+            SelectObject(dc, old);
+            DeleteObject(f);
+            printf("str %ls h %d w %d style %s tm %ld %ld %ld %ld %ld %ld %ld %ld %d %d %d cw %d %d ext %ld", CASES[c].face, CASES[c].h, CASES[c].w,
+                   STYLES[st], tm.tmHeight, tm.tmAscent, tm.tmDescent, tm.tmInternalLeading, tm.tmAveCharWidth, tm.tmMaxCharWidth, tm.tmOverhang,
+                   tm.tmWeight, tm.tmItalic, tm.tmUnderlined, tm.tmStruckOut, cl, cw, ext.cx);
+            print_box("ink", box);
+            print_box("line", line);
+            if (CASES[c].nx) {
+                int nx = CASES[c].nx, ny = CASES[c].ny, miss = 0, bbox[4];
+                HFONT b = styled(CASES[c].face, CASES[c].bh, CASES[c].bw, st);
+                old = SelectObject(dc, b);
+                ink_of(dc, L"Hello", inked[1], bbox);
+                SelectObject(dc, old);
+                DeleteObject(b);
+                for (int y = 0; y < MH; y++)
+                    for (int x = 0; x < MW; x++) {
+                        int want = 0;
+                        if (x >= 8 && y >= 8) {
+                            int bx = 8 + (x - 8) / nx, by = 8 + (y - 8) / ny;
+                            want = inked[1][by * MW + bx];
+                        }
+                        miss += inked[0][y * MW + x] != want;
+                    }
+                printf(" rep %d %d %d", nx, ny, miss);
+            }
+            printf("\n");
+        }
+    }
+}
+
+/* Round wid1269 (#1269): the strike and stretch a width selects at a
+ * height, run as `hfont1255.exe wid1269`: `font` and `pick` lines as
+ * above, for five faces at thirteen heights and the widths 1 to 30.
+ */
+static void wid1269(HDC dc) {
+    static const wchar_t *WFACES[] = {L"MS Sans Serif", L"MS Serif", L"Courier", L"System", L"Small Fonts"};
+    static const int WHEIGHTS[] = {-11, -13, 8, 10, 12, 13, 14, 16, 20, 24, 26, 32, 40};
+    SetMapMode(dc, MM_TEXT);
+    for (int f = 0; f < (int)(sizeof WFACES / sizeof WFACES[0]); f++) {
+        printf("font \"%ls\"\n", WFACES[f]);
+        for (int k = 0; k < (int)(sizeof WHEIGHTS / sizeof WHEIGHTS[0]); k++)
+            for (int w = 1; w <= 30; w++)
+                pick(dc, WFACES[f], WHEIGHTS[k], w);
+    }
 }

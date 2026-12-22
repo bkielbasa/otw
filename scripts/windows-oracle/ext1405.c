@@ -132,6 +132,54 @@ static void nullsize(const char *font, const char *mode) {
     }
 }
 
+/* Round scale1436 (#1436): a raster font's line height on a scaled DC.
+ *
+ *   scale FONT VXxVY/WXxWY: tm H A D EL X CX CY dt0 R B dtX R B tab0 H tabX H
+ *
+ * tmHeight, tmAscent, tmDescent, tmExternalLeading, GetTextExtentPoint32W
+ * of "X", DrawTextW DT_SINGLELINE|DT_CALCRECT of "" and "X" (the returned
+ * height and the rectangle's bottom) and GetTabbedTextExtentW's height of
+ * "" and "X", in MM_ANISOTROPIC with the viewport VX by VY and the window
+ * WX by WX for six fonts: MS Sans Serif -13,
+ * the stock SYSTEM_FONT, the System font as CreateFont(16) and (16, 7),
+ * DEFAULT_GUI_FONT and Arial -16.
+ */
+static void scale1436(void) {
+    struct { const char *name; HFONT f; } fonts[6];
+    static const int views[][2] = {{2,3},{3,2},{3,4},{4,3},{1,2},{2,1},{5,7}};
+    int i, v, w;
+    fonts[0].name = "mssans13"; fonts[0].f = CreateFontW(-13, 0, 0, 0, 400, 0, 0, 0, DEFAULT_CHARSET, 0, 0, DEFAULT_QUALITY, 0, L"MS Sans Serif");
+    fonts[1].name = "systemstock"; fonts[1].f = GetStockObject(SYSTEM_FONT);
+    fonts[2].name = "system16"; fonts[2].f = CreateFontW(16, 0, 0, 0, 700, 0, 0, 0, DEFAULT_CHARSET, 0, 0, DEFAULT_QUALITY, 0, L"System");
+    fonts[3].name = "system16w7"; fonts[3].f = CreateFontW(16, 7, 0, 0, 700, 0, 0, 0, DEFAULT_CHARSET, 0, 0, DEFAULT_QUALITY, 0, L"System");
+    fonts[4].name = "guifont"; fonts[4].f = GetStockObject(DEFAULT_GUI_FONT);
+    fonts[5].name = "arial16"; fonts[5].f = CreateFontW(-16, 0, 0, 0, 400, 0, 0, 0, DEFAULT_CHARSET, 0, 0, DEFAULT_QUALITY, 0, L"Arial");
+    for (i = 0; i < 6; i++) {
+        for (w = 1; w <= 3; w++) {
+            for (v = 0; v < 7; v++) {
+                TEXTMETRICW tm;
+                SIZE x;
+                RECT r0, r1;
+                int d0, d1;
+                DWORD t0, t1;
+                SelectObject(dc, fonts[i].f);
+                SetMapMode(dc, MM_ANISOTROPIC);
+                SetWindowExtEx(dc, w, w, NULL);
+                SetViewportExtEx(dc, views[v][0], views[v][1], NULL);
+                GetTextMetricsW(dc, &tm);
+                x.cx = x.cy = 0;
+                GetTextExtentPoint32W(dc, L"X", 1, &x);
+                SetRect(&r0, 0, 0, 100, 100); d0 = DrawTextW(dc, L"", 0, &r0, DT_SINGLELINE | DT_CALCRECT);
+                SetRect(&r1, 0, 0, 100, 100); d1 = DrawTextW(dc, L"X", 1, &r1, DT_SINGLELINE | DT_CALCRECT);
+                t0 = GetTabbedTextExtentW(dc, L"", 0, 0, NULL);
+                t1 = GetTabbedTextExtentW(dc, L"X", 1, 0, NULL);
+                printf("scale %s %dx%d/%dx%d: tm %ld %ld %ld %ld X %ld %ld dt0 %d %ld dtX %d %ld tab0 %lu tabX %lu\n", fonts[i].name, views[v][0], views[v][1], w, w,
+                       tm.tmHeight, tm.tmAscent, tm.tmDescent, tm.tmExternalLeading, x.cx, x.cy, d0, r0.bottom, d1, r1.bottom, (t0 >> 16) & 0xFFFF, (t1 >> 16) & 0xFFFF);
+            }
+        }
+    }
+}
+
 int main(void) {
     struct { const char *name; HFONT f; } fonts[4];
     int i, m;
@@ -159,5 +207,6 @@ int main(void) {
             nullsize(fonts[i].name, mode);
         }
     }
+    scale1436();
     return 0;
 }

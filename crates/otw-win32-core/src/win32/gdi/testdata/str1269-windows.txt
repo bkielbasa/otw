@@ -1,0 +1,51 @@
+dpi 96 96
+str MS Sans Serif h 13 w 0 style plain tm 13 11 2 2 5 11 0 400 0 0 0 cw 2 11 ext 24 ink 9 10 32 19 line none
+str MS Sans Serif h 13 w 0 style bold tm 13 11 2 2 6 12 1 700 0 0 0 cw 3 12 ext 29 ink 9 10 37 19 line none
+str MS Sans Serif h 13 w 0 style italic tm 13 11 2 2 5 11 6 400 255 0 0 cw 2 11 ext 24 ink 10 10 35 19 line none
+str MS Sans Serif h 13 w 0 style underline tm 13 11 2 2 5 11 0 400 0 255 0 cw 2 11 ext 24 ink 8 10 32 21 line 8 20 14 21
+str MS Sans Serif h 13 w 0 style strikeout tm 13 11 2 2 5 11 0 400 0 0 255 cw 2 11 ext 24 ink 8 10 32 19 line 8 16 14 17
+str MS Sans Serif h 16 w 0 style plain tm 16 13 3 3 7 14 0 400 0 0 0 cw 3 13 ext 32 ink 9 11 39 21 line none
+str MS Sans Serif h 16 w 0 style bold tm 16 13 3 3 8 15 1 700 0 0 0 cw 4 14 ext 37 ink 9 11 44 21 line none
+str MS Sans Serif h 16 w 0 style italic tm 16 13 3 3 7 14 7 400 255 0 0 cw 3 13 ext 32 ink 10 11 43 21 line none
+str MS Sans Serif h 16 w 0 style underline tm 16 13 3 3 7 14 0 400 0 255 0 cw 3 13 ext 32 ink 8 11 40 23 line 8 22 14 23
+str MS Sans Serif h 16 w 0 style strikeout tm 16 13 3 3 7 14 0 400 0 0 255 cw 3 13 ext 32 ink 8 11 40 21 line 8 17 14 18
+str MS Sans Serif h 26 w 0 style plain tm 26 22 4 4 10 22 0 400 0 0 0 cw 4 22 ext 48 ink 10 12 56 30 line none rep 2 2 0
+str MS Sans Serif h 26 w 0 style bold tm 26 22 4 4 12 24 1 700 0 0 0 cw 5 23 ext 53 ink 10 12 61 30 line none rep 2 2 378
+str MS Sans Serif h 26 w 0 style italic tm 26 22 4 4 10 22 12 400 255 0 0 cw 4 22 ext 48 ink 12 12 62 30 line none rep 2 2 100
+str MS Sans Serif h 26 w 0 style underline tm 26 22 4 4 10 22 0 400 0 255 0 cw 4 22 ext 48 ink 8 12 56 34 line 8 32 20 34 rep 2 2 0
+str MS Sans Serif h 26 w 0 style strikeout tm 26 22 4 4 10 22 0 400 0 0 255 cw 4 22 ext 48 ink 8 12 56 30 line 8 24 20 26 rep 2 2 0
+str MS Sans Serif h 32 w 0 style plain tm 32 26 6 6 14 28 0 400 0 0 0 cw 6 26 ext 64 ink 10 14 70 34 line none rep 2 2 0
+str MS Sans Serif h 32 w 0 style bold tm 32 26 6 6 16 30 1 700 0 0 0 cw 7 27 ext 69 ink 10 14 75 34 line none rep 2 2 514
+str MS Sans Serif h 32 w 0 style italic tm 32 26 6 6 14 28 15 400 255 0 0 cw 6 26 ext 64 ink 13 14 78 34 line none rep 2 2 124
+str MS Sans Serif h 32 w 0 style underline tm 32 26 6 6 14 28 0 400 0 255 0 cw 6 26 ext 64 ink 8 14 72 38 line 8 36 20 38 rep 2 2 0
+str MS Sans Serif h 32 w 0 style strikeout tm 32 26 6 6 14 28 0 400 0 0 255 cw 6 26 ext 64 ink 8 14 72 34 line 8 26 20 28 rep 2 2 0
+str MS Sans Serif h 39 w 0 style plain tm 39 33 6 6 15 33 0 400 0 0 0 cw 6 33 ext 72 ink 11 14 80 41 line none rep 3 3 0
+str MS Sans Serif h 39 w 0 style bold tm 39 33 6 6 18 36 1 700 0 0 0 cw 7 34 ext 77 ink 11 14 85 41 line none rep 3 3 786
+str MS Sans Serif h 39 w 0 style italic tm 39 33 6 6 15 33 19 400 255 0 0 cw 6 33 ext 72 ink 14 14 90 41 line none rep 3 3 212
+str MS Sans Serif h 39 w 0 style underline tm 39 33 6 6 15 33 0 400 0 255 0 cw 6 33 ext 72 ink 8 14 80 47 line 8 44 26 47 rep 3 3 0
+str MS Sans Serif h 39 w 0 style strikeout tm 39 33 6 6 15 33 0 400 0 0 255 cw 6 33 ext 72 ink 8 14 80 41 line 8 32 26 35 rep 3 3 0
+str MS Sans Serif h 64 w 0 style plain tm 64 52 12 12 28 56 0 400 0 0 0 cw 12 52 ext 128 ink 12 20 132 60 line none rep 4 4 0
+str MS Sans Serif h 64 w 0 style bold tm 64 52 12 12 32 60 1 700 0 0 0 cw 13 53 ext 133 ink 12 20 137 60 line none rep 4 4 2124
+str MS Sans Serif h 64 w 0 style italic tm 64 52 12 12 28 56 31 400 255 0 0 cw 12 52 ext 128 ink 18 20 149 60 line none rep 4 4 740
+str MS Sans Serif h 64 w 0 style underline tm 64 52 12 12 28 56 0 400 0 255 0 cw 12 52 ext 128 ink 8 20 136 68 line 8 64 32 68 rep 4 4 0
+str MS Sans Serif h 64 w 0 style strikeout tm 64 52 12 12 28 56 0 400 0 0 255 cw 12 52 ext 128 ink 8 20 136 60 line 8 44 32 48 rep 4 4 0
+str MS Sans Serif h 0 w 14 style plain tm 16 13 3 3 14 28 0 400 0 0 0 cw 6 26 ext 64 ink 10 11 70 21 line none rep 2 1 0
+str MS Sans Serif h 0 w 14 style bold tm 16 13 3 3 16 30 1 700 0 0 0 cw 7 27 ext 69 ink 10 11 75 21 line none rep 2 1 257
+str MS Sans Serif h 0 w 14 style italic tm 16 13 3 3 14 28 7 400 255 0 0 cw 6 26 ext 64 ink 11 11 74 21 line none rep 2 1 238
+str MS Sans Serif h 0 w 14 style underline tm 16 13 3 3 14 28 0 400 0 255 0 cw 6 26 ext 64 ink 8 11 72 23 line 8 22 20 23 rep 2 1 0
+str MS Sans Serif h 0 w 14 style strikeout tm 16 13 3 3 14 28 0 400 0 0 255 cw 6 26 ext 64 ink 8 11 72 21 line 8 17 20 18 rep 2 1 0
+str MS Sans Serif h 32 w 21 style plain tm 32 26 6 6 21 42 0 400 0 0 0 cw 9 39 ext 96 ink 11 14 101 34 line none rep 3 2 0
+str MS Sans Serif h 32 w 21 style bold tm 32 26 6 6 24 45 1 700 0 0 0 cw 10 40 ext 101 ink 11 14 106 34 line none rep 3 2 828
+str MS Sans Serif h 32 w 21 style italic tm 32 26 6 6 21 42 15 400 255 0 0 cw 9 39 ext 96 ink 14 14 109 34 line none rep 3 2 544
+str MS Sans Serif h 32 w 21 style underline tm 32 26 6 6 21 42 0 400 0 255 0 cw 9 39 ext 96 ink 8 14 104 38 line 8 36 26 38 rep 3 2 0
+str MS Sans Serif h 32 w 21 style strikeout tm 32 26 6 6 21 42 0 400 0 0 255 cw 9 39 ext 96 ink 8 14 104 34 line 8 26 26 28 rep 3 2 0
+str Courier h 26 w 0 style plain tm 26 22 4 0 16 16 0 400 0 0 0 cw 16 16 ext 80 ink 10 12 88 30 line none rep 2 2 0
+str Courier h 26 w 0 style bold tm 26 22 4 0 18 18 1 700 0 0 0 cw 17 17 ext 85 ink 10 12 93 30 line none rep 2 2 446
+str Courier h 26 w 0 style italic tm 26 22 4 0 16 16 12 400 255 0 0 cw 16 16 ext 80 ink 12 12 94 30 line none rep 2 2 100
+str Courier h 26 w 0 style underline tm 26 22 4 0 16 16 0 400 0 255 0 cw 16 16 ext 80 ink 8 12 88 34 line 8 32 40 34 rep 2 2 0
+str Courier h 26 w 0 style strikeout tm 26 22 4 0 16 16 0 400 0 0 255 cw 16 16 ext 80 ink 8 12 88 30 line 8 22 40 24 rep 2 2 0
+str System h 32 w 0 style plain tm 32 26 6 6 14 28 0 700 0 0 0 cw 8 28 ext 68 ink 10 14 74 34 line none rep 2 2 0
+str System h 32 w 0 style bold tm 32 26 6 6 14 28 0 700 0 0 0 cw 8 28 ext 68 ink 10 14 74 34 line none rep 2 2 0
+str System h 32 w 0 style italic tm 32 26 6 6 16 30 15 700 255 0 0 cw 8 28 ext 68 ink 13 14 82 34 line none rep 2 2 120
+str System h 32 w 0 style underline tm 32 26 6 6 14 28 0 700 0 255 0 cw 8 28 ext 68 ink 8 14 76 38 line 8 36 24 38 rep 2 2 0
+str System h 32 w 0 style strikeout tm 32 26 6 6 14 28 0 700 0 0 255 cw 8 28 ext 68 ink 8 14 76 34 line 8 26 24 28 rep 2 2 0

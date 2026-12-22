@@ -78,16 +78,10 @@ pub fn text_run_cell(target: &mut Target<'_>, ctx: &DrawCtx, (x, y): (i32, i32),
             None => face.advance(*byte) + ctx.attrs.char_extra,
         };
     }
-    if ctx.font.underline {
-        let uy = y + face.ascent + 1;
+    let lines = [(ctx.font.underline, face.underline_rows()), (ctx.font.strike, face.strikeout_rows())];
+    for row in lines.into_iter().filter(|line| line.0).flat_map(|line| line.1) {
         for px in x..x + width {
-            target.plot(px, uy, ctx.text_color(), gfx::R2_COPYPEN);
-        }
-    }
-    if ctx.font.strike {
-        let sy = y + face.ascent * 2 / 3;
-        for px in x..x + width {
-            target.plot(px, sy, ctx.text_color(), gfx::R2_COPYPEN);
+            target.plot(px, y + row, ctx.text_color(), gfx::R2_COPYPEN);
         }
     }
     width

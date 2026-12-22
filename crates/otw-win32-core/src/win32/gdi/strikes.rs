@@ -1,0 +1,154 @@
+//! Which strike of a raster font Windows' mapper gives a height and a
+//! width, and how many times it stretches it up and along the page
+//! (#1269, #1436).
+//!
+//! Fitted to what Windows Server 2025 and 2022 give in MM_TEXT
+//! (scripts/windows-oracle/hfont1255.c: the `pick` lines of
+//! `testdata/hfont1255-windows.txt`, lfHeight -60 to 100 and lfWidth 1 to
+//! 40 at heights 0 and 32, and round wid1269's, `testdata/
+//! wid1269-windows.txt`, widths 1 to 30 at thirteen heights), every line
+//! of which is one of the face's strikes stretched a whole number of
+//! times up and along. Each strike is tried stretched 1 to 8 times up the
+//! page; along it as many times (5 at most) or, where a width is asked,
+//! the multiple of its average width nearest the width (1 to 5). Each
+//! costs, in tenths of a pixel:
+//!
+//! | what | cost |
+//! | --- | --- |
+//! | each pixel the cell is short of the height | 10 |
+//! | a cell over the height | 30, and 20 each pixel |
+//! | a stretch `up` times (2 and more) | 6 + 2 `up` |
+//! | with no width, a stretch along not the stretch up | 25 |
+//! | with a width, each pixel the average is short of it | 5 |
+//! | with a width, an average over it | 6, and 4 each pixel |
+//! | with a width, a stretch along not the stretch up | 44, and 10 each time more or less |
+//!
+//! and the cheapest is the font, the first of equals (strikes from the
+//! smallest, then the fewest times up). A negative height is an em: the
+//! height a candidate is held to is the em at its cell's proportion,
+//! em x cell / (cell - internal leading). This gives all but 30 of the
+//! 966 lines with no width of the six faces it covers and 2135 of the
+//! 2430 with one (`raster_tests.rs`, #1473); Terminal's strikes are its
+//! own (#1455) and it is not here. PROOF_QUALITY is never stretched
+//! (`LogFont::stretch`).
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+/// A strike of a raster font as Windows' TEXTMETRIC gives it: its cell,
+/// internal leading and average width in pixels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Strike {
+    pub cell: i32,
+    pub internal: i32,
+    pub average: i32,
+}
+
+const fn strike(cell: i32, internal: i32, average: i32) -> Strike {
+    Strike { cell, internal, average }
+}
+
+/// Each raster face's strikes on Windows at 96 dpi, smallest first (the
+/// `pick` lines no stretch of a smaller one gives; two of a height where
+/// the internal leading differs, as MS Sans Serif's 29 of 5 and of 6).
+/// Small Fonts has two of 10, 4 and 5 wide (the second only a width
+/// gives: hfont1255.c round wid1269).
+const STRIKES: [(&str, &[Strike]); 6] = [
+    (
+        "MS Sans Serif",
+        &[strike(13, 2, 5), strike(16, 3, 7), strike(20, 4, 8), strike(24, 6, 9), strike(25, 5, 10), strike(29, 5, 12), strike(29, 6, 12), strike(36, 6, 15), strike(37, 5, 16), strike(46, 6, 20)],
+    ),
+    (
+        "MS Serif",
+        &[
+            strike(10, 2, 4),
+            strike(11, 2, 5),
+            strike(13, 2, 5),
+            strike(16, 3, 6),
+            strike(19, 3, 8),
+            strike(20, 4, 8),
+            strike(21, 3, 9),
+            strike(23, 3, 10),
+            strike(27, 3, 12),
+            strike(27, 4, 12),
+            strike(33, 3, 14),
+            strike(35, 3, 16),
+            strike(43, 3, 19),
+        ],
+    ),
+    ("Courier", &[strike(13, 0, 8), strike(16, 0, 9), strike(20, 0, 12), strike(25, 0, 15)]),
+    ("System", &[strike(16, 3, 7)]),
+    ("Fixedsys", &[strike(15, 3, 8)]),
+    (
+        "Small Fonts",
+        &[strike(3, 0, 1), strike(5, 1, 3), strike(6, 1, 3), strike(8, 1, 4), strike(10, 2, 4), strike(10, 2, 5), strike(11, 2, 5), strike(12, 2, 5), strike(13, 2, 6)],
+    ),
+];
+
+/// The face's strikes, None for a face not in the table.
+pub fn strikes(face: &str) -> Option<&'static [Strike]> {
+    STRIKES.iter().find(|(name, _)| name.eq_ignore_ascii_case(face.trim())).map(|(_, strikes)| *strikes)
+}
+
+/// What the mapper gives: a strike stretched `along` times along the
+/// page and `up` times up it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Stretch {
+    pub strike: Strike,
+    pub along: i32,
+    pub up: i32,
+}
+
+/// What a stretch along not the stretch up costs with no width asked (the
+/// stretch up past the most along).
+const UNEVEN: f64 = 25.0;
+/// With a width asked: each pixel the average is short of it, over it
+/// (and each pixel), and a stretch along not the one up (and each time
+/// more or less).
+const NARROWER: f64 = 5.0;
+const WIDER: f64 = 6.0;
+const WIDER_EACH: f64 = 4.0;
+const UNEVEN_TO_WIDTH: f64 = 44.0;
+const UNEVEN_EACH: f64 = 10.0;
+
+/// The most times Windows stretches a strike up the page and along it.
+const MOST_UP: i32 = 8;
+const MOST_ALONG: i32 = 5;
+
+/// The strike and stretch Windows gives the face (`strikes`) for a
+/// LOGFONT's lfHeight and lfWidth in device pixels (no height: the cell
+/// of 16).
+pub fn pick(strikes: &[Strike], height: i32, width: i32) -> Stretch {
+    let mut best: Option<(f64, Stretch)> = None;
+    for &strike in strikes {
+        for up in 1..=MOST_UP {
+            let along = if width == 0 { up.min(MOST_ALONG) } else { ((f64::from(width.unsigned_abs()) / f64::from(strike.average) + 0.5) as i32).clamp(1, MOST_ALONG) };
+            let cell = f64::from(strike.cell * up);
+            let want = match height {
+                0 => f64::from(super::DEFAULT_RASTER_CELL),
+                h if h < 0 => f64::from(h.unsigned_abs()) * f64::from(strike.cell) / f64::from(strike.cell - strike.internal),
+                h => f64::from(h),
+            };
+            let mut cost = if cell <= want { 10.0 * (want - cell) } else { 30.0 + 20.0 * (cell - want) };
+            if up > 1 {
+                cost += f64::from(6 + 2 * up);
+            }
+            if width == 0 {
+                cost += if along != up { UNEVEN } else { 0.0 };
+            } else {
+                let average = strike.average * along;
+                let width = width.abs();
+                cost += if average <= width { NARROWER * f64::from(width - average) } else { WIDER + WIDER_EACH * f64::from(average - width) };
+                if along != up {
+                    cost += UNEVEN_TO_WIDTH + UNEVEN_EACH * f64::from((along - up).abs());
+                }
+            }
+            if best.is_none_or(|(least, _)| cost < least - 1e-9) {
+                best = Some((cost, Stretch { strike, along, up }));
+            }
+        }
+    }
+    best.map_or(Stretch { strike: strikes[0], along: 1, up: 1 }, |(_, stretch)| stretch)
+}
