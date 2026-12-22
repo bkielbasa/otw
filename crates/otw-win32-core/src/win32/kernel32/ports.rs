@@ -70,6 +70,13 @@ impl FilePorts {
     }
 }
 
+/// Whether a file handle's open file or a port an open file is bound to
+/// has the value `handle` (#1466: `handle_values`; a closed port's value
+/// is not handed out again while a file is bound to it).
+pub(crate) fn port_names_handle(shared: &crate::win32::SharedState, handle: u32) -> bool {
+    shared.ext.find::<FilePorts>().is_some_and(|ports| ports.opened.contains_key(&handle) || ports.bound.values().any(|&(port, _)| port == handle))
+}
+
 /// The port and key `handle`'s open file is bound to, while the port is
 /// open.
 fn port_of(ctx: &ApiContext, handle: u32) -> Option<(u32, u64)> {

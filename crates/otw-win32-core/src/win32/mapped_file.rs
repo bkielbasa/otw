@@ -368,6 +368,20 @@ pub struct State {
     views: BTreeMap<u32, View>,
 }
 
+impl State {
+    /// Whether a mapping or a view here still has the handle value
+    /// `handle`: a mapping's, or the file's a section was made through
+    /// (#1466: `handle_values`).
+    pub fn names(&self, handle: u32) -> bool {
+        self.sections.contains_key(&handle) || self.sections.values().any(|s| s.handle == handle) || self.views.values().any(|v| v.section.handle == handle)
+    }
+
+    /// The file handle the section of the view at `view` was made through.
+    pub fn view_file(&self, view: u32) -> Option<u32> {
+        self.views.get(&view).map(|v| v.section.handle)
+    }
+}
+
 /// A page's hash: a word changed anywhere changes it (each step is a
 /// bijection of the hash so far).
 pub(crate) fn hash(bytes: &[u8]) -> u64 {

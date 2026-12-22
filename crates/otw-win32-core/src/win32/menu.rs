@@ -370,7 +370,7 @@ fn load_accelerators(
         }
     }
     let mut shared = ctx.shared.borrow_mut();
-    let handle = shared.alloc_handle() | 0x0060_0000;
+    let handle = shared.alloc_user_handle();
     shared.gui.accelerators.insert(handle, entries);
     handle
 }

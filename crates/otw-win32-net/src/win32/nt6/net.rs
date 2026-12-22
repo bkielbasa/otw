@@ -516,7 +516,7 @@ fn addr_change(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, over
         let _ = memory.write_ptr(overlapped, STATUS_PENDING);
         watch::add(ctx, memory, Topic::Addresses, Target::Event { event, overlapped }, u64::from(overlapped), false);
         if handle != 0 {
-            let _ = memory.write_ptr(handle, u64::from(ctx.shared.borrow_mut().stand_in("address change")));
+            let _ = memory.write_ptr(handle, u64::from(ctx.shared.borrow_mut().stand_in("address change").unwrap_or(0)));
         }
         return ERROR_IO_PENDING;
     }

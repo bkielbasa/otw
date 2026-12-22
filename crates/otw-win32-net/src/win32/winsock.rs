@@ -545,7 +545,9 @@ pub fn dispatch(
         let outcome = dispatch_once(ctx, memory, name, args, count)?;
         return Some(connect_waiting(ctx, memory, args, count, outcome));
     }
-    dispatch_once(ctx, memory, name, args, count)
+    let outcome = dispatch_once(ctx, memory, name, args, count);
+    (name == "closesocket").then(|| crate::win32::handle_values::closed(ctx, args[0])); // (its value, #1466)
+    outcome
 }
 
 /// How long a blocking socket's connect waits at most.
@@ -723,7 +725,9 @@ fn dispatch_once(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &String, 
             }
             // A socket is a handle too (#1383: a wait, SetHandleInformation),
             // numbered with the process's kernel handles (#1451).
-            let handle = shared.stand_in("socket");
+            let Some(handle) = shared.pinned_stand_in("socket") else {
+                return Some(fail(shared.ext.get_mut::<WinSockState>(), WSAENOBUFS, count));
+            };
             shared.ext.get_mut::<WinSockState>().insert(handle, GuestSocket::Unbound { af, kind, protocol }, false);
             if name != "socket" && args.get(5).copied().unwrap_or(WSA_FLAG_OVERLAPPED) & WSA_FLAG_OVERLAPPED == 0 {
                 if let Some(entry) = shared.ext.get_mut::<WinSockState>().entry(handle) {
@@ -737,6 +741,7 @@ fn dispatch_once(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &String, 
                 post_async(&mut shared, args[0], FD_CLOSE);
                 shared.ext.get_mut::<WinSockState>().sockets.remove(&args[0]);
                 shared.stand_ins.remove(&args[0]);
+                shared.pinned.remove(&args[0]);
                 ok(shared.ext.get_mut::<WinSockState>(), 0, count)
             } else {
                 fail(shared.ext.get_mut::<WinSockState>(), WSAENOTSOCK, count)
@@ -1579,7 +1584,9 @@ fn accept(
         }
     }
     post_async(&mut shared, args[0], FD_ACCEPT);
-    let handle = shared.stand_in("socket");
+    let Some(handle) = shared.pinned_stand_in("socket") else {
+        return fail(shared.ext.get_mut::<WinSockState>(), WSAENOBUFS, count);
+    };
     shared.ext.get_mut::<WinSockState>().insert(handle, GuestSocket::TcpStream(stream), nonblocking);
     let entry = shared.ext.get_mut::<WinSockState>().entry(handle).unwrap();
     entry.local_addr = listener_addr;

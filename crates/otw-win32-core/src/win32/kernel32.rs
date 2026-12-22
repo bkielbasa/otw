@@ -150,6 +150,21 @@ pub fn dispatch(
     name: &str,
     args: &[u32],
 ) -> Option<ApiOutcome> {
+    let outcome = dispatch_call(ctx, memory, name, args);
+    // A handle closed: its value is handed out again once nothing names
+    // it (#1466).
+    if matches!(name, "CloseHandle" | "_lclose" | "FindClose") && outcome.is_some() {
+        crate::win32::handle_values::closed(ctx, args[0]);
+    }
+    outcome
+}
+
+fn dispatch_call(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    name: &str,
+    args: &[u32],
+) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
     if args.len() < count {
         return None;
@@ -688,7 +703,7 @@ pub fn dispatch(
                     if made && !null_device {
                         crate::win32::security::api::secure_new_file(ctx, memory, &path, args[3]);
                     }
-                    Ok((share_key, file.map_or_else(|| crt::register_null_device(ctx), |file| crt::register_file(ctx, file)), made))
+                    file.map_or_else(|| crt::register_null_device(ctx), |file| crt::register_file(ctx, file)).map(|handle| (share_key, handle, made))
                 }
                 Err(Failed::Resolve(code)) => {
                     // A sandboxed process: its broker may open it for it
@@ -1188,7 +1203,7 @@ pub fn dispatch(
             } else if crate::win32::registry::is_transaction(me, args[1]) {
                 // A KTM transaction: it lives while either handle is open
                 // (#335).
-                let copy = ctx.shared.borrow_mut().alloc_kernel_handle();
+                let Some(copy) = ctx.shared.borrow_mut().alloc_kernel_handle() else { return ok(0) };
                 crate::win32::registry::duplicate_transaction(me, args[1], copy);
                 copy
             } else if let Some(mapping) = crate::win32::xp::duplicate_mapping(ctx, args[1]) {
@@ -1218,7 +1233,7 @@ pub fn dispatch(
                 let clone = shared.files.get(&args[1]).and_then(|f| f.try_clone().ok());
                 match clone {
                     Some(file) => {
-                        let handle = shared.alloc_kernel_handle();
+                        let Some(handle) = shared.alloc_kernel_handle() else { return ok(0) };
                         shared.files.insert(handle, file);
                         if let Some(rights) = rights {
                             shared.file_access.insert(handle, rights);
@@ -1619,7 +1634,7 @@ pub fn dispatch(
                     let entry_name = crt::path_out(ctx, memory, entry_name);
                     write_find_data(memory, args[1], &entry_name, metadata, (details[0].0, &details[0].1));
                     let mut shared = ctx.shared.borrow_mut();
-                    let handle = shared.alloc_kernel_handle();
+                    let Some(handle) = shared.alloc_kernel_handle() else { return ok(INVALID) };
                     shared.finds.insert(handle, crate::win32::FindSearch { entries, next: 1, details });
                     ok(handle)
                 }

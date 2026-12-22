@@ -7,6 +7,9 @@ use crate::platform::prelude::*;
 
 use super::*;
 
+/// Where USER objects' numbers begin (`SharedState::alloc_user_handle`).
+pub const USER_HANDLES: u32 = 0x0050_0000;
+
 /// A FindFirstFile search: the folder's matching entries, listed once
 /// when it starts (listing again for each FindNextFile made a big folder
 /// on an NTFS drive take minutes), and how far the program got.
@@ -59,7 +62,15 @@ pub struct SharedState {
     /// built-in theme (`uxtheme`).
     pub uxtheme: uxtheme::State,
     pub heap_next: u32,
+    /// The counter of the numbers that are no kernel handle (`alloc_handle`).
     pub next_handle: u32,
+    /// The values of its kernel handles: handed out, closed and handed
+    /// out again (#1466, `handle_values`).
+    pub kernel_handles: handle_values::KernelHandles,
+    /// Kernel handle values an object lives at in a table the process's
+    /// own state does not have (a leaf's: a socket): not handed out again
+    /// while here (`handle_values`).
+    pub pinned: std::collections::HashSet<u32>,
     /// The stand-in handles OTW handed out (#1383): handles with no object
     /// in a table of OTW's behind them, by what they stand for (an
     /// event of the one-thread KERNEL32, a socket...). A wait counts one as
@@ -352,6 +363,8 @@ impl Default for SharedState {
             uxtheme: uxtheme::State::default(),
             heap_next: HEAP_BASE,
             next_handle: 0x200,
+            kernel_handles: handle_values::KernelHandles::default(),
+            pinned: std::collections::HashSet::new(),
             stand_ins: std::collections::BTreeMap::new(),
             registered_messages: 0xC000,
             last_error: 0,
@@ -485,6 +498,8 @@ impl SharedState {
         self.native_arm64 = Self::KERNEL_ARM64;
         self.heap_next = HEAP_BASE;
         self.next_handle = 0x200;
+        self.kernel_handles = handle_values::KernelHandles::default();
+        self.pinned.clear();
         self.stand_ins.clear();
         self.registered_messages = 0xC000;
         self.last_error = 0;
@@ -521,21 +536,6 @@ impl SharedState {
         crate::win32::clock::uptime_ms()
     }
 
-    /// A handle for a kernel object (an event, a mutex, a thread...): a
-    /// multiple of 4, as Windows' are. Programs use the low two bits: an
-    /// OVERLAPPED's hEvent with bit 0 set asks for no completion-port
-    /// packet, and Qt's QLocalServer gave ConnectNamedPipe its event
-    /// 0x20d, read as 0x20c with the bit set, so the event was never
-    /// signalled and a second NotepadNext's connection was never seen
-    /// (#35).
-    pub fn alloc_kernel_handle(&mut self) -> u32 {
-        self.next_handle = self.next_handle.wrapping_add(4) & !3;
-        if self.next_handle < 0x200 {
-            self.next_handle = 0x200;
-        }
-        self.next_handle
-    }
-
     /// Standard handle `index` as a value to give a child (#1224): NULL
     /// for none, its pipe or file, else the standard value (-10, -11, -12)
     /// that stands for the console's.
@@ -549,27 +549,51 @@ impl SharedState {
 
     /// A stand-in handle for `kind` (#1383): a handle number with no
     /// object behind it in OTW's tables, noted as handed out (see
-    /// `stand_ins`). A multiple of 4, as every kernel handle is.
-    pub fn stand_in(&mut self, kind: &'static str) -> u32 {
-        let handle = self.alloc_kernel_handle();
+    /// `stand_ins`). A multiple of 4, as every kernel handle is; None when
+    /// every value is in use (`alloc_kernel_handle`).
+    pub fn stand_in(&mut self, kind: &'static str) -> Option<u32> {
+        let handle = self.alloc_kernel_handle()?;
         self.stand_ins.insert(handle, kind);
-        handle
+        Some(handle)
     }
 
-    /// A number from the counter handles are numbered with, one by one,
-    /// for what is no kernel handle: a cookie, a USER or GDI object's
-    /// (or'ed into their ranges), a heap's, a provider's. A kernel handle
-    /// (one CloseHandle closes: a file, a mapping, a snapshot, a find, a
-    /// socket...) is [`Self::alloc_kernel_handle`]'s, a multiple of 4
-    /// (#1451): the low two bits are the program's (`no_handle::untag`),
-    /// so a handle closed is never read as a neighbour still open. One with
-    /// no table of its own is a [`Self::stand_in`].
+    /// A stand-in whose object lives in a leaf's own table (a socket in
+    /// WinSock's, which CloseHandle does not reach): its value is not
+    /// handed out again until the leaf takes it out of `pinned` (#1466).
+    pub fn pinned_stand_in(&mut self, kind: &'static str) -> Option<u32> {
+        let handle = self.stand_in(kind)?;
+        self.pinned.insert(handle);
+        Some(handle)
+    }
+
+    /// A number, one by one, for what is no kernel handle: a cookie, a
+    /// heap's, a provider's, a hook's. A kernel handle (one CloseHandle
+    /// closes: a file, a mapping, a snapshot, a find, a socket...) is
+    /// [`Self::alloc_kernel_handle`]'s, a multiple of 4 (#1451): the low
+    /// two bits are the program's (`no_handle::untag`), so a handle closed
+    /// is never read as a neighbour still open. These numbers are never
+    /// multiples of 4, so none is ever a kernel handle's value (#1466:
+    /// they have a counter of their own). One with no table of its own is
+    /// a [`Self::stand_in`]; a USER object's is [`Self::alloc_user_handle`].
     pub fn alloc_handle(&mut self) -> u32 {
-        self.next_handle = self.next_handle.wrapping_add(1);
-        if self.next_handle < 0x200 {
-            self.next_handle = 0x200;
+        loop {
+            self.next_handle = self.next_handle.wrapping_add(1);
+            if self.next_handle < 0x200 {
+                self.next_handle = 0x201;
+            }
+            if self.next_handle & 3 != 0 {
+                return self.next_handle;
+            }
         }
-        self.next_handle
+    }
+
+    /// A USER object's number (an icon's, a cursor's, an accelerator
+    /// table's): one range for all of them, each number once (#1466: an
+    /// [`Self::alloc_handle`] number or'ed into a range per kind gave an
+    /// icon made after a million numbers an early icon's value, and a menu's
+    /// an icon's).
+    pub fn alloc_user_handle(&mut self) -> u32 {
+        USER_HANDLES.wrapping_add(self.alloc_handle())
     }
 
     /// Allocate guest heap memory. The name is historical: allocations are

@@ -331,7 +331,10 @@ fn run(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) ->
                 }
             }
             let mut shared = ctx.shared.borrow_mut();
-            let handle = shared.alloc_kernel_handle();
+            let Some(handle) = shared.alloc_kernel_handle() else {
+                // Every handle value in use (#1466).
+                return Some(INVALID_HANDLE_VALUE);
+            };
             // (An old snapshot nobody closed goes when there are many.)
             if shared.procs.snapshots.len() >= 64 {
                 if let Some(&oldest) = shared.procs.snapshots.keys().min() {
@@ -579,7 +582,7 @@ fn next<T>(ctx: &ApiContext, handle: u32, list: usize, first: bool, get: impl Fn
 pub fn duplicate_snapshot(ctx: &ApiContext, handle: u32) -> Option<u32> {
     let mut shared = ctx.shared.borrow_mut();
     let snap = shared.procs.snapshots.get(&handle)?.clone();
-    let copy = shared.alloc_kernel_handle();
+    let copy = shared.alloc_kernel_handle()?;
     shared.procs.snapshots.insert(copy, snap);
     Some(copy)
 }

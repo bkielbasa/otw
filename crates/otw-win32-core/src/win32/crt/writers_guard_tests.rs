@@ -263,9 +263,9 @@ fn a_host_path_is_written_only_by_the_writers_listed() {
         // KERNEL32's calls: an open handle (SetEndOfFile), and paths
         // resolved for a write (CopyFile after `replace_shown`,
         // GetTempFileName); `host_path` there only asks.
-        ("crates/otw-win32-core/src/win32/kernel32.rs", "dispatch", "(Some(file), Some(position)) => file.set_len(position).is_ok(),"),
-        ("crates/otw-win32-core/src/win32/kernel32.rs", "dispatch", "let copied = std::fs::copy(&from, &to).is_ok();"),
-        ("crates/otw-win32-core/src/win32/kernel32.rs", "dispatch", "let created = std::fs::File::create(&host).map(|_| ());"),
+        ("crates/otw-win32-core/src/win32/kernel32.rs", "dispatch_call", "(Some(file), Some(position)) => file.set_len(position).is_ok(),"),
+        ("crates/otw-win32-core/src/win32/kernel32.rs", "dispatch_call", "let copied = std::fs::copy(&from, &to).is_ok();"),
+        ("crates/otw-win32-core/src/win32/kernel32.rs", "dispatch_call", "let created = std::fs::File::create(&host).map(|_| ());"),
         // Fixed paths of drive C:.
         ("crates/otw-win32-core/src/win32/security/store.rs", "save", "std::fs::write(&path, accounts.serialize()).map_err(|e| e.to_string())?;"),
         ("crates/otw-win32-core/src/win32/netcfg/hosts.rs", "ensure_file", "let _ = std::fs::write(folder.join(\"hosts\"), DEFAULT);"),

@@ -1807,8 +1807,7 @@ pub(super) fn dispatch_call(
                 return ok(shape.handle());
             }
             let mut shared = ctx.shared.borrow_mut();
-            let handle = shared.alloc_handle();
-            ok(handle | 0x0050_0000)
+            ok(shared.alloc_user_handle())
         }
         "LoadIconA" => ok(load_icon(ctx, memory, args[0], args[1])),
         "LoadImageA" => {
@@ -1842,8 +1841,7 @@ pub(super) fn dispatch_call(
                 }
             }
             let mut shared = ctx.shared.borrow_mut();
-            let handle = shared.alloc_handle();
-            ok(handle | 0x0050_0000)
+            ok(shared.alloc_user_handle())
         }
         "LoadBitmapA" => ok(load_bitmap(ctx, memory, args[0], args[1])),
         "DestroyCursor" | "DestroyIcon" => {
@@ -1866,7 +1864,7 @@ pub(super) fn dispatch_call(
             ok(new_cursor(ctx, image))
         }
         "CreateIcon" | "CreateIconIndirect" => {
-            let handle = ctx.shared.borrow_mut().alloc_handle() | 0x0050_0000;
+            let handle = ctx.shared.borrow_mut().alloc_user_handle();
             if name == "CreateIconIndirect" {
                 if let Some(image) = icon_indirect_image(ctx, memory, args[0]) {
                     // An icon to draw, too (#875): Qt makes a window's

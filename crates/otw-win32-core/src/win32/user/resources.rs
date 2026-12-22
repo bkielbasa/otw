@@ -268,7 +268,7 @@ pub fn load_icon(
         icon_resource(ctx, memory, instance, &name)
     };
     let mut shared = ctx.shared.borrow_mut();
-    let handle = shared.alloc_handle() | 0x0050_0000;
+    let handle = shared.alloc_user_handle();
     if let Some(images) = images {
         shared.gui.icons.insert(handle, images);
     }
@@ -287,7 +287,7 @@ pub fn load_icon_sized(ctx: &ApiContext, memory: &mut dyn GuestMemory, instance:
         return 0;
     };
     let mut shared = ctx.shared.borrow_mut();
-    let handle = shared.alloc_handle() | 0x0050_0000;
+    let handle = shared.alloc_user_handle();
     shared.gui.icons.insert(handle, crate::win32::icon::Icon { large: image.clone(), small: image });
     handle
 }
@@ -315,7 +315,7 @@ pub fn load_icon_named(
 ) -> Option<u32> {
     let images = icon_resource(ctx, memory, instance, name)?;
     let mut shared = ctx.shared.borrow_mut();
-    let handle = shared.alloc_handle() | 0x0050_0000;
+    let handle = shared.alloc_user_handle();
     shared.gui.icons.insert(handle, images);
     Some(handle)
 }
@@ -404,7 +404,7 @@ pub fn remember_cursor_image(ctx: &ApiContext, handle: u32, image: crate::win32:
 /// A new cursor handle with `image` (None: an image OTW could not read,
 /// shown as the arrow).
 pub(super) fn new_cursor(ctx: &ApiContext, image: Option<crate::win32::cursor::PointerImage>) -> u32 {
-    let handle = ctx.shared.borrow_mut().alloc_handle() | 0x0050_0000;
+    let handle = ctx.shared.borrow_mut().alloc_user_handle();
     if let Some(image) = image {
         remember_cursor_image(ctx, handle, image);
     }

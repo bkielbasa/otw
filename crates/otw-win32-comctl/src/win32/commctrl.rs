@@ -254,7 +254,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let image = ctx.shared.borrow().ext.get::<ImageLists>().get(&args[0]).and_then(|l| l.images.get(args[1] as usize).cloned());
             let Some(image) = image else { return ok(0) };
             let mut shared = ctx.shared.borrow_mut();
-            let handle = shared.alloc_handle() | 0x0060_0000;
+            let handle = shared.alloc_user_handle();
             shared.gui.icons.insert(handle, crate::win32::icon::Icon { large: image.clone(), small: image });
             ok(handle)
         }

@@ -320,7 +320,7 @@ fn a_child_that_inherits_has_its_parents_open_files_by_number() {
         shared.own_inheritable.insert(0x234);
         // One not marked inheritable stays the parent's (#298).
         shared.files.insert(0x238, std::fs::File::open(&path).unwrap());
-        shared.next_handle = 0x240;
+        shared.kernel_handles.reserve_through(0x240);
     }
     for inherit in [true, false] {
         let options = LaunchOptions { inherit, ..Default::default() };
@@ -333,7 +333,7 @@ fn a_child_that_inherits_has_its_parents_open_files_by_number() {
             assert_eq!(state.file_paths[&0x234], b"C:\\BUNDLE.EXE");
             assert!(state.own_inheritable.contains(&0x234), "inheritable in the child too");
             // Its own next files do not take the inherited numbers.
-            assert!(state.next_handle >= 0x240);
+            assert!(state.kernel_handles.frontier() >= 0x240);
         }
     }
     // Listed (PROC_THREAD_ATTRIBUTE_HANDLE_LIST): only those listed.

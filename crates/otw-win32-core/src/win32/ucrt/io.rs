@@ -426,7 +426,8 @@ fn duplicate(ctx: &ApiContext, fd: Fd) -> Fd {
     let mut shared = ctx.shared.borrow_mut();
     match shared.files.get(&handle).and_then(|f| f.try_clone().ok()) {
         Some(file) => {
-            let copy = shared.alloc_kernel_handle();
+            // (Every handle value in use, #1466: the same handle.)
+            let Some(copy) = shared.alloc_kernel_handle() else { return fd };
             shared.files.insert(copy, file);
             Fd::File(copy)
         }

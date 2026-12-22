@@ -323,7 +323,7 @@ pub fn group_handle(ctx: &ApiContext, group: &FileIconGroup, size: i32) -> Optio
     let (large, id) = group_image(group, size)?;
     let small = if size <= 16 { large.clone() } else { group_image(group, 16)?.0 };
     let mut shared = ctx.shared.borrow_mut();
-    let handle = shared.alloc_handle() | 0x0050_0000;
+    let handle = shared.alloc_user_handle();
     shared.gui.icons.insert(handle, Icon { large, small });
     Some((handle, id))
 }

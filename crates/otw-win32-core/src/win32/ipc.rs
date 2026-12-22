@@ -1283,6 +1283,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if trace(ctx) {
                 eprintln!("[ipc {me}] CloseHandle {:#x}", p(0));
             }
+            // (Its value, to be handed out again: #1466.)
+            crate::win32::handle_values::closed(ctx, p(0));
             ok(1)
         }
         "SetHandleInformation" => {
@@ -1588,6 +1590,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                             crate::win32::kernel32::release_kept_times(ctx, p(1), file);
                         }
                         drop(closed);
+                        crate::win32::handle_values::closed(ctx, p(1));
                     }
                     if trace(ctx) {
                         eprintln!("[ipc {me}] DuplicateHandle file {:#x} into {target} = {new:#x}", p(1));
@@ -2412,6 +2415,7 @@ mod tests {
         // Something else of the process took an odd number first.
         let odd = server.shared.borrow_mut().alloc_handle() | 1;
         server.shared.borrow_mut().next_handle = odd;
+        server.shared.borrow_mut().kernel_handles.reserve_through(odd);
         let event = crate::win32::sync::dispatch(&server, &mut sm, "CreateEventW", &[0, 1, 0, 0]).unwrap().value as u32;
         assert_eq!(event & 3, 0, "{event:#x}: its low bits are the program's");
         let name: Vec<u8> = "\\\\.\\pipe\\otw-test-35\0".encode_utf16().flat_map(|u| u.to_le_bytes()).collect();

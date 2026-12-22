@@ -43,7 +43,7 @@ fn make(p: &mut Probe, kind: Kind, n: u32, backing: u64) -> u64 {
         Kind::File => file(p, n),
         // PAGE_READWRITE, 16 bytes.
         Kind::Mapping => p.k32("CreateFileMappingA", &[backing, 0, 4, 0, 16, 0]).0,
-        Kind::StandIn => u64::from(p.ctx.shared.borrow_mut().stand_in("test")),
+        Kind::StandIn => u64::from(p.ctx.shared.borrow_mut().stand_in("test").unwrap()),
     }
 }
 
@@ -71,10 +71,13 @@ fn consecutive_handles_of_every_kind_differ_by_4() {
                 assert_eq!(second, first + 4, "{kind:?}: {first:#x} then {second:#x}");
             }
             // A number that is no kernel handle (a cookie) between two
-            // leaves the next a multiple of 4.
+            // is never a kernel handle's value and leaves the next one
+            // where it was (#1466: a counter of its own).
             let event = p.event(false);
-            let cookie = p.ctx.shared.borrow_mut().alloc_handle();
-            assert_eq!(u64::from(cookie), event + 1);
+            for _ in 0..8 {
+                let cookie = p.ctx.shared.borrow_mut().alloc_handle();
+                assert_ne!(cookie & 3, 0, "{cookie:#x}");
+            }
             assert_eq!(p.event(false), event + 4);
         });
     }
@@ -159,7 +162,7 @@ fn handles_past_65536_values_are_whole() {
             // 65,536 handle values on, each a multiple of 4 and distinct.
             let mut seen = std::collections::HashSet::new();
             for _ in 0..0x3FFF {
-                let h = p.ctx.shared.borrow_mut().stand_in("test");
+                let h = p.ctx.shared.borrow_mut().stand_in("test").unwrap();
                 assert_eq!(h & 3, 0);
                 assert!(seen.insert(h), "{h:#x} twice");
             }

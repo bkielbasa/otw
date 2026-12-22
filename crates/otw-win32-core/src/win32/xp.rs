@@ -359,7 +359,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 }
             }
             let mut shared = ctx.shared.borrow_mut();
-            let handle = shared.alloc_kernel_handle();
+            let Some(handle) = shared.alloc_kernel_handle() else { return ok(0) };
             shared.file_mappings.insert(handle, (file, size));
             shared.file_mapping_protect.insert(handle, args[2] & 0xFFFF);
             if image {
@@ -485,6 +485,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         }
         "UnmapViewOfFile" => {
             let view = ctx.shared.borrow().mapped_views.get(&args[0]).copied();
+            // (The file handle its section was made through.)
+            let view_file = ctx.shared.borrow().mapped_files.view_file(args[0]);
             let mut shared_view = false;
             if let Some((mapping, offset, length)) = view {
                 save_view(ctx, memory, mapping, args[0], offset, length);
@@ -502,6 +504,14 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 } else {
                     ctx.shared.borrow_mut().heap.free(args[0]);
                 }
+            }
+            // A mapping closed before its last view, and the file it was
+            // made of: their values, once nothing names them (#1466).
+            if let Some((mapping, _, _)) = removed {
+                crate::win32::handle_values::closed(ctx, mapping);
+            }
+            if let Some(file) = view_file {
+                crate::win32::handle_values::closed(ctx, file);
             }
             let removed = removed.is_some();
             if !removed {
@@ -601,7 +611,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             ok(1)
         }
         // Events: there is one thread, so nothing ever waits on them.
-        "CreateEventW" => ok(ctx.shared.borrow_mut().stand_in("event")),
+        "CreateEventW" => ok(ctx.shared.borrow_mut().stand_in("event").unwrap_or(0)),
         "SetEvent" | "ResetEvent" | "PulseEvent" => ok(1),
         // No threads or child processes yet: creating one fails.
         "CreateThread" | "CreateProcessW" | "CreateProcessA" => {
@@ -675,7 +685,7 @@ fn read_file_into(ctx: &ApiContext, file: u32, offset: u32, length: u32, out: &m
 pub fn duplicate_mapping(ctx: &ApiContext, handle: u32) -> Option<u32> {
     let mut shared = ctx.shared.borrow_mut();
     let (file, size) = shared.file_mappings.get(&handle).copied().filter(|&(file, _)| file != 0)?;
-    let copy = shared.alloc_kernel_handle();
+    let copy = shared.alloc_kernel_handle()?;
     shared.file_mappings.insert(copy, (file, size));
     if let Some(protect) = shared.file_mapping_protect.get(&handle).copied() {
         shared.file_mapping_protect.insert(copy, protect);
@@ -723,7 +733,7 @@ pub fn take_in_mapping(ctx: &ApiContext, handle: u32, file: &std::fs::File, path
     // number the program never sees, then let go.)
     let inner = {
         let mut shared = ctx.shared.borrow_mut();
-        let inner = shared.alloc_kernel_handle();
+        let Some(inner) = shared.alloc_kernel_handle() else { return };
         shared.files.insert(inner, clone);
         shared.file_paths.insert(inner, path.to_vec());
         shared.file_mappings.insert(handle, (inner, size));
@@ -744,15 +754,23 @@ pub fn take_in_mapping(ctx: &ApiContext, handle: u32, file: &std::fs::File, path
 /// `mapped_file`'s views keep what UnmapViewOfFile needs).
 pub fn forget_mapping(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32) {
     crate::win32::mapped_file::closed(ctx, memory, handle);
-    let mut shared = ctx.shared.borrow_mut();
-    crate::win32::kobj::exported::withdraw(shared.pid, handle);
-    // (Closed: a later use fails with ERROR_INVALID_HANDLE, even where
-    // `kobj` still has the handle another process gave, #1429.)
-    shared.sync.closed_mark(handle);
-    shared.file_mappings.remove(&handle);
-    shared.file_mapping_protect.remove(&handle);
-    shared.own_inheritable.remove(&handle);
-    shared.sync.section_access.remove(&handle);
+    let file = {
+        let mut shared = ctx.shared.borrow_mut();
+        let file = shared.file_mappings.get(&handle).map_or(0, |&(file, _)| file);
+        crate::win32::kobj::exported::withdraw(shared.pid, handle);
+        // (Closed: a later use fails with ERROR_INVALID_HANDLE, even where
+        // `kobj` still has the handle another process gave, #1429.)
+        shared.sync.closed_mark(handle);
+        shared.file_mappings.remove(&handle);
+        shared.file_mapping_protect.remove(&handle);
+        shared.own_inheritable.remove(&handle);
+        shared.sync.section_access.remove(&handle);
+        file
+    };
+    // Its value, once its views are gone too, and the file's it was made
+    // of, if that was closed before it (#1466).
+    crate::win32::handle_values::closed(ctx, handle);
+    crate::win32::handle_values::closed(ctx, file);
 }
 
 /// A view of an open file, read into the process's memory at `view`.

@@ -41,10 +41,9 @@ pub fn dispatch(ctx: &ApiContext, _memory: &mut dyn GuestMemory, name: &str, arg
     };
     match name {
         "CreateTransaction" => {
-            let handle = ctx.shared.borrow_mut().alloc_kernel_handle();
-            if handle == INVALID_HANDLE_VALUE {
+            let Some(handle) = ctx.shared.borrow_mut().alloc_kernel_handle() else {
                 return ok(INVALID_HANDLE_VALUE);
-            }
+            };
             crate::win32::registry::create_transaction(pid, handle);
             ok(handle)
         }

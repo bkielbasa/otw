@@ -444,7 +444,13 @@ pub fn create_file(ctx: &ApiContext, path: &[u8], access: u32, disposition: u32)
     let opened = crate::win32::slow::io(ctx, move || open(&caller, &remote, disposition, read, write));
     Some(match opened {
         Ok((file, opened, existed)) => {
-            let handle = crate::win32::crt::register_file(ctx, file);
+            let handle = match crate::win32::crt::register_file(ctx, file) {
+                Ok(handle) => handle,
+                Err(code) => {
+                    set_error(ctx, code);
+                    return Some(INVALID);
+                }
+            };
             let mut shared = ctx.shared.borrow_mut();
             shared.file_paths.insert(handle, path.to_vec());
             shared.ext.get_mut::<Handles>().files.insert(handle, opened);
@@ -457,6 +463,12 @@ pub fn create_file(ctx: &ApiContext, path: &[u8], access: u32, disposition: u32)
             INVALID
         }
     })
+}
+
+/// Whether a file or search on a share has the handle value `handle`
+/// (#1466: `handle_values`).
+pub fn names(shared: &crate::win32::SharedState, handle: u32) -> bool {
+    shared.ext.find::<Handles>().is_some_and(|h| h.files.contains_key(&handle) || h.finds.contains_key(&handle))
 }
 
 /// A handle closed: its file on a share, if it is one, written back.
@@ -628,7 +640,7 @@ pub fn find_first(ctx: &ApiContext, memory: &mut dyn crate::win32::GuestMemory, 
             let name = crate::win32::crt::path_out(ctx, memory, entries[0].name.as_bytes());
             let _ = memory.write_bytes(out, &find_data(&entries[0], &name));
             let mut shared = ctx.shared.borrow_mut();
-            let handle = shared.alloc_kernel_handle();
+            let Some(handle) = shared.alloc_kernel_handle() else { return Some(INVALID) };
             shared.ext.get_mut::<Handles>().finds.insert(handle, (entries, 1));
             shared.last_error = 0;
             handle

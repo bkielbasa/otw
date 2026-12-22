@@ -243,7 +243,7 @@ fn icon_from_resource(ctx: &ApiContext, memory: &mut dyn GuestMemory, bits: u32,
     let large = crate::win32::icon::scale(&image, want);
     let small = crate::win32::icon::scale(&image, 16.min(want));
     let mut shared = ctx.shared.borrow_mut();
-    let handle = shared.alloc_handle() | 0x0050_0000;
+    let handle = shared.alloc_user_handle();
     shared.gui.icons.insert(handle, crate::win32::icon::Icon { large, small });
     handle
 }
@@ -280,7 +280,7 @@ pub fn dispatch(
         // The Windows 95 link to a DLL's 16-bit half; nothing calls through it.
         "ThunkConnect32" => 1,
         "CreateMutexA" | "CreateMutexW" | "CreateSemaphoreA" | "CreateSemaphoreW" => {
-            ctx.shared.borrow_mut().stand_in(if name.starts_with("CreateMutex") { "mutex" } else { "semaphore" })
+            ctx.shared.borrow_mut().stand_in(if name.starts_with("CreateMutex") { "mutex" } else { "semaphore" }).unwrap_or(0)
         }
         // Nothing else has created it.
         "OpenMutexA" | "OpenMutexW" | "OpenSemaphoreA" | "OpenSemaphoreW" => {

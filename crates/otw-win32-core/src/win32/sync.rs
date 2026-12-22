@@ -232,8 +232,8 @@ pub struct SyncState {
     seen_terminations: u64,
     ended_by: Option<u32>,
     /// Handles the program closed (#305): a later use fails with
-    /// ERROR_INVALID_HANDLE, as on Windows. (Numbers are never given out
-    /// twice, so none of these names another object.)
+    /// ERROR_INVALID_HANDLE, as on Windows, until the value is handed out
+    /// again for a new handle (`handle_values`, #1466: `forget_closed`).
     closed: HashSet<u32>,
     /// Closed handles whose object a wait under way still holds (on
     /// Windows a wait keeps a reference to its objects): gone once no
@@ -287,6 +287,24 @@ impl SyncState {
     /// own objects' does (#305, #1429).
     pub fn closed_mark(&mut self, handle: u32) {
         self.closed.insert(handle);
+    }
+
+    /// Whether anything here names the value `handle` but its closed mark
+    /// (#1466: `handle_values`): an object, one shared, one a wait under
+    /// way holds, its access.
+    pub fn names(&self, handle: u32) -> bool {
+        self.has(handle)
+            || self.zombies.contains(&handle)
+            || self.access.contains_key(&handle)
+            || self.section_access.contains_key(&handle)
+            || self.waits.values().chain(self.resumed.values()).any(|wait| wait.handles.contains(&handle))
+            || self.active.values().any(|handles| handles.contains(&handle))
+    }
+
+    /// The value `handle` is handed out again (`handle_values`): a new
+    /// handle's, closed no more.
+    pub fn forget_closed(&mut self, handle: u32) {
+        self.closed.remove(&handle);
     }
 
     /// A thread's last error.
@@ -526,6 +544,8 @@ mod tag_tests;
 mod by_four_tests;
 #[cfg(test)]
 mod unique_tests;
+#[cfg(test)]
+mod reuse_tests;
 #[cfg(test)]
 mod native_tests;
 

@@ -195,6 +195,16 @@ pub(crate) fn set_overlapped_file(ctx: &ApiContext, handle: u32, overlapped: boo
     }
 }
 
+/// Whether one of the process's file handle tables here still has the
+/// value `handle` (#1466: `handle_values`).
+pub(crate) fn names_handle(shared: &crate::win32::SharedState, handle: u32) -> bool {
+    shared.ext.find::<MovedBytes>().is_some_and(|s| s.0.contains(&handle))
+        || shared.ext.find::<OverlappedFiles>().is_some_and(|s| s.0.contains(&handle))
+        || shared.ext.find::<SynchronousNul>().is_some_and(|s| s.0.contains(&handle))
+        || shared.ext.find::<BoundNul>().is_some_and(|s| s.0.contains(&handle))
+        || super::ports::port_names_handle(shared, handle)
+}
+
 /// The process's handles to the NUL device that CreateFile opened without
 /// FILE_FLAG_OVERLAPPED: CreateIoCompletionPort refuses them (#1251). A
 /// NUL handle not here (opened with the flag, or by the C library's

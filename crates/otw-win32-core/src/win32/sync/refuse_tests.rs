@@ -330,7 +330,7 @@ fn a_stand_in_counts_as_signalled_until_it_is_closed() {
             let stand_in = {
                 let mut shared = p.ctx.shared.borrow_mut();
                 shared.next_handle |= 3;
-                u64::from(shared.stand_in("event"))
+                u64::from(shared.stand_in("event").unwrap())
             };
             assert_eq!(stand_in & 3, 0);
             assert_eq!(p.k32("WaitForSingleObject", &[stand_in, 0]), (0, SENTINEL));

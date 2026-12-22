@@ -93,3 +93,19 @@ fn an_accepted_socket_binds_as_its_listener_does() {
         invoke(&ctx, &mut memory, "closesocket", &[listener]);
     }
 }
+
+/// A socket lives in WinSock's table, which the process's handle values
+/// cannot see (#1466): CloseHandle of it leaves the socket, and its value
+/// is not another handle's until closesocket.
+#[test]
+fn a_sockets_value_is_handed_out_again_only_after_closesocket() {
+    use crate::win32::nt6::testing::{call32, x86};
+    let (ctx, mut m) = x86();
+    assert_eq!(call32(&ctx, &mut m, "ws2_32.dll", "WSAStartup", &[0x0202, 0x500]), 0);
+    let socket = call32(&ctx, &mut m, "ws2_32.dll", "socket", &[2, 1, 0]) as u32;
+    assert_ne!(socket, INVALID_SOCKET);
+    assert_eq!(call32(&ctx, &mut m, "KERNEL32.dll", "CloseHandle", &[socket]), 1);
+    assert!(!ctx.shared.borrow().kernel_handles.is_back(socket), "the socket is open");
+    assert_eq!(call32(&ctx, &mut m, "ws2_32.dll", "closesocket", &[socket]), 0);
+    assert!(ctx.shared.borrow().kernel_handles.is_back(socket), "closed");
+}

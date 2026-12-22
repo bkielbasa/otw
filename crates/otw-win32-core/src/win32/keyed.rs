@@ -24,6 +24,7 @@ const STATUS_TIMEOUT: u32 = 0x102;
 const STATUS_INVALID_HANDLE: u32 = 0xC000_0008;
 const STATUS_INVALID_PARAMETER: u32 = 0xC000_000D;
 const STATUS_ACCESS_VIOLATION: u32 = 0xC000_0005;
+const STATUS_INSUFFICIENT_RESOURCES: u32 = 0xC000_009A;
 
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
@@ -50,7 +51,7 @@ pub struct State {
 pub fn duplicate(ctx: &ApiContext, handle: u32) -> Option<u32> {
     let mut shared = ctx.shared.borrow_mut();
     let event = *shared.keyed.events.get(&handle)?;
-    let copy = shared.alloc_kernel_handle();
+    let copy = shared.alloc_kernel_handle()?;
     shared.keyed.events.insert(copy, event);
     Some(copy)
 }
@@ -131,7 +132,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             let handle = {
                 let mut shared = ctx.shared.borrow_mut();
-                let handle = shared.alloc_kernel_handle();
+                let Some(handle) = shared.alloc_kernel_handle() else {
+                    // Every handle value in use (#1466).
+                    return done(STATUS_INSUFFICIENT_RESOURCES);
+                };
                 shared.keyed.events.insert(handle, handle);
                 handle
             };

@@ -383,7 +383,7 @@ pub(super) fn images(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str,
                 let pixels = b.pixels.iter().map(|&p| (p >> 24 >= 128).then_some(p & 0xFF_FFFF)).collect();
                 let img = crate::win32::icon::IconImage { width: b.width as i32, height: b.height as i32, pixels };
                 let mut shared = ctx.shared.borrow_mut();
-                let handle = shared.alloc_handle() | 0x0060_0000;
+                let handle = shared.alloc_user_handle();
                 shared.gui.icons.insert(handle, crate::win32::icon::Icon { large: img.clone(), small: img });
                 drop(shared);
                 write_handle(memory, a.u(1), handle)

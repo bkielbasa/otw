@@ -485,6 +485,13 @@ impl Kernel {
         }
     }
 
+    /// Whether `pid` has a handle `handle` here, revoked or not (#1466:
+    /// a value of the process's own an object was shared at is not handed
+    /// out again while it is).
+    pub fn names(&self, pid: u32, handle: u32) -> bool {
+        self.handles.contains_key(&(pid, handle)) || self.revoked.contains(&(pid, handle))
+    }
+
     /// Whether `pid`'s handle was revoked (`revoke`).
     pub fn revoked(&self, pid: u32, handle: u32) -> bool {
         self.revoked.contains(&(pid, handle))

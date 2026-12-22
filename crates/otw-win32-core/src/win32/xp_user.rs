@@ -381,7 +381,7 @@ impl IconFile {
                 let large = crate::win32::icon::load(ctx, memory, *module, &name, size)?;
                 let small = if size <= 16 { large.clone() } else { crate::win32::icon::load(ctx, memory, *module, &name, 16)? };
                 let mut shared = ctx.shared.borrow_mut();
-                let handle = shared.alloc_handle() | 0x0050_0000;
+                let handle = shared.alloc_user_handle();
                 shared.gui.icons.insert(handle, crate::win32::icon::Icon { large, small });
                 Some((handle, 0))
             }
@@ -702,7 +702,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 .map(|c| ((c[0] & 0x7F) as u32, u16::from_le_bytes([c[2], c[3]]) as u32, u16::from_le_bytes([c[4], c[5]]) as u32))
                 .collect();
             let mut shared = ctx.shared.borrow_mut();
-            let handle = shared.alloc_handle() | 0x0060_0000;
+            let handle = shared.alloc_user_handle();
             shared.gui.accelerators.insert(handle, entries);
             ok(handle)
         }

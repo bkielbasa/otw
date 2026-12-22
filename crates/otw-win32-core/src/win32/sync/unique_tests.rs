@@ -1,8 +1,8 @@
-//! Every handle value a process is given names one object for the life of
-//! the process (#1464): files and FindFirstFile searches are numbered by
-//! the process's one counter as its other kernel handles are, with no
-//! range or'ed in, so a file made after 16,384 handles is never an early
-//! search's value. A file mapping the program closed is no handle at once,
+//! Every handle value a process is given names one object while it is
+//! open (#1464): files and FindFirstFile searches are numbered as the
+//! process's other kernel handles are, with no range or'ed in, so a file
+//! made after 16,384 handles is never an early search's value; a value
+//! closed comes out again only once nothing names it (#1466). A file mapping the program closed is no handle at once,
 //! its views going on (#1463).
 
 #[allow(unused_imports)]
@@ -68,9 +68,13 @@ fn twenty_thousand_files_and_searches_never_share_a_value() {
         open(p, 0);
         let mut live: HashMap<u64, Kind> = HashMap::new();
         let mut ever = HashSet::new();
+        let mut again = 0;
         let mut take = |live: &mut HashMap<u64, Kind>, h: u64, kind: Kind| {
             assert_eq!(h & 3, 0, "{kind:?} {h:#x}");
-            assert!(ever.insert(h), "{kind:?} {h:#x} was handed out before");
+            // A value closed comes out again (#1466), never one open.
+            if !ever.insert(h) {
+                again += 1;
+            }
             assert!(live.insert(h, kind).is_none(), "{kind:?} {h:#x} names a live object");
         };
         for i in 0..20_000u32 {
@@ -97,8 +101,9 @@ fn twenty_thousand_files_and_searches_never_share_a_value() {
                 }
             }
         }
-        // Past 16,384 handles: the counter is over 0x10000.
-        assert!(ever.iter().any(|&h| h > 0x1_0200));
+        // Values closed came out again, and they stay small (#1466).
+        assert!(again > 0, "no value handed out again");
+        assert!(p.ctx.shared.borrow().kernel_handles.frontier() < 0x1_0200);
         // Each still open is what it was made as.
         for (&h, &kind) in &live {
             let shared = p.ctx.shared.borrow();
@@ -119,8 +124,8 @@ fn a_file_made_past_0x10000_is_not_an_early_search_and_closing_one_leaves_the_ot
             assert!(early < 0x1_0000, "{early:#x}");
             // Up to 0x10000 above it: where #1464's or'ed ranges had the
             // file's value equal the search's.
-            while u64::from(p.ctx.shared.borrow().next_handle) < early + 0x1_0000 - 4 {
-                p.ctx.shared.borrow_mut().stand_in("test");
+            while u64::from(p.ctx.shared.borrow().kernel_handles.frontier()) < early + 0x1_0000 - 4 {
+                p.ctx.shared.borrow_mut().stand_in("test").unwrap();
             }
             let late = open(p, 2);
             assert_eq!(late, early + 0x1_0000);
@@ -182,7 +187,7 @@ fn a_paging_file_mappings_copy_closes_with_its_last_value() {
         with_probe(wide, |p| {
             let mapping = {
                 let mut shared = p.ctx.shared.borrow_mut();
-                let handle = shared.alloc_kernel_handle();
+                let handle = shared.alloc_kernel_handle().unwrap();
                 shared.file_mappings.insert(handle, (0, 0x1000));
                 u64::from(handle)
             };

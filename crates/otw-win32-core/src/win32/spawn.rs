@@ -227,7 +227,9 @@ pub struct Child {
     mappings: Vec<(u32, kobj::Object, u32)>,
     /// Its parent's NUL devices it gets, by number, with their path.
     null_devices: Vec<(u32, Vec<u8>)>,
-    next_handle: u32,
+    /// Its parent's highest kernel handle value: its own begin above it,
+    /// above every handle it inherits (#1466).
+    kernel_frontier: u32,
     /// The events, mutexes and semaphores it inherited: by the numbers
     /// they have in its parent, which are below `kobj::FIRST_HANDLE` (the
     /// parent made them its own first, #296), so the child knows them as
@@ -629,7 +631,7 @@ pub fn prepare(parent: &ApiContext, path: &[u8], command_line: &[u8], directory:
         .map(|(_, theirs)| theirs)
         .collect();
     let null_devices = null_devices.into_iter().map(|(_, theirs, path)| (theirs, path)).collect();
-    let next_handle = state.next_handle;
+    let kernel_frontier = state.kernel_handles.frontier();
     // (A service's process is started by the service control manager.)
     let started_by_nt = !options.service && (state.x64 || state.needs_nt);
     // It runs as its parent (or elevated, as the user agreed).
@@ -685,7 +687,7 @@ pub fn prepare(parent: &ApiContext, path: &[u8], command_line: &[u8], directory:
         file_access,
         mappings,
         null_devices,
-        next_handle,
+        kernel_frontier,
         sync_handles,
         objects,
         own_inheritable,
@@ -730,7 +732,7 @@ impl Child {
             for (handle, path) in self.null_devices.drain(..) {
                 state.file_paths.insert(handle, path);
             }
-            state.next_handle = state.next_handle.max(self.next_handle);
+            state.kernel_handles.reserve_through(self.kernel_frontier);
             state.started_by_nt = self.started_by_nt;
             for &handle in &self.sync_handles {
                 state.sync.inherited(self.pid, handle);

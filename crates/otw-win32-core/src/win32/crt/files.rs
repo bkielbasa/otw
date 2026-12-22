@@ -54,7 +54,7 @@ pub fn open_file_with(
     append: bool,
 ) -> Result<u32, u32> {
     if is_null_device(path) {
-        return Ok(register_null_device(ctx));
+        return register_null_device(ctx);
     }
     let op = if write || create || truncate { FileOp::Write } else { FileOp::Read };
     let paths = Paths::of(ctx);
@@ -70,7 +70,7 @@ pub fn open_file_with(
         }
         open_host_with(&host, read, write, create, truncate, must_not_exist, append)
     })?;
-    Ok(register_file(ctx, file))
+    register_file(ctx, file)
 }
 
 /// Open a host file (no process state: what `open_file` does without the
@@ -152,20 +152,21 @@ pub fn open_host_with(
     options.open(host).map_err(host_error)
 }
 
-/// A new guest handle for an open file.
-pub fn register_file(ctx: &ApiContext, file: std::fs::File) -> u32 {
+/// A new guest handle for an open file; Err(ERROR_NO_SYSTEM_RESOURCES)
+/// when every handle value is in use (#1466).
+pub fn register_file(ctx: &ApiContext, file: std::fs::File) -> Result<u32, u32> {
     let mut shared = ctx.shared.borrow_mut();
-    let handle = shared.alloc_kernel_handle();
+    let handle = shared.alloc_kernel_handle().ok_or(crate::win32::handle_values::ERROR_NO_SYSTEM_RESOURCES)?;
     shared.files.insert(handle, file);
-    handle
+    Ok(handle)
 }
 
-/// A new guest handle for the NUL device.
-pub fn register_null_device(ctx: &ApiContext) -> u32 {
+/// A new guest handle for the NUL device (Err as [`register_file`]'s).
+pub fn register_null_device(ctx: &ApiContext) -> Result<u32, u32> {
     let mut shared = ctx.shared.borrow_mut();
-    let handle = shared.alloc_kernel_handle();
+    let handle = shared.alloc_kernel_handle().ok_or(crate::win32::handle_values::ERROR_NO_SYSTEM_RESOURCES)?;
     shared.file_paths.insert(handle, NUL_DEVICE.to_vec());
-    handle
+    Ok(handle)
 }
 
 /// Let go of a file a handle had: what its handles changed is written
@@ -345,9 +346,22 @@ fn host_appends(_: &std::fs::File) -> bool {
 }
 
 pub fn close_file(ctx: &ApiContext, handle: u32) -> bool {
+    let closed = close_file_object(ctx, handle);
+    // What any file handle has (NUL's too, closed through CloseHandle,
+    // which takes its path first): left, it went with the value to the
+    // next handle given it (#1466).
+    crate::win32::kernel32::set_synchronous_nul(ctx, handle, false);
+    crate::win32::kernel32::set_bound_nul(ctx, handle, false);
+    crate::win32::kernel32::forget_moved_bytes(ctx, handle);
+    crate::win32::kernel32::set_overlapped_file(ctx, handle, false);
+    crate::win32::kernel32::forget_file_port(ctx, handle);
+    ctx.shared.borrow_mut().file_paths.remove(&handle);
+    crate::win32::handle_values::closed(ctx, handle);
+    closed
+}
+
+fn close_file_object(ctx: &ApiContext, handle: u32) -> bool {
     if is_null_handle(ctx, handle) {
-        crate::win32::kernel32::set_synchronous_nul(ctx, handle, false);
-        crate::win32::kernel32::set_bound_nul(ctx, handle, false);
         return ctx.shared.borrow_mut().file_paths.remove(&handle).is_some();
     }
     // (A file or a file's mapping closed: no longer another process's to

@@ -107,6 +107,7 @@ pub mod ole;
 pub mod once;
 pub mod stubs;
 pub mod no_handle;
+pub mod handle_values;
 pub mod sync;
 pub mod tid;
 pub mod unicode;

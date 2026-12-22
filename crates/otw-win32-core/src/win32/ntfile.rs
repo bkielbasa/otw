@@ -1201,7 +1201,7 @@ mod tests {
         options.read(true);
         #[cfg(windows)]
         std::os::windows::fs::OpenOptionsExt::custom_flags(&mut options, 0x0200_0000);
-        let folder = crate::win32::crt::register_file(&ctx, options.open(drive.join("App")).unwrap());
+        let folder = crate::win32::crt::register_file(&ctx, options.open(drive.join("App")).unwrap()).unwrap();
         ctx.shared.borrow_mut().file_paths.insert(folder, b"C:\\App".to_vec());
         let query = |memory: &mut Worker, length: u64, single: u64, name: u64, restart: u64| {
             super::call(&ctx, memory, "NtQueryDirectoryFile", &[folder as u64, 0, 0, 0, 0x100, 0x1000, length, 2, single, name, restart]).unwrap().wide.unwrap() as u32

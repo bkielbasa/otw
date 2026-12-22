@@ -105,6 +105,7 @@ pub(super) fn refuse_closed(ctx: &ApiContext, handle: u32) -> bool {
 
 /// Let go the objects of closed handles that no wait holds any more.
 pub(super) fn sweep(ctx: &ApiContext) {
+    let mut gone: Vec<u32> = Vec::new();
     let gone_shared: Vec<(u32, u32)> = {
         let mut shared = ctx.shared.borrow_mut();
         let me = shared.pid;
@@ -135,6 +136,7 @@ pub(super) fn sweep(ctx: &ApiContext) {
             if let Some(pid) = sync.shared.remove(&handle) {
                 gone_shared.push((pid, handle));
             }
+            gone.push(handle);
         }
         gone_shared
     };
@@ -144,6 +146,10 @@ pub(super) fn sweep(ctx: &ApiContext) {
                 k.close(pid, handle);
             }
         });
+    }
+    // Their values, to be handed out again once nothing names them (#1466).
+    for handle in gone {
+        crate::win32::handle_values::closed(ctx, handle);
     }
 }
 
@@ -293,7 +299,7 @@ pub fn remote_thread_process(ctx: &ApiContext, handle: u32) -> Option<u32> {
     }
 }
 
-/// A new object. One with a name is the session's, in the kernel objects
+/// A new object (NULL when every handle value is in use). One with a name is the session's, in the kernel objects
 /// every process sees (`kobj`): the one of that name if there is one
 /// (ERROR_ALREADY_EXISTS), which may be another process's (#290).
 pub(super) fn create(ctx: &ApiContext, name: Option<String>, object: Object) -> u32 {
@@ -303,7 +309,8 @@ pub(super) fn create(ctx: &ApiContext, name: Option<String>, object: Object) -> 
         }
     }
     let mut shared = ctx.shared.borrow_mut();
-    let handle = shared.alloc_kernel_handle();
+    // (NULL, ERROR_NO_SYSTEM_RESOURCES: every handle value in use, #1466.)
+    let Some(handle) = shared.alloc_kernel_handle() else { return 0 };
     if matches!(object, Object::Process { exit: None, .. }) {
         shared.sync.processes.push(handle);
     }
