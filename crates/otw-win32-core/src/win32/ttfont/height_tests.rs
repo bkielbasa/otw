@@ -143,9 +143,11 @@ fn windows_gives_a_truetype_font_without_a_height_the_16_pixel_em() {
 }
 
 /// OTW's TEXTMETRIC (height, ascent, descent, internal leading) of a font
-/// drawn with its bitmap faces, as GetTextMetrics answers it.
+/// drawn with its bitmap faces, as GetTextMetrics answers it, at
+/// DEFAULT_CHARSET as hfont1181.c asks (Terminal is Arial at ANSI_CHARSET,
+/// #1394).
 fn bitmap_cell(face: &str, height: i32, weight: i32) -> [i32; 4] {
-    let bytes = crate::win32::gdi::textmetric_bytes(&LogFont { charset: 0, ..logfont(face, height, 0, weight) });
+    let bytes = crate::win32::gdi::textmetric_bytes(&LogFont { charset: 1, ..logfont(face, height, 0, weight) });
     let v = |i: usize| i32::from_le_bytes([bytes[4 * i], bytes[4 * i + 1], bytes[4 * i + 2], bytes[4 * i + 3]]);
     [v(0), v(1), v(2), v(3)]
 }

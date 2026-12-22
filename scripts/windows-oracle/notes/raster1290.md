@@ -1,11 +1,12 @@
 ---
 program: raster1290.c
-issues: [1290]
-prints: "for System, MS Sans Serif, Courier, MS Serif, Fixedsys and Terminal at six charsets: the font the mapper gives, and per call (TextOutW, ExtTextOutW with ETO_IGNORELANGUAGE and ETO_GLYPH_INDEX, DrawTextW, TabbedTextOutW, the extents, GetCharWidth32W, GetGlyphIndicesW, GetCharacterPlacementW, the A calls) whether each character the font lacks is its default character or linked; which code points make GDI link a line"
+issues: [1290, 1394]
+prints: "for System, MS Sans Serif, Courier, MS Serif, Fixedsys and Terminal at six charsets: the font the mapper gives, and per call (TextOutW, ExtTextOutW with ETO_IGNORELANGUAGE and ETO_GLYPH_INDEX, DrawTextW, TabbedTextOutW, the extents, GetCharWidth32W, GetGlyphIndicesW, GetCharacterPlacementW, the A calls) whether each character the font lacks is its default character or linked; which code points make GDI link a line; round map1394: the face the mapper gives each raster name at nineteen charsets, heights, weights, italic, output precisions and qualities"
 kept_as:
   - crates/otw-win32-core/src/win32/gdi/testdata/raster1290-windows.txt
   - crates/otw-win32-core/src/win32/gdi/testdata/raster1290-chars-windows.txt
   - crates/otw-win32-core/src/win32/gdi/testdata/raster1290-scan-windows.txt
+  - crates/otw-win32-core/src/win32/ttfont/testdata/map1394-windows.txt
 ---
 
 # raster1290: `raster1290.c`
@@ -25,7 +26,7 @@ links U+2150 to U+2153 and U+2427 to U+2429, 2025 does not).
 - The mapper gives the raster font at ANSI_CHARSET and DEFAULT_CHARSET
   (Terminal at DEFAULT_CHARSET and OEM_CHARSET); at any other charset
   it gives Arial (tmCharSet the asked one, TMPF_TRUETYPE, tmDefaultChar
-  31). Not followed by OTW yet (#1394).
+  31). Followed since #1394 (round map1394 below).
 - tmDefaultChar (W): MS Sans Serif 0x81, System, Courier, MS Serif and
   Fixedsys U+20AC (their byte 0x80, which they draw as the default
   character), Terminal 96. MS Sans Serif's default character has the
@@ -57,3 +58,32 @@ links U+2150 to U+2153 and U+2427 to U+2429, 2025 does not).
   (U+20AC: 32, 0).
 - The A calls draw the bytes in the font as they are (bytes of
   Windows-1253 or 1251 are Windows-1252's characters).
+
+## Round map1394 (#1394)
+
+Run 51097611059 (2026-12-22, Server 2025 and 2022, the step
+`raster1290.exe map1394` alone on branch `ci-1394`); Server 2025's
+output kept as `ttfont/testdata/map1394-windows.txt`, replayed by
+`ttfont/raster_charset_tests.rs`. Server 2022's is the same but at
+THAI_CHARSET, where a name no font has is Gulim there and Leelawadee UI
+on 2025.
+
+- The mapper gives a raster font only at ANSI_CHARSET and
+  DEFAULT_CHARSET, and MAC_CHARSET too for MS Sans Serif, System and
+  Small Fonts (not Courier, MS Serif, Fixedsys, Helv, Tms Rmn); Terminal
+  at DEFAULT_CHARSET and OEM_CHARSET alone (at ANSI_CHARSET it is
+  Arial). Helv and Tms Rmn answer GetTextFace with their own names.
+- At any other charset the name is a name no font has: every line is
+  the same as "No Such Face"'s at that charset, height, weight, italic,
+  precision and quality (face, tmCharSet, tmPitchAndFamily,
+  tmDefaultChar, the sizes, GetTextCharsetInfo): Arial at the European
+  charsets and OEM_CHARSET, Wingdings at SYMBOL_CHARSET, MS PGothic,
+  Gulim, SimSun, PMingLiU at the Asian ones. But Tms Rmn: Times New
+  Roman where that is Arial (MAC_CHARSET, the European charsets,
+  OEM_CHARSET), Segoe UI Variable Small at THAI_CHARSET; MS Serif, also
+  a serif face, is Arial there. At MAC_CHARSET the TrueType font's
+  tmCharSet is 0.
+- Height (0, -11, -13, -16), bold, italic, the quality and the output
+  precisions OUT_RASTER_PRECIS, OUT_TT_PRECIS and OUT_DEVICE_PRECIS do
+  not change which; OUT_TT_ONLY_PRECIS makes every raster name Arial (Tms Rmn Times New Roman),
+  at the five charsets tried (not followed by OTW: it keeps no lfOutPrecision).

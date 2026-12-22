@@ -1,0 +1,1387 @@
+cp 1252 437
+map "MS Sans Serif" cs 0 h 0 w 400 i 0 prec 0 q 0 got "MS Sans Serif" tmcs 0 ptf 33 def 129 tm 16 13 3 7 14 wt 400 it 0 info 0 csb 00000000
+map "MS Sans Serif" cs 0 h -11 w 400 i 0 prec 0 q 0 got "MS Sans Serif" tmcs 0 ptf 33 def 129 tm 13 11 2 5 11 wt 400 it 0 info 0 csb 00000000
+map "MS Sans Serif" cs 0 h -13 w 400 i 0 prec 0 q 0 got "MS Sans Serif" tmcs 0 ptf 33 def 129 tm 16 13 3 7 14 wt 400 it 0 info 0 csb 00000000
+map "MS Sans Serif" cs 0 h -16 w 400 i 0 prec 0 q 0 got "MS Sans Serif" tmcs 0 ptf 33 def 129 tm 20 16 4 8 16 wt 400 it 0 info 0 csb 00000000
+map "MS Sans Serif" cs 1 h 0 w 400 i 0 prec 0 q 0 got "MS Sans Serif" tmcs 0 ptf 33 def 129 tm 16 13 3 7 14 wt 400 it 0 info 0 csb 00000000
+map "MS Sans Serif" cs 1 h -11 w 400 i 0 prec 0 q 0 got "MS Sans Serif" tmcs 0 ptf 33 def 129 tm 13 11 2 5 11 wt 400 it 0 info 0 csb 00000000
+map "MS Sans Serif" cs 1 h -13 w 400 i 0 prec 0 q 0 got "MS Sans Serif" tmcs 0 ptf 33 def 129 tm 16 13 3 7 14 wt 400 it 0 info 0 csb 00000000
+map "MS Sans Serif" cs 1 h -16 w 400 i 0 prec 0 q 0 got "MS Sans Serif" tmcs 0 ptf 33 def 129 tm 20 16 4 8 16 wt 400 it 0 info 0 csb 00000000
+map "MS Sans Serif" cs 2 h 0 w 400 i 0 prec 0 q 0 got "Wingdings" tmcs 2 ptf 7 def 31 tm 17 14 1 14 22 wt 400 it 0 info 2 csb 80000000
+map "MS Sans Serif" cs 2 h -11 w 400 i 0 prec 0 q 0 got "Wingdings" tmcs 2 ptf 7 def 31 tm 12 10 1 10 15 wt 400 it 0 info 2 csb 80000000
+map "MS Sans Serif" cs 2 h -13 w 400 i 0 prec 0 q 0 got "Wingdings" tmcs 2 ptf 7 def 31 tm 15 12 2 12 18 wt 400 it 0 info 2 csb 80000000
+map "MS Sans Serif" cs 2 h -16 w 400 i 0 prec 0 q 0 got "Wingdings" tmcs 2 ptf 7 def 31 tm 17 14 1 14 22 wt 400 it 0 info 2 csb 80000000
+map "MS Sans Serif" cs 77 h 0 w 400 i 0 prec 0 q 0 got "MS Sans Serif" tmcs 0 ptf 33 def 129 tm 16 13 3 7 14 wt 400 it 0 info 0 csb 00000000
+map "MS Sans Serif" cs 77 h -11 w 400 i 0 prec 0 q 0 got "MS Sans Serif" tmcs 0 ptf 33 def 129 tm 13 11 2 5 11 wt 400 it 0 info 0 csb 00000000
+map "MS Sans Serif" cs 77 h -13 w 400 i 0 prec 0 q 0 got "MS Sans Serif" tmcs 0 ptf 33 def 129 tm 16 13 3 7 14 wt 400 it 0 info 0 csb 00000000
+map "MS Sans Serif" cs 77 h -16 w 400 i 0 prec 0 q 0 got "MS Sans Serif" tmcs 0 ptf 33 def 129 tm 20 16 4 8 16 wt 400 it 0 info 0 csb 00000000
+map "MS Sans Serif" cs 128 h 0 w 400 i 0 prec 0 q 0 got "MS PGothic" tmcs 128 ptf 39 def 1 tm 16 14 0 7 32 wt 400 it 0 info 128 csb 4002009f
+map "MS Sans Serif" cs 128 h -11 w 400 i 0 prec 0 q 0 got "MS PGothic" tmcs 128 ptf 39 def 1 tm 11 9 0 5 22 wt 400 it 0 info 128 csb 4002009f
+map "MS Sans Serif" cs 128 h -13 w 400 i 0 prec 0 q 0 got "MS PGothic" tmcs 128 ptf 39 def 1 tm 13 11 0 5 26 wt 400 it 0 info 128 csb 4002009f
+map "MS Sans Serif" cs 128 h -16 w 400 i 0 prec 0 q 0 got "MS PGothic" tmcs 128 ptf 39 def 1 tm 16 14 0 7 32 wt 400 it 0 info 128 csb 4002009f
+map "MS Sans Serif" cs 129 h 0 w 400 i 0 prec 0 q 0 got "Gulim" tmcs 129 ptf 39 def 1 tm 16 14 0 8 16 wt 400 it 0 info 129 csb 4008009f
+map "MS Sans Serif" cs 129 h -11 w 400 i 0 prec 0 q 0 got "Gulim" tmcs 129 ptf 39 def 1 tm 11 9 0 6 11 wt 400 it 0 info 129 csb 4008009f
+map "MS Sans Serif" cs 129 h -13 w 400 i 0 prec 0 q 0 got "Gulim" tmcs 129 ptf 39 def 1 tm 13 11 0 7 13 wt 400 it 0 info 129 csb 4008009f
+map "MS Sans Serif" cs 129 h -16 w 400 i 0 prec 0 q 0 got "Gulim" tmcs 129 ptf 39 def 1 tm 16 14 0 8 16 wt 400 it 0 info 129 csb 4008009f
+map "MS Sans Serif" cs 130 h 0 w 400 i 0 prec 0 q 0 got "Nirmala UI Semilight" tmcs 130 ptf 39 def 1 tm 21 17 5 15 58 wt 350 it 0 info 130 csb 00000001
+map "MS Sans Serif" cs 130 h -11 w 400 i 0 prec 0 q 0 got "Nirmala UI Semilight" tmcs 130 ptf 39 def 1 tm 13 11 2 10 40 wt 350 it 0 info 130 csb 00000001
+map "MS Sans Serif" cs 130 h -13 w 400 i 0 prec 0 q 0 got "Nirmala UI Semilight" tmcs 130 ptf 39 def 1 tm 17 14 4 12 47 wt 350 it 0 info 130 csb 00000001
+map "MS Sans Serif" cs 130 h -16 w 400 i 0 prec 0 q 0 got "Nirmala UI Semilight" tmcs 130 ptf 39 def 1 tm 21 17 5 15 58 wt 350 it 0 info 130 csb 00000001
+map "MS Sans Serif" cs 134 h 0 w 400 i 0 prec 0 q 0 got "SimSun" tmcs 134 ptf 7 def 31 tm 16 14 0 8 16 wt 400 it 0 info 134 csb 00040001
+map "MS Sans Serif" cs 134 h -11 w 400 i 0 prec 0 q 0 got "SimSun" tmcs 134 ptf 7 def 31 tm 11 9 0 6 11 wt 400 it 0 info 134 csb 00040001
+map "MS Sans Serif" cs 134 h -13 w 400 i 0 prec 0 q 0 got "SimSun" tmcs 134 ptf 7 def 31 tm 13 11 0 7 13 wt 400 it 0 info 134 csb 00040001
+map "MS Sans Serif" cs 134 h -16 w 400 i 0 prec 0 q 0 got "SimSun" tmcs 134 ptf 7 def 31 tm 16 14 0 8 16 wt 400 it 0 info 134 csb 00040001
+map "MS Sans Serif" cs 136 h 0 w 400 i 0 prec 0 q 0 got "PMingLiU" tmcs 136 ptf 23 def 1 tm 16 13 0 8 16 wt 400 it 0 info 136 csb 00100001
+map "MS Sans Serif" cs 136 h -11 w 400 i 0 prec 0 q 0 got "PMingLiU" tmcs 136 ptf 23 def 1 tm 11 9 0 6 11 wt 400 it 0 info 136 csb 00100001
+map "MS Sans Serif" cs 136 h -13 w 400 i 0 prec 0 q 0 got "PMingLiU" tmcs 136 ptf 23 def 1 tm 13 10 0 7 13 wt 400 it 0 info 136 csb 00100001
+map "MS Sans Serif" cs 136 h -16 w 400 i 0 prec 0 q 0 got "PMingLiU" tmcs 136 ptf 23 def 1 tm 16 13 0 8 16 wt 400 it 0 info 136 csb 00100001
+map "MS Sans Serif" cs 161 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 161 csb 400001ff
+map "MS Sans Serif" cs 161 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "MS Sans Serif" cs 161 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 161 csb 400001ff
+map "MS Sans Serif" cs 161 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 161 csb 400001ff
+map "MS Sans Serif" cs 162 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 162 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 162 csb 400001ff
+map "MS Sans Serif" cs 162 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 162 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 162 csb 400001ff
+map "MS Sans Serif" cs 162 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 162 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 162 csb 400001ff
+map "MS Sans Serif" cs 162 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 162 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 162 csb 400001ff
+map "MS Sans Serif" cs 163 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 163 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 163 csb 400001ff
+map "MS Sans Serif" cs 163 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 163 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 163 csb 400001ff
+map "MS Sans Serif" cs 163 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 163 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 163 csb 400001ff
+map "MS Sans Serif" cs 163 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 163 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 163 csb 400001ff
+map "MS Sans Serif" cs 177 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 177 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 177 csb 400001ff
+map "MS Sans Serif" cs 177 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 177 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 177 csb 400001ff
+map "MS Sans Serif" cs 177 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 177 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 177 csb 400001ff
+map "MS Sans Serif" cs 177 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 177 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 177 csb 400001ff
+map "MS Sans Serif" cs 178 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 178 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 178 csb 400001ff
+map "MS Sans Serif" cs 178 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 178 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 178 csb 400001ff
+map "MS Sans Serif" cs 178 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 178 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 178 csb 400001ff
+map "MS Sans Serif" cs 178 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 178 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 178 csb 400001ff
+map "MS Sans Serif" cs 186 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 186 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 186 csb 400001ff
+map "MS Sans Serif" cs 186 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 186 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 186 csb 400001ff
+map "MS Sans Serif" cs 186 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 186 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 186 csb 400001ff
+map "MS Sans Serif" cs 186 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 186 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 186 csb 400001ff
+map "MS Sans Serif" cs 204 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 204 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 204 csb 400001ff
+map "MS Sans Serif" cs 204 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 204 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 204 csb 400001ff
+map "MS Sans Serif" cs 204 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 204 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 204 csb 400001ff
+map "MS Sans Serif" cs 204 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 204 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 204 csb 400001ff
+map "MS Sans Serif" cs 222 h 0 w 400 i 0 prec 0 q 0 got "Leelawadee UI" tmcs 222 ptf 39 def 31 tm 21 17 5 9 37 wt 400 it 0 info 222 csb 00010101
+map "MS Sans Serif" cs 222 h -11 w 400 i 0 prec 0 q 0 got "Leelawadee UI" tmcs 222 ptf 39 def 31 tm 13 11 2 6 26 wt 400 it 0 info 222 csb 00010101
+map "MS Sans Serif" cs 222 h -13 w 400 i 0 prec 0 q 0 got "Leelawadee UI" tmcs 222 ptf 39 def 31 tm 17 14 4 7 30 wt 400 it 0 info 222 csb 00010101
+map "MS Sans Serif" cs 222 h -16 w 400 i 0 prec 0 q 0 got "Leelawadee UI" tmcs 222 ptf 39 def 31 tm 21 17 5 9 37 wt 400 it 0 info 222 csb 00010101
+map "MS Sans Serif" cs 238 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 238 csb 400001ff
+map "MS Sans Serif" cs 238 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "MS Sans Serif" cs 238 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 238 csb 400001ff
+map "MS Sans Serif" cs 238 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 238 csb 400001ff
+map "MS Sans Serif" cs 255 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 255 csb 400001ff
+map "MS Sans Serif" cs 255 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "MS Sans Serif" cs 255 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 255 csb 400001ff
+map "MS Sans Serif" cs 255 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 255 csb 400001ff
+map "MS Sans Serif" cs 0 h -11 w 700 i 0 prec 0 q 0 got "MS Sans Serif" tmcs 0 ptf 33 def 129 tm 13 11 2 6 12 wt 700 it 0 info 0 csb 00000000
+map "MS Sans Serif" cs 0 h -11 w 400 i 1 prec 0 q 0 got "MS Sans Serif" tmcs 0 ptf 33 def 129 tm 13 11 2 5 11 wt 400 it 255 info 0 csb 00000000
+map "MS Sans Serif" cs 0 h -11 w 400 i 0 prec 6 q 0 got "MS Sans Serif" tmcs 0 ptf 33 def 129 tm 13 11 2 5 11 wt 400 it 0 info 0 csb 00000000
+map "MS Sans Serif" cs 0 h -11 w 400 i 0 prec 4 q 0 got "MS Sans Serif" tmcs 0 ptf 33 def 129 tm 13 11 2 5 11 wt 400 it 0 info 0 csb 00000000
+map "MS Sans Serif" cs 0 h -11 w 400 i 0 prec 5 q 0 got "MS Sans Serif" tmcs 0 ptf 33 def 129 tm 13 11 2 5 11 wt 400 it 0 info 0 csb 00000000
+map "MS Sans Serif" cs 0 h -11 w 400 i 0 prec 7 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 0 csb 400001ff
+map "MS Sans Serif" cs 0 h -11 w 400 i 0 prec 0 q 3 got "MS Sans Serif" tmcs 0 ptf 33 def 129 tm 13 11 2 5 11 wt 400 it 0 info 0 csb 00000000
+map "MS Sans Serif" cs 0 h -11 w 400 i 0 prec 0 q 4 got "MS Sans Serif" tmcs 0 ptf 33 def 129 tm 13 11 2 5 11 wt 400 it 0 info 0 csb 00000000
+map "MS Sans Serif" cs 0 h -11 w 400 i 0 prec 0 q 2 got "MS Sans Serif" tmcs 0 ptf 33 def 129 tm 13 11 2 5 11 wt 400 it 0 info 0 csb 00000000
+map "MS Sans Serif" cs 0 h -11 w 400 i 0 prec 0 q 5 got "MS Sans Serif" tmcs 0 ptf 33 def 129 tm 13 11 2 5 11 wt 400 it 0 info 0 csb 00000000
+map "MS Sans Serif" cs 1 h -11 w 700 i 0 prec 0 q 0 got "MS Sans Serif" tmcs 0 ptf 33 def 129 tm 13 11 2 6 12 wt 700 it 0 info 0 csb 00000000
+map "MS Sans Serif" cs 1 h -11 w 400 i 1 prec 0 q 0 got "MS Sans Serif" tmcs 0 ptf 33 def 129 tm 13 11 2 5 11 wt 400 it 255 info 0 csb 00000000
+map "MS Sans Serif" cs 1 h -11 w 400 i 0 prec 6 q 0 got "MS Sans Serif" tmcs 0 ptf 33 def 129 tm 13 11 2 5 11 wt 400 it 0 info 0 csb 00000000
+map "MS Sans Serif" cs 1 h -11 w 400 i 0 prec 4 q 0 got "MS Sans Serif" tmcs 0 ptf 33 def 129 tm 13 11 2 5 11 wt 400 it 0 info 0 csb 00000000
+map "MS Sans Serif" cs 1 h -11 w 400 i 0 prec 5 q 0 got "MS Sans Serif" tmcs 0 ptf 33 def 129 tm 13 11 2 5 11 wt 400 it 0 info 0 csb 00000000
+map "MS Sans Serif" cs 1 h -11 w 400 i 0 prec 7 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 0 csb 400001ff
+map "MS Sans Serif" cs 1 h -11 w 400 i 0 prec 0 q 3 got "MS Sans Serif" tmcs 0 ptf 33 def 129 tm 13 11 2 5 11 wt 400 it 0 info 0 csb 00000000
+map "MS Sans Serif" cs 1 h -11 w 400 i 0 prec 0 q 4 got "MS Sans Serif" tmcs 0 ptf 33 def 129 tm 13 11 2 5 11 wt 400 it 0 info 0 csb 00000000
+map "MS Sans Serif" cs 1 h -11 w 400 i 0 prec 0 q 2 got "MS Sans Serif" tmcs 0 ptf 33 def 129 tm 13 11 2 5 11 wt 400 it 0 info 0 csb 00000000
+map "MS Sans Serif" cs 1 h -11 w 400 i 0 prec 0 q 5 got "MS Sans Serif" tmcs 0 ptf 33 def 129 tm 13 11 2 5 11 wt 400 it 0 info 0 csb 00000000
+map "MS Sans Serif" cs 161 h -11 w 700 i 0 prec 0 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 700 it 0 info 161 csb 400001ff
+map "MS Sans Serif" cs 161 h -11 w 400 i 1 prec 0 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 21 wt 400 it 255 info 161 csb 400001bf
+map "MS Sans Serif" cs 161 h -11 w 400 i 0 prec 6 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "MS Sans Serif" cs 161 h -11 w 400 i 0 prec 4 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "MS Sans Serif" cs 161 h -11 w 400 i 0 prec 5 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "MS Sans Serif" cs 161 h -11 w 400 i 0 prec 7 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "MS Sans Serif" cs 161 h -11 w 400 i 0 prec 0 q 3 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "MS Sans Serif" cs 161 h -11 w 400 i 0 prec 0 q 4 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "MS Sans Serif" cs 161 h -11 w 400 i 0 prec 0 q 2 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "MS Sans Serif" cs 161 h -11 w 400 i 0 prec 0 q 5 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "MS Sans Serif" cs 238 h -11 w 700 i 0 prec 0 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 700 it 0 info 238 csb 400001ff
+map "MS Sans Serif" cs 238 h -11 w 400 i 1 prec 0 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 21 wt 400 it 255 info 238 csb 400001bf
+map "MS Sans Serif" cs 238 h -11 w 400 i 0 prec 6 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "MS Sans Serif" cs 238 h -11 w 400 i 0 prec 4 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "MS Sans Serif" cs 238 h -11 w 400 i 0 prec 5 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "MS Sans Serif" cs 238 h -11 w 400 i 0 prec 7 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "MS Sans Serif" cs 238 h -11 w 400 i 0 prec 0 q 3 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "MS Sans Serif" cs 238 h -11 w 400 i 0 prec 0 q 4 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "MS Sans Serif" cs 238 h -11 w 400 i 0 prec 0 q 2 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "MS Sans Serif" cs 238 h -11 w 400 i 0 prec 0 q 5 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "MS Sans Serif" cs 255 h -11 w 700 i 0 prec 0 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 700 it 0 info 255 csb 400001ff
+map "MS Sans Serif" cs 255 h -11 w 400 i 1 prec 0 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 21 wt 400 it 255 info 255 csb 400001bf
+map "MS Sans Serif" cs 255 h -11 w 400 i 0 prec 6 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "MS Sans Serif" cs 255 h -11 w 400 i 0 prec 4 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "MS Sans Serif" cs 255 h -11 w 400 i 0 prec 5 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "MS Sans Serif" cs 255 h -11 w 400 i 0 prec 7 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "MS Sans Serif" cs 255 h -11 w 400 i 0 prec 0 q 3 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "MS Sans Serif" cs 255 h -11 w 400 i 0 prec 0 q 4 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "MS Sans Serif" cs 255 h -11 w 400 i 0 prec 0 q 2 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "MS Sans Serif" cs 255 h -11 w 400 i 0 prec 0 q 5 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "System" cs 0 h 0 w 400 i 0 prec 0 q 0 got "System" tmcs 0 ptf 33 def 8364 tm 16 13 3 7 14 wt 700 it 0 info 0 csb 00000000
+map "System" cs 0 h -11 w 400 i 0 prec 0 q 0 got "System" tmcs 0 ptf 33 def 8364 tm 16 13 3 7 14 wt 700 it 0 info 0 csb 00000000
+map "System" cs 0 h -13 w 400 i 0 prec 0 q 0 got "System" tmcs 0 ptf 33 def 8364 tm 16 13 3 7 14 wt 700 it 0 info 0 csb 00000000
+map "System" cs 0 h -16 w 400 i 0 prec 0 q 0 got "System" tmcs 0 ptf 33 def 8364 tm 16 13 3 7 14 wt 700 it 0 info 0 csb 00000000
+map "System" cs 1 h 0 w 400 i 0 prec 0 q 0 got "System" tmcs 0 ptf 33 def 8364 tm 16 13 3 7 14 wt 700 it 0 info 0 csb 00000000
+map "System" cs 1 h -11 w 400 i 0 prec 0 q 0 got "System" tmcs 0 ptf 33 def 8364 tm 16 13 3 7 14 wt 700 it 0 info 0 csb 00000000
+map "System" cs 1 h -13 w 400 i 0 prec 0 q 0 got "System" tmcs 0 ptf 33 def 8364 tm 16 13 3 7 14 wt 700 it 0 info 0 csb 00000000
+map "System" cs 1 h -16 w 400 i 0 prec 0 q 0 got "System" tmcs 0 ptf 33 def 8364 tm 16 13 3 7 14 wt 700 it 0 info 0 csb 00000000
+map "System" cs 2 h 0 w 400 i 0 prec 0 q 0 got "Wingdings" tmcs 2 ptf 7 def 31 tm 17 14 1 14 22 wt 400 it 0 info 2 csb 80000000
+map "System" cs 2 h -11 w 400 i 0 prec 0 q 0 got "Wingdings" tmcs 2 ptf 7 def 31 tm 12 10 1 10 15 wt 400 it 0 info 2 csb 80000000
+map "System" cs 2 h -13 w 400 i 0 prec 0 q 0 got "Wingdings" tmcs 2 ptf 7 def 31 tm 15 12 2 12 18 wt 400 it 0 info 2 csb 80000000
+map "System" cs 2 h -16 w 400 i 0 prec 0 q 0 got "Wingdings" tmcs 2 ptf 7 def 31 tm 17 14 1 14 22 wt 400 it 0 info 2 csb 80000000
+map "System" cs 77 h 0 w 400 i 0 prec 0 q 0 got "System" tmcs 0 ptf 33 def 8364 tm 16 13 3 7 14 wt 700 it 0 info 0 csb 00000000
+map "System" cs 77 h -11 w 400 i 0 prec 0 q 0 got "System" tmcs 0 ptf 33 def 8364 tm 16 13 3 7 14 wt 700 it 0 info 0 csb 00000000
+map "System" cs 77 h -13 w 400 i 0 prec 0 q 0 got "System" tmcs 0 ptf 33 def 8364 tm 16 13 3 7 14 wt 700 it 0 info 0 csb 00000000
+map "System" cs 77 h -16 w 400 i 0 prec 0 q 0 got "System" tmcs 0 ptf 33 def 8364 tm 16 13 3 7 14 wt 700 it 0 info 0 csb 00000000
+map "System" cs 128 h 0 w 400 i 0 prec 0 q 0 got "MS PGothic" tmcs 128 ptf 39 def 1 tm 16 14 0 7 32 wt 400 it 0 info 128 csb 4002009f
+map "System" cs 128 h -11 w 400 i 0 prec 0 q 0 got "MS PGothic" tmcs 128 ptf 39 def 1 tm 11 9 0 5 22 wt 400 it 0 info 128 csb 4002009f
+map "System" cs 128 h -13 w 400 i 0 prec 0 q 0 got "MS PGothic" tmcs 128 ptf 39 def 1 tm 13 11 0 5 26 wt 400 it 0 info 128 csb 4002009f
+map "System" cs 128 h -16 w 400 i 0 prec 0 q 0 got "MS PGothic" tmcs 128 ptf 39 def 1 tm 16 14 0 7 32 wt 400 it 0 info 128 csb 4002009f
+map "System" cs 129 h 0 w 400 i 0 prec 0 q 0 got "Gulim" tmcs 129 ptf 39 def 1 tm 16 14 0 8 16 wt 400 it 0 info 129 csb 4008009f
+map "System" cs 129 h -11 w 400 i 0 prec 0 q 0 got "Gulim" tmcs 129 ptf 39 def 1 tm 11 9 0 6 11 wt 400 it 0 info 129 csb 4008009f
+map "System" cs 129 h -13 w 400 i 0 prec 0 q 0 got "Gulim" tmcs 129 ptf 39 def 1 tm 13 11 0 7 13 wt 400 it 0 info 129 csb 4008009f
+map "System" cs 129 h -16 w 400 i 0 prec 0 q 0 got "Gulim" tmcs 129 ptf 39 def 1 tm 16 14 0 8 16 wt 400 it 0 info 129 csb 4008009f
+map "System" cs 130 h 0 w 400 i 0 prec 0 q 0 got "Nirmala UI Semilight" tmcs 130 ptf 39 def 1 tm 21 17 5 15 58 wt 350 it 0 info 130 csb 00000001
+map "System" cs 130 h -11 w 400 i 0 prec 0 q 0 got "Nirmala UI Semilight" tmcs 130 ptf 39 def 1 tm 13 11 2 10 40 wt 350 it 0 info 130 csb 00000001
+map "System" cs 130 h -13 w 400 i 0 prec 0 q 0 got "Nirmala UI Semilight" tmcs 130 ptf 39 def 1 tm 17 14 4 12 47 wt 350 it 0 info 130 csb 00000001
+map "System" cs 130 h -16 w 400 i 0 prec 0 q 0 got "Nirmala UI Semilight" tmcs 130 ptf 39 def 1 tm 21 17 5 15 58 wt 350 it 0 info 130 csb 00000001
+map "System" cs 134 h 0 w 400 i 0 prec 0 q 0 got "SimSun" tmcs 134 ptf 7 def 31 tm 16 14 0 8 16 wt 400 it 0 info 134 csb 00040001
+map "System" cs 134 h -11 w 400 i 0 prec 0 q 0 got "SimSun" tmcs 134 ptf 7 def 31 tm 11 9 0 6 11 wt 400 it 0 info 134 csb 00040001
+map "System" cs 134 h -13 w 400 i 0 prec 0 q 0 got "SimSun" tmcs 134 ptf 7 def 31 tm 13 11 0 7 13 wt 400 it 0 info 134 csb 00040001
+map "System" cs 134 h -16 w 400 i 0 prec 0 q 0 got "SimSun" tmcs 134 ptf 7 def 31 tm 16 14 0 8 16 wt 400 it 0 info 134 csb 00040001
+map "System" cs 136 h 0 w 400 i 0 prec 0 q 0 got "PMingLiU" tmcs 136 ptf 23 def 1 tm 16 13 0 8 16 wt 400 it 0 info 136 csb 00100001
+map "System" cs 136 h -11 w 400 i 0 prec 0 q 0 got "PMingLiU" tmcs 136 ptf 23 def 1 tm 11 9 0 6 11 wt 400 it 0 info 136 csb 00100001
+map "System" cs 136 h -13 w 400 i 0 prec 0 q 0 got "PMingLiU" tmcs 136 ptf 23 def 1 tm 13 10 0 7 13 wt 400 it 0 info 136 csb 00100001
+map "System" cs 136 h -16 w 400 i 0 prec 0 q 0 got "PMingLiU" tmcs 136 ptf 23 def 1 tm 16 13 0 8 16 wt 400 it 0 info 136 csb 00100001
+map "System" cs 161 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 161 csb 400001ff
+map "System" cs 161 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "System" cs 161 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 161 csb 400001ff
+map "System" cs 161 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 161 csb 400001ff
+map "System" cs 162 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 162 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 162 csb 400001ff
+map "System" cs 162 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 162 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 162 csb 400001ff
+map "System" cs 162 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 162 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 162 csb 400001ff
+map "System" cs 162 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 162 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 162 csb 400001ff
+map "System" cs 163 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 163 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 163 csb 400001ff
+map "System" cs 163 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 163 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 163 csb 400001ff
+map "System" cs 163 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 163 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 163 csb 400001ff
+map "System" cs 163 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 163 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 163 csb 400001ff
+map "System" cs 177 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 177 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 177 csb 400001ff
+map "System" cs 177 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 177 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 177 csb 400001ff
+map "System" cs 177 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 177 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 177 csb 400001ff
+map "System" cs 177 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 177 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 177 csb 400001ff
+map "System" cs 178 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 178 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 178 csb 400001ff
+map "System" cs 178 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 178 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 178 csb 400001ff
+map "System" cs 178 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 178 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 178 csb 400001ff
+map "System" cs 178 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 178 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 178 csb 400001ff
+map "System" cs 186 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 186 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 186 csb 400001ff
+map "System" cs 186 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 186 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 186 csb 400001ff
+map "System" cs 186 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 186 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 186 csb 400001ff
+map "System" cs 186 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 186 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 186 csb 400001ff
+map "System" cs 204 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 204 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 204 csb 400001ff
+map "System" cs 204 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 204 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 204 csb 400001ff
+map "System" cs 204 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 204 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 204 csb 400001ff
+map "System" cs 204 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 204 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 204 csb 400001ff
+map "System" cs 222 h 0 w 400 i 0 prec 0 q 0 got "Leelawadee UI" tmcs 222 ptf 39 def 31 tm 21 17 5 9 37 wt 400 it 0 info 222 csb 00010101
+map "System" cs 222 h -11 w 400 i 0 prec 0 q 0 got "Leelawadee UI" tmcs 222 ptf 39 def 31 tm 13 11 2 6 26 wt 400 it 0 info 222 csb 00010101
+map "System" cs 222 h -13 w 400 i 0 prec 0 q 0 got "Leelawadee UI" tmcs 222 ptf 39 def 31 tm 17 14 4 7 30 wt 400 it 0 info 222 csb 00010101
+map "System" cs 222 h -16 w 400 i 0 prec 0 q 0 got "Leelawadee UI" tmcs 222 ptf 39 def 31 tm 21 17 5 9 37 wt 400 it 0 info 222 csb 00010101
+map "System" cs 238 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 238 csb 400001ff
+map "System" cs 238 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "System" cs 238 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 238 csb 400001ff
+map "System" cs 238 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 238 csb 400001ff
+map "System" cs 255 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 255 csb 400001ff
+map "System" cs 255 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "System" cs 255 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 255 csb 400001ff
+map "System" cs 255 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 255 csb 400001ff
+map "System" cs 0 h -11 w 700 i 0 prec 0 q 0 got "System" tmcs 0 ptf 33 def 8364 tm 16 13 3 7 14 wt 700 it 0 info 0 csb 00000000
+map "System" cs 0 h -11 w 400 i 1 prec 0 q 0 got "System" tmcs 0 ptf 33 def 8364 tm 16 13 3 8 15 wt 700 it 255 info 0 csb 00000000
+map "System" cs 0 h -11 w 400 i 0 prec 6 q 0 got "System" tmcs 0 ptf 33 def 8364 tm 16 13 3 7 14 wt 700 it 0 info 0 csb 00000000
+map "System" cs 0 h -11 w 400 i 0 prec 4 q 0 got "System" tmcs 0 ptf 33 def 8364 tm 16 13 3 7 14 wt 700 it 0 info 0 csb 00000000
+map "System" cs 0 h -11 w 400 i 0 prec 5 q 0 got "System" tmcs 0 ptf 33 def 8364 tm 16 13 3 7 14 wt 700 it 0 info 0 csb 00000000
+map "System" cs 0 h -11 w 400 i 0 prec 7 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 0 csb 400001ff
+map "System" cs 0 h -11 w 400 i 0 prec 0 q 3 got "System" tmcs 0 ptf 33 def 8364 tm 16 13 3 7 14 wt 700 it 0 info 0 csb 00000000
+map "System" cs 0 h -11 w 400 i 0 prec 0 q 4 got "System" tmcs 0 ptf 33 def 8364 tm 16 13 3 7 14 wt 700 it 0 info 0 csb 00000000
+map "System" cs 0 h -11 w 400 i 0 prec 0 q 2 got "System" tmcs 0 ptf 33 def 8364 tm 16 13 3 7 14 wt 700 it 0 info 0 csb 00000000
+map "System" cs 0 h -11 w 400 i 0 prec 0 q 5 got "System" tmcs 0 ptf 33 def 8364 tm 16 13 3 7 14 wt 700 it 0 info 0 csb 00000000
+map "System" cs 1 h -11 w 700 i 0 prec 0 q 0 got "System" tmcs 0 ptf 33 def 8364 tm 16 13 3 7 14 wt 700 it 0 info 0 csb 00000000
+map "System" cs 1 h -11 w 400 i 1 prec 0 q 0 got "System" tmcs 0 ptf 33 def 8364 tm 16 13 3 8 15 wt 700 it 255 info 0 csb 00000000
+map "System" cs 1 h -11 w 400 i 0 prec 6 q 0 got "System" tmcs 0 ptf 33 def 8364 tm 16 13 3 7 14 wt 700 it 0 info 0 csb 00000000
+map "System" cs 1 h -11 w 400 i 0 prec 4 q 0 got "System" tmcs 0 ptf 33 def 8364 tm 16 13 3 7 14 wt 700 it 0 info 0 csb 00000000
+map "System" cs 1 h -11 w 400 i 0 prec 5 q 0 got "System" tmcs 0 ptf 33 def 8364 tm 16 13 3 7 14 wt 700 it 0 info 0 csb 00000000
+map "System" cs 1 h -11 w 400 i 0 prec 7 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 0 csb 400001ff
+map "System" cs 1 h -11 w 400 i 0 prec 0 q 3 got "System" tmcs 0 ptf 33 def 8364 tm 16 13 3 7 14 wt 700 it 0 info 0 csb 00000000
+map "System" cs 1 h -11 w 400 i 0 prec 0 q 4 got "System" tmcs 0 ptf 33 def 8364 tm 16 13 3 7 14 wt 700 it 0 info 0 csb 00000000
+map "System" cs 1 h -11 w 400 i 0 prec 0 q 2 got "System" tmcs 0 ptf 33 def 8364 tm 16 13 3 7 14 wt 700 it 0 info 0 csb 00000000
+map "System" cs 1 h -11 w 400 i 0 prec 0 q 5 got "System" tmcs 0 ptf 33 def 8364 tm 16 13 3 7 14 wt 700 it 0 info 0 csb 00000000
+map "System" cs 161 h -11 w 700 i 0 prec 0 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 700 it 0 info 161 csb 400001ff
+map "System" cs 161 h -11 w 400 i 1 prec 0 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 21 wt 400 it 255 info 161 csb 400001bf
+map "System" cs 161 h -11 w 400 i 0 prec 6 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "System" cs 161 h -11 w 400 i 0 prec 4 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "System" cs 161 h -11 w 400 i 0 prec 5 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "System" cs 161 h -11 w 400 i 0 prec 7 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "System" cs 161 h -11 w 400 i 0 prec 0 q 3 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "System" cs 161 h -11 w 400 i 0 prec 0 q 4 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "System" cs 161 h -11 w 400 i 0 prec 0 q 2 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "System" cs 161 h -11 w 400 i 0 prec 0 q 5 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "System" cs 238 h -11 w 700 i 0 prec 0 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 700 it 0 info 238 csb 400001ff
+map "System" cs 238 h -11 w 400 i 1 prec 0 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 21 wt 400 it 255 info 238 csb 400001bf
+map "System" cs 238 h -11 w 400 i 0 prec 6 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "System" cs 238 h -11 w 400 i 0 prec 4 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "System" cs 238 h -11 w 400 i 0 prec 5 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "System" cs 238 h -11 w 400 i 0 prec 7 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "System" cs 238 h -11 w 400 i 0 prec 0 q 3 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "System" cs 238 h -11 w 400 i 0 prec 0 q 4 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "System" cs 238 h -11 w 400 i 0 prec 0 q 2 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "System" cs 238 h -11 w 400 i 0 prec 0 q 5 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "System" cs 255 h -11 w 700 i 0 prec 0 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 700 it 0 info 255 csb 400001ff
+map "System" cs 255 h -11 w 400 i 1 prec 0 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 21 wt 400 it 255 info 255 csb 400001bf
+map "System" cs 255 h -11 w 400 i 0 prec 6 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "System" cs 255 h -11 w 400 i 0 prec 4 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "System" cs 255 h -11 w 400 i 0 prec 5 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "System" cs 255 h -11 w 400 i 0 prec 7 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "System" cs 255 h -11 w 400 i 0 prec 0 q 3 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "System" cs 255 h -11 w 400 i 0 prec 0 q 4 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "System" cs 255 h -11 w 400 i 0 prec 0 q 2 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "System" cs 255 h -11 w 400 i 0 prec 0 q 5 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "Courier" cs 0 h 0 w 400 i 0 prec 0 q 0 got "Courier" tmcs 0 ptf 48 def 8364 tm 16 13 0 9 9 wt 400 it 0 info 0 csb 00000000
+map "Courier" cs 0 h -11 w 400 i 0 prec 0 q 0 got "Courier" tmcs 0 ptf 48 def 8364 tm 13 11 0 8 8 wt 400 it 0 info 0 csb 00000000
+map "Courier" cs 0 h -13 w 400 i 0 prec 0 q 0 got "Courier" tmcs 0 ptf 48 def 8364 tm 13 11 0 8 8 wt 400 it 0 info 0 csb 00000000
+map "Courier" cs 0 h -16 w 400 i 0 prec 0 q 0 got "Courier" tmcs 0 ptf 48 def 8364 tm 16 13 0 9 9 wt 400 it 0 info 0 csb 00000000
+map "Courier" cs 1 h 0 w 400 i 0 prec 0 q 0 got "Courier" tmcs 0 ptf 48 def 8364 tm 16 13 0 9 9 wt 400 it 0 info 0 csb 00000000
+map "Courier" cs 1 h -11 w 400 i 0 prec 0 q 0 got "Courier" tmcs 0 ptf 48 def 8364 tm 13 11 0 8 8 wt 400 it 0 info 0 csb 00000000
+map "Courier" cs 1 h -13 w 400 i 0 prec 0 q 0 got "Courier" tmcs 0 ptf 48 def 8364 tm 13 11 0 8 8 wt 400 it 0 info 0 csb 00000000
+map "Courier" cs 1 h -16 w 400 i 0 prec 0 q 0 got "Courier" tmcs 0 ptf 48 def 8364 tm 16 13 0 9 9 wt 400 it 0 info 0 csb 00000000
+map "Courier" cs 2 h 0 w 400 i 0 prec 0 q 0 got "Wingdings" tmcs 2 ptf 7 def 31 tm 17 14 1 14 22 wt 400 it 0 info 2 csb 80000000
+map "Courier" cs 2 h -11 w 400 i 0 prec 0 q 0 got "Wingdings" tmcs 2 ptf 7 def 31 tm 12 10 1 10 15 wt 400 it 0 info 2 csb 80000000
+map "Courier" cs 2 h -13 w 400 i 0 prec 0 q 0 got "Wingdings" tmcs 2 ptf 7 def 31 tm 15 12 2 12 18 wt 400 it 0 info 2 csb 80000000
+map "Courier" cs 2 h -16 w 400 i 0 prec 0 q 0 got "Wingdings" tmcs 2 ptf 7 def 31 tm 17 14 1 14 22 wt 400 it 0 info 2 csb 80000000
+map "Courier" cs 77 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 0 csb 400001ff
+map "Courier" cs 77 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 0 csb 400001ff
+map "Courier" cs 77 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 0 csb 400001ff
+map "Courier" cs 77 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 0 csb 400001ff
+map "Courier" cs 128 h 0 w 400 i 0 prec 0 q 0 got "MS PGothic" tmcs 128 ptf 39 def 1 tm 16 14 0 7 32 wt 400 it 0 info 128 csb 4002009f
+map "Courier" cs 128 h -11 w 400 i 0 prec 0 q 0 got "MS PGothic" tmcs 128 ptf 39 def 1 tm 11 9 0 5 22 wt 400 it 0 info 128 csb 4002009f
+map "Courier" cs 128 h -13 w 400 i 0 prec 0 q 0 got "MS PGothic" tmcs 128 ptf 39 def 1 tm 13 11 0 5 26 wt 400 it 0 info 128 csb 4002009f
+map "Courier" cs 128 h -16 w 400 i 0 prec 0 q 0 got "MS PGothic" tmcs 128 ptf 39 def 1 tm 16 14 0 7 32 wt 400 it 0 info 128 csb 4002009f
+map "Courier" cs 129 h 0 w 400 i 0 prec 0 q 0 got "Gulim" tmcs 129 ptf 39 def 1 tm 16 14 0 8 16 wt 400 it 0 info 129 csb 4008009f
+map "Courier" cs 129 h -11 w 400 i 0 prec 0 q 0 got "Gulim" tmcs 129 ptf 39 def 1 tm 11 9 0 6 11 wt 400 it 0 info 129 csb 4008009f
+map "Courier" cs 129 h -13 w 400 i 0 prec 0 q 0 got "Gulim" tmcs 129 ptf 39 def 1 tm 13 11 0 7 13 wt 400 it 0 info 129 csb 4008009f
+map "Courier" cs 129 h -16 w 400 i 0 prec 0 q 0 got "Gulim" tmcs 129 ptf 39 def 1 tm 16 14 0 8 16 wt 400 it 0 info 129 csb 4008009f
+map "Courier" cs 130 h 0 w 400 i 0 prec 0 q 0 got "Nirmala UI Semilight" tmcs 130 ptf 39 def 1 tm 21 17 5 15 58 wt 350 it 0 info 130 csb 00000001
+map "Courier" cs 130 h -11 w 400 i 0 prec 0 q 0 got "Nirmala UI Semilight" tmcs 130 ptf 39 def 1 tm 13 11 2 10 40 wt 350 it 0 info 130 csb 00000001
+map "Courier" cs 130 h -13 w 400 i 0 prec 0 q 0 got "Nirmala UI Semilight" tmcs 130 ptf 39 def 1 tm 17 14 4 12 47 wt 350 it 0 info 130 csb 00000001
+map "Courier" cs 130 h -16 w 400 i 0 prec 0 q 0 got "Nirmala UI Semilight" tmcs 130 ptf 39 def 1 tm 21 17 5 15 58 wt 350 it 0 info 130 csb 00000001
+map "Courier" cs 134 h 0 w 400 i 0 prec 0 q 0 got "SimSun" tmcs 134 ptf 7 def 31 tm 16 14 0 8 16 wt 400 it 0 info 134 csb 00040001
+map "Courier" cs 134 h -11 w 400 i 0 prec 0 q 0 got "SimSun" tmcs 134 ptf 7 def 31 tm 11 9 0 6 11 wt 400 it 0 info 134 csb 00040001
+map "Courier" cs 134 h -13 w 400 i 0 prec 0 q 0 got "SimSun" tmcs 134 ptf 7 def 31 tm 13 11 0 7 13 wt 400 it 0 info 134 csb 00040001
+map "Courier" cs 134 h -16 w 400 i 0 prec 0 q 0 got "SimSun" tmcs 134 ptf 7 def 31 tm 16 14 0 8 16 wt 400 it 0 info 134 csb 00040001
+map "Courier" cs 136 h 0 w 400 i 0 prec 0 q 0 got "PMingLiU" tmcs 136 ptf 23 def 1 tm 16 13 0 8 16 wt 400 it 0 info 136 csb 00100001
+map "Courier" cs 136 h -11 w 400 i 0 prec 0 q 0 got "PMingLiU" tmcs 136 ptf 23 def 1 tm 11 9 0 6 11 wt 400 it 0 info 136 csb 00100001
+map "Courier" cs 136 h -13 w 400 i 0 prec 0 q 0 got "PMingLiU" tmcs 136 ptf 23 def 1 tm 13 10 0 7 13 wt 400 it 0 info 136 csb 00100001
+map "Courier" cs 136 h -16 w 400 i 0 prec 0 q 0 got "PMingLiU" tmcs 136 ptf 23 def 1 tm 16 13 0 8 16 wt 400 it 0 info 136 csb 00100001
+map "Courier" cs 161 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 161 csb 400001ff
+map "Courier" cs 161 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "Courier" cs 161 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 161 csb 400001ff
+map "Courier" cs 161 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 161 csb 400001ff
+map "Courier" cs 162 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 162 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 162 csb 400001ff
+map "Courier" cs 162 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 162 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 162 csb 400001ff
+map "Courier" cs 162 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 162 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 162 csb 400001ff
+map "Courier" cs 162 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 162 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 162 csb 400001ff
+map "Courier" cs 163 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 163 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 163 csb 400001ff
+map "Courier" cs 163 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 163 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 163 csb 400001ff
+map "Courier" cs 163 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 163 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 163 csb 400001ff
+map "Courier" cs 163 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 163 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 163 csb 400001ff
+map "Courier" cs 177 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 177 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 177 csb 400001ff
+map "Courier" cs 177 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 177 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 177 csb 400001ff
+map "Courier" cs 177 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 177 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 177 csb 400001ff
+map "Courier" cs 177 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 177 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 177 csb 400001ff
+map "Courier" cs 178 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 178 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 178 csb 400001ff
+map "Courier" cs 178 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 178 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 178 csb 400001ff
+map "Courier" cs 178 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 178 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 178 csb 400001ff
+map "Courier" cs 178 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 178 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 178 csb 400001ff
+map "Courier" cs 186 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 186 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 186 csb 400001ff
+map "Courier" cs 186 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 186 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 186 csb 400001ff
+map "Courier" cs 186 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 186 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 186 csb 400001ff
+map "Courier" cs 186 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 186 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 186 csb 400001ff
+map "Courier" cs 204 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 204 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 204 csb 400001ff
+map "Courier" cs 204 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 204 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 204 csb 400001ff
+map "Courier" cs 204 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 204 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 204 csb 400001ff
+map "Courier" cs 204 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 204 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 204 csb 400001ff
+map "Courier" cs 222 h 0 w 400 i 0 prec 0 q 0 got "Leelawadee UI" tmcs 222 ptf 39 def 31 tm 21 17 5 9 37 wt 400 it 0 info 222 csb 00010101
+map "Courier" cs 222 h -11 w 400 i 0 prec 0 q 0 got "Leelawadee UI" tmcs 222 ptf 39 def 31 tm 13 11 2 6 26 wt 400 it 0 info 222 csb 00010101
+map "Courier" cs 222 h -13 w 400 i 0 prec 0 q 0 got "Leelawadee UI" tmcs 222 ptf 39 def 31 tm 17 14 4 7 30 wt 400 it 0 info 222 csb 00010101
+map "Courier" cs 222 h -16 w 400 i 0 prec 0 q 0 got "Leelawadee UI" tmcs 222 ptf 39 def 31 tm 21 17 5 9 37 wt 400 it 0 info 222 csb 00010101
+map "Courier" cs 238 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 238 csb 400001ff
+map "Courier" cs 238 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "Courier" cs 238 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 238 csb 400001ff
+map "Courier" cs 238 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 238 csb 400001ff
+map "Courier" cs 255 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 255 csb 400001ff
+map "Courier" cs 255 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "Courier" cs 255 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 255 csb 400001ff
+map "Courier" cs 255 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 255 csb 400001ff
+map "Courier" cs 0 h -11 w 700 i 0 prec 0 q 0 got "Courier" tmcs 0 ptf 48 def 8364 tm 13 11 0 9 9 wt 700 it 0 info 0 csb 00000000
+map "Courier" cs 0 h -11 w 400 i 1 prec 0 q 0 got "Courier" tmcs 0 ptf 48 def 8364 tm 13 11 0 8 8 wt 400 it 255 info 0 csb 00000000
+map "Courier" cs 0 h -11 w 400 i 0 prec 6 q 0 got "Courier" tmcs 0 ptf 48 def 8364 tm 13 11 0 8 8 wt 400 it 0 info 0 csb 00000000
+map "Courier" cs 0 h -11 w 400 i 0 prec 4 q 0 got "Courier" tmcs 0 ptf 48 def 8364 tm 13 11 0 8 8 wt 400 it 0 info 0 csb 00000000
+map "Courier" cs 0 h -11 w 400 i 0 prec 5 q 0 got "Courier" tmcs 0 ptf 48 def 8364 tm 13 11 0 8 8 wt 400 it 0 info 0 csb 00000000
+map "Courier" cs 0 h -11 w 400 i 0 prec 7 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 0 csb 400001ff
+map "Courier" cs 0 h -11 w 400 i 0 prec 0 q 3 got "Courier" tmcs 0 ptf 48 def 8364 tm 13 11 0 8 8 wt 400 it 0 info 0 csb 00000000
+map "Courier" cs 0 h -11 w 400 i 0 prec 0 q 4 got "Courier" tmcs 0 ptf 48 def 8364 tm 13 11 0 8 8 wt 400 it 0 info 0 csb 00000000
+map "Courier" cs 0 h -11 w 400 i 0 prec 0 q 2 got "Courier" tmcs 0 ptf 48 def 8364 tm 13 11 0 8 8 wt 400 it 0 info 0 csb 00000000
+map "Courier" cs 0 h -11 w 400 i 0 prec 0 q 5 got "Courier" tmcs 0 ptf 48 def 8364 tm 13 11 0 8 8 wt 400 it 0 info 0 csb 00000000
+map "Courier" cs 1 h -11 w 700 i 0 prec 0 q 0 got "Courier" tmcs 0 ptf 48 def 8364 tm 13 11 0 9 9 wt 700 it 0 info 0 csb 00000000
+map "Courier" cs 1 h -11 w 400 i 1 prec 0 q 0 got "Courier" tmcs 0 ptf 48 def 8364 tm 13 11 0 8 8 wt 400 it 255 info 0 csb 00000000
+map "Courier" cs 1 h -11 w 400 i 0 prec 6 q 0 got "Courier" tmcs 0 ptf 48 def 8364 tm 13 11 0 8 8 wt 400 it 0 info 0 csb 00000000
+map "Courier" cs 1 h -11 w 400 i 0 prec 4 q 0 got "Courier" tmcs 0 ptf 48 def 8364 tm 13 11 0 8 8 wt 400 it 0 info 0 csb 00000000
+map "Courier" cs 1 h -11 w 400 i 0 prec 5 q 0 got "Courier" tmcs 0 ptf 48 def 8364 tm 13 11 0 8 8 wt 400 it 0 info 0 csb 00000000
+map "Courier" cs 1 h -11 w 400 i 0 prec 7 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 0 csb 400001ff
+map "Courier" cs 1 h -11 w 400 i 0 prec 0 q 3 got "Courier" tmcs 0 ptf 48 def 8364 tm 13 11 0 8 8 wt 400 it 0 info 0 csb 00000000
+map "Courier" cs 1 h -11 w 400 i 0 prec 0 q 4 got "Courier" tmcs 0 ptf 48 def 8364 tm 13 11 0 8 8 wt 400 it 0 info 0 csb 00000000
+map "Courier" cs 1 h -11 w 400 i 0 prec 0 q 2 got "Courier" tmcs 0 ptf 48 def 8364 tm 13 11 0 8 8 wt 400 it 0 info 0 csb 00000000
+map "Courier" cs 1 h -11 w 400 i 0 prec 0 q 5 got "Courier" tmcs 0 ptf 48 def 8364 tm 13 11 0 8 8 wt 400 it 0 info 0 csb 00000000
+map "Courier" cs 161 h -11 w 700 i 0 prec 0 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 700 it 0 info 161 csb 400001ff
+map "Courier" cs 161 h -11 w 400 i 1 prec 0 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 21 wt 400 it 255 info 161 csb 400001bf
+map "Courier" cs 161 h -11 w 400 i 0 prec 6 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "Courier" cs 161 h -11 w 400 i 0 prec 4 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "Courier" cs 161 h -11 w 400 i 0 prec 5 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "Courier" cs 161 h -11 w 400 i 0 prec 7 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "Courier" cs 161 h -11 w 400 i 0 prec 0 q 3 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "Courier" cs 161 h -11 w 400 i 0 prec 0 q 4 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "Courier" cs 161 h -11 w 400 i 0 prec 0 q 2 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "Courier" cs 161 h -11 w 400 i 0 prec 0 q 5 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "Courier" cs 238 h -11 w 700 i 0 prec 0 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 700 it 0 info 238 csb 400001ff
+map "Courier" cs 238 h -11 w 400 i 1 prec 0 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 21 wt 400 it 255 info 238 csb 400001bf
+map "Courier" cs 238 h -11 w 400 i 0 prec 6 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "Courier" cs 238 h -11 w 400 i 0 prec 4 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "Courier" cs 238 h -11 w 400 i 0 prec 5 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "Courier" cs 238 h -11 w 400 i 0 prec 7 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "Courier" cs 238 h -11 w 400 i 0 prec 0 q 3 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "Courier" cs 238 h -11 w 400 i 0 prec 0 q 4 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "Courier" cs 238 h -11 w 400 i 0 prec 0 q 2 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "Courier" cs 238 h -11 w 400 i 0 prec 0 q 5 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "Courier" cs 255 h -11 w 700 i 0 prec 0 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 700 it 0 info 255 csb 400001ff
+map "Courier" cs 255 h -11 w 400 i 1 prec 0 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 21 wt 400 it 255 info 255 csb 400001bf
+map "Courier" cs 255 h -11 w 400 i 0 prec 6 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "Courier" cs 255 h -11 w 400 i 0 prec 4 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "Courier" cs 255 h -11 w 400 i 0 prec 5 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "Courier" cs 255 h -11 w 400 i 0 prec 7 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "Courier" cs 255 h -11 w 400 i 0 prec 0 q 3 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "Courier" cs 255 h -11 w 400 i 0 prec 0 q 4 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "Courier" cs 255 h -11 w 400 i 0 prec 0 q 2 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "Courier" cs 255 h -11 w 400 i 0 prec 0 q 5 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "MS Serif" cs 0 h 0 w 400 i 0 prec 0 q 0 got "MS Serif" tmcs 0 ptf 17 def 8364 tm 16 13 3 6 14 wt 400 it 0 info 0 csb 00000000
+map "MS Serif" cs 0 h -11 w 400 i 0 prec 0 q 0 got "MS Serif" tmcs 0 ptf 17 def 8364 tm 13 11 2 5 11 wt 400 it 0 info 0 csb 00000000
+map "MS Serif" cs 0 h -13 w 400 i 0 prec 0 q 0 got "MS Serif" tmcs 0 ptf 17 def 8364 tm 16 13 3 6 14 wt 400 it 0 info 0 csb 00000000
+map "MS Serif" cs 0 h -16 w 400 i 0 prec 0 q 0 got "MS Serif" tmcs 0 ptf 17 def 8364 tm 19 15 3 8 18 wt 400 it 0 info 0 csb 00000000
+map "MS Serif" cs 1 h 0 w 400 i 0 prec 0 q 0 got "MS Serif" tmcs 0 ptf 17 def 8364 tm 16 13 3 6 14 wt 400 it 0 info 0 csb 00000000
+map "MS Serif" cs 1 h -11 w 400 i 0 prec 0 q 0 got "MS Serif" tmcs 0 ptf 17 def 8364 tm 13 11 2 5 11 wt 400 it 0 info 0 csb 00000000
+map "MS Serif" cs 1 h -13 w 400 i 0 prec 0 q 0 got "MS Serif" tmcs 0 ptf 17 def 8364 tm 16 13 3 6 14 wt 400 it 0 info 0 csb 00000000
+map "MS Serif" cs 1 h -16 w 400 i 0 prec 0 q 0 got "MS Serif" tmcs 0 ptf 17 def 8364 tm 19 15 3 8 18 wt 400 it 0 info 0 csb 00000000
+map "MS Serif" cs 2 h 0 w 400 i 0 prec 0 q 0 got "Wingdings" tmcs 2 ptf 7 def 31 tm 17 14 1 14 22 wt 400 it 0 info 2 csb 80000000
+map "MS Serif" cs 2 h -11 w 400 i 0 prec 0 q 0 got "Wingdings" tmcs 2 ptf 7 def 31 tm 12 10 1 10 15 wt 400 it 0 info 2 csb 80000000
+map "MS Serif" cs 2 h -13 w 400 i 0 prec 0 q 0 got "Wingdings" tmcs 2 ptf 7 def 31 tm 15 12 2 12 18 wt 400 it 0 info 2 csb 80000000
+map "MS Serif" cs 2 h -16 w 400 i 0 prec 0 q 0 got "Wingdings" tmcs 2 ptf 7 def 31 tm 17 14 1 14 22 wt 400 it 0 info 2 csb 80000000
+map "MS Serif" cs 77 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 0 csb 400001ff
+map "MS Serif" cs 77 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 0 csb 400001ff
+map "MS Serif" cs 77 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 0 csb 400001ff
+map "MS Serif" cs 77 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 0 csb 400001ff
+map "MS Serif" cs 128 h 0 w 400 i 0 prec 0 q 0 got "MS PGothic" tmcs 128 ptf 39 def 1 tm 16 14 0 7 32 wt 400 it 0 info 128 csb 4002009f
+map "MS Serif" cs 128 h -11 w 400 i 0 prec 0 q 0 got "MS PGothic" tmcs 128 ptf 39 def 1 tm 11 9 0 5 22 wt 400 it 0 info 128 csb 4002009f
+map "MS Serif" cs 128 h -13 w 400 i 0 prec 0 q 0 got "MS PGothic" tmcs 128 ptf 39 def 1 tm 13 11 0 5 26 wt 400 it 0 info 128 csb 4002009f
+map "MS Serif" cs 128 h -16 w 400 i 0 prec 0 q 0 got "MS PGothic" tmcs 128 ptf 39 def 1 tm 16 14 0 7 32 wt 400 it 0 info 128 csb 4002009f
+map "MS Serif" cs 129 h 0 w 400 i 0 prec 0 q 0 got "Gulim" tmcs 129 ptf 39 def 1 tm 16 14 0 8 16 wt 400 it 0 info 129 csb 4008009f
+map "MS Serif" cs 129 h -11 w 400 i 0 prec 0 q 0 got "Gulim" tmcs 129 ptf 39 def 1 tm 11 9 0 6 11 wt 400 it 0 info 129 csb 4008009f
+map "MS Serif" cs 129 h -13 w 400 i 0 prec 0 q 0 got "Gulim" tmcs 129 ptf 39 def 1 tm 13 11 0 7 13 wt 400 it 0 info 129 csb 4008009f
+map "MS Serif" cs 129 h -16 w 400 i 0 prec 0 q 0 got "Gulim" tmcs 129 ptf 39 def 1 tm 16 14 0 8 16 wt 400 it 0 info 129 csb 4008009f
+map "MS Serif" cs 130 h 0 w 400 i 0 prec 0 q 0 got "Nirmala UI Semilight" tmcs 130 ptf 39 def 1 tm 21 17 5 15 58 wt 350 it 0 info 130 csb 00000001
+map "MS Serif" cs 130 h -11 w 400 i 0 prec 0 q 0 got "Nirmala UI Semilight" tmcs 130 ptf 39 def 1 tm 13 11 2 10 40 wt 350 it 0 info 130 csb 00000001
+map "MS Serif" cs 130 h -13 w 400 i 0 prec 0 q 0 got "Nirmala UI Semilight" tmcs 130 ptf 39 def 1 tm 17 14 4 12 47 wt 350 it 0 info 130 csb 00000001
+map "MS Serif" cs 130 h -16 w 400 i 0 prec 0 q 0 got "Nirmala UI Semilight" tmcs 130 ptf 39 def 1 tm 21 17 5 15 58 wt 350 it 0 info 130 csb 00000001
+map "MS Serif" cs 134 h 0 w 400 i 0 prec 0 q 0 got "SimSun" tmcs 134 ptf 7 def 31 tm 16 14 0 8 16 wt 400 it 0 info 134 csb 00040001
+map "MS Serif" cs 134 h -11 w 400 i 0 prec 0 q 0 got "SimSun" tmcs 134 ptf 7 def 31 tm 11 9 0 6 11 wt 400 it 0 info 134 csb 00040001
+map "MS Serif" cs 134 h -13 w 400 i 0 prec 0 q 0 got "SimSun" tmcs 134 ptf 7 def 31 tm 13 11 0 7 13 wt 400 it 0 info 134 csb 00040001
+map "MS Serif" cs 134 h -16 w 400 i 0 prec 0 q 0 got "SimSun" tmcs 134 ptf 7 def 31 tm 16 14 0 8 16 wt 400 it 0 info 134 csb 00040001
+map "MS Serif" cs 136 h 0 w 400 i 0 prec 0 q 0 got "PMingLiU" tmcs 136 ptf 23 def 1 tm 16 13 0 8 16 wt 400 it 0 info 136 csb 00100001
+map "MS Serif" cs 136 h -11 w 400 i 0 prec 0 q 0 got "PMingLiU" tmcs 136 ptf 23 def 1 tm 11 9 0 6 11 wt 400 it 0 info 136 csb 00100001
+map "MS Serif" cs 136 h -13 w 400 i 0 prec 0 q 0 got "PMingLiU" tmcs 136 ptf 23 def 1 tm 13 10 0 7 13 wt 400 it 0 info 136 csb 00100001
+map "MS Serif" cs 136 h -16 w 400 i 0 prec 0 q 0 got "PMingLiU" tmcs 136 ptf 23 def 1 tm 16 13 0 8 16 wt 400 it 0 info 136 csb 00100001
+map "MS Serif" cs 161 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 161 csb 400001ff
+map "MS Serif" cs 161 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "MS Serif" cs 161 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 161 csb 400001ff
+map "MS Serif" cs 161 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 161 csb 400001ff
+map "MS Serif" cs 162 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 162 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 162 csb 400001ff
+map "MS Serif" cs 162 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 162 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 162 csb 400001ff
+map "MS Serif" cs 162 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 162 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 162 csb 400001ff
+map "MS Serif" cs 162 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 162 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 162 csb 400001ff
+map "MS Serif" cs 163 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 163 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 163 csb 400001ff
+map "MS Serif" cs 163 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 163 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 163 csb 400001ff
+map "MS Serif" cs 163 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 163 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 163 csb 400001ff
+map "MS Serif" cs 163 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 163 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 163 csb 400001ff
+map "MS Serif" cs 177 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 177 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 177 csb 400001ff
+map "MS Serif" cs 177 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 177 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 177 csb 400001ff
+map "MS Serif" cs 177 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 177 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 177 csb 400001ff
+map "MS Serif" cs 177 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 177 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 177 csb 400001ff
+map "MS Serif" cs 178 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 178 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 178 csb 400001ff
+map "MS Serif" cs 178 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 178 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 178 csb 400001ff
+map "MS Serif" cs 178 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 178 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 178 csb 400001ff
+map "MS Serif" cs 178 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 178 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 178 csb 400001ff
+map "MS Serif" cs 186 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 186 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 186 csb 400001ff
+map "MS Serif" cs 186 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 186 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 186 csb 400001ff
+map "MS Serif" cs 186 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 186 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 186 csb 400001ff
+map "MS Serif" cs 186 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 186 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 186 csb 400001ff
+map "MS Serif" cs 204 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 204 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 204 csb 400001ff
+map "MS Serif" cs 204 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 204 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 204 csb 400001ff
+map "MS Serif" cs 204 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 204 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 204 csb 400001ff
+map "MS Serif" cs 204 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 204 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 204 csb 400001ff
+map "MS Serif" cs 222 h 0 w 400 i 0 prec 0 q 0 got "Leelawadee UI" tmcs 222 ptf 39 def 31 tm 21 17 5 9 37 wt 400 it 0 info 222 csb 00010101
+map "MS Serif" cs 222 h -11 w 400 i 0 prec 0 q 0 got "Leelawadee UI" tmcs 222 ptf 39 def 31 tm 13 11 2 6 26 wt 400 it 0 info 222 csb 00010101
+map "MS Serif" cs 222 h -13 w 400 i 0 prec 0 q 0 got "Leelawadee UI" tmcs 222 ptf 39 def 31 tm 17 14 4 7 30 wt 400 it 0 info 222 csb 00010101
+map "MS Serif" cs 222 h -16 w 400 i 0 prec 0 q 0 got "Leelawadee UI" tmcs 222 ptf 39 def 31 tm 21 17 5 9 37 wt 400 it 0 info 222 csb 00010101
+map "MS Serif" cs 238 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 238 csb 400001ff
+map "MS Serif" cs 238 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "MS Serif" cs 238 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 238 csb 400001ff
+map "MS Serif" cs 238 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 238 csb 400001ff
+map "MS Serif" cs 255 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 255 csb 400001ff
+map "MS Serif" cs 255 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "MS Serif" cs 255 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 255 csb 400001ff
+map "MS Serif" cs 255 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 255 csb 400001ff
+map "MS Serif" cs 0 h -11 w 700 i 0 prec 0 q 0 got "MS Serif" tmcs 0 ptf 17 def 8364 tm 13 11 2 6 12 wt 700 it 0 info 0 csb 00000000
+map "MS Serif" cs 0 h -11 w 400 i 1 prec 0 q 0 got "MS Serif" tmcs 0 ptf 17 def 8364 tm 13 11 2 5 11 wt 400 it 255 info 0 csb 00000000
+map "MS Serif" cs 0 h -11 w 400 i 0 prec 6 q 0 got "MS Serif" tmcs 0 ptf 17 def 8364 tm 13 11 2 5 11 wt 400 it 0 info 0 csb 00000000
+map "MS Serif" cs 0 h -11 w 400 i 0 prec 4 q 0 got "MS Serif" tmcs 0 ptf 17 def 8364 tm 13 11 2 5 11 wt 400 it 0 info 0 csb 00000000
+map "MS Serif" cs 0 h -11 w 400 i 0 prec 5 q 0 got "MS Serif" tmcs 0 ptf 17 def 8364 tm 13 11 2 5 11 wt 400 it 0 info 0 csb 00000000
+map "MS Serif" cs 0 h -11 w 400 i 0 prec 7 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 0 csb 400001ff
+map "MS Serif" cs 0 h -11 w 400 i 0 prec 0 q 3 got "MS Serif" tmcs 0 ptf 17 def 8364 tm 13 11 2 5 11 wt 400 it 0 info 0 csb 00000000
+map "MS Serif" cs 0 h -11 w 400 i 0 prec 0 q 4 got "MS Serif" tmcs 0 ptf 17 def 8364 tm 13 11 2 5 11 wt 400 it 0 info 0 csb 00000000
+map "MS Serif" cs 0 h -11 w 400 i 0 prec 0 q 2 got "MS Serif" tmcs 0 ptf 17 def 8364 tm 13 11 2 5 11 wt 400 it 0 info 0 csb 00000000
+map "MS Serif" cs 0 h -11 w 400 i 0 prec 0 q 5 got "MS Serif" tmcs 0 ptf 17 def 8364 tm 13 11 2 5 11 wt 400 it 0 info 0 csb 00000000
+map "MS Serif" cs 1 h -11 w 700 i 0 prec 0 q 0 got "MS Serif" tmcs 0 ptf 17 def 8364 tm 13 11 2 6 12 wt 700 it 0 info 0 csb 00000000
+map "MS Serif" cs 1 h -11 w 400 i 1 prec 0 q 0 got "MS Serif" tmcs 0 ptf 17 def 8364 tm 13 11 2 5 11 wt 400 it 255 info 0 csb 00000000
+map "MS Serif" cs 1 h -11 w 400 i 0 prec 6 q 0 got "MS Serif" tmcs 0 ptf 17 def 8364 tm 13 11 2 5 11 wt 400 it 0 info 0 csb 00000000
+map "MS Serif" cs 1 h -11 w 400 i 0 prec 4 q 0 got "MS Serif" tmcs 0 ptf 17 def 8364 tm 13 11 2 5 11 wt 400 it 0 info 0 csb 00000000
+map "MS Serif" cs 1 h -11 w 400 i 0 prec 5 q 0 got "MS Serif" tmcs 0 ptf 17 def 8364 tm 13 11 2 5 11 wt 400 it 0 info 0 csb 00000000
+map "MS Serif" cs 1 h -11 w 400 i 0 prec 7 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 0 csb 400001ff
+map "MS Serif" cs 1 h -11 w 400 i 0 prec 0 q 3 got "MS Serif" tmcs 0 ptf 17 def 8364 tm 13 11 2 5 11 wt 400 it 0 info 0 csb 00000000
+map "MS Serif" cs 1 h -11 w 400 i 0 prec 0 q 4 got "MS Serif" tmcs 0 ptf 17 def 8364 tm 13 11 2 5 11 wt 400 it 0 info 0 csb 00000000
+map "MS Serif" cs 1 h -11 w 400 i 0 prec 0 q 2 got "MS Serif" tmcs 0 ptf 17 def 8364 tm 13 11 2 5 11 wt 400 it 0 info 0 csb 00000000
+map "MS Serif" cs 1 h -11 w 400 i 0 prec 0 q 5 got "MS Serif" tmcs 0 ptf 17 def 8364 tm 13 11 2 5 11 wt 400 it 0 info 0 csb 00000000
+map "MS Serif" cs 161 h -11 w 700 i 0 prec 0 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 700 it 0 info 161 csb 400001ff
+map "MS Serif" cs 161 h -11 w 400 i 1 prec 0 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 21 wt 400 it 255 info 161 csb 400001bf
+map "MS Serif" cs 161 h -11 w 400 i 0 prec 6 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "MS Serif" cs 161 h -11 w 400 i 0 prec 4 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "MS Serif" cs 161 h -11 w 400 i 0 prec 5 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "MS Serif" cs 161 h -11 w 400 i 0 prec 7 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "MS Serif" cs 161 h -11 w 400 i 0 prec 0 q 3 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "MS Serif" cs 161 h -11 w 400 i 0 prec 0 q 4 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "MS Serif" cs 161 h -11 w 400 i 0 prec 0 q 2 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "MS Serif" cs 161 h -11 w 400 i 0 prec 0 q 5 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "MS Serif" cs 238 h -11 w 700 i 0 prec 0 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 700 it 0 info 238 csb 400001ff
+map "MS Serif" cs 238 h -11 w 400 i 1 prec 0 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 21 wt 400 it 255 info 238 csb 400001bf
+map "MS Serif" cs 238 h -11 w 400 i 0 prec 6 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "MS Serif" cs 238 h -11 w 400 i 0 prec 4 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "MS Serif" cs 238 h -11 w 400 i 0 prec 5 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "MS Serif" cs 238 h -11 w 400 i 0 prec 7 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "MS Serif" cs 238 h -11 w 400 i 0 prec 0 q 3 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "MS Serif" cs 238 h -11 w 400 i 0 prec 0 q 4 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "MS Serif" cs 238 h -11 w 400 i 0 prec 0 q 2 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "MS Serif" cs 238 h -11 w 400 i 0 prec 0 q 5 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "MS Serif" cs 255 h -11 w 700 i 0 prec 0 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 700 it 0 info 255 csb 400001ff
+map "MS Serif" cs 255 h -11 w 400 i 1 prec 0 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 21 wt 400 it 255 info 255 csb 400001bf
+map "MS Serif" cs 255 h -11 w 400 i 0 prec 6 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "MS Serif" cs 255 h -11 w 400 i 0 prec 4 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "MS Serif" cs 255 h -11 w 400 i 0 prec 5 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "MS Serif" cs 255 h -11 w 400 i 0 prec 7 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "MS Serif" cs 255 h -11 w 400 i 0 prec 0 q 3 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "MS Serif" cs 255 h -11 w 400 i 0 prec 0 q 4 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "MS Serif" cs 255 h -11 w 400 i 0 prec 0 q 2 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "MS Serif" cs 255 h -11 w 400 i 0 prec 0 q 5 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "Fixedsys" cs 0 h 0 w 400 i 0 prec 0 q 0 got "Fixedsys" tmcs 0 ptf 48 def 8364 tm 15 12 3 8 8 wt 400 it 0 info 0 csb 00000000
+map "Fixedsys" cs 0 h -11 w 400 i 0 prec 0 q 0 got "Fixedsys" tmcs 0 ptf 48 def 8364 tm 15 12 3 8 8 wt 400 it 0 info 0 csb 00000000
+map "Fixedsys" cs 0 h -13 w 400 i 0 prec 0 q 0 got "Fixedsys" tmcs 0 ptf 48 def 8364 tm 15 12 3 8 8 wt 400 it 0 info 0 csb 00000000
+map "Fixedsys" cs 0 h -16 w 400 i 0 prec 0 q 0 got "Fixedsys" tmcs 0 ptf 48 def 8364 tm 15 12 3 8 8 wt 400 it 0 info 0 csb 00000000
+map "Fixedsys" cs 1 h 0 w 400 i 0 prec 0 q 0 got "Fixedsys" tmcs 0 ptf 48 def 8364 tm 15 12 3 8 8 wt 400 it 0 info 0 csb 00000000
+map "Fixedsys" cs 1 h -11 w 400 i 0 prec 0 q 0 got "Fixedsys" tmcs 0 ptf 48 def 8364 tm 15 12 3 8 8 wt 400 it 0 info 0 csb 00000000
+map "Fixedsys" cs 1 h -13 w 400 i 0 prec 0 q 0 got "Fixedsys" tmcs 0 ptf 48 def 8364 tm 15 12 3 8 8 wt 400 it 0 info 0 csb 00000000
+map "Fixedsys" cs 1 h -16 w 400 i 0 prec 0 q 0 got "Fixedsys" tmcs 0 ptf 48 def 8364 tm 15 12 3 8 8 wt 400 it 0 info 0 csb 00000000
+map "Fixedsys" cs 2 h 0 w 400 i 0 prec 0 q 0 got "Wingdings" tmcs 2 ptf 7 def 31 tm 17 14 1 14 22 wt 400 it 0 info 2 csb 80000000
+map "Fixedsys" cs 2 h -11 w 400 i 0 prec 0 q 0 got "Wingdings" tmcs 2 ptf 7 def 31 tm 12 10 1 10 15 wt 400 it 0 info 2 csb 80000000
+map "Fixedsys" cs 2 h -13 w 400 i 0 prec 0 q 0 got "Wingdings" tmcs 2 ptf 7 def 31 tm 15 12 2 12 18 wt 400 it 0 info 2 csb 80000000
+map "Fixedsys" cs 2 h -16 w 400 i 0 prec 0 q 0 got "Wingdings" tmcs 2 ptf 7 def 31 tm 17 14 1 14 22 wt 400 it 0 info 2 csb 80000000
+map "Fixedsys" cs 77 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 0 csb 400001ff
+map "Fixedsys" cs 77 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 0 csb 400001ff
+map "Fixedsys" cs 77 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 0 csb 400001ff
+map "Fixedsys" cs 77 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 0 csb 400001ff
+map "Fixedsys" cs 128 h 0 w 400 i 0 prec 0 q 0 got "MS PGothic" tmcs 128 ptf 39 def 1 tm 16 14 0 7 32 wt 400 it 0 info 128 csb 4002009f
+map "Fixedsys" cs 128 h -11 w 400 i 0 prec 0 q 0 got "MS PGothic" tmcs 128 ptf 39 def 1 tm 11 9 0 5 22 wt 400 it 0 info 128 csb 4002009f
+map "Fixedsys" cs 128 h -13 w 400 i 0 prec 0 q 0 got "MS PGothic" tmcs 128 ptf 39 def 1 tm 13 11 0 5 26 wt 400 it 0 info 128 csb 4002009f
+map "Fixedsys" cs 128 h -16 w 400 i 0 prec 0 q 0 got "MS PGothic" tmcs 128 ptf 39 def 1 tm 16 14 0 7 32 wt 400 it 0 info 128 csb 4002009f
+map "Fixedsys" cs 129 h 0 w 400 i 0 prec 0 q 0 got "Gulim" tmcs 129 ptf 39 def 1 tm 16 14 0 8 16 wt 400 it 0 info 129 csb 4008009f
+map "Fixedsys" cs 129 h -11 w 400 i 0 prec 0 q 0 got "Gulim" tmcs 129 ptf 39 def 1 tm 11 9 0 6 11 wt 400 it 0 info 129 csb 4008009f
+map "Fixedsys" cs 129 h -13 w 400 i 0 prec 0 q 0 got "Gulim" tmcs 129 ptf 39 def 1 tm 13 11 0 7 13 wt 400 it 0 info 129 csb 4008009f
+map "Fixedsys" cs 129 h -16 w 400 i 0 prec 0 q 0 got "Gulim" tmcs 129 ptf 39 def 1 tm 16 14 0 8 16 wt 400 it 0 info 129 csb 4008009f
+map "Fixedsys" cs 130 h 0 w 400 i 0 prec 0 q 0 got "Nirmala UI Semilight" tmcs 130 ptf 39 def 1 tm 21 17 5 15 58 wt 350 it 0 info 130 csb 00000001
+map "Fixedsys" cs 130 h -11 w 400 i 0 prec 0 q 0 got "Nirmala UI Semilight" tmcs 130 ptf 39 def 1 tm 13 11 2 10 40 wt 350 it 0 info 130 csb 00000001
+map "Fixedsys" cs 130 h -13 w 400 i 0 prec 0 q 0 got "Nirmala UI Semilight" tmcs 130 ptf 39 def 1 tm 17 14 4 12 47 wt 350 it 0 info 130 csb 00000001
+map "Fixedsys" cs 130 h -16 w 400 i 0 prec 0 q 0 got "Nirmala UI Semilight" tmcs 130 ptf 39 def 1 tm 21 17 5 15 58 wt 350 it 0 info 130 csb 00000001
+map "Fixedsys" cs 134 h 0 w 400 i 0 prec 0 q 0 got "SimSun" tmcs 134 ptf 7 def 31 tm 16 14 0 8 16 wt 400 it 0 info 134 csb 00040001
+map "Fixedsys" cs 134 h -11 w 400 i 0 prec 0 q 0 got "SimSun" tmcs 134 ptf 7 def 31 tm 11 9 0 6 11 wt 400 it 0 info 134 csb 00040001
+map "Fixedsys" cs 134 h -13 w 400 i 0 prec 0 q 0 got "SimSun" tmcs 134 ptf 7 def 31 tm 13 11 0 7 13 wt 400 it 0 info 134 csb 00040001
+map "Fixedsys" cs 134 h -16 w 400 i 0 prec 0 q 0 got "SimSun" tmcs 134 ptf 7 def 31 tm 16 14 0 8 16 wt 400 it 0 info 134 csb 00040001
+map "Fixedsys" cs 136 h 0 w 400 i 0 prec 0 q 0 got "PMingLiU" tmcs 136 ptf 23 def 1 tm 16 13 0 8 16 wt 400 it 0 info 136 csb 00100001
+map "Fixedsys" cs 136 h -11 w 400 i 0 prec 0 q 0 got "PMingLiU" tmcs 136 ptf 23 def 1 tm 11 9 0 6 11 wt 400 it 0 info 136 csb 00100001
+map "Fixedsys" cs 136 h -13 w 400 i 0 prec 0 q 0 got "PMingLiU" tmcs 136 ptf 23 def 1 tm 13 10 0 7 13 wt 400 it 0 info 136 csb 00100001
+map "Fixedsys" cs 136 h -16 w 400 i 0 prec 0 q 0 got "PMingLiU" tmcs 136 ptf 23 def 1 tm 16 13 0 8 16 wt 400 it 0 info 136 csb 00100001
+map "Fixedsys" cs 161 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 161 csb 400001ff
+map "Fixedsys" cs 161 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "Fixedsys" cs 161 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 161 csb 400001ff
+map "Fixedsys" cs 161 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 161 csb 400001ff
+map "Fixedsys" cs 162 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 162 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 162 csb 400001ff
+map "Fixedsys" cs 162 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 162 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 162 csb 400001ff
+map "Fixedsys" cs 162 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 162 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 162 csb 400001ff
+map "Fixedsys" cs 162 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 162 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 162 csb 400001ff
+map "Fixedsys" cs 163 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 163 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 163 csb 400001ff
+map "Fixedsys" cs 163 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 163 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 163 csb 400001ff
+map "Fixedsys" cs 163 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 163 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 163 csb 400001ff
+map "Fixedsys" cs 163 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 163 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 163 csb 400001ff
+map "Fixedsys" cs 177 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 177 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 177 csb 400001ff
+map "Fixedsys" cs 177 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 177 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 177 csb 400001ff
+map "Fixedsys" cs 177 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 177 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 177 csb 400001ff
+map "Fixedsys" cs 177 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 177 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 177 csb 400001ff
+map "Fixedsys" cs 178 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 178 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 178 csb 400001ff
+map "Fixedsys" cs 178 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 178 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 178 csb 400001ff
+map "Fixedsys" cs 178 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 178 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 178 csb 400001ff
+map "Fixedsys" cs 178 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 178 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 178 csb 400001ff
+map "Fixedsys" cs 186 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 186 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 186 csb 400001ff
+map "Fixedsys" cs 186 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 186 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 186 csb 400001ff
+map "Fixedsys" cs 186 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 186 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 186 csb 400001ff
+map "Fixedsys" cs 186 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 186 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 186 csb 400001ff
+map "Fixedsys" cs 204 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 204 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 204 csb 400001ff
+map "Fixedsys" cs 204 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 204 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 204 csb 400001ff
+map "Fixedsys" cs 204 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 204 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 204 csb 400001ff
+map "Fixedsys" cs 204 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 204 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 204 csb 400001ff
+map "Fixedsys" cs 222 h 0 w 400 i 0 prec 0 q 0 got "Leelawadee UI" tmcs 222 ptf 39 def 31 tm 21 17 5 9 37 wt 400 it 0 info 222 csb 00010101
+map "Fixedsys" cs 222 h -11 w 400 i 0 prec 0 q 0 got "Leelawadee UI" tmcs 222 ptf 39 def 31 tm 13 11 2 6 26 wt 400 it 0 info 222 csb 00010101
+map "Fixedsys" cs 222 h -13 w 400 i 0 prec 0 q 0 got "Leelawadee UI" tmcs 222 ptf 39 def 31 tm 17 14 4 7 30 wt 400 it 0 info 222 csb 00010101
+map "Fixedsys" cs 222 h -16 w 400 i 0 prec 0 q 0 got "Leelawadee UI" tmcs 222 ptf 39 def 31 tm 21 17 5 9 37 wt 400 it 0 info 222 csb 00010101
+map "Fixedsys" cs 238 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 238 csb 400001ff
+map "Fixedsys" cs 238 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "Fixedsys" cs 238 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 238 csb 400001ff
+map "Fixedsys" cs 238 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 238 csb 400001ff
+map "Fixedsys" cs 255 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 255 csb 400001ff
+map "Fixedsys" cs 255 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "Fixedsys" cs 255 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 255 csb 400001ff
+map "Fixedsys" cs 255 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 255 csb 400001ff
+map "Fixedsys" cs 0 h -11 w 700 i 0 prec 0 q 0 got "Fixedsys" tmcs 0 ptf 48 def 8364 tm 15 12 3 9 9 wt 700 it 0 info 0 csb 00000000
+map "Fixedsys" cs 0 h -11 w 400 i 1 prec 0 q 0 got "Fixedsys" tmcs 0 ptf 48 def 8364 tm 15 12 3 8 8 wt 400 it 255 info 0 csb 00000000
+map "Fixedsys" cs 0 h -11 w 400 i 0 prec 6 q 0 got "Fixedsys" tmcs 0 ptf 48 def 8364 tm 15 12 3 8 8 wt 400 it 0 info 0 csb 00000000
+map "Fixedsys" cs 0 h -11 w 400 i 0 prec 4 q 0 got "Fixedsys" tmcs 0 ptf 48 def 8364 tm 15 12 3 8 8 wt 400 it 0 info 0 csb 00000000
+map "Fixedsys" cs 0 h -11 w 400 i 0 prec 5 q 0 got "Fixedsys" tmcs 0 ptf 48 def 8364 tm 15 12 3 8 8 wt 400 it 0 info 0 csb 00000000
+map "Fixedsys" cs 0 h -11 w 400 i 0 prec 7 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 0 csb 400001ff
+map "Fixedsys" cs 0 h -11 w 400 i 0 prec 0 q 3 got "Fixedsys" tmcs 0 ptf 48 def 8364 tm 15 12 3 8 8 wt 400 it 0 info 0 csb 00000000
+map "Fixedsys" cs 0 h -11 w 400 i 0 prec 0 q 4 got "Fixedsys" tmcs 0 ptf 48 def 8364 tm 15 12 3 8 8 wt 400 it 0 info 0 csb 00000000
+map "Fixedsys" cs 0 h -11 w 400 i 0 prec 0 q 2 got "Fixedsys" tmcs 0 ptf 48 def 8364 tm 15 12 3 8 8 wt 400 it 0 info 0 csb 00000000
+map "Fixedsys" cs 0 h -11 w 400 i 0 prec 0 q 5 got "Fixedsys" tmcs 0 ptf 48 def 8364 tm 15 12 3 8 8 wt 400 it 0 info 0 csb 00000000
+map "Fixedsys" cs 1 h -11 w 700 i 0 prec 0 q 0 got "Fixedsys" tmcs 0 ptf 48 def 8364 tm 15 12 3 9 9 wt 700 it 0 info 0 csb 00000000
+map "Fixedsys" cs 1 h -11 w 400 i 1 prec 0 q 0 got "Fixedsys" tmcs 0 ptf 48 def 8364 tm 15 12 3 8 8 wt 400 it 255 info 0 csb 00000000
+map "Fixedsys" cs 1 h -11 w 400 i 0 prec 6 q 0 got "Fixedsys" tmcs 0 ptf 48 def 8364 tm 15 12 3 8 8 wt 400 it 0 info 0 csb 00000000
+map "Fixedsys" cs 1 h -11 w 400 i 0 prec 4 q 0 got "Fixedsys" tmcs 0 ptf 48 def 8364 tm 15 12 3 8 8 wt 400 it 0 info 0 csb 00000000
+map "Fixedsys" cs 1 h -11 w 400 i 0 prec 5 q 0 got "Fixedsys" tmcs 0 ptf 48 def 8364 tm 15 12 3 8 8 wt 400 it 0 info 0 csb 00000000
+map "Fixedsys" cs 1 h -11 w 400 i 0 prec 7 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 0 csb 400001ff
+map "Fixedsys" cs 1 h -11 w 400 i 0 prec 0 q 3 got "Fixedsys" tmcs 0 ptf 48 def 8364 tm 15 12 3 8 8 wt 400 it 0 info 0 csb 00000000
+map "Fixedsys" cs 1 h -11 w 400 i 0 prec 0 q 4 got "Fixedsys" tmcs 0 ptf 48 def 8364 tm 15 12 3 8 8 wt 400 it 0 info 0 csb 00000000
+map "Fixedsys" cs 1 h -11 w 400 i 0 prec 0 q 2 got "Fixedsys" tmcs 0 ptf 48 def 8364 tm 15 12 3 8 8 wt 400 it 0 info 0 csb 00000000
+map "Fixedsys" cs 1 h -11 w 400 i 0 prec 0 q 5 got "Fixedsys" tmcs 0 ptf 48 def 8364 tm 15 12 3 8 8 wt 400 it 0 info 0 csb 00000000
+map "Fixedsys" cs 161 h -11 w 700 i 0 prec 0 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 700 it 0 info 161 csb 400001ff
+map "Fixedsys" cs 161 h -11 w 400 i 1 prec 0 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 21 wt 400 it 255 info 161 csb 400001bf
+map "Fixedsys" cs 161 h -11 w 400 i 0 prec 6 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "Fixedsys" cs 161 h -11 w 400 i 0 prec 4 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "Fixedsys" cs 161 h -11 w 400 i 0 prec 5 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "Fixedsys" cs 161 h -11 w 400 i 0 prec 7 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "Fixedsys" cs 161 h -11 w 400 i 0 prec 0 q 3 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "Fixedsys" cs 161 h -11 w 400 i 0 prec 0 q 4 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "Fixedsys" cs 161 h -11 w 400 i 0 prec 0 q 2 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "Fixedsys" cs 161 h -11 w 400 i 0 prec 0 q 5 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "Fixedsys" cs 238 h -11 w 700 i 0 prec 0 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 700 it 0 info 238 csb 400001ff
+map "Fixedsys" cs 238 h -11 w 400 i 1 prec 0 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 21 wt 400 it 255 info 238 csb 400001bf
+map "Fixedsys" cs 238 h -11 w 400 i 0 prec 6 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "Fixedsys" cs 238 h -11 w 400 i 0 prec 4 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "Fixedsys" cs 238 h -11 w 400 i 0 prec 5 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "Fixedsys" cs 238 h -11 w 400 i 0 prec 7 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "Fixedsys" cs 238 h -11 w 400 i 0 prec 0 q 3 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "Fixedsys" cs 238 h -11 w 400 i 0 prec 0 q 4 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "Fixedsys" cs 238 h -11 w 400 i 0 prec 0 q 2 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "Fixedsys" cs 238 h -11 w 400 i 0 prec 0 q 5 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "Fixedsys" cs 255 h -11 w 700 i 0 prec 0 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 700 it 0 info 255 csb 400001ff
+map "Fixedsys" cs 255 h -11 w 400 i 1 prec 0 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 21 wt 400 it 255 info 255 csb 400001bf
+map "Fixedsys" cs 255 h -11 w 400 i 0 prec 6 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "Fixedsys" cs 255 h -11 w 400 i 0 prec 4 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "Fixedsys" cs 255 h -11 w 400 i 0 prec 5 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "Fixedsys" cs 255 h -11 w 400 i 0 prec 7 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "Fixedsys" cs 255 h -11 w 400 i 0 prec 0 q 3 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "Fixedsys" cs 255 h -11 w 400 i 0 prec 0 q 4 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "Fixedsys" cs 255 h -11 w 400 i 0 prec 0 q 2 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "Fixedsys" cs 255 h -11 w 400 i 0 prec 0 q 5 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "Terminal" cs 0 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 0 csb 400001ff
+map "Terminal" cs 0 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 0 csb 400001ff
+map "Terminal" cs 0 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 0 csb 400001ff
+map "Terminal" cs 0 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 0 csb 400001ff
+map "Terminal" cs 1 h 0 w 400 i 0 prec 0 q 0 got "Terminal" tmcs 255 ptf 48 def 96 tm 16 14 0 12 12 wt 400 it 0 info 255 csb 00000000
+map "Terminal" cs 1 h -11 w 400 i 0 prec 0 q 0 got "Terminal" tmcs 255 ptf 48 def 96 tm 8 7 0 6 6 wt 700 it 0 info 255 csb 00000000
+map "Terminal" cs 1 h -13 w 400 i 0 prec 0 q 0 got "Terminal" tmcs 255 ptf 48 def 32 tm 12 10 0 8 8 wt 400 it 0 info 255 csb 00000000
+map "Terminal" cs 1 h -16 w 400 i 0 prec 0 q 0 got "Terminal" tmcs 255 ptf 48 def 96 tm 16 14 0 12 12 wt 400 it 0 info 255 csb 00000000
+map "Terminal" cs 2 h 0 w 400 i 0 prec 0 q 0 got "Wingdings" tmcs 2 ptf 7 def 31 tm 17 14 1 14 22 wt 400 it 0 info 2 csb 80000000
+map "Terminal" cs 2 h -11 w 400 i 0 prec 0 q 0 got "Wingdings" tmcs 2 ptf 7 def 31 tm 12 10 1 10 15 wt 400 it 0 info 2 csb 80000000
+map "Terminal" cs 2 h -13 w 400 i 0 prec 0 q 0 got "Wingdings" tmcs 2 ptf 7 def 31 tm 15 12 2 12 18 wt 400 it 0 info 2 csb 80000000
+map "Terminal" cs 2 h -16 w 400 i 0 prec 0 q 0 got "Wingdings" tmcs 2 ptf 7 def 31 tm 17 14 1 14 22 wt 400 it 0 info 2 csb 80000000
+map "Terminal" cs 77 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 0 csb 400001ff
+map "Terminal" cs 77 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 0 csb 400001ff
+map "Terminal" cs 77 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 0 csb 400001ff
+map "Terminal" cs 77 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 0 csb 400001ff
+map "Terminal" cs 128 h 0 w 400 i 0 prec 0 q 0 got "MS PGothic" tmcs 128 ptf 39 def 1 tm 16 14 0 7 32 wt 400 it 0 info 128 csb 4002009f
+map "Terminal" cs 128 h -11 w 400 i 0 prec 0 q 0 got "MS PGothic" tmcs 128 ptf 39 def 1 tm 11 9 0 5 22 wt 400 it 0 info 128 csb 4002009f
+map "Terminal" cs 128 h -13 w 400 i 0 prec 0 q 0 got "MS PGothic" tmcs 128 ptf 39 def 1 tm 13 11 0 5 26 wt 400 it 0 info 128 csb 4002009f
+map "Terminal" cs 128 h -16 w 400 i 0 prec 0 q 0 got "MS PGothic" tmcs 128 ptf 39 def 1 tm 16 14 0 7 32 wt 400 it 0 info 128 csb 4002009f
+map "Terminal" cs 129 h 0 w 400 i 0 prec 0 q 0 got "Gulim" tmcs 129 ptf 39 def 1 tm 16 14 0 8 16 wt 400 it 0 info 129 csb 4008009f
+map "Terminal" cs 129 h -11 w 400 i 0 prec 0 q 0 got "Gulim" tmcs 129 ptf 39 def 1 tm 11 9 0 6 11 wt 400 it 0 info 129 csb 4008009f
+map "Terminal" cs 129 h -13 w 400 i 0 prec 0 q 0 got "Gulim" tmcs 129 ptf 39 def 1 tm 13 11 0 7 13 wt 400 it 0 info 129 csb 4008009f
+map "Terminal" cs 129 h -16 w 400 i 0 prec 0 q 0 got "Gulim" tmcs 129 ptf 39 def 1 tm 16 14 0 8 16 wt 400 it 0 info 129 csb 4008009f
+map "Terminal" cs 130 h 0 w 400 i 0 prec 0 q 0 got "Nirmala UI Semilight" tmcs 130 ptf 39 def 1 tm 21 17 5 15 58 wt 350 it 0 info 130 csb 00000001
+map "Terminal" cs 130 h -11 w 400 i 0 prec 0 q 0 got "Nirmala UI Semilight" tmcs 130 ptf 39 def 1 tm 13 11 2 10 40 wt 350 it 0 info 130 csb 00000001
+map "Terminal" cs 130 h -13 w 400 i 0 prec 0 q 0 got "Nirmala UI Semilight" tmcs 130 ptf 39 def 1 tm 17 14 4 12 47 wt 350 it 0 info 130 csb 00000001
+map "Terminal" cs 130 h -16 w 400 i 0 prec 0 q 0 got "Nirmala UI Semilight" tmcs 130 ptf 39 def 1 tm 21 17 5 15 58 wt 350 it 0 info 130 csb 00000001
+map "Terminal" cs 134 h 0 w 400 i 0 prec 0 q 0 got "SimSun" tmcs 134 ptf 7 def 31 tm 16 14 0 8 16 wt 400 it 0 info 134 csb 00040001
+map "Terminal" cs 134 h -11 w 400 i 0 prec 0 q 0 got "SimSun" tmcs 134 ptf 7 def 31 tm 11 9 0 6 11 wt 400 it 0 info 134 csb 00040001
+map "Terminal" cs 134 h -13 w 400 i 0 prec 0 q 0 got "SimSun" tmcs 134 ptf 7 def 31 tm 13 11 0 7 13 wt 400 it 0 info 134 csb 00040001
+map "Terminal" cs 134 h -16 w 400 i 0 prec 0 q 0 got "SimSun" tmcs 134 ptf 7 def 31 tm 16 14 0 8 16 wt 400 it 0 info 134 csb 00040001
+map "Terminal" cs 136 h 0 w 400 i 0 prec 0 q 0 got "PMingLiU" tmcs 136 ptf 23 def 1 tm 16 13 0 8 16 wt 400 it 0 info 136 csb 00100001
+map "Terminal" cs 136 h -11 w 400 i 0 prec 0 q 0 got "PMingLiU" tmcs 136 ptf 23 def 1 tm 11 9 0 6 11 wt 400 it 0 info 136 csb 00100001
+map "Terminal" cs 136 h -13 w 400 i 0 prec 0 q 0 got "PMingLiU" tmcs 136 ptf 23 def 1 tm 13 10 0 7 13 wt 400 it 0 info 136 csb 00100001
+map "Terminal" cs 136 h -16 w 400 i 0 prec 0 q 0 got "PMingLiU" tmcs 136 ptf 23 def 1 tm 16 13 0 8 16 wt 400 it 0 info 136 csb 00100001
+map "Terminal" cs 161 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 161 csb 400001ff
+map "Terminal" cs 161 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "Terminal" cs 161 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 161 csb 400001ff
+map "Terminal" cs 161 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 161 csb 400001ff
+map "Terminal" cs 162 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 162 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 162 csb 400001ff
+map "Terminal" cs 162 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 162 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 162 csb 400001ff
+map "Terminal" cs 162 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 162 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 162 csb 400001ff
+map "Terminal" cs 162 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 162 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 162 csb 400001ff
+map "Terminal" cs 163 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 163 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 163 csb 400001ff
+map "Terminal" cs 163 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 163 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 163 csb 400001ff
+map "Terminal" cs 163 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 163 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 163 csb 400001ff
+map "Terminal" cs 163 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 163 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 163 csb 400001ff
+map "Terminal" cs 177 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 177 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 177 csb 400001ff
+map "Terminal" cs 177 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 177 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 177 csb 400001ff
+map "Terminal" cs 177 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 177 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 177 csb 400001ff
+map "Terminal" cs 177 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 177 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 177 csb 400001ff
+map "Terminal" cs 178 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 178 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 178 csb 400001ff
+map "Terminal" cs 178 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 178 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 178 csb 400001ff
+map "Terminal" cs 178 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 178 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 178 csb 400001ff
+map "Terminal" cs 178 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 178 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 178 csb 400001ff
+map "Terminal" cs 186 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 186 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 186 csb 400001ff
+map "Terminal" cs 186 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 186 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 186 csb 400001ff
+map "Terminal" cs 186 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 186 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 186 csb 400001ff
+map "Terminal" cs 186 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 186 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 186 csb 400001ff
+map "Terminal" cs 204 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 204 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 204 csb 400001ff
+map "Terminal" cs 204 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 204 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 204 csb 400001ff
+map "Terminal" cs 204 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 204 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 204 csb 400001ff
+map "Terminal" cs 204 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 204 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 204 csb 400001ff
+map "Terminal" cs 222 h 0 w 400 i 0 prec 0 q 0 got "Leelawadee UI" tmcs 222 ptf 39 def 31 tm 21 17 5 9 37 wt 400 it 0 info 222 csb 00010101
+map "Terminal" cs 222 h -11 w 400 i 0 prec 0 q 0 got "Leelawadee UI" tmcs 222 ptf 39 def 31 tm 13 11 2 6 26 wt 400 it 0 info 222 csb 00010101
+map "Terminal" cs 222 h -13 w 400 i 0 prec 0 q 0 got "Leelawadee UI" tmcs 222 ptf 39 def 31 tm 17 14 4 7 30 wt 400 it 0 info 222 csb 00010101
+map "Terminal" cs 222 h -16 w 400 i 0 prec 0 q 0 got "Leelawadee UI" tmcs 222 ptf 39 def 31 tm 21 17 5 9 37 wt 400 it 0 info 222 csb 00010101
+map "Terminal" cs 238 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 238 csb 400001ff
+map "Terminal" cs 238 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "Terminal" cs 238 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 238 csb 400001ff
+map "Terminal" cs 238 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 238 csb 400001ff
+map "Terminal" cs 255 h 0 w 400 i 0 prec 0 q 0 got "Terminal" tmcs 255 ptf 48 def 96 tm 16 14 0 12 12 wt 400 it 0 info 255 csb 00000000
+map "Terminal" cs 255 h -11 w 400 i 0 prec 0 q 0 got "Terminal" tmcs 255 ptf 48 def 96 tm 8 7 0 6 6 wt 700 it 0 info 255 csb 00000000
+map "Terminal" cs 255 h -13 w 400 i 0 prec 0 q 0 got "Terminal" tmcs 255 ptf 48 def 32 tm 12 10 0 8 8 wt 400 it 0 info 255 csb 00000000
+map "Terminal" cs 255 h -16 w 400 i 0 prec 0 q 0 got "Terminal" tmcs 255 ptf 48 def 96 tm 16 14 0 12 12 wt 400 it 0 info 255 csb 00000000
+map "Terminal" cs 0 h -11 w 700 i 0 prec 0 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 29 wt 700 it 0 info 0 csb 400001ff
+map "Terminal" cs 0 h -11 w 400 i 1 prec 0 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 21 wt 400 it 255 info 0 csb 400001bf
+map "Terminal" cs 0 h -11 w 400 i 0 prec 6 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 0 csb 400001ff
+map "Terminal" cs 0 h -11 w 400 i 0 prec 4 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 0 csb 400001ff
+map "Terminal" cs 0 h -11 w 400 i 0 prec 5 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 0 csb 400001ff
+map "Terminal" cs 0 h -11 w 400 i 0 prec 7 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 0 csb 400001ff
+map "Terminal" cs 0 h -11 w 400 i 0 prec 0 q 3 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 0 csb 400001ff
+map "Terminal" cs 0 h -11 w 400 i 0 prec 0 q 4 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 0 csb 400001ff
+map "Terminal" cs 0 h -11 w 400 i 0 prec 0 q 2 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 0 csb 400001ff
+map "Terminal" cs 0 h -11 w 400 i 0 prec 0 q 5 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 0 csb 400001ff
+map "Terminal" cs 1 h -11 w 700 i 0 prec 0 q 0 got "Terminal" tmcs 255 ptf 48 def 96 tm 8 7 0 6 6 wt 700 it 0 info 255 csb 00000000
+map "Terminal" cs 1 h -11 w 400 i 1 prec 0 q 0 got "Terminal" tmcs 255 ptf 48 def 96 tm 8 7 0 7 7 wt 700 it 255 info 255 csb 00000000
+map "Terminal" cs 1 h -11 w 400 i 0 prec 6 q 0 got "Terminal" tmcs 255 ptf 48 def 96 tm 8 7 0 6 6 wt 700 it 0 info 255 csb 00000000
+map "Terminal" cs 1 h -11 w 400 i 0 prec 4 q 0 got "Terminal" tmcs 255 ptf 48 def 96 tm 8 7 0 6 6 wt 700 it 0 info 255 csb 00000000
+map "Terminal" cs 1 h -11 w 400 i 0 prec 5 q 0 got "Terminal" tmcs 255 ptf 48 def 96 tm 8 7 0 6 6 wt 700 it 0 info 255 csb 00000000
+map "Terminal" cs 1 h -11 w 400 i 0 prec 7 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 0 csb 400001ff
+map "Terminal" cs 1 h -11 w 400 i 0 prec 0 q 3 got "Terminal" tmcs 255 ptf 48 def 96 tm 8 7 0 6 6 wt 700 it 0 info 255 csb 00000000
+map "Terminal" cs 1 h -11 w 400 i 0 prec 0 q 4 got "Terminal" tmcs 255 ptf 48 def 96 tm 8 7 0 6 6 wt 700 it 0 info 255 csb 00000000
+map "Terminal" cs 1 h -11 w 400 i 0 prec 0 q 2 got "Terminal" tmcs 255 ptf 48 def 32 tm 8 7 0 16 16 wt 400 it 0 info 255 csb 00000000
+map "Terminal" cs 1 h -11 w 400 i 0 prec 0 q 5 got "Terminal" tmcs 255 ptf 48 def 96 tm 8 7 0 6 6 wt 700 it 0 info 255 csb 00000000
+map "Terminal" cs 161 h -11 w 700 i 0 prec 0 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 700 it 0 info 161 csb 400001ff
+map "Terminal" cs 161 h -11 w 400 i 1 prec 0 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 21 wt 400 it 255 info 161 csb 400001bf
+map "Terminal" cs 161 h -11 w 400 i 0 prec 6 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "Terminal" cs 161 h -11 w 400 i 0 prec 4 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "Terminal" cs 161 h -11 w 400 i 0 prec 5 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "Terminal" cs 161 h -11 w 400 i 0 prec 7 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "Terminal" cs 161 h -11 w 400 i 0 prec 0 q 3 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "Terminal" cs 161 h -11 w 400 i 0 prec 0 q 4 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "Terminal" cs 161 h -11 w 400 i 0 prec 0 q 2 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "Terminal" cs 161 h -11 w 400 i 0 prec 0 q 5 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "Terminal" cs 238 h -11 w 700 i 0 prec 0 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 700 it 0 info 238 csb 400001ff
+map "Terminal" cs 238 h -11 w 400 i 1 prec 0 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 21 wt 400 it 255 info 238 csb 400001bf
+map "Terminal" cs 238 h -11 w 400 i 0 prec 6 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "Terminal" cs 238 h -11 w 400 i 0 prec 4 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "Terminal" cs 238 h -11 w 400 i 0 prec 5 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "Terminal" cs 238 h -11 w 400 i 0 prec 7 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "Terminal" cs 238 h -11 w 400 i 0 prec 0 q 3 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "Terminal" cs 238 h -11 w 400 i 0 prec 0 q 4 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "Terminal" cs 238 h -11 w 400 i 0 prec 0 q 2 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "Terminal" cs 238 h -11 w 400 i 0 prec 0 q 5 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "Terminal" cs 255 h -11 w 700 i 0 prec 0 q 0 got "Terminal" tmcs 255 ptf 48 def 96 tm 8 7 0 6 6 wt 700 it 0 info 255 csb 00000000
+map "Terminal" cs 255 h -11 w 400 i 1 prec 0 q 0 got "Terminal" tmcs 255 ptf 48 def 96 tm 8 7 0 7 7 wt 700 it 255 info 255 csb 00000000
+map "Terminal" cs 255 h -11 w 400 i 0 prec 6 q 0 got "Terminal" tmcs 255 ptf 48 def 96 tm 8 7 0 6 6 wt 700 it 0 info 255 csb 00000000
+map "Terminal" cs 255 h -11 w 400 i 0 prec 4 q 0 got "Terminal" tmcs 255 ptf 48 def 96 tm 8 7 0 6 6 wt 700 it 0 info 255 csb 00000000
+map "Terminal" cs 255 h -11 w 400 i 0 prec 5 q 0 got "Terminal" tmcs 255 ptf 48 def 96 tm 8 7 0 6 6 wt 700 it 0 info 255 csb 00000000
+map "Terminal" cs 255 h -11 w 400 i 0 prec 7 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "Terminal" cs 255 h -11 w 400 i 0 prec 0 q 3 got "Terminal" tmcs 255 ptf 48 def 96 tm 8 7 0 6 6 wt 700 it 0 info 255 csb 00000000
+map "Terminal" cs 255 h -11 w 400 i 0 prec 0 q 4 got "Terminal" tmcs 255 ptf 48 def 96 tm 8 7 0 6 6 wt 700 it 0 info 255 csb 00000000
+map "Terminal" cs 255 h -11 w 400 i 0 prec 0 q 2 got "Terminal" tmcs 255 ptf 48 def 32 tm 8 7 0 16 16 wt 400 it 0 info 255 csb 00000000
+map "Terminal" cs 255 h -11 w 400 i 0 prec 0 q 5 got "Terminal" tmcs 255 ptf 48 def 96 tm 8 7 0 6 6 wt 700 it 0 info 255 csb 00000000
+map "Small Fonts" cs 0 h 0 w 400 i 0 prec 0 q 0 got "Small Fonts" tmcs 0 ptf 33 def 8364 tm 16 14 2 8 14 wt 400 it 0 info 0 csb 00000000
+map "Small Fonts" cs 0 h -11 w 400 i 0 prec 0 q 0 got "Small Fonts" tmcs 0 ptf 33 def 8364 tm 13 11 2 6 12 wt 400 it 0 info 0 csb 00000000
+map "Small Fonts" cs 0 h -13 w 400 i 0 prec 0 q 0 got "Small Fonts" tmcs 0 ptf 33 def 8364 tm 13 11 2 6 12 wt 400 it 0 info 0 csb 00000000
+map "Small Fonts" cs 0 h -16 w 400 i 0 prec 0 q 0 got "Small Fonts" tmcs 0 ptf 33 def 8364 tm 20 16 4 8 16 wt 400 it 0 info 0 csb 00000000
+map "Small Fonts" cs 1 h 0 w 400 i 0 prec 0 q 0 got "Small Fonts" tmcs 0 ptf 33 def 8364 tm 16 14 2 8 14 wt 400 it 0 info 0 csb 00000000
+map "Small Fonts" cs 1 h -11 w 400 i 0 prec 0 q 0 got "Small Fonts" tmcs 0 ptf 33 def 8364 tm 13 11 2 6 12 wt 400 it 0 info 0 csb 00000000
+map "Small Fonts" cs 1 h -13 w 400 i 0 prec 0 q 0 got "Small Fonts" tmcs 0 ptf 33 def 8364 tm 13 11 2 6 12 wt 400 it 0 info 0 csb 00000000
+map "Small Fonts" cs 1 h -16 w 400 i 0 prec 0 q 0 got "Small Fonts" tmcs 0 ptf 33 def 8364 tm 20 16 4 8 16 wt 400 it 0 info 0 csb 00000000
+map "Small Fonts" cs 2 h 0 w 400 i 0 prec 0 q 0 got "Wingdings" tmcs 2 ptf 7 def 31 tm 17 14 1 14 22 wt 400 it 0 info 2 csb 80000000
+map "Small Fonts" cs 2 h -11 w 400 i 0 prec 0 q 0 got "Wingdings" tmcs 2 ptf 7 def 31 tm 12 10 1 10 15 wt 400 it 0 info 2 csb 80000000
+map "Small Fonts" cs 2 h -13 w 400 i 0 prec 0 q 0 got "Wingdings" tmcs 2 ptf 7 def 31 tm 15 12 2 12 18 wt 400 it 0 info 2 csb 80000000
+map "Small Fonts" cs 2 h -16 w 400 i 0 prec 0 q 0 got "Wingdings" tmcs 2 ptf 7 def 31 tm 17 14 1 14 22 wt 400 it 0 info 2 csb 80000000
+map "Small Fonts" cs 77 h 0 w 400 i 0 prec 0 q 0 got "Small Fonts" tmcs 0 ptf 33 def 8364 tm 16 14 2 8 14 wt 400 it 0 info 0 csb 00000000
+map "Small Fonts" cs 77 h -11 w 400 i 0 prec 0 q 0 got "Small Fonts" tmcs 0 ptf 33 def 8364 tm 13 11 2 6 12 wt 400 it 0 info 0 csb 00000000
+map "Small Fonts" cs 77 h -13 w 400 i 0 prec 0 q 0 got "Small Fonts" tmcs 0 ptf 33 def 8364 tm 13 11 2 6 12 wt 400 it 0 info 0 csb 00000000
+map "Small Fonts" cs 77 h -16 w 400 i 0 prec 0 q 0 got "Small Fonts" tmcs 0 ptf 33 def 8364 tm 20 16 4 8 16 wt 400 it 0 info 0 csb 00000000
+map "Small Fonts" cs 128 h 0 w 400 i 0 prec 0 q 0 got "MS PGothic" tmcs 128 ptf 39 def 1 tm 16 14 0 7 32 wt 400 it 0 info 128 csb 4002009f
+map "Small Fonts" cs 128 h -11 w 400 i 0 prec 0 q 0 got "MS PGothic" tmcs 128 ptf 39 def 1 tm 11 9 0 5 22 wt 400 it 0 info 128 csb 4002009f
+map "Small Fonts" cs 128 h -13 w 400 i 0 prec 0 q 0 got "MS PGothic" tmcs 128 ptf 39 def 1 tm 13 11 0 5 26 wt 400 it 0 info 128 csb 4002009f
+map "Small Fonts" cs 128 h -16 w 400 i 0 prec 0 q 0 got "MS PGothic" tmcs 128 ptf 39 def 1 tm 16 14 0 7 32 wt 400 it 0 info 128 csb 4002009f
+map "Small Fonts" cs 129 h 0 w 400 i 0 prec 0 q 0 got "Gulim" tmcs 129 ptf 39 def 1 tm 16 14 0 8 16 wt 400 it 0 info 129 csb 4008009f
+map "Small Fonts" cs 129 h -11 w 400 i 0 prec 0 q 0 got "Gulim" tmcs 129 ptf 39 def 1 tm 11 9 0 6 11 wt 400 it 0 info 129 csb 4008009f
+map "Small Fonts" cs 129 h -13 w 400 i 0 prec 0 q 0 got "Gulim" tmcs 129 ptf 39 def 1 tm 13 11 0 7 13 wt 400 it 0 info 129 csb 4008009f
+map "Small Fonts" cs 129 h -16 w 400 i 0 prec 0 q 0 got "Gulim" tmcs 129 ptf 39 def 1 tm 16 14 0 8 16 wt 400 it 0 info 129 csb 4008009f
+map "Small Fonts" cs 130 h 0 w 400 i 0 prec 0 q 0 got "Nirmala UI Semilight" tmcs 130 ptf 39 def 1 tm 21 17 5 15 58 wt 350 it 0 info 130 csb 00000001
+map "Small Fonts" cs 130 h -11 w 400 i 0 prec 0 q 0 got "Nirmala UI Semilight" tmcs 130 ptf 39 def 1 tm 13 11 2 10 40 wt 350 it 0 info 130 csb 00000001
+map "Small Fonts" cs 130 h -13 w 400 i 0 prec 0 q 0 got "Nirmala UI Semilight" tmcs 130 ptf 39 def 1 tm 17 14 4 12 47 wt 350 it 0 info 130 csb 00000001
+map "Small Fonts" cs 130 h -16 w 400 i 0 prec 0 q 0 got "Nirmala UI Semilight" tmcs 130 ptf 39 def 1 tm 21 17 5 15 58 wt 350 it 0 info 130 csb 00000001
+map "Small Fonts" cs 134 h 0 w 400 i 0 prec 0 q 0 got "SimSun" tmcs 134 ptf 7 def 31 tm 16 14 0 8 16 wt 400 it 0 info 134 csb 00040001
+map "Small Fonts" cs 134 h -11 w 400 i 0 prec 0 q 0 got "SimSun" tmcs 134 ptf 7 def 31 tm 11 9 0 6 11 wt 400 it 0 info 134 csb 00040001
+map "Small Fonts" cs 134 h -13 w 400 i 0 prec 0 q 0 got "SimSun" tmcs 134 ptf 7 def 31 tm 13 11 0 7 13 wt 400 it 0 info 134 csb 00040001
+map "Small Fonts" cs 134 h -16 w 400 i 0 prec 0 q 0 got "SimSun" tmcs 134 ptf 7 def 31 tm 16 14 0 8 16 wt 400 it 0 info 134 csb 00040001
+map "Small Fonts" cs 136 h 0 w 400 i 0 prec 0 q 0 got "PMingLiU" tmcs 136 ptf 23 def 1 tm 16 13 0 8 16 wt 400 it 0 info 136 csb 00100001
+map "Small Fonts" cs 136 h -11 w 400 i 0 prec 0 q 0 got "PMingLiU" tmcs 136 ptf 23 def 1 tm 11 9 0 6 11 wt 400 it 0 info 136 csb 00100001
+map "Small Fonts" cs 136 h -13 w 400 i 0 prec 0 q 0 got "PMingLiU" tmcs 136 ptf 23 def 1 tm 13 10 0 7 13 wt 400 it 0 info 136 csb 00100001
+map "Small Fonts" cs 136 h -16 w 400 i 0 prec 0 q 0 got "PMingLiU" tmcs 136 ptf 23 def 1 tm 16 13 0 8 16 wt 400 it 0 info 136 csb 00100001
+map "Small Fonts" cs 161 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 161 csb 400001ff
+map "Small Fonts" cs 161 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "Small Fonts" cs 161 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 161 csb 400001ff
+map "Small Fonts" cs 161 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 161 csb 400001ff
+map "Small Fonts" cs 162 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 162 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 162 csb 400001ff
+map "Small Fonts" cs 162 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 162 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 162 csb 400001ff
+map "Small Fonts" cs 162 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 162 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 162 csb 400001ff
+map "Small Fonts" cs 162 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 162 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 162 csb 400001ff
+map "Small Fonts" cs 163 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 163 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 163 csb 400001ff
+map "Small Fonts" cs 163 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 163 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 163 csb 400001ff
+map "Small Fonts" cs 163 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 163 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 163 csb 400001ff
+map "Small Fonts" cs 163 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 163 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 163 csb 400001ff
+map "Small Fonts" cs 177 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 177 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 177 csb 400001ff
+map "Small Fonts" cs 177 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 177 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 177 csb 400001ff
+map "Small Fonts" cs 177 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 177 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 177 csb 400001ff
+map "Small Fonts" cs 177 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 177 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 177 csb 400001ff
+map "Small Fonts" cs 178 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 178 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 178 csb 400001ff
+map "Small Fonts" cs 178 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 178 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 178 csb 400001ff
+map "Small Fonts" cs 178 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 178 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 178 csb 400001ff
+map "Small Fonts" cs 178 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 178 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 178 csb 400001ff
+map "Small Fonts" cs 186 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 186 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 186 csb 400001ff
+map "Small Fonts" cs 186 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 186 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 186 csb 400001ff
+map "Small Fonts" cs 186 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 186 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 186 csb 400001ff
+map "Small Fonts" cs 186 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 186 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 186 csb 400001ff
+map "Small Fonts" cs 204 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 204 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 204 csb 400001ff
+map "Small Fonts" cs 204 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 204 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 204 csb 400001ff
+map "Small Fonts" cs 204 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 204 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 204 csb 400001ff
+map "Small Fonts" cs 204 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 204 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 204 csb 400001ff
+map "Small Fonts" cs 222 h 0 w 400 i 0 prec 0 q 0 got "Leelawadee UI" tmcs 222 ptf 39 def 31 tm 21 17 5 9 37 wt 400 it 0 info 222 csb 00010101
+map "Small Fonts" cs 222 h -11 w 400 i 0 prec 0 q 0 got "Leelawadee UI" tmcs 222 ptf 39 def 31 tm 13 11 2 6 26 wt 400 it 0 info 222 csb 00010101
+map "Small Fonts" cs 222 h -13 w 400 i 0 prec 0 q 0 got "Leelawadee UI" tmcs 222 ptf 39 def 31 tm 17 14 4 7 30 wt 400 it 0 info 222 csb 00010101
+map "Small Fonts" cs 222 h -16 w 400 i 0 prec 0 q 0 got "Leelawadee UI" tmcs 222 ptf 39 def 31 tm 21 17 5 9 37 wt 400 it 0 info 222 csb 00010101
+map "Small Fonts" cs 238 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 238 csb 400001ff
+map "Small Fonts" cs 238 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "Small Fonts" cs 238 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 238 csb 400001ff
+map "Small Fonts" cs 238 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 238 csb 400001ff
+map "Small Fonts" cs 255 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 255 csb 400001ff
+map "Small Fonts" cs 255 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "Small Fonts" cs 255 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 255 csb 400001ff
+map "Small Fonts" cs 255 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 255 csb 400001ff
+map "Small Fonts" cs 0 h -11 w 700 i 0 prec 0 q 0 got "Small Fonts" tmcs 0 ptf 33 def 8364 tm 13 11 2 7 13 wt 700 it 0 info 0 csb 00000000
+map "Small Fonts" cs 0 h -11 w 400 i 1 prec 0 q 0 got "Small Fonts" tmcs 0 ptf 33 def 8364 tm 13 11 2 6 12 wt 400 it 255 info 0 csb 00000000
+map "Small Fonts" cs 0 h -11 w 400 i 0 prec 6 q 0 got "Small Fonts" tmcs 0 ptf 33 def 8364 tm 13 11 2 6 12 wt 400 it 0 info 0 csb 00000000
+map "Small Fonts" cs 0 h -11 w 400 i 0 prec 4 q 0 got "Small Fonts" tmcs 0 ptf 33 def 8364 tm 13 11 2 6 12 wt 400 it 0 info 0 csb 00000000
+map "Small Fonts" cs 0 h -11 w 400 i 0 prec 5 q 0 got "Small Fonts" tmcs 0 ptf 33 def 8364 tm 13 11 2 6 12 wt 400 it 0 info 0 csb 00000000
+map "Small Fonts" cs 0 h -11 w 400 i 0 prec 7 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 0 csb 400001ff
+map "Small Fonts" cs 0 h -11 w 400 i 0 prec 0 q 3 got "Small Fonts" tmcs 0 ptf 33 def 8364 tm 13 11 2 6 12 wt 400 it 0 info 0 csb 00000000
+map "Small Fonts" cs 0 h -11 w 400 i 0 prec 0 q 4 got "Small Fonts" tmcs 0 ptf 33 def 8364 tm 13 11 2 6 12 wt 400 it 0 info 0 csb 00000000
+map "Small Fonts" cs 0 h -11 w 400 i 0 prec 0 q 2 got "Small Fonts" tmcs 0 ptf 33 def 8364 tm 13 11 2 6 12 wt 400 it 0 info 0 csb 00000000
+map "Small Fonts" cs 0 h -11 w 400 i 0 prec 0 q 5 got "Small Fonts" tmcs 0 ptf 33 def 8364 tm 13 11 2 6 12 wt 400 it 0 info 0 csb 00000000
+map "Small Fonts" cs 1 h -11 w 700 i 0 prec 0 q 0 got "Small Fonts" tmcs 0 ptf 33 def 8364 tm 13 11 2 7 13 wt 700 it 0 info 0 csb 00000000
+map "Small Fonts" cs 1 h -11 w 400 i 1 prec 0 q 0 got "Small Fonts" tmcs 0 ptf 33 def 8364 tm 13 11 2 6 12 wt 400 it 255 info 0 csb 00000000
+map "Small Fonts" cs 1 h -11 w 400 i 0 prec 6 q 0 got "Small Fonts" tmcs 0 ptf 33 def 8364 tm 13 11 2 6 12 wt 400 it 0 info 0 csb 00000000
+map "Small Fonts" cs 1 h -11 w 400 i 0 prec 4 q 0 got "Small Fonts" tmcs 0 ptf 33 def 8364 tm 13 11 2 6 12 wt 400 it 0 info 0 csb 00000000
+map "Small Fonts" cs 1 h -11 w 400 i 0 prec 5 q 0 got "Small Fonts" tmcs 0 ptf 33 def 8364 tm 13 11 2 6 12 wt 400 it 0 info 0 csb 00000000
+map "Small Fonts" cs 1 h -11 w 400 i 0 prec 7 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 0 csb 400001ff
+map "Small Fonts" cs 1 h -11 w 400 i 0 prec 0 q 3 got "Small Fonts" tmcs 0 ptf 33 def 8364 tm 13 11 2 6 12 wt 400 it 0 info 0 csb 00000000
+map "Small Fonts" cs 1 h -11 w 400 i 0 prec 0 q 4 got "Small Fonts" tmcs 0 ptf 33 def 8364 tm 13 11 2 6 12 wt 400 it 0 info 0 csb 00000000
+map "Small Fonts" cs 1 h -11 w 400 i 0 prec 0 q 2 got "Small Fonts" tmcs 0 ptf 33 def 8364 tm 13 11 2 6 12 wt 400 it 0 info 0 csb 00000000
+map "Small Fonts" cs 1 h -11 w 400 i 0 prec 0 q 5 got "Small Fonts" tmcs 0 ptf 33 def 8364 tm 13 11 2 6 12 wt 400 it 0 info 0 csb 00000000
+map "Small Fonts" cs 161 h -11 w 700 i 0 prec 0 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 700 it 0 info 161 csb 400001ff
+map "Small Fonts" cs 161 h -11 w 400 i 1 prec 0 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 21 wt 400 it 255 info 161 csb 400001bf
+map "Small Fonts" cs 161 h -11 w 400 i 0 prec 6 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "Small Fonts" cs 161 h -11 w 400 i 0 prec 4 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "Small Fonts" cs 161 h -11 w 400 i 0 prec 5 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "Small Fonts" cs 161 h -11 w 400 i 0 prec 7 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "Small Fonts" cs 161 h -11 w 400 i 0 prec 0 q 3 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "Small Fonts" cs 161 h -11 w 400 i 0 prec 0 q 4 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "Small Fonts" cs 161 h -11 w 400 i 0 prec 0 q 2 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "Small Fonts" cs 161 h -11 w 400 i 0 prec 0 q 5 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "Small Fonts" cs 238 h -11 w 700 i 0 prec 0 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 700 it 0 info 238 csb 400001ff
+map "Small Fonts" cs 238 h -11 w 400 i 1 prec 0 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 21 wt 400 it 255 info 238 csb 400001bf
+map "Small Fonts" cs 238 h -11 w 400 i 0 prec 6 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "Small Fonts" cs 238 h -11 w 400 i 0 prec 4 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "Small Fonts" cs 238 h -11 w 400 i 0 prec 5 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "Small Fonts" cs 238 h -11 w 400 i 0 prec 7 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "Small Fonts" cs 238 h -11 w 400 i 0 prec 0 q 3 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "Small Fonts" cs 238 h -11 w 400 i 0 prec 0 q 4 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "Small Fonts" cs 238 h -11 w 400 i 0 prec 0 q 2 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "Small Fonts" cs 238 h -11 w 400 i 0 prec 0 q 5 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "Small Fonts" cs 255 h -11 w 700 i 0 prec 0 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 700 it 0 info 255 csb 400001ff
+map "Small Fonts" cs 255 h -11 w 400 i 1 prec 0 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 21 wt 400 it 255 info 255 csb 400001bf
+map "Small Fonts" cs 255 h -11 w 400 i 0 prec 6 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "Small Fonts" cs 255 h -11 w 400 i 0 prec 4 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "Small Fonts" cs 255 h -11 w 400 i 0 prec 5 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "Small Fonts" cs 255 h -11 w 400 i 0 prec 7 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "Small Fonts" cs 255 h -11 w 400 i 0 prec 0 q 3 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "Small Fonts" cs 255 h -11 w 400 i 0 prec 0 q 4 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "Small Fonts" cs 255 h -11 w 400 i 0 prec 0 q 2 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "Small Fonts" cs 255 h -11 w 400 i 0 prec 0 q 5 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "Helv" cs 0 h 0 w 400 i 0 prec 0 q 0 got "Helv" tmcs 0 ptf 33 def 129 tm 16 13 3 7 14 wt 400 it 0 info 0 csb 00000000
+map "Helv" cs 0 h -11 w 400 i 0 prec 0 q 0 got "Helv" tmcs 0 ptf 33 def 129 tm 13 11 2 5 11 wt 400 it 0 info 0 csb 00000000
+map "Helv" cs 0 h -13 w 400 i 0 prec 0 q 0 got "Helv" tmcs 0 ptf 33 def 129 tm 16 13 3 7 14 wt 400 it 0 info 0 csb 00000000
+map "Helv" cs 0 h -16 w 400 i 0 prec 0 q 0 got "Helv" tmcs 0 ptf 33 def 129 tm 20 16 4 8 16 wt 400 it 0 info 0 csb 00000000
+map "Helv" cs 1 h 0 w 400 i 0 prec 0 q 0 got "Helv" tmcs 0 ptf 33 def 129 tm 16 13 3 7 14 wt 400 it 0 info 0 csb 00000000
+map "Helv" cs 1 h -11 w 400 i 0 prec 0 q 0 got "Helv" tmcs 0 ptf 33 def 129 tm 13 11 2 5 11 wt 400 it 0 info 0 csb 00000000
+map "Helv" cs 1 h -13 w 400 i 0 prec 0 q 0 got "Helv" tmcs 0 ptf 33 def 129 tm 16 13 3 7 14 wt 400 it 0 info 0 csb 00000000
+map "Helv" cs 1 h -16 w 400 i 0 prec 0 q 0 got "Helv" tmcs 0 ptf 33 def 129 tm 20 16 4 8 16 wt 400 it 0 info 0 csb 00000000
+map "Helv" cs 2 h 0 w 400 i 0 prec 0 q 0 got "Wingdings" tmcs 2 ptf 7 def 31 tm 17 14 1 14 22 wt 400 it 0 info 2 csb 80000000
+map "Helv" cs 2 h -11 w 400 i 0 prec 0 q 0 got "Wingdings" tmcs 2 ptf 7 def 31 tm 12 10 1 10 15 wt 400 it 0 info 2 csb 80000000
+map "Helv" cs 2 h -13 w 400 i 0 prec 0 q 0 got "Wingdings" tmcs 2 ptf 7 def 31 tm 15 12 2 12 18 wt 400 it 0 info 2 csb 80000000
+map "Helv" cs 2 h -16 w 400 i 0 prec 0 q 0 got "Wingdings" tmcs 2 ptf 7 def 31 tm 17 14 1 14 22 wt 400 it 0 info 2 csb 80000000
+map "Helv" cs 77 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 0 csb 400001ff
+map "Helv" cs 77 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 0 csb 400001ff
+map "Helv" cs 77 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 0 csb 400001ff
+map "Helv" cs 77 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 0 csb 400001ff
+map "Helv" cs 128 h 0 w 400 i 0 prec 0 q 0 got "MS PGothic" tmcs 128 ptf 39 def 1 tm 16 14 0 7 32 wt 400 it 0 info 128 csb 4002009f
+map "Helv" cs 128 h -11 w 400 i 0 prec 0 q 0 got "MS PGothic" tmcs 128 ptf 39 def 1 tm 11 9 0 5 22 wt 400 it 0 info 128 csb 4002009f
+map "Helv" cs 128 h -13 w 400 i 0 prec 0 q 0 got "MS PGothic" tmcs 128 ptf 39 def 1 tm 13 11 0 5 26 wt 400 it 0 info 128 csb 4002009f
+map "Helv" cs 128 h -16 w 400 i 0 prec 0 q 0 got "MS PGothic" tmcs 128 ptf 39 def 1 tm 16 14 0 7 32 wt 400 it 0 info 128 csb 4002009f
+map "Helv" cs 129 h 0 w 400 i 0 prec 0 q 0 got "Gulim" tmcs 129 ptf 39 def 1 tm 16 14 0 8 16 wt 400 it 0 info 129 csb 4008009f
+map "Helv" cs 129 h -11 w 400 i 0 prec 0 q 0 got "Gulim" tmcs 129 ptf 39 def 1 tm 11 9 0 6 11 wt 400 it 0 info 129 csb 4008009f
+map "Helv" cs 129 h -13 w 400 i 0 prec 0 q 0 got "Gulim" tmcs 129 ptf 39 def 1 tm 13 11 0 7 13 wt 400 it 0 info 129 csb 4008009f
+map "Helv" cs 129 h -16 w 400 i 0 prec 0 q 0 got "Gulim" tmcs 129 ptf 39 def 1 tm 16 14 0 8 16 wt 400 it 0 info 129 csb 4008009f
+map "Helv" cs 130 h 0 w 400 i 0 prec 0 q 0 got "Nirmala UI Semilight" tmcs 130 ptf 39 def 1 tm 21 17 5 15 58 wt 350 it 0 info 130 csb 00000001
+map "Helv" cs 130 h -11 w 400 i 0 prec 0 q 0 got "Nirmala UI Semilight" tmcs 130 ptf 39 def 1 tm 13 11 2 10 40 wt 350 it 0 info 130 csb 00000001
+map "Helv" cs 130 h -13 w 400 i 0 prec 0 q 0 got "Nirmala UI Semilight" tmcs 130 ptf 39 def 1 tm 17 14 4 12 47 wt 350 it 0 info 130 csb 00000001
+map "Helv" cs 130 h -16 w 400 i 0 prec 0 q 0 got "Nirmala UI Semilight" tmcs 130 ptf 39 def 1 tm 21 17 5 15 58 wt 350 it 0 info 130 csb 00000001
+map "Helv" cs 134 h 0 w 400 i 0 prec 0 q 0 got "SimSun" tmcs 134 ptf 7 def 31 tm 16 14 0 8 16 wt 400 it 0 info 134 csb 00040001
+map "Helv" cs 134 h -11 w 400 i 0 prec 0 q 0 got "SimSun" tmcs 134 ptf 7 def 31 tm 11 9 0 6 11 wt 400 it 0 info 134 csb 00040001
+map "Helv" cs 134 h -13 w 400 i 0 prec 0 q 0 got "SimSun" tmcs 134 ptf 7 def 31 tm 13 11 0 7 13 wt 400 it 0 info 134 csb 00040001
+map "Helv" cs 134 h -16 w 400 i 0 prec 0 q 0 got "SimSun" tmcs 134 ptf 7 def 31 tm 16 14 0 8 16 wt 400 it 0 info 134 csb 00040001
+map "Helv" cs 136 h 0 w 400 i 0 prec 0 q 0 got "PMingLiU" tmcs 136 ptf 23 def 1 tm 16 13 0 8 16 wt 400 it 0 info 136 csb 00100001
+map "Helv" cs 136 h -11 w 400 i 0 prec 0 q 0 got "PMingLiU" tmcs 136 ptf 23 def 1 tm 11 9 0 6 11 wt 400 it 0 info 136 csb 00100001
+map "Helv" cs 136 h -13 w 400 i 0 prec 0 q 0 got "PMingLiU" tmcs 136 ptf 23 def 1 tm 13 10 0 7 13 wt 400 it 0 info 136 csb 00100001
+map "Helv" cs 136 h -16 w 400 i 0 prec 0 q 0 got "PMingLiU" tmcs 136 ptf 23 def 1 tm 16 13 0 8 16 wt 400 it 0 info 136 csb 00100001
+map "Helv" cs 161 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 161 csb 400001ff
+map "Helv" cs 161 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "Helv" cs 161 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 161 csb 400001ff
+map "Helv" cs 161 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 161 csb 400001ff
+map "Helv" cs 162 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 162 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 162 csb 400001ff
+map "Helv" cs 162 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 162 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 162 csb 400001ff
+map "Helv" cs 162 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 162 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 162 csb 400001ff
+map "Helv" cs 162 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 162 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 162 csb 400001ff
+map "Helv" cs 163 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 163 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 163 csb 400001ff
+map "Helv" cs 163 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 163 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 163 csb 400001ff
+map "Helv" cs 163 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 163 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 163 csb 400001ff
+map "Helv" cs 163 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 163 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 163 csb 400001ff
+map "Helv" cs 177 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 177 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 177 csb 400001ff
+map "Helv" cs 177 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 177 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 177 csb 400001ff
+map "Helv" cs 177 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 177 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 177 csb 400001ff
+map "Helv" cs 177 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 177 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 177 csb 400001ff
+map "Helv" cs 178 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 178 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 178 csb 400001ff
+map "Helv" cs 178 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 178 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 178 csb 400001ff
+map "Helv" cs 178 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 178 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 178 csb 400001ff
+map "Helv" cs 178 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 178 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 178 csb 400001ff
+map "Helv" cs 186 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 186 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 186 csb 400001ff
+map "Helv" cs 186 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 186 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 186 csb 400001ff
+map "Helv" cs 186 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 186 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 186 csb 400001ff
+map "Helv" cs 186 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 186 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 186 csb 400001ff
+map "Helv" cs 204 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 204 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 204 csb 400001ff
+map "Helv" cs 204 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 204 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 204 csb 400001ff
+map "Helv" cs 204 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 204 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 204 csb 400001ff
+map "Helv" cs 204 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 204 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 204 csb 400001ff
+map "Helv" cs 222 h 0 w 400 i 0 prec 0 q 0 got "Leelawadee UI" tmcs 222 ptf 39 def 31 tm 21 17 5 9 37 wt 400 it 0 info 222 csb 00010101
+map "Helv" cs 222 h -11 w 400 i 0 prec 0 q 0 got "Leelawadee UI" tmcs 222 ptf 39 def 31 tm 13 11 2 6 26 wt 400 it 0 info 222 csb 00010101
+map "Helv" cs 222 h -13 w 400 i 0 prec 0 q 0 got "Leelawadee UI" tmcs 222 ptf 39 def 31 tm 17 14 4 7 30 wt 400 it 0 info 222 csb 00010101
+map "Helv" cs 222 h -16 w 400 i 0 prec 0 q 0 got "Leelawadee UI" tmcs 222 ptf 39 def 31 tm 21 17 5 9 37 wt 400 it 0 info 222 csb 00010101
+map "Helv" cs 238 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 238 csb 400001ff
+map "Helv" cs 238 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "Helv" cs 238 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 238 csb 400001ff
+map "Helv" cs 238 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 238 csb 400001ff
+map "Helv" cs 255 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 255 csb 400001ff
+map "Helv" cs 255 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "Helv" cs 255 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 255 csb 400001ff
+map "Helv" cs 255 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 255 csb 400001ff
+map "Helv" cs 0 h -11 w 700 i 0 prec 0 q 0 got "Helv" tmcs 0 ptf 33 def 129 tm 13 11 2 6 12 wt 700 it 0 info 0 csb 00000000
+map "Helv" cs 0 h -11 w 400 i 1 prec 0 q 0 got "Helv" tmcs 0 ptf 33 def 129 tm 13 11 2 5 11 wt 400 it 255 info 0 csb 00000000
+map "Helv" cs 0 h -11 w 400 i 0 prec 6 q 0 got "Helv" tmcs 0 ptf 33 def 129 tm 13 11 2 5 11 wt 400 it 0 info 0 csb 00000000
+map "Helv" cs 0 h -11 w 400 i 0 prec 4 q 0 got "Helv" tmcs 0 ptf 33 def 129 tm 13 11 2 5 11 wt 400 it 0 info 0 csb 00000000
+map "Helv" cs 0 h -11 w 400 i 0 prec 5 q 0 got "Helv" tmcs 0 ptf 33 def 129 tm 13 11 2 5 11 wt 400 it 0 info 0 csb 00000000
+map "Helv" cs 0 h -11 w 400 i 0 prec 7 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 0 csb 400001ff
+map "Helv" cs 0 h -11 w 400 i 0 prec 0 q 3 got "Helv" tmcs 0 ptf 33 def 129 tm 13 11 2 5 11 wt 400 it 0 info 0 csb 00000000
+map "Helv" cs 0 h -11 w 400 i 0 prec 0 q 4 got "Helv" tmcs 0 ptf 33 def 129 tm 13 11 2 5 11 wt 400 it 0 info 0 csb 00000000
+map "Helv" cs 0 h -11 w 400 i 0 prec 0 q 2 got "Helv" tmcs 0 ptf 33 def 129 tm 13 11 2 5 11 wt 400 it 0 info 0 csb 00000000
+map "Helv" cs 0 h -11 w 400 i 0 prec 0 q 5 got "Helv" tmcs 0 ptf 33 def 129 tm 13 11 2 5 11 wt 400 it 0 info 0 csb 00000000
+map "Helv" cs 1 h -11 w 700 i 0 prec 0 q 0 got "Helv" tmcs 0 ptf 33 def 129 tm 13 11 2 6 12 wt 700 it 0 info 0 csb 00000000
+map "Helv" cs 1 h -11 w 400 i 1 prec 0 q 0 got "Helv" tmcs 0 ptf 33 def 129 tm 13 11 2 5 11 wt 400 it 255 info 0 csb 00000000
+map "Helv" cs 1 h -11 w 400 i 0 prec 6 q 0 got "Helv" tmcs 0 ptf 33 def 129 tm 13 11 2 5 11 wt 400 it 0 info 0 csb 00000000
+map "Helv" cs 1 h -11 w 400 i 0 prec 4 q 0 got "Helv" tmcs 0 ptf 33 def 129 tm 13 11 2 5 11 wt 400 it 0 info 0 csb 00000000
+map "Helv" cs 1 h -11 w 400 i 0 prec 5 q 0 got "Helv" tmcs 0 ptf 33 def 129 tm 13 11 2 5 11 wt 400 it 0 info 0 csb 00000000
+map "Helv" cs 1 h -11 w 400 i 0 prec 7 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 0 csb 400001ff
+map "Helv" cs 1 h -11 w 400 i 0 prec 0 q 3 got "Helv" tmcs 0 ptf 33 def 129 tm 13 11 2 5 11 wt 400 it 0 info 0 csb 00000000
+map "Helv" cs 1 h -11 w 400 i 0 prec 0 q 4 got "Helv" tmcs 0 ptf 33 def 129 tm 13 11 2 5 11 wt 400 it 0 info 0 csb 00000000
+map "Helv" cs 1 h -11 w 400 i 0 prec 0 q 2 got "Helv" tmcs 0 ptf 33 def 129 tm 13 11 2 5 11 wt 400 it 0 info 0 csb 00000000
+map "Helv" cs 1 h -11 w 400 i 0 prec 0 q 5 got "Helv" tmcs 0 ptf 33 def 129 tm 13 11 2 5 11 wt 400 it 0 info 0 csb 00000000
+map "Helv" cs 161 h -11 w 700 i 0 prec 0 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 700 it 0 info 161 csb 400001ff
+map "Helv" cs 161 h -11 w 400 i 1 prec 0 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 21 wt 400 it 255 info 161 csb 400001bf
+map "Helv" cs 161 h -11 w 400 i 0 prec 6 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "Helv" cs 161 h -11 w 400 i 0 prec 4 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "Helv" cs 161 h -11 w 400 i 0 prec 5 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "Helv" cs 161 h -11 w 400 i 0 prec 7 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "Helv" cs 161 h -11 w 400 i 0 prec 0 q 3 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "Helv" cs 161 h -11 w 400 i 0 prec 0 q 4 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "Helv" cs 161 h -11 w 400 i 0 prec 0 q 2 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "Helv" cs 161 h -11 w 400 i 0 prec 0 q 5 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "Helv" cs 238 h -11 w 700 i 0 prec 0 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 700 it 0 info 238 csb 400001ff
+map "Helv" cs 238 h -11 w 400 i 1 prec 0 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 21 wt 400 it 255 info 238 csb 400001bf
+map "Helv" cs 238 h -11 w 400 i 0 prec 6 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "Helv" cs 238 h -11 w 400 i 0 prec 4 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "Helv" cs 238 h -11 w 400 i 0 prec 5 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "Helv" cs 238 h -11 w 400 i 0 prec 7 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "Helv" cs 238 h -11 w 400 i 0 prec 0 q 3 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "Helv" cs 238 h -11 w 400 i 0 prec 0 q 4 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "Helv" cs 238 h -11 w 400 i 0 prec 0 q 2 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "Helv" cs 238 h -11 w 400 i 0 prec 0 q 5 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "Helv" cs 255 h -11 w 700 i 0 prec 0 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 700 it 0 info 255 csb 400001ff
+map "Helv" cs 255 h -11 w 400 i 1 prec 0 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 21 wt 400 it 255 info 255 csb 400001bf
+map "Helv" cs 255 h -11 w 400 i 0 prec 6 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "Helv" cs 255 h -11 w 400 i 0 prec 4 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "Helv" cs 255 h -11 w 400 i 0 prec 5 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "Helv" cs 255 h -11 w 400 i 0 prec 7 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "Helv" cs 255 h -11 w 400 i 0 prec 0 q 3 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "Helv" cs 255 h -11 w 400 i 0 prec 0 q 4 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "Helv" cs 255 h -11 w 400 i 0 prec 0 q 2 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "Helv" cs 255 h -11 w 400 i 0 prec 0 q 5 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "Tms Rmn" cs 0 h 0 w 400 i 0 prec 0 q 0 got "Tms Rmn" tmcs 0 ptf 17 def 8364 tm 16 13 3 6 14 wt 400 it 0 info 0 csb 00000000
+map "Tms Rmn" cs 0 h -11 w 400 i 0 prec 0 q 0 got "Tms Rmn" tmcs 0 ptf 17 def 8364 tm 13 11 2 5 11 wt 400 it 0 info 0 csb 00000000
+map "Tms Rmn" cs 0 h -13 w 400 i 0 prec 0 q 0 got "Tms Rmn" tmcs 0 ptf 17 def 8364 tm 16 13 3 6 14 wt 400 it 0 info 0 csb 00000000
+map "Tms Rmn" cs 0 h -16 w 400 i 0 prec 0 q 0 got "Tms Rmn" tmcs 0 ptf 17 def 8364 tm 19 15 3 8 18 wt 400 it 0 info 0 csb 00000000
+map "Tms Rmn" cs 1 h 0 w 400 i 0 prec 0 q 0 got "Tms Rmn" tmcs 0 ptf 17 def 8364 tm 16 13 3 6 14 wt 400 it 0 info 0 csb 00000000
+map "Tms Rmn" cs 1 h -11 w 400 i 0 prec 0 q 0 got "Tms Rmn" tmcs 0 ptf 17 def 8364 tm 13 11 2 5 11 wt 400 it 0 info 0 csb 00000000
+map "Tms Rmn" cs 1 h -13 w 400 i 0 prec 0 q 0 got "Tms Rmn" tmcs 0 ptf 17 def 8364 tm 16 13 3 6 14 wt 400 it 0 info 0 csb 00000000
+map "Tms Rmn" cs 1 h -16 w 400 i 0 prec 0 q 0 got "Tms Rmn" tmcs 0 ptf 17 def 8364 tm 19 15 3 8 18 wt 400 it 0 info 0 csb 00000000
+map "Tms Rmn" cs 2 h 0 w 400 i 0 prec 0 q 0 got "Wingdings" tmcs 2 ptf 7 def 31 tm 17 14 1 14 22 wt 400 it 0 info 2 csb 80000000
+map "Tms Rmn" cs 2 h -11 w 400 i 0 prec 0 q 0 got "Wingdings" tmcs 2 ptf 7 def 31 tm 12 10 1 10 15 wt 400 it 0 info 2 csb 80000000
+map "Tms Rmn" cs 2 h -13 w 400 i 0 prec 0 q 0 got "Wingdings" tmcs 2 ptf 7 def 31 tm 15 12 2 12 18 wt 400 it 0 info 2 csb 80000000
+map "Tms Rmn" cs 2 h -16 w 400 i 0 prec 0 q 0 got "Wingdings" tmcs 2 ptf 7 def 31 tm 17 14 1 14 22 wt 400 it 0 info 2 csb 80000000
+map "Tms Rmn" cs 77 h 0 w 400 i 0 prec 0 q 0 got "Times New Roman" tmcs 0 ptf 23 def 31 tm 19 15 3 6 42 wt 400 it 0 info 0 csb 400001ff
+map "Tms Rmn" cs 77 h -11 w 400 i 0 prec 0 q 0 got "Times New Roman" tmcs 0 ptf 23 def 31 tm 14 11 3 4 29 wt 400 it 0 info 0 csb 400001ff
+map "Tms Rmn" cs 77 h -13 w 400 i 0 prec 0 q 0 got "Times New Roman" tmcs 0 ptf 23 def 31 tm 15 12 2 5 34 wt 400 it 0 info 0 csb 400001ff
+map "Tms Rmn" cs 77 h -16 w 400 i 0 prec 0 q 0 got "Times New Roman" tmcs 0 ptf 23 def 31 tm 19 15 3 6 42 wt 400 it 0 info 0 csb 400001ff
+map "Tms Rmn" cs 128 h 0 w 400 i 0 prec 0 q 0 got "MS PGothic" tmcs 128 ptf 39 def 1 tm 16 14 0 7 32 wt 400 it 0 info 128 csb 4002009f
+map "Tms Rmn" cs 128 h -11 w 400 i 0 prec 0 q 0 got "MS PGothic" tmcs 128 ptf 39 def 1 tm 11 9 0 5 22 wt 400 it 0 info 128 csb 4002009f
+map "Tms Rmn" cs 128 h -13 w 400 i 0 prec 0 q 0 got "MS PGothic" tmcs 128 ptf 39 def 1 tm 13 11 0 5 26 wt 400 it 0 info 128 csb 4002009f
+map "Tms Rmn" cs 128 h -16 w 400 i 0 prec 0 q 0 got "MS PGothic" tmcs 128 ptf 39 def 1 tm 16 14 0 7 32 wt 400 it 0 info 128 csb 4002009f
+map "Tms Rmn" cs 129 h 0 w 400 i 0 prec 0 q 0 got "Gulim" tmcs 129 ptf 39 def 1 tm 16 14 0 8 16 wt 400 it 0 info 129 csb 4008009f
+map "Tms Rmn" cs 129 h -11 w 400 i 0 prec 0 q 0 got "Gulim" tmcs 129 ptf 39 def 1 tm 11 9 0 6 11 wt 400 it 0 info 129 csb 4008009f
+map "Tms Rmn" cs 129 h -13 w 400 i 0 prec 0 q 0 got "Gulim" tmcs 129 ptf 39 def 1 tm 13 11 0 7 13 wt 400 it 0 info 129 csb 4008009f
+map "Tms Rmn" cs 129 h -16 w 400 i 0 prec 0 q 0 got "Gulim" tmcs 129 ptf 39 def 1 tm 16 14 0 8 16 wt 400 it 0 info 129 csb 4008009f
+map "Tms Rmn" cs 130 h 0 w 400 i 0 prec 0 q 0 got "Segoe UI Variable Small Light" tmcs 130 ptf 7 def 1 tm 21 17 5 9 27 wt 300 it 0 info 130 csb 2000019f
+map "Tms Rmn" cs 130 h -11 w 400 i 0 prec 0 q 0 got "Segoe UI Variable Small Light" tmcs 130 ptf 7 def 1 tm 15 12 4 6 19 wt 300 it 0 info 130 csb 2000019f
+map "Tms Rmn" cs 130 h -13 w 400 i 0 prec 0 q 0 got "Segoe UI Variable Small Light" tmcs 130 ptf 7 def 1 tm 17 14 4 7 22 wt 300 it 0 info 130 csb 2000019f
+map "Tms Rmn" cs 130 h -16 w 400 i 0 prec 0 q 0 got "Segoe UI Variable Small Light" tmcs 130 ptf 7 def 1 tm 21 17 5 9 27 wt 300 it 0 info 130 csb 2000019f
+map "Tms Rmn" cs 134 h 0 w 400 i 0 prec 0 q 0 got "SimSun" tmcs 134 ptf 7 def 31 tm 16 14 0 8 16 wt 400 it 0 info 134 csb 00040001
+map "Tms Rmn" cs 134 h -11 w 400 i 0 prec 0 q 0 got "SimSun" tmcs 134 ptf 7 def 31 tm 11 9 0 6 11 wt 400 it 0 info 134 csb 00040001
+map "Tms Rmn" cs 134 h -13 w 400 i 0 prec 0 q 0 got "SimSun" tmcs 134 ptf 7 def 31 tm 13 11 0 7 13 wt 400 it 0 info 134 csb 00040001
+map "Tms Rmn" cs 134 h -16 w 400 i 0 prec 0 q 0 got "SimSun" tmcs 134 ptf 7 def 31 tm 16 14 0 8 16 wt 400 it 0 info 134 csb 00040001
+map "Tms Rmn" cs 136 h 0 w 400 i 0 prec 0 q 0 got "PMingLiU" tmcs 136 ptf 23 def 1 tm 16 13 0 8 16 wt 400 it 0 info 136 csb 00100001
+map "Tms Rmn" cs 136 h -11 w 400 i 0 prec 0 q 0 got "PMingLiU" tmcs 136 ptf 23 def 1 tm 11 9 0 6 11 wt 400 it 0 info 136 csb 00100001
+map "Tms Rmn" cs 136 h -13 w 400 i 0 prec 0 q 0 got "PMingLiU" tmcs 136 ptf 23 def 1 tm 13 10 0 7 13 wt 400 it 0 info 136 csb 00100001
+map "Tms Rmn" cs 136 h -16 w 400 i 0 prec 0 q 0 got "PMingLiU" tmcs 136 ptf 23 def 1 tm 16 13 0 8 16 wt 400 it 0 info 136 csb 00100001
+map "Tms Rmn" cs 161 h 0 w 400 i 0 prec 0 q 0 got "Times New Roman" tmcs 161 ptf 23 def 31 tm 19 15 3 6 42 wt 400 it 0 info 161 csb 400001ff
+map "Tms Rmn" cs 161 h -11 w 400 i 0 prec 0 q 0 got "Times New Roman" tmcs 161 ptf 23 def 31 tm 14 11 3 4 29 wt 400 it 0 info 161 csb 400001ff
+map "Tms Rmn" cs 161 h -13 w 400 i 0 prec 0 q 0 got "Times New Roman" tmcs 161 ptf 23 def 31 tm 15 12 2 5 34 wt 400 it 0 info 161 csb 400001ff
+map "Tms Rmn" cs 161 h -16 w 400 i 0 prec 0 q 0 got "Times New Roman" tmcs 161 ptf 23 def 31 tm 19 15 3 6 42 wt 400 it 0 info 161 csb 400001ff
+map "Tms Rmn" cs 162 h 0 w 400 i 0 prec 0 q 0 got "Times New Roman" tmcs 162 ptf 23 def 31 tm 19 15 3 6 42 wt 400 it 0 info 162 csb 400001ff
+map "Tms Rmn" cs 162 h -11 w 400 i 0 prec 0 q 0 got "Times New Roman" tmcs 162 ptf 23 def 31 tm 14 11 3 4 29 wt 400 it 0 info 162 csb 400001ff
+map "Tms Rmn" cs 162 h -13 w 400 i 0 prec 0 q 0 got "Times New Roman" tmcs 162 ptf 23 def 31 tm 15 12 2 5 34 wt 400 it 0 info 162 csb 400001ff
+map "Tms Rmn" cs 162 h -16 w 400 i 0 prec 0 q 0 got "Times New Roman" tmcs 162 ptf 23 def 31 tm 19 15 3 6 42 wt 400 it 0 info 162 csb 400001ff
+map "Tms Rmn" cs 163 h 0 w 400 i 0 prec 0 q 0 got "Times New Roman" tmcs 163 ptf 23 def 31 tm 19 15 3 6 42 wt 400 it 0 info 163 csb 400001ff
+map "Tms Rmn" cs 163 h -11 w 400 i 0 prec 0 q 0 got "Times New Roman" tmcs 163 ptf 23 def 31 tm 14 11 3 4 29 wt 400 it 0 info 163 csb 400001ff
+map "Tms Rmn" cs 163 h -13 w 400 i 0 prec 0 q 0 got "Times New Roman" tmcs 163 ptf 23 def 31 tm 15 12 2 5 34 wt 400 it 0 info 163 csb 400001ff
+map "Tms Rmn" cs 163 h -16 w 400 i 0 prec 0 q 0 got "Times New Roman" tmcs 163 ptf 23 def 31 tm 19 15 3 6 42 wt 400 it 0 info 163 csb 400001ff
+map "Tms Rmn" cs 177 h 0 w 400 i 0 prec 0 q 0 got "Times New Roman" tmcs 177 ptf 23 def 31 tm 19 15 3 6 42 wt 400 it 0 info 177 csb 400001ff
+map "Tms Rmn" cs 177 h -11 w 400 i 0 prec 0 q 0 got "Times New Roman" tmcs 177 ptf 23 def 31 tm 14 11 3 4 29 wt 400 it 0 info 177 csb 400001ff
+map "Tms Rmn" cs 177 h -13 w 400 i 0 prec 0 q 0 got "Times New Roman" tmcs 177 ptf 23 def 31 tm 15 12 2 5 34 wt 400 it 0 info 177 csb 400001ff
+map "Tms Rmn" cs 177 h -16 w 400 i 0 prec 0 q 0 got "Times New Roman" tmcs 177 ptf 23 def 31 tm 19 15 3 6 42 wt 400 it 0 info 177 csb 400001ff
+map "Tms Rmn" cs 178 h 0 w 400 i 0 prec 0 q 0 got "Times New Roman" tmcs 178 ptf 23 def 31 tm 19 15 3 6 42 wt 400 it 0 info 178 csb 400001ff
+map "Tms Rmn" cs 178 h -11 w 400 i 0 prec 0 q 0 got "Times New Roman" tmcs 178 ptf 23 def 31 tm 14 11 3 4 29 wt 400 it 0 info 178 csb 400001ff
+map "Tms Rmn" cs 178 h -13 w 400 i 0 prec 0 q 0 got "Times New Roman" tmcs 178 ptf 23 def 31 tm 15 12 2 5 34 wt 400 it 0 info 178 csb 400001ff
+map "Tms Rmn" cs 178 h -16 w 400 i 0 prec 0 q 0 got "Times New Roman" tmcs 178 ptf 23 def 31 tm 19 15 3 6 42 wt 400 it 0 info 178 csb 400001ff
+map "Tms Rmn" cs 186 h 0 w 400 i 0 prec 0 q 0 got "Times New Roman" tmcs 186 ptf 23 def 31 tm 19 15 3 6 42 wt 400 it 0 info 186 csb 400001ff
+map "Tms Rmn" cs 186 h -11 w 400 i 0 prec 0 q 0 got "Times New Roman" tmcs 186 ptf 23 def 31 tm 14 11 3 4 29 wt 400 it 0 info 186 csb 400001ff
+map "Tms Rmn" cs 186 h -13 w 400 i 0 prec 0 q 0 got "Times New Roman" tmcs 186 ptf 23 def 31 tm 15 12 2 5 34 wt 400 it 0 info 186 csb 400001ff
+map "Tms Rmn" cs 186 h -16 w 400 i 0 prec 0 q 0 got "Times New Roman" tmcs 186 ptf 23 def 31 tm 19 15 3 6 42 wt 400 it 0 info 186 csb 400001ff
+map "Tms Rmn" cs 204 h 0 w 400 i 0 prec 0 q 0 got "Times New Roman" tmcs 204 ptf 23 def 31 tm 19 15 3 6 42 wt 400 it 0 info 204 csb 400001ff
+map "Tms Rmn" cs 204 h -11 w 400 i 0 prec 0 q 0 got "Times New Roman" tmcs 204 ptf 23 def 31 tm 14 11 3 4 29 wt 400 it 0 info 204 csb 400001ff
+map "Tms Rmn" cs 204 h -13 w 400 i 0 prec 0 q 0 got "Times New Roman" tmcs 204 ptf 23 def 31 tm 15 12 2 5 34 wt 400 it 0 info 204 csb 400001ff
+map "Tms Rmn" cs 204 h -16 w 400 i 0 prec 0 q 0 got "Times New Roman" tmcs 204 ptf 23 def 31 tm 19 15 3 6 42 wt 400 it 0 info 204 csb 400001ff
+map "Tms Rmn" cs 222 h 0 w 400 i 0 prec 0 q 0 got "Segoe UI Variable Small" tmcs 222 ptf 7 def 1 tm 21 17 5 9 27 wt 400 it 0 info 222 csb 2000019f
+map "Tms Rmn" cs 222 h -11 w 400 i 0 prec 0 q 0 got "Segoe UI Variable Small" tmcs 222 ptf 7 def 1 tm 15 12 4 6 19 wt 400 it 0 info 222 csb 2000019f
+map "Tms Rmn" cs 222 h -13 w 400 i 0 prec 0 q 0 got "Segoe UI Variable Small" tmcs 222 ptf 7 def 1 tm 17 14 4 7 22 wt 400 it 0 info 222 csb 2000019f
+map "Tms Rmn" cs 222 h -16 w 400 i 0 prec 0 q 0 got "Segoe UI Variable Small" tmcs 222 ptf 7 def 1 tm 21 17 5 9 27 wt 400 it 0 info 222 csb 2000019f
+map "Tms Rmn" cs 238 h 0 w 400 i 0 prec 0 q 0 got "Times New Roman" tmcs 238 ptf 23 def 31 tm 19 15 3 6 42 wt 400 it 0 info 238 csb 400001ff
+map "Tms Rmn" cs 238 h -11 w 400 i 0 prec 0 q 0 got "Times New Roman" tmcs 238 ptf 23 def 31 tm 14 11 3 4 29 wt 400 it 0 info 238 csb 400001ff
+map "Tms Rmn" cs 238 h -13 w 400 i 0 prec 0 q 0 got "Times New Roman" tmcs 238 ptf 23 def 31 tm 15 12 2 5 34 wt 400 it 0 info 238 csb 400001ff
+map "Tms Rmn" cs 238 h -16 w 400 i 0 prec 0 q 0 got "Times New Roman" tmcs 238 ptf 23 def 31 tm 19 15 3 6 42 wt 400 it 0 info 238 csb 400001ff
+map "Tms Rmn" cs 255 h 0 w 400 i 0 prec 0 q 0 got "Times New Roman" tmcs 255 ptf 23 def 31 tm 19 15 3 6 42 wt 400 it 0 info 255 csb 400001ff
+map "Tms Rmn" cs 255 h -11 w 400 i 0 prec 0 q 0 got "Times New Roman" tmcs 255 ptf 23 def 31 tm 14 11 3 4 29 wt 400 it 0 info 255 csb 400001ff
+map "Tms Rmn" cs 255 h -13 w 400 i 0 prec 0 q 0 got "Times New Roman" tmcs 255 ptf 23 def 31 tm 15 12 2 5 34 wt 400 it 0 info 255 csb 400001ff
+map "Tms Rmn" cs 255 h -16 w 400 i 0 prec 0 q 0 got "Times New Roman" tmcs 255 ptf 23 def 31 tm 19 15 3 6 42 wt 400 it 0 info 255 csb 400001ff
+map "Tms Rmn" cs 0 h -11 w 700 i 0 prec 0 q 0 got "Tms Rmn" tmcs 0 ptf 17 def 8364 tm 13 11 2 6 12 wt 700 it 0 info 0 csb 00000000
+map "Tms Rmn" cs 0 h -11 w 400 i 1 prec 0 q 0 got "Tms Rmn" tmcs 0 ptf 17 def 8364 tm 13 11 2 5 11 wt 400 it 255 info 0 csb 00000000
+map "Tms Rmn" cs 0 h -11 w 400 i 0 prec 6 q 0 got "Tms Rmn" tmcs 0 ptf 17 def 8364 tm 13 11 2 5 11 wt 400 it 0 info 0 csb 00000000
+map "Tms Rmn" cs 0 h -11 w 400 i 0 prec 4 q 0 got "Tms Rmn" tmcs 0 ptf 17 def 8364 tm 13 11 2 5 11 wt 400 it 0 info 0 csb 00000000
+map "Tms Rmn" cs 0 h -11 w 400 i 0 prec 5 q 0 got "Tms Rmn" tmcs 0 ptf 17 def 8364 tm 13 11 2 5 11 wt 400 it 0 info 0 csb 00000000
+map "Tms Rmn" cs 0 h -11 w 400 i 0 prec 7 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 0 csb 400001ff
+map "Tms Rmn" cs 0 h -11 w 400 i 0 prec 0 q 3 got "Tms Rmn" tmcs 0 ptf 17 def 8364 tm 13 11 2 5 11 wt 400 it 0 info 0 csb 00000000
+map "Tms Rmn" cs 0 h -11 w 400 i 0 prec 0 q 4 got "Tms Rmn" tmcs 0 ptf 17 def 8364 tm 13 11 2 5 11 wt 400 it 0 info 0 csb 00000000
+map "Tms Rmn" cs 0 h -11 w 400 i 0 prec 0 q 2 got "Tms Rmn" tmcs 0 ptf 17 def 8364 tm 13 11 2 5 11 wt 400 it 0 info 0 csb 00000000
+map "Tms Rmn" cs 0 h -11 w 400 i 0 prec 0 q 5 got "Tms Rmn" tmcs 0 ptf 17 def 8364 tm 13 11 2 5 11 wt 400 it 0 info 0 csb 00000000
+map "Tms Rmn" cs 1 h -11 w 700 i 0 prec 0 q 0 got "Tms Rmn" tmcs 0 ptf 17 def 8364 tm 13 11 2 6 12 wt 700 it 0 info 0 csb 00000000
+map "Tms Rmn" cs 1 h -11 w 400 i 1 prec 0 q 0 got "Tms Rmn" tmcs 0 ptf 17 def 8364 tm 13 11 2 5 11 wt 400 it 255 info 0 csb 00000000
+map "Tms Rmn" cs 1 h -11 w 400 i 0 prec 6 q 0 got "Tms Rmn" tmcs 0 ptf 17 def 8364 tm 13 11 2 5 11 wt 400 it 0 info 0 csb 00000000
+map "Tms Rmn" cs 1 h -11 w 400 i 0 prec 4 q 0 got "Tms Rmn" tmcs 0 ptf 17 def 8364 tm 13 11 2 5 11 wt 400 it 0 info 0 csb 00000000
+map "Tms Rmn" cs 1 h -11 w 400 i 0 prec 5 q 0 got "Tms Rmn" tmcs 0 ptf 17 def 8364 tm 13 11 2 5 11 wt 400 it 0 info 0 csb 00000000
+map "Tms Rmn" cs 1 h -11 w 400 i 0 prec 7 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 0 csb 400001ff
+map "Tms Rmn" cs 1 h -11 w 400 i 0 prec 0 q 3 got "Tms Rmn" tmcs 0 ptf 17 def 8364 tm 13 11 2 5 11 wt 400 it 0 info 0 csb 00000000
+map "Tms Rmn" cs 1 h -11 w 400 i 0 prec 0 q 4 got "Tms Rmn" tmcs 0 ptf 17 def 8364 tm 13 11 2 5 11 wt 400 it 0 info 0 csb 00000000
+map "Tms Rmn" cs 1 h -11 w 400 i 0 prec 0 q 2 got "Tms Rmn" tmcs 0 ptf 17 def 8364 tm 13 11 2 5 11 wt 400 it 0 info 0 csb 00000000
+map "Tms Rmn" cs 1 h -11 w 400 i 0 prec 0 q 5 got "Tms Rmn" tmcs 0 ptf 17 def 8364 tm 13 11 2 5 11 wt 400 it 0 info 0 csb 00000000
+map "Tms Rmn" cs 161 h -11 w 700 i 0 prec 0 q 0 got "Times New Roman" tmcs 161 ptf 23 def 31 tm 13 11 2 5 28 wt 700 it 0 info 161 csb 400001ff
+map "Tms Rmn" cs 161 h -11 w 400 i 1 prec 0 q 0 got "Times New Roman" tmcs 161 ptf 23 def 31 tm 14 11 3 4 20 wt 400 it 255 info 161 csb 400001bf
+map "Tms Rmn" cs 161 h -11 w 400 i 0 prec 6 q 0 got "Times New Roman" tmcs 161 ptf 23 def 31 tm 14 11 3 4 29 wt 400 it 0 info 161 csb 400001ff
+map "Tms Rmn" cs 161 h -11 w 400 i 0 prec 4 q 0 got "Times New Roman" tmcs 161 ptf 23 def 31 tm 14 11 3 4 29 wt 400 it 0 info 161 csb 400001ff
+map "Tms Rmn" cs 161 h -11 w 400 i 0 prec 5 q 0 got "Times New Roman" tmcs 161 ptf 23 def 31 tm 14 11 3 4 29 wt 400 it 0 info 161 csb 400001ff
+map "Tms Rmn" cs 161 h -11 w 400 i 0 prec 7 q 0 got "Times New Roman" tmcs 161 ptf 23 def 31 tm 14 11 3 4 29 wt 400 it 0 info 161 csb 400001ff
+map "Tms Rmn" cs 161 h -11 w 400 i 0 prec 0 q 3 got "Times New Roman" tmcs 161 ptf 23 def 31 tm 14 11 3 4 29 wt 400 it 0 info 161 csb 400001ff
+map "Tms Rmn" cs 161 h -11 w 400 i 0 prec 0 q 4 got "Times New Roman" tmcs 161 ptf 23 def 31 tm 14 11 3 4 29 wt 400 it 0 info 161 csb 400001ff
+map "Tms Rmn" cs 161 h -11 w 400 i 0 prec 0 q 2 got "Times New Roman" tmcs 161 ptf 23 def 31 tm 14 11 3 4 29 wt 400 it 0 info 161 csb 400001ff
+map "Tms Rmn" cs 161 h -11 w 400 i 0 prec 0 q 5 got "Times New Roman" tmcs 161 ptf 23 def 31 tm 14 11 3 4 29 wt 400 it 0 info 161 csb 400001ff
+map "Tms Rmn" cs 238 h -11 w 700 i 0 prec 0 q 0 got "Times New Roman" tmcs 238 ptf 23 def 31 tm 13 11 2 5 28 wt 700 it 0 info 238 csb 400001ff
+map "Tms Rmn" cs 238 h -11 w 400 i 1 prec 0 q 0 got "Times New Roman" tmcs 238 ptf 23 def 31 tm 14 11 3 4 20 wt 400 it 255 info 238 csb 400001bf
+map "Tms Rmn" cs 238 h -11 w 400 i 0 prec 6 q 0 got "Times New Roman" tmcs 238 ptf 23 def 31 tm 14 11 3 4 29 wt 400 it 0 info 238 csb 400001ff
+map "Tms Rmn" cs 238 h -11 w 400 i 0 prec 4 q 0 got "Times New Roman" tmcs 238 ptf 23 def 31 tm 14 11 3 4 29 wt 400 it 0 info 238 csb 400001ff
+map "Tms Rmn" cs 238 h -11 w 400 i 0 prec 5 q 0 got "Times New Roman" tmcs 238 ptf 23 def 31 tm 14 11 3 4 29 wt 400 it 0 info 238 csb 400001ff
+map "Tms Rmn" cs 238 h -11 w 400 i 0 prec 7 q 0 got "Times New Roman" tmcs 238 ptf 23 def 31 tm 14 11 3 4 29 wt 400 it 0 info 238 csb 400001ff
+map "Tms Rmn" cs 238 h -11 w 400 i 0 prec 0 q 3 got "Times New Roman" tmcs 238 ptf 23 def 31 tm 14 11 3 4 29 wt 400 it 0 info 238 csb 400001ff
+map "Tms Rmn" cs 238 h -11 w 400 i 0 prec 0 q 4 got "Times New Roman" tmcs 238 ptf 23 def 31 tm 14 11 3 4 29 wt 400 it 0 info 238 csb 400001ff
+map "Tms Rmn" cs 238 h -11 w 400 i 0 prec 0 q 2 got "Times New Roman" tmcs 238 ptf 23 def 31 tm 14 11 3 4 29 wt 400 it 0 info 238 csb 400001ff
+map "Tms Rmn" cs 238 h -11 w 400 i 0 prec 0 q 5 got "Times New Roman" tmcs 238 ptf 23 def 31 tm 14 11 3 4 29 wt 400 it 0 info 238 csb 400001ff
+map "Tms Rmn" cs 255 h -11 w 700 i 0 prec 0 q 0 got "Times New Roman" tmcs 255 ptf 23 def 31 tm 13 11 2 5 28 wt 700 it 0 info 255 csb 400001ff
+map "Tms Rmn" cs 255 h -11 w 400 i 1 prec 0 q 0 got "Times New Roman" tmcs 255 ptf 23 def 31 tm 14 11 3 4 20 wt 400 it 255 info 255 csb 400001bf
+map "Tms Rmn" cs 255 h -11 w 400 i 0 prec 6 q 0 got "Times New Roman" tmcs 255 ptf 23 def 31 tm 14 11 3 4 29 wt 400 it 0 info 255 csb 400001ff
+map "Tms Rmn" cs 255 h -11 w 400 i 0 prec 4 q 0 got "Times New Roman" tmcs 255 ptf 23 def 31 tm 14 11 3 4 29 wt 400 it 0 info 255 csb 400001ff
+map "Tms Rmn" cs 255 h -11 w 400 i 0 prec 5 q 0 got "Times New Roman" tmcs 255 ptf 23 def 31 tm 14 11 3 4 29 wt 400 it 0 info 255 csb 400001ff
+map "Tms Rmn" cs 255 h -11 w 400 i 0 prec 7 q 0 got "Times New Roman" tmcs 255 ptf 23 def 31 tm 14 11 3 4 29 wt 400 it 0 info 255 csb 400001ff
+map "Tms Rmn" cs 255 h -11 w 400 i 0 prec 0 q 3 got "Times New Roman" tmcs 255 ptf 23 def 31 tm 14 11 3 4 29 wt 400 it 0 info 255 csb 400001ff
+map "Tms Rmn" cs 255 h -11 w 400 i 0 prec 0 q 4 got "Times New Roman" tmcs 255 ptf 23 def 31 tm 14 11 3 4 29 wt 400 it 0 info 255 csb 400001ff
+map "Tms Rmn" cs 255 h -11 w 400 i 0 prec 0 q 2 got "Times New Roman" tmcs 255 ptf 23 def 31 tm 14 11 3 4 29 wt 400 it 0 info 255 csb 400001ff
+map "Tms Rmn" cs 255 h -11 w 400 i 0 prec 0 q 5 got "Times New Roman" tmcs 255 ptf 23 def 31 tm 14 11 3 4 29 wt 400 it 0 info 255 csb 400001ff
+map "No Such Face" cs 0 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 0 csb 400001ff
+map "No Such Face" cs 0 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 0 csb 400001ff
+map "No Such Face" cs 0 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 0 csb 400001ff
+map "No Such Face" cs 0 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 0 csb 400001ff
+map "No Such Face" cs 1 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 0 csb 400001ff
+map "No Such Face" cs 1 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 0 csb 400001ff
+map "No Such Face" cs 1 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 0 csb 400001ff
+map "No Such Face" cs 1 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 0 csb 400001ff
+map "No Such Face" cs 2 h 0 w 400 i 0 prec 0 q 0 got "Wingdings" tmcs 2 ptf 7 def 31 tm 17 14 1 14 22 wt 400 it 0 info 2 csb 80000000
+map "No Such Face" cs 2 h -11 w 400 i 0 prec 0 q 0 got "Wingdings" tmcs 2 ptf 7 def 31 tm 12 10 1 10 15 wt 400 it 0 info 2 csb 80000000
+map "No Such Face" cs 2 h -13 w 400 i 0 prec 0 q 0 got "Wingdings" tmcs 2 ptf 7 def 31 tm 15 12 2 12 18 wt 400 it 0 info 2 csb 80000000
+map "No Such Face" cs 2 h -16 w 400 i 0 prec 0 q 0 got "Wingdings" tmcs 2 ptf 7 def 31 tm 17 14 1 14 22 wt 400 it 0 info 2 csb 80000000
+map "No Such Face" cs 77 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 0 csb 400001ff
+map "No Such Face" cs 77 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 0 csb 400001ff
+map "No Such Face" cs 77 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 0 csb 400001ff
+map "No Such Face" cs 77 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 0 csb 400001ff
+map "No Such Face" cs 128 h 0 w 400 i 0 prec 0 q 0 got "MS PGothic" tmcs 128 ptf 39 def 1 tm 16 14 0 7 32 wt 400 it 0 info 128 csb 4002009f
+map "No Such Face" cs 128 h -11 w 400 i 0 prec 0 q 0 got "MS PGothic" tmcs 128 ptf 39 def 1 tm 11 9 0 5 22 wt 400 it 0 info 128 csb 4002009f
+map "No Such Face" cs 128 h -13 w 400 i 0 prec 0 q 0 got "MS PGothic" tmcs 128 ptf 39 def 1 tm 13 11 0 5 26 wt 400 it 0 info 128 csb 4002009f
+map "No Such Face" cs 128 h -16 w 400 i 0 prec 0 q 0 got "MS PGothic" tmcs 128 ptf 39 def 1 tm 16 14 0 7 32 wt 400 it 0 info 128 csb 4002009f
+map "No Such Face" cs 129 h 0 w 400 i 0 prec 0 q 0 got "Gulim" tmcs 129 ptf 39 def 1 tm 16 14 0 8 16 wt 400 it 0 info 129 csb 4008009f
+map "No Such Face" cs 129 h -11 w 400 i 0 prec 0 q 0 got "Gulim" tmcs 129 ptf 39 def 1 tm 11 9 0 6 11 wt 400 it 0 info 129 csb 4008009f
+map "No Such Face" cs 129 h -13 w 400 i 0 prec 0 q 0 got "Gulim" tmcs 129 ptf 39 def 1 tm 13 11 0 7 13 wt 400 it 0 info 129 csb 4008009f
+map "No Such Face" cs 129 h -16 w 400 i 0 prec 0 q 0 got "Gulim" tmcs 129 ptf 39 def 1 tm 16 14 0 8 16 wt 400 it 0 info 129 csb 4008009f
+map "No Such Face" cs 130 h 0 w 400 i 0 prec 0 q 0 got "Nirmala UI Semilight" tmcs 130 ptf 39 def 1 tm 21 17 5 15 58 wt 350 it 0 info 130 csb 00000001
+map "No Such Face" cs 130 h -11 w 400 i 0 prec 0 q 0 got "Nirmala UI Semilight" tmcs 130 ptf 39 def 1 tm 13 11 2 10 40 wt 350 it 0 info 130 csb 00000001
+map "No Such Face" cs 130 h -13 w 400 i 0 prec 0 q 0 got "Nirmala UI Semilight" tmcs 130 ptf 39 def 1 tm 17 14 4 12 47 wt 350 it 0 info 130 csb 00000001
+map "No Such Face" cs 130 h -16 w 400 i 0 prec 0 q 0 got "Nirmala UI Semilight" tmcs 130 ptf 39 def 1 tm 21 17 5 15 58 wt 350 it 0 info 130 csb 00000001
+map "No Such Face" cs 134 h 0 w 400 i 0 prec 0 q 0 got "SimSun" tmcs 134 ptf 7 def 31 tm 16 14 0 8 16 wt 400 it 0 info 134 csb 00040001
+map "No Such Face" cs 134 h -11 w 400 i 0 prec 0 q 0 got "SimSun" tmcs 134 ptf 7 def 31 tm 11 9 0 6 11 wt 400 it 0 info 134 csb 00040001
+map "No Such Face" cs 134 h -13 w 400 i 0 prec 0 q 0 got "SimSun" tmcs 134 ptf 7 def 31 tm 13 11 0 7 13 wt 400 it 0 info 134 csb 00040001
+map "No Such Face" cs 134 h -16 w 400 i 0 prec 0 q 0 got "SimSun" tmcs 134 ptf 7 def 31 tm 16 14 0 8 16 wt 400 it 0 info 134 csb 00040001
+map "No Such Face" cs 136 h 0 w 400 i 0 prec 0 q 0 got "PMingLiU" tmcs 136 ptf 23 def 1 tm 16 13 0 8 16 wt 400 it 0 info 136 csb 00100001
+map "No Such Face" cs 136 h -11 w 400 i 0 prec 0 q 0 got "PMingLiU" tmcs 136 ptf 23 def 1 tm 11 9 0 6 11 wt 400 it 0 info 136 csb 00100001
+map "No Such Face" cs 136 h -13 w 400 i 0 prec 0 q 0 got "PMingLiU" tmcs 136 ptf 23 def 1 tm 13 10 0 7 13 wt 400 it 0 info 136 csb 00100001
+map "No Such Face" cs 136 h -16 w 400 i 0 prec 0 q 0 got "PMingLiU" tmcs 136 ptf 23 def 1 tm 16 13 0 8 16 wt 400 it 0 info 136 csb 00100001
+map "No Such Face" cs 161 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 161 csb 400001ff
+map "No Such Face" cs 161 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "No Such Face" cs 161 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 161 csb 400001ff
+map "No Such Face" cs 161 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 161 csb 400001ff
+map "No Such Face" cs 162 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 162 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 162 csb 400001ff
+map "No Such Face" cs 162 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 162 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 162 csb 400001ff
+map "No Such Face" cs 162 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 162 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 162 csb 400001ff
+map "No Such Face" cs 162 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 162 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 162 csb 400001ff
+map "No Such Face" cs 163 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 163 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 163 csb 400001ff
+map "No Such Face" cs 163 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 163 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 163 csb 400001ff
+map "No Such Face" cs 163 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 163 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 163 csb 400001ff
+map "No Such Face" cs 163 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 163 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 163 csb 400001ff
+map "No Such Face" cs 177 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 177 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 177 csb 400001ff
+map "No Such Face" cs 177 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 177 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 177 csb 400001ff
+map "No Such Face" cs 177 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 177 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 177 csb 400001ff
+map "No Such Face" cs 177 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 177 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 177 csb 400001ff
+map "No Such Face" cs 178 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 178 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 178 csb 400001ff
+map "No Such Face" cs 178 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 178 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 178 csb 400001ff
+map "No Such Face" cs 178 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 178 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 178 csb 400001ff
+map "No Such Face" cs 178 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 178 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 178 csb 400001ff
+map "No Such Face" cs 186 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 186 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 186 csb 400001ff
+map "No Such Face" cs 186 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 186 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 186 csb 400001ff
+map "No Such Face" cs 186 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 186 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 186 csb 400001ff
+map "No Such Face" cs 186 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 186 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 186 csb 400001ff
+map "No Such Face" cs 204 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 204 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 204 csb 400001ff
+map "No Such Face" cs 204 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 204 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 204 csb 400001ff
+map "No Such Face" cs 204 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 204 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 204 csb 400001ff
+map "No Such Face" cs 204 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 204 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 204 csb 400001ff
+map "No Such Face" cs 222 h 0 w 400 i 0 prec 0 q 0 got "Leelawadee UI" tmcs 222 ptf 39 def 31 tm 21 17 5 9 37 wt 400 it 0 info 222 csb 00010101
+map "No Such Face" cs 222 h -11 w 400 i 0 prec 0 q 0 got "Leelawadee UI" tmcs 222 ptf 39 def 31 tm 13 11 2 6 26 wt 400 it 0 info 222 csb 00010101
+map "No Such Face" cs 222 h -13 w 400 i 0 prec 0 q 0 got "Leelawadee UI" tmcs 222 ptf 39 def 31 tm 17 14 4 7 30 wt 400 it 0 info 222 csb 00010101
+map "No Such Face" cs 222 h -16 w 400 i 0 prec 0 q 0 got "Leelawadee UI" tmcs 222 ptf 39 def 31 tm 21 17 5 9 37 wt 400 it 0 info 222 csb 00010101
+map "No Such Face" cs 238 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 238 csb 400001ff
+map "No Such Face" cs 238 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "No Such Face" cs 238 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 238 csb 400001ff
+map "No Such Face" cs 238 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 238 csb 400001ff
+map "No Such Face" cs 255 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 255 csb 400001ff
+map "No Such Face" cs 255 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "No Such Face" cs 255 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 255 csb 400001ff
+map "No Such Face" cs 255 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 255 csb 400001ff
+map "No Such Face" cs 0 h -11 w 700 i 0 prec 0 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 29 wt 700 it 0 info 0 csb 400001ff
+map "No Such Face" cs 0 h -11 w 400 i 1 prec 0 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 21 wt 400 it 255 info 0 csb 400001bf
+map "No Such Face" cs 0 h -11 w 400 i 0 prec 6 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 0 csb 400001ff
+map "No Such Face" cs 0 h -11 w 400 i 0 prec 4 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 0 csb 400001ff
+map "No Such Face" cs 0 h -11 w 400 i 0 prec 5 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 0 csb 400001ff
+map "No Such Face" cs 0 h -11 w 400 i 0 prec 7 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 0 csb 400001ff
+map "No Such Face" cs 0 h -11 w 400 i 0 prec 0 q 3 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 0 csb 400001ff
+map "No Such Face" cs 0 h -11 w 400 i 0 prec 0 q 4 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 0 csb 400001ff
+map "No Such Face" cs 0 h -11 w 400 i 0 prec 0 q 2 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 0 csb 400001ff
+map "No Such Face" cs 0 h -11 w 400 i 0 prec 0 q 5 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 0 csb 400001ff
+map "No Such Face" cs 1 h -11 w 700 i 0 prec 0 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 29 wt 700 it 0 info 0 csb 400001ff
+map "No Such Face" cs 1 h -11 w 400 i 1 prec 0 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 21 wt 400 it 255 info 0 csb 400001bf
+map "No Such Face" cs 1 h -11 w 400 i 0 prec 6 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 0 csb 400001ff
+map "No Such Face" cs 1 h -11 w 400 i 0 prec 4 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 0 csb 400001ff
+map "No Such Face" cs 1 h -11 w 400 i 0 prec 5 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 0 csb 400001ff
+map "No Such Face" cs 1 h -11 w 400 i 0 prec 7 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 0 csb 400001ff
+map "No Such Face" cs 1 h -11 w 400 i 0 prec 0 q 3 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 0 csb 400001ff
+map "No Such Face" cs 1 h -11 w 400 i 0 prec 0 q 4 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 0 csb 400001ff
+map "No Such Face" cs 1 h -11 w 400 i 0 prec 0 q 2 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 0 csb 400001ff
+map "No Such Face" cs 1 h -11 w 400 i 0 prec 0 q 5 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 0 csb 400001ff
+map "No Such Face" cs 161 h -11 w 700 i 0 prec 0 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 700 it 0 info 161 csb 400001ff
+map "No Such Face" cs 161 h -11 w 400 i 1 prec 0 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 21 wt 400 it 255 info 161 csb 400001bf
+map "No Such Face" cs 161 h -11 w 400 i 0 prec 6 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "No Such Face" cs 161 h -11 w 400 i 0 prec 4 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "No Such Face" cs 161 h -11 w 400 i 0 prec 5 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "No Such Face" cs 161 h -11 w 400 i 0 prec 7 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "No Such Face" cs 161 h -11 w 400 i 0 prec 0 q 3 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "No Such Face" cs 161 h -11 w 400 i 0 prec 0 q 4 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "No Such Face" cs 161 h -11 w 400 i 0 prec 0 q 2 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "No Such Face" cs 161 h -11 w 400 i 0 prec 0 q 5 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "No Such Face" cs 238 h -11 w 700 i 0 prec 0 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 700 it 0 info 238 csb 400001ff
+map "No Such Face" cs 238 h -11 w 400 i 1 prec 0 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 21 wt 400 it 255 info 238 csb 400001bf
+map "No Such Face" cs 238 h -11 w 400 i 0 prec 6 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "No Such Face" cs 238 h -11 w 400 i 0 prec 4 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "No Such Face" cs 238 h -11 w 400 i 0 prec 5 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "No Such Face" cs 238 h -11 w 400 i 0 prec 7 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "No Such Face" cs 238 h -11 w 400 i 0 prec 0 q 3 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "No Such Face" cs 238 h -11 w 400 i 0 prec 0 q 4 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "No Such Face" cs 238 h -11 w 400 i 0 prec 0 q 2 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "No Such Face" cs 238 h -11 w 400 i 0 prec 0 q 5 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "No Such Face" cs 255 h -11 w 700 i 0 prec 0 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 700 it 0 info 255 csb 400001ff
+map "No Such Face" cs 255 h -11 w 400 i 1 prec 0 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 21 wt 400 it 255 info 255 csb 400001bf
+map "No Such Face" cs 255 h -11 w 400 i 0 prec 6 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "No Such Face" cs 255 h -11 w 400 i 0 prec 4 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "No Such Face" cs 255 h -11 w 400 i 0 prec 5 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "No Such Face" cs 255 h -11 w 400 i 0 prec 7 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "No Such Face" cs 255 h -11 w 400 i 0 prec 0 q 3 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "No Such Face" cs 255 h -11 w 400 i 0 prec 0 q 4 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "No Such Face" cs 255 h -11 w 400 i 0 prec 0 q 2 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "No Such Face" cs 255 h -11 w 400 i 0 prec 0 q 5 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "" cs 0 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 0 csb 400001ff
+map "" cs 0 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 0 csb 400001ff
+map "" cs 0 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 0 csb 400001ff
+map "" cs 0 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 0 csb 400001ff
+map "" cs 1 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 0 csb 400001ff
+map "" cs 1 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 0 csb 400001ff
+map "" cs 1 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 0 csb 400001ff
+map "" cs 1 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 0 csb 400001ff
+map "" cs 2 h 0 w 400 i 0 prec 0 q 0 got "Wingdings" tmcs 2 ptf 7 def 31 tm 17 14 1 14 22 wt 400 it 0 info 2 csb 80000000
+map "" cs 2 h -11 w 400 i 0 prec 0 q 0 got "Wingdings" tmcs 2 ptf 7 def 31 tm 12 10 1 10 15 wt 400 it 0 info 2 csb 80000000
+map "" cs 2 h -13 w 400 i 0 prec 0 q 0 got "Wingdings" tmcs 2 ptf 7 def 31 tm 15 12 2 12 18 wt 400 it 0 info 2 csb 80000000
+map "" cs 2 h -16 w 400 i 0 prec 0 q 0 got "Wingdings" tmcs 2 ptf 7 def 31 tm 17 14 1 14 22 wt 400 it 0 info 2 csb 80000000
+map "" cs 77 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 0 csb 400001ff
+map "" cs 77 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 0 csb 400001ff
+map "" cs 77 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 0 csb 400001ff
+map "" cs 77 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 0 csb 400001ff
+map "" cs 128 h 0 w 400 i 0 prec 0 q 0 got "MS PGothic" tmcs 128 ptf 39 def 1 tm 16 14 0 7 32 wt 400 it 0 info 128 csb 4002009f
+map "" cs 128 h -11 w 400 i 0 prec 0 q 0 got "MS PGothic" tmcs 128 ptf 39 def 1 tm 11 9 0 5 22 wt 400 it 0 info 128 csb 4002009f
+map "" cs 128 h -13 w 400 i 0 prec 0 q 0 got "MS PGothic" tmcs 128 ptf 39 def 1 tm 13 11 0 5 26 wt 400 it 0 info 128 csb 4002009f
+map "" cs 128 h -16 w 400 i 0 prec 0 q 0 got "MS PGothic" tmcs 128 ptf 39 def 1 tm 16 14 0 7 32 wt 400 it 0 info 128 csb 4002009f
+map "" cs 129 h 0 w 400 i 0 prec 0 q 0 got "Gulim" tmcs 129 ptf 39 def 1 tm 16 14 0 8 16 wt 400 it 0 info 129 csb 4008009f
+map "" cs 129 h -11 w 400 i 0 prec 0 q 0 got "Gulim" tmcs 129 ptf 39 def 1 tm 11 9 0 6 11 wt 400 it 0 info 129 csb 4008009f
+map "" cs 129 h -13 w 400 i 0 prec 0 q 0 got "Gulim" tmcs 129 ptf 39 def 1 tm 13 11 0 7 13 wt 400 it 0 info 129 csb 4008009f
+map "" cs 129 h -16 w 400 i 0 prec 0 q 0 got "Gulim" tmcs 129 ptf 39 def 1 tm 16 14 0 8 16 wt 400 it 0 info 129 csb 4008009f
+map "" cs 130 h 0 w 400 i 0 prec 0 q 0 got "Nirmala UI Semilight" tmcs 130 ptf 39 def 1 tm 21 17 5 15 58 wt 350 it 0 info 130 csb 00000001
+map "" cs 130 h -11 w 400 i 0 prec 0 q 0 got "Nirmala UI Semilight" tmcs 130 ptf 39 def 1 tm 13 11 2 10 40 wt 350 it 0 info 130 csb 00000001
+map "" cs 130 h -13 w 400 i 0 prec 0 q 0 got "Nirmala UI Semilight" tmcs 130 ptf 39 def 1 tm 17 14 4 12 47 wt 350 it 0 info 130 csb 00000001
+map "" cs 130 h -16 w 400 i 0 prec 0 q 0 got "Nirmala UI Semilight" tmcs 130 ptf 39 def 1 tm 21 17 5 15 58 wt 350 it 0 info 130 csb 00000001
+map "" cs 134 h 0 w 400 i 0 prec 0 q 0 got "SimSun" tmcs 134 ptf 7 def 31 tm 16 14 0 8 16 wt 400 it 0 info 134 csb 00040001
+map "" cs 134 h -11 w 400 i 0 prec 0 q 0 got "SimSun" tmcs 134 ptf 7 def 31 tm 11 9 0 6 11 wt 400 it 0 info 134 csb 00040001
+map "" cs 134 h -13 w 400 i 0 prec 0 q 0 got "SimSun" tmcs 134 ptf 7 def 31 tm 13 11 0 7 13 wt 400 it 0 info 134 csb 00040001
+map "" cs 134 h -16 w 400 i 0 prec 0 q 0 got "SimSun" tmcs 134 ptf 7 def 31 tm 16 14 0 8 16 wt 400 it 0 info 134 csb 00040001
+map "" cs 136 h 0 w 400 i 0 prec 0 q 0 got "PMingLiU" tmcs 136 ptf 23 def 1 tm 16 13 0 8 16 wt 400 it 0 info 136 csb 00100001
+map "" cs 136 h -11 w 400 i 0 prec 0 q 0 got "PMingLiU" tmcs 136 ptf 23 def 1 tm 11 9 0 6 11 wt 400 it 0 info 136 csb 00100001
+map "" cs 136 h -13 w 400 i 0 prec 0 q 0 got "PMingLiU" tmcs 136 ptf 23 def 1 tm 13 10 0 7 13 wt 400 it 0 info 136 csb 00100001
+map "" cs 136 h -16 w 400 i 0 prec 0 q 0 got "PMingLiU" tmcs 136 ptf 23 def 1 tm 16 13 0 8 16 wt 400 it 0 info 136 csb 00100001
+map "" cs 161 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 161 csb 400001ff
+map "" cs 161 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "" cs 161 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 161 csb 400001ff
+map "" cs 161 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 161 csb 400001ff
+map "" cs 162 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 162 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 162 csb 400001ff
+map "" cs 162 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 162 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 162 csb 400001ff
+map "" cs 162 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 162 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 162 csb 400001ff
+map "" cs 162 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 162 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 162 csb 400001ff
+map "" cs 163 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 163 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 163 csb 400001ff
+map "" cs 163 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 163 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 163 csb 400001ff
+map "" cs 163 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 163 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 163 csb 400001ff
+map "" cs 163 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 163 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 163 csb 400001ff
+map "" cs 177 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 177 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 177 csb 400001ff
+map "" cs 177 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 177 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 177 csb 400001ff
+map "" cs 177 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 177 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 177 csb 400001ff
+map "" cs 177 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 177 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 177 csb 400001ff
+map "" cs 178 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 178 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 178 csb 400001ff
+map "" cs 178 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 178 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 178 csb 400001ff
+map "" cs 178 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 178 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 178 csb 400001ff
+map "" cs 178 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 178 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 178 csb 400001ff
+map "" cs 186 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 186 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 186 csb 400001ff
+map "" cs 186 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 186 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 186 csb 400001ff
+map "" cs 186 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 186 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 186 csb 400001ff
+map "" cs 186 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 186 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 186 csb 400001ff
+map "" cs 204 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 204 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 204 csb 400001ff
+map "" cs 204 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 204 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 204 csb 400001ff
+map "" cs 204 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 204 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 204 csb 400001ff
+map "" cs 204 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 204 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 204 csb 400001ff
+map "" cs 222 h 0 w 400 i 0 prec 0 q 0 got "Leelawadee UI" tmcs 222 ptf 39 def 31 tm 21 17 5 9 37 wt 400 it 0 info 222 csb 00010101
+map "" cs 222 h -11 w 400 i 0 prec 0 q 0 got "Leelawadee UI" tmcs 222 ptf 39 def 31 tm 13 11 2 6 26 wt 400 it 0 info 222 csb 00010101
+map "" cs 222 h -13 w 400 i 0 prec 0 q 0 got "Leelawadee UI" tmcs 222 ptf 39 def 31 tm 17 14 4 7 30 wt 400 it 0 info 222 csb 00010101
+map "" cs 222 h -16 w 400 i 0 prec 0 q 0 got "Leelawadee UI" tmcs 222 ptf 39 def 31 tm 21 17 5 9 37 wt 400 it 0 info 222 csb 00010101
+map "" cs 238 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 238 csb 400001ff
+map "" cs 238 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "" cs 238 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 238 csb 400001ff
+map "" cs 238 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 238 csb 400001ff
+map "" cs 255 h 0 w 400 i 0 prec 0 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 255 csb 400001ff
+map "" cs 255 h -11 w 400 i 0 prec 0 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "" cs 255 h -13 w 400 i 0 prec 0 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 16 13 3 6 35 wt 400 it 0 info 255 csb 400001ff
+map "" cs 255 h -16 w 400 i 0 prec 0 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 18 15 2 7 43 wt 400 it 0 info 255 csb 400001ff
+map "" cs 0 h -11 w 700 i 0 prec 0 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 29 wt 700 it 0 info 0 csb 400001ff
+map "" cs 0 h -11 w 400 i 1 prec 0 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 21 wt 400 it 255 info 0 csb 400001bf
+map "" cs 0 h -11 w 400 i 0 prec 6 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 0 csb 400001ff
+map "" cs 0 h -11 w 400 i 0 prec 4 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 0 csb 400001ff
+map "" cs 0 h -11 w 400 i 0 prec 5 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 0 csb 400001ff
+map "" cs 0 h -11 w 400 i 0 prec 7 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 0 csb 400001ff
+map "" cs 0 h -11 w 400 i 0 prec 0 q 3 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 0 csb 400001ff
+map "" cs 0 h -11 w 400 i 0 prec 0 q 4 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 0 csb 400001ff
+map "" cs 0 h -11 w 400 i 0 prec 0 q 2 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 0 csb 400001ff
+map "" cs 0 h -11 w 400 i 0 prec 0 q 5 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 0 csb 400001ff
+map "" cs 1 h -11 w 700 i 0 prec 0 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 29 wt 700 it 0 info 0 csb 400001ff
+map "" cs 1 h -11 w 400 i 1 prec 0 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 21 wt 400 it 255 info 0 csb 400001bf
+map "" cs 1 h -11 w 400 i 0 prec 6 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 0 csb 400001ff
+map "" cs 1 h -11 w 400 i 0 prec 4 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 0 csb 400001ff
+map "" cs 1 h -11 w 400 i 0 prec 5 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 0 csb 400001ff
+map "" cs 1 h -11 w 400 i 0 prec 7 q 0 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 0 csb 400001ff
+map "" cs 1 h -11 w 400 i 0 prec 0 q 3 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 0 csb 400001ff
+map "" cs 1 h -11 w 400 i 0 prec 0 q 4 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 0 csb 400001ff
+map "" cs 1 h -11 w 400 i 0 prec 0 q 2 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 0 csb 400001ff
+map "" cs 1 h -11 w 400 i 0 prec 0 q 5 got "Arial" tmcs 0 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 0 csb 400001ff
+map "" cs 161 h -11 w 700 i 0 prec 0 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 700 it 0 info 161 csb 400001ff
+map "" cs 161 h -11 w 400 i 1 prec 0 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 21 wt 400 it 255 info 161 csb 400001bf
+map "" cs 161 h -11 w 400 i 0 prec 6 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "" cs 161 h -11 w 400 i 0 prec 4 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "" cs 161 h -11 w 400 i 0 prec 5 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "" cs 161 h -11 w 400 i 0 prec 7 q 0 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "" cs 161 h -11 w 400 i 0 prec 0 q 3 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "" cs 161 h -11 w 400 i 0 prec 0 q 4 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "" cs 161 h -11 w 400 i 0 prec 0 q 2 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "" cs 161 h -11 w 400 i 0 prec 0 q 5 got "Arial" tmcs 161 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 161 csb 400001ff
+map "" cs 238 h -11 w 700 i 0 prec 0 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 700 it 0 info 238 csb 400001ff
+map "" cs 238 h -11 w 400 i 1 prec 0 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 21 wt 400 it 255 info 238 csb 400001bf
+map "" cs 238 h -11 w 400 i 0 prec 6 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "" cs 238 h -11 w 400 i 0 prec 4 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "" cs 238 h -11 w 400 i 0 prec 5 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "" cs 238 h -11 w 400 i 0 prec 7 q 0 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "" cs 238 h -11 w 400 i 0 prec 0 q 3 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "" cs 238 h -11 w 400 i 0 prec 0 q 4 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "" cs 238 h -11 w 400 i 0 prec 0 q 2 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "" cs 238 h -11 w 400 i 0 prec 0 q 5 got "Arial" tmcs 238 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 238 csb 400001ff
+map "" cs 255 h -11 w 700 i 0 prec 0 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 700 it 0 info 255 csb 400001ff
+map "" cs 255 h -11 w 400 i 1 prec 0 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 21 wt 400 it 255 info 255 csb 400001bf
+map "" cs 255 h -11 w 400 i 0 prec 6 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "" cs 255 h -11 w 400 i 0 prec 4 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "" cs 255 h -11 w 400 i 0 prec 5 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "" cs 255 h -11 w 400 i 0 prec 7 q 0 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "" cs 255 h -11 w 400 i 0 prec 0 q 3 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "" cs 255 h -11 w 400 i 0 prec 0 q 4 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "" cs 255 h -11 w 400 i 0 prec 0 q 2 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff
+map "" cs 255 h -11 w 400 i 0 prec 0 q 5 got "Arial" tmcs 255 ptf 39 def 31 tm 14 11 3 5 29 wt 400 it 0 info 255 csb 400001ff

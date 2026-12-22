@@ -213,7 +213,9 @@ const BITMAP_STAND_INS: [&str; 1] = ["MS Shell Dlg"];
 
 /// Whether GDI draws a LOGFONT as TrueType: every font but Windows' raster
 /// fonts (`gdi::RASTER_FACES`: System, MS Sans Serif, Courier and the
-/// rest, the stock fonts' faces) and `BITMAP_STAND_INS`, which keep OTW's
+/// rest, the stock fonts' faces, at the charsets Windows gives them at,
+/// `LogFont::raster`; elsewhere a name no font has, #1394) and
+/// `BITMAP_STAND_INS`, which keep OTW's
 /// bitmap faces. As on Windows (measured:
 /// scripts/windows-oracle/hfont1181.c, hfont1252.c, #1252) no name and a
 /// name no font has are a TrueType font chosen by charset, pitch and
@@ -304,7 +306,22 @@ pub fn mapped_face(db: &fonts::FontDb, state: &State, lf: &LogFont) -> Option<&'
     }
     let name = unicode::ansi_to_string(&lf.face);
     let vector = VECTOR_FONTS.iter().any(|(v, _)| v.eq_ignore_ascii_case(name.trim()));
+    if lf.raster_name() {
+        return Some(lf.raster_elsewhere());
+    }
     (vector || !known(db, state, &name)).then(|| mapped_family(lf.pitch, lf.charset))
+}
+
+/// The name a LOGFONT's face is looked for by: a vector font's TrueType
+/// family; for a raster font's name at a charset Windows does not give
+/// it at (`LogFont::raster`) the font Windows maps it to
+/// (`LogFont::raster_elsewhere`, #1394); else its own.
+fn looked_up_name<'a>(lf: &LogFont, name: &'a str) -> &'a str {
+    match vector_font(lf) {
+        Some((_, family)) => family,
+        None if lf.raster_name() && !lf.raster() => lf.raster_elsewhere(),
+        None => name.trim(),
+    }
 }
 
 /// The face a LOGFONT's name, weight, italic, pitch and charset select
@@ -391,7 +408,7 @@ impl Font {
         let scaled = across != 1.0 || up != 1.0;
         let name = unicode::ansi_to_string(&lf.face);
         let weight = if lf.weight <= 0 { 400 } else { lf.weight };
-        let looked_up = vector_font(lf).map_or(name.trim(), |(_, family)| family);
+        let looked_up = looked_up_name(lf, &name);
         let (face, data) = find_in(db, state, looked_up, weight, lf.italic, lf.pitch, lf.charset)?;
         let mut font = Font {
             face,
@@ -2967,5 +2984,7 @@ mod segoe_tests;
 mod ink_tests;
 #[cfg(test)]
 mod mapping_tests;
+#[cfg(test)]
+mod raster_charset_tests;
 #[cfg(test)]
 mod tests;

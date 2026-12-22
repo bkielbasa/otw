@@ -832,9 +832,13 @@ fn a_logfont_naming_a_truetype_family_leaves_the_bitmap_faces_and_raster_names_k
     for face in ["DejaVu Sans", "Arial", "Times New Roman", "Courier New", "Segoe UI", "Tahoma", "MS Shell Dlg 2", "Liberation Mono", "", "  ", "No Such Font"] {
         assert!(named(face), "{face:?} is TrueType");
     }
-    for face in ["System", "MS Sans Serif", "ms sans serif", "MS Shell Dlg", "Courier", "Fixedsys", "Terminal", "Small Fonts"] {
+    for face in ["System", "MS Sans Serif", "ms sans serif", "MS Shell Dlg", "Courier", "Fixedsys", "Small Fonts"] {
         assert!(!named(face), "{face:?} keeps the bitmap faces");
     }
+    // Terminal is itself at DEFAULT_CHARSET and OEM_CHARSET, Arial at
+    // ANSI_CHARSET (raster1290.c, #1394: `raster_charset_tests`).
+    assert!(!names_truetype(db, &state, &LogFont { charset: 255, ..logfont("Terminal", 400, false) }));
+    assert_eq!(named("Terminal"), !db.faces.is_empty());
     // The program's own fonts by name.
     let mut added = State::default();
     let bytes = std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fonts/DejaVuSans.ttf"));

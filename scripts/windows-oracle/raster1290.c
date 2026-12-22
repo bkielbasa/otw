@@ -7,6 +7,15 @@
  *
  *     cl /nologo /W3 raster1290.c gdi32.lib user32.lib
  *     raster1290.exe > raster1290.txt
+ *     raster1290.exe map1394 > map1394.txt
+ *
+ * Round map1394 (#1394) prints only:
+ *   map "FACE" cs CHARSET h HEIGHT w WEIGHT i ITALIC prec OUTPRECISION
+ *       q QUALITY got "FACE" tmcs N ptf N def N tm HEIGHT ASCENT INTERNAL
+ *       AVE MAX wt WEIGHT it ITALIC info N csb HEX
+ *       (the raster names, Small Fonts, Helv, Tms Rmn, a name no font has
+ *        and no name at 19 charsets and four heights, then at five
+ *        charsets bold, italic, four output precisions, four qualities)
  *
  * Lines:
  *   cp ACP OEMCP
@@ -408,6 +417,54 @@ static void scan(HDC dc) {
     }
 }
 
+/* Round map1394: the face the mapper gives each raster name (and a name
+ * no font has) at every charset and four heights, then at a few charsets
+ * bold, italic, and with other output precisions and qualities. */
+static void map_line(HDC dc, const wchar_t *face, int cs, int h, int weight, int italic, int prec, int qual) {
+    LOGFONTW lf = {0};
+    lf.lfHeight = h;
+    lf.lfWeight = weight;
+    lf.lfItalic = (BYTE)italic;
+    lf.lfCharSet = (BYTE)cs;
+    lf.lfOutPrecision = (BYTE)prec;
+    lf.lfQuality = (BYTE)qual;
+    wcscpy(lf.lfFaceName, face);
+    HGDIOBJ old = SelectObject(dc, CreateFontIndirectW(&lf));
+    WCHAR got[LF_FACESIZE] = {0};
+    GetTextFaceW(dc, LF_FACESIZE, got);
+    TEXTMETRICW tm;
+    GetTextMetricsW(dc, &tm);
+    FONTSIGNATURE fs = {0};
+    int info = GetTextCharsetInfo(dc, &fs, 0);
+    printf("map \"%ls\" cs %d h %d w %d i %d prec %d q %d got \"%ls\" tmcs %d ptf %d def %d tm %ld %ld %ld %ld %ld wt %ld it %d info %d csb %08lx\n",
+           face, cs, h, weight, italic, prec, qual, got, tm.tmCharSet, tm.tmPitchAndFamily, tm.tmDefaultChar, tm.tmHeight,
+           tm.tmAscent, tm.tmInternalLeading, tm.tmAveCharWidth, tm.tmMaxCharWidth, tm.tmWeight, tm.tmItalic, info,
+           (unsigned long)fs.fsCsb[0]);
+    DeleteObject(SelectObject(dc, old));
+}
+
+static void map1394(HDC dc) {
+    static const wchar_t *faces[] = {L"MS Sans Serif", L"System", L"Courier", L"MS Serif", L"Fixedsys", L"Terminal", L"Small Fonts", L"Helv", L"Tms Rmn", L"No Such Face", L""};
+    static const int all[] = {0, 1, 2, 77, 128, 129, 130, 134, 136, 161, 162, 163, 177, 178, 186, 204, 222, 238, 255};
+    static const int heights[] = {0, -11, -13, -16};
+    static const int some[] = {0, 1, 161, 238, 255};
+    static const int precs[] = {OUT_RASTER_PRECIS, OUT_TT_PRECIS, OUT_DEVICE_PRECIS, OUT_TT_ONLY_PRECIS};
+    static const int quals[] = {NONANTIALIASED_QUALITY, ANTIALIASED_QUALITY, PROOF_QUALITY, CLEARTYPE_QUALITY};
+    for (int f = 0; f < (int)(sizeof faces / sizeof faces[0]); f++) {
+        for (int c = 0; c < (int)(sizeof all / sizeof all[0]); c++)
+            for (int h = 0; h < (int)(sizeof heights / sizeof heights[0]); h++)
+                map_line(dc, faces[f], all[c], heights[h], 400, 0, 0, 0);
+        for (int c = 0; c < (int)(sizeof some / sizeof some[0]); c++) {
+            map_line(dc, faces[f], some[c], -11, 700, 0, 0, 0);
+            map_line(dc, faces[f], some[c], -11, 400, 1, 0, 0);
+            for (int p = 0; p < (int)(sizeof precs / sizeof precs[0]); p++)
+                map_line(dc, faces[f], some[c], -11, 400, 0, precs[p], 0);
+            for (int q = 0; q < (int)(sizeof quals / sizeof quals[0]); q++)
+                map_line(dc, faces[f], some[c], -11, 400, 0, 0, quals[q]);
+        }
+    }
+}
+
 int main(int argc, char **argv) {
     HDC screen = GetDC(NULL);
     HDC dc = CreateCompatibleDC(screen);
@@ -428,6 +485,10 @@ int main(int argc, char **argv) {
     }
     if (argc > 1 && !strcmp(argv[1], "scan")) {
         scan(dc);
+        return 0;
+    }
+    if (argc > 1 && !strcmp(argv[1], "map1394")) {
+        map1394(dc);
         return 0;
     }
 

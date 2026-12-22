@@ -158,6 +158,22 @@ pub struct LogFont {
 /// are the 16 pixel em there as the TrueType fonts are.
 pub const RASTER_FACES: [&str; 9] = ["System", "Fixedsys", "Terminal", "MS Sans Serif", "MS Serif", "Small Fonts", "Courier", "Helv", "Tms Rmn"];
 
+/// The charsets Windows' mapper gives a raster font (`RASTER_FACES`) at
+/// (measured: scripts/windows-oracle/raster1290.c round map1394, #1394):
+/// ANSI_CHARSET and DEFAULT_CHARSET, MAC_CHARSET too for MS Sans Serif,
+/// System and Small Fonts; Terminal DEFAULT_CHARSET and OEM_CHARSET
+/// alone. None for a name that is not a raster font's.
+fn raster_charsets(face: &[u8]) -> Option<&'static [u8]> {
+    let name = crate::win32::unicode::ansi_to_string(face);
+    let name = name.trim();
+    let raster = RASTER_FACES.iter().find(|r| r.eq_ignore_ascii_case(name))?;
+    Some(match *raster {
+        "Terminal" => &[1, 255],
+        "MS Sans Serif" | "System" | "Small Fonts" => &[0, 1, 77],
+        _ => &[0, 1],
+    })
+}
+
 /// The cell a raster font with no height asks for.
 pub const DEFAULT_RASTER_CELL: i32 = 16;
 
@@ -222,10 +238,40 @@ impl LogFont {
         (em as f32 * 1.2).round() as i32
     }
 
-    /// Whether the font's name is one of Windows' raster fonts.
+    /// Whether Windows' mapper gives this LOGFONT one of its raster fonts:
+    /// a raster font's name (`raster_name`) at a charset the font has
+    /// (`raster_charsets`). At any other charset Windows maps the name as
+    /// one no font has (`ttfont::mapped_family`: Arial at GREEK_CHARSET,
+    /// RUSSIAN_CHARSET, EASTEUROPE_CHARSET, its tmCharSet the asked one,
+    /// TMPF_TRUETYPE; MS PGothic at SHIFTJIS_CHARSET), a TrueType font
+    /// (measured: scripts/windows-oracle/raster1290.c round map1394,
+    /// #1394, the same on Server 2025 and 2022 and whatever the height,
+    /// weight, italic, quality and output precision but
+    /// OUT_TT_ONLY_PRECIS, which OTW does not keep).
     pub fn raster(&self) -> bool {
-        let name = crate::win32::unicode::ansi_to_string(&self.face);
-        RASTER_FACES.iter().any(|r| r.eq_ignore_ascii_case(name.trim()))
+        raster_charsets(&self.face).is_some_and(|sets| sets.contains(&self.charset))
+    }
+
+    /// The font Windows' mapper gives a raster font's name at a charset it
+    /// does not give the raster font at (`raster`): the one it maps a
+    /// name no font has to (`ttfont::mapped_family`), but Times New Roman
+    /// for Tms Rmn where that is Arial (measured: scripts/windows-oracle/
+    /// raster1290.c round map1394, #1394: Tms Rmn at MAC_CHARSET, the
+    /// European charsets and OEM_CHARSET; MS Serif is Arial there).
+    pub fn raster_elsewhere(&self) -> &'static str {
+        let family = crate::win32::ttfont::mapped_family(self.pitch, self.charset);
+        let tms_rmn = crate::win32::unicode::ansi_to_string(&self.face).trim().eq_ignore_ascii_case("Tms Rmn");
+        if tms_rmn && family == "Arial" {
+            "Times New Roman"
+        } else {
+            family
+        }
+    }
+
+    /// Whether the font's name is one of Windows' raster fonts, whatever
+    /// its charset.
+    pub fn raster_name(&self) -> bool {
+        raster_charsets(&self.face).is_some()
     }
 
     /// The bitmap face GDI draws this font with: the System font's own
@@ -835,7 +881,8 @@ impl Default for GdiState {
             (6, GdiObject::Pen(Pen::plain(0, 0, 0xFFFFFF))),
             (7, GdiObject::Pen(Pen::plain(0, 0, 0x000000))),
             (8, GdiObject::Pen(Pen::plain(5, 1, 0))),
-            (10, GdiObject::Font(LogFont::named(b"Terminal", 12, 400))),
+            // OEM_FIXED_FONT: Terminal at OEM_CHARSET (hfont1181.c).
+            (10, GdiObject::Font(LogFont { charset: 255, ..LogFont::named(b"Terminal", 12, 400) })),
             (11, GdiObject::Font(LogFont::named(b"Courier", 13, 400))),
             (
                 12,
