@@ -2783,6 +2783,109 @@ static void run_miter1233(void)
             }
 }
 
+static void runs1194(const char *label, int pen);
+
+/* ------------------------------------------------- round cap1257 */
+
+/* "cap1257" (#1257, #1250): open polylines of pens whose caps and joins
+   differ: round caps with mitred (`roundm`) and bevelled (`roundb`)
+   joins, square caps with round joins (`squarej`), 2 to 12 wide, in
+   MM_TEXT and in GM_ADVANCED turned 30 degrees about the canvas's
+   middle (points off the pixel grid): single lines in several
+   directions and polylines whose corners turn by acute, right and
+   obtuse angles each way, with long and short legs. Each case
+   `cap1257 SETUP PEN WIDTH FIGURE`, the path in sixteenths with its
+   types, WidenPath's outline in sixteenths, `path same` or `path
+   differs` (FillPath of the outline against the call's pixels) and the
+   call's pixels as row runs (`pen`). */
+static void run_cap1257(void)
+{
+    static const struct { const char *name; DWORD style; } pens[] = {
+        {"roundm", PS_GEOMETRIC | PS_SOLID | PS_ENDCAP_ROUND | PS_JOIN_MITER},
+        {"roundb", PS_GEOMETRIC | PS_SOLID | PS_ENDCAP_ROUND | PS_JOIN_BEVEL},
+        {"squarej", PS_GEOMETRIC | PS_SOLID | PS_ENDCAP_SQUARE | PS_JOIN_ROUND},
+    };
+    static const MFIG figs[] = {
+        {"right", 0, 2, {{10, 32}, {54, 32}}},
+        {"down", 0, 2, {{32, 10}, {32, 54}}},
+        {"diag", 0, 2, {{12, 12}, {50, 50}}},
+        {"up45", 0, 2, {{12, 50}, {50, 12}}},
+        {"s13", 0, 2, {{10, 40}, {52, 26}}},
+        {"s31", 0, 2, {{26, 52}, {40, 10}}},
+        {"left", 0, 2, {{54, 30}, {10, 36}}},
+        {"s21", 0, 2, {{40, 10}, {20, 50}}},
+        {"acute1", 0, 3, {{10, 50}, {32, 10}, {40, 48}}},
+        {"acute2", 0, 3, {{54, 50}, {32, 10}, {24, 48}}},
+        {"right1", 0, 3, {{10, 40}, {30, 20}, {50, 40}}},
+        {"right2", 0, 3, {{10, 20}, {30, 40}, {50, 20}}},
+        {"obt1", 0, 3, {{8, 40}, {30, 30}, {56, 28}}},
+        {"obt2", 0, 3, {{8, 24}, {30, 34}, {56, 36}}},
+        {"short", 0, 3, {{20, 30}, {22, 32}, {40, 20}}},
+        {"tiny", 0, 3, {{28, 28}, {31, 29}, {30, 32}}},
+        {"zig", 0, 4, {{8, 20}, {26, 30}, {36, 10}, {54, 26}}},
+        {"leg", 0, 3, {{20, 50}, {34, 14}, {37, 30}}},
+        {"steep", 0, 3, {{20, 8}, {28, 54}, {44, 20}}},
+    };
+    static const struct { const char *name; double deg; } setups[] = {{"text", 0}, {"rot30", 30}};
+    static DWORD drawn[CW * CH];
+    LOGBRUSH lb = {BS_SOLID, 0, 0};
+    int s, p, w, k;
+    cw = CW; ch = CH;
+    dc = canvas(CW, CH, &bits, 32);
+    for (s = 0; s < (int)(sizeof(setups) / sizeof(setups[0])); s++)
+        for (p = 0; p < (int)(sizeof(pens) / sizeof(pens[0])); p++)
+            for (w = 2; w <= 12; w++) {
+                HPEN pen = ExtCreatePen(pens[p].style, w, &lb, 0, NULL);
+                HPEN old;
+                if (!pen) {
+                    printf("cap1257 %s %s %d failed %lu\n", setups[s].name, pens[p].name, w, GetLastError());
+                    continue;
+                }
+                if (setups[s].deg != 0) {
+                    double r = setups[s].deg * 3.14159265358979323846 / 180.0;
+                    XFORM x;
+                    x.eM11 = (FLOAT)cos(r);
+                    x.eM12 = (FLOAT)sin(r);
+                    x.eM21 = -x.eM12;
+                    x.eM22 = x.eM11;
+                    x.eDx = (FLOAT)(32.0 - 32.0 * x.eM11 + 32.0 * x.eM12);
+                    x.eDy = (FLOAT)(32.0 - 32.0 * x.eM12 - 32.0 * x.eM11);
+                    SetGraphicsMode(dc, GM_ADVANCED);
+                    SetWorldTransform(dc, &x);
+                }
+                old = SelectObject(dc, pen);
+                SelectObject(dc, GetStockObject(NULL_BRUSH));
+                for (k = 0; k < (int)(sizeof(figs) / sizeof(figs[0])); k++) {
+                    const MFIG *f = &figs[k];
+                    printf("cap1257 %s %s %d %s\n", setups[s].name, pens[p].name, w, f->name);
+                    clear();
+                    Polyline(dc, f->p, f->n);
+                    GdiFlush();
+                    memcpy(drawn, bits, sizeof(drawn));
+                    clear();
+                    BeginPath(dc);
+                    Polyline(dc, f->p, f->n);
+                    EndPath(dc);
+                    path_points(dc, "path16", 16, 1);
+                    if (!WidenPath(dc))
+                        printf("  widen failed %lu\n", GetLastError());
+                    path_points(dc, "outline16", 16, 0);
+                    SelectObject(dc, GetStockObject(BLACK_BRUSH));
+                    FillPath(dc);
+                    SelectObject(dc, GetStockObject(NULL_BRUSH));
+                    printf("  path %s\n", same_as(drawn) ? "same" : "differs");
+                    memcpy(bits, drawn, sizeof(drawn));
+                    runs1194("pen", 1);
+                }
+                SelectObject(dc, old);
+                DeleteObject(pen);
+                if (setups[s].deg != 0) {
+                    ModifyWorldTransform(dc, NULL, MWT_IDENTITY);
+                    SetGraphicsMode(dc, GM_COMPATIBLE);
+                }
+            }
+}
+
 /* ------------------------------------------------- round brush1194 */
 
 /* The canvas's pixels of one class as row runs "Y0-Y1:X0-X1,X2-X3 ..."
@@ -2934,6 +3037,8 @@ static void run_brush1194(void)
 
 int main(int argc, char **argv)
 {
+    if (argc >= 2 && !strcmp(argv[1], "cap1257"))
+        run_cap1257();
     if (argc >= 2 && !strcmp(argv[1], "miter1233"))
         run_miter1233();
     if (argc >= 2 && !strcmp(argv[1], "fold1235"))

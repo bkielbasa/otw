@@ -34,6 +34,11 @@
 //!   corner (16X, 16Y) is, the span on a row from the first crossing
 //!   to the next where the winding is 0 again, half-open.
 //!
+//! - Caps and joins that differ (caps1257, #1257, #1250): a round-capped
+//!   pen with mitred or bevelled joins has the flat cap's sides at its
+//!   joins and caps, its round caps over the vertices between them; a
+//!   square-capped pen with round joins has the round pen's joins and
+//!   the flat cap's sides under its square caps ([`Widener::sides`]).
 //! - A dashed geometric pen: each dash widened as an open figure of its
 //!   own, the pattern counted along each line's length in whole logical
 //!   units ([`dashes`], #1192).
@@ -420,12 +425,21 @@ struct Widener<'a> {
 }
 
 impl Widener<'_> {
-    /// A segment's left side point (as the outline uses it) and the nib
-    /// vertex it comes from.
-    fn sides(&self, d: P16) -> (P16, P16) {
+    /// A segment's left side point (as the outline uses it) at a cap
+    /// (`at_cap`) or a join, and the nib vertex it comes from.
+    ///
+    /// The side is the round pen's ([`support`]) where both the cap and
+    /// the join are round, and at the joins of a pen with round joins
+    /// and square caps; the flat cap's ([`flat_side`]) everywhere else
+    /// (measured, caps1257 `cap1257`: a round-capped mitred or bevelled
+    /// pen's open polylines have the flat cap's sides at their caps and
+    /// joins, a square-capped round-joined pen's the round pen's at its
+    /// joins and the flat cap's under its square caps).
+    fn sides(&self, d: P16, at_cap: bool) -> (P16, P16) {
         let n = (d.1, -d.0);
         let u = support(self.nib, n);
-        if self.pen.cap == Cap::Round {
+        let round = self.pen.join == Join::Round && (self.pen.cap == Cap::Round || (!at_cap && self.pen.cap == Cap::Square));
+        if round {
             return (snap2(u), u);
         }
         (flat_side(self.nib, d), u)
@@ -434,9 +448,28 @@ impl Widener<'_> {
     /// The cap at `a` (start: from its left side round the back to its
     /// right; end: from the right round the front to the left).
     fn cap(&self, a: P16, d: P16, start: bool) -> Vec<P16> {
-        let (ls, lu) = self.sides(d);
+        let (ls, lu) = self.sides(d, true);
         let rs = neg(ls);
         match self.pen.cap {
+            Cap::Round if self.pen.join != Join::Round => {
+                // A round cap of a pen whose joins are not round: from the
+                // flat cap's side point round the polygon to the other,
+                // over the vertices a turn straight back passes
+                // ([`passed`]), as the round join of a flat-capped pen
+                // (measured, caps1233 `miter1233` and caps1257 `cap1257`).
+                let k = self.nib.len();
+                let (Some(p), Some(q)) = (join_place(self.nib, d), join_place(self.nib, neg(d))) else {
+                    return if start { vec![add(a, ls), add(a, rs)] } else { vec![add(a, rs), add(a, ls)] };
+                };
+                let across = |p: Place| Place { vertex: (p.vertex + k / 2) % k, ..p };
+                // The vertices where the polygon's halves meet come once,
+                // on either side (a round join's left side has them twice).
+                let (hi, lo) = if start { (p, q) } else { (across(p), across(q)) };
+                let mut out = vec![add(a, if start { ls } else { rs })];
+                out.extend(passed(k, hi, lo, false).into_iter().map(|i| at(a, self.nib[i])));
+                out.push(add(a, if start { rs } else { ls }));
+                out
+            }
             Cap::Round => {
                 let r = neg(lu);
                 let a1 = sweep(self.nib, lu, r, true);
@@ -563,8 +596,8 @@ impl Widener<'_> {
         if smooth && (self.pen.cap != Cap::Round || self.pen.join != Join::Round) {
             return self.smooth_join(v, d1, d2, right);
         }
-        let (s1, u1) = self.sides(d1);
-        let (s2, u2) = self.sides(d2);
+        let (s1, u1) = self.sides(d1, false);
+        let (s2, u2) = self.sides(d2, false);
         let c = cross(d1, d2);
         // A turn straight back is a turn to the right, but to the left
         // when it comes from a line going left or down (measured, the
@@ -578,8 +611,9 @@ impl Widener<'_> {
         if a == b {
             return vec![add(v, a)];
         }
-        // A round join of a pen whose caps are not round: its sides are
-        // the flat ones, and between them the outline goes over the
+        // A round join of a pen with flat caps: its sides are the flat
+        // ones (a square-capped pen's round joins are the round pen's,
+        // caps1257), and between them the outline goes over the
         // polygon's vertices the pen passes turning from one line to the
         // other ([`passed`]). The inner side goes in to the corner and
         // out, back over those vertices when the turn passes two of the
@@ -587,7 +621,7 @@ impl Widener<'_> {
         // line's is where the polygon's halves meet), and in and out
         // again (measured, caps1032b-join and caps1103-turn: all 756
         // such corners to the sixteenth).
-        if self.pen.join == Join::Round && self.pen.cap != Cap::Round {
+        if self.pen.join == Join::Round && self.pen.cap == Cap::Flat {
             let k = self.nib.len();
             if let (Some(p1), Some(p2)) = (join_place(self.nib, d1), join_place(self.nib, d2)) {
                 let across = |p: Place| Place { vertex: (p.vertex + k / 2) % k, ..p };

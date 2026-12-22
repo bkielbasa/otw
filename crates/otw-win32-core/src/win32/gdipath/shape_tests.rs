@@ -1033,9 +1033,7 @@ const MITERS: &str = include_str!("../testdata/caps1233-miter-windows.txt");
 /// path are widened in sixteenths as without one.
 ///
 /// Not Windows' yet: under a turn, pens 7 pixels wide and more (#1256), whose nib
-/// (the flattened ellipse) turns with the transform; open polylines of a
-/// round-capped mitred pen (#1257), whose round caps and joins take other side
-/// points.
+/// (the flattened ellipse) turns with the transform.
 #[test]
 fn mitred_polylines_turned_or_not_are_windows_pixels_and_outlines() {
     const FIGURES: [(&str, &[(u32, u32)]); 8] = [
@@ -1117,9 +1115,9 @@ fn mitred_polylines_turned_or_not_are_windows_pixels_and_outlines() {
         t[3] += u32::from(dc.figures16() == windows);
     }
     let windows = concat!(
-        "rot30 miter: 64 48 64 48\nrot30 roundm: 64 24 64 17\nrot30 square: 64 48 64 48\n",
-        "rot45 miter: 64 51 64 51\nrot45 roundm: 64 32 64 18\nrot45 square: 64 51 64 51\n",
-        "text miter: 64 64 64 64\ntext roundm: 64 25 64 24\ntext square: 64 64 64 64\n",
+        "rot30 miter: 64 48 64 48\nrot30 roundm: 64 42 64 42\nrot30 square: 64 48 64 48\n",
+        "rot45 miter: 64 51 64 51\nrot45 roundm: 64 44 64 43\nrot45 square: 64 51 64 51\n",
+        "text miter: 64 64 64 64\ntext roundm: 64 64 64 64\ntext square: 64 64 64 64\n",
     );
     assert_eq!(table(&tally), windows, "setup pen: cases, drawn, path, outline");
 }

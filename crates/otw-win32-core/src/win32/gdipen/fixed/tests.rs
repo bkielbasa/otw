@@ -41,6 +41,7 @@ fn pen(kind: &str, size: (i32, i32)) -> Pen {
     let (cap, join) = match kind {
         "pen" | "round" | "roundr" => (Cap::Round, Join::Round),
         "roundm" => (Cap::Round, Join::Miter),
+        "roundb" => (Cap::Round, Join::Bevel),
         "squarej" => (Cap::Square, Join::Round),
         "flat" | "miter" => (Cap::Flat, Join::Miter),
         "square" => (Cap::Square, Join::Miter),
@@ -630,9 +631,9 @@ fn mitred_joins_off_the_axes_are_windows_outline_and_pixels() {
     }
     let table: String = tally.iter().map(|(k, v)| format!("{k}: {} {} {}\n", v[0], v[1], v[2])).collect();
     let windows = concat!(
-        "rot30 miter: 64 48 48\nrot30 roundm: 64 17 24\nrot30 square: 64 48 48\n",
-        "rot45 miter: 64 51 51\nrot45 roundm: 64 18 32\nrot45 square: 64 51 51\n",
-        "text miter: 64 64 64\ntext roundm: 64 24 25\ntext square: 64 64 64\n",
+        "rot30 miter: 64 48 48\nrot30 roundm: 64 42 42\nrot30 square: 64 48 48\n",
+        "rot45 miter: 64 51 51\nrot45 roundm: 64 43 44\nrot45 square: 64 51 51\n",
+        "text miter: 64 64 64\ntext roundm: 64 64 64\ntext square: 64 64 64\n",
     );
     assert_eq!(table, windows, "setup pen: cases, outline, pixels");
 }
@@ -847,4 +848,78 @@ fn a_dash_starting_at_a_lines_end_keeps_that_line() {
     let dash = &dashes(capped, &line, &[6, 6, 0, 6])[2];
     assert_eq!(dash.points[..2], [(320, 144), (320, 144)]);
     assert_eq!(outline_trace(capped, dash).unwrap()[0], figures("305,112 289,160 312,168 320,144 296,136 232,237 280,253 344,152 328,120")[0]);
+}
+
+const CAPS1257: &str = include_str!("../../testdata/caps1257-cap-windows.txt");
+
+/// Open polylines of pens whose caps and joins differ against Windows
+/// (#1257, #1250, testdata/caps1257 `cap1257`): round caps with mitred
+/// and bevelled joins (the flat cap's sides everywhere, the round cap
+/// over the vertices between them) and square caps with round joins (the
+/// round pen's joins, the flat cap's sides under the square caps), 2 to
+/// 12 wide, single lines and acute, right and obtuse corners each way,
+/// in MM_TEXT and turned 30 degrees: WidenPath's outline to the
+/// sixteenth and the pixels the call drew, tallied by narrow pens (2 to
+/// 6) and wide ones.
+///
+/// Known differences: under the turn the pens 7 wide and more (#1256,
+/// their nib's vertices turned with the transform); in MM_TEXT the
+/// square-capped round-joined pens 4 to 6 wide of `zig`, whose second
+/// line runs along an edge of the nib and whose join Windows starts and
+/// ends at that edge's other vertex (the pixels are the same).
+#[test]
+fn caps_and_joins_that_differ_are_windows_outline_and_pixels() {
+    // setup pen narrow|wide: cases, outlines Windows', pictures Windows'.
+    let mut tally: BTreeMap<String, [u32; 3]> = BTreeMap::new();
+    let mut lines = CAPS1257.lines();
+    while let Some(head) = lines.next() {
+        let path = lines.next().unwrap().trim_start().strip_prefix("path16 ").unwrap();
+        let outline16 = lines.next().unwrap().trim_start().strip_prefix("outline16 ").unwrap();
+        let drawn = lines.next().unwrap().trim_start().strip_prefix("pen ").unwrap();
+        let f: Vec<&str> = head.split_whitespace().collect();
+        let w: i32 = f[3].parse().unwrap();
+        let pts: Vec<P16> = path.split_whitespace().skip(1).map(|t| pt(t.rsplit_once(',').unwrap().0)).collect();
+        // The probe's turn, its XFORM's floats.
+        let deg: f64 = if f[1] == "rot30" { 30.0 } else { 0.0 };
+        let (c, s) = (deg.to_radians().cos() as f32 as f64, deg.to_radians().sin() as f32 as f64);
+        let turn = (c / c.hypot(s), s / c.hypot(s));
+        let mine = outline(Pen { turn, ..pen(f[2], (w, w)) }, &pts, false).unwrap_or_default();
+        let t = tally.entry(format!("{} {} {}", f[1], f[2], if w < 7 { "narrow" } else { "wide" })).or_default();
+        t[0] += 1;
+        t[1] += u32::from(mine == figures(outline16));
+        t[2] += u32::from(on_canvas(pixels(&fill(&mine))) == run_pixels(drawn));
+    }
+    let table: String = tally.iter().map(|(k, v)| format!("{k}: {} {} {}\n", v[0], v[1], v[2])).collect();
+    let windows = concat!(
+        "rot30 roundb narrow: 95 95 95\nrot30 roundb wide: 114 0 0\n",
+        "rot30 roundm narrow: 95 95 95\nrot30 roundm wide: 114 0 0\n",
+        "rot30 squarej narrow: 95 95 95\nrot30 squarej wide: 114 12 12\n",
+        "text roundb narrow: 95 95 95\ntext roundb wide: 114 114 114\n",
+        "text roundm narrow: 95 95 95\ntext roundm wide: 114 114 114\n",
+        "text squarej narrow: 95 92 95\ntext squarej wide: 114 114 114\n",
+    );
+    assert_eq!(table, windows, "setup pen: cases, outline, pixels");
+}
+
+/// A round cap of a round-capped mitred pen (#1257, caps1257 `cap1257`
+/// "text roundm 3 obt1"): from the flat cap's side point over the
+/// pulled vertices behind it to the other side point; the join's mitre
+/// as a flat-capped pen's.
+#[test]
+fn round_caps_of_a_mitred_pen_start_at_the_flat_sides() {
+    let mine = outline(pen("roundm", (3, 3)), &[(128, 640), (480, 480), (896, 448)], false).unwrap();
+    let windows = "120,616 121,617 105,633 105,647 121,663 136,664 488,504 480,480 480,504 896,472 903,471 919,455 919,441 903,425 896,424 480,456 470,457 472,456";
+    assert_eq!(mine, figures(windows));
+    // Bevelled: the same without the mitre point.
+    let mine = outline(pen("roundb", (3, 3)), &[(128, 640), (480, 480), (896, 448)], false).unwrap();
+    assert_eq!(mine, figures(&windows.replace(" 470,457", "")));
+}
+
+/// A square-capped round-joined pen's join is the round pen's, its caps
+/// the flat cap's sides moved out (#1250, caps1257 "text squarej 3
+/// right1").
+#[test]
+fn square_caps_of_a_round_joined_pen_keep_the_round_joins() {
+    let mine = outline(pen("squarej", (3, 3)), &[(160, 640), (480, 320), (800, 640)], false).unwrap();
+    assert_eq!(mine, figures("127,641 159,673 488,344 480,320 456,328 801,673 833,641 504,312 487,297 472,296"));
 }
