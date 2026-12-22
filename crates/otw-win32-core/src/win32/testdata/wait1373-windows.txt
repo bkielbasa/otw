@@ -1,0 +1,581 @@
+# wait1373.c on Windows Server 2025 and 2022, x64 and x86: the same lines (#1373).
+event-set wfso: ret 0x0 err 48879
+event-set wfsoex: ret 0x0 err 48879
+event-set wfmo-any: ret 0x0 err 48879
+event-set wfmo-all: ret 0x0 err 48879
+event-set wfmo-any-first: ret 0x0 err 48879
+event-set wfmo-all-first: ret 0xFFFFFFFF err 87
+event-set wfmo-any-last: ret 0x0 err 48879
+event-set wfmo-all-last: ret 0xFFFFFFFF err 87
+event-set msgwfmo: ret 0x0 err 48879
+event-set soaw-wait: ret 0x0 err 48879 set yes
+event-set ntwfso: ret 0x00000000
+event-set ntwfmo-any: ret 0x00000000
+event-set ntwfmo-all: ret 0x00000000
+event-set soaw-signal: ret 0x0 err 48879
+event-set rwfso: ret 1 err 48879
+event-set rwfso-call: fired 1 timeout 0
+event-set rwfso-exit: 0x0
+event-unset wfso: ret 0x102 err 48879
+event-unset wfsoex: ret 0x102 err 48879
+event-unset wfmo-any: ret 0x102 err 48879
+event-unset wfmo-all: ret 0x102 err 48879
+event-unset wfmo-any-first: ret 0x1 err 48879
+event-unset wfmo-all-first: ret 0x102 err 48879
+event-unset wfmo-any-last: ret 0x0 err 48879
+event-unset wfmo-all-last: ret 0x102 err 48879
+event-unset msgwfmo: ret 0x102 err 48879
+event-unset soaw-wait: ret 0x102 err 48879 set yes
+event-unset ntwfso: ret 0x00000102
+event-unset ntwfmo-any: ret 0x00000102
+event-unset ntwfmo-all: ret 0x00000102
+event-unset soaw-signal: ret 0x0 err 48879
+event-unset rwfso: ret 1 err 48879
+event-unset rwfso-call: fired 1 timeout 1
+event-unset rwfso-exit: 0x0
+null wfso: ret 0xFFFFFFFF err 6
+null wfsoex: ret 0xFFFFFFFF err 6
+null wfmo-any: ret 0xFFFFFFFF err 6
+null wfmo-all: ret 0xFFFFFFFF err 6
+null wfmo-any-first: ret 0xFFFFFFFF err 6
+null wfmo-all-first: ret 0xFFFFFFFF err 6
+null wfmo-any-last: ret 0xFFFFFFFF err 6
+null wfmo-all-last: ret 0xFFFFFFFF err 6
+null msgwfmo: ret 0xFFFFFFFF err 6
+null soaw-wait: ret 0xFFFFFFFF err 6 set no
+null ntwfso: ret 0xC0000008
+null ntwfmo-any: ret 0xC0000008
+null ntwfmo-all: ret 0xC0000008
+null soaw-signal: ret 0xFFFFFFFF err 6
+null rwfso: ret 0 err 87
+null rwfso-exit: 0x0
+closed wfso: ret 0xFFFFFFFF err 6
+closed wfsoex: ret 0xFFFFFFFF err 6
+closed wfmo-any: ret 0xFFFFFFFF err 6
+closed wfmo-all: ret 0xFFFFFFFF err 6
+closed wfmo-any-first: ret 0xFFFFFFFF err 6
+closed wfmo-all-first: ret 0xFFFFFFFF err 6
+closed wfmo-any-last: ret 0xFFFFFFFF err 6
+closed wfmo-all-last: ret 0xFFFFFFFF err 6
+closed msgwfmo: ret 0xFFFFFFFF err 6
+closed soaw-wait: ret 0xFFFFFFFF err 6 set no
+closed ntwfso: ret 0xC0000008
+closed ntwfmo-any: ret 0xC0000008
+closed ntwfmo-all: ret 0xC0000008
+closed soaw-signal: ret 0xFFFFFFFF err 6
+closed still: closed
+closed rwfso-exit: 0xC000070A
+v1234 wfso: ret 0xFFFFFFFF err 6
+v1234 wfsoex: ret 0xFFFFFFFF err 6
+v1234 wfmo-any: ret 0xFFFFFFFF err 6
+v1234 wfmo-all: ret 0xFFFFFFFF err 6
+v1234 wfmo-any-first: ret 0xFFFFFFFF err 6
+v1234 wfmo-all-first: ret 0xFFFFFFFF err 6
+v1234 wfmo-any-last: ret 0xFFFFFFFF err 6
+v1234 wfmo-all-last: ret 0xFFFFFFFF err 6
+v1234 msgwfmo: ret 0xFFFFFFFF err 6
+v1234 soaw-wait: ret 0xFFFFFFFF err 6 set no
+v1234 ntwfso: ret 0xC0000008
+v1234 ntwfmo-any: ret 0xC0000008
+v1234 ntwfmo-all: ret 0xC0000008
+v1234 soaw-signal: ret 0xFFFFFFFF err 6
+v1234 rwfso-exit: 0xC000070A
+vdeadbeec wfso: ret 0xFFFFFFFF err 6
+vdeadbeec wfsoex: ret 0xFFFFFFFF err 6
+vdeadbeec wfmo-any: ret 0xFFFFFFFF err 6
+vdeadbeec wfmo-all: ret 0xFFFFFFFF err 6
+vdeadbeec wfmo-any-first: ret 0xFFFFFFFF err 6
+vdeadbeec wfmo-all-first: ret 0xFFFFFFFF err 6
+vdeadbeec wfmo-any-last: ret 0xFFFFFFFF err 6
+vdeadbeec wfmo-all-last: ret 0xFFFFFFFF err 6
+vdeadbeec msgwfmo: ret 0xFFFFFFFF err 6
+vdeadbeec soaw-wait: ret 0xFFFFFFFF err 6 set no
+vdeadbeec ntwfso: ret 0xC0000008
+vdeadbeec ntwfmo-any: ret 0xC0000008
+vdeadbeec ntwfmo-all: ret 0xC0000008
+vdeadbeec soaw-signal: ret 0xFFFFFFFF err 6
+vdeadbeec rwfso-exit: 0xC000070A
+event-set+3 wfso: ret 0x0 err 48879
+event-set+3 wfsoex: ret 0x0 err 48879
+event-set+3 wfmo-any: ret 0x0 err 48879
+event-set+3 wfmo-all: ret 0x0 err 48879
+event-set+3 wfmo-any-first: ret 0x0 err 48879
+event-set+3 wfmo-all-first: ret 0xFFFFFFFF err 87
+event-set+3 wfmo-any-last: ret 0x0 err 48879
+event-set+3 wfmo-all-last: ret 0xFFFFFFFF err 87
+event-set+3 msgwfmo: ret 0x0 err 48879
+event-set+3 soaw-wait: ret 0x0 err 48879 set yes
+event-set+3 ntwfso: ret 0x00000000
+event-set+3 ntwfmo-any: ret 0x00000000
+event-set+3 ntwfmo-all: ret 0x00000000
+event-set+3 soaw-signal: ret 0x0 err 48879
+event-set+3 rwfso: ret 1 err 48879
+event-set+3 rwfso-call: fired 1 timeout 0
+event-set+3 rwfso-exit: 0x0
+event-nosync wfso: ret 0xFFFFFFFF err 5
+event-nosync wfsoex: ret 0xFFFFFFFF err 5
+event-nosync wfmo-any: ret 0xFFFFFFFF err 5
+event-nosync wfmo-all: ret 0xFFFFFFFF err 5
+event-nosync wfmo-any-first: ret 0xFFFFFFFF err 5
+event-nosync wfmo-all-first: ret 0xFFFFFFFF err 5
+event-nosync wfmo-any-last: ret 0xFFFFFFFF err 5
+event-nosync wfmo-all-last: ret 0xFFFFFFFF err 5
+event-nosync msgwfmo: ret 0xFFFFFFFF err 5
+event-nosync soaw-wait: ret 0xFFFFFFFF err 5 set no
+event-nosync ntwfso: ret 0xC0000022
+event-nosync ntwfmo-any: ret 0xC0000022
+event-nosync ntwfmo-all: ret 0xC0000022
+event-nosync soaw-signal: ret 0x0 err 48879
+event-nosync rwfso-exit: 0xC000070A
+event-synconly wfso: ret 0x0 err 48879
+event-synconly wfsoex: ret 0x0 err 48879
+event-synconly wfmo-any: ret 0x0 err 48879
+event-synconly wfmo-all: ret 0x0 err 48879
+event-synconly wfmo-any-first: ret 0x0 err 48879
+event-synconly wfmo-all-first: ret 0x0 err 48879
+event-synconly wfmo-any-last: ret 0x0 err 48879
+event-synconly wfmo-all-last: ret 0x0 err 48879
+event-synconly msgwfmo: ret 0x0 err 48879
+event-synconly soaw-wait: ret 0x0 err 48879 set yes
+event-synconly ntwfso: ret 0x00000000
+event-synconly ntwfmo-any: ret 0x00000000
+event-synconly ntwfmo-all: ret 0x00000000
+event-synconly soaw-signal: ret 0xFFFFFFFF err 5
+event-synconly rwfso: ret 1 err 48879
+event-synconly rwfso-call: fired 1 timeout 0
+event-synconly rwfso-exit: 0x0
+file wfso: ret 0x0 err 48879
+file wfsoex: ret 0x0 err 48879
+file wfmo-any: ret 0x0 err 48879
+file wfmo-all: ret 0x0 err 48879
+file wfmo-any-first: ret 0x0 err 48879
+file wfmo-all-first: ret 0x0 err 48879
+file wfmo-any-last: ret 0x0 err 48879
+file wfmo-all-last: ret 0x0 err 48879
+file msgwfmo: ret 0x0 err 48879
+file soaw-wait: ret 0x0 err 48879 set yes
+file ntwfso: ret 0x00000000
+file ntwfmo-any: ret 0x00000000
+file ntwfmo-all: ret 0x00000000
+file soaw-signal: ret 0xFFFFFFFF err 6
+file rwfso: ret 1 err 48879
+file rwfso-call: fired 1 timeout 0
+file rwfso-exit: 0x0
+conin wfso: ret 0x102 err 48879
+conin wfsoex: ret 0x102 err 48879
+conin wfmo-any: ret 0x102 err 48879
+conin wfmo-all: ret 0x102 err 48879
+conin wfmo-any-first: ret 0x1 err 48879
+conin wfmo-all-first: ret 0x102 err 48879
+conin wfmo-any-last: ret 0x0 err 48879
+conin wfmo-all-last: ret 0x102 err 48879
+conin msgwfmo: ret 0x102 err 48879
+conin soaw-wait: ret 0x102 err 48879 set yes
+conin ntwfso: ret 0x00000102
+conin ntwfmo-any: ret 0x00000102
+conin ntwfmo-all: ret 0x00000102
+conin soaw-signal: ret 0xFFFFFFFF err 6
+conin rwfso: ret 1 err 48879
+conin rwfso-call: fired 1 timeout 1
+conin rwfso-exit: 0x0
+conout wfso: ret 0x102 err 48879
+conout wfsoex: ret 0x102 err 48879
+conout wfmo-any: ret 0x102 err 48879
+conout wfmo-all: ret 0x102 err 48879
+conout wfmo-any-first: ret 0x1 err 48879
+conout wfmo-all-first: ret 0x102 err 48879
+conout wfmo-any-last: ret 0x0 err 48879
+conout wfmo-all-last: ret 0x102 err 48879
+conout msgwfmo: ret 0x102 err 48879
+conout soaw-wait: ret 0x102 err 48879 set yes
+conout ntwfso: ret 0x00000102
+conout ntwfmo-any: ret 0x00000102
+conout ntwfmo-all: ret 0x00000102
+conout soaw-signal: ret 0xFFFFFFFF err 6
+conout rwfso: ret 1 err 48879
+conout rwfso-call: fired 1 timeout 1
+conout rwfso-exit: 0x0
+job wfso: ret 0x102 err 48879
+job wfsoex: ret 0x102 err 48879
+job wfmo-any: ret 0x102 err 48879
+job wfmo-all: ret 0x102 err 48879
+job wfmo-any-first: ret 0x1 err 48879
+job wfmo-all-first: ret 0x102 err 48879
+job wfmo-any-last: ret 0x0 err 48879
+job wfmo-all-last: ret 0x102 err 48879
+job msgwfmo: ret 0x102 err 48879
+job soaw-wait: ret 0x102 err 48879 set yes
+job ntwfso: ret 0x00000102
+job ntwfmo-any: ret 0x00000102
+job ntwfmo-all: ret 0x00000102
+job soaw-signal: ret 0xFFFFFFFF err 6
+job rwfso: ret 1 err 48879
+job rwfso-call: fired 1 timeout 1
+job rwfso-exit: 0x0
+timer wfso: ret 0x102 err 48879
+timer wfsoex: ret 0x102 err 48879
+timer wfmo-any: ret 0x102 err 48879
+timer wfmo-all: ret 0x102 err 48879
+timer wfmo-any-first: ret 0x1 err 48879
+timer wfmo-all-first: ret 0x102 err 48879
+timer wfmo-any-last: ret 0x0 err 48879
+timer wfmo-all-last: ret 0x102 err 48879
+timer msgwfmo: ret 0x102 err 48879
+timer soaw-wait: ret 0x102 err 48879 set yes
+timer ntwfso: ret 0x00000102
+timer ntwfmo-any: ret 0x00000102
+timer ntwfmo-all: ret 0x00000102
+timer soaw-signal: ret 0xFFFFFFFF err 6
+timer rwfso: ret 1 err 48879
+timer rwfso-call: fired 1 timeout 1
+timer rwfso-exit: 0x0
+semaphore0 wfso: ret 0x102 err 48879
+semaphore0 wfsoex: ret 0x102 err 48879
+semaphore0 wfmo-any: ret 0x102 err 48879
+semaphore0 wfmo-all: ret 0x102 err 48879
+semaphore0 wfmo-any-first: ret 0x1 err 48879
+semaphore0 wfmo-all-first: ret 0x102 err 48879
+semaphore0 wfmo-any-last: ret 0x0 err 48879
+semaphore0 wfmo-all-last: ret 0x102 err 48879
+semaphore0 msgwfmo: ret 0x102 err 48879
+semaphore0 soaw-wait: ret 0x102 err 48879 set yes
+semaphore0 ntwfso: ret 0x00000102
+semaphore0 ntwfmo-any: ret 0x00000102
+semaphore0 ntwfmo-all: ret 0x00000102
+semaphore0 soaw-signal: ret 0x0 err 48879
+semaphore0 rwfso: ret 1 err 48879
+semaphore0 rwfso-call: fired 1 timeout 1
+semaphore0 rwfso-exit: 0x0
+mutex wfso: ret 0x0 err 48879
+mutex wfsoex: ret 0x0 err 48879
+mutex wfmo-any: ret 0x0 err 48879
+mutex wfmo-all: ret 0x0 err 48879
+mutex wfmo-any-first: ret 0x0 err 48879
+mutex wfmo-all-first: ret 0x0 err 48879
+mutex wfmo-any-last: ret 0x0 err 48879
+mutex wfmo-all-last: ret 0x0 err 48879
+mutex msgwfmo: ret 0x0 err 48879
+mutex soaw-wait: ret 0x0 err 48879 set yes
+mutex ntwfso: ret 0x00000000
+mutex ntwfmo-any: ret 0x00000000
+mutex ntwfmo-all: ret 0x00000000
+mutex soaw-signal: ret 0x0 err 48879
+mutex rwfso-exit: 0xC000070A
+process wfso: ret 0x102 err 48879
+process wfsoex: ret 0x102 err 48879
+process wfmo-any: ret 0x102 err 48879
+process wfmo-all: ret 0x102 err 48879
+process wfmo-any-first: ret 0x1 err 48879
+process wfmo-all-first: ret 0x102 err 48879
+process wfmo-any-last: ret 0x0 err 48879
+process wfmo-all-last: ret 0x102 err 48879
+process msgwfmo: ret 0x102 err 48879
+process soaw-wait: ret 0x102 err 48879 set yes
+process ntwfso: ret 0x00000102
+process ntwfmo-any: ret 0x00000102
+process ntwfmo-all: ret 0x00000102
+process soaw-signal: ret 0xFFFFFFFF err 6
+process rwfso: ret 1 err 48879
+process rwfso-call: fired 1 timeout 1
+process rwfso-exit: 0x0
+thread-suspended wfso: ret 0x102 err 48879
+thread-suspended wfsoex: ret 0x102 err 48879
+thread-suspended wfmo-any: ret 0x102 err 48879
+thread-suspended wfmo-all: ret 0x102 err 48879
+thread-suspended wfmo-any-first: ret 0x1 err 48879
+thread-suspended wfmo-all-first: ret 0x102 err 48879
+thread-suspended wfmo-any-last: ret 0x0 err 48879
+thread-suspended wfmo-all-last: ret 0x102 err 48879
+thread-suspended msgwfmo: ret 0x102 err 48879
+thread-suspended soaw-wait: ret 0x102 err 48879 set yes
+thread-suspended ntwfso: ret 0x00000102
+thread-suspended ntwfmo-any: ret 0x00000102
+thread-suspended ntwfmo-all: ret 0x00000102
+thread-suspended soaw-signal: ret 0xFFFFFFFF err 6
+thread-suspended rwfso: ret 1 err 48879
+thread-suspended rwfso-call: fired 1 timeout 1
+thread-suspended rwfso-exit: 0x0
+thread-ended wfso: ret 0x0 err 48879
+thread-ended wfsoex: ret 0x0 err 48879
+thread-ended wfmo-any: ret 0x0 err 48879
+thread-ended wfmo-all: ret 0x0 err 48879
+thread-ended wfmo-any-first: ret 0x0 err 48879
+thread-ended wfmo-all-first: ret 0x0 err 48879
+thread-ended wfmo-any-last: ret 0x0 err 48879
+thread-ended wfmo-all-last: ret 0x0 err 48879
+thread-ended msgwfmo: ret 0x0 err 48879
+thread-ended soaw-wait: ret 0x0 err 48879 set yes
+thread-ended ntwfso: ret 0x00000000
+thread-ended ntwfmo-any: ret 0x00000000
+thread-ended ntwfmo-all: ret 0x00000000
+thread-ended soaw-signal: ret 0xFFFFFFFF err 6
+thread-ended rwfso: ret 1 err 48879
+thread-ended rwfso-call: fired 1 timeout 0
+thread-ended rwfso-exit: 0x0
+changenotify wfso: ret 0x102 err 48879
+changenotify wfsoex: ret 0x102 err 48879
+changenotify wfmo-any: ret 0x102 err 48879
+changenotify wfmo-all: ret 0x102 err 48879
+changenotify wfmo-any-first: ret 0x1 err 48879
+changenotify wfmo-all-first: ret 0x102 err 48879
+changenotify wfmo-any-last: ret 0x0 err 48879
+changenotify wfmo-all-last: ret 0x102 err 48879
+changenotify msgwfmo: ret 0x102 err 48879
+changenotify soaw-wait: ret 0x102 err 48879 set yes
+changenotify ntwfso: ret 0x00000102
+changenotify ntwfmo-any: ret 0x00000102
+changenotify ntwfmo-all: ret 0x00000102
+changenotify soaw-signal: ret 0xFFFFFFFF err 6
+changenotify rwfso: ret 1 err 48879
+changenotify rwfso-call: fired 1 timeout 1
+changenotify rwfso-exit: 0x0
+pipe-read wfso: ret 0x0 err 48879
+pipe-read wfsoex: ret 0x0 err 48879
+pipe-read wfmo-any: ret 0x0 err 48879
+pipe-read wfmo-all: ret 0x0 err 48879
+pipe-read wfmo-any-first: ret 0x0 err 48879
+pipe-read wfmo-all-first: ret 0x0 err 48879
+pipe-read wfmo-any-last: ret 0x0 err 48879
+pipe-read wfmo-all-last: ret 0x0 err 48879
+pipe-read msgwfmo: ret 0x0 err 48879
+pipe-read soaw-wait: ret 0x0 err 48879 set yes
+pipe-read ntwfso: ret 0x00000000
+pipe-read ntwfmo-any: ret 0x00000000
+pipe-read ntwfmo-all: ret 0x00000000
+pipe-read soaw-signal: ret 0xFFFFFFFF err 6
+pipe-read rwfso: ret 1 err 48879
+pipe-read rwfso-call: fired 1 timeout 0
+pipe-read rwfso-exit: 0x0
+pipe-write wfso: ret 0x0 err 48879
+pipe-write wfsoex: ret 0x0 err 48879
+pipe-write wfmo-any: ret 0x0 err 48879
+pipe-write wfmo-all: ret 0x0 err 48879
+pipe-write wfmo-any-first: ret 0x0 err 48879
+pipe-write wfmo-all-first: ret 0x0 err 48879
+pipe-write wfmo-any-last: ret 0x0 err 48879
+pipe-write wfmo-all-last: ret 0x0 err 48879
+pipe-write msgwfmo: ret 0x0 err 48879
+pipe-write soaw-wait: ret 0x0 err 48879 set yes
+pipe-write ntwfso: ret 0x00000000
+pipe-write ntwfmo-any: ret 0x00000000
+pipe-write ntwfmo-all: ret 0x00000000
+pipe-write soaw-signal: ret 0xFFFFFFFF err 6
+pipe-write rwfso: ret 1 err 48879
+pipe-write rwfso-call: fired 1 timeout 0
+pipe-write rwfso-exit: 0x0
+namedpipe wfso: ret 0x0 err 48879
+namedpipe wfsoex: ret 0x0 err 48879
+namedpipe wfmo-any: ret 0x0 err 48879
+namedpipe wfmo-all: ret 0x0 err 48879
+namedpipe wfmo-any-first: ret 0x0 err 48879
+namedpipe wfmo-all-first: ret 0x0 err 48879
+namedpipe wfmo-any-last: ret 0x0 err 48879
+namedpipe wfmo-all-last: ret 0x0 err 48879
+namedpipe msgwfmo: ret 0x0 err 48879
+namedpipe soaw-wait: ret 0x0 err 48879 set yes
+namedpipe ntwfso: ret 0x00000000
+namedpipe ntwfmo-any: ret 0x00000000
+namedpipe ntwfmo-all: ret 0x00000000
+namedpipe soaw-signal: ret 0xFFFFFFFF err 6
+namedpipe rwfso: ret 1 err 48879
+namedpipe rwfso-call: fired 1 timeout 0
+namedpipe rwfso-exit: 0x0
+filemapping wfso: ret 0xFFFFFFFF err 5
+filemapping wfsoex: ret 0xFFFFFFFF err 5
+filemapping wfmo-any: ret 0xFFFFFFFF err 5
+filemapping wfmo-all: ret 0xFFFFFFFF err 5
+filemapping wfmo-any-first: ret 0xFFFFFFFF err 5
+filemapping wfmo-all-first: ret 0xFFFFFFFF err 5
+filemapping wfmo-any-last: ret 0xFFFFFFFF err 5
+filemapping wfmo-all-last: ret 0xFFFFFFFF err 5
+filemapping msgwfmo: ret 0xFFFFFFFF err 5
+filemapping soaw-wait: ret 0xFFFFFFFF err 5 set no
+filemapping ntwfso: ret 0xC0000022
+filemapping ntwfmo-any: ret 0xC0000022
+filemapping ntwfmo-all: ret 0xC0000022
+filemapping soaw-signal: ret 0xFFFFFFFF err 6
+filemapping rwfso-exit: 0xC000070A
+regkey wfso: ret 0xFFFFFFFF err 5
+regkey wfsoex: ret 0xFFFFFFFF err 5
+regkey wfmo-any: ret 0xFFFFFFFF err 5
+regkey wfmo-all: ret 0xFFFFFFFF err 5
+regkey wfmo-any-first: ret 0xFFFFFFFF err 5
+regkey wfmo-all-first: ret 0xFFFFFFFF err 5
+regkey wfmo-any-last: ret 0xFFFFFFFF err 5
+regkey wfmo-all-last: ret 0xFFFFFFFF err 5
+regkey msgwfmo: ret 0xFFFFFFFF err 5
+regkey soaw-wait: ret 0xFFFFFFFF err 5 set no
+regkey ntwfso: ret 0xC0000022
+regkey ntwfmo-any: ret 0xC0000022
+regkey ntwfmo-all: ret 0xC0000022
+regkey soaw-signal: ret 0xFFFFFFFF err 6
+regkey rwfso-exit: 0xC000070A
+hkcu wfso: ret 0xFFFFFFFF err 6
+hkcu wfsoex: ret 0xFFFFFFFF err 6
+hkcu wfmo-any: ret 0xFFFFFFFF err 6
+hkcu wfmo-all: ret 0xFFFFFFFF err 6
+hkcu wfmo-any-first: ret 0xFFFFFFFF err 6
+hkcu wfmo-all-first: ret 0xFFFFFFFF err 6
+hkcu wfmo-any-last: ret 0xFFFFFFFF err 6
+hkcu wfmo-all-last: ret 0xFFFFFFFF err 6
+hkcu msgwfmo: ret 0xFFFFFFFF err 6
+hkcu soaw-wait: ret 0xFFFFFFFF err 6 set no
+hkcu ntwfso: ret 0xC0000008
+hkcu ntwfmo-any: ret 0xC0000008
+hkcu ntwfmo-all: ret 0xC0000008
+hkcu soaw-signal: ret 0xFFFFFFFF err 6
+hkcu rwfso-exit: 0xC000070A
+token wfso: ret 0xFFFFFFFF err 5
+token wfsoex: ret 0xFFFFFFFF err 5
+token wfmo-any: ret 0xFFFFFFFF err 5
+token wfmo-all: ret 0xFFFFFFFF err 5
+token wfmo-any-first: ret 0xFFFFFFFF err 5
+token wfmo-all-first: ret 0xFFFFFFFF err 5
+token wfmo-any-last: ret 0xFFFFFFFF err 5
+token wfmo-all-last: ret 0xFFFFFFFF err 5
+token msgwfmo: ret 0xFFFFFFFF err 5
+token soaw-wait: ret 0xFFFFFFFF err 5 set no
+token ntwfso: ret 0xC0000022
+token ntwfmo-any: ret 0xC0000022
+token ntwfmo-all: ret 0xC0000022
+token soaw-signal: ret 0xFFFFFFFF err 6
+token rwfso-exit: 0xC000070A
+winsta wfso: ret 0xFFFFFFFF err 5
+winsta wfsoex: ret 0xFFFFFFFF err 5
+winsta wfmo-any: ret 0xFFFFFFFF err 5
+winsta wfmo-all: ret 0xFFFFFFFF err 5
+winsta wfmo-any-first: ret 0xFFFFFFFF err 5
+winsta wfmo-all-first: ret 0xFFFFFFFF err 5
+winsta wfmo-any-last: ret 0xFFFFFFFF err 5
+winsta wfmo-all-last: ret 0xFFFFFFFF err 5
+winsta msgwfmo: ret 0xFFFFFFFF err 5
+winsta soaw-wait: ret 0xFFFFFFFF err 5 set no
+winsta ntwfso: ret 0xC0000022
+winsta ntwfmo-any: ret 0xC0000022
+winsta ntwfmo-all: ret 0xC0000022
+winsta soaw-signal: ret 0xFFFFFFFF err 6
+winsta rwfso-exit: 0xC000070A
+desktop wfso: ret 0xFFFFFFFF err 5
+desktop wfsoex: ret 0xFFFFFFFF err 5
+desktop wfmo-any: ret 0xFFFFFFFF err 5
+desktop wfmo-all: ret 0xFFFFFFFF err 5
+desktop wfmo-any-first: ret 0xFFFFFFFF err 5
+desktop wfmo-all-first: ret 0xFFFFFFFF err 5
+desktop wfmo-any-last: ret 0xFFFFFFFF err 5
+desktop wfmo-all-last: ret 0xFFFFFFFF err 5
+desktop msgwfmo: ret 0xFFFFFFFF err 5
+desktop soaw-wait: ret 0xFFFFFFFF err 5 set no
+desktop ntwfso: ret 0xC0000022
+desktop ntwfmo-any: ret 0xC0000022
+desktop ntwfmo-all: ret 0xC0000022
+desktop soaw-signal: ret 0xFFFFFFFF err 6
+desktop rwfso-exit: 0xC000070A
+iocp wfso: ret 0x102 err 48879
+iocp wfsoex: ret 0x102 err 48879
+iocp wfmo-any: ret 0x102 err 48879
+iocp wfmo-all: ret 0xFFFFFFFF err 6
+iocp wfmo-any-first: ret 0x1 err 48879
+iocp wfmo-all-first: ret 0xFFFFFFFF err 6
+iocp wfmo-any-last: ret 0x0 err 48879
+iocp wfmo-all-last: ret 0xFFFFFFFF err 6
+iocp msgwfmo: ret 0x102 err 48879
+iocp soaw-wait: ret 0x102 err 48879 set yes
+iocp ntwfso: ret 0x00000102
+iocp ntwfmo-any: ret 0x00000102
+iocp ntwfmo-all: ret 0xC0000008
+iocp soaw-signal: ret 0xFFFFFFFF err 6
+iocp rwfso-exit: 0xC000070A
+gdi-stock wfso: ret 0xFFFFFFFF err 6
+gdi-stock wfsoex: ret 0xFFFFFFFF err 6
+gdi-stock wfmo-any: ret 0xFFFFFFFF err 6
+gdi-stock wfmo-all: ret 0xFFFFFFFF err 6
+gdi-stock wfmo-any-first: ret 0xFFFFFFFF err 6
+gdi-stock wfmo-all-first: ret 0xFFFFFFFF err 6
+gdi-stock wfmo-any-last: ret 0xFFFFFFFF err 6
+gdi-stock wfmo-all-last: ret 0xFFFFFFFF err 6
+gdi-stock msgwfmo: ret 0xFFFFFFFF err 6
+gdi-stock soaw-wait: ret 0xFFFFFFFF err 6 set no
+gdi-stock ntwfso: ret 0xC0000008
+gdi-stock ntwfmo-any: ret 0xC0000008
+gdi-stock ntwfmo-all: ret 0xC0000008
+gdi-stock soaw-signal: ret 0xFFFFFFFF err 6
+gdi-stock rwfso-exit: 0xC000070A
+gdi-brush wfso: ret 0xFFFFFFFF err 6
+gdi-brush wfsoex: ret 0xFFFFFFFF err 6
+gdi-brush wfmo-any: ret 0xFFFFFFFF err 6
+gdi-brush wfmo-all: ret 0xFFFFFFFF err 6
+gdi-brush wfmo-any-first: ret 0xFFFFFFFF err 6
+gdi-brush wfmo-all-first: ret 0xFFFFFFFF err 6
+gdi-brush wfmo-any-last: ret 0xFFFFFFFF err 6
+gdi-brush wfmo-all-last: ret 0xFFFFFFFF err 6
+gdi-brush msgwfmo: ret 0xFFFFFFFF err 6
+gdi-brush soaw-wait: ret 0xFFFFFFFF err 6 set no
+gdi-brush ntwfso: ret 0xC0000008
+gdi-brush ntwfmo-any: ret 0xC0000008
+gdi-brush ntwfmo-all: ret 0xC0000008
+gdi-brush soaw-signal: ret 0xFFFFFFFF err 6
+gdi-brush rwfso-exit: 0xC000070A
+hwnd-desktop wfso: ret 0xFFFFFFFF err 6
+hwnd-desktop wfsoex: ret 0xFFFFFFFF err 6
+hwnd-desktop wfmo-any: ret 0xFFFFFFFF err 6
+hwnd-desktop wfmo-all: ret 0xFFFFFFFF err 6
+hwnd-desktop wfmo-any-first: ret 0xFFFFFFFF err 6
+hwnd-desktop wfmo-all-first: ret 0xFFFFFFFF err 6
+hwnd-desktop wfmo-any-last: ret 0xFFFFFFFF err 6
+hwnd-desktop wfmo-all-last: ret 0xFFFFFFFF err 6
+hwnd-desktop msgwfmo: ret 0xFFFFFFFF err 6
+hwnd-desktop soaw-wait: ret 0xFFFFFFFF err 6 set no
+hwnd-desktop ntwfso: ret 0xC0000008
+hwnd-desktop ntwfmo-any: ret 0xC0000008
+hwnd-desktop ntwfmo-all: ret 0xC0000008
+hwnd-desktop soaw-signal: ret 0xFFFFFFFF err 6
+hwnd-desktop rwfso-exit: 0xC000070A
+hmodule wfso: ret 0xFFFFFFFF err 6
+hmodule wfsoex: ret 0xFFFFFFFF err 6
+hmodule wfmo-any: ret 0xFFFFFFFF err 6
+hmodule wfmo-all: ret 0xFFFFFFFF err 6
+hmodule wfmo-any-first: ret 0xFFFFFFFF err 6
+hmodule wfmo-all-first: ret 0xFFFFFFFF err 6
+hmodule wfmo-any-last: ret 0xFFFFFFFF err 6
+hmodule wfmo-all-last: ret 0xFFFFFFFF err 6
+hmodule msgwfmo: ret 0xFFFFFFFF err 6
+hmodule soaw-wait: ret 0xFFFFFFFF err 6 set no
+hmodule ntwfso: ret 0xC0000008
+hmodule ntwfmo-any: ret 0xC0000008
+hmodule ntwfmo-all: ret 0xC0000008
+hmodule soaw-signal: ret 0xFFFFFFFF err 6
+hmodule rwfso-exit: 0xC000070A
+heap wfso: ret 0xFFFFFFFF err 6
+heap wfsoex: ret 0xFFFFFFFF err 6
+heap wfmo-any: ret 0xFFFFFFFF err 6
+heap wfmo-all: ret 0xFFFFFFFF err 6
+heap wfmo-any-first: ret 0xFFFFFFFF err 6
+heap wfmo-all-first: ret 0xFFFFFFFF err 6
+heap wfmo-any-last: ret 0xFFFFFFFF err 6
+heap wfmo-all-last: ret 0xFFFFFFFF err 6
+heap msgwfmo: ret 0xFFFFFFFF err 6
+heap soaw-wait: ret 0xFFFFFFFF err 6 set no
+heap ntwfso: ret 0xC0000008
+heap ntwfmo-any: ret 0xC0000008
+heap ntwfmo-all: ret 0xC0000008
+heap soaw-signal: ret 0xFFFFFFFF err 6
+heap rwfso-exit: 0xC000070A
+count0 wfmo-any: ret 0xFFFFFFFF err 87
+count0 wfmo-all: ret 0xFFFFFFFF err 87
+count64 wfmo-any: ret 0x0 err 48879
+count65 wfmo-any: ret 0xFFFFFFFF err 87
+count65 wfmo-all: ret 0xFFFFFFFF err 87
+count0 msgwfmo: ret 0x102 err 48879
+count63 msgwfmo: ret 0x0 err 48879
+count64 msgwfmo: ret 0xFFFFFFFF err 87
+count0 ntwfmo-any: ret 0xC00000EF
+count64 ntwfmo-any: ret 0x00000000
+count65 ntwfmo-any: ret 0xC00000EF
+count65 ntwfmo-all: ret 0xC00000EF
+twice wfmo-any: ret 0x0 err 48879
+twice wfmo-all: ret 0xFFFFFFFF err 87
+twice msgwfmo-all: ret 0xFFFFFFFF err 87
+twice ntwfmo-any: ret 0x00000000
+twice ntwfmo-all: ret 0xC0000030
+twinhandles wfmo-all: ret 0xFFFFFFFF err 87
+twinhandles ntwfmo-all: ret 0xC0000030

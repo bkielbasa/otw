@@ -1296,6 +1296,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                     }
                     new
                 });
+                if let Some(new) = new.filter(|_| source == me && target == me && own_sync(p(1))) {
+                    // (As below: the copy's access, #1373.)
+                    let granted = sync::access::on_duplicate_object(sync::access::of(ctx, p(1)), p(4), p(6));
+                    sync::access::set(ctx, new, granted);
+                }
                 if close_source && !close_here {
                     sync::close(ctx, p(1));
                 }
@@ -1347,6 +1352,13 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                     }
                     new
                 });
+                if let Some(new) = new.filter(|_| target == me) {
+                    // The copy's access: the source's, or what was asked
+                    // for (#1373: one without SYNCHRONIZE cannot be
+                    // waited on).
+                    let granted = sync::access::on_duplicate_object(sync::access::of(ctx, p(1)), p(4), p(6));
+                    sync::access::set(ctx, new, granted);
+                }
                 if close_source {
                     sync::close(ctx, p(1));
                 }

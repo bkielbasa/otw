@@ -152,6 +152,21 @@ pub fn on_duplicate(kind: Kind, source: u32, desired: u32, options: u32) -> u32 
     }
 }
 
+/// DuplicateHandle's grant for an event, mutex, semaphore or timer
+/// (#1373): the source's for DUPLICATE_SAME_ACCESS, else the specific and
+/// standard rights asked for (an event duplicated with EVENT_MODIFY_STATE
+/// alone cannot be waited on: ERROR_ACCESS_DENIED). Generic rights and
+/// MAXIMUM_ALLOWED are not mapped for these: every right.
+pub fn on_duplicate_object(source: u32, desired: u32, options: u32) -> u32 {
+    if options & DUPLICATE_SAME_ACCESS != 0 {
+        source
+    } else if desired & (GENERIC_ALL | GENERIC_EXECUTE | GENERIC_WRITE | GENERIC_READ | MAXIMUM_ALLOWED) != 0 {
+        ALL_ACCESS
+    } else {
+        desired & ALL_ACCESS
+    }
+}
+
 /// Whether this process's `handle` is a thread's or a process's (a
 /// started program's PROCESS_INFORMATION.hThread a thread's) or a file
 /// mapping's; None for other handles.

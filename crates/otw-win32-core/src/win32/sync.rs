@@ -27,6 +27,7 @@ mod wait;
 mod trace;
 mod dispatch;
 pub mod access;
+pub mod refuse;
 pub use self::{objects::*, locks::*, threads::*, schedule::*, wait::*, trace::*, dispatch::*};
 pub(crate) use self::launch::*;
 
@@ -110,6 +111,9 @@ pub struct Wait {
     /// The handles that are a console's input (handle, console): signalled
     /// while input waits in the console.
     inputs: Vec<(u32, u32)>,
+    /// The handles that are never signalled as OTW keeps them (a
+    /// console's output, an empty completion port, a job: #1373).
+    never: Vec<u32>,
     /// SuspendThread on the waiting thread itself (#642): the wait ends
     /// once the thread is resumed, and only then.
     until_resumed: bool,
@@ -483,6 +487,8 @@ mod access_tests;
 mod map_access_tests;
 #[cfg(test)]
 mod pseudo_wait_tests;
+#[cfg(test)]
+mod refuse_tests;
 
 /// Command lines are Unicode end to end (#726): what a W caller starts a
 /// program with reaches it whole (GetCommandLineW, wide argv, `_wcmdln`,

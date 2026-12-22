@@ -186,7 +186,16 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // (flags, timeout, count, handles, &index): COWAIT_WAITALL 1,
             // COWAIT_ALERTABLE 2.
             let flags = p(0);
-            let result = win32(ctx, memory, "KERNEL32.dll", "WaitForMultipleObjectsEx", &[p(2), p(3), flags & 1, p(1), u32::from(flags & 2 != 0)]);
+            // (No handles: a wait for the time alone, as before
+            // WaitForMultipleObjects refused a count of 0, #1373.)
+            let result = if p(2) == 0 {
+                match win32(ctx, memory, "KERNEL32.dll", "SleepEx", &[p(1), u32::from(flags & 2 != 0)]) {
+                    0 => 0x102,
+                    other => other,
+                }
+            } else {
+                win32(ctx, memory, "KERNEL32.dll", "WaitForMultipleObjectsEx", &[p(2), p(3), flags & 1, p(1), u32::from(flags & 2 != 0)])
+            };
             match result {
                 0x102 => RPC_S_CALLPENDING,
                 u32::MAX => 0x8007_0006,

@@ -248,10 +248,15 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
     // A handle the program closed fails the wait; one closed while the
     // wait was under way (it came off the CPU and makes the call again)
     // does not: the wait holds its object, as on Windows.
-    if previous.is_none() && wait.handles.iter().any(|&h| was_closed(ctx, h)) {
-        ctx.shared.borrow_mut().last_error = ERROR_INVALID_HANDLE;
-        return Outcome::Failed;
+    // So do a value that is no handle and one a wait refuses (#1373:
+    // `refuse`).
+    if previous.is_none() {
+        if let Some(refusal) = refuse::first_refusal(ctx, &wait.handles, wait.all) {
+            ctx.shared.borrow_mut().last_error = refusal.error();
+            return Outcome::Failed;
+        }
     }
+    wait.never = wait.handles.iter().copied().filter(|&h| refuse::never_signalled(ctx, h)).collect();
     // The console input handles among the handles (the others are the
     // synchronisation objects, and not a console's).
     wait.inputs = {

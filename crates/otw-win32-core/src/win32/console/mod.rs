@@ -574,6 +574,12 @@ pub fn input_of(pid: u32, handle: u32) -> Option<u32> {
     })
 }
 
+/// Whether `handle` of process `pid` names a console screen buffer (its
+/// output): never signalled for a wait (#1373).
+pub fn is_screen(pid: u32, handle: u32) -> bool {
+    with(|s| matches!(s.target(pid, handle), Some(Target::Screen(..))))
+}
+
 /// Whether input waits in console `console` (a record, or a character put
 /// back): what its input handle being signalled means.
 pub fn input_waiting(console: u32) -> bool {

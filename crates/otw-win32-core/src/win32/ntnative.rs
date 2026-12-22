@@ -322,7 +322,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 if timeout < 0 { ((-timeout) / 10_000).min(u32::MAX as i64 - 1) as u32 } else { 0 }
             };
             let result = win32(ctx, memory, "KERNEL32.dll", "WaitForSingleObject", &[p(0), milliseconds]);
-            done(if result == u32::MAX { STATUS_INVALID_HANDLE } else { result })
+            // (STATUS_INVALID_HANDLE, or STATUS_ACCESS_DENIED for a handle
+            // without SYNCHRONIZE or of a kind that cannot be waited on,
+            // #1373.)
+            done(if result == u32::MAX { crate::win32::sync::refuse::wait_status(ctx.shared.borrow().last_error) } else { result })
         }
         // (flags, base, reserve, commit, lock, parameters): HeapCreate.
         "RtlCreateHeap" => Some(ApiOutcome::wide(u64::from(win32(ctx, memory, "KERNEL32.dll", "HeapCreate", &[0, p(3), p(2)])), count)),

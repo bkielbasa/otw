@@ -210,6 +210,11 @@ fn thread_desktop(r: &Registry, pid: u32, thread: u32) -> u32 {
     r.processes.get(&pid).and_then(|e| e.thread_desktops.get(&thread).copied()).unwrap_or_else(|| process_desktop(r, pid))
 }
 
+/// Whether `handle` of process `pid` is a window station's or a desktop's.
+pub fn is_object(pid: u32, handle: u32) -> bool {
+    with(|r| r.objects.resolve(pid, handle).is_some())
+}
+
 /// The desktop process `pid` (and so its windows) is on.
 pub fn desktop_of(pid: u32) -> u32 {
     if !any_alternate() {

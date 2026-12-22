@@ -665,7 +665,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 if timeout < 0 { ((-timeout) / 10_000).min(u32::MAX as i64 - 1) as u32 } else { 0 }
             };
             let result = signal_and_wait(ctx, memory, p(0), p(1), milliseconds);
-            done(if result == u32::MAX { 0xC000_0008 } else { result })
+            // (STATUS_INVALID_HANDLE, or STATUS_ACCESS_DENIED, #1373.)
+            done(if result == u32::MAX { crate::win32::sync::refuse::wait_status(ctx.shared.borrow().last_error) } else { result })
         }
         // (to signal, to wait for, milliseconds, alertable): the object
         // signalled (an event, a mutex released, a semaphore released
@@ -689,14 +690,33 @@ fn signal_and_wait(ctx: &ApiContext, memory: &mut dyn GuestMemory, signal: u32, 
     let thread = memory.current_thread();
     let call = [signal, wait, milliseconds];
     if sync::made_again(ctx, thread, "SignalObjectAndWait", &call).is_none() {
+        // A handle the wait refuses fails the call before anything is
+        // signalled; one to signal that is no event, mutex or semaphore
+        // fails it with ERROR_INVALID_HANDLE, an event's without
+        // EVENT_MODIFY_STATE with ERROR_ACCESS_DENIED (#1373, measured:
+        // `sync::refuse`).
+        if let Some(refusal) = sync::refuse::refusal(ctx, wait) {
+            ctx.shared.borrow_mut().last_error = refusal.error();
+            return u32::MAX;
+        }
         // By the object's kind (SetEvent answers TRUE for any handle that
         // is not an event: tried first, it left mutexes and semaphores
         // as they were).
         // (One shared with other processes too, #291.)
-        let signalled = match sync::object_kind(ctx, signal) {
+        const EVENT_MODIFY_STATE: u32 = 2;
+        let kind = sync::refuse::signal_kind(ctx, signal);
+        if kind == Some(sync::ObjectKind::Event) && sync::access::denies(ctx, signal, EVENT_MODIFY_STATE) {
+            ctx.shared.borrow_mut().last_error = 5; // ERROR_ACCESS_DENIED
+            return u32::MAX;
+        }
+        let signalled = match kind {
             Some(sync::ObjectKind::Mutex) => win32(ctx, memory, "ReleaseMutex", &[signal]),
             Some(sync::ObjectKind::Semaphore) => win32(ctx, memory, "ReleaseSemaphore", &[signal, 1, 0]),
-            _ => kernel(ctx, memory, "SetEvent", &[signal]),
+            Some(sync::ObjectKind::Event) => kernel(ctx, memory, "SetEvent", &[signal]),
+            _ => {
+                ctx.shared.borrow_mut().last_error = 6; // ERROR_INVALID_HANDLE
+                0
+            }
         } != 0;
         if !signalled {
             // (ReleaseMutex of a mutex the thread does not own, or a

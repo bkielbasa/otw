@@ -520,7 +520,9 @@ pub(super) fn adopt(ctx: &ApiContext, handle: u32) {
 }
 
 /// Whether `handle` is signalled for thread `thread`. Handles that are not
-/// synchronisation objects (files, processes) count as signalled.
+/// synchronisation objects (files, pipes) count as signalled; a wait has
+/// refused the values that are no handle and the kinds Windows refuses
+/// (`refuse`, #1373), and keeps those never signalled in `Wait::never`.
 pub(super) fn signaled(sync: &SyncState, handle: u32, thread: u32) -> bool {
     if let Some(&pid) = sync.shared.get(&handle) {
         return crate::win32::kobj::with(|k| k.sync_signaled(pid, handle, thread)).unwrap_or(true);
@@ -549,6 +551,7 @@ fn local_signaled(sync: &SyncState, handle: u32, thread: u32) -> bool {
 pub(super) fn signaled_in(sync: &SyncState, wait: &Wait, handle: u32, thread: u32) -> bool {
     match wait.inputs.iter().find(|(h, _)| *h == handle) {
         Some(&(_, console)) => crate::win32::console::input_waiting(console),
+        None if wait.never.contains(&handle) => false,
         None => signaled(sync, handle, thread),
     }
 }
@@ -654,6 +657,9 @@ fn take_if_set(sync: &mut SyncState, mut kernel: Option<&mut crate::win32::kobj:
     let set = |sync: &SyncState, kernel: Option<&crate::win32::kobj::Kernel>, handle: u32| {
         if let Some(&(_, waiting)) = inputs.iter().find(|(h, _)| *h == handle) {
             return waiting;
+        }
+        if wait.never.contains(&handle) {
+            return false;
         }
         match (sync.shared.get(&handle), kernel) {
             (Some(&pid), Some(kernel)) => kernel.sync_signaled(pid, handle, thread).unwrap_or(true),

@@ -1,0 +1,365 @@
+//! A wait on a value that is no handle, or on a handle it refuses, fails
+//! as on Windows (#1373), replayed against what Windows printed for
+//! `wait1373.c` (`testdata/wait1373-windows.txt`, the same on Server 2025
+//! and 2022, 64-bit and 32-bit): WaitForSingleObject(Ex),
+//! WaitForMultipleObjects (any and all, the handle alone, first or last
+//! beside a signalled event), MsgWaitForMultipleObjects,
+//! SignalObjectAndWait (the handle waited on, and signalled),
+//! NtWaitForSingleObject, for each kind of handle OTW makes; then the
+//! counts and the handles named twice.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use crate::kernel::syscall::{Args, SystemCalls};
+use crate::win32::nt::thread_info_tests::image;
+use crate::win32::nt6::testing::{Calls, Sparse};
+use crate::win32::{ApiContext, GuestMemory, ImportName};
+
+const WINDOWS: &str = include_str!("../testdata/wait1373-windows.txt");
+/// GetLastError before each call.
+const SENTINEL: u32 = 0xBEEF;
+const OUT: u32 = 0x6200;
+const HANDLES: u32 = 0x6400;
+const TEXT: u32 = 0x6800;
+const WORKER: u32 = 0x40_2000;
+
+/// The calls of each kind's lines OTW answers (not the thread pool's,
+/// `rwfso`, nor NtWaitForMultipleObjects, which OTW does not have).
+const CALLS: &[&str] = &[
+    "wfso", "wfsoex", "wfmo-any", "wfmo-all", "wfmo-any-first", "wfmo-all-first", "wfmo-any-last", "wfmo-all-last", "msgwfmo", "soaw-wait", "ntwfso", "soaw-signal",
+];
+
+struct Probe<'a> {
+    ctx: &'a ApiContext,
+    m: &'a mut dyn GuestMemory,
+    wide: bool,
+    /// The signalled manual-reset event of the probe.
+    set: u64,
+    out: Vec<String>,
+}
+
+impl Probe<'_> {
+    fn call(&mut self, dll: &str, name: &str, args: &[u64]) -> (u64, u32) {
+        self.ctx.shared.borrow_mut().last_error = SENTINEL;
+        let teb = self.m.current_tib();
+        self.m.write_u32(teb + crate::win32::native::TEB_LAST_ERROR, SENTINEL).unwrap();
+        let import = ImportName::ByName(name.into());
+        let outcome = SystemCalls::call(self.ctx, &mut *self.m, dll, &import, &Args::from_wide(args, self.wide), 0).unwrap_or_else(|| panic!("{name}"));
+        let value = if self.wide { outcome.wide.unwrap_or(u64::from(outcome.value)) } else { u64::from(outcome.value) };
+        (value, self.ctx.shared.borrow().last_error)
+    }
+
+    fn k32(&mut self, name: &str, args: &[u64]) -> (u64, u32) {
+        self.call("KERNEL32.dll", name, args)
+    }
+
+    /// A pointer-sized value: -1 and the like as the program has them.
+    fn value(&self, value: i64) -> u64 {
+        if self.wide { value as u64 } else { u64::from(value as u32) }
+    }
+
+    fn handles(&mut self, handles: &[u64]) -> u64 {
+        for (i, &h) in handles.iter().enumerate() {
+            if self.wide {
+                self.m.write_bytes(HANDLES + i as u32 * 8, &h.to_le_bytes()).unwrap();
+            } else {
+                self.m.write_u32(HANDLES + i as u32 * 4, h as u32).unwrap();
+            }
+        }
+        u64::from(HANDLES)
+    }
+
+    fn out_handle(&mut self) -> u64 {
+        if self.wide { self.m.read_u64(OUT).unwrap() } else { u64::from(self.m.read_u32(OUT).unwrap()) }
+    }
+
+    fn text(&mut self, text: &str) -> u64 {
+        let units: Vec<u8> = text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+        self.m.write_bytes(TEXT, &units).unwrap();
+        u64::from(TEXT)
+    }
+
+    fn line(&mut self, kind: &str, call: &str, (value, error): (u64, u32)) {
+        self.out.push(format!("{kind} {call}: ret 0x{:X} err {error}", value as u32));
+    }
+
+    fn event(&mut self, signalled: bool) -> u64 {
+        self.k32("CreateEventW", &[0, 1, u64::from(signalled), 0]).0
+    }
+
+    fn wfmo(&mut self, handles: &[u64], all: bool) -> (u64, u32) {
+        let at = self.handles(handles);
+        self.k32("WaitForMultipleObjects", &[handles.len() as u64, at, u64::from(all), 0])
+    }
+
+    /// The probe's lines of one kind.
+    fn probe(&mut self, kind: &str, h: u64) {
+        let set = self.set;
+        let r = self.k32("WaitForSingleObject", &[h, 0]);
+        self.line(kind, "wfso", r);
+        let r = self.k32("WaitForSingleObjectEx", &[h, 0, 0]);
+        self.line(kind, "wfsoex", r);
+        for (call, handles, all) in [
+            ("wfmo-any", vec![h], false),
+            ("wfmo-all", vec![h], true),
+            ("wfmo-any-first", vec![h, set], false),
+            ("wfmo-all-first", vec![h, set], true),
+            ("wfmo-any-last", vec![set, h], false),
+            ("wfmo-all-last", vec![set, h], true),
+        ] {
+            let r = self.wfmo(&handles, all);
+            self.line(kind, call, r);
+        }
+        let at = self.handles(&[h]);
+        let r = self.call("USER32.dll", "MsgWaitForMultipleObjects", &[1, at, 0, 0, 0x4FF]);
+        self.line(kind, "msgwfmo", r);
+        let fresh = self.event(false);
+        let (value, error) = self.k32("SignalObjectAndWait", &[fresh, h, 0, 0]);
+        let set_now = self.k32("WaitForSingleObject", &[fresh, 0]).0 == 0;
+        self.out.push(format!("{kind} soaw-wait: ret 0x{:X} err {error} set {}", value as u32, if set_now { "yes" } else { "no" }));
+        self.k32("CloseHandle", &[fresh]);
+        self.m.write_bytes(OUT, &0i64.to_le_bytes()).unwrap();
+        let (status, _) = self.call("ntdll.dll", "NtWaitForSingleObject", &[h, 0, u64::from(OUT)]);
+        self.out.push(format!("{kind} ntwfso: ret 0x{:08X}", status as u32));
+        let r = self.k32("SignalObjectAndWait", &[h, set, 0, 0]);
+        self.line(kind, "soaw-signal", r);
+    }
+
+    /// The probe's `counts` lines OTW answers.
+    fn counts(&mut self) {
+        let set = self.set;
+        let many = vec![set; 70];
+        let at = self.handles(&many);
+        for (kind, call, count, all) in [("count0", "wfmo-any", 0, 0), ("count0", "wfmo-all", 0, 1), ("count64", "wfmo-any", 64, 0), ("count65", "wfmo-any", 65, 0), ("count65", "wfmo-all", 65, 1)] {
+            let r = self.k32("WaitForMultipleObjects", &[count, at, all, 0]);
+            self.line(kind, call, r);
+        }
+        for (kind, count) in [("count0", 0), ("count63", 63), ("count64", 64)] {
+            let r = self.call("USER32.dll", "MsgWaitForMultipleObjects", &[count, if count == 0 { 0 } else { at }, 0, 0, 0x4FF]);
+            self.line(kind, "msgwfmo", r);
+        }
+        let r = self.wfmo(&[set, set], false);
+        self.line("twice", "wfmo-any", r);
+        let r = self.wfmo(&[set, set], true);
+        self.line("twice", "wfmo-all", r);
+        let at = self.handles(&[set, set]);
+        let r = self.call("USER32.dll", "MsgWaitForMultipleObjects", &[2, at, 1, 0, 0x4FF]);
+        self.line("twice", "msgwfmo-all", r);
+        let me = self.value(-1);
+        self.k32("DuplicateHandle", &[me, set, me, u64::from(OUT), 0, 0, 2]);
+        let twin = self.out_handle();
+        let r = self.wfmo(&[set, twin], true);
+        self.line("twinhandles", "wfmo-all", r);
+    }
+
+    /// An event duplicated with `access` alone.
+    fn duplicate(&mut self, access: u64) -> u64 {
+        let event = self.event(true);
+        let me = self.value(-1);
+        self.k32("DuplicateHandle", &[me, event, me, u64::from(OUT), access, 0, 0]);
+        self.out_handle()
+    }
+
+    /// The kinds OTW makes, by the probe's names.
+    fn make(&mut self, kind: &str) -> Option<u64> {
+        let me = self.value(-1);
+        Some(match kind {
+            "event-set" => self.set,
+            "event-unset" => self.event(false),
+            "null" => 0,
+            "closed" => {
+                let event = self.event(true);
+                self.k32("CloseHandle", &[event]);
+                event
+            }
+            "vdeadbeec" => 0xDEAD_BEEC,
+            "event-nosync" => self.duplicate(2),
+            "event-synconly" => self.duplicate(0x0010_0000),
+            "job" => self.k32("CreateJobObjectW", &[0, 0]).0,
+            "timer" => self.k32("CreateWaitableTimerW", &[0, 1, 0]).0,
+            "semaphore0" => self.k32("CreateSemaphoreW", &[0, 0, 1, 0]).0,
+            "mutex" => self.k32("CreateMutexW", &[0, 0, 0]).0,
+            "process" => {
+                self.k32("DuplicateHandle", &[me, me, me, u64::from(OUT), 0, 0, 2]);
+                self.out_handle()
+            }
+            "thread-suspended" => self.k32("CreateThread", &[0, 0, u64::from(WORKER), 0, 4, 0]).0,
+            "filemapping" => self.k32("CreateFileMappingW", &[me, 0, 4, 0, 4096, 0]).0,
+            "regkey" => {
+                let name = self.text("Software");
+                let (error, _) = self.call("ADVAPI32.dll", "RegCreateKeyExW", &[0x8000_0001, name, 0, 0, 0, 0xF003F, 0, u64::from(OUT), 0]);
+                assert_eq!(error, 0, "RegCreateKeyExW");
+                self.out_handle()
+            }
+            "hkcu" => 0x8000_0001,
+            // (ADVAPI32's token calls are a 64-bit process's here.)
+            "token" if self.wide => {
+                let r = self.call("ADVAPI32.dll", "OpenProcessToken", &[me, 8, u64::from(OUT)]);
+                assert_eq!(r.0, 1, "OpenProcessToken: {r:?}");
+                self.out_handle()
+            }
+            "winsta" => self.call("USER32.dll", "GetProcessWindowStation", &[]).0,
+            "desktop" => {
+                let thread = u64::from(self.m.current_thread());
+                self.call("USER32.dll", "GetThreadDesktop", &[thread]).0
+            }
+            "iocp" => self.k32("CreateIoCompletionPort", &[me, 0, 0, 0]).0,
+            "gdi-stock" => self.call("GDI32.dll", "GetStockObject", &[0]).0,
+            "gdi-brush" => self.call("GDI32.dll", "CreateSolidBrush", &[0x0003_0201]).0,
+            _ => return None,
+        })
+    }
+}
+
+/// `f` with a probe of a process of its own (64-bit or 32-bit).
+fn with_probe<R>(wide: bool, f: impl FnOnce(&mut Probe) -> R) -> R {
+    let ctx = ApiContext::default();
+    let pid = crate::win32::kobj::with(|k| k.new_pid(0, false));
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        shared.x64 = wide;
+        shared.pid = pid;
+    }
+    let mut memory = Calls::new(Sparse::new(if wide { 8 } else { 4 }));
+    image(&mut memory);
+    let mut p = Probe { ctx: &ctx, m: &mut memory, wide, set: 0, out: Vec::new() };
+    p.set = p.event(true);
+    f(&mut p)
+}
+
+/// OTW's lines of the probe, for the kinds it makes.
+fn lines(wide: bool) -> (Vec<String>, Vec<&'static str>) {
+    with_probe(wide, |p| {
+        let mut kinds = Vec::new();
+        for kind in KINDS {
+            if let Some(h) = p.make(kind) {
+                assert!(h != 0 || *kind == "null", "{kind} not made");
+                p.probe(kind, h);
+                kinds.push(*kind);
+            }
+        }
+        p.counts();
+        (std::mem::take(&mut p.out), kinds)
+    })
+}
+
+/// The probe's kinds, in its order.
+const KINDS: &[&str] = &[
+    "event-set", "event-unset", "null", "closed", "v1234", "vdeadbeec", "event-set+3", "event-nosync", "event-synconly", "file", "conin", "conout", "job", "timer", "semaphore0", "mutex", "process",
+    "thread-suspended", "thread-ended", "changenotify", "pipe-read", "pipe-write", "namedpipe", "filemapping", "regkey", "hkcu", "token", "winsta", "desktop", "iocp", "gdi-stock", "gdi-brush",
+    "hwnd-desktop", "hmodule", "heap",
+];
+
+/// Windows' lines of the kinds and calls OTW answers.
+fn windows(kinds: &[&str]) -> Vec<String> {
+    let counts = ["count0 wfmo-", "count0 msgwfmo", "count63 msgwfmo", "count64 wfmo-any", "count64 msgwfmo", "count65 wfmo-", "twice wfmo-", "twice msgwfmo", "twinhandles wfmo-"];
+    WINDOWS
+        .lines()
+        .filter(|line| {
+            let mut words = line.split(' ');
+            let (kind, call) = (words.next().unwrap_or(""), words.next().unwrap_or("").trim_end_matches(':'));
+            (kinds.contains(&kind) && CALLS.contains(&call)) || counts.iter().any(|c| line.starts_with(c))
+        })
+        .map(str::to_string)
+        .collect()
+}
+
+fn replay(wide: bool) {
+    let (ours, kinds) = lines(wide);
+    let windows = windows(&kinds);
+    let differ: Vec<String> = ours.iter().zip(&windows).filter(|(o, w)| o != w).map(|(o, w)| format!("\n ours: {o}\n Windows: {w}")).collect();
+    assert!(differ.is_empty(), "{}", differ.concat());
+    assert_eq!(ours.len(), windows.len(), "{ours:#?}");
+}
+
+#[test]
+fn a_64_bit_programs_waits_refuse_what_windows_refuses() {
+    replay(true);
+}
+
+#[test]
+fn a_32_bit_programs_waits_refuse_what_windows_refuses() {
+    replay(false);
+}
+
+/// A value OTW knows nothing of (one its stand-in handles with no object
+/// behind them may have) keeps the old answer: signalled. Windows fails
+/// 0x1234 (`v1234`), which OTW cannot tell from a stand-in.
+#[test]
+fn a_value_otw_knows_nothing_of_still_counts_as_signalled() {
+    with_probe(true, |p| {
+        assert_eq!(p.k32("WaitForSingleObject", &[0x1234, 0]), (0, SENTINEL));
+    });
+}
+
+/// A window passed as a handle is no handle (`hwnd-desktop`).
+#[test]
+fn a_wait_on_a_window_fails_with_an_invalid_handle() {
+    with_probe(true, |p| {
+        let hwnd = p.ctx.shared.borrow_mut().new_hwnd();
+        let (value, error) = p.k32("WaitForSingleObject", &[u64::from(hwnd), 0]);
+        assert_eq!((value as u32, error), (u32::MAX, 6));
+        let at = p.handles(&[p.set, u64::from(hwnd)]);
+        let (value, error) = p.k32("WaitForMultipleObjects", &[2, at, 0, 0]);
+        assert_eq!((value as u32, error), (u32::MAX, 6));
+    });
+}
+
+/// NtSignalAndWaitForSingleObject: the wait's handle looked at first,
+/// nothing signalled, the NTSTATUS of the refusal.
+#[test]
+fn nt_signal_and_wait_refuses_before_it_signals() {
+    with_probe(true, |p| {
+        let event = p.event(false);
+        p.m.write_bytes(OUT, &0i64.to_le_bytes()).unwrap();
+        let (status, _) = p.call("ntdll.dll", "NtSignalAndWaitForSingleObject", &[event, 0xDEAD_BEEC, 0, u64::from(OUT)]);
+        assert_eq!(status as u32, 0xC000_0008);
+        assert_eq!(p.k32("WaitForSingleObject", &[event, 0]).0, 0x102, "not signalled");
+        let mapping = p.make("filemapping").unwrap();
+        let (status, _) = p.call("ntdll.dll", "NtSignalAndWaitForSingleObject", &[event, mapping, 0, u64::from(OUT)]);
+        assert_eq!(status as u32, 0xC000_0022);
+        assert_eq!(p.k32("WaitForSingleObject", &[event, 0]).0, 0x102, "not signalled");
+    });
+}
+
+/// RegisterWaitForSingleObject of NULL: FALSE with ERROR_INVALID_PARAMETER
+/// (`null rwfso`).
+#[test]
+fn registering_a_wait_on_null_fails_with_an_invalid_parameter() {
+    with_probe(true, |p| {
+        assert_eq!(p.k32("RegisterWaitForSingleObject", &[u64::from(OUT), 0, 0x1000, 0, 0, 8]), (0, 87));
+    });
+}
+
+/// CoWaitForMultipleHandles of no handles waits its time, as before
+/// WaitForMultipleObjects refused a count of 0: RPC_S_CALLPENDING.
+#[test]
+fn co_wait_for_no_handles_waits_its_time() {
+    with_probe(true, |p| {
+        let (result, _) = p.call("ole32.dll", "CoWaitForMultipleHandles", &[0, 0, 0, 0, u64::from(OUT)]);
+        assert_eq!(result as u32, 0x8001_0115);
+    });
+}
+
+/// A job (empty, no time limit) is never signalled: a wait on it times out.
+#[test]
+fn a_wait_on_a_job_times_out() {
+    with_probe(false, |p| {
+        let job = p.make("job").unwrap();
+        assert_eq!(p.k32("WaitForSingleObject", &[job, 10]).0, 0x102);
+    });
+}
+
+/// The grants of a duplicated event: the source's, or the rights asked for
+/// (generic ones not mapped: all).
+#[test]
+fn a_duplicated_events_access_is_what_was_asked_for() {
+    use super::access::{on_duplicate_object, ALL_ACCESS};
+    assert_eq!(on_duplicate_object(ALL_ACCESS, 2, 0), 2);
+    assert_eq!(on_duplicate_object(2, 0, 2), 2);
+    assert_eq!(on_duplicate_object(2, 0x8000_0000, 0), ALL_ACCESS);
+    assert_eq!(on_duplicate_object(2, 0x0010_0000, 0), 0x0010_0000);
+}

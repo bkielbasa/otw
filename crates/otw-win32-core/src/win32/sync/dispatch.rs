@@ -181,11 +181,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "WaitForSingleObject" | "WaitForSingleObjectEx" => {
             // (handle, timeout[, alertable])
             let alertable = name == "WaitForSingleObjectEx" && args[2] != 0;
-            if super::access::denies(ctx, args[0], super::access::SYNCHRONIZE) {
-                // A process or thread handle without SYNCHRONIZE (#1336).
-                ctx.shared.borrow_mut().last_error = 5; // ERROR_ACCESS_DENIED
-                return ok(WAIT_FAILED);
-            }
+            // (A handle without SYNCHRONIZE, #1336, and a value that is no
+            // handle, #1373, fail the wait: `refuse`.)
             if trace_semaphores() && matches!(ctx.shared.borrow().sync.objects.get(&args[0]), Some(Object::Semaphore { .. })) {
                 let stack = crate::win32::seh64::stack_places(ctx, memory, 8);
                 eprintln!("[sem] thread {} waits for {:#x} ({} ms): {stack}", thread_label(thread), args[0], args[1] as i32);
@@ -204,9 +201,20 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 "WaitForMultipleObjectsEx" => (args[2] != 0, args[3], args[4] != 0),
                 _ => (args[2] != 0, args[3], false),
             };
-            let size = memory.ptr_size();
-            let handles: Vec<u32> = (0..args[0].min(64)).map(|i| memory.read_ptr(args[1] + i * size).unwrap_or(0) as u32).collect();
             let messages = name.starts_with("MsgWait");
+            // 1 to 64 handles; 0 to 63 with the messages (#1373).
+            let counts = if messages { 0..=63 } else { 1..=64 };
+            if !counts.contains(&args[0]) {
+                ctx.shared.borrow_mut().last_error = super::refuse::ERROR_INVALID_PARAMETER;
+                return ok(WAIT_FAILED);
+            }
+            let size = memory.ptr_size();
+            let handles: Vec<u32> = (0..args[0]).map(|i| memory.read_ptr(args[1] + i * size).unwrap_or(0) as u32).collect();
+            // A wait for all on one object twice (#1373).
+            if all && super::refuse::names_twice(ctx, &handles) {
+                ctx.shared.borrow_mut().last_error = super::refuse::ERROR_INVALID_PARAMETER;
+                return ok(WAIT_FAILED);
+            }
             let spec = Wait { handles, all, messages, alertable, ..Wait::default() };
             if !messages {
                 let outcome = wait(ctx, memory, spec, timeout);

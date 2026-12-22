@@ -1323,7 +1323,13 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         // (&wait, object, callback, context, timeout, flags): a thread of
         // its own waits and calls back (`waits`), in 32-bit processes too
-        // (#237).
+        // (#237). NULL is ERROR_INVALID_PARAMETER (#1373, measured; on
+        // Windows another value a wait refuses ends the process with
+        // STATUS_THREADPOOL_HANDLE_EXCEPTION, here the wait never calls).
+        "RegisterWaitForSingleObject" if p(1) == 0 => {
+            set_error(ctx, 87);
+            ok(0)
+        }
         "RegisterWaitForSingleObject" => match crate::win32::waits::register(ctx, memory, p(1), arg(2), arg(3), p(4), p(5)) {
             Some(wait) => {
                 let _ = memory.write_ptr(p(0), u64::from(wait));
