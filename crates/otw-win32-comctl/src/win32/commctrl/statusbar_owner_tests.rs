@@ -12,6 +12,8 @@ use super::*;
 
 const V5: &str = include_str!("../testdata/sb1302-windows.txt");
 const V6: &str = include_str!("../testdata/sb1302v6-windows.txt");
+const PRINT_V5: &str = include_str!("../testdata/sb1343-windows.txt");
+const PRINT_V6: &str = include_str!("../testdata/sb1343v6-windows.txt");
 const PARENT: u32 = 0x600;
 const PARENT_PROC: u32 = 0x40_6100;
 const BAR: u32 = 0x700;
@@ -37,6 +39,8 @@ const BUFFER: u32 = 0x2_3000;
 #[derive(Debug)]
 struct Seen {
     wparam: u32,
+    /// The DRAWITEMSTRUCT's hDC.
+    dc: u32,
     /// CtlType, CtlID, itemID, itemAction, itemState, hwndItem.
     fields: [u32; 6],
     rect: Rect,
@@ -75,7 +79,7 @@ impl Program {
             let dc = &shared.gdi.dcs[&hdc].attrs;
             (dc.font, dc.text_color, dc.bk_color, dc.bk_mode, dc.text_align, dc.clip.as_ref().map(|c| c.bounds()))
         };
-        self.drawn.push(Seen { wparam, fields, rect, data, font, text, bk, bk_mode, align, clip });
+        self.drawn.push(Seen { wparam, dc: hdc, fields, rect, data, font, text, bk, bk_mode, align, clip });
         if self.fill {
             gdi::with_dc(&ctx, self, hdc, |target, dctx| {
                 target.fill_rect(dctx.rect(rect.left, rect.top, rect.right, rect.bottom), &crate::win32::gfx::Fill::Solid(GREEN), crate::win32::gfx::R2_COPYPEN, dctx.brush_origin(), dctx.mono);
@@ -655,4 +659,50 @@ fn a_64_bit_programs_owner_drawn_value_comes_back_whole() {
     set_owner(&ctx, &mut program, 0, 0x8000_0000);
     assert_eq!(program.drawn.last().unwrap().data, 0x8000_0000);
     assert_eq!(status_proc(&ctx, &mut program, BAR, SB_GETTEXTW, 0, 0), 0x8000_0000);
+}
+
+/// #1344, as Windows (sb1303.c round 1343, run 50987798704, Windows
+/// Server 2025 and 2022, comctl32 5 and 6, `testdata/sb1343-windows.txt`
+/// and `sb1343v6-windows.txt`): a bar painted by WM_PRINTCLIENT (with
+/// PRF_CLIENT, with PRF_ERASEBKGND too, with no flag) or by WM_PAINT with
+/// a DC in wParam answers 0 and sends one WM_DRAWITEM for its
+/// owner-drawn part whose hDC is the caller's DC, rcItem the same as when
+/// the bar paints itself, and what the parent draws is in the caller's
+/// bitmap.
+#[test]
+fn an_owner_drawn_part_painted_for_a_print_carries_the_callers_dc() {
+    use crate::win32::gdi::{Bitmap, GdiObject};
+    for (text, themed) in [(PRINT_V5, false), (PRINT_V6, true)] {
+        let lines: Vec<&str> = text.lines().skip_while(|l| *l != "round print").skip(1).collect();
+        assert_eq!(lines.len(), 4, "{text}");
+        for ptr_size in [4, 8] {
+            for (line, (msg, flags)) in lines.iter().zip([(0x0318, 4), (0x0318, 0x24), (0x0318, 0), (0x000F, 0)]) {
+                // (The probe's SetWindowPos made the themed bar 22 high, its
+                // rcItem is of the 23 it measured itself.)
+                let (ctx, mut program) = program(ptr_size, if themed { 23 } else { 22 }, 0);
+                ctx.shared.borrow_mut().uxtheme.themed = themed;
+                ctx.shared.borrow_mut().gui.window_mut(BAR).unwrap().width = 404;
+                set_parts(&ctx, &mut program, &[100, 200, -1]);
+                set_owner(&ctx, &mut program, 0, 0x1234);
+                program.fill = true;
+                program.drawn.clear();
+                let target = ctx.shared.borrow_mut().gdi.insert(GdiObject::Bitmap(Bitmap { surface: crate::win32::gfx::Surface::new(404, 60, 24), dib: None }));
+                let call = |memory: &mut Program, name: &str, args: &[u32]| crate::win32::gdi::dispatch(&ctx, memory, &crate::kernel::pe::ImportName::ByName(name.into()), args).unwrap().value;
+                let hdc = call(&mut program, "CreateCompatibleDC", &[0]);
+                call(&mut program, "SelectObject", &[hdc, target]);
+                call(&mut program, "PatBlt", &[hdc, 0, 0, 404, 60, 0x00FF_0062]);
+                let answer = user::send(&ctx, &mut program, BAR, msg, hdc, flags);
+                let mut seen: Vec<&Seen> = program.drawn.iter().collect();
+                let why = format!("{line}, {ptr_size}-bit, themed {themed}");
+                assert_eq!(i64::from(answer), word_after(line, "-> ").parse::<i64>().unwrap(), "{why}");
+                assert_eq!(seen.len(), word_after(line, "WM_DRAWITEM calls ").parse::<usize>().unwrap(), "{why}");
+                let item = seen.remove(0);
+                assert_eq!(item.dc == hdc, word_after(line, "the caller's ") == "1", "{why}");
+                let n: Vec<i32> = line[line.find("rcItem ").unwrap() + 7..].split(',').next().unwrap().split(' ').map(|n| n.parse().unwrap()).collect();
+                assert_eq!(item.rect, Rect::new(n[0], n[1], n[2], n[3]), "{why}");
+                let pixel = ctx.shared.borrow().gdi.bitmap_surface(target).unwrap().get(50, 10).unwrap() & 0xFF_FFFF;
+                assert_eq!(pixel, GREEN, "what the parent filled is in the caller's bitmap: {why}");
+            }
+        }
+    }
 }

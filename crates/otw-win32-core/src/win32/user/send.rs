@@ -39,7 +39,7 @@ pub fn call_wndproc(
 /// untouched, and the picture drawn into `target`. A transparent toolbar
 /// in a rebar asks this of the rebar while it paints (its DC on the same
 /// surface), and got its own old pixels back before.
-fn print_client(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, hwnd: u32, target: u32, flags: u32) {
+pub fn print_client(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, hwnd: u32, target: u32, flags: u32) {
     const PRF_CHILDREN: u32 = 0x10;
     let Some((width, height)) = ctx.shared.borrow().gui.window(hwnd).map(client_size) else { return };
     let call = |memory: &mut dyn GuestMemory, dll: &str, function: &str, args: &[u32]| {
@@ -163,7 +163,7 @@ pub(super) fn builtin_proc(
     // its client area into the caller's DC (double-buffered painting).
     if matches!(msg, 0x0317 | 0x0318)
         && name.starts_with("OTW_")
-        && !matches!(name, "OTW_SubclassProc" | "OTW_MenuProc")
+        && !matches!(name, "OTW_SubclassProc" | "OTW_MenuProc" | "OTW_StatusProc")
         && (msg == 0x0318 || lparam & 0x4 != 0)
     {
         print_client(ctx, memory, name, hwnd, wparam, lparam);

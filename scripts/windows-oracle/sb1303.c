@@ -369,7 +369,161 @@ static int round1316(void) {
     return 0;
 }
 
+
+/* ---- round 1343 (#1343, #1344) ---- */
+static HDC owner_dc;
+static RECT owner_rc;
+static int owner_calls;
+static COLORREF owner_paint = RGB(255, 0, 0);
+static LRESULT CALLBACK proc1343(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    if (msg == WM_DRAWITEM) {
+        DRAWITEMSTRUCT *d = (DRAWITEMSTRUCT *)lp;
+        HBRUSH b = CreateSolidBrush(owner_paint);
+        owner_dc = d->hDC;
+        owner_rc = d->rcItem;
+        owner_calls++;
+        FillRect(d->hDC, &d->rcItem, b);
+        DeleteObject(b);
+        return 1;
+    }
+    return DefWindowProcW(hwnd, msg, wp, lp);
+}
+
+static void font_line(HWND parent, const wchar_t *face, int weight, int height, int stock) {
+    HFONT f = stock ? (HFONT)GetStockObject(stock) : CreateFontW(height, 0, 0, 0, weight, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, face);
+    HWND sb = CreateWindowExW(0, STATUSCLASSNAMEW, L"Ready", WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, parent, (HMENU)104, 0, 0);
+    TEXTMETRICW tm;
+    HDC dc = GetDC(sb);
+    HFONT old = (HFONT)SelectObject(dc, f);
+    RECT w;
+    int b[3] = {-1, -1, -1};
+    long h1;
+    GetTextMetricsW(dc, &tm);
+    SelectObject(dc, old);
+    ReleaseDC(sb, dc);
+    SendMessageW(sb, WM_SETFONT, (WPARAM)f, TRUE);
+    GetWindowRect(sb, &w);
+    h1 = w.bottom - w.top;
+    SendMessageW(sb, SB_GETBORDERS, 0, (LPARAM)b);
+    printf("  %ls w%d h%d s%d: tmHeight %ld asc %ld desc %ld intlead %ld extlead %ld avgw %ld: bar %ld, borders %d %d %d",
+           face, weight, height, stock, tm.tmHeight, tm.tmAscent, tm.tmDescent, tm.tmInternalLeading, tm.tmExternalLeading, tm.tmAveCharWidth, h1, b[0], b[1], b[2]);
+#ifdef TB_V6
+    SetWindowTheme(sb, L"", L"");
+    SendMessageW(sb, WM_SETFONT, (WPARAM)f, TRUE);
+    GetWindowRect(sb, &w);
+    printf(", theme off %ld", (long)(w.bottom - w.top));
+#endif
+    printf("\n");
+    DestroyWindow(sb);
+    if (!stock) DeleteObject(f);
+}
+
+static void min_line(HWND parent, const char *what, int height, int minh, int borders) {
+    (void)borders;
+    HFONT f = height ? CreateFontW(height, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI") : NULL;
+    HWND sb = CreateWindowExW(0, STATUSCLASSNAMEW, L"Ready", WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, parent, (HMENU)104, 0, 0);
+    RECT w, pr;
+    int b[3] = {-1, -1, -1};
+    LRESULT r1 = 0;
+#ifdef TB_V6
+    SetWindowTheme(sb, L"", L"");
+#endif
+    if (f) SendMessageW(sb, WM_SETFONT, (WPARAM)f, TRUE);
+    GetClientRect(parent, &pr);
+    if (minh >= 0) r1 = SendMessageW(sb, SB_SETMINHEIGHT, minh, 0);
+    GetWindowRect(sb, &w);
+    printf("  %s: SB_SETMINHEIGHT -> %lld, immediately %ld", what, (long long)r1, w.bottom - w.top);
+    SendMessageW(sb, WM_SIZE, SIZE_RESTORED, MAKELPARAM(pr.right, pr.bottom));
+    GetWindowRect(sb, &w);
+    SendMessageW(sb, SB_GETBORDERS, 0, (LPARAM)b);
+    printf(", after WM_SIZE %ld, SB_GETBORDERS %d %d %d", w.bottom - w.top, b[0], b[1], b[2]);
+    if (f) SendMessageW(sb, WM_SETFONT, (WPARAM)f, TRUE);
+    GetWindowRect(sb, &w);
+    printf(", after WM_SETFONT %ld\n", w.bottom - w.top);
+    DestroyWindow(sb);
+    if (f) DeleteObject(f);
+}
+
+static void print_case(HWND parent, const char *what, UINT msg, LPARAM lp, int stock_dc) {
+    HWND sb = CreateWindowExW(0, STATUSCLASSNAMEW, L"Ready", WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, parent, (HMENU)104, 0, 0);
+    int parts[3] = {100, 200, -1};
+    HDC wdc = GetDC(0);
+    HDC mem = CreateCompatibleDC(wdc);
+    HBITMAP bm = CreateCompatibleBitmap(wdc, 404, 60);
+    HBITMAP ob = (HBITMAP)SelectObject(mem, bm);
+    RECT all = {0, 0, 404, 60};
+    HBRUSH white = (HBRUSH)GetStockObject(WHITE_BRUSH);
+    COLORREF px;
+    LRESULT r;
+    SetWindowPos(sb, 0, 0, 0, 404, 22, SWP_NOZORDER);
+    SendMessageW(sb, SB_SETPARTS, 3, (LPARAM)parts);
+    SendMessageW(sb, SB_SETTEXTW, 0 | SBT_OWNERDRAW, 0x1234);
+    FillRect(mem, &all, white);
+    owner_dc = (HDC)0;
+    owner_calls = 0;
+    r = SendMessageW(sb, msg, (WPARAM)mem, lp);
+    (void)stock_dc;
+    px = GetPixel(mem, 50, 10);
+    printf("  %s: -> %lld, WM_DRAWITEM calls %d, hDC is the caller's %d, rcItem %ld %ld %ld %ld, caller's bitmap pixel (50,10) %06lx\n",
+           what, (long long)r, owner_calls, owner_dc == mem, owner_rc.left, owner_rc.top, owner_rc.right, owner_rc.bottom, (unsigned long)px);
+    SelectObject(mem, ob);
+    DeleteObject(bm);
+    DeleteDC(mem);
+    ReleaseDC(0, wdc);
+    DestroyWindow(sb);
+}
+
+static int round1343(void) {
+    INITCOMMONCONTROLSEX icc = {sizeof icc, ICC_BAR_CLASSES};
+    static const wchar_t *faces[] = {L"Segoe UI", L"Arial", L"Tahoma", L"Courier New", L"Times New Roman", L"Verdana", L"Consolas", L"Microsoft Sans Serif"};
+    static const int stocks[] = {SYSTEM_FONT, SYSTEM_FIXED_FONT, DEFAULT_GUI_FONT, OEM_FIXED_FONT, ANSI_FIXED_FONT, ANSI_VAR_FONT};
+    int i, h;
+    WNDCLASSW wc;
+    InitCommonControlsEx(&icc);
+    memset(&wc, 0, sizeof wc);
+    wc.lpfnWndProc = proc1343;
+    wc.hInstance = GetModuleHandleW(0);
+    wc.lpszClassName = L"Sb1343";
+    wc.hbrBackground = (HBRUSH)GetStockObject(WHITE_BRUSH);
+    wc.hCursor = LoadCursor(0, IDC_ARROW);
+    RegisterClassW(&wc);
+    top = CreateWindowExW(0, L"Sb1343", L"Sb1343", WS_OVERLAPPEDWINDOW | WS_VISIBLE | WS_CLIPCHILDREN, 100, 100, 420, 340, 0, 0, 0, 0);
+    printf("sb1343: comctl32 %s, %d-bit\n", GetProcAddress(GetModuleHandleW(L"comctl32.dll"), "TaskDialog") ? "6" : "5", (int)(8 * sizeof(void *)));
+    printf("round metrics\n");
+    printf("  SM_CYBORDER %d, SM_CYEDGE %d, SM_CYFIXEDFRAME %d, SM_CYSIZEFRAME %d, SM_CXBORDER %d, SM_CXEDGE %d\n",
+           GetSystemMetrics(SM_CYBORDER), GetSystemMetrics(SM_CYEDGE), GetSystemMetrics(SM_CYFIXEDFRAME), GetSystemMetrics(SM_CYSIZEFRAME), GetSystemMetrics(SM_CXBORDER), GetSystemMetrics(SM_CXEDGE));
+    printf("round fonts\n");
+    for (i = 0; i < (int)(sizeof stocks / sizeof stocks[0]); i++) font_line(top, L"stock", 0, 0, stocks[i]);
+    for (i = 0; i < (int)(sizeof faces / sizeof faces[0]); i++)
+        for (h = 6; h <= 60; h += (h < 24 ? 1 : 4)) font_line(top, faces[i], FW_NORMAL, -h, 0);
+    font_line(top, L"Segoe UI", FW_BOLD, -16, 0);
+    font_line(top, L"Segoe UI", FW_BOLD, -32, 0);
+    font_line(top, L"Segoe UI", FW_NORMAL, 16, 0);
+    font_line(top, L"Segoe UI", FW_NORMAL, 32, 0);
+    printf("round min height and borders\n");
+    min_line(top, "default font, nothing", 0, -1, 0);
+    min_line(top, "default font, min 0", 0, 0, 0);
+    min_line(top, "default font, min 10", 0, 10, 0);
+    min_line(top, "default font, min 30", 0, 30, 0);
+    min_line(top, "default font, min 50", 0, 50, 0);
+    min_line(top, "default font, borders 3 4 5", 0, -1, 1);
+    min_line(top, "default font, min 30, borders 3 4 5", 0, 30, 1);
+    min_line(top, "Segoe UI -20, nothing", -20, -1, 0);
+    min_line(top, "Segoe UI -20, min 30", -20, 30, 0);
+    min_line(top, "Segoe UI -20, min 60", -20, 60, 0);
+    min_line(top, "Segoe UI -20, borders 3 4 5", -20, -1, 1);
+    min_line(top, "Segoe UI -32, min 30", -32, 30, 0);
+    printf("round print\n");
+    print_case(top, "WM_PRINTCLIENT PRF_CLIENT", WM_PRINTCLIENT, PRF_CLIENT, 0);
+    print_case(top, "WM_PRINTCLIENT PRF_CLIENT | PRF_ERASEBKGND", WM_PRINTCLIENT, PRF_CLIENT | PRF_ERASEBKGND, 0);
+    print_case(top, "WM_PRINTCLIENT 0", WM_PRINTCLIENT, 0, 0);
+    print_case(top, "WM_PAINT with a DC", WM_PAINT, 0, 0);
+    DestroyWindow(top);
+    return 0;
+}
+
 int main(int argc, char **argv) {
     if (argc > 1 && !strcmp(argv[1], "1316")) return round1316();
+    if (argc > 1 && !strcmp(argv[1], "1343")) return round1343();
     return round1303();
 }

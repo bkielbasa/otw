@@ -14,6 +14,8 @@ use super::test_support::font;
 
 const V5: &str = include_str!("../testdata/sb1303-windows.txt");
 const V6: &str = include_str!("../testdata/sb1303v6-windows.txt");
+const FONTS_V5: &str = include_str!("../testdata/sb1343-windows.txt");
+const FONTS_V6: &str = include_str!("../testdata/sb1343v6-windows.txt");
 const WS_OVERLAPPEDWINDOW: u32 = 0x00CF_0000;
 const WS_MAXIMIZE_PARENT: bool = true;
 
@@ -330,4 +332,105 @@ fn a_status_bar_measures_its_height_by_its_own_theme_when_made_and_at_wm_setfont
         let expected: [i32; 9] = if themed { [23, 23, 23, 23, 23, 23, 22, 22, 23] } else { [22, 22, 22, 22, 22, 22, 22, 22, 22] };
         assert_eq!(seen, expected, "the program themed: {themed}");
     }
+}
+
+/// The numbers of a "round fonts" line of `sb1343-windows.txt`: its
+/// lfHeight, tmHeight, tmInternalLeading, and the bar's height (the one
+/// with its theme off in `sb1343v6-windows.txt`).
+fn font_lines(text: &str, face: &str) -> Vec<(i32, i32, i32, i32)> {
+    let number = |line: &str, marker: &str| -> i32 { line[line.find(marker).unwrap() + marker.len()..].split([' ', ',', ':']).next().unwrap().parse().unwrap() };
+    text.lines()
+        .filter(|l| l.starts_with(&format!("  {face} w400 h-")))
+        .map(|l| {
+            let bar = if l.contains("theme off ") { number(l, "theme off ") } else { number(l, "bar ") };
+            (-number(l, " h"), number(l, "tmHeight "), number(l, "intlead "), bar)
+        })
+        .collect()
+}
+
+/// #1343, as Windows (sb1303.c round 1343, run 50987798704, Windows
+/// Server 2025 and 2022, `sb1343-windows.txt`, and with the theme off
+/// `sb1343v6-windows.txt`): a bar whose font is a TrueType one is as high
+/// as the font's tmHeight and tmInternalLeading and 4, 20 at least, in
+/// every size of Segoe UI from -6 to -60 pixels (234 lines of 8 faces and
+/// the stock fonts fit the rule); a themed bar is 23.
+#[test]
+fn a_status_bar_in_a_truetype_font_is_as_high_as_its_text_and_leading_and_4() {
+    let mut memory = crate::win32::nt6::testing::Sparse::new(8);
+    let (parent, hwnd) = (0x300, 0x400);
+    let ctx = ApiContext::default();
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        shared.gui.windows.push(crate::win32::GuestWindow { hwnd: parent, width: 404, height: 300, visible: true, nc_override: Some((0, 0, 0, 0)), ..Default::default() });
+        shared.gui.windows.push(crate::win32::GuestWindow { hwnd, parent, style: user::WS_CHILD, class: "msctls_statusbar32".into(), title: "Ready".into(), visible: true, ..Default::default() });
+    }
+    let segoe = crate::win32::controls::command_link_fonts(&ctx).1;
+    if !super::test_support::has_selawik(&ctx, segoe) {
+        eprintln!("skipping: Segoe UI is not Selawik here");
+        return;
+    }
+    status_proc(&ctx, &mut memory, hwnd, 0x0001, 0, 0);
+    let (v5, v6) = (font_lines(FONTS_V5, "Segoe UI"), font_lines(FONTS_V6, "Segoe UI"));
+    assert_eq!(v5, v6, "version 5 and version 6 with the theme off");
+    assert!(v5.len() >= 28);
+    for (height, line, leading, bar) in v5 {
+        assert_eq!(bar, 20.max(line + leading + 4), "Windows: Segoe UI -{height}");
+        let handle = font(&ctx, "Segoe UI", -height);
+        let metrics = crate::win32::ttfont::handle_font(&ctx.shared.borrow(), handle).unwrap().text_metrics();
+        status_proc(&ctx, &mut memory, hwnd, user::WM_SETFONT, handle, 1);
+        let got = ctx.shared.borrow().gui.window(hwnd).map(|w| w.height).unwrap();
+        // (Selawik is Segoe UI's size to a pixel in most sizes: where it
+        // is not, the bar follows the font's own tmHeight and leading.)
+        assert_eq!(got, 20.max(metrics.height + metrics.internal_leading + 4), "Segoe UI -{height}: tmHeight {} leading {}", metrics.height, metrics.internal_leading);
+        if (metrics.height, metrics.internal_leading) == (line, leading) {
+            assert_eq!(got, bar, "Segoe UI -{height}");
+        }
+    }
+    // The themed bar: 23 whatever the font.
+    ctx.shared.borrow_mut().uxtheme.themed = true;
+    status_proc(&ctx, &mut memory, hwnd, user::WM_SETFONT, font(&ctx, "Segoe UI", -32), 1);
+    assert_eq!(ctx.shared.borrow().gui.window(hwnd).map(|w| w.height).unwrap(), 23);
+}
+
+/// #1343, as Windows (the same run, "round min height and borders"):
+/// SB_SETMINHEIGHT answers 0 and does not change the bar until its next
+/// WM_SIZE or WM_SETFONT; then the bar is as high as its font needs or
+/// the minimum and 2, whichever is more (min 30: 22 -> 32, 50 -> 52; 10
+/// leaves it; Segoe UI -20: 40 stays at 30 and is 62 at 60).
+#[test]
+fn sb_setminheight_makes_the_bar_the_minimum_and_2_at_the_next_wm_size() {
+    let mut memory = crate::win32::nt6::testing::Sparse::new(8);
+    let (parent, hwnd) = (0x300, 0x400);
+    let ctx = ApiContext::default();
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        shared.gui.windows.push(crate::win32::GuestWindow { hwnd: parent, width: 404, height: 300, visible: true, nc_override: Some((0, 0, 0, 0)), ..Default::default() });
+        shared.gui.windows.push(crate::win32::GuestWindow { hwnd, parent, style: user::WS_CHILD, class: "msctls_statusbar32".into(), title: "Ready".into(), visible: true, ..Default::default() });
+    }
+    let segoe = crate::win32::controls::command_link_fonts(&ctx).1;
+    if !super::test_support::has_selawik(&ctx, segoe) {
+        eprintln!("skipping: Segoe UI is not Selawik here");
+        return;
+    }
+    let lines: Vec<&str> = FONTS_V5.lines().skip_while(|l| *l != "round min height and borders").collect();
+    let number = |line: &str, marker: &str| -> i32 { line[line.find(marker).unwrap() + marker.len()..].split([' ', ',', ':']).next().unwrap().parse().unwrap() };
+    let mut checked = 0;
+    for line in lines.iter().filter(|l| l.contains("Segoe UI -20, min") || l.contains("Segoe UI -32, min")) {
+        let (font_height, minimum) = (if line.contains("-20") { -20 } else { -32 }, number(line, ", min "));
+        let handle = font(&ctx, "Segoe UI", font_height);
+        status_proc(&ctx, &mut memory, hwnd, 0x0001, 0, 0);
+        status_proc(&ctx, &mut memory, hwnd, user::WM_SETFONT, handle, 1);
+        let high = |ctx: &ApiContext| ctx.shared.borrow().gui.window(hwnd).map(|w| w.height).unwrap();
+        assert_eq!(status_proc(&ctx, &mut memory, hwnd, 0x408, minimum as u32, 0), 0, "{line}");
+        assert_eq!(high(&ctx), number(line, "immediately "), "{line}");
+        status_proc(&ctx, &mut memory, hwnd, 0x0005, 0, 404 | (300 << 16));
+        assert_eq!(high(&ctx), number(line, "after WM_SIZE "), "{line}");
+        status_proc(&ctx, &mut memory, hwnd, user::WM_SETFONT, handle, 1);
+        assert_eq!(high(&ctx), number(line, "after WM_SETFONT "), "{line}");
+        // A bar of another font starts anew.
+        status_proc(&ctx, &mut memory, hwnd, 0x408, 0, 0);
+        checked += 1;
+    }
+    assert_eq!(checked, 3);
+    let _ = FONTS_V6;
 }

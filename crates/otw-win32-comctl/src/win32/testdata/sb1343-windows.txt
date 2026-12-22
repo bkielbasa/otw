@@ -1,0 +1,256 @@
+sb1343: comctl32 5, 64-bit
+round metrics
+  SM_CYBORDER 1, SM_CYEDGE 2, SM_CYFIXEDFRAME 3, SM_CYSIZEFRAME 4, SM_CXBORDER 1, SM_CXEDGE 2
+round fonts
+  stock w0 h0 s13: tmHeight 16 asc 13 desc 3 intlead 3 extlead 0 avgw 7: bar 23, borders 0 2 2
+  stock w0 h0 s16: tmHeight 15 asc 12 desc 3 intlead 3 extlead 0 avgw 8: bar 22, borders 0 2 2
+  stock w0 h0 s17: tmHeight 13 asc 11 desc 2 intlead 2 extlead 0 avgw 5: bar 20, borders 0 2 2
+  stock w0 h0 s10: tmHeight 12 asc 10 desc 2 intlead 0 extlead 0 avgw 8: bar 20, borders 0 2 2
+  stock w0 h0 s11: tmHeight 13 asc 11 desc 2 intlead 0 extlead 0 avgw 8: bar 20, borders 0 2 2
+  stock w0 h0 s12: tmHeight 13 asc 11 desc 2 intlead 2 extlead 0 avgw 5: bar 20, borders 0 2 2
+  Segoe UI w400 h-6 s0: tmHeight 8 asc 6 desc 2 intlead 2 extlead 0 avgw 3: bar 20, borders 0 2 2
+  Segoe UI w400 h-7 s0: tmHeight 10 asc 8 desc 2 intlead 3 extlead 0 avgw 4: bar 20, borders 0 2 2
+  Segoe UI w400 h-8 s0: tmHeight 11 asc 9 desc 2 intlead 3 extlead 0 avgw 4: bar 20, borders 0 2 2
+  Segoe UI w400 h-9 s0: tmHeight 12 asc 10 desc 2 intlead 3 extlead 0 avgw 5: bar 20, borders 0 2 2
+  Segoe UI w400 h-10 s0: tmHeight 12 asc 10 desc 2 intlead 2 extlead 0 avgw 5: bar 20, borders 0 2 2
+  Segoe UI w400 h-11 s0: tmHeight 13 asc 11 desc 2 intlead 2 extlead 0 avgw 6: bar 20, borders 0 2 2
+  Segoe UI w400 h-12 s0: tmHeight 15 asc 12 desc 3 intlead 3 extlead 0 avgw 6: bar 22, borders 0 2 2
+  Segoe UI w400 h-13 s0: tmHeight 17 asc 14 desc 3 intlead 4 extlead 0 avgw 7: bar 25, borders 0 2 2
+  Segoe UI w400 h-14 s0: tmHeight 19 asc 15 desc 4 intlead 5 extlead 0 avgw 8: bar 28, borders 0 2 2
+  Segoe UI w400 h-15 s0: tmHeight 20 asc 16 desc 4 intlead 5 extlead 0 avgw 8: bar 29, borders 0 2 2
+  Segoe UI w400 h-16 s0: tmHeight 21 asc 17 desc 4 intlead 5 extlead 0 avgw 9: bar 30, borders 0 2 2
+  Segoe UI w400 h-17 s0: tmHeight 23 asc 18 desc 5 intlead 6 extlead 0 avgw 9: bar 33, borders 0 2 2
+  Segoe UI w400 h-18 s0: tmHeight 25 asc 20 desc 5 intlead 7 extlead 0 avgw 10: bar 36, borders 0 2 2
+  Segoe UI w400 h-19 s0: tmHeight 25 asc 20 desc 5 intlead 6 extlead 0 avgw 10: bar 35, borders 0 2 2
+  Segoe UI w400 h-20 s0: tmHeight 28 asc 23 desc 5 intlead 8 extlead 0 avgw 11: bar 40, borders 0 2 2
+  Segoe UI w400 h-21 s0: tmHeight 30 asc 24 desc 6 intlead 9 extlead 0 avgw 11: bar 43, borders 0 2 2
+  Segoe UI w400 h-22 s0: tmHeight 30 asc 24 desc 6 intlead 8 extlead 0 avgw 12: bar 42, borders 0 2 2
+  Segoe UI w400 h-23 s0: tmHeight 31 asc 25 desc 6 intlead 8 extlead 0 avgw 12: bar 43, borders 0 2 2
+  Segoe UI w400 h-24 s0: tmHeight 32 asc 26 desc 6 intlead 8 extlead 0 avgw 13: bar 44, borders 0 2 2
+  Segoe UI w400 h-28 s0: tmHeight 38 asc 31 desc 7 intlead 10 extlead 0 avgw 15: bar 52, borders 0 2 2
+  Segoe UI w400 h-32 s0: tmHeight 45 asc 36 desc 9 intlead 13 extlead 0 avgw 17: bar 62, borders 0 2 2
+  Segoe UI w400 h-36 s0: tmHeight 48 asc 39 desc 9 intlead 12 extlead 0 avgw 19: bar 64, borders 0 2 2
+  Segoe UI w400 h-40 s0: tmHeight 54 asc 43 desc 11 intlead 14 extlead 0 avgw 22: bar 72, borders 0 2 2
+  Segoe UI w400 h-44 s0: tmHeight 60 asc 48 desc 12 intlead 16 extlead 0 avgw 24: bar 80, borders 0 2 2
+  Segoe UI w400 h-48 s0: tmHeight 65 asc 52 desc 13 intlead 17 extlead 0 avgw 26: bar 86, borders 0 2 2
+  Segoe UI w400 h-52 s0: tmHeight 70 asc 56 desc 14 intlead 18 extlead 0 avgw 28: bar 92, borders 0 2 2
+  Segoe UI w400 h-56 s0: tmHeight 74 asc 60 desc 14 intlead 18 extlead 0 avgw 30: bar 96, borders 0 2 2
+  Segoe UI w400 h-60 s0: tmHeight 81 asc 65 desc 16 intlead 21 extlead 0 avgw 32: bar 106, borders 0 2 2
+  Arial w400 h-6 s0: tmHeight 6 asc 5 desc 1 intlead 0 extlead 0 avgw 3: bar 20, borders 0 2 2
+  Arial w400 h-7 s0: tmHeight 7 asc 6 desc 1 intlead 0 extlead 0 avgw 3: bar 20, borders 0 2 2
+  Arial w400 h-8 s0: tmHeight 10 asc 8 desc 2 intlead 2 extlead 0 avgw 4: bar 20, borders 0 2 2
+  Arial w400 h-9 s0: tmHeight 12 asc 9 desc 3 intlead 3 extlead 0 avgw 4: bar 20, borders 0 2 2
+  Arial w400 h-10 s0: tmHeight 13 asc 10 desc 3 intlead 3 extlead 0 avgw 4: bar 20, borders 0 2 2
+  Arial w400 h-11 s0: tmHeight 14 asc 11 desc 3 intlead 3 extlead 0 avgw 5: bar 21, borders 0 2 2
+  Arial w400 h-12 s0: tmHeight 15 asc 12 desc 3 intlead 3 extlead 0 avgw 5: bar 22, borders 0 2 2
+  Arial w400 h-13 s0: tmHeight 16 asc 13 desc 3 intlead 3 extlead 0 avgw 6: bar 23, borders 0 2 2
+  Arial w400 h-14 s0: tmHeight 16 asc 13 desc 3 intlead 2 extlead 0 avgw 6: bar 22, borders 0 2 2
+  Arial w400 h-15 s0: tmHeight 17 asc 14 desc 3 intlead 2 extlead 0 avgw 7: bar 23, borders 0 2 2
+  Arial w400 h-16 s0: tmHeight 18 asc 15 desc 3 intlead 2 extlead 1 avgw 7: bar 24, borders 0 2 2
+  Arial w400 h-17 s0: tmHeight 19 asc 15 desc 4 intlead 2 extlead 1 avgw 8: bar 25, borders 0 2 2
+  Arial w400 h-18 s0: tmHeight 21 asc 17 desc 4 intlead 3 extlead 1 avgw 8: bar 28, borders 0 2 2
+  Arial w400 h-19 s0: tmHeight 22 asc 18 desc 4 intlead 3 extlead 1 avgw 8: bar 29, borders 0 2 2
+  Arial w400 h-20 s0: tmHeight 23 asc 19 desc 4 intlead 3 extlead 1 avgw 9: bar 30, borders 0 2 2
+  Arial w400 h-21 s0: tmHeight 24 asc 19 desc 5 intlead 3 extlead 1 avgw 9: bar 31, borders 0 2 2
+  Arial w400 h-22 s0: tmHeight 25 asc 20 desc 5 intlead 3 extlead 1 avgw 10: bar 32, borders 0 2 2
+  Arial w400 h-23 s0: tmHeight 26 asc 21 desc 5 intlead 3 extlead 1 avgw 10: bar 33, borders 0 2 2
+  Arial w400 h-24 s0: tmHeight 27 asc 21 desc 6 intlead 3 extlead 1 avgw 11: bar 34, borders 0 2 2
+  Arial w400 h-28 s0: tmHeight 32 asc 26 desc 6 intlead 4 extlead 1 avgw 12: bar 40, borders 0 2 2
+  Arial w400 h-32 s0: tmHeight 36 asc 29 desc 7 intlead 4 extlead 1 avgw 14: bar 44, borders 0 2 2
+  Arial w400 h-36 s0: tmHeight 41 asc 33 desc 8 intlead 5 extlead 1 avgw 16: bar 50, borders 0 2 2
+  Arial w400 h-40 s0: tmHeight 45 asc 36 desc 9 intlead 5 extlead 1 avgw 18: bar 54, borders 0 2 2
+  Arial w400 h-44 s0: tmHeight 50 asc 40 desc 10 intlead 6 extlead 1 avgw 19: bar 60, borders 0 2 2
+  Arial w400 h-48 s0: tmHeight 55 asc 45 desc 10 intlead 7 extlead 2 avgw 21: bar 66, borders 0 2 2
+  Arial w400 h-52 s0: tmHeight 60 asc 48 desc 12 intlead 8 extlead 2 avgw 23: bar 72, borders 0 2 2
+  Arial w400 h-56 s0: tmHeight 65 asc 52 desc 13 intlead 9 extlead 2 avgw 25: bar 78, borders 0 2 2
+  Arial w400 h-60 s0: tmHeight 67 asc 54 desc 13 intlead 7 extlead 2 avgw 26: bar 78, borders 0 2 2
+  Tahoma w400 h-6 s0: tmHeight 7 asc 6 desc 1 intlead 1 extlead 0 avgw 3: bar 20, borders 0 2 2
+  Tahoma w400 h-7 s0: tmHeight 8 asc 7 desc 1 intlead 1 extlead 0 avgw 3: bar 20, borders 0 2 2
+  Tahoma w400 h-8 s0: tmHeight 10 asc 8 desc 2 intlead 2 extlead 0 avgw 4: bar 20, borders 0 2 2
+  Tahoma w400 h-9 s0: tmHeight 11 asc 9 desc 2 intlead 2 extlead 0 avgw 4: bar 20, borders 0 2 2
+  Tahoma w400 h-10 s0: tmHeight 12 asc 10 desc 2 intlead 2 extlead 0 avgw 4: bar 20, borders 0 2 2
+  Tahoma w400 h-11 s0: tmHeight 13 asc 11 desc 2 intlead 2 extlead 0 avgw 5: bar 20, borders 0 2 2
+  Tahoma w400 h-12 s0: tmHeight 14 asc 12 desc 2 intlead 2 extlead 0 avgw 5: bar 20, borders 0 2 2
+  Tahoma w400 h-13 s0: tmHeight 16 asc 13 desc 3 intlead 3 extlead 0 avgw 6: bar 23, borders 0 2 2
+  Tahoma w400 h-14 s0: tmHeight 17 asc 14 desc 3 intlead 3 extlead 0 avgw 6: bar 24, borders 0 2 2
+  Tahoma w400 h-15 s0: tmHeight 18 asc 15 desc 3 intlead 3 extlead 0 avgw 7: bar 25, borders 0 2 2
+  Tahoma w400 h-16 s0: tmHeight 19 asc 16 desc 3 intlead 3 extlead 0 avgw 7: bar 26, borders 0 2 2
+  Tahoma w400 h-17 s0: tmHeight 21 asc 17 desc 4 intlead 4 extlead 0 avgw 8: bar 29, borders 0 2 2
+  Tahoma w400 h-18 s0: tmHeight 22 asc 18 desc 4 intlead 4 extlead 0 avgw 8: bar 30, borders 0 2 2
+  Tahoma w400 h-19 s0: tmHeight 23 asc 19 desc 4 intlead 4 extlead 0 avgw 8: bar 31, borders 0 2 2
+  Tahoma w400 h-20 s0: tmHeight 24 asc 20 desc 4 intlead 4 extlead 0 avgw 9: bar 32, borders 0 2 2
+  Tahoma w400 h-21 s0: tmHeight 25 asc 21 desc 4 intlead 4 extlead 0 avgw 9: bar 33, borders 0 2 2
+  Tahoma w400 h-22 s0: tmHeight 27 asc 22 desc 5 intlead 5 extlead 0 avgw 10: bar 36, borders 0 2 2
+  Tahoma w400 h-23 s0: tmHeight 28 asc 23 desc 5 intlead 5 extlead 0 avgw 10: bar 37, borders 0 2 2
+  Tahoma w400 h-24 s0: tmHeight 29 asc 24 desc 5 intlead 5 extlead 0 avgw 11: bar 38, borders 0 2 2
+  Tahoma w400 h-28 s0: tmHeight 34 asc 28 desc 6 intlead 6 extlead 0 avgw 12: bar 44, borders 0 2 2
+  Tahoma w400 h-32 s0: tmHeight 39 asc 32 desc 7 intlead 7 extlead 0 avgw 14: bar 50, borders 0 2 2
+  Tahoma w400 h-36 s0: tmHeight 43 asc 36 desc 7 intlead 7 extlead 0 avgw 16: bar 54, borders 0 2 2
+  Tahoma w400 h-40 s0: tmHeight 48 asc 40 desc 8 intlead 8 extlead 0 avgw 18: bar 60, borders 0 2 2
+  Tahoma w400 h-44 s0: tmHeight 53 asc 44 desc 9 intlead 9 extlead 0 avgw 20: bar 66, borders 0 2 2
+  Tahoma w400 h-48 s0: tmHeight 58 asc 48 desc 10 intlead 10 extlead 0 avgw 21: bar 72, borders 0 2 2
+  Tahoma w400 h-52 s0: tmHeight 63 asc 52 desc 11 intlead 11 extlead 0 avgw 23: bar 78, borders 0 2 2
+  Tahoma w400 h-56 s0: tmHeight 68 asc 56 desc 12 intlead 12 extlead 0 avgw 25: bar 84, borders 0 2 2
+  Tahoma w400 h-60 s0: tmHeight 72 asc 60 desc 12 intlead 12 extlead 0 avgw 27: bar 88, borders 0 2 2
+  Courier New w400 h-6 s0: tmHeight 7 asc 5 desc 2 intlead 1 extlead 0 avgw 4: bar 20, borders 0 2 2
+  Courier New w400 h-7 s0: tmHeight 8 asc 6 desc 2 intlead 1 extlead 0 avgw 4: bar 20, borders 0 2 2
+  Courier New w400 h-8 s0: tmHeight 8 asc 6 desc 2 intlead 0 extlead 0 avgw 5: bar 20, borders 0 2 2
+  Courier New w400 h-9 s0: tmHeight 12 asc 9 desc 3 intlead 3 extlead 0 avgw 5: bar 20, borders 0 2 2
+  Courier New w400 h-10 s0: tmHeight 12 asc 9 desc 3 intlead 2 extlead 0 avgw 6: bar 20, borders 0 2 2
+  Courier New w400 h-11 s0: tmHeight 14 asc 11 desc 3 intlead 3 extlead 0 avgw 7: bar 21, borders 0 2 2
+  Courier New w400 h-12 s0: tmHeight 15 asc 12 desc 3 intlead 3 extlead 0 avgw 7: bar 22, borders 0 2 2
+  Courier New w400 h-13 s0: tmHeight 16 asc 12 desc 4 intlead 3 extlead 0 avgw 8: bar 23, borders 0 2 2
+  Courier New w400 h-14 s0: tmHeight 17 asc 13 desc 4 intlead 3 extlead 0 avgw 8: bar 24, borders 0 2 2
+  Courier New w400 h-15 s0: tmHeight 17 asc 13 desc 4 intlead 2 extlead 0 avgw 9: bar 23, borders 0 2 2
+  Courier New w400 h-16 s0: tmHeight 18 asc 14 desc 4 intlead 2 extlead 0 avgw 10: bar 24, borders 0 2 2
+  Courier New w400 h-17 s0: tmHeight 20 asc 15 desc 5 intlead 3 extlead 0 avgw 10: bar 27, borders 0 2 2
+  Courier New w400 h-18 s0: tmHeight 20 asc 15 desc 5 intlead 2 extlead 0 avgw 11: bar 26, borders 0 2 2
+  Courier New w400 h-19 s0: tmHeight 21 asc 16 desc 5 intlead 2 extlead 0 avgw 11: bar 27, borders 0 2 2
+  Courier New w400 h-20 s0: tmHeight 22 asc 17 desc 5 intlead 2 extlead 0 avgw 12: bar 28, borders 0 2 2
+  Courier New w400 h-21 s0: tmHeight 23 asc 17 desc 6 intlead 2 extlead 0 avgw 13: bar 29, borders 0 2 2
+  Courier New w400 h-22 s0: tmHeight 24 asc 18 desc 6 intlead 2 extlead 0 avgw 13: bar 30, borders 0 2 2
+  Courier New w400 h-23 s0: tmHeight 25 asc 19 desc 6 intlead 2 extlead 0 avgw 14: bar 31, borders 0 2 2
+  Courier New w400 h-24 s0: tmHeight 27 asc 20 desc 7 intlead 3 extlead 0 avgw 14: bar 34, borders 0 2 2
+  Courier New w400 h-28 s0: tmHeight 31 asc 23 desc 8 intlead 3 extlead 0 avgw 17: bar 38, borders 0 2 2
+  Courier New w400 h-32 s0: tmHeight 36 asc 27 desc 9 intlead 4 extlead 0 avgw 19: bar 44, borders 0 2 2
+  Courier New w400 h-36 s0: tmHeight 39 asc 29 desc 10 intlead 3 extlead 0 avgw 22: bar 46, borders 0 2 2
+  Courier New w400 h-40 s0: tmHeight 42 asc 31 desc 11 intlead 2 extlead 0 avgw 24: bar 48, borders 0 2 2
+  Courier New w400 h-44 s0: tmHeight 47 asc 35 desc 12 intlead 3 extlead 0 avgw 26: bar 54, borders 0 2 2
+  Courier New w400 h-48 s0: tmHeight 50 asc 37 desc 13 intlead 2 extlead 0 avgw 29: bar 56, borders 0 2 2
+  Courier New w400 h-52 s0: tmHeight 57 asc 43 desc 14 intlead 5 extlead 0 avgw 31: bar 66, borders 0 2 2
+  Courier New w400 h-56 s0: tmHeight 60 asc 45 desc 15 intlead 4 extlead 0 avgw 34: bar 68, borders 0 2 2
+  Courier New w400 h-60 s0: tmHeight 65 asc 49 desc 16 intlead 5 extlead 0 avgw 36: bar 74, borders 0 2 2
+  Times New Roman w400 h-6 s0: tmHeight 6 asc 5 desc 1 intlead 0 extlead 0 avgw 2: bar 20, borders 0 2 2
+  Times New Roman w400 h-7 s0: tmHeight 8 asc 6 desc 2 intlead 1 extlead 0 avgw 3: bar 20, borders 0 2 2
+  Times New Roman w400 h-8 s0: tmHeight 10 asc 8 desc 2 intlead 2 extlead 0 avgw 3: bar 20, borders 0 2 2
+  Times New Roman w400 h-9 s0: tmHeight 12 asc 10 desc 2 intlead 3 extlead 0 avgw 4: bar 20, borders 0 2 2
+  Times New Roman w400 h-10 s0: tmHeight 12 asc 10 desc 2 intlead 2 extlead 0 avgw 4: bar 20, borders 0 2 2
+  Times New Roman w400 h-11 s0: tmHeight 14 asc 11 desc 3 intlead 3 extlead 0 avgw 4: bar 21, borders 0 2 2
+  Times New Roman w400 h-12 s0: tmHeight 15 asc 12 desc 3 intlead 3 extlead 1 avgw 5: bar 22, borders 0 2 2
+  Times New Roman w400 h-13 s0: tmHeight 15 asc 12 desc 3 intlead 2 extlead 1 avgw 5: bar 21, borders 0 2 2
+  Times New Roman w400 h-14 s0: tmHeight 16 asc 13 desc 3 intlead 2 extlead 1 avgw 6: bar 22, borders 0 2 2
+  Times New Roman w400 h-15 s0: tmHeight 17 asc 13 desc 4 intlead 2 extlead 1 avgw 6: bar 23, borders 0 2 2
+  Times New Roman w400 h-16 s0: tmHeight 19 asc 15 desc 4 intlead 3 extlead 1 avgw 6: bar 26, borders 0 2 2
+  Times New Roman w400 h-17 s0: tmHeight 19 asc 15 desc 4 intlead 2 extlead 1 avgw 7: bar 25, borders 0 2 2
+  Times New Roman w400 h-18 s0: tmHeight 20 asc 16 desc 4 intlead 2 extlead 1 avgw 7: bar 26, borders 0 2 2
+  Times New Roman w400 h-19 s0: tmHeight 21 asc 16 desc 5 intlead 2 extlead 1 avgw 8: bar 27, borders 0 2 2
+  Times New Roman w400 h-20 s0: tmHeight 22 asc 17 desc 5 intlead 2 extlead 1 avgw 8: bar 28, borders 0 2 2
+  Times New Roman w400 h-21 s0: tmHeight 23 asc 18 desc 5 intlead 2 extlead 1 avgw 8: bar 29, borders 0 2 2
+  Times New Roman w400 h-22 s0: tmHeight 25 asc 20 desc 5 intlead 3 extlead 1 avgw 9: bar 32, borders 0 2 2
+  Times New Roman w400 h-23 s0: tmHeight 26 asc 20 desc 6 intlead 3 extlead 1 avgw 9: bar 33, borders 0 2 2
+  Times New Roman w400 h-24 s0: tmHeight 27 asc 21 desc 6 intlead 3 extlead 1 avgw 10: bar 34, borders 0 2 2
+  Times New Roman w400 h-28 s0: tmHeight 33 asc 26 desc 7 intlead 5 extlead 1 avgw 11: bar 42, borders 0 2 2
+  Times New Roman w400 h-32 s0: tmHeight 36 asc 28 desc 8 intlead 4 extlead 1 avgw 13: bar 44, borders 0 2 2
+  Times New Roman w400 h-36 s0: tmHeight 41 asc 32 desc 9 intlead 5 extlead 2 avgw 14: bar 50, borders 0 2 2
+  Times New Roman w400 h-40 s0: tmHeight 46 asc 36 desc 10 intlead 6 extlead 2 avgw 16: bar 56, borders 0 2 2
+  Times New Roman w400 h-44 s0: tmHeight 51 asc 40 desc 11 intlead 7 extlead 2 avgw 18: bar 62, borders 0 2 2
+  Times New Roman w400 h-48 s0: tmHeight 55 asc 43 desc 12 intlead 7 extlead 2 avgw 19: bar 66, borders 0 2 2
+  Times New Roman w400 h-52 s0: tmHeight 60 asc 47 desc 13 intlead 8 extlead 2 avgw 21: bar 72, borders 0 2 2
+  Times New Roman w400 h-56 s0: tmHeight 64 asc 50 desc 14 intlead 8 extlead 2 avgw 22: bar 76, borders 0 2 2
+  Times New Roman w400 h-60 s0: tmHeight 68 asc 54 desc 14 intlead 8 extlead 3 avgw 24: bar 80, borders 0 2 2
+  Verdana w400 h-6 s0: tmHeight 7 asc 6 desc 1 intlead 1 extlead 0 avgw 3: bar 20, borders 0 2 2
+  Verdana w400 h-7 s0: tmHeight 8 asc 7 desc 1 intlead 1 extlead 0 avgw 4: bar 20, borders 0 2 2
+  Verdana w400 h-8 s0: tmHeight 10 asc 8 desc 2 intlead 2 extlead 0 avgw 4: bar 20, borders 0 2 2
+  Verdana w400 h-9 s0: tmHeight 12 asc 10 desc 2 intlead 3 extlead 0 avgw 5: bar 20, borders 0 2 2
+  Verdana w400 h-10 s0: tmHeight 12 asc 10 desc 2 intlead 2 extlead 0 avgw 5: bar 20, borders 0 2 2
+  Verdana w400 h-11 s0: tmHeight 13 asc 11 desc 2 intlead 2 extlead 0 avgw 6: bar 20, borders 0 2 2
+  Verdana w400 h-12 s0: tmHeight 14 asc 12 desc 2 intlead 2 extlead 0 avgw 6: bar 20, borders 0 2 2
+  Verdana w400 h-13 s0: tmHeight 16 asc 13 desc 3 intlead 3 extlead 0 avgw 7: bar 23, borders 0 2 2
+  Verdana w400 h-14 s0: tmHeight 17 asc 14 desc 3 intlead 3 extlead 0 avgw 7: bar 24, borders 0 2 2
+  Verdana w400 h-15 s0: tmHeight 18 asc 15 desc 3 intlead 3 extlead 0 avgw 8: bar 25, borders 0 2 2
+  Verdana w400 h-16 s0: tmHeight 18 asc 15 desc 3 intlead 2 extlead 0 avgw 8: bar 24, borders 0 2 2
+  Verdana w400 h-17 s0: tmHeight 20 asc 17 desc 3 intlead 3 extlead 0 avgw 9: bar 27, borders 0 2 2
+  Verdana w400 h-18 s0: tmHeight 22 asc 18 desc 4 intlead 4 extlead 0 avgw 9: bar 30, borders 0 2 2
+  Verdana w400 h-19 s0: tmHeight 23 asc 19 desc 4 intlead 4 extlead 0 avgw 10: bar 31, borders 0 2 2
+  Verdana w400 h-20 s0: tmHeight 25 asc 21 desc 4 intlead 5 extlead 0 avgw 10: bar 34, borders 0 2 2
+  Verdana w400 h-21 s0: tmHeight 25 asc 21 desc 4 intlead 4 extlead 0 avgw 11: bar 33, borders 0 2 2
+  Verdana w400 h-22 s0: tmHeight 26 asc 22 desc 4 intlead 4 extlead 0 avgw 11: bar 34, borders 0 2 2
+  Verdana w400 h-23 s0: tmHeight 28 asc 23 desc 5 intlead 5 extlead 0 avgw 12: bar 37, borders 0 2 2
+  Verdana w400 h-24 s0: tmHeight 29 asc 24 desc 5 intlead 5 extlead 0 avgw 12: bar 38, borders 0 2 2
+  Verdana w400 h-28 s0: tmHeight 34 asc 28 desc 6 intlead 6 extlead 0 avgw 14: bar 44, borders 0 2 2
+  Verdana w400 h-32 s0: tmHeight 38 asc 32 desc 6 intlead 6 extlead 0 avgw 16: bar 48, borders 0 2 2
+  Verdana w400 h-36 s0: tmHeight 44 asc 37 desc 7 intlead 8 extlead 0 avgw 18: bar 56, borders 0 2 2
+  Verdana w400 h-40 s0: tmHeight 48 asc 40 desc 8 intlead 8 extlead 0 avgw 20: bar 60, borders 0 2 2
+  Verdana w400 h-44 s0: tmHeight 53 asc 44 desc 9 intlead 9 extlead 0 avgw 22: bar 66, borders 0 2 2
+  Verdana w400 h-48 s0: tmHeight 59 asc 49 desc 10 intlead 11 extlead 0 avgw 24: bar 74, borders 0 2 2
+  Verdana w400 h-52 s0: tmHeight 62 asc 52 desc 10 intlead 10 extlead 0 avgw 26: bar 76, borders 0 2 2
+  Verdana w400 h-56 s0: tmHeight 67 asc 56 desc 11 intlead 11 extlead 0 avgw 28: bar 82, borders 0 2 2
+  Verdana w400 h-60 s0: tmHeight 73 asc 61 desc 12 intlead 13 extlead 0 avgw 30: bar 90, borders 0 2 2
+  Consolas w400 h-6 s0: tmHeight 8 asc 6 desc 2 intlead 2 extlead 0 avgw 3: bar 20, borders 0 2 2
+  Consolas w400 h-7 s0: tmHeight 8 asc 6 desc 2 intlead 1 extlead 0 avgw 4: bar 20, borders 0 2 2
+  Consolas w400 h-8 s0: tmHeight 9 asc 7 desc 2 intlead 1 extlead 0 avgw 4: bar 20, borders 0 2 2
+  Consolas w400 h-9 s0: tmHeight 10 asc 8 desc 2 intlead 1 extlead 0 avgw 5: bar 20, borders 0 2 2
+  Consolas w400 h-10 s0: tmHeight 12 asc 9 desc 3 intlead 2 extlead 0 avgw 5: bar 20, borders 0 2 2
+  Consolas w400 h-11 s0: tmHeight 13 asc 10 desc 3 intlead 2 extlead 0 avgw 6: bar 20, borders 0 2 2
+  Consolas w400 h-12 s0: tmHeight 14 asc 11 desc 3 intlead 2 extlead 0 avgw 7: bar 20, borders 0 2 2
+  Consolas w400 h-13 s0: tmHeight 15 asc 12 desc 3 intlead 2 extlead 0 avgw 7: bar 21, borders 0 2 2
+  Consolas w400 h-14 s0: tmHeight 17 asc 13 desc 4 intlead 3 extlead 0 avgw 8: bar 24, borders 0 2 2
+  Consolas w400 h-15 s0: tmHeight 18 asc 14 desc 4 intlead 3 extlead 0 avgw 8: bar 25, borders 0 2 2
+  Consolas w400 h-16 s0: tmHeight 19 asc 15 desc 4 intlead 3 extlead 0 avgw 9: bar 26, borders 0 2 2
+  Consolas w400 h-17 s0: tmHeight 20 asc 16 desc 4 intlead 3 extlead 0 avgw 9: bar 27, borders 0 2 2
+  Consolas w400 h-18 s0: tmHeight 22 asc 17 desc 5 intlead 4 extlead 0 avgw 10: bar 30, borders 0 2 2
+  Consolas w400 h-19 s0: tmHeight 22 asc 17 desc 5 intlead 3 extlead 0 avgw 10: bar 29, borders 0 2 2
+  Consolas w400 h-20 s0: tmHeight 23 asc 18 desc 5 intlead 3 extlead 0 avgw 11: bar 30, borders 0 2 2
+  Consolas w400 h-21 s0: tmHeight 24 asc 19 desc 5 intlead 3 extlead 0 avgw 12: bar 31, borders 0 2 2
+  Consolas w400 h-22 s0: tmHeight 26 asc 20 desc 6 intlead 4 extlead 0 avgw 12: bar 34, borders 0 2 2
+  Consolas w400 h-23 s0: tmHeight 27 asc 21 desc 6 intlead 4 extlead 0 avgw 13: bar 35, borders 0 2 2
+  Consolas w400 h-24 s0: tmHeight 28 asc 22 desc 6 intlead 4 extlead 0 avgw 13: bar 36, borders 0 2 2
+  Consolas w400 h-28 s0: tmHeight 33 asc 26 desc 7 intlead 5 extlead 0 avgw 15: bar 42, borders 0 2 2
+  Consolas w400 h-32 s0: tmHeight 37 asc 29 desc 8 intlead 5 extlead 0 avgw 18: bar 46, borders 0 2 2
+  Consolas w400 h-36 s0: tmHeight 42 asc 33 desc 9 intlead 6 extlead 0 avgw 20: bar 52, borders 0 2 2
+  Consolas w400 h-40 s0: tmHeight 47 asc 37 desc 10 intlead 7 extlead 0 avgw 22: bar 58, borders 0 2 2
+  Consolas w400 h-44 s0: tmHeight 51 asc 40 desc 11 intlead 7 extlead 0 avgw 24: bar 62, borders 0 2 2
+  Consolas w400 h-48 s0: tmHeight 56 asc 44 desc 12 intlead 8 extlead 0 avgw 26: bar 68, borders 0 2 2
+  Consolas w400 h-52 s0: tmHeight 61 asc 48 desc 13 intlead 9 extlead 0 avgw 29: bar 74, borders 0 2 2
+  Consolas w400 h-56 s0: tmHeight 66 asc 52 desc 14 intlead 10 extlead 0 avgw 31: bar 80, borders 0 2 2
+  Consolas w400 h-60 s0: tmHeight 70 asc 55 desc 15 intlead 10 extlead 0 avgw 33: bar 84, borders 0 2 2
+  Microsoft Sans Serif w400 h-6 s0: tmHeight 7 asc 6 desc 1 intlead 1 extlead 0 avgw 3: bar 20, borders 0 2 2
+  Microsoft Sans Serif w400 h-7 s0: tmHeight 7 asc 6 desc 1 intlead 0 extlead 0 avgw 3: bar 20, borders 0 2 2
+  Microsoft Sans Serif w400 h-8 s0: tmHeight 9 asc 7 desc 2 intlead 1 extlead 0 avgw 4: bar 20, borders 0 2 2
+  Microsoft Sans Serif w400 h-9 s0: tmHeight 12 asc 10 desc 2 intlead 3 extlead 0 avgw 4: bar 20, borders 0 2 2
+  Microsoft Sans Serif w400 h-10 s0: tmHeight 13 asc 11 desc 2 intlead 3 extlead 0 avgw 4: bar 20, borders 0 2 2
+  Microsoft Sans Serif w400 h-11 s0: tmHeight 13 asc 11 desc 2 intlead 2 extlead 0 avgw 5: bar 20, borders 0 2 2
+  Microsoft Sans Serif w400 h-12 s0: tmHeight 15 asc 13 desc 2 intlead 3 extlead 0 avgw 5: bar 22, borders 0 2 2
+  Microsoft Sans Serif w400 h-13 s0: tmHeight 16 asc 13 desc 3 intlead 3 extlead 0 avgw 6: bar 23, borders 0 2 2
+  Microsoft Sans Serif w400 h-14 s0: tmHeight 17 asc 14 desc 3 intlead 3 extlead 0 avgw 6: bar 24, borders 0 2 2
+  Microsoft Sans Serif w400 h-15 s0: tmHeight 18 asc 15 desc 3 intlead 3 extlead 0 avgw 7: bar 25, borders 0 2 2
+  Microsoft Sans Serif w400 h-16 s0: tmHeight 20 asc 16 desc 4 intlead 4 extlead 0 avgw 7: bar 28, borders 0 2 2
+  Microsoft Sans Serif w400 h-17 s0: tmHeight 20 asc 16 desc 4 intlead 3 extlead 0 avgw 7: bar 27, borders 0 2 2
+  Microsoft Sans Serif w400 h-18 s0: tmHeight 22 asc 18 desc 4 intlead 4 extlead 0 avgw 8: bar 30, borders 0 2 2
+  Microsoft Sans Serif w400 h-19 s0: tmHeight 24 asc 19 desc 5 intlead 5 extlead 0 avgw 8: bar 33, borders 0 2 2
+  Microsoft Sans Serif w400 h-20 s0: tmHeight 25 asc 20 desc 5 intlead 5 extlead 0 avgw 9: bar 34, borders 0 2 2
+  Microsoft Sans Serif w400 h-21 s0: tmHeight 25 asc 20 desc 5 intlead 4 extlead 0 avgw 9: bar 33, borders 0 2 2
+  Microsoft Sans Serif w400 h-22 s0: tmHeight 26 asc 21 desc 5 intlead 4 extlead 0 avgw 10: bar 34, borders 0 2 2
+  Microsoft Sans Serif w400 h-23 s0: tmHeight 29 asc 23 desc 6 intlead 6 extlead 0 avgw 10: bar 39, borders 0 2 2
+  Microsoft Sans Serif w400 h-24 s0: tmHeight 29 asc 23 desc 6 intlead 5 extlead 0 avgw 11: bar 38, borders 0 2 2
+  Microsoft Sans Serif w400 h-28 s0: tmHeight 32 asc 26 desc 6 intlead 4 extlead 0 avgw 12: bar 40, borders 0 2 2
+  Microsoft Sans Serif w400 h-32 s0: tmHeight 37 asc 29 desc 8 intlead 5 extlead 0 avgw 14: bar 46, borders 0 2 2
+  Microsoft Sans Serif w400 h-36 s0: tmHeight 40 asc 33 desc 7 intlead 4 extlead 0 avgw 16: bar 48, borders 0 2 2
+  Microsoft Sans Serif w400 h-40 s0: tmHeight 46 asc 37 desc 9 intlead 6 extlead 0 avgw 18: bar 56, borders 0 2 2
+  Microsoft Sans Serif w400 h-44 s0: tmHeight 52 asc 42 desc 10 intlead 8 extlead 0 avgw 19: bar 64, borders 0 2 2
+  Microsoft Sans Serif w400 h-48 s0: tmHeight 55 asc 44 desc 11 intlead 7 extlead 0 avgw 21: bar 66, borders 0 2 2
+  Microsoft Sans Serif w400 h-52 s0: tmHeight 59 asc 48 desc 11 intlead 7 extlead 0 avgw 23: bar 70, borders 0 2 2
+  Microsoft Sans Serif w400 h-56 s0: tmHeight 64 asc 52 desc 12 intlead 8 extlead 0 avgw 25: bar 76, borders 0 2 2
+  Microsoft Sans Serif w400 h-60 s0: tmHeight 69 asc 56 desc 13 intlead 9 extlead 0 avgw 26: bar 82, borders 0 2 2
+  Segoe UI w700 h-16 s0: tmHeight 21 asc 17 desc 4 intlead 5 extlead 0 avgw 9: bar 30, borders 0 2 2
+  Segoe UI w700 h-32 s0: tmHeight 45 asc 36 desc 9 intlead 13 extlead 0 avgw 19: bar 62, borders 0 2 2
+  Segoe UI w400 h16 s0: tmHeight 15 asc 12 desc 3 intlead 3 extlead 0 avgw 6: bar 22, borders 0 2 2
+  Segoe UI w400 h32 s0: tmHeight 32 asc 26 desc 6 intlead 8 extlead 0 avgw 13: bar 44, borders 0 2 2
+round min height and borders
+  default font, nothing: SB_SETMINHEIGHT -> 0, immediately 22, after WM_SIZE 22, SB_GETBORDERS 0 2 2, after WM_SETFONT 22
+  default font, min 0: SB_SETMINHEIGHT -> 0, immediately 22, after WM_SIZE 22, SB_GETBORDERS 0 2 2, after WM_SETFONT 22
+  default font, min 10: SB_SETMINHEIGHT -> 0, immediately 22, after WM_SIZE 22, SB_GETBORDERS 0 2 2, after WM_SETFONT 22
+  default font, min 30: SB_SETMINHEIGHT -> 0, immediately 22, after WM_SIZE 32, SB_GETBORDERS 0 2 2, after WM_SETFONT 32
+  default font, min 50: SB_SETMINHEIGHT -> 0, immediately 22, after WM_SIZE 52, SB_GETBORDERS 0 2 2, after WM_SETFONT 52
+  default font, borders 3 4 5: SB_SETMINHEIGHT -> 0, immediately 22, after WM_SIZE 22, SB_GETBORDERS 0 2 2, after WM_SETFONT 22
+  default font, min 30, borders 3 4 5: SB_SETMINHEIGHT -> 0, immediately 22, after WM_SIZE 32, SB_GETBORDERS 0 2 2, after WM_SETFONT 32
+  Segoe UI -20, nothing: SB_SETMINHEIGHT -> 0, immediately 40, after WM_SIZE 40, SB_GETBORDERS 0 2 2, after WM_SETFONT 40
+  Segoe UI -20, min 30: SB_SETMINHEIGHT -> 0, immediately 40, after WM_SIZE 40, SB_GETBORDERS 0 2 2, after WM_SETFONT 40
+  Segoe UI -20, min 60: SB_SETMINHEIGHT -> 0, immediately 40, after WM_SIZE 62, SB_GETBORDERS 0 2 2, after WM_SETFONT 62
+  Segoe UI -20, borders 3 4 5: SB_SETMINHEIGHT -> 0, immediately 40, after WM_SIZE 40, SB_GETBORDERS 0 2 2, after WM_SETFONT 40
+  Segoe UI -32, min 30: SB_SETMINHEIGHT -> 0, immediately 62, after WM_SIZE 62, SB_GETBORDERS 0 2 2, after WM_SETFONT 62
+round print
+  WM_PRINTCLIENT PRF_CLIENT: -> 0, WM_DRAWITEM calls 1, hDC is the caller's 1, rcItem 1 3 99 21, caller's bitmap pixel (50,10) 0000ff
+  WM_PRINTCLIENT PRF_CLIENT | PRF_ERASEBKGND: -> 0, WM_DRAWITEM calls 1, hDC is the caller's 1, rcItem 1 3 99 21, caller's bitmap pixel (50,10) 0000ff
+  WM_PRINTCLIENT 0: -> 0, WM_DRAWITEM calls 1, hDC is the caller's 1, rcItem 1 3 99 21, caller's bitmap pixel (50,10) 0000ff
+  WM_PAINT with a DC: -> 0, WM_DRAWITEM calls 1, hDC is the caller's 1, rcItem 1 3 99 21, caller's bitmap pixel (50,10) 0000ff

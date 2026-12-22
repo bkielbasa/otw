@@ -48,6 +48,13 @@ pub struct StatusBar {
     /// WM_SETFONT, by the theme it had then (`status_height`); neither
     /// SetWindowTheme nor WM_SIZE measures again (#1342).
     height: Option<i32>,
+    /// What SB_SETMINHEIGHT gave: the bar is at least this and 2 high
+    /// from the next WM_SIZE on (#1343).
+    min_height: i32,
+    /// The bar is being painted for WM_PRINTCLIENT or WM_PAINT with a DC:
+    /// its owner-drawn parts are drawn into the caller's DC afterwards
+    /// (#1344).
+    printing: bool,
 }
 
 pub(super) fn with_status<R>(ctx: &ApiContext, hwnd: u32, f: impl FnOnce(&mut StatusBar) -> R) -> R {
@@ -125,7 +132,7 @@ fn place_status(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let parent = ctx.shared.borrow().gui.window(hwnd).map(|w| w.parent).unwrap_or(0);
     let (width, height) = client(ctx, parent);
     if style_of(ctx, hwnd) & (CCS_NORESIZE | CCS_NOPARENTALIGN) == 0 {
-        let bar = kept_height(ctx, hwnd);
+        let bar = kept_height(ctx, hwnd).max(with_status(ctx, hwnd, |s| s.min_height) + 2);
         user::set_window_pos(ctx, memory, hwnd, 0, 0, height - bar, width, bar, 0x4 | 0x10);
     }
     invalidate(ctx, hwnd);
@@ -135,17 +142,28 @@ fn place_status(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
 /// (comctl32 version 6, its theme on) 23 whatever its font (#1342;
 /// sb1303.c round 1316, run 50978914639, Windows Server 2025 and 2022:
 /// 23 in the bar's own Segoe UI 9 and in Segoe UI -12, -16, -20 and -32
-/// pixels, lines of 15 to 45; #885's DejaVu Sans 16, a line of 19, 23 too); else
-/// the GUI face's 20, and as much as its font needs: a line and 7 (#885,
-/// run 50394543470: in DejaVu Sans 16 26 high; #985, bars985.c, run
-/// 50504366329: in its own font, Segoe UI 9, lines of 15, 22; in
+/// pixels, lines of 15 to 45; #885's DejaVu Sans 16, a line of 19, 23 too);
+/// else, in a TrueType font, its text height, its internal leading and 4,
+/// at least 20 (#1343; sb1303.c round 1343, run 50987798704, Windows
+/// Server 2025 and 2022, comctl32 5 and the theme taken off in 6: 234
+/// lines of Segoe UI -6 to -60 normal and bold, Arial, Tahoma, Courier
+/// New, Times New Roman, Verdana, Consolas, Microsoft Sans Serif and the
+/// stock fonts fit `max(20, tmHeight + tmInternalLeading + 4)`: Segoe UI
+/// -16 (21, 5) 30, -20 (28, 8) 40, -32 (45, 13) 62, #885's DejaVu Sans 16
+/// (19, 3) 26); in a bitmap face the old line and 7 (#985, bars985.c,
+/// run 50504366329: in its own font, Segoe UI 9, lines of 15, 22; in
 /// DEFAULT_GUI_FONT (13) 20, in the System font (16) 23).
 pub(super) fn status_height(ctx: &ApiContext, hwnd: u32) -> i32 {
     if crate::win32::uxtheme::draws_themed(ctx, hwnd) {
         return STATUS_THEMED_HEIGHT;
     }
-    let line = LabelFont::of_window(ctx, hwnd).height();
-    STATUS_HEIGHT.max(line + 7)
+    match LabelFont::of_window(ctx, hwnd) {
+        LabelFont::TrueType { handle, height, .. } => {
+            let leading = crate::win32::ttfont::handle_font(&ctx.shared.borrow(), handle).map_or(0, |font| font.text_metrics().internal_leading);
+            STATUS_HEIGHT.max(height + leading + 4)
+        }
+        face => STATUS_HEIGHT.max(face.height() + 7),
+    }
 }
 
 /// The bar measures itself (when it is made and at WM_SETFONT) by the
@@ -245,26 +263,8 @@ pub(super) fn paint_status(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd:
     for (x, y, units, clip) in on_dc {
         font.draw_on_dc(ctx, memory, hdc, x, y, &units, ink, clip);
     }
-    // The parent draws the owner-drawn parts there are to paint, in
-    // their order, after the bar drew their background, border and icon
-    // and before its grip (#1302). A part to the bar's end (-1) is drawn
-    // to it, under the grip, past its SB_GETRECT: rcItem's right is the
-    // client's less 1 (sb1302.c: (403, 3, 783, 21) in a client 784 wide
-    // whose SB_GETRECT 2 is (402, 2, 766, 22), comctl32 5 and 6).
-    if !status.simple {
-        for (index, rect) in rects.iter().enumerate() {
-            let part = index as u32;
-            let owner = status.texts.get(&part).is_some_and(|t| t.1 & SBT_OWNERDRAW != 0);
-            let rect = &drawn_rect(&status, index, *rect, width);
-            let item = rect.inflate(-1, -1);
-            let clip = match &update {
-                Some(u) if !u.is_empty() => u.intersects_rect(rect).then(|| u.intersect_rect(&item)),
-                _ => Some(crate::win32::gfx::Region::from_rect(item)),
-            };
-            if let (true, Some(clip)) = (owner, clip) {
-                draw_part(ctx, memory, hwnd, hdc, part, item, clip, status.data.get(&part).copied().unwrap_or(0));
-            }
-        }
+    if !status.printing {
+        owner_parts(ctx, memory, hwnd, hdc, update.as_ref());
     }
     if grip {
         let mut shared = ctx.shared.borrow_mut();
@@ -287,6 +287,47 @@ pub(super) fn paint_status(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd:
     }
     user::end_paint(ctx, hwnd, hdc);
     user::free_scratch(ctx, ps);
+}
+
+/// The parent draws the owner-drawn parts there are to paint, in their
+/// order, into `hdc`: after the bar drew their background, border and icon
+/// and before its grip (#1302). A part to the bar's end (-1) is drawn to
+/// it, under the grip, past its SB_GETRECT: rcItem's right is the
+/// client's less 1 (sb1302.c: (403, 3, 783, 21) in a client 784 wide
+/// whose SB_GETRECT 2 is (402, 2, 766, 22), comctl32 5 and 6). `update`:
+/// what is left to paint (None: all of it, as a print is).
+fn owner_parts(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u32, update: Option<&crate::win32::gfx::Region>) {
+    let status = with_status(ctx, hwnd, |s| s.clone());
+    let rects = status_rects(ctx, hwnd);
+    let (width, _) = client(ctx, hwnd);
+    if status.simple {
+        return;
+    }
+    for (index, rect) in rects.iter().enumerate() {
+        let part = index as u32;
+        let owner = status.texts.get(&part).is_some_and(|t| t.1 & SBT_OWNERDRAW != 0);
+        let rect = &drawn_rect(&status, index, *rect, width);
+        let item = rect.inflate(-1, -1);
+        let clip = match update {
+            Some(u) if !u.is_empty() => u.intersects_rect(rect).then(|| u.intersect_rect(&item)),
+            _ => Some(crate::win32::gfx::Region::from_rect(item)),
+        };
+        if let (true, Some(clip)) = (owner, clip) {
+            draw_part(ctx, memory, hwnd, hdc, part, item, clip, status.data.get(&part).copied().unwrap_or(0));
+        }
+    }
+}
+
+/// WM_PRINTCLIENT, and WM_PAINT with a DC: the bar's own picture copied
+/// into the caller's DC, then the owner-drawn parts drawn by the parent
+/// into that DC, whose handle WM_DRAWITEM carries (#1344; sb1303.c round
+/// 1343, run 50987798704, comctl32 5 and 6: hDC is wParam's, the parent's
+/// fill is in the caller's bitmap, the answer 0).
+fn print_status(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, target: u32, flags: u32) {
+    with_status(ctx, hwnd, |s| s.printing = true);
+    user::print_client(ctx, memory, "OTW_StatusProc", hwnd, target, flags);
+    with_status(ctx, hwnd, |s| s.printing = false);
+    owner_parts(ctx, memory, hwnd, target, None);
 }
 
 /// Where part `index` (SB_GETRECT `rect`) is drawn in a bar `width`
@@ -638,7 +679,16 @@ pub fn status_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
             0
         }
         0x000F => {
-            paint_status(ctx, memory, hwnd);
+            if wparam != 0 {
+                print_status(ctx, memory, hwnd, wparam, 0);
+            } else {
+                paint_status(ctx, memory, hwnd);
+            }
+            0
+        }
+        // WM_PRINTCLIENT (WM_PRINT with PRF_CLIENT) into wParam's DC.
+        0x0318 | 0x0317 if wparam != 0 && (msg == 0x0318 || lparam & 0x4 != 0) => {
+            print_status(ctx, memory, hwnd, wparam, lparam);
             0
         }
         // WM_NCHITTEST: the size grip.
@@ -765,8 +815,14 @@ pub fn status_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
             }
             1
         }
-        // SB_SETMINHEIGHT
-        0x408 => 1,
+        // SB_SETMINHEIGHT: 0; the bar is at least wParam and 2 high at the
+        // next WM_SIZE and WM_SETFONT, not before (#1343; sb1303.c round
+        // 1343, comctl32 5 and 6: 30 makes 22 into 32, 10 leaves it, 60
+        // makes Segoe UI -20's 40 into 62).
+        0x408 => {
+            with_status(ctx, hwnd, |s| s.min_height = wparam as i32);
+            0
+        }
         // SB_SIMPLE
         0x409 => {
             with_status(ctx, hwnd, |s| s.simple = wparam != 0);
