@@ -422,6 +422,7 @@ pub fn code_args(name: &str, args: &[u64]) -> &'static [usize] {
         // `workers`', which keep callbacks whole.)
         "QueueUserAPC" | "QueueUserWorkItem" | "CreateThreadpoolIo" | "FlsAlloc" | "RegisterApplicationRecoveryCallback" => &[0],
         "ReadFileEx" | "WriteFileEx" => &[4],
+        "NtQueueApcThread" => &[1],
         // ── Resources and locales ──
         "EnumResourceNamesA" | "EnumResourceNamesW" | "EnumResourceNamesExA" | "EnumResourceNamesExW" => &[2],
         "EnumResourceTypesA" | "EnumResourceTypesW" | "EnumResourceTypesExA" | "EnumResourceTypesExW" => &[1],

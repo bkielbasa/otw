@@ -151,7 +151,7 @@ pub fn nap(ctx: &ApiContext, memory: &mut dyn GuestMemory, key: u32, timeout: u3
     let wake_count = ctx.shared.borrow().sync.wakes.get(&key).map(|w| w.all).unwrap_or(0);
     let spec = Wait { wake_key: key, wake_count, ..Wait::default() };
     match wait(ctx, memory, spec, timeout) {
-        Outcome::Signaled(_) | Outcome::Abandoned(_) | Outcome::Alerted => Nap::Woken,
+        Outcome::Signaled(_) | Outcome::Abandoned(_) | Outcome::Alerted | Outcome::ThreadAlerted => Nap::Woken,
         // (No handles: never fails.)
         Outcome::Timeout | Outcome::Failed | Outcome::IdleEnd => Nap::Timeout,
         Outcome::Suspended => Nap::OffCpu,

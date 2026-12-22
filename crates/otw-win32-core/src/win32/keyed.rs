@@ -75,18 +75,10 @@ pub fn close(ctx: &ApiContext, handle: u32) -> bool {
 }
 
 /// The milliseconds a native timeout (`LARGE_INTEGER*`: none waits for
-/// ever, a negative one is relative in 100 ns units) stands for.
+/// ever, a negative one is relative in 100 ns units, a positive one a
+/// system time) stands for: `ntnative`'s, as every Nt wait's (#1412).
 fn timeout_ms(memory: &mut dyn GuestMemory, at: u32) -> u32 {
-    if at == 0 {
-        return u32::MAX;
-    }
-    let timeout = memory.read_u64(at).unwrap_or(0) as i64;
-    if timeout < 0 {
-        ((-timeout as u64).div_ceil(10_000)).min(u64::from(u32::MAX - 1)) as u32
-    } else {
-        // An absolute time: the subsystem's clock does not reach it here.
-        0
-    }
+    crate::win32::ntnative::timeout_milliseconds(memory, at)
 }
 
 /// The wake-up key a thread waiting on `key` sleeps on.

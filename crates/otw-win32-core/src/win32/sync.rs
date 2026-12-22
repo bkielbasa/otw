@@ -28,6 +28,7 @@ mod trace;
 mod dispatch;
 pub mod access;
 pub mod refuse;
+pub mod native;
 pub use self::{objects::*, locks::*, threads::*, schedule::*, wait::*, trace::*, dispatch::*};
 pub(crate) use self::launch::*;
 
@@ -108,6 +109,11 @@ pub struct Wait {
     /// An alertable wait: the calls of timers' completion routines due to
     /// the thread end it (`apc`).
     alertable: bool,
+    /// NTDLL's wait (NtWaitForSingleObject, NtWaitForMultipleObjects,
+    /// NtDelayExecution): alertable, NtAlertThread ends it with
+    /// STATUS_ALERTED; KERNEL32's alertable waits use the alert up and go
+    /// on waiting (`native`, #1412).
+    native: bool,
     /// The handles that are a console's input (handle, console): signalled
     /// while input waits in the console.
     inputs: Vec<(u32, u32)>,
@@ -505,6 +511,8 @@ mod refuse_tests;
 mod given_process_tests;
 #[cfg(test)]
 mod tag_tests;
+#[cfg(test)]
+mod native_tests;
 
 /// Command lines are Unicode end to end (#726): what a W caller starts a
 /// program with reaches it whole (GetCommandLineW, wide argv, `_wcmdln`,

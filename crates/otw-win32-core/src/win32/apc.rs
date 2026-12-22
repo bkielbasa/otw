@@ -87,6 +87,9 @@ pub struct Due {
     /// Queued by QueueUserAPC: `routine(argument)`, a PAPCFUNC (a timer's
     /// routine also gets the time).
     pub queued: bool,
+    /// Queued by NtQueueApcThread: its second and third arguments
+    /// (`routine(argument, second, third)`).
+    pub native: Option<[u64; 2]>,
 }
 
 /// A call QueueUserAPC queued to a thread.
@@ -95,6 +98,7 @@ struct Queued {
     thread: u32,
     routine: u64,
     argument: u64,
+    native: Option<[u64; 2]>,
 }
 
 /// The timers of a process that have completion routines, and the calls
@@ -108,6 +112,9 @@ pub struct Apcs {
     /// The waits whose calls a thread is making, innermost last (a routine
     /// may wait alertably itself).
     delivering: HashMap<u32, Vec<Delivery>>,
+    /// Threads NtAlertThread alerted, not yet taken by an alertable wait
+    /// or NtTestAlert (#1412).
+    alerts: HashSet<u32>,
 }
 
 /// An alertable wait whose calls are being made on its way out.
@@ -135,7 +142,13 @@ enum Back {
 impl Apcs {
     /// QueueUserAPC: `routine(argument)` on `thread`'s next alertable wait.
     pub fn queue(&mut self, thread: u32, routine: u64, argument: u64) {
-        self.queued.push_back(Queued { thread, routine, argument });
+        self.queued.push_back(Queued { thread, routine, argument, native: None });
+    }
+
+    /// NtQueueApcThread: `routine(first, second, third)` on `thread`'s next
+    /// alertable wait, in turn with QueueUserAPC's.
+    pub fn queue_native(&mut self, thread: u32, routine: u64, [first, second, third]: [u64; 3]) {
+        self.queued.push_back(Queued { thread, routine, argument: first, native: Some([second, third]) });
     }
 
     /// The thread ended: the calls queued to it are never made.
@@ -143,6 +156,18 @@ impl Apcs {
         self.queued.retain(|call| call.thread != thread);
         self.alerted.remove(&thread);
         self.delivering.remove(&thread);
+        self.alerts.remove(&thread);
+    }
+
+    /// NtAlertThread: kept until the thread's next alertable wait or
+    /// NtTestAlert (one, however often alerted).
+    pub fn alert(&mut self, thread: u32) {
+        self.alerts.insert(thread);
+    }
+
+    /// Whether `thread` was alerted, the alert taken.
+    pub fn take_alert(&mut self, thread: u32) -> bool {
+        self.alerts.remove(&thread)
     }
 
     /// `SetWaitableTimer` with a routine (by `thread`, due in `delay` ms
@@ -189,7 +214,7 @@ impl Apcs {
         // Queued calls first, in the order they were queued.
         if let Some(index) = self.queued.iter().position(|call| call.thread == thread) {
             let call = self.queued.remove(index)?;
-            return Some(Due { routine: call.routine, argument: call.argument, queued: true });
+            return Some(Due { routine: call.routine, argument: call.argument, queued: true, native: call.native });
         }
         let (&timer, _) = self
             .timers
@@ -197,7 +222,7 @@ impl Apcs {
             .filter(|(_, apc)| apc.thread == thread && apc.next <= now)
             .min_by_key(|(timer, apc)| (apc.next, **timer))?;
         let apc = self.timers.get_mut(&timer)?;
-        let due = Due { routine: apc.routine, argument: apc.argument, queued: false };
+        let due = Due { routine: apc.routine, argument: apc.argument, queued: false, native: None };
         if apc.period == 0 {
             self.timers.remove(&timer);
         } else {
@@ -234,6 +259,9 @@ pub(crate) fn file_time_now() -> u64 {
 /// A due call's arguments: a PAPCFUNC's one, whole in a 64-bit process; a
 /// timer routine's `(argument, time low, time high)`.
 fn arguments(due: &Due) -> Vec<u64> {
+    if let Some([second, third]) = due.native {
+        return vec![due.argument, second, third];
+    }
     if due.queued {
         return vec![due.argument];
     }
@@ -393,7 +421,7 @@ mod tests {
         assert_eq!(apcs.take_due(2, 300), None);
         assert_eq!(apcs.next_due(1), Some(300));
         assert!(apcs.pending(1, 300));
-        assert_eq!(apcs.take_due(1, 300), Some(Due { routine: 0x1000, argument: 7, queued: false }));
+        assert_eq!(apcs.take_due(1, 300), Some(Due { routine: 0x1000, argument: 7, queued: false, native: None }));
         // A one-shot timer calls once.
         assert_eq!(apcs.take_due(1, 10_000), None);
         assert_eq!(apcs.next_due(1), None);

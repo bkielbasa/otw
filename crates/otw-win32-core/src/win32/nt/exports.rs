@@ -18,7 +18,7 @@ pub(crate) const NTDLL_EXPORTS: &[&str] = &[
     "NtMapViewOfSection", "NtOpenFile", "NtOpenProcess", "NtOpenSection", "NtProtectVirtualMemory",
     "NtQueryFullAttributesFile", "NtQueryInformationProcess", "NtQueryInformationThread", "NtQueryObject",
     "NtQuerySection", "NtQuerySystemInformation", "NtQueryVirtualMemory", "NtReadVirtualMemory",
-    "NtSetInformationThread", "NtUnmapViewOfSection", "NtWaitForSingleObject", "NtWaitForMultipleObjects", "ZwWaitForMultipleObjects", "NtWriteVirtualMemory",
+    "NtSetInformationThread", "NtUnmapViewOfSection", "NtWaitForSingleObject", "NtWaitForMultipleObjects", "ZwWaitForMultipleObjects", "NtDelayExecution", "NtAlertThread", "NtTestAlert", "NtQueueApcThread", "NtWriteVirtualMemory",
     "RtlAcquireSRWLockExclusive", "RtlAcquireSRWLockShared", "RtlAddFunctionTable", "RtlAllocateHeap",
     "RtlAnsiStringToUnicodeString", "RtlCaptureContext", "RtlCaptureStackBackTrace", "RtlCompareMemory",
     "RtlCompareUnicodeString", "RtlDuplicateUnicodeString", "RtlEqualUnicodeString", "RtlFreeHeap",

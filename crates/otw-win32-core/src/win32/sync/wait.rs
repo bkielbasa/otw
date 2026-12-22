@@ -122,6 +122,9 @@ pub(super) enum Outcome {
     Suspended,
     /// An alertable wait: completion routines are due.
     Alerted,
+    /// An alertable NT wait: NtAlertThread alerted the thread
+    /// (STATUS_ALERTED, #1412).
+    ThreadAlerted,
     /// A handle the program closed (#305): WAIT_FAILED, with
     /// ERROR_INVALID_HANDLE.
     Failed,
@@ -408,6 +411,12 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
             end_if_ended_by_another(ctx, memory);
             return give_way();
         }
+        // NtAlertThread's alert before the calls queued (#1412): an NT
+        // wait ends with STATUS_ALERTED, its calls left queued; KERNEL32's
+        // use it up and go on.
+        if wait.alertable && ctx.shared.borrow_mut().sync.apcs.take_alert(thread) && wait.native {
+            return Outcome::ThreadAlerted;
+        }
         if wait.alertable && apc_pending(ctx, thread) {
             return Outcome::Alerted;
         }
@@ -594,6 +603,7 @@ fn result_of(outcome: Outcome) -> u32 {
         Outcome::Timeout => WAIT_TIMEOUT,
         Outcome::Suspended => 0,
         Outcome::Alerted => crate::win32::apc::WAIT_IO_COMPLETION,
+        Outcome::ThreadAlerted => super::native::STATUS_ALERTED,
         Outcome::Failed => WAIT_FAILED,
         Outcome::IdleEnd => WAIT_TIMEOUT,
     }

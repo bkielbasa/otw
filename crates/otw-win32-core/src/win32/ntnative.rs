@@ -42,6 +42,10 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "NtProtectVirtualMemory" => 5,
         "NtWaitForSingleObject" => 3,
         "NtWaitForMultipleObjects" | "ZwWaitForMultipleObjects" => 5,
+        "NtDelayExecution" => 2,
+        "NtAlertThread" => 1,
+        "NtTestAlert" => 0,
+        "NtQueueApcThread" => 5,
         "RtlCreateHeap" => 6,
         "RtlDestroyHeap" => 1,
         _ => return None,
@@ -55,14 +59,28 @@ fn win32(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &str, 
 const STATUS_INVALID_PARAMETER_1: u32 = 0xC000_00EF;
 const STATUS_INVALID_PARAMETER_MIX: u32 = 0xC000_0030;
 
-/// A wait's timeout in milliseconds, from the LARGE_INTEGER `at` points to
-/// (negative: relative, in 100 ns; NULL: infinite).
-fn timeout_milliseconds(memory: &mut dyn GuestMemory, at: u32) -> u32 {
+/// A native wait's timeout in milliseconds, from the LARGE_INTEGER `at`
+/// points to: NULL waits for ever (INFINITE); a negative one is relative,
+/// in 100 ns; a positive one is a system time (a FILETIME, the clock
+/// GetSystemTimeAsFileTime reads), waited for until then, 0 once it is
+/// past (#1412: it counted as 0, and a wait until a given time returned
+/// at once). Every Nt call taking its timeout so (the waits,
+/// NtDelayExecution, NtSignalAndWaitForSingleObject, NtWaitForKeyedEvent)
+/// reads it here.
+pub(crate) fn timeout_milliseconds(memory: &mut dyn GuestMemory, at: u32) -> u32 {
     if at == 0 {
         return u32::MAX;
     }
     let timeout = memory.read_u64(at).unwrap_or(0) as i64;
-    if timeout < 0 { ((-timeout) / 10_000).min(u32::MAX as i64 - 1) as u32 } else { 0 }
+    native_timeout_ms(timeout, crate::win32::clock::now_filetime())
+}
+
+/// `timeout` (relative if negative, else a system time) in milliseconds
+/// from `now` (a FILETIME), rounded up: a wait lasts at least the time
+/// asked; never INFINITE.
+fn native_timeout_ms(timeout: i64, now: u64) -> u32 {
+    let units = if timeout < 0 { timeout.unsigned_abs() } else { (timeout as u64).saturating_sub(now) };
+    units.div_ceil(10_000).min(u64::from(u32::MAX - 1)) as u32
 }
 
 fn kernel(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> u32 {
@@ -331,38 +349,48 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let changed = win32(ctx, memory, "KERNEL32.dll", "VirtualProtect", &[base, size, p(3), p(4)]) != 0;
             done(if changed { STATUS_SUCCESS } else { STATUS_INVALID_PARAMETER })
         }
-        // (handle, alertable, &timeout in 100 ns, negative relative).
+        // (handle, alertable, &timeout): the one wait, alertable (#1412:
+        // the calls queued end it with STATUS_USER_APC, NtAlertThread with
+        // STATUS_ALERTED).
         "NtWaitForSingleObject" => {
             let milliseconds = timeout_milliseconds(memory, p(2));
-            let result = win32(ctx, memory, "KERNEL32.dll", "WaitForSingleObject", &[p(0), milliseconds]);
+            let alertable = p(1) & 0xFF != 0;
+            let result = crate::win32::sync::native::wait_objects(ctx, memory, vec![p(0)], false, alertable, milliseconds);
             // (STATUS_INVALID_HANDLE, or STATUS_ACCESS_DENIED for a handle
             // without SYNCHRONIZE or of a kind that cannot be waited on,
             // #1373.)
             done(if result == u32::MAX { crate::win32::sync::refuse::wait_status(ctx.shared.borrow().last_error) } else { result })
         }
         // (count, &handles, wait type: 0 all, 1 any, alertable, &timeout):
-        // WaitForMultipleObjectsEx's wait, the NTSTATUS of its result
-        // (#1381; a count of 0 or over 64 is STATUS_INVALID_PARAMETER_1,
-        // one object twice in a wait for all STATUS_INVALID_PARAMETER_MIX,
-        // measured in #1373).
+        // the NTSTATUS (#1381; a count of 0 or over 64 is
+        // STATUS_INVALID_PARAMETER_1, one object twice in a wait for all
+        // STATUS_INVALID_PARAMETER_MIX, measured in #1373).
         "NtWaitForMultipleObjects" | "ZwWaitForMultipleObjects" => {
             if !(1..=64).contains(&p(0)) {
                 return done(STATUS_INVALID_PARAMETER_1);
             }
             let milliseconds = timeout_milliseconds(memory, p(4));
-            let all = u32::from(p(2) == 0);
-            let alertable = u32::from(p(3) & 0xFF != 0);
-            let result = win32(ctx, memory, "KERNEL32.dll", "WaitForMultipleObjectsEx", &[p(0), p(1), all, milliseconds, alertable]);
-            if result != u32::MAX {
-                return done(result);
+            let all = p(2) == 0;
+            let alertable = p(3) & 0xFF != 0;
+            let handles: Vec<u32> = (0..p(0)).map(|i| memory.read_ptr(p(1) + i * ptr).unwrap_or(0) as u32).collect();
+            if all && crate::win32::sync::refuse::names_twice(ctx, &handles) {
+                return done(STATUS_INVALID_PARAMETER_MIX);
             }
-            let error = ctx.shared.borrow().last_error;
-            done(if error == 87 {
-                STATUS_INVALID_PARAMETER_MIX
-            } else {
-                crate::win32::sync::refuse::wait_status(error)
-            })
+            let result = crate::win32::sync::native::wait_objects(ctx, memory, handles, all, alertable, milliseconds);
+            done(if result == u32::MAX { crate::win32::sync::refuse::wait_status(ctx.shared.borrow().last_error) } else { result })
         }
+        // (alertable, &interval): a positive interval is a system time.
+        "NtDelayExecution" => {
+            let milliseconds = timeout_milliseconds(memory, p(1));
+            let yield_only = p(1) != 0 && memory.read_u64(p(1)) == Some(0);
+            done(crate::win32::sync::native::delay(ctx, memory, p(0) & 0xFF != 0, milliseconds, yield_only))
+        }
+        // (thread).
+        "NtAlertThread" => done(crate::win32::sync::native::alert_thread(ctx, memory, p(0))),
+        "NtTestAlert" => done(crate::win32::sync::native::test_alert(ctx, memory)),
+        // (thread, routine, first, second, third): `routine(first, second,
+        // third)` on its next alertable wait.
+        "NtQueueApcThread" => done(crate::win32::sync::native::queue_apc(ctx, memory, p(0), arg(1), [arg(2), arg(3), arg(4)])),
         // (flags, base, reserve, commit, lock, parameters): HeapCreate.
         "RtlCreateHeap" => Some(ApiOutcome::wide(u64::from(win32(ctx, memory, "KERNEL32.dll", "HeapCreate", &[0, p(3), p(2)])), count)),
         "RtlDestroyHeap" => {
@@ -387,6 +415,23 @@ mod tests {
         assert_eq!(registry_key("\\Registry\\Machine"), Some((0x8000_0002, String::new())));
         assert_eq!(registry_key("\\Registry\\MachineX"), None);
         assert_eq!(registry_key("\\Device\\KsecDD"), None);
+    }
+
+    #[test]
+    fn a_positive_timeout_is_a_system_time_and_a_negative_one_relative() {
+        const NOW: u64 = 133_000_000_000_000_000;
+        // Relative, in 100 ns: rounded up to the millisecond.
+        assert_eq!(native_timeout_ms(-10_000, NOW), 1);
+        assert_eq!(native_timeout_ms(-1, NOW), 1);
+        assert_eq!(native_timeout_ms(-25_000_000, NOW), 2_500);
+        // Absolute: until then; at once once past (and 0, 1601).
+        assert_eq!(native_timeout_ms((NOW + 3_000_000) as i64, NOW), 300);
+        assert_eq!(native_timeout_ms(NOW as i64, NOW), 0);
+        assert_eq!(native_timeout_ms((NOW - 10_000_000) as i64, NOW), 0);
+        assert_eq!(native_timeout_ms(0, NOW), 0);
+        // Never INFINITE, however far.
+        assert_eq!(native_timeout_ms(i64::MIN, NOW), u32::MAX - 1);
+        assert_eq!(native_timeout_ms(i64::MAX, NOW), u32::MAX - 1);
     }
 
     #[test]
