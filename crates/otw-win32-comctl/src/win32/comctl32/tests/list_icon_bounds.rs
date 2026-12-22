@@ -185,23 +185,16 @@ fn version_6s_large_icons_are_hit_on_the_image_and_label_not_the_whole_cell() {
 /// `scripts/windows-oracle/lv1066.c` round lv1308, run 50909783438,
 /// `testdata/lv1308v6-windows.txt` and `lv1308-windows.txt`). Version 6
 /// lays the items out again in other cells by their indexes unless the
-/// program put one somewhere (`arrange_icons`); version 5 by their places.
-///
-/// Set aside: version 5's runs through small icons (large icons back in
-/// the order of the small icons' rows, #1272; small icons after large
-/// images down columns), and
-/// "Vicon P L32" (version 5's items held at a spacing of 60 x 40 stay 30
-/// into their cells, not 14), #1317.
+/// program put one somewhere (`arrange_icons`); version 5 by their places,
+/// from the other icon view by its rows (`carry_order`, #1317, #1272:
+/// "Vicon L16 Vsmall" 0,0 0,16 0,32 51,0 51,16, and back 21,2 21,61
+/// 21,120 80,2 80,61), and holds them where they were with their bars
+/// ("Vicon P L32" 30,2 90,2, #1317). Version 5's small icons from large
+/// icons are as far apart as the widest label and 12, a pixel under
+/// Windows' in OTW's Segoe UI ("Item 29" 38 wide, Windows' 39): their x
+/// compared by cells.
 #[test]
 fn icons_laid_out_in_other_cells_keep_the_order_windows_gives_them() {
-    const KNOWN_V5: [&str; 6] = [
-        "Vsmall o1 Vicon",
-        "Vicon L16 Vsmall Vicon",
-        "Vicon L16 C1 Vsmall Vicon",
-        "Vicon Vsmall Vicon",
-        "Vicon P L32",
-        "Vicon z0 o1 z1 Vsmall Vicon",
-    ];
     let mut wrong = Vec::new();
     let mut counts = Vec::new();
     for (oracle, v6) in [(include_str!("../../testdata/lv1308-windows.txt"), false), (include_str!("../../testdata/lv1308v6-windows.txt"), true)] {
@@ -222,9 +215,14 @@ fn icons_laid_out_in_other_cells_keep_the_order_windows_gives_them() {
             }
             bench.step(program, lv, step, fonts);
             let theirs = signed(&rest[rest.find(" at ").unwrap()..rest.find(" bounds ").unwrap()]);
-            let ours: Vec<i32> = (0..5).flat_map(|index| <[i32; 2]>::from(super::list_icons::lv_position(&ctx, program, lv, index).1)).collect();
-            if !v6 && KNOWN_V5.contains(&name) {
-                continue;
+            let mut ours: Vec<i32> = (0..5).flat_map(|index| <[i32; 2]>::from(super::list_icons::lv_position(&ctx, program, lv, index).1)).collect();
+            // (Version 5's small icons' cells counted, not the pixels.)
+            if let (false, true) = (v6, rest.starts_with("small ")) {
+                let mine = (listview_proc(&ctx, program, lv, 0x1033, 1, 0) & 0xFFFF) as i32;
+                let theirs = signed(&rest[rest[6..].find(" small ").unwrap() + 6..])[0];
+                if mine + 1 == theirs {
+                    ours.iter_mut().step_by(2).for_each(|x| *x = *x / mine * theirs + *x % mine);
+                }
             }
             compared += 1;
             if ours != theirs {
@@ -235,5 +233,5 @@ fn icons_laid_out_in_other_cells_keep_the_order_windows_gives_them() {
     }
     assert!(wrong.is_empty(), "{} wrong ({counts:?}):\n{}", wrong.len(), wrong.join("\n"));
     // (Lines compared: version 5, version 6.)
-    assert_eq!(counts, [187, 211]);
+    assert_eq!(counts, [211, 211]);
 }

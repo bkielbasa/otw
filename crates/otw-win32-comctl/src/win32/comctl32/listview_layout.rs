@@ -1522,9 +1522,20 @@ impl IconLayout {
     /// 29,2 with bounds 3 0 56 39 in cells of 59; "Vicon L32 C1 T" 40,2,
     /// bounds 0 0 80 55 in cells of 75; "Vicon L32 C1 P" 40,2 100,2 in
     /// cells of 60).
+    ///
+    /// Version 5's small icons with a state image go as far right of the
+    /// cell's left as the state images are wide, their bounds from it
+    /// (#1333; lv1066.c rounds lv1125, lv1201 and lv1205, runs
+    /// 50810622124, 50833985995 and 50827234073: "Vsmall C1 T" at 16,0
+    /// 16,17 16,34 with bounds 0 0 53 17, "Vicon L32 C1 Vsmall" 32,0 with
+    /// check boxes of 32; "Vsmall X16 T", whose items show none, at 0,0).
     fn arranged_point(&self, index: usize, at: crate::win32::gfx::Rect, text_width: i32) -> (i32, i32) {
         let point = self.point_in(at);
-        if self.view != LVS_ICON || self.themed || self.large_state.is_none() || !self.stated.get(index).copied().unwrap_or(false) {
+        let stated = self.stated.get(index).copied().unwrap_or(false);
+        if let (LVS_SMALLICON, false, Some((width, _)), true) = (self.view, self.themed, self.state, stated) {
+            return (point.0 + width, point.1);
+        }
+        if self.view != LVS_ICON || self.themed || self.large_state.is_none() || !stated {
             return point;
         }
         let bounds = self.item_at(index, point, text_width).bounds;
@@ -2118,6 +2129,7 @@ pub(super) fn note_view(ctx: &ApiContext, hwnd: u32) {
     measure_small_rows(ctx, hwnd);
     retake_small_left(ctx, hwnd, Retake::Again);
     if !v6 {
+        carry_order(ctx, hwnd, view);
         let placed = with_list(ctx, hwnd, |list| {
             let placed = list.small_placed;
             list.small_placed = match view {
@@ -2153,6 +2165,35 @@ pub(super) fn note_view(ctx: &ApiContext, hwnd: u32) {
         let down = if view == LVS_SMALLICON { SMALL_ABOVE } else { 0 };
         with_list(ctx, hwnd, |list| (list.scrolled, list.scrolled_across) = (down, 0));
     }
+}
+
+/// Version 5's large and small icons under LVS_AUTOARRANGE coming to
+/// `view` from the other of the two (through the list and report views
+/// too) are arranged in the order of their places in the view they were
+/// placed in: by that view's rows, its cells' height, then across
+/// (`icon_order`), not the new view's (#1317, #1272; Windows Server 2025
+/// and 2022, `scripts/windows-oracle/lv1066.c` rounds lv1125, lv1205 and
+/// lv1308, runs 50810622124, 50827234073 and 50909783438,
+/// `testdata/lv1308-windows.txt`): large icons held at 21,2 64,2 107,2
+/// 21,45 64,45 under a spacing of 59 are all of one row, so "Vicon L16
+/// Vsmall" goes 0, 3, 1, 4, 2 by x, two to a row of 51: 0,0 0,16 0,32
+/// 51,0 51,16 (and "Vicon L32 S16 Vreport Vsmall" in rows of 75), where
+/// "Vicon Vsmall" in rows of 43 goes 0 to 4; back in large icons "Vicon
+/// L16 Vsmall Vicon" goes by the small icons' rows of 16, 0, 3, 1, 4, 2:
+/// 21,2 21,61 21,120 80,2 80,61, and "Vsmall o1 Vicon" (item 4 put
+/// second) 0, 4, 1, 2, 3. Version 6 lays them out by their indexes
+/// (#1308); a list without LVS_AUTOARRANGE takes its cells by the
+/// items' indexes, as before (not measured).
+fn carry_order(ctx: &ApiContext, hwnd: u32, view: u32) {
+    let from = if with_list(ctx, hwnd, |list| list.small_placed) { LVS_SMALLICON } else { LVS_ICON };
+    let placed = with_list(ctx, hwnd, |list| !list.items.is_virtual() && list.items.kept.iter().any(|item| item.place.is_some()));
+    if !matches!(view, LVS_ICON | LVS_SMALLICON) || view == from || !placed || list_style(ctx, hwnd) & LVS_AUTOARRANGE == 0 {
+        return;
+    }
+    let font = ListFont::of(ctx, hwnd);
+    let widths = icon_widths(ctx, hwnd, &font);
+    let order = icon_order(&IconLayout::of(ctx, hwnd, from, &font, &widths));
+    with_list(ctx, hwnd, |list| list.carried_order = order);
 }
 
 /// How far version 6's small icons' bounds are under their points: their
@@ -2265,7 +2306,10 @@ pub(super) fn place_icons(ctx: &ApiContext, hwnd: u32) {
 /// handled (`after` false), where it holds them, and after, where it lets
 /// them go: the message handled with the items where they were held
 /// ("Vicon L32 P": the items in the order of their cells of 43, 14,2
-/// 74,2 14,42).
+/// 74,2 14,42). Held so, large icons keep their bars too (#1317;
+/// lv1308, run 50909783438: "Vicon P L32" at 30,2 90,2 with SB_VERT
+/// 0..584 as after P, though their labels now reach past the client
+/// area's right: `sync_list_scroll`).
 ///
 /// Version 5's small icons are held the same way, and by WM_SETFONT too
 /// (#1319; lv1066.c rounds lv1124, lv1125, lv1205, lv1298 and lv1308,
@@ -2290,7 +2334,7 @@ pub(super) fn hold_arrangement(ctx: &ApiContext, hwnd: u32, msg: u32, after: boo
             let placed = with_list(ctx, hwnd, |list| list.arrangement_held != Some(view) && !list.items.is_virtual() && list.items.len() > 0);
             if v5 && held && placed && list_style(ctx, hwnd) & LVS_AUTOARRANGE != 0 {
                 settle_icons(ctx, hwnd);
-                with_list(ctx, hwnd, |list| list.arrangement_held = Some(view));
+                with_list(ctx, hwnd, |list| (list.arrangement_held, list.bars_held) = (Some(view), true));
             }
         }
         // (A change of view lets them go when it is to large icons, or
@@ -2349,7 +2393,7 @@ pub(super) fn hold_while_scrolled(ctx: &ApiContext, hwnd: u32) {
 pub(super) fn settle_icons(ctx: &ApiContext, hwnd: u32) {
     note_view(ctx, hwnd);
     place_icons(ctx, hwnd);
-    with_list(ctx, hwnd, |list| list.room = None);
+    with_list(ctx, hwnd, |list| (list.room, list.carried_order) = (None, Vec::new()));
 }
 
 /// The order large and small icons are arranged and snapped in (#977,
@@ -2428,7 +2472,15 @@ pub(super) fn arrange_icons(ctx: &ApiContext, hwnd: u32) {
     // of 40; #1208, lv1124 "Vicon L32 P" 14,2 74,2 14,42 74,42 14,82,
     // bounds 0 0 60 54.)
     let overlap = !(view == LVS_ICON && layout.themed);
-    let order = if by_index { (0..layout.places.len()).collect() } else { icon_order(&layout) };
+    // (Version 5's items come from the other icon view in the order of
+    // their places there, `carry_order`, #1317, until they settle there:
+    // the bars' arrangement, `sync_list_scroll`, leaves them unplaced.)
+    let carried = with_list(ctx, hwnd, |list| list.carried_order.clone());
+    let order = match () {
+        _ if by_index => (0..layout.places.len()).collect(),
+        _ if carried.len() == layout.places.len() => carried,
+        _ => icon_order(&layout),
+    };
     for (nth, index) in order.into_iter().enumerate() {
         let cell = |slot: usize| icon_cell(slot, layout.per_line, layout.down, layout.cell);
         slot = slot.max(from.get(nth).copied().unwrap_or(0));

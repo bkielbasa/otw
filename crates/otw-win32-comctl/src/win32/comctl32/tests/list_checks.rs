@@ -858,16 +858,9 @@ fn version_5_large_icons_stay_until_arranged_and_arrange_with_their_state_images
             continue;
         }
         let at = &what[what.find(" at ").unwrap() + 4..what.find(" bounds ").unwrap()];
-        let mut ours: Vec<String> = (0..5).map(|i| super::list_icons::lv_position(&ctx, program, lv, i).1).map(|(x, y)| format!("{x},{y}")).collect();
-        let mut at: Vec<&str> = at.split(' ').collect();
-        // (Not yet the order large icons take from small icons' places,
-        // "Vicon L16 C1 Vsmall Vicon" 0, 3, 1, 4, 2 down their rows: only
-        // the cells they go to, #1272.)
-        if named == "Vicon" && what.contains(" small 67 x 17 ") {
-            ours.sort();
-            at.sort();
-        }
-        let at = at.join(" ");
+        // (Back from small icons in the order of their rows, #1272:
+        // "Vicon L16 C1 Vsmall Vicon" 0, 3, 1, 4, 2, `carry_order`.)
+        let ours: Vec<String> = (0..5).map(|i| super::list_icons::lv_position(&ctx, program, lv, i).1).map(|(x, y)| format!("{x},{y}")).collect();
         if ours.join(" ") != at {
             wrong.push(format!("{named}: {} for {at}", ours.join(" ")));
         }
@@ -875,4 +868,43 @@ fn version_5_large_icons_stay_until_arranged_and_arrange_with_their_state_images
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
     assert_eq!(compared, 23);
+}
+
+/// #1317: version 5's large icons held where they were arranged keep
+/// their bars as images or check boxes are given (`hold_arrangement`,
+/// `sync_list_scroll`), so no bar across comes to size the list and
+/// arrange them: SB_VERT's range after each step of three runs
+/// (`scripts/windows-oracle/lv1066.c` rounds lv1125 and lv1308, runs
+/// 50810622124 and 50909783438, `testdata/lv1125-windows.txt` and
+/// `lv1308-windows.txt`): "Vicon P L32" 0..584 after P and L32, "Vicon
+/// L32 C1 T" 0..411 until T arranges them (0..2231), and the items
+/// where they were.
+#[test]
+fn version_5_large_icons_held_keep_their_bars() {
+    let (ctx, mut program, _) = program_list(4, 0);
+    let program = &mut program;
+    let bench = Bench { ctx: &ctx, v6: false };
+    let fonts = (font_handle(&ctx, "Segoe UI", -12), font_handle(&ctx, "Arial", -20));
+    let mut wrong = Vec::new();
+    let mut compared = 0;
+    for (oracle, run) in [(include_str!("../../testdata/lv1308-windows.txt"), "Vicon P L32"), (include_str!("../../testdata/lv1125-windows.txt"), "Vicon L32 C1 T")] {
+        let lines: Vec<&str> = oracle.lines().skip_while(|line| *line != format!("lv1125: {run}")).skip(1).take_while(|line| line.starts_with("  ")).collect();
+        let lv = bench.start(program, run);
+        for line in lines {
+            let (step, rest) = line[2..].split_once(": ").unwrap();
+            bench.step(program, lv, step, fonts);
+            let at = &rest[rest.find(" at ").unwrap() + 4..rest.find(" bounds ").unwrap()];
+            let ours: Vec<String> = (0..5).map(|i| super::list_icons::lv_position(&ctx, program, lv, i).1).map(|(x, y)| format!("{x},{y}")).collect();
+            let range = &rest[rest.find(" SB_VERT ").unwrap() + 9..];
+            let range = range.split(' ').next().unwrap();
+            let bar = super::list_scroll::list_bar(&ctx, lv, 1);
+            let bar = format!("{}..{}", bar.0, bar.1);
+            if (ours.join(" "), &bar) != (at.to_string(), &range.to_string()) {
+                wrong.push(format!("{run}: {step}: {} {bar} for {at} {range}", ours.join(" ")));
+            }
+            compared += 1;
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+    assert_eq!(compared, 7);
 }

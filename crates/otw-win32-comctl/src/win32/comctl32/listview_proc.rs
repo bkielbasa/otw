@@ -1199,7 +1199,7 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                 if !v6 && list_style(ctx, hwnd) & LVS_AUTOARRANGE != 0 {
                     settle_icons(ctx, hwnd);
                     let kept = with_list(ctx, hwnd, |list| {
-                        list.arrangement_held = Some(view);
+                        (list.arrangement_held, list.bars_held) = (Some(view), false);
                         if let Some(item) = list.items.kept.get_mut(wparam as usize) {
                             item.place = Some(point);
                         }

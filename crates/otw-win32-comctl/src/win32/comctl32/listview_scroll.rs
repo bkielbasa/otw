@@ -156,7 +156,13 @@ pub(super) fn sync_list_scroll(ctx: &ApiContext, memory: &mut dyn GuestMemory, h
         let key = (extent, (width, height), view | style & LVS_NOSCROLL);
         // (After LVA_SNAPTOGRID the view rectangle is the one before it:
         // Windows' bars stay as they were, though items go past them.)
-        let kept = with_list(ctx, hwnd, |list| match core::mem::take(&mut list.snapped) {
+        // (Version 5's large icons held where they were arranged keep
+        // the bars they had too, #1317: lv1066.c rounds lv1125 and lv1308,
+        // runs 50810622124 and 50909783438, "Vicon L32" SB_VERT 0..411 as
+        // before the images of 32, "Vicon P L32" 0..584, and no bar
+        // across comes that would size the list and arrange them.)
+        let held = !v6 && view == LVS_ICON && with_list(ctx, hwnd, |list| list.bars_held && list.arrangement_held == Some(view));
+        let kept = with_list(ctx, hwnd, |list| match core::mem::take(&mut list.snapped) || held {
             true => list.view_rect.map(|kept| (kept.0, key, kept.2)),
             false => list.view_rect.filter(|kept| kept.1 == key),
         });

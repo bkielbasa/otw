@@ -936,14 +936,13 @@ fn the_small_images_room_stays_when_their_list_is_taken_away_as_on_windows() {
 /// lv1124 and lv1205, runs 50810622124, 50814177245 and 50827234073):
 /// items 0 to 2's LVM_GETITEMPOSITION after each step in small icons,
 /// with the Segoe UI 9 of Windows' cells (Arial -20's are 23 there, 22
-/// here: those steps and the ones after them left out). Compared: the
-/// rows (the y of each), where Windows has the three down a column.
-///
-/// Set aside: small icons after large icons with large images, which
-/// Windows puts down columns where OTW puts them across (#1317).
+/// here: those steps and the ones after them left out). Compared: their
+/// points, where Windows has the three down a column: with a state image
+/// as far right as the state images are wide ("Vsmall C1 T" 16,0 16,17
+/// 16,34, #1333), and from large icons in the order of the large icons'
+/// rows ("Vicon L32 C1 Vsmall" 32,0 32,66 32,132, #1317).
 #[test]
 fn version_5s_small_icons_stay_in_their_rows_as_on_windows() {
-    const KNOWN: [&str; 5] = ["Vicon L32 T Vsmall T Vicon T", "Vicon L16 X32 Vsmall Vicon", "Vicon L16 C1 Vsmall Vicon", "Vicon L32 C1 Vsmall", "Vicon L32 S16 Vreport Vsmall"];
     let mut counts = Vec::new();
     let mut wrong = Vec::new();
     for oracle in [include_str!("../../testdata/lv1125-windows.txt"), include_str!("../../testdata/lv1124-windows.txt"), include_str!("../../testdata/lv1205-windows.txt")] {
@@ -976,7 +975,7 @@ fn version_5s_small_icons_stay_in_their_rows_as_on_windows() {
             }
             let ours: Vec<i32> = (0..3).flat_map(|index| <[i32; 2]>::from(super::list_icons::lv_position(&ctx, program, lv, index).1)).collect();
             compared += 1;
-            if [ours[1], ours[3], ours[5]] != [theirs[1], theirs[3], theirs[5]] && !KNOWN.contains(&name) {
+            if ours[..] != theirs[..6] {
                 wrong.push(format!("{name}: {step}: OTW {ours:?} for {:?}", &theirs[..6]));
             }
         }

@@ -443,10 +443,18 @@ pub struct ListView {
     /// until something arranges them again (`hold_arrangement`, #1253,
     /// #1319): the view they are held in.
     pub(super) arrangement_held: Option<u32>,
+    /// Version 5's large icons so held keep the bars they had too
+    /// (`hold_arrangement`, #1317).
+    pub(super) bars_held: bool,
     /// Version 5's large and small icons under LVS_AUTOARRANGE stay
     /// where they were arranged as the view scrolls, until something
     /// arranges them again (`hold_while_scrolled`, #1207).
     pub(super) scroll_held: bool,
+    /// Version 5's large and small icons come to the other of the two
+    /// views in the order of their places in the view they were placed
+    /// in (`note_view`, #1317): the order the next arrangement takes,
+    /// empty for none.
+    pub(super) carried_order: Vec<usize>,
     /// The window's size when it was made, and whether it has had
     /// another since (`view_rect_answer`, #1207).
     pub(super) made_size: Option<(i32, i32)>,
