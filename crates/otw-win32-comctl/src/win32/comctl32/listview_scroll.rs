@@ -54,6 +54,9 @@ pub(super) fn sync_list_scroll(ctx: &ApiContext, memory: &mut dyn GuestMemory, h
     // (`raw` before it is kept inside its items).
     let (down, across, place, raw);
     let mut icons = false;
+    // (Version 6's icon bars neither shown nor set, across and down: the
+    // origin does not follow them.)
+    let mut loose = [false; 2];
     if view == LVS_REPORT {
         let (total, columns) = (total as i32, with_list(ctx, hwnd, |list| list.columns.iter().map(|c| c.1).sum::<i32>()));
         let (header, row) = (rows_top(ctx, hwnd), row_height(ctx, hwnd).max(1));
@@ -176,9 +179,11 @@ pub(super) fn sync_list_scroll(ctx: &ApiContext, memory: &mut dyn GuestMemory, h
         // origin 0,-8, not the 86 the client has without the bar across.)
         let small = layout.small_v6() && scrolls && kept.is_none();
         let down_view = layout.view_v6(&widths).filter(|_| small).zip(extent).map(|(view, e)| (view.1, e.3));
-        let keep_inside = |page: i32| {
+        // (Without the bar down, only as far as shows the view, #1312:
+        // `origin_in_view`.)
+        let keep_inside = |page: i32, shown: bool| {
             if let Some((top, bottom)) = down_view {
-                with_list(ctx, hwnd, |list| list.scrolled = list.scrolled.min(bottom - page).max(top));
+                with_list(ctx, hwnd, |list| list.scrolled = origin_in_view(list.scrolled, top, bottom, page, shown));
             }
         };
         let origin = with_list(ctx, hwnd, |list| (list.scrolled_across, list.scrolled));
@@ -209,16 +214,14 @@ pub(super) fn sync_list_scroll(ctx: &ApiContext, memory: &mut dyn GuestMemory, h
             || {
                 // (Version 6's origin goes inside its view, `fresh`: a
                 // view that fits is where it starts, no bar set. Its bars
-                // come for the items' bounds and 2 past them, as version
-                // 5's: Windows' 40 large icons in rows of three cells of
-                // 43, 128 wide, show both in a client area of 150 x 120,
-                // lv1066.c round lv1260, run 50876277559, "icon, bars":
-                // client 129 x 99. The ranges are the view's: `rect`.)
-                let rect = match (v6, extent) {
-                    (true, Some(e)) => (rect.0, rect.1, rect.2.max(e.2), rect.3.max(e.3)),
-                    _ => rect,
-                };
-                let size = (rect.2 - rect.0, rect.3 - rect.1);
+                // come for the view rectangle, `IconLayout::view_v6`, not
+                // the items' bounds and 2 past them: Windows' 40 large
+                // icons in rows of three cells of 43, bounds 0 0 128 581,
+                // show both in a client area of 150 x 120 for a view from
+                // -2 to 130 (labels 43 wide and 2), and six whose view is
+                // 168 wide none across in a client 169 wide, lv1066.c
+                // rounds lv1312 and lv1300, runs 51009484825 and
+                // 50903915099. The ranges are the view's: `rect`.)
                 let origin = if v6 { (rect.0, rect.1) } else { origin };
                 let reaches = |start: i32, end: i32, at: i32, room: i32| start < at || end > at + room;
                 let needs = |extent: i32, start: i32, end: i32, at: i32, room: i32| extent > room || extent == room && reaches(start, end, at, room);
@@ -241,20 +244,22 @@ pub(super) fn sync_list_scroll(ctx: &ApiContext, memory: &mut dyn GuestMemory, h
             |kept| kept.2,
         );
         let (horizontal, vertical) = (ways[0] == IconBar::Shown, ways[1] == IconBar::Shown);
+        loose = ways.map(|way| v6 && way == IconBar::Hidden);
         user::show_scroll_bar(ctx, memory, hwnd, 0, horizontal);
         user::show_scroll_bar(ctx, memory, hwnd, 1, vertical);
         let page = ((room - if horizontal { bar } else { 0 }).max(0), (width - if vertical { bar } else { 0 }).max(0));
-        keep_inside(page.0);
+        keep_inside(page.0, vertical);
         let derive = kept.is_none();
         // Version 6's origin, a view rectangle taken again, goes inside
-        // it, from its start to its last page, whatever the bars (#1305;
-        // lv1085v6: small icons with item 3 at -20,2 and no bar across,
-        // origin -20,-2; large icons with it at 300,200, origin 0,5 and
-        // SB_HORZ 0..352 pos 0, from -20).
+        // it, from its start to its last page, where the bar shows that
+        // way, and else as far as shows the view (#1305, #1312,
+        // `origin_in_view`; lv1085v6: small icons with item 3 at -20,2 and
+        // no bar across, origin -20,-2; large icons with it at 300,200,
+        // origin 0,5 and SB_HORZ 0..352 pos 0, from -20).
         if derive && v6 && scrolls && total > 0 {
             with_list(ctx, hwnd, |list| {
-                list.scrolled_across = list.scrolled_across.min(rect.2 - page.1).max(rect.0);
-                list.scrolled = list.scrolled.min(rect.3 - page.0).max(rect.1);
+                list.scrolled_across = origin_in_view(list.scrolled_across, rect.0, rect.2, page.1, horizontal);
+                list.scrolled = origin_in_view(list.scrolled, rect.1, rect.3, page.0, vertical);
             });
         }
         // A bar not shown (#978; Windows, lvicon927.c, run 50481418143):
@@ -376,16 +381,65 @@ pub(super) fn sync_list_scroll(ctx: &ApiContext, memory: &mut dyn GuestMemory, h
         // they go as far as their bar does, from where they are. After a
         // program's own SetScrollInfo to 50, the thumb dragged to the
         // top leaves the view 50 above its items (Windows:
-        // LVM_GETORIGIN 2,-50).
+        // LVM_GETORIGIN 2,-50). (Not by version 6's bar that is neither
+        // shown nor set, `loose`, #1312: small icons with item 0 put at
+        // 400,2 keep the origin at -2 with SB_VERT 0..100 at 0.)
         if icons && short != (0, 0) {
             with_list(ctx, hwnd, |list| {
-                list.scrolled -= short.0;
-                list.scrolled_across -= short.1;
+                list.scrolled -= if loose[1] { 0 } else { short.0 };
+                list.scrolled_across -= if loose[0] { 0 } else { short.1 };
                 list.synced = (list.scrolled, list.scrolled_across);
             });
         }
     }
     layout_header(ctx, memory, hwnd);
+}
+
+/// Version 6's room for large and small icons added without
+/// LVS_AUTOARRANGE (`place_icons`), `room` as the client area is without
+/// the vertical bar (`full` its width then): rows as wide as fit beside
+/// that bar where all `count` items, in rows of cells `cell` as many as
+/// `room` holds, take more rows than its height holds (#1312; Windows
+/// Server 2025 and 2022, `lv1066.c` round lv1312, run 51009484825,
+/// `testdata/lv1312v6-windows.txt`): small icons of 96 x 19 in a client
+/// 196 x 156, 16 items two to a row (8 rows of 19, 152; the bar comes for
+/// their bounds after and they stay), 17 one to a row (9 rows, 171);
+/// large icons of 43 in 176 x 156, 12 four to a row (3 rows, 129), 13
+/// three. Not in columns (LVS_ALIGNLEFT, `columns_room`), with
+/// LVS_NOSCROLL or in version 5, which takes the room as it is (two to a
+/// row for 17 and for 100).
+pub(super) fn rows_beside_bar(ctx: &ApiContext, hwnd: u32, room: (i32, i32), full: i32, cell: (i32, i32), down: bool, count: usize) -> (i32, i32) {
+    let themed = ctx.shared.borrow().uxtheme.themed;
+    if !themed || down || room.0 < full || list_style(ctx, hwnd) & LVS_NOSCROLL != 0 {
+        return room;
+    }
+    let per_row = (room.0 / cell.0.max(1)).max(1) as usize;
+    let rows = count.div_ceil(per_row) as i64;
+    if rows * i64::from(cell.1) > i64::from(room.1) {
+        (room.0 - user::SCROLL_SIZE, room.1)
+    } else {
+        room
+    }
+}
+
+/// Where version 6's origin of large or small icons goes along a way its
+/// view rectangle (`start`..`end` that way) is taken again, a page of
+/// `page` (#1312): with the bar shown that way inside the view, from its
+/// start to its last page (#1305); with none, only as far as brings the
+/// view into the client area, so a view that fits and shows whole leaves
+/// it where it is. Windows Server 2025 and 2022 (`lv1066.c` rounds lv1300
+/// and lv1312, runs 50903915099 and 51009484825): small icons with item 0
+/// put at 400,2 keep the origin 2 above the view (0,-2, the view from 2
+/// under the client's top) and with it at -20,2 go to -20,-2; large icons
+/// with item 0 at 2,400 go to -19,0, the view's left; with it at -10,400
+/// and both bars to -20 of a view from -31 to 149 in a page of 169.
+pub(super) fn origin_in_view(at: i32, start: i32, end: i32, page: i32, shown: bool) -> i32 {
+    match () {
+        _ if shown => at.min(end - page).max(start),
+        _ if at > start => start,
+        _ if at + page < end => end - page,
+        _ => at,
+    }
 }
 
 /// How far LVM_GETORIGIN's answer of large or small icons is before

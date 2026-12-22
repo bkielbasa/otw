@@ -79,6 +79,9 @@
  * the list view's columns for every dx.
  * `lv1300` (#1300, both versions): LVM_SCROLL of large and small icons
  * with little or no room for a bar, after items put outside the client.
+ * `lv1312` (#1312, both versions): where icons added without
+ * LVS_AUTOARRANGE go as their bars come, and the origin the way no bar
+ * shows after an item is put.
  * `lv1207` (#1207, both versions): LVM_ARRANGE and LVS_AUTOARRANGE of
  * large and small icons, in rows and in columns, with the origin moved
  * first; LVM_SCROLL and the bars' ends after.
@@ -3686,6 +3689,100 @@ static void lv1300(void) {
             }
 }
 
+/* lv1312 (#1312, both versions): where large and small icons added
+ * without LVS_AUTOARRANGE take their places as the bars they bring come
+ * (Segoe UI 9, no images, "Item i", lv1085's state and places lines):
+ * small icons in a list 200 wide (cells of 96: two to a row in 196, one
+ * beside the vertical bar) and large icons 180 wide (cells of 43: four
+ * in 176, three beside the bar), of 3 to 100 items; 3 placed (asked
+ * for) and then 97 more; 9 made 150 and 400 wide after. lv1260's large
+ * icons (150 x 120, 40 items, with LVS_AUTOARRANGE and without): the
+ * view rectangle and the bars. lv1300's lists (190 x 150, 6 items,
+ * images) with item 0 put at 400,y and x,400: where the origin goes
+ * the way no bar shows. */
+static void add1312(HWND lv, int from, int to) {
+    for (int i = from; i < to; i++) {
+        WCHAR text[16];
+        wsprintfW(text, L"Item %d", i);
+        LVITEMW it;
+        memset(&it, 0, sizeof it);
+        it.mask = LVIF_TEXT;
+        it.iItem = i;
+        it.pszText = text;
+        SendMessageW(lv, LVM_INSERTITEMW, 0, (LPARAM)&it);
+    }
+}
+
+static HWND make1312(DWORD style, int w, int h, int count) {
+    HWND lv = CreateWindowExW(WS_EX_CLIENTEDGE, WC_LISTVIEWW, L"", WS_CHILD | WS_VISIBLE | LVS_SHAREIMAGELISTS | style, 10, 10, w, h, top, 0, GetModuleHandleW(0), 0);
+    SendMessageW(lv, WM_SETFONT, (WPARAM)segoe, TRUE);
+    add1312(lv, 0, count);
+    spin(30);
+    return lv;
+}
+
+static void lv1312(void) {
+    static const struct {
+        DWORD view;
+        int w;
+        const char *name;
+    } kinds[] = {{LVS_SMALLICON, 200, "LVS_SMALLICON, 200 x 160"}, {LVS_ICON, 180, "LVS_ICON, 180 x 160"}};
+    static const int counts[] = {3, 9, 12, 13, 16, 17, 20, 100};
+    char what[96];
+    for (int k = 0; k < 2; k++) {
+        for (int c = 0; c < (int)(sizeof counts / sizeof counts[0]); c++) {
+            printf("lv1312 %s, %d items\n", kinds[k].name, counts[c]);
+            HWND lv = make1312(kinds[k].view, kinds[k].w, 160, counts[c]);
+            state1085("made", lv);
+            places1085("made", lv);
+            DestroyWindow(lv);
+        }
+        printf("lv1312 %s, 3 items placed, then 97\n", kinds[k].name);
+        HWND lv = make1312(kinds[k].view, kinds[k].w, 160, 3);
+        places1085("3 placed", lv);
+        add1312(lv, 3, 100);
+        spin(30);
+        state1085("then 97", lv);
+        places1085("then 97", lv);
+        DestroyWindow(lv);
+        printf("lv1312 %s, 9 items, resized\n", kinds[k].name);
+        lv = make1312(kinds[k].view, kinds[k].w, 160, 9);
+        places1085("made", lv);
+        SetWindowPos(lv, 0, 0, 0, 150, 160, SWP_NOMOVE | SWP_NOZORDER);
+        spin(30);
+        state1085("150 wide", lv);
+        places1085("150 wide", lv);
+        SetWindowPos(lv, 0, 0, 0, 400, 160, SWP_NOMOVE | SWP_NOZORDER);
+        spin(30);
+        state1085("400 wide", lv);
+        places1085("400 wide", lv);
+        DestroyWindow(lv);
+    }
+    for (int a = 0; a < 2; a++) {
+        printf("lv1312 lv1260's LVS_ICON, 150 x 120, 40 items%s\n", a ? ", LVS_AUTOARRANGE" : "");
+        HWND lv = make1312(LVS_ICON | (a ? LVS_AUTOARRANGE : 0), 150, 120, 40);
+        state1085("made", lv);
+        places1085("made", lv);
+        DestroyWindow(lv);
+    }
+    HIMAGELIST s16 = images(16), s32 = images(32);
+    static const int ats[] = {2, 10, -10, 140};
+    for (int v = 0; v < 2; v++)
+        for (int across = 0; across < 2; across++)
+            for (int i = 0; i < (int)(sizeof ats / sizeof ats[0]); i++) {
+                int x = across ? ats[i] : 400, y = across ? 400 : ats[i];
+                sprintf(what, "lv1312 %s, 190 x 150, 6 items, item 0 at %d,%d", v ? "LVS_SMALLICON" : "LVS_ICON", x, y);
+                printf("%s\n", what);
+                HWND lv = make1085(v ? LVS_SMALLICON : LVS_ICON, 190, 150, 0, s16, s32, 6);
+                state1085("made", lv);
+                POINT p = {x, y};
+                SendMessageW(lv, LVM_SETITEMPOSITION32, 0, (LPARAM)&p);
+                state1085("put", lv);
+                places1085("put", lv);
+                DestroyWindow(lv);
+            }
+}
+
 /* lv1207 (#1207, both versions): where LVM_ARRANGE (and LVS_AUTOARRANGE)
  * puts large and small icons with the origin moved first, by
  * LVM_SCROLL or by an item put left and SB_LEFT, in rows and in
@@ -4142,6 +4239,12 @@ int main(int argc, char **argv) {
     }
     if (argc > 1 && !strcmp(argv[1], "lv1207")) {
         lv1207();
+        DestroyWindow(top);
+        printf("done\n");
+        return 0;
+    }
+    if (argc > 1 && !strcmp(argv[1], "lv1312")) {
+        lv1312();
         DestroyWindow(top);
         printf("done\n");
         return 0;

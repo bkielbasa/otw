@@ -1707,17 +1707,22 @@ impl IconLayout {
 
     /// Version 6's view rectangle of large or small icons whose labels
     /// are `widths` wide, in the items' coordinates (#1085; lv1066.c's
-    /// round lv1085, run 50818262551): large icons' bounds and 2 under
-    /// them (six in two columns of 75, bounds 0 0 149 204: 0 0 149 206);
-    /// small icons from their points to 4 past their bounds (bounds 0 2
-    /// 53 116: 0 0 57 120; with no images, 2 right of the points, 2 2 39
-    /// 154: 0 0 43 158). None for no items.
+    /// round lv1085, run 50818262551): large icons' icon rectangles and
+    /// their labels 2 past them each way (six in two columns of 75, bounds
+    /// 0 0 149 204: 0 0 149 206; #1312, round lv1312, run 51009484825:
+    /// labels 43 wide reach 2 past the bounds' left and right, 40 items in
+    /// three columns of 43, bounds 0 0 128 581, -2 0 130 583); small icons
+    /// from their points to 4 past their bounds (bounds 0 2 53 116: 0 0 57
+    /// 120; with no images, 2 right of the points, 2 2 39 154: 0 0 43 158).
+    /// None for no items.
     pub(super) fn view_v6(&self, widths: &[i32]) -> Option<(i32, i32, i32, i32)> {
         let mut view: Option<(i32, i32, i32, i32)> = None;
         for (index, &width) in widths.iter().enumerate() {
-            let b = self.content_item(index, width).bounds;
+            let rects = self.content_item(index, width);
+            let b = rects.bounds;
             let r = if self.view == LVS_ICON {
-                (b.left, b.top, b.right, b.bottom + 2)
+                let (icon, label) = (rects.icon, rects.label);
+                (icon.left.min(label.left - 2), b.top, icon.right.max(label.right + 2), b.bottom + 2)
             } else {
                 let point = self.point(index);
                 (point.0, point.1, b.right + 4, b.bottom + 4)
@@ -2056,6 +2061,8 @@ pub(super) fn place_icons(ctx: &ApiContext, hwnd: u32) {
         return;
     }
     let room = with_list(ctx, hwnd, |list| list.room).unwrap_or_else(|| icon_room(ctx, hwnd));
+    // (Version 6's rows beside the bar their items will bring, #1312.)
+    let room = rows_beside_bar(ctx, hwnd, room, room_without_bars(ctx, hwnd).0, layout.cell, layout.down, layout.places.len());
     let per_line = slots_per_line(room, layout.cell, layout.down);
     // The cells each item's bounds overlap.
     let mut taken = std::collections::HashSet::new();

@@ -180,14 +180,14 @@ fn lvm_scroll_moves_as_on_windows() {
                 wrong.push(format!("{what}: answered {ret} for {}", step.ret));
             }
             let ours = bars_of(&ctx, lv);
-            // (Aside: icons across where OTW's items do not reach where
-            // Windows' do: version 5's large icons in Tahoma 8, a label
-            // furthest left at 1 in Windows, at 0 in OTW (Windows moves
-            // 1); version 6's in Arial 20, their view from 4 in OTW, from 0
-            // in Windows, #1208; version 6's small icons in Arial 20 with
-            // no images, a horizontal bar in OTW and none in Windows,
-            // #1312.)
-            let unlike = matches!((v6, view, font.as_str(), images), (false, LVS_ICON, "Tahoma 8", _) | (true, LVS_ICON, "Arial 20", _) | (true, LVS_SMALLICON, "Arial 20", 0));
+            // (Aside: version 5's large icons in Tahoma 8 across, a label
+            // furthest left at 1 in Windows ("Item 0" 35 wide, "item0 4 0
+            // 39 21"), at 0 in OTW, whose stand-in for Tahoma measures the
+            // labels a pixel wider (3 0 39 21): Windows moves 1, OTW none,
+            // #1301. Version 6's small icons in Arial 20 go one to a row
+            // beside the bar their items bring since #1312
+            // (`rows_beside_bar`), its large icons from 0 since #1208.)
+            let unlike = matches!((v6, view, font.as_str()), (false, LVS_ICON, "Tahoma 8"));
             let across_aside = unlike && step.by.0 != 0;
             aside_steps += across_aside as usize;
             for bar in 0..2 {
@@ -256,7 +256,7 @@ fn lvm_scroll_moves_as_on_windows() {
     }
     let (set_aside, wrong): (Vec<String>, Vec<String>) = wrong.into_iter().partition(|w| w.ends_with("(aside)"));
     assert!(wrong.is_empty(), "{} of {checked} wrong:\n{}", wrong.len(), wrong.join("\n"));
-    assert!(checked >= 2700 && aside <= 9 && aside_steps <= 56, "{checked} checked, {aside} blocks and {aside_steps} steps aside:\n{}", set_aside.join("\n"));
+    assert!(checked >= 2700 && aside <= 9 && aside_steps <= 24, "{checked} checked, {aside} blocks and {aside_steps} steps aside:\n{}", set_aside.join("\n"));
 }
 
 /// #1275: a list view's columns for every dx from 3 columns and 3 pixels
@@ -319,7 +319,7 @@ fn origin_in(line: &str) -> (i32, i32) {
 /// LVS_ALIGNLEFT | LVS_NOSCROLL | LVS_AUTOARRANGE], before"): lv1085's
 /// lists, labels as wide as Windows' ("item 3" 33, "item 10" 39), and
 /// what is done before the step.
-fn make1300(ctx: &ApiContext, program: &mut Program, title: &str, v6: bool) -> u32 {
+pub(super) fn make1300(ctx: &ApiContext, program: &mut Program, title: &str, v6: bool) -> u32 {
     let parts: Vec<&str> = title.split(", ").collect();
     let view = if parts[0] == "LVS_ICON" { LVS_ICON } else { LVS_SMALLICON };
     let (width, height) = parts[1].split_once(" x ").unwrap();
@@ -421,17 +421,18 @@ fn lvm_scroll_of_icons_with_no_room_as_on_windows() {
     // arranged as the view scrolls, and are not taken up for 0,-3 with
     // SB_VERT at 0, 18; LVM_SCROLL takes LVS_ALIGNLEFT's large icons'
     // view rectangle again, so that -10,0 after 10,0 goes back none, 8.
-    // Elsewhere, where OTW's items or bars are not Windows' before the
-    // step, #1312: version 6's 8: large icons 190 x 150 with item 0 at
-    // 2,-30 or 2,400 going further down for 0,100000, 2; small icons with item 0 at
-    // 400,2 not going down for 0,3 to 0,100000 where Windows' go 2, 6.
+    // Version 6's 8 since #1312: large icons 190 x 150 with item 0 at
+    // 2,-30 or 2,400 have no bar across for a view 168 wide in a client
+    // 169 wide (OTW's had one for the bounds and 2), so 0,100000 goes 60
+    // and 308, 2; small icons with item 0 at 400,2 keep the origin 2
+    // above the view with no bar down (0,-2), so 0,3 to 0,100000 go 2, 6.
     // 67 and 85 before #1307 put the items where they were added before
     // item 0 is put aside, as the probe's painted list has them, and
     // made version 6's LVS_ALIGNLEFT columns as high as fit above the bar
     // across; version 6's 107 before #1305's origin inside the view, 253
     // before #1208's rectangles.)
     let v5 = elsewhere.iter().filter(|line| line.starts_with("version 6 false")).count();
-    assert_eq!((same, v5, elsewhere.len() - v5), (3448, 0, 8), "{}", elsewhere.join("\n"));
+    assert_eq!((same, v5, elsewhere.len() - v5), (3456, 0, 0), "{}", elsewhere.join("\n"));
 }
 
 /// #1300: `no_bar_scroll`'s rule alone, in Windows' numbers (lv1085,

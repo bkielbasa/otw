@@ -208,9 +208,15 @@ impl Bench<'_> {
         // fit above the bar across, version 5's the client's 86: version
         // 6's 30 small icons of 96 x 19 in Segoe UI 9 reach 0..912, ten
         // columns of three, version 5's of 96 x 16 0..524, six of five.
-        // Not with Arial -20, #1312: Windows' large icons show the
-        // vertical bar too (client 279 x 69), and OTW's small icons of 160
-        // x 27 reach 0..3002 for Windows' 0..2330, fifteen columns of two.)
+        // Not with Arial -20, whose stand-in in OTW is not Windows' Arial
+        // (#1301): its tmHeight is 22 for Windows' 23, so version 6's large
+        // icons of 59 have labels of two lines 2 lower than Windows' and
+        // no vertical bar (Windows' client 279 x 69); its tmAveCharWidth
+        // is 12 for Windows' 9, so version 6's small icons are 208 apart
+        // for Windows' 160 (16 of it and the images, `column_base`) and
+        // reach 0..3002 for 0..2330; and its labels are 1 to 4 pixels
+        // other than Windows' (large icons' ranges 1766 for 1763, 2002 for
+        // 1999 in version 5, 1289 for 1293 in version 6), #1312.)
         if across && !line.contains("Arial") {
             let cell = if line.trim_start().starts_with("LVS_ICON") { n[1] } else { n[3] };
             // (The last column starts before the range's end, which is
