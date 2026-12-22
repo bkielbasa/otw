@@ -464,6 +464,14 @@ fn map_reserved_view(
     Ok(base)
 }
 
+/// Whether the process has a view of a section of the paging file here
+/// (FlushViewOfFile cannot tell an address inside one, whose size is the
+/// memory's, from another, #1369).
+pub fn has_views(ctx: &ApiContext) -> bool {
+    let shared = ctx.shared.borrow();
+    !shared.ipc.views.is_empty() || !shared.ipc.reserved_views.is_empty()
+}
+
 /// Whether `address` is in a view of a reserved section (where committing
 /// and decommitting pages is the program's bookkeeping).
 pub fn in_reserved_view(ctx: &ApiContext, address: u32) -> bool {

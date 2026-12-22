@@ -168,6 +168,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             // (DuplicateHandle of the pseudo handle, #299).
             let me = ctx.shared.borrow().pid;
             if args[0] == u32::MAX || crate::win32::sync::process_id(ctx, args[0]) == Some(me) {
+                // What its views of files wrote stays written (#1369).
+                crate::win32::mapped_file::process_exiting(ctx, memory);
                 Some(ApiOutcome { wide: None, value: 1, arg_count: count, exit_code: Some(args[1]) })
             } else {
                 ok(0)
@@ -342,6 +344,11 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                         return ok(0);
                     }
                 }
+            } else if file != 0 {
+                if let Err(code) = file_mapping_size(ctx, file, args[2], args[4]) {
+                    ctx.shared.borrow_mut().last_error = code;
+                    return ok(0);
+                }
             }
             let mut shared = ctx.shared.borrow_mut();
             let handle = shared.alloc_handle();
@@ -351,6 +358,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 shared.image_mappings.insert(handle);
             }
             drop(shared);
+            if file != 0 && !image {
+                crate::win32::mapped_file::made(ctx, handle, file);
+            }
             // The handle's rights follow the protection (#1368:
             // `sync::access`; an image's were not measured: every right).
             use crate::win32::sync::access;
@@ -366,16 +376,19 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             };
             // A view the handle has not the rights for, or the mapping's
             // protection does not allow (#1368: `sync::access`).
-            {
+            let protect = {
                 use crate::win32::sync::access;
                 let protect = access::requested_protect(ctx, args[1]);
                 if let Err(status) = access::check_view(ctx, args[0], protect) {
                     ctx.shared.borrow_mut().last_error = access::view_error(status);
                     return ok(0);
                 }
-            }
+                protect
+            };
             let offset = args[3];
             let length = if args[4] != 0 { args[4] } else { size.saturating_sub(offset) };
+            // What other views of the file wrote there is read (#1369).
+            crate::win32::mapped_file::before_view(ctx, memory, args[0], u64::from(offset), length);
             // 64-bit programs map big files (Firefox its 50 MB archives):
             // their views get address space of their own. So does an
             // image's view: the .NET runtime maps its assemblies so, and
@@ -420,7 +433,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 if let Some(written) = written {
                     let _ = memory.write_bytes(view, &written);
                 }
-            } else if !map_shared_file_view(ctx, memory, file, view, offset, length) && !read_file_view(ctx, memory, file, view, offset, length) {
+            } else if !map_shared_file_view(ctx, memory, file, view, offset, length) && !read_file_view(ctx, memory, args[0], file, view, offset, length) {
                 // No memory for its contents: the view fails, not the system.
                 if own {
                     memory.unmap(view, length.max(1));
@@ -431,12 +444,17 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 return ok(0);
             }
             ctx.shared.borrow_mut().mapped_views.insert(view, (args[0], offset, length));
+            if file != 0 && !image {
+                crate::win32::mapped_file::mapped(ctx, memory, view, args[0], u64::from(offset), length, protect);
+            }
             ok(view)
         }
         "UnmapViewOfFile" => {
             let view = ctx.shared.borrow().mapped_views.get(&args[0]).copied();
             if let Some((mapping, offset, length)) = view {
                 save_view(ctx, memory, mapping, args[0], offset, length);
+                // A file's: what it wrote, to the file (#1369).
+                crate::win32::mapped_file::unmapped(ctx, memory, args[0]);
             }
             let removed = ctx.shared.borrow_mut().mapped_views.remove(&args[0]);
             if let Some((mapping, _, length)) = removed {
@@ -448,6 +466,10 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 }
             }
             let removed = removed.is_some();
+            if !removed {
+                // No view there (one unmapped before): fmap1369.c.
+                ctx.shared.borrow_mut().last_error = crate::win32::mapped_file::ERROR_INVALID_ADDRESS;
+            }
             ok(u32::from(removed))
         }
         "GetDiskFreeSpaceExW" | "GetDiskFreeSpaceExA" => {
@@ -603,36 +625,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
 /// copy of it all is made); what is past the end of the file stays as it
 /// is. False when a part cannot be written there.
 fn read_file_into(ctx: &ApiContext, file: u32, offset: u32, length: u32, out: &mut dyn FnMut(usize, &[u8]) -> bool) -> bool {
-    use std::io::{Read, Seek, SeekFrom};
-    const PART: usize = 1 << 20;
-    let mut shared = ctx.shared.borrow_mut();
-    let Some(handle) = shared.files.get_mut(&file) else { return true };
-    let position = handle.stream_position().unwrap_or(0);
-    let mut written = true;
-    if handle.seek(SeekFrom::Start(offset as u64)).is_ok() {
-        let mut part = vec![0u8; PART.min(length as usize)];
-        let mut done = 0;
-        while done < length as usize {
-            let want = (length as usize - done).min(PART);
-            let mut read = 0;
-            while read < want {
-                match handle.read(&mut part[read..want]) {
-                    Ok(0) | Err(_) => break,
-                    Ok(n) => read += n,
-                }
-            }
-            if read == 0 {
-                break;
-            }
-            if !out(done, &part[..read]) {
-                written = false;
-                break;
-            }
-            done += read;
-        }
-    }
-    let _ = handle.seek(SeekFrom::Start(position));
-    written
+    let shared = ctx.shared.borrow();
+    let Some(handle) = shared.files.get(&file) else { return true };
+    crate::win32::mapped_file::read_from(handle, u64::from(offset), length, out)
 }
 
 /// DuplicateHandle of this process's handle to a file's mapping: a handle
@@ -650,6 +645,8 @@ pub fn duplicate_mapping(ctx: &ApiContext, handle: u32) -> Option<u32> {
     if shared.image_mappings.contains(&handle) {
         shared.image_mappings.insert(copy);
     }
+    drop(shared);
+    crate::win32::mapped_file::duplicated(ctx, handle, copy);
     Some(copy)
 }
 
@@ -676,13 +673,47 @@ fn image_of_file(ctx: &ApiContext, file: u32) -> Option<crate::kernel::pe::PeIma
     crate::kernel::pe::PeImage::parse(bytes).ok()
 }
 
-fn read_file_view(ctx: &ApiContext, memory: &mut dyn GuestMemory, file: u32, view: u32, offset: u32, length: u32) -> bool {
-    read_file_into(ctx, file, offset, length, &mut |at, bytes| memory.write_bytes(view + at as u32, bytes).is_some())
+/// A view of `mapping`, a mapping of the open file `file`, read in: through
+/// the mapping's own handle of the file (the program's may be closed by
+/// now, #1369), else through `file`.
+fn read_file_view(ctx: &ApiContext, memory: &mut dyn GuestMemory, mapping: u32, file: u32, view: u32, offset: u32, length: u32) -> bool {
+    let mut out = |at: usize, bytes: &[u8]| memory.write_bytes(view + at as u32, bytes).is_some();
+    match crate::win32::mapped_file::file_of(ctx, mapping) {
+        Some(section) => section.read(u64::from(offset), length, &mut out),
+        None => read_file_into(ctx, file, offset, length, &mut out),
+    }
+}
+
+/// CreateFileMapping's checks of the open file `file` for a mapping of page
+/// protection `protect` and `size` bytes (0: the file's), as fmap1369.c
+/// measured them: a writable mapping needs a handle opened to write
+/// (ERROR_ACCESS_DENIED); an empty file has no mapping of its size
+/// (ERROR_FILE_INVALID); a mapping larger than the file makes a writable
+/// mapping's file that long at once and fails a read-only or copy-on-write
+/// one (ERROR_NOT_ENOUGH_MEMORY).
+fn file_mapping_size(ctx: &ApiContext, file: u32, protect: u32, size: u32) -> Result<(), u32> {
+    let writable = matches!(protect & 0xFF, 0x04 | 0x40);
+    let Some(length) = crate::win32::crt::file_size(ctx, file) else { return Ok(()) };
+    if writable && !crate::win32::crt::opened_to_write(ctx, file) {
+        return Err(5); // ERROR_ACCESS_DENIED
+    }
+    if size == 0 && length == 0 {
+        return Err(1006); // ERROR_FILE_INVALID
+    }
+    if u64::from(size) <= length {
+        return Ok(());
+    }
+    if !writable {
+        return Err(8); // ERROR_NOT_ENOUGH_MEMORY
+    }
+    let grown = ctx.shared.borrow().files.get(&file).is_some_and(|f| f.set_len(u64::from(size)).is_ok());
+    if grown { Ok(()) } else { Err(112) } // ERROR_DISK_FULL
 }
 
 /// A view of an open file whose pages every process mapping the same part
 /// of the same file shares (copy-on-write: what a process writes in a
-/// view stays its own, as views of files are never written back here).
+/// view becomes its own pages; `mapped_file` takes a writable view's to
+/// the file).
 /// False where it cannot be shared.
 fn map_shared_file_view(ctx: &ApiContext, memory: &mut dyn GuestMemory, file: u32, view: u32, offset: u32, length: u32) -> bool {
     if !memory.can_share_pages() || view & 0xFFF != 0 || length < 1 << 20 {

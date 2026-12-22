@@ -595,7 +595,14 @@ pub fn dispatch(
             let _ = memory.write_bytes(args[2], &(time as u16).to_le_bytes());
             1
         }
-        "FlushViewOfFile" => 1,
+        // (address, bytes): a view of a file's writes, to it (#1369).
+        "FlushViewOfFile" => match crate::win32::mapped_file::flush(ctx, memory, args[0], args[1]) {
+            Ok(()) => 1,
+            Err(code) => {
+                ctx.shared.borrow_mut().last_error = code;
+                0
+            }
+        },
         "MapViewOfFileEx" => call(ctx, memory, "KERNEL32.dll", "MapViewOfFile", &args[..5]),
         "GetComputerNameA" => {
             let name = crate::win32::netcfg::computer_name();

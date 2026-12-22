@@ -170,6 +170,14 @@ fn lock_party(ctx: &ApiContext, file: u32) -> Option<(String, crate::win32::lock
     Some((locked_file(ctx, pid, file, &path), (pid, file)))
 }
 
+/// The file an open handle is of, named as its locks name it: two
+/// handles of one file (two names of it too) give the same name. None for
+/// a handle that is no file. (A file's mapping and its views meet ReadFile
+/// and WriteFile of other handles so, #1369.)
+pub fn file_key(ctx: &ApiContext, file: u32) -> Option<String> {
+    lock_party(ctx, file).map(|(key, _)| key)
+}
+
 /// Whether a byte-range lock keeps this handle from reading (`write`
 /// false) or writing `length` bytes where its file position is: ReadFile
 /// and WriteFile then fail with ERROR_LOCK_VIOLATION (#1126). The owner is

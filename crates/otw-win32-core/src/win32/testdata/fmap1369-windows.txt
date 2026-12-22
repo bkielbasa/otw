@@ -1,0 +1,23 @@
+viewwrite same=56 other=56 fresh=56 view2=56 mapping2=56
+filewrite view=57 view2=57 mapping2=57
+filewrite-dirtypage view=77 at10=56 fresh10=56
+flush whole=ok inside=ok pastview=err 487 readonly=ok notview=err 487 null=err 487
+setend-view shrink=err 1224 size=2000 same=ok grow=ok size=2000
+unmap first=ok again=err 487
+setend-mappings shrink=err 1224 size=3000
+setend-none shrink=ok size=3000
+noview shrink=err 1224 size=2000 map=ok region=2000
+unmapped fresh=55
+mappingclosed fresh=4d fileclosed fresh=48 unmapped=48
+closedfirst read=2e fresh=43
+copy same=2e writtenpage=2e otherpage=4d flush=ok fresh=2e
+writecopy write=err 5 fresh=2e
+grow rw=ok size=3000 past=00 fresh=47 zero=00 size=3000
+grow ro=err 8 size=2000 wc=err 8 size=2000 smaller=ok size=2000 region=1000
+empty whole=err 1006 sized=ok size=1000
+access readhandle-rw=err 5 readhandle-wc=ok readhandle-ro-grow=err 8 size=2000 writehandle-ro=err 5 writehandle-rw=err 5
+time mapped=same written=same flushed=same unmapped=same mappingclosed=same fileclosed=same
+time-unwritten read=2e fileclosed=same
+exit code=0 fresh=45
+crash code=c0000005 fresh=52
+kill code=7 fresh=4b

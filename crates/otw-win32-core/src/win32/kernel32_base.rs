@@ -287,6 +287,8 @@ pub(super) fn dispatch(
                 // OLE's clipboard window goes with the process,
                 // rendering what it still promised (#669).
                 crate::win32::clipboard::process_exiting(ctx, memory);
+                // What views of files wrote is the files' (#1369).
+                crate::win32::mapped_file::process_exiting(ctx, memory);
             }
             registry::flush();
             crate::win32::security::object_acl::flush();

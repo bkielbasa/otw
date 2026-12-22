@@ -154,6 +154,9 @@ pub struct SharedState {
     pub image_mappings: std::collections::HashSet<u32>,
     /// Mapped views: address to (mapping handle, offset, size).
     pub mapped_views: HashMap<u32, (u32, u32, u32)>,
+    /// The mappings of files and their views, and what the views wrote
+    /// (#1369).
+    pub mapped_files: crate::win32::mapped_file::State,
     /// The contents of mappings backed by the paging file (no file),
     /// as of the last view unmapped or synchronised.
     pub section_bytes: HashMap<u32, Vec<u8>>,
@@ -413,6 +416,7 @@ impl Default for SharedState {
             file_mapping_protect: HashMap::new(),
             image_mappings: Default::default(),
             mapped_views: HashMap::new(),
+            mapped_files: Default::default(),
             section_bytes: HashMap::new(),
             token: security::store::default_token(),
         }

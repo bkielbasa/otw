@@ -429,6 +429,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             if !memory.stopping() {
                 crate::win32::ucrt::flush_streams(ctx);
                 crate::win32::ucrt::flush_stderr();
+                crate::win32::mapped_file::process_exiting(ctx, memory);
             }
             Some(ApiOutcome { value: 0, wide: None, arg_count: count, exit_code: Some(code) })
         }

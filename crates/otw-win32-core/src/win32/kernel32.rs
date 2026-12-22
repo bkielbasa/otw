@@ -790,6 +790,8 @@ pub fn dispatch(
                 // An open registry key (a copy DuplicateHandle made, #329).
                 return ok(1);
             }
+            // A file's mapping: what its views wrote, to the file (#1369).
+            crate::win32::mapped_file::closed(ctx, memory, args[0]);
             {
                 let mut shared = ctx.shared.borrow_mut();
                 shared.file_paths.remove(&args[0]);
@@ -847,6 +849,10 @@ pub fn dispatch(
                 return ok(if name == "ReadFile" { 0 } else { INVALID });
             }
             let at = crt::seek_file(ctx, args[0], 0, 1);
+            if let Some(at) = at {
+                // What a view of the file wrote there is read (#1369).
+                crate::win32::mapped_file::before_io(ctx, memory, args[0], at, u64::from(args[2]));
+            }
             let bytes = crt::read_file(ctx, args[0], args[2] as usize);
             trace_io(ctx, args[0], format_args!("read {} at {at:?}: {:?}", args[2], bytes.as_ref().map(Vec::len)));
             // An OVERLAPPED read of some bytes that starts at or past the
@@ -959,7 +965,21 @@ pub fn dispatch(
                 let _ = stdout.flush();
                 Some(bytes.len())
             } else {
-                crt::write_file(ctx, args[0], &bytes)
+                // The views of the file meet the write (#1369): what they
+                // wrote there goes first, what it wrote is in them after.
+                let views = crate::win32::mapped_file::has_views(ctx);
+                if views {
+                    let at = if crt::appends(ctx, args[0]) { crt::file_size(ctx, args[0]) } else { crt::seek_file(ctx, args[0], 0, 1) };
+                    if let Some(at) = at {
+                        crate::win32::mapped_file::before_io(ctx, memory, args[0], at, bytes.len() as u64);
+                    }
+                }
+                let written = crt::write_file(ctx, args[0], &bytes);
+                if let Some(count) = written.filter(|_| views) {
+                    let end = crt::seek_file(ctx, args[0], 0, 1).unwrap_or(0);
+                    crate::win32::mapped_file::after_write(ctx, memory, args[0], end.saturating_sub(count as u64), &bytes[..count]);
+                }
+                written
             };
             if let Some(count) = written {
                 note_moved_bytes(ctx, args[0], count);
@@ -1034,6 +1054,13 @@ pub fn dispatch(
         },
         "SetEndOfFile" => {
             let position = crt::seek_file(ctx, args[0], 0, 1);
+            // A file with a mapping (a view or not) is not made shorter
+            // (fmap1369.c, #1369); longer it may be.
+            let mapped = crate::win32::mapped_file::is_mapped(ctx, args[0]);
+            if mapped && position.zip(crt::file_size(ctx, args[0])).is_some_and(|(position, size)| position < size) {
+                set_error(ctx, crate::win32::mapped_file::ERROR_USER_MAPPED_FILE);
+                return ok(0);
+            }
             let done = {
                 let shared = ctx.shared.borrow();
                 match (shared.files.get(&args[0]), position) {

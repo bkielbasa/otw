@@ -130,6 +130,7 @@ pub mod shell;
 pub mod shellpath;
 pub mod shellfolder;
 pub mod spawn;
+pub mod mapped_file;
 pub mod xp;
 pub mod xp_user;
 pub mod xmsg;

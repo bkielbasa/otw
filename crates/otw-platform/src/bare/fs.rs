@@ -477,6 +477,10 @@ impl File {
     pub fn appends(&self) -> bool {
         self.0.lock().unwrap_or_else(super::sync::PoisonError::into_inner).append
     }
+    /// Whether it was opened to write (`OpenOptions::write` or `append`).
+    pub fn writable(&self) -> bool {
+        self.0.lock().unwrap_or_else(super::sync::PoisonError::into_inner).writable
+    }
     pub fn try_clone(&self) -> io::Result<File> {
         let file = self.0.lock().unwrap_or_else(super::sync::PoisonError::into_inner);
         Ok(File(super::sync::Mutex::new(OpenFile {

@@ -198,6 +198,7 @@ pub(super) fn dispatch(
         "exit" | "_exit" => {
             // (MSVCRT's streams are the UCRT's: their buffers, #999.)
             ucrt::flush_streams(ctx);
+            crate::win32::mapped_file::process_exiting(ctx, memory);
             ApiOutcome { wide: None, value: 0, arg_count: 0, exit_code: Some(args[0]) }
         }
 

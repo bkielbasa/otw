@@ -1,0 +1,44 @@
+# When a writable view of a file's mapping reaches the file, and what the
+# file and its views see of each other (#1369). x64 and x86, Server 2025 and 2022.
+name: fmap1369
+on:
+  push:
+    branches: [ci-1369]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: x86
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT fmap1369.c /Febin/fmap1369-x86.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\fmap1369-x86.exe > out\fmap1369-x86.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\fmap1369-x86.txt
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          cl /nologo /W3 /MT fmap1369.c /Febin/fmap1369-x64.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\fmap1369-x64.exe > out\fmap1369-x64.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\fmap1369-x64.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fmap1369-${{ matrix.os }}
+          path: scripts/windows-oracle/out

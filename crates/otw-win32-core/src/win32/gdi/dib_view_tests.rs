@@ -337,7 +337,7 @@ fn a_files_mapping_gives_the_section_the_files_bytes_and_its_protection() {
     contents[0x1000..0x1003].copy_from_slice(&[0x10, 0x20, 0x30]);
     ::std::fs::write(&path, &contents).unwrap();
     let (ctx, mut m) = process(16, 16);
-    ctx.shared.borrow_mut().files.insert(0x500, ::std::fs::File::open(&path).unwrap());
+    ctx.shared.borrow_mut().files.insert(0x500, ::std::fs::OpenOptions::new().read(true).write(true).open(&path).unwrap());
     let read_only = kernel32(&ctx, &mut m, "CreateFileMappingW", &[0x500, 0, PAGE_READONLY, 0, 0, 0]);
     assert_ne!(read_only, 0);
     assert_eq!(failed(section(&ctx, &mut m, read_only, 0x1000)), ERROR_INVALID_PARAMETER);
@@ -349,8 +349,13 @@ fn a_files_mapping_gives_the_section_the_files_bytes_and_its_protection() {
     gdi(&ctx, &mut m, "SelectObject", &[dc, bitmap]);
     assert_eq!(gdi(&ctx, &mut m, "GetPixel", &[dc, 0, 0]), 0x0010_2030);
     gdi(&ctx, &mut m, "DeleteDC", &[dc]);
+    // A byte written through the bits is in the file after DeleteObject
+    // and CloseHandle, as on Windows (dib1367.c, #1369).
+    m.write_bytes(bits + 4, &[0x77]).unwrap();
     assert_eq!(gdi(&ctx, &mut m, "DeleteObject", &[bitmap]), 1);
     assert!(ctx.shared.borrow().mapped_views.is_empty(), "its view of the file is unmapped");
+    kernel32(&ctx, &mut m, "CloseHandle", &[read_only]);
+    assert_eq!(::std::fs::read(&path).unwrap()[0x1004], 0x77, "the byte reached the file");
     // Bits past the file's end: ERROR_INVALID_PARAMETER.
     assert_eq!(failed(section(&ctx, &mut m, mapping, 0x1E00)), ERROR_INVALID_PARAMETER);
     assert!(ctx.shared.borrow().mapped_views.is_empty());
