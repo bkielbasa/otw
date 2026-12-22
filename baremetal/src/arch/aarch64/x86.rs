@@ -27,7 +27,7 @@
 use alloc::boxed::Box;
 use alloc::format;
 use alloc::vec::Vec;
-use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
 use otw_vm::kernel::abi32::{self, vector, Context32, Stop};
 use otw_vm::kernel::abi64;
@@ -159,6 +159,28 @@ impl x86guest::Pages for AddressSpace {
     fn split_lock(&self) -> &AtomicBool {
         AddressSpace::split_lock(self)
     }
+
+    fn readers(&self) -> &x86guest::Readers {
+        AddressSpace::readers(self)
+    }
+}
+
+/// The reader slot (`x86guest::Guest::reader`) of the run each CPU is in
+/// (0: none). The kernel never switches away from a run, so the only task
+/// that can be found here in the middle of one is the one running it,
+/// stopped for good where an interrupt found it or where it panicked.
+static RUNS: [AtomicUsize; crate::apic::MAX_CPUS] = [const { AtomicUsize::new(0) }; crate::apic::MAX_CPUS];
+
+/// The running task stops for good (`Arch::clear_thread_block`): if it
+/// stops in the middle of a run of the interpreter, its reader slot is let
+/// go, or every unmap in its process would wait for it (#1356).
+pub(crate) fn abandon_run() {
+    let run = RUNS[crate::apic::cpu_index()].swap(0, Ordering::AcqRel);
+    if run != 0 {
+        // SAFETY: the slot of the run this task was in, which never goes
+        // on; its process's space lives until this thread has stopped.
+        unsafe { x86guest::abandon_reader(run as *const AtomicU64) };
+    }
 }
 
 /// Run the thread's code until something the runner handles (a system
@@ -171,7 +193,24 @@ pub(crate) fn step_unlocked(runner: &Runner, regs: &mut UserRegs) -> bool {
     loop {
         let started = crate::apic::now_us();
         let before = thread.cpu.retired;
-        let exit = thread.cpu.run(&mut Guest::new(&runner.space, long), BUDGET);
+        // A reader of the space for the run (#1356), noted for this CPU
+        // with no interrupt in between: a task stopped where one found it
+        // has either no slot or one `abandon_run` lets go.
+        let index = crate::apic::cpu_index();
+        let interrupts = crate::arch::interrupts_enabled();
+        crate::arch::disable_interrupts();
+        let mut guest = Guest::new(&runner.space, long, index);
+        RUNS[index].store(guest.reader() as usize, Ordering::Relaxed);
+        if interrupts {
+            crate::arch::enable_interrupts();
+        }
+        let exit = thread.cpu.run(&mut guest, BUDGET);
+        crate::arch::disable_interrupts();
+        RUNS[index].store(0, Ordering::Relaxed);
+        drop(guest);
+        if interrupts {
+            crate::arch::enable_interrupts();
+        }
         RETIRED.fetch_add(thread.cpu.retired - before, Ordering::Relaxed);
         MICROS.fetch_add(crate::apic::now_us() - started, Ordering::Relaxed);
         match exit {

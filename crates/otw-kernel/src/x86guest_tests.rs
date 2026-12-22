@@ -10,7 +10,7 @@ use crate::platform::prelude::*;
 use core::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
 use crate::x86emu::{reg, Access, Cpu, Exit, Memory, Mode};
-use crate::x86guest::{Guest, Pages, PAGE};
+use crate::x86guest::{abandon_reader, Guest, Pages, Readers, PAGE};
 
 const CODE: u64 = 0x1000;
 const DATA: u64 = 0x10000;
@@ -26,6 +26,10 @@ struct TestPages {
     frames: Vec<Box<Frame>>,
     generation: AtomicU64,
     split: AtomicBool,
+    readers: Readers,
+    /// A page another CPU maps to spare frame 0 (moving the generation)
+    /// just after the next look at it has found its old frame.
+    moved_after_lookup: AtomicU64,
 }
 
 impl TestPages {
@@ -33,7 +37,13 @@ impl TestPages {
         let layout = [(CODE, false), (DATA, true), (DATA + PAGE, true), (DATA + 2 * PAGE, false)];
         let frames: Vec<Box<Frame>> = (0..layout.len() + 2).map(|_| Box::new(Frame([0; PAGE as usize]))).collect();
         let slots = layout.iter().zip(&frames).map(|(&(page, writable), frame)| (page, AtomicUsize::new(frame.0.as_ptr() as usize), writable)).collect();
-        TestPages { slots, frames, generation: AtomicU64::new(0), split: AtomicBool::new(false) }
+        TestPages { slots, frames, generation: AtomicU64::new(0), split: AtomicBool::new(false), readers: Readers::new(), moved_after_lookup: AtomicU64::new(u64::MAX) }
+    }
+
+    /// Moves the generation as the kernel does when a frame leaves the
+    /// map: the new one.
+    fn bump(&self) -> u64 {
+        self.generation.fetch_add(1, Ordering::SeqCst) + 1
     }
 
     fn host(&self, address: u64) -> *mut u8 {
@@ -64,7 +74,7 @@ impl TestPages {
         let frame = self.frames[self.slots.len() + spare].0.as_ptr() as usize;
         self.slots.iter().find(|s| s.0 == page).unwrap().1.store(frame, Ordering::Release);
         if moved {
-            self.generation.fetch_add(1, Ordering::Release);
+            self.bump();
         }
     }
 
@@ -76,7 +86,11 @@ impl TestPages {
 impl Pages for TestPages {
     fn user_page(&self, page: u64, write: bool, _execute: bool) -> Option<usize> {
         let slot = self.slots.iter().find(|s| s.0 == page)?;
-        (!write || slot.2).then(|| slot.1.load(Ordering::Acquire))
+        let found = (!write || slot.2).then(|| slot.1.load(Ordering::Acquire));
+        if self.moved_after_lookup.compare_exchange(page, u64::MAX, Ordering::SeqCst, Ordering::SeqCst).is_ok() {
+            self.remap(page, 0, true);
+        }
+        found
     }
 
     fn generation(&self) -> u64 {
@@ -86,6 +100,10 @@ impl Pages for TestPages {
     fn split_lock(&self) -> &AtomicBool {
         &self.split
     }
+
+    fn readers(&self) -> &Readers {
+        &self.readers
+    }
 }
 
 /// Runs `code` on `threads` host threads at once, each from
@@ -94,10 +112,11 @@ impl Pages for TestPages {
 fn run_threads(pages: &TestPages, code: &[u8], long: bool, threads: usize, setup: impl Fn(&mut Cpu) + Sync) -> Vec<Exit> {
     pages.poke(CODE, code);
     let deadline = std::time::Instant::now() + core::time::Duration::from_secs(30);
+    let setup = &setup;
     std::thread::scope(|scope| {
         let handles: Vec<_> = (0..threads)
-            .map(|_| {
-                scope.spawn(|| {
+            .map(|index| {
+                scope.spawn(move || {
                     let mut cpu = Cpu::new();
                     if long {
                         cpu.mode = Mode::Long64;
@@ -106,7 +125,7 @@ fn run_threads(pages: &TestPages, code: &[u8], long: bool, threads: usize, setup
                     setup(&mut cpu);
                     loop {
                         // A Guest per run, as the kernel makes.
-                        match cpu.run(&mut Guest::new(pages, long), 10_000) {
+                        match cpu.run(&mut Guest::new(pages, long, index), 10_000) {
                             Exit::Limit if std::time::Instant::now() < deadline => continue,
                             exit => return exit,
                         }
@@ -248,7 +267,7 @@ fn plain_stores_are_seen_in_order_by_another_cpu_s_plain_loads() {
 fn the_page_cache_is_dropped_when_the_generation_moves() {
     let pages = TestPages::new();
     pages.poke(DATA + 8, &[1]);
-    let mut guest = Guest::new(&pages, false);
+    let mut guest = Guest::new(&pages, false, 0);
     let mut b = [0u8];
     guest.read(DATA + 8, &mut b).unwrap();
     assert_eq!(b, [1]);
@@ -274,7 +293,7 @@ fn a_locked_step_another_cpu_came_between_writes_nothing_and_fails() {
     for at in [DATA + 0x100, DATA + 0x106] {
         let pages = TestPages::new();
         pages.poke(at, &le(5));
-        let mut guest = Guest::new(&pages, false);
+        let mut guest = Guest::new(&pages, false, 0);
         let mut b = [0u8; 4];
         guest.lock_begin();
         guest.read_for_write(at, &mut b).unwrap();
@@ -305,7 +324,7 @@ fn a_locked_step_another_cpu_came_between_writes_nothing_and_fails() {
 #[test]
 fn a_split_operand_takes_the_split_lock_and_a_read_only_one_is_a_write_fault() {
     let pages = TestPages::new();
-    let mut guest = Guest::new(&pages, false);
+    let mut guest = Guest::new(&pages, false, 0);
     let mut b = [0u8; 4];
     for at in [DATA + 0x10E, DATA + PAGE - 2] {
         guest.lock_begin();
@@ -344,4 +363,181 @@ fn a_split_locked_instruction_waits_for_the_split_lock() {
         assert_eq!(runner.join().unwrap(), [Exit::Halt]);
     });
     assert_eq!(pages.u32_at(at), 1);
+}
+
+/// Whether every byte of the frame at `frame` is `value`.
+fn frame_is(frame: usize, value: u8) -> bool {
+    // SAFETY: a frame of a `TestPages` (read as another CPU would).
+    (0..PAGE as usize).all(|i| unsafe { core::ptr::read_volatile((frame + i) as *const u8) } == value)
+}
+
+/// Another CPU takes the data page's frame out of the map, waits for the
+/// runs and hands the frame on (poisoned) again and again, while four
+/// threads store to the page (once across into the next) and load from
+/// it: no run reads the poison, none writes a frame once it was handed
+/// on (#1356). Without the wait both happen within a few hundred rounds.
+#[test]
+fn a_frame_taken_out_of_the_map_is_not_touched_once_the_runs_were_waited_for() {
+    const POISON: u8 = 0xAA;
+    // l: mov dword [ebx], 0x11111111; mov dword [ebx+0xFFE], 0x33333333;
+    //    mov eax, [ebx+4]; cmp eax, 0xAAAAAAAA; je bad;
+    //    mov dword [ebx+4], 0x22222222; jmp l; bad: hlt
+    let code = [
+        0xC7, 0x03, 0x11, 0x11, 0x11, 0x11, //
+        0xC7, 0x83, 0xFE, 0x0F, 0x00, 0x00, 0x33, 0x33, 0x33, 0x33, //
+        0x8B, 0x43, 0x04, //
+        0x3D, 0xAA, 0xAA, 0xAA, 0xAA, //
+        0x74, 0x09, //
+        0xC7, 0x43, 0x04, 0x22, 0x22, 0x22, 0x22, //
+        0xEB, 0xDD, //
+        0xF4,
+    ];
+    let pages = TestPages::new();
+    pages.poke(CODE, &code);
+    let data = &pages.slots[1].1;
+    let mut free: Vec<usize> = (0..2).map(|spare| pages.spare(spare) as usize).collect();
+    for &frame in &free {
+        // SAFETY: a spare frame no run has.
+        unsafe { core::ptr::write_bytes(frame as *mut u8, POISON, PAGE as usize) };
+    }
+    let stop = AtomicBool::new(false);
+    let (pages, stop) = (&pages, &stop);
+    std::thread::scope(|scope| {
+        let runs: Vec<_> = (0..THREADS)
+            .map(|index| {
+                scope.spawn(move || {
+                    let mut cpu = Cpu::new();
+                    cpu.rip = CODE;
+                    cpu.gpr[reg::EBX] = DATA;
+                    while !stop.load(Ordering::Relaxed) {
+                        match cpu.run(&mut Guest::new(pages, false, index), 1_000) {
+                            Exit::Limit => {}
+                            // The poison read.
+                            Exit::Halt => return true,
+                            exit => panic!("{exit:?}"),
+                        }
+                    }
+                    false
+                })
+            })
+            .collect();
+        let deadline = std::time::Instant::now() + core::time::Duration::from_secs(2);
+        let (mut rounds, mut written_after_free) = (0, 0);
+        while rounds < 20_000 && std::time::Instant::now() < deadline {
+            let new = free.remove(0);
+            written_after_free += usize::from(!frame_is(new, POISON));
+            // SAFETY: a frame no run has yet.
+            unsafe { core::ptr::write_bytes(new as *mut u8, 0, PAGE as usize) };
+            let old = data.swap(new, Ordering::AcqRel);
+            let generation = pages.bump();
+            pages.readers.wait_past(generation);
+            // Handed on: someone else's now.
+            // SAFETY: a frame no run may touch any more.
+            unsafe { core::ptr::write_bytes(old as *mut u8, POISON, PAGE as usize) };
+            free.push(old);
+            rounds += 1;
+        }
+        stop.store(true, Ordering::Relaxed);
+        let poison_read = runs.into_iter().map(|run| run.join().unwrap()).filter(|&read| read).count();
+        written_after_free += free.iter().filter(|&&frame| !frame_is(frame, POISON)).count();
+        assert_eq!((poison_read, written_after_free), (0, 0), "runs that read a freed frame, frames written once freed, in {rounds} rounds");
+        assert!(rounds >= 100, "{rounds} rounds");
+        assert!(!pages.readers.any(), "every run let go of its slot");
+    });
+}
+
+/// Waiting past a moved generation waits for a run until its next access
+/// (which sees the move) or its end, not for a run that began after the
+/// move; the slot of a run that never goes on can be let go.
+#[test]
+fn waiting_past_a_generation_waits_for_each_run_until_its_next_access_or_end() {
+    let pages = TestPages::new();
+    let mut b = [0u8; 4];
+    // No run: at once.
+    pages.readers.wait_past(pages.bump());
+
+    let waits = |guest_step: &mut dyn FnMut()| {
+        let generation = pages.bump();
+        let done = AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            let waiter = scope.spawn(|| {
+                pages.readers.wait_past(generation);
+                done.store(true, Ordering::SeqCst);
+            });
+            std::thread::sleep(core::time::Duration::from_millis(50));
+            let waited = !done.load(Ordering::SeqCst);
+            guest_step();
+            waiter.join().unwrap();
+            waited
+        })
+    };
+
+    let mut guest = Guest::new(&pages, false, 0);
+    guest.read(DATA, &mut b).unwrap();
+    assert!(waits(&mut || guest.read(DATA, &mut b).unwrap()), "a run's next access ends the wait");
+    assert!(waits(&mut || guest.fetch(CODE, &mut b).map(|_| ()).unwrap()), "an instruction fetch too");
+    let mut guest = Some(guest);
+    assert!(waits(&mut || drop(guest.take())), "the end of the run too");
+
+    // A run that began after the move is not waited for.
+    let generation = pages.bump();
+    let guest = Guest::new(&pages, false, 0);
+    pages.readers.wait_past(generation);
+
+    // A run that never goes on, let go.
+    let reader = guest.reader();
+    core::mem::forget(guest);
+    assert!(pages.readers.any());
+    // SAFETY: the run above never touches the pages again.
+    assert!(waits(&mut || unsafe { abandon_reader(reader) }));
+    assert!(!pages.readers.any());
+}
+
+/// A locked step whose page left the map between its read and its write
+/// (another access of it saw the generation move) writes nothing, to
+/// neither frame, and runs again on the new frame.
+#[test]
+fn a_locked_step_whose_page_left_the_map_meanwhile_writes_nothing_and_runs_again() {
+    let pages = TestPages::new();
+    let at = DATA + 0x100;
+    pages.poke(at, &le(5));
+    let old = pages.host(at) as usize;
+    let mut guest = Guest::new(&pages, false, 0);
+    let mut b = [0u8; 4];
+    guest.lock_begin();
+    guest.read_for_write(at, &mut b).unwrap();
+    assert_eq!(b, le(5));
+    pages.remap(DATA, 0, true);
+    // (The rest of the instruction fetched.)
+    guest.fetch(CODE, &mut b).unwrap();
+    guest.write(at, &le(6)).unwrap();
+    assert!(!guest.lock_end(), "runs again");
+    // SAFETY: the old frame, still a frame of `pages`.
+    assert_eq!(unsafe { *(old as *const [u8; 4]) }, le(5), "the old frame untouched");
+    assert_eq!(pages.u32_at(at), 0, "nor the new one written");
+
+    guest.lock_begin();
+    guest.read_for_write(at, &mut b).unwrap();
+    guest.write(at, &le(1)).unwrap();
+    assert!(guest.lock_end());
+    assert_eq!(pages.u32_at(at), 1);
+}
+
+/// A store across two pages whose first page left the map just after it
+/// was looked up (the second's lookup saw the generation move, and the
+/// first page's frame may be freed then) lands in the first page's new
+/// frame, not its old one.
+#[test]
+fn a_store_across_two_pages_never_lands_in_a_frame_let_go_while_looking_up_the_second() {
+    let pages = TestPages::new();
+    let old = pages.host(DATA) as usize;
+    let mut guest = Guest::new(&pages, false, 0);
+    pages.moved_after_lookup.store(DATA, Ordering::SeqCst);
+    guest.write(DATA + PAGE - 2, &[1, 2, 3, 4]).unwrap();
+    assert_eq!(pages.generation(), 1, "the page moved during the store");
+    pages.readers.wait_past(1);
+    assert!(frame_is(old, 0), "the old frame untouched");
+    assert_eq!(pages.peek::<4>(DATA + PAGE - 2), [1, 2, 3, 4]);
+    // SAFETY: a spare frame of `pages`.
+    assert_eq!(unsafe { *pages.spare(0).add(PAGE as usize - 1) }, 2, "the new frame has it");
 }

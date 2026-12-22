@@ -81,6 +81,8 @@ impl ArchProcess for Arch {
 
     fn clear_thread_block() {
         x86::report();
+        // Out of the interpreter's readers, if it stops in a run (#1356).
+        x86::abandon_run();
         let task = crate::sched::current();
         task.cr3 = 0;
         crate::sched::set_current_teb(0);

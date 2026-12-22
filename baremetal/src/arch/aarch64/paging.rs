@@ -560,17 +560,34 @@ pub struct AddressSpace {
     /// Held by an interpreted locked instruction whose operand no host
     /// atomic covers (#1337).
     split_lock: AtomicBool,
+    /// The x86 interpreter's runs in this space, waited for before a
+    /// frame that left the map can go (#1356).
+    readers: otw_vm::kernel::x86guest::Readers,
 }
 
 impl AddressSpace {
     pub fn new() -> Self {
-        Self { root: new_table(), no_execute: AtomicBool::new(false), generation: AtomicU64::new(0), split_lock: AtomicBool::new(false) }
+        Self {
+            root: new_table(),
+            no_execute: AtomicBool::new(false),
+            generation: AtomicU64::new(0),
+            split_lock: AtomicBool::new(false),
+            readers: otw_vm::kernel::x86guest::Readers::new(),
+        }
     }
 
     /// A page's map went or changed (after the entry's store, before its
-    /// frame is freed).
+    /// frame is freed or handed on): the generation moves, and once this
+    /// returns no run of the x86 interpreter on another CPU uses the
+    /// kernel address of a frame it found before (#1356). Never called
+    /// from inside such a run (none calls into the kernel).
     fn changed(&self) {
-        self.generation.fetch_add(1, Ordering::Release);
+        let generation = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
+        self.readers.wait_past(generation);
+    }
+
+    pub fn readers(&self) -> &otw_vm::kernel::x86guest::Readers {
+        &self.readers
     }
 
     pub fn generation(&self) -> u64 {
@@ -707,6 +724,8 @@ impl AddressSpace {
 
     pub fn unmap(&self, address: u64, size: u64) {
         let frames = self.unmap_pages(address, size);
+        // Also when no frame is the space's own: a shared one goes with
+        // its section once this returns (`unmap_shared`).
         self.changed();
         flush_tlb_all();
         let layout = core::alloc::Layout::from_size_align(4096, 4096).unwrap();

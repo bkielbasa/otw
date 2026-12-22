@@ -31,6 +31,18 @@
 //!   per access), and dropped when the address space's generation moves
 //!   ([`Pages::generation`]: another CPU unmapped a page, replaced its
 //!   frame or took a right away), checked at every access.
+//!
+//! A frame is never freed while a run may still touch it (#1356). Each
+//! run of the interpreter is a reader of its address space ([`Readers`]):
+//! it holds a slot with the generation its page cache is of, and moves
+//! the slot on only when it has dropped every kernel address it found
+//! under the older generations. Whatever takes a frame out of the map
+//! (an unmap, a copy-on-write copy) moves the generation and then waits
+//! ([`Readers::wait_past`]) until no slot is below the new one before the
+//! frame can go. A run sees a moved generation at its next access (an
+//! instruction fetch at the latest) or ends, and the kernel never
+//! switches away from a run, so the wait is a few instructions of each
+//! other CPU running the process's x86 code.
 
 use core::sync::atomic::{fence, AtomicBool, AtomicU16, AtomicU32, AtomicU64, AtomicU8, Ordering};
 
@@ -53,11 +65,112 @@ pub trait Pages {
 
     /// Held by a locked instruction whose operand no host atomic covers.
     fn split_lock(&self) -> &AtomicBool;
+
+    /// The runs of the interpreter in this space: whatever takes a frame
+    /// out of the map moves the generation (with `SeqCst`) and calls
+    /// [`Readers::wait_past`] with the new one before the frame is freed
+    /// or handed on.
+    fn readers(&self) -> &Readers;
+}
+
+/// How many runs of one process's x86 code may be in its memory at once
+/// (more wait for a slot): one per CPU running it.
+pub const READERS: usize = 32;
+
+/// A slot no run holds.
+const IDLE: u64 = u64::MAX;
+/// A slot taken by a run that has not read the generation yet: below any
+/// generation [`Readers::wait_past`] waits past (a moved one, at least 1).
+const ENTERING: u64 = 0;
+
+/// A run's slot, on a cache line of its own.
+#[repr(align(64))]
+struct Slot(AtomicU64);
+
+/// The runs of the interpreter in an address space, each with the
+/// generation whose kernel addresses it may still use (#1356).
+///
+/// The invariant: a frame taken out of the map when the generation
+/// moved to `g` is used by no run once every slot is idle or at `g` or
+/// above. A run publishes a generation only after its page-table walks
+/// see it (an acquire of the generation the unmapper moved after
+/// clearing the entry) and only once it has let go of every kernel
+/// address found before (a release store), so a slot at `g` holds no
+/// address of a frame unmapped by `g`.
+pub struct Readers {
+    slots: [Slot; READERS],
+}
+
+impl Default for Readers {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Readers {
+    pub const fn new() -> Self {
+        Readers { slots: [const { Slot(AtomicU64::new(IDLE)) }; READERS] }
+    }
+
+    /// A free slot, taken (looked for from `hint` on).
+    fn enter(&self, hint: usize) -> usize {
+        loop {
+            for i in 0..READERS {
+                let index = (hint + i) % READERS;
+                let slot = &self.slots[index].0;
+                if slot.load(Ordering::Relaxed) == IDLE
+                    && slot.compare_exchange(IDLE, ENTERING, Ordering::SeqCst, Ordering::Relaxed).is_ok()
+                {
+                    return index;
+                }
+            }
+            core::hint::spin_loop();
+        }
+    }
+
+    /// Waits until no run may use a kernel address found before the
+    /// generation became `generation` (as the caller moved it: at least
+    /// 1, with `SeqCst`): every run then has seen it, or ended.
+    ///
+    /// Bounded by one access (or the end) of each run in this space: the
+    /// caller must not be one of them.
+    pub fn wait_past(&self, generation: u64) {
+        debug_assert!(generation > ENTERING);
+        // Either a run taking a slot is seen here, or its first look at
+        // the generation sees the caller's move (the run's fence in
+        // `Guest::new` pairs with this one).
+        fence(Ordering::SeqCst);
+        for slot in &self.slots {
+            while slot.0.load(Ordering::SeqCst) < generation {
+                core::hint::spin_loop();
+            }
+        }
+    }
+
+    /// Whether a run holds a slot (for tests and checks).
+    pub fn any(&self) -> bool {
+        self.slots.iter().any(|slot| slot.0.load(Ordering::SeqCst) != IDLE)
+    }
+}
+
+/// The slot of a run that never goes on (its thread stopped for good in
+/// the middle of it, its `Guest` never dropped) let go.
+///
+/// # Safety
+/// `reader` is what [`Guest::reader`] gave for that run, its address
+/// space still alive, and the run never touches the guest's memory again.
+pub unsafe fn abandon_reader(reader: *const AtomicU64) {
+    unsafe { &*reader }.store(IDLE, Ordering::Release);
 }
 
 /// The guest's memory for one run of the interpreter.
+///
+/// It is a reader of the space ([`Readers`]) from `new` until dropped:
+/// a run must not be switched away from (or must end) while it lives.
 pub struct Guest<'a, P: Pages + ?Sized> {
     pages: &'a P,
+    /// Its slot in `pages.readers()`.
+    reader: usize,
     /// An x64 program's (its addresses go past 4 GiB).
     long: bool,
     /// (page, the kernel's address of it) for reads, writes, fetches.
@@ -263,17 +376,52 @@ pub fn user_address(long: bool, address: u64) -> bool {
 }
 
 impl<'a, P: Pages + ?Sized> Guest<'a, P> {
-    /// The memory of `pages`, an x64 program's if `long`.
-    pub fn new(pages: &'a P, long: bool) -> Self {
-        Guest { pages, long, cache: [(NO_PAGE, 0); 3], generation: pages.generation(), locked: Locked::default() }
+    /// The memory of `pages`, an x64 program's if `long`, for a run that
+    /// takes a reader slot (looked for from `hint` on: the CPU's index).
+    pub fn new(pages: &'a P, long: bool, hint: usize) -> Self {
+        let readers = pages.readers();
+        let reader = readers.enter(hint);
+        // The slot taken before the generation is read: an unmapper either
+        // sees the slot or this sees its move (its fence in `wait_past`).
+        fence(Ordering::SeqCst);
+        let generation = pages.generation();
+        readers.slots[reader].0.store(generation, Ordering::Release);
+        Guest { pages, reader, long, cache: [(NO_PAGE, 0); 3], generation, locked: Locked::default() }
+    }
+
+    /// This run's reader slot (for [`abandon_reader`]).
+    pub fn reader(&self) -> *const AtomicU64 {
+        &self.pages.readers().slots[self.reader].0
     }
 
     /// The kernel's address of the page at `address` for `access`.
+    ///
+    /// Every kernel address found before is let go when the generation
+    /// has moved (the window of a locked instruction too: it runs again),
+    /// so a caller uses one only until its next call.
+    #[inline(always)]
     fn page(&mut self, address: u64, access: Access) -> Result<usize, Fault> {
         let generation = self.pages.generation();
+        let kind = access as usize;
+        if generation == self.generation && self.cache[kind].0 == address & !(PAGE - 1) {
+            return Ok(self.cache[kind].1);
+        }
+        self.page_looked_up(address, access, generation)
+    }
+
+    /// [`Guest::page`] past its cache, or with the generation moved.
+    #[cold]
+    #[inline(never)]
+    fn page_looked_up(&mut self, address: u64, access: Access, generation: u64) -> Result<usize, Fault> {
         if generation != self.generation {
             self.cache = [(NO_PAGE, 0); 3];
+            if self.locked.window.take().is_some() {
+                self.locked.failed = true;
+            }
             self.generation = generation;
+            // After every access through the older addresses (a release):
+            // an unmapper waiting past `generation` may free their frames.
+            self.pages.readers().slots[self.reader].0.store(generation, Ordering::Release);
         }
         let page = address & !(PAGE - 1);
         let kind = access as usize;
@@ -292,6 +440,30 @@ impl<'a, P: Pages + ?Sized> Guest<'a, P> {
         }
     }
 
+    /// A store across two pages, the first at `first_page` (writable).
+    #[cold]
+    #[inline(never)]
+    fn write_across(&mut self, address: u64, data: &[u8], mut first_page: usize) -> Result<(), Fault> {
+        let offset = (address & (PAGE - 1)) as usize;
+        let second_page = loop {
+            let seen = self.generation;
+            let second_page = self.page((address | (PAGE - 1)) + 1, Access::Write)?;
+            if self.generation == seen {
+                break second_page;
+            }
+            // The first page's address was let go with the generation.
+            first_page = self.page(address, Access::Write)?;
+        };
+        let split = PAGE as usize - offset;
+        fence(Ordering::Release);
+        // SAFETY: the kernel's maps of frames the program may write.
+        unsafe {
+            core::ptr::copy_nonoverlapping(data.as_ptr(), (first_page + offset) as *mut u8, split);
+            core::ptr::copy_nonoverlapping(data[split..].as_ptr(), second_page as *mut u8, data.len() - split);
+        }
+        Ok(())
+    }
+
     /// Waits for the process's split lock and takes it.
     fn take_split_lock(&mut self) {
         let lock = self.pages.split_lock();
@@ -299,6 +471,13 @@ impl<'a, P: Pages + ?Sized> Guest<'a, P> {
             core::hint::spin_loop();
         }
         self.locked.split = true;
+    }
+}
+
+impl<P: Pages + ?Sized> Drop for Guest<'_, P> {
+    fn drop(&mut self) {
+        // After every access of the run (a release).
+        self.pages.readers().slots[self.reader].0.store(IDLE, Ordering::Release);
     }
 }
 
@@ -326,6 +505,11 @@ impl<P: Pages + ?Sized> Memory for Guest<'_, P> {
 
     fn write(&mut self, address: u64, data: &[u8]) -> Result<(), Fault> {
         if self.locked.active {
+            if self.locked.failed {
+                // The step runs again (its window went with a moved
+                // generation, or its compare and swap failed).
+                return Ok(());
+            }
             if let Some(window) = self.locked.window.take() {
                 if window.address == address && window.len == data.len() {
                     // SAFETY: the page `read_for_write` found writable.
@@ -344,15 +528,7 @@ impl<P: Pages + ?Sized> Memory for Guest<'_, P> {
             unsafe { store(first_page + offset, data) };
             return Ok(());
         }
-        let second_page = self.page((address | (PAGE - 1)) + 1, Access::Write)?;
-        let split = PAGE as usize - offset;
-        fence(Ordering::Release);
-        // SAFETY: as above.
-        unsafe {
-            core::ptr::copy_nonoverlapping(data.as_ptr(), (first_page + offset) as *mut u8, split);
-            core::ptr::copy_nonoverlapping(data[split..].as_ptr(), second_page as *mut u8, data.len() - split);
-        }
-        Ok(())
+        self.write_across(address, data, first_page)
     }
 
     fn fetch(&mut self, address: u64, buf: &mut [u8]) -> Result<usize, Fault> {
