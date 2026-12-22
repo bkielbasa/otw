@@ -156,7 +156,7 @@ fn a_selected_items_colours_as_on_windows() {
     let wrong = wrong.into_inner();
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
     // (Pictures compared; pixels.)
-    assert_eq!(counts, [(17, 2178), (17, 7414), (21, 12491), (21, 24769), (79, 44083), (79, 103916)]);
+    assert_eq!(counts, [(17, 2178), (17, 7414), (21, 12679), (21, 24824), (79, 44083), (79, 103916)]);
 }
 
 /// A flat colour of lv1298's pictures (not a text's ink), or its dot of
@@ -305,7 +305,7 @@ fn a_labels_background_as_on_windows() {
     let wrong = wrong.into_inner();
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
     // (Pictures compared, pixels, pictures OTW lays out otherwise.)
-    assert_eq!(counts, [(51, 194866, 6), (54, 241234, 3), (2, 18933, 0), (1, 11146, 1), (25, 38732, 0), (25, 41359, 0)], "{skipped:?}");
+    assert_eq!(counts, [(52, 198844, 5), (55, 245284, 2), (2, 18933, 0), (1, 11146, 1), (25, 38732, 0), (25, 41359, 0)], "{skipped:?}");
 }
 
 /// #1298: the order of an icon view's NM_CUSTOMDRAW notifications and

@@ -51,9 +51,6 @@ fn signed(text: &str) -> Vec<i32> {
 /// of their indexes (#1308).
 #[test]
 fn version_6s_large_icons_rectangles_positions_and_bar_as_on_windows() {
-    // (A label of two lines where OTW's is one: Windows breaks "Item 0"
-    // in a spacing of 32, a label 28 wide, 2 37 30 69; #1309.)
-    const KNOWN: [&str; 1] = ["Vicon L32 G3 T G0 T"];
     let mut wrong = Vec::new();
     let mut counts = Vec::new();
     for oracle in [
@@ -112,7 +109,7 @@ fn version_6s_large_icons_rectangles_positions_and_bar_as_on_windows() {
                 same += 1;
             } else if fonted {
                 for_font += 1;
-            } else if !KNOWN.contains(&name) {
+            } else {
                 wrong.push(format!("{name}: {step}: OTW {:?} for {:?}", (&ours.1, ours.2), (&theirs.1, theirs.2)));
             }
             if ours.0 != theirs.0 {
@@ -124,7 +121,7 @@ fn version_6s_large_icons_rectangles_positions_and_bar_as_on_windows() {
     assert!(wrong.is_empty(), "{} wrong ({counts:?}):\n{}", wrong.len(), wrong.iter().take(120).cloned().collect::<Vec<_>>().join("\n"));
     // (Large icon steps compared, those whose rectangles and bar are
     // Windows', those set aside for the font: lv1124, lv1201, lv1205.)
-    assert_eq!(counts, [(123, 122, 1), (111, 102, 7), (87, 77, 10)]);
+    assert_eq!(counts, [(123, 122, 1), (111, 104, 7), (87, 77, 10)]);
 }
 
 /// #1208: version 6's large icons under LVS_AUTOARRANGE go on to the
@@ -234,4 +231,80 @@ fn icons_laid_out_in_other_cells_keep_the_order_windows_gives_them() {
     assert!(wrong.is_empty(), "{} wrong ({counts:?}):\n{}", wrong.len(), wrong.join("\n"));
     // (Lines compared: version 5, version 6.)
     assert_eq!(counts, [211, 211]);
+}
+
+/// #1309: a large icon's empty label is the spacing wide, one line high,
+/// in both versions (Windows Server 2025, `lv1066.c` round lv1273, run
+/// 50884900474, `testdata/lv1273v6-windows.txt` and
+/// `lv1273-windows.txt`). Version 6 centres it under its icon rectangle,
+/// a pixel narrower than it, so with its 2 of room the view starts 2 left
+/// of the items, and with no bar across the origin goes there: "Vicon
+/// L32 t0" bounds 1 0 76 54, icon 2 0 76 36, label 1 37 76 54 (the label
+/// a pixel left of the icon, as the client sees it: `v6_label_left`).
+/// Without images (43 of 42, three columns and a bar across) nothing
+/// moves: "Vicon t0" 0 0 43 22, 0 0 42 4, 0 5 43 22. Version 5's "Vicon
+/// L32 t0": label 0 38 75 55 under 13 0 61 36.
+#[test]
+fn an_empty_large_icon_label_is_the_spacing_wide_as_on_windows() {
+    for v6 in [true, false] {
+        let (ctx, mut program, _) = program_list(4, 0);
+        let program = &mut program;
+        ctx.shared.borrow_mut().uxtheme.themed = v6;
+        let bench = Bench { ctx: &ctx, v6 };
+        let fonts = (font_handle(&ctx, "Segoe UI", -12), font_handle(&ctx, "Arial", -20));
+        let parts = |program: &mut Program, lv: u32| (0..3).map(|part| <[i32; 4]>::from(lv_rect(&ctx, program, lv, 0, part))).collect::<Vec<_>>();
+        let origin = |program: &mut Program, lv: u32| {
+            listview_proc(&ctx, program, lv, 0x1029, 0, 0x7_0000);
+            (program.read_u32(0x7_0000).unwrap() as i32, program.read_u32(0x7_0004).unwrap() as i32)
+        };
+        let lv = bench.start(program, "Vicon");
+        bench.step(program, lv, "L32", fonts);
+        super::list_sort::set_item_text(&ctx, program, lv, 0, 0, Some(""));
+        if v6 {
+            assert_eq!(parts(program, lv), [[1, 0, 76, 54], [2, 0, 76, 36], [1, 37, 76, 54]]);
+            assert_eq!(origin(program, lv), (-2, 0));
+        } else {
+            assert_eq!(parts(program, lv), [[0, 0, 75, 55], [13, 0, 61, 36], [0, 38, 75, 55]]);
+        }
+        let lv = bench.start(program, "Vicon");
+        super::list_sort::set_item_text(&ctx, program, lv, 0, 0, Some(""));
+        if v6 {
+            assert_eq!(parts(program, lv), [[0, 0, 43, 22], [0, 0, 42, 4], [0, 5, 43, 22]]);
+            assert_eq!(origin(program, lv), (0, 0));
+        } else {
+            assert_eq!(parts(program, lv), [[0, 0, 43, 23], [13, 0, 29, 4], [0, 6, 43, 23]]);
+        }
+    }
+}
+
+/// #1309: WM_SETTINGCHANGE that brings a new icon spacing breaks the
+/// large icons' labels again in the room it leaves, in both versions
+/// (Windows Server 2025, `lv1066.c` round lv1201, run 50833985995,
+/// "Vicon L32 G3 T G0 T": in a spacing of 32 "Item 0" is two lines, 2 37
+/// 30 69 in version 6, 2 38 30 70 in version 5, its widest line "Item"
+/// and 4; back in 75 one line again, 18 37 55 54).
+#[test]
+fn a_new_icon_spacing_breaks_the_labels_again_as_on_windows() {
+    for v6 in [true, false] {
+        let (ctx, mut program, _) = program_list(4, 0);
+        let program = &mut program;
+        ctx.shared.borrow_mut().uxtheme.themed = v6;
+        let bench = Bench { ctx: &ctx, v6 };
+        let fonts = (font_handle(&ctx, "Segoe UI", -12), font_handle(&ctx, "Arial", -20));
+        let lv = bench.start(program, "Vicon");
+        bench.step(program, lv, "L32", fonts);
+        let line = lv_rect(&ctx, program, lv, 0, 2);
+        for step in ["G3", "T"] {
+            bench.step(program, lv, step, fonts);
+        }
+        let label = lv_rect(&ctx, program, lv, 0, 2);
+        // (Two lines in the room of 32, narrower than it; the width is the
+        // font's and the blank's after "Item", #1399.)
+        assert_eq!((label.1, label.3), if v6 { (37, 69) } else { (38, 70) });
+        assert!(label.2 - label.0 < 32 && label.0 >= 0 && label.2 <= 32, "{label:?}");
+        for step in ["G0", "T"] {
+            bench.step(program, lv, step, fonts);
+        }
+        assert_eq!(lv_rect(&ctx, program, lv, 0, 2), line);
+    }
 }

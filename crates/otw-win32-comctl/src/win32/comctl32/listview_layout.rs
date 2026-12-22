@@ -589,7 +589,16 @@ pub(super) fn measure_icon_spacing(ctx: &ApiContext, hwnd: u32, entering: bool, 
 /// lays such a list out in cells of a pixel.
 pub(super) fn take_icon_gap(ctx: &ApiContext, hwnd: u32) {
     let spacing = user::icon_metrics(&ctx.shared.borrow().gui).spacing;
-    with_list(ctx, hwnd, |list| list.icon_gap = Some((spacing.0 - user::ICON_SIZE, spacing.1 - user::ICON_SIZE)));
+    // (Large icons' labels are broken again in the room the new spacing
+    // leaves, #1309: "Vicon L32 G3 T", a spacing of 32, has "Item 0" on
+    // two lines 28 wide, 2 37 30 69, in both versions; "G0 T" one line.)
+    let gap = Some((spacing.0 - user::ICON_SIZE, spacing.1 - user::ICON_SIZE));
+    with_list(ctx, hwnd, |list| {
+        if list.icon_gap != gap {
+            list.boxes = None;
+        }
+        list.icon_gap = gap;
+    });
 }
 
 /// A large icon's cell: LVM_SETICONSPACING's spacing each way, else the
@@ -1374,6 +1383,9 @@ impl IconLayout {
     fn label(&self, index: usize, text_width: i32) -> (i32, i32) {
         if self.view != LVS_ICON {
             return (text_width, 1);
+        }
+        if text_width == 0 {
+            return (empty_icon_label(self.spacing().0), 1);
         }
         match self.boxes.get(index) {
             Some(label) => (label.width, if self.unfolded == Some(index) { label.lines } else { label.folded }),

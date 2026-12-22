@@ -276,6 +276,20 @@ pub(super) fn v6_label_left(left: i32, right: i32, width: i32) -> i32 {
     (left + right - width) / 2
 }
 
+/// How wide a large icon's empty label is in a cell `spacing` across:
+/// the whole spacing, one line high, in both versions (#1309; Windows
+/// Server 2025, `lv1066.c` round lv1273, run 50884900474, "Vicon L32 t0":
+/// version 5's label 0 38 75 55 under an icon 13 0 61 36, version 6's 1
+/// 37 76 54 under 2 0 76 36; "Vicon t0", no images, 0 6 43 23 and 0 5
+/// 43 22). So version 6's label, centred under its icon rectangle a
+/// pixel narrower than it (`v6_label_left`), reaches 2 pixels left of
+/// its view's left edge with its 2 of room (`IconLayout::view_v6`), and
+/// where no bar shows the origin follows the view there: 30 items of
+/// images of 32 in one column show item 0's icon 2 right, the label 1.
+pub(super) fn empty_icon_label(spacing: i32) -> i32 {
+    spacing.max(1)
+}
+
 /// Version 6's large icon `rects` in the items' coordinates as the
 /// client `dx` across from them sees them: the label where
 /// `v6_label_left` puts it, the bounds and select bounds with it.
