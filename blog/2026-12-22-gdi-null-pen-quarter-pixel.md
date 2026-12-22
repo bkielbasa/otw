@@ -79,6 +79,10 @@ A few more details fell out of the same data:
 
 - The quarter is a *device* quarter. It stays a quarter under a world
   transform that scales by 2, and under a mapping mode that scales by 1.5.
+- A later, wider sweep (8,064 paths under 14 transforms) added a condition:
+  the box grows only where its corners land on whole device pixels. Under a
+  mirror with scales of 1.5 and 1.25, only one of nine measured boxes had
+  such corners, and only that one grew.
 - `Rectangle` has the same path with every pen. Only the round shapes do
   this: `Ellipse`, `RoundRect`, `Chord`, `Pie`, `Arc`, `ArcTo`.
 - A round rectangle's corner radii scale with the grown box, and a pie's
