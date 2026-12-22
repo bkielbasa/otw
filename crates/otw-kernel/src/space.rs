@@ -2102,4 +2102,32 @@ mod tests {
             space.detach(other_cursor);
         }
     }
+
+    /// #1433: an image's code page is read-only to the program; once
+    /// VirtualProtect makes it writable, code that patches itself there
+    /// (a hook, hot patching) runs as patched, not as Unicorn translated
+    /// it before; read-only again, its store faults.
+    #[test]
+    fn code_made_writable_after_being_read_only_runs_as_the_program_patches_it() {
+        use crate::memory::PageAccess;
+        use unicorn_engine::{uc_error, Arch, Mode};
+        const CODE: u64 = 0x40_0000;
+        let space = AddressSpace::new();
+        let mut uc = Unicorn::new(Arch::X86, Mode::MODE_64).unwrap();
+        let mut cursor = space.attach(&mut uc);
+        assert!(space.map(&mut uc, &mut cursor, CODE, 0x2000));
+        // `mov eax, 2; mov byte [rip-11], 3` (the immediate of the `mov
+        // eax` before it); `jmp` to the next page. OTW lays it out.
+        uc.mem_write(CODE, &[0xB8, 2, 0, 0, 0, 0xC6, 0x05, 0xF5, 0xFF, 0xFF, 0xFF, 3, 0xE9, 0xEF, 0x0F, 0, 0]).unwrap();
+        assert!(space.set_access(&mut uc, &mut cursor, CODE, 0x1000, PageAccess::ReadOnly));
+        assert_eq!(uc.emu_start(CODE, CODE + 0x1000, 0, 0), Err(uc_error::WRITE_PROT), "the program's store into its code");
+        assert_eq!(uc.reg_read(unicorn_engine::RegisterX86::RAX).unwrap(), 2, "the code ran up to it");
+        assert!(space.set_access(&mut uc, &mut cursor, CODE, 0x1000, PageAccess::ReadWrite));
+        assert_eq!(run_eax(&mut uc, CODE), 2);
+        assert_eq!(run_eax(&mut uc, CODE), 3, "the code its own store changed runs");
+        assert!(space.set_access(&mut uc, &mut cursor, CODE, 0x1000, PageAccess::ReadOnly));
+        uc.mem_write(CODE + 1, &[4]).unwrap();
+        assert_eq!(uc.emu_start(CODE, CODE + 0x1000, 0, 0), Err(uc_error::WRITE_PROT));
+        assert_eq!(uc.reg_read(unicorn_engine::RegisterX86::RAX).unwrap(), 4, "OTW's own write to read-only code runs too");
+    }
 }

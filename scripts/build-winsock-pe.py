@@ -295,7 +295,7 @@ def build_pe() -> bytes:
         0,
         0,
         0,
-        0x60000020,  # code + execute + read
+        0xE0000020,  # code + execute + read + write: the guest keeps its data (WSADATA, the reply) in this one section
     )
 
     headers = bytearray(SIZE_OF_HEADERS)

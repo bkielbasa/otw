@@ -55,6 +55,8 @@ pub struct State {
 
 pub mod views;
 
+pub mod images;
+
 /// PAGE_EXECUTE, _READ, _READWRITE, _WRITECOPY.
 pub fn runs(protect: u32) -> bool {
     protect & 0xF0 != 0
@@ -369,20 +371,25 @@ pub fn protect(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32, siz
 
 fn protect_pages(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32, first: u32, end: u32, protect: u32) -> Option<u32> {
     if find(&ctx.shared.borrow().vmem, address).is_none() {
-        let image = ctx.modules.borrow().iter().any(|m| first >= m.image_base && first < m.image_base.saturating_add(m.size));
-        if !image {
+        let image = ctx.modules.borrow().iter().find(|m| first >= m.image_base && first < m.image_base.saturating_add(m.size)).map(|m| m.image_base.saturating_add(m.size));
+        let Some(image_end) = image else {
             // Heap memory or a 32-bit VirtualAlloc block.
             let mut shared = ctx.shared.borrow_mut();
             let old = range_at(&shared.vmem.ranges, first).unwrap_or(0x40);
             set_range(&mut shared.vmem.ranges, first, end, Some(protect));
             return Some(old);
-        }
-        // A loaded image: its pages start with their sections' protection.
+        };
+        // A loaded image: its pages start with their sections' protection;
+        // their rights follow the new one (#1433).
         let old = image_protection(ctx, memory, first)?;
-        let mut shared = ctx.shared.borrow_mut();
-        for page in (first..end).step_by(PAGE as usize) {
-            shared.vmem.image_pages.insert(page, protect);
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            for page in (first..end).step_by(PAGE as usize) {
+                shared.vmem.image_pages.insert(page, protect);
+            }
         }
+        let stop = end.min(image_end);
+        memory.set_page_access(u64::from(first), u64::from(stop - first), images::access_of(protect));
         return Some(old);
     }
     let mut shared = ctx.shared.borrow_mut();
@@ -398,31 +405,15 @@ fn protect_pages(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32, f
 }
 
 /// The protection of a page of a loaded image: as changed by
-/// `VirtualProtect`, otherwise its section's (read-only for the headers).
+/// `VirtualProtect`, otherwise its sections' (read-only for the headers;
+/// `images::page_protection`).
 fn image_protection(ctx: &ApiContext, memory: &mut dyn GuestMemory, page: u32) -> Option<u32> {
     if let Some(&protect) = ctx.shared.borrow().vmem.image_pages.get(&page) {
         return Some(protect);
     }
     let base = ctx.modules.borrow().iter().find(|m| page >= m.image_base && page < m.image_base + m.size)?.image_base;
-    let pe = base + memory.read_u32(base + 0x3C)?;
-    let sections = memory.read_u32(pe + 4)? >> 16;
-    let first = pe + 24 + (memory.read_u32(pe + 20)? & 0xFFFF);
-    for index in 0..sections.min(96) {
-        let header = first + index * 40;
-        let size = memory.read_u32(header + 8)?;
-        let start = base + memory.read_u32(header + 12)?;
-        if page >= start && page < start + ((size + PAGE - 1) & !(PAGE - 1)) {
-            let flags = memory.read_u32(header + 36)?;
-            let (execute, write) = (flags & 0x2000_0000 != 0, flags & 0x8000_0000 != 0);
-            return Some(match (execute, write) {
-                (true, true) => 0x40,
-                (true, false) => 0x20,
-                (false, true) => 0x04,
-                (false, false) => 0x02,
-            });
-        }
-    }
-    Some(0x02)
+    let sections = images::sections(memory, base)?;
+    Some(images::page_protection(&sections, page - base))
 }
 
 /// MEMORY_BASIC_INFORMATION values for an address: base, allocation base,

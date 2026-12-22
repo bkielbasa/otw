@@ -524,6 +524,13 @@ impl SystemCalls for ApiContext {
         // The program's own imports from NTDLL, bound to those exports
         // (Firefox's launcher checks they lie in NTDLL's image, #208).
         nt::bind_ntdll_imports(self, memory);
+        // The images the process started with, laid out and bound: their
+        // pages get their sections' rights before any of their code runs
+        // (#1433).
+        let bases: Vec<u32> = self.modules.borrow().iter().map(|m| m.image_base).collect();
+        for base in bases {
+            crate::win32::vmem::images::give_rights(self, memory, base);
+        }
         let pid = self.shared.borrow().pid;
         remote::open(pid);
         // Created suspended: it waits here to be resumed, doing what
