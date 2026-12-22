@@ -324,5 +324,74 @@ fn the_filter_row_is_drawn_as_on_windows() {
     // way, a known count: in the text slots (Windows' grey words in an
     // empty filter, its fonts' letters), the funnel, the titles' last two
     // rows (OTW's flat look and theme parts), right of the items.)
-    assert_eq!((compared, own), (86960, [88318, 5568, 15864, 29110]));
+    assert_eq!((compared, own), (86960, [49430, 5568, 15864, 29110]));
+}
+
+/// Columns of the row y (in the cell 0..`to`) whose pixel is `colour`.
+fn columns_of(ctx: &ApiContext, header: u32, y0: i32, y1: i32, to: i32, colour: u32) -> Vec<i32> {
+    (0..to).filter(|&x| (y0..y1).any(|y| list_pixel(ctx, header, x, y) & 0xFF_FFFF == colour)).collect()
+}
+
+/// #1357: an empty filter cell shows OTW's own prompt in COLOR_GRAYTEXT,
+/// 6 in from the cell's left (Windows shows words of its own there;
+/// OTW's differ by design, so only the place and colours are Windows'):
+/// version 6 puts the window's colour behind it as wide as the words and
+/// no further than the Edit's right; a set filter shows its own text and
+/// no prompt, an empty string the prompt; a narrow column clips it; the
+/// open Edit hides it.
+#[test]
+fn an_empty_filter_cell_shows_the_prompt() {
+    use crate::win32::gdi::sys_color;
+    use crate::win32::header::*;
+    for v6 in [false, true] {
+        let (ctx, mut program, list) = program_list(4, LVS_REPORT);
+        ctx.shared.borrow_mut().uxtheme.themed = v6;
+        ctx.shared.borrow_mut().gui.window_mut(list).unwrap().visible = false;
+        let program = &mut program;
+        let h = 44;
+        let top = filter_top(h);
+        let header = probe_header(&ctx, program, HDS_FILTERBAR, h, false, "none");
+        let (grey, window, face) = (sys_color(17) & 0xFF_FFFF, sys_color(5) & 0xFF_FFFF, sys_color(15) & 0xFF_FFFF);
+        let paint = |program: &mut Program| {
+            header_proc(&ctx, program, header, 0x000F, 0, 0);
+        };
+        // Empty: grey from 6, within the Edit's right (the button's left less 6).
+        paint(program);
+        let grey_x = columns_of(&ctx, header, top, h, 100, grey);
+        let (first, last) = (*grey_x.first().expect("prompt drawn"), *grey_x.last().unwrap());
+        assert!(first >= 6 && first <= 8, "v6 {v6}: starts at {first}");
+        assert!(last < 100 - FILTER_BUTTON - 6 + 1, "v6 {v6}: ends at {last}");
+        // Version 6: the window's colour behind the words, as wide as them.
+        let behind = columns_of(&ctx, header, top + 1, h - 2, 100 - FILTER_BUTTON, window);
+        if v6 {
+            assert_eq!((behind.first().copied(), behind.last().copied()), (Some(6), Some(6 + behind.len() as i32 - 1)), "contiguous from 6");
+            assert!(*behind.last().unwrap() <= 100 - FILTER_BUTTON - 6, "never past the Edit's right");
+            assert!(behind.len() >= grey_x.len());
+            assert_eq!(list_pixel(&ctx, header, 6 + behind.len() as i32 + 1, top + 5) & 0xFF_FFFF, face);
+        }
+        // An empty string shows it too.
+        with_header(&ctx, header, |hd| hd.items[0].filter = Filter { kind: HDFT_ISSTRING, ..Filter::default() });
+        paint(program);
+        assert_eq!(columns_of(&ctx, header, top, h, 100, grey), grey_x, "empty string");
+        // A set filter: its text in the text colour, no grey.
+        with_header(&ctx, header, |hd| hd.items[0].filter = Filter { kind: HDFT_ISSTRING, text: units("abc"), ..Filter::default() });
+        paint(program);
+        assert!(columns_of(&ctx, header, top, h, 100 - FILTER_BUTTON, grey).is_empty(), "v6 {v6}: no prompt over a filter");
+        assert!(!columns_of(&ctx, header, top, h, 100 - FILTER_BUTTON, sys_color(8) & 0xFF_FFFF).is_empty());
+        // The other cell is still empty and shows it, from its left + 6.
+        let second: Vec<i32> = (100..220).filter(|&x| (top..h).any(|y| list_pixel(&ctx, header, x, y) & 0xFF_FFFF == grey)).collect();
+        assert!(second[0] >= 106 && second[0] <= 108, "{second:?}");
+        // A narrow column clips it at the Edit's right.
+        with_header(&ctx, header, |hd| hd.items[0].filter = Filter::default());
+        with_header(&ctx, header, |hd| hd.items[0].width = 40);
+        paint(program);
+        let narrow = columns_of(&ctx, header, top, h, 40, grey);
+        assert!(narrow.iter().all(|&x| x <= 40 - FILTER_BUTTON - 6), "v6 {v6}: {narrow:?}");
+        with_header(&ctx, header, |hd| hd.items[0].width = 100);
+        // The open Edit hides it.
+        paint(program);
+        assert_eq!(send(&ctx, program, header, HDM_EDITFILTER, 0, 0), 1);
+        paint(program);
+        assert!(columns_of(&ctx, header, top, h, 100, grey).is_empty(), "v6 {v6}: Edit open");
+    }
 }

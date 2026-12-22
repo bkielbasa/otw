@@ -670,6 +670,10 @@ pub fn filter_row_bottom(top: i32) -> i32 {
     2 * top + 1
 }
 
+/// What an empty filter cell shows in COLOR_GRAYTEXT where Windows shows
+/// words of its own (#1357): OTW's own short prompt, not Microsoft's.
+pub const FILTER_PROMPT: &str = "Type a filter";
+
 /// Where a filter's text goes in its cell (`cell`, left of its button,
 /// from the row's top), a line `line` high (tmHeight), as Windows draws
 /// it (#1288, `testdata/hd1288b-windows.txt`): 6 in from the cell's
@@ -2208,22 +2212,24 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
         let version6 = ctx.shared.borrow().uxtheme.themed;
         let line = font.text_height();
         let bottom = filter_row_bottom(top).min(height);
-        let cells: Vec<(Rect, Rect, Rect, Vec<u16>, i32)> = header
+        let cells: Vec<(Rect, Rect, Rect, Vec<u16>, i32, bool)> = header
             .order
             .iter()
             .map(|&index| {
                 let (cell, button) = filter_cells(full[index], top, height);
-                let text = header.items[index].filter.shown_in(ctx);
+                let shown = header.items[index].filter.shown_in(ctx);
+                let prompt = shown.is_empty() && header.filter_edit.map(|e| e.item) != Some(index);
+                let text = if prompt { FILTER_PROMPT.encode_utf16().collect() } else { shown };
                 let slot = filter_text_slot(cell, line);
                 let fitted = font.fit(&text, slot.width());
                 let width = font.width(&fitted);
-                (cell, button, slot, fitted, width)
+                (cell, button, slot, fitted, width, prompt)
             })
             .collect();
         {
             let mut shared = ctx.shared.borrow_mut();
             user::with_painter(&mut shared, hwnd, true, |p| {
-                for (cell, button, slot, text, width) in &cells {
+                for (cell, button, slot, text, width, _) in &cells {
                     p.fill(Rect::new(cell.left, top, cell.right, bottom - 1), sys_color(if version6 { 15 } else { 5 }));
                     p.hline(cell.left, cell.right, bottom - 1, 0x000000);
                     // Version 6 puts the text on the window's colour, as
@@ -2244,8 +2250,8 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
         }
         let texts: Vec<ListText> = cells
             .iter()
-            .filter(|(_, _, _, text, _)| !text.is_empty())
-            .map(|(_, _, slot, text, _)| ListText { x: slot.left, y: slot.top, text: text.clone(), clip: *slot, color: sys_color(8) })
+            .filter(|(_, _, _, text, _, _)| !text.is_empty())
+            .map(|(_, _, slot, text, _, prompt)| ListText { x: slot.left, y: slot.top, text: text.clone(), clip: *slot, color: sys_color(if *prompt { 17 } else { 8 }) })
             .collect();
         crate::win32::comctl32::draw_texts(ctx, memory, hwnd, hdc, &font, &texts);
     }

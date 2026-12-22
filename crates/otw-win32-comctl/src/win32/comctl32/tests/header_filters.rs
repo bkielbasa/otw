@@ -72,7 +72,8 @@ fn a_filter_row_lies_under_the_titles() {
         header_proc(&ctx, &mut program, header, 0x000F, 0, 0);
         use crate::win32::gfx::Rect;
         assert!(dark_pixels(&ctx, header, Rect::new(4, h + 4, 84 - 4, 2 * h - 4)) > 5, "the filter's text");
-        assert_eq!(dark_pixels(&ctx, header, Rect::new(104, h + 4, 160 - 16 - 4, 2 * h - 4)), 0, "an empty one");
+        // An empty one shows only the grey prompt (#1357), fewer dark pixels than the text's black.
+        assert!(dark_pixels(&ctx, header, Rect::new(104, h + 4, 160 - 16 - 4, 2 * h - 4)) <= 6, "an empty one");
         assert!(dark_pixels(&ctx, header, Rect::new(84 + 2, h + 2, 100 - 2, 2 * h - 2)) >= 10, "the funnel");
     }
 }
