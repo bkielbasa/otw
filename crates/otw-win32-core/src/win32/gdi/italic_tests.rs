@@ -147,6 +147,12 @@ fn an_italic_faces_strikeout_is_sheared_as_its_strikes_row() {
             // line L T R B of two spaces drawn at (8, 8).
             let (left, top, right) = (field(&line, "line", 0), field(&line, "line", 1), field(&line, "line", 2));
             assert_eq!(left - 8, italic.line_slant(top - 8), "{face} {height} {width} {style}");
+            if style == "italicstrike" {
+                // (The row and its depth, #1485: all 14 cases.)
+                let internal = logfont(face, height, width, "regular").stretch().map_or(0, |s| s.strike.internal);
+                let bottom = field(&line, "line", 3);
+                assert_eq!(italic.strikeout_rows(internal), top - 8..bottom - 8, "{face} {height} {width}");
+            }
             widths.push(right - left);
         }
         assert_eq!(widths[0], widths[1], "{face} {height} {width}");

@@ -77,7 +77,7 @@ pub fn text_run_cell(target: &mut Target<'_>, ctx: &DrawCtx, (x, y): (i32, i32),
             None => face.advance(*byte) + ctx.attrs.char_extra,
         };
     }
-    let lines = [(ctx.font.underline, face.underline_rows()), (ctx.font.strike, face.strikeout_rows())];
+    let lines = [(ctx.font.underline, face.underline_rows()), (ctx.font.strike, face.strikeout_rows(ctx.font.stretch().map_or(0, |s| s.strike.internal)))];
     for row in lines.into_iter().filter(|line| line.0).flat_map(|line| line.1) {
         // (An italic face's strikeout sheared as its strike's row: #1476.)
         let slant = face.line_slant(row);

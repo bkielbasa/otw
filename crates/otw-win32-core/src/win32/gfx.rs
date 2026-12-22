@@ -1911,11 +1911,18 @@ impl FontFace {
         self.ascent + up..self.ascent + 2 * up
     }
 
-    /// The rows of the cell a strikeout covers: two thirds up the
-    /// ascent, stretched as the face is (round str1269).
-    pub fn strikeout_rows(&self) -> core::ops::Range<i32> {
+    /// The rows of the cell a strikeout covers: the strike's internal
+    /// leading (`internal`, before a stretch: the strike table's) and two
+    /// thirds of the ascent below it, stretched as the face is. Measured:
+    /// scripts/windows-oracle/hfont1255.c rounds str1269 and ita1476,
+    /// #1485: ascent 11, leading 2 (MS Sans Serif and MS Serif 13) is row
+    /// 8, 13 and 3 (those 16, the System font) row 9, Courier's 11 and 0
+    /// row 7; the same stretched (all 14 cases of the lines, 2 deep at
+    /// twice).
+    pub fn strikeout_rows(&self, internal: i32) -> core::ops::Range<i32> {
         let up = self.stretch.1;
-        let row = (self.ascent / up) * 2 / 3 * up;
+        let internal = internal.clamp(0, self.ascent / up);
+        let row = (internal + (self.ascent / up - internal) * 2 / 3) * up;
         row..row + up
     }
 
