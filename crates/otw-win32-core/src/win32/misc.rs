@@ -133,7 +133,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "EnumFontFamiliesW" | "CryptSetProvParam" | "CreateIconFromResource" => 4,
         "GetStringTypeExW" | "WaitForMultipleObjectsEx" | "BroadcastSystemMessage"
         | "LookupIconIdFromDirectoryEx" | "CryptAcquireContextA" | "CryptGetProvParam" => 5,
-        "MapViewOfFileEx" | "GetCharacterPlacementA" | "GetCharacterPlacementW" => 6,
+        "GetCharacterPlacementA" | "GetCharacterPlacementW" => 6,
         "CreateIconFromResourceEx" => 7,
         "DeviceIoControl" | "EnumServicesStatusA" => 8,
         "CreateFontW" => 14,
@@ -603,7 +603,6 @@ pub fn dispatch(
                 0
             }
         },
-        "MapViewOfFileEx" => call(ctx, memory, "KERNEL32.dll", "MapViewOfFile", &args[..5]),
         "GetComputerNameA" => {
             let name = crate::win32::netcfg::computer_name();
             let capacity = memory.read_u32(args[1]).unwrap_or(0) as usize;

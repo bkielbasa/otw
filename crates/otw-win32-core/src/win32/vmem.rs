@@ -234,39 +234,52 @@ pub fn alloc(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32, size:
     }
     drop(shared);
     let length = size.checked_add(PAGE - 1).ok_or(8u32)? & !(PAGE - 1);
-    let base = if address != 0 {
+    let (base, length) = if address != 0 {
         let base = address & !(GRANULARITY - 1);
         let length = (address - base).checked_add(size).and_then(|n| n.checked_add(PAGE - 1)).ok_or(487u32)? & !(PAGE - 1);
-        if !memory.map_exact(base, length) {
-            return Err(487);
-        }
-        (base, length)
+        (place(ctx, memory, base, length)?, length)
     } else {
-        // Large reservations go high in a 64-bit process, keeping the low
-        // space for the rest; a 32-bit one has its 2 GiB (not large
-        // address aware: addresses above 2 GiB would be negative).
-        let x64 = ctx.shared.borrow().x64;
-        let preferred = if x64 && length >= 0x1000_0000 { 0x8000_0000 } else { crate::kernel::memory::POOL_BASE };
-        match memory.map_region(preferred, length) {
-            Some(base) if base % GRANULARITY == 0 => (base, length),
-            Some(base) => {
-                // Keep reservations on 64 KiB boundaries.
-                memory.unmap(base, length);
-                let aligned = (base + GRANULARITY - 1) & !(GRANULARITY - 1);
-                if !memory.map_exact(aligned, length) {
-                    return Err(8);
-                }
-                (aligned, length)
-            }
-            None => return Err(8), // ERROR_NOT_ENOUGH_MEMORY
-        }
+        (place(ctx, memory, 0, length)?, length)
     };
-    let (base, length) = base;
     let committed = if kind & MEM_COMMIT != 0 { protect.max(1) } else { 0 };
     let region = Region { size: length, protect, pages: vec![committed; (length / PAGE) as usize] };
     ctx.shared.borrow_mut().vmem.regions.insert(base, region);
     Ok(if address != 0 && kind & MEM_COMMIT != 0 { address & !(PAGE - 1) } else { base })
 }
+
+/// Address space for an allocation of `length` bytes (whole pages) of its
+/// own: at `address` (on 64 KiB) if not 0, else where there is room, on
+/// the 64 KiB allocation granularity, as VirtualAlloc reserves and
+/// MapViewOfFile maps a view (#1409). Mapped in the CPU whole; the
+/// caller records what it is. Err: ERROR_INVALID_ADDRESS where something
+/// is at `address`, ERROR_NOT_ENOUGH_MEMORY where there is no room.
+pub fn place(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32, length: u32) -> Result<u32, u32> {
+    if address != 0 {
+        return if memory.map_exact(address, length) { Ok(address) } else { Err(487) };
+    }
+    // Large reservations go high in a 64-bit process, keeping the low
+    // space for the rest; a 32-bit one has its 2 GiB (not large address
+    // aware: addresses above 2 GiB would be negative).
+    let x64 = ctx.shared.borrow().x64;
+    let preferred = if x64 && length >= 0x1000_0000 { 0x8000_0000 } else { crate::kernel::memory::POOL_BASE };
+    match memory.map_region(preferred, length) {
+        Some(base) if base % GRANULARITY == 0 => Ok(base),
+        Some(base) => {
+            // Kept on 64 KiB boundaries.
+            memory.unmap(base, length);
+            let aligned = base.checked_add(GRANULARITY - 1).ok_or(8u32)? & !(GRANULARITY - 1);
+            if !memory.map_exact(aligned, length) {
+                return Err(8);
+            }
+            Ok(aligned)
+        }
+        None => Err(8), // ERROR_NOT_ENOUGH_MEMORY
+    }
+}
+
+/// The 64 KiB allocation granularity: where a view or a reservation
+/// starts, and what a view's file offset is a multiple of.
+pub const ALLOCATION_GRANULARITY: u32 = GRANULARITY;
 
 /// VirtualFree(address, size, type).
 /// The least a 64-bit process's heap grows by at a time.

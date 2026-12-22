@@ -1,0 +1,44 @@
+# Where MapViewOfFile(Ex) puts a view and what it and UnmapViewOfFile refuse (#1409).
+# Built x64 and x86, run on Server 2025 and 2022.
+name: view1409
+on:
+  push:
+    branches: [ci-1409]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: x86
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT view1409.c /Febin/view1409-x86.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\view1409-x86.exe > out\view1409-x86.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\view1409-x86.txt
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          cl /nologo /W3 /MT view1409.c /Febin/view1409-x64.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\view1409-x64.exe > out\view1409-x64.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\view1409-x64.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: view1409-${{ matrix.os }}
+          path: scripts/windows-oracle/out

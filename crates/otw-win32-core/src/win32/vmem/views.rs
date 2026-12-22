@@ -24,8 +24,8 @@
 //! `mapped_file`'s for a view of a file) and says PAGE_READWRITE
 //! (PAGE_EXECUTE_READWRITE) of it, its own region, as Windows does after
 //! the first write. A page written with the bytes it had is not told
-//! apart. A view in a block of the process's heap (a 32-bit program's view
-//! of a file) has the rights only of the pages wholly its own.
+//! apart. Every view is an allocation of its own on 64 KiB (#1409), so
+//! its pages are its own to give rights to.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -70,9 +70,6 @@ struct View {
     section: Option<(usize, u64)>,
     /// Its length in bytes.
     length: u32,
-    /// In a block of the heap: only the pages wholly inside it are its own
-    /// (to give rights to).
-    in_heap: bool,
     /// The hash of each copy-on-write page as mapped (0 for the others):
     /// a page whose bytes differ was written. None for a view of a file,
     /// whose pages `mapped_file` keeps (it brings the file's changes in).
@@ -93,8 +90,6 @@ type Pieces = std::sync::Mutex<BTreeMap<u64, std::sync::Arc<crate::kernel::memor
 pub enum Kind {
     /// A committed section (SEC_COMMIT, a file).
     Committed,
-    /// A committed section's view in a block of the process's heap.
-    InHeap,
     /// A SEC_RESERVE section (its pieces) from `offset`.
     Reserved { section: crate::win32::kobj::Pieces, offset: u64 },
     /// An executable laid out at the view (SEC_IMAGE): each page's
@@ -118,11 +113,10 @@ fn refused(status: u32) -> Refused {
 /// file, and give its pages their rights.
 pub fn record(ctx: &ApiContext, memory: &mut dyn GuestMemory, base: u32, length: u32, protect: u32, kind: Kind, file: Option<String>) {
     let count = (length.max(1) as u64).div_ceil(u64::from(PAGE)) as usize;
-    let in_heap = matches!(kind, Kind::InHeap);
     let mut shared = ctx.shared.borrow_mut();
     let state = &mut shared.vmem.views;
     let (pages, image, section) = match kind {
-        Kind::Committed | Kind::InHeap => (vec![protect; count], false, None),
+        Kind::Committed => (vec![protect; count], false, None),
         Kind::Reserved { section, offset } => {
             // (A section's id is its address: one gone leaves its pages.)
             let id = std::sync::Arc::as_ptr(&section) as usize;
@@ -145,7 +139,7 @@ pub fn record(ctx: &ApiContext, memory: &mut dyn GuestMemory, base: u32, length:
     let hashes = own_hashes.then(|| {
         (0..count).map(|i| if copy_on_write(pages[i]) { page_hash(memory, base, length, i).unwrap_or(0) } else { 0 }).collect()
     });
-    let view = View { protect, image, pages, file, section, length, in_heap, hashes };
+    let view = View { protect, image, pages, file, section, length, hashes };
     // (A new view's pages have every right already.)
     if view.pages.iter().any(|&p| access_of(p) != PageAccess::ReadWrite) {
         give_rights(memory, base, &view, 0, count);
@@ -154,15 +148,12 @@ pub fn record(ctx: &ApiContext, memory: &mut dyn GuestMemory, base: u32, length:
 }
 
 /// Forget the view at `base` (to be unmapped): its pages get every right
-/// back (a heap block's go back to the heap).
+/// back.
 pub fn forget(ctx: &ApiContext, memory: &mut dyn GuestMemory, base: u32) {
     let removed = ctx.shared.borrow_mut().vmem.views.views.remove(&base);
     if let Some(view) = removed {
         if view.pages.iter().any(|&p| access_of(p) != PageAccess::ReadWrite) {
-            let (start, end) = own_pages(base, &view, 0, view.pages.len());
-            if start < end {
-                memory.set_page_access(start, end - start, PageAccess::ReadWrite);
-            }
+            memory.set_page_access(u64::from(base), view.pages.len() as u64 * u64::from(PAGE), PageAccess::ReadWrite);
         }
     }
 }
@@ -190,36 +181,12 @@ fn page_hash(memory: &mut dyn GuestMemory, base: u32, length: u32, index: usize)
     memory.read_bytes(base.wrapping_add(start), n).map(|bytes| crate::win32::mapped_file::hash(&bytes))
 }
 
-/// The addresses [start, end) of the whole pages that are the view's own
-/// among its pages [first, end): all of them, but in a heap block only
-/// those wholly inside it.
-fn own_pages(base: u32, view: &View, first: usize, end: usize) -> (u64, u64) {
-    let page = u64::from(PAGE);
-    let from = u64::from(base) + first as u64 * page;
-    let to = u64::from(base) + end as u64 * page;
-    if !view.in_heap {
-        return (from, to);
-    }
-    let to = to.min(u64::from(base) + u64::from(view.length));
-    (from.next_multiple_of(page), to & !(page - 1))
-}
-
 /// Give the pages [first, end) of the view at `base` the rights their
-/// protections give (#1408), a run of one access at a time. In a heap
-/// block a page spans two of the view's: the more of their rights.
+/// protections give (#1408), a run of one access at a time.
 fn give_rights(memory: &mut dyn GuestMemory, base: u32, view: &View, first: usize, end: usize) {
-    let (start, stop) = own_pages(base, view, first, end);
-    let rank = |a: PageAccess| match a {
-        PageAccess::NoAccess => 0,
-        PageAccess::ReadOnly => 1,
-        PageAccess::ReadWrite => 2,
-    };
-    let access_at = |at: u64| {
-        let offset = at - u64::from(base);
-        let first = (offset / u64::from(PAGE)) as usize;
-        let last = ((offset + u64::from(PAGE) - 1) / u64::from(PAGE)) as usize;
-        (first..=last.min(view.pages.len() - 1)).map(|i| access_of(view.pages[i])).max_by_key(|&a| rank(a)).unwrap_or(PageAccess::ReadWrite)
-    };
+    let page = u64::from(PAGE);
+    let (start, stop) = (u64::from(base) + first as u64 * page, u64::from(base) + end as u64 * page);
+    let access_at = |at: u64| access_of(view.pages[((at - u64::from(base)) / page) as usize]);
     let mut at = start;
     while at < stop {
         let access = access_at(at);
@@ -253,6 +220,12 @@ fn seen(ctx: &ApiContext, memory: &mut dyn GuestMemory, base: u32, view: &View, 
 fn find(views: &Views, address: u32) -> Option<(u32, &View)> {
     let (&base, view) = views.views.range(..=address).next_back()?;
     ((address - base) / PAGE < view.pages.len() as u32).then_some((base, view))
+}
+
+/// The base of the view `address` is in (UnmapViewOfFile takes any
+/// address in the view, measured by `view1409.c`).
+pub fn base_of(ctx: &ApiContext, address: u32) -> Option<u32> {
+    find(&ctx.shared.borrow().vmem.views, address).map(|(base, _)| base)
 }
 
 /// Whether `address` is in a recorded view.

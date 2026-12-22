@@ -25,6 +25,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "HeapCreate" | "VirtualFree" | "GetProcessAffinityMask" | "VirtualQuery" | "EnumUILanguagesA" | "EnumUILanguagesW" => 3,
         "VirtualAlloc" | "GetDiskFreeSpaceExW" | "GetDiskFreeSpaceExA" | "CreateEventW" => 4,
         "MapViewOfFile" => 5,
+        "MapViewOfFileEx" => 6,
         "CreateFileMappingA" | "CreateFileMappingW" | "CreateThread" | "GetNumberFormatW" | "GetNumberFormatA" => 6,
         "CreateProcessW" | "CreateProcessA" => 10,
         "IsProcessorFeaturePresent" | "QueryPerformanceCounter"
@@ -382,8 +383,10 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             crate::win32::ipc::export(ctx, handle);
             ok(handle)
         }
-        "MapViewOfFile" => {
-            // MapViewOfFile(mapping, access, offset high, offset low, bytes)
+        "MapViewOfFile" | "MapViewOfFileEx" => {
+            // MapViewOfFile(mapping, access, offset high, offset low,
+            // bytes[, address])
+            let wanted = if name == "MapViewOfFileEx" { args[5] } else { 0 };
             let Some((file, size)) = ctx.shared.borrow().file_mappings.get(&args[0]).copied() else {
                 return ok(0);
             };
@@ -399,27 +402,39 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 protect
             };
             let offset = args[3];
+            // The offset and the address on the 64 KiB allocation
+            // granularity, else ERROR_MAPPED_ALIGNMENT (`view1409.c`).
+            let granularity = crate::win32::vmem::ALLOCATION_GRANULARITY;
+            if offset % granularity != 0 || wanted % granularity != 0 {
+                ctx.shared.borrow_mut().last_error = ERROR_MAPPED_ALIGNMENT;
+                return ok(0);
+            }
             let length = if args[4] != 0 { args[4] } else { size.saturating_sub(offset) };
+            // Every view, of a file, of the paging file or of an image, in
+            // 32- and 64-bit programs alike, is an allocation of its own on
+            // 64 KiB, its pages its own (#1409; the .NET runtime refuses an
+            // image's view not on a page, #444), whole pages of it mapped.
+            let Some(room) = length.max(1).checked_next_multiple_of(0x1000) else {
+                ctx.shared.borrow_mut().last_error = 8; // ERROR_NOT_ENOUGH_MEMORY
+                return ok(0);
+            };
             // What other views of the file wrote there is read (#1369).
             crate::win32::mapped_file::before_view(ctx, memory, args[0], u64::from(offset), length);
-            // 64-bit programs map big files (Firefox its 50 MB archives):
-            // their views get address space of their own. So does an
-            // image's view: the .NET runtime maps its assemblies so, and
-            // refuses an image that does not start on a page (#444: the
-            // 32-bit runtime's mscorlib.dll, in a view from the heap).
             let image = ctx.shared.borrow().image_mappings.contains(&args[0]);
             // A view of the file's pages its other views share (#1401).
-            let shared_view = if file != 0 && !image { crate::win32::mapped_file::map_shared(ctx, memory, args[0], u64::from(offset), length, protect) } else { None };
-            let own = own_view_region(ctx, image) || shared_view.is_some();
-            let view = if shared_view.is_some() {
-                shared_view
-            } else if own {
-                memory.map_region(crate::kernel::memory::POOL_BASE, length.max(1))
-            } else {
-                ctx.shared.borrow_mut().heap.alloc(length.max(1))
-            };
-            let Some(view) = view else {
-                return ok(0);
+            let shared_view = if file != 0 && !image { crate::win32::mapped_file::map_shared(ctx, memory, args[0], u64::from(offset), length, protect, wanted) } else { None };
+            let view = match shared_view {
+                Some(view) => view,
+                // Where VirtualAlloc reserves: at the address asked for
+                // (something there: ERROR_INVALID_ADDRESS), else where
+                // there is room.
+                None => match crate::win32::vmem::place(ctx, memory, wanted, room) {
+                    Ok(view) => view,
+                    Err(code) => {
+                        ctx.shared.borrow_mut().last_error = code;
+                        return ok(0);
+                    }
+                },
             };
             if image {
                 // The image laid out at the view, relocated there as
@@ -429,11 +444,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                     crate::kernel::loader::map_image("view", &pe).ok()
                 });
                 let Some(laid_out) = laid_out else {
-                    if own {
-                        memory.unmap(view, length.max(1));
-                    } else {
-                        ctx.shared.borrow_mut().heap.free(view);
-                    }
+                    memory.unmap(view, room);
                     ctx.shared.borrow_mut().last_error = 193;
                     return ok(0);
                 };
@@ -456,11 +467,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 }
             } else if shared_view.is_none() && !map_shared_file_view(ctx, memory, file, view, offset, length) && !read_file_view(ctx, memory, args[0], file, view, offset, length) {
                 // No memory for its contents: the view fails, not the system.
-                if own {
-                    memory.unmap(view, length.max(1));
-                } else {
-                    ctx.shared.borrow_mut().heap.free(view);
-                }
+                memory.unmap(view, room);
                 ctx.shared.borrow_mut().last_error = 8; // ERROR_NOT_ENOUGH_MEMORY
                 return ok(0);
             }
@@ -471,39 +478,30 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             // What VirtualQuery says of it (#1378).
             {
                 use crate::win32::vmem::views;
-                let kind = if image {
-                    views::Kind::Image(views::image_pages(memory, view, length))
-                } else if own {
-                    views::Kind::Committed
-                } else {
-                    views::Kind::InHeap
-                };
+                let kind = if image { views::Kind::Image(views::image_pages(memory, view, length)) } else { views::Kind::Committed };
                 let name = (file != 0).then(|| views::nt_path_of_file(ctx, file)).flatten();
                 views::record(ctx, memory, view, length, protect, kind, name);
             }
             ok(view)
         }
         "UnmapViewOfFile" => {
-            let view = ctx.shared.borrow().mapped_views.get(&args[0]).copied();
+            // Any address in the view unmaps it (`view1409.c`).
+            let base = crate::win32::vmem::views::base_of(ctx, args[0]).unwrap_or(args[0]);
+            let view = ctx.shared.borrow().mapped_views.get(&base).copied();
             // (The file handle its section was made through.)
-            let view_file = ctx.shared.borrow().mapped_files.view_file(args[0]);
+            let view_file = ctx.shared.borrow().mapped_files.view_file(base);
             let mut shared_view = false;
             if let Some((mapping, offset, length)) = view {
-                save_view(ctx, memory, mapping, args[0], offset, length);
+                save_view(ctx, memory, mapping, base, offset, length);
                 // (Its pages' rights back while they are mapped.)
-                crate::win32::vmem::views::forget(ctx, memory, args[0]);
+                crate::win32::vmem::views::forget(ctx, memory, base);
                 // A file's: what it wrote, to the file (#1369); a view of
                 // its cache unmapped there (#1401).
-                shared_view = crate::win32::mapped_file::unmapped(ctx, memory, args[0]);
+                shared_view = crate::win32::mapped_file::unmapped(ctx, memory, base);
             }
-            let removed = ctx.shared.borrow_mut().mapped_views.remove(&args[0]);
-            if let Some((mapping, _, length)) = removed.filter(|_| !shared_view) {
-                let image = ctx.shared.borrow().image_mappings.contains(&mapping);
-                if own_view_region(ctx, image) {
-                    memory.unmap(args[0], length.max(1));
-                } else {
-                    ctx.shared.borrow_mut().heap.free(args[0]);
-                }
+            let removed = ctx.shared.borrow_mut().mapped_views.remove(&base);
+            if let Some((_, _, length)) = removed.filter(|_| !shared_view) {
+                memory.unmap(base, length.max(1).next_multiple_of(0x1000));
             }
             // A mapping closed before its last view, and the file it was
             // made of: their values, once nothing names them (#1466).
@@ -515,7 +513,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             }
             let removed = removed.is_some();
             if !removed {
-                // No view there (one unmapped before): fmap1369.c.
+                // No view there (one unmapped before, past a view's end,
+                // memory that is no view): fmap1369.c, view1409.c.
                 ctx.shared.borrow_mut().last_error = crate::win32::mapped_file::ERROR_INVALID_ADDRESS;
             }
             ok(u32::from(removed))
@@ -773,13 +772,8 @@ pub fn forget_mapping(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u3
     crate::win32::handle_values::closed(ctx, file);
 }
 
-/// A view of an open file, read into the process's memory at `view`.
-/// Whether a view of a file gets address space of its own (else a block
-/// of the process's heap): in a 64-bit process, and a view of an image
-/// (`SEC_IMAGE`) in any.
-fn own_view_region(ctx: &ApiContext, image: bool) -> bool {
-    image || ctx.shared.borrow().x64
-}
+/// MapViewOfFile(Ex)'s error for an offset or an address not on 64 KiB.
+pub const ERROR_MAPPED_ALIGNMENT: u32 = 1132;
 
 /// SEC_IMAGE in CreateFileMapping's protection.
 pub const SEC_IMAGE: u32 = 0x0100_0000;

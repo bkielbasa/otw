@@ -1184,6 +1184,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 if let Err(status) = sync::access::check_view(ctx, p(0), protect) {
                     return fail(sync::access::view_error(status), 0);
                 }
+                // The offset and the address on 64 KiB (`view1409.c`).
+                let granularity = u64::from(crate::win32::vmem::ALLOCATION_GRANULARITY);
+                let address = if name == "MapViewOfFileEx" { arg(5) } else { 0 };
+                if arg(3) % granularity != 0 || address % granularity != 0 {
+                    return fail(crate::win32::xp::ERROR_MAPPED_ALIGNMENT, 0);
+                }
             }
             let reserved = kobj::with(|k| match k.get(me, p(0)) {
                 Some(Object::ReservedSection { pieces, size, .. }) => Some((pieces.clone(), *size)),
@@ -1244,7 +1250,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(view as u64)
         }
         "UnmapViewOfFile" | "UnmapViewOfFileEx" => {
-            let view = p(0);
+            // Any address in the view unmaps it (`view1409.c`).
+            let view = crate::win32::vmem::views::base_of(ctx, p(0)).unwrap_or(p(0));
             let removed = ctx.shared.borrow_mut().ipc.reserved_views.remove(&view);
             if let Some((_, pieces)) = removed {
                 crate::win32::vmem::views::forget(ctx, memory, view);

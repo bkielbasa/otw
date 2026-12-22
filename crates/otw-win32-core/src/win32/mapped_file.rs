@@ -291,11 +291,13 @@ pub fn process_ended(pid: u32) {
 
 /// MapViewOfFile of `length` bytes of the file's mapping `mapping` from
 /// `offset` with page protection `protect`, as a view of the file's cache
-/// (made for a mapping that may be written): its address. None where the
-/// view is the process's own memory (a copy-on-write view, a read-only
-/// mapping of a file with no cache, a view not on 64 KiB of the file, a
-/// file without a key, memory that cannot map shared pieces).
-pub fn map_shared(ctx: &ApiContext, memory: &mut dyn GuestMemory, mapping: u32, offset: u64, length: u32, protect: u32) -> Option<u32> {
+/// (made for a mapping that may be written): its address, `wanted` if not
+/// 0 (MapViewOfFileEx's, on 64 KiB), else on 64 KiB where there is room.
+/// None where the view is the process's own memory (a copy-on-write view,
+/// a read-only mapping of a file with no cache, a view not on 64 KiB of
+/// the file, a file without a key, memory that cannot map shared pieces)
+/// or cannot be at `wanted`.
+pub fn map_shared(ctx: &ApiContext, memory: &mut dyn GuestMemory, mapping: u32, offset: u64, length: u32, protect: u32, wanted: u32) -> Option<u32> {
     if matches!(protect & 0xFF, 0x08 | 0x80) || offset % PIECE != 0 || length == 0 || u64::from(length) + 2 * PIECE > u64::from(u32::MAX) {
         return None;
     }
@@ -328,9 +330,15 @@ pub fn map_shared(ctx: &ApiContext, memory: &mut dyn GuestMemory, mapping: u32, 
     // Room for the whole view on 64 KiB, then each piece's part in it.
     let size = (u64::from(length) + PAGE - 1) & !(PAGE - 1);
     let room = (size + PIECE) as u32;
-    let mapped = memory.map_region(crate::kernel::memory::SEPARATE_BASE, room).and_then(|at| {
-        memory.unmap(at, room);
-        let base = ((u64::from(at) + PIECE - 1) & !(PIECE - 1)) as u32;
+    let start = if wanted != 0 {
+        Some(wanted)
+    } else {
+        memory.map_region(crate::kernel::memory::SEPARATE_BASE, room).map(|at| {
+            memory.unmap(at, room);
+            ((u64::from(at) + PIECE - 1) & !(PIECE - 1)) as u32
+        })
+    };
+    let mapped = start.and_then(|base| {
         let mut mapped = Vec::new();
         let mut done = 0;
         while done < size {

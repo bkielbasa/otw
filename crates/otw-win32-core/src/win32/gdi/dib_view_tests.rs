@@ -16,8 +16,12 @@ use std::sync::Arc;
 pub(crate) struct Views {
     plain: crate::win32::nt6::testing::Sparse,
     views: BTreeMap<u32, (Arc<SharedMemory>, usize, u32)>,
-    /// Where the next [`GuestMemory::map_region`] goes.
+    /// Where [`GuestMemory::map_region`] starts looking for room.
     regions: u32,
+    /// The address space mapped by `map_region` and `map_exact`: start to
+    /// end, as the CPU back ends keep it (#1409: views are allocations of
+    /// their own, given back when unmapped).
+    pub(crate) mapped: BTreeMap<u32, u32>,
     /// The program's rights to pages, by page, where it may not write
     /// (#1408: `set_page_access`).
     rights: BTreeMap<u64, crate::kernel::memory::PageAccess>,
@@ -27,7 +31,7 @@ pub(crate) struct Views {
 
 impl Views {
     pub(crate) fn new(ptr_size: u32) -> Views {
-        Views { plain: crate::win32::nt6::testing::Sparse::new(ptr_size), views: BTreeMap::new(), regions: 0x6000_0000, rights: BTreeMap::new(), thread: 1 }
+        Views { plain: crate::win32::nt6::testing::Sparse::new(ptr_size), views: BTreeMap::new(), regions: 0x6000_0000, mapped: BTreeMap::new(), rights: BTreeMap::new(), thread: 1 }
     }
 
     /// What the program may do with the page at `va`.
@@ -64,6 +68,24 @@ impl Views {
         self.rights.retain(|&page, _| page < start || page >= end);
     }
 
+    /// The end of what overlaps [at, at + size) (neither map overlaps
+    /// itself: the last one starting before its end is the one to ask).
+    fn taken(&self, at: u32, size: u32) -> Option<u64> {
+        let end = u64::from(at) + u64::from(size.max(1));
+        if end > 1 << 32 {
+            return Some(end);
+        }
+        let below = |base: u32, length: u64| (u64::from(base) + length > u64::from(at)).then_some(u64::from(base) + length);
+        let limit = (end - 1) as u32;
+        let region = self.mapped.range(..=limit).next_back().and_then(|(&s, &e)| below(s, u64::from(e - s)));
+        let view = self.views.range(..=limit).next_back().and_then(|(&s, (_, _, length))| below(s, u64::from((*length).max(1))));
+        region.max(view)
+    }
+
+    fn free(&self, at: u32, size: u32) -> bool {
+        self.taken(at, size).is_none()
+    }
+
     fn view_of(&self, va: u32) -> Option<*mut u8> {
         let (&base, (memory, offset, size)) = self.views.range(..=va).next_back()?;
         (va - base < *size).then(|| memory.pointer(offset + (va - base) as usize))
@@ -98,9 +120,8 @@ impl GuestMemory for Views {
         self.plain.ptr_size()
     }
     fn map_section(&mut self, memory: Arc<SharedMemory>, offset: usize, size: u32, preferred: u32) -> Option<u32> {
-        let taken = |at: u32| self.views.iter().any(|(&base, (_, _, length))| at < base + length && base < at + size);
         let mut at = preferred;
-        while taken(at) {
+        while !self.free(at, size) {
             at = (at & !0xFFFF).checked_add(0x1_0000)?;
         }
         self.views.insert(at, (memory, offset, size));
@@ -124,15 +145,33 @@ impl GuestMemory for Views {
         }
         true
     }
-    // (A 64-bit process's views of files: plain memory of their own.)
+    // (Views of files: plain memory of their own. The first room from
+    // `regions` on a page, as a back end may find it.)
     fn map_region(&mut self, _preferred: u32, size: u32) -> Option<u32> {
-        let at = self.regions;
-        self.regions += (size + 0xFFFF) & !0xFFFF;
+        let size = size.max(1).checked_next_multiple_of(0x1000)?;
+        let mut at = self.regions;
+        while let Some(end) = self.taken(at, size) {
+            at = u32::try_from(end.next_multiple_of(0x1000)).ok()?;
+        }
+        self.mapped.insert(at, at + size);
         Some(at)
+    }
+    fn map_exact(&mut self, va: u32, size: u32) -> bool {
+        let Some(size) = size.max(1).checked_next_multiple_of(0x1000) else { return false };
+        if !self.free(va, size) {
+            return false;
+        }
+        self.mapped.insert(va, va + size);
+        true
     }
     fn unmap(&mut self, va: u32, size: u32) -> bool {
         self.forget_rights(va, size);
-        true
+        self.mapped.remove(&va).is_some()
+    }
+    fn mapped(&mut self) -> Vec<(u64, u64)> {
+        let regions = self.mapped.iter().map(|(&s, &e)| (u64::from(s), u64::from(e) - 1));
+        let views = self.views.iter().map(|(&s, (_, _, length))| (u64::from(s), u64::from(s) + u64::from((*length).max(1)) - 1));
+        regions.chain(views).collect()
     }
     fn current_thread(&self) -> u32 {
         self.thread

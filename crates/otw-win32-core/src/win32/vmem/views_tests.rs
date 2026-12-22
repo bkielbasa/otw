@@ -790,8 +790,7 @@ use crate::kernel::memory::PageAccess;
 /// file, is read-only in the page tables (the program's write is its
 /// access violation; OTW still fills it), FILE_MAP_WRITE and FILE_MAP_COPY
 /// views are not, and unmapped, the pages have every right again. For a
-/// 64-bit and a 32-bit program (whose views of files are blocks of its
-/// heap: only the pages wholly its own).
+/// 64-bit and a 32-bit program.
 #[test]
 fn a_read_only_view_is_read_only_in_the_page_tables() {
     for wide in [true, false] {
@@ -805,8 +804,6 @@ fn a_read_only_view_is_read_only_in_the_page_tables() {
             let copy = p.map(h, FILE_MAP_COPY, 0, 0).0;
             assert!(read != 0 && write != 0 && copy != 0, "{kind} {wide}");
             let (read, write, copy) = (read as u32, write as u32, copy as u32);
-            // A heap block's first and last pages may be shared with other
-            // blocks: the second page is the view's own in any case.
             assert_eq!(p.m.access_at(read + 0x1000), PageAccess::ReadOnly, "{kind} {wide}");
             assert!(!p.m.program_write(read + 0x1004, &[1]), "the program's write faults: {kind} {wide}");
             assert_eq!(p.m.read_bytes(read + 0x1004, 1).unwrap(), vec![if kind == "file" { 0x5A } else { 0 }], "filled, unwritten: {kind} {wide}");
@@ -935,3 +932,6 @@ fn writefile_reaches_a_read_only_view_of_its_file() {
         p.close(h);
     }
 }
+
+#[path = "views_placement_tests.rs"]
+mod placement;

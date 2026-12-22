@@ -1,0 +1,11 @@
+system: page 0x1000 granularity 0x10000
+offsets file:; 0x0 ok on64k 1; 0x10 err 1132; 0x1000 err 1132; 0x8000 err 1132; 0x10000 ok on64k 1; 0x11000 err 1132; 0x20000 ok on64k 1
+addresses file:; r+0x0 ok at r+0x0; r+0x10 err 1132; r+0x1000 err 1132; r+0x8000 err 1132; r+0x10000 ok at r+0x10000; on a VirtualAlloc err 487; next granule err 487; on another view err 487
+small file: on64k 1; base b+0x0 a=b+0x0 ap 0x2 size 0x1000 state 0x1000 prot 0x2 type 0x40000; inner b+0x0 a=b+0x0 ap 0x2 size 0x1000 state 0x1000 prot 0x2 type 0x40000; after b+0x1000 free; granule end b+0xF000 free; alloc in granule err 487; unmapped b+0x0 free
+unmap file:; b+0x10 ok; then b+0x0 free; b+0x1000 ok; then b+0x0 free; b+0x8000 ok; then b+0x0 free; past end err 487; null err 487; heap block err 487; virtualalloc err 487
+many file: mapped 1000 on64k 1000 same-granule 0 unmapped 1000
+offsets paging:; 0x0 ok on64k 1; 0x10 err 1132; 0x1000 err 1132; 0x8000 err 1132; 0x10000 ok on64k 1; 0x11000 err 1132; 0x20000 ok on64k 1
+addresses paging:; r+0x0 ok at r+0x0; r+0x10 err 1132; r+0x1000 err 1132; r+0x8000 err 1132; r+0x10000 ok at r+0x10000; on a VirtualAlloc err 487; next granule err 487; on another view err 487
+small paging: on64k 1; base b+0x0 a=b+0x0 ap 0x2 size 0x1000 state 0x1000 prot 0x2 type 0x40000; inner b+0x0 a=b+0x0 ap 0x2 size 0x1000 state 0x1000 prot 0x2 type 0x40000; after b+0x1000 free; granule end b+0xF000 free; alloc in granule err 487; unmapped b+0x0 free
+unmap paging:; b+0x10 ok; then b+0x0 free; b+0x1000 ok; then b+0x0 free; b+0x8000 ok; then b+0x0 free; past end err 487; null err 487; heap block err 487; virtualalloc err 487
+many paging: mapped 1000 on64k 1000 same-granule 0 unmapped 1000
