@@ -933,3 +933,5 @@ mod cache_tests;
 mod usp_guest_tests;
 #[cfg(test)]
 mod edit_tests;
+#[cfg(test)]
+mod run_abc_tests;

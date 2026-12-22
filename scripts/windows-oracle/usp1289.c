@@ -980,6 +980,136 @@ static void round76(HDC first, HDC screen, const char *which) {
     }
 }
 
+/* `usp1289.exe 1398 N`: ScriptPlace's run ABC of a TrueType font (#1398),
+ * one case (face, height, mapping) per process.
+ *
+ *   case N FACE ITALIC HEIGHT MODE
+ *   s NAME lo L ITEM K rtl R script S glyphs G.. adv A.. off DU,DV..
+ *       abc A B C gabc A,B,C.. gabci A,B,C.. place HR
+ *   c NAME CODE A,B,C Af,Bf,Cf (per character: GetCharABCWidthsW and
+ *       GetCharABCWidthsFloatW, logical units)
+ *   ssa NAME HR SIZE lw W..
+ *       (ScriptItemize's items of the string, SCRIPT_ANALYSIS's
+ *        fLogicalOrder set to L, shaped and placed each with a fresh
+ *        cache: the glyphs, advances,
+ *        offsets, ScriptPlace's ABC, each glyph's ScriptGetGlyphABCWidth
+ *        and GetCharABCWidthsI; ScriptStringAnalyse(SSA_GLYPHS)'s
+ *        ScriptString_pSize and logical widths)
+ */
+typedef struct {
+    const char *name;
+    const wchar_t *text;
+} STR98;
+
+static const STR98 STRS98[] = {
+    {"abcd", L"Ab cd"}, {"f", L"f"}, {"fj", L"fj"}, {"jf", L"jf"}, {"Tj", L"Tj"},
+    {"sas", L" a "}, {"A", L"A"}, {"Wdot", L"W."}, {"slashes", L"/\\"},
+    {"spaced", L"  Ab  "}, {"j", L"j"}, {"T", L"T"}, {"fff", L"fff"},
+    {"hebrew", L"\x05e9\x05dc\x05d5\x05dd"}, {"hebj", L"\x05d3\x05da"},
+    {"mark", L"e\x0301"}, {"markmid", L"Ta\x0301f"}, {"Vy", L"Vyf"},
+};
+
+static void round98(HDC dc, int n) {
+    static const wchar_t *faces[] = {L"Arial", L"Times New Roman"};
+    static const int heights[] = {-11, -16, -32};
+    static const STATE76 modes[] = {
+        {"text", 0, MM_TEXT, 0, 0, 0, 0, 0, 0},
+        {"a15", 0, MM_ANISOTROPIC, 2, 2, 3, 3, 0, 0},
+        {"d3", 0, MM_ANISOTROPIC, 3, 3, 2, 2, 0, 0},
+        {"w2", 0, MM_TEXT, 0, 0, 0, 0, 2, 0},
+    };
+    if (n < 0 || n >= 2 * 2 * 3 * 4)
+        return;
+    int m = n % 4, h = n / 4 % 3, it = n / 12 % 2, f = n / 24;
+    const STATE76 *st = &modes[m];
+    LOGFONTW lf = {0};
+    lf.lfHeight = heights[h];
+    lf.lfWeight = 400;
+    lf.lfItalic = (BYTE)it;
+    lf.lfCharSet = DEFAULT_CHARSET;
+    wcscpy(lf.lfFaceName, faces[f]);
+    HFONT font = CreateFontIndirectW(&lf);
+    printf("case %d \"%ls\" %d %d %s\n", n, faces[f], it, heights[h], st->name);
+    SetMapMode(dc, st->map);
+    if (st->map == MM_ANISOTROPIC) {
+        SetWindowExtEx(dc, st->wx, st->wy, NULL);
+        SetViewportExtEx(dc, st->vx, st->vy, NULL);
+    }
+    SetViewportOrgEx(dc, 400, 400, NULL);
+    if (st->world != 0) {
+        XFORM x = {st->world, 0, 0, st->world, 0, 0};
+        SetGraphicsMode(dc, GM_ADVANCED);
+        SetWorldTransform(dc, &x);
+    }
+    SelectObject(dc, font);
+    for (int s = 0; s < (int)(sizeof STRS98 / sizeof STRS98[0]); s++) {
+        const wchar_t *t = STRS98[s].text;
+        int len = (int)wcslen(t);
+        for (int lo = 0; lo < 2; lo++) {
+            SCRIPT_ITEM items[16];
+            int count = 0;
+            ScriptItemize(t, len, 16, NULL, NULL, items, &count);
+            for (int k = 0; k < count; k++) {
+                SCRIPT_CACHE sc = NULL;
+                SCRIPT_ANALYSIS a = items[k].a;
+                a.fLogicalOrder = lo;
+                int at = items[k].iCharPos, cn = items[k + 1].iCharPos - at, ng = 0;
+                WORD glyphs[64] = {0}, clusters[64];
+                SCRIPT_VISATTR va[64];
+                GOFFSET off[64] = {0};
+                int adv[64] = {0};
+                ABC abc = {0};
+                HRESULT hr = ScriptShape(dc, &sc, t + at, cn, 64, &a, glyphs, clusters, va, &ng);
+                if (hr == S_OK)
+                    hr = ScriptPlace(dc, &sc, glyphs, ng, va, &a, adv, off, &abc);
+                printf("s %s lo %d item %d rtl %d script %d glyphs", STRS98[s].name, lo, k, a.fRTL, a.eScript);
+                for (int i = 0; i < ng; i++)
+                    printf(" %u", glyphs[i]);
+                printf(" adv");
+                for (int i = 0; i < ng; i++)
+                    printf(" %d", adv[i]);
+                printf(" off");
+                for (int i = 0; i < ng; i++)
+                    printf(" %d,%d", off[i].du, off[i].dv);
+                printf(" abc %d %u %d gabc", abc.abcA, abc.abcB, abc.abcC);
+                for (int i = 0; i < ng; i++) {
+                    ABC g = {0};
+                    ScriptGetGlyphABCWidth(dc, &sc, glyphs[i], &g);
+                    printf(" %d,%u,%d", g.abcA, g.abcB, g.abcC);
+                }
+                printf(" gabci");
+                for (int i = 0; i < ng; i++) {
+                    ABC g = {0};
+                    GetCharABCWidthsI(dc, glyphs[i], 1, NULL, &g);
+                    printf(" %d,%u,%d", g.abcA, g.abcB, g.abcC);
+                }
+                printf(" place %08lx\n", (unsigned long)hr);
+                ScriptFreeCache(&sc);
+            }
+        }
+        for (int i = 0; i < len; i++) {
+            ABC g = {0};
+            ABCFLOAT gf = {0};
+            GetCharABCWidthsW(dc, t[i], t[i], &g);
+            GetCharABCWidthsFloatW(dc, t[i], t[i], &gf);
+            printf("c %s %04x %d,%u,%d %.4f,%.4f,%.4f\n", STRS98[s].name, t[i], g.abcA, g.abcB, g.abcC, gf.abcfA, gf.abcfB, gf.abcfC);
+        }
+        SCRIPT_STRING_ANALYSIS ssa = NULL;
+        HRESULT hr = ScriptStringAnalyse(dc, t, len, len * 3 / 2 + 16, -1, SSA_GLYPHS, 0, NULL, NULL, NULL, NULL, NULL, &ssa);
+        printf("ssa %s %08lx", STRS98[s].name, (unsigned long)hr);
+        if (hr == S_OK) {
+            const SIZE *ps = ScriptString_pSize(ssa);
+            int lw[64] = {0};
+            ScriptStringGetLogicalWidths(ssa, lw);
+            printf(" %ld lw", ps ? ps->cx : -1);
+            for (int i = 0; i < len; i++)
+                printf(" %d", lw[i]);
+            ScriptStringFree(&ssa);
+        }
+        printf("\n");
+    }
+}
+
 int main(int argc, char **argv) {
     HDC screen = GetDC(NULL);
     HDC dc = CreateCompatibleDC(screen);
@@ -995,6 +1125,10 @@ int main(int argc, char **argv) {
     SetTextColor(dc, RGB(0, 0, 0));
     if (argc > 2 && strcmp(argv[1], "1376") == 0) {
         round76(dc, screen, argv[2]);
+        return 0;
+    }
+    if (argc > 2 && strcmp(argv[1], "1398") == 0) {
+        round98(dc, atoi(argv[2]));
         return 0;
     }
     printf("dpi %d %d\n", GetDeviceCaps(dc, LOGPIXELSX), GetDeviceCaps(dc, LOGPIXELSY));

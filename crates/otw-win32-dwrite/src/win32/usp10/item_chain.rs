@@ -134,7 +134,7 @@ pub(super) fn script_place(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[
     let analysis = item_analysis(ctx, memory, hdc, psc, psa);
     let glyphs = read_u16s(memory, glyphs_at, count);
     let visattrs = read_u16s(memory, visattrs_at, count);
-    let (mut sum_a, mut sum_b, mut sum_c) = (0, 0, 0);
+    let mut abcs = Vec::with_capacity(count);
     let mut advances = Vec::with_capacity(count);
     // fNoGlyphIndex on a raster font: the characters' advances in its
     // bitmap face, as GetTextExtentExPointW gives them, unshaped (they
@@ -144,6 +144,7 @@ pub(super) fn script_place(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[
     let raster = if analysis.no_glyph_index() { cache_raster(ctx, memory, hdc, psc).map(|face| gdi::mixed::each_advance_in(ctx, &face, &glyphs)) } else { None };
     for (k, (&glyph, &attr)) in glyphs.iter().zip(&visattrs).enumerate() {
         if attr & ZERO_WIDTH != 0 {
+            abcs.push((0, 0, 0));
             advances.push(0);
             continue;
         }
@@ -152,18 +153,30 @@ pub(super) fn script_place(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[
             None if analysis.no_glyph_index() => (0, char_advance(ctx, hdc, &font, glyph), 0),
             None => glyph_abc(&font, glyph),
         };
-        sum_a += aw;
-        sum_b += bw;
-        sum_c += cw;
+        abcs.push((aw, bw, cw));
         advances.push(aw + bw + cw);
     }
-    let before: i32 = advances.iter().sum();
     let offsets = place_run(&font, &glyphs, &visattrs, analysis, [0; 4], [0; 4], shaping::default_gpos(analysis.script()), &mut advances);
-    sum_b += advances.iter().sum::<i32>() - before;
     write_i32s(memory, advances_at, &advances);
     write_i32s(memory, offsets_at, &offsets.iter().flat_map(|&(du, dv)| [du, dv]).collect::<Vec<i32>>());
     if abc_at != 0 {
-        write_i32s(memory, abc_at, &[sum_a, sum_b, sum_c]);
+        write_i32s(memory, abc_at, &run_abc(&abcs, advances.iter().sum(), analysis.reversed()));
     }
     S_OK
+}
+
+/// ScriptPlace's ABC of a run from its glyphs' ABC widths (as
+/// ScriptGetGlyphABCWidth gives them) and the sum of its advances: A is
+/// the logically first glyph's A and C the logically last glyph's C,
+/// negative ones too, and B the rest of the sum. Nothing of the glyphs
+/// between enters. The logically first glyph of a right-to-left run in
+/// visual order (fRTL without fLogicalOrder) is the array's last. On
+/// Windows all 2016 runs of usp1289.exe 1398 are this (#1398: Arial
+/// -16's "Ab cd" 0 41 0, the advances 11 9 4 8 9, 'A' 0 11 0, 'd' with
+/// no C; Hebrew "שלום" 0 20 1 in either order, the C of final mem, its
+/// logically last letter, drawn leftmost).
+pub(super) fn run_abc(abcs: &[(i32, i32, i32)], total: i32, reversed: bool) -> [i32; 3] {
+    let (Some(&first), Some(&last)) = (abcs.first(), abcs.last()) else { return [0, total, 0] };
+    let (first, last) = if reversed { (last, first) } else { (first, last) };
+    [first.0, total - first.0 - last.2, last.2]
 }
