@@ -420,8 +420,8 @@ fn run(opts: Options) -> Result<()> {
             if let Some(sw) = &inst.silent_switch {
                 println!("Silent install switch: {sw}");
             }
-            // An installer whose own program OTW here cannot run (an x86
-            // stub in an "arm64" entry, #1314).
+            // An installer whose own program OTW here cannot run (an ARM64
+            // one in an "x64" entry).
             if let Err(e) = select::check_program(&done.path, &select::native_arch()) {
                 println!("Note: {e}");
             }

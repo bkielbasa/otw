@@ -947,7 +947,7 @@ pub(crate) mod tests {
         let old = pe(0xAA64, b"old");
         let (mut m, location, _) = jq_machine(&dir, &old);
         let download = dir.join("jq-windows-amd64.exe");
-        std::fs::write(&download, pe(0x8664, b"new")).unwrap();
+        std::fs::write(&download, pe(0x1C4, b"new")).unwrap();
         let jq = m.apps[0].clone();
         let new = NewVersion {
             installer: &portable_exe(),
@@ -957,12 +957,16 @@ pub(crate) mod tests {
         };
         let err = update_on(&mut m, &mut RealFiles, &jq, &new, &Arch::Arm64).unwrap_err();
         assert!(
-            matches!(&err, Error::OtherProcessor { made_for, on, .. } if made_for == "x64" && on == "arm64"),
+            matches!(&err, Error::OtherProcessor { made_for, on, .. } if made_for == "arm" && on == "arm64"),
             "{err:?}"
         );
         untouched(&location, &old);
         assert_eq!(value(&m, "DisplayVersion"), "1.8.1");
-        // An x86 portable still installs on x64; an arm64 one on ARM64.
+        // An x86 portable still installs on x64; an arm64 one on ARM64,
+        // and an x64 one there too (the interpreter, #1338).
+        std::fs::write(&download, pe(0x8664, b"x64")).unwrap();
+        update_on(&mut m, &mut RealFiles, &jq, &new, &Arch::Arm64).unwrap();
+        assert_eq!(std::fs::read(location.join("jq.exe")).unwrap(), pe(0x8664, b"x64"));
         std::fs::write(&download, pe(0x14C, b"x86")).unwrap();
         update_on(&mut m, &mut RealFiles, &jq, &new, &Arch::X64).unwrap();
         assert_eq!(std::fs::read(location.join("jq.exe")).unwrap(), pe(0x14C, b"x86"));

@@ -87,7 +87,7 @@ pub(crate) trait ArchProcess {
         param: Option<u64>,
         return_thunk: u64,
     ) -> UserRegs;
-    fn dll_init_caller(x64: bool, tib: u64, sp: u64) -> UserRegs;
+    fn dll_init_caller(runner: &Runner, tib: u64, sp: u64) -> UserRegs;
 
     /// Enter user mode without the process lock, handling timer yields and
     /// lockless fast-path calls. Returns `true` when user mode stopped only
@@ -120,7 +120,7 @@ pub(crate) trait ArchProcess {
     /// A call's arguments with floating-point ones among them
     /// (`GuestMemory::call_guest_float`): the ones `setup_callback` places,
     /// and the vector register each float goes in besides.
-    fn float_args(args: &[u64], floats: &[bool], x64: bool) -> (Vec<u64>, Vec<(usize, u64)>);
+    fn float_args(runner: &Runner, args: &[u64], floats: &[bool]) -> (Vec<u64>, Vec<(usize, u64)>);
     /// Vector register `index`'s low 64 bits set to `bits` (the rest 0).
     fn set_vector(regs: &mut UserRegs, index: usize, bits: u64);
     /// Where a call's floating-point result is, as a double's bits (or a
@@ -220,6 +220,9 @@ pub(crate) struct Runner {
     /// code runs, when other threads may want it).
     state: Rc<RefCell<SharedState>>,
     pub(crate) x64: bool,
+    /// An ARM64 program's process (its code runs natively on the aarch64
+    /// kernel; an x86 or x64 one's under the interpreter, #1323, #1338).
+    pub(crate) arm64_image: bool,
     /// A 32-bit process whose image is large address aware: 4 GiB, as
     /// under WOW64 (#250).
     pub(crate) large_address_aware: bool,
@@ -359,10 +362,10 @@ struct NativeMemory<'a> {
 }
 
 impl Runner {
-    /// An ARM64 process (on the aarch64 kernel; an x86 one there runs
-    /// under the interpreter, #1323).
+    /// An ARM64 process (on the aarch64 kernel; an x86 or x64 one there
+    /// runs under the interpreter, #1323, #1338).
     pub(crate) fn arm64(&self) -> bool {
-        Arch::IS_ARM64 && self.x64
+        Arch::IS_ARM64 && self.arm64_image
     }
 
     /// An x86 process's import thunks (`abi32::THUNK_CODE`; x64's are the

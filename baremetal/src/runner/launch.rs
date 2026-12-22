@@ -34,7 +34,7 @@ impl otw_vm::win32::Launcher for KernelLauncher {
             crate::desktop::launch_with(&path, &name, arguments.trim_start(), token);
             return Ok(0);
         }
-        // A program made for another processor (an x64 one on ARM64,
+        // A program made for another processor (an ARM64 one on x64,
         // #1315) is refused here, not started to fail unseen: the call
         // fails with ERROR_BAD_EXE_FORMAT, as on Windows.
         if let Err(why) = spawn::refuse_other_machine(path) {
@@ -103,11 +103,11 @@ pub(super) fn run_process(shared: Rc<RefCell<SharedState>>, path: &str, command_
         return (Ended::Failed(String::from(why)), shared);
     }
     let x64 = main.is64;
-    // An x86 program on the aarch64 kernel runs under the interpreter
-    // (#1323): its threads take turns on one CPU for now (its locked
-    // instructions are atomic only so), as a thread of each process at
-    // a time already enters the subsystem.
-    let parallel = parallel && !(Arch::IS_ARM64 && !x64);
+    // An x86 or x64 program on the aarch64 kernel runs under the
+    // interpreter (#1323, #1338): its threads take turns on one CPU for
+    // now (its locked instructions are atomic only so), as a thread of
+    // each process at a time already enters the subsystem.
+    let parallel = parallel && !(Arch::IS_ARM64 && !main.is_arm64());
     let (address_waiters, vectored_handlers, heap) = {
         let state = shared.borrow();
         (state.sync.address_waiters.clone(), state.nt.vectored_count.clone(), state.heap.same())
@@ -117,6 +117,7 @@ pub(super) fn run_process(shared: Rc<RefCell<SharedState>>, path: &str, command_
         state: shared,
         space: AddressSpace::new(),
         x64,
+        arm64_image: main.is_arm64(),
         large_address_aware: !x64 && main.large_address_aware(),
         entries: vm.iat().entries.clone(),
         lockless: vm.iat().entries.iter().map(|_| core::sync::atomic::AtomicU8::new(otw_vm::win32::lockless::UNKNOWN)).collect(),
@@ -329,7 +330,7 @@ pub(super) fn run_process(shared: Rc<RefCell<SharedState>>, path: &str, command_
     // DLL_PROCESS_ATTACH, 0). Win95's system DLLs' entry points are the
     // loader's private hooks, not DllMains: skipped.
     const SYSTEM_DLLS: &[&str] = &["kernel32.dll", "user32.dll", "gdi32.dll", "advapi32.dll", "comctl32.dll", "shell32.dll", "comdlg32.dll"];
-    let caller = Arch::dll_init_caller(x64, tib, (STACK_TOP as u64 - 0x100) & !0xF);
+    let caller = Arch::dll_init_caller(&runner, tib, (STACK_TOP as u64 - 0x100) & !0xF);
     for module in otw_vm::kernel::loader::init_order(&image.modules).into_iter().map(|index| &image.modules[index]) {
         if module.image.entry_rva == 0 || runner.has_ended() || SYSTEM_DLLS.iter().any(|n| module.name.eq_ignore_ascii_case(n)) {
             continue;

@@ -134,6 +134,9 @@ pub fn exception_for(vector: u8, error: u64, fault_address: u64) -> (u32, Vec<u6
 pub enum Stop {
     /// `int 0x80`: a call through the thunk at EIP - 2 (if it is one).
     SystemCall,
+    /// `syscall` of an x64 thread (`abi64::stop_for`; RIP after it):
+    /// NTDLL's stub, the service RAX names (`abi64::service`).
+    Service,
     /// `int 0x81`: a callback returned.
     CallbackReturn,
     /// `int 0x29`: `__fastfail`, the process ends.

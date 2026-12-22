@@ -135,6 +135,13 @@ pub fn run_ready_threads(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool
                 shared.sync.resumed.insert(thread, wait);
                 shared.sync.remaking.insert(thread);
             }
+            // Its turn is a whole time slice, as it is a whole slice of
+            // instructions: the time the thread before it ran is not its
+            // own. Left as it was, a turn that began after a slice longer
+            // than OTW_SLICE_MS (a thread spinning in its own code, slow
+            // under the interpreter, OTW_X86EMU) was taken back at its
+            // first call, every time, and the thread never got anywhere.
+            shared.sync.slice_start = Some(std::time::Instant::now());
             std::mem::replace(&mut shared.last_error, own)
         };
         let outcome = memory.run_thread(thread);

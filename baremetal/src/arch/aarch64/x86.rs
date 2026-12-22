@@ -1,5 +1,5 @@
-//! 32-bit x86 (`0x14C`) programs on the aarch64 kernel (#1323): their
-//! threads run under `otw-x86emu`.
+//! x86 programs on the aarch64 kernel: 32-bit ones (`0x14C`, #1323) and
+//! x64 ones (`0x8664`, #1338). Their threads run under `otw-x86emu`.
 //!
 //! The interpreter runs in the kernel (EL1), on the thread's own kernel
 //! task and stack, in place of `user::run`: a thread of an x86 process
@@ -11,10 +11,13 @@
 //! else stops the run as the guest's page fault, and the runner handles
 //! it as it handles an EL0 one (a page made, a copy-on-write copy, code
 //! let run, or the program's access violation). The exits that are not
-//! faults are the ones the x86_64 kernel's CPU makes (`otw_kernel::abi32`):
-//! `int 0x80` at an import thunk is the system call, `int 0x81` the
-//! callback return, so the rest of the runner (arguments, stdcall
-//! returns, callbacks, threads, SEH) is the x86_64 kernel's 32-bit path.
+//! faults are the ones the x86_64 kernel's CPU makes (`otw_kernel::abi32`
+//! for a 32-bit thread, `abi64` for an x64 one): `int 0x80` at an import
+//! thunk is the system call, `int 0x81` the callback return, an x64
+//! thread's `syscall` NTDLL's door to a service, so the rest of the
+//! runner (arguments, returns, callbacks, threads, SEH and x64 unwinding,
+//! which is OTW's code reading the program's tables) is the x86_64
+//! kernel's path for the same program.
 //!
 //! In EL0 the interpreter would need a copy of itself mapped into every
 //! process, its CPU state kept from the program, and a system call per
@@ -26,10 +29,11 @@ use alloc::format;
 use alloc::vec::Vec;
 use core::sync::atomic::{AtomicU64, Ordering};
 
-use otw_vm::kernel::abi32::{self, vector, Context32};
+use otw_vm::kernel::abi32::{self, vector, Context32, Stop};
+use otw_vm::kernel::abi64;
 use otw_vm::kernel::eh;
 use otw_vm::kernel::memory::{ApiOutcome, FullRegisters, Registers, Resume};
-use otw_vm::kernel::x86emu::{reg, Access, Config, Cpu, Exit, Fault, Memory, Seg};
+use otw_vm::kernel::x86emu::{reg, Access, Config, Cpu, Exit, Fault, Memory, Mode, Seg};
 
 use crate::paging::AddressSpace;
 use crate::runner::{Ended, Runner, UserStep, CALLBACK_RETURN, PAGE};
@@ -58,29 +62,76 @@ fn time_stamp(_retired: u64) -> u64 {
     crate::apic::now_us().wrapping_mul(1000)
 }
 
+/// Whether `cpu` runs an x64 program's code.
+fn long(cpu: &Cpu) -> bool {
+    cpu.mode == Mode::Long64
+}
+
+/// What a register of `cpu`'s width holds of a value.
+fn width(cpu: &Cpu) -> u64 {
+    if long(cpu) {
+        u64::MAX
+    } else {
+        0xFFFF_FFFF
+    }
+}
+
+/// The segment whose base is the thread's TEB: GS for an x64 thread, FS
+/// for a 32-bit one.
+fn teb_segment(long: bool) -> usize {
+    if long {
+        Seg::Gs as usize
+    } else {
+        Seg::Fs as usize
+    }
+}
+
+/// Whether the program may have an address there at all: below 4 GiB for
+/// a 32-bit one, the lower half of a 48-bit space for an x64 one.
+fn user_address(long: bool, address: u64) -> bool {
+    if long {
+        address >> 47 == 0
+    } else {
+        address >> 32 == 0
+    }
+}
+
 impl Thread {
-    /// A thread at `eip` with ESP `esp`, its TEB at `teb` (FS's base),
-    /// the selectors a 32-bit thread has under WOW64.
-    pub(crate) fn new(eip: u64, esp: u64, teb: u64) -> Box<Self> {
+    /// A thread at `ip` with its stack pointer at `sp`, its TEB at `teb`,
+    /// the selectors and the TEB's segment a thread has on 64-bit Windows:
+    /// an x64 (`long`) one's GS base, a 32-bit one's FS base (WOW64).
+    pub(crate) fn new(ip: u64, sp: u64, teb: u64, long: bool) -> Box<Self> {
         let mut cpu = Cpu::new();
-        cpu.rip = eip;
-        cpu.gpr[reg::ESP] = esp;
-        let (code, data, fs) = (abi32::CODE_SELECTOR, abi32::DATA_SELECTOR, abi32::FS_SELECTOR);
+        cpu.rip = ip;
+        cpu.gpr[reg::ESP] = sp;
+        let (code, data, fs) = if long {
+            cpu.mode = Mode::Long64;
+            (abi64::CODE_SELECTOR, abi64::DATA_SELECTOR, abi64::FS_SELECTOR)
+        } else {
+            (abi32::CODE_SELECTOR, abi32::DATA_SELECTOR, abi32::FS_SELECTOR)
+        };
         cpu.selector = [data, code, data, data, fs, data];
-        cpu.base[Seg::Fs as usize] = teb;
+        cpu.base[teb_segment(long)] = teb;
         cpu.config = Config { rdtsc: time_stamp, ..Config::default() };
         // The x87 state a Windows thread starts with (as the x86_64
-        // kernel's): every exception masked, 53-bit precision.
+        // kernel's): every exception masked, 53-bit precision; MXCSR
+        // 0x1F80 (the interpreter's reset value).
         cpu.ext.fpu.cw = 0x027F;
         Box::new(Thread { cpu, exit: None })
     }
 
-    fn eax(&self) -> u64 {
-        self.cpu.gpr[reg::EAX] & 0xFFFF_FFFF
+    /// EAX (RAX).
+    fn ax(&self) -> u64 {
+        self.cpu.gpr[reg::EAX] & width(&self.cpu)
     }
 
-    fn esp(&self) -> u64 {
-        self.cpu.gpr[reg::ESP] & 0xFFFF_FFFF
+    /// ESP (RSP).
+    fn sp(&self) -> u64 {
+        self.cpu.gpr[reg::ESP] & width(&self.cpu)
+    }
+
+    fn long(&self) -> bool {
+        long(&self.cpu)
     }
 }
 
@@ -105,6 +156,8 @@ fn thread_mut(regs: &mut UserRegs) -> &mut Thread {
 /// runner, between runs, as the process's threads take turns).
 pub(crate) struct Guest<'a> {
     space: &'a AddressSpace,
+    /// An x64 program's (its addresses go past 4 GiB).
+    long: bool,
     /// (page, the kernel's address of it) for reads, writes, fetches.
     cache: [(u64, usize); 3],
 }
@@ -112,8 +165,8 @@ pub(crate) struct Guest<'a> {
 const NO_PAGE: u64 = u64::MAX;
 
 impl<'a> Guest<'a> {
-    pub(crate) fn new(space: &'a AddressSpace) -> Self {
-        Guest { space, cache: [(NO_PAGE, 0); 3] }
+    pub(crate) fn new(space: &'a AddressSpace, long: bool) -> Self {
+        Guest { space, long, cache: [(NO_PAGE, 0); 3] }
     }
 
     /// The kernel's address of the page at `address` for `access`.
@@ -123,8 +176,7 @@ impl<'a> Guest<'a> {
         if self.cache[kind].0 == page {
             return Ok(self.cache[kind].1);
         }
-        // A 32-bit program's addresses are below 4 GiB.
-        let found = (address >> 32 == 0)
+        let found = user_address(self.long, address)
             .then(|| self.space.user_access(page, access == Access::Write, access == Access::Execute))
             .flatten();
         match found {
@@ -182,10 +234,11 @@ impl Memory for Guest<'_> {
 /// or is interrupted.
 pub(crate) fn step_unlocked(runner: &Runner, regs: &mut UserRegs) -> bool {
     let thread = thread_mut(regs);
+    let long = thread.long();
     loop {
         let started = crate::apic::now_us();
         let before = thread.cpu.retired;
-        let exit = thread.cpu.run(&mut Guest::new(&runner.space), BUDGET);
+        let exit = thread.cpu.run(&mut Guest::new(&runner.space, long), BUDGET);
         RETIRED.fetch_add(thread.cpu.retired - before, Ordering::Relaxed);
         MICROS.fetch_add(crate::apic::now_us() - started, Ordering::Relaxed);
         match exit {
@@ -197,10 +250,26 @@ pub(crate) fn step_unlocked(runner: &Runner, regs: &mut UserRegs) -> bool {
                 continue;
             }
             Exit::Interrupt(abi32::SYSTEM_CALL) => {
-                // A call that ends the process, noted before it waits for
-                // the lock (#583).
                 let thunk = thread.cpu.rip.wrapping_sub(abi32::INT_LENGTH);
-                runner.note_exit_call(thunk, [0, 0], thread.esp());
+                let cpu = &mut thread.cpu;
+                if long {
+                    // A call that needs nothing of the process (a clock):
+                    // answered without taking the lock, as the x86_64
+                    // kernel answers it (#102).
+                    let args = [cpu.gpr[reg::ECX], cpu.gpr[reg::EDX], cpu.gpr[reg::R8], cpu.gpr[reg::R8 + 1]];
+                    let rsp = cpu.gpr[reg::ESP];
+                    if let Some((value, return_address)) = runner.lockless_call(thunk, cpu.base[Seg::Gs as usize], &args, Some(rsp)) {
+                        cpu.gpr[reg::EAX] = value;
+                        cpu.gpr[reg::ESP] = rsp + 8;
+                        cpu.rip = return_address;
+                        continue;
+                    }
+                    // A call that ends the process, noted before it waits
+                    // for the lock (#583).
+                    runner.note_exit_call(thunk, [args[0], args[1]], rsp);
+                } else {
+                    runner.note_exit_call(thunk, [0, 0], thread.sp());
+                }
             }
             _ => {}
         }
@@ -210,24 +279,39 @@ pub(crate) fn step_unlocked(runner: &Runner, regs: &mut UserRegs) -> bool {
 }
 
 /// The exit [`step_unlocked`] stopped at, with the process's lock:
-/// what the x86_64 kernel's CPU makes of it (`abi32::stop_for`).
+/// what the x86_64 kernel's CPU makes of it (`abi32::stop_for`,
+/// `abi64::stop_for`).
 pub(crate) fn step_sync(runner: &Runner, regs: &mut UserRegs) -> UserStep {
-    use abi32::Stop;
     let Some(exit) = thread_mut(regs).exit.take() else { return UserStep::Resume };
-    let eip = thread(regs).cpu.rip;
-    match abi32::stop_for(exit) {
+    let ip = thread(regs).cpu.rip;
+    let long = thread(regs).long();
+    let stop = if long { abi64::stop_for(exit) } else { abi32::stop_for(exit) };
+    match stop {
         Stop::SystemCall => {
-            let thunk = eip.wrapping_sub(abi32::INT_LENGTH);
+            let thunk = ip.wrapping_sub(abi32::INT_LENGTH);
             let (start, end) = runner.code.get();
             if (start..end).contains(&thunk) {
                 return UserStep::SystemCall { thunk };
             }
             raise_at_int(runner, regs)
         }
-        Stop::CallbackReturn => UserStep::CallbackReturn(thread(regs).eax()),
+        Stop::Service if long => {
+            let cpu = &mut thread_mut(regs).cpu;
+            // RIP is after the `syscall`, as the CPU leaves it.
+            match abi64::service(runner.syscalls.service_thunk(cpu.gpr[reg::EAX] as u32), cpu.gpr[reg::R8 + 2]) {
+                Some((thunk, rcx)) => {
+                    cpu.gpr[reg::ECX] = rcx;
+                    cpu.rip = thunk;
+                }
+                None => cpu.gpr[reg::EAX] = abi64::STATUS_INVALID_SYSTEM_SERVICE,
+            }
+            UserStep::Resume
+        }
+        Stop::Service => raise(runner, regs, vector::INVALID_OPCODE, 0, 0),
+        Stop::CallbackReturn => UserStep::CallbackReturn(thread(regs).ax()),
         Stop::FastFail => {
-            let code = thread(regs).cpu.gpr[reg::ECX] & 0xFFFF_FFFF;
-            crate::log!("OTW kernel: {}", eh::fast_fail_message(code, eip - abi32::INT_LENGTH));
+            let code = thread(regs).cpu.gpr[reg::ECX] & width(&thread(regs).cpu);
+            crate::log!("OTW kernel: {}", eh::fast_fail_message(code, ip - abi32::INT_LENGTH));
             runner.end(Ended::Exited(eh::STATUS_STACK_BUFFER_OVERRUN));
             UserStep::Ended
         }
@@ -235,7 +319,7 @@ pub(crate) fn step_sync(runner: &Runner, regs: &mut UserRegs) -> UserStep {
         Stop::Raise { at_int: true, .. } => raise_at_int(runner, regs),
         Stop::Raise { vector, at_int: false } => raise(runner, regs, vector, 0, 0),
         Stop::Unsupported => {
-            unsupported(runner, eip);
+            unsupported(runner, ip, long);
             raise(runner, regs, vector::INVALID_OPCODE, 0, 0)
         }
         Stop::Resume => UserStep::Resume,
@@ -252,10 +336,11 @@ fn raise_at_int(runner: &Runner, regs: &mut UserRegs) -> UserStep {
 
 /// An instruction the interpreter does not have yet: logged (the first
 /// few, with their bytes).
-fn unsupported(runner: &Runner, eip: u64) {
+fn unsupported(runner: &Runner, ip: u64, long: bool) {
     if UNSUPPORTED.fetch_add(1, Ordering::Relaxed) < 32 {
-        let bytes = runner.read(eip, 15).or_else(|| runner.read(eip, 4)).unwrap_or_default();
-        crate::log!("OTW kernel: x86 interpreter: instruction not implemented at {eip:#x}: {bytes:02x?}");
+        let bytes = runner.read(ip, 15).or_else(|| runner.read(ip, 4)).unwrap_or_default();
+        let kind = if long { "x64" } else { "x86" };
+        crate::log!("OTW kernel: x86 interpreter: {kind} instruction not implemented at {ip:#x}: {bytes:02x?}");
     }
 }
 
@@ -266,7 +351,7 @@ fn page_fault(runner: &Runner, regs: &mut UserRegs, fault: Fault) -> UserStep {
     let address = fault.address;
     let (write, execute) = (fault.access == Access::Write, fault.access == Access::Execute);
     let space = &runner.space;
-    if address >> 32 == 0 {
+    if user_address(thread(regs).long(), address) {
         if !space.is_mapped(address) {
             runner.fault_in(address);
         }
@@ -285,24 +370,41 @@ fn page_fault(runner: &Runner, regs: &mut UserRegs, fault: Fault) -> UserStep {
 
 /// A fault the program's exception handlers get: the dispatcher runs
 /// with the record and the context on the thread's stack, as on the
-/// x86_64 kernel (`abi32::dispatch_frame`).
+/// x86_64 kernel (`abi32::dispatch_frame`; an x64 thread's,
+/// `abi64::dispatch_frame` with RCX and RDX at them).
 fn raise(runner: &Runner, regs: &mut UserRegs, vector: u8, error: u64, fault_address: u64) -> UserStep {
     let (code, params) = abi32::exception_for(vector, error, fault_address);
     let cpu = &thread(regs).cpu;
-    let r = |index: usize| (cpu.gpr[index] & 0xFFFF_FFFF) as u32;
+    let long = long(cpu);
+    let r = |index: usize| cpu.gpr[index] & width(cpu);
     // A breakpoint reports the int3 itself.
     let at = if vector == vector::BREAKPOINT { cpu.rip - 1 } else { cpu.rip };
     let name = abi32::exception_name(vector);
-    crate::log!("OTW kernel: {name} at {at:#x} ({fault_address:#x}), x86 program");
+    crate::log!("OTW kernel: {name} at {at:#x} ({fault_address:#x}), {} program", if long { "x64" } else { "x86" });
     runner.log_fault_context(
         at,
         fault_address,
-        r(reg::ESP) as u64,
-        &[("eax", r(reg::EAX) as u64), ("ecx", r(reg::ECX) as u64), ("edx", r(reg::EDX) as u64), ("esi", r(reg::ESI) as u64), ("edi", r(reg::EDI) as u64)],
+        r(reg::ESP),
+        &[("ax", r(reg::EAX)), ("cx", r(reg::ECX)), ("dx", r(reg::EDX)), ("si", r(reg::ESI)), ("di", r(reg::EDI))],
     );
     if runner.dispatcher == 0 {
         return runner.fail_step(format!("{name} at {at:#x}"));
     }
+    if long {
+        let mut full = to_full(cpu);
+        full.rip = at;
+        let (rsp, record, context, frame) = abi64::dispatch_frame(code, at, &params, &full);
+        if !runner.write(rsp, &frame) {
+            return runner.fail_step(format!("{name} at {at:#x} (cannot raise it)"));
+        }
+        let cpu = &mut thread_mut(regs).cpu;
+        cpu.gpr[reg::ESP] = rsp;
+        cpu.gpr[reg::ECX] = record;
+        cpu.gpr[reg::EDX] = context;
+        cpu.rip = runner.dispatcher;
+        return UserStep::Resume;
+    }
+    let r = |index: usize| r(index) as u32;
     let context = Context32 {
         eax: r(reg::EAX),
         ecx: r(reg::ECX),
@@ -345,20 +447,27 @@ pub(crate) fn report() {
 }
 
 // The runner's view of an x86 thread (`ArchProcess`, for the aarch64
-// kernel's x86 processes).
+// kernel's x86 and x64 processes).
 
-pub(crate) fn init_thread_regs(runner: &Runner, tib: u64, top: u64, entry: u64, param: Option<u64>, return_thunk: u64) -> UserRegs {
+pub(crate) fn init_thread_regs(runner: &Runner, x64: bool, tib: u64, top: u64, entry: u64, param: Option<u64>, return_thunk: u64) -> UserRegs {
+    if x64 {
+        let (rsp, stack) = abi64::thread_stack(top, param, return_thunk);
+        runner.write(rsp, &stack);
+        let mut thread = Thread::new(entry, rsp, tib, true);
+        thread.cpu.gpr[reg::ECX] = param.unwrap_or(0);
+        return regs(thread);
+    }
     let (esp, stack) = abi32::thread_stack(top, param, return_thunk);
     runner.write(esp, &stack);
-    regs(Thread::new(entry, esp, tib))
+    regs(Thread::new(entry, esp, tib, false))
 }
 
-pub(crate) fn dll_init_caller(tib: u64, sp: u64) -> UserRegs {
-    regs(Thread::new(0, sp, tib))
+pub(crate) fn dll_init_caller(x64: bool, tib: u64, sp: u64) -> UserRegs {
+    regs(Thread::new(0, sp, tib, x64))
 }
 
 pub(crate) fn stack_pointer(regs: &UserRegs) -> u64 {
-    thread(regs).esp()
+    thread(regs).sp()
 }
 
 pub(crate) fn set_pc(regs: &mut UserRegs, pc: u64) {
@@ -366,19 +475,35 @@ pub(crate) fn set_pc(regs: &mut UserRegs, pc: u64) {
 }
 
 pub(crate) fn return_value(regs: &UserRegs) -> u64 {
-    thread(regs).eax()
+    thread(regs).ax()
 }
 
 pub(crate) fn read_return_address(runner: &Runner, regs: &UserRegs) -> Option<u64> {
-    runner.read_u32(thread(regs).esp()).map(u64::from)
+    let thread = thread(regs);
+    if thread.long() {
+        runner.read_u64(thread.sp())
+    } else {
+        runner.read_u32(thread.sp()).map(u64::from)
+    }
 }
 
 pub(crate) fn read_arg(runner: &Runner, regs: &UserRegs, index: usize) -> Option<u64> {
-    abi32::argument(thread(regs).esp(), index, |at| runner.read_u32(at))
+    let thread = thread(regs);
+    if thread.long() {
+        let g = &thread.cpu.gpr;
+        abi64::argument([g[reg::ECX], g[reg::EDX], g[reg::R8], g[reg::R8 + 1]], thread.sp(), index, |at| runner.read_u64(at))
+    } else {
+        abi32::argument(thread.sp(), index, |at| runner.read_u32(at))
+    }
 }
 
 pub(crate) fn complete_call(regs: &mut UserRegs, return_address: u64, outcome: &ApiOutcome) {
     let cpu = &mut thread_mut(regs).cpu;
+    if long(cpu) {
+        (cpu.gpr[reg::EAX], cpu.gpr[reg::ESP]) = abi64::call_return(cpu.gpr[reg::ESP], outcome);
+        cpu.rip = return_address;
+        return;
+    }
     let (eax, edx, esp) = abi32::call_return(cpu.gpr[reg::ESP] & 0xFFFF_FFFF, outcome);
     cpu.gpr[reg::EAX] = eax;
     if let Some(edx) = edx {
@@ -390,26 +515,38 @@ pub(crate) fn complete_call(regs: &mut UserRegs, return_address: u64, outcome: &
 
 /// A callback's CPU: the caller's x87/SSE state, segments and
 /// nonvolatile registers (as Windows' code calling back leaves them,
-/// #541), its arguments on the stack under a gap, returning to
-/// `int 0x81`; EBP and ECX as asked.
+/// #541), returning to `int 0x81`. A 32-bit one: its arguments on the
+/// stack under a gap, EBP and ECX as asked; an x64 one: RCX, RDX, R8, R9,
+/// the home area and the rest on the stack (`abi64::callback_frame`).
 pub(crate) fn setup_callback(runner: &Runner, caller: &UserRegs, function: u64, args: &[u64], ebp: Option<u64>, ecx: Option<u64>) -> Box<UserRegs> {
     let from = &thread(caller).cpu;
+    let long = long(from);
     let mut cpu = Cpu::new();
+    cpu.mode = from.mode;
     cpu.ext = from.ext.clone();
     cpu.selector = from.selector;
     cpu.base = from.base;
     cpu.config = from.config;
-    if cpu.base[Seg::Fs as usize] == 0 {
-        cpu.base[Seg::Fs as usize] = runner.current_tib();
+    if cpu.base[teb_segment(long)] == 0 {
+        cpu.base[teb_segment(long)] = runner.current_tib();
     }
     let mut full = to_full(&cpu);
-    otw_vm::kernel::levels::inherit_nonvolatile(&mut full, &to_full(from), false);
+    otw_vm::kernel::levels::inherit_nonvolatile(&mut full, &to_full(from), long);
     from_full(&mut cpu, &full, false);
-    let (esp, stack) = abi32::callback_stack(from.gpr[reg::ESP] & 0xFFFF_FFFF, args, CALLBACK_RETURN);
-    runner.write(esp, &stack);
-    cpu.gpr[reg::ESP] = esp;
-    cpu.gpr[reg::EBP] = ebp.unwrap_or(from.gpr[reg::EBP]) & 0xFFFF_FFFF;
-    cpu.gpr[reg::ECX] = ecx.unwrap_or(0) & 0xFFFF_FFFF;
+    if long {
+        let (rsp, stack, registers) = abi64::callback_frame(from.gpr[reg::ESP], args, CALLBACK_RETURN);
+        runner.write(rsp, &stack);
+        cpu.gpr[reg::ESP] = rsp;
+        for (index, value) in [reg::ECX, reg::EDX, reg::R8, reg::R8 + 1].into_iter().zip(registers) {
+            cpu.gpr[index] = value;
+        }
+    } else {
+        let (esp, stack) = abi32::callback_stack(from.gpr[reg::ESP] & 0xFFFF_FFFF, args, CALLBACK_RETURN);
+        runner.write(esp, &stack);
+        cpu.gpr[reg::ESP] = esp;
+        cpu.gpr[reg::EBP] = ebp.unwrap_or(from.gpr[reg::EBP]) & 0xFFFF_FFFF;
+        cpu.gpr[reg::ECX] = ecx.unwrap_or(0) & 0xFFFF_FFFF;
+    }
     cpu.rip = function;
     Box::new(regs(Box::new(Thread { cpu, exit: None })))
 }
@@ -432,8 +569,23 @@ pub(crate) fn set_vector(regs: &mut UserRegs, index: usize, bits: u64) {
     thread_mut(regs).cpu.ext.xmm[index.min(15)] = bits as u128;
 }
 
-/// ST0, rounded to a double (a 32-bit call's floating-point result).
+/// The arguments of a call with floating-point ones: a 32-bit call's all
+/// on the stack, as any value; an x64 call's first four floats in XMM0-3
+/// besides (`abi64::float_args`).
+pub(crate) fn float_args(x64: bool, args: &[u64], floats: &[bool]) -> (Vec<u64>, Vec<(usize, u64)>) {
+    if x64 {
+        abi64::float_args(args, floats)
+    } else {
+        (args.to_vec(), Vec::new())
+    }
+}
+
+/// A call's floating-point result: an x64 one's XMM0; a 32-bit one's
+/// ST0, rounded to a double.
 pub(crate) fn float_result(regs: &UserRegs) -> u64 {
+    if thread(regs).long() {
+        return xmm(regs, 0);
+    }
     let st0 = thread(regs).cpu.ext.fpu.st(0);
     let mut bytes = [0u8; 10];
     bytes[..8].copy_from_slice(&st0.sig.to_le_bytes());
@@ -458,10 +610,11 @@ fn to_full(cpu: &Cpu) -> FullRegisters {
 }
 
 fn from_full(cpu: &mut Cpu, full: &FullRegisters, with_pc: bool) {
-    // 32-bit registers: the upper halves stay zero.
-    cpu.gpr = full.gpr.map(|value| value & 0xFFFF_FFFF);
+    // A 32-bit thread's upper halves stay zero.
+    let mask = width(cpu);
+    cpu.gpr = full.gpr.map(|value| value & mask);
     if with_pc {
-        cpu.rip = full.rip & 0xFFFF_FFFF;
+        cpu.rip = full.rip & mask;
         // Arithmetic flags and DF from the context; interrupts stay on.
         cpu.eflags = ((full.eflags as u32) & 0xCD5) | 0x202;
     }
@@ -477,7 +630,7 @@ pub(crate) fn from_full_registers(regs: &mut UserRegs, full: &FullRegisters, teb
     let cpu = &mut thread_mut(regs).cpu;
     from_full(cpu, full, with_pc);
     if teb != 0 {
-        cpu.base[Seg::Fs as usize] = teb;
+        cpu.base[teb_segment(long(cpu))] = teb;
     }
 }
 
@@ -499,12 +652,6 @@ pub(crate) fn apply_resume(regs: &mut UserRegs, teb: u64, resume: Resume, full: 
     cpu.gpr[reg::EBP] = resume.ebp as u64;
     cpu.rip = resume.eip as u64;
     if teb != 0 {
-        cpu.base[Seg::Fs as usize] = teb;
+        cpu.base[teb_segment(long(cpu))] = teb;
     }
-}
-
-/// The 32-bit arguments of a call with floating-point ones: all on the
-/// stack, as any value.
-pub(crate) fn float_args(args: &[u64]) -> (Vec<u64>, Vec<(usize, u64)>) {
-    (args.to_vec(), Vec::new())
 }

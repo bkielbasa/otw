@@ -11,12 +11,12 @@
 //!    chosen when asked for.
 //!
 //! The group decides first, then the architecture (the requested one, then
-//! one that runs on it: x86 on x64, then neutral), then the type within the
-//! group, then a matching or missing locale. The manifest order breaks ties.
+//! one that runs on it: x86 on x64, x86 then x64 on ARM64, then neutral),
+//! then the type within the group, then a matching or missing locale. The
+//! manifest order breaks ties.
 //!
 //! OTW on ARM64 runs ARM64 programs and, under its x86 interpreter, 32-bit
-//! x86 ones (#1323): there ARM64, x86 and neutral installers are chosen,
-//! and a package that has x64 ones only is [`NoChoice::NeedsX64`] (#1314). Windows Installer packages stay
+//! x86 (#1323) and x64 (#1338) ones. Windows Installer packages stay
 //! choosable: OTW's msiexec is its own, built in.
 
 use crate::manifest::{Arch, Installer};
@@ -49,7 +49,8 @@ impl Default for Preferences {
 }
 
 /// The preferences of OTW on x64, whichever machine the tests run on: what
-/// tests of x64 packages ask for (on ARM64 those are refused, #1314).
+/// tests of x64 packages ask for (on ARM64 an ARM64 build would be chosen
+/// first).
 #[cfg(test)]
 pub fn x64_prefs() -> Preferences {
     Preferences {
@@ -89,28 +90,23 @@ pub fn support(installer: &Installer) -> (Support, u8) {
 
 /// How well an installer's architecture suits `wanted`; None if it cannot run.
 ///
-/// OTW on ARM64 runs ARM64 programs and 32-bit x86 ones (its interpreter,
-/// #1323); x64 ones need more of it (#1314), so for `Arm64` ARM64, x86 and
-/// neutral installers are taken (an installer whose own program still turns
-/// out to be x64 is caught once downloaded: [`check_program`]).
+/// OTW on ARM64 runs ARM64 programs and, under its interpreter, 32-bit x86
+/// (#1323) and x64 (#1338) ones: for `Arm64` an ARM64 installer first, then
+/// an x86 one (the interpreter's first and most tried kind of program),
+/// then an x64 one, then a neutral one.
 pub fn arch_rank(installer: Option<&Arch>, wanted: &Arch) -> Option<u8> {
     let Some(have) = installer else {
         return Some(1);
     };
     if have == wanted {
-        return Some(3);
+        return Some(4);
     }
     match (wanted, have) {
         (_, Arch::Neutral) => Some(1),
-        (Arch::X64 | Arch::Arm64, Arch::X86) => Some(2),
+        (Arch::X64 | Arch::Arm64, Arch::X86) => Some(3),
+        (Arch::Arm64, Arch::X64) => Some(2),
         _ => None,
     }
-}
-
-/// Whether an installer is one OTW on ARM64 would run if it could run x64
-/// programs.
-fn needs_x64(installer: &Installer, wanted: &Arch) -> bool {
-    *wanted == Arch::Arm64 && installer.architecture == Some(Arch::X64)
 }
 
 /// The machine field of a PE program's file header (its first bytes are
@@ -139,10 +135,12 @@ pub fn machine_arch(machine: u16) -> Option<Arch> {
 }
 
 /// Whether OTW running on `on` runs a program made for `made_for`: on x64
-/// x64 and x86 ones, on ARM64 ARM64 and x86 ones (#1323; not x64 ones yet,
-/// #1314), else the same one.
+/// x64 and x86 ones, on ARM64 ARM64, x86 and x64 ones (its interpreter,
+/// #1323, #1338), else the same one.
 pub fn runs_on(made_for: &Arch, on: &Arch) -> bool {
-    made_for == on || (matches!(on, Arch::X64 | Arch::Arm64) && *made_for == Arch::X86)
+    made_for == on
+        || (matches!(on, Arch::X64 | Arch::Arm64) && *made_for == Arch::X86)
+        || (*on == Arch::Arm64 && *made_for == Arch::X64)
 }
 
 /// Refuses the program in `path` (an installer just downloaded) when its
@@ -183,9 +181,6 @@ pub enum NoChoice {
     NoArch { available: Vec<String> },
     /// Only packaged-app installers would fit.
     OnlyPackaged { available: Vec<String> },
-    /// On ARM64, only x64 installers would fit: they need x64 support,
-    /// which OTW on ARM64 does not have yet (#1314).
-    NeedsX64 { available: Vec<String> },
 }
 
 impl std::fmt::Display for NoChoice {
@@ -200,11 +195,6 @@ impl std::fmt::Display for NoChoice {
             NoChoice::OnlyPackaged { available } => write!(
                 f,
                 "only packaged-app installers ({}), which OTW cannot install; pass --any-type to download one anyway",
-                available.join(", ")
-            ),
-            NoChoice::NeedsX64 { available } => write!(
-                f,
-                "only x64 installers ({}): they need x64 support, which OTW on ARM64 does not have yet (#1314)",
                 available.join(", ")
             ),
         }
@@ -249,17 +239,6 @@ pub fn choose<'a>(
         v
     };
     let Some(best) = rank(installers, prefs).into_iter().next() else {
-        // What would be chosen if OTW on ARM64 ran x64 programs.
-        let x64: Vec<&Installer> = installers
-            .iter()
-            .filter(|i| needs_x64(i, &prefs.arch))
-            .filter(|i| prefs.allow_packaged || support(i).0 != Support::Packaged)
-            .collect();
-        if !x64.is_empty() {
-            return Err(NoChoice::NeedsX64 {
-                available: describe(&mut x64.into_iter()),
-            });
-        }
         let runnable_arch: Vec<&Installer> = installers
             .iter()
             .filter(|i| arch_rank(i.architecture.as_ref(), &prefs.arch).is_some())
@@ -497,25 +476,24 @@ mod tests {
 
     #[test]
     fn arch_ranks() {
-        assert_eq!(arch_rank(Some(&Arch::X64), &Arch::X64), Some(3));
-        assert_eq!(arch_rank(Some(&Arch::X86), &Arch::X64), Some(2));
+        assert_eq!(arch_rank(Some(&Arch::X64), &Arch::X64), Some(4));
+        assert_eq!(arch_rank(Some(&Arch::X86), &Arch::X64), Some(3));
         assert_eq!(arch_rank(Some(&Arch::Neutral), &Arch::X86), Some(1));
         assert_eq!(arch_rank(None, &Arch::X86), Some(1));
         assert_eq!(arch_rank(Some(&Arch::X64), &Arch::X86), None);
         assert_eq!(arch_rank(Some(&Arch::Arm64), &Arch::X64), None);
-        // OTW on ARM64 runs ARM64 programs, and x86 ones under its
-        // interpreter (#1323), not x64 ones yet (#1314).
-        assert_eq!(arch_rank(Some(&Arch::Arm64), &Arch::Arm64), Some(3));
-        assert_eq!(arch_rank(Some(&Arch::X86), &Arch::Arm64), Some(2));
+        // OTW on ARM64 runs ARM64 programs, and x86 (#1323) and x64
+        // (#1338) ones under its interpreter: x86 before x64.
+        assert_eq!(arch_rank(Some(&Arch::Arm64), &Arch::Arm64), Some(4));
+        assert_eq!(arch_rank(Some(&Arch::X86), &Arch::Arm64), Some(3));
+        assert_eq!(arch_rank(Some(&Arch::X64), &Arch::Arm64), Some(2));
         assert_eq!(arch_rank(Some(&Arch::Neutral), &Arch::Arm64), Some(1));
         assert_eq!(arch_rank(None, &Arch::Arm64), Some(1));
-        for other in [Arch::X64, Arch::Arm] {
-            assert_eq!(arch_rank(Some(&other), &Arch::Arm64), None, "{other}");
-        }
+        assert_eq!(arch_rank(Some(&Arch::Arm), &Arch::Arm64), None);
     }
 
     #[test]
-    fn arm64_takes_an_x86_installer_but_no_x64_one_and_says_why() {
+    fn arm64_takes_an_x86_installer_then_an_x64_one() {
         let m = fixture("7zip.7zip-26.06.yaml");
         let list: Vec<Installer> = m
             .installers
@@ -529,13 +507,11 @@ mod tests {
         // ARM64 without an ARM64 build: the x86 one (#1323).
         let c = choose(&list, &prefs(Arch::Arm64)).unwrap();
         assert_eq!(c.installer.architecture, Some(Arch::X86), "{}", c.installer.url);
+        // Without an x86 one either: the x64 one (#1338).
         let x64_only: Vec<Installer> = list.iter().filter(|i| i.architecture == Some(Arch::X64)).cloned().collect();
-        let e = choose(&x64_only, &prefs(Arch::Arm64)).unwrap_err();
-        let NoChoice::NeedsX64 { available } = &e else {
-            panic!("{e:?}")
-        };
-        assert!(available.iter().all(|a| a.starts_with("x64")), "{available:?}");
-        assert!(e.to_string().contains("x64 support, which OTW on ARM64 does not have yet"), "{e}");
+        let c = choose(&x64_only, &prefs(Arch::Arm64)).unwrap();
+        assert!(c.installer.url.ends_with("7z2606-x64.exe"), "{}", c.installer.url);
+        assert!(c.reason.contains("x64 build; no arm64 build is usable"), "{}", c.reason);
         // With an ARM64 build, that one.
         let c = choose(&m.installers, &prefs(Arch::Arm64)).unwrap();
         assert!(c.installer.url.ends_with("7z2606-arm64.exe"), "{}", c.installer.url);
@@ -572,14 +548,14 @@ mod tests {
             Err(NoChoice::OnlyPackaged { available }) => assert_eq!(available, ["x86 msix", "arm64 msix"]),
             r => panic!("unexpected {r:?}"),
         }
-        // Asked for packages too, the x64 ones need x64 support.
+        // Asked for packages too, an x64 one is taken.
         let list = [inst(Some(Arch::X64), "msix", None, "a.msix")];
         let p = Preferences {
             allow_packaged: true,
             ..prefs(Arch::Arm64)
         };
-        assert!(matches!(choose(&list, &p), Err(NoChoice::NeedsX64 { .. })));
-        // An ARM (32-bit) installer is no x64 one: no such note.
+        assert_eq!(choose(&list, &p).unwrap().installer.url, "a.msix");
+        // An ARM (32-bit) installer runs on neither.
         let list = [inst(Some(Arch::Arm), "exe", None, "arm.exe")];
         assert!(matches!(
             choose(&list, &prefs(Arch::Arm64)),
@@ -613,24 +589,25 @@ mod tests {
         assert!(runs_on(&Arch::X64, &Arch::X64));
         assert!(!runs_on(&Arch::Arm64, &Arch::X64));
         assert!(runs_on(&Arch::Arm64, &Arch::Arm64));
-        assert!(!runs_on(&Arch::X64, &Arch::Arm64));
+        assert!(runs_on(&Arch::X64, &Arch::Arm64), "the interpreter (#1338)");
         assert!(runs_on(&Arch::X86, &Arch::Arm64), "the x86 interpreter (#1323)");
+        assert!(!runs_on(&Arch::Arm, &Arch::Arm64));
     }
 
     #[test]
-    fn a_downloaded_x64_stub_is_not_started_on_arm64() {
+    fn a_downloaded_program_for_another_processor_is_not_started() {
         let dir = std::env::temp_dir().join(format!("otw-select-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
+        // An x64 stub runs on both (#1338).
         let stub = dir.join("Setup arm64.exe");
         std::fs::write(&stub, pe_head(0x8664)).unwrap();
-        let e = check_program(&stub, &Arch::Arm64).unwrap_err();
-        let text = e.to_string();
-        assert!(text.contains("Setup arm64.exe is an x64 program"), "{text}");
-        assert!(text.contains("OTW on ARM64 does not have yet"), "{text}");
-        let m = crate::ui::format::friendly_error(&e);
-        assert_eq!(m.title, "Not available on ARM64 yet");
-        // On x64 it runs.
+        check_program(&stub, &Arch::Arm64).unwrap();
         check_program(&stub, &Arch::X64).unwrap();
+        // A 32-bit ARM one on neither.
+        let arm = dir.join("setup-arm.exe");
+        std::fs::write(&arm, pe_head(0x1C4)).unwrap();
+        let e = check_program(&arm, &Arch::Arm64).unwrap_err();
+        assert!(e.to_string().contains("setup-arm.exe is made for arm processors and cannot run on this arm64 computer"), "{e}");
         // An x86 stub runs on both (#1323).
         let x86 = dir.join("setup32.exe");
         std::fs::write(&x86, pe_head(0x14C)).unwrap();

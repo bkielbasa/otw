@@ -251,7 +251,7 @@ impl GuestMemory for NativeMemory<'_> {
     }
 
     fn call_guest_float(&mut self, func: u64, args: &[u64], floats: &[bool]) -> Option<(u64, u64)> {
-        let (args, vectors) = Arch::float_args(args, floats, self.runner.x64);
+        let (args, vectors) = Arch::float_args(self.runner, args, floats);
         self.runner.call_vector(self.regs(), func, &args, &vectors, None, None)
     }
 

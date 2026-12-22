@@ -7,11 +7,10 @@ use alloc::format;
 use alloc::vec::Vec;
 
 use otw_vm::kernel::abi32::{self, exception_name};
-use otw_vm::kernel::context64;
+use otw_vm::kernel::abi64;
 use otw_vm::kernel::eh;
 use otw_vm::kernel::memory::{ApiOutcome, FullRegisters, Registers, Resume};
 use otw_vm::kernel::pe::PeImage;
-use otw_vm::kernel::syscall::widen;
 
 use crate::arch::{self, write_msr};
 use crate::runner::{ArchProcess, Runner, UserStep, CALLBACK_RETURN, PAGE};
@@ -79,29 +78,21 @@ impl ArchProcess for Arch {
         param: Option<u64>,
         return_thunk: u64,
     ) -> UserRegs {
-        match param {
-            None if x64 => {
-                let sp = (top & !0xF) - 8;
-                runner.write(sp, &return_thunk.to_le_bytes());
-                UserRegs::new(x64, entry, sp)
-            }
-            Some(param) if x64 => {
-                let rsp = ((top - 0x40) & !0xF) - 8;
-                runner.write(rsp, &return_thunk.to_le_bytes());
-                let mut regs = UserRegs::new(true, entry, rsp);
-                regs.rcx = param;
-                regs
-            }
-            _ => {
-                let (esp, stack) = abi32::thread_stack(top, param, return_thunk);
-                runner.write(esp, &stack);
-                UserRegs::new(false, entry, esp)
-            }
+        if x64 {
+            let (rsp, stack) = abi64::thread_stack(top, param, return_thunk);
+            runner.write(rsp, &stack);
+            let mut regs = UserRegs::new(true, entry, rsp);
+            regs.rcx = param.unwrap_or(0);
+            regs
+        } else {
+            let (esp, stack) = abi32::thread_stack(top, param, return_thunk);
+            runner.write(esp, &stack);
+            UserRegs::new(false, entry, esp)
         }
     }
 
-    fn dll_init_caller(x64: bool, _tib: u64, sp: u64) -> UserRegs {
-        UserRegs::new(x64, 0, sp)
+    fn dll_init_caller(runner: &Runner, _tib: u64, sp: u64) -> UserRegs {
+        UserRegs::new(runner.x64, 0, sp)
     }
 
     fn step_unlocked(runner: &Runner, regs: &mut UserRegs) -> bool {
@@ -196,12 +187,8 @@ impl ArchProcess for Arch {
     }
 
     fn read_arg(runner: &Runner, regs: &UserRegs, x64: bool, index: usize) -> Option<u64> {
-        // x64: the first four in RCX, RDX, R8, R9, the rest above the return
-        // address and the 32-byte home area. 32-bit: all on the stack.
-        if x64 && index < 4 {
-            Some([regs.rcx, regs.rdx, regs.r8, regs.r9][index])
-        } else if x64 {
-            runner.read_u64(regs.rsp + 8 + index as u64 * 8)
+        if x64 {
+            abi64::argument([regs.rcx, regs.rdx, regs.r8, regs.r9], regs.rsp, index, |at| runner.read_u64(at))
         } else {
             abi32::argument(regs.rsp, index, |at| runner.read_u32(at))
         }
@@ -209,8 +196,7 @@ impl ArchProcess for Arch {
 
     fn complete_call(regs: &mut UserRegs, x64: bool, return_address: u64, outcome: &ApiOutcome) {
         if x64 {
-            regs.rax = outcome.wide.unwrap_or_else(|| widen(outcome.value));
-            regs.rsp += 8;
+            (regs.rax, regs.rsp) = abi64::call_return(regs.rsp, outcome);
         } else {
             let (eax, edx, esp) = abi32::call_return(regs.rsp, outcome);
             regs.rax = eax;
@@ -230,7 +216,6 @@ impl ArchProcess for Arch {
         ebp: Option<u64>,
         ecx: Option<u64>,
     ) -> Box<UserRegs> {
-        let mut sp = (caller.rsp - 0x200) & !0xF;
         let mut regs = Box::new(UserRegs::new(runner.x64, function, 0));
         regs.cs = caller.cs;
         regs.fx = caller.fx;
@@ -241,28 +226,16 @@ impl ArchProcess for Arch {
         otw_vm::kernel::levels::inherit_nonvolatile(&mut full, &full_registers(caller), runner.x64);
         set_full_registers(&mut regs, &full, false);
         if runner.x64 {
-            let stack_args = args.len().saturating_sub(4);
-            // Home area, stack arguments, return address; RSP = 8 (mod 16)
-            // at entry.
-            sp -= ((32 + stack_args * 8 + 15) & !15) as u64;
-            for (i, &value) in args.iter().enumerate().skip(4) {
-                runner.write(sp + 32 + (i as u64 - 4) * 8, &value.to_le_bytes());
-            }
-            sp -= 8;
-            runner.write(sp, &CALLBACK_RETURN.to_le_bytes());
-            let get = |i: usize| args.get(i).copied().unwrap_or(0);
-            regs.rcx = get(0);
-            regs.rdx = get(1);
-            regs.r8 = get(2);
-            regs.r9 = get(3);
+            let (rsp, stack, [rcx, rdx, r8, r9]) = abi64::callback_frame(caller.rsp, args, CALLBACK_RETURN);
+            runner.write(rsp, &stack);
+            (regs.rsp, regs.rcx, regs.rdx, regs.r8, regs.r9) = (rsp, rcx, rdx, r8, r9);
         } else {
             let (esp, stack) = abi32::callback_stack(caller.rsp, args, CALLBACK_RETURN);
             runner.write(esp, &stack);
-            sp = esp;
+            regs.rsp = esp;
             regs.rbp = ebp.unwrap_or(caller.rbp);
             regs.rcx = ecx.unwrap_or(0);
         }
-        regs.rsp = sp;
         regs
     }
 
@@ -286,9 +259,12 @@ impl ArchProcess for Arch {
 
     /// x64: the first four floats in XMM0-XMM3 by position, their integer
     /// registers holding the same bits; 32-bit: on the stack as any value.
-    fn float_args(args: &[u64], floats: &[bool], x64: bool) -> (Vec<u64>, Vec<(usize, u64)>) {
-        let vectors = if x64 { args.iter().enumerate().take(4).filter(|&(i, _)| floats.get(i).copied().unwrap_or(false)).map(|(i, &bits)| (i, bits)).collect() } else { Vec::new() };
-        (args.to_vec(), vectors)
+    fn float_args(runner: &Runner, args: &[u64], floats: &[bool]) -> (Vec<u64>, Vec<(usize, u64)>) {
+        if runner.x64 {
+            abi64::float_args(args, floats)
+        } else {
+            (args.to_vec(), Vec::new())
+        }
     }
 
     fn set_vector(regs: &mut UserRegs, index: usize, bits: u64) {
@@ -457,15 +433,14 @@ fn system_service(runner: &Runner, regs: &mut UserRegs) -> bool {
     if runner.read(regs.rip, 2).as_deref() != Some(&[0x0F, 0x05]) {
         return false;
     }
-    match runner.syscalls.service_thunk(regs.rax as u32) {
-        Some(thunk) => {
-            regs.rcx = regs.r10;
+    match abi64::service(runner.syscalls.service_thunk(regs.rax as u32), regs.r10) {
+        Some((thunk, rcx)) => {
+            regs.rcx = rcx;
             regs.rip = thunk;
         }
         None => {
-            // STATUS_INVALID_SYSTEM_SERVICE, as Windows answers.
-            regs.rax = 0xC000_001C;
-            regs.rip += 2;
+            regs.rax = abi64::STATUS_INVALID_SYSTEM_SERVICE;
+            regs.rip += abi64::SYSCALL_LENGTH;
         }
     }
     true
@@ -507,14 +482,8 @@ fn raise_fault(runner: &Runner, regs: &mut UserRegs, vector: u8) -> UserStep {
     if runner.x64 {
         let mut full = full_registers(regs);
         full.rip = at;
-        let rsp = full.gpr[4];
-        let base = rsp.wrapping_sub(0x200 + (context64::RECORD_SIZE + context64::CONTEXT_SIZE) as u64) & !0xF;
-        let record = base + 0x30;
-        let context = (record + context64::RECORD_SIZE as u64 + 15) & !15;
-        let written = runner.write(record, &context64::record(code, 0, at, &params))
-            && runner.write(context, &context64::encode(&full))
-            && runner.write(base, &at.to_le_bytes());
-        if !written {
+        let (base, record, context, frame) = abi64::dispatch_frame(code, at, &params, &full);
+        if !runner.write(base, &frame) {
             return runner.fail_step(format!("{} at {at:#x} (cannot raise it)", exception_name(vector)));
         }
         regs.rsp = base;

@@ -28,11 +28,12 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-/// The x86 interpreter the aarch64 kernel runs 32-bit x86 programs with
-/// (#1323), and the hosted runner's interpreter mode (`OTW_X86EMU`).
+/// The x86 interpreter the aarch64 kernel runs x86 and x64 programs with
+/// (#1323, #1338), and the hosted runner's interpreter mode (`OTW_X86EMU`).
 pub use ::otw_x86emu as x86emu;
 
 pub mod abi32;
+pub mod abi64;
 pub mod contain;
 pub mod crash;
 pub mod context64;

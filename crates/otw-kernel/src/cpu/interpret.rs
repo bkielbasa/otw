@@ -1,9 +1,9 @@
-//! The hosted runner's interpreter mode (#1323): a 32-bit guest's code
+//! The hosted runner's interpreter mode (#1323, #1338): a guest's code
 //! runs under `otw-x86emu`, the interpreter the aarch64 kernel runs x86
-//! programs with, instead of Unicorn's translator. `OTW_X86EMU=1` turns
-//! it on for every 32-bit CPU (the whole 32-bit test corpus then checks
-//! the interpreter against what the programs expect); off, nothing here
-//! runs.
+//! and x64 programs with, instead of Unicorn's translator. `OTW_X86EMU=1`
+//! turns it on for every CPU, 32-bit (protected mode) and 64-bit (long
+//! mode) alike (the whole test corpus then checks the interpreter against
+//! what the programs expect); off, nothing here runs.
 //!
 //! The interpreter runs the program's own instructions. Unicorn runs the
 //! ones OTW hooks (an import thunk, a VxD gate) and every one the
@@ -26,10 +26,10 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::*;
-use crate::x86emu::{Access, Cpu, Exit, Fault, Memory, Seg};
+use crate::x86emu::{Access, Cpu, Exit, Fault, Memory, Mode, Seg};
 use unicorn_engine::Prot;
 
-/// Whether 32-bit CPUs interpret their code: OTW_X86EMU=1.
+/// Whether CPUs interpret their code: OTW_X86EMU=1.
 pub(super) fn wanted() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var("OTW_X86EMU").is_ok_and(|v| !v.is_empty() && v != "0"))
@@ -210,24 +210,47 @@ pub(super) fn atomically<R>(f: impl FnOnce() -> R) -> R {
 }
 
 const GPRS: [Reg; 8] = [Reg::EAX, Reg::ECX, Reg::EDX, Reg::EBX, Reg::ESP, Reg::EBP, Reg::ESI, Reg::EDI];
+const GPRS64: [Reg; 16] = [
+    Reg::RAX, Reg::RCX, Reg::RDX, Reg::RBX, Reg::RSP, Reg::RBP, Reg::RSI, Reg::RDI,
+    Reg::R8, Reg::R9, Reg::R10, Reg::R11, Reg::R12, Reg::R13, Reg::R14, Reg::R15,
+];
 const SEGMENTS: [Reg; 6] = [Reg::ES, Reg::CS, Reg::SS, Reg::DS, Reg::FS, Reg::GS];
 const STACK: [Reg; 8] = [Reg::ST0, Reg::ST1, Reg::ST2, Reg::ST3, Reg::ST4, Reg::ST5, Reg::ST6, Reg::ST7];
-const XMMS: [Reg; 8] = [Reg::XMM0, Reg::XMM1, Reg::XMM2, Reg::XMM3, Reg::XMM4, Reg::XMM5, Reg::XMM6, Reg::XMM7];
+const XMMS: [Reg; 16] = [
+    Reg::XMM0, Reg::XMM1, Reg::XMM2, Reg::XMM3, Reg::XMM4, Reg::XMM5, Reg::XMM6, Reg::XMM7,
+    Reg::XMM8, Reg::XMM9, Reg::XMM10, Reg::XMM11, Reg::XMM12, Reg::XMM13, Reg::XMM14, Reg::XMM15,
+];
 
-/// The interpreter's CPU from Unicorn's registers.
-fn load(uc: &Unicorn<'_, ()>, cpu: &mut Cpu) {
-    for (index, register) in GPRS.iter().enumerate() {
-        cpu.gpr[index] = uc.reg_read(*register).unwrap_or(0) & 0xFFFF_FFFF;
+/// The general registers and the vector registers a CPU of the mode has:
+/// eight 32-bit ones, or sixteen 64-bit ones (#1338).
+fn registers(long: bool) -> (&'static [Reg], &'static [Reg], u64) {
+    if long {
+        (&GPRS64, &XMMS, u64::MAX)
+    } else {
+        (&GPRS, &XMMS[..8], 0xFFFF_FFFF)
     }
-    cpu.rip = uc.reg_read(Reg::EIP).unwrap_or(0);
+}
+
+/// The interpreter's CPU from Unicorn's registers; `long`: a 64-bit
+/// engine's (an x64 program, run in long mode).
+fn load(uc: &Unicorn<'_, ()>, cpu: &mut Cpu, long: bool) {
+    let (gprs, xmms, width) = registers(long);
+    cpu.mode = if long { Mode::Long64 } else { Mode::Protected32 };
+    for (index, register) in gprs.iter().enumerate() {
+        cpu.gpr[index] = uc.reg_read(*register).unwrap_or(0) & width;
+    }
+    cpu.rip = uc.reg_read(if long { Reg::RIP } else { Reg::EIP }).unwrap_or(0);
     cpu.eflags = uc.reg_read(Reg::EFLAGS).unwrap_or(0x202) as u32 | 2;
     for (index, register) in SEGMENTS.iter().enumerate() {
         cpu.selector[index] = uc.reg_read(*register).unwrap_or(0) as u16;
     }
     cpu.base = [0; 6];
     cpu.base[Seg::Fs as usize] = uc.reg_read(Reg::FS_BASE).unwrap_or(0);
-    // (GS is 0's in a 32-bit Windows thread; Unicorn has no GS_BASE in
-    // 32-bit mode.)
+    // An x64 thread's TEB is GS's base. (GS is 0's in a 32-bit Windows
+    // thread; Unicorn has no GS_BASE in 32-bit mode.)
+    if long {
+        cpu.base[Seg::Gs as usize] = uc.reg_read(Reg::GS_BASE).unwrap_or(0);
+    }
     let fpu = &mut cpu.ext.fpu;
     fpu.set_status(uc.reg_read(Reg::FPSW).unwrap_or(0) as u16);
     fpu.cw = uc.reg_read(Reg::FPCW).unwrap_or(0x37F) as u16;
@@ -239,7 +262,7 @@ fn load(uc: &Unicorn<'_, ()>, cpu: &mut Cpu) {
         }
     }
     fpu.set_tag_word(uc.reg_read(Reg::FPTAG).unwrap_or(0xFFFF) as u16);
-    for (i, register) in XMMS.iter().enumerate() {
+    for (i, register) in xmms.iter().enumerate() {
         if let Ok(bytes) = uc.reg_read_long(*register) {
             cpu.ext.xmm[i] = u128::from_le_bytes(bytes[..16].try_into().unwrap());
         }
@@ -249,8 +272,10 @@ fn load(uc: &Unicorn<'_, ()>, cpu: &mut Cpu) {
 
 /// Unicorn's registers from the interpreter's CPU.
 fn store(uc: &mut Unicorn<'_, ()>, cpu: &Cpu) {
-    for (index, register) in GPRS.iter().enumerate() {
-        let _ = uc.reg_write(*register, cpu.gpr[index] & 0xFFFF_FFFF);
+    let long = cpu.mode == Mode::Long64;
+    let (gprs, xmms, width) = registers(long);
+    for (index, register) in gprs.iter().enumerate() {
+        let _ = uc.reg_write(*register, cpu.gpr[index] & width);
     }
     let _ = uc.reg_write(Reg::EFLAGS, cpu.eflags as u64);
     let fpu = &cpu.ext.fpu;
@@ -264,12 +289,12 @@ fn store(uc: &mut Unicorn<'_, ()>, cpu: &Cpu) {
         let _ = uc.reg_write_long(*register, &bytes);
     }
     let _ = uc.reg_write(Reg::FPTAG, fpu.tag_word() as u64);
-    for (i, register) in XMMS.iter().enumerate() {
+    for (i, register) in xmms.iter().enumerate() {
         let _ = uc.reg_write_long(*register, &cpu.ext.xmm[i].to_le_bytes());
     }
     let _ = uc.reg_write(Reg::MXCSR, cpu.ext.mxcsr as u64);
     // Last: writing EIP is what moves Unicorn there.
-    let _ = uc.reg_write(Reg::EIP, cpu.rip & 0xFFFF_FFFF);
+    let _ = uc.reg_write(if long { Reg::RIP } else { Reg::EIP }, cpu.rip & width);
 }
 
 /// Where a trap the interpreter stopped after began (traps leave EIP
@@ -318,9 +343,10 @@ pub(super) fn run_guest(
         return None;
     }
     let space = state.borrow().process.space.clone();
+    let long = state.borrow().x64;
     let mut cpu = Cpu::new();
-    let _ = uc.reg_write(Reg::EIP, begin);
-    load(uc, &mut cpu);
+    let _ = uc.reg_write(if long { Reg::RIP } else { Reg::EIP }, begin);
+    load(uc, &mut cpu, long);
     let mut steps = 0u64;
     loop {
         // Run the program's instructions until one Unicorn must run.
@@ -355,7 +381,7 @@ pub(super) fn run_guest(
         let mut bytes = [0u8; 15];
         let _ = uc.mem_read(at, &mut bytes);
         let result = flags.run_guest(uc, at, until, 0, 1).unwrap_or(Ok(()));
-        let after = uc.reg_read(Reg::EIP).unwrap_or(0);
+        let after = uc.reg_read(if long { Reg::RIP } else { Reg::EIP }).unwrap_or(0);
         match stopped {
             None => interpreter.hooks.set(interpreter.hooks.get() + 1),
             Some(Exit::Interrupt(_) | Exit::Breakpoint | Exit::Sysenter | Exit::Syscall) => interpreter.traps.set(interpreter.traps.get() + 1),
@@ -379,6 +405,6 @@ pub(super) fn run_guest(
         if result.is_err() || must_return(state, &flags) || after == until {
             return Some(result);
         }
-        load(uc, &mut cpu);
+        load(uc, &mut cpu, long);
     }
 }

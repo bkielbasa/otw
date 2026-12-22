@@ -771,8 +771,8 @@ impl Planned {
         path: &Path,
         upgrade: bool,
     ) -> Result<(Launch, Option<crate::nested::Unpacked>)> {
-        // An installer made for a processor OTW here cannot run (an x86
-        // stub in an "arm64" entry, #1314) is not started.
+        // An installer made for a processor OTW here cannot run (an ARM64
+        // one in an "x64" entry) is not started.
         let on = crate::select::native_arch();
         if !crate::nested::is_nested_installer(&self.installer) {
             crate::select::check_program(path, &on)?;

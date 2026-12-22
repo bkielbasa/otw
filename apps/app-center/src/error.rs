@@ -38,7 +38,7 @@ pub enum Error {
     /// running): nothing was changed.
     InUse(String),
     /// A downloaded program is made for a processor OTW on this computer
-    /// cannot run (an x64 installer on ARM64, #1314); it was not started.
+    /// cannot run (an ARM64 installer on x64); it was not started.
     OtherProcessor {
         program: String,
         made_for: String,
@@ -79,14 +79,6 @@ impl fmt::Display for Error {
             Error::Unsupported(e) => write!(f, "{e}"),
             Error::Untrusted(e) => write!(f, "{e}"),
             Error::InUse(e) => write!(f, "{e} is in use; close the program and try again"),
-            Error::OtherProcessor {
-                program,
-                made_for,
-                on,
-            } if on == "arm64" && made_for == "x64" => write!(
-                f,
-                "{program} is an x64 program: it needs x64 support, which OTW on ARM64 does not have yet (#1314); it was not started"
-            ),
             Error::OtherProcessor {
                 program,
                 made_for,

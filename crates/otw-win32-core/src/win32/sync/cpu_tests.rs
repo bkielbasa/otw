@@ -673,3 +673,27 @@ fn a_wait_whose_first_look_took_all_its_time_still_gives_the_cpu_up() {
     assert!(matches!(wait(&ctx, &mut slow, spec, 0), Outcome::Timeout));
     assert!(!ctx.shared.borrow().sync.waits.contains_key(&2));
 }
+
+/// A thread given its turn when the one before it ran its own code for a
+/// whole slice (#1107) has a time slice of its own: its first call does
+/// not take the CPU back at once (#1338: under the interpreter a slice of
+/// instructions outlasts OTW_SLICE_MS, and a thread that only ever got
+/// as far as its first call never started).
+#[test]
+fn a_thread_given_its_turn_has_a_whole_time_slice() {
+    let ctx = ApiContext::default();
+    let mut threads = Threads {
+        memory: Flat(vec![0; 0x100], 1, 0),
+        ctx: &ctx,
+        waiting: vec![3],
+        run: |ctx, threads| {
+            let taken_back = preempt(ctx, threads);
+            threads.write_u32(0x40, if taken_back { 2 } else { 1 }).unwrap();
+            ThreadRun::Exited(0)
+        },
+    };
+    // The first thread spun through its slice, long ago by the clock.
+    ctx.shared.borrow_mut().sync.slice_start = Some(std::time::Instant::now() - time_slice() * 2);
+    slice_ended(&ctx, &mut threads);
+    assert_eq!(threads.read_bytes(0x40, 4), Some(vec![1, 0, 0, 0]), "thread 3 went on past its call");
+}

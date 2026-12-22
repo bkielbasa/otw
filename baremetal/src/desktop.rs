@@ -621,7 +621,7 @@ pub fn launch_with(path: &str, name: &str, arguments: &str, token: Option<otw_vm
     let command_line = otw_vm::shell::launch::command_line(name, arguments);
     let name = String::from(name);
     log!("OTW kernel: asked to run {path}");
-    // A program made for another processor (an x64 one on ARM64, #1315):
+    // A program made for another processor (an ARM64 one on x64, #1315):
     // the shell says so, naming it, instead of starting it to fail.
     if let Some((machine, cpu)) = otw_vm::win32::spawn::other_machine_at(path.as_bytes()) {
         log!("OTW kernel: {}", otw_vm::win32::spawn::other_machine_error(path.as_bytes(), machine, cpu));

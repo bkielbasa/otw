@@ -38,16 +38,14 @@ pub(crate) struct Arch;
 impl ArchProcess for Arch {
     const IS_ARM64: bool = true;
 
-    /// ARM64 programs, and 32-bit x86 ones under the interpreter (#1323).
-    fn supports_image(image: &PeImage) -> Result<(), &'static str> {
-        if !image.is_arm64() && image.is64 {
-            return Err("x64 Windows programs on ARM64 come in a later milestone.");
-        }
+    /// ARM64 programs, and 32-bit x86 (#1323) and x64 (#1338) ones under
+    /// the interpreter.
+    fn supports_image(_image: &PeImage) -> Result<(), &'static str> {
         Ok(())
     }
 
     fn write_thunks_and_sentinel(runner: &Runner) {
-        if !runner.x64 {
+        if !runner.arm64() {
             return runner.write_x86_thunks();
         }
         let thunks = runner.entries.len() as u64 + 1;
@@ -90,16 +88,16 @@ impl ArchProcess for Arch {
     }
 
     fn init_thread_regs(
-        _runner: &Runner,
-        _x64: bool,
+        runner: &Runner,
+        x64: bool,
         tib: u64,
         top: u64,
         entry: u64,
         param: Option<u64>,
         return_thunk: u64,
     ) -> UserRegs {
-        if !_x64 {
-            return x86::init_thread_regs(_runner, tib, top, entry, param, return_thunk);
+        if !runner.arm64() {
+            return x86::init_thread_regs(runner, x64, tib, top, entry, param, return_thunk);
         }
         let sp = match param {
             Some(_) => (top - 0x40) & !0xF,
@@ -114,9 +112,9 @@ impl ArchProcess for Arch {
         regs
     }
 
-    fn dll_init_caller(_x64: bool, tib: u64, sp: u64) -> UserRegs {
-        if !_x64 {
-            return x86::dll_init_caller(tib, sp);
+    fn dll_init_caller(runner: &Runner, tib: u64, sp: u64) -> UserRegs {
+        if !runner.arm64() {
+            return x86::dll_init_caller(runner.x64, tib, sp);
         }
         let mut regs = UserRegs::new(true, 0, sp & !0xF);
         regs.x[18] = tib;
@@ -362,9 +360,9 @@ impl ArchProcess for Arch {
     }
 
     /// AAPCS64: the floats in V0-V7 in their order, the others in X0-X7.
-    fn float_args(args: &[u64], floats: &[bool], x64: bool) -> (Vec<u64>, Vec<(usize, u64)>) {
-        if !x64 {
-            return x86::float_args(args);
+    fn float_args(runner: &Runner, args: &[u64], floats: &[bool]) -> (Vec<u64>, Vec<(usize, u64)>) {
+        if !runner.arm64() {
+            return x86::float_args(runner.x64, args, floats);
         }
         let (integers, vectors) = otw_vm::kernel::memory::split_arm64_args(args, floats);
         (integers, vectors.into_iter().take(8).enumerate().collect())
