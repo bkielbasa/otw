@@ -390,6 +390,37 @@ fn dc_font_raster(ctx: &ApiContext, hdc: u32) -> DeviceFont {
     shared.gdi.dc_raster(&shared.gdi.dcs[&hdc].attrs)
 }
 
+/// ScriptPlace's raster advances where a unit is finer than a pixel:
+/// each glyph's device advance scaled back, then each sum along the run
+/// taken to the device and back, halves up (usp1289.c 1366b, #1366, MS
+/// Sans Serif's 'l' of 3 pixels and 'A' of 9 in runs of twelve, window
+/// 3, 5, 5, 7 to viewport 2, 2, 4, 4); where a pixel is finer, nothing
+/// moves (window 2 to viewport 3: 2s and 6s).
+#[test]
+fn snapped_advances_are_scriptplaces_on_a_shrinking_dc() {
+    let (ctx, mut memory) = setup();
+    let dc = dc_in(&ctx, &mut memory, Some(&MODES[0]), "MS Sans Serif", 0, 0);
+    let mut font = dc_font_raster(&ctx, dc);
+    let mut at = |across: f64, each: i32, n: usize| {
+        font.across = across;
+        font.snapped_advances(&vec![each; n])
+    };
+    // 3 * 3/2 = 4.5, 5 each; 9 * 3/2 = 13.5, 14 each.
+    assert_eq!(at(2.0 / 3.0, 5, 12), [5, 6, 4, 5, 6, 4, 5, 6, 4, 5, 6, 4]);
+    assert_eq!(at(2.0 / 3.0, 14, 6), [14, 15, 13, 14, 15, 13]);
+    assert_eq!(at(2.0 / 5.0, 8, 12), [8, 7, 10, 8, 7, 8, 7, 10, 8, 7, 8, 7]);
+    assert_eq!(at(2.0 / 5.0, 23, 8), [23, 22, 25, 23, 22, 23, 22, 25]);
+    assert_eq!(at(4.0 / 5.0, 4, 12), [4, 4, 5, 3, 4, 4, 4, 5, 3, 4, 4, 4]);
+    assert_eq!(at(4.0 / 5.0, 11, 12), [11, 12, 10, 11, 11, 11, 12, 10, 11, 11, 11, 12]);
+    assert_eq!(at(4.0 / 7.0, 5, 12), [5, 6, 5, 3, 6, 5, 5, 5, 6, 5, 3, 6]);
+    assert_eq!(at(4.0 / 7.0, 16, 12), [16, 16, 15, 18, 16, 15, 16, 16, 16, 15, 18, 16]);
+    assert_eq!(at(3.0 / 2.0, 2, 6), [2; 6]);
+    assert_eq!(at(3.0 / 2.0, 6, 6), [6; 6]);
+    font.across = 2.0 / 3.0;
+    // "lAlA..": 5 15 4 14 6 13, a half at every glyph.
+    assert_eq!(font.snapped_advances(&[5, 14, 5, 14, 5, 14, 5, 14]), [5, 15, 4, 14, 6, 13, 5, 15]);
+}
+
 /// DrawText measures a line in a raster font on a scaled DC as
 /// GetTextExtentPoint32 does, in logical units.
 #[test]

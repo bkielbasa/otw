@@ -345,6 +345,29 @@ impl DeviceFont {
             .collect()
     }
 
+    /// Logical advances as the places they reach snapped to the device's
+    /// pixels: each sum along the line taken to the device and back,
+    /// halves up both ways, the advances the steps between. Where a
+    /// pixel is finer than a unit nothing moves; where a unit is finer
+    /// (window 3, viewport 2) a run of 5s is 5 6 4, as ScriptPlace gives
+    /// a raster font's glyphs (usp1289.c 1366b, #1366).
+    pub fn snapped_advances(&self, advances: &[i32]) -> Vec<i32> {
+        if self.across == 1.0 {
+            return advances.to_vec();
+        }
+        let (mut sum, mut before) = (0i64, 0);
+        advances
+            .iter()
+            .map(|&a| {
+                sum += i64::from(a);
+                let at = Self::back(half_up(sum as f64 * self.across), self.across);
+                let step = at - before;
+                before = at;
+                step
+            })
+            .collect()
+    }
+
     /// Logical advances (ExtTextOut's lpDx) as device ones: each
     /// character's logical place along the page in device pixels.
     pub fn device_advances(&self, advances: &[i32]) -> Vec<i32> {

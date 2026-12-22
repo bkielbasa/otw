@@ -238,21 +238,68 @@ fn uniscribe_draws_a_raster_fonts_logical_advances_at_their_device_places() {
         }
     }
     assert_eq!(checked, 33);
-    // (Where a unit is 2/3 of a pixel ScriptPlace's advances follow no
-    // rule found; at 3/2, 2/3 and 7/4 ScriptStringOut draws some
-    // glyphs of 2 units 2 pixels on, not 3: #1289's notes.)
+    // (At 3/2, 2/3 and 7/4 ScriptStringOut draws the items after some
+    // a unit before their logical places, no rule found: #1366's notes.)
     let known = [
-        "d3 ascii adv",
         "a15 hello out",
-        "d3 hello adv",
         "x15y2 hello out",
         "a15 narrow out",
-        "d3 narrow adv",
         "d3 narrow out",
         "x15y2 narrow out",
         "x7y5 narrow out",
     ];
     assert_eq!(differ, known);
+}
+
+/// `testdata/usp1366-windows.txt`: what usp1289.c's second round of
+/// #1366 (`usp1289.exe 1366b`, run 51057672400, Server 2025 and 2022
+/// the same) printed for MS Sans Serif at no height: ScriptPlace's
+/// advances of four strings in modes that shrink a unit to 2/3, 2/5,
+/// 4/5, 4/7, 3/5 and 1/3 of a pixel and grow it to 3/2, 4/3, 5/4, 7/4
+/// and 5/2. ("again" and "other": the same call again on the cache, and
+/// on a cache used for "lll" first, are the same advances.)
+const WINDOWS_1366: &str = include_str!("testdata/usp1366-windows.txt");
+
+/// ScriptPlace's advances of `text` on a DC whose window is `window`
+/// and viewport `viewport` along and up.
+fn placed(ctx: &ApiContext, memory: &mut Sparse, window: i32, viewport: i32, text: &str) -> Vec<i32> {
+    let (hdc, len) = dc(ctx, memory, &("", MM_ANISOTROPIC, (window, window), (viewport, viewport), 1.0), text);
+    assert_eq!(usp(ctx, memory, "ScriptItemize", &[0x1000, len, 16, 0, 0, 0x2000, 0x2180]), S_OK);
+    let _ = memory.write_u32(0x2200, 0);
+    assert_eq!(usp(ctx, memory, "ScriptShape", &[hdc, 0x2200, 0x1000, len, 64, 0x2004, 0x2300, 0x2400, 0x2500, 0x2600]), S_OK);
+    let glyphs = memory.read_u32(0x2600).unwrap();
+    assert_eq!(usp(ctx, memory, "ScriptPlace", &[hdc, 0x2200, 0x2300, glyphs, 0x2500, 0x2004, 0x2700, 0x2800, 0x2900]), S_OK);
+    i32s(memory, 0x2700, glyphs as usize)
+}
+
+/// ScriptPlace gives a raster font's glyphs each device advance scaled
+/// back, then snaps each sum along the run to the device's pixels and
+/// back (#1366): where a unit is finer than a pixel the same glyph's
+/// advance varies along the run ('l', 4.5 units: 5 6 4 at 2/3), as
+/// Windows gives in every line of the probe.
+#[test]
+fn scriptplace_snaps_a_raster_runs_places_to_the_device_pixels() {
+    let (ctx, mut memory) = crate::win32::nt6::testing::x86();
+    let strings = [("ells", "llllllllllll"), ("ays", "AAAAAAAAAAAA"), ("la", "lAlAlAlAlAlA"), ("hello", "Hello, World")];
+    let modes = [("a15", 2, 3), ("a43", 3, 4), ("a54", 4, 5), ("a74", 4, 7), ("a52", 2, 5), ("d3", 3, 2), ("d52", 5, 2), ("d54", 5, 4), ("d74", 7, 4), ("d53", 5, 3), ("d31", 3, 1)];
+    let mut checked = 0;
+    let mut differ = Vec::new();
+    for line in WINDOWS_1366.lines().filter(|l| l.starts_with("p 0 ")) {
+        let t: Vec<&str> = line.split_whitespace().collect();
+        let (mode, string) = (t[2], t[4]);
+        let adv: Vec<i32> = t[6..t.iter().position(|&w| w == "again").unwrap()].iter().map(|n| n.parse().unwrap()).collect();
+        let &(_, window, viewport) = modes.iter().find(|m| m.0 == mode).unwrap();
+        let text = strings.iter().find(|s| s.0 == string).unwrap().1;
+        if placed(&ctx, &mut memory, window, viewport, text) != adv {
+            differ.push(format!("{mode} {string}"));
+        }
+        checked += 1;
+    }
+    assert_eq!(checked, 44);
+    // (Window 7 to viewport 4, "Hello, World": Windows' second 'l' is 3
+    // where the rule gives 5 and the places after it one pixel on; no
+    // rule found, #1366.)
+    assert_eq!(differ, ["d74 hello"]);
 }
 
 /// The rule the lines show, on the doubling mode: ScriptPlace scales
