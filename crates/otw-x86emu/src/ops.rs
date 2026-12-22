@@ -198,8 +198,7 @@ impl<M: Memory> Exec<'_, M> {
                 Ok(())
             }
             0x9A | 0xEA | 0xCA | 0xCB | 0xCF => Err(Exit::Unsupported),
-            // fwait: no x87 yet, nothing pending (#1321).
-            0x9B => Ok(()),
+            0x9B => self.fwait(),
             0x9C => self.push((self.cpu.eflags & !(RF | VM)) as u64, self.stack_size()),
             0x9D => {
                 let size = self.stack_size();

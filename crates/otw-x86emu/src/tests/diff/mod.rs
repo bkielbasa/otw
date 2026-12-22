@@ -35,6 +35,7 @@ use unicorn_engine::{Arch, HookType, MemType, Mode, Prot, RegisterX86 as Ux, Uni
 use super::{TestMemory, R, W, X};
 use crate::{flags::*, Access, Cpu, Exit, Seg};
 
+mod ext;
 mod forms;
 mod forms_more;
 mod long64;

@@ -86,10 +86,10 @@ fn faults_leave_the_state_at_the_instruction_start() {
         (&[0xF7, 0xFB], Exit::DivideError),
         // aam 0
         (&[0xD4, 0x00], Exit::DivideError),
-        // x87, SSE: not yet
-        (&[0xD9, 0xE8], Exit::Unsupported),
-        (&[0x0F, 0x28, 0xC1], Exit::Unsupported),
-        (&[0x66, 0x0F, 0xEF, 0xC0], Exit::Unsupported),
+        // x87, SSE encodings that are no instruction (#1321)
+        (&[0xD9, 0xD1], Exit::InvalidOpcode),
+        (&[0x66, 0x0F, 0x12, 0xC1], Exit::InvalidOpcode),
+        (&[0xF3, 0x0F, 0xEF, 0xC0], Exit::InvalidOpcode),
         // a far call
         (&[0x9A, 0, 0, 0, 0, 0x23, 0], Exit::Unsupported),
         // lea with a register
@@ -271,7 +271,9 @@ fn cpuid_and_rdtsc_answer_from_the_configuration() {
     cpu.gpr[reg::EAX] = 1;
     cpu.step(&mut mem).unwrap();
     assert_eq!(cpu.r32(reg::EDX) & (1 << 15 | 1 << 8 | 1 << 4), 1 << 15 | 1 << 8 | 1 << 4, "CMOV, CX8, TSC");
-    assert_eq!(cpu.r32(reg::EDX) & (1 << 0 | 1 << 23 | 1 << 25 | 1 << 26), 0, "no FPU, MMX, SSE, SSE2 yet");
+    let fpu_mmx_fxsr_sse_sse2 = 1 << 0 | 1 << 23 | 1 << 24 | 1 << 25 | 1 << 26;
+    assert_eq!(cpu.r32(reg::EDX) & fpu_mmx_fxsr_sse_sse2, fpu_mmx_fxsr_sse_sse2, "FPU, MMX, FXSR, SSE, SSE2 (#1321)");
+    assert_eq!(cpu.r32(reg::ECX), 0, "no SSE3 and later");
     cpu.config.rdtsc = |retired| retired * 1000 + (5 << 32);
     cpu.step(&mut mem).unwrap();
     assert_eq!((cpu.r32(reg::EAX), cpu.r32(reg::EDX)), (2000, 5));

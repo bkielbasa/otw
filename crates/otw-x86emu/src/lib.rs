@@ -62,14 +62,18 @@
 //! not have are `#UD`. `syscall` is [`Exit::Syscall`] with RIP after it,
 //! RCX and R11 as the CPU sets them; `sysret` and `swapgs` are `#GP`.
 //!
-//! # What comes later
+//! # x87, MMX, SSE, SSE2
 //!
-//! x87, MMX and SSE (#1321): their opcodes reach [`ext`], which answers
-//! [`Exit::Unsupported`]; their state goes in [`ext::Extended`]. There
-//! the ModRM `reg` field is `reg_field()` (three bits: x87, MMX, a
-//! group's `/n`) or `reg_r()` (REX.R added: XMM0-15), and a register
-//! r/m from `modrm()` is 0-15 (REX.B added): x87 and MMX take its low
-//! three bits.
+//! [`ext`] (#1321) runs them in software, bit for bit as the CPUs do for
+//! everything but the x87's transcendental instructions (within 1 ulp)
+//! and `rcpps`/`rsqrtps` (correctly rounded, the CPUs approximate); its
+//! state is [`ext::Extended`] in [`Cpu::ext`]. Unmasked floating-point
+//! exceptions are [`Exit::FloatingPoint`] and [`Exit::SimdFloatingPoint`].
+//! CPUID reports SSE2 and nothing later.
+//! In [`ext`] the ModRM `reg` field is `reg_field()` (three bits: x87,
+//! MMX, a group's `/n`) or `modrm_reg()` (REX.R added: XMM0-15), and a
+//! register r/m from `modrm()` is 0-15 (REX.B added): x87 and MMX take
+//! its low three bits.
 
 #![no_std]
 #![forbid(unsafe_code)]

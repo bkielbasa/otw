@@ -146,8 +146,14 @@ pub enum Exit {
     StackFault,
     /// `#PF`: an access the memory refused.
     PageFault(Fault),
+    /// `#MF`: an unmasked x87 exception was pending at this waiting x87
+    /// or MMX instruction (or `fwait`); EIP at it, FSW tells which.
+    FloatingPoint,
+    /// `#XM`: an SSE instruction met an unmasked exception; EIP at it,
+    /// its destination unwritten, MXCSR's flags tell which.
+    SimdFloatingPoint,
     /// An instruction a CPU runs that the interpreter does not have yet
-    /// (x87, SSE, far transfers, ...); EIP at it.
+    /// (far transfers, ...); EIP at it.
     Unsupported,
     /// [`Cpu::run`]'s instruction budget is spent; EIP at the next one.
     Limit,
@@ -169,17 +175,22 @@ impl Default for Config {
 }
 
 /// CPUID as the interpreter can back it: a family 6 "GenuineIntel" CPU
-/// with the TSC, CMPXCHG8B and CMOV, and nothing it does not run (no FPU,
-/// MMX or SSE until #1321).
+/// with the FPU, TSC, CMPXCHG8B, CMOV, MMX, FXSAVE, SSE and SSE2, and
+/// nothing it does not run (no SSE3 and later).
 pub fn default_cpuid(leaf: u32, _subleaf: u32) -> [u32; 4] {
+    const FPU: u32 = 1 << 0;
     const TSC: u32 = 1 << 4;
     const CX8: u32 = 1 << 8;
     const CMOV: u32 = 1 << 15;
+    const MMX: u32 = 1 << 23;
+    const FXSR: u32 = 1 << 24;
+    const SSE: u32 = 1 << 25;
+    const SSE2: u32 = 1 << 26;
     match leaf {
         // "GenuineIntel": EBX, EDX, ECX.
         0 => [1, 0x756E_6547, 0x6C65_746E, 0x4965_6E69],
         // Family 6, model 15, stepping 1.
-        1 => [0x0000_06F1, 0, 0, TSC | CX8 | CMOV],
+        1 => [0x0000_06F1, 0, 0, FPU | TSC | CX8 | CMOV | MMX | FXSR | SSE | SSE2],
         _ => [0; 4],
     }
 }
