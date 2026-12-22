@@ -67,6 +67,8 @@ mod current_tool_tests;
 mod leave_tests;
 #[cfg(test)]
 mod size_tests;
+#[cfg(test)]
+mod text_copy_tests;
 pub use self::{layout::*, control_tips::*};
 use self::paint::*;
 
@@ -127,6 +129,14 @@ pub const TTF_TRACK: u32 = 0x20;
 pub const TTF_UNICODE: u32 = 0x40;
 pub const TTF_ABSOLUTE: u32 = 0x80;
 pub const TTF_TRANSPARENT: u32 = 0x100;
+/// A flag with no public name that TTM_ADDTOOLA and TTM_SETTOOLINFOA put
+/// in a tool's flags when they take a string (not NULL, a callback or a
+/// resource id); TTM_UPDATETIPTEXT leaves the flags alone, a program's
+/// own 0x200 is kept. Windows Server 2025 and 2022, comctl32 versions 5
+/// and 6, 64-bit and 32-bit (tip1310.c, run 50978874038, #1311): "A
+/// 'ansi' (parent W): flags W 0x250", "A callback (parent A): flags W
+/// 0x10", "W 'w', SETTOOLINFOA 'seta': flags W 0x210".
+pub const TTF_ANSI_STRING: u32 = 0x200;
 pub const TTF_DI_SETITEM: u32 = 0x8000;
 
 pub const TTS_ALWAYSTIP: u32 = 0x1;
@@ -291,6 +301,13 @@ pub struct Tool {
     /// lpReserved as a W TTTOOLINFO's bytes gave it: version 6's
     /// TTM_HITTESTW gives it back to a whole one (#1292).
     pub reserved: u64,
+    /// The tooltip's own copy of a string text (UTF-16, in the program's
+    /// memory), made when first given out; a new one after any change of
+    /// the text (#1310).
+    pub copy: u32,
+    /// The tooltip's own record of the tool, a TTTOOLINFOW, that a 32-bit
+    /// TTM_GETCURRENTTOOL without one answers (#1311).
+    pub record: u32,
 }
 
 impl Tool {
@@ -342,6 +359,9 @@ pub struct Tooltip {
     /// The tool whose tip was shown last: the one told of its drawing
     /// (#1013).
     pub drawn_tool: Option<usize>,
+    /// The program memory of tools gone and texts replaced (`Tool::copy`,
+    /// `Tool::record`), freed when the message is done.
+    pub dropped: Vec<u32>,
 }
 
 impl Default for Tooltip {
@@ -369,6 +389,7 @@ impl Default for Tooltip {
             stem: 0,
             font: 0,
             drawn_tool: None,
+            dropped: Vec::new(),
         };
         tip.set_delay(TTDT_AUTOMATIC, 0);
         tip
@@ -455,7 +476,19 @@ impl Tooltip {
         shift(&mut self.track_tool);
         shift(&mut self.current);
         shift(&mut self.drawn_tool);
+        self.dropped.extend([tool.copy, tool.record].into_iter().filter(|&va| va != 0));
         tool
+    }
+
+    /// Tool `index`'s text changed (or set again): its copy let go, the
+    /// next given out a new one (Windows gives a new pointer, tip1310.c,
+    /// #1310).
+    fn drop_copy(&mut self, index: usize) {
+        if let Some(tool) = self.tools.get_mut(index) {
+            if tool.copy != 0 {
+                self.dropped.push(core::mem::take(&mut tool.copy));
+            }
+        }
     }
 }
 
@@ -616,11 +649,15 @@ fn read_tool(memory: &mut dyn GuestMemory, va: u32, wide: bool, base: Option<&To
 
 /// The tool given back in a TTTOOLINFO (Wine's TOOLTIPS_CopyInfoT): its
 /// flags, window and id (`ids`; TTM_GETTOOLINFO leaves those), rect and
-/// hinst; its text copied into lpszText's buffer if there is one (an
-/// ANSI one 80 bytes at most), a callback (with or without a buffer),
-/// resource id or none given as that; lParam with `lparam`; lpReserved
-/// left alone.
-fn write_tool(memory: &mut dyn GuestMemory, va: u32, tool: &Tool, wide: bool, ids: bool, lparam: bool) {
+/// hinst; a string text copied into lpszText's buffer if there is one (an
+/// ANSI one 80 bytes at most), or with `own` lpszText pointed at the
+/// tooltip's own copy (TTM_HITTESTW); a callback, resource id or none
+/// given as that, with or without a buffer; lParam with `lparam`;
+/// lpReserved left alone. Windows Server 2025 and 2022, comctl32 versions
+/// 5 and 6 (tip1310.c, run 50978874038, #1310): with lpszText NULL "getW
+/// 1 101" for a resource, "getW 1 NULL" for a string; a toolbar's own
+/// tools' callback (#1211; tip1211.c, run 50837291482).
+fn write_tool(memory: &mut dyn GuestMemory, va: u32, tool: &Tool, wide: bool, ids: bool, lparam: bool, own: Option<u32>) {
     let x64 = memory.ptr_size() == 8;
     let view = View::new(memory, &TOOLINFO, va);
     view.set(memory, TI_FLAGS, tool.flags);
@@ -631,22 +668,72 @@ fn write_tool(memory: &mut dyn GuestMemory, va: u32, tool: &Tool, wide: bool, id
     let _ = crate::win32::gdi::write_rect(memory, view.at(TI_RECT), tool.rect);
     view.set(memory, TI_HINST, tool.hinst);
     let buffer = view.get(memory, TI_TEXT);
-    // A callback given as one with lpszText NULL too: a toolbar's own
-    // tooltip's tools, comctl32 versions 5 and 6 (#1211; tip1211.c, run
-    // 50837291482).
-    if buffer == 0 && tool.text == TipText::Callback {
-        view.set_wide(memory, TI_TEXT, callback_ptr(x64));
-    } else if buffer != 0 {
-        match &tool.text {
-            TipText::None => view.set(memory, TI_TEXT, 0),
-            TipText::Callback => view.set_wide(memory, TI_TEXT, callback_ptr(x64)),
-            TipText::Resource(id) => view.set(memory, TI_TEXT, *id),
-            TipText::Units(units) => write_text(memory, buffer as u32, units, wide),
-        }
+    match &tool.text {
+        TipText::None => view.set(memory, TI_TEXT, 0),
+        TipText::Callback => view.set_wide(memory, TI_TEXT, callback_ptr(x64)),
+        TipText::Resource(id) => view.set(memory, TI_TEXT, *id),
+        TipText::Units(units) => match own {
+            Some(copy) => view.set(memory, TI_TEXT, copy),
+            None if buffer != 0 => write_text(memory, buffer as u32, units, wide),
+            None => {}
+        },
     }
     if lparam {
         view.set_wide(memory, TI_LPARAM, tool.lparam);
     }
+}
+
+/// The tooltip's own copy of tool `index`'s string text, made the first
+/// time it is given out and kept until the text changes: what
+/// TTM_HITTESTW puts in lpszText, the same pointer each time; a new one
+/// after TTM_UPDATETIPTEXT or TTM_SETTOOLINFO (tip1310.c, run
+/// 50978874038, #1310). An ANSI tool's text is held as UTF-16 too
+/// ("hitW buffer 1 own W'ansi'"). 0 for a text that is no string.
+fn text_copy(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize) -> u32 {
+    let Some((copy, text)) = with_tip(ctx, hwnd, |t| t.tools.get(index).map(|tool| (tool.copy, tool.text.clone()))) else { return 0 };
+    let TipText::Units(units) = text else { return 0 };
+    if copy != 0 {
+        return copy;
+    }
+    let block = user::scratch(ctx, (units.len() as u32 + 1) * 2);
+    if block == 0 {
+        return 0;
+    }
+    unicode::write_wide(memory, block, &units, true);
+    with_tip(ctx, hwnd, |t| t.tools[index].copy = block);
+    block
+}
+
+/// The tooltip's own record of tool `index`, a TTTOOLINFOW: what a 32-bit
+/// TTM_GETCURRENTTOOL without a TTTOOLINFO answers, a pointer to it (the
+/// same each time, another for another tool, for A and W alike). It holds
+/// the tool's cbSize, flags, window, id, rect, hinst, lpszText (its own
+/// copy of a string, as TTM_HITTESTW gives it) and lParam, in version 6
+/// lpReserved too. Windows Server 2025 and 2022 (tip1310.c, run
+/// 50978874038, #1311): "at it: 44 80 hwnd 1 10 10 40 40 hinst text 0"
+/// for a W tool added with V2, flags TTF_SUBCLASS | TTF_UNICODE, rect (10,
+/// 10, 40, 40).
+fn tool_record(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize) -> u32 {
+    let x64 = memory.ptr_size() == 8;
+    let copy = text_copy(ctx, memory, hwnd, index);
+    let Some(tool) = with_tip(ctx, hwnd, |t| t.tools.get(index).cloned()) else { return 0 };
+    let mut record = tool.record;
+    if record == 0 {
+        let size = TOOLINFO.size(x64);
+        record = user::scratch(ctx, size);
+        if record == 0 {
+            return 0;
+        }
+        let _ = memory.write_bytes(record, &vec![0u8; size as usize]);
+        with_tip(ctx, hwnd, |t| t.tools[index].record = record);
+    }
+    let view = View::new(memory, &TOOLINFO, record);
+    view.set(memory, TI_SIZE, if tool.size == 0 { max_size(ctx, x64) } else { tool.size });
+    write_tool(memory, record, &tool, true, true, true, Some(copy));
+    if ctx.shared.borrow().uxtheme.themed {
+        view.set_wide(memory, TI_RESERVED, tool.reserved);
+    }
+    record
 }
 
 /// A tool given back by TTM_GETTOOLINFO (not its window and id),
@@ -662,7 +749,7 @@ fn give_tool(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u32, tool: &Too
         return 0;
     }
     if size >= v1_size(x64) {
-        write_tool(memory, va, tool, wide, ids, size > v1_size(x64));
+        write_tool(memory, va, tool, wide, ids, size > v1_size(x64), None);
     }
     u32::from(!over)
 }
@@ -753,6 +840,7 @@ fn get_dispinfo(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index
     if view.get32(memory, DI_FLAGS) & TTF_DI_SETITEM != 0 && matches!(kept, TipText::Resource(_) | TipText::Units(_)) {
         let hinst = view.get32(memory, DI_HINST);
         with_tip(ctx, hwnd, |t| {
+            t.drop_copy(index);
             if let Some(tool) = t.tools.get_mut(index) {
                 tool.text = match &kept {
                     TipText::Resource(_) => {
@@ -1112,7 +1200,11 @@ fn timer(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, id: u64) {
 /// that answers nothing). A tool without text (lpszText NULL, as a
 /// toolbar's own) counts as one in version 5; in version 6 only while
 /// the tooltip holds the text of a tip it showed (not before the first,
-/// nor after the pointer left all tools). Windows Server 2025 and 2022,
+/// nor after the pointer left all tools); an empty string the same; a
+/// resource without its string only while the tooltip holds a text, in
+/// both (tip1310.c, run 50979393385, #1310: "T2 W resource 999 (none):
+/// hitW 0", "tip of T1 shown: T2 hitW 1 id 2 ... 999"; version 5 "T4 W
+/// '': hitW 1", version 6 "hitW 0"). Windows Server 2025 and 2022,
 /// comctl32 versions 5 and 6 (tip1266.c, tip1280.c, #1280): tools 1
 /// (10, 10, 60, 40), a window's own, 2 (40, 20, 100, 60) give the
 /// window's at (20, 15), 2 at (50, 30); a toolbar's tooltip, its parent
@@ -1125,8 +1217,14 @@ fn hit_test(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, target: u
     }
     let v6 = ctx.shared.borrow().uxtheme.themed;
     (0..count).rev().find(|&i| {
-        let Some((at, none, held)) = with_tip(ctx, hwnd, |t| Some((t.is_at(i, target, x, y), t.tools.get(i)?.text == TipText::None, !t.text.is_empty()))) else { return false };
-        at && if none { !v6 || held } else { !tip_text(ctx, memory, hwnd, i).is_empty() }
+        let Some((at, text, held)) = with_tip(ctx, hwnd, |t| Some((t.is_at(i, target, x, y), t.tools.get(i)?.text.clone(), !t.text.is_empty()))) else { return false };
+        at && match text {
+            TipText::None => !v6 || held,
+            TipText::Units(units) if units.is_empty() => !v6 || held,
+            TipText::Units(_) => true,
+            TipText::Resource(_) => held || !tip_text(ctx, memory, hwnd, i).is_empty(),
+            TipText::Callback => !tip_text(ctx, memory, hwnd, i).is_empty(),
+        }
     })
 }
 
@@ -1176,7 +1274,14 @@ pub fn add_tool(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, va: u
         return 0;
     }
     let (size, mut tool) = read_tool(memory, va, wide, Some(&Tool::default()));
-    tool.size = size;
+    // Version 6 holds a tool added with A as a whole TTTOOLINFOW: its
+    // cbSize V3, as TTM_HITTEST gives it back (tip1310.c, run
+    // 50979393385, #1311: "T1 A 'ansi' (parent W): ... hitW 1 id 1
+    // cbSize 48", 72 64-bit; version 5 44, 64).
+    tool.size = if !wide && ctx.shared.borrow().uxtheme.themed { v3_size(x64) } else { size };
+    if !wide && matches!(tool.text, TipText::Units(_)) {
+        tool.flags |= TTF_ANSI_STRING;
+    }
     tool.internal = tool.flags & (TTF_SUBCLASS | TTF_IDISHWND);
     if tool.internal & TTF_SUBCLASS != 0 {
         subclass(ctx, &tool, hwnd);
@@ -1193,15 +1298,25 @@ pub fn add_tool(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, va: u
             tool.flags |= TTF_UNICODE;
         }
     }
-    with_tip(ctx, hwnd, |t| t.tools.push(tool));
+    let index = with_tip(ctx, hwnd, |t| {
+        t.tools.push(tool);
+        t.tools.len() - 1
+    });
+    text_copy(ctx, memory, hwnd, index);
     1
 }
 
-/// TTM_DELTOOLA/W: the tip hidden first, the subclass undone; a W
-/// TTTOOLINFO past the largest size refused.
+/// TTM_DELTOOLA/W: the tip hidden first (a tracking one too, tracking
+/// staying on with no tool: tip1310.c, #1311, "on6 del6 on5 offN on5:
+/// [show 6] on6->1 shown; [pop 6] del6->0 hidden; on5->1 hidden; offN->1
+/// hidden; [show 5] on5->1 shown"), the subclass undone; a W TTTOOLINFO
+/// past the largest size refused.
 fn del_tool(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, va: u32, wide: bool) -> u32 {
     let Some((index, _)) = named(ctx, memory, hwnd, va, wide, wide) else { return 0 };
     hide(ctx, memory, hwnd);
+    if with_tip(ctx, hwnd, |t| t.track_tool == Some(index)) {
+        track_hide(ctx, memory, hwnd);
+    }
     let tool = with_tip(ctx, hwnd, |t| t.remove(index));
     unsubclass(ctx, &tool);
     0
@@ -1223,8 +1338,18 @@ fn named(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, va: u32, wid
     with_tip(ctx, hwnd, |t| t.find(info.hwnd, info.id)).map(|i| (i, info))
 }
 
-/// The tooltip's procedure.
+/// The tooltip's procedure; the program memory of texts and tools let go
+/// freed when the message is done.
 pub fn tooltip_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
+    let result = message(ctx, memory, hwnd, msg, wparam, lparam);
+    let dropped = if is_tooltip(ctx, hwnd) { with_tip(ctx, hwnd, |t| core::mem::take(&mut t.dropped)) } else { Vec::new() };
+    for va in dropped {
+        user::free_scratch(ctx, va);
+    }
+    result
+}
+
+fn message(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
     let wide = matches!(msg, TTM_ADDTOOLW..=TTM_GETCURRENTTOOLW | TTM_SETTITLEW);
     match msg {
         // WM_NCCREATE: a popup with a border (none as a balloon), a tool
@@ -1255,9 +1380,14 @@ pub fn tooltip_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
             for id in [TIMER_SHOW, TIMER_POP, TIMER_LEAVE] {
                 kill_timer(ctx, hwnd, id);
             }
-            let tools = with_tip(ctx, hwnd, |t| core::mem::take(&mut t.tools));
+            let (tools, dropped) = with_tip(ctx, hwnd, |t| (core::mem::take(&mut t.tools), core::mem::take(&mut t.dropped)));
             for tool in &tools {
                 unsubclass(ctx, tool);
+                user::free_scratch(ctx, tool.copy);
+                user::free_scratch(ctx, tool.record);
+            }
+            for va in dropped {
+                user::free_scratch(ctx, va);
             }
             ctx.shared.borrow_mut().gui.ext.get_mut::<crate::win32::comctl32::Controls>().tooltips.remove(&hwnd);
             0
@@ -1307,15 +1437,26 @@ pub fn tooltip_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
         }
         // TTM_ACTIVATE: made inactive, the tip hidden and the tool under
         // the pointer forgotten (TTM_GETCURRENTTOOL 0 until a move once
-        // active again; tip1280.c, #1280).
+        // active again; tip1280.c, #1280); tracking ended, its tip hidden,
+        // not shown again when made active (tip1310.c, run 50978874038,
+        // #1311: "on5 act0 on6 act1 on6: [show 5] on5->1 shown; [pop 5]
+        // act0->0 hidden; on6->1 hidden; act1->0 hidden; [show 6] on6->1
+        // shown").
         TTM_ACTIVATE => {
-            let current = with_tip(ctx, hwnd, |t| {
+            let (current, tracking) = with_tip(ctx, hwnd, |t| {
                 t.active = wparam != 0;
-                t.current
+                (t.current, t.tracking)
             });
             if wparam == 0 {
                 if current.is_some() {
                     hide(ctx, memory, hwnd);
+                }
+                if tracking {
+                    track_hide(ctx, memory, hwnd);
+                    with_tip(ctx, hwnd, |t| {
+                        t.tracking = false;
+                        t.track_tool = None;
+                    });
                 }
                 kill_timer(ctx, hwnd, TIMER_SHOW);
                 kill_timer(ctx, hwnd, TIMER_LEAVE);
@@ -1337,12 +1478,18 @@ pub fn tooltip_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
         // TTM_GETCURRENTTOOL: the tool under the pointer at the last
         // relayed move, while its tip waits to show and after a click or
         // TTM_POP hid it too; none once the pointer left all tools or the
-        // tooltip was made inactive (tip1266.c, tip1280.c, #1280).
+        // tooltip was made inactive (tip1266.c, tip1280.c, #1280). Without
+        // a TTTOOLINFO 1 for a tool, a 32-bit program's a pointer to the
+        // tooltip's record of it (`tool_record`; tip1292.c, tip1310.c,
+        // #1311).
         TTM_GETCURRENTTOOLA | TTM_GETCURRENTTOOLW => {
-            let current = with_tip(ctx, hwnd, |t| t.tool.and_then(|i| t.tools.get(i).cloned()));
-            match &current {
-                Some(tool) if lparam != 0 => give_tool(ctx, memory, lparam, tool, wide, true),
-                _ => u32::from(current.is_some()),
+            let Some((index, tool)) = with_tip(ctx, hwnd, |t| t.tool.and_then(|i| Some((i, t.tools.get(i)?.clone())))) else { return 0 };
+            if lparam != 0 {
+                give_tool(ctx, memory, lparam, &tool, wide, true)
+            } else if memory.ptr_size() == 8 {
+                1
+            } else {
+                tool_record(ctx, memory, hwnd, index)
             }
         }
         TTM_GETTOOLINFOA | TTM_GETTOOLINFOW => match named(ctx, memory, hwnd, lparam, wide, wide) {
@@ -1353,15 +1500,24 @@ pub fn tooltip_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
             None => 0,
         },
         // TTM_SETTOOLINFO: a W TTTOOLINFO's bytes past its cbSize leave
-        // the tool's as they are; an A one's lParam taken past V1.
+        // the tool's as they are; an A one's lParam taken past V1, a
+        // string with TTF_ANSI_STRING. The text's copy is a new one.
         TTM_SETTOOLINFOA | TTM_SETTOOLINFOW => {
             let Some((index, _)) = named(ctx, memory, hwnd, lparam, wide, wide) else { return 0 };
             let tool = with_tip(ctx, hwnd, |t| t.tools[index].clone());
-            let (_, info) = read_tool(memory, lparam, wide, Some(&tool));
+            let (_, mut info) = read_tool(memory, lparam, wide, Some(&tool));
+            if !wide && matches!(info.text, TipText::Units(_)) {
+                info.flags |= TTF_ANSI_STRING;
+            }
             let current = with_tip(ctx, hwnd, |t| {
+                t.drop_copy(index);
+                info.copy = 0;
                 t.tools[index] = info;
                 t.current
             });
+            // (The new copy made while the old one is held: another
+            // pointer.)
+            text_copy(ctx, memory, hwnd, index);
             if current == Some(index) {
                 let text = tip_text(ctx, memory, hwnd, index);
                 if text.is_empty() {
@@ -1395,11 +1551,13 @@ pub fn tooltip_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
         TTM_UPDATETIPTEXTA | TTM_UPDATETIPTEXTW => {
             let Some((index, info)) = named(ctx, memory, hwnd, lparam, wide, wide) else { return 0 };
             let (current, active, tracking) = with_tip(ctx, hwnd, |t| {
+                t.drop_copy(index);
                 let tool = &mut t.tools[index];
                 tool.hinst = info.hinst;
                 tool.text = info.text.clone();
                 (t.current, t.active, t.tracking)
             });
+            text_copy(ctx, memory, hwnd, index);
             // A tip that is up shows the new text, as big as it needs
             // (a tracked one too, which has no current tool: #885).
             if current.is_some() && active {
@@ -1421,7 +1579,12 @@ pub fn tooltip_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
         // with the tool's own cbSize (a control's own tool the largest
         // size); lParam only with a size of exactly V2 (or, in version
         // 6, V3). Version 6's A message gives the whole TTTOOLINFOA,
-        // cbSize V3; version 5's never lParam.
+        // cbSize V3; version 5's never lParam. The W message points
+        // lpszText at the tooltip's own copy of a string, the program's
+        // buffer left alone; the A one copies it into the buffer, if there
+        // is one (tip1310.c, run 50978874038, #1310: "hitW buffer 1 own
+        // W'wide'; again 1 own(same) W'wide'; NULL 1 own(same) W'wide'",
+        // "hitA buffer 1 buffer A'wide'; NULL 1 NULL").
         TTM_HITTESTA | TTM_HITTESTW => {
             if lparam == 0 {
                 return 0;
@@ -1439,7 +1602,8 @@ pub fn tooltip_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
                 (false, false) => (own, false),
                 (false, true) => (v3_size(x64), true),
             };
-            write_tool(memory, ti, &tool, wide, true, lparam_too);
+            let copy = wide.then(|| text_copy(ctx, memory, hwnd, index));
+            write_tool(memory, ti, &tool, wide, true, lparam_too, copy);
             let view = View::new(memory, &TOOLINFO, ti);
             view.set(memory, TI_SIZE, size);
             if wide && themed && given == v3_size(x64) {
@@ -1463,15 +1627,30 @@ pub fn tooltip_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
             window_from_point(ctx, x, y)
         }
         // TTM_TRACKACTIVATE: 1 whatever it did; a TTTOOLINFO past the
-        // largest size shows nothing (tip1292.c, #1292).
+        // largest size shows nothing (tip1292.c, #1292). TRUE turns
+        // tracking on, with the tool it names if there is one (none past
+        // the largest size, nor one that is not there), so it does
+        // nothing more until FALSE (with any tool, or none); TRUE with
+        // no TTTOOLINFO, or to an inactive tooltip, nothing. Windows
+        // Server 2025 and 2022, comctl32 versions 5 and 6 (tip1310.c,
+        // run 50978874038, #1311): "on5 on6 off6: [show 5] on5->1
+        // shown 25; on6->1 shown 25; [pop 5] off6->1 hidden", "onX on5
+        // offN on5: onX->1 hidden; on5->1 hidden; offN->1 hidden; [show
+        // 5] on5->1 shown", "onN on5: onN->1 hidden; [show 5] on5->1
+        // shown".
         TTM_TRACKACTIVATE => {
             if wparam != 0 {
-                let Some((index, _)) = named(ctx, memory, hwnd, lparam, false, true) else { return 1 };
+                if lparam == 0 || with_tip(ctx, hwnd, |t| t.tracking || !t.active) {
+                    return 1;
+                }
+                let index = named(ctx, memory, hwnd, lparam, false, true).map(|(index, _)| index);
                 with_tip(ctx, hwnd, |t| {
-                    t.track_tool = Some(index);
+                    t.track_tool = index;
                     t.tracking = true;
                 });
-                show(ctx, memory, hwnd, true);
+                if index.is_some() {
+                    show(ctx, memory, hwnd, true);
+                }
             } else {
                 track_hide(ctx, memory, hwnd);
                 with_tip(ctx, hwnd, |t| {

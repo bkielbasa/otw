@@ -181,7 +181,10 @@ fn resting_on_a_tool_shows_its_tip_and_leaving_hides_it() {
     assert_eq!((width, height), (face.text_width(b"Open a file") + 2 * NORMAL_TEXT_MARGIN + 2, face.height + 2 + 2), "its text and 6 by a line and 4, as Windows (#885)");
     assert!(ex & crate::win32::user::WS_EX_TOPMOST != 0 && ex & WS_EX_TOOLWINDOW != 0);
     assert_eq!(active, PARENT, "not activated");
-    assert_eq!(send(&ctx, &mut p, tip, TTM_GETCURRENTTOOLA, 0, 0), 1);
+    // A 32-bit program: a pointer to the tooltip's record of the tool
+    // (tip1310.c, #1311: "current(NULL) W pointer A pointer").
+    let record = send(&ctx, &mut p, tip, TTM_GETCURRENTTOOLA, 0, 0);
+    assert!(record >= 0x10000 && record == with_tip(&ctx, tip, |t| t.tools[0].record), "{record:#x}");
     let mut buffer = [0u8; 32];
     let _ = p.write_bytes(BUF, &buffer);
     assert_eq!(send(&ctx, &mut p, tip, 0x000D, 32, BUF), 11, "WM_GETTEXT: the text shown");

@@ -445,41 +445,17 @@ impl Probe {
     }
 }
 
-/// What OTW does not follow (#1310, #1311), taken out of a line of
-/// either side: a 32-bit TTM_GETCURRENTTOOL without a TTTOOLINFO answers
-/// a pointer (any nonzero here); TTM_HITTESTW gives the tooltip's own
-/// copy of the text in lpszText (OTW copies it into the program's
-/// buffer); the A messages' tools carry flag 0x200; after a refused
-/// TTM_TRACKACTIVATE one with a V2 TTTOOLINFO shows nothing.
-fn plain(line: &str, hit_w: bool) -> String {
+/// A line with the pointer a 32-bit TTM_GETCURRENTTOOL without a
+/// TTTOOLINFO answers as "pointer": its value differs between runs (and
+/// is OTW's own record of the tool here, #1311).
+fn plain(line: &str) -> String {
     let mut out = line.to_string();
-    if hit_w {
-        out = out.replace(" lpszText=other", "");
-        if let Some(at) = out.find(" text '") {
-            out.truncate(at);
-        }
-    }
-    let mut words: Vec<String> = Vec::new();
-    for given in out.split(' ') {
-        let after_flags = words.last().is_some_and(|w| w == "flags");
-        let masked = |v: &str| u32::from_str_radix(v, 16).ok().map(|v| hex(u64::from(v & !0x200)));
-        let word = match (given.strip_prefix("uFlags=0x"), given.strip_prefix("0x")) {
-            (Some(v), _) => masked(v).map(|v| format!("uFlags={v}")),
-            (_, Some(v)) if after_flags => masked(v),
-            _ => None,
-        };
-        words.push(word.unwrap_or_else(|| given.to_string()));
-    }
-    let mut out = words.join(" ");
     if let Some(at) = out.find("(without ") {
         let rest = &out[at + 9..];
         let end = rest.find(')').unwrap();
-        if &rest[..end] != "0" {
-            out = format!("{}(without nonzero){}", &out[..at], &rest[end + 1..]);
+        if rest[..end].parse::<u32>().is_ok_and(|v| v >= 0x10000) {
+            out = format!("{}(without pointer){}", &out[..at], &rest[end + 1..]);
         }
-    }
-    for state in ["shown", "hidden"] {
-        out = out.replace(&format!("(on with V2: tip {state})"), "(on with V2: tip ?)");
     }
     out
 }
@@ -523,16 +499,9 @@ fn tool_info_sizes_follow_windows() {
         let got = replay(x64, themed);
         let got: Vec<&str> = got.lines().collect();
         assert_eq!(got.len(), want.len(), "{name}: lines");
-        let mut wide = true;
         for (w, g) in want.iter().zip(&got) {
-            if w.starts_with("A size") {
-                wide = false;
-            } else if w.starts_with("W size") || w.starts_with("part 3") {
-                wide = true;
-            }
-            let hit_w = wide && w.starts_with("  HITTEST");
             checked += 1;
-            let (w, g) = (plain(w, hit_w), plain(g, hit_w));
+            let (w, g) = (plain(w), plain(g));
             if w != g {
                 wrong.push(format!("{name}\n  windows: {w}\n  otw:     {g}"));
             }

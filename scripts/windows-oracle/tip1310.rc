@@ -1,0 +1,5 @@
+/* tip1310.c's string resource: a tool's text given as a resource id. */
+STRINGTABLE
+BEGIN
+    101, "res"
+END

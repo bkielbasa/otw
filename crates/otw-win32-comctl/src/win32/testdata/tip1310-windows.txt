@@ -1,0 +1,153 @@
+comctl32 5, 64-bit
+part 1: lpszText given back
+T1 W 'wide': flags W 0x50 A 0x50
+  hitW buffer 1 own W'wide'; again 1 own(same) W'wide'; NULL 1 own(same) W'wide'
+  hitA buffer 1 buffer A'wide'; NULL 1 NULL
+  getW 1 NULL; getA 1 NULL; enumW 1 NULL; enumA 1 NULL; currentW 1 NULL; currentA 1 NULL
+  current(NULL) W 1 A 1
+  away: current(NULL) 1
+T2 A 'ansi' (parent W): flags W 0x250 A 0x250
+  hitW buffer 1 own W'ansi'; again 1 own(same) W'ansi'; NULL 1 own(same) W'ansi'
+  hitA buffer 1 buffer A'ansi'; NULL 1 NULL
+  getW 1 NULL; getA 1 NULL; enumW 1 NULL; enumA 1 NULL; currentW 1 NULL; currentA 1 NULL
+  current(NULL) W 1 A 1
+  away: current(NULL) 1
+T3 A 'ansi2' (parent A): flags W 0x210 A 0x210
+  hitW buffer 1 own W'ansi2'; again 1 own(same) W'ansi2'; NULL 1 own(same) W'ansi2'
+  hitA buffer 1 buffer A'ansi2'; NULL 1 NULL
+  getW 1 NULL; getA 1 NULL; enumW 1 NULL; enumA 1 NULL; currentW 1 NULL; currentA 1 NULL
+  current(NULL) W 1 A 1
+  away: current(NULL) 1
+T4 W callback: flags W 0x50 A 0x50
+  hitW buffer 1 callback asks 1; again 1 callback asks 1; NULL 1 callback asks 1
+  hitA buffer 1 callback asks 1; NULL 1 callback asks 1
+  getW 1 callback; getA 1 callback; enumW 1 callback; enumA 1 callback; currentW 1 callback; currentA 1 callback
+  current(NULL) W 1 A 1
+  away: current(NULL) 1
+T5 A callback (parent A): flags W 0x10 A 0x10
+  hitW buffer 1 callback asks 1; again 1 callback asks 1; NULL 1 callback asks 1
+  hitA buffer 1 callback asks 1; NULL 1 callback asks 1
+  getW 1 callback; getA 1 callback; enumW 1 callback; enumA 1 callback; currentW 1 callback; currentA 1 callback
+  current(NULL) W 1 A 1
+  away: current(NULL) 1
+T6 W resource 101: flags W 0x50 A 0x50
+  hitW buffer 1 101; again 1 101; NULL 1 101
+  hitA buffer 1 101; NULL 1 101
+  getW 1 101; getA 1 101; enumW 1 101; enumA 1 101; currentW 1 101; currentA 1 101
+  current(NULL) W 1 A 1
+  away: current(NULL) 1
+T7 A resource 101 (parent A): flags W 0x10 A 0x10
+  hitW buffer 1 101; again 1 101; NULL 1 101
+  hitA buffer 1 101; NULL 1 101
+  getW 1 101; getA 1 101; enumW 1 101; enumA 1 101; currentW 1 101; currentA 1 101
+  current(NULL) W 1 A 1
+  away: current(NULL) 1
+T8 W NULL: flags W 0x50 A 0x50
+  hitW buffer 1 NULL; again 1 NULL; NULL 1 NULL
+  hitA buffer 1 NULL; NULL 1 NULL
+  getW 1 NULL; getA 1 NULL; enumW 1 NULL; enumA 1 NULL; currentW 1 NULL; currentA 1 NULL
+  current(NULL) W 1 A 1
+  away: current(NULL) 1
+T9 A NULL (parent A): flags W 0x10 A 0x10
+  hitW buffer 1 NULL; again 1 NULL; NULL 1 NULL
+  hitA buffer 1 NULL; NULL 1 NULL
+  getW 1 NULL; getA 1 NULL; enumW 1 NULL; enumA 1 NULL; currentW 1 NULL; currentA 1 NULL
+  current(NULL) W 1 A 1
+  away: current(NULL) 1
+T10 W '': flags W 0x50 A 0x50
+  hitW buffer 1 own A''; again 1 own(same) A''; NULL 1 own(same) A''
+  hitA buffer 1 buffer A''; NULL 1 NULL
+  getW 1 NULL; getA 1 NULL; enumW 1 NULL; enumA 1 NULL; currentW 1 NULL; currentA 1 NULL
+  current(NULL) W 1 A 1
+  away: current(NULL) 1
+T11 W 'w', SETTOOLINFOA 'seta': flags W 0x210 A 0x210
+  hitW buffer 1 own W'seta'; again 1 own(same) W'seta'; NULL 1 own(same) W'seta'
+  hitA buffer 1 buffer A'seta'; NULL 1 NULL
+  getW 1 NULL; getA 1 NULL; enumW 1 NULL; enumA 1 NULL; currentW 1 NULL; currentA 1 NULL
+  current(NULL) W 1 A 1
+  away: current(NULL) 1
+T12 A 'a', SETTOOLINFOW 'setw': flags W 0x10 A 0x10
+  hitW buffer 1 own W'setw'; again 1 own(same) W'setw'; NULL 1 own(same) W'setw'
+  hitA buffer 1 buffer A'setw'; NULL 1 NULL
+  getW 1 NULL; getA 1 NULL; enumW 1 NULL; enumA 1 NULL; currentW 1 NULL; currentA 1 NULL
+  current(NULL) W 1 A 1
+  away: current(NULL) 1
+T13 A 'a', UPDATETIPTEXTW 'updw': flags W 0x210 A 0x210
+  hitW buffer 1 own W'updw'; again 1 own(same) W'updw'; NULL 1 own(same) W'updw'
+  hitA buffer 1 buffer A'updw'; NULL 1 NULL
+  getW 1 NULL; getA 1 NULL; enumW 1 NULL; enumA 1 NULL; currentW 1 NULL; currentA 1 NULL
+  current(NULL) W 1 A 1
+  away: current(NULL) 1
+T14 W 'w', UPDATETIPTEXTA 'upda': flags W 0x50 A 0x50
+  hitW buffer 1 own W'upda'; again 1 own(same) W'upda'; NULL 1 own(same) W'upda'
+  hitA buffer 1 buffer A'upda'; NULL 1 NULL
+  getW 1 NULL; getA 1 NULL; enumW 1 NULL; enumA 1 NULL; currentW 1 NULL; currentA 1 NULL
+  current(NULL) W 1 A 1
+  away: current(NULL) 1
+T15 W 'flag' with flag 0x200: flags W 0x250 A 0x250
+  hitW buffer 1 own W'flag'; again 1 own(same) W'flag'; NULL 1 own(same) W'flag'
+  hitA buffer 1 buffer A'flag'; NULL 1 NULL
+  getW 1 NULL; getA 1 NULL; enumW 1 NULL; enumA 1 NULL; currentW 1 NULL; currentA 1 NULL
+  current(NULL) W 1 A 1
+  away: current(NULL) 1
+T16 A 'a', UPDATETIPTEXTA callback: flags W 0x210 A 0x210
+  hitW buffer 1 callback asks 1; again 1 callback asks 1; NULL 1 callback asks 1
+  hitA buffer 1 callback asks 1; NULL 1 callback asks 1
+  getW 1 callback; getA 1 callback; enumW 1 callback; enumA 1 callback; currentW 1 callback; currentA 1 callback
+  current(NULL) W 1 A 1
+  away: current(NULL) 1
+T17 A 'a', SETTOOLINFOA callback: flags W 0x10 A 0x10
+  hitW buffer 1 callback asks 1; again 1 callback asks 1; NULL 1 callback asks 1
+  hitA buffer 1 callback asks 1; NULL 1 callback asks 1
+  getW 1 callback; getA 1 callback; enumW 1 callback; enumA 1 callback; currentW 1 callback; currentA 1 callback
+  current(NULL) W 1 A 1
+  away: current(NULL) 1
+T18 W 'w', UPDATETIPTEXTW callback: flags W 0x50 A 0x50
+  hitW buffer 1 callback asks 1; again 1 callback asks 1; NULL 1 callback asks 1
+  hitA buffer 1 callback asks 1; NULL 1 callback asks 1
+  getW 1 callback; getA 1 callback; enumW 1 callback; enumA 1 callback; currentW 1 callback; currentA 1 callback
+  current(NULL) W 1 A 1
+  away: current(NULL) 1
+T19 A resource, UPDATETIPTEXTA 'updr': flags W 0x10 A 0x10
+  hitW buffer 1 own W'updr'; again 1 own(same) W'updr'; NULL 1 own(same) W'updr'
+  hitA buffer 1 buffer A'updr'; NULL 1 NULL
+  getW 1 NULL; getA 1 NULL; enumW 1 NULL; enumA 1 NULL; currentW 1 NULL; currentA 1 NULL
+  current(NULL) W 1 A 1
+  away: current(NULL) 1
+copy lifetime (T1):
+1 own W'wide'
+  current(NULL) twice: same
+  current(NULL) on T2: same as T1's
+  UPDATETIPTEXTW 'wider text': hitW 1 own W'wider text'; old pointer now W'wide'
+  same text again: hitW 1 own W'wider text'
+  same text through A: hitW 1 own W'wider text'; flags W 0x50
+  SETTOOLINFOW 'set': hitW 1 own W'set'; flags W 0x10
+  GETTOOLINFOW with a buffer leaves it: hitW 1 own(same) W'set'
+  DELTOOL: old pointer now W'set'
+part 2: TTM_TRACKACTIVATE
+on5 on6 off6 offN: [show 5] on5->1 shown 25; on6->1 shown 25; [pop 5] off6->1 hidden; offN->1 hidden;
+on5 on5 offN: [show 5] on5->1 shown 25; on5->1 shown 25; [pop 5] offN->1 hidden;
+onX on5 offN on5 offN: onX->1 hidden; on5->1 hidden; offN->1 hidden; [show 5] on5->1 shown 25; [pop 5] offN->1 hidden;
+onX pos on5 offN: onX->1 hidden; pos->0 hidden; on5->1 hidden; offN->1 hidden;
+onX offX on5 offN: onX->1 hidden; offX->1 hidden; [show 5] on5->1 shown 25; [pop 5] offN->1 hidden;
+on99 on5 offN on5: on99->1 hidden; on5->1 hidden; offN->1 hidden; [show 5] on5->1 shown 25;
+onN on5 offN on5: onN->1 hidden; [show 5] on5->1 shown 25; [pop 5] offN->1 hidden; [show 5] on5->1 shown 25;
+on0 on5 offN on5: [show 5] on0->1 shown 25; on5->1 shown 25; [pop 5] offN->1 hidden; [show 5] on5->1 shown 25;
+on5 onX on6 offN on6 offN: [show 5] on5->1 shown 25; onX->1 shown 25; on6->1 shown 25; [pop 5] offN->1 hidden; [show 6] on6->1 shown 60; [pop 6] offN->1 hidden;
+on5 on99 on6 offN: [show 5] on5->1 shown 25; on99->1 shown 25; on6->1 shown 25; [pop 5] offN->1 hidden;
+on5 off6 offN: [show 5] on5->1 shown 25; [pop 5] off6->1 hidden; offN->1 hidden;
+on5 offX offN: [show 5] on5->1 shown 25; [pop 5] offX->1 hidden; offN->1 hidden;
+on5 off5 on6 offN: [show 5] on5->1 shown 25; [pop 5] off5->1 hidden; [show 6] on6->1 shown 60; [pop 6] offN->1 hidden;
+on6 del6 on5 offN on5 offN: [show 6] on6->1 shown 60; [pop 6] del6->0 hidden; on5->1 hidden; offN->1 hidden; [show 5] on5->1 shown 25; [pop 5] offN->1 hidden;
+on5 upd5 offN: [show 5] on5->1 shown 25; [show 5] upd5->0 shown 105; [pop 5] offN->1 hidden;
+onX upd5 on5 offN: onX->1 hidden; upd5->0 hidden; on5->1 hidden; offN->1 hidden;
+on5 act0 on6 act1 on6 offN: [show 5] on5->1 shown 25; [pop 5] act0->0 hidden; on6->1 hidden; act1->0 hidden; [show 6] on6->1 shown 60; [pop 6] offN->1 hidden;
+act0 on5 offN: act0->0 hidden; on5->1 hidden; offN->1 hidden;
+part 3: sizes, missing resources, empty strings
+T1 A 'ansi' (parent W): flags 0x250; hitW 1 id 1 cbSize 64 flags 0x250 own W'ansi'; hitA 1 id 1 cbSize 64 flags 0x250 buffer A'ansi';
+T2 W resource 999 (none): flags 0x50; hitW 0; hitA 0;
+T3 A '' (parent A): flags 0x210; hitW 1 id 3 cbSize 64 flags 0x210 own A''; hitA 1 id 3 cbSize 64 flags 0x210 buffer A'';
+T4 W '': flags 0x50; hitW 1 id 4 cbSize 64 flags 0x50 own A''; hitA 1 id 4 cbSize 64 flags 0x50 buffer A'';
+T5 A 'ansi' (parent A): flags 0x210; hitW 1 id 5 cbSize 64 flags 0x210 own W'ansi'; hitA 1 id 5 cbSize 64 flags 0x210 buffer A'ansi';
+tip of T1 shown: T2 hitW 1 id 2 cbSize 64 flags 0x50 999; T3 hitW 1 id 3 cbSize 64 flags 0x210 own A''; T4 hitW 1 id 4 cbSize 64 flags 0x50 own A'';
+done

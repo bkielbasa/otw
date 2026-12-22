@@ -470,8 +470,8 @@ pub(super) fn icon_indirect_image(ctx: &ApiContext, memory: &mut dyn GuestMemory
 /// For tests: a module at `base` (a PE image's headers) whose resources
 /// hold one resource, of type `kind` and id `name`, with `data` at RVA
 /// 0x2000 (`find_resource` gives `base + 0x2000`).
-#[cfg(test)]
-pub(crate) fn resource_module(memory: &mut dyn GuestMemory, base: u32, kind: u32, name: u32, data: &[u8]) {
+#[cfg(any(test, feature = "testing"))]
+pub fn resource_module(memory: &mut dyn GuestMemory, base: u32, kind: u32, name: u32, data: &[u8]) {
     let _ = memory.write_u32(base + 0x3c, 0x80);
     let _ = memory.write_bytes(base + 0x80, b"PE\0\0");
     let optional = base + 0x98;
