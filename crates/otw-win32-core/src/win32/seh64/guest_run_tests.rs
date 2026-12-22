@@ -205,6 +205,7 @@ fn a_debug_strings_exception_goes_to_the_vectored_handlers_in_guest_code() {
     // What the handlers saw: (handler, code, the context's RIP and
     // RSP, the ANSI string it points at), and how often the call was
     // made.
+    let shapes = core::cell::RefCell::new(Vec::<(u32, u32, u32)>::new());
     let said = |name: &str, continuing: &[u64]| {
         let wide = name == "OutputDebugStringW";
         let thunk = crate::win32::kernel32::import_thunk(&ctx, "KERNEL32.dll", name).unwrap() as u64;
@@ -228,6 +229,7 @@ fn a_debug_strings_exception_goes_to_the_vectored_handlers_in_guest_code() {
                 let (record, context) = (rd64(memory, args[0]) as u32, rd64(memory, args[0] + 8) as u32);
                 let at = ctx_read(memory, context);
                 let code = rd32(memory, record as u64);
+                shapes.borrow_mut().push((code, rd32(memory, record as u64 + 4), rd32(memory, record as u64 + 0x18)));
                 // The ANSI string: the second parameter of the ANSI
                 // exception, the fourth of the wide one.
                 let string = rd64(memory, record as u64 + 0x20 + if code == WIDE_C { 24 } else { 8 }) as u32;
@@ -248,10 +250,22 @@ fn a_debug_strings_exception_goes_to_the_vectored_handlers_in_guest_code() {
     };
     // A: its one exception to each handler, then the call returns.
     let (seen, made, thunk) = said("OutputDebugStringA", &[]);
+    // Windows' records (#1446): flags 0x80, EXCEPTION_SOFTWARE_ORIGINATE.
+    let windows = include_str!("../testdata/wait1382-windows.txt");
+    let record = |case: &str, nth: &str| -> (u32, u32, u32) {
+        let line = windows.lines().find(|l| l.starts_with(&format!("x64 dbg {case} #{nth}:"))).unwrap();
+        let word = |key: &str| line.split(' ').skip_while(|w| *w != key).nth(1).unwrap().to_string();
+        (u32::from_str_radix(word("code").trim_start_matches("0x"), 16).unwrap(), word("flags").parse().unwrap(), word("n").parse().unwrap())
+    };
+    assert_eq!(*shapes.borrow(), [record("ods_a", "1"); 2], "A's two handlers");
+    shapes.borrow_mut().clear();
     assert_eq!(seen, [(0x5000, ANSI_C, thunk, SP, b"Hi".to_vec()), (0x5100, ANSI_C, thunk, SP, b"Hi".to_vec())]);
     assert_eq!(made, 2);
     // W: the wide exception, and as nobody continued it the ANSI one.
     let (seen, made, thunk) = said("OutputDebugStringW", &[]);
+    let wide_ansi = [record("ods_w", "1"), record("ods_w", "2")];
+    assert_eq!(*shapes.borrow(), [wide_ansi[0], wide_ansi[0], wide_ansi[1], wide_ansi[1]], "W's wide, then ANSI");
+    assert_eq!(wide_ansi[0].1, 0x80);
     assert_eq!(seen.iter().map(|s| (s.0, s.1)).collect::<Vec<_>>(), [(0x5000, WIDE_C), (0x5100, WIDE_C), (0x5000, ANSI_C), (0x5100, ANSI_C)]);
     assert!(seen.iter().all(|s| (s.2, s.3, s.4.as_slice()) == (thunk, SP, &b"Hi"[..])), "{seen:x?}");
     assert_eq!(made, 3);

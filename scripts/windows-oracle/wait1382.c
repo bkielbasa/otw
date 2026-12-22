@@ -447,6 +447,65 @@ static void run_nc(const char *self, const char *w, const char *h) {
     CloseHandle(pi.hThread);
 }
 
+/* ── round 4: OutputDebugString's exceptions and the like (#1446) ── */
+
+static const char *dbg_how;
+static LONG dbg_calls;
+
+static LONG CALLBACK dbg_veh(EXCEPTION_POINTERS *e) {
+    EXCEPTION_RECORD *r = e->ExceptionRecord;
+    DWORD i;
+    LONG n = InterlockedIncrement(&dbg_calls);
+    printf("dbg %s #%ld: code 0x%08lX flags %lu n %lu", dbg_how, n, r->ExceptionCode, r->ExceptionFlags,
+           r->NumberParameters);
+    for (i = 0; i < r->NumberParameters && i < 4; i++) {
+        ULONG_PTR v = r->ExceptionInformation[i];
+        if (v > 0x10000 && (v >> 20) != 0) printf(" p%lu ptr", i);
+        else printf(" p%lu 0x%llX", i, (unsigned long long)v);
+    }
+    where(r->ExceptionAddress);
+    printf(" chain %s\n", r->ExceptionRecord ? "set" : "0");
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+
+static void dbg_child(void) {
+    first_addr = NULL;
+    AddVectoredExceptionHandler(1, dbg_veh);
+    if (!strcmp(dbg_how, "ods_a")) OutputDebugStringA("hello");
+    else if (!strcmp(dbg_how, "ods_w")) OutputDebugStringW(L"hello");
+    else if (!strcmp(dbg_how, "ods_a_empty")) OutputDebugStringA("");
+    else if (!strcmp(dbg_how, "raise0")) RaiseException(0xE0001446, 0, 0, NULL);
+    else if (!strcmp(dbg_how, "raise1")) RaiseException(0xE0001446, EXCEPTION_NONCONTINUABLE, 0, NULL);
+    else if (!strcmp(dbg_how, "thrname")) {
+        ULONG_PTR info[4] = { 0x1000, (ULONG_PTR)"name", (ULONG_PTR)-1, 0 };
+        __try { RaiseException(0x406D1388, 0, 4, info); } __except (EXCEPTION_EXECUTE_HANDLER) { }
+    }
+    else if (!strcmp(dbg_how, "ctrlc")) {
+        __try { RaiseException(DBG_CONTROL_C, 0, 0, NULL); } __except (EXCEPTION_EXECUTE_HANDLER) { }
+    }
+    printf("dbg %s end\n", dbg_how);
+}
+
+static void run_dbg(const char *self, const char *h) {
+    char cmd[MAX_PATH + 64];
+    STARTUPINFOA si;
+    PROCESS_INFORMATION pi;
+    DWORD code = 0;
+
+    memset(&si, 0, sizeof si);
+    si.cb = sizeof si;
+    sprintf(cmd, "\"%s\" dbg %s", self, h);
+    if (!CreateProcessA(NULL, cmd, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi)) {
+        printf("dbg %s exit: start err %lu\n", h, GetLastError());
+        return;
+    }
+    WaitForSingleObject(pi.hProcess, 30000);
+    GetExitCodeProcess(pi.hProcess, &code);
+    printf("dbg %s exit: 0x%lX\n", h, code);
+    CloseHandle(pi.hProcess);
+    CloseHandle(pi.hThread);
+}
+
 static void run(const char *self, const char *s, const char *k) {
     char cmd[MAX_PATH + 64];
     STARTUPINFOA si;
@@ -499,6 +558,20 @@ int main(int argc, char **argv) {
         nc_who = argv[2];
         nc_how = argv[3];
         nc_child();
+        fflush(stdout);
+        ExitProcess(0);
+    }
+    if (argc == 3 && !strcmp(argv[1], "dbg")) {
+        dbg_how = argv[2];
+        dbg_child();
+        fflush(stdout);
+        ExitProcess(0);
+    }
+    if (argc == 2 && !strcmp(argv[1], "round4")) {
+        static const char *dbg_hows[] = { "ods_a", "ods_w", "ods_a_empty", "raise0", "raise1", "thrname", "ctrlc" };
+        GetModuleFileNameA(NULL, self, MAX_PATH);
+        printf("ptr %u\n", (unsigned)(sizeof(void *) * 8));
+        for (i = 0; i < N(dbg_hows); i++) run_dbg(self, dbg_hows[i]);
         fflush(stdout);
         ExitProcess(0);
     }

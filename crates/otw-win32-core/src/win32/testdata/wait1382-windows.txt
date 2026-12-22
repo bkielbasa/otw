@@ -1070,3 +1070,43 @@ x86 nc veh hw exc #1: code 0xC0000005 flags 0 n 2 p0 0x1 p1 0x0 addr first chain
 x86 nc veh hw caught 0xC0000005
 x86 nc veh hw end
 x86 nc veh hw exit: 0x0
+x64 dbg ods_a #1: code 0x40010006 flags 128 n 2 p0 0x6 p1 ptr addr KERNELBASE.dll chain 0
+x64 dbg ods_a end
+x64 dbg ods_a exit: 0x0
+x64 dbg ods_w #1: code 0x4001000A flags 128 n 4 p0 0x6 p1 ptr p2 0x6 p3 ptr addr KERNELBASE.dll chain 0
+x64 dbg ods_w #2: code 0x40010006 flags 128 n 2 p0 0x6 p1 ptr addr KERNELBASE.dll chain 0
+x64 dbg ods_w end
+x64 dbg ods_w exit: 0x0
+x64 dbg ods_a_empty #1: code 0x40010006 flags 128 n 2 p0 0x1 p1 ptr addr KERNELBASE.dll chain 0
+x64 dbg ods_a_empty end
+x64 dbg ods_a_empty exit: 0x0
+x64 dbg raise0 #1: code 0xE0001446 flags 128 n 0 addr KERNELBASE.dll chain 0
+x64 dbg raise0 exit: 0xE0001446
+x64 dbg raise1 #1: code 0xE0001446 flags 129 n 0 addr KERNELBASE.dll chain 0
+x64 dbg raise1 exit: 0xE0001446
+x64 dbg thrname #1: code 0x406D1388 flags 128 n 4 p0 0x1000 p1 ptr p2 ptr p3 0x0 addr KERNELBASE.dll chain 0
+x64 dbg thrname end
+x64 dbg thrname exit: 0x0
+x64 dbg ctrlc #1: code 0x40010005 flags 128 n 0 addr KERNELBASE.dll chain 0
+x64 dbg ctrlc end
+x64 dbg ctrlc exit: 0x0
+x86 dbg ods_a #1: code 0x40010006 flags 0 n 2 p0 0x6 p1 ptr addr KERNELBASE.dll chain 0
+x86 dbg ods_a end
+x86 dbg ods_a exit: 0x0
+x86 dbg ods_w #1: code 0x4001000A flags 0 n 4 p0 0x6 p1 ptr p2 0x6 p3 ptr addr KERNELBASE.dll chain 0
+x86 dbg ods_w #2: code 0x40010006 flags 0 n 2 p0 0x6 p1 ptr addr KERNELBASE.dll chain 0
+x86 dbg ods_w end
+x86 dbg ods_w exit: 0x0
+x86 dbg ods_a_empty #1: code 0x40010006 flags 0 n 2 p0 0x1 p1 ptr addr KERNELBASE.dll chain 0
+x86 dbg ods_a_empty end
+x86 dbg ods_a_empty exit: 0x0
+x86 dbg raise0 #1: code 0xE0001446 flags 0 n 0 addr KERNELBASE.dll chain 0
+x86 dbg raise0 exit: 0xE0001446
+x86 dbg raise1 #1: code 0xE0001446 flags 1 n 0 addr KERNELBASE.dll chain 0
+x86 dbg raise1 exit: 0xE0001446
+x86 dbg thrname #1: code 0x406D1388 flags 0 n 4 p0 0x1000 p1 ptr p2 ptr p3 0x0 addr KERNELBASE.dll chain 0
+x86 dbg thrname end
+x86 dbg thrname exit: 0x0
+x86 dbg ctrlc #1: code 0x40010005 flags 0 n 0 addr KERNELBASE.dll chain 0
+x86 dbg ctrlc end
+x86 dbg ctrlc exit: 0x0

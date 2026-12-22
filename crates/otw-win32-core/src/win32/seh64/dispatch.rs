@@ -49,7 +49,9 @@ pub fn raise_to_vectored(ctx: &ApiContext, memory: &mut dyn GuestMemory, inside:
         let mut regs = memory.full_registers().unwrap_or_default();
         regs.rip = inside as u64;
         let sp = regs.gpr[4] as u32;
-        let bytes = context64::record(code, 0, regs.rip, params);
+        // An x64 RaiseException's record has EXCEPTION_SOFTWARE_ORIGINATE
+        // (OutputDebugString raises through it in KERNELBASE; #1446).
+        let bytes = context64::record(code, EH_SOFTWARE_ORIGINATE, regs.rip, params);
         let (record, context) = (alloc(ctx, context64::RECORD_SIZE), alloc(ctx, ctx_size(false)));
         let _ = memory.write_bytes(record, &bytes);
         ctx_write(memory, context, &regs, false);
@@ -77,7 +79,7 @@ pub fn raise_to_vectored(ctx: &ApiContext, memory: &mut dyn GuestMemory, inside:
             }
             None => caller(memory),
         };
-        let bytes = context64::record(code, 0, reg_pc(arm64, &regs), params);
+        let bytes = context64::record(code, if arm64 { 0 } else { EH_SOFTWARE_ORIGINATE }, reg_pc(arm64, &regs), params);
         let (record, context, pointers) = (alloc(ctx, context64::RECORD_SIZE), alloc(ctx, ctx_size(arm64)), alloc(ctx, 16));
         let _ = memory.write_bytes(record, &bytes);
         ctx_write(memory, context, &regs, false);
