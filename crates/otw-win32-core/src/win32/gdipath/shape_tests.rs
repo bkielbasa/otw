@@ -1031,10 +1031,9 @@ const MITERS: &str = include_str!("../testdata/caps1233-miter-windows.txt");
 /// canvas's middle: the pixels the call drew and WidenPath's outline of
 /// its path to the sixteenth. Under a turn a square cap's length counts
 /// the line's logical units along the turned axes, and a Polygon and a
-/// path are widened in sixteenths as without one.
-///
-/// Not Windows' yet: under a turn, pens 7 pixels wide and more (#1256), whose nib
-/// (the flattened ellipse) turns with the transform.
+/// path are widened in sixteenths as without one; pens 7 pixels wide and
+/// more have the nib built turned (#1256, `fixed::turned_nib`). All 576
+/// are Windows'.
 #[test]
 fn mitred_polylines_turned_or_not_are_windows_pixels_and_outlines() {
     const FIGURES: [(&str, &[(u32, u32)]); 8] = [
@@ -1116,8 +1115,8 @@ fn mitred_polylines_turned_or_not_are_windows_pixels_and_outlines() {
         t[3] += u32::from(dc.figures16() == windows);
     }
     let windows = concat!(
-        "rot30 miter: 64 48 64 48\nrot30 roundm: 64 42 64 42\nrot30 square: 64 48 64 48\n",
-        "rot45 miter: 64 51 64 51\nrot45 roundm: 64 44 64 43\nrot45 square: 64 51 64 51\n",
+        "rot30 miter: 64 64 64 64\nrot30 roundm: 64 64 64 64\nrot30 square: 64 64 64 64\n",
+        "rot45 miter: 64 64 64 64\nrot45 roundm: 64 64 64 64\nrot45 square: 64 64 64 64\n",
         "text miter: 64 64 64 64\ntext roundm: 64 64 64 64\ntext square: 64 64 64 64\n",
     );
     assert_eq!(table(&tally), windows, "setup pen: cases, drawn, path, outline");

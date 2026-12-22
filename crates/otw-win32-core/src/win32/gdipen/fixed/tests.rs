@@ -631,8 +631,8 @@ fn mitred_joins_off_the_axes_are_windows_outline_and_pixels() {
     }
     let table: String = tally.iter().map(|(k, v)| format!("{k}: {} {} {}\n", v[0], v[1], v[2])).collect();
     let windows = concat!(
-        "rot30 miter: 64 48 48\nrot30 roundm: 64 42 42\nrot30 square: 64 48 48\n",
-        "rot45 miter: 64 51 51\nrot45 roundm: 64 43 44\nrot45 square: 64 51 51\n",
+        "rot30 miter: 64 64 64\nrot30 roundm: 64 64 64\nrot30 square: 64 64 64\n",
+        "rot45 miter: 64 64 64\nrot45 roundm: 64 64 64\nrot45 square: 64 64 64\n",
         "text miter: 64 64 64\ntext roundm: 64 64 64\ntext square: 64 64 64\n",
     );
     assert_eq!(table, windows, "setup pen: cases, outline, pixels");
@@ -862,8 +862,8 @@ const CAPS1257: &str = include_str!("../../testdata/caps1257-cap-windows.txt");
 /// sixteenth and the pixels the call drew, tallied by narrow pens (2 to
 /// 6) and wide ones.
 ///
-/// Known differences: under the turn the pens 7 wide and more (#1256,
-/// their nib's vertices turned with the transform); in MM_TEXT the
+/// Pens 7 wide and more under the turn have the nib built turned (#1256,
+/// [`turned_nib`]). Known difference: in MM_TEXT the
 /// square-capped round-joined pens 4 to 6 wide of `zig`, whose second
 /// line runs along an edge of the nib and whose join Windows starts and
 /// ends at that edge's other vertex (the pixels are the same).
@@ -891,9 +891,9 @@ fn caps_and_joins_that_differ_are_windows_outline_and_pixels() {
     }
     let table: String = tally.iter().map(|(k, v)| format!("{k}: {} {} {}\n", v[0], v[1], v[2])).collect();
     let windows = concat!(
-        "rot30 roundb narrow: 95 95 95\nrot30 roundb wide: 114 0 0\n",
-        "rot30 roundm narrow: 95 95 95\nrot30 roundm wide: 114 0 0\n",
-        "rot30 squarej narrow: 95 95 95\nrot30 squarej wide: 114 12 12\n",
+        "rot30 roundb narrow: 95 95 95\nrot30 roundb wide: 114 114 114\n",
+        "rot30 roundm narrow: 95 95 95\nrot30 roundm wide: 114 114 114\n",
+        "rot30 squarej narrow: 95 95 95\nrot30 squarej wide: 114 114 114\n",
         "text roundb narrow: 95 95 95\ntext roundb wide: 114 114 114\n",
         "text roundm narrow: 95 95 95\ntext roundm wide: 114 114 114\n",
         "text squarej narrow: 95 92 95\ntext squarej wide: 114 114 114\n",
@@ -922,4 +922,53 @@ fn round_caps_of_a_mitred_pen_start_at_the_flat_sides() {
 fn square_caps_of_a_round_joined_pen_keep_the_round_joins() {
     let mine = outline(pen("squarej", (3, 3)), &[(160, 640), (480, 320), (800, 640)], false).unwrap();
     assert_eq!(mine, figures("127,641 159,673 488,344 480,320 456,328 801,673 833,641 504,312 487,297 472,296"));
+}
+
+
+/// The turn of the probes' XFORMs (caps1233, caps1257): cos and sin as
+/// floats, as `pen_turn` takes them.
+fn probe_turn(deg: f64) -> (f64, f64) {
+    let (c, s) = (deg.to_radians().cos() as f32 as f64, deg.to_radians().sin() as f32 as f64);
+    (c / c.hypot(s), s / c.hypot(s))
+}
+
+/// The nib of a wide pen under a turn (#1256), as the round caps of the
+/// mitred pens of caps1233 and caps1257 show its vertices: the ellipse
+/// built in the turned frame, its half axes twice to the nearest
+/// sixteenth and halved upwards (7 wide turned 30: U = (49, 28) for
+/// (48.497, 28)), the control points ceil(k W) from the ends (8 wide:
+/// the first quarter's middle is (62, -16), the second's (-17, -62), not
+/// a quarter turn of each other), -U last; none up to six pixels.
+#[test]
+fn a_turned_nib_is_the_ellipse_built_turned() {
+    let t30 = probe_turn(30.0);
+    let cases: [(i32, f64, &[P16]); 4] = [
+        (7, 30.0, &[(-15, -55), (28, -49), (55, -15), (49, 28), (15, 55), (-28, 49), (-55, 15), (-49, -28)]),
+        (8, 30.0, &[(-17, -62), (32, -56), (62, -16), (56, 32), (17, 62), (-32, 56), (-62, 16), (-56, -32)]),
+        (11, 30.0, &[(-22, -85), (44, -76), (85, -22), (76, 44), (22, 85), (-44, 76), (-85, 22), (-76, -44)]),
+        (8, 45.0, &[(0, -65), (46, -46), (66, 0), (46, 46), (0, 65), (-46, 46), (-66, 0), (-46, -46)]),
+    ];
+    for (w, deg, windows) in cases {
+        assert_eq!(turned_nib((w, w), (8 * w, 8 * w), probe_turn(deg)).unwrap(), windows, "{w} turned {deg}");
+    }
+    let twelve = turned_nib((12, 12), (96, 96), t30).unwrap();
+    assert_eq!(twelve.len(), 12);
+    for p in [(-95, -12), (-83, -48), (-25, -92), (12, -95), (48, -83), (93, -24), (95, 12), (83, 48), (25, 92), (-12, 95), (-48, 83), (-93, 24)] {
+        assert!(twelve.contains(&p), "{p:?}");
+    }
+    assert_eq!(turned_nib((6, 6), (48, 48), t30), None);
+    assert_eq!(turned_nib((7, 7), (56, 56), (1.0, 0.0)), None);
+}
+
+/// A flat side on the edge into the vertex where the turned nib's halves
+/// meet rounds its middle down (#1256, caps1257 "rot30 roundb 11 down":
+/// the line 688,208 to 336,817 starts at 768,248, the exact point 76.09
+/// sixteenths across; caps1233 "rot45 miter 12 vee": its second line's
+/// right side is 597,278 from 693,286).
+#[test]
+fn a_flat_side_by_the_turned_nibs_seam_rounds_down() {
+    let nib11 = turned_nib((11, 11), (88, 88), probe_turn(30.0)).unwrap();
+    assert_eq!(flat_side(&nib11, (-352, 609)), (80, 40));
+    let nib12 = turned_nib((12, 12), (96, 96), probe_turn(45.0)).unwrap();
+    assert_eq!(flat_side(&nib12, (-68, 520)), (96, 8));
 }

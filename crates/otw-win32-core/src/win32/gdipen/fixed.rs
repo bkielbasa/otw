@@ -11,6 +11,8 @@
 //!   ([`tables::NIBS`]), and from seven the ellipse of the pen's radii
 //!   as Ellipse puts it in a path and FlattenPath flattens it (half of
 //!   it, the rest mirrored; [`nib`]), whatever the radii (caps1081).
+//!   Under a world transform that turns, that ellipse is built in the
+//!   turned frame ([`turned_nib`], #1256).
 //! - A round cap at A for a line in direction d: the nib's vertex L
 //!   furthest to the line's left (n = (dy, -dx); ties to the largest x,
 //!   then y), R = -L. The outline starts at A + L snapped to the nearest
@@ -175,6 +177,57 @@ pub fn nib(size: (i32, i32), radius: (i32, i32)) -> Vec<P16> {
     all.sort_by(|a, b| angle(*a).partial_cmp(&angle(*b)).unwrap_or(core::cmp::Ordering::Equal));
     all.dedup();
     all
+}
+
+/// The nib of a pen seven pixels wide or more under a world transform
+/// that turns by `turn` (cos, sin): the pen's ellipse built in its own
+/// turned frame, as a turned Ellipse is, then flattened; None where the
+/// nib is not such an ellipse (up to six pixels, or no turn).
+///
+/// Measured (caps1233 `miter1233` and caps1257 `cap1257`, the round caps
+/// of mitred and bevelled pens 7 to 12 wide turned 30 and 45 degrees,
+/// whose outlines show every vertex, #1256): the half axes are U, the
+/// radius along the turned x, and V along the turned up, each component
+/// twice the exact value to the nearest sixteenth, then halved upwards
+/// before the sign (7 wide turned 30: U = (49, 28) for (48.497, 28), V =
+/// (28, -49); 11 wide: (76, 44) for (76.210, 44)). The quarter from U to
+/// V and the one from V to -U are Béziers whose control points are the
+/// ends plus or minus ceil(k W), W the other axis (the quarter from U
+/// has U + ceil(k V) and V + ceil(k U), the next V - ceil(k U) and -U +
+/// ceil(k V)), as each whole quarter of a turned Ellipse is built from
+/// its own corner; they are flattened ([`flatten_bezier`]) and the other
+/// half is their negation, as for the upright nib.
+pub fn turned_nib(size: (i32, i32), radius: (i32, i32), turn: (f64, f64)) -> Option<Vec<P16>> {
+    let (c, s) = turn;
+    if s == 0.0 || size.0 != size.1 || size.0 <= tables::NIBS.len() as i32 {
+        return None;
+    }
+    let (rx, ry) = (f64::from(radius.0.max(1)), f64::from(radius.1.max(1)));
+    let whole = |v: f64| {
+        let m = ((2.0 * v).abs() + 0.5).floor() as i32;
+        let m = (m + 1) / 2;
+        if v < 0.0 { -m } else { m }
+    };
+    let u = (whole(rx * c), whole(rx * s));
+    let v = (whole(ry * s), whole(-ry * c));
+    const MARGIN: f64 = 1e-9;
+    let k = 4.0 / 3.0 * (1.0 - core::f64::consts::FRAC_PI_4.cos()) / core::f64::consts::FRAC_PI_4.sin();
+    let ceil = |w: P16| ((k * w.0 as f64 - MARGIN).ceil() as i32, (k * w.1 as f64 - MARGIN).ceil() as i32);
+    let sub = |a: P16, b: P16| (a.0 - b.0, a.1 - b.1);
+    let f = |p: P16| (p.0 as f64, p.1 as f64);
+    let mut half = vec![u];
+    for q in [[u, add(u, ceil(v)), add(v, ceil(u)), v], [v, sub(v, ceil(u)), add(neg(u), ceil(v)), neg(u)]] {
+        flatten_bezier(q.map(f), &mut half);
+    }
+    half.pop();
+    let mut all: Vec<P16> = half.iter().copied().chain(half.iter().map(|&p| neg(p))).collect();
+    all.sort_by(|a, b| angle(*a).partial_cmp(&angle(*b)).unwrap_or(core::cmp::Ordering::Equal));
+    all.dedup();
+    // -U last, as the upright nib has (-r, 0): where the two halves meet.
+    if let Some(i) = all.iter().position(|&p| p == neg(u)) {
+        all.rotate_left(i + 1);
+    }
+    Some(all)
 }
 
 /// The Bézier of an Ellipse's arc from angle `from` to `to` (a quarter
@@ -345,10 +398,15 @@ fn join_place(nib: &[P16], d: P16) -> Option<Place> {
 /// up; the step from it a whole number, halves towards the edge's
 /// start; the sum to the nearest half pixel, a tie towards the line
 /// across and away from it down. Lines going left, and straight down,
-/// have the opposite of their reverse's point. On the first half of the
-/// edge that starts at the polygon's last vertex (the leftmost, where
-/// the two halves of the flattened ellipse meet) the middle's half
-/// rounds down instead.
+/// have the opposite of their reverse's point. Where the half of an
+/// edge the point is on ends at a vertex of the polygon's second half
+/// (the negation of the half Windows flattens, from the vertex after the
+/// one where the halves meet, -U of [`turned_nib`], up to the last), the
+/// middle's half rounds down instead. Upright that is only the first
+/// half of the edge from the last vertex (the leftmost); turned it is
+/// also the edge into it (measured, caps1233 `miter1233` and caps1257
+/// `cap1257`, #1256: a line of 11 wide turned 30 degrees going -352,609
+/// has its side at 80,40, the point on that edge at 76.09).
 fn flat_side(nib: &[P16], d: P16) -> P16 {
     let (d, sign) = if d.0 < 0 || (d.0 == 0 && d.1 > 0) { (neg(d), -1) } else { (d, 1) };
     let Some(at) = place(nib, d) else { return snap2(support(nib, (sign * d.1, -sign * d.0))) };
@@ -357,7 +415,7 @@ fn flat_side(nib: &[P16], d: P16) -> P16 {
     // The edge the point is on, and its place from the edge's middle as
     // num / of of the edge (-1/2 to 1/2).
     let (from, to, num) = if at.past() { (at.vertex, (at.vertex + 1) % k, at.turn - at.of) } else { ((at.vertex + k - 1) % k, at.vertex, at.turn) };
-    let seam = at.past() && at.vertex == k - 1;
+    let seam = at.vertex >= k / 2;
     let (from, to) = (nib[from], nib[to]);
     // Twice the point, then the nearest half pixel.
     let coordinate = |from: i32, to: i32, across: bool| {
@@ -821,7 +879,7 @@ pub fn outline_trace(pen: Pen, trace: &Trace) -> Option<Vec<Vec<P16>>> {
         given.push(None);
         whole.push(None);
     }
-    let nib = nib(pen.size, pen.radius);
+    let nib = turned_nib(pen.size, pen.radius, pen.turn).unwrap_or_else(|| nib(pen.size, pen.radius));
     if closed && pts.len() == 1 {
         return Some(Widener { pen, nib: &nib }.dot(pts[0]));
     }
