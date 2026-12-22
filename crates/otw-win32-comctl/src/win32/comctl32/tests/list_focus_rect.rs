@@ -25,6 +25,9 @@ struct Frame {
     right: Option<i32>,
     bottom: i32,
     on_white: bool,
+    /// The first dot of the top row is on a pixel whose x + y is odd
+    /// (#1286: version 6 moves them by one with the view's origin).
+    odd: bool,
 }
 
 /// Two pixels one the other inverted (DrawFocusRect's dot and what it is
@@ -68,7 +71,9 @@ fn frame(get: &dyn Fn(i32, i32) -> Option<u32>, xs: (i32, i32), ys: (i32, i32), 
         .find(|&x| get(x, top).is_some() && get(x, top) == get(x, top + 1))
         .or_else(|| (left..left + 3).find(|x| (x + top) & 1 == 0))
         .and_then(|x| get(x, top));
-    Some(Frame { left, top, right, bottom, on_white: under.map(|u| u & 0xFF_FFFF) == Some(0xFF_FFFF) })
+    let first_dot = under.and_then(|u| (left + 1..left + 8).find(|&x| get(x, top).is_some_and(|c| c != u)));
+    let odd = first_dot.is_some_and(|x| (x + top) & 1 == 1);
+    Some(Frame { left, top, right, bottom, on_white: under.map(|u| u & 0xFF_FFFF) == Some(0xFF_FFFF), odd })
 }
 
 /// A p step of lv1263: item 0's bounds and label as it printed them,
@@ -185,6 +190,24 @@ pub(super) fn apply(bench: &Bench<'_>, program: &mut Program, lv: u32, name: &st
             }
         }
         ("v", n) => drop(listview_proc(ctx, program, lv, 0x0128, if n == "1" { 1 } else { 2 } | 2 << 16, 0)),
+        // (lv1286: sWPP, W the list's window moved (nothing here) or 4, 5
+        // and 6 the list scrolled 1 down, 1 and 2 across; PP item 0 put at
+        // a point of the probe's table, 99 not.)
+        ("s", n) => {
+            const AT: u32 = 0x7_1000;
+            const WHERE: [(i32, i32); 12] = [(2, 2), (3, 2), (2, 3), (3, 3), (100, 50), (101, 50), (100, 51), (101, 51), (22, 2), (23, 2), (21, 3), (20, 2)];
+            let n: usize = n.parse().unwrap();
+            match n / 100 {
+                4 => drop(listview_proc(ctx, program, lv, 0x1014, 0, 1)),
+                5 => drop(listview_proc(ctx, program, lv, 0x1014, 1, 0)),
+                6 => drop(listview_proc(ctx, program, lv, 0x1014, 2, 0)),
+                _ => {}
+            }
+            if let Some(&(x, y)) = WHERE.get(n % 100) {
+                program.write_bytes(AT, &[x.to_le_bytes(), y.to_le_bytes()].concat()).unwrap();
+                listview_proc(ctx, program, lv, 0x1031, 0, AT);
+            }
+        }
         ("p" | "q" | "c" | "e", _) => {}
         ("F", "t") => drop(listview_proc(ctx, program, lv, user::WM_SETFONT, tahoma, 1)),
         _ => bench.step(program, lv, name, fonts),
@@ -284,6 +307,7 @@ fn a_report_rows_focus_rectangle_as_on_windows() {
                     right: f.right.map(|r| r - b[0] + shift),
                     bottom: f.bottom - b[3],
                     on_white: f.on_white,
+                    odd: f.odd,
                 };
                 let want = theirs.map(|f| place(f, theirs_bounds, if text_ends { shift } else { 0 }));
                 let got = got.map(|f| place(f, [bounds.0, bounds.1, bounds.2, bounds.3], 0));
@@ -387,10 +411,17 @@ fn the_icon_views_focus_rectangle_as_on_windows() {
                 let place = |f: Frame, bounds: [i32; 4], label: [i32; 4], text_end: i32, ends_label: bool| {
                     let by = if explorer { bounds } else { label };
                     let right_by = if explorer || !list_view || ends_label { by[2] } else { text_end };
-                    Frame { left: f.left - by[0], top: f.top - by[1], right: f.right.map(|r| r - right_by), bottom: f.bottom - by[3], on_white: f.on_white }
+                    Frame { left: f.left - by[0], top: f.top - by[1], right: f.right.map(|r| r - right_by), bottom: f.bottom - by[3], on_white: f.on_white, odd: f.odd }
                 };
                 let ends_label = theirs.is_some_and(|f| f.right == Some(their_label[2] - 1));
-                let want = theirs.map(|f| place(f, their_bounds, their_label, their_label[0] + extent, ends_label));
+                let mut want = theirs.map(|f| place(f, their_bounds, their_label, their_label[0] + extent, ends_label));
+                // (#1286: version 6's large icons in Arial -20 are at 1 in
+                // Windows, its view 1 across, the dots on the even pixels;
+                // OTW's item is at 0, its view at 0: the layout's, not the
+                // dots'. Pinned by `the_dots_phase_follows_the_views_origin_as_on_windows`.)
+                if v6 && run == "Vicon L32 Fa f1 x3 p" && their_bounds[0] == 1 {
+                    want = want.map(|f| Frame { odd: !f.odd, ..f });
+                }
                 let ours_text = if text.is_empty() { 0 } else { text_width(&ctx, lv, text) };
                 let got = got.map(|f| place(f, our_bounds, our_label, our_label[0] + ours_text, ends_label));
                 if got != want {
@@ -411,29 +442,107 @@ fn the_icon_views_focus_rectangle_as_on_windows() {
     assert_eq!(counts, [(9, 0), (9, 0), (63, 13), (63, 13)]);
 }
 
+/// #1286: which pixels of the focused item's frame are dotted, replayed
+/// from Windows Server 2025 (`scripts/windows-oracle/lv1066.c` round
+/// lv1286, run 51007940512, `testdata/lv1286*-windows.txt`; DrawFocusRect
+/// alone, its first part, is `plain1286`: the dots on the device's pixels
+/// whose x + y less the DC's brush origin is odd, a viewport or window
+/// origin or the window's place on the screen not moving them). Version 6
+/// draws them where x + y + the view's origin across (LVM_GETORIGIN's x:
+/// an icon list's, a report's columns scrolled across) is odd: even where
+/// the icons are 1 across ("Vicon L32 Fa f1 x3" origin -1, bounds 1 0 75
+/// 62), 19 ("z0 s000": item 0 put at 2,2, the view 19 across), a report
+/// scrolled 1 or 3 across (LVM_SCROLL), small icons 1 across, odd again
+/// at 2 and 4; the view's origin down does not matter (origin y 1, 48, 49).
+/// At each p step the first dot of the frame's top row is odd or even.
+#[test]
+fn the_dots_phase_follows_the_views_origin_as_on_windows() {
+    let wrong = core::cell::RefCell::new(Vec::<String>::new());
+    let mut seen = Vec::new();
+    for (oracle, v6) in [(include_str!("../../testdata/lv1286v6-windows.txt"), true)] {
+        let (ctx, mut program, first) = program_list(4, 0);
+        let program = &mut program;
+        ctx.shared.borrow_mut().uxtheme.themed = v6;
+        ctx.shared.borrow_mut().gui.window_mut(first).unwrap().visible = false;
+        let bench = Bench { ctx: &ctx, v6 };
+        let fonts = (font_handle(&ctx, "Segoe UI", -12), font_handle(&ctx, "Arial", -20));
+        let tahoma = font_handle(&ctx, "Tahoma", -11);
+        let mut lv = 0;
+        let (mut frames, mut odd, mut elsewhere) = (0, 0, 0);
+        for (run, steps) in runs_of(oracle) {
+            if lv != 0 {
+                ctx.shared.borrow_mut().gui.window_mut(lv).unwrap().visible = false;
+            }
+            lv = bench.start(program, run);
+            with_list(&ctx, lv, |list| list.items.kept.iter_mut().enumerate().for_each(|(i, item)| item.image = i as i32 % 3));
+            for (name, _line, _text, picture) in steps {
+                apply(&bench, program, lv, name, fonts, tahoma);
+                let (true, Some(picture)) = (name == "p", picture) else { continue };
+                let at = |what: &str| format!("version 6 {v6}, {run}: {name}: {what}");
+                let their_bounds = four(picture.head, "");
+                let colour = |x: i32, y: i32| {
+                    let (_, runs) = picture.rows.iter().find(|(row, _)| *row == y)?;
+                    runs.iter().find(|r| r.0 <= x && x <= r.1).map(|r| r.2)
+                };
+                let Some(last_x) = picture.rows.first().and_then(|r| r.1.last()).map(|r| r.1) else { continue };
+                let ys = (picture.rows[0].0, picture.rows.last().unwrap().0);
+                let Some(theirs) = frame(&colour, (their_bounds[0].max(0), last_x), ys, 0) else { continue };
+                ctx.shared.borrow_mut().gui.window_mut(lv).unwrap().visible = true;
+                user::invalidate_all(&mut ctx.shared.borrow_mut().gui, lv);
+                listview_proc(&ctx, program, lv, 0x000F, 0, 0);
+                let b = lv_rect(&ctx, program, lv, 0, 0);
+                let (client, client_height) = client_size(&ctx, lv);
+                let pixel = |x: i32, y: i32| (x >= 0 && x < client && y >= 0 && y < client_height).then(|| list_pixel(&ctx, lv, x, y) & 0xFF_FFFF);
+                let got = frame(&pixel, (b.0.max(0), (b.2 + 2).min(client - 1)), (b.1.max(0), (b.3 - 1).min(client_height - 1)), 0);
+                // (Where OTW's item is not where Windows' is, the layout's
+                // to settle, not the dots': the bounds are compared first.)
+                if [b.0, b.1, b.2, b.3] != their_bounds {
+                    elsewhere += 1;
+                    continue;
+                }
+                frames += 1;
+                odd += theirs.odd as i32;
+                if got.map(|f| f.odd) != Some(theirs.odd) {
+                    wrong.borrow_mut().push(at(&format!("the dots odd: {:?} for {} (Windows' bounds {their_bounds:?}, OTW's {b:?})", got.map(|f| f.odd), theirs.odd)));
+                }
+            }
+        }
+        seen.push((frames, odd, elsewhere));
+    }
+    let wrong = wrong.into_inner();
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+    // (Frames found at Windows' place; those with the dots on the odd
+    // pixels; those where OTW's item is elsewhere.)
+    assert_eq!(seen, [(27, 24, 76)]);
+}
+
 /// #1263: DrawFocusRect's dots as a list draws them: every pixel of the
 /// frame's edge whose x + y is odd inverted, each once (lv1263: "Vreport
 /// O f1 x3" 2 19 43 35, its top row's dots at 2, 4 .. 42, its left
 /// column's at 21, 23 .. 33, the bottom's at 3 .. 41).
 #[test]
 fn a_lists_dotted_frame_inverts_the_odd_pixels_of_its_edge() {
-    let (ctx, mut program, lv) = program_list(4, LVS_REPORT);
-    fill(&ctx, &mut program, lv, &[("Name", 100)], &["Item 0"]);
-    ctx.shared.borrow_mut().gui.window_mut(lv).unwrap().visible = true;
-    user::invalidate_all(&mut ctx.shared.borrow_mut().gui, lv);
-    listview_proc(&ctx, &mut program, lv, 0x000F, 0, 0);
-    let frame = crate::win32::gfx::Rect::new(2, 40, 43, 56);
-    let before: Vec<u32> = (0..60).flat_map(|y| (0..50).map(move |x| (x, y))).map(|(x, y)| list_pixel(&ctx, lv, x, y)).collect();
-    {
-        let mut shared = ctx.shared.borrow_mut();
-        user::with_painter(&mut shared, lv, true, |p| super::super::listview_paint::dotted_frame(p, frame));
-    }
-    for y in 0..60 {
-        for x in 0..50 {
-            let edge = (frame.contains(x, y)) && (x == 2 || x == 42 || y == 40 || y == 55);
-            let was = before[(y * 50 + x) as usize];
-            let want = if edge && (x + y) & 1 == 1 { was ^ 0xFF_FFFF } else { was };
-            assert_eq!(list_pixel(&ctx, lv, x, y) & 0xFF_FFFF, want & 0xFF_FFFF, "({x}, {y})");
+    // (#1286: the view's origin across moves the dots, odd or not: 1, -1,
+    // 19 turn them, 0, 2, 4 do not.)
+    for origin in [0, 1, 2, -1, 19, 4] {
+        let (ctx, mut program, lv) = program_list(4, LVS_REPORT);
+        fill(&ctx, &mut program, lv, &[("Name", 100)], &["Item 0"]);
+        ctx.shared.borrow_mut().gui.window_mut(lv).unwrap().visible = true;
+        user::invalidate_all(&mut ctx.shared.borrow_mut().gui, lv);
+        listview_proc(&ctx, &mut program, lv, 0x000F, 0, 0);
+        let frame = crate::win32::gfx::Rect::new(2, 40, 43, 56);
+        let before: Vec<u32> = (0..60).flat_map(|y| (0..50).map(move |x| (x, y))).map(|(x, y)| list_pixel(&ctx, lv, x, y)).collect();
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            user::with_painter(&mut shared, lv, true, |p| super::super::listview_paint::dotted_frame(p, frame, origin));
+        }
+        for y in 0..60 {
+            for x in 0..50 {
+                let edge = (frame.contains(x, y)) && (x == 2 || x == 42 || y == 40 || y == 55);
+                let was = before[(y * 50 + x) as usize];
+                let want = if edge && (x + y + origin) & 1 == 1 { was ^ 0xFF_FFFF } else { was };
+                assert_eq!(list_pixel(&ctx, lv, x, y) & 0xFF_FFFF, want & 0xFF_FFFF, "origin {origin}: ({x}, {y})");
+            }
         }
     }
 }

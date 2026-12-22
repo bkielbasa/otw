@@ -93,6 +93,11 @@
  * `lv1318` (#1318, #1325, both versions): lv1298's pictures of a report
  * row with a second column (d1), and NM_CUSTOMDRAW's subitem stages (e1)
  * and item state by UI state (u1, v1).
+ * `lv1286` (#1286, both versions): where the focus rectangle's dots fall
+ * when the item's bounds, the list window or the DC's origins are at odd
+ * and even pixels: item 0's picture (p, ps) at window offsets and item
+ * positions (step s), and DrawFocusRect alone on a memory DC and the
+ * window's DC (`plain1286`).
  * `lv1329` (#1329, both versions): NM_CUSTOMDRAW's colours and the rest
  * of its structure at every stage of a report, by what the parent sets,
  * the list's colours, selection and theme, and the cells' pixels.
@@ -1890,6 +1895,31 @@ static void step1125(HWND lv, const char *step, HIMAGELIST *by_size) {
         DeleteDC(dc);
         break;
     }
+    /* (lv1286: sWPP: W = n / 100 the list's window at 10 + (W & 1), 10 +
+     * (W >> 1) for W 0..3, W 4 scrolling by one pixel down, 5 right by 1, 6 by 2; P = n % 100 item 0
+     * at the point of `where` below, 99 leaves it; z0 first, the list
+     * being auto-arranged. The client's origin on the screen, the view's
+     * origin and rectangle printed.) */
+    case 's': {
+        static const POINT where[] = {{2, 2}, {3, 2}, {2, 3}, {3, 3}, {100, 50}, {101, 50}, {100, 51}, {101, 51}, {22, 2}, {23, 2}, {21, 3}, {20, 2}};
+        int w = n / 100, pos = n % 100;
+        if (w < 4)
+            SetWindowPos(lv, 0, 10 + (w & 1), 10 + ((w >> 1) & 1), 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        else
+            SendMessageW(lv, LVM_SCROLL, w == 5 ? 1 : w == 6 ? 2 : 0, w == 4 ? 1 : 0);
+        if (pos < (int)(sizeof where / sizeof where[0])) {
+            POINT pt = where[pos];
+            SendMessageW(lv, LVM_SETITEMPOSITION32, 0, (LPARAM)&pt);
+        }
+        spin(30);
+        POINT o = {0, 0}, org = {0, 0};
+        RECT vr;
+        ClientToScreen(lv, &o);
+        SendMessageW(lv, LVM_GETORIGIN, 0, (LPARAM)&org);
+        SendMessageW(lv, LVM_GETVIEWRECT, 0, (LPARAM)&vr);
+        printf("  client origin on the screen %ld %ld view origin %ld %ld view rect %ld %ld %ld %ld\n", o.x, o.y, org.x, org.y, vr.left, vr.top, vr.right, vr.bottom);
+        break;
+    }
     case 'f': SetFocus(n ? lv : top); break;
     case 'w': SendMessageW(lv, LVM_SETEXTENDEDLISTVIEWSTYLE, LVS_EX_FULLROWSELECT, n ? LVS_EX_FULLROWSELECT : 0); break;
     case 'H': SendMessageW(lv, WM_THEMECHANGED, 0, 0); break;
@@ -2371,6 +2401,132 @@ static const char *const runs1318[] = {
  * LVM_SETTEXTBKCOLOR (h), selected and focused or not, LVS_SHOWSELALWAYS
  * (y1), full row select (w1) and the Explorer theme (E); and the cells'
  * pixels (j) so what is drawn and what the stages tell can be compared. */
+/* lv1286 (#1286, both versions): item 0 focused (x3) with the keyboard
+ * focus, its bounds' picture (p WM_PRINTCLIENT, ps the screen) at the
+ * list window's offsets (s00 10,10; s10 11,10; s20 10,11; s30 11,11) and
+ * at item 0's positions (s0N: N 0..3 at 2,2 3,2 2,3 3,3), in each view,
+ * with Arial -20 (Fa; version 6's odd bounds of #1273), the Explorer
+ * theme (E), and scrolled by one pixel (s499: LVM_SCROLL 0, 1 after
+ * the window steps; item 0 at -1). */
+static const char *const runs1286[] = {
+    "Vicon L32 f1 x3 p ps s199 p ps s299 p ps s399 p ps s499 p ps",
+    "Vicon L32 Fa f1 x3 p ps s199 p ps s299 p ps s399 p ps s499 p ps",
+    "Vicon L32 f1 x3 z0 s000 p s001 p s002 p s003 p s004 p s005 p s006 p s007 p s008 p s009 p s010 p s011 p",
+    "Vicon L32 Fa f1 x3 z0 s000 p s001 p s002 p s003 p s004 p s005 p s006 p s007 p s008 p s009 p s010 p s011 p",
+    "Vicon L32 E Fa f1 x3 p z0 s000 p s001 p s004 p s005 p",
+    "Vsmall S16 f1 x3 p ps s199 p ps s299 p ps s399 p ps s499 p ps",
+    "Vsmall S16 f1 x3 z0 s000 p s001 p s002 p s003 p s004 p s005 p s006 p s007 p s008 p s009 p",
+    "Vsmall S16 Fa f1 x3 p ps s199 p ps z0 s004 p s005 p s006 p s007 p",
+    "Vlist S16 f1 x3 p ps s199 p ps s299 p ps s399 p ps",
+    "Vlist S16 Fa f1 x3 p ps s199 p ps s299 p ps",
+    "Vreport O S16 f1 x3 p ps s199 p ps s299 p ps s399 p ps",
+    "Vreport O S16 Fa f1 x3 p ps s199 p ps s299 p ps",
+    "Vreport O S16 E f1 x3 p ps s199 p ps",
+    "Vreport O O S16 f1 x3 p s599 p s599 p s699 p s499 p s499 p",
+    "Vreport O O S16 Fa f1 x3 p s599 p s699 p s499 p",
+    "Vlist S16 f1 x3 p s599 p s599 p s699 p s499 p",
+    "Vicon L32 f1 x3 z0 s004 p s599 p s599 p s699 p s499 p s499 p",
+    "Vicon L32 Fa f1 x3 z0 s004 p s599 p s699 p s499 p",
+    "Vsmall S16 f1 x3 z0 s004 p s599 p s599 p s699 p s499 p s499 p",
+};
+
+/* lv1286: DrawFocusRect on a rectangle of 60 x 25 at left 8 or 9 and top
+ * 37 or 38 on a white DIB (client 150 x 120) the way each DC is placed:
+ * a memory DC, one with its viewport origin moved by 1 in x, in y, and
+ * with SetBrushOrgEx(1, 0) and (0, 1) (and its window origin), and the
+ * window's own DC (the list's, and the top window's at 10,10 offset),
+ * then copied out. Per case, each of the first three rows and the last
+ * row prints the x of every pixel that is not white (up to 12), and the
+ * first three of the left column. */
+static void case1286(const char *what, HDC dc, int bits_w, DWORD *bits, int ox, int oy, int left, int top_, int w, int h) {
+    (void)ox; (void)oy;
+    RECT r = {left, top_, left + w, top_ + h};
+    DrawFocusRect(dc, &r);
+    GdiFlush();
+    printf("lv1286 plain %s rect %d %d %d %d\n", what, left, top_, left + w, top_ + h);
+    int rows[4] = {top_, top_ + 1, top_ + 2, top_ + h - 1};
+    for (int k = 0; k < 4; k++) {
+        printf("  row %d:", rows[k]);
+        int n = 0;
+        for (int x = left - 1; x <= left + w && n < 12; x++)
+            if ((bits[rows[k] * bits_w + x] & 0xFFFFFF) != 0xFFFFFF) {
+                printf(" %d", x);
+                n++;
+            }
+        printf("\n");
+    }
+    printf("  column %d:", left);
+    int n = 0;
+    for (int y = top_ - 1; y <= top_ + h && n < 12; y++)
+        if ((bits[y * bits_w + left] & 0xFFFFFF) != 0xFFFFFF) {
+            printf(" %d", y);
+            n++;
+        }
+    printf("\n");
+}
+
+static void plain1286(void) {
+    BITMAPINFO bi;
+    memset(&bi, 0, sizeof bi);
+    bi.bmiHeader.biSize = sizeof bi.bmiHeader;
+    bi.bmiHeader.biWidth = 150;
+    bi.bmiHeader.biHeight = -120;
+    bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 32;
+    for (int mode = 0; mode < 12; mode++) {
+        for (int c = 0; c < 4; c++) {
+            DWORD *bits = 0;
+            HDC dc = CreateCompatibleDC(0);
+            HBITMAP bmp = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, (void **)&bits, 0, 0);
+            HGDIOBJ old = SelectObject(dc, bmp);
+            RECT all = {0, 0, 150, 120};
+            FillRect(dc, &all, (HBRUSH)GetStockObject(WHITE_BRUSH));
+            int left = 8 + (c & 1), top_ = 37 + (c >> 1);
+            char what[120];
+            static const char *const modes[] = {"memory DC", "viewport 1,0", "viewport 0,1", "brush origin 1,0", "brush origin 0,1", "brush origin 1,1", "window origin 1,0 (rect moved)", "viewport 1,1", "brush origin 2,0", "window DC of the top window at 0,0", "window DC of the top window at 1,0", "window DC of the top window at 0,1"};
+            sprintf(what, "%s", modes[mode]);
+            if (mode == 1) SetViewportOrgEx(dc, 1, 0, 0);
+            if (mode == 2) SetViewportOrgEx(dc, 0, 1, 0);
+            if (mode == 3) SetBrushOrgEx(dc, 1, 0, 0);
+            if (mode == 4) SetBrushOrgEx(dc, 0, 1, 0);
+            if (mode == 5) SetBrushOrgEx(dc, 1, 1, 0);
+            if (mode == 6) SetWindowOrgEx(dc, 1, 0, 0);
+            if (mode == 7) SetViewportOrgEx(dc, 1, 1, 0);
+            if (mode == 8) SetBrushOrgEx(dc, 2, 0, 0);
+            if (mode >= 9) {
+                /* The screen: the top window's client at its own origin
+                 * (the DIB is only the copy of what was drawn there). */
+                HDC win = GetDC(top);
+                RECT paint = {0, 0, 150, 120};
+                FillRect(win, &paint, (HBRUSH)GetStockObject(WHITE_BRUSH));
+                int dx = mode == 10, dy = mode == 11;
+                RECT r = {left + dx, top_ + dy, left + dx + 60, top_ + dy + 25};
+                DrawFocusRect(win, &r);
+                GdiFlush();
+                BitBlt(dc, 0, 0, 150, 120, win, 0, 0, SRCCOPY);
+                ReleaseDC(top, win);
+                /* (what the memory DC then holds, printed as a case.) */
+                printf("lv1286 plain %s rect %d %d %d %d\n", what, r.left, r.top, r.right, r.bottom);
+                int rows[4] = {r.top, r.top + 1, r.top + 2, r.bottom - 1};
+                for (int k = 0; k < 4; k++) {
+                    printf("  row %d:", rows[k]);
+                    int n = 0;
+                    for (int x = r.left - 1; x <= r.right && n < 12; x++)
+                        if ((bits[rows[k] * 150 + x] & 0xFFFFFF) != 0xFFFFFF) {
+                            printf(" %d", x);
+                            n++;
+                        }
+                    printf("\n");
+                }
+            } else
+                case1286(what, dc, 150, bits, 0, 0, left, top_, 60, 25);
+            SelectObject(dc, old);
+            DeleteObject(bmp);
+            DeleteDC(dc);
+        }
+    }
+}
+
 static const char *const runs1329[] = {
     "Vreport O d1 e1 r0 c j", "Vreport O d1 e1 r1 c j", "Vreport O d1 e1 r2 c j", "Vreport O d1 e1 r3 c j",
     "Vreport O d1 e1 r4 c j", "Vreport O d1 e1 r5 c j", "Vreport O d1 e1 r6 c j", "Vreport O d1 e1 r7 c j",
@@ -4011,14 +4167,17 @@ int main(int argc, char **argv) {
         printf("done\n");
         return 0;
     }
-    if (argc > 1 && (!strcmp(argv[1], "lv1263") || !strcmp(argv[1], "lv1273") || !strcmp(argv[1], "lv1284") || !strcmp(argv[1], "lv1298") || !strcmp(argv[1], "lv1318") || !strcmp(argv[1], "lv1329"))) {
-        int r1273 = !strcmp(argv[1], "lv1273"), r1284 = !strcmp(argv[1], "lv1284"), r1298 = !strcmp(argv[1], "lv1298"), r1318 = !strcmp(argv[1], "lv1318"), r1329 = !strcmp(argv[1], "lv1329");
+    if (argc > 1 && (!strcmp(argv[1], "lv1263") || !strcmp(argv[1], "lv1273") || !strcmp(argv[1], "lv1284") || !strcmp(argv[1], "lv1298") || !strcmp(argv[1], "lv1318") || !strcmp(argv[1], "lv1329") || !strcmp(argv[1], "lv1286"))) {
+        int r1273 = !strcmp(argv[1], "lv1273"), r1284 = !strcmp(argv[1], "lv1284"), r1298 = !strcmp(argv[1], "lv1298"), r1318 = !strcmp(argv[1], "lv1318"), r1329 = !strcmp(argv[1], "lv1329"), r1286 = !strcmp(argv[1], "lv1286");
         parts1124 = parts1205 = parts1201 = parts1219 = parts1236 = parts1249 = 1;
         SetForegroundWindow(top);
         SetCursorPos(5, 5);
         spin(100);
         printf("%s: foreground %d uistate %u\n", argv[1], GetForegroundWindow() == top, (UINT)SendMessageW(top, WM_QUERYUISTATE, 0, 0));
-        if (r1329)
+        if (r1286) {
+            plain1286();
+            lv1125(runs1286, (int)(sizeof runs1286 / sizeof runs1286[0]), 0);
+        } else if (r1329)
             lv1125(runs1329, (int)(sizeof runs1329 / sizeof runs1329[0]), 0);
         else if (r1318)
             lv1125(runs1318, (int)(sizeof runs1318 / sizeof runs1318[0]), 0);

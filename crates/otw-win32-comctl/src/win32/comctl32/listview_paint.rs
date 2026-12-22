@@ -438,8 +438,9 @@ fn paint_icons(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, view: 
             // the list has the focus and UISF_HIDEFOCUS is not set
             // (#1273).
             if let Some(frame) = icon_focus_rect(rects.bounds, highlight, view, explorer, label.is_empty()).filter(|_| cd_state & CDIS_FOCUS != 0 && !hide_focus) {
+                let origin = dots_origin(ctx, hwnd, view);
                 let mut shared = ctx.shared.borrow_mut();
-                user::with_painter(&mut shared, hwnd, true, |p| dotted_frame(p, frame));
+                user::with_painter(&mut shared, hwnd, true, |p| dotted_frame(p, frame, origin));
             }
             if item_flags & CDRF_NOTIFYPOSTPAINT != 0 {
                 if let Some(d) = &draw {
@@ -784,11 +785,16 @@ fn highlight_rect(rects: &ItemRects, view: u32, text_width: i32) -> crate::win32
     crate::win32::gfx::Rect::new(t.left, t.top, (t.left + width + LIST_LABEL_MARGINS).min(rects.label.right), t.bottom)
 }
 
-/// DrawFocusRect's dotted frame as a list draws it (#1263, lv1263): every
-/// pixel of `rect`'s edge whose x + y in the client area is odd inverted
-/// (black on the window's white, ff872b on the highlight's 0078d4), each
-/// once; the parts outside the client area left out.
-pub(super) fn dotted_frame(p: &mut user::Painter<'_>, rect: crate::win32::gfx::Rect) {
+/// DrawFocusRect's dotted frame as a list draws it (#1263, lv1263; #1286,
+/// lv1286): every pixel of `rect`'s edge whose x + y in the client area,
+/// and in version 6 the view's origin across (LVM_GETORIGIN's x: the
+/// rows' dots shift by one each pixel the view is scrolled across, icons
+/// put 1 or 19 to the left of their cell and a report's columns scrolled
+/// alike), is odd inverted (black on the window's white, ff872b on the
+/// highlight's 0078d4), each once; the parts outside the client area left
+/// out. Version 5's phase also moves with the scroll, and with an icon
+/// item's place, differently (not measured into OTW: lv1286's lines).
+pub(super) fn dotted_frame(p: &mut user::Painter<'_>, rect: crate::win32::gfx::Rect, origin: i32) {
     if rect.right <= rect.left || rect.bottom <= rect.top {
         return;
     }
@@ -797,11 +803,30 @@ pub(super) fn dotted_frame(p: &mut user::Painter<'_>, rect: crate::win32::gfx::R
     dots.extend((rect.top..=bottom).flat_map(|y| [(rect.left, y), (right, y)]));
     dots.sort_unstable();
     dots.dedup();
-    for (x, y) in dots.into_iter().filter(|(x, y)| (x + y) & 1 == 1) {
+    for (x, y) in dots.into_iter().filter(|(x, y)| (x + y + origin) & 1 == 1) {
         let at = (p.place(x, 1) + p.ox, y + p.oy);
         if let Some(under) = p.surface.get(at.0, at.1) {
             p.pixel(x, y, (under ^ 0xFF_FFFF) & 0xFF_FFFF);
         }
+    }
+}
+
+/// How far the view is scrolled across for the dots' phase (`dotted_frame`):
+/// version 6's LVM_GETORIGIN x (a report's pixels across, a list's columns
+/// of pixels, icons' origin), 0 in version 5.
+fn dots_origin(ctx: &ApiContext, hwnd: u32, view: u32) -> i32 {
+    if !ctx.shared.borrow().uxtheme.themed {
+        return 0;
+    }
+    match view {
+        LVS_REPORT => with_list(ctx, hwnd, |list| list.left as i32),
+        LVS_LIST => {
+            let font = ListFont::of(ctx, hwnd);
+            let widest = [icon_widest(ctx, hwnd, LVS_LIST, &font)];
+            let column = IconLayout::of(ctx, hwnd, LVS_LIST, &font, &widest).cell.0;
+            with_list(ctx, hwnd, |list| list.scrolled).saturating_mul(column)
+        }
+        _ => origin_answer(ctx, hwnd).0,
     }
 }
 
@@ -1066,8 +1091,9 @@ pub(super) fn paint_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
                 let rects = layout.item(row as i32, width);
                 let plain = plain_text_right(&mut layout, row as i32, width);
                 let frame = report_focus_rect(&rects, plain, layout.explorer, full_row);
+                let origin = dots_origin(ctx, hwnd, LVS_REPORT);
                 let mut shared = ctx.shared.borrow_mut();
-                user::with_painter(&mut shared, hwnd, true, |p| dotted_frame(p, frame));
+                user::with_painter(&mut shared, hwnd, true, |p| dotted_frame(p, frame, origin));
             }
             if item_flags & CDRF_NOTIFYPOSTPAINT != 0 {
                 ask(memory, CDDS_ITEMPOSTPAINT, last, spec, 0);
