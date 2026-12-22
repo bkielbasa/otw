@@ -646,11 +646,12 @@ impl<M: Memory> Exec<'_, M> {
             return Ok(());
         }
         let di = self.cpu.gpr[reg::EDI] & self.i.addrsize.mask();
-        let at = self.linear(Seg::Ds, di);
+        let at = self.linear(Seg::Ds, di)?;
         let (first, last) = (bits.trailing_zeros(), 31 - bits.leading_zeros());
         let mut buf = [0u8; 16];
         let span = &mut buf[first as usize..=last as usize];
-        let base = at.wrapping_add(first as u64) & 0xFFFF_FFFF;
+        let base = at.wrapping_add(first as u64);
+        let base = if self.i.long { base } else { base & 0xFFFF_FFFF };
         self.ext_read_for_write(base, span)?;
         let bytes = v.to_le_bytes();
         for i in first..=last {
