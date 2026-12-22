@@ -261,6 +261,7 @@ fn load_library_from(
     }
     // Relocated and bound: its pages get their sections' rights before any
     // of its code runs (#1433; the TLS index below is OTW's own write).
+    crate::win32::vmem::images::note_loaded(ctx, memory, base);
     crate::win32::vmem::images::give_rights(ctx, memory, base);
 
     if file.eq_ignore_ascii_case("comctl32.dll") {

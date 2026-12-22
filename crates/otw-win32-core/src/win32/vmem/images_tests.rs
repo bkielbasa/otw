@@ -53,6 +53,7 @@ fn loaded(x64: bool, sections: &[(u32, u32, u32)], size: u32) -> (ApiContext, Me
     let mut memory = Memory::new(if x64 { 8 } else { 4 });
     let module = lay_out(&mut memory, x64, sections, size);
     ctx.modules.borrow_mut().push(module);
+    note_loaded(&ctx, &mut memory, BASE);
     (ctx, memory)
 }
 
@@ -67,7 +68,7 @@ fn a_page_has_the_protection_of_the_sections_on_it_the_most_where_they_share_it(
         Section { start: 0x5000, end: 0x6000, flags: DATA },
         Section { start: 0x6000, end: 0x6010, flags: RWX },
     ];
-    let expected = [(0x0000, 0x02), (0x1000, 0x20), (0x2FFF, 0x20), (0x3000, 0x02), (0x4000, 0x02), (0x5000, 0x04), (0x6000, 0x40), (0x7000, 0x02)];
+    let expected = [(0x0000, 0x02), (0x1000, 0x20), (0x2FFF, 0x20), (0x3000, 0x02), (0x4000, 0x02), (0x5000, 0x08), (0x6000, 0x80), (0x7000, 0x02)];
     for (rva, protect) in expected {
         assert_eq!(page_protection(&sections, rva), protect, "{rva:#x}");
     }
@@ -78,14 +79,15 @@ fn a_page_has_the_protection_of_the_sections_on_it_the_most_where_they_share_it(
         Section { start: 0x400, end: 0x1200, flags: DATA },
         Section { start: 0x1200, end: 0x1400, flags: RDATA },
     ];
-    assert_eq!(page_protection(&packed, 0), 0x40, "code and data share the first page: written and run");
-    assert_eq!(page_protection(&packed, 0x1000), 0x04);
+    assert_eq!(page_protection(&packed, 0), 0x80, "code and data share the first page: written and run");
+    assert_eq!(page_protection(&packed, 0x1000), 0x08);
     assert_eq!(page_protection(&[Section { start: 0x200, end: 0x400, flags: RDATA }], 0), 0x02);
 }
 
 /// After the loader: the headers, code and read-only data fault on the
 /// program's write, its data does not; VirtualQuery says what the rights
-/// are; OTW still writes there (an import bound late). PE32 and PE32+.
+/// are (the data written: PAGE_READWRITE); OTW still writes there (an
+/// import bound late). PE32 and PE32+.
 #[test]
 fn a_loaded_images_headers_code_and_read_only_data_fault_on_the_programs_write() {
     for x64 in [false, true] {
@@ -134,7 +136,8 @@ fn virtual_protect_of_image_code_lets_the_program_write_it_and_takes_it_back() {
         assert!(!memory.program_write(at, &[0x90]));
         assert_eq!(memory.read_bytes(at, 1).unwrap(), [0x90]);
         // Data made read-only, and no-access.
-        assert_eq!(crate::win32::vmem::virtual_protect(&ctx, &mut memory, BASE + 0x3000, 0x1000, 0x02), Ok(0x04));
+        // (Not written: copy-on-write, #1448.)
+        assert_eq!(crate::win32::vmem::virtual_protect(&ctx, &mut memory, BASE + 0x3000, 0x1000, 0x02), Ok(0x08));
         assert!(!memory.program_write(BASE + 0x3000, &[1]));
         assert_eq!(crate::win32::vmem::virtual_protect(&ctx, &mut memory, BASE + 0x3000, 0x1000, 0x01), Ok(0x02));
         assert_eq!(memory.access_at(BASE + 0x3000), PageAccess::NoAccess);
@@ -181,4 +184,165 @@ fn load_library_binds_the_imports_then_makes_their_read_only_section_so() {
     }
     crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
     let _ = std::fs::remove_dir_all(&root);
+}
+
+/// What `scripts/windows-oracle/img1448.c` measured on Windows (#1448) of
+/// the DLL `img1448d.c`: loaded at its base (`fixed`), away from it with
+/// its base taken, so NTDLL relocated it (`moved`), and built
+/// dynamic-base (`aslr`).
+const IMG1448_X64: &str = include_str!("../testdata/img1448-windows-x64.txt");
+const IMG1448_X86: &str = include_str!("../testdata/img1448-windows-x86.txt");
+
+fn hex(text: &str) -> u32 {
+    let text = text.trim_start_matches('+').trim_end_matches(':');
+    u32::from_str_radix(text.trim_start_matches("0x"), 16).unwrap_or_else(|_| panic!("hex {text}"))
+}
+
+/// Lay out at BASE an image as the measured DLL is: its sections (from
+/// the `sec` lines), its import address table, its base relocations (the
+/// pointers at the start of `.ptrs`, and in a 32-bit DLL the import call
+/// in its code: those NTDLL wrote where it moved the DLL), linked for
+/// `linked` and dynamic-base or not.
+fn lay_out_measured(memory: &mut Memory, x64: bool, lines: &[&str], linked: u64, dynamic: bool) -> u32 {
+    let mut sections = Vec::new();
+    let mut iat = (0, 0);
+    let mut ptrs = 0;
+    for line in lines {
+        let words: Vec<&str> = line.split_whitespace().collect();
+        match words[1] {
+            "sec" => sections.push((words[2].to_string(), hex(words[4]), hex(words[6]), hex(words[8]))),
+            "iat" => iat = (hex(words[2]), hex(words[4])),
+            "sym" if words[2] == "ptrs" => ptrs = hex(words[3]),
+            _ => {}
+        }
+    }
+    let reloc = sections.iter().find(|s| s.0 == ".reloc").expect(".reloc").1;
+    let size = sections.iter().map(|s| (s.1 + s.2).next_multiple_of(0x1000)).max().unwrap();
+    let pe = BASE + 0x80;
+    let optional = pe + 24;
+    memory.write_bytes(BASE, b"MZ").unwrap();
+    memory.write_u32(BASE + 0x3C, 0x80).unwrap();
+    memory.write_bytes(pe, b"PE\0\0").unwrap();
+    memory.write_bytes(pe + 6, &(sections.len() as u16).to_le_bytes()).unwrap();
+    let optional_size = if x64 { 0xF0u16 } else { 0xE0 };
+    memory.write_bytes(pe + 20, &optional_size.to_le_bytes()).unwrap();
+    memory.write_bytes(optional, &(if x64 { 0x20Bu16 } else { 0x10B }).to_le_bytes()).unwrap();
+    if x64 {
+        memory.write_bytes(optional + 24, &linked.to_le_bytes()).unwrap();
+    } else {
+        memory.write_u32(optional + 28, linked as u32).unwrap();
+    }
+    memory.write_bytes(optional + 70, &(if dynamic { 0x40u16 } else { 0 }).to_le_bytes()).unwrap();
+    let directories = optional + if x64 { 112 } else { 96 };
+    memory.write_u32(directories - 4, 16).unwrap();
+    // The relocations: a block per page, entries 4-aligned.
+    let (kind, width) = if x64 { (10u16, 8) } else { (3, 4) };
+    let mut blocks: Vec<(u32, Vec<u16>)> = Vec::new();
+    if !x64 {
+        blocks.push((0x1000, vec![3 << 12 | 2]));
+    }
+    blocks.push((ptrs, (0..3).map(|i| kind << 12 | (i * width)).collect()));
+    let mut table = Vec::new();
+    for (page, mut entries) in blocks {
+        if entries.len() % 2 == 1 {
+            entries.push(0);
+        }
+        table.extend_from_slice(&page.to_le_bytes());
+        table.extend_from_slice(&(8 + 2 * entries.len() as u32).to_le_bytes());
+        entries.iter().for_each(|e| table.extend_from_slice(&e.to_le_bytes()));
+    }
+    memory.write_bytes(BASE + reloc, &table).unwrap();
+    memory.write_u32(directories + 5 * 8, reloc).unwrap();
+    memory.write_u32(directories + 5 * 8 + 4, table.len() as u32).unwrap();
+    memory.write_u32(directories + 12 * 8, iat.0).unwrap();
+    memory.write_u32(directories + 12 * 8 + 4, iat.1).unwrap();
+    let table = optional + u32::from(optional_size);
+    for (index, (_, rva, virtual_size, flags)) in sections.iter().enumerate() {
+        let header = table + index as u32 * 40;
+        memory.write_bytes(header, b".sect\0\0\0").unwrap();
+        memory.write_u32(header + 8, *virtual_size).unwrap();
+        memory.write_u32(header + 12, *rva).unwrap();
+        memory.write_u32(header + 16, virtual_size.next_multiple_of(0x200)).unwrap();
+        memory.write_u32(header + 36, *flags).unwrap();
+    }
+    size
+}
+
+/// One measured module's lines replayed: laid out and loaded, then each
+/// write, VirtualProtect, VirtualQuery and walk of its regions in turn.
+fn replay_img1448(x64: bool, text: &str, name: &str) {
+    let lines: Vec<&str> = text.lines().filter(|l| l.split_whitespace().next() == Some(name)).collect();
+    let ctx = ApiContext::default();
+    ctx.shared.borrow_mut().x64 = x64;
+    let mut memory = Memory::new(if x64 { 8 } else { 4 });
+    let (linked, dynamic) = match name {
+        "fixed" => (u64::from(BASE), false),
+        "moved" => (0x6000_0000, false),
+        _ => (0x6000_0000, true),
+    };
+    let size = lay_out_measured(&mut memory, x64, &lines, linked, dynamic);
+    ctx.modules.borrow_mut().push(crate::win32::LoadedModule { name: "IMG1448D.dll".into(), image_base: BASE, size, ..Default::default() });
+    note_loaded(&ctx, &mut memory, BASE);
+    give_rights(&ctx, &mut memory, BASE);
+    let region = |values: [u32; 7]| {
+        format!("+{:#x} ap {:#x} size {:#x} state {:#x} prot {:#x} type {:#x}", values[0] - BASE, values[2], values[3], values[4], values[5], values[6])
+    };
+    let mut index = 0;
+    while index < lines.len() {
+        let line = lines[index];
+        let words: Vec<&str> = line.split_whitespace().collect();
+        let context = format!("x64 {x64}: {line}");
+        match words[1] {
+            "w" => assert!(memory.program_write(BASE + hex(words[3]), &[0x5A]), "{context}"),
+            "vp" => {
+                let at = BASE + hex(words[3]);
+                let size = if words[2].starts_with("data12-") { 0x2000 } else { 1 };
+                let old = crate::win32::vmem::virtual_protect(&ctx, &mut memory, at, size, hex(words[5]));
+                assert_eq!(words[6], "ok", "{context}");
+                assert_eq!(old, Ok(hex(words[8])), "{context}");
+            }
+            "q" => {
+                let values = crate::win32::vmem::image_query(&ctx, &mut memory, BASE + (hex(words[3]) & !0xFFF)).expect("an image page");
+                let (_, said) = line.split_once(": ").unwrap();
+                assert_eq!(region(values), said.replace(" a=img", ""), "{context}");
+            }
+            "walk" => {
+                // The walk's lines, in a row: the image region by region.
+                let step = words[2];
+                let mut expected = Vec::new();
+                while index < lines.len() && lines[index].split_whitespace().nth(2) == Some(step) && lines[index].contains(" walk ") {
+                    expected.push(lines[index].split_once(": ").unwrap().1.to_string());
+                    index += 1;
+                }
+                let mut walked = Vec::new();
+                let mut at = BASE;
+                while at < BASE + size {
+                    let values = crate::win32::vmem::image_query(&ctx, &mut memory, at).expect("an image page");
+                    walked.push(region(values));
+                    at += values[3];
+                }
+                assert_eq!(walked, expected, "x64 {x64}: {name} walk {step}");
+                continue;
+            }
+            _ => {}
+        }
+        index += 1;
+    }
+}
+
+/// A loaded DLL's writable pages are PAGE_WRITECOPY (code and data
+/// PAGE_EXECUTE_WRITECOPY) until written, then PAGE_READWRITE
+/// (PAGE_EXECUTE_READWRITE), each written page a region of its own;
+/// VirtualProtect keeps PAGE_READWRITE asked as PAGE_WRITECOPY on a page
+/// not written and answers the old protection VirtualQuery said; the
+/// import address table's page and the pages NTDLL relocated count as
+/// written, a dynamic-base DLL's relocations do not. As measured on
+/// Windows, 64- and 32-bit.
+#[test]
+fn image_pages_are_write_copy_until_written_as_measured_on_windows() {
+    for (x64, text) in [(true, IMG1448_X64), (false, IMG1448_X86)] {
+        for name in ["fixed", "moved", "aslr"] {
+            replay_img1448(x64, text, name);
+        }
+    }
 }

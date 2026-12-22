@@ -1,0 +1,59 @@
+# What VirtualQuery and VirtualProtect say of a loaded image's pages
+# before and after they are written (#1448). Built x64 and x86, run on
+# Server 2025 and 2022.
+name: img1448
+on:
+  push:
+    branches: [ci-1448]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: x86
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin\x86, out | Out-Null
+          cd bin\x86
+          cl /nologo /W3 /GS- /LD ..\..\img1448d.c /Feimg1448-fixed.dll /link /NOENTRY /NODEFAULTLIB /SECTION:.rwx,ERW /DYNAMICBASE:NO /BASE:0x60000000 kernel32.lib
+          if ($LASTEXITCODE) { exit 1 }
+          Copy-Item img1448-fixed.dll img1448-moved.dll
+          cl /nologo /W3 /GS- /LD ..\..\img1448d.c /Feimg1448-aslr.dll /link /NOENTRY /NODEFAULTLIB /SECTION:.rwx,ERW /DYNAMICBASE kernel32.lib
+          if ($LASTEXITCODE) { exit 1 }
+          cl /nologo /W3 /MT ..\..\img1448.c /Feimg1448.exe /link /SECTION:.rwx,ERW
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "img1448.exe > ..\..\out\img1448-x86.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content ..\..\out\img1448-x86.txt
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin\x64, out | Out-Null
+          cd bin\x64
+          cl /nologo /W3 /GS- /LD ..\..\img1448d.c /Feimg1448-fixed.dll /link /NOENTRY /NODEFAULTLIB /SECTION:.rwx,ERW /DYNAMICBASE:NO /BASE:0x60000000 kernel32.lib
+          if ($LASTEXITCODE) { exit 1 }
+          Copy-Item img1448-fixed.dll img1448-moved.dll
+          cl /nologo /W3 /GS- /LD ..\..\img1448d.c /Feimg1448-aslr.dll /link /NOENTRY /NODEFAULTLIB /SECTION:.rwx,ERW /DYNAMICBASE kernel32.lib
+          if ($LASTEXITCODE) { exit 1 }
+          cl /nologo /W3 /MT ..\..\img1448.c /Feimg1448.exe /link /SECTION:.rwx,ERW
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "img1448.exe > ..\..\out\img1448-x64.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content ..\..\out\img1448-x64.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: img1448-${{ matrix.os }}
+          path: scripts/windows-oracle/out

@@ -561,6 +561,7 @@ impl SystemCalls for ApiContext {
         // (#1433).
         let bases: Vec<u32> = self.modules.borrow().iter().map(|m| m.image_base).collect();
         for base in bases {
+            crate::win32::vmem::images::note_loaded(self, memory, base);
             crate::win32::vmem::images::give_rights(self, memory, base);
         }
         let pid = self.shared.borrow().pid;

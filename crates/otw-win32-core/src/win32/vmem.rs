@@ -40,8 +40,16 @@ pub struct State {
     high: BTreeMap<u64, HighRegion>,
     /// The next free 4 GiB slot above the low space, for high reservations.
     next_slot: u64,
-    /// Pages of loaded images whose protection was changed.
+    /// Pages of loaded images whose protection was changed (a writable one
+    /// kept as copy-on-write, as Windows keeps it: `images`).
     image_pages: BTreeMap<u32, u32>,
+    /// Copy-on-write pages of loaded images not known to be written yet:
+    /// their hash when they became so (#1448, `images::written`).
+    image_hashes: BTreeMap<u32, u64>,
+    /// Pages of loaded images written since they were laid out (by the
+    /// loader or the program): their own copy, PAGE_READWRITE where
+    /// copy-on-write.
+    image_written: std::collections::BTreeSet<u32>,
     /// The protection of memory outside reservations and images (heap
     /// memory given to VirtualProtect, views of reserved sections):
     /// start to (end, protection), not overlapping.
@@ -112,7 +120,8 @@ pub fn executable(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u64) 
     }
     let image = ctx.modules.try_borrow().ok()?.iter().any(|m| page >= m.image_base && page < m.image_base.saturating_add(m.size));
     if image {
-        return image_protection(ctx, memory, page).map(runs);
+        // (Written or not: as executable.)
+        return image_kept_protection(ctx, memory, page).map(runs);
     }
     use crate::kernel::memory::{HEAP64_EXTRA_BASE, HEAP64_EXTRA_SIZE, HEAP_BASE, HEAP_SIZE};
     let heap = (HEAP_BASE..HEAP_BASE + HEAP_SIZE).contains(&page)
@@ -380,13 +389,14 @@ fn protect_pages(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32, f
             return Some(old);
         };
         // A loaded image: its pages start with their sections' protection;
-        // their rights follow the new one (#1433).
+        // their rights follow the new one (#1433). A writable protection
+        // is copy-on-write there, PAGE_READWRITE only where written
+        // (#1448); the old one is what VirtualQuery said of the first page.
         let old = image_protection(ctx, memory, first)?;
-        {
-            let mut shared = ctx.shared.borrow_mut();
-            for page in (first..end).step_by(PAGE as usize) {
-                shared.vmem.image_pages.insert(page, protect);
-            }
+        let kept = images::copy_on_write(protect);
+        for page in (first..end).step_by(PAGE as usize) {
+            images::note_writable(ctx, memory, page, kept);
+            ctx.shared.borrow_mut().vmem.image_pages.insert(page, kept);
         }
         let stop = end.min(image_end);
         memory.set_page_access(u64::from(first), u64::from(stop - first), images::access_of(protect));
@@ -404,16 +414,35 @@ fn protect_pages(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32, f
     Some(old)
 }
 
-/// The protection of a page of a loaded image: as changed by
+/// The protection a page of a loaded image is kept with: as changed by
 /// `VirtualProtect`, otherwise its sections' (read-only for the headers;
-/// `images::page_protection`).
-fn image_protection(ctx: &ApiContext, memory: &mut dyn GuestMemory, page: u32) -> Option<u32> {
+/// `images::page_protection`); a writable one copy-on-write.
+fn image_kept_protection(ctx: &ApiContext, memory: &mut dyn GuestMemory, page: u32) -> Option<u32> {
     if let Some(&protect) = ctx.shared.borrow().vmem.image_pages.get(&page) {
         return Some(protect);
     }
     let base = ctx.modules.borrow().iter().find(|m| page >= m.image_base && page < m.image_base + m.size)?.image_base;
     let sections = images::sections(memory, base)?;
     Some(images::page_protection(&sections, page - base))
+}
+
+/// The protection VirtualQuery says a page of a loaded image has: the one
+/// it is kept with, a copy-on-write page written PAGE_READWRITE
+/// (PAGE_EXECUTE_READWRITE), as on Windows (#1448).
+fn image_protection(ctx: &ApiContext, memory: &mut dyn GuestMemory, page: u32) -> Option<u32> {
+    let kept = image_kept_protection(ctx, memory, page)?;
+    Some(images::seen(ctx, memory, page, kept))
+}
+
+/// MEMORY_BASIC_INFORMATION values for the page `page` of a loaded image
+/// (None: no image's): from the page, the run of pages VirtualQuery says
+/// the same of (#1448: as on Windows, a written page among copy-on-write
+/// ones is a region of its own), AllocationProtect
+/// PAGE_EXECUTE_WRITECOPY, MEM_IMAGE.
+pub(crate) fn image_query(ctx: &ApiContext, memory: &mut dyn GuestMemory, page: u32) -> Option<[u32; 7]> {
+    let (base, size) = ctx.modules.borrow().iter().find(|m| page >= m.image_base && page < m.image_base + m.size).map(|m| (m.image_base, m.size))?;
+    let (protect, length) = images::run(ctx, memory, base, size, page).unwrap_or((0x40, PAGE));
+    Some([page, base, 0x80, length, MEM_COMMIT, protect, MEM_IMAGE])
 }
 
 /// MEMORY_BASIC_INFORMATION values for an address: base, allocation base,
@@ -450,11 +479,8 @@ pub fn query(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32) -> [u
     // is free up to the next mapping.
     let mapped = memory.mapped();
     if let Some(&(begin, end)) = mapped.iter().find(|&&(b, e)| page as u64 >= b && page as u64 <= e) {
-        let image = ctx.modules.borrow().iter().find(|m| page >= m.image_base && page < m.image_base + m.size).map(|m| m.image_base);
-        if let Some(base) = image {
-            // One page at a time: sections differ in protection.
-            let protect = image_protection(ctx, memory, page).unwrap_or(0x40);
-            return [page, base, 0x80, PAGE, MEM_COMMIT, protect, MEM_IMAGE];
+        if let Some(values) = image_query(ctx, memory, page) {
+            return values;
         }
         return [page, begin as u32, 0x40, (end + 1 - page as u64) as u32, MEM_COMMIT, 0x40, MEM_PRIVATE];
     }

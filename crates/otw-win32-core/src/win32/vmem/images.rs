@@ -5,7 +5,14 @@
 //!
 //! The headers are read-only; each section's pages are read-only, or
 //! read-write where its characteristics say IMAGE_SCN_MEM_WRITE (executable
-//! or not: whether code may run there is DEP's, `vmem::executable`). A page
+//! or not: whether code may run there is DEP's, `vmem::executable`).
+//! VirtualQuery says what Windows says (#1448, `img1448.c`): a writable
+//! page is PAGE_WRITECOPY (PAGE_EXECUTE_WRITECOPY) until written, then
+//! PAGE_READWRITE (PAGE_EXECUTE_READWRITE), a region of its own; the
+//! loader's writes (the import address table, NTDLL's relocations of an
+//! image that is not dynamic-base) count; VirtualProtect keeps a writable
+//! protection as copy-on-write and answers the old one VirtualQuery said. A
+//! page
 //! two sections share (a section alignment under the page size, old
 //! linkers' 512 bytes) has the more of their rights: written by either
 //! without a fault. The loader gives the rights once it has written the
@@ -20,6 +27,8 @@
 use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
+
+use std::collections::BTreeSet;
 
 use crate::kernel::memory::PageAccess;
 use crate::win32::{ApiContext, GuestMemory};
@@ -56,18 +65,196 @@ pub fn sections(memory: &mut dyn GuestMemory, base: u32) -> Option<Vec<Section>>
 
 /// The protection of the page at `rva` of an image of `sections`: the
 /// most of the rights of the sections on it (any part of the page), as
-/// PAGE_EXECUTE_READWRITE, PAGE_EXECUTE_READ, PAGE_READWRITE or
+/// PAGE_EXECUTE_WRITECOPY, PAGE_EXECUTE_READ, PAGE_WRITECOPY or
 /// PAGE_READONLY; the headers and what no section covers PAGE_READONLY.
+/// (A written copy-on-write page is said to be PAGE_READWRITE: `seen`.)
 pub fn page_protection(sections: &[Section], rva: u32) -> u32 {
     let page = rva & !(PAGE - 1);
     let end = page.saturating_add(PAGE);
     let flags = sections.iter().filter(|s| s.start < end && s.end > page).fold(0, |all, s| all | s.flags);
     match (flags & IMAGE_SCN_MEM_EXECUTE != 0, flags & IMAGE_SCN_MEM_WRITE != 0) {
-        (true, true) => 0x40,
+        (true, true) => 0x80,
         (true, false) => 0x20,
-        (false, true) => 0x04,
+        (false, true) => 0x08,
         (false, false) => 0x02,
     }
+}
+
+/// A protection as a page of an image keeps it: a writable one
+/// copy-on-write (PAGE_READWRITE asked, PAGE_WRITECOPY kept; PAGE_GUARD
+/// and the like stay).
+pub fn copy_on_write(protect: u32) -> u32 {
+    match protect & 0xFF {
+        0x04 => protect & !0xFF | 0x08,
+        0x40 => protect & !0xFF | 0x80,
+        _ => protect,
+    }
+}
+
+fn is_copy_on_write(protect: u32) -> bool {
+    matches!(protect & 0xFF, 0x08 | 0x80)
+}
+
+/// What VirtualQuery says of the image page at `page`, kept as `kept`: a
+/// copy-on-write page once written is PAGE_READWRITE
+/// (PAGE_EXECUTE_READWRITE), as on Windows, where it is then the
+/// process's own copy.
+pub fn seen(ctx: &ApiContext, memory: &mut dyn GuestMemory, page: u32, kept: u32) -> u32 {
+    if !is_copy_on_write(kept) || !written(ctx, memory, page) {
+        return kept;
+    }
+    kept & !0xFF | if kept & 0xFF == 0x80 { 0x40 } else { 0x04 }
+}
+
+fn page_hash(memory: &mut dyn GuestMemory, page: u32) -> Option<u64> {
+    memory.read_bytes(page, PAGE as usize).map(|bytes| crate::win32::mapped_file::hash(&bytes))
+}
+
+/// Whether the image page at `page` was written since it was laid out:
+/// the loader wrote it (`note_loaded`), or its bytes differ from its hash
+/// taken when it became copy-on-write. Told by the bytes, as views tell
+/// theirs (`views`), so OTW's write path stays as it is: no fault or check
+/// per write. Once written it stays so, as Windows' private copy does;
+/// a page written with the bytes it had is not told apart.
+pub fn written(ctx: &ApiContext, memory: &mut dyn GuestMemory, page: u32) -> bool {
+    let recorded = {
+        let shared = ctx.shared.borrow();
+        if shared.vmem.image_written.contains(&page) {
+            return true;
+        }
+        shared.vmem.image_hashes.get(&page).copied()
+    };
+    let Some(recorded) = recorded else { return false };
+    if page_hash(memory, page).is_none_or(|now| now == recorded) {
+        return false;
+    }
+    let mut shared = ctx.shared.borrow_mut();
+    shared.vmem.image_hashes.remove(&page);
+    shared.vmem.image_written.insert(page);
+    true
+}
+
+/// The image page at `page` is made `kept` (VirtualProtect): one made
+/// copy-on-write and not written yet is told written from what it holds
+/// now.
+pub fn note_writable(ctx: &ApiContext, memory: &mut dyn GuestMemory, page: u32, kept: u32) {
+    if !is_copy_on_write(kept) || written(ctx, memory, page) || ctx.shared.borrow().vmem.image_hashes.contains_key(&page) {
+        return;
+    }
+    if let Some(hash) = page_hash(memory, page) {
+        ctx.shared.borrow_mut().vmem.image_hashes.insert(page, hash);
+    }
+}
+
+/// What VirtualQuery says of the page at `page` of the image at `base`
+/// (`size` bytes), and how many bytes from it say the same: the region.
+pub fn run(ctx: &ApiContext, memory: &mut dyn GuestMemory, base: u32, size: u32, page: u32) -> Option<(u32, u32)> {
+    let sections = sections(memory, base)?;
+    let end = base.saturating_add(size.next_multiple_of(PAGE));
+    let at = |memory: &mut dyn GuestMemory, page: u32| {
+        let changed = ctx.shared.borrow().vmem.image_pages.get(&page).copied();
+        let kept = changed.unwrap_or_else(|| page_protection(&sections, page - base));
+        seen(ctx, memory, page, kept)
+    };
+    let protect = at(memory, page);
+    let mut next = page + PAGE;
+    while next < end && at(memory, next) == protect {
+        next += PAGE;
+    }
+    Some((protect, next - page))
+}
+
+const DYNAMIC_BASE: u32 = 0x40;
+
+/// The pages (addresses) of the image at `base`, `size` bytes, the loader
+/// wrote, as Windows' loader writes them (img1448.c): the import address
+/// table's (data directory 12); and, for an image away from the base its
+/// header names that is not IMAGE_DLLCHARACTERISTICS_DYNAMIC_BASE (NTDLL
+/// relocates it, where Windows relocates a dynamic-base image as it maps
+/// it, leaving it shared), each page a base relocation changes.
+pub fn loader_written(memory: &mut dyn GuestMemory, base: u32, size: u32) -> BTreeSet<u32> {
+    let mut pages = BTreeSet::new();
+    (|| {
+        let optional = base.checked_add(memory.read_u32(base + 0x3C)?)?.checked_add(24)?;
+        let x64 = memory.read_u32(optional)? & 0xFFFF == 0x20B;
+        let (header_base, directories) =
+            if x64 { (memory.read_u64(optional + 24)?, optional + 112) } else { (u64::from(memory.read_u32(optional + 28)?), optional + 96) };
+        let count = memory.read_u32(directories - 4)?;
+        let mut directory = |index: u32| -> Option<(u32, u32)> {
+            if index >= count {
+                return Some((0, 0));
+            }
+            Some((memory.read_u32(directories + index * 8)?, memory.read_u32(directories + index * 8 + 4)?))
+        };
+        let (iat, iat_size) = directory(12)?;
+        let (relocations, relocations_size) = directory(5)?;
+        let mut add = |from: u32, to: u32| {
+            let mut page = from & !(PAGE - 1);
+            while page < to && page < size {
+                pages.insert(base + page);
+                page += PAGE;
+            }
+        };
+        if iat_size != 0 {
+            add(iat, iat.saturating_add(iat_size));
+        }
+        let characteristics = memory.read_u32(optional + 68)? >> 16;
+        if header_base == u64::from(base) || characteristics & DYNAMIC_BASE != 0 || relocations_size == 0 {
+            return Some(());
+        }
+        let table = memory.read_bytes(base.checked_add(relocations)?, relocations_size as usize)?;
+        let mut at = 0;
+        while at + 8 <= table.len() {
+            let page = u32::from_le_bytes(table[at..at + 4].try_into().ok()?);
+            let length = (u32::from_le_bytes(table[at + 4..at + 8].try_into().ok()?) as usize).min(table.len() - at);
+            if length < 8 {
+                break;
+            }
+            for entry in table[at + 8..at + length].chunks_exact(2) {
+                let entry = u16::from_le_bytes([entry[0], entry[1]]);
+                // ABSOLUTE (0) is padding; HIGHLOW 4 bytes, DIR64 8.
+                let width = match entry >> 12 {
+                    0 => continue,
+                    10 => 8,
+                    _ => 4,
+                };
+                let fixup = page.wrapping_add(u32::from(entry & 0xFFF));
+                add(fixup, fixup.saturating_add(width));
+            }
+            at += length;
+        }
+        Some(())
+    })();
+    pages
+}
+
+/// The image at `base` is laid out, relocated and bound (before its code
+/// runs): what was noted of pages there before (an image unloaded) goes;
+/// the pages the loader wrote are written; each copy-on-write page's hash
+/// is taken, to tell later whether it was written (#1448).
+pub fn note_loaded(ctx: &ApiContext, memory: &mut dyn GuestMemory, base: u32) {
+    let Some(size) = ctx.modules.borrow().iter().find(|m| m.image_base == base).map(|m| m.size) else { return };
+    let Some(sections) = sections(memory, base) else { return };
+    let end = base.saturating_add(size.next_multiple_of(PAGE));
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        let state = &mut shared.vmem;
+        state.image_pages.retain(|&page, _| page < base || page >= end);
+        state.image_hashes.retain(|&page, _| page < base || page >= end);
+        state.image_written.retain(|&page| page < base || page >= end);
+    }
+    let written = loader_written(memory, base, size);
+    let mut hashes = Vec::new();
+    for page in (base..end).step_by(PAGE as usize) {
+        if !written.contains(&page) && is_copy_on_write(page_protection(&sections, page - base)) {
+            if let Some(hash) = page_hash(memory, page) {
+                hashes.push((page, hash));
+            }
+        }
+    }
+    let mut shared = ctx.shared.borrow_mut();
+    shared.vmem.image_written.extend(written);
+    shared.vmem.image_hashes.extend(hashes);
 }
 
 /// What the program may do with a page of protection `protect`: a
