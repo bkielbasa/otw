@@ -1346,12 +1346,22 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         // (&wait, object, callback, context, timeout, flags): a thread of
         // its own waits and calls back (`waits`), in 32-bit processes too
-        // (#237). NULL is ERROR_INVALID_PARAMETER (#1373, measured; on
-        // Windows another value a wait refuses ends the process with
-        // STATUS_THREADPOOL_HANDLE_EXCEPTION, here the wait never calls).
+        // (#237). NULL is ERROR_INVALID_PARAMETER (#1373, measured). A
+        // handle the pool cannot wait on (`waits::refused`): the wait is
+        // made and handed out, then STATUS_THREADPOOL_HANDLE_EXCEPTION is
+        // raised in the caller (#1382, measured): unhandled, it ends the
+        // process; continued, the call returns TRUE with a wait that never
+        // calls back.
         "RegisterWaitForSingleObject" if p(1) == 0 => {
             set_error(ctx, 87);
             ok(0)
+        }
+        "RegisterWaitForSingleObject" if crate::win32::waits::refused(ctx, p(1)).is_some() => {
+            let status = crate::win32::waits::refused(ctx, p(1)).unwrap_or(0);
+            let wait = crate::win32::waits::register_dead(ctx, memory, arg(2), arg(3)).unwrap_or(0);
+            let _ = memory.write_ptr(p(0), u64::from(wait));
+            let raised = crate::win32::waits::HandleException { status, handle: p(1), wait, callback: arg(2) };
+            Some(crate::win32::waits::raise_in_call(ctx, memory, raised, 1, count))
         }
         "RegisterWaitForSingleObject" => match crate::win32::waits::register(ctx, memory, p(1), arg(2), arg(3), p(4), p(5)) {
             Some(wait) => {

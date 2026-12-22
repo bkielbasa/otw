@@ -786,6 +786,38 @@ fn a_registered_wait_that_times_out_says_so_and_once_calls_back_once() {
     assert_eq!(memory.read_u32(wait + COMPLETION), Some(EXITED));
 }
 
+/// A handle closed under a registered wait (#1382, `wait1382.c`
+/// `closepend`, `closepend1000`): with no timeout the wait never calls and
+/// nothing is raised; with one, the pool raises
+/// STATUS_THREADPOOL_HANDLE_EXCEPTION in the wait's own thread instead of
+/// calling back, and the process ends with it.
+#[test]
+fn a_handle_closed_under_a_registered_wait_ends_the_process_from_the_pools_thread_if_the_wait_has_a_timeout() {
+    for wide in [true, false] {
+        let (ctx, mut memory) = pool_ctx(wide);
+        let object = event(&ctx, &mut memory, 0);
+        let wait = register(&ctx, &mut memory, object, 0x0040_1000, 5, 1000, 0);
+        win32(&ctx, &mut memory, "CloseHandle", &[object]);
+        memory.at_entry(SP, END);
+        let outcome = call(&ctx, &mut memory, WAIT_THREAD, &[u64::from(wait)]).unwrap();
+        assert_eq!(outcome.exit_code, Some(0xC000_070A), "64-bit: {wide}");
+        assert!(memory.calls.is_empty(), "no callback");
+        assert!(memory.resumed_full.is_none() && memory.resumed.is_none(), "not on into the callback");
+        assert_eq!(memory.read_u32(wait + COMPLETION), Some(EXITED));
+        assert_eq!(own_code::running(&ctx, memory.thread), None);
+
+        let (ctx, mut memory) = pool_ctx(wide);
+        let object = event(&ctx, &mut memory, 0);
+        let wait = register(&ctx, &mut memory, object, 0x0040_1000, 5, INFINITE, 0);
+        win32(&ctx, &mut memory, "CloseHandle", &[object]);
+        memory.at_entry(SP, END);
+        let outcome = call(&ctx, &mut memory, WAIT_THREAD, &[u64::from(wait)]).unwrap();
+        assert_eq!(outcome.exit_code, None, "no timeout: nothing raised");
+        assert!(memory.calls.is_empty(), "no callback");
+        assert_eq!(memory.read_u32(wait + COMPLETION), Some(EXITED), "the thread ends");
+    }
+}
+
 #[test]
 fn a_32_bit_registered_wait_finds_its_arguments_on_the_stack() {
     let (ctx, mut memory) = pool_ctx(false);

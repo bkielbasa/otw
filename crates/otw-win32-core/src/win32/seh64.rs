@@ -498,6 +498,34 @@ fn managed_strings(memory: &mut dyn GuestMemory, object: u64) -> Vec<String> {
     found
 }
 
+/// An exception a system function raises in the thread that called it
+/// (as RtlRaiseStatus does inside it): the context is the caller's just
+/// after the call, returning `result` should a handler continue it. A
+/// 64-bit process's (x64 or ARM64); the thread pool's
+/// STATUS_THREADPOOL_HANDLE_EXCEPTION (#1382).
+pub fn raise_from_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, code: u32, flags: u32, params: &[u64], result: u64, count: usize) -> ApiOutcome {
+    let arm64 = memory.is_arm64();
+    let mut regs = caller(memory);
+    if arm64 {
+        regs.arm64_x[0] = result;
+    } else {
+        regs.gpr[0] = result;
+    }
+    raise_with(ctx, memory, code, flags, params, &regs, count)
+}
+
+/// An exception raised with `regs` as its context (the thread goes on
+/// there should a handler continue it).
+pub fn raise_with(ctx: &ApiContext, memory: &mut dyn GuestMemory, code: u32, flags: u32, params: &[u64], regs: &FullRegisters, count: usize) -> ApiOutcome {
+    let pc = reg_pc(memory.is_arm64(), regs);
+    let record = context64::record(code, flags, pc, params);
+    let (record, context) = place(ctx, memory, &record, regs, true);
+    if trace() {
+        eprintln!("[eh64] raise {code:#010x} flags {flags:#x} at {pc:#x} {params:x?}");
+    }
+    dispatch_and_finish(ctx, memory, record, context, count)
+}
+
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
     let arg = |i: usize| a.get(i).copied().unwrap_or(0);

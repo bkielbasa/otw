@@ -1,0 +1,705 @@
+once0 closed veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000008 p1 h p2 ptr p3 0x0 ret no
+once0 closed caught: 0xC000070A
+once0 closed ret: 0 err 48879 wait yes
+once0 closed slept: called 0 timeout -1
+once0 closed end
+once0 closed exit: 0x0
+once0 v1234 veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000008 p1 h p2 ptr p3 0x0 ret no
+once0 v1234 caught: 0xC000070A
+once0 v1234 ret: 0 err 48879 wait yes
+once0 v1234 slept: called 0 timeout -1
+once0 v1234 end
+once0 v1234 exit: 0x0
+once0 vdeadbeec veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000008 p1 h p2 ptr p3 0x0 ret no
+once0 vdeadbeec caught: 0xC000070A
+once0 vdeadbeec ret: 0 err 48879 wait yes
+once0 vdeadbeec slept: called 0 timeout -1
+once0 vdeadbeec end
+once0 vdeadbeec exit: 0x0
+once0 event-nosync veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000022 p1 h p2 ptr p3 0x0 ret no
+once0 event-nosync caught: 0xC000070A
+once0 event-nosync ret: 0 err 48879 wait yes
+once0 event-nosync slept: called 0 timeout -1
+once0 event-nosync end
+once0 event-nosync exit: 0x0
+once0 mutex veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC00000F1 p1 h p2 ptr p3 0x0 ret no
+once0 mutex caught: 0xC000070A
+once0 mutex ret: 0 err 48879 wait yes
+once0 mutex slept: called 0 timeout -1
+once0 mutex end
+once0 mutex exit: 0x0
+once0 mutex-owned veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC00000F1 p1 h p2 ptr p3 0x0 ret no
+once0 mutex-owned caught: 0xC000070A
+once0 mutex-owned ret: 0 err 48879 wait yes
+once0 mutex-owned slept: called 0 timeout -1
+once0 mutex-owned end
+once0 mutex-owned exit: 0x0
+once0 mutex-other veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC00000F1 p1 h p2 ptr p3 0x0 ret no
+once0 mutex-other caught: 0xC000070A
+once0 mutex-other ret: 0 err 48879 wait yes
+once0 mutex-other slept: called 0 timeout -1
+once0 mutex-other end
+once0 mutex-other exit: 0x0
+once0 mutex-synconly veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC00000F1 p1 h p2 ptr p3 0x0 ret no
+once0 mutex-synconly caught: 0xC000070A
+once0 mutex-synconly ret: 0 err 48879 wait yes
+once0 mutex-synconly slept: called 0 timeout -1
+once0 mutex-synconly end
+once0 mutex-synconly exit: 0x0
+once0 filemapping veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000022 p1 h p2 ptr p3 0x0 ret no
+once0 filemapping caught: 0xC000070A
+once0 filemapping ret: 0 err 48879 wait yes
+once0 filemapping slept: called 0 timeout -1
+once0 filemapping end
+once0 filemapping exit: 0x0
+once0 regkey veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000022 p1 h p2 ptr p3 0x0 ret no
+once0 regkey caught: 0xC000070A
+once0 regkey ret: 0 err 48879 wait yes
+once0 regkey slept: called 0 timeout -1
+once0 regkey end
+once0 regkey exit: 0x0
+once0 hkcu veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000008 p1 h p2 ptr p3 0x0 ret no
+once0 hkcu caught: 0xC000070A
+once0 hkcu ret: 0 err 48879 wait yes
+once0 hkcu slept: called 0 timeout -1
+once0 hkcu end
+once0 hkcu exit: 0x0
+once0 token veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000022 p1 h p2 ptr p3 0x0 ret no
+once0 token caught: 0xC000070A
+once0 token ret: 0 err 48879 wait yes
+once0 token slept: called 0 timeout -1
+once0 token end
+once0 token exit: 0x0
+once0 winsta veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000022 p1 h p2 ptr p3 0x0 ret no
+once0 winsta caught: 0xC000070A
+once0 winsta ret: 0 err 48879 wait yes
+once0 winsta slept: called 0 timeout -1
+once0 winsta end
+once0 winsta exit: 0x0
+once0 desktop veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000022 p1 h p2 ptr p3 0x0 ret no
+once0 desktop caught: 0xC000070A
+once0 desktop ret: 0 err 48879 wait yes
+once0 desktop slept: called 0 timeout -1
+once0 desktop end
+once0 desktop exit: 0x0
+once0 iocp veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC00000F1 p1 h p2 ptr p3 0x0 ret no
+once0 iocp caught: 0xC000070A
+once0 iocp ret: 0 err 48879 wait yes
+once0 iocp slept: called 0 timeout -1
+once0 iocp end
+once0 iocp exit: 0x0
+once0 gdi-stock veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000008 p1 h p2 ptr p3 0x0 ret no
+once0 gdi-stock caught: 0xC000070A
+once0 gdi-stock ret: 0 err 48879 wait yes
+once0 gdi-stock slept: called 0 timeout -1
+once0 gdi-stock end
+once0 gdi-stock exit: 0x0
+once0 gdi-brush veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000008 p1 h p2 ptr p3 0x0 ret no
+once0 gdi-brush caught: 0xC000070A
+once0 gdi-brush ret: 0 err 48879 wait yes
+once0 gdi-brush slept: called 0 timeout -1
+once0 gdi-brush end
+once0 gdi-brush exit: 0x0
+once0 hwnd-desktop veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000008 p1 h p2 ptr p3 0x0 ret no
+once0 hwnd-desktop caught: 0xC000070A
+once0 hwnd-desktop ret: 0 err 48879 wait yes
+once0 hwnd-desktop slept: called 0 timeout -1
+once0 hwnd-desktop end
+once0 hwnd-desktop exit: 0x0
+once0 hmodule veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000008 p1 h p2 ptr p3 0x0 ret no
+once0 hmodule caught: 0xC000070A
+once0 hmodule ret: 0 err 48879 wait yes
+once0 hmodule slept: called 0 timeout -1
+once0 hmodule end
+once0 hmodule exit: 0x0
+once0 heap veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000008 p1 h p2 ptr p3 0x0 ret no
+once0 heap caught: 0xC000070A
+once0 heap ret: 0 err 48879 wait yes
+once0 heap slept: called 0 timeout -1
+once0 heap end
+once0 heap exit: 0x0
+once0 event-set ret: 1 err 48879 wait yes
+once0 event-set slept: called 1 timeout 0
+once0 event-set unregisterex: ret 1 err 48879
+once0 event-set end
+once0 event-set exit: 0x0
+once0 event-synconly ret: 1 err 48879 wait yes
+once0 event-synconly slept: called 1 timeout 0
+once0 event-synconly unregisterex: ret 1 err 48879
+once0 event-synconly end
+once0 event-synconly exit: 0x0
+once0 semaphore0 ret: 1 err 48879 wait yes
+once0 semaphore0 slept: called 1 timeout 1
+once0 semaphore0 unregisterex: ret 1 err 48879
+once0 semaphore0 end
+once0 semaphore0 exit: 0x0
+once0 process ret: 1 err 48879 wait yes
+once0 process slept: called 1 timeout 1
+once0 process unregisterex: ret 1 err 48879
+once0 process end
+once0 process exit: 0x0
+once0 thread-ended ret: 1 err 48879 wait yes
+once0 thread-ended slept: called 1 timeout 0
+once0 thread-ended unregisterex: ret 1 err 48879
+once0 thread-ended end
+once0 thread-ended exit: 0x0
+tp closed veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000008 p1 h p2 ptr p3 0x0 ret no
+tp closed caught: 0xC000070A
+tp closed ret: set
+tp closed slept: called 0 timeout -1
+tp closed exit: hung
+tp v1234 veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000008 p1 h p2 ptr p3 0x0 ret no
+tp v1234 caught: 0xC000070A
+tp v1234 ret: set
+tp v1234 slept: called 0 timeout -1
+tp v1234 exit: hung
+tp vdeadbeec veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000008 p1 h p2 ptr p3 0x0 ret no
+tp vdeadbeec caught: 0xC000070A
+tp vdeadbeec ret: set
+tp vdeadbeec slept: called 0 timeout -1
+tp vdeadbeec exit: hung
+tp event-nosync veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000022 p1 h p2 ptr p3 0x0 ret no
+tp event-nosync caught: 0xC000070A
+tp event-nosync ret: set
+tp event-nosync slept: called 0 timeout -1
+tp event-nosync exit: hung
+tp mutex veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC00000F1 p1 h p2 ptr p3 0x0 ret no
+tp mutex caught: 0xC000070A
+tp mutex ret: set
+tp mutex slept: called 0 timeout -1
+tp mutex exit: hung
+tp mutex-owned veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC00000F1 p1 h p2 ptr p3 0x0 ret no
+tp mutex-owned caught: 0xC000070A
+tp mutex-owned ret: set
+tp mutex-owned slept: called 0 timeout -1
+tp mutex-owned exit: hung
+tp mutex-other veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC00000F1 p1 h p2 ptr p3 0x0 ret no
+tp mutex-other caught: 0xC000070A
+tp mutex-other ret: set
+tp mutex-other slept: called 0 timeout -1
+tp mutex-other exit: hung
+tp mutex-synconly veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC00000F1 p1 h p2 ptr p3 0x0 ret no
+tp mutex-synconly caught: 0xC000070A
+tp mutex-synconly ret: set
+tp mutex-synconly slept: called 0 timeout -1
+tp mutex-synconly exit: hung
+tp filemapping veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000022 p1 h p2 ptr p3 0x0 ret no
+tp filemapping caught: 0xC000070A
+tp filemapping ret: set
+tp filemapping slept: called 0 timeout -1
+tp filemapping exit: hung
+tp regkey veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000022 p1 h p2 ptr p3 0x0 ret no
+tp regkey caught: 0xC000070A
+tp regkey ret: set
+tp regkey slept: called 0 timeout -1
+tp regkey exit: hung
+tp hkcu veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000008 p1 h p2 ptr p3 0x0 ret no
+tp hkcu caught: 0xC000070A
+tp hkcu ret: set
+tp hkcu slept: called 0 timeout -1
+tp hkcu exit: hung
+tp token veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000022 p1 h p2 ptr p3 0x0 ret no
+tp token caught: 0xC000070A
+tp token ret: set
+tp token slept: called 0 timeout -1
+tp token exit: hung
+tp winsta veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000022 p1 h p2 ptr p3 0x0 ret no
+tp winsta caught: 0xC000070A
+tp winsta ret: set
+tp winsta slept: called 0 timeout -1
+tp winsta exit: hung
+tp desktop veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000022 p1 h p2 ptr p3 0x0 ret no
+tp desktop caught: 0xC000070A
+tp desktop ret: set
+tp desktop slept: called 0 timeout -1
+tp desktop exit: hung
+tp iocp veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC00000F1 p1 h p2 ptr p3 0x0 ret no
+tp iocp caught: 0xC000070A
+tp iocp ret: set
+tp iocp slept: called 0 timeout -1
+tp iocp exit: hung
+tp gdi-stock veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000008 p1 h p2 ptr p3 0x0 ret no
+tp gdi-stock caught: 0xC000070A
+tp gdi-stock ret: set
+tp gdi-stock slept: called 0 timeout -1
+tp gdi-stock exit: hung
+tp gdi-brush veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000008 p1 h p2 ptr p3 0x0 ret no
+tp gdi-brush caught: 0xC000070A
+tp gdi-brush ret: set
+tp gdi-brush slept: called 0 timeout -1
+tp gdi-brush exit: hung
+tp hwnd-desktop veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000008 p1 h p2 ptr p3 0x0 ret no
+tp hwnd-desktop caught: 0xC000070A
+tp hwnd-desktop ret: set
+tp hwnd-desktop slept: called 0 timeout -1
+tp hwnd-desktop exit: hung
+tp hmodule veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000008 p1 h p2 ptr p3 0x0 ret no
+tp hmodule caught: 0xC000070A
+tp hmodule ret: set
+tp hmodule slept: called 0 timeout -1
+tp hmodule exit: hung
+tp heap veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000008 p1 h p2 ptr p3 0x0 ret no
+tp heap caught: 0xC000070A
+tp heap ret: set
+tp heap slept: called 0 timeout -1
+tp heap exit: hung
+tp event-set ret: set
+tp event-set slept: called 1 timeout 0
+tp event-set tpclosed
+tp event-set end
+tp event-set exit: 0x0
+tp event-synconly ret: set
+tp event-synconly slept: called 1 timeout 0
+tp event-synconly tpclosed
+tp event-synconly end
+tp event-synconly exit: 0x0
+tp semaphore0 ret: set
+tp semaphore0 slept: called 0 timeout -1
+tp semaphore0 tpclosed
+tp semaphore0 end
+tp semaphore0 exit: 0x0
+tp process ret: set
+tp process slept: called 0 timeout -1
+tp process tpclosed
+tp process end
+tp process exit: 0x0
+tp thread-ended ret: set
+tp thread-ended slept: called 1 timeout 0
+tp thread-ended tpclosed
+tp thread-ended end
+tp thread-ended exit: 0x0
+tp0 closed veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000008 p1 h p2 ptr p3 0x0 ret no
+tp0 closed caught: 0xC000070A
+tp0 closed ret: set
+tp0 closed slept: called 0 timeout -1
+tp0 closed exit: hung
+tp0 v1234 veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000008 p1 h p2 ptr p3 0x0 ret no
+tp0 v1234 caught: 0xC000070A
+tp0 v1234 ret: set
+tp0 v1234 slept: called 0 timeout -1
+tp0 v1234 exit: hung
+tp0 vdeadbeec veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000008 p1 h p2 ptr p3 0x0 ret no
+tp0 vdeadbeec caught: 0xC000070A
+tp0 vdeadbeec ret: set
+tp0 vdeadbeec slept: called 0 timeout -1
+tp0 vdeadbeec exit: hung
+tp0 event-nosync veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000022 p1 h p2 ptr p3 0x0 ret no
+tp0 event-nosync caught: 0xC000070A
+tp0 event-nosync ret: set
+tp0 event-nosync slept: called 0 timeout -1
+tp0 event-nosync exit: hung
+tp0 mutex veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC00000F1 p1 h p2 ptr p3 0x0 ret no
+tp0 mutex caught: 0xC000070A
+tp0 mutex ret: set
+tp0 mutex slept: called 0 timeout -1
+tp0 mutex exit: hung
+tp0 mutex-owned veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC00000F1 p1 h p2 ptr p3 0x0 ret no
+tp0 mutex-owned caught: 0xC000070A
+tp0 mutex-owned ret: set
+tp0 mutex-owned slept: called 0 timeout -1
+tp0 mutex-owned exit: hung
+tp0 mutex-other veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC00000F1 p1 h p2 ptr p3 0x0 ret no
+tp0 mutex-other caught: 0xC000070A
+tp0 mutex-other ret: set
+tp0 mutex-other slept: called 0 timeout -1
+tp0 mutex-other exit: hung
+tp0 mutex-synconly veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC00000F1 p1 h p2 ptr p3 0x0 ret no
+tp0 mutex-synconly caught: 0xC000070A
+tp0 mutex-synconly ret: set
+tp0 mutex-synconly slept: called 0 timeout -1
+tp0 mutex-synconly exit: hung
+tp0 filemapping veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000022 p1 h p2 ptr p3 0x0 ret no
+tp0 filemapping caught: 0xC000070A
+tp0 filemapping ret: set
+tp0 filemapping slept: called 0 timeout -1
+tp0 filemapping exit: hung
+tp0 regkey veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000022 p1 h p2 ptr p3 0x0 ret no
+tp0 regkey caught: 0xC000070A
+tp0 regkey ret: set
+tp0 regkey slept: called 0 timeout -1
+tp0 regkey exit: hung
+tp0 hkcu veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000008 p1 h p2 ptr p3 0x0 ret no
+tp0 hkcu caught: 0xC000070A
+tp0 hkcu ret: set
+tp0 hkcu slept: called 0 timeout -1
+tp0 hkcu exit: hung
+tp0 token veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000022 p1 h p2 ptr p3 0x0 ret no
+tp0 token caught: 0xC000070A
+tp0 token ret: set
+tp0 token slept: called 0 timeout -1
+tp0 token exit: hung
+tp0 winsta veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000022 p1 h p2 ptr p3 0x0 ret no
+tp0 winsta caught: 0xC000070A
+tp0 winsta ret: set
+tp0 winsta slept: called 0 timeout -1
+tp0 winsta exit: hung
+tp0 desktop veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000022 p1 h p2 ptr p3 0x0 ret no
+tp0 desktop caught: 0xC000070A
+tp0 desktop ret: set
+tp0 desktop slept: called 0 timeout -1
+tp0 desktop exit: hung
+tp0 iocp veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC00000F1 p1 h p2 ptr p3 0x0 ret no
+tp0 iocp caught: 0xC000070A
+tp0 iocp ret: set
+tp0 iocp slept: called 0 timeout -1
+tp0 iocp exit: hung
+tp0 gdi-stock veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000008 p1 h p2 ptr p3 0x0 ret no
+tp0 gdi-stock caught: 0xC000070A
+tp0 gdi-stock ret: set
+tp0 gdi-stock slept: called 0 timeout -1
+tp0 gdi-stock exit: hung
+tp0 gdi-brush veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000008 p1 h p2 ptr p3 0x0 ret no
+tp0 gdi-brush caught: 0xC000070A
+tp0 gdi-brush ret: set
+tp0 gdi-brush slept: called 0 timeout -1
+tp0 gdi-brush exit: hung
+tp0 hwnd-desktop veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000008 p1 h p2 ptr p3 0x0 ret no
+tp0 hwnd-desktop caught: 0xC000070A
+tp0 hwnd-desktop ret: set
+tp0 hwnd-desktop slept: called 0 timeout -1
+tp0 hwnd-desktop exit: hung
+tp0 hmodule veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000008 p1 h p2 ptr p3 0x0 ret no
+tp0 hmodule caught: 0xC000070A
+tp0 hmodule ret: set
+tp0 hmodule slept: called 0 timeout -1
+tp0 hmodule exit: hung
+tp0 heap veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000008 p1 h p2 ptr p3 0x0 ret no
+tp0 heap caught: 0xC000070A
+tp0 heap ret: set
+tp0 heap slept: called 0 timeout -1
+tp0 heap exit: hung
+tp0 event-set ret: set
+tp0 event-set slept: called 1 timeout 0
+tp0 event-set tpclosed
+tp0 event-set end
+tp0 event-set exit: 0x0
+tp0 event-synconly ret: set
+tp0 event-synconly slept: called 1 timeout 0
+tp0 event-synconly tpclosed
+tp0 event-synconly end
+tp0 event-synconly exit: 0x0
+tp0 semaphore0 ret: set
+tp0 semaphore0 slept: called 1 timeout 1
+tp0 semaphore0 tpclosed
+tp0 semaphore0 end
+tp0 semaphore0 exit: 0x0
+tp0 process ret: set
+tp0 process slept: called 1 timeout 1
+tp0 process tpclosed
+tp0 process end
+tp0 process exit: 0x0
+tp0 thread-ended ret: set
+tp0 thread-ended slept: called 1 timeout 0
+tp0 thread-ended tpclosed
+tp0 thread-ended end
+tp0 thread-ended exit: 0x0
+def0 closed veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000008 p1 h p2 ptr p3 0x0 ret no
+def0 closed caught: 0xC000070A
+def0 closed ret: 0 err 48879 wait yes
+def0 closed slept: called 0 timeout -1
+def0 closed end
+def0 closed exit: 0x0
+def0 v1234 veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000008 p1 h p2 ptr p3 0x0 ret no
+def0 v1234 caught: 0xC000070A
+def0 v1234 ret: 0 err 48879 wait yes
+def0 v1234 slept: called 0 timeout -1
+def0 v1234 end
+def0 v1234 exit: 0x0
+def0 event-nosync veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000022 p1 h p2 ptr p3 0x0 ret no
+def0 event-nosync caught: 0xC000070A
+def0 event-nosync ret: 0 err 48879 wait yes
+def0 event-nosync slept: called 0 timeout -1
+def0 event-nosync end
+def0 event-nosync exit: 0x0
+def0 mutex veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC00000F1 p1 h p2 ptr p3 0x0 ret no
+def0 mutex caught: 0xC000070A
+def0 mutex ret: 0 err 48879 wait yes
+def0 mutex slept: called 0 timeout -1
+def0 mutex end
+def0 mutex exit: 0x0
+def0 mutex-owned veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC00000F1 p1 h p2 ptr p3 0x0 ret no
+def0 mutex-owned caught: 0xC000070A
+def0 mutex-owned ret: 0 err 48879 wait yes
+def0 mutex-owned slept: called 0 timeout -1
+def0 mutex-owned end
+def0 mutex-owned exit: 0x0
+def0 filemapping veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000022 p1 h p2 ptr p3 0x0 ret no
+def0 filemapping caught: 0xC000070A
+def0 filemapping ret: 0 err 48879 wait yes
+def0 filemapping slept: called 0 timeout -1
+def0 filemapping end
+def0 filemapping exit: 0x0
+def0 hwnd-desktop veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000008 p1 h p2 ptr p3 0x0 ret no
+def0 hwnd-desktop caught: 0xC000070A
+def0 hwnd-desktop ret: 0 err 48879 wait yes
+def0 hwnd-desktop slept: called 0 timeout -1
+def0 hwnd-desktop end
+def0 hwnd-desktop exit: 0x0
+def0 event-set ret: 1 err 48879 wait yes
+def0 event-set slept: called many timeout 0
+def0 event-set unregisterex: ret 1 err 48879
+def0 event-set end
+def0 event-set exit: 0x0
+inf closed veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000008 p1 h p2 ptr p3 0x0 ret no
+inf closed caught: 0xC000070A
+inf closed ret: 0 err 48879 wait yes
+inf closed slept: called 0 timeout -1
+inf closed end
+inf closed exit: 0x0
+inf v1234 veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000008 p1 h p2 ptr p3 0x0 ret no
+inf v1234 caught: 0xC000070A
+inf v1234 ret: 0 err 48879 wait yes
+inf v1234 slept: called 0 timeout -1
+inf v1234 end
+inf v1234 exit: 0x0
+inf event-nosync veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000022 p1 h p2 ptr p3 0x0 ret no
+inf event-nosync caught: 0xC000070A
+inf event-nosync ret: 0 err 48879 wait yes
+inf event-nosync slept: called 0 timeout -1
+inf event-nosync end
+inf event-nosync exit: 0x0
+inf mutex veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC00000F1 p1 h p2 ptr p3 0x0 ret no
+inf mutex caught: 0xC000070A
+inf mutex ret: 0 err 48879 wait yes
+inf mutex slept: called 0 timeout -1
+inf mutex end
+inf mutex exit: 0x0
+inf mutex-owned veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC00000F1 p1 h p2 ptr p3 0x0 ret no
+inf mutex-owned caught: 0xC000070A
+inf mutex-owned ret: 0 err 48879 wait yes
+inf mutex-owned slept: called 0 timeout -1
+inf mutex-owned end
+inf mutex-owned exit: 0x0
+inf filemapping veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000022 p1 h p2 ptr p3 0x0 ret no
+inf filemapping caught: 0xC000070A
+inf filemapping ret: 0 err 48879 wait yes
+inf filemapping slept: called 0 timeout -1
+inf filemapping end
+inf filemapping exit: 0x0
+inf hwnd-desktop veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000008 p1 h p2 ptr p3 0x0 ret no
+inf hwnd-desktop caught: 0xC000070A
+inf hwnd-desktop ret: 0 err 48879 wait yes
+inf hwnd-desktop slept: called 0 timeout -1
+inf hwnd-desktop end
+inf hwnd-desktop exit: 0x0
+inf event-set ret: 1 err 48879 wait yes
+inf event-set slept: called many timeout 0
+inf event-set unregister: ret 0 err 997
+inf event-set end
+inf event-set exit: 0x0
+vehcont closed veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000008 p1 h p2 ptr p3 0x0 ret no
+vehcont closed ret: 1 err 48879 wait yes
+vehcont closed slept: called 0 timeout -1
+vehcont closed unregisterex: ret 1 err 48879
+vehcont closed end
+vehcont closed exit: 0x0
+vehcont v1234 veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000008 p1 h p2 ptr p3 0x0 ret no
+vehcont v1234 ret: 1 err 48879 wait yes
+vehcont v1234 slept: called 0 timeout -1
+vehcont v1234 unregisterex: ret 1 err 48879
+vehcont v1234 end
+vehcont v1234 exit: 0x0
+vehcont event-nosync veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000022 p1 h p2 ptr p3 0x0 ret no
+vehcont event-nosync ret: 1 err 48879 wait yes
+vehcont event-nosync slept: called 0 timeout -1
+vehcont event-nosync unregisterex: ret 1 err 48879
+vehcont event-nosync end
+vehcont event-nosync exit: 0x0
+vehcont mutex veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC00000F1 p1 h p2 ptr p3 0x0 ret no
+vehcont mutex ret: 1 err 48879 wait yes
+vehcont mutex slept: called 0 timeout -1
+vehcont mutex unregisterex: ret 1 err 48879
+vehcont mutex end
+vehcont mutex exit: 0x0
+vehcont mutex-owned veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC00000F1 p1 h p2 ptr p3 0x0 ret no
+vehcont mutex-owned ret: 1 err 48879 wait yes
+vehcont mutex-owned slept: called 0 timeout -1
+vehcont mutex-owned unregisterex: ret 1 err 48879
+vehcont mutex-owned end
+vehcont mutex-owned exit: 0x0
+vehcont filemapping veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000022 p1 h p2 ptr p3 0x0 ret no
+vehcont filemapping ret: 1 err 48879 wait yes
+vehcont filemapping slept: called 0 timeout -1
+vehcont filemapping unregisterex: ret 1 err 48879
+vehcont filemapping end
+vehcont filemapping exit: 0x0
+vehcont hwnd-desktop veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000008 p1 h p2 ptr p3 0x0 ret no
+vehcont hwnd-desktop ret: 1 err 48879 wait yes
+vehcont hwnd-desktop slept: called 0 timeout -1
+vehcont hwnd-desktop unregisterex: ret 1 err 48879
+vehcont hwnd-desktop end
+vehcont hwnd-desktop exit: 0x0
+vehcont event-set ret: 1 err 48879 wait yes
+vehcont event-set slept: called 1 timeout 0
+vehcont event-set unregisterex: ret 1 err 48879
+vehcont event-set end
+vehcont event-set exit: 0x0
+uefexec closed veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000008 p1 h p2 ptr p3 0x0 ret no
+uefexec closed caught: 0xC000070A
+uefexec closed ret: 0 err 48879 wait yes
+uefexec closed slept: called 0 timeout -1
+uefexec closed end
+uefexec closed exit: 0x0
+uefexec v1234 veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000008 p1 h p2 ptr p3 0x0 ret no
+uefexec v1234 caught: 0xC000070A
+uefexec v1234 ret: 0 err 48879 wait yes
+uefexec v1234 slept: called 0 timeout -1
+uefexec v1234 end
+uefexec v1234 exit: 0x0
+uefexec event-nosync veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000022 p1 h p2 ptr p3 0x0 ret no
+uefexec event-nosync caught: 0xC000070A
+uefexec event-nosync ret: 0 err 48879 wait yes
+uefexec event-nosync slept: called 0 timeout -1
+uefexec event-nosync end
+uefexec event-nosync exit: 0x0
+uefexec mutex veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC00000F1 p1 h p2 ptr p3 0x0 ret no
+uefexec mutex caught: 0xC000070A
+uefexec mutex ret: 0 err 48879 wait yes
+uefexec mutex slept: called 0 timeout -1
+uefexec mutex end
+uefexec mutex exit: 0x0
+uefexec mutex-owned veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC00000F1 p1 h p2 ptr p3 0x0 ret no
+uefexec mutex-owned caught: 0xC000070A
+uefexec mutex-owned ret: 0 err 48879 wait yes
+uefexec mutex-owned slept: called 0 timeout -1
+uefexec mutex-owned end
+uefexec mutex-owned exit: 0x0
+uefexec filemapping veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000022 p1 h p2 ptr p3 0x0 ret no
+uefexec filemapping caught: 0xC000070A
+uefexec filemapping ret: 0 err 48879 wait yes
+uefexec filemapping slept: called 0 timeout -1
+uefexec filemapping end
+uefexec filemapping exit: 0x0
+uefexec hwnd-desktop veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000008 p1 h p2 ptr p3 0x0 ret no
+uefexec hwnd-desktop caught: 0xC000070A
+uefexec hwnd-desktop ret: 0 err 48879 wait yes
+uefexec hwnd-desktop slept: called 0 timeout -1
+uefexec hwnd-desktop end
+uefexec hwnd-desktop exit: 0x0
+uefexec event-set ret: 1 err 48879 wait yes
+uefexec event-set slept: called 1 timeout 0
+uefexec event-set unregisterex: ret 1 err 48879
+uefexec event-set end
+uefexec event-set exit: 0x0
+closepend event-unset ret: 1 err 48879 wait yes
+closepend event-unset close: 1
+closepend event-unset slept: called 0 timeout -1
+closepend event-unset unregisterex: ret 1 err 48879
+closepend event-unset end
+closepend event-unset exit: 0x0
+closepend semaphore0 ret: 1 err 48879 wait yes
+closepend semaphore0 close: 1
+closepend semaphore0 slept: called 0 timeout -1
+closepend semaphore0 unregisterex: ret 1 err 48879
+closepend semaphore0 end
+closepend semaphore0 exit: 0x0
+closepend1000 event-unset ret: 1 err 48879 wait yes
+closepend1000 event-unset close: 1
+closepend1000 event-unset veh: thread other code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000008 p1 h p2 ptr p3 0x0 ret yes
+closepend1000 event-unset uef: thread other code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000008 p1 h p2 ptr p3 0x0 ret yes
+closepend1000 event-unset exit: 0xC000070A
+closepend1000 semaphore0 ret: 1 err 48879 wait yes
+closepend1000 semaphore0 close: 1
+closepend1000 semaphore0 veh: thread other code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000008 p1 h p2 ptr p3 0x0 ret yes
+closepend1000 semaphore0 uef: thread other code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000008 p1 h p2 ptr p3 0x0 ret yes
+closepend1000 semaphore0 exit: 0xC000070A
+tpclose event-unset ret: set
+tpclose event-unset close: 1
+tpclose event-unset slept: called 0 timeout -1
+tpclose event-unset tpclosed
+tpclose event-unset end
+tpclose event-unset exit: 0x0
+tpclose semaphore0 ret: set
+tpclose semaphore0 close: 1
+tpclose semaphore0 slept: called 0 timeout -1
+tpclose semaphore0 tpclosed
+tpclose semaphore0 end
+tpclose semaphore0 exit: 0x0
+plain closed veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000008 p1 h p2 ptr p3 0x0 p4 callback ret no
+plain closed uef: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000008 p1 h p2 ptr p3 0x0 p4 callback ret no
+plain closed exit: 0xC000070A
+plain mutex veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC00000F1 p1 h p2 ptr p3 0x0 p4 callback ret no
+plain mutex uef: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC00000F1 p1 h p2 ptr p3 0x0 p4 callback ret no
+plain mutex exit: 0xC000070A
+plain event-nosync veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000022 p1 h p2 ptr p3 0x0 p4 callback ret no
+plain event-nosync uef: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000022 p1 h p2 ptr p3 0x0 p4 callback ret no
+plain event-nosync exit: 0xC000070A
+plain event-set ret: 1 err 48879 wait yes
+plain event-set callback: thread other timeout 0
+plain event-set slept: called 1 timeout 0
+plain event-set unregisterex: ret 1 err 48879
+plain event-set end
+plain event-set exit: 0x0
+uefexec closed veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000008 p1 h p2 ptr p3 0x0 p4 callback ret no
+uefexec closed uef: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000008 p1 h p2 ptr p3 0x0 p4 callback ret no
+uefexec closed exit: 0xC000070A
+uefexec mutex veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC00000F1 p1 h p2 ptr p3 0x0 p4 callback ret no
+uefexec mutex uef: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC00000F1 p1 h p2 ptr p3 0x0 p4 callback ret no
+uefexec mutex exit: 0xC000070A
+uefexec event-nosync veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000022 p1 h p2 ptr p3 0x0 p4 callback ret no
+uefexec event-nosync uef: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000022 p1 h p2 ptr p3 0x0 p4 callback ret no
+uefexec event-nosync exit: 0xC000070A
+uefexec event-set ret: 1 err 48879 wait yes
+uefexec event-set callback: thread other timeout 0
+uefexec event-set slept: called 1 timeout 0
+uefexec event-set unregisterex: ret 1 err 48879
+uefexec event-set end
+uefexec event-set exit: 0x0
+uefcont closed veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000008 p1 h p2 ptr p3 0x0 p4 callback ret no
+uefcont closed uef: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000008 p1 h p2 ptr p3 0x0 p4 callback ret no
+uefcont closed exit: 0xC0000005
+uefcont mutex veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC00000F1 p1 h p2 ptr p3 0x0 p4 callback ret no
+uefcont mutex uef: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC00000F1 p1 h p2 ptr p3 0x0 p4 callback ret no
+uefcont mutex exit: 0xC0000005
+uefcont event-nosync veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000022 p1 h p2 ptr p3 0x0 p4 callback ret no
+uefcont event-nosync uef: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000022 p1 h p2 ptr p3 0x0 p4 callback ret no
+uefcont event-nosync exit: 0xC0000005
+uefcont event-set ret: 1 err 48879 wait yes
+uefcont event-set callback: thread other timeout 0
+uefcont event-set slept: called 1 timeout 0
+uefcont event-set unregisterex: ret 1 err 48879
+uefcont event-set end
+uefcont event-set exit: 0x0
+tpplain closed veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000008 p1 h p2 w p3 0x0 p4 callback ret no
+tpplain closed uef: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000008 p1 h p2 w p3 0x0 p4 callback ret no
+tpplain closed exit: 0xC000070A
+tpplain mutex veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC00000F1 p1 h p2 w p3 0x0 p4 callback ret no
+tpplain mutex uef: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC00000F1 p1 h p2 w p3 0x0 p4 callback ret no
+tpplain mutex exit: 0xC000070A
+tpplain event-nosync veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000022 p1 h p2 w p3 0x0 p4 callback ret no
+tpplain event-nosync uef: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000022 p1 h p2 w p3 0x0 p4 callback ret no
+tpplain event-nosync exit: 0xC000070A
+tpplain event-set ret: set
+tpplain event-set slept: called 1 timeout 0
+tpplain event-set tpclosed
+tpplain event-set end
+tpplain event-set exit: 0x0
+once0 closed veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000008 p1 h p2 ptr p3 0x0 p4 callback ret no
+once0 closed caught: 0xC000070A
+once0 closed ret: 0 err 48879 wait yes
+once0 closed slept: called 0 timeout -1
+once0 closed end
+once0 closed exit: 0x0
+once0 mutex veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC00000F1 p1 h p2 ptr p3 0x0 p4 callback ret no
+once0 mutex caught: 0xC000070A
+once0 mutex ret: 0 err 48879 wait yes
+once0 mutex slept: called 0 timeout -1
+once0 mutex end
+once0 mutex exit: 0x0
+once0 event-nosync veh: thread caller code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000022 p1 h p2 ptr p3 0x0 p4 callback ret no
+once0 event-nosync caught: 0xC000070A
+once0 event-nosync ret: 0 err 48879 wait yes
+once0 event-nosync slept: called 0 timeout -1
+once0 event-nosync end
+once0 event-nosync exit: 0x0
+once0 event-set ret: 1 err 48879 wait yes
+once0 event-set callback: thread other timeout 0
+once0 event-set slept: called 1 timeout 0
+once0 event-set unregisterex: ret 1 err 48879
+once0 event-set end
+once0 event-set exit: 0x0
+closepend1000 event-unset ret: 1 err 48879 wait yes
+closepend1000 event-unset close: 1
+closepend1000 event-unset veh: thread other code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000008 p1 h p2 ptr p3 0x0 p4 callback ret yes
+closepend1000 event-unset uef: thread other code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000008 p1 h p2 ptr p3 0x0 p4 callback ret yes
+closepend1000 event-unset exit: 0xC000070A

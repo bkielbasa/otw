@@ -199,7 +199,37 @@ pub fn raise(
     arg_count: usize,
 ) -> ApiOutcome {
     let registers = memory.registers().unwrap_or_default();
-    let return_address = rd(memory, registers.esp);
+    let at = RaisedAt {
+        eip: rd(memory, registers.esp),
+        esp: registers.esp + 4 + 4 * arg_count as u32,
+        eax: registers.eax,
+    };
+    raise_at(memory, code, flags, params, at, arg_count)
+}
+
+/// Where an exception raised from inside a system call goes on if a
+/// handler continues it: the instruction, the stack pointer and EAX there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RaisedAt {
+    pub eip: u32,
+    pub esp: u32,
+    pub eax: u32,
+}
+
+/// [`raise`] with the context's instruction, stack pointer and EAX given:
+/// a call that returns a value when its exception is continued (the
+/// thread pool's STATUS_THREADPOOL_HANDLE_EXCEPTION, #1382), or a thread
+/// whose exception has no call of the program's to return to.
+pub fn raise_at(
+    memory: &mut dyn GuestMemory,
+    code: u32,
+    flags: u32,
+    params: &[u32],
+    at: RaisedAt,
+    arg_count: usize,
+) -> ApiOutcome {
+    let registers = memory.registers().unwrap_or_default();
+    let return_address = at.eip;
     let Some(dispatcher) = memory.exception_dispatcher() else {
         eprintln!("[eh] exception {code:#010x} with no dispatcher; terminating");
         return ApiOutcome {
@@ -237,10 +267,10 @@ pub fn raise(
         (CTX_EBX, registers.ebx),
         (CTX_EDX, registers.edx),
         (CTX_ECX, registers.ecx),
-        (CTX_EAX, registers.eax),
+        (CTX_EAX, at.eax),
         (CTX_EBP, registers.ebp),
         (CTX_EIP, return_address),
-        (CTX_ESP, registers.esp + 4 + 4 * arg_count as u32),
+        (CTX_ESP, at.esp),
     ] {
         wr(memory, context + offset, value);
     }
@@ -748,6 +778,22 @@ mod tests {
         assert!(thread.calls.contains(&(RAISES, translator, EH_UNWINDING)), "the raising frame is unwound");
         assert_eq!(thread.head(), catcher);
         assert_eq!(rd(&mut thread, catcher), outer);
+    }
+
+    #[test]
+    fn an_exception_raised_at_a_given_frame_goes_on_there_with_the_value_given() {
+        // The thread pool's STATUS_THREADPOOL_HANDLE_EXCEPTION (#1382):
+        // continued, RegisterWaitForSingleObject returns TRUE.
+        let mut thread = Thread::new(&[(0x001F_8000, PASSES)]);
+        let at = RaisedAt { eip: 0x0040_1234, esp: 0x001F_0100, eax: 1 };
+        raise_at(&mut thread, 0xC000_070A, 1, &[0xC000_00F1, 0x44, 0x100, 0, 0x0040_1000], at, 6);
+        let resume = thread.resume.expect("on in the dispatcher");
+        assert_eq!(resume.eip, DISPATCHER);
+        let (record, context) = (rd(&mut thread, resume.esp + 4), rd(&mut thread, resume.esp + 8));
+        assert_eq!((rd(&mut thread, record), rd(&mut thread, record + 4), rd(&mut thread, record + 12)), (0xC000_070A, 1, 0x0040_1234));
+        let params: Vec<u32> = (0..rd(&mut thread, record + 16)).map(|i| rd(&mut thread, record + 20 + 4 * i)).collect();
+        assert_eq!(params, [0xC000_00F1, 0x44, 0x100, 0, 0x0040_1000]);
+        assert_eq!((rd(&mut thread, context + CTX_EIP), rd(&mut thread, context + CTX_ESP), rd(&mut thread, context + CTX_EAX)), (0x0040_1234, 0x001F_0100, 1));
     }
 
     /// The handlers called (vectored and filter ones show frame 0), in order.

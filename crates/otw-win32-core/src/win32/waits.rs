@@ -16,6 +16,13 @@
 //! completion event UnregisterWaitEx handed it, once no callback is under
 //! way any more (#128).
 //!
+//! A handle the pool cannot wait on ([`refused`]) is not a failed call:
+//! as on Windows the pool raises STATUS_THREADPOOL_HANDLE_EXCEPTION in the
+//! caller before RegisterWaitForSingleObject (or SetThreadpoolWait)
+//! returns, which ends the process unless the program handles it; a handle
+//! closed under a wait with a timeout ends it from the wait's thread when
+//! the wait fails (#1382, `scripts/windows-oracle/wait1382.c`).
+//!
 //! The block a wait (or a timer) is known by begins with the fields below;
 //! `workers` adds its own past [`BLOCK_SIZE`].
 
@@ -51,8 +58,120 @@ fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]
 
 /// RegisterWaitForSingleObject(&wait, object, callback, context,
 /// timeout, flags): the wait's handle (its block), or `None`.
+/// The program's last error is left as it was (measured, `wait1382.c`
+/// `once0 event-set ret: 1 err 48879`): the calls made to set the wait up
+/// are OTW's own.
 pub fn register(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, callback: u64, context: u64, timeout: u32, flags: u32) -> Option<u32> {
-    crate::win32::workers::register_wait(ctx, memory, object, callback, context, timeout, flags)
+    let error = ctx.shared.borrow().last_error;
+    let wait = crate::win32::workers::register_wait(ctx, memory, object, callback, context, timeout, flags);
+    ctx.shared.borrow_mut().last_error = error;
+    wait
+}
+
+/// STATUS_THREADPOOL_HANDLE_EXCEPTION: what the thread pool raises for a
+/// handle it cannot wait on (#1382).
+pub const STATUS_THREADPOOL_HANDLE_EXCEPTION: u32 = 0xC000_070A;
+/// STATUS_OBJECT_TYPE_MISMATCH: the pool's reason for a mutex or a
+/// completion port, which a wait takes but the pool does not.
+const STATUS_OBJECT_TYPE_MISMATCH: u32 = 0xC000_00F1;
+/// EXCEPTION_NONCONTINUABLE; a 64-bit process's record also carries 0x80
+/// (EXCEPTION_SOFTWARE_ORIGINATE), as measured.
+const NONCONTINUABLE: u32 = 0x1;
+const SOFTWARE_ORIGINATE: u32 = 0x80;
+
+/// Why the thread pool cannot wait on `handle` (RegisterWaitForSingleObject,
+/// SetThreadpoolWait), as an NTSTATUS, or None. As measured on Windows
+/// (`wait1382.c`): what a wait refuses (`sync::refuse`: no handle,
+/// STATUS_INVALID_HANDLE; no SYNCHRONIZE or a kind not to be waited on,
+/// STATUS_ACCESS_DENIED), and a mutex (free, owned, owned by another
+/// thread, opened with SYNCHRONIZE alone) or a completion port, which a
+/// wait takes: STATUS_OBJECT_TYPE_MISMATCH. A value OTW knows nothing of
+/// (a stand-in of its own) is waited on, as a wait does.
+pub fn refused(ctx: &ApiContext, handle: u32) -> Option<u32> {
+    use crate::win32::sync::refuse;
+    if let Some(refusal) = refuse::refusal(ctx, handle) {
+        return Some(refuse::wait_status(refusal.error()));
+    }
+    let mismatch = refuse::is_port(ctx, handle) || crate::win32::sync::object_kind(ctx, handle) == Some(crate::win32::sync::ObjectKind::Mutex);
+    mismatch.then_some(STATUS_OBJECT_TYPE_MISMATCH)
+}
+
+/// The wait RegisterWaitForSingleObject hands out for a handle the pool
+/// refused, before it raises: one that never calls back (it waits, with
+/// no timeout, on an event of its own nothing sets) and that
+/// UnregisterWait(Ex) ends as any other (TRUE, as measured).
+pub fn register_dead(ctx: &ApiContext, memory: &mut dyn GuestMemory, callback: u64, context: u64) -> Option<u32> {
+    let error = ctx.shared.borrow().last_error;
+    let never = call(ctx, memory, "CreateEventW", &[0, 1, 0, 0]);
+    ctx.shared.borrow_mut().last_error = error;
+    register(ctx, memory, never, callback, context, u32::MAX, 0)
+}
+
+/// What the pool raises for: the reason (an NTSTATUS), the handle, the
+/// pool's wait (the TP_WAIT SetThreadpoolWait was given; for a registered
+/// wait OTW's block, Windows' own pool object there) and its callback.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HandleException {
+    pub status: u32,
+    pub handle: u32,
+    pub wait: u32,
+    pub callback: u64,
+}
+
+impl HandleException {
+    /// The record's five parameters, as measured: the reason
+    /// (sign-extended in a 64-bit process), the handle, the wait, 0, the
+    /// callback.
+    fn params(&self, wide: bool) -> Vec<u64> {
+        let status = if wide { self.status as i32 as i64 as u64 } else { u64::from(self.status) };
+        vec![status, u64::from(self.handle), u64::from(self.wait), 0, self.callback]
+    }
+}
+
+/// Raise STATUS_THREADPOOL_HANDLE_EXCEPTION in the thread making the call
+/// (`count` arguments) that handed the pool the handle, as Windows does
+/// before the call returns: a __try around the call catches it, an
+/// unhandled one ends the process with that code (the vectored handlers
+/// and the unhandled-exception filter seeing it first), and a vectored
+/// handler that continues it lets the call return `result`.
+pub fn raise_in_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, raised: HandleException, result: u32, count: usize) -> crate::win32::ApiOutcome {
+    if memory.ptr_size() == 8 {
+        let params = raised.params(true);
+        crate::win32::seh64::raise_from_call(ctx, memory, STATUS_THREADPOOL_HANDLE_EXCEPTION, NONCONTINUABLE | SOFTWARE_ORIGINATE, &params, u64::from(result), count)
+    } else {
+        let registers = memory.registers().unwrap_or_default();
+        let at = crate::kernel::eh::RaisedAt { eip: memory.read_u32(registers.esp).unwrap_or(0), esp: registers.esp + 4 + 4 * count as u32, eax: result };
+        raise_32(memory, raised, at, count)
+    }
+}
+
+fn raise_32(memory: &mut dyn GuestMemory, raised: HandleException, at: crate::kernel::eh::RaisedAt, count: usize) -> crate::win32::ApiOutcome {
+    let narrow: Vec<u32> = raised.params(false).iter().map(|&p| p as u32).collect();
+    crate::kernel::eh::raise_at(memory, STATUS_THREADPOOL_HANDLE_EXCEPTION, NONCONTINUABLE, &narrow, at, count)
+}
+
+/// Raise it in a registered wait's own thread (its handle closed under
+/// the wait), from the thread's entry (`OTW_WaitThread`, one argument):
+/// nothing of the program's is beneath, so no frame takes it; continued,
+/// the thread ends as its start routine returning 0 would.
+pub fn raise_in_thread(ctx: &ApiContext, memory: &mut dyn GuestMemory, start: crate::win32::own_code::Start, raised: HandleException) -> crate::win32::ApiOutcome {
+    if memory.ptr_size() == 4 {
+        let at = crate::kernel::eh::RaisedAt { eip: start.end as u32, esp: start.sp as u32 + 8, eax: 0 };
+        return raise_32(memory, raised, at, 1);
+    }
+    let mut regs = memory.full_registers().unwrap_or_default();
+    if memory.is_arm64() {
+        regs.arm64_pc = start.end;
+        regs.arm64_x[0] = 0;
+        regs.arm64_x[30] = start.end;
+        regs.arm64_sp = start.sp;
+    } else {
+        regs.rip = start.end;
+        regs.gpr[0] = 0;
+        regs.gpr[4] = start.sp + 8;
+    }
+    let params = raised.params(true);
+    crate::win32::seh64::raise_with(ctx, memory, STATUS_THREADPOOL_HANDLE_EXCEPTION, NONCONTINUABLE | SOFTWARE_ORIGINATE, &params, &regs, 1)
 }
 
 /// UnregisterWait(Ex)(wait, completion): the thread stops waiting; with
@@ -106,6 +225,9 @@ pub fn unregister(ctx: &ApiContext, memory: &mut dyn GuestMemory, wait: u32, com
     }
     true
 }
+
+#[cfg(test)]
+mod refuse_tests;
 
 #[cfg(test)]
 mod tests {

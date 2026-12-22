@@ -346,7 +346,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             ok(1)
         }
-        TIMER_THREAD | WAIT_THREAD => ok(u64::from(timer_thread(ctx, memory, p(0)))),
+        TIMER_THREAD | WAIT_THREAD => match timer_thread(ctx, memory, p(0)) {
+            Ok(code) => ok(u64::from(code)),
+            Err(raised) => Some(raised),
+        },
         POOL_CALL => ok(u64::from(pool_call(ctx, memory, p(0)))),
         crate::win32::apc::APC_RETURN => {
             crate::win32::apc::apc_return(ctx, memory);
@@ -425,6 +428,14 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // object is signalled or the time is out; NULL: no wait.
         "SetThreadpoolWait" => {
             let wait = p(0);
+            // A handle the pool cannot wait on: the wait is not set, and
+            // STATUS_THREADPOOL_HANDLE_EXCEPTION is raised in the caller,
+            // as RegisterWaitForSingleObject's (#1382, measured).
+            if let Some(status) = (p(1) != 0).then(|| crate::win32::waits::refused(ctx, p(1))).flatten() {
+                let callback = memory.read_u64(wait + CALLBACK).unwrap_or(0);
+                let raised = crate::win32::waits::HandleException { status, handle: p(1), wait, callback };
+                return Some(crate::win32::waits::raise_in_call(ctx, memory, raised, 0, count));
+            }
             if is_pool(ctx, memory, wait, Kind::PoolWait) {
                 let due_at = if p(1) == 0 { IDLE } else { due_at(ctx, memory, p(2)) };
                 set_handle(memory, wait, 2, p(1));
@@ -632,6 +643,11 @@ enum Next {
     Stop,
     /// The thread came off the CPU waiting; the call is made again.
     OffCpu,
+    /// A registered wait's object is no longer one the pool can wait on
+    /// (its handle was closed under the wait): the pool raises
+    /// STATUS_THREADPOOL_HANDLE_EXCEPTION in its thread, for this reason
+    /// (#1382).
+    Raise(u32),
 }
 
 /// Wait until the timer is due (it then is set for its next period), its
@@ -652,6 +668,13 @@ fn next(ctx: &ApiContext, memory: &mut dyn GuestMemory, block: u32) -> Next {
         let count = if object != 0 { 3 } else { 2 };
         let result = win32(ctx, memory, "WaitForMultipleObjects", &[count, block + HANDLES, 0, remaining]);
         match result {
+            // Its handle closed under the wait: on Windows the wait goes on
+            // until its time is out, then the pool raises instead of
+            // calling back; with no timeout it never calls (measured,
+            // `wait1382.c` `closepend`, `closepend1000`).
+            WAIT_TIMEOUT if kind == Kind::RegisteredWait && crate::win32::waits::refused(ctx, handle(memory, block, 1)).is_some() => {
+                return Next::Raise(crate::win32::waits::refused(ctx, handle(memory, block, 1)).unwrap_or(0));
+            }
             WAIT_TIMEOUT | 1 if kind == Kind::RegisteredWait => {
                 // Waited for again once the callback returns (`rearm`),
                 // unless only once.
@@ -691,6 +714,14 @@ fn next(ctx: &ApiContext, memory: &mut dyn GuestMemory, block: u32) -> Next {
                 set_handle(memory, block, 2, 0);
                 let _ = memory.write_u64(block + DUE_AT, IDLE);
             }
+            // A registered wait whose handle was closed (the wait refused
+            // it): with a timeout, the pool raises (on Windows when the
+            // time is out; here when the wait fails); with none, the wait
+            // just never calls again.
+            _ if kind == Kind::RegisteredWait && remaining != INFINITE => match crate::win32::waits::refused(ctx, handle(memory, block, 1)) {
+                Some(status) => return Next::Raise(status),
+                None => return Next::Stop,
+            },
             _ => return Next::Stop,
         }
     }
@@ -747,8 +778,8 @@ fn returned(ctx: &ApiContext, memory: &mut dyn GuestMemory, block: u32, instance
 /// registered wait's thread, at its start and each time its callback
 /// returns into it. It goes on in the callback as its own code, returning
 /// here, until the timer is deleted or has made its one call; then it
-/// ends.
-pub fn timer_thread(ctx: &ApiContext, memory: &mut dyn GuestMemory, block: u32) -> u32 {
+/// ends. Err: the exception the pool raises in it (`Next::Raise`).
+pub fn timer_thread(ctx: &ApiContext, memory: &mut dyn GuestMemory, block: u32) -> Result<u32, ApiOutcome> {
     let thread = memory.current_thread();
     // The state kept while the callback runs: the block, and the call's
     // instance (a timer-queue timer's or registered wait's call has none:
@@ -769,7 +800,18 @@ pub fn timer_thread(ctx: &ApiContext, memory: &mut dyn GuestMemory, block: u32) 
     let back = u64::from(ctx.builtin_proc(kind_of(memory, block).entry()));
     loop {
         match next(ctx, memory, block) {
-            Next::OffCpu => return 0,
+            Next::OffCpu => return Ok(0),
+            Next::Raise(status) => {
+                // Nothing of the program's is under the pool's thread:
+                // its vectored handlers and unhandled-exception filter see
+                // it, and the process ends with the code (measured); a
+                // handler that continues it ends the thread.
+                exited(ctx, memory, block);
+                own_code::forget(ctx, thread);
+                let Some(start) = start else { return Ok(0) };
+                let raised = crate::win32::waits::HandleException { status, handle: handle(memory, block, 1), wait: block, callback: memory.read_u64(block + CALLBACK).unwrap_or(0) };
+                return Err(crate::win32::waits::raise_in_thread(ctx, memory, start, raised));
+            }
             Next::Fire(result) => {
                 let callback = memory.read_u64(block + CALLBACK).unwrap_or(0);
                 busy(ctx, memory, block);
@@ -779,7 +821,7 @@ pub fn timer_thread(ctx: &ApiContext, memory: &mut dyn GuestMemory, block: u32) 
                 if let Some(start) = start {
                     keep(instance.max(1));
                     if back != 0 && own_code::enter(memory, start, callback, &args, back) {
-                        return 0;
+                        return Ok(0);
                     }
                     keep(0);
                 }
@@ -792,7 +834,7 @@ pub fn timer_thread(ctx: &ApiContext, memory: &mut dyn GuestMemory, block: u32) 
                     own_code::forget(ctx, thread);
                     own_code::finish(memory, start, 0);
                 }
-                return 0;
+                return Ok(0);
             }
         }
     }
