@@ -103,12 +103,13 @@ fn path_of(setup: &str, shape: &str, args: &[i32], null: bool) -> Points {
     dc.points16()
 }
 
-/// Every path is Windows' to the sixteenth, but for the groups named:
-/// the figure starts at the logical box's right and goes round the
-/// logical way (a transform that mirrors or flips puts that elsewhere on
-/// the device and turns the way round), its control points' rounding
-/// follows the half axes where the transform puts them; a turned box's
-/// ellipse is that of its corners.
+/// Every path is Windows' to the sixteenth: the figure starts at the
+/// logical box's right and goes round the logical way (a transform that
+/// mirrors or flips puts that elsewhere on the device and turns the way
+/// round), its control points' rounding follows the half axes where the
+/// transform puts them; under a transform that turns or shears the box
+/// is three corners rounded and the parallelogram's fourth, and each
+/// whole quarter is built from its own corner (#1355).
 #[test]
 fn shapes_under_mirroring_and_turning_transforms_are_windows_paths() {
     // "setup shape pen" to [paths, those that are Windows'].
@@ -127,38 +128,41 @@ fn shapes_under_mirroring_and_turning_transforms_are_windows_paths() {
             }
         }
     }
-    // Not Windows' yet (#1355), in three groups (paths, those that are
-    // Windows'):
-    // - turned by other than a right angle (30, -30, 45, 120 degrees,
-    //   30 and scaled by 2, mirrored and turned), every shape but
-    //   Rectangle, any pen: the ellipse is the one Windows makes, but
-    //   some of its points are a sixteenth off where Windows rounds the
-    //   half sixteenths of its sides' middles and its control points
-    //   another way;
-    // - Rectangle turned 45 degrees: a corner a sixteenth off (Windows'
-    //   (730,362) for 730.51 sixteenths, #1234);
-    // - the null pen's shapes turned 90 degrees, and sheared where the
-    //   box's corners land on whole pixels: Windows makes them a quarter
-    //   of a pixel larger along the device's x on U and its y on V,
-    //   which no box of OTW's is.
-    let mut groups: BTreeMap<&str, [u32; 2]> = BTreeMap::new();
-    for (k, t) in tally.iter().filter(|(_, t)| t[0] != t[1]) {
-        let f: Vec<&str> = k.split(' ').collect();
-        let group = match (f[0].trim_end_matches("-cw"), f[1]) {
-            ("adv-turn90" | "adv-shear", _) if f[2] == "null" => "null pen turned 90 or sheared",
-            ("adv-turn45", "rectangle") => "rectangle turned 45",
-            ("adv-turn" | "adv-turn-30" | "adv-turn45" | "adv-turn120" | "adv-turn30s2" | "adv-mirrorturn", s) if s != "rectangle" => "turned",
-            _ => panic!("{k}: {} of {} Windows' paths", t[1], t[0]),
-        };
-        let g = groups.entry(group).or_default();
-        g[0] += t[0];
-        g[1] += t[1];
-    }
-    let expected: BTreeMap<&str, [u32; 2]> = [("null pen turned 90 or sheared", [540, 180]), ("rectangle turned 45", [36, 20]), ("turned", [3240, 868])].into_iter().collect();
-    assert_eq!(groups, expected);
-    // Everything else is Windows': mirrored, flipped, turned half round,
-    // mirrored and scaled unevenly, and the cosmetic pen's shapes turned
-    // 90 degrees and sheared, both arc directions.
+    let differ: Vec<String> = tally.iter().filter(|(_, t)| t[0] != t[1]).map(|(k, t)| format!("{k}: {} of {}", t[1], t[0])).collect();
+    assert_eq!(differ, Vec::<String>::new());
     assert_eq!(tally.values().map(|t| t[0]).sum::<u32>(), 8064);
-    assert_eq!(tally.values().map(|t| t[1]).sum::<u32>(), 8064 - (540 - 180) - (36 - 20) - (3240 - 868));
+}
+
+/// The rules the turned paths above need, one case each (#1355).
+#[test]
+fn a_turned_box_is_a_parallelogram_and_its_quarters_are_built_from_its_corners() {
+    use crate::win32::gdipath::Corners;
+    // Turned 45 degrees, Rectangle(7,9,20,12): the bottom right corner is
+    // the parallelogram's (730,362), not 730.51 rounded to 731; drawn
+    // clockwise the figure starts at the bottom right and the top right
+    // is derived instead ((765,328) for 764.45).
+    assert_eq!(path_of("adv-turn45", "rectangle", &[7, 9, 20, 12], false), [(764, 328, 6), (617, 181, 2), (583, 215, 2), (730, 362, 3)]);
+    assert_eq!(path_of("adv-turn45-cw", "rectangle", &[7, 9, 20, 12], false), [(731, 362, 6), (583, 215, 2), (617, 181, 2), (765, 328, 3)]);
+    // Turned 30 degrees, (6,7,26,22): U (138.5,80) is (139,80) whole, V
+    // (60,-104); an arc's partial quarters and a Pie's centre are round
+    // K2 + U + V.
+    let q = Corners::of([(944, 305), (667, 145), (547, 353), (824, 513)]);
+    assert_eq!((q.u, q.v, q.centre()), ((139, 80), (60, -104), (746, 329)));
+    assert_eq!(q.nearest((1.0, 0.0)), (885, 409));
+    // Turned 45 degrees, (5,5,18,18): U (73.5,73.5) whole (74,74), V
+    // (73.5,-73.5) whole (74,-73); a RoundRect's corners 8 by 6 or 4 are
+    // those scaled by 8/13 and 6/13 or 4/13, halves away from 0.
+    let q = Corners::of([(787, 260), (640, 113), (493, 260), (640, 407)]);
+    assert_eq!((q.u, q.v), ((74, 74), (74, -73)));
+    let r = q.round_rect(8, 13, 6, 13);
+    assert_eq!((r.u, r.v), ((46, 46), (34, -34)));
+    assert_eq!(q.round_rect(8, 13, 4, 13).v, (23, -22));
+    let halves = Corners { k: q.k, u: (7, -7), v: (3, -3) }.round_rect(1, 2, 1, 2);
+    assert_eq!((halves.u, halves.v), ((4, -4), (2, -2)));
+    // The null pen's box turned 90 degrees, its corners whole pixels: a
+    // quarter of a pixel larger along the device's x on U and y on V:
+    // (780,416) and (896,260) where the cosmetic pen's are (776,416) and
+    // (896,256).
+    let ellipse = path_of("adv-turn90", "ellipse", &[6, 7, 26, 22], true);
+    assert_eq!((ellipse[0], ellipse[3]), ((780, 416, 6), (896, 260, 4)));
 }

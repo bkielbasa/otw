@@ -97,8 +97,7 @@ fn shape(dc: &mut Dc, l: &Line) {
 /// GM_COMPATIBLE (on a DC whose transform was never set) one more pixel
 /// smaller right and bottom first, none at all when that leaves nothing;
 /// the same box as another pen's under a turning transform; Rectangle's
-/// path any pen's. Exact in `fresh`, `adv`, `adv-scale2`, `back-moved`,
-/// `map15`, `adv-mirror` and `adv-flip` (1680 paths).
+/// path any pen's. Exact in every setup (1764 paths).
 #[test]
 fn the_null_pens_paths_are_windows_sixteenths() {
     // setup and shape: paths, those that are Windows'.
@@ -122,13 +121,10 @@ fn the_null_pens_paths_are_windows_sixteenths() {
         t[0] += 1;
         t[1] += u32::from(dc.points16() == windows);
     }
-    // Not Windows' yet, with the null pen as with any other (#1355): a
-    // turned transform's shapes are its turned box's ellipse, but some of
-    // their points are a sixteenth off (see `shape_tests::xf`). Mirrored
-    // and flipped shapes are Windows' since #1350.
+    // Every one, `adv-turn` too since #1355 (the turned box's corners and
+    // each quarter built from its own, see `shape_tests::xf`).
     let differ: Vec<String> = tally.iter().filter(|(_, t)| t[0] != t[1]).map(|(k, t)| format!("{k}: {} of {}", t[1], t[0])).collect();
-    let known: Vec<String> = ["arc: 1", "arcto: 1", "chord: 1", "ellipse: 1", "pie: 1", "roundrect: 0"].iter().map(|s| format!("adv-turn {s} of 6")).collect();
-    assert_eq!(differ, known);
+    assert_eq!(differ, Vec::<String>::new());
     assert_eq!(tally.values().map(|t| t[0]).sum::<u32>(), 1764);
 }
 

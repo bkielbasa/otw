@@ -272,11 +272,88 @@ enum Snap {
 /// sin a V. So a figure starts at the logical box's right and goes round
 /// the logical way whatever the transform: mirrored, Ellipse(6,7,26,22)
 /// starts at its left on the device (measured, fill1349 `xf`).
+///
+/// Under a transform that turns or shears it has its box's corners too
+/// (`quad`, see [`Corners`]): Windows builds each whole quarter of it
+/// from its own corner ([`quad_bezier`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Oval {
     c: (f64, f64),
     u: (f64, f64),
     v: (f64, f64),
+    quad: Option<Corners>,
+}
+
+/// A device point in sixteenths of a pixel, as GDI's 28.4 fixed point
+/// keeps it.
+type Q16 = (i64, i64);
+
+/// The corners of a shape's box on the device under a transform that
+/// turns or shears, in sixteenths: K0 = C + U + V, K1 = C - U + V, K2 =
+/// C - U - V and K3 = C + U - V ([`Oval`]'s centre and half axes).
+type Quad = [Q16; 4];
+
+/// How Windows builds the whole quarters of a turned [`Oval`]: each
+/// from its corner `k` of the box, with the half axes `u` and `v` as whole
+/// sixteenths (an Ellipse's U and V made whole upwards, a RoundRect's
+/// corners' radii, [`Corners::round_rect`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Corners {
+    k: Quad,
+    u: Q16,
+    v: Q16,
+}
+
+/// ceil(n / 2).
+fn half_up(n: i64) -> i64 {
+    (n + 1).div_euclid(2)
+}
+
+impl Corners {
+    /// An Ellipse's: U and V half the box's sides, made whole sixteenths
+    /// upwards.
+    fn of(k: Quad) -> Corners {
+        let half = |a: Q16, b: Q16| (half_up(a.0 - b.0), half_up(a.1 - b.1));
+        Corners { k, u: half(k[0], k[1]), v: half(k[0], k[3]) }
+    }
+
+    /// The centre the parts of an arc that are not whole quarters are
+    /// laid out round, and a Pie's: K2 + U + V, the whole half axes from
+    /// the third corner (measured, fill1349 `xf`, #1355: turned 45
+    /// degrees, Arc(5,5,18,18,…) is round (641,261) sixteenths where the
+    /// box's middle is (640,260); all 558 Pies' centres).
+    fn centre(&self) -> Q16 {
+        (self.k[2].0 + self.u.0 + self.v.0, self.k[2].1 + self.u.1 + self.v.1)
+    }
+
+    /// The point at `p` of the frame for a part of an arc that is not a
+    /// whole quarter: the centre plus p's x times U and its y times V, to
+    /// the nearest sixteenth (halves up) (measured, fill1349 `xf`, #1355:
+    /// all 4464 such points of the turned Arcs and Chords).
+    fn nearest(&self, p: (f64, f64)) -> Q16 {
+        let c = self.centre();
+        let at = |c: i64, u: i64, v: i64| c + (p.0 * u as f64 + p.1 * v as f64 + 0.5).floor() as i64;
+        (at(c.0, self.u.0, self.v.0), at(c.1, self.u.1, self.v.1))
+    }
+
+    /// A RoundRect's, its corners `ew` by `eh` in a box `w` by `h`
+    /// (logical units, the corners at most the box): the radii are the
+    /// whole U and V scaled by ew / w and eh / h, to the nearest
+    /// sixteenth, halves away from 0 (measured, fill1349 `xf`, #1355: all
+    /// 700 RoundRect paths of the probe; turned 45 degrees,
+    /// RoundRect(5,5,18,18,8,6) has a U of (73.5,73.5) sixteenths, whole
+    /// (74,74), and corners (46,46) wide, 74 · 8/13 = 45.54; and with
+    /// corners 4 high, V (74,-73) gives (23,-22)).
+    fn round_rect(self, ew: i64, w: i64, eh: i64, h: i64) -> Corners {
+        let scale = |n: i64, e: i64, d: i64| {
+            if d == 0 {
+                return 0;
+            }
+            let m = (2 * (n * e).abs() + d) / (2 * d);
+            if n < 0 { -m } else { m }
+        };
+        Corners { k: self.k, u: (scale(self.u.0, ew, w), scale(self.u.1, ew, w)), v: (scale(self.v.0, eh, h), scale(self.v.1, eh, h)) }
+    }
 }
 
 impl Oval {
@@ -300,7 +377,7 @@ impl Oval {
     fn part(&self, x: (f64, f64), y: (f64, f64)) -> Oval {
         let (hx, hy) = ((x.1 - x.0) / 2.0, (y.1 - y.0) / 2.0);
         let mid = self.at(((x.0 + x.1) / 2.0, (y.0 + y.1) / 2.0));
-        Oval { c: mid, u: (self.u.0 * hx, self.u.1 * hx), v: (self.v.0 * hy, self.v.1 * hy) }
+        Oval { c: mid, u: (self.u.0 * hx, self.u.1 * hx), v: (self.v.0 * hy, self.v.1 * hy), quad: None }
     }
 }
 
@@ -317,7 +394,13 @@ fn snap_bezier(f: [(f64, f64); 4], oval: &Oval, snap: Snap) -> [(f32, f32); 4] {
     let nearest = |p: (f64, f64)| ((p.0 * 16.0 + 0.5).floor() as i64, (p.1 * 16.0 + 0.5).floor() as i64);
     let to_f32 = |(x, y): (i64, i64)| (x as f32 / 16.0, y as f32 / 16.0);
     if snap == Snap::Nearest {
+        if let Some(q) = oval.quad {
+            return f.map(|p| to_f32(q.nearest(p)));
+        }
         return f.map(|p| to_f32(nearest(oval.at(p))));
+    }
+    if let Some(points) = oval.quad.and_then(|q| quad_bezier(f, q)) {
+        return points.map(to_f32);
     }
     // A margin for the error of cos and sin, so a value on a sixteenth
     // stays there.
@@ -339,6 +422,51 @@ fn snap_bezier(f: [(f64, f64); 4], oval: &Oval, snap: Snap) -> [(f32, f32); 4] {
     };
     let fixed = [ends[0], control(f[1], f[0], ends[0]), control(f[2], f[3], ends[1]), ends[1]];
     fixed.map(to_f32)
+}
+
+/// A whole quarter of a turned [`Oval`] (`f` in its frame, from one axis
+/// to the next), as Windows builds it from the quarter's own corner K of
+/// the box ([`Corners`]; measured, fill1349 `xf`, #1355: all 1512
+/// Ellipses and 700 RoundRects of the probe, every transform, both
+/// directions, both pens): an end that is U (or V) from the corner is K
+/// less or more the whole U, made whole sixteenths upward before the
+/// sign, and each control point is its end less or more ceil(k U)
+/// towards the corner. So the two quarters of an Ellipse that meet at the
+/// middle of a side whose half is not whole sixteenths each have their
+/// own end there: the path keeps the later one's start out and the
+/// earlier one's end. None for a part that is not a quarter.
+fn quad_bezier(f: [(f64, f64); 4], q: Corners) -> Option<[Q16; 4]> {
+    let (a, b) = (f[0], f[3]);
+    let corner = (a.0 + b.0, a.1 + b.1);
+    let on_axes = |p: (f64, f64)| (p.0 == 0.0) != (p.1 == 0.0) && p.0.abs() + p.1.abs() == 1.0;
+    if !on_axes(a) || !on_axes(b) || corner.0.abs() != 1.0 || corner.1.abs() != 1.0 {
+        return None;
+    }
+    let k = q.k[match (corner.0 > 0.0, corner.1 > 0.0) {
+        (true, true) => 0,
+        (false, true) => 1,
+        (false, false) => 2,
+        (true, false) => 3,
+    }];
+    // The end at `p`: off the corner along U where p's x is 0, else
+    // along V; and that axis.
+    let end = |p: (f64, f64)| {
+        if p.0 == 0.0 {
+            let s = corner.0 as i64;
+            ((k.0 - s * q.u.0, k.1 - s * q.u.1), q.u, s)
+        } else {
+            let s = corner.1 as i64;
+            ((k.0 - s * q.v.0, k.1 - s * q.v.1), q.v, s)
+        }
+    };
+    let control = |p: (f64, f64), c: (f64, f64)| {
+        let (e, w, s) = end(p);
+        // The control point's distance along the axis, k for a quarter.
+        let m = (c.0 - p.0).abs().max((c.1 - p.1).abs());
+        let w = ((m * w.0 as f64).ceil() as i64, (m * w.1 as f64).ceil() as i64);
+        (e.0 + s * w.0, e.1 + s * w.1)
+    };
+    Some([end(a).0, control(a, f[1]), control(b, f[2]), end(b).0])
 }
 
 /// A Bézier's points for part of `oval` from angle `from` to `to` of its
@@ -515,9 +643,10 @@ impl Frame {
 /// the null pen, from the box `c` another pen has ([`corners`]): a
 /// quarter of a pixel larger on every side, and where the box loses its
 /// right and bottom edges, one more pixel smaller there first; None when
-/// that leaves nothing. Under a transform that turns or shears it is the
-/// other pens' box, and so it is where the box's corners are not whole
-/// device pixels (measured, fill1349 `xf`, #1350: mirrored and scaled by
+/// that leaves nothing. Under a transform that turns or shears the box is
+/// [`turned_quad`]'s, which says where the null pen's is larger. It is
+/// the other pens' box where the box's corners are not whole device
+/// pixels (measured, fill1349 `xf`, #1350: mirrored and scaled by
 /// 1.5 and 1.25, only Ellipse(8,8,50,40) of nine boxes, the one whose
 /// corners land on whole pixels, has the null pen's larger box).
 ///
@@ -580,43 +709,69 @@ fn box_oval(attrs: &DcAttrs, c: [(f64, f64); 2], clockwise: bool) -> Oval {
     let (sx, sy) = box_axes(attrs);
     let (hw, hh) = ((c[1].0 - c[0].0) / 2.0, (c[1].1 - c[0].1) / 2.0);
     let up = if clockwise { sy } else { -sy };
-    Oval { c: ((c[0].0 + c[1].0) / 2.0, (c[0].1 + c[1].1) / 2.0), u: (sx * hw, 0.0), v: (0.0, up * hh) }
+    Oval { c: ((c[0].0 + c[1].0) / 2.0, (c[0].1 + c[1].1) / 2.0), u: (sx * hw, 0.0), v: (0.0, up * hh), quad: None }
 }
 
-/// The [`Oval`] of the logical box (moved in by `inset` logical units
-/// each way where it is larger than twice that) under a transform that
-/// turns or shears: its four corners where the transform puts them, to
-/// the nearest sixteenth (as Rectangle's, [`add_rectangle`]), C their
-/// middle, U and V the middles of its sides from C (measured, fill1349
-/// `xf`, #1350: turned 30 degrees, Ellipse(6,7,26,22) starts at
-/// (884,409) sixteenths, the middle of the corners (944,305) and
-/// (824,513) of Rectangle(6,7,26,22); every pen, the null one too, makes
-/// that ellipse).
-fn turned_oval(attrs: &DcAttrs, x1: i32, y1: i32, x2: i32, y2: i32, inset: f64, clockwise: bool) -> Oval {
+/// The logical box (moved in by `inset` logical units each way where it
+/// is larger than twice that) on the device under a transform that turns
+/// or shears, as Windows lays it out (measured, fill1349 `xf`, #1355): the
+/// logical top right, top left and bottom left corners (bottom right,
+/// bottom left and top left for a figure drawn `clockwise`) where the
+/// transform puts them, each to the nearest sixteenth, and the fourth the
+/// parallelogram's, K0 - K1 + K2, not its own rounded point. So turned 45
+/// degrees Rectangle(7,9,20,12) has (730,362) for its bottom right corner
+/// at 730.51 sixteenths, and drawn clockwise (765,328) for its top right
+/// at 764.45; all 252 Rectangles of the probe are Windows' this way.
+///
+/// The null pen's box is a quarter of a pixel larger where all four
+/// corners are whole pixels (turned 90 degrees, and sheared where they
+/// land on whole pixels): K0 and K2 apart by 4 sixteenths along the
+/// device's x and y each, K1 and K3 with them, so U gains 4 along x and
+/// V along y (turned 90, Ellipse(6,7,26,22): U (4,160) for (0,160), V
+/// (120,4) for (120,0)).
+fn turned_quad(attrs: &DcAttrs, x1: i32, y1: i32, x2: i32, y2: i32, inset: f64, clockwise: bool, null: bool) -> Quad {
     let (mut lo, mut hi) = ((f64::from(x1.min(x2)), f64::from(y1.min(y2))), (f64::from(x1.max(x2)), f64::from(y1.max(y2))));
     if 2.0 * inset <= hi.0 - lo.0 && 2.0 * inset <= hi.1 - lo.1 {
         lo = (lo.0 + inset, lo.1 + inset);
         hi = (hi.0 - inset, hi.1 - inset);
     }
-    let at = |x: f64, y: f64| {
+    let at = |(x, y): (f64, f64)| {
         let (dx, dy) = to_device64(attrs, x, y);
-        ((dx * 16.0 + 0.5).floor() / 16.0, (dy * 16.0 + 0.5).floor() / 16.0)
+        ((dx * 16.0 + 0.5).floor() as i64, (dy * 16.0 + 0.5).floor() as i64)
     };
-    let (tl, tr, bl, br) = (at(lo.0, lo.1), at(hi.0, lo.1), at(lo.0, hi.1), at(hi.0, hi.1));
-    let quarter = |a: (f64, f64), b: (f64, f64), c: (f64, f64), d: (f64, f64)| ((a.0 + b.0 - c.0 - d.0) / 4.0, (a.1 + b.1 - c.1 - d.1) / 4.0);
-    let v = quarter(tl, tr, bl, br);
-    Oval {
-        c: ((tl.0 + br.0) / 2.0, (tl.1 + br.1) / 2.0),
-        u: quarter(tr, br, tl, bl),
-        v: if clockwise { (-v.0, -v.1) } else { v },
+    let (top, bottom) = if clockwise { (hi.1, lo.1) } else { (lo.1, hi.1) };
+    let (k0, k1, k2) = (at((hi.0, top)), at((lo.0, top)), at((lo.0, bottom)));
+    let mut q = [k0, k1, k2, (k0.0 - k1.0 + k2.0, k0.1 - k1.1 + k2.1)];
+    if null && q.iter().all(|p| p.0 % 16 == 0 && p.1 % 16 == 0) {
+        let away = |d: i64| if d >= 0 { 4 } else { -4 };
+        let (a, b) = (away(k0.0 - k2.0), away(k0.1 - k2.1));
+        for (p, (sa, sb)) in q.iter_mut().zip([(1, 1), (-1, 1), (-1, -1), (1, -1)]) {
+            *p = (p.0 + sa * a, p.1 + sb * b);
+        }
     }
+    q
+}
+
+/// The [`Oval`] of a [`turned_quad`]: C the middle of K0 and K2, U and V
+/// half its sides (measured, fill1349 `xf`, #1350: turned 30 degrees,
+/// Ellipse(6,7,26,22) starts at (884,409) sixteenths, the middle of the
+/// corners (944,305) and (824,513) of Rectangle(6,7,26,22)).
+fn quad_oval(q: Quad) -> Oval {
+    let half = |a: Q16, b: Q16| ((a.0 - b.0) as f64 / 32.0, (a.1 - b.1) as f64 / 32.0);
+    Oval { c: ((q[0].0 + q[2].0) as f64 / 32.0, (q[0].1 + q[2].1) as f64 / 32.0), u: half(q[0], q[1]), v: half(q[0], q[3]), quad: Some(Corners::of(q)) }
+}
+
+/// The [`Oval`] of a shape's box under a transform that turns or shears
+/// ([`turned_quad`]).
+fn turned_oval(attrs: &DcAttrs, x1: i32, y1: i32, x2: i32, y2: i32, frame: Frame, clockwise: bool) -> Oval {
+    quad_oval(turned_quad(attrs, x1, y1, x2, y2, frame.inset(), clockwise, frame == Frame::Null))
 }
 
 /// The [`Oval`] of an Ellipse's or RoundRect's box as the DC's pen
 /// places it (`frame_corners`, or `turned_oval`); None for none.
 fn shape_oval(attrs: &DcAttrs, x1: i32, y1: i32, x2: i32, y2: i32, frame: Frame, clockwise: bool) -> Option<Oval> {
     if turns(attrs) {
-        return Some(turned_oval(attrs, x1, y1, x2, y2, frame.inset(), clockwise));
+        return Some(turned_oval(attrs, x1, y1, x2, y2, frame, clockwise));
     }
     Some(box_oval(attrs, frame_corners(attrs, x1, y1, x2, y2, frame)?, clockwise))
 }
@@ -686,23 +841,16 @@ fn pen_frame(ctx: &ApiContext, attrs: &DcAttrs) -> Frame {
 /// caps1196 `rect1196`: pen 5 in Rectangle(20,10,24,50) is 20 to 24 by
 /// 10 to 50, pen 4 the line x = 22 from 12 to 48).
 ///
-/// Under a world transform that turns or shears, each corner of the box
-/// (moved in by `inset` logical units) is where the transform puts it,
-/// to the nearest sixteenth (caps1196 `rect1196`, turned 30 degrees:
-/// Rectangle(10,12,41,33) from (45.5,30.875), its top right corner).
+/// Under a world transform that turns or shears, the box (moved in by
+/// `inset` logical units) is [`turned_quad`]'s, from its first corner
+/// (caps1196 `rect1196`, turned 30 degrees: Rectangle(10,12,41,33) from
+/// (45.5,30.875), its top right corner; fill1349 `xf`, #1355: turned 45
+/// degrees its fourth corner is the parallelogram's).
 fn add_rectangle(path: &mut Path, attrs: &DcAttrs, x1: i32, y1: i32, x2: i32, y2: i32, inset: f64) {
-    let l = linear(attrs);
-    let mut points = if attrs.advanced && (l[1] != 0.0 || l[2] != 0.0) {
-        let (mut lo, mut hi) = ((f64::from(x1.min(x2)), f64::from(y1.min(y2))), (f64::from(x1.max(x2)), f64::from(y1.max(y2))));
-        if 2.0 * inset <= hi.0 - lo.0 && 2.0 * inset <= hi.1 - lo.1 {
-            lo = (lo.0 + inset, lo.1 + inset);
-            hi = (hi.0 - inset, hi.1 - inset);
-        }
-        let at = |x: f64, y: f64| {
-            let (dx, dy) = to_device64(attrs, x, y);
-            ((dx * 16.0 + 0.5).floor() / 16.0, (dy * 16.0 + 0.5).floor() / 16.0)
-        };
-        [at(hi.0, lo.1), at(lo.0, lo.1), at(lo.0, hi.1), at(hi.0, hi.1)]
+    let points = if turns(attrs) {
+        // In the order the figure goes: for AD_CLOCKWISE the quad starts
+        // at the bottom right already.
+        turned_quad(attrs, x1, y1, x2, y2, inset, attrs.arc_direction == 2, false).map(|(x, y)| (x as f64 / 16.0, y as f64 / 16.0))
     } else {
         // The logical box's top right, top left, bottom left and bottom
         // right corners, wherever a transform that mirrors puts them
@@ -712,11 +860,12 @@ fn add_rectangle(path: &mut Path, attrs: &DcAttrs, x1: i32, y1: i32, x2: i32, y2
         let (sx, sy) = box_axes(attrs);
         let (r, l) = if sx < 0.0 { (c0.0, c1.0) } else { (c1.0, c0.0) };
         let (t, b) = if sy < 0.0 { (c1.1, c0.1) } else { (c0.1, c1.1) };
-        [(r, t), (l, t), (l, b), (r, b)]
+        let mut points = [(r, t), (l, t), (l, b), (r, b)];
+        if attrs.arc_direction == 2 {
+            points.reverse();
+        }
+        points
     };
-    if attrs.arc_direction == 2 {
-        points.reverse();
-    }
     for (i, &p) in points.iter().enumerate() {
         let p = (p.0 as f32, p.1 as f32);
         if i == 0 {
@@ -752,9 +901,12 @@ fn push_closed(path: &mut Path, points: Vec<(f32, f32)>, kind: impl Fn(usize) ->
 fn add_ellipse(path: &mut Path, attrs: &DcAttrs, x1: i32, y1: i32, x2: i32, y2: i32, frame: Frame) {
     let Some(oval) = shape_oval(attrs, x1, y1, x2, y2, frame, attrs.arc_direction == 2) else { return };
     let mut points = Vec::with_capacity(13);
-    for (i, &(from, to)) in QUARTERS.iter().enumerate() {
-        arc_part(&mut points, &oval, from, to, i == 0, Snap::Fixed);
+    for &(from, to) in QUARTERS.iter() {
+        arc_part(&mut points, &oval, from, to, false, Snap::Fixed);
     }
+    // The figure starts where its last quarter ends (a turned oval's
+    // first quarter has its own start, which the path leaves out).
+    points.insert(0, points[points.len() - 1]);
     push_closed(path, points, |i| if i == 0 { PT_MOVETO } else { PT_BEZIERTO });
 }
 
@@ -783,7 +935,18 @@ fn add_round_rect(path: &mut Path, attrs: &DcAttrs, x1: i32, y1: i32, x2: i32, y
     // transform puts it.
     let (x, y) = ((1.0 - 2.0 * fx, 1.0), (1.0 - 2.0 * fy, 1.0));
     let (xn, yn) = ((-1.0, -x.0), (-1.0, -y.0));
-    let corners = [oval.part(x, y), oval.part(xn, y), oval.part(xn, yn), oval.part(x, yn)];
+    let mut corners = [oval.part(x, y), oval.part(xn, y), oval.part(xn, yn), oval.part(x, yn)];
+    if let Some(q) = oval.quad {
+        // Under a turn each corner is built from the box's corner with
+        // the corners' radii ([`Corners::round_rect`]; the call's box, also
+        // for a PS_INSIDEFRAME pen, which was not measured turned).
+        let (w, h) = ((i64::from(x2) - i64::from(x1)).abs(), (i64::from(y2) - i64::from(y1)).abs());
+        let (ew, eh) = (i64::from(ew).abs().min(w), i64::from(eh).abs().min(h));
+        let radii = q.round_rect(ew, w, eh, h);
+        for c in &mut corners {
+            c.quad = Some(radii);
+        }
+    }
     let mut points = Vec::with_capacity(16);
     for (corner, &(from, to)) in corners.iter().zip(QUARTERS.iter()) {
         arc_part(&mut points, corner, from, to, true, Snap::Fixed);
@@ -800,9 +963,10 @@ fn add_round_rect(path: &mut Path, attrs: &DcAttrs, x1: i32, y1: i32, x2: i32, y
 fn round_rect_oval(attrs: &DcAttrs, a: [i32; 4], ew: i32, eh: i32, frame: Frame, clockwise: bool) -> Option<(Oval, f64, f64)> {
     let [x1, y1, x2, y2] = a;
     if turns(attrs) {
-        // In logical units (not measured to the sixteenth, #1350).
+        // The parts only place the corners' frames; their points are the
+        // box's corners' (`add_round_rect`).
         let part = |e: i32, d: i32| if d == 0 { 0.0 } else { f64::from(e.unsigned_abs().min(d.unsigned_abs())) / f64::from(d.unsigned_abs()) };
-        return Some((turned_oval(attrs, x1, y1, x2, y2, frame.inset(), clockwise), part(ew, x2 - x1), part(eh, y2 - y1)));
+        return Some((turned_oval(attrs, x1, y1, x2, y2, frame, clockwise), part(ew, x2 - x1), part(eh, y2 - y1)));
     }
     let [c0, c1] = frame_corners(attrs, x1, y1, x2, y2, frame)?;
     let (l, t, r, b) = (c0.0, c0.1, c1.0, c1.1);
@@ -869,7 +1033,7 @@ fn add_arc(path: &mut Path, attrs: &DcAttrs, rect: [i32; 4], start: (i32, i32), 
         let (hw, hh) = ((f64::from(rect[2]) - f64::from(rect[0])).abs() / 2.0, (f64::from(rect[3]) - f64::from(rect[1])).abs() / 2.0);
         let c = to_device64(attrs, lx, ly);
         let (r, u) = (to_device64(attrs, lx + hw, ly), to_device64(attrs, lx, if clockwise { ly + hh } else { ly - hh }));
-        Oval { c, u: (r.0 - c.0, r.1 - c.1), v: (u.0 - c.0, u.1 - c.1) }
+        Oval { c, u: (r.0 - c.0, r.1 - c.1), v: (u.0 - c.0, u.1 - c.1), quad: None }
     } else {
         let (a, b) = (exact(rect[0], rect[1]), exact(rect[2], rect[3]));
         box_oval(attrs, [(a.0.min(b.0), a.1.min(b.1)), (a.0.max(b.0), a.1.max(b.1))], clockwise)
@@ -880,7 +1044,7 @@ fn add_arc(path: &mut Path, attrs: &DcAttrs, rect: [i32; 4], start: (i32, i32), 
     let radial = |p: (i32, i32)| whole.frame_of(exact(p.0, p.1));
     let arc = arc::between_radials(radial(start), radial(end));
     let oval = if turns(attrs) {
-        turned_oval(attrs, rect[0], rect[1], rect[2], rect[3], frame.inset(), clockwise)
+        turned_oval(attrs, rect[0], rect[1], rect[2], rect[3], frame, clockwise)
     } else {
         // The corners as a path keeps points: whole pixels in
         // GM_COMPATIBLE, sixteenths in GM_ADVANCED (measured, caps1102
@@ -907,7 +1071,11 @@ fn add_arc(path: &mut Path, attrs: &DcAttrs, rect: [i32; 4], start: (i32, i32), 
     // sixteenth (measured, caps1102: (28,24) for Pie(10,12,47,37) and
     // (15.5,14) for Pie(6,7,26,22); (58,60.5) for Pie(52,54,65,68), which
     // GetPath gives as (58,61)).
-    let centre = (oval.c.0 as f32, oval.c.1 as f32);
+    // Under a turn [`Corners::centre`].
+    let centre = match oval.quad {
+        Some(q) => (q.centre().0 as f32 / 16.0, q.centre().1 as f32 / 16.0),
+        None => (oval.c.0 as f32, oval.c.1 as f32),
+    };
     if kind == ArcEnd::To {
         path.start_stroke();
     }
@@ -937,7 +1105,7 @@ fn add_angle_arc(path: &mut Path, attrs: &DcAttrs, centre: (i32, i32), r: i32, s
     path.start_stroke();
     let (hw, hh) = ((c[1].0 - c[0].0) / 2.0, (c[1].1 - c[0].1) / 2.0);
     let v = if sweep < 0.0 { hh } else { -hh };
-    let oval = Oval { c: ((c[0].0 + c[1].0) / 2.0, (c[0].1 + c[1].1) / 2.0), u: (hw, 0.0), v: (0.0, v) };
+    let oval = Oval { c: ((c[0].0 + c[1].0) / 2.0, (c[0].1 + c[1].1) / 2.0), u: (hw, 0.0), v: (0.0, v), quad: None };
     push_arc(path, &oval, &arc::from_angles(start as f64, sweep as f64), true);
     path.update_pos();
 }
