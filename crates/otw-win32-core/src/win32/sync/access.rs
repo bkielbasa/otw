@@ -50,8 +50,27 @@
 //! - CreateDIBSection needs SECTION_MAP_READ and SECTION_MAP_WRITE
 //!   (`gdi::dib_view`).
 //!
-//! Only this process's own handles keep a mask; one handed to another
-//! process (DuplicateHandle into it, inheritance) has every right there.
+//! The mask goes with the handle into another process (#1380), as
+//! measured on Windows (`scripts/windows-oracle/xproc1380.c`, the same on
+//! Server 2025 and 2022, 64-bit and 32-bit; kept as
+//! `testdata/xproc1380-windows.txt`): a handle DuplicateHandle puts into
+//! another process, or one that process duplicates out of this one, is
+//! granted by the same rules as a copy within one process (the source's
+//! for DUPLICATE_SAME_ACCESS, else what was asked, even more than the
+//! source had; nothing for 0 and MAXIMUM_ALLOWED), and an inherited one
+//! (bInheritHandles, PROC_THREAD_ATTRIBUTE_HANDLE_LIST) has its parent's.
+//! A process may duplicate its handle to itself with every right whatever
+//! the handle was granted. An event, mutex or semaphore duplicated with
+//! GENERIC_READ gets STANDARD_RIGHTS_READ and the QUERY_STATE right
+//! (0x20001), which neither waits nor sets; SetEvent and ReleaseSemaphore
+//! need EVENT_MODIFY_STATE and SEMAPHORE_MODIFY_STATE (ERROR_ACCESS_DENIED),
+//! ReleaseMutex no right at all.
+//!
+//! A handle to an object of `kobj` (a paging-file section, a process
+//! another process was given, a shared event, mutex, semaphore or timer)
+//! keeps its mask there (`kobj::Kernel::access`), where another process
+//! reads it when it duplicates the handle out or inherits it; this
+//! process's own objects' handles keep theirs here.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -93,13 +112,16 @@ pub enum Kind {
     /// A file mapping: a section in the paging file (`ipc`) or a file's
     /// mapping (`xp`).
     Section,
+    /// An event, a mutex, a semaphore or a waitable timer (#1373: their
+    /// rights are `on_duplicate_object`'s).
+    Object,
 }
 
 /// Every right of an object of `kind`.
 fn all(kind: Kind) -> u32 {
     match kind {
         Kind::Section => SECTION_ALL_ACCESS,
-        Kind::Thread | Kind::Process => ALL_ACCESS,
+        Kind::Thread | Kind::Process | Kind::Object => ALL_ACCESS,
     }
 }
 
@@ -118,6 +140,9 @@ fn mapped(kind: Kind, desired: u32) -> u32 {
         Kind::Thread => (0x0002_0848, 0x0002_1437, 0x0012_1800, &[(0x40, 0x800), (0x20, 0x400), (0x2, 0x1000)]),
         // PROCESS_QUERY_INFORMATION brings PROCESS_QUERY_LIMITED_INFORMATION.
         Kind::Process => (0x0002_1410, 0x0002_3BEA, 0x0012_1001, &[(0x400, 0x1000)]),
+        // Standard read with the QUERY_STATE right (#1380); generic write
+        // and execute were not measured: every right.
+        Kind::Object => (0x0002_0001, ALL_ACCESS, ALL_ACCESS, &[]),
     };
     let mut granted = desired & all(kind);
     for (bit, rights) in [(GENERIC_READ, read), (GENERIC_WRITE, write), (GENERIC_EXECUTE, execute), (GENERIC_ALL, all(kind))] {
@@ -155,16 +180,11 @@ pub fn on_duplicate(kind: Kind, source: u32, desired: u32, options: u32) -> u32 
 /// DuplicateHandle's grant for an event, mutex, semaphore or timer
 /// (#1373): the source's for DUPLICATE_SAME_ACCESS, else the specific and
 /// standard rights asked for (an event duplicated with EVENT_MODIFY_STATE
-/// alone cannot be waited on: ERROR_ACCESS_DENIED). Generic rights and
-/// MAXIMUM_ALLOWED are not mapped for these: every right.
+/// alone cannot be waited on: ERROR_ACCESS_DENIED), GENERIC_READ
+/// 0x20001, MAXIMUM_ALLOWED and 0 nothing (#1380). Generic write and
+/// execute were not measured for these: every right.
 pub fn on_duplicate_object(source: u32, desired: u32, options: u32) -> u32 {
-    if options & DUPLICATE_SAME_ACCESS != 0 {
-        source
-    } else if desired & (GENERIC_ALL | GENERIC_EXECUTE | GENERIC_WRITE | GENERIC_READ | MAXIMUM_ALLOWED) != 0 {
-        ALL_ACCESS
-    } else {
-        desired & ALL_ACCESS
-    }
+    on_duplicate(Kind::Object, source, desired, options)
 }
 
 /// Whether this process's `handle` is a thread's or a process's (a
@@ -196,8 +216,12 @@ pub fn set_of(ctx: &ApiContext, kind: Kind, handle: u32, granted: u32) {
     if kind != Kind::Section {
         return set(ctx, handle, granted);
     }
+    let every = granted & SECTION_ALL_ACCESS == SECTION_ALL_ACCESS;
+    if set_kept(ctx, handle, (!every).then_some((true, granted))) {
+        return;
+    }
     let mut shared = ctx.shared.borrow_mut();
-    if granted & SECTION_ALL_ACCESS == SECTION_ALL_ACCESS {
+    if every {
         shared.sync.section_access.remove(&handle);
     } else {
         shared.sync.section_access.insert(handle, granted);
@@ -210,7 +234,103 @@ pub fn of_kind(ctx: &ApiContext, kind: Kind, handle: u32) -> u32 {
     if kind != Kind::Section {
         return of(ctx, handle);
     }
-    ctx.shared.borrow().sync.section_access.get(&handle).copied().unwrap_or(SECTION_ALL_ACCESS)
+    if let Some(&granted) = ctx.shared.borrow().sync.section_access.get(&handle) {
+        return granted;
+    }
+    kept(ctx, handle, true).unwrap_or(SECTION_ALL_ACCESS)
+}
+
+/// Keep `access` (None: every right) in `kobj` when this process's
+/// `handle` is a handle to an object there; whether it is.
+fn set_kept(ctx: &ApiContext, handle: u32, access: Option<(bool, u32)>) -> bool {
+    // (A shared event, mutex, semaphore or timer keeps this process's own
+    // number there: any handle may be one.)
+    let me = ctx.shared.borrow().pid;
+    crate::win32::kobj::with(|k| {
+        let ours = k.owns(me, handle);
+        if ours {
+            k.set_access(me, handle, access);
+        }
+        ours
+    })
+}
+
+/// The access `kobj` keeps of this process's `handle` (a section's when
+/// `section`), if less than every right.
+fn kept(ctx: &ApiContext, handle: u32, section: bool) -> Option<u32> {
+    if !crate::win32::kobj::any_access() {
+        return None;
+    }
+    let me = ctx.shared.borrow().pid;
+    crate::win32::kobj::with(|k| k.access(me, handle)).filter(|&(is_section, _)| is_section == section).map(|(_, granted)| granted)
+}
+
+/// The access process `pid`'s `handle` (to an object of `kobj`) has, for
+/// one of `kind`: the source's of a duplicate another process makes of it
+/// (#1380).
+fn kept_in(pid: u32, handle: u32, kind: Kind) -> u32 {
+    crate::win32::kobj::with(|k| k.access(pid, handle)).filter(|&(section, _)| section == (kind == Kind::Section)).map_or(all(kind), |(_, granted)| granted)
+}
+
+/// The kind of the object behind process `pid`'s handle `handle` to an
+/// object of `kobj`, for its rights; None for one without (a pipe, a
+/// file, a job, a token).
+pub fn kept_kind(pid: u32, handle: u32) -> Option<Kind> {
+    use crate::win32::kobj::Object;
+    crate::win32::kobj::with(|k| match k.get(pid, handle)? {
+        Object::Section { .. } | Object::ReservedSection { .. } => Some(Kind::Section),
+        Object::Process { .. } => Some(Kind::Process),
+        Object::Event { .. } | Object::Mutex { .. } | Object::Semaphore { .. } | Object::Timer { .. } => Some(Kind::Object),
+        _ => None,
+    })
+}
+
+/// The access of `source`'s handle `handle` to an object of `kind`, as a
+/// DuplicateHandle out of it reads it: this process's own (`of_kind`), or
+/// another's kept in `kobj` (#1380).
+pub fn source_access(ctx: &ApiContext, source: u32, handle: u32, kind: Kind) -> u32 {
+    if source == ctx.shared.borrow().pid {
+        of_kind(ctx, kind, handle)
+    } else {
+        kept_in(source, handle, kind)
+    }
+}
+
+/// DuplicateHandle made `new` in process `target` (another, or this one)
+/// to an object of `kind` of `kobj`, from a source of access `source`
+/// asking for `desired` with `options`: it keeps what that grants, in
+/// `kobj`, where `target` finds it (#1380).
+pub fn grant_in(target: u32, new: u32, kind: Kind, source: u32, desired: u32, options: u32) {
+    let granted = on_duplicate(kind, source, desired, options);
+    let every = granted & all(kind) == all(kind);
+    crate::win32::kobj::with(|k| k.set_access(target, new, (!every).then_some((kind == Kind::Section, granted))));
+}
+
+/// This process's `handle` became a handle to an object of `kobj` (`share`):
+/// its access goes there with it (#1380).
+pub fn move_to_kept(ctx: &ApiContext, handle: u32) {
+    let granted = ctx.shared.borrow_mut().sync.access.remove(&handle);
+    if let Some(granted) = granted {
+        set_kept(ctx, handle, Some((false, granted)));
+    }
+}
+
+/// What NtQueryObject tells of this process's `handle`'s access to an
+/// event, a mutex, a semaphore or a timer: its mask within the kind's
+/// every right (EVENT_ALL_ACCESS 0x1F0003, MUTEX_ALL_ACCESS 0x1F0001,
+/// SEMAPHORE_ALL_ACCESS 0x1F0003, TIMER_ALL_ACCESS 0x1F0003). None for
+/// other handles.
+pub fn object_granted(ctx: &ApiContext, handle: u32) -> Option<u32> {
+    use super::ObjectKind;
+    // (One another process gave, not used here yet, is only in `kobj`.)
+    let me = ctx.shared.borrow().pid;
+    let kind = super::object_kind(ctx, handle).or_else(|| crate::win32::kobj::with(|k| k.sync_kind(me, handle)));
+    let every = match kind? {
+        ObjectKind::Mutex => 0x001F_0001,
+        ObjectKind::Event | ObjectKind::Semaphore | ObjectKind::Timer => 0x001F_0003,
+        _ => return None,
+    };
+    Some(of(ctx, handle) & every)
 }
 
 /// CreateFileMapping's grant for a mapping of page protection `protect`;
@@ -320,8 +440,13 @@ pub fn pass_protect(ctx: &ApiContext, protect: Option<u32>) {
 
 /// Keep `granted` as the access of this process's handle `handle`.
 pub fn set(ctx: &ApiContext, handle: u32, granted: u32) {
+    let every = granted & ALL_ACCESS == ALL_ACCESS;
+    if set_kept(ctx, handle, (!every).then_some((false, granted))) {
+        ctx.shared.borrow_mut().sync.access.remove(&handle);
+        return;
+    }
     let mut shared = ctx.shared.borrow_mut();
-    if granted & ALL_ACCESS == ALL_ACCESS {
+    if every {
         shared.sync.access.remove(&handle);
     } else {
         shared.sync.access.insert(handle, granted);
@@ -329,9 +454,13 @@ pub fn set(ctx: &ApiContext, handle: u32, granted: u32) {
 }
 
 /// The access of this process's handle `handle`: every right unless it
-/// was opened or duplicated with less.
+/// was opened or duplicated with less (here or, for a handle to an object
+/// of `kobj`, by the process that gave it, #1380).
 pub fn of(ctx: &ApiContext, handle: u32) -> u32 {
-    ctx.shared.borrow().sync.access.get(&handle).copied().unwrap_or(ALL_ACCESS)
+    if let Some(&granted) = ctx.shared.borrow().sync.access.get(&handle) {
+        return granted;
+    }
+    kept(ctx, handle, false).unwrap_or(ALL_ACCESS)
 }
 
 /// Whether `handle` lacks `right` (any of its bits gives it).

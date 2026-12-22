@@ -1278,6 +1278,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // timer is closed through `sync`, which knows it.)
             let own_sync = |handle: u32| source == me && kobj::with(|k| k.sync_kind(me, handle).is_some());
             if kobj::with(|k| k.owns(source, p(1))) {
+                // The copy's access: the source's (DUPLICATE_SAME_ACCESS) or
+                // the one asked for, in whichever process it goes to, read
+                // before the source may close (#1336, #1368, #1373, #1380).
+                let rights = sync::access::kept_kind(source, p(1)).map(|kind| (kind, sync::access::source_access(ctx, source, p(1), kind)));
                 let close_here = close_source && !own_sync(p(1));
                 let new = kobj::with(|k| {
                     let new = k.duplicate(source, p(1), target, None);
@@ -1296,23 +1300,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                     }
                     new
                 });
-                if let Some(new) = new.filter(|_| source == me && target == me && own_sync(p(1))) {
-                    // (As below: the copy's access, #1373.)
-                    let granted = sync::access::on_duplicate_object(sync::access::of(ctx, p(1)), p(4), p(6));
-                    sync::access::set(ctx, new, granted);
+                if let (Some(new), Some((kind, source_access))) = (new, rights) {
+                    sync::access::grant_in(target, new, kind, source_access, p(4), p(6));
                 }
                 if close_source && !close_here {
                     sync::close(ctx, p(1));
-                }
-                // A section's copy here keeps the source's access
-                // (DUPLICATE_SAME_ACCESS) or the one asked for (#1368); one
-                // from another process had every right there.
-                if let Some(new) = new.filter(|_| target == me) {
-                    use sync::access::{self, Kind};
-                    if access::kind_of(ctx, new) == Some(Kind::Section) {
-                        let source_access = if source == me { access::of_kind(ctx, Kind::Section, p(1)) } else { access::SECTION_ALL_ACCESS };
-                        access::set_of(ctx, Kind::Section, new, access::on_duplicate(Kind::Section, source_access, p(4), p(6)));
-                    }
                 }
                 if trace(ctx) {
                     eprintln!("[ipc {me}] DuplicateHandle {:#x} of {source} into {target} = {new:x?}", p(1));
@@ -1331,9 +1323,22 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if source == me && target == me && !sync_object {
                 return None;
             }
-            if source == me && p(1) == u32::MAX {
-                // This process, for another: a handle to it there.
-                let new = kobj::with(|k| k.process_handle(target, me));
+            // This process (its pseudo handle), or another this process has
+            // a handle of its own to, for another: a handle to it there,
+            // with the access asked for (#1380).
+            let own_process = match p(1) {
+                u32::MAX => Some((me, sync::access::ALL_ACCESS)),
+                handle if source == me && sync::access::kind_of(ctx, handle) == Some(sync::access::Kind::Process) => {
+                    sync::process_id(ctx, handle).map(|pid| (pid, sync::access::of(ctx, handle)))
+                }
+                _ => None,
+            };
+            if let Some((pid, source_access)) = own_process.filter(|_| source == me) {
+                let new = kobj::with(|k| k.process_handle(target, pid));
+                sync::access::grant_in(target, new, sync::access::Kind::Process, source_access, p(4), p(6));
+                if close_source && p(1) != u32::MAX {
+                    sync::close(ctx, p(1));
+                }
                 if p(3) != 0 {
                     let _ = memory.write_ptr(p(3), new as u64);
                 }
@@ -1352,12 +1357,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                     }
                     new
                 });
-                if let Some(new) = new.filter(|_| target == me) {
-                    // The copy's access: the source's, or what was asked
-                    // for (#1373: one without SYNCHRONIZE cannot be
-                    // waited on).
-                    let granted = sync::access::on_duplicate_object(sync::access::of(ctx, p(1)), p(4), p(6));
-                    sync::access::set(ctx, new, granted);
+                if let Some(new) = new {
+                    // The copy's access, here or in the other process: the
+                    // source's, or what was asked for (#1373: one without
+                    // SYNCHRONIZE cannot be waited on; #1380).
+                    use sync::access::{self, Kind};
+                    access::grant_in(target, new, Kind::Object, access::of(ctx, p(1)), p(4), p(6));
                 }
                 if close_source {
                     sync::close(ctx, p(1));

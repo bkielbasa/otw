@@ -837,7 +837,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // SECTION_QUERY unless it was asked for without, which the hook
             // needs to learn the section is no image).
             use crate::win32::sync::access;
-            let access = access::kind_of(ctx, p(0)).map(|kind| access::of_kind(ctx, kind, p(0))).or_else(|| crate::win32::kobj::with(|k| k.get(me, p(0)).map(|_| 0x001F_FFFF)));
+            // An event's, mutex's, semaphore's or timer's within the
+            // kind's every right (#1380).
+            let access = access::kind_of(ctx, p(0))
+                .map(|kind| access::of_kind(ctx, kind, p(0)))
+                .or_else(|| access::object_granted(ctx, p(0)))
+                .or_else(|| crate::win32::kobj::with(|k| k.get(me, p(0)).map(|_| 0x001F_FFFF)));
             let Some(access) = access else { return ok(STATUS_NOT_IMPLEMENTED) };
             if p(4) != 0 {
                 let _ = memory.write_u32(p(4), SIZE);

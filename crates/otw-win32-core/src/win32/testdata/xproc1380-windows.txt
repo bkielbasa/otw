@@ -1,0 +1,162 @@
+section | push reduced: parent; granted 0x00000004; read ok; write err 5; copy ok; up 0x000F001F; read ok; write ok; copy ok; same 0x00000004
+section | push same: parent; granted 0x000F0007; read ok; write ok; copy ok; up 0x000F001F; read ok; write ok; copy ok; same 0x000F0007
+section | push same of reduced: parent; granted 0x00000004; read ok; write err 5; copy ok; up 0x000F001F; read ok; write ok; copy ok; same 0x00000004
+section | push zero: parent; granted 0x00000000; read err 5; write err 5; copy err 5; up 0x000F001F; read ok; write ok; copy ok; same 0x00000000
+section | push maximum: parent; granted 0x00000000; read err 5; write err 5; copy err 5; up 0x000F001F; read ok; write ok; copy ok; same 0x00000000
+section | push maximum of reduced: parent; granted 0x00000000; read err 5; write err 5; copy err 5; up 0x000F001F; read ok; write ok; copy ok; same 0x00000000
+section | push all of reduced: parent; granted 0x000F001F; read ok; write ok; copy ok; up 0x000F001F; read ok; write ok; copy ok; same 0x000F001F
+section | push generic read: parent; granted 0x00020005; read ok; write err 5; copy ok; up 0x000F001F; read ok; write ok; copy ok; same 0x00020005
+section | push reduced close source: parent source err 6; granted 0x00000004; read ok; write err 5; copy ok; up 0x000F001F; read ok; write ok; copy ok; same 0x00000004
+section | push same of reduced close source: parent source err 6; granted 0x00000004; read ok; write err 5; copy ok; up 0x000F001F; read ok; write ok; copy ok; same 0x00000004
+section | pull reduced: parent; granted 0x00000004; read ok; write err 5; copy ok; up 0x000F001F; read ok; write ok; copy ok; same 0x00000004
+section | pull same: parent; granted 0x000F0007; read ok; write ok; copy ok; up 0x000F001F; read ok; write ok; copy ok; same 0x000F0007
+section | pull same of reduced: parent; granted 0x00000004; read ok; write err 5; copy ok; up 0x000F001F; read ok; write ok; copy ok; same 0x00000004
+section | pull zero: parent; granted 0x00000000; read err 5; write err 5; copy err 5; up 0x000F001F; read ok; write ok; copy ok; same 0x00000000
+section | pull maximum: parent; granted 0x00000000; read err 5; write err 5; copy err 5; up 0x000F001F; read ok; write ok; copy ok; same 0x00000000
+section | pull all of reduced: parent; granted 0x000F001F; read ok; write ok; copy ok; up 0x000F001F; read ok; write ok; copy ok; same 0x000F001F
+section | pull reduced close source: parent source err 6; granted 0x00000004; read ok; write err 5; copy ok; up 0x000F001F; read ok; write ok; copy ok; same 0x00000004
+section | inherit full: parent; granted 0x000F0007; read ok; write ok; copy ok; up 0x000F001F; read ok; write ok; copy ok; same 0x000F0007
+section | inherit reduced: parent; granted 0x00000004; read ok; write err 5; copy ok; up 0x000F001F; read ok; write ok; copy ok; same 0x00000004
+section | inherit list reduced: parent; granted 0x00000004; read ok; write err 5; copy ok; up 0x000F001F; read ok; write ok; copy ok; same 0x00000004
+filesection | push reduced: parent; granted 0x00000004; read ok; write err 5; copy ok; up 0x000F001F; read ok; write ok; copy ok; same 0x00000004
+filesection | push same: parent; granted 0x000F0007; read ok; write ok; copy ok; up 0x000F001F; read ok; write ok; copy ok; same 0x000F0007
+filesection | push same of reduced: parent; granted 0x00000004; read ok; write err 5; copy ok; up 0x000F001F; read ok; write ok; copy ok; same 0x00000004
+filesection | push zero: parent; granted 0x00000000; read err 5; write err 5; copy err 5; up 0x000F001F; read ok; write ok; copy ok; same 0x00000000
+filesection | push maximum: parent; granted 0x00000000; read err 5; write err 5; copy err 5; up 0x000F001F; read ok; write ok; copy ok; same 0x00000000
+filesection | push maximum of reduced: parent; granted 0x00000000; read err 5; write err 5; copy err 5; up 0x000F001F; read ok; write ok; copy ok; same 0x00000000
+filesection | push all of reduced: parent; granted 0x000F001F; read ok; write ok; copy ok; up 0x000F001F; read ok; write ok; copy ok; same 0x000F001F
+filesection | push generic read: parent; granted 0x00020005; read ok; write err 5; copy ok; up 0x000F001F; read ok; write ok; copy ok; same 0x00020005
+filesection | push reduced close source: parent source err 6; granted 0x00000004; read ok; write err 5; copy ok; up 0x000F001F; read ok; write ok; copy ok; same 0x00000004
+filesection | push same of reduced close source: parent source err 6; granted 0x00000004; read ok; write err 5; copy ok; up 0x000F001F; read ok; write ok; copy ok; same 0x00000004
+filesection | pull reduced: parent; granted 0x00000004; read ok; write err 5; copy ok; up 0x000F001F; read ok; write ok; copy ok; same 0x00000004
+filesection | pull same: parent; granted 0x000F0007; read ok; write ok; copy ok; up 0x000F001F; read ok; write ok; copy ok; same 0x000F0007
+filesection | pull same of reduced: parent; granted 0x00000004; read ok; write err 5; copy ok; up 0x000F001F; read ok; write ok; copy ok; same 0x00000004
+filesection | pull zero: parent; granted 0x00000000; read err 5; write err 5; copy err 5; up 0x000F001F; read ok; write ok; copy ok; same 0x00000000
+filesection | pull maximum: parent; granted 0x00000000; read err 5; write err 5; copy err 5; up 0x000F001F; read ok; write ok; copy ok; same 0x00000000
+filesection | pull all of reduced: parent; granted 0x000F001F; read ok; write ok; copy ok; up 0x000F001F; read ok; write ok; copy ok; same 0x000F001F
+filesection | pull reduced close source: parent source err 6; granted 0x00000004; read ok; write err 5; copy ok; up 0x000F001F; read ok; write ok; copy ok; same 0x00000004
+filesection | inherit full: parent; granted 0x000F0007; read ok; write ok; copy ok; up 0x000F001F; read ok; write ok; copy ok; same 0x000F0007
+filesection | inherit reduced: parent; granted 0x00000004; read ok; write err 5; copy ok; up 0x000F001F; read ok; write ok; copy ok; same 0x00000004
+filesection | inherit list reduced: parent; granted 0x00000004; read ok; write err 5; copy ok; up 0x000F001F; read ok; write ok; copy ok; same 0x00000004
+event | push reduced: parent; granted 0x00100000; wait 0x0; set err 5; up 0x001F0003; wait 0x0; set ok; same 0x00100000
+event | push same: parent; granted 0x001F0003; wait 0x0; set ok; up 0x001F0003; wait 0x0; set ok; same 0x001F0003
+event | push same of reduced: parent; granted 0x00100000; wait 0x0; set err 5; up 0x001F0003; wait 0x0; set ok; same 0x00100000
+event | push zero: parent; granted 0x00000000; wait err 5; set err 5; up 0x001F0003; wait 0x0; set ok; same 0x00000000
+event | push maximum: parent; granted 0x00000000; wait err 5; set err 5; up 0x001F0003; wait 0x0; set ok; same 0x00000000
+event | push maximum of reduced: parent; granted 0x00000000; wait err 5; set err 5; up 0x001F0003; wait 0x0; set ok; same 0x00000000
+event | push all of reduced: parent; granted 0x001F0003; wait 0x0; set ok; up 0x001F0003; wait 0x0; set ok; same 0x001F0003
+event | push generic read: parent; granted 0x00020001; wait err 5; set err 5; up 0x001F0003; wait 0x0; set ok; same 0x00020001
+event | push reduced close source: parent source err 6; granted 0x00100000; wait 0x0; set err 5; up 0x001F0003; wait 0x0; set ok; same 0x00100000
+event | push same of reduced close source: parent source err 6; granted 0x00100000; wait 0x0; set err 5; up 0x001F0003; wait 0x0; set ok; same 0x00100000
+event | pull reduced: parent; granted 0x00100000; wait 0x0; set err 5; up 0x001F0003; wait 0x0; set ok; same 0x00100000
+event | pull same: parent; granted 0x001F0003; wait 0x0; set ok; up 0x001F0003; wait 0x0; set ok; same 0x001F0003
+event | pull same of reduced: parent; granted 0x00100000; wait 0x0; set err 5; up 0x001F0003; wait 0x0; set ok; same 0x00100000
+event | pull zero: parent; granted 0x00000000; wait err 5; set err 5; up 0x001F0003; wait 0x0; set ok; same 0x00000000
+event | pull maximum: parent; granted 0x00000000; wait err 5; set err 5; up 0x001F0003; wait 0x0; set ok; same 0x00000000
+event | pull all of reduced: parent; granted 0x001F0003; wait 0x0; set ok; up 0x001F0003; wait 0x0; set ok; same 0x001F0003
+event | pull reduced close source: parent source err 6; granted 0x00100000; wait 0x0; set err 5; up 0x001F0003; wait 0x0; set ok; same 0x00100000
+event | inherit full: parent; granted 0x001F0003; wait 0x0; set ok; up 0x001F0003; wait 0x0; set ok; same 0x001F0003
+event | inherit reduced: parent; granted 0x00100000; wait 0x0; set err 5; up 0x001F0003; wait 0x0; set ok; same 0x00100000
+event | inherit list reduced: parent; granted 0x00100000; wait 0x0; set err 5; up 0x001F0003; wait 0x0; set ok; same 0x00100000
+mutex | push reduced: parent; granted 0x00100000; wait 0x0; release ok; up 0x001F0001; wait 0x0; release ok; same 0x00100000
+mutex | push same: parent; granted 0x001F0001; wait 0x0; release ok; up 0x001F0001; wait 0x0; release ok; same 0x001F0001
+mutex | push same of reduced: parent; granted 0x00100000; wait 0x0; release ok; up 0x001F0001; wait 0x0; release ok; same 0x00100000
+mutex | push zero: parent; granted 0x00000000; wait err 5; release err 288; up 0x001F0001; wait 0x0; release ok; same 0x00000000
+mutex | push maximum: parent; granted 0x00000000; wait err 5; release err 288; up 0x001F0001; wait 0x0; release ok; same 0x00000000
+mutex | push maximum of reduced: parent; granted 0x00000000; wait err 5; release err 288; up 0x001F0001; wait 0x0; release ok; same 0x00000000
+mutex | push all of reduced: parent; granted 0x001F0001; wait 0x0; release ok; up 0x001F0001; wait 0x0; release ok; same 0x001F0001
+mutex | push generic read: parent; granted 0x00020001; wait err 5; release err 288; up 0x001F0001; wait 0x0; release ok; same 0x00020001
+mutex | push reduced close source: parent source err 6; granted 0x00100000; wait 0x0; release ok; up 0x001F0001; wait 0x0; release ok; same 0x00100000
+mutex | push same of reduced close source: parent source err 6; granted 0x00100000; wait 0x0; release ok; up 0x001F0001; wait 0x0; release ok; same 0x00100000
+mutex | pull reduced: parent; granted 0x00100000; wait 0x0; release ok; up 0x001F0001; wait 0x0; release ok; same 0x00100000
+mutex | pull same: parent; granted 0x001F0001; wait 0x0; release ok; up 0x001F0001; wait 0x0; release ok; same 0x001F0001
+mutex | pull same of reduced: parent; granted 0x00100000; wait 0x0; release ok; up 0x001F0001; wait 0x0; release ok; same 0x00100000
+mutex | pull zero: parent; granted 0x00000000; wait err 5; release err 288; up 0x001F0001; wait 0x0; release ok; same 0x00000000
+mutex | pull maximum: parent; granted 0x00000000; wait err 5; release err 288; up 0x001F0001; wait 0x0; release ok; same 0x00000000
+mutex | pull all of reduced: parent; granted 0x001F0001; wait 0x0; release ok; up 0x001F0001; wait 0x0; release ok; same 0x001F0001
+mutex | pull reduced close source: parent source err 6; granted 0x00100000; wait 0x0; release ok; up 0x001F0001; wait 0x0; release ok; same 0x00100000
+mutex | inherit full: parent; granted 0x001F0001; wait 0x0; release ok; up 0x001F0001; wait 0x0; release ok; same 0x001F0001
+mutex | inherit reduced: parent; granted 0x00100000; wait 0x0; release ok; up 0x001F0001; wait 0x0; release ok; same 0x00100000
+mutex | inherit list reduced: parent; granted 0x00100000; wait 0x0; release ok; up 0x001F0001; wait 0x0; release ok; same 0x00100000
+semaphore | push reduced: parent; granted 0x00100000; wait 0x0; release err 5; up 0x001F0003; wait 0x102; release ok; same 0x00100000
+semaphore | push same: parent; granted 0x001F0003; wait 0x0; release ok; up 0x001F0003; wait 0x0; release ok; same 0x001F0003
+semaphore | push same of reduced: parent; granted 0x00100000; wait 0x0; release err 5; up 0x001F0003; wait 0x102; release ok; same 0x00100000
+semaphore | push zero: parent; granted 0x00000000; wait err 5; release err 5; up 0x001F0003; wait 0x0; release ok; same 0x00000000
+semaphore | push maximum: parent; granted 0x00000000; wait err 5; release err 5; up 0x001F0003; wait 0x0; release ok; same 0x00000000
+semaphore | push maximum of reduced: parent; granted 0x00000000; wait err 5; release err 5; up 0x001F0003; wait 0x0; release ok; same 0x00000000
+semaphore | push all of reduced: parent; granted 0x001F0003; wait 0x0; release ok; up 0x001F0003; wait 0x0; release ok; same 0x001F0003
+semaphore | push generic read: parent; granted 0x00020001; wait err 5; release err 5; up 0x001F0003; wait 0x0; release ok; same 0x00020001
+semaphore | push reduced close source: parent source err 6; granted 0x00100000; wait 0x0; release err 5; up 0x001F0003; wait 0x102; release ok; same 0x00100000
+semaphore | push same of reduced close source: parent source err 6; granted 0x00100000; wait 0x0; release err 5; up 0x001F0003; wait 0x102; release ok; same 0x00100000
+semaphore | pull reduced: parent; granted 0x00100000; wait 0x0; release err 5; up 0x001F0003; wait 0x102; release ok; same 0x00100000
+semaphore | pull same: parent; granted 0x001F0003; wait 0x0; release ok; up 0x001F0003; wait 0x0; release ok; same 0x001F0003
+semaphore | pull same of reduced: parent; granted 0x00100000; wait 0x0; release err 5; up 0x001F0003; wait 0x102; release ok; same 0x00100000
+semaphore | pull zero: parent; granted 0x00000000; wait err 5; release err 5; up 0x001F0003; wait 0x0; release ok; same 0x00000000
+semaphore | pull maximum: parent; granted 0x00000000; wait err 5; release err 5; up 0x001F0003; wait 0x0; release ok; same 0x00000000
+semaphore | pull all of reduced: parent; granted 0x001F0003; wait 0x0; release ok; up 0x001F0003; wait 0x0; release ok; same 0x001F0003
+semaphore | pull reduced close source: parent source err 6; granted 0x00100000; wait 0x0; release err 5; up 0x001F0003; wait 0x102; release ok; same 0x00100000
+semaphore | inherit full: parent; granted 0x001F0003; wait 0x0; release ok; up 0x001F0003; wait 0x0; release ok; same 0x001F0003
+semaphore | inherit reduced: parent; granted 0x00100000; wait 0x0; release err 5; up 0x001F0003; wait 0x102; release ok; same 0x00100000
+semaphore | inherit list reduced: parent; granted 0x00100000; wait 0x0; release err 5; up 0x001F0003; wait 0x102; release ok; same 0x00100000
+process | push reduced: parent; granted 0x00001000; id ok; exitcode ok; wait err 5; up 0x001FFFFF; id ok; exitcode ok; wait 0x102; same 0x00001000
+process | push same: parent; granted 0x001FFFFF; id ok; exitcode ok; wait 0x102; up 0x001FFFFF; id ok; exitcode ok; wait 0x102; same 0x001FFFFF
+process | push same of reduced: parent; granted 0x00001000; id ok; exitcode ok; wait err 5; up 0x001FFFFF; id ok; exitcode ok; wait 0x102; same 0x00001000
+process | push zero: parent; granted 0x00000000; id err 5; exitcode err 5; wait err 5; up 0x001FFFFF; id ok; exitcode ok; wait 0x102; same 0x00000000
+process | push maximum: parent; granted 0x00000000; id err 5; exitcode err 5; wait err 5; up 0x001FFFFF; id ok; exitcode ok; wait 0x102; same 0x00000000
+process | push maximum of reduced: parent; granted 0x00000000; id err 5; exitcode err 5; wait err 5; up 0x001FFFFF; id ok; exitcode ok; wait 0x102; same 0x00000000
+process | push all of reduced: parent; granted 0x001FFFFF; id ok; exitcode ok; wait 0x102; up 0x001FFFFF; id ok; exitcode ok; wait 0x102; same 0x001FFFFF
+process | push generic read: parent; granted 0x00021410; id ok; exitcode ok; wait err 5; up 0x001FFFFF; id ok; exitcode ok; wait 0x102; same 0x00021410
+process | push reduced close source: parent source err 6; granted 0x00001000; id ok; exitcode ok; wait err 5; up 0x001FFFFF; id ok; exitcode ok; wait 0x102; same 0x00001000
+process | push same of reduced close source: parent source err 6; granted 0x00001000; id ok; exitcode ok; wait err 5; up 0x001FFFFF; id ok; exitcode ok; wait 0x102; same 0x00001000
+process | push pseudo reduced: parent; granted 0x00001000; id ok; exitcode ok; wait err 5; up 0x001FFFFF; id ok; exitcode ok; wait 0x102; same 0x00001000
+process | pull reduced: parent; granted 0x00001000; id ok; exitcode ok; wait err 5; up 0x001FFFFF; id ok; exitcode ok; wait 0x102; same 0x00001000
+process | pull same: parent; granted 0x001FFFFF; id ok; exitcode ok; wait 0x102; up 0x001FFFFF; id ok; exitcode ok; wait 0x102; same 0x001FFFFF
+process | pull same of reduced: parent; granted 0x00001000; id ok; exitcode ok; wait err 5; up 0x001FFFFF; id ok; exitcode ok; wait 0x102; same 0x00001000
+process | pull zero: parent; granted 0x00000000; id err 5; exitcode err 5; wait err 5; up 0x001FFFFF; id ok; exitcode ok; wait 0x102; same 0x00000000
+process | pull maximum: parent; granted 0x00000000; id err 5; exitcode err 5; wait err 5; up 0x001FFFFF; id ok; exitcode ok; wait 0x102; same 0x00000000
+process | pull all of reduced: parent; granted 0x001FFFFF; id ok; exitcode ok; wait 0x102; up 0x001FFFFF; id ok; exitcode ok; wait 0x102; same 0x001FFFFF
+process | pull reduced close source: parent source err 6; granted 0x00001000; id ok; exitcode ok; wait err 5; up 0x001FFFFF; id ok; exitcode ok; wait 0x102; same 0x00001000
+process | inherit full: parent; granted 0x001FFFFF; id ok; exitcode ok; wait 0x102; up 0x001FFFFF; id ok; exitcode ok; wait 0x102; same 0x001FFFFF
+process | inherit reduced: parent; granted 0x00001000; id ok; exitcode ok; wait err 5; up 0x001FFFFF; id ok; exitcode ok; wait 0x102; same 0x00001000
+process | inherit list reduced: parent; granted 0x00001000; id ok; exitcode ok; wait err 5; up 0x001FFFFF; id ok; exitcode ok; wait 0x102; same 0x00001000
+thread | push reduced: parent; granted 0x00000800; id ok; exitcode ok; wait err 5; up 0x001FFFFF; id ok; exitcode ok; wait 0x102; same 0x00000800
+thread | push same: parent; granted 0x001FFFFF; id ok; exitcode ok; wait 0x102; up 0x001FFFFF; id ok; exitcode ok; wait 0x102; same 0x001FFFFF
+thread | push same of reduced: parent; granted 0x00000800; id ok; exitcode ok; wait err 5; up 0x001FFFFF; id ok; exitcode ok; wait 0x102; same 0x00000800
+thread | push zero: parent; granted 0x00000000; id err 5; exitcode err 5; wait err 5; up 0x001FFFFF; id ok; exitcode ok; wait 0x102; same 0x00000000
+thread | push maximum: parent; granted 0x00000000; id err 5; exitcode err 5; wait err 5; up 0x001FFFFF; id ok; exitcode ok; wait 0x102; same 0x00000000
+thread | push maximum of reduced: parent; granted 0x00000000; id err 5; exitcode err 5; wait err 5; up 0x001FFFFF; id ok; exitcode ok; wait 0x102; same 0x00000000
+thread | push all of reduced: parent; granted 0x001FFFFF; id ok; exitcode ok; wait 0x102; up 0x001FFFFF; id ok; exitcode ok; wait 0x102; same 0x001FFFFF
+thread | push generic read: parent; granted 0x00020848; id ok; exitcode ok; wait err 5; up 0x001FFFFF; id ok; exitcode ok; wait 0x102; same 0x00020848
+thread | push reduced close source: parent source err 6; granted 0x00000800; id ok; exitcode ok; wait err 5; up 0x001FFFFF; id ok; exitcode ok; wait 0x102; same 0x00000800
+thread | push same of reduced close source: parent source err 6; granted 0x00000800; id ok; exitcode ok; wait err 5; up 0x001FFFFF; id ok; exitcode ok; wait 0x102; same 0x00000800
+thread | push pseudo reduced: parent; granted 0x00000800; id ok; exitcode ok; wait err 5; up 0x001FFFFF; id ok; exitcode ok; wait 0x102; same 0x00000800
+thread | pull reduced: parent; granted 0x00000800; id ok; exitcode ok; wait err 5; up 0x001FFFFF; id ok; exitcode ok; wait 0x102; same 0x00000800
+thread | pull same: parent; granted 0x001FFFFF; id ok; exitcode ok; wait 0x102; up 0x001FFFFF; id ok; exitcode ok; wait 0x102; same 0x001FFFFF
+thread | pull same of reduced: parent; granted 0x00000800; id ok; exitcode ok; wait err 5; up 0x001FFFFF; id ok; exitcode ok; wait 0x102; same 0x00000800
+thread | pull zero: parent; granted 0x00000000; id err 5; exitcode err 5; wait err 5; up 0x001FFFFF; id ok; exitcode ok; wait 0x102; same 0x00000000
+thread | pull maximum: parent; granted 0x00000000; id err 5; exitcode err 5; wait err 5; up 0x001FFFFF; id ok; exitcode ok; wait 0x102; same 0x00000000
+thread | pull all of reduced: parent; granted 0x001FFFFF; id ok; exitcode ok; wait 0x102; up 0x001FFFFF; id ok; exitcode ok; wait 0x102; same 0x001FFFFF
+thread | pull reduced close source: parent source err 6; granted 0x00000800; id ok; exitcode ok; wait err 5; up 0x001FFFFF; id ok; exitcode ok; wait 0x102; same 0x00000800
+thread | inherit full: parent; granted 0x001FFFFF; id ok; exitcode ok; wait 0x102; up 0x001FFFFF; id ok; exitcode ok; wait 0x102; same 0x001FFFFF
+thread | inherit reduced: parent; granted 0x00000800; id ok; exitcode ok; wait err 5; up 0x001FFFFF; id ok; exitcode ok; wait 0x102; same 0x00000800
+thread | inherit list reduced: parent; granted 0x00000800; id ok; exitcode ok; wait err 5; up 0x001FFFFF; id ok; exitcode ok; wait 0x102; same 0x00000800
+file | push reduced: parent; granted 0x00120089; read ok; write err 5; up err 5; same 0x00120089
+file | push same: parent; granted 0x0012019F; read ok; write ok; up err 5; same 0x0012019F
+file | push same of reduced: parent; granted 0x00120089; read ok; write err 5; up err 5; same 0x00120089
+file | push zero: parent; granted 0x00000000; read err 5; write err 5; up err 5; same 0x00000000
+file | push maximum: parent; granted 0x00000000; read err 5; write err 5; up err 5; same 0x00000000
+file | push maximum of reduced: parent; granted 0x00000000; read err 5; write err 5; up err 5; same 0x00000000
+file | push all of reduced: parent dup err 5; granted ? 0xC0000008; read err 6; write err 6; up err 6; same err 6
+file | push generic read: parent; granted 0x00120089; read ok; write err 5; up err 5; same 0x00120089
+file | push reduced close source: parent source err 6; granted 0x00120089; read ok; write err 5; up err 5; same 0x00120089
+file | push same of reduced close source: parent source err 6; granted 0x00120089; read ok; write err 5; up err 5; same 0x00120089
+file | pull reduced: parent; granted 0x00120089; read ok; write err 5; up err 5; same 0x00120089
+file | pull same: parent; granted 0x0012019F; read ok; write ok; up err 5; same 0x0012019F
+file | pull same of reduced: parent; granted 0x00120089; read ok; write err 5; up err 5; same 0x00120089
+file | pull zero: parent; granted 0x00000000; read err 5; write err 5; up err 5; same 0x00000000
+file | pull maximum: parent; granted 0x00000000; read err 5; write err 5; up err 5; same 0x00000000
+file | pull all of reduced: parent; child dup err 5
+file | pull reduced close source: parent source err 6; granted 0x00120089; read ok; write err 5; up err 5; same 0x00120089
+file | inherit full: parent; granted 0x0012019F; read ok; write ok; up err 5; same 0x0012019F
+file | inherit reduced: parent; granted 0x00120089; read ok; write err 5; up err 5; same 0x00120089
+file | inherit list reduced: parent; granted 0x00120089; read ok; write err 5; up err 5; same 0x00120089

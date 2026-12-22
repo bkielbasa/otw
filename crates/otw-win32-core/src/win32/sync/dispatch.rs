@@ -65,6 +65,13 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 return ok(0);
             }
             adopt(ctx, args[0]);
+            // SetEvent through a handle without EVENT_MODIFY_STATE:
+            // ERROR_ACCESS_DENIED (#1380; ResetEvent and PulseEvent were not
+            // measured).
+            if name == "SetEvent" && object_kind(ctx, args[0]) == Some(ObjectKind::Event) && super::access::denies(ctx, args[0], 2) {
+                ctx.shared.borrow_mut().last_error = 5;
+                return ok(0);
+            }
             let shared_with = ctx.shared.borrow().sync.shared.get(&args[0]).copied();
             if let Some(pid) = shared_with {
                 // Shared with another process: its waiters there wake too.
@@ -144,6 +151,11 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 return ok(0);
             }
             adopt(ctx, args[0]);
+            // Without SEMAPHORE_MODIFY_STATE: ERROR_ACCESS_DENIED (#1380).
+            if object_kind(ctx, args[0]) == Some(ObjectKind::Semaphore) && super::access::denies(ctx, args[0], 2) {
+                ctx.shared.borrow_mut().last_error = 5;
+                return ok(0);
+            }
             let shared_with = ctx.shared.borrow().sync.shared.get(&args[0]).copied();
             let released = shared_with.and_then(|pid| crate::win32::kobj::with(|k| k.release_semaphore(pid, args[0], args[1])));
             let previous = if let Some(released) = released {

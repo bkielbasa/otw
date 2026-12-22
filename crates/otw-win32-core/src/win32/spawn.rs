@@ -229,8 +229,9 @@ pub struct Child {
     /// shared from the start.
     sync_handles: Vec<u32>,
     /// The process and thread handles it inherited, by their numbers in
-    /// its parent, as it sees them (#299).
-    objects: Vec<(u32, crate::win32::sync::Object)>,
+    /// its parent, as it sees them (#299), each with the access its
+    /// parent's had (#1380).
+    objects: Vec<(u32, crate::win32::sync::Object, u32)>,
     /// Its own handles that stay inheritable (to its children in turn).
     own_inheritable: Vec<u32>,
     /// The clipboard of its parent's session, which it shares.
@@ -563,9 +564,12 @@ pub fn prepare(parent: &ApiContext, path: &[u8], command_line: &[u8], directory:
         // What a program it started before gave back comes first.
         reclaim_script(parent);
     }
-    // Its parent's process and thread handles (#299).
-    let objects: Vec<(u32, crate::win32::sync::Object)> =
-        own.iter().filter_map(|&handle| Some((handle, crate::win32::sync::handed_down(parent, handle)?))).collect();
+    // Its parent's process and thread handles (#299), with their access
+    // (#1380; the handles to objects of `kobj` took theirs along there).
+    let objects: Vec<(u32, crate::win32::sync::Object, u32)> = own
+        .iter()
+        .filter_map(|&handle| Some((handle, crate::win32::sync::handed_down(parent, handle)?, crate::win32::sync::access::of(parent, handle))))
+        .collect();
     // The NUL devices it inherits, and those among its parent's standard
     // handles duplicated for it (by the same number).
     let null_devices: Vec<(u32, u32, Vec<u8>)> = own
@@ -711,8 +715,8 @@ impl Child {
             for &handle in &self.sync_handles {
                 state.sync.inherited(self.pid, handle);
             }
-            for (handle, object) in self.objects.drain(..) {
-                state.sync.inherit_object(handle, object);
+            for (handle, object, granted) in self.objects.drain(..) {
+                state.sync.inherit_object(handle, object, granted);
             }
             state.own_inheritable.extend(self.own_inheritable.drain(..));
             if let Some(block) = &self.environment {

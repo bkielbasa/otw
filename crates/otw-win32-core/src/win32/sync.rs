@@ -258,12 +258,16 @@ impl SyncState {
     }
 
     /// A process or thread handle the process inherited (`spawn::prepare`),
-    /// at its parent's number for it, as `handed_down` made it (#299).
-    pub fn inherit_object(&mut self, handle: u32, object: Object) {
+    /// at its parent's number for it, as `handed_down` made it (#299), with
+    /// the access its parent's had (`access`, #1380).
+    pub fn inherit_object(&mut self, handle: u32, object: Object, granted: u32) {
         if matches!(object, Object::Process { exit: None, .. }) {
             self.processes.push(handle);
         }
         self.objects.insert(handle, object);
+        if granted & access::ALL_ACCESS != access::ALL_ACCESS {
+            self.access.insert(handle, granted);
+        }
     }
 
     /// A thread's last error.
@@ -485,6 +489,8 @@ mod suspend_tests;
 mod access_tests;
 #[cfg(test)]
 mod map_access_tests;
+#[cfg(test)]
+mod xproc_access_tests;
 #[cfg(test)]
 mod pseudo_wait_tests;
 #[cfg(test)]

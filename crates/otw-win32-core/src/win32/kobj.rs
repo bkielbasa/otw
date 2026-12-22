@@ -216,6 +216,13 @@ pub struct Kernel {
     /// Handles another process closed with DUPLICATE_CLOSE_SOURCE, kept
     /// (`revoke`) until their own process closes them too (#335).
     revoked: std::collections::HashSet<(u32, u32)>,
+    /// The access of handles granted less than every right, by (process,
+    /// handle), with whether it is a section's (`sync::access` keeps a
+    /// section's apart): the handle's own, so that it goes with the handle
+    /// into another process (DuplicateHandle, inheritance) and another
+    /// process can duplicate it out (#1380). A duplicate starts with its
+    /// source's; `sync::access` sets what DuplicateHandle granted.
+    access: HashMap<(u32, u32), (bool, u32)>,
     /// Pipe ends opened without overlapped I/O (CreatePipe's; a
     /// CreateNamedPipe or CreateFile without FILE_FLAG_OVERLAPPED), by
     /// object: its duplicates and inherited handles are the same open end
@@ -296,6 +303,15 @@ fn kernel() -> MutexGuard<'static, Kernel> {
 /// How many handles are revoked (`Kernel::revoke`): a process looks for
 /// its own among them only while there are any.
 static REVOKED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// How many handles have an access of their own here (`Kernel::access`):
+/// a process looks there only while there are any.
+static ACCESS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Whether any handle has an access of its own here (`Kernel::access`).
+pub fn any_access() -> bool {
+    ACCESS.load(std::sync::atomic::Ordering::Relaxed) != 0
+}
 
 /// Whether any process has a revoked handle (`Kernel::revoke`).
 pub fn any_revoked() -> bool {
@@ -449,7 +465,30 @@ impl Kernel {
             }
         }
         self.handles.insert((target, new), id);
+        if let Some(&access) = self.access.get(&(pid, handle)) {
+            self.set_access(target, new, Some(access));
+        }
         Some(new)
+    }
+
+    /// Keep `access` (whether a section's, the granted mask) as `pid`'s
+    /// `handle`'s, None for every right (see `access`).
+    pub fn set_access(&mut self, pid: u32, handle: u32, access: Option<(bool, u32)>) {
+        let before = match access {
+            Some(access) => self.access.insert((pid, handle), access),
+            None => self.access.remove(&(pid, handle)),
+        };
+        match (before.is_some(), access.is_some()) {
+            (false, true) => ACCESS.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            (true, false) => ACCESS.fetch_sub(1, std::sync::atomic::Ordering::Relaxed),
+            _ => 0,
+        };
+    }
+
+    /// `pid`'s `handle`'s access, if it was granted less than every right
+    /// (see `access`).
+    pub fn access(&self, pid: u32, handle: u32) -> Option<(bool, u32)> {
+        self.access.get(&(pid, handle)).copied()
     }
 
     /// Close `pid`'s handle. Returns whether it was one of these.
@@ -458,6 +497,7 @@ impl Kernel {
             return false;
         };
         self.inheritable.remove(&(pid, handle));
+        self.set_access(pid, handle, None);
         if self.revoked.remove(&(pid, handle)) {
             REVOKED.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
         }

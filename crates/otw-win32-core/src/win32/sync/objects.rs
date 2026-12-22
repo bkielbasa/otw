@@ -443,6 +443,9 @@ pub fn share(ctx: &ApiContext, handle: u32) -> bool {
         use crate::win32::apc::TimerKey;
         shared.sync.apcs.rekey(TimerKey::Own(handle), TimerKey::Shared(id), 0);
     }
+    drop(shared);
+    // And its access, for the processes it goes to (#1380).
+    super::access::move_to_kept(ctx, handle);
     true
 }
 
