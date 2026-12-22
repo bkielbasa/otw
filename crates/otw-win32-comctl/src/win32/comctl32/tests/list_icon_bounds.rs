@@ -189,21 +189,18 @@ fn version_6s_large_icons_are_hit_on_the_image_and_label_not_the_whole_cell() {
 ///
 /// Set aside: version 5's runs through small icons (large icons back in
 /// the order of the small icons' rows, #1272; small icons after large
-/// images down columns, their rows of 16 after small images of 16), and
+/// images down columns), and
 /// "Vicon P L32" (version 5's items held at a spacing of 60 x 40 stay 30
 /// into their cells, not 14), #1317.
 #[test]
 fn icons_laid_out_in_other_cells_keep_the_order_windows_gives_them() {
-    const KNOWN_V5: [&str; 9] = [
+    const KNOWN_V5: [&str; 6] = [
+        "Vsmall o1 Vicon",
         "Vicon L16 Vsmall Vicon",
         "Vicon L16 C1 Vsmall Vicon",
         "Vicon Vsmall Vicon",
-        "Vsmall S16 Vicon",
-        "Vsmall o1 Vicon",
-        "Vsmall S16 o3 S32",
         "Vicon P L32",
         "Vicon z0 o1 z1 Vsmall Vicon",
-        "Vsmall z0 o1 z1 S32",
     ];
     let mut wrong = Vec::new();
     let mut counts = Vec::new();
@@ -238,5 +235,5 @@ fn icons_laid_out_in_other_cells_keep_the_order_windows_gives_them() {
     }
     assert!(wrong.is_empty(), "{} wrong ({counts:?}):\n{}", wrong.len(), wrong.join("\n"));
     // (Lines compared: version 5, version 6.)
-    assert_eq!(counts, [175, 211]);
+    assert_eq!(counts, [187, 211]);
 }

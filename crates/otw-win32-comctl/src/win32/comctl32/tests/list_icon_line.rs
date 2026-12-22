@@ -909,6 +909,67 @@ fn the_small_images_room_stays_when_their_list_is_taken_away_as_on_windows() {
     );
 }
 
+/// #1319: version 5's small icons under LVS_AUTOARRANGE stay where they
+/// were arranged when images, a state list, check boxes or a font are
+/// given (rows of 16 under bounds 17 high: "Vsmall S16" 0,16 0,32),
+/// through the list and report views, until WM_SETTINGCHANGE,
+/// LVM_SETICONSPACING, the large icons or the like arrange them in the
+/// rows the font and images make (`hold_arrangement`). Replayed from
+/// Windows Server 2025 (`scripts/windows-oracle/lv1066.c` rounds lv1125,
+/// lv1124 and lv1205, runs 50810622124, 50814177245 and 50827234073):
+/// items 0 to 2's LVM_GETITEMPOSITION after each step in small icons,
+/// with the Segoe UI 9 of Windows' cells (Arial -20's are 23 there, 22
+/// here: those steps and the ones after them left out). Compared: the
+/// rows (the y of each), where Windows has the three down a column.
+///
+/// Set aside: small icons after large icons with large images, which
+/// Windows puts down columns where OTW puts them across (#1317).
+#[test]
+fn version_5s_small_icons_stay_in_their_rows_as_on_windows() {
+    const KNOWN: [&str; 5] = ["Vicon L32 T Vsmall T Vicon T", "Vicon L16 X32 Vsmall Vicon", "Vicon L16 C1 Vsmall Vicon", "Vicon L32 C1 Vsmall", "Vicon L32 S16 Vreport Vsmall"];
+    let mut counts = Vec::new();
+    let mut wrong = Vec::new();
+    for oracle in [include_str!("../../testdata/lv1125-windows.txt"), include_str!("../../testdata/lv1124-windows.txt"), include_str!("../../testdata/lv1205-windows.txt")] {
+        let (ctx, mut program, _) = program_list(4, 0);
+        let program = &mut program;
+        let bench = Bench { ctx: &ctx, v6: false };
+        let fonts = (font_handle(&ctx, "Segoe UI", -12), font_handle(&ctx, "Arial", -20));
+        let (mut lv, mut name, mut fonted, mut compared) = (0, "", false, 0);
+        for line in oracle.lines() {
+            if let Some(run) = line.strip_prefix("lv1125: ") {
+                (name, lv, fonted) = (run, bench.start(program, run), run.starts_with("G2"));
+                continue;
+            }
+            let Some((step, rest)) = line.strip_prefix("  ").and_then(|l| l.split_once(": ")) else { continue };
+            if lv == 0 || step.starts_with("system") {
+                continue;
+            }
+            // (Only the fonts the bench gives.)
+            fonted |= (step.starts_with('F') && !matches!(step, "F" | "F0")) || step == "G2";
+            if fonted {
+                lv = 0;
+                continue;
+            }
+            bench.step(program, lv, step, fonts);
+            let (Some(at), LVS_SMALLICON) = (rest.find(" at "), view_of(&ctx, lv)) else { continue };
+            let theirs = signed(&rest[at..rest.find(" bounds ").unwrap()]);
+            // (Their rows: where Windows has items 0 to 2 down a column.)
+            if theirs[0] != theirs[2] || theirs[2] != theirs[4] {
+                continue;
+            }
+            let ours: Vec<i32> = (0..3).flat_map(|index| <[i32; 2]>::from(super::list_icons::lv_position(&ctx, program, lv, index).1)).collect();
+            compared += 1;
+            if [ours[1], ours[3], ours[5]] != [theirs[1], theirs[3], theirs[5]] && !KNOWN.contains(&name) {
+                wrong.push(format!("{name}: {step}: OTW {ours:?} for {:?}", &theirs[..6]));
+            }
+        }
+        counts.push(compared);
+    }
+    assert!(wrong.is_empty(), "{} wrong ({counts:?}):\n{}", wrong.len(), wrong.iter().take(80).cloned().collect::<Vec<_>>().join("\n"));
+    // (Steps compared in lv1125, lv1124 and lv1205.)
+    assert_eq!(counts, [532, 88, 384]);
+}
+
 /// "a b c d" of a line after `key` (negative numbers too).
 pub(super) fn rect_after(line: &str, key: &str) -> [i32; 4] {
     let rest = &line[line.find(key).unwrap() + key.len()..];

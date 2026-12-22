@@ -438,10 +438,11 @@ pub struct ListView {
     /// anywhere go in the order of their indexes (`arrange_icons`).
     pub(super) arranged_cell: Option<(i32, i32)>,
     pub(super) moved: bool,
-    /// Version 5's large icons under LVS_AUTOARRANGE stay where they
-    /// were arranged when images or check boxes are given, until
-    /// something arranges them again (`hold_arrangement`, #1253).
-    pub(super) arrangement_held: bool,
+    /// Version 5's large and small icons under LVS_AUTOARRANGE stay
+    /// where they were arranged when images or check boxes are given,
+    /// until something arranges them again (`hold_arrangement`, #1253,
+    /// #1319): the view they are held in.
+    pub(super) arrangement_held: Option<u32>,
     /// Where the list was when its scroll bars last followed it: down
     /// (the top row, or the icons' pixels) and across (the report's
     /// pixels, or the list view's columns). The bars move by what the

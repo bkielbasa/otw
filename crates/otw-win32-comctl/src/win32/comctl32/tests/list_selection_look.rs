@@ -282,11 +282,6 @@ fn a_labels_background_as_on_windows() {
                         if inked(&colour, x, y) || inked(&ours, x, y) {
                             continue;
                         }
-                        // (Version 5's small icons 16 apart, the row under
-                        // an image the next item's: OTW's 17 apart, #1319.)
-                        if !v6 && run.starts_with("Vsmall") && y % 16 == 0 && y > 0 && x < 16 && bottom - top == 17 {
-                            continue;
-                        }
                         pixels += 1;
                         // (A focus rectangle's dot on either pixel, its
                         // phase #1286's; a label a pixel wider or

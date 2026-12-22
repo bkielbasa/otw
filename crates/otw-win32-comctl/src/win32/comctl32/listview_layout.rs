@@ -1960,6 +1960,12 @@ impl IconLayout {
             (rects.icon.left + (rects.icon.width() - iw) / 2, rects.icon.top + 2)
         } else {
             let left = if self.v6.is_some() { rects.icon.right - iw } else { rects.icon.left };
+            // (Version 5's small icons at the icon rectangle's top in a
+            // row the font makes taller, #1319: lv1298 "Vsmall o1 Fa p",
+            // an image of 16 in 0 0 16 24, its first row at 0.)
+            if self.view == LVS_SMALLICON && self.v6.is_none() {
+                return (left, rects.icon.top);
+            }
             (left, rects.icon.top + (rects.icon.height() - self.image.map_or(0, |i| i.1)).max(0) / 2)
         }
     }
@@ -2149,8 +2155,8 @@ pub(super) fn place_icons(ctx: &ApiContext, hwnd: u32) {
         return;
     }
     if list_style(ctx, hwnd) & LVS_AUTOARRANGE != 0 {
-        let held = with_list(ctx, hwnd, |list| list.arrangement_held && list.items.kept.iter().all(|item| item.place.is_some()));
-        if held && view == LVS_ICON {
+        let held = with_list(ctx, hwnd, |list| list.arrangement_held == Some(view) && list.items.kept.iter().all(|item| item.place.is_some()));
+        if held {
             return;
         }
         return arrange_icons(ctx, hwnd);
@@ -2239,18 +2245,48 @@ pub(super) fn place_icons(ctx: &ApiContext, hwnd: u32) {
 /// them go: the message handled with the items where they were held
 /// ("Vicon L32 P": the items in the order of their cells of 43, 14,2
 /// 74,2 14,42).
+///
+/// Version 5's small icons are held the same way, and by WM_SETFONT too
+/// (#1319; lv1066.c rounds lv1124, lv1125, lv1205, lv1298 and lv1308,
+/// runs 50814177245, 50810622124, 50827234073, 50909252860 and
+/// 50909783438): items placed in rows of 16 (Segoe UI 9, no images) stay
+/// 16 apart after small images of 16 ("Vsmall o1" 0,0 0,16 0,32 with
+/// bounds 17 high, so they overlap by a row), of 32, a state list or
+/// check boxes ("Vsmall S16 X32", "Vsmall S16 S0 C1" 0,16), and after
+/// Arial -20 ("Vsmall o1 Fa" 0,16, bounds 24 high) or Tahoma 8 ("Vsmall
+/// Ft" 0,16 in rows of 14); a change to the list or report view and
+/// back leaves them ("Vsmall S16 S0 Vlist Vsmall", "Mlist Msmall" 0,16).
+/// WM_SETTINGCHANGE, LVM_SETICONSPACING, LVM_SETITEMPOSITION32 and the
+/// large icons arrange them in the rows the font and images make ("Vsmall
+/// S16 T", "P", "Vsmall S16 o3" 0,17; "Vsmall S16 Vicon S0 Vsmall" 0,0
+/// 67,0 0,17).
 pub(super) fn hold_arrangement(ctx: &ApiContext, hwnd: u32, msg: u32, after: bool) {
     match msg {
-        0x1003 | 0x1036 if !after => {
+        0x1003 | 0x1036 | 0x0030 if !after => {
             let v5 = !ctx.shared.borrow().uxtheme.themed;
-            let placed = with_list(ctx, hwnd, |list| !list.arrangement_held && !list.items.is_virtual() && list.items.len() > 0);
-            if v5 && placed && view_of(ctx, hwnd) == LVS_ICON && list_style(ctx, hwnd) & LVS_AUTOARRANGE != 0 {
+            let view = view_of(ctx, hwnd);
+            let held = matches!((msg, view), (0x1003 | 0x1036, LVS_ICON) | (_, LVS_SMALLICON));
+            let placed = with_list(ctx, hwnd, |list| list.arrangement_held != Some(view) && !list.items.is_virtual() && list.items.len() > 0);
+            if v5 && held && placed && list_style(ctx, hwnd) & LVS_AUTOARRANGE != 0 {
                 settle_icons(ctx, hwnd);
-                with_list(ctx, hwnd, |list| list.arrangement_held = true);
+                with_list(ctx, hwnd, |list| list.arrangement_held = Some(view));
             }
         }
-        0x0005 | 0x001A | 0x007D | 0x1007 | 0x1008 | 0x1009 | 0x100F | 0x1016 | 0x1030 | 0x1031 | 0x1035 | 0x104D | 0x106B | 0x108E if after => {
-            with_list(ctx, hwnd, |list| list.arrangement_held = false);
+        // (A change of view lets them go when it is to large icons, or
+        // takes LVS_AUTOARRANGE away; small icons held stay through the
+        // list and report views, and the sizes their bars give the client
+        // area on the way: a size of the window unmeasured, #1319.)
+        0x007D | 0x108E if after => {
+            if view_of(ctx, hwnd) == LVS_ICON || list_style(ctx, hwnd) & LVS_AUTOARRANGE == 0 {
+                with_list(ctx, hwnd, |list| list.arrangement_held = None);
+            }
+        }
+        0x0005 if after => {
+            let view = view_of(ctx, hwnd);
+            with_list(ctx, hwnd, |list| list.arrangement_held = list.arrangement_held.filter(|&held| held != view || view != LVS_ICON));
+        }
+        0x001A | 0x1007 | 0x1008 | 0x1009 | 0x100F | 0x1016 | 0x1030 | 0x1031 | 0x1035 | 0x104D | 0x106B if after => {
+            with_list(ctx, hwnd, |list| list.arrangement_held = None);
         }
         _ => {}
     }
