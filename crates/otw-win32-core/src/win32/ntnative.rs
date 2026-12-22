@@ -41,6 +41,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "NtFreeVirtualMemory" => 4,
         "NtProtectVirtualMemory" => 5,
         "NtWaitForSingleObject" => 3,
+        "NtWaitForMultipleObjects" | "ZwWaitForMultipleObjects" => 5,
         "RtlCreateHeap" => 6,
         "RtlDestroyHeap" => 1,
         _ => return None,
@@ -49,6 +50,19 @@ pub fn arg_count(name: &str) -> Option<usize> {
 
 fn win32(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &str, args: &[u32]) -> u32 {
     crate::win32::dispatch_with_memory(ctx, memory, dll, &ImportName::ByName(name.into()), args, 0).map_or(0, |o| o.value)
+}
+
+const STATUS_INVALID_PARAMETER_1: u32 = 0xC000_00EF;
+const STATUS_INVALID_PARAMETER_MIX: u32 = 0xC000_0030;
+
+/// A wait's timeout in milliseconds, from the LARGE_INTEGER `at` points to
+/// (negative: relative, in 100 ns; NULL: infinite).
+fn timeout_milliseconds(memory: &mut dyn GuestMemory, at: u32) -> u32 {
+    if at == 0 {
+        return u32::MAX;
+    }
+    let timeout = memory.read_u64(at).unwrap_or(0) as i64;
+    if timeout < 0 { ((-timeout) / 10_000).min(u32::MAX as i64 - 1) as u32 } else { 0 }
 }
 
 fn kernel(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> u32 {
@@ -315,17 +329,35 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         // (handle, alertable, &timeout in 100 ns, negative relative).
         "NtWaitForSingleObject" => {
-            let milliseconds = if p(2) == 0 {
-                u32::MAX
-            } else {
-                let timeout = memory.read_u64(p(2)).unwrap_or(0) as i64;
-                if timeout < 0 { ((-timeout) / 10_000).min(u32::MAX as i64 - 1) as u32 } else { 0 }
-            };
+            let milliseconds = timeout_milliseconds(memory, p(2));
             let result = win32(ctx, memory, "KERNEL32.dll", "WaitForSingleObject", &[p(0), milliseconds]);
             // (STATUS_INVALID_HANDLE, or STATUS_ACCESS_DENIED for a handle
             // without SYNCHRONIZE or of a kind that cannot be waited on,
             // #1373.)
             done(if result == u32::MAX { crate::win32::sync::refuse::wait_status(ctx.shared.borrow().last_error) } else { result })
+        }
+        // (count, &handles, wait type: 0 all, 1 any, alertable, &timeout):
+        // WaitForMultipleObjectsEx's wait, the NTSTATUS of its result
+        // (#1381; a count of 0 or over 64 is STATUS_INVALID_PARAMETER_1,
+        // one object twice in a wait for all STATUS_INVALID_PARAMETER_MIX,
+        // measured in #1373).
+        "NtWaitForMultipleObjects" | "ZwWaitForMultipleObjects" => {
+            if !(1..=64).contains(&p(0)) {
+                return done(STATUS_INVALID_PARAMETER_1);
+            }
+            let milliseconds = timeout_milliseconds(memory, p(4));
+            let all = u32::from(p(2) == 0);
+            let alertable = u32::from(p(3) & 0xFF != 0);
+            let result = win32(ctx, memory, "KERNEL32.dll", "WaitForMultipleObjectsEx", &[p(0), p(1), all, milliseconds, alertable]);
+            if result != u32::MAX {
+                return done(result);
+            }
+            let error = ctx.shared.borrow().last_error;
+            done(if error == 87 {
+                STATUS_INVALID_PARAMETER_MIX
+            } else {
+                crate::win32::sync::refuse::wait_status(error)
+            })
         }
         // (flags, base, reserve, commit, lock, parameters): HeapCreate.
         "RtlCreateHeap" => Some(ApiOutcome::wide(u64::from(win32(ctx, memory, "KERNEL32.dll", "HeapCreate", &[0, p(3), p(2)])), count)),

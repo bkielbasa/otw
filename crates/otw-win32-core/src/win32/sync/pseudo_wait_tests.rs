@@ -134,3 +134,57 @@ fn signal_object_and_wait_on_a_pseudo_handle_signals_then_times_out() {
         crate::win32::sync::reset_event(&mut ctx.shared.borrow_mut().sync, event as u32);
     }
 }
+
+/// NtWaitForMultipleObjects (#1381): (count, &handles, wait type, alertable,
+/// &timeout) over the same wait as WaitForMultipleObjectsEx.
+fn nt_wfmo(ctx: &ApiContext, m: &mut Flat, count: u64, wait_type: u64, timeout: Option<i64>) -> u32 {
+    let at = match timeout {
+        Some(t) => {
+            m.write_bytes(0x200, &t.to_le_bytes()).unwrap();
+            0x200
+        }
+        None => 0,
+    };
+    let r = crate::win32::ntnative::call(ctx, m, "NtWaitForMultipleObjects", &[count, 0x100, wait_type, 0, at]);
+    r.unwrap().value as u32
+}
+
+#[test]
+fn nt_wait_for_multiple_objects_any_names_the_signalled_one() {
+    let ctx = ApiContext::default();
+    let off = create(&ctx, None, Object::Event { manual: true, signaled: false });
+    let on = create(&ctx, None, Object::Event { manual: true, signaled: true });
+    let mut m = memory(&[off, on]);
+    assert_eq!(nt_wfmo(&ctx, &mut m, 2, 1, Some(0)), 1);
+    // All: the other is not set, so the wait times out; both set, 0.
+    assert_eq!(nt_wfmo(&ctx, &mut m, 2, 0, Some(0)), 0x102);
+    let mut m = memory(&[on, on]);
+    // (One object twice in a wait for all is refused, #1373.)
+    assert_eq!(nt_wfmo(&ctx, &mut m, 2, 0, Some(0)), 0xC000_0030);
+    let other = create(&ctx, None, Object::Event { manual: true, signaled: true });
+    let mut m = memory(&[on, other]);
+    assert_eq!(nt_wfmo(&ctx, &mut m, 2, 0, Some(0)), 0);
+}
+
+#[test]
+fn nt_wait_for_multiple_objects_waits_its_relative_time_and_times_out() {
+    let ctx = ApiContext::default();
+    let off = create(&ctx, None, Object::Event { manual: true, signaled: false });
+    let mut m = memory(&[off]);
+    let start = std::time::Instant::now();
+    assert_eq!(nt_wfmo(&ctx, &mut m, 1, 1, Some(-400_000)), WAIT_TIMEOUT);
+    assert!(start.elapsed() >= SLEEP - std::time::Duration::from_millis(5), "{:?}", start.elapsed());
+}
+
+#[test]
+fn nt_wait_for_multiple_objects_reports_an_abandoned_mutex_and_refused_input() {
+    let ctx = ApiContext::default();
+    let mutex = create(&ctx, None, Object::Mutex { owner: 0, count: 0, abandoned: true });
+    let on = create(&ctx, None, Object::Event { manual: true, signaled: true });
+    let mut m = memory(&[on, mutex]);
+    assert_eq!(nt_wfmo(&ctx, &mut m, 2, 1, Some(0)), 0);
+    let mut m = memory(&[0xDEAD_BEEC]);
+    assert_eq!(nt_wfmo(&ctx, &mut m, 1, 1, Some(0)), 0xC000_0008);
+    assert_eq!(nt_wfmo(&ctx, &mut m, 0, 1, Some(0)), 0xC000_00EF);
+    assert_eq!(nt_wfmo(&ctx, &mut m, 65, 0, Some(0)), 0xC000_00EF);
+}

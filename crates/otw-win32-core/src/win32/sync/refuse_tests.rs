@@ -27,9 +27,9 @@ const TEXT: u32 = 0x6800;
 const WORKER: u32 = 0x40_2000;
 
 /// The calls of each kind's lines OTW answers (not the thread pool's,
-/// `rwfso`, nor NtWaitForMultipleObjects, which OTW does not have).
+/// `rwfso`).
 const CALLS: &[&str] = &[
-    "wfso", "wfsoex", "wfmo-any", "wfmo-all", "wfmo-any-first", "wfmo-all-first", "wfmo-any-last", "wfmo-all-last", "msgwfmo", "soaw-wait", "ntwfso", "soaw-signal",
+    "wfso", "wfsoex", "wfmo-any", "wfmo-all", "wfmo-any-first", "wfmo-all-first", "wfmo-any-last", "wfmo-all-last", "msgwfmo", "soaw-wait", "ntwfso", "ntwfmo-any", "ntwfmo-all", "soaw-signal",
 ];
 
 struct Probe<'a> {
@@ -95,6 +95,12 @@ impl Probe<'_> {
         self.k32("WaitForMultipleObjects", &[handles.len() as u64, at, u64::from(all), 0])
     }
 
+    /// NtWaitForMultipleObjects of `handles`, a zero timeout: the status.
+    fn ntwfmo(&mut self, count: u64, at: u64, wait_type: u64) -> u32 {
+        self.m.write_bytes(OUT, &0i64.to_le_bytes()).unwrap();
+        self.call("ntdll.dll", "NtWaitForMultipleObjects", &[count, at, wait_type, 0, u64::from(OUT)]).0 as u32
+    }
+
     /// The probe's lines of one kind.
     fn probe(&mut self, kind: &str, h: u64) {
         let set = self.set;
@@ -124,6 +130,11 @@ impl Probe<'_> {
         self.m.write_bytes(OUT, &0i64.to_le_bytes()).unwrap();
         let (status, _) = self.call("ntdll.dll", "NtWaitForSingleObject", &[h, 0, u64::from(OUT)]);
         self.out.push(format!("{kind} ntwfso: ret 0x{:08X}", status as u32));
+        let at = self.handles(&[h]);
+        for (call, wait_type) in [("ntwfmo-any", 1), ("ntwfmo-all", 0)] {
+            let status = self.ntwfmo(1, at, wait_type);
+            self.out.push(format!("{kind} {call}: ret 0x{status:08X}"));
+        }
         let r = self.k32("SignalObjectAndWait", &[h, set, 0, 0]);
         self.line(kind, "soaw-signal", r);
     }
@@ -141,6 +152,10 @@ impl Probe<'_> {
             let r = self.call("USER32.dll", "MsgWaitForMultipleObjects", &[count, if count == 0 { 0 } else { at }, 0, 0, 0x4FF]);
             self.line(kind, "msgwfmo", r);
         }
+        for (count, wait_type, call) in [(0, 1, "count0 ntwfmo-any"), (64, 1, "count64 ntwfmo-any"), (65, 1, "count65 ntwfmo-any"), (65, 0, "count65 ntwfmo-all")] {
+            let status = self.ntwfmo(count, at, wait_type);
+            self.out.push(format!("{call}: ret 0x{status:08X}"));
+        }
         let r = self.wfmo(&[set, set], false);
         self.line("twice", "wfmo-any", r);
         let r = self.wfmo(&[set, set], true);
@@ -148,11 +163,18 @@ impl Probe<'_> {
         let at = self.handles(&[set, set]);
         let r = self.call("USER32.dll", "MsgWaitForMultipleObjects", &[2, at, 1, 0, 0x4FF]);
         self.line("twice", "msgwfmo-all", r);
+        for (wait_type, call) in [(1, "twice ntwfmo-any"), (0, "twice ntwfmo-all")] {
+            let status = self.ntwfmo(2, at, wait_type);
+            self.out.push(format!("{call}: ret 0x{status:08X}"));
+        }
         let me = self.value(-1);
         self.k32("DuplicateHandle", &[me, set, me, u64::from(OUT), 0, 0, 2]);
         let twin = self.out_handle();
         let r = self.wfmo(&[set, twin], true);
         self.line("twinhandles", "wfmo-all", r);
+        let at = self.handles(&[set, twin]);
+        let status = self.ntwfmo(2, at, 0);
+        self.out.push(format!("twinhandles ntwfmo-all: ret 0x{status:08X}"));
     }
 
     /// An event duplicated with `access` alone.
@@ -255,7 +277,7 @@ const KINDS: &[&str] = &[
 
 /// Windows' lines of the kinds and calls OTW answers.
 fn windows(kinds: &[&str]) -> Vec<String> {
-    let counts = ["count0 wfmo-", "count0 msgwfmo", "count63 msgwfmo", "count64 wfmo-any", "count64 msgwfmo", "count65 wfmo-", "twice wfmo-", "twice msgwfmo", "twinhandles wfmo-"];
+    let counts = ["count0 wfmo-", "count0 msgwfmo", "count63 msgwfmo", "count64 wfmo-any", "count64 msgwfmo", "count65 wfmo-", "count0 ntwfmo-", "count64 ntwfmo-", "count65 ntwfmo-", "twice wfmo-", "twice msgwfmo", "twice ntwfmo-", "twinhandles wfmo-", "twinhandles ntwfmo-"];
     WINDOWS
         .lines()
         .filter(|line| {
