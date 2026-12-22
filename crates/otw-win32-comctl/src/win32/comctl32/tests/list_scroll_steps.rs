@@ -72,6 +72,7 @@ struct Step {
     ret: u32,
     top: i32,
     origin: (u32, i32, i32),
+    item0: (i32, i32),
     bars: [(i32, i32, u32, i32); 2],
 }
 
@@ -82,7 +83,7 @@ fn parse(line: &str) -> Option<Step> {
     let n: Vec<i32> = rest.split(|c: char| !(c.is_ascii_digit() || c == '-')).filter(|s| !s.is_empty() && *s != "-").map(|s| s.parse().unwrap()).collect();
     // ret top origin x y item(0) l t v min max page pos h min max page pos
     let bar = |at: usize| (n[at], n[at + 1], n[at + 2] as u32, n[at + 3]);
-    Some(Step { kind: kind.to_string(), by, ret: n[0] as u32, top: n[1], origin: (n[2] as u32, n[3], n[4]), bars: [bar(8), bar(12)] })
+    Some(Step { kind: kind.to_string(), by, ret: n[0] as u32, top: n[1], origin: (n[2] as u32, n[3], n[4]), item0: (n[6], n[7]), bars: [bar(8), bar(12)] })
 }
 
 /// LVM_GETORIGIN of a list in OTW: its answer and the point (-77,-77
@@ -158,13 +159,7 @@ fn lvm_scroll_moves_as_on_windows() {
                 continue;
             }
             let Some(step) = parse(line) else { continue };
-            // (Aside: a list view whose columns are wider than its client,
-            // Arial 20 with images, its bar's page 0, goes a column past its
-            // last in version 5, #1299.)
             if step.kind == "as" {
-                if view == LVS_LIST && step.bars[1].2 == 0 {
-                    (skip, aside) = (true, aside + 1);
-                }
                 made_theirs = step.origin.1;
                 continue;
             }
@@ -230,6 +225,15 @@ fn lvm_scroll_moves_as_on_windows() {
                 let top = listview_proc(&ctx, program, lv, 0x1027, 0, 0) as i32;
                 if top != ours[0].3 {
                     wrong.push(format!("{what}: LVM_GETTOPINDEX {top} with the bar at {}", ours[0].3));
+                }
+            }
+            // A list view's top index and item 0's left are Windows' (a
+            // column past the bar's last in version 5, #1299).
+            if view == LVS_LIST {
+                let top = listview_proc(&ctx, program, lv, 0x1027, 0, 0) as i32;
+                let left = item_rects(&ctx, program, lv, 0).map_or(i32::MIN, |rects| rects.bounds.left);
+                if (top, left) != (step.top, step.item0.0) {
+                    wrong.push(format!("{what}: LVM_GETTOPINDEX {top}, item 0 at {left} for {} and {}", step.top, step.item0.0));
                 }
             }
             // LVM_GETORIGIN: none (the point as it was) or the pixels;

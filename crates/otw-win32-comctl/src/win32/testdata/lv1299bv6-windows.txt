@@ -1,0 +1,200 @@
+lv1066: comctl32 version 6
+  system as found: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Segoe UI' -12
+  system set to the same: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Segoe UI' -12
+lv1125: Vlist i1 i7 S16
+  Vlist: list large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 96 16 icon 0 0 0 16 label 0 0 96 16 ave 6 zero 6 letters 7 max 31 column 96
+  i1 inserts at 30
+  i1: list large 43 x 43 small 205 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 205 16 icon 0 0 0 16 label 0 0 205 16 ave 6 zero 6 letters 7 max 31 column 205
+  i7: list large 43 x 43 small 205 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 205 16 icon 0 0 0 16 label 0 0 205 16 ave 6 zero 6 letters 7 max 31 column 205
+  S16: list large 43 x 43 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 112 17 icon 0 0 16 17 label 16 0 112 17 ave 6 zero 6 letters 7 max 31 column 112
+lv1125: Vlist i1 i7 S16 S0
+  Vlist: list large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 96 16 icon 0 0 0 16 label 0 0 96 16 ave 6 zero 6 letters 7 max 31 column 96
+  i1 inserts at 30
+  i1: list large 43 x 43 small 205 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 205 16 icon 0 0 0 16 label 0 0 205 16 ave 6 zero 6 letters 7 max 31 column 205
+  i7: list large 43 x 43 small 205 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 205 16 icon 0 0 0 16 label 0 0 205 16 ave 6 zero 6 letters 7 max 31 column 205
+  S16: list large 43 x 43 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 112 17 icon 0 0 16 17 label 16 0 112 17 ave 6 zero 6 letters 7 max 31 column 112
+  S0: list large 43 x 43 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 112 17 icon 0 0 16 17 label 16 0 112 17 ave 6 zero 6 letters 7 max 31 column 112
+lv1125: Vlist S16 i1
+  Vlist: list large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 96 16 icon 0 0 0 16 label 0 0 96 16 ave 6 zero 6 letters 7 max 31 column 96
+  S16: list large 43 x 43 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 112 17 icon 0 0 16 17 label 16 0 112 17 ave 6 zero 6 letters 7 max 31 column 112
+  i1 inserts at 30
+  i1: list large 43 x 43 small 221 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 221 17 icon 0 0 16 17 label 16 0 221 17 ave 6 zero 6 letters 7 max 31 column 221
+lv1125: Vlist S32 i1
+  Vlist: list large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 96 16 icon 0 0 0 16 label 0 0 96 16 ave 6 zero 6 letters 7 max 31 column 96
+  S32: list large 43 x 43 small 128 x 33 font 15 at 0,0 0,33 0,66 128,0 128,33 bounds 0 0 128 33 icon 0 0 32 33 label 32 0 128 33 ave 6 zero 6 letters 7 max 31 column 128
+  i1 inserts at 30
+  i1: list large 43 x 43 small 237 x 33 font 15 at 0,0 0,33 0,66 237,0 237,33 bounds 0 0 237 33 icon 0 0 32 33 label 32 0 237 33 ave 6 zero 6 letters 7 max 31 column 237
+lv1125: Vlist S16 i1 i7 S0
+  Vlist: list large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 96 16 icon 0 0 0 16 label 0 0 96 16 ave 6 zero 6 letters 7 max 31 column 96
+  S16: list large 43 x 43 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 112 17 icon 0 0 16 17 label 16 0 112 17 ave 6 zero 6 letters 7 max 31 column 112
+  i1 inserts at 30
+  i1: list large 43 x 43 small 221 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 221 17 icon 0 0 16 17 label 16 0 221 17 ave 6 zero 6 letters 7 max 31 column 221
+  i7: list large 43 x 43 small 221 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 221 17 icon 0 0 16 17 label 16 0 221 17 ave 6 zero 6 letters 7 max 31 column 221
+  S0: list large 43 x 43 small 221 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 221 17 icon 0 0 16 17 label 16 0 221 17 ave 6 zero 6 letters 7 max 31 column 221
+lv1125: Vlist X16 i1
+  Vlist: list large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 96 16 icon 0 0 0 16 label 0 0 96 16 ave 6 zero 6 letters 7 max 31 column 96
+  X16: list large 43 x 43 small 96 x 17 font 15 at 19,0 19,17 19,34 19,51 19,68 bounds 0 0 96 17 icon 19 0 19 17 label 19 0 96 17 ave 6 zero 6 letters 7 max 31 column 96
+  i1 inserts at 30
+  i1: list large 43 x 43 small 224 x 17 font 15 at 19,0 19,17 19,34 19,51 19,68 bounds 0 0 224 17 icon 19 0 19 17 label 19 0 224 17 ave 6 zero 6 letters 7 max 31 column 224
+lv1125: Vlist C1 i1
+  Vlist: list large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 96 16 icon 0 0 0 16 label 0 0 96 16 ave 6 zero 6 letters 7 max 31 column 96
+  C1: list large 43 x 43 small 96 x 16 font 15 at 16,0 16,16 16,32 16,48 16,64 bounds 0 0 96 16 icon 16 0 16 16 label 16 0 96 16 ave 6 zero 6 letters 7 max 31 column 96
+  i1 inserts at 30
+  i1: list large 43 x 43 small 221 x 16 font 15 at 16,0 16,16 16,32 16,48 16,64 bounds 0 0 221 16 icon 16 0 16 16 label 16 0 221 16 ave 6 zero 6 letters 7 max 31 column 221
+lv1125: Vlist t4 S16 i0
+  Vlist: list large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 96 16 icon 0 0 0 16 label 0 0 96 16 ave 6 zero 6 letters 7 max 31 column 96
+  t4: list large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 96 16 icon 0 0 0 16 label 0 0 96 16 ave 6 zero 6 letters 7 max 31 column 96
+  S16: list large 43 x 43 small 151 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 151 17 icon 0 0 16 17 label 16 0 151 17 ave 6 zero 6 letters 7 max 31 column 151
+  i0 inserts at 30
+  i0: list large 43 x 43 small 151 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 151 17 icon 0 0 16 17 label 16 0 151 17 ave 6 zero 6 letters 7 max 31 column 151
+lv1125: Vlist Fa S16
+  Vlist: list large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 96 16 icon 0 0 0 16 label 0 0 96 16 ave 6 zero 6 letters 7 max 31 column 96
+  Fa: list large 43 x 43 small 96 x 24 font 23 at 0,0 0,24 0,48 0,72 96,0 bounds 0 0 96 24 icon 0 0 0 24 label 0 0 96 24 ave 9 zero 11 letters 11 max 53 column 96
+  S16: list large 43 x 43 small 160 x 24 font 23 at 0,0 0,24 0,48 0,72 160,0 bounds 0 0 160 24 icon 0 0 16 24 label 16 0 160 24 ave 9 zero 11 letters 11 max 53 column 160
+lv1125: Vlist i1 i7 Fa S16
+  Vlist: list large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 96 16 icon 0 0 0 16 label 0 0 96 16 ave 6 zero 6 letters 7 max 31 column 96
+  i1 inserts at 30
+  i1: list large 43 x 43 small 205 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 205 16 icon 0 0 0 16 label 0 0 205 16 ave 6 zero 6 letters 7 max 31 column 205
+  i7: list large 43 x 43 small 205 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 205 16 icon 0 0 0 16 label 0 0 205 16 ave 6 zero 6 letters 7 max 31 column 205
+  Fa: list large 43 x 43 small 205 x 24 font 23 at 0,0 0,24 0,48 0,72 205,0 bounds 0 0 205 24 icon 0 0 0 24 label 0 0 205 24 ave 9 zero 11 letters 11 max 53 column 205
+  S16: list large 43 x 43 small 160 x 24 font 23 at 0,0 0,24 0,48 0,72 160,0 bounds 0 0 160 24 icon 0 0 16 24 label 16 0 160 24 ave 9 zero 11 letters 11 max 53 column 160
+lv1125: Vlist S16 i11 S16
+  Vlist: list large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 96 16 icon 0 0 0 16 label 0 0 96 16 ave 6 zero 6 letters 7 max 31 column 96
+  S16: list large 43 x 43 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 112 17 icon 0 0 16 17 label 16 0 112 17 ave 6 zero 6 letters 7 max 31 column 112
+  i11 answers 1
+  i11: list large 43 x 43 small 60 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 60 17 icon 0 0 16 17 label 16 0 60 17 ave 6 zero 6 letters 7 max 31 column 60
+  S16: list large 43 x 43 small 60 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 60 17 icon 0 0 16 17 label 16 0 60 17 ave 6 zero 6 letters 7 max 31 column 60
+lv1125: Vlist S16 i11 S32
+  Vlist: list large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 96 16 icon 0 0 0 16 label 0 0 96 16 ave 6 zero 6 letters 7 max 31 column 96
+  S16: list large 43 x 43 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 112 17 icon 0 0 16 17 label 16 0 112 17 ave 6 zero 6 letters 7 max 31 column 112
+  i11 answers 1
+  i11: list large 43 x 43 small 60 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 60 17 icon 0 0 16 17 label 16 0 60 17 ave 6 zero 6 letters 7 max 31 column 60
+  S32: list large 43 x 43 small 128 x 33 font 15 at 0,0 0,33 0,66 128,0 128,33 bounds 0 0 128 33 icon 0 0 32 33 label 32 0 128 33 ave 6 zero 6 letters 7 max 31 column 128
+lv1125: Vlist t4 Vsmall Vlist i0
+  Vlist: list large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 96 16 icon 0 0 0 16 label 0 0 96 16 ave 6 zero 6 letters 7 max 31 column 96
+  t4: list large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 96 16 icon 0 0 0 16 label 0 0 96 16 ave 6 zero 6 letters 7 max 31 column 96
+  Vsmall: small large 43 x 43 small 96 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 0 0 127 19 icon 0 0 0 19 label 0 0 127 19 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..575 line 21
+  Vlist: list large 43 x 43 small 135 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 135 16 icon 0 0 0 16 label 0 0 135 16 ave 6 zero 6 letters 7 max 31 column 135
+  i0 inserts at 30
+  i0: list large 43 x 43 small 135 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 135 16 icon 0 0 0 16 label 0 0 135 16 ave 6 zero 6 letters 7 max 31 column 135
+lv1125: Vlist t4 Vsmall Vlist i1
+  Vlist: list large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 96 16 icon 0 0 0 16 label 0 0 96 16 ave 6 zero 6 letters 7 max 31 column 96
+  t4: list large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 96 16 icon 0 0 0 16 label 0 0 96 16 ave 6 zero 6 letters 7 max 31 column 96
+  Vsmall: small large 43 x 43 small 96 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 0 0 127 19 icon 0 0 0 19 label 0 0 127 19 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..575 line 21
+  Vlist: list large 43 x 43 small 135 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 135 16 icon 0 0 0 16 label 0 0 135 16 ave 6 zero 6 letters 7 max 31 column 135
+  i1 inserts at 30
+  i1: list large 43 x 43 small 205 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 205 16 icon 0 0 0 16 label 0 0 205 16 ave 6 zero 6 letters 7 max 31 column 205
+lv1125: Vlist i1 i7 Vsmall Vlist i0
+  Vlist: list large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 96 16 icon 0 0 0 16 label 0 0 96 16 ave 6 zero 6 letters 7 max 31 column 96
+  i1 inserts at 30
+  i1: list large 43 x 43 small 205 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 205 16 icon 0 0 0 16 label 0 0 205 16 ave 6 zero 6 letters 7 max 31 column 205
+  i7: list large 43 x 43 small 205 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 205 16 icon 0 0 0 16 label 0 0 205 16 ave 6 zero 6 letters 7 max 31 column 205
+  Vsmall: small large 43 x 43 small 96 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 0 39 19 icon 2 0 2 19 label 2 0 39 19 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..594 line 21
+  Vlist: list large 43 x 43 small 51 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 51 16 icon 0 0 0 16 label 0 0 51 16 ave 6 zero 6 letters 7 max 31 column 51
+  i0 inserts at 31
+  i0: list large 43 x 43 small 51 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 51 16 icon 0 0 0 16 label 0 0 51 16 ave 6 zero 6 letters 7 max 31 column 51
+lv1125: Vlist i1 i7 Vsmall Vlist i1
+  Vlist: list large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 96 16 icon 0 0 0 16 label 0 0 96 16 ave 6 zero 6 letters 7 max 31 column 96
+  i1 inserts at 30
+  i1: list large 43 x 43 small 205 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 205 16 icon 0 0 0 16 label 0 0 205 16 ave 6 zero 6 letters 7 max 31 column 205
+  i7: list large 43 x 43 small 205 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 205 16 icon 0 0 0 16 label 0 0 205 16 ave 6 zero 6 letters 7 max 31 column 205
+  Vsmall: small large 43 x 43 small 96 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 0 39 19 icon 2 0 2 19 label 2 0 39 19 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..594 line 21
+  Vlist: list large 43 x 43 small 51 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 51 16 icon 0 0 0 16 label 0 0 51 16 ave 6 zero 6 letters 7 max 31 column 51
+  i1 inserts at 31
+  i1: list large 43 x 43 small 205 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 205 16 icon 0 0 0 16 label 0 0 205 16 ave 6 zero 6 letters 7 max 31 column 205
+lv1125: Vlist i1 i7 Vreport Vlist i0
+  Vlist: list large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 96 16 icon 0 0 0 16 label 0 0 96 16 ave 6 zero 6 letters 7 max 31 column 96
+  i1 inserts at 30
+  i1: list large 43 x 43 small 205 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 205 16 icon 0 0 0 16 label 0 0 205 16 ave 6 zero 6 letters 7 max 31 column 205
+  i7: list large 43 x 43 small 205 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 205 16 icon 0 0 0 16 label 0 0 205 16 ave 6 zero 6 letters 7 max 31 column 205
+  Vreport: report large 43 x 43 small 205 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43 ave 6 zero 6 letters 7 max 31 column -1
+  Vlist: list large 43 x 43 small 51 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 51 16 icon 0 0 0 16 label 0 0 51 16 ave 6 zero 6 letters 7 max 31 column 51
+  i0 inserts at 31
+  i0: list large 43 x 43 small 51 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 51 16 icon 0 0 0 16 label 0 0 51 16 ave 6 zero 6 letters 7 max 31 column 51
+lv1125: Vlist t4 Vreport Vlist i0
+  Vlist: list large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 96 16 icon 0 0 0 16 label 0 0 96 16 ave 6 zero 6 letters 7 max 31 column 96
+  t4: list large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 96 16 icon 0 0 0 16 label 0 0 96 16 ave 6 zero 6 letters 7 max 31 column 96
+  Vreport: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43 ave 6 zero 6 letters 7 max 31 column -1
+  Vlist: list large 43 x 43 small 135 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 135 16 icon 0 0 0 16 label 0 0 135 16 ave 6 zero 6 letters 7 max 31 column 135
+  i0 inserts at 30
+  i0: list large 43 x 43 small 135 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 135 16 icon 0 0 0 16 label 0 0 135 16 ave 6 zero 6 letters 7 max 31 column 135
+lv1125: Vlist i1 i7 Mreport Mlist
+  Vlist: list large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 96 16 icon 0 0 0 16 label 0 0 96 16 ave 6 zero 6 letters 7 max 31 column 96
+  i1 inserts at 30
+  i1: list large 43 x 43 small 205 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 205 16 icon 0 0 0 16 label 0 0 205 16 ave 6 zero 6 letters 7 max 31 column 205
+  i7: list large 43 x 43 small 205 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 205 16 icon 0 0 0 16 label 0 0 205 16 ave 6 zero 6 letters 7 max 31 column 205
+  Mreport: list large 43 x 43 small 205 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43 ave 6 zero 6 letters 7 max 31 column 0
+  Mlist: list large 43 x 43 small 51 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 51 16 icon 0 0 0 16 label 0 0 51 16 ave 6 zero 6 letters 7 max 31 column 51
+lv1125: Vlist i1 i7 Vicon Vlist
+  Vlist: list large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 96 16 icon 0 0 0 16 label 0 0 96 16 ave 6 zero 6 letters 7 max 31 column 96
+  i1 inserts at 30
+  i1: list large 43 x 43 small 205 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 205 16 icon 0 0 0 16 label 0 0 205 16 ave 6 zero 6 letters 7 max 31 column 205
+  i7: list large 43 x 43 small 205 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 205 16 icon 0 0 0 16 label 0 0 205 16 ave 6 zero 6 letters 7 max 31 column 205
+  Vicon: icon large 43 x 43 small 205 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 0 0 42 22 icon 0 0 42 4 label 2 5 39 22 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..453 line 21
+  Vlist: list large 43 x 43 small 51 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 51 16 icon 0 0 0 16 label 0 0 51 16 ave 6 zero 6 letters 7 max 31 column 51
+lv1125: Vlist i11 i5 i0
+  Vlist: list large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 96 16 icon 0 0 0 16 label 0 0 96 16 ave 6 zero 6 letters 7 max 31 column 96
+  i11 answers 1
+  i11: list large 43 x 43 small 60 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 60 16 icon 0 0 0 16 label 0 0 60 16 ave 6 zero 6 letters 7 max 31 column 60
+  i5: list large 43 x 43 small 60 x 16 font 15 at 0,0 0,0 0,0 0,0 0,0 bounds 0 0 0 0 icon 1 0 0 0 label 2 0 0 0 ave 6 zero 6 letters 7 max 31 column 60
+  i0 inserts at 0
+  i0: list large 43 x 43 small 60 x 16 font 15 at 0,0 0,0 0,0 0,0 0,0 bounds 0 0 60 16 icon 0 0 0 16 label 0 0 60 16 ave 6 zero 6 letters 7 max 31 column 60
+lv1125: Vlist t4 Vsmall Vlist i5 i0
+  Vlist: list large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 96 16 icon 0 0 0 16 label 0 0 96 16 ave 6 zero 6 letters 7 max 31 column 96
+  t4: list large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 96 16 icon 0 0 0 16 label 0 0 96 16 ave 6 zero 6 letters 7 max 31 column 96
+  Vsmall: small large 43 x 43 small 96 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 0 0 127 19 icon 0 0 0 19 label 0 0 127 19 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..575 line 21
+  Vlist: list large 43 x 43 small 135 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 135 16 icon 0 0 0 16 label 0 0 135 16 ave 6 zero 6 letters 7 max 31 column 135
+  i5: list large 43 x 43 small 96 x 16 font 15 at 0,0 0,0 0,0 0,0 0,0 bounds 0 0 0 0 icon 1 0 0 0 label 2 0 0 0 ave 6 zero 6 letters 7 max 31 column 96
+  i0 inserts at 0
+  i0: list large 43 x 43 small 96 x 16 font 15 at 0,0 0,0 0,0 0,0 0,0 bounds 0 0 96 16 icon 0 0 0 16 label 0 0 96 16 ave 6 zero 6 letters 7 max 31 column 96
+lv1125: Vlist i11 X16
+  Vlist: list large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 96 16 icon 0 0 0 16 label 0 0 96 16 ave 6 zero 6 letters 7 max 31 column 96
+  i11 answers 1
+  i11: list large 43 x 43 small 60 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 60 16 icon 0 0 0 16 label 0 0 60 16 ave 6 zero 6 letters 7 max 31 column 60
+  X16: list large 43 x 43 small 60 x 17 font 15 at 19,0 19,17 19,34 19,51 19,68 bounds 0 0 60 17 icon 19 0 19 17 label 19 0 60 17 ave 6 zero 6 letters 7 max 31 column 60
+lv1125: Vlist i11 C1
+  Vlist: list large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 96 16 icon 0 0 0 16 label 0 0 96 16 ave 6 zero 6 letters 7 max 31 column 96
+  i11 answers 1
+  i11: list large 43 x 43 small 60 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 60 16 icon 0 0 0 16 label 0 0 60 16 ave 6 zero 6 letters 7 max 31 column 60
+  C1: list large 43 x 43 small 60 x 16 font 15 at 16,0 16,16 16,32 16,48 16,64 bounds 0 0 60 16 icon 16 0 16 16 label 16 0 60 16 ave 6 zero 6 letters 7 max 31 column 60
+lv1125: Vlist i11 L32
+  Vlist: list large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 96 16 icon 0 0 0 16 label 0 0 96 16 ave 6 zero 6 letters 7 max 31 column 96
+  i11 answers 1
+  i11: list large 43 x 43 small 60 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 60 16 icon 0 0 0 16 label 0 0 60 16 ave 6 zero 6 letters 7 max 31 column 60
+  L32: list large 43 x 43 small 60 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 60 16 icon 0 0 0 16 label 0 0 60 16 ave 6 zero 6 letters 7 max 31 column 60
+lv1125: Vlist t4 i11 Vsmall Vlist
+  Vlist: list large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 96 16 icon 0 0 0 16 label 0 0 96 16 ave 6 zero 6 letters 7 max 31 column 96
+  t4: list large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 96 16 icon 0 0 0 16 label 0 0 96 16 ave 6 zero 6 letters 7 max 31 column 96
+  i11 answers 1
+  i11: list large 43 x 43 small 60 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 60 16 icon 0 0 0 16 label 0 0 60 16 ave 6 zero 6 letters 7 max 31 column 60
+  Vsmall: small large 43 x 43 small 96 x 19 font 15 at 0,0 0,304 0,323 0,342 0,361 bounds 0 0 127 19 icon 0 0 0 19 label 0 0 127 19 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..860 line 21
+  Vlist: list large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 96 16 icon 0 0 0 16 label 0 0 96 16 ave 6 zero 6 letters 7 max 31 column 96
+lv1125: Vlist i11 Vicon Vlist
+  Vlist: list large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 96 16 icon 0 0 0 16 label 0 0 96 16 ave 6 zero 6 letters 7 max 31 column 96
+  i11 answers 1
+  i11: list large 43 x 43 small 60 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 60 16 icon 0 0 0 16 label 0 0 60 16 ave 6 zero 6 letters 7 max 31 column 60
+  Vicon: icon large 43 x 43 small 60 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 0 0 42 22 icon 0 0 42 4 label 2 5 39 22 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..410 line 21
+  Vlist: list large 43 x 43 small 60 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 60 16 icon 0 0 0 16 label 0 0 60 16 ave 6 zero 6 letters 7 max 31 column 60
+lv1125: Vlist i11 Mreport Mlist
+  Vlist: list large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 96 16 icon 0 0 0 16 label 0 0 96 16 ave 6 zero 6 letters 7 max 31 column 96
+  i11 answers 1
+  i11: list large 43 x 43 small 60 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 60 16 icon 0 0 0 16 label 0 0 60 16 ave 6 zero 6 letters 7 max 31 column 60
+  Mreport: list large 43 x 43 small 60 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43 ave 6 zero 6 letters 7 max 31 column 0
+  Mlist: list large 43 x 43 small 60 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 60 16 icon 0 0 0 16 label 0 0 60 16 ave 6 zero 6 letters 7 max 31 column 60
+lv1125: Vlist S16 i11 Vsmall Vlist
+  Vlist: list large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 96 16 icon 0 0 0 16 label 0 0 96 16 ave 6 zero 6 letters 7 max 31 column 96
+  S16: list large 43 x 43 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 112 17 icon 0 0 16 17 label 16 0 112 17 ave 6 zero 6 letters 7 max 31 column 112
+  i11 answers 1
+  i11: list large 43 x 43 small 60 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 60 17 icon 0 0 16 17 label 16 0 60 17 ave 6 zero 6 letters 7 max 31 column 60
+  Vsmall: small large 59 x 59 small 112 x 19 font 15 at 0,285 0,304 0,323 0,342 0,361 bounds 0 2 53 21 icon 0 2 16 21 label 16 2 53 21 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..575 line 29
+  Vlist: list large 59 x 59 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 112 17 icon 0 0 16 17 label 16 0 112 17 ave 6 zero 6 letters 7 max 31 column 112
+lv1125: Vlist i11 Vsmall i1 Vlist
+  Vlist: list large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 96 16 icon 0 0 0 16 label 0 0 96 16 ave 6 zero 6 letters 7 max 31 column 96
+  i11 answers 1
+  i11: list large 43 x 43 small 60 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 60 16 icon 0 0 0 16 label 0 0 60 16 ave 6 zero 6 letters 7 max 31 column 60
+  Vsmall: small large 43 x 43 small 96 x 19 font 15 at 0,285 0,304 0,323 0,342 0,361 bounds 2 2 39 21 icon 2 2 2 21 label 2 2 39 21 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..575 line 21
+  i1 inserts at 30
+  i1: small large 43 x 43 small 96 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 -283 39 -264 icon 2 -283 2 -264 label 2 -283 39 -264 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..594 line 21
+  Vlist: list large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 96 16 icon 0 0 0 16 label 0 0 96 16 ave 6 zero 6 letters 7 max 31 column 96
+  system at the end: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Segoe UI' -12
+done

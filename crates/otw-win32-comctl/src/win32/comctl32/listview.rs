@@ -400,7 +400,8 @@ pub struct ListView {
     /// take new places when it changes from one to the other (#977).
     pub(super) shown_view: Option<u32>,
     /// A list view's column as measured when the view changed from large
-    /// icons (#976): the small images, the widest label and 12.
+    /// icons (#976): the small images, the widest label and 12; or as
+    /// labels inserted widened it (#1285: `grow_list_column`).
     pub(super) measured_column: Option<i32>,
     /// Whether large and small icons' bars (across, down) have been
     /// shown (#978: a bar that never was keeps a window's first range).

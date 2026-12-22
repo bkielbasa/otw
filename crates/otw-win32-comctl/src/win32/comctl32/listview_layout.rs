@@ -1074,6 +1074,72 @@ pub(super) fn count_column(ctx: &ApiContext, hwnd: u32) {
     });
 }
 
+/// A list view's (LVS_LIST) column as it is now, without the labels
+/// shown since it was measured: LVM_SETCOLUMNWIDTH's (`set`), else the
+/// one measured last, else the small images' room, sixteen of the font's
+/// characters and the state images counted (#1285).
+pub(super) fn list_column_now(ctx: &ApiContext, hwnd: u32, set: bool) -> i32 {
+    let kept = with_list(ctx, hwnd, |list| if set { list.list_column } else { list.list_column.take() });
+    let font = ListFont::of(ctx, hwnd);
+    let column = IconLayout::of(ctx, hwnd, LVS_LIST, &font, &[]).cell.0;
+    with_list(ctx, hwnd, |list| list.list_column = kept);
+    column
+}
+
+/// The room a list view's (LVS_LIST) label `text` wide needs in its
+/// column: the state images (version 5 their width, version 6 theirs
+/// and 3, while the list has a state list or check boxes), the small
+/// images' room, the text and 12 (#1285; Windows, lv1066.c round lv1299
+/// b, run 50994033655: "Vlist S16 i1" 221 and "Vlist S32 i1" 237 for a
+/// text of 193, "Vlist X16 i1" 221 and 224, "Vlist C1 i1" 221 in both).
+pub(super) fn list_label_room(ctx: &ApiContext, hwnd: u32, text: i32) -> i32 {
+    let v6 = ctx.shared.borrow().uxtheme.themed;
+    let small = small_room(ctx, hwnd).map_or(0, |size| size.0);
+    with_list(ctx, hwnd, |list| {
+        let live = list.images[2] != 0 || list.ex_style & LVS_EX_CHECKBOXES != 0;
+        let state = match (live, v6) {
+            (false, _) => 0,
+            (true, false) => list.image_rooms[2].0,
+            (true, true) => list.image_rooms[2].0 + 3,
+        };
+        state + small + text + LIST_LABEL_PADDING
+    })
+}
+
+/// A list view (LVS_LIST) widens its column to an item's label as it is
+/// inserted (`text` wide, its label room `list_label_room`), and to
+/// none set by LVM_SETITEMTEXT or LVM_SETITEM; WM_SETFONT, the theme,
+/// settings, redraws and resizes measure nothing again; LVM_DELETEITEM
+/// leaves it, LVM_DELETEALLITEMS undoes it (`forget_list_labels`);
+/// LVM_SETCOLUMNWIDTH's column stays over it (#1285; Windows Server
+/// 2025, lv1066.c round lv1299, run 50993638563, both versions: a list of
+/// "Item N" in a column of 96, "Vlist t4" a label of 123 set and still
+/// 96, then "i0" a short one inserted 96, "i1" one of 193 205; "Vlist
+/// i1 i7" 205 after that label is set short, "i1 i4" after it is
+/// deleted, "i1 i7 F" after WM_SETFONT; "Vlist Fa i1" 319 in Arial;
+/// "Vlist i1 i5 i0" 96; "Vlist i11 i1" stays 60).
+pub(super) fn grow_list_column(ctx: &ApiContext, hwnd: u32, text: i32) {
+    if view_of(ctx, hwnd) != LVS_LIST {
+        return;
+    }
+    let need = list_label_room(ctx, hwnd, text);
+    if need > list_column_now(ctx, hwnd, false) {
+        with_list(ctx, hwnd, |list| list.measured_column = Some(need));
+    }
+}
+
+/// LVM_DELETEALLITEMS: a list view's (LVS_LIST) column is as made again,
+/// the small images' room, sixteen of the font's characters and the
+/// state images counted, after labels inserted or a change of view had
+/// measured it; LVM_SETCOLUMNWIDTH's stays (#1285; lv1299: "Vlist i1 i5
+/// i0" and "Vlist t4 Vsmall Vlist i5 i0" 96 in both versions, "Vlist
+/// i11 i5 i0" 60).
+pub(super) fn forget_list_labels(ctx: &ApiContext, hwnd: u32) {
+    if view_of(ctx, hwnd) == LVS_LIST {
+        with_list(ctx, hwnd, |list| list.measured_column = None);
+    }
+}
+
 /// Whether WM_SETTINGCHANGE(wparam, lparam) takes version 6's large
 /// icons' spacing again (#1125): of nothing named, the icon title font,
 /// the non-client metrics or the icon metrics, whatever the list's font
@@ -1467,7 +1533,10 @@ impl IconLayout {
         let v6 = v6.map(|(explorer, (bounds, _))| (explorer, bounds));
         // (Large icons are as far apart as the images their spacing was
         // last taken from say, #1084.)
-        let widest = widths.iter().copied().max().unwrap_or(0);
+        // (A list view's labels count where its column is measured, as
+        // they are inserted or at a change of view, not as they are now:
+        // `grow_list_column`, #1285.)
+        let widest = if view == LVS_LIST { 0 } else { widths.iter().copied().max().unwrap_or(0) };
         let mut cell = if view == LVS_ICON { large_cell_of(ctx, hwnd) } else { icon_cell_size(view, image, widest, row, spacing, column) };
         if view != LVS_ICON && column.is_none() {
             let (base, state) = with_list(ctx, hwnd, |list| (list.column_base, list.state_counted));
@@ -2122,6 +2191,17 @@ pub(super) fn note_view(ctx: &ApiContext, hwnd: u32) {
                 count_column(ctx, hwnd);
                 let labels = widest(ctx);
                 with_list(ctx, hwnd, |list| list.measured_column = Some(list.state_counted + list.image_rooms[1].0 + labels));
+                // (From small icons LVM_SETCOLUMNWIDTH's column gives way
+                // to the column as made, #1285; lv1299: "Vlist t4 i11
+                // Vsmall Vlist" 96, "Vlist S16 i11 Vsmall Vlist" 112;
+                // from report view and large icons it stays, 60.)
+                if was == LVS_SMALLICON {
+                    with_list(ctx, hwnd, |list| {
+                        if list.list_column.take().is_some() {
+                            list.measured_column = None;
+                        }
+                    });
+                }
             }
             _ => count_column(ctx, hwnd),
         }
@@ -2142,6 +2222,14 @@ pub(super) fn note_view(ctx: &ApiContext, hwnd: u32) {
         if was == LVS_ICON || (view == LVS_ICON && placed) || (view == LVS_SMALLICON && !placed) {
             let labels = widest(ctx);
             with_list(ctx, hwnd, |list| list.measured_column = Some(list.image_rooms[2].0 + list.image_rooms[1].0 + labels));
+        } else if view == LVS_LIST {
+            // (Into a list view from report view or small icons the
+            // column only widens to the labels as they are, #1285;
+            // lv1299: "Vlist t4 Vreport Vlist" and "Vsmall t4 Vlist" 135,
+            // "Vlist i1 i7 Vreport Vlist" stays 205.)
+            let labels = with_list(ctx, hwnd, |list| list.image_rooms[2].0 + list.image_rooms[1].0) + widest(ctx);
+            let now = list_column_now(ctx, hwnd, false);
+            with_list(ctx, hwnd, |list| list.measured_column = Some(now.max(labels)));
         }
     }
     if matches!((was, view), (LVS_ICON, LVS_SMALLICON) | (LVS_SMALLICON, LVS_ICON)) {

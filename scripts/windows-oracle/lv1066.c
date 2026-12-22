@@ -88,6 +88,8 @@
  * LVM_SETTEXTBKCOLOR (h), a picture of the client's top left (q),
  * images whose every pixel tells its image, row and column (o1), and
  * the order of NM_CUSTOMDRAW's notifications of one paint (c).
+ * `lv1299` (#1299, #1285, both versions): what measures a list view's
+ * column again after a long label is set or inserted.
  * `lv1318` (#1318, #1325, both versions): lv1298's pictures of a report
  * row with a second column (d1), and NM_CUSTOMDRAW's subitem stages (e1)
  * and item state by UI state (u1, v1).
@@ -1556,6 +1558,52 @@ static void step1125(HWND lv, const char *step, HIMAGELIST *by_size) {
         SendMessageW(lv, LVM_SETITEMTEXTW, 0, (LPARAM)&item);
         break;
     }
+    /* (lv1299: what measures a list view's column again. i0 inserts
+     * "Iz" at the end, i1 "A much longer label than its column" at the
+     * end, i2 that at index 0; i3 deletes item 0, i4 the last item, i5
+     * all; i6 LVM_SETITEMW (LVIF_TEXT) item 0 "A longer label of item
+     * 0"; i7 LVM_SETITEMTEXTW the last item "Iz"; i8 LVM_REDRAWITEMS of
+     * all and UpdateWindow; i9 LVM_UPDATE 0; i10 the window 180 x 120;
+     * i11 LVM_SETCOLUMNWIDTH 0, 60; i12 LVSCW_AUTOSIZE; i13
+     * LVSCW_AUTOSIZE_USEHEADER; i14 LVM_SETITEMTEXTW item 0 "Iz". The
+     * column width steps print their answer.) */
+    case 'i': {
+        LVITEMW it;
+        memset(&it, 0, sizeof it);
+        int count = (int)SendMessageW(lv, LVM_GETITEMCOUNT, 0, 0);
+        switch (n) {
+        case 0:
+        case 1:
+        case 2:
+            it.mask = LVIF_TEXT | LVIF_IMAGE;
+            it.iItem = n == 2 ? 0 : count;
+            it.pszText = n == 0 ? L"Iz" : L"A much longer label than its column";
+            printf("  %s inserts at %d\n", step, (int)SendMessageW(lv, LVM_INSERTITEMW, 0, (LPARAM)&it));
+            break;
+        case 3: SendMessageW(lv, LVM_DELETEITEM, 0, 0); break;
+        case 4: SendMessageW(lv, LVM_DELETEITEM, count - 1, 0); break;
+        case 5: SendMessageW(lv, LVM_DELETEALLITEMS, 0, 0); break;
+        case 6:
+            it.mask = LVIF_TEXT;
+            it.pszText = L"A longer label of item 0";
+            SendMessageW(lv, LVM_SETITEMW, 0, (LPARAM)&it);
+            break;
+        case 7:
+        case 14:
+            it.pszText = L"Iz";
+            SendMessageW(lv, LVM_SETITEMTEXTW, n == 7 ? count - 1 : 0, (LPARAM)&it);
+            break;
+        case 8: SendMessageW(lv, LVM_REDRAWITEMS, 0, count - 1); UpdateWindow(lv); break;
+        case 9: SendMessageW(lv, LVM_UPDATE, 0, 0); break;
+        case 10: SetWindowPos(lv, 0, 0, 0, 180, 120, SWP_NOMOVE | SWP_NOZORDER); break;
+        case 11:
+        case 12:
+        case 13:
+            printf("  %s answers %d\n", step, (int)SendMessageW(lv, LVM_SETCOLUMNWIDTH, 0, n == 11 ? 60 : n == 12 ? LVSCW_AUTOSIZE : LVSCW_AUTOSIZE_USEHEADER));
+            break;
+        }
+        break;
+    }
     case 'x': {
         LVITEMW item;
         memset(&item, 0, sizeof item);
@@ -2112,6 +2160,34 @@ static const char *const runs1273[] = {
     "Vicon E t0 f1 x3 p", "Vicon L32 t0 f1 x3 p", "Vicon f1 x3 u1 p u0 p", "Vicon t3 f1 x3 p x2 p", "Vicon L32 Fa f1 x3 p",
     "Vlist E t0 f1 x3 p", "Vlist E t4 f1 x3 p", "Vlist E X16 I1 f1 x3 p", "Vsmall E t0 f1 x3 p", "Vsmall E t4 f1 x3 p",
     "Vsmall E X16 I1 f1 x3 p", "Vicon E t4 f1 x3 p", "Vicon E X16 I1 f1 x3 p", "Vicon E t1 f1 x3 p", "Vlist S16 t0 f1 x3 p",
+};
+
+/* lv1299 (#1299, #1285, both versions): when a list view measures its
+ * column again: a long label set (t4, i6, i14) or inserted (i1, i2),
+ * items inserted and deleted after, fonts, images, views, themes,
+ * settings, redraws, a resize and LVM_SETCOLUMNWIDTH (the `i` steps). */
+static const char *const runs1299[] = {
+    "Vlist i0", "Vlist i1", "Vlist i2", "Vlist t4 i0", "Vlist t4 i1", "Vlist t4 i2", "Vlist t4 i0 i1",
+    "Vlist i1 i0", "Vlist i1 i4", "Vlist i1 i4 i0", "Vlist i1 i7", "Vlist i1 i7 i0", "Vlist i2 i3", "Vlist i2 i3 i0",
+    "Vlist t4 i3", "Vlist t4 i4", "Vlist t4 i5 i0", "Vlist i1 i5 i0", "Vlist i6", "Vlist t4 t0", "Vlist i14", "Vlist i14 i0",
+    "Vlist t4 F", "Vlist t4 Fa", "Vlist t4 Fa F", "Vlist t4 F0", "Vlist Fa t4", "Vlist Fa i1", "Vlist i1 i7 F",
+    "Vlist t4 S16", "Vlist t4 S16 S0", "Vlist S16 t4 S0", "Vlist t4 S32", "Vlist t4 X16", "Vlist t4 L32", "Vlist t4 C1",
+    "Vlist t4 Vsmall Vlist", "Vlist t4 Vreport Vlist", "Vlist t4 Vicon Vlist", "Vlist t4 Mreport Mlist", "Vlist t4 Vlist", "Vlist t4 Mlist",
+    "Vsmall t4 Vlist", "Vicon t4 Vlist", "Vreport t4 Vlist", "Vlist i1 i7 Vsmall Vlist", "Vlist i1 i7 Vreport Vlist",
+    "Vlist t4 i8", "Vlist t4 i9", "Vlist t4 i10", "Vlist t4 T", "Vlist t4 Ti", "Vlist t4 Tn", "Vlist t4 H", "Vlist t4 E", "Vlist t4 Y",
+    "Vlist t4 i11", "Vlist t4 i11 F", "Vlist i11 i1", "Vlist i11 F", "Vlist i11 S16", "Vlist i11 Vsmall Vlist", "Vlist i11 Vreport Vlist",
+    "Vlist t4 i12", "Vlist t4 i13", "Vlist i1 i12", "Vlist E t4 i0", "Vlist E t4 F", "Vlist S16 t4 i0", "Vlist S16 t4 F",
+};
+
+/* lv1299 b: the column measured at an insert or a change of view, with
+ * images, after a column set (i11) and after all items are deleted. */
+static const char *const runs1299b[] = {
+    "Vlist i1 i7 S16", "Vlist i1 i7 S16 S0", "Vlist S16 i1", "Vlist S32 i1", "Vlist S16 i1 i7 S0", "Vlist X16 i1", "Vlist C1 i1", "Vlist t4 S16 i0",
+    "Vlist Fa S16", "Vlist i1 i7 Fa S16", "Vlist S16 i11 S16", "Vlist S16 i11 S32",
+    "Vlist t4 Vsmall Vlist i0", "Vlist t4 Vsmall Vlist i1", "Vlist i1 i7 Vsmall Vlist i0", "Vlist i1 i7 Vsmall Vlist i1",
+    "Vlist i1 i7 Vreport Vlist i0", "Vlist t4 Vreport Vlist i0", "Vlist i1 i7 Mreport Mlist", "Vlist i1 i7 Vicon Vlist",
+    "Vlist i11 i5 i0", "Vlist t4 Vsmall Vlist i5 i0", "Vlist i11 X16", "Vlist i11 C1", "Vlist i11 L32",
+    "Vlist t4 i11 Vsmall Vlist", "Vlist i11 Vicon Vlist", "Vlist i11 Mreport Mlist", "Vlist S16 i11 Vsmall Vlist", "Vlist i11 Vsmall i1 Vlist",
 };
 
 /* lv1284 (#1284, #1274, both versions): a selected item in each view
@@ -3615,6 +3691,16 @@ int main(int argc, char **argv) {
             lv1125(runs1273, (int)(sizeof runs1273 / sizeof runs1273[0]), 0);
         else
             lv1125(runs1263, (int)(sizeof runs1263 / sizeof runs1263[0]), 0);
+        DestroyWindow(top);
+        printf("done\n");
+        return 0;
+    }
+    if (argc > 1 && !strcmp(argv[1], "lv1299")) {
+        parts1124 = parts1205 = 1;
+        if (argc > 2 && !strcmp(argv[2], "b"))
+            lv1125(runs1299b, (int)(sizeof runs1299b / sizeof runs1299b[0]), 0);
+        else
+            lv1125(runs1299, (int)(sizeof runs1299 / sizeof runs1299[0]), 0);
         DestroyWindow(top);
         printf("done\n");
         return 0;

@@ -171,6 +171,8 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                     list.room.get_or_insert(room);
                 });
             }
+            // (A list view's column widens to the label inserted, #1285.)
+            let width = label.as_ref().filter(|_| view_of(ctx, hwnd) == LVS_LIST).map(|label| ListFont::of(ctx, hwnd).line_width(label));
             let at = with_list(ctx, hwnd, |list| {
                 let index = match (order, &label) {
                     (Some(descending), Some(label)) if !list.items.is_virtual() => crate::win32::listsort::sorted_place(list.items.labels(), label, descending),
@@ -189,6 +191,9 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                 }
                 at
             });
+            if let Some(width) = width {
+                grow_list_column(ctx, hwnd, width);
+            }
             // (Version 6's small icons take where they start across again,
             // #1213.)
             retake_small_left(ctx, hwnd, Retake::Added);
@@ -287,6 +292,7 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                 list.room = None;
                 list.list_view = None;
             });
+            forget_list_labels(ctx, hwnd);
             // (Version 6's icons' origin past 0 goes back to it, #1305.)
             if ctx.shared.borrow().uxtheme.themed && matches!(view_of(ctx, hwnd), LVS_ICON | LVS_SMALLICON) {
                 let offset = origin_offset(ctx, hwnd);
@@ -874,6 +880,19 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                 }
                 if lparam != 0 || !v6 {
                     with_list(ctx, hwnd, |list| (list.measured_column, list.report_width) = (None, None));
+                }
+                // (Small images given undo LVM_SETCOLUMNWIDTH's column,
+                // in version 6 a list of others only; version 6 measures
+                // its list view's labels as they are then, #1285; lv1299:
+                // "Vlist i11 S16" 112 in both, "Vlist S16 i11 S16" 112 and
+                // 60, "S32" 128; "Vlist t4 S16" 112 and 151, "Vlist i1 i7
+                // S16" 112 in both.)
+                if lparam != 0 && (!v6 || old != Some(lparam)) {
+                    with_list(ctx, hwnd, |list| list.list_column = None);
+                }
+                if lparam != 0 && v6 {
+                    let font = ListFont::of(ctx, hwnd);
+                    grow_list_column(ctx, hwnd, icon_widest(ctx, hwnd, LVS_LIST, &font));
                 }
             }
             match (measure, wparam) {

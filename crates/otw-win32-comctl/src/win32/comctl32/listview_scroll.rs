@@ -96,7 +96,7 @@ pub(super) fn sync_list_scroll(ctx: &ApiContext, memory: &mut dyn GuestMemory, h
         let page = (width / layout.cell.0.max(1)).max(0);
         user::show_scroll_bar(ctx, memory, hwnd, 1, false);
         user::show_scroll_bar(ctx, memory, hwnd, 0, scrolls && columns > page.max(1));
-        let last = (columns - page.max(1)).max(0);
+        let last = list_last_column(columns, page, ctx.shared.borrow().uxtheme.themed);
         down = (0, 0);
         across = ((columns - 1).max(0), page as u32);
         // The item to bring into view, by the least that shows its
@@ -357,7 +357,16 @@ pub(super) fn sync_list_scroll(ctx: &ApiContext, memory: &mut dyn GuestMemory, h
         let mut short = (0, 0);
         if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
             for (index, (last, page), moved) in [(1, down, raw.0 - before.0 + asked.0), (0, across, raw.1 - before.1 + asked.1)] {
-                let wanted = w.scroll[index].2.saturating_add(moved);
+                // (Version 5's list view a column past its bar's last,
+                // #1299: the bar stays at its last until the list comes
+                // back to it; Windows, lv1275, from 25 columns across
+                // with the bar at 24, -129 goes to 24 and the bar stays.)
+                let (_, was_last, at, was_page) = w.scroll[index];
+                // (`move_list` keeps where it went and by how much: where
+                // it was before is the difference.)
+                let was = before.1 - asked.1;
+                let past = view == LVS_LIST && index == 0 && at == user::scroll_position(0, was_last, was_page, i32::MAX) && was > at;
+                let wanted = if past { was } else { at }.saturating_add(moved);
                 let pos = user::scroll_position(0, last, page, wanted);
                 w.scroll[index] = (0, last, pos, page);
                 *(if index == 1 { &mut short.0 } else { &mut short.1 }) = wanted - pos;
@@ -673,6 +682,18 @@ pub(super) fn scroll_columns(pixels: i32, column: i32, v6: bool) -> i32 {
     let column = column.max(1) as u32;
     let far = pixels.unsigned_abs().saturating_add(if pixels < 0 && !v6 { 2 } else { 0 });
     (far.div_ceil(column).min(i32::MAX as u32)) as i32 * pixels.signum()
+}
+
+/// The last column a list view of `columns` columns scrolls to, `page`
+/// of them fitting whole in its client: the columns less the page, in
+/// version 6 less at least one. Version 5's columns wider than the client
+/// (a page of 0) go one past the last (#1299; Windows, lv1066.c round
+/// lv1275, run 50893481373: Arial 20 with images of 16, 25 columns of
+/// 256 in 196, `h 0..24/0/24`, LVM_SCROLL(100000, 0) goes to
+/// LVM_GETTOPINDEX 100, item 0 at -6400; version 6's 25 columns of 208
+/// to 96, LVM_GETORIGIN 4992; with a page of 2, 13 columns, both to 11).
+pub(super) fn list_last_column(columns: i32, page: i32, v6: bool) -> i32 {
+    (columns - if v6 { page.max(1) } else { page.max(0) }).max(0)
 }
 
 /// Move the list by `by` of its bar's units, down or across; its bars

@@ -322,9 +322,8 @@ fn a_report_rows_focus_rectangle_as_on_windows() {
 /// Selawik); every other edge the label's. None where Windows draws none.
 #[test]
 fn the_icon_views_focus_rectangle_as_on_windows() {
-    // (The runs OTW lays out otherwise: #1285, a list's column widened by
-    // a long label, 134 for Windows' 96, with small images 150 for 112.)
-    const KNOWN: [&str; 3] = ["Vlist t4 f1 x3 p x2 p", "Vlist E t4 f1 x3 p", "Vlist S16 t4 f1 x3 p"];
+    // (A list's column stays 96 after a long label is set, with small
+    // images 112, #1285.)
     let wrong = core::cell::RefCell::new(Vec::<String>::new());
     let mut counts = Vec::new();
     for (oracle, v6) in [
@@ -394,9 +393,6 @@ fn the_icon_views_focus_rectangle_as_on_windows() {
                 let want = theirs.map(|f| place(f, their_bounds, their_label, their_label[0] + extent, ends_label));
                 let ours_text = if text.is_empty() { 0 } else { text_width(&ctx, lv, text) };
                 let got = got.map(|f| place(f, our_bounds, our_label, our_label[0] + ours_text, ends_label));
-                if KNOWN.contains(&run) {
-                    continue;
-                }
                 if got != want {
                     wrong.borrow_mut().push(at(&format!("the frame {got:?} for {want:?} (Windows' bounds {their_bounds:?} label {their_label:?}, OTW's {our_bounds:?} {our_label:?})")));
                 }
@@ -412,7 +408,7 @@ fn the_icon_views_focus_rectangle_as_on_windows() {
     let wrong = wrong.into_inner();
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
     // (Frames found; pictures with none.)
-    assert_eq!(counts, [(9, 0), (9, 0), (59, 13), (59, 13)]);
+    assert_eq!(counts, [(9, 0), (9, 0), (63, 13), (63, 13)]);
 }
 
 /// #1263: DrawFocusRect's dots as a list draws them: every pixel of the
