@@ -613,23 +613,21 @@ fn ours_on_a_scaled_dc_are_windows_but_in_these_lines() {
 /// `testdata/cells1432-windows.txt`): HEIGHT ASCENT DESCENT INTERNAL
 /// EXTERNAL AVERAGE MAX.
 ///
-/// Windows' cell at every em from 8 is the real font's VDMX record for
-/// that em (each style its own; 6 and 7 have none and are the design
-/// ascent and descent scaled and rounded), not anything the design values
-/// give: Courier New's usWinAscent/usWinDescent are 1705/615 and Times New
-/// Roman's 1825/443, the same as Liberation Mono's and Liberation Serif's,
-/// yet Courier New -11 is 11 and 3 (OTW 9 and 3), -8 is 6 and 2 (OTW 7
-/// and 2), -48 37 and 13 (OTW 40 and 14). Only a per-size table of the
-/// real fonts' would close it, and Courier New and Times New Roman have no
-/// measured tables (#1377 covers Segoe UI, Tahoma and Arial), so this
-/// pins how far OTW's stand-ins are from Windows, field by field: the
-/// lines (of 784) where each of OTW's fields is Windows'. (The greatest
-/// and average widths differ by the fonts' own bounding boxes and Times
-/// New Roman's average character width.)
+/// Windows' cell at every em from 8 is the real font's own, not the
+/// design ascent and descent scaled that Liberation Mono and Liberation
+/// Serif share with them (Courier New -11 is 11 and 3, the design 9 and
+/// 3); at 6 and 7 it is the design one. OTW's stand-ins take Windows'
+/// cells and widths by em from `measured_data_mono` and
+/// `measured_data_serif` (#1432, #1443), a cell height selecting its em
+/// through them (`measured::cell_records`), one lower than the 8 pixel
+/// em's at most the 7 pixel em (`measured::under_first`). Every field of
+/// every line is Windows' but at a cell of 6: the 5 pixel em, under the
+/// table's ems (6 to 64), whose average and greatest widths are the
+/// stand-ins' own.
 #[test]
 fn courier_new_and_times_new_roman_cells_against_windows() {
     let mut same = [0; 7];
-    let mut issue = Vec::new();
+    let (mut issue, mut off) = (Vec::new(), Vec::new());
     let (mut face, mut weight, mut italic) = (String::new(), 0, false);
     for line in include_str!("testdata/cells1432-windows.txt").lines() {
         if let Some(rest) = line.strip_prefix("font \"") {
@@ -649,12 +647,26 @@ fn courier_new_and_times_new_roman_cells_against_windows() {
         for (n, (o, w)) in same.iter_mut().zip(ours.iter().zip(&windows)) {
             *n += usize::from(o == w);
         }
+        if ours[..] != windows[..] {
+            off.push(format!("{face} {weight} {italic} {height}: {ours:?} for {windows:?}"));
+        }
         if (weight, italic) == (400, false) && matches!(height, -11 | -13) {
             issue.push((face.clone(), height, windows[0], ours[0]));
         }
     }
-    assert_eq!(same, [429, 382, 477, 253, 774, 293, 65], "height, ascent, descent, internal, external, average, max");
-    // The issue's: Windows' tmHeight against OTW's.
-    let face = |f: &str, h, w, o| (f.to_string(), h, w, o);
-    assert_eq!(issue, [face("Courier New", -11, 14, 12), face("Courier New", -13, 16, 15), face("Times New Roman", -11, 14, 12), face("Times New Roman", -13, 15, 15)]);
+    let expected = [
+        "Courier New 400 false 6: [6, 4, 2, 1, 0, 3, 6] for [6, 4, 2, 1, 0, 3, 4]",
+        "Courier New 700 false 6: [6, 4, 2, 1, 0, 3, 6] for [6, 4, 2, 1, 0, 3, 4]",
+        "Courier New 400 true 6: [6, 4, 2, 1, 0, 3, 7] for [6, 4, 2, 1, 0, 3, 4]",
+        "Courier New 700 true 6: [6, 4, 2, 1, 0, 3, 7] for [6, 4, 2, 1, 0, 3, 5]",
+        "Times New Roman 400 false 6: [6, 5, 1, 1, 0, 3, 10] for [6, 5, 1, 1, 0, 2, 13]",
+        "Times New Roman 700 false 6: [6, 5, 1, 1, 0, 3, 10] for [6, 5, 1, 1, 0, 2, 13]",
+        "Times New Roman 400 true 6: [6, 5, 1, 1, 0, 3, 10] for [6, 5, 1, 1, 0, 2, 9]",
+        "Times New Roman 700 true 6: [6, 5, 1, 1, 0, 3, 10] for [6, 5, 1, 1, 0, 2, 10]",
+    ];
+    assert_eq!(off, expected);
+    assert_eq!(same, [784, 784, 784, 784, 784, 780, 777], "height, ascent, descent, internal, external, average, max");
+    // The issue's: Windows' tmHeight, and OTW's.
+    let face = |f: &str, h, w| (f.to_string(), h, w, w);
+    assert_eq!(issue, [face("Courier New", -11, 14), face("Courier New", -13, 16), face("Times New Roman", -11, 14), face("Times New Roman", -13, 15)]);
 }

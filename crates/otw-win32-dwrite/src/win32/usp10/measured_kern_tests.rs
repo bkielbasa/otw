@@ -6,6 +6,8 @@
 //! characters, the kerned lines (Segoe UI regular, bold and semibold,
 //! Arial's four faces) and the lines Windows does not kern (Tahoma,
 //! Segoe UI Italic, whose stand-ins kern by their own tables) alike.
+//! `width1432-windows.txt`: the same for Courier New (not kerned) and
+//! Times New Roman (kerned) at -6..-64 (#1432, run 51157945555).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -17,6 +19,7 @@ use crate::win32::nt6::testing::Sparse;
 use crate::win32::{ttfont, ApiContext, GuestMemory};
 
 const WINDOWS: &str = include_str!("../../../../otw-win32-core/src/win32/ttfont/testdata/width1377-windows.txt");
+const WINDOWS1432: &str = include_str!("../../../../otw-win32-core/src/win32/ttfont/testdata/width1432-windows.txt");
 
 /// The probe's strings, by number.
 const TEXTS: [&str; 7] = [
@@ -35,7 +38,7 @@ type Drawn = (String, i32, bool, Vec<(i32, Vec<(i32, i32)>)>);
 
 fn drawn() -> Vec<Drawn> {
     let mut faces: Vec<Drawn> = Vec::new();
-    for line in WINDOWS.lines() {
+    for line in WINDOWS.lines().chain(WINDOWS1432.lines()) {
         if let Some(rest) = line.strip_prefix("dt font \"") {
             let (face, rest) = rest.split_once('"').unwrap();
             let v: Vec<i32> = rest.replace("weight", "").replace("italic", "").split_whitespace().map(|n| n.parse().unwrap()).collect();
@@ -67,6 +70,8 @@ fn dc(ctx: &ApiContext, memory: &mut Sparse, face: &str, weight: i32, italic: bo
     let stand_in = match face {
         "Tahoma" => "Tahoma",
         "Arial" => "Liberation Sans",
+        "Courier New" => "Liberation Mono",
+        "Times New Roman" => "Liberation Serif",
         _ => "Selawik",
     };
     let (realized, _) = ttfont::dc_font(ctx, hdc)?;
@@ -104,7 +109,7 @@ fn drawtextw_kerns_as_windows_over_the_stand_ins() {
         }
     }
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
-    assert_eq!((compared, kerned), (2508, 455));
+    assert_eq!((compared, kerned), (5812, 1126));
 }
 
 /// Segoe UI at 12 pixels: "AVATAR To Tw Yo" is 91 drawn where its extent

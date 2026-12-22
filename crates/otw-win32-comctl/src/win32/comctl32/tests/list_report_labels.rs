@@ -171,9 +171,9 @@ fn tahoma_11_v5_origin() -> i32 {
 /// row's top in version 5 clipped to the label (ExtTextOutW with
 /// ETO_CLIPPED), 2 into it in the row's middle in version 6 and clipped
 /// to that rectangle, which ends 2 short of the column's end (DrawTextW).
-/// Item 0's label is compared too; the label's bottom and the text's
-/// top only where OTW's font is as high as Windows' (not OTW's stand-ins
-/// for Courier New and Times New Roman, #1432).
+/// Item 0's label is compared too, and the label's bottom and the
+/// text's top where OTW's font is as high as Windows' (every font: OTW's
+/// stand-ins for Courier New and Times New Roman take their cells, #1432).
 #[test]
 fn a_report_views_label_is_drawn_where_windows_draws_it_in_every_font() {
     let mut wrong = Vec::new();
@@ -218,8 +218,7 @@ fn a_report_views_label_is_drawn_where_windows_draws_it_in_every_font() {
     }
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
     assert_eq!(seen, [81, 81]);
-    // (Courier New -11 and -13 and Times New Roman -11 not.)
-    assert_eq!(heights, 2 * 81 - 2 * 9, "labels whose heights were compared");
+    assert_eq!(heights, 2 * 81, "labels whose heights were compared");
 }
 
 /// #1249: a report view's label, replayed from Windows Server 2025

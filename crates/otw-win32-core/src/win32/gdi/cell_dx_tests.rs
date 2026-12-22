@@ -96,8 +96,9 @@ fn lpdx_where_a_unit_is_a_fraction_of_a_pixel_is_placed_as_windows() {
     if dejavu {
         // (MS Sans Serif's 130 lines are left out: OTW's face is not
         // Windows', its ink differs; yet 65 more of all backgrounds are
-        // Windows' since its lpDx is placed so: 533 before.)
-        assert_eq!((same_text, cells_same), (442, 598));
+        // Windows' since its lpDx is placed so: 533 before; all 650 since
+        // #1425 and #1454.)
+        assert_eq!((same_text, cells_same), (442, 650));
     }
 }
 

@@ -35,6 +35,13 @@
 //! italic face asked for at 550 is the bold italic one. Tahoma has no
 //! italic face (Windows slants the regular one): not here, nor Segoe UI
 //! Semibold at another weight than its own.
+//!
+//! Courier New and Times New Roman over Liberation Mono and Liberation
+//! Serif likewise (#1432, #1443; `measured_data_mono`,
+//! `measured_data_serif`, at every em from 6 to 64, weights as Arial's):
+//! their cells from an em of 8 are the real fonts' own, not the design
+//! ones the stand-ins share (`cell_records`), and Times New Roman's
+//! widths and DrawText's kerning are its own; Courier New is not kerned.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -54,6 +61,16 @@ use crate::win32::{
 mod measured_data;
 #[path = "measured_kern_data.rs"]
 mod measured_kern_data;
+#[path = "measured_data_mono.rs"]
+mod measured_data_mono;
+#[path = "measured_data_serif.rs"]
+mod measured_data_serif;
+#[path = "measured_kern_serif.rs"]
+mod measured_kern_serif;
+
+/// Every measured face: `measured_data`'s (#1377), then Courier New's and
+/// Times New Roman's (#1432).
+const GROUPS: [&[MeasuredFace]; 3] = [&measured_data::FACES, &measured_data_mono::FACES, &measured_data_serif::FACES];
 
 /// A face's measured characters and sizes (`measured_data`).
 pub(super) struct MeasuredFace {
@@ -103,15 +120,18 @@ fn stand_in(family: &str) -> &'static str {
     match family {
         "Tahoma" => "Tahoma",
         "Arial" => "Liberation Sans",
+        "Courier New" => "Liberation Mono",
+        "Times New Roman" => "Liberation Serif",
         _ => "Selawik",
     }
 }
 
 /// The face Windows gives for `family` (the name asked for, after
-/// FontSubstitutes) at `weight` and `italic`: its index in
-/// `measured_data::FACES` and whether it is emboldened.
-fn windows_face(family: &str, weight: i32, italic: bool) -> Option<(usize, bool)> {
-    let family = ["Segoe UI", "Segoe UI Semibold", "Tahoma", "Arial"].into_iter().find(|f| f.eq_ignore_ascii_case(family))?;
+/// FontSubstitutes) at `weight` and `italic`: its measured face and
+/// whether it is emboldened.
+fn windows_face(family: &str, weight: i32, italic: bool) -> Option<(&'static MeasuredFace, bool)> {
+    const FAMILIES: [&str; 6] = ["Segoe UI", "Segoe UI Semibold", "Tahoma", "Arial", "Courier New", "Times New Roman"];
+    let family = FAMILIES.into_iter().find(|f| f.eq_ignore_ascii_case(family))?;
     // To the nearest 50, as measured.
     let weight = (weight + 25) / 50 * 50;
     if family == "Segoe UI Semibold" && (weight > 550 || italic) {
@@ -126,9 +146,8 @@ fn windows_face(family: &str, weight: i32, italic: bool) -> Option<(usize, bool)
         600 => (false, true),
         _ => (true, false),
     };
-    let faces = &measured_data::FACES;
-    let at = faces.iter().position(|f| f.family == family && f.bold == bold && f.italic == italic)?;
-    Some((at, emboldened))
+    let face = GROUPS.into_iter().flatten().find(|f| f.family == family && f.bold == bold && f.italic == italic)?;
+    Some((face, emboldened))
 }
 
 /// The design advance scaled to `ppem`, rounded.
@@ -182,9 +201,8 @@ fn kerning_by_glyph(face: &MeasuredFace, ppem: i32, glyph: &dyn Fn(u32) -> u16) 
 /// The measured numbers for a font asked for as `family` (after
 /// FontSubstitutes) at `weight` and `italic`, realized as `face` at a
 /// whole `ppem`; None where Windows' are not measured.
-pub(super) fn measured(family: &str, weight: i32, italic: bool, face: &Face, data: &Arc<FaceData>, ppem: f32) -> Option<Measured> {
-    let (at, emboldened) = windows_face(family, weight, italic)?;
-    let windows = &measured_data::FACES[at];
+fn measured(family: &str, weight: i32, italic: bool, face: &Face, data: &Arc<FaceData>, ppem: f32) -> Option<Measured> {
+    let (windows, emboldened) = windows_face(family, weight, italic)?;
     if face.family != stand_in(windows.family) || ppem != ppem.round() {
         return None;
     }
@@ -192,7 +210,7 @@ pub(super) fn measured(family: &str, weight: i32, italic: bool, face: &Face, dat
     type Glyphs = (Arc<HashMap<u16, i32>>, Arc<HashMap<(u16, u16), i32>>);
     type Cache = HashMap<(usize, usize, u8), (Arc<FaceData>, Glyphs)>;
     static CACHE: OnceLock<Mutex<Cache>> = OnceLock::new();
-    let key = (Arc::as_ptr(data) as usize, at, size.ppem);
+    let key = (Arc::as_ptr(data) as usize, windows as *const MeasuredFace as usize, size.ppem);
     let mut cache = CACHE.get_or_init(|| Mutex::new(HashMap::new())).lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let (widths, kerning) = cache
         .entry(key)
@@ -206,22 +224,58 @@ pub(super) fn measured(family: &str, weight: i32, italic: bool, face: &Face, dat
     Some(Measured { size, emboldened, widths, kerning })
 }
 
-/// `measured` for a LOGFONT realized as `font`: the name it asks for
-/// after FontSubstitutes, or Windows' font for a name no font has
-/// (`mapped_family`); not a vector font's.
-pub(super) fn for_logfont(db: &fonts::FontDb, state: &super::State, lf: &LogFont, font: &super::Font) -> Option<Measured> {
+/// The family a LOGFONT asks for, for `measured`: the name after
+/// FontSubstitutes, or Windows' font for a name no font has
+/// (`mapped_family`); None for a vector font.
+fn asked<'a>(db: &fonts::FontDb, state: &super::State, lf: &LogFont, name: &'a str) -> Option<&'a str> {
     if super::vector_font(lf).is_some() {
         return None;
     }
-    let name = unicode::ansi_to_string(&lf.face);
     let substituted = fonts::substitute(name.trim());
-    let family = if windows_face(substituted, 400, false).is_some() || super::known(db, state, &name) {
-        substituted
-    } else {
-        super::mapped_family(lf.pitch, lf.charset)
-    };
+    Some(if windows_face(substituted, 400, false).is_some() || super::known(db, state, name) { substituted } else { super::mapped_family(lf.pitch, lf.charset) })
+}
+
+/// `measured` for a LOGFONT realized as `font`.
+pub(super) fn for_logfont(db: &fonts::FontDb, state: &super::State, lf: &LogFont, font: &super::Font) -> Option<Measured> {
+    let name = unicode::ansi_to_string(&lf.face);
     let weight = if lf.weight <= 0 { 400 } else { lf.weight };
-    measured(family, weight, lf.italic, &font.face, &font.data, font.ppem)
+    measured(asked(db, state, lf, &name)?, weight, lf.italic, &font.face, &font.data, font.ppem)
+}
+
+/// The cells a LOGFONT realized as `face` takes by em, as a VDMX table's
+/// records (em, yMax, yMin), which an em or cell height picks
+/// (`vdmx_pick`): Segoe UI's over Selawik (#1083), and Courier New's and
+/// Times New Roman's over their stand-ins from an em of 8 (#1432,
+/// scripts/windows-oracle/width1377.c `cells`, run 51143912381: each em's
+/// cell from 8 is TEXTMETRIC's at that em, a cell height selects through
+/// them as through a VDMX table; at 6 and 7, below the first, and above
+/// the table's ems the design ascent and descent scaled, as for a font
+/// without one). None: the font's own VDMX table, if any.
+pub(super) fn cell_records(db: &fonts::FontDb, state: &super::State, lf: &LogFont, face: &Face) -> Option<Vec<(i32, i32, i32)>> {
+    let name = unicode::ansi_to_string(&lf.face);
+    if super::segoe_ui::stands_in(fonts::substitute(name.trim()), face) {
+        return Some(super::segoe_ui::records().collect());
+    }
+    let weight = if lf.weight <= 0 { 400 } else { lf.weight };
+    let (windows, _) = windows_face(asked(db, state, lf, &name)?, weight, lf.italic)?;
+    if !matches!(windows.family, "Courier New" | "Times New Roman") || face.family != stand_in(windows.family) {
+        return None;
+    }
+    Some(windows.sizes.iter().filter(|s| s.ppem >= 8).map(|s| (i32::from(s.ppem), i32::from(s.cell.0), -i32::from(s.cell.1))).collect())
+}
+
+/// The greatest em a cell height lower than the first of `records`'
+/// (`cell_records`) can have: 7, the em before 8, where the real fonts'
+/// own cells begin (Courier New Bold's cells of 9 and 10, under its 8
+/// pixel em's 11, are the 7 pixel em, though the 8 and 9 pixel ems' design
+/// cells fit; #1432, run 51143912381; Segoe UI's 9, under its 7 pixel
+/// em's 10, is the 7 pixel em, #1083). Any em for a higher cell or
+/// without records.
+pub(super) fn under_first(records: Option<&[(i32, i32, i32)]>, height: i32) -> i32 {
+    match records.and_then(|r| r.first()) {
+        Some(&(_, high, low)) if height < high - low => 7,
+        _ => i32::MAX,
+    }
 }
 
 impl super::Font {

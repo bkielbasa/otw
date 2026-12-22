@@ -1,10 +1,14 @@
 ---
 program: width1377.c
-issues: [1377, 1420]
+issues: [1377, 1420, 1432, 1443]
 prints: "Segoe UI, Tahoma and Arial asked for by name, weight and italic at lfHeight -6..-36, -40, -48 in five qualities: TEXTMETRIC, OUTLINETEXTMETRIC's numbers, GetCharWidth32W of Latin, Greek, Cyrillic and punctuation, whether the ABC widths sum to them, extents against the widths' sum; each face's design advances and cell heights 6..60; `dt`: DrawTextW against the extents; `weights`: the face each weight selects; `kern`: the kerning pairs per size and DrawTextW against the extent with them; `pairs`: the kerning DrawTextW gives each pair of characters per face and size"
 kept_as:
   - crates/otw-win32-core/src/win32/ttfont/testdata/width1377-windows.txt
   - crates/otw-win32-core/src/win32/ttfont/measured_data.rs
+  - crates/otw-win32-core/src/win32/ttfont/testdata/width1432-windows.txt
+  - crates/otw-win32-core/src/win32/ttfont/testdata/cells1432-windows.txt
+  - crates/otw-win32-core/src/win32/ttfont/measured_data_mono.rs
+  - crates/otw-win32-core/src/win32/ttfont/measured_data_serif.rs
 ---
 
 # width1377: `width1377.c`
@@ -76,3 +80,35 @@ the cells and TEXTMETRIC are the same.
   apart); Arial its pairs and 11 to 13 more (T, V, W, Y before ';', the
   no-break space as the space). A combining mark after a letter changes
   the pair's width by its ink, not kerning (not kept).
+
+## Courier New and Times New Roman (#1432, #1443)
+
+`width1377.exe 1432 [ROUND]` runs the rounds above (the main one, `dt`,
+`weights`, `kern`, `pairs`, `pairs greek`) for "Courier New" and "Times
+New Roman", 400, 700, italic and bold italic, at every em height from 6
+to 64. Run 51157945555, 2026-12-22, branch `ci-1432` (a workflow with
+this step alone: the main round on Server 2025 and 2022, `pairs` and
+`pairs greek` on Server 2025 alone). Server 2025's output is kept
+(`ttfont/testdata/width1432-windows.txt`, `ttfont/measured_data_mono.rs`,
+`measured_data_serif.rs`, `measured_kern_serif.rs`); Server 2022's
+differs in U+20C0 (2025 has it) and a few hinted widths of Times New
+Roman, its TEXTMETRIC is the same. `cells` (run 51143912381, both
+servers, x86 and x64 alike, `ttfont/testdata/cells1432-windows.txt`):
+TEXTMETRIC at em heights 6..48 and cell heights 6..60.
+
+- Each em's cell from 8 is the real font's own (not the design ascent
+  and descent scaled, which Liberation Mono and Liberation Serif share
+  with them): Courier New -11 is 11 and 3, the design 9 and 3; at 6 and 7
+  it is the design one. A cell height selects an em through those cells
+  as through a VDMX table (`vdmx_pick`), from the em of 8; a cell lower
+  than the 8 pixel em's is the design cell (Courier New Bold's 9 and 10
+  are the 7 pixel em).
+- Weights: as Segoe UI's and Arial's (the regular face to 550, at 600 the
+  regular face emboldened, bold from 650, italic at 550 the bold italic).
+- The widths are the same in every lfQuality; extents are the widths'
+  sum. Courier New's are its design advance (1229 of 2048) scaled and
+  rounded at every size; Times New Roman's are not at 3 to 14% of them.
+- Courier New has no kerning pairs and DrawTextW kerns no pair of it;
+  Times New Roman (about 850 pairs) is kerned by DrawTextW at its pairs
+  at 2048 scaled and rounded, as Arial (every em measured).
+

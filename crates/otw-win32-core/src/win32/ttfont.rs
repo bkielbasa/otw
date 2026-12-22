@@ -480,17 +480,17 @@ impl Font {
         }
         // Where the font has a VDMX record for the size, Windows takes its
         // em and cell from there.
-        // Selawik standing in for Segoe UI has Segoe UI's (#1083).
-        let stands_in = segoe_ui::stands_in(fonts::substitute(name.trim()), &font.face);
-        let record = if stands_in { vdmx_pick(segoe_ui::records(), height) } else { font.vdmx_record(height) };
+        // A stand-in for Segoe UI, Courier New or Times New Roman has theirs (#1083, #1432).
+        let records = measured::cell_records(db, state, lf, &font.face);
+        let record = if let Some(r) = &records { vdmx_pick(r.iter().copied(), height) } else { font.vdmx_record(height) };
         if let Some((ppem, high, low)) = record {
             font.ppem = ppem as f32;
             font.metric = fixed(font.ppem, upem);
             font.vdmx = Some((high, -low));
-        } else if height > 0 && (stands_in || font.vdmx_group().is_some()) {
+        } else if height > 0 && (records.is_some() || font.vdmx_group().is_some()) {
             // A cell the table has no record for: the cell is the design
-            // one at the height's scale, the em the one that fits it.
-            let em = cell_em(height, upem as i64, (ascent + descent) as i64);
+            // one at the height's scale, the em the one that fits it (#1432: under a first record's).
+            let em = cell_em(height, upem as i64, (ascent + descent) as i64).min(measured::under_first(records.as_deref(), height));
             font.ppem = em as f32;
             font.fitted_em = Some(em);
         }

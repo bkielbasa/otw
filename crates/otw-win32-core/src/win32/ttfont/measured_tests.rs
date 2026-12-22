@@ -5,7 +5,9 @@
 //! asked for, TEXTMETRIC at lfHeight -6..-36, -40 and -48 and at cell
 //! heights 6..60, GetCharWidth32W of the measured blocks at -11, -12, -16
 //! and -20, and GetTextExtentPoint32W of seven strings at each height
-//! against the sum of their widths.
+//! against the sum of their widths. `testdata/width1432-windows.txt`: the
+//! same for Courier New and Times New Roman (#1432, `width1377.exe 1432`,
+//! run 51157945555) at lfHeight -6..-64.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -20,6 +22,7 @@ use crate::{
 };
 
 const WINDOWS: &str = include_str!("testdata/width1377-windows.txt");
+const WINDOWS1432: &str = include_str!("testdata/width1432-windows.txt");
 
 /// The probe's strings (`x` lines, by number).
 const TEXTS: [&str; 7] = [
@@ -48,10 +51,15 @@ fn numbers(text: &str) -> Vec<i32> {
     text.split_whitespace().map(|n| n.parse().unwrap()).collect()
 }
 
+/// The faces of both files.
 fn asked() -> Vec<Asked> {
+    [WINDOWS, WINDOWS1432].into_iter().flat_map(asked_in).collect()
+}
+
+fn asked_in(windows: &str) -> Vec<Asked> {
     let mut faces: Vec<Asked> = Vec::new();
     let mut dt = 0;
-    for line in WINDOWS.lines() {
+    for line in windows.lines() {
         if let Some(rest) = line.strip_prefix("font \"") {
             let (face, rest) = rest.split_once('"').unwrap();
             let (asked, _) = rest.split_once(':').unwrap();
@@ -94,6 +102,8 @@ fn realized(face: &Asked, height: i32) -> Option<Font> {
     let want = match face.face.as_str() {
         "Tahoma" => "Tahoma",
         "Arial" => "Liberation Sans",
+        "Courier New" => "Liberation Mono",
+        "Times New Roman" => "Liberation Serif",
         _ => "Selawik",
     };
     (font.face.family == want).then_some(font)
@@ -101,7 +111,7 @@ fn realized(face: &Asked, height: i32) -> Option<Font> {
 
 #[test]
 fn the_measurements_are_all_there() {
-    let faces = asked();
+    let faces = asked_in(WINDOWS);
     assert_eq!(faces.len(), 12);
     for face in &faces {
         assert_eq!(face.heights.len(), 33, "{}", face.face);
@@ -120,6 +130,29 @@ fn the_measurements_are_all_there() {
     let arial = faces.iter().find(|f| f.face == "Arial" && f.weight == 400 && !f.italic).unwrap();
     let tm = &arial.heights.iter().find(|x| x.0 == -20).unwrap().1;
     assert_eq!((tm[0], tm[5]), (23, 9), "Arial -20: a cell of 23, an average width of 9");
+}
+
+/// #1432: Courier New's and Times New Roman's four faces at every em from
+/// 6 to 64; Courier New's widths are its design advances scaled and
+/// rounded at every size, and the issue's cells are there.
+#[test]
+fn the_courier_new_and_times_new_roman_measurements_are_all_there() {
+    let faces = asked_in(WINDOWS1432);
+    assert_eq!(faces.len(), 8);
+    for face in &faces {
+        assert_eq!(face.heights.len(), 59, "{}", face.face);
+        assert_eq!(face.drawn.len(), 59, "{}", face.face);
+        for (height, tm, widths, extents) in &face.heights {
+            assert_eq!(tm.len(), 8);
+            assert!(extents.iter().all(|(cx, sum)| cx == sum), "{} {height}", face.face);
+            assert_eq!(widths.is_empty(), ![-11, -12, -16, -20].contains(height));
+        }
+    }
+    let courier: Vec<_> = super::GROUPS[1].iter().flat_map(|f| f.sizes).collect();
+    assert_eq!(courier.len(), 4 * 59);
+    assert!(courier.iter().all(|s| s.widths.is_empty()), "Courier New's widths are its design advances scaled");
+    let height = |face: &str, h: i32| faces.iter().find(|f| f.face == face && f.weight == 400 && !f.italic).unwrap().heights.iter().find(|x| x.0 == h).unwrap().1[0];
+    assert_eq!([height("Courier New", -11), height("Courier New", -13), height("Times New Roman", -11), height("Times New Roman", -13)], [14, 16, 14, 15]);
 }
 
 /// Every width Windows gives each face at the kept heights is OTW's for
@@ -154,8 +187,8 @@ fn widths_and_cells_are_windows_over_the_stand_ins() {
         }
     }
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
-    // (Every face at every em height: 12 faces, 33 heights.)
-    assert_eq!((widths, cells), (31480, 396));
+    // (Every face at every em height: 12 faces, 33 heights; 8, 59.)
+    assert_eq!((widths, cells), (71928, 868));
 }
 
 fn gdi(ctx: &ApiContext, memory: &mut Sparse, name: &str, args: &[u32]) -> u32 {
@@ -260,5 +293,5 @@ fn extents_widths_and_abc_sums_agree_with_windows() {
         }
     }
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
-    assert_eq!((compared, drawn, kerned), (2508, 2053, 455));
+    assert_eq!((compared, drawn, kerned), (5812, 4686, 1126));
 }

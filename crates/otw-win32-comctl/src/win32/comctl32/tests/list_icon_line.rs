@@ -928,7 +928,7 @@ fn the_small_images_room_stays_when_their_list_is_taken_away_as_on_windows() {
     // rectangles and a list view's columns compared.)
     assert_eq!(
         counts,
-        [(787, 747, 0, 787, 0, 0), (787, 747, 0, 787, 0, 0), (255, 252, 0, 255, 131, 0), (255, 252, 0, 255, 132, 0), (743, 630, 0, 715, 654, 99), (743, 630, 0, 715, 656, 100), (382, 314, 0, 382, 271, 16), (382, 314, 0, 382, 271, 19)]
+        [(787, 747, 0, 787, 0, 0), (787, 747, 0, 787, 0, 0), (255, 252, 0, 255, 131, 0), (255, 252, 0, 255, 132, 0), (743, 630, 0, 723, 654, 99), (743, 630, 0, 723, 656, 100), (382, 314, 0, 382, 271, 16), (382, 314, 0, 382, 271, 19)]
     );
 }
 
@@ -1635,9 +1635,10 @@ fn version_6s_small_icons_are_placed_again_past_where_the_others_still_are_as_on
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.iter().take(80).cloned().collect::<Vec<_>>().join("\n"));
     // (Small icon steps compared, those the same, those set aside for
     // the font's cells: lv1124, lv1125, lv1201, lv1205, lv1219; since
-    // Segoe UI, Tahoma and Arial have Windows' cells (#1377) only fonts
-    // OTW has no Windows measure of.)
-    assert_eq!(counts, [(97, 97, 0), (558, 558, 0), (243, 243, 0), (476, 458, 18), (48, 48, 0)]);
+    // Segoe UI, Tahoma and Arial have Windows' cells (#1377), and Courier
+    // New and Times New Roman (#1432), only fonts OTW has no Windows
+    // measure of.)
+    assert_eq!(counts, [(97, 97, 0), (558, 558, 0), (243, 243, 0), (476, 464, 12), (48, 48, 0)]);
 }
 
 /// #1279: version 6's small icons under LVS_AUTOARRANGE stay where they
