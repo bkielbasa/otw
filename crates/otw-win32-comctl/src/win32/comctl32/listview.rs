@@ -443,6 +443,14 @@ pub struct ListView {
     /// until something arranges them again (`hold_arrangement`, #1253,
     /// #1319): the view they are held in.
     pub(super) arrangement_held: Option<u32>,
+    /// Version 5's large and small icons under LVS_AUTOARRANGE stay
+    /// where they were arranged as the view scrolls, until something
+    /// arranges them again (`hold_while_scrolled`, #1207).
+    pub(super) scroll_held: bool,
+    /// The window's size when it was made, and whether it has had
+    /// another since (`view_rect_answer`, #1207).
+    pub(super) made_size: Option<(i32, i32)>,
+    pub(super) resized: bool,
     /// Where the list was when its scroll bars last followed it: down
     /// (the top row, or the icons' pixels) and across (the report's
     /// pixels, or the list view's columns). The bars move by what the

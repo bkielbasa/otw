@@ -319,11 +319,18 @@ pub(super) fn sync_list_scroll(ctx: &ApiContext, memory: &mut dyn GuestMemory, h
         // in it, and the origin where the bar can go (Windows: the origin
         // at -5 with the view from -28 and a bar of 0..169 page 169 goes
         // to the bar's last position, 1, and the origin to -27).
+        // (Version 5's bar that never was keeps its position, #1207:
+        // Windows, lv1066.c round lv1207, run 50980062175, six large
+        // icons taken to SB_HORZ's 100 of 0..100 with no page by SB_RIGHT
+        // stay at 100 when LVM_ARRANGE takes the view rectangle again.)
+        let never = |index: usize| !v6 && ways[index] == IconBar::Hidden && !shown[index] && set[index].is_none();
         if derive && scrolls {
             let rect_at = (rect.1, rect.0);
             if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
                 for (index, at) in [(1, raw.0 - rect_at.0), (0, raw.1 - rect_at.1)] {
-                    w.scroll[index].2 = at;
+                    if !never(index) {
+                        w.scroll[index].2 = at;
+                    }
                 }
             }
             with_list(ctx, hwnd, |list| {
@@ -666,6 +673,7 @@ pub(super) fn scroll_columns(pixels: i32, column: i32, v6: bool) -> i32 {
 /// follow when they are next brought up to date, which also keeps the
 /// list inside its items.
 pub(super) fn move_list(ctx: &ApiContext, hwnd: u32, vertical: bool, by: i32) {
+    hold_while_scrolled(ctx, hwnd);
     let view = view_of(ctx, hwnd);
     with_list(ctx, hwnd, |list| {
         match (view, vertical) {

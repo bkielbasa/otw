@@ -2179,7 +2179,7 @@ pub(super) fn place_icons(ctx: &ApiContext, hwnd: u32) {
         return;
     }
     if list_style(ctx, hwnd) & LVS_AUTOARRANGE != 0 {
-        let held = with_list(ctx, hwnd, |list| list.arrangement_held == Some(view) && list.items.kept.iter().all(|item| item.place.is_some()));
+        let held = with_list(ctx, hwnd, |list| (list.arrangement_held == Some(view) || list.scroll_held) && list.items.kept.iter().all(|item| item.place.is_some()));
         if held {
             return;
         }
@@ -2298,19 +2298,49 @@ pub(super) fn hold_arrangement(ctx: &ApiContext, hwnd: u32, msg: u32, after: boo
         // list and report views, and the sizes their bars give the client
         // area on the way: a size of the window unmeasured, #1319.)
         0x007D | 0x108E if after => {
+            with_list(ctx, hwnd, |list| list.scroll_held = false);
             if view_of(ctx, hwnd) == LVS_ICON || list_style(ctx, hwnd) & LVS_AUTOARRANGE == 0 {
                 with_list(ctx, hwnd, |list| list.arrangement_held = None);
             }
         }
         0x0005 if after => {
             let view = view_of(ctx, hwnd);
-            with_list(ctx, hwnd, |list| list.arrangement_held = list.arrangement_held.filter(|&held| held != view || view != LVS_ICON));
+            with_list(ctx, hwnd, |list| {
+                list.scroll_held = false;
+                list.arrangement_held = list.arrangement_held.filter(|&held| held != view || view != LVS_ICON);
+            });
         }
         0x001A | 0x1007 | 0x1008 | 0x1009 | 0x100F | 0x1016 | 0x1030 | 0x1031 | 0x1035 | 0x104D | 0x106B if after => {
-            with_list(ctx, hwnd, |list| list.arrangement_held = None);
+            with_list(ctx, hwnd, |list| {
+                list.arrangement_held = None;
+                list.scroll_held = false;
+            });
         }
         _ => {}
     }
+}
+
+/// Version 5's large and small icons under LVS_AUTOARRANGE stay where
+/// they are when the view scrolls (OTW arranges them each time it lays
+/// them out, by the origin: `arrange_icons`), until something else
+/// arranges them (`hold_arrangement`: a size too, in both views)
+/// (#1207; Windows, lv1066.c rounds lv1300, lv1207 and lv1085, runs
+/// 50903915099, 50980062175 and 50818262551: eight small
+/// icons in rows of 17 under SB_VERT 0..137 page 66 at 0 stay so for
+/// LVM_SCROLL 0,-3; twelve large icons in a column arranged from the
+/// origin at 35 keep their left at the client's after 6,6; the window
+/// made 400 x 300 lays eight small icons in rows across, bottom 51).
+pub(super) fn hold_while_scrolled(ctx: &ApiContext, hwnd: u32) {
+    let view = view_of(ctx, hwnd);
+    if ctx.shared.borrow().uxtheme.themed || !matches!(view, LVS_ICON | LVS_SMALLICON) || list_style(ctx, hwnd) & LVS_AUTOARRANGE == 0 {
+        return;
+    }
+    settle_icons(ctx, hwnd);
+    with_list(ctx, hwnd, |list| {
+        if !list.items.is_virtual() && list.items.len() > 0 && list.items.kept.iter().all(|item| item.place.is_some()) {
+            list.scroll_held = true;
+        }
+    });
 }
 
 /// The items added take their places now, in the room the view has
@@ -2420,6 +2450,40 @@ pub(super) fn arrange_icons(ctx: &ApiContext, hwnd: u32) {
         if layout.themed {
             list.arranged_cell = Some(layout.cell);
             list.moved &= !auto;
+        }
+    });
+    arranged_from_origin(ctx, hwnd);
+}
+
+/// Version 5's LVM_ARRANGE and LVS_AUTOARRANGE with the view scrolled
+/// right of its items' left (#1207; Windows Server 2025 and 2022, `scripts/windows-oracle/
+/// lv1066.c` round lv1207, run 50980062175, `testdata/lv1207-windows.txt`):
+/// the items arranged in their cells go right with the origin, until
+/// their left is the client's, in rows and in columns alike; down they
+/// stay. Large icons with the origin at 35, their bounds 13 right of
+/// their cells: 43,2 75 apart, their left at 35 ("LVS_ALIGNLEFT, after
+/// 35,20"); at 100,30, 108,2 with the top 30 above the client ("after
+/// 0,30, SB_RIGHT"); at 3, 21,2, left alone ("after 3,0"); small icons
+/// at 35,18, 35,0 ("LVS_SMALLICON ... after 35,20"). Version 6 leaves
+/// them in their cells (lv1207v6, the same run: 21,2 at 35). Under
+/// LVS_AUTOARRANGE alike (an item added: 943,2 for the new one and 43,2
+/// from the origin at 35); the view scrolled leaves them
+/// (`hold_while_scrolled`).
+fn arranged_from_origin(ctx: &ApiContext, hwnd: u32) {
+    let view = view_of(ctx, hwnd);
+    if ctx.shared.borrow().uxtheme.themed || !matches!(view, LVS_ICON | LVS_SMALLICON) || with_list(ctx, hwnd, |list| list.items.is_virtual()) {
+        return;
+    }
+    let font = ListFont::of(ctx, hwnd);
+    let widths = icon_widths(ctx, hwnd, &font);
+    let layout = IconLayout::of(ctx, hwnd, view, &font, &widths);
+    let left = layout.places.iter().enumerate().filter_map(|(index, place)| place.map(|point| layout.place_bounds(index, point, widths.get(index).copied().unwrap_or(0)).left)).min();
+    let Some(shift) = left.map(|left| layout.origin.0 - left).filter(|&shift| shift > 0) else { return };
+    with_list(ctx, hwnd, |list| {
+        for item in &mut list.items.kept {
+            if let Some(place) = &mut item.place {
+                place.0 += shift;
+            }
         }
     });
 }

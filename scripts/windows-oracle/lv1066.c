@@ -79,6 +79,9 @@
  * the list view's columns for every dx.
  * `lv1300` (#1300, both versions): LVM_SCROLL of large and small icons
  * with little or no room for a bar, after items put outside the client.
+ * `lv1207` (#1207, both versions): LVM_ARRANGE and LVS_AUTOARRANGE of
+ * large and small icons, in rows and in columns, with the origin moved
+ * first; LVM_SCROLL and the bars' ends after.
  * `lv1187` (#1187, both versions, built 32- and 64-bit): LVM_SETICONSPACING
  * of -1 spelled as (LPARAM)-1 and as MAKELPARAM(-1, -1), and halves of -1.
  * `lv1298` (#1298, #1295, both versions): lv1284's pictures with
@@ -3312,6 +3315,65 @@ static void lv1300(void) {
             }
 }
 
+/* lv1207 (#1207, both versions): where LVM_ARRANGE (and LVS_AUTOARRANGE)
+ * puts large and small icons with the origin moved first, by
+ * LVM_SCROLL or by an item put left and SB_LEFT, in rows and in
+ * columns (LVS_ALIGNLEFT): lv1085's state and places lines before and
+ * after; then LVM_SCROLL and the bars' ends after it. */
+static void lv1207(void) {
+    HIMAGELIST s16 = images(16), s32 = images(32);
+    static const struct {
+        const char *name;
+        DWORD style;
+        int w, h, count;
+    } lists[] = {
+        {"190 x 90, 12 items, LVS_ALIGNLEFT", LVS_ALIGNLEFT, 190, 90, 12},
+        {"190 x 150, 6 items", 0, 190, 150, 6},
+        {"130 x 70, 8 items", 0, 130, 70, 8},
+        {"190 x 90, 12 items, LVS_ALIGNLEFT | LVS_AUTOARRANGE", LVS_ALIGNLEFT | LVS_AUTOARRANGE, 190, 90, 12},
+    };
+    static const char *const pres[] = {"after 35,20", "after 3,0", "item 3 at -50,-40, SB_TOP, SB_LEFT", "item 3 at -50,-40, SB_TOP, SB_LEFT, after 20,10", "after 0,30, SB_RIGHT"};
+    for (int v = 0; v < 2; v++)
+        for (int i = 0; i < (int)(sizeof lists / sizeof lists[0]); i++)
+            for (int p = 0; p < 5; p++) {
+                printf("lv1207 %s, %s, %s\n", v ? "LVS_SMALLICON" : "LVS_ICON", lists[i].name, pres[p]);
+                HWND lv = make1085((v ? LVS_SMALLICON : LVS_ICON) | lists[i].style, lists[i].w, lists[i].h, 0, s16, s32, lists[i].count);
+                POINT aside = {-50, -40}, back = {30, 20};
+                switch (p) {
+                case 0: SendMessageW(lv, LVM_SCROLL, 35, 20); break;
+                case 1: SendMessageW(lv, LVM_SCROLL, 3, 0); break;
+                case 2: case 3:
+                    SendMessageW(lv, LVM_SETITEMPOSITION32, 3, (LPARAM)&aside);
+                    SendMessageW(lv, WM_VSCROLL, SB_TOP, 0);
+                    SendMessageW(lv, WM_HSCROLL, SB_LEFT, 0);
+                    if (p == 3)
+                        SendMessageW(lv, LVM_SCROLL, 20, 10);
+                    SendMessageW(lv, LVM_SETITEMPOSITION32, 3, (LPARAM)&back);
+                    break;
+                case 4:
+                    SendMessageW(lv, LVM_SCROLL, 0, 30);
+                    SendMessageW(lv, WM_HSCROLL, SB_RIGHT, 0);
+                    break;
+                }
+                state1085("before", lv);
+                places1085("before", lv);
+                if (lists[i].style & LVS_AUTOARRANGE)
+                    fill1085(lv, 1);
+                else
+                    SendMessageW(lv, LVM_ARRANGE, LVA_DEFAULT, 0);
+                state1085("arranged", lv);
+                places1085("arranged", lv);
+                SendMessageW(lv, LVM_SCROLL, 6, 6);
+                state1085("LVM_SCROLL 6,6", lv);
+                SendMessageW(lv, WM_HSCROLL, SB_LEFT, 0);
+                SendMessageW(lv, WM_VSCROLL, SB_TOP, 0);
+                state1085("SB_LEFT, SB_TOP", lv);
+                SendMessageW(lv, LVM_SCROLL, -4, -4);
+                state1085("LVM_SCROLL -4,-4", lv);
+                DestroyWindow(lv);
+            }
+}
+
 /* lv1275b: the list view's columns for every dx from -(3 columns + 3)
  * to 3 columns + 3, from 0, 1, 3 and 5 columns across (each step from a
  * list sent LVM_SCROLL(-100000, 0) and then LVM_SCROLL(start columns'
@@ -3503,6 +3565,12 @@ int main(int argc, char **argv) {
     }
     if (argc > 1 && !strcmp(argv[1], "lv1265")) {
         lv1265();
+        DestroyWindow(top);
+        printf("done\n");
+        return 0;
+    }
+    if (argc > 1 && !strcmp(argv[1], "lv1207")) {
+        lv1207();
         DestroyWindow(top);
         printf("done\n");
         return 0;

@@ -10,7 +10,7 @@ const V5: &str = include_str!("../../testdata/lv1085-windows.txt");
 const V6: &str = include_str!("../../testdata/lv1085v6-windows.txt");
 
 /// The numbers of `text`, with their signs.
-fn signed(text: &str) -> Vec<i32> {
+pub(super) fn signed(text: &str) -> Vec<i32> {
     let mut numbers = Vec::new();
     let mut digits = String::new();
     for c in text.chars().chain([' ']) {
@@ -57,7 +57,7 @@ fn ruled(v6: bool, view: u32, noscroll: bool, plain: bool, state: &[i32], client
 }
 
 /// The same of a list of OTW's, asked in the probe's order.
-fn state(ctx: &ApiContext, program: &mut Program, list: u32) -> Vec<i32> {
+pub(super) fn state(ctx: &ApiContext, program: &mut Program, list: u32) -> Vec<i32> {
     program.write_u32(0x7_0000, 7777).unwrap();
     program.write_u32(0x7_0004, 7777).unwrap();
     let got = listview_proc(ctx, program, list, 0x1029, 0, 0x7_0000);
@@ -160,15 +160,8 @@ fn replay_icons(oracle: &str, v6: bool) -> (usize, Vec<String>) {
         let mut widths: Vec<i32> = signed(lines[0].split_once(" widths").unwrap().1);
         widths.resize(count as usize, 39);
         windows_labels(&ctx, program, list, &widths);
-        let mut resized = false;
         for line in &lines[1..] {
-            let Some((what, mut windows)) = state_line(line) else { continue };
-            // (An LVS_NOSCROLL list not yet resized takes its window's
-            // width, 130, for its client area's, 126: not OTW's.)
-            resized |= what == "400 x 300";
-            if style == LVS_NOSCROLL && !resized && windows[6] == size[0] {
-                windows[6] -= 4;
-            }
+            let Some((what, windows)) = state_line(line) else { continue };
             if !common_step(&ctx, program, list, what, (size[0], size[1])) {
                 match what.strip_prefix("item 3 at ") {
                     Some(point) => {
@@ -221,11 +214,15 @@ fn replay_icons(oracle: &str, v6: bool) -> (usize, Vec<String>) {
 #[test]
 fn lvm_getviewrect_of_version_5s_icons_is_their_bounds_and_the_client_area() {
     let (same, elsewhere) = replay_icons(V5, false);
-    // (The 19 steps whose origin or items are not Windows': the
-    // LVS_ALIGNLEFT lists' bars after LVM_SCROLL (Windows' SB_LEFT goes
-    // back to 10, not 0) and scrolled down, and what follows them.
-    // LVM_SCROLL with no bar that way is Windows' since #1300.)
-    assert_eq!((same, elsewhere.len()), (289, 19), "{}", elsewhere.join("\n"));
+    // (Every step Windows', with the LVS_NOSCROLL list as made answering
+    // its window's width, 130, for its client area's, 126. 19 elsewhere
+    // before #1207: LVM_SCROLL takes the view rectangle again, so that
+    // LVS_ALIGNLEFT's large icons' SB_LEFT goes back to 10, not 0;
+    // LVM_ARRANGE puts the items' left at the origin's, 35 and 25, not
+    // in their cells left of the client; a size arranges small icons
+    // under LVS_AUTOARRANGE again. LVM_SCROLL with no bar that way is
+    // Windows' since #1300.)
+    assert_eq!((same, elsewhere.len()), (308, 0), "{}", elsewhere.join("\n"));
 }
 
 /// #1085, the same run's version 6 (`testdata/lv1085v6-windows.txt`):

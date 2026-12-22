@@ -71,7 +71,20 @@ fn view_rect_answer(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) -
         }
         LVS_LIST => with_list(ctx, hwnd, |list| list.list_view).map_or((0, 0, 0, 0), |((width, height), _)| (0, 0, width, height)),
         _ => {
-            let (width, height) = client_size(ctx, hwnd);
+            let (mut width, height) = client_size(ctx, hwnd);
+            // (An LVS_NOSCROLL list whose window has not changed size
+            // since it was made answers the window's width for its
+            // client area's, in both versions, #1207: Windows, lv1066.c
+            // round lv1085, run 50818262551, 130 x 70 with a client area
+            // of 126 x 66: 0 0 130 582 until 400 x 300, then 396.)
+            let window = ctx.shared.borrow().gui.window(hwnd).map(|w| (w.width, w.height));
+            let as_made = with_list(ctx, hwnd, |list| {
+                list.resized |= list.made_size.is_none() || list.made_size != window;
+                !list.resized
+            });
+            if as_made && list_style(ctx, hwnd) & LVS_NOSCROLL != 0 {
+                width = window.map_or(width, |w| w.0);
+            }
             let origin = with_list(ctx, hwnd, |list| (list.scrolled_across, list.scrolled));
             let scrolled = |r: (i32, i32, i32, i32)| (r.0 - origin.0, r.1 - origin.1, r.2 - origin.0, r.3 - origin.1);
             if !v6 {
@@ -1011,12 +1024,22 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                 // the bar at 21, 0,-500 goes to 50 above them, the bar at
                 // 0; then 0,5000 to 333, the bar's last, not 283, #978.)
                 _ => {
-                    let (style, client, v6) = (list_style(ctx, hwnd), client_size(ctx, hwnd), ctx.shared.borrow().uxtheme.themed);
+                    let (style, v6) = (list_style(ctx, hwnd), ctx.shared.borrow().uxtheme.themed);
                     // (LVS_NOSCROLL: FALSE, and nothing moves, in both
                     // versions; Windows, lv1300, 288 steps of each.)
                     if style & LVS_NOSCROLL != 0 {
                         return 0;
                     }
+                    // (Version 5's bars are its items' where they are now,
+                    // placed since the bars were last taken or not:
+                    // Windows, lv1300, small icons under LVS_AUTOARRANGE
+                    // with SB_VERT 0..137 page 66 at 0 do not go up for
+                    // 0,-3, #1207.)
+                    if !v6 {
+                        sync_list_scroll(ctx, memory, hwnd);
+                        hold_while_scrolled(ctx, hwnd);
+                    }
+                    let (style, client) = (list_style(ctx, hwnd), client_size(ctx, hwnd));
                     for (vertical, by) in [(true, dy), (false, dx)] {
                         let shown = style & if vertical { user::WS_VSCROLL } else { user::WS_HSCROLL } != 0;
                         if !shown {
@@ -1087,6 +1110,20 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                         }
                         invalidate_control(ctx, hwnd);
                     }
+                    // (Version 5 takes its view rectangle again, with the
+                    // origin where it went, and its bars from it, #1207:
+                    // Windows, lv1066.c round lv1085, run 50818262551,
+                    // LVS_ALIGNLEFT large icons with SB_HORZ 0..887 page
+                    // 186 go to 10,0 for 10,0 and the bar to 0..877 pos 0,
+                    // so that SB_LEFT then goes back to 10, not 0; six
+                    // large icons at 100 x 60, SB_HORZ 0..148 pos 0, 0..141
+                    // after 7,9. Its bars' arrows and thumbs leave it: SB_
+                    // LINERIGHT keeps 0..877.) It goes as far as its bars
+                    // let it first: with SB_VERT at 0, 0,-3 leaves it.
+                    if !v6 {
+                        sync_list_scroll(ctx, memory, hwnd);
+                        with_list(ctx, hwnd, |list| list.view_rect = None);
+                    }
                 }
             }
             1
@@ -1150,6 +1187,30 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                 return 1;
             }
             if matches!(view, LVS_ICON | LVS_SMALLICON) && !with_list(ctx, hwnd, |list| list.items.is_virtual()) {
+                // (Version 5 under LVS_AUTOARRANGE takes its bars with the
+                // item where it was put before it arranges them again, and
+                // a bar so set keeps that range, #1207: Windows, lv1066.c
+                // round lv1300, run 50903915099, eight large icons from 13
+                // with item 0 put at -20,2 keep SB_HORZ 0..90 page 91, at
+                // 2,-30 0..68 page 69, at 400,2 0..0 page 1, and LVM_SCROLL
+                // 10,0 then moves none. The origin stays where it was:
+                // lv977.c, run 50496805347, item 3 put at -20,300 leaves
+                // them two to a row when arranged.)
+                if !v6 && list_style(ctx, hwnd) & LVS_AUTOARRANGE != 0 {
+                    settle_icons(ctx, hwnd);
+                    let kept = with_list(ctx, hwnd, |list| {
+                        list.arrangement_held = Some(view);
+                        if let Some(item) = list.items.kept.get_mut(wparam as usize) {
+                            item.place = Some(point);
+                        }
+                        (list.scrolled, list.scrolled_across, list.synced, list.asked)
+                    });
+                    sync_list_scroll(ctx, memory, hwnd);
+                    with_list(ctx, hwnd, |list| {
+                        list.arrangement_held = None;
+                        (list.scrolled, list.scrolled_across, list.synced, list.asked) = kept;
+                    });
+                }
                 with_list(ctx, hwnd, |list| {
                     list.moved |= v6;
                     list.free_slot = 0;
@@ -1481,6 +1542,8 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
             // And what the system's icon spacing is then, #1201.)
             own_font(ctx, hwnd);
             take_icon_gap(ctx, hwnd);
+            let made = ctx.shared.borrow().gui.window(hwnd).map(|w| (w.width, w.height));
+            with_list(ctx, hwnd, |list| list.made_size = made);
             if view_of(ctx, hwnd) == LVS_REPORT {
                 ensure_header(ctx, memory, hwnd);
             }
@@ -1488,6 +1551,8 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
         }
         // WM_SIZE, WM_STYLECHANGED: the header follows.
         0x0005 | 0x007D => {
+            let window = ctx.shared.borrow().gui.window(hwnd).map(|w| (w.width, w.height));
+            with_list(ctx, hwnd, |list| list.resized |= msg == 0x0005 && list.made_size != window);
             layout_header(ctx, memory, hwnd);
             invalidate_control(ctx, hwnd);
             user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam)

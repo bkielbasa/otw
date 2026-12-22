@@ -8,7 +8,7 @@ use crate::platform::prelude::*;
 
 use super::list_icons::{image_list_of, sized_list};
 use super::list_items::font_handle;
-use super::list_scroll::list_bar;
+use super::list_scroll::{list_bar, list_bars};
 use super::list_sort::insert_item;
 use super::*;
 
@@ -410,13 +410,16 @@ fn lvm_scroll_of_icons_with_no_room_as_on_windows() {
             ctx.shared.borrow_mut().gui.window_mut(list).unwrap().visible = false;
         }
     }
-    // (Elsewhere, where OTW's items or bars are not Windows' before the
-    // step, #1312: version 5's 50, LVS_AUTOARRANGE large icons whose
-    // hidden bar Windows gave a range when item 0 was put aside (0..90
-    // page 91) and OTW did not, 24; its small icons' bar down, 18;
-    // LVS_ALIGNLEFT's large icons' bar across after LVM_SCROLL, 8, #1207.
-    // Version 6's 8: large icons 190 x 150 with item 0 at 2,-30 or 2,400
-    // going further down for 0,100000, 2; small icons with item 0 at
+    // (Version 5's are all Windows' since #1207 (50 elsewhere before):
+    // LVS_AUTOARRANGE large icons' hidden bar takes its range with item
+    // 0 where it was put, before they are arranged again (0..90 page 91:
+    // 10,0 then moves none), 24; small icons under LVS_AUTOARRANGE stay
+    // arranged as the view scrolls, and are not taken up for 0,-3 with
+    // SB_VERT at 0, 18; LVM_SCROLL takes LVS_ALIGNLEFT's large icons'
+    // view rectangle again, so that -10,0 after 10,0 goes back none, 8.
+    // Elsewhere, where OTW's items or bars are not Windows' before the
+    // step, #1312: version 6's 8: large icons 190 x 150 with item 0 at
+    // 2,-30 or 2,400 going further down for 0,100000, 2; small icons with item 0 at
     // 400,2 not going down for 0,3 to 0,100000 where Windows' go 2, 6.
     // 67 and 85 before #1307 put the items where they were added before
     // item 0 is put aside, as the probe's painted list has them, and
@@ -424,7 +427,7 @@ fn lvm_scroll_of_icons_with_no_room_as_on_windows() {
     // across; version 6's 107 before #1305's origin inside the view, 253
     // before #1208's rectangles.)
     let v5 = elsewhere.iter().filter(|line| line.starts_with("version 6 false")).count();
-    assert_eq!((same, v5, elsewhere.len() - v5), (3398, 50, 8), "{}", elsewhere.join("\n"));
+    assert_eq!((same, v5, elsewhere.len() - v5), (3448, 0, 8), "{}", elsewhere.join("\n"));
 }
 
 /// #1300: `no_bar_scroll`'s rule alone, in Windows' numbers (lv1085,
@@ -447,4 +450,120 @@ fn no_bar_scroll_goes_as_far_as_the_items_leave() {
     assert_eq!(no_bar_scroll(10, six, (169, 146), false, NoBar::Bar { pos: 0, last: 0 }), 0);
     assert_eq!([7, -9].map(|by| no_bar_scroll(by, None, (0, 0), false, NoBar::Bar { pos: 3, last: 5 })), [2, -3]);
     assert_eq!(no_bar_scroll(10, six, (169, 146), false, NoBar::Still), 0);
+}
+
+/// lv1207's list `title` ("LVS_ICON, 190 x 90, 12 items[, LVS_ALIGNLEFT
+/// [| LVS_AUTOARRANGE]], pre"), made and taken through `pre` as the
+/// probe does: lv1300's lists, labels as wide as Windows'.
+fn make1207(ctx: &ApiContext, program: &mut Program, title: &str) -> u32 {
+    let parts: Vec<&str> = title.split(", ").collect();
+    let view = if parts[0] == "LVS_ICON" { LVS_ICON } else { LVS_SMALLICON };
+    let (width, height) = parts[1].split_once(" x ").unwrap();
+    let count: u32 = parts[2].split_once(' ').unwrap().0.parse().unwrap();
+    let styled = parts[3].starts_with("LVS_");
+    let style = if !styled {
+        0
+    } else {
+        parts[3].split(" | ").fold(0, |style, part| style | if part == "LVS_ALIGNLEFT" { LVS_ALIGNLEFT } else { LVS_AUTOARRANGE })
+    };
+    let pre = parts[if styled { 4 } else { 3 }..].join(", ");
+    let list = faced(ctx, sized_list(ctx, program, view | style | 0x40, width.parse().unwrap(), height.parse().unwrap()));
+    listview_proc(ctx, program, list, 0x1003, 1, image_list_of(ctx, 0x00AC_0010, 16));
+    listview_proc(ctx, program, list, 0x1003, 0, image_list_of(ctx, 0x00AC_0020, 32));
+    for index in 0..count {
+        insert_item(ctx, program, list, Some(&format!("item {index}")), index, 0, 0);
+    }
+    let widths: Vec<i32> = (0..count).map(|index| if index < 10 { 33 } else { 39 }).collect();
+    super::list_icon_arrange::windows_labels(ctx, program, list, &widths);
+    settle_icons(ctx, list);
+    let put = |program: &mut Program, at: (i32, i32)| super::list_icon_arrange::set_position32(ctx, program, list, 3, at);
+    match pre.as_str() {
+        "after 35,20" => _ = listview_proc(ctx, program, list, 0x1014, 35, 20),
+        "after 3,0" => _ = listview_proc(ctx, program, list, 0x1014, 3, 0),
+        "after 0,30, SB_RIGHT" => {
+            listview_proc(ctx, program, list, 0x1014, 0, 30);
+            listview_proc(ctx, program, list, 0x0114, 7, 0);
+        }
+        _ => {
+            put(program, (-50, -40));
+            listview_proc(ctx, program, list, 0x0115, 6, 0);
+            listview_proc(ctx, program, list, 0x0114, 6, 0);
+            if pre.ends_with("after 20,10") {
+                listview_proc(ctx, program, list, 0x1014, 20, 10);
+            }
+            put(program, (30, 20));
+        }
+    }
+    list
+}
+
+/// #1207: version 5's LVM_ARRANGE and LVS_AUTOARRANGE of large and small
+/// icons with the origin moved first, and LVM_SCROLL and the bars' ends
+/// after, replayed from Windows Server 2025 (Server 2022 the same to the
+/// byte; `scripts/windows-oracle/lv1066.c` round lv1207, run
+/// 50980062175, `testdata/lv1207-windows.txt`): each step's bars,
+/// origin, view rectangle and items' bounds, and the items' points
+/// after it is arranged, against Windows'.
+#[test]
+fn version_5s_icons_arranged_with_the_origin_moved_as_on_windows() {
+    use super::list_view_rect::{signed, state};
+    let oracle = include_str!("../../testdata/lv1207-windows.txt");
+    let (ctx, mut program, first) = program_list(4, 0);
+    let program = &mut program;
+    ctx.shared.borrow_mut().gui.window_mut(first).unwrap().visible = false;
+    let (mut same, mut elsewhere, mut list, mut title) = (0, Vec::new(), 0, "");
+    for line in oracle.lines() {
+        if let Some(rest) = line.strip_prefix("lv1207 ") {
+            if list != 0 {
+                ctx.shared.borrow_mut().gui.window_mut(list).unwrap().visible = false;
+            }
+            title = rest;
+            list = make1207(&ctx, program, title);
+            continue;
+        }
+        let Some((what, rest)) = line.strip_prefix("  ").and_then(|l| l.split_once(": ")) else { continue };
+        if let Some(places) = rest.strip_prefix("places") {
+            let theirs: Vec<(i32, i32)> = places.split('|').filter(|p| !p.trim().is_empty()).map(|p| {
+                let (x, y) = p.trim().split_once(' ').unwrap().0.split_once(',').unwrap();
+                (x.parse().unwrap(), y.parse().unwrap())
+            }).collect();
+            let ours: Vec<(i32, i32)> = (0..theirs.len() as u32).map(|index| super::list_icons::lv_position(&ctx, program, list, index).1).collect();
+            match ours == theirs {
+                true => same += 1,
+                false => elsewhere.push(format!("{title}: {what}: places {ours:?} for {theirs:?}")),
+            }
+            continue;
+        }
+        match what {
+            "before" => {}
+            "arranged" if title.contains("LVS_AUTOARRANGE") => {
+                insert_item(&ctx, program, list, Some("item 0"), 0, 0, 0);
+                let widths: Vec<i32> = (0..13).map(|index| if (1..11).contains(&index) || index == 0 { 33 } else { 39 }).collect();
+                super::list_icon_arrange::windows_labels(&ctx, program, list, &widths);
+            }
+            "arranged" => assert_eq!(listview_proc(&ctx, program, list, 0x1016, 0, 0), 1),
+            "LVM_SCROLL 6,6" => _ = listview_proc(&ctx, program, list, 0x1014, 6, 6),
+            "SB_LEFT, SB_TOP" => {
+                listview_proc(&ctx, program, list, 0x0114, 6, 0);
+                listview_proc(&ctx, program, list, 0x0115, 6, 0);
+            }
+            "LVM_SCROLL -4,-4" => _ = listview_proc(&ctx, program, list, 0x1014, -4i32 as u32, -4i32 as u32),
+            _ => panic!("{what}"),
+        }
+        // The bars shown; H and V (min, max, page, pos); lv1085's state
+        // (`list_view_rect::state`).
+        let shown = u32::from_str_radix(rest.split_once("style ").unwrap().1.split_once(' ').unwrap().0, 16).unwrap() & (user::WS_HSCROLL | user::WS_VSCROLL);
+        let numbers = signed(rest.split_once("; H ").unwrap().1);
+        let theirs = [&[shown as i32], &numbers[1..5], &numbers[6..10], &numbers[10..]].concat();
+        let bars = [0, 1].map(|bar| list_bar(&ctx, list, bar)).map(|(min, max, pos, page)| [min, max, page as i32, pos]).concat();
+        let ours = [&[list_bars(&ctx, list) as i32], &bars[..], &state(&ctx, program, list)[..]].concat();
+        // (But for the items' right: the labels' as `windows_labels` says.)
+        let cut = |s: &[i32]| [&s[..20], &s[21..]].concat();
+        match cut(&ours) == cut(&theirs) {
+            true => same += 1,
+            false => elsewhere.push(format!("{title}: {what}:\n  OTW     {:?}\n  Windows {:?}", cut(&ours), cut(&theirs))),
+        }
+    }
+    // (40 lists, 5 state lines and 2 places lines each.)
+    assert_eq!((same, elsewhere.len()), (280, 0), "{}", elsewhere.join("\n"));
 }
