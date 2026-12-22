@@ -154,16 +154,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 }
                 match crate::win32::sync::nap(ctx, memory, wake_key(key), timeout) {
                     // A release for this key, or for another one that
-                    // shares its wake-up key: look again.
+                    // shares its wake-up key: look again. (Released for
+                    // another key, it waits on, alone or not, as on
+                    // Windows: #1468.)
                     crate::win32::sync::Nap::Woken => {
                         if take(ctx, event, key) {
-                            return done(STATUS_SUCCESS);
-                        }
-                        // No other thread could release it: the wait ends,
-                        // as the subsystem's waits do then. (A thread under
-                        // this one on the host stack still could, once it
-                        // returns: #274.)
-                        if crate::win32::sync::alone(memory) {
                             return done(STATUS_SUCCESS);
                         }
                     }

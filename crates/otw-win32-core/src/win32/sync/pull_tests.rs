@@ -471,8 +471,8 @@ fn a_pull_never_shared_has_the_access_of_a_push_and_close_source_closes_the_sour
 /// #1465: the source's one thread waits INFINITE on its own `create`d
 /// object, never shared, while the puller holds PROCESS_DUP_HANDLE to its
 /// process; the puller pulls it and, later, `set`s it. The wait goes on
-/// through the pull and ends at the set, not before: the "nothing else can
-/// run" answer (#274/#281) is not for an object another process can reach.
+/// through the pull and ends at the set, not before (#274/#281's "nothing
+/// else can run" answer ended it at once; gone since #1468).
 /// What the source's wait gave, and the puller with its copy.
 fn endless_wait_through_a_pull(create: &'static str, args: &'static [u64], set: impl FnOnce(&mut Proc, u64)) -> (u64, Proc, u64) {
     let source = Source::new();
@@ -521,23 +521,27 @@ fn a_lone_threads_endless_wait_on_its_own_unset_timer_goes_on_through_a_pull_unt
 }
 
 #[test]
-fn a_lone_threads_endless_wait_no_other_process_can_pull_from_still_ends_at_once() {
-    // The rule of #274/#281 where it still holds: the other process's
-    // handle lacks PROCESS_DUP_HANDLE (PROCESS_QUERY_LIMITED_INFORMATION
-    // and SYNCHRONIZE), then a holder with it closed its handle, then one
-    // ended.
+fn a_lone_threads_endless_wait_goes_on_until_a_process_that_opens_it_only_later_pulls_and_sets_it() {
+    // #1468: when the wait begins no other process can pull the event (one
+    // holds a handle without PROCESS_DUP_HANDLE: PROCESS_QUERY_LIMITED_
+    // INFORMATION and SYNCHRONIZE). It waits anyway, as on Windows (it got
+    // WAIT_OBJECT_0 at once, #274/#281's rule); the puller calls
+    // OpenProcess only afterwards, pulls the event and sets it: the wait
+    // ends at the set.
     let source = Source::new();
     let event = source.value("CreateEventW", &[0, 0, 0, 0]);
     let mut other = Proc::new();
     other.open_process(0x0010_1000, source.pid);
-    assert_eq!(source.run(move |p| p.wait(event, u32::MAX)), 0);
+    source.start_endless(event);
+    assert!(source.still_waiting(), "it ended with nothing set and no puller");
     let (mut puller, process) = puller_of(&source);
-    puller.value("CloseHandle", &[process]);
-    assert_eq!(source.run(move |p| p.wait(event, u32::MAX)), 0);
-    let (puller2, _) = puller_of(&source);
-    end(&puller2);
-    kobj::end(puller2.pid(), 0);
-    assert_eq!(source.run(move |p| p.wait(event, u32::MAX)), 0);
+    let copy = puller.pull(process, event, 0, SAME_ACCESS).expect("pulled");
+    assert!(source.still_waiting(), "it ended with the pull, nothing set");
+    assert_ne!(puller.value("SetEvent", &[copy]), 0);
+    let started = Instant::now();
+    assert_eq!(source.result(), 0, "WAIT_OBJECT_0");
+    assert!(started.elapsed() < Duration::from_secs(5), "not woken by the set");
+    assert_eq!(puller.wait(copy, 0), WAIT_TIMEOUT, "auto-reset: the source's wait took it");
     end(&puller);
     end(&other);
 }

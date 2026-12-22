@@ -733,6 +733,10 @@ struct Threaded<'a> {
     calls: Vec<(u32, u32, u32)>,
     /// `Some(ret)` returns `ret`; `None` simulates the handler calling `ExitProcess(42)`.
     results: std::collections::HashMap<u32, Option<u32>>,
+    /// A handler that sets this event (SetEvent) when called.
+    sets: std::collections::HashMap<u32, u32>,
+    /// When the process stops, if nothing ended it before.
+    give_up: Option<std::time::Instant>,
 }
 
 impl<'a> Threaded<'a> {
@@ -746,6 +750,8 @@ impl<'a> Threaded<'a> {
             exit_code: None,
             calls: Vec::new(),
             results: std::collections::HashMap::new(),
+            sets: std::collections::HashMap::new(),
+            give_up: None,
         }
     }
 }
@@ -772,7 +778,7 @@ impl GuestMemory for Threaded<'_> {
     }
 
     fn stopping(&self) -> bool {
-        self.exit_code.is_some()
+        self.exit_code.is_some() || self.give_up.is_some_and(|at| std::time::Instant::now() >= at)
     }
 
     fn create_thread(&mut self, start: u32, parameter: u32, _stack_size: u32) -> Option<u32> {
@@ -820,6 +826,11 @@ impl GuestMemory for Threaded<'_> {
     fn call_guest_wide(&mut self, func: u32, args: &[u64]) -> Option<u64> {
         let event = args.first().copied().unwrap_or(0) as u32;
         self.calls.push((self.current, func, event));
+        if let Some(&handle) = self.sets.get(&func) {
+            let ctx = self.ctx;
+            let set = SystemCalls::call(ctx, self, "KERNEL32.dll", &ImportName::ByName("SetEvent".into()), &Args::narrow(&[handle]), 0);
+            assert_eq!(set.map(|o| o.value), Some(1), "SetEvent in the handler");
+        }
         match self.results.get(&func).copied() {
             Some(Some(ret)) => Some(u64::from(ret)),
             Some(None) => {
@@ -876,6 +887,46 @@ fn ctrl_c_runs_handlers_last_to_first_on_a_new_thread() {
         "handlers must run last-to-first on a new thread (tid 2 != main tid 1)"
     );
     assert_eq!(mem.current_thread(), 1);
+    process_ended(pid);
+}
+
+#[test]
+fn a_lone_main_threads_endless_wait_ends_when_its_ctrl_handler_sets_the_event() {
+    // #1469: "wait until Ctrl+C": the only thread waits INFINITE on its
+    // own event, which its console control handler sets. Nothing else of
+    // the process can run until Ctrl+C comes, yet the wait goes on until
+    // then (it got WAIT_OBJECT_0 at once, #274's rule), and ends when the
+    // handler, on a thread of its own, sets the event.
+    use crate::win32::nt6::testing::{call32, x86};
+    let (ctx, mut sparse) = x86();
+    let pid = crate::win32::kobj::with(|k| k.new_pid(0, false));
+    ctx.shared.borrow_mut().pid = pid;
+    let console = with(|s| {
+        let id = s.create("ctrl-wait");
+        s.attach(pid, id);
+        id
+    });
+    assert_eq!(call32(&ctx, &mut sparse, "KERNEL32.dll", "SetConsoleCtrlHandler", &[0x401000, 1]), 1);
+    let event = call32(&ctx, &mut sparse, "KERNEL32.dll", "CreateEventW", &[0, 0, 0, 0]) as u32;
+    assert_ne!(event, 0);
+    let mut mem = Threaded::new(&ctx, sparse);
+    mem.results.insert(0x401000, Some(1));
+    mem.sets.insert(0x401000, event);
+    mem.give_up = Some(std::time::Instant::now() + std::time::Duration::from_secs(10));
+    let after = std::time::Duration::from_millis(150);
+    let press = std::thread::spawn(move || {
+        std::thread::sleep(after);
+        raise(console, CTRL_C_EVENT);
+    });
+    let start = std::time::Instant::now();
+    let wait = SystemCalls::call(&ctx, &mut mem, "KERNEL32.dll", &ImportName::ByName("WaitForSingleObject".into()), &Args::narrow(&[event, u32::MAX]), 0);
+    let took = start.elapsed();
+    press.join().unwrap();
+    assert!(took >= after, "the wait ended after {took:?}, before Ctrl+C");
+    assert!(took < std::time::Duration::from_secs(5), "not woken by the handler's set");
+    assert_eq!(wait.map(|o| o.value), Some(0), "WAIT_OBJECT_0");
+    assert_eq!(mem.calls, vec![(2, 0x401000, CTRL_C_EVENT)], "the handler ran on a new thread");
+    assert_eq!(mem.exit_code, None);
     process_ended(pid);
 }
 

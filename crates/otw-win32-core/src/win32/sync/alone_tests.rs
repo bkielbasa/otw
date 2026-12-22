@@ -153,14 +153,40 @@ fn a_waiting_thread_catches_up_on_memory_changes_without_the_lock() {
 }
 
 #[test]
-fn an_endless_wait_of_a_thread_truly_alone_still_succeeds() {
-    // As the single-threaded VM always did (IE5's setup and others
-    // wait for good on what nothing in OTW sets): kept.
+fn an_endless_wait_of_a_thread_truly_alone_waits_until_its_process_stops() {
+    // #1468: nothing in the process can set it, yet it waits, as on
+    // Windows (another process may open this one later, pull the event
+    // and set it). It "succeeded" at once (#274/#281's rule, from the
+    // single-threaded VM). Here the process stops after 200 ms.
     let ctx = ApiContext::default();
     let event = create(&ctx, None, Object::Event { manual: false, signaled: false });
     let mut memory = nested(Vec::new());
+    let start = std::time::Instant::now();
     let outcome = wait(&ctx, &mut memory, Wait { handles: vec![event], ..Wait::default() }, INFINITE);
-    assert!(matches!(outcome, Outcome::Signaled(0)));
+    assert!(matches!(outcome, Outcome::Timeout), "{outcome:?}: it ended with nothing set");
+    assert!(start.elapsed() >= std::time::Duration::from_millis(150), "it ended after {:?}", start.elapsed());
+    assert!(!signaled(&ctx.shared.borrow().sync, event, 2), "the event is still unset");
+}
+
+#[test]
+fn a_lone_threads_endless_wait_ends_when_something_outside_sets_its_own_event() {
+    // #1468: what sets it was nothing OTW knew of when the wait began.
+    let ctx = ApiContext::default();
+    let event = create(&ctx, None, Object::Event { manual: false, signaled: false });
+    let setter = ctx.clone();
+    let after = std::time::Duration::from_millis(50);
+    let at = std::time::Instant::now() + after;
+    let mut memory = nested(Vec::new());
+    memory.stop_after += std::time::Duration::from_secs(10);
+    memory.meanwhile = Some(Box::new(move || {
+        if std::time::Instant::now() >= at {
+            signal(&setter, event);
+        }
+    }));
+    let start = std::time::Instant::now();
+    let outcome = wait(&ctx, &mut memory, Wait { handles: vec![event], ..Wait::default() }, INFINITE);
+    assert!(matches!(outcome, Outcome::Signaled(0)), "{outcome:?}");
+    assert!(start.elapsed() >= after, "it ended at once, with nothing set");
 }
 
 /// Thread `thread`, alone in its process (nothing off the CPU, nothing
@@ -259,8 +285,35 @@ fn a_lone_threads_endless_wait_on_a_set_timer_waits_until_it_is_due() {
     let outcome = wait(&ctx, &mut memory, Wait { handles: vec![timer], ..Wait::default() }, INFINITE);
     assert!(matches!(outcome, Outcome::Signaled(0)));
     assert!(start.elapsed() >= std::time::Duration::from_millis(90), "ended after {:?}", start.elapsed());
-    // (A timer never set: nothing can set it, the wait succeeds as before.)
+    // (A timer never set waits too, until the process stops: #1468.)
     let unset = create_timer(&ctx, false, None, false);
     let mut memory = nested(Vec::new());
-    assert!(matches!(wait(&ctx, &mut memory, Wait { handles: vec![unset], ..Wait::default() }, INFINITE), Outcome::Signaled(0)));
+    assert!(matches!(wait(&ctx, &mut memory, Wait { handles: vec![unset], ..Wait::default() }, INFINITE), Outcome::Timeout));
+}
+
+#[test]
+fn a_started_program_that_ends_after_the_waits_look_ends_it_without_a_sleep() {
+    // #1468: a lone thread's endless wait on a program it started (spawn,
+    // system): the program ends after the wait looked at its state, and
+    // `run_ready_threads` notes the end. The wait looks again at once and
+    // ends; it does not sleep first, and it does not need #274's "nothing
+    // else can run" answer (which ended it here, by chance rightly).
+    let ctx = ApiContext::default();
+    let pid = crate::win32::kobj::with(|k| k.new_pid(0, false));
+    let process = create(&ctx, None, Object::Process { pid, exit: None, thread: None });
+    let mut memory = nested(Vec::new());
+    memory.stop_after += std::time::Duration::from_secs(10);
+    // (Done at the wait's first `stopping`: after it noted the programs'
+    // ends, before it looks at the state.)
+    let ended = std::cell::Cell::new(false);
+    memory.meanwhile = Some(Box::new(move || {
+        if !ended.replace(true) {
+            crate::win32::kobj::end(pid, 7);
+        }
+    }));
+    let parks = crate::win32::kobj::parks_of_this_thread();
+    let outcome = wait(&ctx, &mut memory, Wait { handles: vec![process], ..Wait::default() }, INFINITE);
+    assert!(matches!(outcome, Outcome::Signaled(0)), "{outcome:?}");
+    assert_eq!(crate::win32::kobj::parks_of_this_thread(), parks, "it slept before it saw the end");
+    assert!(matches!(ctx.shared.borrow().sync.objects.get(&process), Some(Object::Process { exit: Some(7), .. })));
 }

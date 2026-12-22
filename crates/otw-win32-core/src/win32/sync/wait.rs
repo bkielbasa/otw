@@ -92,9 +92,18 @@ fn next_timer(ctx: &ApiContext, wait: &Wait) -> Option<u64> {
         .min()
 }
 
-/// Whether something outside this process's threads may still set what
-/// `wait` is on, so that a thread alone in its process must wait for it
-/// rather than "succeed" at once (#281): an event shared with another
+/// How many of the handles `wait` is on are started programs still running
+/// when last looked at.
+fn running_programs(ctx: &ApiContext, wait: &Wait) -> usize {
+    let shared = ctx.shared.borrow();
+    wait.handles.iter().filter(|h| matches!(shared.sync.objects.get(*h), Some(Object::Process { exit: None, .. }))).count()
+}
+
+/// Whether something outside this process's threads that OTW knows of may
+/// still set what `wait` is on. Only for the log now: a thread alone in
+/// its process waits either way, as on Windows (#1468); one whose wait
+/// nothing here could set is noted, as such a wait "succeeded" at once
+/// before (#274/#281). What counts: an event shared with another
 /// process (which may set it), a completion port (other processes' pipe
 /// ends and the jobs it hears from post to it), an overlapped pipe
 /// operation under way (another process's end finishes it and sets its
@@ -312,6 +321,8 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
     };
     let began = std::time::Instant::now();
     let mut reported = false;
+    // Whether it said it waits, alone, on what nothing seems to set.
+    let mut traced_lone = false;
     // Whether it said it cannot end (#274), or that the section it waits
     // for is held under it (#475).
     // What wakes this wait (registered before each look at the state).
@@ -445,6 +456,9 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
         if wait.alertable && apc_pending(ctx, thread) {
             return Outcome::Alerted;
         }
+        // How many of the started programs it waits for were running at
+        // this look (see below, before it sleeps).
+        let running_at_look = running_programs(ctx, &wait);
         {
             let mut shared = ctx.shared.borrow_mut();
             shared.sync.now = shared.ticks();
@@ -523,11 +537,16 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
         if crate::win32::remote::serve_shares(ctx) {
             continue;
         }
-        let on_programs = {
-            let shared = ctx.shared.borrow();
-            wait.handles.iter().any(|h| matches!(shared.sync.objects.get(h), Some(Object::Process { exit: None, .. })))
-        };
-        if on_programs {
+        // A started program it waits for that ended after the look above
+        // (`run_ready_threads` notes programs' ends): look again, before
+        // sleeping. Its end was noted, not missed: the wait does not sleep
+        // past it, and did not need #274's "nothing else can run" answer
+        // to end (#1468).
+        let running = running_programs(ctx, &wait);
+        if running < running_at_look {
+            continue;
+        }
+        if running > 0 {
             // Started programs run while the host is pumped.
             memory.pump(true);
             continue;
@@ -541,14 +560,21 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
         }
         let apcs_to_come = wait.alertable && ctx.shared.borrow().sync.apcs.next_due(thread).is_some();
         let endless = wait.deadline.is_none() && !wait.messages && !apcs_to_come && !crate::win32::dlls::registry::busy(ctx);
-        if endless && alone(memory) && !set_from_outside(ctx, &wait) {
-            if std::env::var_os("OTW_TRACE_THREADS").is_some() {
-                eprintln!("[thread] {thread} wait on {:?}: nothing else can run; it succeeds", wait.handles);
-            }
-            // With no other thread, and nothing outside the process that
-            // could set it, nothing could ever signal it: do as the
-            // single-threaded VM always did and let the wait succeed.
-            return Outcome::Signaled(0);
+        // A thread alone in its process waiting for good on what nothing OTW
+        // knows of will set waits, as on Windows: it no longer "succeeds"
+        // at once (#274/#281 did, a rule from the single-threaded VM;
+        // #1468, #1469: another process may open this one later and set
+        // it, a console control handler's new thread may).
+        // Noted once in the log, so that a program that hangs here can be
+        // told apart: on Windows something sets the object, and that
+        // something is what OTW lacks.
+        if !traced_lone && endless && alone(memory) && !set_from_outside(ctx, &wait) {
+            traced_lone = true;
+            let pid = ctx.shared.borrow().pid;
+            eprintln!(
+                "[wait] process {pid:#x} thread {thread}: alone, waits for good on {:?}; nothing OTW knows of will set it (before #1468 this wait ended at once)",
+                wait.handles
+            );
         }
         if memory.stopping() {
             return give_way();
