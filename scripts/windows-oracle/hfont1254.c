@@ -16,6 +16,22 @@
  * transforms on such mappings, flipping ones, at 21 heights and widths;
  * the same lines.
  *
+ * Round 1354 (#1354): flips in GM_ADVANCED. The same lines for DejaVu
+ * Sans and Liberation Sans under flips round 1281 has not (a world flip
+ * of scale 1, world flips on MM_LOMETRIC, an isotropic and an anisotropic
+ * mapping flipped, x or the window flipped, MM_LOENGLISH, a world flip
+ * undone by the mapping's), then for DejaVu Sans at no height and -16 in
+ * those and round 1281's flipping modes the picture of INK:
+ *        pic MODE h HEIGHT L T R B: Y:X:DD.. ..
+ *            (the device box of the ink drawn as `ink`, then each row
+ *             from its first dark pixel: X and the darkness, 255 less the
+ *             green, two hex digits a pixel, to the last dark one)
+ *        cell MODE h HEIGHT L T R B          (the box of what TextOut draws
+ *                                             with an OPAQUE red background)
+ *        base MODE h HEIGHT L T R B          (the ink's box with TA_BASELINE)
+ *
+ *     hfont1254.exe REPO\fonts 1354 > hfont1354.txt
+ *
  * Lines:
  *   file NAME added N
  *   dpi N N
@@ -106,6 +122,31 @@ static const MODE MODES1281[] = {
     {"adv+lometric", MM_LOMETRIC, 0, 0, 0, 0, {1, 0, 0, 1}},
 };
 
+/* Round 1354: these are measured, then MODES1354 and round 1281's flipping
+ * modes (and (2, 1), the one they flip) pictured. */
+static const MODE MODES1354[] = {
+    {"w1yneg1", MM_TEXT, 0, 0, 0, 0, {1, 0, 0, -1}},
+    {"wneg1y1", MM_TEXT, 0, 0, 0, 0, {-1, 0, 0, 1}},
+    {"wneg2y2", MM_TEXT, 0, 0, 0, 0, {-2, 0, 0, 2}},
+    {"adv+x1yneg1", MM_ANISOTROPIC, 1, 1, 1, -1, {1, 0, 0, 1}},
+    {"w2yneg2+x1yneg1", MM_ANISOTROPIC, 1, 1, 1, -1, {2, 0, 0, -2}},
+    {"lometric+w1yneg1", MM_LOMETRIC, 0, 0, 0, 0, {1, 0, 0, -1}},
+    {"lometric+wneg1y1", MM_LOMETRIC, 0, 0, 0, 0, {-1, 0, 0, 1}},
+    {"adv+loenglish", MM_LOENGLISH, 0, 0, 0, 0, {1, 0, 0, 1}},
+    {"adv+x96yneg96by254", MM_ANISOTROPIC, 254, 254, 96, -96, {1, 0, 0, 1}},
+    {"adv+iso2neg2", MM_ISOTROPIC, 1, 1, 2, -2, {1, 0, 0, 1}},
+    {"adv+xneg2y2", MM_ANISOTROPIC, 1, 1, -2, 2, {1, 0, 0, 1}},
+    {"adv+win1neg1x2", MM_ANISOTROPIC, 1, -1, 2, 2, {1, 0, 0, 1}},
+};
+static const MODE PICTURED1281[] = {
+    {"w2y1", MM_TEXT, 0, 0, 0, 0, {2, 0, 0, 1}},
+    {"w2yneg1", MM_TEXT, 0, 0, 0, 0, {2, 0, 0, -1}},
+    {"w2yneg2", MM_TEXT, 0, 0, 0, 0, {2, 0, 0, -2}},
+    {"wneg2y1", MM_TEXT, 0, 0, 0, 0, {-2, 0, 0, 1}},
+    {"adv+x2yneg2", MM_ANISOTROPIC, 1, 1, 2, -2, {1, 0, 0, 1}},
+    {"adv+lometric", MM_LOMETRIC, 0, 0, 0, 0, {1, 0, 0, 1}},
+};
+
 typedef struct {
     int height, width;
 } SIZEPAIR;
@@ -186,6 +227,97 @@ static void line(HDC dc, const char *mode, const FACE *face, int height, int wid
     DeleteObject(SelectObject(dc, old));
 }
 
+/* The device box of what is not white; 0 when nothing. */
+static int box(int *l, int *t, int *r, int *b) {
+    *l = DW, *t = DH, *r = -1, *b = -1;
+    for (int y = 0; y < DH; y++)
+        for (int x = 0; x < DW; x++)
+            if ((bits[y * DW + x] & 0xFFFFFF) != 0xFFFFFF) {
+                if (x < *l) *l = x;
+                if (x > *r) *r = x;
+                if (y < *t) *t = y;
+                if (y > *b) *b = y;
+            }
+    (*r)++, (*b)++;
+    return *r > 0;
+}
+
+static void clear(void) {
+    memset(bits, 0xFF, DW * DH * 4);
+    GdiFlush();
+}
+
+/* Round 1354's picture, cell and baseline box of INK in DejaVu Sans. */
+static void picture(HDC dc, const char *mode, int height) {
+    LOGFONTW lf = {0};
+    lf.lfHeight = height;
+    lf.lfWeight = 400;
+    lf.lfCharSet = DEFAULT_CHARSET;
+    wcscpy(lf.lfFaceName, L"DejaVu Sans");
+    HGDIOBJ old = SelectObject(dc, CreateFontIndirectW(&lf));
+    int l, t, r, b;
+    clear();
+    TextOutW(dc, 0, 0, INK, (int)wcslen(INK));
+    GdiFlush();
+    printf("pic %s h %d", mode, height);
+    if (!box(&l, &t, &r, &b))
+        printf(" none");
+    else {
+        printf(" %d %d %d %d:", l, t, r, b);
+        for (int y = t; y < b; y++) {
+            int first = -1, last = -1;
+            for (int x = l; x < r; x++)
+                if ((bits[y * DW + x] & 0xFFFFFF) != 0xFFFFFF) {
+                    if (first < 0) first = x;
+                    last = x;
+                }
+            if (first < 0)
+                continue;
+            printf(" %d:%d:", y, first);
+            for (int x = first; x <= last; x++)
+                printf("%02x", 255 - (int)((bits[y * DW + x] >> 8) & 0xFF));
+        }
+    }
+    printf("\n");
+    clear();
+    SetBkMode(dc, OPAQUE);
+    SetBkColor(dc, RGB(255, 0, 0));
+    TextOutW(dc, 0, 0, INK, (int)wcslen(INK));
+    GdiFlush();
+    SetBkMode(dc, TRANSPARENT);
+    if (box(&l, &t, &r, &b))
+        printf("cell %s h %d %d %d %d %d\n", mode, height, l, t, r, b);
+    else
+        printf("cell %s h %d none\n", mode, height);
+    clear();
+    UINT align = SetTextAlign(dc, TA_BASELINE);
+    TextOutW(dc, 0, 0, INK, (int)wcslen(INK));
+    GdiFlush();
+    SetTextAlign(dc, align);
+    if (box(&l, &t, &r, &b))
+        printf("base %s h %d %d %d %d %d\n", mode, height, l, t, r, b);
+    else
+        printf("base %s h %d none\n", mode, height);
+    DeleteObject(SelectObject(dc, old));
+}
+
+static int set_mode(HDC dc, const MODE *mode) {
+    int saved = SaveDC(dc);
+    SetMapMode(dc, mode->map);
+    if (mode->map == MM_ANISOTROPIC || mode->map == MM_ISOTROPIC) {
+        SetWindowExtEx(dc, mode->wx, mode->wy, NULL);
+        SetViewportExtEx(dc, mode->vx, mode->vy, NULL);
+    }
+    SetViewportOrgEx(dc, 400, 400, NULL);
+    if (mode->world[0] != 0 || mode->world[1] != 0) {
+        XFORM x = {(FLOAT)mode->world[0], (FLOAT)mode->world[1], (FLOAT)mode->world[2], (FLOAT)mode->world[3], 0, 0};
+        SetGraphicsMode(dc, GM_ADVANCED);
+        if (!SetWorldTransform(dc, &x))
+            printf("%s world refused\n", mode->name);
+    }
+    return saved;
+}
+
 int main(int argc, char **argv) {
     for (int k = 0; k < (int)(sizeof FILES / sizeof FILES[0]) && argc > 1; k++) {
         char path[MAX_PATH];
@@ -206,13 +338,16 @@ int main(int argc, char **argv) {
     SetTextColor(dc, RGB(0, 0, 0));
     printf("dpi %d %d\n", GetDeviceCaps(dc, LOGPIXELSX), GetDeviceCaps(dc, LOGPIXELSY));
 
-    int round1281 = argc > 2 && strcmp(argv[2], "1281") == 0;
-    const MODE *modes = round1281 ? MODES1281 : MODES;
-    int nmodes = round1281 ? (int)(sizeof MODES1281 / sizeof MODES1281[0]) : (int)(sizeof MODES / sizeof MODES[0]);
+    int round1354 = argc > 2 && strcmp(argv[2], "1354") == 0;
+    int round1281 = round1354 || (argc > 2 && strcmp(argv[2], "1281") == 0);
+    const MODE *modes = round1354 ? MODES1354 : round1281 ? MODES1281 : MODES;
+    int nmodes = round1354   ? (int)(sizeof MODES1354 / sizeof MODES1354[0])
+                 : round1281 ? (int)(sizeof MODES1281 / sizeof MODES1281[0])
+                             : (int)(sizeof MODES / sizeof MODES[0]);
     const SIZEPAIR *sizes = round1281 ? SIZES1281 : SIZES;
     int nsizes = round1281 ? (int)(sizeof SIZES1281 / sizeof SIZES1281[0]) : (int)(sizeof SIZES / sizeof SIZES[0]);
     for (int f = 0; f < (int)(sizeof FACES / sizeof FACES[0]); f++) {
-        /* Round 1281: DejaVu Sans and Liberation Sans. */
+        /* Rounds 1281 and 1354: DejaVu Sans and Liberation Sans. */
         if (round1281 && f != 0 && f != 2)
             continue;
         const FACE *face = &FACES[f];
@@ -227,22 +362,23 @@ int main(int argc, char **argv) {
         printf("font \"%ls\" weight %d: face \"%ls\"\n", face->face, face->weight, got);
         for (int m = 0; m < nmodes; m++) {
             const MODE *mode = &modes[m];
-            int saved = SaveDC(dc);
-            SetMapMode(dc, mode->map);
-            if (mode->map == MM_ANISOTROPIC) {
-                SetWindowExtEx(dc, mode->wx, mode->wy, NULL);
-                SetViewportExtEx(dc, mode->vx, mode->vy, NULL);
-            }
-            SetViewportOrgEx(dc, 400, 400, NULL);
-            if (mode->world[0] != 0 || mode->world[1] != 0) {
-                XFORM x = {(FLOAT)mode->world[0], (FLOAT)mode->world[1], (FLOAT)mode->world[2], (FLOAT)mode->world[3], 0, 0};
-                SetGraphicsMode(dc, GM_ADVANCED);
-                if (!SetWorldTransform(dc, &x))
-                    printf("%s world refused\n", mode->name);
-            }
+            int saved = set_mode(dc, mode);
             for (int k = 0; k < nsizes; k++)
                 line(dc, mode->name, face, sizes[k].height, sizes[k].width);
             RestoreDC(dc, saved);
+        }
+    }
+    if (round1354) {
+        static const int HEIGHTS[] = {0, -16};
+        for (int set = 0; set < 2; set++) {
+            const MODE *list = set ? MODES1354 : PICTURED1281;
+            int n = set ? (int)(sizeof MODES1354 / sizeof MODES1354[0]) : (int)(sizeof PICTURED1281 / sizeof PICTURED1281[0]);
+            for (int m = 0; m < n; m++)
+                for (int k = 0; k < 2; k++) {
+                    int saved = set_mode(dc, &list[m]);
+                    picture(dc, list[m].name, HEIGHTS[k]);
+                    RestoreDC(dc, saved);
+                }
         }
     }
     DeleteDC(dc);

@@ -642,7 +642,9 @@ impl Font {
     /// The glyph's advance on the device, in whole pixels.
     pub fn device_advance(&self, glyph: u16) -> i32 {
         let bold = i32::from(self.bold);
-        if self.x_scale == 1.0 {
+        // (Flipped, `device_flip`, a font is stretched with no stretch:
+        // never fitted.)
+        if self.x_scale == 1.0 && !self.stretched {
             if self.natural {
                 // At a whole number of pixels per em, also where the
                 // other qualities measure a font at a fraction of one
@@ -678,7 +680,7 @@ impl Font {
     /// from (`tthint::Size::new`); GetGlyphOutline(GGO_NATIVE) and the
     /// black-and-white bitmap are of the other.
     pub fn fitted_as(&self, glyph: u16, gray: bool) -> Option<Arc<crate::win32::tthint::Outline>> {
-        if self.x_scale != 1.0 || self.oblique || self.natural || self.angle != 0.0 || self.ppem != self.ppem.round() {
+        if self.x_scale != 1.0 || self.stretched || self.oblique || self.natural || self.angle != 0.0 || self.ppem != self.ppem.round() {
             return None;
         }
         // (Every size is fitted, smoothed or not, whatever the `gasp`
@@ -697,7 +699,7 @@ impl Font {
     /// scripts/windows-oracle/selawik966.py). None: drawn through the
     /// font's matrix instead.
     pub fn whole_em_outline(&self, glyph: u16) -> Option<Vec<Vec<(i32, i32, bool)>>> {
-        if self.x_scale != 1.0 || self.oblique || self.natural {
+        if self.x_scale != 1.0 || self.stretched || self.oblique || self.natural {
             return None;
         }
         let contours = self.data.outline_in_64ths(glyph, (self.ppem + 0.5).floor() as i32);
@@ -1433,9 +1435,41 @@ pub fn device_scale(attrs: &DcAttrs) -> (f64, f64) {
 /// a world transform of 2 by 1, and with none on a mapping of 2 by 1:
 /// its average width 8, as in MM_TEXT, where GM_COMPATIBLE's mapping of
 /// 2 by 1 has 4; hfont1254.c round 1281, #1281).
+/// A flipping DC's font is not square either (`device_flip`): never
+/// fitted to the grid, its advances the design widths at the em asked for
+/// on the device, unrounded (DejaVu Sans with no height under a world
+/// transform of 2 by -2: "Hello, World" 49 long, the design widths at 16
+/// pixels halved, where 2 by 2 has the fitted 47; lfHeight -12 in
+/// MM_LOMETRIC under a world flip of y: the design at 4.54 pixels;
+/// hfont1254.c rounds 1281 and 1354, #1354).
 pub fn device_stretched(attrs: &DcAttrs) -> bool {
     let (across, up) = device_scale(attrs);
-    attrs.advanced && (across - up).abs() > 1e-6
+    let (mirrored, flipped) = device_flip(attrs);
+    attrs.advanced && ((across - up).abs() > 1e-6 || mirrored || flipped)
+}
+
+/// Whether GM_ADVANCED draws the text mirrored (x) and upside down (y):
+/// as the world transform and an isotropic or anisotropic mapping flip
+/// each, together undoing each other; the fixed mapping modes' y up the
+/// page (MM_LOMETRIC to MM_TWIPS) does not flip it, a world flip of y on
+/// them does. Each is drawn as it would be upright, mirrored about the
+/// point it is drawn at, and GetGlyphOutline answers the glyph so
+/// mirrored; the logical measures are the upright font's (hfont1254.c
+/// round 1354, #1354: an anisotropic mapping of 96 by -96 over 254 flips
+/// where MM_LOMETRIC does not). GM_COMPATIBLE never flips; a world
+/// transform that turns or shears is drawn through it (false, false).
+pub fn device_flip(attrs: &DcAttrs) -> (bool, bool) {
+    if !attrs.advanced {
+        return (false, false);
+    }
+    let w = &attrs.world;
+    if w[1] != 0.0 || w[2] != 0.0 {
+        return (false, false);
+    }
+    // (MM_ISOTROPIC, MM_ANISOTROPIC.)
+    let set = matches!(attrs.map_mode, 7 | 8);
+    let negative = |world: f32, window: i32, viewport: i32| (world < 0.0) != (set && (window < 0) != (viewport < 0));
+    (negative(w[0], attrs.window_ext.0, attrs.viewport_ext.0), negative(w[3], attrs.window_ext.1, attrs.viewport_ext.1))
 }
 
 /// The world transform's linear part in glyph space (y up).
@@ -1478,6 +1512,9 @@ pub struct Run {
     /// the text covers (1 to 255): each glyph's as Windows' rasteriser
     /// makes them (`Font::pixels`), at its place.
     pub pixels: Option<Vec<(i32, i32, u8)>>,
+    /// Drawn upside down (`device_flip`): the cell's underline and
+    /// strikeout lie above its baseline.
+    pub flipped: bool,
 }
 
 /// A glyph of linked text: the font it comes from (an index into
@@ -1683,6 +1720,42 @@ pub fn layout_linked(fonts: &[Font], dc_attrs: &DcAttrs, x: i32, y: i32, glyphs:
     let (frame, x, y) = dc_attrs.text_frame(x, y);
     let attrs = &frame;
     let font = &fonts[0];
+    let (mirrored, flipped) = device_flip(attrs);
+    if (mirrored || flipped) && font.angle == 0.0 {
+        // Drawn as on the DC that does not flip, then mirrored about the
+        // device point it is drawn at (hfont1254.c round 1354, #1354:
+        // the pictures of "Hello" under world transforms of (2, -1) and
+        // (-2, 1) are (2, 1)'s mirrored about the origin to the pixel).
+        let at = if attrs.text_align & 1 != 0 { attrs.pos } else { (x, y) };
+        let (cx, cy) = gdipath::to_device(attrs, at.0 as f32, at.1 as f32);
+        let (cx, cy) = (cx.round() as i32, cy.round() as i32);
+        let [xx, _, _, yy] = gdipath::linear(attrs);
+        // (That point the logical origin of a DC scaling as this one
+        // does, unflipped.)
+        let mut upright = frame.clone();
+        upright.map_mode = 1;
+        (upright.window_org, upright.viewport_org, upright.window_ext, upright.viewport_ext, upright.pos) = ((0, 0), (cx, cy), (1, 1), (1, 1), (0, 0));
+        upright.world = [xx.abs(), 0.0, 0.0, yy.abs(), 0.0, 0.0];
+        let mut run = layout_linked(fonts, &upright, 0, 0, glyphs, dx, pdy);
+        let (mx, my) = (|v: f32| if mirrored { 2.0 * cx as f32 - v } else { v }, |v: f32| if flipped { 2.0 * cy as f32 - v } else { v });
+        for point in run.contours.iter_mut().flatten() {
+            (point.0, point.1) = (mx(point.0), my(point.1));
+        }
+        if let Some(pixels) = run.pixels.as_mut() {
+            for p in pixels.iter_mut() {
+                (p.0, p.1) = (if mirrored { 2 * cx - 1 - p.0 } else { p.0 }, if flipped { 2 * cy - 1 - p.1 } else { p.1 });
+            }
+        }
+        run.cell = run.cell.map(|(l, t, r, b, baseline)| {
+            let (l, r) = if mirrored { (2 * cx - r, 2 * cx - l) } else { (l, r) };
+            let (t, b, baseline) = if flipped { (2 * cy - b, 2 * cy - t, 2 * cy - baseline) } else { (t, b, baseline) };
+            (l, t, r, b, baseline)
+        });
+        run.flipped = flipped;
+        // (TA_UPDATECP: moved from the DC's own position as far.)
+        run.end = run.end.map(|(ex, ey)| (dc_attrs.pos.0 + ex, dc_attrs.pos.1 + ey));
+        return run;
+    }
     let advances: Vec<(f32, f32)> = glyphs
         .iter()
         .enumerate()
@@ -1713,7 +1786,8 @@ pub fn layout_linked(fonts: &[Font], dc_attrs: &DcAttrs, x: i32, y: i32, glyphs:
     oy += along.1 * shift;
     let lin = gdipath::linear(attrs);
     // A font made on a scaled DC's device (`Font::realize_scaled_in`) is
-    // drawn there as MM_TEXT draws it, upright where y is flipped too:
+    // drawn there as MM_TEXT draws it, upright where y is flipped too
+    // (but where GM_ADVANCED flips it, above):
     // its device glyphs at their device places, the cell its device
     // cell (Windows draws DejaVu Sans with no height where two device
     // pixels are a logical unit as its 16 pixel em in MM_TEXT, to the
@@ -1802,7 +1876,7 @@ pub fn layout_linked(fonts: &[Font], dc_attrs: &DcAttrs, x: i32, y: i32, glyphs:
         let total = if on_device { total * lin[0] } else { total };
         (left, baseline - ascent, left + total.round() as i32, baseline + descent, baseline)
     });
-    Run { contours, end, cell, font: font.clone(), pixels }
+    Run { contours, end, cell, font: font.clone(), pixels, flipped: false }
 }
 
 /// ExtTextOut (or TextOut) with the DC's TrueType font: glyph indices
@@ -1919,7 +1993,10 @@ pub fn draw_run(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, option
                 lines.push((-sy(font.os2(28) as i16 as f32), sy(font.os2(26) as i16 as f32).max(1)));
             }
             for (offset, size) in lines {
-                for y in baseline + offset..baseline + offset + size {
+                // (Upside down, `device_flip`: the upright rows mirrored
+                // about the baseline's pixel edge, above it.)
+                let top = if run.flipped { baseline - offset - size } else { baseline + offset };
+                for y in top..top + size {
                     for x in l..r {
                         blend(x + ox, y + oy, 255);
                     }
@@ -2237,9 +2314,15 @@ fn font_call(memory: &mut dyn GuestMemory, name: &str, args: &[u32], font: &Font
             let fixed = |i: usize| i32::from_le_bytes([mat[i * 4], mat[i * 4 + 1], mat[i * 4 + 2], mat[i * 4 + 3]]) as f32 / 65536.0;
             let mat2 = [fixed(0), fixed(1), fixed(2), fixed(3)];
             // (A font made on a scaled DC's device has the world
-            // transform's scale in its size already.)
+            // transform's scale in its size already, and one that only
+            // scales or flips is made there: its flips mirror the glyph
+            // after the MAT2, `device_flip`.)
+            let flip = device_flip(attrs);
+            let flips = flip.0 || flip.1;
+            let identity = mat2 == [1.0, 0.0, 0.0, 1.0];
             let extra = match world_up(attrs) {
-                Some(world) if !font.scaled() => mul(mat2, world),
+                Some(world) if !font.scaled() && !flips && (world[1] != 0.0 || world[2] != 0.0) => mul(mat2, world),
+                _ if flips && !identity => mul(mat2, [if flip.0 { -1.0 } else { 1.0 }, 0.0, 0.0, if flip.1 { -1.0 } else { 1.0 }]),
                 _ => mat2,
             };
             let glyph = if format & GGO_GLYPH_INDEX != 0 { code as u16 } else { font.glyph(code_point(code, wide)) };
@@ -2255,6 +2338,11 @@ fn font_call(memory: &mut dyn GuestMemory, name: &str, args: &[u32], font: &Font
                 _ => font.parts(),
             };
             let metrics = font.glyph_metrics_as(glyph, Some(extra), true, parts, format & GGO_UNHINTED == 0);
+            // (The upright glyph's box and pixels mirrored: 'W' of DejaVu
+            // Sans at -16 under a world transform of (2, -1) is (2, 1)'s
+            // 30 by 12 from (1, 12) mirrored to (1, 0); under (-2, 1) from
+            // (-31, 12), advancing -32; hfont1254.c, #1354.)
+            let metrics = if flips && identity { metrics.mirrored(flip.0, flip.1) } else { metrics };
             let result = match kind {
                 GGO_METRICS => 1,
                 // The size first, without drawing: the program's MAT2 and

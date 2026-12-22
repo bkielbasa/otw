@@ -744,6 +744,27 @@ impl Levels {
         (0..self.height).flat_map(move |row| (0..self.width).map(move |column| (self.left + column as i32, row as i32 - self.top, self.levels[row * self.width + column]))).filter(|p| p.2 != 0)
     }
 
+    /// The pixels mirrored about the glyph's origin: across (x) and up
+    /// the page (y).
+    pub fn mirrored(self, x: bool, y: bool) -> Levels {
+        let (w, h) = (self.width, self.height);
+        let levels = (0..h)
+            .flat_map(|row| {
+                let from = if y { h - 1 - row } else { row };
+                let line = &self.levels[from * w..(from + 1) * w];
+                (0..w).map(move |column| line[if x { w - 1 - column } else { column }])
+            })
+            .collect();
+        Levels {
+            left: if x { -(self.left + w as i32) } else { self.left },
+            top: if y { h as i32 - self.top } else { self.top },
+            width: w,
+            height: h,
+            full: self.full,
+            levels,
+        }
+    }
+
     /// The rows between `bottom` and `top` (pixels up from the
     /// baseline): Windows cuts a glyph off at its font's ascent and
     /// descent.

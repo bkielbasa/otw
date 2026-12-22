@@ -94,6 +94,18 @@ impl GlyphMetrics {
         out
     }
 
+    /// The glyph mirrored about its origin, across (x) and up the page
+    /// (y), as GetGlyphOutline answers it where GM_ADVANCED flips the text
+    /// (`ttfont::device_flip`): its box, outline, pixels and advance.
+    pub fn mirrored(self, x: bool, y: bool) -> GlyphMetrics {
+        let (w, h) = (self.black.0 as i32, self.black.1 as i32);
+        let origin = (if x { -(self.origin.0 + w) } else { self.origin.0 }, if y { h - self.origin.1 } else { self.origin.1 });
+        let increment = (if x { -self.increment.0 } else { self.increment.0 }, if y { -self.increment.1 } else { self.increment.1 });
+        let contours = self.contours.into_iter().map(|c| c.into_iter().map(|(px, py, on)| (if x { -px } else { px }, if y { -py } else { py }, on)).collect()).collect();
+        let levels = self.levels.map(|l| l.mirrored(x, y));
+        GlyphMetrics { black: self.black, origin, increment, empty: self.empty, contours, levels }
+    }
+
     /// The glyph's coverage in its black box, row by row from the top.
     pub fn coverage(&self) -> Vec<u8> {
         if self.empty {

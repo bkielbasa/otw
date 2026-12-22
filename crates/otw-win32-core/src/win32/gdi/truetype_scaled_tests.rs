@@ -161,7 +161,8 @@ const FRAME_1281: Frame = Frame { width: 480, height: 290, origin: (190, 72) };
 
 fn set_mode(ctx: &ApiContext, memory: &mut Reads, hdc: u32, mode: &Mode) {
     gdi(ctx, memory, "SetMapMode", &[hdc, mode.map]);
-    if mode.map == MM_ANISOTROPIC {
+    // (MM_ISOTROPIC too.)
+    if mode.map == MM_ANISOTROPIC || mode.map == 7 {
         gdi(ctx, memory, "SetWindowExtEx", &[hdc, mode.window.0 as u32, mode.window.1 as u32, 0]);
         gdi(ctx, memory, "SetViewportExtEx", &[hdc, mode.viewport.0 as u32, mode.viewport.1 as u32, 0]);
     }
@@ -232,20 +233,56 @@ fn measure(ctx: &ApiContext, memory: &mut Reads, hdc: u32) -> Vec<Vec<i32>> {
 /// The device box of the ink of "Hello" drawn by TextOutW at the logical
 /// origin, which is device (20, 20) here, moved to the probe's (400, 400).
 fn ink(ctx: &ApiContext, memory: &mut Reads, mode: &Mode, face: &str, weight: i32, height: i32, width: i32) -> Vec<i32> {
-    ink_in(ctx, memory, &FRAME, mode, face, weight, height, width)
+    let mut canvas = Canvas::new(ctx, memory, &FRAME);
+    ink_in(ctx, memory, &mut canvas, mode, face, weight, height, width)
+}
+
+/// A DIB section a frame large that the ink is drawn on, made once: a
+/// section's bits stay in the guest's heap when it is deleted, and one a
+/// line ran the test's memory out after some two hundred lines (nothing
+/// drawn: the ink of most of round 1281's modes went unchecked so).
+struct Canvas<'a> {
+    frame: &'a Frame,
+    section: u32,
+    bits: u32,
+    dc: u32,
+}
+
+impl<'a> Canvas<'a> {
+    fn new(ctx: &ApiContext, memory: &mut Reads, frame: &'a Frame) -> Canvas<'a> {
+        let (dc, bits) = section_dc(ctx, memory, frame.width as u32, &vec![0x00FF_FFFF; (frame.width * frame.height) as usize], 0x1_0000);
+        // (OBJ_BITMAP.)
+        let section = gdi(ctx, memory, "GetCurrentObject", &[dc, 7]);
+        Canvas { frame, section, bits, dc }
+    }
+
+    /// A new DC on the section, all white again.
+    fn dc(&mut self, ctx: &ApiContext, memory: &mut Reads) -> u32 {
+        gdi(ctx, memory, "DeleteDC", &[self.dc]);
+        let white = vec![0xFFu8; (self.frame.width * self.frame.height * 4) as usize];
+        memory.write_bytes(self.bits, &white);
+        self.dc = gdi(ctx, memory, "CreateCompatibleDC", &[0]);
+        gdi(ctx, memory, "SelectObject", &[self.dc, self.section]);
+        self.dc
+    }
+
+    fn pixels(&self, memory: &mut Reads) -> Vec<u32> {
+        words(memory, self.bits, (self.frame.width * self.frame.height) as usize)
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
-fn ink_in(ctx: &ApiContext, memory: &mut Reads, frame: &Frame, mode: &Mode, face: &str, weight: i32, height: i32, width: i32) -> Vec<i32> {
+fn ink_in(ctx: &ApiContext, memory: &mut Reads, canvas: &mut Canvas, mode: &Mode, face: &str, weight: i32, height: i32, width: i32) -> Vec<i32> {
+    let frame = canvas.frame;
     let (w, h) = (frame.width, frame.height);
-    let (dc, bits) = section_dc(ctx, memory, w as u32, &vec![0x00FF_FFFF; (w * h) as usize], 0x1_0000);
+    let dc = canvas.dc(ctx, memory);
     set_mode(ctx, memory, dc, mode);
     gdi(ctx, memory, "SetViewportOrgEx", &[dc, frame.origin.0 as u32, frame.origin.1 as u32, 0]);
     select_font(ctx, memory, dc, face, weight, height, width);
     gdi(ctx, memory, "SetBkMode", &[dc, 1]);
     let n = utf16(memory, 0x900, "Hello");
     assert_eq!(gdi(ctx, memory, "TextOutW", &[dc, 0, 0, 0x900, n]), 1);
-    let pixels = words(memory, bits, (w * h) as usize);
+    let pixels = canvas.pixels(memory);
     let mut bounds = [w, h, -1, -1];
     for (i, p) in pixels.iter().enumerate() {
         if p & 0xFF_FFFF != 0xFF_FFFF {
@@ -273,6 +310,7 @@ fn differences() -> Vec<(&'static str, [usize; 9])> {
 fn differences_in(windows: &str, modes: &[Mode], frame: &Frame) -> Vec<(&'static str, [usize; 9])> {
     let (ctx, mut memory) = setup();
     let lines = measured_in(windows);
+    let mut canvas = Canvas::new(&ctx, &mut memory, frame);
     let mut out = Vec::new();
     for mode in modes {
         let mut counts = [0usize; 9];
@@ -294,7 +332,7 @@ fn differences_in(windows: &str, modes: &[Mode], frame: &Frame) -> Vec<(&'static
             }
             if line.face == "DejaVu Sans" || (line.face == "Liberation Sans" && line.weight == 400) {
                 let windows = line.field("ink");
-                let got = ink_in(&ctx, &mut memory, frame, mode, &line.face, line.weight, line.height, line.width);
+                let got = ink_in(&ctx, &mut memory, &mut canvas, mode, &line.face, line.weight, line.height, line.width);
                 if got[..] != windows[..windows.len().min(4)] {
                     counts[8] += 1;
                     if std::env::var_os("OTW_SHOW_1254").is_some_and(|f| f == "ink") {
@@ -327,11 +365,12 @@ fn the_measurements_are_all_there() {
 /// are Windows' but where MM_TEXT's are not (a width given) and in one
 /// line (DejaVu Sans with a cell of 11 a half again as wide, 58 where
 /// Windows has 59); the ABC widths, glyph boxes and ink are off as much
-/// as MM_TEXT's (the ink by a pixel at its edges). Left as they were
-/// (#1354): y flipped in GM_ADVANCED, where Windows draws the text upside
-/// down (but in MM_LOMETRIC), answers GetGlyphOutline flipped and, where
-/// x and y scale alike, does not fit the font to the grid (w2yneg2's
-/// "Hello, World" at no height 49 long, w2's 47); x flipped.
+/// as MM_TEXT's (the ink by a pixel at its edges). Flipped (#1354:
+/// `flip_tests`), the font is stretched though x and y scale alike, never
+/// fitted (w2yneg2's "Hello, World" at no height 49 long, w2's 47), the
+/// text drawn and GetGlyphOutline's glyph mirrored: as far from Windows as
+/// the upright modes. (Before #1354 the ink of all modes from w2y3 on was
+/// drawn on no DIB section, the test's memory spent: 42 each.)
 #[test]
 fn a_stretched_truetype_font_is_windows_but_in_these_lines() {
     if !ours("DejaVu Sans") {
@@ -343,21 +382,21 @@ fn a_stretched_truetype_font_is_windows_but_in_these_lines() {
         ("w1y2", [3, 2, 2, 2, 2, 16, 12, 2, 36]),
         ("w1y3", [2, 2, 2, 2, 2, 14, 14, 0, 35]),
         ("w3y1", [2, 0, 0, 0, 0, 17, 16, 1, 39]),
-        ("w2y3", [0, 0, 0, 2, 0, 23, 13, 0, 42]),
-        ("w3y2", [1, 0, 1, 1, 0, 13, 10, 2, 42]),
-        ("w1.5y1", [2, 1, 1, 1, 0, 24, 21, 1, 42]),
-        ("w1y1.5", [5, 2, 2, 2, 2, 20, 17, 2, 42]),
-        ("whalfy1", [2, 0, 0, 0, 0, 19, 16, 1, 42]),
-        ("w2yneg1", [2, 0, 0, 2, 0, 24, 42, 1, 42]),
-        ("adv+x2y1", [2, 0, 0, 2, 0, 24, 17, 1, 42]),
-        ("adv+x1y3", [2, 2, 2, 2, 2, 14, 14, 0, 42]),
-        ("w2y1+x1y2", [1, 0, 0, 1, 0, 24, 18, 2, 42]),
-        ("w1y2+x2y1", [1, 0, 0, 1, 0, 24, 18, 2, 42]),
-        ("w1y3+x2", [0, 0, 0, 2, 0, 20, 11, 0, 42]),
-        ("w2yneg2", [1, 24, 27, 30, 10, 30, 42, 2, 42]),
-        ("wneg2y1", [2, 0, 0, 2, 0, 24, 42, 1, 42]),
-        ("adv+x2yneg2", [1, 24, 27, 30, 10, 30, 42, 2, 42]),
-        ("adv+lometric", [3, 2, 16, 10, 1, 24, 10, 5, 42]),
+        ("w2y3", [0, 0, 0, 2, 0, 23, 13, 0, 35]),
+        ("w3y2", [1, 0, 1, 1, 0, 13, 10, 2, 35]),
+        ("w1.5y1", [2, 1, 1, 1, 0, 24, 21, 1, 37]),
+        ("w1y1.5", [5, 2, 2, 2, 2, 20, 17, 2, 37]),
+        ("whalfy1", [2, 0, 0, 0, 0, 19, 16, 1, 38]),
+        ("w2yneg1", [2, 0, 0, 2, 0, 24, 17, 1, 40]),
+        ("adv+x2y1", [2, 0, 0, 2, 0, 24, 17, 1, 40]),
+        ("adv+x1y3", [2, 2, 2, 2, 2, 14, 14, 0, 35]),
+        ("w2y1+x1y2", [1, 0, 0, 1, 0, 24, 18, 2, 35]),
+        ("w1y2+x2y1", [1, 0, 0, 1, 0, 24, 18, 2, 35]),
+        ("w1y3+x2", [0, 0, 0, 2, 0, 20, 11, 0, 36]),
+        ("w2yneg2", [1, 0, 0, 1, 0, 24, 20, 2, 41]),
+        ("wneg2y1", [2, 0, 0, 2, 0, 24, 17, 1, 40]),
+        ("adv+x2yneg2", [1, 0, 0, 1, 0, 24, 20, 2, 41]),
+        ("adv+lometric", [3, 2, 16, 10, 1, 24, 10, 5, 34]),
     ];
     assert_eq!(differences_in(WINDOWS_1281, &MODES_1281, &FRAME_1281), expected);
 }
@@ -572,3 +611,7 @@ fn only_a_dc_that_scales_without_turning_makes_the_font_on_the_device() {
     gdi(&ctx, &mut memory, "SetWorldTransform", &[hdc, 0x600]);
     assert_eq!(ttfont::device_scale(&ctx.shared.borrow().gdi.dcs[&hdc].attrs), (1.0, 1.0), "turned");
 }
+
+/// Flips in GM_ADVANCED (#1354), with these helpers.
+#[path = "truetype_flip_tests.rs"]
+mod flip_tests;
