@@ -1641,6 +1641,16 @@ int main(int argc, char **argv) {
         round56(dc);
         return 0;
     }
+    if (argc > 2 && strcmp(argv[1], "1435") == 0) {
+        void round35(HDC dc, int n);
+        round35(dc, atoi(argv[2]));
+        return 0;
+    }
+    if (argc > 1 && strcmp(argv[1], "1437") == 0) {
+        void round37(HDC dc);
+        round37(dc);
+        return 0;
+    }
     if (argc > 1 && strcmp(argv[1], "1444") == 0) {
         void round44(HDC dc);
         round44(dc);
@@ -2209,4 +2219,201 @@ void round44(HDC dc) {
         SelectObject(dc, old);
         DeleteObject(font);
     }
+}
+
+/* `usp1289.exe 1435 N`: the fractional ink box ScriptGetGlyphABCWidth
+ * may scale back on a scaled DC (#1435), the cases of round 1413 (N 0
+ * to 223: face, italic, height and mode as there).
+ *
+ *   case N FACE ITALIC HEIGHT MODE
+ *   g CODE GLYPH gabc A,B,C ggo X,BX,INC nat XMIN,XMAX natu XMIN,XMAX
+ *     (per character of SET13 its glyph: ScriptGetGlyphABCWidth with a
+ *      fresh cache; GGO_METRICS' gmptGlyphOrigin.x, gmBlackBoxX and
+ *      gmCellIncX; the least and greatest x of the points of
+ *      GGO_NATIVE's outline, hinted and GGO_UNHINTED, as 16.16 fixed
+ *      point (65536 a pixel), "none" for an empty outline)
+ */
+static void native35(HDC dc, WORD g, UINT fmt, const MAT2 *ident) {
+    static BYTE buf[1 << 16];
+    GLYPHMETRICS gm = {0};
+    DWORD n = GetGlyphOutlineW(dc, g, fmt | GGO_GLYPH_INDEX, &gm, sizeof buf, buf, ident);
+    if (n == GDI_ERROR) {
+        printf(" err");
+        return;
+    }
+    long lo = 0x7fffffffL, hi = -0x7fffffffL - 1;
+    DWORD at = 0;
+    while (at + sizeof(TTPOLYGONHEADER) <= n) {
+        TTPOLYGONHEADER *h = (TTPOLYGONHEADER *)(buf + at);
+        DWORD end = at + h->cb;
+        long v = (long)h->pfxStart.x.value * 65536 + h->pfxStart.x.fract;
+        lo = v < lo ? v : lo;
+        hi = v > hi ? v : hi;
+        DWORD p = at + sizeof(TTPOLYGONHEADER);
+        while (p + 4 <= end) {
+            TTPOLYCURVE *c = (TTPOLYCURVE *)(buf + p);
+            for (int i = 0; i < c->cpfx; i++) {
+                long x = (long)c->apfx[i].x.value * 65536 + c->apfx[i].x.fract;
+                lo = x < lo ? x : lo;
+                hi = x > hi ? x : hi;
+            }
+            p += 4 + c->cpfx * sizeof(POINTFX);
+        }
+        at = end;
+    }
+    if (lo > hi)
+        printf(" none");
+    else
+        printf(" %ld,%ld", lo, hi);
+}
+
+void round35(HDC dc, int n) {
+    static const wchar_t *faces[] = {L"Arial", L"Times New Roman"};
+    static const int heights[] = {-8, -9, -10, -11, -12, -13, -14, -16, -18, -20, -24, -28, -32, -40};
+    enum { NH = sizeof heights / sizeof heights[0] };
+    static const STATE76 modes[] = {
+        {"text", 0, MM_TEXT, 0, 0, 0, 0, 0, 0},
+        {"a15", 0, MM_ANISOTROPIC, 2, 2, 3, 3, 0, 0},
+        {"d3", 0, MM_ANISOTROPIC, 3, 3, 2, 2, 0, 0},
+        {"w2", 0, MM_TEXT, 0, 0, 0, 0, 2, 0},
+    };
+    if (n < 0 || n >= 2 * 2 * NH * 4)
+        return;
+    int m = n % 4, h = n / 4 % NH, it = n / (4 * NH) % 2, f = n / (8 * NH);
+    const STATE76 *st = &modes[m];
+    LOGFONTW lf = {0};
+    lf.lfHeight = heights[h];
+    lf.lfWeight = 400;
+    lf.lfItalic = (BYTE)it;
+    lf.lfCharSet = DEFAULT_CHARSET;
+    wcscpy(lf.lfFaceName, faces[f]);
+    HFONT font = CreateFontIndirectW(&lf);
+    SetMapMode(dc, st->map);
+    if (st->map == MM_ANISOTROPIC) {
+        SetWindowExtEx(dc, st->wx, st->wy, NULL);
+        SetViewportExtEx(dc, st->vx, st->vy, NULL);
+    }
+    SetViewportOrgEx(dc, 400, 400, NULL);
+    if (st->world != 0) {
+        XFORM x = {st->world, 0, 0, st->world, 0, 0};
+        SetGraphicsMode(dc, GM_ADVANCED);
+        SetWorldTransform(dc, &x);
+    }
+    SelectObject(dc, font);
+    printf("case %d \"%ls\" %d %d %s\n", n, faces[f], it, heights[h], st->name);
+    static const MAT2 ident = {{0, 1}, {0, 0}, {0, 0}, {0, 1}};
+    int len = (int)wcslen(SET13);
+    for (int i = 0; i < len; i++) {
+        WORD g = 0;
+        GetGlyphIndicesW(dc, &SET13[i], 1, &g, 0);
+        SCRIPT_CACHE sc = NULL;
+        ABC a = {0};
+        ScriptGetGlyphABCWidth(dc, &sc, g, &a);
+        ScriptFreeCache(&sc);
+        GLYPHMETRICS gm = {0};
+        GetGlyphOutlineW(dc, g, GGO_METRICS | GGO_GLYPH_INDEX, &gm, 0, NULL, &ident);
+        printf("g %04x %u gabc %d,%u,%d ggo %ld,%u,%d nat", SET13[i], g, a.abcA, a.abcB, a.abcC, gm.gmptGlyphOrigin.x, gm.gmBlackBoxX, gm.gmCellIncX);
+        native35(dc, g, GGO_NATIVE, &ident);
+        printf(" natu");
+        native35(dc, g, GGO_NATIVE | GGO_UNHINTED, &ident);
+        printf("\n");
+    }
+    DeleteObject(font);
+}
+
+/* `usp1289.exe 1437` (#1437): which scales round a half down when a
+ * raster font's device places are taken back to logical units. MS Sans
+ * Serif at no height, window W viewport V both ways, origin 400; the
+ * scales where 1 over the single precision V/W, itself in single
+ * precision, is a little under W/V (7/4, 7/2, 13/8, 13/4, 15/8, 15/4,
+ * 15/2) and some where it is W/V (9/2, 11/2, 11/4, 9/8, 3/2, 5/4).
+ *
+ *   m NAME W V tm HEIGHT ASCENT AVE
+ *   s NAME STRING ex CX dx D.. cw W.. lw L.. size CX place A.. / ..
+ *     (GetTextExtentExPointW's width and partial extents, GetCharWidth32W
+ *      of each character, ScriptStringAnalyse(SSA_GLYPHS)'s logical
+ *      widths and ScriptString_pSize's cx, ScriptPlace's advances of
+ *      each item with a fresh cache, "/" between items)
+ */
+void round37(HDC dc) {
+    static const struct { const char *name; int w, v; } modes[] = {
+        {"d74", 7, 4}, {"d72", 7, 2}, {"d138", 13, 8}, {"d134", 13, 4}, {"d158", 15, 8}, {"d154", 15, 4}, {"d152", 15, 2},
+        {"d92", 9, 2}, {"d112", 11, 2}, {"d114", 11, 4}, {"d98", 9, 8}, {"d32", 3, 2}, {"d54", 5, 4},
+    };
+    static const STR strs[] = {
+        {"hello", L"Hello, World"},
+        {"narrow", L"il.Wmi|1"},
+        {"pairs", L"ll,ll,ll,ll,"},
+        {"ascii", L"Ab cd"},
+    };
+    HFONT font = make(FACES[0], 0);
+    for (int m = 0; m < (int)(sizeof modes / sizeof modes[0]); m++) {
+        int saved = SaveDC(dc);
+        SetMapMode(dc, MM_ANISOTROPIC);
+        SetWindowExtEx(dc, modes[m].w, modes[m].w, NULL);
+        SetViewportExtEx(dc, modes[m].v, modes[m].v, NULL);
+        SetViewportOrgEx(dc, 400, 400, NULL);
+        SelectObject(dc, font);
+        TEXTMETRICW tm = {0};
+        GetTextMetricsW(dc, &tm);
+        printf("m %s %d %d tm %ld %ld %ld\n", modes[m].name, modes[m].w, modes[m].v, tm.tmHeight, tm.tmAscent, tm.tmAveCharWidth);
+        for (int s = 0; s < (int)(sizeof strs / sizeof strs[0]); s++) {
+            const wchar_t *t = strs[s].text;
+            int len = (int)wcslen(t);
+            int dx[64] = {0};
+            SIZE sz = {0};
+            /* (No lpnFit: run 51190652584 passed one with nMaxExtent 0,
+             * and its partial extents were all 0.) */
+            GetTextExtentExPointW(dc, t, len, 0, NULL, dx, &sz);
+            printf("s %s %s ex %ld dx", modes[m].name, strs[s].name, sz.cx);
+            for (int i = 0; i < len; i++)
+                printf(" %d", dx[i]);
+            printf(" cw");
+            for (int i = 0; i < len; i++) {
+                INT w = 0;
+                GetCharWidth32W(dc, t[i], t[i], &w);
+                printf(" %d", w);
+            }
+            SCRIPT_STRING_ANALYSIS ssa = NULL;
+            HRESULT hr = ScriptStringAnalyse(dc, t, len, len * 2 + 16, -1, SSA_GLYPHS, 0, NULL, NULL, NULL, NULL, NULL, &ssa);
+            printf(" lw");
+            if (hr == S_OK) {
+                int lw[64] = {0};
+                ScriptStringGetLogicalWidths(ssa, lw);
+                for (int i = 0; i < len; i++)
+                    printf(" %d", lw[i]);
+                const SIZE *ps = ScriptString_pSize(ssa);
+                printf(" size %ld", ps ? ps->cx : -1);
+                ScriptStringFree(&ssa);
+            } else {
+                printf(" hr %08lx size -1", (unsigned long)hr);
+            }
+            printf(" place");
+            SCRIPT_ITEM items[64];
+            int count = 0;
+            if (ScriptItemize(t, len, 63, NULL, NULL, items, &count) == S_OK) {
+                for (int k = 0; k < count; k++) {
+                    WORD g[64], cl[64];
+                    SCRIPT_VISATTR va[64];
+                    GOFFSET off[64];
+                    int adv[64], ng = 0;
+                    ABC abc;
+                    SCRIPT_CACHE sc = NULL;
+                    int from = items[k].iCharPos, n = items[k + 1].iCharPos - from;
+                    if (k)
+                        printf(" /");
+                    if (ScriptShape(dc, &sc, t + from, n, 64, &items[k].a, g, cl, va, &ng) == S_OK &&
+                        ScriptPlace(dc, &sc, g, ng, va, &items[k].a, adv, off, &abc) == S_OK)
+                        for (int i = 0; i < ng; i++)
+                            printf(" %d", adv[i]);
+                    else
+                        printf(" err");
+                    ScriptFreeCache(&sc);
+                }
+            }
+            printf("\n");
+        }
+        RestoreDC(dc, saved);
+    }
+    DeleteObject(font);
 }

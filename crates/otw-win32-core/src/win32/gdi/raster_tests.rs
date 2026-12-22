@@ -398,6 +398,29 @@ fn dc_font_raster(ctx: &ApiContext, hdc: u32) -> DeviceFont {
 /// 3, 5, 5, 7 to viewport 2, 2, 4, 4); where a pixel is finer, nothing
 /// moves (window 2 to viewport 3: 2s and 6s).
 #[test]
+fn logical_advances_scale_places_back_over_the_single_precision_reciprocal() {
+    let (ctx, mut memory) = setup();
+    let dc = dc_in(&ctx, &mut memory, Some(&MODES[0]), "MS Sans Serif", 0, 0);
+    let mut font = dc_font_raster(&ctx, dc);
+    // MS Sans Serif's "Hello" on the device: 10 8 3 3 8.
+    let hello = [10, 8, 3, 3, 8];
+    let mut at = |viewport: f32, window: f32| {
+        font.across = f64::from(viewport / window);
+        font.logical_advances(&hello)
+    };
+    // 1 / f32(4/7) is 1.7499999: 17.5 and 31.5 go down.
+    assert_eq!(at(4.0, 7.0), [17, 14, 6, 5, 14]);
+    // 1 / f32(2/7) is 3.4999998: 73.5 goes down.
+    assert_eq!(at(2.0, 7.0), [35, 28, 10, 11, 28]);
+    // 1 / f32(8/9) is 1.125 exactly: 23.625 is 24, a half would go up.
+    assert_eq!(at(8.0, 9.0), [11, 9, 4, 3, 9]);
+    // 1 / f32(2/3) is 1.5: 31.5 goes up.
+    assert_eq!(at(2.0, 3.0), [15, 12, 5, 4, 12]);
+    // 1 / f32(2/9) is 4.5: 94.5 goes up.
+    assert_eq!(at(2.0, 9.0), [45, 36, 14, 13, 36]);
+}
+
+#[test]
 fn snapped_advances_are_scriptplaces_on_a_shrinking_dc() {
     let (ctx, mut memory) = setup();
     let dc = dc_in(&ctx, &mut memory, Some(&MODES[0]), "MS Sans Serif", 0, 0);

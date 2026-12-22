@@ -519,8 +519,48 @@ fn script_string_out_draws_a_scaled_raster_lines_items_where_windows_does() {
         }
     }
     assert_eq!(checked, 26 * 3);
-    // (At 4/7 ScriptStringAnalyse's widths of "Hello, World" are not yet
-    // Windows' 17 14 6 5 ..., another rule than this one: #1437.)
-    let known: Vec<String> = ["20", "7"].iter().flat_map(|o| (0..3).map(move |x| format!("d74 Hello, World org {o} x {x} lw"))).collect();
-    assert_eq!(differ, known);
+    // (At 4/7 "Hello, World" is 17 14 6 5 ...: its places' halves go
+    // down there, #1437.)
+    assert_eq!(differ, Vec::<String>::new());
+}
+
+/// Round 1437 of usp1289.c (#1437, run 51190652584, Server 2025 and 2022
+/// the same): MS Sans Serif at no height, window W viewport V both ways,
+/// at scales where 1 over the single precision V/W, itself in single
+/// precision, is a little under W/V (7/4, 7/2, 13/8, 13/4, 15/8, 15/4,
+/// 15/2) and where it is W/V (9/2, 11/2, 11/4, 9/8, 3/2, 5/4). Each line
+/// GetTextExtentExPointW's width, GetCharWidth32W, ScriptStringAnalyse's
+/// logical widths and size and ScriptPlace's advances by item.
+const WINDOWS_1437: &str = include_str!("testdata/usp1437-windows.txt");
+
+/// ScriptStringAnalyse's logical widths of a raster font's line are its
+/// device places in each item scaled back over that reciprocal, halves
+/// up: at 7/4 "Hello" (device places 10 18 21 24 32) is 17 14 6 5 14,
+/// 17.5 and 31.5 going down, at 9/8 "World" 15 9 4 4 9 with 31.5 going
+/// up; Windows' in all 52 lines.
+#[test]
+fn raster_logical_widths_scale_places_back_over_the_single_precision_reciprocal() {
+    let (ctx, mut memory) = crate::win32::nt6::testing::x86();
+    let strings = [("hello", "Hello, World"), ("narrow", "il.Wmi|1"), ("pairs", "ll,ll,ll,ll,"), ("ascii", "Ab cd")];
+    let mut extents = (0, 0);
+    let mut checked = 0;
+    for line in WINDOWS_1437.lines() {
+        let t: Vec<&str> = line.split_whitespace().collect();
+        if t[0] == "m" {
+            extents = (t[2].parse().unwrap(), t[3].parse().unwrap());
+            continue;
+        }
+        let at = |w: &str| t.iter().position(|&v| v == w).unwrap();
+        let want: Vec<i32> = t[at("lw") + 1..at("size")].iter().map(|n| n.parse().unwrap()).collect();
+        let text = strings.iter().find(|s| s.0 == t[2]).unwrap().1;
+        let mode = ("", MM_ANISOTROPIC, (extents.0, extents.0), (extents.1, extents.1), 1.0);
+        let (hdc, len) = dc_at(&ctx, &mut memory, &mode, text, 400);
+        let hr = usp(&ctx, &mut memory, "ScriptStringAnalyse", &[hdc, 0x1000, len, len * 2 + 16, u32::MAX, SSA_GLYPHS, 0, 0, 0, 0, 0, 0, 0x800]);
+        assert_eq!(hr, S_OK);
+        let ssa = memory.read_u32(0x800).unwrap();
+        assert_eq!(usp(&ctx, &mut memory, "ScriptStringGetLogicalWidths", &[ssa, 0xA00]), S_OK);
+        assert_eq!(i32s(&mut memory, 0xA00, len as usize), want, "{line}");
+        checked += 1;
+    }
+    assert_eq!(checked, 52);
 }

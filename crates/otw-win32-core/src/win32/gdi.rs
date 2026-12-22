@@ -501,6 +501,13 @@ impl DeviceFont {
         half_up(f64::from(pixels) / scale)
     }
 
+    /// A device place in logical units over the single precision
+    /// reciprocal of the single precision scale, halves up.
+    fn place_back(pixels: i64, scale: f64) -> i32 {
+        let inverse = f64::from(1.0f32 / scale as f32);
+        (pixels as f64 * inverse + 0.5).floor().clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32
+    }
+
     /// The width of `text` in logical units: the device face's, scaled
     /// back as a whole (GetTextExtentPoint32).
     pub fn text_width(&self, text: &[u8]) -> i32 {
@@ -520,7 +527,13 @@ impl DeviceFont {
     /// Device advances as logical ones whose sums are the device sums
     /// scaled back, halves up: each place along the line the device
     /// place scaled back (a line's width the device width scaled back as
-    /// a whole, as `text_width`).
+    /// a whole, as `text_width`). Scaled back over the single precision
+    /// reciprocal of the single precision scale (`place_back`): where a
+    /// unit is 4/7 of a pixel that is 1.7499999, so a place of 10 pixels
+    /// is 17, not 18, while at 2/3 it is 1.5 and 21 pixels are 32
+    /// (usp1289.c round 1437, #1437: ScriptStringAnalyse's widths of MS
+    /// Sans Serif at 7/4, 7/2, 13/8, 13/4, 15/8, 15/4 and 15/2 go down at
+    /// a half, at 9/2, 11/2, 11/4, 9/8, 3/2 and 5/4 up).
     pub fn logical_advances(&self, pixels: &[i32]) -> Vec<i32> {
         if self.across == 1.0 {
             return pixels.to_vec();
@@ -530,7 +543,7 @@ impl DeviceFont {
             .iter()
             .map(|&p| {
                 place += i64::from(p);
-                let at = half_up(place as f64 / self.across);
+                let at = Self::place_back(place, self.across);
                 let step = at - before;
                 before = at;
                 step

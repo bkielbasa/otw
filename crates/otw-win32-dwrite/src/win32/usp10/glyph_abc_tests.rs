@@ -96,6 +96,31 @@ fn uniscribe_abc_is_the_device_bearings_scaled_back_and_moved_in() {
     assert_eq!(sums, [1680, 1680, 849, 1680]);
 }
 
+/// Why no arithmetic of the scale fits the misses (#1435): the same
+/// device box (left, right bearing, advance) in the same mapping has
+/// Windows' A and C one way in some glyphs and another in others, so no
+/// rule over those integers, exact, single precision or fixed point,
+/// fits more than the majority of each box's glyphs: 1679, 1678, 1594
+/// and 1545 of 1680. (Round 1435 of usp1289.c, run 51190652584, also
+/// found the hinted and unhinted GGO_NATIVE outline's x extents fit
+/// worse, at most 1281, 1151, 973 and 1169 under rounding up, to even
+/// or down.)
+#[test]
+fn the_device_box_alone_cannot_give_uniscribes_bearings() {
+    use std::collections::HashMap;
+    let modes = ["text", "a15", "d3", "w2"];
+    let mut boxes: HashMap<(usize, i32, i32, i32), HashMap<(i32, i32), u32>> = HashMap::new();
+    for ((_, _, _, mode), windows, _, (left, black, advance), _) in glyphs() {
+        let m = modes.iter().position(|x| *x == mode).unwrap();
+        *boxes.entry((m, left, advance - left - black, advance)).or_default().entry((windows.0, windows.2)).or_default() += 1;
+    }
+    let mut best = [0; 4];
+    for (key, seen) in &boxes {
+        best[key.0] += seen.values().max().unwrap();
+    }
+    assert_eq!(best, [1679, 1678, 1594, 1545]);
+}
+
 #[test]
 fn uniscribe_abc_examples() {
     // Arial -16's 'f' in MM_TEXT: GDI's -1 6 -1.
