@@ -243,7 +243,8 @@ fn left_out(line: &CellLine) -> Option<u32> {
         (_, "clip") => Some(1389),
         // (An odd extent, logical or on the device.)
         (_, "C") if line.ext[0] % 2 == 1 || line.cell.len() == 4 && (line.cell[2] - line.cell[0]) % 2 == 1 => Some(1386),
-        ("comp+xneg1y1" | "comp+x1yneg1", _) if truetype => Some(1387),
+        // (TA_UPDATECP's position on a flipping mapping.)
+        ("comp+xneg1y1" | "comp+x1yneg1", "U") if truetype => Some(1388),
         ("w1.5y1" | "w1.25" | "moved" | "moved3q", "rect") => Some(1389),
         ("comp+lometric" | "adv+lometric", "dx" | "dxR") => Some(1391),
         ("wneg1yneg1", _) if !truetype => Some(1392),
@@ -258,9 +259,10 @@ fn left_out(line: &CellLine) -> Option<u32> {
 /// leads, right to left) and overhangs the run's end, where Windows does
 /// not widen the background for it (the last character, a space, has no
 /// overhang, #1407). TA_UPDATECP's position is Windows' but where #1388
-/// says. And how many lines that is: of the 3675 kept, 2797 backgrounds
+/// says. And how many lines that is: of the 3675 kept, 3029 backgrounds
 /// are Windows' outright (2690 before #1396 and a mirrored DC in GM_ADVANCED
-/// running the other way, #1390).
+/// running the other way, #1390; 2797 before GM_COMPATIBLE's flipping
+/// mappings drew TrueType text upright, #1387).
 #[test]
 fn the_opaque_background_is_windows_where_the_text_is() {
     let dejavu = ours("DejaVu Sans");
@@ -299,8 +301,41 @@ fn the_opaque_background_is_windows_where_the_text_is() {
     // ((1550, 2690) before #1396: taken with OTW drawing at a nonzero
     // origin, where the scale read as two device points' difference made
     // MM_LOMETRIC's and MM_LOENGLISH's fonts look stretched; and before
-    // #1390.)
-    assert_eq!((same_text, cells_same), (1605, 2797));
+    // #1390; (1605, 2797) before #1387.)
+    assert_eq!((same_text, cells_same), (1784, 3029));
+}
+
+/// A mapping of -1 by 1 or 1 by -1 in GM_COMPATIBLE (#1387): TrueType
+/// text is drawn upright and unmirrored from the point (`mirror::
+/// flips_upright`), the fitted font's, MM_TEXT's ink to the pixel, lpDx and
+/// SetTextCharacterExtra rightwards; its OPAQUE background a column wider
+/// at the right; ETO_OPAQUE's and ETO_CLIPPED's rectangles mapped (one at
+/// logical 10..20 lies left of the text, so it clips all of it away). Each
+/// line's background Windows', but those of TA_UPDATECP (#1388) and of an
+/// odd TA_CENTER (#1386), and its ink but ClearType's colour fringe left
+/// of an 'f' (OTW smooths in grey: the ink a column right of Windows',
+/// as in MM_TEXT's lines, 8 per mapping).
+#[test]
+fn a_flipping_mapping_in_gm_compatible_draws_text_upright() {
+    if !ours("DejaVu Sans") {
+        return;
+    }
+    let (ctx, mut memory) = setup();
+    let mut canvas = Canvas::new(&ctx, &mut memory, &CELL_FRAME);
+    let (mut checked, mut fringe, mut wrong) = (0, 0, Vec::new());
+    let cases = windows_cells();
+    let cases = cases.iter().filter(|l| matches!(l.mode.as_str(), "comp+xneg1y1" | "comp+x1yneg1") && l.font != "mssans" && left_out(l).is_none());
+    for line in cases {
+        let ours = ours_cell(&ctx, &mut memory, &mut canvas, line);
+        checked += 1;
+        let cleartype_fringe = line.font == "dejavuC" && line.text.contains('f') && ours.ink.len() == 4 && line.ink.len() == 4 && ours.ink[0] == line.ink[0] + 1 && ours.ink[1..] == line.ink[1..];
+        fringe += usize::from(cleartype_fringe);
+        if ours.cell != line.cell || (ours.ink != line.ink && !cleartype_fringe) {
+            wrong.push(format!("{} {} |{}| {}: windows {:?} {:?}, ours {:?} {:?}", line.mode, line.font, line.text, line.align, line.ink, line.cell, ours.ink, ours.cell));
+        }
+    }
+    assert_eq!(wrong, Vec::<String>::new());
+    assert_eq!((checked, fringe), (172, 16));
 }
 
 /// A mirrored DC in GM_ADVANCED (#1390): its TrueType text runs from the

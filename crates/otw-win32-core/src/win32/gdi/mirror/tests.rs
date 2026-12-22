@@ -641,6 +641,22 @@ fn the_text_frame_moves_the_point_to_the_mirrored_one_and_back() {
     assert_eq!(plain.text_frame(4, 5).1, 4);
 }
 
+/// #1387: GM_COMPATIBLE lays TrueType text out upright and unmirrored
+/// where its mapping flips x, or y with a font not made on a scaled
+/// device; GM_ADVANCED's flips mirror it (`ttfont::device_flip`), and a
+/// DC that neither flips nor turns draws it as it is.
+#[test]
+fn gm_compatible_draws_text_upright_where_its_mapping_flips() {
+    let mapped = |window: (i32, i32), viewport: (i32, i32), advanced: bool| DcAttrs { map_mode: 8, window_ext: window, viewport_ext: viewport, advanced, ..DcAttrs::default() };
+    assert!(flips_upright(&mapped((1, 1), (-1, 1), false), false));
+    assert!(flips_upright(&mapped((1, 1), (1, -1), false), false));
+    assert!(flips_upright(&mapped((1, 1), (-2, 1), false), true), "x flipped, a font made on the device");
+    assert!(!flips_upright(&mapped((1, 1), (2, -2), false), true), "y alone with a device font: drawn upright already");
+    assert!(!flips_upright(&mapped((1, 1), (-1, 1), true), false), "GM_ADVANCED mirrors it");
+    assert!(!flips_upright(&mapped((1, 1), (1, 1), false), false));
+    assert!(!flips_upright(&DcAttrs::default(), false));
+}
+
 #[test]
 fn rectangles_and_regions_map_to_their_mirror_image_and_back() {
     let attrs = DcAttrs { layout: LAYOUT_RTL, layout_width: 100, ..DcAttrs::default() };

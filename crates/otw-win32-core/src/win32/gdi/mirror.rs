@@ -393,6 +393,22 @@ pub fn mirrors_text(attrs: &DcAttrs) -> bool {
     attrs.advanced && attrs.mirrored()
 }
 
+/// Whether GM_COMPATIBLE lays a TrueType run out upright and unmirrored
+/// on a DC whose mapping flips x or y, as it would be on the DC scaling
+/// alike without the flip: from the device point the text is drawn at,
+/// rightwards and down the page (TA_RIGHT ending there), the font the
+/// fitted one, lpDx and SetTextCharacterExtra rightwards too; only the
+/// OPAQUE background is a column wider at the right (`opaque_extra`).
+/// Windows (cell1360.c, #1387): DejaVu Sans' "Hello" at -16 under a
+/// mapping of -1 by 1 or 1 by -1 inks 401..436 by 403..415 and fills
+/// 400..438 by 400..419, MM_TEXT's picture with its background one wider.
+/// (A font made on a scaled device whose x is not flipped is drawn so
+/// already, `ttfont::layout_linked`'s `on_device`.)
+pub fn flips_upright(attrs: &DcAttrs, scaled: bool) -> bool {
+    let [xx, yx, xy, yy] = crate::win32::gdipath::linear(attrs);
+    !attrs.advanced && yx == 0.0 && xy == 0.0 && (xx < 0.0 || (yy < 0.0 && !scaled))
+}
+
 /// How much wider an OPAQUE background is than its run on a mirrored DC,
 /// or one whose mapping or world transform flips x or y (once, both
 /// flipped): one device unit at the right (it covers the mirrored point

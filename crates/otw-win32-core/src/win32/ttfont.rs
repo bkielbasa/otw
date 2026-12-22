@@ -1664,9 +1664,9 @@ pub fn layout_linked(fonts: &[Font], dc_attrs: &DcAttrs, x: i32, y: i32, glyphs:
     let attrs = &frame;
     let font = &fonts[0];
     let (mirrored, flipped) = device_flip(attrs);
-    // (And GM_ADVANCED's mirrored DC: `mirror::mirrors_text`.)
+    // (And GM_ADVANCED's mirrored DC: `mirror::mirrors_text`; GM_COMPATIBLE's flips upright, unmirrored: `mirror::flips_upright`.)
     let mirrored = mirrored != gdi::mirror::mirrors_text(dc_attrs);
-    if (mirrored || flipped) && font.angle == 0.0 {
+    if (mirrored || flipped || gdi::mirror::flips_upright(attrs, font.scaled())) && font.angle == 0.0 {
         // Drawn as on the DC that does not flip, then mirrored about the
         // device point it is drawn at (hfont1254.c round 1354, #1354:
         // the pictures of "Hello" under world transforms of (2, -1) and
@@ -1678,7 +1678,7 @@ pub fn layout_linked(fonts: &[Font], dc_attrs: &DcAttrs, x: i32, y: i32, glyphs:
         // (That point the logical origin of a DC scaling as this one
         // does, unflipped.)
         let mut upright = frame.clone();
-        upright.map_mode = 1;
+        (upright.map_mode, upright.advanced) = (1, true);
         (upright.window_org, upright.viewport_org, upright.window_ext, upright.viewport_ext, upright.pos) = ((0, 0), (cx, cy), (1, 1), (1, 1), (0, 0));
         upright.world = [xx.abs(), 0.0, 0.0, yy.abs(), 0.0, 0.0];
         let mut run = layout_linked(fonts, &upright, 0, 0, glyphs, dx, pdy);
