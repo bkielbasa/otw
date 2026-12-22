@@ -309,21 +309,105 @@ fn a_process_asleep_in_a_wait_on_the_puller_shares_what_it_pulls() {
     end(&puller);
 }
 
+/// Until a request to process `pid` waits to be served.
+fn until_asked(pid: u32) {
+    let started = Instant::now();
+    while crate::win32::remote::asked_of(pid) == 0 {
+        assert!(started.elapsed() < PATIENCE, "process {pid} was not asked");
+        ::std::thread::yield_now();
+    }
+}
+
+/// What `source`'s job gave, `p` meanwhile going on with its calls (a
+/// program after its own DuplicateHandle: waits of 10 ms on `idle`, its
+/// own event no one sets), each of which serves what was asked of it.
+fn result_while_calling(source: &Source, p: &mut Proc, idle: u64) -> u64 {
+    let started = Instant::now();
+    loop {
+        if let Ok(value) = source.done.try_recv() {
+            return value;
+        }
+        assert!(started.elapsed() < PATIENCE, "the source answered");
+        assert_eq!(p.wait(idle, 10), WAIT_TIMEOUT);
+    }
+}
+
 #[test]
 fn two_processes_pulling_out_of_each_other_at_once_both_get_their_copy() {
-    // Each asks the other to share while it waits for its own answer.
+    // Each asks the other to share. Whichever asks second answers the
+    // first's ask at its call's start; the first answers the second's
+    // while it waits for its own answer, or at its next call (#1471: the
+    // puller made none here, and the source's pull ran out when the
+    // puller had its answer before the source asked).
     let source = Source::new();
     let event = source.value("CreateEventW", &[0, 1, 0, 0]);
     let (mut puller, process) = puller_of(&source);
     let mine = puller.value("CreateEventW", &[0, 1, 0, 0]);
+    let idle = puller.value("CreateEventW", &[0, 1, 0, 0]);
     let puller_pid = puller.pid();
     let theirs = source.run(move |p| p.open_process(PROCESS_DUP_HANDLE, puller_pid));
     source.start(move |p| p.pull(theirs, mine, 0, SAME_ACCESS).unwrap_or(0));
     let copy = puller.pull(process, event, 0, SAME_ACCESS).expect("pulled");
-    let their_copy = source.result();
+    let started = Instant::now();
+    let their_copy = result_while_calling(&source, &mut puller, idle);
+    assert!(started.elapsed() < Duration::from_secs(5), "the source's pull was not answered");
     assert_ne!(their_copy, 0, "the source's pull out of the puller");
     assert_ne!(puller.value("SetEvent", &[copy]), 0);
     assert_eq!(source.run(move |p| p.wait(event, 0)), 0);
+    assert_ne!(source.run(move |p| p.value("SetEvent", &[their_copy])), 0);
+    assert_eq!(puller.wait(mine, 0), 0);
+    end(&puller);
+}
+
+#[test]
+fn a_puller_waiting_for_its_answer_shares_what_another_pulls_out_of_it_meanwhile() {
+    // A pulls out of C, which runs its own code (no call): A waits for
+    // its answer. B pulls out of A meanwhile: A, waiting, shares it (two
+    // processes pulling out of each other would wait for each other
+    // otherwise, #1450).
+    let c = Source::new();
+    let theirs = c.value("CreateEventW", &[0, 1, 0, 0]);
+    let a = Source::new();
+    let event = a.value("CreateEventW", &[0, 1, 0, 0]);
+    let c_pid = c.pid;
+    let a_has_c = a.run(move |p| p.open_process(PROCESS_DUP_HANDLE, c_pid));
+    a.start(move |p| p.pull(a_has_c, theirs, 0, SAME_ACCESS).unwrap_or(0));
+    until_asked(c_pid);
+    let (mut b, b_has_a) = puller_of(&a);
+    let started = Instant::now();
+    let copy = b.pull(b_has_a, event, 0, SAME_ACCESS).expect("pulled out of a process waiting for its own pull");
+    assert!(started.elapsed() < Duration::from_secs(5));
+    assert_eq!(crate::win32::remote::asked_of(c_pid), 1, "A still waits for C");
+    // C makes a call: it answers A.
+    c.value("GetCurrentProcessId", &[]);
+    let a_copy = a.result();
+    assert_ne!(a_copy, 0, "A's pull out of C");
+    assert_ne!(b.value("SetEvent", &[copy]), 0);
+    assert_eq!(a.run(move |p| p.wait(event, 0)), 0, "B's copy is A's event");
+    assert_ne!(a.run(move |p| p.value("SetEvent", &[a_copy])), 0);
+    assert_eq!(c.run(move |p| p.wait(theirs, 0)), 0, "A's copy is C's event");
+    end(&b);
+}
+
+#[test]
+fn a_pull_out_of_a_process_running_its_own_code_is_answered_at_its_next_call() {
+    // What the puller of #1471's runs did: its own pull answered, it ran
+    // its own code (no call) when the source asked it. The ask waits, and
+    // its next call answers it.
+    let source = Source::new();
+    let (mut puller, _) = puller_of(&source);
+    let mine = puller.value("CreateEventW", &[0, 1, 0, 0]);
+    let puller_pid = puller.pid();
+    let theirs = source.run(move |p| p.open_process(PROCESS_DUP_HANDLE, puller_pid));
+    source.start(move |p| p.pull(theirs, mine, 0, SAME_ACCESS).unwrap_or(0));
+    until_asked(puller_pid);
+    assert_eq!(crate::win32::remote::asked_of(puller_pid), 1, "no call, no answer");
+    let started = Instant::now();
+    puller.value("GetCurrentProcessId", &[]);
+    assert_eq!(crate::win32::remote::asked_of(puller_pid), 0, "answered at its next call");
+    let their_copy = source.result();
+    assert!(started.elapsed() < Duration::from_secs(5));
+    assert_ne!(their_copy, 0);
     assert_ne!(source.run(move |p| p.value("SetEvent", &[their_copy])), 0);
     assert_eq!(puller.wait(mine, 0), 0);
     end(&puller);

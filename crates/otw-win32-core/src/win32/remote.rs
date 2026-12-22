@@ -131,17 +131,24 @@ fn ask_with(pid: u32, request: Request, mut meanwhile: impl FnMut()) -> Option<R
         board.next += 1;
         let id = board.next;
         board.channels.entry(pid).or_default().requests.push((id, request));
+        // Counted as it is posted, under the board's lock: a call of
+        // `pid` that sees the request there (or anything that follows)
+        // sees the count, and serves it; counted after, it could look at
+        // a count of 0 and skip it (#1471).
+        WAITING.fetch_add(1, Ordering::Relaxed);
         id
     };
-    WAITING.fetch_add(1, Ordering::Relaxed);
     kobj::notify();
     if wake {
         kobj::wake_process(pid);
     }
     let started = std::time::Instant::now();
     loop {
-        meanwhile();
+        // The change count before the look (`meanwhile` too): a request
+        // of its own process or the answer posted after it ends the sleep
+        // below at once, not after the sleep's 20 ms (#1471).
         let generation = kobj::generation();
+        meanwhile();
         {
             let mut board = board();
             if let Some(reply) = board.channels.get_mut(&pid).and_then(|c| c.replies.remove(&id)) {
@@ -159,6 +166,13 @@ fn ask_with(pid: u32, request: Request, mut meanwhile: impl FnMut()) -> Option<R
         }
         crate::kernel::lock::unlocked(|| kobj::wait_change(generation, std::time::Duration::from_millis(20)));
     }
+}
+
+/// How many requests to process `pid` wait to be served: what tells a
+/// test that a process asked another, without measuring time (#1471).
+#[cfg(test)]
+pub(crate) fn asked_of(pid: u32) -> usize {
+    board().channels.get(&pid).map_or(0, |c| c.requests.len())
 }
 
 /// Serve what other processes asked of this one (`ctx` and `memory` are
