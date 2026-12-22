@@ -812,12 +812,13 @@ pub(super) fn dotted_frame(p: &mut user::Painter<'_>, rect: crate::win32::gfx::R
 }
 
 /// How far the view is scrolled across for the dots' phase (`dotted_frame`):
-/// version 6's LVM_GETORIGIN x (a report's pixels across, a list's columns
-/// of pixels, icons' origin), 0 in version 5.
+/// LVM_GETORIGIN's x (a report's pixels across, a list's columns of
+/// pixels, icons' origin), in both versions (#1352: version 5's report
+/// scrolled 1, 2, 4 across puts them on the even, odd, odd pixels, its
+/// icons with the view 1, 2, 3, 4 across even, odd, even, odd; where an
+/// item is put does not move them, version 5's origin staying 0 where
+/// version 6's moves).
 fn dots_origin(ctx: &ApiContext, hwnd: u32, view: u32) -> i32 {
-    if !ctx.shared.borrow().uxtheme.themed {
-        return 0;
-    }
     match view {
         LVS_REPORT => with_list(ctx, hwnd, |list| list.left as i32),
         LVS_LIST => {

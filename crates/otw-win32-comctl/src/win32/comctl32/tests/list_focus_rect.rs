@@ -450,12 +450,15 @@ fn the_icon_views_focus_rectangle_as_on_windows() {
 /// 62), 19 ("z0 s000": item 0 put at 2,2, the view 19 across), a report
 /// scrolled 1 or 3 across (LVM_SCROLL), small icons 1 across, odd again
 /// at 2 and 4; the view's origin down does not matter (origin y 1, 48, 49).
-/// At each p step the first dot of the frame's top row is odd or even.
+/// Version 5 the same (#1352): a report scrolled 1 across, icons with the
+/// view 1 or 3 across even, an item put anywhere odd, its origin staying 0
+/// there. At each p step the first dot of the frame's top row is odd or
+/// even.
 #[test]
 fn the_dots_phase_follows_the_views_origin_as_on_windows() {
     let wrong = core::cell::RefCell::new(Vec::<String>::new());
     let mut seen = Vec::new();
-    for (oracle, v6) in [(include_str!("../../testdata/lv1286v6-windows.txt"), true)] {
+    for (oracle, v6) in [(include_str!("../../testdata/lv1286-windows.txt"), false), (include_str!("../../testdata/lv1286v6-windows.txt"), true)] {
         let (ctx, mut program, first) = program_list(4, 0);
         let program = &mut program;
         ctx.shared.borrow_mut().uxtheme.themed = v6;
@@ -482,14 +485,19 @@ fn the_dots_phase_follows_the_views_origin_as_on_windows() {
                 };
                 let Some(last_x) = picture.rows.first().and_then(|r| r.1.last()).map(|r| r.1) else { continue };
                 let ys = (picture.rows[0].0, picture.rows.last().unwrap().0);
-                let Some(theirs) = frame(&colour, (their_bounds[0].max(0), last_x), ys, 0) else { continue };
+                // (Version 5's frame is its label's: its edges looked for
+                // from there, a large icon's image left of it not taken
+                // for one.)
+                let from = if v6 { 0 } else { four(picture.head, " label ")[0] };
+                let Some(theirs) = frame(&colour, (their_bounds[0].max(0), last_x), ys, from) else { continue };
                 ctx.shared.borrow_mut().gui.window_mut(lv).unwrap().visible = true;
                 user::invalidate_all(&mut ctx.shared.borrow_mut().gui, lv);
                 listview_proc(&ctx, program, lv, 0x000F, 0, 0);
                 let b = lv_rect(&ctx, program, lv, 0, 0);
                 let (client, client_height) = client_size(&ctx, lv);
                 let pixel = |x: i32, y: i32| (x >= 0 && x < client && y >= 0 && y < client_height).then(|| list_pixel(&ctx, lv, x, y) & 0xFF_FFFF);
-                let got = frame(&pixel, (b.0.max(0), (b.2 + 2).min(client - 1)), (b.1.max(0), (b.3 - 1).min(client_height - 1)), 0);
+                let from = if v6 { 0 } else { lv_rect(&ctx, program, lv, 0, 2).0 };
+                let got = frame(&pixel, (b.0.max(0), (b.2 + 2).min(client - 1)), (b.1.max(0), (b.3 - 1).min(client_height - 1)), from);
                 // (Where OTW's item is not where Windows' is, the layout's
                 // to settle, not the dots': the bounds are compared first.)
                 if [b.0, b.1, b.2, b.3] != their_bounds {
@@ -509,7 +517,7 @@ fn the_dots_phase_follows_the_views_origin_as_on_windows() {
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
     // (Frames found at Windows' place; those with the dots on the odd
     // pixels; those where OTW's item is elsewhere.)
-    assert_eq!(seen, [(29, 24, 74)]);
+    assert_eq!(seen, [(37, 35, 66), (29, 24, 74)]);
 }
 
 /// #1263: DrawFocusRect's dots as a list draws them: every pixel of the
