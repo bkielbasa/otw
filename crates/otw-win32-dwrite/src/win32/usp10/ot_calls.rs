@@ -489,7 +489,12 @@ pub(super) fn script_text_out(ctx: &ApiContext, memory: &mut dyn GuestMemory, a:
         // (ETO_IGNORELANGUAGE: GDI does not shape them again, #798).
         let steps: Vec<i32> = dx.iter().step_by(2).copied().collect();
         let options = options & (ETO_OPAQUE | ETO_CLIPPED) | crate::win32::lpk::ETO_IGNORELANGUAGE;
-        gdi::mixed::text_out(ctx, memory, hdc, x, y, options, rect, &glyphs, Some(&steps)) != 0
+        // The glyphs are bytes, any number drawn (#1442).
+        let chars: Vec<u16> = match gdi::mixed::raster_on_dc(ctx, hdc) {
+            Some(face) => glyphs.iter().map(|&g| gdi::mixed::bitmap_drawn_char(&face.font, g)).collect(),
+            None => glyphs,
+        };
+        gdi::mixed::text_out(ctx, memory, hdc, x, y, options, rect, &chars, Some(&steps)) != 0
     } else if analysis.no_glyph_index() {
         // Characters, with the fonts linked to the DC's.
         let Some((base, attrs)) = ttfont::dc_font(ctx, hdc) else { return E_INVALIDARG };

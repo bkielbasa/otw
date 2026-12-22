@@ -66,6 +66,101 @@ pub fn bitmap_byte(code: u32) -> Option<u8> {
     (unicode::ansi_to_wide(&[byte]) == [code as u16]).then_some(byte)
 }
 
+/// A bitmap face's glyphs, as Uniscribe and GDI's glyph calls number
+/// them: a glyph is a byte of the face in the ANSI code page (1252),
+/// Terminal's too although its charset is OEM_CHARSET (usp1289.exe 1442,
+/// #1442, run 51157603371: the runner's OEM code page was 437, and every
+/// glyph under 256 drew as TextOutW of its byte read in 1252, never in
+/// 437; U+2022 is 149). `bitmap_glyph` and `bitmap_glyph_char` are the
+/// two ways across, for every caller.
+fn face_name(font: &LogFont) -> String {
+    let name: Vec<u8> = font.face.iter().copied().take_while(|&b| b != 0).collect();
+    String::from_utf8_lossy(&name).to_ascii_lowercase()
+}
+
+/// Terminal's strike for the LOGFONT's height, the one Windows would
+/// pick (OTW's strikes are not Windows', #1395); None for another face.
+fn terminal_strike(font: &LogFont) -> Option<i32> {
+    (face_name(font) == "terminal").then(|| [8, 12, 16, 18, 24, 32].into_iter().rev().find(|&h| h <= if font.height == 0 { 16 } else { font.height.abs() }).unwrap_or(8))
+}
+
+/// The glyph a bitmap face draws a character it lacks as, the face's
+/// tmDefaultChar's: MS Sans Serif's is its byte 0x81 (129), System's,
+/// MS Serif's, Courier's, Fixedsys' and Small Fonts' their 0x80 (128;
+/// their tmDefaultChar is the euro sign, U+20AC, ScriptGetCMap giving
+/// it 128 and S_FALSE). Terminal's is its own at each strike (an OEM
+/// face, tmFirstChar 0, but 1 in the 12 and 24 pixel strikes): 96 at
+/// 8, 16 and 32 pixels, 31 at 18, and 288 (the space, 32, and 256) at
+/// 12 and 24 (#1423; GDI's default character is its low byte).
+pub fn bitmap_default(font: &LogFont) -> u16 {
+    match terminal_strike(font) {
+        Some(12 | 24) => 288,
+        Some(18) => 31,
+        Some(_) => 96,
+        None if matches!(face_name(font).as_str(), "ms sans serif" | "helv") => 129,
+        None => 128,
+    }
+}
+
+/// The first byte a bitmap face has (tmFirstChar): Terminal's 0, 1 in
+/// its 12 and 24 pixel strikes; the ANSI faces' the space.
+fn bitmap_first(font: &LogFont) -> u8 {
+    match terminal_strike(font) {
+        Some(12 | 24) => 1,
+        Some(_) => 0,
+        None => 0x20,
+    }
+}
+
+/// The last byte GDI draws of a bitmap face: 254 in Terminal's 12 and
+/// 24 pixel strikes (on Windows, #1442: at 12 pixels GetGlyphIndicesW
+/// marks U+00FF missing and glyph 255 draws as the default character,
+/// the blank, although Uniscribe's ScriptGetCMap gives it 255), 255 in
+/// the others.
+pub(crate) fn bitmap_last(font: &LogFont) -> u8 {
+    if matches!(terminal_strike(font), Some(12 | 24)) {
+        254
+    } else {
+        255
+    }
+}
+
+/// Whether the face is Terminal, the OEM one.
+pub fn bitmap_oem(font: &LogFont) -> bool {
+    terminal_strike(font).is_some()
+}
+
+/// A character's glyph in a bitmap face: its byte, None where the face
+/// lacks it (not in the code page, or under the face's first byte: on
+/// Windows U+0007 is missing in the ANSI faces and glyph 7 in Terminal,
+/// #1442). ScriptGetCMap, ScriptShape and GetGlyphIndicesW give it.
+pub fn bitmap_glyph(font: &LogFont, code: u32) -> Option<u16> {
+    bitmap_byte(code).filter(|&b| b >= bitmap_first(font)).map(u16::from)
+}
+
+/// The character a bitmap face's glyph under 256 draws and measures as
+/// (`bitmap_glyph` back): the byte's in the code page, or the face's
+/// default character for a byte it has no glyph of (under its first
+/// byte, or one the code page leaves undefined in an ANSI face: glyphs
+/// 0, 7, 31, 129 and 141 drew and advanced as the default glyph on
+/// Windows, #1442). None for a glyph of 256 or more, which no face has:
+/// Windows draws it as the default character (`bitmap_drawn_char`) but
+/// ScriptPlace advances it by the space's width.
+pub fn bitmap_glyph_char(font: &LogFont, glyph: u16) -> Option<u16> {
+    let byte = u8::try_from(glyph).ok()?;
+    let lacks = byte < bitmap_first(font) || byte > bitmap_last(font) || (!bitmap_oem(font) && matches!(byte, 0x81 | 0x8D | 0x8F | 0x90 | 0x9D));
+    let byte = if lacks { bitmap_default(font) as u8 } else { byte };
+    unicode::ansi_to_wide(&[byte]).first().copied()
+}
+
+/// The character any glyph of a bitmap face draws as (ScriptTextOut,
+/// ExtTextOutW with ETO_GLYPH_INDEX) and GetCharWidthI measures: one of
+/// 256 or more is the face's default character (on Windows glyphs 256,
+/// 288, 300, 1000, 8226 and 65535 drew as it in every face, #1442).
+pub fn bitmap_drawn_char(font: &LogFont, glyph: u16) -> u16 {
+    bitmap_glyph_char(font, glyph).or_else(|| bitmap_glyph_char(font, bitmap_default(font) & 0xFF)).unwrap_or(0x20)
+}
+
 /// Whether wide text has a character the bitmap faces lack.
 pub fn lacks(units: &[u16]) -> bool {
     fontlink::code_points(units).into_iter().any(|(_, code)| bitmap_byte(code).is_none())

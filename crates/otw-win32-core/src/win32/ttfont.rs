@@ -2149,7 +2149,11 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let Some((font, attrs)) = dc_font(ctx, args[0]) else {
                 return Some(ApiOutcome::new(if name.starts_with("GetGlyphOutline") || name == "GetFontData" { GDI_ERROR } else { 0 }, count));
             };
-            font_call(memory, name, args, &font, &attrs, wide, !is_truetype(ctx, args[0]))
+            let bitmap = (!is_truetype(ctx, args[0])).then(|| ctx.shared.borrow().gdi.dc_font(&attrs));
+            match (&bitmap, name) {
+                (Some(face), "GetCharWidthI" | "GetCharABCWidthsI") => bitmap_widths(ctx, memory, args, face, name == "GetCharABCWidthsI"),
+                _ => font_call(memory, name, args, &font, &attrs, wide, bitmap.as_ref()),
+            }
         }
     };
     Some(ApiOutcome::new(value, count))
@@ -2190,7 +2194,7 @@ fn copy_out(memory: &mut dyn GuestMemory, va: u32, size: u32, bytes: &[u8]) -> u
     }
 }
 
-fn font_call(memory: &mut dyn GuestMemory, name: &str, args: &[u32], font: &Font, attrs: &DcAttrs, wide: bool, bitmap: bool) -> u32 {
+fn font_call(memory: &mut dyn GuestMemory, name: &str, args: &[u32], font: &Font, attrs: &DcAttrs, wide: bool, bitmap: Option<&LogFont>) -> u32 {
     match name {
         "GetFontData" => {
             let (table, offset, va, size) = (args[1], args[2] as usize, args[3], args[4]);
@@ -2353,7 +2357,10 @@ fn font_call(memory: &mut dyn GuestMemory, name: &str, args: &[u32], font: &Font
             let out: Vec<u8> = codes
                 .iter()
                 .flat_map(|&c| {
-                    let g = if bitmap { bitmap_glyph_index(c) } else { font.glyph(c) };
+                    let g = match bitmap {
+                        Some(face) => bitmap_glyph_index(face, c, flags & 1 != 0),
+                        None => font.glyph(c),
+                    };
                     // GGI_MARK_NONEXISTING_GLYPHS.
                     (if g == 0 && flags & 1 != 0 { 0xFFFF } else { g }).to_le_bytes()
                 })
@@ -2440,9 +2447,24 @@ pub fn is_truetype(ctx: &ApiContext, hdc: u32) -> bool {
 }
 
 /// GetGlyphIndices on a bitmap face: the character's byte in the code
-/// page, 0 for a character the face lacks.
-pub fn bitmap_glyph_index(code: u32) -> u16 {
-    crate::win32::gdi::mixed::bitmap_byte(code).map_or(0, u16::from)
+/// page (`gdi::mixed::bitmap_glyph`), for a character the face lacks
+/// GDI's default character, the low byte of its default glyph (on
+/// Windows, #1442: U+2591 129 in MS Sans Serif, 32 and 31 in Terminal's
+/// 12 and 18 pixel strikes), or with GGI_MARK_NONEXISTING_GLYPHS 0xFFFF.
+pub fn bitmap_glyph_index(font: &LogFont, code: u32, mark: bool) -> u16 {
+    gdi::mixed::bitmap_glyph(font, code).filter(|&g| g <= u16::from(gdi::mixed::bitmap_last(font))).unwrap_or(if mark { 0xFFFF } else { gdi::mixed::bitmap_default(font) & 0xFF })
+}
+
+/// GetCharWidthI and GetCharABCWidthsI on a bitmap face: each glyph's
+/// character's advance in the face as realized on the DC, no overhangs
+/// (on Windows A and C were 0 throughout, and a glyph of 256 or more
+/// is the default character's width, #1442).
+fn bitmap_widths(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], font: &LogFont, abc: bool) -> u32 {
+    let Some(face) = gdi::mixed::raster_on_dc(ctx, args[0]) else { return 0 };
+    let chars: Vec<u16> = glyph_list(memory, args[1], args[2], args[3]).into_iter().map(|g| gdi::mixed::bitmap_drawn_char(font, g)).collect();
+    let widths = gdi::mixed::each_advance_in(ctx, &face, &chars);
+    let out: Vec<u8> = widths.iter().flat_map(|&w| if abc { vec![0, w, 0] } else { vec![w] }).flat_map(i32::to_le_bytes).collect();
+    u32::from(args[4] != 0 && memory.write_bytes(args[4], &out).is_some())
 }
 
 /// The DC's TrueType font when its LOGFONT names a TrueType family.
@@ -2696,6 +2718,19 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, arg
     match name {
         "ExtTextOutW" | "ExtTextOutA" if args.len() >= 8 => {
             let glyphs = args[3] & ETO_GLYPH_INDEX != 0;
+            // A bitmap face's glyphs are bytes, drawn as their characters
+            // (`gdi::mixed::bitmap_drawn_char`; on Windows ScriptTextOut's
+            // pixels in every face, #1442), unshaped.
+            if glyphs && !is_truetype(ctx, args[0]) {
+                if let Some(face) = gdi::mixed::raster_on_dc(ctx, args[0]) {
+                    let units: Vec<u16> = read_u16s(memory, args[5], args[6].min(8192)).into_iter().map(|g| gdi::mixed::bitmap_drawn_char(&face.font, g)).collect();
+                    let pdy = args[3] & ETO_PDY != 0;
+                    let dx = (args[7] != 0).then(|| i32s(memory, args[7], units.len() * if pdy { 2 } else { 1 }));
+                    let rect = gdi::read_rect(memory, args[4]);
+                    let options = (args[3] & !ETO_GLYPH_INDEX) | lpk::ETO_IGNORELANGUAGE;
+                    return Some(ApiOutcome::new(gdi::mixed::gdi_text_out(ctx, memory, args[0], args[1] as i32, args[2] as i32, options, rect, &units, dx.as_deref()), 8));
+                }
+            }
             if !glyphs && !is_truetype(ctx, args[0]) {
                 let units = read_u16s(memory, args[5], args[6].min(8192));
                 let rtl = args[3] & (lpk::ETO_IGNORELANGUAGE | ETO_PDY) == 0 && dc_reads_rtl(ctx, args[0], args[3] & lpk::ETO_RTLREADING != 0, &units);

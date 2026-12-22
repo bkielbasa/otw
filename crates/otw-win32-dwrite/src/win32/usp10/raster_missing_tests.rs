@@ -73,11 +73,9 @@ fn the_kept_lines_are_whole() {
     assert!(all.iter().all(|f| f.chars.len() == 3));
 }
 
-/// A character the face has is a glyph in the call; one it lacks is the
-/// face's default glyph, ScriptShape's as ScriptGetCMap's and
-/// ScriptGetFontProperties' wgDefault, whatever the face. (A character
-/// the face has: Windows' glyph is its byte, U+2022's 149, where OTW's is
-/// the character's code, which its drawing takes as the character.)
+/// A character the face has is its byte (U+2022's 149, #1442); one it
+/// lacks is the face's default glyph, ScriptShape's as ScriptGetCMap's
+/// and ScriptGetFontProperties' wgDefault, whatever the face.
 #[test]
 fn a_missing_character_is_the_faces_default_glyph_in_shape_and_cmap() {
     let (ctx, mut memory) = (ApiContext::default(), Sparse::new(4));
@@ -95,9 +93,7 @@ fn a_missing_character_is_the_faces_default_glyph_in_shape_and_cmap() {
             let _ = memory.write_u32(0x2200, 0);
             let hr = usp(&ctx, &mut memory, "ScriptGetCMap", &[hdc, 0x2200, 0x1000, 1, 0, 0x2700]);
             assert_eq!(hr, ch.cmap_hr, "{what}: ScriptGetCMap hr");
-            if missing || ch.code < 0x80 {
-                assert_eq!(u16s(&mut memory, 0x2700, 1), [ch.cmap], "{what}: ScriptGetCMap glyph");
-            }
+            assert_eq!(u16s(&mut memory, 0x2700, 1), [ch.cmap], "{what}: ScriptGetCMap glyph");
             usp(&ctx, &mut memory, "ScriptFreeCache", &[0x2200]);
             // ScriptShape of the item ScriptItemize makes of it.
             assert_eq!(usp(&ctx, &mut memory, "ScriptItemize", &[0x1000, 1, 8, 0, 0, 0x2000, 0x2100]), S_OK);
@@ -105,9 +101,7 @@ fn a_missing_character_is_the_faces_default_glyph_in_shape_and_cmap() {
             let hr = usp(&ctx, &mut memory, "ScriptShape", &[hdc, 0x2200, 0x1000, 1, 64, 0x2004, 0x2300, 0x2400, 0x2500, 0x2600]);
             assert_eq!(hr, ch.shape_hr, "{what}: ScriptShape hr");
             assert_eq!(memory.read_u32(0x2600).unwrap() as usize, ch.shape.len(), "{what}: glyph count");
-            if missing || ch.code < 0x80 {
-                assert_eq!(u16s(&mut memory, 0x2300, ch.shape.len()), ch.shape, "{what}: ScriptShape glyph");
-            }
+            assert_eq!(u16s(&mut memory, 0x2300, ch.shape.len()), ch.shape, "{what}: ScriptShape glyph");
             usp(&ctx, &mut memory, "ScriptFreeCache", &[0x2200]);
         }
     }

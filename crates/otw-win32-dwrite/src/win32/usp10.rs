@@ -611,20 +611,19 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
                 let rtl = a[4] as u32 & 1 != 0;
                 let mut glyphs = vec![0u16; text.len()];
                 let mut missing = false;
-                // A raster face's glyphs are its characters; one it lacks
-                // is its default glyph (#1423), S_FALSE as for any.
+                // A raster face's glyphs are its bytes; one it lacks is
+                // its default glyph (#1423), S_FALSE as for any
+                // (`raster_cmap`, #1442).
                 let raster = cache_raster(ctx, memory, a[0] as u32, a[1]);
                 for (at, code, units) in analyzer::code_points(&text) {
                     let code = if rtl { analyzer::mirrored(code) } else { code };
                     let glyph = match &raster {
-                        Some(face) => match gdi::mixed::bitmap_byte(code) {
-                            Some(_) => code as u16,
-                            None => {
-                                glyphs[at..at + units].fill(raster_default(&face.font));
-                                missing = true;
-                                continue;
-                            }
-                        },
+                        Some(face) => {
+                            let (glyph, default) = raster_cmap(&face.font, code);
+                            glyphs[at..at + units].fill(glyph);
+                            missing |= default;
+                            continue;
+                        }
                         None => font.glyph(code),
                     };
                     missing |= glyph == 0;
@@ -642,13 +641,13 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
             }
             match cache_font(ctx, memory, a[0] as u32, a[1]) {
                 Ok(font) => {
-                    // A raster font's glyph (its character): no overhangs,
-                    // its advance as ScriptPlace gives it alone, on the DC
-                    // the cache was first used on (#1366, #1376: MS Sans
-                    // Serif's 'A' 0 9 0, where a unit is 2/3 of a pixel
-                    // 0 14 0).
+                    // A raster font's glyph (a byte, `raster_placed_char`):
+                    // no overhangs, its advance as ScriptPlace gives it
+                    // alone, on the DC the cache was first used on (#1366,
+                    // #1376: MS Sans Serif's 'A' 0 9 0, where a unit is
+                    // 2/3 of a pixel 0 14 0; #1442).
                     let (aw, bw, cw) = match cache_raster(ctx, memory, a[0] as u32, a[1]) {
-                        Some(face) => (0, gdi::mixed::each_advance_in(ctx, &face, &[a[2] as u16])[0], 0),
+                        Some(face) => (0, gdi::mixed::each_advance_in(ctx, &face, &[raster_placed_char(&face.font, a[2] as u16)])[0], 0),
                         None => glyph_abc(&font, a[2] as u16),
                     };
                     write_i32s(memory, a[3], &[aw, bw, cw]);
@@ -949,6 +948,8 @@ mod cache_tests;
 mod raster_props_tests;
 #[cfg(test)]
 mod raster_missing_tests;
+#[cfg(test)]
+mod raster_bytes_tests;
 #[cfg(test)]
 mod usp_guest_tests;
 #[cfg(test)]

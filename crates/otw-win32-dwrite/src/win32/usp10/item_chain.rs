@@ -140,8 +140,9 @@ pub(super) fn script_place(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[
     // bitmap face, as GetTextExtentExPointW gives them, unshaped (they
     // are Uniscribe's glyphs already, #798); on a scaled DC each one's
     // device advance scaled back on its own (#1289). The face as the DC
-    // the cache was first used on realized it (#1376).
-    let raster = if analysis.no_glyph_index() { cache_raster(ctx, memory, hdc, psc).map(|face| gdi::mixed::each_advance_in(ctx, &face, &glyphs)) } else { None };
+    // the cache was first used on realized it (#1376). The glyphs are
+    // bytes, each placed as its character (`raster_placed_char`, #1442).
+    let raster = if analysis.no_glyph_index() { cache_raster(ctx, memory, hdc, psc).map(|face| gdi::mixed::each_advance_in(ctx, &face, &glyphs.iter().map(|&g| raster_placed_char(&face.font, g)).collect::<Vec<u16>>())) } else { None };
     for (k, (&glyph, &attr)) in glyphs.iter().zip(&visattrs).enumerate() {
         if attr & ZERO_WIDTH != 0 {
             abcs.push(zero_width_abc(&font, glyph, analysis));

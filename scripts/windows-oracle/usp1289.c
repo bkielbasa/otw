@@ -1580,6 +1580,8 @@ static void round23(HDC dc) {
         }
 }
 
+static void round42(HDC dc);
+
 int main(int argc, char **argv) {
     HDC screen = GetDC(NULL);
     HDC dc = CreateCompatibleDC(screen);
@@ -1607,6 +1609,10 @@ int main(int argc, char **argv) {
     }
     if (argc > 1 && strcmp(argv[1], "1423") == 0) {
         round23(dc);
+        return 0;
+    }
+    if (argc > 1 && strcmp(argv[1], "1442") == 0) {
+        round42(dc);
         return 0;
     }
     if (argc > 2 && strcmp(argv[1], "1413") == 0) {
@@ -1822,4 +1828,152 @@ void round14(HDC dc, int n) {
         strings14(dc, STRS98[s].name, STRS98[s].text);
     for (int s = 0; s < (int)(sizeof STRS14 / sizeof STRS14[0]); s++)
         strings14(dc, STRS14[s].name, STRS14[s].text);
+}
+
+/* `usp1289.exe 1442` (#1442): a raster face's glyphs are bytes. The code
+ * pages, then for nine bitmap faces at lfHeight 0, -12 and -18:
+ *   cp acp N oemcp N
+ *   fp "FACE" h HEIGHT charset CS def D
+ *     ch CODE cmap HR G shape HR G gi G GM
+ *       (ScriptGetCMap; ScriptShape of ScriptItemize's first item;
+ *        GetGlyphIndicesW without and with GGI_MARK_NONEXISTING_GLYPHS)
+ *     g GLYPH place HR ADV abc HR A B C cwi OK W abci OK A B C
+ *         st INK eto INK wa INK wo INK
+ *       (the glyph alone: ScriptPlace's advance (fresh cache, the item
+ *        and visual attribute of "A"), ScriptGetGlyphABCWidth,
+ *        GetCharWidthI, GetCharABCWidthsI; then the ink of
+ *        ScriptTextOut of it, ExtTextOutW(ETO_GLYPH_INDEX) of it and,
+ *        for a glyph under 256, TextOutW of its byte read in the ANSI
+ *        and in the OEM code page; INK is "none" or a hash of the
+ *        pixels drawn at (8, 8) and the ink's width, HASH:WIDTH, so
+ *        drawings are compared by hash)
+ *     sso INK text INK   (ScriptStringOut and TextOutW of "A\x2022\xe9")
+ */
+static void ink42(void) {
+    GdiFlush();
+    unsigned h = 2166136261u;
+    int any = 0, l = 1000, r = -1;
+    for (int y = 0; y < 64; y++)
+        for (int x = 0; x < 96; x++) {
+            unsigned p = bits[y * DW + x] & 0xFFFFFF;
+            if (p != 0xFFFFFF) {
+                any = 1;
+                if (x < l) l = x;
+                if (x > r) r = x;
+            }
+            h = (h ^ (p != 0xFFFFFF)) * 16777619u;
+        }
+    if (any)
+        printf(" %08x:%d", h, r - l + 1);
+    else
+        printf(" none");
+}
+
+static void round42(HDC dc) {
+    static const wchar_t *faces[] = {L"Helv", L"Tms Rmn", L"Courier", L"Small Fonts", L"System", L"Fixedsys", L"Terminal", L"MS Sans Serif", L"MS Serif"};
+    static const int heights[] = {0, -12, -18};
+    static const wchar_t chars[] = {0x41, 0x2022, 0xE9, 0xF2, 0xC4, 0x192, 0x20AC, 0x2591, 0x263A, 0x81, 0x8D, 0xA0, 0xFF, 0x7F, 0x07, 0xFFFD};
+    static const unsigned glyphs[] = {0, 7, 31, 32, 65, 96, 127, 128, 129, 141, 149, 233, 255, 256, 288, 300, 1000, 8226, 0xFFFF};
+    printf("cp acp %u oemcp %u\n", GetACP(), GetOEMCP());
+    for (int f = 0; f < 9; f++)
+        for (int k = 0; k < 3; k++) {
+            HFONT font = make(faces[f], heights[k]);
+            HGDIOBJ old = SelectObject(dc, font);
+            TEXTMETRICW tm;
+            GetTextMetricsW(dc, &tm);
+            SCRIPT_CACHE sc = NULL;
+            SCRIPT_FONTPROPERTIES fp;
+            memset(&fp, 0, sizeof fp);
+            fp.cBytes = sizeof fp;
+            ScriptGetFontProperties(dc, &sc, &fp);
+            printf("fp \"%ls\" h %d charset %u def %u\n", faces[f], heights[k], (unsigned)tm.tmCharSet, (unsigned)fp.wgDefault);
+            for (int c = 0; c < (int)(sizeof chars / sizeof chars[0]); c++) {
+                WCHAR ch[2] = {chars[c], 0};
+                WORD g = 0xEEEE, gi = 0xEEEE, gm = 0xEEEE;
+                HRESULT h1 = ScriptGetCMap(dc, &sc, ch, 1, 0, &g);
+                SCRIPT_ITEM items[4];
+                int count = 0, ng = 0;
+                SCRIPT_CACHE sc2 = NULL;
+                WORD out[8] = {0}, clusters[8];
+                SCRIPT_VISATTR va[8];
+                HRESULT h2 = ScriptItemize(ch, 1, 4, NULL, NULL, items, &count);
+                if (h2 == S_OK)
+                    h2 = ScriptShape(dc, &sc2, ch, 1, 8, &items[0].a, out, clusters, va, &ng);
+                ScriptFreeCache(&sc2);
+                GetGlyphIndicesW(dc, ch, 1, &gi, 0);
+                GetGlyphIndicesW(dc, ch, 1, &gm, GGI_MARK_NONEXISTING_GLYPHS);
+                printf("  ch %u cmap %08lx %u shape %08lx %u gi %u %u\n", (unsigned)chars[c], (unsigned long)h1, (unsigned)g, (unsigned long)h2,
+                       ng > 0 ? (unsigned)out[0] : 0xEEEEu, (unsigned)gi, (unsigned)gm);
+            }
+            /* The item and visual attribute of "A". */
+            SCRIPT_ITEM items[4];
+            int count = 0, ng = 0;
+            WORD ag[8], clusters[8];
+            SCRIPT_VISATTR va[8];
+            SCRIPT_CACHE sc3 = NULL;
+            ScriptItemize(L"A", 1, 4, NULL, NULL, items, &count);
+            ScriptShape(dc, &sc3, L"A", 1, 8, &items[0].a, ag, clusters, va, &ng);
+            ScriptFreeCache(&sc3);
+            for (int i = 0; i < (int)(sizeof glyphs / sizeof glyphs[0]); i++) {
+                WORD g = (WORD)glyphs[i];
+                SCRIPT_CACHE c4 = NULL;
+                SCRIPT_ANALYSIS a = items[0].a;
+                int adv = -999;
+                GOFFSET off = {0, 0};
+                ABC abc = {0, 0, 0}, ga = {-999, 0, 0}, gabc = {-999, 0, 0};
+                HRESULT hp = ScriptPlace(dc, &c4, &g, 1, va, &a, &adv, &off, &abc);
+                HRESULT ha = ScriptGetGlyphABCWidth(dc, &c4, g, &ga);
+                INT w = -999;
+                BOOL okw = GetCharWidthI(dc, g, 1, NULL, &w);
+                BOOL oka = GetCharABCWidthsI(dc, g, 1, NULL, &gabc);
+                printf("  g %u place %08lx %d abc %08lx %d %u %d cwi %d %d abci %d %d %u %d", (unsigned)g, (unsigned long)hp, adv, (unsigned long)ha,
+                       ga.abcA, ga.abcB, ga.abcC, okw, w, oka, gabc.abcA, gabc.abcB, gabc.abcC);
+                int step = 20;
+                clear();
+                HRESULT ht = ScriptTextOut(dc, &c4, 8, 8, 0, NULL, &a, NULL, 0, &g, 1, &step, NULL, &off);
+                printf(" st");
+                ink42();
+                if (ht != S_OK)
+                    printf(" hr %08lx", (unsigned long)ht);
+                clear();
+                ExtTextOutW(dc, 8, 8, ETO_GLYPH_INDEX, NULL, (LPCWSTR)&g, 1, NULL);
+                printf(" eto");
+                ink42();
+                if (g < 256) {
+                    char b = (char)g;
+                    WCHAR wa = 0, wo = 0;
+                    MultiByteToWideChar(CP_ACP, 0, &b, 1, &wa, 1);
+                    MultiByteToWideChar(CP_OEMCP, 0, &b, 1, &wo, 1);
+                    clear();
+                    TextOutW(dc, 8, 8, &wa, 1);
+                    printf(" wa %u", (unsigned)wa);
+                    ink42();
+                    clear();
+                    TextOutW(dc, 8, 8, &wo, 1);
+                    printf(" wo %u", (unsigned)wo);
+                    ink42();
+                }
+                printf("\n");
+                ScriptFreeCache(&c4);
+            }
+            {
+                static const wchar_t t[] = L"A\x2022\xe9";
+                SCRIPT_STRING_ANALYSIS ssa = NULL;
+                clear();
+                HRESULT hs = ScriptStringAnalyse(dc, t, 3, 0, -1, SSA_GLYPHS, 0, NULL, NULL, NULL, NULL, NULL, &ssa);
+                if (hs == S_OK)
+                    ScriptStringOut(ssa, 8, 8, 0, NULL, 0, 0, FALSE);
+                ScriptStringFree(&ssa);
+                printf("  sso");
+                ink42();
+                clear();
+                TextOutW(dc, 8, 8, t, 3);
+                printf(" text");
+                ink42();
+                printf("\n");
+            }
+            ScriptFreeCache(&sc);
+            SelectObject(dc, old);
+            DeleteObject(font);
+        }
 }

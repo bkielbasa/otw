@@ -54,7 +54,7 @@ pub(super) fn cache_raster(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: 
 }
 
 /// Whether the DC's font is a raster one: ScriptTextOut draws with the
-/// DC's font as it is, a raster font's glyphs as its characters, whatever
+/// DC's font as it is, a raster font's glyphs as its bytes (#1442), whatever
 /// the cache was made for (#1376: an Arial cache's glyphs 36 69 3 70 71
 /// drawn on MS Sans Serif's DC as those characters).
 pub(super) fn dc_raster(ctx: &ApiContext, hdc: u32) -> bool {
@@ -88,27 +88,29 @@ pub fn raster_font_properties(font: &gdi::LogFont) -> [u16; 4] {
     [0x20, raster_default(font), 0x20, 0xFFFF]
 }
 
-/// The glyph a bitmap face draws a character it lacks as, the face's
-/// tmDefaultChar's: MS Sans Serif's is its byte 0x81 (129), System's,
-/// MS Serif's, Courier's, Fixedsys' and Small Fonts' their 0x80 (128;
-/// their tmDefaultChar is the euro sign, U+20AC, ScriptGetCMap giving
-/// it 128 and S_FALSE). Terminal's is its own at each strike (an OEM
-/// face, tmFirstChar 0, but 1 in the 12 and 24 pixel strikes): 96 at
-/// 8, 16 and 32 pixels, 31 at 18, and 288 (the space, 32, and 256) at
-/// 12 and 24. OTW's strikes are not Windows' (#1395): the face's
-/// strike is the one Windows would pick for the LOGFONT's height.
+/// The glyph a bitmap face draws a character it lacks as
+/// (`gdi::mixed::bitmap_default`, #1423).
 pub fn raster_default(font: &gdi::LogFont) -> u16 {
-    let name: Vec<u8> = font.face.iter().copied().take_while(|&b| b != 0).collect();
-    let name = String::from_utf8_lossy(&name).to_ascii_lowercase();
-    match name.as_str() {
-        "ms sans serif" | "helv" => 129,
-        "terminal" => match [8, 12, 16, 18, 24, 32].into_iter().rev().find(|&h| h <= if font.height == 0 { 16 } else { font.height.abs() }).unwrap_or(8) {
-            12 | 24 => 288,
-            18 => 31,
-            _ => 96,
-        },
-        _ => 128,
-    }
+    gdi::mixed::bitmap_default(font)
+}
+
+/// ScriptGetCMap's glyph of a character in a bitmap face and whether it
+/// is the default glyph (S_FALSE): its byte (`gdi::mixed::bitmap_glyph`,
+/// U+2022 149), the default glyph for one the face lacks. A character
+/// whose byte is the default glyph is S_FALSE too (on Windows, #1442:
+/// U+0081 in MS Sans Serif, 129, where the other faces give it S_OK).
+pub(super) fn raster_cmap(font: &gdi::LogFont, code: u32) -> (u16, bool) {
+    let glyph = gdi::mixed::bitmap_glyph(font, code).unwrap_or_else(|| raster_default(font));
+    (glyph, glyph == raster_default(font))
+}
+
+/// The character a bitmap face's glyph advances as in ScriptPlace and
+/// ScriptGetGlyphABCWidth (`gdi::mixed::bitmap_glyph_char`): one of 256
+/// or more as the space (on Windows, #1442: glyphs 256 to 65535 advance
+/// the space's width, 3 in MS Sans Serif, where the default glyph they
+/// are drawn as is 4 wide).
+pub(super) fn raster_placed_char(font: &gdi::LogFont, glyph: u16) -> u16 {
+    gdi::mixed::bitmap_glyph_char(font, glyph).unwrap_or(0x20)
 }
 /// Whether ScriptShape refuses an item of this script on a raster font
 /// (USP_E_SCRIPT_NOT_IN_FONT): Windows does Hebrew's and Arabic's on the
@@ -120,20 +122,18 @@ pub(super) fn raster_lacks_script(s: u16) -> bool {
 }
 
 /// The glyph ScriptShape gives a raster font's character (#829, the
-/// System font on Windows): its code, the blank (32) for one of no width
-/// (LRM, an embedding code), the face's default glyph for one the face
-/// has not (an isolate, U+2067: 128 on the System font; every face's own
-/// in ScriptShape as in ScriptGetCMap, #1423: Helv 129, Terminal's by
-/// strike). Windows' glyph for a character the face has is its byte
-/// (U+2022: 149); OTW's is the code, which its drawing takes as the
-/// character.
+/// System font on Windows): ScriptGetCMap's (`raster_cmap`: its byte,
+/// U+2022 149, #1442; the face's default glyph for one the face has
+/// not, an isolate, U+2067: 128 on the System font, Helv 129, Terminal's
+/// by strike, #1423), the blank (32) for one of no width (LRM, an
+/// embedding code) and, in a face other than Terminal, for a C1 control
+/// character (on Windows, #1442: U+0081 and U+008D are 32 there and
+/// their bytes in Terminal, where U+0007 is the default glyph or 7).
 pub(super) fn raster_glyph(font: &gdi::LogFont, code: u16, zero_width: bool) -> u16 {
-    if zero_width {
+    if zero_width || ((0x80..=0x9F).contains(&code) && !gdi::mixed::bitmap_oem(font)) {
         0x20
-    } else if gdi::mixed::bitmap_byte(u32::from(code)).is_none() {
-        raster_default(font)
     } else {
-        code
+        raster_cmap(font, u32::from(code)).0
     }
 }
 

@@ -543,3 +543,34 @@ fn a_mirrored_bracket_is_the_faces_other_bracket() {
     assert_eq!((mirror_of(0x28), mirror_of(0x29), mirror_of(0x5B), mirror_of(0x7D), mirror_of(0xBB)), (Some(0x29), Some(0x28), Some(0x5D), Some(0x7B), Some(0xAB)));
     assert_eq!((mirror_of(0x61), mirror_of(0x2E)), (None, None));
 }
+
+/// A bitmap face's glyphs are its bytes in 1252, Terminal's too, both
+/// ways (usp1289.exe 1442, #1442; replayed whole by usp10's
+/// `raster_bytes_tests`).
+#[test]
+fn a_bitmap_faces_glyphs_are_its_bytes_both_ways() {
+    let sans = LogFont::named(b"MS Sans Serif", 0, 400);
+    let system = LogFont::named(b"System", 0, 400);
+    let terminal = LogFont::named(b"Terminal", 0, 400);
+    let terminal12 = LogFont::named(b"Terminal", -12, 400);
+    assert_eq!([sans.clone(), system.clone(), terminal.clone(), terminal12.clone()].map(|f| bitmap_glyph(&f, 0x2022)), [Some(149); 4]);
+    assert_eq!(bitmap_glyph(&sans, 0x192), Some(131));
+    // U+0007 is under the ANSI faces' first byte, Terminal's own.
+    assert_eq!(bitmap_glyph(&sans, 7), None);
+    assert_eq!(bitmap_glyph(&terminal, 7), Some(7));
+    assert_eq!(bitmap_glyph(&sans, 0x4E00), None);
+    assert_eq!([&sans, &system, &terminal, &terminal12].map(bitmap_default), [129, 128, 96, 288]);
+    // Back: the byte's character, the default character where the face
+    // has no glyph for the byte, none from 256 on.
+    assert_eq!(bitmap_glyph_char(&sans, 149), Some(0x2022));
+    assert_eq!(bitmap_glyph_char(&terminal, 149), Some(0x2022));
+    assert_eq!(bitmap_glyph_char(&system, 7), Some(0x20AC));
+    assert_eq!(bitmap_glyph_char(&system, 0x8D), Some(0x20AC));
+    assert_eq!(bitmap_glyph_char(&terminal, 0x8D), Some(0x8D));
+    assert_eq!(bitmap_glyph_char(&terminal12, 0), Some(0x20));
+    assert_eq!(bitmap_glyph_char(&terminal12, 255), Some(0x20));
+    assert_eq!(bitmap_glyph_char(&system, 256), None);
+    assert_eq!([0x100, 288, 8226, 0xFFFF].map(|g| bitmap_drawn_char(&system, g)), [0x20AC; 4]);
+    assert_eq!(bitmap_drawn_char(&terminal, 0xFFFF), 0x60);
+    assert_eq!(bitmap_drawn_char(&terminal12, 0xFFFF), 0x20);
+}
