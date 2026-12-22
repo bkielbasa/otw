@@ -129,10 +129,11 @@ pub(super) fn analyse(ctx: &ApiContext, hdc: u32, text: Vec<u16>, flags: u32, co
         analysis.fonts = vec![base.clone()];
     }
     let measure = |codes: &[u32]| raster_advances(ctx, hdc, codes);
+    let device = if analysis.outline { gdi::mixed::layout_on_dc(ctx, hdc, &[]).map(|(_, face)| face) } else { None };
     let shaper = if analysis.outline {
-        Shaper { fonts: &analysis.fonts, glyph_at, raster: None, face_kept: Some(&measure as &dyn Fn(&[u32]) -> Vec<i32>) }
+        Shaper { fonts: &analysis.fonts, glyph_at, raster: None, face_kept: Some(&measure as &dyn Fn(&[u32]) -> Vec<i32>), device: device.as_ref() }
     } else {
-        Shaper { fonts: &analysis.fonts, glyph_at, raster: if raster { Some(&measure as &dyn Fn(&[u32]) -> Vec<i32>) } else { None }, face_kept: None }
+        Shaper { fonts: &analysis.fonts, glyph_at, raster: if raster { Some(&measure as &dyn Fn(&[u32]) -> Vec<i32>) } else { None }, face_kept: None, device: None }
     };
     let runs = shape_items(&shaper, &shaping, &analysis.items, flags, &hidden, tabs, dx);
     analysis.runs = runs;
@@ -200,6 +201,10 @@ struct Shaper<'a> {
     /// characters in the bitmap face, which keeps a glyph that is a
     /// character of its own (`gdi::mixed::kept_byte`).
     face_kept: Option<&'a dyn Fn(&[u32]) -> Vec<i32>>,
+    /// That string's device face: its TrueType glyphs are shaped at the
+    /// device size, their advances and GOFFSETs scaled back to logical
+    /// units as the kept characters' are (#1289).
+    device: Option<&'a gdi::DeviceFont>,
 }
 
 /// Each item of a string shaped and placed, as ScriptStringAnalyse(SSA_GLYPHS)
@@ -278,7 +283,7 @@ fn shape_items(shaper: &Shaper, text: &[u16], items: &[Item], flags: u32, hidden
             None => shaped.glyphs.iter().zip(&shaped.visattrs).map(|(g, &attr)| if attr & ZERO_WIDTH != 0 || !g.visible { 0 } else { shaper.fonts[g.font].advance(g.glyph) }).collect(),
         };
         // GPOS: kerning and marks on their bases.
-        let offsets = if !glyphs.is_empty() && glyphs.len() == advances.len() {
+        let mut offsets = if !glyphs.is_empty() && glyphs.len() == advances.len() {
             let font = &shaper.fonts[font_k];
             let positions = shaping::position(tables(font), shaping::script_tag(item.analysis.script()), [0; 4], shaping::default_gpos(item.analysis.script()), &glyphs);
             shaping::placements(&positions, &glyphs, item.analysis.reversed(), &mut advances, font_scale(font))
@@ -303,6 +308,13 @@ fn shape_items(shaper: &Shaper, text: &[u16], items: &[Item], flags: u32, hidden
             for (g, &code) in codes.iter().enumerate() {
                 if code != 0 {
                     advances[g] = kept[g];
+                } else if let Some(device) = shaper.device {
+                    advances[g] = device.logical_x(advances[g]);
+                }
+            }
+            if let Some(device) = shaper.device {
+                for offset in &mut offsets {
+                    *offset = (device.logical_x(offset.0), device.logical_y(offset.1));
                 }
             }
         }
@@ -369,7 +381,7 @@ pub fn shape_gdi_line_with(linked: &ttfont::Linked, units: &[u16], how: &crate::
     let items = itemize_hidden(units, &hidden, &controls, how.classes);
     let text = substituted_text(units, &items);
     let glyph_at: HashMap<usize, LinkedGlyph> = linked.starts.iter().zip(&linked.glyphs).map(|(&start, &g)| (start, g)).collect();
-    let shaper = Shaper { fonts: &linked.fonts, glyph_at, raster: None, face_kept: None };
+    let shaper = Shaper { fonts: &linked.fonts, glyph_at, raster: None, face_kept: None, device: None };
     let flags = SSA_GLYPHS | SSA_FALLBACK;
     let runs = shape_items(&shaper, &text, &items, flags, &hidden, &(Vec::new(), 0, 0), dx);
     let levels: Vec<u8> = items.iter().map(|it| it.analysis.level()).collect();
@@ -586,8 +598,12 @@ fn draw_placed(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32,
 /// its GOFFSET.
 #[allow(clippy::too_many_arguments)]
 fn draw_raster(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32, y: i32, options: u32, rect: Option<gfx::Rect>, laid: &RasterLine<'_>) -> bool {
-    let Some((mixed, face)) = raster_mixed(ctx, hdc, laid) else { return false };
-    gdi::mixed::draw_laid(ctx, memory, hdc, x, y, options & (ETO_OPAQUE | ETO_CLIPPED), rect, &mixed, face, laid.advances, true) != 0
+    let Some((mixed, raster)) = raster_mixed(ctx, hdc, laid) else { return false };
+    // The advances are logical (`raster_advances`); the glyphs are drawn
+    // on the device, each at its logical place there, as TextOutW draws
+    // them (#1289).
+    let steps = raster.device_advances(laid.advances);
+    gdi::mixed::draw_laid(ctx, memory, hdc, x, y, options & (ETO_OPAQUE | ETO_CLIPPED), rect, &mixed, raster.face, &steps, true) != 0
 }
 
 /// A raster font's glyphs as `draw_raster` draws them.
@@ -603,13 +619,13 @@ pub struct RasterLine<'a> {
 /// A raster font's glyphs as pieces of a line in the DC's bitmap face
 /// (`gdi::mixed`): each character as ExtTextOutW(ETO_IGNORELANGUAGE)
 /// lays it out, each TrueType glyph (`outline`) of the fonts after
-/// those, a blank glyph nothing.
-pub fn raster_mixed(ctx: &ApiContext, hdc: u32, laid: &RasterLine<'_>) -> Option<(gdi::mixed::Mixed, &'static gfx::FontFace)> {
+/// those, a blank glyph nothing; its GOFFSETs on the device. And the
+/// DC's device font.
+pub fn raster_mixed(ctx: &ApiContext, hdc: u32, laid: &RasterLine<'_>) -> Option<(gdi::mixed::Mixed, gdi::DeviceFont)> {
     use gdi::mixed::Piece;
     let shown: Vec<u32> = laid.codes.iter().copied().filter(|&c| c != 0).collect();
     let units: Vec<u16> = shown.iter().flat_map(|&c| char::from_u32(c).unwrap_or('\u{FFFD}').encode_utf16(&mut [0; 2]).to_vec()).collect();
     let (chars, raster) = gdi::mixed::layout_on_dc_as(ctx, hdc, &units, false)?;
-    let face = raster.face;
     let mut fonts = chars.fonts.clone();
     let first = fonts.len();
     if laid.outline {
@@ -627,8 +643,10 @@ pub fn raster_mixed(ctx: &ApiContext, hdc: u32, laid: &RasterLine<'_>) -> Option
         })
         .collect();
     let n = pieces.len();
-    let offsets = if laid.outline { laid.offsets.to_vec() } else { vec![(0, 0); n] };
-    Some((gdi::mixed::Mixed { fonts, pieces, starts: (0..n).collect(), advances: laid.advances.to_vec(), units: n, shaped: Some((offsets, Vec::new())), rises: Vec::new() }, face))
+    // (GOFFSETs are logical; the pieces are drawn on the device.)
+    let device = |v: i32, scale: f64| gdi::half_up(f64::from(v) * scale);
+    let offsets = if laid.outline { laid.offsets.iter().map(|&(du, dv)| (device(du, raster.across), device(dv, raster.up))).collect() } else { vec![(0, 0); n] };
+    Some((gdi::mixed::Mixed { fonts, pieces, starts: (0..n).collect(), advances: laid.advances.to_vec(), units: n, shaped: Some((offsets, Vec::new())), rises: Vec::new() }, raster))
 }
 
 /// The code units and lpDx a raster run is drawn with: each glyph's

@@ -912,6 +912,8 @@ mod gdi_tests;
 #[cfg(test)]
 mod gdi_support;
 #[cfg(test)]
+mod raster_scaled_tests;
+#[cfg(test)]
 mod usp_guest_tests;
 #[cfg(test)]
 mod edit_tests;

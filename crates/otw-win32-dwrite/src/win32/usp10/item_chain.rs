@@ -138,8 +138,9 @@ pub(super) fn script_place(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[
     let mut advances = Vec::with_capacity(count);
     // fNoGlyphIndex on a raster font: the characters' advances in its
     // bitmap face, as GetTextExtentExPointW gives them, unshaped (they
-    // are Uniscribe's glyphs already, #798).
-    let raster = if analysis.no_glyph_index() { raster_dc(ctx, memory, hdc, psc).and_then(|dc| gdi::mixed::layout_on_dc_as(ctx, dc, &glyphs, false)).map(|(m, _)| m.unit_advances()) } else { None };
+    // are Uniscribe's glyphs already, #798); on a scaled DC each one's
+    // device advance scaled back on its own (#1289).
+    let raster = if analysis.no_glyph_index() { raster_dc(ctx, memory, hdc, psc).and_then(|dc| gdi::mixed::each_advance_on_dc(ctx, dc, &glyphs)) } else { None };
     for (k, (&glyph, &attr)) in glyphs.iter().zip(&visattrs).enumerate() {
         if attr & ZERO_WIDTH != 0 {
             advances.push(0);

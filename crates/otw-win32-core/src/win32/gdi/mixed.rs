@@ -316,6 +316,17 @@ pub fn layout_on_dc_dir(ctx: &ApiContext, hdc: u32, units: &[u16], dir: Option<b
     Some((logical(&raster, mixed), raster))
 }
 
+/// Each code unit's advance in the DC's bitmap face, unshaped, each
+/// device advance scaled back to logical units on its own, halves up
+/// (not the line's places, `logical`): what ScriptPlace gives a raster
+/// font's glyphs on a scaled DC (usp1289.c, #1289: MS Sans Serif's
+/// "Ab cd" where two device pixels are a unit 5 4 2 4 4, of 9 8 3 7 8).
+pub fn each_advance_on_dc(ctx: &ApiContext, hdc: u32, units: &[u16]) -> Option<Vec<i32>> {
+    let (raster, attrs) = dc_face(ctx, hdc)?;
+    let mixed = layout_dir(ctx, raster.face, &raster.font, device_extra(&raster, attrs.char_extra), units, None);
+    Some(mixed.unit_advances().into_iter().map(|a| raster.logical_x(a)).collect())
+}
+
 /// The TrueType fonts a bitmap face's line is shaped in: DejaVu Sans
 /// (`fallback_logfont`, at the face's device cell) and the fonts linked
 /// to it, for `units`.
