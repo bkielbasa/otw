@@ -38,6 +38,8 @@ pub fn close(ctx: &ApiContext, handle: u32) -> bool {
         sync.apcs.cancel(crate::win32::apc::TimerKey::Own(handle));
         sync.zombies.insert(handle);
         crate::kernel::terminate::forget_handle(shared.pid, handle);
+        // (No longer another process's to duplicate out, #1429.)
+        crate::win32::kobj::exported::withdraw(shared.pid, handle);
     }
     sweep(ctx);
     true
@@ -315,8 +317,14 @@ pub(super) fn create(ctx: &ApiContext, name: Option<String>, object: Object) -> 
             crate::kernel::terminate::note_handle(shared.pid, handle, id);
         }
     }
+    let exported = matches!(object, Object::Process { .. } | Object::Thread { .. } | Object::RemoteThread { .. });
     shared.sync.objects.insert(handle, object);
     shared.last_error = 0;
+    drop(shared);
+    if exported {
+        // For another process to duplicate out of this one (#1429).
+        crate::win32::ipc::export(ctx, handle);
+    }
     handle
 }
 

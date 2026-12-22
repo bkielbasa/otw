@@ -350,6 +350,10 @@ pub fn close_file(ctx: &ApiContext, handle: u32) -> bool {
         crate::win32::kernel32::set_bound_nul(ctx, handle, false);
         return ctx.shared.borrow_mut().file_paths.remove(&handle).is_some();
     }
+    // (A file or a file's mapping closed: no longer another process's to
+    // duplicate out of this one, #1429.)
+    let pid = ctx.shared.borrow().pid;
+    crate::win32::kobj::exported::withdraw(pid, handle);
     let file = ctx.shared.borrow_mut().files.remove(&handle);
     match file {
         Some(file) => {

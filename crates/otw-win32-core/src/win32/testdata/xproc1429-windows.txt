@@ -1,0 +1,20 @@
+section | pull no dup right: parent; child dup err 5
+section | pull same close source: parent source err 6; granted 0x000F0007; read ok; write ok; copy ok; up 0x000F001F; read ok; write ok; copy ok; same 0x000F0007
+filesection | pull no dup right: parent; child dup err 5
+filesection | pull same close source: parent source err 6; granted 0x000F0007; read ok; write ok; copy ok; up 0x000F001F; read ok; write ok; copy ok; same 0x000F0007
+event | pull no dup right: parent; child dup err 5
+event | pull same close source: parent source err 6; granted 0x001F0003; wait 0x0; set ok; up 0x001F0003; wait 0x0; set ok; same 0x001F0003
+mutex | pull no dup right: parent; child dup err 5
+mutex | pull same close source: parent source err 6; granted 0x001F0001; wait 0x0; release ok; up 0x001F0001; wait 0x0; release ok; same 0x001F0001
+semaphore | pull no dup right: parent; child dup err 5
+semaphore | pull same close source: parent source err 6; granted 0x001F0003; wait 0x0; release ok; up 0x001F0003; wait 0x0; release ok; same 0x001F0003
+process | pull pseudo reduced: parent; granted 0x00001000; is parent; id ok; exitcode ok; wait err 5; up 0x001FFFFF; id ok; exitcode ok; wait 0x102; same 0x00001000
+process | pull pseudo same: parent; granted 0x001FFFFF; is parent; id ok; exitcode ok; wait 0x102; up 0x001FFFFF; id ok; exitcode ok; wait 0x102; same 0x001FFFFF
+process | pull no dup right: parent; child dup err 5
+process | pull same close source: parent source err 6; granted 0x001FFFFF; id ok; exitcode ok; wait 0x102; up 0x001FFFFF; id ok; exitcode ok; wait 0x102; same 0x001FFFFF
+thread | pull pseudo reduced: parent; granted 0x00000800; is self; id ok; exitcode ok; wait err 5; up 0x001FFFFF; id ok; exitcode ok; wait 0x102; same 0x00000800
+thread | pull pseudo same: parent; granted 0x001FFFFF; is self; id ok; exitcode ok; wait 0x102; up 0x001FFFFF; id ok; exitcode ok; wait 0x102; same 0x001FFFFF
+thread | pull no dup right: parent; child dup err 5
+thread | pull same close source: parent source err 6; granted 0x001FFFFF; id ok; exitcode ok; wait 0x102; up 0x001FFFFF; id ok; exitcode ok; wait 0x102; same 0x001FFFFF
+file | pull no dup right: parent; child dup err 5
+file | pull same close source: parent source err 6; granted 0x0012019F; read ok; write ok; up err 5; same 0x0012019F

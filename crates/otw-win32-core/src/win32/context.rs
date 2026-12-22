@@ -312,6 +312,34 @@ fn own_last_error(ctx: &ApiContext, memory: &dyn GuestMemory, x64: bool) -> Opti
 /// The subsystem's entry point (`SystemCalls::call`), before what is done
 /// on the way out of a call.
 impl ApiContext {
+    /// Close this process's handles another process closed as it
+    /// duplicated them out (`kobj::exported`, #1429), as the program's own
+    /// CloseHandle would (a file's mapping for good, as a push with
+    /// DUPLICATE_CLOSE_SOURCE closes it, #1400); the thread's last error is
+    /// left as it was.
+    fn close_revoked(&self, memory: &mut dyn GuestMemory, x64: bool) {
+        let pid = self.shared.borrow().pid;
+        let revoked = crate::win32::kobj::exported::take_revoked(pid);
+        if revoked.is_empty() {
+            return;
+        }
+        let error = self.shared.borrow().last_error;
+        let teb_error = x64.then(|| memory.read_u32(memory.current_tib() + native::TEB_LAST_ERROR)).flatten();
+        let close = ImportName::ByName("CloseHandle".into());
+        for handle in revoked {
+            if self.shared.borrow().file_mappings.contains_key(&handle) {
+                crate::win32::xp::forget_mapping(self, memory, handle);
+                continue;
+            }
+            let args = crate::kernel::syscall::Args::from_wide(&[u64::from(handle)], x64);
+            let _ = self.call_subsystem(memory, "KERNEL32.dll", &close, &args, 0);
+        }
+        self.shared.borrow_mut().last_error = error;
+        if let Some(teb_error) = teb_error {
+            let _ = memory.write_u32(memory.current_tib() + native::TEB_LAST_ERROR, teb_error);
+        }
+    }
+
     fn call_subsystem(
         &self,
         memory: &mut dyn GuestMemory,
@@ -337,6 +365,10 @@ impl ApiContext {
         self.shared.borrow_mut().current_thread = memory.current_thread();
         // What other processes asked of this one's memory.
         remote::serve(self, memory);
+        // Its own handles another process closed as it duplicated them
+        // out of this one (DUPLICATE_CLOSE_SOURCE, #1429): closed now,
+        // before the call looks at its handles.
+        self.close_revoked(memory, args.x64());
         // A system service (a `syscall` of a 64-bit NTDLL's stubs, a
         // 32-bit one's `call edx` through its service table): marked while
         // it runs, so that what it does is not handed to a sandbox's

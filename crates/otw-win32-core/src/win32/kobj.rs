@@ -20,6 +20,8 @@ use std::{
 
 use crate::kernel::memory::SharedMemory;
 
+pub mod exported;
+
 /// Handles to shared objects start here (a process's own handles stay
 /// far below).
 pub const FIRST_HANDLE: u32 = 0x00A0_0000;
@@ -759,6 +761,8 @@ impl Kernel {
         }
         crate::win32::locks::with(|locks| locks.release(pid, None));
         crate::win32::shares::release(pid, None);
+        // Its own handles others could duplicate out of it (#1429).
+        exported::forget_process(pid);
     }
 
     pub fn new_pipe(&mut self, name: &str) -> u64 {

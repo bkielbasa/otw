@@ -1,9 +1,10 @@
 ---
 program: xproc1380.c
-issues: [1380]
+issues: [1380, 1429]
 prints: "What access a handle has in another process: put there by DuplicateHandle, duplicated out of its parent by the child, or inherited, for sections, events, mutexes, semaphores, process, thread and file handles (#1380)"
 kept_as:
   - crates/otw-win32-core/src/win32/testdata/xproc1380-windows.txt
+  - crates/otw-win32-core/src/win32/testdata/xproc1429-windows.txt
 ---
 
 # xproc1380: `xproc1380.c`
@@ -21,8 +22,16 @@ What it showed (64-bit and 32-bit alike, Server 2025 and 2022 alike):
 - SetEvent needs EVENT_MODIFY_STATE and ReleaseSemaphore SEMAPHORE_MODIFY_STATE (else ERROR_ACCESS_DENIED); ReleaseMutex needs no right (a handle that could not wait fails it with ERROR_NOT_OWNER). A wait needs SYNCHRONIZE; GetProcessId and GetExitCodeProcess PROCESS_QUERY_LIMITED_INFORMATION, GetThreadId and GetExitCodeThread THREAD_QUERY_LIMITED_INFORMATION (as `access1336.c` showed).
 - A file handle's mask: FILE_GENERIC_READ 0x120089 reads and does not write; a file opened for reading and writing reports 0x12019F.
 
+Round pull1429 (`xproc1380.exe pull1429`, #1429; kept as `testdata/xproc1429-windows.txt`, every line but the pointer size and exit code, the four runs the same; replayed by `sync::xproc_access_tests`) pulls only:
+
+- GetCurrentProcess duplicated out of the parent is the parent; GetCurrentThread duplicated out of it is the calling thread of the child itself (the pseudo thread handle is resolved in the caller), with the mask asked for (DUPLICATE_SAME_ACCESS: every right).
+- A parent opened without PROCESS_DUP_HANDLE (PROCESS_QUERY_LIMITED_INFORMATION) refuses every pull with ERROR_ACCESS_DENIED.
+- A DUPLICATE_SAME_ACCESS pull with DUPLICATE_CLOSE_SOURCE keeps the source's mask and closes the parent's handle, for every kind.
+- (The run also had a pull of a handle the parent closed before: Windows gave the value to CreateProcess's handles, so the child pulled those; the mode was dropped from the probe and its lines from the kept data.)
+
 ## Runs
 
 | Run | Date | Windows | Branch |
 | --- | --- | --- | --- |
 | 51078634763 | 2026-12-22 | Server 2025 and Server 2022, x64 and x86, the same output for each | `ci-1380` (deleted) |
+| 51144713308 | 2026-12-22 | Server 2025 and Server 2022, x64 and x86, round pull1429 (and the first round again, unchanged) | `ci-1429` (deleted) |

@@ -377,6 +377,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             if let Some(granted) = access::on_create_mapping(args[2]).filter(|_| !image) {
                 access::set_of(ctx, access::Kind::Section, handle, granted);
             }
+            // A file's: another process's to duplicate out of this one
+            // (#1429; published already with its rights if set above).
+            crate::win32::ipc::export(ctx, handle);
             ok(handle)
         }
         "MapViewOfFile" => {
@@ -682,6 +685,8 @@ pub fn duplicate_mapping(ctx: &ApiContext, handle: u32) -> Option<u32> {
     }
     drop(shared);
     crate::win32::mapped_file::duplicated(ctx, handle, copy);
+    // (Its rights, when less, are set by the caller: published again then.)
+    crate::win32::ipc::export(ctx, copy);
     Some(copy)
 }
 
@@ -738,6 +743,10 @@ pub fn take_in_mapping(ctx: &ApiContext, handle: u32, file: &std::fs::File, path
 pub fn forget_mapping(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32) {
     crate::win32::mapped_file::closed(ctx, memory, handle);
     let mut shared = ctx.shared.borrow_mut();
+    crate::win32::kobj::exported::withdraw(shared.pid, handle);
+    // (Closed: not read as another handle with its low bits cleared,
+    // `no_handle::untag`.)
+    shared.sync.closed_mark(handle);
     shared.file_mappings.remove(&handle);
     shared.file_mapping_protect.remove(&handle);
     shared.own_inheritable.remove(&handle);

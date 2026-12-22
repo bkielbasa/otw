@@ -84,7 +84,9 @@ pub fn known(ctx: &ApiContext, handle: u32) -> bool {
 /// stay as they are, and so does any value OTW handed out itself (its
 /// stand-ins and cookies are numbered one by one).
 pub fn untag(ctx: &ApiContext, handle: u32) -> u32 {
-    if handle & 3 == 0 || handle < 4 || handle >= 0xFFFF_FFF0 || known(ctx, handle) {
+    // (One it handed out and the program closed is that one too: it names
+    // no other handle with its bits cleared, #1429.)
+    if handle & 3 == 0 || handle < 4 || handle >= 0xFFFF_FFF0 || known(ctx, handle) || crate::win32::sync::was_closed(ctx, handle) {
         return handle;
     }
     let bare = handle & !3;

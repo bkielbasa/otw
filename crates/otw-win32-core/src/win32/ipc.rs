@@ -25,6 +25,8 @@ use crate::win32::{
 const ERROR_FILE_NOT_FOUND: u32 = 2;
 const ERROR_ACCESS_DENIED: u32 = 5;
 const ERROR_INVALID_HANDLE: u32 = 6;
+/// The right DuplicateHandle needs of its source process's handle.
+const PROCESS_DUP_HANDLE: u32 = 0x40;
 const ERROR_BROKEN_PIPE: u32 = 109;
 const ERROR_NO_DATA: u32 = 232;
 const ERROR_PIPE_BUSY: u32 = 231;
@@ -1328,6 +1330,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 return None;
             };
             let close_source = p(6) & 1 != 0;
+            // A handle to the source process opened without
+            // PROCESS_DUP_HANDLE: ERROR_ACCESS_DENIED, whatever the handle
+            // (`xproc1380.c` round pull1429, #1429).
+            if p(0) != u32::MAX && sync::access::denies(ctx, p(0), PROCESS_DUP_HANDLE) {
+                return fail(ERROR_ACCESS_DENIED, 0);
+            }
             if source == me && sync::was_closed(ctx, p(1)) {
                 // A handle the program closed (#305).
                 return fail(ERROR_INVALID_HANDLE, 0);
@@ -1400,18 +1408,22 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if source == me && target == me && !sync_object {
                 return None;
             }
-            // This process (its pseudo handle), or another this process has
-            // a handle of its own to, for another: a handle to it there,
-            // with the access asked for (#1380).
+            // The source process (its pseudo handle there: GetCurrentProcess
+            // duplicated out of another is that one, #1429), or another this
+            // process has a handle of its own to, for another: a handle to
+            // it there, with the access asked for (#1380).
             let own_process = match p(1) {
-                u32::MAX => Some((me, sync::access::ALL_ACCESS)),
+                u32::MAX => Some((source, sync::access::ALL_ACCESS)),
                 handle if source == me && sync::access::kind_of(ctx, handle) == Some(sync::access::Kind::Process) => {
                     sync::process_id(ctx, handle).map(|pid| (pid, sync::access::of(ctx, handle)))
                 }
                 _ => None,
             };
             // A thread of this process's or one it has a handle to (#1400):
-            // a handle to it there, as for a process.
+            // a handle to it there, as for a process. The pseudo handle is
+            // the calling thread whichever the source process (duplicated
+            // out of another, it is not one of that one's: `xproc1380.c`
+            // round pull1429, #1429).
             let own_thread = match p(1) {
                 0xFFFF_FFFE => Some((memory.current_thread(), me, sync::access::ALL_ACCESS)),
                 handle if source == me && sync::access::kind_of(ctx, handle) == Some(sync::access::Kind::Thread) => {
@@ -1419,7 +1431,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 }
                 _ => None,
             };
-            if let Some((id, pid, source_access)) = own_thread.filter(|_| source == me) {
+            if let Some((id, pid, source_access)) = own_thread {
                 let new = kobj::with(|k| {
                     let new = k.thread_handle(target, id, pid);
                     if p(5) != 0 {
@@ -1439,7 +1451,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 }
                 return ok(1);
             }
-            if let Some((pid, source_access)) = own_process.filter(|_| source == me) {
+            if let Some((pid, source_access)) = own_process {
                 let new = kobj::with(|k| k.process_handle(target, pid));
                 sync::access::grant_in(target, new, sync::access::Kind::Process, source_access, p(4), p(6));
                 if close_source && p(1) != u32::MAX {
@@ -1449,6 +1461,23 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                     let _ = memory.write_ptr(p(3), new as u64);
                 }
                 return ok(1);
+            }
+            if source != me {
+                // Another process's own process, thread, file or file's
+                // mapping handle, as it published it (#1429).
+                match pull(source, p(1), target, p(4), p(5) != 0, p(6)) {
+                    Ok(new) => {
+                        if trace(ctx) {
+                            eprintln!("[ipc {me}] DuplicateHandle {:#x} out of {source} into {target} = {new:#x}", p(1));
+                        }
+                        if p(3) != 0 {
+                            let _ = memory.write_ptr(p(3), u64::from(new));
+                        }
+                        return ok(1);
+                    }
+                    Err(Some(error)) => return fail(error, 0),
+                    Err(None) => {}
+                }
             }
             if source == me && sync::share(ctx, p(1)) {
                 // An event, mutex or semaphore of this process: its state
@@ -1525,6 +1554,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                     });
                     crate::win32::shares::with(|s| s.duplicate((me, p(1)), (target, new)));
                     if close_source {
+                        kobj::exported::withdraw(me, p(1));
                         let closed = {
                             let mut shared = ctx.shared.borrow_mut();
                             shared.file_paths.remove(&p(1));
@@ -1793,6 +1823,138 @@ pub fn adopt_files(ctx: &ApiContext, args: &[u64]) {
             Some(Given::Mapping(file, path, size, protect)) => crate::win32::xp::take_in_mapping(ctx, handle, &file, &path, size, protect),
             None => {}
         }
+    }
+}
+
+/// Publish this process's own `handle` (a process, a thread, an open file
+/// or a file's mapping) for another process to duplicate out of it
+/// (`kobj::exported`, #1429), or, once published, its access as it is
+/// now. A handle of `kobj`'s and one of another kind are left alone.
+pub fn export(ctx: &ApiContext, handle: u32) {
+    use crate::win32::kobj::exported::{self, Exported};
+    use sync::access::{self, Kind};
+    let me = pid(ctx);
+    if handle == 0 || handle >= kobj::FIRST_HANDLE {
+        return;
+    }
+    enum Found {
+        Process(u32),
+        Thread(u32, u32),
+        File,
+        Mapping,
+    }
+    let found = {
+        let shared = ctx.shared.borrow();
+        match shared.sync.objects.get(&handle) {
+            Some(&sync::Object::Process { pid, thread: None, .. }) => Some(Found::Process(pid)),
+            Some(&sync::Object::Process { pid, thread: Some(id), .. }) => Some(Found::Thread(id, pid)),
+            Some(&sync::Object::Thread { id, .. }) => Some(Found::Thread(id, me)),
+            Some(&sync::Object::RemoteThread { id, pid }) => Some(Found::Thread(id, pid)),
+            Some(_) => None,
+            None if shared.file_mappings.get(&handle).is_some_and(|&(file, _)| file != 0) && !shared.image_mappings.contains(&handle) => Some(Found::Mapping),
+            None if shared.files.contains_key(&handle) => Some(Found::File),
+            None => None,
+        }
+    };
+    let Some(found) = found else { return };
+    let granted = match found {
+        Found::Process(_) | Found::Thread(..) => Some(access::of(ctx, handle)),
+        Found::Mapping => Some(access::of_kind(ctx, Kind::Section, handle)),
+        Found::File => access::file_of(ctx, handle),
+    };
+    if exported::set_access(me, handle, granted) {
+        return;
+    }
+    let object = match found {
+        Found::Process(pid) => Exported::Process { pid },
+        Found::Thread(id, pid) => Exported::Thread { id, pid },
+        Found::Mapping => match crate::win32::xp::give_mapping(ctx, handle) {
+            Some(Object::FileMapping { file, path, size, protect }) => Exported::FileMapping { file, path, size, protect },
+            _ => return,
+        },
+        Found::File => {
+            let shared = ctx.shared.borrow();
+            let Some(file) = shared.files.get(&handle).and_then(|f| f.try_clone().ok()) else { return };
+            Exported::File { file: std::sync::Arc::new(file), path: shared.file_paths.get(&handle).cloned().unwrap_or_default() }
+        }
+    };
+    exported::publish(me, handle, object, granted);
+}
+
+/// DuplicateHandle of process `source`'s own `handle` (another process's,
+/// published: `export`) into process `target`, asking for `desired` with
+/// `options` (#1429): a handle there to the same object, granted by the
+/// rules of a push (#1380), the source's closed with DUPLICATE_CLOSE_SOURCE
+/// (it closes it itself at its next call, `kobj::exported`). The copy's
+/// number, or the error: None when `handle` is none `source` published.
+/// Only `kobj::exported`'s lock and then `kobj`'s are taken, one at a time:
+/// `source` is not asked, and may be waiting on the caller meanwhile.
+fn pull(source: u32, handle: u32, target: u32, desired: u32, inherit: bool, options: u32) -> Result<u32, Option<u32>> {
+    use crate::win32::kobj::exported::{self, Exported};
+    use sync::access::{self, Kind};
+    let close = options & 1 != 0;
+    let (object, granted) = exported::duplicate_out(source, handle, false).ok_or(None)?;
+    // A file's copy may have no right its source had not (#1400): refused
+    // before anything is closed.
+    let file_rights = match &object {
+        Exported::File { .. } => match granted.map(|granted| access::on_duplicate_file(granted, desired, options)) {
+            Some(Err(error)) => return Err(Some(error)),
+            Some(Ok(rights)) => Some(rights),
+            None => None,
+        },
+        _ => None,
+    };
+    if close {
+        // (Taken away now; gone in between, the copy is made all the same.)
+        let _ = exported::duplicate_out(source, handle, true);
+    }
+    let kind = match &object {
+        Exported::Process { .. } => Some(Kind::Process),
+        Exported::Thread { .. } => Some(Kind::Thread),
+        Exported::FileMapping { .. } => Some(Kind::Section),
+        Exported::File { .. } => None,
+    };
+    let is_file = kind.is_none();
+    let new = kobj::with(|k| {
+        let new = match object {
+            Exported::Process { pid } => k.process_handle(target, pid),
+            Exported::Thread { id, pid } => k.thread_handle(target, id, pid),
+            Exported::File { file, path } => k.create(target, Object::File { file, path }),
+            Exported::FileMapping { file, path, size, protect } => k.create(target, Object::FileMapping { file, path, size, protect }),
+        };
+        if inherit {
+            k.set_inheritable(target, new, true);
+        }
+        if is_file {
+            k.set_file_access(target, new, file_rights);
+        }
+        new
+    });
+    if let Some(kind) = kind {
+        let every = if kind == Kind::Section { access::SECTION_ALL_ACCESS } else { access::ALL_ACCESS };
+        access::grant_in(target, new, kind, granted.unwrap_or(every), desired, options);
+    }
+    if is_file {
+        // Its share modes go with it; with DUPLICATE_CLOSE_SOURCE, the
+        // source's go (and its locks) as its handle closes.
+        crate::win32::shares::with(|s| s.duplicate((source, handle), (target, new)));
+        if close {
+            crate::win32::shares::release(source, Some(handle));
+            crate::win32::locks::with(|locks| locks.release(source, Some(handle)));
+        }
+    }
+    Ok(new)
+}
+
+/// Publish every handle of this process's `export` takes: a new process's
+/// inherited ones (`spawn::Child::state`).
+pub fn export_all(ctx: &ApiContext) {
+    let handles: Vec<u32> = {
+        let shared = ctx.shared.borrow();
+        shared.sync.objects.keys().chain(shared.files.keys()).chain(shared.file_mappings.keys()).copied().collect()
+    };
+    for handle in handles {
+        export(ctx, handle);
     }
 }
 

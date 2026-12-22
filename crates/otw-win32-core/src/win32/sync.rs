@@ -282,6 +282,13 @@ impl SyncState {
         }
     }
 
+    /// The process's handle of another kind (a file's mapping) was closed
+    /// for good: a later use fails with ERROR_INVALID_HANDLE, as one of its
+    /// own objects' does (#305, #1429).
+    pub fn closed_mark(&mut self, handle: u32) {
+        self.closed.insert(handle);
+    }
+
     /// A thread's last error.
     pub fn last_error_of(&self, thread: u32) -> u32 {
         self.last_errors.get(&thread).copied().unwrap_or(0)

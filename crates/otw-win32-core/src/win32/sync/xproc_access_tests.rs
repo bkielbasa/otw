@@ -11,9 +11,11 @@
 //! Each case runs with two processes in the harness: the parent's state,
 //! and the child's `spawn::prepare` made. A thread handle, a file's
 //! mapping (`xp`) and a file go into the child and are inherited with
-//! their access (#1400). Not replayed: a process, thread, file or file's
-//! mapping handle duplicated out of another process (`travels`), as these
-//! live in that process's own state, which another process cannot reach.
+//! their access (#1400), and the child duplicates them out of its parent
+//! as the parent published them (`kobj::exported`, #1429). Round pull1429
+//! (`testdata/xproc1429-windows.txt`, `PULLS`) adds the pseudo handles
+//! duplicated out of another process, a source process handle without
+//! PROCESS_DUP_HANDLE and DUPLICATE_CLOSE_SOURCE on a pull.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -76,14 +78,10 @@ const MODES: &[&str] = &[
     "inherit list reduced",
 ];
 
-/// Whether OTW can hand a handle of `kind` to another process the way
-/// `mode` does (see the top).
-fn travels(kind: &str, mode: &str) -> bool {
-    match kind {
-        "filesection" | "file" | "thread" | "process" => !mode.starts_with("pull"),
-        _ => true,
-    }
-}
+/// Round pull1429's modes (`testdata/xproc1429-windows.txt`, #1429).
+const PULLS: &[&str] = &["pull pseudo reduced", "pull pseudo same", "pull no dup right", "pull same close source"];
+
+const WINDOWS_1429: &str = include_str!("../testdata/xproc1429-windows.txt");
 
 struct Proc {
     ctx: ApiContext,
@@ -228,10 +226,12 @@ impl Proc {
 /// The child's part of a case: its line, as the probe's `child` prints it.
 fn child_line(child: &mut Proc, kind: &Kind, mode: &str, value: u64, parent: u32) -> String {
     let me = child.me();
+    let pseudo = mode.contains("pseudo");
+    let mut is = String::new();
     let handle = if mode.starts_with("pull") {
-        let (access, mut options) = if mode.contains("pull reduced") {
+        let (access, mut options) = if mode.contains("pull reduced") || mode.contains("pseudo reduced") {
             (kind.reduced, 0)
-        } else if mode.contains("same") {
+        } else if mode.contains("same") || mode.contains("no dup right") {
             (0, 2)
         } else if mode.contains("maximum") {
             (0x0200_0000, 0)
@@ -243,20 +243,44 @@ fn child_line(child: &mut Proc, kind: &Kind, mode: &str, value: u64, parent: u32
         if mode.contains("close source") {
             options |= 1;
         }
-        let (process, error) = child.kernel32("OpenProcess", &[0x40, 0, u64::from(parent)]);
+        // (PROCESS_DUP_HANDLE, or PROCESS_QUERY_LIMITED_INFORMATION.)
+        let right = if mode.contains("no dup right") { 0x1000 } else { 0x40 };
+        let (process, error) = child.kernel32("OpenProcess", &[right, 0, u64::from(parent)]);
         if process == 0 {
             return format!("child open parent err {error}");
         }
+        // (The pseudo handles, as they are in any process.)
+        let value = match (pseudo, kind.name) {
+            (true, "process") => me,
+            (true, _) => me - 1,
+            _ => value,
+        };
         let pulled = child.dup(process, value, me, access, false, options);
         child.kernel32("CloseHandle", &[process]);
-        match pulled {
+        let handle = match pulled {
             Ok(handle) => handle,
             Err(error) => return format!("child dup err {error}"),
+        };
+        if pseudo && kind.name == "process" {
+            let id = child.kernel32("GetProcessId", &[handle]).0 as u32;
+            is = format!("; is {}", if id == child.pid() { "self" } else if id == parent { "parent" } else { "other" });
+        } else if pseudo {
+            let id = child.kernel32("GetThreadId", &[handle]).0 as u32;
+            let own = child.kernel32("GetCurrentThreadId", &[]).0 as u32;
+            let what = if id == own {
+                "self"
+            } else if child.kernel32("GetProcessIdOfThread", &[handle]).0 as u32 == parent {
+                "parent"
+            } else {
+                "other"
+            };
+            is = format!("; is {what}");
         }
+        handle
     } else {
         value
     };
-    let mut line = child.granted("granted", handle);
+    let mut line = child.granted("granted", handle) + &is;
     line += &child.actions(kind.name, handle);
     match child.dup_here(handle, kind.all, false, 0) {
         Ok(up) => {
@@ -300,6 +324,10 @@ fn case(parent: &mut Proc, kind: &Kind, mode: &str) -> String {
     ctx.shared.borrow_mut().x64 = parent.wide;
     let mut child = Proc { ctx, m: Views::new(if parent.wide { 8 } else { 4 }), wide: parent.wide, thread: 0, file: 0 };
     let child_pid = child.pid();
+    if mode.starts_with("pull pseudo") {
+        // (The child's thread making the call: GetCurrentThread's there.)
+        child.m.thread = crate::win32::tid::new_thread(child_pid);
+    }
     let mut value = source;
     if push {
         let (access, mut options) = if mode.contains("push reduced") || mode.contains("pseudo") {
@@ -350,9 +378,9 @@ fn case(parent: &mut Proc, kind: &Kind, mode: &str) -> String {
     format!("{head}; {child_says}")
 }
 
-/// The probe's lines OTW can replay, in its order, of OTW's answers.
-fn lines(wide: bool) -> Vec<String> {
-    let drive = crate::win32::crt::TestDir::drive(&format!("xproc1380-{wide}"));
+/// The probe's lines of `modes`, in its order, of OTW's answers.
+fn lines(wide: bool, round: &str, modes: &[&str]) -> Vec<String> {
+    let drive = crate::win32::crt::TestDir::drive(&format!("{round}-{wide}"));
     ::std::fs::write(drive.join("xproc1380-f.bin"), vec![0u8; SIZE as usize]).unwrap();
     let ctx = ApiContext::default();
     let pid = kobj::with(|k| k.new_pid(0, false));
@@ -368,8 +396,8 @@ fn lines(wide: bool) -> Vec<String> {
     parent.file = parent.open();
     let mut out = Vec::new();
     for kind in KINDS {
-        for &mode in MODES {
-            if mode.contains("pseudo") && kind.name != "process" && kind.name != "thread" || !travels(kind.name, mode) {
+        for &mode in modes {
+            if mode.contains("pseudo") && kind.name != "process" && kind.name != "thread" {
                 continue;
             }
             out.push(case(&mut parent, kind, mode));
@@ -378,17 +406,10 @@ fn lines(wide: bool) -> Vec<String> {
     out
 }
 
-/// Each of `ours` against Windows' line of the same case, every
-/// difference told.
-fn replay(ours: &[String]) {
-    let windows: Vec<String> = WINDOWS
-        .lines()
-        .filter(|line| {
-            let (kind, rest) = line.split_once(" | ").unwrap();
-            travels(kind, rest.split_once(':').unwrap().0)
-        })
-        .map(str::to_string)
-        .collect();
+/// Each of `ours` against Windows' line of the same case (of `windows`),
+/// every difference told.
+fn replay(ours: &[String], windows: &str) {
+    let windows: Vec<String> = windows.lines().map(str::to_string).collect();
     let differ: Vec<String> = ours.iter().zip(&windows).filter(|(o, w)| o != w).map(|(o, w)| format!("\n ours: {o}\n Windows: {w}")).collect();
     assert!(differ.is_empty(), "{} lines differ:{}", differ.len(), differ.concat());
     assert_eq!(ours.len(), windows.len());
@@ -396,12 +417,69 @@ fn replay(ours: &[String]) {
 
 #[test]
 fn a_64_bit_programs_handles_keep_their_access_in_another_process_as_on_windows() {
-    replay(&lines(true));
+    replay(&lines(true, "xproc1380", MODES), WINDOWS);
 }
 
 #[test]
 fn a_32_bit_programs_handles_keep_their_access_in_another_process_as_on_windows() {
-    replay(&lines(false));
+    replay(&lines(false, "xproc1380", MODES), WINDOWS);
+}
+
+/// Round pull1429: the pseudo handles duplicated out of another process
+/// (GetCurrentProcess is that process, GetCurrentThread the caller's own
+/// thread), a source process handle without PROCESS_DUP_HANDLE refused,
+/// and DUPLICATE_CLOSE_SOURCE closing the source's handle (#1429).
+#[test]
+fn a_64_bit_programs_pulls_out_of_another_process_go_as_on_windows() {
+    replay(&lines(true, "xproc1429", PULLS), WINDOWS_1429);
+}
+
+#[test]
+fn a_32_bit_programs_pulls_out_of_another_process_go_as_on_windows() {
+    replay(&lines(false, "xproc1429", PULLS), WINDOWS_1429);
+}
+
+/// #1429: a pull reads what the source process published, never asks the
+/// source itself: here the source's host thread waits on the puller (as a
+/// sandboxed child may wait on its broker) for the whole pull, and its
+/// process handle comes out with its access all the same.
+#[test]
+fn a_handle_is_duplicated_out_of_a_process_whose_thread_waits_on_the_puller() {
+    let (made, handed) = ::std::sync::mpsc::channel();
+    let (pulled, done) = ::std::sync::mpsc::channel::<()>();
+    let source = ::std::thread::spawn(move || {
+        let ctx = ApiContext::default();
+        let pid = kobj::with(|k| k.new_pid(0, false));
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            shared.x64 = true;
+            shared.pid = pid;
+        }
+        let mut source = Proc { ctx, m: Views::new(8), wide: true, thread: 0, file: 0 };
+        let me = source.me();
+        let reduced = source.dup_here(me, 0x1000, false, 0).unwrap();
+        made.send((pid, reduced)).unwrap();
+        done.recv().unwrap();
+        kobj::with(|k| k.close_all(pid));
+    });
+    let (source_pid, handle) = handed.recv().unwrap();
+    let ctx = ApiContext::default();
+    let pid = kobj::with(|k| k.new_pid(0, false));
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        shared.x64 = true;
+        shared.pid = pid;
+    }
+    let mut puller = Proc { ctx, m: Views::new(8), wide: true, thread: 0, file: 0 };
+    let me = puller.me();
+    let process = puller.kernel32("OpenProcess", &[0x40, 0, u64::from(source_pid)]).0;
+    assert_ne!(process, 0);
+    let copy = puller.dup(process, handle, me, 0, false, 2).expect("pulled");
+    assert_eq!(puller.granted("granted", copy), "granted 0x00001000");
+    assert_eq!(puller.kernel32("GetProcessId", &[copy]).0 as u32, source_pid);
+    pulled.send(()).unwrap();
+    source.join().unwrap();
+    kobj::with(|k| k.close_all(pid));
 }
 
 /// The bug of #1380: Chromium's (Firefox's) shared memory hands its child

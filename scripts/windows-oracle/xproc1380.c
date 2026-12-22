@@ -26,6 +26,14 @@
  * the handle value travels in xproc1380-h.txt, the child's line in
  * xproc1380-o.txt. GetLastError is set to 0 before each call.
  *
+ * Round pull1429 (`xproc1380.exe pull1429`, #1429): only pulls, each kind
+ * with the modes of `pulls`: the pseudo handles (GetCurrentProcess,
+ * GetCurrentThread) duplicated out of the parent (whose process or thread
+ * the copy is: `is self`, `is parent`, `is other`), the parent opened
+ * without PROCESS_DUP_HANDLE, and a DUPLICATE_SAME_ACCESS pull with
+ * DUPLICATE_CLOSE_SOURCE. (A handle the parent closed before the child
+ * pulls it is not measurable so: CreateProcess's handles take its value.)
+ *
  * cl /nologo /W3 /MT xproc1380.c */
 #define _CRT_SECURE_NO_WARNINGS
 #include <windows.h>
@@ -59,6 +67,11 @@ static const char *modes[] = {
     "pull reduced", "pull same", "pull same of reduced", "pull zero", "pull maximum", "pull all of reduced",
     "pull reduced close source",
     "inherit full", "inherit reduced", "inherit list reduced",
+};
+
+/* Round pull1429's modes. */
+static const char *pulls[] = {
+    "pull pseudo reduced", "pull pseudo same", "pull no dup right", "pull same close source",
 };
 
 static const KIND *kind_named(const char *name) {
@@ -165,10 +178,12 @@ static int child(const char *kind_name, const char *mode, DWORD parent_id) {
     out = fopen("xproc1380-o.txt", "w");
     if (!kind || !out) return 2;
     if (!strncmp(mode, "pull", 4)) {
-        HANDLE parent = OpenProcess(PROCESS_DUP_HANDLE, FALSE, parent_id);
+        BOOL pseudo = strstr(mode, "pseudo") != NULL;
+        HANDLE parent = OpenProcess(strstr(mode, "no dup right") ? PROCESS_QUERY_LIMITED_INFORMATION : PROCESS_DUP_HANDLE, FALSE, parent_id);
         DWORD access = 0, options = 0;
-        if (strstr(mode, "pull reduced")) access = kind->reduced;
-        else if (strstr(mode, "same")) options = DUPLICATE_SAME_ACCESS;
+        if (pseudo) value = !strcmp(kind->name, "process") ? GetCurrentProcess() : GetCurrentThread();
+        if (strstr(mode, "pull reduced") || strstr(mode, "pseudo reduced")) access = kind->reduced;
+        else if (strstr(mode, "same") || strstr(mode, "no dup right")) options = DUPLICATE_SAME_ACCESS;
         else if (strstr(mode, "maximum")) access = MAXIMUM_ALLOWED;
         else if (strstr(mode, "all of")) access = kind->all;
         if (strstr(mode, "close source")) options |= DUPLICATE_CLOSE_SOURCE;
@@ -184,10 +199,18 @@ static int child(const char *kind_name, const char *mode, DWORD parent_id) {
             return 0;
         }
         CloseHandle(parent);
+        granted("granted", h);
+        if (pseudo && !strcmp(kind->name, "process")) {
+            DWORD id = GetProcessId(h);
+            fprintf(out, "; is %s", id == GetCurrentProcessId() ? "self" : id == parent_id ? "parent" : "other");
+        } else if (pseudo) {
+            DWORD id = GetThreadId(h), owner = GetProcessIdOfThread(h);
+            fprintf(out, "; is %s", id == GetCurrentThreadId() ? "self" : owner == parent_id ? "parent" : "other");
+        }
     } else {
         h = value;
+        granted("granted", h);
     }
-    granted("granted", h);
     actions(kind->name, h);
     SetLastError(0);
     if (DuplicateHandle(GetCurrentProcess(), h, GetCurrentProcess(), &up, kind->all, FALSE, 0)) {
@@ -367,11 +390,16 @@ int main(int argc, char **argv) {
     WriteFile(file, zeros, SIZE, &written, NULL);
     file_handle = file;
     sleeper_thread = CreateThread(NULL, 0, sleeper, NULL, 0, NULL);
-    for (k = 0; k < sizeof kinds / sizeof kinds[0]; k++)
-        for (m = 0; m < sizeof modes / sizeof modes[0]; m++) {
-            if (strstr(modes[m], "pseudo") && strcmp(kinds[k].name, "process") && strcmp(kinds[k].name, "thread")) continue;
-            run_case(exe, &kinds[k], modes[m]);
-        }
+    {
+        BOOL round = argc == 2 && !strcmp(argv[1], "pull1429");
+        const char **list = round ? pulls : modes;
+        size_t count = round ? sizeof pulls / sizeof pulls[0] : sizeof modes / sizeof modes[0];
+        for (k = 0; k < sizeof kinds / sizeof kinds[0]; k++)
+            for (m = 0; m < count; m++) {
+                if (strstr(list[m], "pseudo") && strcmp(kinds[k].name, "process") && strcmp(kinds[k].name, "thread")) continue;
+                run_case(exe, &kinds[k], list[m]);
+            }
+    }
     CloseHandle(file);
     DeleteFileA("xproc1380-f.bin");
     DeleteFileA("xproc1380-h.txt");

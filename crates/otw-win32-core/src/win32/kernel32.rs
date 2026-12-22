@@ -1226,6 +1226,9 @@ pub fn dispatch(
                 if let Some(kind) = access::kind_of(ctx, args[1]) {
                     access::set_of(ctx, kind, duplicate, access::on_duplicate(kind, access::of_kind(ctx, kind, args[1]), args[4], args[6]));
                 }
+                // (A file's copy: another process's to duplicate out of
+                // this one, #1429.)
+                crate::win32::ipc::export(ctx, duplicate);
                 // DUPLICATE_CLOSE_SOURCE: the source is closed (a file,
                 // or since #305 a process's or thread's handle).
                 if args[6] & 1 != 0 && args[1] < 0xFFFF_FFFE {

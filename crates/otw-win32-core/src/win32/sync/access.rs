@@ -225,12 +225,15 @@ pub fn set_of(ctx: &ApiContext, kind: Kind, handle: u32, granted: u32) {
     if set_kept(ctx, handle, (!every).then_some((true, granted))) {
         return;
     }
-    let mut shared = ctx.shared.borrow_mut();
-    if every {
-        shared.sync.section_access.remove(&handle);
-    } else {
-        shared.sync.section_access.insert(handle, granted);
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        if every {
+            shared.sync.section_access.remove(&handle);
+        } else {
+            shared.sync.section_access.insert(handle, granted);
+        }
     }
+    crate::win32::ipc::export(ctx, handle);
 }
 
 /// The access of this process's handle `handle` to an object of `kind`:
@@ -451,12 +454,16 @@ pub fn set(ctx: &ApiContext, handle: u32, granted: u32) {
         ctx.shared.borrow_mut().sync.access.remove(&handle);
         return;
     }
-    let mut shared = ctx.shared.borrow_mut();
-    if every {
-        shared.sync.access.remove(&handle);
-    } else {
-        shared.sync.access.insert(handle, granted);
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        if every {
+            shared.sync.access.remove(&handle);
+        } else {
+            shared.sync.access.insert(handle, granted);
+        }
     }
+    // (What another process duplicating it out of this one reads, #1429.)
+    crate::win32::ipc::export(ctx, handle);
 }
 
 /// The access of this process's handle `handle`: every right unless it
@@ -548,11 +555,16 @@ pub fn file_of(ctx: &ApiContext, handle: u32) -> Option<u32> {
 /// Keep `access` (None: every right) as this process's file handle
 /// `handle`'s.
 pub fn set_file(ctx: &ApiContext, handle: u32, access: Option<u32>) {
-    let mut shared = ctx.shared.borrow_mut();
-    match access {
-        Some(access) => shared.file_access.insert(handle, access),
-        None => shared.file_access.remove(&handle),
-    };
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        match access {
+            Some(access) => shared.file_access.insert(handle, access),
+            None => shared.file_access.remove(&handle),
+        };
+    }
+    // (CreateFile's file is another process's to duplicate out from now
+    // on, #1429.)
+    crate::win32::ipc::export(ctx, handle);
 }
 
 /// Whether this process's file handle `handle` was granted none of

@@ -1,5 +1,5 @@
 # What access a handle has in another process: pushed by DuplicateHandle,
-# pulled by the child, inherited (#1380).
+# pulled by the child, inherited (#1380); round pull1429: more pulls (#1429).
 # Built x64 and x86, run on Server 2025 and 2022.
 name: xproc1380
 on:
@@ -28,6 +28,8 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           cmd /c "bin\xproc1380-x86.exe > out\xproc1380-x86.txt 2>&1"
           "exit=$LASTEXITCODE" | Add-Content out\xproc1380-x86.txt
+          cmd /c "bin\xproc1380-x86.exe pull1429 > out\xproc1429-x86.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\xproc1429-x86.txt
       - uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: amd64
@@ -39,6 +41,8 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           cmd /c "bin\xproc1380-x64.exe > out\xproc1380-x64.txt 2>&1"
           "exit=$LASTEXITCODE" | Add-Content out\xproc1380-x64.txt
+          cmd /c "bin\xproc1380-x64.exe pull1429 > out\xproc1429-x64.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\xproc1429-x64.txt
       - uses: actions/upload-artifact@v4
         with:
           name: xproc1380-${{ matrix.os }}

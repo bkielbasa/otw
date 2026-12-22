@@ -753,6 +753,15 @@ impl Child {
                 }
             }
         }
+        // What it inherited: another process's to duplicate out of it
+        // (#1429).
+        let inherited = {
+            let state = shared.borrow();
+            !state.files.is_empty() || !state.sync.objects.is_empty() || !state.file_mappings.is_empty()
+        };
+        if inherited {
+            crate::win32::ipc::export_all(&crate::win32::ApiContext { shared: shared.clone(), ..Default::default() });
+        }
         shared
     }
 }
