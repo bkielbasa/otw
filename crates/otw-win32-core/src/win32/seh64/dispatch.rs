@@ -219,6 +219,10 @@ struct Dispatch {
     /// Raised inside a call of the system's that catches it itself: no
     /// frame handler and no filter is asked (`raise_to_vectored`).
     vectored_only: Option<VectoredOnly>,
+    /// A STATUS_NONCONTINUABLE_EXCEPTION raised after a continued
+    /// noncontinuable exception (`reraise`): the lowest stack pointer its
+    /// rounds may take before the stack is used up.
+    floor: Option<u32>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -244,6 +248,9 @@ enum Next {
     Resume,
     /// The process ends with this code.
     Terminate(u32),
+    /// A frame handler or the top-level filter continued a noncontinuable
+    /// exception: STATUS_NONCONTINUABLE_EXCEPTION is raised (`reraise`).
+    Reraise,
 }
 
 impl Dispatch {
@@ -284,6 +291,7 @@ impl Dispatch {
             boundary: None,
             filter_took: false,
             vectored_only: None,
+            floor: None,
         }
     }
 
@@ -307,13 +315,13 @@ impl Dispatch {
                 }
             }
             Stage::Frame => match returned {
-                // ExceptionContinueExecution.
+                // ExceptionContinueExecution: of a noncontinuable exception
+                // RtlDispatchException raises STATUS_NONCONTINUABLE_EXCEPTION
+                // instead, before any continue handler (#1431).
                 Some(0) => {
                     self.end_walk(ctx);
                     if self.flags & EH_NONCONTINUABLE != 0 {
-                        eprintln!("[eh] a handler continued a noncontinuable exception {:#010x}; terminating", self.code);
-                        release(ctx, self.pointers);
-                        return Next::Terminate(STATUS_NONCONTINUABLE_EXCEPTION);
+                        return Next::Reraise;
                     }
                     self.continuing(0, None)
                 }
@@ -329,8 +337,13 @@ impl Dispatch {
             },
             Stage::Filter => {
                 self.filter_took = returned.map(|r| r as u32 as i32) == Some(super::super::xp::EXCEPTION_EXECUTE_HANDLER);
-                // EXCEPTION_CONTINUE_EXECUTION: go on with the context.
-                if continued {
+                // EXCEPTION_CONTINUE_EXECUTION: go on with the context. (On
+                // Windows the filter answers for the `__except` around the
+                // thread's start: a frame's answer, a noncontinuable
+                // exception's raising STATUS_NONCONTINUABLE_EXCEPTION, #1431.)
+                if continued && self.flags & EH_NONCONTINUABLE != 0 {
+                    Next::Reraise
+                } else if continued {
                     self.continuing(0, None)
                 } else {
                     release(ctx, self.pointers);
@@ -351,6 +364,16 @@ impl Dispatch {
             None if self.vectored_only.is_some() => Next::Resume,
             None => {
                 let arm64 = memory.is_arm64();
+                if !arm64 {
+                    // The frames (and the filter after them) see the flags
+                    // without 0x02 to 0x40: RtlRaiseException's flags 0xFF
+                    // reach the vectored handlers whole, the frames as
+                    // 0x81 (`wait1382.c` round 3, #1431).
+                    let flags = memory.read_u32(self.record + 4).unwrap_or(0);
+                    if flags & 0x7E != 0 {
+                        let _ = memory.write_u32(self.record + 4, flags & !0x7E);
+                    }
+                }
                 self.work = alloc(ctx, ctx_size(arm64));
                 self.dc = alloc(ctx, dc_alloc_size(arm64));
                 if let Some(boundary) = self.boundary {
@@ -444,6 +467,81 @@ impl Dispatch {
     }
 }
 
+/// How far down the stack each STATUS_NONCONTINUABLE_EXCEPTION raised
+/// after a continued noncontinuable exception goes in a 64-bit process:
+/// Windows' frames for it (RtlRaiseException's record and context,
+/// KiUserExceptionDispatcher's, the handler's call) took 3312 bytes a
+/// round on Server 2025 (3296 on 2022), `wait1382.c` round 3 (#1431).
+pub const NONCONTINUABLE_ROUND_64: u32 = 3312;
+
+/// What is left of the stack under the lowest round: Windows' guard
+/// page and the room to dispatch the overflow.
+const STACK_RESERVE: u32 = 0x3000;
+
+/// A frame handler or the top-level filter continued a noncontinuable
+/// exception (`Next::Reraise`): RtlDispatchException raises
+/// STATUS_NONCONTINUABLE_EXCEPTION from inside the dispatch, as Windows
+/// does (`wait1382.c` round 3, #1431): flags 0x81 (noncontinuable,
+/// raised by software), no parameters, no chained record (x64 leaves
+/// ExceptionRecord 0), its address in NTDLL. It is dispatched like any
+/// other, the walk from the exception's context reaching the same frames,
+/// so a handler that continues it again gets another, each one round
+/// [`NONCONTINUABLE_ROUND_64`] further down the stack, its record and
+/// context placed there: the guest's stack is used up as on Windows, and
+/// when the next round would go under what is left of it (the TEB's
+/// DeallocationStack or StackLimit, else 1 MiB under the first round)
+/// the process ends with STATUS_ACCESS_VIOLATION, as it mostly did on
+/// Windows after the stack overflow its handlers saw. Each round is a
+/// step of the same loop (`run_nested`, `handler_returned`), never a
+/// nested call of OTW's. `dispatch` becomes the new exception's; the
+/// first step of it and the stack pointer under its record.
+fn reraise(ctx: &ApiContext, memory: &mut dyn GuestMemory, dispatch: &mut Dispatch, below: u32) -> (Next, u32) {
+    let nested = dispatch.boundary.is_some();
+    dispatch.end_walk(ctx);
+    release(ctx, dispatch.pointers);
+    let arm64 = memory.is_arm64();
+    let floor = dispatch.floor.unwrap_or_else(|| stack_floor(memory, below));
+    let next_below = below.wrapping_sub(NONCONTINUABLE_ROUND_64) & !0xF;
+    if next_below < floor || next_below > below {
+        eprintln!("[eh] the noncontinuable exception {:#010x} continued again and again: the stack is used up; terminating", dispatch.code);
+        return (Next::Terminate(STATUS_ACCESS_VIOLATION), below);
+    }
+    let original = memory.read_u64(dispatch.record + 0x10).unwrap_or(0);
+    let address = super::super::kernel32::import_thunk(ctx, "ntdll.dll", "RtlRaiseException").map(u64::from).unwrap_or(original);
+    let bytes = context64::record(STATUS_NONCONTINUABLE_EXCEPTION, EH_NONCONTINUABLE | EH_SOFTWARE_ORIGINATE, address, &[]);
+    let record = next_below + 0x30;
+    let context = (record + context64::RECORD_SIZE + 15) & !15;
+    let _ = memory.write_bytes(record, &bytes);
+    let (regs, unwound) = dispatch.beyond.clone();
+    ctx_write(memory, context, &regs, unwound);
+    if trace() {
+        eprintln!("[eh64] a noncontinuable {:#010x} continued: {STATUS_NONCONTINUABLE_EXCEPTION:#010x} at sp {next_below:#x}", dispatch.code);
+    }
+    if let Some(mut current) = memory.full_registers() {
+        set_reg_sp(arm64, &mut current, next_below as u64);
+        memory.set_full_registers(&current);
+    }
+    let mut again = Dispatch::new(ctx, memory, record, context);
+    again.floor = Some(floor);
+    again.boundary = nested.then_some(next_below);
+    *dispatch = again;
+    (dispatch.advance(ctx, memory, None), next_below)
+}
+
+/// The lowest stack pointer the rounds of [`reraise`] may take: above
+/// the bottom of the thread's stack by [`STACK_RESERVE`]; 1 MiB (the
+/// default stack) under `sp` when the TEB does not say.
+fn stack_floor(memory: &mut dyn GuestMemory, sp: u32) -> u32 {
+    let teb = memory.current_tib();
+    let limit = memory.read_u64(teb + 0x10).unwrap_or(0);
+    let deallocation = memory.read_u64(teb + 0x1478).unwrap_or(0);
+    let low = if deallocation != 0 && deallocation <= limit { deallocation } else { limit };
+    match u32::try_from(low) {
+        Ok(low) if teb != 0 && low != 0 && low < sp => low.saturating_add(STACK_RESERVE),
+        _ => sp.saturating_sub(0x10_0000).max(0x1_0000),
+    }
+}
+
 /// The name of the call a handler run in guest code returns into.
 pub const HANDLER_RETURN: &str = "OTW_HandlerReturn64";
 
@@ -482,11 +580,14 @@ fn handler_return_thunk(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Optio
 
 /// Each handler a nested call, the dispatch's steps in one go.
 fn run_nested(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut dispatch: Dispatch, count: usize) -> ApiOutcome {
-    dispatch.boundary = Some(memory.full_registers().map(|r| reg_sp(memory.is_arm64(), &r) as u32).unwrap_or(0));
+    let mut below = memory.full_registers().map(|r| reg_sp(memory.is_arm64(), &r) as u32).unwrap_or(0);
+    dispatch.boundary = Some(below);
     let taken_over = |memory: &mut dyn GuestMemory| memory.resume_pending() || memory.stopping();
     let mut next = dispatch.advance(ctx, memory, None);
     loop {
         match next {
+            // The next exception's dispatch, in this same loop.
+            Next::Reraise => (next, below) = reraise(ctx, memory, &mut dispatch, below),
             Next::Call(handler, args) => {
                 let result = memory.call_guest_at(handler, &args);
                 if taken_over(memory) {
@@ -572,7 +673,12 @@ pub(super) fn handler_returned(ctx: &ApiContext, memory: &mut dyn GuestMemory, c
     let Some(thunk) = handler_return_thunk(ctx, memory) else {
         return ApiOutcome { value: 0, wide: None, arg_count: count, exit_code: Some(STATUS_INVALID_DISPOSITION) };
     };
-    let next = dispatch.advance(ctx, memory, Some(regs.gpr[0]));
+    let (next, below) = match dispatch.advance(ctx, memory, Some(regs.gpr[0])) {
+        // STATUS_NONCONTINUABLE_EXCEPTION: its first handler runs next,
+        // under its record (#1431).
+        Next::Reraise => reraise(ctx, memory, &mut dispatch, below),
+        next => (next, below),
+    };
     run_in_guest(ctx, memory, dispatch, next, below, thunk, count)
 }
 

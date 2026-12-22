@@ -47,6 +47,8 @@ mod collided_tests;
 #[cfg(test)]
 mod guest_run_tests;
 #[cfg(test)]
+mod noncontinuable_tests;
+#[cfg(test)]
 mod test_support;
 #[cfg(test)]
 mod unhandled_tests;
@@ -65,6 +67,9 @@ const EH_UNWINDING: u32 = 0x2;
 const EH_EXIT_UNWIND: u32 = 0x4;
 const EH_TARGET_UNWIND: u32 = 0x20;
 const EH_COLLIDED_UNWIND: u32 = 0x40;
+/// EXCEPTION_SOFTWARE_ORIGINATE: an x64 process's RaiseException and
+/// RtlRaiseException set it in the record (`wait1382.c` round 3, #1431).
+const EH_SOFTWARE_ORIGINATE: u32 = 0x80;
 
 /// DISPATCHER_CONTEXT.ScopeIndex, on x64 and ARM64 alike.
 const DC_SCOPE_INDEX: u32 = 0x48;
@@ -74,6 +79,7 @@ const STATUS_LONGJUMP: u32 = 0x8000_0026;
 const STATUS_UNWIND_CONSOLIDATE: u32 = 0x8000_0029;
 const STATUS_NONCONTINUABLE_EXCEPTION: u32 = 0xC000_0025;
 const STATUS_INVALID_DISPOSITION: u32 = 0xC000_0026;
+const STATUS_ACCESS_VIOLATION: u32 = 0xC000_0005;
 
 const DISPATCHER_CONTEXT_SIZE: u32 = 0x50;
 const DISPATCHER_CONTEXT_ARM64_SIZE: u32 = 0x58;
@@ -543,7 +549,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let regs = caller(memory);
             let pc = reg_pc(arm64, &regs);
             let params: Vec<u64> = (0..arg(2).min(15)).map(|i| memory.read_u64(arg(3) as u32 + i as u32 * 8).unwrap_or(0)).collect();
-            let record = context64::record(arg(0) as u32, arg(1) as u32 & EH_NONCONTINUABLE, pc, &params);
+            // Of the flags only EXCEPTION_NONCONTINUABLE is kept (0xFFFFFFFF
+            // gives 0x81); x64 adds EXCEPTION_SOFTWARE_ORIGINATE (#1431).
+            let flags = (arg(1) as u32 & EH_NONCONTINUABLE) | if arm64 { 0 } else { EH_SOFTWARE_ORIGINATE };
+            let record = context64::record(arg(0) as u32, flags, pc, &params);
             let (record, context) = place(ctx, memory, &record, &regs, true);
             if trace() {
                 let module = module_of(ctx, memory, pc).map(|(base, _)| module_name(ctx, base)).unwrap_or_default();
@@ -559,7 +568,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         "RtlRaiseException" => {
             let regs = caller(memory);
-            let bytes = memory.read_bytes(arg(0) as u32, context64::RECORD_SIZE as usize).unwrap_or_default();
+            let mut bytes = memory.read_bytes(arg(0) as u32, context64::RECORD_SIZE as usize).unwrap_or_default();
+            // The record as given (its address and chained record too),
+            // EXCEPTION_SOFTWARE_ORIGINATE added on x64 (#1431).
+            if !memory.is_arm64() && bytes.len() >= 8 {
+                bytes[4] |= EH_SOFTWARE_ORIGINATE as u8;
+            }
             let (record, context) = place(ctx, memory, &bytes, &regs, true);
             Some(dispatch_and_finish(ctx, memory, record, context, count))
         }

@@ -703,3 +703,370 @@ closepend1000 event-unset close: 1
 closepend1000 event-unset veh: thread other code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000008 p1 h p2 ptr p3 0x0 p4 callback ret yes
 closepend1000 event-unset uef: thread other code 0xC000070A flags 129 n 5 p0 0xFFFFFFFFC0000008 p1 h p2 ptr p3 0x0 p4 callback ret yes
 closepend1000 event-unset exit: 0xC000070A
+x64 nc none raise1 veh #1: code 0xE0001431 flags 129 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x64 nc none raise1 exc #1: code 0xE0001431 flags 129 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x64 nc none raise1 uef #1: code 0xE0001431 flags 129 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x64 nc none raise1 exit: 0xE0001431
+x64 nc none raiseff veh #1: code 0xE0001431 flags 129 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x64 nc none raiseff exc #1: code 0xE0001431 flags 129 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x64 nc none raiseff uef #1: code 0xE0001431 flags 129 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x64 nc none raiseff exit: 0xE0001431
+x64 nc none raise0 veh #1: code 0xE0001431 flags 128 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x64 nc none raise0 exc #1: code 0xE0001431 flags 128 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x64 nc none raise0 uef #1: code 0xE0001431 flags 128 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x64 nc none raise0 exit: 0xE0001431
+x64 nc none rtl1 veh #1: code 0xE0001431 flags 129 n 2 p0 0x11 p1 0x22 addr first chain other sp 0
+x64 nc none rtl1 exc #1: code 0xE0001431 flags 129 n 2 p0 0x11 p1 0x22 addr first chain other sp 0
+x64 nc none rtl1 uef #1: code 0xE0001431 flags 129 n 2 p0 0x11 p1 0x22 addr first chain other sp 0
+x64 nc none rtl1 exit: 0xE0001431
+x64 nc none rtlff veh #1: code 0xE0001431 flags 255 n 2 p0 0x11 p1 0x22 addr first chain other sp 0
+x64 nc none rtlff exc #1: code 0xE0001431 flags 129 n 2 p0 0x11 p1 0x22 addr first chain other sp 0
+x64 nc none rtlff uef #1: code 0xE0001431 flags 129 n 2 p0 0x11 p1 0x22 addr first chain other sp 0
+x64 nc none rtlff exit: 0xE0001431
+x64 nc veh raise1 veh #1: code 0xE0001431 flags 129 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x64 nc veh raise1 vch #1: code 0xE0001431 flags 129 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x64 nc veh raise1 returned
+x64 nc veh raise1 end
+x64 nc veh raise1 exit: 0x0
+x64 nc veh raiseff veh #1: code 0xE0001431 flags 129 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x64 nc veh raiseff vch #1: code 0xE0001431 flags 129 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x64 nc veh raiseff returned
+x64 nc veh raiseff end
+x64 nc veh raiseff exit: 0x0
+x64 nc veh raise0 veh #1: code 0xE0001431 flags 128 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x64 nc veh raise0 vch #1: code 0xE0001431 flags 128 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x64 nc veh raise0 returned
+x64 nc veh raise0 end
+x64 nc veh raise0 exit: 0x0
+x64 nc veh rtl1 veh #1: code 0xE0001431 flags 129 n 2 p0 0x11 p1 0x22 addr first chain other sp 0
+x64 nc veh rtl1 vch #1: code 0xE0001431 flags 129 n 2 p0 0x11 p1 0x22 addr first chain other sp 0
+x64 nc veh rtl1 returned
+x64 nc veh rtl1 end
+x64 nc veh rtl1 exit: 0x0
+x64 nc veh rtlff veh #1: code 0xE0001431 flags 255 n 2 p0 0x11 p1 0x22 addr first chain other sp 0
+x64 nc veh rtlff vch #1: code 0xE0001431 flags 255 n 2 p0 0x11 p1 0x22 addr first chain other sp 0
+x64 nc veh rtlff returned
+x64 nc veh rtlff end
+x64 nc veh rtlff exit: 0x0
+x64 nc exc raise1 veh #1: code 0xE0001431 flags 129 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x64 nc exc raise1 exc #1: code 0xE0001431 flags 129 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x64 nc exc raise1 veh #2: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc exc raise1 exc #2: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc exc raise1 veh #3: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc exc raise1 exc #3: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc exc raise1 veh #4: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc exc raise1 exc #4: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc exc raise1 vch #1: code 0xC00000FD flags 0 n 2 p0 0x0 p1 0x8BF0A3000 addr ntdll.dll chain 0 sp 0
+x64 nc exc raise1 exit: 0xC0000005
+x64 nc exc raiseff veh #1: code 0xE0001431 flags 129 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x64 nc exc raiseff exc #1: code 0xE0001431 flags 129 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x64 nc exc raiseff veh #2: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc exc raiseff exc #2: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc exc raiseff veh #3: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc exc raiseff exc #3: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc exc raiseff veh #4: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc exc raiseff exc #4: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc exc raiseff vch #1: code 0xC00000FD flags 0 n 2 p0 0x0 p1 0x8DC4003000 addr ntdll.dll chain 0 sp 0
+x64 nc exc raiseff exit: 0xC0000005
+x64 nc exc raise0 veh #1: code 0xE0001431 flags 128 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x64 nc exc raise0 exc #1: code 0xE0001431 flags 128 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x64 nc exc raise0 vch #1: code 0xE0001431 flags 128 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x64 nc exc raise0 returned
+x64 nc exc raise0 end
+x64 nc exc raise0 exit: 0x0
+x64 nc exc rtl1 veh #1: code 0xE0001431 flags 129 n 2 p0 0x11 p1 0x22 addr first chain other sp 0
+x64 nc exc rtl1 exc #1: code 0xE0001431 flags 129 n 2 p0 0x11 p1 0x22 addr first chain other sp 0
+x64 nc exc rtl1 veh #2: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc exc rtl1 exc #2: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc exc rtl1 veh #3: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc exc rtl1 exc #3: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc exc rtl1 veh #4: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc exc rtl1 exc #4: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc exc rtl1 vch #1: code 0xC00000FD flags 0 n 2 p0 0x0 p1 0x1B776F3000 addr ntdll.dll chain 0 sp 0
+x64 nc exc rtl1 exit: 0xC0000005
+x64 nc exc rtlff veh #1: code 0xE0001431 flags 255 n 2 p0 0x11 p1 0x22 addr first chain other sp 0
+x64 nc exc rtlff exc #1: code 0xE0001431 flags 129 n 2 p0 0x11 p1 0x22 addr first chain other sp 0
+x64 nc exc rtlff veh #2: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc exc rtlff exc #2: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc exc rtlff veh #3: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc exc rtlff exc #3: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc exc rtlff veh #4: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc exc rtlff exc #4: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc exc rtlff vch #1: code 0xC00000FD flags 0 n 2 p0 0x0 p1 0x95E2803000 addr ntdll.dll chain 0 sp 0
+x64 nc exc rtlff exit: 0xC0000005
+x64 nc vchc raise1 veh #1: code 0xE0001431 flags 129 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x64 nc vchc raise1 exc #1: code 0xE0001431 flags 129 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x64 nc vchc raise1 veh #2: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc vchc raise1 exc #2: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc vchc raise1 veh #3: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc vchc raise1 exc #3: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc vchc raise1 veh #4: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc vchc raise1 exc #4: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc vchc raise1 vch #1: code 0xC00000FD flags 0 n 2 p0 0x1 p1 0x91EA443F88 addr ntdll.dll chain 0 sp 0
+x64 nc vchc raise1 exit: 0xC0000005
+x64 nc vchc raiseff veh #1: code 0xE0001431 flags 129 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x64 nc vchc raiseff exc #1: code 0xE0001431 flags 129 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x64 nc vchc raiseff veh #2: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc vchc raiseff exc #2: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc vchc raiseff veh #3: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc vchc raiseff exc #3: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc vchc raiseff veh #4: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc vchc raiseff exc #4: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc vchc raiseff vch #1: code 0xC00000FD flags 0 n 2 p0 0x0 p1 0x9EE6063000 addr ntdll.dll chain 0 sp 0
+x64 nc vchc raiseff exit: 0xC0000005
+x64 nc vchc raise0 veh #1: code 0xE0001431 flags 128 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x64 nc vchc raise0 exc #1: code 0xE0001431 flags 128 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x64 nc vchc raise0 vch #1: code 0xE0001431 flags 128 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x64 nc vchc raise0 returned
+x64 nc vchc raise0 end
+x64 nc vchc raise0 exit: 0x0
+x64 nc vchc rtl1 veh #1: code 0xE0001431 flags 129 n 2 p0 0x11 p1 0x22 addr first chain other sp 0
+x64 nc vchc rtl1 exc #1: code 0xE0001431 flags 129 n 2 p0 0x11 p1 0x22 addr first chain other sp 0
+x64 nc vchc rtl1 veh #2: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc vchc rtl1 exc #2: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc vchc rtl1 veh #3: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc vchc rtl1 exc #3: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc vchc rtl1 veh #4: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc vchc rtl1 exc #4: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc vchc rtl1 vch #1: code 0xC00000FD flags 0 n 2 p0 0x0 p1 0x2D94C63000 addr ntdll.dll chain 0 sp 0
+x64 nc vchc rtl1 exit: 0xC0000005
+x64 nc vchc rtlff veh #1: code 0xE0001431 flags 255 n 2 p0 0x11 p1 0x22 addr first chain other sp 0
+x64 nc vchc rtlff exc #1: code 0xE0001431 flags 129 n 2 p0 0x11 p1 0x22 addr first chain other sp 0
+x64 nc vchc rtlff veh #2: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc vchc rtlff exc #2: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc vchc rtlff veh #3: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc vchc rtlff exc #3: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc vchc rtlff veh #4: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc vchc rtlff exc #4: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc vchc rtlff vch #1: code 0xC00000FD flags 0 n 2 p0 0x0 p1 0xB491603000 addr ntdll.dll chain 0 sp 0
+x64 nc vchc rtlff exit: 0xC0000005
+x64 nc uef raise1 veh #1: code 0xE0001431 flags 129 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x64 nc uef raise1 exc #1: code 0xE0001431 flags 129 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x64 nc uef raise1 uef #1: code 0xE0001431 flags 129 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x64 nc uef raise1 veh #2: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc uef raise1 exc #2: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc uef raise1 uef #2: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc uef raise1 veh #3: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc uef raise1 exc #3: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc uef raise1 uef #3: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc uef raise1 veh #4: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc uef raise1 exc #4: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc uef raise1 uef #4: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc uef raise1 vch #1: code 0xC00000FD flags 0 n 2 p0 0x1 p1 0x1942E03FE0 addr KERNELBASE.dll chain 0 sp 0
+x64 nc uef raise1 exit: 0xC00000FD
+x64 nc uef raiseff veh #1: code 0xE0001431 flags 129 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x64 nc uef raiseff exc #1: code 0xE0001431 flags 129 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x64 nc uef raiseff uef #1: code 0xE0001431 flags 129 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x64 nc uef raiseff veh #2: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc uef raiseff exc #2: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc uef raiseff uef #2: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc uef raiseff veh #3: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc uef raiseff exc #3: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc uef raiseff uef #3: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc uef raiseff veh #4: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc uef raiseff exc #4: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc uef raiseff uef #4: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc uef raiseff exit: 0xC0000005
+x64 nc uef raise0 veh #1: code 0xE0001431 flags 128 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x64 nc uef raise0 exc #1: code 0xE0001431 flags 128 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x64 nc uef raise0 uef #1: code 0xE0001431 flags 128 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x64 nc uef raise0 vch #1: code 0xE0001431 flags 128 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x64 nc uef raise0 returned
+x64 nc uef raise0 end
+x64 nc uef raise0 exit: 0x0
+x64 nc uef rtl1 veh #1: code 0xE0001431 flags 129 n 2 p0 0x11 p1 0x22 addr first chain other sp 0
+x64 nc uef rtl1 exc #1: code 0xE0001431 flags 129 n 2 p0 0x11 p1 0x22 addr first chain other sp 0
+x64 nc uef rtl1 uef #1: code 0xE0001431 flags 129 n 2 p0 0x11 p1 0x22 addr first chain other sp 0
+x64 nc uef rtl1 veh #2: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc uef rtl1 exc #2: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc uef rtl1 uef #2: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc uef rtl1 veh #3: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc uef rtl1 exc #3: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc uef rtl1 uef #3: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc uef rtl1 veh #4: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc uef rtl1 exc #4: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc uef rtl1 uef #4: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc uef rtl1 vch #1: code 0xC00000FD flags 0 n 2 p0 0x1 p1 0x927F003FF8 addr KERNEL32.DLL chain 0 sp 0
+x64 nc uef rtl1 exit: 0xC00000FD
+x64 nc uef rtlff veh #1: code 0xE0001431 flags 255 n 2 p0 0x11 p1 0x22 addr first chain other sp 0
+x64 nc uef rtlff exc #1: code 0xE0001431 flags 129 n 2 p0 0x11 p1 0x22 addr first chain other sp 0
+x64 nc uef rtlff uef #1: code 0xE0001431 flags 129 n 2 p0 0x11 p1 0x22 addr first chain other sp 0
+x64 nc uef rtlff veh #2: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc uef rtlff exc #2: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc uef rtlff uef #2: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc uef rtlff veh #3: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc uef rtlff exc #3: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc uef rtlff uef #3: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc uef rtlff veh #4: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc uef rtlff exc #4: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc uef rtlff uef #4: code 0xC0000025 flags 129 n 0 addr ntdll.dll chain 0 sp 3312
+x64 nc uef rtlff vch #1: code 0xC00000FD flags 0 n 2 p0 0x1 p1 0xD208203FF8 addr ntdll.dll chain 0 sp 0
+x64 nc uef rtlff exit: 0xC0000005
+x64 nc none hw veh #1: code 0xC0000005 flags 0 n 2 p0 0x1 p1 0x0 addr first chain 0 sp 0
+x64 nc none hw exc #1: code 0xC0000005 flags 0 n 2 p0 0x1 p1 0x0 addr first chain 0 sp 0
+x64 nc none hw caught 0xC0000005
+x64 nc none hw end
+x64 nc none hw exit: 0x0
+x64 nc veh hw veh #1: code 0xC0000005 flags 0 n 2 p0 0x1 p1 0x0 addr first chain 0 sp 0
+x64 nc veh hw vch #1: code 0xC0000005 flags 0 n 2 p0 0x1 p1 0x0 addr first chain 0 sp 0
+x64 nc veh hw veh #2: code 0xC0000005 flags 0 n 2 p0 0x1 p1 0x0 addr first chain 0 sp 0
+x64 nc veh hw exc #1: code 0xC0000005 flags 0 n 2 p0 0x1 p1 0x0 addr first chain 0 sp 0
+x64 nc veh hw caught 0xC0000005
+x64 nc veh hw end
+x64 nc veh hw exit: 0x0
+x86 nc none raise1 veh #1: code 0xE0001431 flags 1 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x86 nc none raise1 exc #1: code 0xE0001431 flags 1 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x86 nc none raise1 uef #1: code 0xE0001431 flags 1 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x86 nc none raise1 exit: 0xE0001431
+x86 nc none raiseff veh #1: code 0xE0001431 flags 1 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x86 nc none raiseff exc #1: code 0xE0001431 flags 1 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x86 nc none raiseff uef #1: code 0xE0001431 flags 1 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x86 nc none raiseff exit: 0xE0001431
+x86 nc none raise0 veh #1: code 0xE0001431 flags 0 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x86 nc none raise0 exc #1: code 0xE0001431 flags 0 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x86 nc none raise0 uef #1: code 0xE0001431 flags 0 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x86 nc none raise0 exit: 0xE0001431
+x86 nc none rtl1 returned
+x86 nc none rtl1 end
+x86 nc none rtl1 exit: 0x0
+x86 nc none rtlff returned
+x86 nc none rtlff end
+x86 nc none rtlff exit: 0x0
+x86 nc veh raise1 veh #1: code 0xE0001431 flags 1 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x86 nc veh raise1 vch #1: code 0xE0001431 flags 1 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x86 nc veh raise1 returned
+x86 nc veh raise1 end
+x86 nc veh raise1 exit: 0x0
+x86 nc veh raiseff veh #1: code 0xE0001431 flags 1 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x86 nc veh raiseff vch #1: code 0xE0001431 flags 1 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x86 nc veh raiseff returned
+x86 nc veh raiseff end
+x86 nc veh raiseff exit: 0x0
+x86 nc veh raise0 veh #1: code 0xE0001431 flags 0 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x86 nc veh raise0 vch #1: code 0xE0001431 flags 0 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x86 nc veh raise0 returned
+x86 nc veh raise0 end
+x86 nc veh raise0 exit: 0x0
+x86 nc veh rtl1 returned
+x86 nc veh rtl1 end
+x86 nc veh rtl1 exit: 0x0
+x86 nc veh rtlff returned
+x86 nc veh rtlff end
+x86 nc veh rtlff exit: 0x0
+x86 nc exc raise1 veh #1: code 0xE0001431 flags 1 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x86 nc exc raise1 exc #1: code 0xE0001431 flags 1 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x86 nc exc raise1 veh #2: code 0xC0000025 flags 1 n 0 addr ntdll.dll chain first 0xE0001431/1 sp 1368
+x86 nc exc raise1 exc #2: code 0xC0000025 flags 1 n 0 addr ntdll.dll chain first 0xE0001431/1 sp 1368
+x86 nc exc raise1 veh #3: code 0xC0000025 flags 1 n 0 addr ntdll.dll chain prev 0xC0000025/1 sp 1368
+x86 nc exc raise1 exc #3: code 0xC0000025 flags 1 n 0 addr ntdll.dll chain prev 0xC0000025/1 sp 1368
+x86 nc exc raise1 veh #4: code 0xC0000025 flags 1 n 0 addr ntdll.dll chain prev 0xC0000025/1 sp 1368
+x86 nc exc raise1 exc #4: code 0xC0000025 flags 1 n 0 addr ntdll.dll chain prev 0xC0000025/1 sp 1368
+x86 nc exc raise1 exit: 0xC0000005
+x86 nc exc raiseff veh #1: code 0xE0001431 flags 1 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x86 nc exc raiseff exc #1: code 0xE0001431 flags 1 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x86 nc exc raiseff veh #2: code 0xC0000025 flags 1 n 0 addr ntdll.dll chain first 0xE0001431/1 sp 1368
+x86 nc exc raiseff exc #2: code 0xC0000025 flags 1 n 0 addr ntdll.dll chain first 0xE0001431/1 sp 1368
+x86 nc exc raiseff veh #3: code 0xC0000025 flags 1 n 0 addr ntdll.dll chain prev 0xC0000025/1 sp 1368
+x86 nc exc raiseff exc #3: code 0xC0000025 flags 1 n 0 addr ntdll.dll chain prev 0xC0000025/1 sp 1368
+x86 nc exc raiseff veh #4: code 0xC0000025 flags 1 n 0 addr ntdll.dll chain prev 0xC0000025/1 sp 1368
+x86 nc exc raiseff exc #4: code 0xC0000025 flags 1 n 0 addr ntdll.dll chain prev 0xC0000025/1 sp 1368
+x86 nc exc raiseff vch #1: code 0xC00000FD flags 0 n 2 p0 0x1 p1 0xEF2FB8 addr ntdll.dll chain 0 sp 0
+x86 nc exc raiseff uef #1: code 0xC0000025 flags 1 n 0 addr ntdll.dll chain other 0xC0000025/1 sp 0
+x86 nc exc raiseff exit: 0xC0000025
+x86 nc exc raise0 veh #1: code 0xE0001431 flags 0 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x86 nc exc raise0 exc #1: code 0xE0001431 flags 0 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x86 nc exc raise0 vch #1: code 0xE0001431 flags 0 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x86 nc exc raise0 returned
+x86 nc exc raise0 end
+x86 nc exc raise0 exit: 0x0
+x86 nc exc rtl1 returned
+x86 nc exc rtl1 end
+x86 nc exc rtl1 exit: 0x0
+x86 nc exc rtlff returned
+x86 nc exc rtlff end
+x86 nc exc rtlff exit: 0x0
+x86 nc vchc raise1 veh #1: code 0xE0001431 flags 1 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x86 nc vchc raise1 exc #1: code 0xE0001431 flags 1 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x86 nc vchc raise1 veh #2: code 0xC0000025 flags 1 n 0 addr ntdll.dll chain first 0xE0001431/1 sp 1368
+x86 nc vchc raise1 exc #2: code 0xC0000025 flags 1 n 0 addr ntdll.dll chain first 0xE0001431/1 sp 1368
+x86 nc vchc raise1 veh #3: code 0xC0000025 flags 1 n 0 addr ntdll.dll chain prev 0xC0000025/1 sp 1368
+x86 nc vchc raise1 exc #3: code 0xC0000025 flags 1 n 0 addr ntdll.dll chain prev 0xC0000025/1 sp 1368
+x86 nc vchc raise1 veh #4: code 0xC0000025 flags 1 n 0 addr ntdll.dll chain prev 0xC0000025/1 sp 1368
+x86 nc vchc raise1 exc #4: code 0xC0000025 flags 1 n 0 addr ntdll.dll chain prev 0xC0000025/1 sp 1368
+x86 nc vchc raise1 vch #1: code 0xC00000FD flags 0 n 2 p0 0x1 p1 0x4D2FD0 addr ntdll.dll chain 0 sp 0
+x86 nc vchc raise1 uef #1: code 0xC0000025 flags 1 n 0 addr ntdll.dll chain other 0xC0000025/1 sp 0
+x86 nc vchc raise1 exit: 0xC0000025
+x86 nc vchc raiseff veh #1: code 0xE0001431 flags 1 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x86 nc vchc raiseff exc #1: code 0xE0001431 flags 1 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x86 nc vchc raiseff veh #2: code 0xC0000025 flags 1 n 0 addr ntdll.dll chain first 0xE0001431/1 sp 1368
+x86 nc vchc raiseff exc #2: code 0xC0000025 flags 1 n 0 addr ntdll.dll chain first 0xE0001431/1 sp 1368
+x86 nc vchc raiseff veh #3: code 0xC0000025 flags 1 n 0 addr ntdll.dll chain prev 0xC0000025/1 sp 1368
+x86 nc vchc raiseff exc #3: code 0xC0000025 flags 1 n 0 addr ntdll.dll chain prev 0xC0000025/1 sp 1368
+x86 nc vchc raiseff veh #4: code 0xC0000025 flags 1 n 0 addr ntdll.dll chain prev 0xC0000025/1 sp 1368
+x86 nc vchc raiseff exc #4: code 0xC0000025 flags 1 n 0 addr ntdll.dll chain prev 0xC0000025/1 sp 1368
+x86 nc vchc raiseff vch #1: code 0xC00000FD flags 0 n 2 p0 0x1 p1 0x802ED0 addr ntdll.dll chain 0 sp 0
+x86 nc vchc raiseff uef #1: code 0xC0000025 flags 1 n 0 addr ntdll.dll chain other 0xC0000025/1 sp 0
+x86 nc vchc raiseff exit: 0xC0000025
+x86 nc vchc raise0 veh #1: code 0xE0001431 flags 0 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x86 nc vchc raise0 exc #1: code 0xE0001431 flags 0 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x86 nc vchc raise0 vch #1: code 0xE0001431 flags 0 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x86 nc vchc raise0 returned
+x86 nc vchc raise0 end
+x86 nc vchc raise0 exit: 0x0
+x86 nc vchc rtl1 returned
+x86 nc vchc rtl1 end
+x86 nc vchc rtl1 exit: 0x0
+x86 nc vchc rtlff returned
+x86 nc vchc rtlff end
+x86 nc vchc rtlff exit: 0x0
+x86 nc uef raise1 veh #1: code 0xE0001431 flags 1 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x86 nc uef raise1 exc #1: code 0xE0001431 flags 1 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x86 nc uef raise1 uef #1: code 0xE0001431 flags 1 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x86 nc uef raise1 veh #2: code 0xC0000025 flags 1 n 0 addr ntdll.dll chain first 0xE0001431/1 sp 1368
+x86 nc uef raise1 exc #2: code 0xC0000025 flags 1 n 0 addr ntdll.dll chain first 0xE0001431/1 sp 1368
+x86 nc uef raise1 uef #2: code 0xC0000025 flags 1 n 0 addr ntdll.dll chain first 0xE0001431/1 sp 1368
+x86 nc uef raise1 veh #3: code 0xC0000025 flags 1 n 0 addr ntdll.dll chain prev 0xC0000025/1 sp 1368
+x86 nc uef raise1 exc #3: code 0xC0000025 flags 1 n 0 addr ntdll.dll chain prev 0xC0000025/1 sp 1368
+x86 nc uef raise1 uef #3: code 0xC0000025 flags 1 n 0 addr ntdll.dll chain prev 0xC0000025/1 sp 1368
+x86 nc uef raise1 veh #4: code 0xC0000025 flags 1 n 0 addr ntdll.dll chain prev 0xC0000025/1 sp 1368
+x86 nc uef raise1 exc #4: code 0xC0000025 flags 1 n 0 addr ntdll.dll chain prev 0xC0000025/1 sp 1368
+x86 nc uef raise1 uef #4: code 0xC0000025 flags 1 n 0 addr ntdll.dll chain prev 0xC0000025/1 sp 1368
+x86 nc uef raise1 exit: 0xC0000005
+x86 nc uef raiseff veh #1: code 0xE0001431 flags 1 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x86 nc uef raiseff exc #1: code 0xE0001431 flags 1 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x86 nc uef raiseff uef #1: code 0xE0001431 flags 1 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x86 nc uef raiseff veh #2: code 0xC0000025 flags 1 n 0 addr ntdll.dll chain first 0xE0001431/1 sp 1368
+x86 nc uef raiseff exc #2: code 0xC0000025 flags 1 n 0 addr ntdll.dll chain first 0xE0001431/1 sp 1368
+x86 nc uef raiseff uef #2: code 0xC0000025 flags 1 n 0 addr ntdll.dll chain first 0xE0001431/1 sp 1368
+x86 nc uef raiseff veh #3: code 0xC0000025 flags 1 n 0 addr ntdll.dll chain prev 0xC0000025/1 sp 1368
+x86 nc uef raiseff exc #3: code 0xC0000025 flags 1 n 0 addr ntdll.dll chain prev 0xC0000025/1 sp 1368
+x86 nc uef raiseff uef #3: code 0xC0000025 flags 1 n 0 addr ntdll.dll chain prev 0xC0000025/1 sp 1368
+x86 nc uef raiseff veh #4: code 0xC0000025 flags 1 n 0 addr ntdll.dll chain prev 0xC0000025/1 sp 1368
+x86 nc uef raiseff exc #4: code 0xC0000025 flags 1 n 0 addr ntdll.dll chain prev 0xC0000025/1 sp 1368
+x86 nc uef raiseff uef #4: code 0xC0000025 flags 1 n 0 addr ntdll.dll chain prev 0xC0000025/1 sp 1368
+x86 nc uef raiseff exit: 0xC0000005
+x86 nc uef raise0 veh #1: code 0xE0001431 flags 0 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x86 nc uef raise0 exc #1: code 0xE0001431 flags 0 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x86 nc uef raise0 uef #1: code 0xE0001431 flags 0 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x86 nc uef raise0 vch #1: code 0xE0001431 flags 0 n 2 p0 0x11 p1 0x22 addr first chain 0 sp 0
+x86 nc uef raise0 returned
+x86 nc uef raise0 end
+x86 nc uef raise0 exit: 0x0
+x86 nc uef rtl1 returned
+x86 nc uef rtl1 end
+x86 nc uef rtl1 exit: 0x0
+x86 nc uef rtlff returned
+x86 nc uef rtlff end
+x86 nc uef rtlff exit: 0x0
+x86 nc none hw veh #1: code 0xC0000005 flags 0 n 2 p0 0x1 p1 0x0 addr first chain 0 sp 0
+x86 nc none hw exc #1: code 0xC0000005 flags 0 n 2 p0 0x1 p1 0x0 addr first chain 0 sp 0
+x86 nc none hw caught 0xC0000005
+x86 nc none hw end
+x86 nc none hw exit: 0x0
+x86 nc veh hw veh #1: code 0xC0000005 flags 0 n 2 p0 0x1 p1 0x0 addr first chain 0 sp 0
+x86 nc veh hw vch #1: code 0xC0000005 flags 0 n 2 p0 0x1 p1 0x0 addr first chain 0 sp 0
+x86 nc veh hw veh #2: code 0xC0000005 flags 0 n 2 p0 0x1 p1 0x0 addr first chain 0 sp 0
+x86 nc veh hw exc #1: code 0xC0000005 flags 0 n 2 p0 0x1 p1 0x0 addr first chain 0 sp 0
+x86 nc veh hw caught 0xC0000005
+x86 nc veh hw end
+x86 nc veh hw exit: 0x0

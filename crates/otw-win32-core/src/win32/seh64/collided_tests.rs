@@ -194,7 +194,8 @@ fn an_exception_raised_in_a_finally_while_unwinding_collides_with_that_unwind() 
     assert_eq!(outcome.exit_code, None);
     let (filter, a, b, c) = (BASE + 0x8100, BASE + 0x8400, BASE + 0x8500, BASE + 0x8300);
     assert_eq!(memory.ran, vec![(filter, E1), (a, 0), (filter, E2), (b, 0), (c, 0)], "each block once, as on Windows");
-    let (dispatching, unwinding) = (0, EH_UNWINDING);
+    // (RaiseException's records carry EXCEPTION_SOFTWARE_ORIGINATE, #1431.)
+    let (dispatching, unwinding) = (EH_SOFTWARE_ORIGINATE, EH_SOFTWARE_ORIGINATE | EH_UNWINDING);
     assert_eq!(
         memory.handled,
         vec![
@@ -313,7 +314,7 @@ fn an_exception_raised_in_an_outer_frames_finally_does_not_visit_the_frames_alre
     let ctx = raise_e1(&mut memory);
     assert_eq!(memory.ran, vec![(filter, E1), (b, 0), (a, 0), (filter, E2), (c, 0)], "m1 B A m2 C, as on Windows");
     let visits: Vec<u32> = memory.handled.iter().filter(|(frame, _, _)| *frame == inner).map(|&(_, flags, _)| flags).collect();
-    assert_eq!(visits, [0, EH_UNWINDING], "the innermost frame: E1's dispatch and E1's unwind, nothing of E2");
+    assert_eq!(visits, [EH_SOFTWARE_ORIGINATE, EH_SOFTWARE_ORIGINATE | EH_UNWINDING], "the innermost frame: E1's dispatch and E1's unwind, nothing of E2");
     let resumed = memory.resumed.expect("resumes at the outer __except block");
     assert_eq!((resumed.rip, resumed.gpr[4], resumed.gpr[0]), (BASE + 0x1080, outer, E2 as u64));
     assert!(ctx.shared.borrow().seh.collided.is_empty() && ctx.shared.borrow().seh.boundaries.is_empty());

@@ -39,7 +39,35 @@
  *   closepend1000  the same with a timeout of 1000 ms
  *   tpclose   SetThreadpoolWait (no timeout), the handle closed 300 ms later
  *
- * cl /nologo /W3 /MT wait1382.c user32.lib gdi32.lib advapi32.lib */
+ * `wait1382 round3` (#1431): who answers EXCEPTION_CONTINUE_EXECUTION to a
+ * noncontinuable exception, and what follows. Children `nc WHO HOW`:
+ * HOW raises in a function under a __try/__except whose filter prints
+ * `exc`; a vectored handler (`veh`), a vectored continue handler (`vch`)
+ * and the unhandled-exception filter (`uef`) print too. Each prints
+ *
+ *   nc WHO HOW what #N: code 0xC flags F n N p0 P .. addr A chain C sp D
+ *
+ * for its first 4 calls and then whenever the code changes (#N: its call
+ * count): `addr` the record's ExceptionAddress (`first` if it is the first
+ * record's, else the module it is in); `chain` the ExceptionRecord
+ * pointer (0, `first` the first record this handler saw, `prev` the one
+ * it saw last, `other`) and that record's code and flags; `sp` how far
+ * below its previous call's this call's stack is. WHO:
+ *   none   nobody continues
+ *   veh    the vectored handler continues (its first call)
+ *   exc    the __except filter answers EXCEPTION_CONTINUE_EXECUTION
+ *   vchc   exc, and the continue handler answers -1 too
+ *   uef    the unhandled-exception filter continues
+ * HOW:
+ *   raise1   RaiseException(0xE0001431, EXCEPTION_NONCONTINUABLE, 2 params)
+ *   raiseff  RaiseException(0xE0001431, 0xFFFFFFFF, 2 params)
+ *   raise0   RaiseException(0xE0001431, 0, 2 params)
+ *   rtl1     RtlRaiseException of a record with flags 1, address 0x5678,
+ *            ExceptionRecord 0x9ABC, 2 params
+ *   rtlff    the same with flags 0xFF
+ *   hw       a write to address 0 (the handlers never continue it) */
+#define NC_CODE 0xE0001431
+/* cl /nologo /W3 /MT wait1382.c user32.lib gdi32.lib advapi32.lib */
 #define _CRT_SECURE_NO_WARNINGS
 #define _WIN32_WINNT 0x0600
 #include <windows.h>
@@ -284,6 +312,141 @@ static int child(void) {
     return 0;
 }
 
+/* ── round 3: noncontinuable exceptions continued (#1431) ── */
+
+static const char *nc_who, *nc_how;
+
+struct seen {
+    LONG calls;
+    DWORD last_code;
+    EXCEPTION_RECORD *first, *prev;
+    ULONG_PTR sp;
+};
+static struct seen s_veh, s_vch, s_exc, s_uef;
+static PVOID first_addr;
+
+static void where(PVOID a) {
+    HMODULE m = NULL;
+    char name[MAX_PATH], *base;
+    if (a == first_addr) { printf(" addr first"); return; }
+    if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                           (LPCSTR)a, &m) && GetModuleFileNameA(m, name, MAX_PATH)) {
+        base = strrchr(name, '\\');
+        printf(" addr %s", base ? base + 1 : name);
+        return;
+    }
+    printf(" addr 0x%llX", (unsigned long long)(ULONG_PTR)a);
+}
+
+static void nc_record(const char *what, struct seen *s, EXCEPTION_POINTERS *e) {
+    EXCEPTION_RECORD *r = e->ExceptionRecord, *c;
+    ULONG_PTR sp = (ULONG_PTR)&r;
+    LONG n = InterlockedIncrement(&s->calls);
+    DWORD i;
+    if (!first_addr) first_addr = r->ExceptionAddress;
+    if (n <= 4 || r->ExceptionCode != s->last_code) {
+        printf("nc %s %s %s #%ld: code 0x%08lX flags %lu n %lu", nc_who, nc_how, what, n, r->ExceptionCode,
+               r->ExceptionFlags, r->NumberParameters);
+        for (i = 0; i < r->NumberParameters && i < 4; i++)
+            printf(" p%lu 0x%llX", i, (unsigned long long)r->ExceptionInformation[i]);
+        where(r->ExceptionAddress);
+        c = r->ExceptionRecord;
+        if (!c) printf(" chain 0");
+        else {
+            printf(" chain %s", c == s->first ? "first" : c == s->prev ? "prev" : "other");
+            if ((ULONG_PTR)c > 0x10000) printf(" 0x%08lX/%lu", c->ExceptionCode, c->ExceptionFlags);
+        }
+        printf(" sp %ld\n", s->sp ? (long)(s->sp - sp) : 0L);
+    }
+    if (!s->first) s->first = r;
+    s->prev = r;
+    s->sp = sp;
+    s->last_code = r->ExceptionCode;
+}
+
+static LONG CALLBACK nc_veh(EXCEPTION_POINTERS *e) {
+    nc_record("veh", &s_veh, e);
+    if (!strcmp(nc_who, "veh") && s_veh.calls == 1) return EXCEPTION_CONTINUE_EXECUTION;
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+
+static LONG CALLBACK nc_vch(EXCEPTION_POINTERS *e) {
+    nc_record("vch", &s_vch, e);
+    return !strcmp(nc_who, "vchc") ? EXCEPTION_CONTINUE_EXECUTION : EXCEPTION_CONTINUE_SEARCH;
+}
+
+static LONG WINAPI nc_uef(EXCEPTION_POINTERS *e) {
+    nc_record("uef", &s_uef, e);
+    return !strcmp(nc_who, "uef") && strcmp(nc_how, "hw") ? EXCEPTION_CONTINUE_EXECUTION : EXCEPTION_CONTINUE_SEARCH;
+}
+
+static int nc_filter(EXCEPTION_POINTERS *e) {
+    nc_record("exc", &s_exc, e);
+    if (!strcmp(nc_how, "hw")) return EXCEPTION_EXECUTE_HANDLER;
+    if (!strcmp(nc_who, "exc") || !strcmp(nc_who, "vchc")) return EXCEPTION_CONTINUE_EXECUTION;
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+
+typedef VOID (NTAPI *rtl_raise_t)(PEXCEPTION_RECORD);
+
+static void nc_raise(void) {
+    ULONG_PTR params[2] = { 0x11, 0x22 };
+    EXCEPTION_RECORD rec;
+    rtl_raise_t rtl = (rtl_raise_t)GetProcAddress(GetModuleHandleA("ntdll.dll"), "RtlRaiseException");
+
+    if (!strcmp(nc_how, "raise1")) RaiseException(NC_CODE, EXCEPTION_NONCONTINUABLE, 2, params);
+    else if (!strcmp(nc_how, "raiseff")) RaiseException(NC_CODE, 0xFFFFFFFF, 2, params);
+    else if (!strcmp(nc_how, "raise0")) RaiseException(NC_CODE, 0, 2, params);
+    else if (!strncmp(nc_how, "rtl", 3)) {
+        memset(&rec, 0, sizeof rec);
+        rec.ExceptionCode = NC_CODE;
+        rec.ExceptionFlags = !strcmp(nc_how, "rtlff") ? 0xFF : 1;
+        rec.ExceptionAddress = (PVOID)(ULONG_PTR)0x5678;
+        rec.ExceptionRecord = (EXCEPTION_RECORD *)(ULONG_PTR)0x9ABC;
+        rec.NumberParameters = 2;
+        rec.ExceptionInformation[0] = 0x11;
+        rec.ExceptionInformation[1] = 0x22;
+        rtl(&rec);
+    } else if (!strcmp(nc_how, "hw")) *(volatile int *)0 = 1;
+}
+
+static void nc_child(void) {
+    AddVectoredExceptionHandler(1, nc_veh);
+    AddVectoredContinueHandler(1, nc_vch);
+    SetUnhandledExceptionFilter(nc_uef);
+    __try {
+        nc_raise();
+        printf("nc %s %s returned\n", nc_who, nc_how);
+    } __except (nc_filter(GetExceptionInformation())) {
+        printf("nc %s %s caught 0x%08lX\n", nc_who, nc_how, GetExceptionCode());
+    }
+    printf("nc %s %s end\n", nc_who, nc_how);
+}
+
+static void run_nc(const char *self, const char *w, const char *h) {
+    char cmd[MAX_PATH + 64];
+    STARTUPINFOA si;
+    PROCESS_INFORMATION pi;
+    DWORD code = 0;
+
+    memset(&si, 0, sizeof si);
+    si.cb = sizeof si;
+    sprintf(cmd, "\"%s\" nc %s %s", self, w, h);
+    if (!CreateProcessA(NULL, cmd, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi)) {
+        printf("nc %s %s exit: start err %lu\n", w, h, GetLastError());
+        return;
+    }
+    if (WaitForSingleObject(pi.hProcess, 30000) != WAIT_OBJECT_0) {
+        TerminateProcess(pi.hProcess, 0xDEAD);
+        printf("nc %s %s exit: hung\n", w, h);
+    } else {
+        GetExitCodeProcess(pi.hProcess, &code);
+        printf("nc %s %s exit: 0x%lX\n", w, h, code);
+    }
+    CloseHandle(pi.hProcess);
+    CloseHandle(pi.hThread);
+}
+
 static void run(const char *self, const char *s, const char *k) {
     char cmd[MAX_PATH + 64];
     STARTUPINFOA si;
@@ -328,7 +491,27 @@ int main(int argc, char **argv) {
     static const char *round2_kinds[] = { "closed", "mutex", "event-nosync", "event-set" };
     static const char *pend_scens[] = { "closepend", "closepend1000", "tpclose" };
 
+    static const char *nc_whos[] = { "none", "veh", "exc", "vchc", "uef" };
+    static const char *nc_hows[] = { "raise1", "raiseff", "raise0", "rtl1", "rtlff" };
+
     setvbuf(stdout, NULL, _IONBF, 0);
+    if (argc == 4 && !strcmp(argv[1], "nc")) {
+        nc_who = argv[2];
+        nc_how = argv[3];
+        nc_child();
+        fflush(stdout);
+        ExitProcess(0);
+    }
+    if (argc == 2 && !strcmp(argv[1], "round3")) {
+        GetModuleFileNameA(NULL, self, MAX_PATH);
+        printf("ptr %u\n", (unsigned)(sizeof(void *) * 8));
+        for (i = 0; i < N(nc_whos); i++)
+            for (j = 0; j < N(nc_hows); j++) run_nc(self, nc_whos[i], nc_hows[j]);
+        run_nc(self, "none", "hw");
+        run_nc(self, "veh", "hw");
+        fflush(stdout);
+        ExitProcess(0);
+    }
     if (argc == 3) {
         scen = argv[1];
         kind = argv[2];

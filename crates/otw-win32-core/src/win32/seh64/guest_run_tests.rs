@@ -382,6 +382,34 @@ fn a_handler_run_in_guest_code_unwinds_to_its_target_and_its_dispatch_is_over() 
     assert_eq!(lost.exit_code, Some(STATUS_INVALID_DISPOSITION));
 }
 
+#[test]
+fn a_noncontinuable_exception_continued_in_guest_code_raises_round_after_round_without_nesting() {
+    // A frame's handler, run in guest code, continues a noncontinuable
+    // exception (#1431): STATUS_NONCONTINUABLE_EXCEPTION, its first
+    // handler run under its record; the handler continuing each, until
+    // the stack is used up. Each round a step from OTW_HandlerReturn64,
+    // never a dispatch inside another.
+    let mut ctx = guest_ctx();
+    ctx.image_base = BASE as u32;
+    let mut memory = raising();
+    module_with_a_handler(&mut memory);
+    memory.write_u64(SP as u32, BASE + 0x1050).unwrap();
+    let outcome = call(&ctx, &mut memory, "RaiseException", &[0xE000_1431, 1, 0, 0]).unwrap();
+    let mut seen = Vec::new();
+    let (called, end) = run_handlers(&ctx, &mut memory, outcome, &mut |_, memory, handler, args| {
+        assert_eq!(handler, BASE + 0x1800);
+        let record = args[0] as u32;
+        seen.push((memory.read_u32(record).unwrap(), memory.read_u32(record + 4).unwrap(), memory.read_u64(record + 8).unwrap(), memory.regs.gpr[4]));
+        assert_eq!(ctx.shared.borrow().seh.in_guest.len(), 1, "the round before is over");
+        0
+    });
+    assert_eq!(end, Err(0xC000_0005), "the stack used up");
+    assert!(called.len() > 100, "{} rounds", called.len());
+    assert_eq!((seen[0].0, seen[0].1), (0xE000_1431, 0x81));
+    assert!(seen[1..].iter().all(|&(code, flags, chain, _)| (code, flags, chain) == (0xC000_0025, 0x81, 0)));
+    assert!(seen.windows(2).all(|w| w[0].3 - w[1].3 == u64::from(NONCONTINUABLE_ROUND_64)), "each round 3312 bytes further down");
+}
+
 /// OTW called the program through a function pointer of 0 (#543,
 /// #541): `module_with_a_handler`'s function called an API at
 /// `API_CALL` (its stack pointer there, the return address

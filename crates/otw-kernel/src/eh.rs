@@ -403,12 +403,12 @@ pub fn dispatcher_reporting(
         // (Windows does not hold a vectored handler's continue against
         // EXCEPTION_NONCONTINUABLE.)
         Some(true) => Dispatch::ContinueExecution,
+        // A frame continuing a noncontinuable exception: Windows raises
+        // STATUS_NONCONTINUABLE_EXCEPTION instead, before any continue
+        // handler (#1431).
         Some(false) => match dispatch(memory, record, context) {
             Dispatch::ContinueExecution if flags & EH_NONCONTINUABLE != 0 => {
-                eprintln!(
-                    "[eh] a handler continued a noncontinuable exception {code:#010x}; terminating"
-                );
-                return terminate(STATUS_NONCONTINUABLE_EXCEPTION);
+                return raise_noncontinuable(memory, record, context);
             }
             other => other,
         },
@@ -428,6 +428,11 @@ pub fn dispatcher_reporting(
         if memory.resume_pending() || memory.stopping() {
             outcome = Dispatch::Handled;
         } else if verdict.map(|r| r as u32 as i32) == Some(EXCEPTION_CONTINUE_EXECUTION) {
+            // (On Windows the filter answers for the `__except` around the
+            // thread's start: a frame's answer.)
+            if flags & EH_NONCONTINUABLE != 0 {
+                return raise_noncontinuable(memory, record, context);
+            }
             outcome = Dispatch::ContinueExecution;
         } else if verdict.map(|r| r as u32 as i32) == Some(EXCEPTION_EXECUTE_HANDLER) {
             filter_took = true;
@@ -459,6 +464,67 @@ pub fn dispatcher_reporting(
             terminate(code)
         }
     }
+}
+
+/// How far down the stack each STATUS_NONCONTINUABLE_EXCEPTION raised
+/// after a continued noncontinuable exception goes in a 32-bit process:
+/// Windows' frames for it took 1368 bytes a round on Server 2025 (2984
+/// on 2022), `wait1382.c` round 3 (#1431).
+pub const NONCONTINUABLE_ROUND_32: u32 = 1368;
+
+/// What is left of the stack under the lowest round: the guard page.
+const STACK_RESERVE_32: u32 = 0x1000;
+
+/// A frame handler or the top-level filter continued `record`, a
+/// noncontinuable exception: as RtlDispatchException does on Windows
+/// (`wait1382.c` round 3, #1431), STATUS_NONCONTINUABLE_EXCEPTION is
+/// raised: flags 1, no parameters, ExceptionRecord the exception
+/// continued (so each round's chains the round before), its address the
+/// dispatcher's (NTDLL's on Windows), the context the continued one's. The
+/// thread goes on in the dispatcher with it, [`NONCONTINUABLE_ROUND_32`]
+/// further down the stack, the frame walk from the head of the chain
+/// reaching the same handlers: one that continues it again gets another,
+/// each a fresh dispatch (no nesting in OTW), until the next would go
+/// under the stack's bottom (the TIB's StackLimit) and the process ends
+/// with STATUS_ACCESS_VIOLATION, as it mostly did on Windows after the
+/// stack overflow its handlers saw.
+fn raise_noncontinuable(memory: &mut dyn GuestMemory, record: u32, context: u32) -> ApiOutcome {
+    let registers = memory.registers().unwrap_or_default();
+    let Some(dispatcher) = memory.exception_dispatcher() else {
+        eprintln!("[eh] a handler continued a noncontinuable exception {:#010x}; terminating", rd(memory, record));
+        return terminate(STATUS_NONCONTINUABLE_EXCEPTION);
+    };
+    let base = registers.esp.wrapping_sub(NONCONTINUABLE_ROUND_32) & !3;
+    let tib = memory.current_tib();
+    let bottom = if tib == TIB_BASE { STACK_BASE } else { rd(memory, tib + 8) };
+    if base > registers.esp || base < bottom.saturating_add(STACK_RESERVE_32).max(0x1_0000) {
+        eprintln!(
+            "[eh] the noncontinuable exception {:#010x} continued again and again: the stack is used up; terminating",
+            rd(memory, record)
+        );
+        return terminate(STATUS_ACCESS_VIOLATION);
+    }
+    let (new_record, new_context) = (base + 12, base + 12 + RECORD_SIZE);
+    let mut bytes = vec![0u8; (12 + RECORD_SIZE) as usize];
+    for (at, value) in [
+        (0, dispatcher),
+        (4, new_record),
+        (8, new_context),
+        (12, STATUS_NONCONTINUABLE_EXCEPTION),
+        (16, EH_NONCONTINUABLE),
+        (20, record),
+        (24, dispatcher),
+    ] {
+        bytes[at..at + 4].copy_from_slice(&value.to_le_bytes());
+    }
+    let _ = memory.write_bytes(base, &bytes);
+    let continued = memory.read_bytes(context, CONTEXT_SIZE as usize).unwrap_or_else(|| vec![0; CONTEXT_SIZE as usize]);
+    let _ = memory.write_bytes(new_context, &continued);
+    if trace() {
+        eprintln!("[eh] a noncontinuable exception continued: {STATUS_NONCONTINUABLE_EXCEPTION:#010x} at esp {base:#010x}");
+    }
+    memory.request_resume(Resume { eip: dispatcher, esp: base, ebp: registers.ebp, regs: None });
+    ApiOutcome::new(0, 2)
 }
 
 /// The dispatcher's outcome when the process ends with `code`.
@@ -847,14 +913,31 @@ mod tests {
     }
 
     #[test]
-    fn a_noncontinuable_exception_a_frame_continues_ends_the_process_but_a_vectored_one_resumes() {
+    fn a_noncontinuable_exception_a_frame_continues_raises_another_but_a_vectored_one_resumes() {
+        // (The rounds replayed against Windows: otw-win32-core's
+        // seh64/noncontinuable_tests.rs, #1431.)
         let frame = 0x001F_8000;
         let mut thread = Thread::new(&[(frame, CONTINUES)]);
         wr(&mut thread, RECORD, 0xE000_0001);
         wr(&mut thread, RECORD + 4, EH_NONCONTINUABLE);
+        wr(&mut thread, CONTEXT + CTX_EIP, 0x0040_7000);
         let outcome = dispatcher_with(&mut thread, RECORD, CONTEXT, &handlers(&[], &[LOOKS], 0));
-        assert_eq!(outcome.exit_code, Some(STATUS_NONCONTINUABLE_EXCEPTION));
+        assert_eq!(outcome.exit_code, None);
         assert!(!thread.calls.iter().any(|c| c.0 == LOOKS), "no continue handler for it");
+        // On in the dispatcher, under the stack pointer, with
+        // STATUS_NONCONTINUABLE_EXCEPTION chaining it and the same context.
+        let resume = thread.resume.expect("the dispatcher again");
+        assert_eq!((resume.eip, resume.esp), (DISPATCHER, 0x001F_0000 - NONCONTINUABLE_ROUND_32));
+        let (record, context) = (rd(&mut thread, resume.esp + 4), rd(&mut thread, resume.esp + 8));
+        let fields = [0, 4, 8, 12, 16].map(|at| rd(&mut thread, record + at));
+        assert_eq!(fields, [STATUS_NONCONTINUABLE_EXCEPTION, EH_NONCONTINUABLE, RECORD, DISPATCHER, 0]);
+        assert_eq!(rd(&mut thread, context + CTX_EIP), 0x0040_7000);
+        // With no room left on the stack for it: the process ends.
+        let mut thread = Thread::new(&[(frame, CONTINUES)]);
+        thread.esp = STACK_BASE + 0x1400;
+        wr(&mut thread, RECORD + 4, EH_NONCONTINUABLE);
+        let outcome = dispatcher_with(&mut thread, RECORD, CONTEXT, &handlers(&[], &[], 0));
+        assert_eq!(outcome.exit_code, Some(STATUS_ACCESS_VIOLATION));
         let mut thread = Thread::new(&[(frame, CONTINUES)]);
         wr(&mut thread, RECORD, 0xE000_0001);
         wr(&mut thread, RECORD + 4, EH_NONCONTINUABLE);
