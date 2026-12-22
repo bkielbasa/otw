@@ -206,3 +206,165 @@ abs-past nwfmo-all: ret 0x00000102 fast
 abs-300 nwfmo-all: ret 0x00000102 ontime
 abs-past ndelay: ret 0x00000000 fast
 abs-300 ndelay: ret 0x00000000 ontime
+sw none sow ev a0: ret 0x00000102 ran 0 slow sig 1 test 0x00000000 after 0 left 0
+sw none sow ev a1: ret 0x00000102 ran 0 slow sig 1 test 0x00000000 after 0 left 0
+sw none sow mx a0: ret 0x00000102 ran 0 slow sig 0 test 0x00000000 after 0 left 0
+sw none sow mx a1: ret 0x00000102 ran 0 slow sig 0 test 0x00000000 after 0 left 0
+sw none sow sm a0: ret 0x00000102 ran 0 slow sig 1 test 0x00000000 after 0 left 0
+sw none sow sm a1: ret 0x00000102 ran 0 slow sig 1 test 0x00000000 after 0 left 0
+sw none ntsaw ev a0: ret 0x00000102 ran 0 slow sig 1 test 0x00000000 after 0 left 0
+sw none ntsaw ev a1: ret 0x00000102 ran 0 slow sig 1 test 0x00000000 after 0 left 0
+sw none ntsaw mx a0: ret 0x00000102 ran 0 slow sig 0 test 0x00000000 after 0 left 0
+sw none ntsaw mx a1: ret 0x00000102 ran 0 slow sig 0 test 0x00000000 after 0 left 0
+sw none ntsaw sm a0: ret 0x00000102 ran 0 slow sig 1 test 0x00000000 after 0 left 0
+sw none ntsaw sm a1: ret 0x00000102 ran 0 slow sig 1 test 0x00000000 after 0 left 0
+sw apc sow ev a0: ret 0x00000102 ran 0 slow sig 1 test 0x00000000 after 1 left 0
+sw apc sow ev a1: ret 0x000000C0 ran 1 fast sig 1 test 0x00000000 after 0 left 0
+sw apc sow mx a0: ret 0x00000102 ran 0 slow sig 0 test 0x00000000 after 1 left 0
+sw apc sow mx a1: ret 0x000000C0 ran 1 fast sig 0 test 0x00000000 after 0 left 0
+sw apc sow sm a0: ret 0x00000102 ran 0 slow sig 1 test 0x00000000 after 1 left 0
+sw apc sow sm a1: ret 0x000000C0 ran 1 fast sig 1 test 0x00000000 after 0 left 0
+sw apc ntsaw ev a0: ret 0x00000102 ran 0 slow sig 1 test 0x00000000 after 1 left 0
+sw apc ntsaw ev a1: ret 0x000000C0 ran 1 fast sig 1 test 0x00000000 after 0 left 0
+sw apc ntsaw mx a0: ret 0x00000102 ran 0 slow sig 0 test 0x00000000 after 1 left 0
+sw apc ntsaw mx a1: ret 0x000000C0 ran 1 fast sig 0 test 0x00000000 after 0 left 0
+sw apc ntsaw sm a0: ret 0x00000102 ran 0 slow sig 1 test 0x00000000 after 1 left 0
+sw apc ntsaw sm a1: ret 0x000000C0 ran 1 fast sig 1 test 0x00000000 after 0 left 0
+sw alert sow ev a0: ret 0x00000102 ran 0 slow sig 1 test 0x00000101 after 0 left 0
+sw alert sow ev a1: ret 0x00000102 ran 0 slow sig 1 test 0x00000000 after 0 left 0
+sw alert sow mx a0: ret 0x00000102 ran 0 slow sig 0 test 0x00000101 after 0 left 0
+sw alert sow mx a1: ret 0xFFFFFFFF ran 0 fast sig 0 test 0x00000000 after 0 left 0
+sw alert sow sm a0: ret 0x00000102 ran 0 slow sig 1 test 0x00000101 after 0 left 0
+sw alert sow sm a1: ret 0x00000102 ran 0 slow sig 2 test 0x00000000 after 0 left 0
+sw alert ntsaw ev a0: ret 0x00000102 ran 0 slow sig 1 test 0x00000101 after 0 left 0
+sw alert ntsaw ev a1: ret 0x00000101 ran 0 fast sig 1 test 0x00000000 after 0 left 0
+sw alert ntsaw mx a0: ret 0x00000102 ran 0 slow sig 0 test 0x00000101 after 0 left 0
+sw alert ntsaw mx a1: ret 0x00000101 ran 0 fast sig 0 test 0x00000000 after 0 left 0
+sw alert ntsaw sm a0: ret 0x00000102 ran 0 slow sig 1 test 0x00000101 after 0 left 0
+sw alert ntsaw sm a1: ret 0x00000101 ran 0 fast sig 1 test 0x00000000 after 0 left 0
+sw apc-alert sow ev a0: ret 0x00000102 ran 0 slow sig 1 test 0x00000101 after 0 left 1
+sw apc-alert sow ev a1: ret 0x000000C0 ran 1 fast sig 1 test 0x00000000 after 0 left 0
+sw apc-alert sow mx a0: ret 0x00000102 ran 0 slow sig 0 test 0x00000101 after 0 left 1
+sw apc-alert sow mx a1: ret 0xFFFFFFFF ran 0 fast sig 0 test 0x00000000 after 1 left 0
+sw apc-alert sow sm a0: ret 0x00000102 ran 0 slow sig 1 test 0x00000101 after 0 left 1
+sw apc-alert sow sm a1: ret 0x000000C0 ran 1 fast sig 2 test 0x00000000 after 0 left 0
+sw apc-alert ntsaw ev a0: ret 0x00000102 ran 0 slow sig 1 test 0x00000101 after 0 left 1
+sw apc-alert ntsaw ev a1: ret 0x00000101 ran 0 fast sig 1 test 0x00000000 after 1 left 0
+sw apc-alert ntsaw mx a0: ret 0x00000102 ran 0 slow sig 0 test 0x00000101 after 0 left 1
+sw apc-alert ntsaw mx a1: ret 0x00000101 ran 0 fast sig 0 test 0x00000000 after 1 left 0
+sw apc-alert ntsaw sm a0: ret 0x00000102 ran 0 slow sig 1 test 0x00000101 after 0 left 1
+sw apc-alert ntsaw sm a1: ret 0x00000101 ran 0 fast sig 1 test 0x00000000 after 1 left 0
+sw set sow ev a0: ret 0x00000000 ran 0 fast sig 1 test 0x00000000 after 0 left 0
+sw set sow ev a1: ret 0x00000000 ran 0 fast sig 1 test 0x00000000 after 0 left 0
+sw set sow mx a0: ret 0x00000000 ran 0 fast sig 0 test 0x00000000 after 0 left 0
+sw set sow mx a1: ret 0x00000000 ran 0 fast sig 0 test 0x00000000 after 0 left 0
+sw set sow sm a0: ret 0x00000000 ran 0 fast sig 1 test 0x00000000 after 0 left 0
+sw set sow sm a1: ret 0x00000000 ran 0 fast sig 1 test 0x00000000 after 0 left 0
+sw set ntsaw ev a0: ret 0x00000000 ran 0 fast sig 1 test 0x00000000 after 0 left 0
+sw set ntsaw ev a1: ret 0x00000000 ran 0 fast sig 1 test 0x00000000 after 0 left 0
+sw set ntsaw mx a0: ret 0x00000000 ran 0 fast sig 0 test 0x00000000 after 0 left 0
+sw set ntsaw mx a1: ret 0x00000000 ran 0 fast sig 0 test 0x00000000 after 0 left 0
+sw set ntsaw sm a0: ret 0x00000000 ran 0 fast sig 1 test 0x00000000 after 0 left 0
+sw set ntsaw sm a1: ret 0x00000000 ran 0 fast sig 1 test 0x00000000 after 0 left 0
+sw set-apc sow ev a0: ret 0x00000000 ran 0 fast sig 1 test 0x00000000 after 1 left 0
+sw set-apc sow ev a1: ret 0x000000C0 ran 1 fast sig 1 test 0x00000000 after 0 left 0
+sw set-apc sow mx a0: ret 0x00000000 ran 0 fast sig 0 test 0x00000000 after 1 left 0
+sw set-apc sow mx a1: ret 0x000000C0 ran 1 fast sig 0 test 0x00000000 after 0 left 0
+sw set-apc sow sm a0: ret 0x00000000 ran 0 fast sig 1 test 0x00000000 after 1 left 0
+sw set-apc sow sm a1: ret 0x000000C0 ran 1 fast sig 1 test 0x00000000 after 0 left 0
+sw set-apc ntsaw ev a0: ret 0x00000000 ran 0 fast sig 1 test 0x00000000 after 1 left 0
+sw set-apc ntsaw ev a1: ret 0x000000C0 ran 1 fast sig 1 test 0x00000000 after 0 left 0
+sw set-apc ntsaw mx a0: ret 0x00000000 ran 0 fast sig 0 test 0x00000000 after 1 left 0
+sw set-apc ntsaw mx a1: ret 0x000000C0 ran 1 fast sig 0 test 0x00000000 after 0 left 0
+sw set-apc ntsaw sm a0: ret 0x00000000 ran 0 fast sig 1 test 0x00000000 after 1 left 0
+sw set-apc ntsaw sm a1: ret 0x000000C0 ran 1 fast sig 1 test 0x00000000 after 0 left 0
+sw set-alert sow ev a0: ret 0x00000000 ran 0 fast sig 1 test 0x00000101 after 0 left 0
+sw set-alert sow ev a1: ret 0x00000000 ran 0 fast sig 1 test 0x00000000 after 0 left 0
+sw set-alert sow mx a0: ret 0x00000000 ran 0 fast sig 0 test 0x00000101 after 0 left 0
+sw set-alert sow mx a1: ret 0xFFFFFFFF ran 0 fast sig 0 test 0x00000000 after 0 left 0
+sw set-alert sow sm a0: ret 0x00000000 ran 0 fast sig 1 test 0x00000101 after 0 left 0
+sw set-alert sow sm a1: ret 0x00000000 ran 0 fast sig 2 test 0x00000000 after 0 left 0
+sw set-alert ntsaw ev a0: ret 0x00000000 ran 0 fast sig 1 test 0x00000101 after 0 left 0
+sw set-alert ntsaw ev a1: ret 0x00000101 ran 0 fast sig 1 test 0x00000000 after 0 left 0
+sw set-alert ntsaw mx a0: ret 0x00000000 ran 0 fast sig 0 test 0x00000101 after 0 left 0
+sw set-alert ntsaw mx a1: ret 0x00000101 ran 0 fast sig 0 test 0x00000000 after 0 left 0
+sw set-alert ntsaw sm a0: ret 0x00000000 ran 0 fast sig 1 test 0x00000101 after 0 left 0
+sw set-alert ntsaw sm a1: ret 0x00000101 ran 0 fast sig 1 test 0x00000000 after 0 left 0
+sw zero sow ev a0: ret 0x00000102 ran 0 fast sig 1 test 0x00000000 after 0 left 0
+sw zero sow ev a1: ret 0x00000102 ran 0 fast sig 1 test 0x00000000 after 0 left 0
+sw zero sow mx a0: ret 0x00000102 ran 0 fast sig 0 test 0x00000000 after 0 left 0
+sw zero sow mx a1: ret 0x00000102 ran 0 fast sig 0 test 0x00000000 after 0 left 0
+sw zero sow sm a0: ret 0x00000102 ran 0 fast sig 1 test 0x00000000 after 0 left 0
+sw zero sow sm a1: ret 0x00000102 ran 0 fast sig 1 test 0x00000000 after 0 left 0
+sw zero ntsaw ev a0: ret 0x00000102 ran 0 fast sig 1 test 0x00000000 after 0 left 0
+sw zero ntsaw ev a1: ret 0x00000102 ran 0 fast sig 1 test 0x00000000 after 0 left 0
+sw zero ntsaw mx a0: ret 0x00000102 ran 0 fast sig 0 test 0x00000000 after 0 left 0
+sw zero ntsaw mx a1: ret 0x00000102 ran 0 fast sig 0 test 0x00000000 after 0 left 0
+sw zero ntsaw sm a0: ret 0x00000102 ran 0 fast sig 1 test 0x00000000 after 0 left 0
+sw zero ntsaw sm a1: ret 0x00000102 ran 0 fast sig 1 test 0x00000000 after 0 left 0
+sw zero-apc sow ev a0: ret 0x00000102 ran 0 fast sig 1 test 0x00000000 after 1 left 0
+sw zero-apc sow ev a1: ret 0x000000C0 ran 1 fast sig 1 test 0x00000000 after 0 left 0
+sw zero-apc sow mx a0: ret 0x00000102 ran 0 fast sig 0 test 0x00000000 after 1 left 0
+sw zero-apc sow mx a1: ret 0x000000C0 ran 1 fast sig 0 test 0x00000000 after 0 left 0
+sw zero-apc sow sm a0: ret 0x00000102 ran 0 fast sig 1 test 0x00000000 after 1 left 0
+sw zero-apc sow sm a1: ret 0x000000C0 ran 1 fast sig 1 test 0x00000000 after 0 left 0
+sw zero-apc ntsaw ev a0: ret 0x00000102 ran 0 fast sig 1 test 0x00000000 after 1 left 0
+sw zero-apc ntsaw ev a1: ret 0x000000C0 ran 1 fast sig 1 test 0x00000000 after 0 left 0
+sw zero-apc ntsaw mx a0: ret 0x00000102 ran 0 fast sig 0 test 0x00000000 after 1 left 0
+sw zero-apc ntsaw mx a1: ret 0x000000C0 ran 1 fast sig 0 test 0x00000000 after 0 left 0
+sw zero-apc ntsaw sm a0: ret 0x00000102 ran 0 fast sig 1 test 0x00000000 after 1 left 0
+sw zero-apc ntsaw sm a1: ret 0x000000C0 ran 1 fast sig 1 test 0x00000000 after 0 left 0
+sw zero-alert sow ev a0: ret 0x00000102 ran 0 fast sig 1 test 0x00000101 after 0 left 0
+sw zero-alert sow ev a1: ret 0x00000102 ran 0 fast sig 1 test 0x00000000 after 0 left 0
+sw zero-alert sow mx a0: ret 0x00000102 ran 0 fast sig 0 test 0x00000101 after 0 left 0
+sw zero-alert sow mx a1: ret 0xFFFFFFFF ran 0 fast sig 0 test 0x00000000 after 0 left 0
+sw zero-alert sow sm a0: ret 0x00000102 ran 0 fast sig 1 test 0x00000101 after 0 left 0
+sw zero-alert sow sm a1: ret 0x00000102 ran 0 fast sig 2 test 0x00000000 after 0 left 0
+sw zero-alert ntsaw ev a0: ret 0x00000102 ran 0 fast sig 1 test 0x00000101 after 0 left 0
+sw zero-alert ntsaw ev a1: ret 0x00000101 ran 0 fast sig 1 test 0x00000000 after 0 left 0
+sw zero-alert ntsaw mx a0: ret 0x00000102 ran 0 fast sig 0 test 0x00000101 after 0 left 0
+sw zero-alert ntsaw mx a1: ret 0x00000101 ran 0 fast sig 0 test 0x00000000 after 0 left 0
+sw zero-alert ntsaw sm a0: ret 0x00000102 ran 0 fast sig 1 test 0x00000101 after 0 left 0
+sw zero-alert ntsaw sm a1: ret 0x00000101 ran 0 fast sig 1 test 0x00000000 after 0 left 0
+swkept sow: first 0x00000102 second 0x00000102
+swkept ntsaw: first 0x00000102 second 0x00000101
+swerr mx-unowned sow a0: ret 0xFFFFFFFF error 288 ran 0 fast sig 0
+swerr mx-unowned sow a1: ret 0xFFFFFFFF error 288 ran 0 fast sig 0
+swerr mx-unowned ntsaw a0: ret 0xC0000046 error 0 ran 0 fast sig 0
+swerr mx-unowned ntsaw a1: ret 0xC0000046 error 0 ran 0 fast sig 0
+swerr sm-full sow a0: ret 0xFFFFFFFF error 298 ran 0 fast sig 1
+swerr sm-full sow a1: ret 0xFFFFFFFF error 298 ran 0 fast sig 1
+swerr sm-full ntsaw a0: ret 0xC0000047 error 0 ran 0 fast sig 1
+swerr sm-full ntsaw a1: ret 0xC0000047 error 0 ran 0 fast sig 1
+swerr thread sow a0: ret 0xFFFFFFFF error 6 ran 0 fast sig -1
+swerr thread sow a1: ret 0xFFFFFFFF error 6 ran 0 fast sig -1
+swerr thread ntsaw a0: ret 0xC0000024 error 0 ran 0 fast sig -1
+swerr thread ntsaw a1: ret 0xC0000024 error 0 ran 0 fast sig -1
+swerr apc-mx-unowned sow a0: ret 0xFFFFFFFF error 288 ran 0 fast sig 0
+swerr apc-mx-unowned sow a1: ret 0xFFFFFFFF error 288 ran 0 fast sig 0
+swerr apc-mx-unowned ntsaw a0: ret 0xC0000046 error 0 ran 0 fast sig 0
+swerr apc-mx-unowned ntsaw a1: ret 0xC0000046 error 0 ran 0 fast sig 0
+swerr apc-sm-full sow a0: ret 0xFFFFFFFF error 298 ran 0 fast sig 1
+swerr apc-sm-full sow a1: ret 0xFFFFFFFF error 298 ran 0 fast sig 1
+swerr apc-sm-full ntsaw a0: ret 0xC0000047 error 0 ran 0 fast sig 1
+swerr apc-sm-full ntsaw a1: ret 0xC0000047 error 0 ran 0 fast sig 1
+swerr apc-thread sow a0: ret 0xFFFFFFFF error 6 ran 0 fast sig -1
+swerr apc-thread sow a1: ret 0xFFFFFFFF error 6 ran 0 fast sig -1
+swerr apc-thread ntsaw a0: ret 0xC0000024 error 0 ran 0 fast sig -1
+swerr apc-thread ntsaw a1: ret 0xC0000024 error 0 ran 0 fast sig -1
+swerr same-ev sow a0: ret 0x00000000 error 0 ran 0 fast sig 1
+swerr same-ev sow a1: ret 0x00000000 error 0 ran 0 fast sig 1
+swerr same-ev ntsaw a0: ret 0x00000000 error 0 ran 0 fast sig 1
+swerr same-ev ntsaw a1: ret 0x00000000 error 0 ran 0 fast sig 1
+swerr same-mx sow a0: ret 0x00000000 error 0 ran 0 fast sig 1
+swerr same-mx sow a1: ret 0x00000000 error 0 ran 0 fast sig 1
+swerr same-mx ntsaw a0: ret 0x00000000 error 0 ran 0 fast sig 1
+swerr same-mx ntsaw a1: ret 0x00000000 error 0 ran 0 fast sig 1
+swerr same-sm sow a0: ret 0x00000000 error 0 ran 0 fast sig 0
+swerr same-sm sow a1: ret 0x00000000 error 0 ran 0 fast sig 0
+swerr same-sm ntsaw a0: ret 0x00000000 error 0 ran 0 fast sig 0
+swerr same-sm ntsaw a1: ret 0x00000000 error 0 ran 0 fast sig 0
+swerr same-apc-sm sow a0: ret 0x00000000 error 0 ran 0 fast sig 0
+swerr same-apc-sm sow a1: ret 0x000000C0 error 0 ran 1 fast sig 1
+swerr same-apc-sm ntsaw a0: ret 0x00000000 error 0 ran 0 fast sig 0
+swerr same-apc-sm ntsaw a1: ret 0x000000C0 error 0 ran 1 fast sig 1

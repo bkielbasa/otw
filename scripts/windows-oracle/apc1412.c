@@ -32,6 +32,26 @@
  * system time 1 s gone) and `abs-300 CALL: ret 0xR early|ontime|late`
  * (300 ms ahead: early under 250 ms, late over 2000 ms), for the Nt calls.
  *
+ * Round two (#1419), SignalObjectAndWait (sow) and
+ * NtSignalAndWaitForSingleObject (ntsaw), alertable A, signalling an event
+ * (ev), a mutex owned once (mx) or a semaphore of count 0, maximum 5 (sm),
+ * waiting for a manual-reset event W:
+ *
+ *   sw CASE CALL KIND aA: ret 0xR ran N fast|slow sig S test 0xT after M left L
+ *
+ * CASEs as above: none, apc, alert, apc-alert, set (W signalled), set-apc,
+ * set-alert, zero (timeout 0), zero-apc, zero-alert. sig is the signal
+ * object's state after the call: ev 1 if signalled, mx how many times the
+ * thread still owns it, sm its count. Then
+ *
+ *   swkept CALL: first 0xR1 second 0xR2   (alerted, not alertable, alertable)
+ *   swerr CASE CALL aA: ret 0xR error E ran N sig S
+ *
+ * the errors: mx-unowned, sm-full (count 1 of maximum 1), thread (a thread
+ * handle to signal), apc-mx-unowned (as mx-unowned with an APC queued),
+ * apc-sm-full, apc-thread, same-ev, same-mx, same-sm (one handle both
+ * ways), same-apc-sm (that with an APC queued).
+ *
  * cl /nologo /W3 /MT apc1412.c */
 #define _CRT_SECURE_NO_WARNINGS
 #include <windows.h>
@@ -42,6 +62,7 @@ typedef LONG (NTAPI *ntwfso_fn)(HANDLE, BOOLEAN, PLARGE_INTEGER);
 typedef LONG (NTAPI *ntwfmo_fn)(ULONG, HANDLE *, int, BOOLEAN, PLARGE_INTEGER);
 typedef LONG (NTAPI *ntdelay_fn)(BOOLEAN, PLARGE_INTEGER);
 typedef LONG (NTAPI *ntalert_fn)(HANDLE);
+typedef LONG (NTAPI *ntsaw_fn)(HANDLE, HANDLE, BOOLEAN, PLARGE_INTEGER);
 typedef LONG (NTAPI *nttest_fn)(void);
 typedef void (NTAPI *ntapc_routine)(PVOID, PVOID, PVOID);
 typedef LONG (NTAPI *ntqueue_fn)(HANDLE, ntapc_routine, PVOID, PVOID, PVOID);
@@ -50,6 +71,7 @@ static ntwfso_fn ntwfso;
 static ntwfmo_fn ntwfmo;
 static ntdelay_fn ntdelay;
 static ntalert_fn ntalert;
+static ntsaw_fn ntsaw;
 static nttest_fn nttest;
 static ntqueue_fn ntqueue;
 
@@ -143,6 +165,135 @@ static void one(const char *name, int call, int alertable) {
            (DWORD)test, after, left);
 }
 
+/* ---- round two (#1419) ---- */
+
+static const char *kinds[] = { "ev", "mx", "sm" };
+
+static HANDLE make_signal(int kind) {
+    if (kind == 0) return CreateEventA(NULL, TRUE, FALSE, NULL);
+    if (kind == 1) return CreateMutexA(NULL, TRUE, NULL);
+    return CreateSemaphoreA(NULL, 0, 5, NULL);
+}
+
+static int state_of(int kind, HANDLE s) {
+    int n = 0;
+    if (kind == 0) return WaitForSingleObject(s, 0) == WAIT_OBJECT_0;
+    if (kind == 1) {
+        while (n < 10 && ReleaseMutex(s)) n++;
+        return n;
+    }
+    while (n < 10 && WaitForSingleObject(s, 0) == WAIT_OBJECT_0) n++;
+    return n;
+}
+
+static DWORD do_sw(int call, HANDLE s, HANDLE w, int alertable, DWORD ms) {
+    LARGE_INTEGER t;
+    if (call == 0) return SignalObjectAndWait(s, w, ms, alertable);
+    t.QuadPart = -(LONGLONG)ms * 10000;
+    return (DWORD)ntsaw(s, w, (BOOLEAN)alertable, &t);
+}
+
+static void sw_one(const char *name, int call, int kind, int alertable) {
+    int set = !strncmp(name, "set", 3);
+    int zero = !strncmp(name, "zero", 4);
+    int apc = strstr(name, "apc") != NULL;
+    int alert = strstr(name, "alert") != NULL;
+    HANDLE s, w;
+    DWORD r, t0, dt;
+    LONG ran0, after, left, test;
+    int sig;
+
+    drain();
+    s = make_signal(kind);
+    w = CreateEventA(NULL, TRUE, set, NULL);
+    if (apc) QueueUserAPC(user_apc, self, 0);
+    if (alert) ntalert(self);
+    t0 = GetTickCount();
+    r = do_sw(call, s, w, alertable, zero ? 0 : 1000);
+    dt = GetTickCount() - t0;
+    ran0 = ran;
+    sig = state_of(kind, s);
+    test = nttest();
+    after = ran - ran0;
+    while (SleepEx(0, TRUE) == WAIT_IO_COMPLETION) {}
+    left = ran - ran0 - after;
+    printf("sw %s %s %s a%d: ret 0x%08lX ran %ld %s sig %d test 0x%08lX after %ld left %ld\n",
+           name, call ? "ntsaw" : "sow", kinds[kind], alertable, r, ran0,
+           dt < 500 ? "fast" : "slow", sig, (DWORD)test, after, left);
+    CloseHandle(s);
+    CloseHandle(w);
+}
+
+static void sw_err(const char *name, int call, int alertable) {
+    const char *k = !strncmp(name, "apc-", 4) ? name + 4 : name;
+    int apc = strstr(name, "apc") != NULL;
+    HANDLE s, w;
+    DWORD r, e, t0, dt;
+    LONG ran0;
+    int sig = -1, kind = 0;
+
+    drain();
+    w = CreateEventA(NULL, TRUE, FALSE, NULL);
+    if (!strcmp(k, "mx-unowned")) { s = CreateMutexA(NULL, FALSE, NULL); kind = 1; }
+    else if (!strcmp(k, "sm-full")) { s = CreateSemaphoreA(NULL, 1, 1, NULL); kind = 2; }
+    else if (!strcmp(k, "thread")) s = self;
+    else {
+        kind = !strcmp(k, "same-ev") ? 0 : !strcmp(k, "same-mx") ? 1 : 2;
+        s = make_signal(kind);
+        w = s;
+    }
+    if (strstr(name, "same-apc")) apc = 1;
+    if (apc) QueueUserAPC(user_apc, self, 0);
+    SetLastError(0);
+    t0 = GetTickCount();
+    r = do_sw(call, s, w, alertable, 1000);
+    e = call ? 0 : GetLastError();
+    dt = GetTickCount() - t0;
+    ran0 = ran;
+    if (s != self) sig = state_of(kind, s);
+    printf("swerr %s %s a%d: ret 0x%08lX error %lu ran %ld %s sig %d\n", name,
+           call ? "ntsaw" : "sow", alertable, r, e, ran0, dt < 500 ? "fast" : "slow", sig);
+    drain();
+    if (s != self) CloseHandle(s);
+    if (w != s) CloseHandle(w);
+}
+
+static void round_two(void) {
+    static const char *cases[] = {
+        "none", "apc", "alert", "apc-alert", "set", "set-apc", "set-alert",
+        "zero", "zero-apc", "zero-alert",
+    };
+    static const char *errs[] = {
+        "mx-unowned", "sm-full", "thread", "apc-mx-unowned", "apc-sm-full",
+        "apc-thread", "same-ev", "same-mx", "same-sm", "same-apc-sm",
+    };
+    int c, call, k, a;
+
+    for (c = 0; c < (int)(sizeof cases / sizeof cases[0]); c++)
+        for (call = 0; call < 2; call++)
+            for (k = 0; k < 3; k++)
+                for (a = 0; a <= 1; a++)
+                    sw_one(cases[c], call, k, a);
+    for (call = 0; call < 2; call++) {
+        HANDLE s, w;
+        DWORD r1, r2;
+        drain();
+        s = CreateEventA(NULL, TRUE, FALSE, NULL);
+        w = CreateEventA(NULL, TRUE, FALSE, NULL);
+        ntalert(self);
+        r1 = do_sw(call, s, w, 0, 0);
+        r2 = do_sw(call, s, w, 1, 0);
+        printf("swkept %s: first 0x%08lX second 0x%08lX\n", call ? "ntsaw" : "sow", r1, r2);
+        CloseHandle(s);
+        CloseHandle(w);
+    }
+    drain();
+    for (c = 0; c < (int)(sizeof errs / sizeof errs[0]); c++)
+        for (call = 0; call < 2; call++)
+            for (a = 0; a <= 1; a++)
+                sw_err(errs[c], call, a);
+}
+
 int main(void) {
     static const char *cases[] = {
         "none", "apc", "ntapc", "apc3", "apc-during", "alert", "alert-during",
@@ -157,6 +308,7 @@ int main(void) {
     ntalert = (ntalert_fn)GetProcAddress(nt, "NtAlertThread");
     nttest = (nttest_fn)GetProcAddress(nt, "NtTestAlert");
     ntqueue = (ntqueue_fn)GetProcAddress(nt, "NtQueueApcThread");
+    ntsaw = (ntsaw_fn)GetProcAddress(nt, "NtSignalAndWaitForSingleObject");
     DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &self, 0, FALSE, DUPLICATE_SAME_ACCESS);
     event = CreateEventA(NULL, TRUE, FALSE, NULL);
     printf("pointer %u\n", (unsigned)sizeof(void *));
@@ -200,5 +352,6 @@ int main(void) {
         printf("abs-300 %s: ret 0x%08lX %s\n", calls[call], r,
                dt < 250 ? "early" : dt > 2000 ? "late" : "ontime");
     }
+    round_two();
     return 0;
 }

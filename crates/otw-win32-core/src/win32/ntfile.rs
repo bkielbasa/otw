@@ -660,71 +660,124 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "NtSignalAndWaitForSingleObject" => {
             // (A positive timeout is a system time, #1412.)
             let milliseconds = crate::win32::ntnative::timeout_milliseconds(memory, p(3));
-            let result = signal_and_wait(ctx, memory, p(0), p(1), milliseconds);
-            // (STATUS_INVALID_HANDLE, or STATUS_ACCESS_DENIED, #1373.)
-            done(if result == u32::MAX { crate::win32::sync::refuse::wait_status(ctx.shared.borrow().last_error) } else { result })
+            // Alertable, it is a native wait (#1419): STATUS_USER_APC for
+            // calls queued, STATUS_ALERTED for an alert, as NtWaitFor*.
+            done(match signal_and_wait(ctx, memory, p(0), p(1), milliseconds, p(2) & 0xFF != 0, true) {
+                Ok(result) => result,
+                Err(status) => status,
+            })
         }
         // (to signal, to wait for, milliseconds, alertable): the object
         // signalled (an event, a mutex released, a semaphore released
         // once), then the wait.
         "SignalObjectAndWait" => {
-            let result = signal_and_wait(ctx, memory, p(0), p(1), p(2));
+            let result = signal_and_wait(ctx, memory, p(0), p(1), p(2), p(3) != 0, false).unwrap_or(u32::MAX);
             Some(ApiOutcome::wide(u64::from(result), count))
         }
         _ => None,
     }
 }
 
-/// SignalObjectAndWait's work: WAIT_OBJECT_0, WAIT_TIMEOUT or WAIT_FAILED.
+/// STATUS_OBJECT_TYPE_MISMATCH: an object that cannot be signalled.
+const STATUS_OBJECT_TYPE_MISMATCH: u32 = 0xC000_0024;
+/// STATUS_MUTANT_NOT_OWNED and STATUS_SEMAPHORE_LIMIT_EXCEEDED.
+const STATUS_MUTANT_NOT_OWNED: u32 = 0xC000_0046;
+const STATUS_SEMAPHORE_LIMIT_EXCEEDED: u32 = 0xC000_0047;
+
+/// SignalObjectAndWait's work: WAIT_OBJECT_0, WAIT_TIMEOUT,
+/// WAIT_IO_COMPLETION (STATUS_USER_APC) or, for `native`
+/// (NtSignalAndWaitForSingleObject), STATUS_ALERTED; Err(NTSTATUS) with
+/// the last error set when it fails (KERNEL32's WAIT_FAILED).
+///
+/// As measured on Windows (apc1412.c, #1419, Server 2025 and 2022, 64-bit
+/// and 32-bit alike): the object is signalled before the wait looks at
+/// anything, so it is signalled when queued calls or an alert end the wait
+/// early. Alertable, queued calls are all made and end it with
+/// STATUS_USER_APC, also over a signalled object and with a zero timeout;
+/// an alert ends the NT call with STATUS_ALERTED (before queued calls,
+/// which stay queued). KERNEL32's call takes the alert and does the whole
+/// call again, the signalling too (a semaphore counted up twice, a mutex
+/// released a second time: WAIT_FAILED, ERROR_NOT_OWNER). Not alertable,
+/// neither calls nor alert end it (the alert is kept). The errors of the
+/// signalling come before any of it: a mutex not owned
+/// (STATUS_MUTANT_NOT_OWNED, ERROR_NOT_OWNER), a semaphore at its maximum
+/// (STATUS_SEMAPHORE_LIMIT_EXCEEDED, ERROR_TOO_MANY_POSTS), an object that
+/// cannot be signalled (STATUS_OBJECT_TYPE_MISMATCH, ERROR_INVALID_HANDLE).
 ///
 /// A thread that comes off the CPU in the wait makes the call again when
 /// it next runs: that call only waits (signalled twice, a semaphore got an
 /// extra count, and an auto-reset event a waiter had taken was set again:
 /// a second "ping" to a sandbox broker, #127).
-fn signal_and_wait(ctx: &ApiContext, memory: &mut dyn GuestMemory, signal: u32, wait: u32, milliseconds: u32) -> u32 {
+fn signal_and_wait(ctx: &ApiContext, memory: &mut dyn GuestMemory, signal: u32, wait: u32, milliseconds: u32, alertable: bool, native: bool) -> Result<u32, u32> {
     use crate::win32::sync;
     let thread = memory.current_thread();
     let call = [signal, wait, milliseconds];
-    if sync::made_again(ctx, thread, "SignalObjectAndWait", &call).is_none() {
-        // A handle the wait refuses fails the call before anything is
-        // signalled; one to signal that is no event, mutex or semaphore
-        // fails it with ERROR_INVALID_HANDLE, an event's without
-        // EVENT_MODIFY_STATE with ERROR_ACCESS_DENIED (#1373, measured:
-        // `sync::refuse`).
-        if let Some(refusal) = sync::refuse::refusal(ctx, wait) {
-            ctx.shared.borrow_mut().last_error = refusal.error();
-            return u32::MAX;
+    let mut again = sync::made_again(ctx, thread, "SignalObjectAndWait", &call).is_some();
+    loop {
+        if !again {
+            signal_object(ctx, memory, signal, wait)?;
         }
-        // By the object's kind (SetEvent answers TRUE for any handle that
-        // is not an event: tried first, it left mutexes and semaphores
-        // as they were).
-        // (One shared with other processes too, #291.)
-        const EVENT_MODIFY_STATE: u32 = 2;
-        let kind = sync::refuse::signal_kind(ctx, signal);
-        if kind == Some(sync::ObjectKind::Event) && sync::access::denies(ctx, signal, EVENT_MODIFY_STATE) {
-            ctx.shared.borrow_mut().last_error = 5; // ERROR_ACCESS_DENIED
-            return u32::MAX;
+        again = false;
+        let result = sync::native::wait_objects(ctx, memory, vec![wait], false, alertable, milliseconds);
+        if ctx.shared.borrow().sync.waits_for_thread(thread) {
+            sync::came_off_in(ctx, thread, "SignalObjectAndWait", &call, 0);
         }
-        let signalled = match kind {
-            Some(sync::ObjectKind::Mutex) => win32(ctx, memory, "ReleaseMutex", &[signal]),
-            Some(sync::ObjectKind::Semaphore) => win32(ctx, memory, "ReleaseSemaphore", &[signal, 1, 0]),
-            Some(sync::ObjectKind::Event) => kernel(ctx, memory, "SetEvent", &[signal]),
-            _ => {
-                ctx.shared.borrow_mut().last_error = 6; // ERROR_INVALID_HANDLE
-                0
-            }
-        } != 0;
-        if !signalled {
-            // (ReleaseMutex of a mutex the thread does not own, or a
-            // semaphore at its maximum, set their own errors.)
-            return u32::MAX;
+        if result == sync::native::STATUS_ALERTED && !native {
+            // (KERNEL32 takes the alert and makes the call again.)
+            continue;
         }
+        if result == u32::MAX {
+            return Err(sync::refuse::wait_status(ctx.shared.borrow().last_error));
+        }
+        return Ok(result);
     }
-    let result = win32(ctx, memory, "WaitForSingleObject", &[wait, milliseconds]);
-    if ctx.shared.borrow().sync.waits_for_thread(thread) {
-        sync::came_off_in(ctx, thread, "SignalObjectAndWait", &call, 0);
+}
+
+/// The signalling of SignalObjectAndWait: Err(NTSTATUS) with the last error
+/// set when it fails.
+fn signal_object(ctx: &ApiContext, memory: &mut dyn GuestMemory, signal: u32, wait: u32) -> Result<(), u32> {
+    use crate::win32::sync;
+    // A handle the wait refuses fails the call before anything is
+    // signalled; one to signal that is no event, mutex or semaphore
+    // fails it with ERROR_INVALID_HANDLE, an event's without
+    // EVENT_MODIFY_STATE with ERROR_ACCESS_DENIED (#1373, measured:
+    // `sync::refuse`).
+    if let Some(refusal) = sync::refuse::refusal(ctx, wait) {
+        ctx.shared.borrow_mut().last_error = refusal.error();
+        return Err(sync::refuse::wait_status(refusal.error()));
     }
-    result
+    // By the object's kind (SetEvent answers TRUE for any handle that
+    // is not an event: tried first, it left mutexes and semaphores
+    // as they were).
+    // (One shared with other processes too, #291.)
+    const EVENT_MODIFY_STATE: u32 = 2;
+    let kind = sync::refuse::signal_kind(ctx, signal);
+    if kind == Some(sync::ObjectKind::Event) && sync::access::denies(ctx, signal, EVENT_MODIFY_STATE) {
+        ctx.shared.borrow_mut().last_error = 5; // ERROR_ACCESS_DENIED
+        return Err(sync::refuse::wait_status(5));
+    }
+    let signalled = match kind {
+        Some(sync::ObjectKind::Mutex) => win32(ctx, memory, "ReleaseMutex", &[signal]),
+        Some(sync::ObjectKind::Semaphore) => win32(ctx, memory, "ReleaseSemaphore", &[signal, 1, 0]),
+        Some(sync::ObjectKind::Event) => kernel(ctx, memory, "SetEvent", &[signal]),
+        _ => {
+            ctx.shared.borrow_mut().last_error = 6; // ERROR_INVALID_HANDLE
+            0
+        }
+    } != 0;
+    if signalled {
+        return Ok(());
+    }
+    // (ReleaseMutex of a mutex the thread does not own, or a semaphore at
+    // its maximum, set their own errors.)
+    let error = ctx.shared.borrow().last_error;
+    Err(match (kind, error) {
+        (Some(sync::ObjectKind::Mutex), 288) => STATUS_MUTANT_NOT_OWNED,
+        (Some(sync::ObjectKind::Semaphore), 298) => STATUS_SEMAPHORE_LIMIT_EXCEEDED,
+        // (A handle that is a valid object, but not to be signalled.)
+        (None, 6) if sync::refuse::refusal(ctx, signal).is_none() => STATUS_OBJECT_TYPE_MISMATCH,
+        _ => sync::refuse::wait_status(error),
+    })
 }
 
 /// Where NTDLL's stub for `name` is, if NTDLL has it: 32 bytes each in a
@@ -1081,6 +1134,11 @@ pub fn brokered_key(ctx: &ApiContext, memory: &mut dyn GuestMemory, native: &str
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// KERNEL32's SignalObjectAndWait, not alertable.
+    fn signal_and_wait(ctx: &ApiContext, memory: &mut dyn GuestMemory, signal: u32, wait: u32, milliseconds: u32) -> u32 {
+        super::signal_and_wait(ctx, memory, signal, wait, milliseconds, false, false).unwrap_or(u32::MAX)
+    }
     use crate::win32::sync::Object;
 
     /// A worker thread (2) of a 64-bit process: it comes off the CPU when

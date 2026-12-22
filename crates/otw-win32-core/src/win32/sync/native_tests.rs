@@ -232,3 +232,147 @@ fn nt_queue_apc_thread_calls_its_routine_with_its_three_arguments() {
         assert_eq!(p.nt("NtAlertThread", &[0x1234]), 0xC000_0008);
     }
 }
+
+// ---- SignalObjectAndWait and NtSignalAndWaitForSingleObject (#1419) ----
+
+impl Program {
+    /// The probe's signal object of a kind: an event, a mutex owned once,
+    /// a semaphore of count 0 and maximum 5; or its error cases.
+    fn signal_object(&mut self, kind: &str) -> u32 {
+        match kind {
+            "ev" | "same-ev" => self.k32("CreateEventW", &[0, 1, 0, 0]),
+            "mx" | "same-mx" => self.k32("CreateMutexW", &[0, 1, 0]),
+            "mx-unowned" => self.k32("CreateMutexW", &[0, 0, 0]),
+            "sm" | "same-sm" | "same-apc-sm" => self.k32("CreateSemaphoreW", &[0, 0, 5, 0]),
+            "sm-full" => self.k32("CreateSemaphoreW", &[0, 1, 1, 0]),
+            // (A handle of the thread.)
+            "thread" => {
+                self.m.write_bytes(HANDLES, &[0; 8]).unwrap();
+                let args = [0xFFFF_FFFF, 0xFFFF_FFFE, 0xFFFF_FFFF, u64::from(HANDLES), 0, 0, 2];
+                let done = crate::win32::ntfile::call(&self.ctx, &mut self.m, "NtDuplicateObject", &args).unwrap();
+                assert_eq!(done.wide.unwrap_or(u64::from(done.value)), 0);
+                u32::from_le_bytes(self.m.read_bytes(HANDLES, 4).unwrap().try_into().unwrap())
+            }
+            _ => panic!("{kind}"),
+        }
+    }
+
+    /// The probe's state of the object signalled: an event 1 if
+    /// signalled, a mutex how many times the thread still owns it, a
+    /// semaphore its count.
+    fn state_of(&mut self, kind: &str, handle: u32) -> i32 {
+        match kind {
+            "ev" | "same-ev" => i32::from(self.k32("WaitForSingleObject", &[handle, 0]) == 0),
+            "mx" | "same-mx" | "mx-unowned" => (0..10).take_while(|_| self.k32("ReleaseMutex", &[handle]) != 0).count() as i32,
+            "thread" => -1,
+            _ => (0..10).take_while(|_| self.k32("WaitForSingleObject", &[handle, 0]) == 0).count() as i32,
+        }
+    }
+
+    fn signal_and_wait(&mut self, call: &str, signal: u32, wait: u32, alertable: bool, ms: u32) -> u32 {
+        let value = (-(i64::from(ms) * 10_000)) as u64;
+        self.m.write_bytes(TIMEOUT, &value.to_le_bytes()).unwrap();
+        let (name, args): (&str, Vec<u64>) = match call {
+            "sow" => ("SignalObjectAndWait", vec![signal.into(), wait.into(), ms.into(), alertable.into()]),
+            _ => ("NtSignalAndWaitForSingleObject", vec![signal.into(), wait.into(), alertable.into(), TIMEOUT.into()]),
+        };
+        let outcome = crate::win32::ntfile::call(&self.ctx, &mut self.m, name, &args).unwrap_or_else(|| panic!("{name}"));
+        outcome.wide.unwrap_or(u64::from(outcome.value)) as u32
+    }
+}
+
+fn replay_signal_and_wait(wide: bool) {
+    let mut lines = 0;
+    for line in WINDOWS.lines().filter(|l| l.starts_with("sw ")) {
+        let (head, _) = line.split_once(':').unwrap();
+        let mut words = head.split(' ').skip(1);
+        let (case, call, kind, a) = (words.next().unwrap(), words.next().unwrap(), words.next().unwrap(), words.next().unwrap());
+        let alertable = a == "a1";
+        let mut p = Program::new(wide);
+        let signal = p.signal_object(kind);
+        let wait = p.event;
+        if case.starts_with("set") {
+            p.k32("SetEvent", &[wait]);
+        }
+        if case.contains("apc") {
+            p.queue_user_apc(1);
+        }
+        if case.contains("alert") {
+            p.alert();
+        }
+        let ms = if case.starts_with("zero") { 0 } else { SHORT_MS };
+        let ret = p.signal_and_wait(call, signal, wait, alertable, ms);
+        let ran = p.m.calls.len();
+        let sig = p.state_of(kind, signal);
+        let test = p.nt("NtTestAlert", &[]);
+        let after = p.m.calls.len() - ran;
+        while p.k32("SleepEx", &[0, 1]) == crate::win32::apc::WAIT_IO_COMPLETION {}
+        let left = p.m.calls.len() - ran - after;
+        let got = format!("sw {case} {call} {kind} a{}: ret 0x{ret:08X} ran {ran} sig {sig} test 0x{test:08X} after {after} left {left}", u8::from(alertable));
+        assert_eq!(got, untimed(line), "{} bits", if wide { 64 } else { 32 });
+        lines += 1;
+    }
+    assert_eq!(lines, 120);
+}
+
+#[test]
+fn signal_and_wait_signals_first_and_waits_alertably_as_windows_does_64_bit() {
+    replay_signal_and_wait(true);
+}
+
+#[test]
+fn signal_and_wait_signals_first_and_waits_alertably_as_windows_does_32_bit() {
+    replay_signal_and_wait(false);
+}
+
+/// `swkept CALL: first R1 second R2`: alerted, the call not alertable,
+/// then alertable (0 ms each).
+fn replay_signal_and_wait_kept(wide: bool) {
+    for line in WINDOWS.lines().filter(|l| l.starts_with("swkept ")) {
+        let call = line["swkept ".len()..].split(':').next().unwrap();
+        let mut p = Program::new(wide);
+        let signal = p.signal_object("ev");
+        p.alert();
+        let first = p.signal_and_wait(call, signal, p.event, false, 0);
+        let second = p.signal_and_wait(call, signal, p.event, true, 0);
+        assert_eq!(format!("swkept {call}: first 0x{first:08X} second 0x{second:08X}"), line);
+    }
+}
+
+#[test]
+fn signal_and_wait_keeps_an_alert_over_a_call_not_alertable_and_kernel32_takes_it() {
+    replay_signal_and_wait_kept(true);
+    replay_signal_and_wait_kept(false);
+}
+
+/// `swerr CASE CALL aA: ret R error E ran N sig S`: the errors of the
+/// signalling, which come before any queued call is made.
+fn replay_signal_and_wait_errors(wide: bool) {
+    let mut lines = 0;
+    for line in WINDOWS.lines().filter(|l| l.starts_with("swerr ")) {
+        let (head, _) = line.split_once(':').unwrap();
+        let mut words = head.split(' ').skip(1);
+        let (case, call, a) = (words.next().unwrap(), words.next().unwrap(), words.next().unwrap());
+        let kind = case.strip_prefix("apc-").unwrap_or(case);
+        let mut p = Program::new(wide);
+        let signal = p.signal_object(kind);
+        let wait = if kind.starts_with("same") { signal } else { p.event };
+        if case.contains("apc") {
+            p.queue_user_apc(1);
+        }
+        let ret = p.signal_and_wait(call, signal, wait, a == "a1", SHORT_MS);
+        let error = if call == "sow" { p.ctx.shared.borrow().last_error } else { 0 };
+        let ran = p.m.calls.len();
+        let sig = p.state_of(kind, signal);
+        let got = format!("swerr {case} {call} {a}: ret 0x{ret:08X} error {error} ran {ran} sig {sig}");
+        assert_eq!(got, untimed(line), "{} bits", if wide { 64 } else { 32 });
+        lines += 1;
+    }
+    assert_eq!(lines, 40);
+}
+
+#[test]
+fn signal_and_wait_fails_as_windows_does_for_a_mutex_not_owned_a_full_semaphore_and_a_thread() {
+    replay_signal_and_wait_errors(true);
+    replay_signal_and_wait_errors(false);
+}
