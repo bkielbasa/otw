@@ -137,7 +137,7 @@ fn a_width_grows_with_the_em_unless_the_average_is_under_half_a_pixel() {
 /// logical unit exactly, which Windows rounds down at times (DejaVu
 /// Serif's greatest width at the 2 pixel em, 5.75 pixels, is 57 tenths;
 /// a cell of 32 tenths, the em of 2.75 pixels, leaves an internal leading
-/// of 13; #1441; MM_HIMETRIC's 12 pixels, 317, were the scale's, #1454); MM_TEXT's own
+/// of 13; #1487; MM_TWIPS has one line fewer since #1441; MM_HIMETRIC's 12 pixels, 317, were the scale's, #1454); MM_TEXT's own
 /// differences (ABC widths, glyph boxes, outline metrics, the ink a
 /// column narrower at the left, which Windows smooths with ClearType).
 #[test]
@@ -154,7 +154,7 @@ fn a_small_truetype_font_is_windows_but_in_these_lines() {
         // 317.5 and 318: [0, 0, 50, 3, ...], MM_HIENGLISH [11, 11, 13, 4,
         // ...].)
         ("himetric", [0, 0, 0, 1, 0, 18, 16, 0, 34]),
-        ("twips", [7, 0, 8, 2, 0, 35, 35, 0, 27]),
+        ("twips", [6, 0, 8, 2, 0, 35, 35, 0, 27]),
         ("hienglish", [10, 11, 13, 3, 1, 47, 44, 28, 23]),
     ];
     assert_eq!(differences_in(WINDOWS_1282, &MODES_1282, &FRAME_1282), expected);

@@ -69,7 +69,8 @@ pub(crate) fn textmetric_bytes(font: &LogFont) -> Vec<u8> {
 }
 
 /// TEXTMETRIC of a raster font as a DC realizes it: its device face's,
-/// scaled back to logical units halves up, the descent the height less
+/// scaled back to logical units (`mapping::Back::metric_x` and
+/// `metric_y`, #1441), the descent the height less
 /// the ascent (measured: scripts/windows-oracle/hfont1255.c, #1255; MS
 /// Sans Serif's cell of 16 two device pixels a logical unit is 8 7 1 2,
 /// the average width 4 of 7, at two thirds 24 20 4 5 and 11).
@@ -94,10 +95,10 @@ pub(crate) fn textmetric_bytes_on(device: &DeviceFont) -> Vec<u8> {
         height,
         ascent,
         height - ascent,
-        device.logical_y(internal),
+        device.metric_y(internal),
         0,
-        device.logical_x(face.average_width() + wider),
-        device.logical_x(if face.system { SYSTEM_MAX_WIDTH * along } else { face.max_width() } + wider),
+        device.metric_x(face.average_width() + wider),
+        device.metric_x(if face.system { SYSTEM_MAX_WIDTH * along } else { face.max_width() } + wider),
         if face.bold { 700 } else { 400 },
         device.overhang(),
         96,

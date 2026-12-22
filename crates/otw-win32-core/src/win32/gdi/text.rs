@@ -189,8 +189,19 @@ pub fn placed_cell(places: &DxPlaces, pieces: &[(usize, i32)]) -> i32 {
 
 /// Text extent of `text` in the DC's font: as TrueType when the font
 /// names a TrueType family (`ttfont::names_truetype`), else in its bitmap
-/// face.
+/// face; the height TEXTMETRIC's (the line's: DrawText's, TabbedTextOut's).
 pub fn text_extent(ctx: &ApiContext, hdc: u32, text: &[u8]) -> (i32, i32) {
+    extent_of(ctx, hdc, text, false)
+}
+
+/// GetTextExtentPoint32's: `text_extent` with a bitmap face's height the
+/// cell scaled back as an extent (`DeviceFont::extent_height`: 20 where
+/// TEXTMETRIC's is 19, ext1454.c round 1441, #1472).
+pub fn text_extent_point(ctx: &ApiContext, hdc: u32, text: &[u8]) -> (i32, i32) {
+    extent_of(ctx, hdc, text, true)
+}
+
+fn extent_of(ctx: &ApiContext, hdc: u32, text: &[u8], extent_height: bool) -> (i32, i32) {
     if crate::win32::ttfont::is_truetype(ctx, hdc) {
         if let Some((advances, height)) = crate::win32::ttfont::linked_advances(ctx, hdc, &crate::win32::unicode::ansi_to_wide(text)) {
             return (advances.iter().sum(), height);
@@ -207,7 +218,7 @@ pub fn text_extent(ctx: &ApiContext, hdc: u32, text: &[u8]) -> (i32, i32) {
     // MS Sans Serif's 74 of "Hello, World" 37 where two device pixels
     // are a logical unit, 25 at three; hfont1255.c, #1255.)
     let font = shared.gdi.dc_raster(&attrs);
-    (font.text_width(text) + attrs.char_extra * text.len() as i32, font.cell().0)
+    (font.text_width(text) + attrs.char_extra * text.len() as i32, if extent_height { font.extent_height() } else { font.cell().0 })
 }
 
 /// tmOverhang of the DC's font: its raster font's (`DeviceFont::overhang`),

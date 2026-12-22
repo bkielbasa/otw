@@ -29,8 +29,9 @@
 //!   a pixel: 100 high, the em of 49/32 pixels 153 units, -53).
 //! - Not like Windows yet: widths of a tenth of a pixel or so, which
 //!   Windows gives a cell of its own (#1440), and measures scaled back
-//!   that come to a half exactly, which Windows rounds down at times
-//!   (#1441).
+//!   that come to a half exactly where a logical unit is a tenth of a
+//!   pixel, which Windows rounds down (#1487; at two thirds they follow
+//!   `gdi::mapping::Back`, #1441).
 
 #[allow(unused_imports)]
 use crate::platform as std;

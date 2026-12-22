@@ -149,6 +149,154 @@ static void one(const char *dc, HDC hdc, int full) {
     SetMapMode(hdc, MM_TEXT);
 }
 
+/* Round 1441 (#1441, #1472): how a device measure that comes to a half
+ * logical unit is taken back, on MM_ISOTROPIC and MM_ANISOTROPIC DCs of
+ * the same extents and under a GM_ADVANCED world scale. For each case on
+ * a memory DC:
+ *
+ *   half1441 CASE: ext W W V V
+ *   half1441 CASE: dp2lp V>X,Y ...  (DPtoLP of (V, V), V from -14 to 40)
+ *   half1441 CASE: font FACE tm H A ext CX CY  (MS Sans Serif -13, the
+ *       stock System font, Arial -13: TEXTMETRIC's height and ascent,
+ *       GetTextExtentPoint32 of "X")
+ */
+struct half_case {
+    const char *name;
+    int map, wx, wy, vx, vy;
+    float world[2];
+};
+
+static const struct half_case halves[] = {
+    {"iso3/2x2", MM_ISOTROPIC, 3, 3, 2, 2, {0}},
+    {"aniso3/2x2", MM_ANISOTROPIC, 3, 3, 2, 2, {0}},
+    {"aniso3/1x2", MM_ANISOTROPIC, 3, 3, 1, 2, {0}},
+    {"aniso3/2x1", MM_ANISOTROPIC, 3, 3, 2, 1, {0}},
+    {"aniso3/3x2", MM_ANISOTROPIC, 3, 3, 3, 2, {0}},
+    {"aniso3/4x2", MM_ANISOTROPIC, 3, 3, 4, 2, {0}},
+    {"iso3/4x2", MM_ISOTROPIC, 3, 3, 4, 2, {0}},
+    {"iso3/2x-2", MM_ISOTROPIC, 3, 3, 2, -2, {0}},
+    {"iso30/20x20", MM_ISOTROPIC, 30, 30, 20, 20, {0}},
+    {"iso3x6/2x4", MM_ISOTROPIC, 3, 6, 2, 4, {0}},
+    {"iso10/1x1", MM_ISOTROPIC, 10, 10, 1, 1, {0}},
+    {"aniso10/1x1", MM_ANISOTROPIC, 10, 10, 1, 1, {0}},
+    {"iso100/1x1", MM_ISOTROPIC, 100, 100, 1, 1, {0}},
+    {"world2/3", MM_TEXT, 0, 0, 0, 0, {2.0f / 3.0f, 2.0f / 3.0f}},
+    {"world1/3x2/3", MM_TEXT, 0, 0, 0, 0, {1.0f / 3.0f, 2.0f / 3.0f}},
+};
+
+static void half_font(const char *name, HDC hdc, HFONT font, const char *face) {
+    TEXTMETRICA tm;
+    SIZE size;
+    HGDIOBJ old = SelectObject(hdc, font);
+    GetTextMetricsA(hdc, &tm);
+    GetTextExtentPoint32A(hdc, "X", 1, &size);
+    printf("half1441 %s: font %s tm %ld %ld ext %ld %ld\n", name, face, tm.tmHeight, tm.tmAscent, size.cx, size.cy);
+    SelectObject(hdc, old);
+}
+
+static void half1441(void) {
+    int i, v;
+    for (i = 0; i < (int)(sizeof halves / sizeof halves[0]); i++) {
+        const struct half_case *c = &halves[i];
+        HDC hdc = CreateCompatibleDC(NULL);
+        SIZE w, vp;
+        HFONT sans = CreateFontA(-13, 0, 0, 0, 400, 0, 0, 0, ANSI_CHARSET, 0, 0, 0, 0, "MS Sans Serif");
+        HFONT arial = CreateFontA(-13, 0, 0, 0, 400, 0, 0, 0, ANSI_CHARSET, 0, 0, 0, 0, "Arial");
+        if (c->world[0] != 0.0f) {
+            XFORM x = {c->world[0], 0.0f, 0.0f, c->world[1], 0.0f, 0.0f};
+            SetGraphicsMode(hdc, GM_ADVANCED);
+            SetWorldTransform(hdc, &x);
+        } else {
+            SetMapMode(hdc, c->map);
+            SetWindowExtEx(hdc, c->wx, c->wy, NULL);
+            SetViewportExtEx(hdc, c->vx, c->vy, NULL);
+        }
+        GetWindowExtEx(hdc, &w);
+        GetViewportExtEx(hdc, &vp);
+        printf("half1441 %s: ext %ld %ld %ld %ld\n", c->name, w.cx, w.cy, vp.cx, vp.cy);
+        printf("half1441 %s: dp2lp", c->name);
+        for (v = -14; v <= 40; v++) {
+            POINT p = {v, v};
+            DPtoLP(hdc, &p, 1);
+            printf(" %d>%ld,%ld", v, p.x, p.y);
+        }
+        printf("\n");
+        half_font(c->name, hdc, sans, "mssans13");
+        half_font(c->name, hdc, (HFONT)GetStockObject(SYSTEM_FONT), "systemstock");
+        half_font(c->name, hdc, arial, "arial13");
+        DeleteObject(sans);
+        DeleteObject(arial);
+        DeleteDC(hdc);
+    }
+}
+
+/* Round 1441b: the same three fonts' TEXTMETRIC height and ascent and
+ * "X"'s extent where a logical unit is two thirds of a pixel up the page
+ * (window 3, viewport 2) and VX/WX along it, and DPtoLP of (13, 13):
+ *
+ *   sweep1441 aniso WX VX: mssans13 H A CX CY systemstock H A CX CY arial13 H A CX CY dp X Y
+ *   sweep1441 world K/48: ...   (GM_ADVANCED, eM11 K/48.0f, eM22 2/3.0f)
+ *   sweep1441 up WY VY: ...     (VY/WY up the page, 1 along it)
+ */
+static void sweep_line(const char *kind, int a, int b, HDC hdc) {
+    HFONT sans = CreateFontA(-13, 0, 0, 0, 400, 0, 0, 0, ANSI_CHARSET, 0, 0, 0, 0, "MS Sans Serif");
+    HFONT arial = CreateFontA(-13, 0, 0, 0, 400, 0, 0, 0, ANSI_CHARSET, 0, 0, 0, 0, "Arial");
+    HGDIOBJ fonts[3];
+    POINT p = {13, 13};
+    int i;
+    fonts[0] = sans;
+    fonts[1] = GetStockObject(SYSTEM_FONT);
+    fonts[2] = arial;
+    printf("sweep1441 %s %d %d:", kind, a, b);
+    for (i = 0; i < 3; i++) {
+        TEXTMETRICA tm;
+        SIZE size;
+        HGDIOBJ old = SelectObject(hdc, fonts[i]);
+        GetTextMetricsA(hdc, &tm);
+        GetTextExtentPoint32A(hdc, "X", 1, &size);
+        printf(" %s %ld %ld %ld %ld", i == 0 ? "mssans13" : i == 1 ? "systemstock" : "arial13", tm.tmHeight, tm.tmAscent,
+               size.cx, size.cy);
+        SelectObject(hdc, old);
+    }
+    DPtoLP(hdc, &p, 1);
+    printf(" dp %ld %ld\n", p.x, p.y);
+    DeleteObject(sans);
+    DeleteObject(arial);
+}
+
+static void sweep1441(void) {
+    static const int wxs[] = {3, 7, 10, 48};
+    int i, v;
+    for (i = 0; i < 4; i++) {
+        for (v = 1; v <= 40; v++) {
+            HDC hdc = CreateCompatibleDC(NULL);
+            SetMapMode(hdc, MM_ANISOTROPIC);
+            SetWindowExtEx(hdc, wxs[i], 3, NULL);
+            SetViewportExtEx(hdc, v, 2, NULL);
+            sweep_line("aniso", wxs[i], v, hdc);
+            DeleteDC(hdc);
+        }
+    }
+    for (v = 1; v <= 96; v++) {
+        HDC hdc = CreateCompatibleDC(NULL);
+        XFORM x = {(float)v / 48.0f, 0.0f, 0.0f, 2.0f / 3.0f, 0.0f, 0.0f};
+        SetGraphicsMode(hdc, GM_ADVANCED);
+        SetWorldTransform(hdc, &x);
+        sweep_line("world", v, 48, hdc);
+        DeleteDC(hdc);
+    }
+    for (v = 1; v <= 12; v++) {
+        for (i = 1; i <= 41; i += 2) {
+            HDC hdc = CreateCompatibleDC(NULL);
+            SetMapMode(hdc, MM_ANISOTROPIC);
+            SetWindowExtEx(hdc, 1, i, NULL);
+            SetViewportExtEx(hdc, 1, v, NULL);
+            sweep_line("up", i, v, hdc);
+            DeleteDC(hdc);
+        }
+    }
+}
+
 int main(void) {
     HDC screen = GetDC(NULL);
     HDC mem = CreateCompatibleDC(NULL);
@@ -165,6 +313,8 @@ int main(void) {
     DeleteDC(mem);
     DeleteObject(bitmap);
     ReleaseDC(NULL, screen);
+    half1441();
+    sweep1441();
     printf("bits %d\n", (int)(sizeof(void *) * 8));
     return 0;
 }

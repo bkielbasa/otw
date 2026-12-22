@@ -545,21 +545,27 @@ impl Font {
         self.across != 1.0 || self.up != 1.0
     }
 
-    /// Device pixels along the page in logical units, halves up, as
-    /// Windows scales a font's widths back (`gdi::half_up`).
+    /// How device measures come back to logical units on the DC the font
+    /// is made for (`gdi::mapping::Back`).
+    pub fn to_logical(&self) -> gdi::mapping::Back {
+        gdi::mapping::Back::new(self.across, self.up)
+    }
+
+    /// Device pixels along the page in logical units, as Windows scales
+    /// a font's widths back (`gdi::mapping::Back::x`).
     pub fn logical_x(&self, pixels: f32) -> i32 {
         if self.across == 1.0 {
             return pixels.round() as i32;
         }
-        crate::win32::gdi::half_up(f64::from(pixels) / f64::from(self.across))
+        self.to_logical().x(f64::from(pixels))
     }
 
-    /// Device pixels up the page in logical units, halves up.
+    /// Device pixels up the page in logical units (an extent's).
     pub fn logical_y(&self, pixels: f32) -> i32 {
         if self.up == 1.0 {
             return pixels.round() as i32;
         }
-        crate::win32::gdi::half_up(f64::from(pixels) / f64::from(self.up))
+        self.to_logical().y(f64::from(pixels))
     }
 
     /// A measure in font units at the size TEXTMETRIC is scaled by
@@ -663,7 +669,7 @@ impl Font {
             .iter()
             .map(|&p| {
                 sum += i64::from(p);
-                let at = crate::win32::gdi::half_up(sum as f64 / 16.0 / f64::from(self.across));
+                let at = self.to_logical().x(sum as f64 / 16.0);
                 let step = at - before;
                 before = at;
                 step
@@ -1292,10 +1298,10 @@ pub fn dc_font(ctx: &ApiContext, hdc: u32) -> Option<(Font, DcAttrs)> {
 /// box starts `left` pixels from its origin and is `black` wide, with its
 /// advance already in logical units, where a logical unit is `across`
 /// device pixels along the page. Its left and right edges are scaled back
-/// each, halves up (`gdi::half_up`); B is the distance between them, C
+/// each, as an extent (`gdi::mapping::Back::x`); B is the distance between them, C
 /// what the advance leaves.
 pub(crate) fn abc_scaled_back(left: i32, black: u32, advance: i32, across: f32) -> (i32, u32, i32) {
-    let back = |pixels: i32| crate::win32::gdi::half_up(f64::from(pixels) / f64::from(across));
+    let back = |pixels: i32| gdi::mapping::Back::new(across, across).x(f64::from(pixels));
     let a = back(left);
     let b = (back(left + black as i32) - a).max(0);
     (a, b as u32, advance - a - b)

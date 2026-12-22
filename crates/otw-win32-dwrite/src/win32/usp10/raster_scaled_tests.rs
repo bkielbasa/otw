@@ -309,10 +309,10 @@ fn scriptplace_snaps_a_raster_runs_places_to_the_device_pixels() {
         checked += 1;
     }
     assert_eq!(checked, 44);
-    // (Window 7 to viewport 4, "Hello, World": Windows' second 'l' is 3
-    // where the rule gives 5 and the places after it one pixel on; no
-    // rule found, #1366.)
-    assert_eq!(differ, ["d74 hello"]);
+    // (Window 7 to viewport 4, "Hello, World", Windows' since the device
+    // places are taken back over the single precision reciprocal,
+    // 1.7499999 there: `gdi::mapping::Back::x`, #1441, #1481.)
+    assert_eq!(differ, Vec::<String>::new());
 }
 
 /// The rule the lines show, on the doubling mode: ScriptPlace scales

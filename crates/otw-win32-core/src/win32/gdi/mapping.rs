@@ -74,6 +74,71 @@ fn round_away(v: f64) -> i32 {
     (v.abs() + 0.5).floor().copysign(v).clamp(i32::MIN as f64, i32::MAX as f64) as i32
 }
 
+/// Device measures taken back to logical units on a DC that scales
+/// `across` and `up` device pixels a logical unit along the page and up
+/// it: a font's metrics, extents and widths there (#1441, #1472, #1481),
+/// as measured on Windows (scripts/windows-oracle/ext1454.c rounds 1441
+/// and 1441b, runs 51190068493 and 51190827524). Each is the measure
+/// times an inverse of the scale held in single precision, half away
+/// from zero:
+///
+/// - TEXTMETRIC's measures by DPtoLP's inverse (`dp_to_lp_api`: each
+///   scale the other over the determinant), which depends on the other
+///   axis: MS Sans Serif's cell of 13 at two thirds up the page is 19
+///   (1.4999999 x 13) where a unit is a third or four thirds along it, 20
+///   where it is one. Where the two scales are alike (MM_ISOTROPIC or
+///   not, a world transform too) by the reciprocal: 1 / (2/3) is 1.5, 20.
+/// - Extents and widths (GetTextExtentPoint32, GetCharWidth32,
+///   GetTextExtentExPoint) by the reciprocal always: that cell's extent
+///   is 20 at a third along the page too; at 7/4, 1.7499999, 'H' of 10
+///   pixels is 17.
+///
+/// The mapping mode does not matter, only the scales.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Back {
+    across: f32,
+    up: f32,
+}
+
+impl Back {
+    pub fn new(across: f32, up: f32) -> Back {
+        Back { across: across.abs(), up: up.abs() }
+    }
+
+    /// TEXTMETRIC's measures along the page.
+    pub fn metric_x(self, v: f64) -> i32 {
+        take(v, metric_inverse(self.up, self.across))
+    }
+
+    /// TEXTMETRIC's measures up the page.
+    pub fn metric_y(self, v: f64) -> i32 {
+        take(v, metric_inverse(self.across, self.up))
+    }
+
+    /// Extents and widths along the page.
+    pub fn x(self, v: f64) -> i32 {
+        take(v, 1.0 / self.across)
+    }
+
+    /// Extents up the page.
+    pub fn y(self, v: f64) -> i32 {
+        take(v, 1.0 / self.up)
+    }
+}
+
+/// The inverse of `this` scale for TEXTMETRIC, beside the `other` one.
+fn metric_inverse(other: f32, this: f32) -> f32 {
+    if other.abs() == this.abs() {
+        1.0 / this
+    } else {
+        other / (other * this)
+    }
+}
+
+fn take(v: f64, by: f32) -> i32 {
+    round_away(f64::from(v as f32 * by))
+}
+
 impl DcAttrs {
     /// Whether LPtoDP and DPtoLP go through the mapping's float matrix
     /// here: a mapping that scales, with no world transform.

@@ -1,0 +1,583 @@
+half1441 iso3/2x2: ext 3 3 2 2
+half1441 iso3/2x2: dp2lp -14>-21,-21 -13>-19,-19 -12>-18,-18 -11>-16,-16 -10>-15,-15 -9>-13,-13 -8>-12,-12 -7>-10,-10 -6>-9,-9 -5>-7,-7 -4>-6,-6 -3>-4,-4 -2>-3,-3 -1>-1,-1 0>0,0 1>1,1 2>3,3 3>4,4 4>6,6 5>7,7 6>9,9 7>10,10 8>12,12 9>13,13 10>15,15 11>16,16 12>18,18 13>19,19 14>21,21 15>22,22 16>24,24 17>25,25 18>27,27 19>28,28 20>30,30 21>31,31 22>33,33 23>34,34 24>36,36 25>37,37 26>39,39 27>40,40 28>42,42 29>43,43 30>45,45 31>46,46 32>48,48 33>49,49 34>51,51 35>52,52 36>54,54 37>55,55 38>57,57 39>58,58 40>60,60
+half1441 iso3/2x2: font mssans13 tm 20 17 ext 11 20
+half1441 iso3/2x2: font systemstock tm 24 20 ext 14 24
+half1441 iso3/2x2: font arial13 tm 18 14 ext 8 18
+half1441 aniso3/2x2: ext 3 3 2 2
+half1441 aniso3/2x2: dp2lp -14>-21,-21 -13>-19,-19 -12>-18,-18 -11>-16,-16 -10>-15,-15 -9>-13,-13 -8>-12,-12 -7>-10,-10 -6>-9,-9 -5>-7,-7 -4>-6,-6 -3>-4,-4 -2>-3,-3 -1>-1,-1 0>0,0 1>1,1 2>3,3 3>4,4 4>6,6 5>7,7 6>9,9 7>10,10 8>12,12 9>13,13 10>15,15 11>16,16 12>18,18 13>19,19 14>21,21 15>22,22 16>24,24 17>25,25 18>27,27 19>28,28 20>30,30 21>31,31 22>33,33 23>34,34 24>36,36 25>37,37 26>39,39 27>40,40 28>42,42 29>43,43 30>45,45 31>46,46 32>48,48 33>49,49 34>51,51 35>52,52 36>54,54 37>55,55 38>57,57 39>58,58 40>60,60
+half1441 aniso3/2x2: font mssans13 tm 20 17 ext 11 20
+half1441 aniso3/2x2: font systemstock tm 24 20 ext 14 24
+half1441 aniso3/2x2: font arial13 tm 18 14 ext 8 18
+half1441 aniso3/1x2: ext 3 3 1 2
+half1441 aniso3/1x2: dp2lp -14>-42,-21 -13>-39,-19 -12>-36,-18 -11>-33,-16 -10>-30,-15 -9>-27,-13 -8>-24,-12 -7>-21,-10 -6>-18,-9 -5>-15,-7 -4>-12,-6 -3>-9,-4 -2>-6,-3 -1>-3,-1 0>0,0 1>3,1 2>6,3 3>9,4 4>12,6 5>15,7 6>18,9 7>21,10 8>24,12 9>27,13 10>30,15 11>33,16 12>36,18 13>39,19 14>42,21 15>45,22 16>48,24 17>51,25 18>54,27 19>57,28 20>60,30 21>63,31 22>66,33 23>69,34 24>72,36 25>75,37 26>78,39 27>81,40 28>84,42 29>87,43 30>90,45 31>93,46 32>96,48 33>99,49 34>102,51 35>105,52 36>108,54 37>111,55 38>114,57 39>117,58 40>120,60
+half1441 aniso3/1x2: font mssans13 tm 19 16 ext 21 20
+half1441 aniso3/1x2: font systemstock tm 24 19 ext 27 24
+half1441 aniso3/1x2: font arial13 tm 18 13 ext 15 18
+half1441 aniso3/2x1: ext 3 3 2 1
+half1441 aniso3/2x1: dp2lp -14>-21,-42 -13>-19,-39 -12>-18,-36 -11>-16,-33 -10>-15,-30 -9>-13,-27 -8>-12,-24 -7>-10,-21 -6>-9,-18 -5>-7,-15 -4>-6,-12 -3>-4,-9 -2>-3,-6 -1>-1,-3 0>0,0 1>1,3 2>3,6 3>4,9 4>6,12 5>7,15 6>9,18 7>10,21 8>12,24 9>13,27 10>15,30 11>16,33 12>18,36 13>19,39 14>21,42 15>22,45 16>24,48 17>25,51 18>27,54 19>28,57 20>30,60 21>31,63 22>33,66 23>34,69 24>36,72 25>37,75 26>39,78 27>40,81 28>42,84 29>43,87 30>45,90 31>46,93 32>48,96 33>49,99 34>51,102 35>52,105 36>54,108 37>55,111 38>57,114 39>58,117 40>60,120
+half1441 aniso3/2x1: font mssans13 tm 39 33 ext 11 39
+half1441 aniso3/2x1: font systemstock tm 48 39 ext 13 48
+half1441 aniso3/2x1: font arial13 tm 15 12 ext 5 15
+half1441 aniso3/3x2: ext 3 3 3 2
+half1441 aniso3/3x2: dp2lp -14>-14,-21 -13>-13,-20 -12>-12,-18 -11>-11,-17 -10>-10,-15 -9>-9,-14 -8>-8,-12 -7>-7,-11 -6>-6,-9 -5>-5,-8 -4>-4,-6 -3>-3,-5 -2>-2,-3 -1>-1,-2 0>0,0 1>1,2 2>2,3 3>3,5 4>4,6 5>5,8 6>6,9 7>7,11 8>8,12 9>9,14 10>10,15 11>11,17 12>12,18 13>13,20 14>14,21 15>15,23 16>16,24 17>17,26 18>18,27 19>19,29 20>20,30 21>21,32 22>22,33 23>23,35 24>24,36 25>25,38 26>26,39 27>27,41 28>28,42 29>29,44 30>30,45 31>31,47 32>32,48 33>33,50 34>34,51 35>35,53 36>36,54 37>37,56 38>38,57 39>39,59 40>40,60
+half1441 aniso3/3x2: font mssans13 tm 20 17 ext 7 20
+half1441 aniso3/3x2: font systemstock tm 24 20 ext 9 24
+half1441 aniso3/3x2: font arial13 tm 18 14 ext 5 18
+half1441 aniso3/4x2: ext 3 3 4 2
+half1441 aniso3/4x2: dp2lp -14>-10,-21 -13>-10,-19 -12>-9,-18 -11>-8,-16 -10>-7,-15 -9>-7,-13 -8>-6,-12 -7>-5,-10 -6>-4,-9 -5>-4,-7 -4>-3,-6 -3>-2,-4 -2>-1,-3 -1>-1,-1 0>0,0 1>1,1 2>1,3 3>2,4 4>3,6 5>4,7 6>4,9 7>5,10 8>6,12 9>7,13 10>7,15 11>8,16 12>9,18 13>10,19 14>10,21 15>11,22 16>12,24 17>13,25 18>13,27 19>14,28 20>15,30 21>16,31 22>16,33 23>17,34 24>18,36 25>19,37 26>19,39 27>20,40 28>21,42 29>22,43 30>22,45 31>23,46 32>24,48 33>25,49 34>25,51 35>26,52 36>27,54 37>28,55 38>28,57 39>29,58 40>30,60
+half1441 aniso3/4x2: font mssans13 tm 19 16 ext 5 20
+half1441 aniso3/4x2: font systemstock tm 24 19 ext 7 24
+half1441 aniso3/4x2: font arial13 tm 18 13 ext 4 18
+half1441 iso3/4x2: ext 3 3 2 2
+half1441 iso3/4x2: dp2lp -14>-21,-21 -13>-19,-19 -12>-18,-18 -11>-16,-16 -10>-15,-15 -9>-13,-13 -8>-12,-12 -7>-10,-10 -6>-9,-9 -5>-7,-7 -4>-6,-6 -3>-4,-4 -2>-3,-3 -1>-1,-1 0>0,0 1>1,1 2>3,3 3>4,4 4>6,6 5>7,7 6>9,9 7>10,10 8>12,12 9>13,13 10>15,15 11>16,16 12>18,18 13>19,19 14>21,21 15>22,22 16>24,24 17>25,25 18>27,27 19>28,28 20>30,30 21>31,31 22>33,33 23>34,34 24>36,36 25>37,37 26>39,39 27>40,40 28>42,42 29>43,43 30>45,45 31>46,46 32>48,48 33>49,49 34>51,51 35>52,52 36>54,54 37>55,55 38>57,57 39>58,58 40>60,60
+half1441 iso3/4x2: font mssans13 tm 20 17 ext 11 20
+half1441 iso3/4x2: font systemstock tm 24 20 ext 14 24
+half1441 iso3/4x2: font arial13 tm 18 14 ext 8 18
+half1441 iso3/2x-2: ext 3 3 2 -2
+half1441 iso3/2x-2: dp2lp -14>-21,21 -13>-19,19 -12>-18,18 -11>-16,16 -10>-15,15 -9>-13,13 -8>-12,12 -7>-10,10 -6>-9,9 -5>-7,7 -4>-6,6 -3>-4,4 -2>-3,3 -1>-1,1 0>0,0 1>1,-1 2>3,-3 3>4,-4 4>6,-6 5>7,-7 6>9,-9 7>10,-10 8>12,-12 9>13,-13 10>15,-15 11>16,-16 12>18,-18 13>19,-19 14>21,-21 15>22,-22 16>24,-24 17>25,-25 18>27,-27 19>28,-28 20>30,-30 21>31,-31 22>33,-33 23>34,-34 24>36,-36 25>37,-37 26>39,-39 27>40,-40 28>42,-42 29>43,-43 30>45,-45 31>46,-46 32>48,-48 33>49,-49 34>51,-51 35>52,-52 36>54,-54 37>55,-55 38>57,-57 39>58,-58 40>60,-60
+half1441 iso3/2x-2: font mssans13 tm 20 17 ext 11 20
+half1441 iso3/2x-2: font systemstock tm 24 20 ext 14 24
+half1441 iso3/2x-2: font arial13 tm 18 14 ext 8 18
+half1441 iso30/20x20: ext 30 30 20 20
+half1441 iso30/20x20: dp2lp -14>-21,-21 -13>-19,-19 -12>-18,-18 -11>-16,-16 -10>-15,-15 -9>-13,-13 -8>-12,-12 -7>-10,-10 -6>-9,-9 -5>-7,-7 -4>-6,-6 -3>-4,-4 -2>-3,-3 -1>-1,-1 0>0,0 1>1,1 2>3,3 3>4,4 4>6,6 5>7,7 6>9,9 7>10,10 8>12,12 9>13,13 10>15,15 11>16,16 12>18,18 13>19,19 14>21,21 15>22,22 16>24,24 17>25,25 18>27,27 19>28,28 20>30,30 21>31,31 22>33,33 23>34,34 24>36,36 25>37,37 26>39,39 27>40,40 28>42,42 29>43,43 30>45,45 31>46,46 32>48,48 33>49,49 34>51,51 35>52,52 36>54,54 37>55,55 38>57,57 39>58,58 40>60,60
+half1441 iso30/20x20: font mssans13 tm 20 17 ext 11 20
+half1441 iso30/20x20: font systemstock tm 24 20 ext 14 24
+half1441 iso30/20x20: font arial13 tm 18 14 ext 8 18
+half1441 iso3x6/2x4: ext 3 6 2 4
+half1441 iso3x6/2x4: dp2lp -14>-21,-21 -13>-19,-19 -12>-18,-18 -11>-16,-16 -10>-15,-15 -9>-13,-13 -8>-12,-12 -7>-10,-10 -6>-9,-9 -5>-7,-7 -4>-6,-6 -3>-4,-4 -2>-3,-3 -1>-1,-1 0>0,0 1>1,1 2>3,3 3>4,4 4>6,6 5>7,7 6>9,9 7>10,10 8>12,12 9>13,13 10>15,15 11>16,16 12>18,18 13>19,19 14>21,21 15>22,22 16>24,24 17>25,25 18>27,27 19>28,28 20>30,30 21>31,31 22>33,33 23>34,34 24>36,36 25>37,37 26>39,39 27>40,40 28>42,42 29>43,43 30>45,45 31>46,46 32>48,48 33>49,49 34>51,51 35>52,52 36>54,54 37>55,55 38>57,57 39>58,58 40>60,60
+half1441 iso3x6/2x4: font mssans13 tm 20 17 ext 11 20
+half1441 iso3x6/2x4: font systemstock tm 24 20 ext 14 24
+half1441 iso3x6/2x4: font arial13 tm 18 14 ext 8 18
+half1441 iso10/1x1: ext 10 10 1 1
+half1441 iso10/1x1: dp2lp -14>-140,-140 -13>-130,-130 -12>-120,-120 -11>-110,-110 -10>-100,-100 -9>-90,-90 -8>-80,-80 -7>-70,-70 -6>-60,-60 -5>-50,-50 -4>-40,-40 -3>-30,-30 -2>-20,-20 -1>-10,-10 0>0,0 1>10,10 2>20,20 3>30,30 4>40,40 5>50,50 6>60,60 7>70,70 8>80,80 9>90,90 10>100,100 11>110,110 12>120,120 13>130,130 14>140,140 15>150,150 16>160,160 17>170,170 18>180,180 19>190,190 20>200,200 21>210,210 22>220,220 23>230,230 24>240,240 25>250,250 26>260,260 27>270,270 28>280,280 29>290,290 30>300,300 31>310,310 32>320,320 33>330,330 34>340,340 35>350,350 36>360,360 37>370,370 38>380,380 39>390,390 40>400,400
+half1441 iso10/1x1: font mssans13 tm 130 110 ext 70 130
+half1441 iso10/1x1: font systemstock tm 160 130 ext 90 160
+half1441 iso10/1x1: font arial13 tm 20 20 ext 10 20
+half1441 aniso10/1x1: ext 10 10 1 1
+half1441 aniso10/1x1: dp2lp -14>-140,-140 -13>-130,-130 -12>-120,-120 -11>-110,-110 -10>-100,-100 -9>-90,-90 -8>-80,-80 -7>-70,-70 -6>-60,-60 -5>-50,-50 -4>-40,-40 -3>-30,-30 -2>-20,-20 -1>-10,-10 0>0,0 1>10,10 2>20,20 3>30,30 4>40,40 5>50,50 6>60,60 7>70,70 8>80,80 9>90,90 10>100,100 11>110,110 12>120,120 13>130,130 14>140,140 15>150,150 16>160,160 17>170,170 18>180,180 19>190,190 20>200,200 21>210,210 22>220,220 23>230,230 24>240,240 25>250,250 26>260,260 27>270,270 28>280,280 29>290,290 30>300,300 31>310,310 32>320,320 33>330,330 34>340,340 35>350,350 36>360,360 37>370,370 38>380,380 39>390,390 40>400,400
+half1441 aniso10/1x1: font mssans13 tm 130 110 ext 70 130
+half1441 aniso10/1x1: font systemstock tm 160 130 ext 90 160
+half1441 aniso10/1x1: font arial13 tm 20 20 ext 10 20
+half1441 iso100/1x1: ext 100 100 1 1
+half1441 iso100/1x1: dp2lp -14>-1400,-1400 -13>-1300,-1300 -12>-1200,-1200 -11>-1100,-1100 -10>-1000,-1000 -9>-900,-900 -8>-800,-800 -7>-700,-700 -6>-600,-600 -5>-500,-500 -4>-400,-400 -3>-300,-300 -2>-200,-200 -1>-100,-100 0>0,0 1>100,100 2>200,200 3>300,300 4>400,400 5>500,500 6>600,600 7>700,700 8>800,800 9>900,900 10>1000,1000 11>1100,1100 12>1200,1200 13>1300,1300 14>1400,1400 15>1500,1500 16>1600,1600 17>1700,1700 18>1800,1800 19>1900,1900 20>2000,2000 21>2100,2100 22>2200,2200 23>2300,2300 24>2400,2400 25>2500,2500 26>2600,2600 27>2700,2700 28>2800,2800 29>2900,2900 30>3000,3000 31>3100,3100 32>3200,3200 33>3300,3300 34>3400,3400 35>3500,3500 36>3600,3600 37>3700,3700 38>3800,3800 39>3900,3900 40>4000,4000
+half1441 iso100/1x1: font mssans13 tm 1300 1100 ext 700 1300
+half1441 iso100/1x1: font systemstock tm 1600 1300 ext 900 1600
+half1441 iso100/1x1: font arial13 tm 200 200 ext 100 200
+half1441 world2/3: ext 1 1 1 1
+half1441 world2/3: dp2lp -14>-21,-21 -13>-19,-19 -12>-18,-18 -11>-16,-16 -10>-15,-15 -9>-13,-13 -8>-12,-12 -7>-10,-10 -6>-9,-9 -5>-7,-7 -4>-6,-6 -3>-4,-4 -2>-3,-3 -1>-1,-1 0>0,0 1>1,1 2>3,3 3>4,4 4>6,6 5>7,7 6>9,9 7>10,10 8>12,12 9>13,13 10>15,15 11>16,16 12>18,18 13>19,19 14>21,21 15>22,22 16>24,24 17>25,25 18>27,27 19>28,28 20>30,30 21>31,31 22>33,33 23>34,34 24>36,36 25>37,37 26>39,39 27>40,40 28>42,42 29>43,43 30>45,45 31>46,46 32>48,48 33>49,49 34>51,51 35>52,52 36>54,54 37>55,55 38>57,57 39>58,58 40>60,60
+half1441 world2/3: font mssans13 tm 20 17 ext 11 20
+half1441 world2/3: font systemstock tm 24 20 ext 14 24
+half1441 world2/3: font arial13 tm 18 14 ext 8 18
+half1441 world1/3x2/3: ext 1 1 1 1
+half1441 world1/3x2/3: dp2lp -14>-42,-21 -13>-39,-19 -12>-36,-18 -11>-33,-16 -10>-30,-15 -9>-27,-13 -8>-24,-12 -7>-21,-10 -6>-18,-9 -5>-15,-7 -4>-12,-6 -3>-9,-4 -2>-6,-3 -1>-3,-1 0>0,0 1>3,1 2>6,3 3>9,4 4>12,6 5>15,7 6>18,9 7>21,10 8>24,12 9>27,13 10>30,15 11>33,16 12>36,18 13>39,19 14>42,21 15>45,22 16>48,24 17>51,25 18>54,27 19>57,28 20>60,30 21>63,31 22>66,33 23>69,34 24>72,36 25>75,37 26>78,39 27>81,40 28>84,42 29>87,43 30>90,45 31>93,46 32>96,48 33>99,49 34>102,51 35>105,52 36>108,54 37>111,55 38>114,57 39>117,58 40>120,60
+half1441 world1/3x2/3: font mssans13 tm 19 16 ext 21 20
+half1441 world1/3x2/3: font systemstock tm 24 19 ext 27 24
+half1441 world1/3x2/3: font arial13 tm 18 13 ext 9 18
+sweep1441 aniso 3 1: mssans13 19 16 21 20 systemstock 24 19 27 24 arial13 18 13 15 18 dp 39 19
+sweep1441 aniso 3 2: mssans13 20 17 11 20 systemstock 24 20 14 24 arial13 18 14 8 18 dp 19 19
+sweep1441 aniso 3 3: mssans13 20 17 7 20 systemstock 24 20 9 24 arial13 18 14 5 18 dp 13 20
+sweep1441 aniso 3 4: mssans13 19 16 5 20 systemstock 24 19 7 24 arial13 18 13 4 18 dp 10 19
+sweep1441 aniso 3 5: mssans13 19 16 4 20 systemstock 24 19 5 24 arial13 18 13 3 18 dp 8 19
+sweep1441 aniso 3 6: mssans13 20 17 4 20 systemstock 24 20 5 24 arial13 18 14 3 18 dp 7 20
+sweep1441 aniso 3 7: mssans13 19 16 3 20 systemstock 24 19 4 24 arial13 18 13 2 18 dp 6 19
+sweep1441 aniso 3 8: mssans13 19 16 3 20 systemstock 24 19 3 24 arial13 18 13 2 18 dp 5 19
+sweep1441 aniso 3 9: mssans13 20 17 2 20 systemstock 24 20 3 24 arial13 18 14 2 18 dp 4 20
+sweep1441 aniso 3 10: mssans13 19 16 2 20 systemstock 24 19 3 24 arial13 18 13 2 18 dp 4 19
+sweep1441 aniso 3 11: mssans13 19 16 2 20 systemstock 24 19 2 24 arial13 18 13 1 18 dp 4 19
+sweep1441 aniso 3 12: mssans13 20 17 2 20 systemstock 24 20 2 24 arial13 18 14 1 18 dp 3 20
+sweep1441 aniso 3 13: mssans13 20 17 2 20 systemstock 24 20 2 24 arial13 18 14 1 18 dp 3 20
+sweep1441 aniso 3 14: mssans13 19 16 2 20 systemstock 24 19 2 24 arial13 18 13 1 18 dp 3 19
+sweep1441 aniso 3 15: mssans13 19 16 1 20 systemstock 24 19 2 24 arial13 18 13 1 18 dp 3 19
+sweep1441 aniso 3 16: mssans13 19 16 1 20 systemstock 24 19 2 24 arial13 18 13 1 18 dp 2 19
+sweep1441 aniso 3 17: mssans13 20 17 1 20 systemstock 24 20 2 24 arial13 18 14 1 18 dp 2 20
+sweep1441 aniso 3 18: mssans13 20 17 1 20 systemstock 24 20 2 24 arial13 18 14 1 18 dp 2 20
+sweep1441 aniso 3 19: mssans13 20 17 1 20 systemstock 24 20 1 24 arial13 18 14 1 18 dp 2 20
+sweep1441 aniso 3 20: mssans13 19 16 1 20 systemstock 24 19 1 24 arial13 18 13 1 18 dp 2 19
+sweep1441 aniso 3 21: mssans13 19 16 1 20 systemstock 24 19 1 24 arial13 18 13 1 18 dp 2 19
+sweep1441 aniso 3 22: mssans13 19 16 1 20 systemstock 24 19 1 24 arial13 18 13 1 18 dp 2 19
+sweep1441 aniso 3 23: mssans13 20 17 1 20 systemstock 24 20 1 24 arial13 18 14 1 18 dp 2 20
+sweep1441 aniso 3 24: mssans13 20 17 1 20 systemstock 24 20 1 24 arial13 18 14 1 18 dp 2 20
+sweep1441 aniso 3 25: mssans13 20 17 1 20 systemstock 24 20 1 24 arial13 18 14 1 18 dp 2 20
+sweep1441 aniso 3 26: mssans13 20 17 1 20 systemstock 24 20 1 24 arial13 18 14 1 18 dp 1 20
+sweep1441 aniso 3 27: mssans13 20 17 1 20 systemstock 24 20 1 24 arial13 18 14 1 18 dp 1 20
+sweep1441 aniso 3 28: mssans13 19 16 1 20 systemstock 24 19 1 24 arial13 18 13 1 18 dp 1 19
+sweep1441 aniso 3 29: mssans13 20 17 1 20 systemstock 24 20 1 24 arial13 18 14 1 18 dp 1 20
+sweep1441 aniso 3 30: mssans13 19 16 1 20 systemstock 24 19 1 24 arial13 18 13 1 18 dp 1 19
+sweep1441 aniso 3 31: mssans13 20 17 1 20 systemstock 24 20 1 24 arial13 18 14 0 18 dp 1 20
+sweep1441 aniso 3 32: mssans13 19 16 1 20 systemstock 24 19 1 24 arial13 18 13 0 18 dp 1 19
+sweep1441 aniso 3 33: mssans13 20 17 1 20 systemstock 24 20 1 24 arial13 18 14 0 18 dp 1 20
+sweep1441 aniso 3 34: mssans13 20 17 1 20 systemstock 24 20 1 24 arial13 18 14 0 18 dp 1 20
+sweep1441 aniso 3 35: mssans13 20 17 1 20 systemstock 24 20 1 24 arial13 18 14 0 18 dp 1 20
+sweep1441 aniso 3 36: mssans13 20 17 1 20 systemstock 24 20 1 24 arial13 18 14 0 18 dp 1 20
+sweep1441 aniso 3 37: mssans13 20 17 1 20 systemstock 24 20 1 24 arial13 18 14 0 18 dp 1 20
+sweep1441 aniso 3 38: mssans13 20 17 1 20 systemstock 24 20 1 24 arial13 18 14 0 18 dp 1 20
+sweep1441 aniso 3 39: mssans13 20 17 1 20 systemstock 24 20 1 24 arial13 18 14 0 18 dp 1 20
+sweep1441 aniso 3 40: mssans13 19 16 1 20 systemstock 24 19 1 24 arial13 18 13 0 18 dp 1 19
+sweep1441 aniso 7 1: mssans13 19 16 49 20 systemstock 24 19 63 24 arial13 18 13 35 18 dp 91 19
+sweep1441 aniso 7 2: mssans13 19 16 24 20 systemstock 24 19 31 24 arial13 18 13 17 18 dp 45 19
+sweep1441 aniso 7 3: mssans13 20 17 16 20 systemstock 24 20 21 24 arial13 18 14 12 18 dp 30 20
+sweep1441 aniso 7 4: mssans13 19 16 12 20 systemstock 24 19 16 24 arial13 18 13 9 18 dp 23 19
+sweep1441 aniso 7 5: mssans13 19 16 10 20 systemstock 24 19 13 24 arial13 18 13 7 18 dp 18 19
+sweep1441 aniso 7 6: mssans13 20 17 8 20 systemstock 24 20 11 24 arial13 18 14 6 18 dp 15 20
+sweep1441 aniso 7 7: mssans13 20 17 7 20 systemstock 24 20 9 24 arial13 18 14 5 18 dp 13 20
+sweep1441 aniso 7 8: mssans13 19 16 6 20 systemstock 24 19 8 24 arial13 18 13 4 18 dp 11 19
+sweep1441 aniso 7 9: mssans13 20 17 5 20 systemstock 24 20 7 24 arial13 18 14 4 18 dp 10 20
+sweep1441 aniso 7 10: mssans13 19 16 5 20 systemstock 24 19 6 24 arial13 18 13 4 18 dp 9 19
+sweep1441 aniso 7 11: mssans13 19 16 4 20 systemstock 24 19 6 24 arial13 18 13 3 18 dp 8 19
+sweep1441 aniso 7 12: mssans13 20 17 4 20 systemstock 24 20 5 24 arial13 18 14 3 18 dp 8 20
+sweep1441 aniso 7 13: mssans13 19 16 4 20 systemstock 24 19 5 24 arial13 18 13 3 18 dp 7 19
+sweep1441 aniso 7 14: mssans13 20 17 4 20 systemstock 24 20 5 24 arial13 18 14 3 18 dp 7 20
+sweep1441 aniso 7 15: mssans13 19 16 3 20 systemstock 24 19 4 24 arial13 18 13 2 18 dp 6 19
+sweep1441 aniso 7 16: mssans13 19 16 3 20 systemstock 24 19 4 24 arial13 18 13 2 18 dp 6 19
+sweep1441 aniso 7 17: mssans13 20 17 3 20 systemstock 24 20 4 24 arial13 18 14 2 18 dp 5 20
+sweep1441 aniso 7 18: mssans13 20 17 3 20 systemstock 24 20 3 24 arial13 18 14 2 18 dp 5 20
+sweep1441 aniso 7 19: mssans13 19 16 3 20 systemstock 24 19 3 24 arial13 18 13 2 18 dp 5 19
+sweep1441 aniso 7 20: mssans13 19 16 2 20 systemstock 24 19 3 24 arial13 18 13 2 18 dp 5 19
+sweep1441 aniso 7 21: mssans13 20 17 2 20 systemstock 24 20 3 24 arial13 18 14 2 18 dp 4 20
+sweep1441 aniso 7 22: mssans13 19 16 2 20 systemstock 24 19 3 24 arial13 18 13 2 18 dp 4 19
+sweep1441 aniso 7 23: mssans13 19 16 2 20 systemstock 24 19 3 24 arial13 18 13 2 18 dp 4 19
+sweep1441 aniso 7 24: mssans13 20 17 2 20 systemstock 24 20 3 24 arial13 18 14 1 18 dp 4 20
+sweep1441 aniso 7 25: mssans13 20 17 2 20 systemstock 24 20 3 24 arial13 18 14 1 18 dp 4 20
+sweep1441 aniso 7 26: mssans13 19 16 2 20 systemstock 24 19 2 24 arial13 18 13 1 18 dp 3 19
+sweep1441 aniso 7 27: mssans13 19 16 2 20 systemstock 24 19 2 24 arial13 18 13 1 18 dp 3 19
+sweep1441 aniso 7 28: mssans13 20 17 2 20 systemstock 24 20 2 24 arial13 18 14 1 18 dp 3 20
+sweep1441 aniso 7 29: mssans13 20 17 2 20 systemstock 24 20 2 24 arial13 18 14 1 18 dp 3 20
+sweep1441 aniso 7 30: mssans13 19 16 2 20 systemstock 24 19 2 24 arial13 18 13 1 18 dp 3 19
+sweep1441 aniso 7 31: mssans13 20 17 2 20 systemstock 24 20 2 24 arial13 18 14 1 18 dp 3 20
+sweep1441 aniso 7 32: mssans13 19 16 2 20 systemstock 24 19 2 24 arial13 18 13 1 18 dp 3 19
+sweep1441 aniso 7 33: mssans13 20 17 1 20 systemstock 24 20 2 24 arial13 18 14 1 18 dp 3 20
+sweep1441 aniso 7 34: mssans13 20 17 1 20 systemstock 24 20 2 24 arial13 18 14 1 18 dp 3 20
+sweep1441 aniso 7 35: mssans13 19 16 1 20 systemstock 24 19 2 24 arial13 18 13 1 18 dp 3 19
+sweep1441 aniso 7 36: mssans13 20 17 1 20 systemstock 24 20 2 24 arial13 18 14 1 18 dp 3 20
+sweep1441 aniso 7 37: mssans13 20 17 1 20 systemstock 24 20 2 24 arial13 18 14 1 18 dp 2 20
+sweep1441 aniso 7 38: mssans13 19 16 1 20 systemstock 24 19 2 24 arial13 18 13 1 18 dp 2 19
+sweep1441 aniso 7 39: mssans13 20 17 1 20 systemstock 24 20 2 24 arial13 18 14 1 18 dp 2 20
+sweep1441 aniso 7 40: mssans13 19 16 1 20 systemstock 24 19 2 24 arial13 18 13 1 18 dp 2 19
+sweep1441 aniso 10 1: mssans13 20 17 70 20 systemstock 24 20 90 24 arial13 18 14 50 18 dp 130 20
+sweep1441 aniso 10 2: mssans13 20 17 35 20 systemstock 24 20 45 24 arial13 18 14 25 18 dp 65 20
+sweep1441 aniso 10 3: mssans13 19 16 23 20 systemstock 24 19 30 24 arial13 18 13 17 18 dp 43 19
+sweep1441 aniso 10 4: mssans13 20 17 18 20 systemstock 24 20 23 24 arial13 18 14 13 18 dp 33 20
+sweep1441 aniso 10 5: mssans13 20 17 14 20 systemstock 24 20 18 24 arial13 18 14 10 18 dp 26 20
+sweep1441 aniso 10 6: mssans13 19 16 12 20 systemstock 24 19 15 24 arial13 18 13 8 18 dp 22 19
+sweep1441 aniso 10 7: mssans13 20 17 10 20 systemstock 24 20 13 24 arial13 18 14 7 18 dp 19 20
+sweep1441 aniso 10 8: mssans13 20 17 9 20 systemstock 24 20 11 24 arial13 18 14 6 18 dp 16 20
+sweep1441 aniso 10 9: mssans13 19 16 8 20 systemstock 24 19 10 24 arial13 18 13 6 18 dp 14 19
+sweep1441 aniso 10 10: mssans13 20 17 7 20 systemstock 24 20 9 24 arial13 18 14 5 18 dp 13 20
+sweep1441 aniso 10 11: mssans13 20 17 6 20 systemstock 24 20 8 24 arial13 18 14 5 18 dp 12 20
+sweep1441 aniso 10 12: mssans13 19 16 6 20 systemstock 24 19 8 24 arial13 18 13 4 18 dp 11 19
+sweep1441 aniso 10 13: mssans13 19 16 5 20 systemstock 24 19 7 24 arial13 18 13 4 18 dp 10 19
+sweep1441 aniso 10 14: mssans13 20 17 5 20 systemstock 24 20 6 24 arial13 18 14 4 18 dp 9 20
+sweep1441 aniso 10 15: mssans13 20 17 5 20 systemstock 24 20 6 24 arial13 18 14 3 18 dp 9 20
+sweep1441 aniso 10 16: mssans13 20 17 4 20 systemstock 24 20 6 24 arial13 18 14 3 18 dp 8 20
+sweep1441 aniso 10 17: mssans13 19 16 4 20 systemstock 24 19 5 24 arial13 18 13 3 18 dp 8 19
+sweep1441 aniso 10 18: mssans13 19 16 4 20 systemstock 24 19 5 24 arial13 18 13 3 18 dp 7 19
+sweep1441 aniso 10 19: mssans13 20 17 4 20 systemstock 24 20 5 24 arial13 18 14 3 18 dp 7 20
+sweep1441 aniso 10 20: mssans13 20 17 4 20 systemstock 24 20 5 24 arial13 18 14 3 18 dp 7 20
+sweep1441 aniso 10 21: mssans13 20 17 3 20 systemstock 24 20 4 24 arial13 18 14 2 18 dp 6 20
+sweep1441 aniso 10 22: mssans13 20 17 3 20 systemstock 24 20 4 24 arial13 18 14 2 18 dp 6 20
+sweep1441 aniso 10 23: mssans13 20 17 3 20 systemstock 24 20 4 24 arial13 18 14 2 18 dp 6 20
+sweep1441 aniso 10 24: mssans13 19 16 3 20 systemstock 24 19 4 24 arial13 18 13 2 18 dp 5 19
+sweep1441 aniso 10 25: mssans13 19 16 3 20 systemstock 24 19 4 24 arial13 18 13 2 18 dp 5 19
+sweep1441 aniso 10 26: mssans13 19 16 3 20 systemstock 24 19 3 24 arial13 18 13 2 18 dp 5 19
+sweep1441 aniso 10 27: mssans13 20 17 3 20 systemstock 24 20 3 24 arial13 18 14 2 18 dp 5 20
+sweep1441 aniso 10 28: mssans13 20 17 3 20 systemstock 24 20 3 24 arial13 18 14 2 18 dp 5 20
+sweep1441 aniso 10 29: mssans13 20 17 2 20 systemstock 24 20 3 24 arial13 18 14 2 18 dp 4 20
+sweep1441 aniso 10 30: mssans13 20 17 2 20 systemstock 24 20 3 24 arial13 18 14 2 18 dp 4 20
+sweep1441 aniso 10 31: mssans13 20 17 2 20 systemstock 24 20 3 24 arial13 18 14 2 18 dp 4 20
+sweep1441 aniso 10 32: mssans13 20 17 2 20 systemstock 24 20 3 24 arial13 18 14 2 18 dp 4 20
+sweep1441 aniso 10 33: mssans13 20 17 2 20 systemstock 24 20 3 24 arial13 18 14 2 18 dp 4 20
+sweep1441 aniso 10 34: mssans13 19 16 2 20 systemstock 24 19 3 24 arial13 18 13 1 18 dp 4 19
+sweep1441 aniso 10 35: mssans13 19 16 2 20 systemstock 24 19 3 24 arial13 18 13 1 18 dp 4 19
+sweep1441 aniso 10 36: mssans13 19 16 2 20 systemstock 24 19 2 24 arial13 18 13 1 18 dp 4 19
+sweep1441 aniso 10 37: mssans13 20 17 2 20 systemstock 24 20 2 24 arial13 18 14 1 18 dp 4 20
+sweep1441 aniso 10 38: mssans13 20 17 2 20 systemstock 24 20 2 24 arial13 18 14 1 18 dp 3 20
+sweep1441 aniso 10 39: mssans13 20 17 2 20 systemstock 24 20 2 24 arial13 18 14 1 18 dp 3 20
+sweep1441 aniso 10 40: mssans13 20 17 2 20 systemstock 24 20 2 24 arial13 18 14 1 18 dp 3 20
+sweep1441 aniso 48 1: mssans13 19 16 336 20 systemstock 24 19 432 24 arial13 18 13 240 18 dp 624 19
+sweep1441 aniso 48 2: mssans13 19 16 168 20 systemstock 24 19 216 24 arial13 18 13 120 18 dp 312 19
+sweep1441 aniso 48 3: mssans13 20 17 112 20 systemstock 24 20 144 24 arial13 18 14 80 18 dp 208 20
+sweep1441 aniso 48 4: mssans13 19 16 84 20 systemstock 24 19 108 24 arial13 18 13 60 18 dp 156 19
+sweep1441 aniso 48 5: mssans13 19 16 67 20 systemstock 24 19 86 24 arial13 18 13 48 18 dp 125 19
+sweep1441 aniso 48 6: mssans13 20 17 56 20 systemstock 24 20 72 24 arial13 18 14 40 18 dp 104 20
+sweep1441 aniso 48 7: mssans13 19 16 48 20 systemstock 24 19 62 24 arial13 18 13 34 18 dp 89 19
+sweep1441 aniso 48 8: mssans13 19 16 42 20 systemstock 24 19 54 24 arial13 18 13 30 18 dp 78 19
+sweep1441 aniso 48 9: mssans13 20 17 37 20 systemstock 24 20 48 24 arial13 18 14 27 18 dp 69 20
+sweep1441 aniso 48 10: mssans13 19 16 34 20 systemstock 24 19 43 24 arial13 18 13 24 18 dp 62 19
+sweep1441 aniso 48 11: mssans13 19 16 31 20 systemstock 24 19 39 24 arial13 18 13 22 18 dp 57 19
+sweep1441 aniso 48 12: mssans13 20 17 28 20 systemstock 24 20 36 24 arial13 18 14 20 18 dp 52 20
+sweep1441 aniso 48 13: mssans13 20 17 26 20 systemstock 24 20 33 24 arial13 18 14 18 18 dp 48 20
+sweep1441 aniso 48 14: mssans13 19 16 24 20 systemstock 24 19 31 24 arial13 18 13 17 18 dp 45 19
+sweep1441 aniso 48 15: mssans13 19 16 22 20 systemstock 24 19 29 24 arial13 18 13 16 18 dp 42 19
+sweep1441 aniso 48 16: mssans13 19 16 21 20 systemstock 24 19 27 24 arial13 18 13 15 18 dp 39 19
+sweep1441 aniso 48 17: mssans13 20 17 20 20 systemstock 24 20 25 24 arial13 18 14 14 18 dp 37 20
+sweep1441 aniso 48 18: mssans13 20 17 19 20 systemstock 24 20 24 24 arial13 18 14 13 18 dp 35 20
+sweep1441 aniso 48 19: mssans13 20 17 18 20 systemstock 24 20 23 24 arial13 18 14 13 18 dp 33 20
+sweep1441 aniso 48 20: mssans13 19 16 17 20 systemstock 24 19 22 24 arial13 18 13 12 18 dp 31 19
+sweep1441 aniso 48 21: mssans13 19 16 16 20 systemstock 24 19 21 24 arial13 18 13 11 18 dp 30 19
+sweep1441 aniso 48 22: mssans13 19 16 15 20 systemstock 24 19 20 24 arial13 18 13 11 18 dp 28 19
+sweep1441 aniso 48 23: mssans13 20 17 15 20 systemstock 24 20 19 24 arial13 18 14 10 18 dp 27 20
+sweep1441 aniso 48 24: mssans13 20 17 14 20 systemstock 24 20 18 24 arial13 18 14 10 18 dp 26 20
+sweep1441 aniso 48 25: mssans13 20 17 13 20 systemstock 24 20 17 24 arial13 18 14 10 18 dp 25 20
+sweep1441 aniso 48 26: mssans13 20 17 13 20 systemstock 24 20 17 24 arial13 18 14 9 18 dp 24 20
+sweep1441 aniso 48 27: mssans13 20 17 12 20 systemstock 24 20 16 24 arial13 18 14 9 18 dp 23 20
+sweep1441 aniso 48 28: mssans13 19 16 12 20 systemstock 24 19 15 24 arial13 18 13 9 18 dp 22 19
+sweep1441 aniso 48 29: mssans13 20 17 12 20 systemstock 24 20 15 24 arial13 18 14 8 18 dp 22 20
+sweep1441 aniso 48 30: mssans13 19 16 11 20 systemstock 24 19 14 24 arial13 18 13 8 18 dp 21 19
+sweep1441 aniso 48 31: mssans13 20 17 11 20 systemstock 24 20 14 24 arial13 18 14 8 18 dp 20 20
+sweep1441 aniso 48 32: mssans13 20 17 11 20 systemstock 24 20 14 24 arial13 18 14 8 18 dp 19 19
+sweep1441 aniso 48 33: mssans13 20 17 10 20 systemstock 24 20 13 24 arial13 18 14 7 18 dp 19 20
+sweep1441 aniso 48 34: mssans13 20 17 10 20 systemstock 24 20 13 24 arial13 18 14 7 18 dp 18 20
+sweep1441 aniso 48 35: mssans13 20 17 10 20 systemstock 24 20 12 24 arial13 18 14 7 18 dp 18 20
+sweep1441 aniso 48 36: mssans13 20 17 9 20 systemstock 24 20 12 24 arial13 18 14 7 18 dp 17 20
+sweep1441 aniso 48 37: mssans13 20 17 9 20 systemstock 24 20 12 24 arial13 18 14 6 18 dp 17 20
+sweep1441 aniso 48 38: mssans13 20 17 9 20 systemstock 24 20 11 24 arial13 18 14 6 18 dp 16 20
+sweep1441 aniso 48 39: mssans13 20 17 9 20 systemstock 24 20 11 24 arial13 18 14 6 18 dp 16 20
+sweep1441 aniso 48 40: mssans13 19 16 8 20 systemstock 24 19 11 24 arial13 18 13 6 18 dp 16 19
+sweep1441 world 1 48: mssans13 19 16 336 20 systemstock 24 19 432 24 arial13 15 12 0 15 dp 624 19
+sweep1441 world 2 48: mssans13 19 16 168 20 systemstock 24 19 216 24 arial13 18 13 0 18 dp 312 19
+sweep1441 world 3 48: mssans13 20 17 112 20 systemstock 24 20 144 24 arial13 18 14 16 18 dp 208 20
+sweep1441 world 4 48: mssans13 19 16 84 20 systemstock 24 19 108 24 arial13 18 13 12 18 dp 156 19
+sweep1441 world 5 48: mssans13 19 16 67 20 systemstock 24 19 86 24 arial13 18 13 10 18 dp 125 19
+sweep1441 world 6 48: mssans13 20 17 56 20 systemstock 24 20 72 24 arial13 18 14 8 18 dp 104 20
+sweep1441 world 7 48: mssans13 19 16 48 20 systemstock 24 19 62 24 arial13 18 13 7 18 dp 89 19
+sweep1441 world 8 48: mssans13 19 16 42 20 systemstock 24 19 54 24 arial13 18 13 12 18 dp 78 19
+sweep1441 world 9 48: mssans13 20 17 37 20 systemstock 24 20 48 24 arial13 18 14 11 18 dp 69 20
+sweep1441 world 10 48: mssans13 19 16 34 20 systemstock 24 19 43 24 arial13 18 13 10 18 dp 62 19
+sweep1441 world 11 48: mssans13 19 16 31 20 systemstock 24 19 39 24 arial13 18 13 9 18 dp 57 19
+sweep1441 world 12 48: mssans13 20 17 28 20 systemstock 24 20 36 24 arial13 18 14 8 18 dp 52 20
+sweep1441 world 13 48: mssans13 20 17 26 20 systemstock 24 20 33 24 arial13 18 14 7 18 dp 48 20
+sweep1441 world 14 48: mssans13 19 16 24 20 systemstock 24 19 31 24 arial13 18 13 10 18 dp 45 19
+sweep1441 world 15 48: mssans13 19 16 22 20 systemstock 24 19 29 24 arial13 18 13 10 18 dp 42 19
+sweep1441 world 16 48: mssans13 19 16 21 20 systemstock 24 19 27 24 arial13 18 13 9 18 dp 39 19
+sweep1441 world 17 48: mssans13 20 17 20 20 systemstock 24 20 25 24 arial13 18 14 8 18 dp 37 20
+sweep1441 world 18 48: mssans13 20 17 19 20 systemstock 24 20 24 24 arial13 18 14 8 18 dp 35 20
+sweep1441 world 19 48: mssans13 20 17 18 20 systemstock 24 20 23 24 arial13 18 14 10 18 dp 33 20
+sweep1441 world 20 48: mssans13 19 16 17 20 systemstock 24 19 22 24 arial13 18 13 10 18 dp 31 19
+sweep1441 world 21 48: mssans13 19 16 16 20 systemstock 24 19 21 24 arial13 18 13 9 18 dp 30 19
+sweep1441 world 22 48: mssans13 19 16 15 20 systemstock 24 19 20 24 arial13 18 13 9 18 dp 28 19
+sweep1441 world 23 48: mssans13 20 17 15 20 systemstock 24 20 19 24 arial13 18 14 8 18 dp 27 20
+sweep1441 world 24 48: mssans13 20 17 14 20 systemstock 24 20 18 24 arial13 18 14 10 18 dp 26 20
+sweep1441 world 25 48: mssans13 20 17 13 20 systemstock 24 20 17 24 arial13 18 14 10 18 dp 25 20
+sweep1441 world 26 48: mssans13 20 17 13 20 systemstock 24 20 17 24 arial13 18 14 9 18 dp 24 20
+sweep1441 world 27 48: mssans13 20 17 12 20 systemstock 24 20 16 24 arial13 18 14 9 18 dp 23 20
+sweep1441 world 28 48: mssans13 19 16 12 20 systemstock 24 19 15 24 arial13 18 13 9 18 dp 22 19
+sweep1441 world 29 48: mssans13 20 17 12 20 systemstock 24 20 15 24 arial13 18 14 8 18 dp 22 20
+sweep1441 world 30 48: mssans13 19 16 11 20 systemstock 24 19 14 24 arial13 18 13 8 18 dp 21 19
+sweep1441 world 31 48: mssans13 20 17 11 20 systemstock 24 20 14 24 arial13 18 14 8 18 dp 20 20
+sweep1441 world 32 48: mssans13 20 17 11 20 systemstock 24 20 14 24 arial13 18 14 8 18 dp 19 19
+sweep1441 world 33 48: mssans13 20 17 10 20 systemstock 24 20 13 24 arial13 18 14 7 18 dp 19 20
+sweep1441 world 34 48: mssans13 20 17 10 20 systemstock 24 20 13 24 arial13 18 14 7 18 dp 18 20
+sweep1441 world 35 48: mssans13 20 17 10 20 systemstock 24 20 12 24 arial13 18 14 7 18 dp 18 20
+sweep1441 world 36 48: mssans13 20 17 9 20 systemstock 24 20 12 24 arial13 18 14 7 18 dp 17 20
+sweep1441 world 37 48: mssans13 20 17 9 20 systemstock 24 20 12 24 arial13 18 14 6 18 dp 17 20
+sweep1441 world 38 48: mssans13 20 17 9 20 systemstock 24 20 11 24 arial13 18 14 9 18 dp 16 20
+sweep1441 world 39 48: mssans13 20 17 9 20 systemstock 24 20 11 24 arial13 18 14 9 18 dp 16 20
+sweep1441 world 40 48: mssans13 19 16 8 20 systemstock 24 19 11 24 arial13 18 13 10 18 dp 16 19
+sweep1441 world 41 48: mssans13 20 17 8 20 systemstock 24 20 11 24 arial13 18 14 9 18 dp 15 20
+sweep1441 world 42 48: mssans13 19 16 8 20 systemstock 24 19 10 24 arial13 18 13 9 18 dp 15 19
+sweep1441 world 43 48: mssans13 20 17 8 20 systemstock 24 20 10 24 arial13 18 14 9 18 dp 15 20
+sweep1441 world 44 48: mssans13 19 16 8 20 systemstock 24 19 10 24 arial13 18 13 9 18 dp 14 19
+sweep1441 world 45 48: mssans13 20 17 7 20 systemstock 24 20 10 24 arial13 18 14 9 18 dp 14 20
+sweep1441 world 46 48: mssans13 20 17 7 20 systemstock 24 20 9 24 arial13 18 14 9 18 dp 14 20
+sweep1441 world 47 48: mssans13 20 17 7 20 systemstock 24 20 9 24 arial13 18 14 9 18 dp 13 20
+sweep1441 world 48 48: mssans13 20 17 7 20 systemstock 24 20 9 24 arial13 18 14 9 18 dp 13 20
+sweep1441 world 49 48: mssans13 20 17 7 20 systemstock 24 20 9 24 arial13 18 14 9 18 dp 13 20
+sweep1441 world 50 48: mssans13 20 17 7 20 systemstock 24 20 9 24 arial13 18 14 9 18 dp 12 20
+sweep1441 world 51 48: mssans13 19 16 7 20 systemstock 24 19 8 24 arial13 18 13 9 18 dp 12 19
+sweep1441 world 52 48: mssans13 20 17 6 20 systemstock 24 20 8 24 arial13 18 14 9 18 dp 12 20
+sweep1441 world 53 48: mssans13 20 17 6 20 systemstock 24 20 8 24 arial13 18 14 9 18 dp 12 20
+sweep1441 world 54 48: mssans13 20 17 6 20 systemstock 24 20 8 24 arial13 18 14 9 18 dp 12 20
+sweep1441 world 55 48: mssans13 19 16 6 20 systemstock 24 19 8 24 arial13 18 13 9 18 dp 11 19
+sweep1441 world 56 48: mssans13 19 16 6 20 systemstock 24 19 8 24 arial13 18 13 9 18 dp 11 19
+sweep1441 world 57 48: mssans13 20 17 6 20 systemstock 24 20 8 24 arial13 18 14 9 18 dp 11 20
+sweep1441 world 58 48: mssans13 20 17 6 20 systemstock 24 20 7 24 arial13 18 14 9 18 dp 11 20
+sweep1441 world 59 48: mssans13 20 17 6 20 systemstock 24 20 7 24 arial13 18 14 9 18 dp 11 20
+sweep1441 world 60 48: mssans13 19 16 6 20 systemstock 24 19 7 24 arial13 18 13 9 18 dp 10 19
+sweep1441 world 61 48: mssans13 20 17 6 20 systemstock 24 20 7 24 arial13 18 14 9 18 dp 10 20
+sweep1441 world 62 48: mssans13 20 17 5 20 systemstock 24 20 7 24 arial13 18 14 9 18 dp 10 20
+sweep1441 world 63 48: mssans13 20 17 5 20 systemstock 24 20 7 24 arial13 18 14 9 18 dp 10 20
+sweep1441 world 64 48: mssans13 19 16 5 20 systemstock 24 19 7 24 arial13 18 13 9 18 dp 10 19
+sweep1441 world 65 48: mssans13 19 16 5 20 systemstock 24 19 7 24 arial13 18 13 9 18 dp 10 19
+sweep1441 world 66 48: mssans13 20 17 5 20 systemstock 24 20 7 24 arial13 18 14 9 18 dp 9 20
+sweep1441 world 67 48: mssans13 20 17 5 20 systemstock 24 20 6 24 arial13 18 14 9 18 dp 9 20
+sweep1441 world 68 48: mssans13 20 17 5 20 systemstock 24 20 6 24 arial13 18 14 9 18 dp 9 20
+sweep1441 world 69 48: mssans13 19 16 5 20 systemstock 24 19 6 24 arial13 18 13 9 18 dp 9 19
+sweep1441 world 70 48: mssans13 20 17 5 20 systemstock 24 20 6 24 arial13 18 14 9 18 dp 9 20
+sweep1441 world 71 48: mssans13 20 17 5 20 systemstock 24 20 6 24 arial13 18 14 9 18 dp 9 20
+sweep1441 world 72 48: mssans13 20 17 5 20 systemstock 24 20 6 24 arial13 18 14 9 18 dp 9 20
+sweep1441 world 73 48: mssans13 20 17 5 20 systemstock 24 20 6 24 arial13 18 14 9 18 dp 9 20
+sweep1441 world 74 48: mssans13 20 17 5 20 systemstock 24 20 6 24 arial13 18 14 9 18 dp 8 20
+sweep1441 world 75 48: mssans13 19 16 4 20 systemstock 24 19 6 24 arial13 18 13 9 18 dp 8 19
+sweep1441 world 76 48: mssans13 20 17 4 20 systemstock 24 20 6 24 arial13 18 14 9 18 dp 8 20
+sweep1441 world 77 48: mssans13 20 17 4 20 systemstock 24 20 6 24 arial13 18 14 9 18 dp 8 20
+sweep1441 world 78 48: mssans13 20 17 4 20 systemstock 24 20 6 24 arial13 18 14 9 18 dp 8 20
+sweep1441 world 79 48: mssans13 19 16 4 20 systemstock 24 19 5 24 arial13 18 13 9 18 dp 8 19
+sweep1441 world 80 48: mssans13 19 16 4 20 systemstock 24 19 5 24 arial13 18 13 9 18 dp 8 19
+sweep1441 world 81 48: mssans13 20 17 4 20 systemstock 24 20 5 24 arial13 18 14 9 18 dp 8 20
+sweep1441 world 82 48: mssans13 20 17 4 20 systemstock 24 20 5 24 arial13 18 14 9 18 dp 8 20
+sweep1441 world 83 48: mssans13 20 17 4 20 systemstock 24 20 5 24 arial13 18 14 9 18 dp 8 20
+sweep1441 world 84 48: mssans13 19 16 4 20 systemstock 24 19 5 24 arial13 18 13 9 18 dp 7 19
+sweep1441 world 85 48: mssans13 20 17 4 20 systemstock 24 20 5 24 arial13 18 14 9 18 dp 7 20
+sweep1441 world 86 48: mssans13 20 17 4 20 systemstock 24 20 5 24 arial13 18 14 9 18 dp 7 20
+sweep1441 world 87 48: mssans13 20 17 4 20 systemstock 24 20 5 24 arial13 18 14 9 18 dp 7 20
+sweep1441 world 88 48: mssans13 19 16 4 20 systemstock 24 19 5 24 arial13 18 13 9 18 dp 7 19
+sweep1441 world 89 48: mssans13 19 16 4 20 systemstock 24 19 5 24 arial13 18 13 9 18 dp 7 19
+sweep1441 world 90 48: mssans13 20 17 4 20 systemstock 24 20 5 24 arial13 18 14 9 18 dp 7 20
+sweep1441 world 91 48: mssans13 20 17 4 20 systemstock 24 20 5 24 arial13 18 14 9 18 dp 7 20
+sweep1441 world 92 48: mssans13 20 17 4 20 systemstock 24 20 5 24 arial13 18 14 9 18 dp 7 20
+sweep1441 world 93 48: mssans13 19 16 4 20 systemstock 24 19 5 24 arial13 18 13 9 18 dp 7 19
+sweep1441 world 94 48: mssans13 20 17 4 20 systemstock 24 20 5 24 arial13 18 14 9 18 dp 7 20
+sweep1441 world 95 48: mssans13 20 17 4 20 systemstock 24 20 5 24 arial13 18 14 9 18 dp 7 20
+sweep1441 world 96 48: mssans13 20 17 4 20 systemstock 24 20 5 24 arial13 18 14 9 18 dp 7 20
+sweep1441 up 1 1: mssans13 16 13 8 16 systemstock 16 13 9 16 arial13 16 13 7 16 dp 13 13
+sweep1441 up 3 1: mssans13 39 33 7 39 systemstock 48 39 9 48 arial13 15 12 3 15 dp 13 39
+sweep1441 up 5 1: mssans13 65 55 7 65 systemstock 80 65 9 80 arial13 15 10 2 15 dp 13 65
+sweep1441 up 7 1: mssans13 91 77 7 91 systemstock 112 91 9 112 arial13 14 14 1 14 dp 13 91
+sweep1441 up 9 1: mssans13 117 99 7 117 systemstock 144 117 9 144 arial13 18 18 1 18 dp 13 117
+sweep1441 up 11 1: mssans13 143 121 7 143 systemstock 176 143 9 176 arial13 22 22 1 22 dp 13 143
+sweep1441 up 13 1: mssans13 169 143 7 169 systemstock 208 169 9 208 arial13 26 26 1 26 dp 13 169
+sweep1441 up 15 1: mssans13 195 165 7 195 systemstock 240 195 9 240 arial13 30 30 1 30 dp 13 195
+sweep1441 up 17 1: mssans13 221 187 7 221 systemstock 272 221 9 272 arial13 34 34 1 34 dp 13 221
+sweep1441 up 19 1: mssans13 247 209 7 247 systemstock 304 247 9 304 arial13 38 38 1 38 dp 13 247
+sweep1441 up 21 1: mssans13 273 231 7 273 systemstock 336 273 9 336 arial13 42 42 1 42 dp 13 273
+sweep1441 up 23 1: mssans13 299 253 7 299 systemstock 368 299 9 368 arial13 46 46 1 46 dp 13 299
+sweep1441 up 25 1: mssans13 325 275 7 325 systemstock 400 325 9 400 arial13 50 50 1 50 dp 13 325
+sweep1441 up 27 1: mssans13 351 297 7 351 systemstock 432 351 9 432 arial13 54 54 1 54 dp 13 351
+sweep1441 up 29 1: mssans13 377 319 7 377 systemstock 464 377 9 464 arial13 58 58 1 58 dp 13 377
+sweep1441 up 31 1: mssans13 403 341 7 403 systemstock 496 403 9 496 arial13 62 62 1 62 dp 13 403
+sweep1441 up 33 1: mssans13 429 363 7 429 systemstock 528 429 9 528 arial13 66 66 1 66 dp 13 429
+sweep1441 up 35 1: mssans13 455 385 7 455 systemstock 560 455 9 560 arial13 70 70 1 70 dp 13 455
+sweep1441 up 37 1: mssans13 481 407 7 481 systemstock 592 481 9 592 arial13 74 74 1 74 dp 13 481
+sweep1441 up 39 1: mssans13 507 429 7 507 systemstock 624 507 9 624 arial13 78 78 1 78 dp 13 507
+sweep1441 up 41 1: mssans13 533 451 7 533 systemstock 656 533 9 656 arial13 82 82 1 82 dp 13 533
+sweep1441 up 1 2: mssans13 16 13 16 16 systemstock 8 7 9 8 arial13 16 13 17 16 dp 13 7
+sweep1441 up 3 2: mssans13 20 17 7 20 systemstock 24 20 9 24 arial13 18 14 5 18 dp 13 20
+sweep1441 up 5 2: mssans13 33 28 7 33 systemstock 40 33 9 40 arial13 15 13 3 15 dp 13 33
+sweep1441 up 7 2: mssans13 45 38 7 45 systemstock 56 45 9 56 arial13 14 10 3 14 dp 13 45
+sweep1441 up 9 2: mssans13 59 50 7 59 systemstock 72 59 9 72 arial13 18 14 2 18 dp 13 59
+sweep1441 up 11 2: mssans13 72 61 7 72 systemstock 88 72 9 88 arial13 17 11 1 17 dp 13 72
+sweep1441 up 13 2: mssans13 84 71 7 84 systemstock 104 84 9 104 arial13 13 13 1 13 dp 13 84
+sweep1441 up 15 2: mssans13 97 82 7 97 systemstock 120 97 9 120 arial13 15 15 1 15 dp 13 97
+sweep1441 up 17 2: mssans13 111 94 7 111 systemstock 136 111 9 136 arial13 9 9 1 9 dp 13 111
+sweep1441 up 19 2: mssans13 124 105 7 124 systemstock 152 124 9 152 arial13 19 19 1 19 dp 13 124
+sweep1441 up 21 2: mssans13 137 116 7 137 systemstock 168 137 9 168 arial13 21 21 1 21 dp 13 137
+sweep1441 up 23 2: mssans13 150 127 7 150 systemstock 184 150 9 184 arial13 23 23 1 23 dp 13 150
+sweep1441 up 25 2: mssans13 163 138 7 163 systemstock 200 163 9 200 arial13 25 25 1 25 dp 13 163
+sweep1441 up 27 2: mssans13 176 149 7 176 systemstock 216 176 9 216 arial13 27 27 1 27 dp 13 176
+sweep1441 up 29 2: mssans13 189 160 7 189 systemstock 232 189 9 232 arial13 29 29 1 29 dp 13 189
+sweep1441 up 31 2: mssans13 202 171 7 202 systemstock 248 202 9 248 arial13 31 31 1 31 dp 13 202
+sweep1441 up 33 2: mssans13 215 182 7 215 systemstock 264 215 9 264 arial13 33 33 1 33 dp 13 215
+sweep1441 up 35 2: mssans13 228 193 7 228 systemstock 280 228 9 280 arial13 35 35 1 35 dp 13 228
+sweep1441 up 37 2: mssans13 241 204 7 241 systemstock 296 241 9 296 arial13 37 37 1 37 dp 13 241
+sweep1441 up 39 2: mssans13 254 215 7 254 systemstock 312 254 9 312 arial13 39 39 1 39 dp 13 254
+sweep1441 up 41 2: mssans13 267 226 7 267 systemstock 328 267 9 328 arial13 41 41 1 41 dp 13 267
+sweep1441 up 1 3: mssans13 16 13 24 16 systemstock 5 4 9 5 arial13 15 12 25 15 dp 13 4
+sweep1441 up 3 3: mssans13 16 13 8 16 systemstock 16 13 9 16 arial13 16 13 7 16 dp 13 13
+sweep1441 up 5 3: mssans13 22 18 7 22 systemstock 27 22 9 27 arial13 17 13 5 17 dp 13 22
+sweep1441 up 7 3: mssans13 30 26 7 30 systemstock 37 30 9 37 arial13 14 12 4 14 dp 13 30
+sweep1441 up 9 3: mssans13 39 33 7 39 systemstock 48 39 9 48 arial13 15 12 3 15 dp 13 39
+sweep1441 up 11 3: mssans13 48 40 7 48 systemstock 59 48 9 59 arial13 15 11 3 15 dp 13 48
+sweep1441 up 13 3: mssans13 56 48 7 56 systemstock 69 56 9 69 arial13 17 13 2 17 dp 13 56
+sweep1441 up 15 3: mssans13 65 55 7 65 systemstock 80 65 9 80 arial13 15 10 2 15 dp 13 65
+sweep1441 up 17 3: mssans13 74 62 7 74 systemstock 91 74 9 91 arial13 11 11 1 11 dp 13 74
+sweep1441 up 19 3: mssans13 82 70 7 82 systemstock 101 82 9 101 arial13 13 13 1 13 dp 13 82
+sweep1441 up 21 3: mssans13 91 77 7 91 systemstock 112 91 9 112 arial13 14 14 1 14 dp 13 91
+sweep1441 up 23 3: mssans13 100 84 7 100 systemstock 123 100 9 123 arial13 15 15 1 15 dp 13 100
+sweep1441 up 25 3: mssans13 108 92 7 108 systemstock 133 108 9 133 arial13 8 8 1 8 dp 13 108
+sweep1441 up 27 3: mssans13 117 99 7 117 systemstock 144 117 9 144 arial13 18 18 1 18 dp 13 117
+sweep1441 up 29 3: mssans13 126 106 7 126 systemstock 155 126 9 155 arial13 19 19 1 19 dp 13 126
+sweep1441 up 31 3: mssans13 134 114 7 134 systemstock 165 134 9 165 arial13 21 21 1 21 dp 13 134
+sweep1441 up 33 3: mssans13 143 121 7 143 systemstock 176 143 9 176 arial13 22 22 1 22 dp 13 143
+sweep1441 up 35 3: mssans13 152 128 7 152 systemstock 187 152 9 187 arial13 23 23 1 23 dp 13 152
+sweep1441 up 37 3: mssans13 160 136 7 160 systemstock 197 160 9 197 arial13 25 25 1 25 dp 13 160
+sweep1441 up 39 3: mssans13 169 143 7 169 systemstock 208 169 9 208 arial13 26 26 1 26 dp 13 169
+sweep1441 up 41 3: mssans13 178 150 7 178 systemstock 219 178 9 219 arial13 27 27 1 27 dp 13 178
+sweep1441 up 1 4: mssans13 16 13 32 16 systemstock 4 3 9 4 arial13 15 12 33 15 dp 13 3
+sweep1441 up 3 4: mssans13 15 12 11 15 systemstock 12 10 9 12 arial13 14 11 11 14 dp 13 10
+sweep1441 up 5 4: mssans13 16 14 7 16 systemstock 20 16 9 20 arial13 16 13 7 16 dp 13 16
+sweep1441 up 7 4: mssans13 23 19 7 23 systemstock 28 23 9 28 arial13 16 12 5 16 dp 13 23
+sweep1441 up 9 4: mssans13 29 25 7 29 systemstock 36 29 9 36 arial13 14 11 4 14 dp 13 29
+sweep1441 up 11 4: mssans13 36 30 7 36 systemstock 44 36 9 44 arial13 14 11 3 14 dp 13 36
+sweep1441 up 13 4: mssans13 42 36 7 42 systemstock 52 42 9 52 arial13 16 13 3 16 dp 13 42
+sweep1441 up 15 4: mssans13 49 41 7 49 systemstock 60 49 9 60 arial13 15 11 2 15 dp 13 49
+sweep1441 up 17 4: mssans13 55 47 7 55 systemstock 68 55 9 68 arial13 17 13 2 17 dp 13 55
+sweep1441 up 19 4: mssans13 62 52 7 62 systemstock 76 62 9 76 arial13 14 10 2 14 dp 13 62
+sweep1441 up 21 4: mssans13 68 58 7 68 systemstock 84 68 9 84 arial13 16 11 1 16 dp 13 68
+sweep1441 up 23 4: mssans13 75 63 7 75 systemstock 92 75 9 92 arial13 12 12 1 12 dp 13 75
+sweep1441 up 25 4: mssans13 81 69 7 81 systemstock 100 81 9 100 arial13 13 13 1 13 dp 13 81
+sweep1441 up 27 4: mssans13 88 74 7 88 systemstock 108 88 9 108 arial13 14 14 1 14 dp 13 88
+sweep1441 up 29 4: mssans13 94 80 7 94 systemstock 116 94 9 116 arial13 15 15 1 15 dp 13 94
+sweep1441 up 31 4: mssans13 101 85 7 101 systemstock 124 101 9 124 arial13 16 16 1 16 dp 13 101
+sweep1441 up 33 4: mssans13 107 91 7 107 systemstock 132 107 9 132 arial13 8 8 1 8 dp 13 107
+sweep1441 up 35 4: mssans13 114 96 7 114 systemstock 140 114 9 140 arial13 9 9 1 9 dp 13 114
+sweep1441 up 37 4: mssans13 120 102 7 120 systemstock 148 120 9 148 arial13 19 19 1 19 dp 13 120
+sweep1441 up 39 4: mssans13 127 107 7 127 systemstock 156 127 9 156 arial13 20 20 1 20 dp 13 127
+sweep1441 up 41 4: mssans13 133 113 7 133 systemstock 164 133 9 164 arial13 21 21 1 21 dp 13 133
+sweep1441 up 1 5: mssans13 16 13 40 16 systemstock 3 3 9 3 arial13 15 12 43 15 dp 13 3
+sweep1441 up 3 5: mssans13 16 13 14 16 systemstock 10 8 9 10 arial13 15 12 15 15 dp 13 8
+sweep1441 up 5 5: mssans13 16 13 8 16 systemstock 16 13 9 16 arial13 16 13 7 16 dp 13 13
+sweep1441 up 7 5: mssans13 18 15 7 18 systemstock 22 18 9 22 arial13 17 13 5 17 dp 13 18
+sweep1441 up 9 5: mssans13 23 20 7 23 systemstock 29 23 9 29 arial13 16 13 5 16 dp 13 23
+sweep1441 up 11 5: mssans13 29 24 7 29 systemstock 35 29 9 35 arial13 13 11 4 13 dp 13 29
+sweep1441 up 13 5: mssans13 34 29 7 34 systemstock 42 34 9 42 arial13 16 13 3 16 dp 13 34
+sweep1441 up 15 5: mssans13 39 33 7 39 systemstock 48 39 9 48 arial13 15 12 3 15 dp 13 39
+sweep1441 up 17 5: mssans13 44 37 7 44 systemstock 54 44 9 54 arial13 14 10 3 14 dp 13 44
+sweep1441 up 19 5: mssans13 49 42 7 49 systemstock 61 49 9 61 arial13 15 11 2 15 dp 13 49
+sweep1441 up 21 5: mssans13 55 46 7 55 systemstock 67 55 9 67 arial13 17 13 2 17 dp 13 55
+sweep1441 up 23 5: mssans13 60 51 7 60 systemstock 74 60 9 74 arial13 18 14 2 18 dp 13 60
+sweep1441 up 25 5: mssans13 65 55 7 65 systemstock 80 65 9 80 arial13 15 10 2 15 dp 13 65
+sweep1441 up 27 5: mssans13 70 59 7 70 systemstock 86 70 9 86 arial13 16 11 1 16 dp 13 70
+sweep1441 up 29 5: mssans13 75 64 7 75 systemstock 93 75 9 93 arial13 12 12 1 12 dp 13 75
+sweep1441 up 31 5: mssans13 81 68 7 81 systemstock 99 81 9 99 arial13 12 12 1 12 dp 13 81
+sweep1441 up 33 5: mssans13 86 73 7 86 systemstock 106 86 9 106 arial13 13 13 1 13 dp 13 86
+sweep1441 up 35 5: mssans13 91 77 7 91 systemstock 112 91 9 112 arial13 14 14 1 14 dp 13 91
+sweep1441 up 37 5: mssans13 96 81 7 96 systemstock 118 96 9 118 arial13 15 15 1 15 dp 13 96
+sweep1441 up 39 5: mssans13 101 86 7 101 systemstock 125 101 9 125 arial13 8 8 1 8 dp 13 101
+sweep1441 up 41 5: mssans13 107 90 7 107 systemstock 131 107 9 131 arial13 8 8 1 8 dp 13 107
+sweep1441 up 1 6: mssans13 15 12 54 15 systemstock 3 2 9 3 arial13 15 12 52 15 dp 13 2
+sweep1441 up 3 6: mssans13 16 13 16 16 systemstock 8 7 9 8 arial13 16 13 17 16 dp 13 7
+sweep1441 up 5 6: mssans13 17 13 11 17 systemstock 13 11 9 13 arial13 15 13 11 15 dp 13 11
+sweep1441 up 7 6: mssans13 15 13 7 15 systemstock 19 15 9 19 arial13 16 13 7 16 dp 13 15
+sweep1441 up 9 6: mssans13 20 17 7 20 systemstock 24 20 9 24 arial13 18 14 5 18 dp 13 20
+sweep1441 up 11 6: mssans13 24 20 7 24 systemstock 29 24 9 29 arial13 15 11 5 15 dp 13 24
+sweep1441 up 13 6: mssans13 28 24 7 28 systemstock 35 28 9 35 arial13 13 11 4 13 dp 13 28
+sweep1441 up 15 6: mssans13 33 28 7 33 systemstock 40 33 9 40 arial13 15 13 3 15 dp 13 33
+sweep1441 up 17 6: mssans13 37 31 7 37 systemstock 45 37 9 45 arial13 14 11 3 14 dp 13 37
+sweep1441 up 19 6: mssans13 41 35 7 41 systemstock 51 41 9 51 arial13 16 13 3 16 dp 13 41
+sweep1441 up 21 6: mssans13 45 38 7 45 systemstock 56 45 9 56 arial13 14 10 3 14 dp 13 45
+sweep1441 up 23 6: mssans13 50 42 7 50 systemstock 61 50 9 61 arial13 15 12 2 15 dp 13 50
+sweep1441 up 25 6: mssans13 54 46 7 54 systemstock 67 54 9 67 arial13 17 13 2 17 dp 13 54
+sweep1441 up 27 6: mssans13 59 50 7 59 systemstock 72 59 9 72 arial13 18 14 2 18 dp 13 59
+sweep1441 up 29 6: mssans13 63 53 7 63 systemstock 77 63 9 77 arial13 14 10 2 14 dp 13 63
+sweep1441 up 31 6: mssans13 67 57 7 67 systemstock 83 67 9 83 arial13 16 10 2 16 dp 13 67
+sweep1441 up 33 6: mssans13 72 61 7 72 systemstock 88 72 9 88 arial13 17 11 1 17 dp 13 72
+sweep1441 up 35 6: mssans13 76 64 7 76 systemstock 93 76 9 93 arial13 12 12 1 12 dp 13 76
+sweep1441 up 37 6: mssans13 80 68 7 80 systemstock 99 80 9 99 arial13 12 12 1 12 dp 13 80
+sweep1441 up 39 6: mssans13 84 71 7 84 systemstock 104 84 9 104 arial13 13 13 1 13 dp 13 84
+sweep1441 up 41 6: mssans13 89 75 7 89 systemstock 109 89 9 109 arial13 14 14 1 14 dp 13 89
+sweep1441 up 1 7: mssans13 15 12 63 15 systemstock 2 2 9 2 arial13 14 12 60 14 dp 13 2
+sweep1441 up 3 7: mssans13 15 12 21 15 systemstock 7 6 9 7 arial13 15 12 19 15 dp 13 6
+sweep1441 up 5 7: mssans13 17 14 14 17 systemstock 11 9 9 11 arial13 15 12 11 15 dp 13 9
+sweep1441 up 7 7: mssans13 16 13 8 16 systemstock 16 13 9 16 arial13 16 13 7 16 dp 13 13
+sweep1441 up 9 7: mssans13 17 14 7 17 systemstock 21 17 9 21 arial13 17 13 7 17 dp 13 17
+sweep1441 up 11 7: mssans13 20 17 7 20 systemstock 25 20 9 25 arial13 16 13 5 16 dp 13 20
+sweep1441 up 13 7: mssans13 24 20 7 24 systemstock 30 24 9 30 arial13 13 11 5 13 dp 13 24
+sweep1441 up 15 7: mssans13 28 24 7 28 systemstock 34 28 9 34 arial13 13 11 4 13 dp 13 28
+sweep1441 up 17 7: mssans13 32 27 7 32 systemstock 39 32 9 39 arial13 15 12 3 15 dp 13 32
+sweep1441 up 19 7: mssans13 35 30 7 35 systemstock 43 35 9 43 arial13 14 11 3 14 dp 13 35
+sweep1441 up 21 7: mssans13 39 33 7 39 systemstock 48 39 9 48 arial13 15 12 3 15 dp 13 39
+sweep1441 up 23 7: mssans13 43 36 7 43 systemstock 53 43 9 53 arial13 16 13 3 16 dp 13 43
+sweep1441 up 25 7: mssans13 46 39 7 46 systemstock 57 46 9 57 arial13 14 11 3 14 dp 13 46
+sweep1441 up 27 7: mssans13 50 42 7 50 systemstock 62 50 9 62 arial13 15 12 2 15 dp 13 50
+sweep1441 up 29 7: mssans13 54 46 7 54 systemstock 66 54 9 66 arial13 17 12 2 17 dp 13 54
+sweep1441 up 31 7: mssans13 58 49 7 58 systemstock 71 58 9 71 arial13 18 13 2 18 dp 13 58
+sweep1441 up 33 7: mssans13 61 52 7 61 systemstock 75 61 9 75 arial13 14 9 2 14 dp 13 61
+sweep1441 up 35 7: mssans13 65 55 7 65 systemstock 80 65 9 80 arial13 15 10 2 15 dp 13 65
+sweep1441 up 37 7: mssans13 69 58 7 69 systemstock 85 69 9 85 arial13 16 11 1 16 dp 13 69
+sweep1441 up 39 7: mssans13 72 61 7 72 systemstock 89 72 9 89 arial13 11 11 1 11 dp 13 72
+sweep1441 up 41 7: mssans13 76 64 7 76 systemstock 94 76 9 94 arial13 12 12 1 12 dp 13 76
+sweep1441 up 1 8: mssans13 16 13 70 16 systemstock 2 2 9 2 arial13 15 12 68 15 dp 13 2
+sweep1441 up 3 8: mssans13 14 11 21 14 systemstock 6 5 9 6 arial13 15 12 23 15 dp 13 5
+sweep1441 up 5 8: mssans13 16 13 14 16 systemstock 10 8 9 10 arial13 15 12 14 15 dp 13 8
+sweep1441 up 7 8: mssans13 14 11 8 14 systemstock 14 11 9 14 arial13 15 12 9 15 dp 13 11
+sweep1441 up 9 8: mssans13 15 12 7 15 systemstock 18 15 9 18 arial13 17 14 7 17 dp 13 15
+sweep1441 up 11 8: mssans13 18 15 7 18 systemstock 22 18 9 22 arial13 17 12 5 17 dp 13 18
+sweep1441 up 13 8: mssans13 21 18 7 21 systemstock 26 21 9 26 arial13 16 13 5 16 dp 13 21
+sweep1441 up 15 8: mssans13 24 21 7 24 systemstock 30 24 9 30 arial13 13 11 5 13 dp 13 24
+sweep1441 up 17 8: mssans13 28 23 7 28 systemstock 34 28 9 34 arial13 15 13 4 15 dp 13 28
+sweep1441 up 19 8: mssans13 31 26 7 31 systemstock 38 31 9 38 arial13 14 12 3 14 dp 13 31
+sweep1441 up 21 8: mssans13 34 29 7 34 systemstock 42 34 9 42 arial13 13 11 3 13 dp 13 34
+sweep1441 up 23 8: mssans13 37 32 7 37 systemstock 46 37 9 46 arial13 14 12 3 14 dp 13 37
+sweep1441 up 25 8: mssans13 41 34 7 41 systemstock 50 41 9 50 arial13 16 13 3 16 dp 13 41
+sweep1441 up 27 8: mssans13 44 37 7 44 systemstock 54 44 9 54 arial13 14 10 3 14 dp 13 44
+sweep1441 up 29 8: mssans13 47 40 7 47 systemstock 58 47 9 58 arial13 15 11 3 15 dp 13 47
+sweep1441 up 31 8: mssans13 50 43 7 50 systemstock 62 50 9 62 arial13 16 12 2 16 dp 13 50
+sweep1441 up 33 8: mssans13 54 45 7 54 systemstock 66 54 9 66 arial13 17 12 2 17 dp 13 54
+sweep1441 up 35 8: mssans13 57 48 7 57 systemstock 70 57 9 70 arial13 18 13 2 18 dp 13 57
+sweep1441 up 37 8: mssans13 60 51 7 60 systemstock 74 60 9 74 arial13 19 14 2 19 dp 13 60
+sweep1441 up 39 8: mssans13 63 54 7 63 systemstock 78 63 9 78 arial13 15 10 2 15 dp 13 63
+sweep1441 up 41 8: mssans13 67 56 7 67 systemstock 82 67 9 82 arial13 15 10 2 15 dp 13 67
+sweep1441 up 1 9: mssans13 16 13 85 16 systemstock 2 1 9 2 arial13 15 12 79 15 dp 13 1
+sweep1441 up 3 9: mssans13 16 13 24 16 systemstock 5 4 9 5 arial13 15 12 25 15 dp 13 4
+sweep1441 up 5 9: mssans13 16 13 17 16 systemstock 9 7 9 9 arial13 14 12 15 14 dp 13 7
+sweep1441 up 7 9: mssans13 16 12 11 16 systemstock 12 10 9 12 arial13 15 12 11 15 dp 13 10
+sweep1441 up 9 9: mssans13 16 13 8 16 systemstock 16 13 9 16 arial13 16 13 7 16 dp 13 13
+sweep1441 up 11 9: mssans13 16 13 7 16 systemstock 20 16 9 20 arial13 17 13 7 17 dp 13 16
+sweep1441 up 13 9: mssans13 19 16 7 19 systemstock 23 19 9 23 arial13 17 13 5 17 dp 13 19
+sweep1441 up 15 9: mssans13 22 18 7 22 systemstock 27 22 9 27 arial13 17 13 5 17 dp 13 22
+sweep1441 up 17 9: mssans13 25 21 7 25 systemstock 30 25 9 30 arial13 13 11 5 13 dp 13 25
+sweep1441 up 19 9: mssans13 27 23 7 27 systemstock 34 27 9 34 arial13 15 13 4 15 dp 13 27
+sweep1441 up 21 9: mssans13 30 26 7 30 systemstock 37 30 9 37 arial13 14 12 4 14 dp 13 30
+sweep1441 up 23 9: mssans13 33 28 7 33 systemstock 41 33 9 41 arial13 15 13 3 15 dp 13 33
+sweep1441 up 25 9: mssans13 36 31 7 36 systemstock 44 36 9 44 arial13 14 11 3 14 dp 13 36
+sweep1441 up 27 9: mssans13 39 33 7 39 systemstock 48 39 9 48 arial13 15 12 3 15 dp 13 39
+sweep1441 up 29 9: mssans13 42 35 7 42 systemstock 52 42 9 52 arial13 16 13 3 16 dp 13 42
+sweep1441 up 31 9: mssans13 45 38 7 45 systemstock 55 45 9 55 arial13 14 10 3 14 dp 13 45
+sweep1441 up 33 9: mssans13 48 40 7 48 systemstock 59 48 9 59 arial13 15 11 3 15 dp 13 48
+sweep1441 up 35 9: mssans13 51 43 7 51 systemstock 62 51 9 62 arial13 16 12 2 16 dp 13 51
+sweep1441 up 37 9: mssans13 53 45 7 53 systemstock 66 53 9 66 arial13 16 12 2 16 dp 13 53
+sweep1441 up 39 9: mssans13 56 48 7 56 systemstock 69 56 9 69 arial13 17 13 2 17 dp 13 56
+sweep1441 up 41 9: mssans13 59 50 7 59 systemstock 73 59 9 73 arial13 18 14 2 18 dp 13 59
+sweep1441 up 1 10: mssans13 15 12 84 15 systemstock 2 1 9 2 arial13 15 12 87 15 dp 13 1
+sweep1441 up 3 10: mssans13 14 11 27 14 systemstock 5 4 9 5 arial13 15 12 29 15 dp 13 4
+sweep1441 up 5 10: mssans13 16 13 16 16 systemstock 8 7 9 8 arial13 16 13 17 16 dp 13 7
+sweep1441 up 7 10: mssans13 17 13 14 17 systemstock 11 9 9 11 arial13 15 13 13 15 dp 13 9
+sweep1441 up 9 10: mssans13 14 12 8 14 systemstock 14 12 9 14 arial13 14 12 8 14 dp 13 12
+sweep1441 up 11 10: mssans13 14 12 7 14 systemstock 18 14 9 18 arial13 17 13 7 17 dp 13 14
+sweep1441 up 13 10: mssans13 17 14 7 17 systemstock 21 17 9 21 arial13 17 13 7 17 dp 13 17
+sweep1441 up 15 10: mssans13 20 17 7 20 systemstock 24 20 9 24 arial13 18 14 5 18 dp 13 20
+sweep1441 up 17 10: mssans13 22 19 7 22 systemstock 27 22 9 27 arial13 17 14 5 17 dp 13 22
+sweep1441 up 19 10: mssans13 25 21 7 25 systemstock 30 25 9 30 arial13 13 11 5 13 dp 13 25
+sweep1441 up 21 10: mssans13 27 23 7 27 systemstock 34 27 9 34 arial13 15 13 4 15 dp 13 27
+sweep1441 up 23 10: mssans13 30 25 7 30 systemstock 37 30 9 37 arial13 14 12 4 14 dp 13 30
+sweep1441 up 25 10: mssans13 33 28 7 33 systemstock 40 33 9 40 arial13 15 13 3 15 dp 13 33
+sweep1441 up 27 10: mssans13 35 30 7 35 systemstock 43 35 9 43 arial13 14 11 3 14 dp 13 35
+sweep1441 up 29 10: mssans13 38 32 7 38 systemstock 46 38 9 46 arial13 14 12 3 14 dp 13 38
+sweep1441 up 31 10: mssans13 40 34 7 40 systemstock 50 40 9 50 arial13 16 12 3 16 dp 13 40
+sweep1441 up 33 10: mssans13 43 36 7 43 systemstock 53 43 9 53 arial13 17 13 3 17 dp 13 43
+sweep1441 up 35 10: mssans13 45 38 7 45 systemstock 56 45 9 56 arial13 14 10 3 14 dp 13 45
+sweep1441 up 37 10: mssans13 48 41 7 48 systemstock 59 48 9 59 arial13 15 11 3 15 dp 13 48
+sweep1441 up 39 10: mssans13 51 43 7 51 systemstock 62 51 9 62 arial13 16 12 2 16 dp 13 51
+sweep1441 up 41 10: mssans13 53 45 7 53 systemstock 66 53 9 66 arial13 16 12 2 16 dp 13 53
+sweep1441 up 1 11: mssans13 16 13 105 16 systemstock 1 1 9 1 arial13 15 12 95 15 dp 13 1
+sweep1441 up 3 11: mssans13 16 13 34 16 systemstock 4 4 9 4 arial13 15 12 31 15 dp 13 4
+sweep1441 up 5 11: mssans13 15 12 16 15 systemstock 7 6 9 7 arial13 15 12 19 15 dp 13 6
+sweep1441 up 7 11: mssans13 16 13 14 16 systemstock 10 8 9 10 arial13 15 12 13 15 dp 13 8
+sweep1441 up 9 11: mssans13 16 13 11 16 systemstock 13 11 9 13 arial13 15 12 11 15 dp 13 11
+sweep1441 up 11 11: mssans13 16 13 8 16 systemstock 16 13 9 16 arial13 16 13 7 16 dp 13 13
+sweep1441 up 13 11: mssans13 15 13 7 15 systemstock 19 15 9 19 arial13 17 13 7 17 dp 13 15
+sweep1441 up 15 11: mssans13 18 15 7 18 systemstock 22 18 9 22 arial13 18 14 7 18 dp 13 18
+sweep1441 up 17 11: mssans13 20 17 7 20 systemstock 25 20 9 25 arial13 15 12 5 15 dp 13 20
+sweep1441 up 19 11: mssans13 22 19 7 22 systemstock 28 22 9 28 arial13 17 14 5 17 dp 13 22
+sweep1441 up 21 11: mssans13 25 21 7 25 systemstock 31 25 9 31 arial13 13 11 5 13 dp 13 25
+sweep1441 up 23 11: mssans13 27 23 7 27 systemstock 33 27 9 33 arial13 15 13 4 15 dp 13 27
+sweep1441 up 25 11: mssans13 30 25 7 30 systemstock 36 30 9 36 arial13 14 11 4 14 dp 13 30
+sweep1441 up 27 11: mssans13 32 27 7 32 systemstock 39 32 9 39 arial13 15 12 3 15 dp 13 32
+sweep1441 up 29 11: mssans13 34 29 7 34 systemstock 42 34 9 42 arial13 13 11 3 13 dp 13 34
+sweep1441 up 31 11: mssans13 37 31 7 37 systemstock 45 37 9 45 arial13 14 11 3 14 dp 13 37
+sweep1441 up 33 11: mssans13 39 33 7 39 systemstock 48 39 9 48 arial13 15 12 3 15 dp 13 39
+sweep1441 up 35 11: mssans13 41 35 7 41 systemstock 51 41 9 51 arial13 16 13 3 16 dp 13 41
+sweep1441 up 37 11: mssans13 44 37 7 44 systemstock 54 44 9 54 arial13 17 13 3 17 dp 13 44
+sweep1441 up 39 11: mssans13 46 39 7 46 systemstock 57 46 9 57 arial13 14 11 3 14 dp 13 46
+sweep1441 up 41 11: mssans13 48 41 7 48 systemstock 60 48 9 60 arial13 15 11 3 15 dp 13 48
+sweep1441 up 1 12: mssans13 15 12 105 15 systemstock 1 1 9 1 arial13 15 12 103 15 dp 13 1
+sweep1441 up 3 12: mssans13 16 13 32 16 systemstock 4 3 9 4 arial13 15 12 33 15 dp 13 3
+sweep1441 up 5 12: mssans13 15 12 21 15 systemstock 7 5 9 7 arial13 15 12 21 15 dp 13 5
+sweep1441 up 7 12: mssans13 15 13 14 15 systemstock 9 8 9 9 arial13 15 12 15 15 dp 13 8
+sweep1441 up 9 12: mssans13 15 12 11 15 systemstock 12 10 9 12 arial13 14 11 11 14 dp 13 10
+sweep1441 up 11 12: mssans13 15 12 8 15 systemstock 15 12 9 15 arial13 15 12 8 15 dp 13 12
+sweep1441 up 13 12: mssans13 14 12 7 14 systemstock 17 14 9 17 arial13 16 13 7 16 dp 13 14
+sweep1441 up 15 12: mssans13 16 14 7 16 systemstock 20 16 9 20 arial13 16 13 7 16 dp 13 16
+sweep1441 up 17 12: mssans13 18 16 7 18 systemstock 23 18 9 23 arial13 17 13 5 17 dp 13 18
+sweep1441 up 19 12: mssans13 21 17 7 21 systemstock 25 21 9 25 arial13 16 13 5 16 dp 13 21
+sweep1441 up 21 12: mssans13 23 19 7 23 systemstock 28 23 9 28 arial13 16 12 5 16 dp 13 23
+sweep1441 up 23 12: mssans13 25 21 7 25 systemstock 31 25 9 31 arial13 13 12 5 13 dp 13 25
+sweep1441 up 25 12: mssans13 27 23 7 27 systemstock 33 27 9 33 arial13 15 13 4 15 dp 13 27
+sweep1441 up 27 12: mssans13 29 25 7 29 systemstock 36 29 9 36 arial13 14 11 4 14 dp 13 29
+sweep1441 up 29 12: mssans13 31 27 7 31 systemstock 39 31 9 39 arial13 14 12 3 14 dp 13 31
+sweep1441 up 31 12: mssans13 34 28 7 34 systemstock 41 34 9 41 arial13 16 13 3 16 dp 13 34
+sweep1441 up 33 12: mssans13 36 30 7 36 systemstock 44 36 9 44 arial13 14 11 3 14 dp 13 36
+sweep1441 up 35 12: mssans13 38 32 7 38 systemstock 47 38 9 47 arial13 15 12 3 15 dp 13 38
+sweep1441 up 37 12: mssans13 40 34 7 40 systemstock 49 40 9 49 arial13 15 12 3 15 dp 13 40
+sweep1441 up 39 12: mssans13 42 36 7 42 systemstock 52 42 9 52 arial13 16 13 3 16 dp 13 42
+sweep1441 up 41 12: mssans13 44 38 7 44 systemstock 55 44 9 55 arial13 14 10 3 14 dp 13 44

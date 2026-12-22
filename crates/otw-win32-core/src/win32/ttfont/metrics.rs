@@ -12,8 +12,9 @@ impl Font {
     /// TEXTMETRIC's values, in logical units. On a scaled DC
     /// (`realize_scaled_in`) the device font's scaled back as Windows
     /// does it (measured: scripts/windows-oracle/hfont1228.c and
-    /// hfont1254.c, #1254): the height and the ascent each halves up
-    /// (`gdi::half_up`, as a raster font's, #1255), the descent the
+    /// hfont1254.c, #1254): the height and the ascent each as
+    /// `gdi::mapping::Back::metric_y` takes them (as a raster font's,
+    /// #1255, #1441), the descent the
     /// height less the ascent; the internal leading that height over the
     /// em asked for, as its 16.16 scale keeps it, in logical units,
     /// rounded (lfHeight -16 where a logical unit is two thirds of a
@@ -32,15 +33,16 @@ impl Font {
         if !self.scaled() {
             return device;
         }
-        let (across, up) = (f64::from(self.across), f64::from(self.up));
-        let back = |v: f64, by: f64| crate::win32::gdi::half_up(v / by);
+        let (across, up) = (true, false);
+        let to_logical = self.to_logical();
+        let back = |v: f64, along: bool| if along { to_logical.metric_x(v) } else { to_logical.metric_y(v) };
         let height = back(f64::from(device.height), up);
         let ascent = back(f64::from(device.ascent), up);
         let em = match self.fitted_em {
             Some(em) => f64::from(em),
             None => f64::from(self.upem()) * f64::from(self.metric) / 65536.0,
         };
-        let design = |units: f32, by: f64| back(f64::from(units) * f64::from(self.metric) / 65536.0, by);
+        let design = |units: f32, by: bool| back(f64::from(units) * f64::from(self.metric) / 65536.0, by);
         let (ascent_units, descent_units) = self.win_metrics();
         let hhea = |at| self.table_u16(b"hhea", at) as i16 as f32;
         let gap = hhea(8) - ((ascent_units + descent_units) - (hhea(4) - hhea(6)));

@@ -476,9 +476,9 @@ impl LogFont {
 }
 
 /// `v` rounded to a whole number, halves up, a millionth of it either
-/// way taken as exact: the DC's transform is single precision, so two
-/// thirds of a pixel times 19.5 is 19.4999990 (MS Sans Serif's ascent
-/// of 13 at two thirds is 20 on Windows, hfont1255.c).
+/// way taken as exact. For logical sizes taken to the device (a font's
+/// height there); device measures come back by `mapping::Back`, which
+/// does Windows' single precision arithmetic (#1441).
 pub fn half_up(v: f64) -> i32 {
     (v + 0.5 + v.abs() * 1e-6).floor() as i32
 }
@@ -495,21 +495,50 @@ pub struct DeviceFont {
 }
 
 impl DeviceFont {
-    /// Device pixels along the page in logical units, halves up.
+    /// How device measures come back to logical units here.
+    fn to_logical(&self) -> mapping::Back {
+        mapping::Back::new(self.across as f32, self.up as f32)
+    }
+
+    /// An extent or width of device pixels along the page in logical
+    /// units (`mapping::Back::x`).
     pub fn logical_x(&self, pixels: i32) -> i32 {
-        Self::back(pixels, self.across)
-    }
-
-    /// Device pixels up the page in logical units, halves up.
-    pub fn logical_y(&self, pixels: i32) -> i32 {
-        Self::back(pixels, self.up)
-    }
-
-    fn back(pixels: i32, scale: f64) -> i32 {
-        if scale == 1.0 {
+        if self.across == 1.0 {
             return pixels;
         }
-        half_up(f64::from(pixels) / scale)
+        self.to_logical().x(f64::from(pixels))
+    }
+
+    /// An extent of device pixels up the page in logical units
+    /// (GetTextExtentPoint32's height: `mapping::Back::y`).
+    pub fn logical_y(&self, pixels: i32) -> i32 {
+        if self.up == 1.0 {
+            return pixels;
+        }
+        self.to_logical().y(f64::from(pixels))
+    }
+
+    /// A TEXTMETRIC measure of device pixels along the page in logical
+    /// units (`mapping::Back::metric_x`).
+    pub fn metric_x(&self, pixels: i32) -> i32 {
+        if self.across == 1.0 && self.up == 1.0 {
+            return pixels;
+        }
+        self.to_logical().metric_x(f64::from(pixels))
+    }
+
+    /// A TEXTMETRIC measure of device pixels up the page in logical units
+    /// (`mapping::Back::metric_y`).
+    pub fn metric_y(&self, pixels: i32) -> i32 {
+        if self.across == 1.0 && self.up == 1.0 {
+            return pixels;
+        }
+        self.to_logical().metric_y(f64::from(pixels))
+    }
+
+    /// The extent's height in logical units: the cell's, as an extent.
+    pub fn extent_height(&self) -> i32 {
+        self.logical_y(self.face.height)
     }
 
     /// A device place in logical units over the single precision
@@ -530,9 +559,9 @@ impl DeviceFont {
         self.logical_x(self.face.advance(byte))
     }
 
-    /// The cell's height and ascent in logical units.
+    /// The cell's height and ascent in logical units, as TEXTMETRIC's.
     pub fn cell(&self) -> (i32, i32) {
-        (self.logical_y(self.face.height), self.logical_y(self.face.ascent))
+        (self.metric_y(self.face.height), self.metric_y(self.face.ascent))
     }
 
     /// tmOverhang in device pixels: a raster font's emboldening and shear
@@ -588,7 +617,7 @@ impl DeviceFont {
             .iter()
             .map(|&a| {
                 sum += i64::from(a);
-                let at = Self::back(half_up(sum as f64 * self.across), self.across);
+                let at = half_up(f64::from(half_up(sum as f64 * self.across)) / self.across);
                 let step = at - before;
                 before = at;
                 step
@@ -1014,17 +1043,18 @@ impl DcAttrs {
             self.viewport_ext.0.abs() as i64,
             self.viewport_ext.1.abs() as i64,
         );
-        let sx = vx * 1000 / wx;
-        let sy = vy * 1000 / wy;
+        // The smaller scale, kept exactly (window 3 by 3 to viewport 4
+        // by 2 is 2 by 2, not 1 by 2: ext1454.c round 1441, #1441).
+        let (sx, sy) = (vx * wy, vy * wx);
         if sx < sy {
-            let value = (wy * sx / 1000) as i32;
+            let value = (wy * vx / wx) as i32;
             self.viewport_ext.1 = if self.viewport_ext.1 < 0 {
                 -value
             } else {
                 value
             };
         } else if sy < sx {
-            let value = (wx * sy / 1000) as i32;
+            let value = (wx * vy / wy) as i32;
             self.viewport_ext.0 = if self.viewport_ext.0 < 0 {
                 -value
             } else {

@@ -720,6 +720,11 @@ mod turned_tests;
 #[path = "empty_extent_tests.rs"]
 mod empty_extent_tests;
 
+/// A device measure that comes to a half logical unit (#1441, #1472),
+/// with these helpers.
+#[path = "half_tests.rs"]
+mod half_tests;
+
 /// Fonts of a device pixel or two (#1282), with these helpers.
 #[path = "truetype_small_tests.rs"]
 mod small_tests;
