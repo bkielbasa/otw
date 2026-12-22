@@ -453,7 +453,8 @@ fn the_icon_views_focus_rectangle_as_on_windows() {
 /// Version 5 the same (#1352): a report scrolled 1 across, icons with the
 /// view 1 or 3 across even, an item put anywhere odd, its origin staying 0
 /// there. At each p step the first dot of the frame's top row is odd or
-/// even.
+/// even. Each step is followed by what the probe's line after it asks of
+/// the list (`probes_line`).
 #[test]
 fn the_dots_phase_follows_the_views_origin_as_on_windows() {
     let wrong = core::cell::RefCell::new(Vec::<String>::new());
@@ -474,7 +475,12 @@ fn the_dots_phase_follows_the_views_origin_as_on_windows() {
             }
             lv = bench.start(program, run);
             with_list(&ctx, lv, |list| list.items.kept.iter_mut().enumerate().for_each(|(i, item)| item.image = i as i32 % 3));
-            for (name, _line, _text, picture) in steps {
+            for (index, (name, _line, _text, picture)) in steps.into_iter().enumerate() {
+                // (The line printed after the step before, #1351; a p
+                // step's picture is taken before its line.)
+                if index > 0 {
+                    probes_line(&ctx, program, lv);
+                }
                 apply(&bench, program, lv, name, fonts, tahoma);
                 let (true, Some(picture)) = (name == "p", picture) else { continue };
                 let at = |what: &str| format!("version 6 {v6}, {run}: {name}: {what}");
@@ -516,8 +522,32 @@ fn the_dots_phase_follows_the_views_origin_as_on_windows() {
     let wrong = wrong.into_inner();
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
     // (Frames found at Windows' place; those with the dots on the odd
-    // pixels; those where OTW's item is elsewhere.)
-    assert_eq!(seen, [(37, 35, 66), (29, 24, 74)]);
+    // pixels; those where OTW's item is elsewhere, #1351: all but 16 of
+    // version 6's a label or a row of the stand-in fonts 1 to 5 pixels
+    // other than Windows' (#1353); those 16 version 6's small icons with
+    // item 0 put at 100,50 or further, Windows' origin then 0 across and
+    // OTW's -2, their labels 1 short too, and with Arial -20 7 higher.)
+    assert_eq!(seen, [(40, 38, 63), (40, 33, 63)]);
+}
+
+/// What the line lv1066.c prints after each step (`state1125`) asks of
+/// the list: items 0 to 4's points (which places the items not yet
+/// placed, as Windows' are when first asked for: "z0 s004" puts item 0 at
+/// 100,50 with the others at 21,77 .. and the view from 48), item 0's
+/// bounds, and of large and small icons SB_VERT's line: WM_VSCROLL
+/// SB_TOP, SB_LINEDOWN and SB_TOP again, which leaves the view at its top
+/// (LVM_SCROLL's 1 down before it undone, item 0 put at 22,2 from 100,51
+/// with the origin 0,49 then at 0,0).
+fn probes_line(ctx: &ApiContext, program: &mut Program, lv: u32) {
+    for index in 0..5 {
+        super::list_icons::lv_position(ctx, program, lv, index);
+    }
+    lv_rect(ctx, program, lv, 0, 0);
+    if matches!(view_of(ctx, lv), LVS_ICON | LVS_SMALLICON) {
+        for code in [6, 1, 6] {
+            listview_proc(ctx, program, lv, 0x0115, code, 0);
+        }
+    }
 }
 
 /// #1263: DrawFocusRect's dots as a list draws them: every pixel of the
