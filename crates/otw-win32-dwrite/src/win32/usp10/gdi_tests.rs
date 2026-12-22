@@ -1305,7 +1305,18 @@ fn mixtext_lines_measure_alike_in_every_text_function() {
                 let _ = memory.write_bytes(0x2_0980, &rect);
                 user(&mut memory, "DrawTextW", &[hdc, 0x2_0600, n, 0x2_0980, 0xC20]);
                 let rect = i32s(&mut memory, 0x2_0980, 4);
-                assert_eq!(rect[2] - rect[0], extent, "{what}: DT_CALCRECT");
+                // (In the System font, a raster font, GDI's extents of a
+                // line with nothing that makes it link it, "Żółw ąę.txt"
+                // and the private use character's, take the default
+                // character for what the font lacks; DrawTextW links it
+                // whatever the line, #1290.)
+                let units: Vec<u16> = text.encode_utf16().collect();
+                if font == "System" && gdi::mixed::lacks(&units) && !units.iter().any(|&u| gdi::mixed::links::links(u32::from(u))) {
+                    assert!(index == 2 || index == 3, "{what}");
+                    assert!(rect[2] - rect[0] > extent, "{what}: DT_CALCRECT links");
+                } else {
+                    assert_eq!(rect[2] - rect[0], extent, "{what}: DT_CALCRECT");
+                }
             }
             // The tabbed line: each piece after a tab at the first stop
             // past the end of the one before.
@@ -1315,7 +1326,14 @@ fn mixtext_lines_measure_alike_in_every_text_function() {
                 if i > 0 {
                     want = if want < STOPS[0] { STOPS[0] } else { STOPS[1] };
                 }
-                want += extent_of(&mut memory, piece).0;
+                // (Each piece as DrawTextW measures it: TabbedTextOutW
+                // links what a raster font lacks as DrawTextW does,
+                // #1290.)
+                let k = wide(&mut memory, 0x2_0800, piece);
+                let rect: Vec<u8> = [0i32, 0, 1000, 100].iter().flat_map(|v| v.to_le_bytes()).collect();
+                let _ = memory.write_bytes(0x2_0980, &rect);
+                user(&mut memory, "DrawTextW", &[hdc, 0x2_0800, k, 0x2_0980, 0xC20]);
+                want += i32s(&mut memory, 0x2_0980, 4)[2];
             }
             let (_, height) = extent_of(&mut memory, "X");
             let n = wide(&mut memory, 0x2_0600, &PIECES.join("\t"));

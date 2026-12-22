@@ -1,0 +1,59 @@
+---
+program: raster1290.c
+issues: [1290]
+prints: "for System, MS Sans Serif, Courier, MS Serif, Fixedsys and Terminal at six charsets: the font the mapper gives, and per call (TextOutW, ExtTextOutW with ETO_IGNORELANGUAGE and ETO_GLYPH_INDEX, DrawTextW, TabbedTextOutW, the extents, GetCharWidth32W, GetGlyphIndicesW, GetCharacterPlacementW, the A calls) whether each character the font lacks is its default character or linked; which code points make GDI link a line"
+kept_as:
+  - crates/otw-win32-core/src/win32/gdi/testdata/raster1290-windows.txt
+  - crates/otw-win32-core/src/win32/gdi/testdata/raster1290-chars-windows.txt
+  - crates/otw-win32-core/src/win32/gdi/testdata/raster1290-scan-windows.txt
+---
+
+# raster1290: `raster1290.c`
+
+| Program | Prints | Kept as |
+| --- | --- | --- |
+| `raster1290.c` | For System, MS Sans Serif, Courier, MS Serif, Fixedsys and Terminal asked for at ANSI, DEFAULT, GREEK, RUSSIAN, EASTEUROPE and OEM charsets and lfHeight 0 and -11: GetTextFaceW, TEXTMETRICW's charset, first, last, default and break characters, GetTextCharsetInfo; then for 18 wide strings (Latin, Latin-1, Greek, Cyrillic, CJK, U+2022 and U+20AC, U+2605 and U+2192, U+FFFD, and mixes) the extents, GetCharWidth32W, GetGlyphIndicesW (GGI_MARK_NONEXISTING_GLYPHS), GetCharacterPlacementW, and per code unit what TextOutW, ExtTextOutW (plain, ETO_IGNORELANGUAGE, ETO_GLYPH_INDEX), DrawTextW and TabbedTextOutW draw (the default character, an antialiased glyph, other pixels, nothing); the same of TextOutA of bytes above 0x7F. `chars`: 72 sample code points alone and after an alpha. `scan`: every code point after an alpha, whether the alpha stays the default character (#1290) | `gdi/testdata/raster1290-windows.txt` (the raster fonts' blocks; the blocks the mapper gives Arial keep their `font` line), `raster1290-chars-windows.txt`, `raster1290-scan-windows.txt` (replayed by `gdi/mixed/links_tests.rs`) |
+
+Runs 51070809830 (the strings), 51071462571 (`chars`) and 51071833975
+(`scan`, all three rounds; 2026-12-22, Windows Server 2025 and 2022,
+96 dpi, ACP 1252, OEMCP 437), a workflow with this step alone
+(`raster1290.yml`) on branch `ci-1290`. Server 2025's output is kept;
+2022's is the same but for the antialiasing of the TrueType fonts (the
+cells' hashes) and a few code points the two link differently (2022
+links U+2150 to U+2153 and U+2427 to U+2429, 2025 does not).
+
+- The mapper gives the raster font at ANSI_CHARSET and DEFAULT_CHARSET
+  (Terminal at DEFAULT_CHARSET and OEM_CHARSET); at any other charset
+  it gives Arial (tmCharSet the asked one, TMPF_TRUETYPE, tmDefaultChar
+  31). Not followed by OTW yet (#1394).
+- tmDefaultChar (W): MS Sans Serif 0x81, System, Courier, MS Serif and
+  Fixedsys U+20AC (their byte 0x80, which they draw as the default
+  character), Terminal 96. MS Sans Serif's default character has the
+  pixels of its 0x95; its advance 4 in the cell of 16 and 3 in 13.
+- TextOutW, ExtTextOutW and the extents map a wide string through
+  Windows-1252 (Terminal too). A line links (every character the font
+  lacks drawn from linked TrueType fonts, Greek and Cyrillic too) when
+  one of its code points is of the `scan` runs (CJK, arrows, most
+  symbols, complex scripts, every supplementary code point, the C0 and
+  C1 controls but form feed, and U+2020 and U+2021, though the font has
+  them); otherwise each character it lacks is its default character.
+  "Ab αβγ cd" in MS Sans Serif's cell of 16: 9 8 3 4 4 4 3 7 8 (alpha,
+  beta, gamma the default character); "Ab α 漢 cd": the alpha 9, linked.
+  Not Latin Extended, Greek, Cyrillic, U+FFFD, the private use area.
+  Terminal never links.
+- ETO_IGNORELANGUAGE never links; ETO_GLYPH_INDEX of GetGlyphIndicesW's
+  0xFFFF draws the default character (the same pixels as
+  ETO_IGNORELANGUAGE).
+- DrawTextW and TabbedTextOutW link every character the font lacks,
+  whatever the line ("Ab αβγ cd" in MS Sans Serif: 63 for TextOutW's
+  50), but in Terminal.
+- GetCharWidth32W of any character the font lacks is the default
+  character's width, linked or not; of a character of Windows-1252 its
+  byte's (U+2022 0x95's).
+- GetGlyphIndicesW: the byte, 0xFFFF for a character the font lacks
+  (U+20AC in System 128, though it is the default character).
+  GetCharacterPlacementW: such a character is glyph 32 with no width,
+  linked or not, and so is the default character's own byte in System
+  (U+20AC: 32, 0).
+- The A calls draw the bytes in the font as they are (bytes of
+  Windows-1253 or 1251 are Windows-1252's characters).

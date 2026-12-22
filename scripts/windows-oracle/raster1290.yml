@@ -1,0 +1,37 @@
+# Characters a raster font lacks, call by call (#1290). Run on Server
+# 2025 and 2022.
+name: raster1290
+on:
+  push:
+    branches: [ci-1290]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: raster1290
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT raster1290.c gdi32.lib user32.lib /Febin/raster1290.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\raster1290.exe > out\raster1290.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\raster1290.txt
+          cmd /c "bin\raster1290.exe chars > out\raster1290-chars.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\raster1290-chars.txt
+          cmd /c "bin\raster1290.exe scan > out\raster1290-scan.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\raster1290-scan.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: raster1290-${{ matrix.os }}
+          path: scripts/windows-oracle/out

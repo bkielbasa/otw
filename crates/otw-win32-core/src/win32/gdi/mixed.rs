@@ -25,6 +25,14 @@
 //! its ink is about MM_TEXT's at the device height, its extents logical
 //! (scripts/windows-oracle/hfont1270.c, #1270).
 //!
+//! GDI's own TextOutW, ExtTextOutW and text extents (not DrawTextW, not
+//! Uniscribe) in one of Windows' raster fonts link a line only when it
+//! has a character of `links::LINKING` (CJK, symbols, complex scripts);
+//! otherwise each character the face lacks, Greek and Cyrillic among
+//! them, is the face's default character (`gdi_links`, `DEFAULT_BYTE`,
+//! raster1290.c, #1290). OTW's own text (`ttfont::FaceLine`, window
+//! captions) always links.
+//!
 //! A line with a complex script (Arabic, Hebrew, combining marks: `lpk`)
 //! is shaped as the language pack shapes it, in the TrueType fonts: its
 //! runs in visual order, Arabic joined, marks on their bases. A character
@@ -61,6 +69,54 @@ pub fn bitmap_byte(code: u32) -> Option<u8> {
 /// Whether wide text has a character the bitmap faces lack.
 pub fn lacks(units: &[u16]) -> bool {
     fontlink::code_points(units).into_iter().any(|(_, code)| bitmap_byte(code).is_none())
+}
+
+/// The bitmap faces' default character: what GDI draws a character a
+/// raster font lacks as where it does not link the line (`gdi_links`).
+/// OTW's faces have it at 0x81, a byte Windows-1252 leaves undefined
+/// (Wine's MS Sans Serif and System draw a bar there): 3 pixels wide in
+/// the 13 pixel face and 4 in the System font's, as Windows' MS Sans
+/// Serif and System draw theirs (raster1290.c, #1290; Windows' MS Sans
+/// Serif's is its 0x81, System's, Courier's, MS Serif's and Fixedsys'
+/// their 0x80).
+pub const DEFAULT_BYTE: u8 = 0x81;
+
+/// Whether TextOutW, ExtTextOutW (with `options`) and the text extents
+/// link a line in this font: take the characters it lacks from the fonts
+/// linked to it (`layout`) rather than draw each as the default character
+/// (`layout_unlinked`). Measured on Windows (raster1290.c, #1290, runs
+/// 51070809830, 51071462571 and 51071833975, Server 2025 and 2022): a
+/// raster font (System, MS Sans Serif, Courier, MS Serif, Fixedsys)
+/// links a line only when it has a character of `links::LINKING` (CJK,
+/// arrows, most symbols, the complex scripts, the controls), and then
+/// every character it lacks, Greek and Cyrillic too ("Ab αβγ cd" in MS
+/// Sans Serif's cell of 16: 9 8 3 4 4 4 3 7 8, the alphas the default
+/// character; "Ab α 漢 cd": the alpha 9, linked); with
+/// ETO_IGNORELANGUAGE never, nor with ETO_PDY (which Windows draws as
+/// ETO_IGNORELANGUAGE, #829), nor in Terminal. A font that is TrueType on
+/// Windows (MS Shell Dlg's stand-in face too) always links.
+pub fn gdi_links(lf: &LogFont, units: &[u16], options: u32) -> bool {
+    if !lf.raster() {
+        return true;
+    }
+    if options & (lpk::ETO_IGNORELANGUAGE | ttfont::ETO_PDY) != 0 || unicode::ansi_to_string(&lf.face).trim().eq_ignore_ascii_case("Terminal") {
+        return false;
+    }
+    fontlink::code_points(units).into_iter().any(|(_, code)| links::links(code))
+}
+
+/// `units` in `face` with each character it lacks as its default
+/// character (`DEFAULT_BYTE`), as GDI lays out a raster font's line it
+/// does not link (`gdi_links`): a surrogate pair is one.
+pub fn layout_unlinked(face: &FontFace, char_extra: i32, units: &[u16]) -> Mixed {
+    let mut mixed = Mixed { fonts: Vec::new(), pieces: Vec::new(), starts: Vec::new(), advances: Vec::new(), units: units.len(), shaped: None, rises: Vec::new() };
+    for (start, code) in fontlink::code_points(units) {
+        let byte = bitmap_byte(code).unwrap_or(DEFAULT_BYTE);
+        mixed.starts.push(start);
+        mixed.pieces.push(Piece::Bitmap(byte));
+        mixed.advances.push(face.advance(byte) + char_extra);
+    }
+    mixed
 }
 
 /// What a character of the line is drawn with.
@@ -383,6 +439,28 @@ pub fn advances_on_dc(ctx: &ApiContext, hdc: u32, units: &[u16]) -> Option<(Vec<
     Some((mixed.unit_advances(), raster.cell().0))
 }
 
+/// Whether GDI draws `units` on a DC in `raster` without linking them
+/// (`gdi_links`), each character the face lacks its default character:
+/// a line with one, in a direction (`dir`, `layout_dir`) that does not
+/// reorder it.
+fn unlinked(raster: &DeviceFont, units: &[u16], options: u32, dir: Option<bool>) -> bool {
+    lacks(units) && !gdi_links(&raster.font, units, options) && !(dir == Some(true) && lpk::rtl_paragraph_reorders(units))
+}
+
+/// Each code unit's advance and the cell height, in logical units, as
+/// GetTextExtentPoint32W and GetTextExtentExPointW measure `units` in the
+/// DC's bitmap face: `advances_on_dc`, or each character the face lacks
+/// the default character's where GDI does not link the line
+/// (`gdi_links`).
+pub fn gdi_advances_on_dc(ctx: &ApiContext, hdc: u32, units: &[u16]) -> Option<(Vec<i32>, i32)> {
+    let (raster, attrs) = dc_face(ctx, hdc)?;
+    if !unlinked(&raster, units, 0, None) {
+        return advances_on_dc(ctx, hdc, units);
+    }
+    let mixed = logical(&raster, layout_unlinked(raster.face, device_extra(&raster, attrs.char_extra), units));
+    Some((mixed.unit_advances(), raster.cell().0))
+}
+
 /// Draw a laid out line, its cell's top left at device (x, y), each
 /// piece `step` after the one before (its advance, or lpDx's).
 #[allow(clippy::too_many_arguments)]
@@ -430,7 +508,15 @@ pub fn draw(target: &mut Target<'_>, face: &FontFace, mixed: &Mixed, x: i32, y: 
 /// ExtTextOutA), `dx` per code unit.
 #[allow(clippy::too_many_arguments)]
 pub fn text_out(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32, y: i32, options: u32, rect: Option<Rect>, units: &[u16], dx: Option<&[i32]>) -> u32 {
-    out(ctx, memory, hdc, x, y, options, rect, units, dx, true)
+    out(ctx, memory, hdc, x, y, options, rect, units, dx, true, false)
+}
+
+/// GDI's own ExtTextOutW and TextOutW: `text_out`, a line GDI does not
+/// link (`gdi_links`) with each character the face lacks drawn as its
+/// default character.
+#[allow(clippy::too_many_arguments)]
+pub fn gdi_text_out(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32, y: i32, options: u32, rect: Option<Rect>, units: &[u16], dx: Option<&[i32]>) -> u32 {
+    out(ctx, memory, hdc, x, y, options, rect, units, dx, true, true)
 }
 
 /// A line of USER's text functions (DrawTextW) at a logical point, the
@@ -446,11 +532,12 @@ pub fn line_dir(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32
     if rtl {
         options |= lpk::ETO_RTLREADING;
     }
-    out(ctx, memory, hdc, x, y, options, clip, units, None, false);
+    out(ctx, memory, hdc, x, y, options, clip, units, None, false, false);
 }
 
+/// (`gdi`: GDI's own call, which may leave the line unlinked.)
 #[allow(clippy::too_many_arguments)]
-fn out(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32, y: i32, options: u32, rect: Option<Rect>, units: &[u16], dx: Option<&[i32]>, aligned: bool) -> u32 {
+fn out(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32, y: i32, options: u32, rect: Option<Rect>, units: &[u16], dx: Option<&[i32]>, aligned: bool, gdi: bool) -> u32 {
     // ETO_RTLREADING, or the DC's TA_RTLREADING where it is aligned.
     let Some((raster, attrs)) = dc_face(ctx, hdc) else { return 0 };
     let align = if aligned { attrs.text_align } else { 0 };
@@ -462,7 +549,12 @@ fn out(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32, y: i32,
     // places there (as a raster font's own text, #1255; ETO_PDY's rises
     // as they are).
     let dx = dx.map(|dx| device_dx(&raster, dx, pdy));
-    let (mixed, steps) = laid_with_dx(ctx, raster.face, &raster.font, device_extra(&raster, attrs.char_extra), units, dir, dx.as_deref(), pdy);
+    let extra = device_extra(&raster, attrs.char_extra);
+    let (mixed, steps) = if gdi && unlinked(&raster, units, options, dir) {
+        with_dx(layout_unlinked(raster.face, extra, units), units, dx.as_deref(), pdy)
+    } else {
+        laid_with_dx(ctx, raster.face, &raster.font, extra, units, dir, dx.as_deref(), pdy)
+    };
     draw_laid(ctx, memory, hdc, x, y, options, rect, &mixed, raster.face, &steps, aligned)
 }
 
@@ -504,6 +596,12 @@ pub fn laid_with_dx(ctx: &ApiContext, face: &FontFace, lf: &LogFont, char_extra:
         let steps = mixed.advances.clone();
         return (mixed, steps);
     }
+    with_dx(mixed, units, dx, pdy)
+}
+
+/// An unshaped line's pieces and each one's step: its advance, or the
+/// sum of its characters' lpDx (`laid_with_dx`).
+fn with_dx(mut mixed: Mixed, units: &[u16], dx: Option<&[i32]>, pdy: bool) -> (Mixed, Vec<i32>) {
     let Some(dx) = dx else {
         let steps = mixed.advances.clone();
         return (mixed, steps);
@@ -580,5 +678,9 @@ pub fn draw_laid(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i3
     1
 }
 
+pub mod links;
+
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod links_tests;

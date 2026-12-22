@@ -166,9 +166,11 @@ fn text_out_w_draws_the_faces_letters_as_the_face_and_the_rest_between_them() {
     let first_w = columns(&plain, 2, 2 + w);
     assert!(inked(&first_w) > 0);
     // "wŻw": the first 'w' as the face draws it, Ż after it, and the
-    // second 'w' as the face draws it after Ż's advance.
+    // second 'w' as the face draws it after Ż's advance. (A zero width
+    // space, which makes GDI link the line: without it TextOutW draws Ż
+    // as the face's default character, #1290.)
     white(&ctx, &mut memory, hdc);
-    let n = wide(&mut memory, 0x600, "wŻw");
+    let n = wide(&mut memory, 0x600, "wŻw\u{200B}");
     assert_eq!(gdi(&ctx, &mut memory, "GetTextExtentPoint32W", &[hdc, 0x600, n, 0x700]), 1);
     let [width, height] = i32s(&mut memory, 0x700, 2)[..] else { panic!() };
     assert_eq!(height, face().height);
@@ -350,9 +352,20 @@ fn draw_text_w_measures_and_draws_lines_with_the_rest_linked() {
         let bytes: Vec<u8> = r.iter().flat_map(|v| v.to_le_bytes()).collect();
         let _ = memory.write_bytes(0x900, &bytes);
     };
+    // DrawTextW links what the face lacks whatever the line; TextOutW and
+    // GetTextExtentPoint32W of "żółw ąę" do not (the default character,
+    // #1290), of the line with a zero width space after it they do.
     let n = wide(&mut memory, 0x600, "żółw ąę");
     gdi(&ctx, &mut memory, "GetTextExtentPoint32W", &[hdc, 0x600, n, 0x700]);
+    let unlinked = i32s(&mut memory, 0x700, 1)[0];
+    rect(&mut memory, [0, 0, W, H]);
+    user(&mut memory, "DrawTextW", &[hdc, 0x600, n, 0x900, 0x420]);
+    let linked = i32s(&mut memory, 0x900, 4)[2];
+    assert_ne!(linked, unlinked);
+    let n = wide(&mut memory, 0x600, "żółw ąę\u{200B}");
+    gdi(&ctx, &mut memory, "GetTextExtentPoint32W", &[hdc, 0x600, n, 0x700]);
     let width = i32s(&mut memory, 0x700, 1)[0];
+    assert_eq!(width, linked);
     rect(&mut memory, [0, 0, W, H]);
     assert_eq!(user(&mut memory, "DrawTextW", &[hdc, 0x600, n, 0x900, 0x420]), face().height as u32); // DT_CALCRECT | DT_SINGLELINE
     assert_eq!(i32s(&mut memory, 0x900, 4), [0, 0, width, face().height]);
@@ -437,7 +450,9 @@ fn tabbed_text_w_measures_and_draws_its_pieces_as_text_out_w() {
         let mut memory = Sparse::new(ptr_size);
         let hdc = system_dc(&ctx, &mut memory);
         let user = |memory: &mut Sparse, name: &str, args: &[u32]| call(&ctx, memory, "USER32.dll", name, args);
-        let line = "Za\u{17C}\u{F3}\u{142}\u{107}\t\u{1F600} \u{6F22}\u{5B57}\tx";
+        // (A zero width space after the Polish letters, which makes
+        // TextOutW link them as TabbedTextOutW does any line, #1290.)
+        let line = "Za\u{17C}\u{F3}\u{142}\u{107}\u{200B}\t\u{1F600} \u{6F22}\u{5B57}\tx";
         let n = wide(&mut memory, 0x600, line);
         // Each piece measured alone; pieces after a tab at the next
         // multiple of 64 (no tab stops given).

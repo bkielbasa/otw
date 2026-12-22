@@ -2660,6 +2660,16 @@ pub fn wide_advances(ctx: &ApiContext, hdc: u32, units: &[u16], wide: bool) -> O
     gdi::mixed::advances_on_dc(ctx, hdc, units)
 }
 
+/// `wide_advances` as GDI's own text extents measure a line: in a raster
+/// font, a line GDI does not link has the default character's advance
+/// for each character the face lacks (`gdi::mixed::gdi_links`, #1290).
+fn gdi_wide_advances(ctx: &ApiContext, hdc: u32, units: &[u16], wide: bool) -> Option<(Vec<i32>, i32)> {
+    if wide && beyond_bitmap(units) && !is_truetype(ctx, hdc) {
+        return gdi::mixed::gdi_advances_on_dc(ctx, hdc, units);
+    }
+    wide_advances(ctx, hdc, units, wide)
+}
+
 /// The width of wide text on a DC, as GetTextExtentPoint32W measures it
 /// and TextOutW draws it.
 pub fn wide_text_width(ctx: &ApiContext, hdc: u32, units: &[u16]) -> i32 {
@@ -2724,7 +2734,7 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, arg
                 let pdy = args[3] & ETO_PDY != 0;
                 let dx = (args[7] != 0).then(|| i32s(memory, args[7], units.len() * if pdy { 2 } else { 1 }));
                 let rect = gdi::read_rect(memory, args[4]);
-                return Some(ApiOutcome::new(gdi::mixed::text_out(ctx, memory, args[0], args[1] as i32, args[2] as i32, args[3], rect, &units, dx.as_deref()), 8));
+                return Some(ApiOutcome::new(gdi::mixed::gdi_text_out(ctx, memory, args[0], args[1] as i32, args[2] as i32, args[3], rect, &units, dx.as_deref()), 8));
             }
             dc_font(ctx, args[0])?;
             let value = if wide || glyphs { text_out_glyphs(ctx, memory, args) } else { text_out_ansi(ctx, memory, args) };
@@ -2736,7 +2746,7 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, arg
                 if !wide || !bitmap_goes_wide(&units, dc_reads_rtl(ctx, args[0], false, &units)) {
                     return None;
                 }
-                return Some(ApiOutcome::new(gdi::mixed::text_out(ctx, memory, args[0], args[1] as i32, args[2] as i32, 0, None, &units, None), 5));
+                return Some(ApiOutcome::new(gdi::mixed::gdi_text_out(ctx, memory, args[0], args[1] as i32, args[2] as i32, 0, None, &units, None), 5));
             }
             dc_font(ctx, args[0])?;
             let ext = [args[0], args[1], args[2], 0, 0, args[3], args[4], 0];
@@ -2746,7 +2756,7 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, arg
         // (dc, text, length, &size)
         "GetTextExtentPoint32W" | "GetTextExtentPointW" | "GetTextExtentPoint32A" | "GetTextExtentPointA" if args.len() >= 4 => {
             let units = text_units(memory, args[1], args[2], wide);
-            let (advances, height) = wide_advances(ctx, args[0], &units, wide)?;
+            let (advances, height) = gdi_wide_advances(ctx, args[0], &units, wide)?;
             let width: i32 = advances.iter().sum();
             let ok = args[3] != 0 && memory.write_u32(args[3], width as u32).is_some() && memory.write_u32(args[3] + 4, height as u32).is_some();
             Some(ApiOutcome::new(u32::from(ok), 4))
@@ -2754,7 +2764,7 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, arg
         // (dc, text, length, max width, &fit, extents, &size)
         "GetTextExtentExPointW" | "GetTextExtentExPointA" if args.len() >= 7 => {
             let units = text_units(memory, args[1], args[2], wide);
-            let (advances, height) = wide_advances(ctx, args[0], &units, wide)?;
+            let (advances, height) = gdi_wide_advances(ctx, args[0], &units, wide)?;
             let mut extents = Vec::with_capacity(advances.len());
             let mut width = 0;
             for a in &advances {
@@ -2790,6 +2800,9 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, arg
         // (dc, first, last, widths): each character's advance as text by
         // character draws it.
         "GetCharWidthW" | "GetCharWidthA" | "GetCharWidth32W" | "GetCharWidth32A" if args.len() >= 4 => {
+            if wide && !is_truetype(ctx, args[0]) {
+                return bitmap_char_widths(ctx, memory, args);
+            }
             let (font, attrs) = truetype_dc(ctx, args[0])?;
             let (first, last, va) = (args[1], args[2], args[3]);
             if last < first || va == 0 || last - first > 0xFFFF {
@@ -2825,6 +2838,49 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, arg
         }
         _ => None,
     }
+}
+
+/// GetCharWidthW and GetCharWidth32W (dc, first, last, widths) in a
+/// bitmap face: a character the face has its byte's advance; in one of
+/// Windows' raster fonts any other the default character's
+/// (`gdi::mixed::DEFAULT_BYTE`), whether a line would link it or not
+/// (Windows, raster1290.c and hfont1270.c, #1290: in MS Sans Serif's
+/// cell of 16 Greek, Cyrillic, CJK, U+2605 and U+FFFD are all 4; U+2022
+/// is its byte 0x95's); in a stand-in for a TrueType font (MS Shell Dlg)
+/// the advance TextOutW draws it at, from the fonts linked to the face.
+fn bitmap_char_widths(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -> Option<ApiOutcome> {
+    let face = {
+        let shared = ctx.shared.borrow();
+        let attrs = shared.gdi.dcs.get(&args[0])?.attrs.clone();
+        shared.gdi.dc_raster(&attrs)
+    };
+    let (first, last, va) = (args[1], args[2], args[3]);
+    if last < first || va == 0 || last - first > 0xFFFF {
+        return Some(ApiOutcome::new(0, 4));
+    }
+    // (A stand-in's characters past the face laid out at once, unshaped:
+    // each one's advance where it starts.)
+    let mut linked = Vec::new();
+    let mut units = Vec::new();
+    if !face.font.raster() {
+        for code in (first..=last).filter(|&c| gdi::mixed::bitmap_byte(c).is_none()) {
+            linked.push((code, units.len()));
+            match char::from_u32(code) {
+                Some(c) => units.extend_from_slice(c.encode_utf16(&mut [0; 2])),
+                None => units.push(code as u16),
+            }
+        }
+    }
+    let advances = if units.is_empty() { Vec::new() } else { gdi::mixed::layout_on_dc_as(ctx, args[0], &units, false).map(|(m, _)| m.unit_advances()).unwrap_or_default() };
+    let width = |code: u32| match gdi::mixed::bitmap_byte(code) {
+        Some(byte) => face.advance(byte),
+        None => match linked.binary_search_by_key(&code, |&(c, _)| c) {
+            Ok(k) => advances.get(linked[k].1).copied().unwrap_or(0),
+            Err(_) => face.advance(gdi::mixed::DEFAULT_BYTE),
+        },
+    };
+    let out: Vec<u8> = (first..=last).flat_map(|code| width(code).to_le_bytes()).collect();
+    Some(ApiOutcome::new(u32::from(memory.write_bytes(va, &out).is_some()), 4))
 }
 
 /// USER's text functions in a font naming a TrueType family: DrawTextW
