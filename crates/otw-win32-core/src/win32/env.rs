@@ -144,9 +144,9 @@ fn defaults(kind: Kind, machine: Machine, token: &crate::win32::security::Token,
         }
         program_files(&mut vars, kind == Kind::Wow64, machine);
         architecture(&mut vars, kind == Kind::Wow64, machine);
-        // The machine's processor, the same for every program, on Windows
-        // on ARM (#1345).
-        for (name, value) in crate::win32::processor::variables(machine.arm64).into_iter().flatten() {
+        // The machine's processor, the same for every program (#1345,
+        // #1346).
+        for (name, value) in crate::win32::processor::variables(machine.arm64) {
             vars.push((name.to_string(), value));
         }
     }

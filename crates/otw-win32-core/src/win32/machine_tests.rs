@@ -298,7 +298,7 @@ fn the_interpreters_cpuid_is_windows_on_arms_emulated_processor() {
 
 // ── #1345: the rest of what Windows on ARM tells a program of the processor ──
 
-use crate::kernel::processor::{ArmRegisters, FirmwareProcessor};
+use crate::kernel::processor::{ArmRegisters, FirmwareProcessor, X86Processor};
 use crate::win32::processor::{self, ArmMachine};
 
 /// The lines of `section` in `text`.
@@ -340,12 +340,42 @@ impl Machine {
         processor::set_arm_machine(machine);
         Machine
     }
+
+    /// A test's x64 machine (#1346), forgotten when it ends.
+    fn x64(processor: X86Processor) -> Self {
+        processor::set_x64_machine(processor);
+        Machine
+    }
 }
 
 impl Drop for Machine {
     fn drop(&mut self) {
         processor::forget_arm_machine();
+        processor::forget_x64_machine();
     }
+}
+
+/// windows-2025's AMD EPYC 9V74 of run 50987714019 (#1346), from what
+/// CPUID told its x64 program (leaves 0, 1 and 0x80000000-4) and its
+/// clock from the CentralProcessor key.
+pub(crate) fn epyc_9v74() -> X86Processor {
+    let section = "windows-2025 x64";
+    let cpuid = |leaf: u32, _: u32| -> [u32; 4] {
+        let line = WINDOWS.split(&format!("[{section}]")).nth(1).unwrap().lines().find_map(|l| l.strip_prefix(&format!("cpuid({leaf:#010x})=")).map(str::to_string));
+        line.map_or([0; 4], |words| {
+            let words: Vec<u32> = words.split(' ').map(hex).collect();
+            [words[0], words[1], words[2], words[3]]
+        })
+    };
+    let mhz = hex(windows(section, "reg.~MHz").trim_start_matches("REG_DWORD:"));
+    X86Processor::from_cpuid(cpuid, u64::from(mhz))
+}
+
+/// windows-2025's Intel Xeon Platinum 8573C of run 50993517378, by the
+/// signature its identifier names (family 6, model 207, stepping 2), its
+/// name and clock: OTW hosted's stand-in.
+fn xeon_8573c() -> X86Processor {
+    processor::x64_stand_in()
 }
 
 /// The process of a section ("windows-11-arm x64"): its program's kind on
@@ -386,11 +416,13 @@ const ARM_PROGRAMS: [&str; 3] = ["windows-11-arm x86", "windows-11-arm x64", "wi
 /// GetSystemInfo and GetNativeSystemInfo tell an x64 program on ARM64 of
 /// its emulated processor (x64, 8664, level 21, revision 1) and an ARM64
 /// one of the machine's (12, type 0, MIDR's part number 3460 and
-/// revision 1). On an x64 machine a 64-bit program's answer stays.
+/// revision 1). On an x64 machine an x64 program of the machine's
+/// processor (#1346: the AMD EPYC's family 25, revision 0x1101).
 #[test]
 fn system_info_tells_x64_and_arm64_programs_of_their_processors() {
     let _machine = Machine::arm(cobalt_200());
-    for section in ["windows-11-arm x64", "windows-11-arm arm64"] {
+    let _x64 = Machine::x64(epyc_9v74());
+    for section in ["windows-11-arm x64", "windows-11-arm arm64", "windows-2025 x64"] {
         for name in ["GetSystemInfo", "GetNativeSystemInfo"] {
             let (ctx, mut m) = process(section);
             call64(&ctx, &mut m, "KERNEL32.dll", name, &[0x400]);
@@ -406,10 +438,6 @@ fn system_info_tells_x64_and_arm64_programs_of_their_processors() {
             assert_eq!(ours, theirs, "{section} {name}");
         }
     }
-    let (ctx, mut m) = process("windows-2025 x64");
-    call64(&ctx, &mut m, "KERNEL32.dll", "GetSystemInfo", &[0x400]);
-    assert_eq!(m.read_u32(0x400 + 36).unwrap(), 8664);
-    assert_eq!(m.read_bytes(0x400 + 44, 4).unwrap(), [6, 0, 0, 0], "level 6, revision 0, as before");
 }
 
 /// IsProcessorFeaturePresent: an ARM64 program is told of the features
@@ -471,7 +499,7 @@ fn an_x64_programs_cpuid_is_windows_on_arms_emulated_x64_processor() {
 /// NtQuerySystemInformation(SystemProcessorInformation) on ARM64: the
 /// program's processor (x86 15/0x040A with no feature bits, x64 21/1,
 /// ARM64 the machine's); RtlGetNativeSystemInformation the machine's for
-/// all three. On an x64 machine neither answers, as before.
+/// all three. (x64: [`system_processor_information_is_x64_windows`]).
 #[test]
 fn system_processor_information_is_windows_on_arms() {
     let _machine = Machine::arm(cobalt_200());
@@ -491,8 +519,6 @@ fn system_processor_information_is_windows_on_arms() {
             assert_eq!(ours, windows(section, &format!("{name}(1)")), "{section} {name}");
         }
     }
-    let (ctx, mut m) = process("windows-2025 x86");
-    assert_eq!(call32(&ctx, &mut m, "ntdll.dll", "NtQuerySystemInformation", &[1, 0x400, 12, 0x500]), 0xC000_0002);
 }
 
 /// ... with arch1345's buffers: a short one gets
@@ -519,7 +545,7 @@ fn system_processor_information_takes_buffers_as_windows_does() {
 
 /// PROCESSOR_IDENTIFIER, PROCESSOR_LEVEL and PROCESSOR_REVISION are the
 /// machine's for every program on ARM64: MIDR's part and revision, the
-/// firmware's maker. An x64 machine's processes have none, as before.
+/// firmware's maker. On x64 its CPUID's (#1346).
 #[test]
 fn processor_variables_are_the_machines() {
     let _machine = Machine::arm(cobalt_200());
@@ -535,8 +561,131 @@ fn processor_variables_are_the_machines() {
     let theirs = windows_1345("windows-11-arm x86", "sm.PROCESSOR_IDENTIFIER");
     assert_eq!(crate::win32::env::get(&ctx, "PROCESSOR_IDENTIFIER").map(|v| format!("REG_SZ:{v}")), Some(theirs));
     processor::forget_arm_machine();
-    let (ctx, _) = process("windows-2025 x86");
-    assert_eq!(crate::win32::env::get(&ctx, "PROCESSOR_IDENTIFIER"), None);
+    // An x64 machine's (#1346): its CPUID's, for x86 and x64 programs.
+    let _x64 = Machine::x64(epyc_9v74());
+    for section in X64_PROGRAMS {
+        let (ctx, _) = process(section);
+        for name in ["PROCESSOR_IDENTIFIER", "PROCESSOR_LEVEL", "PROCESSOR_REVISION"] {
+            assert_eq!(crate::win32::env::get(&ctx, name), Some(windows(section, &format!("env.{name}"))), "{section} {name}");
+        }
+    }
+    // The Intel Xeon's, as its session manager's values say them.
+    let _x64 = Machine::x64(xeon_8573c());
+    for section in X64_PROGRAMS {
+        let (ctx, _) = process(section);
+        for name in ["PROCESSOR_IDENTIFIER", "PROCESSOR_LEVEL", "PROCESSOR_REVISION"] {
+            let ours = crate::win32::env::get(&ctx, name).map(|v| format!("REG_SZ:{v}"));
+            assert_eq!(ours, Some(windows_1345(section, &format!("sm.{name}"))), "{section} {name}");
+        }
+    }
+}
+
+const X64_PROGRAMS: [&str; 2] = ["windows-2025 x86", "windows-2025 x64"];
+
+/// On an x64 machine (#1346) GetSystemInfo tells an x86 program for
+/// Windows NT of the machine's processor as an x86 one (0, 586) and
+/// GetNativeSystemInfo as x64 (9, 8664), level and revision the CPUID's
+/// family and model << 8 | stepping, as x64 Windows did on an AMD EPYC.
+/// A Windows 95 program's answer stays OTW's own.
+#[test]
+fn system_info_tells_an_x86_program_on_x64_of_the_machines_processor() {
+    let _x64 = Machine::x64(epyc_9v74());
+    for name in ["GetSystemInfo", "GetNativeSystemInfo"] {
+        let (ctx, mut m) = x86_process(false);
+        let ours = system_info(&ctx, &mut m, name);
+        let theirs = windows_system_info("windows-2025 x86", name);
+        // (Not the highest address: x64 Windows' GetNativeSystemInfo
+        // gave this x86 program 0xFFFEFFFF, which #1339 leaves alone.)
+        for field in [0, 1, 2, 4, 5, 6, 7] {
+            assert_eq!(ours[field], theirs[field], "{name}, field {field}");
+        }
+    }
+    let (ctx, mut m) = testing::x86();
+    assert_eq!(system_info(&ctx, &mut m, "GetSystemInfo")[4..], [586, 0x1_0000, 5, 0], "Windows 95's");
+}
+
+/// SystemProcessorInformation on an x64 machine (#1346): architecture 0
+/// for an x86 program save by RtlGetNativeSystemInformation (9), the
+/// machine's level and revision, its processors; the feature bits those
+/// both machines measured had (each of them Windows' on either).
+#[test]
+fn system_processor_information_is_x64_windows() {
+    let features = |line: &str| hex(line.rsplit("features=").next().unwrap());
+    let _x64 = Machine::x64(epyc_9v74());
+    for section in X64_PROGRAMS {
+        for name in ["NtQuerySystemInformation", "RtlGetNativeSystemInformation"] {
+            let (ctx, mut m) = process(section);
+            let status = call_as(section, &ctx, &mut m, "ntdll.dll", name, &[1, 0x400, 12, 0x500]) as u32;
+            let half = |m: &mut Sparse, at: u32| u16::from_le_bytes(m.read_bytes(0x400 + at, 2).unwrap().try_into().unwrap());
+            let ours = format!(
+                "{status:#010x} len={} arch={} level={} rev={:#06x} features={:#010x}",
+                m.read_u32(0x500).unwrap(),
+                half(&mut m, 0),
+                half(&mut m, 2),
+                half(&mut m, 4),
+                m.read_u32(0x408).unwrap()
+            );
+            let theirs = windows(section, &format!("{name}(1)"));
+            assert_eq!(ours.split(" features=").next(), theirs.split(" features=").next(), "{section} {name}");
+            assert_eq!(features(&ours), processor::X64_FEATURE_BITS);
+            assert_eq!(features(&ours) & !features(&theirs), 0, "{section} {name}: only Windows' bits");
+        }
+    }
+    // The Intel Xeon, 4 processors, arch1345's buffers.
+    let _x64 = Machine::x64(xeon_8573c());
+    for section in X64_PROGRAMS {
+        for size in [0u32, 8, 11, 12, 16] {
+            let (ctx, mut m) = process(section);
+            ctx.shared.borrow_mut().processors = 4;
+            m.write_bytes(0x400, &[0xCC; 16]).unwrap();
+            let buffer = if size == 0 { 0 } else { 0x400 };
+            let status = call_as(section, &ctx, &mut m, "ntdll.dll", "NtQuerySystemInformation", &[1, buffer, size, 0x500]) as u32;
+            let mut written = m.read_bytes(0x400, 16).unwrap();
+            let theirs = windows_1345(section, &format!("NtQuerySystemInformation(1,{size})"));
+            if size >= 12 {
+                let bits = u32::from_le_bytes(written[8..12].try_into().unwrap());
+                let windows_bits = u32::from_str_radix(&theirs[theirs.len() - 16..theirs.len() - 8], 16).unwrap().swap_bytes();
+                assert_eq!(bits & !windows_bits, 0, "{section}: only Windows' bits");
+                written[8..12].copy_from_slice(&windows_bits.to_le_bytes());
+            }
+            let written: String = written.iter().map(|b| format!("{b:02x}")).collect();
+            let ours = format!("{status:#010x} len={} bytes={written}", m.read_u32(0x500).unwrap());
+            assert_eq!(ours, theirs, "{section} {size}");
+        }
+    }
+}
+
+/// The CentralProcessor key on an x64 machine (#1346): the identifier,
+/// brand string, vendor, clock and signature from CPUID, as x64 Windows
+/// keeps them (its feature set and microcode update values not yet,
+/// #1361); `System`'s identifier "AT/AT COMPATIBLE".
+#[test]
+fn the_central_processor_key_is_x64_windows() {
+    let shown = |value: &processor::Value| match value {
+        processor::Value::Sz(text) => format!("REG_SZ:{text}"),
+        processor::Value::Dword(n) => format!("REG_DWORD:{n:#010x}"),
+        processor::Value::Qword(n) => format!("REG_QWORD:{n:#018x}"),
+        processor::Value::Raw(kind, bytes) => format!("type{kind}:{}", bytes.iter().map(|b| format!("{b:02x}")).collect::<String>()),
+    };
+    let _x64 = Machine::x64(epyc_9v74());
+    let ours: Vec<(String, String)> = processor::central_processor_values(false).iter().map(|(n, v)| (format!("reg.{n}"), shown(v))).collect();
+    for section in X64_PROGRAMS {
+        let theirs: Vec<(String, String)> = lines(WINDOWS, section)
+            .filter(|(k, _)| k.starts_with("reg.") && ours.iter().any(|(name, _)| name == k))
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect();
+        assert_eq!(ours, theirs, "{section}");
+    }
+    let _x64 = Machine::x64(xeon_8573c());
+    let values = processor::central_processor_values(false);
+    let value = |name: &str| values.iter().find(|(n, _)| n == name).map(|(_, v)| shown(v)).unwrap();
+    for section in X64_PROGRAMS {
+        assert_eq!(value("Identifier"), windows_1345(section, "cp1.Identifier"));
+        assert_eq!(value("VendorIdentifier"), windows_1345(section, "cp.VendorIdentifier"));
+        assert_eq!(value("ProcessorNameString"), windows_1345(section, "cp.ProcessorNameString"));
+        assert_eq!(value("~MHz"), windows_1345(section, "cp.~MHz"));
+        assert_eq!(windows_1345(section, "system.Identifier"), format!("REG_SZ:{}", processor::X64_SYSTEM_IDENTIFIER));
+    }
 }
 
 /// The CentralProcessor key's values are Windows on ARM's, in the 32- and
@@ -550,7 +699,7 @@ fn the_central_processor_key_is_windows_on_arms() {
         processor::Value::Qword(n) => format!("REG_QWORD:{n:#018x}"),
         processor::Value::Raw(kind, bytes) => format!("type{kind}:{}", bytes.iter().map(|b| format!("{b:02x}")).collect::<String>()),
     };
-    let ours: Vec<(String, String)> = processor::central_processor_values().iter().map(|(n, v)| (format!("reg.{n}"), shown(v))).collect();
+    let ours: Vec<(String, String)> = processor::central_processor_values(true).iter().map(|(n, v)| (format!("reg.{n}"), shown(v))).collect();
     let left_out = ["reg.CP 4080", "reg.CP 4081", "reg.CP 4100", "reg.CP 4510"];
     for section in ARM_PROGRAMS {
         let theirs: Vec<(String, String)> = lines(WINDOWS, section)
@@ -617,7 +766,7 @@ fn the_firmware_names_the_arm_processor() {
     assert_eq!(windows_1345(section, "cp.ProcessorNameString"), format!("REG_SZ:{}", windows_1345(section, "smbios.4.0.version")));
     let firmware = FirmwareProcessor::new(&windows_1345(section, "smbios.4.0.manufacturer"), &windows_1345(section, "smbios.4.0.version"), 3400);
     let _machine = Machine::arm(ArmMachine { registers: ArmRegisters { midr: 0x410F_D490, ..ArmRegisters::default() }, firmware });
-    let values = processor::central_processor_values();
+    let values = processor::central_processor_values(true);
     let value = |name: &str| values.iter().find(|(n, _)| n == name).map(|(_, v)| v.clone()).unwrap();
     assert_eq!(value("VendorIdentifier"), processor::Value::Sz("MICROSOFT CORPORATION".into()));
     assert_eq!(value("ProcessorNameString"), processor::Value::Sz("Cobalt 100".into()));

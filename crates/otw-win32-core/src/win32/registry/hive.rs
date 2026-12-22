@@ -192,27 +192,25 @@ impl Registry {
         self.seed_processor(crate::win32::SharedState::KERNEL_ARM64 || crate::win32::arm_machine().is_some());
     }
 
-    /// An ARM64 machine's processor as Windows on ARM describes it (#1345):
+    /// The machine's processor as Windows describes it, on ARM64 as Windows
+    /// on ARM (#1345), on x64 as x64 Windows from its CPUID (#1346):
     /// `HARDWARE\DESCRIPTION\System` and a `CentralProcessor\N` key per
-    /// processor, and the session manager's processor variables (ARM64,
-    /// where 64-bit Windows says AMD64). An x64 machine's stay as they
-    /// were.
+    /// processor, and the session manager's processor variables (ARM64 or
+    /// AMD64). This machine's, whatever an earlier run saved.
     pub(super) fn seed_processor(&mut self, arm64: bool) {
         use crate::win32::processor::{self, Value};
-        if !arm64 {
-            return;
-        }
         let environment = split("HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment");
         self.root.create(&environment);
         let key = self.root.find_mut(&environment).expect("created");
-        key.set_value("PROCESSOR_ARCHITECTURE", REG_SZ, sz(b"ARM64"));
-        for (name, value) in processor::variables(true).into_iter().flatten() {
+        key.set_value("PROCESSOR_ARCHITECTURE", REG_SZ, sz(if arm64 { b"ARM64" } else { b"AMD64" }));
+        for (name, value) in processor::variables(arm64) {
             key.set_value(name, REG_SZ, sz(value.as_bytes()));
         }
         let system = split(processor::SYSTEM_KEY);
         self.root.create(&system);
-        self.root.find_mut(&system).expect("created").set_value("Identifier", REG_SZ, sz(processor::SYSTEM_IDENTIFIER.as_bytes()));
-        let values = processor::central_processor_values();
+        let identifier = if arm64 { processor::SYSTEM_IDENTIFIER } else { processor::X64_SYSTEM_IDENTIFIER };
+        self.root.find_mut(&system).expect("created").set_value("Identifier", REG_SZ, sz(identifier.as_bytes()));
+        let values = processor::central_processor_values(arm64);
         for index in 0..crate::win32::machine_processors().clamp(1, 64) {
             let path = split(&format!("{}\\CentralProcessor\\{index}", processor::SYSTEM_KEY));
             self.root.create(&path);

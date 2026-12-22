@@ -1,11 +1,11 @@
-//! The processor each kind of program is told of on an ARM64 machine, as Windows on ARM tells it (#1339, #1345): SYSTEM_INFO, IsProcessorFeaturePresent, SystemProcessorInformation, the PROCESSOR_* variables and the CentralProcessor key. On an x64 machine OTW's answers stay its own (the functions here say `None`).
+//! The processor each kind of program is told of on an ARM64 machine, as Windows on ARM tells it (#1339, #1345), and on an x64 machine, as x64 Windows tells it from the processor's CPUID (#1346): SYSTEM_INFO, IsProcessorFeaturePresent, SystemProcessorInformation, the PROCESSOR_* variables and the CentralProcessor key.
 
 #[allow(unused_imports)]
 use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use crate::kernel::processor::{x86_features, x86_identity, ArmRegisters, FirmwareProcessor};
+use crate::kernel::processor::{x86_features, x86_identity, ArmRegisters, FirmwareProcessor, X86Processor};
 use crate::kernel::x86emu::{default_cpuid, x64_cpuid};
 use crate::win32::SharedState;
 
@@ -58,6 +58,46 @@ fn arm() -> ArmMachine {
     arm_machine().unwrap_or(ArmMachine { registers: ArmRegisters::default(), firmware: FirmwareProcessor::NONE })
 }
 
+#[cfg(not(test))]
+static X64_MACHINE: std::sync::Mutex<Option<X86Processor>> = std::sync::Mutex::new(None);
+
+#[cfg(test)]
+thread_local! {
+    static X64_MACHINE: core::cell::Cell<Option<X86Processor>> = const { core::cell::Cell::new(None) };
+}
+
+/// The x86_64 kernel's processor, from its CPUID at its start (#1346).
+pub fn set_x64_machine(processor: X86Processor) {
+    #[cfg(not(test))]
+    {
+        *X64_MACHINE.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(processor);
+    }
+    #[cfg(test)]
+    X64_MACHINE.with(|cell| cell.set(Some(processor)));
+}
+
+/// A test's x64 machine forgotten.
+#[cfg(test)]
+pub(crate) fn forget_x64_machine() {
+    X64_MACHINE.with(|cell| cell.set(None));
+}
+
+/// What stands in for an x64 machine's processor where no kernel said it
+/// (OTW hosted): windows-2025's Intel Xeon Platinum 8573C of run
+/// 50993517378 (family 6, model 207, stepping 2; 2300 MHz).
+pub fn x64_stand_in() -> X86Processor {
+    X86Processor::new("GenuineIntel", 0x000C_06F2, "INTEL(R) XEON(R) PLATINUM 8573C", 2300)
+}
+
+/// The x64 machine's processor: the kernel's, else [`x64_stand_in`].
+pub fn x64_machine() -> X86Processor {
+    #[cfg(not(test))]
+    let set = *X64_MACHINE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    #[cfg(test)]
+    let set = X64_MACHINE.with(core::cell::Cell::get);
+    set.unwrap_or_else(x64_stand_in)
+}
+
 /// The kind of program a process runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Program {
@@ -96,10 +136,20 @@ pub const X64_LEVEL_REVISION: (u32, u32) = level_revision(x64_cpuid(1, 0)[0]);
 /// ARM64 machine (`native`: GetNativeSystemInfo's, for a WOW64 program):
 /// an x86 program is told of an x86 processor, and of an x64 machine;
 /// an x64 one of an x64 processor (21, 1); an ARM64 one of the machine's
-/// (12, type 0, MIDR's part number and revision).
+/// (12, type 0, MIDR's part number and revision). On an x64 machine
+/// every program for Windows NT is told of the machine's processor (its
+/// family and model << 8 | stepping), an x86 one as an x86 processor
+/// (0, 586) save by GetNativeSystemInfo (9, 8664); a Windows 95 program's
+/// answer stays OTW's own (`None`).
 pub fn system_info(shared: &SharedState, native: bool) -> Option<[u32; 4]> {
     if !on_arm64(shared) {
-        return None;
+        let processor = x64_machine();
+        let (level, revision) = (u32::from(processor.level()), u32::from(processor.revision()));
+        return match program(shared) {
+            Program::X86 if !shared.needs_nt => None,
+            Program::X86 if !native => Some([0, 586, level, revision]),
+            _ => Some([9, 8664, level, revision]),
+        };
     }
     Some(match program(shared) {
         Program::X86 => {
@@ -135,16 +185,22 @@ pub fn features(shared: &SharedState) -> u128 {
 /// x86 program 0.
 const ARM64_FEATURE_BITS: u32 = 0xA000_0001;
 
-/// NtQuerySystemInformation(SystemProcessorInformation) on an ARM64
-/// machine (`native`: RtlGetNativeSystemInformation's, the machine's
-/// whatever the program): architecture, level, revision, the processors
-/// (MaximumProcessors) and the feature bits, 12 bytes.
+/// ... on an x64 machine: the bits both x64 machines measured had (an
+/// Intel Xeon's 0xB19BBDFF, an AMD EPYC's 0xB8BBBDFF), to every program.
+/// Windows derives them from CPUID in ways not measured yet (#1361).
+pub const X64_FEATURE_BITS: u32 = 0xB19B_BDFF & 0xB8BB_BDFF;
+
+/// NtQuerySystemInformation(SystemProcessorInformation) (`native`:
+/// RtlGetNativeSystemInformation's, the machine's whatever the program):
+/// architecture, level, revision, the processors (MaximumProcessors) and
+/// the feature bits, 12 bytes. On an x64 machine the machine's processor,
+/// an x86 program's architecture 0 save by RtlGetNativeSystemInformation.
 pub fn processor_information(shared: &SharedState, native: bool) -> Option<[u8; 12]> {
-    if !on_arm64(shared) {
-        return None;
-    }
     let registers = arm().registers;
+    let x64 = x64_machine();
     let (architecture, level, revision, bits) = match program(shared) {
+        Program::X86 if !on_arm64(shared) && !native => (0, x64.level(), x64.revision(), X64_FEATURE_BITS),
+        _ if !on_arm64(shared) => (9, x64.level(), x64.revision(), X64_FEATURE_BITS),
         _ if native => (12, registers.level(), registers.revision(), ARM64_FEATURE_BITS),
         Program::Arm64 => (12, registers.level(), registers.revision(), ARM64_FEATURE_BITS),
         Program::X86 => (0, X86_LEVEL_REVISION.0 as u16, X86_LEVEL_REVISION.1 as u16, 0),
@@ -159,24 +215,30 @@ pub fn processor_information(shared: &SharedState, native: bool) -> Option<[u8; 
     Some(out)
 }
 
-/// PROCESSOR_IDENTIFIER, PROCESSOR_LEVEL and PROCESSOR_REVISION on an
-/// ARM64 machine (`None` on an x64 one): the machine's processor, for
-/// every program ("ARMv8 (64-bit) Family 8 Model D84 Revision   1,
-/// MICROSOFT CORPORATION", "3460", "0001").
-pub fn variables(arm64: bool) -> Option<[(&'static str, String); 3]> {
+/// PROCESSOR_IDENTIFIER, PROCESSOR_LEVEL and PROCESSOR_REVISION: the
+/// machine's processor, for every program; on ARM64 "ARMv8 (64-bit)
+/// Family 8 Model D84 Revision   1, MICROSOFT CORPORATION", "3460",
+/// "0001", on x64 "Intel64 Family 6 Model 207 Stepping 2, GenuineIntel",
+/// "6", "cf02".
+pub fn variables(arm64: bool) -> [(&'static str, String); 3] {
     if !arm64 {
-        return None;
+        let processor = x64_machine();
+        return [
+            ("PROCESSOR_IDENTIFIER", format!("{}, {}", processor.identifier(), processor.vendor())),
+            ("PROCESSOR_LEVEL", processor.level().to_string()),
+            ("PROCESSOR_REVISION", format!("{:04x}", processor.revision())),
+        ];
     }
     let ArmMachine { registers, firmware } = arm();
     let mut identifier = registers.identifier();
     if !firmware.manufacturer().is_empty() {
         identifier = format!("{identifier}, {}", firmware.manufacturer());
     }
-    Some([
+    [
         ("PROCESSOR_IDENTIFIER", identifier),
         ("PROCESSOR_LEVEL", registers.level().to_string()),
         ("PROCESSOR_REVISION", format!("{:04x}", registers.revision())),
-    ])
+    ]
 }
 
 /// A registry value the processor's keys hold.
@@ -196,8 +258,23 @@ pub const SYSTEM_KEY: &str = "HKEY_LOCAL_MACHINE\\HARDWARE\\DESCRIPTION\\System"
 /// ARM64 machine, the same in every program's view: the processor's
 /// identifier, the firmware's maker and name for it and its clock, and
 /// the registers programs read (`CP xxxx`), as Windows on ARM keeps them
-/// (testdata/arch1339-windows.txt, arch1345-windows.txt).
-pub fn central_processor_values() -> Vec<(String, Value)> {
+/// (testdata/arch1339-windows.txt, arch1345-windows.txt). On an x64
+/// machine (`arm64` false) x64 Windows' from CPUID: the identifier, the
+/// brand string, the vendor, the clock and the signature (the feature
+/// set and the microcode update values not yet, #1361).
+pub fn central_processor_values(arm64: bool) -> Vec<(String, Value)> {
+    if !arm64 {
+        let processor = x64_machine();
+        return vec![
+            ("Component Information".to_string(), Value::Raw(3, vec![0; 16])),
+            ("Identifier".to_string(), Value::Sz(processor.identifier())),
+            ("Configuration Data".to_string(), Value::Raw(9, [[0xFF; 8], [0; 8]].concat())),
+            ("ProcessorNameString".to_string(), Value::Sz(processor.brand().to_string())),
+            ("VendorIdentifier".to_string(), Value::Sz(processor.vendor().to_string())),
+            ("~MHz".to_string(), Value::Dword(processor.mhz)),
+            ("CPU Family Model Stepping".to_string(), Value::Dword(processor.signature)),
+        ];
+    }
     let ArmMachine { registers, firmware } = arm();
     let mut values = vec![
         ("Component Information".to_string(), Value::Raw(3, vec![0; 16])),
@@ -217,3 +294,6 @@ pub fn central_processor_values() -> Vec<(String, Value)> {
 
 /// `HARDWARE\DESCRIPTION\System`'s `Identifier` on an ARM64 machine.
 pub const SYSTEM_IDENTIFIER: &str = "ARM processor family";
+
+/// ... on an x64 one.
+pub const X64_SYSTEM_IDENTIFIER: &str = "AT/AT COMPATIBLE";

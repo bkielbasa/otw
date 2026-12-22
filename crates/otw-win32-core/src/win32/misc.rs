@@ -672,7 +672,8 @@ pub fn dispatch(
             // (testdata/arch1339-windows.txt): an x86 one of the emulated
             // processor, even by GetNativeSystemInfo, whose machine is x64
             // then; an x64 one of its emulated processor; an ARM64 one of
-            // the machine's.
+            // the machine's. On an x64 machine every program for Windows
+            // NT of the machine's processor, from its CPUID (#1346).
             if let Some(told) = crate::win32::processor::system_info(&ctx.shared.borrow(), wow64) {
                 [architecture, kind, level, revision] = told;
             }

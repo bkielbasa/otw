@@ -477,9 +477,10 @@ fn new_users_start_from_the_defaults() {
 /// On an ARM64 machine the registry describes its processor as Windows on
 /// ARM does (#1345): a CentralProcessor key per processor with the
 /// machine's values, the system's identifier, and the session manager's
-/// processor variables (ARM64, not AMD64). An x64 machine's stay.
+/// processor variables (ARM64, not AMD64). An x64 machine's as x64
+/// Windows from its CPUID (#1346): windows-2025's AMD EPYC.
 #[test]
-fn an_arm64_machine_describes_its_processor() {
+fn the_registry_describes_the_machines_processor() {
     let empty = || Registry {
         file: std::path::PathBuf::from("/nonexistent/REGISTRY.REG"),
         root: Key::default(),
@@ -492,10 +493,25 @@ fn an_arm64_machine_describes_its_processor() {
         transactions: Transactions::default(),
     };
     let environment = split("HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment");
+    crate::win32::processor::set_x64_machine(crate::win32::machine_tests::epyc_9v74());
     let mut x64 = empty();
     x64.seed_nt();
-    assert_eq!(x64.root.find(&environment).unwrap().value("PROCESSOR_ARCHITECTURE").map(|v| v.data.clone()), Some(sz(b"AMD64")));
-    assert!(x64.root.find(&split("HKEY_LOCAL_MACHINE\\HARDWARE")).is_none());
+    crate::win32::processor::forget_x64_machine();
+    let session = x64.root.find(&environment).unwrap();
+    let theirs = |name: &str| crate::win32::machine_tests::windows("windows-2025 x64", name);
+    assert_eq!(session.value("PROCESSOR_ARCHITECTURE").map(|v| v.data.clone()), Some(sz(b"AMD64")));
+    for name in ["PROCESSOR_IDENTIFIER", "PROCESSOR_LEVEL", "PROCESSOR_REVISION"] {
+        assert_eq!(session.value(name).map(|v| v.data.clone()), Some(sz(theirs(&format!("env.{name}")).as_bytes())), "{name}");
+    }
+    for index in 0..crate::win32::machine_processors().clamp(1, 64) {
+        let key = x64.root.find(&split(&format!("HKEY_LOCAL_MACHINE\\HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\{index}"))).unwrap();
+        for name in ["Identifier", "ProcessorNameString", "VendorIdentifier"] {
+            let value = key.value(name).unwrap();
+            assert_eq!((value.kind, value.data.clone()), (REG_SZ, sz(theirs(&format!("reg.{name}")).trim_start_matches("REG_SZ:").as_bytes())), "{name}");
+        }
+    }
+    let system = x64.root.find(&split("HKEY_LOCAL_MACHINE\\HARDWARE\\DESCRIPTION\\System")).unwrap();
+    assert_eq!(system.value("Identifier").map(|v| v.data.clone()), Some(sz(b"AT/AT COMPATIBLE")));
 
     crate::win32::set_arm_machine(crate::win32::machine_tests::cobalt_200());
     let mut arm = empty();

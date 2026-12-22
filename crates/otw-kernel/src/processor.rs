@@ -1,4 +1,4 @@
-//! The processor as Windows describes it to programs (#1339, #1345): an ARM64 machine's identity from its system registers and its firmware's SMBIOS table, the processor features each kind of program is told of, and how they sit in KUSER_SHARED_DATA.
+//! The processor as Windows describes it to programs (#1339, #1345, #1346): an ARM64 machine's identity from its system registers and its firmware's SMBIOS table, an x64 machine's from its CPUID, the processor features each kind of program is told of, and how they sit in KUSER_SHARED_DATA.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -145,6 +145,97 @@ pub const fn x86_identity(signature: u32) -> (u32, u32, u32) {
     let family = if base == 0xF { base + (signature >> 20 & 0xFF) } else { base };
     let model = if base == 0xF || base == 6 { (signature >> 4 & 0xF) | (signature >> 16 & 0xF) << 4 } else { signature >> 4 & 0xF };
     (family, model, signature & 0xF)
+}
+
+/// An x64 machine's processor as its CPUID names it (#1346), which x64
+/// Windows tells programs of: the vendor, the signature (leaf 1's EAX),
+/// the brand string and the clock.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct X86Processor {
+    vendor: [u8; 12],
+    /// CPUID leaf 1's EAX.
+    pub signature: u32,
+    brand: [u8; 48],
+    /// The clock in MHz (the CentralProcessor key's `~MHz`).
+    pub mhz: u32,
+}
+
+impl X86Processor {
+    pub fn new(vendor: &str, signature: u32, brand: &str, mhz: u32) -> Self {
+        let mut processor = X86Processor { vendor: [0; 12], signature, brand: [0; 48], mhz };
+        let n = vendor.len().min(12);
+        processor.vendor[..n].copy_from_slice(&vendor.as_bytes()[..n]);
+        let n = brand.len().min(48);
+        processor.brand[..n].copy_from_slice(&brand.as_bytes()[..n]);
+        processor
+    }
+
+    /// The processor `cpuid` (leaf, subleaf) describes: leaf 0's vendor,
+    /// leaf 1's signature, leaves 0x80000002-4's brand string (where the
+    /// highest extended leaf reaches them) and leaf 0x16's base clock, or
+    /// where it has none `tsc_mhz`, the time-stamp counter's rate.
+    pub fn from_cpuid(cpuid: impl Fn(u32, u32) -> [u32; 4], tsc_mhz: u64) -> Self {
+        let leaf0 = cpuid(0, 0);
+        let mut processor = X86Processor { vendor: [0; 12], signature: 0, brand: [0; 48], mhz: 0 };
+        for (at, word) in [leaf0[1], leaf0[3], leaf0[2]].into_iter().enumerate() {
+            processor.vendor[4 * at..4 * at + 4].copy_from_slice(&word.to_le_bytes());
+        }
+        if leaf0[0] >= 1 {
+            processor.signature = cpuid(1, 0)[0];
+        }
+        if cpuid(0x8000_0000, 0)[0] >= 0x8000_0004 {
+            for leaf in 0..3u32 {
+                for (at, word) in cpuid(0x8000_0002 + leaf, 0).into_iter().enumerate() {
+                    let at = 16 * leaf as usize + 4 * at;
+                    processor.brand[at..at + 4].copy_from_slice(&word.to_le_bytes());
+                }
+            }
+        }
+        let base = if leaf0[0] >= 0x16 { cpuid(0x16, 0)[0] & 0xFFFF } else { 0 };
+        processor.mhz = if base != 0 { base } else { tsc_mhz.min(u64::from(u32::MAX)) as u32 };
+        processor
+    }
+
+    /// "GenuineIntel", "AuthenticAMD".
+    pub fn vendor(&self) -> &str {
+        ascii(&self.vendor)
+    }
+
+    /// The brand string up to its NUL, its spaces kept as Windows keeps
+    /// them ("AMD EPYC 9V74 80-Core Processor" and 16 spaces).
+    pub fn brand(&self) -> &str {
+        ascii(&self.brand)
+    }
+
+    /// SYSTEM_INFO's wProcessorLevel and PROCESSOR_LEVEL: the family.
+    pub fn level(&self) -> u16 {
+        x86_identity(self.signature).0 as u16
+    }
+
+    /// wProcessorRevision and PROCESSOR_REVISION: model << 8 | stepping.
+    pub fn revision(&self) -> u16 {
+        let (_, model, stepping) = x86_identity(self.signature);
+        (model << 8 | stepping) as u16
+    }
+
+    /// The CentralProcessor key's `Identifier`: "Intel64 Family 6 Model
+    /// 207 Stepping 2" for an Intel processor, "AMD64 Family 25 Model 17
+    /// Stepping 1" for an AMD one (only those two were measured; any
+    /// other vendor's is named as AMD's, AMD64 being x64's other name).
+    pub fn identifier(&self) -> String {
+        let (family, model, stepping) = x86_identity(self.signature);
+        let name = if self.vendor() == "GenuineIntel" { "Intel64" } else { "AMD64" };
+        format!("{name} Family {family} Model {model} Stepping {stepping}")
+    }
+}
+
+/// The text of `bytes` up to the first NUL (nothing if it is not ASCII).
+fn ascii(bytes: &[u8]) -> &str {
+    let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
+    match core::str::from_utf8(&bytes[..end]) {
+        Ok(text) if text.is_ascii() => text,
+        _ => "",
+    }
 }
 
 /// Where KUSER_SHARED_DATA keeps NativeProcessorArchitecture.
@@ -320,6 +411,65 @@ mod tests {
         mmfr2: 0x1000_0011_0010_1011,
         ctr: 0x0000_0000_B444_C004,
     };
+
+    /// CPUID of windows-2025's AMD EPYC 9V74 (run 50987714019): leaves 0,
+    /// 1 and 0x80000000-4 as Windows' x64 program read them.
+    fn epyc_9v74(leaf: u32, _subleaf: u32) -> [u32; 4] {
+        match leaf {
+            0 => [0x0000_000D, 0x6874_7541, 0x444D_4163, 0x6974_6E65],
+            1 => [0x00A1_0F11, 0x0010_0800, 0xFEDA_3203, 0x178B_FBFF],
+            0x8000_0000 => [0x8000_0021, 0x6874_7541, 0x444D_4163, 0x6974_6E65],
+            0x8000_0002 => [0x2044_4D41, 0x4359_5045, 0x3756_3920, 0x3038_2034],
+            0x8000_0003 => [0x726F_432D, 0x7250_2065, 0x7365_636F, 0x2072_6F73],
+            0x8000_0004 => [0x2020_2020, 0x2020_2020, 0x2020_2020, 0x0020_2020],
+            _ => [0; 4],
+        }
+    }
+
+    /// An Intel processor with leaf 0x16 (the base clock): windows-2025's
+    /// Xeon Platinum 8573C of run 50993517378 by its signature (family 6,
+    /// model 207, stepping 2), name and clock.
+    fn xeon_8573c(leaf: u32, _subleaf: u32) -> [u32; 4] {
+        let name = |at: usize| -> [u32; 4] {
+            let mut bytes = [0u8; 48];
+            bytes[..31].copy_from_slice(b"INTEL(R) XEON(R) PLATINUM 8573C");
+            let word = |i: usize| u32::from_le_bytes(bytes[at + 4 * i..at + 4 * i + 4].try_into().unwrap());
+            [word(0), word(1), word(2), word(3)]
+        };
+        match leaf {
+            // "GenuineIntel": EBX, EDX, ECX.
+            0 => [0x0000_0020, 0x756E_6547, 0x6C65_746E, 0x4965_6E69],
+            1 => [0x000C_06F2, 0, 0, 0],
+            0x16 => [2300, 4200, 100, 0],
+            0x8000_0000 => [0x8000_0008, 0, 0, 0],
+            0x8000_0002..=0x8000_0004 => name(16 * (leaf - 0x8000_0002) as usize),
+            _ => [0; 4],
+        }
+    }
+
+    #[test]
+    fn an_x64_processors_identity_is_its_cpuids() {
+        let amd = X86Processor::from_cpuid(epyc_9v74, 2596);
+        assert_eq!(amd.vendor(), "AuthenticAMD");
+        assert_eq!((amd.level(), amd.revision(), amd.signature), (25, 0x1101, 0x00A1_0F11));
+        assert_eq!(amd.identifier(), "AMD64 Family 25 Model 17 Stepping 1");
+        assert_eq!(amd.brand(), "AMD EPYC 9V74 80-Core Processor                ");
+        // No leaf 0x16 (its highest is 0xD): the time-stamp counter's rate.
+        assert_eq!(amd.mhz, 2596);
+        let intel = X86Processor::from_cpuid(xeon_8573c, 1999);
+        assert_eq!(intel.vendor(), "GenuineIntel");
+        assert_eq!((intel.level(), intel.revision()), (6, 0xCF02));
+        assert_eq!(intel.identifier(), "Intel64 Family 6 Model 207 Stepping 2");
+        assert_eq!(intel.brand(), "INTEL(R) XEON(R) PLATINUM 8573C");
+        assert_eq!(intel.mhz, 2300, "leaf 0x16's base clock");
+        assert_eq!(intel, X86Processor::new("GenuineIntel", 0x000C_06F2, "INTEL(R) XEON(R) PLATINUM 8573C", 2300));
+        // Family 6 Model 158 Stepping 10 (a Core i7-8700), revision 9e0a.
+        let coffee_lake = X86Processor::new("GenuineIntel", 0x0009_06EA, "", 3200);
+        assert_eq!((coffee_lake.identifier().as_str(), coffee_lake.level(), coffee_lake.revision()), ("Intel64 Family 6 Model 158 Stepping 10", 6, 0x9E0A));
+        // Without the brand leaves: no name.
+        let old = X86Processor::from_cpuid(|leaf, _| if leaf == 0 { [1, 0x756E_6547, 0x6C65_746E, 0x4965_6E69] } else if leaf == 1 { [0x0000_0F29, 0, 0, 0] } else { [0; 4] }, 0);
+        assert_eq!((old.brand(), old.level(), old.revision()), ("", 15, 0x0209));
+    }
 
     #[test]
     fn an_arm_processors_level_revision_and_identifier_are_its_midrs() {
