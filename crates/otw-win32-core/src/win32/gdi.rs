@@ -930,6 +930,11 @@ pub struct GdiState {
     /// their bits go back to the heap once no DC holds the handle
     /// ([`GdiState::free_orphan_bits`], #1365).
     pub orphan_bits: Vec<(u32, u32)>,
+    /// lfItalic, lfUnderline and lfStrikeOut as the program gave them,
+    /// by HFONT, for the fonts CreateFont* made: GetObject gives the
+    /// bytes back as they were (#1424). The `LogFont` keeps only whether
+    /// each is set; no entry (stock fonts, OTW's own): that.
+    pub font_styles: HashMap<u32, [u8; 3]>,
 }
 
 impl Default for GdiState {
@@ -997,6 +1002,7 @@ impl Default for GdiState {
             printers: HashMap::new(),
             wmf: HashMap::new(),
             orphan_bits: Vec::new(),
+            font_styles: HashMap::new(),
         }
     }
 }

@@ -190,7 +190,10 @@ pub fn dispatch(
         }
         "CreateFontIndirectA" => match read_logfont(memory, args[0]) {
             Some(font) => {
-                let handle = ctx.shared.borrow_mut().gdi.insert(GdiObject::Font(font));
+                let styles = memory.read_bytes(args[0] + 20, 3).and_then(|b| <[u8; 3]>::try_from(b).ok());
+                let mut shared = ctx.shared.borrow_mut();
+                let handle = shared.gdi.insert(GdiObject::Font(font));
+                shared.gdi.font_styles.extend(styles.map(|s| (handle, s)));
                 ok(handle)
             }
             None => ok(0),
@@ -213,7 +216,9 @@ pub fn dispatch(
                 clip_precision: args[10] as u8,
                 face,
             };
-            let handle = ctx.shared.borrow_mut().gdi.insert(GdiObject::Font(font));
+            let mut shared = ctx.shared.borrow_mut();
+            let handle = shared.gdi.insert(GdiObject::Font(font));
+            shared.gdi.font_styles.insert(handle, [args[5] as u8, args[6] as u8, args[7] as u8]);
             ok(handle)
         }
         "CreateBitmap" => {
@@ -713,6 +718,7 @@ pub fn dispatch(
             let mut guard = ctx.shared.borrow_mut();
             let shared = &mut *guard;
             let Some(object) = shared.gdi.objects.remove(&handle) else { return ok(0) };
+            shared.gdi.font_styles.remove(&handle);
             // A DIB section's bits go back to the heap, unless a DC still
             // has it selected (its program may draw there yet). They were
             // never given back: each backing store Qt made and deleted as
@@ -828,7 +834,13 @@ pub fn dispatch(
                     }
                     b
                 }
-                Some(GdiObject::Font(font)) => logfont_bytes(&font),
+                Some(GdiObject::Font(font)) => {
+                    let mut b = logfont_bytes(&font);
+                    if let Some(given) = ctx.shared.borrow().gdi.font_styles.get(&handle) {
+                        b[20..23].copy_from_slice(given);
+                    }
+                    b
+                }
                 Some(GdiObject::Bitmap(bitmap)) => {
                     let surface = &bitmap.surface;
                     let bpp = match &bitmap.dib {

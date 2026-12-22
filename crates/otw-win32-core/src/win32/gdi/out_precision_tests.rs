@@ -130,9 +130,8 @@ fn font(ctx: &ApiContext, memory: &mut Sparse, line: &Line) -> u32 {
 /// Windows gives back every field as the program gave it: the output and
 /// clip precisions, the orientation apart from the escapement, values no
 /// constant has (lfOutPrecision 11 and 255) and a charset the font does
-/// not have. (Not yet followed: lfItalic, lfUnderline and lfStrikeOut
-/// other than 0 and 1, which Windows keeps as they are and OTW as 1:
-/// #1424.)
+/// not have, and lfItalic, lfUnderline and lfStrikeOut of 2, 255 and 7
+/// (#1424).
 #[test]
 fn get_object_gives_every_field_back() {
     let (ctx, mut memory) = (ApiContext::default(), Sparse::new(4));
@@ -145,15 +144,13 @@ fn get_object_gives_every_field_back() {
         assert_eq!((line.ansi.0.to_vec(), line.ansi.1.as_str()), (n[9..13].to_vec(), line.asked.face.as_str()), "Windows: GetObjectA's are the same");
         let hfont = font(&ctx, &mut memory, line);
         assert_eq!(call(&ctx, &mut memory, "GetObjectW", &[hfont, 92, 0x400]), 92);
-        let mut expected = line.asked.clone();
-        for flag in &mut expected.numbers[5..8] {
-            *flag = i32::from(*flag != 0);
-        }
+        let expected = line.asked.clone();
         assert_eq!(fields_of(&memory.read_bytes(0x400, 92).unwrap(), true), expected);
         assert_eq!(call(&ctx, &mut memory, "GetObjectA", &[hfont, 60, 0x500]), 60);
         assert_eq!(fields_of(&memory.read_bytes(0x500, 60).unwrap(), false), expected);
         call(&ctx, &mut memory, "DeleteObject", &[hfont]);
     }
+    assert!(ctx.shared.borrow().gdi.font_styles.is_empty(), "the bytes go with the font");
 }
 
 /// CreateFontW keeps them as CreateFontIndirectW does.
