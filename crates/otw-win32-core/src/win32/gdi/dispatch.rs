@@ -939,6 +939,7 @@ pub fn dispatch(
         | "SetTextCharacterExtra"
         | "SetArcDirection" => {
             let mut shared = ctx.shared.borrow_mut();
+            let screen = shared.gui.screen;
             let Some(dc) = shared.gdi.dcs.get_mut(&args[0]) else {
                 return ok(if name == "SetBkColor" || name == "SetTextColor" {
                     u32::MAX
@@ -962,24 +963,22 @@ pub fn dispatch(
                     return ok(previous as u32);
                 }
                 _ => {
+                    // (The mode the DC is in: nothing changes, #1454.)
                     let previous = dc.attrs.map_mode;
+                    if value == previous {
+                        return ok(previous);
+                    }
                     dc.attrs.map_mode = value;
-                    match value {
-                        1 => {
+                    // Metric modes (and MM_ISOTROPIC: MM_LOMETRIC's) from
+                    // the screen's size in micrometres, y upwards (#1454).
+                    match (value, mapping::metric_extents(if value == 7 { 2 } else { value }, screen)) {
+                        (1, _) => {
                             dc.attrs.window_ext = (1, 1);
                             dc.attrs.viewport_ext = (1, 1);
                         }
-                        2..=6 => {
-                            // Metric modes at 96 DPI with y increasing upwards.
-                            let units = match value {
-                                2 => 254,
-                                3 => 2540,
-                                4 => 100,
-                                5 => 1000,
-                                _ => 1440,
-                            };
-                            dc.attrs.window_ext = (units, units);
-                            dc.attrs.viewport_ext = (96, -96);
+                        (2..=7, Some((window, viewport))) => {
+                            dc.attrs.window_ext = window;
+                            dc.attrs.viewport_ext = viewport;
                         }
                         _ => {}
                     }
@@ -1155,11 +1154,13 @@ pub fn dispatch(
                 return ok(0);
             };
             let points = read_points(memory, args[1], args[2]);
+            // (A 32-bit program's gdi32 cuts LPtoDP's sixteenths down, #1454.)
+            let wide = crate::win32::ptr_size(ctx) == 8;
             for (index, (x, y)) in points.into_iter().enumerate() {
                 let point = if name == "LPtoDP" {
-                    attrs.lp_to_dp(x, y)
+                    attrs.lp_to_dp_api(x, y, wide)
                 } else {
-                    attrs.dp_to_lp(x, y)
+                    attrs.dp_to_lp_api(x, y)
                 };
                 write_point(memory, args[1] + index as u32 * 8, point);
             }
@@ -1209,6 +1210,8 @@ pub fn dispatch(
                 106 => 20,      // NUMRESERVED
                 108 => 24,      // COLORRES
                 110..=115 => 0, // printer physical metrics
+                117 => screen_h, // DESKTOPVERTRES (#1454)
+                118 => screen_w, // DESKTOPHORZRES
                 _ => 0,
             };
             ok(value as u32)

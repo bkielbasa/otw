@@ -283,8 +283,9 @@ fn a_script_cache_keeps_the_font_and_widths_of_its_first_dc() {
     }
     // What OTW does not yet give on first use (the cache then keeps it):
     let known = [
-        // MS Sans Serif in MM_LOMETRIC: "Wmil" 34 30 7 8 for 34 29 8 8.
-        "2 f", "11 a",
+        // (MS Sans Serif in MM_LOMETRIC, "2 f" and "11 a", were "Wmil" 34
+        // 30 7 8 for 34 29 8 8 before #1454 took its extents from the
+        // screen.)
         // MS Sans Serif at -24: another strike in OTW (19 18 9 15 18 for
         // 15 14 6 12 14), so drawn with it its ink is other too.
         "6 b", "6 f", "14 a",
@@ -310,9 +311,11 @@ fn a_script_cache_keeps_the_font_and_widths_of_its_first_dc() {
     known.sort();
     differ.sort();
     assert_eq!(differ, known);
-    // (Of the 80 reused lines, 62 follow a first use that is Windows';
-    // all but the four drawn with fonts listed above are Windows'.)
-    assert_eq!(reused, 58, "the reused lines that are Windows'");
+    // (Of the 80 reused lines, those that follow a first use that is
+    // Windows' are, but the four drawn with fonts listed above. 58
+    // before #1454, MS Sans Serif's two reuses in MM_LOMETRIC following a
+    // first use that was not Windows'.)
+    assert_eq!(reused, 60, "the reused lines that are Windows'");
 }
 
 /// Windows' `x` lines of a family: (tag, the rest).

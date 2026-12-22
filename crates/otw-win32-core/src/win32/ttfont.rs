@@ -1331,7 +1331,7 @@ pub fn device_scale(attrs: &DcAttrs) -> (f64, f64) {
 pub fn device_stretched(attrs: &DcAttrs) -> bool {
     let (across, up) = device_scale(attrs);
     let (mirrored, flipped) = device_flip(attrs);
-    attrs.advanced && ((across - up).abs() > 1e-6 || mirrored || flipped)
+    attrs.advanced && (!gdi::mapping::square(across, up) || mirrored || flipped)
 }
 
 /// Whether GM_ADVANCED draws the text mirrored (x) and upside down (y):

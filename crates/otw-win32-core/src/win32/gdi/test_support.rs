@@ -38,8 +38,13 @@ pub(super) const WHITE: u32 = 0x00FF_FFFF;
 pub(super) const BLACK: u32 = 0;
 pub(super) const MAGENTA: u32 = 0x00FF_00FF;
 
+/// A context on the Windows runners' 1024 x 768 screen, where the lines
+/// the tests replay were measured (the metric mapping modes' extents are
+/// the screen's size, #1454).
 pub(super) fn setup() -> (ApiContext, Reads) {
-    (ApiContext::default(), Reads(crate::win32::nt6::testing::Sparse::new(4), 0))
+    let ctx = ApiContext::default();
+    ctx.shared.borrow_mut().gui.screen = (1024, 768);
+    (ctx, Reads(crate::win32::nt6::testing::Sparse::new(4), 0))
 }
 
 /// A memory DC with a `w` by `h` colour bitmap filled with `colour`.

@@ -14,6 +14,7 @@ use crate::platform::prelude::*;
 
 use std::collections::HashMap;
 
+pub mod mapping;
 pub mod mirror;
 pub mod mixed;
 pub mod printer;
@@ -50,6 +51,8 @@ mod raster_tests;
 mod mixed_scaled_tests;
 #[cfg(test)]
 mod truetype_scaled_tests;
+#[cfg(test)]
+mod mapping_tests;
 #[cfg(test)]
 mod compose_tests;
 #[cfg(test)]

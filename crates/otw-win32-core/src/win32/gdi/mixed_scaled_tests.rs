@@ -86,15 +86,18 @@ struct Mode {
     viewport: i32,
     world: f32,
     scale: f64,
+    /// (Across: MM_LOMETRIC's 1024 pixels to 2709 tenths, #1454; `scale`
+    /// is down, 768 to 2032.)
+    across: f64,
 }
 
 const MODES: [Mode; 6] = [
-    Mode { name: "x2", map: 7, window: 1, viewport: 2, world: 1.0, scale: 2.0 },
-    Mode { name: "x3", map: 7, window: 1, viewport: 3, world: 1.0, scale: 3.0 },
-    Mode { name: "half", map: 7, window: 2, viewport: 1, world: 1.0, scale: 0.5 },
-    Mode { name: "d3", map: 7, window: 3, viewport: 2, world: 1.0, scale: 2.0 / 3.0 },
-    Mode { name: "lometric", map: 2, window: 1, viewport: 1, world: 1.0, scale: 96.0 / 254.0 },
-    Mode { name: "w2", map: 1, window: 1, viewport: 1, world: 2.0, scale: 2.0 },
+    Mode { name: "x2", map: 7, window: 1, viewport: 2, world: 1.0, scale: 2.0, across: 2.0 },
+    Mode { name: "x3", map: 7, window: 1, viewport: 3, world: 1.0, scale: 3.0, across: 3.0 },
+    Mode { name: "half", map: 7, window: 2, viewport: 1, world: 1.0, scale: 0.5, across: 0.5 },
+    Mode { name: "d3", map: 7, window: 3, viewport: 2, world: 1.0, scale: 2.0 / 3.0, across: 2.0 / 3.0 },
+    Mode { name: "lometric", map: 2, window: 1, viewport: 1, world: 1.0, scale: 96.0 / 254.0, across: 1024.0 / 2709.0 },
+    Mode { name: "w2", map: 1, window: 1, viewport: 1, world: 2.0, scale: 2.0, across: 2.0 },
 ];
 
 /// The device height a raster font's height selects (`LogFont::on_device`).
@@ -124,7 +127,7 @@ fn windows_draws_a_raster_fonts_linked_run_at_the_device_size() {
                     let line = find(&lines, mode.name, height, string);
                     let text = find(&lines, "text", device_height(height, mode.scale), string);
                     let at = format!("{face} {} h {height} {string}", mode.name);
-                    let back = half_up(f64::from(text.ext[0]) / mode.scale);
+                    let back = half_up(f64::from(text.ext[0]) / mode.across);
                     if matches!(string, "cjk" | "symbol" | "only") {
                         let (ink, near) = (line.ink.unwrap(), text.ink.unwrap());
                         let ratio = f64::from(ink[2] - ink[0]) / f64::from(near[2] - near[0]);
@@ -261,9 +264,9 @@ fn a_line_past_a_raster_face_on_a_scaled_dc_is_mm_texts_at_the_device_size_scale
                     let device = measure(&ctx, &mut memory, dc, bits, text);
                     let at = format!("{face} {} h {height} {name}", mode.name);
                     let want = Line {
-                        ext: [back(device.ext[0], mode.scale), back(device.ext[1], mode.scale)],
-                        exex: device.exex.iter().map(|&e| back(e, mode.scale)).collect(),
-                        cw: device.cw.iter().map(|&w| back(w, mode.scale)).collect(),
+                        ext: [back(device.ext[0], mode.across), back(device.ext[1], mode.scale)],
+                        exex: device.exex.iter().map(|&e| back(e, mode.across)).collect(),
+                        cw: device.cw.iter().map(|&w| back(w, mode.across)).collect(),
                         ink: device.ink,
                     };
                     assert_eq!(ours, want, "{at}");

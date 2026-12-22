@@ -265,7 +265,7 @@ fn a_width_without_a_height_stretches_the_16_pixel_em() {
 #[test]
 fn the_default_em_is_16_device_pixels_in_a_doubling_mode() {
     let doubling = Mode { name: "x2", map: MM_ANISOTROPIC, window: (1, 1), viewport: (2, 2), world: None };
-    let (ctx, mut memory) = (ApiContext::default(), Sparse::new(4));
+    let (ctx, mut memory) = runner();
     for face in measured().iter().filter(|f| !f.raster()) {
         assert_eq!(face.doubled[0] - face.doubled[3], 8, "Windows: {}", face.face);
         let hdc = scaled_dc(&ctx, &mut memory, &doubling, &face.face, 0, 0, face.weight);
@@ -371,6 +371,14 @@ fn scaled_measured() -> Vec<ScaledFace> {
     faces
 }
 
+/// A context on the runners' 1024 x 768 screen, whose size the metric
+/// mapping modes' extents are taken from (#1454).
+fn runner() -> (ApiContext, Sparse) {
+    let ctx = ApiContext::default();
+    ctx.shared.borrow_mut().gui.screen = (1024, 768);
+    (ctx, Sparse::new(4))
+}
+
 /// A memory DC in `mode` with a font of this height, width, weight and
 /// face selected.
 #[allow(clippy::too_many_arguments)]
@@ -420,7 +428,7 @@ fn em(tm: &[i32]) -> i32 {
 /// TrueType one on Windows, and Fixedsys' cell of 16 is 15 high.)
 #[test]
 fn no_height_on_a_scaled_dc_is_16_device_pixels_in_whole_logical_units() {
-    let (ctx, mut memory) = (ApiContext::default(), Sparse::new(4));
+    let (ctx, mut memory) = runner();
     let faces = scaled_measured();
     assert_eq!((faces.len(), faces.iter().map(|f| f.lines.len()).sum::<usize>()), (26, 26 * MODES.len() * 4));
     let mut checked = 0;
@@ -469,7 +477,7 @@ const ISOTROPIC: [&str; 14] = ["text", "x2", "x2yneg2", "x3", "d3", "half", "x3b
 /// (the design's at that em) are Windows'.
 #[test]
 fn ours_without_a_height_on_a_scaled_dc_have_windows_em() {
-    let (ctx, mut memory) = (ApiContext::default(), Sparse::new(4));
+    let (ctx, mut memory) = runner();
     let mut checked = 0;
     for face in scaled_measured() {
         if !OURS.contains(&face.face.as_str()) {
@@ -549,7 +557,7 @@ fn ours_on_a_scaled_dc_are_windows_but_in_these_lines() {
     if Font::realize(&State::default(), &logfont("DejaVu Sans", 0, 0, 400)).is_none_or(|f| f.face.family != "DejaVu Sans") {
         return;
     }
-    let (ctx, mut memory) = (ApiContext::default(), Sparse::new(4));
+    let (ctx, mut memory) = runner();
     let mut off = Vec::new();
     for mode in &MODES {
         let (mut tm_off, mut ext_off) = (0, 0);
@@ -576,10 +584,12 @@ fn ours_on_a_scaled_dc_are_windows_but_in_these_lines() {
         ("d3", 0, 1),
         ("half", 0, 0),
         ("x3by2", 0, 1),
-        ("lometric", 0, 4),
-        ("himetric", 0, 9),
-        ("loenglish", 1, 1),
-        ("hienglish", 1, 0),
+        // (At the screen's extents since #1454; at 254, 2540, 100 and
+        // 1000 to 96: (0, 4), (0, 9), (1, 1), (1, 0).)
+        ("lometric", 0, 1),
+        ("himetric", 0, 1),
+        ("loenglish", 0, 1),
+        ("hienglish", 0, 0),
         ("twips", 0, 0),
         ("w2", 0, 0),
         ("w2y1", 0, 1),

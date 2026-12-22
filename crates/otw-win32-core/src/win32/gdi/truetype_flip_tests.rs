@@ -153,12 +153,16 @@ fn a_flipping_truetype_font_is_windows_but_in_these_lines() {
         ("wneg2y2", [0, 0, 0, 1, 0, 18, 20, 2, 41]),
         ("adv+x1yneg1", [0, 2, 2, 2, 2, 27, 19, 9, 39]),
         ("w2yneg2+x1yneg1", [0, 0, 0, 1, 0, 21, 18, 2, 35]),
-        ("lometric+w1yneg1", [0, 0, 16, 2, 0, 14, 8, 5, 28]),
-        ("lometric+wneg1y1", [0, 0, 16, 2, 0, 14, 8, 5, 28]),
+        // (MM_LOMETRIC and MM_LOENGLISH at the screen's extents, 2709 by
+        // 2032 tenths and 1067 by 800 hundredths to 1024 by 768, since
+        // #1454; at 254 and 100 to 96: [0, 0, 16, 2, 0, 14, 8, 5, 28] and
+        // adv+loenglish [0, 6, 6, 9, ...].)
+        ("lometric+w1yneg1", [0, 0, 0, 0, 0, 14, 8, 5, 28]),
+        ("lometric+wneg1y1", [0, 0, 0, 0, 0, 14, 8, 5, 28]),
         // (40 before #1396: taken with OTW drawing at a nonzero origin,
         // where the scale read as two device points' difference made the
         // font look stretched.)
-        ("adv+loenglish", [0, 6, 6, 9, 6, 33, 26, 5, 37]),
+        ("adv+loenglish", [0, 6, 6, 6, 6, 33, 26, 5, 37]),
         ("adv+x96yneg96by254", [0, 0, 0, 0, 0, 14, 9, 4, 28]),
         ("adv+iso2neg2", [0, 0, 0, 1, 0, 18, 20, 2, 41]),
         ("adv+xneg2y2", [0, 0, 0, 1, 0, 18, 20, 2, 41]),
