@@ -522,6 +522,17 @@ pub fn give_back(ctx: &ApiContext, value: u64) -> u32 {
     low
 }
 
+/// Like `give_back` for a value that fits 32 bits but that the usual sign
+/// extension would change (0x8000_0000, 0xFFFF_FFFF): it comes back
+/// exactly as it is (#1316).
+pub fn give_back_exact(ctx: &ApiContext, value: u64) -> u32 {
+    let low = value as u32;
+    if value != widen(low) {
+        ctx.shared.borrow_mut().wide_data.result = Some((low, value));
+    }
+    low
+}
+
 /// The result of a window procedure the subsystem just called, for the low
 /// half its function returned: whole if the procedure gave it back whole
 /// (`give_back`), else the low half as an LRESULT (sign-extended).

@@ -1,0 +1,175 @@
+sb1316: comctl32 5, 64-bit
+round data
+  owner-drawn values (64-bit program)
+    part 0, above 4 GB: value 123456789abcdef0
+      WM_DRAWITEM: wParam 68, itemID 0, itemData 123456789abcdef0
+      SB_SETTEXTW -> 1
+      SB_GETTEXTW -> 123456789abcdef0; buffer 0000 aaaa aaaa
+      SB_GETTEXTA -> 123456789abcdef0; buffer 00 aa aa
+      SB_GETTEXTW (no buffer) -> 123456789abcdef0
+      SB_GETTEXTLENGTHW -> 0000000010000000
+      SB_GETTEXTLENGTHA -> 0000000010000000
+    part 0, low half 0: value 0000000100000000
+      WM_DRAWITEM: wParam 68, itemID 0, itemData 0000000100000000
+      SB_SETTEXTW -> 1
+      SB_GETTEXTW -> 0000000100000000; buffer 0000 aaaa aaaa
+      SB_GETTEXTA -> 0000000100000000; buffer 00 aa aa
+      SB_GETTEXTW (no buffer) -> 0000000100000000
+      SB_GETTEXTLENGTHW -> 0000000010000000
+      SB_GETTEXTLENGTHA -> 0000000010000000
+    part 0, high half 0, low half all ones: value 00000000ffffffff
+      WM_DRAWITEM: wParam 68, itemID 0, itemData 00000000ffffffff
+      SB_SETTEXTW -> 1
+      SB_GETTEXTW -> 00000000ffffffff; buffer 0000 aaaa aaaa
+      SB_GETTEXTA -> 00000000ffffffff; buffer 00 aa aa
+      SB_GETTEXTW (no buffer) -> 00000000ffffffff
+      SB_GETTEXTLENGTHW -> 0000000010000000
+      SB_GETTEXTLENGTHA -> 0000000010000000
+    part 0, -1: value ffffffffffffffff
+      WM_DRAWITEM: wParam 68, itemID 0, itemData ffffffffffffffff
+      SB_SETTEXTW -> 1
+      SB_GETTEXTW -> ffffffffffffffff; buffer 0000 aaaa aaaa
+      SB_GETTEXTA -> ffffffffffffffff; buffer 00 aa aa
+      SB_GETTEXTW (no buffer) -> ffffffffffffffff
+      SB_GETTEXTLENGTHW -> 0000000010000000
+      SB_GETTEXTLENGTHA -> 0000000010000000
+    part 0, -2147483648: value ffffffff80000000
+      WM_DRAWITEM: wParam 68, itemID 0, itemData ffffffff80000000
+      SB_SETTEXTW -> 1
+      SB_GETTEXTW -> ffffffff80000000; buffer 0000 aaaa aaaa
+      SB_GETTEXTA -> ffffffff80000000; buffer 00 aa aa
+      SB_GETTEXTW (no buffer) -> ffffffff80000000
+      SB_GETTEXTLENGTHW -> 0000000010000000
+      SB_GETTEXTLENGTHA -> 0000000010000000
+    part 0, 0x80000000: value 0000000080000000
+      WM_DRAWITEM: wParam 68, itemID 0, itemData 0000000080000000
+      SB_SETTEXTW -> 1
+      SB_GETTEXTW -> 0000000080000000; buffer 0000 aaaa aaaa
+      SB_GETTEXTA -> 0000000080000000; buffer 00 aa aa
+      SB_GETTEXTW (no buffer) -> 0000000080000000
+      SB_GETTEXTLENGTHW -> 0000000010000000
+      SB_GETTEXTLENGTHA -> 0000000010000000
+    part 0, 0: value 0000000000000000
+      WM_DRAWITEM: wParam 68, itemID 0, itemData 0000000000000000
+      SB_SETTEXTW -> 1
+      SB_GETTEXTW -> 0000000000000000; buffer 0000 aaaa aaaa
+      SB_GETTEXTA -> 0000000000000000; buffer 00 aa aa
+      SB_GETTEXTW (no buffer) -> 0000000000000000
+      SB_GETTEXTLENGTHW -> 0000000010000000
+      SB_GETTEXTLENGTHA -> 0000000010000000
+    part 1, above 4 GB, the other part: value aaaaaaaabbbbbbbb
+      WM_DRAWITEM: wParam 68, itemID 1, itemData aaaaaaaabbbbbbbb
+      SB_SETTEXTW -> 1
+      SB_GETTEXTW -> aaaaaaaabbbbbbbb; buffer 0000 aaaa aaaa
+      SB_GETTEXTA -> aaaaaaaabbbbbbbb; buffer 00 aa aa
+      SB_GETTEXTW (no buffer) -> aaaaaaaabbbbbbbb
+      SB_GETTEXTLENGTHW -> 0000000010000000
+      SB_GETTEXTLENGTHA -> 0000000010000000
+    part 0, above 4 GB again: value 123456789abcdef0
+      WM_DRAWITEM: wParam 68, itemID 0, itemData 123456789abcdef0
+      SB_SETTEXTW -> 1
+      SB_GETTEXTW -> 123456789abcdef0; buffer 0000 aaaa aaaa
+      SB_GETTEXTA -> 123456789abcdef0; buffer 00 aa aa
+      SB_GETTEXTW (no buffer) -> 123456789abcdef0
+      SB_GETTEXTLENGTHW -> 0000000010000000
+      SB_GETTEXTLENGTHA -> 0000000010000000
+    part 1 after: SB_GETTEXTW (no buffer) -> aaaaaaaabbbbbbbb
+    part 0 plain text: SB_SETTEXTW -> 1
+      SB_GETTEXTW (no buffer) -> 0000000000000005
+round hit
+  WS_OVERLAPPEDWINDOW, client 404, SBARS_SIZEGRIP
+    themed: style 50000100 ex 00000000, window 404 x 22
+      row 0: [-2..-1]=0 [0..386]=1 [387..405]=17
+      row 11: [-2..-1]=0 [0..386]=1 [387..405]=17
+      row 21: [-2..-1]=0 [0..386]=1 [387..405]=17
+      row 22: [-2..386]=0 [387..405]=17
+      row -1: [-2..386]=0 [387..405]=17
+  WS_OVERLAPPEDWINDOW, client 404, no grip
+    themed: style 50000000 ex 00000000, window 404 x 22
+      row 0: [-2..-1]=0 [0..386]=1 [387..405]=17
+      row 11: [-2..-1]=0 [0..386]=1 [387..405]=17
+      row 21: [-2..-1]=0 [0..386]=1 [387..405]=17
+      row 22: [-2..386]=0 [387..405]=17
+      row -1: [-2..386]=0 [387..405]=17
+  WS_OVERLAPPEDWINDOW, client 404, SBARS_SIZEGRIP, WS_EX_LAYOUTRTL
+    themed: style 50000100 ex 00400000, window 404 x 22
+      row 0: [-2..17]=16 [18..403]=1 [404..405]=0
+      row 11: [-2..17]=16 [18..403]=1 [404..405]=0
+      row 21: [-2..17]=16 [18..403]=1 [404..405]=0
+      row 22: [-2..17]=16 [18..405]=0
+      row -1: [-2..17]=16 [18..405]=0
+  WS_OVERLAPPEDWINDOW, client 404, CCS_TOP | SBARS_SIZEGRIP
+    themed: style 50000101 ex 00000000, window 404 x 22
+      row 0: [-2..-1]=0 [0..386]=1 [387..405]=17
+      row 11: [-2..-1]=0 [0..386]=1 [387..405]=17
+      row 21: [-2..-1]=0 [0..386]=1 [387..405]=17
+      row 22: [-2..386]=0 [387..405]=17
+      row -1: [-2..386]=0 [387..405]=17
+  WS_POPUP | WS_CAPTION, SBARS_SIZEGRIP
+    themed: style 50000100 ex 00000000, window 284 x 22
+      row 0: [-2..-1]=0 [0..266]=1 [267..285]=17
+      row 11: [-2..-1]=0 [0..266]=1 [267..285]=17
+      row 21: [-2..-1]=0 [0..266]=1 [267..285]=17
+      row 22: [-2..266]=0 [267..285]=17
+      row -1: [-2..266]=0 [267..285]=17
+  maximized parent, SBARS_SIZEGRIP
+    themed: style 50000100 ex 00000000, window 1024 x 22
+      row 0: [-2..-1]=0 [0..1023]=1 [1024..1025]=0
+      row 11: [-2..-1]=0 [0..1023]=1 [1024..1025]=0
+      row 21: [-2..-1]=0 [0..1023]=1 [1024..1025]=0
+      row 22: [-2..1025]=0
+      row -1: [-2..1025]=0
+  maximized parent, no grip
+    themed: style 50000000 ex 00000000, window 1024 x 22
+      row 0: [-2..-1]=0 [0..1023]=1 [1024..1025]=0
+      row 11: [-2..-1]=0 [0..1023]=1 [1024..1025]=0
+      row 21: [-2..-1]=0 [0..1023]=1 [1024..1025]=0
+      row 22: [-2..1025]=0
+      row -1: [-2..1025]=0
+  maximized parent, SBARS_SIZEGRIP, WS_EX_LAYOUTRTL
+    themed: style 50000100 ex 00400000, window 1024 x 22
+      row 0: [-2..-1]=0 [0..1023]=1 [1024..1025]=0
+      row 11: [-2..-1]=0 [0..1023]=1 [1024..1025]=0
+      row 21: [-2..-1]=0 [0..1023]=1 [1024..1025]=0
+      row 22: [-2..1025]=0
+      row -1: [-2..1025]=0
+round height
+  the default font
+    themed: window 22 high, client 22 high, SB_GETBORDERS 0 2 2
+  Segoe UI -12
+    themed: window 22 high, client 22 high, SB_GETBORDERS 0 2 2
+  Segoe UI -20
+    themed: window 40 high, client 40 high, SB_GETBORDERS 0 2 2
+  Segoe UI -32
+    themed: window 62 high, client 62 high, SB_GETBORDERS 0 2 2
+round height steps
+  the default font: tmHeight 13, tmExternalLeading 0, tmAscent 11
+    made: window 22 high, client 22 high, SB_GETBORDERS 0 2 2
+    WM_SETFONT: window 22 high, client 22 high, SB_GETBORDERS 0 2 2
+    WM_SETFONT again: window 22 high, client 22 high, SB_GETBORDERS 0 2 2
+    WM_SIZE with the parent's size: window 22 high, client 22 high, SB_GETBORDERS 0 2 2
+    parent made 40 larger, WM_SIZE: window 22 high, client 22 high, SB_GETBORDERS 0 2 2
+  Segoe UI -12: tmHeight 15, tmExternalLeading 0, tmAscent 12
+    made: window 22 high, client 22 high, SB_GETBORDERS 0 2 2
+    WM_SETFONT: window 22 high, client 22 high, SB_GETBORDERS 0 2 2
+    WM_SETFONT again: window 22 high, client 22 high, SB_GETBORDERS 0 2 2
+    WM_SIZE with the parent's size: window 22 high, client 22 high, SB_GETBORDERS 0 2 2
+    parent made 40 larger, WM_SIZE: window 22 high, client 22 high, SB_GETBORDERS 0 2 2
+  Segoe UI -16: tmHeight 21, tmExternalLeading 0, tmAscent 17
+    made: window 22 high, client 22 high, SB_GETBORDERS 0 2 2
+    WM_SETFONT: window 30 high, client 30 high, SB_GETBORDERS 0 2 2
+    WM_SETFONT again: window 30 high, client 30 high, SB_GETBORDERS 0 2 2
+    WM_SIZE with the parent's size: window 30 high, client 30 high, SB_GETBORDERS 0 2 2
+    parent made 40 larger, WM_SIZE: window 30 high, client 30 high, SB_GETBORDERS 0 2 2
+  Segoe UI -20: tmHeight 28, tmExternalLeading 0, tmAscent 23
+    made: window 22 high, client 22 high, SB_GETBORDERS 0 2 2
+    WM_SETFONT: window 40 high, client 40 high, SB_GETBORDERS 0 2 2
+    WM_SETFONT again: window 40 high, client 40 high, SB_GETBORDERS 0 2 2
+    WM_SIZE with the parent's size: window 40 high, client 40 high, SB_GETBORDERS 0 2 2
+    parent made 40 larger, WM_SIZE: window 40 high, client 40 high, SB_GETBORDERS 0 2 2
+  Segoe UI -32: tmHeight 45, tmExternalLeading 0, tmAscent 36
+    made: window 22 high, client 22 high, SB_GETBORDERS 0 2 2
+    WM_SETFONT: window 62 high, client 62 high, SB_GETBORDERS 0 2 2
+    WM_SETFONT again: window 62 high, client 62 high, SB_GETBORDERS 0 2 2
+    WM_SIZE with the parent's size: window 62 high, client 62 high, SB_GETBORDERS 0 2 2
+    parent made 40 larger, WM_SIZE: window 62 high, client 62 high, SB_GETBORDERS 0 2 2

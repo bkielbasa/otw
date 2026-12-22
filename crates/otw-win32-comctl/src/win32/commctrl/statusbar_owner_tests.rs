@@ -589,3 +589,70 @@ fn an_owner_drawn_part_is_never_cut_off() {
         assert_eq!(status_text_cut(&ctx, BAR, 0), windows.ends_with("asked (cut off)"), "{look}");
     }
 }
+
+const WIDE_V5: &str = include_str!("../testdata/sb1316-windows.txt");
+const WIDE_V6: &str = include_str!("../testdata/sb1316v6-windows.txt");
+
+/// #1316, replayed from Windows Server 2025 and 2022 (sb1303.c round 1316,
+/// x64, run 50978914639, `testdata/sb1316-windows.txt` and
+/// `sb1316v6-windows.txt`): a 64-bit program's SB_SETTEXT value keeps all
+/// 64 bits: WM_DRAWITEM's itemData, SB_GETTEXT's answer (with an empty
+/// text written, with or without a buffer) and, as SB_GETTEXTLENGTH's,
+/// the flags 0x1000 in the high word; 0x80000000, 0xffffffff and -1 come
+/// back as they were set (no sign extension of a half).
+#[test]
+fn a_64_bit_programs_owner_drawn_value_comes_back_whole() {
+    let hex = |line: &str, marker: &str| u64::from_str_radix(word_after(line, marker), 16).unwrap();
+    let mut checked = 0;
+    for oracle in [WIDE_V5, WIDE_V6] {
+        let (ctx, mut program) = program(8, 23, 0);
+        let lines: Vec<&str> = oracle.lines().skip_while(|l| *l != "round data").take_while(|l| *l != "round hit").collect();
+        for (at, line) in lines.iter().enumerate() {
+            let Some(rest) = line.strip_prefix("    part ").filter(|r| r.contains(": value ")) else { continue };
+            let part: u32 = rest[..1].parse().unwrap();
+            let value = hex(line, "value ");
+            let group = &lines[at + 1..at + 8];
+            let find = |marker: &str| *group.iter().find(|l| l.trim_start().starts_with(marker)).unwrap_or_else(|| panic!("{marker} in {line}"));
+            let whole = |ctx: &ApiContext, low: u32| crate::win32::x64::result_whole(ctx, low);
+            program.drawn.clear();
+            let wparam = part | SBT_OWNERDRAW;
+            let low = crate::win32::x64::with_whole(&ctx, &[u64::from(SB_SETTEXTW), u64::from(wparam), value], || status_proc(&ctx, &mut program, BAR, SB_SETTEXTW, wparam, value as u32));
+            assert_eq!(low, 1, "{line}");
+            assert_eq!(program.drawn.len(), 1, "{line}");
+            assert_eq!(program.drawn[0].data, hex(find("WM_DRAWITEM"), "itemData "), "{line}");
+            assert_eq!(program.drawn[0].data, value, "{line}");
+            program.write_bytes(BUFFER, &[0xAA; 16]).unwrap();
+            let low = status_proc(&ctx, &mut program, BAR, SB_GETTEXTW, part, BUFFER);
+            let expected = find("SB_GETTEXTW ->");
+            assert_eq!(whole(&ctx, low), hex(expected, "-> "), "{expected}");
+            let buffer = program.read_bytes(BUFFER, 6).unwrap();
+            let units: Vec<String> = buffer.chunks(2).map(|c| format!("{:04x}", u16::from_le_bytes([c[0], c[1]]))).collect();
+            assert_eq!(format!("buffer {}", units.join(" ")), expected[expected.find("buffer").unwrap()..], "{expected}");
+            program.write_bytes(BUFFER, &[0xAA; 16]).unwrap();
+            let low = status_proc(&ctx, &mut program, BAR, SB_GETTEXTA, part, BUFFER);
+            let expected = find("SB_GETTEXTA ->");
+            assert_eq!(whole(&ctx, low), hex(expected, "-> "), "{expected}");
+            let buffer = program.read_bytes(BUFFER, 3).unwrap();
+            let bytes: Vec<String> = buffer.iter().map(|b| format!("{b:02x}")).collect();
+            assert_eq!(format!("buffer {}", bytes.join(" ")), expected[expected.find("buffer").unwrap()..], "{expected}");
+            let low = status_proc(&ctx, &mut program, BAR, SB_GETTEXTW, part, 0);
+            assert_eq!(whole(&ctx, low), hex(find("SB_GETTEXTW (no buffer)"), "-> "), "{line}");
+            for (message, marker) in [(SB_GETTEXTLENGTHW, "SB_GETTEXTLENGTHW"), (SB_GETTEXTLENGTHA, "SB_GETTEXTLENGTHA")] {
+                let low = status_proc(&ctx, &mut program, BAR, message, part, 0);
+                assert_eq!(whole(&ctx, low), hex(find(marker), "-> "), "{line}");
+            }
+            checked += 1;
+        }
+        // The other part kept its own; a plain text answers its length.
+        let low = status_proc(&ctx, &mut program, BAR, SB_GETTEXTW, 1, 0);
+        assert_eq!(crate::win32::x64::result_whole(&ctx, low), 0xAAAA_AAAA_BBBB_BBBB);
+        set_text(&ctx, &mut program, 0, "Plain");
+        assert_eq!(status_proc(&ctx, &mut program, BAR, SB_GETTEXTW, 0, 0), 5);
+    }
+    assert_eq!(checked, 2 * 9);
+    // A 32-bit program: its 32 bits, as before.
+    let (ctx, mut program) = program(4, 23, 0);
+    set_owner(&ctx, &mut program, 0, 0x8000_0000);
+    assert_eq!(program.drawn.last().unwrap().data, 0x8000_0000);
+    assert_eq!(status_proc(&ctx, &mut program, BAR, SB_GETTEXTW, 0, 0), 0x8000_0000);
+}

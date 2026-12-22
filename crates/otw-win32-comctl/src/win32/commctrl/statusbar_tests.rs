@@ -14,15 +14,15 @@ use super::test_support::{NAME, font, has_selawik};
 /// 18; one without the style nothing of its own.
 #[test]
 fn a_status_bars_size_grip_is_at_its_screen_corner() {
-    let mut gui = crate::win32::GuiState::default();
+    let ctx = ApiContext::default();
     let at = |x: i32, y: i32| (x as u32 & 0xFFFF) | ((y as u32) << 16);
     for (hwnd, style, ex_style) in [(0x1010u32, SBARS_SIZEGRIP, 0u32), (0x1020, SBARS_SIZEGRIP, 0x0040_0000), (0x1030, 0, 0)] {
-        gui.windows.push(crate::win32::GuestWindow { hwnd, style, ex_style, x: 108, y: 400, width: 404, height: 22, visible: true, ..Default::default() });
+        ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd, style, ex_style, x: 108, y: 400, width: 404, height: 22, visible: true, ..Default::default() });
     }
-    let sweep = |gui: &crate::win32::GuiState, hwnd: u32, y: i32| -> Vec<(i32, Option<u32>)> {
+    let sweep = |ctx: &ApiContext, hwnd: u32, y: i32| -> Vec<(i32, Option<u32>)> {
         let mut changes = Vec::new();
         for x in 0..404 {
-            let hit = status_grip_hit(gui, hwnd, at(108 + x, y));
+            let hit = status_grip_hit(ctx, hwnd, at(108 + x, y));
             if changes.last().map(|&(_, h)| h) != Some(hit) {
                 changes.push((x, hit));
             }
@@ -30,11 +30,14 @@ fn a_status_bars_size_grip_is_at_its_screen_corner() {
         changes
     };
     for y in [421, 410, 400] {
-        assert_eq!(sweep(&gui, 0x1010, y), [(0, None), (387, Some(17))], "row {y}");
-        assert_eq!(sweep(&gui, 0x1020, y), [(0, Some(16)), (18, None)], "row {y}");
-        assert_eq!(sweep(&gui, 0x1030, y), [(0, None)]);
+        assert_eq!(sweep(&ctx, 0x1010, y), [(0, None), (387, Some(17))], "row {y}");
+        assert_eq!(sweep(&ctx, 0x1020, y), [(0, Some(16)), (18, None)], "row {y}");
+        assert_eq!(sweep(&ctx, 0x1030, y), [(0, None)]);
     }
-    assert_eq!(status_grip_hit(&gui, 0x1010, at(500, 422)), None, "below it");
+    // Only the column counts (sb1303.c round 1316: rows 23 and -1 of a bar
+    // 23 high answer as its own rows do).
+    assert_eq!(status_grip_hit(&ctx, 0x1010, at(500, 422)), Some(17), "below it");
+    assert_eq!(status_grip_hit(&ctx, 0x1010, at(500, 399)), Some(17), "above it");
 }
 
 /// #717: a status bar keeps a W program's text whole (Notepad++'s
@@ -141,6 +144,8 @@ fn a_status_bar_draws_in_the_font_wm_setfont_gives() {
         assert!(matches!(font, LabelFont::TrueType { handle, lines, .. } if handle == dejavu && lines == themed), "version 6: {themed}");
         assert_eq!(font.width(&ctx, &units), width, "version 6: {themed}");
         assert_eq!(status_height(&ctx, hwnd), height, "version 6: {themed}");
+        // (The bar measures itself at WM_SETFONT, #1342.)
+        status_proc(&ctx, &mut memory, hwnd, user::WM_SETFONT, dejavu, 1);
         status_proc(&ctx, &mut memory, hwnd, 0x0005, 0, 0);
         let placed = ctx.shared.borrow().gui.window(hwnd).map(|w| (w.y, w.height)).unwrap();
         assert_eq!(placed.1, height, "WM_SIZE: along the parent's bottom, as high as its font needs");
@@ -156,6 +161,9 @@ fn a_status_bar_draws_in_the_font_wm_setfont_gives() {
     // WM_SETFONT(0): the GUI face again.
     status_proc(&ctx, &mut memory, hwnd, user::WM_SETFONT, 0, 1);
     assert!(matches!(status_font(&ctx, hwnd), LabelFont::Face(_)));
+    // (Themed still, as the loop left it: 23 at any font, #1342.)
+    assert_eq!(status_height(&ctx, hwnd), STATUS_THEMED_HEIGHT);
+    ctx.shared.borrow_mut().uxtheme.themed = false;
     assert_eq!(status_height(&ctx, hwnd), STATUS_HEIGHT);
 }
 

@@ -177,3 +177,157 @@ fn a_status_bars_text_is_measured_by_the_bars_own_theme() {
         assert_eq!(status_text_cut(&ctx, hwnd, 0), cut, "theme off: {off}");
     }
 }
+
+const HIT_V5: &str = include_str!("../testdata/sb1316-windows.txt");
+const HIT_V6: &str = include_str!("../testdata/sb1316v6-windows.txt");
+
+/// One look of the hit-test round: the bar (`name` is the case's header
+/// line in the oracle, `look` the line's label) made as it was, its
+/// window `width` x `height` in the parent's client, and WM_NCHITTEST's
+/// answers along each of the oracle's rows (screen columns, relative to
+/// the bar's left, runs `[from..to]=answer`).
+fn hit_rows(v6: bool, name: &str, look: &str, header: &str, rows: &[&str]) -> Vec<String> {
+    let ctx = ApiContext::default();
+    let mut memory = crate::win32::nt6::testing::Sparse::new(8);
+    let (parent, hwnd) = (0x300, 0x400);
+    let word = |marker: &str| header[header.find(marker).unwrap() + marker.len()..].split([' ', ',', ';']).next().unwrap().to_string();
+    let style = u32::from_str_radix(&word("style "), 16).unwrap();
+    let ex_style = u32::from_str_radix(&word("ex "), 16).unwrap();
+    let (width, height): (i32, i32) = (word("window ").parse().unwrap(), header.rsplit(" x ").next().unwrap().trim().parse().unwrap());
+    let maximized = name.starts_with("maximized");
+    let parent_style = if name.starts_with("WS_POPUP | WS_CAPTION") { user::WS_POPUP | 0x00C0_0000 } else { WS_OVERLAPPEDWINDOW };
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        shared.uxtheme.themed = v6;
+        shared.gui.windows.push(crate::win32::GuestWindow { hwnd: parent, style: parent_style, x: 100, y: 100, width: width + 40, height: 300, visible: true, nc_override: Some((0, 0, 0, 0)), maximized, ..Default::default() });
+        shared.gui.windows.push(crate::win32::GuestWindow { hwnd, parent, style: user::WS_CHILD | style, ex_style, class: "msctls_statusbar32".into(), title: "Ready".into(), visible: true, ..Default::default() });
+    }
+    status_proc(&ctx, &mut memory, hwnd, 0x0001, 0, 0);
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        let bar = shared.gui.window_mut(hwnd).unwrap();
+        (bar.x, bar.y, bar.width, bar.height) = (10, 200, width, height);
+        if look.starts_with("theme off") {
+            shared.uxtheme.unthemed_windows.insert(hwnd);
+        }
+    }
+    let rect = user::window_screen_rect(&ctx.shared.borrow().gui, hwnd);
+    rows.iter()
+        .map(|row| {
+            let at: i32 = row.trim_start().strip_prefix("row ").unwrap().split(':').next().unwrap().parse().unwrap();
+            let mut runs: Vec<(i32, i32, u32)> = Vec::new();
+            for x in rect.left - 2..=rect.right + 1 {
+                let lparam = (x as u32 & 0xFFFF) | (((rect.top + at) as u32 & 0xFFFF) << 16);
+                let answer = status_proc(&ctx, &mut memory, hwnd, 0x0084, 0, lparam);
+                match runs.last_mut() {
+                    Some(run) if run.2 == answer => run.1 = x - rect.left,
+                    _ => runs.push((x - rect.left, x - rect.left, answer)),
+                }
+            }
+            let runs: Vec<String> = runs.iter().map(|(from, to, answer)| format!(" [{from}..{to}]={}", *answer as i32)).collect();
+            format!("row {at}:{}", runs.concat())
+        })
+        .collect()
+}
+
+/// #1342, replayed from Windows Server 2025 and 2022 (sb1303.c round 1316,
+/// run 50978914639, `testdata/sb1316-windows.txt` and
+/// `sb1316v6-windows.txt`): a bar answers WM_NCHITTEST with
+/// HTBOTTOMRIGHT from 17 columns before its right (15 when it draws
+/// themed), HTBOTTOMLEFT over the first 18 (16) when mirrored, whatever
+/// the row, where it leaves room for a grip (the style or a sizable
+/// parent; none in a maximized parent); the rest is the window's own.
+#[test]
+fn a_status_bars_grip_zone_is_as_windows_for_each_bar_kind_and_parent_state() {
+    let mut checked = 0;
+    for (oracle, v6) in [(HIT_V5, false), (HIT_V6, true)] {
+        let lines: Vec<&str> = oracle.lines().skip_while(|l| *l != "round hit").skip(1).take_while(|l| *l != "round height").collect();
+        let mut name = "";
+        let mut at = 0;
+        while at < lines.len() {
+            let line = lines[at];
+            if !line.starts_with("    ") {
+                name = line.trim();
+                at += 1;
+                continue;
+            }
+            let look = line.trim().split(':').next().unwrap();
+            let rows: Vec<&str> = lines[at + 1..at + 6].to_vec();
+            let seen = hit_rows(v6, name, look, line, &rows);
+            for (seen, windows) in seen.iter().zip(&rows) {
+                assert_eq!(seen, windows.trim(), "{name}: {look}");
+            }
+            checked += 1;
+            at += 6;
+        }
+    }
+    // Version 5 prints one look of each of 8 cases, version 6 three or
+    // four of them.
+    assert_eq!(checked, 8 + 20);
+}
+
+/// #1342: a bar measures its own height when it is made and at each
+/// WM_SETFONT, by the theme it has then: 23 whatever its font while it
+/// draws themed, a line and 7 (20 at least) when its theme is off;
+/// SetWindowTheme, WM_SIZE and SB_SETPARTS change nothing until the next
+/// WM_SETFONT (sb1303.c round 1316, run 50978914639: "made", "WM_SETFONT",
+/// "theme off, WM_SETFONT", "theme back, WM_SETFONT" and "theme back,
+/// WM_SIZE" of `sb1316v6-windows.txt`, in the Segoe UI 9 of the bar's own
+/// font, where the unthemed bar is 22; version 5 22).
+#[test]
+fn a_status_bar_measures_its_height_by_its_own_theme_when_made_and_at_wm_setfont() {
+    // What Windows printed for the bar's own font (tmHeight 15).
+    let steps = |oracle: &str| -> Vec<(String, i32)> {
+        let lines: Vec<&str> = oracle.lines().skip_while(|l| *l != "  Segoe UI -12: tmHeight 15, tmExternalLeading 0, tmAscent 12").skip(1).take_while(|l| l.starts_with("    ")).collect();
+        lines.iter().map(|l| (l.trim().split(':').next().unwrap().to_string(), l.split("window ").nth(1).unwrap().split(' ').next().unwrap().parse().unwrap())).collect()
+    };
+    let v6 = steps(HIT_V6);
+    let v5 = steps(HIT_V5);
+    assert_eq!(v6.iter().map(|(_, h)| *h).collect::<Vec<_>>(), [23, 23, 23, 23, 23, 22, 23, 23, 42]);
+    assert_eq!(v5.iter().map(|(_, h)| *h).collect::<Vec<_>>(), [22, 22, 22, 22, 22]);
+    let mut memory = crate::win32::nt6::testing::Sparse::new(8);
+    let (parent, hwnd) = (0x300, 0x400);
+    for themed in [true, false] {
+        let ctx = ApiContext::default();
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            shared.uxtheme.themed = themed;
+            shared.gui.windows.push(crate::win32::GuestWindow { hwnd: parent, width: 404, height: 300, visible: true, nc_override: Some((0, 0, 0, 0)), ..Default::default() });
+            shared.gui.windows.push(crate::win32::GuestWindow { hwnd, parent, style: user::WS_CHILD, class: "msctls_statusbar32".into(), title: "Ready".into(), visible: true, ..Default::default() });
+        }
+        let segoe = crate::win32::controls::command_link_fonts(&ctx).1;
+        if !super::test_support::has_selawik(&ctx, segoe) {
+            eprintln!("skipping: Segoe UI is not Selawik here");
+            return;
+        }
+        let high = |ctx: &ApiContext| ctx.shared.borrow().gui.window(hwnd).map(|w| w.height).unwrap();
+        let mut seen = Vec::new();
+        status_proc(&ctx, &mut memory, hwnd, 0x0001, 0, 0);
+        seen.push(high(&ctx));
+        status_proc(&ctx, &mut memory, hwnd, user::WM_SETFONT, segoe, 1);
+        seen.push(high(&ctx));
+        status_proc(&ctx, &mut memory, hwnd, user::WM_SETFONT, segoe, 1);
+        seen.push(high(&ctx));
+        status_proc(&ctx, &mut memory, hwnd, 0x0005, 0, 404 | (300 << 16));
+        seen.push(high(&ctx));
+        // The parent made larger and the bar told.
+        ctx.shared.borrow_mut().gui.window_mut(parent).unwrap().height = 340;
+        status_proc(&ctx, &mut memory, hwnd, 0x0005, 0, 404 | (340 << 16));
+        seen.push(high(&ctx));
+        // SetWindowTheme(L"", L""): the same height until WM_SETFONT.
+        ctx.shared.borrow_mut().uxtheme.unthemed_windows.insert(hwnd);
+        status_proc(&ctx, &mut memory, hwnd, 0x0005, 0, 404 | (340 << 16));
+        status_proc(&ctx, &mut memory, hwnd, 0x404, 0, 0);
+        seen.push(high(&ctx));
+        status_proc(&ctx, &mut memory, hwnd, user::WM_SETFONT, segoe, 1);
+        seen.push(high(&ctx));
+        // SetWindowTheme(NULL, NULL): the same again, until WM_SETFONT.
+        ctx.shared.borrow_mut().uxtheme.unthemed_windows.remove(&hwnd);
+        status_proc(&ctx, &mut memory, hwnd, 0x0005, 0, 404 | (340 << 16));
+        seen.push(high(&ctx));
+        status_proc(&ctx, &mut memory, hwnd, user::WM_SETFONT, segoe, 1);
+        seen.push(high(&ctx));
+        let expected: [i32; 9] = if themed { [23, 23, 23, 23, 23, 23, 22, 22, 23] } else { [22, 22, 22, 22, 22, 22, 22, 22, 22] };
+        assert_eq!(seen, expected, "the program themed: {themed}");
+    }
+}
