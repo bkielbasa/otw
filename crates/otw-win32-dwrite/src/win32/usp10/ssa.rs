@@ -617,15 +617,99 @@ fn draw_placed(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32,
 /// glyph's character (`codes`, 0 none) is the face's (or, when it lacks
 /// it, TrueType's as TextOutW takes it); with `outline` (#810) a glyph
 /// with none is one of `fonts` (the face's TrueType fallback), moved by
-/// its GOFFSET.
+/// its GOFFSET. With `placed` (the DC's attributes) each glyph is at its
+/// logical place from x taken to the device, halves up, as ExtTextOutW's
+/// lpDx puts it (an item that starts between pixels, #1393).
 #[allow(clippy::too_many_arguments)]
-fn draw_raster(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32, y: i32, options: u32, rect: Option<gfx::Rect>, laid: &RasterLine<'_>) -> bool {
+fn draw_raster(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32, y: i32, options: u32, rect: Option<gfx::Rect>, laid: &RasterLine<'_>, placed: Option<&gdi::DcAttrs>) -> bool {
     let Some((mixed, raster)) = raster_mixed(ctx, hdc, laid) else { return false };
     // The advances are logical (`raster_advances`); the glyphs are drawn
     // on the device, each at its logical place there, as TextOutW draws
     // them (#1289).
-    let steps = raster.device_advances(laid.advances);
+    let steps = match placed {
+        Some(attrs) => {
+            let mut place = x;
+            let mut before = attrs.lp_to_dp_ltr(x, y).0;
+            laid.advances
+                .iter()
+                .map(|&a| {
+                    place += a;
+                    let at = attrs.lp_to_dp_ltr(place, y).0;
+                    let step = at - before;
+                    before = at;
+                    step
+                })
+                .collect()
+        }
+        None => raster.device_advances(laid.advances),
+    };
     gdi::mixed::draw_laid(ctx, memory, hdc, x, y, options & (ETO_OPAQUE | ETO_CLIPPED), rect, &mixed, raster.face, &steps, true) != 0
+}
+
+/// Where GDI leaves TA_UPDATECP's current position along the page after
+/// text from logical 0 to logical `end` on a DC whose mapping scales x
+/// (measured: usp1289.c 1393b and 1393c, #1393): the end taken to the
+/// device and floored to its pixel, then back to logical units through
+/// the inverse of the mapping's scale held as a binary fraction of 32
+/// significant bits, rounded to the nearest (so, at a viewport origin of
+/// 400, 49 units at 3/2 end at 48, 34 at 4/3 at 34 and 4 at 4/7 at 4).
+/// The viewport and window origins take part: the origin's own place
+/// is taken back the same way and rounded before it is subtracted.
+/// None where the mapping does not scale x or GDI's answer is not
+/// known (a world transform, a mirrored DC, a flipping or MM_TEXT
+/// mapping).
+pub(super) fn updated_cp_x(attrs: &gdi::DcAttrs, end: i32) -> Option<i32> {
+    let (w, v) = (i128::from(attrs.window_ext.0), i128::from(attrs.viewport_ext.0));
+    if attrs.map_mode == 1 || attrs.world != gdi::IDENTITY || attrs.mirrored() || w <= 0 || v <= 0 || w == v {
+        return None;
+    }
+    let (vo, wo) = (i128::from(attrs.viewport_org.0), i128::from(attrs.window_org.0));
+    // v / w as m / 2^k with m of 32 bits, rounded to the nearest.
+    let bits = |n: i128| 128 - n.leading_zeros() as i32;
+    let mut e = bits(v) - bits(w);
+    let below = if e >= 0 { v < w << e } else { v << -e < w };
+    if below {
+        e -= 1;
+    }
+    let k = 31 - e;
+    if !(0..=90).contains(&k) {
+        return None;
+    }
+    let m = ((v << k) * 2 + w).div_euclid(2 * w);
+    // The end's device pixel, and the nearest of its and the origin's
+    // places back: (d * 2^k + t * m) / m.
+    let device = vo + ((i128::from(end) - wo) * v).div_euclid(w);
+    let nearest = |num: i128| (2 * num + m).div_euclid(2 * m);
+    let t = nearest(wo * m - (vo << k));
+    i32::try_from(nearest((device << k) + t * m)).ok()
+}
+
+/// Where ScriptStringOut draws each item of a raster font's line drawn
+/// from x on a scaled DC (`lengths`: the items' glyphs in visual order),
+/// or None where the DC does not scale x (or GDI's answer there is not
+/// known: [`updated_cp_x`]). Uniscribe asks GDI
+/// where TA_UPDATECP's position ends after the whole line drawn from 0
+/// ([`updated_cp_x`]) and spreads what GDI lost or gained over the line:
+/// an item is at x plus its logical place times that end over the
+/// line's width, halves up. At 3/2 "Hello, World" (49 units, ending at
+/// 48) draws "World" from 24, not 25 (measured: usp1289.c 1393, its
+/// NtGdiExtTextOutW calls, all 65 cases fresh and with the cache warm;
+/// #1393).
+pub(super) fn raster_item_starts(attrs: &gdi::DcAttrs, x: i32, advances: &[i32], lengths: &[usize]) -> Option<Vec<i32>> {
+    let total: i64 = advances.iter().map(|&a| i64::from(a)).sum();
+    if total <= 0 {
+        return None;
+    }
+    let end = i64::from(updated_cp_x(attrs, i32::try_from(total).ok()?)?);
+    let mut starts = Vec::with_capacity(lengths.len());
+    let mut before = 0i64;
+    let mut from = 0;
+    for &n in lengths {
+        starts.push(x + i32::try_from((2 * before * end + total).div_euclid(2 * total)).ok()?);
+        before += advances[from..(from + n).min(advances.len())].iter().map(|&a| i64::from(a)).sum::<i64>();
+        from += n;
+    }
+    Some(starts)
 }
 
 /// A raster font's glyphs as `draw_raster` draws them.
@@ -802,7 +886,7 @@ pub(super) fn string_out(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u6
     let draw_in = |memory: &mut dyn GuestMemory, left: i32, from: usize, to: usize, options: u32, rect: Option<gfx::Rect>| match raster {
         Some(_) => {
             let laid = RasterLine { fonts: &fonts, outline, glyphs: &glyphs[from..to], codes: &codes[from..to], advances: &advances[from..to], offsets: &offsets[from..to] };
-            draw_raster(ctx, memory, hdc, left, y, options, rect, &laid)
+            draw_raster(ctx, memory, hdc, left, y, options, rect, &laid, None)
         }
         None => draw_placed(ctx, memory, hdc, left, y, options, rect, &fonts, &glyphs[from..to], &advances[from..to], &offsets[from..to]),
     };
@@ -815,8 +899,38 @@ pub(super) fn string_out(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u6
             if !write_runs(ctx, memory, hdc, start_x + shift, y, options, rect_at, &attrs, &runs) {
                 return E_INVALIDARG;
             }
-        } else if !draw_part(memory, x, 0, glyphs.len()) {
-            return E_INVALIDARG;
+        } else {
+            // A raster font's line on a scaled DC: its items where
+            // Uniscribe puts them after asking GDI, each glyph at its
+            // logical place from there (#1393).
+            let lengths = with_string(ctx, ssa, |s| s.visual.iter().map(|&i| s.runs[i].shaped.glyphs.len()).collect::<Vec<_>>()).unwrap_or_default();
+            // (Uniscribe draws the items TA_LEFT at their places; under
+            // another alignment the line is drawn whole as before.)
+            let starts = raster
+                .filter(|_| attrs.text_align & 7 == 0)
+                .and_then(|_| raster_item_starts(&attrs, x, &advances, &lengths))
+                .filter(|s| s.len() == lengths.len() && lengths.iter().sum::<usize>() == glyphs.len());
+            match starts {
+                Some(starts) => {
+                    let (mut from, mut filled) = (0, false);
+                    for (&left, &n) in starts.iter().zip(&lengths) {
+                        let laid = RasterLine { fonts: &fonts, outline, glyphs: &glyphs[from..from + n], codes: &codes[from..from + n], advances: &advances[from..from + n], offsets: &offsets[from..from + n] };
+                        from += n;
+                        if n == 0 {
+                            continue;
+                        }
+                        // (ETO_OPAQUE's rectangle is filled once, under
+                        // the first item.)
+                        let options = if filled { options & !ETO_OPAQUE } else { options };
+                        filled = true;
+                        if !draw_raster(ctx, memory, hdc, left, y, options, rect, &laid, Some(&attrs)) {
+                            return E_INVALIDARG;
+                        }
+                    }
+                }
+                None if !draw_part(memory, x, 0, glyphs.len()) => return E_INVALIDARG,
+                None => {}
+            }
         }
     }
     // The hotkey's underline, as DrawText draws a prefixed character's:

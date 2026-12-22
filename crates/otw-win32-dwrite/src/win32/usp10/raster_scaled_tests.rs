@@ -15,9 +15,12 @@
 //! scaled back on its own (GetCharWidth32's), ScriptStringAnalyse the
 //! line's places scaled back (GetTextExtentExPointW's), and
 //! ScriptStringOut and ScriptTextOut draw each glyph at the sum of the
-//! advances before it times the scale. MS Sans Serif's cell of 16 has
-//! Windows' widths in OTW, so its lines are replayed to the unit; what
-//! OTW does not yet match is listed (Windows' rule there is not known).
+//! advances before it times the scale; ScriptStringOut puts each item
+//! of a line where GDI's current position after the whole line says
+//! (#1393, `testdata/usp1393-windows.txt`). MS Sans Serif's cell of 16
+//! has Windows' widths in OTW, so its lines are replayed to the unit;
+//! what OTW does not yet match is listed (Windows' rule there is not
+//! known).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -105,12 +108,24 @@ const MODES: [(&str, u32, (i32, i32), (i32, i32), f32); 11] = [
     ("w2", MM_TEXT, (0, 0), (0, 0), 2.0),
 ];
 
-/// Where the logical origin is on the device.
-const ORIGIN: i32 = 20;
+/// Where the logical origin is on the device. The probe's is 400, and
+/// where ScriptStringOut puts a line's items depends on it (GDI's
+/// current position, `updated_cp_x`, #1393): 64 is 400 less a multiple
+/// of 42, so every viewport extent of the probe's modes (1, 2, 3 and 7)
+/// takes it back as it takes 400.
+const ORIGIN: i32 = 64;
 
-/// A white DC in `mode`, its origin at device (20, 20), with MS Sans
-/// Serif at no height and the probe's string at 0x1000.
+/// Where the logical origin is down the device.
+const TOP: i32 = 20;
+
+/// A white DC in `mode`, its origin at device (ORIGIN, TOP), with MS
+/// Sans Serif at no height and the probe's string at 0x1000.
 fn dc(ctx: &ApiContext, memory: &mut Sparse, mode: &(&str, u32, (i32, i32), (i32, i32), f32), text: &str) -> (u32, u32) {
+    dc_at(ctx, memory, mode, text, ORIGIN)
+}
+
+/// [`dc`] with the origin at device (`origin`, TOP).
+fn dc_at(ctx: &ApiContext, memory: &mut Sparse, mode: &(&str, u32, (i32, i32), (i32, i32), f32), text: &str, origin: i32) -> (u32, u32) {
     let _ = memory.write_bytes(0x100, b"DISPLAY\0");
     let screen = gdi(ctx, memory, "CreateDCA", &[0x100, 0, 0, 0]);
     let hdc = gdi(ctx, memory, "CreateCompatibleDC", &[screen]);
@@ -124,7 +139,7 @@ fn dc(ctx: &ApiContext, memory: &mut Sparse, mode: &(&str, u32, (i32, i32), (i32
         gdi(ctx, memory, "SetWindowExtEx", &[hdc, window.0 as u32, window.1 as u32, 0]);
         gdi(ctx, memory, "SetViewportExtEx", &[hdc, viewport.0 as u32, viewport.1 as u32, 0]);
     }
-    gdi(ctx, memory, "SetViewportOrgEx", &[hdc, ORIGIN as u32, ORIGIN as u32, 0]);
+    gdi(ctx, memory, "SetViewportOrgEx", &[hdc, origin as u32, TOP as u32, 0]);
     if world != 1.0 {
         gdi(ctx, memory, "SetGraphicsMode", &[hdc, 2]);
         let xform: Vec<u8> = [world, 0.0, 0.0, world, 0.0, 0.0].iter().flat_map(|v| v.to_le_bytes()).collect();
@@ -143,6 +158,11 @@ fn dc(ctx: &ApiContext, memory: &mut Sparse, mode: &(&str, u32, (i32, i32), (i32
 
 /// The inked runs of columns, from the origin.
 fn inked_runs(ctx: &ApiContext, memory: &mut Sparse, hdc: u32) -> Vec<(i32, i32)> {
+    inked_runs_from(ctx, memory, hdc, ORIGIN)
+}
+
+/// The inked runs of columns, from device column `origin`.
+fn inked_runs_from(ctx: &ApiContext, memory: &mut Sparse, hdc: u32, origin: i32) -> Vec<(i32, i32)> {
     // (GetPixel's points are logical: read the device as it is.)
     gdi(ctx, memory, "ModifyWorldTransform", &[hdc, 0, 1]);
     gdi(ctx, memory, "SetMapMode", &[hdc, MM_TEXT]);
@@ -155,7 +175,7 @@ fn inked_runs(ctx: &ApiContext, memory: &mut Sparse, hdc: u32) -> Vec<(i32, i32)
         match (ink, start) {
             (true, None) => start = Some(x as i32),
             (false, Some(s)) => {
-                out.push((s - ORIGIN, x as i32 - 1 - ORIGIN));
+                out.push((s - origin, x as i32 - 1 - origin));
                 start = None;
             }
             _ => {}
@@ -238,17 +258,10 @@ fn uniscribe_draws_a_raster_fonts_logical_advances_at_their_device_places() {
         }
     }
     assert_eq!(checked, 33);
-    // (At 3/2, 2/3 and 7/4 ScriptStringOut draws the items after some
-    // a unit before their logical places, no rule found: #1366's notes.)
-    let known = [
-        "a15 hello out",
-        "x15y2 hello out",
-        "a15 narrow out",
-        "d3 narrow out",
-        "x15y2 narrow out",
-        "x7y5 narrow out",
-    ];
-    assert_eq!(differ, known);
+    // (At 3/2, 2/3 and 7/4 ScriptStringOut draws some items a unit
+    // before their logical places: where GDI's current position lost a
+    // unit over the line, #1393.)
+    assert_eq!(differ, Vec::<String>::new());
 }
 
 /// `testdata/usp1366-windows.txt`: what usp1289.c's second round of
@@ -320,4 +333,215 @@ fn uniscribe_on_a_doubling_dc_draws_its_advances_doubled() {
     let c = plain.text[2].0;
     assert_eq!((line.sto[2].0 - c, line.sto[3].0 - plain.text[3].0), (2, 3));
     assert_eq!((line.out[2].0 - c, line.out[3].0 - plain.text[3].0), (0, 1));
+}
+
+/// `testdata/usp1393-windows.txt`: what usp1289.c printed for #1393 on
+/// Windows Server 2025 (Server 2022 the same, line for line): `1393 N`
+/// (run 51133510349, viewport origin 400; run 51135185449, 20 and 7),
+/// each case in a process of its own, ScriptStringOut's line of MS Sans
+/// Serif at no height in thirteen modes, with the NtGdiExtTextOutW calls
+/// it made ("t"); `1393b` (run 51133510349) and `1393c` (run
+/// 51135185449), where TA_UPDATECP leaves the current position after
+/// ExtTextOutW of one character with lpDx N, by mode, start and the
+/// viewport's and window's origins.
+const WINDOWS_1393: &str = include_str!("testdata/usp1393-windows.txt");
+
+/// The window and viewport extents along and up of the rounds' modes.
+fn extents_1393(mode: &str) -> ((i32, i32), (i32, i32)) {
+    match mode {
+        "a15" => ((2, 2), (3, 3)),
+        "a43" => ((3, 3), (4, 4)),
+        "a54" => ((4, 4), (5, 5)),
+        "a74" => ((4, 4), (7, 7)),
+        "a52" => ((2, 2), (5, 5)),
+        "a2" => ((1, 1), (2, 2)),
+        "a73" => ((3, 3), (7, 7)),
+        "a1310" => ((10, 10), (13, 13)),
+        "d3" => ((3, 3), (2, 2)),
+        "d2" => ((2, 2), (1, 1)),
+        "d52" => ((5, 5), (2, 2)),
+        "d54" => ((5, 5), (4, 4)),
+        "d74" => ((7, 7), (4, 4)),
+        "d53" => ((5, 5), (3, 3)),
+        "d31" => ((3, 3), (1, 1)),
+        "d97" => ((9, 9), (7, 7)),
+        "x15y2" => ((2, 1), (3, 2)),
+        "x7y5" => ((4, 4), (7, 5)),
+        _ => panic!("{mode}"),
+    }
+}
+
+/// A DC's attributes in an anisotropic mode of the rounds.
+fn attrs_1393(mode: &str, viewport_org: i32, window_org: i32) -> gdi::DcAttrs {
+    let (window_ext, viewport_ext) = extents_1393(mode);
+    gdi::DcAttrs { map_mode: MM_ANISOTROPIC, window_ext, viewport_ext, viewport_org: (viewport_org, 400), window_org: (window_org, 0), ..Default::default() }
+}
+
+/// Where GDI leaves TA_UPDATECP's position after text from 0 to `end`.
+fn cp_after(attrs: &gdi::DcAttrs, end: i32) -> i32 {
+    super::ssa::updated_cp_x(attrs, end).unwrap_or(end)
+}
+
+/// GDI's current position after TA_UPDATECP text on a scaled DC is
+/// Windows' in every line of 1393b and 1393c (35 852 ends, thirteen
+/// scales and seven viewport origins by three window origins): the end
+/// floored to its device pixel and taken back. At origin 400, 3/2 keeps
+/// only even ends (49 is 48), 4/3 loses a unit where the end is two
+/// past a multiple of three, 4/7 ends 4 at 4.
+#[test]
+fn gdi_leaves_ta_updatecps_position_where_windows_does_on_a_scaled_dc() {
+    let mut checked = 0;
+    for line in WINDOWS_1393.lines() {
+        let t: Vec<&str> = line.split_whitespace().collect();
+        let (attrs, ends): (_, Vec<i32>) = match t.first() {
+            // g MODE start S opts 0 cp C1..C200, origin 400
+            Some(&"g") => {
+                let start: i32 = t[3].parse().unwrap();
+                (attrs_1393(t[1], 400, 0), (1..=200).map(|n| start + n).collect())
+            }
+            // o MODE vorg V worg W cp C-20..C80, from 0
+            Some(&"o") => (attrs_1393(t[1], t[3].parse().unwrap(), t[5].parse().unwrap()), (-20..=80).collect()),
+            _ => continue,
+        };
+        let want: Vec<i32> = t[7..].iter().map(|n| n.parse().unwrap()).collect();
+        assert_eq!(want.len(), ends.len(), "{line}");
+        let got: Vec<i32> = ends.iter().map(|&e| cp_after(&attrs, e)).collect();
+        assert_eq!(got, want, "{}", &line[..40.min(line.len())]);
+        checked += want.len();
+    }
+    assert_eq!(checked, 13 * 4 * 200 + 12 * 7 * 3 * 101);
+    let a15 = attrs_1393("a15", 400, 0);
+    assert_eq!((cp_after(&a15, 49), cp_after(&a15, 48), cp_after(&a15, 31)), (48, 48, 30));
+    // (At origin 0 nothing is lost at 3/2.)
+    assert_eq!(cp_after(&attrs_1393("a15", 0, 0), 49), 49);
+}
+
+/// A case of round 1393: the mode, the string, the viewport origin, the
+/// items' first characters, the logical widths, ScriptStringOut's ink
+/// at x 0, 1 and 2 (device columns less 400), and its ExtTextOutW calls'
+/// x, lpDx and current position after.
+struct Case1393 {
+    mode: String,
+    text: &'static str,
+    org: i32,
+    items: Vec<usize>,
+    lw: Vec<i32>,
+    ink: [Vec<(i32, i32)>; 3],
+    calls: Vec<(i32, Vec<i32>, i32)>,
+}
+
+fn cases_1393() -> Vec<Case1393> {
+    let strings = [("hello", "Hello, World"), ("narrow", "il.Wmi|1"), ("commas", "l,l,l,l,l,l,l,l,l,l,l,l,"), ("pairs", "ll,ll,ll,ll,ll,ll,ll,ll,"), ("bars", "A|A|A|A|A|A|A|A|A|A|")];
+    let cols = |spec: &[&str]| -> Vec<(i32, i32)> {
+        spec.iter()
+            .map(|r| {
+                // "A-B", either negative ("-379--372").
+                let at = r[1..].find('-').unwrap() + 1;
+                (r[..at].parse().unwrap(), r[at + 1..].parse().unwrap())
+            })
+            .collect()
+    };
+    let mut cases: Vec<Case1393> = Vec::new();
+    for line in WINDOWS_1393.lines() {
+        let t: Vec<&str> = line.split_whitespace().collect();
+        match t.first() {
+            Some(&"case") => cases.push(Case1393 {
+                mode: t[2].to_string(),
+                text: strings.iter().find(|s| s.0 == t[4]).unwrap().1,
+                org: t[6].parse().unwrap(),
+                items: Vec::new(),
+                lw: Vec::new(),
+                ink: [Vec::new(), Vec::new(), Vec::new()],
+                calls: Vec::new(),
+            }),
+            Some(&"fresh") => {
+                let at = |w: &str| t.iter().position(|&v| v == w).unwrap();
+                let c = cases.last_mut().unwrap();
+                c.items = t[at("items") + 1..at("lw")].iter().map(|n| n.parse().unwrap()).collect();
+                c.lw = t[at("lw") + 1..at("cpx")].iter().map(|n| n.parse().unwrap()).collect();
+                c.ink = [cols(&t[at("out") + 1..at("x1")]), cols(&t[at("x1") + 1..at("x2")]), cols(&t[at("x2") + 1..])];
+            }
+            Some(&"t") => {
+                let at = |w: &str| t.iter().position(|&v| v == w).unwrap();
+                let dx = t[at("dx") + 1..at("after")].iter().map(|n| n.parse().unwrap()).collect();
+                cases.last_mut().unwrap().calls.push((t[3].parse().unwrap(), dx, t[at("after") + 1].parse().unwrap()));
+            }
+            _ => {}
+        }
+    }
+    cases
+}
+
+/// Where ScriptStringOut puts each item of a raster font's line is
+/// Windows' in every case of round 1393 (65 at viewport origin 400, 13
+/// each at 20 and 7): it first draws nothing as wide as the line with
+/// TA_UPDATECP from 0 (one blank, lpDx the line's width), then each
+/// item TA_LEFT at x plus its logical place times where GDI's position
+/// ended over the line's width, halves up, with the logical widths as
+/// its lpDx. At 3/2 "Hello, World" ends at 48 of 49 and its items are
+/// at 0, 21 and 24; at 2/5 "l,l,l,..." (192) ends at 190 and loses a
+/// unit at its eighth item and another at its twentieth.
+#[test]
+fn script_string_out_spreads_gdis_lost_units_over_a_lines_items() {
+    let cases = cases_1393();
+    assert_eq!(cases.len(), 65 + 13 + 13);
+    for case in &cases {
+        let attrs = attrs_1393(&case.mode, case.org, 0);
+        let total: i32 = case.lw.iter().sum();
+        let (first, items) = case.calls.split_first().unwrap();
+        assert_eq!((first.0, &first.1, first.2), (0, &vec![total], cp_after(&attrs, total)), "{} {}", case.mode, case.text);
+        // (Each item's glyphs, one a character here.)
+        let bounds: Vec<usize> = case.items.iter().copied().chain([case.lw.len()]).collect();
+        let lengths: Vec<usize> = bounds.windows(2).map(|w| w[1] - w[0]).collect();
+        let starts = super::ssa::raster_item_starts(&attrs, 0, &case.lw, &lengths).unwrap_or_else(|| bounds[..lengths.len()].iter().map(|&b| case.lw[..b].iter().sum()).collect());
+        let windows: Vec<i32> = items.iter().map(|c| c.0).collect();
+        assert_eq!(starts, windows, "{} {} org {}", case.mode, case.text, case.org);
+        for (k, call) in items.iter().enumerate() {
+            assert_eq!(call.1, case.lw[bounds[k]..bounds[k + 1]], "{} {}", case.mode, case.text);
+        }
+    }
+    let hello = cases.iter().find(|c| c.mode == "a15" && c.text == "Hello, World" && c.org == 400).unwrap();
+    assert_eq!(hello.calls.iter().map(|c| c.0).collect::<Vec<_>>(), [0, 0, 21, 24]);
+}
+
+/// ScriptStringOut's ink is Windows' at x 0, 1 and 2 for every line of
+/// round 1393 drawn at a viewport origin the test's DC holds (20 and
+/// 7: thirteen cases each, among them 3/2's, 2/3's and 7/4's that lose
+/// a unit over the line).
+#[test]
+fn script_string_out_draws_a_scaled_raster_lines_items_where_windows_does() {
+    let (ctx, mut memory) = crate::win32::nt6::testing::x86();
+    let mut checked = 0;
+    let mut differ = Vec::new();
+    for case in cases_1393().iter().filter(|c| c.org != 400) {
+        let (window, viewport) = extents_1393(&case.mode);
+        let mode = ("", MM_ANISOTROPIC, window, viewport, 1.0);
+        for (x, want) in case.ink.iter().enumerate() {
+            checked += 1;
+            let at = format!("{} {} org {} x {x}", case.mode, case.text, case.org);
+            let (hdc, len) = dc_at(&ctx, &mut memory, &mode, case.text, case.org);
+            let hr = usp(&ctx, &mut memory, "ScriptStringAnalyse", &[hdc, 0x1000, len, len * 2 + 16, u32::MAX, SSA_GLYPHS, 0, 0, 0, 0, 0, 0, 0x800]);
+            assert_eq!(hr, S_OK);
+            let ssa = memory.read_u32(0x800).unwrap();
+            assert_eq!(usp(&ctx, &mut memory, "ScriptStringGetLogicalWidths", &[ssa, 0xA00]), S_OK);
+            // (The places follow the logical widths: where those are
+            // not Windows' the ink is not compared.)
+            if i32s(&mut memory, 0xA00, len as usize) != case.lw {
+                differ.push(format!("{at} lw"));
+                continue;
+            }
+            assert_eq!(usp(&ctx, &mut memory, "ScriptStringOut", &[ssa, x as u32, 0, 0, 0, 0, 0, 0]), S_OK);
+            let ours = inked_runs_from(&ctx, &mut memory, hdc, case.org);
+            // (The probe's columns are the device's less 400.)
+            let want: Vec<(i32, i32)> = want.iter().map(|&(a, b)| (a + 400 - case.org, b + 400 - case.org)).collect();
+            if ours != want {
+                differ.push(at);
+            }
+        }
+    }
+    assert_eq!(checked, 26 * 3);
+    // (At 4/7 ScriptStringAnalyse's widths of "Hello, World" are not yet
+    // Windows' 17 14 6 5 ..., another rule than this one: #1437.)
+    let known: Vec<String> = ["20", "7"].iter().flat_map(|o| (0..3).map(move |x| format!("d74 Hello, World org {o} x {x} lw"))).collect();
+    assert_eq!(differ, known);
 }

@@ -1261,6 +1261,267 @@ static void round13(HDC dc, int n) {
     }
 }
 
+/* `usp1289.exe 1393 N [ORG]` (#1393): where ScriptStringOut puts each
+ * item of a line of several on a scaled DC, case N (0 to 64: thirteen
+ * modes by five strings, MS Sans Serif at no height) in a process of its
+ * own, the viewport origin at device x ORG (400 when not given).
+ *
+ *   case N MODE s NAME org ORG
+ *   STEP items P.. lw W.. cpx X.. out COLS.. x1 COLS.. x2 COLS..
+ *   t STEP x X y Y opts O align A cp CX CY n N dx D.. after CX CY
+ *       first U [rect L T R B]
+ *       (STEP "fresh": the first Uniscribe call of the process, at the
+ *        scale; "text": then the same in MM_TEXT; "again": then at the
+ *        scale again. ScriptItemize's items as their first characters,
+ *        ScriptStringGetLogicalWidths, ScriptStringCPtoX's leading edge
+ *        of each character, and ScriptStringOut's inked device columns
+ *        (less 400) at x 0, 1 and 2. Each "t": a call of win32u's
+ *        NtGdiExtTextOutW made inside the ScriptStringOut at x 0, with
+ *        its reference point, options, the DC's text alignment and
+ *        current position before and after, its lpDx, its first
+ *        character and its rectangle.)
+ */
+typedef BOOL (WINAPI *NTETO)(HDC, INT, INT, UINT, LPRECT, LPWSTR, INT, LPINT, DWORD);
+static BYTE *eto93;
+static BYTE saved93[12], patch93[12];
+static const char *step93;
+static int logging93;
+
+static void poke93(const BYTE *bytes) {
+    DWORD old;
+    VirtualProtect(eto93, 12, PAGE_EXECUTE_READWRITE, &old);
+    memcpy(eto93, bytes, 12);
+    VirtualProtect(eto93, 12, old, &old);
+    FlushInstructionCache(GetCurrentProcess(), eto93, 12);
+}
+
+static BOOL WINAPI hook93(HDC dc, INT x, INT y, UINT opts, LPRECT rc, LPWSTR s, INT n, LPINT dx, DWORD cp) {
+    POINT before = {0}, after = {0};
+    GetCurrentPositionEx(dc, &before);
+    UINT align = GetTextAlign(dc);
+    poke93(saved93);
+    BOOL r = ((NTETO)eto93)(dc, x, y, opts, rc, s, n, dx, cp);
+    poke93(patch93);
+    if (logging93) {
+        GetCurrentPositionEx(dc, &after);
+        printf("t %s x %d y %d opts %x align %x cp %ld %ld n %d dx", step93, x, y, opts, align, before.x, before.y, n);
+        int count = (opts & ETO_PDY) ? n * 2 : n;
+        for (int i = 0; dx && i < count; i++)
+            printf(" %d", dx[i]);
+        printf(" after %ld %ld first %04x", after.x, after.y, (n > 0 && s) ? s[0] : 0);
+        if (rc)
+            printf(" rect %ld %ld %ld %ld", rc->left, rc->top, rc->right, rc->bottom);
+        printf("\n");
+    }
+    return r;
+}
+
+static void hook_on93(void) {
+    HMODULE w = LoadLibraryW(L"win32u.dll");
+    eto93 = w ? (BYTE *)GetProcAddress(w, "NtGdiExtTextOutW") : NULL;
+    if (!eto93) {
+        printf("no NtGdiExtTextOutW\n");
+        return;
+    }
+    memcpy(saved93, eto93, 12);
+    /* mov rax, hook93; jmp rax */
+    patch93[0] = 0x48;
+    patch93[1] = 0xB8;
+    UINT64 to = (UINT64)(ULONG_PTR)hook93;
+    memcpy(patch93 + 2, &to, 8);
+    patch93[10] = 0xFF;
+    patch93[11] = 0xE0;
+    poke93(patch93);
+}
+
+static void step_93(HDC dc, const char *step, const wchar_t *t) {
+    int n = (int)wcslen(t);
+    SCRIPT_ITEM items[64];
+    int count = 0;
+    ScriptItemize(t, n, 63, NULL, NULL, items, &count);
+    printf("%s items", step);
+    for (int k = 0; k < count; k++)
+        printf(" %d", items[k].iCharPos);
+    SCRIPT_STRING_ANALYSIS ssa = NULL;
+    if (ScriptStringAnalyse(dc, t, n, n * 3 / 2 + 16, -1, SSA_GLYPHS, 0, NULL, NULL, NULL, NULL, NULL, &ssa) != S_OK) {
+        printf(" failed\n");
+        return;
+    }
+    int lw[64] = {0};
+    ScriptStringGetLogicalWidths(ssa, lw);
+    printf(" lw");
+    for (int i = 0; i < n; i++)
+        printf(" %d", lw[i]);
+    printf(" cpx");
+    for (int i = 0; i < n; i++) {
+        int x = 0;
+        ScriptStringCPtoX(ssa, i, FALSE, &x);
+        printf(" %d", x);
+    }
+    const char *names[] = {" out", " x1", " x2"};
+    for (int x = 0; x < 3; x++) {
+        clear();
+        ScriptStringOut(ssa, x, 0, 0, NULL, 0, 0, FALSE);
+        printf("%s", names[x]);
+        cols(-1, 0, DW - 1);
+    }
+    printf("\n");
+    clear();
+    step93 = step;
+    logging93 = 1;
+    ScriptStringOut(ssa, 0, 0, 0, NULL, 0, 0, FALSE);
+    logging93 = 0;
+    ScriptStringFree(&ssa);
+}
+
+static void round93(HDC dc, int n, int org) {
+    static const MODE modes[] = {
+        {"a15", MM_ANISOTROPIC, 2, 2, 3, 3, {0}},
+        {"a43", MM_ANISOTROPIC, 3, 3, 4, 4, {0}},
+        {"a54", MM_ANISOTROPIC, 4, 4, 5, 5, {0}},
+        {"a74", MM_ANISOTROPIC, 4, 4, 7, 7, {0}},
+        {"a52", MM_ANISOTROPIC, 2, 2, 5, 5, {0}},
+        {"d3", MM_ANISOTROPIC, 3, 3, 2, 2, {0}},
+        {"d52", MM_ANISOTROPIC, 5, 5, 2, 2, {0}},
+        {"d54", MM_ANISOTROPIC, 5, 5, 4, 4, {0}},
+        {"d74", MM_ANISOTROPIC, 7, 7, 4, 4, {0}},
+        {"d53", MM_ANISOTROPIC, 5, 5, 3, 3, {0}},
+        {"d31", MM_ANISOTROPIC, 3, 3, 1, 1, {0}},
+        {"x15y2", MM_ANISOTROPIC, 2, 1, 3, 2, {0}},
+        {"x7y5", MM_ANISOTROPIC, 4, 4, 7, 5, {0}},
+    };
+    static const STR strs[] = {
+        {"hello", L"Hello, World"},
+        {"narrow", L"il.Wmi|1"},
+        {"commas", L"l,l,l,l,l,l,l,l,l,l,l,l,"},
+        {"pairs", L"ll,ll,ll,ll,ll,ll,ll,ll,"},
+        {"bars", L"A|A|A|A|A|A|A|A|A|A|"},
+    };
+    if (n < 0 || n >= 13 * 5)
+        return;
+    const MODE *mode = &modes[n / 5];
+    const STR *s = &strs[n % 5];
+    printf("case %d %s s %s org %d\n", n, mode->name, s->name, org);
+    hook_on93();
+    SelectObject(dc, make(FACES[0], 0));
+    for (int k = 0; k < 3; k++) {
+        int saved = SaveDC(dc);
+        if (k != 1) {
+            SetMapMode(dc, mode->map);
+            SetWindowExtEx(dc, mode->wx, mode->wy, NULL);
+            SetViewportExtEx(dc, mode->vx, mode->vy, NULL);
+        }
+        SetViewportOrgEx(dc, org, 400, NULL);
+        step_93(dc, k == 0 ? "fresh" : k == 1 ? "text" : "again", s->text);
+        RestoreDC(dc, saved);
+    }
+}
+
+/* `usp1289.exe 1393b` (#1393): where TA_UPDATECP leaves the current
+ * position after ExtTextOutW of one character with lpDx N on a scaled
+ * DC (what ScriptStringOut asks GDI before it places its items).
+ *
+ *   g MODE start S opts O cp C1 .. C200
+ *       (MS Sans Serif at no height; MoveToEx to logical S, then
+ *        ExtTextOutW(TA_UPDATECP) of a space with options O, an empty
+ *        clipping rectangle when O has ETO_CLIPPED, lpDx N for N 1 to
+ *        200; each current position x after)
+ */
+static void round93b(HDC dc) {
+    static const MODE modes[] = {
+        {"a15", MM_ANISOTROPIC, 2, 2, 3, 3, {0}},
+        {"a43", MM_ANISOTROPIC, 3, 3, 4, 4, {0}},
+        {"a54", MM_ANISOTROPIC, 4, 4, 5, 5, {0}},
+        {"a74", MM_ANISOTROPIC, 4, 4, 7, 7, {0}},
+        {"a52", MM_ANISOTROPIC, 2, 2, 5, 5, {0}},
+        {"a2", MM_ANISOTROPIC, 1, 1, 2, 2, {0}},
+        {"d3", MM_ANISOTROPIC, 3, 3, 2, 2, {0}},
+        {"d52", MM_ANISOTROPIC, 5, 5, 2, 2, {0}},
+        {"d54", MM_ANISOTROPIC, 5, 5, 4, 4, {0}},
+        {"d74", MM_ANISOTROPIC, 7, 7, 4, 4, {0}},
+        {"d53", MM_ANISOTROPIC, 5, 5, 3, 3, {0}},
+        {"d31", MM_ANISOTROPIC, 3, 3, 1, 1, {0}},
+        {"d2", MM_ANISOTROPIC, 2, 2, 1, 1, {0}},
+    };
+    static const int starts[] = {0, 1, 7, -5};
+    static const UINT options[] = {0, ETO_CLIPPED | ETO_IGNORELANGUAGE};
+    SelectObject(dc, make(FACES[0], 0));
+    for (int m = 0; m < (int)(sizeof modes / sizeof modes[0]); m++)
+        for (int s = 0; s < 4; s++)
+            for (int o = 0; o < 2; o++) {
+                const MODE *mode = &modes[m];
+                int saved = SaveDC(dc);
+                SetMapMode(dc, mode->map);
+                SetWindowExtEx(dc, mode->wx, mode->wy, NULL);
+                SetViewportExtEx(dc, mode->vx, mode->vy, NULL);
+                SetViewportOrgEx(dc, 400, 400, NULL);
+                SetTextAlign(dc, TA_UPDATECP);
+                printf("g %s start %d opts %x cp", mode->name, starts[s], options[o]);
+                for (int n = 1; n <= 200; n++) {
+                    RECT empty = {0, 0, 0, 0};
+                    POINT p;
+                    INT dx = n;
+                    MoveToEx(dc, starts[s], 0, NULL);
+                    ExtTextOutW(dc, 0, 0, options[o], options[o] & ETO_CLIPPED ? &empty : NULL, L" ", 1, &dx);
+                    GetCurrentPositionEx(dc, &p);
+                    printf(" %ld", p.x);
+                }
+                printf("\n");
+                RestoreDC(dc, saved);
+            }
+}
+
+/* `usp1289.exe 1393c` (#1393): 1393b's current position with other
+ * viewport and window origins.
+ *
+ *   o MODE vorg V worg W cp C-20 .. C80
+ *       (the viewport origin V, the window origin W; from logical 0,
+ *        lpDx N for N -20 to 80 (a negative one too), each position x
+ *        after)
+ */
+static void round93c(HDC dc) {
+    static const MODE modes[] = {
+        {"a15", MM_ANISOTROPIC, 2, 2, 3, 3, {0}},
+        {"a43", MM_ANISOTROPIC, 3, 3, 4, 4, {0}},
+        {"a54", MM_ANISOTROPIC, 4, 4, 5, 5, {0}},
+        {"a74", MM_ANISOTROPIC, 4, 4, 7, 7, {0}},
+        {"d3", MM_ANISOTROPIC, 3, 3, 2, 2, {0}},
+        {"d54", MM_ANISOTROPIC, 5, 5, 4, 4, {0}},
+        {"d74", MM_ANISOTROPIC, 7, 7, 4, 4, {0}},
+        {"d53", MM_ANISOTROPIC, 5, 5, 3, 3, {0}},
+        {"d52", MM_ANISOTROPIC, 5, 5, 2, 2, {0}},
+        {"a73", MM_ANISOTROPIC, 3, 3, 7, 7, {0}},
+        {"d97", MM_ANISOTROPIC, 9, 9, 7, 7, {0}},
+        {"a1310", MM_ANISOTROPIC, 10, 10, 13, 13, {0}},
+    };
+    static const int vorgs[] = {0, 20, 400, 401, 7, -3, 1000};
+    static const int worgs[] = {0, 5, -2};
+    SelectObject(dc, make(FACES[0], 0));
+    for (int m = 0; m < (int)(sizeof modes / sizeof modes[0]); m++)
+        for (int vo = 0; vo < 7; vo++)
+            for (int wo = 0; wo < 3; wo++) {
+                const MODE *mode = &modes[m];
+                int saved = SaveDC(dc);
+                SetMapMode(dc, mode->map);
+                SetWindowExtEx(dc, mode->wx, mode->wy, NULL);
+                SetViewportExtEx(dc, mode->vx, mode->vy, NULL);
+                SetViewportOrgEx(dc, vorgs[vo], 400, NULL);
+                SetWindowOrgEx(dc, worgs[wo], 0, NULL);
+                SetTextAlign(dc, TA_UPDATECP);
+                printf("o %s vorg %d worg %d cp", mode->name, vorgs[vo], worgs[wo]);
+                for (int n = -20; n <= 80; n++) {
+                    POINT p;
+                    INT dx = n;
+                    MoveToEx(dc, 0, 0, NULL);
+                    ExtTextOutW(dc, 0, 0, 0, NULL, L" ", 1, &dx);
+                    GetCurrentPositionEx(dc, &p);
+                    printf(" %ld", p.x);
+                }
+                printf("\n");
+                RestoreDC(dc, saved);
+            }
+}
+
 int main(int argc, char **argv) {
     HDC screen = GetDC(NULL);
     HDC dc = CreateCompatibleDC(screen);
@@ -1288,6 +1549,18 @@ int main(int argc, char **argv) {
     }
     if (argc > 2 && strcmp(argv[1], "1413") == 0) {
         round13(dc, atoi(argv[2]));
+        return 0;
+    }
+    if (argc > 2 && strcmp(argv[1], "1393") == 0) {
+        round93(dc, atoi(argv[2]), argc > 3 ? atoi(argv[3]) : 400);
+        return 0;
+    }
+    if (argc > 1 && strcmp(argv[1], "1393b") == 0) {
+        round93b(dc);
+        return 0;
+    }
+    if (argc > 1 && strcmp(argv[1], "1393c") == 0) {
+        round93c(dc);
         return 0;
     }
     printf("dpi %d %d\n", GetDeviceCaps(dc, LOGPIXELSX), GetDeviceCaps(dc, LOGPIXELSY));
