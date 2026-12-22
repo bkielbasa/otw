@@ -16,9 +16,8 @@ pub fn text_run(
     y: i32,
     text: &[u8],
     dx: Option<&[i32]>,
-    opaque_rect: Option<Rect>,
 ) -> i32 {
-    text_run_rising(target, ctx, x, y, text, dx, &[], opaque_rect)
+    text_run_rising(target, ctx, x, y, text, dx, &[])
 }
 
 /// ExtTextOut's lpDx as read (`pdy`: ETO_PDY's pairs): the x of each
@@ -42,15 +41,16 @@ pub fn text_run_rising(
     text: &[u8],
     dx: Option<&[i32]>,
     rises: &[i32],
-    opaque_rect: Option<Rect>,
 ) -> i32 {
     let face = ctx.face;
     let width = match dx {
         Some(widths) => widths.iter().take(text.len()).sum(),
         None => face.text_width(text) + ctx.attrs.char_extra * text.len() as i32,
     };
-    if ctx.attrs.bk_mode == 2 && opaque_rect.is_none() {
-        // (One wider on a mirrored DC, as Windows: #828.)
+    // (OPAQUE fills the cell with ETO_OPAQUE's rectangle too; an empty
+    // run has none. One wider on a mirrored or flipping DC, as Windows:
+    // #828, #1360.)
+    if ctx.attrs.bk_mode == 2 && width > 0 {
         target.fill_rect(
             Rect::new(x, y, x + width + mirror::opaque_extra(&ctx.attrs), y + face.height),
             &Fill::Solid(ctx.bk_color()),
@@ -85,6 +85,24 @@ pub fn text_run_rising(
         }
     }
     width
+}
+
+/// The device box (from the DC's origin) an OPAQUE background fills
+/// behind an upright run, as Windows does (cell1360.c, #1360): its cell,
+/// widened to the glyphs' black boxes where they overhang it (an italic
+/// 'f'), a column more at each end in CLEARTYPE_QUALITY, and one more at
+/// the right where the DC flips x or y (`mirror::opaque_extra`).
+/// None where the run has no width (an empty string has none).
+pub fn background(run: &crate::win32::ttfont::Run, attrs: &DcAttrs) -> Option<(i32, i32, i32, i32)> {
+    let (mut l, t, mut r, b, _) = run.cell?;
+    if let Some((bl, br)) = run.black {
+        (l, r) = (l.min(bl), r.max(br));
+    }
+    if l >= r {
+        return None;
+    }
+    let wider = i32::from(run.font.cleartype);
+    Some((l - wider, t, r + wider + mirror::opaque_extra(attrs), b))
 }
 
 /// Text extent of `text` in the DC's font: as TrueType when the font
@@ -151,7 +169,7 @@ pub fn text_line_dir(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x
         // ExtTextOut's, #811: from it, it ran off the DC's right edge.)
         let width = dctx.face.text_width(&bytes) + dctx.attrs.char_extra * bytes.len() as i32;
         let (sx, sy) = dctx.text_left(x, y, 0, width);
-        text_run(&mut sub, dctx, sx, sy, &bytes, None, None);
+        text_run(&mut sub, dctx, sx, sy, &bytes, None);
     });
 }
 

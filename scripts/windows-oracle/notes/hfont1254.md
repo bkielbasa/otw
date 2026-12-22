@@ -133,9 +133,11 @@ the outputs are the same line for line, Server 2025's is kept as
   logical units long), its TEXTMETRIC, extents and ABC widths those of
   that font upright; GetGlyphOutline answers the glyph mirrored ('W' at
   -16 under (-2, 1): from (-31, 12), advancing -32).
-- The OPAQUE cell in GM_ADVANCED is a pixel wider than the text at each
-  end ((2, 1): 399 to 483 for text from 400), flipped one more at its
-  right.
+- The OPAQUE cell is a pixel wider than the text at each end ((2, 1):
+  399 to 483 for text from 400), flipped one more at its right. Not
+  GM_ADVANCED's: the runner smooths the default quality with ClearType,
+  whose cell is wider so in GM_COMPATIBLE too; grayscale and
+  non-antialiased text's is the text's (cell1360.c, #1360).
 - Upright in GM_ADVANCED, MM_LOENGLISH and MM_LOMETRIC's advances from
   about 14 pixels up are the design's at the em unrounded (MM_LOENGLISH's
   -16, the em of 15.36: 96; MM_LOMETRIC's -37, 13.98: 230), below it

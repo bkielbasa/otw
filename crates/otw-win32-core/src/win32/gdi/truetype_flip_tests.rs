@@ -295,8 +295,10 @@ fn flipped_text_is_the_upright_text_mirrored() {
 /// the ink differ. The ink lies where Windows' does, above the origin
 /// upside down, left of it mirrored (its edges, as upright, by a pixel and
 /// the smoothing OTW does not do as Windows: #1281); Windows' OPAQUE cell
-/// in GM_ADVANCED is a pixel wider at each end than the text, flipped
-/// another at its right, where OTW's is the text's (#1360).
+/// is a pixel wider at each end than the text because the runner smooths
+/// its default quality with ClearType, where OTW's default is grayscale
+/// (cell1360.c: ANTIALIASED_QUALITY's is the text's; flipped, both are one
+/// wider at the right: `cell_tests`, #1360).
 #[test]
 fn flipped_text_lies_where_windows_draws_it() {
     if !ours("DejaVu Sans") {

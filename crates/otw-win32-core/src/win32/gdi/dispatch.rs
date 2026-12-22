@@ -2196,7 +2196,7 @@ pub fn dispatch(
                     surface: target.surface,
                     clip: &clip,
                 };
-                text_run_rising(&mut sub, dctx, sx, sy, &text, dx.as_deref(), &rises, opaque);
+                text_run_rising(&mut sub, dctx, sx, sy, &text, dx.as_deref(), &rises);
                 if align & 1 != 0 {
                     new_pos = Some(updated_pos(align, (lx, ly), dctx.raster.logical_x(width)));
                 }

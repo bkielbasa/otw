@@ -166,6 +166,9 @@ pub struct Font {
     /// The escapement, counterclockwise, in radians.
     pub angle: f32,
     pub antialias: bool,
+    /// CLEARTYPE_QUALITY: its OPAQUE background a pixel wider at each
+    /// end, as Windows' ClearType text (#1360).
+    pub cleartype: bool,
     pub underline: bool,
     pub strike: bool,
     pub charset: u8,
@@ -398,6 +401,7 @@ impl Font {
             oblique: false,
             angle: (lf.escapement as f32 / 10.0).to_radians(),
             antialias: lf.quality != 3,
+            cleartype: lf.quality == 5,
             underline: lf.underline,
             strike: lf.strike,
             charset: lf.charset,
@@ -1420,6 +1424,10 @@ pub struct Run {
     /// Drawn upside down (`device_flip`): the cell's underline and
     /// strikeout lie above its baseline.
     pub flipped: bool,
+    /// The device columns (left, one past the right) of the glyphs'
+    /// black boxes where it is drawn upright: an OPAQUE background covers
+    /// them too where they overhang the cell (#1360).
+    pub black: Option<(i32, i32)>,
 }
 
 /// A glyph of linked text: the font it comes from (an index into
@@ -1657,6 +1665,7 @@ pub fn layout_linked(fonts: &[Font], dc_attrs: &DcAttrs, x: i32, y: i32, glyphs:
             let (t, b, baseline) = if flipped { (2 * cy - b, 2 * cy - t, 2 * cy - baseline) } else { (t, b, baseline) };
             (l, t, r, b, baseline)
         });
+        run.black = run.black.map(|(l, r)| if mirrored { (2 * cx - r, 2 * cx - l) } else { (l, r) });
         run.flipped = flipped;
         // (TA_UPDATECP: moved from the DC's own position as far.)
         run.end = run.end.map(|(ex, ey)| (dc_attrs.pos.0 + ex, dc_attrs.pos.1 + ey));
@@ -1715,6 +1724,7 @@ pub fn layout_linked(fonts: &[Font], dc_attrs: &DcAttrs, x: i32, y: i32, glyphs:
     let matrices: Vec<[f32; 4]> = fonts.iter().map(|f| f.matrix(true)).collect();
     let mut contours = Vec::new();
     let mut pixels = plain.then(Vec::new);
+    let mut black = None;
     let cells: Vec<(i32, i32)> = fonts.iter().map(Font::device_cell).collect();
     let (mut pen_x, mut pen_y) = (0.0f32, 0.0f32);
     for (g, advance) in glyphs.iter().zip(&advances) {
@@ -1753,6 +1763,10 @@ pub fn layout_linked(fonts: &[Font], dc_attrs: &DcAttrs, x: i32, y: i32, glyphs:
         if let Some(pixels) = pixels.as_mut() {
             let font = &fonts[g.font];
             if let Some(levels) = font.pixels(g.glyph, font.parts(), cells[g.font]) {
+                if levels.width > 0 {
+                    let (l, r) = (gx as i32 + levels.left, gx as i32 + levels.left + levels.width as i32);
+                    black = Some(black.map_or((l, r), |(bl, br): (i32, i32)| (bl.min(l), br.max(r))));
+                }
                 let full = levels.full;
                 pixels.extend(levels.pixels().map(|(px, py, level)| (gx as i32 + px, gy as i32 + py, smoothed_alpha(level, full))).filter(|p| p.2 != 0));
             }
@@ -1782,7 +1796,7 @@ pub fn layout_linked(fonts: &[Font], dc_attrs: &DcAttrs, x: i32, y: i32, glyphs:
         let total = if on_device { total * lin[0] } else { total };
         (left, baseline - ascent, left + total.round() as i32, baseline + descent, baseline)
     });
-    Run { contours, end, cell, font: font.clone(), pixels, flipped: false }
+    Run { contours, end, cell, font: font.clone(), pixels, flipped: false, black }
 }
 
 /// ExtTextOut (or TextOut) with the DC's TrueType font: glyph indices
@@ -1830,7 +1844,7 @@ pub fn text_out(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, attrs:
 }
 
 /// A run laid out on a DC (`layout_linked`) drawn as ExtTextOut draws
-/// it: ETO_OPAQUE's rectangle or an OPAQUE background's cell, the
+/// it: ETO_OPAQUE's rectangle and an OPAQUE background's cell, the
 /// glyphs clipped to the rectangle with ETO_CLIPPED, smoothed in the
 /// DC's text colour, underline and strikeout; the current position
 /// moved with TA_UPDATECP. Uniscribe draws its glyph runs so (#718).
@@ -1840,12 +1854,14 @@ pub fn draw_run(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, option
         if let Some(r) = rect.filter(|_| options & ETO_OPAQUE != 0) {
             let device = dctx.rect(r.left, r.top, r.right, r.bottom);
             target.fill_rect(device, &crate::win32::gfx::Fill::Solid(dctx.bk_color()), crate::win32::gfx::R2_COPYPEN, (0, 0), dctx.mono);
-        } else if dctx.attrs.bk_mode == 2 {
-            if let Some((l, t, r, b, _)) = run.cell {
-                // (One wider on a mirrored DC, as Windows: #828.)
+        }
+        // (OPAQUE fills the cell with ETO_OPAQUE's rectangle too: where
+        // the text leaves the rectangle, so does its background.)
+        if dctx.attrs.bk_mode == 2 {
+            if let Some((l, t, r, b)) = gdi::background(run, &dctx.attrs) {
                 // ETO_CLIPPED clips it with the glyphs (DrawText's
                 // DT_LEFT box on a mirrored DC ends at its rectangle).
-                let mut cell = crate::win32::gfx::Rect::new(l + ox, t + oy, r + ox + gdi::mirror::opaque_extra(&dctx.attrs), b + oy);
+                let mut cell = crate::win32::gfx::Rect::new(l + ox, t + oy, r + ox, b + oy);
                 if let Some(r) = rect.filter(|_| options & ETO_CLIPPED != 0) {
                     let to = dctx.rect(r.left, r.top, r.right, r.bottom);
                     cell = crate::win32::gfx::Rect::new(cell.left.max(to.left), cell.top.max(to.top), cell.right.min(to.right), cell.bottom.min(to.bottom));

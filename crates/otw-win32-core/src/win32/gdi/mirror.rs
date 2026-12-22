@@ -377,10 +377,15 @@ pub fn mirrored_run_left(align: u32, sx: i32, width: i32) -> i32 {
     }
 }
 
-/// How much wider an OPAQUE background is than its run on a mirrored DC:
-/// one device unit at the right (it covers the mirrored point too).
+/// How much wider an OPAQUE background is than its run on a mirrored DC,
+/// or one whose mapping or world transform flips x or y (once, both
+/// flipped): one device unit at the right (it covers the mirrored point
+/// too). Windows (cell1360.c, #1360): mirrored, under a mapping of -1 by
+/// 1 or 1 by -1, MM_LOMETRIC, world transforms of (-1, 1), (1, -1) and
+/// (-1, -1), raster and TrueType text alike.
 pub fn opaque_extra(attrs: &DcAttrs) -> i32 {
-    i32::from(attrs.mirrored())
+    let [xx, _, _, yy] = crate::win32::gdipath::linear(attrs);
+    i32::from(attrs.mirrored() || xx < 0.0 || yy < 0.0)
 }
 
 /// How far (logical units) DrawText moves its line on a mirrored DC so

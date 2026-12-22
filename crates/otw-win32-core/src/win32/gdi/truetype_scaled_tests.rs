@@ -694,3 +694,7 @@ fn only_a_dc_that_scales_without_turning_makes_the_font_on_the_device() {
 /// Flips in GM_ADVANCED (#1354), with these helpers.
 #[path = "truetype_flip_tests.rs"]
 mod flip_tests;
+
+/// The OPAQUE background behind text (#1360), with these helpers.
+#[path = "cell_tests.rs"]
+mod cell_tests;
