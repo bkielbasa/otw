@@ -543,17 +543,21 @@ impl SharedState {
 
     /// A stand-in handle for `kind` (#1383): a handle number with no
     /// object behind it in OTW's tables, noted as handed out (see
-    /// `stand_ins`).
+    /// `stand_ins`). A multiple of 4, as every kernel handle is.
     pub fn stand_in(&mut self, kind: &'static str) -> u32 {
-        let handle = self.alloc_handle();
+        let handle = self.alloc_kernel_handle();
         self.stand_ins.insert(handle, kind);
         handle
     }
 
-    /// A number from the counter handles are numbered with: a cookie, a
-    /// USER or GDI object's (or'ed into their ranges), a handle a table
-    /// of its own keeps. A kernel handle with no such table is a
-    /// [`Self::stand_in`].
+    /// A number from the counter handles are numbered with, one by one,
+    /// for what is no kernel handle: a cookie, a USER or GDI object's
+    /// (or'ed into their ranges), a heap's, a provider's. A kernel handle
+    /// (one CloseHandle closes: a file, a mapping, a snapshot, a find, a
+    /// socket...) is [`Self::alloc_kernel_handle`]'s, a multiple of 4
+    /// (#1451): the low two bits are the program's (`no_handle::untag`),
+    /// so a handle closed is never read as a neighbour still open. One with
+    /// no table of its own is a [`Self::stand_in`].
     pub fn alloc_handle(&mut self) -> u32 {
         self.next_handle = self.next_handle.wrapping_add(1);
         if self.next_handle < 0x200 {

@@ -1162,7 +1162,7 @@ pub fn dispatch(
             } else if crate::win32::registry::is_transaction(me, args[1]) {
                 // A KTM transaction: it lives while either handle is open
                 // (#335).
-                let copy = ctx.shared.borrow_mut().alloc_handle();
+                let copy = ctx.shared.borrow_mut().alloc_kernel_handle();
                 crate::win32::registry::duplicate_transaction(me, args[1], copy);
                 copy
             } else if let Some(mapping) = crate::win32::xp::duplicate_mapping(ctx, args[1]) {
@@ -1586,7 +1586,7 @@ pub fn dispatch(
                     let entry_name = crt::path_out(ctx, memory, entry_name);
                     write_find_data(memory, args[1], &entry_name, metadata, (details[0].0, &details[0].1));
                     let mut shared = ctx.shared.borrow_mut();
-                    let handle = shared.alloc_handle() | 0x0071_0000;
+                    let handle = shared.alloc_kernel_handle() | 0x0071_0000;
                     shared.finds.insert(handle, crate::win32::FindSearch { entries, next: 1, details });
                     ok(handle)
                 }

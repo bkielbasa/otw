@@ -628,7 +628,7 @@ pub fn find_first(ctx: &ApiContext, memory: &mut dyn crate::win32::GuestMemory, 
             let name = crate::win32::crt::path_out(ctx, memory, entries[0].name.as_bytes());
             let _ = memory.write_bytes(out, &find_data(&entries[0], &name));
             let mut shared = ctx.shared.borrow_mut();
-            let handle = shared.alloc_handle() | 0x0071_0000;
+            let handle = shared.alloc_kernel_handle() | 0x0071_0000;
             shared.ext.get_mut::<Handles>().finds.insert(handle, (entries, 1));
             shared.last_error = 0;
             handle

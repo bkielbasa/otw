@@ -81,12 +81,12 @@ pub fn known(ctx: &ApiContext, handle: u32) -> bool {
 /// in sets, waits on, duplicates and closes the event; a file's reads and
 /// writes it), so a value OTW did not hand out whose bits cleared name a
 /// handle it did is that handle. The pseudo and standard values (-16 up)
-/// stay as they are, and so does any value OTW handed out itself (its
-/// stand-ins and cookies are numbered one by one).
+/// stay as they are, and so does any value OTW handed out itself that is
+/// no multiple of 4 (a console's or window station's). Every handle OTW
+/// numbers for the process is a multiple of 4 (#1451), so a handle closed
+/// is never read as an open neighbour.
 pub fn untag(ctx: &ApiContext, handle: u32) -> u32 {
-    // (One it handed out and the program closed is that one too: it names
-    // no other handle with its bits cleared, #1429.)
-    if handle & 3 == 0 || handle < 4 || handle >= 0xFFFF_FFF0 || known(ctx, handle) || crate::win32::sync::was_closed(ctx, handle) {
+    if handle & 3 == 0 || handle < 4 || handle >= 0xFFFF_FFF0 || known(ctx, handle) {
         return handle;
     }
     let bare = handle & !3;

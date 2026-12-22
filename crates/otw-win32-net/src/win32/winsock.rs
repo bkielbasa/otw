@@ -286,7 +286,6 @@ pub struct WinSockState {
     started: bool,
     version: u16,
     last_error: u32,
-    next_socket: u32,
     sockets: HashMap<u32, SocketEntry>,
     /// Guest address of the buffer returned by `inet_ntoa`.
     inet_buffer: u32,
@@ -313,7 +312,6 @@ impl Default for WinSockState {
             started: false,
             version: 0,
             last_error: 0,
-            next_socket: 1,
             sockets: HashMap::new(),
             inet_buffer: 0,
             selects: HashMap::new(),
@@ -323,12 +321,9 @@ impl Default for WinSockState {
 }
 
 impl WinSockState {
-    fn insert(&mut self, kind: GuestSocket, nonblocking: bool) -> u32 {
-        let handle = self.next_socket;
-        self.next_socket = self.next_socket.wrapping_add(1);
-        if self.next_socket == 0 || self.next_socket == INVALID_SOCKET {
-            self.next_socket = 1;
-        }
+    /// A new socket as `handle`, a kernel handle of the process's
+    /// (`SharedState::stand_in`): a multiple of 4, as Windows' sockets are.
+    fn insert(&mut self, handle: u32, kind: GuestSocket, nonblocking: bool) {
         self.sockets.insert(
             handle,
             SocketEntry {
@@ -348,7 +343,6 @@ impl WinSockState {
                 port_bound: false,
             },
         );
-        handle
     }
 
     fn entry(&mut self, handle: u32) -> Option<&mut SocketEntry> {
@@ -727,9 +721,10 @@ fn dispatch_once(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &String, 
             {
                 return Some(fail(shared.ext.get_mut::<WinSockState>(), WSAEPROTONOSUPPORT, count));
             }
-            let handle = shared.ext.get_mut::<WinSockState>().insert(GuestSocket::Unbound { af, kind, protocol }, false);
-            // A socket is a handle too (#1383: a wait, SetHandleInformation).
-            shared.stand_ins.insert(handle, "socket");
+            // A socket is a handle too (#1383: a wait, SetHandleInformation),
+            // numbered with the process's kernel handles (#1451).
+            let handle = shared.stand_in("socket");
+            shared.ext.get_mut::<WinSockState>().insert(handle, GuestSocket::Unbound { af, kind, protocol }, false);
             if name != "socket" && args.get(5).copied().unwrap_or(WSA_FLAG_OVERLAPPED) & WSA_FLAG_OVERLAPPED == 0 {
                 if let Some(entry) = shared.ext.get_mut::<WinSockState>().entry(handle) {
                     entry.synchronous = true;
@@ -1584,8 +1579,8 @@ fn accept(
         }
     }
     post_async(&mut shared, args[0], FD_ACCEPT);
-    let handle = shared.ext.get_mut::<WinSockState>().insert(GuestSocket::TcpStream(stream), nonblocking);
-    shared.stand_ins.insert(handle, "socket");
+    let handle = shared.stand_in("socket");
+    shared.ext.get_mut::<WinSockState>().insert(handle, GuestSocket::TcpStream(stream), nonblocking);
     let entry = shared.ext.get_mut::<WinSockState>().entry(handle).unwrap();
     entry.local_addr = listener_addr;
     entry.remote_addr = remote_addr;

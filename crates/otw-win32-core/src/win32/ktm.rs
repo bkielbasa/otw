@@ -41,7 +41,7 @@ pub fn dispatch(ctx: &ApiContext, _memory: &mut dyn GuestMemory, name: &str, arg
     };
     match name {
         "CreateTransaction" => {
-            let handle = ctx.shared.borrow_mut().alloc_handle();
+            let handle = ctx.shared.borrow_mut().alloc_kernel_handle();
             if handle == INVALID_HANDLE_VALUE {
                 return ok(INVALID_HANDLE_VALUE);
             }

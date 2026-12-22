@@ -50,7 +50,7 @@ pub struct State {
 pub fn duplicate(ctx: &ApiContext, handle: u32) -> Option<u32> {
     let mut shared = ctx.shared.borrow_mut();
     let event = *shared.keyed.events.get(&handle)?;
-    let copy = shared.alloc_handle();
+    let copy = shared.alloc_kernel_handle();
     shared.keyed.events.insert(copy, event);
     Some(copy)
 }
@@ -131,7 +131,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             let handle = {
                 let mut shared = ctx.shared.borrow_mut();
-                let handle = shared.alloc_handle();
+                let handle = shared.alloc_kernel_handle();
                 shared.keyed.events.insert(handle, handle);
                 handle
             };

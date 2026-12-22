@@ -15,7 +15,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use super::refuse_tests::{with_probe, Probe, OUT, SENTINEL};
+use super::refuse_tests::{with_probe, Probe, OUT};
 
 const WINDOWS: &str = include_str!("../testdata/tag1383-windows.txt");
 const BUF: u32 = 0x6A00;
@@ -197,26 +197,4 @@ fn a_64_bit_programs_handles_ignore_their_tag_bits_as_on_windows() {
 #[test]
 fn a_32_bit_programs_handles_ignore_their_tag_bits_as_on_windows() {
     replay(false);
-}
-
-/// A stand-in OTW numbers one by one may have its low bits set: it is
-/// itself, not the handle below it (#1383).
-#[test]
-fn an_odd_stand_in_is_not_taken_for_the_handle_below_it() {
-    with_probe(true, |p| {
-        let event = p.event(false);
-        let stand_in = {
-            let mut shared = p.ctx.shared.borrow_mut();
-            shared.next_handle = event as u32;
-            shared.stand_in("socket")
-        };
-        assert_eq!(u64::from(stand_in), event | 1);
-        assert_eq!(p.k32("WaitForSingleObject", &[event, 0]).0, 0x102, "the event is not set");
-        assert_eq!(p.k32("WaitForSingleObject", &[u64::from(stand_in), 0]), (0, SENTINEL), "the stand-in counts as signalled");
-        assert_eq!(p.k32("CloseHandle", &[u64::from(stand_in)]).0, 1);
-        assert_eq!(p.k32("WaitForSingleObject", &[event, 0]).0, 0x102, "the event is still open");
-        // Closed, the value is the event's with a tag bit.
-        assert_eq!(p.k32("SetEvent", &[u64::from(stand_in)]).0, 1);
-        assert_eq!(p.k32("WaitForSingleObject", &[event, 0]).0, 0, "the event is set");
-    });
 }
