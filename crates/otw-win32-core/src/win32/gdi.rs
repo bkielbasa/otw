@@ -770,6 +770,10 @@ pub struct GdiState {
     pub printers: HashMap<u32, printer::Page>,
     /// Windows metafile DCs' recordings, by HDC (`wmf`).
     pub wmf: HashMap<u32, crate::win32::wmf::Recorder>,
+    /// Deleted DIB sections still selected into a DC, (handle, bits):
+    /// their bits go back to the heap once no DC holds the handle
+    /// ([`GdiState::free_orphan_bits`], #1365).
+    pub orphan_bits: Vec<(u32, u32)>,
 }
 
 impl Default for GdiState {
@@ -837,6 +841,7 @@ impl Default for GdiState {
             emf_play: HashMap::new(),
             printers: HashMap::new(),
             wmf: HashMap::new(),
+            orphan_bits: Vec::new(),
         }
     }
 }
@@ -848,6 +853,20 @@ impl GdiState {
             self.next = DYNAMIC_BASE;
         }
         self.next
+    }
+
+    /// Give back to `heap` the bits of the deleted DIB sections no DC has
+    /// selected any more: a section deleted while selected lives on until
+    /// it is deselected or its DC deleted (#1365).
+    pub fn free_orphan_bits(&mut self, heap: &crate::win32::GuestHeap) {
+        let dcs = &self.dcs;
+        self.orphan_bits.retain(|&(handle, bits)| {
+            if dcs.values().any(|dc| dc.attrs.bitmap == handle) {
+                return true;
+            }
+            heap.free(bits);
+            false
+        });
     }
 
     pub fn insert(&mut self, object: GdiObject) -> u32 {

@@ -33,6 +33,133 @@ fn a_deleted_dib_sections_bits_go_back_to_the_heap() {
     gdi(&ctx, &mut memory, "SelectObject", &[dc, section]);
     assert_eq!(gdi(&ctx, &mut memory, "DeleteObject", &[section]), 1);
     assert!(ctx.shared.borrow().heap.size_of(bits).is_some(), "selected: kept");
+    // Deselected, they go (#1365).
+    let brush = gdi(&ctx, &mut memory, "GetStockObject", &[0]);
+    gdi(&ctx, &mut memory, "SelectObject", &[dc, brush]);
+    assert!(ctx.shared.borrow().heap.size_of(bits).is_some(), "a brush does not deselect it");
+    let other = gdi(&ctx, &mut memory, "CreateBitmap", &[1, 1, 1, 1, 0]);
+    gdi(&ctx, &mut memory, "SelectObject", &[dc, other]);
+    assert_eq!(ctx.shared.borrow().heap.size_of(bits), None, "deselected: freed");
+}
+
+/// A 100x100 top-down 32-bit section made in `dc` and selected there:
+/// (section, bits). Its header is at 0x1000, its bits' address at 0x2000.
+fn selected_section(ctx: &ApiContext, memory: &mut Reads, dc: u32) -> (u32, u32) {
+    let header: Vec<u8> = [40u32, 100, (-100i32) as u32].iter().flat_map(|v| v.to_le_bytes()).chain([1u16, 32].iter().flat_map(|v| v.to_le_bytes())).chain([0u8; 24]).collect();
+    memory.write_bytes(0x1000, &header);
+    let section = gdi(ctx, memory, "CreateDIBSection", &[dc, 0x1000, 0, 0x2000, 0, 0]);
+    assert_ne!(section, 0, "CreateDIBSection");
+    let bits = memory.read_bytes(0x2000, 4).map(|b| u32::from_le_bytes(b.try_into().unwrap())).unwrap();
+    assert_ne!(gdi(ctx, memory, "SelectObject", &[dc, section]), 0);
+    (section, bits)
+}
+
+/// The pixel at (x, y) of a 100-wide 32-bit top-down section, read
+/// through its bits.
+fn pixel_at(memory: &mut Reads, bits: u32, x: u32, y: u32) -> u32 {
+    memory.read_bytes(bits + (y * 100 + x) * 4, 4).map(|b| u32::from_le_bytes(b.try_into().unwrap())).unwrap()
+}
+
+#[test]
+fn thousands_of_sections_made_drawn_on_and_deleted_leave_the_heap_as_it_was() {
+    // A DIB section per line, per frame or per repaint: deleted before
+    // or after it is deselected, each one's 40,000 bytes go back. 3,000
+    // of them are 120 MB, the whole of a 32-bit process's heap: the
+    // ones deleted while selected stayed, and after a few thousand
+    // nothing was drawn any more (#1365).
+    let ctx = ApiContext::default();
+    let mut memory = Reads(crate::win32::nt6::testing::Sparse::new(4), 0);
+    let dc = gdi(&ctx, &mut memory, "CreateCompatibleDC", &[0]);
+    let first = gdi(&ctx, &mut memory, "CreateBitmap", &[1, 1, 1, 1, 0]);
+    let original = gdi(&ctx, &mut memory, "SelectObject", &[dc, first]);
+    let before = ctx.shared.borrow().heap.blocks();
+    for round in 0..3000u32 {
+        let (section, bits) = selected_section(&ctx, &mut memory, dc);
+        let (x, y) = (round % 100, round / 100 % 100);
+        assert_eq!(gdi(&ctx, &mut memory, "SetPixel", &[dc, x, y, 0x0000_00FF]), 0x0000_00FF, "round {round}");
+        assert_eq!(pixel_at(&mut memory, bits, x, y), 0x00FF_0000, "round {round}: drawn into the bits");
+        if round % 2 == 0 {
+            gdi(&ctx, &mut memory, "SelectObject", &[dc, first]);
+            assert_eq!(gdi(&ctx, &mut memory, "DeleteObject", &[section]), 1);
+        } else {
+            assert_eq!(gdi(&ctx, &mut memory, "DeleteObject", &[section]), 1);
+            gdi(&ctx, &mut memory, "SelectObject", &[dc, first]);
+        }
+        assert_eq!(ctx.shared.borrow().heap.blocks(), before, "round {round}: the heap as it was");
+    }
+    gdi(&ctx, &mut memory, "SelectObject", &[dc, original]);
+    assert_eq!(gdi(&ctx, &mut memory, "DeleteDC", &[dc]), 1);
+    assert!(ctx.shared.borrow().gdi.orphan_bits.is_empty());
+}
+
+#[test]
+fn a_section_deleted_while_selected_is_freed_with_its_dc() {
+    let ctx = ApiContext::default();
+    let mut memory = Reads(crate::win32::nt6::testing::Sparse::new(4), 0);
+    let before = ctx.shared.borrow().heap.blocks();
+    let dc = gdi(&ctx, &mut memory, "CreateCompatibleDC", &[0]);
+    let (section, bits) = selected_section(&ctx, &mut memory, dc);
+    assert_eq!(gdi(&ctx, &mut memory, "DeleteObject", &[section]), 1);
+    // The program may still write to the bits it was given.
+    assert!(ctx.shared.borrow().heap.size_of(bits).is_some(), "selected: kept");
+    memory.write_bytes(bits, &[1, 2, 3, 4]);
+    assert_eq!(pixel_at(&mut memory, bits, 0, 0), 0x0403_0201);
+    assert_eq!(gdi(&ctx, &mut memory, "DeleteDC", &[dc]), 1);
+    assert_eq!(ctx.shared.borrow().heap.size_of(bits), None, "the DC gone: freed");
+    assert_eq!(ctx.shared.borrow().heap.blocks(), before);
+}
+
+#[test]
+fn a_section_deleted_while_selected_is_freed_when_restore_dc_deselects_it() {
+    let ctx = ApiContext::default();
+    let mut memory = Reads(crate::win32::nt6::testing::Sparse::new(4), 0);
+    let dc = gdi(&ctx, &mut memory, "CreateCompatibleDC", &[0]);
+    assert_eq!(gdi(&ctx, &mut memory, "SaveDC", &[dc]), 1);
+    let (section, bits) = selected_section(&ctx, &mut memory, dc);
+    assert_eq!(gdi(&ctx, &mut memory, "DeleteObject", &[section]), 1);
+    assert!(ctx.shared.borrow().heap.size_of(bits).is_some(), "selected: kept");
+    assert_eq!(gdi(&ctx, &mut memory, "RestoreDC", &[dc, (-1i32) as u32]), 1);
+    assert_eq!(ctx.shared.borrow().heap.size_of(bits), None, "the saved bitmap back: freed");
+}
+
+#[test]
+fn a_freed_sections_bits_are_the_next_sections() {
+    // OTW's heap gives the lowest free block that fits: a section of
+    // the same size made after one is freed gets its bits.
+    let ctx = ApiContext::default();
+    let mut memory = Reads(crate::win32::nt6::testing::Sparse::new(4), 0);
+    let dc = gdi(&ctx, &mut memory, "CreateCompatibleDC", &[0]);
+    let (section, bits) = selected_section(&ctx, &mut memory, dc);
+    let plain = gdi(&ctx, &mut memory, "CreateBitmap", &[1, 1, 1, 1, 0]);
+    gdi(&ctx, &mut memory, "SelectObject", &[dc, plain]);
+    gdi(&ctx, &mut memory, "DeleteObject", &[section]);
+    let (_, again) = selected_section(&ctx, &mut memory, dc);
+    assert_eq!(again, bits);
+    assert_eq!(pixel_at(&mut memory, again, 0, 0), 0, "a new section's bits are zero");
+}
+
+#[test]
+fn a_section_deleted_twice_is_freed_once() {
+    let ctx = ApiContext::default();
+    let mut memory = Reads(crate::win32::nt6::testing::Sparse::new(4), 0);
+    let dc = gdi(&ctx, &mut memory, "CreateCompatibleDC", &[0]);
+    let plain = gdi(&ctx, &mut memory, "CreateBitmap", &[1, 1, 1, 1, 0]);
+    // Deleted twice while selected, then deselected.
+    let (section, bits) = selected_section(&ctx, &mut memory, dc);
+    assert_eq!(gdi(&ctx, &mut memory, "DeleteObject", &[section]), 1);
+    assert_eq!(gdi(&ctx, &mut memory, "DeleteObject", &[section]), 0, "already deleted");
+    gdi(&ctx, &mut memory, "SelectObject", &[dc, plain]);
+    assert_eq!(ctx.shared.borrow().heap.size_of(bits), None);
+    // The next section has the same bits; deleting the first again, or
+    // selecting and deselecting, does not free them under it.
+    let (next, again) = selected_section(&ctx, &mut memory, dc);
+    assert_eq!(again, bits);
+    assert_eq!(gdi(&ctx, &mut memory, "DeleteObject", &[section]), 0);
+    gdi(&ctx, &mut memory, "SelectObject", &[dc, plain]);
+    gdi(&ctx, &mut memory, "SelectObject", &[dc, next]);
+    gdi(&ctx, &mut memory, "SelectObject", &[dc, plain]);
+    assert!(ctx.shared.borrow().heap.size_of(again).is_some(), "the next section's bits are its own");
+    assert!(ctx.shared.borrow().gdi.orphan_bits.is_empty());
 }
 
 #[test]

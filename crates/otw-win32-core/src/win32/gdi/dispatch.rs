@@ -58,7 +58,10 @@ pub fn dispatch(
         }
         "DeleteDC" => {
             ctx.shared.borrow_mut().gdi.printers.remove(&args[0]);
-            let removed = ctx.shared.borrow_mut().gdi.dcs.remove(&args[0]).is_some();
+            let mut shared = ctx.shared.borrow_mut();
+            let shared = &mut *shared;
+            let removed = shared.gdi.dcs.remove(&args[0]).is_some();
+            shared.gdi.free_orphan_bits(&shared.heap);
             ok(removed as u32)
         }
         "SaveDC" => {
@@ -91,6 +94,8 @@ pub fn dispatch(
                         dc.attrs = attrs;
                     }
                     mirror::refresh(&mut shared, args[0]);
+                    let shared = &mut *shared;
+                    shared.gdi.free_orphan_bits(&shared.heap);
                     ok(1)
                 }
                 None => ok(0),
@@ -673,10 +678,11 @@ pub fn dispatch(
             // has it selected (its program may draw there yet). They were
             // never given back: each backing store Qt made and deleted as
             // VLC looped a clip stayed, until CreateDIBSection failed.
+            // A selected one's go back once it is deselected or its DC
+            // deleted (#1365).
             if let GdiObject::Bitmap(Bitmap { dib: Some(section), .. }) = &object {
-                if !shared.gdi.dcs.values().any(|dc| dc.attrs.bitmap == handle) {
-                    shared.heap.free(section.bits);
-                }
+                shared.gdi.orphan_bits.push((handle, section.bits));
+                shared.gdi.free_orphan_bits(&shared.heap);
             }
             ok(1)
         }
@@ -721,6 +727,8 @@ pub fn dispatch(
             if kind == 7 {
                 // (A mirrored DC mirrors in its new bitmap's width.)
                 mirror::refresh(shared, hdc);
+                // A deleted section deselected: its bits go (#1365).
+                shared.gdi.free_orphan_bits(&shared.heap);
             }
             ok(previous)
         }
