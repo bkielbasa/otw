@@ -1,0 +1,392 @@
+arial text tm H 18 ascent 15
+arial text GetTextExtentPoint32W "": ret 1 cx 0 cy 0
+arial text GetTextExtentPoint32A "": ret 1 cx 0 cy 0
+arial text GetTextExtentPointW "": ret 1 cx 0 cy 0
+arial text GetTextExtentPointA "": ret 1 cx 0 cy 0
+arial text GetTextExtentExPointW(max 0,fit,dx) "": ret 1 cx 0 cy 0 fit 0 dx 7777
+arial text GetTextExtentExPointW(max 0,nofit,nodx) "": ret 1 cx 0 cy 0
+arial text GetTextExtentExPointA(max 0,fit,dx) "": ret 1 cx 0 cy 0 fit 0 dx 7777
+arial text GetTextExtentExPointA(max 0,nofit,nodx) "": ret 1 cx 0 cy 0
+arial text GetTextExtentExPointW(max 100,fit,dx) "": ret 1 cx 0 cy 0 fit 0 dx 7777
+arial text GetTextExtentExPointW(max 100,nofit,nodx) "": ret 1 cx 0 cy 0
+arial text GetTextExtentExPointA(max 100,fit,dx) "": ret 1 cx 0 cy 0 fit 0 dx 7777
+arial text GetTextExtentExPointA(max 100,nofit,nodx) "": ret 1 cx 0 cy 0
+arial text GetTextExtentPointI(0 glyphs) "": ret 1 cx 0 cy 0
+arial text GetTextExtentPointI(NULL,0) "": ret 1 cx 0 cy 0
+arial text GetTextExtentExPointI(0 glyphs,max 0,fit,dx) "": ret 1 cx 0 cy 0 fit 0 dx 7777
+arial text GetTextExtentExPointI(0 glyphs,max 100,fit,dx) "": ret 1 cx 0 cy 0 fit 0 dx 7777
+arial text GetTextExtentExPointI(NULL,max 100,nofit) "": ret 1 cx 0 cy 0
+arial text GetTabbedTextExtentW "": ret 0x120000 cx 0 cy 18
+arial text GetTabbedTextExtentA "": ret 0x0 cx 0 cy 0
+arial text DrawTextW(count 0,multi) "": ret 1 rect 0 0 0 0
+arial text DrawTextW(count -1,multi) "": ret 1 rect 0 0 0 0
+arial text DrawTextW(count 0,SINGLELINE) "": ret 18 rect 0 0 0 18
+arial text DrawTextW(count -1,SINGLELINE) "": ret 18 rect 0 0 0 18
+arial text DrawTextA(count 0,multi) "": ret 0 rect 0 0 100 100
+arial text ScriptStringAnalyse "": hr 0x80070057
+arial text GetTextExtentPoint32W NULL: ret 1 cx 0 cy 0
+arial text GetTextExtentPoint32A NULL: ret 1 cx 0 cy 0
+arial text GetTextExtentPointW NULL: ret 1 cx 0 cy 0
+arial text GetTextExtentPointA NULL: ret 1 cx 0 cy 0
+arial text GetTextExtentExPointW(max 0,fit,dx) NULL: ret 1 cx 0 cy 0 fit 0 dx 7777
+arial text GetTextExtentExPointW(max 0,nofit,nodx) NULL: ret 1 cx 0 cy 0
+arial text GetTextExtentExPointA(max 0,fit,dx) NULL: ret 1 cx 0 cy 0 fit 0 dx 7777
+arial text GetTextExtentExPointA(max 0,nofit,nodx) NULL: ret 1 cx 0 cy 0
+arial text GetTextExtentExPointW(max 100,fit,dx) NULL: ret 1 cx 0 cy 0 fit 0 dx 7777
+arial text GetTextExtentExPointW(max 100,nofit,nodx) NULL: ret 1 cx 0 cy 0
+arial text GetTextExtentExPointA(max 100,fit,dx) NULL: ret 1 cx 0 cy 0 fit 0 dx 7777
+arial text GetTextExtentExPointA(max 100,nofit,nodx) NULL: ret 1 cx 0 cy 0
+arial text GetTextExtentPointI(0 glyphs) NULL: ret 1 cx 0 cy 0
+arial text GetTextExtentPointI(NULL,0) NULL: ret 1 cx 0 cy 0
+arial text GetTextExtentExPointI(0 glyphs,max 0,fit,dx) NULL: ret 1 cx 0 cy 0 fit 0 dx 7777
+arial text GetTextExtentExPointI(0 glyphs,max 100,fit,dx) NULL: ret 1 cx 0 cy 0 fit 0 dx 7777
+arial text GetTextExtentExPointI(NULL,max 100,nofit) NULL: ret 1 cx 0 cy 0
+arial text GetTabbedTextExtentW NULL: ret 0x0 cx 0 cy 0
+arial text GetTabbedTextExtentA NULL: ret 0x0 cx 0 cy 0
+arial text DrawTextW(count 0,multi) NULL: ret 0 rect 0 0 100 100
+arial text DrawTextW(count 0,SINGLELINE) NULL: ret 0 rect 0 0 100 100
+arial text DrawTextA(count 0,multi) NULL: ret 0 rect 0 0 100 100
+arial text ScriptStringAnalyse NULL: hr 0x80070057
+arial aniso2x3 tm H 18 ascent 15
+arial aniso2x3 GetTextExtentPoint32W "": ret 1 cx 0 cy 0
+arial aniso2x3 GetTextExtentPoint32A "": ret 1 cx 0 cy 0
+arial aniso2x3 GetTextExtentPointW "": ret 1 cx 0 cy 0
+arial aniso2x3 GetTextExtentPointA "": ret 1 cx 0 cy 0
+arial aniso2x3 GetTextExtentExPointW(max 0,fit,dx) "": ret 1 cx 0 cy 0 fit 0 dx 7777
+arial aniso2x3 GetTextExtentExPointW(max 0,nofit,nodx) "": ret 1 cx 0 cy 0
+arial aniso2x3 GetTextExtentExPointA(max 0,fit,dx) "": ret 1 cx 0 cy 0 fit 0 dx 7777
+arial aniso2x3 GetTextExtentExPointA(max 0,nofit,nodx) "": ret 1 cx 0 cy 0
+arial aniso2x3 GetTextExtentExPointW(max 100,fit,dx) "": ret 1 cx 0 cy 0 fit 0 dx 7777
+arial aniso2x3 GetTextExtentExPointW(max 100,nofit,nodx) "": ret 1 cx 0 cy 0
+arial aniso2x3 GetTextExtentExPointA(max 100,fit,dx) "": ret 1 cx 0 cy 0 fit 0 dx 7777
+arial aniso2x3 GetTextExtentExPointA(max 100,nofit,nodx) "": ret 1 cx 0 cy 0
+arial aniso2x3 GetTextExtentPointI(0 glyphs) "": ret 1 cx 0 cy 0
+arial aniso2x3 GetTextExtentPointI(NULL,0) "": ret 1 cx 0 cy 0
+arial aniso2x3 GetTextExtentExPointI(0 glyphs,max 0,fit,dx) "": ret 1 cx 0 cy 0 fit 0 dx 7777
+arial aniso2x3 GetTextExtentExPointI(0 glyphs,max 100,fit,dx) "": ret 1 cx 0 cy 0 fit 0 dx 7777
+arial aniso2x3 GetTextExtentExPointI(NULL,max 100,nofit) "": ret 1 cx 0 cy 0
+arial aniso2x3 GetTabbedTextExtentW "": ret 0x120000 cx 0 cy 18
+arial aniso2x3 GetTabbedTextExtentA "": ret 0x0 cx 0 cy 0
+arial aniso2x3 DrawTextW(count 0,multi) "": ret 1 rect 0 0 0 0
+arial aniso2x3 DrawTextW(count -1,multi) "": ret 1 rect 0 0 0 0
+arial aniso2x3 DrawTextW(count 0,SINGLELINE) "": ret 18 rect 0 0 0 18
+arial aniso2x3 DrawTextW(count -1,SINGLELINE) "": ret 18 rect 0 0 0 18
+arial aniso2x3 DrawTextA(count 0,multi) "": ret 0 rect 0 0 100 100
+arial aniso2x3 ScriptStringAnalyse "": hr 0x80070057
+arial aniso2x3 GetTextExtentPoint32W NULL: ret 1 cx 0 cy 0
+arial aniso2x3 GetTextExtentPoint32A NULL: ret 1 cx 0 cy 0
+arial aniso2x3 GetTextExtentPointW NULL: ret 1 cx 0 cy 0
+arial aniso2x3 GetTextExtentPointA NULL: ret 1 cx 0 cy 0
+arial aniso2x3 GetTextExtentExPointW(max 0,fit,dx) NULL: ret 1 cx 0 cy 0 fit 0 dx 7777
+arial aniso2x3 GetTextExtentExPointW(max 0,nofit,nodx) NULL: ret 1 cx 0 cy 0
+arial aniso2x3 GetTextExtentExPointA(max 0,fit,dx) NULL: ret 1 cx 0 cy 0 fit 0 dx 7777
+arial aniso2x3 GetTextExtentExPointA(max 0,nofit,nodx) NULL: ret 1 cx 0 cy 0
+arial aniso2x3 GetTextExtentExPointW(max 100,fit,dx) NULL: ret 1 cx 0 cy 0 fit 0 dx 7777
+arial aniso2x3 GetTextExtentExPointW(max 100,nofit,nodx) NULL: ret 1 cx 0 cy 0
+arial aniso2x3 GetTextExtentExPointA(max 100,fit,dx) NULL: ret 1 cx 0 cy 0 fit 0 dx 7777
+arial aniso2x3 GetTextExtentExPointA(max 100,nofit,nodx) NULL: ret 1 cx 0 cy 0
+arial aniso2x3 GetTextExtentPointI(0 glyphs) NULL: ret 1 cx 0 cy 0
+arial aniso2x3 GetTextExtentPointI(NULL,0) NULL: ret 1 cx 0 cy 0
+arial aniso2x3 GetTextExtentExPointI(0 glyphs,max 0,fit,dx) NULL: ret 1 cx 0 cy 0 fit 0 dx 7777
+arial aniso2x3 GetTextExtentExPointI(0 glyphs,max 100,fit,dx) NULL: ret 1 cx 0 cy 0 fit 0 dx 7777
+arial aniso2x3 GetTextExtentExPointI(NULL,max 100,nofit) NULL: ret 1 cx 0 cy 0
+arial aniso2x3 GetTabbedTextExtentW NULL: ret 0x0 cx 0 cy 0
+arial aniso2x3 GetTabbedTextExtentA NULL: ret 0x0 cx 0 cy 0
+arial aniso2x3 DrawTextW(count 0,multi) NULL: ret 0 rect 0 0 100 100
+arial aniso2x3 DrawTextW(count 0,SINGLELINE) NULL: ret 0 rect 0 0 100 100
+arial aniso2x3 DrawTextA(count 0,multi) NULL: ret 0 rect 0 0 100 100
+arial aniso2x3 ScriptStringAnalyse NULL: hr 0x80070057
+mssans text tm H 16 ascent 13
+mssans text GetTextExtentPoint32W "": ret 1 cx 0 cy 0
+mssans text GetTextExtentPoint32A "": ret 1 cx 0 cy 0
+mssans text GetTextExtentPointW "": ret 1 cx 0 cy 0
+mssans text GetTextExtentPointA "": ret 1 cx 0 cy 0
+mssans text GetTextExtentExPointW(max 0,fit,dx) "": ret 1 cx 0 cy 0 fit 0 dx 7777
+mssans text GetTextExtentExPointW(max 0,nofit,nodx) "": ret 1 cx 0 cy 0
+mssans text GetTextExtentExPointA(max 0,fit,dx) "": ret 1 cx 0 cy 0 fit 0 dx 7777
+mssans text GetTextExtentExPointA(max 0,nofit,nodx) "": ret 1 cx 0 cy 0
+mssans text GetTextExtentExPointW(max 100,fit,dx) "": ret 1 cx 0 cy 0 fit 0 dx 7777
+mssans text GetTextExtentExPointW(max 100,nofit,nodx) "": ret 1 cx 0 cy 0
+mssans text GetTextExtentExPointA(max 100,fit,dx) "": ret 1 cx 0 cy 0 fit 0 dx 7777
+mssans text GetTextExtentExPointA(max 100,nofit,nodx) "": ret 1 cx 0 cy 0
+mssans text GetTextExtentPointI(0 glyphs) "": ret 1 cx 0 cy 0
+mssans text GetTextExtentPointI(NULL,0) "": ret 1 cx 0 cy 0
+mssans text GetTextExtentExPointI(0 glyphs,max 0,fit,dx) "": ret 1 cx 0 cy 0 fit 0 dx 7777
+mssans text GetTextExtentExPointI(0 glyphs,max 100,fit,dx) "": ret 1 cx 0 cy 0 fit 0 dx 7777
+mssans text GetTextExtentExPointI(NULL,max 100,nofit) "": ret 1 cx 0 cy 0
+mssans text GetTabbedTextExtentW "": ret 0x100000 cx 0 cy 16
+mssans text GetTabbedTextExtentA "": ret 0x0 cx 0 cy 0
+mssans text DrawTextW(count 0,multi) "": ret 1 rect 0 0 0 0
+mssans text DrawTextW(count -1,multi) "": ret 1 rect 0 0 0 0
+mssans text DrawTextW(count 0,SINGLELINE) "": ret 16 rect 0 0 0 16
+mssans text DrawTextW(count -1,SINGLELINE) "": ret 16 rect 0 0 0 16
+mssans text DrawTextA(count 0,multi) "": ret 0 rect 0 0 100 100
+mssans text ScriptStringAnalyse "": hr 0x80070057
+mssans text GetTextExtentPoint32W NULL: ret 1 cx 0 cy 0
+mssans text GetTextExtentPoint32A NULL: ret 1 cx 0 cy 0
+mssans text GetTextExtentPointW NULL: ret 1 cx 0 cy 0
+mssans text GetTextExtentPointA NULL: ret 1 cx 0 cy 0
+mssans text GetTextExtentExPointW(max 0,fit,dx) NULL: ret 1 cx 0 cy 0 fit 0 dx 7777
+mssans text GetTextExtentExPointW(max 0,nofit,nodx) NULL: ret 1 cx 0 cy 0
+mssans text GetTextExtentExPointA(max 0,fit,dx) NULL: ret 1 cx 0 cy 0 fit 0 dx 7777
+mssans text GetTextExtentExPointA(max 0,nofit,nodx) NULL: ret 1 cx 0 cy 0
+mssans text GetTextExtentExPointW(max 100,fit,dx) NULL: ret 1 cx 0 cy 0 fit 0 dx 7777
+mssans text GetTextExtentExPointW(max 100,nofit,nodx) NULL: ret 1 cx 0 cy 0
+mssans text GetTextExtentExPointA(max 100,fit,dx) NULL: ret 1 cx 0 cy 0 fit 0 dx 7777
+mssans text GetTextExtentExPointA(max 100,nofit,nodx) NULL: ret 1 cx 0 cy 0
+mssans text GetTextExtentPointI(0 glyphs) NULL: ret 1 cx 0 cy 0
+mssans text GetTextExtentPointI(NULL,0) NULL: ret 1 cx 0 cy 0
+mssans text GetTextExtentExPointI(0 glyphs,max 0,fit,dx) NULL: ret 1 cx 0 cy 0 fit 0 dx 7777
+mssans text GetTextExtentExPointI(0 glyphs,max 100,fit,dx) NULL: ret 1 cx 0 cy 0 fit 0 dx 7777
+mssans text GetTextExtentExPointI(NULL,max 100,nofit) NULL: ret 1 cx 0 cy 0
+mssans text GetTabbedTextExtentW NULL: ret 0x0 cx 0 cy 0
+mssans text GetTabbedTextExtentA NULL: ret 0x0 cx 0 cy 0
+mssans text DrawTextW(count 0,multi) NULL: ret 0 rect 0 0 100 100
+mssans text DrawTextW(count 0,SINGLELINE) NULL: ret 0 rect 0 0 100 100
+mssans text DrawTextA(count 0,multi) NULL: ret 0 rect 0 0 100 100
+mssans text ScriptStringAnalyse NULL: hr 0x80070057
+mssans aniso2x3 tm H 16 ascent 13
+mssans aniso2x3 GetTextExtentPoint32W "": ret 1 cx 0 cy 0
+mssans aniso2x3 GetTextExtentPoint32A "": ret 1 cx 0 cy 0
+mssans aniso2x3 GetTextExtentPointW "": ret 1 cx 0 cy 0
+mssans aniso2x3 GetTextExtentPointA "": ret 1 cx 0 cy 0
+mssans aniso2x3 GetTextExtentExPointW(max 0,fit,dx) "": ret 1 cx 0 cy 0 fit 0 dx 7777
+mssans aniso2x3 GetTextExtentExPointW(max 0,nofit,nodx) "": ret 1 cx 0 cy 0
+mssans aniso2x3 GetTextExtentExPointA(max 0,fit,dx) "": ret 1 cx 0 cy 0 fit 0 dx 7777
+mssans aniso2x3 GetTextExtentExPointA(max 0,nofit,nodx) "": ret 1 cx 0 cy 0
+mssans aniso2x3 GetTextExtentExPointW(max 100,fit,dx) "": ret 1 cx 0 cy 0 fit 0 dx 7777
+mssans aniso2x3 GetTextExtentExPointW(max 100,nofit,nodx) "": ret 1 cx 0 cy 0
+mssans aniso2x3 GetTextExtentExPointA(max 100,fit,dx) "": ret 1 cx 0 cy 0 fit 0 dx 7777
+mssans aniso2x3 GetTextExtentExPointA(max 100,nofit,nodx) "": ret 1 cx 0 cy 0
+mssans aniso2x3 GetTextExtentPointI(0 glyphs) "": ret 1 cx 0 cy 0
+mssans aniso2x3 GetTextExtentPointI(NULL,0) "": ret 1 cx 0 cy 0
+mssans aniso2x3 GetTextExtentExPointI(0 glyphs,max 0,fit,dx) "": ret 1 cx 0 cy 0 fit 0 dx 7777
+mssans aniso2x3 GetTextExtentExPointI(0 glyphs,max 100,fit,dx) "": ret 1 cx 0 cy 0 fit 0 dx 7777
+mssans aniso2x3 GetTextExtentExPointI(NULL,max 100,nofit) "": ret 1 cx 0 cy 0
+mssans aniso2x3 GetTabbedTextExtentW "": ret 0x100000 cx 0 cy 16
+mssans aniso2x3 GetTabbedTextExtentA "": ret 0x0 cx 0 cy 0
+mssans aniso2x3 DrawTextW(count 0,multi) "": ret 1 rect 0 0 0 0
+mssans aniso2x3 DrawTextW(count -1,multi) "": ret 1 rect 0 0 0 0
+mssans aniso2x3 DrawTextW(count 0,SINGLELINE) "": ret 16 rect 0 0 0 16
+mssans aniso2x3 DrawTextW(count -1,SINGLELINE) "": ret 16 rect 0 0 0 16
+mssans aniso2x3 DrawTextA(count 0,multi) "": ret 0 rect 0 0 100 100
+mssans aniso2x3 ScriptStringAnalyse "": hr 0x80070057
+mssans aniso2x3 GetTextExtentPoint32W NULL: ret 1 cx 0 cy 0
+mssans aniso2x3 GetTextExtentPoint32A NULL: ret 1 cx 0 cy 0
+mssans aniso2x3 GetTextExtentPointW NULL: ret 1 cx 0 cy 0
+mssans aniso2x3 GetTextExtentPointA NULL: ret 1 cx 0 cy 0
+mssans aniso2x3 GetTextExtentExPointW(max 0,fit,dx) NULL: ret 1 cx 0 cy 0 fit 0 dx 7777
+mssans aniso2x3 GetTextExtentExPointW(max 0,nofit,nodx) NULL: ret 1 cx 0 cy 0
+mssans aniso2x3 GetTextExtentExPointA(max 0,fit,dx) NULL: ret 1 cx 0 cy 0 fit 0 dx 7777
+mssans aniso2x3 GetTextExtentExPointA(max 0,nofit,nodx) NULL: ret 1 cx 0 cy 0
+mssans aniso2x3 GetTextExtentExPointW(max 100,fit,dx) NULL: ret 1 cx 0 cy 0 fit 0 dx 7777
+mssans aniso2x3 GetTextExtentExPointW(max 100,nofit,nodx) NULL: ret 1 cx 0 cy 0
+mssans aniso2x3 GetTextExtentExPointA(max 100,fit,dx) NULL: ret 1 cx 0 cy 0 fit 0 dx 7777
+mssans aniso2x3 GetTextExtentExPointA(max 100,nofit,nodx) NULL: ret 1 cx 0 cy 0
+mssans aniso2x3 GetTextExtentPointI(0 glyphs) NULL: ret 1 cx 0 cy 0
+mssans aniso2x3 GetTextExtentPointI(NULL,0) NULL: ret 1 cx 0 cy 0
+mssans aniso2x3 GetTextExtentExPointI(0 glyphs,max 0,fit,dx) NULL: ret 1 cx 0 cy 0 fit 0 dx 7777
+mssans aniso2x3 GetTextExtentExPointI(0 glyphs,max 100,fit,dx) NULL: ret 1 cx 0 cy 0 fit 0 dx 7777
+mssans aniso2x3 GetTextExtentExPointI(NULL,max 100,nofit) NULL: ret 1 cx 0 cy 0
+mssans aniso2x3 GetTabbedTextExtentW NULL: ret 0x0 cx 0 cy 0
+mssans aniso2x3 GetTabbedTextExtentA NULL: ret 0x0 cx 0 cy 0
+mssans aniso2x3 DrawTextW(count 0,multi) NULL: ret 0 rect 0 0 100 100
+mssans aniso2x3 DrawTextW(count 0,SINGLELINE) NULL: ret 0 rect 0 0 100 100
+mssans aniso2x3 DrawTextA(count 0,multi) NULL: ret 0 rect 0 0 100 100
+mssans aniso2x3 ScriptStringAnalyse NULL: hr 0x80070057
+system text tm H 16 ascent 13
+system text GetTextExtentPoint32W "": ret 1 cx 0 cy 0
+system text GetTextExtentPoint32A "": ret 1 cx 0 cy 0
+system text GetTextExtentPointW "": ret 1 cx 0 cy 0
+system text GetTextExtentPointA "": ret 1 cx 0 cy 0
+system text GetTextExtentExPointW(max 0,fit,dx) "": ret 1 cx 0 cy 0 fit 0 dx 7777
+system text GetTextExtentExPointW(max 0,nofit,nodx) "": ret 1 cx 0 cy 0
+system text GetTextExtentExPointA(max 0,fit,dx) "": ret 1 cx 0 cy 0 fit 0 dx 7777
+system text GetTextExtentExPointA(max 0,nofit,nodx) "": ret 1 cx 0 cy 0
+system text GetTextExtentExPointW(max 100,fit,dx) "": ret 1 cx 0 cy 0 fit 0 dx 7777
+system text GetTextExtentExPointW(max 100,nofit,nodx) "": ret 1 cx 0 cy 0
+system text GetTextExtentExPointA(max 100,fit,dx) "": ret 1 cx 0 cy 0 fit 0 dx 7777
+system text GetTextExtentExPointA(max 100,nofit,nodx) "": ret 1 cx 0 cy 0
+system text GetTextExtentPointI(0 glyphs) "": ret 1 cx 0 cy 0
+system text GetTextExtentPointI(NULL,0) "": ret 1 cx 0 cy 0
+system text GetTextExtentExPointI(0 glyphs,max 0,fit,dx) "": ret 1 cx 0 cy 0 fit 0 dx 7777
+system text GetTextExtentExPointI(0 glyphs,max 100,fit,dx) "": ret 1 cx 0 cy 0 fit 0 dx 7777
+system text GetTextExtentExPointI(NULL,max 100,nofit) "": ret 1 cx 0 cy 0
+system text GetTabbedTextExtentW "": ret 0x100000 cx 0 cy 16
+system text GetTabbedTextExtentA "": ret 0x0 cx 0 cy 0
+system text DrawTextW(count 0,multi) "": ret 1 rect 0 0 0 0
+system text DrawTextW(count -1,multi) "": ret 1 rect 0 0 0 0
+system text DrawTextW(count 0,SINGLELINE) "": ret 16 rect 0 0 0 16
+system text DrawTextW(count -1,SINGLELINE) "": ret 16 rect 0 0 0 16
+system text DrawTextA(count 0,multi) "": ret 0 rect 0 0 100 100
+system text ScriptStringAnalyse "": hr 0x80070057
+system text GetTextExtentPoint32W NULL: ret 1 cx 0 cy 0
+system text GetTextExtentPoint32A NULL: ret 1 cx 0 cy 0
+system text GetTextExtentPointW NULL: ret 1 cx 0 cy 0
+system text GetTextExtentPointA NULL: ret 1 cx 0 cy 0
+system text GetTextExtentExPointW(max 0,fit,dx) NULL: ret 1 cx 0 cy 0 fit 0 dx 7777
+system text GetTextExtentExPointW(max 0,nofit,nodx) NULL: ret 1 cx 0 cy 0
+system text GetTextExtentExPointA(max 0,fit,dx) NULL: ret 1 cx 0 cy 0 fit 0 dx 7777
+system text GetTextExtentExPointA(max 0,nofit,nodx) NULL: ret 1 cx 0 cy 0
+system text GetTextExtentExPointW(max 100,fit,dx) NULL: ret 1 cx 0 cy 0 fit 0 dx 7777
+system text GetTextExtentExPointW(max 100,nofit,nodx) NULL: ret 1 cx 0 cy 0
+system text GetTextExtentExPointA(max 100,fit,dx) NULL: ret 1 cx 0 cy 0 fit 0 dx 7777
+system text GetTextExtentExPointA(max 100,nofit,nodx) NULL: ret 1 cx 0 cy 0
+system text GetTextExtentPointI(0 glyphs) NULL: ret 1 cx 0 cy 0
+system text GetTextExtentPointI(NULL,0) NULL: ret 1 cx 0 cy 0
+system text GetTextExtentExPointI(0 glyphs,max 0,fit,dx) NULL: ret 1 cx 0 cy 0 fit 0 dx 7777
+system text GetTextExtentExPointI(0 glyphs,max 100,fit,dx) NULL: ret 1 cx 0 cy 0 fit 0 dx 7777
+system text GetTextExtentExPointI(NULL,max 100,nofit) NULL: ret 1 cx 0 cy 0
+system text GetTabbedTextExtentW NULL: ret 0x0 cx 0 cy 0
+system text GetTabbedTextExtentA NULL: ret 0x0 cx 0 cy 0
+system text DrawTextW(count 0,multi) NULL: ret 0 rect 0 0 100 100
+system text DrawTextW(count 0,SINGLELINE) NULL: ret 0 rect 0 0 100 100
+system text DrawTextA(count 0,multi) NULL: ret 0 rect 0 0 100 100
+system text ScriptStringAnalyse NULL: hr 0x80070057
+system aniso2x3 tm H 5 ascent 4
+system aniso2x3 GetTextExtentPoint32W "": ret 1 cx 0 cy 0
+system aniso2x3 GetTextExtentPoint32A "": ret 1 cx 0 cy 0
+system aniso2x3 GetTextExtentPointW "": ret 1 cx 0 cy 0
+system aniso2x3 GetTextExtentPointA "": ret 1 cx 0 cy 0
+system aniso2x3 GetTextExtentExPointW(max 0,fit,dx) "": ret 1 cx 0 cy 0 fit 0 dx 7777
+system aniso2x3 GetTextExtentExPointW(max 0,nofit,nodx) "": ret 1 cx 0 cy 0
+system aniso2x3 GetTextExtentExPointA(max 0,fit,dx) "": ret 1 cx 0 cy 0 fit 0 dx 7777
+system aniso2x3 GetTextExtentExPointA(max 0,nofit,nodx) "": ret 1 cx 0 cy 0
+system aniso2x3 GetTextExtentExPointW(max 100,fit,dx) "": ret 1 cx 0 cy 0 fit 0 dx 7777
+system aniso2x3 GetTextExtentExPointW(max 100,nofit,nodx) "": ret 1 cx 0 cy 0
+system aniso2x3 GetTextExtentExPointA(max 100,fit,dx) "": ret 1 cx 0 cy 0 fit 0 dx 7777
+system aniso2x3 GetTextExtentExPointA(max 100,nofit,nodx) "": ret 1 cx 0 cy 0
+system aniso2x3 GetTextExtentPointI(0 glyphs) "": ret 1 cx 0 cy 0
+system aniso2x3 GetTextExtentPointI(NULL,0) "": ret 1 cx 0 cy 0
+system aniso2x3 GetTextExtentExPointI(0 glyphs,max 0,fit,dx) "": ret 1 cx 0 cy 0 fit 0 dx 7777
+system aniso2x3 GetTextExtentExPointI(0 glyphs,max 100,fit,dx) "": ret 1 cx 0 cy 0 fit 0 dx 7777
+system aniso2x3 GetTextExtentExPointI(NULL,max 100,nofit) "": ret 1 cx 0 cy 0
+system aniso2x3 GetTabbedTextExtentW "": ret 0x50000 cx 0 cy 5
+system aniso2x3 GetTabbedTextExtentA "": ret 0x0 cx 0 cy 0
+system aniso2x3 DrawTextW(count 0,multi) "": ret 1 rect 0 0 0 0
+system aniso2x3 DrawTextW(count -1,multi) "": ret 1 rect 0 0 0 0
+system aniso2x3 DrawTextW(count 0,SINGLELINE) "": ret 5 rect 0 0 0 5
+system aniso2x3 DrawTextW(count -1,SINGLELINE) "": ret 5 rect 0 0 0 5
+system aniso2x3 DrawTextA(count 0,multi) "": ret 0 rect 0 0 100 100
+system aniso2x3 ScriptStringAnalyse "": hr 0x80070057
+system aniso2x3 GetTextExtentPoint32W NULL: ret 1 cx 0 cy 0
+system aniso2x3 GetTextExtentPoint32A NULL: ret 1 cx 0 cy 0
+system aniso2x3 GetTextExtentPointW NULL: ret 1 cx 0 cy 0
+system aniso2x3 GetTextExtentPointA NULL: ret 1 cx 0 cy 0
+system aniso2x3 GetTextExtentExPointW(max 0,fit,dx) NULL: ret 1 cx 0 cy 0 fit 0 dx 7777
+system aniso2x3 GetTextExtentExPointW(max 0,nofit,nodx) NULL: ret 1 cx 0 cy 0
+system aniso2x3 GetTextExtentExPointA(max 0,fit,dx) NULL: ret 1 cx 0 cy 0 fit 0 dx 7777
+system aniso2x3 GetTextExtentExPointA(max 0,nofit,nodx) NULL: ret 1 cx 0 cy 0
+system aniso2x3 GetTextExtentExPointW(max 100,fit,dx) NULL: ret 1 cx 0 cy 0 fit 0 dx 7777
+system aniso2x3 GetTextExtentExPointW(max 100,nofit,nodx) NULL: ret 1 cx 0 cy 0
+system aniso2x3 GetTextExtentExPointA(max 100,fit,dx) NULL: ret 1 cx 0 cy 0 fit 0 dx 7777
+system aniso2x3 GetTextExtentExPointA(max 100,nofit,nodx) NULL: ret 1 cx 0 cy 0
+system aniso2x3 GetTextExtentPointI(0 glyphs) NULL: ret 1 cx 0 cy 0
+system aniso2x3 GetTextExtentPointI(NULL,0) NULL: ret 1 cx 0 cy 0
+system aniso2x3 GetTextExtentExPointI(0 glyphs,max 0,fit,dx) NULL: ret 1 cx 0 cy 0 fit 0 dx 7777
+system aniso2x3 GetTextExtentExPointI(0 glyphs,max 100,fit,dx) NULL: ret 1 cx 0 cy 0 fit 0 dx 7777
+system aniso2x3 GetTextExtentExPointI(NULL,max 100,nofit) NULL: ret 1 cx 0 cy 0
+system aniso2x3 GetTabbedTextExtentW NULL: ret 0x0 cx 0 cy 0
+system aniso2x3 GetTabbedTextExtentA NULL: ret 0x0 cx 0 cy 0
+system aniso2x3 DrawTextW(count 0,multi) NULL: ret 0 rect 0 0 100 100
+system aniso2x3 DrawTextW(count 0,SINGLELINE) NULL: ret 0 rect 0 0 100 100
+system aniso2x3 DrawTextA(count 0,multi) NULL: ret 0 rect 0 0 100 100
+system aniso2x3 ScriptStringAnalyse NULL: hr 0x80070057
+guifont text tm H 13 ascent 11
+guifont text GetTextExtentPoint32W "": ret 1 cx 0 cy 0
+guifont text GetTextExtentPoint32A "": ret 1 cx 0 cy 0
+guifont text GetTextExtentPointW "": ret 1 cx 0 cy 0
+guifont text GetTextExtentPointA "": ret 1 cx 0 cy 0
+guifont text GetTextExtentExPointW(max 0,fit,dx) "": ret 1 cx 0 cy 0 fit 0 dx 7777
+guifont text GetTextExtentExPointW(max 0,nofit,nodx) "": ret 1 cx 0 cy 0
+guifont text GetTextExtentExPointA(max 0,fit,dx) "": ret 1 cx 0 cy 0 fit 0 dx 7777
+guifont text GetTextExtentExPointA(max 0,nofit,nodx) "": ret 1 cx 0 cy 0
+guifont text GetTextExtentExPointW(max 100,fit,dx) "": ret 1 cx 0 cy 0 fit 0 dx 7777
+guifont text GetTextExtentExPointW(max 100,nofit,nodx) "": ret 1 cx 0 cy 0
+guifont text GetTextExtentExPointA(max 100,fit,dx) "": ret 1 cx 0 cy 0 fit 0 dx 7777
+guifont text GetTextExtentExPointA(max 100,nofit,nodx) "": ret 1 cx 0 cy 0
+guifont text GetTextExtentPointI(0 glyphs) "": ret 1 cx 0 cy 0
+guifont text GetTextExtentPointI(NULL,0) "": ret 1 cx 0 cy 0
+guifont text GetTextExtentExPointI(0 glyphs,max 0,fit,dx) "": ret 1 cx 0 cy 0 fit 0 dx 7777
+guifont text GetTextExtentExPointI(0 glyphs,max 100,fit,dx) "": ret 1 cx 0 cy 0 fit 0 dx 7777
+guifont text GetTextExtentExPointI(NULL,max 100,nofit) "": ret 1 cx 0 cy 0
+guifont text GetTabbedTextExtentW "": ret 0xd0000 cx 0 cy 13
+guifont text GetTabbedTextExtentA "": ret 0x0 cx 0 cy 0
+guifont text DrawTextW(count 0,multi) "": ret 1 rect 0 0 0 0
+guifont text DrawTextW(count -1,multi) "": ret 1 rect 0 0 0 0
+guifont text DrawTextW(count 0,SINGLELINE) "": ret 13 rect 0 0 0 13
+guifont text DrawTextW(count -1,SINGLELINE) "": ret 13 rect 0 0 0 13
+guifont text DrawTextA(count 0,multi) "": ret 0 rect 0 0 100 100
+guifont text ScriptStringAnalyse "": hr 0x80070057
+guifont text GetTextExtentPoint32W NULL: ret 1 cx 0 cy 0
+guifont text GetTextExtentPoint32A NULL: ret 1 cx 0 cy 0
+guifont text GetTextExtentPointW NULL: ret 1 cx 0 cy 0
+guifont text GetTextExtentPointA NULL: ret 1 cx 0 cy 0
+guifont text GetTextExtentExPointW(max 0,fit,dx) NULL: ret 1 cx 0 cy 0 fit 0 dx 7777
+guifont text GetTextExtentExPointW(max 0,nofit,nodx) NULL: ret 1 cx 0 cy 0
+guifont text GetTextExtentExPointA(max 0,fit,dx) NULL: ret 1 cx 0 cy 0 fit 0 dx 7777
+guifont text GetTextExtentExPointA(max 0,nofit,nodx) NULL: ret 1 cx 0 cy 0
+guifont text GetTextExtentExPointW(max 100,fit,dx) NULL: ret 1 cx 0 cy 0 fit 0 dx 7777
+guifont text GetTextExtentExPointW(max 100,nofit,nodx) NULL: ret 1 cx 0 cy 0
+guifont text GetTextExtentExPointA(max 100,fit,dx) NULL: ret 1 cx 0 cy 0 fit 0 dx 7777
+guifont text GetTextExtentExPointA(max 100,nofit,nodx) NULL: ret 1 cx 0 cy 0
+guifont text GetTextExtentPointI(0 glyphs) NULL: ret 1 cx 0 cy 0
+guifont text GetTextExtentPointI(NULL,0) NULL: ret 1 cx 0 cy 0
+guifont text GetTextExtentExPointI(0 glyphs,max 0,fit,dx) NULL: ret 1 cx 0 cy 0 fit 0 dx 7777
+guifont text GetTextExtentExPointI(0 glyphs,max 100,fit,dx) NULL: ret 1 cx 0 cy 0 fit 0 dx 7777
+guifont text GetTextExtentExPointI(NULL,max 100,nofit) NULL: ret 1 cx 0 cy 0
+guifont text GetTabbedTextExtentW NULL: ret 0x0 cx 0 cy 0
+guifont text GetTabbedTextExtentA NULL: ret 0x0 cx 0 cy 0
+guifont text DrawTextW(count 0,multi) NULL: ret 0 rect 0 0 100 100
+guifont text DrawTextW(count 0,SINGLELINE) NULL: ret 0 rect 0 0 100 100
+guifont text DrawTextA(count 0,multi) NULL: ret 0 rect 0 0 100 100
+guifont text ScriptStringAnalyse NULL: hr 0x80070057
+guifont aniso2x3 tm H 13 ascent 10
+guifont aniso2x3 GetTextExtentPoint32W "": ret 1 cx 0 cy 0
+guifont aniso2x3 GetTextExtentPoint32A "": ret 1 cx 0 cy 0
+guifont aniso2x3 GetTextExtentPointW "": ret 1 cx 0 cy 0
+guifont aniso2x3 GetTextExtentPointA "": ret 1 cx 0 cy 0
+guifont aniso2x3 GetTextExtentExPointW(max 0,fit,dx) "": ret 1 cx 0 cy 0 fit 0 dx 7777
+guifont aniso2x3 GetTextExtentExPointW(max 0,nofit,nodx) "": ret 1 cx 0 cy 0
+guifont aniso2x3 GetTextExtentExPointA(max 0,fit,dx) "": ret 1 cx 0 cy 0 fit 0 dx 7777
+guifont aniso2x3 GetTextExtentExPointA(max 0,nofit,nodx) "": ret 1 cx 0 cy 0
+guifont aniso2x3 GetTextExtentExPointW(max 100,fit,dx) "": ret 1 cx 0 cy 0 fit 0 dx 7777
+guifont aniso2x3 GetTextExtentExPointW(max 100,nofit,nodx) "": ret 1 cx 0 cy 0
+guifont aniso2x3 GetTextExtentExPointA(max 100,fit,dx) "": ret 1 cx 0 cy 0 fit 0 dx 7777
+guifont aniso2x3 GetTextExtentExPointA(max 100,nofit,nodx) "": ret 1 cx 0 cy 0
+guifont aniso2x3 GetTextExtentPointI(0 glyphs) "": ret 1 cx 0 cy 0
+guifont aniso2x3 GetTextExtentPointI(NULL,0) "": ret 1 cx 0 cy 0
+guifont aniso2x3 GetTextExtentExPointI(0 glyphs,max 0,fit,dx) "": ret 1 cx 0 cy 0 fit 0 dx 7777
+guifont aniso2x3 GetTextExtentExPointI(0 glyphs,max 100,fit,dx) "": ret 1 cx 0 cy 0 fit 0 dx 7777
+guifont aniso2x3 GetTextExtentExPointI(NULL,max 100,nofit) "": ret 1 cx 0 cy 0
+guifont aniso2x3 GetTabbedTextExtentW "": ret 0xd0000 cx 0 cy 13
+guifont aniso2x3 GetTabbedTextExtentA "": ret 0x0 cx 0 cy 0
+guifont aniso2x3 DrawTextW(count 0,multi) "": ret 1 rect 0 0 0 0
+guifont aniso2x3 DrawTextW(count -1,multi) "": ret 1 rect 0 0 0 0
+guifont aniso2x3 DrawTextW(count 0,SINGLELINE) "": ret 13 rect 0 0 0 13
+guifont aniso2x3 DrawTextW(count -1,SINGLELINE) "": ret 13 rect 0 0 0 13
+guifont aniso2x3 DrawTextA(count 0,multi) "": ret 0 rect 0 0 100 100
+guifont aniso2x3 ScriptStringAnalyse "": hr 0x80070057
+guifont aniso2x3 GetTextExtentPoint32W NULL: ret 1 cx 0 cy 0
+guifont aniso2x3 GetTextExtentPoint32A NULL: ret 1 cx 0 cy 0
+guifont aniso2x3 GetTextExtentPointW NULL: ret 1 cx 0 cy 0
+guifont aniso2x3 GetTextExtentPointA NULL: ret 1 cx 0 cy 0
+guifont aniso2x3 GetTextExtentExPointW(max 0,fit,dx) NULL: ret 1 cx 0 cy 0 fit 0 dx 7777
+guifont aniso2x3 GetTextExtentExPointW(max 0,nofit,nodx) NULL: ret 1 cx 0 cy 0
+guifont aniso2x3 GetTextExtentExPointA(max 0,fit,dx) NULL: ret 1 cx 0 cy 0 fit 0 dx 7777
+guifont aniso2x3 GetTextExtentExPointA(max 0,nofit,nodx) NULL: ret 1 cx 0 cy 0
+guifont aniso2x3 GetTextExtentExPointW(max 100,fit,dx) NULL: ret 1 cx 0 cy 0 fit 0 dx 7777
+guifont aniso2x3 GetTextExtentExPointW(max 100,nofit,nodx) NULL: ret 1 cx 0 cy 0
+guifont aniso2x3 GetTextExtentExPointA(max 100,fit,dx) NULL: ret 1 cx 0 cy 0 fit 0 dx 7777
+guifont aniso2x3 GetTextExtentExPointA(max 100,nofit,nodx) NULL: ret 1 cx 0 cy 0
+guifont aniso2x3 GetTextExtentPointI(0 glyphs) NULL: ret 1 cx 0 cy 0
+guifont aniso2x3 GetTextExtentPointI(NULL,0) NULL: ret 1 cx 0 cy 0
+guifont aniso2x3 GetTextExtentExPointI(0 glyphs,max 0,fit,dx) NULL: ret 1 cx 0 cy 0 fit 0 dx 7777
+guifont aniso2x3 GetTextExtentExPointI(0 glyphs,max 100,fit,dx) NULL: ret 1 cx 0 cy 0 fit 0 dx 7777
+guifont aniso2x3 GetTextExtentExPointI(NULL,max 100,nofit) NULL: ret 1 cx 0 cy 0
+guifont aniso2x3 GetTabbedTextExtentW NULL: ret 0x0 cx 0 cy 0
+guifont aniso2x3 GetTabbedTextExtentA NULL: ret 0x0 cx 0 cy 0
+guifont aniso2x3 DrawTextW(count 0,multi) NULL: ret 0 rect 0 0 100 100
+guifont aniso2x3 DrawTextW(count 0,SINGLELINE) NULL: ret 0 rect 0 0 100 100
+guifont aniso2x3 DrawTextA(count 0,multi) NULL: ret 0 rect 0 0 100 100
+guifont aniso2x3 ScriptStringAnalyse NULL: hr 0x80070057

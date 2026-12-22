@@ -298,11 +298,13 @@ fn the_opaque_background_is_windows_where_the_text_is() {
             "rtl dejavuON |f | U: windows [389, 400, 401, 419] [11, 0], ours [389, 400, 402, 419] [11, 0]",
         ]
     );
-    // ((1550, 2690) before #1396: taken with OTW drawing at a nonzero
+    // (1784 before #1405, when the extent of "" was the font's height,
+    // not Windows' 0 by 0, and its lines were left out; (1550, 2690)
+    // before #1396: taken with OTW drawing at a nonzero
     // origin, where the scale read as two device points' difference made
     // MM_LOMETRIC's and MM_LOENGLISH's fonts look stretched; and before
     // #1390; (1605, 2797) before #1387.)
-    assert_eq!((same_text, cells_same), (1784, 3029));
+    assert_eq!((same_text, cells_same), (2204, 3029));
 }
 
 /// A mapping of -1 by 1 or 1 by -1 in GM_COMPATIBLE (#1387): TrueType
@@ -358,7 +360,7 @@ fn a_mirrored_dc_in_gm_advanced_runs_the_other_way() {
     let mut canvas = Canvas::new(&ctx, &mut memory, &CELL_FRAME);
     let (mut checked, mut wrong) = (0, Vec::new());
     let cases = windows_cells();
-    let cases = cases.iter().filter(|l| l.mode == "adv+rtl" && l.font != "mssans" && !l.text.is_empty() && !matches!(left_out(l), Some(1386 | 1389)));
+    let cases = cases.iter().filter(|l| l.mode == "adv+rtl" && l.font != "mssans" && !matches!(left_out(l), Some(1386 | 1389)));
     for line in cases {
         let ours = ours_cell(&ctx, &mut memory, &mut canvas, line);
         checked += 1;
@@ -382,5 +384,6 @@ fn a_mirrored_dc_in_gm_advanced_runs_the_other_way() {
             "dejavuON |Wf| U: windows [22, 19] [399, 400, 423, 419] [-22, 0], ours [22, 19] [398, 400, 423, 419] [-22, 0]",
         ]
     );
-    assert_eq!(checked, 98);
+    // (98 before #1405 took the lines of "" in.)
+    assert_eq!(checked, 114);
 }

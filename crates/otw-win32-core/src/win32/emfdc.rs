@@ -599,6 +599,11 @@ pub(crate) fn user_dib(memory: &mut dyn GuestMemory, bmi_va: u32, bits_va: u32, 
 
 /// Text's extent on a DC (GetTextExtentPoint32W).
 fn text_extent(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, chars: &[u16]) -> (i32, i32) {
+    // (No text: the font's height, where GetTextExtentPoint32W gives 0 by
+    // 0, #1405.)
+    if chars.is_empty() {
+        return crate::win32::gdi::text_extent(ctx, hdc, b"");
+    }
     let mut s = Scratch::new();
     let text: Vec<u8> = chars.iter().flat_map(|c| c.to_le_bytes()).collect();
     let (text, out) = (s.put(ctx, memory, &text), s.put(ctx, memory, &[0; 8]));

@@ -1013,8 +1013,8 @@ pub fn dispatch(
                         height = memory.read_u32(size + 4).unwrap_or(0) as i32;
                     }
                     if text.is_empty() {
-                        call(ctx, memory, "GDI32.dll", "GetTextExtentPoint32A", &[args[0], temp, 0, size]);
-                        height = memory.read_u32(size + 4).unwrap_or(0) as i32;
+                        // (The font's height: the extent API's of "" is 0, #1405.)
+                        height = crate::win32::gdi::text_extent(ctx, args[0], b"").1;
                     }
                     ctx.shared.borrow_mut().heap.free(temp);
                     (advances, height)

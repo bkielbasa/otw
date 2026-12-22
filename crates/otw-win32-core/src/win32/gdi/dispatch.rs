@@ -2213,7 +2213,8 @@ pub fn dispatch(
             let text = memory
                 .read_bytes(args[1], (args[2] as usize).min(4096))
                 .unwrap_or_default();
-            let (w, h) = text_extent(ctx, args[0], &text);
+            // (No text is no extent: 0 by 0, not the font's height, #1405.)
+            let (w, h) = if text.is_empty() { (0, 0) } else { text_extent(ctx, args[0], &text) };
             write_point(memory, args[3], (w, h));
             ok(1)
         }

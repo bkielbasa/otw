@@ -2418,7 +2418,7 @@ fn font_call(memory: &mut dyn GuestMemory, name: &str, args: &[u32], font: &Font
                 return 0;
             }
             let _ = memory.write_u32(size_va, width as u32);
-            let _ = memory.write_u32(size_va + 4, tm.height as u32);
+            let _ = memory.write_u32(size_va + 4, if glyphs.is_empty() { 0 } else { tm.height } as u32);
             1
         }
         _ => 0,
@@ -2757,7 +2757,7 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, arg
         // (dc, text, length, &size)
         "GetTextExtentPoint32W" | "GetTextExtentPointW" | "GetTextExtentPoint32A" | "GetTextExtentPointA" if args.len() >= 4 => {
             let units = text_units(memory, args[1], args[2], wide);
-            let (advances, height) = gdi_wide_advances(ctx, args[0], &units, wide)?;
+            let (advances, height) = gdi_wide_advances(ctx, args[0], &units, wide).map(|(a, h)| (a, if units.is_empty() { 0 } else { h }))?;
             let width: i32 = advances.iter().sum();
             let ok = args[3] != 0 && memory.write_u32(args[3], width as u32).is_some() && memory.write_u32(args[3] + 4, height as u32).is_some();
             Some(ApiOutcome::new(u32::from(ok), 4))
@@ -2765,7 +2765,7 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, arg
         // (dc, text, length, max width, &fit, extents, &size)
         "GetTextExtentExPointW" | "GetTextExtentExPointA" if args.len() >= 7 => {
             let units = text_units(memory, args[1], args[2], wide);
-            let (advances, height) = gdi_wide_advances(ctx, args[0], &units, wide)?;
+            let (advances, height) = gdi_wide_advances(ctx, args[0], &units, wide).map(|(a, h)| (a, if units.is_empty() { 0 } else { h }))?;
             let mut extents = Vec::with_capacity(advances.len());
             let mut width = 0;
             for a in &advances {
@@ -2897,10 +2897,10 @@ pub fn intercept_user(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str
             let length = args[2] as i32;
             let units = if length < 0 { unicode::read_wstr(memory, args[1]) } else { read_u16s(memory, args[1], length as u32) };
             // A bitmap face draws its own text through the code page.
-            if !is_truetype(ctx, args[0]) && !bitmap_goes_wide(&units, dc_reads_rtl_draw_text(ctx, args[0], args[4], &units)) {
+            if !is_truetype(ctx, args[0]) && !units.is_empty() && !bitmap_goes_wide(&units, dc_reads_rtl_draw_text(ctx, args[0], args[4], &units)) {
                 return None;
             }
-            let height = gdi::draw_text_wide(ctx, memory, args[0], &units, args[3], args[4]);
+            let height = if args[1] == 0 && length == 0 { 0 } else { gdi::draw_text_wide(ctx, memory, args[0], &units, args[3], args[4]) };
             Some(ApiOutcome::new(height as u32, if name == "DrawTextExW" { 6 } else { 5 }))
         }
         // TabbedTextOutW(dc, x, y, text, length, tab count, tabs, origin),
@@ -2924,7 +2924,7 @@ pub fn intercept_user(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str
             let units = read_u16s(memory, text_va, (length as i32).clamp(0, 8192) as u32);
             let tabs = crate::win32::user::tab_stops(memory, count, tabs_va);
             let at = out.then(|| (args[1] as i32, args[2] as i32));
-            Some(ApiOutcome::new(tabbed_text(ctx, memory, hdc, &units, &tabs, at), if out { 8 } else { 5 }))
+            Some(ApiOutcome::new(if !out && text_va == 0 { 0 } else { tabbed_text(ctx, memory, hdc, &units, &tabs, at) }, if out { 8 } else { 5 }))
         }
         _ => None,
     }

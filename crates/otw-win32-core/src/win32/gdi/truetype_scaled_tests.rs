@@ -706,3 +706,7 @@ mod cell_tests;
 /// Turns and shears (#1374), with these helpers.
 #[path = "truetype_turned_tests.rs"]
 mod turned_tests;
+
+/// What the extent calls answer for no text (#1405), with these helpers.
+#[path = "empty_extent_tests.rs"]
+mod empty_extent_tests;

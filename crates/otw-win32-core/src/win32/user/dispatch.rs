@@ -1716,6 +1716,11 @@ pub(super) fn dispatch_call(
                     .read_bytes(args[1], length as usize)
                     .unwrap_or_default()
             };
+            // (A count of 0 draws and measures nothing: 0, the rectangle
+            // as it was, as measured on Windows, #1405.)
+            if length == 0 && name == "DrawTextA" {
+                return ok(0);
+            }
             ok(gdi::draw_text_api(ctx, memory, args[0], &text, args[3], args[4]) as u32)
         }
         "GrayStringA" => {
@@ -1738,6 +1743,11 @@ pub(super) fn dispatch_call(
             let text = memory
                 .read_bytes(text_va, length.max(0) as usize)
                 .unwrap_or_default();
+            // (GetTabbedTextExtentA of no text is 0, where the W function
+            // gives the line height, #1405.)
+            if length == 0 && name == "GetTabbedTextExtentA" {
+                return ok(0);
+            }
             let tabs = tab_stops(memory, tab_count, tabs_va);
             // In a TrueType font the A functions are the W ones: each
             // piece DrawText's line, kerned (Windows, #890, run

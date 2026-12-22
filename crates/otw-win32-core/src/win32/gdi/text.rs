@@ -366,6 +366,14 @@ pub fn draw_text_wide(
     let Some(rect) = read_rect(memory, rect_va) else {
         return 0;
     };
+    // No text, measured by itself over several lines, is no lines: an
+    // empty rectangle and a height of 1 (Windows, #1405).
+    if text.is_empty() && format == DT_CALCRECT {
+        let mut empty = rect;
+        (empty.right, empty.bottom) = (rect.left, rect.top);
+        let _ = write_rect(memory, rect_va, empty);
+        return 1;
+    }
     let font = LineFont::of(ctx, hdc);
     // Split into lines, honouring prefixes and word breaks.
     let mut lines: Vec<(Vec<u16>, Option<usize>)> = Vec::new();
