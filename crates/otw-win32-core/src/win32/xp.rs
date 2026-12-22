@@ -581,7 +581,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             ok(1)
         }
         // Events: there is one thread, so nothing ever waits on them.
-        "CreateEventW" => ok(ctx.shared.borrow_mut().alloc_handle()),
+        "CreateEventW" => ok(ctx.shared.borrow_mut().stand_in("event")),
         "SetEvent" | "ResetEvent" | "PulseEvent" => ok(1),
         // No threads or child processes yet: creating one fails.
         "CreateThread" | "CreateProcessW" | "CreateProcessA" => {

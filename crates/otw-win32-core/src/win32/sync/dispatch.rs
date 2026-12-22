@@ -221,7 +221,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 return ok(WAIT_FAILED);
             }
             let size = memory.ptr_size();
-            let handles: Vec<u32> = (0..args[0]).map(|i| memory.read_ptr(args[1] + i * size).unwrap_or(0) as u32).collect();
+            // (A handle's low two bits are the program's, #1383.)
+            let handles: Vec<u32> = (0..args[0]).map(|i| crate::win32::no_handle::untag(ctx, memory.read_ptr(args[1] + i * size).unwrap_or(0) as u32)).collect();
             // A wait for all on one object twice (#1373).
             if all && super::refuse::names_twice(ctx, &handles) {
                 ctx.shared.borrow_mut().last_error = super::refuse::ERROR_INVALID_PARAMETER;

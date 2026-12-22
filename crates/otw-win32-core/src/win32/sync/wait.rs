@@ -172,8 +172,12 @@ fn give_way() -> Outcome {
 
 /// Wait, with the wait's handles noted as held meanwhile: an object whose
 /// handle another thread closes stays until the wait is over (#305).
-pub(super) fn wait_for(ctx: &ApiContext, memory: &mut dyn GuestMemory, wait: Wait, timeout: u32) -> Outcome {
+pub(super) fn wait_for(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, timeout: u32) -> Outcome {
     let thread = memory.current_thread();
+    // A handle's low two bits are the program's (#1383).
+    for handle in &mut wait.handles {
+        *handle = crate::win32::no_handle::untag(ctx, *handle);
+    }
     if !wait.handles.is_empty() {
         ctx.shared.borrow_mut().sync.active.insert(thread, wait.handles.clone());
     }

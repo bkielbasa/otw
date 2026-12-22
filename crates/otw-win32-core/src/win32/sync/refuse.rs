@@ -23,11 +23,12 @@
 //!   input (with nothing typed) and output, an empty job and an empty
 //!   completion port are not.
 //!
-//! OTW numbers its objects in many tables and hands out stand-in handles
-//! with no object behind them, so only what it knows is refused: the
-//! values `no_handle` names no handle, its objects of the kinds Windows
-//! refuses, and values above any OTW numbers its handles with. A value it
-//! knows nothing of keeps the old answer (signalled).
+//! OTW numbers its objects in many tables; a value none of them has and
+//! that is no stand-in OTW handed out (`no_handle::known`, #1383: 0x1234,
+//! a module, a heap) is no handle. A stand-in (a handle with no object
+//! behind it, `SharedState::stand_ins`) keeps the old answer: signalled.
+//! The low two bits of a handle are the program's (`no_handle::untag`):
+//! the waits take the handle they name.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -84,8 +85,9 @@ pub fn is_port(ctx: &ApiContext, handle: u32) -> bool {
 /// What a wait says to `handle` (None: it waits on it).
 pub fn refusal(ctx: &ApiContext, handle: u32) -> Option<Refusal> {
     if handle >= 0xFFFF_FFF0 {
-        // The pseudo handles (#1363) and the standard values: as before.
-        return None;
+        // The pseudo handles (#1363) and the standard values: as before;
+        // -3 to -9 and -13 are no handle (#1383).
+        return crate::win32::no_handle::is_no_handle(ctx, handle).then_some(Refusal::NoHandle);
     }
     adopt(ctx, handle);
     let pid = ctx.shared.borrow().pid;
@@ -137,6 +139,8 @@ pub fn refusal(ctx: &ApiContext, handle: u32) -> Option<Refusal> {
     if crate::win32::kobj::window_process(handle).is_some() || handle >= ABOVE_HANDLES {
         return Some(Refusal::NoHandle);
     }
+    // (What is left is a handle OTW knows: `no_handle::is_no_handle` took
+    // the rest. A stand-in counts as signalled.)
     None
 }
 

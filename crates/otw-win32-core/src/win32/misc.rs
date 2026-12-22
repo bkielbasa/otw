@@ -280,7 +280,7 @@ pub fn dispatch(
         // The Windows 95 link to a DLL's 16-bit half; nothing calls through it.
         "ThunkConnect32" => 1,
         "CreateMutexA" | "CreateMutexW" | "CreateSemaphoreA" | "CreateSemaphoreW" => {
-            ctx.shared.borrow_mut().alloc_handle()
+            ctx.shared.borrow_mut().stand_in(if name.starts_with("CreateMutex") { "mutex" } else { "semaphore" })
         }
         // Nothing else has created it.
         "OpenMutexA" | "OpenMutexW" | "OpenSemaphoreA" | "OpenSemaphoreW" => {

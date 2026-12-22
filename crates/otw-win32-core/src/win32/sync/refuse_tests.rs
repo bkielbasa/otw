@@ -20,8 +20,8 @@ use crate::win32::{ApiContext, GuestMemory, ImportName};
 
 const WINDOWS: &str = include_str!("../testdata/wait1373-windows.txt");
 /// GetLastError before each call.
-const SENTINEL: u32 = 0xBEEF;
-const OUT: u32 = 0x6200;
+pub(super) const SENTINEL: u32 = 0xBEEF;
+pub(super) const OUT: u32 = 0x6200;
 const HANDLES: u32 = 0x6400;
 const TEXT: u32 = 0x6800;
 const WORKER: u32 = 0x40_2000;
@@ -32,17 +32,17 @@ const CALLS: &[&str] = &[
     "wfso", "wfsoex", "wfmo-any", "wfmo-all", "wfmo-any-first", "wfmo-all-first", "wfmo-any-last", "wfmo-all-last", "msgwfmo", "soaw-wait", "ntwfso", "ntwfmo-any", "ntwfmo-all", "soaw-signal",
 ];
 
-struct Probe<'a> {
-    ctx: &'a ApiContext,
-    m: &'a mut dyn GuestMemory,
-    wide: bool,
+pub(super) struct Probe<'a> {
+    pub(super) ctx: &'a ApiContext,
+    pub(super) m: &'a mut dyn GuestMemory,
+    pub(super) wide: bool,
     /// The signalled manual-reset event of the probe.
     set: u64,
     out: Vec<String>,
 }
 
 impl Probe<'_> {
-    fn call(&mut self, dll: &str, name: &str, args: &[u64]) -> (u64, u32) {
+    pub(super) fn call(&mut self, dll: &str, name: &str, args: &[u64]) -> (u64, u32) {
         self.ctx.shared.borrow_mut().last_error = SENTINEL;
         let teb = self.m.current_tib();
         self.m.write_u32(teb + crate::win32::native::TEB_LAST_ERROR, SENTINEL).unwrap();
@@ -52,16 +52,22 @@ impl Probe<'_> {
         (value, self.ctx.shared.borrow().last_error)
     }
 
-    fn k32(&mut self, name: &str, args: &[u64]) -> (u64, u32) {
+    pub(super) fn k32(&mut self, name: &str, args: &[u64]) -> (u64, u32) {
         self.call("KERNEL32.dll", name, args)
     }
 
     /// A pointer-sized value: -1 and the like as the program has them.
-    fn value(&self, value: i64) -> u64 {
+    pub(super) fn value(&self, value: i64) -> u64 {
         if self.wide { value as u64 } else { u64::from(value as u32) }
     }
 
-    fn handles(&mut self, handles: &[u64]) -> u64 {
+    /// A module's base passed as a handle (a program's own, where the
+    /// linker puts it).
+    pub(super) fn module(&self) -> u64 {
+        if self.wide { 0x1_4000_0000 } else { 0x40_0000 }
+    }
+
+    pub(super) fn handles(&mut self, handles: &[u64]) -> u64 {
         for (i, &h) in handles.iter().enumerate() {
             if self.wide {
                 self.m.write_bytes(HANDLES + i as u32 * 8, &h.to_le_bytes()).unwrap();
@@ -72,7 +78,7 @@ impl Probe<'_> {
         u64::from(HANDLES)
     }
 
-    fn out_handle(&mut self) -> u64 {
+    pub(super) fn out_handle(&mut self) -> u64 {
         if self.wide { self.m.read_u64(OUT).unwrap() } else { u64::from(self.m.read_u32(OUT).unwrap()) }
     }
 
@@ -86,7 +92,7 @@ impl Probe<'_> {
         self.out.push(format!("{kind} {call}: ret 0x{:X} err {error}", value as u32));
     }
 
-    fn event(&mut self, signalled: bool) -> u64 {
+    pub(super) fn event(&mut self, signalled: bool) -> u64 {
         self.k32("CreateEventW", &[0, 1, u64::from(signalled), 0]).0
     }
 
@@ -197,7 +203,12 @@ impl Probe<'_> {
                 self.k32("CloseHandle", &[event]);
                 event
             }
+            "v1234" => 0x1234,
             "vdeadbeec" => 0xDEAD_BEEC,
+            // (The low two bits are the program's, #1383.)
+            "event-set+3" => self.set | 3,
+            "hmodule" => self.module(),
+            "heap" => self.k32("GetProcessHeap", &[]).0,
             "event-nosync" => self.duplicate(2),
             "event-synconly" => self.duplicate(0x0010_0000),
             "job" => self.k32("CreateJobObjectW", &[0, 0]).0,
@@ -237,7 +248,7 @@ impl Probe<'_> {
 }
 
 /// `f` with a probe of a process of its own (64-bit or 32-bit).
-fn with_probe<R>(wide: bool, f: impl FnOnce(&mut Probe) -> R) -> R {
+pub(super) fn with_probe<R>(wide: bool, f: impl FnOnce(&mut Probe) -> R) -> R {
     let ctx = ApiContext::default();
     let pid = crate::win32::kobj::with(|k| k.new_pid(0, false));
     {
@@ -307,13 +318,53 @@ fn a_32_bit_programs_waits_refuse_what_windows_refuses() {
     replay(false);
 }
 
-/// A value OTW knows nothing of (one its stand-in handles with no object
-/// behind them may have) keeps the old answer: signalled. Windows fails
-/// 0x1234 (`v1234`), which OTW cannot tell from a stand-in.
+/// A stand-in OTW handed out (a handle with no object behind it) counts
+/// as signalled until CloseHandle closes it; then it is no handle, as a
+/// value never handed out is (#1383).
 #[test]
-fn a_value_otw_knows_nothing_of_still_counts_as_signalled() {
+fn a_stand_in_counts_as_signalled_until_it_is_closed() {
+    for wide in [true, false] {
+        with_probe(wide, |p| {
+            // (A multiple of 4: an odd one closed is the handle below it
+            // with tag bits, `tag_tests`.)
+            let stand_in = {
+                let mut shared = p.ctx.shared.borrow_mut();
+                shared.next_handle |= 3;
+                u64::from(shared.stand_in("event"))
+            };
+            assert_eq!(stand_in & 3, 0);
+            assert_eq!(p.k32("WaitForSingleObject", &[stand_in, 0]), (0, SENTINEL));
+            let at = p.handles(&[p.set, stand_in]);
+            assert_eq!(p.k32("WaitForMultipleObjects", &[2, at, 1, 0]), (0, SENTINEL));
+            assert_eq!(p.k32("CloseHandle", &[stand_in]).0, 1);
+            let (value, error) = p.k32("WaitForSingleObject", &[stand_in, 0]);
+            assert_eq!((value as u32, error), (u32::MAX, 6));
+            assert_eq!(p.k32("CloseHandle", &[stand_in]), (0, 6), "closed twice");
+        });
+    }
+}
+
+/// CloseHandle and GetHandleInformation of a value OTW never handed out
+/// fail with ERROR_INVALID_HANDLE (#1383).
+#[test]
+fn a_value_never_handed_out_is_no_handle_to_the_handle_calls() {
+    with_probe(false, |p| {
+        assert_eq!(p.k32("CloseHandle", &[0x1234]), (0, 6));
+        let heap = p.k32("GetProcessHeap", &[]).0;
+        assert_eq!(p.k32("GetHandleInformation", &[heap, u64::from(OUT)]), (0, 6));
+        let module = p.module();
+        assert_eq!(p.k32("GetHandleInformation", &[module, u64::from(OUT)]), (0, 6));
+    });
+}
+
+/// A socket is a handle (WinSock notes it): a wait, CloseHandle and
+/// SetHandleInformation take it as before (#1383).
+#[test]
+fn a_noted_stand_in_is_a_handle_to_set_handle_information() {
     with_probe(true, |p| {
-        assert_eq!(p.k32("WaitForSingleObject", &[0x1234, 0]), (0, SENTINEL));
+        p.ctx.shared.borrow_mut().stand_ins.insert(3, "socket");
+        assert_eq!(p.k32("SetHandleInformation", &[3, 1, 0]).0, 1);
+        assert_eq!(p.k32("WaitForSingleObject", &[3, 0]), (0, SENTINEL));
     });
 }
 

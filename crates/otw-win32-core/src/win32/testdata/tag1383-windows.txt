@@ -1,0 +1,142 @@
+# tag1383.c on Windows Server 2025 and 2022, x64 and x86: the same lines (#1383).
+event+0 setevent: ret 0x1 err 48879 state 0x0
+event+0 resetevent: ret 0x1 err 48879 state 0x102
+event+0 wfso: ret 0x0 err 48879
+event+0 wfmo: ret 0x0 err 48879
+event+0 gethandleinfo: ret 0x1 err 48879 flags 0x0
+event+0 sethandleinfo: ret 0x1 err 48879 flags 0x1
+event+0 duplicate: ret 0x1 err 48879 dup waits low 0x0
+event+0 closehandle: ret 0x1 err 48879 after 0xFFFFFFFF err 6
+event+0 ntclose: ret 0x0 err 48879 after 0xFFFFFFFF
+event+1 setevent: ret 0x1 err 48879 state 0x0
+event+1 resetevent: ret 0x1 err 48879 state 0x102
+event+1 wfso: ret 0x0 err 48879
+event+1 wfmo: ret 0x0 err 48879
+event+1 gethandleinfo: ret 0x1 err 48879 flags 0x0
+event+1 sethandleinfo: ret 0x1 err 48879 flags 0x1
+event+1 duplicate: ret 0x1 err 48879 dup waits low 0x0
+event+1 closehandle: ret 0x1 err 48879 after 0xFFFFFFFF err 6
+event+1 ntclose: ret 0x0 err 48879 after 0xFFFFFFFF
+event+2 setevent: ret 0x1 err 48879 state 0x0
+event+2 resetevent: ret 0x1 err 48879 state 0x102
+event+2 wfso: ret 0x0 err 48879
+event+2 wfmo: ret 0x0 err 48879
+event+2 gethandleinfo: ret 0x1 err 48879 flags 0x0
+event+2 sethandleinfo: ret 0x1 err 48879 flags 0x1
+event+2 duplicate: ret 0x1 err 48879 dup waits low 0x0
+event+2 closehandle: ret 0x1 err 48879 after 0xFFFFFFFF err 6
+event+2 ntclose: ret 0x0 err 48879 after 0xFFFFFFFF
+event+3 setevent: ret 0x1 err 48879 state 0x0
+event+3 resetevent: ret 0x1 err 48879 state 0x102
+event+3 wfso: ret 0x0 err 48879
+event+3 wfmo: ret 0x0 err 48879
+event+3 gethandleinfo: ret 0x1 err 48879 flags 0x0
+event+3 sethandleinfo: ret 0x1 err 48879 flags 0x1
+event+3 duplicate: ret 0x1 err 48879 dup waits low 0x0
+event+3 closehandle: ret 0x1 err 48879 after 0xFFFFFFFF err 6
+event+3 ntclose: ret 0x0 err 48879 after 0xFFFFFFFF
+closed+1 wfso: ret 0xFFFFFFFF err 6
+closed+2 wfso: ret 0xFFFFFFFF err 6
+closed+3 wfso: ret 0xFFFFFFFF err 6
+file+0 writefile: ret 0x1 err 48879 n 4
+file+0 readfile: ret 0x1 err 48879 n 4 text abcd
+file+0 getfiletype: ret 0x1 err 48879
+file+0 getfilesize: ret 0x4 err 48879
+file+0 flush: ret 0x1 err 48879
+file+1 writefile: ret 0x1 err 48879 n 4
+file+1 readfile: ret 0x1 err 48879 n 4 text abcd
+file+1 getfiletype: ret 0x1 err 48879
+file+1 getfilesize: ret 0x4 err 48879
+file+1 flush: ret 0x1 err 48879
+file+2 writefile: ret 0x1 err 48879 n 4
+file+2 readfile: ret 0x1 err 48879 n 4 text abcd
+file+2 getfiletype: ret 0x1 err 48879
+file+2 getfilesize: ret 0x4 err 48879
+file+2 flush: ret 0x1 err 48879
+file+3 writefile: ret 0x1 err 48879 n 4
+file+3 readfile: ret 0x1 err 48879 n 4 text abcd
+file+3 getfiletype: ret 0x1 err 48879
+file+3 getfilesize: ret 0x4 err 48879
+file+3 flush: ret 0x1 err 48879
+v-1 wfso: ret 0x102 err 48879
+v-1 gethandleinfo: ret 0x1 err 48879 flags 0x0
+v-1 getfiletype: ret 0x0 err 6
+v-1 getthreadid: ret 0x0 err 6
+v-1 duplicate: ret 0x1 err 48879
+v-2 wfso: ret 0x102 err 48879
+v-2 gethandleinfo: ret 0x1 err 48879 flags 0x0
+v-2 getfiletype: ret 0x0 err 6
+v-2 getprocessid: ret 0x0 err 6
+v-2 getthreadid: ret 0x1 err 48879
+v-2 duplicate: ret 0x1 err 48879
+v-3 wfso: ret 0xFFFFFFFF err 6
+v-3 gethandleinfo: ret 0x0 err 6 flags 0xAAAA
+v-3 getfiletype: ret 0x0 err 6
+v-3 getprocessid: ret 0x0 err 6
+v-3 getthreadid: ret 0x0 err 6
+v-3 duplicate: ret 0x0 err 6
+v-4 wfso: ret 0xFFFFFFFF err 6
+v-4 gethandleinfo: ret 0x0 err 6 flags 0xAAAA
+v-4 getfiletype: ret 0x0 err 6
+v-4 getprocessid: ret 0x0 err 6
+v-4 getthreadid: ret 0x0 err 6
+v-4 duplicate: ret 0x0 err 6
+v-5 wfso: ret 0xFFFFFFFF err 6
+v-5 gethandleinfo: ret 0x0 err 6 flags 0xAAAA
+v-5 getfiletype: ret 0x0 err 6
+v-5 getprocessid: ret 0x0 err 6
+v-5 getthreadid: ret 0x0 err 6
+v-5 duplicate: ret 0x0 err 6
+v-6 wfso: ret 0xFFFFFFFF err 6
+v-6 gethandleinfo: ret 0x0 err 6 flags 0xAAAA
+v-6 getfiletype: ret 0x0 err 6
+v-6 getprocessid: ret 0x0 err 6
+v-6 getthreadid: ret 0x0 err 6
+v-6 duplicate: ret 0x0 err 6
+v-7 wfso: ret 0xFFFFFFFF err 6
+v-7 gethandleinfo: ret 0x0 err 6 flags 0xAAAA
+v-7 getfiletype: ret 0x0 err 6
+v-7 getprocessid: ret 0x0 err 6
+v-7 getthreadid: ret 0x0 err 6
+v-7 duplicate: ret 0x0 err 6
+v-8 wfso: ret 0xFFFFFFFF err 6
+v-8 gethandleinfo: ret 0x0 err 6 flags 0xAAAA
+v-8 getfiletype: ret 0x0 err 6
+v-8 getprocessid: ret 0x0 err 6
+v-8 getthreadid: ret 0x0 err 6
+v-8 duplicate: ret 0x0 err 6
+v-9 wfso: ret 0xFFFFFFFF err 6
+v-9 gethandleinfo: ret 0x0 err 6 flags 0xAAAA
+v-9 getfiletype: ret 0x0 err 6
+v-9 getprocessid: ret 0x0 err 6
+v-9 getthreadid: ret 0x0 err 6
+v-9 duplicate: ret 0x0 err 6
+v-10 wfso: ret 0x0 err 48879
+v-10 gethandleinfo: ret 0x1 err 48879 flags 0x1
+v-10 getfiletype: ret 0x3 err 48879
+v-10 getprocessid: ret 0x0 err 6
+v-10 getthreadid: ret 0x0 err 6
+v-10 duplicate: ret 0x1 err 48879
+v-11 wfso: ret 0x0 err 48879
+v-11 gethandleinfo: ret 0x1 err 48879 flags 0x1
+v-11 getfiletype: ret 0x1 err 48879
+v-11 getprocessid: ret 0x0 err 6
+v-11 getthreadid: ret 0x0 err 6
+v-11 duplicate: ret 0x1 err 48879
+v-12 wfso: ret 0x0 err 48879
+v-12 gethandleinfo: ret 0x1 err 48879 flags 0x1
+v-12 getfiletype: ret 0x1 err 48879
+v-12 getprocessid: ret 0x0 err 6
+v-12 getthreadid: ret 0x0 err 6
+v-12 duplicate: ret 0x1 err 48879
+v-13 wfso: ret 0xFFFFFFFF err 6
+v-13 gethandleinfo: ret 0x0 err 6 flags 0xAAAA
+v-13 getfiletype: ret 0x0 err 6
+v-13 getprocessid: ret 0x0 err 6
+v-13 getthreadid: ret 0x0 err 6
+v-13 duplicate: ret 0x0 err 6
+v1234 closehandle: ret 0x0 err 6
+v1235 closehandle: ret 0x0 err 6
+vdeadbeec closehandle: ret 0x0 err 6
+hmodule gethandleinfo: ret 0x0 err 6
+heap gethandleinfo: ret 0x0 err 6

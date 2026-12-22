@@ -6,10 +6,10 @@
 //! DuplicateHandle and CloseHandle fail. A child's standard handle that
 //! is its parent's value without the handle behind it (#1209) is one.
 //!
-//! OTW cannot tell every value apart (its objects are numbered by many
-//! tables), so it names no handle only where it knows: NULL, a handle the
-//! program closed (`sync`), and an unknown value where OTW numbers its
-//! files (`crt`) or its kernel objects (`kobj`). Beside them the
+//! OTW's objects are numbered by many tables: a value none of them has
+//! and that is no stand-in OTW noted handing out is no handle ([`known`],
+//! #1383), as are NULL and a handle the program closed (`sync`). The low
+//! two bits of a handle are the program's ([`untag`]). Beside them the
 //! measurement decided what is no file: the pseudo handles (-1 the
 //! process, -2 the thread) and an event, mutex, semaphore, timer, process
 //! or thread are FILE_TYPE_UNKNOWN with ERROR_INVALID_HANDLE and cannot
@@ -30,20 +30,109 @@ use crate::win32::{kobj, ApiContext};
 const ERROR_ACCESS_DENIED: u32 = 5;
 const ERROR_INVALID_HANDLE: u32 = 6;
 
-/// The values OTW numbers its files with (`crt::register_file`).
-const FILES: std::ops::Range<u32> = 0x0070_0000..0x0071_0000;
-
-/// Whether `handle` is no handle of this process (see the module).
+/// Whether `handle` is no handle of this process (see the module): NULL,
+/// a handle closed, or a value OTW never handed out as a handle (#1383:
+/// 0x1234, a module, a heap, a GDI or USER object). Of the values from
+/// -16 up, -3 to -9 and -13 are none (`tag1383.c`: not even -4 with tag
+/// bits); -1, -2 and the standard values -10 to -12 are handled apart.
 pub fn is_no_handle(ctx: &ApiContext, handle: u32) -> bool {
     if handle == 0 || crate::win32::sync::was_closed(ctx, handle) {
         return true;
     }
-    let numbered = FILES.contains(&handle) || (kobj::FIRST_HANDLE..kobj::FIRST_HANDLE + 0x100_0000).contains(&handle);
-    if !numbered {
-        return false;
+    if handle >= 0xFFFF_FFF0 {
+        return matches!(handle as i32, -9..=-3 | -13);
     }
-    let pid = ctx.shared.borrow().pid;
-    !crate::win32::spawn::is_own(ctx, handle) && !kobj::with(|k| k.owns(pid, handle))
+    !known(ctx, handle)
+}
+
+/// Whether OTW handed `handle` out to this process as a handle (#1383):
+/// it names an object in one of OTW's handle tables (a synchronisation
+/// object, a kernel object, a file, a file mapping, a console, an open
+/// registry key or transaction, a window station or desktop, a keyed
+/// event, a toolhelp snapshot), or it is a stand-in OTW noted
+/// (`SharedState::stand_ins`). A handle closed may still be known: see
+/// [`is_no_handle`].
+pub fn known(ctx: &ApiContext, handle: u32) -> bool {
+    let pid = {
+        let shared = ctx.shared.borrow();
+        if shared.sync.has(handle)
+            || shared.files.contains_key(&handle)
+            || shared.file_paths.contains_key(&handle)
+            || shared.file_mappings.contains_key(&handle)
+            || shared.stand_ins.contains_key(&handle)
+            || shared.procs.snapshots.contains_key(&handle)
+            || crate::win32::keyed::is_event(&shared.keyed, handle)
+        {
+            return true;
+        }
+        shared.pid
+    };
+    kobj::with(|k| k.owns(pid, handle))
+        || crate::win32::console::input_of(pid, handle).is_some()
+        || crate::win32::console::is_screen(pid, handle)
+        || crate::win32::console::std_handle_index(handle).is_some()
+        || (handle < 0x8000_0000 && crate::win32::registry::handle_path(handle).is_some())
+        || crate::win32::registry::is_transaction(pid, handle)
+        || crate::win32::sandbox::desktop::is_object(pid, handle)
+}
+
+/// `handle` as Windows reads it (#1383): the low two bits of a handle are
+/// the program's own (`tag1383.c`: an event's value with 1, 2 or 3 or'ed
+/// in sets, waits on, duplicates and closes the event; a file's reads and
+/// writes it), so a value OTW did not hand out whose bits cleared name a
+/// handle it did is that handle. The pseudo and standard values (-16 up)
+/// stay as they are, and so does any value OTW handed out itself (its
+/// stand-ins and cookies are numbered one by one).
+pub fn untag(ctx: &ApiContext, handle: u32) -> u32 {
+    if handle & 3 == 0 || handle < 4 || handle >= 0xFFFF_FFF0 || known(ctx, handle) {
+        return handle;
+    }
+    let bare = handle & !3;
+    if known(ctx, bare) || crate::win32::sync::was_closed(ctx, bare) {
+        bare
+    } else {
+        handle
+    }
+}
+
+/// The handle arguments of KERNEL32's and NTDLL's calls that take
+/// handles, by their places.
+fn handle_args(name: &str) -> &'static [usize] {
+    match name {
+        "CloseHandle" | "NtClose" | "SetEvent" | "ResetEvent" | "PulseEvent" | "NtSetEvent" | "NtResetEvent" | "NtPulseEvent" | "NtClearEvent" | "ReleaseMutex"
+        | "NtReleaseMutant" | "ReleaseSemaphore" | "NtReleaseSemaphore" | "WaitForSingleObject" | "WaitForSingleObjectEx" | "NtWaitForSingleObject"
+        | "GetHandleInformation" | "SetHandleInformation" | "ReadFile" | "WriteFile" | "ReadFileEx" | "WriteFileEx" | "GetFileType" | "GetFileSize"
+        | "GetFileSizeEx" | "FlushFileBuffers" | "SetFilePointer" | "SetFilePointerEx" | "SetEndOfFile" | "GetFileTime" | "SetFileTime"
+        | "GetFileInformationByHandle" | "GetFileInformationByHandleEx" | "SetFileInformationByHandle" | "GetOverlappedResult" | "CancelIo" | "CancelIoEx"
+        | "LockFile" | "LockFileEx" | "UnlockFile" | "UnlockFileEx" | "GetExitCodeProcess" | "GetExitCodeThread" | "TerminateProcess" | "TerminateThread"
+        | "ResumeThread" | "SuspendThread" | "GetProcessId" | "GetThreadId" | "SetWaitableTimer" | "SetWaitableTimerEx" | "CancelWaitableTimer"
+        | "MapViewOfFile" | "MapViewOfFileEx" | "ConnectNamedPipe" | "DisconnectNamedPipe" | "PeekNamedPipe" | "GetQueuedCompletionStatus"
+        | "PostQueuedCompletionStatus" => &[0],
+        "SignalObjectAndWait" | "NtSignalAndWaitForSingleObject" => &[0, 1],
+        "DuplicateHandle" | "NtDuplicateObject" => &[0, 1, 2],
+        _ => &[],
+    }
+}
+
+/// KERNEL32's or NTDLL's `name` with its handles as Windows reads them
+/// ([`untag`]); None when none of them changes.
+pub fn untagged(ctx: &ApiContext, name: &str, args: &crate::kernel::syscall::Args) -> Option<crate::kernel::syscall::Args> {
+    let places = handle_args(name);
+    let tagged = |i: usize| narrow(args.wide(i)).filter(|&h| h & 3 != 0 && h < 0xFFFF_FFF0);
+    if places.iter().all(|&i| tagged(i).is_none()) {
+        return None;
+    }
+    let mut wide = args.all_wide().to_vec();
+    let mut changed = false;
+    for &i in places {
+        let Some(handle) = tagged(i) else { continue };
+        let bare = untag(ctx, handle);
+        if bare != handle && i < wide.len() {
+            wide[i] = u64::from(bare);
+            changed = true;
+        }
+    }
+    changed.then(|| crate::kernel::syscall::Args::from_wide(&wide, args.x64()))
 }
 
 /// Whether `handle` is an object that is no file: a pseudo handle, or an
@@ -182,7 +271,11 @@ pub fn refused(ctx: &ApiContext, name: &str, args: &[u64]) -> Option<(u32, usize
         "ReadFile" | "WriteFile" => (arg(0), 5),
         _ => return None,
     };
-    let handle = narrow(handle)?;
+    // A value above 32 bits (a 64-bit module's base) is none of OTW's
+    // handles (#1383).
+    let Some(handle) = narrow(handle) else {
+        return Some((ERROR_INVALID_HANDLE, count));
+    };
     // A standard value whose handle was closed (#1231).
     if is_closed_std(ctx, handle) {
         return Some((ERROR_INVALID_HANDLE, count));

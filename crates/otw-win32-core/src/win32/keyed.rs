@@ -55,6 +55,11 @@ pub fn duplicate(ctx: &ApiContext, handle: u32) -> Option<u32> {
     Some(copy)
 }
 
+/// Whether `handle` is a keyed event's handle in this state (#1383).
+pub fn is_event(state: &State, handle: u32) -> bool {
+    state.events.contains_key(&handle)
+}
+
 /// CloseHandle of a keyed event's handle. Whether it was one; the event
 /// goes (with the releases kept for it) with its last handle.
 pub fn close(ctx: &ApiContext, handle: u32) -> bool {

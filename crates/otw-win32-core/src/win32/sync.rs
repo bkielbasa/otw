@@ -249,6 +249,12 @@ pub struct SyncState {
 }
 
 impl SyncState {
+    /// Whether `handle` is one of the process's synchronisation objects,
+    /// its own or one shared with other processes (#1383).
+    pub fn has(&self, handle: u32) -> bool {
+        self.objects.contains_key(&handle) || self.shared.contains_key(&handle)
+    }
+
     /// Process `pid` inherited a handle to a shared event, mutex or
     /// semaphore (`spawn::prepare`), by its parent's number for it: its
     /// state is in `kobj`. (`adopt` takes in only `kobj`'s own numbers,
@@ -497,6 +503,8 @@ mod pseudo_wait_tests;
 mod refuse_tests;
 #[cfg(test)]
 mod given_process_tests;
+#[cfg(test)]
+mod tag_tests;
 
 /// Command lines are Unicode end to end (#726): what a W caller starts a
 /// program with reaches it whole (GetCommandLineW, wide argv, `_wcmdln`,

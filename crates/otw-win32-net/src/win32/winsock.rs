@@ -727,10 +727,9 @@ fn dispatch_once(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &String, 
             {
                 return Some(fail(shared.ext.get_mut::<WinSockState>(), WSAEPROTONOSUPPORT, count));
             }
-            let handle = shared
-                .ext
-                .get_mut::<WinSockState>()
-                .insert(GuestSocket::Unbound { af, kind, protocol }, false);
+            let handle = shared.ext.get_mut::<WinSockState>().insert(GuestSocket::Unbound { af, kind, protocol }, false);
+            // A socket is a handle too (#1383: a wait, SetHandleInformation).
+            shared.stand_ins.insert(handle, "socket");
             if name != "socket" && args.get(5).copied().unwrap_or(WSA_FLAG_OVERLAPPED) & WSA_FLAG_OVERLAPPED == 0 {
                 if let Some(entry) = shared.ext.get_mut::<WinSockState>().entry(handle) {
                     entry.synchronous = true;
@@ -742,6 +741,7 @@ fn dispatch_once(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &String, 
             if shared.ext.get_mut::<WinSockState>().sockets.contains_key(&args[0]) {
                 post_async(&mut shared, args[0], FD_CLOSE);
                 shared.ext.get_mut::<WinSockState>().sockets.remove(&args[0]);
+                shared.stand_ins.remove(&args[0]);
                 ok(shared.ext.get_mut::<WinSockState>(), 0, count)
             } else {
                 fail(shared.ext.get_mut::<WinSockState>(), WSAENOTSOCK, count)
@@ -1584,10 +1584,8 @@ fn accept(
         }
     }
     post_async(&mut shared, args[0], FD_ACCEPT);
-    let handle = shared
-        .ext
-        .get_mut::<WinSockState>()
-        .insert(GuestSocket::TcpStream(stream), nonblocking);
+    let handle = shared.ext.get_mut::<WinSockState>().insert(GuestSocket::TcpStream(stream), nonblocking);
+    shared.stand_ins.insert(handle, "socket");
     let entry = shared.ext.get_mut::<WinSockState>().entry(handle).unwrap();
     entry.local_addr = listener_addr;
     entry.remote_addr = remote_addr;

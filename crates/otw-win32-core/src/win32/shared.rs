@@ -60,6 +60,11 @@ pub struct SharedState {
     pub uxtheme: uxtheme::State,
     pub heap_next: u32,
     pub next_handle: u32,
+    /// The stand-in handles OTW handed out (#1383): handles with no object
+    /// in a table of OTW's behind them, by what they stand for (an
+    /// event of the one-thread KERNEL32, a socket...). A wait counts one as
+    /// signalled; CloseHandle takes it out (`handles`).
+    pub stand_ins: std::collections::BTreeMap<u32, &'static str>,
     pub registered_messages: u32,
     pub last_error: u32,
     /// Win95 offers 64 per-process thread-local storage slots. `None` means
@@ -334,6 +339,7 @@ impl Default for SharedState {
             uxtheme: uxtheme::State::default(),
             heap_next: HEAP_BASE,
             next_handle: 0x200,
+            stand_ins: std::collections::BTreeMap::new(),
             registered_messages: 0xC000,
             last_error: 0,
             tls_slots: vec![None; 64],
@@ -464,6 +470,7 @@ impl SharedState {
         self.native_arm64 = Self::KERNEL_ARM64;
         self.heap_next = HEAP_BASE;
         self.next_handle = 0x200;
+        self.stand_ins.clear();
         self.registered_messages = 0xC000;
         self.last_error = 0;
         // The leaves' state that goes with the program (WinSock's).
@@ -525,6 +532,19 @@ impl SharedState {
         }
     }
 
+    /// A stand-in handle for `kind` (#1383): a handle number with no
+    /// object behind it in OTW's tables, noted as handed out (see
+    /// `stand_ins`).
+    pub fn stand_in(&mut self, kind: &'static str) -> u32 {
+        let handle = self.alloc_handle();
+        self.stand_ins.insert(handle, kind);
+        handle
+    }
+
+    /// A number from the counter handles are numbered with: a cookie, a
+    /// USER or GDI object's (or'ed into their ranges), a handle a table
+    /// of its own keeps. A kernel handle with no such table is a
+    /// [`Self::stand_in`].
     pub fn alloc_handle(&mut self) -> u32 {
         self.next_handle = self.next_handle.wrapping_add(1);
         if self.next_handle < 0x200 {

@@ -360,7 +360,7 @@ pub(super) fn dispatch(
         "GetCurrentThreadId" => ApiOutcome::new(memory.current_thread(), count),
         "CloseHandle" | "WaitForSingleObject" => ApiOutcome::new(0, count),
         "CreateEventA" => {
-            let handle = ctx.shared.borrow_mut().alloc_handle();
+            let handle = ctx.shared.borrow_mut().stand_in("event");
             ApiOutcome::new(handle, count)
         }
 
@@ -532,11 +532,11 @@ pub(super) fn dispatch(
         }
 
         "CreateFileA" => {
-            let handle = ctx.shared.borrow_mut().alloc_handle();
+            let handle = ctx.shared.borrow_mut().stand_in("file");
             ApiOutcome::new(handle, count)
         }
         "_lcreat" | "_lopen" => {
-            let handle = ctx.shared.borrow_mut().alloc_handle();
+            let handle = ctx.shared.borrow_mut().stand_in("file");
             ApiOutcome::new(handle, count)
         }
         "_lclose" | "FindClose" | "DeleteFileA" => ApiOutcome::new(0, count),

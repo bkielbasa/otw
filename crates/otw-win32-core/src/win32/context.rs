@@ -354,6 +354,15 @@ impl ApiContext {
             }
             None => args,
         };
+        // A handle with its low two bits set is the handle (#1383).
+        let untagged_args;
+        let args = match name.as_str().and_then(|text| crate::win32::no_handle::untagged(self, text, args)) {
+            Some(untagged) => {
+                untagged_args = untagged;
+                &untagged_args
+            }
+            None => args,
+        };
         // A value that is no handle, or no file (#1223).
         if let Some((error, count)) = name.as_str().and_then(|text| crate::win32::no_handle::refused(self, text, args.all_wide())) {
             self.shared.borrow_mut().last_error = error;
@@ -361,6 +370,12 @@ impl ApiContext {
                 let _ = memory.write_u32(memory.current_tib() + native::TEB_LAST_ERROR, error);
             }
             return Some(ApiOutcome::new(0, count));
+        }
+        // A stand-in closed is no handle from now on (#1383).
+        if matches!(name.as_str(), Some("CloseHandle" | "NtClose")) {
+            if let Some(handle) = u32::try_from(args.wide(0)).ok() {
+                self.shared.borrow_mut().stand_ins.remove(&handle);
+            }
         }
         if args.x64() {
             // Each thread has its own last error, in its TEB (where the

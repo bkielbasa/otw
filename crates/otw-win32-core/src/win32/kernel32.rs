@@ -1175,7 +1175,7 @@ pub fn dispatch(
                 let clone = shared.files.get(&args[1]).and_then(|f| f.try_clone().ok());
                 match clone {
                     Some(file) => {
-                        let handle = shared.alloc_handle() | 0x0070_0000;
+                        let handle = shared.alloc_kernel_handle() | 0x0070_0000;
                         shared.files.insert(handle, file);
                         if let Some(path) = shared.file_paths.get(&args[1]).cloned() {
                             shared.file_paths.insert(handle, path);
