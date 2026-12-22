@@ -44,10 +44,13 @@
 //!
 //! # Self-modifying code
 //!
-//! There is no decode cache: every instruction is fetched through
-//! [`Memory::fetch`] when it runs, so code a program writes runs as
-//! written. A cache, when one comes, must be invalidated by the
-//! embedder's writes.
+//! There is no decode cache: every instruction is fetched when it runs
+//! (one [`Memory::fetch_window`], then [`Memory::fetch`] for what lies in
+//! the next page), so code a program writes runs as written. A cache of
+//! each instruction's decoded prefixes, used only when the bytes fetched
+//! again are the ones it decoded, was measured slower than decoding them
+//! (#1340): what a cache saves has to be more than one instruction's
+//! decoding, and its check cannot be made per instruction.
 //!
 //! # 64-bit mode
 //!

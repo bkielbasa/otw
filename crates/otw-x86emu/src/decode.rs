@@ -75,10 +75,13 @@ impl Cpu {
     /// Runs one instruction. `Err` is an exit: see [`Exit`] for where it
     /// leaves EIP.
     pub fn step<M: Memory>(&mut self, mem: &mut M) -> Result<(), Exit> {
-        let saved_gpr = self.gpr;
-        let saved_flags = self.eflags;
         let start = self.rip;
         let long = self.mode == Mode::Long64;
+        // What a fault puts back: R8-R15 only in 64-bit mode, where they
+        // can change (#1340: this copy is a cost of every instruction).
+        let saved_low: [u64; 8] = self.gpr[..8].try_into().unwrap();
+        let saved_high: [u64; 8] = if long { self.gpr[8..].try_into().unwrap() } else { [0; 8] };
+        let saved_flags = self.eflags;
         let (result, committed) = loop {
             let mut exec = Exec { cpu: self, mem: &mut *mem, i: Insn::new(start, long) };
             let result = exec.execute();
@@ -87,7 +90,7 @@ impl Cpu {
             }
             // Another CPU changed a locked instruction's operand: it runs
             // again on what is there now, as if it had not started.
-            self.gpr = saved_gpr;
+            self.restore_gpr(&saved_low, &saved_high, long);
             self.eflags = saved_flags;
             self.rip = start;
         };
@@ -102,12 +105,20 @@ impl Cpu {
             }
             Err(exit) => {
                 if !committed {
-                    self.gpr = saved_gpr;
+                    self.restore_gpr(&saved_low, &saved_high, long);
                     self.eflags = saved_flags;
                 }
                 self.rip = start;
                 Err(exit)
             }
+        }
+    }
+
+    #[inline(always)]
+    fn restore_gpr(&mut self, low: &[u64; 8], high: &[u64; 8], long: bool) {
+        self.gpr[..8].copy_from_slice(low);
+        if long {
+            self.gpr[8..].copy_from_slice(high);
         }
     }
 
@@ -154,6 +165,7 @@ impl Insn {
 impl<M: Memory> Exec<'_, M> {
     /// Decodes and runs the instruction at EIP.
     fn execute(&mut self) -> Result<(), Exit> {
+        self.fetch_first()?;
         let op = self.prefixes()?;
         self.i.op = op;
         if self.i.lock {
@@ -300,6 +312,27 @@ impl<M: Memory> Exec<'_, M> {
         Ok(self.i.buf[(self.i.len + ahead) as usize])
     }
 
+    /// The instruction's first bytes, as many as the embedder gives of
+    /// the longest instruction's 15 (#1340: every instruction starts here,
+    /// so with no call and no copy of a size known only at run time).
+    #[inline(always)]
+    fn fetch_first(&mut self) -> Result<(), Exit> {
+        let at = if self.i.long {
+            if !canonical(self.i.start) {
+                return Err(Exit::GeneralProtection);
+            }
+            self.i.start
+        } else {
+            (self.cpu.base[Seg::Cs as usize] + self.i.start) & 0xFFFF_FFFF
+        };
+        let n = self.mem.fetch_window(at, &mut self.i.buf)?;
+        debug_assert!(n > 0);
+        self.i.have = n.clamp(1, MAX_LENGTH as usize) as u8;
+        Ok(())
+    }
+
+    /// The bytes after those fetched so far (an instruction that runs into
+    /// the next page).
     #[cold]
     fn refill(&mut self) -> Result<(), Exit> {
         if self.i.have >= MAX_LENGTH {

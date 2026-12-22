@@ -35,6 +35,15 @@ pub trait Memory {
     /// ([`Access::Execute`]: not mapped or not executable).
     fn fetch(&mut self, address: u64, buf: &mut [u8]) -> Result<usize, Fault>;
 
+    /// An instruction's first bytes: [`Memory::fetch`] into the first 15
+    /// of `buf` (the longest instruction); how many it fetched. Anything
+    /// may be left in the others: they are not looked at. An embedder
+    /// whose memory is a pointer away overrides it with a copy of a fixed
+    /// size (#1340: every instruction starts with it).
+    fn fetch_window(&mut self, address: u64, buf: &mut [u8; 16]) -> Result<usize, Fault> {
+        self.fetch(address, &mut buf[..15])
+    }
+
     /// The read of a read-modify-write destination (`add [m], r`,
     /// `xchg`, `cmpxchg`, ...): the CPU accesses it with write intent, so
     /// a fault here is a write fault (Windows' access violation says

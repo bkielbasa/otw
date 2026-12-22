@@ -584,6 +584,24 @@ impl<P: Pages + ?Sized> Memory for Guest<'_, P> {
         Ok(n)
     }
 
+    fn fetch_window(&mut self, address: u64, buf: &mut [u8; 16]) -> Result<usize, Fault> {
+        let page = self.page(address, Access::Execute)?;
+        let offset = (address & (PAGE - 1)) as usize;
+        let from = (page + offset) as *const u8;
+        if offset <= PAGE as usize - 16 {
+            // 16 bytes of the page in one or two loads, not a call of
+            // memcpy (#1340): every instruction starts with this.
+            // SAFETY: the kernel's map of a frame the program may run,
+            // the 16 bytes within it.
+            *buf = unsafe { core::ptr::read_unaligned(from as *const [u8; 16]) };
+            return Ok(15);
+        }
+        let n = PAGE as usize - offset;
+        // SAFETY: as above, the `n` bytes to the page's end.
+        unsafe { core::ptr::copy_nonoverlapping(from, buf.as_mut_ptr(), n) };
+        Ok(n)
+    }
+
     fn read_for_write(&mut self, address: u64, buf: &mut [u8]) -> Result<(), Fault> {
         let as_write = |fault: Fault| Fault { access: Access::Write, ..fault };
         if !self.locked.active || self.locked.window.is_some() || self.locked.split {

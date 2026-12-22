@@ -9,7 +9,7 @@ use crate::platform::prelude::*;
 
 use core::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
-use crate::x86emu::{reg, Access, Cpu, Exit, Memory, Mode};
+use crate::x86emu::{reg, Access, Cpu, Exit, Fault, Memory, Mode};
 use crate::x86guest::{abandon_reader, Guest, Pages, Readers, PAGE};
 
 const CODE: u64 = 0x1000;
@@ -584,4 +584,66 @@ fn a_thread_s_registers_are_the_interpreter_s_own_x86_or_x64_ones() {
         crate::x86guest::set_cpu_registers(&mut kept, &given, false);
         assert_eq!(kept.rip, 0x40_1000, "the instruction pointer only with_pc");
     }
+}
+
+/// An instruction's first fetch (#1340): 16 bytes of the page at once,
+/// 15 of them counted, the page's own bytes; at a page's end only what is
+/// left of it, the next page (unmapped here) not touched; a page the
+/// program may not run, an execute fault.
+#[test]
+fn the_fetch_window_is_the_page_s_bytes_up_to_its_end() {
+    let pages = TestPages::new();
+    let bytes: Vec<u8> = (1..=32).collect();
+    pages.poke(CODE + 0x10, &bytes);
+    pages.poke(CODE + PAGE - 3, &[0xA1, 0xA2, 0xA3]);
+    let mut guest = Guest::new(&pages, false, 0);
+    let mut buf = [0u8; 16];
+    assert_eq!(guest.fetch_window(CODE + 0x10, &mut buf), Ok(15));
+    assert_eq!(buf[..15], bytes[..15]);
+    let mut buf = [0xEEu8; 16];
+    assert_eq!(guest.fetch_window(CODE + PAGE - 3, &mut buf), Ok(3));
+    assert_eq!(buf[..3], [0xA1, 0xA2, 0xA3]);
+    assert_eq!(guest.fetch_window(CODE + PAGE, &mut buf), Err(Fault { address: CODE + PAGE, access: Access::Execute }));
+    // (The test's pages are all executable; one outside them is not.)
+    assert_eq!(guest.fetch_window(0x50_0000, &mut buf), Err(Fault { address: 0x50_0000, access: Access::Execute }));
+}
+
+/// Code written while a thread runs it is run as written: by the program
+/// between two runs, and by another CPU while the thread spins in it (its
+/// `nop` becomes a `hlt`). Nothing of an instruction outlives its bytes.
+#[test]
+fn code_rewritten_between_runs_or_by_another_cpu_runs_as_written() {
+    let pages = TestPages::new();
+    // mov eax, 1; hlt
+    pages.poke(CODE, &[0xB8, 1, 0, 0, 0, 0xF4]);
+    let mut cpu = Cpu::new();
+    cpu.rip = CODE;
+    assert_eq!(cpu.run(&mut Guest::new(&pages, false, 0), 10), Exit::Halt);
+    assert_eq!(cpu.gpr[reg::EAX], 1);
+    pages.poke(CODE + 1, &[2]);
+    cpu.rip = CODE;
+    assert_eq!(cpu.run(&mut Guest::new(&pages, false, 0), 10), Exit::Halt);
+    assert_eq!(cpu.gpr[reg::EAX], 2, "the new immediate");
+
+    // l: nop; jmp l  (then hlt where the nop was)
+    pages.poke(CODE, &[0x90, 0xEB, 0xFD]);
+    let ran = AtomicU64::new(0);
+    std::thread::scope(|scope| {
+        let spinner = scope.spawn(|| {
+            let mut cpu = Cpu::new();
+            cpu.rip = CODE;
+            let deadline = std::time::Instant::now() + core::time::Duration::from_secs(30);
+            loop {
+                match cpu.run(&mut Guest::new(&pages, false, 1), 1000) {
+                    Exit::Limit if std::time::Instant::now() < deadline => ran.store(cpu.retired, Ordering::Relaxed),
+                    exit => return (exit, cpu.rip),
+                }
+            }
+        });
+        while ran.load(Ordering::Relaxed) < 10_000 {
+            std::thread::yield_now();
+        }
+        pages.poke(CODE, &[0xF4]);
+        assert_eq!(spinner.join().unwrap(), (Exit::Halt, CODE));
+    });
 }

@@ -11,6 +11,7 @@ mod ext_long;
 mod ext_sse;
 mod ext_sse4;
 mod ext_x87;
+mod fetch;
 mod locked;
 mod measured_sse4;
 mod pure;
