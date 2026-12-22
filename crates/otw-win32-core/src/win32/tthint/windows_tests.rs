@@ -30,10 +30,10 @@ struct Probe {
     windows: Vec<Option<(i32, i32)>>,
 }
 
-fn probes() -> (Vec<i16>, Vec<Probe>) {
+fn probes(text: &str) -> (Vec<i16>, Vec<Probe>) {
     let mut cvt = Vec::new();
     let mut probes: Vec<Probe> = Vec::new();
-    for line in WINDOWS.lines() {
+    for line in text.lines() {
         let mut parts = line.split(' ');
         match parts.next() {
             Some("cvt") => cvt = parts.map(|v| v.parse().unwrap()).collect(),
@@ -99,7 +99,7 @@ fn ours(cvt: &[i16], probe: &Probe) -> Vec<(i32, i32)> {
 
 #[test]
 fn the_probes_are_windows() {
-    let (cvt, probes) = probes();
+    let (cvt, probes) = probes(WINDOWS);
     assert!(probes.len() > 700);
     let mut wrong: Vec<String> = Vec::new();
     let mut by_kind: Vec<(char, usize, usize)> = Vec::new();
@@ -125,6 +125,81 @@ fn the_probes_are_windows() {
     assert!(differ.is_empty(), "{differ:?} differ of {by_kind:?}:\n{}", wrong.join("\n"));
     let crossings: usize = by_kind.iter().filter(|k| "xXIJK".contains(k.0)).map(|k| k.1).sum();
     assert_eq!(crossings, 20 + 108 + 307 + 270 + 71);
+}
+
+/// #1204's probes (scripts/windows-oracle/tthint1204.py): MSIRP moving
+/// many points of a glyph along slanted freedom vectors (SFVFS's exact
+/// ones, SFVTL's normalised ones) with the projection vector along x,
+/// along y and slanted, every move from -16 to 16 and those whose
+/// quotient ends nearest a half; then the same vectors through MDRP,
+/// MIRP, MIAP, ALIGNRP, SCFS, SHP, SHC and IP. Each point is Windows'.
+#[test]
+fn the_moves_are_windows() {
+    let (cvt, probes) = probes(include_str!("testdata/tthint1204-windows.txt"));
+    assert_eq!(probes.len(), 352);
+    let mut wrong = Vec::new();
+    for probe in &probes {
+        let ours = ours(&cvt, probe);
+        let same = ours.len() == probe.windows.len() && ours.iter().zip(&probe.windows).all(|(a, b)| b.is_none_or(|b| *a == b));
+        if !same {
+            wrong.push(format!("{}: {ours:?}\n  Windows {:?}", probe.name, probe.windows));
+        }
+    }
+    assert!(wrong.is_empty(), "{} of {}:\n{}", wrong.len(), probes.len(), wrong.join("\n"));
+}
+
+/// A move whose freedom vector's x is the product of the two vectors
+/// (the projection vector along x; along y with the freedom vector at
+/// 45 degrees) moves x by the distance itself, also when it is negative;
+/// any other quotient's x is biased by a half and cut off (#1204: Myf).
+#[test]
+fn a_move_whose_x_is_the_product_is_exact() {
+    let source_free = |free: Point, proj: Point| {
+        let mut exec = Exec {
+            ppem: 32,
+            font_scale: 0x10000,
+            scale: 0x10000,
+            stack: Vec::new(),
+            stack_limit: 0,
+            mode: Mode::BlackAndWhite,
+            cvt: Vec::new(),
+            storage: Vec::new(),
+            fdefs: Vec::new(),
+            idefs: Vec::new(),
+            gs: Gs { free, proj, ..DEFAULT_GS },
+            zones: [Zone::default(), Zone::default()],
+            code: [&[], &[], &[]],
+            started: GLYPH,
+            range: GLYPH,
+            ip: 0,
+            calls: Vec::new(),
+            period: 64 << 8,
+            phase: 0,
+            threshold: 0,
+            f_dot_p: 0x4000,
+            steps: 0,
+            iup_y: false,
+        };
+        exec.compute_funcs();
+        exec
+    };
+    // Projection along y, freedom at 45 degrees: Windows -110, not -109.
+    let exec = source_free((11585, 11585), Y_AXIS);
+    assert_eq!(exec.shift(-110), (-110, -110));
+    assert_eq!(exec.shift(-1), (-1, -1));
+    assert_eq!(exec.shift(37), (37, 37));
+    // Projection along x: x is the distance whatever the freedom vector.
+    let exec = source_free((14189, 8192), X_AXIS);
+    assert_eq!(exec.shift(-181), (-181, -105));
+    // The same at 135 degrees: x is minus the product, biased and cut
+    // off (Windows 0 for -1, -7 for -8).
+    let exec = source_free((-11585, 11585), Y_AXIS);
+    assert_eq!(exec.shift(1), (0, 1));
+    assert_eq!(exec.shift(8), (-7, 8));
+    // At 30 degrees from x: -48.497 is -47, -675.5 is -675.
+    let exec = source_free((14189, 8192), Y_AXIS);
+    assert_eq!(exec.shift(-28), (-47, -28));
+    assert_eq!(exec.shift(-390), (-675, -390));
 }
 
 /// ISECT's crossing is the rasteriser's own, not the exact one (#1034):

@@ -329,6 +329,18 @@ def second_round():
     probe("Yg", 31, stem, lambda n: asm(X, [n + 1], "MDAP1", [n], "MDAP1") + ends(n), 5)
     for name in ("Yc", "Yd", "Ye", "Yf", "Yg"):
         ADVANCES[name] = 500
+    # Seventh round (#1204): MSIRP along y with slanted freedom vectors
+    # (exact, and SFVTL's from point 0 to 3), moves of each sign; the
+    # twilight points of `T0` and `T1` read from the twilight zone.
+    frees = {"d": asm(diagonal, "SFVFS"), "a": asm([14189, 8192], "SFVFS"), "b": asm([6270, 15137], "SFVFS"),
+             "c": asm([13573, -9170], "SFVFS"), "l": asm([3, 0], "SFVTL0")}
+    for letter, free in frees.items():
+        for distance in (40, 100, 180, 260, -30):
+            moved(f"F{letter}{distance}", asm(Y) + free + asm([0], "SRP0", [2, distance], "MSIRP0"))
+    read = asm([0], "SZP2", [0], "GC0", [1], "GC0", [1], "SZPS")
+    made = asm("SVTCA_X", [0], "SZP0", [0], "SZP1", [1, 37], "WCVTP", [0, 1], "MIAP1", [1, 0], "MIRP_14")
+    probe("T2", 32, spare, made + read, 2)
+    probe("T3", 32, spare, asm("SVTCA_X", [0], "SZP0", [0], "SZP1", [0, 23], "MSIRP1", [1, 23], "MSIRP0") + read, 2)
 
 
 def font_path(path, native, widths=False):

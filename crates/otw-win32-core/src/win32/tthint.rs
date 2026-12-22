@@ -446,13 +446,19 @@ impl<'a> Exec<'a> {
     /// (#966): where the product of the two vectors is one (SFVTPV, an
     /// axis along itself, or a product too small, made one), the
     /// distance times the freedom vector; else divided by the product, x
-    /// rounded as `div_x` and y to the nearest.
+    /// rounded as `div_x` and y to the nearest. Where the freedom
+    /// vector's x is the product itself (the projection vector along x,
+    /// or along y with a freedom vector at 45 degrees), x is the
+    /// distance, not `div_x`'s 64th short of it when it is negative
+    /// (#1204: 4190 moves along slanted freedom vectors,
+    /// `tthint/testdata/tthint1204-windows.txt`).
     fn shift(&self, distance: i32) -> Point {
         let (free, f_dot_p) = (self.gs.free, self.f_dot_p);
         if f_dot_p == 0x4000 {
             return (mul_fix14(distance, free.0), mul_fix14(distance, free.1));
         }
-        (div_x(distance as i64 * free.0 as i64, f_dot_p as i64), mul_div(distance, free.1, f_dot_p))
+        let x = if free.0 == f_dot_p { distance } else { div_x(distance as i64 * free.0 as i64, f_dot_p as i64) };
+        (x, mul_div(distance, free.1, f_dot_p))
     }
 
     /// The same for SHP's, SHC's and SHZ's shift by a reference point's

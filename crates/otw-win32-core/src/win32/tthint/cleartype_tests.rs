@@ -166,9 +166,7 @@ fn the_probes_are_windows() {
         if matches!(mode, Mode::ClearType { widths: true, .. }) && fitted_to_the_advance {
             continue;
         }
-        // (#1204: `Myf`, a move along a slanted freedom vector measured along
-        // y, is a 64th off in every mode: not ClearType's.)
-        if ours[from..] != values[from..] && *name != "Myf" {
+        if ours[from..] != values[from..] {
             wrong.push(format!("{font} {name} {mode:?}: {ours:?}, Windows {values:?}"));
         }
     }

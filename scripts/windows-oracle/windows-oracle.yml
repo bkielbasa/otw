@@ -103,6 +103,7 @@ jobs:
           New-Item -ItemType Directory -Force out | Out-Null
           python -m pip install fonttools
           python -X utf8 tthint966.py out/tthint966.txt
+          python -X utf8 tthint1204.py out/tthint1204.txt
           python -X utf8 selawik966.py ..\..\fonts out/selawik966.txt
       - name: The TrueType interpreter under ClearType (#1113)
         continue-on-error: true
