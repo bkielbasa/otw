@@ -643,6 +643,7 @@ fn out(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32, y: i32,
     // #843, #817.)
     let dir = lpk::direction(options, align).map(|rtl| super::rtlrun::reading(attrs.mirrored(), rtl, units));
     let pdy = options & ttfont::ETO_PDY != 0;
+    let given = dx.map(|dx| dx.iter().step_by(if pdy { 2 } else { 1 }).sum());
     // Laid out and drawn on the device (`dc_face`), lpDx's logical
     // places there (as a raster font's own text, #1255; ETO_PDY's rises
     // as they are).
@@ -659,7 +660,7 @@ fn out(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32, y: i32,
     } else {
         laid_with_dx(ctx, raster.face, &raster.font, extra, units, dir, dx.as_deref(), pdy)
     };
-    draw_placed(ctx, memory, hdc, (x, y), options, rect, &mixed, raster.face, &steps, aligned, places.as_ref())
+    draw_placed(ctx, memory, hdc, (x, y), options, rect, &mixed, raster.face, &steps, aligned, (places.as_ref(), given))
 }
 
 /// ExtTextOut's logical lpDx (ETO_PDY's pairs when `pdy`) with each x
@@ -725,16 +726,18 @@ fn with_dx(mut mixed: Mixed, units: &[u16], dx: Option<&[i32]>, pdy: bool) -> (M
 /// aligned by the DC's alignment unless `aligned` is false (USER's text
 /// is placed by its cell's top left), filled and clipped as ExtTextOut's
 /// options say. Uniscribe's ScriptStringOut draws a raster font's glyphs
-/// so.
+/// so. `given`: lpDx's sum (logical), where the steps are lpDx's; where
+/// TA_UPDATECP leaves the position (`cp::after_text`).
 #[allow(clippy::too_many_arguments)]
-pub fn draw_laid(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32, y: i32, options: u32, rect: Option<Rect>, mixed: &Mixed, face: &FontFace, steps: &[i32], aligned: bool) -> u32 {
-    draw_placed(ctx, memory, hdc, (x, y), options, rect, mixed, face, steps, aligned, None)
+pub fn draw_laid(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32, y: i32, options: u32, rect: Option<Rect>, mixed: &Mixed, face: &FontFace, steps: &[i32], aligned: bool, given: Option<i32>) -> u32 {
+    draw_placed(ctx, memory, hdc, (x, y), options, rect, mixed, face, steps, aligned, (None, given))
 }
 
 /// `draw_laid` where lpDx's `places` (`gdi::dx_places`) start the run
-/// and size its cell.
+/// and size its cell. (`raster_places` gives none under TA_UPDATECP,
+/// whose position is lpDx's `given` sum scaled exactly: `cp::after_text`.)
 #[allow(clippy::too_many_arguments)]
-fn draw_placed(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, (x, y): (i32, i32), options: u32, rect: Option<Rect>, mixed: &Mixed, face: &FontFace, steps: &[i32], aligned: bool, places: Option<&super::DxPlaces>) -> u32 {
+fn draw_placed(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, (x, y): (i32, i32), options: u32, rect: Option<Rect>, mixed: &Mixed, face: &FontFace, steps: &[i32], aligned: bool, (places, given): (Option<&super::DxPlaces>, Option<i32>)) -> u32 {
     let width: i32 = steps.iter().sum();
     let mut new_pos = None;
     gdi::with_dc(ctx, memory, hdc, |target, dctx| {
@@ -778,8 +781,10 @@ fn draw_placed(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, (x, y):
             }
         }
         if align & 1 != 0 {
-            // (The steps are device pixels: the logical width moves it.)
-            new_pos = Some(gdi::updated_pos(align, (lx, ly), dctx.raster.logical_x(width)));
+            // (The steps are device pixels; lpDx's `given` sum logical.)
+            let along = given.map_or(gdi::cp::Along::Device(width), gdi::cp::Along::Logical);
+            let at = gdi::cp::after_text(&dctx.attrs, along, mixed.rises.iter().sum()).filter(|_| !steps.is_empty());
+            new_pos = Some(at.unwrap_or_else(|| gdi::updated_pos(align, (lx, ly), dctx.raster.logical_x(width))));
         }
     });
     if let Some(pos) = new_pos {

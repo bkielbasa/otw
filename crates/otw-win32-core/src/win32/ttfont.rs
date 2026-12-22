@@ -1654,8 +1654,9 @@ fn layout_placed(fonts: &[Font], dc_attrs: &DcAttrs, x: i32, y: i32, glyphs: &[L
         });
         run.black = run.black.map(|(l, r)| if mirrored { (2 * cx - r, 2 * cx - l) } else { (l + n, r + n) });
         run.flipped = flipped;
-        // (TA_UPDATECP: moved from the DC's own position as far.)
-        run.end = run.end.map(|(ex, ey)| (dc_attrs.pos.0 + ex, dc_attrs.pos.1 + ey));
+        // (TA_UPDATECP: `gdi::cp`; turned, moved from the DC's own position as far.)
+        let end = run.end.and(gdi::cp::truetype_end(dc_attrs, fonts, glyphs, dx, pdy));
+        run.end = end.or(run.end.map(|(ex, ey)| (dc_attrs.pos.0 + ex, dc_attrs.pos.1 + ey)));
         return run;
     }
     let advances: Vec<(f32, f32)> = glyphs
@@ -1766,7 +1767,7 @@ fn layout_placed(fonts: &[Font], dc_attrs: &DcAttrs, x: i32, y: i32, glyphs: &[L
         pen_x += advance.0;
         pen_y += advance.1;
     }
-    let end = update.then(|| {
+    let end = update.then(|| gdi::cp::truetype_end(dc_attrs, fonts, glyphs, dx, pdy)).flatten().or_else(|| update.then(|| {
         // (`gdi::updated_pos`: TA_RIGHT leaves it at the text's start.)
         let moved = match dc_attrs.text_align & 6 {
             0 => total,
@@ -1774,7 +1775,7 @@ fn layout_placed(fonts: &[Font], dc_attrs: &DcAttrs, x: i32, y: i32, glyphs: &[L
             _ => 0.0,
         };
         ((dc_attrs.pos.0 as f32 + moved).round() as i32, dc_attrs.pos.1)
-    });
+    }));
     let cell = plain.then(|| {
         let (left, baseline) = gdipath::to_device(attrs, ox, oy);
         let (left, baseline) = (left.round() as i32, baseline.round() as i32);

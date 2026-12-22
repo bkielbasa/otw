@@ -643,45 +643,24 @@ fn draw_raster(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32,
         }
         None => raster.device_advances(laid.advances),
     };
-    gdi::mixed::draw_laid(ctx, memory, hdc, x, y, options & (ETO_OPAQUE | ETO_CLIPPED), rect, &mixed, raster.face, &steps, true) != 0
+    // (ExtTextOutW's lpDx, the logical advances: where TA_UPDATECP leaves the position.)
+    let given = Some(laid.advances.iter().sum());
+    gdi::mixed::draw_laid(ctx, memory, hdc, x, y, options & (ETO_OPAQUE | ETO_CLIPPED), rect, &mixed, raster.face, &steps, true, given) != 0
 }
 
 /// Where GDI leaves TA_UPDATECP's current position along the page after
 /// text from logical 0 to logical `end` on a DC whose mapping scales x
-/// (measured: usp1289.c 1393b and 1393c, #1393): the end taken to the
-/// device and floored to its pixel, then back to logical units through
-/// the inverse of the mapping's scale held as a binary fraction of 32
-/// significant bits, rounded to the nearest (so, at a viewport origin of
-/// 400, 49 units at 3/2 end at 48, 34 at 4/3 at 34 and 4 at 4/7 at 4).
-/// The viewport and window origins take part: the origin's own place
-/// is taken back the same way and rounded before it is subtracted.
-/// None where the mapping does not scale x or GDI's answer is not
-/// known (a world transform, a mirrored DC, a flipping or MM_TEXT
-/// mapping).
+/// (GDI's own rule, `gdi::cp`, measured: usp1289.c 1393b and 1393c,
+/// #1393, #1438: at a viewport origin of 400, 49 units at 3/2 end at 48).
+/// None where the mapping does not scale x or Uniscribe's spreading of
+/// it is not known (a world transform, a mirrored DC, a flipping or
+/// MM_TEXT mapping).
 pub(super) fn updated_cp_x(attrs: &gdi::DcAttrs, end: i32) -> Option<i32> {
-    let (w, v) = (i128::from(attrs.window_ext.0), i128::from(attrs.viewport_ext.0));
+    let (w, v) = (attrs.window_ext.0, attrs.viewport_ext.0);
     if attrs.map_mode == 1 || attrs.world != gdi::IDENTITY || attrs.mirrored() || w <= 0 || v <= 0 || w == v {
         return None;
     }
-    let (vo, wo) = (i128::from(attrs.viewport_org.0), i128::from(attrs.window_org.0));
-    // v / w as m / 2^k with m of 32 bits, rounded to the nearest.
-    let bits = |n: i128| 128 - n.leading_zeros() as i32;
-    let mut e = bits(v) - bits(w);
-    let below = if e >= 0 { v < w << e } else { v << -e < w };
-    if below {
-        e -= 1;
-    }
-    let k = 31 - e;
-    if !(0..=90).contains(&k) {
-        return None;
-    }
-    let m = ((v << k) * 2 + w).div_euclid(2 * w);
-    // The end's device pixel, and the nearest of its and the origin's
-    // places back: (d * 2^k + t * m) / m.
-    let device = vo + ((i128::from(end) - wo) * v).div_euclid(w);
-    let nearest = |num: i128| (2 * num + m).div_euclid(2 * m);
-    let t = nearest(wo * m - (vo << k));
-    i32::try_from(nearest((device << k) + t * m)).ok()
+    gdi::cp::updated_cp_x(attrs, end)
 }
 
 /// Where ScriptStringOut draws each item of a raster font's line drawn

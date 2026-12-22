@@ -128,8 +128,10 @@ fn cells_in(kept: &str) -> Vec<CellLine> {
 }
 
 /// The DC: logical origin at the frame's origin (on a mirrored DC its
-/// mirror image there), green, the text blue, the background red.
-const CELL_FRAME: Frame = Frame { width: 300, height: 100, origin: (150, 45) };
+/// mirror image there), green, the text blue, the background red. At
+/// the probe's device x of 400: where TA_UPDATECP leaves the position
+/// depends on it (`cp`).
+const CELL_FRAME: Frame = Frame { width: 600, height: 100, origin: (400, 45) };
 const GREEN: u32 = 0x0000_FF00;
 
 fn cell_dc(ctx: &ApiContext, memory: &mut Reads, canvas: &mut Canvas, mode: &CellMode) -> u32 {
@@ -251,8 +253,6 @@ fn left_out(line: &CellLine) -> Option<u32> {
         // (The red left of the glyphs: what ink covers whole is not red;
         // the clipped edge's coverage.)
         (_, "clip") => Some(1439),
-        // (TA_UPDATECP's position on a flipping mapping.)
-        ("comp+xneg1y1" | "comp+x1yneg1", "U") if truetype => Some(1388),
         ("wneg1yneg1", _) if !truetype => Some(1392),
         _ => None,
     }
@@ -264,8 +264,11 @@ fn left_out(line: &CellLine) -> Option<u32> {
 /// oblique "f " on a mirrored DC, whose 'f' is drawn last (the space
 /// leads, right to left) and overhangs the run's end, where Windows does
 /// not widen the background for it (the last character, a space, has no
-/// overhang, #1407). TA_UPDATECP's position is Windows' but where #1388
-/// says. TA_CENTER's run of odd length starts half of it before the point
+/// overhang, #1407). TA_UPDATECP's position is Windows' in every line
+/// (`cp`, #1388; before it the 35 lines of each of comp+xneg1y1, w1.5y1
+/// and wneg2y1 went unchecked and the 56 TrueType lines of the flipping
+/// mappings were left out; MM_LOMETRIC's too since its extents are
+/// Windows', #1454, #1462). TA_CENTER's run of odd length starts half of it before the point
 /// rounded up, down where the DC mirrors or the transform flips (#1386,
 /// `mirror::centred_left`). And how many lines that is: of the 3675 kept,
 /// 3226 backgrounds are Windows' outright (3210 before lpDx on MM_LOMETRIC
@@ -292,8 +295,7 @@ fn the_opaque_background_is_windows_where_the_text_is() {
         if left_out(line).is_some() {
             continue;
         }
-        let moved_as_windows = ours.pos == line.pos || matches!(line.mode.as_str(), "comp+xneg1y1" | "w1.5y1" | "wneg2y1");
-        if ours.cell != line.cell || !moved_as_windows {
+        if ours.cell != line.cell || ours.pos != line.pos {
             wrong.push(format!("{} {} |{}| {}: windows {:?} {:?}, ours {:?} {:?}", line.mode, line.font, line.text, line.align, line.cell, line.pos, ours.cell, ours.pos));
         }
     }
@@ -350,7 +352,8 @@ fn eto_opaques_rectangle_rounds_its_halves_up() {
 /// SetTextCharacterExtra rightwards; its OPAQUE background a column wider
 /// at the right; ETO_OPAQUE's and ETO_CLIPPED's rectangles mapped (one at
 /// logical 10..20 lies left of the text, so it clips all of it away). Each
-/// line's background Windows', but those of TA_UPDATECP (#1388), TA_CENTER's
+/// line's background Windows' (TA_UPDATECP's too since #1388: 216 lines
+/// checked before, 24 of them fringed), TA_CENTER's
 /// run of odd length half of it before the point rounded down (#1386), and
 /// its ink but ClearType's colour fringe left of an 'f' (OTW smooths in
 /// grey: the ink a column right of Windows', as in MM_TEXT's lines, 12 per
@@ -375,7 +378,7 @@ fn a_flipping_mapping_in_gm_compatible_draws_text_upright() {
         }
     }
     assert_eq!(wrong, Vec::<String>::new());
-    assert_eq!((checked, fringe), (216, 24));
+    assert_eq!((checked, fringe), (272, 32));
 }
 
 /// A mirrored DC in GM_ADVANCED (#1390): its TrueType text runs from the
@@ -431,3 +434,7 @@ fn a_mirrored_dc_in_gm_advanced_runs_the_other_way() {
 /// helpers.
 #[path = "cell_dx_tests.rs"]
 mod dx_mappings;
+
+/// Where TA_UPDATECP leaves the position (#1388, #1438).
+#[path = "cp_tests.rs"]
+mod cp_tests;

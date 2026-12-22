@@ -266,6 +266,8 @@ static void round1391(HDC dc) {
     }
 }
 
+static int round1388(HDC dc);
+
 int main(int argc, char **argv) {
     static const char *FILES[] = {"DejaVuSans.ttf", "DejaVuSans-Oblique.ttf"};
     for (int k = 0; k < 2 && argc > 1; k++) {
@@ -286,6 +288,8 @@ int main(int argc, char **argv) {
     SetTextColor(dc, RGB(0, 0, 255));
     SetBkColor(dc, RGB(255, 0, 0));
     printf("dpi %d %d\n", GetDeviceCaps(dc, LOGPIXELSX), GetDeviceCaps(dc, LOGPIXELSY));
+    if (argc > 2 && strcmp(argv[2], "1388") == 0)
+        return round1388(dc);
     {
         BOOL smoothing = FALSE;
         UINT type = 0;
@@ -343,5 +347,76 @@ int main(int argc, char **argv) {
     }
     DeleteDC(dc);
     ReleaseDC(NULL, screen);
+    return 0;
+}
+
+/* Round 1388 (`cell1360.exe REPO\fonts 1388`): where TA_UPDATECP leaves
+ * the current position after ExtTextOutW of "Hello" with lpDx, with
+ * ETO_PDY's pairs, and as ExtTextOutA, in every mode but the turned ones
+ * and two more mappings of 3 by 2 (x only, and both ways), DejaVu Sans
+ * NONANTIALIASED and MS Sans Serif, from logical x 0, 1 and 7 (y 0):
+ *
+ *   1388 MODE FONT CASE ALIGN at X: pos X Y
+ *
+ *   CASE  dx7     lpDx of 7 each
+ *         dx35    lpDx of 3, 5, 3, 5, 3
+ *         pdy     ETO_PDY of (7, 2) (7, -3) (7, 0) (7, 5) (7, 1)
+ *         a       ExtTextOutA, no lpDx
+ *         adx35   ExtTextOutA, lpDx of 3, 5, 3, 5, 3
+ *   ALIGN U (TA_LEFT), UR (TA_RIGHT), UC (TA_CENTER), each TA_UPDATECP.
+ */
+static const MODE MORE1388[] = {
+    {"comp+x15y1", 0, MM_ANISOTROPIC, 2, 1, 3, 1, {1, 0, 0, 1, 0, 0}},
+    {"adv+x15y15", 1, MM_ANISOTROPIC, 2, 2, 3, 3, {1, 0, 0, 1, 0, 0}},
+};
+
+static int round1388(HDC dc) {
+    static const INT DX7[] = {7, 7, 7, 7, 7}, DX35[] = {3, 5, 3, 5, 3};
+    static const INT PDY[] = {7, 2, 7, -3, 7, 0, 7, 5, 7, 1};
+    static const int FONTS1388[] = {5, 4};
+    static const int AT[] = {0, 1, 7};
+    int modes = (int)(sizeof MODES / sizeof MODES[0]);
+    for (int f = 0; f < 2; f++) {
+        const FONT *font = &FONTS[FONTS1388[f]];
+        for (int m = 0; m < modes + 2; m++) {
+            const MODE *mode = m < modes ? &MODES[m] : &MORE1388[m - modes];
+            if (strstr(mode->name, "turn"))
+                continue;
+            int saved = SaveDC(dc);
+            set_mode(dc, mode);
+            LOGFONTW lf = {0};
+            lf.lfHeight = font->height;
+            lf.lfWeight = 400;
+            lf.lfQuality = (BYTE)font->quality;
+            lf.lfCharSet = DEFAULT_CHARSET;
+            wcscpy(lf.lfFaceName, font->face);
+            HGDIOBJ old = SelectObject(dc, CreateFontIndirectW(&lf));
+            SetBkMode(dc, TRANSPARENT);
+            for (int c = 0; c < 5; c++)
+                for (int a = 4; a < 7; a++)
+                    for (int k = 0; k < 3; k++) {
+                        static const char *CASES[] = {"dx7", "dx35", "pdy", "a", "adx35"};
+                        POINT pos = {0};
+                        SetTextAlign(dc, ALIGNS[a].align);
+                        MoveToEx(dc, AT[k], 0, NULL);
+                        if (c == 0)
+                            ExtTextOutW(dc, AT[k], 0, 0, NULL, L"Hello", 5, DX7);
+                        else if (c == 1)
+                            ExtTextOutW(dc, AT[k], 0, 0, NULL, L"Hello", 5, DX35);
+                        else if (c == 2)
+                            ExtTextOutW(dc, AT[k], 0, ETO_PDY, NULL, L"Hello", 5, PDY);
+                        else if (c == 3)
+                            ExtTextOutA(dc, AT[k], 0, 0, NULL, "Hello", 5, NULL);
+                        else
+                            ExtTextOutA(dc, AT[k], 0, 0, NULL, "Hello", 5, DX35);
+                        GetCurrentPositionEx(dc, &pos);
+                        printf("1388 %s %s %s %s at %d: pos %ld %ld\n", mode->name, font->name, CASES[c], ALIGNS[a].name, AT[k], pos.x,
+                               pos.y);
+                    }
+            DeleteObject(SelectObject(dc, old));
+            RestoreDC(dc, saved);
+            SetLayout(dc, 0);
+        }
+    }
     return 0;
 }

@@ -14,6 +14,7 @@ use crate::platform::prelude::*;
 
 use std::collections::HashMap;
 
+pub mod cp;
 pub mod mapping;
 pub mod mirror;
 pub mod mixed;

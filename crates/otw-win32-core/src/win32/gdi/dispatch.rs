@@ -2185,6 +2185,7 @@ pub fn dispatch(
                     (x, y)
                 };
                 let face = dctx.face;
+                let given: Option<i32> = dx.as_ref().map(|widths| widths.iter().sum());
                 // (lpDx is logical: on a scaled DC its places on the
                 // device, the raster font drawn at its device size.)
                 // (Where a logical unit is not a whole pixel along the
@@ -2231,7 +2232,9 @@ pub fn dispatch(
                 };
                 text_run_cell(&mut sub, dctx, (sx, sy), &text, dx.as_deref(), &rises, cell);
                 if align & 1 != 0 {
-                    new_pos = Some(updated_pos(align, (lx, ly), dctx.raster.logical_x(width)));
+                    let along = given.map_or(cp::Along::Device(width), cp::Along::Logical);
+                    let at = cp::after_text(&dctx.attrs, along, rises.iter().sum()).filter(|_| !text.is_empty());
+                    new_pos = Some(at.unwrap_or_else(|| updated_pos(align, (lx, ly), dctx.raster.logical_x(width))));
                 }
             });
             if let Some(pos) = new_pos {

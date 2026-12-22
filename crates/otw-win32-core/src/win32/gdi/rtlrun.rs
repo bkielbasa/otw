@@ -451,10 +451,11 @@ pub fn rewrite<'a>(ctx: &'a ApiContext, memory: &mut dyn GuestMemory, name: &str
     // lpDx: each character's cells go with it (ETO_PDY's pairs too).
     let per = if options & ETO_PDY != 0 { 8 } else { 4 };
     let mut moved = 0;
-    let mut total = 0;
+    let (mut total, mut rise) = (0, 0);
     let dx = if dx_va != 0 {
         let given = memory.read_bytes(dx_va, length * per)?;
         total = given.chunks_exact(per).map(|c| i32::from_le_bytes(c[..4].try_into().unwrap())).sum();
+        rise = given.chunks_exact(per).filter(|c| c.len() == 8).map(|c| i32::from_le_bytes(c[4..].try_into().unwrap())).sum();
         let mut cells: Vec<u8> = order.iter().flat_map(|&(at, _)| given[starts[at] * per..(starts[at] + counts[at]) * per].to_vec()).collect();
         let levels = levels(&units);
         let widths: Vec<Option<i32>> = order.iter().map(|&(at, unit)| (levels[at] == 1).then(|| crate::win32::ttfont::font_text_width(ctx, font, &[unit]))).collect();
@@ -487,7 +488,10 @@ pub fn rewrite<'a>(ctx: &'a ApiContext, memory: &mut dyn GuestMemory, name: &str
         if moved != 0 && align & TA_UPDATECP != 0 {
             rewritten.args[1] = pos.0 as u32;
             rewritten.args[2] = pos.1 as u32;
-            rewritten.updates = Some((args[0], align, crate::win32::gdi::updated_pos(align, pos, total)));
+            // (Where GDI leaves it: `gdi::cp`.)
+            let attrs = ctx.shared.borrow().gdi.dcs.get(&args[0]).map(|dc| dc.attrs.clone());
+            let at = attrs.and_then(|attrs| crate::win32::gdi::cp::after_text(&attrs, crate::win32::gdi::cp::Along::Logical(total), rise));
+            rewritten.updates = Some((args[0], align, at.unwrap_or_else(|| crate::win32::gdi::updated_pos(align, pos, total))));
             if let Some(dc) = ctx.shared.borrow_mut().gdi.dcs.get_mut(&args[0]) {
                 dc.attrs.text_align = align & !TA_UPDATECP;
             }

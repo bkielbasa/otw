@@ -340,10 +340,8 @@ fn uniscribe_on_a_doubling_dc_draws_its_advances_doubled() {
 /// (run 51133510349, viewport origin 400; run 51135185449, 20 and 7),
 /// each case in a process of its own, ScriptStringOut's line of MS Sans
 /// Serif at no height in thirteen modes, with the NtGdiExtTextOutW calls
-/// it made ("t"); `1393b` (run 51133510349) and `1393c` (run
-/// 51135185449), where TA_UPDATECP leaves the current position after
-/// ExtTextOutW of one character with lpDx N, by mode, start and the
-/// viewport's and window's origins.
+/// it made ("t"). (Rounds `1393b` and `1393c`, where TA_UPDATECP leaves
+/// the current position, are GDI's: core's `gdi/testdata/cp1438-windows.txt`.)
 const WINDOWS_1393: &str = include_str!("testdata/usp1393-windows.txt");
 
 /// The window and viewport extents along and up of the rounds' modes.
@@ -382,38 +380,19 @@ fn cp_after(attrs: &gdi::DcAttrs, end: i32) -> i32 {
     super::ssa::updated_cp_x(attrs, end).unwrap_or(end)
 }
 
-/// GDI's current position after TA_UPDATECP text on a scaled DC is
-/// Windows' in every line of 1393b and 1393c (35 852 ends, thirteen
-/// scales and seven viewport origins by three window origins): the end
-/// floored to its device pixel and taken back. At origin 400, 3/2 keeps
-/// only even ends (49 is 48), 4/3 loses a unit where the end is two
-/// past a multiple of three, 4/7 ends 4 at 4.
+/// Uniscribe asks GDI where TA_UPDATECP leaves the position on a scaled
+/// DC (`gdi::cp`, whose replay of usp1289.c's rounds 1393b and 1393c
+/// runs against ExtTextOutW itself, #1438): at origin 400, 3/2 keeps
+/// only even ends (49 is 48); at origin 0 nothing is lost. Not asked in
+/// MM_TEXT, under a world transform or on a mirrored DC.
 #[test]
-fn gdi_leaves_ta_updatecps_position_where_windows_does_on_a_scaled_dc() {
-    let mut checked = 0;
-    for line in WINDOWS_1393.lines() {
-        let t: Vec<&str> = line.split_whitespace().collect();
-        let (attrs, ends): (_, Vec<i32>) = match t.first() {
-            // g MODE start S opts 0 cp C1..C200, origin 400
-            Some(&"g") => {
-                let start: i32 = t[3].parse().unwrap();
-                (attrs_1393(t[1], 400, 0), (1..=200).map(|n| start + n).collect())
-            }
-            // o MODE vorg V worg W cp C-20..C80, from 0
-            Some(&"o") => (attrs_1393(t[1], t[3].parse().unwrap(), t[5].parse().unwrap()), (-20..=80).collect()),
-            _ => continue,
-        };
-        let want: Vec<i32> = t[7..].iter().map(|n| n.parse().unwrap()).collect();
-        assert_eq!(want.len(), ends.len(), "{line}");
-        let got: Vec<i32> = ends.iter().map(|&e| cp_after(&attrs, e)).collect();
-        assert_eq!(got, want, "{}", &line[..40.min(line.len())]);
-        checked += want.len();
-    }
-    assert_eq!(checked, 13 * 4 * 200 + 12 * 7 * 3 * 101);
+fn uniscribe_asks_gdi_where_ta_updatecp_leaves_the_position() {
     let a15 = attrs_1393("a15", 400, 0);
     assert_eq!((cp_after(&a15, 49), cp_after(&a15, 48), cp_after(&a15, 31)), (48, 48, 30));
-    // (At origin 0 nothing is lost at 3/2.)
     assert_eq!(cp_after(&attrs_1393("a15", 0, 0), 49), 49);
+    assert_eq!(super::ssa::updated_cp_x(&gdi::DcAttrs::default(), 49), None);
+    let world = gdi::DcAttrs { world: [1.5, 0.0, 0.0, 1.0, 0.0, 0.0], ..attrs_1393("a15", 400, 0) };
+    assert_eq!(super::ssa::updated_cp_x(&world, 49), None);
 }
 
 /// A case of round 1393: the mode, the string, the viewport origin, the
