@@ -308,6 +308,11 @@ fn test_process() -> Option<u32> {
 #[cfg(any(test, feature = "testing"))]
 impl Drop for SharedState {
     fn drop(&mut self) {
+        // Its views' files' caches go with it (#1401: kept, one named a
+        // file by an inode the host gives another test's file next).
+        if self.pid != 0 {
+            crate::win32::mapped_file::process_ended(self.pid);
+        }
         if self.pid != self.test_process && self.pid != 0 {
             let pid = self.pid;
             for &handle in self.files.keys() {

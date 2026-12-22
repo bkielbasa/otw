@@ -793,6 +793,8 @@ pub fn ended(shared: &Rc<RefCell<SharedState>>, code: u32) {
 /// bare-metal kernel ends so a process it gave up in the middle of a call,
 /// whose state is no one's to look at (#349).
 pub fn ended_pid(pid: u32, code: u32, script: Option<Script>) {
+    // What its views of files wrote is in the files (#1401).
+    crate::win32::mapped_file::process_ended(pid);
     crate::win32::security::handles::process_ended(pid);
     crate::win32::remote::close(pid);
     kobj::with(|k| {

@@ -11,16 +11,34 @@
 //! never reaches the file; a page of it the process has not written still
 //! shows the file's.
 //!
-//! OTW's views of a file are the process's own memory, the file's bytes
-//! copied in when mapped (`xp`), with no page faults to say which pages the
-//! program writes. So a view that may be written keeps a hash of each of
-//! its pages as the file had it, and where the program could tell the
-//! difference the pages whose hash changed go to the file: FlushViewOfFile,
-//! UnmapViewOfFile, the mapping's CloseHandle, ReadFile or WriteFile of the
-//! part of the file they are of (through any handle of this process), a new
-//! view of that part, and the process's ExitProcess. WriteFile's bytes are
-//! then copied into the views of the part it wrote. A read-only view keeps
-//! no hashes (a browser maps its large archives so: they cost nothing more).
+//! A file's views share its pages (#1401): while a mapping of the file
+//! that may be written (PAGE_READWRITE, PAGE_EXECUTE_READWRITE) has views,
+//! the file has a [`Cache`], kept system-wide by the file's key: its bytes
+//! in 64 KiB pieces of memory every process can map (`SharedMemory`). Every
+//! FILE_MAP_WRITE or FILE_MAP_READ view of the file, of any mapping of it
+//! in any process, maps those pieces (`GuestMemory::map_section`: the same
+//! physical pages at each view's addresses, on the bare-metal kernels and
+//! in the hosted runners alike), so a byte one view writes is in every
+//! other view at once, two views writing two bytes of one page both stay,
+//! and a process's ReadFile, WriteFile (and the C run-time's `_read` and
+//! `_write`, which go through `crt::read_file` and `crt::write_file` too)
+//! meet them in whatever process. With no page faults to say which pages
+//! are written, the cache keeps a hash of each page as the file has it,
+//! and the pages whose hash changed go to the file where it could be told:
+//! FlushViewOfFile, UnmapViewOfFile, the mapping's CloseHandle, ReadFile or
+//! WriteFile of that part of the file through any handle of any process,
+//! a new view, the process's ExitProcess, and however a process that used
+//! the cache ends (a crash, TerminateProcess from another process: the
+//! runner's `SystemCalls::ended`, `spawn::ended_pid`). WriteFile's bytes
+//! are written into the cache at once.
+//!
+//! What has no cache is the process's own memory, the file's bytes copied
+//! in when mapped (`xp`): a FILE_MAP_COPY view, and a view of a mapping
+//! that is only read while the file has no cache (a browser maps its large
+//! archives so: they cost nothing more), or where the memory cannot map
+//! shared pieces. Such a view that may be written keeps a hash of each of
+//! its pages, written back at the points above, and copies of what is
+//! written to the file are brought into these views then.
 //!
 //! The mapping keeps a handle of the file of its own: the program may close
 //! its handle and go on with the mapping, as on Windows.
@@ -30,12 +48,17 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
+use crate::kernel::memory::SharedMemory;
 use crate::win32::{ApiContext, GuestMemory};
 use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
+use std::sync::{Arc, Mutex};
 
 /// A page: what a view's write is noticed and written back by.
 const PAGE: u64 = 0x1000;
+/// A piece of a file's cache: views start on 64 KiB of the file.
+const PIECE: u64 = 0x1_0000;
+const PIECE_PAGES: usize = (PIECE / PAGE) as usize;
 
 /// ERROR_INVALID_ADDRESS.
 pub const ERROR_INVALID_ADDRESS: u32 = 487;
@@ -69,6 +92,271 @@ struct View {
     pages: Option<Vec<u64>>,
     /// Its pages go to the file: a FILE_MAP_WRITE view (not FILE_MAP_COPY).
     writes_back: bool,
+    /// A view of the file's cache: the cache, and where its pieces are
+    /// mapped (each `map_section`'s address).
+    shared: Option<(Arc<Cache>, Vec<u32>)>,
+}
+
+/// A file's pages its views share, in every process (#1401).
+pub struct Cache {
+    /// The file, as `nt::file_key` names it.
+    key: String,
+    /// Its name in lower case (`name_of`): most other files told apart.
+    name: Vec<u8>,
+    /// A handle of the file of the cache's own.
+    file: Mutex<std::fs::File>,
+    /// By piece (its offset / PIECE).
+    pieces: Mutex<BTreeMap<u64, Piece>>,
+    /// The views of it, by process id.
+    users: Mutex<BTreeMap<u32, usize>>,
+}
+
+impl std::fmt::Debug for Cache {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Cache({})", self.key)
+    }
+}
+
+struct Piece {
+    memory: Arc<SharedMemory>,
+    /// Each page's hash as the file has it.
+    kept: [u64; PIECE_PAGES],
+}
+
+/// The files' caches.
+static CACHES: Mutex<Vec<Arc<Cache>>> = Mutex::new(Vec::new());
+
+fn caches() -> std::sync::MutexGuard<'static, Vec<Arc<Cache>>> {
+    CACHES.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+impl Cache {
+    /// Piece `index`, read from the file when first needed (zeros past its
+    /// end). None when there is no memory for it.
+    fn piece(&self, index: u64) -> Option<Arc<SharedMemory>> {
+        let mut pieces = locked(&self.pieces);
+        if let Some(piece) = pieces.get(&index) {
+            return Some(piece.memory.clone());
+        }
+        let memory = SharedMemory::new(PIECE as usize)?;
+        let _ = read_from(&locked(&self.file), index * PIECE, PIECE as u32, &mut |at, bytes| {
+            memory.write_at(at, bytes);
+            true
+        });
+        let mut kept = [0; PIECE_PAGES];
+        for (page, hash_of) in kept.iter_mut().enumerate() {
+            *hash_of = hash(&memory.read(page * PAGE as usize, PAGE as usize));
+        }
+        pieces.insert(index, Piece { memory: memory.clone(), kept });
+        Some(memory)
+    }
+
+    /// Write the pages between file offsets `from` and `to` that changed
+    /// to the file (past its end nothing). What was written: (where, the
+    /// bytes).
+    pub fn write_back(&self, from: u64, to: u64) -> Vec<(u64, Vec<u8>)> {
+        if to <= from {
+            return Vec::new();
+        }
+        let mut runs: Vec<(u64, Vec<u8>)> = Vec::new();
+        {
+            let mut pieces = locked(&self.pieces);
+            for (&index, piece) in pieces.range_mut(from / PIECE..=(to - 1) / PIECE) {
+                for (page, kept) in piece.kept.iter_mut().enumerate() {
+                    let start = index * PIECE + page as u64 * PAGE;
+                    if start + PAGE <= from || start >= to {
+                        continue;
+                    }
+                    let bytes = piece.memory.read(page * PAGE as usize, PAGE as usize);
+                    let now = hash(&bytes);
+                    if now == *kept {
+                        continue;
+                    }
+                    *kept = now;
+                    match runs.last_mut() {
+                        Some((at, run)) if *at + run.len() as u64 == start => run.extend_from_slice(&bytes),
+                        _ => runs.push((start, bytes)),
+                    }
+                }
+            }
+        }
+        if runs.is_empty() {
+            return runs;
+        }
+        let file = locked(&self.file);
+        let end = file.metadata().map_or(0, |m| m.len());
+        let mut written = Vec::new();
+        for (at, mut bytes) in runs {
+            if at >= end {
+                continue;
+            }
+            bytes.truncate((end - at).min(bytes.len() as u64) as usize);
+            write_at(&file, at, &bytes);
+            written.push((at, bytes));
+        }
+        written
+    }
+
+    /// `bytes` were written to the file at `at`: they are in the pieces
+    /// read so far (each page's hash taken again: the page is the file's).
+    pub fn take_in(&self, at: u64, bytes: &[u8]) {
+        let to = at + bytes.len() as u64;
+        if bytes.is_empty() {
+            return;
+        }
+        let mut pieces = locked(&self.pieces);
+        for (&index, piece) in pieces.range_mut(at / PIECE..=(to - 1) / PIECE) {
+            let base = index * PIECE;
+            let (from, until) = (at.max(base), to.min(base + PIECE));
+            piece.memory.write_at((from - base) as usize, &bytes[(from - at) as usize..(until - at) as usize]);
+            for page in ((from - base) / PAGE) as usize..((until - base).div_ceil(PAGE)) as usize {
+                piece.kept[page] = hash(&piece.memory.read(page * PAGE as usize, PAGE as usize));
+            }
+        }
+    }
+}
+
+/// The cache of the file the handle `file` is of, if it has one.
+fn cache_of_handle(ctx: &ApiContext, file: u32) -> Option<Arc<Cache>> {
+    if caches().is_empty() {
+        return None;
+    }
+    let name = name_of(ctx, file);
+    let named: Vec<Arc<Cache>> = caches().iter().filter(|c| c.name == name).cloned().collect();
+    if named.is_empty() {
+        return None;
+    }
+    let key = crate::win32::nt::file_key(ctx, file)?;
+    named.into_iter().find(|c| c.key == key)
+}
+
+/// ReadFile or WriteFile (any of the paths to `crt`'s) of `length` bytes at
+/// `at` through `file`, in any process, is about to be done: what the
+/// file's views wrote there goes to the file first.
+pub fn before_file_io(ctx: &ApiContext, file: u32, at: u64, length: u64) {
+    if let Some(cache) = cache_of_handle(ctx, file) {
+        cache.write_back(at, at.saturating_add(length.max(1)));
+    }
+}
+
+/// `bytes` were written at `at` through `file`: they are in every view of
+/// the file's cache at once.
+pub fn after_file_write(ctx: &ApiContext, file: u32, at: u64, bytes: &[u8]) {
+    if let Some(cache) = cache_of_handle(ctx, file) {
+        cache.take_in(at, bytes);
+    }
+}
+
+/// Whether any file has a cache (else ReadFile and WriteFile have none to
+/// meet).
+pub fn any_caches() -> bool {
+    !caches().is_empty()
+}
+
+/// Process `pid` lets go of one view of `cache` (`all`: of every view, it
+/// ended); the last user's going writes back what the views wrote and
+/// forgets the cache.
+fn let_go(cache: &Arc<Cache>, pid: u32, all: bool) {
+    let mut caches = caches();
+    let mut users = locked(&cache.users);
+    match users.get_mut(&pid) {
+        Some(count) if !all && *count > 1 => *count -= 1,
+        Some(_) => {
+            users.remove(&pid);
+        }
+        None => {}
+    }
+    if users.is_empty() {
+        drop(users);
+        // (Under the lock: a new view of the file reads what was written.)
+        cache.write_back(0, u64::MAX);
+        caches.retain(|c| !Arc::ptr_eq(c, cache));
+    }
+}
+
+/// Process `pid` ended, however it did (its exit, a crash, ended from
+/// another process or given up by the kernel): what its views of files
+/// wrote is in the files, and its uses of their caches go.
+pub fn process_ended(pid: u32) {
+    let used: Vec<Arc<Cache>> = caches().iter().filter(|c| locked(&c.users).contains_key(&pid)).cloned().collect();
+    for cache in used {
+        cache.write_back(0, u64::MAX);
+        let_go(&cache, pid, true);
+    }
+}
+
+/// MapViewOfFile of `length` bytes of the file's mapping `mapping` from
+/// `offset` with page protection `protect`, as a view of the file's cache
+/// (made for a mapping that may be written): its address. None where the
+/// view is the process's own memory (a copy-on-write view, a read-only
+/// mapping of a file with no cache, a view not on 64 KiB of the file, a
+/// file without a key, memory that cannot map shared pieces).
+pub fn map_shared(ctx: &ApiContext, memory: &mut dyn GuestMemory, mapping: u32, offset: u64, length: u32, protect: u32) -> Option<u32> {
+    if matches!(protect & 0xFF, 0x08 | 0x80) || offset % PIECE != 0 || length == 0 || u64::from(length) + 2 * PIECE > u64::from(u32::MAX) {
+        return None;
+    }
+    let section = file_of(ctx, mapping)?;
+    let key = section.key.clone()?;
+    let (pid, writable) = {
+        let shared = ctx.shared.borrow();
+        (shared.pid, matches!(shared.file_mapping_protect.get(&mapping).copied().unwrap_or(0) & 0xFF, 0x04 | 0x40))
+    };
+    let cache = {
+        let mut caches = caches();
+        let cache = match caches.iter().find(|c| c.key == key) {
+            Some(cache) => cache.clone(),
+            None if writable => {
+                let cache = Arc::new(Cache {
+                    key,
+                    name: section.name.clone(),
+                    file: Mutex::new(section.clone_file()?),
+                    pieces: Mutex::new(BTreeMap::new()),
+                    users: Mutex::new(BTreeMap::new()),
+                });
+                caches.push(cache.clone());
+                cache
+            }
+            None => return None,
+        };
+        *locked(&cache.users).entry(pid).or_insert(0) += 1;
+        cache
+    };
+    // Room for the whole view on 64 KiB, then each piece's part in it.
+    let size = (u64::from(length) + PAGE - 1) & !(PAGE - 1);
+    let room = (size + PIECE) as u32;
+    let mapped = memory.map_region(crate::kernel::memory::SEPARATE_BASE, room).and_then(|at| {
+        memory.unmap(at, room);
+        let base = ((u64::from(at) + PIECE - 1) & !(PIECE - 1)) as u32;
+        let mut mapped = Vec::new();
+        let mut done = 0;
+        while done < size {
+            let part = (size - done).min(PIECE);
+            let want = base + done as u32;
+            let placed = cache.piece((offset + done) / PIECE).and_then(|piece| memory.map_section(piece, 0, part as u32, want));
+            match placed {
+                Some(va) if va == want => mapped.push(va),
+                other => {
+                    for va in other.into_iter().chain(mapped) {
+                        memory.unmap_section(va);
+                    }
+                    return None;
+                }
+            }
+            done += part;
+        }
+        Some((base, mapped))
+    });
+    let Some((base, mapped)) = mapped else {
+        let_go(&cache, pid, false);
+        return None;
+    };
+    let view = View { section, offset, length, pages: None, writes_back: false, shared: Some((cache, mapped)) };
+    ctx.shared.borrow_mut().mapped_files.views.insert(base, view);
+    Some(base)
 }
 
 /// The process's mappings of files and their views.
@@ -141,13 +429,7 @@ impl Section {
     /// Write `bytes` at `at`, the file's handles' positions left as they
     /// were (on a host a copy of a handle shares its position).
     fn write(&self, at: u64, bytes: &[u8]) {
-        use std::io::{Seek, SeekFrom, Write};
-        let mut file = &self.file;
-        let position = file.stream_position().unwrap_or(0);
-        if file.seek(SeekFrom::Start(at)).is_ok() {
-            let _ = file.write_all(bytes);
-        }
-        let _ = file.seek(SeekFrom::Start(position));
+        write_at(&self.file, at, bytes);
     }
 
     fn len(&self) -> u64 {
@@ -159,6 +441,18 @@ impl Section {
     pub fn clone_file(&self) -> Option<std::fs::File> {
         self.file.try_clone().ok()
     }
+}
+
+/// Write `bytes` at `at` of an open file, its handles' positions left as
+/// they were (on a host a copy of a handle shares its position).
+fn write_at(file: &std::fs::File, at: u64, bytes: &[u8]) {
+    use std::io::{Seek, SeekFrom, Write};
+    let mut file = file;
+    let position = file.stream_position().unwrap_or(0);
+    if file.seek(SeekFrom::Start(at)).is_ok() {
+        let _ = file.write_all(bytes);
+    }
+    let _ = file.seek(SeekFrom::Start(position));
 }
 
 /// `Section::read` of an open file.
@@ -229,7 +523,7 @@ pub fn mapped(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u32, mapping: 
     let writes_back = matches!(protect & 0xFF, 0x04 | 0x40);
     let copy = matches!(protect & 0xFF, 0x08 | 0x80);
     let pages = (writes_back || copy).then(|| hashes(memory, at, length));
-    ctx.shared.borrow_mut().mapped_files.views.insert(at, View { section, offset, length, pages, writes_back });
+    ctx.shared.borrow_mut().mapped_files.views.insert(at, View { section, offset, length, pages, writes_back, shared: None });
 }
 
 /// Write the pages of the view at `at` between `from` and `to` (offsets
@@ -277,11 +571,12 @@ fn write_back(memory: &mut dyn GuestMemory, at: u32, view: &mut View, from: u64,
 
 /// Copy `bytes`, the file's from `at`, into the view at `view_at` where
 /// they meet it. A page the view wrote and has not given the file (a
-/// copy-on-write view's own) keeps what it holds.
+/// copy-on-write view's own) keeps what it holds. A view of the file's
+/// cache has them already.
 fn copy_into(memory: &mut dyn GuestMemory, view_at: u32, view: &mut View, at: u64, bytes: &[u8]) {
     let to = at + bytes.len() as u64;
     let view_end = view.offset + u64::from(view.length);
-    if to <= view.offset || view_end <= at {
+    if to <= view.offset || view_end <= at || view.shared.is_some() {
         return;
     }
     let (start, end) = (at.max(view.offset), to.min(view_end));
@@ -332,9 +627,13 @@ fn views_of_section(ctx: &ApiContext, section: &Rc<Section>, except: u32) -> Vec
 
 /// Write back what the view at `at`, taken out of the table, wrote between
 /// `from` and `to` (offsets into it); the file's other views get it too, as
-/// they show one memory on Windows.
+/// they show one memory on Windows. (A view of the file's cache: the
+/// cache's pages there.)
 fn write_back_view(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u32, view: &mut View, from: u64, to: u64) {
-    let written = write_back(memory, at, view, from, to);
+    let written = match &view.shared {
+        Some((cache, _)) => cache.write_back(view.offset + from, view.offset + to.min(u64::from(view.length))),
+        None => write_back(memory, at, view, from, to),
+    };
     if !written.is_empty() {
         let others = views_of_section(ctx, &view.section, at);
         copy_into_views(ctx, memory, &others, &written);
@@ -350,7 +649,7 @@ fn flush_where(ctx: &ApiContext, memory: &mut dyn GuestMemory, which: &dyn Fn(&V
             .mapped_files
             .views
             .iter()
-            .filter(|(_, v)| v.writes_back && v.offset < to && from < v.offset + u64::from(v.length) && which(v))
+            .filter(|(_, v)| (v.writes_back || v.shared.is_some()) && v.offset < to && from < v.offset + u64::from(v.length) && which(v))
             .map(|(&at, _)| at)
             .collect()
     };
@@ -402,11 +701,20 @@ fn release(ctx: &ApiContext, section: Rc<Section>) {
 }
 
 /// UnmapViewOfFile of the view at `at`: what it wrote, to the file.
-pub fn unmapped(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u32) {
-    let Some(mut view) = ctx.shared.borrow_mut().mapped_files.views.remove(&at) else { return };
+/// Whether it was a view of the file's cache, its pieces unmapped here.
+pub fn unmapped(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u32) -> bool {
+    let Some(mut view) = ctx.shared.borrow_mut().mapped_files.views.remove(&at) else { return false };
     let length = u64::from(view.length);
     write_back_view(ctx, memory, at, &mut view, 0, length);
+    let shared = view.shared.take();
     release(ctx, view.section);
+    let Some((cache, pieces)) = shared else { return false };
+    for va in pieces {
+        memory.unmap_section(va);
+    }
+    let pid = ctx.shared.borrow().pid;
+    let_go(&cache, pid, false);
+    true
 }
 
 /// CloseHandle of `mapping`: its views stay, what they wrote so far goes
@@ -468,7 +776,7 @@ fn views_of(ctx: &ApiContext, file: u32, from: u64, to: u64, which: &dyn Fn(&Vie
 /// wrote there goes to the file first.
 pub fn before_io(ctx: &ApiContext, memory: &mut dyn GuestMemory, file: u32, at: u64, length: u64) {
     let to = at.saturating_add(length.max(1));
-    let views = views_of(ctx, file, at, to, &|v| v.writes_back);
+    let views = views_of(ctx, file, at, to, &|v| v.writes_back || v.shared.is_some());
     flush_at(ctx, memory, &views, at, to);
 }
 

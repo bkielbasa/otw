@@ -641,6 +641,9 @@ impl SystemCalls for ApiContext {
 
     fn ended(&self) {
         stubs::ended(self);
+        // What its views of files wrote is in the files, however it ended
+        // (#1401: a crash, TerminateProcess from another process).
+        crate::win32::mapped_file::process_ended(self.shared.borrow().pid);
         // Its thread handles go from the list read without its lock (#595).
         crate::kernel::terminate::forget_process(self.shared.borrow().pid);
     }

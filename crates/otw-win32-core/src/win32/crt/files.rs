@@ -187,6 +187,12 @@ pub fn read_file(ctx: &ApiContext, handle: u32, length: usize) -> Option<Vec<u8>
         }
         crate::win32::ipc::adopt_files(ctx, &[handle as u64]);
     }
+    // What views of the file wrote there, in any process, is read (#1401).
+    if crate::win32::mapped_file::any_caches() {
+        if let Some(at) = seek_file(ctx, handle, 0, 1) {
+            crate::win32::mapped_file::before_file_io(ctx, handle, at, length as u64);
+        }
+    }
     let mut shared = ctx.shared.borrow_mut();
     let file = shared.files.get_mut(&handle)?;
     // No more than the file has left: a program reading a small file with
@@ -219,10 +225,19 @@ pub fn write_file(ctx: &ApiContext, handle: u32, bytes: &[u8]) -> Option<usize> 
         }
         crate::win32::ipc::adopt_files(ctx, &[handle as u64]);
     }
+    // The file's views, in any process, meet the write (#1401): what they
+    // wrote there goes first, what it wrote is in them after.
+    let mapped = crate::win32::mapped_file::any_caches().then(|| if appends(ctx, handle) { file_size(ctx, handle) } else { seek_file(ctx, handle, 0, 1) }).flatten();
+    if let Some(at) = mapped {
+        crate::win32::mapped_file::before_file_io(ctx, handle, at, bytes.len() as u64);
+    }
     {
         let mut shared = ctx.shared.borrow_mut();
         let file = shared.files.get_mut(&handle)?;
         file.write_all(bytes).ok()?;
+    }
+    if let Some(at) = mapped {
+        crate::win32::mapped_file::after_file_write(ctx, handle, at, bytes);
     }
     // (A handle given a time of -1 keeps it, #752.)
     crate::win32::kernel32::after_handle_write(ctx, handle);

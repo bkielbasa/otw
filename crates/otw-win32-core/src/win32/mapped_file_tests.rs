@@ -6,10 +6,13 @@
 //! Where OTW differs, the replay says so line by line (`DIFFERENCES`):
 //! Windows' size of a file in its folder lags behind SetEndOfFile while
 //! the file is open; the file's last-write time changes when OTW writes a
-//! view's pages back, where Windows' lazy writer had not yet; and a process
-//! that crashes or is ended from outside leaves what its views wrote
-//! unwritten (#1401), so the probe's `crash` and `kill` lines are not
-//! replayed.
+//! view's pages back, where Windows' lazy writer had not yet.
+//!
+//! The probe's `crash` and `kill` children are a process of their own here
+//! (a state and memory of their own on the same drive), ended as the
+//! runner ends one that crashed (`SystemCalls::ended`) or that another
+//! process ended (`spawn::ended_pid`); their exit codes are the probe's,
+//! not OTW's to tell (#1401).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -55,7 +58,7 @@ struct Probe {
     ctx: ApiContext,
     m: Views,
     wide: bool,
-    _drive: crate::win32::crt::TestDir,
+    _drive: Option<crate::win32::crt::TestDir>,
     file: ::std::path::PathBuf,
 }
 
@@ -66,7 +69,23 @@ impl Probe {
         let file = drive.join("Fmap1369").join("f1369.bin");
         let ctx = ApiContext::default();
         ctx.shared.borrow_mut().x64 = wide;
-        Probe { ctx, m: Views::new(if wide { 8 } else { 4 }), wide, _drive: drive, file }
+        Probe { ctx, m: Views::new(if wide { 8 } else { 4 }), wide, _drive: Some(drive), file }
+    }
+
+    /// Another process on the same drive: a state and memory of its own.
+    fn process(&self) -> Probe {
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().x64 = self.wide;
+        Probe { ctx, m: Views::new(if self.wide { 8 } else { 4 }), wide: self.wide, _drive: None, file: self.file.clone() }
+    }
+
+    fn pid(&self) -> u32 {
+        self.ctx.shared.borrow().pid
+    }
+
+    /// The file's byte at `offset` on the host.
+    fn host(&self, offset: usize) -> u8 {
+        ::std::fs::read(&self.file).unwrap()[offset]
     }
 
     /// A KERNEL32 call: (its value, the last error, 0 before it).
@@ -405,15 +424,37 @@ fn lines(wide: bool) -> Vec<String> {
     p.poke(v, 0x10, b'E');
     p.k("ExitProcess", &[0]);
     out.push(format!("exit code=0 fresh={}", p.fresh(0x10)));
+
+    // The child crashes, or this process ends it (TerminateProcess(7)),
+    // its view never unmapped.
+    for (how, byte, code) in [("crash", b'R', 0xC000_0005u32), ("kill", b'K', 7)] {
+        p.make(0x2000);
+        let mut child = p.process();
+        let h = child.open(RW);
+        let (m, _) = child.mapping(h, PAGE_READWRITE, 0);
+        let (v, _) = child.map(m, FILE_MAP_WRITE);
+        child.poke(v, 0x10, byte);
+        end(&child, how == "kill", code);
+        out.push(format!("{how} code={code:x} fresh={}", p.fresh(0x10)));
+    }
     out
 }
 
-/// `ours` against Windows' lines, `DIFFERENCES` made in them; the
-/// `crash` and `kill` lines left out.
+/// Process `p` ends without unmapping its views: as the runner ends one
+/// that crashed (`SystemCalls::ended`), or one another process ended
+/// (`spawn::ended_pid`).
+fn end(p: &Probe, from_outside: bool, code: u32) {
+    if from_outside {
+        crate::win32::spawn::ended_pid(p.pid(), code, None);
+    } else {
+        SystemCalls::ended(&p.ctx);
+    }
+}
+
+/// `ours` against Windows' lines, `DIFFERENCES` made in them.
 fn replay(ours: &[String]) {
     let windows: Vec<String> = WINDOWS
         .lines()
-        .filter(|line| !line.starts_with("crash ") && !line.starts_with("kill "))
         .map(|line| {
             DIFFERENCES.iter().filter(|(head, _, _)| line.starts_with(head)).fold(line.to_string(), |line, (_, theirs, ours)| {
                 assert!(line.contains(theirs), "{line}: {theirs}");
@@ -463,7 +504,8 @@ fn a_read_only_or_copy_view_never_writes_the_file() {
         let h = p.open(RW);
         let (m, _) = p.mapping(h, protect, 0);
         let (v, _) = p.map(m, access);
-        p.poke(v, 0x10, b'X');
+        // (A read-only view's write faults, #1408.)
+        assert_eq!(p.m.program_write((v + 0x10) as u32, b"X"), access == FILE_MAP_COPY, "access {access} of a mapping {protect}");
         assert_eq!(p.at(h, 0x10), "2e");
         p.k("FlushViewOfFile", &[v, 0]);
         p.unmap(v);
@@ -608,3 +650,172 @@ fn a_page_hash_changes_with_any_word() {
     }
 }
 
+
+// #1401: a file's views share its pages; ReadFile, WriteFile and the end
+// of a process meet them in any process.
+
+/// A file of 0x2000 dots, a mapping of it that may be written and a
+/// FILE_MAP_WRITE view: (the file's handle, the mapping, the view).
+fn written_view(p: &mut Probe) -> (u64, u64, u64) {
+    let h = p.open(RW);
+    let (m, _) = p.mapping(h, PAGE_READWRITE, 0);
+    let (v, _) = p.map(m, FILE_MAP_WRITE);
+    assert_ne!(v, 0);
+    (h, m, v)
+}
+
+#[test]
+fn a_views_write_is_in_the_files_other_views_at_once() {
+    for wide in [true, false] {
+        let mut p = Probe::new("at-once", wide);
+        p.make(0x2000);
+        let (h, m, v) = written_view(&mut p);
+        let (v2, _) = p.map(m, FILE_MAP_READ);
+        let h2 = p.open(RW);
+        let (m2, _) = p.mapping(h2, PAGE_READONLY, 0);
+        let (v3, _) = p.map(m2, FILE_MAP_READ);
+        p.poke(v, 0x10, b'V');
+        p.poke(v, 0x1800, b'W');
+        // No ReadFile, flush or new view between.
+        assert_eq!((p.byte(v2, 0x10), p.byte(v3, 0x10), p.byte(v3, 0x1800)), ("56".into(), "56".into(), "57".into()), "wide {wide}");
+        assert!(!p.m.program_write((v3 + 0x10) as u32, b"X"), "a read-only view's write faults");
+        for view in [v, v2, v3] {
+            p.unmap(view);
+        }
+        for handle in [m, m2, h, h2] {
+            p.close(handle);
+        }
+        assert_eq!((p.host(0x10), p.host(0x1800)), (b'V', b'W'));
+    }
+}
+
+#[test]
+fn two_views_writing_two_bytes_of_one_page_both_reach_the_file() {
+    let mut p = Probe::new("one-page", true);
+    p.make(0x2000);
+    let (h, m, v) = written_view(&mut p);
+    let h2 = p.open(RW);
+    let (m2, _) = p.mapping(h2, PAGE_READWRITE, 0);
+    let (v2, _) = p.map(m2, FILE_MAP_WRITE);
+    p.poke(v, 0x10, b'A');
+    p.poke(v2, 0x20, b'B');
+    p.unmap(v);
+    p.unmap(v2);
+    for handle in [m, m2, h, h2] {
+        p.close(handle);
+    }
+    assert_eq!((p.host(0x10), p.host(0x20)), (b'A', b'B'), "the one written back last kept the other's byte");
+}
+
+#[test]
+fn another_processs_views_and_reads_and_writes_meet_a_view_at_once() {
+    let mut p = Probe::new("two-processes", true);
+    p.make(0x2000);
+    let (h, m, v) = written_view(&mut p);
+    let mut other = p.process();
+    let oh = other.open(RW);
+    let (om, _) = other.mapping(oh, PAGE_READONLY, 0);
+    let (ov, _) = other.map(om, FILE_MAP_READ);
+    p.poke(v, 0x10, b'P');
+    assert_eq!(other.byte(ov, 0x10), "50", "its view");
+    assert_eq!(other.at(oh, 0x10), "50", "its ReadFile");
+    other.put(oh, 0x1020, b'Q');
+    assert_eq!((p.byte(v, 0x1020), other.byte(ov, 0x1020)), ("51".into(), "51".into()), "its WriteFile");
+    p.unmap(v);
+    p.close(m);
+    p.close(h);
+    other.unmap(ov);
+    other.close(om);
+    other.close(oh);
+    assert_eq!((p.host(0x10), p.host(0x1020)), (b'P', b'Q'));
+}
+
+#[test]
+fn the_c_runtimes_own_reads_and_writes_meet_the_views() {
+    let mut p = Probe::new("crt", false);
+    p.make(0x2000);
+    let (h, m, v) = written_view(&mut p);
+    p.poke(v, 0x10, b'C');
+    p.seek(h, 0x10);
+    // `_read` and `_write` go to these, not to ReadFile and WriteFile.
+    assert_eq!(crate::win32::crt::read_file(&p.ctx, h as u32, 1), Some(b"C".to_vec()));
+    p.seek(h, 0x30);
+    assert_eq!(crate::win32::crt::write_file(&p.ctx, h as u32, b"D"), Some(1));
+    assert_eq!(p.byte(v, 0x30), "44");
+    p.unmap(v);
+    p.close(m);
+    p.close(h);
+}
+
+#[test]
+fn nt_read_file_and_nt_write_file_meet_the_views() {
+    let mut p = Probe::new("nt-io", true);
+    p.make(0x2000);
+    let (h, m, v) = written_view(&mut p);
+    p.poke(v, 0x10, b'N');
+    let nt = |p: &mut Probe, name: &str, offset: u64| {
+        p.m.write_u64(HIGH, offset).unwrap();
+        let import = ImportName::ByName(name.into());
+        let args = [h, 0, 0, 0, u64::from(OUT), u64::from(BUF), 1, u64::from(HIGH), 0];
+        let outcome = SystemCalls::call(&p.ctx, &mut p.m, "ntdll.dll", &import, &Args::from_wide(&args, p.wide), 0).unwrap();
+        assert_eq!(outcome.wide.unwrap_or(u64::from(outcome.value)) as u32, 0, "{name}");
+    };
+    nt(&mut p, "NtReadFile", 0x10);
+    assert_eq!(p.m.read_bytes(BUF, 1).unwrap(), b"N");
+    p.m.write_bytes(BUF, b"O").unwrap();
+    nt(&mut p, "NtWriteFile", 0x40);
+    assert_eq!(p.byte(v, 0x40), "4f");
+    p.unmap(v);
+    p.close(m);
+    p.close(h);
+}
+
+#[test]
+fn what_a_view_wrote_is_in_the_file_however_its_process_ends() {
+    for (how, from_outside) in [("crash", false), ("kill", true)] {
+        let p = Probe::new(how, true);
+        p.make(0x2000);
+        let mut child = p.process();
+        let (_, _, v) = written_view(&mut child);
+        child.poke(v, 0x10, b'E');
+        child.poke(v, 0x1010, b'F');
+        assert_eq!(p.host(0x10), b'.', "{how}: not yet");
+        end(&child, from_outside, 7);
+        // On the host, read by no one in OTW first.
+        assert_eq!((p.host(0x10), p.host(0x1010)), (b'E', b'F'), "{how}");
+    }
+}
+
+#[test]
+fn the_files_pages_go_with_its_last_view_and_are_read_again() {
+    let mut p = Probe::new("last-view", true);
+    p.make(0x2000);
+    let (h, m, v) = written_view(&mut p);
+    p.poke(v, 0x10, b'L');
+    p.unmap(v);
+    let mut contents = ::std::fs::read(&p.file).unwrap();
+    assert_eq!(contents[0x10], b'L');
+    contents[0x20] = b'H';
+    ::std::fs::write(&p.file, &contents).unwrap();
+    let (v, _) = p.map(m, FILE_MAP_WRITE);
+    assert_eq!(p.byte(v, 0x20), "48", "what the host wrote meanwhile");
+    p.unmap(v);
+    p.close(m);
+    p.close(h);
+}
+
+#[test]
+fn a_copy_view_still_has_its_own_pages_beside_shared_ones() {
+    let mut p = Probe::new("copy-beside", true);
+    p.make(0x2000);
+    let (h, m, v) = written_view(&mut p);
+    let (c, _) = p.map(m, FILE_MAP_COPY);
+    p.poke(c, 0x10, b'K');
+    p.poke(v, 0x10, b'S');
+    assert_eq!(p.byte(c, 0x10), "4b", "its own page");
+    p.unmap(c);
+    p.unmap(v);
+    p.close(m);
+    p.close(h);
+    assert_eq!(p.host(0x10), b'S');
+}

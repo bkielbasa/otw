@@ -405,8 +405,16 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             // refuses an image that does not start on a page (#444: the
             // 32-bit runtime's mscorlib.dll, in a view from the heap).
             let image = ctx.shared.borrow().image_mappings.contains(&args[0]);
-            let own = own_view_region(ctx, image);
-            let view = if own { memory.map_region(crate::kernel::memory::POOL_BASE, length.max(1)) } else { ctx.shared.borrow_mut().heap.alloc(length.max(1)) };
+            // A view of the file's pages its other views share (#1401).
+            let shared_view = if file != 0 && !image { crate::win32::mapped_file::map_shared(ctx, memory, args[0], u64::from(offset), length, protect) } else { None };
+            let own = own_view_region(ctx, image) || shared_view.is_some();
+            let view = if shared_view.is_some() {
+                shared_view
+            } else if own {
+                memory.map_region(crate::kernel::memory::POOL_BASE, length.max(1))
+            } else {
+                ctx.shared.borrow_mut().heap.alloc(length.max(1))
+            };
             let Some(view) = view else {
                 return ok(0);
             };
@@ -443,7 +451,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 if let Some(written) = written {
                     let _ = memory.write_bytes(view, &written);
                 }
-            } else if !map_shared_file_view(ctx, memory, file, view, offset, length) && !read_file_view(ctx, memory, args[0], file, view, offset, length) {
+            } else if shared_view.is_none() && !map_shared_file_view(ctx, memory, file, view, offset, length) && !read_file_view(ctx, memory, args[0], file, view, offset, length) {
                 // No memory for its contents: the view fails, not the system.
                 if own {
                     memory.unmap(view, length.max(1));
@@ -454,7 +462,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 return ok(0);
             }
             ctx.shared.borrow_mut().mapped_views.insert(view, (args[0], offset, length));
-            if file != 0 && !image {
+            if file != 0 && !image && shared_view.is_none() {
                 crate::win32::mapped_file::mapped(ctx, memory, view, args[0], u64::from(offset), length, protect);
             }
             // What VirtualQuery says of it (#1378).
@@ -474,16 +482,17 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         }
         "UnmapViewOfFile" => {
             let view = ctx.shared.borrow().mapped_views.get(&args[0]).copied();
+            let mut shared_view = false;
             if let Some((mapping, offset, length)) = view {
                 save_view(ctx, memory, mapping, args[0], offset, length);
-                // A file's: what it wrote, to the file (#1369).
-                crate::win32::mapped_file::unmapped(ctx, memory, args[0]);
+                // (Its pages' rights back while they are mapped.)
+                crate::win32::vmem::views::forget(ctx, memory, args[0]);
+                // A file's: what it wrote, to the file (#1369); a view of
+                // its cache unmapped there (#1401).
+                shared_view = crate::win32::mapped_file::unmapped(ctx, memory, args[0]);
             }
             let removed = ctx.shared.borrow_mut().mapped_views.remove(&args[0]);
-            if removed.is_some() {
-                crate::win32::vmem::views::forget(ctx, memory, args[0]);
-            }
-            if let Some((mapping, _, length)) = removed {
+            if let Some((mapping, _, length)) = removed.filter(|_| !shared_view) {
                 let image = ctx.shared.borrow().image_mappings.contains(&mapping);
                 if own_view_region(ctx, image) {
                     memory.unmap(args[0], length.max(1));
