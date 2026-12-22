@@ -240,12 +240,14 @@ fn lvm_getviewrect_of_version_6s_icons_is_their_items_alone() {
     // taken again, the view not the origin's (#1305: item 3 at -20,2,
     // -35,0; at 300,200, 0,5), is 0,0 with LVS_NOSCROLL and before the
     // first item (#1306), and past 0 goes back to 0 at
-    // LVM_DELETEALLITEMS (#1305). The 18 steps whose origin or items are
-    // not Windows' are LVS_ALIGNLEFT small icons' columns and rows, #1307
-    // (150 before #1305 and #1306, 183 before #1300). Its small icons'
-    // origin across as made is Windows', #1213, and down, kept inside
-    // the view, #1214.)
-    assert_eq!((same, elsewhere.len()), (290, 18), "{}", elsewhere.join("\n"));
+    // LVM_DELETEALLITEMS (#1305). Its small icons' origin across as made
+    // is Windows', #1213, and down, kept inside the view, #1214, by the
+    // page the bars leave: LVS_ALIGNLEFT with item 3 at -50,-30, origin
+    // 0,-8, SB_VERT 0..92 page 69 pos 24. LVS_ALIGNLEFT's columns are as
+    // high as fit above the bar across, #1307: small icons three of 19 in
+    // a client 86 high, "made" items 0 2 395 59 (18 steps elsewhere
+    // before #1307, 150 before #1305 and #1306, 183 before #1300).)
+    assert_eq!((same, elsewhere.len()), (308, 0), "{}", elsewhere.join("\n"));
 }
 
 /// #1305, #1306: where version 6's origin of large and small icons is

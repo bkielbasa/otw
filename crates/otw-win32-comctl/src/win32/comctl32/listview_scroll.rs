@@ -164,7 +164,10 @@ pub(super) fn sync_list_scroll(ctx: &ApiContext, memory: &mut dyn GuestMemory, h
         // keeps the origin inside the view down, from the items' points
         // to its last page; LVM_GETORIGIN 283 with the items placed
         // again from 285 and the bar at 0, or 458 with the bar at its
-        // last, 460, where they went from 594 back to 0.)
+        // last, 460, where they went from 594 back to 0. The last page is
+        // the one the bars leave, #1307: lv1085v6's LVS_ALIGNLEFT list with
+        // item 3 at -50,-30 and both bars, SB_VERT 0..92 page 69 pos 24,
+        // origin 0,-8, not the 86 the client has without the bar across.)
         let small = layout.small_v6() && scrolls && kept.is_none();
         let down_view = layout.view_v6(&widths).filter(|_| small).zip(extent).map(|(view, e)| (view.1, e.3));
         let keep_inside = |page: i32| {
@@ -172,7 +175,6 @@ pub(super) fn sync_list_scroll(ctx: &ApiContext, memory: &mut dyn GuestMemory, h
                 with_list(ctx, hwnd, |list| list.scrolled = list.scrolled.min(bottom - page).max(top));
             }
         };
-        keep_inside(room);
         let origin = with_list(ctx, hwnd, |list| (list.scrolled_across, list.scrolled));
         // (Version 6's is its items alone, `IconLayout::view_v6`, not the
         // origin, #1305: large icons with item 3 at -20,2 and the origin

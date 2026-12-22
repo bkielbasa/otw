@@ -202,6 +202,23 @@ impl Bench<'_> {
         // line, back, page, top, wheel.
         assert_eq!(self.large(program, lv), (n[1], n[2]), "version 6 {}: {line}", self.v6);
         assert_eq!((n[11], n[12], n[13]), (if across { n[1] } else { n[2] } / 2, n[11] * 2, n[11]), "Windows' line is half the spacing: {line}");
+        // (LVS_ALIGNLEFT's columns, #1307: the client area, and as many
+        // columns as Windows' bar across reaches, a column the spacing
+        // across; the last label's width aside. Version 6's are as high as
+        // fit above the bar across, version 5's the client's 86: version
+        // 6's 30 small icons of 96 x 19 in Segoe UI 9 reach 0..912, ten
+        // columns of three, version 5's of 96 x 16 0..524, six of five.
+        // Not with Arial -20, #1312: Windows' large icons show the
+        // vertical bar too (client 279 x 69), and OTW's small icons of 160
+        // x 27 reach 0..3002 for Windows' 0..2330, fifteen columns of two.)
+        if across && !line.contains("Arial") {
+            let cell = if line.trim_start().starts_with("LVS_ICON") { n[1] } else { n[3] };
+            // (The last column starts before the range's end, which is
+            // at most its cell and 2 past it.)
+            let columns = |last: i32| (last - 2) / cell + 1;
+            let bar = list_bar(self.ctx, lv, 0);
+            assert_eq!((client_size(self.ctx, lv), columns(bar.1), bar.3 as i32), ((n[5], n[6]), columns(n[8]), n[9]), "version 6 {}: the columns: {line}", self.v6);
+        }
         let (page, ours) = self.lines(program, lv, across);
         assert_eq!(ours[..3], n[11..14], "version 6 {}: {line}", self.v6);
         if !across && page == n[9] {

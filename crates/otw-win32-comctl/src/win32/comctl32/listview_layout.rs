@@ -1492,7 +1492,7 @@ impl IconLayout {
             return Self { view, cell, image, row, size, list, top, origin: (scrolled * cell.0, 0), per_line, down: true, places, boxes: Vec::new(), unfolded: None, v6, state, large_state: None, state_list, check_boxes, themed, explorer: themed && explorer_themed(ctx, hwnd), stated, flush, kept_state };
         }
         let down = style & LVS_ALIGNLEFT != 0;
-        let room = room_without_bars(ctx, hwnd);
+        let room = columns_room(ctx, hwnd, room_without_bars(ctx, hwnd));
         let per_line = slots_per_line(room, cell, down);
         let (boxes, unfolded) = if view == LVS_ICON {
             let focused = ctx.shared.borrow().gui.focus_hwnd == hwnd;
@@ -2004,6 +2004,30 @@ fn room_without_bars(ctx: &ApiContext, hwnd: u32) -> (i32, i32) {
     (room.0, room.1 - header_height(ctx, hwnd))
 }
 
+/// The room `room` (a client area under its header) of large and small
+/// icons for their lines: version 6's LVS_ALIGNLEFT columns are as high
+/// as fit above the horizontal bar, whether the bar is there or not, as a
+/// list view's are (#1307; Windows Server 2025, `scripts/windows-oracle/
+/// lv1066.c` rounds lv1084 and lv1085, runs 50804595342 and 50818262551:
+/// in a client 86 high, small icons three of 19 to a column, "items 12: 0
+/// 2 395 59", where version 5's go five of 17; 30 large icons of 43 one
+/// to a column, SB_HORZ 0..1290, where version 5's go two, 0..646).
+/// Version 5's, and any with LVS_NOSCROLL, take the room as it is.
+fn columns_room(ctx: &ApiContext, hwnd: u32, room: (i32, i32)) -> (i32, i32) {
+    let style = list_style(ctx, hwnd);
+    if !ctx.shared.borrow().uxtheme.themed || style & (LVS_ALIGNLEFT | LVS_NOSCROLL) != LVS_ALIGNLEFT {
+        return room;
+    }
+    (room.0, room_without_bars(ctx, hwnd).1 - user::SCROLL_SIZE)
+}
+
+/// The room large and small icons added take their places in: the
+/// client area under its header as it is now (`columns_room`).
+pub(super) fn icon_room(ctx: &ApiContext, hwnd: u32) -> (i32, i32) {
+    let (width, height) = client_size(ctx, hwnd);
+    columns_room(ctx, hwnd, (width, height - header_height(ctx, hwnd)))
+}
+
 /// How many cells of `cell` a line of a client area `room` holds: across
 /// for rows, down with LVS_ALIGNLEFT (`down`).
 fn slots_per_line(room: (i32, i32), cell: (i32, i32), down: bool) -> i32 {
@@ -2177,10 +2201,7 @@ pub(super) fn place_icons(ctx: &ApiContext, hwnd: u32) {
     if all_placed {
         return;
     }
-    let room = with_list(ctx, hwnd, |list| list.room).unwrap_or_else(|| {
-        let (width, height) = client_size(ctx, hwnd);
-        (width, height - layout.top)
-    });
+    let room = with_list(ctx, hwnd, |list| list.room).unwrap_or_else(|| icon_room(ctx, hwnd));
     let per_line = slots_per_line(room, layout.cell, layout.down);
     // The cells each item's bounds overlap.
     let mut taken = std::collections::HashSet::new();

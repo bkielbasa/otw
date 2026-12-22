@@ -153,9 +153,9 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
             // Large and small icons added take their places in the room
             // there is before the bars they bring (#977).
             if matches!(view_of(ctx, hwnd), LVS_ICON | LVS_SMALLICON) {
-                let ((width, height), top) = (client_size(ctx, hwnd), header_height(ctx, hwnd));
+                let room = icon_room(ctx, hwnd);
                 with_list(ctx, hwnd, |list| {
-                    list.room.get_or_insert((width, height - top));
+                    list.room.get_or_insert(room);
                 });
             }
             let at = with_list(ctx, hwnd, |list| {
