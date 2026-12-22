@@ -148,13 +148,21 @@ pub(super) fn script_place(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[
             advances.push(0);
             continue;
         }
-        let (aw, bw, cw) = match &raster {
-            Some(widths) => (0, widths.get(k).copied().unwrap_or(0), 0),
-            None if analysis.no_glyph_index() => (0, char_advance(ctx, hdc, &font, glyph), 0),
-            None => glyph_abc(&font, glyph),
+        // A TrueType glyph's ABC is ScriptGetGlyphABCWidth's, whose sum
+        // is not always the advance (#1413).
+        let (abc, advance) = match &raster {
+            Some(widths) => {
+                let width = widths.get(k).copied().unwrap_or(0);
+                ((0, width, 0), width)
+            }
+            None if analysis.no_glyph_index() => {
+                let width = char_advance(ctx, hdc, &font, glyph);
+                ((0, width, 0), width)
+            }
+            None => (glyph_abc(&font, glyph), glyph_advance(&font, glyph)),
         };
-        abcs.push((aw, bw, cw));
-        advances.push(aw + bw + cw);
+        abcs.push(abc);
+        advances.push(advance);
     }
     let offsets = place_run(&font, &glyphs, &visattrs, analysis, [0; 4], [0; 4], shaping::default_gpos(analysis.script()), &mut advances);
     write_i32s(memory, advances_at, &advances);

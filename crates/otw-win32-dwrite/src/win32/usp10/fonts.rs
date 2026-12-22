@@ -187,9 +187,40 @@ pub fn with_kashidas(justified: &[i32], natural: &[i32], takes: &[bool], width: 
     out
 }
 
-/// A glyph's ABC widths, its advance the one GDI draws (a + b + c).
+/// A glyph's advance as ScriptPlace gives it, the one GDI draws.
+pub(super) fn glyph_advance(font: &Font, glyph: u16) -> i32 {
+    font.advance(glyph)
+}
+
+/// A TrueType glyph's ABC widths as ScriptGetGlyphABCWidth gives them
+/// (`uniscribe_abc`), from the device glyph GDI's ABC widths come from.
 pub(super) fn glyph_abc(font: &Font, glyph: u16) -> (i32, i32, i32) {
-    let (a, b, _) = font.abc(glyph);
-    let advance = font.advance(glyph);
-    (a, b as i32, advance - a - b as i32)
+    let m = font.glyph_metrics(glyph, None, false);
+    uniscribe_abc(m.origin.0, m.black.0, m.increment.0, f64::from(font.across))
+}
+
+/// Uniscribe's ABC of a glyph whose device ink starts `left` pixels from
+/// its origin and is `black` pixels wide, advancing `device_advance`
+/// pixels, `across` device pixels to a logical unit: A and C are the
+/// device bearings (GetCharABCWidthsFloatW's) each scaled back on its
+/// own, halves up, and then a negative one is a pixel less negative; B
+/// is the rest of the device advance scaled back, rounded down. Not
+/// GetCharABCWidthsI's: Arial -16's 'f' in MM_TEXT is 0 4 0 beside GDI's
+/// -1 6 -1, Times New Roman italic -32's 'y' -2 16 0 beside -3 17 0,
+/// and under a world transform of 2 Arial -16's 'f' (device 1 10 -1,
+/// advancing 10) 1 4 0 beside 1 5 -1. On Windows Server 2025
+/// (usp1289.exe 1413, #1413) so in 1676 of 1680 glyphs in MM_TEXT and
+/// 1632, 1491 and 1342 where a unit is 3/2 or 2/3 of a pixel or 2 by a
+/// world transform; most of the others round a half the other way, as
+/// nothing in these numbers says (Arial -16's 'f' where a unit is 2/3
+/// of a pixel, device 1 4 -1, is 1 5 0).
+pub(super) fn uniscribe_abc(left: i32, black: u32, device_advance: i32, across: f64) -> (i32, i32, i32) {
+    let across = if across > 0.0 && across.is_finite() { across } else { 1.0 };
+    let back = |pixels: i32| f64::from(pixels) / across;
+    let half_up = |v: f64| (v + 0.5 + 1e-6).floor() as i32;
+    let inward = |v: i32| if v < 0 { v + 1 } else { v };
+    let a = inward(half_up(back(left)));
+    let c = inward(half_up(back(device_advance - left - black as i32)));
+    let advance = (back(device_advance) + 1e-6).floor() as i32;
+    (a, advance - a - c, c)
 }

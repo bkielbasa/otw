@@ -1149,6 +1149,118 @@ static void round97(HDC dc) {
         }
 }
 
+/* `usp1289.exe 1413 N`: where ScriptGetGlyphABCWidth's ABC of a
+ * TrueType glyph comes from (#1413), one case (face, italic, height,
+ * mapping) per process: Arial and Times New Roman, regular and italic,
+ * at 14 heights, in MM_TEXT, window 2 viewport 3, window 3 viewport 2
+ * and a world transform of 2.
+ *
+ *   case N FACE ITALIC HEIGHT MODE tm H A D
+ *   g CODE GLYPH gabc A,B,C gi A,B,C gfi Af,Bf,Cf cw W
+ *     ggo X,BX,INC ggou X,BX,INC ggob X,BX,INC
+ *     place ADV A,B,C q Q:A,B,C/A,B,C ..
+ *       (per character of SET98 its glyph: ScriptGetGlyphABCWidth with a
+ *        fresh cache; GetCharABCWidthsI; the character's
+ *        GetCharABCWidthsFloatW;
+ *        GetCharWidthI; GetGlyphOutlineW's GGO_METRICS (hinted),
+ *        GGO_METRICS|GGO_UNHINTED and GGO_BITMAP's gmptGlyphOrigin.x,
+ *        gmBlackBoxX and gmCellIncX, all by glyph index; ScriptPlace of
+ *        the glyph alone: its advance and ABC; then for each lfQuality Q
+ *        of 1 to 5 a font made with it: ScriptGetGlyphABCWidth with a
+ *        fresh cache / GetCharABCWidthsI)
+ */
+static const wchar_t SET13[] = L"AbcdefjTVWy./\\ ilmorstx0\x05e9\x05dc\x05d5\x05dd\x05d3\x05da";
+
+static void round13(HDC dc, int n) {
+    static const wchar_t *faces[] = {L"Arial", L"Times New Roman"};
+    static const int heights[] = {-8, -9, -10, -11, -12, -13, -14, -16, -18, -20, -24, -28, -32, -40};
+    enum { NH = sizeof heights / sizeof heights[0] };
+    static const STATE76 modes[] = {
+        {"text", 0, MM_TEXT, 0, 0, 0, 0, 0, 0},
+        {"a15", 0, MM_ANISOTROPIC, 2, 2, 3, 3, 0, 0},
+        {"d3", 0, MM_ANISOTROPIC, 3, 3, 2, 2, 0, 0},
+        {"w2", 0, MM_TEXT, 0, 0, 0, 0, 2, 0},
+    };
+    if (n < 0 || n >= 2 * 2 * NH * 4)
+        return;
+    int m = n % 4, h = n / 4 % NH, it = n / (4 * NH) % 2, f = n / (8 * NH);
+    const STATE76 *st = &modes[m];
+    LOGFONTW lf = {0};
+    lf.lfHeight = heights[h];
+    lf.lfWeight = 400;
+    lf.lfItalic = (BYTE)it;
+    lf.lfCharSet = DEFAULT_CHARSET;
+    wcscpy(lf.lfFaceName, faces[f]);
+    HFONT font = CreateFontIndirectW(&lf);
+    HFONT q[6];
+    for (int k = 1; k <= 5; k++) {
+        LOGFONTW lq = lf;
+        lq.lfQuality = (BYTE)k;
+        q[k] = CreateFontIndirectW(&lq);
+    }
+    SetMapMode(dc, st->map);
+    if (st->map == MM_ANISOTROPIC) {
+        SetWindowExtEx(dc, st->wx, st->wy, NULL);
+        SetViewportExtEx(dc, st->vx, st->vy, NULL);
+    }
+    SetViewportOrgEx(dc, 400, 400, NULL);
+    if (st->world != 0) {
+        XFORM x = {st->world, 0, 0, st->world, 0, 0};
+        SetGraphicsMode(dc, GM_ADVANCED);
+        SetWorldTransform(dc, &x);
+    }
+    SelectObject(dc, font);
+    TEXTMETRICW tm = {0};
+    GetTextMetricsW(dc, &tm);
+    printf("case %d \"%ls\" %d %d %s tm %ld %ld %ld\n", n, faces[f], it, heights[h], st->name, tm.tmHeight, tm.tmAscent, tm.tmDescent);
+    static const MAT2 ident = {{0, 1}, {0, 0}, {0, 0}, {0, 1}};
+    static BYTE buf[1 << 16];
+    int len = (int)wcslen(SET13);
+    for (int i = 0; i < len; i++) {
+        SelectObject(dc, font);
+        WORD g = 0;
+        GetGlyphIndicesW(dc, &SET13[i], 1, &g, 0);
+        SCRIPT_CACHE sc = NULL;
+        ABC a = {0}, gi = {0};
+        ABCFLOAT gf = {0};
+        INT cw = 0;
+        ScriptGetGlyphABCWidth(dc, &sc, g, &a);
+        ScriptFreeCache(&sc);
+        GetCharABCWidthsI(dc, g, 1, NULL, &gi);
+        GetCharABCWidthsFloatW(dc, SET13[i], SET13[i], &gf);
+        GetCharWidthI(dc, g, 1, NULL, &cw);
+        printf("g %04x %u gabc %d,%u,%d gi %d,%u,%d gfi %.4f,%.4f,%.4f cw %d", SET13[i], g, a.abcA, a.abcB, a.abcC, gi.abcA, gi.abcB, gi.abcC, gf.abcfA, gf.abcfB, gf.abcfC, cw);
+        static const UINT fmts[] = {GGO_METRICS, GGO_METRICS | GGO_UNHINTED, GGO_BITMAP};
+        static const char *fn[] = {"ggo", "ggou", "ggob"};
+        for (int k = 0; k < 3; k++) {
+            GLYPHMETRICS gm = {0};
+            DWORD r = GetGlyphOutlineW(dc, g, fmts[k] | GGO_GLYPH_INDEX, &gm, fmts[k] == GGO_BITMAP ? sizeof buf : 0, fmts[k] == GGO_BITMAP ? buf : NULL, &ident);
+            if (r == GDI_ERROR)
+                printf(" %s err", fn[k]);
+            else
+                printf(" %s %ld,%u,%d", fn[k], gm.gmptGlyphOrigin.x, gm.gmBlackBoxX, gm.gmCellIncX);
+        }
+        SCRIPT_ANALYSIS sa = {0};
+        SCRIPT_VISATTR va = {0};
+        GOFFSET off = {0};
+        int adv = 0;
+        ABC pa = {0};
+        va.uJustification = SCRIPT_JUSTIFY_CHARACTER;
+        HRESULT hr = ScriptPlace(dc, &sc, &g, 1, &va, &sa, &adv, &off, &pa);
+        ScriptFreeCache(&sc);
+        printf(" place %d %d,%u,%d q", hr == S_OK ? adv : -1, pa.abcA, pa.abcB, pa.abcC);
+        for (int k = 1; k <= 5; k++) {
+            SelectObject(dc, q[k]);
+            ABC qa = {0}, qi = {0};
+            ScriptGetGlyphABCWidth(dc, &sc, g, &qa);
+            ScriptFreeCache(&sc);
+            GetCharABCWidthsI(dc, g, 1, NULL, &qi);
+            printf(" %d:%d,%u,%d/%d,%u,%d", k, qa.abcA, qa.abcB, qa.abcC, qi.abcA, qi.abcB, qi.abcC);
+        }
+        printf("\n");
+    }
+}
+
 int main(int argc, char **argv) {
     HDC screen = GetDC(NULL);
     HDC dc = CreateCompatibleDC(screen);
@@ -1172,6 +1284,10 @@ int main(int argc, char **argv) {
     }
     if (argc > 1 && strcmp(argv[1], "1397") == 0) {
         round97(dc);
+        return 0;
+    }
+    if (argc > 2 && strcmp(argv[1], "1413") == 0) {
+        round13(dc, atoi(argv[2]));
         return 0;
     }
     printf("dpi %d %d\n", GetDeviceCaps(dc, LOGPIXELSX), GetDeviceCaps(dc, LOGPIXELSY));

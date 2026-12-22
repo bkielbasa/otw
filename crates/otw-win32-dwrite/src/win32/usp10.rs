@@ -940,3 +940,5 @@ mod usp_guest_tests;
 mod edit_tests;
 #[cfg(test)]
 mod run_abc_tests;
+#[cfg(test)]
+mod glyph_abc_tests;

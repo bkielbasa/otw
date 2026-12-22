@@ -246,11 +246,16 @@ pub(super) fn script_place_open_type(ctx: &ApiContext, memory: &mut dyn GuestMem
             advances.push(0);
             continue;
         }
-        let (aw, bw, cw) = if analysis.no_glyph_index() { (0, char_advance(ctx, hdc, &font, glyph), 0) } else { glyph_abc(&font, glyph) };
+        let ((aw, _, cw), advance) = if analysis.no_glyph_index() {
+            let width = char_advance(ctx, hdc, &font, glyph);
+            ((0, width, 0), width)
+        } else {
+            (glyph_abc(&font, glyph), glyph_advance(&font, glyph))
+        };
         sum_a += aw;
-        sum_b += bw;
+        sum_b += advance - aw - cw;
         sum_c += cw;
-        advances.push(aw + bw + cw);
+        advances.push(advance);
     }
     let before: i32 = advances.iter().sum();
     let offsets = place_run(&font, &glyphs, &visattrs, analysis, script, lang, &features, &mut advances);

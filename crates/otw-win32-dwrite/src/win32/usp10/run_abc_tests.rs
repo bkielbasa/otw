@@ -243,5 +243,6 @@ fn scriptplace_gives_each_run_its_first_a_and_last_c() {
     }
     eprintln!("runs {runs}, ABC Windows' {same}, sum and end bearings Windows' {same_inputs}");
     assert_eq!(runs, 2016);
-    assert_eq!((same, same_inputs), (504, 504), "runs whose ABC is Windows'");
+    // 504 while the glyphs' ABC was GetCharABCWidthsI's (#1413).
+    assert_eq!((same, same_inputs), (608, 608), "runs whose ABC is Windows'");
 }
