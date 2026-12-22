@@ -1,0 +1,180 @@
+fp "Helv" h 0 face "Helv" tm first 32 8482 129 32 charset 0 height 16
+  props hr 00000000 def 129
+  ch 65 cmap hr 00000000 65 shape hr 00000000 n 1 g 65 fNoGlyphIndex 0
+  ch 8226 cmap hr 00000000 149 shape hr 00000000 n 1 g 149 fNoGlyphIndex 0
+  ch 19968 cmap hr 00000001 129 shape hr 00000000 n 1 g 129 fNoGlyphIndex 0
+fp "Helv" h -8 face "Helv" tm first 32 8482 129 32 charset 0 height 13
+  props hr 00000000 def 129
+  ch 65 cmap hr 00000000 65 shape hr 00000000 n 1 g 65 fNoGlyphIndex 0
+  ch 8226 cmap hr 00000000 149 shape hr 00000000 n 1 g 149 fNoGlyphIndex 0
+  ch 19968 cmap hr 00000001 129 shape hr 00000000 n 1 g 129 fNoGlyphIndex 0
+fp "Helv" h -12 face "Helv" tm first 32 8482 129 32 charset 0 height 13
+  props hr 00000000 def 129
+  ch 65 cmap hr 00000000 65 shape hr 00000000 n 1 g 65 fNoGlyphIndex 0
+  ch 8226 cmap hr 00000000 149 shape hr 00000000 n 1 g 149 fNoGlyphIndex 0
+  ch 19968 cmap hr 00000001 129 shape hr 00000000 n 1 g 129 fNoGlyphIndex 0
+fp "Helv" h -18 face "Helv" tm first 32 8482 129 32 charset 0 height 24
+  props hr 00000000 def 129
+  ch 65 cmap hr 00000000 65 shape hr 00000000 n 1 g 65 fNoGlyphIndex 0
+  ch 8226 cmap hr 00000000 149 shape hr 00000000 n 1 g 149 fNoGlyphIndex 0
+  ch 19968 cmap hr 00000001 129 shape hr 00000000 n 1 g 129 fNoGlyphIndex 0
+fp "Tms Rmn" h 0 face "Tms Rmn" tm first 32 8482 8364 32 charset 0 height 16
+  props hr 00000000 def 128
+  ch 65 cmap hr 00000000 65 shape hr 00000000 n 1 g 65 fNoGlyphIndex 0
+  ch 8226 cmap hr 00000000 149 shape hr 00000000 n 1 g 149 fNoGlyphIndex 0
+  ch 19968 cmap hr 00000001 128 shape hr 00000000 n 1 g 128 fNoGlyphIndex 0
+fp "Tms Rmn" h -8 face "Tms Rmn" tm first 32 8482 8364 32 charset 0 height 10
+  props hr 00000000 def 128
+  ch 65 cmap hr 00000000 65 shape hr 00000000 n 1 g 65 fNoGlyphIndex 0
+  ch 8226 cmap hr 00000000 149 shape hr 00000000 n 1 g 149 fNoGlyphIndex 0
+  ch 19968 cmap hr 00000001 128 shape hr 00000000 n 1 g 128 fNoGlyphIndex 0
+fp "Tms Rmn" h -12 face "Tms Rmn" tm first 32 8482 8364 32 charset 0 height 13
+  props hr 00000000 def 128
+  ch 65 cmap hr 00000000 65 shape hr 00000000 n 1 g 65 fNoGlyphIndex 0
+  ch 8226 cmap hr 00000000 149 shape hr 00000000 n 1 g 149 fNoGlyphIndex 0
+  ch 19968 cmap hr 00000001 128 shape hr 00000000 n 1 g 128 fNoGlyphIndex 0
+fp "Tms Rmn" h -18 face "Tms Rmn" tm first 32 8482 8364 32 charset 0 height 21
+  props hr 00000000 def 128
+  ch 65 cmap hr 00000000 65 shape hr 00000000 n 1 g 65 fNoGlyphIndex 0
+  ch 8226 cmap hr 00000000 149 shape hr 00000000 n 1 g 149 fNoGlyphIndex 0
+  ch 19968 cmap hr 00000001 128 shape hr 00000000 n 1 g 128 fNoGlyphIndex 0
+fp "Courier" h 0 face "Courier" tm first 32 8482 8364 32 charset 0 height 16
+  props hr 00000000 def 128
+  ch 65 cmap hr 00000000 65 shape hr 00000000 n 1 g 65 fNoGlyphIndex 0
+  ch 8226 cmap hr 00000000 149 shape hr 00000000 n 1 g 149 fNoGlyphIndex 0
+  ch 19968 cmap hr 00000001 128 shape hr 00000000 n 1 g 128 fNoGlyphIndex 0
+fp "Courier" h -8 face "Courier" tm first 32 8482 8364 32 charset 0 height 13
+  props hr 00000000 def 128
+  ch 65 cmap hr 00000000 65 shape hr 00000000 n 1 g 65 fNoGlyphIndex 0
+  ch 8226 cmap hr 00000000 149 shape hr 00000000 n 1 g 149 fNoGlyphIndex 0
+  ch 19968 cmap hr 00000001 128 shape hr 00000000 n 1 g 128 fNoGlyphIndex 0
+fp "Courier" h -12 face "Courier" tm first 32 8482 8364 32 charset 0 height 13
+  props hr 00000000 def 128
+  ch 65 cmap hr 00000000 65 shape hr 00000000 n 1 g 65 fNoGlyphIndex 0
+  ch 8226 cmap hr 00000000 149 shape hr 00000000 n 1 g 149 fNoGlyphIndex 0
+  ch 19968 cmap hr 00000001 128 shape hr 00000000 n 1 g 128 fNoGlyphIndex 0
+fp "Courier" h -18 face "Courier" tm first 32 8482 8364 32 charset 0 height 16
+  props hr 00000000 def 128
+  ch 65 cmap hr 00000000 65 shape hr 00000000 n 1 g 65 fNoGlyphIndex 0
+  ch 8226 cmap hr 00000000 149 shape hr 00000000 n 1 g 149 fNoGlyphIndex 0
+  ch 19968 cmap hr 00000001 128 shape hr 00000000 n 1 g 128 fNoGlyphIndex 0
+fp "Small Fonts" h 0 face "Small Fonts" tm first 32 8482 8364 32 charset 0 height 16
+  props hr 00000000 def 128
+  ch 65 cmap hr 00000000 65 shape hr 00000000 n 1 g 65 fNoGlyphIndex 0
+  ch 8226 cmap hr 00000000 149 shape hr 00000000 n 1 g 149 fNoGlyphIndex 0
+  ch 19968 cmap hr 00000001 128 shape hr 00000000 n 1 g 128 fNoGlyphIndex 0
+fp "Small Fonts" h -8 face "Small Fonts" tm first 32 8482 8364 32 charset 0 height 10
+  props hr 00000000 def 128
+  ch 65 cmap hr 00000000 65 shape hr 00000000 n 1 g 65 fNoGlyphIndex 0
+  ch 8226 cmap hr 00000000 149 shape hr 00000000 n 1 g 149 fNoGlyphIndex 0
+  ch 19968 cmap hr 00000001 128 shape hr 00000000 n 1 g 128 fNoGlyphIndex 0
+fp "Small Fonts" h -12 face "Small Fonts" tm first 32 8482 8364 32 charset 0 height 13
+  props hr 00000000 def 128
+  ch 65 cmap hr 00000000 65 shape hr 00000000 n 1 g 65 fNoGlyphIndex 0
+  ch 8226 cmap hr 00000000 149 shape hr 00000000 n 1 g 149 fNoGlyphIndex 0
+  ch 19968 cmap hr 00000001 128 shape hr 00000000 n 1 g 128 fNoGlyphIndex 0
+fp "Small Fonts" h -18 face "Small Fonts" tm first 32 8482 8364 32 charset 0 height 22
+  props hr 00000000 def 128
+  ch 65 cmap hr 00000000 65 shape hr 00000000 n 1 g 65 fNoGlyphIndex 0
+  ch 8226 cmap hr 00000000 149 shape hr 00000000 n 1 g 149 fNoGlyphIndex 0
+  ch 19968 cmap hr 00000001 128 shape hr 00000000 n 1 g 128 fNoGlyphIndex 0
+fp "System" h 0 face "System" tm first 32 8482 8364 32 charset 0 height 16
+  props hr 00000000 def 128
+  ch 65 cmap hr 00000000 65 shape hr 00000000 n 1 g 65 fNoGlyphIndex 0
+  ch 8226 cmap hr 00000000 149 shape hr 00000000 n 1 g 149 fNoGlyphIndex 0
+  ch 19968 cmap hr 00000001 128 shape hr 00000000 n 1 g 128 fNoGlyphIndex 0
+fp "System" h -8 face "System" tm first 32 8482 8364 32 charset 0 height 16
+  props hr 00000000 def 128
+  ch 65 cmap hr 00000000 65 shape hr 00000000 n 1 g 65 fNoGlyphIndex 0
+  ch 8226 cmap hr 00000000 149 shape hr 00000000 n 1 g 149 fNoGlyphIndex 0
+  ch 19968 cmap hr 00000001 128 shape hr 00000000 n 1 g 128 fNoGlyphIndex 0
+fp "System" h -12 face "System" tm first 32 8482 8364 32 charset 0 height 16
+  props hr 00000000 def 128
+  ch 65 cmap hr 00000000 65 shape hr 00000000 n 1 g 65 fNoGlyphIndex 0
+  ch 8226 cmap hr 00000000 149 shape hr 00000000 n 1 g 149 fNoGlyphIndex 0
+  ch 19968 cmap hr 00000001 128 shape hr 00000000 n 1 g 128 fNoGlyphIndex 0
+fp "System" h -18 face "System" tm first 32 8482 8364 32 charset 0 height 16
+  props hr 00000000 def 128
+  ch 65 cmap hr 00000000 65 shape hr 00000000 n 1 g 65 fNoGlyphIndex 0
+  ch 8226 cmap hr 00000000 149 shape hr 00000000 n 1 g 149 fNoGlyphIndex 0
+  ch 19968 cmap hr 00000001 128 shape hr 00000000 n 1 g 128 fNoGlyphIndex 0
+fp "Fixedsys" h 0 face "Fixedsys" tm first 32 8482 8364 32 charset 0 height 15
+  props hr 00000000 def 128
+  ch 65 cmap hr 00000000 65 shape hr 00000000 n 1 g 65 fNoGlyphIndex 0
+  ch 8226 cmap hr 00000000 149 shape hr 00000000 n 1 g 149 fNoGlyphIndex 0
+  ch 19968 cmap hr 00000001 128 shape hr 00000000 n 1 g 128 fNoGlyphIndex 0
+fp "Fixedsys" h -8 face "Fixedsys" tm first 32 8482 8364 32 charset 0 height 15
+  props hr 00000000 def 128
+  ch 65 cmap hr 00000000 65 shape hr 00000000 n 1 g 65 fNoGlyphIndex 0
+  ch 8226 cmap hr 00000000 149 shape hr 00000000 n 1 g 149 fNoGlyphIndex 0
+  ch 19968 cmap hr 00000001 128 shape hr 00000000 n 1 g 128 fNoGlyphIndex 0
+fp "Fixedsys" h -12 face "Fixedsys" tm first 32 8482 8364 32 charset 0 height 15
+  props hr 00000000 def 128
+  ch 65 cmap hr 00000000 65 shape hr 00000000 n 1 g 65 fNoGlyphIndex 0
+  ch 8226 cmap hr 00000000 149 shape hr 00000000 n 1 g 149 fNoGlyphIndex 0
+  ch 19968 cmap hr 00000001 128 shape hr 00000000 n 1 g 128 fNoGlyphIndex 0
+fp "Fixedsys" h -18 face "Fixedsys" tm first 32 8482 8364 32 charset 0 height 15
+  props hr 00000000 def 128
+  ch 65 cmap hr 00000000 65 shape hr 00000000 n 1 g 65 fNoGlyphIndex 0
+  ch 8226 cmap hr 00000000 149 shape hr 00000000 n 1 g 149 fNoGlyphIndex 0
+  ch 19968 cmap hr 00000001 128 shape hr 00000000 n 1 g 128 fNoGlyphIndex 0
+fp "Terminal" h 0 face "Terminal" tm first 0 8482 96 0 charset 255 height 16
+  props hr 00000000 def 96
+  ch 65 cmap hr 00000000 65 shape hr 00000000 n 1 g 65 fNoGlyphIndex 0
+  ch 8226 cmap hr 00000000 149 shape hr 00000000 n 1 g 149 fNoGlyphIndex 0
+  ch 19968 cmap hr 00000001 96 shape hr 00000000 n 1 g 96 fNoGlyphIndex 0
+fp "Terminal" h -8 face "Terminal" tm first 0 8482 96 0 charset 255 height 8
+  props hr 00000000 def 96
+  ch 65 cmap hr 00000000 65 shape hr 00000000 n 1 g 65 fNoGlyphIndex 0
+  ch 8226 cmap hr 00000000 149 shape hr 00000000 n 1 g 149 fNoGlyphIndex 0
+  ch 19968 cmap hr 00000001 96 shape hr 00000000 n 1 g 96 fNoGlyphIndex 0
+fp "Terminal" h -12 face "Terminal" tm first 1 8482 32 32 charset 255 height 12
+  props hr 00000000 def 288
+  ch 65 cmap hr 00000000 65 shape hr 00000000 n 1 g 65 fNoGlyphIndex 0
+  ch 8226 cmap hr 00000000 149 shape hr 00000000 n 1 g 149 fNoGlyphIndex 0
+  ch 19968 cmap hr 00000001 288 shape hr 00000000 n 1 g 288 fNoGlyphIndex 0
+fp "Terminal" h -18 face "Terminal" tm first 0 8482 31 31 charset 255 height 18
+  props hr 00000000 def 31
+  ch 65 cmap hr 00000000 65 shape hr 00000000 n 1 g 65 fNoGlyphIndex 0
+  ch 8226 cmap hr 00000000 149 shape hr 00000000 n 1 g 149 fNoGlyphIndex 0
+  ch 19968 cmap hr 00000001 31 shape hr 00000000 n 1 g 31 fNoGlyphIndex 0
+fp "MS Sans Serif" h 0 face "MS Sans Serif" tm first 32 8482 129 32 charset 0 height 16
+  props hr 00000000 def 129
+  ch 65 cmap hr 00000000 65 shape hr 00000000 n 1 g 65 fNoGlyphIndex 0
+  ch 8226 cmap hr 00000000 149 shape hr 00000000 n 1 g 149 fNoGlyphIndex 0
+  ch 19968 cmap hr 00000001 129 shape hr 00000000 n 1 g 129 fNoGlyphIndex 0
+fp "MS Sans Serif" h -8 face "MS Sans Serif" tm first 32 8482 129 32 charset 0 height 13
+  props hr 00000000 def 129
+  ch 65 cmap hr 00000000 65 shape hr 00000000 n 1 g 65 fNoGlyphIndex 0
+  ch 8226 cmap hr 00000000 149 shape hr 00000000 n 1 g 149 fNoGlyphIndex 0
+  ch 19968 cmap hr 00000001 129 shape hr 00000000 n 1 g 129 fNoGlyphIndex 0
+fp "MS Sans Serif" h -12 face "MS Sans Serif" tm first 32 8482 129 32 charset 0 height 13
+  props hr 00000000 def 129
+  ch 65 cmap hr 00000000 65 shape hr 00000000 n 1 g 65 fNoGlyphIndex 0
+  ch 8226 cmap hr 00000000 149 shape hr 00000000 n 1 g 149 fNoGlyphIndex 0
+  ch 19968 cmap hr 00000001 129 shape hr 00000000 n 1 g 129 fNoGlyphIndex 0
+fp "MS Sans Serif" h -18 face "MS Sans Serif" tm first 32 8482 129 32 charset 0 height 24
+  props hr 00000000 def 129
+  ch 65 cmap hr 00000000 65 shape hr 00000000 n 1 g 65 fNoGlyphIndex 0
+  ch 8226 cmap hr 00000000 149 shape hr 00000000 n 1 g 149 fNoGlyphIndex 0
+  ch 19968 cmap hr 00000001 129 shape hr 00000000 n 1 g 129 fNoGlyphIndex 0
+fp "MS Serif" h 0 face "MS Serif" tm first 32 8482 8364 32 charset 0 height 16
+  props hr 00000000 def 128
+  ch 65 cmap hr 00000000 65 shape hr 00000000 n 1 g 65 fNoGlyphIndex 0
+  ch 8226 cmap hr 00000000 149 shape hr 00000000 n 1 g 149 fNoGlyphIndex 0
+  ch 19968 cmap hr 00000001 128 shape hr 00000000 n 1 g 128 fNoGlyphIndex 0
+fp "MS Serif" h -8 face "MS Serif" tm first 32 8482 8364 32 charset 0 height 10
+  props hr 00000000 def 128
+  ch 65 cmap hr 00000000 65 shape hr 00000000 n 1 g 65 fNoGlyphIndex 0
+  ch 8226 cmap hr 00000000 149 shape hr 00000000 n 1 g 149 fNoGlyphIndex 0
+  ch 19968 cmap hr 00000001 128 shape hr 00000000 n 1 g 128 fNoGlyphIndex 0
+fp "MS Serif" h -12 face "MS Serif" tm first 32 8482 8364 32 charset 0 height 13
+  props hr 00000000 def 128
+  ch 65 cmap hr 00000000 65 shape hr 00000000 n 1 g 65 fNoGlyphIndex 0
+  ch 8226 cmap hr 00000000 149 shape hr 00000000 n 1 g 149 fNoGlyphIndex 0
+  ch 19968 cmap hr 00000001 128 shape hr 00000000 n 1 g 128 fNoGlyphIndex 0
+fp "MS Serif" h -18 face "MS Serif" tm first 32 8482 8364 32 charset 0 height 21
+  props hr 00000000 def 128
+  ch 65 cmap hr 00000000 65 shape hr 00000000 n 1 g 65 fNoGlyphIndex 0
+  ch 8226 cmap hr 00000000 149 shape hr 00000000 n 1 g 149 fNoGlyphIndex 0
+  ch 19968 cmap hr 00000001 128 shape hr 00000000 n 1 g 128 fNoGlyphIndex 0

@@ -85,8 +85,8 @@ pub(super) fn script_shape(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[
     // of the chain look at the DC's font themselves (`item_analysis`).
     let analysis = item_analysis(ctx, memory, hdc, psc, psa);
     let text = read_u16s(memory, chars, count as usize);
-    let raster = cache_raster(ctx, memory, hdc, psc).is_some();
-    if raster && raster_lacks_script(analysis.script()) {
+    let raster = cache_raster(ctx, memory, hdc, psc);
+    if raster.is_some() && raster_lacks_script(analysis.script()) {
         return shaping::USP_E_SCRIPT_NOT_IN_FONT;
     }
     let mut shaped = match shape_run(&font, &text, analysis, [0; 4], [0; 4], &[]) {
@@ -96,9 +96,9 @@ pub(super) fn script_shape(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[
     if shaped.glyphs.len() > max_glyphs as usize {
         return E_OUTOFMEMORY;
     }
-    if raster {
+    if let Some(face) = &raster {
         for (glyph, &attr) in shaped.glyphs.iter_mut().zip(&shaped.visattrs) {
-            glyph.glyph = raster_glyph(glyph.glyph, attr & ZERO_WIDTH != 0);
+            glyph.glyph = raster_glyph(&face.font, glyph.glyph, attr & ZERO_WIDTH != 0);
         }
     }
     write_u16s(memory, glyphs_at, &shaped.glyphs.iter().map(|g| g.glyph).collect::<Vec<u16>>());

@@ -101,7 +101,7 @@ pub fn raster_default(font: &gdi::LogFont) -> u16 {
     let name: Vec<u8> = font.face.iter().copied().take_while(|&b| b != 0).collect();
     let name = String::from_utf8_lossy(&name).to_ascii_lowercase();
     match name.as_str() {
-        "ms sans serif" => 129,
+        "ms sans serif" | "helv" => 129,
         "terminal" => match [8, 12, 16, 18, 24, 32].into_iter().rev().find(|&h| h <= if font.height == 0 { 16 } else { font.height.abs() }).unwrap_or(8) {
             12 | 24 => 288,
             18 => 31,
@@ -110,10 +110,6 @@ pub fn raster_default(font: &gdi::LogFont) -> u16 {
         _ => 128,
     }
 }
-/// The default glyph of the System font's face, where a character the
-/// bitmap face lacks is drawn (`raster_glyph`).
-const RASTER_DEFAULT: u16 = 128;
-
 /// Whether ScriptShape refuses an item of this script on a raster font
 /// (USP_E_SCRIPT_NOT_IN_FONT): Windows does Hebrew's and Arabic's on the
 /// System font (#829, run 50312675457; an item of ALM alone too), so
@@ -125,13 +121,17 @@ pub(super) fn raster_lacks_script(s: u16) -> bool {
 
 /// The glyph ScriptShape gives a raster font's character (#829, the
 /// System font on Windows): its code, the blank (32) for one of no width
-/// (LRM, an embedding code), the default character for one the face has
-/// not (an isolate, U+2067: 128).
-pub(super) fn raster_glyph(code: u16, zero_width: bool) -> u16 {
+/// (LRM, an embedding code), the face's default glyph for one the face
+/// has not (an isolate, U+2067: 128 on the System font; every face's own
+/// in ScriptShape as in ScriptGetCMap, #1423: Helv 129, Terminal's by
+/// strike). Windows' glyph for a character the face has is its byte
+/// (U+2022: 149); OTW's is the code, which its drawing takes as the
+/// character.
+pub(super) fn raster_glyph(font: &gdi::LogFont, code: u16, zero_width: bool) -> u16 {
     if zero_width {
         0x20
     } else if gdi::mixed::bitmap_byte(u32::from(code)).is_none() {
-        RASTER_DEFAULT
+        raster_default(font)
     } else {
         code
     }

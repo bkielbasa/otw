@@ -53,7 +53,7 @@ fn lines() -> Vec<Line> {
         .collect()
 }
 
-fn font_dc(ctx: &ApiContext, memory: &mut Sparse, face: &str, height: i32) -> u32 {
+pub(super) fn font_dc(ctx: &ApiContext, memory: &mut Sparse, face: &str, height: i32) -> u32 {
     let _ = memory.write_bytes(0x100, b"DISPLAY\0");
     let screen = gdi(ctx, memory, "CreateDCA", &[0x100, 0, 0, 0]);
     let hdc = gdi(ctx, memory, "CreateCompatibleDC", &[screen]);

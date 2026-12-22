@@ -611,9 +611,22 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
                 let rtl = a[4] as u32 & 1 != 0;
                 let mut glyphs = vec![0u16; text.len()];
                 let mut missing = false;
+                // A raster face's glyphs are its characters; one it lacks
+                // is its default glyph (#1423), S_FALSE as for any.
+                let raster = cache_raster(ctx, memory, a[0] as u32, a[1]);
                 for (at, code, units) in analyzer::code_points(&text) {
                     let code = if rtl { analyzer::mirrored(code) } else { code };
-                    let glyph = font.glyph(code);
+                    let glyph = match &raster {
+                        Some(face) => match gdi::mixed::bitmap_byte(code) {
+                            Some(_) => code as u16,
+                            None => {
+                                glyphs[at..at + units].fill(raster_default(&face.font));
+                                missing = true;
+                                continue;
+                            }
+                        },
+                        None => font.glyph(code),
+                    };
                     missing |= glyph == 0;
                     glyphs[at..at + units].fill(glyph);
                 }
@@ -934,6 +947,8 @@ mod raster_scaled_tests;
 mod cache_tests;
 #[cfg(test)]
 mod raster_props_tests;
+#[cfg(test)]
+mod raster_missing_tests;
 #[cfg(test)]
 mod usp_guest_tests;
 #[cfg(test)]

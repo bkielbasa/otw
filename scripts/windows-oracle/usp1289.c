@@ -1522,6 +1522,64 @@ static void round93c(HDC dc) {
             }
 }
 
+/* `usp1289.exe 1423` (#1423): the glyph a raster face gives a character
+ * it lacks, in ScriptShape beside ScriptGetCMap, for each face at each
+ * height and U+0041, U+2022 and U+4E00:
+ *   fp "FACE" h HEIGHT face "GOT" tm first F L DEFAULT BREAK charset CS height H
+ *     props hr HR def D
+ *     ch CODE cmap hr HR G shape hr HR n N g G.. fNoGlyphIndex F
+ *       (ScriptItemize's first item of the character, shaped with a
+ *        fresh cache; ScriptGetCMap of it)
+ */
+static void round23(HDC dc) {
+    static const wchar_t *faces[] = {L"Helv", L"Tms Rmn", L"Courier", L"Small Fonts", L"System", L"Fixedsys", L"Terminal", L"MS Sans Serif", L"MS Serif"};
+    static const int heights[] = {0, -8, -12, -18};
+    static const wchar_t chars[] = {0x41, 0x2022, 0x4E00};
+    for (int f = 0; f < 9; f++)
+        for (int k = 0; k < 4; k++) {
+            HFONT font = make(faces[f], heights[k]);
+            HGDIOBJ old = SelectObject(dc, font);
+            wchar_t got[64] = {0};
+            GetTextFaceW(dc, 64, got);
+            TEXTMETRICW tm;
+            GetTextMetricsW(dc, &tm);
+            printf("fp \"%ls\" h %d face \"%ls\" tm first %u %u %u %u charset %u height %ld\n", faces[f], heights[k], got,
+                   (unsigned)tm.tmFirstChar, (unsigned)tm.tmLastChar, (unsigned)tm.tmDefaultChar, (unsigned)tm.tmBreakChar,
+                   (unsigned)tm.tmCharSet, (long)tm.tmHeight);
+            SCRIPT_CACHE sc = NULL;
+            SCRIPT_FONTPROPERTIES fp;
+            memset(&fp, 0, sizeof fp);
+            fp.cBytes = sizeof fp;
+            HRESULT hr = ScriptGetFontProperties(dc, &sc, &fp);
+            printf("  props hr %08lx def %u\n", (unsigned long)hr, (unsigned)fp.wgDefault);
+            for (int c = 0; c < 3; c++) {
+                WCHAR ch[2] = {chars[c], 0};
+                WORD g = 0xEEEE;
+                HRESULT h1 = ScriptGetCMap(dc, &sc, ch, 1, 0, &g);
+                SCRIPT_ITEM items[4];
+                int count = 0, ng = 0;
+                SCRIPT_CACHE sc2 = NULL;
+                WORD glyphs[8] = {0}, clusters[8];
+                SCRIPT_VISATTR va[8];
+                SCRIPT_ANALYSIS a = {0};
+                HRESULT h2 = ScriptItemize(ch, 1, 4, NULL, NULL, items, &count);
+                if (h2 == S_OK) {
+                    a = items[0].a;
+                    h2 = ScriptShape(dc, &sc2, ch, 1, 8, &a, glyphs, clusters, va, &ng);
+                }
+                printf("  ch %u cmap hr %08lx %u shape hr %08lx n %d g", (unsigned)chars[c], (unsigned long)h1, (unsigned)g,
+                       (unsigned long)h2, ng);
+                for (int i = 0; i < ng; i++)
+                    printf(" %u", (unsigned)glyphs[i]);
+                printf(" fNoGlyphIndex %d\n", a.fNoGlyphIndex);
+                ScriptFreeCache(&sc2);
+            }
+            ScriptFreeCache(&sc);
+            SelectObject(dc, old);
+            DeleteObject(font);
+        }
+}
+
 int main(int argc, char **argv) {
     HDC screen = GetDC(NULL);
     HDC dc = CreateCompatibleDC(screen);
@@ -1545,6 +1603,10 @@ int main(int argc, char **argv) {
     }
     if (argc > 1 && strcmp(argv[1], "1397") == 0) {
         round97(dc);
+        return 0;
+    }
+    if (argc > 1 && strcmp(argv[1], "1423") == 0) {
+        round23(dc);
         return 0;
     }
     if (argc > 2 && strcmp(argv[1], "1413") == 0) {
