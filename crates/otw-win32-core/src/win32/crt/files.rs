@@ -268,6 +268,31 @@ pub fn opened_to_write(ctx: &ApiContext, handle: u32) -> bool {
     ctx.shared.borrow().files.get(&handle).is_some_and(host_writable)
 }
 
+/// Whether the open file `handle` was opened to read: any mapping of it
+/// needs that (CreateFileMapping's ERROR_ACCESS_DENIED, #1402). A handle
+/// with no record of its access counts as readable.
+pub fn opened_to_read(ctx: &ApiContext, handle: u32) -> bool {
+    ctx.shared.borrow().files.get(&handle).is_none_or(host_readable)
+}
+
+#[cfg(all(feature = "std", unix))]
+fn host_readable(file: &std::fs::File) -> bool {
+    use ::std::os::unix::io::AsRawFd;
+    // SAFETY: F_GETFL only reads the open descriptor's flags.
+    let flags = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_GETFL) };
+    flags < 0 || flags & libc::O_ACCMODE != libc::O_WRONLY
+}
+
+#[cfg(not(feature = "std"))]
+fn host_readable(file: &std::fs::File) -> bool {
+    file.readable()
+}
+
+#[cfg(all(feature = "std", not(unix)))]
+fn host_readable(_: &std::fs::File) -> bool {
+    true
+}
+
 #[cfg(all(feature = "std", unix))]
 fn host_writable(file: &std::fs::File) -> bool {
     use ::std::os::unix::io::AsRawFd;

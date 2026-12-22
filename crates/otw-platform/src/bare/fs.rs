@@ -372,6 +372,8 @@ struct OpenFile {
     contents: super::super::open_files::Shared,
     position: u64,
     writable: bool,
+    /// Opened to read (`OpenOptions::read`, #1402).
+    readable: bool,
     /// Every write at the end of the file (`OpenOptions::append`, #580).
     append: bool,
     /// A directory, opened to ask about it (no data).
@@ -481,6 +483,11 @@ impl File {
     pub fn writable(&self) -> bool {
         self.0.lock().unwrap_or_else(super::sync::PoisonError::into_inner).writable
     }
+    /// Whether it was opened to read (`OpenOptions::read`; one opened to
+    /// write only cannot).
+    pub fn readable(&self) -> bool {
+        self.0.lock().unwrap_or_else(super::sync::PoisonError::into_inner).readable
+    }
     pub fn try_clone(&self) -> io::Result<File> {
         let file = self.0.lock().unwrap_or_else(super::sync::PoisonError::into_inner);
         Ok(File(super::sync::Mutex::new(OpenFile {
@@ -488,6 +495,7 @@ impl File {
             contents: file.contents.clone(),
             position: file.position,
             writable: file.writable,
+            readable: file.readable,
             append: file.append,
             directory: file.directory,
         })))
@@ -621,7 +629,7 @@ impl OpenOptions {
                 return Err(Error::from(ErrorKind::AlreadyExists));
             }
             let contents = super::sync::Arc::new(super::sync::Mutex::new(super::super::open_files::Contents::default()));
-            return Ok(File(super::sync::Mutex::new(OpenFile { path, contents, position: 0, writable: false, append: false, directory: true })));
+            return Ok(File(super::sync::Mutex::new(OpenFile { path, contents, position: 0, writable: false, readable: false, append: false, directory: true })));
         }
         let mut found = true;
         // Another name of the file (a hard link) open now: its copy.
@@ -635,7 +643,7 @@ impl OpenOptions {
                 })
             })
             .ok_or_else(not_found)?;
-        let mut file = OpenFile { path, contents, position: 0, writable, append: self.append, directory: false };
+        let mut file = OpenFile { path, contents, position: 0, writable, readable: self.read, append: self.append, directory: false };
         {
             let mut contents = file.contents();
             if self.create_new && found {

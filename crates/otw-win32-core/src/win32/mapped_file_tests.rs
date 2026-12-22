@@ -5,8 +5,7 @@
 //!
 //! Where OTW differs, the replay says so line by line (`DIFFERENCES`):
 //! Windows' size of a file in its folder lags behind SetEndOfFile while
-//! the file is open; OTW does not check that a mapping's file handle can
-//! read (#1402); the file's last-write time changes when OTW writes a
+//! the file is open; the file's last-write time changes when OTW writes a
 //! view's pages back, where Windows' lazy writer had not yet; and a process
 //! that crashes or is ended from outside leaves what its views wrote
 //! unwritten (#1401), so the probe's `crash` and `kill` lines are not
@@ -31,8 +30,6 @@ const DIFFERENCES: &[(&str, &str, &str)] = &[
     // The folder's size lags on Windows.
     ("setend-view ", "grow=ok size=2000", "grow=ok size=3000"),
     ("setend-none ", "shrink=ok size=3000", "shrink=ok size=800"),
-    // A handle that cannot read is not refused a mapping (#1402).
-    ("access ", "writehandle-ro=err 5 writehandle-rw=err 5", "writehandle-ro=ok writehandle-rw=ok"),
     // Written back at once: the time changes then.
     ("time ", "flushed=same unmapped=same mappingclosed=same fileclosed=same", "flushed=changed unmapped=changed mappingclosed=changed fileclosed=changed"),
 ];
@@ -548,6 +545,25 @@ fn a_view_of_a_part_of_the_file_meets_reads_and_writes_at_its_offset() {
     p.close(h);
     let contents = ::std::fs::read(&p.file).unwrap();
     assert_eq!((contents[0x1_0005], contents[0x1_0010], contents[0x2_0010]), (b'O', b'Q', b'R'));
+}
+
+#[test]
+fn a_mapping_needs_a_file_handle_that_can_read() {
+    for wide in [true, false] {
+        let mut p = Probe::new("write-only-file", wide);
+        p.make(0x2000);
+        let h = p.open(GENERIC_WRITE);
+        assert_eq!(p.mapping(h, PAGE_READONLY, 0).1, "err 5");
+        assert_eq!(p.mapping(h, PAGE_READWRITE, 0).1, "err 5");
+        p.close(h);
+        let h = p.open(RW);
+        assert_eq!(p.mapping(h, PAGE_READONLY, 0).1, "ok");
+        assert_eq!(p.mapping(h, PAGE_READWRITE, 0).1, "ok");
+        p.close(h);
+        let h = p.open(GENERIC_READ);
+        assert_eq!(p.mapping(h, PAGE_READONLY, 0).1, "ok");
+        assert_eq!(p.mapping(h, PAGE_READWRITE, 0).1, "err 5");
+    }
 }
 
 #[test]

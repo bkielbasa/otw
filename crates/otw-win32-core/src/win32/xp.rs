@@ -710,7 +710,8 @@ fn read_file_view(ctx: &ApiContext, memory: &mut dyn GuestMemory, mapping: u32, 
 
 /// CreateFileMapping's checks of the open file `file` for a mapping of page
 /// protection `protect` and `size` bytes (0: the file's), as fmap1369.c
-/// measured them: a writable mapping needs a handle opened to write
+/// measured them: a mapping needs a handle opened to read, a writable
+/// one also to write
 /// (ERROR_ACCESS_DENIED); an empty file has no mapping of its size
 /// (ERROR_FILE_INVALID); a mapping larger than the file makes a writable
 /// mapping's file that long at once and fails a read-only or copy-on-write
@@ -718,7 +719,7 @@ fn read_file_view(ctx: &ApiContext, memory: &mut dyn GuestMemory, mapping: u32, 
 fn file_mapping_size(ctx: &ApiContext, file: u32, protect: u32, size: u32) -> Result<(), u32> {
     let writable = matches!(protect & 0xFF, 0x04 | 0x40);
     let Some(length) = crate::win32::crt::file_size(ctx, file) else { return Ok(()) };
-    if writable && !crate::win32::crt::opened_to_write(ctx, file) {
+    if !crate::win32::crt::opened_to_read(ctx, file) || writable && !crate::win32::crt::opened_to_write(ctx, file) {
         return Err(5); // ERROR_ACCESS_DENIED
     }
     if size == 0 && length == 0 {
