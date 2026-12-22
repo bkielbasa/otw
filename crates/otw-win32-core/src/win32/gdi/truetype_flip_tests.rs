@@ -139,7 +139,9 @@ fn unlike(a: &Picture, b: &Picture) -> usize {
 /// MM_LOMETRIC upright in GM_ADVANCED, whose advances from about 14 pixels
 /// up are the design's at the em unrounded (MM_LOENGLISH's -16, the em of
 /// 15.36; MM_LOMETRIC's -37, 13.98), below it fitted at the em rounded,
-/// where OTW fits them all (#1359).
+/// where OTW fits them all (#1359). (Before #1282 took the internal
+/// leading from the em's 16.16 scale, MM_LOMETRIC flipped and its scale
+/// had a TEXTMETRIC off.)
 #[test]
 fn a_flipping_truetype_font_is_windows_but_in_these_lines() {
     if !ours("DejaVu Sans") {
@@ -151,13 +153,13 @@ fn a_flipping_truetype_font_is_windows_but_in_these_lines() {
         ("wneg2y2", [0, 0, 0, 1, 0, 18, 20, 2, 41]),
         ("adv+x1yneg1", [0, 2, 2, 2, 2, 27, 19, 9, 39]),
         ("w2yneg2+x1yneg1", [0, 0, 0, 1, 0, 21, 18, 2, 35]),
-        ("lometric+w1yneg1", [1, 0, 16, 2, 0, 14, 8, 5, 28]),
-        ("lometric+wneg1y1", [1, 0, 16, 2, 0, 14, 8, 5, 28]),
+        ("lometric+w1yneg1", [0, 0, 16, 2, 0, 14, 8, 5, 28]),
+        ("lometric+wneg1y1", [0, 0, 16, 2, 0, 14, 8, 5, 28]),
         // (40 before #1396: taken with OTW drawing at a nonzero origin,
         // where the scale read as two device points' difference made the
         // font look stretched.)
         ("adv+loenglish", [0, 6, 6, 9, 6, 33, 26, 5, 37]),
-        ("adv+x96yneg96by254", [1, 0, 0, 0, 0, 14, 9, 4, 28]),
+        ("adv+x96yneg96by254", [0, 0, 0, 0, 0, 14, 9, 4, 28]),
         ("adv+iso2neg2", [0, 0, 0, 1, 0, 18, 20, 2, 41]),
         ("adv+xneg2y2", [0, 0, 0, 1, 0, 18, 20, 2, 41]),
         ("adv+win1neg1x2", [0, 0, 0, 1, 0, 18, 20, 2, 41]),

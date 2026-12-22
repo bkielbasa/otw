@@ -189,11 +189,6 @@ pub struct Font {
     /// logical units is scaled back. 1.0 both in MM_TEXT.
     pub across: f32,
     pub up: f32,
-    /// The em asked for, in device pixels, before it is rounded to a
-    /// whole one (a scaled DC's: lfHeight -16 where a logical unit is two
-    /// thirds of a pixel is 10.67, made at 11): TEXTMETRIC's internal
-    /// leading is the cell's height over it, scaled back.
-    pub asked_em: f32,
     /// Stretched on the device as a logical unit is, not square
     /// (`realize_scaled_in`, `device_stretched`): `x_scale` is the
     /// stretch, and the advances are the design's at the 16.16 scale.
@@ -433,7 +428,6 @@ impl Font {
             fitted_em: None,
             across: across as f32,
             up: up as f32,
-            asked_em: 0.0,
             stretched: false,
             turn: Turn::Upright,
             measured: None,
@@ -467,7 +461,6 @@ impl Font {
         } else {
             font.ppem = (-(height as f32)).clamp(1.0, 16384.0);
             font.metric = fixed(font.ppem, upem);
-            font.asked_em = -cell as f32;
             if scaled {
                 // The em on the device unrounded, as the 16.16 scale the
                 // cell is measured at (lfHeight -7 where a logical unit is
@@ -505,17 +498,12 @@ impl Font {
         if let Some(m) = font.measured.as_ref().filter(|_| height < 0) {
             font.vdmx = Some(m.cell());
         }
+        // An em under a pixel and a half is the 2 pixel em (#1282).
+        let grown = font.at_least_two_pixels(cell);
         // (On a scaled DC the width along the page in device pixels,
         // unrounded: lfWidth 10 where a logical unit is two thirds of a
         // pixel is 6.67, an average width of 10 logical units.)
-        let width = (f64::from(lf.width.unsigned_abs()) * across) as f32;
-        if width != 0.0 {
-            let average = font.os2(2) as i16 as f32 * font.ppem / upem;
-            if average > 0.0 {
-                font.x_scale = width / average;
-                font.width_metric = (f64::from(lf.width.unsigned_abs()) * across * 65536.0 / f64::from(font.os2(2) as i16) + 0.5) as i32;
-            }
-        } else if stretched {
+        if !font.set_width(f64::from(lf.width.unsigned_abs()) * across, grown) && stretched {
             font.x_scale = (across / up) as f32;
             font.stretched = true;
         }
@@ -1126,28 +1114,6 @@ impl Font {
 /// for, OTW's and Windows' own. (A raster font's is its cell of 16.)
 pub const DEFAULT_EM: i32 = 16;
 
-/// The em of a cell `height` pixels high that a font with a VDMX table
-/// has no record for (lower than the first record's cell or higher than
-/// the last's), for a font of `upem` units per em and a design cell of
-/// `cell` units: the height's em at the cell's scale, rounded, or the one
-/// below it when that em's own cell, rounded (a half up), is higher than
-/// the height. Measured on Segoe UI (scripts/windows-oracle/segoe1083.c,
-/// #1181), a cell of 2724 units in an em of 2048: a cell of 6 is the 4
-/// pixel em (4.51 scaled; 5 pixels per em are 6.65 of cell) and one of
-/// 340 the 255 pixel em (255.62 scaled; 256 are 340.5), where 344 is the
-/// 259 pixel one (258.63; 344.49). A font without the table keeps the
-/// rounded em (fontadv.c: Liberation Sans' cell of 14 is its 13 pixel em,
-/// 12.53 scaled, whose cell is 14.52).
-fn cell_em(height: i32, upem: i64, cell: i64) -> i32 {
-    let (upem, cell) = (upem.max(1), cell.max(1));
-    let scale = (height as i64 * 65536 + cell / 2) / cell;
-    let mut em = (upem * scale + 0x8000) >> 16;
-    while em > 1 && (cell * em * 2 + upem) / (upem * 2) > height as i64 {
-        em -= 1;
-    }
-    em.clamp(1, 16384) as i32
-}
-
 /// A simulated bold outline: the outline and itself moved by `shift` (a
 /// pixel along the baseline), filled together (non-zero), as Windows
 /// overstrikes a face that has no bold.
@@ -1474,7 +1440,7 @@ fn linked_font(db: &fonts::FontDb, state: &State, lf: &LogFont, base: &Font, nam
     font.metric = (base.ppem as f64 * 65536.0 / font.upem().max(1.0) as f64 + 0.5) as i32;
     font.x_scale = base.x_scale;
     font.width_metric = 0;
-    (font.across, font.up, font.asked_em, font.stretched) = (base.across, base.up, base.asked_em, base.stretched);
+    (font.across, font.up, font.stretched) = (base.across, base.up, base.stretched);
     font.vdmx = None;
     font.fitted_em = None;
     Some(font)
@@ -2952,6 +2918,8 @@ pub(crate) use metrics::vdmx_pick;
 pub use metrics::{GlyphMetrics, TextMetrics};
 mod measured;
 mod segoe_ui;
+mod small;
+use small::cell_em;
 mod turned;
 pub use turned::Turn;
 

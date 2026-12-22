@@ -1,0 +1,137 @@
+//! The smallest TrueType fonts: an em that comes to less than a pixel and
+//! a half on the device (#1282), and the em of a cell outside a VDMX
+//! table (`cell_em`).
+//!
+//! Measured on Windows: scripts/windows-oracle/hfont1254.c round 1282
+//! (DejaVu Sans, DejaVu Serif, Liberation Sans, Carlito and Selawik in
+//! MM_TEXT at heights of 1 to 5, where a logical unit is a tenth and a
+//! hundredth of a pixel, MM_HIMETRIC, MM_TWIPS and MM_HIENGLISH, with and
+//! without widths; kept as `gdi/testdata/hfont1282-windows.txt`, replayed
+//! by `gdi/truetype_small_tests.rs`), and hfont1228.c's and hfont1254.c's
+//! explicit heights in those metric modes.
+//!
+//! - An em (lfHeight negative) or the em a cell makes (positive, at the
+//!   cell's 16.16 scale) under 1.5 device pixels is the 2 pixel em, as
+//!   if asked for: its cell, internal leading, average and greatest width
+//!   and advances are the 2 pixel em's (DejaVu Sans of -16 in MM_HIMETRIC,
+//!   0.6 pixels: 53 53 0 0 0 27 149, "Hello, World" 370 long; in MM_TEXT
+//!   lfHeight -1, 1 and -2 are the same font). From 1.5 on the em is the
+//!   one asked for (MM_HIENGLISH's -16, 1.54 pixels: 10 10 0 -6, a pixel
+//!   high, its glyphs at the 2 pixel em).
+//! - A width given grows with the em: its 16.16 scale times the 2 pixel
+//!   em's over the one asked for, rounded (DejaVu Sans of -16 and 5 in
+//!   MM_TWIPS: the em of 34/32 pixels to 64/32, the width's 21 to 40,
+//!   average width 10 twips, greatest 53) — where the em asked for has an
+//!   average width of half a pixel or more; under it the width is left out
+//!   (MM_HIMETRIC's -16 with any width is the 2 pixel em, square).
+//! - The internal leading is the cell over the em asked for as its 16.16
+//!   scale keeps it (lfHeight -152 where a logical unit is a hundredth of
+//!   a pixel: 100 high, the em of 49/32 pixels 153 units, -53).
+//! - Not like Windows yet: widths of a tenth of a pixel or so, which
+//!   Windows gives a cell of its own (#1440), and measures scaled back
+//!   that come to a half exactly, which Windows rounds down at times
+//!   (#1441).
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use super::Font;
+
+/// The least em Windows makes a TrueType font at, in device pixels.
+const LEAST_EM: f64 = 2.0;
+
+/// What `Font::at_least_two_pixels` did to the em.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Grown {
+    /// Left it as asked.
+    No,
+    /// Made it the 2 pixel em, from and to these 16.16 scales: a width
+    /// given grows as much.
+    By(i32, i32),
+    /// Made it the 2 pixel em where the em asked for has an average
+    /// width under half a pixel: a width given is left out.
+    Square,
+}
+
+impl Font {
+    /// Makes a font whose em is under 1.5 device pixels the 2 pixel em,
+    /// where no VDMX record sized it. `cell`: the LOGFONT height on the
+    /// device, unrounded (an em negative, a cell positive).
+    ///
+    /// Where a width given is left out, measured: DejaVu Sans keeps it at
+    /// the em of a pixel and leaves it out at 0.95 (an average width of
+    /// 1038 units in 2048: 0.507 and 0.481 pixels), Liberation Sans (1187)
+    /// keeps it at 0.9 (0.522) and leaves it out at 0.85 (0.493), its
+    /// bold (1248) at 0.85 and 0.8 (0.518, 0.488), DejaVu Serif, Carlito
+    /// and Selawik alike, cells too: kept where the average width at the
+    /// em asked for is half a pixel or more (a whole pixel, rounded).
+    pub(super) fn at_least_two_pixels(&mut self, cell: f64) -> Grown {
+        if self.vdmx.is_some() {
+            return Grown::No;
+        }
+        let upem = f64::from(self.upem().max(1.0));
+        let (ascent, descent) = self.win_metrics();
+        let asked = if cell > 0.0 { cell * upem / f64::from(ascent + descent).max(1.0) } else { -cell };
+        // (1.5 pixels to a millionth: a hundredth of a pixel 150 times.)
+        if asked >= 1.5 - 1e-6 {
+            return Grown::No;
+        }
+        let before = self.metric;
+        self.ppem = LEAST_EM as f32;
+        self.metric = (LEAST_EM * 65536.0 / upem + 0.5) as i32;
+        self.fitted_em = None;
+        let average = f64::from(self.os2(2) as i16) * asked / upem;
+        if average < 0.5 {
+            Grown::Square
+        } else {
+            Grown::By(before, self.metric)
+        }
+    }
+
+    /// Stretches the font to a LOGFONT width of `width` device pixels
+    /// along the page, unrounded (0: none), its 16.16 scale grown as the
+    /// em was. Whether there is a width to stretch to.
+    pub(super) fn set_width(&mut self, width: f64, grown: Grown) -> bool {
+        if width == 0.0 || grown == Grown::Square {
+            return false;
+        }
+        let units = f64::from(self.os2(2) as i16);
+        if units <= 0.0 {
+            return true;
+        }
+        let mut metric = (width * 65536.0 / units + 0.5) as i32;
+        let mut width = width;
+        if let Grown::By(before, after) = grown {
+            let (before, after) = (i64::from(before.max(1)), i64::from(after));
+            metric = ((i64::from(metric) * after * 2 + before) / (before * 2)) as i32;
+            width = f64::from(metric) * units / 65536.0;
+        }
+        self.width_metric = metric;
+        self.x_scale = width as f32 / (units as f32 * self.ppem / self.upem());
+        true
+    }
+}
+
+/// The em of a cell `height` pixels high that a font with a VDMX table
+/// has no record for (lower than the first record's cell or higher than
+/// the last's), for a font of `upem` units per em and a design cell of
+/// `cell` units: the height's em at the cell's scale, rounded, or the one
+/// below it when that em's own cell, rounded (a half up), is higher than
+/// the height. Measured on Segoe UI (scripts/windows-oracle/segoe1083.c,
+/// #1181), a cell of 2724 units in an em of 2048: a cell of 6 is the 4
+/// pixel em (4.51 scaled; 5 pixels per em are 6.65 of cell) and one of
+/// 340 the 255 pixel em (255.62 scaled; 256 are 340.5), where 344 is the
+/// 259 pixel one (258.63; 344.49). A font without the table keeps the
+/// rounded em (fontadv.c: Liberation Sans' cell of 14 is its 13 pixel em,
+/// 12.53 scaled, whose cell is 14.52).
+pub(super) fn cell_em(height: i32, upem: i64, cell: i64) -> i32 {
+    let (upem, cell) = (upem.max(1), cell.max(1));
+    let scale = (height as i64 * 65536 + cell / 2) / cell;
+    let mut em = (upem * scale + 0x8000) >> 16;
+    while em > 1 && (cell * em * 2 + upem) / (upem * 2) > height as i64 {
+        em -= 1;
+    }
+    em.clamp(1, 16384) as i32
+}

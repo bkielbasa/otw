@@ -42,6 +42,11 @@
  *
  *     hfont1254.exe REPO\fonts 1374 > hfont1374.txt
  *
+ * Round 1282 (#1282): fonts of a device pixel or two (`MODES1282`), the
+ * six faces, the same lines after "font "FACE" weight W" alone.
+ *
+ *     hfont1254.exe REPO\fonts 1282 > hfont1282.txt
+ *
  * Lines:
  *   file NAME added N
  *   dpi N N
@@ -188,6 +193,19 @@ static const TURN MODES1374[] = {
     {{"w2y3+esc300", MM_TEXT, 0, 0, 0, 0, {2, 0, 0, 3}}, 300},
     {{"r90+esc900", MM_TEXT, 0, 0, 0, 0, {0, 1, -1, 0}}, 900},
     {{"r30+esc300", MM_TEXT, 0, 0, 0, 0, {C30, 0.5, -0.5, C30}}, 300},
+};
+/* Round 1282: fonts of a device pixel or two. MM_TEXT at heights of 1 to
+ * 5; a logical unit a tenth of a pixel (em heights -1 to -30, cells 1 to
+ * 40, widths at -10, -16 and 16); a hundredth (ems of 1.30 to 1.70
+ * pixels, cells 1.44 to 3.00, widths at ems of 0.6 to 1); MM_HIMETRIC, MM_TWIPS and MM_HIENGLISH with
+ * widths and heights about 2 pixels. */
+static const MODE MODES1282[] = {
+    {"text", MM_TEXT, 0, 0, 0, 0, {0}},
+    {"tenth", MM_ANISOTROPIC, 10, 10, 1, 1, {0}},
+    {"hundredth", MM_ANISOTROPIC, 100, 100, 1, 1, {0}},
+    {"himetric", MM_HIMETRIC, 0, 0, 0, 0, {0}},
+    {"twips", MM_TWIPS, 0, 0, 0, 0, {0}},
+    {"hienglish", MM_HIENGLISH, 0, 0, 0, 0, {0}},
 };
 static const char *FILES1374[] = {"Caladea-Regular.ttf"};
 static const FACE FACES1374[] = {
@@ -415,6 +433,61 @@ int main(int argc, char **argv) {
                 for (int k = 0; k < (int)(sizeof SIZES1374 / sizeof SIZES1374[0]); k++)
                     line(dc, MODES1374[m].m.name, face, SIZES1374[k].height, SIZES1374[k].width);
                 escapement = 0;
+                RestoreDC(dc, saved);
+            }
+        }
+        DeleteDC(dc);
+        ReleaseDC(NULL, screen);
+        return 0;
+    }
+    if (argc > 2 && strcmp(argv[2], "1282") == 0) {
+        for (int f = 0; f < (int)(sizeof FACES / sizeof FACES[0]); f++) {
+            const FACE *face = &FACES[f];
+            printf("font \"%ls\" weight %d\n", face->face, face->weight);
+            for (int m = 0; m < (int)(sizeof MODES1282 / sizeof MODES1282[0]); m++) {
+                const MODE *mode = &MODES1282[m];
+                int saved = set_mode(dc, mode);
+                if (m == 0) {
+                    for (int h = -4; h <= 5; h++)
+                        if (h != 0)
+                            line(dc, mode->name, face, h, 0);
+                    line(dc, mode->name, face, -1, 1);
+                    line(dc, mode->name, face, -2, 1);
+                    line(dc, mode->name, face, -2, 3);
+                    line(dc, mode->name, face, 2, 1);
+                } else if (m == 1) {
+                    for (int h = 1; h <= 30; h++)
+                        line(dc, mode->name, face, -h, 0);
+                    for (int h = 1; h <= 40; h++)
+                        line(dc, mode->name, face, h, 0);
+                    for (int w = 1; w <= 40; w += 3)
+                        line(dc, mode->name, face, -10, w);
+                    for (int w = 1; w <= 40; w += 3)
+                        line(dc, mode->name, face, -16, w);
+                    for (int w = 1; w <= 40; w += 3)
+                        line(dc, mode->name, face, 16, w);
+                    for (int h = 5; h <= 9; h++) {
+                        line(dc, mode->name, face, -h, 10);
+                        line(dc, mode->name, face, -h, 20);
+                    }
+                } else if (m == 2) {
+                    for (int h = 130; h <= 170; h += 2)
+                        line(dc, mode->name, face, -h, 0);
+                    for (int h = 145; h <= 155; h += 2)
+                        line(dc, mode->name, face, h - 1, 0);
+                    for (int h = 150; h <= 300; h += 10)
+                        line(dc, mode->name, face, h, 0);
+                    for (int h = 60; h <= 100; h += 5)
+                        line(dc, mode->name, face, -h, 100);
+                    for (int h = 70; h <= 130; h += 10)
+                        line(dc, mode->name, face, h, 100);
+                } else {
+                    static const SIZEPAIR WIDTHS[] = {{-16, 1}, {-16, 5}, {-16, 15}, {-16, 20}, {-16, 30}, {-16, 50},
+                                                      {16, 1}, {16, 10}, {16, 15}, {16, 20}, {16, 30}, {-40, 0},
+                                                      {-50, 0}, {-60, 0}, {40, 0}, {60, 0}, {80, 0}};
+                    for (int k = 0; k < (int)(sizeof WIDTHS / sizeof WIDTHS[0]); k++)
+                        line(dc, mode->name, face, WIDTHS[k].height, WIDTHS[k].width);
+                }
                 RestoreDC(dc, saved);
             }
         }

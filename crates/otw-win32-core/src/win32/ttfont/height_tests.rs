@@ -530,8 +530,9 @@ fn dc_measures(ctx: &ApiContext, memory: &mut Sparse, hdc: u32) -> (Vec<i32>, Ve
 /// width of 10, 52 lines a mode. Where the DC scales without turning the
 /// font is made on the device and scaled back (#1254); before, in logical
 /// units, x2 had 18 and 42 lines off, half 40 and 46, d3 34 and 51, the
-/// metric modes all 52. Left: the fonts of one or two device pixels
-/// (MM_HIMETRIC, MM_HIENGLISH, MM_TWIPS at -16 and 16). Turned and
+/// metric modes all 52. An em under a pixel and a half on the device is
+/// the 2 pixel em (`ttfont::small`, #1282; before, MM_HIMETRIC had 26 and
+/// 29 lines off, MM_HIENGLISH 14 and 13, MM_TWIPS 26 and 26). Turned and
 /// sheared, the font is made on the device too, with a cell of its own
 /// (`ttfont::turned`, #1374; before, rot30 had 52 and 51 lines off,
 /// rot30x2 50 and 50, rot90 52 and 52, rot90x2y3 41 and 47, shear 51 and
@@ -576,10 +577,10 @@ fn ours_on_a_scaled_dc_are_windows_but_in_these_lines() {
         ("half", 0, 0),
         ("x3by2", 0, 1),
         ("lometric", 0, 4),
-        ("himetric", 26, 29),
+        ("himetric", 0, 9),
         ("loenglish", 1, 1),
-        ("hienglish", 14, 13),
-        ("twips", 26, 26),
+        ("hienglish", 1, 0),
+        ("twips", 0, 0),
         ("w2", 0, 0),
         ("w2y1", 0, 1),
         ("w1y3", 0, 2),

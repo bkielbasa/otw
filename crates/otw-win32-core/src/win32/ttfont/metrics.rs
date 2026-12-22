@@ -15,9 +15,11 @@ impl Font {
     /// hfont1254.c, #1254): the height and the ascent each halves up
     /// (`gdi::half_up`, as a raster font's, #1255), the descent the
     /// height less the ascent; the internal leading that height over the
-    /// em asked for (`asked_em`) in logical units, rounded (lfHeight -16
-    /// where a logical unit is two thirds of a pixel: 20 high, 4 over the
-    /// 16 asked for, where the 11 pixel em is 16.5 units); the
+    /// em asked for, as its 16.16 scale keeps it, in logical units,
+    /// rounded (lfHeight -16 where a logical unit is two thirds of a
+    /// pixel: 20 high, 4 over the 16 asked for, where the 11 pixel em is
+    /// 16.5 units; -152 where it is a hundredth: 100 high, the em of
+    /// 49/32 pixels 153 units, #1282); the
     /// external leading and the average width the design's at the 16.16
     /// scale scaled back (DejaVu Sans' average in MM_HIMETRIC is 215,
     /// where the 16 pixel em's 8 scaled back would be 212), and so is the
@@ -36,7 +38,6 @@ impl Font {
         let ascent = back(f64::from(device.ascent), up);
         let em = match self.fitted_em {
             Some(em) => f64::from(em),
-            None if self.asked_em > 0.0 => f64::from(self.asked_em),
             None => f64::from(self.upem()) * f64::from(self.metric) / 65536.0,
         };
         let design = |units: f32, by: f64| back(f64::from(units) * f64::from(self.metric) / 65536.0, by);
@@ -45,7 +46,8 @@ impl Font {
         let gap = hhea(8) - ((ascent_units + descent_units) - (hhea(4) - hhea(6)));
         let bold = f64::from(i32::from(self.bold));
         let average = if self.has_os2() && (self.os2(2) as i16) > 0 {
-            back(f64::from(self.os2(2) as i16) * f64::from(self.metric) / 65536.0 * f64::from(self.x_scale) + bold, across)
+            let scale = if self.width_metric > 0 { f64::from(self.width_metric) } else { f64::from(self.metric) * f64::from(self.x_scale) };
+            back(f64::from(self.os2(2) as i16) * scale / 65536.0 + bold, across)
         } else {
             back(f64::from(device.average_width), across)
         };
@@ -94,7 +96,14 @@ impl Font {
         };
         let hhea = |at| self.table_u16(b"hhea", at) as i16 as f32;
         let gap = hhea(8) - ((ascent_units + descent_units) - (hhea(4) - hhea(6)));
-        let average = if self.has_os2() { self.metric_width(self.os2(2) as i16 as f32) } else { 0 };
+        // (With a width given, the average is the width, at its own 16.16
+        // scale: DejaVu Sans of -16 and 13 where a logical unit is a tenth
+        // of a pixel is 13, where the em of 1.6 made at 2 would say 10.)
+        let average = match self.has_os2() {
+            true if self.width_metric > 0 => ((i64::from(self.os2(2) as i16) * i64::from(self.width_metric) + 0x8000) >> 16) as i32,
+            true => self.metric_width(self.os2(2) as i16 as f32),
+            false => 0,
+        };
         let head = |at| self.table_u16(b"head", at) as i16 as f32;
         let fixed = self.data.table(b"post").is_some_and(|t| be32(t, 12) != 0);
         let panose = |i: usize| self.data.table(b"OS/2").and_then(|t| t.get(32 + i).copied()).unwrap_or(0);

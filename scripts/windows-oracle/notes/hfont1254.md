@@ -1,12 +1,13 @@
 ---
 program: hfont1254.c
-issues: [1254, 1281, 1354, 1283, 1374]
+issues: [1254, 1281, 1354, 1283, 1374, 1282]
 prints: "for six of OTW's TrueType faces in eighteen modes that scale without turning, at sixteen heights and widths: TEXTMETRIC, extents, GetTextExtentExPoint's extents, GetCharWidth32, GetCharABCWidths, GetGlyphOutline's GGO_METRICS, GetOutlineTextMetrics and the device box of the ink of TextOut"
 kept_as:
   - crates/otw-win32-core/src/win32/gdi/testdata/hfont1254-windows.txt
   - crates/otw-win32-core/src/win32/gdi/testdata/hfont1281-windows.txt
   - crates/otw-win32-core/src/win32/gdi/testdata/hfont1354-windows.txt
   - crates/otw-win32-core/src/win32/gdi/testdata/hfont1374-windows.txt
+  - crates/otw-win32-core/src/win32/gdi/testdata/hfont1282-windows.txt
 ---
 
 # hfont1254: `hfont1254.c`
@@ -189,3 +190,42 @@ Server 2025 and 2022, a workflow with this step alone on branch
   external leading and GetOutlineTextMetrics are the upright font's.
 - GetGlyphOutline answers the device glyph as the DC turns it ('W' at
   -16 doubled and turned by 30: 33 by 33, advancing (27, 16)).
+
+## Round 1282
+
+`hfont1254.exe FONTS 1282`: round 1254's six faces at sizes of a device
+pixel or two: MM_TEXT at heights of -4 to 5 (and -1, -2 and 2 with
+widths); a logical unit of a tenth of a pixel (em heights of -1 to -30,
+cells of 1 to 40, widths of 1 to 40 at -10, -16 and 16, widths of 10 and
+20 at -5 to -9); a hundredth (ems of 1.30 to 1.70 pixels, cells of 1.44
+to 3, a width of a pixel at ems of 0.6 to 1 and cells of 0.7 to 1.3);
+MM_HIMETRIC, MM_TWIPS and MM_HIENGLISH at -16 and 16 with widths, and at
+-40 to -60 and 40 to 80; round 1374's lines. Runs 51138058435 and
+51138561804 (2026-12-22, Windows Server 2025 and 2022, a workflow with
+this step alone on branch `ci-1282`, 96 dpi; the second added the widths
+at the smallest ems); the outputs are the same but for GetGlyphOutline's
+box of 'W' at the 2 pixel em (2 by 1 on Server 2025, 2 by 2 on 2022).
+Server 2025's second is kept as
+`crates/otw-win32-core/src/win32/gdi/testdata/hfont1282-windows.txt`
+(replayed by `gdi/truetype_small_tests.rs`).
+
+- An em under a pixel and a half on the device, asked for (lfHeight
+  negative) or made by a cell (positive, at the cell's 16.16 scale), is
+  the 2 pixel em: its cell, internal leading, widths and advances are
+  the 2 pixel em's, in MM_TEXT too (lfHeight -1, 1 and -2 are one font).
+  At 1.5 pixels and over the em is the one asked for (DejaVu Sans at -15
+  where a unit is a tenth of a pixel: 10 10 0 -5, a pixel high).
+- A width given grows with the em, its 16.16 scale by the ratio of the
+  ems' scales, rounded (DejaVu Sans of -16 and 5 in MM_TWIPS: 40 for 21,
+  an average width of 10 twips). Where the average width at the em asked
+  for is under half a pixel, the width is left out and the font is the
+  square 2 pixel em (MM_HIMETRIC's -16 with any width; DejaVu Sans
+  leaves it out at the em of 0.95 pixels, 0.481 wide, and keeps it at 1,
+  0.507; Liberation Sans, wider, leaves it out at 0.85, 0.493, and keeps
+  it at 0.9).
+- The internal leading is the cell over the em as its 16.16 scale keeps
+  it (-152 where a unit is a hundredth: 100 high, the em of 49/32 pixels
+  153 units, -53; -150: -50).
+- Widths of about a tenth of a pixel make a cell of their own (DejaVu
+  Sans at -10 tenths with a width of 1: 20 10 10 0, at -16: 30 20 10 14)
+  and draw nothing; OTW does not do that (#1440).

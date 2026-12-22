@@ -402,8 +402,9 @@ fn a_stretched_truetype_font_is_windows_but_in_these_lines() {
         ("adv+x2yneg2", [0, 0, 0, 1, 0, 18, 20, 2, 41]),
         // (34 before #1396: taken with OTW drawing at a nonzero origin,
         // where the scale read as two device points' difference made the
-        // font look stretched.)
-        ("adv+lometric", [1, 2, 16, 10, 1, 24, 10, 5, 33]),
+        // font look stretched; TEXTMETRIC 1 before #1282 took the internal
+        // leading from the 16.16 scale's em.)
+        ("adv+lometric", [0, 2, 16, 10, 1, 24, 10, 5, 33]),
     ];
     assert_eq!(differences_in(WINDOWS_1281, &MODES_1281, &FRAME_1281), expected);
 }
@@ -417,8 +418,11 @@ fn a_stretched_truetype_font_is_windows_but_in_these_lines() {
 /// 31], MM_LOMETRIC [76, 92, 96, 95, 86, 95, 96, 96, 32]. MM_TEXT's own
 /// differences (the ABC widths, the glyph boxes and the ink of smoothing
 /// OTW does not do as Windows, positive heights' OUTLINETEXTMETRIC) are in
-/// every mode; MM_HIMETRIC and MM_TWIPS make fonts of one or two device
-/// pixels of the explicit heights, which Windows sizes otherwise. A world
+/// every mode. MM_HIMETRIC and MM_TWIPS make fonts of one or two device
+/// pixels of the explicit heights, which are the 2 pixel em (#1282;
+/// before, MM_HIMETRIC was [84, 85, 88, 87, 84, 86, 87, 90, 31], MM_TWIPS
+/// [78, 78, 78, 78, 78, 84, 84, 80, 31]; the internal leading is the em's
+/// 16.16 scale's since, MM_LOMETRIC's TEXTMETRIC 2 off before). A world
 /// transform of 1 by 3 is stretched on the device (#1281; before, in
 /// logical units, [21, 49, 39, 46, 26, 61, 46, 24, 32]). The ABC widths
 /// are the device glyph's edges scaled back and the greatest width with a
@@ -443,10 +447,10 @@ fn a_truetype_font_on_a_scaled_dc_is_windows_but_in_these_lines() {
         ("x1y2", [0, 2, 2, 2, 2, 39, 29, 4, 25]),
         ("x2y1", [0, 0, 0, 1, 0, 30, 33, 2, 25]),
         ("x2yneg2", [0, 0, 0, 1, 0, 29, 27, 4, 26]),
-        ("lometric", [2, 2, 20, 11, 0, 30, 24, 10, 25]),
-        ("himetric", [84, 85, 88, 87, 84, 86, 87, 90, 31]),
+        ("lometric", [0, 2, 20, 11, 0, 30, 24, 10, 25]),
+        ("himetric", [0, 1, 46, 3, 0, 16, 17, 6, 31]),
         ("loenglish", [1, 0, 2, 14, 0, 41, 37, 15, 27]),
-        ("twips", [78, 78, 78, 78, 78, 84, 84, 80, 31]),
+        ("twips", [0, 0, 0, 0, 0, 20, 21, 2, 30]),
         ("w2", [0, 0, 0, 1, 0, 29, 27, 4, 26]),
         ("w1y3", [0, 2, 2, 2, 2, 29, 39, 1, 27]),
         ("whalf", [0, 0, 0, 3, 0, 34, 28, 3, 25]),
@@ -710,3 +714,7 @@ mod turned_tests;
 /// What the extent calls answer for no text (#1405), with these helpers.
 #[path = "empty_extent_tests.rs"]
 mod empty_extent_tests;
+
+/// Fonts of a device pixel or two (#1282), with these helpers.
+#[path = "truetype_small_tests.rs"]
+mod small_tests;
