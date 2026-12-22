@@ -1020,6 +1020,7 @@ mod dash;
 mod null;
 mod poly;
 mod thin;
+mod xf;
 
 const MITERS: &str = include_str!("../testdata/caps1233-miter-windows.txt");
 

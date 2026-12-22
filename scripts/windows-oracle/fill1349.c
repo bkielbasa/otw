@@ -32,7 +32,13 @@
    `fill1349.exe more` prints the same path lines for Rectangle, Arc and
    ArcTo of six boxes, and for every shape of those boxes under the
    setups `adv-scale2`, `adv-turn`, `back-moved`, `map15`, `adv-mirror`
-   and `adv-flip` (see set_up). */
+   and `adv-flip` (see set_up).
+
+   `fill1349.exe xf` (#1350) prints the path lines (NULL_PEN and the
+   cosmetic pen) of every shape of nine boxes (RoundRect with two corner
+   sizes, the arcs between three pairs of radials) in GM_ADVANCED under
+   the transforms of `xfs` (mirrored, flipped, turned by 30, 45, 90 and
+   120 degrees, sheared, ...), each also with AD_CLOCKWISE (`-cw`). */
 #include <windows.h>
 #include <stdio.h>
 #include <string.h>
@@ -277,6 +283,86 @@ static void more(void)
             }
 }
 
+/* `fill1349.exe xf` (#1350): the paths (NULL_PEN and the cosmetic pen)
+   of every shape under transforms that mirror, flip, turn, shear or
+   scale unevenly, each also with AD_CLOCKWISE (setup name `-cw`). */
+static const struct {
+    const char *name;
+    XFORM x;
+} xfs[] = {
+    {"adv-id", {1, 0, 0, 1, 0, 0}},
+    {"adv-mirror", {-1, 0, 0, 1, 63, 0}},
+    {"adv-flip", {1, 0, 0, -1, 0, 63}},
+    {"adv-rot180", {-1, 0, 0, -1, 63, 63}},
+    {"adv-mirror15", {-1.5f, 0, 0, 1.25f, 90, 3}},
+    {"adv-turn", {0.8660254f, 0.5f, -0.5f, 0.8660254f, 40, 0}},
+    {"adv-turn90", {0, 1, -1, 0, 63, 0}},
+    {"adv-turn45", {0.70710678f, 0.70710678f, -0.70710678f, 0.70710678f, 40, 0}},
+    {"adv-turn-30", {0.8660254f, -0.5f, 0.5f, 0.8660254f, 3, 30}},
+    {"adv-turn120", {-0.5f, 0.8660254f, -0.8660254f, -0.5f, 70, 20}},
+    {"adv-turn30s2", {1.7320508f, 1, -1, 1.7320508f, 60, 0}},
+    {"adv-mirrorturn", {-0.8660254f, 0.5f, 0.5f, 0.8660254f, 63, 0}},
+    {"adv-shear", {1, 0, 0.5f, 1, 0, 0}},
+    {"adv-shear-y", {1, 0.25f, 0, 1, 0, 2}},
+};
+
+static void xf_paths(int s, int cw, int k, const int *a)
+{
+    int p, i;
+    for (p = 0; p < 2; p++) {
+        HDC d = canvas();
+        HPEN pen = p ? CreatePen(PS_SOLID, 0, 0) : NULL;
+        HBITMAP bm;
+        SetGraphicsMode(d, GM_ADVANCED);
+        SetWorldTransform(d, &xfs[s].x);
+        if (cw)
+            SetArcDirection(d, AD_CLOCKWISE);
+        SelectObject(d, pen ? pen : GetStockObject(NULL_PEN));
+        printf("fill1349 %s%s %s path16-%s", xfs[s].name, cw ? "-cw" : "", shapes[k], path_pens[p]);
+        for (i = 0; i < counts[k]; i++)
+            printf(" %d", a[i]);
+        printf(":");
+        BeginPath(d);
+        call(d, k, a);
+        EndPath(d);
+        path_points(d, 1);
+        printf("\n");
+        bm = (HBITMAP)GetCurrentObject(d, OBJ_BITMAP);
+        DeleteDC(d);
+        DeleteObject(bm);
+        if (pen)
+            DeleteObject(pen);
+    }
+}
+
+static void xf(void)
+{
+    static const int boxes[][4] = {{6, 7, 26, 22}, {5, 5, 18, 18}, {10, 10, 12, 19}, {10, 10, 11, 30}, {8, 8, 50, 40},
+        {30, 22, 9, 4}, {7, 9, 20, 12}, {3, 4, 41, 23}, {12, 5, 19, 33}};
+    static const int radials[][4] = {{16, 40, 0, 14}, {30, 0, 3, 50}, {40, 9, 9, 9}};
+    static const int corners[][2] = {{8, 6}, {11, 4}};
+    int s, cw, k, b, r;
+    for (s = 0; s < (int)(sizeof(xfs) / sizeof(xfs[0])); s++)
+        for (cw = 0; cw < 2; cw++)
+            for (k = 0; k < 7; k++)
+                for (b = 0; b < 9; b++)
+                    for (r = 0; r < 3; r++) {
+                        int a[8];
+                        memcpy(a, boxes[b], sizeof(boxes[b]));
+                        if (k == 1) {
+                            if (r == 2)
+                                continue;
+                            a[4] = corners[r][0];
+                            a[5] = corners[r][1];
+                        } else if (k == 0 || k == 4) {
+                            if (r)
+                                continue;
+                        } else
+                            memcpy(a + 4, radials[r], sizeof(radials[r]));
+                        xf_paths(s, cw, k, a);
+                    }
+}
+
 static void all_ways(HDC d, const char *setup, int k, const int *a)
 {
     int way;
@@ -303,6 +389,10 @@ int main(int argc, char **argv)
     int s, w, h, i, j, k;
     grey = CreateSolidBrush(RGB(0x80, 0x80, 0x80));
     with_paths = argc > 1 && !strcmp(argv[1], "paths");
+    if (argc > 1 && !strcmp(argv[1], "xf")) {
+        xf();
+        return 0;
+    }
     if (argc > 1 && !strcmp(argv[1], "more")) {
         more();
         return 0;

@@ -97,8 +97,8 @@ fn shape(dc: &mut Dc, l: &Line) {
 /// GM_COMPATIBLE (on a DC whose transform was never set) one more pixel
 /// smaller right and bottom first, none at all when that leaves nothing;
 /// the same box as another pen's under a turning transform; Rectangle's
-/// path any pen's. Exact in `fresh`, `adv`, `adv-scale2`, `back-moved`
-/// and `map15` (1596 paths), and for a flipped transform's arcs.
+/// path any pen's. Exact in `fresh`, `adv`, `adv-scale2`, `back-moved`,
+/// `map15`, `adv-mirror` and `adv-flip` (1680 paths).
 #[test]
 fn the_null_pens_paths_are_windows_sixteenths() {
     // setup and shape: paths, those that are Windows'.
@@ -120,30 +120,14 @@ fn the_null_pens_paths_are_windows_sixteenths() {
         assert_eq!(windows.len(), count);
         let t = tally.entry(format!("{} {}", l.setup, l.shape)).or_default();
         t[0] += 1;
-        let same = dc.points16() == windows;
-        t[1] += u32::from(same);
-        if !same && matches!(l.setup, "adv-mirror" | "adv-flip") && matches!(l.shape, "ellipse" | "roundrect" | "rectangle") {
-            // The points are not Windows' there, with any pen; the box is.
-            let bounds = |p: &[(i32, i32, u8)]| {
-                let (xs, ys) = (p.iter().map(|q| q.0), p.iter().map(|q| q.1));
-                (xs.clone().min(), ys.clone().min(), xs.max(), ys.max())
-            };
-            assert_eq!(bounds(&dc.points16()), bounds(&windows), "{}", l.head);
-        }
+        t[1] += u32::from(dc.points16() == windows);
     }
-    // Not Windows' yet, with the null pen as with any other (#1350): a
-    // turned transform's shapes (their box is turned as a whole there),
-    // and a mirroring one's, whose points Windows starts on the other
-    // side with control points a sixteenth off.
+    // Not Windows' yet, with the null pen as with any other (#1355): a
+    // turned transform's shapes are its turned box's ellipse, but some of
+    // their points are a sixteenth off (see `shape_tests::xf`). Mirrored
+    // and flipped shapes are Windows' since #1350.
     let differ: Vec<String> = tally.iter().filter(|(_, t)| t[0] != t[1]).map(|(k, t)| format!("{k}: {} of {}", t[1], t[0])).collect();
-    let known: Vec<String> = [
-        ("adv-flip", &["ellipse", "rectangle", "roundrect"][..]),
-        ("adv-mirror", &["arc", "arcto", "chord", "ellipse", "pie", "rectangle", "roundrect"][..]),
-        ("adv-turn", &["arc", "arcto", "chord", "ellipse", "pie", "roundrect"][..]),
-    ]
-    .iter()
-    .flat_map(|(setup, shapes)| shapes.iter().map(move |s| format!("{setup} {s}: 0 of 6")))
-    .collect();
+    let known: Vec<String> = ["arc: 1", "arcto: 1", "chord: 1", "ellipse: 1", "pie: 1", "roundrect: 0"].iter().map(|s| format!("adv-turn {s} of 6")).collect();
     assert_eq!(differ, known);
     assert_eq!(tally.values().map(|t| t[0]).sum::<u32>(), 1764);
 }
