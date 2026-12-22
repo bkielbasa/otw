@@ -370,33 +370,36 @@ fn the_measurements_are_all_there() {
 /// fitted (w2yneg2's "Hello, World" at no height 49 long, w2's 47), the
 /// text drawn and GetGlyphOutline's glyph mirrored: as far from Windows as
 /// the upright modes. (Before #1354 the ink of all modes from w2y3 on was
-/// drawn on no DIB section, the test's memory spent: 42 each.)
+/// drawn on no DIB section, the test's memory spent: 42 each.) Before
+/// #1283 (ABC widths from the device glyph's edges, the greatest width at
+/// a LOGFONT width's own scale) w2y1 was [2, 0, 0, 2, 0, 24, ...], w3y1
+/// [2, ..., 17, ...], w3y2 [1, ..., 13, ...].
 #[test]
 fn a_stretched_truetype_font_is_windows_but_in_these_lines() {
     if !ours("DejaVu Sans") {
         return;
     }
     let expected: [(&str, [usize; 9]); 20] = [
-        ("text", [4, 2, 2, 2, 2, 30, 21, 9, 35]),
-        ("w2y1", [2, 0, 0, 2, 0, 24, 17, 1, 40]),
-        ("w1y2", [3, 2, 2, 2, 2, 16, 12, 2, 36]),
-        ("w1y3", [2, 2, 2, 2, 2, 14, 14, 0, 35]),
-        ("w3y1", [2, 0, 0, 0, 0, 17, 16, 1, 39]),
-        ("w2y3", [0, 0, 0, 2, 0, 23, 13, 0, 35]),
-        ("w3y2", [1, 0, 1, 1, 0, 13, 10, 2, 35]),
-        ("w1.5y1", [2, 1, 1, 1, 0, 24, 21, 1, 37]),
-        ("w1y1.5", [5, 2, 2, 2, 2, 20, 17, 2, 37]),
-        ("whalfy1", [2, 0, 0, 0, 0, 19, 16, 1, 38]),
-        ("w2yneg1", [2, 0, 0, 2, 0, 24, 17, 1, 40]),
-        ("adv+x2y1", [2, 0, 0, 2, 0, 24, 17, 1, 40]),
-        ("adv+x1y3", [2, 2, 2, 2, 2, 14, 14, 0, 35]),
-        ("w2y1+x1y2", [1, 0, 0, 1, 0, 24, 18, 2, 35]),
-        ("w1y2+x2y1", [1, 0, 0, 1, 0, 24, 18, 2, 35]),
-        ("w1y3+x2", [0, 0, 0, 2, 0, 20, 11, 0, 36]),
-        ("w2yneg2", [1, 0, 0, 1, 0, 24, 20, 2, 41]),
-        ("wneg2y1", [2, 0, 0, 2, 0, 24, 17, 1, 40]),
-        ("adv+x2yneg2", [1, 0, 0, 1, 0, 24, 20, 2, 41]),
-        ("adv+lometric", [3, 2, 16, 10, 1, 24, 10, 5, 34]),
+        ("text", [0, 2, 2, 2, 2, 30, 21, 9, 35]),
+        ("w2y1", [0, 0, 0, 2, 0, 19, 17, 1, 40]),
+        ("w1y2", [0, 2, 2, 2, 2, 16, 12, 2, 36]),
+        ("w1y3", [0, 2, 2, 2, 2, 14, 14, 0, 35]),
+        ("w3y1", [0, 0, 0, 0, 0, 9, 16, 1, 39]),
+        ("w2y3", [0, 0, 0, 2, 0, 11, 13, 0, 35]),
+        ("w3y2", [0, 0, 1, 1, 0, 6, 10, 2, 35]),
+        ("w1.5y1", [0, 1, 1, 1, 0, 15, 21, 1, 37]),
+        ("w1y1.5", [0, 2, 2, 2, 2, 20, 17, 2, 37]),
+        ("whalfy1", [0, 0, 0, 0, 0, 19, 16, 1, 38]),
+        ("w2yneg1", [0, 0, 0, 2, 0, 19, 17, 1, 40]),
+        ("adv+x2y1", [0, 0, 0, 2, 0, 19, 17, 1, 40]),
+        ("adv+x1y3", [0, 2, 2, 2, 2, 14, 14, 0, 35]),
+        ("w2y1+x1y2", [0, 0, 0, 1, 0, 21, 18, 2, 35]),
+        ("w1y2+x2y1", [0, 0, 0, 1, 0, 21, 18, 2, 35]),
+        ("w1y3+x2", [0, 0, 0, 2, 0, 7, 11, 0, 36]),
+        ("w2yneg2", [0, 0, 0, 1, 0, 18, 20, 2, 41]),
+        ("wneg2y1", [0, 0, 0, 2, 0, 19, 17, 1, 40]),
+        ("adv+x2yneg2", [0, 0, 0, 1, 0, 18, 20, 2, 41]),
+        ("adv+lometric", [1, 2, 16, 10, 1, 24, 10, 5, 34]),
     ];
     assert_eq!(differences_in(WINDOWS_1281, &MODES_1281, &FRAME_1281), expected);
 }
@@ -413,31 +416,36 @@ fn a_stretched_truetype_font_is_windows_but_in_these_lines() {
 /// every mode; MM_HIMETRIC and MM_TWIPS make fonts of one or two device
 /// pixels of the explicit heights, which Windows sizes otherwise. A world
 /// transform of 1 by 3 is stretched on the device (#1281; before, in
-/// logical units, [21, 49, 39, 46, 26, 61, 46, 24, 32]).
+/// logical units, [21, 49, 39, 46, 26, 61, 46, 24, 32]). The ABC widths
+/// are the device glyph's edges scaled back and the greatest width with a
+/// width given the design box at the width's scale (#1283; before, x2 was
+/// [3, 0, 0, 1, 0, 41, ...], x3 [1, ..., 42, ...], d3 [9, ..., 43, ...],
+/// x3by2 [7, ..., 43, ...], MM_TEXT's TEXTMETRIC 5 off): what is left of
+/// the ABC widths is MM_TEXT's own device glyphs (#1287).
 #[test]
 fn a_truetype_font_on_a_scaled_dc_is_windows_but_in_these_lines() {
     if !ours("DejaVu Sans") {
         return;
     }
     let expected: [(&str, [usize; 9]); 18] = [
-        ("text", [5, 2, 2, 2, 2, 42, 36, 24, 25]),
-        ("x2", [3, 0, 0, 1, 0, 41, 27, 4, 26]),
-        ("x3", [1, 0, 0, 0, 0, 42, 28, 0, 28]),
-        ("half", [3, 0, 0, 3, 0, 34, 28, 3, 25]),
-        ("d3", [9, 0, 0, 1, 0, 43, 26, 7, 25]),
-        ("x3by2", [7, 0, 0, 2, 0, 43, 29, 6, 28]),
-        ("x2y3", [1, 0, 0, 1, 0, 38, 27, 0, 29]),
-        ("x3y2", [3, 0, 0, 0, 0, 40, 27, 4, 25]),
-        ("x1y2", [5, 2, 2, 2, 2, 39, 29, 4, 25]),
-        ("x2y1", [3, 0, 0, 1, 0, 41, 33, 2, 25]),
-        ("x2yneg2", [3, 0, 0, 1, 0, 41, 27, 4, 26]),
-        ("lometric", [7, 2, 20, 11, 0, 33, 24, 10, 25]),
-        ("himetric", [87, 85, 88, 87, 84, 87, 87, 90, 31]),
-        ("loenglish", [12, 0, 2, 14, 0, 41, 37, 15, 27]),
-        ("twips", [80, 78, 78, 78, 78, 84, 84, 80, 31]),
-        ("w2", [3, 0, 0, 1, 0, 41, 27, 4, 26]),
-        ("w1y3", [3, 2, 2, 2, 2, 29, 39, 1, 27]),
-        ("whalf", [3, 0, 0, 3, 0, 34, 28, 3, 25]),
+        ("text", [0, 2, 2, 2, 2, 42, 36, 24, 25]),
+        ("x2", [0, 0, 0, 1, 0, 29, 27, 4, 26]),
+        ("x3", [0, 0, 0, 0, 0, 20, 28, 0, 28]),
+        ("half", [0, 0, 0, 3, 0, 34, 28, 3, 25]),
+        ("d3", [0, 0, 0, 1, 0, 40, 26, 7, 25]),
+        ("x3by2", [0, 0, 0, 2, 0, 32, 29, 6, 28]),
+        ("x2y3", [0, 0, 0, 1, 0, 23, 27, 0, 29]),
+        ("x3y2", [0, 0, 0, 0, 0, 21, 27, 4, 25]),
+        ("x1y2", [0, 2, 2, 2, 2, 39, 29, 4, 25]),
+        ("x2y1", [0, 0, 0, 1, 0, 30, 33, 2, 25]),
+        ("x2yneg2", [0, 0, 0, 1, 0, 29, 27, 4, 26]),
+        ("lometric", [2, 2, 20, 11, 0, 30, 24, 10, 25]),
+        ("himetric", [84, 85, 88, 87, 84, 86, 87, 90, 31]),
+        ("loenglish", [1, 0, 2, 14, 0, 41, 37, 15, 27]),
+        ("twips", [78, 78, 78, 78, 78, 84, 84, 80, 31]),
+        ("w2", [0, 0, 0, 1, 0, 29, 27, 4, 26]),
+        ("w1y3", [0, 2, 2, 2, 2, 29, 39, 1, 27]),
+        ("whalf", [0, 0, 0, 3, 0, 34, 28, 3, 25]),
     ];
     assert_eq!(differences(), expected);
 }
@@ -449,9 +457,14 @@ fn windows_line<'a>(lines: &'a [Line], face: &str, mode: &str, height: i32, widt
 
 /// OTW's values of a line.
 fn ours_at(ctx: &ApiContext, memory: &mut Reads, mode: &str, face: &str, height: i32, width: i32) -> Vec<Vec<i32>> {
+    ours_at_weight(ctx, memory, mode, face, 400, height, width)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn ours_at_weight(ctx: &ApiContext, memory: &mut Reads, mode: &str, face: &str, weight: i32, height: i32, width: i32) -> Vec<Vec<i32>> {
     let hdc = gdi(ctx, memory, "CreateCompatibleDC", &[0]);
     set_mode(ctx, memory, hdc, MODES.iter().find(|m| m.name == mode).unwrap());
-    select_font(ctx, memory, hdc, face, 400, height, width);
+    select_font(ctx, memory, hdc, face, weight, height, width);
     measure(ctx, memory, hdc)
 }
 
@@ -479,12 +492,78 @@ fn no_height_doubled_is_the_16_pixel_em_scaled_back() {
         }
         assert_eq!(windows.field("gm"), windows_line(&lines, "DejaVu Sans", "text", -16, 0).field("gm"), "Windows: {mode}");
         assert_eq!(got[6], text[6], "{mode}: the glyph");
-        // ABC: the device glyph's A and B halved, halves up, C what the
-        // advance leaves (Windows' rule in 1320 of the 1344 scaled lines).
+        // ABC: the device glyph's left and right edges halved, halves up,
+        // C what the advance leaves (#1283).
         let (gm, cw) = (&got[6], got[4][0]);
-        let (a, b) = (half_up(f64::from(gm[2]) / 2.0), half_up(f64::from(gm[0]) / 2.0));
+        let a = half_up(f64::from(gm[2]) / 2.0);
+        let b = half_up(f64::from(gm[2] + gm[0]) / 2.0) - a;
         assert_eq!(got[5][..3], [a, b, cw - a - b], "{mode}");
     }
+}
+
+/// Device pixels a logical unit is along the page in the modes of both
+/// rounds that scale it (not 1, not flipped).
+fn across_of(mode: &str) -> Option<f32> {
+    let across = match mode {
+        "x2" | "x2y3" | "x2y1" | "x2yneg2" | "w2" | "w2y1" | "w2y3" | "w2yneg1" | "adv+x2y1" | "w2y1+x1y2" | "w1y2+x2y1" | "w1y3+x2" | "w2yneg2" | "adv+x2yneg2" => 2.0,
+        "x3" | "x3y2" | "w3y1" | "w3y2" => 3.0,
+        "half" | "whalf" | "whalfy1" => 0.5,
+        "d3" => 2.0 / 3.0,
+        "x3by2" | "w1.5y1" => 1.5,
+        "lometric" | "adv+lometric" => 96.0 / 254.0,
+        "himetric" => 96.0 / 2540.0,
+        "loenglish" => 0.96,
+        "twips" => 96.0 / 1440.0,
+        _ => return None,
+    };
+    Some(across)
+}
+
+/// GetCharABCWidths on a DC that scales along the page is the device
+/// glyph's left and right edges scaled back, halves up, B between them and
+/// C what the advance scaled back leaves: so in every line of both rounds
+/// where Windows' device glyph (GetGlyphOutline's 'W') is known, 2028 of
+/// them. Scaling A and B back each, as OTW did before #1283, is Windows in
+/// 1416 of round 1254's 1440 and 535 of round 1281's 588 ('W' of DejaVu
+/// Sans at 24 doubled: 1 39 1 advancing 41 on the device, 1 19 1 scaled
+/// back, not 1 20 0).
+#[test]
+fn abc_widths_on_a_scaled_dc_are_the_device_glyphs_edges_scaled_back() {
+    let mut checked = 0;
+    for windows in [WINDOWS, WINDOWS_1281] {
+        for line in measured_in(windows) {
+            let Some(across) = across_of(&line.mode) else { continue };
+            let (gm, abc, cw) = (line.field("gm"), line.field("abc"), line.field("cw"));
+            let got = ttfont::abc_scaled_back(gm[2], gm[0] as u32, cw[0], across);
+            assert_eq!([got.0, got.1 as i32, got.2], abc[..3], "{} {} {} h {} w {}", line.face, line.weight, line.mode, line.height, line.width);
+            checked += 1;
+        }
+    }
+    assert_eq!(checked, 1440 + 588);
+    // The issue's two lines.
+    assert_eq!(ttfont::abc_scaled_back(1, 39, 21, 2.0), (1, 19, 1));
+    assert_eq!(ttfont::abc_scaled_back(1, 45, 16, 3.0), (0, 15, 1));
+}
+
+/// With a LOGFONT width TEXTMETRIC's greatest width is the design box at
+/// the width's own 16.16 scale (the width on the device over the design's
+/// average width), scaled back, halves up: Windows' in every line of
+/// round 1254 with a width given in a mode that scales without turning
+/// (DejaVu Sans with a width of 10: 55 in MM_TEXT, 56 where a logical
+/// unit is a pixel and a half; #1283).
+#[test]
+fn the_greatest_width_with_a_width_given_is_the_box_at_the_widths_scale() {
+    if !ours("DejaVu Sans") {
+        return;
+    }
+    let (ctx, mut memory) = setup();
+    let mut checked = 0;
+    for line in measured().iter().filter(|l| l.width != 0 && !matches!(l.mode.as_str(), "himetric" | "twips")) {
+        let got = ours_at_weight(&ctx, &mut memory, &line.mode, &line.face, line.weight, line.height, line.width);
+        assert_eq!(got[0][6], line.field("tm")[6], "{} {} {} h {} w {}", line.face, line.weight, line.mode, line.height, line.width);
+        checked += 1;
+    }
+    assert_eq!(checked, 6 * 16 * 3);
 }
 
 /// An em height on the device keeps its fraction where TEXTMETRIC is

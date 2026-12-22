@@ -1,6 +1,6 @@
 ---
 program: hfont1254.c
-issues: [1254, 1281, 1354]
+issues: [1254, 1281, 1354, 1283]
 prints: "for six of OTW's TrueType faces in eighteen modes that scale without turning, at sixteen heights and widths: TEXTMETRIC, extents, GetTextExtentExPoint's extents, GetCharWidth32, GetCharABCWidths, GetGlyphOutline's GGO_METRICS, GetOutlineTextMetrics and the device box of the ink of TextOut"
 kept_as:
   - crates/otw-win32-core/src/win32/gdi/testdata/hfont1254-windows.txt
@@ -35,8 +35,18 @@ make of the explicit heights.
 - GetTextExtentPoint32 and GetTextExtentExPoint's extents are the device
   advances summed and scaled back as they go, halves up; GetCharWidth32
   is a device advance scaled back.
-- GetCharABCWidths: the device glyph's A and B scaled back halves up, C
-  what the advance leaves.
+- GetCharABCWidths: the device glyph's left and right edges scaled back
+  halves up, A the left, B the distance between them, C what the
+  advance leaves ('W' of DejaVu Sans at 24 doubled: 1 39 1 advancing 41
+  on the device, 1 19 1; at -16 tripled 1 45 1 advancing 47, 0 15 1).
+  Fitted offline against GetGlyphOutline's 'W' (#1283): every one of
+  the 1440 lines of this round that scale along the page and the 588 of
+  round 1281; A and B scaled back each fit 1416 and 535.
+- With lfWidth given, tmMaxCharWidth is the head box at the width's own
+  16.16 scale (the width on the device, unrounded, over xAvgCharWidth),
+  scaled back halves up (#1283, also against hfont1228.c: 586 lines);
+  MM_TEXT too (DejaVu Sans with a width of 10: 55, not the 16 pixel em
+  stretched, 56).
 - GetGlyphOutline answers in device pixels, the device font's glyph
   (DejaVu Sans with no height doubled: 'W' 16 by 12 advancing 17, MM_TEXT's
   16 pixel em). GetOutlineTextMetrics' sizes are the design at the

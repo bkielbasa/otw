@@ -8,6 +8,143 @@ use crate::platform::prelude::*;
 #[allow(unused_imports)]
 use super::*;
 
+impl Font {
+    /// TEXTMETRIC's values, in logical units. On a scaled DC
+    /// (`realize_scaled_in`) the device font's scaled back as Windows
+    /// does it (measured: scripts/windows-oracle/hfont1228.c and
+    /// hfont1254.c, #1254): the height and the ascent each halves up
+    /// (`gdi::half_up`, as a raster font's, #1255), the descent the
+    /// height less the ascent; the internal leading that height over the
+    /// em asked for (`asked_em`) in logical units, rounded (lfHeight -16
+    /// where a logical unit is two thirds of a pixel: 20 high, 4 over the
+    /// 16 asked for, where the 11 pixel em is 16.5 units); the
+    /// external leading and the average width the design's at the 16.16
+    /// scale scaled back (DejaVu Sans' average in MM_HIMETRIC is 215,
+    /// where the 16 pixel em's 8 scaled back would be 212), and so is the
+    /// greatest width (DejaVu Sans' 56 at -20 doubled, not 57; with a
+    /// width given, at its own scale: `design_max_width`). (DejaVu Sans with no height
+    /// where two device pixels are a logical unit: 10 8 2 2, its 16
+    /// pixel em's 19 15 4 halved, not the 8 pixel em's 9 7 2 1.)
+    pub fn text_metrics(&self) -> TextMetrics {
+        let device = self.device_metrics();
+        if !self.scaled() {
+            return device;
+        }
+        let (across, up) = (f64::from(self.across), f64::from(self.up));
+        let back = |v: f64, by: f64| crate::win32::gdi::half_up(v / by);
+        let height = back(f64::from(device.height), up);
+        let ascent = back(f64::from(device.ascent), up);
+        let em = match self.fitted_em {
+            Some(em) => f64::from(em),
+            None if self.asked_em > 0.0 => f64::from(self.asked_em),
+            None => f64::from(self.upem()) * f64::from(self.metric) / 65536.0,
+        };
+        let design = |units: f32, by: f64| back(f64::from(units) * f64::from(self.metric) / 65536.0, by);
+        let (ascent_units, descent_units) = self.win_metrics();
+        let hhea = |at| self.table_u16(b"hhea", at) as i16 as f32;
+        let gap = hhea(8) - ((ascent_units + descent_units) - (hhea(4) - hhea(6)));
+        let bold = f64::from(i32::from(self.bold));
+        let average = if self.has_os2() && (self.os2(2) as i16) > 0 {
+            back(f64::from(self.os2(2) as i16) * f64::from(self.metric) / 65536.0 * f64::from(self.x_scale) + bold, across)
+        } else {
+            back(f64::from(device.average_width), across)
+        };
+        TextMetrics {
+            height,
+            ascent,
+            descent: height - ascent,
+            internal_leading: height - back(em, up),
+            external_leading: design(gap, up).max(0),
+            average_width: average,
+            max_width: back(self.design_max_width() + bold, across),
+            ..device
+        }
+    }
+
+    /// The design box's width (`head` xMax less xMin) on the device, in
+    /// pixels unrounded: at a LOGFONT width's own 16.16 scale where one is
+    /// given (`width_metric`), else at the em's stretched. As Windows
+    /// (scripts/windows-oracle/hfont1228.c and hfont1254.c, #1283): DejaVu
+    /// Sans with a width of 10 is 55 in MM_TEXT (5763 units at 10 over
+    /// its average of 1038, 55.49; the 16 pixel em's 45.02 stretched by
+    /// 10 over 8.11 is 55.52), 56 where a logical unit is a pixel and a
+    /// half (the 15 pixel width's 83.28, scaled back 55.52).
+    fn design_max_width(&self) -> f64 {
+        let head = |at| f64::from(self.table_u16(b"head", at) as i16);
+        let scale = if self.width_metric > 0 { f64::from(self.width_metric) } else { f64::from(self.metric) * f64::from(self.x_scale) };
+        (head(40) - head(36)) * scale / 65536.0
+    }
+
+    /// The ascent and descent of the font's cell on the device, in
+    /// pixels: where its glyphs' pixels are cut off.
+    pub fn device_cell(&self) -> (i32, i32) {
+        let tm = self.device_metrics();
+        (tm.ascent, tm.descent)
+    }
+
+    /// TEXTMETRIC's values at the font's size on the device.
+    fn device_metrics(&self) -> TextMetrics {
+        let (ascent_units, descent_units) = self.win_metrics();
+        let upem = self.upem();
+        let (ascent, descent) = self.vdmx.unwrap_or((self.metric_units(ascent_units), self.metric_units(descent_units)));
+        let hhea = |at| self.table_u16(b"hhea", at) as i16 as f32;
+        let gap = hhea(8) - ((ascent_units + descent_units) - (hhea(4) - hhea(6)));
+        let average = if self.has_os2() { self.metric_width(self.os2(2) as i16 as f32) } else { 0 };
+        let head = |at| self.table_u16(b"head", at) as i16 as f32;
+        let fixed = self.data.table(b"post").is_some_and(|t| be32(t, 12) != 0);
+        let panose = |i: usize| self.data.table(b"OS/2").and_then(|t| t.get(32 + i).copied()).unwrap_or(0);
+        let family = match panose(0) {
+            3 => 0x40,
+            4 | 5 => 0x50,
+            2 if fixed || panose(3) == 9 => 0x30,
+            2 => match panose(1) {
+                11..=13 => 0x20,
+                2..=10 => 0x10,
+                _ => 0,
+            },
+            _ if fixed => 0x30,
+            _ => 0,
+        };
+        let first = if self.has_os2() { self.os2(64) } else { 0x20 };
+        let last = if self.has_os2() { self.os2(66) } else { 0xFFFF };
+        let break_char = if self.has_os2() && self.os2(92) != 0 { self.os2(92) } else { 0x20 };
+        let default = if self.has_os2() && self.os2(90) != 0 { self.os2(90) } else { break_char.saturating_sub(1) };
+        TextMetrics {
+            height: ascent + descent,
+            ascent,
+            descent,
+            // What the cell has over the em (measured: not the font's
+            // own difference scaled, which may round another way).
+            internal_leading: ascent + descent - self.fitted_em.unwrap_or_else(|| self.metric_units(upem)),
+            external_leading: self.metric_units(gap).max(0),
+            average_width: if average > 0 { average } else { ((ascent + descent) * 2 + 3) / 5 } + i32::from(self.bold),
+            max_width: if self.width_metric > 0 {
+                ((i64::from(head(40) as i32 - head(36) as i32) * i64::from(self.width_metric) + 0x8000) >> 16) as i32
+            } else {
+                self.metric_width(head(40) - head(36))
+            } + i32::from(self.bold),
+            weight: if self.bold {
+                700
+            } else if self.has_os2() {
+                self.os2(4) as i32
+            } else {
+                self.face.weight as i32
+            },
+            first,
+            last,
+            default,
+            break_char,
+            italic: self.face.style != 0 || self.oblique,
+            underlined: self.underline,
+            struck: self.strike,
+            // TMPF_FIXED_PITCH (set for a variable pitch), TMPF_VECTOR,
+            // TMPF_TRUETYPE.
+            pitch_and_family: family | if fixed { 0 } else { 1 } | 2 | 4,
+            charset: if self.face.symbol { 2 } else if matches!(self.charset, 1 | 2) { 0 } else { self.charset },
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TextMetrics {
     pub height: i32,

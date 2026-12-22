@@ -155,6 +155,12 @@ pub struct Font {
     pub natural: bool,
     /// Horizontal stretch (a LOGFONT width).
     pub x_scale: f32,
+    /// A LOGFONT width's own 16.16 scale along the page, device pixels
+    /// per font unit: the width on the device (unrounded) over the
+    /// design's average width (OS/2 xAvgCharWidth); 0 without a width.
+    /// TEXTMETRIC's greatest width is the design box's at it, not at the
+    /// em's scale stretched (#1283).
+    pub width_metric: i32,
     /// Italic asked of a face without it: slanted.
     pub oblique: bool,
     /// The escapement, counterclockwise, in radians.
@@ -388,6 +394,7 @@ impl Font {
             metric: 0,
             natural: lf.quality == 6,
             x_scale: 1.0,
+            width_metric: 0,
             oblique: false,
             angle: (lf.escapement as f32 / 10.0).to_radians(),
             antialias: lf.quality != 3,
@@ -473,6 +480,7 @@ impl Font {
             let average = font.os2(2) as i16 as f32 * font.ppem / upem;
             if average > 0.0 {
                 font.x_scale = width / average;
+                font.width_metric = (f64::from(lf.width.unsigned_abs()) * across * 65536.0 / f64::from(font.os2(2) as i16) + 0.5) as i32;
             }
         } else if stretched {
             font.x_scale = (across / up) as f32;
@@ -831,125 +839,6 @@ impl Font {
         (self.sx(hhea(12)), self.sx(hhea(14)))
     }
 
-    /// TEXTMETRIC's values, in logical units. On a scaled DC
-    /// (`realize_scaled_in`) the device font's scaled back as Windows
-    /// does it (measured: scripts/windows-oracle/hfont1228.c and
-    /// hfont1254.c, #1254): the height and the ascent each halves up
-    /// (`gdi::half_up`, as a raster font's, #1255), the descent the
-    /// height less the ascent; the internal leading that height over the
-    /// em asked for (`asked_em`) in logical units, rounded (lfHeight -16
-    /// where a logical unit is two thirds of a pixel: 20 high, 4 over the
-    /// 16 asked for, where the 11 pixel em is 16.5 units); the
-    /// external leading and the average width the design's at the 16.16
-    /// scale scaled back (DejaVu Sans' average in MM_HIMETRIC is 215,
-    /// where the 16 pixel em's 8 scaled back would be 212), and so is the
-    /// greatest width (DejaVu Sans' 56 at -20 doubled, not 57). (DejaVu Sans with no height
-    /// where two device pixels are a logical unit: 10 8 2 2, its 16
-    /// pixel em's 19 15 4 halved, not the 8 pixel em's 9 7 2 1.)
-    pub fn text_metrics(&self) -> TextMetrics {
-        let device = self.device_metrics();
-        if !self.scaled() {
-            return device;
-        }
-        let (across, up) = (f64::from(self.across), f64::from(self.up));
-        let back = |v: f64, by: f64| crate::win32::gdi::half_up(v / by);
-        let height = back(f64::from(device.height), up);
-        let ascent = back(f64::from(device.ascent), up);
-        let em = match self.fitted_em {
-            Some(em) => f64::from(em),
-            None if self.asked_em > 0.0 => f64::from(self.asked_em),
-            None => f64::from(self.upem()) * f64::from(self.metric) / 65536.0,
-        };
-        let design = |units: f32, by: f64| back(f64::from(units) * f64::from(self.metric) / 65536.0, by);
-        let (ascent_units, descent_units) = self.win_metrics();
-        let hhea = |at| self.table_u16(b"hhea", at) as i16 as f32;
-        let gap = hhea(8) - ((ascent_units + descent_units) - (hhea(4) - hhea(6)));
-        let bold = f64::from(i32::from(self.bold));
-        let average = if self.has_os2() && (self.os2(2) as i16) > 0 {
-            back(f64::from(self.os2(2) as i16) * f64::from(self.metric) / 65536.0 * f64::from(self.x_scale) + bold, across)
-        } else {
-            back(f64::from(device.average_width), across)
-        };
-        TextMetrics {
-            height,
-            ascent,
-            descent: height - ascent,
-            internal_leading: height - back(em, up),
-            external_leading: design(gap, up).max(0),
-            average_width: average,
-            max_width: {
-                let head = |at| f64::from(self.table_u16(b"head", at) as i16);
-                back((head(40) - head(36)) * f64::from(self.metric) / 65536.0 * f64::from(self.x_scale) + bold, across)
-            },
-            ..device
-        }
-    }
-
-    /// The ascent and descent of the font's cell on the device, in
-    /// pixels: where its glyphs' pixels are cut off.
-    pub fn device_cell(&self) -> (i32, i32) {
-        let tm = self.device_metrics();
-        (tm.ascent, tm.descent)
-    }
-
-    /// TEXTMETRIC's values at the font's size on the device.
-    fn device_metrics(&self) -> TextMetrics {
-        let (ascent_units, descent_units) = self.win_metrics();
-        let upem = self.upem();
-        let (ascent, descent) = self.vdmx.unwrap_or((self.metric_units(ascent_units), self.metric_units(descent_units)));
-        let hhea = |at| self.table_u16(b"hhea", at) as i16 as f32;
-        let gap = hhea(8) - ((ascent_units + descent_units) - (hhea(4) - hhea(6)));
-        let average = if self.has_os2() { self.metric_width(self.os2(2) as i16 as f32) } else { 0 };
-        let head = |at| self.table_u16(b"head", at) as i16 as f32;
-        let fixed = self.data.table(b"post").is_some_and(|t| be32(t, 12) != 0);
-        let panose = |i: usize| self.data.table(b"OS/2").and_then(|t| t.get(32 + i).copied()).unwrap_or(0);
-        let family = match panose(0) {
-            3 => 0x40,
-            4 | 5 => 0x50,
-            2 if fixed || panose(3) == 9 => 0x30,
-            2 => match panose(1) {
-                11..=13 => 0x20,
-                2..=10 => 0x10,
-                _ => 0,
-            },
-            _ if fixed => 0x30,
-            _ => 0,
-        };
-        let first = if self.has_os2() { self.os2(64) } else { 0x20 };
-        let last = if self.has_os2() { self.os2(66) } else { 0xFFFF };
-        let break_char = if self.has_os2() && self.os2(92) != 0 { self.os2(92) } else { 0x20 };
-        let default = if self.has_os2() && self.os2(90) != 0 { self.os2(90) } else { break_char.saturating_sub(1) };
-        TextMetrics {
-            height: ascent + descent,
-            ascent,
-            descent,
-            // What the cell has over the em (measured: not the font's
-            // own difference scaled, which may round another way).
-            internal_leading: ascent + descent - self.fitted_em.unwrap_or_else(|| self.metric_units(upem)),
-            external_leading: self.metric_units(gap).max(0),
-            average_width: if average > 0 { average } else { ((ascent + descent) * 2 + 3) / 5 } + i32::from(self.bold),
-            max_width: self.metric_width(head(40) - head(36)) + i32::from(self.bold),
-            weight: if self.bold {
-                700
-            } else if self.has_os2() {
-                self.os2(4) as i32
-            } else {
-                self.face.weight as i32
-            },
-            first,
-            last,
-            default,
-            break_char,
-            italic: self.face.style != 0 || self.oblique,
-            underlined: self.underline,
-            struck: self.strike,
-            // TMPF_FIXED_PITCH (set for a variable pitch), TMPF_VECTOR,
-            // TMPF_TRUETYPE.
-            pitch_and_family: family | if fixed { 0 } else { 1 } | 2 | 4,
-            charset: if self.face.symbol { 2 } else if matches!(self.charset, 1 | 2) { 0 } else { self.charset },
-        }
-    }
-
     /// A glyph's metrics through `extra` (a matrix applied after the
     /// font's own, y up), with its outline in logical units (y up, from
     /// the glyph's origin): as the font draws it, smoothed or not. On a
@@ -1026,20 +915,23 @@ impl Font {
         GlyphMetrics { black, origin, increment, empty, contours, levels }
     }
 
-    /// ABC widths of a glyph. On a scaled DC the device glyph's A and B
-    /// scaled back, halves up, and C what the advance (`advance`) leaves
-    /// (DejaVu Sans of 16 where two device pixels are a logical unit: 'W'
-    /// 1 15 0, of the 32 pixel em's 1 30 1 and advance of 32;
-    /// hfont1254.c, #1254).
+    /// ABC widths of a glyph. On a scaled DC the device glyph's edges
+    /// scaled back, halves up: A its left edge, B its right edge less A,
+    /// and C what the advance (`advance`) leaves (DejaVu Sans of 16 where
+    /// two device pixels are a logical unit: 'W' 1 15 0, of the 32 pixel
+    /// em's 1 30 1 and advance of 32; hfont1254.c, #1254). Not the width
+    /// scaled back on its own: 'W' of DejaVu Sans at 24 doubled is 1 39 1
+    /// advancing 41 on the device, 1 19 1 on Windows (the right edge 40
+    /// halved, less 1), not 1 20 0; at -16 tripled 1 45 1 advancing 47,
+    /// 0 15 1 (#1283: so in each of the 2028 lines of hfont1254.c's
+    /// rounds 1254 and 1281 that scale along the page).
     pub fn abc(&self, glyph: u16) -> (i32, u32, i32) {
         let m = self.glyph_metrics(glyph, None, false);
         if self.across == 1.0 {
             let a = m.origin.0;
             return (a, m.black.0, m.increment.0 - a - m.black.0 as i32);
         }
-        let a = self.logical_x(m.origin.0 as f32);
-        let b = self.logical_x(m.black.0 as f32).max(0);
-        (a, b as u32, self.advance(glyph) - a - b)
+        abc_scaled_back(m.origin.0, m.black.0, self.advance(glyph), self.across)
     }
 
     /// The name table's string with this ID.
@@ -1415,6 +1307,19 @@ pub fn dc_font(ctx: &ApiContext, hdc: u32) -> Option<(Font, DcAttrs)> {
     Some((font, attrs))
 }
 
+/// GetCharABCWidths on a scaled DC (`Font::abc`): a device glyph whose
+/// box starts `left` pixels from its origin and is `black` wide, with its
+/// advance already in logical units, where a logical unit is `across`
+/// device pixels along the page. Its left and right edges are scaled back
+/// each, halves up (`gdi::half_up`); B is the distance between them, C
+/// what the advance leaves.
+pub(crate) fn abc_scaled_back(left: i32, black: u32, advance: i32, across: f32) -> (i32, u32, i32) {
+    let back = |pixels: i32| crate::win32::gdi::half_up(f64::from(pixels) / f64::from(across));
+    let a = back(left);
+    let b = (back(left + black as i32) - a).max(0);
+    (a, b as u32, advance - a - b)
+}
+
 /// How many device pixels a logical unit is along the page and up it, on
 /// a DC that scales without turning or shearing: a TrueType font is made
 /// there (`Font::realize_scaled_in`, #1254). (1, 1) in MM_TEXT, and
@@ -1549,6 +1454,7 @@ fn linked_font(db: &fonts::FontDb, state: &State, lf: &LogFont, base: &Font, nam
     font.ppem = base.ppem;
     font.metric = (base.ppem as f64 * 65536.0 / font.upem().max(1.0) as f64 + 0.5) as i32;
     font.x_scale = base.x_scale;
+    font.width_metric = 0;
     (font.across, font.up, font.asked_em, font.stretched) = (base.across, base.up, base.asked_em, base.stretched);
     font.vdmx = None;
     font.fitted_em = None;

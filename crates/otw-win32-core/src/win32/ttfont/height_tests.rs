@@ -529,10 +529,14 @@ fn dc_measures(ctx: &ApiContext, memory: &mut Sparse, hdc: u32) -> (Vec<i32>, Ve
 /// font is made on the device and scaled back (#1254); before, in logical
 /// units, x2 had 18 and 42 lines off, half 40 and 46, d3 34 and 51, the
 /// metric modes all 52. Left: the fonts of one or two device pixels
-/// (MM_HIMETRIC, MM_HIENGLISH, MM_TWIPS at -16 and 16), the greatest width
-/// with a width given, turned and sheared world transforms. One that
-/// scales x and y apart is stretched on the device (#1281; before, w2y1
-/// had 0 and 39 lines off, w1y3 12 and 21).
+/// (MM_HIMETRIC, MM_HIENGLISH, MM_TWIPS at -16 and 16), turned and
+/// sheared world transforms. One that scales x and y apart is stretched
+/// on the device (#1281; before, w2y1 had 0 and 39 lines off, w1y3 12 and
+/// 21). With a width given the greatest width is the design box at the
+/// width's own scale (`Font::design_max_width`, #1283; before, x3by2 and
+/// w1.5 had 8 TEXTMETRICs off, MM_LOENGLISH 9, MM_TEXT 1: DejaVu Sans' 56
+/// for 55; rot90x2y3, whose font Windows makes on the device and OTW does
+/// not, one more: DejaVu Sans' 55 for 56).
 #[test]
 fn ours_on_a_scaled_dc_are_windows_but_in_these_lines() {
     if Font::realize(&State::default(), &logfont("DejaVu Sans", 0, 0, 400)).is_none_or(|f| f.face.family != "DejaVu Sans") {
@@ -554,31 +558,31 @@ fn ours_on_a_scaled_dc_are_windows_but_in_these_lines() {
         off.push((mode.name, tm_off, ext_off));
     }
     let expected = [
-        ("text", 1, 2),
+        ("text", 0, 2),
         ("x2", 0, 0),
         ("x2y3", 0, 0),
         ("x3y2", 0, 0),
-        ("x1y2", 1, 2),
+        ("x1y2", 0, 2),
         ("x2y1", 0, 0),
         ("x2yneg2", 0, 0),
         ("x3", 0, 0),
         ("d3", 0, 1),
         ("half", 0, 0),
-        ("x3by2", 8, 1),
-        ("lometric", 2, 4),
-        ("himetric", 30, 29),
-        ("loenglish", 9, 1),
-        ("hienglish", 15, 13),
-        ("twips", 30, 26),
+        ("x3by2", 0, 1),
+        ("lometric", 0, 4),
+        ("himetric", 26, 29),
+        ("loenglish", 1, 1),
+        ("hienglish", 14, 13),
+        ("twips", 26, 26),
         ("w2", 0, 0),
         ("w2y1", 0, 1),
-        ("w1y3", 1, 2),
+        ("w1y3", 0, 2),
         ("whalf", 0, 0),
-        ("w1.5", 8, 1),
+        ("w1.5", 0, 1),
         ("rot30", 52, 51),
         ("rot30x2", 50, 50),
         ("rot90", 52, 52),
-        ("rot90x2y3", 40, 47),
+        ("rot90x2y3", 41, 47),
         ("shear", 51, 52),
         ("w2+x2", 0, 0),
     ];
