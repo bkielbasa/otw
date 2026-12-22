@@ -414,14 +414,10 @@ fn the_icon_views_focus_rectangle_as_on_windows() {
                     Frame { left: f.left - by[0], top: f.top - by[1], right: f.right.map(|r| r - right_by), bottom: f.bottom - by[3], on_white: f.on_white, odd: f.odd }
                 };
                 let ends_label = theirs.is_some_and(|f| f.right == Some(their_label[2] - 1));
-                let mut want = theirs.map(|f| place(f, their_bounds, their_label, their_label[0] + extent, ends_label));
-                // (#1286: version 6's large icons in Arial -20 are at 1 in
-                // Windows, its view 1 across, the dots on the even pixels;
-                // OTW's item is at 0, its view at 0: the layout's, not the
-                // dots'. Pinned by `the_dots_phase_follows_the_views_origin_as_on_windows`.)
-                if v6 && run == "Vicon L32 Fa f1 x3 p" && their_bounds[0] == 1 {
-                    want = want.map(|f| Frame { odd: !f.odd, ..f });
-                }
+                // (Version 6's large icons in Arial -20 are at 1 as in
+                // Windows since #1312, the view 1 across and the dots on
+                // the even pixels, #1286.)
+                let want = theirs.map(|f| place(f, their_bounds, their_label, their_label[0] + extent, ends_label));
                 let ours_text = if text.is_empty() { 0 } else { text_width(&ctx, lv, text) };
                 let got = got.map(|f| place(f, our_bounds, our_label, our_label[0] + ours_text, ends_label));
                 if got != want {
@@ -513,7 +509,7 @@ fn the_dots_phase_follows_the_views_origin_as_on_windows() {
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
     // (Frames found at Windows' place; those with the dots on the odd
     // pixels; those where OTW's item is elsewhere.)
-    assert_eq!(seen, [(27, 24, 76)]);
+    assert_eq!(seen, [(29, 24, 74)]);
 }
 
 /// #1263: DrawFocusRect's dots as a list draws them: every pixel of the
