@@ -1133,6 +1133,10 @@ pub fn dispatch(
                 let copy = ctx.shared.borrow_mut().alloc_handle();
                 crate::win32::registry::duplicate_transaction(me, args[1], copy);
                 copy
+            } else if let Some(mapping) = crate::win32::xp::duplicate_mapping(ctx, args[1]) {
+                // A file's mapping: a handle of its own, with the access
+                // asked for (#1368).
+                mapping
             } else if ctx.shared.borrow().finds.contains_key(&args[1]) {
                 // A FindFirstFile search is no kernel object on Windows
                 // (its handle points at the search's own data): it cannot
@@ -1168,11 +1172,12 @@ pub fn dispatch(
                 // Inheritable as bInheritHandle says (WiX's Burn hands
                 // its copy an inheritable duplicate of its file, #298).
                 crate::win32::spawn::set_own_inheritable(ctx, duplicate, args[5] != 0);
-                // A process's or thread's keeps the source's access
-                // (DUPLICATE_SAME_ACCESS) or the one asked for (#1336).
+                // A process's, thread's or file mapping's keeps the
+                // source's access (DUPLICATE_SAME_ACCESS) or the one asked
+                // for (#1336, #1368).
                 use crate::win32::sync::access;
                 if let Some(kind) = access::kind_of(ctx, args[1]) {
-                    access::set(ctx, duplicate, access::on_duplicate(kind, access::of(ctx, args[1]), args[4], args[6]));
+                    access::set_of(ctx, kind, duplicate, access::on_duplicate(kind, access::of_kind(ctx, kind, args[1]), args[4], args[6]));
                 }
                 // DUPLICATE_CLOSE_SOURCE: the source is closed (a file,
                 // or since #305 a process's or thread's handle).

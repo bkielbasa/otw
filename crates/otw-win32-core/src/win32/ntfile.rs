@@ -225,7 +225,11 @@ pub fn map_here(
         return Err(87); // ERROR_INVALID_PARAMETER
     }
     let args = [section, view_access(protect), (offset >> 32) as u32, offset as u32, size as u32, wanted as u32];
+    // The view's protection is NtMapViewOfSection's own, which its
+    // desired access cannot always say (#1368).
+    crate::win32::sync::access::pass_protect(ctx, Some(protect));
     let view = kernel(ctx, memory, "MapViewOfFileEx", &args);
+    crate::win32::sync::access::pass_protect(ctx, None);
     if view == 0 {
         let error = ctx.shared.borrow().last_error;
         return Err(if error == 0 { 87 } else { error });
@@ -566,6 +570,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 Ok(target) => target,
                 Err(status) => return done(status),
             };
+            // A view the handle has not the rights for, or the section's
+            // protection does not allow (#1368: `sync::access`).
+            if let Err(status) = crate::win32::sync::access::check_view(ctx, p(0), p(9)) {
+                return done(status);
+            }
             let offset = if p(5) != 0 { memory.read_u64(p(5)).unwrap_or(0) } else { 0 };
             let size = if p(6) != 0 { memory.read_ptr(p(6)).unwrap_or(0) } else { 0 };
             let wanted = memory.read_ptr(p(2)).unwrap_or(0);
@@ -608,6 +617,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 Ok(target) => target,
                 Err(_) => return fail(6), // ERROR_INVALID_HANDLE
             };
+            if let Err(status) = crate::win32::sync::access::check_view(ctx, p(0), p(6)) {
+                return fail(crate::win32::sync::access::view_error(status)); // (#1368)
+            }
             let mapped = match target {
                 None => map_here(ctx, memory, p(0), p(6), arg(2), arg(4), arg(3)),
                 Some(pid) => crate::win32::remote::map_view(ctx, p(0), pid, p(6), arg(2), arg(4), arg(3)),

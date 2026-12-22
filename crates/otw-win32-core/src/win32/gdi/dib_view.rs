@@ -8,8 +8,9 @@
 //! and the bits are dwOffset's remainder into it; dshSection and dsOffset
 //! are the handle and dwOffset. An offset that is no multiple of 4 gives
 //! NULL with the last error left as it was; a handle that is no mapping, a
-//! read-only or copy-on-write mapping, or bits that do not fit in the
-//! mapping give NULL with ERROR_INVALID_PARAMETER. A section deleted while
+//! read-only or copy-on-write mapping, a handle without both
+//! SECTION_MAP_READ and SECTION_MAP_WRITE (#1368), or bits that do not fit
+//! in the mapping give NULL with ERROR_INVALID_PARAMETER. A section deleted while
 //! selected keeps its view until it is deselected; the mapping handle
 //! stays usable after.
 
@@ -40,6 +41,13 @@ pub(super) fn map(ctx: &ApiContext, memory: &mut dyn GuestMemory, section: u32, 
     // PAGE_READWRITE or PAGE_EXECUTE_READWRITE: a read-only or
     // copy-on-write mapping is refused.
     if protect & (0x04 | 0x40) == 0 {
+        return Err(Some(ERROR_INVALID_PARAMETER));
+    }
+    // And a handle granted SECTION_MAP_READ and SECTION_MAP_WRITE: one
+    // with only either is refused too (#1368: `sync::access`).
+    use crate::win32::sync::access;
+    let both = access::SECTION_MAP_READ | access::SECTION_MAP_WRITE;
+    if access::of_kind(ctx, access::Kind::Section, section) & both != both {
         return Err(Some(ERROR_INVALID_PARAMETER));
     }
     if u64::from(offset) + u64::from(size) > mapping_size {

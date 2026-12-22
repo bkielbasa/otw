@@ -49,7 +49,7 @@ mod compose_tests;
 #[cfg(test)]
 mod dib_tests;
 #[cfg(test)]
-mod dib_view_tests;
+pub(crate) mod dib_view_tests;
 #[cfg(test)]
 mod dc_tests;
 #[cfg(test)]

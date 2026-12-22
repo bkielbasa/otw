@@ -11,8 +11,9 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 /// A process's memory where views of sections are real: what one view
-/// writes, every view of the same section reads.
-struct Views {
+/// writes, every view of the same section reads. (Also the memory of
+/// `sync::map_access_tests`, #1368.)
+pub(crate) struct Views {
     plain: crate::win32::nt6::testing::Sparse,
     views: BTreeMap<u32, (Arc<SharedMemory>, usize, u32)>,
     /// Where the next [`GuestMemory::map_region`] goes.
@@ -20,7 +21,7 @@ struct Views {
 }
 
 impl Views {
-    fn new(ptr_size: u32) -> Views {
+    pub(crate) fn new(ptr_size: u32) -> Views {
         Views { plain: crate::win32::nt6::testing::Sparse::new(ptr_size), views: BTreeMap::new(), regions: 0x6000_0000 }
     }
 

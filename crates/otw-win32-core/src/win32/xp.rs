@@ -350,6 +350,13 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             if image {
                 shared.image_mappings.insert(handle);
             }
+            drop(shared);
+            // The handle's rights follow the protection (#1368:
+            // `sync::access`; an image's were not measured: every right).
+            use crate::win32::sync::access;
+            if let Some(granted) = access::on_create_mapping(args[2]).filter(|_| !image) {
+                access::set_of(ctx, access::Kind::Section, handle, granted);
+            }
             ok(handle)
         }
         "MapViewOfFile" => {
@@ -357,6 +364,16 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let Some((file, size)) = ctx.shared.borrow().file_mappings.get(&args[0]).copied() else {
                 return ok(0);
             };
+            // A view the handle has not the rights for, or the mapping's
+            // protection does not allow (#1368: `sync::access`).
+            {
+                use crate::win32::sync::access;
+                let protect = access::requested_protect(ctx, args[1]);
+                if let Err(status) = access::check_view(ctx, args[0], protect) {
+                    ctx.shared.borrow_mut().last_error = access::view_error(status);
+                    return ok(0);
+                }
+            }
             let offset = args[3];
             let length = if args[4] != 0 { args[4] } else { size.saturating_sub(offset) };
             // 64-bit programs map big files (Firefox its 50 MB archives):
@@ -616,6 +633,24 @@ fn read_file_into(ctx: &ApiContext, file: u32, offset: u32, length: u32, out: &m
     }
     let _ = handle.seek(SeekFrom::Start(position));
     written
+}
+
+/// DuplicateHandle of this process's handle to a file's mapping: a handle
+/// of its own to the same mapping, as it may be granted less (#1368). None
+/// for another handle, and for a mapping in the paging file, whose bytes
+/// are kept by handle (`section_bytes`): that stays one handle.
+pub fn duplicate_mapping(ctx: &ApiContext, handle: u32) -> Option<u32> {
+    let mut shared = ctx.shared.borrow_mut();
+    let (file, size) = shared.file_mappings.get(&handle).copied().filter(|&(file, _)| file != 0)?;
+    let copy = shared.alloc_handle();
+    shared.file_mappings.insert(copy, (file, size));
+    if let Some(protect) = shared.file_mapping_protect.get(&handle).copied() {
+        shared.file_mapping_protect.insert(copy, protect);
+    }
+    if shared.image_mappings.contains(&handle) {
+        shared.image_mappings.insert(copy);
+    }
+    Some(copy)
 }
 
 /// A view of an open file, read into the process's memory at `view`.

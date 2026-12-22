@@ -235,6 +235,13 @@ pub struct SyncState {
     /// The access of each process or thread handle granted less than
     /// every right (#1336: `access`); one not here has them all.
     pub(crate) access: HashMap<u32, u32>,
+    /// The access of each file mapping handle granted less than every
+    /// right (#1368: `access`); one not here has them all.
+    pub(crate) section_access: HashMap<u32, u32>,
+    /// The page protection NtMapViewOfSection asks for of the view it
+    /// maps through MapViewOfFileEx, until that takes it
+    /// (`access::pass_protect`).
+    pub(crate) view_protect: Option<u32>,
 }
 
 impl SyncState {
@@ -472,6 +479,8 @@ mod handle_tests;
 mod suspend_tests;
 #[cfg(test)]
 mod access_tests;
+#[cfg(test)]
+mod map_access_tests;
 #[cfg(test)]
 mod pseudo_wait_tests;
 

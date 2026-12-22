@@ -26,6 +26,30 @@
 //!   Nt calls; a handle of the wrong kind still fails with
 //!   ERROR_INVALID_HANDLE first.
 //!
+//! A file mapping (section) handle keeps its access too (#1368), as
+//! measured on Windows (`scripts/windows-oracle/map1368.c`, the same on
+//! Server 2025 and 2022, 64-bit and 32-bit, for paging-file and file
+//! mappings alike; kept as `testdata/map1368-windows.txt`):
+//!
+//! - CreateFileMapping grants the standard rights, SECTION_QUERY and
+//!   SECTION_MAP_READ, with SECTION_MAP_WRITE for PAGE_READWRITE and
+//!   PAGE_EXECUTE_READWRITE and SECTION_MAP_EXECUTE for the executable
+//!   protections (0xF0007, 0xF0005, 0xF000F, 0xF000D), never
+//!   SECTION_EXTEND_SIZE.
+//! - OpenFileMapping grants what was asked as the others do (generic
+//!   read 0x20005, write 0x20002, execute 0x20008, all and
+//!   MAXIMUM_ALLOWED 0xF001F; nothing: ERROR_ACCESS_DENIED), after
+//!   KERNELBASE turns FILE_MAP_COPY alone into FILE_MAP_READ and
+//!   FILE_MAP_EXECUTE (0x20) into SECTION_MAP_EXECUTE (8).
+//!   DuplicateHandle does not: there 0x20 is no right and is dropped.
+//! - MapViewOfFile asks for a page protection (`view_protect`), which
+//!   NtMapViewOfSection checks first against the handle (`view_right`;
+//!   STATUS_ACCESS_DENIED, ERROR_ACCESS_DENIED), then against the
+//!   mapping's protection (STATUS_SECTION_PROTECTION,
+//!   ERROR_INVALID_PARAMETER).
+//! - CreateDIBSection needs SECTION_MAP_READ and SECTION_MAP_WRITE
+//!   (`gdi::dib_view`).
+//!
 //! Only this process's own handles keep a mask; one handed to another
 //! process (DuplicateHandle into it, inheritance) has every right there.
 
@@ -49,12 +73,34 @@ const GENERIC_EXECUTE: u32 = 0x2000_0000;
 const GENERIC_WRITE: u32 = 0x4000_0000;
 const GENERIC_READ: u32 = 0x8000_0000;
 const DUPLICATE_SAME_ACCESS: u32 = 2;
+/// Every right of a section (SECTION_ALL_ACCESS).
+pub const SECTION_ALL_ACCESS: u32 = 0x000F_001F;
+pub const SECTION_MAP_WRITE: u32 = 0x2;
+pub const SECTION_MAP_READ: u32 = 0x4;
+pub const SECTION_MAP_EXECUTE: u32 = 0x8;
+pub const STATUS_ACCESS_DENIED: u32 = 0xC000_0022;
+pub const STATUS_SECTION_PROTECTION: u32 = 0xC000_004E;
+const FILE_MAP_COPY: u32 = 0x1;
+const FILE_MAP_WRITE: u32 = 0x2;
+const FILE_MAP_READ: u32 = 0x4;
+const FILE_MAP_EXECUTE: u32 = 0x20;
 
 /// What kind of object a handle's rights are of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Thread,
     Process,
+    /// A file mapping: a section in the paging file (`ipc`) or a file's
+    /// mapping (`xp`).
+    Section,
+}
+
+/// Every right of an object of `kind`.
+fn all(kind: Kind) -> u32 {
+    match kind {
+        Kind::Section => SECTION_ALL_ACCESS,
+        Kind::Thread | Kind::Process => ALL_ACCESS,
+    }
 }
 
 /// The rights `desired` grants on an object of `kind`: the generic ones
@@ -62,6 +108,10 @@ pub enum Kind {
 /// left to the caller.
 fn mapped(kind: Kind, desired: u32) -> u32 {
     let (read, write, execute, implied): (u32, u32, u32, &[(u32, u32)]) = match kind {
+        // Standard read with SECTION_QUERY | SECTION_MAP_READ, standard
+        // write with SECTION_MAP_WRITE, standard execute with
+        // SECTION_MAP_EXECUTE.
+        Kind::Section => (0x0002_0005, 0x0002_0002, 0x0002_0008, &[]),
         // THREAD_QUERY_INFORMATION, THREAD_SET_INFORMATION,
         // THREAD_SUSPEND_RESUME bring THREAD_QUERY_LIMITED_INFORMATION,
         // THREAD_SET_LIMITED_INFORMATION and THREAD_RESUME.
@@ -69,8 +119,8 @@ fn mapped(kind: Kind, desired: u32) -> u32 {
         // PROCESS_QUERY_INFORMATION brings PROCESS_QUERY_LIMITED_INFORMATION.
         Kind::Process => (0x0002_1410, 0x0002_3BEA, 0x0012_1001, &[(0x400, 0x1000)]),
     };
-    let mut granted = desired & ALL_ACCESS;
-    for (bit, rights) in [(GENERIC_READ, read), (GENERIC_WRITE, write), (GENERIC_EXECUTE, execute), (GENERIC_ALL, ALL_ACCESS)] {
+    let mut granted = desired & all(kind);
+    for (bit, rights) in [(GENERIC_READ, read), (GENERIC_WRITE, write), (GENERIC_EXECUTE, execute), (GENERIC_ALL, all(kind))] {
         if desired & bit != 0 {
             granted |= rights;
         }
@@ -87,7 +137,7 @@ fn mapped(kind: Kind, desired: u32) -> u32 {
 /// for nothing (ERROR_ACCESS_DENIED on Windows).
 pub fn on_open(kind: Kind, desired: u32) -> Option<u32> {
     if desired & MAXIMUM_ALLOWED != 0 {
-        return Some(ALL_ACCESS);
+        return Some(all(kind));
     }
     Some(mapped(kind, desired)).filter(|&granted| granted != 0)
 }
@@ -103,8 +153,8 @@ pub fn on_duplicate(kind: Kind, source: u32, desired: u32, options: u32) -> u32 
 }
 
 /// Whether this process's `handle` is a thread's or a process's (a
-/// started program's PROCESS_INFORMATION.hThread a thread's); None for
-/// other handles.
+/// started program's PROCESS_INFORMATION.hThread a thread's) or a file
+/// mapping's; None for other handles.
 pub fn kind_of(ctx: &ApiContext, handle: u32) -> Option<Kind> {
     use super::Object;
     match handle {
@@ -118,7 +168,139 @@ pub fn kind_of(ctx: &ApiContext, handle: u32) -> Option<Kind> {
         Some(_) => return None,
         None => {}
     }
+    if crate::win32::ipc::mapping_of(ctx, handle).is_some() {
+        return Some(Kind::Section);
+    }
     super::process_id(ctx, handle).map(|_| Kind::Process)
+}
+
+/// Keep `granted` as the access of this process's handle `handle` to an
+/// object of `kind`. (A section's are kept apart from a process's or a
+/// thread's, which `denies` looks at for any handle.)
+pub fn set_of(ctx: &ApiContext, kind: Kind, handle: u32, granted: u32) {
+    if kind != Kind::Section {
+        return set(ctx, handle, granted);
+    }
+    let mut shared = ctx.shared.borrow_mut();
+    if granted & SECTION_ALL_ACCESS == SECTION_ALL_ACCESS {
+        shared.sync.section_access.remove(&handle);
+    } else {
+        shared.sync.section_access.insert(handle, granted);
+    }
+}
+
+/// The access of this process's handle `handle` to an object of `kind`:
+/// every right unless it was made, opened or duplicated with less.
+pub fn of_kind(ctx: &ApiContext, kind: Kind, handle: u32) -> u32 {
+    if kind != Kind::Section {
+        return of(ctx, handle);
+    }
+    ctx.shared.borrow().sync.section_access.get(&handle).copied().unwrap_or(SECTION_ALL_ACCESS)
+}
+
+/// CreateFileMapping's grant for a mapping of page protection `protect`;
+/// None (every right) for a protection Windows was not measured with.
+pub fn on_create_mapping(protect: u32) -> Option<u32> {
+    Some(match protect & 0xFF {
+        0x02 | 0x08 => 0x000F_0005,
+        0x04 => 0x000F_0007,
+        0x20 | 0x80 => 0x000F_000D,
+        0x40 => 0x000F_000F,
+        _ => return None,
+    })
+}
+
+/// OpenFileMapping's desired access as KERNELBASE asks for it: FILE_MAP_COPY
+/// alone is FILE_MAP_READ, FILE_MAP_EXECUTE is SECTION_MAP_EXECUTE.
+pub fn file_map_open(desired: u32) -> u32 {
+    let desired = if desired == FILE_MAP_COPY { FILE_MAP_READ } else { desired };
+    if desired & FILE_MAP_EXECUTE != 0 {
+        desired & !FILE_MAP_EXECUTE | SECTION_MAP_EXECUTE
+    } else {
+        desired
+    }
+}
+
+/// MapViewOfFile's page protection for its desired access: FILE_MAP_COPY
+/// (with FILE_MAP_EXECUTE or not) copy-on-write, else FILE_MAP_WRITE
+/// read/write, else FILE_MAP_READ read-only, each executable with
+/// FILE_MAP_EXECUTE; anything else PAGE_NOACCESS.
+pub fn view_protect(desired: u32) -> u32 {
+    let protect = if desired & !FILE_MAP_EXECUTE == FILE_MAP_COPY {
+        0x08
+    } else if desired & FILE_MAP_WRITE != 0 {
+        0x04
+    } else if desired & FILE_MAP_READ != 0 {
+        0x02
+    } else {
+        return 0x01;
+    };
+    if desired & FILE_MAP_EXECUTE != 0 { protect << 4 } else { protect }
+}
+
+/// The rights a view of page protection `protect` needs of its section's
+/// handle; None for a protection that is none of the eight.
+fn view_right(protect: u32) -> Option<u32> {
+    Some(match protect & 0xFF {
+        0x01 | 0x02 | 0x08 => SECTION_MAP_READ,
+        0x04 => SECTION_MAP_WRITE,
+        0x10 => SECTION_MAP_EXECUTE,
+        0x20 | 0x80 => SECTION_MAP_EXECUTE | SECTION_MAP_READ,
+        0x40 => SECTION_MAP_EXECUTE | SECTION_MAP_WRITE,
+        _ => return None,
+    })
+}
+
+/// NtMapViewOfSection's verdict on a view of page protection `protect`
+/// through a handle granted `granted` to a mapping made with `mapping`:
+/// STATUS_ACCESS_DENIED without the rights, then STATUS_SECTION_PROTECTION
+/// for a writable view of a mapping that is not (PAGE_READWRITE or
+/// PAGE_EXECUTE_READWRITE) or an executable one of a mapping that is not.
+pub fn may_map(granted: u32, mapping: u32, protect: u32) -> Result<(), u32> {
+    let Some(right) = view_right(protect) else { return Ok(()) };
+    if granted & right != right {
+        return Err(STATUS_ACCESS_DENIED);
+    }
+    let (writable, executable) = (|p: u32| matches!(p, 0x04 | 0x40), |p: u32| matches!(p, 0x10 | 0x20 | 0x40 | 0x80));
+    let mapping = mapping & 0xFF;
+    if on_create_mapping(mapping).is_none() {
+        // (A protection not measured: the view is left to be made.)
+        return Ok(());
+    }
+    let protect = protect & 0xFF;
+    if writable(protect) && !writable(mapping) || executable(protect) && !executable(mapping) {
+        return Err(STATUS_SECTION_PROTECTION);
+    }
+    Ok(())
+}
+
+/// `may_map` for this process's mapping handle `handle`; a handle that is
+/// no mapping, or an executable's (SEC_IMAGE), is left to the caller.
+pub fn check_view(ctx: &ApiContext, handle: u32, protect: u32) -> Result<(), u32> {
+    let Some((_, mapping)) = crate::win32::ipc::mapping_of(ctx, handle) else { return Ok(()) };
+    if ctx.shared.borrow().image_mappings.contains(&handle) {
+        return Ok(());
+    }
+    may_map(of_kind(ctx, Kind::Section, handle), mapping, protect)
+}
+
+/// MapViewOfFile's error for `may_map`'s status: ERROR_ACCESS_DENIED or
+/// ERROR_INVALID_PARAMETER.
+pub fn view_error(status: u32) -> u32 {
+    if status == STATUS_ACCESS_DENIED { 5 } else { 87 }
+}
+
+/// The page protection the view being mapped asks for: the one
+/// NtMapViewOfSection passed on (`pass_protect`, as MapViewOfFile's desired
+/// access says less), else MapViewOfFile's for `desired`.
+pub fn requested_protect(ctx: &ApiContext, desired: u32) -> u32 {
+    ctx.shared.borrow_mut().sync.view_protect.take().unwrap_or_else(|| view_protect(desired))
+}
+
+/// Make the next view's protection `protect` (None: MapViewOfFile's own
+/// again).
+pub fn pass_protect(ctx: &ApiContext, protect: Option<u32>) {
+    ctx.shared.borrow_mut().sync.view_protect = protect;
 }
 
 /// Keep `granted` as the access of this process's handle `handle`.

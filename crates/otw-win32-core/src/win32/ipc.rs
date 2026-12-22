@@ -1059,6 +1059,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                     kobj::with(|k| k.close(me, existing));
                     return fail(5, 0); // ERROR_ACCESS_DENIED
                 }
+                if let Some(granted) = sync::access::on_create_mapping(p(2)) {
+                    sync::access::set_of(ctx, sync::access::Kind::Section, existing, granted);
+                }
                 set_error(ctx, ERROR_ALREADY_EXISTS);
                 return ok(existing as u64);
             }
@@ -1094,6 +1097,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if inherits(memory, p(1)) {
                 kobj::with(|k| k.set_inheritable(me, handle, true));
             }
+            // The handle's rights follow the protection (#1368: `access`).
+            if let Some(granted) = sync::access::on_create_mapping(protect) {
+                sync::access::set_of(ctx, sync::access::Kind::Section, handle, granted);
+            }
             if let Some(key) = &section_name {
                 kobj::secure_default(ctx, key, handle);
                 let id = kobj::with(|k| k.object_id(me, handle)).unwrap_or(0);
@@ -1110,16 +1117,38 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let section_name = String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, p(2)));
             let section_name = kobj::object_key_to_open(ctx, &section_name);
             match kobj::with(|k| k.named(me, &section_name)) {
-                Some(handle) if !kobj::may_open(ctx, &section_name, handle, p(0)) => {
+                // (The access as KERNELBASE asks for it: FILE_MAP_EXECUTE is
+                // SECTION_MAP_EXECUTE, #1368.)
+                Some(handle) if !kobj::may_open(ctx, &section_name, handle, sync::access::file_map_open(p(0))) => {
                     kobj::with(|k| k.close(me, handle));
                     fail(5, 0) // ERROR_ACCESS_DENIED
                 }
-                Some(handle) => ok(handle as u64),
+                // The handle keeps the access asked for; asking for none
+                // is ERROR_ACCESS_DENIED (#1368: `sync::access`).
+                Some(handle) => match sync::access::on_open(sync::access::Kind::Section, sync::access::file_map_open(p(0))) {
+                    Some(granted) => {
+                        sync::access::set_of(ctx, sync::access::Kind::Section, handle, granted);
+                        ok(handle as u64)
+                    }
+                    None => {
+                        kobj::with(|k| k.close(me, handle));
+                        fail(5, 0)
+                    }
+                },
                 None => None,
             }
         }
         "MapViewOfFile" | "MapViewOfFileEx" => {
             // (section, access, offset high, offset low, bytes[, address])
+            // A view the handle has not the rights for, or the section's
+            // protection does not allow: ERROR_ACCESS_DENIED or
+            // ERROR_INVALID_PARAMETER (#1368: `sync::access`).
+            if kobj::with(|k| matches!(k.get(me, p(0)), Some(Object::Section { .. } | Object::ReservedSection { .. }))) {
+                let protect = sync::access::requested_protect(ctx, p(1));
+                if let Err(status) = sync::access::check_view(ctx, p(0), protect) {
+                    return fail(sync::access::view_error(status), 0);
+                }
+            }
             let reserved = kobj::with(|k| match k.get(me, p(0)) {
                 Some(Object::ReservedSection { pieces, size, .. }) => Some((pieces.clone(), *size)),
                 _ => None,
@@ -1269,6 +1298,16 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 });
                 if close_source && !close_here {
                     sync::close(ctx, p(1));
+                }
+                // A section's copy here keeps the source's access
+                // (DUPLICATE_SAME_ACCESS) or the one asked for (#1368); one
+                // from another process had every right there.
+                if let Some(new) = new.filter(|_| target == me) {
+                    use sync::access::{self, Kind};
+                    if access::kind_of(ctx, new) == Some(Kind::Section) {
+                        let source_access = if source == me { access::of_kind(ctx, Kind::Section, p(1)) } else { access::SECTION_ALL_ACCESS };
+                        access::set_of(ctx, Kind::Section, new, access::on_duplicate(Kind::Section, source_access, p(4), p(6)));
+                    }
                 }
                 if trace(ctx) {
                     eprintln!("[ipc {me}] DuplicateHandle {:#x} of {source} into {target} = {new:x?}", p(1));

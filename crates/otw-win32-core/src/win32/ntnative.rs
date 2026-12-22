@@ -191,10 +191,17 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 return done(STATUS_OBJECT_NAME_NOT_FOUND);
             }
             let text = wide_text(ctx, memory, &short);
-            let handle = kernel(ctx, memory, "OpenFileMappingW", &[p(1) & 0xF, 0, text]);
+            let handle = kernel(ctx, memory, "OpenFileMappingW", &[p(1), 0, text]);
             free(ctx, text);
             if handle == 0 {
-                return done(STATUS_OBJECT_NAME_NOT_FOUND);
+                let denied = ctx.shared.borrow().last_error == 5;
+                return done(if denied { STATUS_ACCESS_DENIED } else { STATUS_OBJECT_NAME_NOT_FOUND });
+            }
+            // The access asked for as it is, without OpenFileMapping's
+            // translation of FILE_MAP_COPY and FILE_MAP_EXECUTE (#1368).
+            use crate::win32::sync::access;
+            if let Some(granted) = access::on_open(access::Kind::Section, p(1)) {
+                access::set_of(ctx, access::Kind::Section, handle, granted);
             }
             let _ = memory.write_ptr(p(0), u64::from(handle));
             done(STATUS_SUCCESS)

@@ -832,18 +832,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // among them (#360).
             const SIZE: u32 = 0x38;
             let me = ctx.shared.borrow().pid;
-            // A process's or thread's: what it was opened or duplicated
-            // with (#1336).
-            let access = crate::win32::sync::access::kind_of(ctx, p(0)).map(|_| crate::win32::sync::access::of(ctx, p(0))).or_else(|| {
-                crate::win32::kobj::with(|k| {
-                    k.get(me, p(0)).map(|object| match object {
-                        // SECTION_QUERY | MAP_WRITE | MAP_READ and the standard
-                        // rights: OTW's shared sections are data, never images.
-                        crate::win32::kobj::Object::Section { .. } | crate::win32::kobj::Object::ReservedSection { .. } => 0x000F_0007u32,
-                        _ => 0x001F_FFFF,
-                    })
-                })
-            });
+            // A process's, thread's or file mapping's: what it was made,
+            // opened or duplicated with (#1336, #1368; a section's has
+            // SECTION_QUERY unless it was asked for without, which the hook
+            // needs to learn the section is no image).
+            use crate::win32::sync::access;
+            let access = access::kind_of(ctx, p(0)).map(|kind| access::of_kind(ctx, kind, p(0))).or_else(|| crate::win32::kobj::with(|k| k.get(me, p(0)).map(|_| 0x001F_FFFF)));
             let Some(access) = access else { return ok(STATUS_NOT_IMPLEMENTED) };
             if p(4) != 0 {
                 let _ = memory.write_u32(p(4), SIZE);
