@@ -595,3 +595,56 @@ fn ours_on_a_scaled_dc_are_windows_but_in_these_lines() {
     ];
     assert_eq!(off, expected);
 }
+
+/// #1432: Courier New and Times New Roman (regular, bold, italic, bold
+/// italic) at ems 6..48 and cells 6..60, as GetTextMetricsW gave them on
+/// Windows Server 2025 and 2022, x86 and x64 alike
+/// (scripts/windows-oracle/width1377.c round `cells`, run 51143912381,
+/// `testdata/cells1432-windows.txt`): HEIGHT ASCENT DESCENT INTERNAL
+/// EXTERNAL AVERAGE MAX.
+///
+/// Windows' cell at every em from 8 is the real font's VDMX record for
+/// that em (each style its own; 6 and 7 have none and are the design
+/// ascent and descent scaled and rounded), not anything the design values
+/// give: Courier New's usWinAscent/usWinDescent are 1705/615 and Times New
+/// Roman's 1825/443, the same as Liberation Mono's and Liberation Serif's,
+/// yet Courier New -11 is 11 and 3 (OTW 9 and 3), -8 is 6 and 2 (OTW 7
+/// and 2), -48 37 and 13 (OTW 40 and 14). Only a per-size table of the
+/// real fonts' would close it, and Courier New and Times New Roman have no
+/// measured tables (#1377 covers Segoe UI, Tahoma and Arial), so this
+/// pins how far OTW's stand-ins are from Windows, field by field: the
+/// lines (of 784) where each of OTW's fields is Windows'. (The greatest
+/// and average widths differ by the fonts' own bounding boxes and Times
+/// New Roman's average character width.)
+#[test]
+fn courier_new_and_times_new_roman_cells_against_windows() {
+    let mut same = [0; 7];
+    let mut issue = Vec::new();
+    let (mut face, mut weight, mut italic) = (String::new(), 0, false);
+    for line in include_str!("testdata/cells1432-windows.txt").lines() {
+        if let Some(rest) = line.strip_prefix("font \"") {
+            let (name, rest) = rest.split_once("\" weight ").unwrap();
+            let (w, i) = rest.split_once(" italic ").unwrap();
+            (face, weight, italic) = (name.to_string(), w.parse().unwrap(), i == "1");
+            continue;
+        }
+        let (kind, rest) = line.split_once(' ').unwrap();
+        let (h, tm) = rest.split_once(" tm ").unwrap();
+        let h: i32 = h.parse().unwrap();
+        let height = if kind == "e" { -h } else { h };
+        let windows = numbers(tm);
+        let lf = LogFont { italic, ..logfont(&face, height, 0, weight) };
+        let m = Font::realize(&State::default(), &lf).unwrap().text_metrics();
+        let ours = vec![m.height, m.ascent, m.descent, m.internal_leading, m.external_leading, m.average_width, m.max_width];
+        for (n, (o, w)) in same.iter_mut().zip(ours.iter().zip(&windows)) {
+            *n += usize::from(o == w);
+        }
+        if (weight, italic) == (400, false) && matches!(height, -11 | -13) {
+            issue.push((face.clone(), height, windows[0], ours[0]));
+        }
+    }
+    assert_eq!(same, [429, 382, 477, 253, 774, 293, 65], "height, ascent, descent, internal, external, average, max");
+    // The issue's: Windows' tmHeight against OTW's.
+    let face = |f: &str, h, w, o| (f.to_string(), h, w, o);
+    assert_eq!(issue, [face("Courier New", -11, 14, 12), face("Courier New", -13, 16, 15), face("Times New Roman", -11, 14, 12), face("Times New Roman", -13, 15, 15)]);
+}

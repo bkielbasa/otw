@@ -17,6 +17,7 @@
  *     width1377.exe dt > width1377-dt.txt
  *     width1377.exe weights > width1377-weights.txt
  *     width1377.exe kern > width1377-kern.txt
+ *     width1377.exe cells > width1377-cells.txt   (#1432, see cells())
  *
  * `dt`: per face and em height, DrawTextW's DT_CALCRECT width of the
  * strings and GetTextExtentPoint32W's ("d H: DT/GTE ..."). `weights`: the
@@ -357,9 +358,73 @@ static void pairs(HDC dc, int greek) {
     }
 }
 
+static unsigned be16(const BYTE *p) { return (unsigned)p[0] << 8 | p[1]; }
+
+/* `cells` (#1432): Courier New and Times New Roman, each style, the cell
+ * TEXTMETRIC gives at each em 6..48 and cell 6..60, against the font's own
+ * design values (OS/2 usWinAscent/usWinDescent, hhea, head's box) and its
+ * VDMX records:
+ *   cface "FACE" weight W italic I: win A D hhea A D G box YMIN YMAX upem U
+ *   vdmx RATIO: PPEM YMAX YMIN ... (6..60)
+ *   e H tm HEIGHT ASCENT DESCENT INTERNAL EXTERNAL AVERAGE MAX
+ *   c H tm (the same for a cell height) */
+static void cells(HDC dc) {
+    static const FACE faces[] = {
+        {L"Courier New", 400, 0}, {L"Courier New", 700, 0}, {L"Courier New", 400, 1}, {L"Courier New", 700, 1},
+        {L"Times New Roman", 400, 0}, {L"Times New Roman", 700, 0}, {L"Times New Roman", 400, 1}, {L"Times New Roman", 700, 1},
+    };
+    for (int f = 0; f < (int)(sizeof faces / sizeof faces[0]); f++) {
+        HFONT font = make(&faces[f], -12, 0);
+        HGDIOBJ old = SelectObject(dc, font);
+        static BYTE os2[512], hhea[64], head[64], vdmx[65536];
+        GetFontData(dc, 0x322F534F, 0, os2, sizeof os2);
+        GetFontData(dc, 0x61656868, 0, hhea, sizeof hhea);
+        GetFontData(dc, 0x64616568, 0, head, sizeof head);
+        printf("cface \"%ls\" weight %d italic %d: win %u %u hhea %d %d %d box %d %d upem %u\n", faces[f].face, faces[f].weight, faces[f].italic,
+               be16(os2 + 74), be16(os2 + 76), (short)be16(hhea + 4), (short)be16(hhea + 6), (short)be16(hhea + 8), (short)be16(head + 38),
+               (short)be16(head + 42), be16(head + 18));
+        DWORD n = GetFontData(dc, 0x584D4456, 0, vdmx, sizeof vdmx);
+        if (n != GDI_ERROR && n >= 6) {
+            unsigned ratios = be16(vdmx + 4);
+            for (unsigned r = 0; r < ratios; r++) {
+                const BYTE *ratio = vdmx + 6 + 4 * r;
+                const BYTE *group = vdmx + be16(vdmx + 6 + 4 * ratios + 2 * r);
+                unsigned recs = be16(group);
+                printf("vdmx %u:%u:%u:", ratio[1], ratio[2], ratio[3]);
+                for (unsigned i = 0; i < recs; i++) {
+                    const BYTE *rec = group + 4 + 6 * i;
+                    if (be16(rec) >= 6 && be16(rec) <= 60)
+                        printf(" %u %d %d", be16(rec), (short)be16(rec + 2), (short)be16(rec + 4));
+                }
+                printf("\n");
+            }
+        } else {
+            printf("vdmx none\n");
+        }
+        SelectObject(dc, old);
+        DeleteObject(font);
+        for (int pass = 0; pass < 2; pass++) {
+            for (int h = 6; h <= (pass ? 60 : 48); h++) {
+                TEXTMETRICW tm;
+                font = make(&faces[f], pass ? h : -h, 0);
+                old = SelectObject(dc, font);
+                GetTextMetricsW(dc, &tm);
+                printf("%s %d tm %ld %ld %ld %ld %ld %ld %ld\n", pass ? "c" : "e", h, tm.tmHeight, tm.tmAscent, tm.tmDescent, tm.tmInternalLeading,
+                       tm.tmExternalLeading, tm.tmAveCharWidth, tm.tmMaxCharWidth);
+                SelectObject(dc, old);
+                DeleteObject(font);
+            }
+        }
+    }
+}
+
 int main(int argc, char **argv) {
     HDC screen = GetDC(NULL);
     HDC dc = CreateCompatibleDC(screen);
+    if (argc > 1 && !strcmp(argv[1], "cells")) {
+        cells(dc);
+        return 0;
+    }
     if (argc > 1 && !strcmp(argv[1], "pairs")) {
         pairs(dc, argc > 2 && !strcmp(argv[2], "greek"));
         return 0;
