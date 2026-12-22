@@ -508,7 +508,8 @@ pub(super) fn inheritable(ctx: &ApiContext, handle: u32, inherit: bool) -> u32 {
 }
 
 /// Take in a handle to an event, mutex or semaphore another process
-/// shared with this one (when it is first used).
+/// shared with this one (when it is first used), or to a process another
+/// process gave this one (#1403: signalled when that process ends).
 pub(super) fn adopt(ctx: &ApiContext, handle: u32) {
     let pid = {
         let shared = ctx.shared.borrow();
@@ -517,7 +518,7 @@ pub(super) fn adopt(ctx: &ApiContext, handle: u32) {
         }
         shared.pid
     };
-    if crate::win32::kobj::with(|k| k.sync_kind(pid, handle).is_some()) {
+    if crate::win32::kobj::with(|k| k.waitable(pid, handle)) {
         ctx.shared.borrow_mut().sync.shared.insert(handle, pid);
     }
 }

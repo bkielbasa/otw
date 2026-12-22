@@ -665,10 +665,13 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 return ok(0);
             }
             refresh_processes(ctx);
-            let code = match ctx.shared.borrow().sync.objects.get(&args[0]) {
-                Some(Object::Process { exit, .. }) => exit.unwrap_or(STILL_ACTIVE),
-                _ => STILL_ACTIVE,
+            let own = match ctx.shared.borrow().sync.objects.get(&args[0]) {
+                Some(Object::Process { exit, .. }) => Some(exit.unwrap_or(STILL_ACTIVE)),
+                _ => None,
             };
+            // A handle another process gave this one (#1403): its exit
+            // code once it has ended.
+            let code = own.unwrap_or_else(|| process_id(ctx, args[0]).and_then(crate::win32::kobj::exit_code).unwrap_or(STILL_ACTIVE));
             let _ = memory.write_u32(args[1], code);
             ok(1)
         }

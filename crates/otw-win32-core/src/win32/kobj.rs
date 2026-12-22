@@ -795,8 +795,16 @@ impl Kernel {
             return false;
         }
         process.exit = Some(code);
+        let terminated = process.terminated;
         crate::win32::tid::process_ended(pid);
-        if process.terminated {
+        // The threads of every process waiting on a handle to it here
+        // (#1403: one another process gave theirs) are woken, once the
+        // lock is let go.
+        let handles_to_it: Vec<u64> = self.objects.iter().filter(|(_, o)| matches!(o, Object::Process { pid: p } if *p == pid)).map(|(&id, _)| id).collect();
+        for id in handles_to_it {
+            self.wake_waiters(id);
+        }
+        if terminated {
             // Its threads may be running program code on a CPU: the kernel
             // looks again (`TERMINATIONS`).
             TERMINATIONS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -859,7 +867,7 @@ impl Kernel {
 
     /// The waiters to wake for what was just posted (woken once the lock
     /// is let go).
-    fn take_woken(&mut self) -> Vec<(u32, u64)> {
+    pub(crate) fn take_woken(&mut self) -> Vec<(u32, u64)> {
         std::mem::take(&mut self.woken)
     }
 
@@ -1206,8 +1214,19 @@ impl Kernel {
             Object::Mutex { owner, .. } => *owner == 0 || *owner == thread,
             Object::Semaphore { count, .. } => *count > 0,
             Object::Timer { due, .. } => due.is_some_and(|due| due <= crate::win32::clock::uptime_ms()),
+            // A process another gave this one a handle to (#1403):
+            // signalled once it has ended, and for good (the handle keeps
+            // the process's exit code: `end` forgets no process).
+            Object::Process { pid } => !self.running(*pid),
             _ => return None,
         })
+    }
+
+    /// Whether `pid`'s handle is one a wait looks at here
+    /// (`sync_signaled`): a shared event, mutex, semaphore or timer, or a
+    /// process another process gave it (#1403).
+    pub fn waitable(&self, pid: u32, handle: u32) -> bool {
+        self.sync_kind(pid, handle).is_some() || matches!(self.get(pid, handle), Some(Object::Process { .. }))
     }
 
     /// A wait of `thread` of process `pid` that `handle` (signalled)

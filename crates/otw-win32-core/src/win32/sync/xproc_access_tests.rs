@@ -360,10 +360,7 @@ fn replay(ours: &[String]) {
             let (kind, rest) = line.split_once(" | ").unwrap();
             travels(kind, rest.split_once(':').unwrap().0)
         })
-        // A wait on a process handle another process gave is over at once
-        // in OTW while that process runs (#1403): the access it needs is
-        // what is replayed.
-        .map(|line| if line.starts_with("process | push") { line.replace("wait 0x102", "wait 0x0") } else { line.to_string() })
+        .map(str::to_string)
         .collect();
     let differ: Vec<String> = ours.iter().zip(&windows).filter(|(o, w)| o != w).map(|(o, w)| format!("\n ours: {o}\n Windows: {w}")).collect();
     assert!(differ.is_empty(), "{} lines differ:{}", differ.len(), differ.concat());

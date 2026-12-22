@@ -495,6 +495,8 @@ mod xproc_access_tests;
 mod pseudo_wait_tests;
 #[cfg(test)]
 mod refuse_tests;
+#[cfg(test)]
+mod given_process_tests;
 
 /// Command lines are Unicode end to end (#726): what a W caller starts a
 /// program with reaches it whole (GetCommandLineW, wide argv, `_wcmdln`,
