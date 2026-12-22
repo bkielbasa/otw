@@ -553,11 +553,32 @@ fn sync_icache_page(phys: u64) {
 pub struct AddressSpace {
     pub root: u64,
     no_execute: AtomicBool,
+    /// Moves when a page's map goes or changes (unmapped, its frame
+    /// replaced, a right taken away): the x86 interpreter's page cache on
+    /// other CPUs is dropped then (#1337, `otw_kernel::x86guest`).
+    generation: AtomicU64,
+    /// Held by an interpreted locked instruction whose operand no host
+    /// atomic covers (#1337).
+    split_lock: AtomicBool,
 }
 
 impl AddressSpace {
     pub fn new() -> Self {
-        Self { root: new_table(), no_execute: AtomicBool::new(false) }
+        Self { root: new_table(), no_execute: AtomicBool::new(false), generation: AtomicU64::new(0), split_lock: AtomicBool::new(false) }
+    }
+
+    /// A page's map went or changed (after the entry's store, before its
+    /// frame is freed).
+    fn changed(&self) {
+        self.generation.fetch_add(1, Ordering::Release);
+    }
+
+    pub fn generation(&self) -> u64 {
+        self.generation.load(Ordering::Acquire)
+    }
+
+    pub fn split_lock(&self) -> &AtomicBool {
+        &self.split_lock
     }
 
     pub fn keep_data_from_running(&self) -> bool {
@@ -627,6 +648,7 @@ impl AddressSpace {
             page += FOUR_KIB;
         }
         if changed {
+            self.changed();
             flush_tlb_all();
         }
     }
@@ -685,6 +707,7 @@ impl AddressSpace {
 
     pub fn unmap(&self, address: u64, size: u64) {
         let frames = self.unmap_pages(address, size);
+        self.changed();
         flush_tlb_all();
         let layout = core::alloc::Layout::from_size_align(4096, 4096).unwrap();
         for frame in frames {
@@ -765,6 +788,7 @@ impl AddressSpace {
             asm!("dsb ishst", options(nostack, preserves_flags));
             *entry = copied_cow_desc(old, new_phys);
         }
+        self.changed();
         if (old & UXN) == 0 {
             sync_icache_page(new_phys);
         }

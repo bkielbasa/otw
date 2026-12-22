@@ -52,6 +52,9 @@ pub(crate) struct Insn {
     /// Set by `rep` string instructions: their registers are committed
     /// iteration by iteration and are not put back on a fault.
     pub committed: bool,
+    /// A locked instruction whose step did not take place
+    /// ([`Memory::lock_end`] false): it runs again from the start.
+    pub again: bool,
 }
 
 /// An operand: a register (its ModRM number) or a linear address.
@@ -76,9 +79,18 @@ impl Cpu {
         let saved_flags = self.eflags;
         let start = self.rip;
         let long = self.mode == Mode::Long64;
-        let mut exec = Exec { cpu: self, mem, i: Insn::new(start, long) };
-        let result = exec.execute();
-        let committed = exec.i.committed;
+        let (result, committed) = loop {
+            let mut exec = Exec { cpu: self, mem: &mut *mem, i: Insn::new(start, long) };
+            let result = exec.execute();
+            if !exec.i.again {
+                break (result, exec.i.committed);
+            }
+            // Another CPU changed a locked instruction's operand: it runs
+            // again on what is there now, as if it had not started.
+            self.gpr = saved_gpr;
+            self.eflags = saved_flags;
+            self.rip = start;
+        };
         match result {
             Ok(()) => {
                 self.retired += 1;
@@ -134,6 +146,7 @@ impl Insn {
             ea: 0,
             branch: None,
             committed: false,
+            again: false,
         }
     }
 }
@@ -149,7 +162,7 @@ impl<M: Memory> Exec<'_, M> {
             }
             self.mem.lock_begin();
             let result = self.op(op);
-            self.mem.lock_end();
+            self.lock_end();
             result?;
         } else {
             self.op(op)?;
@@ -159,6 +172,15 @@ impl<M: Memory> Exec<'_, M> {
             None => self.next_ip(),
         };
         Ok(())
+    }
+
+    /// The end of a locked instruction: one whose step did not take place
+    /// runs again ([`Memory::lock_end`]).
+    #[inline(always)]
+    pub fn lock_end(&mut self) {
+        if !self.mem.lock_end() {
+            self.i.again = true;
+        }
     }
 
     /// Reads the prefixes; the first opcode byte.

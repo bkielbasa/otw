@@ -69,6 +69,9 @@ pub mod syscall;
 pub mod suspend;
 pub mod terminate;
 pub mod unwind_arm64;
+pub mod x86guest;
+#[cfg(test)]
+mod x86guest_tests;
 
 /// `OTW_STUB_MISSING` (set, and not `0`): a function a built-in system DLL
 /// lacks returns 0 (and is named in the log) instead of ending the

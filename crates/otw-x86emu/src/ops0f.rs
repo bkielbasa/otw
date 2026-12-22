@@ -302,7 +302,15 @@ impl<M: Memory> Exec<'_, M> {
         if m >= 0xC0 {
             self.byte()?;
             // lfence, mfence, sfence; rdfsbase... are 64-bit only.
-            return if r >= 5 && self.i.rep == 0 { Ok(()) } else { Err(Exit::InvalidOpcode) };
+            if r < 5 || self.i.rep != 0 {
+                return Err(Exit::InvalidOpcode);
+            }
+            // Only mfence orders more than x86's loads and stores do
+            // already (a store before a later load, #1337).
+            if r == 6 {
+                self.mem.fence();
+            }
+            return Ok(());
         }
         if r == 7 && self.i.rep == 0 && !self.i.prefix66 {
             // clflush: faults as a read would.

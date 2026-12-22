@@ -45,7 +45,22 @@ pub trait Memory {
 
     /// Around a `lock`ed instruction (and `xchg` with memory, locked
     /// always): an embedder whose guest threads run on several CPUs makes
-    /// the read and the write between these one atomic step (#1323).
+    /// the read ([`Memory::read_for_write`]) and the write between these
+    /// one atomic step (#1323, #1337).
     fn lock_begin(&mut self) {}
-    fn lock_end(&mut self) {}
+
+    /// The end of a locked instruction: false when its step did not take
+    /// place, nothing of it written (another CPU changed the operand
+    /// between the read and the write, so the embedder's compare and swap
+    /// failed). The interpreter then puts the registers back and runs the
+    /// instruction again, as if it had not started (#1337).
+    fn lock_end(&mut self) -> bool {
+        true
+    }
+
+    /// `mfence`: every access before it is seen by other CPUs before any
+    /// after it (the one reordering x86 itself makes, a store passing a
+    /// later load, is undone). Nothing for an embedder whose guest runs
+    /// on one CPU at a time.
+    fn fence(&mut self) {}
 }

@@ -104,10 +104,10 @@ pub(super) fn run_process(shared: Rc<RefCell<SharedState>>, path: &str, command_
     }
     let x64 = main.is64;
     // An x86 or x64 program on the aarch64 kernel runs under the
-    // interpreter (#1323, #1338): its threads take turns on one CPU for
-    // now (its locked instructions are atomic only so), as a thread of
-    // each process at a time already enters the subsystem.
-    let parallel = parallel && !(Arch::IS_ARM64 && !main.is_arm64());
+    // interpreter (#1323, #1338); its threads run at once on several CPUs
+    // as an ARM64 program's do (OTW_PARALLEL_THREADS): their locked
+    // instructions are host atomics, loads and stores keep x86's order
+    // (#1337, `otw_kernel::x86guest`).
     let (address_waiters, vectored_handlers, heap) = {
         let state = shared.borrow();
         (state.sync.address_waiters.clone(), state.nt.vectored_count.clone(), state.heap.same())

@@ -27,16 +27,17 @@
 use alloc::boxed::Box;
 use alloc::format;
 use alloc::vec::Vec;
-use core::sync::atomic::{AtomicU64, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use otw_vm::kernel::abi32::{self, vector, Context32, Stop};
 use otw_vm::kernel::abi64;
 use otw_vm::kernel::eh;
 use otw_vm::kernel::memory::{ApiOutcome, FullRegisters, Registers, Resume};
-use otw_vm::kernel::x86emu::{reg, Access, Config, Cpu, Exit, Fault, Memory, Mode, Seg};
+use otw_vm::kernel::x86emu::{reg, Access, Config, Cpu, Exit, Fault, Mode, Seg};
+use otw_vm::kernel::x86guest::{self, user_address};
 
 use crate::paging::AddressSpace;
-use crate::runner::{Ended, Runner, UserStep, CALLBACK_RETURN, PAGE};
+use crate::runner::{Ended, Runner, UserStep, CALLBACK_RETURN};
 use crate::user::UserRegs;
 
 /// Instructions run between looks at the scheduler (and whether the
@@ -83,16 +84,6 @@ fn teb_segment(long: bool) -> usize {
         Seg::Gs as usize
     } else {
         Seg::Fs as usize
-    }
-}
-
-/// Whether the program may have an address there at all: below 4 GiB for
-/// a 32-bit one, the lower half of a 48-bit space for an x64 one.
-fn user_address(long: bool, address: u64) -> bool {
-    if long {
-        address >> 47 == 0
-    } else {
-        address >> 32 == 0
     }
 }
 
@@ -150,81 +141,23 @@ fn thread_mut(regs: &mut UserRegs) -> &mut Thread {
     regs.x86.as_deref_mut().expect("an x86 thread")
 }
 
-/// The guest's memory as EL0 code would see it: what it may not access
-/// is its page fault. The last page of each kind of access is kept for
-/// one run of the interpreter (the page tables change only in the
-/// runner, between runs, as the process's threads take turns).
-pub(crate) struct Guest<'a> {
-    space: &'a AddressSpace,
-    /// An x64 program's (its addresses go past 4 GiB).
-    long: bool,
-    /// (page, the kernel's address of it) for reads, writes, fetches.
-    cache: [(u64, usize); 3],
-}
+/// The guest's memory as EL0 code would see it (what it may not access
+/// is its page fault), with the process's other threads on other CPUs:
+/// `otw_kernel::x86guest` (locked instructions atomic, x86's order of
+/// loads and stores, the page cache dropped when the space changes).
+pub(crate) type Guest<'a> = x86guest::Guest<'a, AddressSpace>;
 
-const NO_PAGE: u64 = u64::MAX;
-
-impl<'a> Guest<'a> {
-    pub(crate) fn new(space: &'a AddressSpace, long: bool) -> Self {
-        Guest { space, long, cache: [(NO_PAGE, 0); 3] }
+impl x86guest::Pages for AddressSpace {
+    fn user_page(&self, page: u64, write: bool, execute: bool) -> Option<usize> {
+        self.user_access(page, write, execute).map(|pointer| pointer as usize)
     }
 
-    /// The kernel's address of the page at `address` for `access`.
-    fn page(&mut self, address: u64, access: Access) -> Result<usize, Fault> {
-        let page = address & !(PAGE - 1);
-        let kind = access as usize;
-        if self.cache[kind].0 == page {
-            return Ok(self.cache[kind].1);
-        }
-        let found = user_address(self.long, address)
-            .then(|| self.space.user_access(page, access == Access::Write, access == Access::Execute))
-            .flatten();
-        match found {
-            Some(pointer) => {
-                self.cache[kind] = (page, pointer as usize);
-                Ok(pointer as usize)
-            }
-            None => Err(Fault { address, access }),
-        }
-    }
-}
-
-impl Memory for Guest<'_> {
-    fn read(&mut self, address: u64, buf: &mut [u8]) -> Result<(), Fault> {
-        let mut done = 0;
-        while done < buf.len() {
-            let at = address + done as u64;
-            let page = self.page(at, Access::Read)?;
-            let n = (buf.len() - done).min((PAGE - (at & (PAGE - 1))) as usize);
-            // SAFETY: the kernel's map of a frame the program may read.
-            unsafe { core::ptr::copy_nonoverlapping((page + (at & (PAGE - 1)) as usize) as *const u8, buf[done..].as_mut_ptr(), n) };
-            done += n;
-        }
-        Ok(())
+    fn generation(&self) -> u64 {
+        AddressSpace::generation(self)
     }
 
-    fn write(&mut self, address: u64, data: &[u8]) -> Result<(), Fault> {
-        // All of it or nothing: both pages first.
-        let last = address + data.len().max(1) as u64 - 1;
-        let first_page = self.page(address, Access::Write)?;
-        let second_page = if last & !(PAGE - 1) != address & !(PAGE - 1) { Some(self.page(last, Access::Write)?) } else { None };
-        let split = ((PAGE - (address & (PAGE - 1))) as usize).min(data.len());
-        // SAFETY: the kernel's map of frames the program may write.
-        unsafe {
-            core::ptr::copy_nonoverlapping(data.as_ptr(), (first_page + (address & (PAGE - 1)) as usize) as *mut u8, split);
-            if let Some(second) = second_page {
-                core::ptr::copy_nonoverlapping(data[split..].as_ptr(), second as *mut u8, data.len() - split);
-            }
-        }
-        Ok(())
-    }
-
-    fn fetch(&mut self, address: u64, buf: &mut [u8]) -> Result<usize, Fault> {
-        let page = self.page(address, Access::Execute)?;
-        let n = buf.len().min((PAGE - (address & (PAGE - 1))) as usize);
-        // SAFETY: the kernel's map of a frame the program may run.
-        unsafe { core::ptr::copy_nonoverlapping((page + (address & (PAGE - 1)) as usize) as *const u8, buf.as_mut_ptr(), n) };
-        Ok(n)
+    fn split_lock(&self) -> &AtomicBool {
+        AddressSpace::split_lock(self)
     }
 }
 

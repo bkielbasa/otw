@@ -10,6 +10,7 @@ mod canon64;
 mod ext_long;
 mod ext_sse;
 mod ext_x87;
+mod locked;
 mod pure;
 mod pure64;
 mod pure_ops;
@@ -29,6 +30,17 @@ pub(crate) struct TestMemory {
     /// `lock_begin` calls not yet ended, and how many there were.
     pub locked: u32,
     pub locks: u32,
+    /// What the locked instruction read with write intent and wrote, in
+    /// order: (address, length, true for a write).
+    pub locked_accesses: Vec<(u64, usize, bool)>,
+    /// Stores of other CPUs: each makes a locked instruction's step fail
+    /// (`lock_end` false) after landing between its read and its write,
+    /// the instruction's own write undone.
+    pub interfere: Vec<(u64, Vec<u8>)>,
+    /// The pages as a locked instruction found them.
+    before_lock: Option<BTreeMap<u64, (Vec<u8>, u8)>>,
+    /// `fence` calls.
+    pub fences: u32,
 }
 
 impl TestMemory {
@@ -101,6 +113,9 @@ impl Memory for TestMemory {
         if let Some(bad) = self.check(address, data.len(), W) {
             return Err(Fault { address: bad, access: Access::Write });
         }
+        if self.locked > 0 {
+            self.locked_accesses.push((address, data.len(), true));
+        }
         self.poke(address, data);
         Ok(())
     }
@@ -126,12 +141,32 @@ impl Memory for TestMemory {
         Ok(n)
     }
 
+    fn read_for_write(&mut self, address: u64, buf: &mut [u8]) -> Result<(), Fault> {
+        if self.locked > 0 {
+            self.locked_accesses.push((address, buf.len(), false));
+        }
+        self.read(address, buf).map_err(|fault| Fault { access: Access::Write, ..fault })
+    }
+
     fn lock_begin(&mut self) {
         self.locked += 1;
         self.locks += 1;
+        self.locked_accesses.clear();
+        if !self.interfere.is_empty() {
+            self.before_lock = Some(self.pages.clone());
+        }
     }
 
-    fn lock_end(&mut self) {
+    fn lock_end(&mut self) -> bool {
         self.locked -= 1;
+        let Some(pages) = self.before_lock.take() else { return true };
+        self.pages = pages;
+        let (at, data) = self.interfere.remove(0);
+        self.poke(at, &data);
+        false
+    }
+
+    fn fence(&mut self) {
+        self.fences += 1;
     }
 }

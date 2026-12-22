@@ -185,8 +185,9 @@ impl Memory for Guest<'_, '_> {
         }
     }
 
-    fn lock_end(&mut self) {
+    fn lock_end(&mut self) -> bool {
         LOCKED.store(false, Ordering::Release);
+        true
     }
 }
 

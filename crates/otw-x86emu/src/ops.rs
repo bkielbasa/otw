@@ -108,7 +108,7 @@ impl<M: Memory> Exec<'_, M> {
                 }
                 let result = self.get_rmw(loc, size).and_then(|a| self.set(loc, size, b).map(|_| a));
                 if locked {
-                    self.mem.lock_end();
+                    self.lock_end();
                 }
                 self.set_reg(r, size, result?);
                 Ok(())
