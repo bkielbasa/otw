@@ -2093,6 +2093,59 @@ static void run_rect1196(void)
         }
 }
 
+/* "inside1234" (#1234): where a PS_INSIDEFRAME pen moves a shape's box
+   in under a world transform that turns or shears: the path of
+   Rectangle, Ellipse and RoundRect in sixteenths, with CreatePen's
+   PS_INSIDEFRAME pens 1 to 12 wide (and the 1-wide solid pen's box for
+   reference), both arc directions. */
+static void run_inside1234(void)
+{
+    static const struct { const char *name; XFORM x; } xfs[] = {
+        {"rot30", {0.866025f, 0.5f, -0.5f, 0.866025f, 16, 0}},
+        {"rot45", {0.70710678f, 0.70710678f, -0.70710678f, 0.70710678f, 40.25f, 3.5f}},
+        {"rot120", {-0.5f, 0.866025f, -0.866025f, -0.5f, 70, 20}},
+        {"shear", {1, 0, 0.5f, 1, 0, 0}},
+        {"rot30x1.5", {1.299038f, 0.75f, -0.75f, 1.299038f, 20, 0}},
+        {"rot20", {0.9396926f, 0.3420201f, -0.3420201f, 0.9396926f, 12.5f, 0.75f}},
+    };
+    static const POINT boxes[][3] = {
+        {{10, 12}, {41, 33}, {10, 8}},
+        {{6, 7}, {26, 22}, {7, 9}},
+        {{5, 9}, {38, 20}, {12, 6}},
+        {{12, 5}, {23, 37}, {5, 11}},
+        {{8, 8}, {29, 29}, {9, 9}},
+        {{4, 6}, {43, 41}, {16, 14}},
+    };
+    static const int kinds[] = {G_RECTANGLE, G_ELLIPSE, G_ROUNDRECT};
+    int s, d, w, k, f, i;
+    cw = CW; ch = CH;
+    dc = canvas(CW, CH, &bits, 32);
+    for (s = 0; s < (int)(sizeof(xfs) / sizeof(xfs[0])); s++)
+        for (d = 0; d < 2; d++)
+            for (w = 0; w <= 12; w++) {
+                HPEN pen = w ? CreatePen(PS_INSIDEFRAME, w, 0) : CreatePen(PS_SOLID, 1, 0);
+                SelectObject(dc, pen);
+                SetGraphicsMode(dc, GM_ADVANCED);
+                SetWorldTransform(dc, &xfs[s].x);
+                SetArcDirection(dc, d ? AD_CLOCKWISE : AD_COUNTERCLOCKWISE);
+                for (k = 0; k < (int)(sizeof(boxes) / sizeof(boxes[0])); k++)
+                    for (f = 0; f < 3; f++) {
+                        printf("inside1234 %s %s %s %d %s", xfs[s].name, d ? "cw" : "ccw", w ? "inside" : "pen", w ? w : 1, gnames[kinds[f]]);
+                        for (i = 0; i < gcount[kinds[f]]; i++)
+                            printf(" %ld,%ld", boxes[k][i].x, boxes[k][i].y);
+                        printf("\n");
+                        BeginPath(dc);
+                        figure1102(dc, kinds[f], boxes[k]);
+                        EndPath(dc);
+                        path_points(dc, "path16", 16, 0);
+                        AbortPath(dc);
+                    }
+                unset1102(dc);
+                SelectObject(dc, GetStockObject(BLACK_PEN));
+                DeleteObject(pen);
+            }
+}
+
 /* ------------------------------------------------- round dash1192 */
 
 /* "dash1192" (#1192): dashed geometric pens. Each case is a figure drawn
@@ -3051,6 +3104,8 @@ int main(int argc, char **argv)
         run_poly1232();
     if (argc >= 2 && !strcmp(argv[1], "rect1196"))
         run_rect1196();
+    if (argc >= 2 && !strcmp(argv[1], "inside1234"))
+        run_inside1234();
     if (argc >= 2 && !strcmp(argv[1], "tie1192"))
         run_tie1192();
     if (argc >= 2 && !strcmp(argv[1], "tiny1192"))

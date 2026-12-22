@@ -712,8 +712,9 @@ fn box_oval(attrs: &DcAttrs, c: [(f64, f64); 2], clockwise: bool) -> Oval {
     Oval { c: ((c[0].0 + c[1].0) / 2.0, (c[0].1 + c[1].1) / 2.0), u: (sx * hw, 0.0), v: (0.0, up * hh), quad: None }
 }
 
-/// The logical box (moved in by `inset` logical units each way where it
-/// is larger than twice that) on the device under a transform that turns
+/// The logical box (for a PS_INSIDEFRAME pen, half its width `inset`,
+/// moved in afterwards as [`inside_offsets`] says) on the device under a
+/// transform that turns
 /// or shears, as Windows lays it out (measured, fill1349 `xf`, #1355): the
 /// logical top right, top left and bottom left corners (bottom right,
 /// bottom left and top left for a figure drawn `clockwise`) where the
@@ -730,11 +731,7 @@ fn box_oval(attrs: &DcAttrs, c: [(f64, f64); 2], clockwise: bool) -> Oval {
 /// V along y (turned 90, Ellipse(6,7,26,22): U (4,160) for (0,160), V
 /// (120,4) for (120,0)).
 fn turned_quad(attrs: &DcAttrs, x1: i32, y1: i32, x2: i32, y2: i32, inset: f64, clockwise: bool, null: bool) -> Quad {
-    let (mut lo, mut hi) = ((f64::from(x1.min(x2)), f64::from(y1.min(y2))), (f64::from(x1.max(x2)), f64::from(y1.max(y2))));
-    if 2.0 * inset <= hi.0 - lo.0 && 2.0 * inset <= hi.1 - lo.1 {
-        lo = (lo.0 + inset, lo.1 + inset);
-        hi = (hi.0 - inset, hi.1 - inset);
-    }
+    let (lo, hi) = ((f64::from(x1.min(x2)), f64::from(y1.min(y2))), (f64::from(x1.max(x2)), f64::from(y1.max(y2))));
     let at = |(x, y): (f64, f64)| {
         let (dx, dy) = to_device64(attrs, x, y);
         ((dx * 16.0 + 0.5).floor() as i64, (dy * 16.0 + 0.5).floor() as i64)
@@ -742,6 +739,9 @@ fn turned_quad(attrs: &DcAttrs, x1: i32, y1: i32, x2: i32, y2: i32, inset: f64, 
     let (top, bottom) = if clockwise { (hi.1, lo.1) } else { (lo.1, hi.1) };
     let (k0, k1, k2) = (at((hi.0, top)), at((lo.0, top)), at((lo.0, bottom)));
     let mut q = [k0, k1, k2, (k0.0 - k1.0 + k2.0, k0.1 - k1.1 + k2.1)];
+    if let Some((d0, d1)) = inside_offsets(attrs, inset, hi.0 - lo.0, hi.1 - lo.1, clockwise) {
+        q = [(k0.0 + d0.0, k0.1 + d0.1), (k1.0 + d1.0, k1.1 + d1.1), (q[2].0 - d0.0, q[2].1 - d0.1), (q[3].0 - d1.0, q[3].1 - d1.1)];
+    }
     if null && q.iter().all(|p| p.0 % 16 == 0 && p.1 % 16 == 0) {
         let away = |d: i64| if d >= 0 { 4 } else { -4 };
         let (a, b) = (away(k0.0 - k2.0), away(k0.1 - k2.1));
@@ -750,6 +750,48 @@ fn turned_quad(attrs: &DcAttrs, x1: i32, y1: i32, x2: i32, y2: i32, inset: f64, 
         }
     }
     q
+}
+
+/// How far a PS_INSIDEFRAME pen moves a [`turned_quad`]'s first two
+/// corners in, in sixteenths (the third and fourth move by the opposite):
+/// None where it leaves the box as it is.
+///
+/// Measured (caps1032 `inside1234`, #1234: CreatePen's PS_INSIDEFRAME
+/// pens 1 to 12 wide, six boxes, turned 20, 30, 45 and 120 degrees,
+/// turned and scaled by 1.5, sheared, both arc directions; all 780
+/// Rectangles that move in): Windows does not transform the moved-in box.
+/// It rounds the call's box as ever, three corners and the fourth
+/// derived, and moves each corner by its own vector: the logical
+/// (-d, d) and (d, d) for the first two (d half the pen's width, the
+/// logical down negated for a figure drawn `clockwise`) where the
+/// transform's linear part puts them, in sixteenths, each coordinate
+/// rounded as floor(v + 3/4) (a fraction above a quarter goes up: turned
+/// 30 degrees a pen of 7 moves the top left corner by 20.497 and 76.497,
+/// (21,77); a pen of 11 by 32.21 and 120.21, (32,120)); the third and
+/// fourth corners by those negated, so every box of a pen has the same
+/// moves. A pen one pixel wide on the device leaves the box (turned or
+/// sheared; turned and scaled by 1.5 it moves it in), and so does a pen
+/// wider or higher than the logical box.
+fn inside_offsets(attrs: &DcAttrs, inset: f64, w: f64, h: f64, clockwise: bool) -> Option<(Q16, Q16)> {
+    if inset == 0.0 || 2.0 * inset > w || 2.0 * inset > h {
+        return None;
+    }
+    let o = to_device64(attrs, 0.0, 0.0);
+    let moved = |x: f64, y: f64| {
+        let p = to_device64(attrs, x, y);
+        ((p.0 - o.0) * 16.0, (p.1 - o.1) * 16.0)
+    };
+    // The pen's device width in sixteenths along the logical x axis, whole
+    // (a turn's float matrix is a hair off a length of 1). Not the y
+    // axis's: sheared by half of y, 1.118 long, a pen of 1 moves nothing
+    // (its determinant, 1, would fit too).
+    let ux = moved(1.0, 0.0);
+    if (2.0 * inset * ux.0.hypot(ux.1)).round() <= 16.0 {
+        return None;
+    }
+    let down = if clockwise { -inset } else { inset };
+    let round = |v: (f64, f64)| ((v.0 + 0.75).floor() as i64, (v.1 + 0.75).floor() as i64);
+    Some((round(moved(-inset, down)), round(moved(inset, down))))
 }
 
 /// The [`Oval`] of a [`turned_quad`]: C the middle of K0 and K2, U and V
@@ -939,7 +981,8 @@ fn add_round_rect(path: &mut Path, attrs: &DcAttrs, x1: i32, y1: i32, x2: i32, y
     if let Some(q) = oval.quad {
         // Under a turn each corner is built from the box's corner with
         // the corners' radii ([`Corners::round_rect`]; the call's box, also
-        // for a PS_INSIDEFRAME pen, which was not measured turned).
+        // for a PS_INSIDEFRAME pen, whose moved-in U and V it scales:
+        // measured, caps1032 `inside1234`, #1234, all 864 such RoundRects).
         let (w, h) = ((i64::from(x2) - i64::from(x1)).abs(), (i64::from(y2) - i64::from(y1)).abs());
         let (ew, eh) = (i64::from(ew).abs().min(w), i64::from(eh).abs().min(h));
         let radii = q.round_rect(ew, w, eh, h);

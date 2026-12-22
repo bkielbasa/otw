@@ -606,8 +606,8 @@ fn rects1196() -> Vec<Rect1196> {
 /// pen's pixels, the call's path, with a brush the pen's and the
 /// brush's pixels, and StrokeAndFillPath of the path.
 ///
-/// Not Windows' yet: dashed geometric pens (#1192); under a turn, a
-/// PS_INSIDEFRAME pen's corners a sixteenth off (#1234). A box a pixel
+/// Not Windows' yet: dashed geometric pens (#1192). Under a turn a
+/// PS_INSIDEFRAME pen's box is Windows' (#1234). A box a pixel
 /// wide, a PS_INSIDEFRAME path that is a line or a point and CreatePen's
 /// mitred corners under a turn are Windows' (#1235: a closed figure's
 /// sides are the flat cap's for a mitred pen), and so is
@@ -644,7 +644,7 @@ fn rectangles_with_wide_pens_are_windows_pixels() {
         "advanced inside: 4 4 4 2 2 2\nadvanced pen: 4 4 4 2 2 2\nadvanced roundj: 4 4 4 2 2 2\n",
         "clockwise inside: 4 4 4 2 2 2\nclockwise pen: 4 4 4 2 2 2\nclockwise roundj: 4 4 4 2 2 2\n",
         "map1.25,1.5 inside: 4 4 4 2 2 2\nmap1.25,1.5 pen: 4 4 4 2 2 2\nmap1.25,1.5 roundj: 4 4 4 2 2 2\n",
-        "rot30 inside: 4 1 1 2 0 0\nrot30 pen: 4 4 4 2 2 2\nrot30 roundj: 4 4 4 2 2 2\n",
+        "rot30 inside: 4 4 4 2 2 2\nrot30 pen: 4 4 4 2 2 2\nrot30 roundj: 4 4 4 2 2 2\n",
         "text bevel: 48 48 48 24 24 24\ntext cdash: 48 48 48 24 24 24\n",
         "text dash-flat: 3 0 3 3 0 3\ntext dashdot-square: 3 0 3 3 0 3\ntext dot-round: 3 0 3 3 0 3\n",
         "text inside: 48 48 48 24 24 24\ntext insideb: 48 48 48 24 24 24\ntext insidej: 48 48 48 24 24 24\ntext insidem: 48 48 48 24 24 24\n",
@@ -1017,6 +1017,7 @@ fn square_caps_and_a_curve_along_the_pens_edge_are_windows() {
 
 mod brush;
 mod dash;
+mod inside;
 mod null;
 mod poly;
 mod thin;
