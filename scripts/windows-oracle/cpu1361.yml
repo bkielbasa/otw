@@ -1,0 +1,54 @@
+# How x64 Windows' processor feature bits follow CPUID (#1361). Built once,
+# run on several windows-2025 and windows-2022 runners to land on different
+# processors (GitHub's x64 runners are Intel Xeon and AMD EPYC models).
+name: cpu1361
+on:
+  push:
+    branches: [ci-1361]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin | Out-Null
+          cl /nologo /W3 /MT cpu1361.c advapi32.lib /Febin/cpu1361.exe
+          if ($LASTEXITCODE) { exit 1 }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cpu1361-bin
+          path: scripts/windows-oracle/bin/*.exe
+  run:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        n: [1, 2, 3, 4, 5]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: cpu1361-bin
+          path: bin
+      - name: Run
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cmd /c "bin\cpu1361.exe > out\cpu1361.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\cpu1361.txt
+          (Get-CimInstance Win32_OperatingSystem).Caption + ' ' + (Get-CimInstance Win32_OperatingSystem).Version | Add-Content out\cpu1361.txt
+          Get-Content out\cpu1361.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cpu1361-${{ matrix.os }}-${{ matrix.n }}
+          path: out

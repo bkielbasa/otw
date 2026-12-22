@@ -83,10 +83,11 @@ pub(crate) fn forget_x64_machine() {
 }
 
 /// What stands in for an x64 machine's processor where no kernel said it
-/// (OTW hosted): windows-2025's Intel Xeon Platinum 8573C of run
-/// 50993517378 (family 6, model 207, stepping 2; 2300 MHz).
+/// (OTW hosted): windows-2025's Intel Xeon Platinum 8573C of runs
+/// 50993517378 and 51055947433 (family 6, model 207, stepping 2; 2300
+/// MHz), from its recorded CPUID as the kernel's is (#1361).
 pub fn x64_stand_in() -> X86Processor {
-    X86Processor::new("GenuineIntel", 0x000C_06F2, "INTEL(R) XEON(R) PLATINUM 8573C", 2300)
+    X86Processor::from_cpuid(crate::kernel::processor::xeon_8573c_cpuid, 2300)
 }
 
 /// The x64 machine's processor: the kernel's, else [`x64_stand_in`].
@@ -186,11 +187,6 @@ pub fn features(shared: &SharedState) -> u128 {
 /// x86 program 0.
 const ARM64_FEATURE_BITS: u32 = 0xA000_0001;
 
-/// ... on an x64 machine: the bits both x64 machines measured had (an
-/// Intel Xeon's 0xB19BBDFF, an AMD EPYC's 0xB8BBBDFF), to every program.
-/// Windows derives them from CPUID in ways not measured yet (#1361).
-pub const X64_FEATURE_BITS: u32 = 0xB19B_BDFF & 0xB8BB_BDFF;
-
 /// NtQuerySystemInformation(SystemProcessorInformation) (`native`:
 /// RtlGetNativeSystemInformation's, the machine's whatever the program):
 /// architecture, level, revision, the processors (MaximumProcessors) and
@@ -200,8 +196,8 @@ pub fn processor_information(shared: &SharedState, native: bool) -> Option<[u8; 
     let registers = arm().registers;
     let x64 = x64_machine();
     let (architecture, level, revision, bits) = match program(shared) {
-        Program::X86 if !on_arm64(shared) && !native => (0, x64.level(), x64.revision(), X64_FEATURE_BITS),
-        _ if !on_arm64(shared) => (9, x64.level(), x64.revision(), X64_FEATURE_BITS),
+        Program::X86 if !on_arm64(shared) && !native => (0, x64.level(), x64.revision(), x64.features),
+        _ if !on_arm64(shared) => (9, x64.level(), x64.revision(), x64.features),
         _ if native => (12, registers.level(), registers.revision(), ARM64_FEATURE_BITS),
         Program::Arm64 => (12, registers.level(), registers.revision(), ARM64_FEATURE_BITS),
         Program::X86 => (0, X86_LEVEL_REVISION.0 as u16, X86_LEVEL_REVISION.1 as u16, 0),
@@ -261,20 +257,27 @@ pub const SYSTEM_KEY: &str = "HKEY_LOCAL_MACHINE\\HARDWARE\\DESCRIPTION\\System"
 /// the registers programs read (`CP xxxx`), as Windows on ARM keeps them
 /// (testdata/arch1339-windows.txt, arch1345-windows.txt). On an x64
 /// machine (`arm64` false) x64 Windows' from CPUID: the identifier, the
-/// brand string, the vendor, the clock and the signature (the feature
-/// set and the microcode update values not yet, #1361).
+/// brand string, the vendor, the feature set, the clock and the
+/// signature; under Microsoft's hypervisor also the microcode update
+/// values as Windows Server 2025 has them there ([`x64_update_values`]).
 pub fn central_processor_values(arm64: bool) -> Vec<(String, Value)> {
     if !arm64 {
         let processor = x64_machine();
-        return vec![
+        let mut values = vec![
             ("Component Information".to_string(), Value::Raw(3, vec![0; 16])),
             ("Identifier".to_string(), Value::Sz(processor.identifier())),
             ("Configuration Data".to_string(), Value::Raw(9, [[0xFF; 8], [0; 8]].concat())),
             ("ProcessorNameString".to_string(), Value::Sz(processor.brand().to_string())),
             ("VendorIdentifier".to_string(), Value::Sz(processor.vendor().to_string())),
+            ("FeatureSet".to_string(), Value::Dword(processor.feature_set())),
             ("~MHz".to_string(), Value::Dword(processor.mhz)),
-            ("CPU Family Model Stepping".to_string(), Value::Dword(processor.signature)),
         ];
+        let update = if processor.hyper_v { x64_update_values(processor.vendor() == "GenuineIntel") } else { Vec::new() };
+        let (before, after) = update.split_at(update.len().min(3));
+        values.extend(before.iter().cloned());
+        values.push(("CPU Family Model Stepping".to_string(), Value::Dword(processor.signature)));
+        values.extend(after.iter().cloned());
+        return values;
     }
     let ArmMachine { registers, firmware } = arm();
     let mut values = vec![
@@ -291,6 +294,37 @@ pub fn central_processor_values(arm64: bool) -> Vec<(String, Value)> {
     }
     values.push(("ProcessorNameString".to_string(), Value::Sz(firmware.version().to_string())));
     values
+}
+
+/// The microcode update values of the CentralProcessor key, as Windows
+/// Server 2025 has them under Microsoft's hypervisor on every runner
+/// measured (testdata/cpu1361-windows.txt; the hypervisor does not tell
+/// the revision: 0xFFFFFFFF): an Intel processor (`intel`) differs from an
+/// AMD one in `Record Type`, `CPU Meta Data` and `Platform Specific Field
+/// 1`. The first three come before `CPU Family Model Stepping`. Elsewhere
+/// OTW leaves them out: the revision is MSR 0x8B's, which only the kernel
+/// could read and which it does not (#1361).
+pub fn x64_update_values(intel: bool) -> Vec<(String, Value)> {
+    let unknown = Value::Raw(3, vec![0xFF; 4]);
+    let intel = u32::from(intel);
+    [
+        ("Update Revision", unknown.clone()),
+        ("Patch Source", Value::Dword(1)),
+        ("Record Type", Value::Dword(1 + intel)),
+        ("CPU Meta Data", Value::Dword(intel)),
+        ("Firmware Record Version", Value::Dword(u32::MAX)),
+        ("Previous Record Version", Value::Dword(u32::MAX)),
+        ("Current Record Version", Value::Dword(u32::MAX)),
+        ("Preferred Record Version", Value::Dword(0)),
+        ("Patch Configuration Used", Value::Dword(0)),
+        ("Update Status", Value::Dword(6)),
+        ("Update Environment", Value::Dword(1)),
+        ("Previous Update Revision", unknown),
+        ("Platform Specific Field 1", Value::Dword(intel)),
+    ]
+    .into_iter()
+    .map(|(name, value)| (name.to_string(), value))
+    .collect()
 }
 
 /// `HARDWARE\DESCRIPTION\System`'s `Identifier` on an ARM64 machine.

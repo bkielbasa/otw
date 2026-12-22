@@ -519,9 +519,13 @@ fn kernel_main2_body(regions: &Vec<Region>) -> ! {
         firmware: info.firmware_processor.unwrap_or(otw_vm::kernel::processor::FirmwareProcessor::NONE),
     });
     // ... and as x64 Windows describes it, from its CPUID and the clock
-    // the time-stamp counter was measured to run at (#1346).
+    // the time-stamp counter was measured to run at (#1346); its feature
+    // bits XSTATE and XSAVEOPT only where the kernel saves with XSAVE (#1361).
     #[cfg(target_arch = "x86_64")]
-    otw_vm::win32::set_x64_machine(otw_vm::kernel::processor::X86Processor::from_cpuid(arch::cpuid, apic::tsc_mhz()));
+    otw_vm::win32::set_x64_machine(
+        otw_vm::kernel::processor::X86Processor::from_cpuid(arch::cpuid, apic::tsc_mhz())
+            .with_vector_state(unsafe { (&raw const arch::OTW_XSAVE).read() } != 0),
+    );
     // What programs asked to move or delete at this start (MoveFileEx with
     // MOVEFILE_DELAY_UNTIL_REBOOT, WININIT.INI), before any program runs.
     if drive_c.is_some() {

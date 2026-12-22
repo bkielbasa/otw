@@ -300,7 +300,7 @@ fn the_interpreters_cpuid_is_windows_on_arms_emulated_processor() {
 
 // ── #1345: the rest of what Windows on ARM tells a program of the processor ──
 
-use crate::kernel::processor::{ArmRegisters, FirmwareProcessor, X86Processor};
+use crate::kernel::processor::{kf, ArmRegisters, FirmwareProcessor, X86Processor};
 use crate::win32::processor::{self, ArmMachine};
 
 /// The lines of `section` in `text`.
@@ -359,10 +359,18 @@ impl Drop for Machine {
 
 /// windows-2025's AMD EPYC 9V74 of run 50987714019 (#1346), from what
 /// CPUID told its x64 program (leaves 0, 1 and 0x80000000-4) and its
-/// clock from the CentralProcessor key.
+/// clock from the CentralProcessor key; the leaves its feature bits
+/// follow as the same model gave them in run 51055947433 (#1361).
 pub(crate) fn epyc_9v74() -> X86Processor {
     let section = "windows-2025 x64";
-    let cpuid = |leaf: u32, _: u32| -> [u32; 4] {
+    let cpuid = |leaf: u32, subleaf: u32| -> [u32; 4] {
+        match (leaf, subleaf) {
+            (7, 0) => return [0x0000_0001, 0xF1BF_07A9, 0x0040_5FC6, 0x0000_0010],
+            (0xD, 1) => return [0x0000_000F, 0x0000_0990, 0x0000_1800, 0],
+            (0x8000_0001, _) => return [0x00A1_0F11, 0x4000_0000, 0x0040_03F3, 0x2FD3_FBFF],
+            (0x4000_0000, _) => return [0x4000_000C, 0x7263_694D, 0x666F_736F, 0x7648_2074],
+            _ => {}
+        }
         let line = WINDOWS.split(&format!("[{section}]")).nth(1).unwrap().lines().find_map(|l| l.strip_prefix(&format!("cpuid({leaf:#010x})=")).map(str::to_string));
         line.map_or([0; 4], |words| {
             let words: Vec<u32> = words.split(' ').map(hex).collect();
@@ -629,8 +637,8 @@ fn system_processor_information_is_x64_windows() {
             );
             let theirs = windows(section, &format!("{name}(1)"));
             assert_eq!(ours.split(" features=").next(), theirs.split(" features=").next(), "{section} {name}");
-            assert_eq!(features(&ours), processor::X64_FEATURE_BITS);
-            assert_eq!(features(&ours) & !features(&theirs), 0, "{section} {name}: only Windows' bits");
+            // Windows' bits from its CPUID, but RDFSBASE's (#1361).
+            assert_eq!(features(&ours), features(&theirs) & !kf::RDWRFSGSBASE, "{section} {name}");
         }
     }
     // The Intel Xeon, 4 processors, arch1345's buffers.
@@ -659,8 +667,9 @@ fn system_processor_information_is_x64_windows() {
 
 /// The CentralProcessor key on an x64 machine (#1346): the identifier,
 /// brand string, vendor, clock and signature from CPUID, as x64 Windows
-/// keeps them (its feature set and microcode update values not yet,
-/// #1361); `System`'s identifier "AT/AT COMPATIBLE".
+/// keeps them, with its feature set and, under Microsoft's hypervisor,
+/// the microcode update values (#1361); `System`'s identifier
+/// "AT/AT COMPATIBLE".
 #[test]
 fn the_central_processor_key_is_x64_windows() {
     let shown = |value: &processor::Value| match value {
@@ -672,9 +681,13 @@ fn the_central_processor_key_is_x64_windows() {
     let _x64 = Machine::x64(epyc_9v74());
     let ours: Vec<(String, String)> = processor::central_processor_values(false).iter().map(|(n, v)| (format!("reg.{n}"), shown(v))).collect();
     for section in X64_PROGRAMS {
+        // Windows' FeatureSet but RDFSBASE's bit (#1361).
         let theirs: Vec<(String, String)> = lines(WINDOWS, section)
             .filter(|(k, _)| k.starts_with("reg.") && ours.iter().any(|(name, _)| name == k))
-            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .map(|(k, v)| match k {
+                "reg.FeatureSet" => (k.to_string(), format!("REG_DWORD:{:#010x}", hex(v.trim_start_matches("REG_DWORD:")) & !kf::RDWRFSGSBASE)),
+                _ => (k.to_string(), v.to_string()),
+            })
             .collect();
         assert_eq!(ours, theirs, "{section}");
     }
@@ -688,6 +701,57 @@ fn the_central_processor_key_is_x64_windows() {
         assert_eq!(value("~MHz"), windows_1345(section, "cp.~MHz"));
         assert_eq!(windows_1345(section, "system.Identifier"), format!("REG_SZ:{}", processor::X64_SYSTEM_IDENTIFIER));
     }
+    // ... and as the same Xeon's key was in run 51055947433 (#1361;
+    // otw-kernel's testdata/cpu1361-windows.txt), its FeatureSet without
+    // RDFSBASE's bit.
+    let names: Vec<&str> = values.iter().map(|(n, _)| n.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "Component Information", "Identifier", "Configuration Data", "ProcessorNameString", "VendorIdentifier", "FeatureSet", "~MHz",
+            "Update Revision", "Patch Source", "Record Type", "CPU Family Model Stepping", "CPU Meta Data", "Firmware Record Version",
+            "Previous Record Version", "Current Record Version", "Preferred Record Version", "Patch Configuration Used", "Update Status",
+            "Update Environment", "Previous Update Revision", "Platform Specific Field 1",
+        ]
+    );
+    assert_eq!(value("FeatureSet"), format!("REG_DWORD:{:#010x}", 0x311B_3DFF & !kf::RDWRFSGSBASE));
+    for (name, theirs) in [
+        ("Update Revision", "type3:ffffffff"),
+        ("Patch Source", "REG_DWORD:0x00000001"),
+        ("Record Type", "REG_DWORD:0x00000002"),
+        ("CPU Family Model Stepping", "REG_DWORD:0x000c06f2"),
+        ("CPU Meta Data", "REG_DWORD:0x00000001"),
+        ("Firmware Record Version", "REG_DWORD:0xffffffff"),
+        ("Previous Record Version", "REG_DWORD:0xffffffff"),
+        ("Current Record Version", "REG_DWORD:0xffffffff"),
+        ("Preferred Record Version", "REG_DWORD:0x00000000"),
+        ("Patch Configuration Used", "REG_DWORD:0x00000000"),
+        ("Update Status", "REG_DWORD:0x00000006"),
+        ("Update Environment", "REG_DWORD:0x00000001"),
+        ("Previous Update Revision", "type3:ffffffff"),
+        ("Platform Specific Field 1", "REG_DWORD:0x00000001"),
+    ] {
+        assert_eq!(value(name), theirs, "{name}");
+    }
+}
+
+/// Off Microsoft's hypervisor (a kernel on bare metal, KVM, ...) the key
+/// has no microcode update values: OTW does not read the revision (#1361).
+#[test]
+fn the_central_processor_key_has_no_update_values_off_hyper_v() {
+    let bare = |leaf: u32, subleaf: u32| {
+        let mut words = crate::kernel::processor::xeon_8573c_cpuid(leaf, subleaf);
+        if leaf == 1 {
+            words[2] &= !(1 << 31);
+        }
+        words
+    };
+    let _x64 = Machine::x64(X86Processor::from_cpuid(bare, 2300));
+    let names: Vec<String> = processor::central_processor_values(false).into_iter().map(|(n, _)| n).collect();
+    assert_eq!(
+        names,
+        ["Component Information", "Identifier", "Configuration Data", "ProcessorNameString", "VendorIdentifier", "FeatureSet", "~MHz", "CPU Family Model Stepping"]
+    );
 }
 
 /// The CentralProcessor key's values are Windows on ARM's, in the 32- and
