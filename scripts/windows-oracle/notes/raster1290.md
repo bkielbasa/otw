@@ -1,7 +1,7 @@
 ---
 program: raster1290.c
-issues: [1290, 1394, 1415, 1427]
-prints: "for System, MS Sans Serif, Courier, MS Serif, Fixedsys and Terminal at six charsets: the font the mapper gives, and per call (TextOutW, ExtTextOutW with ETO_IGNORELANGUAGE and ETO_GLYPH_INDEX, DrawTextW, TabbedTextOutW, the extents, GetCharWidth32W, GetGlyphIndicesW, GetCharacterPlacementW, the A calls) whether each character the font lacks is its default character or linked; which code points make GDI link a line; round map1394: the face the mapper gives each raster name at nineteen charsets, heights, weights, italic, output precisions and qualities; round out1415: the face each lfOutPrecision 0 to 10 gives raster, TrueType and vector names, GetObject's LOGFONT of an HFONT, the stock fonts', NONCLIENTMETRICS' and EnumFontFamiliesExW's LOGFONTs; round enum1427: EnumFontFamiliesExW, EnumFontFamiliesW and EnumFontsW callback by callback for 66 names and every family, and what the callback's return value does"
+issues: [1290, 1394, 1415, 1425, 1427]
+prints: "for System, MS Sans Serif, Courier, MS Serif, Fixedsys and Terminal at six charsets: the font the mapper gives, and per call (TextOutW, ExtTextOutW with ETO_IGNORELANGUAGE and ETO_GLYPH_INDEX, DrawTextW, TabbedTextOutW, the extents, GetCharWidth32W, GetGlyphIndicesW, GetCharacterPlacementW, the A calls) whether each character the font lacks is its default character or linked; which code points make GDI link a line; round map1394: the face the mapper gives each raster name at nineteen charsets, heights, weights, italic, output precisions and qualities; round out1415: the face each lfOutPrecision 0 to 10 gives raster, TrueType and vector names, GetObject's LOGFONT of an HFONT, the stock fonts', NONCLIENTMETRICS' and EnumFontFamiliesExW's LOGFONTs; round enum1427: EnumFontFamiliesExW, EnumFontFamiliesW and EnumFontsW callback by callback for 66 names and every family, and what the callback's return value does; round stock1425: each stock font's face, TEXTMETRIC and extents on a DC, and those of a font made of its own LOGFONT"
 kept_as:
   - crates/otw-win32-core/src/win32/gdi/testdata/raster1290-windows.txt
   - crates/otw-win32-core/src/win32/gdi/testdata/raster1290-chars-windows.txt
@@ -9,6 +9,7 @@ kept_as:
   - crates/otw-win32-core/src/win32/ttfont/testdata/map1394-windows.txt
   - crates/otw-win32-core/src/win32/gdi/testdata/out1415-windows.txt
   - crates/otw-win32-core/src/win32/gdi/testdata/enum1427-windows.txt
+  - crates/otw-win32-core/src/win32/gdi/testdata/stock1425-windows.txt
 ---
 
 # raster1290: `raster1290.c`
@@ -177,3 +178,27 @@ Fluent Icons) and sets NTM_DSIG and NTM_TT_OPENTYPE on Segoe UI, which
 - A callback returning 0 stops it and the call returns 0; otherwise the
   call returns the last callback's value (7, -1); 1 where no callback
   was made (a name no font has).
+
+## Round stock1425 (#1425)
+
+Run 51157194528 (2026-12-22, Server 2025 and 2022, the step
+`raster1290.exe stock1425` alone on branch `ci-1425`; the two outputs
+are the same line for line, and a memory DC's the screen DC's). Server
+2025's kept as `gdi/testdata/stock1425-windows.txt`, replayed by
+`gdi/out_precision_tests.rs`.
+
+- What each stock font realizes to (GetTextFaceW; TEXTMETRICW height,
+  ascent, descent, internal and external leading, average and maximum
+  width; GetTextExtentPoint32W of "Hello, World" and "X"):
+  OEM_FIXED_FONT Terminal 12 10 2 0 0 8 8, 96 and 8;
+  ANSI_FIXED_FONT Courier 13 11 2 0 0 8 8, 96 and 8;
+  ANSI_VAR_FONT MS Sans Serif 13 11 2 2 0 5 11, 58 and 7;
+  SYSTEM_FONT and DEVICE_DEFAULT_FONT System 16 13 3 3 0 7 14 bold, 81
+  and 9; SYSTEM_FIXED_FONT Fixedsys 15 12 3 3 0 8 8, 96 and 8;
+  DEFAULT_GUI_FONT MS Shell Dlg 13 11 2 2 0 5 23, 58 and 7.
+- ANSI_VAR_FONT's and ANSI_FIXED_FONT's LOGFONT says 12 high; they are
+  the cell of 13, the smallest MS Sans Serif and Courier have (an
+  lfHeight of -12 to 13 picks it: hfont1255.c).
+- CreateFontIndirectW of a stock font's own LOGFONT (GetObjectW of the
+  stock object) realizes to the same font as the stock object, every
+  value the same.

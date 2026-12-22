@@ -46,6 +46,16 @@
  *   all cs N / allfam / allfonts: every family (an empty name, a NULL
  *       one): f type N "FACE" cs N wt N it N style "S" script "S"
  *
+ * Round stock1425 (#1425), `raster1290.exe stock1425`, prints only, for
+ * GetStockObject(10..17) but 15 selected into a screen DC, then (after
+ * `memdc`) into a memory DC:
+ *   real N got "FACE" tm HEIGHT ASCENT DESCENT INTERNAL EXTERNAL AVE MAX
+ *       wt WEIGHT it ITALIC cs CHARSET ptf N ext CX CY x CX CY obj SIZE lf ...
+ *       (GetTextFaceW, TEXTMETRICW, GetTextExtentPoint32W of
+ *        "Hello, World" and "X", GetObjectW's LOGFONTW)
+ *   copy N ... (the same of CreateFontIndirectW of the stock font's own
+ *        LOGFONTW)
+ *
  * Lines:
  *   cp ACP OEMCP
  *   font "FACE" cs CHARSET h HEIGHT got "FACE" tmcs N ptf N first N last N
@@ -769,8 +779,53 @@ static void enum1427(HDC dc) {
     printf("ret %d calls %d\n", r, d.calls);
 }
 
+/* Round stock1425: what each stock font realizes to on a screen DC, and
+ * what a font created from its own LOGFONT realizes to. */
+static void stock_tm(HDC dc, const char *tag, int s, HFONT font) {
+    HGDIOBJ old = SelectObject(dc, font);
+    WCHAR got[LF_FACESIZE] = {0};
+    GetTextFaceW(dc, LF_FACESIZE, got);
+    TEXTMETRICW tm = {0};
+    GetTextMetricsW(dc, &tm);
+    SIZE hello = {0}, x = {0};
+    GetTextExtentPoint32W(dc, L"Hello, World", 12, &hello);
+    GetTextExtentPoint32W(dc, L"X", 1, &x);
+    LOGFONTW lf = {0};
+    int size = GetObjectW(font, sizeof lf, &lf);
+    printf("%s %d got \"%ls\" tm %ld %ld %ld %ld %ld %ld %ld wt %ld it %d cs %d ptf %d ext %ld %ld x %ld %ld obj %d ", tag, s, got,
+           tm.tmHeight, tm.tmAscent, tm.tmDescent, tm.tmInternalLeading, tm.tmExternalLeading, tm.tmAveCharWidth, tm.tmMaxCharWidth,
+           tm.tmWeight, tm.tmItalic, tm.tmCharSet, tm.tmPitchAndFamily, hello.cx, hello.cy, x.cx, x.cy, size);
+    print_lf(&lf);
+    printf("\n");
+    SelectObject(dc, old);
+}
+
+static void stock1425(HDC dc) {
+    for (int s = 10; s <= 17; s++) {
+        HFONT stock = (HFONT)GetStockObject(s);
+        if (s == 15)
+            continue; /* DEFAULT_PALETTE */
+        stock_tm(dc, "real", s, stock);
+        LOGFONTW lf = {0};
+        GetObjectW(stock, sizeof lf, &lf);
+        HFONT copy = CreateFontIndirectW(&lf);
+        stock_tm(dc, "copy", s, copy);
+        DeleteObject(copy);
+    }
+}
+
 int main(int argc, char **argv) {
     HDC screen = GetDC(NULL);
+    if (argc > 1 && !strcmp(argv[1], "stock1425")) {
+        printf("cp %u %u\n", GetACP(), GetOEMCP());
+        stock1425(screen);
+        HDC mem = CreateCompatibleDC(screen);
+        printf("memdc\n");
+        stock1425(mem);
+        DeleteDC(mem);
+        ReleaseDC(NULL, screen);
+        return 0;
+    }
     HDC dc = CreateCompatibleDC(screen);
     BITMAPINFO bi = {0};
     bi.bmiHeader.biSize = sizeof bi.bmiHeader;

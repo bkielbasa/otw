@@ -271,11 +271,13 @@ fn out_tt_only_precis_is_no_raster_font_and_out_ps_only_precis_the_system_font()
     assert_eq!(lf("Arial", 238, 9).realized(), lf("Arial", 238, 9));
 }
 
-/// The stock fonts' LOGFONTs as GetObjectW gives them: their output and
-/// clip precisions and quality. (Their heights, widths and pitches are
-/// OTW's: 13 for ANSI_FIXED_FONT's and ANSI_VAR_FONT's 12, #1425.)
+/// The stock fonts' LOGFONTs as GetObjectW gives them, every field:
+/// OEM_FIXED_FONT Terminal 12 x 8, ANSI_FIXED_FONT Courier 12 x 9,
+/// ANSI_VAR_FONT MS Sans Serif 12 x 9, SYSTEM_FONT and
+/// DEVICE_DEFAULT_FONT System 16 x 7, SYSTEM_FIXED_FONT Fixedsys 15 x 8,
+/// their pitches and families, precisions and quality (#1415, #1425).
 #[test]
-fn the_stock_fonts_precisions_and_quality_are_windows() {
+fn the_stock_fonts_logfonts_are_windows() {
     let (ctx, mut memory) = (ApiContext::default(), Sparse::new(4));
     let mut checked = 0;
     for line in WINDOWS.lines().filter(|l| l.starts_with("stock ")) {
@@ -287,12 +289,145 @@ fn the_stock_fonts_precisions_and_quality_are_windows() {
         let windows = Fields { numbers: numbers(after(&words[0], "lf")), face: names[0].to_string() };
         let handle = call(&ctx, &mut memory, "GetStockObject", &[stock]);
         assert_eq!(call(&ctx, &mut memory, "GetObjectW", &[handle, 92, 0x400]), 92);
-        let got = fields_of(&memory.read_bytes(0x400, 92).unwrap(), true);
-        assert_eq!((&got.face, got.numbers[8..12].to_vec()), (&windows.face, windows.numbers[8..12].to_vec()), "stock {stock}");
-        assert_eq!(got.numbers[4], windows.numbers[4], "stock {stock}");
+        assert_eq!(fields_of(&memory.read_bytes(0x400, 92).unwrap(), true), windows, "stock {stock}");
+        assert_eq!(call(&ctx, &mut memory, "GetObjectA", &[handle, 60, 0x500]), 60);
+        assert_eq!(fields_of(&memory.read_bytes(0x500, 60).unwrap(), false), windows, "stock {stock}");
         checked += 1;
     }
     assert_eq!(checked, 7);
+}
+
+const STOCK: &str = include_str!("testdata/stock1425-windows.txt");
+
+/// A `real` or `copy` line of round stock1425: the stock font (or a font
+/// made from its own LOGFONT) on a DC: GetTextFaceW, TEXTMETRICW's
+/// height, ascent, descent, internal and external leading, average and
+/// maximum width, weight, the extents of "Hello, World" and "X".
+struct Realized {
+    copy: bool,
+    stock: u32,
+    face: String,
+    tm: [i32; 8],
+    hello: [i32; 2],
+    x: [i32; 2],
+}
+
+fn realized() -> Vec<Realized> {
+    let mut lines = Vec::new();
+    for line in STOCK.lines() {
+        if line == "memdc" {
+            break; // a memory DC's are the screen's, line for line
+        }
+        if !(line.starts_with("real ") || line.starts_with("copy ")) {
+            continue;
+        }
+        let (words, names) = quoted(line);
+        let got = &words[1];
+        let tm: [i32; 7] = numbers(after(got, "tm"));
+        lines.push(Realized {
+            copy: words[0][0] == "copy",
+            stock: words[0][1].parse().unwrap(),
+            face: names[0].to_string(),
+            tm: [tm[0], tm[1], tm[2], tm[3], tm[4], tm[5], tm[6], after(got, "wt")[0].parse().unwrap()],
+            hello: numbers(after(got, "ext")),
+            x: numbers(after(got, "x")),
+        });
+    }
+    lines
+}
+
+/// TEXTMETRICW's height, ascent, descent, internal and external leading,
+/// average and maximum width and weight.
+fn realized_tm(ctx: &ApiContext, memory: &mut Sparse, hdc: u32) -> [i32; 8] {
+    assert_eq!(call(ctx, memory, "GetTextMetricsW", &[hdc, 0xA00]), 1);
+    let tm = memory.read_bytes(0xA00, 60).unwrap();
+    let i = |at: usize| i32::from_le_bytes(tm[at..at + 4].try_into().unwrap());
+    [i(0), i(4), i(8), i(12), i(16), i(20), i(24), i(28)]
+}
+
+fn extent(ctx: &ApiContext, memory: &mut Sparse, hdc: u32, text: &str) -> [i32; 2] {
+    // (GetTextExtentPoint32A of the ASCII text: Windows measured the W
+    // call, whose extents of ASCII are the A call's.)
+    memory.write_bytes(0xC00, text.as_bytes()).unwrap();
+    assert_eq!(call(ctx, memory, "GetTextExtentPoint32A", &[hdc, 0xC00, text.len() as u32, 0xB00]), 1);
+    let size = memory.read_bytes(0xB00, 8).unwrap();
+    [i32::from_le_bytes(size[..4].try_into().unwrap()), i32::from_le_bytes(size[4..].try_into().unwrap())]
+}
+
+/// What each stock font draws with, and a font made by CreateFontIndirect
+/// of the stock font's own LOGFONT (programs do GetObject of the stock
+/// font, then CreateFontIndirect): on Windows the two are the same font
+/// (measured: raster1290.c round stock1425, #1425), and in OTW the same
+/// bitmap face. ANSI_VAR_FONT's and ANSI_FIXED_FONT's LOGFONT says 12
+/// high, the font they realize is the cell of 13 (`LogFont::drawn_cell`).
+/// Where OTW's bitmap face is the size of Windows' font (MS Sans Serif,
+/// System, MS Shell Dlg) its height, ascent, descent, average width,
+/// weight and the extents are Windows'; Courier's cell is Windows' height,
+/// drawn in OTW's proportional face. (Not yet Windows': the internal
+/// leading of the cell of 13, 3 for 2, the maximum widths, Terminal's
+/// cell of 11 for 12 and Fixedsys' 16 for 15, which OTW has no face of,
+/// and the fixed fonts' widths: #1428, #1455.)
+#[test]
+fn a_stock_font_and_a_font_of_its_logfont_realize_as_on_windows() {
+    let (ctx, mut memory) = (ApiContext::default(), Sparse::new(4));
+    let lines = realized();
+    assert_eq!(lines.len(), 14);
+    let mut wrong = Vec::new();
+    let mut real = std::collections::HashMap::new();
+    for line in &lines {
+        let handle = call(&ctx, &mut memory, "GetStockObject", &[line.stock]);
+        let hfont = if line.copy {
+            assert_eq!(call(&ctx, &mut memory, "GetObjectW", &[handle, 92, 0x400]), 92);
+            call(&ctx, &mut memory, "CreateFontIndirectW", &[0x400])
+        } else {
+            handle
+        };
+        let hdc = call(&ctx, &mut memory, "CreateCompatibleDC", &[0]);
+        call(&ctx, &mut memory, "SelectObject", &[hdc, hfont]);
+        let what = format!("{} {}", if line.copy { "copy" } else { "real" }, line.stock);
+        let face = text_face(&ctx, &mut memory, hdc);
+        let tm = realized_tm(&ctx, &mut memory, hdc);
+        let (hello, x) = (extent(&ctx, &mut memory, hdc, "Hello, World"), extent(&ctx, &mut memory, hdc, "X"));
+        if face != line.face {
+            wrong.push(format!("{what}: face {face} for {}", line.face));
+        }
+        let sized = matches!(line.stock, 11 | 12 | 13 | 14 | 17);
+        if sized && tm[..3] != line.tm[..3] {
+            wrong.push(format!("{what}: tm {:?} for {:?}", &tm[..3], &line.tm[..3]));
+        }
+        let drawn = matches!(line.stock, 12 | 13 | 14 | 17);
+        if drawn && ([tm[5], tm[7]], hello, x) != ([line.tm[5], line.tm[7]], line.hello, line.x) {
+            wrong.push(format!("{what}: average and weight {:?}, extents {hello:?} {x:?} for {:?} {:?} {:?}", [tm[5], tm[7]], [line.tm[5], line.tm[7]], line.hello, line.x));
+        }
+        let got = (face, tm, hello, x);
+        if line.copy {
+            assert_eq!(Some(&got), real.get(&line.stock), "{what}: the stock font's own");
+        } else {
+            real.insert(line.stock, got);
+        }
+        call(&ctx, &mut memory, "DeleteDC", &[hdc]);
+        if line.copy {
+            call(&ctx, &mut memory, "DeleteObject", &[hfont]);
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// MS Sans Serif and Courier at any lfHeight from -12 to 13 are drawn in
+/// the cell of 13, their smallest size (measured: hfont1255.c, #1255: the
+/// `pick` lines of both, tmHeight 13); 14 high is the face nearest it.
+#[test]
+fn ms_sans_serif_and_courier_are_never_smaller_than_their_cell_of_13() {
+    for name in ["MS Sans Serif", "Courier"] {
+        for height in (-12..=13).filter(|&h| h != 0) {
+            let lf = LogFont::named(name.as_bytes(), height, 400);
+            assert_eq!((lf.drawn_cell(), lf.face().height), (lf.cell_height().max(13), 13), "{name} {height}");
+        }
+    }
+    let terminal = LogFont { charset: 255, ..LogFont::named(b"Terminal", 8, 400) };
+    assert_eq!(terminal.drawn_cell(), 8, "Terminal has smaller sizes");
+    let greek = LogFont { charset: 161, ..LogFont::named(b"MS Sans Serif", 8, 400) };
+    assert_eq!(greek.drawn_cell(), 8, "not the raster font at GREEK_CHARSET");
 }
 
 /// Guest memory that keeps the LOGFONT each EnumFontFamilies callback

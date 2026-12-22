@@ -216,13 +216,14 @@ impl LogFont {
         }
     }
 
-    /// A stock font: `named`, with the output and clip precisions and
-    /// the quality GetObject gives for Windows' (measured: raster1290.c
-    /// round out1415, #1415: OUT_STRING_PRECIS for OEM_FIXED_FONT,
-    /// SYSTEM_FONT, DEVICE_DEFAULT_FONT and SYSTEM_FIXED_FONT, else
-    /// OUT_DEFAULT_PRECIS; CLIP_STROKE_PRECIS and PROOF_QUALITY).
-    fn stock(face: &[u8], height: i32, weight: i32, out_precision: u8) -> Self {
-        Self { out_precision, clip_precision: 2, quality: 2, ..Self::named(face, height, weight) }
+    /// A stock font: `named`, with the width, the output and clip
+    /// precisions, the quality and the pitch and family GetObject gives
+    /// for Windows' (measured: raster1290.c round out1415, #1415, #1425:
+    /// OUT_STRING_PRECIS for OEM_FIXED_FONT, SYSTEM_FONT,
+    /// DEVICE_DEFAULT_FONT and SYSTEM_FIXED_FONT, else OUT_DEFAULT_PRECIS;
+    /// CLIP_STROKE_PRECIS and PROOF_QUALITY).
+    fn stock(face: &[u8], height: i32, width: i32, weight: i32, out_precision: u8, pitch: u8) -> Self {
+        Self { width, out_precision, clip_precision: 2, quality: 2, pitch, ..Self::named(face, height, weight) }
     }
 
     /// Cell height in pixels, following the Win32 sign convention: negative
@@ -312,7 +313,7 @@ impl LogFont {
     /// (`ps_only`).
     pub fn realized(self) -> LogFont {
         if self.ps_only() {
-            LogFont::stock(b"System", 16, 700, 1)
+            LogFont::stock(b"System", 16, 7, 700, 1, 0x22)
         } else {
             self
         }
@@ -345,12 +346,24 @@ impl LogFont {
     /// The bitmap face GDI draws this font with: the System font's own
     /// face for "System" (it has one size, 16 pixels at 96 dpi, which
     /// Windows' font mapper picks for any height up to it), else the face
-    /// nearest its cell height and weight.
+    /// nearest its cell height (at least `smallest_cell`) and weight.
     pub fn face(&self) -> &'static FontFace {
         if self.face.eq_ignore_ascii_case(b"System") && self.cell_height() <= 16 {
             return gfx::system_face();
         }
-        gfx::pick_face(self.cell_height(), self.weight >= 600)
+        gfx::pick_face(self.drawn_cell(), self.weight >= 600)
+    }
+
+    /// The cell height the bitmap face is picked by: `cell_height`, but
+    /// at least 13 for MS Sans Serif and Courier, their smallest size,
+    /// which any lfHeight from -12 to 13 picks (measured:
+    /// scripts/windows-oracle/hfont1255.c, #1255; ANSI_VAR_FONT and
+    /// ANSI_FIXED_FONT, 12 high, and a font made of their LOGFONT are the
+    /// cell of 13: raster1290.c round stock1425, #1425).
+    pub fn drawn_cell(&self) -> i32 {
+        let name = crate::win32::unicode::ansi_to_string(&self.face);
+        let smallest = self.raster() && ["MS Sans Serif", "Courier"].iter().any(|n| n.eq_ignore_ascii_case(name.trim()));
+        if smallest { self.cell_height().max(13) } else { self.cell_height() }
     }
 
     /// The raster font a DC with these attributes draws this LOGFONT (as
@@ -954,21 +967,24 @@ impl Default for GdiState {
             (6, GdiObject::Pen(Pen::plain(0, 0, 0xFFFFFF))),
             (7, GdiObject::Pen(Pen::plain(0, 0, 0x000000))),
             (8, GdiObject::Pen(Pen::plain(5, 1, 0))),
-            // OEM_FIXED_FONT: Terminal at OEM_CHARSET (hfont1181.c).
-            (10, GdiObject::Font(LogFont { charset: 255, ..LogFont::stock(b"Terminal", 12, 400, 1) })),
-            (11, GdiObject::Font(LogFont::stock(b"Courier", 13, 400, 0))),
-            (12, GdiObject::Font(LogFont::stock(b"MS Sans Serif", 13, 400, 0))),
-            (13, GdiObject::Font(LogFont::stock(b"System", 16, 700, 1))),
-            (14, GdiObject::Font(LogFont::stock(b"System", 16, 700, 1))),
+            // The stock fonts' LOGFONTs as GetObject gives them on Windows
+            // (measured: scripts/windows-oracle/raster1290.c rounds out1415
+            // and stock1425, #1415, #1425). OEM_FIXED_FONT: Terminal at
+            // OEM_CHARSET (hfont1181.c). ANSI_FIXED_FONT and ANSI_VAR_FONT
+            // say 12 high and realize as the 13 pixel cell
+            // (`LogFont::smallest_cell`).
+            (10, GdiObject::Font(LogFont { charset: 255, ..LogFont::stock(b"Terminal", 12, 8, 400, 1, 0x31) })),
+            (11, GdiObject::Font(LogFont::stock(b"Courier", 12, 9, 400, 0, 0x01))),
+            (12, GdiObject::Font(LogFont::stock(b"MS Sans Serif", 12, 9, 400, 0, 0x02))),
+            (13, GdiObject::Font(LogFont::stock(b"System", 16, 7, 700, 1, 0x22))),
+            (14, GdiObject::Font(LogFont::stock(b"System", 16, 7, 700, 1, 0x22))),
             (15, GdiObject::Palette(default_palette())),
-            (16, GdiObject::Font(LogFont::stock(b"Fixedsys", 15, 400, 1))),
-            // DEFAULT_GUI_FONT: "MS Shell Dlg" 8, as on Windows XP and
-            // later (FontSubstitutes makes it Microsoft Sans Serif; GDI here
-            // draws it with OTW's bitmap face, `ttfont::BITMAP_STAND_INS`).
-            (
-                17,
-                GdiObject::Font(LogFont::named(b"MS Shell Dlg", -11, 400)),
-            ),
+            (16, GdiObject::Font(LogFont::stock(b"Fixedsys", 15, 8, 400, 1, 0x31))),
+            // DEFAULT_GUI_FONT: "MS Shell Dlg" 8, every byte field 0, as on
+            // Windows XP and later (FontSubstitutes makes it Microsoft Sans
+            // Serif; GDI here draws it with OTW's bitmap face,
+            // `ttfont::BITMAP_STAND_INS`).
+            (17, GdiObject::Font(LogFont { pitch: 0, ..LogFont::named(b"MS Shell Dlg", -11, 400) })),
             // DC_BRUSH and DC_PEN: drawn in the DC's colours.
             (18, GdiObject::Brush(Brush::Solid(0xFFFFFF))),
             (19, GdiObject::Pen(Pen::plain(0, 0, 0))),

@@ -70,7 +70,7 @@ pub(crate) fn textmetric_bytes(font: &LogFont) -> Vec<u8> {
 /// the average width 4 of 7, at two thirds 24 20 4 5 and 11).
 pub(crate) fn textmetric_bytes_on(device: &DeviceFont) -> Vec<u8> {
     let (font, face) = (&device.font, device.face);
-    let internal = (face.height - (font.cell_height() as f32 / 1.2) as i32).max(0);
+    let internal = (face.height - (font.drawn_cell() as f32 / 1.2) as i32).max(0);
     let (height, ascent) = device.cell();
     let mut bytes = Vec::with_capacity(56);
     for value in [
