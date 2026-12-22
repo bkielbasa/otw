@@ -537,6 +537,9 @@ fn local_signaled(sync: &SyncState, handle: u32, thread: u32) -> bool {
         Some(Object::Thread { exit, .. }) | Some(Object::Process { exit, .. }) => exit.is_some(),
         Some(Object::RemoteThread { id, .. }) => !crate::win32::tid::alive(*id),
         Some(Object::Timer { due, .. }) => due.is_some_and(|due| due <= sync.now),
+        // The pseudo handles of the current process and thread: both are
+        // running, so a wait on one is never over (#1363).
+        None if handle == 0xFFFF_FFFF || handle == 0xFFFF_FFFE => false,
         None => true,
     }
 }

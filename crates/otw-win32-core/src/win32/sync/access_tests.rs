@@ -20,8 +20,6 @@ const WINDOWS: &str = include_str!("../testdata/access1336-windows.txt");
 const OUT: u32 = 0x6200;
 const BUFFER: u32 = 0x6400;
 const WORKER: u32 = 0x40_2000;
-/// What a line tells instead of a pseudo handle's wait (`Lines::wait`).
-const PSEUDO_WAIT: &str = "wait not replayed";
 
 const THREAD_RIGHTS: &[(&str, u32)] = &[
     ("none", 0),
@@ -93,13 +91,7 @@ impl Lines<'_> {
         format!("{call} ret {value} err {error}")
     }
 
-    /// (Not of a pseudo handle, OTW's answer for its own process with
-    /// every right among them: a wait on one is over at once in OTW, on
-    /// Windows it waits for the thread or process to end, #1363.)
     fn wait(&mut self, handle: u64) -> String {
-        if handle == self.pseudo(-1) || handle == self.pseudo(-2) {
-            return PSEUDO_WAIT.to_string();
-        }
         let (value, error) = self.p.call("KERNEL32.dll", "WaitForSingleObject", &[handle, 0]);
         format!("wait 0x{:X} err {error}", value as u32)
     }
@@ -231,14 +223,6 @@ fn lines(wide: bool) -> Vec<String> {
 /// difference told.
 fn replay(ours: &[String]) {
     let windows: Vec<&str> = WINDOWS.lines().collect();
-    let windows: Vec<String> = windows
-        .iter()
-        .zip(ours)
-        .map(|(w, o)| match (o.ends_with(PSEUDO_WAIT), w.rfind("; wait ")) {
-            (true, Some(at)) => format!("{}; {PSEUDO_WAIT}", &w[..at]),
-            _ => w.to_string(),
-        })
-        .collect();
     let differ: Vec<String> = ours.iter().zip(&windows).filter(|(o, w)| o != w).map(|(o, w)| format!("\n ours: {o}\n Windows: {w}")).collect();
     assert!(differ.is_empty(), "{}", differ.concat());
     assert_eq!(ours.len(), windows.len());
