@@ -46,7 +46,10 @@ const STRINGS: [(&str, &str); 18] = [
     ("hebrew", "\u{5e9}\u{5dc}\u{5d5}\u{5dd}"),
     ("hebj", "\u{5d3}\u{5da}"),
     ("mark", "e\u{301}"),
-    ("markmid", "Ta\u{301}f"),
+    // usp1289.c's L"Ta\x0301f" is "Ta" U+301F: C's \x takes every hex
+    // digit after it, the f too (Windows' lines: two items, the second
+    // `hani`, eScript 22).
+    ("markmid", "Ta\u{301f}"),
     ("Vy", "Vyf"),
 ];
 
@@ -244,7 +247,7 @@ fn scriptplace_gives_each_run_its_first_a_and_last_c() {
     eprintln!("runs {runs}, ABC Windows' {same}, sum and end bearings Windows' {same_inputs}");
     assert_eq!(runs, 2016);
     // 504 while the glyphs' ABC was GetCharABCWidthsI's (#1413).
-    assert_eq!((same, same_inputs), (608, 608), "runs whose ABC is Windows'");
+    assert_eq!((same, same_inputs), (638, 638), "runs whose ABC is Windows'");
 }
 
 // ScriptPlaceOpenType's ABC and zero-width glyphs at a run's ends
@@ -449,7 +452,7 @@ fn both_place_calls_give_each_run_its_first_a_and_last_c() {
         return;
     }
     let mut count = std::collections::BTreeMap::<&str, (usize, usize, usize)>::new();
-    let mut refused = 0;
+    let mut zero_tags = 0;
     for ((face, italic, height, mode), case) in cases_1414() {
         let hdc = case_dc(&ctx, &mut memory, &face, italic, height, &mode);
         for run in case.iter().filter(|r| r.feat == "plain" || r.feat == "none") {
@@ -462,13 +465,10 @@ fn both_place_calls_give_each_run_its_first_a_and_last_c() {
             let entry = count.entry(if run.feat == "plain" { "ScriptPlace" } else { "ScriptPlaceOpenType" }).or_default();
             entry.0 += 1;
             let Some((hr, rtl, adv, abc, gabc)) = ours else { continue };
-            if hr != S_OK {
-                // A tag of 0, which Windows takes for the items it tags so
-                // (U+0301 alone, "/\", "W."), OTW refuses (#1444).
-                assert_eq!((hr, run.tag), (E_INVALIDARG, 0), "{face} {height} {mode} {}", run.name);
-                refused += 1;
-                continue;
-            }
+            // Every HRESULT S_OK, as on Windows: a tag of 0 too, taken for
+            // the items tagged so (U+0301 alone, "/\", "W.", #1444).
+            assert_eq!(hr, S_OK, "{face} {height} {mode} {} tag {:08x}", run.name, run.tag);
+            zero_tags += usize::from(run.tag == 0 && run.feat == "none");
             let reversed = rtl && !run.logical;
             assert_eq!(abc, item_chain::run_abc(&gabc, adv.iter().sum(), reversed), "{face} {height} {mode} {:?}", run);
             entry.1 += usize::from(abc == run.abc);
@@ -479,9 +479,9 @@ fn both_place_calls_give_each_run_its_first_a_and_last_c() {
             }
         }
     }
-    eprintln!("{count:?}, refused {refused}");
+    eprintln!("{count:?}, tag 0 {zero_tags}");
     // (runs, ABC Windows', sum and end bearings Windows').
-    assert_eq!(count["ScriptPlace"], (3552, 1112, 1112));
-    assert_eq!(count["ScriptPlaceOpenType"], (3552, 946, 946));
-    assert_eq!(refused, 480, "ScriptPlaceOpenType runs of a tag of 0 OTW refuses");
+    assert_eq!(count["ScriptPlace"], (3552, 1142, 1142));
+    assert_eq!(count["ScriptPlaceOpenType"], (3552, 1142, 1142));
+    assert_eq!(zero_tags, 480, "ScriptPlaceOpenType runs of a tag of 0, refused before #1444");
 }

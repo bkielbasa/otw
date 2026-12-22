@@ -957,6 +957,8 @@ mod edit_tests;
 #[cfg(test)]
 mod run_abc_tests;
 #[cfg(test)]
+mod open_type_calls_tests;
+#[cfg(test)]
 mod glyph_abc_tests;
 #[cfg(test)]
 mod measured_kern_tests;

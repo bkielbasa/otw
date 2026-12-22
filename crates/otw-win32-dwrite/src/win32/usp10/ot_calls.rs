@@ -169,40 +169,48 @@ pub(super) fn tag_value(tag: opentype::Tag) -> u32 {
 pub(super) fn script_shape_open_type(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> u32 {
     let (hdc, psc, psa, script, lang) = (a[0] as u32, a[1], a[2], tag(a[3]), tag(a[4]));
     let (chars, count, max_glyphs, clusters_at, props_at, glyphs_at, glyph_props_at, count_at) = (a[8], a[9] as u32 as i32, a[10] as u32 as i32, a[11], a[12], a[13], a[14], a[15]);
-    // Windows refuses a script tag of 0 (measured, #829: E_INVALIDARG
-    // from ScriptShapeOpenType and ScriptPlaceOpenType alike, whatever the
-    // ranges; `latn`, or the tag ScriptItemizeOpenType gave, is taken).
-    if glyph_props_at == 0 || count_at == 0 || count < 0 || chars == 0 || script == [0; 4] {
+    if glyph_props_at == 0 || count_at == 0 || count < 0 || chars == 0 || !tag_taken(memory, psa, script) {
         return E_INVALIDARG;
     }
     if count > max_glyphs {
         return E_OUTOFMEMORY;
     }
-    let font = match cache_font(ctx, memory, hdc, psc) {
-        Ok(font) => font,
-        Err(hr) => return hr,
-    };
-    if clusters_at == 0 {
-        return E_FAIL;
-    }
-    let analysis = item_analysis(ctx, memory, hdc, psc, psa);
-    let text = read_u16s(memory, chars, count as usize);
     let ranges = read_ranges(memory, a[5], a[6], a[7] as u32 as i32);
-    let shaped = match shape_run(&font, &text, analysis, script, lang, &ranges) {
-        Ok((shaped, _)) => shaped,
+    let (text, shaped) = match item_chain::shape_item(ctx, memory, hdc, psc, psa, chars, count, max_glyphs, clusters_at, (script, lang, &ranges)) {
+        Ok(run) => run,
         Err(hr) => return hr,
     };
-    if shaped.glyphs.len() > max_glyphs as usize {
-        return E_OUTOFMEMORY;
-    }
     write_u16s(memory, glyphs_at, &shaped.glyphs.iter().map(|g| g.glyph).collect::<Vec<u16>>());
     write_u16s(memory, clusters_at, &shaped.clusters);
     // SCRIPT_GLYPHPROP: the SCRIPT_VISATTR and a reserved WORD.
     write_u16s(memory, glyph_props_at, &shaped.visattrs.iter().flat_map(|&v| [v, 0]).collect::<Vec<u16>>());
-    // SCRIPT_CHARPROP: fCanGlyphAlone, set for none.
-    write_u16s(memory, props_at, &vec![0u16; text.len()]);
+    write_u16s(memory, props_at, &text.iter().map(|&c| char_prop(c)).collect::<Vec<u16>>());
     write_u32(memory, count_at, shaped.glyphs.len() as u32);
     S_OK
+}
+
+/// A character's SCRIPT_CHARPROP: fCanGlyphAlone, set for the space
+/// alone (on Windows, usp1289.exe 1444 and 1456, #1456: U+0020 in a
+/// space item and after a comma, on TrueType and bitmap faces; not a
+/// letter, digit, mark, U+00A0, a tab or a control character).
+fn char_prop(c: u16) -> u16 {
+    u16::from(c == 0x20)
+}
+
+/// Whether ScriptShapeOpenType and ScriptPlaceOpenType take script tag
+/// `tag` for the item at `psa` (0: none, eScript 0). On Windows
+/// (usp1289.exe 1444, run 51176336529, Server 2025 and 2022; #1444) an
+/// item whose own tag (ScriptItemizeOpenType's, `item_tag`) is 0 takes
+/// any tag, 0, `arab` and `DFLT` too: spaces, digits, "." "/" "(",
+/// marks alone, control characters, a private-use character. Any other
+/// item takes its own tag alone; 0, `DFLT` or another script's real tag
+/// is E_INVALIDARG (#829 measured 0 on a Latin item). A bare analysis of
+/// each eScript is the same: 0 is taken for exactly the scripts whose
+/// items are tagged 0, whatever the font and text.
+pub(super) fn tag_taken(memory: &mut dyn GuestMemory, psa: u64, tag: opentype::Tag) -> bool {
+    let script = if psa != 0 { Analysis(read_u32(memory, psa)).script() } else { script::UNDEFINED };
+    let own = item_tag(script);
+    own == [0; 4] || own == tag
 }
 
 /// ScriptPlaceOpenType(hdc, psc, psa, tagScript, tagLangSys,
@@ -213,23 +221,27 @@ pub(super) fn script_shape_open_type(ctx: &ApiContext, memory: &mut dyn GuestMem
 pub(super) fn script_place_open_type(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> u32 {
     let (hdc, psc, psa, script, lang) = (a[0] as u32, a[1], a[2], tag(a[3]), tag(a[4]));
     let (glyphs_at, props_at, count, advances_at, offsets_at, abc_at) = (a[12], a[13], a[14] as u32 as i32, a[15], a[16], a[17]);
-    if props_at == 0 || advances_at == 0 || script == [0; 4] {
+    if props_at == 0 || advances_at == 0 || !tag_taken(memory, psa, script) {
         return E_INVALIDARG;
     }
     if offsets_at == 0 {
         return E_FAIL;
     }
-    let font = match cache_font(ctx, memory, hdc, psc) {
-        Ok(font) => font,
-        Err(hr) => return hr,
-    };
     let count = count.max(0) as usize;
-    let analysis = item_analysis(ctx, memory, hdc, psc, psa);
     let glyphs = read_u16s(memory, glyphs_at, count);
     let visattrs: Vec<u16> = read_u16s(memory, props_at, count * 2).chunks(2).map(|c| c[0]).collect();
     let ranges = read_ranges(memory, a[5], a[6], a[7] as u32 as i32);
-    let mut features: Vec<opentype::Tag> = if shaping::ranges_replace_defaults(analysis.script(), ranges.len()) { Vec::new() } else { shaping::default_gpos(analysis.script()).to_vec() };
-    for (_, records) in &ranges {
+    // ScriptPlace's ABC rule too (#1414: in all runs of usp1289.exe 1414
+    // the two calls give the same ABC, kern on, off or the default).
+    item_chain::place_glyphs(ctx, memory, hdc, psc, psa, &glyphs, &visattrs, Some((script, lang, &ranges)), (advances_at, offsets_at, abc_at))
+}
+
+/// ScriptPlaceOpenType's GPOS features for its ranges: the script's
+/// defaults (none when ranges replace them), a feature a range turns on
+/// added, one every range turns off taken out.
+pub(super) fn range_features(script: u16, ranges: &shaping::Ranges) -> Vec<opentype::Tag> {
+    let mut features: Vec<opentype::Tag> = if shaping::ranges_replace_defaults(script, ranges.len()) { Vec::new() } else { shaping::default_gpos(script).to_vec() };
+    for (_, records) in ranges {
         for &(t, param) in records {
             if param != 0 && !features.contains(&t) {
                 features.push(t);
@@ -239,32 +251,7 @@ pub(super) fn script_place_open_type(ctx: &ApiContext, memory: &mut dyn GuestMem
     if !ranges.is_empty() {
         features.retain(|&t| !ranges.iter().all(|(_, records)| records.iter().any(|&(r, p)| r == t && p == 0)));
     }
-    let mut advances = Vec::with_capacity(count);
-    let mut abcs = Vec::with_capacity(count);
-    for (&glyph, &attr) in glyphs.iter().zip(&visattrs) {
-        if attr & ZERO_WIDTH != 0 {
-            abcs.push(item_chain::zero_width_abc(&font, glyph, analysis));
-            advances.push(0);
-            continue;
-        }
-        let (abc, advance) = if analysis.no_glyph_index() {
-            let width = char_advance(ctx, hdc, &font, glyph);
-            ((0, width, 0), width)
-        } else {
-            (glyph_abc(&font, glyph), glyph_advance(&font, glyph))
-        };
-        abcs.push(abc);
-        advances.push(advance);
-    }
-    let offsets = place_run(&font, &glyphs, &visattrs, analysis, script, lang, &features, &mut advances);
-    write_i32s(memory, advances_at, &advances);
-    write_i32s(memory, offsets_at, &offsets.iter().flat_map(|&(du, dv)| [du, dv]).collect::<Vec<i32>>());
-    // ScriptPlace's rule (#1414: in all runs of usp1289.exe 1414 the two
-    // calls give the same ABC, kern on, off or the default).
-    if abc_at != 0 {
-        write_i32s(memory, abc_at, &item_chain::run_abc(&abcs, advances.iter().sum(), analysis.reversed()));
-    }
-    S_OK
+    features
 }
 
 /// A font's script tag for `psa` and `asked`: the asked one, else the

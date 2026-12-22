@@ -72,12 +72,32 @@ pub(super) fn script_shape(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[
     if count > max_glyphs {
         return E_OUTOFMEMORY;
     }
-    let font = match cache_font(ctx, memory, hdc, psc) {
-        Ok(font) => font,
+    let shaped = match shape_item(ctx, memory, hdc, psc, psa, chars, count, max_glyphs, clusters_at, ([0; 4], [0; 4], &[])) {
+        Ok((_, shaped)) => shaped,
         Err(hr) => return hr,
     };
+    write_u16s(memory, glyphs_at, &shaped.glyphs.iter().map(|g| g.glyph).collect::<Vec<u16>>());
+    write_u16s(memory, clusters_at, &shaped.clusters);
+    write_u16s(memory, visattrs_at, &shaped.visattrs);
+    write_u32(memory, count_at, shaped.glyphs.len() as u32);
+    S_OK
+}
+
+/// The OpenType script tag, language tag and ranges a shaping or placing
+/// call asks for (ScriptShape and ScriptPlace: none of them).
+pub(super) type Asked<'a> = (opentype::Tag, opentype::Tag, &'a shaping::Ranges);
+
+/// ScriptShape's and ScriptShapeOpenType's run of the `count` characters
+/// at `chars` (the text and its shaping; the OpenType call's tags and
+/// ranges in `asked`). One path for both: on Windows ScriptShapeOpenType
+/// with a tag it takes gives ScriptShape's glyphs, clusters and visual
+/// attributes on every item measured, on TrueType and bitmap faces alike
+/// (usp1289.exe 1444 and 1456, #1444, #1456).
+#[allow(clippy::too_many_arguments)]
+pub(super) fn shape_item(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, psc: u64, psa: u64, chars: u64, count: i32, max_glyphs: i32, clusters_at: u64, asked: Asked) -> Result<(Vec<u16>, Shaped), u32> {
+    let font = cache_font(ctx, memory, hdc, psc)?;
     if clusters_at == 0 {
-        return E_FAIL;
+        return Err(E_FAIL);
     }
     // A raster font has no glyph indices: its glyphs are the characters'
     // codes. Windows leaves the item's fNoGlyphIndex as it was (measured,
@@ -87,25 +107,19 @@ pub(super) fn script_shape(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[
     let text = read_u16s(memory, chars, count as usize);
     let raster = cache_raster(ctx, memory, hdc, psc);
     if raster.is_some() && raster_lacks_script(analysis.script()) {
-        return shaping::USP_E_SCRIPT_NOT_IN_FONT;
+        return Err(shaping::USP_E_SCRIPT_NOT_IN_FONT);
     }
-    let mut shaped = match shape_run(&font, &text, analysis, [0; 4], [0; 4], &[]) {
-        Ok((shaped, _)) => shaped,
-        Err(hr) => return hr,
-    };
+    let (tag, lang, ranges) = asked;
+    let (mut shaped, _) = shape_run(&font, &text, analysis, tag, lang, ranges)?;
     if shaped.glyphs.len() > max_glyphs as usize {
-        return E_OUTOFMEMORY;
+        return Err(E_OUTOFMEMORY);
     }
     if let Some(face) = &raster {
         for (glyph, &attr) in shaped.glyphs.iter_mut().zip(&shaped.visattrs) {
             glyph.glyph = raster_glyph(&face.font, glyph.glyph, attr & ZERO_WIDTH != 0);
         }
     }
-    write_u16s(memory, glyphs_at, &shaped.glyphs.iter().map(|g| g.glyph).collect::<Vec<u16>>());
-    write_u16s(memory, clusters_at, &shaped.clusters);
-    write_u16s(memory, visattrs_at, &shaped.visattrs);
-    write_u32(memory, count_at, shaped.glyphs.len() as u32);
-    S_OK
+    Ok((text, shaped))
 }
 
 /// A character's advance in a font or, when it has none of it, in the
@@ -126,14 +140,29 @@ pub(super) fn script_place(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[
     if offsets_at == 0 {
         return E_FAIL;
     }
+    let count = count.max(0) as usize;
+    let glyphs = read_u16s(memory, glyphs_at, count);
+    let visattrs = read_u16s(memory, visattrs_at, count);
+    place_glyphs(ctx, memory, hdc, psc, psa, &glyphs, &visattrs, None, (advances_at, offsets_at, abc_at))
+}
+
+/// ScriptPlace's and ScriptPlaceOpenType's advances, offsets and ABC of
+/// `glyphs` (with their SCRIPT_VISATTRs) out to (advances, offsets, abc;
+/// abc 0: none). `asked` is the OpenType call's tags and ranges, whose
+/// features it turns on and off (`range_features`); None for ScriptPlace,
+/// the script's default features. One path for both: on Windows
+/// ScriptPlaceOpenType with a tag it takes gives ScriptPlace's numbers
+/// on every item measured, bitmap faces too (usp1289.exe 1414, 1444 and
+/// 1456; #1414, #1444, #1456).
+#[allow(clippy::too_many_arguments)]
+pub(super) fn place_glyphs(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, psc: u64, psa: u64, glyphs: &[u16], visattrs: &[u16], asked: Option<Asked>, out: (u64, u64, u64)) -> u32 {
+    let (advances_at, offsets_at, abc_at) = out;
     let font = match cache_font(ctx, memory, hdc, psc) {
         Ok(font) => font,
         Err(hr) => return hr,
     };
-    let count = count.max(0) as usize;
+    let count = glyphs.len();
     let analysis = item_analysis(ctx, memory, hdc, psc, psa);
-    let glyphs = read_u16s(memory, glyphs_at, count);
-    let visattrs = read_u16s(memory, visattrs_at, count);
     let mut abcs = Vec::with_capacity(count);
     let mut advances = Vec::with_capacity(count);
     // fNoGlyphIndex on a raster font: the characters' advances in its
@@ -143,7 +172,7 @@ pub(super) fn script_place(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[
     // the cache was first used on realized it (#1376). The glyphs are
     // bytes, each placed as its character (`raster_placed_char`, #1442).
     let raster = if analysis.no_glyph_index() { cache_raster(ctx, memory, hdc, psc).map(|face| gdi::mixed::each_advance_in(ctx, &face, &glyphs.iter().map(|&g| raster_placed_char(&face.font, g)).collect::<Vec<u16>>())) } else { None };
-    for (k, (&glyph, &attr)) in glyphs.iter().zip(&visattrs).enumerate() {
+    for (k, (&glyph, &attr)) in glyphs.iter().zip(visattrs).enumerate() {
         if attr & ZERO_WIDTH != 0 {
             abcs.push(zero_width_abc(&font, glyph, analysis));
             advances.push(0);
@@ -165,7 +194,11 @@ pub(super) fn script_place(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[
         abcs.push(abc);
         advances.push(advance);
     }
-    let offsets = place_run(&font, &glyphs, &visattrs, analysis, [0; 4], [0; 4], shaping::default_gpos(analysis.script()), &mut advances);
+    let (tag, lang, features) = match asked {
+        Some((tag, lang, ranges)) => (tag, lang, range_features(analysis.script(), ranges)),
+        None => ([0; 4], [0; 4], shaping::default_gpos(analysis.script()).to_vec()),
+    };
+    let offsets = place_run(&font, glyphs, visattrs, analysis, tag, lang, &features, &mut advances);
     write_i32s(memory, advances_at, &advances);
     write_i32s(memory, offsets_at, &offsets.iter().flat_map(|&(du, dv)| [du, dv]).collect::<Vec<i32>>());
     if abc_at != 0 {

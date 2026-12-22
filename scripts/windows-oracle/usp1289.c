@@ -1636,6 +1636,16 @@ int main(int argc, char **argv) {
         round14(dc, atoi(argv[2]));
         return 0;
     }
+    if (argc > 1 && strcmp(argv[1], "1456") == 0) {
+        void round56(HDC dc);
+        round56(dc);
+        return 0;
+    }
+    if (argc > 1 && strcmp(argv[1], "1444") == 0) {
+        void round44(HDC dc);
+        round44(dc);
+        return 0;
+    }
     printf("dpi %d %d\n", GetDeviceCaps(dc, LOGPIXELSX), GetDeviceCaps(dc, LOGPIXELSY));
     if (argc > 1 && strcmp(argv[1], "1366") == 0) {
         round66(dc);
@@ -1976,4 +1986,227 @@ static void round42(HDC dc) {
             SelectObject(dc, old);
             DeleteObject(font);
         }
+}
+
+/* `usp1289.exe 1456` (#1456) and `usp1289.exe 1444` (#1444):
+ * ScriptShapeOpenType and ScriptPlaceOpenType beside ScriptShape and
+ * ScriptPlace, each call with a fresh cache:
+ *   font "FACE" h HEIGHT
+ *   str CODE,CODE.. items N
+ *   item K at P len L tag HEX script E rtl R props HEX HEX
+ *     (ScriptItemizeOpenType's item and tag; SCRIPT_PROPERTIES of eScript
+ *      as its two DWORDs)
+ *   s shape HR n G g G.. c C.. v V.. place HR adv A.. off DU,DV.. abc A B C
+ *     (ScriptShape, then ScriptPlace when it is S_OK; v each SCRIPT_VISATTR
+ *      as a hex WORD)
+ *   o TAG shape HR n G g G.. c C.. cp CP.. gp V.. place HR adv .. off .. abc ..
+ *     (ScriptShapeOpenType with the tag, no language and no ranges, then
+ *      ScriptPlaceOpenType when it is S_OK; cp each SCRIPT_CHARPROP and gp
+ *      each SCRIPT_GLYPHPROP's sva, hex WORDs)
+ * 1456: the nine bitmap faces of round 1442 at lfHeight 0, -12 and -18,
+ * round 1442's sixteen characters alone, U+4E00 (missing), U+0001 (a
+ * control character), "A\x2022\xe9" and "Hello, World"; each item with
+ * its own tag, 0 and 'latn'.
+ * 1444: Arial, Times New Roman, Segoe UI and MS Sans Serif at -16, a
+ * spread of items, each with tag 0, its own tag, a wrong one ('arab', or
+ * 'latn' on an Arabic item) and 'DFLT'; then for every eScript of
+ * ScriptGetProperties a bare SCRIPT_ANALYSIS of it on "a", U+0301 and
+ * U+05E9:
+ *   e E props HEX HEX t CODE s HR o0 HR HR ol HR HR
+ *     (ScriptShape; ScriptShapeOpenType and ScriptPlaceOpenType with tag
+ *      0 and with 'latn')
+ */
+#define TAG_LATN 0x6e74616cUL
+#define TAG_ARAB 0x62617261UL
+#define TAG_DFLT 0x544c4644UL
+
+static void words56(const char *name, const WORD *w, int n, int hex) {
+    printf(" %s", name);
+    for (int i = 0; i < n; i++)
+        printf(hex ? " %04x" : " %u", (unsigned)w[i]);
+}
+
+static void placed56(HRESULT pl, int ng, const int *adv, const GOFFSET *off, const ABC *abc) {
+    printf(" place %08lx", (unsigned long)pl);
+    if (pl != S_OK)
+        return;
+    printf(" adv");
+    for (int i = 0; i < ng; i++)
+        printf(" %d", adv[i]);
+    printf(" off");
+    for (int i = 0; i < ng; i++)
+        printf(" %d,%d", off[i].du, off[i].dv);
+    printf(" abc %d %u %d", abc->abcA, abc->abcB, abc->abcC);
+}
+
+static void plain56(HDC dc, const wchar_t *t, int n, SCRIPT_ANALYSIS a) {
+    WORD g[64] = {0}, c[64] = {0}, v[64];
+    SCRIPT_VISATTR va[64];
+    int ng = 0, adv[64] = {0};
+    GOFFSET off[64] = {0};
+    ABC abc = {0};
+    SCRIPT_CACHE sc = NULL;
+    HRESULT sh = ScriptShape(dc, &sc, t, n, 64, &a, g, c, va, &ng);
+    printf("  s shape %08lx", (unsigned long)sh);
+    if (sh == S_OK) {
+        for (int i = 0; i < ng; i++)
+            memcpy(&v[i], &va[i], 2);
+        printf(" n %d", ng);
+        words56("g", g, ng, 0);
+        words56("c", c, n, 0);
+        words56("v", v, ng, 1);
+        HRESULT pl = ScriptPlace(dc, &sc, g, ng, va, &a, adv, off, &abc);
+        placed56(pl, ng, adv, off, &abc);
+    }
+    printf("\n");
+    ScriptFreeCache(&sc);
+}
+
+static void ot56(HDC dc, const wchar_t *t, int n, SCRIPT_ANALYSIS a, OPENTYPE_TAG tag) {
+    WORD g[64] = {0}, c[64] = {0}, cpw[64], gpw[64];
+    SCRIPT_CHARPROP cp[64];
+    SCRIPT_GLYPHPROP gp[64];
+    int ng = 0, adv[64] = {0};
+    GOFFSET off[64] = {0};
+    ABC abc = {0};
+    SCRIPT_CACHE sc = NULL;
+    memset(cp, 0, sizeof cp);
+    memset(gp, 0, sizeof gp);
+    HRESULT sh = ScriptShapeOpenType(dc, &sc, &a, tag, 0, NULL, NULL, 0, t, n, 64, c, cp, g, gp, &ng);
+    printf("  o %08lx shape %08lx", (unsigned long)tag, (unsigned long)sh);
+    if (sh == S_OK) {
+        for (int i = 0; i < n; i++)
+            memcpy(&cpw[i], &cp[i], 2);
+        for (int i = 0; i < ng; i++)
+            memcpy(&gpw[i], &gp[i].sva, 2);
+        printf(" n %d", ng);
+        words56("g", g, ng, 0);
+        words56("c", c, n, 0);
+        words56("cp", cpw, n, 1);
+        words56("gp", gpw, ng, 1);
+        HRESULT pl = ScriptPlaceOpenType(dc, &sc, &a, tag, 0, NULL, NULL, 0, t, c, cp, n, g, gp, ng, adv, off, &abc);
+        placed56(pl, ng, adv, off, &abc);
+    }
+    printf("\n");
+    ScriptFreeCache(&sc);
+}
+
+static void props56(int e) {
+    const SCRIPT_PROPERTIES **sp = NULL;
+    int ns = 0;
+    DWORD d[2] = {0, 0};
+    ScriptGetProperties(&sp, &ns);
+    if (e >= 0 && e < ns)
+        memcpy(d, sp[e], sizeof d);
+    printf(" props %08lx %08lx", (unsigned long)d[0], (unsigned long)d[1]);
+}
+
+/* Each item of `t`: its tag and analysis, ScriptShape and ScriptPlace,
+ * then the OpenType pair with each tag of `which` (0 the item's own tag,
+ * 1 zero, 2 'latn', 3 a wrong one, 4 'DFLT'). */
+static void items56(HDC dc, const wchar_t *t, int n, const int *which, int nw) {
+    SCRIPT_ITEM items[64];
+    OPENTYPE_TAG tags[64];
+    int count = 0;
+    printf("str");
+    for (int i = 0; i < n; i++)
+        printf("%s%04x", i ? "," : " ", (unsigned)t[i]);
+    HRESULT hr = ScriptItemizeOpenType(t, n, 63, NULL, NULL, items, tags, &count);
+    printf(" items %d", hr == S_OK ? count : -1);
+    printf("\n");
+    if (hr != S_OK)
+        return;
+    for (int k = 0; k < count; k++) {
+        SCRIPT_ANALYSIS a = items[k].a;
+        int at = items[k].iCharPos, len = items[k + 1].iCharPos - at;
+        printf(" item %d at %d len %d tag %08lx script %u rtl %u", k, at, len, (unsigned long)tags[k], (unsigned)a.eScript, (unsigned)a.fRTL);
+        props56(a.eScript);
+        printf("\n");
+        plain56(dc, t + at, len, a);
+        for (int w = 0; w < nw; w++) {
+            OPENTYPE_TAG tag = 0;
+            switch (which[w]) {
+            case 0: tag = tags[k]; break;
+            case 1: tag = 0; break;
+            case 2: tag = TAG_LATN; break;
+            case 3: tag = tags[k] == TAG_ARAB ? TAG_LATN : TAG_ARAB; break;
+            case 4: tag = TAG_DFLT; break;
+            }
+            ot56(dc, t + at, len, a, tag);
+        }
+    }
+}
+
+void round56(HDC dc) {
+    static const wchar_t *faces[] = {L"Helv", L"Tms Rmn", L"Courier", L"Small Fonts", L"System", L"Fixedsys", L"Terminal", L"MS Sans Serif", L"MS Serif"};
+    static const int heights[] = {0, -12, -18};
+    static const wchar_t chars[] = {0x41, 0x2022, 0xE9, 0xF2, 0xC4, 0x192, 0x20AC, 0x2591, 0x263A, 0x81, 0x8D, 0xA0, 0xFF, 0x7F, 0x07, 0xFFFD, 0x4E00, 0x01};
+    static const wchar_t *runs[] = {L"A\x2022\xe9", L"Hello, World"};
+    static const int which[] = {0, 1, 2};
+    for (int f = 0; f < 9; f++)
+        for (int k = 0; k < 3; k++) {
+            HFONT font = make(faces[f], heights[k]);
+            HGDIOBJ old = SelectObject(dc, font);
+            printf("font \"%ls\" h %d\n", faces[f], heights[k]);
+            for (int c = 0; c < (int)(sizeof chars / sizeof chars[0]); c++)
+                items56(dc, &chars[c], 1, which, 3);
+            for (int r = 0; r < 2; r++)
+                items56(dc, runs[r], (int)wcslen(runs[r]), which, 3);
+            SelectObject(dc, old);
+            DeleteObject(font);
+        }
+}
+
+void round44(HDC dc) {
+    static const wchar_t *faces[] = {L"Arial", L"Times New Roman", L"Segoe UI", L"MS Sans Serif"};
+    static const wchar_t *strs[] = {
+        L"Ab", L"123", L".,;", L" ", L"\x0301", L"\x0301\x0300", L"\x0301x", L"/\\", L"W.", L"a1", L"1a", L"(+)",
+        L"\x05e9\x05dc", L"\x05b8", L"\x0627\x0644", L"\x064e", L"\x0661\x0662", L"\x4e00\x4e01", L"\x3042", L"\xac00",
+        L"\x0e01", L"\x0915", L"\x2022", L"\x263a", L"\x2192", L"\x20ac", L"\x00a9", L"\xe000", L"\x00a0", L"\x200d",
+        L"\x0001", L"\x0009",
+    };
+    static const int which[] = {1, 0, 3, 4};
+    static const wchar_t sweep[] = {L'a', 0x0301, 0x05e9};
+    for (int f = 0; f < 4; f++) {
+        HFONT font = make(faces[f], -16);
+        HGDIOBJ old = SelectObject(dc, font);
+        printf("font \"%ls\" h -16\n", faces[f]);
+        for (int s = 0; s < (int)(sizeof strs / sizeof strs[0]); s++)
+            items56(dc, strs[s], (int)wcslen(strs[s]), which, 4);
+        const SCRIPT_PROPERTIES **sp = NULL;
+        int ns = 0;
+        ScriptGetProperties(&sp, &ns);
+        for (int e = 0; e < ns; e++)
+            for (int k = 0; k < 3; k++) {
+                SCRIPT_ANALYSIS a;
+                memset(&a, 0, sizeof a);
+                a.eScript = (WORD)e;
+                printf("e %d", e);
+                props56(e);
+                printf(" t %04x", (unsigned)sweep[k]);
+                WORD g[8] = {0}, c[8] = {0};
+                SCRIPT_VISATTR va[8];
+                int ng = 0;
+                SCRIPT_CACHE sc = NULL;
+                printf(" s %08lx", (unsigned long)ScriptShape(dc, &sc, &sweep[k], 1, 8, &a, g, c, va, &ng));
+                ScriptFreeCache(&sc);
+                static const OPENTYPE_TAG tg[] = {0, TAG_LATN};
+                for (int i = 0; i < 2; i++) {
+                    SCRIPT_CHARPROP cp[8];
+                    SCRIPT_GLYPHPROP gp[8] = {0};
+                    int adv[8];
+                    GOFFSET off[8];
+                    ABC abc;
+                    SCRIPT_CACHE os = NULL;
+                    ng = 0;
+                    HRESULT sh = ScriptShapeOpenType(dc, &os, &a, tg[i], 0, NULL, NULL, 0, &sweep[k], 1, 8, c, cp, g, gp, &ng);
+                    HRESULT pl = ScriptPlaceOpenType(dc, &os, &a, tg[i], 0, NULL, NULL, 0, &sweep[k], c, cp, 1, g, gp, sh == S_OK ? ng : 1, adv, off, &abc);
+                    printf(" %s %08lx %08lx", i ? "ol" : "o0", (unsigned long)sh, (unsigned long)pl);
+                    ScriptFreeCache(&os);
+                }
+                printf("\n");
+            }
+        SelectObject(dc, old);
+        DeleteObject(font);
+    }
 }
