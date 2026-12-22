@@ -22,8 +22,11 @@
 //! Not measured: which check comes first when two fail (the length is
 //! checked here before the handle). Priority: 6 and 7 on the runner,
 //! whose priority class was not printed; OTW's threads run at normal
-//! priority, 8. A thread handle without THREAD_QUERY_LIMITED_INFORMATION
-//! is STATUS_ACCESS_DENIED on Windows; OTW keeps no handle's access yet.
+//! priority, 8.
+//!
+//! A thread handle without THREAD_QUERY_LIMITED_INFORMATION (class 0) or
+//! THREAD_QUERY_INFORMATION (classes 9 and 16): STATUS_ACCESS_DENIED
+//! (`access1336.c`, #1336: `sync::access`).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -38,6 +41,7 @@ const STATUS_INVALID_INFO_CLASS: u32 = 0xC000_0003;
 const STATUS_INFO_LENGTH_MISMATCH: u32 = 0xC000_0004;
 const STATUS_INVALID_HANDLE: u32 = 0xC000_0008;
 const STATUS_INVALID_PARAMETER: u32 = 0xC000_000D;
+const STATUS_ACCESS_DENIED: u32 = 0xC000_0022;
 const STATUS_OBJECT_TYPE_MISMATCH: u32 = 0xC000_0024;
 
 const BASIC: u32 = 0;
@@ -93,6 +97,12 @@ fn answer(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, class: u3
     let Some(thread) = crate::win32::sync::thread_of(ctx, memory, handle) else {
         return Err(STATUS_OBJECT_TYPE_MISMATCH);
     };
+    // The right each class needs (#1336: `sync::access`).
+    use crate::win32::sync::access;
+    let right = if class == BASIC { access::THREAD_QUERY_LIMITED_INFORMATION } else { access::THREAD_QUERY_INFORMATION };
+    if access::denies(ctx, handle, right) {
+        return Err(STATUS_ACCESS_DENIED);
+    }
     let ptr = |value: u64| if wide { value.to_le_bytes().to_vec() } else { (value as u32).to_le_bytes().to_vec() };
     Ok(match class {
         BASIC => {

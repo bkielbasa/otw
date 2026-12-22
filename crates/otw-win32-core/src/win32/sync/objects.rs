@@ -120,6 +120,7 @@ pub(super) fn sweep(ctx: &ApiContext) {
         let mut gone_shared = Vec::new();
         for handle in zombies {
             sync.zombies.remove(&handle);
+            sync.access.remove(&handle);
             if sync.objects.remove(&handle).is_some() {
                 sync.processes.retain(|&h| h != handle);
             }

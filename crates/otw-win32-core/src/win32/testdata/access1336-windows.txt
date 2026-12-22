@@ -1,0 +1,48 @@
+thread created: open ok, granted 0x001FFFFF; GetThreadId ret worker.tid err 0; GetProcessIdOfThread ret self.pid err 0; basic 0x00000000; start 0x00000000; pending 0x00000000; GetExitCodeThread ret 1 err 0; wait 0x102 err 0
+thread current pseudo: open ok, granted 0x001FFFFF; GetThreadId ret other err 0; GetProcessIdOfThread ret self.pid err 0; basic 0x00000000; start 0x00000000; pending 0x00000000; GetExitCodeThread ret 1 err 0; wait 0x102 err 0
+thread none: open err 5
+thread synchronize: open ok, granted 0x00100000; GetThreadId ret 0 err 5; GetProcessIdOfThread ret 0 err 5; basic 0xC0000022; start 0xC0000022; pending 0xC0000022; GetExitCodeThread ret 0 err 5; wait 0x102 err 0
+thread query limited: open ok, granted 0x00000800; GetThreadId ret worker.tid err 0; GetProcessIdOfThread ret self.pid err 0; basic 0x00000000; start 0xC0000022; pending 0xC0000022; GetExitCodeThread ret 1 err 0; wait 0xFFFFFFFF err 5
+thread query: open ok, granted 0x00000840; GetThreadId ret worker.tid err 0; GetProcessIdOfThread ret self.pid err 0; basic 0x00000000; start 0x00000000; pending 0x00000000; GetExitCodeThread ret 1 err 0; wait 0xFFFFFFFF err 5
+thread set information: open ok, granted 0x00000420; GetThreadId ret 0 err 5; GetProcessIdOfThread ret 0 err 5; basic 0xC0000022; start 0xC0000022; pending 0xC0000022; GetExitCodeThread ret 0 err 5; wait 0xFFFFFFFF err 5
+thread suspend resume: open ok, granted 0x00001002; GetThreadId ret 0 err 5; GetProcessIdOfThread ret 0 err 5; basic 0xC0000022; start 0xC0000022; pending 0xC0000022; GetExitCodeThread ret 0 err 5; wait 0xFFFFFFFF err 5
+thread read control: open ok, granted 0x00020000; GetThreadId ret 0 err 5; GetProcessIdOfThread ret 0 err 5; basic 0xC0000022; start 0xC0000022; pending 0xC0000022; GetExitCodeThread ret 0 err 5; wait 0xFFFFFFFF err 5
+thread generic read: open ok, granted 0x00020848; GetThreadId ret worker.tid err 0; GetProcessIdOfThread ret self.pid err 0; basic 0x00000000; start 0x00000000; pending 0x00000000; GetExitCodeThread ret 1 err 0; wait 0xFFFFFFFF err 5
+thread generic write: open ok, granted 0x00021437; GetThreadId ret 0 err 5; GetProcessIdOfThread ret 0 err 5; basic 0xC0000022; start 0xC0000022; pending 0xC0000022; GetExitCodeThread ret 0 err 5; wait 0xFFFFFFFF err 5
+thread generic execute: open ok, granted 0x00121800; GetThreadId ret worker.tid err 0; GetProcessIdOfThread ret self.pid err 0; basic 0x00000000; start 0xC0000022; pending 0xC0000022; GetExitCodeThread ret 1 err 0; wait 0x102 err 0
+thread generic all: open ok, granted 0x001FFFFF; GetThreadId ret worker.tid err 0; GetProcessIdOfThread ret self.pid err 0; basic 0x00000000; start 0x00000000; pending 0x00000000; GetExitCodeThread ret 1 err 0; wait 0x102 err 0
+thread maximum allowed: open ok, granted 0x001FFFFF; GetThreadId ret worker.tid err 0; GetProcessIdOfThread ret self.pid err 0; basic 0x00000000; start 0x00000000; pending 0x00000000; GetExitCodeThread ret 1 err 0; wait 0x102 err 0
+thread all access: open ok, granted 0x001FFFFF; GetThreadId ret worker.tid err 0; GetProcessIdOfThread ret self.pid err 0; basic 0x00000000; start 0x00000000; pending 0x00000000; GetExitCodeThread ret 1 err 0; wait 0x102 err 0
+thread dup current same: open ok, granted 0x001FFFFF; GetThreadId ret other err 0; GetProcessIdOfThread ret self.pid err 0; basic 0x00000000; start 0x00000000; pending 0x00000000; GetExitCodeThread ret 1 err 0; wait 0x102 err 0
+thread dup current none: open ok, granted 0x00000000; GetThreadId ret 0 err 5; GetProcessIdOfThread ret 0 err 5; basic 0xC0000022; start 0xC0000022; pending 0xC0000022; GetExitCodeThread ret 0 err 5; wait 0xFFFFFFFF err 5
+thread dup current synchronize: open ok, granted 0x00100000; GetThreadId ret 0 err 5; GetProcessIdOfThread ret 0 err 5; basic 0xC0000022; start 0xC0000022; pending 0xC0000022; GetExitCodeThread ret 0 err 5; wait 0x102 err 0
+thread dup created synchronize: open ok, granted 0x00100000; GetThreadId ret 0 err 5; GetProcessIdOfThread ret 0 err 5; basic 0xC0000022; start 0xC0000022; pending 0xC0000022; GetExitCodeThread ret 0 err 5; wait 0x102 err 0
+thread dup created same: open ok, granted 0x001FFFFF; GetThreadId ret worker.tid err 0; GetProcessIdOfThread ret self.pid err 0; basic 0x00000000; start 0x00000000; pending 0x00000000; GetExitCodeThread ret 1 err 0; wait 0x102 err 0
+thread dup synchronize same: open ok, granted 0x00100000; GetThreadId ret 0 err 5; GetProcessIdOfThread ret 0 err 5; basic 0xC0000022; start 0xC0000022; pending 0xC0000022; GetExitCodeThread ret 0 err 5; wait 0x102 err 0
+thread dup synchronize to query limited: open ok, granted 0x00000800; GetThreadId ret worker.tid err 0; GetProcessIdOfThread ret self.pid err 0; basic 0x00000000; start 0xC0000022; pending 0xC0000022; GetExitCodeThread ret 1 err 0; wait 0xFFFFFFFF err 5
+thread dup synchronize to maximum allowed: open ok, granted 0x00000000; GetThreadId ret 0 err 5; GetProcessIdOfThread ret 0 err 5; basic 0xC0000022; start 0xC0000022; pending 0xC0000022; GetExitCodeThread ret 0 err 5; wait 0xFFFFFFFF err 5
+thread dup query limited same: open ok, granted 0x00000800; GetThreadId ret worker.tid err 0; GetProcessIdOfThread ret self.pid err 0; basic 0x00000000; start 0xC0000022; pending 0xC0000022; GetExitCodeThread ret 1 err 0; wait 0xFFFFFFFF err 5
+thread dup query limited to generic read: open ok, granted 0x00020848; GetThreadId ret worker.tid err 0; GetProcessIdOfThread ret self.pid err 0; basic 0x00000000; start 0x00000000; pending 0x00000000; GetExitCodeThread ret 1 err 0; wait 0xFFFFFFFF err 5
+process current pseudo: open ok, granted 0x001FFFFF; GetProcessId ret self.pid err 0; basic 0x00000000; GetExitCodeProcess ret 1 err 0; wait 0x102 err 0
+process none: open err 5
+process synchronize: open ok, granted 0x00100000; GetProcessId ret 0 err 5; basic 0xC0000022; GetExitCodeProcess ret 0 err 5; wait 0x102 err 0
+process query limited: open ok, granted 0x00001000; GetProcessId ret self.pid err 0; basic 0x00000000; GetExitCodeProcess ret 1 err 0; wait 0xFFFFFFFF err 5
+process query: open ok, granted 0x00001400; GetProcessId ret self.pid err 0; basic 0x00000000; GetExitCodeProcess ret 1 err 0; wait 0xFFFFFFFF err 5
+process vm read: open ok, granted 0x00000010; GetProcessId ret 0 err 5; basic 0xC0000022; GetExitCodeProcess ret 0 err 5; wait 0xFFFFFFFF err 5
+process dup handle: open ok, granted 0x00000040; GetProcessId ret 0 err 5; basic 0xC0000022; GetExitCodeProcess ret 0 err 5; wait 0xFFFFFFFF err 5
+process terminate: open ok, granted 0x00000001; GetProcessId ret 0 err 5; basic 0xC0000022; GetExitCodeProcess ret 0 err 5; wait 0xFFFFFFFF err 5
+process read control: open ok, granted 0x00020000; GetProcessId ret 0 err 5; basic 0xC0000022; GetExitCodeProcess ret 0 err 5; wait 0xFFFFFFFF err 5
+process generic read: open ok, granted 0x00021410; GetProcessId ret self.pid err 0; basic 0x00000000; GetExitCodeProcess ret 1 err 0; wait 0xFFFFFFFF err 5
+process generic write: open ok, granted 0x00023BEA; GetProcessId ret self.pid err 0; basic 0x00000000; GetExitCodeProcess ret 1 err 0; wait 0xFFFFFFFF err 5
+process generic execute: open ok, granted 0x00121001; GetProcessId ret self.pid err 0; basic 0x00000000; GetExitCodeProcess ret 1 err 0; wait 0x102 err 0
+process generic all: open ok, granted 0x001FFFFF; GetProcessId ret self.pid err 0; basic 0x00000000; GetExitCodeProcess ret 1 err 0; wait 0x102 err 0
+process maximum allowed: open ok, granted 0x001FFFFF; GetProcessId ret self.pid err 0; basic 0x00000000; GetExitCodeProcess ret 1 err 0; wait 0x102 err 0
+process all access: open ok, granted 0x001FFFFF; GetProcessId ret self.pid err 0; basic 0x00000000; GetExitCodeProcess ret 1 err 0; wait 0x102 err 0
+process dup current same: open ok, granted 0x001FFFFF; GetProcessId ret self.pid err 0; basic 0x00000000; GetExitCodeProcess ret 1 err 0; wait 0x102 err 0
+process dup current none: open ok, granted 0x00000000; GetProcessId ret 0 err 5; basic 0xC0000022; GetExitCodeProcess ret 0 err 5; wait 0xFFFFFFFF err 5
+process dup current synchronize: open ok, granted 0x00100000; GetProcessId ret 0 err 5; basic 0xC0000022; GetExitCodeProcess ret 0 err 5; wait 0x102 err 0
+process dup synchronize same: open ok, granted 0x00100000; GetProcessId ret 0 err 5; basic 0xC0000022; GetExitCodeProcess ret 0 err 5; wait 0x102 err 0
+process dup synchronize to query limited: open ok, granted 0x00001000; GetProcessId ret self.pid err 0; basic 0x00000000; GetExitCodeProcess ret 1 err 0; wait 0xFFFFFFFF err 5
+process dup synchronize to maximum allowed: open ok, granted 0x00000000; GetProcessId ret 0 err 5; basic 0xC0000022; GetExitCodeProcess ret 0 err 5; wait 0xFFFFFFFF err 5
+process dup query limited same: open ok, granted 0x00001000; GetProcessId ret self.pid err 0; basic 0x00000000; GetExitCodeProcess ret 1 err 0; wait 0xFFFFFFFF err 5
+process dup query limited to generic read: open ok, granted 0x00021410; GetProcessId ret self.pid err 0; basic 0x00000000; GetExitCodeProcess ret 1 err 0; wait 0xFFFFFFFF err 5

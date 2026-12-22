@@ -181,6 +181,11 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "WaitForSingleObject" | "WaitForSingleObjectEx" => {
             // (handle, timeout[, alertable])
             let alertable = name == "WaitForSingleObjectEx" && args[2] != 0;
+            if super::access::denies(ctx, args[0], super::access::SYNCHRONIZE) {
+                // A process or thread handle without SYNCHRONIZE (#1336).
+                ctx.shared.borrow_mut().last_error = 5; // ERROR_ACCESS_DENIED
+                return ok(WAIT_FAILED);
+            }
             if trace_semaphores() && matches!(ctx.shared.borrow().sync.objects.get(&args[0]), Some(Object::Semaphore { .. })) {
                 let stack = crate::win32::seh64::stack_places(ctx, memory, 8);
                 eprintln!("[sem] thread {} waits for {:#x} ({} ms): {stack}", thread_label(thread), args[0], args[1] as i32);
@@ -634,6 +639,10 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             if refuse_closed(ctx, args[0]) {
                 return ok(0);
             }
+            if super::access::denies(ctx, args[0], super::access::PROCESS_QUERY_LIMITED_INFORMATION) {
+                ctx.shared.borrow_mut().last_error = 5; // ERROR_ACCESS_DENIED (#1336)
+                return ok(0);
+            }
             refresh_processes(ctx);
             let code = match ctx.shared.borrow().sync.objects.get(&args[0]) {
                 Some(Object::Process { exit, .. }) => exit.unwrap_or(STILL_ACTIVE),
@@ -644,6 +653,10 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         }
         "GetExitCodeThread" => {
             if refuse_closed(ctx, args[0]) {
+                return ok(0);
+            }
+            if super::access::denies(ctx, args[0], super::access::THREAD_QUERY_LIMITED_INFORMATION) {
+                ctx.shared.borrow_mut().last_error = 5; // ERROR_ACCESS_DENIED (#1336)
                 return ok(0);
             }
             refresh_processes(ctx);
@@ -663,20 +676,29 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             // access asked for (`procs::may_open_thread`; else NULL and
             // ERROR_ACCESS_DENIED). An id no thread has (one that ended):
             // NULL and ERROR_INVALID_PARAMETER, as Windows says.
+            // The handle keeps the access asked for; asking for none is
+            // ERROR_ACCESS_DENIED (#1336: `access`).
             let (access, id) = (args[0], args[2]);
             let me = ctx.shared.borrow().pid;
             let owner = crate::win32::tid::process_of(id);
+            let own = thread_exists(ctx, id) || owner == Some(me);
+            if !own && owner.is_none() {
+                ctx.shared.borrow_mut().last_error = 87;
+                return ok(0);
+            }
+            let Some(granted) = super::access::on_open(super::access::Kind::Thread, access) else {
+                ctx.shared.borrow_mut().last_error = 5; // ERROR_ACCESS_DENIED
+                return ok(0);
+            };
             // (Inheritable as bInheritHandle says, #299.)
             let inheritable = |handle: u32| {
                 crate::win32::spawn::set_own_inheritable(ctx, handle, args[1] != 0);
+                super::access::set(ctx, handle, granted);
                 ok(handle)
             };
-            if thread_exists(ctx, id) || owner == Some(me) {
-                return inheritable(new_thread_handle(ctx, id));
-            }
-            let Some(owner) = owner else {
-                ctx.shared.borrow_mut().last_error = 87;
-                return ok(0);
+            let owner = match owner {
+                Some(owner) if !own => owner,
+                _ => return inheritable(new_thread_handle(ctx, id)),
             };
             let actor = crate::win32::security::handles::effective(ctx);
             let target = crate::win32::security::handles::process_token(ctx, owner);

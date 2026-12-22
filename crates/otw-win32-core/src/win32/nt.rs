@@ -54,6 +54,7 @@ const STATUS_SUCCESS: u64 = 0;
 const STATUS_NOT_IMPLEMENTED: u64 = 0xC000_0002;
 const STATUS_INVALID_INFO_CLASS: u64 = 0xC000_0003;
 const STATUS_INFO_LENGTH_MISMATCH: u64 = 0xC000_0004;
+const STATUS_ACCESS_DENIED: u64 = 0xC000_0022;
 
 #[derive(Debug, Default)]
 pub struct State {
@@ -500,6 +501,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             };
             if id.is_none() {
                 set_error(ctx, 6);
+            } else if crate::win32::sync::access::denies(ctx, p(0), crate::win32::sync::access::THREAD_QUERY_LIMITED_INFORMATION) {
+                // A handle without the right (#1336).
+                set_error(ctx, 5); // ERROR_ACCESS_DENIED
+                return ok(0);
             }
             ok(u64::from(id.unwrap_or(0)))
         }
@@ -522,6 +527,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let pid = if p(0) == u32::MAX { Some(ctx.shared.borrow().pid) } else { crate::win32::sync::process_id(ctx, p(0)) };
             if pid.is_none() {
                 set_error(ctx, 6);
+            } else if crate::win32::sync::access::denies(ctx, p(0), crate::win32::sync::access::PROCESS_QUERY_LIMITED_INFORMATION) {
+                // A handle without the right (#1336).
+                set_error(ctx, 5); // ERROR_ACCESS_DENIED
+                return ok(0);
             }
             ok(u64::from(pid.unwrap_or(0)))
         }
@@ -742,6 +751,14 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             ok(if returned != 0 { STATUS_SUCCESS } else { 0xC000_000D })
         }
+        // A process handle without PROCESS_QUERY_LIMITED_INFORMATION (#1336).
+        "NtQueryInformationProcess"
+            if arg(1) == 0
+                && crate::win32::sync::access::kind_of(ctx, p(0)) == Some(crate::win32::sync::access::Kind::Process)
+                && crate::win32::sync::access::denies(ctx, p(0), crate::win32::sync::access::PROCESS_QUERY_LIMITED_INFORMATION) =>
+        {
+            ok(STATUS_ACCESS_DENIED)
+        }
         // Another process's basic information: its PEB, as it says.
         "NtQueryInformationProcess" if arg(1) == 0 && other_process(ctx, p(0)).is_some() => {
             let target = other_process(ctx, p(0)).expect("checked");
@@ -815,12 +832,16 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // among them (#360).
             const SIZE: u32 = 0x38;
             let me = ctx.shared.borrow().pid;
-            let access = crate::win32::kobj::with(|k| {
-                k.get(me, p(0)).map(|object| match object {
-                    // SECTION_QUERY | MAP_WRITE | MAP_READ and the standard
-                    // rights: OTW's shared sections are data, never images.
-                    crate::win32::kobj::Object::Section { .. } | crate::win32::kobj::Object::ReservedSection { .. } => 0x000F_0007u32,
-                    _ => 0x001F_FFFF,
+            // A process's or thread's: what it was opened or duplicated
+            // with (#1336).
+            let access = crate::win32::sync::access::kind_of(ctx, p(0)).map(|_| crate::win32::sync::access::of(ctx, p(0))).or_else(|| {
+                crate::win32::kobj::with(|k| {
+                    k.get(me, p(0)).map(|object| match object {
+                        // SECTION_QUERY | MAP_WRITE | MAP_READ and the standard
+                        // rights: OTW's shared sections are data, never images.
+                        crate::win32::kobj::Object::Section { .. } | crate::win32::kobj::Object::ReservedSection { .. } => 0x000F_0007u32,
+                        _ => 0x001F_FFFF,
+                    })
                 })
             });
             let Some(access) = access else { return ok(STATUS_NOT_IMPLEMENTED) };

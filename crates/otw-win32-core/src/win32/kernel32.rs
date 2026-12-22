@@ -1168,6 +1168,12 @@ pub fn dispatch(
                 // Inheritable as bInheritHandle says (WiX's Burn hands
                 // its copy an inheritable duplicate of its file, #298).
                 crate::win32::spawn::set_own_inheritable(ctx, duplicate, args[5] != 0);
+                // A process's or thread's keeps the source's access
+                // (DUPLICATE_SAME_ACCESS) or the one asked for (#1336).
+                use crate::win32::sync::access;
+                if let Some(kind) = access::kind_of(ctx, args[1]) {
+                    access::set(ctx, duplicate, access::on_duplicate(kind, access::of(ctx, args[1]), args[4], args[6]));
+                }
                 // DUPLICATE_CLOSE_SOURCE: the source is closed (a file,
                 // or since #305 a process's or thread's handle).
                 if args[6] & 1 != 0 && args[1] < 0xFFFF_FFFE {

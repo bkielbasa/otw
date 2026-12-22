@@ -26,6 +26,7 @@ mod launch;
 mod wait;
 mod trace;
 mod dispatch;
+pub mod access;
 pub use self::{objects::*, locks::*, threads::*, schedule::*, wait::*, trace::*, dispatch::*};
 pub(crate) use self::launch::*;
 
@@ -231,6 +232,9 @@ pub struct SyncState {
     /// The handles of the wait each thread is in now, while it is in it
     /// (a thread off the CPU has its wait in `waits` instead).
     active: HashMap<u32, Vec<u32>>,
+    /// The access of each process or thread handle granted less than
+    /// every right (#1336: `access`); one not here has them all.
+    pub(crate) access: HashMap<u32, u32>,
 }
 
 impl SyncState {
@@ -466,6 +470,8 @@ mod named_tests;
 mod handle_tests;
 #[cfg(test)]
 mod suspend_tests;
+#[cfg(test)]
+mod access_tests;
 
 /// Command lines are Unicode end to end (#726): what a W caller starts a
 /// program with reaches it whole (GetCommandLineW, wide argv, `_wcmdln`,

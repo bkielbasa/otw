@@ -110,8 +110,8 @@ fn a_started_programs_first_thread_id_is_its_own_and_names_it_everywhere() {
 /// gives the child's ids, its TEB (asked of the child) and its entry
 /// point while it runs, its exit code once it ended; the process handle
 /// is no thread. Windows' child was suspended: running, it tells the
-/// same. Not replayed: the handles opened with too few rights (OTW keeps
-/// no handle's access), the start address and the process's basic
+/// same. Handles opened with too few rights fail with access denied
+/// (#1336). Not replayed: the start address and the process's basic
 /// information once the child ended (OTW asks the child for them).
 #[test]
 fn a_started_programs_handles_name_its_process_and_first_thread_as_on_windows() {
@@ -146,6 +146,21 @@ fn a_started_programs_handles_name_its_process_and_first_thread_as_on_windows() 
     ours.extend(probe.classes("child thread suspended", thread));
     ours.push(probe.query("child process basic", process, 0, 28, false));
     ours.push(probe.process_basic("child process", process));
+    // Its thread and process opened with a query right, and with
+    // SYNCHRONIZE only (#1336).
+    let (limited, _) = probe.call("KERNEL32.dll", "OpenThread", &[0x800, 0, u64::from(first)]);
+    ours.push(probe.ids("child thread limited", limited));
+    ours.push(probe.query("child thread limited basic", limited, 0, 28, false));
+    let (query, _) = probe.call("KERNEL32.dll", "OpenThread", &[0x40, 0, u64::from(first)]);
+    ours.push(probe.ids("child thread query", query));
+    let (synchronize, _) = probe.call("KERNEL32.dll", "OpenThread", &[0x0010_0000, 0, u64::from(first)]);
+    ours.push(probe.ids("child thread synchronize", synchronize));
+    ours.push(probe.query("child thread synchronize basic", synchronize, 0, 28, false));
+    ours.push(probe.query("child thread synchronize start", synchronize, 9, 4, false));
+    for (what, rights) in [("limited", 0x1000), ("synchronize", 0x0010_0000)] {
+        let (opened, _) = probe.call("KERNEL32.dll", "OpenProcess", &[rights, 0, u64::from(pid)]);
+        ours.push(probe.ids(&format!("child process {what}"), opened));
+    }
     GO.store(true, Ordering::SeqCst);
     assert_eq!(probe.call("KERNEL32.dll", "WaitForSingleObject", &[process, u64::from(INFINITE)]).0, 0);
     ours.push(probe.ids("child process exited", process));

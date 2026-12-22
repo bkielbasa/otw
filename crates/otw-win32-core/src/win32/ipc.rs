@@ -1359,22 +1359,32 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "OpenProcess" => {
             // (access, inherit, id)
             let wanted = p(2);
-            if wanted == me && p(1) == 0 {
-                return None;
-            }
             if wanted != 1 && wanted != me && !kobj::known_process(wanted) {
                 return fail(87, 0);
+            }
+            // The handle keeps the access asked for; asking for none is
+            // ERROR_ACCESS_DENIED (#1336: `sync::access`).
+            let Some(granted) = sync::access::on_open(sync::access::Kind::Process, p(0)) else {
+                return fail(5, 0);
+            };
+            if wanted == me && p(1) == 0 && granted == sync::access::ALL_ACCESS {
+                // (Every right to this process: KERNEL32's pseudo handle.)
+                return None;
             }
             // (One that is inheritable is a child's way to watch this
             // process, even when it is this process itself, #299.)
             let handle = sync::open_process(ctx, wanted);
             crate::win32::spawn::set_own_inheritable(ctx, handle, p(1) != 0);
+            sync::access::set(ctx, handle, granted);
             ok(handle as u64)
         }
         // A handle that names no process (a started program's thread
         // handle among them): 0 with ERROR_INVALID_HANDLE, as on Windows
         // (#1327).
+        // One without PROCESS_QUERY_LIMITED_INFORMATION: ERROR_ACCESS_DENIED
+        // (#1336).
         "GetProcessId" => match process_of(ctx, p(0)) {
+            Some(_) if sync::access::denies(ctx, p(0), sync::access::PROCESS_QUERY_LIMITED_INFORMATION) => fail(5, 0),
             Some(pid) => ok(u64::from(pid)),
             None => fail(6, 0),
         },

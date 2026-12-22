@@ -142,7 +142,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let open = if name == "NtOpenThread" { "OpenThread" } else { "OpenProcess" };
             let handle = kernel(ctx, memory, open, &[p(1), 0, id]);
             if handle == 0 {
-                return done(STATUS_INVALID_PARAMETER);
+                // (Asked for no right, or one its security refuses.)
+                let denied = ctx.shared.borrow().last_error == 5;
+                return done(if denied { 0xC000_0022 } else { STATUS_INVALID_PARAMETER }); // STATUS_ACCESS_DENIED
             }
             let _ = memory.write_ptr(p(0), u64::from(handle));
             done(STATUS_SUCCESS)

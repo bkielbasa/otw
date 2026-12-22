@@ -4,8 +4,7 @@
 //! (`testdata/tid1327-windows-x64.txt` and `-x86.txt`, the same on Server
 //! 2025 and 2022). `spawn_thread_tests` replays the child's lines.
 //!
-//! Not replayed: the lines of handles opened with too few rights (OTW
-//! keeps no handle's access), the priority (6 and 7 on the runner, 8 in
+//! Not replayed: the priority (6 and 7 on the runner, 8 in
 //! OTW: see `thread_info`), and the bytes WOW64 leaves in the buffer of a
 //! failed 32-bit call (`written` there).
 
@@ -229,6 +228,18 @@ fn own_lines(wide: bool) -> Vec<String> {
     out.push(p.query("current process basic", process, 0, size, false));
     out.push(p.query("null basic", 0, 0, size, false));
     out.push(p.process_basic("current process", process));
+    // Its own thread and process opened with the query right, and with
+    // SYNCHRONIZE only (#1336).
+    let (me, tid) = (u64::from(ctx.shared.borrow().pid), u64::from(p.m.current_thread()));
+    for (what, rights) in [("limited", 0x800), ("synchronize", 0x0010_0000)] {
+        let (own, _) = p.call("KERNEL32.dll", "OpenThread", &[rights, 0, tid]);
+        out.push(p.ids(&format!("own thread {what}"), own));
+        out.push(p.query(&format!("own thread {what} basic"), own, 0, size, false));
+    }
+    for (what, rights) in [("limited", 0x1000), ("synchronize", 0x0010_0000)] {
+        let (own, _) = p.call("KERNEL32.dll", "OpenProcess", &[rights, 0, me]);
+        out.push(p.ids(&format!("own process {what}"), own));
+    }
     // A thread it made (running: Windows' was suspended, which tells the
     // same), its TEB as the kernel keeps it; then ended with 5.
     let (worker, _) = p.call("KERNEL32.dll", "CreateThread", &[0, 0, u64::from(WORKER), 0, 0, u64::from(OUT)]);

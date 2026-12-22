@@ -83,7 +83,9 @@ fn a_thread_whose_handles_are_all_closed_runs_on_and_keeps_its_exit_code() {
     assert_eq!(closes(&b, b_main, handle), (1, 0));
     assert!(thread_exists(&b, worker), "it runs on (PostThreadMessage reaches it)");
     assert!(!thread_ended(&b, worker));
-    let opened = program_call(&b, b_main, "OpenThread", &[0x10_0000, 0, worker]).0;
+    // (SYNCHRONIZE to wait, THREAD_QUERY_LIMITED_INFORMATION for its exit
+    // code: without it GetExitCodeThread is refused, as on Windows, #1336.)
+    let opened = program_call(&b, b_main, "OpenThread", &[0x10_0800, 0, worker]).0;
     assert_ne!(opened, 0);
     assert_eq!(program_call(&b, b_main, "WaitForSingleObject", &[opened, 0]).0, WAIT_TIMEOUT);
     thread_exited(&b, worker, 5);
