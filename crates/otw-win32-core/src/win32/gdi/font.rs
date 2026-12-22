@@ -188,12 +188,24 @@ pub(crate) fn textmetric_bytes_on(device: &DeviceFont) -> Vec<u8> {
         bytes.extend_from_slice(&value.to_le_bytes());
     }
     bytes.extend_from_slice(&[0x20, 0xFF, 0x1F, 0x20]);
+    // A raster face's tmCharSet is its own charset, not the one asked for:
+    // Terminal's is 255 (OEM) whatever the charset asked, every other
+    // raster face's 0 (measured: scripts/windows-oracle/raster1290.c,
+    // raster1290-windows.txt: MS Sans Serif, System, Courier, MS Serif,
+    // Fixedsys at DEFAULT_CHARSET give tmcs 0, Terminal 255).
+    let charset = if !font.raster() {
+        font.charset
+    } else if crate::win32::unicode::ansi_to_string(&font.face).trim().eq_ignore_ascii_case("Terminal") {
+        255
+    } else {
+        0
+    };
     bytes.extend_from_slice(&[
         font.italic as u8,
         font.underline as u8,
         font.strike as u8,
         0x22,
-        font.charset,
+        charset,
     ]);
     bytes.resize(56, 0);
     bytes

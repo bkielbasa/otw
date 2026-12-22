@@ -49,6 +49,22 @@ fn get_text_metrics_gives_a_raster_fonts_own_average_width() {
 }
 
 #[test]
+fn get_text_metrics_gives_a_raster_fonts_windows_charset() {
+    // A raster font asked for at DEFAULT_CHARSET (1) has tmCharSet its own
+    // charset on Windows (raster1290-windows.txt): 0 for MS Sans Serif,
+    // System, Courier, MS Serif and Fixedsys, 255 for Terminal. The
+    // TEXTMETRIC's tmCharSet is the byte after tmPitchAndFamily, at 52.
+    let charset_of = |face: &[u8]| {
+        let font = LogFont { charset: 1, ..LogFont::named(face, 0, 400) };
+        textmetric_bytes(&font)[52]
+    };
+    for face in [&b"MS Sans Serif"[..], b"System", b"Courier", b"MS Serif", b"Fixedsys"] {
+        assert_eq!(charset_of(face), 0, "{}", String::from_utf8_lossy(face));
+    }
+    assert_eq!(charset_of(b"Terminal"), 255, "Terminal");
+}
+
+#[test]
 fn the_tooltip_colours_are_windows_own_black_on_pale_yellow() {
     // Issue #469: ILSpy's Light theme fills its text view with WPF's
     // SystemColors.InfoColor (GetSysColor(COLOR_INFOBK)) and draws its
