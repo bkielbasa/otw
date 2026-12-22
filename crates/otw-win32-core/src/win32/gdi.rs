@@ -778,6 +778,42 @@ impl DcAttrs {
         (((dx + 8) >> 4).max(1), ((dy + 8) >> 4).max(1))
     }
 
+    /// A pen `width` wide's device width as it decides whether the pen is
+    /// drawn a pixel wide or widened (`PenDraw::width`): under a world
+    /// transform the longer of its logical axes on the device counts,
+    /// without one (GM_COMPATIBLE, or GM_ADVANCED's identity, whatever
+    /// the mapping) x alone (measured, caps1032 `inside1372`, #1385: a pen
+    /// of 1 scaled by 1 across and 2 down is 1 across and 2 down, 140
+    /// pixels round Rectangle(6,7,26,22), where a mapping of 0.5 across
+    /// and 1.5 down leaves a pen of 2 a pixel wide).
+    pub fn pen_width(&self, width: i32) -> i32 {
+        let (dx, dy) = self.pen_size(width);
+        if self.world_scales() { dx.max(dy) } else { dx }
+    }
+
+    /// Whether GM_ADVANCED's world transform is other than the identity
+    /// in its linear part.
+    pub fn world_scales(&self) -> bool {
+        self.advanced && self.world[..4] != [1.0, 0.0, 0.0, 1.0]
+    }
+
+    /// The half axes U and V, in sixteenths, of a pen `width` wide under a
+    /// world transform that neither keeps the axes nor only turns an even
+    /// scale (a shear, or a scale uneven in x and y turned): the pen's
+    /// logical circle through the DC's transform, U where its x axis goes
+    /// and V where its up goes (`gdipen::fixed::ellipse_nib`, #1385). None
+    /// under any other transform.
+    pub fn pen_skew(&self, width: i32) -> Option<((f64, f64), (f64, f64))> {
+        let w = &self.world;
+        if !self.advanced || (w[1] == 0.0 && w[2] == 0.0) || self.pen_turn() != (1.0, 0.0) {
+            return None;
+        }
+        let r = 8.0 * f64::from(width);
+        let x = crate::win32::gdipath::vector_to_device(self, 1.0, 0.0);
+        let y = crate::win32::gdipath::vector_to_device(self, 0.0, 1.0);
+        Some(((r * x.0, r * x.1), (-r * y.0, -r * y.1)))
+    }
+
     /// Half a pen's device width and height in sixteenths of a pixel, at
     /// least half a pixel: a pen of 16 under a world scale of 41/128 has
     /// 41 (#1081). Half the width in whole sixteenths
@@ -1151,7 +1187,7 @@ impl GdiState {
         // An extended cosmetic pen is always one pixel wide.
         let cosmetic_ext = cosmetic_ext(&pen);
         // A pen of width 0 is a pixel wide whatever the scale (#1036).
-        let width = if cosmetic_ext || pen.width <= 0 { 1 } else { dc.pen_size(pen.width).0 };
+        let width = if cosmetic_ext || pen.width <= 0 { 1 } else { dc.pen_width(pen.width) };
         (pen, width, color)
     }
 
@@ -1198,6 +1234,7 @@ impl GdiState {
             radius: if cosmetic_ext(&pen) || pen.width <= 0 { (8, 8) } else { dc.pen_radius(pen.width) },
             unit: dc.pen_scale(),
             turn: dc.pen_turn(),
+            skew: if cosmetic_ext(&pen) || pen.width <= 0 { None } else { dc.pen_skew(pen.width) },
         }
     }
 

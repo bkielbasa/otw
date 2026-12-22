@@ -106,6 +106,10 @@ pub struct PenDraw {
     /// none: a square cap's length counts the line's logical units along
     /// the turned axes (#1233).
     pub turn: (f64, f64),
+    /// The half axes of a geometric or wide pen's circle through a world
+    /// transform that neither keeps the axes nor only turns an even scale
+    /// (`fixed::Pen::skew`, #1385); None otherwise.
+    pub skew: Option<((f64, f64), (f64, f64))>,
 }
 
 impl PenDraw {
@@ -139,6 +143,7 @@ impl PenDraw {
             radius: (8, 8),
             unit: (1.0, 1.0),
             turn: (1.0, 0.0),
+            skew: None,
         }
     }
 
@@ -537,7 +542,7 @@ pub fn widen_pen(pen: &PenDraw) -> fixed::Pen {
         _ => fixed::Join::Round,
     };
     let (size, radius, unit) = if pen.nib.0 > 1 || pen.nib.1 > 1 { (pen.nib, pen.radius, pen.unit) } else { ((pen.width, pen.width), (8 * pen.width, 8 * pen.width), if pen.dash_units.is_empty() { (1.0, 1.0) } else { pen.unit }) };
-    fixed::Pen { size, radius, unit, turn: pen.turn, cap, join, miter: pen.miter }
+    fixed::Pen { size, radius, unit, turn: pen.turn, skew: pen.skew, cap, join, miter: pen.miter }
 }
 
 /// A one-pixel solid pen's polyline through points in sixteenths that

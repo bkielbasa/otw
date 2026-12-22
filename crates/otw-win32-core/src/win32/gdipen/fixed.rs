@@ -95,9 +95,22 @@ pub struct Pen {
     pub radius: (i32, i32),
     pub unit: (f64, f64),
     pub turn: (f64, f64),
+    /// Under a world transform that is neither a scale along the axes
+    /// nor a turn of an even scale: the half axes U and V of the pen's
+    /// circle through it, in sixteenths ([`ellipse_nib`], #1385).
+    pub skew: Option<((f64, f64), (f64, f64))>,
     pub cap: Cap,
     pub join: Join,
     pub miter: f32,
+}
+
+/// The pen's nib: [`ellipse_nib`] of a skewed pen, [`turned_nib`] of a
+/// turned one seven pixels wide or more, else [`nib`].
+pub fn pen_nib(pen: &Pen) -> Vec<P16> {
+    if let Some((u, v)) = pen.skew {
+        return ellipse_nib(u, v);
+    }
+    turned_nib(pen.size, pen.radius, pen.turn).unwrap_or_else(|| nib(pen.size, pen.radius))
 }
 
 fn neg(p: P16) -> P16 {
@@ -204,13 +217,26 @@ pub fn turned_nib(size: (i32, i32), radius: (i32, i32), turn: (f64, f64)) -> Opt
         return None;
     }
     let (rx, ry) = (f64::from(radius.0.max(1)), f64::from(radius.1.max(1)));
+    Some(ellipse_nib((rx * c, rx * s), (ry * s, -ry * c)))
+}
+
+/// The nib of an ellipse whose half axes are `u` (where the pen's
+/// logical x axis goes) and `v` (where its logical up goes), in
+/// sixteenths unrounded, built as [`turned_nib`] builds a turned one:
+/// the axes made whole sixteenths, two quarters of Béziers from U to V
+/// and on to -U, flattened, the other half their negation, -U last.
+/// Under a world transform that is no turn of an even scale (a scale
+/// uneven in x and y, turned or not, or a shear) the pen is its logical
+/// circle through the transform, so U and V are the transform's columns
+/// times the radius (#1385).
+pub fn ellipse_nib(u: (f64, f64), v: (f64, f64)) -> Vec<P16> {
     let whole = |v: f64| {
         let m = ((2.0 * v).abs() + 0.5).floor() as i32;
         let m = (m + 1) / 2;
         if v < 0.0 { -m } else { m }
     };
-    let u = (whole(rx * c), whole(rx * s));
-    let v = (whole(ry * s), whole(-ry * c));
+    let u = (whole(u.0), whole(u.1));
+    let v = (whole(v.0), whole(v.1));
     const MARGIN: f64 = 1e-9;
     let k = 4.0 / 3.0 * (1.0 - core::f64::consts::FRAC_PI_4.cos()) / core::f64::consts::FRAC_PI_4.sin();
     let ceil = |w: P16| ((k * w.0 as f64 - MARGIN).ceil() as i32, (k * w.1 as f64 - MARGIN).ceil() as i32);
@@ -228,7 +254,7 @@ pub fn turned_nib(size: (i32, i32), radius: (i32, i32), turn: (f64, f64)) -> Opt
     if let Some(i) = all.iter().position(|&p| p == neg(u)) {
         all.rotate_left(i + 1);
     }
-    Some(all)
+    all
 }
 
 /// The Bézier of an Ellipse's arc from angle `from` to `to` (a quarter
@@ -898,7 +924,7 @@ pub fn outline_trace(pen: Pen, trace: &Trace) -> Option<Vec<Vec<P16>>> {
         given.push(None);
         whole.push(None);
     }
-    let nib = turned_nib(pen.size, pen.radius, pen.turn).unwrap_or_else(|| nib(pen.size, pen.radius));
+    let nib = pen_nib(&pen);
     if closed && pts.len() == 1 {
         return Some(Widener { pen, nib: &nib }.dot(pts[0]));
     }

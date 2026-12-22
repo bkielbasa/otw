@@ -947,9 +947,7 @@ fn inside_frame(ctx: &ApiContext, attrs: &DcAttrs) -> Option<f64> {
 /// identity with that mapping, where the same scale as a world transform
 /// moves a pen of 1).
 fn inside_moves(attrs: &DcAttrs, width: i32) -> bool {
-    let (dx, dy) = attrs.pen_size(width);
-    let world = attrs.advanced && attrs.world[..4] != [1.0, 0.0, 0.0, 1.0];
-    (if world { dx.max(dy) } else { dx }) > 1
+    attrs.pen_width(width) > 1
 }
 
 /// How the DC's pen places a shape's box in a path: [`Frame`].
@@ -1295,6 +1293,36 @@ fn path_point64(attrs: &DcAttrs, x: i32, y: i32) -> (f64, f64) {
     }
 }
 
+/// Rectangle's box with a one-pixel pen in GM_ADVANCED under a world
+/// transform that keeps the axes, on the device relative to the DC: each
+/// corner where its path puts it (to the sixteenth), rounded up to a whole
+/// pixel (measured, caps1032 `inside1372`, #1385: scaled by 1.25,
+/// Rectangle(5,9,30,20) from 6.25,11.25 to 37.5,25 has its pen from 7,12
+/// to 38,25; by 1.375 and 1.45, and by 1.49 with a pen of 0, the same;
+/// halves and whole pixels are where rounding to the nearest put them).
+/// None on a mirrored DC, for a played metafile's shapes and under a turn
+/// or a shear.
+pub fn thin_rect_box(attrs: &DcAttrs, a: [i32; 4]) -> Option<Rect> {
+    let l = linear(attrs);
+    if !attrs.advanced || attrs.compat_shapes || attrs.mirrored() || l[1] != 0.0 || l[2] != 0.0 {
+        return None;
+    }
+    let up = |v: f64| ((v * 16.0).round() as i32 + 15).div_euclid(16);
+    let (p, q) = (path_point64(attrs, a[0], a[1]), path_point64(attrs, a[2], a[3]));
+    Some(Rect::new(up(p.0), up(p.1), up(q.0), up(q.1)).normalized())
+}
+
+/// Whether GM_ADVANCED's world transform turns or shears the device's
+/// axes (a played metafile's shapes aside): a one-pixel pen's Rectangle
+/// is then its path's four lines, as [`draw_thin_shape`] draws them
+/// (measured, caps1032 `inside1372`, #1385: sheared by half of y, a pen
+/// of 1 round Rectangle(6,7,26,22) is the parallelogram's 70 pixels in
+/// 59,67 to 88,83).
+pub fn turns_or_shears(attrs: &DcAttrs) -> bool {
+    let l = linear(attrs);
+    attrs.advanced && !attrs.compat_shapes && (l[1] != 0.0 || l[2] != 0.0)
+}
+
 fn path_point(attrs: &DcAttrs, x: i32, y: i32) -> (f32, f32) {
     let (x, y) = path_point64(attrs, x, y);
     (x as f32, y as f32)
@@ -1393,10 +1421,14 @@ fn surface_traces(path: &Path, origin: (i32, i32), close: bool) -> Vec<fixed::Tr
 }
 
 /// Whether the 28.4 widener draws the DC's pen: a solid wide one under
-/// any transform that keeps its nib ([`nib_fits`]), or a dashed geometric
-/// one that no transform turns or shears.
+/// any transform that keeps its nib ([`nib_fits`]) or whose nib is the
+/// pen's circle through it (a shear or a turned uneven scale, the pen's
+/// `skew`, #1385) or that is a pixel wide on the device (a geometric pen
+/// of 0, the diamond), or a dashed geometric one that no transform turns
+/// or shears.
 fn widens16(dctx: &gdi::DrawCtx) -> bool {
-    dctx.pen.widens_fixed() && nib_fits(&dctx.attrs, dctx.pen.dashes.is_empty()) && !dctx.attrs.mirrored()
+    let pen = &dctx.pen;
+    pen.widens_fixed() && (nib_fits(&dctx.attrs, pen.dashes.is_empty()) || (pen.dashes.is_empty() && (pen.skew.is_some() || pen.width <= 1))) && !dctx.attrs.mirrored()
 }
 
 /// Whether the widener's nib, an ellipse on the device's axes, is the
@@ -1447,6 +1479,7 @@ pub fn draw_wide_shape(target: &mut gfx::Target<'_>, dctx: &gdi::DrawCtx, name: 
 fn shape_path(attrs: &DcAttrs, name: &str, a: &[i32], frame: Frame) -> Option<Path> {
     let mut path = Path::opened(path_point(attrs, attrs.pos.0, attrs.pos.1));
     match (name, a.len()) {
+        ("Rectangle", 4) => add_rectangle(&mut path, attrs, a[0], a[1], a[2], a[3], frame),
         ("Ellipse", 4) => add_ellipse(&mut path, attrs, a[0], a[1], a[2], a[3], frame),
         ("RoundRect", 6) => {
             // Corners of two pixels or less are a Rectangle, which is
@@ -1457,7 +1490,17 @@ fn shape_path(attrs: &DcAttrs, name: &str, a: &[i32], frame: Frame) -> Option<Pa
             // the origins (#1396).
             let mut flat = attrs.clone();
             (flat.window_org, flat.viewport_org, flat.world[4], flat.world[5]) = ((0, 0), (0, 0), 0.0, 0.0);
-            let e = flat.lp_to_dp_ltr(a[4], a[5]);
+            let mut e = flat.lp_to_dp_ltr(a[4], a[5]);
+            // Under a shear or a turned uneven scale the corners' axes
+            // are long however the turn splits them between x and y
+            // (measured, caps1032 `inside1372`, #1385: scaled by 0.5
+            // across and 2 down after a turn of 30 degrees, corners of
+            // 7 by 9 are a round rectangle's, not a Rectangle's).
+            if turns_or_shears(attrs) && attrs.pen_turn() == (1.0, 0.0) {
+                let l = linear(attrs).map(f64::from);
+                let len = |v: i32, x: f64, y: f64| gdi_round(f64::from(v) * x.hypot(y));
+                e = (len(a[4], l[0], l[1]), len(a[5], l[2], l[3]));
+            }
             let least = if frame == Frame::Null { 0 } else { 2 };
             if e.0.abs() <= least || e.1.abs() <= least {
                 return None;
@@ -1487,8 +1530,9 @@ fn shape_path(attrs: &DcAttrs, name: &str, a: &[i32], frame: Frame) -> Option<Pa
 /// identity (measured, thin1197: Ellipse(6,7,26,22) is 6,7 to 27,23
 /// there and 6,7 to 26,22 on a fresh DC, every pen's pixels Windows'
 /// in all twelve setups). The null pen's path is of another box
-/// ([`null_box`], #1349). False, drawing nothing, for another pen, a
-/// mirrored DC or a played metafile.
+/// ([`null_box`], #1349). Rectangle too under a world transform that
+/// turns or shears ([`turns_or_shears`], #1385). False, drawing nothing,
+/// for another pen, a mirrored DC or a played metafile.
 pub fn draw_thin_shape(target: &mut gfx::Target<'_>, dctx: &gdi::DrawCtx, name: &str, a: &[i32]) -> bool {
     let pen = &dctx.pen;
     if dctx.attrs.compat_shapes || dctx.attrs.mirrored() || !(pen.null || (!pen.region && pen.dashes.is_empty() && pen.gap.is_none())) {

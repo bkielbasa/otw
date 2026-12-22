@@ -15,8 +15,10 @@ use crate::platform::prelude::*;
 
 use super::*;
 
-/// Cases that differ from Windows where the solid pen does too.
-const EXCUSED_PIXELS: usize = 1480;
+/// Cases whose pen's or brush's box differs from Windows' (#1458).
+const EXCUSED_PIXELS: usize = 13;
+/// Cases whose pen's or brush's count or box differs (#1458).
+const EXCUSED_COUNTS: usize = 34;
 
 const LINES: &str = include_str!("../../testdata/caps1372-inside-windows.txt");
 
@@ -266,25 +268,54 @@ fn quarters_without_a_turn_are_built_from_the_box_corners() {
     assert_eq!(shape("x1.49", "roundrect", vec![6, 7, 26, 22, 7, 9])[3..6], [(536, 167), (227, 167), (180, 167)]);
 }
 
-/// The boxes of the pen's and the brush's pixels are Windows', but
-/// where the solid pen's are not, and in the setups where any pen's are
-/// not (#1385): a pen is drawn as wide as it is across, not down (x0.5y2:
-/// CreatePen's pen of 1 is a pixel wide, where Windows' is two high and
-/// moved in), a wide pen's Ellipse and RoundRect under a shear or a
-/// turned uneven scale, a one-pixel pen's Rectangle whose corners fall
-/// between pixels (scaled by 1.45 and 1.49).
+/// The boxes of the pen's and the brush's pixels are Windows' in every
+/// case (#1385: a pen is its logical circle through the world
+/// transform, a one-pixel pen's Rectangle its corners rounded up or,
+/// under a turn or a shear, its path's four lines), but ExtCreatePen's
+/// geometric mitred pen of 0 round a Rectangle under a shear or a
+/// turned uneven scale, a pixel off at a sharp corner (#1458). Counts
+/// too, but in [`EXCUSED_COUNTS`] cases, a pixel or a few off.
 #[test]
 fn inside_frame_pixels_without_a_turn_and_under_uneven_scales_are_windows_boxes() {
-    let (differ, excused) = check(|c| {
-        let ours = pixels_of(c);
-        let same = ours.iter().zip(&c.px).all(|(a, b)| a[1..] == b[1..]);
-        if !same {
+    let (mut boxes, mut counts) = (Vec::new(), 0);
+    for c in cases() {
+        let ours = pixels_of(&c);
+        if ours.iter().zip(&c.px).any(|(a, b)| a[1..] != b[1..]) {
             eprintln!("{}\n  windows {:?}\n  ours    {:?}", c.head, c.px, ours);
+            boxes.push(c.head);
         }
-        same
-    }, &["shear", "shear0.8", "shear0.9", "shear1", "sheary", "sheary0.9", "x0.5y2", "x0.8y1.5rot30", "x1.45", "x1.49"]);
-    assert_eq!(differ, Vec::<String>::new());
-    assert_eq!(excused, EXCUSED_PIXELS);
+        counts += usize::from(ours != c.px);
+    }
+    let excused = |h: &str| h.contains(" extinside 0 rectangle ") && ["shear", "rot30"].iter().any(|s| h.split(' ').nth(1).unwrap().contains(s));
+    assert_eq!(boxes.iter().filter(|h| !excused(h)).collect::<Vec<_>>(), Vec::<&&str>::new());
+    assert_eq!(boxes.len(), EXCUSED_PIXELS);
+    assert_eq!(counts, EXCUSED_COUNTS);
+}
+
+/// One case each of what #1385 settled, its pixels' counts and boxes
+/// Windows' to the pixel (the probe's lines): a pen is its logical circle
+/// through the world transform, so 1 across and 2 down under x1y2 (140
+/// pixels, the Rectangle's top and bottom two rows high), an ellipse under
+/// a turned uneven scale or a shear; a one-pixel pen's Rectangle has its
+/// corners rounded up to whole pixels (scaled by 1.25: 6.25 is 7), and
+/// is the parallelogram's four lines under a shear. Without a world
+/// transform, and under GM_ADVANCED's identity, nothing moved.
+#[test]
+fn pens_are_their_circle_through_the_world_transform() {
+    let all = cases();
+    for head in [
+        "inside1372 text pen 1 rectangle 6,7 26,22",
+        "inside1372 advanced inside 3 ellipse 6,7 26,22",
+        "inside1372 x1y2 pen 1 rectangle 6,7 26,22",
+        "inside1372 x2y1rot30 pen 1 ellipse 6,7 26,22",
+        "inside1372 shear pen 1 rectangle 6,7 26,22",
+        "inside1372 shear inside 2 ellipse 6,7 26,22",
+        "inside1372 x1.25 pen 1 rectangle 5,9 30,20",
+        "inside1372 x1.45 inside 0 rectangle 12,5 23,37",
+    ] {
+        let c = all.iter().find(|c| c.head == head).unwrap();
+        assert_eq!(pixels_of(c), c.px, "{head}");
+    }
 }
 
 /// The rules above, one case each (#1372).

@@ -1485,7 +1485,14 @@ pub fn dispatch(
                     null_pen_rect(target, dctx, [a(1), a(2), a(3), a(4)]);
                     return;
                 }
-                let mut rect = dctx.rect(a(1), a(2), a(3), a(4)).normalized();
+                if crate::win32::gdipath::turns_or_shears(&dctx.attrs) && crate::win32::gdipath::draw_thin_shape(target, dctx, name, &[a(1), a(2), a(3), a(4)]) {
+                    return;
+                }
+                let thin = (!dctx.pen.region && !dctx.stroke.is_null()).then(|| crate::win32::gdipath::thin_rect_box(&dctx.attrs, [a(1), a(2), a(3), a(4)])).flatten();
+                let mut rect = match thin {
+                    Some(r) => r.offset(dctx.origin.0, dctx.origin.1),
+                    None => dctx.rect(a(1), a(2), a(3), a(4)).normalized(),
+                };
                 // GM_ADVANCED keeps the box's right and bottom edges (a
                 // played metafile's records do not); a DC back in
                 // GM_COMPATIBLE does not, whatever its transform was

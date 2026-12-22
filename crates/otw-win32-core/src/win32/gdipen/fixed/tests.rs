@@ -49,7 +49,7 @@ fn pen(kind: &str, size: (i32, i32)) -> Pen {
         "roundj" => (Cap::Flat, Join::Round),
         other => panic!("pen {other}"),
     };
-    Pen { size, radius: (8 * size.0, 8 * size.1), unit: (1.0, 1.0), turn: (1.0, 0.0), cap, join, miter: 10.0 }
+    Pen { size, radius: (8 * size.0, 8 * size.1), unit: (1.0, 1.0), turn: (1.0, 0.0), skew: None, cap, join, miter: 10.0 }
 }
 
 struct Line {
@@ -256,7 +256,7 @@ fn nib_case(f: &[&str]) -> (Pen, [P16; 2]) {
         }
     };
     let size = ((radius.0 + 4) / 8, (radius.1 + 4) / 8);
-    let pen = Pen { size, radius, unit: (1.0, 1.0), turn: (1.0, 0.0), cap, join: Join::Round, miter: 10.0 };
+    let pen = Pen { size, radius, unit: (1.0, 1.0), turn: (1.0, 0.0), skew: None, cap, join: Join::Round, miter: 10.0 };
     (pen, [(1600, 1600), if down { (1600, 1600 + end) } else { (1600 + end, 1600) }])
 }
 
@@ -464,7 +464,7 @@ fn pens_of_radii_that_are_not_whole_sixteenths() {
             world: [rx as f32 / 256.0, 0.0, 0.0, ry as f32 / 256.0, 100.0 + fx as f32 / 64.0, 100.0 + fy as f32 / 64.0],
             ..DcAttrs::default()
         };
-        let pen = Pen { size: attrs.pen_size(1), radius: attrs.pen_radius(1), unit: (1.0, 1.0), turn: (1.0, 0.0), cap: Cap::Round, join: Join::Round, miter: 10.0 };
+        let pen = Pen { size: attrs.pen_size(1), radius: attrs.pen_radius(1), unit: (1.0, 1.0), turn: (1.0, 0.0), skew: None, cap: Cap::Round, join: Join::Round, miter: 10.0 };
         let points: Vec<P16> = [(0, 0), (256, 0), (256, 256)]
             .iter()
             .map(|&(x, y)| {
@@ -513,7 +513,7 @@ fn world_round_outlines_are_windows() {
         if size.0 <= 1 && size.1 <= 1 {
             continue;
         }
-        let pen = Pen { size, radius, unit: (1.0, 1.0), turn: (1.0, 0.0), cap: Cap::Round, join: Join::Round, miter: 10.0 };
+        let pen = Pen { size, radius, unit: (1.0, 1.0), turn: (1.0, 0.0), skew: None, cap: Cap::Round, join: Join::Round, miter: 10.0 };
         let dev = |&(x, y): &(i32, i32)| (((x as f64 * sx as f64 + dx as f64) * 16.0 + 0.5).floor() as i32, ((y as f64 * sy as f64 + dy as f64) * 16.0 + 0.5).floor() as i32);
         let poly: Vec<P16> = [(2, 4), (16, 4), (16, 12)].iter().map(dev).collect();
         let line: Vec<P16> = [(1, 16), (13, 19)].iter().map(dev).collect();
@@ -687,7 +687,7 @@ fn ends_of(o: &[P16]) -> [P16; 2] {
 fn flat_caps_in_every_direction_are_windows() {
     // `side1103 W DX,DY`: a flat-capped pen W wide from (100, 100), in
     // the three quadrants the fan left out.
-    let flat = |size: i32, radius: i32| Pen { size: (size, size), radius: (radius, radius), unit: (1.0, 1.0), turn: (1.0, 0.0), cap: Cap::Flat, join: Join::Round, miter: 10.0 };
+    let flat = |size: i32, radius: i32| Pen { size: (size, size), radius: (radius, radius), unit: (1.0, 1.0), turn: (1.0, 0.0), skew: None, cap: Cap::Flat, join: Join::Round, miter: 10.0 };
     let mut n = 0;
     for (f, windows) in cases1103(SIDES, "side1103") {
         let w: i32 = f[1].parse().unwrap();
@@ -746,7 +746,7 @@ fn round_joins_of_flat_caps_are_windows() {
 /// 1.25 by 1.5 pixels.
 #[test]
 fn a_square_cap_is_out_by_the_lines_whole_logical_length() {
-    let pen = |radius: (i32, i32), unit: (f64, f64)| Pen { size: (3, 3), radius, unit, turn: (1.0, 0.0), cap: Cap::Square, join: Join::Miter, miter: 10.0 };
+    let pen = |radius: (i32, i32), unit: (f64, f64)| Pen { size: (3, 3), radius, unit, turn: (1.0, 0.0), skew: None, cap: Cap::Square, join: Join::Miter, miter: 10.0 };
     let text = pen((24, 24), (1.0, 1.0));
     assert_eq!(square_shift(&text, (160, 0)), (24, 0));
     assert_eq!(square_shift(&text, (-54, -44)), (-16, -13));
@@ -1009,6 +1009,25 @@ fn a_turned_nib_is_the_ellipse_built_turned() {
     }
     assert_eq!(turned_nib((6, 6), (48, 48), t30), None);
     assert_eq!(turned_nib((7, 7), (56, 56), (1.0, 0.0)), None);
+}
+
+/// A pen under a shear or a turned uneven scale is its logical circle
+/// through the transform (#1385): the ellipse of U and V, the
+/// transform's columns times the radius, built as a turned nib is (the
+/// turned nib is the case of a turned even scale), centrally symmetric,
+/// U and V on it.
+#[test]
+fn a_skewed_nib_is_the_pens_circle_through_the_transform() {
+    let (c, s) = probe_turn(30.0);
+    assert_eq!(ellipse_nib((56.0 * c, 56.0 * s), (56.0 * s, -56.0 * c)), turned_nib((7, 7), (56, 56), (c, s)).unwrap());
+    // A pen of 2 sheared by half of y: U (16, 0), V (-8, -16).
+    let pen = Pen { size: (1, 2), radius: (16, 16), unit: (1.0, 1.0), turn: (1.0, 0.0), skew: Some(((16.0, 0.0), (-8.0, -16.0))), cap: Cap::Flat, join: Join::Miter, miter: 10.0 };
+    let nib = pen_nib(&pen);
+    for p in [(16, 0), (-8, -16), (-16, 0), (8, 16)] {
+        assert!(nib.contains(&p), "{p:?} in {nib:?}");
+    }
+    assert!(nib.iter().all(|&(x, y)| nib.contains(&(-x, -y))));
+    assert_eq!(nib.last(), Some(&(-16, 0)));
 }
 
 /// A flat side on the edge into the vertex where the turned nib's halves
