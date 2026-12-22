@@ -25,6 +25,14 @@ const STATUS_CONTROL_C_EXIT: u32 = 0xC000_013A;
 const CTRL_C_EVENT: u32 = 0;
 const CTRL_BREAK_EVENT: u32 = 1;
 
+/// How long a wait for the guest (its READY line, its exit after a Ctrl+C)
+/// may take before the test calls it a hang. Every wait returns the moment
+/// its event happens, so this only ever runs out on a real hang, never on a
+/// loaded host (#1418). Each wait starts after the previous event (READY
+/// seen, then the Ctrl+C raised), so a slow start is not charged to the
+/// Ctrl+C's budget.
+const HANG_GUARD: Duration = Duration::from_secs(300);
+
 fn console_text(id: u32) -> String {
     console::with(|s| {
         let Some(c) = s.consoles.get(&id) else {
@@ -39,7 +47,7 @@ fn console_text(id: u32) -> String {
 }
 
 fn wait_for_ready(console_id: u32) {
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + HANG_GUARD;
     while Instant::now() < deadline {
         if console_text(console_id).contains("READY") {
             // Let the guest settle millions of instructions into its spin loop.
@@ -86,7 +94,7 @@ fn ctrl_c_interrupts_spinning_guest_and_handlers_run_on_another_thread() {
     wait_for_ready(con0);
     console::raise(con0, CTRL_C_EVENT);
     let code0 = rx0
-        .recv_timeout(Duration::from_secs(2))
+        .recv_timeout(HANG_GUARD)
         .expect("spinning guest must be interrupted by Ctrl+C");
     assert_eq!(code0, STATUS_CONTROL_C_EXIT);
 
@@ -97,7 +105,7 @@ fn ctrl_c_interrupts_spinning_guest_and_handlers_run_on_another_thread() {
     wait_for_ready(con1);
     console::raise(con1, CTRL_C_EVENT);
     let code1 = rx1
-        .recv_timeout(Duration::from_secs(2))
+        .recv_timeout(HANG_GUARD)
         .expect("spinning guest with handler must be interrupted by Ctrl+C");
     assert_eq!(code1, 0, "handler check failure code: {code1}");
 
@@ -106,7 +114,7 @@ fn ctrl_c_interrupts_spinning_guest_and_handlers_run_on_another_thread() {
     wait_for_ready(con2);
     console::raise(con2, CTRL_C_EVENT);
     let code2 = rx2
-        .recv_timeout(Duration::from_secs(2))
+        .recv_timeout(HANG_GUARD)
         .expect("spinning guest with FALSE handler must exit on Ctrl+C");
     assert_eq!(code2, STATUS_CONTROL_C_EXIT);
     assert!(
@@ -115,7 +123,8 @@ fn ctrl_c_interrupts_spinning_guest_and_handlers_run_on_another_thread() {
         console_text(con2)
     );
 
-    // 4. SetConsoleCtrlHandler(NULL, TRUE) ignores Ctrl+C while spinning, but Ctrl+Break ends it.
+    // 4. (The 120 ms below is a check that nothing happens: a slow host
+    //    only makes it weaker, never fails it.) SetConsoleCtrlHandler(NULL, TRUE) ignores Ctrl+C while spinning, but Ctrl+Break ends it.
     let (con3, rx3) = spawn_console_vm(b"C:\\OTW\\CTRLC.EXE", b"CTRLC.EXE 3");
     wait_for_ready(con3);
     console::raise(con3, CTRL_C_EVENT);
@@ -125,7 +134,7 @@ fn ctrl_c_interrupts_spinning_guest_and_handlers_run_on_another_thread() {
     );
     console::raise(con3, CTRL_BREAK_EVENT);
     let code3 = rx3
-        .recv_timeout(Duration::from_secs(2))
+        .recv_timeout(HANG_GUARD)
         .expect("Ctrl+Break must interrupt guest even when Ctrl+C is ignored");
     assert_eq!(code3, STATUS_CONTROL_C_EXIT);
 
@@ -140,7 +149,7 @@ fn ctrl_c_interrupts_spinning_guest_and_handlers_run_on_another_thread() {
     wait_for_ready(con5);
     console::raise(con5, CTRL_C_EVENT);
     let code5 = rx5
-        .recv_timeout(Duration::from_secs(10))
+        .recv_timeout(HANG_GUARD)
         .expect("a handler waiting for the main thread must not hang both");
     assert_eq!(code5, 0, "handler check failure code: {code5}");
 
@@ -153,7 +162,7 @@ fn ctrl_c_interrupts_spinning_guest_and_handlers_run_on_another_thread() {
     wait_for_ready(con4);
     console::raise(con4, CTRL_C_EVENT);
     let code4 = rx4
-        .recv_timeout(Duration::from_secs(3))
+        .recv_timeout(HANG_GUARD)
         .expect("CMD.EXE waiting on spinning child must wake when Ctrl+C kills child");
     assert_eq!(code4, 0);
     let after = fs::read_to_string(drive.join("OTW/after.txt")).unwrap();
