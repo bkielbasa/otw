@@ -442,6 +442,29 @@ pub(super) fn origin_in_view(at: i32, start: i32, end: i32, page: i32, shown: bo
     }
 }
 
+/// Where version 6's view rectangle of a small icon starts across, in
+/// OTW's coordinates (`IconLayout::view_v6`), given whether the list has
+/// small images, the item's point and its bounds' left. Where the bounds
+/// are 2 right of the points (`origin_offset`, LVM_GETORIGIN's x -2), the
+/// view of items with images starts at their bounds, Windows' origin
+/// being 2 before its left, and so goes inside the view as the bar across
+/// comes (`origin_in_view`): Windows Server 2025 and 2022 (`lv1066.c`
+/// round lv1358, run 51045597708, `testdata/lv1358v6-windows.txt`), 30
+/// items in a client 129 wide, the small images given after them, item 0
+/// at 60,2 or 70,2: origin -2,0 and LVM_GETVIEWRECT from 2; at 71,2 (the
+/// view to 128) -1, from 1; at 72,2 (to 129) 0, from 0; at 73,2 and on the
+/// bar across (SB_HORZ 0..129 page 129) and 0, and 0 still when item 0 is
+/// put back at 2,2 and the bar goes. Without images the view starts at
+/// the points (lv1085's "no images": origin -2,-2, bounds 2 2 39 154 and
+/// the view 0 0 43 158).
+pub(super) fn small_view_left(images: bool, point: i32, bounds_left: i32) -> i32 {
+    if images {
+        bounds_left
+    } else {
+        point
+    }
+}
+
 /// How far LVM_GETORIGIN's answer of large or small icons is before
 /// where OTW keeps them scrolled to (`scrolled_across`, `scrolled`):
 /// version 6's small icons 2 above, where their bounds are 2 under their

@@ -1724,8 +1724,10 @@ impl IconLayout {
                 let (icon, label) = (rects.icon, rects.label);
                 (icon.left.min(label.left - 2), b.top, icon.right.max(label.right + 2), b.bottom + 2)
             } else {
+                // (With images, from the bounds' left, 2 right of the
+                // point too: `small_view_left`, #1358.)
                 let point = self.point(index);
-                (point.0, point.1, b.right + 4, b.bottom + 4)
+                (small_view_left(self.image.is_some(), point.0, b.left), point.1, b.right + 4, b.bottom + 4)
             };
             view = Some(view.map_or(r, |v| (v.0.min(r.0), v.1.min(r.1), v.2.max(r.2), v.3.max(r.3))));
         }

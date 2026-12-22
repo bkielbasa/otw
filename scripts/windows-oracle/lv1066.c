@@ -82,6 +82,8 @@
  * `lv1312` (#1312, both versions): where icons added without
  * LVS_AUTOARRANGE go as their bars come, and the origin the way no bar
  * shows after an item is put.
+ * `lv1358` (#1358, both versions): where small icons' LVM_GETORIGIN x
+ * of -2 goes after item 0 is put at points across a grid.
  * `lv1207` (#1207, both versions): LVM_ARRANGE and LVS_AUTOARRANGE of
  * large and small icons, in rows and in columns, with the origin moved
  * first; LVM_SCROLL and the bars' ends after.
@@ -4071,6 +4073,59 @@ static void lv1312(void) {
             }
 }
 
+/* lv1358 (#1358, both versions): where LVM_GETORIGIN's x goes after item 0
+ * is put, for small icons whose bounds start 2 right of their points
+ * (origin -2: the small images given after the items, as lv1125's
+ * "Vsmall S16") and large icons for contrast: lv1125's list (150 x 120,
+ * LVS_AUTOARRANGE, "Item i" in the system font, images 0..2) of 30 items
+ * (the bar down shown) and of 3 (none), LVS_AUTOARRANGE taken away, item 0
+ * put at each of a grid of points. lv1085's state line as made, right
+ * after the put, after lv1125's own line's SB_TOP, SB_LINEDOWN, SB_TOP, and
+ * after item 0 is put back at 2,2; item 0's point and bounds with each. */
+static void item1358(const char *what, HWND lv) {
+    POINT p = {-7777, -7777};
+    SendMessageW(lv, LVM_GETITEMPOSITION, 0, (LPARAM)&p);
+    RECT b;
+    rect_of(lv, 0, LVIR_BOUNDS, &b);
+    printf("  %s: item 0 %ld,%ld bounds %ld %ld %ld %ld\n", what, p.x, p.y, b.left, b.top, b.right, b.bottom);
+}
+
+static void lv1358(void) {
+    static const int xs[] = {0, 2, 10, 40, 60, 70, 71, 72, 73, 74, 75, 76, 77, 78, 92, 93, 94, 95, 100, 120, 150};
+    static const int ys[] = {0, 2, 10, 50, 80, 97, 98, 99, 100, 110, 120, 130, 200, 420};
+    static const int counts[] = {30, 3};
+    HIMAGELIST s16 = images(16), s32 = images(32);
+    for (int v = 0; v < 2; v++)
+        for (int c = 0; c < 2; c++)
+            for (int i = 0; i < (int)(sizeof xs / sizeof xs[0]); i++)
+                for (int j = 0; j < (int)(sizeof ys / sizeof ys[0]); j++) {
+                    printf("lv1358 %s, %d items, item 0 at %d,%d\n", v ? "LVS_ICON" : "LVS_SMALLICON", counts[c], xs[i], ys[j]);
+                    HWND lv = CreateWindowExW(WS_EX_CLIENTEDGE, WC_LISTVIEWW, L"", WS_CHILD | WS_VISIBLE | LVS_SHAREIMAGELISTS | LVS_AUTOARRANGE | (v ? LVS_ICON : LVS_SMALLICON), 10, 10, 150, 120, top, 0, GetModuleHandleW(0), 0);
+                    fill1084(lv, counts[c]);
+                    SendMessageW(lv, LVM_SETIMAGELIST, v ? LVSIL_NORMAL : LVSIL_SMALL, (LPARAM)(v ? s32 : s16));
+                    SetWindowLongW(lv, GWL_STYLE, GetWindowLongW(lv, GWL_STYLE) & ~LVS_AUTOARRANGE);
+                    spin(30);
+                    if (!i && !j) {
+                        state1085("made", lv);
+                        item1358("made", lv);
+                    }
+                    POINT p = {xs[i], ys[j]};
+                    SendMessageW(lv, LVM_SETITEMPOSITION32, 0, (LPARAM)&p);
+                    state1085("put", lv);
+                    item1358("put", lv);
+                    SendMessageW(lv, WM_VSCROLL, SB_TOP, 0);
+                    SendMessageW(lv, WM_VSCROLL, SB_LINEDOWN, 0);
+                    SendMessageW(lv, WM_VSCROLL, SB_TOP, 0);
+                    state1085("top", lv);
+                    item1358("top", lv);
+                    POINT back = {2, 2};
+                    SendMessageW(lv, LVM_SETITEMPOSITION32, 0, (LPARAM)&back);
+                    state1085("back", lv);
+                    item1358("back", lv);
+                    DestroyWindow(lv);
+                }
+}
+
 /* lv1207 (#1207, both versions): where LVM_ARRANGE (and LVS_AUTOARRANGE)
  * puts large and small icons with the origin moved first, by
  * LVM_SCROLL or by an item put left and SB_LEFT, in rows and in
@@ -4538,6 +4593,12 @@ int main(int argc, char **argv) {
     }
     if (argc > 1 && !strcmp(argv[1], "lv1207")) {
         lv1207();
+        DestroyWindow(top);
+        printf("done\n");
+        return 0;
+    }
+    if (argc > 1 && !strcmp(argv[1], "lv1358")) {
+        lv1358();
         DestroyWindow(top);
         printf("done\n");
         return 0;
