@@ -1625,6 +1625,11 @@ int main(int argc, char **argv) {
         round93c(dc);
         return 0;
     }
+    if (argc > 2 && strcmp(argv[1], "1414") == 0) {
+        void round14(HDC dc, int n);
+        round14(dc, atoi(argv[2]));
+        return 0;
+    }
     printf("dpi %d %d\n", GetDeviceCaps(dc, LOGPIXELSX), GetDeviceCaps(dc, LOGPIXELSY));
     if (argc > 1 && strcmp(argv[1], "1366") == 0) {
         round66(dc);
@@ -1666,4 +1671,155 @@ int main(int argc, char **argv) {
     DeleteDC(dc);
     ReleaseDC(NULL, screen);
     return 0;
+}
+
+/* `usp1289.exe 1414 N` (#1414): ScriptPlaceOpenType's run ABC beside
+ * ScriptPlace's, on the cases of round 1398 (N 0 to 47: Arial and Times
+ * New Roman, regular and italic, -11, -16 and -32, in MM_TEXT, window 2
+ * viewport 3, window 3 viewport 2 and a world transform of 2), on the
+ * strings of 1398 and on runs that start or end with a zero-width glyph
+ * (a combining mark, ZWJ, ZWNJ, only marks, Hebrew with points), each
+ * item of ScriptItemizeOpenType with fLogicalOrder off and on:
+ *
+ *   case N FACE ITALIC HEIGHT MODE
+ *   items NAME N M   (ScriptItemize's and ScriptItemizeOpenType's counts)
+ *   s NAME lo L item K rtl R script S glyphs G.. zw Z.. adv A.. off DU,DV..
+ *     abc A B C gabc A,B,C.. place HR
+ *       (ScriptShape and ScriptPlace with a fresh cache; zw each glyph's
+ *        fZeroWidth; gabc each glyph's ScriptGetGlyphABCWidth)
+ *   o NAME lo L item K tag HEX feat F glyphs G.. zw Z.. adv A.. off ..
+ *     abc A B C gabc A,B,C.. shape HR place HR
+ *       (ScriptShapeOpenType and ScriptPlaceOpenType with a fresh cache,
+ *        the item's script tag and no language; F none: no ranges, koff:
+ *        one range over the run with kern 0, kon: kern 1)
+ */
+typedef struct {
+    const char *name;
+    const wchar_t *text;
+} STR14;
+
+static const STR14 STRS14[] = {
+    {"xmark", L"x\x0301"}, {"markx", L"\x0301x"}, {"marks", L"\x0301\x0300"}, {"mark1", L"\x0301"},
+    {"zwj", L"a\x200d"}, {"zwjb", L"\x200d" L"a"}, {"zwjmid", L"a\x200d" L"b"},
+    {"zwnj", L"a\x200c"}, {"zwnjb", L"\x200c" L"a"}, {"AVTo", L"AVTo"},
+    {"hebend", L"\x05e9\x05dc\x05b8"}, {"hebstart", L"\x05b8\x05e9\x05dc"},
+    {"hebmarks", L"\x05b8\x05b4"}, {"hebone", L"\x05e9"}, {"hebmid", L"\x05e9\x05b8\x05dc"},
+};
+
+static void line14(const char *head, int ng, const WORD *glyphs, const int *zw, const int *adv, const GOFFSET *off, const ABC *abc, HDC dc, SCRIPT_CACHE *sc) {
+    printf("%s glyphs", head);
+    for (int i = 0; i < ng; i++)
+        printf(" %u", glyphs[i]);
+    printf(" zw");
+    for (int i = 0; i < ng; i++)
+        printf(" %d", zw[i]);
+    printf(" adv");
+    for (int i = 0; i < ng; i++)
+        printf(" %d", adv[i]);
+    printf(" off");
+    for (int i = 0; i < ng; i++)
+        printf(" %d,%d", off[i].du, off[i].dv);
+    printf(" abc %d %u %d gabc", abc->abcA, abc->abcB, abc->abcC);
+    for (int i = 0; i < ng; i++) {
+        ABC g = {0};
+        ScriptGetGlyphABCWidth(dc, sc, glyphs[i], &g);
+        printf(" %d,%u,%d", g.abcA, g.abcB, g.abcC);
+    }
+}
+
+static void strings14(HDC dc, const char *name, const wchar_t *t) {
+    int len = (int)wcslen(t);
+    SCRIPT_ITEM items[16], plain[16];
+    OPENTYPE_TAG tags[16];
+    int count = 0, pcount = 0;
+    ScriptItemize(t, len, 16, NULL, NULL, plain, &pcount);
+    ScriptItemizeOpenType(t, len, 16, NULL, NULL, items, tags, &count);
+    printf("items %s %d %d\n", name, pcount, count);
+    for (int lo = 0; lo < 2; lo++)
+        for (int k = 0; k < count; k++) {
+            SCRIPT_ANALYSIS a = items[k].a;
+            a.fLogicalOrder = lo;
+            int at = items[k].iCharPos, cn = items[k + 1].iCharPos - at, ng = 0;
+            WORD glyphs[64] = {0}, clusters[64];
+            SCRIPT_VISATTR va[64];
+            GOFFSET off[64] = {0};
+            int adv[64] = {0}, zw[64] = {0};
+            ABC abc = {0};
+            SCRIPT_CACHE sc = NULL;
+            HRESULT hr = ScriptShape(dc, &sc, t + at, cn, 64, &a, glyphs, clusters, va, &ng);
+            if (hr == S_OK)
+                hr = ScriptPlace(dc, &sc, glyphs, ng, va, &a, adv, off, &abc);
+            for (int i = 0; i < ng; i++)
+                zw[i] = va[i].fZeroWidth;
+            char head[128];
+            snprintf(head, sizeof head, "s %s lo %d item %d rtl %d script %d", name, lo, k, a.fRTL, a.eScript);
+            line14(head, ng, glyphs, zw, adv, off, &abc, dc, &sc);
+            printf(" place %08lx\n", (unsigned long)hr);
+            ScriptFreeCache(&sc);
+            static const char *feats[] = {"none", "koff", "kon"};
+            for (int f = 0; f < 3; f++) {
+                OPENTYPE_FEATURE_RECORD rec = {0x6e72656b, f == 2 ? 1 : 0};
+                TEXTRANGE_PROPERTIES props = {&rec, 1};
+                TEXTRANGE_PROPERTIES *pprops = &props;
+                int ranges = cn;
+                int nr = f == 0 ? 0 : 1;
+                SCRIPT_CHARPROP cp[64];
+                SCRIPT_GLYPHPROP gp[64];
+                WORD og[64] = {0}, oc[64];
+                GOFFSET oo[64] = {0};
+                int oa[64] = {0}, oz[64] = {0}, on = 0;
+                ABC ob = {0};
+                SCRIPT_CACHE os = NULL;
+                HRESULT sh = ScriptShapeOpenType(dc, &os, &a, tags[k], 0, nr ? &ranges : NULL, nr ? &pprops : NULL, nr, t + at, cn, 64, oc, cp, og, gp, &on);
+                HRESULT pl = E_FAIL;
+                if (sh == S_OK)
+                    pl = ScriptPlaceOpenType(dc, &os, &a, tags[k], 0, nr ? &ranges : NULL, nr ? &pprops : NULL, nr, t + at, oc, cp, cn, og, gp, on, oa, oo, &ob);
+                for (int i = 0; i < on; i++)
+                    oz[i] = gp[i].sva.fZeroWidth;
+                unsigned long tg = tags[k];
+                snprintf(head, sizeof head, "o %s lo %d item %d tag %08lx feat %s", name, lo, k, tg, feats[f]);
+                line14(head, on, og, oz, oa, oo, &ob, dc, &os);
+                printf(" shape %08lx place %08lx\n", (unsigned long)sh, (unsigned long)pl);
+                ScriptFreeCache(&os);
+            }
+        }
+}
+
+void round14(HDC dc, int n) {
+    static const wchar_t *faces[] = {L"Arial", L"Times New Roman"};
+    static const int heights[] = {-11, -16, -32};
+    static const STATE76 modes[] = {
+        {"text", 0, MM_TEXT, 0, 0, 0, 0, 0, 0},
+        {"a15", 0, MM_ANISOTROPIC, 2, 2, 3, 3, 0, 0},
+        {"d3", 0, MM_ANISOTROPIC, 3, 3, 2, 2, 0, 0},
+        {"w2", 0, MM_TEXT, 0, 0, 0, 0, 2, 0},
+    };
+    if (n < 0 || n >= 2 * 2 * 3 * 4)
+        return;
+    int m = n % 4, h = n / 4 % 3, it = n / 12 % 2, f = n / 24;
+    const STATE76 *st = &modes[m];
+    LOGFONTW lf = {0};
+    lf.lfHeight = heights[h];
+    lf.lfWeight = 400;
+    lf.lfItalic = (BYTE)it;
+    lf.lfCharSet = DEFAULT_CHARSET;
+    wcscpy(lf.lfFaceName, faces[f]);
+    HFONT font = CreateFontIndirectW(&lf);
+    printf("case %d \"%ls\" %d %d %s\n", n, faces[f], it, heights[h], st->name);
+    SetMapMode(dc, st->map);
+    if (st->map == MM_ANISOTROPIC) {
+        SetWindowExtEx(dc, st->wx, st->wy, NULL);
+        SetViewportExtEx(dc, st->vx, st->vy, NULL);
+    }
+    SetViewportOrgEx(dc, 400, 400, NULL);
+    if (st->world != 0) {
+        XFORM x = {st->world, 0, 0, st->world, 0, 0};
+        SetGraphicsMode(dc, GM_ADVANCED);
+        SetWorldTransform(dc, &x);
+    }
+    SelectObject(dc, font);
+    for (int s = 0; s < (int)(sizeof STRS98 / sizeof STRS98[0]); s++)
+        strings14(dc, STRS98[s].name, STRS98[s].text);
+    for (int s = 0; s < (int)(sizeof STRS14 / sizeof STRS14[0]); s++)
+        strings14(dc, STRS14[s].name, STRS14[s].text);
 }

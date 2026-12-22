@@ -246,3 +246,242 @@ fn scriptplace_gives_each_run_its_first_a_and_last_c() {
     // 504 while the glyphs' ABC was GetCharABCWidthsI's (#1413).
     assert_eq!((same, same_inputs), (608, 608), "runs whose ABC is Windows'");
 }
+
+// ScriptPlaceOpenType's ABC and zero-width glyphs at a run's ends
+// (#1414): `testdata/usp1414-windows.txt` is what usp1289.exe 1414 N
+// printed on Windows Server 2025 (run 51144690723; Server 2022 the same
+// line for line) on the cases of 1398, for its 18 strings and 15 more
+// whose runs start or end with a zero-width glyph (a combining mark after
+// or before a base, marks alone, ZWJ and ZWNJ, Hebrew with qamats and
+// hiriq) or have kerning pairs ("AVTo"), and Hebrew shin alone. Each item
+// of ScriptItemizeOpenType with fLogicalOrder off and on: an `s` line
+// (ScriptShape and ScriptPlace: fZeroWidth, advances, ABC, each glyph's
+// ScriptGetGlyphABCWidth) and three `o` lines (ScriptShapeOpenType and
+// ScriptPlaceOpenType with the item's tag, no ranges, kern off, kern on:
+// advances and ABC; the glyphs were the `s` line's in all).
+
+const WINDOWS_1414: &str = include_str!("testdata/usp1414-windows.txt");
+
+const STRINGS_1414: [(&str, &str); 15] = [
+    ("xmark", "x\u{301}"),
+    ("markx", "\u{301}x"),
+    ("marks", "\u{301}\u{300}"),
+    ("mark1", "\u{301}"),
+    ("zwj", "a\u{200d}"),
+    ("zwjb", "\u{200d}a"),
+    ("zwjmid", "a\u{200d}b"),
+    ("zwnj", "a\u{200c}"),
+    ("zwnjb", "\u{200c}a"),
+    ("AVTo", "AVTo"),
+    ("hebend", "\u{5e9}\u{5dc}\u{5b8}"),
+    ("hebstart", "\u{5b8}\u{5e9}\u{5dc}"),
+    ("hebmarks", "\u{5b8}\u{5b4}"),
+    ("hebone", "\u{5e9}"),
+    ("hebmid", "\u{5e9}\u{5b8}\u{5dc}"),
+];
+
+/// A run of round 1414: ScriptPlace's (`feat` "plain") or
+/// ScriptPlaceOpenType's with `feat` none, koff or kon.
+#[derive(Debug, Clone)]
+struct Run14 {
+    name: String,
+    logical: bool,
+    item: usize,
+    rtl: bool,
+    tag: u32,
+    feat: String,
+    zw: Vec<bool>,
+    adv: Vec<i32>,
+    abc: [i32; 3],
+    gabc: Vec<(i32, i32, i32)>,
+}
+
+type Case14 = ((String, bool, i32, String), Vec<Run14>);
+
+fn cases_1414() -> Vec<Case14> {
+    let mut out: Vec<Case14> = Vec::new();
+    let ints = |t: &[&str]| -> Vec<i32> { t.iter().map(|n| n.parse().unwrap()).collect() };
+    for l in WINDOWS_1414.lines() {
+        if let Some(rest) = l.strip_prefix("case ") {
+            let (_, rest) = rest.split_once(" \"").unwrap();
+            let (face, rest) = rest.split_once("\" ").unwrap();
+            let t: Vec<&str> = rest.split_whitespace().collect();
+            out.push(((face.into(), t[0] == "1", t[1].parse().unwrap(), t[2].into()), Vec::new()));
+            continue;
+        }
+        let t: Vec<&str> = l.split_whitespace().collect();
+        if t[0] != "s" && t[0] != "o" {
+            continue;
+        }
+        let (adv, abc) = (after(&t, "adv"), after(&t, "abc"));
+        let abc3 = ints(&t[abc..abc + 3]);
+        let runs = &mut out.last_mut().unwrap().1;
+        match t[0] {
+            "s" => {
+                let (zw, gabc) = (after(&t, "zw"), after(&t, "gabc"));
+                runs.push(Run14 {
+                    name: t[1].into(),
+                    logical: t[3] == "1",
+                    item: t[5].parse().unwrap(),
+                    rtl: t[7] == "1",
+                    tag: 0,
+                    feat: "plain".into(),
+                    zw: t[zw..adv - 1].iter().map(|z| *z == "1").collect(),
+                    adv: ints(&t[adv..abc - 1]),
+                    abc: [abc3[0], abc3[1], abc3[2]],
+                    gabc: t[gabc..]
+                        .iter()
+                        .map(|s| {
+                            let v: Vec<i32> = s.split(',').map(|n| n.parse().unwrap()).collect();
+                            (v[0], v[1], v[2])
+                        })
+                        .collect(),
+                });
+            }
+            "o" => {
+                // The `s` run of the same item: its glyphs, fZeroWidth and
+                // ScriptGetGlyphABCWidth.
+                let plain = runs.iter().rev().find(|r| r.feat == "plain").unwrap().clone();
+                assert_eq!((plain.name.as_str(), plain.logical, plain.item), (t[1], t[3] == "1", t[5].parse().unwrap()));
+                runs.push(Run14 { tag: u32::from_str_radix(t[7], 16).unwrap(), feat: t[9].into(), adv: ints(&t[adv..abc - 1]), abc: [abc3[0], abc3[1], abc3[2]], ..plain });
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// Windows' own glyph widths through `run_abc` give Windows' ABC in every
+/// run of both calls: ScriptPlaceOpenType's is ScriptPlace's rule, not
+/// the sum of every glyph's A and C, with kerning on, off or by default;
+/// and a zero-width glyph at an end gives its own A or C
+/// (ScriptGetGlyphABCWidth's) though it advances 0.
+#[test]
+fn place_open_type_and_zero_width_ends_take_the_first_a_and_last_c() {
+    let all = cases_1414();
+    assert_eq!(all.len(), 48);
+    let (mut plain, mut open, mut zero_ends, mut summed) = (0, 0, 0, 0);
+    for ((face, italic, height, mode), case) in &all {
+        for run in case {
+            let reversed = run.rtl && !run.logical;
+            assert_eq!(item_chain::run_abc(&run.gabc, run.adv.iter().sum(), reversed), run.abc, "{face} {italic} {height} {mode}: {run:?}");
+            if run.feat == "plain" {
+                plain += 1;
+                zero_ends += usize::from(run.zw.first() == Some(&true) || run.zw.last() == Some(&true));
+            } else {
+                open += 1;
+                // The sum of the non-zero-width glyphs' A and C (OTW's
+                // ScriptPlaceOpenType before #1414).
+                let a: i32 = run.gabc.iter().zip(&run.zw).filter(|g| !g.1).map(|g| g.0 .0).sum();
+                let c: i32 = run.gabc.iter().zip(&run.zw).filter(|g| !g.1).map(|g| g.0 .2).sum();
+                summed += usize::from([a, run.adv.iter().sum::<i32>() - a - c, c] == run.abc);
+            }
+        }
+    }
+    assert_eq!((plain, open, zero_ends), (3552, 10656, 1056));
+    assert_eq!(summed, 5568, "runs the old sum happened to fit");
+    let find = |face: &str, height: i32, name: &str, logical: bool, feat: &str| {
+        let case = all.iter().find(|c| c.0 == (face.into(), false, height, "text".into())).unwrap();
+        case.1.iter().find(|r| r.name == name && r.logical == logical && r.feat == feat).unwrap().clone()
+    };
+    // Arial -11: "a" ZWJ, the ZWJ the space glyph, its C 2 at advance 0.
+    let zwj = find("Arial", -11, "zwj", false, "none");
+    assert_eq!((zwj.zw, zwj.adv, zwj.abc, zwj.gabc[1]), (vec![false, true], vec![6, 0], [0, 4, 2], (0, 1, 2)));
+    // U+0301 alone: no advance, A -1, so B 1; its tag is 0, taken.
+    let mark = find("Arial", -11, "mark1", false, "none");
+    assert_eq!((mark.tag, mark.adv, mark.abc), (0, vec![0], [-1, 1, 0]));
+    // Hebrew shin lamed qamats in visual order: the qamats, logically
+    // last, is the array's first; its C -2 is the run's.
+    let heb = find("Arial", -11, "hebend", false, "none");
+    assert_eq!((heb.rtl, heb.zw, heb.adv, heb.abc, heb.gabc[0]), (true, vec![true, false, false], vec![0, 5, 9], [0, 16, -2], (0, 2, -2)));
+    // Kern off changes the advances, not the rule.
+    let (on, off) = (find("Arial", -11, "AVTo", false, "kon"), find("Arial", -11, "AVTo", false, "koff"));
+    assert_eq!((on.adv, on.abc, off.adv, off.abc), (vec![7, 8, 5, 6], [0, 26, 0], vec![8, 8, 6, 6], [0, 28, 0]));
+}
+
+/// OTW's ScriptShapeOpenType and ScriptPlaceOpenType of `text`'s item
+/// `item` (ScriptItemize's) with fLogicalOrder `logical`, script tag
+/// `tag`, no ranges, a fresh cache: (HRESULT, fRTL, advances, ABC, each
+/// glyph's ScriptGetGlyphABCWidth), None when OTW has no such item.
+#[allow(clippy::type_complexity)]
+fn our_open_type_run(ctx: &ApiContext, memory: &mut Sparse, hdc: u32, text: &str, logical: bool, item: usize, tag: u32) -> Option<(u32, bool, Vec<i32>, [i32; 3], Vec<(i32, i32, i32)>)> {
+    let len = put(memory, 0x1000, text);
+    let _ = memory.write_u32(0x3200, 0);
+    assert_eq!(usp(ctx, memory, "ScriptItemize", &[0x1000, len, 16, 0, 0, 0x3000, 0x3200]), S_OK);
+    if item >= memory.read_u32(0x3200).unwrap() as usize {
+        return None;
+    }
+    let at = 0x3000 + 8 * item as u32;
+    let (start, end) = (memory.read_u32(at).unwrap(), memory.read_u32(at + 8).unwrap());
+    let bits = u16s(memory, at + 4, 1)[0];
+    let bits = if logical { bits | 1 << 14 } else { bits & !(1 << 14) };
+    let _ = memory.write_bytes(at + 4, &bits.to_le_bytes());
+    let _ = memory.write_u32(0x2200, 0);
+    let (chars, n) = (0x1000 + 2 * start, end - start);
+    let hr = usp(ctx, memory, "ScriptShapeOpenType", &[hdc, 0x2200, at + 4, tag, 0, 0, 0, 0, chars, n, 64, 0x4000, 0x4100, 0x4200, 0x4300, 0x4400]);
+    let out = if hr != S_OK {
+        (hr, false, Vec::new(), [0; 3], Vec::new())
+    } else {
+        let glyphs = memory.read_u32(0x4400).unwrap();
+        let hr = usp(ctx, memory, "ScriptPlaceOpenType", &[hdc, 0x2200, at + 4, tag, 0, 0, 0, 0, chars, 0x4000, 0x4100, n, 0x4200, 0x4300, glyphs, 0x4500, 0x4600, 0x4800]);
+        let mut gabc = Vec::new();
+        for glyph in u16s(memory, 0x4200, glyphs as usize) {
+            assert_eq!(usp(ctx, memory, "ScriptGetGlyphABCWidth", &[hdc, 0x2200, u32::from(glyph), 0x3A00]), S_OK);
+            let v = i32s(memory, 0x3A00, 3);
+            gabc.push((v[0], v[1], v[2]));
+        }
+        let abc = i32s(memory, 0x4800, 3);
+        (hr, bits & 1 << 10 != 0, i32s(memory, 0x4500, glyphs as usize), [abc[0], abc[1], abc[2]], gabc)
+    };
+    assert_eq!(usp(ctx, memory, "ScriptFreeCache", &[0x2200]), S_OK);
+    Some(out)
+}
+
+/// The whole call chain on OTW's stand-ins, round 1414's runs:
+/// ScriptPlace's and ScriptPlaceOpenType's (no ranges) ABC are both the
+/// rule over OTW's own glyph widths, zero-width glyphs at the ends with
+/// their own A and C, and Windows' wherever OTW's sum and end bearings
+/// are Windows'.
+#[test]
+fn both_place_calls_give_each_run_its_first_a_and_last_c() {
+    let (ctx, mut memory) = crate::win32::nt6::testing::x86();
+    if crate::win32::fonts::db().family_index("Arial").is_none() {
+        return;
+    }
+    let mut count = std::collections::BTreeMap::<&str, (usize, usize, usize)>::new();
+    let mut refused = 0;
+    for ((face, italic, height, mode), case) in cases_1414() {
+        let hdc = case_dc(&ctx, &mut memory, &face, italic, height, &mode);
+        for run in case.iter().filter(|r| r.feat == "plain" || r.feat == "none") {
+            let text = STRINGS.iter().chain(&STRINGS_1414).find(|s| s.0 == run.name).unwrap().1;
+            let ours = if run.feat == "plain" {
+                our_run(&ctx, &mut memory, hdc, text, run.logical, run.item).map(|(rtl, adv, abc, gabc)| (S_OK, rtl, adv, abc, gabc))
+            } else {
+                our_open_type_run(&ctx, &mut memory, hdc, text, run.logical, run.item, run.tag)
+            };
+            let entry = count.entry(if run.feat == "plain" { "ScriptPlace" } else { "ScriptPlaceOpenType" }).or_default();
+            entry.0 += 1;
+            let Some((hr, rtl, adv, abc, gabc)) = ours else { continue };
+            if hr != S_OK {
+                // A tag of 0, which Windows takes for the items it tags so
+                // (U+0301 alone, "/\", "W."), OTW refuses (#1444).
+                assert_eq!((hr, run.tag), (E_INVALIDARG, 0), "{face} {height} {mode} {}", run.name);
+                refused += 1;
+                continue;
+            }
+            let reversed = rtl && !run.logical;
+            assert_eq!(abc, item_chain::run_abc(&gabc, adv.iter().sum(), reversed), "{face} {height} {mode} {:?}", run);
+            entry.1 += usize::from(abc == run.abc);
+            let ends = |g: &[(i32, i32, i32)]| if reversed { (g.last().map(|e| e.0), g.first().map(|e| e.2)) } else { (g.first().map(|e| e.0), g.last().map(|e| e.2)) };
+            if adv.iter().sum::<i32>() == run.adv.iter().sum::<i32>() && ends(&gabc) == ends(&run.gabc) {
+                entry.2 += 1;
+                assert_eq!(abc, run.abc, "{face} {height} {mode} {:?}", run);
+            }
+        }
+    }
+    eprintln!("{count:?}, refused {refused}");
+    // (runs, ABC Windows', sum and end bearings Windows').
+    assert_eq!(count["ScriptPlace"], (3552, 1112, 1112));
+    assert_eq!(count["ScriptPlaceOpenType"], (3552, 946, 946));
+    assert_eq!(refused, 480, "ScriptPlaceOpenType runs of a tag of 0 OTW refuses");
+}

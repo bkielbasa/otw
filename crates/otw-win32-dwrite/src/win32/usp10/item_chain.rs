@@ -144,7 +144,7 @@ pub(super) fn script_place(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[
     let raster = if analysis.no_glyph_index() { cache_raster(ctx, memory, hdc, psc).map(|face| gdi::mixed::each_advance_in(ctx, &face, &glyphs)) } else { None };
     for (k, (&glyph, &attr)) in glyphs.iter().zip(&visattrs).enumerate() {
         if attr & ZERO_WIDTH != 0 {
-            abcs.push((0, 0, 0));
+            abcs.push(zero_width_abc(&font, glyph, analysis));
             advances.push(0);
             continue;
         }
@@ -173,8 +173,24 @@ pub(super) fn script_place(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[
     S_OK
 }
 
-/// ScriptPlace's ABC of a run from its glyphs' ABC widths (as
-/// ScriptGetGlyphABCWidth gives them) and the sum of its advances: A is
+/// The ABC a zero-width glyph (fZeroWidth, advance 0) gives `run_abc`
+/// at an end of its run: a TrueType glyph's own, as
+/// ScriptGetGlyphABCWidth gives it, as for any other glyph. On Windows
+/// (usp1289.exe 1414, #1414) Arial -11's "a" ZWJ is 0 4 2, the ZWJ's
+/// space glyph's C 2 although it advances 0; U+0301 alone -1 1 0; Hebrew
+/// shin lamed qamats in visual order 0 16 -2, the qamats' C. A character
+/// (fNoGlyphIndex) has none measured: none.
+pub(super) fn zero_width_abc(font: &Font, glyph: u16, analysis: Analysis) -> (i32, i32, i32) {
+    if analysis.no_glyph_index() {
+        (0, 0, 0)
+    } else {
+        glyph_abc(font, glyph)
+    }
+}
+
+/// ScriptPlace's and ScriptPlaceOpenType's ABC of a run from its glyphs'
+/// ABC widths (as ScriptGetGlyphABCWidth gives them, zero-width glyphs
+/// too) and the sum of its advances: A is
 /// the logically first glyph's A and C the logically last glyph's C,
 /// negative ones too, and B the rest of the sum. Nothing of the glyphs
 /// between enters. The logically first glyph of a right-to-left run in
@@ -182,7 +198,8 @@ pub(super) fn script_place(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[
 /// Windows all 2016 runs of usp1289.exe 1398 are this (#1398: Arial
 /// -16's "Ab cd" 0 41 0, the advances 11 9 4 8 9, 'A' 0 11 0, 'd' with
 /// no C; Hebrew "שלום" 0 20 1 in either order, the C of final mem, its
-/// logically last letter, drawn leftmost).
+/// logically last letter, drawn leftmost), and all runs of
+/// usp1289.exe 1414 of both calls, kern on, off or the default (#1414).
 pub(super) fn run_abc(abcs: &[(i32, i32, i32)], total: i32, reversed: bool) -> [i32; 3] {
     let (Some(&first), Some(&last)) = (abcs.first(), abcs.last()) else { return [0, total, 0] };
     let (first, last) = if reversed { (last, first) } else { (first, last) };

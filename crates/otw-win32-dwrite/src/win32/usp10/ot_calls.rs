@@ -240,30 +240,29 @@ pub(super) fn script_place_open_type(ctx: &ApiContext, memory: &mut dyn GuestMem
         features.retain(|&t| !ranges.iter().all(|(_, records)| records.iter().any(|&(r, p)| r == t && p == 0)));
     }
     let mut advances = Vec::with_capacity(count);
-    let (mut sum_a, mut sum_b, mut sum_c) = (0, 0, 0);
+    let mut abcs = Vec::with_capacity(count);
     for (&glyph, &attr) in glyphs.iter().zip(&visattrs) {
         if attr & ZERO_WIDTH != 0 {
+            abcs.push(item_chain::zero_width_abc(&font, glyph, analysis));
             advances.push(0);
             continue;
         }
-        let ((aw, _, cw), advance) = if analysis.no_glyph_index() {
+        let (abc, advance) = if analysis.no_glyph_index() {
             let width = char_advance(ctx, hdc, &font, glyph);
             ((0, width, 0), width)
         } else {
             (glyph_abc(&font, glyph), glyph_advance(&font, glyph))
         };
-        sum_a += aw;
-        sum_b += advance - aw - cw;
-        sum_c += cw;
+        abcs.push(abc);
         advances.push(advance);
     }
-    let before: i32 = advances.iter().sum();
     let offsets = place_run(&font, &glyphs, &visattrs, analysis, script, lang, &features, &mut advances);
-    sum_b += advances.iter().sum::<i32>() - before;
     write_i32s(memory, advances_at, &advances);
     write_i32s(memory, offsets_at, &offsets.iter().flat_map(|&(du, dv)| [du, dv]).collect::<Vec<i32>>());
+    // ScriptPlace's rule (#1414: in all runs of usp1289.exe 1414 the two
+    // calls give the same ABC, kern on, off or the default).
     if abc_at != 0 {
-        write_i32s(memory, abc_at, &[sum_a, sum_b, sum_c]);
+        write_i32s(memory, abc_at, &item_chain::run_abc(&abcs, advances.iter().sum(), analysis.reversed()));
     }
     S_OK
 }
