@@ -146,6 +146,8 @@ pub struct SharedState {
     pub app_user_model_id: Option<String>,
     /// File mapping objects: handle to (file handle or 0, size).
     pub file_mappings: HashMap<u32, (u32, u32)>,
+    /// Their page protection (PAGE_READONLY…), for CreateDIBSection (#1367).
+    pub file_mapping_protect: HashMap<u32, u32>,
     /// The file mappings made with SEC_IMAGE: their views show the file
     /// as an executable image (sections at their addresses), not as it is
     /// on disk.
@@ -408,6 +410,7 @@ impl Default for SharedState {
             program_path: Vec::new(),
             app_user_model_id: None,
             file_mappings: HashMap::new(),
+            file_mapping_protect: HashMap::new(),
             image_mappings: Default::default(),
             mapped_views: HashMap::new(),
             section_bytes: HashMap::new(),

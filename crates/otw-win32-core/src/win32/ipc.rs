@@ -470,6 +470,23 @@ pub fn in_reserved_view(ctx: &ApiContext, address: u32) -> bool {
     ctx.shared.borrow().ipc.reserved_views.iter().any(|(&base, &(size, _))| address >= base && address - base < size)
 }
 
+/// The size and page protection (PAGE_READONLY…) of this process's file
+/// mapping `handle`: a section in the paging file, shared between
+/// processes, or a file's mapping (`xp`). None for a handle that is no
+/// mapping (#1367).
+pub fn mapping_of(ctx: &ApiContext, handle: u32) -> Option<(u64, u32)> {
+    let me = pid(ctx);
+    let section = kobj::with(|k| match k.get(me, handle) {
+        Some(Object::Section { size, protect, .. } | Object::ReservedSection { size, protect, .. }) => Some((*size, *protect)),
+        _ => None,
+    });
+    section.or_else(|| {
+        let shared = ctx.shared.borrow();
+        let &(_, size) = shared.file_mappings.get(&handle)?;
+        Some((u64::from(size), shared.file_mapping_protect.get(&handle).copied().unwrap_or(4)))
+    })
+}
+
 /// NtQuerySection's SECTION_BASIC_INFORMATION for a section of `size`
 /// bytes at `buffer` (`length` bytes there, the length written to
 /// `returned`): its base (none), attributes (SEC_COMMIT) and maximum size,
@@ -1056,13 +1073,16 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             // SEC_RESERVE: memory only where views are made (the .NET
             // runtime reserves 2 TiB this way and maps its code twice).
+            // (The page protection, for whom the section's protection
+            // matters: CreateDIBSection, #1367.)
+            let protect = p(2) & 0xFFFF;
             let object = if p(2) & SEC_RESERVE != 0 {
-                Object::ReservedSection { pieces: Default::default(), size }
+                Object::ReservedSection { pieces: Default::default(), size, protect }
             } else {
                 let Some(shared_memory) = crate::kernel::memory::SharedMemory::new(size as usize) else {
                     return fail(8, 0);
                 };
-                Object::Section { memory: shared_memory, size }
+                Object::Section { memory: shared_memory, size, protect }
             };
             let handle = kobj::with(|k| {
                 let handle = k.create(me, object);
@@ -1101,7 +1121,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "MapViewOfFile" | "MapViewOfFileEx" => {
             // (section, access, offset high, offset low, bytes[, address])
             let reserved = kobj::with(|k| match k.get(me, p(0)) {
-                Some(Object::ReservedSection { pieces, size }) => Some((pieces.clone(), *size)),
+                Some(Object::ReservedSection { pieces, size, .. }) => Some((pieces.clone(), *size)),
                 _ => None,
             });
             if let Some((pieces, size)) = reserved {
@@ -1113,7 +1133,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 };
             }
             let Some(section) = kobj::with(|k| match k.get(me, p(0)) {
-                Some(Object::Section { memory, size }) => Some((memory.clone(), *size)),
+                Some(Object::Section { memory, size, .. }) => Some((memory.clone(), *size)),
                 _ => None,
             }) else {
                 if trace(ctx) {

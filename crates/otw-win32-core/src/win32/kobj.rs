@@ -35,9 +35,11 @@ pub const PIECE: u64 = 0x1_0000;
 
 #[derive(Clone)]
 pub enum Object {
-    Section { memory: Arc<SharedMemory>, size: u64 },
+    /// `protect`: CreateFileMapping's page protection (PAGE_READONLY…),
+    /// without its SEC_ flags.
+    Section { memory: Arc<SharedMemory>, size: u64, protect: u32 },
     /// A section made with SEC_RESERVE: its memory comes in pieces.
-    ReservedSection { pieces: Pieces, size: u64 },
+    ReservedSection { pieces: Pieces, size: u64, protect: u32 },
     /// One end of a pipe (0 the server's, 1 the client's).
     PipeEnd { pipe: u64, side: usize },
     /// A process (a handle another process was given to it).

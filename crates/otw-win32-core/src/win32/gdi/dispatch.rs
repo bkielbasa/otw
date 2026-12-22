@@ -58,10 +58,15 @@ pub fn dispatch(
         }
         "DeleteDC" => {
             ctx.shared.borrow_mut().gdi.printers.remove(&args[0]);
-            let mut shared = ctx.shared.borrow_mut();
-            let shared = &mut *shared;
-            let removed = shared.gdi.dcs.remove(&args[0]).is_some();
-            shared.gdi.free_orphan_bits(&shared.heap);
+            let removed = {
+                let mut shared = ctx.shared.borrow_mut();
+                let shared = &mut *shared;
+                let removed = shared.gdi.dcs.remove(&args[0]).is_some();
+                shared.gdi.free_orphan_bits(&shared.heap);
+                removed
+            };
+            // (A deleted section on a file mapping it held: its view, #1367.)
+            dib_view::release(ctx, memory);
             ok(removed as u32)
         }
         "SaveDC" => {
@@ -94,8 +99,14 @@ pub fn dispatch(
                         dc.attrs = attrs;
                     }
                     mirror::refresh(&mut shared, args[0]);
-                    let shared = &mut *shared;
-                    shared.gdi.free_orphan_bits(&shared.heap);
+                    {
+                        let s = &mut *shared;
+                        s.gdi.free_orphan_bits(&s.heap);
+                    }
+                    // (A deleted section on a file mapping put back: its
+                    // view, #1367.)
+                    drop(shared);
+                    dib_view::release(ctx, memory);
                     ok(1)
                 }
                 None => ok(0),
@@ -349,13 +360,32 @@ pub fn dispatch(
                 _ => {}
             }
             let size = info.image_size() as u32;
-            // (A 64-bit process's heap grows when full, as for HeapAlloc:
-            // VLC's Qt calls qFatal when this fails.)
-            let bits = crate::win32::vmem::heap_alloc(ctx, memory, size.max(4)).unwrap_or(0);
-            if bits == 0 {
-                return ok(0);
-            }
-            let _ = memory.write_bytes(bits, &vec![0u8; size as usize]);
+            // On a file mapping (hSection): the bits are in a view of it,
+            // what is there already (#1367).
+            let mut view = None;
+            let bits = if args[4] != 0 {
+                match dib_view::map(ctx, memory, args[4], args[5], size) {
+                    Ok((base, bits)) => {
+                        view = Some(DibView { section: args[4], offset: args[5], view: base, deleted: false });
+                        bits
+                    }
+                    Err(error) => {
+                        if let Some(error) = error {
+                            ctx.shared.borrow_mut().last_error = error;
+                        }
+                        return ok(0);
+                    }
+                }
+            } else {
+                // (A 64-bit process's heap grows when full, as for
+                // HeapAlloc: VLC's Qt calls qFatal when this fails.)
+                let bits = crate::win32::vmem::heap_alloc(ctx, memory, size.max(4)).unwrap_or(0);
+                if bits == 0 {
+                    return ok(0);
+                }
+                let _ = memory.write_bytes(bits, &vec![0u8; size as usize]);
+                bits
+            };
             if args[3] != 0 {
                 let _ = memory.write_ptr(args[3], bits as u64);
             }
@@ -394,6 +424,12 @@ pub fn dispatch(
                     surface,
                     dib: Some(section),
                 }));
+            if let Some(view) = view {
+                let mut shared = ctx.shared.borrow_mut();
+                shared.gdi.dib_views.insert(handle, view);
+                // (The picture is what the mapping holds.)
+                sync_in(memory, &mut shared, handle);
+            }
             ok(handle)
         }
         "CreateRectRgn" => {
@@ -671,8 +707,8 @@ pub fn dispatch(
             if GdiState::is_stock(handle) {
                 return ok(1);
             }
-            let mut shared = ctx.shared.borrow_mut();
-            let shared = &mut *shared;
+            let mut guard = ctx.shared.borrow_mut();
+            let shared = &mut *guard;
             let Some(object) = shared.gdi.objects.remove(&handle) else { return ok(0) };
             // A DIB section's bits go back to the heap, unless a DC still
             // has it selected (its program may draw there yet). They were
@@ -681,15 +717,24 @@ pub fn dispatch(
             // A selected one's go back once it is deselected or its DC
             // deleted (#1365).
             if let GdiObject::Bitmap(Bitmap { dib: Some(section), .. }) = &object {
-                shared.gdi.orphan_bits.push((handle, section.bits));
-                shared.gdi.free_orphan_bits(&shared.heap);
+                // One on a file mapping: its view goes, now or once no
+                // DC holds it (`dib_view::release`, #1367); mapped bits
+                // never go to the heap.
+                if let Some(view) = shared.gdi.dib_views.get_mut(&handle) {
+                    view.deleted = true;
+                } else {
+                    shared.gdi.orphan_bits.push((handle, section.bits));
+                    shared.gdi.free_orphan_bits(&shared.heap);
+                }
             }
+            drop(guard);
+            dib_view::release(ctx, memory);
             ok(1)
         }
         "SelectObject" => {
             let (hdc, handle) = (args[0], args[1]);
-            let mut shared = ctx.shared.borrow_mut();
-            let shared = &mut *shared;
+            let mut guard = ctx.shared.borrow_mut();
+            let shared = &mut *guard;
             let kind = match shared.gdi.objects.get(&handle) {
                 Some(GdiObject::Pen(_)) => 1,
                 Some(GdiObject::Brush(_)) => 2,
@@ -727,8 +772,11 @@ pub fn dispatch(
             if kind == 7 {
                 // (A mirrored DC mirrors in its new bitmap's width.)
                 mirror::refresh(shared, hdc);
-                // A deleted section deselected: its bits go (#1365).
+                // A deleted section deselected: its bits go (#1365), or
+                // its view of a file mapping (#1367).
                 shared.gdi.free_orphan_bits(&shared.heap);
+                drop(guard);
+                dib_view::release(ctx, memory);
             }
             ok(previous)
         }
@@ -836,11 +884,18 @@ pub fn dispatch(
                             for v in [r, g, bl] {
                                 b.extend_from_slice(&v.to_le_bytes());
                             }
-                            // dshSection (pointer-sized, aligned), dsOffset.
+                            // dshSection (pointer-sized, aligned), dsOffset:
+                            // CreateDIBSection's hSection and dwOffset (#1367).
+                            let view = ctx.shared.borrow().gdi.dib_views.get(&handle).copied();
+                            let (section, offset) = view.map_or((0, 0), |v| (v.section, v.offset));
                             if x64 {
-                                b.extend_from_slice(&[0; 4 + 8 + 4 + 4]);
+                                b.extend_from_slice(&[0; 4]);
+                                b.extend_from_slice(&u64::from(section).to_le_bytes());
+                                b.extend_from_slice(&offset.to_le_bytes());
+                                b.extend_from_slice(&[0; 4]);
                             } else {
-                                b.extend_from_slice(&[0; 8]);
+                                b.extend_from_slice(&section.to_le_bytes());
+                                b.extend_from_slice(&offset.to_le_bytes());
                             }
                         }
                     }

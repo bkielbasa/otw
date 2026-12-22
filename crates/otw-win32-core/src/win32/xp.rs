@@ -346,6 +346,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let mut shared = ctx.shared.borrow_mut();
             let handle = shared.alloc_handle();
             shared.file_mappings.insert(handle, (file, size));
+            shared.file_mapping_protect.insert(handle, args[2] & 0xFFFF);
             if image {
                 shared.image_mappings.insert(handle);
             }

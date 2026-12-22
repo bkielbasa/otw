@@ -23,6 +23,7 @@ pub mod screen;
 mod colors;
 mod compose;
 mod dib;
+mod dib_view;
 mod font;
 mod shapes;
 mod text;
@@ -47,6 +48,8 @@ mod truetype_scaled_tests;
 mod compose_tests;
 #[cfg(test)]
 mod dib_tests;
+#[cfg(test)]
+mod dib_view_tests;
 #[cfg(test)]
 mod dc_tests;
 #[cfg(test)]
@@ -379,6 +382,22 @@ pub struct DibSection {
     pub height: i32,
     pub colors: Vec<Rgb>,
     pub masks: Option<(u32, u32, u32)>,
+}
+
+/// Where a DIB section made on a file mapping (CreateDIBSection's
+/// hSection) has its bits: a view of the mapping from `offset` rounded
+/// down to the allocation granularity, the bits `offset % 64 KiB` into it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DibView {
+    /// The program's mapping handle (GetObject's dshSection); it stays
+    /// the program's.
+    pub section: u32,
+    /// dwOffset (dsOffset).
+    pub offset: u32,
+    /// The view's base, for UnmapViewOfFile.
+    pub view: u32,
+    /// DeleteObject was called: the view goes once no DC holds it.
+    pub deleted: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -761,6 +780,10 @@ pub struct GdiState {
     /// Big OpenGL frames over top-level windows' surfaces, by HWND
     /// (`present_layer`): what the desktop shows above the surface.
     pub layers: HashMap<u32, GlLayer>,
+    /// The DIB sections whose bits are in a view of a file mapping, by
+    /// HBITMAP: the view goes once the section is deleted and no DC
+    /// holds it (#1367).
+    pub dib_views: HashMap<u32, DibView>,
     /// Metafile DCs' recordings, by HDC (`emfdc`).
     pub emf: HashMap<u32, crate::win32::emfdc::Recorder>,
     /// Metafiles being played, by the guest address of their handle
@@ -837,6 +860,7 @@ impl Default for GdiState {
             ink: screen::ScreenInk::default(),
             shown: None,
             layers: HashMap::new(),
+            dib_views: HashMap::new(),
             emf: HashMap::new(),
             emf_play: HashMap::new(),
             printers: HashMap::new(),
