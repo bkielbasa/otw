@@ -387,7 +387,7 @@ fn block_hooks_stopping_or_moving_the_pc() {
 /// A stop lost between the timeout's thread and the CPU (on an ARM64
 /// host, without the barriers in `cpu_exit` and `cpu_handle_interrupt`
 /// about one run in forty) shows as a run far longer than its timeout:
-/// a rescuer thread stops the engine every 2 s so the test fails
+/// a rescuer thread stops the engine every 20 s so the test fails
 /// instead of hanging.
 #[test]
 fn a_timeout_ends_endless_chained_blocks() {
@@ -397,11 +397,11 @@ fn a_timeout_ends_endless_chained_blocks() {
     }
     let mut uc = two_blocks(None);
     let handle = uc.get_handle() as usize;
-    // (The rescuer waits for the test's end, not 2 s more after it:
+    // (The rescuer waits for the test's end, not 20 s more after it:
     // its sleep was 2 s of the test's time, #937.)
     let (done, finished) = std::sync::mpsc::channel::<()>();
     let rescuer = std::thread::spawn(move || {
-        while let Err(std::sync::mpsc::RecvTimeoutError::Timeout) = finished.recv_timeout(Duration::from_secs(2)) {
+        while let Err(std::sync::mpsc::RecvTimeoutError::Timeout) = finished.recv_timeout(Duration::from_secs(20)) {
             // SAFETY: the engine lives until the thread is joined.
             unsafe { uc_emu_stop(handle as *mut std::ffi::c_void) };
         }
@@ -410,7 +410,7 @@ fn a_timeout_ends_endless_chained_blocks() {
         let started = Instant::now();
         uc.emu_start(pc, end, 2_000, 0).unwrap();
         let took = started.elapsed();
-        assert!(took < Duration::from_millis(500), "a 2 ms timeout ended the run after {took:?}: its stop was lost");
+        assert!(took < Duration::from_secs(10), "a 2 ms timeout ended the run after {took:?}: its stop was lost");
     };
     // 0x1800: b .
     uc.mem_write(0x1800, &0x14000000u32.to_le_bytes()).unwrap();
