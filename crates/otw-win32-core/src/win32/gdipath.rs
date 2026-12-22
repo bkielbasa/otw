@@ -657,6 +657,11 @@ fn add_arc(path: &mut Path, attrs: &DcAttrs, rect: [i32; 4], start: (i32, i32), 
     if half.0 == 0.0 || half.1 == 0.0 {
         return;
     }
+    // GM_ADVANCED takes the arc's direction in logical units: a
+    // transform that mirrors turns it round on the device (measured,
+    // thin1197 `adv-mirror`: each arc is the unmirrored one's mirrored).
+    let l = linear(attrs);
+    let clockwise = clockwise != (attrs.advanced && l[0] * l[3] - l[1] * l[2] < 0.0);
     // In the arc's frame: y up for an arc drawn counterclockwise.
     let frame = if clockwise { 1.0 } else { -1.0 };
     let radial = |p: (i32, i32)| {
@@ -906,7 +911,15 @@ pub fn draw_wide_shape(target: &mut gfx::Target<'_>, dctx: &gdi::DrawCtx, name: 
     if !widens16(dctx) || dctx.attrs.compat_shapes {
         return false;
     }
-    let attrs = &dctx.attrs;
+    let Some(path) = shape_path(&dctx.attrs, name, a, inset) else { return false };
+    let closed = !matches!(name, "Arc" | "ArcTo");
+    stroke_and_fill(target, dctx, &path, closed)
+}
+
+/// The path Ellipse, RoundRect, Arc, ArcTo, Chord or Pie (`a`: their
+/// arguments after the DC) makes; None for another call, and for a
+/// RoundRect whose corners make it a Rectangle.
+fn shape_path(attrs: &DcAttrs, name: &str, a: &[i32], inset: f64) -> Option<Path> {
     let mut path = Path::opened(path_point(attrs, attrs.pos.0, attrs.pos.1));
     match (name, a.len()) {
         ("Ellipse", 4) => add_ellipse(&mut path, attrs, a[0], a[1], a[2], a[3], inset),
@@ -915,7 +928,7 @@ pub fn draw_wide_shape(target: &mut gfx::Target<'_>, dctx: &gdi::DrawCtx, name: 
             // not its widened path.
             let (o, e) = (attrs.lp_to_dp(0, 0), attrs.lp_to_dp(a[4], a[5]));
             if (e.0 - o.0).abs() <= 2 || (e.1 - o.1).abs() <= 2 {
-                return false;
+                return None;
             }
             add_round_rect(&mut path, attrs, a[0], a[1], a[2], a[3], a[4], a[5], inset)
         }
@@ -928,10 +941,42 @@ pub fn draw_wide_shape(target: &mut gfx::Target<'_>, dctx: &gdi::DrawCtx, name: 
             };
             add_arc(&mut path, attrs, [a[0], a[1], a[2], a[3]], (a[4], a[5]), (a[6], a[7]), attrs.arc_direction == 2, kind, inset)
         }
-        _ => return false,
+        _ => return None,
     }
+    Some(path)
+}
+
+/// Ellipse, RoundRect, Arc, ArcTo, Chord and Pie with a one-pixel solid
+/// pen (cosmetic, or a 1-wide PS_INSIDEFRAME one, which is not moved in)
+/// or the null pen: the call's path flattened, the brush filling it and
+/// the pen's one-pixel line through its points over it. So the box keeps
+/// its right and bottom edges where the path does: in GM_ADVANCED, and
+/// back in GM_COMPATIBLE on a DC whose world transform was once not the
+/// identity (measured, thin1197: Ellipse(6,7,26,22) is 6,7 to 27,23
+/// there and 6,7 to 26,22 on a fresh DC, every pen's pixels Windows'
+/// in all twelve setups; the null pen's brush is not yet, #1349). False,
+/// drawing nothing, for another pen, a mirrored DC or a played metafile.
+pub fn draw_thin_shape(target: &mut gfx::Target<'_>, dctx: &gdi::DrawCtx, name: &str, a: &[i32]) -> bool {
+    let pen = &dctx.pen;
+    if dctx.attrs.compat_shapes || dctx.attrs.mirrored() || !(pen.null || (!pen.region && pen.dashes.is_empty() && pen.gap.is_none())) {
+        return false;
+    }
+    let Some(path) = shape_path(&dctx.attrs, name, a, 0.0) else { return false };
     let closed = !matches!(name, "Arc" | "ArcTo");
-    stroke_and_fill(target, dctx, &path, closed)
+    let traces = surface_traces(&path.flattened(), dctx.origin, false);
+    if closed && !dctx.fill.is_null() {
+        let figures: Vec<Vec<P16>> = traces.iter().filter(|t| t.points.len() >= 2).map(|t| t.points.clone()).collect();
+        let interior = fixed::fill_rule(&figures, dctx.attrs.poly_fill == 2);
+        target.fill_spans(&interior, &dctx.fill, dctx.attrs.rop2, dctx.brush_origin(), dctx.mono);
+    }
+    for t in &traces {
+        let mut points = t.points.clone();
+        if (t.closed || closed) && points.len() > 2 {
+            points.push(points[0]);
+        }
+        gdipen::thin_fixed(target, pen, &points);
+    }
+    true
 }
 
 /// PolyBezier and PolyBezierTo (`logical`: the curve's points, its start
@@ -1011,7 +1056,9 @@ pub fn old_style_pen(ctx: &ApiContext, hdc: u32) -> bool {
 /// False, drawing nothing, for another pen.
 pub fn draw_wide_rect(target: &mut gfx::Target<'_>, dctx: &gdi::DrawCtx, a: [i32; 4], inset: f64, old_style: bool) -> bool {
     let pen = &dctx.pen;
-    if pen.null || !pen.region || pen.width <= 1 || !pen.dashes.is_empty() || dctx.attrs.mirrored() || dctx.attrs.compat_shapes {
+    // A 1-wide ExtCreatePen pen draws its path too (measured, thin1197
+    // `geo1`: it keeps the right and bottom edges where a path does).
+    if pen.null || !pen.region || (pen.width <= 1 && old_style) || !pen.dashes.is_empty() || dctx.attrs.mirrored() || dctx.attrs.compat_shapes {
         return false;
     }
     let attrs = &dctx.attrs;

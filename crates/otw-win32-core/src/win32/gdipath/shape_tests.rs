@@ -887,6 +887,33 @@ fn a_dc_whose_world_transform_was_set_keeps_a_paths_edges() {
             dc.call("EndPath", &[hdc]);
             assert_eq!(dc.figures16(), points_after(line), "{} {name}", head[1]);
         }
+        // The pixels: `NAME N: L T R B`, the count and the box (#1197).
+        for line in &lines[2..] {
+            let (name, rest) = line.trim().split_once(' ').unwrap();
+            let (pen, brush, call) = match name {
+                "rectangle-null-pen" => (8, 4, "Rectangle"),
+                "rectangle-pen" => (7, 5, "Rectangle"),
+                "ellipse-pen" => (7, 5, "Ellipse"),
+                other => panic!("{other}"),
+            };
+            dc.clear();
+            for object in [pen, brush] {
+                let stock = dc.call("GetStockObject", &[object]);
+                dc.call("SelectObject", &[hdc, stock]);
+            }
+            dc.call(call, &[hdc, 6, 7, 26, 22]);
+            let (black, grey) = dc.pixels();
+            let all: Pixels = black.union(&grey).copied().collect();
+            let bounds = format!(
+                "{}: {} {} {} {}",
+                all.len(),
+                all.iter().map(|p| p.0).min().unwrap(),
+                all.iter().map(|p| p.1).min().unwrap(),
+                all.iter().map(|p| p.0).max().unwrap() + 1,
+                all.iter().map(|p| p.1).max().unwrap() + 1
+            );
+            assert_eq!(bounds, rest, "{} {name}", head[1]);
+        }
         seen += 1;
     }
     assert_eq!(seen, 8);
@@ -984,6 +1011,7 @@ fn square_caps_and_a_curve_along_the_pens_edge_are_windows() {
 mod brush;
 mod dash;
 mod poly;
+mod thin;
 
 const MITERS: &str = include_str!("../testdata/caps1233-miter-windows.txt");
 

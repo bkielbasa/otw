@@ -1407,7 +1407,15 @@ pub fn dispatch(
                     null_pen_rect(target, dctx, [a(1), a(2), a(3), a(4)]);
                     return;
                 }
-                let rect = dctx.rect(a(1), a(2), a(3), a(4));
+                let mut rect = dctx.rect(a(1), a(2), a(3), a(4)).normalized();
+                // GM_ADVANCED keeps the box's right and bottom edges (a
+                // played metafile's records do not); a DC back in
+                // GM_COMPATIBLE does not, whatever its transform was
+                // (measured, thin1197: 70 pixels for 66).
+                if dctx.attrs.advanced && !dctx.attrs.compat_shapes && !dctx.stroke.is_null() {
+                    rect.right += 1;
+                    rect.bottom += 1;
+                }
                 draw_rect_shape(target, dctx, rect);
             });
             ok(1)
@@ -1416,6 +1424,9 @@ pub fn dispatch(
             let inset = crate::win32::gdipath::shape_inset(ctx, args[0]);
             with_dc(ctx, memory, args[0], |target, dctx| {
                 if crate::win32::gdipath::draw_wide_shape(target, dctx, name, &[a(1), a(2), a(3), a(4)], inset) {
+                    return;
+                }
+                if crate::win32::gdipath::draw_thin_shape(target, dctx, name, &[a(1), a(2), a(3), a(4)]) {
                     return;
                 }
                 let rect = dctx.rect(a(1), a(2), a(3), a(4));
@@ -1427,6 +1438,9 @@ pub fn dispatch(
             let inset = crate::win32::gdipath::shape_inset(ctx, args[0]);
             with_dc(ctx, memory, args[0], |target, dctx| {
                 if crate::win32::gdipath::draw_wide_shape(target, dctx, name, &[a(1), a(2), a(3), a(4), a(5), a(6)], inset) {
+                    return;
+                }
+                if crate::win32::gdipath::draw_thin_shape(target, dctx, name, &[a(1), a(2), a(3), a(4), a(5), a(6)]) {
                     return;
                 }
                 let rect = dctx.rect(a(1), a(2), a(3), a(4));
@@ -1469,6 +1483,9 @@ pub fn dispatch(
             with_dc(ctx, memory, args[0], |target, dctx| {
                 // A solid wide pen draws the call's path, widened (#1102).
                 if angle.is_none() && crate::win32::gdipath::draw_wide_shape(target, dctx, name, &[a(1), a(2), a(3), a(4), a(5), a(6), a(7), a(8)], inset) {
+                    return;
+                }
+                if angle.is_none() && crate::win32::gdipath::draw_thin_shape(target, dctx, name, &[a(1), a(2), a(3), a(4), a(5), a(6), a(7), a(8)]) {
                     return;
                 }
                 let mut r = dctx.rect(rect[0], rect[1], rect[2], rect[3]);

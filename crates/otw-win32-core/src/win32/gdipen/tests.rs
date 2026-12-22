@@ -515,24 +515,38 @@ const RING: [(i32, i32); 24] = [
     (13, 19), (14, 19), (15, 19), (16, 19), (17, 18), (18, 17), (19, 16), (19, 15),
 ];
 
+/// The integer trace (a played metafile's and a mirrored DC's shapes).
 #[test]
-fn an_ellipse_is_the_integer_trace_windows_draws() {
+fn the_integer_trace_of_an_ellipse() {
     assert_eq!(round_rect_points(Rect::new(10, 10, 20, 20), 10, 10, false), RING);
+}
+
+/// A one-pixel pen draws Ellipse as the line through its path: the same
+/// pixels as a 1-wide geometric pen, which draws its path widened, and
+/// in the box less its right and bottom edges (measured, thin1197
+/// `fresh ellipse cosmetic` and `geo1`: the same rows, 6,7 to 26,22 for
+/// Ellipse(6,7,26,22); the whole of it is replayed by
+/// `gdipath::shape_tests::thin`).
+#[test]
+fn a_thin_ellipse_is_the_line_through_its_path() {
     let ctx = ApiContext::default();
     let mut m = Sparse::new(4);
-    let dc = canvas(&ctx, &mut m);
-    let pen = gdi(&ctx, &mut m, "CreatePen", &[0, 1, RED]);
-    gdi(&ctx, &mut m, "SelectObject", &[dc, pen]);
     let brush = gdi(&ctx, &mut m, "CreateSolidBrush", &[BLUE]);
-    gdi(&ctx, &mut m, "SelectObject", &[dc, brush]);
-    gdi(&ctx, &mut m, "Ellipse", &[dc, 10, 10, 20, 20]);
-    for (x, y) in RING {
-        assert_eq!(px(&ctx, &mut m, dc, x, y), RED, "({x},{y})");
+    let mut pictures = Vec::new();
+    for geometric in [false, true] {
+        let dc = canvas(&ctx, &mut m);
+        let pen = if geometric { ext_pen(&ctx, &mut m, 0x10000, 1, [0, RED, 0], &[]) } else { gdi(&ctx, &mut m, "CreatePen", &[0, 1, RED]) };
+        gdi(&ctx, &mut m, "SelectObject", &[dc, pen]);
+        gdi(&ctx, &mut m, "SelectObject", &[dc, brush]);
+        gdi(&ctx, &mut m, "Ellipse", &[dc, 10, 10, 20, 20]);
+        let reds: Vec<(i32, i32)> = (0..30).flat_map(|y| (0..30).map(move |x| (x, y))).filter(|&(x, y)| px(&ctx, &mut m, dc, x, y) == RED).collect();
+        assert_eq!(px(&ctx, &mut m, dc, 15, 15), BLUE);
+        pictures.push(reds);
     }
-    assert_eq!(row(&ctx, &mut m, dc, 10, 9, 20, RED), "....####....");
-    assert_eq!(row(&ctx, &mut m, dc, 11, 9, 20, BLUE), "....####....");
-    assert_eq!(px(&ctx, &mut m, dc, 12, 10), WHITE);
-    assert_eq!(px(&ctx, &mut m, dc, 20, 14), WHITE);
+    assert_eq!(pictures[0], pictures[1]);
+    let p = &pictures[0];
+    let bounds = (p.iter().map(|q| q.0).min(), p.iter().map(|q| q.1).min(), p.iter().map(|q| q.0).max(), p.iter().map(|q| q.1).max());
+    assert_eq!(bounds, (Some(10), Some(10), Some(19), Some(19)));
 }
 
 #[test]
@@ -602,12 +616,11 @@ fn an_arc_goes_round_the_way_set_arc_direction_says() {
     let ctx = ApiContext::default();
     let mut m = Sparse::new(4);
     for (direction, on, off) in [
-        // Counterclockwise from the right to the top: the trace's first
-        // five points, the last left out as a line's end is.
-        (1, &[(19, 14), (19, 13), (18, 12), (17, 11)][..], &[(16, 10), (19, 15), (10, 15)][..]),
-        // Clockwise: down, round the left, to the top; (15,10) is the
-        // end.
-        (2, &[(19, 15), (14, 19), (10, 15), (10, 14), (14, 10)][..], &[(15, 10), (17, 11), (19, 13)][..]),
+        // Counterclockwise from the right to the top, the line through
+        // the arc's path (thin1197 `arc cosmetic`, #1197).
+        (1, &[(19, 14), (18, 13), (18, 12), (17, 11), (15, 10)][..], &[(16, 10), (19, 15), (10, 15)][..]),
+        // Clockwise: down, round the left, to the top.
+        (2, &[(19, 15), (14, 19), (10, 15), (10, 14), (13, 11)][..], &[(15, 10), (17, 11), (19, 13)][..]),
     ] {
         let dc = canvas(&ctx, &mut m);
         let pen = gdi(&ctx, &mut m, "CreatePen", &[0, 1, RED]);
@@ -708,10 +721,12 @@ fn angle_arc_draws_its_whole_circle_round_its_centre() {
 }
 
 #[test]
-fn a_pie_closes_at_the_centre_of_its_whole_box() {
-    // Pie(10,10,23,24): the centre is (10 + 13/2, 10 + 14/2) = (16,17),
-    // where Windows' Pie path closes too ((58,61) for Pie(52,54,65,68),
-    // #340), not (16,16) of the box less its right and bottom edges.
+fn a_pie_closes_at_the_centre_of_its_ellipses_box() {
+    // Pie(10,10,23,24): its path closes at the middle of the box the
+    // ellipse has, less its right and bottom edges, kept to the
+    // sixteenth (caps1102 `box1102`: (15.5,14) for Pie(6,7,26,22)), here
+    // (16,16.5), and a one-pixel pen draws the line through the path
+    // (thin1197 `pie cosmetic`, #1197): the line in ends at (16,16).
     let ctx = ApiContext::default();
     let mut m = Sparse::new(4);
     let dc = canvas(&ctx, &mut m);
@@ -722,7 +737,7 @@ fn a_pie_closes_at_the_centre_of_its_whole_box() {
     // A wedge on the right: from the ray to the bottom right round to the
     // ray to the top right.
     gdi(&ctx, &mut m, "Pie", &[dc, 10, 10, 23, 24, 30, 24, 30, 10]);
-    assert_eq!(px(&ctx, &mut m, dc, 16, 17), RED);
-    assert_eq!(px(&ctx, &mut m, dc, 15, 17), WHITE);
-    assert_eq!(px(&ctx, &mut m, dc, 16, 16), WHITE);
+    assert_eq!(px(&ctx, &mut m, dc, 16, 16), RED);
+    assert_eq!(px(&ctx, &mut m, dc, 15, 16), WHITE);
+    assert_eq!(px(&ctx, &mut m, dc, 16, 17), WHITE);
 }
