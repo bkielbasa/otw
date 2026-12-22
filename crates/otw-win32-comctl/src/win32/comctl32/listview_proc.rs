@@ -1590,11 +1590,14 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
         // 100), and the icon title font if the list's font is its own.
         0x031A | 0x001A => {
             if msg == 0x001A && settings_measure_spacing(wparam, lparam) {
+                let gap = with_list(ctx, hwnd, |list| list.icon_gap);
                 take_icon_gap(ctx, hwnd);
                 if ctx.shared.borrow().uxtheme.themed {
                     measure_icon_spacing(ctx, hwnd, false, true);
                 }
+                settings_spacing_again(ctx, memory, hwnd, gap);
                 if own_font_follows(ctx, hwnd) {
+                    font_keeps_view(ctx, hwnd);
                     listview_proc(ctx, memory, hwnd, user::WM_SETFONT, 0, 0);
                 }
                 invalidate_control(ctx, hwnd);

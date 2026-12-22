@@ -1629,17 +1629,15 @@ fn version_6s_small_icons_are_placed_again_past_where_the_others_still_are_as_on
         }
         counts.push((compared, same, for_font));
     }
-    // (Set aside, #1421: steps the fonts' rows no longer set aside whose
-    // SetWindowTheme after groups is not Windows'.)
-    let (aside, wrong): (Vec<String>, Vec<String>) =
-        wrong.into_iter().partition(|w| ["Vsmall L16 Fa G1 T G0 T: T: ", "Vsmall G2 F0 G0 T: T: ", "Vsmall G2 F F0 G0 T: T: "].iter().any(|n| w.starts_with(n)));
+    // (#1421: WM_SETTINGCHANGE's new spacing places held items again
+    // past where they are, `settings_spacing_again`; the font it makes
+    // again keeps the view, `font_keeps_view`.)
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.iter().take(80).cloned().collect::<Vec<_>>().join("\n"));
-    assert_eq!(aside.len(), 3, "{}", aside.join("\n"));
     // (Small icon steps compared, those the same, those set aside for
     // the font's cells: lv1124, lv1125, lv1201, lv1205, lv1219; since
     // Segoe UI, Tahoma and Arial have Windows' cells (#1377) only fonts
     // OTW has no Windows measure of.)
-    assert_eq!(counts, [(97, 97, 0), (558, 557, 0), (243, 241, 0), (476, 458, 18), (48, 48, 0)]);
+    assert_eq!(counts, [(97, 97, 0), (558, 558, 0), (243, 243, 0), (476, 458, 18), (48, 48, 0)]);
 }
 
 /// #1279: version 6's small icons under LVS_AUTOARRANGE stay where they
@@ -1687,6 +1685,53 @@ fn version_6s_small_icons_stay_over_a_font_and_keep_their_range_over_the_theme()
             }
         }
         assert_eq!(state(program, lv), after, "{run}");
+    }
+}
+
+/// #1421: WM_SETTINGCHANGE over version 6's small icons held by
+/// WM_SETFONT in rows of another font (Windows Server 2025 and 2022,
+/// `lv1066.c` rounds lv1125 and lv1201, `testdata/lv1125v6-windows.txt`
+/// and `lv1201v6-windows.txt`). A new system spacing (G1, 90 x 100) places
+/// them again past where they are, the origin following them to 594, and
+/// then from the first cell: "Vsmall L16 Fa G1 T" item 1 at 0,27, item
+/// 0's bounds from -592, SB_VERT 0..815; without it, at 2 ("Vsmall L16 Fa
+/// T"). The list's own font made again (G2 Arial -20 and back) keeps the
+/// view, though the rows are 19 again: "Vsmall G2 F0 G0 T" 0..583, as
+/// after F0; arranged again, it is taken again ("Vsmall G2 T G0 T" 0..575).
+#[test]
+fn version_6s_small_icons_held_by_a_font_follow_wm_settingchange_as_on_windows() {
+    let (ctx, mut program, _) = program_list(4, 0);
+    let program = &mut program;
+    ctx.shared.borrow_mut().uxtheme.themed = true;
+    let bench = Bench { ctx: &ctx, v6: true };
+    let fonts = (font_handle(&ctx, "Segoe UI", -12), font_handle(&ctx, "Arial", -20));
+    let state = |program: &mut Program, lv: u32| {
+        // (Item 1's point, item 0's bounds' top and bottom, SB_VERT's
+        // last; the points asked first, as the probe does.)
+        let point = super::list_icons::lv_position(&ctx, program, lv, 1).1;
+        let bounds = lv_rect(&ctx, program, lv, 0, 0);
+        (point, (bounds.1, bounds.3), list_bar(&ctx, lv, 1).1)
+    };
+    for (run, after) in [
+        ("Vsmall L16 Fa G1 T", ((0, 27), (-592, -565), 815)),
+        ("Vsmall L16 Fa T", ((0, 27), (2, 29), 815)),
+        ("Vsmall L16 G1 T", ((0, 19), (2, 21), 575)),
+        ("Vsmall G2 F0", ((0, 19), (2, 29), 583)),
+        ("Vsmall G2 F0 G0 T", ((0, 19), (2, 21), 583)),
+        ("Vsmall G2 F F0 G0 T", ((0, 19), (2, 21), 583)),
+        ("Vsmall G2 T G0 T", ((0, 19), (2, 21), 575)),
+    ] {
+        let lv = bench.start(program, run);
+        for step in run.split(' ').skip(1) {
+            // (The probe's line of the bar after each step before.)
+            for code in [6, 1, 6] {
+                listview_proc(&ctx, program, lv, 0x0115, code, 0);
+            }
+            bench.step(program, lv, step, fonts);
+        }
+        assert_eq!(state(program, lv), after, "{run}");
+        // (G steps change the system: back as it was.)
+        bench.step(program, lv, "G0", fonts);
     }
 }
 

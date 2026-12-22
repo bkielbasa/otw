@@ -154,12 +154,38 @@ fn icons_added_take_rows_beside_the_bar_they_bring_as_on_windows() {
     // icon title font, as Windows' are: LVM_GETSTRINGWIDTH 33 for "item 0"
     // in lv1085's version 5 lines; once a bar comes, WM_STYLECHANGED, the
     // labels are measured again in it.)
-    // (Set aside, #1421: version 6's 13 large icons as made, whose
-    // LVM_GETORIGIN is -3 on Windows and -2 in OTW, its items a pixel
-    // left: the state and the places line.)
-    let (aside, wrong): (Vec<String>, Vec<String>) = wrong.into_iter().partition(|w| w.starts_with("version 6 true:   made: ") && w.contains("client 159 x 156; H 1: 0..100") || w.starts_with("version 6 true:   made: places 21,2 3 0 45 22 "));
+    // (#1421: version 6's 13 large icons as made, the 13th bringing the
+    // bar, have the origin -3: `retaken_view_v6`.)
     assert!(wrong.is_empty(), "{} of {lines} lines not Windows':\n{}", wrong.len(), wrong.join("\n"));
-    assert_eq!(aside.len(), 2, "{}", aside.join("\n"));
+}
+
+/// #1421: version 6's large icons' view, taken at the origin 0 with a
+/// label of 43 under the icon 0..42 (at 0 as the client sees it, the view
+/// from -2), sends the origin to -2, where that label is a pixel left of
+/// its icon: where a bar came with it, the view is taken again there, from
+/// -3, and the origin with it (Windows, lv1312v6's 13 items: origin -3,
+/// view 0 0 133 196 as the client sees it). An origin that does not move
+/// takes nothing again (lv1260's 40 items with the bar across: origin 0,
+/// view -2..130).
+#[test]
+fn a_version_6_large_icons_view_is_taken_again_where_the_origin_moved_across() {
+    // "Item 12" (43) under the icon 0..42 of the items, rows to 196 and
+    // the right column's labels to 130, as the client `seen` across sees
+    // them; a client 159 wide with no bar across.
+    let view_of = |seen: i32| {
+        let label = v6_label_left(-seen, 42 - seen, 43) + seen;
+        Some(((label - 2).min(0), 0, 130, 196))
+    };
+    let inside = |at: i32, view: (i32, i32, i32, i32)| origin_in_view(at, view.0, view.2, 159, false);
+    let first = view_of(0).unwrap();
+    assert_eq!(first, (-2, 0, 130, 196));
+    assert_eq!(retaken_view_v6(view_of, first, 0, inside(0, first), inside), ((-3, 0, 130, 196), -3, -2));
+    // (Where the origin stayed, the view is the one taken.)
+    assert_eq!(retaken_view_v6(view_of, first, 0, 0, inside), (first, 0, 0));
+    // (Taken at -2 already, the origin to -3: the view there is the same.)
+    let at_2 = view_of(-2).unwrap();
+    assert_eq!(at_2, (-3, 0, 130, 196));
+    assert_eq!(retaken_view_v6(view_of, at_2, -2, inside(-2, at_2), inside), (at_2, -3, -3));
 }
 
 /// #1353: version 6 puts a large icon's label in the middle under its

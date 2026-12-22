@@ -196,8 +196,8 @@ pub(super) fn sync_list_scroll(ctx: &ApiContext, memory: &mut dyn GuestMemory, h
             (true, None) => (origin.0, origin.1, origin.0, origin.1),
             _ => extent.map_or((origin.0, origin.1, origin.0, origin.1), |e| (e.0.min(origin.0), down_view.map_or(e.1, |view| view.0).min(origin.1), e.2, e.3)),
         };
-        let rect = kept.map_or_else(fresh, |kept| kept.0);
-        let size = (rect.2 - rect.0, rect.3 - rect.1);
+        let mut rect = kept.map_or_else(fresh, |kept| kept.0);
+        let mut size = (rect.2 - rect.0, rect.3 - rect.1);
         // Each bar's way: shown while the view is wider (higher) than the
         // client area, or as wide and reaching past it; not shown but
         // given the view's range, whole in its page, where the view fits
@@ -256,11 +256,22 @@ pub(super) fn sync_list_scroll(ctx: &ApiContext, memory: &mut dyn GuestMemory, h
         // `origin_in_view`; lv1085v6: small icons with item 3 at -20,2 and
         // no bar across, origin -20,-2; large icons with it at 300,200,
         // origin 0,5 and SB_HORZ 0..352 pos 0, from -20).
+        // (Large icons' view is taken again where a bar came or went, at
+        // the origin across that put there: `retaken_view_v6`.)
+        let mut seen = layout.origin_x();
         if derive && v6 && scrolls && total > 0 {
             with_list(ctx, hwnd, |list| {
                 list.scrolled_across = origin_in_view(list.scrolled_across, rect.0, rect.2, page.1, horizontal);
                 list.scrolled = origin_in_view(list.scrolled, rect.1, rect.3, page.0, vertical);
             });
+            let bars_changed = (style & user::WS_HSCROLL != 0) != horizontal || (style & user::WS_VSCROLL != 0) != vertical;
+            if view == LVS_ICON && bars_changed {
+                let at = with_list(ctx, hwnd, |list| list.scrolled_across);
+                let (again, origin, taken_at) = retaken_view_v6(|seen| layout.view_v6_seen(&widths, seen), rect, seen, at, |at, view| origin_in_view(at, view.0, view.2, page.1, horizontal));
+                (rect, seen) = (again, taken_at);
+                size = (rect.2 - rect.0, rect.3 - rect.1);
+                with_list(ctx, hwnd, |list| list.scrolled_across = origin);
+            }
         }
         // A bar not shown (#978; Windows, lvicon927.c, run 50481418143):
         // one that never was keeps the range a window's bar has before it
@@ -289,7 +300,7 @@ pub(super) fn sync_list_scroll(ctx: &ApiContext, memory: &mut dyn GuestMemory, h
             list.view_rect = Some((rect, key, ways));
             if derive {
                 list.view_extent = extent;
-                list.view_seen = layout.origin_x();
+                list.view_seen = seen;
             }
             (list.bars_shown, list.bars_set)
         });
@@ -414,6 +425,47 @@ pub(super) fn theme_keeps_view(ctx: &ApiContext, memory: &mut dyn GuestMemory, h
     }
 }
 
+/// Version 6's small icons keep their view rectangle, and so their bars'
+/// ranges, over the font WM_SETTINGCHANGE makes again for a list in its
+/// own font (`own_font_follows`), as over the theme (`theme_keeps_view`),
+/// where WM_SETFONT takes it again: what takes it again later is the
+/// items' extent changing, as they are arranged again (#1421; Windows
+/// Server 2025 and 2022, `lv1066.c` rounds lv1201 and lv1125, runs
+/// 50833985995 and 50810622124, `testdata/lv1201v6-windows.txt` and
+/// `lv1125v6-windows.txt`: "Vsmall G2 F0 G0 T", the
+/// items held at 0,19 0,38 by WM_SETFONT of Arial -20's rows of 27, SB_VERT
+/// 0..583 still after T brings back Segoe UI 9 and its rows of 19, though
+/// the items' bounds are 19 high; "Vsmall G2 F F0 G0 T" the same; "Vsmall
+/// G2 T G0 T", the items in rows of 27 and arranged again in rows of 19,
+/// 0..575; WM_SETFONT itself takes it, "Vsmall L16 Fa F0" 0..575).
+pub(super) fn font_keeps_view(ctx: &ApiContext, hwnd: u32) {
+    if ctx.shared.borrow().uxtheme.themed && view_of(ctx, hwnd) == LVS_SMALLICON {
+        // (Taken up by the bars that WM_SETFONT brings up to date.)
+        with_list(ctx, hwnd, |list| list.snapped = true);
+    }
+}
+
+/// Version 6's small icons under LVS_AUTOARRANGE are placed again past
+/// where they still are (`small_again`) where WM_SETTINGCHANGE takes
+/// another large icon spacing than `gap` (`take_icon_gap`), and the bars
+/// follow them there before the setting arranges them from the first cell
+/// (`small_from_start`): the origin goes into the view as it is then
+/// (`origin_in_view`) and stays where the view arranged again holds it
+/// (#1421; Windows Server 2025 and 2022, `lv1066.c` round lv1125, run
+/// 50810622124, `testdata/lv1125v6-windows.txt`: "Vsmall L16 Fa G1 T", the
+/// items held at 0,19 0,38 with bounds 27 high by WM_SETFONT of Arial
+/// -20, the system's spacing 90 x 100: item 0 at 0,0 with its bounds at
+/// -592, the origin at 594, the first row of 27 past item 29's bounds,
+/// SB_VERT 0..815; without the new spacing, "Vsmall L16 Fa T", at 2, and
+/// items each in its own row, "Vsmall G1 T", stay at 0,0 with bounds at 2).
+pub(super) fn settings_spacing_again(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, gap: Option<(i32, i32)>) {
+    if with_list(ctx, hwnd, |list| list.icon_gap) == gap || view_of(ctx, hwnd) != LVS_SMALLICON || !ctx.shared.borrow().uxtheme.themed {
+        return;
+    }
+    small_again(ctx, hwnd);
+    sync_list_scroll(ctx, memory, hwnd);
+}
+
 /// What a kept view rectangle of large and small icons holds for: the
 /// items' extent, the room without the bars, the view and LVS_NOSCROLL.
 type ViewKey = (Option<(i32, i32, i32, i32)>, (i32, i32), u32);
@@ -506,6 +558,37 @@ pub(super) fn origin_in_view(at: i32, start: i32, end: i32, page: i32, shown: bo
         _ if at > start => start,
         _ if at + page < end => end - page,
         _ => at,
+    }
+}
+
+/// Version 6's large icons' view rectangle taken again where a bar came
+/// or went with it (the client area changed, as at WM_SIZE) and going
+/// inside it (`origin_in_view`, `inside`) moved the origin across from
+/// `seen`, where `view` was taken, to `at`: once more, the labels as the
+/// client sees them there (`view_of(at)`, `IconLayout::view_v6_seen`),
+/// and the origin inside that. Gives the view, the origin and where the
+/// view was taken. A label a pixel wider than its icon at the client's
+/// left edge starts there at the origin 0 and a pixel left of its icon
+/// once the origin is left of 0 (`v6_label_left`), so the view taken
+/// again starts a pixel further left (#1421; Windows Server 2025 and
+/// 2022, `lv1066.c` round lv1312, run 51009484825,
+/// `testdata/lv1312v6-windows.txt`: 13 large icons, the 13th bringing
+/// the vertical bar and three to a row beside it, "Item 12" of 43 alone
+/// in the last row under 0..42, origin -3,0 and LVM_GETVIEWRECT 0 0 133
+/// 196, "Item 12" at 2; at the origin 0 the view starts at -2). Where no
+/// bar comes the view is taken once: round lv1273, run 50884900474,
+/// "Vicon L32" with item 0's label made empty (75 under the icon 0..74)
+/// has the origin -2 and that label at 1, a pixel left of its icon.
+pub(super) fn retaken_view_v6(
+    view_of: impl Fn(i32) -> Option<(i32, i32, i32, i32)>,
+    view: (i32, i32, i32, i32),
+    seen: i32,
+    at: i32,
+    inside: impl Fn(i32, (i32, i32, i32, i32)) -> i32,
+) -> ((i32, i32, i32, i32), i32, i32) {
+    match view_of(at) {
+        Some(again) if at != seen => (again, inside(at, again), at),
+        _ => (view, at, seen),
     }
 }
 
