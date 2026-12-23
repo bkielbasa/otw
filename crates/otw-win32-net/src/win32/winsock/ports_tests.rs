@@ -136,3 +136,5 @@ fn a_sockets_value_is_handed_out_again_only_after_closesocket() {
     assert_eq!(call32(&ctx, &mut m, "ws2_32.dll", "closesocket", &[socket]), 0);
     assert!(ctx.shared.borrow().kernel_handles.is_back(socket), "closed");
 }
+
+mod codes_tests;
