@@ -30,9 +30,11 @@
 //! measures is what another draws: TextOut, ExtTextOut, DrawText and
 //! TabbedTextOut draw it with the face (smoothed, through the world
 //! transform), and GetTextMetrics (otmTextMetrics), the text extents,
-//! GetCharWidth(32) and GetCharABCWidths measure it there. A face without
-//! the bold a LOGFONT asks for is emboldened (a pixel wider, as Windows
-//! simulates it), and a font's VDMX table gives the em and cell of a
+//! GetCharWidth(32) and GetCharABCWidths measure it there. A LOGFONT's
+//! weight picks the family's face as GDI does (the nearest not heavier
+//! than asked), and a face two hundred or more lighter than asked (but
+//! a bold one) is emboldened as Windows does it (`bold`: a pixel wider,
+//! its outline widened), and a font's VDMX table gives the em and cell of a
 //! size. Raster fonts (System, MS Sans Serif and the rest, the stock
 //! fonts') and MS Shell Dlg (DEFAULT_GUI_FONT's, `BITMAP_STAND_INS`)
 //! keep OTW's bitmap face (`gfx`); wide text with characters it
@@ -339,9 +341,15 @@ fn looked_up_name<'a>(lf: &LogFont, name: &'a str) -> &'a str {
 /// The face a LOGFONT's name, weight, italic, pitch and charset select
 /// among `db`'s and the program's own fonts.
 fn find_in(db: &fonts::FontDb, state: &State, name: &str, weight: i32, italic: bool, pitch: u8, charset: u8) -> Option<(Face, Arc<FaceData>)> {
+    // A weight takes the nearest face not heavier than asked, else the
+    // lightest heavier one: GDI gives Selawik at 600 its regular face made
+    // bold, though Selawik Bold (700) is nearer (#1763, fontink.c round
+    // `cleartype1766`, run 51411068667: 100..600 the regular face, 700..900
+    // the bold one; a family of one face takes it at any weight).
     let cost = |f: &Face| {
         let style = i32::from((f.style != 0) != italic);
-        style * 100_000 + (f.stretch as i32 - 5).abs() * 1000 + (f.weight as i32 - weight).abs()
+        let heavier = f.weight as i32 - weight;
+        style * 100_000 + (f.stretch as i32 - 5).abs() * 1000 + if heavier > 0 { 500 + heavier } else { -heavier }
     };
     // Names Windows maps to other fonts (FontSubstitutes, and the raster
     // fonts it has no TrueType form of here).
@@ -448,7 +456,11 @@ impl Font {
             measured: None,
         };
         font.oblique = lf.italic && font.face.style == 0;
-        font.bold = weight > 550 && font.face.weight <= 550;
+        // Made bold two hundred or more lighter than asked, but a bold
+        // face (700) never: Selawik at 600 and Selawik Light at 500,
+        // Selawik Semibold at 800, not Selawik Bold at 900 (#1763,
+        // `cleartype1766`: tmWeight 700 and the widths a pixel wider).
+        font.bold = (font.face.weight as i32) < 700 && weight >= font.face.weight as i32 + 200;
         let upem = font.upem();
         let (ascent, descent) = font.win_metrics();
         // As Windows (measured: scripts/windows-oracle/hfont1181.c, #1181):
@@ -935,7 +947,8 @@ impl Font {
                 .collect(),
         };
         if self.bold {
-            contours = embolden(contours, (1.0, 0.0));
+            // (Upright, widened as Windows widens it, `bold`.)
+            contours = if upright { bold::emboldened_pixels(&contours) } else { embolden(contours, (1.0, 0.0)) };
         }
         let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
         for &(x, y, _) in contours.iter().flatten() {
@@ -1446,6 +1459,7 @@ pub fn text_alpha(coverage: u8, lighter: bool) -> u8 {
     }
 }
 
+mod bold;
 mod calls;
 pub use calls::*;
 mod layout;

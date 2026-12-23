@@ -130,11 +130,9 @@ fn smoothed_text_is_blended_as_windows_on_light_and_dark_backgrounds() {
                 }
             }
         }
-        // (OTW's Selawik covers most pixels as Windows' does; made bold,
-        // fewer: Windows emboldens it otherwise, #1763. Enough pixels
-        // compared either way.)
-        let share = if weight == 400 { 8 } else { 1 };
-        assert!(same * 10 >= inked * share && same >= 300, "Selawik {weight} {height}: {same} of {inked} pixels covered as on Windows");
+        // (OTW's Selawik covers every pixel as Windows' does, made bold at
+        // 600 too: its regular face, as GDI takes it, #1763.)
+        assert!(same == inked && same >= 300, "Selawik {weight} {height}: {same} of {inked} pixels covered as on Windows");
     }
 }
 

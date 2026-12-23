@@ -1,12 +1,13 @@
 ---
 program: fontink.c dwgdi.cpp
-issues: [904, 903, 905, 884]
+issues: [904, 903, 905, 884, 1763]
 prints: "where GDI puts the ink of the same fonts (#904), loaded from fonts/: for 17 faces and 16 LOGFONT heights ..."
 kept_as:
   - crates/otw-win32-core/src/win32/ttfont/testdata/fontnatural-windows.txt
   - crates/otw-win32-core/src/win32/ttfont/testdata/fontadv-windows.txt
   - crates/otw-win32-core/src/win32/ttfont/testdata/fontink-windows.txt
   - crates/otw-win32-core/src/win32/ttfont/testdata/fontoutline-windows.txt
+  - crates/otw-win32-core/src/win32/ttfont/testdata/bold1763-windows.txt
 ---
 
 # fontink: `fontink.c`, `dwgdi.cpp`
@@ -20,3 +21,16 @@ Runs 50471923468 (2026-12-19, Windows Server 2025 and 2022, branch
 50474580775 (Server 2025, `fontink.exe FONTS outlines`): #904, with
 `dwgdi.cpp` (#905), the natural widths (#903) and `edit884.c` (#884) in
 the first.
+
+Run 51411068667 (2026-12-23, Server 2025 and 2022 the same, branch
+`ci-1766`, deleted): `fontink.exe FONTS cleartype1766` (#1763, #1766).
+With only selawk.ttf of Selawik's files, Selawik at 600 and 700 is the
+regular face made bold: tmWeight 700, every width a pixel wider, its
+GGO_NATIVE outline widened (the points of every stretch running down
+the page a pixel right) and its smoothed levels the regular ones each
+with its left neighbour's added. With the other four files added, a
+weight takes the nearest face not heavier than asked ("Selawik" at 600
+is the regular face made bold, at 700 Selawik Bold), and a face two
+hundred or more lighter than asked is made bold unless it is a bold one.
+Kept as `ttfont/testdata/bold1763-windows.txt`, replayed by
+`ttfont/bold_tests.rs`.

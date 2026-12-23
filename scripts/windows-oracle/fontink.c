@@ -75,6 +75,10 @@
  * With "smooth1756" (#1756): a line of Selawik on light and dark
  * backgrounds in three lfQualities, and the smoothing parameters (see
  * `smooth1756`).
+ *
+ * With "cleartype1766" (#1766, #1763): Selawik's ClearType stems, its
+ * emboldening at 600 and 700, ClearType over an alpha, and which of
+ * Selawik's files a name and weight select (see `cleartype1766`).
  */
 #include <windows.h>
 #include <stdio.h>
@@ -127,6 +131,7 @@ static const wchar_t *TEXTS[] = {L"AVATAR To office", L"nnnnn mm nnnnnn"};
 #define H 80
 static DWORD *bits;
 static HDC dc;
+static void cleartype1766(const char *fonts);
 static const MAT2 identity = {{0, 1}, {0, 0}, {0, 0}, {0, 1}};
 
 static int in_list(const int *list, int count, int value) {
@@ -561,6 +566,10 @@ int main(int argc, char **argv) {
         smooth1756();
         return 0;
     }
+    if (argc > 2 && !strcmp(argv[2], "cleartype1766")) {
+        cleartype1766(argv[1]);
+        return 0;
+    }
     if (argc > 2 && !strcmp(argv[2], "cleartype")) {
         for (int f = 0; f < (int)(sizeof FACES / sizeof FACES[0]); f++) {
             if (!FACES[f].bitmaps)
@@ -601,4 +610,175 @@ int main(int argc, char **argv) {
             }
     }
     return 0;
+}
+
+/* One character drawn at (8, 8) over `back`, each pixel of its cell from
+ * column 4 as six hex digits (eight with `argb`: its alpha too). */
+static void cell1766(const char *tag, wchar_t ch, DWORD text, DWORD back, int argb) {
+    TEXTMETRICW tm;
+    GetTextMetricsW(dc, &tm);
+    int width = 0;
+    GetCharWidth32W(dc, ch, ch, &width);
+    for (int i = 0; i < W * H; i++)
+        bits[i] = back;
+    SetTextColor(dc, RGB(text >> 16 & 0xFF, text >> 8 & 0xFF, text & 0xFF));
+    TextOutW(dc, 8, 8, &ch, 1);
+    GdiFlush();
+    printf("%s %x %d 4 ", tag, ch, width);
+    for (int y = 8; y < 8 + tm.tmHeight && y < H; y++) {
+        for (int x = 4; x < 8 + width + 6 && x < W; x++)
+            printf(argb ? "%08lx" : "%06lx", (unsigned long)(argb ? bits[y * W + x] : bits[y * W + x] & 0xFFFFFF));
+        printf("%s", y + 1 < 8 + tm.tmHeight ? "/" : "");
+    }
+    printf("\n");
+}
+
+/* ClearType and emboldening of Selawik (#1766, #1763), run as
+ * `fontink.exe FONTS cleartype1766` with only selawk.ttf of Selawik's files
+ * added (main's FILES):
+ *   r1766 ON TYPE CONTRAST ORIENTATION      (the smoothing parameters)
+ *   m W H TMHEIGHT TMAVE TMMAX TMOVERHANG TMWEIGHT l,o-WIDTHS l-ABC FACE
+ *                                           (Selawik at weight W, lfHeight H)
+ *   g8 W H CH X,Y,BW,BH LEVELS              (GGO_GRAY8_BITMAP in lfQuality 4)
+ *   n W H CH CONTOURS                       (GGO_NATIVE in lfQuality 3)
+ *   t Q W H CH WIDTH X0 ROW/...             (TextOutW, black on white)
+ *   c Q H TEXT BACK CH WIDTH X0 ROW/...     (one character in lfQuality Q at
+ *                                           many heights: where its stems
+ *                                           fall in a pixel's thirds)
+ *   a Q BACK CH WIDTH X0 ROW/...            (white on a background with an
+ *                                           alpha, AARRGGBB)
+ * then with Selawik's other weights' files added:
+ *   f NAME W FACE TMWEIGHT FULLNAME EXTENT  (which file a name and weight
+ *                                           select, and "Firefox Browser
+ *                                           80%"'s width at -13)
+ *   s2 Q W H ROW/...                        (that line at (4, 4) as smooth1756) */
+static void cleartype1766(const char *fonts) {
+    static const int WEIGHTS[] = {400, 600, 700}, SIZES[] = {-9, -11, -13, -15, -16, -20, -24, -32};
+    static const wchar_t CHARS[] = L"lHo";
+    UINT orientation = 99, contrast = 0, type = 0;
+    BOOL on = FALSE;
+    SystemParametersInfoW(SPI_GETFONTSMOOTHING, 0, &on, 0);
+    SystemParametersInfoW(SPI_GETFONTSMOOTHINGTYPE, 0, &type, 0);
+    SystemParametersInfoW(SPI_GETFONTSMOOTHINGCONTRAST, 0, &contrast, 0);
+    SystemParametersInfoW(SPI_GETFONTSMOOTHINGORIENTATION, 0, &orientation, 0);
+    printf("r1766 %d %u %u %u\n", on, type, contrast, orientation);
+    char tag[64];
+    static char text[16384];
+    for (int w = 0; w < 3; w++)
+        for (int s = 0; s < (int)(sizeof SIZES / sizeof SIZES[0]); s++) {
+            FACE face = {L"Selawik", WEIGHTS[w], 0, 0};
+            for (int q = 3; q <= 5; q++) {
+                HFONT font = make(&face, SIZES[s], q);
+                HGDIOBJ old = SelectObject(dc, font);
+                if (q == 3) {
+                    TEXTMETRICW tm;
+                    GetTextMetricsW(dc, &tm);
+                    int wl = 0, wo = 0;
+                    ABC abc = {0};
+                    GetCharWidth32W(dc, 'l', 'l', &wl);
+                    GetCharWidth32W(dc, 'o', 'o', &wo);
+                    GetCharABCWidthsW(dc, 'l', 'l', &abc);
+                    wchar_t name[LF_FACESIZE] = {0};
+                    GetTextFaceW(dc, LF_FACESIZE, name);
+                    printf("m %d %d %ld %ld %ld %ld %ld %d,%d %d,%u,%d %ls\n", WEIGHTS[w], SIZES[s], tm.tmHeight, tm.tmAveCharWidth, tm.tmMaxCharWidth,
+                           tm.tmOverhang, tm.tmWeight, wl, wo, abc.abcA, abc.abcB, abc.abcC, name);
+                    if (SIZES[s] == -16 || SIZES[s] == -32)
+                        for (int k = 0; CHARS[k]; k++) {
+                            native(CHARS[k], text, sizeof text);
+                            printf("n %d %d %x %s\n", WEIGHTS[w], SIZES[s], CHARS[k], text);
+                        }
+                }
+                if (q == 4)
+                    for (int k = 0; CHARS[k]; k++) {
+                        snprintf(tag, sizeof tag, "g8 %d %d", WEIGHTS[w], SIZES[s]);
+                        grey(tag, CHARS[k], GGO_GRAY8_BITMAP, 2);
+                    }
+                for (int k = 0; CHARS[k]; k++) {
+                    snprintf(tag, sizeof tag, "t %d %d %d", q, WEIGHTS[w], SIZES[s]);
+                    cell1766(tag, CHARS[k], 0x000000, 0xFFFFFF, 0);
+                }
+                SelectObject(dc, old);
+                DeleteObject(font);
+            }
+        }
+    static const wchar_t STEMS[] = L"lIi|";
+    for (int q = 0; q <= 5; q += 5)
+        for (int h = -6; h >= -40; h--) {
+            FACE face = {L"Selawik", 400, 0, 0};
+            HFONT font = make(&face, h, q);
+            HGDIOBJ old = SelectObject(dc, font);
+            for (int k = 0; STEMS[k] && (q == 5 || h == -13 || h == -16); k++) {
+                snprintf(tag, sizeof tag, "c %d %d 000000 ffffff", q, h);
+                cell1766(tag, STEMS[k], 0x000000, 0xFFFFFF, 0);
+                if (h == -13 || h == -16 || h == -24) {
+                    snprintf(tag, sizeof tag, "c %d %d ffffff 000000", q, h);
+                    cell1766(tag, STEMS[k], 0xFFFFFF, 0x000000, 0);
+                    snprintf(tag, sizeof tag, "c %d %d ff0000 00ff00", q, h);
+                    cell1766(tag, STEMS[k], 0xFF0000, 0x00FF00, 0);
+                }
+            }
+            SelectObject(dc, old);
+            DeleteObject(font);
+        }
+    static const DWORD BACKS[] = {0x00000000, 0xFF000000, 0x80404040, 0xFFFFFFFF};
+    for (int q = 4; q <= 5; q++) {
+        FACE face = {L"Selawik", 400, 0, 0};
+        HFONT font = make(&face, -16, q);
+        HGDIOBJ old = SelectObject(dc, font);
+        for (int b = 0; b < 4; b++) {
+            snprintf(tag, sizeof tag, "a %d %08lx", q, (unsigned long)BACKS[b]);
+            cell1766(tag, 'l', BACKS[b] == 0xFFFFFFFF ? 0x000000 : 0xFFFFFF, BACKS[b], 1);
+            cell1766(tag, 'o', BACKS[b] == 0xFFFFFFFF ? 0x000000 : 0xFFFFFF, BACKS[b], 1);
+        }
+        SelectObject(dc, old);
+        DeleteObject(font);
+    }
+    static const char *MORE[] = {"selawkb.ttf", "selawksb.ttf", "selawkl.ttf", "selawksl.ttf"};
+    for (int k = 0; k < 4; k++) {
+        char path[MAX_PATH];
+        snprintf(path, sizeof path, "%s\\%s", fonts, MORE[k]);
+        printf("file %s added %d\n", MORE[k], AddFontResourceExA(path, FR_PRIVATE, 0));
+    }
+    static const wchar_t *NAMES[] = {L"Selawik", L"Selawik Semibold", L"Selawik Light", L"Selawik Semilight"};
+    static const wchar_t line[] = L"Firefox Browser 80%";
+    for (int k = 0; k < 4; k++)
+        for (int weight = 100; weight <= 900; weight += 100) {
+            FACE face = {NAMES[k], weight, 0, 0};
+            HFONT font = make(&face, -13, 4);
+            HGDIOBJ old = SelectObject(dc, font);
+            TEXTMETRICW tm;
+            GetTextMetricsW(dc, &tm);
+            wchar_t name[LF_FACESIZE] = {0};
+            GetTextFaceW(dc, LF_FACESIZE, name);
+            static BYTE otm[4096];
+            const wchar_t *full = L"?";
+            if (GetOutlineTextMetricsW(dc, sizeof otm, (OUTLINETEXTMETRICW *)otm))
+                full = (const wchar_t *)(otm + (UINT_PTR)((OUTLINETEXTMETRICW *)otm)->otmpFullName);
+            SIZE size = {0};
+            GetTextExtentPoint32W(dc, line, (int)wcslen(line), &size);
+            printf("f \"%ls\" %d \"%ls\" %ld \"%ls\" %ld\n", NAMES[k], weight, name, tm.tmWeight, full, size.cx);
+            SelectObject(dc, old);
+            DeleteObject(font);
+        }
+    for (int q = 4; q <= 5; q++)
+        for (int weight = 600; weight <= 700; weight += 100) {
+            FACE face = {L"Selawik", weight, 0, 0};
+            HFONT font = make(&face, -13, q);
+            HGDIOBJ old = SelectObject(dc, font);
+            for (int i = 0; i < W * H; i++)
+                bits[i] = 0xFFFFFF;
+            SetTextColor(dc, 0);
+            TextOutW(dc, 4, 4, line, (int)wcslen(line));
+            GdiFlush();
+            printf("s2 %d %d -13 ", q, weight);
+            for (int y = 0; y < 24; y++) {
+                for (int x = 0; x < 160; x++)
+                    printf("%06lx", (unsigned long)(bits[y * W + x] & 0xFFFFFF));
+                printf("%s", y + 1 < 24 ? "/" : "");
+            }
+            printf("\n");
+            SelectObject(dc, old);
+            DeleteObject(font);
+        }
+    SetTextColor(dc, 0);
 }
