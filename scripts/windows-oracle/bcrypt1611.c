@@ -10,6 +10,8 @@
  * KDFs (PBKDF2, HKDF, SP800-108 counter mode with HMAC). Rounds i and j
  * (#1638): AES-CMAC and AES-GMAC hash objects, the AES key wrap blob,
  * DESX, XTS-AES and the TLS1_1/TLS1_2, SP800-56A concat and CAPI KDFs.
+ * Round k (#1701): ECDH and DH key pairs, their blobs, BCryptSecretAgreement
+ * and BCryptDeriveKey's KDFs.
  *
  * Built 32- and 64-bit: cl /nologo /W3 bcrypt1611.c bcrypt.lib
  * Every line: a tag, st=NTSTATUS, cb=the ULONG written (0xdead: none),
@@ -2203,6 +2205,966 @@ static void round_j(void)
     if (a) BCryptCloseAlgorithmProvider(a, 0);
 }
 
+/* Round k (#1701): key agreement. The ECDH providers (named curves and the
+ * generic one with ECCCurveName), their key pairs (generated, finalized,
+ * imported from RFC 5903's fixed keys), the ECC and DH blobs, the
+ * properties, BCryptSecretAgreement and BCryptDeriveKey with each KDF and
+ * its parameters, and DH with RFC 2409's 1024-bit group. Every "k" line. */
+#define V256_I "c88f01f510d9ac3f70a292daa2316de544e9aab8afe84049c62a9c57862d1433"
+#define V256_GIX "dad0b65394221cf9b051e1feca5787d098dfe637fc90b9ef945d0c3772581180"
+#define V256_GIY "5271a0461cdb8252d61f1c456fa3e59ab1f45b33accf5f58389e0577b8990bb3"
+#define V256_R "c6ef9c5d78ae012a011164acb397ce2088685d8f06bf9be0b283ab46476bee53"
+#define V256_GRX "d12dfb5289c8d4f81208b70270398c342296970a0bccb74c736fc7554494bf63"
+#define V256_GRY "56fbf3ca366cc23e8157854c13c58d6aac23f046ada30f8353e74f33039872ab"
+#define V384_I "099f3c7034d4a2c699884d73a375a67f7624ef7c6b3c0f160647b67414dce655e35b538041e649ee3faef896783ab194"
+#define V384_GIX "667842d7d180ac2cde6f74f37551f55755c7645c20ef73e31634fe72b4c55ee6de3ac808acb4bdb4c88732aee95f41aa"
+#define V384_GIY "9482ed1fc0eeb9cafc4984625ccfc23f65032149e0e144ada024181535a0f38eeb9fcff3c2c947dae69b4c634573a81c"
+#define V384_R "41cb0779b4bdb85d47846725fbec3c9430fab46cc8dc5060855cc9bda0aa2942e0308312916b8ed2960e4bd55a7448fc"
+#define V384_GRX "e558dbef53eecde3d3fccfc1aea08a89a987475d12fd950d83cfa41732bc509d0d1ac43a0336def96fda41d0774a3571"
+#define V384_GRY "dcfbec7aacf3196472169e838430367f66eebe3c6e70c416dd5f0c68759dd1fff83fa40142209dff5eaad96db9e6386c"
+#define V521_I "0037ade9319a89f4dabdb3ef411aaccca5123c61acab57b5393dce47608172a095aa85a30fe1c2952c6771d937ba9777f5957b2639bab072462f68c27a57382d4a52"
+#define V521_GIX "0015417e84dbf28c0ad3c278713349dc7df153c897a1891bd98bab4357c9ecbee1e3bf42e00b8e380aeae57c2d107564941885942af5a7f4601723c4195d176ced3e"
+#define V521_GIY "017cae20b6641d2eeb695786d8c946146239d099e18e1d5a514c739d7cb4a10ad8a788015ac405d7799dc75e7b7d5b6cf2261a6a7f1507438bf01beb6ca3926f9582"
+#define V521_R "0145ba99a847af43793fdd0e872e7cdfa16be30fdc780f97bccc3f078380201e9c677d600b343757a3bdbf2a3163e4c2f869cca7458aa4a4effc311f5cb151685eb9"
+#define V521_GRX "00d0b3975ac4b799f5bea16d5e13e9af971d5e9b984c9f39728b5e5739735a219b97c356436adc6e95bb0352f6be64a6c2912d4ef2d0433ced2b6171640012d9460f"
+#define V521_GRY "015c68226383956e3bd066e797b623c27ce0eac2f551a10c2c724d9852077b87220b6536c5c408a1d2aebb8e86d678ae49cb57091f4732296579ab44fcd17f0fc56a"
+#define MODP1024 "ffffffffffffffffc90fdaa22168c234c4c6628b80dc1cd129024e088a67cc74020bbea63b139b22514a08798e3404ddef9519b3cd3a431b302b0a6df25f14374fe1356d6d51c245e485b576625e7ec6f44c42e9a637ed6b0bff5cb6f406b7edee386bfb5a899fa5ae9f24117c4b1fe649286651ece65381ffffffffffffffff"
+/* The blob headers: magic, cbKey (little-endian). */
+#define PUB256 "45434b3120000000"
+#define PRV256 "45434b3220000000"
+#define PUB384 "45434b3330000000"
+#define PRV384 "45434b3430000000"
+#define PUB521 "45434b3542000000"
+#define PRV521 "45434b3642000000"
+
+static BCRYPT_ALG_HANDLE kopen(const char *tag, LPCWSTR name, ULONG flags)
+{
+    BCRYPT_ALG_HANDLE a = NULL;
+    NTSTATUS st = BCryptOpenAlgorithmProvider(&a, name, NULL, flags);
+    printf("k open %s st=0x%08lx\n", tag, (unsigned long)st);
+    return NT_SUCCESS(st) ? a : NULL;
+}
+
+static void kprops(const char *who, BCRYPT_HANDLE h)
+{
+    static LPCWSTR names[] = {L"ObjectLength", L"KeyLengths", L"KeyLength", L"KeyStrength", L"AlgorithmName",
+                              L"ECCCurveName", L"ECCParameters", L"BlockLength", L"ChainingMode", L"PaddingSchemes",
+                              L"DHParameters", L"KeyObjectLength", L"Bogus"};
+    int i;
+    if (!h) {
+        printf("%s nokey\n", who);
+        return;
+    }
+    for (i = 0; i < sizeof names / sizeof names[0]; i++)
+        prop1(who, h, names[i]);
+}
+
+static BCRYPT_KEY_HANDLE kgen(const char *tag, BCRYPT_ALG_HANDLE a, ULONG bits, ULONG flags)
+{
+    BCRYPT_KEY_HANDLE k = NULL;
+    NTSTATUS st;
+    __try {
+        st = BCryptGenerateKeyPair(a, &k, bits, flags);
+    } __except (1) {
+        printf("k gen %s fault\n", tag);
+        return NULL;
+    }
+    printf("k gen %s st=0x%08lx\n", tag, (unsigned long)st);
+    return NT_SUCCESS(st) ? k : NULL;
+}
+
+static void kfin(const char *tag, BCRYPT_KEY_HANDLE k, ULONG flags)
+{
+    NTSTATUS st;
+    __try {
+        st = BCryptFinalizeKeyPair(k, flags);
+    } __except (1) {
+        printf("k fin %s fault\n", tag);
+        return;
+    }
+    printf("k fin %s st=0x%08lx\n", tag, (unsigned long)st);
+}
+
+/* BCryptExportKey: `cap` -1 a NULL output; `head` bytes shown (0: all). */
+static void kexp(const char *tag, BCRYPT_KEY_HANDLE k, LPCWSTR type, long cap, ULONG head, ULONG flags)
+{
+    static UCHAR out[2048];
+    ULONG cb = 0xdead;
+    NTSTATUS st;
+    memset(out, 0xcc, sizeof out);
+    __try {
+        st = BCryptExportKey(k, NULL, type, cap < 0 ? NULL : out, cap < 0 ? 0 : (ULONG)cap, &cb, flags);
+    } __except (1) {
+        printf("k %s fault\n", tag);
+        return;
+    }
+    printf("k %s st=0x%08lx cb=0x%lx", tag, (unsigned long)st, cb);
+    if (cap >= 0) {
+        ULONG n = NT_SUCCESS(st) && cb <= (ULONG)cap ? cb : 0;
+        printf(" out=");
+        hex(out, head && head < n ? head : n);
+    }
+    printf("\n");
+}
+
+static BCRYPT_KEY_HANDLE kimpb(const char *tag, BCRYPT_ALG_HANDLE a, LPCWSTR type, const UCHAR *blob, ULONG n, ULONG flags)
+{
+    BCRYPT_KEY_HANDLE k = NULL;
+    NTSTATUS st;
+    __try {
+        st = BCryptImportKeyPair(a, NULL, type, &k, (PUCHAR)blob, n, flags);
+    } __except (1) {
+        printf("k import %s fault\n", tag);
+        return NULL;
+    }
+    printf("k import %s len=%lu st=0x%08lx\n", tag, n, (unsigned long)st);
+    return NT_SUCCESS(st) ? k : NULL;
+}
+
+static BCRYPT_KEY_HANDLE kimp(const char *tag, BCRYPT_ALG_HANDLE a, LPCWSTR type, const char *blobhex, ULONG flags)
+{
+    static UCHAR blob[2048];
+    return kimpb(tag, a, type, blob, unhex(blobhex, blob), flags);
+}
+
+/* The blob of `blobhex` with byte `at` xored with `x` (n changed by `grow`). */
+static BCRYPT_KEY_HANDLE kimpx(const char *tag, BCRYPT_ALG_HANDLE a, LPCWSTR type, const char *blobhex, ULONG at, UCHAR x, int grow, ULONG flags)
+{
+    static UCHAR blob[2048];
+    ULONG n = unhex(blobhex, blob);
+    blob[n] = 0;
+    blob[at] ^= x;
+    return kimpb(tag, a, type, blob, (ULONG)((long)n + grow), flags);
+}
+
+static BCRYPT_SECRET_HANDLE kagree(const char *tag, BCRYPT_KEY_HANDLE priv, BCRYPT_KEY_HANDLE pub, ULONG flags)
+{
+    BCRYPT_SECRET_HANDLE s = NULL;
+    NTSTATUS st;
+    __try {
+        st = BCryptSecretAgreement(priv, pub, &s, flags);
+    } __except (1) {
+        printf("k agree %s fault\n", tag);
+        return NULL;
+    }
+    printf("k agree %s st=0x%08lx\n", tag, (unsigned long)st);
+    return NT_SUCCESS(st) ? s : NULL;
+}
+
+/* BCryptDeriveKey: `count` -1 no parameter list, `cap` -1 a NULL output. */
+static void kdk(const char *tag, BCRYPT_SECRET_HANDLE s, LPCWSTR kdf, BCryptBuffer *b, ULONG count, long cap, ULONG flags)
+{
+    static UCHAR out[1024];
+    BCryptBufferDesc d;
+    ULONG cb = 0xdead;
+    NTSTATUS st;
+    d.ulVersion = BCRYPTBUFFER_VERSION;
+    d.cBuffers = count;
+    d.pBuffers = b;
+    memset(out, 0xcc, sizeof out);
+    __try {
+        st = BCryptDeriveKey(s, kdf, count == (ULONG)-1 ? NULL : &d, cap < 0 ? NULL : out, cap < 0 ? 0 : (ULONG)cap, &cb, flags);
+    } __except (1) {
+        printf("k %s fault\n", tag);
+        return;
+    }
+    printf("k %s st=0x%08lx cb=0x%lx out=", tag, (unsigned long)st, cb);
+    hex(out, NT_SUCCESS(st) && cap >= 0 && cb <= (ULONG)cap ? cb : 0);
+    printf("\n");
+}
+
+/* The raw secrets of two agreements the same. */
+static void ksame(const char *tag, BCRYPT_SECRET_HANDLE s1, BCRYPT_SECRET_HANDLE s2)
+{
+    UCHAR o1[256], o2[256];
+    ULONG c1 = 0, c2 = 0;
+    NTSTATUS a, b;
+    if (!s1 || !s2) {
+        printf("k same %s nosecret\n", tag);
+        return;
+    }
+    a = BCryptDeriveKey(s1, BCRYPT_KDF_RAW_SECRET, NULL, o1, sizeof o1, &c1, 0);
+    b = BCryptDeriveKey(s2, BCRYPT_KDF_RAW_SECRET, NULL, o2, sizeof o2, &c2, 0);
+    printf("k same %s st=0x%08lx/0x%08lx cb=0x%lx same=%d\n", tag, (unsigned long)a, (unsigned long)b, c1, c1 == c2 && !memcmp(o1, o2, c1));
+}
+
+static void kcurve(const char *tag, BCRYPT_HANDLE h, LPCWSTR curve, int nul)
+{
+    setp(tag, h, BCRYPT_ECC_CURVE_NAME, curve, (ULONG)(wcslen(curve) + (nul ? 1 : 0)) * 2);
+}
+
+static void kconsts(void)
+{
+#define C(x) printf("k const %s 0x%lx\n", #x, (unsigned long)(ULONG_PTR)(x))
+    C(KDF_HASH_ALGORITHM); C(KDF_SECRET_PREPEND); C(KDF_SECRET_APPEND); C(KDF_HMAC_KEY); C(KDF_TLS_PRF_LABEL);
+    C(KDF_TLS_PRF_SEED); C(KDF_SECRET_HANDLE); C(KDF_TLS_PRF_PROTOCOL); C(KDF_ALGORITHMID); C(KDF_PARTYUINFO);
+    C(KDF_PARTYVINFO); C(KDF_SUPPPUBINFO); C(KDF_SUPPPRIVINFO); C(KDF_HKDF_SALT); C(KDF_HKDF_INFO);
+    C(KDF_USE_SECRET_AS_HMAC_KEY_FLAG); C(BCRYPT_ECDH_PUBLIC_P256_MAGIC); C(BCRYPT_ECDH_PRIVATE_P256_MAGIC);
+    C(BCRYPT_ECDH_PUBLIC_P384_MAGIC); C(BCRYPT_ECDH_PRIVATE_P384_MAGIC); C(BCRYPT_ECDH_PUBLIC_P521_MAGIC);
+    C(BCRYPT_ECDH_PRIVATE_P521_MAGIC); C(BCRYPT_ECDH_PUBLIC_GENERIC_MAGIC); C(BCRYPT_ECDH_PRIVATE_GENERIC_MAGIC);
+    C(BCRYPT_DH_PUBLIC_MAGIC); C(BCRYPT_DH_PRIVATE_MAGIC); C(BCRYPT_DH_PARAMETERS_MAGIC); C(BCRYPT_NO_KEY_VALIDATION);
+    C(BCRYPT_ECDH_P256_ALG_HANDLE); C(BCRYPT_ECDH_P384_ALG_HANDLE); C(BCRYPT_ECDH_P521_ALG_HANDLE);
+    C(BCRYPT_ECDH_ALG_HANDLE); C(BCRYPT_DH_ALG_HANDLE);
+#undef C
+    printf("k names %ls %ls %ls %ls %ls %ls\n", BCRYPT_KDF_HASH, BCRYPT_KDF_HMAC, BCRYPT_KDF_TLS_PRF,
+           BCRYPT_KDF_SP80056A_CONCAT, BCRYPT_KDF_RAW_SECRET, BCRYPT_KDF_HKDF);
+    printf("k blobs %ls %ls %ls %ls %ls %ls %ls %ls\n", BCRYPT_ECCPUBLIC_BLOB, BCRYPT_ECCPRIVATE_BLOB,
+           BCRYPT_ECCFULLPUBLIC_BLOB, BCRYPT_ECCFULLPRIVATE_BLOB, BCRYPT_PUBLIC_KEY_BLOB, BCRYPT_PRIVATE_KEY_BLOB,
+           BCRYPT_DH_PUBLIC_BLOB, BCRYPT_DH_PRIVATE_BLOB);
+}
+
+/* Every KDF on one secret (the P-256 agreement of RFC 5903's keys). */
+static void kkdfs(BCRYPT_SECRET_HANDLE s)
+{
+    BCryptBuffer b[8];
+    static const UCHAR pre[] = "prepend", app[] = "append!", hkey[] = "hmac key 0123456789";
+    static const UCHAR label[] = "master secret", id[] = "A256GCM", u[] = "Alice", v[] = "Bob";
+    static UCHAR seed[64], seed63[63], salt[16], info[10];
+    ULONG proto;
+    memset(seed, 0x5e, sizeof seed);
+    memset(seed63, 0x5e, sizeof seed63);
+    memset(salt, 0x5a, sizeof salt);
+    memset(info, 0x1f, sizeof info);
+    /* TRUNCATE: the raw secret. */
+    kdk("raw null", s, BCRYPT_KDF_RAW_SECRET, NULL, (ULONG)-1, -1, 0);
+    kdk("raw 32", s, BCRYPT_KDF_RAW_SECRET, NULL, (ULONG)-1, 32, 0);
+    kdk("raw 31", s, BCRYPT_KDF_RAW_SECRET, NULL, (ULONG)-1, 31, 0);
+    kdk("raw 64", s, BCRYPT_KDF_RAW_SECRET, NULL, (ULONG)-1, 64, 0);
+    kdk("raw 0", s, BCRYPT_KDF_RAW_SECRET, NULL, (ULONG)-1, 0, 0);
+    kdk("raw empty list", s, BCRYPT_KDF_RAW_SECRET, b, 0, 64, 0);
+    kname(&b[0], BCRYPT_SHA256_ALGORITHM);
+    kdk("raw hash", s, BCRYPT_KDF_RAW_SECRET, b, 1, 64, 0);
+    kdk("raw flag", s, BCRYPT_KDF_RAW_SECRET, NULL, (ULONG)-1, 64, KDF_USE_SECRET_AS_HMAC_KEY_FLAG);
+    kdk("raw flag2", s, BCRYPT_KDF_RAW_SECRET, NULL, (ULONG)-1, 64, 2);
+    /* HASH */
+    kdk("hash nolist null", s, BCRYPT_KDF_HASH, NULL, (ULONG)-1, -1, 0);
+    kdk("hash nolist", s, BCRYPT_KDF_HASH, NULL, (ULONG)-1, 64, 0);
+    kdk("hash nolist 10", s, BCRYPT_KDF_HASH, NULL, (ULONG)-1, 10, 0);
+    kdk("hash nolist 0", s, BCRYPT_KDF_HASH, NULL, (ULONG)-1, 0, 0);
+    kdk("hash null name", s, NULL, NULL, (ULONG)-1, 64, 0);
+    kdk("hash bogus name", s, L"Bogus", NULL, (ULONG)-1, 64, 0);
+    kdk("hash lower name", s, L"hash", NULL, (ULONG)-1, 64, 0);
+    kname(&b[0], BCRYPT_SHA256_ALGORITHM);
+    kdk("hash sha256", s, BCRYPT_KDF_HASH, b, 1, 64, 0);
+    kdk("hash sha256 null", s, BCRYPT_KDF_HASH, b, 1, -1, 0);
+    kdk("hash sha256 16", s, BCRYPT_KDF_HASH, b, 1, 16, 0);
+    kname(&b[0], BCRYPT_SHA384_ALGORITHM);
+    kdk("hash sha384", s, BCRYPT_KDF_HASH, b, 1, 64, 0);
+    kname(&b[0], BCRYPT_SHA512_ALGORITHM);
+    kdk("hash sha512", s, BCRYPT_KDF_HASH, b, 1, 64, 0);
+    kname(&b[0], BCRYPT_MD5_ALGORITHM);
+    kdk("hash md5", s, BCRYPT_KDF_HASH, b, 1, 64, 0);
+    kname(&b[0], BCRYPT_SHA1_ALGORITHM);
+    kdk("hash sha1", s, BCRYPT_KDF_HASH, b, 1, 64, 0);
+    kname(&b[0], L"sha256");
+    kdk("hash lower sha256", s, BCRYPT_KDF_HASH, b, 1, 64, 0);
+    kname(&b[0], L"AES");
+    kdk("hash aes", s, BCRYPT_KDF_HASH, b, 1, 64, 0);
+    kbuf(&b[0], KDF_HASH_ALGORITHM, L"SHA256", 12);
+    kdk("hash sha256 nonul", s, BCRYPT_KDF_HASH, b, 1, 64, 0);
+    kname(&b[0], BCRYPT_SHA256_ALGORITHM);
+    kbuf(&b[1], KDF_SECRET_PREPEND, pre, 7);
+    kbuf(&b[2], KDF_SECRET_APPEND, app, 7);
+    kdk("hash pre app", s, BCRYPT_KDF_HASH, b, 3, 64, 0);
+    kdk("hash pre", s, BCRYPT_KDF_HASH, b, 2, 64, 0);
+    kdk("hash app", s, BCRYPT_KDF_HASH, b + 1, 2, 64, 0);
+    kbuf(&b[3], KDF_SECRET_PREPEND, app, 7);
+    kdk("hash pre twice", s, BCRYPT_KDF_HASH, b, 4, 64, 0);
+    kbuf(&b[1], KDF_HMAC_KEY, hkey, 19);
+    kdk("hash hmackey", s, BCRYPT_KDF_HASH, b, 2, 64, 0);
+    kbuf(&b[1], KDF_TLS_PRF_LABEL, label, 13);
+    kdk("hash label", s, BCRYPT_KDF_HASH, b, 2, 64, 0);
+    kbuf(&b[1], 0x99, label, 13);
+    kdk("hash type99", s, BCRYPT_KDF_HASH, b, 2, 64, 0);
+    kdk("hash flag", s, BCRYPT_KDF_HASH, b, 1, 64, KDF_USE_SECRET_AS_HMAC_KEY_FLAG);
+    kbuf(&b[1], KDF_SECRET_PREPEND, NULL, 0);
+    kdk("hash pre empty", s, BCRYPT_KDF_HASH, b, 2, 64, 0);
+    /* HMAC */
+    kdk("hmac nolist", s, BCRYPT_KDF_HMAC, NULL, (ULONG)-1, 64, 0);
+    kdk("hmac nolist flag", s, BCRYPT_KDF_HMAC, NULL, (ULONG)-1, 64, KDF_USE_SECRET_AS_HMAC_KEY_FLAG);
+    kname(&b[0], BCRYPT_SHA256_ALGORITHM);
+    kdk("hmac sha256", s, BCRYPT_KDF_HMAC, b, 1, 64, 0);
+    kdk("hmac sha256 flag", s, BCRYPT_KDF_HMAC, b, 1, 64, KDF_USE_SECRET_AS_HMAC_KEY_FLAG);
+    kdk("hmac sha256 null", s, BCRYPT_KDF_HMAC, b, 1, -1, 0);
+    kdk("hmac sha256 16", s, BCRYPT_KDF_HMAC, b, 1, 16, 0);
+    kbuf(&b[1], KDF_HMAC_KEY, hkey, 19);
+    kdk("hmac key", s, BCRYPT_KDF_HMAC, b, 2, 64, 0);
+    kdk("hmac key flag", s, BCRYPT_KDF_HMAC, b, 2, 64, KDF_USE_SECRET_AS_HMAC_KEY_FLAG);
+    kbuf(&b[2], KDF_SECRET_PREPEND, pre, 7);
+    kbuf(&b[3], KDF_SECRET_APPEND, app, 7);
+    kdk("hmac key pre app", s, BCRYPT_KDF_HMAC, b, 4, 64, 0);
+    kdk("hmac key pre app flag", s, BCRYPT_KDF_HMAC, b, 4, 64, KDF_USE_SECRET_AS_HMAC_KEY_FLAG);
+    kbuf(&b[1], KDF_SECRET_PREPEND, pre, 7);
+    kbuf(&b[2], KDF_SECRET_APPEND, app, 7);
+    kdk("hmac pre app flag", s, BCRYPT_KDF_HMAC, b, 3, 64, KDF_USE_SECRET_AS_HMAC_KEY_FLAG);
+    kdk("hmac pre app", s, BCRYPT_KDF_HMAC, b, 3, 64, 0);
+    kbuf(&b[1], KDF_HMAC_KEY, NULL, 0);
+    kdk("hmac key empty", s, BCRYPT_KDF_HMAC, b, 2, 64, 0);
+    kname(&b[0], BCRYPT_SHA512_ALGORITHM);
+    kbuf(&b[1], KDF_HMAC_KEY, hkey, 19);
+    kdk("hmac sha512 key", s, BCRYPT_KDF_HMAC, b, 2, 64, 0);
+    kname(&b[0], BCRYPT_MD5_ALGORITHM);
+    kdk("hmac md5 key", s, BCRYPT_KDF_HMAC, b, 2, 64, 0);
+    kdk("hmac flag2", s, BCRYPT_KDF_HMAC, b, 2, 64, 2);
+    /* TLS_PRF */
+    kbuf(&b[0], KDF_TLS_PRF_LABEL, label, 13);
+    kbuf(&b[1], KDF_TLS_PRF_SEED, seed, 64);
+    kdk("tls nolist", s, BCRYPT_KDF_TLS_PRF, NULL, (ULONG)-1, 48, 0);
+    kdk("tls default", s, BCRYPT_KDF_TLS_PRF, b, 2, 48, 0);
+    kdk("tls default null", s, BCRYPT_KDF_TLS_PRF, b, 2, -1, 0);
+    kdk("tls default 32", s, BCRYPT_KDF_TLS_PRF, b, 2, 32, 0);
+    kdk("tls default 64", s, BCRYPT_KDF_TLS_PRF, b, 2, 64, 0);
+    kdk("tls nolabel", s, BCRYPT_KDF_TLS_PRF, b + 1, 1, 48, 0);
+    kdk("tls noseed", s, BCRYPT_KDF_TLS_PRF, b, 1, 48, 0);
+    kbuf(&b[1], KDF_TLS_PRF_SEED, seed63, 63);
+    kdk("tls seed63", s, BCRYPT_KDF_TLS_PRF, b, 2, 48, 0);
+    kbuf(&b[1], KDF_TLS_PRF_SEED, seed, 64);
+    {
+        static const ULONG protos[] = {0x300, 0x301, 0x302, 0x303, 0xfeff, 0xfefd, 0x304, 0};
+        int i;
+        char t[64];
+        for (i = 0; i < sizeof protos / sizeof protos[0]; i++) {
+            proto = protos[i];
+            kbuf(&b[2], KDF_TLS_PRF_PROTOCOL, &proto, 4);
+            sprintf(t, "tls proto %lx", (unsigned long)proto);
+            kdk(t, s, BCRYPT_KDF_TLS_PRF, b, 3, 48, 0);
+            kname(&b[3], BCRYPT_SHA384_ALGORITHM);
+            sprintf(t, "tls proto %lx sha384", (unsigned long)proto);
+            kdk(t, s, BCRYPT_KDF_TLS_PRF, b, 4, 48, 0);
+        }
+        proto = 0x303;
+        kname(&b[3], BCRYPT_SHA256_ALGORITHM);
+        kdk("tls proto 303 sha256", s, BCRYPT_KDF_TLS_PRF, b, 4, 48, 0);
+        kname(&b[3], BCRYPT_SHA512_ALGORITHM);
+        kdk("tls proto 303 sha512", s, BCRYPT_KDF_TLS_PRF, b, 4, 48, 0);
+        kname(&b[3], BCRYPT_SHA1_ALGORITHM);
+        kdk("tls proto 303 sha1", s, BCRYPT_KDF_TLS_PRF, b, 4, 48, 0);
+        kbuf(&b[2], KDF_TLS_PRF_PROTOCOL, &proto, 2);
+        kdk("tls proto short", s, BCRYPT_KDF_TLS_PRF, b, 3, 48, 0);
+    }
+    /* SP800_56A_CONCAT */
+    kname(&b[0], BCRYPT_SHA256_ALGORITHM);
+    kbuf(&b[1], KDF_ALGORITHMID, id, 7);
+    kbuf(&b[2], KDF_PARTYUINFO, u, 5);
+    kbuf(&b[3], KDF_PARTYVINFO, v, 3);
+    kbuf(&b[4], KDF_SUPPPUBINFO, "\x00\x00\x00\x80", 4);
+    kbuf(&b[5], KDF_SUPPPRIVINFO, "priv", 4);
+    kdk("concat nolist", s, BCRYPT_KDF_SP80056A_CONCAT, NULL, (ULONG)-1, 32, 0);
+    kdk("concat all", s, BCRYPT_KDF_SP80056A_CONCAT, b, 6, 32, 0);
+    kdk("concat all null", s, BCRYPT_KDF_SP80056A_CONCAT, b, 6, -1, 0);
+    kdk("concat all 100", s, BCRYPT_KDF_SP80056A_CONCAT, b, 6, 100, 0);
+    kdk("concat all 16", s, BCRYPT_KDF_SP80056A_CONCAT, b, 6, 16, 0);
+    kdk("concat four", s, BCRYPT_KDF_SP80056A_CONCAT, b, 4, 32, 0);
+    kdk("concat three", s, BCRYPT_KDF_SP80056A_CONCAT, b, 3, 32, 0);
+    kdk("concat hash only", s, BCRYPT_KDF_SP80056A_CONCAT, b, 1, 32, 0);
+    kdk("concat nohash", s, BCRYPT_KDF_SP80056A_CONCAT, b + 1, 3, 32, 0);
+    kdk("concat nohash all", s, BCRYPT_KDF_SP80056A_CONCAT, b + 1, 5, 32, 0);
+    kname(&b[0], BCRYPT_SHA512_ALGORITHM);
+    kdk("concat sha512", s, BCRYPT_KDF_SP80056A_CONCAT, b, 4, 70, 0);
+    kdk("concat flag", s, BCRYPT_KDF_SP80056A_CONCAT, b, 4, 32, KDF_USE_SECRET_AS_HMAC_KEY_FLAG);
+    kdk("concat 0", s, BCRYPT_KDF_SP80056A_CONCAT, b, 4, 0, 0);
+    /* HKDF */
+    kname(&b[0], BCRYPT_SHA256_ALGORITHM);
+    kbuf(&b[1], KDF_HKDF_SALT, salt, 16);
+    kbuf(&b[2], KDF_HKDF_INFO, info, 10);
+    kdk("hkdf nolist", s, BCRYPT_KDF_HKDF, NULL, (ULONG)-1, 42, 0);
+    kdk("hkdf all", s, BCRYPT_KDF_HKDF, b, 3, 42, 0);
+    kdk("hkdf all null", s, BCRYPT_KDF_HKDF, b, 3, -1, 0);
+    kdk("hkdf nosalt", s, BCRYPT_KDF_HKDF, b, 1, 42, 0);
+    kdk("hkdf noinfo", s, BCRYPT_KDF_HKDF, b, 2, 42, 0);
+    kdk("hkdf nohash", s, BCRYPT_KDF_HKDF, b + 1, 2, 42, 0);
+    kname(&b[0], BCRYPT_SHA384_ALGORITHM);
+    kdk("hkdf sha384", s, BCRYPT_KDF_HKDF, b, 3, 42, 0);
+    kdk("hkdf flag", s, BCRYPT_KDF_HKDF, b, 3, 42, KDF_USE_SECRET_AS_HMAC_KEY_FLAG);
+}
+
+static void round_k(void)
+{
+    BCRYPT_ALG_HANDLE p256, p384, p521, gen, a;
+    BCRYPT_KEY_HANDLE ki, kr, pi, pr, k, k2, k3;
+    BCRYPT_SECRET_HANDLE s, s2;
+    ULONG v;
+    kconsts();
+    p256 = kopen("ECDH_P256", BCRYPT_ECDH_P256_ALGORITHM, 0);
+    p384 = kopen("ECDH_P384", BCRYPT_ECDH_P384_ALGORITHM, 0);
+    p521 = kopen("ECDH_P521", BCRYPT_ECDH_P521_ALGORITHM, 0);
+    gen = kopen("ECDH", BCRYPT_ECDH_ALGORITHM, 0);
+    a = kopen("ecdh_p256", L"ecdh_p256", 0);
+    a = kopen("Ecdh", L"Ecdh", 0);
+    a = kopen("ECDH_P256 hmacflag", BCRYPT_ECDH_P256_ALGORITHM, BCRYPT_ALG_HANDLE_HMAC_FLAG);
+    a = kopen("ECDH_P256 flag2", BCRYPT_ECDH_P256_ALGORITHM, 2);
+    a = kopen("ECDH_P192", L"ECDH_P192", 0);
+    kprops("k P256", p256);
+    kprops("k P384", p384);
+    kprops("k P521", p521);
+    kprops("k ECDH", gen);
+    kprops("k pseudo P256", BCRYPT_ECDH_P256_ALG_HANDLE);
+    kprops("k pseudo ECDH", BCRYPT_ECDH_ALG_HANDLE);
+    setp("k P256 curve", p256, BCRYPT_ECC_CURVE_NAME, L"nistP256", 18);
+    setp("k pseudo ECDH curve", BCRYPT_ECDH_ALG_HANDLE, BCRYPT_ECC_CURVE_NAME, L"nistP256", 18);
+    setp("k pseudo P256 curve", BCRYPT_ECDH_P256_ALG_HANDLE, BCRYPT_ECC_CURVE_NAME, L"nistP256", 18);
+    /* Generated keys. */
+    k = kgen("p256 0", p256, 0, 0);
+    k = kgen("p256 384", p256, 384, 0);
+    k = kgen("p256 255", p256, 255, 0);
+    k = kgen("p256 flag", p256, 256, 1);
+    k = kgen("p384 256", p384, 256, 0);
+    k = kgen("p521 512", p521, 512, 0);
+    k = kgen("p256", p256, 256, 0);
+    kprops("k p256 genkey", k);
+    kexp("p256 unfinished pub", k, BCRYPT_ECCPUBLIC_BLOB, 512, 8, 0);
+    kfin("p256 flag", k, 1);
+    kfin("p256", k, 0);
+    kfin("p256 again", k, 0);
+    kfin("null", NULL, 0);
+    kprops("k p256 finkey", k);
+    kcurve("k p256 key curve", k, L"nistP256", 1);
+    kexp("p256 pub null", k, BCRYPT_ECCPUBLIC_BLOB, -1, 0, 0);
+    kexp("p256 pub", k, BCRYPT_ECCPUBLIC_BLOB, 512, 8, 0);
+    kexp("p256 priv", k, BCRYPT_ECCPRIVATE_BLOB, 512, 8, 0);
+    kexp("p256 genpub", k, BCRYPT_PUBLIC_KEY_BLOB, 512, 8, 0);
+    kexp("p256 genpriv", k, BCRYPT_PRIVATE_KEY_BLOB, 512, 8, 0);
+    k2 = kgen("p256 pseudo", BCRYPT_ECDH_P256_ALG_HANDLE, 256, 0);
+    kfin("p256 pseudo", k2, 0);
+    s = kagree("gen ab", k, k2, 0);
+    s2 = kagree("gen ba", k2, k, 0);
+    ksame("gen p256", s, s2);
+    if (s) BCryptDestroySecret(s);
+    if (s2) BCryptDestroySecret(s2);
+    k3 = kgen("p384", p384, 384, 0);
+    kfin("p384", k3, 0);
+    kprops("k p384 key", k3);
+    kexp("p384 pub", k3, BCRYPT_ECCPUBLIC_BLOB, 512, 8, 0);
+    kexp("p384 priv", k3, BCRYPT_ECCPRIVATE_BLOB, 512, 8, 0);
+    s = kagree("p256 p384", k, k3, 0);
+    if (s) BCryptDestroySecret(s);
+    k3 = kgen("p521", p521, 521, 0);
+    kfin("p521", k3, 0);
+    kprops("k p521 key", k3);
+    kexp("p521 pub", k3, BCRYPT_ECCPUBLIC_BLOB, 512, 8, 0);
+    kexp("p521 priv", k3, BCRYPT_ECCPRIVATE_BLOB, 512, 8, 0);
+    /* The generic provider: a curve on the key or the provider. */
+    k = kgen("ecdh 0", gen, 0, 0);
+    kfin("ecdh nocurve", k, 0);
+    k = kgen("ecdh 256", gen, 256, 0);
+    kprops("k ecdh 256 key", k);
+    kfin("ecdh 256 nocurve", k, 0);
+    k = kgen("ecdh 0 b", gen, 0, 0);
+    kcurve("k ecdh key bogus", k, L"nistP999", 1);
+    kcurve("k ecdh key upper", k, L"NISTP256", 1);
+    kcurve("k ecdh key nonul", k, L"nistP256", 0);
+    kcurve("k ecdh key nistP256", k, L"nistP256", 1);
+    kprops("k ecdh curvekey", k);
+    kfin("ecdh p256", k, 0);
+    kcurve("k ecdh finkey nistP384", k, L"nistP384", 1);
+    kprops("k ecdh finkey", k);
+    kexp("ecdh pub", k, BCRYPT_ECCPUBLIC_BLOB, 512, 8, 0);
+    kexp("ecdh priv", k, BCRYPT_ECCPRIVATE_BLOB, 512, 8, 0);
+    k = kgen("ecdh 0 c", gen, 0, 0);
+    kcurve("k ecdh key secP256r1", k, L"secP256r1", 1);
+    kfin("ecdh secP256r1", k, 0);
+    prop1("k ecdh secP256r1", k, L"ECCCurveName");
+    kexp("ecdh secP256r1 pub", k, BCRYPT_ECCPUBLIC_BLOB, 512, 8, 0);
+    k = kgen("ecdh 0 d", gen, 0, 0);
+    kcurve("k ecdh key nistP521", k, L"nistP521", 1);
+    kfin("ecdh nistP521", k, 0);
+    kexp("ecdh nistP521 pub", k, BCRYPT_ECCPUBLIC_BLOB, 512, 8, 0);
+    k = kgen("ecdh 0 e", gen, 0, 0);
+    kcurve("k ecdh key curve25519", k, L"curve25519", 1);
+    kfin("ecdh curve25519", k, 0);
+    kexp("ecdh curve25519 pub", k, BCRYPT_ECCPUBLIC_BLOB, 512, 8, 0);
+    a = kopen("ECDH b", BCRYPT_ECDH_ALGORITHM, 0);
+    kcurve("k ecdh prov nistP384", a, L"nistP384", 1);
+    kprops("k ECDH curveprov", a);
+    k = kgen("ecdhprov 0", a, 0, 0);
+    kfin("ecdhprov 0", k, 0);
+    prop1("k ecdhprov key", k, L"ECCCurveName");
+    prop1("k ecdhprov key", k, L"KeyLength");
+    kexp("ecdhprov pub", k, BCRYPT_ECCPUBLIC_BLOB, 512, 8, 0);
+    k = kgen("ecdhprov 256", a, 256, 0);
+    k = kgen("ecdhprov 384", a, 384, 0);
+    kcurve("k ecdhprov key p256", k, L"nistP256", 1);
+    kfin("ecdhprov 384", k, 0);
+    prop1("k ecdhprov key2", k, L"ECCCurveName");
+    /* RFC 5903's keys. */
+    ki = kimp("p256 i", p256, BCRYPT_ECCPRIVATE_BLOB, PRV256 V256_GIX V256_GIY V256_I, 0);
+    kr = kimp("p256 r", p256, BCRYPT_ECCPRIVATE_BLOB, PRV256 V256_GRX V256_GRY V256_R, 0);
+    pr = kimp("p256 rpub", p256, BCRYPT_ECCPUBLIC_BLOB, PUB256 V256_GRX V256_GRY, 0);
+    pi = kimp("p256 ipub", BCRYPT_ECDH_P256_ALG_HANDLE, BCRYPT_ECCPUBLIC_BLOB, PUB256 V256_GIX V256_GIY, 0);
+    kprops("k p256 ikey", ki);
+    kprops("k p256 rpubkey", pr);
+    kexp("p256 i pub", ki, BCRYPT_ECCPUBLIC_BLOB, 512, 0, 0);
+    kexp("p256 i pub 71", ki, BCRYPT_ECCPUBLIC_BLOB, 71, 0, 0);
+    kexp("p256 i pub flag", ki, BCRYPT_ECCPUBLIC_BLOB, 512, 0, 1);
+    kexp("p256 i priv", ki, BCRYPT_ECCPRIVATE_BLOB, 512, 0, 0);
+    kexp("p256 i priv null", ki, BCRYPT_ECCPRIVATE_BLOB, -1, 0, 0);
+    kexp("p256 i priv 103", ki, BCRYPT_ECCPRIVATE_BLOB, 103, 0, 0);
+    kexp("p256 i genpub", ki, BCRYPT_PUBLIC_KEY_BLOB, 512, 0, 0);
+    kexp("p256 i genpriv", ki, BCRYPT_PRIVATE_KEY_BLOB, 512, 0, 0);
+    kexp("p256 i fullpub", ki, BCRYPT_ECCFULLPUBLIC_BLOB, 512, 0, 0);
+    kexp("p256 i fullpriv", ki, BCRYPT_ECCFULLPRIVATE_BLOB, 512, 0, 0);
+    kexp("p256 i fullpriv null", ki, BCRYPT_ECCFULLPRIVATE_BLOB, -1, 0, 0);
+    kexp("p256 i kdb", ki, BCRYPT_KEY_DATA_BLOB, 512, 0, 0);
+    kexp("p256 i opaque null", ki, BCRYPT_OPAQUE_KEY_BLOB, -1, 0, 0);
+    kexp("p256 i bogus", ki, L"Bogus", 512, 0, 0);
+    kexp("p256 i dhpub", ki, BCRYPT_DH_PUBLIC_BLOB, 512, 0, 0);
+    kexp("p256 rpub pub", pr, BCRYPT_ECCPUBLIC_BLOB, 512, 0, 0);
+    kexp("p256 rpub priv", pr, BCRYPT_ECCPRIVATE_BLOB, 512, 0, 0);
+    kexp("p256 rpub genpriv", pr, BCRYPT_PRIVATE_KEY_BLOB, 512, 0, 0);
+    kexp("p256 rpub fullpub", pr, BCRYPT_ECCFULLPUBLIC_BLOB, 512, 0, 0);
+    kexp("p256 rpub fullpriv", pr, BCRYPT_ECCFULLPRIVATE_BLOB, 512, 0, 0);
+    kexp("null pub", NULL, BCRYPT_ECCPUBLIC_BLOB, 512, 0, 0);
+    kfin("p256 imported", ki, 0);
+    /* Wrong blobs. */
+    kimp("p256 i as pub", p256, BCRYPT_ECCPUBLIC_BLOB, PRV256 V256_GIX V256_GIY V256_I, 0);
+    kimp("p256 rpub as priv", p256, BCRYPT_ECCPRIVATE_BLOB, PUB256 V256_GRX V256_GRY, 0);
+    kimp("p256 i genpriv", p256, BCRYPT_PRIVATE_KEY_BLOB, PRV256 V256_GIX V256_GIY V256_I, 0);
+    kimp("p256 rpub genpub", p256, BCRYPT_PUBLIC_KEY_BLOB, PUB256 V256_GRX V256_GRY, 0);
+    kimp("p256 rpub genpriv", p256, BCRYPT_PRIVATE_KEY_BLOB, PUB256 V256_GRX V256_GRY, 0);
+    kimp("p256 i into p384", p384, BCRYPT_ECCPRIVATE_BLOB, PRV256 V256_GIX V256_GIY V256_I, 0);
+    kimp("p256 i into ecdh", gen, BCRYPT_ECCPRIVATE_BLOB, PRV256 V256_GIX V256_GIY V256_I, 0);
+    kimp("p256 i generic magic", p256, BCRYPT_ECCPRIVATE_BLOB, "45434b5620000000" V256_GIX V256_GIY V256_I, 0);
+    kimp("p256 i generic into ecdh", gen, BCRYPT_ECCPRIVATE_BLOB, "45434b5620000000" V256_GIX V256_GIY V256_I, 0);
+    kimp("p256 rpub generic into ecdh", gen, BCRYPT_ECCPUBLIC_BLOB, "45434b5020000000" V256_GRX V256_GRY, 0);
+    kimp("p256 rpub generic into ecdh384", a, BCRYPT_ECCPUBLIC_BLOB, "45434b5020000000" V256_GRX V256_GRY, 0);
+    kimp("p384 rpub generic into ecdh384", a, BCRYPT_ECCPUBLIC_BLOB, "45434b5030000000" V384_GRX V384_GRY, 0);
+    kimp("p256 i cb31", p256, BCRYPT_ECCPRIVATE_BLOB, "45434b321f000000" V256_GIX V256_GIY V256_I, 0);
+    kimpx("p256 i short", p256, BCRYPT_ECCPRIVATE_BLOB, PRV256 V256_GIX V256_GIY V256_I, 0, 0, -1, 0);
+    kimpx("p256 i long", p256, BCRYPT_ECCPRIVATE_BLOB, PRV256 V256_GIX V256_GIY V256_I, 0, 0, 1, 0);
+    kimpx("p256 i y wrong", p256, BCRYPT_ECCPRIVATE_BLOB, PRV256 V256_GIX V256_GIY V256_I, 71, 1, 0, 0);
+    kimpx("p256 i y wrong novalid", p256, BCRYPT_ECCPRIVATE_BLOB, PRV256 V256_GIX V256_GIY V256_I, 71, 1, 0, BCRYPT_NO_KEY_VALIDATION);
+    kimpx("p256 i d wrong", p256, BCRYPT_ECCPRIVATE_BLOB, PRV256 V256_GIX V256_GIY V256_I, 103, 1, 0, 0);
+    kimpx("p256 i d wrong novalid", p256, BCRYPT_ECCPRIVATE_BLOB, PRV256 V256_GIX V256_GIY V256_I, 103, 1, 0, BCRYPT_NO_KEY_VALIDATION);
+    kimpx("p256 rpub y wrong", p256, BCRYPT_ECCPUBLIC_BLOB, PUB256 V256_GRX V256_GRY, 71, 1, 0, 0);
+    kimpx("p256 rpub y wrong novalid", p256, BCRYPT_ECCPUBLIC_BLOB, PUB256 V256_GRX V256_GRY, 71, 1, 0, BCRYPT_NO_KEY_VALIDATION);
+    kimp("p256 rpub zero", p256, BCRYPT_ECCPUBLIC_BLOB, PUB256 "0000000000000000000000000000000000000000000000000000000000000000"
+         "0000000000000000000000000000000000000000000000000000000000000000", 0);
+    kimp("p256 i zero xy", p256, BCRYPT_ECCPRIVATE_BLOB, PRV256 "0000000000000000000000000000000000000000000000000000000000000000"
+         "0000000000000000000000000000000000000000000000000000000000000000" V256_I, 0);
+    kimp("p256 d zero", p256, BCRYPT_ECCPRIVATE_BLOB, PRV256 V256_GIX V256_GIY "0000000000000000000000000000000000000000000000000000000000000000", 0);
+    kimp("p256 d order", p256, BCRYPT_ECCPRIVATE_BLOB, PRV256 V256_GIX V256_GIY "ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551", 0);
+    kimp("p256 i flag1", p256, BCRYPT_ECCPRIVATE_BLOB, PRV256 V256_GIX V256_GIY V256_I, 1);
+    kimp("p256 i opaque", p256, BCRYPT_OPAQUE_KEY_BLOB, PRV256 V256_GIX V256_GIY V256_I, 0);
+    kimp("p256 i bogus", p256, L"Bogus", PRV256 V256_GIX V256_GIY V256_I, 0);
+    kimp("p256 i null alg", NULL, BCRYPT_ECCPRIVATE_BLOB, PRV256 V256_GIX V256_GIY V256_I, 0);
+    __try {
+        static UCHAR blob[256];
+        BCRYPT_KEY_HANDLE kk = NULL;
+        NTSTATUS st;
+        ULONG n = unhex(PRV256 V256_GIX V256_GIY V256_I, blob);
+        st = BCryptImportKey(p256, NULL, BCRYPT_ECCPRIVATE_BLOB, &kk, NULL, 0, blob, n, 0);
+        printf("k symimport p256 st=0x%08lx\n", (unsigned long)st);
+        st = BCryptGenerateSymmetricKey(p256, &kk, NULL, 0, blob, 32, 0);
+        printf("k symgen p256 st=0x%08lx\n", (unsigned long)st);
+        v = 0xdead;
+        st = BCryptEncrypt(ki, blob, 16, NULL, NULL, 0, NULL, 0, &v, 0);
+        printf("k encrypt p256 st=0x%08lx cb=0x%lx\n", (unsigned long)st, v);
+        st = BCryptImportKeyPair(p256, NULL, BCRYPT_ECCPRIVATE_BLOB, NULL, blob, n, 0);
+        printf("k import p256 nullout st=0x%08lx\n", (unsigned long)st);
+        st = BCryptGenerateKeyPair(p256, NULL, 256, 0);
+        printf("k gen p256 nullout st=0x%08lx\n", (unsigned long)st);
+        st = BCryptGenerateKeyPair(BCRYPT_AES_CBC_ALG_HANDLE, &kk, 256, 0);
+        printf("k gen aes st=0x%08lx\n", (unsigned long)st);
+        st = BCryptImportKeyPair(BCRYPT_AES_CBC_ALG_HANDLE, NULL, BCRYPT_ECCPRIVATE_BLOB, &kk, blob, n, 0);
+        printf("k import aes st=0x%08lx\n", (unsigned long)st);
+        st = BCryptDuplicateKey(ki, &kk, NULL, 0, 0);
+        printf("k duplicate p256 st=0x%08lx\n", (unsigned long)st);
+        if (NT_SUCCESS(st)) {
+            kexp("p256 dup pub", kk, BCRYPT_ECCPUBLIC_BLOB, 512, 0, 0);
+            BCryptDestroyKey(kk);
+        }
+    } __except (1) {
+        printf("k misc fault\n");
+    }
+    /* Agreement. */
+    s = kagree("p256 i r", ki, pr, 0);
+    s2 = kagree("p256 r i", kr, pi, 0);
+    ksame("p256 rfc", s, s2);
+    kagree("p256 i r flag", ki, pr, 1);
+    kagree("p256 pub pub", pr, pi, 0);
+    kagree("p256 i i", ki, ki, 0);
+    kagree("p256 i null", ki, NULL, 0);
+    kagree("p256 null r", NULL, pr, 0);
+    kagree("p256 i aes", ki, mk("k aes", BCRYPT_AES_ECB_ALG_HANDLE, "000102030405060708090a0b0c0d0e0f"), 0);
+    {
+        NTSTATUS st = BCryptSecretAgreement(ki, pr, NULL, 0);
+        printf("k agree p256 nullout st=0x%08lx\n", (unsigned long)st);
+    }
+    kprops("k p256 secret", s);
+    kkdfs(s);
+    kdk("raw s2", s2, BCRYPT_KDF_RAW_SECRET, NULL, (ULONG)-1, 64, 0);
+    kdk("raw null secret", NULL, BCRYPT_KDF_RAW_SECRET, NULL, (ULONG)-1, 64, 0);
+    kdk("raw key as secret", (BCRYPT_SECRET_HANDLE)ki, BCRYPT_KDF_RAW_SECRET, NULL, (ULONG)-1, 64, 0);
+    __try {
+        NTSTATUS st = BCryptDeriveKey(s, BCRYPT_KDF_RAW_SECRET, NULL, NULL, 0, NULL, 0);
+        printf("k raw nullcb st=0x%08lx\n", (unsigned long)st);
+        st = BCryptDestroySecret(NULL);
+        printf("k destroy null st=0x%08lx\n", (unsigned long)st);
+        st = BCryptDestroySecret((BCRYPT_SECRET_HANDLE)ki);
+        printf("k destroy key st=0x%08lx\n", (unsigned long)st);
+        st = BCryptDestroyKey((BCRYPT_KEY_HANDLE)s2);
+        printf("k destroykey secret st=0x%08lx\n", (unsigned long)st);
+        if (NT_SUCCESS(st))
+            s2 = NULL;
+        st = BCryptDestroySecret(s2);
+        printf("k destroy s2 st=0x%08lx\n", (unsigned long)st);
+    } __except (1) {
+        printf("k destroy fault\n");
+    }
+    /* The agreement kept the keys' values: a key destroyed after it. */
+    k = kimp("p256 i2", p256, BCRYPT_ECCPRIVATE_BLOB, PRV256 V256_GIX V256_GIY V256_I, 0);
+    s2 = kagree("p256 i2 r", k, pr, 0);
+    if (k) printf("k destroy i2 st=0x%08lx\n", (unsigned long)BCryptDestroyKey(k));
+    kdk("raw after destroy", s2, BCRYPT_KDF_RAW_SECRET, NULL, (ULONG)-1, 64, 0);
+    if (s2) BCryptDestroySecret(s2);
+    /* Generic-provider keys of RFC 5903's values agree with the named ones. */
+    k = kimp("ecdh i", gen, BCRYPT_ECCPRIVATE_BLOB, "45434b5620000000" V256_GIX V256_GIY V256_I, 0);
+    kprops("k ecdh ikey", k);
+    kexp("ecdh i pub", k, BCRYPT_ECCPUBLIC_BLOB, 512, 0, 0);
+    kexp("ecdh i priv", k, BCRYPT_ECCPRIVATE_BLOB, 512, 0, 0);
+    kexp("ecdh i fullpub", k, BCRYPT_ECCFULLPUBLIC_BLOB, 512, 0, 0);
+    s2 = kagree("ecdh i r", k, pr, 0);
+    kdk("raw ecdh i r", s2, BCRYPT_KDF_RAW_SECRET, NULL, (ULONG)-1, 64, 0);
+    if (s2) BCryptDestroySecret(s2);
+    k = kimp("ecdh i named", gen, BCRYPT_ECCPRIVATE_BLOB, PRV256 V256_GIX V256_GIY V256_I, 0);
+    kexp("ecdh i named pub", k, BCRYPT_ECCPUBLIC_BLOB, 512, 0, 0);
+    k = kimp("ecdh384 i generic", a, BCRYPT_ECCPRIVATE_BLOB, "45434b5630000000" V384_GIX V384_GIY V384_I, 0);
+    kexp("ecdh384 i pub", k, BCRYPT_ECCPUBLIC_BLOB, 512, 0, 0);
+    prop1("k ecdh384 ikey", k, L"ECCCurveName");
+    /* The full blobs back in. */
+    {
+        static UCHAR full[1024];
+        ULONG n = 0;
+        BCRYPT_KEY_HANDLE kk;
+        NTSTATUS st = BCryptExportKey(ki, NULL, BCRYPT_ECCFULLPRIVATE_BLOB, full, sizeof full, &n, 0);
+        if (NT_SUCCESS(st)) {
+            kk = kimpb("p256 fullpriv", p256, BCRYPT_ECCFULLPRIVATE_BLOB, full, n, 0);
+            kexp("p256 fullpriv back", kk, BCRYPT_ECCPRIVATE_BLOB, 512, 0, 0);
+            kk = kimpb("ecdh fullpriv", gen, BCRYPT_ECCFULLPRIVATE_BLOB, full, n, 0);
+            kexp("ecdh fullpriv back", kk, BCRYPT_ECCPRIVATE_BLOB, 512, 0, 0);
+            prop1("k ecdh fullkey", kk, L"ECCCurveName");
+            kk = kimpb("p256 fullpriv as priv", p256, BCRYPT_ECCPRIVATE_BLOB, full, n, 0);
+        }
+    }
+    /* P-384 and P-521. */
+    ki = kimp("p384 i", p384, BCRYPT_ECCPRIVATE_BLOB, PRV384 V384_GIX V384_GIY V384_I, 0);
+    pr = kimp("p384 rpub", p384, BCRYPT_ECCPUBLIC_BLOB, PUB384 V384_GRX V384_GRY, 0);
+    kprops("k p384 ikey", ki);
+    kexp("p384 i pub", ki, BCRYPT_ECCPUBLIC_BLOB, 512, 0, 0);
+    kexp("p384 i priv", ki, BCRYPT_ECCPRIVATE_BLOB, 512, 0, 0);
+    kexp("p384 i fullpub", ki, BCRYPT_ECCFULLPUBLIC_BLOB, 512, 0, 0);
+    s = kagree("p384 i r", ki, pr, 0);
+    kdk("p384 raw", s, BCRYPT_KDF_RAW_SECRET, NULL, (ULONG)-1, 128, 0);
+    kdk("p384 hash", s, BCRYPT_KDF_HASH, NULL, (ULONG)-1, 64, 0);
+    {
+        BCryptBuffer b[4];
+        kname(&b[0], BCRYPT_SHA384_ALGORITHM);
+        kbuf(&b[1], KDF_HMAC_KEY, "key", 3);
+        kdk("p384 hmac", s, BCRYPT_KDF_HMAC, b, 2, 64, 0);
+        kbuf(&b[1], KDF_ALGORITHMID, "id", 2);
+        kbuf(&b[2], KDF_PARTYUINFO, "u", 1);
+        kbuf(&b[3], KDF_PARTYVINFO, "v", 1);
+        kdk("p384 concat", s, BCRYPT_KDF_SP80056A_CONCAT, b, 4, 48, 0);
+    }
+    if (s) BCryptDestroySecret(s);
+    ki = kimp("p521 i", p521, BCRYPT_ECCPRIVATE_BLOB, PRV521 V521_GIX V521_GIY V521_I, 0);
+    pr = kimp("p521 rpub", p521, BCRYPT_ECCPUBLIC_BLOB, PUB521 V521_GRX V521_GRY, 0);
+    kimp("p521 i cb65", p521, BCRYPT_ECCPRIVATE_BLOB, "45434b3641000000" V521_GIX V521_GIY V521_I, 0);
+    kprops("k p521 ikey", ki);
+    kexp("p521 i pub", ki, BCRYPT_ECCPUBLIC_BLOB, 512, 0, 0);
+    kexp("p521 i priv", ki, BCRYPT_ECCPRIVATE_BLOB, 512, 0, 0);
+    kexp("p521 i fullpub", ki, BCRYPT_ECCFULLPUBLIC_BLOB, 512, 0, 0);
+    kexp("p521 i fullpriv null", ki, BCRYPT_ECCFULLPRIVATE_BLOB, -1, 0, 0);
+    s = kagree("p521 i r", ki, pr, 0);
+    kdk("p521 raw", s, BCRYPT_KDF_RAW_SECRET, NULL, (ULONG)-1, 128, 0);
+    kdk("p521 hash", s, BCRYPT_KDF_HASH, NULL, (ULONG)-1, 64, 0);
+    {
+        BCryptBuffer b[2];
+        kname(&b[0], BCRYPT_SHA512_ALGORITHM);
+        kbuf(&b[1], KDF_HMAC_KEY, "key", 3);
+        kdk("p521 hmac", s, BCRYPT_KDF_HMAC, b, 2, 64, 0);
+    }
+    if (s) BCryptDestroySecret(s);
+}
+
+/* Round l (#1701): round k's concat and HKDF lines failed after the first
+ * success; here each derivation gets a fresh secret of RFC 5903's P-256
+ * keys, and the secret is tried again after it ("again"). */
+static BCRYPT_KEY_HANDLE l_i, l_r;
+
+static void kdkf(const char *tag, LPCWSTR kdf, BCryptBuffer *b, ULONG count, long cap, ULONG flags)
+{
+    BCRYPT_SECRET_HANDLE s = NULL;
+    char t[96];
+    if (!NT_SUCCESS(BCryptSecretAgreement(l_i, l_r, &s, 0))) {
+        printf("k %s nosecret\n", tag);
+        return;
+    }
+    kdk(tag, s, kdf, b, count, cap, flags);
+    sprintf(t, "%s again", tag);
+    kdk(t, s, BCRYPT_KDF_RAW_SECRET, NULL, (ULONG)-1, 64, 0);
+    BCryptDestroySecret(s);
+}
+
+static void round_l(void)
+{
+    BCryptBuffer b[8];
+    static UCHAR salt[16], info[10], seed[64];
+    static const UCHAR id[] = "A256GCM", u[] = "Alice", v[] = "Bob";
+    static const ULONG protos[] = {0x200, 0x305, 0x1234, 0xfefc, 0xfe00, 0x3ff};
+    BCRYPT_KEY_HANDLE k;
+    ULONG proto;
+    int i;
+    char t[64];
+    l_i = kimp("l p256 i", BCRYPT_ECDH_P256_ALG_HANDLE, BCRYPT_ECCPRIVATE_BLOB, PRV256 V256_GIX V256_GIY V256_I, 0);
+    l_r = kimp("l p256 rpub", BCRYPT_ECDH_P256_ALG_HANDLE, BCRYPT_ECCPUBLIC_BLOB, PUB256 V256_GRX V256_GRY, 0);
+    memset(salt, 0x5a, sizeof salt);
+    memset(info, 0x1f, sizeof info);
+    memset(seed, 0x5e, sizeof seed);
+    kname(&b[0], BCRYPT_SHA256_ALGORITHM);
+    kbuf(&b[1], KDF_ALGORITHMID, id, 7);
+    kbuf(&b[2], KDF_PARTYUINFO, u, 5);
+    kbuf(&b[3], KDF_PARTYVINFO, v, 3);
+    kbuf(&b[4], KDF_SUPPPUBINFO, "\x00\x00\x00\x80", 4);
+    kbuf(&b[5], KDF_SUPPPRIVINFO, "priv", 4);
+    kdkf("l concat all", BCRYPT_KDF_SP80056A_CONCAT, b, 6, 32, 0);
+    kdkf("l concat all null", BCRYPT_KDF_SP80056A_CONCAT, b, 6, -1, 0);
+    kdkf("l concat all 0", BCRYPT_KDF_SP80056A_CONCAT, b, 6, 0, 0);
+    kdkf("l concat all 16", BCRYPT_KDF_SP80056A_CONCAT, b, 6, 16, 0);
+    kdkf("l concat all 31", BCRYPT_KDF_SP80056A_CONCAT, b, 6, 31, 0);
+    kdkf("l concat all 33", BCRYPT_KDF_SP80056A_CONCAT, b, 6, 33, 0);
+    kdkf("l concat all 100", BCRYPT_KDF_SP80056A_CONCAT, b, 6, 100, 0);
+    kdkf("l concat five", BCRYPT_KDF_SP80056A_CONCAT, b, 5, 32, 0);
+    kdkf("l concat four", BCRYPT_KDF_SP80056A_CONCAT, b, 4, 32, 0);
+    kdkf("l concat three", BCRYPT_KDF_SP80056A_CONCAT, b, 3, 32, 0);
+    kdkf("l concat hash only", BCRYPT_KDF_SP80056A_CONCAT, b, 1, 32, 0);
+    kdkf("l concat nohash", BCRYPT_KDF_SP80056A_CONCAT, b + 1, 3, 32, 0);
+    kdkf("l concat nohash all", BCRYPT_KDF_SP80056A_CONCAT, b + 1, 5, 32, 0);
+    kdkf("l concat nolist", BCRYPT_KDF_SP80056A_CONCAT, NULL, (ULONG)-1, 32, 0);
+    kdkf("l concat flag", BCRYPT_KDF_SP80056A_CONCAT, b, 4, 32, KDF_USE_SECRET_AS_HMAC_KEY_FLAG);
+    kname(&b[0], BCRYPT_SHA512_ALGORITHM);
+    kdkf("l concat sha512 64", BCRYPT_KDF_SP80056A_CONCAT, b, 4, 64, 0);
+    kdkf("l concat sha512 70", BCRYPT_KDF_SP80056A_CONCAT, b, 4, 70, 0);
+    kdkf("l concat sha512 200", BCRYPT_KDF_SP80056A_CONCAT, b, 4, 200, 0);
+    kname(&b[0], BCRYPT_MD5_ALGORITHM);
+    kdkf("l concat md5", BCRYPT_KDF_SP80056A_CONCAT, b, 4, 40, 0);
+    /* The party data in another order, one twice. */
+    kname(&b[0], BCRYPT_SHA256_ALGORITHM);
+    kbuf(&b[1], KDF_PARTYVINFO, v, 3);
+    kbuf(&b[3], KDF_ALGORITHMID, id, 7);
+    kdkf("l concat order", BCRYPT_KDF_SP80056A_CONCAT, b, 4, 32, 0);
+    kbuf(&b[4], KDF_PARTYUINFO, "Carol", 5);
+    kdkf("l concat twice", BCRYPT_KDF_SP80056A_CONCAT, b, 5, 32, 0);
+    kbuf(&b[1], KDF_ALGORITHMID, NULL, 0);
+    kbuf(&b[2], KDF_PARTYUINFO, NULL, 0);
+    kbuf(&b[3], KDF_PARTYVINFO, NULL, 0);
+    kdkf("l concat empty", BCRYPT_KDF_SP80056A_CONCAT, b, 4, 32, 0);
+    /* HKDF */
+    kname(&b[0], BCRYPT_SHA256_ALGORITHM);
+    kbuf(&b[1], KDF_HKDF_SALT, salt, 16);
+    kbuf(&b[2], KDF_HKDF_INFO, info, 10);
+    kdkf("l hkdf all", BCRYPT_KDF_HKDF, b, 3, 42, 0);
+    kdkf("l hkdf all 32", BCRYPT_KDF_HKDF, b, 3, 32, 0);
+    kdkf("l hkdf all null", BCRYPT_KDF_HKDF, b, 3, -1, 0);
+    kdkf("l hkdf hash only", BCRYPT_KDF_HKDF, b, 1, 42, 0);
+    kdkf("l hkdf hash salt", BCRYPT_KDF_HKDF, b, 2, 42, 0);
+    kdkf("l hkdf salt info", BCRYPT_KDF_HKDF, b + 1, 2, 42, 0);
+    kbuf(&b[1], KDF_HKDF_INFO, info, 10);
+    kdkf("l hkdf hash info", BCRYPT_KDF_HKDF, b, 2, 42, 0);
+    kbuf(&b[1], KDF_HKDF_SALT, salt, 16);
+    kname(&b[0], BCRYPT_SHA384_ALGORITHM);
+    kdkf("l hkdf sha384", BCRYPT_KDF_HKDF, b, 3, 42, 0);
+    kdkf("l hkdf nolist", BCRYPT_KDF_HKDF, NULL, (ULONG)-1, 42, 0);
+    kdkf("l hkdf flag", BCRYPT_KDF_HKDF, b, 3, 42, KDF_USE_SECRET_AS_HMAC_KEY_FLAG);
+    /* The other KDFs on a fresh secret too. */
+    kname(&b[0], BCRYPT_SHA256_ALGORITHM);
+    kdkf("l hash sha256", BCRYPT_KDF_HASH, b, 1, 64, 0);
+    kdkf("l hmac sha256 flag", BCRYPT_KDF_HMAC, b, 1, 64, KDF_USE_SECRET_AS_HMAC_KEY_FLAG);
+    kbuf(&b[0], KDF_TLS_PRF_LABEL, "master secret", 13);
+    kbuf(&b[1], KDF_TLS_PRF_SEED, seed, 64);
+    kdkf("l tls default", BCRYPT_KDF_TLS_PRF, b, 2, 48, 0);
+    for (i = 0; i < sizeof protos / sizeof protos[0]; i++) {
+        proto = protos[i];
+        kbuf(&b[2], KDF_TLS_PRF_PROTOCOL, &proto, 4);
+        sprintf(t, "l tls proto %lx", (unsigned long)proto);
+        kdkf(t, BCRYPT_KDF_TLS_PRF, b, 3, 48, 0);
+    }
+    proto = 0x303;
+    kbuf(&b[2], KDF_TLS_PRF_PROTOCOL, &proto, 8);
+    kdkf("l tls proto long", BCRYPT_KDF_TLS_PRF, b, 3, 48, 0);
+    kname(&b[2], BCRYPT_SHA384_ALGORITHM);
+    kdkf("l tls sha384 noproto", BCRYPT_KDF_TLS_PRF, b, 3, 48, 0);
+    /* A key of zero X and Y: its public point. */
+    k = kimp("l p256 zero xy", BCRYPT_ECDH_P256_ALG_HANDLE, BCRYPT_ECCPRIVATE_BLOB, PRV256 "0000000000000000000000000000000000000000000000000000000000000000"
+             "0000000000000000000000000000000000000000000000000000000000000000" V256_I, 0);
+    kexp("l p256 zero xy pub", k, BCRYPT_ECCPUBLIC_BLOB, 512, 0, 0);
+    k = kimp("l p256 zero x", BCRYPT_ECDH_P256_ALG_HANDLE, BCRYPT_ECCPRIVATE_BLOB, PRV256 "0000000000000000000000000000000000000000000000000000000000000000" V256_GIY V256_I, 0);
+    kexp("l p256 zero x pub", k, BCRYPT_ECCPUBLIC_BLOB, 512, 0, 0);
+    k = kimp("l p256 zero xy novalid", BCRYPT_ECDH_P256_ALG_HANDLE, BCRYPT_ECCPRIVATE_BLOB, PRV256 "0000000000000000000000000000000000000000000000000000000000000000"
+             "0000000000000000000000000000000000000000000000000000000000000000" V256_I, BCRYPT_NO_KEY_VALIDATION);
+    kexp("l p256 zero xy novalid pub", k, BCRYPT_ECCPUBLIC_BLOB, 512, 0, 0);
+    /* A curve name without its NUL, on a fresh generic key. */
+    k = kgen("l ecdh 0", BCRYPT_ECDH_ALG_HANDLE, 0, 0);
+    kcurve("l ecdh key nonul", k, L"nistP256", 0);
+    kfin("l ecdh nonul", k, 0);
+    prop1("l ecdh nonul", k, L"ECCCurveName");
+    k = kgen("l ecdh 0 b", BCRYPT_ECDH_ALG_HANDLE, 0, 0);
+    kcurve("l ecdh key empty", k, L"", 1);
+    kcurve("l ecdh key brainpoolP256r1", k, L"brainpoolP256r1", 1);
+    kfin("l ecdh brainpool", k, 0);
+    kexp("l ecdh brainpool pub", k, BCRYPT_ECCPUBLIC_BLOB, 512, 8, 0);
+}
+
+/* Round m (#1701): which hash SP800_56A_CONCAT takes on P-384 and P-521
+ * (P-256's was SHA-256 whatever was named), a key imported unvalidated, a
+ * generic key's properties before its curve. */
+static void round_m(void)
+{
+    BCryptBuffer b[4];
+    BCRYPT_KEY_HANDLE i3, r3, i5, r5, k;
+    BCRYPT_SECRET_HANDLE s;
+    i3 = kimp("m p384 i", BCRYPT_ECDH_P384_ALG_HANDLE, BCRYPT_ECCPRIVATE_BLOB, PRV384 V384_GIX V384_GIY V384_I, 0);
+    r3 = kimp("m p384 rpub", BCRYPT_ECDH_P384_ALG_HANDLE, BCRYPT_ECCPUBLIC_BLOB, PUB384 V384_GRX V384_GRY, 0);
+    i5 = kimp("m p521 i", BCRYPT_ECDH_P521_ALG_HANDLE, BCRYPT_ECCPRIVATE_BLOB, PRV521 V521_GIX V521_GIY V521_I, 0);
+    r5 = kimp("m p521 rpub", BCRYPT_ECDH_P521_ALG_HANDLE, BCRYPT_ECCPUBLIC_BLOB, PUB521 V521_GRX V521_GRY, 0);
+    kname(&b[0], BCRYPT_SHA256_ALGORITHM);
+    kbuf(&b[1], KDF_ALGORITHMID, "id", 2);
+    kbuf(&b[2], KDF_PARTYUINFO, "u", 1);
+    kbuf(&b[3], KDF_PARTYVINFO, "v", 1);
+    l_i = i3;
+    l_r = r3;
+    kdkf("m p384 concat sha256", BCRYPT_KDF_SP80056A_CONCAT, b, 4, 48, 0);
+    kdkf("m p384 concat nohash", BCRYPT_KDF_SP80056A_CONCAT, b + 1, 3, 48, 0);
+    l_i = i5;
+    l_r = r5;
+    kdkf("m p521 concat sha256", BCRYPT_KDF_SP80056A_CONCAT, b, 4, 64, 0);
+    kdkf("m p521 concat nohash", BCRYPT_KDF_SP80056A_CONCAT, b + 1, 3, 64, 0);
+    kname(&b[0], BCRYPT_SHA384_ALGORITHM);
+    kdkf("m p521 concat sha384", BCRYPT_KDF_SP80056A_CONCAT, b, 4, 64, 0);
+    /* An unvalidated public key off the curve, and as the private side. */
+    k = kimpx("m p256 rpub y wrong novalid", BCRYPT_ECDH_P256_ALG_HANDLE, BCRYPT_ECCPUBLIC_BLOB, PUB256 V256_GRX V256_GRY, 71, 1, 0, BCRYPT_NO_KEY_VALIDATION);
+    s = kagree("m p256 i offcurve", kimp("m p256 i", BCRYPT_ECDH_P256_ALG_HANDLE, BCRYPT_ECCPRIVATE_BLOB, PRV256 V256_GIX V256_GIY V256_I, 0), k, 0);
+    if (s) {
+        kdk("m offcurve raw", s, BCRYPT_KDF_RAW_SECRET, NULL, (ULONG)-1, 64, 0);
+        BCryptDestroySecret(s);
+    }
+    kexp("m offcurve pub", k, BCRYPT_ECCPUBLIC_BLOB, 512, 0, 0);
+    k = kimpx("m p256 i d wrong novalid", BCRYPT_ECDH_P256_ALG_HANDLE, BCRYPT_ECCPRIVATE_BLOB, PRV256 V256_GIX V256_GIY V256_I, 103, 1, 0, BCRYPT_NO_KEY_VALIDATION);
+    s = kagree("m p256 dwrong r", k, kimp("m p256 rpub", BCRYPT_ECDH_P256_ALG_HANDLE, BCRYPT_ECCPUBLIC_BLOB, PUB256 V256_GRX V256_GRY, 0), 0);
+    if (s) {
+        kdk("m dwrong raw", s, BCRYPT_KDF_RAW_SECRET, NULL, (ULONG)-1, 64, 0);
+        BCryptDestroySecret(s);
+    }
+    kexp("m dwrong priv", k, BCRYPT_ECCPRIVATE_BLOB, 512, 0, 0);
+    kimp("m p256 i as genpub", BCRYPT_ECDH_P256_ALG_HANDLE, BCRYPT_PUBLIC_KEY_BLOB, PRV256 V256_GIX V256_GIY V256_I, 0);
+    kimp("m p256 rpub generic magic", BCRYPT_ECDH_P256_ALG_HANDLE, BCRYPT_ECCPUBLIC_BLOB, "45434b5020000000" V256_GRX V256_GRY, 0);
+    k = kgen("m ecdh 0", BCRYPT_ECDH_ALG_HANDLE, 0, 0);
+    kprops("m ecdh nocurve", k);
+    kexp("m ecdh nocurve pub", k, BCRYPT_ECCPUBLIC_BLOB, 512, 0, 0);
+}
+
+/* DH with RFC 2409's second Oakley group: keys generated (their blobs
+ * printed, so the derivations replay), the parameters, the blobs. */
+static void round_k_dh(void)
+{
+    static UCHAR params[12 + 256], blob[2048];
+    BCRYPT_ALG_HANDLE dh, dh2;
+    BCRYPT_KEY_HANDLE ka, kb, kc, pb;
+    BCRYPT_SECRET_HANDLE s, s2;
+    ULONG n;
+    NTSTATUS st;
+    *(ULONG *)params = 12 + 256;
+    *(ULONG *)(params + 4) = BCRYPT_DH_PARAMETERS_MAGIC;
+    *(ULONG *)(params + 8) = 128;
+    unhex(MODP1024, params + 12);
+    memset(params + 12 + 128, 0, 128);
+    params[12 + 255] = 2;
+    dh = kopen("DH", BCRYPT_DH_ALGORITHM, 0);
+    dh2 = kopen("DH b", BCRYPT_DH_ALGORITHM, 0);
+    kopen("dh", L"dh", 0);
+    kprops("k DH", dh);
+    kprops("k pseudo DH", BCRYPT_DH_ALG_HANDLE);
+    kc = kgen("dh 1024", dh, 1024, 0);
+    kprops("k dh genkey", kc);
+    kfin("dh 1024 noparams", kc, 0);
+    kprops("k dh finkey", kc);
+    kexp("dh noparams pub", kc, BCRYPT_DH_PUBLIC_BLOB, 2048, 12, 0);
+    kc = kgen("dh 511", dh, 511, 0);
+    kc = kgen("dh 448", dh, 448, 0);
+    kc = kgen("dh 512", dh, 512, 0);
+    kfin("dh 512", kc, 0);
+    kc = kgen("dh 520", dh, 520, 0);
+    kc = kgen("dh 768", dh, 768, 0);
+    kfin("dh 768", kc, 0);
+    kc = kgen("dh 4160", dh, 4160, 0);
+    kc = kgen("dh 0", dh, 0, 0);
+    kc = kgen("dh 2048", dh, 2048, 0);
+    kfin("dh 2048", kc, 0);
+    kexp("dh 2048 pub", kc, BCRYPT_DH_PUBLIC_BLOB, 2048, 12, 0);
+    /* The parameters on the provider: its keys take them. */
+    setp("k DH b params", dh2, BCRYPT_DH_PARAMETERS, params, sizeof params);
+    setp("k pseudo DH params", BCRYPT_DH_ALG_HANDLE, BCRYPT_DH_PARAMETERS, params, sizeof params);
+    prop1("k DH b", dh2, L"DHParameters");
+    kc = kgen("dh b 2048", dh2, 2048, 0);
+    ka = kgen("dh b 1024", dh2, 1024, 0);
+    kfin("dh b 1024", ka, 0);
+    kexp("dh a priv", ka, BCRYPT_DH_PRIVATE_BLOB, 2048, 0, 0);
+    /* The parameters on a key. */
+    kb = kgen("dh 1024 b", dh, 1024, 0);
+    setp("k dh key params short", kb, BCRYPT_DH_PARAMETERS, params, sizeof params - 1);
+    *(ULONG *)(params + 4) = 0x1234;
+    setp("k dh key params magic", kb, BCRYPT_DH_PARAMETERS, params, sizeof params);
+    *(ULONG *)(params + 4) = BCRYPT_DH_PARAMETERS_MAGIC;
+    setp("k dh key params", kb, BCRYPT_DH_PARAMETERS, params, sizeof params);
+    prop1("k dh paramkey", kb, L"DHParameters");
+    kfin("dh 1024 b", kb, 0);
+    /* (Round k: parameters set on a finalized key were taken and broke it.) */
+    kprops("k dh bkey", kb);
+    kexp("dh b priv", kb, BCRYPT_DH_PRIVATE_BLOB, 2048, 0, 0);
+    kexp("dh b pub null", kb, BCRYPT_DH_PUBLIC_BLOB, -1, 0, 0);
+    kexp("dh b genpub", kb, BCRYPT_PUBLIC_KEY_BLOB, 2048, 12, 0);
+    kexp("dh b genpriv", kb, BCRYPT_PRIVATE_KEY_BLOB, 2048, 12, 0);
+    kexp("dh b eccpub", kb, BCRYPT_ECCPUBLIC_BLOB, 2048, 12, 0);
+    n = 0;
+    st = BCryptExportKey(kb, NULL, BCRYPT_DH_PUBLIC_BLOB, blob, sizeof blob, &n, 0);
+    pb = NT_SUCCESS(st) ? kimpb("dh b pub", dh, BCRYPT_DH_PUBLIC_BLOB, blob, n, 0) : NULL;
+    kexp("dh bpub priv", pb, BCRYPT_DH_PRIVATE_BLOB, 2048, 12, 0);
+    s = kagree("dh a b", ka, pb, 0);
+    s2 = kagree("dh b a", kb, ka, 0);
+    ksame("dh", s, s2);
+    kagree("dh a c", ka, kc, 0);
+    kdk("dh raw", s, BCRYPT_KDF_RAW_SECRET, NULL, (ULONG)-1, 256, 0);
+    kdk("dh hash", s, BCRYPT_KDF_HASH, NULL, (ULONG)-1, 64, 0);
+    {
+        BCryptBuffer b[4];
+        static UCHAR seed[64];
+        kname(&b[0], BCRYPT_SHA256_ALGORITHM);
+        kbuf(&b[1], KDF_HMAC_KEY, "key", 3);
+        kdk("dh hmac", s, BCRYPT_KDF_HMAC, b, 2, 64, 0);
+        kbuf(&b[1], KDF_ALGORITHMID, "id", 2);
+        kbuf(&b[2], KDF_PARTYUINFO, "u", 1);
+        kbuf(&b[3], KDF_PARTYVINFO, "v", 1);
+        kdk("dh concat", s, BCRYPT_KDF_SP80056A_CONCAT, b, 4, 32, 0);
+        memset(seed, 0x5e, sizeof seed);
+        kbuf(&b[0], KDF_TLS_PRF_LABEL, "master secret", 13);
+        kbuf(&b[1], KDF_TLS_PRF_SEED, seed, 64);
+        kdk("dh tls", s, BCRYPT_KDF_TLS_PRF, b, 2, 48, 0);
+    }
+    /* Back in: a private blob, a wrong one. */
+    n = 0;
+    st = BCryptExportKey(ka, NULL, BCRYPT_DH_PRIVATE_BLOB, blob, sizeof blob, &n, 0);
+    if (NT_SUCCESS(st)) {
+        kc = kimpb("dh a priv", dh, BCRYPT_DH_PRIVATE_BLOB, blob, n, 0);
+        kprops("k dh importkey", kc);
+        kimpb("dh a priv as pub", dh, BCRYPT_DH_PUBLIC_BLOB, blob, n, 0);
+        kimpb("dh a priv short", dh, BCRYPT_DH_PRIVATE_BLOB, blob, n - 1, 0);
+        blob[n - 1] ^= 1;
+        kimpb("dh a priv x wrong", dh, BCRYPT_DH_PRIVATE_BLOB, blob, n, 0);
+        kimpb("dh a priv x wrong novalid", dh, BCRYPT_DH_PRIVATE_BLOB, blob, n, BCRYPT_NO_KEY_VALIDATION);
+        kimpb("dh a priv into ecdh", BCRYPT_ECDH_P256_ALG_HANDLE, BCRYPT_DH_PRIVATE_BLOB, blob, n, 0);
+    }
+}
+
 int main(int argc, char **argv)
 {
     setvbuf(stdout, NULL, _IONBF, 0);
@@ -2219,6 +3181,10 @@ int main(int argc, char **argv)
     round_h();
     round_i();
     round_j();
+    round_k();
+    round_l();
+    round_m();
+    round_k_dh();
     printf("done\n");
     return 0;
 }

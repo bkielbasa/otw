@@ -1,7 +1,7 @@
 ---
 program: bcrypt1611.c
-issues: [1611, 1638]
-prints: "BCRYPT's symmetric keys, HMAC and KDFs as .NET uses them (#1611): pseudo-handles, properties and their sizes, chaining modes, key sizes, ECB/CBC/CFB with padding, size queries and short buffers, the key's own IV, GCM and CCM (layout, chained calls, a wrong tag), ChaCha20-Poly1305, export/import, DES, 3DES, RC2, RC4, HMAC, PBKDF2, HKDF, SP 800-108; rounds i and j (#1638): AES-CMAC, AES-GMAC, the AES key wrap blob, DESX, XTS-AES, the TLS 1.0/1.2 PRFs, SP 800-56A concat and CAPI_KDF"
+issues: [1611, 1638, 1701]
+prints: "BCRYPT's symmetric keys, HMAC and KDFs as .NET uses them (#1611): pseudo-handles, properties and their sizes, chaining modes, key sizes, ECB/CBC/CFB with padding, size queries and short buffers, the key's own IV, GCM and CCM (layout, chained calls, a wrong tag), ChaCha20-Poly1305, export/import, DES, 3DES, RC2, RC4, HMAC, PBKDF2, HKDF, SP 800-108; rounds i and j (#1638): AES-CMAC, AES-GMAC, the AES key wrap blob, DESX, XTS-AES, the TLS 1.0/1.2 PRFs, SP 800-56A concat and CAPI_KDF; rounds k, l and m (#1701): ECDH and DH providers, key pairs, blobs, BCryptSecretAgreement and BCryptDeriveKey"
 kept_as:
   - crates/otw-win32-crypto/src/win32/testdata/bcrypt1611-windows-x86.txt
   - crates/otw-win32-crypto/src/win32/testdata/bcrypt1611-windows-x64.txt
@@ -133,13 +133,85 @@ Rounds i and j (#1638):
 - `i tls11 seed65` reads a byte past the seed the probe filled: its
   output differs between the runs and is not replayed.
 
+Rounds k, l and m (#1701, key agreement; `round_k`, `round_l`, `round_m`,
+`round_k_dh`), replayed by `cng_agree_tests.rs`:
+
+- Providers: ECDH_P256, ECDH_P384, ECDH_P521 and ECDH (pseudo-handles
+  0x2a1, 0x2b1, 0x2c1, 0x291; DH 0x281), names case-sensitive
+  (STATUS_NOT_SUPPORTED), flags STATUS_INVALID_PARAMETER, ECDH_P192
+  STATUS_NOT_FOUND. Properties: KeyLengths (the curve's bits twice and 0;
+  the generic provider 112, 528, 1 until it has a curve), AlgorithmName,
+  ECCCurveName ("nistP256" ...), ECCParameters (BCRYPT_ECC_PARAMETER_HEADER
+  version 1, prime curve, then prime, a, b, Gx, Gy, order, cofactor 1, no
+  seed); no ObjectLength. The generic provider's curve-related properties
+  STATUS_INVALID_PARAMETER without a curve.
+- ECCCurveName: set on an opened generic provider or a generic key without
+  one, any case ("NISTP256" taken and reported as given; secP256r1 too), its
+  NUL required; empty, unknown names STATUS_INVALID_PARAMETER; a named
+  provider's or key's, a key's second or a finalized key's
+  STATUS_NOT_SUPPORTED; a pseudo-handle STATUS_ACCESS_DENIED. curve25519
+  and brainpoolP256r1 are taken (generic magics) but not served by OTW.
+- BCryptGenerateKeyPair: 0 or the curve's bits (a generic provider
+  without a curve: 0 only), flags or a NULL out STATUS_INVALID_PARAMETER,
+  another provider STATUS_NOT_SUPPORTED. BCryptFinalizeKeyPair once
+  (again, an imported key: STATUS_INVALID_HANDLE), flags or no curve
+  STATUS_INVALID_PARAMETER. Keys: KeyLength and KeyStrength the curve's
+  bits (521 too), AlgorithmName, ECCCurveName, ECCParameters; a generic key
+  without a curve only AlgorithmName (else STATUS_INVALID_PARAMETER).
+- Blobs: ECCPUBLICBLOB/PUBLICBLOB and ECCPRIVATEBLOB/PRIVATEBLOB
+  (BCRYPT_ECCKEY_BLOB, named magics ECK1..ECK6, X, Y, d big-endian),
+  ECCFULLPUBLICBLOB/ECCFULLPRIVATEBLOB (the magic, ECCParameters, X, Y, d);
+  other types STATUS_NOT_SUPPORTED with no size. Export: size first, short
+  STATUS_BUFFER_TOO_SMALL, flags STATUS_INVALID_PARAMETER, a public key's
+  private blob STATUS_INVALID_PARAMETER with its public blob's size, an
+  unfinished key STATUS_INVALID_HANDLE (a generic one without a curve
+  STATUS_INVALID_PARAMETER); keys of the generic provider export named
+  magics. Import: magic and cbKey checked (generic magics 'ECKP'/'ECKV' on a
+  provider with a curve), a longer blob taken, flags but
+  BCRYPT_NO_KEY_VALIDATION refused; checked unless that flag: the point on
+  the curve, a private key's point its own; zero X and Y computed from d; d
+  0 or the order refused. A full blob on the generic provider has no
+  ECCCurveName.
+- BCryptSecretAgreement: the private key and a key of the same curve
+  (itself too), flags or a NULL out STATUS_INVALID_PARAMETER, a symmetric
+  key STATUS_INVALID_PARAMETER, NULL STATUS_INVALID_HANDLE; two public keys
+  fault; a point imported unvalidated off the curve is multiplied anyway.
+  The secret outlives its keys; it has no properties
+  (STATUS_INVALID_HANDLE); BCryptDestroySecret of a key and BCryptDestroyKey
+  of a secret STATUS_INVALID_HANDLE.
+- BCryptDeriveKey: a NULL name, NULL pcbResult, flags but
+  KDF_USE_SECRET_AS_HMAC_KEY_FLAG STATUS_INVALID_PARAMETER; unknown or
+  lower-case names STATUS_NOT_SUPPORTED; a NULL or empty output gives the
+  size. KDF_HASH_ALGORITHM needs its NUL (else STATUS_INVALID_PARAMETER),
+  the exact name (else STATUS_NOT_SUPPORTED). TRUNCATE: the secret
+  little-endian, a shorter output its most significant bytes. HASH:
+  hash(prepends || Z || appends), SHA1 by default, every PREPEND/APPEND
+  buffer in order, truncated to the output. HMAC: HMAC(KDF_HMAC_KEY or,
+  with the flag, Z; prepends || Z || appends), both or neither
+  STATUS_INVALID_PARAMETER (a NULL output's size before). TLS_PRF: label and
+  a 64-byte seed required, 48 bytes exactly, the protocol 4 bytes; TLS 1.0's
+  PRF for none, 0, 0x200, 0x300, 0x301, 0x302, 0xfeff, TLS 1.2's (its hash,
+  SHA256 by default) for every other value measured. SP800_56A_CONCAT:
+  AlgorithmID, PartyUInfo and PartyVInfo required (the first of each, any
+  order), the hash the curve's (SHA-256, -384, -512; the one named not
+  used), any length; an output uses the secret up (every later derivation
+  STATUS_INVALID_PARAMETER). HKDF: STATUS_INVALID_PARAMETER for every list.
+- DH (measured for #1716, not served): KeyLengths 512..4096 step 64, default
+  parameters for a key without DHParameters, DHParameters set on a key
+  before it is finalized (after: taken, and the key breaks).
+
 Not answered (OTW's choice, in the code): RC2 effective lengths 10..15, GCM
 nonces other than 8, 12 and 16 bytes, a chained call's IV buffer under 12
 bytes, a padded decryption's effect on the key's IV; #1638: which of
 SP800_56A_CONCAT's AlgorithmID, PartyUInfo and PartyVInfo are required
 (OTW: all three), XTS-AES keys of 49 to 63 bytes (refused) and data unit
 lengths not powers of two, a unit number past 2^64, RC4 keys of whole
-8-byte blocks under key wrap (wrapped), the order of the wrap checks.
+8-byte blocks under key wrap (wrapped), the order of the wrap checks; #1701:
+HMAC outputs shorter than the hash (truncated), the order of the
+derivation checks, an unvalidated private key of 0 or the order
+(refused), a curve name without its NUL on a provider, TLS_PRF protocols
+not listed (TLS 1.2's), unfinished keys in BCryptSecretAgreement
+(STATUS_INVALID_HANDLE).
 
 ## Runs
 
@@ -147,3 +219,4 @@ lengths not powers of two, a unit number past 2^64, RC4 keys of whole
 | --- | --- | --- | --- |
 | 51311029835, 51311360950, 51311948449, 51312970137, 51314148193, 51315223645 | 2026-12-23 | Server 2025, x86 and x64 (rounds c to h; the testdata is round h's output) | `ci-1611` (deleted) |
 | 51343551190, 51344212567 | 2026-12-23 | Server 2025, x86 and x64 (rounds i and j, #1638; the testdata is round j's output) | `ci-1638` (deleted) |
+| 51350209929, 51351041805, 51351659642 | 2026-12-23 | Server 2025, x86 and x64 (rounds k, l and m, #1701; the testdata is round m's output) | `ci-1701` (deleted) |

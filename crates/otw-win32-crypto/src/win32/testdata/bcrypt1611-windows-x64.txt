@@ -1831,4 +1831,856 @@ hash j gmac named len=16 st=0x00000000
 set j gmac named iv st=0x00000000
 j gmac named empty st=0x00000000 out=bbbb748469cfceb4914079e259dd9e9c
 set j gmac named key st=0xc00000bb
+k const KDF_HASH_ALGORITHM 0x0
+k const KDF_SECRET_PREPEND 0x1
+k const KDF_SECRET_APPEND 0x2
+k const KDF_HMAC_KEY 0x3
+k const KDF_TLS_PRF_LABEL 0x4
+k const KDF_TLS_PRF_SEED 0x5
+k const KDF_SECRET_HANDLE 0x6
+k const KDF_TLS_PRF_PROTOCOL 0x7
+k const KDF_ALGORITHMID 0x8
+k const KDF_PARTYUINFO 0x9
+k const KDF_PARTYVINFO 0xa
+k const KDF_SUPPPUBINFO 0xb
+k const KDF_SUPPPRIVINFO 0xc
+k const KDF_HKDF_SALT 0x13
+k const KDF_HKDF_INFO 0x14
+k const KDF_USE_SECRET_AS_HMAC_KEY_FLAG 0x1
+k const BCRYPT_ECDH_PUBLIC_P256_MAGIC 0x314b4345
+k const BCRYPT_ECDH_PRIVATE_P256_MAGIC 0x324b4345
+k const BCRYPT_ECDH_PUBLIC_P384_MAGIC 0x334b4345
+k const BCRYPT_ECDH_PRIVATE_P384_MAGIC 0x344b4345
+k const BCRYPT_ECDH_PUBLIC_P521_MAGIC 0x354b4345
+k const BCRYPT_ECDH_PRIVATE_P521_MAGIC 0x364b4345
+k const BCRYPT_ECDH_PUBLIC_GENERIC_MAGIC 0x504b4345
+k const BCRYPT_ECDH_PRIVATE_GENERIC_MAGIC 0x564b4345
+k const BCRYPT_DH_PUBLIC_MAGIC 0x42504844
+k const BCRYPT_DH_PRIVATE_MAGIC 0x56504844
+k const BCRYPT_DH_PARAMETERS_MAGIC 0x4d504844
+k const BCRYPT_NO_KEY_VALIDATION 0x8
+k const BCRYPT_ECDH_P256_ALG_HANDLE 0x2a1
+k const BCRYPT_ECDH_P384_ALG_HANDLE 0x2b1
+k const BCRYPT_ECDH_P521_ALG_HANDLE 0x2c1
+k const BCRYPT_ECDH_ALG_HANDLE 0x291
+k const BCRYPT_DH_ALG_HANDLE 0x281
+k names HASH HMAC TLS_PRF SP800_56A_CONCAT TRUNCATE HKDF
+k blobs ECCPUBLICBLOB ECCPRIVATEBLOB ECCFULLPUBLICBLOB ECCFULLPRIVATEBLOB PUBLICBLOB PRIVATEBLOB DHPUBLICBLOB DHPRIVATEBLOB
+k open ECDH_P256 st=0x00000000
+k open ECDH_P384 st=0x00000000
+k open ECDH_P521 st=0x00000000
+k open ECDH st=0x00000000
+k open ecdh_p256 st=0xc00000bb
+k open Ecdh st=0xc00000bb
+k open ECDH_P256 hmacflag st=0xc000000d
+k open ECDH_P256 flag2 st=0xc000000d
+k open ECDH_P192 st=0xc0000225
+prop k P256 ObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k P256 KeyLengths null st=0x00000000 cb=0xc full st=0x00000000 cb=0xc data=000100000001000000000000 small st=0xc0000023 cb=0xc
+prop k P256 KeyLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k P256 KeyStrength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k P256 AlgorithmName null st=0x00000000 cb=0x14 full st=0x00000000 cb=0x14 data=45004300440048005f0050003200350036000000 small st=0xc0000023 cb=0x14
+prop k P256 ECCCurveName null st=0x00000000 cb=0x12 full st=0x00000000 cb=0x12 data=6e0069007300740050003200350036000000 small st=0xc0000023 cb=0x12
+prop k P256 ECCParameters null st=0x00000000 cb=0xdd full st=0x00000000 cb=0xdd data=01000000010000000000000020000000200000000100000000000000ffffffff00000001000000000000000000000000ffffffffffffffffffffffffffffffff00000001000000000000000000000000fffffffffffffffffffffffc5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c2964fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc63255101 small st=0xc0000023 cb=0xdd
+prop k P256 BlockLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k P256 ChainingMode null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k P256 PaddingSchemes null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k P256 DHParameters null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k P256 KeyObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k P256 Bogus null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k P384 ObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k P384 KeyLengths null st=0x00000000 cb=0xc full st=0x00000000 cb=0xc data=800100008001000000000000 small st=0xc0000023 cb=0xc
+prop k P384 KeyLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k P384 KeyStrength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k P384 AlgorithmName null st=0x00000000 cb=0x14 full st=0x00000000 cb=0x14 data=45004300440048005f0050003300380034000000 small st=0xc0000023 cb=0x14
+prop k P384 ECCCurveName null st=0x00000000 cb=0x12 full st=0x00000000 cb=0x12 data=6e0069007300740050003300380034000000 small st=0xc0000023 cb=0x12
+prop k P384 ECCParameters null st=0x00000000 cb=0x13d full st=0x00000000 cb=0x13d data=01000000010000000000000030000000300000000100000000000000fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffeffffffff0000000000000000fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffeffffffff0000000000000000fffffffcb3312fa7e23ee7e4988e056be3f82d19181d9c6efe8141120314088f5013875ac656398d8a2ed19d2a85c8edd3ec2aefaa87ca22be8b05378eb1c71ef320ad746e1d3b628ba79b9859f741e082542a385502f25dbf55296c3a545e3872760ab73617de4a96262c6f5d9e98bf9292dc29f8f41dbd289a147ce9da3113b5f0b8c00a60b1ce1d7e819d7a431d7c90ea0e5fffffffffffffffffffffffffffffffffffffffffffffffffc7634d81f4372ddf581a0db248b0a77aecec196accc5297301 small st=0xc0000023 cb=0x13d
+prop k P384 BlockLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k P384 ChainingMode null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k P384 PaddingSchemes null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k P384 DHParameters null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k P384 KeyObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k P384 Bogus null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k P521 ObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k P521 KeyLengths null st=0x00000000 cb=0xc full st=0x00000000 cb=0xc data=090200000902000000000000 small st=0xc0000023 cb=0xc
+prop k P521 KeyLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k P521 KeyStrength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k P521 AlgorithmName null st=0x00000000 cb=0x14 full st=0x00000000 cb=0x14 data=45004300440048005f0050003500320031000000 small st=0xc0000023 cb=0x14
+prop k P521 ECCCurveName null st=0x00000000 cb=0x12 full st=0x00000000 cb=0x12 data=6e0069007300740050003500320031000000 small st=0xc0000023 cb=0x12
+prop k P521 ECCParameters null st=0x00000000 cb=0x1a9 full st=0x00000000 cb=0x1a9 data=0100000001000000000000004200000042000000010000000000000001ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff01fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffc0051953eb9618e1c9a1f929a21a0b68540eea2da725b99b315f3b8b489918ef109e156193951ec7e937b1652c0bd3bb1bf073573df883d2c34f1ef451fd46b503f0000c6858e06b70404e9cd9e3ecb662395b4429c648139053fb521f828af606b4d3dbaa14b5e77efe75928fe1dc127a2ffa8de3348b3c1856a429bf97e7e31c2e5bd66011839296a789a3bc0045c8a5fb42c7d1bd998f54449579b446817afbd17273e662c97ee72995ef42640c550b9013fad0761353c7086a272c24088be94769fd1665001fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffa51868783bf2f966b7fcc0148f709a5d03bb5c9b8899c47aebb6fb71e9138640901 small st=0xc0000023 cb=0x1a9
+prop k P521 BlockLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k P521 ChainingMode null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k P521 PaddingSchemes null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k P521 DHParameters null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k P521 KeyObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k P521 Bogus null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k ECDH ObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k ECDH KeyLengths null st=0x00000000 cb=0xc full st=0x00000000 cb=0xc data=700000001002000001000000 small st=0xc0000023 cb=0xc
+prop k ECDH KeyLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k ECDH KeyStrength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k ECDH AlgorithmName null st=0x00000000 cb=0xa full st=0x00000000 cb=0xa data=45004300440048000000 small st=0xc0000023 cb=0xa
+prop k ECDH ECCCurveName null st=0xc000000d cb=0xdead full st=0xc000000d cb=0xdead
+prop k ECDH ECCParameters null st=0xc000000d cb=0xdead full st=0xc000000d cb=0xdead
+prop k ECDH BlockLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k ECDH ChainingMode null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k ECDH PaddingSchemes null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k ECDH DHParameters null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k ECDH KeyObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k ECDH Bogus null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k pseudo P256 ObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k pseudo P256 KeyLengths null st=0x00000000 cb=0xc full st=0x00000000 cb=0xc data=000100000001000000000000 small st=0xc0000023 cb=0xc
+prop k pseudo P256 KeyLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k pseudo P256 KeyStrength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k pseudo P256 AlgorithmName null st=0x00000000 cb=0x14 full st=0x00000000 cb=0x14 data=45004300440048005f0050003200350036000000 small st=0xc0000023 cb=0x14
+prop k pseudo P256 ECCCurveName null st=0x00000000 cb=0x12 full st=0x00000000 cb=0x12 data=6e0069007300740050003200350036000000 small st=0xc0000023 cb=0x12
+prop k pseudo P256 ECCParameters null st=0x00000000 cb=0xdd full st=0x00000000 cb=0xdd data=01000000010000000000000020000000200000000100000000000000ffffffff00000001000000000000000000000000ffffffffffffffffffffffffffffffff00000001000000000000000000000000fffffffffffffffffffffffc5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c2964fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc63255101 small st=0xc0000023 cb=0xdd
+prop k pseudo P256 BlockLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k pseudo P256 ChainingMode null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k pseudo P256 PaddingSchemes null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k pseudo P256 DHParameters null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k pseudo P256 KeyObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k pseudo P256 Bogus null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k pseudo ECDH ObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k pseudo ECDH KeyLengths null st=0x00000000 cb=0xc full st=0x00000000 cb=0xc data=700000001002000001000000 small st=0xc0000023 cb=0xc
+prop k pseudo ECDH KeyLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k pseudo ECDH KeyStrength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k pseudo ECDH AlgorithmName null st=0x00000000 cb=0xa full st=0x00000000 cb=0xa data=45004300440048000000 small st=0xc0000023 cb=0xa
+prop k pseudo ECDH ECCCurveName null st=0xc000000d cb=0xdead full st=0xc000000d cb=0xdead
+prop k pseudo ECDH ECCParameters null st=0xc000000d cb=0xdead full st=0xc000000d cb=0xdead
+prop k pseudo ECDH BlockLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k pseudo ECDH ChainingMode null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k pseudo ECDH PaddingSchemes null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k pseudo ECDH DHParameters null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k pseudo ECDH KeyObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k pseudo ECDH Bogus null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+set k P256 curve st=0xc00000bb
+set k pseudo ECDH curve st=0xc0000022
+set k pseudo P256 curve st=0xc0000022
+k gen p256 0 st=0x00000000
+k gen p256 384 st=0xc000000d
+k gen p256 255 st=0xc000000d
+k gen p256 flag st=0xc000000d
+k gen p384 256 st=0xc000000d
+k gen p521 512 st=0xc000000d
+k gen p256 st=0x00000000
+prop k p256 genkey ObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k p256 genkey KeyLengths null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k p256 genkey KeyLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=00010000 small st=0xc0000023 cb=0x4
+prop k p256 genkey KeyStrength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=00010000 small st=0xc0000023 cb=0x4
+prop k p256 genkey AlgorithmName null st=0x00000000 cb=0x14 full st=0x00000000 cb=0x14 data=45004300440048005f0050003200350036000000 small st=0xc0000023 cb=0x14
+prop k p256 genkey ECCCurveName null st=0x00000000 cb=0x12 full st=0x00000000 cb=0x12 data=6e0069007300740050003200350036000000 small st=0xc0000023 cb=0x12
+prop k p256 genkey ECCParameters null st=0x00000000 cb=0xdd full st=0x00000000 cb=0xdd data=01000000010000000000000020000000200000000100000000000000ffffffff00000001000000000000000000000000ffffffffffffffffffffffffffffffff00000001000000000000000000000000fffffffffffffffffffffffc5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c2964fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc63255101 small st=0xc0000023 cb=0xdd
+prop k p256 genkey BlockLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k p256 genkey ChainingMode null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k p256 genkey PaddingSchemes null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k p256 genkey DHParameters null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k p256 genkey KeyObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k p256 genkey Bogus null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+k p256 unfinished pub st=0xc0000008 cb=0xdead out=
+k fin p256 flag st=0xc000000d
+k fin p256 st=0x00000000
+k fin p256 again st=0xc0000008
+k fin null st=0xc0000008
+prop k p256 finkey ObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k p256 finkey KeyLengths null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k p256 finkey KeyLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=00010000 small st=0xc0000023 cb=0x4
+prop k p256 finkey KeyStrength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=00010000 small st=0xc0000023 cb=0x4
+prop k p256 finkey AlgorithmName null st=0x00000000 cb=0x14 full st=0x00000000 cb=0x14 data=45004300440048005f0050003200350036000000 small st=0xc0000023 cb=0x14
+prop k p256 finkey ECCCurveName null st=0x00000000 cb=0x12 full st=0x00000000 cb=0x12 data=6e0069007300740050003200350036000000 small st=0xc0000023 cb=0x12
+prop k p256 finkey ECCParameters null st=0x00000000 cb=0xdd full st=0x00000000 cb=0xdd data=01000000010000000000000020000000200000000100000000000000ffffffff00000001000000000000000000000000ffffffffffffffffffffffffffffffff00000001000000000000000000000000fffffffffffffffffffffffc5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c2964fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc63255101 small st=0xc0000023 cb=0xdd
+prop k p256 finkey BlockLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k p256 finkey ChainingMode null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k p256 finkey PaddingSchemes null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k p256 finkey DHParameters null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k p256 finkey KeyObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k p256 finkey Bogus null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+set k p256 key curve st=0xc00000bb
+k p256 pub null st=0x00000000 cb=0x48
+k p256 pub st=0x00000000 cb=0x48 out=45434b3120000000
+k p256 priv st=0x00000000 cb=0x68 out=45434b3220000000
+k p256 genpub st=0x00000000 cb=0x48 out=45434b3120000000
+k p256 genpriv st=0x00000000 cb=0x68 out=45434b3220000000
+k gen p256 pseudo st=0x00000000
+k fin p256 pseudo st=0x00000000
+k agree gen ab st=0x00000000
+k agree gen ba st=0x00000000
+k same gen p256 st=0x00000000/0x00000000 cb=0x20 same=1
+k gen p384 st=0x00000000
+k fin p384 st=0x00000000
+prop k p384 key ObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k p384 key KeyLengths null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k p384 key KeyLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=80010000 small st=0xc0000023 cb=0x4
+prop k p384 key KeyStrength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=80010000 small st=0xc0000023 cb=0x4
+prop k p384 key AlgorithmName null st=0x00000000 cb=0x14 full st=0x00000000 cb=0x14 data=45004300440048005f0050003300380034000000 small st=0xc0000023 cb=0x14
+prop k p384 key ECCCurveName null st=0x00000000 cb=0x12 full st=0x00000000 cb=0x12 data=6e0069007300740050003300380034000000 small st=0xc0000023 cb=0x12
+prop k p384 key ECCParameters null st=0x00000000 cb=0x13d full st=0x00000000 cb=0x13d data=01000000010000000000000030000000300000000100000000000000fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffeffffffff0000000000000000fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffeffffffff0000000000000000fffffffcb3312fa7e23ee7e4988e056be3f82d19181d9c6efe8141120314088f5013875ac656398d8a2ed19d2a85c8edd3ec2aefaa87ca22be8b05378eb1c71ef320ad746e1d3b628ba79b9859f741e082542a385502f25dbf55296c3a545e3872760ab73617de4a96262c6f5d9e98bf9292dc29f8f41dbd289a147ce9da3113b5f0b8c00a60b1ce1d7e819d7a431d7c90ea0e5fffffffffffffffffffffffffffffffffffffffffffffffffc7634d81f4372ddf581a0db248b0a77aecec196accc5297301 small st=0xc0000023 cb=0x13d
+prop k p384 key BlockLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k p384 key ChainingMode null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k p384 key PaddingSchemes null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k p384 key DHParameters null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k p384 key KeyObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k p384 key Bogus null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+k p384 pub st=0x00000000 cb=0x68 out=45434b3330000000
+k p384 priv st=0x00000000 cb=0x98 out=45434b3430000000
+k agree p256 p384 st=0xc000000d
+k gen p521 st=0x00000000
+k fin p521 st=0x00000000
+prop k p521 key ObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k p521 key KeyLengths null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k p521 key KeyLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=09020000 small st=0xc0000023 cb=0x4
+prop k p521 key KeyStrength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=09020000 small st=0xc0000023 cb=0x4
+prop k p521 key AlgorithmName null st=0x00000000 cb=0x14 full st=0x00000000 cb=0x14 data=45004300440048005f0050003500320031000000 small st=0xc0000023 cb=0x14
+prop k p521 key ECCCurveName null st=0x00000000 cb=0x12 full st=0x00000000 cb=0x12 data=6e0069007300740050003500320031000000 small st=0xc0000023 cb=0x12
+prop k p521 key ECCParameters null st=0x00000000 cb=0x1a9 full st=0x00000000 cb=0x1a9 data=0100000001000000000000004200000042000000010000000000000001ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff01fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffc0051953eb9618e1c9a1f929a21a0b68540eea2da725b99b315f3b8b489918ef109e156193951ec7e937b1652c0bd3bb1bf073573df883d2c34f1ef451fd46b503f0000c6858e06b70404e9cd9e3ecb662395b4429c648139053fb521f828af606b4d3dbaa14b5e77efe75928fe1dc127a2ffa8de3348b3c1856a429bf97e7e31c2e5bd66011839296a789a3bc0045c8a5fb42c7d1bd998f54449579b446817afbd17273e662c97ee72995ef42640c550b9013fad0761353c7086a272c24088be94769fd1665001fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffa51868783bf2f966b7fcc0148f709a5d03bb5c9b8899c47aebb6fb71e9138640901 small st=0xc0000023 cb=0x1a9
+prop k p521 key BlockLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k p521 key ChainingMode null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k p521 key PaddingSchemes null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k p521 key DHParameters null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k p521 key KeyObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k p521 key Bogus null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+k p521 pub st=0x00000000 cb=0x8c out=45434b3542000000
+k p521 priv st=0x00000000 cb=0xce out=45434b3642000000
+k gen ecdh 0 st=0x00000000
+k fin ecdh nocurve st=0xc000000d
+k gen ecdh 256 st=0xc000000d
+k ecdh 256 key nokey
+k fin ecdh 256 nocurve st=0xc0000008
+k gen ecdh 0 b st=0x00000000
+set k ecdh key bogus st=0xc000000d
+set k ecdh key upper st=0x00000000
+set k ecdh key nonul st=0xc00000bb
+set k ecdh key nistP256 st=0xc00000bb
+prop k ecdh curvekey ObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k ecdh curvekey KeyLengths null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k ecdh curvekey KeyLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=00010000 small st=0xc0000023 cb=0x4
+prop k ecdh curvekey KeyStrength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=00010000 small st=0xc0000023 cb=0x4
+prop k ecdh curvekey AlgorithmName null st=0x00000000 cb=0xa full st=0x00000000 cb=0xa data=45004300440048000000 small st=0xc0000023 cb=0xa
+prop k ecdh curvekey ECCCurveName null st=0x00000000 cb=0x12 full st=0x00000000 cb=0x12 data=4e0049005300540050003200350036000000 small st=0xc0000023 cb=0x12
+prop k ecdh curvekey ECCParameters null st=0x00000000 cb=0xdd full st=0x00000000 cb=0xdd data=01000000010000000000000020000000200000000100000000000000ffffffff00000001000000000000000000000000ffffffffffffffffffffffffffffffff00000001000000000000000000000000fffffffffffffffffffffffc5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c2964fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc63255101 small st=0xc0000023 cb=0xdd
+prop k ecdh curvekey BlockLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k ecdh curvekey ChainingMode null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k ecdh curvekey PaddingSchemes null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k ecdh curvekey DHParameters null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k ecdh curvekey KeyObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k ecdh curvekey Bogus null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+k fin ecdh p256 st=0x00000000
+set k ecdh finkey nistP384 st=0xc00000bb
+prop k ecdh finkey ObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k ecdh finkey KeyLengths null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k ecdh finkey KeyLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=00010000 small st=0xc0000023 cb=0x4
+prop k ecdh finkey KeyStrength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=00010000 small st=0xc0000023 cb=0x4
+prop k ecdh finkey AlgorithmName null st=0x00000000 cb=0xa full st=0x00000000 cb=0xa data=45004300440048000000 small st=0xc0000023 cb=0xa
+prop k ecdh finkey ECCCurveName null st=0x00000000 cb=0x12 full st=0x00000000 cb=0x12 data=4e0049005300540050003200350036000000 small st=0xc0000023 cb=0x12
+prop k ecdh finkey ECCParameters null st=0x00000000 cb=0xdd full st=0x00000000 cb=0xdd data=01000000010000000000000020000000200000000100000000000000ffffffff00000001000000000000000000000000ffffffffffffffffffffffffffffffff00000001000000000000000000000000fffffffffffffffffffffffc5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c2964fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc63255101 small st=0xc0000023 cb=0xdd
+prop k ecdh finkey BlockLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k ecdh finkey ChainingMode null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k ecdh finkey PaddingSchemes null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k ecdh finkey DHParameters null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k ecdh finkey KeyObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k ecdh finkey Bogus null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+k ecdh pub st=0x00000000 cb=0x48 out=45434b3120000000
+k ecdh priv st=0x00000000 cb=0x68 out=45434b3220000000
+k gen ecdh 0 c st=0x00000000
+set k ecdh key secP256r1 st=0x00000000
+k fin ecdh secP256r1 st=0x00000000
+prop k ecdh secP256r1 ECCCurveName null st=0x00000000 cb=0x14 full st=0x00000000 cb=0x14 data=7300650063005000320035003600720031000000 small st=0xc0000023 cb=0x14
+k ecdh secP256r1 pub st=0x00000000 cb=0x48 out=45434b3120000000
+k gen ecdh 0 d st=0x00000000
+set k ecdh key nistP521 st=0x00000000
+k fin ecdh nistP521 st=0x00000000
+k ecdh nistP521 pub st=0x00000000 cb=0x8c out=45434b3542000000
+k gen ecdh 0 e st=0x00000000
+set k ecdh key curve25519 st=0x00000000
+k fin ecdh curve25519 st=0x00000000
+k ecdh curve25519 pub st=0x00000000 cb=0x48 out=45434b5020000000
+k open ECDH b st=0x00000000
+set k ecdh prov nistP384 st=0x00000000
+prop k ECDH curveprov ObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k ECDH curveprov KeyLengths null st=0x00000000 cb=0xc full st=0x00000000 cb=0xc data=800100008001000000000000 small st=0xc0000023 cb=0xc
+prop k ECDH curveprov KeyLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k ECDH curveprov KeyStrength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k ECDH curveprov AlgorithmName null st=0x00000000 cb=0xa full st=0x00000000 cb=0xa data=45004300440048000000 small st=0xc0000023 cb=0xa
+prop k ECDH curveprov ECCCurveName null st=0x00000000 cb=0x12 full st=0x00000000 cb=0x12 data=6e0069007300740050003300380034000000 small st=0xc0000023 cb=0x12
+prop k ECDH curveprov ECCParameters null st=0x00000000 cb=0x13d full st=0x00000000 cb=0x13d data=01000000010000000000000030000000300000000100000000000000fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffeffffffff0000000000000000fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffeffffffff0000000000000000fffffffcb3312fa7e23ee7e4988e056be3f82d19181d9c6efe8141120314088f5013875ac656398d8a2ed19d2a85c8edd3ec2aefaa87ca22be8b05378eb1c71ef320ad746e1d3b628ba79b9859f741e082542a385502f25dbf55296c3a545e3872760ab73617de4a96262c6f5d9e98bf9292dc29f8f41dbd289a147ce9da3113b5f0b8c00a60b1ce1d7e819d7a431d7c90ea0e5fffffffffffffffffffffffffffffffffffffffffffffffffc7634d81f4372ddf581a0db248b0a77aecec196accc5297301 small st=0xc0000023 cb=0x13d
+prop k ECDH curveprov BlockLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k ECDH curveprov ChainingMode null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k ECDH curveprov PaddingSchemes null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k ECDH curveprov DHParameters null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k ECDH curveprov KeyObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k ECDH curveprov Bogus null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+k gen ecdhprov 0 st=0x00000000
+k fin ecdhprov 0 st=0x00000000
+prop k ecdhprov key ECCCurveName null st=0x00000000 cb=0x12 full st=0x00000000 cb=0x12 data=6e0069007300740050003300380034000000 small st=0xc0000023 cb=0x12
+prop k ecdhprov key KeyLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=80010000 small st=0xc0000023 cb=0x4
+k ecdhprov pub st=0x00000000 cb=0x68 out=45434b3330000000
+k gen ecdhprov 256 st=0xc000000d
+k gen ecdhprov 384 st=0x00000000
+set k ecdhprov key p256 st=0xc00000bb
+k fin ecdhprov 384 st=0x00000000
+prop k ecdhprov key2 ECCCurveName null st=0x00000000 cb=0x12 full st=0x00000000 cb=0x12 data=6e0069007300740050003300380034000000 small st=0xc0000023 cb=0x12
+k import p256 i len=104 st=0x00000000
+k import p256 r len=104 st=0x00000000
+k import p256 rpub len=72 st=0x00000000
+k import p256 ipub len=72 st=0x00000000
+prop k p256 ikey ObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k p256 ikey KeyLengths null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k p256 ikey KeyLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=00010000 small st=0xc0000023 cb=0x4
+prop k p256 ikey KeyStrength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=00010000 small st=0xc0000023 cb=0x4
+prop k p256 ikey AlgorithmName null st=0x00000000 cb=0x14 full st=0x00000000 cb=0x14 data=45004300440048005f0050003200350036000000 small st=0xc0000023 cb=0x14
+prop k p256 ikey ECCCurveName null st=0x00000000 cb=0x12 full st=0x00000000 cb=0x12 data=6e0069007300740050003200350036000000 small st=0xc0000023 cb=0x12
+prop k p256 ikey ECCParameters null st=0x00000000 cb=0xdd full st=0x00000000 cb=0xdd data=01000000010000000000000020000000200000000100000000000000ffffffff00000001000000000000000000000000ffffffffffffffffffffffffffffffff00000001000000000000000000000000fffffffffffffffffffffffc5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c2964fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc63255101 small st=0xc0000023 cb=0xdd
+prop k p256 ikey BlockLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k p256 ikey ChainingMode null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k p256 ikey PaddingSchemes null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k p256 ikey DHParameters null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k p256 ikey KeyObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k p256 ikey Bogus null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k p256 rpubkey ObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k p256 rpubkey KeyLengths null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k p256 rpubkey KeyLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=00010000 small st=0xc0000023 cb=0x4
+prop k p256 rpubkey KeyStrength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=00010000 small st=0xc0000023 cb=0x4
+prop k p256 rpubkey AlgorithmName null st=0x00000000 cb=0x14 full st=0x00000000 cb=0x14 data=45004300440048005f0050003200350036000000 small st=0xc0000023 cb=0x14
+prop k p256 rpubkey ECCCurveName null st=0x00000000 cb=0x12 full st=0x00000000 cb=0x12 data=6e0069007300740050003200350036000000 small st=0xc0000023 cb=0x12
+prop k p256 rpubkey ECCParameters null st=0x00000000 cb=0xdd full st=0x00000000 cb=0xdd data=01000000010000000000000020000000200000000100000000000000ffffffff00000001000000000000000000000000ffffffffffffffffffffffffffffffff00000001000000000000000000000000fffffffffffffffffffffffc5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c2964fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc63255101 small st=0xc0000023 cb=0xdd
+prop k p256 rpubkey BlockLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k p256 rpubkey ChainingMode null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k p256 rpubkey PaddingSchemes null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k p256 rpubkey DHParameters null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k p256 rpubkey KeyObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k p256 rpubkey Bogus null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+k p256 i pub st=0x00000000 cb=0x48 out=45434b3120000000dad0b65394221cf9b051e1feca5787d098dfe637fc90b9ef945d0c37725811805271a0461cdb8252d61f1c456fa3e59ab1f45b33accf5f58389e0577b8990bb3
+k p256 i pub 71 st=0xc0000023 cb=0x48 out=
+k p256 i pub flag st=0xc000000d cb=0xdead out=
+k p256 i priv st=0x00000000 cb=0x68 out=45434b3220000000dad0b65394221cf9b051e1feca5787d098dfe637fc90b9ef945d0c37725811805271a0461cdb8252d61f1c456fa3e59ab1f45b33accf5f58389e0577b8990bb3c88f01f510d9ac3f70a292daa2316de544e9aab8afe84049c62a9c57862d1433
+k p256 i priv null st=0x00000000 cb=0x68
+k p256 i priv 103 st=0xc0000023 cb=0x68 out=
+k p256 i genpub st=0x00000000 cb=0x48 out=45434b3120000000dad0b65394221cf9b051e1feca5787d098dfe637fc90b9ef945d0c37725811805271a0461cdb8252d61f1c456fa3e59ab1f45b33accf5f58389e0577b8990bb3
+k p256 i genpriv st=0x00000000 cb=0x68 out=45434b3220000000dad0b65394221cf9b051e1feca5787d098dfe637fc90b9ef945d0c37725811805271a0461cdb8252d61f1c456fa3e59ab1f45b33accf5f58389e0577b8990bb3c88f01f510d9ac3f70a292daa2316de544e9aab8afe84049c62a9c57862d1433
+k p256 i fullpub st=0x00000000 cb=0x121 out=45434b3101000000010000000000000020000000200000000100000000000000ffffffff00000001000000000000000000000000ffffffffffffffffffffffffffffffff00000001000000000000000000000000fffffffffffffffffffffffc5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c2964fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc63255101dad0b65394221cf9b051e1feca5787d098dfe637fc90b9ef945d0c37725811805271a0461cdb8252d61f1c456fa3e59ab1f45b33accf5f58389e0577b8990bb3
+k p256 i fullpriv st=0x00000000 cb=0x141 out=45434b3201000000010000000000000020000000200000000100000000000000ffffffff00000001000000000000000000000000ffffffffffffffffffffffffffffffff00000001000000000000000000000000fffffffffffffffffffffffc5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c2964fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc63255101dad0b65394221cf9b051e1feca5787d098dfe637fc90b9ef945d0c37725811805271a0461cdb8252d61f1c456fa3e59ab1f45b33accf5f58389e0577b8990bb3c88f01f510d9ac3f70a292daa2316de544e9aab8afe84049c62a9c57862d1433
+k p256 i fullpriv null st=0x00000000 cb=0x141
+k p256 i kdb st=0xc00000bb cb=0xdead out=
+k p256 i opaque null st=0xc00000bb cb=0xdead
+k p256 i bogus st=0xc00000bb cb=0xdead out=
+k p256 i dhpub st=0xc00000bb cb=0xdead out=
+k p256 rpub pub st=0x00000000 cb=0x48 out=45434b3120000000d12dfb5289c8d4f81208b70270398c342296970a0bccb74c736fc7554494bf6356fbf3ca366cc23e8157854c13c58d6aac23f046ada30f8353e74f33039872ab
+k p256 rpub priv st=0xc000000d cb=0x48 out=
+k p256 rpub genpriv st=0xc000000d cb=0x48 out=
+k p256 rpub fullpub st=0x00000000 cb=0x121 out=45434b3101000000010000000000000020000000200000000100000000000000ffffffff00000001000000000000000000000000ffffffffffffffffffffffffffffffff00000001000000000000000000000000fffffffffffffffffffffffc5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c2964fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc63255101d12dfb5289c8d4f81208b70270398c342296970a0bccb74c736fc7554494bf6356fbf3ca366cc23e8157854c13c58d6aac23f046ada30f8353e74f33039872ab
+k p256 rpub fullpriv st=0xc000000d cb=0x121 out=
+k null pub st=0xc0000008 cb=0xdead out=
+k fin p256 imported st=0xc0000008
+k import p256 i as pub len=104 st=0xc000000d
+k import p256 rpub as priv len=72 st=0xc000000d
+k import p256 i genpriv len=104 st=0x00000000
+k import p256 rpub genpub len=72 st=0x00000000
+k import p256 rpub genpriv len=72 st=0xc000000d
+k import p256 i into p384 len=104 st=0xc000000d
+k import p256 i into ecdh len=104 st=0x00000000
+k import p256 i generic magic len=104 st=0x00000000
+k import p256 i generic into ecdh len=104 st=0xc000000d
+k import p256 rpub generic into ecdh len=72 st=0xc000000d
+k import p256 rpub generic into ecdh384 len=72 st=0xc000000d
+k import p384 rpub generic into ecdh384 len=104 st=0x00000000
+k import p256 i cb31 len=104 st=0xc000000d
+k import p256 i short len=103 st=0xc000000d
+k import p256 i long len=105 st=0x00000000
+k import p256 i y wrong len=104 st=0xc000000d
+k import p256 i y wrong novalid len=104 st=0x00000000
+k import p256 i d wrong len=104 st=0xc000000d
+k import p256 i d wrong novalid len=104 st=0x00000000
+k import p256 rpub y wrong len=72 st=0xc000000d
+k import p256 rpub y wrong novalid len=72 st=0x00000000
+k import p256 rpub zero len=72 st=0xc000000d
+k import p256 i zero xy len=104 st=0x00000000
+k import p256 d zero len=104 st=0xc000000d
+k import p256 d order len=104 st=0xc000000d
+k import p256 i flag1 len=104 st=0xc000000d
+k import p256 i opaque len=104 st=0xc00000bb
+k import p256 i bogus len=104 st=0xc00000bb
+k import p256 i null alg len=104 st=0xc0000008
+k symimport p256 st=0xc00000bb
+k symgen p256 st=0xc00000bb
+k encrypt p256 st=0xc00000bb cb=0xdead
+k import p256 nullout st=0xc000000d
+k gen p256 nullout st=0xc000000d
+k gen aes st=0xc00000bb
+k import aes st=0xc00000bb
+k duplicate p256 st=0xc00000bb
+k agree p256 i r st=0x00000000
+k agree p256 r i st=0x00000000
+k same p256 rfc st=0x00000000/0x00000000 cb=0x20 same=1
+k agree p256 i r flag st=0xc000000d
+k agree p256 pub pub fault
+k agree p256 i i st=0x00000000
+k agree p256 i null st=0xc0000008
+k agree p256 null r st=0xc0000008
+key k aes len=16 st=0x00000000
+k agree p256 i aes st=0xc000000d
+k agree p256 nullout st=0xc000000d
+prop k p256 secret ObjectLength null st=0xc0000008 cb=0xdead full st=0xc0000008 cb=0xdead
+prop k p256 secret KeyLengths null st=0xc0000008 cb=0xdead full st=0xc0000008 cb=0xdead
+prop k p256 secret KeyLength null st=0xc0000008 cb=0xdead full st=0xc0000008 cb=0xdead
+prop k p256 secret KeyStrength null st=0xc0000008 cb=0xdead full st=0xc0000008 cb=0xdead
+prop k p256 secret AlgorithmName null st=0xc0000008 cb=0xdead full st=0xc0000008 cb=0xdead
+prop k p256 secret ECCCurveName null st=0xc0000008 cb=0xdead full st=0xc0000008 cb=0xdead
+prop k p256 secret ECCParameters null st=0xc0000008 cb=0xdead full st=0xc0000008 cb=0xdead
+prop k p256 secret BlockLength null st=0xc0000008 cb=0xdead full st=0xc0000008 cb=0xdead
+prop k p256 secret ChainingMode null st=0xc0000008 cb=0xdead full st=0xc0000008 cb=0xdead
+prop k p256 secret PaddingSchemes null st=0xc0000008 cb=0xdead full st=0xc0000008 cb=0xdead
+prop k p256 secret DHParameters null st=0xc0000008 cb=0xdead full st=0xc0000008 cb=0xdead
+prop k p256 secret KeyObjectLength null st=0xc0000008 cb=0xdead full st=0xc0000008 cb=0xdead
+prop k p256 secret Bogus null st=0xc0000008 cb=0xdead full st=0xc0000008 cb=0xdead
+k raw null st=0x00000000 cb=0x20 out=
+k raw 32 st=0x00000000 cb=0x20 out=de42944bd064248103ce7dce9e8eef2f206525e1e01631d1afedf6426b0f84d6
+k raw 31 st=0x00000000 cb=0x1f out=42944bd064248103ce7dce9e8eef2f206525e1e01631d1afedf6426b0f84d6
+k raw 64 st=0x00000000 cb=0x20 out=de42944bd064248103ce7dce9e8eef2f206525e1e01631d1afedf6426b0f84d6
+k raw 0 st=0x00000000 cb=0x20 out=
+k raw empty list st=0x00000000 cb=0x20 out=de42944bd064248103ce7dce9e8eef2f206525e1e01631d1afedf6426b0f84d6
+k raw hash st=0x00000000 cb=0x20 out=de42944bd064248103ce7dce9e8eef2f206525e1e01631d1afedf6426b0f84d6
+k raw flag st=0x00000000 cb=0x20 out=de42944bd064248103ce7dce9e8eef2f206525e1e01631d1afedf6426b0f84d6
+k raw flag2 st=0xc000000d cb=0xdead out=
+k hash nolist null st=0x00000000 cb=0x14 out=
+k hash nolist st=0x00000000 cb=0x14 out=f18d89be1f0206d14f29f942842be1c516670180
+k hash nolist 10 st=0x00000000 cb=0xa out=f18d89be1f0206d14f29
+k hash nolist 0 st=0x00000000 cb=0x14 out=
+k hash null name st=0xc000000d cb=0xdead out=
+k hash bogus name st=0xc00000bb cb=0xdead out=
+k hash lower name st=0xc00000bb cb=0xdead out=
+k hash sha256 st=0x00000000 cb=0x20 out=0519dc09b36efad1d00aef1d5b53b100202eb910b5de0dede75f190a357a367d
+k hash sha256 null st=0x00000000 cb=0x20 out=
+k hash sha256 16 st=0x00000000 cb=0x10 out=0519dc09b36efad1d00aef1d5b53b100
+k hash sha384 st=0x00000000 cb=0x30 out=98d53c742b154f8bc0fd614c02fe6c19bceaba48cfb75b26af7eb816b8b626d2f1fd28567ab93589a43132c0ee7e9a39
+k hash sha512 st=0x00000000 cb=0x40 out=36880a34d23ea90f76913c2c8af9197fa4b5f12b42805d0769e5284496dc53f5aa80543feeb6bf7b02bc00f2f4edb86ff99e8afeee5eaaeb94c8bc7b57c3a92e
+k hash md5 st=0x00000000 cb=0x10 out=d1fd7b1f3fa8273cecd6805f36c7fcbb
+k hash sha1 st=0x00000000 cb=0x14 out=f18d89be1f0206d14f29f942842be1c516670180
+k hash lower sha256 st=0xc00000bb cb=0xdead out=
+k hash aes st=0xc00000bb cb=0xdead out=
+k hash sha256 nonul st=0xc000000d cb=0xdead out=
+k hash pre app st=0x00000000 cb=0x20 out=baeb6d19eb5794b5eda3544fd5704e4329ccdd553a4943ab183f927feeb7b83e
+k hash pre st=0x00000000 cb=0x20 out=26ac6c59d76c9caa529461d0da3d952b36ecb86d4d1f8975fff35d7d3b8addd3
+k hash app st=0x00000000 cb=0x14 out=23bdce694a5bf1be269169ed9e97f2f1e7ebcfda
+k hash pre twice st=0x00000000 cb=0x20 out=b147e03b74e29163726b4c9284b3306b500fc8b2e23d7bed3cd064a9a93698de
+k hash hmackey st=0x00000000 cb=0x20 out=0519dc09b36efad1d00aef1d5b53b100202eb910b5de0dede75f190a357a367d
+k hash label st=0x00000000 cb=0x20 out=0519dc09b36efad1d00aef1d5b53b100202eb910b5de0dede75f190a357a367d
+k hash type99 st=0x00000000 cb=0x20 out=0519dc09b36efad1d00aef1d5b53b100202eb910b5de0dede75f190a357a367d
+k hash flag st=0x00000000 cb=0x20 out=0519dc09b36efad1d00aef1d5b53b100202eb910b5de0dede75f190a357a367d
+k hash pre empty st=0x00000000 cb=0x20 out=0519dc09b36efad1d00aef1d5b53b100202eb910b5de0dede75f190a357a367d
+k hmac nolist st=0xc000000d cb=0xdead out=
+k hmac nolist flag st=0x00000000 cb=0x14 out=94524c9b5ab6048f9d9a72e0163ef88a6076cf32
+k hmac sha256 st=0xc000000d cb=0xdead out=
+k hmac sha256 flag st=0x00000000 cb=0x20 out=b9c2111a0f8acbea3b0f785758a464774cb250c7095d3ce60a745f8fd616d659
+k hmac sha256 null st=0x00000000 cb=0x20 out=
+k hmac sha256 16 st=0xc000000d cb=0xdead out=
+k hmac key st=0x00000000 cb=0x20 out=5208c7adc08ac39a4addf047ea74654ced5df020feed07366c8021a2571715d4
+k hmac key flag st=0xc000000d cb=0xdead out=
+k hmac key pre app st=0x00000000 cb=0x20 out=37e45d416606c0dc4f48fe2549b842846c1a1b7f2ec76f8c2b2191074cf13a76
+k hmac key pre app flag st=0xc000000d cb=0xdead out=
+k hmac pre app flag st=0x00000000 cb=0x20 out=9004dcbd51330196c861dfa0516585a6a47e78c6c287abff1ddc97abb1b31c28
+k hmac pre app st=0xc000000d cb=0xdead out=
+k hmac key empty st=0x00000000 cb=0x20 out=753dfd302396f63af1f7d64663696b403453bf4591a20d3f791ace884cb3eaca
+k hmac sha512 key st=0x00000000 cb=0x40 out=1c6627a495d34820ba48d104131a02400f52b4901f23cbb4aad7580bc637ab7cc61d5c81274f6b6f7566db4e724fa66573e8462ab9903c79b34b2fb89e455efb
+k hmac md5 key st=0x00000000 cb=0x10 out=93ca1d9529ec45a8436aa3fa9b259d5b
+k hmac flag2 st=0xc000000d cb=0xdead out=
+k tls nolist st=0xc000000d cb=0xdead out=
+k tls default st=0x00000000 cb=0x30 out=13ea4c37e92955afb5efc0d9404c056235775ca63dd1d550cd058007802ce9247216d261b0a6c06239fbce22abd2a33c
+k tls default null st=0x00000000 cb=0x30 out=
+k tls default 32 st=0xc000000d cb=0xdead out=
+k tls default 64 st=0xc000000d cb=0xdead out=
+k tls nolabel st=0xc000000d cb=0xdead out=
+k tls noseed st=0xc000000d cb=0xdead out=
+k tls seed63 st=0xc000000d cb=0xdead out=
+k tls proto 300 st=0x00000000 cb=0x30 out=13ea4c37e92955afb5efc0d9404c056235775ca63dd1d550cd058007802ce9247216d261b0a6c06239fbce22abd2a33c
+k tls proto 300 sha384 st=0x00000000 cb=0x30 out=13ea4c37e92955afb5efc0d9404c056235775ca63dd1d550cd058007802ce9247216d261b0a6c06239fbce22abd2a33c
+k tls proto 301 st=0x00000000 cb=0x30 out=13ea4c37e92955afb5efc0d9404c056235775ca63dd1d550cd058007802ce9247216d261b0a6c06239fbce22abd2a33c
+k tls proto 301 sha384 st=0x00000000 cb=0x30 out=13ea4c37e92955afb5efc0d9404c056235775ca63dd1d550cd058007802ce9247216d261b0a6c06239fbce22abd2a33c
+k tls proto 302 st=0x00000000 cb=0x30 out=13ea4c37e92955afb5efc0d9404c056235775ca63dd1d550cd058007802ce9247216d261b0a6c06239fbce22abd2a33c
+k tls proto 302 sha384 st=0x00000000 cb=0x30 out=13ea4c37e92955afb5efc0d9404c056235775ca63dd1d550cd058007802ce9247216d261b0a6c06239fbce22abd2a33c
+k tls proto 303 st=0x00000000 cb=0x30 out=ec19793073455e1022df974fa027de64b6fe13501ae8da3b3f086cad7b165e8be29a818109c21a62d08cf6ffa061bed5
+k tls proto 303 sha384 st=0x00000000 cb=0x30 out=eb90c380a2fdd40bc39a474698d02a094185e834cddad8bfd8af3799c39df447a70f0950b0aab3c89976f79e082a6d03
+k tls proto feff st=0x00000000 cb=0x30 out=13ea4c37e92955afb5efc0d9404c056235775ca63dd1d550cd058007802ce9247216d261b0a6c06239fbce22abd2a33c
+k tls proto feff sha384 st=0x00000000 cb=0x30 out=13ea4c37e92955afb5efc0d9404c056235775ca63dd1d550cd058007802ce9247216d261b0a6c06239fbce22abd2a33c
+k tls proto fefd st=0x00000000 cb=0x30 out=ec19793073455e1022df974fa027de64b6fe13501ae8da3b3f086cad7b165e8be29a818109c21a62d08cf6ffa061bed5
+k tls proto fefd sha384 st=0x00000000 cb=0x30 out=eb90c380a2fdd40bc39a474698d02a094185e834cddad8bfd8af3799c39df447a70f0950b0aab3c89976f79e082a6d03
+k tls proto 304 st=0x00000000 cb=0x30 out=ec19793073455e1022df974fa027de64b6fe13501ae8da3b3f086cad7b165e8be29a818109c21a62d08cf6ffa061bed5
+k tls proto 304 sha384 st=0x00000000 cb=0x30 out=eb90c380a2fdd40bc39a474698d02a094185e834cddad8bfd8af3799c39df447a70f0950b0aab3c89976f79e082a6d03
+k tls proto 0 st=0x00000000 cb=0x30 out=13ea4c37e92955afb5efc0d9404c056235775ca63dd1d550cd058007802ce9247216d261b0a6c06239fbce22abd2a33c
+k tls proto 0 sha384 st=0x00000000 cb=0x30 out=13ea4c37e92955afb5efc0d9404c056235775ca63dd1d550cd058007802ce9247216d261b0a6c06239fbce22abd2a33c
+k tls proto 303 sha256 st=0x00000000 cb=0x30 out=ec19793073455e1022df974fa027de64b6fe13501ae8da3b3f086cad7b165e8be29a818109c21a62d08cf6ffa061bed5
+k tls proto 303 sha512 st=0x00000000 cb=0x30 out=1ba456240f1c4ca0b9bc8e5ce7753d0ae96fd13a37c43544628f5bba19c93a1d55f6aaa56857a1ba72ef8f2a7c453ce2
+k tls proto 303 sha1 st=0x00000000 cb=0x30 out=d585a23eb2dd9f06081bf646aadcb116339160bd613273c6d4f9dfadb2cdcac7a5c7bfa281ab5d79f716fa936aef1a3c
+k tls proto short st=0xc000000d cb=0xdead out=
+k concat nolist st=0xc000000d cb=0xdead out=
+k concat all st=0x00000000 cb=0x20 out=a965ad92b69c277eb676079a7fc2feb38486ee963e5f916bd20c72923f1251b9
+k concat all null st=0xc000000d cb=0xdead out=
+k concat all 100 st=0xc000000d cb=0xdead out=
+k concat all 16 st=0xc000000d cb=0xdead out=
+k concat four st=0xc000000d cb=0xdead out=
+k concat three st=0xc000000d cb=0xdead out=
+k concat hash only st=0xc000000d cb=0xdead out=
+k concat nohash st=0xc000000d cb=0xdead out=
+k concat nohash all st=0xc000000d cb=0xdead out=
+k concat sha512 st=0xc000000d cb=0xdead out=
+k concat flag st=0xc000000d cb=0xdead out=
+k concat 0 st=0xc000000d cb=0xdead out=
+k hkdf nolist st=0xc000000d cb=0xdead out=
+k hkdf all st=0xc000000d cb=0xdead out=
+k hkdf all null st=0xc000000d cb=0xdead out=
+k hkdf nosalt st=0xc000000d cb=0xdead out=
+k hkdf noinfo st=0xc000000d cb=0xdead out=
+k hkdf nohash st=0xc000000d cb=0xdead out=
+k hkdf sha384 st=0xc000000d cb=0xdead out=
+k hkdf flag st=0xc000000d cb=0xdead out=
+k raw s2 st=0x00000000 cb=0x20 out=de42944bd064248103ce7dce9e8eef2f206525e1e01631d1afedf6426b0f84d6
+k raw null secret st=0xc0000008 cb=0xdead out=
+k raw key as secret st=0xc0000008 cb=0xdead out=
+k raw nullcb st=0xc000000d
+k destroy null st=0xc0000008
+k destroy key st=0xc0000008
+k destroykey secret st=0xc0000008
+k destroy s2 st=0x00000000
+k import p256 i2 len=104 st=0x00000000
+k agree p256 i2 r st=0x00000000
+k destroy i2 st=0x00000000
+k raw after destroy st=0x00000000 cb=0x20 out=de42944bd064248103ce7dce9e8eef2f206525e1e01631d1afedf6426b0f84d6
+k import ecdh i len=104 st=0xc000000d
+k ecdh ikey nokey
+k ecdh i pub st=0xc0000008 cb=0xdead out=
+k ecdh i priv st=0xc0000008 cb=0xdead out=
+k ecdh i fullpub st=0xc0000008 cb=0xdead out=
+k agree ecdh i r st=0xc0000008
+k raw ecdh i r st=0xc0000008 cb=0xdead out=
+k import ecdh i named len=104 st=0x00000000
+k ecdh i named pub st=0x00000000 cb=0x48 out=45434b3120000000dad0b65394221cf9b051e1feca5787d098dfe637fc90b9ef945d0c37725811805271a0461cdb8252d61f1c456fa3e59ab1f45b33accf5f58389e0577b8990bb3
+k import ecdh384 i generic len=152 st=0x00000000
+k ecdh384 i pub st=0x00000000 cb=0x68 out=45434b3330000000667842d7d180ac2cde6f74f37551f55755c7645c20ef73e31634fe72b4c55ee6de3ac808acb4bdb4c88732aee95f41aa9482ed1fc0eeb9cafc4984625ccfc23f65032149e0e144ada024181535a0f38eeb9fcff3c2c947dae69b4c634573a81c
+prop k ecdh384 ikey ECCCurveName null st=0x00000000 cb=0x12 full st=0x00000000 cb=0x12 data=6e0069007300740050003300380034000000 small st=0xc0000023 cb=0x12
+k import p256 fullpriv len=321 st=0x00000000
+k p256 fullpriv back st=0x00000000 cb=0x68 out=45434b3220000000dad0b65394221cf9b051e1feca5787d098dfe637fc90b9ef945d0c37725811805271a0461cdb8252d61f1c456fa3e59ab1f45b33accf5f58389e0577b8990bb3c88f01f510d9ac3f70a292daa2316de544e9aab8afe84049c62a9c57862d1433
+k import ecdh fullpriv len=321 st=0x00000000
+k ecdh fullpriv back st=0x00000000 cb=0x68 out=45434b3220000000dad0b65394221cf9b051e1feca5787d098dfe637fc90b9ef945d0c37725811805271a0461cdb8252d61f1c456fa3e59ab1f45b33accf5f58389e0577b8990bb3c88f01f510d9ac3f70a292daa2316de544e9aab8afe84049c62a9c57862d1433
+prop k ecdh fullkey ECCCurveName null st=0xc000000d cb=0xdead full st=0xc000000d cb=0xdead
+k import p256 fullpriv as priv len=321 st=0xc000000d
+k import p384 i len=152 st=0x00000000
+k import p384 rpub len=104 st=0x00000000
+prop k p384 ikey ObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k p384 ikey KeyLengths null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k p384 ikey KeyLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=80010000 small st=0xc0000023 cb=0x4
+prop k p384 ikey KeyStrength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=80010000 small st=0xc0000023 cb=0x4
+prop k p384 ikey AlgorithmName null st=0x00000000 cb=0x14 full st=0x00000000 cb=0x14 data=45004300440048005f0050003300380034000000 small st=0xc0000023 cb=0x14
+prop k p384 ikey ECCCurveName null st=0x00000000 cb=0x12 full st=0x00000000 cb=0x12 data=6e0069007300740050003300380034000000 small st=0xc0000023 cb=0x12
+prop k p384 ikey ECCParameters null st=0x00000000 cb=0x13d full st=0x00000000 cb=0x13d data=01000000010000000000000030000000300000000100000000000000fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffeffffffff0000000000000000fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffeffffffff0000000000000000fffffffcb3312fa7e23ee7e4988e056be3f82d19181d9c6efe8141120314088f5013875ac656398d8a2ed19d2a85c8edd3ec2aefaa87ca22be8b05378eb1c71ef320ad746e1d3b628ba79b9859f741e082542a385502f25dbf55296c3a545e3872760ab73617de4a96262c6f5d9e98bf9292dc29f8f41dbd289a147ce9da3113b5f0b8c00a60b1ce1d7e819d7a431d7c90ea0e5fffffffffffffffffffffffffffffffffffffffffffffffffc7634d81f4372ddf581a0db248b0a77aecec196accc5297301 small st=0xc0000023 cb=0x13d
+prop k p384 ikey BlockLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k p384 ikey ChainingMode null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k p384 ikey PaddingSchemes null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k p384 ikey DHParameters null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k p384 ikey KeyObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k p384 ikey Bogus null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+k p384 i pub st=0x00000000 cb=0x68 out=45434b3330000000667842d7d180ac2cde6f74f37551f55755c7645c20ef73e31634fe72b4c55ee6de3ac808acb4bdb4c88732aee95f41aa9482ed1fc0eeb9cafc4984625ccfc23f65032149e0e144ada024181535a0f38eeb9fcff3c2c947dae69b4c634573a81c
+k p384 i priv st=0x00000000 cb=0x98 out=45434b3430000000667842d7d180ac2cde6f74f37551f55755c7645c20ef73e31634fe72b4c55ee6de3ac808acb4bdb4c88732aee95f41aa9482ed1fc0eeb9cafc4984625ccfc23f65032149e0e144ada024181535a0f38eeb9fcff3c2c947dae69b4c634573a81c099f3c7034d4a2c699884d73a375a67f7624ef7c6b3c0f160647b67414dce655e35b538041e649ee3faef896783ab194
+k p384 i fullpub st=0x00000000 cb=0x1a1 out=45434b3301000000010000000000000030000000300000000100000000000000fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffeffffffff0000000000000000fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffeffffffff0000000000000000fffffffcb3312fa7e23ee7e4988e056be3f82d19181d9c6efe8141120314088f5013875ac656398d8a2ed19d2a85c8edd3ec2aefaa87ca22be8b05378eb1c71ef320ad746e1d3b628ba79b9859f741e082542a385502f25dbf55296c3a545e3872760ab73617de4a96262c6f5d9e98bf9292dc29f8f41dbd289a147ce9da3113b5f0b8c00a60b1ce1d7e819d7a431d7c90ea0e5fffffffffffffffffffffffffffffffffffffffffffffffffc7634d81f4372ddf581a0db248b0a77aecec196accc5297301667842d7d180ac2cde6f74f37551f55755c7645c20ef73e31634fe72b4c55ee6de3ac808acb4bdb4c88732aee95f41aa9482ed1fc0eeb9cafc4984625ccfc23f65032149e0e144ada024181535a0f38eeb9fcff3c2c947dae69b4c634573a81c
+k agree p384 i r st=0x00000000
+k p384 raw st=0x00000000 cb=0x30 out=4697f570a2d4f59cd0e9b969551303d6c4c556717e28217518472e426f920a9dcb92d53f2404d6932d9679c231731811
+k p384 hash st=0x00000000 cb=0x14 out=a860a27758e733a25830af72dc58ee42570d9daf
+k p384 hmac st=0x00000000 cb=0x30 out=d5a9a2613e53841276d8004bc411a090bb0c4517f073d7b0fc9c10de84621efbb1abe0f31158e484ad58d021d1cf46c8
+k p384 concat st=0x00000000 cb=0x30 out=1279419be764d4d47394e8bd3aaa22e855573ad69577f9c9150aceb402d81c59f3f1d3f9f4f8fe13c1ac144d76208d99
+k import p521 i len=206 st=0x00000000
+k import p521 rpub len=140 st=0x00000000
+k import p521 i cb65 len=206 st=0xc000000d
+prop k p521 ikey ObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k p521 ikey KeyLengths null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k p521 ikey KeyLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=09020000 small st=0xc0000023 cb=0x4
+prop k p521 ikey KeyStrength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=09020000 small st=0xc0000023 cb=0x4
+prop k p521 ikey AlgorithmName null st=0x00000000 cb=0x14 full st=0x00000000 cb=0x14 data=45004300440048005f0050003500320031000000 small st=0xc0000023 cb=0x14
+prop k p521 ikey ECCCurveName null st=0x00000000 cb=0x12 full st=0x00000000 cb=0x12 data=6e0069007300740050003500320031000000 small st=0xc0000023 cb=0x12
+prop k p521 ikey ECCParameters null st=0x00000000 cb=0x1a9 full st=0x00000000 cb=0x1a9 data=0100000001000000000000004200000042000000010000000000000001ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff01fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffc0051953eb9618e1c9a1f929a21a0b68540eea2da725b99b315f3b8b489918ef109e156193951ec7e937b1652c0bd3bb1bf073573df883d2c34f1ef451fd46b503f0000c6858e06b70404e9cd9e3ecb662395b4429c648139053fb521f828af606b4d3dbaa14b5e77efe75928fe1dc127a2ffa8de3348b3c1856a429bf97e7e31c2e5bd66011839296a789a3bc0045c8a5fb42c7d1bd998f54449579b446817afbd17273e662c97ee72995ef42640c550b9013fad0761353c7086a272c24088be94769fd1665001fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffa51868783bf2f966b7fcc0148f709a5d03bb5c9b8899c47aebb6fb71e9138640901 small st=0xc0000023 cb=0x1a9
+prop k p521 ikey BlockLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k p521 ikey ChainingMode null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k p521 ikey PaddingSchemes null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k p521 ikey DHParameters null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k p521 ikey KeyObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k p521 ikey Bogus null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+k p521 i pub st=0x00000000 cb=0x8c out=45434b35420000000015417e84dbf28c0ad3c278713349dc7df153c897a1891bd98bab4357c9ecbee1e3bf42e00b8e380aeae57c2d107564941885942af5a7f4601723c4195d176ced3e017cae20b6641d2eeb695786d8c946146239d099e18e1d5a514c739d7cb4a10ad8a788015ac405d7799dc75e7b7d5b6cf2261a6a7f1507438bf01beb6ca3926f9582
+k p521 i priv st=0x00000000 cb=0xce out=45434b36420000000015417e84dbf28c0ad3c278713349dc7df153c897a1891bd98bab4357c9ecbee1e3bf42e00b8e380aeae57c2d107564941885942af5a7f4601723c4195d176ced3e017cae20b6641d2eeb695786d8c946146239d099e18e1d5a514c739d7cb4a10ad8a788015ac405d7799dc75e7b7d5b6cf2261a6a7f1507438bf01beb6ca3926f95820037ade9319a89f4dabdb3ef411aaccca5123c61acab57b5393dce47608172a095aa85a30fe1c2952c6771d937ba9777f5957b2639bab072462f68c27a57382d4a52
+k p521 i fullpub st=0xc0000023 cb=0x231 out=
+k p521 i fullpriv null st=0x00000000 cb=0x273
+k agree p521 i r st=0x00000000
+k p521 raw st=0x00000000 cb=0x42 out=eaddf3196d9917e4bef25131cca8a315c7b3060c81596878340a24aa4bca737e42d1049bd7b2e6e59478f90744a66f08cb21457c787c8edb8ebc5669ae797d4c1401
+k p521 hash st=0x00000000 cb=0x14 out=6d617e7b9a420715231391ef814eb381566d729d
+k p521 hmac st=0x00000000 cb=0x40 out=42d8db72b55c7e5383ed60c040b6eff0c912b6137b3d7dcb148551ba1059b72f79478ce0b0ed1f6ddc06641d319cb33fc2ef43e152aebfbc548a5d4273508b0b
+k import l p256 i len=104 st=0x00000000
+k import l p256 rpub len=72 st=0x00000000
+k l concat all st=0x00000000 cb=0x20 out=a965ad92b69c277eb676079a7fc2feb38486ee963e5f916bd20c72923f1251b9
+k l concat all again st=0xc000000d cb=0xdead out=
+k l concat all null st=0x00000000 cb=0x20 out=
+k l concat all null again st=0x00000000 cb=0x20 out=de42944bd064248103ce7dce9e8eef2f206525e1e01631d1afedf6426b0f84d6
+k l concat all 0 st=0x00000000 cb=0x20 out=
+k l concat all 0 again st=0x00000000 cb=0x20 out=de42944bd064248103ce7dce9e8eef2f206525e1e01631d1afedf6426b0f84d6
+k l concat all 16 st=0x00000000 cb=0x10 out=a965ad92b69c277eb676079a7fc2feb3
+k l concat all 16 again st=0xc000000d cb=0xdead out=
+k l concat all 31 st=0x00000000 cb=0x1f out=a965ad92b69c277eb676079a7fc2feb38486ee963e5f916bd20c72923f1251
+k l concat all 31 again st=0xc000000d cb=0xdead out=
+k l concat all 33 st=0x00000000 cb=0x21 out=a965ad92b69c277eb676079a7fc2feb38486ee963e5f916bd20c72923f1251b932
+k l concat all 33 again st=0xc000000d cb=0xdead out=
+k l concat all 100 st=0x00000000 cb=0x64 out=a965ad92b69c277eb676079a7fc2feb38486ee963e5f916bd20c72923f1251b9320800bb1007fcbe4897c3576db23179d73469e51199bba1c415fc82b79e190cf3f129e7a0a2ccb9eae22ff5cdc0b0015adcb4a059fab9567888b2d0df08786b3d52b004
+k l concat all 100 again st=0xc000000d cb=0xdead out=
+k l concat five st=0x00000000 cb=0x20 out=9be7fb2630313f29bcca1f570482caa36ae96b8926a4c604b54abd4296c7f85d
+k l concat five again st=0xc000000d cb=0xdead out=
+k l concat four st=0x00000000 cb=0x20 out=b9d0a2515bdd8af75ba48ad55efa3e6d48acf65e5503d13eac718c899ee13980
+k l concat four again st=0xc000000d cb=0xdead out=
+k l concat three st=0xc000000d cb=0xdead out=
+k l concat three again st=0x00000000 cb=0x20 out=de42944bd064248103ce7dce9e8eef2f206525e1e01631d1afedf6426b0f84d6
+k l concat hash only st=0xc000000d cb=0xdead out=
+k l concat hash only again st=0x00000000 cb=0x20 out=de42944bd064248103ce7dce9e8eef2f206525e1e01631d1afedf6426b0f84d6
+k l concat nohash st=0x00000000 cb=0x20 out=b9d0a2515bdd8af75ba48ad55efa3e6d48acf65e5503d13eac718c899ee13980
+k l concat nohash again st=0xc000000d cb=0xdead out=
+k l concat nohash all st=0x00000000 cb=0x20 out=a965ad92b69c277eb676079a7fc2feb38486ee963e5f916bd20c72923f1251b9
+k l concat nohash all again st=0xc000000d cb=0xdead out=
+k l concat nolist st=0xc000000d cb=0xdead out=
+k l concat nolist again st=0x00000000 cb=0x20 out=de42944bd064248103ce7dce9e8eef2f206525e1e01631d1afedf6426b0f84d6
+k l concat flag st=0x00000000 cb=0x20 out=b9d0a2515bdd8af75ba48ad55efa3e6d48acf65e5503d13eac718c899ee13980
+k l concat flag again st=0xc000000d cb=0xdead out=
+k l concat sha512 64 st=0x00000000 cb=0x40 out=b9d0a2515bdd8af75ba48ad55efa3e6d48acf65e5503d13eac718c899ee1398044850a4391a5cd9a388aae1fea30574a5c786586ed11736d27824f303af01110
+k l concat sha512 64 again st=0xc000000d cb=0xdead out=
+k l concat sha512 70 st=0x00000000 cb=0x46 out=b9d0a2515bdd8af75ba48ad55efa3e6d48acf65e5503d13eac718c899ee1398044850a4391a5cd9a388aae1fea30574a5c786586ed11736d27824f303af01110cec2d2226211
+k l concat sha512 70 again st=0xc000000d cb=0xdead out=
+k l concat sha512 200 st=0x00000000 cb=0xc8 out=b9d0a2515bdd8af75ba48ad55efa3e6d48acf65e5503d13eac718c899ee1398044850a4391a5cd9a388aae1fea30574a5c786586ed11736d27824f303af01110cec2d2226211fe388a98d1fc19aa7f25adddb59d231efaabac15efb1f15babeafdce6956cb03e52a4a2c94a3c144b7b9c439fe86a7983e52c8ff2ebcd7d0ce7383fdae46f9533cd4d92cf69e6bed77b05f1a87b6e1ba4834c2fa42dcf152d9e4746be768fe4ae882616420753c4c07efe9f330041cf6590f17dbe0b38eec4334e09c337b406ce851
+k l concat sha512 200 again st=0xc000000d cb=0xdead out=
+k l concat md5 st=0x00000000 cb=0x28 out=b9d0a2515bdd8af75ba48ad55efa3e6d48acf65e5503d13eac718c899ee1398044850a4391a5cd9a
+k l concat md5 again st=0xc000000d cb=0xdead out=
+k l concat order st=0x00000000 cb=0x20 out=b9d0a2515bdd8af75ba48ad55efa3e6d48acf65e5503d13eac718c899ee13980
+k l concat order again st=0xc000000d cb=0xdead out=
+k l concat twice st=0x00000000 cb=0x20 out=b9d0a2515bdd8af75ba48ad55efa3e6d48acf65e5503d13eac718c899ee13980
+k l concat twice again st=0xc000000d cb=0xdead out=
+k l concat empty st=0x00000000 cb=0x20 out=f41fec8c305dc8f3d98cf9efab5442455df9db3ba3650e4efb171919c5fd76d8
+k l concat empty again st=0xc000000d cb=0xdead out=
+k l hkdf all st=0xc000000d cb=0xdead out=
+k l hkdf all again st=0x00000000 cb=0x20 out=de42944bd064248103ce7dce9e8eef2f206525e1e01631d1afedf6426b0f84d6
+k l hkdf all 32 st=0xc000000d cb=0xdead out=
+k l hkdf all 32 again st=0x00000000 cb=0x20 out=de42944bd064248103ce7dce9e8eef2f206525e1e01631d1afedf6426b0f84d6
+k l hkdf all null st=0xc000000d cb=0xdead out=
+k l hkdf all null again st=0x00000000 cb=0x20 out=de42944bd064248103ce7dce9e8eef2f206525e1e01631d1afedf6426b0f84d6
+k l hkdf hash only st=0xc000000d cb=0xdead out=
+k l hkdf hash only again st=0x00000000 cb=0x20 out=de42944bd064248103ce7dce9e8eef2f206525e1e01631d1afedf6426b0f84d6
+k l hkdf hash salt st=0xc000000d cb=0xdead out=
+k l hkdf hash salt again st=0x00000000 cb=0x20 out=de42944bd064248103ce7dce9e8eef2f206525e1e01631d1afedf6426b0f84d6
+k l hkdf salt info st=0xc000000d cb=0xdead out=
+k l hkdf salt info again st=0x00000000 cb=0x20 out=de42944bd064248103ce7dce9e8eef2f206525e1e01631d1afedf6426b0f84d6
+k l hkdf hash info st=0xc000000d cb=0xdead out=
+k l hkdf hash info again st=0x00000000 cb=0x20 out=de42944bd064248103ce7dce9e8eef2f206525e1e01631d1afedf6426b0f84d6
+k l hkdf sha384 st=0xc000000d cb=0xdead out=
+k l hkdf sha384 again st=0x00000000 cb=0x20 out=de42944bd064248103ce7dce9e8eef2f206525e1e01631d1afedf6426b0f84d6
+k l hkdf nolist st=0xc000000d cb=0xdead out=
+k l hkdf nolist again st=0x00000000 cb=0x20 out=de42944bd064248103ce7dce9e8eef2f206525e1e01631d1afedf6426b0f84d6
+k l hkdf flag st=0xc000000d cb=0xdead out=
+k l hkdf flag again st=0x00000000 cb=0x20 out=de42944bd064248103ce7dce9e8eef2f206525e1e01631d1afedf6426b0f84d6
+k l hash sha256 st=0x00000000 cb=0x20 out=0519dc09b36efad1d00aef1d5b53b100202eb910b5de0dede75f190a357a367d
+k l hash sha256 again st=0x00000000 cb=0x20 out=de42944bd064248103ce7dce9e8eef2f206525e1e01631d1afedf6426b0f84d6
+k l hmac sha256 flag st=0x00000000 cb=0x20 out=b9c2111a0f8acbea3b0f785758a464774cb250c7095d3ce60a745f8fd616d659
+k l hmac sha256 flag again st=0x00000000 cb=0x20 out=de42944bd064248103ce7dce9e8eef2f206525e1e01631d1afedf6426b0f84d6
+k l tls default st=0x00000000 cb=0x30 out=13ea4c37e92955afb5efc0d9404c056235775ca63dd1d550cd058007802ce9247216d261b0a6c06239fbce22abd2a33c
+k l tls default again st=0x00000000 cb=0x20 out=de42944bd064248103ce7dce9e8eef2f206525e1e01631d1afedf6426b0f84d6
+k l tls proto 200 st=0x00000000 cb=0x30 out=13ea4c37e92955afb5efc0d9404c056235775ca63dd1d550cd058007802ce9247216d261b0a6c06239fbce22abd2a33c
+k l tls proto 200 again st=0x00000000 cb=0x20 out=de42944bd064248103ce7dce9e8eef2f206525e1e01631d1afedf6426b0f84d6
+k l tls proto 305 st=0x00000000 cb=0x30 out=ec19793073455e1022df974fa027de64b6fe13501ae8da3b3f086cad7b165e8be29a818109c21a62d08cf6ffa061bed5
+k l tls proto 305 again st=0x00000000 cb=0x20 out=de42944bd064248103ce7dce9e8eef2f206525e1e01631d1afedf6426b0f84d6
+k l tls proto 1234 st=0x00000000 cb=0x30 out=ec19793073455e1022df974fa027de64b6fe13501ae8da3b3f086cad7b165e8be29a818109c21a62d08cf6ffa061bed5
+k l tls proto 1234 again st=0x00000000 cb=0x20 out=de42944bd064248103ce7dce9e8eef2f206525e1e01631d1afedf6426b0f84d6
+k l tls proto fefc st=0x00000000 cb=0x30 out=ec19793073455e1022df974fa027de64b6fe13501ae8da3b3f086cad7b165e8be29a818109c21a62d08cf6ffa061bed5
+k l tls proto fefc again st=0x00000000 cb=0x20 out=de42944bd064248103ce7dce9e8eef2f206525e1e01631d1afedf6426b0f84d6
+k l tls proto fe00 st=0x00000000 cb=0x30 out=ec19793073455e1022df974fa027de64b6fe13501ae8da3b3f086cad7b165e8be29a818109c21a62d08cf6ffa061bed5
+k l tls proto fe00 again st=0x00000000 cb=0x20 out=de42944bd064248103ce7dce9e8eef2f206525e1e01631d1afedf6426b0f84d6
+k l tls proto 3ff st=0x00000000 cb=0x30 out=ec19793073455e1022df974fa027de64b6fe13501ae8da3b3f086cad7b165e8be29a818109c21a62d08cf6ffa061bed5
+k l tls proto 3ff again st=0x00000000 cb=0x20 out=de42944bd064248103ce7dce9e8eef2f206525e1e01631d1afedf6426b0f84d6
+k l tls proto long st=0xc000000d cb=0xdead out=
+k l tls proto long again st=0x00000000 cb=0x20 out=de42944bd064248103ce7dce9e8eef2f206525e1e01631d1afedf6426b0f84d6
+k l tls sha384 noproto st=0x00000000 cb=0x30 out=13ea4c37e92955afb5efc0d9404c056235775ca63dd1d550cd058007802ce9247216d261b0a6c06239fbce22abd2a33c
+k l tls sha384 noproto again st=0x00000000 cb=0x20 out=de42944bd064248103ce7dce9e8eef2f206525e1e01631d1afedf6426b0f84d6
+k import l p256 zero xy len=104 st=0x00000000
+k l p256 zero xy pub st=0x00000000 cb=0x48 out=45434b3120000000dad0b65394221cf9b051e1feca5787d098dfe637fc90b9ef945d0c37725811805271a0461cdb8252d61f1c456fa3e59ab1f45b33accf5f58389e0577b8990bb3
+k import l p256 zero x len=104 st=0xc000000d
+k l p256 zero x pub st=0xc0000008 cb=0xdead out=
+k import l p256 zero xy novalid len=104 st=0x00000000
+k l p256 zero xy novalid pub st=0x00000000 cb=0x48 out=45434b3120000000dad0b65394221cf9b051e1feca5787d098dfe637fc90b9ef945d0c37725811805271a0461cdb8252d61f1c456fa3e59ab1f45b33accf5f58389e0577b8990bb3
+k gen l ecdh 0 st=0x00000000
+set l ecdh key nonul st=0xc000000d
+k fin l ecdh nonul st=0xc000000d
+prop l ecdh nonul ECCCurveName null st=0xc000000d cb=0xdead full st=0xc000000d cb=0xdead
+k gen l ecdh 0 b st=0x00000000
+set l ecdh key empty st=0xc000000d
+set l ecdh key brainpoolP256r1 st=0x00000000
+k fin l ecdh brainpool st=0x00000000
+k l ecdh brainpool pub st=0x00000000 cb=0x48 out=45434b5020000000
+k import m p384 i len=152 st=0x00000000
+k import m p384 rpub len=104 st=0x00000000
+k import m p521 i len=206 st=0x00000000
+k import m p521 rpub len=140 st=0x00000000
+k m p384 concat sha256 st=0x00000000 cb=0x30 out=1279419be764d4d47394e8bd3aaa22e855573ad69577f9c9150aceb402d81c59f3f1d3f9f4f8fe13c1ac144d76208d99
+k m p384 concat sha256 again st=0xc000000d cb=0xdead out=
+k m p384 concat nohash st=0x00000000 cb=0x30 out=1279419be764d4d47394e8bd3aaa22e855573ad69577f9c9150aceb402d81c59f3f1d3f9f4f8fe13c1ac144d76208d99
+k m p384 concat nohash again st=0xc000000d cb=0xdead out=
+k m p521 concat sha256 st=0x00000000 cb=0x40 out=ffb26379401f49d44d785849455856fed428a1956413fa98cbc7395853eac8b68eac118b2157a7ebd80c8d3ea3522a946d6393aa7333dd41ae7c200be94a23a9
+k m p521 concat sha256 again st=0xc000000d cb=0xdead out=
+k m p521 concat nohash st=0x00000000 cb=0x40 out=ffb26379401f49d44d785849455856fed428a1956413fa98cbc7395853eac8b68eac118b2157a7ebd80c8d3ea3522a946d6393aa7333dd41ae7c200be94a23a9
+k m p521 concat nohash again st=0xc000000d cb=0xdead out=
+k m p521 concat sha384 st=0x00000000 cb=0x40 out=ffb26379401f49d44d785849455856fed428a1956413fa98cbc7395853eac8b68eac118b2157a7ebd80c8d3ea3522a946d6393aa7333dd41ae7c200be94a23a9
+k m p521 concat sha384 again st=0xc000000d cb=0xdead out=
+k import m p256 rpub y wrong novalid len=72 st=0x00000000
+k import m p256 i len=104 st=0x00000000
+k agree m p256 i offcurve st=0x00000000
+k m offcurve raw st=0x00000000 cb=0x20 out=f970936424908f4e528aef3e5856f7869268cee00698d7b6c9a76e981b47413d
+k m offcurve pub st=0x00000000 cb=0x48 out=45434b3120000000d12dfb5289c8d4f81208b70270398c342296970a0bccb74c736fc7554494bf6356fbf3ca366cc23e8157854c13c58d6aac23f046ada30f8353e74f33039872aa
+k import m p256 i d wrong novalid len=104 st=0x00000000
+k import m p256 rpub len=72 st=0x00000000
+k agree m p256 dwrong r st=0x00000000
+k m dwrong raw st=0x00000000 cb=0x20 out=c724a8e31593d1189982476547837576eb610f54fad7e93e12e38a9d7344e820
+k m dwrong priv st=0x00000000 cb=0x68 out=45434b3220000000dad0b65394221cf9b051e1feca5787d098dfe637fc90b9ef945d0c37725811805271a0461cdb8252d61f1c456fa3e59ab1f45b33accf5f58389e0577b8990bb3c88f01f510d9ac3f70a292daa2316de544e9aab8afe84049c62a9c57862d1432
+k import m p256 i as genpub len=104 st=0xc000000d
+k import m p256 rpub generic magic len=72 st=0x00000000
+k gen m ecdh 0 st=0x00000000
+prop m ecdh nocurve ObjectLength null st=0xc000000d cb=0xdead full st=0xc000000d cb=0xdead
+prop m ecdh nocurve KeyLengths null st=0xc000000d cb=0xdead full st=0xc000000d cb=0xdead
+prop m ecdh nocurve KeyLength null st=0xc000000d cb=0xdead full st=0xc000000d cb=0xdead
+prop m ecdh nocurve KeyStrength null st=0xc000000d cb=0xdead full st=0xc000000d cb=0xdead
+prop m ecdh nocurve AlgorithmName null st=0x00000000 cb=0xa full st=0x00000000 cb=0xa data=45004300440048000000 small st=0xc0000023 cb=0xa
+prop m ecdh nocurve ECCCurveName null st=0xc000000d cb=0xdead full st=0xc000000d cb=0xdead
+prop m ecdh nocurve ECCParameters null st=0xc000000d cb=0xdead full st=0xc000000d cb=0xdead
+prop m ecdh nocurve BlockLength null st=0xc000000d cb=0xdead full st=0xc000000d cb=0xdead
+prop m ecdh nocurve ChainingMode null st=0xc000000d cb=0xdead full st=0xc000000d cb=0xdead
+prop m ecdh nocurve PaddingSchemes null st=0xc000000d cb=0xdead full st=0xc000000d cb=0xdead
+prop m ecdh nocurve DHParameters null st=0xc000000d cb=0xdead full st=0xc000000d cb=0xdead
+prop m ecdh nocurve KeyObjectLength null st=0xc000000d cb=0xdead full st=0xc000000d cb=0xdead
+prop m ecdh nocurve Bogus null st=0xc000000d cb=0xdead full st=0xc000000d cb=0xdead
+k m ecdh nocurve pub st=0xc000000d cb=0xdead out=
+k open DH st=0x00000000
+k open DH b st=0x00000000
+k open dh st=0xc000000d
+prop k DH ObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k DH KeyLengths null st=0x00000000 cb=0xc full st=0x00000000 cb=0xc data=000200000010000008000000 small st=0xc0000023 cb=0xc
+prop k DH KeyLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k DH KeyStrength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k DH AlgorithmName null st=0x00000000 cb=0x6 full st=0x00000000 cb=0x6 data=440048000000 small st=0xc0000023 cb=0x6
+prop k DH ECCCurveName null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k DH ECCParameters null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k DH BlockLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k DH ChainingMode null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k DH PaddingSchemes null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k DH DHParameters null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k DH KeyObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k DH Bogus null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k pseudo DH ObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k pseudo DH KeyLengths null st=0x00000000 cb=0xc full st=0x00000000 cb=0xc data=000200000010000008000000 small st=0xc0000023 cb=0xc
+prop k pseudo DH KeyLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k pseudo DH KeyStrength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k pseudo DH AlgorithmName null st=0x00000000 cb=0x6 full st=0x00000000 cb=0x6 data=440048000000 small st=0xc0000023 cb=0x6
+prop k pseudo DH ECCCurveName null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k pseudo DH ECCParameters null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k pseudo DH BlockLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k pseudo DH ChainingMode null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k pseudo DH PaddingSchemes null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k pseudo DH DHParameters null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k pseudo DH KeyObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k pseudo DH Bogus null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+k gen dh 1024 st=0x00000000
+prop k dh genkey ObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k dh genkey KeyLengths null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k dh genkey KeyLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=00040000 small st=0xc0000023 cb=0x4
+prop k dh genkey KeyStrength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=00040000 small st=0xc0000023 cb=0x4
+prop k dh genkey AlgorithmName null st=0x00000000 cb=0x6 full st=0x00000000 cb=0x6 data=440048000000 small st=0xc0000023 cb=0x6
+prop k dh genkey ECCCurveName null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k dh genkey ECCParameters null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k dh genkey BlockLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k dh genkey ChainingMode null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k dh genkey PaddingSchemes null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k dh genkey DHParameters null st=0x00000000 cb=0x10c full st=0xc0000008 cb=0x10c
+prop k dh genkey KeyObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k dh genkey Bogus null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+k fin dh 1024 noparams st=0x00000000
+prop k dh finkey ObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k dh finkey KeyLengths null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k dh finkey KeyLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=00040000 small st=0xc0000023 cb=0x4
+prop k dh finkey KeyStrength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=00040000 small st=0xc0000023 cb=0x4
+prop k dh finkey AlgorithmName null st=0x00000000 cb=0x6 full st=0x00000000 cb=0x6 data=440048000000 small st=0xc0000023 cb=0x6
+prop k dh finkey ECCCurveName null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k dh finkey ECCParameters null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k dh finkey BlockLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k dh finkey ChainingMode null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k dh finkey PaddingSchemes null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k dh finkey DHParameters null st=0x00000000 cb=0x10c full st=0x00000000 cb=0x10c data=0c0100004448504d80000000e4645b4df18cbc1ec8ff9db09763cf49dadf2bd4d4f67574fd6ced638bc299cfe62e8b5953aa90a8ecd23167096069eb3446caf6b44b13bfb34b7a0ff93a50977fd88ef05e58b3d2e4b6a19ac09873f2a646f9d865c5b202730cf236b20ede01229f99ff87ab869ad2f1131344b50deb439032ecadb8f83caf61c6a359f11c67d422cb0e1183fc75e0de62f269044af2d2a289e81f7bf109711d7535d2d29f9afad5fa31e734327eeacff6b9b7b31fd7c86960e74c38ab81cc1f2e07d45c7e259875642b8d2daa82620b711614d643e0c7601a2be0bba39ffa91729e02ff90ca134556fe529bc94babd3b9cecc8700cbc398e8d7886d50d79e7d71b2bfdbe26b small st=0xc0000023 cb=0x10c
+prop k dh finkey KeyObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k dh finkey Bogus null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+k dh noparams pub st=0x00000000 cb=0x188 out=4448504280000000e4645b4d
+k gen dh 511 st=0xc000000d
+k gen dh 448 st=0xc000000d
+k gen dh 512 st=0x00000000
+k fin dh 512 st=0x00000000
+k gen dh 520 st=0x00000000
+k gen dh 768 st=0x00000000
+k fin dh 768 st=0x00000000
+k gen dh 4160 st=0xc000000d
+k gen dh 0 st=0x00000000
+k gen dh 2048 st=0x00000000
+k fin dh 2048 st=0x00000000
+k dh 2048 pub st=0x00000000 cb=0x308 out=4448504200010000ffffffff
+set k DH b params st=0xc00000bb
+set k pseudo DH params st=0xc0000022
+prop k DH b DHParameters null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+k gen dh b 2048 st=0x00000000
+k gen dh b 1024 st=0x00000000
+k fin dh b 1024 st=0x00000000
+k dh a priv st=0x00000000 cb=0x208 out=4448505680000000d45183312f9c97b3f0afbed0dc7ccdc589b3554016bfd0aff5bd9a049c67687f64b15aaed9413cc5d74cb1392785b664c63cf1ec0ab88eb8b99644186096f6eca4cbc1c836293212bc1efde88711a06b4b5a6d9bd0993031948329b2d852d1c4231b13cf64e8166d3fa99e296cd2bf4e7f3d1c5bbcc213db1971caf04c21cefb66d01153056dcbdd91c98594d83775fc2a92792790828c80e54f1fc4acb78a1861f9055b219b919e0290465a90966ec087bb91b6a8efb0f12c4e3cf8842841be33a94e6d72cee554cfbf7be632f5af1b8cc659086521f5cea3850c433b1919bc79268d75b9bf3b32ac48730c3ee3ed692a9f34d886a02f441fc6b0ad767ce043b80fed97a3522d969e7723d29fdc496d87dae211d47bae5c7c6ecc53600cc2f9bfd88dd32882712d516be186734a784c141eae115d5759560fb609ab3da9fc30bdf573105fe03b463f3b4c05d392ccad297ea6fa9992aea628a788ce2882ac231d0c16677f5af97d8e2d75294d4671d4ea7d0e030c05b6a19930cb2a9ab6354a00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000059685c06d66cdde0b21dd17ce3ecdf9b3cc6fdac
+k gen dh 1024 b st=0x00000000
+set k dh key params short st=0xc0000023
+set k dh key params magic st=0xc000000d
+set k dh key params st=0x00000000
+prop k dh paramkey DHParameters null st=0x00000000 cb=0x10c full st=0x00000000 cb=0x10c data=0c0100004448504d80000000ffffffffffffffffc90fdaa22168c234c4c6628b80dc1cd129024e088a67cc74020bbea63b139b22514a08798e3404ddef9519b3cd3a431b302b0a6df25f14374fe1356d6d51c245e485b576625e7ec6f44c42e9a637ed6b0bff5cb6f406b7edee386bfb5a899fa5ae9f24117c4b1fe649286651ece65381ffffffffffffffff0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002 small st=0xc0000023 cb=0x10c
+k fin dh 1024 b st=0x00000000
+prop k dh bkey ObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k dh bkey KeyLengths null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k dh bkey KeyLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=00040000 small st=0xc0000023 cb=0x4
+prop k dh bkey KeyStrength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=00040000 small st=0xc0000023 cb=0x4
+prop k dh bkey AlgorithmName null st=0x00000000 cb=0x6 full st=0x00000000 cb=0x6 data=440048000000 small st=0xc0000023 cb=0x6
+prop k dh bkey ECCCurveName null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k dh bkey ECCParameters null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k dh bkey BlockLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k dh bkey ChainingMode null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k dh bkey PaddingSchemes null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k dh bkey DHParameters null st=0x00000000 cb=0x10c full st=0x00000000 cb=0x10c data=0c0100004448504d80000000ffffffffffffffffc90fdaa22168c234c4c6628b80dc1cd129024e088a67cc74020bbea63b139b22514a08798e3404ddef9519b3cd3a431b302b0a6df25f14374fe1356d6d51c245e485b576625e7ec6f44c42e9a637ed6b0bff5cb6f406b7edee386bfb5a899fa5ae9f24117c4b1fe649286651ece65381ffffffffffffffff0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002 small st=0xc0000023 cb=0x10c
+prop k dh bkey KeyObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k dh bkey Bogus null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+k dh b priv st=0x00000000 cb=0x208 out=4448505680000000ffffffffffffffffc90fdaa22168c234c4c6628b80dc1cd129024e088a67cc74020bbea63b139b22514a08798e3404ddef9519b3cd3a431b302b0a6df25f14374fe1356d6d51c245e485b576625e7ec6f44c42e9a637ed6b0bff5cb6f406b7edee386bfb5a899fa5ae9f24117c4b1fe649286651ece65381ffffffffffffffff000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000265692b242f713d57d6e0eabde31749c0808aa841c4028775dad7495af695cb777193bc576c4ca0474d1a5e9c71695d92252b023a0ea5c32355954932e46470d20f984a3e4fa0acd8b04fc465aac9dd76cc14af3b46ffd874b8de1ad388c02089ccb20562d411cbb42f484300b25ac8f19b8daec68f88a6a7595fb316f5238c7c6788c43bb80ded574a760f817da1f36a61c4018b9ed92b5434eb3732daf4d26d7277268f77f740148c7662bea1eb2fa46cfe230934a356fcf909b553320809e3448816d57a1e994286f62be2274d2e0c814cbaa602e0c25efae3ab993dc134fb4fc689e0ea1fb5c0e736aa2ba323e9a32dddf3a45bacdd18555d32f7cd525b1b
+k dh b pub null st=0x00000000 cb=0x188
+k dh b genpub st=0x00000000 cb=0x188 out=4448504280000000ffffffff
+k dh b genpriv st=0x00000000 cb=0x208 out=4448505680000000ffffffff
+k dh b eccpub st=0xc00000bb cb=0xdead out=
+k import dh b pub len=392 st=0x00000000
+k dh bpub priv st=0xc000000d cb=0xdead out=
+k agree dh a b st=0x00000000
+k agree dh b a st=0x00000000
+k same dh st=0x00000000/0x00000000 cb=0x80 same=1
+k agree dh a c st=0xc000000d
+k dh raw st=0x00000000 cb=0x80 out=0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+k dh hash st=0x00000000 cb=0x14 out=0ae4f711ef5d6e9d26c611fd2c8c8ac45ecbf9e7
+k dh hmac st=0x00000000 cb=0x20 out=a489834a7cd521f57eeae8af4d31d75986a3700ad45dd9929d17cbb5f179c026
+k dh concat st=0x00000000 cb=0x20 out=84ba299f0e74c65f4cb1a69d72f6827193dc5b21e9b0bb45eea93eefbdd617af
+k dh tls st=0xc000000d cb=0xdead out=
+k import dh a priv len=520 st=0x00000000
+prop k dh importkey ObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k dh importkey KeyLengths null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k dh importkey KeyLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=00040000 small st=0xc0000023 cb=0x4
+prop k dh importkey KeyStrength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=00040000 small st=0xc0000023 cb=0x4
+prop k dh importkey AlgorithmName null st=0x00000000 cb=0x6 full st=0x00000000 cb=0x6 data=440048000000 small st=0xc0000023 cb=0x6
+prop k dh importkey ECCCurveName null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k dh importkey ECCParameters null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k dh importkey BlockLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k dh importkey ChainingMode null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k dh importkey PaddingSchemes null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k dh importkey DHParameters null st=0x00000000 cb=0x10c full st=0x00000000 cb=0x10c data=0c0100004448504d80000000d45183312f9c97b3f0afbed0dc7ccdc589b3554016bfd0aff5bd9a049c67687f64b15aaed9413cc5d74cb1392785b664c63cf1ec0ab88eb8b99644186096f6eca4cbc1c836293212bc1efde88711a06b4b5a6d9bd0993031948329b2d852d1c4231b13cf64e8166d3fa99e296cd2bf4e7f3d1c5bbcc213db1971caf04c21cefb66d01153056dcbdd91c98594d83775fc2a92792790828c80e54f1fc4acb78a1861f9055b219b919e0290465a90966ec087bb91b6a8efb0f12c4e3cf8842841be33a94e6d72cee554cfbf7be632f5af1b8cc659086521f5cea3850c433b1919bc79268d75b9bf3b32ac48730c3ee3ed692a9f34d886a02f441fc6b0ad767ce043 small st=0xc0000023 cb=0x10c
+prop k dh importkey KeyObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop k dh importkey Bogus null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+k import dh a priv as pub len=520 st=0xc000000d
+k import dh a priv short len=519 st=0xc000000d
+k import dh a priv x wrong len=520 st=0x00000000
+k import dh a priv x wrong novalid len=520 st=0x00000000
+k import dh a priv into ecdh len=520 st=0xc00000bb
 done

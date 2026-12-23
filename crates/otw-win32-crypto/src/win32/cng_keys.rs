@@ -492,7 +492,7 @@ pub fn bytes(memory: &mut dyn GuestMemory, va: u32, len: u32) -> Vec<u8> {
     memory.read_bytes(va, len as usize).unwrap_or_default()
 }
 
-fn wide_z(memory: &mut dyn GuestMemory, va: u32) -> String {
+pub(crate) fn wide_z(memory: &mut dyn GuestMemory, va: u32) -> String {
     if va == 0 {
         return String::new();
     }
@@ -506,11 +506,11 @@ fn wide_n(memory: &mut dyn GuestMemory, va: u32, len: u32) -> String {
     String::from_utf16_lossy(&units)
 }
 
-fn wide_bytes(text: &str) -> Vec<u8> {
+pub(crate) fn wide_bytes(text: &str) -> Vec<u8> {
     text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect()
 }
 
-fn dwords(values: &[u32]) -> Vec<u8> {
+pub(crate) fn dwords(values: &[u32]) -> Vec<u8> {
     values.iter().flat_map(|v| v.to_le_bytes()).collect()
 }
 
@@ -525,7 +525,8 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "BCryptEncrypt" | "BCryptDecrypt" => 10,
         // cIterations a ULONGLONG: two slots (x64.rs splits it).
         "BCryptDeriveKeyPBKDF2" => 10,
-        _ => return None,
+        // Key agreement (#1701).
+        _ => return crate::win32::cng_agree::arg_count(name),
     })
 }
 
@@ -534,6 +535,9 @@ pub fn arg_count(name: &str) -> Option<usize> {
 /// handles and arguments that are this module's).
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<u32> {
     if let Some(status) = crate::win32::cng_hmac::call(ctx, memory, name, args) {
+        return Some(status);
+    }
+    if let Some(status) = crate::win32::cng_agree::call(ctx, memory, name, args) {
         return Some(status);
     }
     Some(match name {
@@ -591,6 +595,9 @@ fn open(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -> Option<
 /// A property's value: of a provider, a key or a hash object made here.
 fn property(ctx: &ApiContext, memory: &dyn GuestMemory, handle: u32, name: &str) -> Option<Result<Vec<u8>, u32>> {
     let x64 = x64(memory);
+    if let Some(value) = crate::win32::cng_agree::property(ctx, handle, name) {
+        return Some(value);
+    }
     if let Some(key) = key(ctx, handle) {
         let c = key.cipher;
         let value = match name {
@@ -678,6 +685,9 @@ fn set_property(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) ->
     }
     let name = wide_z(memory, args[1]);
     let (va, len) = (args[2], args[3]);
+    if let Some(status) = crate::win32::cng_agree::set_property(ctx, memory, args[0], &name, va, len) {
+        return status;
+    }
     let dword = |memory: &mut dyn GuestMemory| if len == 4 { memory.read_u32(va) } else { None };
     if let Some(mut k) = key(ctx, args[0]) {
         let status = match name.as_str() {
@@ -1096,7 +1106,7 @@ const KDF_ITERATION_COUNT: u32 = 16;
 const KDF_HKDF_INFO: u32 = 20;
 
 /// A BCryptBufferDesc's buffers: (type, bytes).
-fn parameters(memory: &mut dyn GuestMemory, desc: u32) -> Vec<(u32, Vec<u8>)> {
+pub(crate) fn parameters(memory: &mut dyn GuestMemory, desc: u32) -> Vec<(u32, Vec<u8>)> {
     if desc == 0 {
         return Vec::new();
     }
