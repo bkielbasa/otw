@@ -328,7 +328,7 @@ pub(crate) fn post(ctx: &ApiContext, memory: &mut dyn GuestMemory, port: u32, by
 /// (STATUS_BUFFER_OVERFLOW) ERROR_MORE_DATA, one an ICMP port unreachable
 /// ended (STATUS_PORT_UNREACHABLE) ERROR_PORT_UNREACHABLE; a ConnectEx that
 /// timed out (STATUS_IO_TIMEOUT, not measured) ERROR_SEM_TIMEOUT.
-fn socket_error(status: u64) -> Option<u32> {
+pub(crate) fn socket_error(status: u64) -> Option<u32> {
     match status {
         0xC000_020D => Some(64),
         0xC000_0241 => Some(1236),

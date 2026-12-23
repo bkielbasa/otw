@@ -90,6 +90,9 @@ pub struct Due {
     /// Queued by NtQueueApcThread: its second and third arguments
     /// (`routine(argument, second, third)`).
     pub native: Option<[u64; 2]>,
+    /// An I/O completion routine's fourth argument (WinSock's dwFlags,
+    /// #1530): `routine(argument, second, third, fourth)`.
+    pub fourth: Option<u64>,
 }
 
 /// A call QueueUserAPC queued to a thread.
@@ -99,6 +102,7 @@ struct Queued {
     routine: u64,
     argument: u64,
     native: Option<[u64; 2]>,
+    fourth: Option<u64>,
 }
 
 /// The timers of a process that have completion routines, and the calls
@@ -142,13 +146,34 @@ enum Back {
 impl Apcs {
     /// QueueUserAPC: `routine(argument)` on `thread`'s next alertable wait.
     pub fn queue(&mut self, thread: u32, routine: u64, argument: u64) {
-        self.queued.push_back(Queued { thread, routine, argument, native: None });
+        self.queued.push_back(Queued { thread, routine, argument, native: None, fourth: None });
     }
 
     /// NtQueueApcThread: `routine(first, second, third)` on `thread`'s next
     /// alertable wait, in turn with QueueUserAPC's.
     pub fn queue_native(&mut self, thread: u32, routine: u64, [first, second, third]: [u64; 3]) {
-        self.queued.push_back(Queued { thread, routine, argument: first, native: Some([second, third]) });
+        self.queued.push_back(Queued { thread, routine, argument: first, native: Some([second, third]), fourth: None });
+    }
+
+    /// An I/O completion routine (#1530): `routine(args...)` on `thread`'s
+    /// next alertable wait, in turn with QueueUserAPC's: ReadFileEx's
+    /// three arguments, WinSock's four.
+    pub fn queue_routine(&mut self, thread: u32, routine: u64, args: &[u64]) {
+        let arg = |i: usize| args.get(i).copied().unwrap_or(0);
+        let fourth = (args.len() > 3).then(|| arg(3));
+        self.queued.push_back(Queued { thread, routine, argument: arg(0), native: Some([arg(1), arg(2)]), fourth });
+    }
+
+    /// The calls queued to `thread`, in order: each routine and its
+    /// arguments (what a test looks at before an alertable wait makes them).
+    pub fn queued_to(&self, thread: u32) -> Vec<(u64, Vec<u64>)> {
+        let calls = self.queued.iter().filter(|call| call.thread == thread);
+        calls
+            .map(|call| {
+                let due = Due { routine: call.routine, argument: call.argument, queued: true, native: call.native, fourth: call.fourth };
+                (call.routine, arguments(&due))
+            })
+            .collect()
     }
 
     /// The thread ended: the calls queued to it are never made.
@@ -214,7 +239,7 @@ impl Apcs {
         // Queued calls first, in the order they were queued.
         if let Some(index) = self.queued.iter().position(|call| call.thread == thread) {
             let call = self.queued.remove(index)?;
-            return Some(Due { routine: call.routine, argument: call.argument, queued: true, native: call.native });
+            return Some(Due { routine: call.routine, argument: call.argument, queued: true, native: call.native, fourth: call.fourth });
         }
         let (&timer, _) = self
             .timers
@@ -222,7 +247,7 @@ impl Apcs {
             .filter(|(_, apc)| apc.thread == thread && apc.next <= now)
             .min_by_key(|(timer, apc)| (apc.next, **timer))?;
         let apc = self.timers.get_mut(&timer)?;
-        let due = Due { routine: apc.routine, argument: apc.argument, queued: false, native: None };
+        let due = Due { routine: apc.routine, argument: apc.argument, queued: false, native: None, fourth: None };
         if apc.period == 0 {
             self.timers.remove(&timer);
         } else {
@@ -260,7 +285,7 @@ pub(crate) fn file_time_now() -> u64 {
 /// timer routine's `(argument, time low, time high)`.
 fn arguments(due: &Due) -> Vec<u64> {
     if let Some([second, third]) = due.native {
-        return vec![due.argument, second, third];
+        return [due.argument, second, third].into_iter().chain(due.fourth).collect();
     }
     if due.queued {
         return vec![due.argument];
@@ -421,7 +446,7 @@ mod tests {
         assert_eq!(apcs.take_due(2, 300), None);
         assert_eq!(apcs.next_due(1), Some(300));
         assert!(apcs.pending(1, 300));
-        assert_eq!(apcs.take_due(1, 300), Some(Due { routine: 0x1000, argument: 7, queued: false, native: None }));
+        assert_eq!(apcs.take_due(1, 300), Some(Due { routine: 0x1000, argument: 7, queued: false, native: None, fourth: None }));
         // A one-shot timer calls once.
         assert_eq!(apcs.take_due(1, 10_000), None);
         assert_eq!(apcs.next_due(1), None);

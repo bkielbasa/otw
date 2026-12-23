@@ -37,6 +37,10 @@ use crate::platform::prelude::*;
 
 use super::*;
 
+// (A file beside this one: winsock.rs stays as it was.)
+#[path = "routines.rs"]
+mod routines;
+
 const WSA_OPERATION_ABORTED: u32 = 995;
 const WSA_IO_INCOMPLETE: u32 = 996;
 const WSA_IO_PENDING: u32 = 997;
@@ -76,7 +80,7 @@ enum Tried {
 }
 
 pub(super) fn arg_count(name: &str) -> Option<usize> {
-    (name == "WSAGetOverlappedResult").then_some(5).or_else(|| super::ex::arg_count(name))
+    (name == "WSAGetOverlappedResult").then_some(5).or_else(|| super::ex::arg_count(name)).or_else(|| routines::arg_count(name))
 }
 
 /// WSASend and WSARecv with an OVERLAPPED of a socket made with
@@ -84,6 +88,10 @@ pub(super) fn arg_count(name: &str) -> Option<usize> {
 /// (`ex`, #1531); `None` for the rest (a call without one, of a socket
 /// without overlapped I/O, is done at once as before: [`gather_call`]).
 pub(super) fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32], count: usize) -> Option<ApiOutcome> {
+    // With a completion routine, and WinSock's events (#1530).
+    if let Some(outcome) = routines::dispatch(ctx, memory, name, args, count) {
+        return Some(outcome);
+    }
     if let Some(outcome) = super::ex::dispatch(ctx, memory, name, args, count) {
         return Some(outcome);
     }
@@ -332,6 +340,22 @@ pub(super) fn closed(ctx: &ApiContext, memory: &mut dyn GuestMemory, socket: u32
     crate::win32::handle_values::closed(ctx, socket);
 }
 
+/// The WinSock error of an operation that ended with `status`, as
+/// WSAGetOverlappedResult says it (and a completion routine is given it,
+/// #1530).
+pub(super) fn wsa_error(status: u64) -> u32 {
+    match status {
+        0 => 0,
+        STATUS_CANCELLED => WSA_OPERATION_ABORTED,
+        STATUS_CONNECTION_ABORTED => WSAECONNABORTED,
+        // ConnectEx's (#1531; a time-out not measured).
+        STATUS_CONNECTION_REFUSED => WSAECONNREFUSED,
+        STATUS_IO_TIMEOUT => WSAETIMEDOUT,
+        STATUS_BUFFER_OVERFLOW => WSAEMSGSIZE,
+        _ => WSAECONNRESET,
+    }
+}
+
 /// WSAGetOverlappedResult(socket, overlapped, &bytes, wait, &flags).
 fn result(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], count: usize) -> ApiOutcome {
     if !ctx.shared.borrow().ext.get::<WinSockState>().sockets.contains_key(&args[0]) {
@@ -351,16 +375,7 @@ fn result(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], count: u
             if args[4] != 0 && status != STATUS_BUFFER_OVERFLOW {
                 let _ = memory.write_u32(args[4], 0);
             }
-            let error = match status {
-                0 => 0,
-                STATUS_CANCELLED => WSA_OPERATION_ABORTED,
-                STATUS_CONNECTION_ABORTED => WSAECONNABORTED,
-                // ConnectEx's (#1531; a time-out not measured).
-                STATUS_CONNECTION_REFUSED => WSAECONNREFUSED,
-                STATUS_IO_TIMEOUT => WSAETIMEDOUT,
-                STATUS_BUFFER_OVERFLOW => WSAEMSGSIZE,
-                _ => WSAECONNRESET,
-            };
+            let error = wsa_error(status);
             set_last_error(ctx, error);
             return ApiOutcome::new(u32::from(error == 0), count);
         }

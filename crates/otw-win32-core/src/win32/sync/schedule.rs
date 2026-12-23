@@ -238,6 +238,8 @@ pub fn thread_exited(ctx: &ApiContext, thread: u32, code: u32) {
     // (Its suspend count and the registers it stopped with go: #642.)
     crate::kernel::suspend::forget(thread);
     crate::kernel::terminate::forget_thread_handles(thread);
+    // Its I/O with completion routines under way is cancelled (#1530).
+    crate::win32::io_routines::thread_ended(ctx, thread);
     {
         let mut shared = ctx.shared.borrow_mut();
         shared.sync.last_exit = Some(code);

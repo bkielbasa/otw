@@ -434,6 +434,8 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
         drop(doing);
         // Sound played meanwhile: buffers done, events set.
         crate::win32::dlls::registry::poll(ctx, &mut *memory);
+        // Completion routines of I/O that ended meanwhile (#1530).
+        crate::win32::io_routines::look(ctx, &mut *memory);
         let _ = crate::win32::console::poll(ctx, memory);
         if memory.stopping() {
             return give_way();
@@ -562,7 +564,7 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
                 crate::win32::user::IdleRound::End => return Outcome::IdleEnd,
             }
         }
-        let apcs_to_come = wait.alertable && ctx.shared.borrow().sync.apcs.next_due(thread).is_some();
+        let apcs_to_come = wait.alertable && (ctx.shared.borrow().sync.apcs.next_due(thread).is_some() || crate::win32::io_routines::busy(ctx));
         let endless = wait.deadline.is_none() && !wait.messages && !apcs_to_come && !crate::win32::dlls::registry::busy(ctx);
         // A thread alone in its process waiting for good on what nothing OTW
         // knows of will set waits, as on Windows: it no longer "succeeds"
@@ -610,7 +612,8 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
             let cap = next_apc.map_or(cap, |due| due.saturating_sub(now).min(cap));
             // Playing sound is looked at often (its events are due every
             // few milliseconds).
-            let cap = if crate::win32::dlls::registry::busy(ctx) { cap.min(3) } else { cap };
+            let busy = crate::win32::dlls::registry::busy(ctx) || (wait.alertable && crate::win32::io_routines::busy(ctx));
+            let cap = if busy { cap.min(3) } else { cap };
             let remaining = wait.deadline.map(|d| d.saturating_sub(now)).unwrap_or(cap).min(cap);
             // Until another process changes something, or a while.
             let _ = generation;

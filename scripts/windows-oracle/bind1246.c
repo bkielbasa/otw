@@ -1648,6 +1648,7 @@ static void ex1531(void)
 }
 
 static void sock1529(void);
+static void apc1530(void);
 static int sock_child(void);
 static void share1551(void);
 static int share_child(int argc, char **argv);
@@ -1663,12 +1664,18 @@ int main(int argc, char **argv)
         tf1547();
         return 0;
     }
-    if (argc > 1)
-        return sock_child();
     setvbuf(stdout, NULL, _IONBF, 0);
-    printf("ptr=%u\n", (unsigned)sizeof(void *));
     g_main = GetCurrentThreadId();
     g_event = CreateEventA(NULL, TRUE, FALSE, NULL);
+    /* (`bind1246 apc1530`: that round alone.) */
+    if (argc > 1 && !strcmp(argv[1], "apc1530")) {
+        printf("ptr=%u\n", (unsigned)sizeof(void *));
+        apc1530();
+        return 0;
+    }
+    if (argc > 1)
+        return sock_child();
+    printf("ptr=%u\n", (unsigned)sizeof(void *));
     files();
     pipes();
     sockets();
@@ -1678,6 +1685,7 @@ int main(int argc, char **argv)
     tf1547();
     sock1529();
     share1551();
+    apc1530();
     return 0;
 }
 
@@ -3025,4 +3033,790 @@ static void tf1547(void)
     DeleteFileA("tf1547.bin");
     DeleteFileA("tf1547big.bin");
     printf("tf-end\n");
+}
+
+/* Round apc1530 (#1530): completion routines. WSARecv, WSASend,
+ * WSARecvFrom, WSASendTo, WSARecvMsg, WSASendMsg and WSAIoctl with an
+ * lpCompletionRoutine, ReadFileEx and WriteFileEx of a socket, a named
+ * pipe, an anonymous pipe and a file: what the call returns (the last
+ * error set to 0xdead before, so a success that leaves it shows), when
+ * the routine runs (not in a wait that is not alertable; in SleepEx,
+ * WaitForSingleObjectEx, WaitForMultipleObjectsEx,
+ * MsgWaitForMultipleObjectsEx, WSAWaitForMultipleEvents and
+ * SignalObjectAndWait that are), with what (dwError, cbTransferred,
+ * lpOverlapped, dwFlags) and in which order; done in the call, pending
+ * then done, with an hEvent, bound to a completion port, cancelled, reset,
+ * closed under, the thread that started it ended first.
+ *
+ * Lines "apc-CASE ret= gle= n= internal= event=" then each wait,
+ * " WAIT=R took=0|1 calls=N" (took=1: 150 ms or more) and its calls,
+ * " [err=X bytes=N ov=I flags=F tid=same|other internal=X high=N
+ * gor=RET/N/GLE]": ov the index of the case's OVERLAPPED (-1 another,
+ * -2 none), flags 999 for a file routine, 998 for a QueueUserAPC call
+ * (bytes its data), gor what WSAGetOverlappedResult (of a socket) or
+ * GetOverlappedResult (of ReadFileEx/WriteFileEx's handle) said of it
+ * inside the routine. */
+#define A_MAX 16
+static struct a_call {
+    DWORD err, bytes, flags, tid, gor_ret, gor_n, gor_gle;
+    ULONGLONG internal, high;
+    LPOVERLAPPED ov;
+} a_log[A_MAX];
+static int a_n;
+static SOCKET a_sock = INVALID_SOCKET;
+static HANDLE a_handle;
+static OVERLAPPED a_ovs[4];
+static int a_ret, a_gle;
+static DWORD a_cnt, a_fl;
+
+static void a_note(DWORD err, DWORD bytes, LPOVERLAPPED ov, DWORD flags)
+{
+    struct a_call *c;
+    if (a_n >= A_MAX)
+        return;
+    c = &a_log[a_n++];
+    c->err = err;
+    c->bytes = bytes;
+    c->ov = ov;
+    c->flags = flags;
+    c->tid = GetCurrentThreadId();
+    c->internal = ov ? ov->Internal : 0;
+    c->high = ov ? ov->InternalHigh : 0;
+    c->gor_n = 0xdead;
+    c->gor_ret = 999;
+    c->gor_gle = 0;
+    if (ov && a_sock != INVALID_SOCKET) {
+        DWORD f = 0xdead;
+        c->gor_ret = WSAGetOverlappedResult(a_sock, ov, &c->gor_n, FALSE, &f);
+        c->gor_gle = c->gor_ret ? 0 : WSAGetLastError();
+    } else if (ov && a_handle) {
+        c->gor_ret = GetOverlappedResult(a_handle, ov, &c->gor_n, FALSE);
+        c->gor_gle = c->gor_ret ? 0 : GetLastError();
+    }
+}
+
+static void CALLBACK a_routine(DWORD err, DWORD bytes, LPWSAOVERLAPPED ov, DWORD flags)
+{
+    a_note(err, bytes, ov, flags);
+}
+
+static VOID CALLBACK a_file(DWORD err, DWORD bytes, LPOVERLAPPED ov)
+{
+    a_note(err, bytes, ov, 999);
+}
+
+static VOID CALLBACK a_user(ULONG_PTR data)
+{
+    a_note(0, (DWORD)data, NULL, 998);
+}
+
+static OVERLAPPED *a_ov(int i, HANDLE ev)
+{
+    ZeroMemory(&a_ovs[i], sizeof a_ovs[i]);
+    a_ovs[i].hEvent = ev;
+    return &a_ovs[i];
+}
+
+static int a_ix(LPOVERLAPPED ov)
+{
+    int i;
+    if (!ov)
+        return -2;
+    for (i = 0; i < 4; i++)
+        if (ov == &a_ovs[i])
+            return i;
+    return -1;
+}
+
+static void a_calls(void)
+{
+    int i;
+    printf(" calls=%d", a_n);
+    for (i = 0; i < a_n; i++) {
+        struct a_call *c = &a_log[i];
+        printf(" [err=0x%lx bytes=%lu ov=%d flags=%lu tid=%s internal=0x%llx high=%llu gor=%lu/%lu/%lu]", c->err, c->bytes,
+               a_ix(c->ov), c->flags, c->tid == g_main ? "same" : "other", c->internal, c->high, c->gor_ret, c->gor_n,
+               c->gor_gle);
+    }
+    a_n = 0;
+}
+
+/* A wait's result, whether it took 150 ms or more, and the calls made. */
+static void a_waited(const char *kind, DWORD w, ULONGLONG start)
+{
+    printf(" %s=%lu took=%d", kind, w, GetTickCount64() - start >= 150);
+    a_calls();
+}
+
+static void a_sleepex(DWORD ms)
+{
+    ULONGLONG t = GetTickCount64();
+    DWORD w = SleepEx(ms, TRUE);
+    a_waited("sleepex", w, t);
+}
+
+/* A wait that is not alertable (100 ms): the calls it made. */
+static void a_plain(void)
+{
+    Sleep(100);
+    printf(" sleep");
+    a_calls();
+}
+
+static void a_recv(SOCKET s, char *buf, ULONG len, OVERLAPPED *ov, LPWSAOVERLAPPED_COMPLETION_ROUTINE r)
+{
+    WSABUF b;
+    b.len = len;
+    b.buf = buf;
+    a_cnt = 0xdead;
+    a_fl = 0;
+    a_sock = s;
+    a_handle = NULL;
+    WSASetLastError(0xdead);
+    a_ret = WSARecv(s, &b, 1, &a_cnt, &a_fl, ov, r);
+    a_gle = WSAGetLastError();
+}
+
+static void a_send(SOCKET s, const char *text, OVERLAPPED *ov, LPWSAOVERLAPPED_COMPLETION_ROUTINE r)
+{
+    WSABUF b;
+    b.len = (ULONG)strlen(text);
+    b.buf = (char *)text;
+    a_cnt = 0xdead;
+    a_sock = s;
+    a_handle = NULL;
+    WSASetLastError(0xdead);
+    a_ret = WSASend(s, &b, 1, &a_cnt, 0, ov, r);
+    a_gle = WSAGetLastError();
+}
+
+static void a_line(const char *label, OVERLAPPED *ov)
+{
+    printf("apc-%s ret=%d gle=%d n=%lu", label, a_ret, a_gle, a_cnt);
+    if (ov)
+        printf(" internal=0x%llx event=%lu", (unsigned long long)ov->Internal,
+               ov->hEvent ? WaitForSingleObject(ov->hEvent, 0) : 999);
+}
+
+static void a_state(OVERLAPPED *ov)
+{
+    printf(" now internal=0x%llx high=%llu event=%lu", (unsigned long long)ov->Internal, (unsigned long long)ov->InternalHigh,
+           ov->hEvent ? WaitForSingleObject(ov->hEvent, 0) : 999);
+}
+
+/* The packet the port has (within 200 ms), if any. */
+static void a_pkt(void)
+{
+    DWORD bytes = 0xdead;
+    ULONG_PTR key = 0;
+    LPOVERLAPPED got = NULL;
+    BOOL ok = GetQueuedCompletionStatus(g_port, &bytes, &key, &got, 200);
+    if (!ok && got == NULL)
+        printf(" pkt none");
+    else
+        printf(" pkt ok=%d bytes=%lu key=0x%lx ov=%d", ok, bytes, (unsigned long)key, a_ix(got));
+}
+
+/* ReadFileEx/WriteFileEx(h, ...) with a_file. */
+static void a_rfex(HANDLE h, char *buf, DWORD len, OVERLAPPED *ov)
+{
+    a_sock = INVALID_SOCKET;
+    a_handle = h;
+    a_cnt = 0xdead;
+    SetLastError(0xdead);
+    a_ret = ReadFileEx(h, buf, len, ov, a_file);
+    a_gle = GetLastError();
+}
+
+static void a_wfex(HANDLE h, const char *text, OVERLAPPED *ov)
+{
+    a_sock = INVALID_SOCKET;
+    a_handle = h;
+    a_cnt = 0xdead;
+    SetLastError(0xdead);
+    a_ret = WriteFileEx(h, text, (DWORD)strlen(text), ov, a_file);
+    a_gle = GetLastError();
+}
+
+static struct {
+    SOCKET s;
+    int send;
+} a_thr;
+static char a_tbuf[64];
+
+/* A thread that starts a receive (or a send) with a routine and ends
+ * without waiting alertably. */
+static DWORD WINAPI a_thread(LPVOID unused)
+{
+    (void)unused;
+    if (a_thr.send)
+        a_send(a_thr.s, "thr", a_ov(0, NULL), a_routine);
+    else
+        a_recv(a_thr.s, a_tbuf, sizeof a_tbuf, a_ov(0, NULL), a_routine);
+    return 0;
+}
+
+static void apc1530(void)
+{
+    WSADATA wsa;
+    SOCKET a, c, a2, c2, s, p, u, v;
+    HANDLE ev = CreateEventA(NULL, TRUE, FALSE, NULL), ev2 = CreateEventA(NULL, TRUE, FALSE, NULL), t, srv, cli, rd, wr, f;
+    OVERLAPPED *ov;
+    struct sockaddr_in sa, from;
+    int len, fromlen;
+    char buf[64], buf2[64], path[MAX_PATH];
+    ULONGLONG start;
+    DWORD w, n, ret;
+    WSABUF b;
+    WSAMSG msg;
+    GUID g_recvmsg = WSAID_WSARECVMSG, g_sendmsg = WSAID_WSASENDMSG, g_connectex = WSAID_CONNECTEX;
+    LPFN_WSARECVMSG recvmsg_ = NULL;
+    LPFN_WSASENDMSG sendmsg_ = NULL;
+    void *fn = NULL;
+
+    WSAStartup(MAKEWORD(2, 2), &wsa);
+    if (!g_port)
+        g_port = CreateIoCompletionPort(INVALID_HANDLE_VALUE, NULL, 0, 0);
+    if (!g_listener) {
+        g_listener = socket(AF_INET, SOCK_STREAM, 0);
+        ZeroMemory(&sa, sizeof sa);
+        sa.sin_family = AF_INET;
+        sa.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        bind(g_listener, (struct sockaddr *)&sa, sizeof sa);
+        listen(g_listener, 8);
+    }
+
+    /* Done in the call: a receive of data there, a send. */
+    pair(&a, &c, 0);
+    send(c, "abc", 3, 0);
+    Sleep(100);
+    ov = a_ov(0, NULL);
+    a_recv(a, buf, sizeof buf, ov, a_routine);
+    a_line("recv-ready", ov);
+    a_plain();
+    start = GetTickCount64();
+    w = WaitForSingleObjectEx(ev, 100, FALSE);
+    a_waited("wfso-plain", w, start);
+    a_sleepex(500);
+    a_sleepex(0);
+    printf("\n");
+
+    ov = a_ov(0, NULL);
+    a_send(a, "xyz", ov, a_routine);
+    a_line("send", ov);
+    a_sleepex(500);
+    printf("\n");
+    drain(c);
+
+    /* With an event of the program's (set before the call). */
+    send(c, "def", 3, 0);
+    Sleep(100);
+    SetEvent(ev);
+    ov = a_ov(0, ev);
+    a_recv(a, buf, sizeof buf, ov, a_routine);
+    a_line("recv-ready-event", ov);
+    a_sleepex(500);
+    a_state(ov);
+    printf("\n");
+
+    /* Pending, then done: the routine waits for an alertable wait. */
+    ov = a_ov(0, NULL);
+    a_recv(a, buf, sizeof buf, ov, a_routine);
+    a_line("recv-pending", ov);
+    send(c, "later", 5, 0);
+    a_plain();
+    a_state(ov);
+    {
+        DWORD gn = 0xdead, gf = 0xdead;
+        BOOL gr = WSAGetOverlappedResult(a, ov, &gn, FALSE, &gf);
+        printf(" gor=%d/%lu/%d", gr, gn, gr ? 0 : WSAGetLastError());
+    }
+    a_sleepex(500);
+    printf("\n");
+
+    ResetEvent(ev);
+    ov = a_ov(0, ev);
+    a_recv(a, buf, sizeof buf, ov, a_routine);
+    a_line("recv-pending-event", ov);
+    send(c, "evt", 3, 0);
+    Sleep(100);
+    a_state(ov);
+    a_sleepex(500);
+    printf("\n");
+
+    /* Data comes 300 ms into the alertable wait. */
+    ov = a_ov(0, NULL);
+    a_recv(a, buf, sizeof buf, ov, a_routine);
+    a_line("recv-pending-wait", ov);
+    t = later(c, "thr");
+    a_sleepex(3000);
+    printf("\n");
+    joined(t);
+
+    /* The alertable waits, each after a send done in the call. */
+    ResetEvent(ev);
+    ov = a_ov(0, NULL);
+    a_send(a, "w1", ov, a_routine);
+    a_line("wait-wfsoex", ov);
+    start = GetTickCount64();
+    w = WaitForSingleObjectEx(ev, 1000, TRUE);
+    a_waited("wait", w, start);
+    printf("\n");
+    ov = a_ov(0, NULL);
+    a_send(a, "w2", ov, a_routine);
+    a_line("wait-wfmoex", ov);
+    start = GetTickCount64();
+    w = WaitForMultipleObjectsEx(1, &ev, FALSE, 1000, TRUE);
+    a_waited("wait", w, start);
+    printf("\n");
+    ov = a_ov(0, NULL);
+    a_send(a, "w3", ov, a_routine);
+    a_line("wait-msgwait", ov);
+    start = GetTickCount64();
+    w = MsgWaitForMultipleObjectsEx(1, &ev, 1000, QS_ALLINPUT, MWMO_ALERTABLE);
+    a_waited("wait", w, start);
+    printf("\n");
+    ov = a_ov(0, NULL);
+    a_send(a, "w4", ov, a_routine);
+    a_line("wait-wsawait", ov);
+    start = GetTickCount64();
+    w = WSAWaitForMultipleEvents(1, &ev, FALSE, 1000, TRUE);
+    a_waited("wait", w, start);
+    printf("\n");
+    ov = a_ov(0, NULL);
+    a_send(a, "w5", ov, a_routine);
+    a_line("wait-signal-and-wait", ov);
+    start = GetTickCount64();
+    w = SignalObjectAndWait(ev2, ev, 1000, TRUE);
+    a_waited("wait", w, start);
+    printf(" signalled=%lu\n", WaitForSingleObject(ev2, 0));
+    ResetEvent(ev2);
+    ov = a_ov(0, NULL);
+    a_send(a, "w6", ov, a_routine);
+    a_line("wait-msgwait-plain", ov);
+    start = GetTickCount64();
+    w = MsgWaitForMultipleObjectsEx(1, &ev, 100, QS_ALLINPUT, 0);
+    a_waited("wait", w, start);
+    a_sleepex(0);
+    printf("\n");
+    /* A signalled object and a routine to call: which wins. */
+    SetEvent(ev);
+    ov = a_ov(0, NULL);
+    a_send(a, "w7", ov, a_routine);
+    a_line("wait-signalled", ov);
+    start = GetTickCount64();
+    w = WaitForSingleObjectEx(ev, 0, TRUE);
+    a_waited("wait", w, start);
+    a_sleepex(0);
+    printf("\n");
+    ResetEvent(ev);
+    Sleep(100);
+    drain(c);
+
+    /* The order of several: a's receive, a2's, a QueueUserAPC call between
+     * their ends, a2's data first. */
+    pair(&a2, &c2, 0);
+    a_recv(a, buf, sizeof buf, a_ov(0, NULL), a_routine);
+    a_recv(a2, buf2, sizeof buf2, a_ov(1, NULL), a_routine);
+    a_sock = INVALID_SOCKET;
+    a_line("order", NULL);
+    send(c2, "two", 3, 0);
+    Sleep(100);
+    QueueUserAPC(a_user, GetCurrentThread(), 7);
+    send(c, "one", 3, 0);
+    Sleep(100);
+    a_sleepex(500);
+    printf("\n");
+
+    /* Two receives of one socket. */
+    a_recv(a, buf, 2, a_ov(0, NULL), a_routine);
+    a_recv(a, buf2, sizeof buf2, a_ov(1, NULL), a_routine);
+    a_line("two", NULL);
+    send(c, "abcd", 4, 0);
+    Sleep(100);
+    a_sleepex(500);
+    printf("\n");
+
+    /* Ended: cancelled (CancelIo, CancelIoEx), the peer's close, a reset,
+     * the socket's own close. */
+    ov = a_ov(0, NULL);
+    a_recv(a, buf, sizeof buf, ov, a_routine);
+    a_line("cancel", ov);
+    printf(" cancelio=%d", CancelIo((HANDLE)a));
+    a_plain();
+    a_state(ov);
+    a_sleepex(500);
+    printf("\n");
+    ov = a_ov(0, NULL);
+    a_recv(a, buf, sizeof buf, ov, a_routine);
+    a_line("cancelex", ov);
+    printf(" cancelioex=%d", CancelIoEx((HANDLE)a, ov));
+    a_sleepex(500);
+    printf("\n");
+
+    ov = a_ov(0, NULL);
+    a_recv(a2, buf, sizeof buf, ov, a_routine);
+    a_line("peer-close", ov);
+    closesocket(c2);
+    Sleep(100);
+    a_sleepex(500);
+    printf("\n");
+    closesocket(a2);
+
+    ov = a_ov(0, NULL);
+    a_recv(a, buf, sizeof buf, ov, a_routine);
+    a_line("reset", ov);
+    reset_socket(c);
+    Sleep(100);
+    a_sleepex(500);
+    printf("\n");
+    ov = a_ov(0, NULL);
+    a_recv(a, buf, sizeof buf, ov, a_routine);
+    a_line("reset-again", ov);
+    a_sleepex(100);
+    printf("\n");
+    ov = a_ov(0, NULL);
+    a_send(a, "x", ov, a_routine);
+    a_line("reset-send", ov);
+    a_sleepex(100);
+    printf("\n");
+    closesocket(a);
+
+    pair(&a, &c, 0);
+    ov = a_ov(0, NULL);
+    a_recv(a, buf, sizeof buf, ov, a_routine);
+    a_line("closed", ov);
+    closesocket(a);
+    a_plain();
+    a_sleepex(500);
+    printf("\n");
+    closesocket(c);
+
+    /* Bound to a completion port: refused, or a packet too? */
+    pair(&a, &c, 0x30);
+    send(c, "abc", 3, 0);
+    Sleep(100);
+    ov = a_ov(0, NULL);
+    a_recv(a, buf, sizeof buf, ov, a_routine);
+    a_line("port-ready", ov);
+    a_pkt();
+    a_sleepex(100);
+    printf("\n");
+    ov = a_ov(0, NULL);
+    a_recv(a, buf, sizeof buf, ov, a_routine);
+    a_line("port-pending", ov);
+    send(c, "abc", 3, 0);
+    a_sleepex(300);
+    a_pkt();
+    printf("\n");
+    closesocket(a);
+    closesocket(c);
+
+    /* No OVERLAPPED: the routine is not used? A socket without
+     * WSA_FLAG_OVERLAPPED. */
+    pair(&a, &c, 0);
+    send(c, "abc", 3, 0);
+    Sleep(100);
+    a_recv(a, buf, sizeof buf, NULL, a_routine);
+    a_line("no-overlapped", NULL);
+    a_sleepex(100);
+    printf("\n");
+    sync_pair(&s, &p);
+    send(p, "abc", 3, 0);
+    Sleep(100);
+    ov = a_ov(0, NULL);
+    a_recv(s, buf, sizeof buf, ov, a_routine);
+    a_line("sync-socket", ov);
+    a_sleepex(100);
+    printf("\n");
+    closesocket(s);
+    closesocket(p);
+
+    /* The thread that started it ends before an alertable wait: pending
+     * then data, and done in the call. */
+    a_thr.s = a;
+    a_thr.send = 0;
+    t = CreateThread(NULL, 0, a_thread, NULL, 0, NULL);
+    joined(t);
+    a_sock = a;
+    a_line("thread-pending", &a_ovs[0]);
+    Sleep(100);
+    a_state(&a_ovs[0]);
+    send(c, "abc", 3, 0);
+    Sleep(100);
+    a_state(&a_ovs[0]);
+    a_sleepex(100);
+    {
+        u_long avail = 0;
+        ioctlsocket(a, FIONREAD, &avail);
+        printf(" unread=%lu\n", avail);
+    }
+    a_thr.send = 1;
+    t = CreateThread(NULL, 0, a_thread, NULL, 0, NULL);
+    joined(t);
+    a_line("thread-done", &a_ovs[0]);
+    a_sleepex(100);
+    printf("\n");
+    drain(c);
+    drain(a);
+
+    /* ReadFileEx and WriteFileEx of a socket. */
+    send(c, "abc", 3, 0);
+    Sleep(100);
+    ov = a_ov(0, NULL);
+    a_rfex((HANDLE)a, buf, sizeof buf, ov);
+    a_line("rfex-ready", ov);
+    a_plain();
+    a_sleepex(500);
+    printf("\n");
+    ov = a_ov(0, ev);
+    SetEvent(ev);
+    a_rfex((HANDLE)a, buf, sizeof buf, ov);
+    a_line("rfex-pending", ov);
+    send(c, "later", 5, 0);
+    Sleep(100);
+    a_state(ov);
+    a_sleepex(500);
+    printf("\n");
+    ov = a_ov(0, NULL);
+    a_wfex((HANDLE)a, "wfex", ov);
+    a_line("wfex", ov);
+    a_sleepex(500);
+    printf("\n");
+    drain(c);
+    ov = a_ov(0, NULL);
+    a_rfex((HANDLE)a, buf, sizeof buf, ov);
+    a_line("rfex-cancel", ov);
+    CancelIo((HANDLE)a);
+    a_sleepex(500);
+    printf("\n");
+    ov = a_ov(0, NULL);
+    a_rfex((HANDLE)a, buf, sizeof buf, ov);
+    a_line("rfex-reset", ov);
+    reset_socket(c);
+    Sleep(100);
+    a_sleepex(500);
+    printf("\n");
+    ov = a_ov(0, NULL);
+    a_rfex((HANDLE)a, buf, sizeof buf, ov);
+    a_line("rfex-reset-again", ov);
+    a_sleepex(100);
+    printf("\n");
+    closesocket(a);
+
+    /* UDP: WSASendTo, WSARecvFrom (pending, a datagram longer than the
+     * buffer), WSARecvMsg, WSASendMsg, WSAIoctl. */
+    u = WSASocketA(AF_INET, SOCK_DGRAM, IPPROTO_UDP, NULL, 0, WSA_FLAG_OVERLAPPED);
+    v = WSASocketA(AF_INET, SOCK_DGRAM, IPPROTO_UDP, NULL, 0, WSA_FLAG_OVERLAPPED);
+    bind_any(u, INADDR_LOOPBACK);
+    bind_any(v, INADDR_LOOPBACK);
+    len = sizeof sa;
+    getsockname(v, (struct sockaddr *)&sa, &len);
+    b.buf = buf;
+    b.len = sizeof buf;
+    ov = a_ov(0, NULL);
+    a_sock = v;
+    a_cnt = 0xdead;
+    a_fl = 0;
+    fromlen = sizeof from;
+    WSASetLastError(0xdead);
+    a_ret = WSARecvFrom(v, &b, 1, &a_cnt, &a_fl, (struct sockaddr *)&from, &fromlen, ov, a_routine);
+    a_gle = WSAGetLastError();
+    a_line("recvfrom-pending", ov);
+    {
+        WSABUF sb;
+        OVERLAPPED *ov1 = a_ov(1, NULL);
+        sb.buf = "dgram";
+        sb.len = 5;
+        a_sock = u;
+        WSASetLastError(0xdead);
+        ret = WSASendTo(u, &sb, 1, &n, 0, (struct sockaddr *)&sa, sizeof sa, ov1, a_routine);
+        printf(" sendto=%d/%d/%lu", (int)ret, WSAGetLastError(), n);
+    }
+    Sleep(100);
+    a_sock = v;
+    a_sleepex(500);
+    printf(" fromlen=%d\n", fromlen);
+    b.len = 4;
+    ov = a_ov(0, NULL);
+    a_cnt = 0xdead;
+    a_fl = 0;
+    fromlen = sizeof from;
+    WSASetLastError(0xdead);
+    a_ret = WSARecvFrom(v, &b, 1, &a_cnt, &a_fl, (struct sockaddr *)&from, &fromlen, ov, a_routine);
+    a_gle = WSAGetLastError();
+    a_line("recvfrom-long", ov);
+    sendto(u, "123456789", 9, 0, (struct sockaddr *)&sa, sizeof sa);
+    Sleep(100);
+    a_sleepex(500);
+    printf(" flags=%lu\n", a_fl);
+
+    n = 0;
+    WSAIoctl(v, SIO_GET_EXTENSION_FUNCTION_POINTER, &g_recvmsg, sizeof g_recvmsg, &recvmsg_, sizeof recvmsg_, &n, NULL, NULL);
+    WSAIoctl(v, SIO_GET_EXTENSION_FUNCTION_POINTER, &g_sendmsg, sizeof g_sendmsg, &sendmsg_, sizeof sendmsg_, &n, NULL, NULL);
+    if (recvmsg_ && sendmsg_) {
+        b.len = sizeof buf;
+        ZeroMemory(&msg, sizeof msg);
+        msg.name = (LPSOCKADDR)&from;
+        msg.namelen = sizeof from;
+        msg.lpBuffers = &b;
+        msg.dwBufferCount = 1;
+        ov = a_ov(0, NULL);
+        a_cnt = 0xdead;
+        a_fl = 0;
+        WSASetLastError(0xdead);
+        a_ret = recvmsg_(v, &msg, &a_cnt, ov, a_routine);
+        a_gle = WSAGetLastError();
+        a_line("recvmsg-pending", ov);
+        sendto(u, "msg", 3, 0, (struct sockaddr *)&sa, sizeof sa);
+        Sleep(100);
+        a_sleepex(500);
+        printf(" msgflags=%lu namelen=%d\n", msg.dwFlags, msg.namelen);
+        {
+            WSABUF sb;
+            WSAMSG sm;
+            sb.buf = "smsg";
+            sb.len = 4;
+            ZeroMemory(&sm, sizeof sm);
+            sm.name = (LPSOCKADDR)&sa;
+            sm.namelen = sizeof sa;
+            sm.lpBuffers = &sb;
+            sm.dwBufferCount = 1;
+            ov = a_ov(0, NULL);
+            a_sock = u;
+            a_cnt = 0xdead;
+            WSASetLastError(0xdead);
+            a_ret = sendmsg_(u, &sm, 0, &a_cnt, ov, a_routine);
+            a_gle = WSAGetLastError();
+            a_line("sendmsg", ov);
+            a_sleepex(500);
+            printf("\n");
+        }
+    } else {
+        printf("apc-recvmsg none\n");
+    }
+    ov = a_ov(0, NULL);
+    a_sock = u;
+    a_cnt = 0xdead;
+    WSASetLastError(0xdead);
+    a_ret = WSAIoctl(u, SIO_GET_EXTENSION_FUNCTION_POINTER, &g_connectex, sizeof g_connectex, &fn, sizeof fn, &a_cnt, ov,
+                     a_routine);
+    a_gle = WSAGetLastError();
+    a_line("ioctl", ov);
+    printf(" fn=%d", fn != NULL);
+    a_sleepex(500);
+    printf("\n");
+    closesocket(u);
+    closesocket(v);
+
+    /* ReadFileEx and WriteFileEx of a named pipe (byte mode). */
+    srv = CreateNamedPipeA("\\\\.\\pipe\\otw-apc1530", PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED, PIPE_TYPE_BYTE, 1, 4096, 4096,
+                           0, NULL);
+    cli = CreateFileA("\\\\.\\pipe\\otw-apc1530", GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, FILE_FLAG_OVERLAPPED,
+                      NULL);
+    ConnectNamedPipe(srv, a_ov(3, NULL));
+    WriteFile(cli, "abc", 3, &n, a_ov(3, NULL));
+    Sleep(100);
+    ov = a_ov(0, NULL);
+    a_rfex(srv, buf, sizeof buf, ov);
+    a_line("pipe-rfex-ready", ov);
+    a_plain();
+    a_sleepex(500);
+    printf("\n");
+    ov = a_ov(0, NULL);
+    a_rfex(srv, buf, sizeof buf, ov);
+    a_line("pipe-rfex-pending", ov);
+    WriteFile(cli, "later", 5, &n, a_ov(3, NULL));
+    Sleep(100);
+    a_state(ov);
+    a_sleepex(500);
+    printf("\n");
+    ov = a_ov(0, NULL);
+    a_wfex(srv, "back", ov);
+    a_line("pipe-wfex", ov);
+    a_sleepex(500);
+    printf("\n");
+    ov = a_ov(0, NULL);
+    a_rfex(srv, buf, 2, ov);
+    a_line("pipe-rfex-short", ov);
+    WriteFile(cli, "abcd", 4, &n, a_ov(3, NULL));
+    Sleep(100);
+    a_sleepex(500);
+    printf("\n");
+    ov = a_ov(0, NULL);
+    a_rfex(srv, buf, sizeof buf, ov);
+    a_line("pipe-rfex-rest", ov);
+    a_sleepex(500);
+    printf("\n");
+    ov = a_ov(0, NULL);
+    a_rfex(srv, buf, sizeof buf, ov);
+    a_line("pipe-rfex-cancel", ov);
+    CancelIo(srv);
+    a_sleepex(500);
+    printf("\n");
+    ov = a_ov(0, NULL);
+    a_rfex(srv, buf, sizeof buf, ov);
+    a_line("pipe-rfex-broken", ov);
+    CloseHandle(cli);
+    Sleep(100);
+    a_sleepex(500);
+    printf("\n");
+    ov = a_ov(0, NULL);
+    a_rfex(srv, buf, sizeof buf, ov);
+    a_line("pipe-rfex-after", ov);
+    a_sleepex(100);
+    printf("\n");
+    CloseHandle(srv);
+
+    /* An anonymous pipe (no overlapped I/O). */
+    CreatePipe(&rd, &wr, NULL, 0);
+    WriteFile(wr, "abc", 3, &n, NULL);
+    ov = a_ov(0, NULL);
+    a_rfex(rd, buf, sizeof buf, ov);
+    a_line("anon-rfex", ov);
+    a_sleepex(100);
+    printf("\n");
+    CloseHandle(rd);
+    CloseHandle(wr);
+
+    /* A file opened with overlapped I/O: write, read, the end, and an
+     * event given. */
+    GetTempPathA(MAX_PATH, path);
+    strcat(path, "otw-apc1530.txt");
+    f = CreateFileA(path, GENERIC_READ | GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_FLAG_OVERLAPPED | FILE_FLAG_DELETE_ON_CLOSE,
+                    NULL);
+    ov = a_ov(0, NULL);
+    a_wfex(f, "hello", ov);
+    a_line("file-wfex", ov);
+    a_plain();
+    a_sleepex(500);
+    printf("\n");
+    ResetEvent(ev);
+    ov = a_ov(0, ev);
+    a_rfex(f, buf, sizeof buf, ov);
+    a_line("file-rfex", ov);
+    a_sleepex(500);
+    a_state(ov);
+    printf("\n");
+    ov = a_ov(0, NULL);
+    ov->Offset = 5;
+    a_rfex(f, buf, sizeof buf, ov);
+    a_line("file-rfex-eof", ov);
+    a_sleepex(100);
+    printf("\n");
+    ov = a_ov(0, NULL);
+    ov->Offset = 2;
+    a_rfex(f, buf, 2, ov);
+    a_line("file-rfex-offset", ov);
+    a_sleepex(500);
+    printf(" got=%.2s\n", buf);
+    CloseHandle(f);
+    f = CreateFileA(path, GENERIC_READ | GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_FLAG_DELETE_ON_CLOSE, NULL);
+    ov = a_ov(0, NULL);
+    a_wfex(f, "sync", ov);
+    a_line("file-sync-wfex", ov);
+    a_sleepex(100);
+    printf("\n");
+    CloseHandle(f);
+    printf("apc-end\n");
 }

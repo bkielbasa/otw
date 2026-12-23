@@ -1,0 +1,253 @@
+//! I/O completion routines (#1530): ReadFileEx and WriteFileEx, and the
+//! WinSock calls given an lpCompletionRoutine (`otw-win32-net`'s
+//! `winsock::routines`), as `bind1246.c apc1530` saw them on Windows
+//! Server 2025 and 2022, 64-bit and 32-bit alike (but where noted):
+//!
+//! - When the operation ends its routine is queued to the thread that
+//!   started it, as a user APC (`apc`): it runs in that thread's next
+//!   alertable wait (SleepEx, WaitForSingleObjectEx,
+//!   WaitForMultipleObjectsEx, MsgWaitForMultipleObjectsEx with
+//!   MWMO_ALERTABLE, WSAWaitForMultipleEvents with fAlertable,
+//!   SignalObjectAndWait), which returns WAIT_IO_COMPLETION, also when the
+//!   object it waits for is signalled already; never in a wait that is not
+//!   alertable. One done in the call is queued too. The routines are
+//!   called in the order their operations ended, a QueueUserAPC call
+//!   between them in its turn.
+//! - ReadFileEx's and WriteFileEx's routine gets (dwErrorCode,
+//!   dwNumberOfBytesTransfered, lpOverlapped): the Win32 error of the
+//!   operation's NTSTATUS (995 cancelled, 38 the end of a file, 109 a
+//!   broken pipe, 64 a reset socket); WinSock's gets (dwError,
+//!   cbTransferred, lpOverlapped, dwFlags): the WinSock error
+//!   (WSAGetOverlappedResult's: 995, WSAECONNRESET, WSAECONNABORTED,
+//!   WSAEMSGSIZE), dwFlags 0. The OVERLAPPED says the end (Internal,
+//!   InternalHigh) by then.
+//! - Its hEvent is the program's: neither unset by the call nor set at
+//!   the end.
+//! - ReadFileEx and WriteFileEx answer TRUE for an operation done in the
+//!   call, one that pends and a read at the end of a file (its routine
+//!   gets 38), the last error left as it was; FALSE with the error for
+//!   one that fails at once (a broken pipe, a reset socket), no routine.
+//!   Of an anonymous pipe's read end: TRUE, the routine never called.
+//! - A thread that ends first never calls its routines: its operations
+//!   still under way are cancelled (Internal STATUS_CANCELLED, the data
+//!   left for the next read), those that ended are forgotten.
+//!
+//! An operation is watched here until its OVERLAPPED's Internal leaves
+//! STATUS_PENDING, which every call of the program and every round of a
+//! wait looks at ([`look`]). Its hEvent is kept aside meanwhile (the
+//! field 0), so that what ends it sets no event, and put back before its
+//! routine is queued. (Windows leaves Internal as it was while a
+//! ReadFileEx or WriteFileEx is under way; OTW's reads STATUS_PENDING.)
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use crate::win32::{ApiContext, ApiOutcome, GuestMemory};
+
+const STATUS_PENDING: u64 = 0x103;
+const ERROR_IO_PENDING: u32 = 997;
+const ERROR_HANDLE_EOF: u32 = 38;
+const ERROR_INVALID_PARAMETER: u32 = 87;
+
+/// What a routine is given.
+#[derive(Clone, Copy, Debug)]
+pub enum Kind {
+    /// ReadFileEx's and WriteFileEx's: (Win32 error, bytes, OVERLAPPED).
+    File,
+    /// WinSock's: (the WinSock error of the status, bytes, OVERLAPPED, 0).
+    Socket(fn(u64) -> u32),
+}
+
+/// An operation with a completion routine under way.
+#[derive(Clone, Copy, Debug)]
+struct Watched {
+    thread: u32,
+    routine: u64,
+    handle: u32,
+    overlapped: u32,
+    /// Its hEvent, kept aside.
+    event: u64,
+    kind: Kind,
+    /// Its thread ended: cancelled if under way, never called.
+    orphaned: bool,
+}
+
+/// The process's operations with routines under way.
+#[derive(Default)]
+pub struct IoRoutines(Vec<Watched>);
+
+pub fn arg_count(name: &str) -> Option<usize> {
+    matches!(name, "ReadFileEx" | "WriteFileEx").then_some(5)
+}
+
+/// The hEvent field of an OVERLAPPED.
+fn event_field(memory: &dyn GuestMemory, overlapped: u32) -> u32 {
+    overlapped + 2 * memory.ptr_size() + 8
+}
+
+/// Keep `overlapped`'s hEvent aside (the field 0) while an operation with
+/// a routine runs: its value.
+pub fn hide_event(memory: &mut dyn GuestMemory, overlapped: u32) -> u64 {
+    let at = event_field(memory, overlapped);
+    let event = memory.read_ptr(at).unwrap_or(0);
+    if event != 0 {
+        let _ = memory.write_ptr(at, 0);
+    }
+    event
+}
+
+/// Put back the hEvent [`hide_event`] kept aside.
+pub fn show_event(memory: &mut dyn GuestMemory, overlapped: u32, event: u64) {
+    if event != 0 {
+        let at = event_field(memory, overlapped);
+        let _ = memory.write_ptr(at, event);
+    }
+}
+
+/// An operation of `handle` with `routine` was started by the running
+/// thread (done in the call or under way): its routine is queued when its
+/// OVERLAPPED says it ended, `now` if it has (else at the next [`look`],
+/// after what ends meanwhile: a datagram's send, which Windows ends after
+/// the receive it fed, #1530).
+#[allow(clippy::too_many_arguments)]
+pub fn watch(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, overlapped: u32, routine: u64, event: u64, kind: Kind, now: bool) {
+    let thread = memory.current_thread();
+    ctx.shared.borrow_mut().ext.get_mut::<IoRoutines>().0.push(Watched { thread, routine, handle, overlapped, event, kind, orphaned: false });
+    if now {
+        look(ctx, memory);
+    }
+}
+
+/// Whether operations with routines are under way (a wait looks again
+/// soon).
+pub fn busy(ctx: &ApiContext) -> bool {
+    ctx.shared.borrow().ext.find::<IoRoutines>().is_some_and(|routines| !routines.0.is_empty())
+}
+
+/// The Win32 error a file's or a pipe's routine gets for `status`.
+fn win32_error(status: u64) -> u32 {
+    match status {
+        0 => 0,
+        0xC000_0120 => 995,       // STATUS_CANCELLED
+        0xC000_0011 => 38,        // STATUS_END_OF_FILE
+        0xC000_0054 => 33,        // STATUS_FILE_LOCK_CONFLICT: ERROR_LOCK_VIOLATION
+        0xC000_014B => 109,       // STATUS_PIPE_BROKEN
+        status => crate::win32::ipc::socket_error(status).unwrap_or(31),
+    }
+}
+
+/// The operations whose OVERLAPPED says they ended get their routines
+/// queued to their threads; those of a thread that ended are cancelled
+/// and forgotten.
+pub fn look(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
+    if !busy(ctx) {
+        return;
+    }
+    // (Taken out: cancelling one makes calls that look again.)
+    let watched = std::mem::take(&mut ctx.shared.borrow_mut().ext.get_mut::<IoRoutines>().0);
+    let size = memory.ptr_size();
+    let mut under_way = Vec::new();
+    for op in watched {
+        let status = memory.read_ptr(op.overlapped).unwrap_or(0);
+        if op.orphaned {
+            if status == STATUS_PENDING {
+                cancel(ctx, memory, op.handle, op.overlapped);
+            }
+            show_event(memory, op.overlapped, op.event);
+            continue;
+        }
+        if status == STATUS_PENDING {
+            under_way.push(op);
+            continue;
+        }
+        let bytes = memory.read_ptr(op.overlapped + size).unwrap_or(0) as u32;
+        show_event(memory, op.overlapped, op.event);
+        let args: Vec<u64> = match op.kind {
+            Kind::File => vec![u64::from(win32_error(status)), u64::from(bytes), u64::from(op.overlapped)],
+            Kind::Socket(error_of) => vec![u64::from(error_of(status)), u64::from(bytes), u64::from(op.overlapped), 0],
+        };
+        if std::env::var_os("OTW_TRACE_THREADS").is_some() {
+            eprintln!("[apc] thread {}: completion routine {:#x}{args:x?} queued", op.thread, op.routine);
+        }
+        ctx.shared.borrow_mut().sync.apcs.queue_routine(op.thread, op.routine, &args);
+        crate::win32::sync::wake_key(ctx, crate::win32::kobj::KEY_APC | u64::from(op.thread));
+    }
+    let mut shared = ctx.shared.borrow_mut();
+    let routines = &mut shared.ext.get_mut::<IoRoutines>().0;
+    under_way.append(routines);
+    *routines = under_way;
+}
+
+/// CancelIoEx(handle, overlapped), as the program's call goes.
+fn cancel(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, overlapped: u32) {
+    let import = crate::kernel::pe::ImportName::ByName("CancelIoEx".into());
+    let args = if memory.ptr_size() == 8 {
+        crate::kernel::syscall::Args::new(vec![u64::from(handle), u64::from(overlapped)], true)
+    } else {
+        crate::kernel::syscall::Args::narrow(&[handle, overlapped])
+    };
+    let _ = crate::kernel::syscall::SystemCalls::call(ctx, memory, "KERNEL32.dll", &import, &args, 0);
+}
+
+/// `thread` ended: its operations under way are cancelled at the next
+/// [`look`], their routines never called (the calls queued to it already
+/// go with it: `apc`).
+pub fn thread_ended(ctx: &ApiContext, thread: u32) {
+    if let Some(routines) = ctx.shared.borrow_mut().ext.find_mut::<IoRoutines>() {
+        for op in routines.0.iter_mut().filter(|op| op.thread == thread) {
+            op.orphaned = true;
+        }
+    }
+}
+
+/// ReadFileEx/WriteFileEx(handle, buffer, length, overlapped, routine):
+/// ReadFile/WriteFile of the OVERLAPPED, whichever handle it is (a file,
+/// a pipe, a socket), its routine watched for.
+pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
+    let count = arg_count(name)?;
+    let arg = |i: usize| a.get(i).copied().unwrap_or(0);
+    let (handle, buffer, length, overlapped, routine) = (arg(0) as u32, arg(1) as u32, arg(2) as u32, arg(3) as u32, arg(4));
+    if overlapped == 0 {
+        // (Not measured: Windows needs one.)
+        ctx.shared.borrow_mut().last_error = ERROR_INVALID_PARAMETER;
+        return Some(ApiOutcome::wide(0, count));
+    }
+    let before = ctx.shared.borrow().last_error;
+    // (A call that fails at once leaves the OVERLAPPED as it was.)
+    let size = memory.ptr_size();
+    let fields = (memory.read_ptr(overlapped).unwrap_or(0), memory.read_ptr(overlapped + size).unwrap_or(0));
+    let event = hide_event(memory, overlapped);
+    let plain = if name == "ReadFileEx" { "ReadFile" } else { "WriteFile" };
+    let import = crate::kernel::pe::ImportName::ByName(plain.into());
+    let plain_args = [handle, buffer, length, 0, overlapped];
+    // (As the program's own call goes, to whichever handle it is.)
+    let args = if memory.ptr_size() == 8 {
+        crate::kernel::syscall::Args::new(plain_args.iter().map(|&a| u64::from(a)).collect(), true)
+    } else {
+        crate::kernel::syscall::Args::narrow(&plain_args)
+    };
+    let outcome = crate::kernel::syscall::SystemCalls::call(ctx, memory, "KERNEL32.dll", &import, &args, 0);
+    let done = outcome.is_some_and(|o| o.value != 0);
+    let error = ctx.shared.borrow().last_error;
+    // The end of a file is the routine's to say (38).
+    if !done && error != ERROR_IO_PENDING && error != ERROR_HANDLE_EOF {
+        let _ = memory.write_ptr(overlapped, fields.0);
+        let _ = memory.write_ptr(overlapped + size, fields.1);
+        show_event(memory, overlapped, event);
+        return Some(ApiOutcome::wide(0, count));
+    }
+    ctx.shared.borrow_mut().last_error = before;
+    // An anonymous pipe's read end calls no routine.
+    if crate::win32::ipc::is_pipe_read_end(ctx, handle) {
+        show_event(memory, overlapped, event);
+        return Some(ApiOutcome::wide(1, count));
+    }
+    watch(ctx, memory, handle, overlapped, routine, event, Kind::File, true);
+    Some(ApiOutcome::wide(1, count))
+}
+
+#[cfg(test)]
+#[path = "io_routines_tests.rs"]
+mod tests;

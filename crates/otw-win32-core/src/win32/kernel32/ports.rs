@@ -291,6 +291,12 @@ pub fn set_handle_notification_modes(ctx: &ApiContext, handle: u32, modes: u32) 
     Ok(())
 }
 
+/// Whether a leaf's handle (a socket) is bound to an open port or the
+/// pool (its I/O with a completion routine is refused, #1530).
+pub fn handle_port_bound(ctx: &ApiContext, handle: u32) -> bool {
+    port_of(ctx, handle).is_some()
+}
+
 /// A leaf's handle is closed (closesocket): its binding goes with it.
 pub fn forget_handle_port(ctx: &ApiContext, handle: u32) {
     forget_file_port(ctx, handle);

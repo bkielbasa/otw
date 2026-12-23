@@ -422,7 +422,11 @@ pub fn code_args(name: &str, args: &[u64]) -> &'static [usize] {
         // (InitOnceExecuteOnce has a 64-bit form; the thread pool's are
         // `workers`', which keep callbacks whole.)
         "QueueUserAPC" | "QueueUserWorkItem" | "CreateThreadpoolIo" | "FlsAlloc" | "RegisterApplicationRecoveryCallback" => &[0],
-        "ReadFileEx" | "WriteFileEx" => &[4],
+        "ReadFileEx" | "WriteFileEx" | "WSARecvMsg" => &[4],
+        // WinSock's completion routines (#1530).
+        "WSARecv" | "WSASend" => &[6],
+        "WSARecvFrom" | "WSASendTo" | "WSAIoctl" => &[8],
+        "WSASendMsg" => &[5],
         "NtQueueApcThread" => &[1],
         // ── Resources and locales ──
         "EnumResourceNamesA" | "EnumResourceNamesW" | "EnumResourceNamesExA" | "EnumResourceNamesExW" => &[2],
