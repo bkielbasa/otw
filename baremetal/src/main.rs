@@ -19,6 +19,7 @@ mod ahci;
 #[cfg_attr(target_arch = "aarch64", path = "arch/aarch64/irq.rs")]
 mod apic;
 mod boot_disk;
+mod bridge;
 #[cfg_attr(target_arch = "x86_64", path = "arch/x86_64/mod.rs")]
 #[cfg_attr(target_arch = "aarch64", path = "arch/aarch64/mod.rs")]
 mod arch;
@@ -718,6 +719,11 @@ unsafe fn take_machine(image: uefi::Handle, system: *mut uefi::SystemTable) -> (
     let scale_override = uefi::read_boot_file(image, system, "\\EFI\\OTW\\SCALE.TXT", &mut scale_text)
         .and_then(|n| core::str::from_utf8(&scale_text[..n]).ok())
         .and_then(otw_vm::win32::dpi::parse_scale);
+    // The test bridge's secret (#1787): on only with it on this partition.
+    let mut bridge_text = [0u8; 512];
+    let bridge_length = uefi::read_boot_file(image, system, "\\EFI\\OTW\\BRIDGE.TXT", &mut bridge_text);
+    bridge::found(bridge_length.map(|n| &bridge_text[..n]));
+    bridge_text.fill(0);
     let (boot_partition, boot_usb) = uefi::boot_partition(image, system);
     let (framebuffer, width, height, stride, bgr, framebuffer_end) = match gop {
         Some(gop) => {

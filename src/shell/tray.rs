@@ -39,6 +39,8 @@ pub enum TrayIcon {
     Speaker,
     /// The microphone, while a program records or it is muted (#501).
     Microphone,
+    /// The kernel's test bridge is on (#1787).
+    Bridge,
     /// A program's icon (`Shell::set_tray`'s order).
     Program(usize),
     /// The keyboard layout ("ENG", "POL"), with two or more (#505).
@@ -57,7 +59,7 @@ pub fn view_of(icon: TrayIcon) -> Option<View> {
         TrayIcon::Microphone => Some(View::Microphone),
         TrayIcon::Clock => Some(View::Clock),
         TrayIcon::Layout => Some(View::Keyboard),
-        TrayIcon::Chevron | TrayIcon::Update | TrayIcon::Program(_) | TrayIcon::Bell => None,
+        TrayIcon::Chevron | TrayIcon::Update | TrayIcon::Bridge | TrayIcon::Program(_) | TrayIcon::Bell => None,
     }
 }
 
@@ -72,7 +74,7 @@ fn settings_of(icon: TrayIcon) -> Option<Section> {
         TrayIcon::Update => Some(Section::Updates),
         TrayIcon::Bell => Some(Section::Notifications),
         TrayIcon::Chevron => Some(Section::Taskbar),
-        TrayIcon::Program(_) => None,
+        TrayIcon::Bridge | TrayIcon::Program(_) => None,
     }
 }
 
@@ -102,6 +104,9 @@ impl Shell {
         }
         if let Some(rect) = self.microphone_icon_rect() {
             icons.push((TrayIcon::Microphone, rect));
+        }
+        if let Some(rect) = self.bridge_icon_rect() {
+            icons.push((TrayIcon::Bridge, rect));
         }
         icons.extend((0..self.tray.len()).filter(|&i| self.on_bar(i)).map(|i| (TrayIcon::Program(i), self.tray_icon_rect(i))));
         if let Some(rect) = self.layout_icon_rect() {
@@ -134,6 +139,7 @@ impl Shell {
             TrayIcon::Bluetooth => bluetooth::tray_tip(),
             TrayIcon::Speaker => crate::audio::mixer::with(|m| sound::tray_tip(m.volume, m.muted)),
             TrayIcon::Microphone => self.mic_seen.tip(),
+            TrayIcon::Bridge => super::test_bridge::TIP.to_owned(),
             TrayIcon::Program(index) => self.tray.get(index).map(|item| item.tip.clone()).unwrap_or_default(),
             TrayIcon::Clock => {
                 let t = crate::win32::clock::local_now();

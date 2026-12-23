@@ -319,6 +319,7 @@ mod run_dialog;
 mod screenshots_markup;
 mod settings_window;
 mod task_manager;
+mod test_bridge;
 mod text_boxes;
 mod tray_icons;
 mod wifi_and_internet;

@@ -81,6 +81,7 @@ pub mod switcher;
 pub mod taskbar;
 pub mod taskmgr;
 mod tasks;
+pub mod test_bridge;
 mod text_box;
 mod tray;
 pub mod tray_bridge;
@@ -711,6 +712,8 @@ pub struct Shell {
     volume_saver: sound::Saver,
     /// The microphone as the notification area last showed it (#501).
     mic_seen: sound::Mic,
+    /// The kernel's test bridge is on: its icon shows (#1787).
+    test_bridge: bool,
     /// The launcher (Alt+Space), its file index and what it learned.
     launcher: launcher::State,
     /// Screenshots (#504): the countdown, the overlay, the last region.
@@ -1040,6 +1043,7 @@ impl Shell {
             overflow: Default::default(),
             volume_saver: sound::Saver::default(),
             mic_seen: sound::Mic::default(),
+            test_bridge: false,
         };
         shell.refresh();
         shell.load_scale();

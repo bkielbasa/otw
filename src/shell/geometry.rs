@@ -200,6 +200,7 @@ impl Shell {
             + i32::from(self.bluetooth_icon())
             + i32::from(self.speaker_icon())
             + i32::from(self.microphone_icon())
+            + i32::from(self.bridge_icon())
     }
 
     /// OTW's update icon in the notification area, when it shows.

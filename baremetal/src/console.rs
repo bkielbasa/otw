@@ -12,6 +12,8 @@ impl fmt::Write for Writer {
         crate::io::serial_write_str(s);
         // Kept for the crash screen and report (#28).
         crate::crash::logged(s.as_bytes());
+        // And for the test bridge, while it is on (#1787).
+        crate::bridge::logged(s.as_bytes());
         Ok(())
     }
 }

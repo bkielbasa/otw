@@ -191,6 +191,13 @@ if [[ -n "${OTW_SCALE:-}" ]]; then
   mkdir -p "$ESP/EFI/OTW"
   printf '%s\n' "$OTW_SCALE" > "$ESP/EFI/OTW/SCALE.TXT"
 fi
+# OTW_BRIDGE_SECRET_FILE=<file> switches the test bridge on for a test
+# image (\EFI\OTW\BRIDGE.TXT, #1787, docs/test-bridge.md); never a release.
+rm -f "$ESP/EFI/OTW/BRIDGE.TXT"
+if [[ -n "${OTW_BRIDGE_SECRET_FILE:-}" ]]; then
+  mkdir -p "$ESP/EFI/OTW"
+  install -m 600 "$OTW_BRIDGE_SECRET_FILE" "$ESP/EFI/OTW/BRIDGE.TXT"
+fi
 APPS="$ROOT/apps/app-center/target/$APP_TARGET/release"
 if [[ "${OTW_APP_CENTER:-$default_app_center}" != 0 ]] && ARCH="$ARCH" "$ROOT/scripts/build-app-center.sh" >/dev/null; then
   # The shortcuts go where every user sees them (the public desktop, the

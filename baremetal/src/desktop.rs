@@ -22,6 +22,7 @@ use otw_vm::win32::{KeyOrigin, RawInput, SharedState};
 use crate::io::{self, Input};
 use crate::{apic, log, System};
 
+pub mod bridge;
 mod ending;
 mod frames;
 mod tray;
@@ -457,6 +458,8 @@ pub fn run(system: &System) -> ! {
     // What the computer has, for Settings' About page.
     let disks = system.disks.clone();
     shell.set_facts(Box::new(move || facts(&disks)));
+    // The test bridge's icon, while it is on (#1787).
+    shell.set_test_bridge(crate::bridge::on());
     // Programs' system prompts (the firewall's questions) are shown here.
     otw_vm::win32::prompt::attach_host();
     // The time zones for programs, and the clock set from a time server
@@ -470,6 +473,7 @@ pub fn run(system: &System) -> ! {
     start_services();
     start_boot_program();
     crate::report::start();
+    crate::bridge::start(info.boot_unix_time);
     // Processes that end but keep their lock in a call for good are given
     // up (#572).
     crate::runner::start_watch();
@@ -547,6 +551,7 @@ pub fn run(system: &System) -> ! {
                 crate::update::desktop_up();
             }
         }
+        desktop.bridge_step();
         if let Some(request) = desktop.shell.take_launch() {
             launch_with(&request.path, &request.name, &request.arguments, request.token);
         }
@@ -645,6 +650,7 @@ fn facts(disks: &[String]) -> Vec<(String, String)> {
         (String::from("Display"), display_summary()),
     ];
     rows.push((String::from("Kernel"), String::from("OTW's own, on bare metal (UEFI)")));
+    rows.extend(crate::bridge::about().map(|line| (String::from("Test bridge"), line)));
     rows
 }
 

@@ -101,6 +101,46 @@ pub fn report() {
     }
 }
 
+/// The running programs for the test bridge's `stats` (#1787): id, name,
+/// processor time and threads (counted without locks); system calls and
+/// reserved address ranges with the program's lock, if it comes free
+/// within 20 ms (None: busy, as a hung program's is).
+pub fn process_rows() -> Vec<crate::bridge::encode::ProcessRow> {
+    let runners = RUNNERS.lock().unwrap();
+    let mut rows = Vec::new();
+    for &runner in runners.iter() {
+        let runner = unsafe { &*(runner as *const Runner) };
+        let (user_us, kernel_us) = crate::load::process_times(runner.pid).unwrap_or((0, 0));
+        let mut row = crate::bridge::encode::ProcessRow {
+            pid: runner.pid,
+            name: runner.name.clone(),
+            user_us,
+            kernel_us,
+            calls: None,
+            threads: runner.threads.left(),
+            reserved: None,
+        };
+        let mut hold = None;
+        for _ in 0..20 {
+            if runner.lock.abandoned() {
+                break;
+            }
+            hold = otw_vm::kernel::lock::Hold::try_urgent(&runner.lock);
+            if hold.is_some() {
+                break;
+            }
+            crate::sched::sleep_us(1000);
+        }
+        if hold.is_some() {
+            row.calls = Some(runner.api_calls.get());
+            row.reserved = Some(runner.reserved.borrow().iter().map(|&(start, end)| end - start).sum());
+        }
+        drop(hold);
+        rows.push(row);
+    }
+    rows
+}
+
 /// What task `id` (a lock's holder) is doing, for the status report
 /// (#472) and the line saying a program stopped responding (#1698).
 pub fn describe_task(id: u64) -> String {
