@@ -48,13 +48,29 @@
  * (popup, bar, system menu), the move loop (keyboard, caption drag), a
  * scroll bar's loop and DragDetect do with the thread's posted messages,
  * thread messages, timers, paints, sent messages from another thread,
- * posted keys and WM_QUIT; what the thread's WH_MSGFILTER hook is shown. */
+ * posted keys and WM_QUIT; what the thread's WH_MSGFILTER hook is shown.
+ *
+ *   cl /nologo /W3 /MT ncmouse1600.c user32.lib gdi32.lib ole32.lib uuid.lib comctl32.lib
+ *   ncmouse1600.exe r1696 > ncmouse1600-r1696.txt
+ *
+ * Round r1696 (#1696, #1687, after round r1664): the same for the loops
+ * r1664 left out (a scroll bar's thumb dragged, a scroll bar control's
+ * thumb and arrow, the caption pressed and held still, maximized too, a
+ * caption button held, OLE's DoDragDrop, comctl32's list view marquee
+ * and drag detection, a tree view's, a trackbar's thumb, a header's
+ * divider); whether the hook is shown the WM_MENUSELECT of a menu whose
+ * owner is destroyed and of SC_MOUSEMENU with nothing to track; the
+ * order GetMessage and PeekMessage give the thread's messages in
+ * (posted to its windows and to the thread, filters, PM_QS_*, sent,
+ * input, WM_QUIT, paints, timers). */
 #define _CRT_SECURE_NO_WARNINGS
 #define UNICODE
 #define _UNICODE
 #define WIN32_LEAN_AND_MEAN
 #define _WIN32_WINNT 0x0A00
 #include <windows.h>
+#include <ole2.h>
+#include <commctrl.h>
 #include <stdio.h>
 #include <string.h>
 #include <stdarg.h>
@@ -95,6 +111,12 @@ static LRESULT proc1664(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
 static void do1664(int x);
 static const char *name1664(UINT m);
 static void line1664(const char *fmt, ...);
+/* Round r1696 (at the end): DoDragDrop from WM_LBUTTONDOWN, the
+ * controls' presses marked in the program's own loop. */
+static int r1696, dodrag_at;
+static void round1696(void);
+static LRESULT drag1696(void);
+static const char *notify1696(int code);
 
 static void spin(int ms) {
     DWORD end = GetTickCount() + ms;
@@ -105,8 +127,16 @@ static void spin(int ms) {
              * loop.) */
             if (r1664 && logging && !msg.hwnd && name1664(msg.message))
                 line1664("  thread %d %s %Ix", depth, name1664(msg.message), (size_t)msg.wParam);
+            /* (Round r1696: a press dispatched to a control, and when its
+             * procedure returned: what came between came from its loop.) */
+            int mark = r1696 && logging && (msg.message == WM_LBUTTONDOWN || msg.message == WM_RBUTTONDOWN) &&
+                       msg.hwnd != win && msg.hwnd != w2;
+            if (mark)
+                line1664("  press %s dispatched", msg.message == WM_LBUTTONDOWN ? "left" : "right");
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
+            if (mark)
+                line1664("  press returned");
         }
         if ((int)(end - GetTickCount()) <= 0)
             break;
@@ -325,7 +355,7 @@ static LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 }
 
 /* The helper's script: pointer moves, button presses, keys. */
-enum { OP_MOVE, OP_DOWN, OP_UP, OP_KEY, OP_WAIT, OP_POST, OP_ALTKEY, OP_POSTCMD, OP_DO };
+enum { OP_MOVE, OP_DOWN, OP_UP, OP_KEY, OP_WAIT, OP_POST, OP_ALTKEY, OP_POSTCMD, OP_DO, OP_RDOWN, OP_RUP };
 typedef struct {
     int op, x, y;
 } Op;
@@ -355,6 +385,11 @@ static DWORD WINAPI helper(void *unused) {
         case OP_DOWN: case OP_UP:
             in.type = INPUT_MOUSE;
             in.mi.dwFlags = ops[i].op == OP_DOWN ? MOUSEEVENTF_LEFTDOWN : MOUSEEVENTF_LEFTUP;
+            SendInput(1, &in, sizeof in);
+            break;
+        case OP_RDOWN: case OP_RUP: /* round r1696 */
+            in.type = INPUT_MOUSE;
+            in.mi.dwFlags = ops[i].op == OP_RDOWN ? MOUSEEVENTF_RIGHTDOWN : MOUSEEVENTF_RIGHTUP;
             SendInput(1, &in, sizeof in);
             break;
         case OP_KEY:
@@ -856,6 +891,10 @@ int main(int argc, char **argv) {
     }
     if (argc > 1 && !strcmp(argv[1], "r1664")) {
         round1664();
+        return 0;
+    }
+    if (argc > 1 && !strcmp(argv[1], "r1696")) {
+        round1696();
         return 0;
     }
 
@@ -1520,6 +1559,8 @@ static const char *name1664(UINT m) {
         sprintf(buf, "WM_APP+%u", m - WM_APP);
         return buf;
     }
+    if (r1696 && m == WM_HSCROLL)
+        return "WM_HSCROLL";
     switch (m) {
 #define N(x) case x: return #x;
     N(WM_ENTERIDLE) N(WM_TIMER) N(WM_PAINT) N(WM_NULL) N(WM_QUIT) N(WM_KEYDOWN) N(WM_KEYUP) N(WM_CHAR)
@@ -1575,7 +1616,7 @@ static void args1664(char *b, UINT m, WPARAM wp, LPARAM lp) {
     case WM_SYSCOMMAND:
         sprintf(b, " %Ix", (size_t)(wp & 0xFFF0));
         break;
-    case WM_VSCROLL:
+    case WM_VSCROLL: case WM_HSCROLL:
         sprintf(b, " %d", LOWORD(wp));
         break;
     case WM_PAINT: case WM_DESTROY: case WM_CANCELMODE: case WM_ENTERSIZEMOVE: case WM_EXITSIZEMOVE:
@@ -1634,7 +1675,13 @@ static LRESULT proc1664(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_CLOSE:
         return 0;
+    case WM_NOTIFY: /* round r1696: the controls' notifications */
+        if (r1696 && logging && notify1696(((NMHDR *)lp)->code))
+            line1664("  notify %d %s", depth, notify1696(((NMHDR *)lp)->code));
+        break;
     case WM_LBUTTONDOWN:
+        if (dodrag_at)
+            return drag1696();
         if (dd_at) {
             POINT pt = {(short)LOWORD(lp), (short)HIWORD(lp)};
             dd_at = 0;
@@ -1646,6 +1693,11 @@ static LRESULT proc1664(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         }
         break;
+    }
+    /* (Round r1696: WM_APP+9 destroys the window it is posted to.) */
+    if (r1696 && msg == WM_APP + 9) {
+        DestroyWindow(hwnd);
+        return 0;
     }
     if (msg >= WM_APP && msg < WM_APP + 16)
         return msg == WM_APP + 4 ? 44 : 0;
@@ -1684,6 +1736,12 @@ static void do1664(int x) {
     case 6: /* WM_QUIT posted to the main thread */
         PostThreadMessageW(main_tid, WM_QUIT, 7, 0);
         break;
+    case 7: { /* round r1696: sent to the owner, given up after 3 s */
+        DWORD_PTR r = 0;
+        LRESULT ok = SendMessageTimeoutW(post_to, WM_APP + arg, arg, 0, SMTO_NORMAL, 3000, &r);
+        printf("  helper sent returned %Id ok %d\n", (size_t)r, ok != 0);
+        break;
+    }
     }
 }
 
@@ -2000,5 +2058,709 @@ static void round1664(void) {
     hook_takes = 0;
     done1664();
     UnhookWindowsHookEx(filter_hook);
+    printf("done\n");
+}
+
+/* Round r1696 (#1696, #1687, at the end): round r1664's posts, timers,
+ * sends and paints while the loops it left out run, with round r1664's
+ * window procedure, hook and log (`press left dispatched` and `press
+ * returned` around a press the program's loop gave a control: what comes
+ * between came from the control's own loop; `notify DEPTH CODE` a
+ * control's notification; `qcd DEPTH esc ESC keys KEYS` and `feedback
+ * DEPTH EFFECT` DoDragDrop's calls of the drop source, `qcd-stats` how
+ * many and how many after 40 ms or more without one, which depends on the
+ * machine). Then the order the thread's own GetMessage and PeekMessage
+ * calls give its messages in (`got HOW WINDOW MESSAGE wParam`, `none
+ * HOW` when the call gave nothing): nothing dispatched but the sent
+ * messages, which come in the calls. */
+static int qcd_calls, qcd_long;
+static DWORD qcd_last;
+
+static const char *notify1696(int code) {
+    switch (code) {
+#define N(x, s) case x: return s;
+    N(NM_CLICK, "NM_CLICK") N(NM_RCLICK, "NM_RCLICK") N(NM_RELEASEDCAPTURE, "NM_RELEASEDCAPTURE")
+    N(LVN_BEGINDRAG, "LVN_BEGINDRAG") N(LVN_BEGINRDRAG, "LVN_BEGINRDRAG") N(TVN_BEGINDRAGW, "TVN_BEGINDRAG")
+    N(TVN_BEGINRDRAGW, "TVN_BEGINRDRAG") N(HDN_BEGINTRACKW, "HDN_BEGINTRACK") N(HDN_ENDTRACKW, "HDN_ENDTRACK")
+    N(HDN_TRACKW, "HDN_TRACK")
+#undef N
+    }
+    return 0;
+}
+
+static const GUID iid_unknown1696 = {0, 0, 0, {0xC0, 0, 0, 0, 0, 0, 0, 0x46}};
+static const GUID iid_dropsource1696 = {0x121, 0, 0, {0xC0, 0, 0, 0, 0, 0, 0, 0x46}};
+static const GUID iid_dataobject1696 = {0x10e, 0, 0, {0xC0, 0, 0, 0, 0, 0, 0, 0x46}};
+
+static HRESULT STDMETHODCALLTYPE ds_qi(IDropSource *t, REFIID riid, void **ppv) {
+    *ppv = IsEqualGUID(riid, &iid_unknown1696) || IsEqualGUID(riid, &iid_dropsource1696) ? t : 0;
+    return *ppv ? S_OK : E_NOINTERFACE;
+}
+static ULONG STDMETHODCALLTYPE ds_addref(IDropSource *t) {
+    (void)t;
+    return 2;
+}
+static ULONG STDMETHODCALLTYPE ds_release(IDropSource *t) {
+    (void)t;
+    return 1;
+}
+static HRESULT STDMETHODCALLTYPE ds_qcd(IDropSource *t, BOOL esc, DWORD keys) {
+    (void)t;
+    DWORD now = GetTickCount();
+    if (now - qcd_last >= 40)
+        qcd_long++;
+    qcd_last = now;
+    qcd_calls++;
+    line1664("  qcd %d esc %d keys %lx", depth, esc, keys);
+    if (esc)
+        return DRAGDROP_S_CANCEL;
+    return keys & MK_LBUTTON ? S_OK : DRAGDROP_S_DROP;
+}
+static HRESULT STDMETHODCALLTYPE ds_feedback(IDropSource *t, DWORD effect) {
+    (void)t;
+    line1664("  feedback %d %lx", depth, effect);
+    return DRAGDROP_S_USEDEFAULTCURSORS;
+}
+static IDropSourceVtbl ds_vtbl = {ds_qi, ds_addref, ds_release, ds_qcd, ds_feedback};
+static IDropSource drop_source1696 = {&ds_vtbl};
+
+static HRESULT STDMETHODCALLTYPE do_qi(IDataObject *t, REFIID riid, void **ppv) {
+    *ppv = IsEqualGUID(riid, &iid_unknown1696) || IsEqualGUID(riid, &iid_dataobject1696) ? t : 0;
+    return *ppv ? S_OK : E_NOINTERFACE;
+}
+static ULONG STDMETHODCALLTYPE do_addref(IDataObject *t) {
+    (void)t;
+    return 2;
+}
+static ULONG STDMETHODCALLTYPE do_release(IDataObject *t) {
+    (void)t;
+    return 1;
+}
+static HRESULT STDMETHODCALLTYPE do_getdata(IDataObject *t, FORMATETC *f, STGMEDIUM *m) {
+    (void)t, (void)f, (void)m;
+    return DV_E_FORMATETC;
+}
+static HRESULT STDMETHODCALLTYPE do_getdatahere(IDataObject *t, FORMATETC *f, STGMEDIUM *m) {
+    (void)t, (void)f, (void)m;
+    return DV_E_FORMATETC;
+}
+static HRESULT STDMETHODCALLTYPE do_querygetdata(IDataObject *t, FORMATETC *f) {
+    (void)t, (void)f;
+    return DV_E_FORMATETC;
+}
+static HRESULT STDMETHODCALLTYPE do_canonical(IDataObject *t, FORMATETC *f, FORMATETC *o) {
+    (void)t, (void)f;
+    o->ptd = 0;
+    return E_NOTIMPL;
+}
+static HRESULT STDMETHODCALLTYPE do_setdata(IDataObject *t, FORMATETC *f, STGMEDIUM *m, BOOL r) {
+    (void)t, (void)f, (void)m, (void)r;
+    return E_NOTIMPL;
+}
+static HRESULT STDMETHODCALLTYPE do_enum(IDataObject *t, DWORD d, IEnumFORMATETC **e) {
+    (void)t, (void)d;
+    *e = 0;
+    return E_NOTIMPL;
+}
+static HRESULT STDMETHODCALLTYPE do_dadvise(IDataObject *t, FORMATETC *f, DWORD a, IAdviseSink *s, DWORD *c) {
+    (void)t, (void)f, (void)a, (void)s, (void)c;
+    return OLE_E_ADVISENOTSUPPORTED;
+}
+static HRESULT STDMETHODCALLTYPE do_dunadvise(IDataObject *t, DWORD c) {
+    (void)t, (void)c;
+    return OLE_E_ADVISENOTSUPPORTED;
+}
+static HRESULT STDMETHODCALLTYPE do_enumadvise(IDataObject *t, IEnumSTATDATA **e) {
+    (void)t;
+    *e = 0;
+    return OLE_E_ADVISENOTSUPPORTED;
+}
+static IDataObjectVtbl do_vtbl = {do_qi,         do_addref,  do_release, do_getdata,  do_getdatahere, do_querygetdata,
+                                  do_canonical, do_setdata, do_enum,    do_dadvise, do_dunadvise,   do_enumadvise};
+static IDataObject data_object1696 = {&do_vtbl};
+
+/* win's WM_LBUTTONDOWN with `dodrag_at`: DoDragDrop. */
+static LRESULT drag1696(void) {
+    DWORD effect = 0;
+    dodrag_at = 0;
+    qcd_calls = qcd_long = 0;
+    qcd_last = GetTickCount();
+    depth++;
+    HRESULT hr = DoDragDrop(&data_object1696, &drop_source1696, DROPEFFECT_COPY | DROPEFFECT_MOVE, &effect);
+    depth--;
+    line1664("  DoDragDrop %d returned %lx effect %lx", depth, (unsigned long)hr, effect);
+    printf("  qcd-stats calls %d after-40ms %d\n", qcd_calls, qcd_long);
+    return 0;
+}
+
+/* A child control of win's at x,y (client), w by h. */
+static HWND child1696(const WCHAR *cls, DWORD style, int x, int y, int w, int h) {
+    HWND c = CreateWindowExW(0, cls, L"", WS_CHILD | WS_VISIBLE | style, x, y, w, h, win, (HMENU)77,
+                             GetModuleHandleW(0), 0);
+    UpdateWindow(c);
+    return c;
+}
+
+/* The helper's script for a press held at x,y (screen; `right`: the
+ * right button), moved by `pre` pixels down and right first (0: held
+ * still): round r1664's posts to post_to, w2 and the thread, a send from
+ * the helper (WM_APP+4, given up after 3 s), post_to and w2 invalidated,
+ * then the pointer moved by dx,dy and the button let go. The timers come
+ * while the button is held. Then run(). */
+static void held1696(HWND owner, int x, int y, int right, int pre, int dx, int dy) {
+    post_to = owner;
+    add(OP_MOVE, x, y);
+    add(right ? OP_RDOWN : OP_DOWN, 0, 0);
+    if (pre)
+        add(OP_MOVE, x + pre, y + pre);
+    add(OP_WAIT, 200, 0);
+    posts1664();
+    add(OP_DO, 4 << 4 | 7, 0);
+    add(OP_DO, 4, 0);
+    add(OP_WAIT, 900, 0);
+    add(OP_MOVE, x + dx, y + dy);
+    add(right ? OP_RUP : OP_UP, 0, 0);
+    timers1664(owner, pre ? 1900 : 1750);
+    run();
+}
+
+/* The caption's point `dx` from its middle, and a caption button's middle
+ * (TITLEBARINFOEX rgrect index). */
+static POINT caption1696(int dx) {
+    TITLEBARINFOEX tb = {sizeof tb};
+    SendMessageW(win, WM_GETTITLEBARINFOEX, 0, (LPARAM)&tb);
+    POINT p = {(tb.rcTitleBar.left + tb.rcTitleBar.right) / 2 + dx, (tb.rcTitleBar.top + tb.rcTitleBar.bottom) / 2};
+    return p;
+}
+static POINT button1696(int index) {
+    TITLEBARINFOEX tb = {sizeof tb};
+    SendMessageW(win, WM_GETTITLEBARINFOEX, 0, (LPARAM)&tb);
+    POINT p = {(tb.rgrect[index].left + tb.rgrect[index].right) / 2, (tb.rgrect[index].top + tb.rgrect[index].bottom) / 2};
+    return p;
+}
+
+static POINT screen1696(HWND h, int x, int y) {
+    POINT p = {x, y};
+    ClientToScreen(h, &p);
+    return p;
+}
+
+/* What a GetMessage or PeekMessage call gave. */
+static void got1696(const char *how, const MSG *m) {
+    const char *n = name1664(m->message);
+    if (n)
+        printf("  got %s %s %s %Ix\n", how, wname1664(m->hwnd), n, (size_t)m->wParam);
+    else
+        printf("  got %s %s 0x%x %Ix\n", how, wname1664(m->hwnd), m->message, (size_t)m->wParam);
+    if (m->message == WM_PAINT)
+        ValidateRect(m->hwnd, 0);
+    if (m->message == WM_TIMER)
+        KillTimer(m->hwnd, m->wParam);
+}
+
+/* PeekMessage(hwnd, lo, hi, PM_REMOVE | flags) until it gives nothing. */
+static void drain1696(const char *how, HWND h, UINT lo, UINT hi, UINT flags) {
+    MSG m;
+    for (int i = 0; i < 30 && PeekMessageW(&m, h, lo, hi, PM_REMOVE | flags); i++)
+        got1696(how, &m);
+    printf("  none %s\n", how);
+}
+
+/* One PeekMessage(hwnd, lo, hi, PM_NOREMOVE). */
+static void peek1696(const char *how, HWND h, UINT lo, UINT hi) {
+    MSG m;
+    if (PeekMessageW(&m, h, lo, hi, PM_NOREMOVE))
+        got1696(how, &m);
+    else
+        printf("  none %s\n", how);
+}
+
+/* A key typed (SendInput): WM_KEYDOWN and WM_KEYUP for win. */
+static void key1696(WORD vk) {
+    INPUT in[2];
+    memset(in, 0, sizeof in);
+    in[0].type = in[1].type = INPUT_KEYBOARD;
+    in[0].ki.wVk = in[1].ki.wVk = vk;
+    in[1].ki.dwFlags = KEYEVENTF_KEYUP;
+    SendInput(2, in, sizeof in[0]);
+}
+
+static DWORD WINAPI sender1696(void *unused) {
+    (void)unused;
+    LRESULT r = SendMessageW(win, WM_APP + 4, 4, 0);
+    printf("  sender returned %Id\n", (size_t)r);
+    return 0;
+}
+
+/* The order steps' usual posts: WM_APP+1 to win, +3 to the thread, +5
+ * to w2, +2 to win, +6 to the thread. */
+static void posts1696(void) {
+    PostMessageW(win, WM_APP + 1, 1, 0);
+    PostThreadMessageW(main_tid, WM_APP + 3, 3, 0);
+    PostMessageW(w2, WM_APP + 5, 5, 0);
+    PostMessageW(win, WM_APP + 2, 2, 0);
+    PostThreadMessageW(main_tid, WM_APP + 6, 6, 0);
+}
+
+/* Everything at once: win invalidated, its timer 7 (1 ms), WM_APP+1 to
+ * win, +3 to the thread, PostQuitMessage(9), +2 to win, a key typed and
+ * WM_APP+4 sent from another thread, then 200 ms for it all to come. */
+static HANDLE everything1696(void) {
+    InvalidateRect(win, 0, TRUE);
+    SetTimer(win, 7, 1, 0);
+    PostMessageW(win, WM_APP + 1, 1, 0);
+    PostThreadMessageW(main_tid, WM_APP + 3, 3, 0);
+    PostQuitMessage(9);
+    PostMessageW(win, WM_APP + 2, 2, 0);
+    key1696('A');
+    HANDLE t = CreateThread(0, 0, sender1696, 0, 0, 0);
+    Sleep(200);
+    return t;
+}
+
+static void order_begin1696(const char *name) {
+    make_w2_1664(0);
+    begin1664(name);
+    logging = 1;
+}
+
+static void order_end1696(HANDLE t) {
+    if (t) {
+        MSG m;
+        while (MsgWaitForMultipleObjects(1, &t, FALSE, INFINITE, QS_SENDMESSAGE) != WAIT_OBJECT_0)
+            PeekMessageW(&m, 0, 0, 0, PM_NOREMOVE | PM_QS_SENDMESSAGE);
+        CloseHandle(t);
+    }
+    drain1696("left", 0, 0, 0, 0);
+    KillTimer(win, 7);
+    done1664();
+}
+
+static void round1696(void) {
+    r1615 = 1; /* (its menus' names) */
+    r1664 = 1;
+    r1696 = 1;
+    main_tid = GetCurrentThreadId();
+    OleInitialize(0);
+    INITCOMMONCONTROLSEX icc = {sizeof icc, ICC_LISTVIEW_CLASSES | ICC_TREEVIEW_CLASSES | ICC_BAR_CLASSES};
+    InitCommonControlsEx(&icc);
+    RECT cr;
+    GetClientRect(win, &cr);
+    cpt.x = cr.right / 2;
+    cpt.y = cr.bottom / 2;
+    ClientToScreen(win, &cpt);
+    ctxm = CreatePopupMenu();
+    AppendMenuW(ctxm, MF_STRING, 201, L"&Alpha");
+    filter_hook = SetWindowsHookExW(WH_MSGFILTER, filter1664, 0, main_tid);
+    printf("filter hook %d\n", filter_hook != 0);
+
+    /* w2's scroll bar's thumb dragged. */
+    {
+        make_w2_1664(1);
+        begin1664("1696: scroll thumb dragged, posted, timers, sent, invalidated");
+        SetForegroundWindow(w2);
+        spin(200);
+        SCROLLBARINFO sbi = {sizeof sbi};
+        GetScrollBarInfo(w2, OBJID_VSCROLL, &sbi);
+        int x = (sbi.rcScrollBar.left + sbi.rcScrollBar.right) / 2;
+        int y = sbi.rcScrollBar.top + (sbi.xyThumbTop + sbi.xyThumbBottom) / 2;
+        held1696(w2, x, y, 0, 10, 0, 30);
+        done1664();
+    }
+
+    /* A scroll bar control of win's: its thumb dragged, its down arrow
+     * held. */
+    for (int part = 0; part < 2; part++) {
+        make_w2_1664(0);
+        begin1664(part ? "1696: scroll bar control's arrow held, posted, timers, sent, invalidated"
+                       : "1696: scroll bar control's thumb dragged, posted, timers, sent, invalidated");
+        HWND sb = child1696(L"SCROLLBAR", SBS_VERT, 20, 10, 20, cr.bottom - 20);
+        SetScrollRange(sb, SB_CTL, 0, 100, TRUE);
+        SCROLLBARINFO sbi = {sizeof sbi};
+        GetScrollBarInfo(sb, OBJID_CLIENT, &sbi);
+        int x = (sbi.rcScrollBar.left + sbi.rcScrollBar.right) / 2;
+        int y = part ? sbi.rcScrollBar.bottom - sbi.dxyLineButton / 2
+                     : sbi.rcScrollBar.top + (sbi.xyThumbTop + sbi.xyThumbBottom) / 2;
+        held1696(win, x, y, 0, part ? 0 : 10, 0, part ? 0 : 30);
+        DestroyWindow(sb);
+        done1664();
+    }
+
+    /* The caption pressed and held still, then let go where it was; then
+     * held still and moved +20 at the end; maximized, held still. */
+    for (int how = 0; how < 3; how++) {
+        static const char *names[] = {"1696: caption held still, posted, timers, sent, invalidated, let go",
+                                      "1696: caption held still, posted, timers, sent, invalidated, moved +20",
+                                      "1696: maximized caption held still, posted, timers, sent, invalidated, let go"};
+        make_w2_1664(0);
+        maxed = how == 2;
+        begin1664(names[how]);
+        POINT p = caption1696(-40);
+        held1696(win, p.x, p.y, 0, 0, how == 1 ? 20 : 0, 0);
+        maxed = 0;
+        done1664();
+    }
+
+    /* A caption button held: Close let go on it (SC_CLOSE, WM_CLOSE
+     * eaten), Maximize moved off before it is let go. */
+    for (int how = 0; how < 2; how++) {
+        make_w2_1664(0);
+        begin1664(how ? "1696: maximize button held, posted, timers, sent, invalidated, moved off"
+                      : "1696: close button held, posted, timers, sent, invalidated, let go on it");
+        POINT p = button1696(how ? 3 : 5);
+        held1696(win, p.x, p.y, 0, 0, how ? -80 : 0, how ? 40 : 0);
+        done1664();
+    }
+
+    /* DoDragDrop from win's WM_LBUTTONDOWN: let go in win; Escape typed;
+     * WM_KEYDOWN Escape posted to win; WM_QUIT posted to the thread. */
+    for (int how = 0; how < 4; how++) {
+        static const char *names[] = {"1696: DoDragDrop, posted, timers, sent, invalidated, let go",
+                                      "1696: DoDragDrop, posted, Escape typed",
+                                      "1696: DoDragDrop, posted, WM_KEYDOWN Escape posted, let go",
+                                      "1696: DoDragDrop, WM_QUIT posted, let go"};
+        make_w2_1664(0);
+        begin1664(names[how]);
+        dodrag_at = 1;
+        if (how == 0) {
+            held1696(win, cpt.x, cpt.y, 0, 20, 40, 40);
+        } else {
+            post_to = win;
+            add(OP_MOVE, cpt.x, cpt.y);
+            add(OP_DOWN, 0, 0);
+            add(OP_MOVE, cpt.x + 20, cpt.y + 20);
+            add(OP_WAIT, 200, 0);
+            if (how < 3)
+                posts1664();
+            if (how == 1)
+                add(OP_KEY, VK_ESCAPE, 0);
+            else if (how == 2)
+                add(OP_DO, 1 << 4 | 5, 0);
+            else
+                add(OP_DO, 6, 0);
+            add(OP_WAIT, 600, 0);
+            add(OP_MOVE, cpt.x + 40, cpt.y + 40);
+            add(OP_UP, 0, 0);
+            run();
+            MSG m;
+            BOOL quit = PeekMessageW(&m, 0, WM_QUIT, WM_QUIT, PM_REMOVE);
+            printf("  quit waiting %d %Ix\n", quit, quit ? (size_t)m.wParam : 0);
+        }
+        dodrag_at = 0;
+        done1664();
+    }
+
+    /* A list view (icon view, three items): a marquee from empty space;
+     * an item pressed, held, dragged (left, then right). */
+    for (int how = 0; how < 3; how++) {
+        static const char *names[] = {"1696: list view marquee, posted, timers, sent, invalidated",
+                                      "1696: list view item held, posted, timers, sent, invalidated, dragged",
+                                      "1696: list view item right-held, posted, timers, sent, invalidated, dragged"};
+        make_w2_1664(0);
+        begin1664(names[how]);
+        HWND lv = child1696(WC_LISTVIEWW, LVS_ICON | LVS_AUTOARRANGE, 10, 10, cr.right - 20, cr.bottom - 20);
+        static const WCHAR *items[] = {L"one", L"two", L"three"};
+        for (int i = 0; i < 3; i++) {
+            LVITEMW it = {LVIF_TEXT};
+            it.iItem = i;
+            it.pszText = (WCHAR *)items[i];
+            SendMessageW(lv, LVM_INSERTITEMW, 0, (LPARAM)&it);
+        }
+        spin(100);
+        RECT ir = {LVIR_BOUNDS};
+        SendMessageW(lv, LVM_GETITEMRECT, 0, (LPARAM)&ir);
+        RECT lc;
+        GetClientRect(lv, &lc);
+        POINT p = how ? screen1696(lv, (ir.left + ir.right) / 2, (ir.top + ir.bottom) / 2)
+                      : screen1696(lv, lc.right - 40, lc.bottom - 40);
+        held1696(win, p.x, p.y, how == 2, how ? 0 : 10, how ? 40 : -60, how ? 40 : -60);
+        DestroyWindow(lv);
+        done1664();
+    }
+
+    /* A tree view (two items): the first pressed, held, dragged. */
+    {
+        make_w2_1664(0);
+        begin1664("1696: tree view item held, posted, timers, sent, invalidated, dragged");
+        HWND tv = child1696(WC_TREEVIEWW, TVS_HASLINES, 10, 10, cr.right - 20, cr.bottom - 20);
+        HTREEITEM first = 0;
+        static const WCHAR *items[] = {L"one", L"two"};
+        for (int i = 0; i < 2; i++) {
+            TVINSERTSTRUCTW is = {0};
+            is.hInsertAfter = TVI_LAST;
+            is.item.mask = TVIF_TEXT;
+            is.item.pszText = (WCHAR *)items[i];
+            HTREEITEM h = (HTREEITEM)SendMessageW(tv, TVM_INSERTITEMW, 0, (LPARAM)&is);
+            if (!first)
+                first = h;
+        }
+        spin(100);
+        RECT ir;
+        *(HTREEITEM *)&ir = first;
+        SendMessageW(tv, TVM_GETITEMRECT, TRUE, (LPARAM)&ir);
+        POINT p = screen1696(tv, (ir.left + ir.right) / 2, (ir.top + ir.bottom) / 2);
+        held1696(win, p.x, p.y, 0, 0, 40, 40);
+        DestroyWindow(tv);
+        done1664();
+    }
+
+    /* A trackbar: its thumb dragged. */
+    {
+        make_w2_1664(0);
+        begin1664("1696: trackbar thumb dragged, posted, timers, sent, invalidated");
+        HWND tb = child1696(TRACKBAR_CLASSW, TBS_HORZ, 10, 10, cr.right - 20, 40);
+        SendMessageW(tb, TBM_SETRANGE, TRUE, MAKELPARAM(0, 100));
+        spin(100);
+        RECT th;
+        SendMessageW(tb, TBM_GETTHUMBRECT, 0, (LPARAM)&th);
+        POINT p = screen1696(tb, (th.left + th.right) / 2, (th.top + th.bottom) / 2);
+        held1696(win, p.x, p.y, 0, 10, 60, 0);
+        DestroyWindow(tb);
+        done1664();
+    }
+
+    /* A header (two items 100 wide): its first divider dragged. */
+    {
+        make_w2_1664(0);
+        begin1664("1696: header divider dragged, posted, timers, sent, invalidated");
+        HWND hd = child1696(WC_HEADERW, HDS_HORZ, 10, 10, cr.right - 20, 24);
+        for (int i = 0; i < 2; i++) {
+            HDITEMW it = {HDI_WIDTH | HDI_TEXT};
+            it.cxy = 100;
+            it.pszText = i ? L"two" : L"one";
+            SendMessageW(hd, HDM_INSERTITEMW, i, (LPARAM)&it);
+        }
+        spin(100);
+        RECT ir;
+        SendMessageW(hd, HDM_GETITEMRECT, 0, (LPARAM)&ir);
+        POINT p = screen1696(hd, ir.right, (ir.top + ir.bottom) / 2);
+        held1696(win, p.x, p.y, 0, 10, 40, 0);
+        DestroyWindow(hd);
+        done1664();
+    }
+
+    /* The hook and the WM_MENUSELECT of a menu whose owner is destroyed
+     * (WM_APP+9 posted to it), and of SC_MOUSEMENU sent with the button
+     * up (nothing to track). */
+    {
+        make_w2_1664(0);
+        begin1664("1696: popup owned by wo, wo destroyed by a posted message");
+        wo = CreateWindowExW(0, L"ncmouse1600", L"WO", WS_OVERLAPPEDWINDOW, 200, 150, 300, 200, 0, 0,
+                             GetModuleHandleW(0), 0);
+        ShowWindow(wo, SW_SHOW);
+        SetForegroundWindow(wo);
+        spin(200);
+        add(OP_WAIT, 300, 0);
+        add(OP_DO, 9 << 4 | 0, 0);
+        keys2(esc1664, 1);
+        tracked1664(wo);
+        printf("  wo alive %d\n", IsWindow(wo));
+        wo = 0;
+        done1664();
+    }
+    for (int how = 0; how < 2; how++) {
+        static const WPARAM wps[] = {SC_MOUSEMENU, SC_MOUSEMENU | HTMENU};
+        make_w2_1664(0);
+        begin1664(how ? "1696: SC_MOUSEMENU | HTMENU sent, button up" : "1696: SC_MOUSEMENU sent, button up");
+        post_to = win;
+        add(OP_WAIT, 300, 0);
+        add(OP_KEY, VK_ESCAPE, 0);
+        logging = 1;
+        HANDLE t = CreateThread(0, 0, helper, 0, 0, 0);
+        depth++;
+        LRESULT r = SendMessageW(win, WM_SYSCOMMAND, wps[how], 0);
+        depth--;
+        line1664("  SendMessage returned %Id", (size_t)r);
+        while (WaitForSingleObject(t, 0) != WAIT_OBJECT_0)
+            spin(20);
+        CloseHandle(t);
+        spin(300);
+        done1664();
+    }
+
+    /* #1687: the order of the thread's own calls. */
+    order_begin1696("1687: posted to windows and the thread, PeekMessage");
+    posts1696();
+    drain1696("all", 0, 0, 0, 0);
+    order_end1696(0);
+
+    order_begin1696("1687: posted to windows and the thread, GetMessage");
+    posts1696();
+    PostThreadMessageW(main_tid, WM_APP + 15, 15, 0);
+    {
+        MSG m;
+        for (int i = 0; i < 30 && GetMessageW(&m, 0, 0, 0) > 0; i++) {
+            got1696("get", &m);
+            if (m.message == WM_APP + 15)
+                break;
+        }
+    }
+    order_end1696(0);
+
+    order_begin1696("1687: posted, filtered by window, then (HWND)-1, then any");
+    posts1696();
+    drain1696("win", win, 0, 0, 0);
+    drain1696("thread", (HWND)-1, 0, 0, 0);
+    drain1696("all", 0, 0, 0, 0);
+    order_end1696(0);
+
+    order_begin1696("1687: posted, filtered WM_APP+2..WM_APP+5, then any");
+    posts1696();
+    drain1696("range", 0, WM_APP + 2, WM_APP + 5, 0);
+    drain1696("all", 0, 0, 0, 0);
+    order_end1696(0);
+
+    order_begin1696("1687: posted, PM_NOREMOVE twice, for win, then removed");
+    posts1696();
+    peek1696("noremove", 0, 0, 0);
+    peek1696("noremove", 0, 0, 0);
+    peek1696("noremove-win", win, 0, 0);
+    peek1696("noremove-w2", w2, 0, 0);
+    drain1696("all", 0, 0, 0, 0);
+    order_end1696(0);
+
+    {
+        order_begin1696("1687: everything, PeekMessage any");
+        HANDLE t = everything1696();
+        drain1696("all", 0, 0, 0, 0);
+        order_end1696(t);
+    }
+    {
+        order_begin1696("1687: everything, PM_QS_PAINT, PM_QS_INPUT, PM_QS_POSTMESSAGE, PM_QS_SENDMESSAGE, any");
+        HANDLE t = everything1696();
+        drain1696("qs-paint", 0, 0, 0, PM_QS_PAINT);
+        drain1696("qs-input", 0, 0, 0, PM_QS_INPUT);
+        drain1696("qs-post", 0, 0, 0, PM_QS_POSTMESSAGE);
+        drain1696("qs-send", 0, 0, 0, PM_QS_SENDMESSAGE);
+        drain1696("all", 0, 0, 0, 0);
+        order_end1696(t);
+    }
+    {
+        order_begin1696("1687: everything, filtered by win, WM_APP..WM_APP+15, WM_TIMER, (HWND)-1, any");
+        HANDLE t = everything1696();
+        drain1696("win", win, 0, 0, 0);
+        drain1696("app", 0, WM_APP, WM_APP + 15, 0);
+        drain1696("timer", 0, WM_TIMER, WM_TIMER, 0);
+        drain1696("thread", (HWND)-1, 0, 0, 0);
+        drain1696("all", 0, 0, 0, 0);
+        order_end1696(t);
+    }
+    {
+        order_begin1696("1687: everything, GetMessage");
+        HANDLE t = everything1696();
+        MSG m;
+        for (int i = 0; i < 12; i++) {
+            BOOL r = GetMessageW(&m, 0, 0, 0);
+            got1696("get", &m);
+            if (!r)
+                break;
+        }
+        order_end1696(t);
+    }
+    {
+        order_begin1696("1687: a key typed, then posted to win and the thread");
+        key1696('B');
+        Sleep(100);
+        PostMessageW(win, WM_APP + 1, 1, 0);
+        PostThreadMessageW(main_tid, WM_APP + 3, 3, 0);
+        drain1696("all", 0, 0, 0, 0);
+        order_end1696(0);
+    }
+    {
+        order_begin1696("1687: timers of win, w2 and the thread, w2 invalidated, posted; for w2, WM_TIMER, any");
+        UINT_PTR tt = SetTimer(0, 0, 1, 0);
+        SetTimer(win, 7, 1, 0);
+        SetTimer(w2, 8, 1, 0);
+        InvalidateRect(w2, 0, TRUE);
+        PostMessageW(win, WM_APP + 1, 1, 0);
+        PostThreadMessageW(main_tid, WM_APP + 3, 3, 0);
+        Sleep(100);
+        drain1696("w2", w2, 0, 0, 0);
+        drain1696("timer", 0, WM_TIMER, WM_TIMER, 0);
+        drain1696("all", 0, 0, 0, 0);
+        KillTimer(0, tt);
+        KillTimer(w2, 8);
+        order_end1696(0);
+    }
+    {
+        order_begin1696("1687: PostQuitMessage, then posted; GetMessage");
+        PostQuitMessage(5);
+        PostMessageW(win, WM_APP + 1, 1, 0);
+        PostThreadMessageW(main_tid, WM_APP + 3, 3, 0);
+        MSG m;
+        for (int i = 0; i < 6; i++) {
+            BOOL r = GetMessageW(&m, 0, 0, 0);
+            got1696("get", &m);
+            if (!r)
+                break;
+        }
+        order_end1696(0);
+    }
+
+    /* What keeps PM_QS_PAINT from giving WM_PAINT: win invalidated with
+     * one other thing waiting (0 nothing, 1 posted to win, 2 posted to the
+     * thread, 3 PostQuitMessage, 4 a key typed, 5 win's timer). */
+    for (int what = 0; what < 6; what++) {
+        static const char *names[] = {"1687: win invalidated; PM_QS_PAINT, any",
+                                      "1687: win invalidated, posted to win; PM_QS_PAINT, any",
+                                      "1687: win invalidated, posted to the thread; PM_QS_PAINT, any",
+                                      "1687: win invalidated, PostQuitMessage; PM_QS_PAINT, any",
+                                      "1687: win invalidated, a key typed; PM_QS_PAINT, any",
+                                      "1687: win invalidated, its timer; PM_QS_PAINT, any"};
+        order_begin1696(names[what]);
+        InvalidateRect(win, 0, TRUE);
+        if (what == 1)
+            PostMessageW(win, WM_APP + 1, 1, 0);
+        if (what == 2)
+            PostThreadMessageW(main_tid, WM_APP + 3, 3, 0);
+        if (what == 3)
+            PostQuitMessage(9);
+        if (what == 4)
+            key1696('C');
+        if (what == 5)
+            SetTimer(win, 7, 1, 0);
+        Sleep(100);
+        drain1696("qs-paint", 0, 0, 0, PM_QS_PAINT);
+        drain1696("all", 0, 0, 0, 0);
+        order_end1696(0);
+    }
+
+    /* WM_QUIT for a call filtered by window: (HWND)-1, w2, win; then
+     * against input with PM_QS_INPUT. */
+    order_begin1696("1687: PostQuitMessage, posted to win; for (HWND)-1, w2, win, any");
+    PostQuitMessage(9);
+    PostMessageW(win, WM_APP + 1, 1, 0);
+    drain1696("thread", (HWND)-1, 0, 0, 0);
+    drain1696("w2", w2, 0, 0, 0);
+    drain1696("win", win, 0, 0, 0);
+    drain1696("all", 0, 0, 0, 0);
+    order_end1696(0);
+
+    order_begin1696("1687: PostQuitMessage, a key typed; PM_QS_INPUT, any");
+    PostQuitMessage(9);
+    key1696('D');
+    Sleep(100);
+    drain1696("qs-input", 0, 0, 0, PM_QS_INPUT);
+    drain1696("all", 0, 0, 0, 0);
+    order_end1696(0);
+
+    /* The caption's wait before its press is a move: a send 150 ms after
+     * the press and a post 300 ms after, both before the 550 ms. */
+    make_w2_1664(0);
+    begin1664("1696: caption held still, sent and posted at once, let go");
+    {
+        POINT p = caption1696(-40);
+        post_to = win;
+        add(OP_MOVE, p.x, p.y);
+        add(OP_DOWN, 0, 0);
+        add(OP_DO, 4 << 4 | 7, 0);
+        add(OP_DO, 1 << 4 | 0, 0);
+        add(OP_WAIT, 900, 0);
+        add(OP_UP, 0, 0);
+        run();
+    }
+    done1664();
+    UnhookWindowsHookEx(filter_hook);
+    OleUninitialize();
     printf("done\n");
 }

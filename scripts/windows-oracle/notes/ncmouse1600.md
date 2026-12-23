@@ -1,13 +1,14 @@
 ---
 program: ncmouse1600.c
-issues: [1600, 1615, 1616, 1617, 1639, 1640, 1651, 1663, 1664]
-prints: "A plain window clicked, dragged and double-clicked on each part of its frame (menu bar, system menu icon, caption, edge, corner, caption buttons, maximized too), passing everything to DefWindowProc and eating WM_SYSCOMMAND; SC_MOVE | HTCAPTION sent from WM_LBUTTONDOWN; WM_SYSCOMMAND sent by the program: every message with its depth, wParam and lParam, then the window's rectangle. Round r1615: menus closing (bar popups, a submenu, the system menu, TrackPopupMenu), the caption moved 1 to 6 pixels or held, SC_MOUSEMENU sent with the button held or up. Round r1639: TrackPopupMenu's and TrackPopupMenuEx's answer and last error for every way a popup ends, and the menu WM_MENUSELECT names for the system menu's place. Round r1651: a menu's owner destroyed while the menu is up (a popup, a bar's, the system menu; from a posted message, a timer, WM_ENTERIDLE, WM_INITMENUPOPUP, WM_MENUSELECT, WM_COMMAND; its parent or owner window destroyed; its thread ending), each message with its window; TrackPopupMenuEx's TPMPARAMS cbSize other than 0 and 20. Round r1664: what the menu loop (popup, bar, system menu), the move and size loops (keys, caption, edge), a scroll bar's loop and DragDetect do with the thread's posted messages, thread messages, timers, paints, messages sent from another thread, posted keys and WM_QUIT, and what a WH_MSGFILTER hook is shown and can take"
+issues: [1600, 1615, 1616, 1617, 1639, 1640, 1651, 1663, 1664, 1687, 1696]
+prints: "A plain window clicked, dragged and double-clicked on each part of its frame (menu bar, system menu icon, caption, edge, corner, caption buttons, maximized too), passing everything to DefWindowProc and eating WM_SYSCOMMAND; SC_MOVE | HTCAPTION sent from WM_LBUTTONDOWN; WM_SYSCOMMAND sent by the program: every message with its depth, wParam and lParam, then the window's rectangle. Round r1615: menus closing (bar popups, a submenu, the system menu, TrackPopupMenu), the caption moved 1 to 6 pixels or held, SC_MOUSEMENU sent with the button held or up. Round r1639: TrackPopupMenu's and TrackPopupMenuEx's answer and last error for every way a popup ends, and the menu WM_MENUSELECT names for the system menu's place. Round r1651: a menu's owner destroyed while the menu is up (a popup, a bar's, the system menu; from a posted message, a timer, WM_ENTERIDLE, WM_INITMENUPOPUP, WM_MENUSELECT, WM_COMMAND; its parent or owner window destroyed; its thread ending), each message with its window; TrackPopupMenuEx's TPMPARAMS cbSize other than 0 and 20. Round r1664: what the menu loop (popup, bar, system menu), the move and size loops (keys, caption, edge), a scroll bar's loop and DragDetect do with the thread's posted messages, thread messages, timers, paints, messages sent from another thread, posted keys and WM_QUIT, and what a WH_MSGFILTER hook is shown and can take. Round r1696: the same for a scroll bar's thumb, a scroll bar control's thumb and arrow, the caption held still (maximized too), a caption button held, DoDragDrop, a list view's drag detection and marquee, a tree view's, a trackbar's and a header's; the hook and the closing WM_MENUSELECT of a destroyed owner's menu and of SC_MOUSEMENU; the order GetMessage and PeekMessage give the thread's messages in (posted to its windows and to it, filters, PM_QS_*, sent, input, WM_QUIT, paints, timers)"
 kept_as:
   - crates/otw-win32-core/src/win32/testdata/ncmouse1600-windows.txt
   - crates/otw-win32-core/src/win32/testdata/ncmouse1600-r1615-windows.txt
   - crates/otw-win32-core/src/win32/testdata/ncmouse1600-r1639-windows.txt
   - crates/otw-win32-core/src/win32/testdata/ncmouse1600-r1651-windows.txt
   - crates/otw-win32-core/src/win32/testdata/ncmouse1600-r1664-windows.txt
+  - crates/otw-win32-core/src/win32/testdata/ncmouse1600-r1696-windows.txt
 ---
 
 # ncmouse1600: `ncmouse1600.c`
@@ -222,3 +223,72 @@ settled:
   & 0xFFF0 0xF080) first (#1692).
 - DragDetect hands out nothing: the posted messages and timers come
   from the program's own loop after it returns 1.
+
+## Round r1696 (#1696, #1687)
+
+`ncmouse1600.exe r1696` (built with `ole32.lib uuid.lib comctl32.lib`
+too; workflow copy with that argument on branch `ci-1696`): runs
+51350920258 (all but the last nine steps) and 51351884421 (kept, all
+42), 2026-12-23, Server 2025 kept as `ncmouse1600-r1696-windows.txt`,
+replayed by `user::ncmouse_tests::r1664::r1696` (the list view's steps
+by comctl32's `tests::list_loops`); Server 2022 the same but for the
+thread timer's id, the order w2 and win are painted in and a list view's
+own timers. The steps use round r1664's window procedure, hook, posts,
+timers and log, a send from the helper by SendMessageTimeout (3 s), and
+mark a press the program's loop gave a control (`press left
+dispatched`, `press returned`). What it settled:
+
+- A scroll bar's thumb dragged (the window's own bar): the thread's
+  posted messages, timers, paints and sent messages are handed out past
+  the hook with MSGF_SCROLLBAR (5), a thread message to the hook alone;
+  the release is shown to the hook. A scroll bar control's thumb and
+  held arrow do the same in the control's own loop (OTW's control has
+  neither, #1723).
+- The caption pressed and held still: until it is the move loop (500
+  ms, or a move of 4) a SendMessage from another thread is answered and
+  nothing else; WM_CAPTURECHANGED (lParam 0) comes when that wait ends,
+  then WM_ENTERSIZEMOVE and the loop hands out everything with MSGF_MOVE
+  (3). A maximized window's caption held still begins the loop too
+  (WM_ENTERSIZEMOVE, MSGF_MOVE, WM_CAPTURECHANGED and WM_EXITSIZEMOVE at
+  the release), the window staying maximized.
+- A caption button held (Close let go on it, Maximize moved off): a
+  SendMessage is answered meanwhile, nothing else is (no hook); the
+  posted messages, paints and timers come from the program's loop after
+  WM_CAPTURECHANGED and the WM_SYSCOMMAND.
+- DoDragDrop: the messages posted to the thread's windows, its timers (a
+  TIMERPROC called), paints and sent messages are carried out, none
+  shown to the hook; a message posted to the thread is gone;
+  QueryContinueDrag is asked again after each; GiveFeedback (no target)
+  only once, after the first. WM_KEYDOWN Escape posted to the window is
+  the drag's input (QueryContinueDrag's fEscapePressed 1, then
+  DRAGDROP_S_CANCEL 40101); WM_QUIT posted to the thread ends it at once
+  with E_FAIL (80004005) and is posted again (the program's loop gets it,
+  wParam 7). Let go: DRAGDROP_S_DROP (40100), effect 0. With the pointer
+  still, QueryContinueDrag comes about every 50-80 ms (`qcd-stats`, not
+  replayed).
+- comctl32 (version 5, no manifest): a list view's drag detection of an
+  item (either button) or of empty space hands out everything past the
+  hook with MSGF_COMMCTRL_BEGINDRAG (0x4200), its marquee with
+  MSGF_COMMCTRL_DRAGSELECT (0x4202), before LVN_BEGINDRAG,
+  LVN_BEGINRDRAG or the marquee's end. A tree view's drag detection the
+  same with 0x4200 before TVN_BEGINDRAG (OTW's tree view detects no drag,
+  #1724). A trackbar's thumb and a header's divider run no loop (the
+  press returns at once; the program's loop carries on).
+- The hook is shown the closing WM_MENUSELECT (0 ffff 0) of a menu whose
+  owner is destroyed while it is up, and of SC_MOUSEMENU sent with the
+  button up, with MSGF_MENU (2), as every other of the loop's.
+- #1687, the thread's own GetMessage and PeekMessage: what other threads
+  sent is carried out first; then the messages posted to the thread and
+  to its windows in one order, the order they were posted (filtered by
+  window: that window's; by (HWND)-1: the thread's; by range: those in
+  it, in that order); then WM_QUIT (PostQuitMessage), but only once no
+  posted message is left at all, whatever the call's filter (after
+  messages posted after it; with the window's filter too, once nothing
+  else is posted; not with (HWND)-1 or another window while one waits);
+  then input (keys typed before the posts come after them, and after
+  WM_QUIT); then WM_PAINT; then WM_TIMER (the thread's TIMERPROC timer
+  too, for a call by range). PM_QS_INPUT gives input only, PM_QS_PAINT
+  WM_PAINT only, PM_QS_POSTMESSAGE the posted messages, WM_QUIT and
+  WM_TIMER, PM_QS_SENDMESSAGE nothing; sent messages are carried out
+  whatever the flags, and a call with PM_QS_PAINT that carried one out
+  gave nothing.

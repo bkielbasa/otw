@@ -253,6 +253,104 @@ pub struct GuestMessage {
     pub lparam: u32,
 }
 
+/// Where the messages posted to a thread's windows (`GuiState::posted`)
+/// and to the thread itself (`GuiState::thread_posted`) wait, each in the
+/// order posted and numbered across both: the thread takes them in the
+/// order they came, as from Windows' one queue of posted messages (#1687,
+/// ncmouse1600.c rounds r1664 and r1696). One put back in front comes
+/// before all.
+#[derive(Clone, Debug)]
+pub struct PostQueue<T> {
+    items: VecDeque<(u64, T)>,
+}
+
+/// The number the next message posted gets (any queue of any process).
+static POSTED: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(1);
+
+impl<T> Default for PostQueue<T> {
+    fn default() -> Self {
+        Self { items: VecDeque::new() }
+    }
+}
+
+impl<T> PostQueue<T> {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn push_back(&mut self, item: T) {
+        self.items.push_back((POSTED.fetch_add(1, core::sync::atomic::Ordering::Relaxed), item));
+    }
+
+    /// Put back first: before every message waiting in either queue.
+    pub fn push_front(&mut self, item: T) {
+        self.items.push_front((0, item));
+    }
+
+    /// When the message at `index` was posted, against the other queue's.
+    pub fn seq(&self, index: usize) -> u64 {
+        self.items.get(index).map_or(u64::MAX, |(seq, _)| *seq)
+    }
+
+    pub fn iter(&self) -> impl DoubleEndedIterator<Item = &T> + ExactSizeIterator + Clone + '_ {
+        self.items.iter().map(|(_, item)| item)
+    }
+
+    pub fn remove(&mut self, index: usize) -> Option<T> {
+        self.items.remove(index).map(|(_, item)| item)
+    }
+
+    pub fn retain(&mut self, mut keep: impl FnMut(&T) -> bool) {
+        self.items.retain(|(_, item)| keep(item));
+    }
+
+    pub fn drain<R: core::ops::RangeBounds<usize>>(&mut self, range: R) -> impl Iterator<Item = T> + '_ {
+        self.items.drain(range).map(|(_, item)| item)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.items.is_empty()
+    }
+
+    pub fn len(&self) -> usize {
+        self.items.len()
+    }
+
+    pub fn clear(&mut self) {
+        self.items.clear();
+    }
+
+    pub fn front(&self) -> Option<&T> {
+        self.items.front().map(|(_, item)| item)
+    }
+
+    pub fn back(&self) -> Option<&T> {
+        self.items.back().map(|(_, item)| item)
+    }
+
+    pub fn get_mut(&mut self, index: usize) -> Option<&mut T> {
+        self.items.get_mut(index).map(|(_, item)| item)
+    }
+}
+
+impl<T> core::ops::Index<usize> for PostQueue<T> {
+    type Output = T;
+
+    fn index(&self, index: usize) -> &T {
+        &self.items[index].1
+    }
+}
+
+impl<'a, T> IntoIterator for &'a PostQueue<T> {
+    type Item = &'a T;
+    type IntoIter = core::iter::Map<std::collections::vec_deque::Iter<'a, (u64, T)>, fn(&'a (u64, T)) -> &'a T>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        let item: fn(&'a (u64, T)) -> &'a T = |(_, item)| item;
+        self.items.iter().map(item)
+    }
+}
+
 /// A message one thread sent to a window of another (SendMessage across
 /// threads): the receiving thread's message loop delivers it, while the
 /// sender waits for the result.
@@ -612,10 +710,10 @@ pub struct GuiState {
     /// Window currently receiving keyboard input (usually an EDIT child).
     pub focus_hwnd: u32,
     /// Messages posted with PostMessageA that the guest has not fetched yet.
-    pub posted: VecDeque<GuestMessage>,
+    pub posted: PostQueue<GuestMessage>,
     /// Messages posted to a thread (PostThreadMessage): the thread and the
     /// message, for that thread's loop only.
-    pub thread_posted: VecDeque<(u32, GuestMessage)>,
+    pub thread_posted: PostQueue<(u32, GuestMessage)>,
     /// Messages sent to windows of another thread, not yet answered.
     pub sent: Vec<SentMessage>,
     /// The last `SentMessage::id` given.
@@ -846,8 +944,8 @@ impl Default for GuiState {
             edit_hwnd: 0,
             active_hwnd: 0,
             focus_hwnd: 0,
-            posted: VecDeque::new(),
-            thread_posted: VecDeque::new(),
+            posted: PostQueue::new(),
+            thread_posted: PostQueue::new(),
             sent: Vec::new(),
             next_sent: 0,
             receiving: Vec::new(),

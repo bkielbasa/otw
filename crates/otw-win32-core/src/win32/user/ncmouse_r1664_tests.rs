@@ -654,16 +654,15 @@ fn kept() -> Vec<(String, Vec<String>)> {
 /// WM_PAINT and at a scroll bar's own timer (0xFFFE): OTW draws its
 /// menus and repeats a held arrow itself; the scroll bar's repeats past
 /// the first, which come as the time goes; a line that then repeats the
-/// one before. And what other issues are about: where a thread message
-/// comes among the posted ones (OTW hands a thread's own out first,
-/// #1687); the move and size loops' own input shown to the hook in OTW
-/// (#1688); the scroll bar's WM_SYSCOMMAND, with the depth it gives the
-/// loop's messages (#1692); a window sized by the mouse painted during
-/// the loop in OTW (#1693); Alt's release after Space a WM_SYSKEYUP in
-/// OTW (#1694). In the bar's File step, where a WM_ENTERIDLE falls
-/// against the owner's timer 50 ms after a post: Server 2022 and 2025
-/// differ there (the helper's Sleep and the timer are not that exact),
-/// the other steps pin WM_ENTERIDLE down.
+/// one before. And what other issues are about: the move and size
+/// loops' own input shown to the hook in OTW (#1688); the scroll bar's
+/// WM_SYSCOMMAND, with the depth it gives the loop's messages (#1692); a
+/// window sized by the mouse painted during the loop in OTW (#1693);
+/// Alt's release after Space a WM_SYSKEYUP in OTW (#1694). In the bar's
+/// File step, where a WM_ENTERIDLE falls against the owner's timer 50 ms
+/// after a post: Server 2022 and 2025 differ there (the helper's Sleep
+/// and the timer are not that exact), the other steps pin WM_ENTERIDLE
+/// down.
 fn compared(name: &str, lines: &[String]) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let mut scrolled = false;
@@ -675,9 +674,6 @@ fn compared(name: &str, lines: &[String]) -> Vec<String> {
             text = format!("{} id", text.rsplit_once(' ').unwrap().0);
         }
         if text.contains("filter 2 popup WM_PAINT") || text.contains("WM_TIMER fffe") {
-            continue;
-        }
-        if (name.contains("posted before") || name.contains("DragDetect")) && text.contains("WM_APP+3") {
             continue;
         }
         if move_size && text.starts_with("filter ") && (text.contains("WM_KEYDOWN") || text.contains("WM_LBUTTONUP")) {

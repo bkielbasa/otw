@@ -1,0 +1,718 @@
+SM_CXDOUBLECLK 4 GetDoubleClickTime 500
+filter hook 1
+step 1696: scroll thumb dragged, posted, timers, sent, invalidated
+  rect 100,100,500,400
+  msg 0 w2 WM_NCLBUTTONDOWN 7
+  msg 1 w2 WM_SYSCOMMAND f080
+  msg 2 w2 WM_VSCROLL 5
+  msg 2 w2 WM_CAPTURECHANGED w2
+  msg 2 w2 WM_VSCROLL 5
+  filter 5 w2 WM_APP+1 1
+  msg 2 w2 WM_APP+1 1
+  filter 5 0 WM_APP+3 3
+  filter 5 w2 WM_APP+5 5
+  msg 2 w2 WM_APP+5 5
+  filter 5 w2 WM_APP+2 2
+  msg 2 w2 WM_APP+2 2
+  msg 2 w2 WM_APP+4 4
+  helper sent returned 44 ok 1
+  filter 5 w2 WM_PAINT
+  msg 2 w2 WM_PAINT
+  filter 5 w2 WM_TIMER 680
+  msg 2 w2 WM_TIMER 680
+  filter 5 w2 WM_TIMER 681
+  msg 2 w2 WM_TIMER 681
+  filter 5 0 WM_TIMER 7fdb
+  timerproc 2 0
+  msg 2 w2 WM_VSCROLL 5
+  filter 5 w2 WM_LBUTTONUP 0
+  msg 2 w2 WM_CAPTURECHANGED 0
+  msg 2 w2 WM_VSCROLL 4
+  msg 2 w2 WM_VSCROLL 8
+  after: 100,100,500,400 zoomed 0 iconic 0
+step 1696: scroll bar control's thumb dragged, posted, timers, sent, invalidated
+  rect 100,100,500,400
+  press left dispatched
+  msg 0 win WM_VSCROLL 5
+  filter 5 win WM_APP+1 1
+  msg 0 win WM_APP+1 1
+  filter 5 0 WM_APP+3 3
+  filter 5 w2 WM_APP+5 5
+  msg 0 w2 WM_APP+5 5
+  filter 5 win WM_APP+2 2
+  msg 0 win WM_APP+2 2
+  msg 0 win WM_APP+4 4
+  helper sent returned 44 ok 1
+  filter 5 w2 WM_PAINT
+  msg 0 w2 WM_PAINT
+  filter 5 win WM_PAINT
+  msg 0 win WM_PAINT
+  filter 5 other WM_PAINT
+  filter 5 win WM_TIMER 680
+  msg 0 win WM_TIMER 680
+  filter 5 w2 WM_TIMER 681
+  msg 0 w2 WM_TIMER 681
+  filter 5 0 WM_TIMER 7fda
+  timerproc 0 0
+  msg 0 win WM_VSCROLL 5
+  filter 5 other WM_LBUTTONUP 0
+  msg 0 win WM_VSCROLL 4
+  msg 0 win WM_VSCROLL 8
+  press returned
+  after: 100,100,500,400 zoomed 0 iconic 0
+step 1696: scroll bar control's arrow held, posted, timers, sent, invalidated
+  rect 100,100,500,400
+  press left dispatched
+  msg 0 win WM_VSCROLL 1
+  filter 5 win WM_APP+1 1
+  msg 0 win WM_APP+1 1
+  msg 0 win WM_VSCROLL 1
+  filter 5 0 WM_APP+3 3
+  msg 0 win WM_VSCROLL 1
+  filter 5 w2 WM_APP+5 5
+  msg 0 w2 WM_APP+5 5
+  msg 0 win WM_VSCROLL 1
+  filter 5 win WM_APP+2 2
+  msg 0 win WM_APP+2 2
+  msg 0 win WM_VSCROLL 1
+  msg 0 win WM_APP+4 4
+  helper sent returned 44 ok 1
+  msg 0 win WM_VSCROLL 1
+  filter 5 w2 WM_PAINT
+  msg 0 w2 WM_PAINT
+  filter 5 win WM_PAINT
+  msg 0 win WM_PAINT
+  filter 5 other WM_PAINT
+  msg 0 win WM_VSCROLL 1
+  filter 5 win WM_TIMER 680
+  msg 0 win WM_TIMER 680
+  msg 0 win WM_VSCROLL 1
+  filter 5 w2 WM_TIMER 681
+  msg 0 w2 WM_TIMER 681
+  msg 0 win WM_VSCROLL 1
+  filter 5 0 WM_TIMER 7fd9
+  timerproc 0 0
+  msg 0 win WM_VSCROLL 1
+  filter 5 other WM_LBUTTONUP 0
+  msg 0 win WM_VSCROLL 8
+  press returned
+  after: 100,100,500,400 zoomed 0 iconic 0
+step 1696: caption held still, posted, timers, sent, invalidated, let go
+  rect 100,100,500,400
+  msg 0 win WM_NCLBUTTONDOWN 2
+  msg 1 win WM_SYSCOMMAND f010
+  msg 2 win WM_CAPTURECHANGED 0
+  msg 2 win WM_ENTERSIZEMOVE
+  filter 3 win WM_APP+1 1
+  msg 2 win WM_APP+1 1
+  filter 3 0 WM_APP+3 3
+  filter 3 w2 WM_APP+5 5
+  msg 2 w2 WM_APP+5 5
+  filter 3 win WM_APP+2 2
+  msg 2 win WM_APP+2 2
+  msg 2 win WM_APP+4 4
+  helper sent returned 44 ok 1
+  filter 3 win WM_PAINT
+  msg 2 win WM_PAINT
+  filter 3 w2 WM_PAINT
+  msg 2 w2 WM_PAINT
+  filter 3 win WM_TIMER 680
+  msg 2 win WM_TIMER 680
+  filter 3 w2 WM_TIMER 681
+  msg 2 w2 WM_TIMER 681
+  filter 3 0 WM_TIMER 7fd8
+  timerproc 2 0
+  msg 2 win WM_CAPTURECHANGED 0
+  msg 2 win WM_EXITSIZEMOVE
+  after: 100,100,500,400 zoomed 0 iconic 0
+step 1696: caption held still, posted, timers, sent, invalidated, moved +20
+  rect 100,100,500,400
+  msg 0 win WM_NCLBUTTONDOWN 2
+  msg 1 win WM_SYSCOMMAND f010
+  msg 2 win WM_CAPTURECHANGED 0
+  msg 2 win WM_ENTERSIZEMOVE
+  filter 3 win WM_APP+1 1
+  msg 2 win WM_APP+1 1
+  filter 3 0 WM_APP+3 3
+  filter 3 w2 WM_APP+5 5
+  msg 2 w2 WM_APP+5 5
+  filter 3 win WM_APP+2 2
+  msg 2 win WM_APP+2 2
+  msg 2 win WM_APP+4 4
+  helper sent returned 44 ok 1
+  filter 3 w2 WM_PAINT
+  msg 2 w2 WM_PAINT
+  filter 3 win WM_PAINT
+  msg 2 win WM_PAINT
+  filter 3 win WM_TIMER 680
+  msg 2 win WM_TIMER 680
+  filter 3 w2 WM_TIMER 681
+  msg 2 w2 WM_TIMER 681
+  filter 3 0 WM_TIMER 7fd7
+  timerproc 2 0
+  msg 2 win WM_CAPTURECHANGED 0
+  msg 2 win WM_EXITSIZEMOVE
+  after: 120,100,520,400 zoomed 0 iconic 0
+step 1696: maximized caption held still, posted, timers, sent, invalidated, let go
+  rect -8,-8,1032,728
+  msg 0 win WM_NCLBUTTONDOWN 2
+  msg 1 win WM_SYSCOMMAND f010
+  msg 2 win WM_CAPTURECHANGED 0
+  msg 2 win WM_ENTERSIZEMOVE
+  filter 3 win WM_APP+1 1
+  msg 2 win WM_APP+1 1
+  filter 3 0 WM_APP+3 3
+  filter 3 w2 WM_APP+5 5
+  msg 2 w2 WM_APP+5 5
+  filter 3 win WM_APP+2 2
+  msg 2 win WM_APP+2 2
+  msg 2 win WM_APP+4 4
+  helper sent returned 44 ok 1
+  filter 3 win WM_PAINT
+  msg 2 win WM_PAINT
+  filter 3 w2 WM_PAINT
+  msg 2 w2 WM_PAINT
+  filter 3 win WM_TIMER 680
+  msg 2 win WM_TIMER 680
+  filter 3 w2 WM_TIMER 681
+  msg 2 w2 WM_TIMER 681
+  filter 3 0 WM_TIMER 7fd6
+  timerproc 2 0
+  msg 2 win WM_CAPTURECHANGED 0
+  msg 2 win WM_EXITSIZEMOVE
+  after: -8,-8,1032,728 zoomed 1 iconic 0
+step 1696: close button held, posted, timers, sent, invalidated, let go on it
+  rect 100,100,500,400
+  msg 0 win WM_NCLBUTTONDOWN 14
+  msg 1 win WM_APP+4 4
+  helper sent returned 44 ok 1
+  msg 1 win WM_CAPTURECHANGED 0
+  msg 1 win WM_SYSCOMMAND f060
+  msg 0 win WM_APP+1 1
+  thread 0 WM_APP+3 3
+  msg 0 w2 WM_APP+5 5
+  msg 0 win WM_APP+2 2
+  msg 0 w2 WM_PAINT
+  msg 0 win WM_PAINT
+  msg 0 win WM_TIMER 680
+  msg 0 w2 WM_TIMER 681
+  thread 0 WM_TIMER 7fd3
+  timerproc 0 0
+  after: 100,100,500,400 zoomed 0 iconic 0
+step 1696: maximize button held, posted, timers, sent, invalidated, moved off
+  rect 100,100,500,400
+  msg 0 win WM_NCLBUTTONDOWN 9
+  msg 1 win WM_APP+4 4
+  helper sent returned 44 ok 1
+  msg 1 win WM_CAPTURECHANGED 0
+  msg 0 win WM_APP+1 1
+  thread 0 WM_APP+3 3
+  msg 0 w2 WM_APP+5 5
+  msg 0 win WM_APP+2 2
+  msg 0 w2 WM_PAINT
+  msg 0 win WM_PAINT
+  msg 0 win WM_TIMER 680
+  msg 0 w2 WM_TIMER 681
+  thread 0 WM_TIMER 7fd0
+  timerproc 0 0
+  after: 100,100,500,400 zoomed 0 iconic 0
+step 1696: DoDragDrop, posted, timers, sent, invalidated, let go
+  rect 100,100,500,400
+  msg 0 win WM_LBUTTONDOWN 1
+  qcd 1 esc 0 keys 1
+  feedback 1 0
+  qcd 1 esc 0 keys 1
+  msg 1 win WM_APP+1 1
+  qcd 1 esc 0 keys 1
+  msg 1 w2 WM_APP+5 5
+  qcd 1 esc 0 keys 1
+  msg 1 win WM_APP+2 2
+  qcd 1 esc 0 keys 1
+  msg 1 win WM_APP+4 4
+  helper sent returned 44 ok 1
+  qcd 1 esc 0 keys 1
+  msg 1 w2 WM_PAINT
+  msg 1 win WM_PAINT
+  qcd 1 esc 0 keys 1
+  msg 1 win WM_TIMER 680
+  qcd 1 esc 0 keys 1
+  msg 1 w2 WM_TIMER 681
+  qcd 1 esc 0 keys 1
+  timerproc 1 0
+  qcd 1 esc 0 keys 1
+  qcd 1 esc 0 keys 0
+  DoDragDrop 0 returned 40100 effect 0
+  qcd-stats calls 40 after-40ms 38
+  after: 100,100,500,400 zoomed 0 iconic 0
+step 1696: DoDragDrop, posted, Escape typed
+  rect 100,100,500,400
+  msg 0 win WM_LBUTTONDOWN 1
+  qcd 1 esc 0 keys 1
+  feedback 1 0
+  qcd 1 esc 0 keys 1
+  msg 1 win WM_APP+1 1
+  qcd 1 esc 0 keys 1
+  msg 1 w2 WM_APP+5 5
+  qcd 1 esc 0 keys 1
+  msg 1 win WM_APP+2 2
+  qcd 1 esc 0 keys 1
+  qcd 1 esc 1 keys 1
+  DoDragDrop 0 returned 40101 effect 0
+  qcd-stats calls 17 after-40ms 16
+  msg 0 win WM_LBUTTONUP 0
+  after: 100,100,500,400 zoomed 0 iconic 0
+  quit waiting 0 0
+step 1696: DoDragDrop, posted, WM_KEYDOWN Escape posted, let go
+  rect 100,100,500,400
+  msg 0 win WM_LBUTTONDOWN 1
+  qcd 1 esc 0 keys 1
+  feedback 1 0
+  qcd 1 esc 0 keys 1
+  msg 1 win WM_APP+1 1
+  qcd 1 esc 0 keys 1
+  msg 1 w2 WM_APP+5 5
+  qcd 1 esc 0 keys 1
+  msg 1 win WM_APP+2 2
+  qcd 1 esc 0 keys 1
+  qcd 1 esc 1 keys 1
+  DoDragDrop 0 returned 40101 effect 0
+  qcd-stats calls 17 after-40ms 16
+  msg 0 win WM_LBUTTONUP 0
+  after: 100,100,500,400 zoomed 0 iconic 0
+  quit waiting 0 0
+step 1696: DoDragDrop, WM_QUIT posted, let go
+  rect 100,100,500,400
+  msg 0 win WM_LBUTTONDOWN 1
+  qcd 1 esc 0 keys 1
+  feedback 1 0
+  qcd 1 esc 0 keys 1
+  DoDragDrop 0 returned 80004005 effect 0
+  qcd-stats calls 6 after-40ms 6
+  thread 0 WM_QUIT 7
+  msg 0 win WM_LBUTTONUP 0
+  after: 100,100,500,400 zoomed 0 iconic 0
+  quit waiting 0 0
+step 1696: list view marquee, posted, timers, sent, invalidated
+  rect 100,100,500,400
+  press left dispatched
+  notify 0 NM_RELEASEDCAPTURE
+  filter 16896 other WM_TIMER 2d
+  filter 16898 other WM_TIMER 1
+  filter 16898 win WM_APP+1 1
+  msg 0 win WM_APP+1 1
+  filter 16898 0 WM_APP+3 3
+  filter 16898 w2 WM_APP+5 5
+  msg 0 w2 WM_APP+5 5
+  filter 16898 win WM_APP+2 2
+  msg 0 win WM_APP+2 2
+  msg 0 win WM_APP+4 4
+  helper sent returned 44 ok 1
+  filter 16898 w2 WM_PAINT
+  msg 0 w2 WM_PAINT
+  filter 16898 win WM_PAINT
+  msg 0 win WM_PAINT
+  filter 16898 other WM_PAINT
+  filter 16898 win WM_TIMER 680
+  msg 0 win WM_TIMER 680
+  filter 16898 w2 WM_TIMER 681
+  msg 0 w2 WM_TIMER 681
+  filter 16898 0 WM_TIMER 7f81
+  timerproc 0 0
+  filter 16898 other WM_LBUTTONUP 0
+  notify 0 NM_RELEASEDCAPTURE
+  notify 0 NM_CLICK
+  press returned
+  after: 100,100,500,400 zoomed 0 iconic 0
+step 1696: list view item held, posted, timers, sent, invalidated, dragged
+  rect 100,100,500,400
+  press left dispatched
+  notify 0 NM_RELEASEDCAPTURE
+  filter 16896 other WM_PAINT
+  filter 16896 other WM_TIMER 2d
+  filter 16896 win WM_APP+1 1
+  msg 0 win WM_APP+1 1
+  filter 16896 0 WM_APP+3 3
+  filter 16896 other WM_TIMER 2b
+  filter 16896 w2 WM_APP+5 5
+  msg 0 w2 WM_APP+5 5
+  filter 16896 win WM_APP+2 2
+  msg 0 win WM_APP+2 2
+  msg 0 win WM_APP+4 4
+  helper sent returned 44 ok 1
+  filter 16896 w2 WM_PAINT
+  msg 0 w2 WM_PAINT
+  filter 16896 win WM_PAINT
+  msg 0 win WM_PAINT
+  filter 16896 other WM_PAINT
+  filter 16896 win WM_TIMER 680
+  msg 0 win WM_TIMER 680
+  filter 16896 w2 WM_TIMER 681
+  msg 0 w2 WM_TIMER 681
+  filter 16896 0 WM_TIMER 7f80
+  timerproc 0 0
+  notify 0 LVN_BEGINDRAG
+  press returned
+  after: 100,100,500,400 zoomed 0 iconic 0
+step 1696: list view item right-held, posted, timers, sent, invalidated, dragged
+  rect 100,100,500,400
+  press right dispatched
+  notify 0 NM_RELEASEDCAPTURE
+  filter 16896 other WM_PAINT
+  filter 16896 other WM_TIMER 2d
+  filter 16896 win WM_APP+1 1
+  msg 0 win WM_APP+1 1
+  filter 16896 0 WM_APP+3 3
+  filter 16896 other WM_TIMER 2b
+  filter 16896 w2 WM_APP+5 5
+  msg 0 w2 WM_APP+5 5
+  filter 16896 win WM_APP+2 2
+  msg 0 win WM_APP+2 2
+  msg 0 win WM_APP+4 4
+  helper sent returned 44 ok 1
+  filter 16896 w2 WM_PAINT
+  msg 0 w2 WM_PAINT
+  filter 16896 win WM_PAINT
+  msg 0 win WM_PAINT
+  filter 16896 other WM_PAINT
+  filter 16896 win WM_TIMER 680
+  msg 0 win WM_TIMER 680
+  filter 16896 w2 WM_TIMER 681
+  msg 0 w2 WM_TIMER 681
+  filter 16896 0 WM_TIMER 7f7f
+  timerproc 0 0
+  notify 0 LVN_BEGINRDRAG
+  press returned
+  after: 100,100,500,400 zoomed 0 iconic 0
+step 1696: tree view item held, posted, timers, sent, invalidated, dragged
+  rect 100,100,500,400
+  press left dispatched
+  filter 16896 other WM_PAINT
+  filter 16896 other WM_TIMER 1
+  filter 16896 win WM_APP+1 1
+  msg 0 win WM_APP+1 1
+  filter 16896 0 WM_APP+3 3
+  filter 16896 w2 WM_APP+5 5
+  msg 0 w2 WM_APP+5 5
+  filter 16896 win WM_APP+2 2
+  msg 0 win WM_APP+2 2
+  msg 0 win WM_APP+4 4
+  helper sent returned 44 ok 1
+  filter 16896 w2 WM_PAINT
+  msg 0 w2 WM_PAINT
+  filter 16896 win WM_PAINT
+  msg 0 win WM_PAINT
+  filter 16896 other WM_PAINT
+  filter 16896 win WM_TIMER 680
+  msg 0 win WM_TIMER 680
+  filter 16896 w2 WM_TIMER 681
+  msg 0 w2 WM_TIMER 681
+  filter 16896 0 WM_TIMER 7f7e
+  timerproc 0 0
+  notify 0 TVN_BEGINDRAG
+  press returned
+  after: 100,100,500,400 zoomed 0 iconic 0
+step 1696: trackbar thumb dragged, posted, timers, sent, invalidated
+  rect 100,100,500,400
+  press left dispatched
+  msg 0 win WM_HSCROLL 5
+  press returned
+  msg 0 win WM_HSCROLL 5
+  msg 0 win WM_APP+1 1
+  thread 0 WM_APP+3 3
+  msg 0 w2 WM_APP+5 5
+  msg 0 win WM_APP+2 2
+  msg 0 win WM_APP+4 4
+  helper sent returned 44 ok 1
+  msg 0 w2 WM_PAINT
+  msg 0 win WM_PAINT
+  msg 0 win WM_TIMER 680
+  msg 0 w2 WM_TIMER 681
+  thread 0 WM_TIMER 7f7d
+  timerproc 0 0
+  msg 0 win WM_HSCROLL 5
+  msg 0 win WM_HSCROLL 4
+  msg 0 win WM_HSCROLL 8
+  notify 0 NM_RELEASEDCAPTURE
+  after: 100,100,500,400 zoomed 0 iconic 0
+step 1696: header divider dragged, posted, timers, sent, invalidated
+  rect 100,100,500,400
+  press left dispatched
+  notify 0 HDN_BEGINTRACK
+  press returned
+  notify 0 HDN_TRACK
+  msg 0 win WM_APP+1 1
+  thread 0 WM_APP+3 3
+  msg 0 w2 WM_APP+5 5
+  msg 0 win WM_APP+2 2
+  msg 0 win WM_APP+4 4
+  helper sent returned 44 ok 1
+  msg 0 w2 WM_PAINT
+  msg 0 win WM_PAINT
+  msg 0 win WM_TIMER 680
+  msg 0 w2 WM_TIMER 681
+  thread 0 WM_TIMER 7f7c
+  timerproc 0 0
+  notify 0 HDN_TRACK
+  notify 0 HDN_ENDTRACK
+  notify 0 NM_RELEASEDCAPTURE
+  after: 100,100,500,400 zoomed 0 iconic 0
+step 1696: popup owned by wo, wo destroyed by a posted message
+  rect 100,100,500,400
+  msg 1 wo WM_ENTERMENULOOP 1
+  msg 1 wo WM_INITMENU ctx
+  msg 1 wo WM_INITMENUPOPUP ctx 0
+  filter 2 popup WM_PAINT
+  msg 1 wo WM_ENTERIDLE 2 popup
+  filter 2 other WM_TIMER 1
+  filter 2 wo WM_APP+9 9
+  msg 1 wo WM_APP+9 9
+  msg 1 wo WM_CAPTURECHANGED 0
+  msg 1 wo WM_UNINITMENUPOPUP ctx
+  filter 2 wo WM_MENUSELECT 0 ffff 0
+  msg 1 wo WM_MENUSELECT 0 ffff 0
+  msg 1 wo WM_EXITMENULOOP 1
+  msg 1 wo WM_DESTROY
+  TrackPopupMenu returned 1 quit 0 0
+  msg 0 win WM_KEYDOWN 1b
+  msg 0 win WM_CHAR 1b
+  msg 0 win WM_KEYUP 1b
+  wo alive 0
+step 1696: SC_MOUSEMENU sent, button up
+  rect 100,100,500,400
+  msg 1 win WM_SYSCOMMAND f090
+  msg 2 win WM_ENTERMENULOOP 0
+  msg 2 win WM_EXITMENULOOP 0
+  filter 2 win WM_MENUSELECT 0 ffff 0
+  msg 2 win WM_MENUSELECT 0 ffff 0
+  msg 2 win WM_EXITMENULOOP 0
+  SendMessage returned 0
+  msg 0 win WM_KEYDOWN 1b
+  msg 0 win WM_CHAR 1b
+  msg 0 win WM_KEYUP 1b
+step 1696: SC_MOUSEMENU | HTMENU sent, button up
+  rect 100,100,500,400
+  msg 1 win WM_SYSCOMMAND f090
+  msg 2 win WM_ENTERMENULOOP 0
+  msg 2 win WM_EXITMENULOOP 0
+  filter 2 win WM_MENUSELECT 0 ffff 0
+  msg 2 win WM_MENUSELECT 0 ffff 0
+  msg 2 win WM_EXITMENULOOP 0
+  SendMessage returned 0
+  msg 0 win WM_KEYDOWN 1b
+  msg 0 win WM_CHAR 1b
+  msg 0 win WM_KEYUP 1b
+step 1687: posted to windows and the thread, PeekMessage
+  rect 100,100,500,400
+  got all win WM_APP+1 1
+  got all 0 WM_APP+3 3
+  got all w2 WM_APP+5 5
+  got all win WM_APP+2 2
+  got all 0 WM_APP+6 6
+  none all
+  none left
+step 1687: posted to windows and the thread, GetMessage
+  rect 100,100,500,400
+  got get win WM_APP+1 1
+  got get 0 WM_APP+3 3
+  got get w2 WM_APP+5 5
+  got get win WM_APP+2 2
+  got get 0 WM_APP+6 6
+  got get 0 WM_APP+15 f
+  none left
+step 1687: posted, filtered by window, then (HWND)-1, then any
+  rect 100,100,500,400
+  got win win WM_APP+1 1
+  got win win WM_APP+2 2
+  none win
+  got thread 0 WM_APP+3 3
+  got thread 0 WM_APP+6 6
+  none thread
+  got all w2 WM_APP+5 5
+  none all
+  none left
+step 1687: posted, filtered WM_APP+2..WM_APP+5, then any
+  rect 100,100,500,400
+  got range 0 WM_APP+3 3
+  got range w2 WM_APP+5 5
+  got range win WM_APP+2 2
+  none range
+  got all win WM_APP+1 1
+  got all 0 WM_APP+6 6
+  none all
+  none left
+step 1687: posted, PM_NOREMOVE twice, for win, then removed
+  rect 100,100,500,400
+  got noremove win WM_APP+1 1
+  got noremove win WM_APP+1 1
+  got noremove-win win WM_APP+1 1
+  got noremove-w2 w2 WM_APP+5 5
+  got all win WM_APP+1 1
+  got all 0 WM_APP+3 3
+  got all w2 WM_APP+5 5
+  got all win WM_APP+2 2
+  got all 0 WM_APP+6 6
+  none all
+  none left
+step 1687: everything, PeekMessage any
+  rect 100,100,500,400
+  msg 0 win WM_APP+4 4
+  got all win WM_APP+1 1
+  sender returned 44
+  got all 0 WM_APP+3 3
+  got all win WM_APP+2 2
+  got all 0 WM_QUIT 9
+  got all win WM_KEYDOWN 41
+  got all win WM_KEYUP 41
+  got all win WM_PAINT 0
+  got all win WM_TIMER 7
+  none all
+  none left
+step 1687: everything, PM_QS_PAINT, PM_QS_INPUT, PM_QS_POSTMESSAGE, PM_QS_SENDMESSAGE, any
+  rect 100,100,500,400
+  msg 0 win WM_APP+4 4
+  none qs-paint
+  sender returned 44
+  got qs-input win WM_KEYDOWN 41
+  got qs-input win WM_KEYUP 41
+  none qs-input
+  got qs-post win WM_APP+1 1
+  got qs-post 0 WM_APP+3 3
+  got qs-post win WM_APP+2 2
+  got qs-post 0 WM_QUIT 9
+  got qs-post win WM_TIMER 7
+  none qs-post
+  none qs-send
+  got all win WM_PAINT 0
+  none all
+  none left
+step 1687: everything, filtered by win, WM_APP..WM_APP+15, WM_TIMER, (HWND)-1, any
+  rect 100,100,500,400
+  msg 0 win WM_APP+4 4
+  got win win WM_APP+1 1
+  sender returned 44
+  got win win WM_APP+2 2
+  got win win WM_KEYDOWN 41
+  got win win WM_KEYUP 41
+  got win win WM_PAINT 0
+  got win win WM_TIMER 7
+  none win
+  got app 0 WM_APP+3 3
+  got app 0 WM_QUIT 9
+  none app
+  none timer
+  none thread
+  none all
+  none left
+step 1687: everything, GetMessage
+  rect 100,100,500,400
+  msg 0 win WM_APP+4 4
+  got get win WM_APP+1 1
+  sender returned 44
+  got get 0 WM_APP+3 3
+  got get win WM_APP+2 2
+  got get 0 WM_QUIT 9
+  got left win WM_KEYDOWN 41
+  got left win WM_KEYUP 41
+  got left win WM_PAINT 0
+  got left win WM_TIMER 7
+  none left
+step 1687: a key typed, then posted to win and the thread
+  rect 100,100,500,400
+  got all win WM_APP+1 1
+  got all 0 WM_APP+3 3
+  got all win WM_KEYDOWN 42
+  got all win WM_KEYUP 42
+  none all
+  none left
+step 1687: timers of win, w2 and the thread, w2 invalidated, posted; for w2, WM_TIMER, any
+  rect 100,100,500,400
+  got w2 w2 WM_PAINT 0
+  got w2 w2 WM_TIMER 8
+  none w2
+  got timer win WM_TIMER 7
+  got timer 0 WM_TIMER 7f7b
+  none timer
+  got all win WM_APP+1 1
+  got all 0 WM_APP+3 3
+  none all
+  none left
+step 1687: PostQuitMessage, then posted; GetMessage
+  rect 100,100,500,400
+  got get win WM_APP+1 1
+  got get 0 WM_APP+3 3
+  got get 0 WM_QUIT 5
+  none left
+step 1687: win invalidated; PM_QS_PAINT, any
+  rect 100,100,500,400
+  got qs-paint win WM_PAINT 0
+  none qs-paint
+  none all
+  none left
+step 1687: win invalidated, posted to win; PM_QS_PAINT, any
+  rect 100,100,500,400
+  got qs-paint win WM_PAINT 0
+  none qs-paint
+  got all win WM_APP+1 1
+  none all
+  none left
+step 1687: win invalidated, posted to the thread; PM_QS_PAINT, any
+  rect 100,100,500,400
+  got qs-paint win WM_PAINT 0
+  none qs-paint
+  got all 0 WM_APP+3 3
+  none all
+  none left
+step 1687: win invalidated, PostQuitMessage; PM_QS_PAINT, any
+  rect 100,100,500,400
+  got qs-paint win WM_PAINT 0
+  none qs-paint
+  got all 0 WM_QUIT 9
+  none all
+  none left
+step 1687: win invalidated, a key typed; PM_QS_PAINT, any
+  rect 100,100,500,400
+  got qs-paint win WM_PAINT 0
+  none qs-paint
+  got all win WM_KEYDOWN 43
+  got all win WM_KEYUP 43
+  none all
+  none left
+step 1687: win invalidated, its timer; PM_QS_PAINT, any
+  rect 100,100,500,400
+  got qs-paint win WM_PAINT 0
+  none qs-paint
+  got all win WM_TIMER 7
+  none all
+  none left
+step 1687: PostQuitMessage, posted to win; for (HWND)-1, w2, win, any
+  rect 100,100,500,400
+  none thread
+  none w2
+  got win win WM_APP+1 1
+  got win 0 WM_QUIT 9
+  none win
+  none all
+  none left
+step 1687: PostQuitMessage, a key typed; PM_QS_INPUT, any
+  rect 100,100,500,400
+  got qs-input win WM_KEYDOWN 44
+  got qs-input win WM_KEYUP 44
+  none qs-input
+  got all 0 WM_QUIT 9
+  none all
+  none left
+step 1696: caption held still, sent and posted at once, let go
+  rect 100,100,500,400
+  msg 0 win WM_NCLBUTTONDOWN 2
+  msg 1 win WM_SYSCOMMAND f010
+  msg 2 win WM_APP+4 4
+  helper sent returned 44 ok 1
+  msg 2 win WM_CAPTURECHANGED 0
+  msg 2 win WM_ENTERSIZEMOVE
+  filter 3 win WM_APP+1 1
+  msg 2 win WM_APP+1 1
+  msg 2 win WM_CAPTURECHANGED 0
+  msg 2 win WM_EXITSIZEMOVE
+  after: 100,100,500,400 zoomed 0 iconic 0
+done
+exit=0

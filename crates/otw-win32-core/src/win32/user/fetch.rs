@@ -104,6 +104,46 @@ pub(super) fn timer_for(gui: &GuiState, timer: &GuestTimer, thread: u32) -> bool
     (timer.thread == 0 || timer.thread == thread) && owned_by(gui, timer.hwnd, thread)
 }
 
+/// Which of a thread's posted messages it takes next: one posted to the
+/// thread itself or one posted to one of its windows, whichever was
+/// posted first (Windows keeps one queue of them, #1687, ncmouse1600.c
+/// rounds r1664 and r1696, runs 51338294033 and 51351884421).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FirstPosted {
+    /// `GuiState::thread_posted`'s, at this index.
+    Thread(usize),
+    /// `GuiState::posted`'s, at this index.
+    Window(usize),
+}
+
+impl FirstPosted {
+    pub fn message(self, gui: &GuiState) -> GuestMessage {
+        match self {
+            FirstPosted::Thread(index) => gui.thread_posted[index].1,
+            FirstPosted::Window(index) => gui.posted[index],
+        }
+    }
+
+    pub fn take(self, gui: &mut GuiState) -> Option<GuestMessage> {
+        match self {
+            FirstPosted::Thread(index) => gui.thread_posted.remove(index).map(|(_, m)| m),
+            FirstPosted::Window(index) => gui.posted.remove(index),
+        }
+    }
+}
+
+/// The first of `thread`'s posted messages that `own` (one posted to the
+/// thread) or `window` (one posted to a window of it) takes.
+pub fn first_posted(gui: &GuiState, thread: u32, own: impl Fn(&GuestMessage) -> bool, window: impl Fn(&GuestMessage) -> bool) -> Option<FirstPosted> {
+    let mine = gui.thread_posted.iter().position(|(t, m)| *t == thread && own(m));
+    let theirs = gui.posted.iter().position(|m| owned_by(gui, m.hwnd, thread) && window(m));
+    match (mine, theirs) {
+        (Some(a), Some(b)) if gui.posted.seq(b) < gui.thread_posted.seq(a) => Some(FirstPosted::Window(b)),
+        (Some(a), _) => Some(FirstPosted::Thread(a)),
+        (None, b) => b.map(FirstPosted::Window),
+    }
+}
+
 pub(super) fn matches_filter(message: &GuestMessage, hwnd: u32, min: u32, max: u32, gui: &GuiState) -> bool {
     // (HWND)-1: only the messages posted to no window (PostThreadMessage).
     if hwnd == u32::MAX {
@@ -130,14 +170,48 @@ pub fn fetch_message(
     remove: bool,
     block: bool,
 ) -> Option<GuestMessage> {
+    fetch_filtered(ctx, memory, MessageFilter { hwnd, min, max }, QS_ALL_KINDS, remove, block)
+}
+
+/// What PeekMessage's PM_QS_* flags (its high word, QS_* bits) let a call
+/// take: posted messages and WM_QUIT with QS_POSTMESSAGE, input with
+/// QS_KEY or a mouse bit, WM_PAINT with QS_PAINT, WM_TIMER with QS_TIMER;
+/// sent messages are carried out whatever they say (#1687).
+pub const QS_ALL_KINDS: u32 = 0xFFFF;
+const QS_KINDS_INPUT: u32 = 0x0007 | 0x0400;
+const QS_KINDS_POSTED: u32 = 0x0008;
+const QS_KINDS_TIMER: u32 = 0x0010;
+const QS_KINDS_PAINT: u32 = 0x0020;
+
+/// PeekMessage's flags' PM_QS_* part: none is all.
+pub fn peek_kinds(flags: u32) -> u32 {
+    match flags >> 16 {
+        0 => QS_ALL_KINDS,
+        kinds => kinds,
+    }
+}
+
+/// [`fetch_message`] with `filter`, taking only the `kinds` of message
+/// PeekMessage's PM_QS_* flags name ([`peek_kinds`]). In Windows' order
+/// (ncmouse1600.c round r1696, run 51351884421, #1687): what other
+/// threads sent is carried out first; then the messages posted to the
+/// thread and its windows, in the order they were posted; then WM_QUIT
+/// (PostQuitMessage: after messages posted after it, before input that
+/// came before it); then input; then WM_PAINT; then WM_TIMER.
+pub fn fetch_filtered(ctx: &ApiContext, memory: &mut dyn GuestMemory, filter: MessageFilter, kinds: u32, remove: bool, block: bool) -> Option<GuestMessage> {
+    let MessageFilter { hwnd, min, max } = filter;
     let mut idle_rounds = 0u32;
     let thread = memory.current_thread();
     loop {
         // The thread answers (`procs`: not "not responding").
         crate::win32::procs::pumped(ctx, memory, thread);
         advance_timed_script(ctx, memory);
-        // Messages other threads sent to this thread's windows come first.
-        deliver_sent(ctx, memory);
+        // Messages other threads sent to this thread's windows come first;
+        // a PeekMessage with PM_QS_* flags that carried one out gives
+        // nothing more (PM_QS_PAINT, round r1696, #1687).
+        if deliver_sent(ctx, memory) && kinds != QS_ALL_KINDS && !block {
+            return None;
+        }
         // Then the callbacks of messages this one sent with
         // SendMessageCallback that were answered.
         send_callbacks(ctx, memory);
@@ -206,44 +280,38 @@ pub fn fetch_message(
         {
             let mut shared = ctx.shared.borrow_mut();
             let gui = &mut shared.gui;
-            let position = gui.thread_posted.iter().position(|(t, m)| *t == thread && matches_filter(m, hwnd, min, max, gui));
-            if let Some(position) = position {
-                let message = gui.thread_posted[position].1;
+            // (One queue for the thread's own and its windows', #1687.)
+            let first = (kinds & QS_KINDS_POSTED != 0).then(|| first_posted(gui, thread, |m| matches_filter(m, hwnd, min, max, gui), |m| matches_filter(m, hwnd, min, max, gui))).flatten();
+            if let Some(first) = first {
+                let message = first.message(gui);
                 if remove {
-                    gui.thread_posted.remove(position);
+                    first.take(gui);
                 }
                 return Some(message);
             }
-            'queues: for queue_index in 0..2 {
-                let queue = if queue_index == 0 {
-                    &gui.posted
-                } else {
-                    &gui.queue
-                };
-                let position = queue
-                    .iter()
-                    .position(|m| matches_filter(m, hwnd, min, max, gui) && owned_by(gui, m.hwnd, thread));
-                if let Some(position) = position {
-                    let message = if queue_index == 0 {
-                        gui.posted[position]
-                    } else {
-                        gui.queue[position]
-                    };
-                    if remove {
-                        if queue_index == 0 {
-                            gui.posted.remove(position);
-                        } else {
-                            gui.queue.remove(position);
-                            // Input taken: GetKeyState follows it.
-                            crate::win32::keystate::taken(gui, &message);
-                        }
-                    }
-                    if queue_index == 1 && crate::win32::inputhook::input_hooked(gui, thread, message.message) {
-                        hooked_input = Some(message);
-                        break 'queues;
-                    }
+            // WM_QUIT once no posted message is left, before input,
+            // whatever the call's window and range (one for win after
+            // win's last posted message; none for w2 or (HWND)-1 with
+            // win's waiting, nor for win with the thread's).
+            let quit = kinds & QS_KINDS_POSTED != 0 && gui.quit && (gui.quit_thread == 0 || gui.quit_thread == thread) && first_posted(gui, thread, |_| true, |_| true).is_none();
+            if quit {
+                if remove {
+                    gui.quit = false;
+                }
+                return Some(GuestMessage { hwnd: 0, message: WM_QUIT, wparam: gui.quit_code, lparam: 0 });
+            }
+            let position = (kinds & QS_KINDS_INPUT != 0).then(|| gui.queue.iter().position(|m| matches_filter(m, hwnd, min, max, gui) && owned_by(gui, m.hwnd, thread))).flatten();
+            if let Some(position) = position {
+                let message = gui.queue[position];
+                if remove {
+                    gui.queue.remove(position);
+                    // Input taken: GetKeyState follows it.
+                    crate::win32::keystate::taken(gui, &message);
+                }
+                if !crate::win32::inputhook::input_hooked(gui, thread, message.message) {
                     return Some(message);
                 }
+                hooked_input = Some(message);
             }
         }
         if let Some(message) = hooked_input {
@@ -269,28 +337,12 @@ pub fn fetch_message(
         // thread it is for, once the low-level hooks let it go (#801,
         // #803).
         crate::win32::llhook::release(ctx, memory);
-        let event = take_input_for(ctx, thread);
+        let event = if kinds & QS_KINDS_INPUT != 0 { take_input_for(ctx, thread) } else { None };
         if let Some(event) = event {
             route_input(ctx, memory, event);
             continue;
         }
-        let quit = {
-            let shared = ctx.shared.borrow();
-            let mine = shared.gui.quit_thread == 0 || shared.gui.quit_thread == thread;
-            (shared.gui.quit && mine).then_some(shared.gui.quit_code)
-        };
-        if let Some(code) = quit {
-            if remove {
-                ctx.shared.borrow_mut().gui.quit = false;
-            }
-            return Some(GuestMessage {
-                hwnd: 0,
-                message: WM_QUIT,
-                wparam: code,
-                lparam: 0,
-            });
-        }
-        let wants_paint = min == 0 && max == 0 || (min..=max).contains(&WM_PAINT);
+        let wants_paint = kinds & QS_KINDS_PAINT != 0 && (min == 0 && max == 0 || (min..=max).contains(&WM_PAINT));
         if wants_paint {
             let target = next_paint(&mut ctx.shared.borrow_mut(), hwnd, thread);
             if let Some(target) = target {
@@ -303,14 +355,14 @@ pub fn fetch_message(
             }
         }
         // A pointer that rested on a window tracked for hover (#699).
-        {
+        if kinds & QS_KINDS_TIMER != 0 {
             let mut shared = ctx.shared.borrow_mut();
             let now = shared.ticks();
             if let Some(message) = take_hover(&mut shared.gui, now, thread, MessageFilter { hwnd, min, max }, remove) {
                 return Some(message);
             }
         }
-        let wants_timer = min == 0 && max == 0 || (min..=max).contains(&WM_TIMER);
+        let wants_timer = kinds & QS_KINDS_TIMER != 0 && (min == 0 && max == 0 || (min..=max).contains(&WM_TIMER));
         if wants_timer {
             let mut shared = ctx.shared.borrow_mut();
             let now = shared.ticks();
@@ -535,3 +587,7 @@ pub fn read_message(memory: &mut dyn GuestMemory, va: u32) -> GuestMessage {
         lparam: view.get32(memory, 3),
     }
 }
+
+#[cfg(test)]
+#[path = "fetch_tests.rs"]
+mod tests;

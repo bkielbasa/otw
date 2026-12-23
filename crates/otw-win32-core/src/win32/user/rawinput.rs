@@ -366,14 +366,8 @@ pub fn hand_out_posted(ctx: &ApiContext, memory: &mut dyn GuestMemory, code: u32
     let message = {
         let mut shared = ctx.shared.borrow_mut();
         let gui = &mut shared.gui;
-        // (A thread's own before its windows': OTW keeps them apart and
-        // does not know which came first, #1687.)
-        if let Some(position) = gui.thread_posted.iter().position(|(t, _)| *t == thread) {
-            gui.thread_posted.remove(position).map(|(_, m)| m)
-        } else {
-            let position = gui.posted.iter().position(|m| m.hwnd != 0 && owned_by(gui, m.hwnd, thread) && !input_message(m.message));
-            position.and_then(|p| gui.posted.remove(p))
-        }
+        // (The thread's own and its windows' in the order posted, #1687.)
+        first_posted(gui, thread, |_| true, |m| m.hwnd != 0 && !input_message(m.message))?.take(gui)
     }?;
     if crate::win32::inputhook::filter_message(ctx, memory, code, message) {
         return Some(HandedOut::Filtered);

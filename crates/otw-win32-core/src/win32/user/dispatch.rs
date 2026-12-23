@@ -1080,7 +1080,8 @@ pub(super) fn dispatch_call(
         "PeekMessageA" => {
             let wide = std::mem::take(&mut ctx.shared.borrow_mut().gui.fetching_wide);
             let remove = args[4] & 1 != 0;
-            match fetch_message(ctx, memory, args[1], args[2], args[3], remove, false) {
+            // (PM_QS_*: only those kinds, #1687.)
+            match fetch_filtered(ctx, memory, MessageFilter { hwnd: args[1], min: args[2], max: args[3] }, peek_kinds(args[4]), remove, false) {
                 Some(message) => {
                     write_fetched(ctx, memory, args[0], message, wide);
                     get_message_hooks(ctx, memory, args[0], remove);
