@@ -457,6 +457,8 @@ pub fn build(end: &[u8], pool: &[Vec<u8>], roots: &Roots, request: &Request) -> 
 pub mod codes {
     pub const TRUST_E_CERT_SIGNATURE: u32 = 0x8009_6004;
     pub const CRYPT_E_REVOKED: u32 = 0x8009_2010;
+    pub const TRUST_E_BASIC_CONSTRAINTS: u32 = 0x8009_6019;
+    pub const CERT_E_UNTRUSTEDCA: u32 = 0x800B_0112;
     pub const CERT_E_EXPIRED: u32 = 0x800B_0101;
     pub const CERT_E_UNTRUSTEDROOT: u32 = 0x800B_0109;
     pub const CERT_E_CHAINING: u32 = 0x800B_010A;
@@ -577,6 +579,59 @@ pub fn base(chain: &Chain, flags: u32) -> Status {
         Status { error: 0, chain: 0, element: -1 } => Status::at(codes::CERT_E_CHAINING, -1),
         status => status,
     }
+}
+
+/// CERT_CHAIN_POLICY_AUTHENTICODE and _AUTHENTICODE_TS: on the chains
+/// measured (chain1610 round r1718, the pchain cases: trusted, untrusted,
+/// partial, expired, badly signed, with ALLOW_UNKNOWN_CA and
+/// IGNORE_WRONG_USAGE) the BASE policy's answers.
+pub fn authenticode(chain: &Chain, flags: u32) -> Status {
+    base(chain, flags)
+}
+
+/// BASIC_CONSTRAINTS_CERT_CHAIN_POLICY_CA_FLAG and _END_ENTITY_FLAG.
+const BASIC_CA: u32 = 0x8000_0000;
+const BASIC_END_ENTITY: u32 = 0x4000_0000;
+
+/// CERT_CHAIN_POLICY_BASIC_CONSTRAINTS: with one of its flags the end
+/// certificate must be that kind (a CA: basicConstraints' cA), else
+/// TRUST_E_BASIC_CONSTRAINTS at it; with neither or both, any (round
+/// r1718). Nothing else of the chain counts.
+pub fn basic_constraints(chain: &Chain, flags: u32) -> Status {
+    let wanted = flags & (BASIC_CA | BASIC_END_ENTITY);
+    let Some(end) = chain.elements.first() else { return Status::OK };
+    let ca = matches!(x509::extensions(&end.certificate).basic, Some((true, _)));
+    let allowed = wanted == 0 || wanted & if ca { BASIC_CA } else { BASIC_END_ENTITY } != 0;
+    if allowed {
+        Status::OK
+    } else {
+        Status::at(codes::TRUST_E_BASIC_CONSTRAINTS, 0)
+    }
+}
+
+/// CERT_CHAIN_POLICY_NT_AUTH: the BASE policy's answer, then the end's
+/// issuer is no CA of the NTAuth store (OTW's is empty, as the runner's
+/// was): CERT_E_UNTRUSTEDCA at element 1, for a root alone at none (round
+/// r1718).
+pub fn nt_auth(chain: &Chain, flags: u32) -> Status {
+    match base(chain, flags) {
+        Status::OK if chain.elements.len() > 1 => Status::at(codes::CERT_E_UNTRUSTEDCA, 1),
+        Status::OK => Status { error: codes::CERT_E_UNTRUSTEDCA, chain: -1, element: -1 },
+        status => status,
+    }
+}
+
+/// CERT_CHAIN_POLICY_MICROSOFT_ROOT: the top is none of Microsoft's roots
+/// (OTW has none): CERT_E_UNTRUSTEDROOT at it, whatever else is wrong
+/// (round r1718).
+pub fn microsoft_root(chain: &Chain) -> Status {
+    Status::at(codes::CERT_E_UNTRUSTEDROOT, chain.elements.len().saturating_sub(1) as i32)
+}
+
+/// CERT_CHAIN_POLICY_EV: no root of OTW's is an EV root: CERT_E_WRONG_USAGE
+/// at the end (round r1718).
+pub fn extended_validation() -> Status {
+    Status::at(codes::CERT_E_WRONG_USAGE, 0)
 }
 
 /// CERT_CHAIN_POLICY_SSL with SSL_EXTRA_CERT_CHAIN_POLICY_PARA's checks

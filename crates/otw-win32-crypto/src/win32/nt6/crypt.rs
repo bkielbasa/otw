@@ -36,6 +36,8 @@ pub fn arg_count(name: &str) -> Option<usize> {
                 .or_else(|| super::catadmin::arg_count(name))
                 .or_else(|| super::certprops::arg_count(name))
                 .or_else(|| super::certusage::arg_count(name))
+                .or_else(|| super::certfind::arg_count(name))
+                .or_else(|| super::cryptmsg::arg_count(name))
                 .or_else(|| super::schannel::arg_count(name))
         }
     })
@@ -253,6 +255,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 .or_else(|| super::catadmin::call(ctx, memory, name, a))
                 .or_else(|| super::certprops::call(ctx, memory, name, a))
                 .or_else(|| super::certusage::call(ctx, memory, name, a))
+                .or_else(|| super::certfind::call(ctx, memory, name, a))
+                .or_else(|| super::cryptmsg::call(ctx, memory, name, a))
                 .or_else(|| super::schannel::call(ctx, memory, name, a))
         }
     })

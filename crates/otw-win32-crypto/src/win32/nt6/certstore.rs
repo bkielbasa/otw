@@ -193,7 +193,7 @@ pub fn holds(ctx: &ApiContext, store: u32) -> bool {
 }
 
 /// The context of object `object` in `store`: made once.
-fn context(ctx: &ApiContext, memory: &mut dyn GuestMemory, store: u32, object: usize) -> u32 {
+pub fn context(ctx: &ApiContext, memory: &mut dyn GuestMemory, store: u32, object: usize) -> u32 {
     if let Some(&at) = ctx.shared.borrow().ext.get::<State>().made.get(&(store, object)) {
         return at;
     }

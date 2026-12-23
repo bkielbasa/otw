@@ -1506,3 +1506,81 @@ fn a_root_added_to_the_users_root_store_is_trusted_until_deleted_as_on_windows()
         assert_eq!(ours, kept_r_chains(kept), "{}-bit", if wide { 64 } else { 32 });
     }
 }
+
+/// The probe's policy_chain: a chain through the default engine at the
+/// probe's time (no usage asked), the root in the machine's ROOT store if
+/// `trusted`, then the policies besides BASE and SSL.
+fn policy_chain(wide: bool, what: &str, leaf: &str, extra: &str, trusted: bool) -> Vec<String> {
+    let _drive = crate::win32::crt::TestDir::drive("chain1610-r1718-policies");
+    // (Location 2: the local machine's.)
+    let key = crate::win32::nt6::certreg::key(2, "ROOT").unwrap();
+    if trusted {
+        crate::win32::nt6::certreg::add(&key, certificate("root"));
+    }
+    let mut p = Probe::new(wide);
+    let context = p.load(leaf);
+    let store = p.memory_store();
+    for name in extra.split(',').filter(|n| !n.is_empty()) {
+        let c = p.load(name);
+        assert_eq!(p.call("CertAddCertificateContextToStore", &[u64::from(store), u64::from(c), 4, 0]), 1);
+    }
+    let size = layout(CHAIN_PARA, p.wide()).1 as u64;
+    let para = p.structure(CHAIN_PARA, &[(0, size)]);
+    let time = p.put(&AT.to_le_bytes());
+    let out = p.room(8);
+    assert_eq!(p.call("CertGetCertificateChain", &[0, u64::from(context), u64::from(time), u64::from(store), u64::from(para), 0, 0, u64::from(out)]), 1);
+    let chain = p.u32_at(out);
+    let simple = { let list = p.field(chain, CHAIN_CONTEXT, 4); p.u32_at(list) };
+    let count = p.field(simple, SIMPLE_CHAIN, 3);
+    let mut lines = vec![format!("pchain {what} leaf={leaf} extra={extra} trusted={} err=0x{:x} elements={count}", trusted as u32, p.field(chain, CHAIN_CONTEXT, 1))];
+    let cases: [(&str, u64, u32); 11] = [
+        ("authenticode", 2, 0),
+        ("authenticode", 2, 0x10),
+        ("authenticode", 2, 0x20),
+        ("authenticode-ts", 3, 0),
+        ("basic", 5, 0),
+        ("basic", 5, 0x8000_0000),
+        ("basic", 5, 0x4000_0000),
+        ("basic", 5, 0xC000_0000),
+        ("ntauth", 6, 0),
+        ("msroot", 7, 0),
+        ("ev", 8, 0),
+    ];
+    for (name, oid, flags) in cases {
+        lines.push(policy(&mut p, name, chain, oid, flags, 0));
+    }
+    p.call("CertFreeCertificateChain", &[u64::from(chain)]);
+    if trusted {
+        crate::win32::nt6::certreg::remove(&key, certificate("root"));
+    }
+    lines
+}
+
+#[test]
+fn the_other_policies_answer_as_windows_did_for_the_same_chains() {
+    let cases = [
+        ("server", "server", "ca", true),
+        ("server-untrusted", "server", "ca,root", false),
+        ("server-partial", "server", "", false),
+        ("ca", "ca", "", true),
+        ("root", "root", "", true),
+        ("client", "client", "ca", true),
+        ("expired", "expired", "ca", true),
+        ("badsig", "badsig", "ca", true),
+        ("self", "self", "", false),
+        ("noeku", "noeku", "ca", true),
+    ];
+    for (kept, wide) in [(R1718B, true), (R1718B_X86, false)] {
+        let windows: Vec<String> = kept
+            .lines()
+            .skip_while(|l| !l.starts_with("pchain "))
+            .take_while(|l| l.starts_with("pchain ") || l.starts_with(" policy "))
+            .map(comparable)
+            .collect();
+        assert_eq!(windows.len(), 120);
+        let ours: Vec<String> = cases.iter().flat_map(|&(what, leaf, extra, trusted)| policy_chain(wide, what, leaf, extra, trusted)).collect();
+        for (index, (ours, windows)) in ours.iter().zip(&windows).enumerate() {
+            assert_eq!(ours, windows, "{}-bit, line {}", if wide { 64 } else { 32 }, index + 1);
+        }
+    }
+}

@@ -231,6 +231,26 @@ pub fn system_roots() -> Roots {
     roots
 }
 
+/// The chain of the context `end` (its certificate `der`) through the
+/// certificates of `stores`, laid out as a chain context handed out (one
+/// reference): its address and the chain.
+#[allow(clippy::too_many_arguments)]
+pub fn make_chain(ctx: &ApiContext, memory: &mut dyn GuestMemory, end: u32, der: &[u8], stores: &[u32], roots: &Roots, time: i64, usage: Option<Usage>, flags: u32) -> (u32, Chain) {
+    let pool: Vec<Vec<u8>> = stores.iter().flat_map(|&s| certstore::certificates(ctx, s)).collect();
+    let request = Request { time, usage, flags, properties: usage_properties(ctx, end, der, stores) };
+    let built = chain::build(der, &pool, roots, &request);
+    let store = element_store(ctx);
+    let contexts: Vec<u32> = built
+        .elements
+        .iter()
+        .enumerate()
+        .map(|(index, element)| if index == 0 { end } else { certstore::context_in(ctx, memory, store, &element.certificate) })
+        .collect();
+    let at = lay_out(ctx, memory, &built, &contexts, flags);
+    ctx.shared.borrow_mut().ext.get_mut::<State>().chains.insert(at, (built.clone(), 1));
+    (at, built)
+}
+
 /// CertGetCertificateChain(engine, context, time, additional store, para,
 /// flags, reserved, &chain).
 fn get_chain(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u32]) -> u64 {
@@ -243,28 +263,15 @@ fn get_chain(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u32]) -> u64 {
         return fail(ctx, E_INVALIDARG);
     }
     let engine = engine(ctx, handle);
-    let mut pool = Vec::new();
     let (offsets, _) = layout(super::wintrust::CERT_CONTEXT, memory.ptr_size() == 8);
     let own = memory.read_u32(end + offsets[4] as u32).unwrap_or(0);
     let stores: Vec<u32> = [additional, own].into_iter().filter(|&s| s != 0).chain(engine.additional.iter().copied()).collect();
-    for &store in &stores {
-        pool.extend(certstore::certificates(ctx, store));
-    }
     let roots = match engine.exclusive {
         Some(store) => Roots::exclusive(certstore::certificates(ctx, store)),
         None => system_roots(),
     };
-    let request = Request { time: time_at(memory, time), usage: requested_usage(memory, para), flags, properties: usage_properties(ctx, end, &der, &stores) };
-    let built = chain::build(&der, &pool, &roots, &request);
-    let store = element_store(ctx);
-    let contexts: Vec<u32> = built
-        .elements
-        .iter()
-        .enumerate()
-        .map(|(index, element)| if index == 0 { end } else { certstore::context_in(ctx, memory, store, &element.certificate) })
-        .collect();
-    let at = lay_out(ctx, memory, &built, &contexts, flags);
-    ctx.shared.borrow_mut().ext.get_mut::<State>().chains.insert(at, (built, 1));
+    let (time, usage) = (time_at(memory, time), requested_usage(memory, para));
+    let (at, _) = make_chain(ctx, memory, end, &der, &stores, &roots, time, usage, flags);
     let _ = memory.write_ptr(out, u64::from(at));
     // What Windows' engine leaves behind: CRYPT_E_NOT_FOUND, but nothing
     // after checking the end certificate's revocation alone.
@@ -274,13 +281,20 @@ fn get_chain(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u32]) -> u64 {
     1
 }
 
+/// CERT_CHAIN_POLICY_*: the OIDs that are small numbers.
 const POLICY_BASE: u32 = 1;
+const POLICY_AUTHENTICODE: u32 = 2;
+const POLICY_AUTHENTICODE_TS: u32 = 3;
 const POLICY_SSL: u32 = 4;
+const POLICY_BASIC_CONSTRAINTS: u32 = 5;
+const POLICY_NT_AUTH: u32 = 6;
+const POLICY_MICROSOFT_ROOT: u32 = 7;
+const POLICY_EV: u32 = 8;
 
 /// CertVerifyCertificateChainPolicy(policy, chain, para, status).
 fn verify_policy(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u32]) -> u64 {
     let (policy, chain_at, para, status) = (a[0], a[1], a[2], a[3]);
-    if !matches!(policy, POLICY_BASE | POLICY_SSL) {
+    if !matches!(policy, POLICY_BASE..=POLICY_EV) {
         // No policy of that OID is installed.
         return fail(ctx, ERROR_FILE_NOT_FOUND);
     }
@@ -291,16 +305,22 @@ fn verify_policy(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u32]) -> u
         return fail(ctx, E_INVALIDARG);
     }
     let (flags, extra) = if para == 0 { (0, 0) } else { (field(memory, para, POLICY_PARA, 1), field(memory, para, POLICY_PARA, 2)) };
-    let result = if policy == POLICY_BASE {
-        chain::base(&chain, flags)
-    } else {
-        let (checks, server) = if extra == 0 {
-            (0, None)
-        } else {
-            let name = field(memory, extra, SSL_EXTRA_PARA, 3);
-            (field(memory, extra, SSL_EXTRA_PARA, 2), (name != 0).then(|| super::read_text(memory, name, true)))
-        };
-        chain::ssl(&chain, checks, server.as_deref())
+    let result = match policy {
+        POLICY_BASE => chain::base(&chain, flags),
+        POLICY_SSL => {
+            let (checks, server) = if extra == 0 {
+                (0, None)
+            } else {
+                let name = field(memory, extra, SSL_EXTRA_PARA, 3);
+                (field(memory, extra, SSL_EXTRA_PARA, 2), (name != 0).then(|| super::read_text(memory, name, true)))
+            };
+            chain::ssl(&chain, checks, server.as_deref())
+        }
+        POLICY_AUTHENTICODE | POLICY_AUTHENTICODE_TS => chain::authenticode(&chain, flags),
+        POLICY_BASIC_CONSTRAINTS => chain::basic_constraints(&chain, flags),
+        POLICY_NT_AUTH => chain::nt_auth(&chain, flags),
+        POLICY_MICROSOFT_ROOT => chain::microsoft_root(&chain),
+        _ => chain::extended_validation(),
     };
     let (offsets, _) = layout(POLICY_STATUS, memory.ptr_size() == 8);
     let _ = memory.write_u32(status + offsets[1] as u32, result.error);

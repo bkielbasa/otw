@@ -41,7 +41,8 @@ const ERROR_INVALID_PARAMETER: u32 = 87;
 const ERROR_MORE_DATA: u32 = 234;
 const E_INVALIDARG: u32 = 0x8007_0057;
 const CRYPT_E_NOT_FOUND: u32 = 0x8009_2004;
-const CRYPT_E_INVALID_INDEX: u32 = 0x8009_2003;
+/// As measured (chain1610 round r1718, a second signer asked for, #1628).
+const CRYPT_E_INVALID_INDEX: u32 = 0x8009_1008;
 const CRYPT_E_NO_MATCH: u32 = 0x8009_2009;
 /// HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND), as CryptQueryObject fails on a file it cannot read.
 const CRYPT_E_FILE_ERROR: u32 = 0x8007_0002;
@@ -746,7 +747,7 @@ fn query_object(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u32]) -> u6
 }
 
 /// A context for the `index`th certificate of `store`.
-fn context_of(ctx: &ApiContext, memory: &mut dyn GuestMemory, store: u32, index: usize) -> u32 {
+pub(crate) fn context_of(ctx: &ApiContext, memory: &mut dyn GuestMemory, store: u32, index: usize) -> u32 {
     let Some(der) = ctx.shared.borrow().ext.get::<State>().stores.get(&store).and_then(|s| s.get(index)).cloned() else { return 0 };
     let at = place(ctx, memory, |b| cert_context(b, &der, store));
     ctx.shared.borrow_mut().ext.get_mut::<State>().contexts.insert(at, (store, index));
@@ -763,6 +764,12 @@ const CMSG_CERT_COUNT_PARAM: u32 = 11;
 const CMSG_CERT_PARAM: u32 = 12;
 const CMSG_ENCODED_MESSAGE: u32 = 29;
 
+/// A SignedData (its ContentInfo) `cryptmsg` decoded into `message`: its
+/// parameters answered as CryptQueryObject's message's are.
+pub(crate) fn add_message(ctx: &ApiContext, message: u32, info: Vec<u8>) {
+    ctx.shared.borrow_mut().ext.get_mut::<State>().messages.insert(message, info);
+}
+
 /// CryptMsgGetParam(message, parameter, index, data, &size).
 fn message_param(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u32]) -> u64 {
     let Some(message) = ctx.shared.borrow().ext.get::<State>().messages.get(&a[0]).cloned() else {
@@ -778,7 +785,9 @@ fn message_param(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u32]) -> u
         CMSG_SIGNER_COUNT_PARAM => answer(ctx, memory, a[3], a[4], dword(signed.signers.len() as u32)),
         CMSG_CERT_COUNT_PARAM => answer(ctx, memory, a[3], a[4], dword(signed.certificates.len() as u32)),
         CMSG_CONTENT_PARAM => {
-            let content = signed.content.map(|c| c.value.to_vec()).unwrap_or_default();
+            // The content's whole element (an SpcIndirectDataContent with
+            // its tag and length, as measured, #1628).
+            let content = signed.content.map(|c| c.raw.to_vec()).unwrap_or_default();
             answer(ctx, memory, a[3], a[4], |b| b.data(&content))
         }
         CMSG_INNER_CONTENT_TYPE_PARAM => {
@@ -978,8 +987,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
             u64::from(certs + a[1] * layout(PROVIDER_CERT, wide).1 as u32)
         }
         "CryptQueryObject" => query_object(ctx, memory, &a),
-        "CryptMsgGetParam" => message_param(ctx, memory, &a),
+        // A message a program decodes itself (`cryptmsg`, #1628) first.
+        "CryptMsgGetParam" => super::cryptmsg::param(ctx, memory, &a).unwrap_or_else(|| message_param(ctx, memory, &a)),
         "CryptMsgClose" => {
+            super::cryptmsg::close(ctx, a[0]);
             ctx.shared.borrow_mut().ext.get_mut::<State>().messages.remove(&a[0]);
             1
         }
