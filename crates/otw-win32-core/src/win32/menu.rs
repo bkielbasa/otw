@@ -779,6 +779,32 @@ pub fn dispatch(
             } else {
                 (args[0], args[1], args[2] as i32, args[3] as i32, args[4])
             };
+            // (Nothing opens and 0 for a menu that is not there
+            // (ERROR_INVALID_MENU_HANDLE), an owner that is not a window
+            // (ERROR_INVALID_WINDOW_HANDLE), TrackPopupMenuEx's TPMPARAMS
+            // of the wrong size (ERROR_INVALID_PARAMETER; measured with
+            // cbSize 0), or a menu already up on the thread
+            // (ERROR_POPUP_ALREADY_ACTIVE); #1639, ncmouse1600.c round
+            // r1639, run 51320944469.)
+            let params = if name == "TrackPopupMenuEx" { args[5] } else { 0 };
+            let error = {
+                let shared = ctx.shared.borrow();
+                if !shared.gui.menus.contains_key(&menu) {
+                    1401
+                } else if shared.gui.window(owner).is_none() {
+                    1400
+                } else if params != 0 && memory.read_u32(params) != Some(20) {
+                    87
+                } else if shared.gui.menu_tracking {
+                    1446
+                } else {
+                    0
+                }
+            };
+            if error != 0 {
+                ctx.shared.borrow_mut().last_error = error;
+                return ok(0);
+            }
             ok(track_popup(ctx, memory, menu, flags, x, y, owner))
         }
         "LoadAcceleratorsA" => ok(load_accelerators(ctx, memory, args[0], args[1])),

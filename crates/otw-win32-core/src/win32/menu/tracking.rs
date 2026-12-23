@@ -295,9 +295,8 @@ fn menu_select(
     menu: u32,
     index: i32,
 ) {
-    if !tracker.notify {
-        return;
-    }
+    // (Also with TPM_NONOTIFY: "c9 80 ctx" for Alpha by Down, #1639,
+    // ncmouse1600.c round r1639, run 51320944469.)
     let item = ctx
         .shared
         .borrow()
@@ -922,7 +921,9 @@ fn run_loop(
     // #821).
     enter_idle(ctx, memory, tracker);
     let result = if ended(ctx) || !user::interactive(ctx, memory) {
-        close_all(ctx, memory, tracker);
+        // (EndMenu at the first WM_ENTERIDLE: the loop's end as any
+        // other, #1639, run 51320944469.)
+        loop_end(ctx, memory, tracker);
         (0, false)
     } else {
         // Meanwhile the desktop gives this program every click (`published`).
@@ -968,7 +969,9 @@ fn menu_loop(
         if !core::mem::take(&mut first) && ctx.shared.borrow().gui.input.is_empty() {
             enter_idle(ctx, memory, tracker);
         }
-        if ended(ctx) {
+        // (EndMenu, or the owner destroyed meanwhile: the loop ends,
+        // nothing chosen, #1639.)
+        if ended(ctx) || ctx.shared.borrow().gui.window(tracker.owner).is_none() {
             break;
         }
         let Some(event) = user::next_raw_input(ctx, memory) else {
@@ -1221,15 +1224,21 @@ fn menu_loop(
         }
     }
     let chose_sys = result != 0 && tracker.bar_hot == SYS_HOT;
+    loop_end(ctx, memory, tracker);
+    (result, chose_sys)
+}
+
+/// The popups closed, the capture let go, the closing WM_MENUSELECT and
+/// WM_EXITMENULOOP. (WM_MENUSELECT's end also with TPM_NONOTIFY;
+/// WM_EXITMENULOOP's wParam 1 for TrackPopupMenu's, #1615, run
+/// 51314453484.)
+fn loop_end(ctx: &ApiContext, memory: &mut dyn GuestMemory, tracker: &mut Tracker) {
     close_all(ctx, memory, tracker);
     set_bar_hot(ctx, tracker, -1);
-    // (WM_MENUSELECT's end also with TPM_NONOTIFY; WM_EXITMENULOOP's
-    // wParam 1 for TrackPopupMenu's, #1615, run 51314453484.)
     send(ctx, memory, tracker.owner, WM_MENUSELECT, 0xFFFF_0000, 0);
     if tracker.notify {
         send(ctx, memory, tracker.owner, WM_EXITMENULOOP, u32::from(tracker.bar_hwnd == 0), 0);
     }
-    (result, chose_sys)
 }
 
 /// The loop's end: every popup closed and the owner's capture let go.
@@ -1531,7 +1540,9 @@ pub(super) fn track_popup(
         bar_hwnd: 0,
         bar_menu: 0,
         bar_hot: -1,
-        sys_menu: 0,
+        // (The owner's window menu tracked alone, as Alt+Space does:
+        // its WM_MENUSELECTs say MF_SYSMENU.)
+        sys_menu: if is_sys_menu(ctx, owner, menu) { menu } else { 0 },
         stack: Vec::new(),
         notify,
         rtl: owner_mirrored || flags & TPM_LAYOUTRTL != 0,
@@ -1550,13 +1561,37 @@ pub(super) fn track_popup(
     let screen = ctx.shared.borrow().gui.screen;
     let (px, py) = place_tracked(x, y, (layout.width, layout.height), screen, tracked_align(flags, owner_mirrored));
     open_popup(ctx, memory, &mut tracker, menu, px, py, 0, None);
+    // (A menu still empty after WM_INITMENUPOPUP: no loop; the capture
+    // goes, WM_EXITMENULOOP, then WM_UNINITMENUPOPUP, no closing
+    // WM_MENUSELECT, and 0 whatever the flags; #1639, ncmouse1600.c
+    // round r1639, run 51320944469.)
+    if ctx.shared.borrow().gui.menus.get(&menu).is_none_or(|m| m.items.is_empty()) {
+        let_capture_go(ctx, memory, owner);
+        if notify {
+            send(ctx, memory, owner, WM_EXITMENULOOP, 1, 0);
+        }
+        close_to(ctx, memory, &mut tracker, 0);
+        return 0;
+    }
     let right_drag = ctx.shared.borrow().gui.keys[0x02] & 0x80 != 0;
     let (command, _) = run_loop(ctx, memory, &mut tracker, right_drag);
+    tracked_result(ctx, owner, flags, command)
+}
+
+/// What TrackPopupMenu answers once its loop ran: with TPM_RETURNCMD the
+/// command chosen or 0; without it 1 however the menu ended (an item
+/// chosen, whose WM_COMMAND is posted, TPM_NONOTIFY too; Escape, a click
+/// elsewhere or on the bar, a grayed item, EndMenu, the owner destroyed
+/// meanwhile), the last error 0 either way. As Windows Server 2025 and
+/// 2022 (#1639, ncmouse1600.c rounds r1615 and r1639, runs 51315190811
+/// and 51320944469).
+fn tracked_result(ctx: &ApiContext, owner: u32, flags: u32, command: u32) -> u32 {
+    ctx.shared.borrow_mut().last_error = 0;
     if flags & 0x100 != 0 {
         return command;
     }
     if command != 0 {
         user::post(ctx, owner, WM_COMMAND, command, 0);
     }
-    (command != 0) as u32
+    1
 }

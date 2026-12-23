@@ -1,0 +1,491 @@
+SM_CXDOUBLECLK 4 GetDoubleClickTime 500
+step 1639: flags 0, Escape
+  rect 100,100,500,400
+  msg 1 WM_ENTERMENULOOP 1 0
+  msg 1 WM_INITMENU ctx
+  msg 1 WM_INITMENUPOPUP ctx 0 0
+  msg 1 WM_CAPTURECHANGED 0
+  msg 1 WM_UNINITMENUPOPUP ctx 0
+  msg 1 WM_MENUSELECT 0 ffff 0
+  msg 1 WM_EXITMENULOOP 1 0
+  TrackPopupMenu returned 1 error 0
+  owner alive 1 sys same 1
+step 1639: TPM_RETURNCMD, Escape
+  rect 100,100,500,400
+  msg 1 WM_ENTERMENULOOP 1 0
+  msg 1 WM_INITMENU ctx
+  msg 1 WM_INITMENUPOPUP ctx 0 0
+  msg 1 WM_CAPTURECHANGED 0
+  msg 1 WM_UNINITMENUPOPUP ctx 0
+  msg 1 WM_MENUSELECT 0 ffff 0
+  msg 1 WM_EXITMENULOOP 1 0
+  TrackPopupMenu returned 0 error 0
+  owner alive 1 sys same 1
+step 1639: TPM_RETURNCMD | TPM_NONOTIFY, Escape
+  rect 100,100,500,400
+  msg 1 WM_CAPTURECHANGED 0
+  msg 1 WM_MENUSELECT 0 ffff 0
+  TrackPopupMenu returned 0 error 0
+  owner alive 1 sys same 1
+step 1639: TPM_RETURNCMD | TPM_NONOTIFY, Alpha chosen by Enter
+  rect 100,100,500,400
+  msg 1 WM_MENUSELECT c9 80 ctx
+  msg 1 WM_CAPTURECHANGED 0
+  msg 1 WM_MENUSELECT 0 ffff 0
+  TrackPopupMenu returned 201 error 0
+  owner alive 1 sys same 1
+step 1639: TPM_NONOTIFY, Alpha chosen by Enter
+  rect 100,100,500,400
+  msg 1 WM_MENUSELECT c9 80 ctx
+  msg 1 WM_CAPTURECHANGED 0
+  msg 1 WM_MENUSELECT 0 ffff 0
+  TrackPopupMenu returned 1 error 0
+  msg 0 WM_COMMAND c9 0
+  owner alive 1 sys same 1
+step 1639: flags 0, Alpha chosen by Enter
+  rect 100,100,500,400
+  msg 1 WM_ENTERMENULOOP 1 0
+  msg 1 WM_INITMENU ctx
+  msg 1 WM_INITMENUPOPUP ctx 0 0
+  msg 1 WM_MENUSELECT c9 80 ctx
+  msg 1 WM_CAPTURECHANGED 0
+  msg 1 WM_UNINITMENUPOPUP ctx 0
+  msg 1 WM_MENUSELECT 0 ffff 0
+  msg 1 WM_EXITMENULOOP 1 0
+  TrackPopupMenu returned 1 error 0
+  msg 0 WM_COMMAND c9 0
+  owner alive 1 sys same 1
+step 1639: Ex no params, Escape
+  rect 100,100,500,400
+  msg 1 WM_ENTERMENULOOP 1 0
+  msg 1 WM_INITMENU ctx
+  msg 1 WM_INITMENUPOPUP ctx 0 0
+  msg 1 WM_CAPTURECHANGED 0
+  msg 1 WM_UNINITMENUPOPUP ctx 0
+  msg 1 WM_MENUSELECT 0 ffff 0
+  msg 1 WM_EXITMENULOOP 1 0
+  TrackPopupMenuEx returned 1 error 0
+  owner alive 1 sys same 1
+step 1639: Ex no params, TPM_RETURNCMD, Alpha chosen by Enter
+  rect 100,100,500,400
+  msg 1 WM_ENTERMENULOOP 1 0
+  msg 1 WM_INITMENU ctx
+  msg 1 WM_INITMENUPOPUP ctx 0 0
+  msg 1 WM_MENUSELECT c9 80 ctx
+  msg 1 WM_CAPTURECHANGED 0
+  msg 1 WM_UNINITMENUPOPUP ctx 0
+  msg 1 WM_MENUSELECT 0 ffff 0
+  msg 1 WM_EXITMENULOOP 1 0
+  TrackPopupMenuEx returned 201 error 0
+  owner alive 1 sys same 1
+step 1639: Ex no params, TPM_RETURNCMD, Escape
+  rect 100,100,500,400
+  msg 1 WM_ENTERMENULOOP 1 0
+  msg 1 WM_INITMENU ctx
+  msg 1 WM_INITMENUPOPUP ctx 0 0
+  msg 1 WM_CAPTURECHANGED 0
+  msg 1 WM_UNINITMENUPOPUP ctx 0
+  msg 1 WM_MENUSELECT 0 ffff 0
+  msg 1 WM_EXITMENULOOP 1 0
+  TrackPopupMenuEx returned 0 error 0
+  owner alive 1 sys same 1
+step 1639: Ex cbSize 0, Escape
+  rect 100,100,500,400
+  TrackPopupMenuEx returned 0 error 87
+  owner alive 1 sys same 1
+step 1639: Ex cbSize 0, TPM_RETURNCMD, Alpha chosen by Enter
+  rect 100,100,500,400
+  TrackPopupMenuEx returned 0 error 87
+  owner alive 1 sys same 1
+step 1639: Ex params, Escape
+  rect 100,100,500,400
+  msg 1 WM_ENTERMENULOOP 1 0
+  msg 1 WM_INITMENU ctx
+  msg 1 WM_INITMENUPOPUP ctx 0 0
+  msg 1 WM_CAPTURECHANGED 0
+  msg 1 WM_UNINITMENUPOPUP ctx 0
+  msg 1 WM_MENUSELECT 0 ffff 0
+  msg 1 WM_EXITMENULOOP 1 0
+  TrackPopupMenuEx returned 1 error 0
+  owner alive 1 sys same 1
+step 1639: Ex params, TPM_RETURNCMD, Alpha chosen by Enter
+  rect 100,100,500,400
+  msg 1 WM_ENTERMENULOOP 1 0
+  msg 1 WM_INITMENU ctx
+  msg 1 WM_INITMENUPOPUP ctx 0 0
+  msg 1 WM_MENUSELECT c9 80 ctx
+  msg 1 WM_CAPTURECHANGED 0
+  msg 1 WM_UNINITMENUPOPUP ctx 0
+  msg 1 WM_MENUSELECT 0 ffff 0
+  msg 1 WM_EXITMENULOOP 1 0
+  TrackPopupMenuEx returned 201 error 0
+  owner alive 1 sys same 1
+step 1639: flags 0, Alpha clicked
+  rect 100,100,500,400
+  msg 1 WM_ENTERMENULOOP 1 0
+  msg 1 WM_INITMENU ctx
+  msg 1 WM_INITMENUPOPUP ctx 0 0
+  msg 1 WM_MENUSELECT c9 8080 ctx
+  msg 1 WM_CAPTURECHANGED 0
+  msg 1 WM_UNINITMENUPOPUP ctx 0
+  msg 1 WM_MENUSELECT 0 ffff 0
+  msg 1 WM_EXITMENULOOP 1 0
+  TrackPopupMenu returned 1 error 0
+  msg 0 WM_COMMAND c9 0
+  owner alive 1 sys same 1
+step 1639: TPM_RETURNCMD, Alpha clicked
+  rect 100,100,500,400
+  msg 1 WM_ENTERMENULOOP 1 0
+  msg 1 WM_INITMENU ctx
+  msg 1 WM_INITMENUPOPUP ctx 0 0
+  msg 1 WM_MENUSELECT c9 8080 ctx
+  msg 1 WM_CAPTURECHANGED 0
+  msg 1 WM_UNINITMENUPOPUP ctx 0
+  msg 1 WM_MENUSELECT 0 ffff 0
+  msg 1 WM_EXITMENULOOP 1 0
+  TrackPopupMenu returned 201 error 0
+  owner alive 1 sys same 1
+step 1639: flags 0, the client area clicked
+  rect 100,100,500,400
+  msg 1 WM_ENTERMENULOOP 1 0
+  msg 1 WM_INITMENU ctx
+  msg 1 WM_INITMENUPOPUP ctx 0 0
+  msg 1 WM_CAPTURECHANGED 0
+  msg 1 WM_UNINITMENUPOPUP ctx 0
+  msg 1 WM_MENUSELECT 0 ffff 0
+  msg 1 WM_EXITMENULOOP 1 0
+  TrackPopupMenu returned 1 error 0
+  msg 0 WM_LBUTTONDOWN 1 d10160
+  msg 0 WM_LBUTTONUP 0 d10160
+  owner alive 1 sys same 1
+step 1639: TPM_RETURNCMD, the client area clicked
+  rect 100,100,500,400
+  msg 1 WM_ENTERMENULOOP 1 0
+  msg 1 WM_INITMENU ctx
+  msg 1 WM_INITMENUPOPUP ctx 0 0
+  msg 1 WM_CAPTURECHANGED 0
+  msg 1 WM_UNINITMENUPOPUP ctx 0
+  msg 1 WM_MENUSELECT 0 ffff 0
+  msg 1 WM_EXITMENULOOP 1 0
+  TrackPopupMenu returned 0 error 0
+  msg 0 WM_LBUTTONDOWN 1 d10160
+  msg 0 WM_LBUTTONUP 0 d10160
+  owner alive 1 sys same 1
+step 1639: flags 0, the bar's File clicked
+  rect 100,100,500,400
+  msg 1 WM_ENTERMENULOOP 1 0
+  msg 1 WM_INITMENU ctx
+  msg 1 WM_INITMENUPOPUP ctx 0 0
+  msg 1 WM_CAPTURECHANGED 0
+  msg 1 WM_UNINITMENUPOPUP ctx 0
+  msg 1 WM_MENUSELECT 0 ffff 0
+  msg 1 WM_EXITMENULOOP 1 0
+  TrackPopupMenu returned 1 error 0
+  msg 0 WM_NCLBUTTONDOWN 5 8c007c (+24,+40)
+  msg 1 WM_SYSCOMMAND f095 8c007c (+24,+40)
+  msg 2 WM_ENTERMENULOOP 0 0
+  msg 2 WM_INITMENU bar
+  msg 2 WM_MENUSELECT 0 8090 bar
+  msg 2 WM_INITMENUPOPUP file 0 0
+  msg 2 WM_UNINITMENUPOPUP file 0
+  msg 2 WM_MENUSELECT 0 90 bar
+  msg 2 WM_CAPTURECHANGED 0
+  msg 2 WM_MENUSELECT 0 ffff 0
+  msg 2 WM_EXITMENULOOP 0 0
+  ret 1 WM_SYSCOMMAND 0
+  owner alive 1 sys same 1
+step 1639: TPM_RETURNCMD, the bar's File clicked
+  rect 100,100,500,400
+  msg 1 WM_ENTERMENULOOP 1 0
+  msg 1 WM_INITMENU ctx
+  msg 1 WM_INITMENUPOPUP ctx 0 0
+  msg 1 WM_CAPTURECHANGED 0
+  msg 1 WM_UNINITMENUPOPUP ctx 0
+  msg 1 WM_MENUSELECT 0 ffff 0
+  msg 1 WM_EXITMENULOOP 1 0
+  TrackPopupMenu returned 0 error 0
+  msg 0 WM_NCLBUTTONDOWN 5 8c007c (+24,+40)
+  msg 1 WM_SYSCOMMAND f095 8c007c (+24,+40)
+  msg 2 WM_ENTERMENULOOP 0 0
+  msg 2 WM_INITMENU bar
+  msg 2 WM_MENUSELECT 0 8090 bar
+  msg 2 WM_INITMENUPOPUP file 0 0
+  msg 2 WM_UNINITMENUPOPUP file 0
+  msg 2 WM_MENUSELECT 0 90 bar
+  msg 2 WM_CAPTURECHANGED 0
+  msg 2 WM_MENUSELECT 0 ffff 0
+  msg 2 WM_EXITMENULOOP 0 0
+  ret 1 WM_SYSCOMMAND 0
+  owner alive 1 sys same 1
+step 1639: flags 0, grayed Delta chosen by Enter, Escape
+  rect 100,100,500,400
+  msg 1 WM_ENTERMENULOOP 1 0
+  msg 1 WM_INITMENU dis
+  msg 1 WM_INITMENUPOPUP dis 0 0
+  msg 1 WM_MENUSELECT cc 81 dis
+  msg 1 WM_CAPTURECHANGED 0
+  msg 1 WM_UNINITMENUPOPUP dis 0
+  msg 1 WM_MENUSELECT 0 ffff 0
+  msg 1 WM_EXITMENULOOP 1 0
+  TrackPopupMenu returned 1 error 0
+  owner alive 1 sys same 1
+step 1639: TPM_RETURNCMD, grayed Delta chosen by Enter, Escape
+  rect 100,100,500,400
+  msg 1 WM_ENTERMENULOOP 1 0
+  msg 1 WM_INITMENU dis
+  msg 1 WM_INITMENUPOPUP dis 0 0
+  msg 1 WM_MENUSELECT cc 81 dis
+  msg 1 WM_CAPTURECHANGED 0
+  msg 1 WM_UNINITMENUPOPUP dis 0
+  msg 1 WM_MENUSELECT 0 ffff 0
+  msg 1 WM_EXITMENULOOP 1 0
+  TrackPopupMenu returned 0 error 0
+  owner alive 1 sys same 1
+step 1639: flags 0, grayed Delta clicked, Escape
+  rect 100,100,500,400
+  msg 1 WM_ENTERMENULOOP 1 0
+  msg 1 WM_INITMENU dis
+  msg 1 WM_INITMENUPOPUP dis 0 0
+  msg 1 WM_MENUSELECT cc 8081 dis
+  msg 1 WM_CAPTURECHANGED 0
+  msg 1 WM_UNINITMENUPOPUP dis 0
+  msg 1 WM_MENUSELECT 0 ffff 0
+  msg 1 WM_EXITMENULOOP 1 0
+  TrackPopupMenu returned 1 error 0
+  owner alive 1 sys same 1
+step 1639: flags 0, EndMenu meanwhile
+  rect 100,100,500,400
+  msg 1 WM_ENTERMENULOOP 1 0
+  msg 1 WM_INITMENU ctx
+  msg 1 WM_INITMENUPOPUP ctx 0 0
+  app EndMenu 1 error 42
+  msg 1 WM_CAPTURECHANGED 0
+  msg 1 WM_UNINITMENUPOPUP ctx 0
+  msg 1 WM_MENUSELECT 0 ffff 0
+  msg 1 WM_EXITMENULOOP 1 0
+  TrackPopupMenu returned 1 error 0
+  owner alive 1 sys same 1
+step 1639: TPM_RETURNCMD, EndMenu meanwhile
+  rect 100,100,500,400
+  msg 1 WM_ENTERMENULOOP 1 0
+  msg 1 WM_INITMENU ctx
+  msg 1 WM_INITMENUPOPUP ctx 0 0
+  app EndMenu 1 error 42
+  msg 1 WM_CAPTURECHANGED 0
+  msg 1 WM_UNINITMENUPOPUP ctx 0
+  msg 1 WM_MENUSELECT 0 ffff 0
+  msg 1 WM_EXITMENULOOP 1 0
+  TrackPopupMenu returned 0 error 0
+  owner alive 1 sys same 1
+step 1639: flags 0, TrackPopupMenu TPM_RETURNCMD meanwhile, Escape twice
+  rect 100,100,500,400
+  msg 1 WM_ENTERMENULOOP 1 0
+  msg 1 WM_INITMENU ctx
+  msg 1 WM_INITMENUPOPUP ctx 0 0
+  app nested returned 0 error 1446
+  msg 1 WM_CAPTURECHANGED 0
+  msg 1 WM_UNINITMENUPOPUP ctx 0
+  msg 1 WM_MENUSELECT 0 ffff 0
+  msg 1 WM_EXITMENULOOP 1 0
+  TrackPopupMenu returned 1 error 0
+  owner alive 1 sys same 1
+step 1639: TPM_RETURNCMD, TrackPopupMenu 0 meanwhile, Escape twice
+  rect 100,100,500,400
+  msg 1 WM_ENTERMENULOOP 1 0
+  msg 1 WM_INITMENU ctx
+  msg 1 WM_INITMENUPOPUP ctx 0 0
+  app nested returned 0 error 1446
+  msg 1 WM_CAPTURECHANGED 0
+  msg 1 WM_UNINITMENUPOPUP ctx 0
+  msg 1 WM_MENUSELECT 0 ffff 0
+  msg 1 WM_EXITMENULOOP 1 0
+  TrackPopupMenu returned 0 error 0
+  owner alive 1 sys same 1
+step 1639: flags 0, the owner destroyed meanwhile, Escape
+  rect 100,100,500,400
+  msg 1 WM_ENTERMENULOOP 1 0
+  msg 1 WM_INITMENU ctx
+  msg 1 WM_INITMENUPOPUP ctx 0 0
+  app 1 destroy
+  msg 2 WM_CAPTURECHANGED 0
+  msg 2 WM_UNINITMENUPOPUP ctx 0
+  msg 2 WM_MENUSELECT 0 ffff 0
+  msg 2 WM_EXITMENULOOP 1 0
+  msg 2 WM_DESTROY w2
+  app destroyed 1
+  TrackPopupMenu returned 1 error 0
+  owner alive 0 sys same 1
+step 1639: TPM_RETURNCMD, the owner destroyed meanwhile, Escape
+  rect 100,100,500,400
+  msg 1 WM_ENTERMENULOOP 1 0
+  msg 1 WM_INITMENU ctx
+  msg 1 WM_INITMENUPOPUP ctx 0 0
+  app 1 destroy
+  msg 2 WM_CAPTURECHANGED 0
+  msg 2 WM_UNINITMENUPOPUP ctx 0
+  msg 2 WM_MENUSELECT 0 ffff 0
+  msg 2 WM_EXITMENULOOP 1 0
+  msg 2 WM_DESTROY w2
+  app destroyed 1
+  TrackPopupMenu returned 0 error 0
+  owner alive 0 sys same 1
+step 1639: menu 0
+  rect 100,100,500,400
+  TrackPopupMenu returned 0 error 1401
+step 1639: menu 0x1234
+  rect 100,100,500,400
+  TrackPopupMenu returned 0 error 1401
+step 1639: owner 0
+  rect 100,100,500,400
+  TrackPopupMenu returned 0 error 1400
+step 1639: owner 0x1234
+  rect 100,100,500,400
+  TrackPopupMenu returned 0 error 1400
+step 1639: owner 0, TPM_RETURNCMD
+  rect 100,100,500,400
+  TrackPopupMenu returned 0 error 1400
+step 1639: the bar tracked, Escape
+  rect 100,100,500,400
+  msg 1 WM_ENTERMENULOOP 1 0
+  msg 1 WM_INITMENU bar
+  msg 1 WM_INITMENUPOPUP bar 0 0
+  msg 1 WM_CAPTURECHANGED 0
+  msg 1 WM_UNINITMENUPOPUP bar 0
+  msg 1 WM_MENUSELECT 0 ffff 0
+  msg 1 WM_EXITMENULOOP 1 0
+  TrackPopupMenu returned 1 error 2
+step 1639: an empty menu, Escape
+  rect 100,100,500,400
+  msg 1 WM_ENTERMENULOOP 1 0
+  msg 1 WM_INITMENU empty
+  msg 1 WM_INITMENUPOPUP empty 0 0
+  msg 1 WM_CAPTURECHANGED 0
+  msg 1 WM_EXITMENULOOP 1 0
+  msg 1 WM_UNINITMENUPOPUP empty 0
+  TrackPopupMenu returned 0 error 2
+step 1639: an empty menu, TPM_RETURNCMD, Escape
+  rect 100,100,500,400
+  msg 1 WM_ENTERMENULOOP 1 0
+  msg 1 WM_INITMENU empty
+  msg 1 WM_INITMENUPOPUP empty 0 0
+  msg 1 WM_CAPTURECHANGED 0
+  msg 1 WM_EXITMENULOOP 1 0
+  msg 1 WM_UNINITMENUPOPUP empty 0
+  TrackPopupMenu returned 0 error 2
+sys same 1
+step 1640: File clicked, Right twice, Escape twice
+  rect 100,100,500,400
+  msg 0 WM_NCLBUTTONDOWN 5 8c007c (+24,+40)
+  msg 1 WM_SYSCOMMAND f095 8c007c (+24,+40)
+  msg 2 WM_ENTERMENULOOP 0 0
+  msg 2 WM_INITMENU bar
+  msg 2 WM_MENUSELECT 0 8090 bar
+  msg 2 WM_INITMENUPOPUP file 0 0
+  msg 2 WM_UNINITMENUPOPUP file 0
+  msg 2 WM_MENUSELECT 0 90 bar
+  msg 2 WM_MENUSELECT 66 80 bar
+  msg 2 WM_MENUSELECT 0 2090 other [count 1 sub0 sys id0 ffffffff state 790 first]
+  msg 2 WM_INITMENUPOPUP sys 0 1
+  msg 2 WM_MENUSELECT f120 2083 sys
+  msg 2 WM_UNINITMENUPOPUP sys 20000000
+  msg 2 WM_MENUSELECT 0 2090 other [count 1 sub0 sys id0 ffffffff state 790 same]
+  msg 2 WM_CAPTURECHANGED 0
+  msg 2 WM_MENUSELECT 0 ffff 0
+  msg 2 WM_EXITMENULOOP 0 0
+  ret 1 WM_SYSCOMMAND 0
+  after: 100,100,500,400 zoomed 0 iconic 0
+step 1640: File clicked, Left, Escape twice
+  rect 100,100,500,400
+  msg 0 WM_NCLBUTTONDOWN 5 8c007c (+24,+40)
+  msg 1 WM_SYSCOMMAND f095 8c007c (+24,+40)
+  msg 2 WM_ENTERMENULOOP 0 0
+  msg 2 WM_INITMENU bar
+  msg 2 WM_MENUSELECT 0 8090 bar
+  msg 2 WM_INITMENUPOPUP file 0 0
+  msg 2 WM_UNINITMENUPOPUP file 0
+  msg 2 WM_MENUSELECT 0 90 bar
+  msg 2 WM_MENUSELECT 0 2090 other [count 1 sub0 sys id0 ffffffff state 790 same]
+  msg 2 WM_INITMENUPOPUP sys 0 1
+  msg 2 WM_MENUSELECT f120 2083 sys
+  msg 2 WM_UNINITMENUPOPUP sys 20000000
+  msg 2 WM_MENUSELECT 0 2090 other [count 1 sub0 sys id0 ffffffff state 790 same]
+  msg 2 WM_CAPTURECHANGED 0
+  msg 2 WM_MENUSELECT 0 ffff 0
+  msg 2 WM_EXITMENULOOP 0 0
+  ret 1 WM_SYSCOMMAND 0
+  after: 100,100,500,400 zoomed 0 iconic 0
+step 1640: F10, Left, Right, Escape
+  rect 100,100,500,400
+  msg 1 WM_SYSCOMMAND f100 0 (-100,-100)
+  msg 2 WM_ENTERMENULOOP 0 0
+  msg 2 WM_INITMENU bar
+  msg 2 WM_MENUSELECT 0 90 bar
+  msg 2 WM_MENUSELECT 0 2090 other [count 1 sub0 sys id0 ffffffff state 790 same]
+  msg 2 WM_MENUSELECT 0 90 bar
+  msg 2 WM_CAPTURECHANGED 0
+  msg 2 WM_MENUSELECT 0 ffff 0
+  msg 2 WM_EXITMENULOOP 0 0
+  ret 1 WM_SYSCOMMAND 0
+  after: 100,100,500,400 zoomed 0 iconic 0
+step 1640: Alt+Space, Escape twice
+  rect 100,100,500,400
+  msg 1 WM_SYSCOMMAND f100 20 (-68,-100)
+  msg 2 WM_ENTERMENULOOP 0 0
+  msg 2 WM_INITMENU bar
+  msg 2 WM_MENUSELECT 0 2090 other [count 1 sub0 sys id0 ffffffff state 790 same]
+  msg 2 WM_INITMENUPOPUP sys 0 1
+  msg 2 WM_MENUSELECT f120 2083 sys
+  msg 2 WM_UNINITMENUPOPUP sys 20000000
+  msg 2 WM_MENUSELECT 0 2090 other [count 1 sub0 sys id0 ffffffff state 790 same]
+  msg 2 WM_CAPTURECHANGED 0
+  msg 2 WM_MENUSELECT 0 ffff 0
+  msg 2 WM_EXITMENULOOP 0 0
+  ret 1 WM_SYSCOMMAND 0
+  after: 100,100,500,400 zoomed 0 iconic 0
+step 1640: the icon clicked, Escape twice
+  rect 100,100,500,400
+  msg 0 WM_NCLBUTTONDOWN 3 750074 (+16,+17)
+  msg 1 WM_SYSCOMMAND f093 750074 (+16,+17)
+  msg 2 WM_ENTERMENULOOP 0 0
+  msg 2 WM_INITMENU bar
+  msg 2 WM_MENUSELECT 0 a090 other [count 1 sub0 sys id0 ffffffff state 790 same]
+  msg 2 WM_INITMENUPOPUP sys 0 1
+  msg 2 WM_UNINITMENUPOPUP sys 20000000
+  msg 2 WM_MENUSELECT 0 2090 other [count 1 sub0 sys id0 ffffffff state 790 same]
+  msg 2 WM_CAPTURECHANGED 0
+  msg 2 WM_MENUSELECT 0 ffff 0
+  msg 2 WM_EXITMENULOOP 0 0
+  ret 1 WM_SYSCOMMAND 0
+  after: 100,100,500,400 zoomed 0 iconic 0
+sys same 1 other alive 1
+step 1640: no bar, Alt+Space, Escape twice
+  msg 1 WM_SYSCOMMAND f100 20 (-68,-100)
+  msg 2 WM_ENTERMENULOOP 0 0
+  msg 2 WM_INITMENU other
+  msg 2 WM_MENUSELECT 0 2090 other [count 1 sub0 sys3 id0 ffffffff state 790 new]
+  msg 2 WM_INITMENUPOPUP sys3 0 1
+  msg 2 WM_MENUSELECT f120 2083 sys3
+  msg 2 WM_UNINITMENUPOPUP sys3 20000000
+  msg 2 WM_MENUSELECT 0 2090 other [count 1 sub0 sys3 id0 ffffffff state 790 same]
+  msg 2 WM_CAPTURECHANGED 0
+  msg 2 WM_MENUSELECT 0 ffff 0
+  msg 2 WM_EXITMENULOOP 0 0
+  ret 1 WM_SYSCOMMAND 0
+  after: 100,100,500,400 zoomed 0 iconic 0
+step 1640: no bar, the icon clicked, Escape twice
+  msg 0 WM_NCLBUTTONDOWN 3 750240 (+476,+17)
+  msg 1 WM_SYSCOMMAND f093 750240 (+476,+17)
+  msg 2 WM_ENTERMENULOOP 0 0
+  msg 2 WM_INITMENU other
+  msg 2 WM_MENUSELECT 0 a090 other [count 1 sub0 sys3 id0 ffffffff state 790 same]
+  msg 2 WM_INITMENUPOPUP sys3 0 1
+  msg 2 WM_UNINITMENUPOPUP sys3 20000000
+  msg 2 WM_MENUSELECT 0 2090 other [count 1 sub0 sys3 id0 ffffffff state 790 same]
+  msg 2 WM_CAPTURECHANGED 0
+  msg 2 WM_MENUSELECT 0 ffff 0
+  msg 2 WM_EXITMENULOOP 0 0
+  ret 1 WM_SYSCOMMAND 0
+  after: 100,100,500,400 zoomed 0 iconic 0
+sys3 same 1 other alive 1
+done
+exit=0

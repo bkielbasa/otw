@@ -1,10 +1,11 @@
 ---
 program: ncmouse1600.c
-issues: [1600, 1615, 1616, 1617]
-prints: "A plain window clicked, dragged and double-clicked on each part of its frame (menu bar, system menu icon, caption, edge, corner, caption buttons, maximized too), passing everything to DefWindowProc and eating WM_SYSCOMMAND; SC_MOVE | HTCAPTION sent from WM_LBUTTONDOWN; WM_SYSCOMMAND sent by the program: every message with its depth, wParam and lParam, then the window's rectangle. Round r1615: menus closing (bar popups, a submenu, the system menu, TrackPopupMenu), the caption moved 1 to 6 pixels or held, SC_MOUSEMENU sent with the button held or up"
+issues: [1600, 1615, 1616, 1617, 1639, 1640]
+prints: "A plain window clicked, dragged and double-clicked on each part of its frame (menu bar, system menu icon, caption, edge, corner, caption buttons, maximized too), passing everything to DefWindowProc and eating WM_SYSCOMMAND; SC_MOVE | HTCAPTION sent from WM_LBUTTONDOWN; WM_SYSCOMMAND sent by the program: every message with its depth, wParam and lParam, then the window's rectangle. Round r1615: menus closing (bar popups, a submenu, the system menu, TrackPopupMenu), the caption moved 1 to 6 pixels or held, SC_MOUSEMENU sent with the button held or up. Round r1639: TrackPopupMenu's and TrackPopupMenuEx's answer and last error for every way a popup ends, and the menu WM_MENUSELECT names for the system menu's place"
 kept_as:
   - crates/otw-win32-core/src/win32/testdata/ncmouse1600-windows.txt
   - crates/otw-win32-core/src/win32/testdata/ncmouse1600-r1615-windows.txt
+  - crates/otw-win32-core/src/win32/testdata/ncmouse1600-r1639-windows.txt
 ---
 
 # ncmouse1600: `ncmouse1600.c`
@@ -86,3 +87,46 @@ same. What it settled:
   aside; lParam 0 (or off the bar) WM_ENTERMENULOOP, WM_INITMENU of the
   bar, WM_CAPTURECHANGED, WM_MENUSELECT 0 FFFF 0, WM_EXITMENULOOP, the
   release then the window's WM_LBUTTONUP.
+
+## Round r1639 (#1639, #1640)
+
+`ncmouse1600.exe r1639` (workflow copy with that argument on branch
+`ci-1639`): run 51320944469, 2026-12-23, Server 2025 kept as
+`ncmouse1600-r1639-windows.txt`, replayed by
+`user::ncmouse_tests::r1639`; Server 2022 the same but for the last
+error of the bar and of an empty menu tracked (2 on 2025, 0 on 2022).
+What it settled:
+
+- TrackPopupMenu and TrackPopupMenuEx without TPM_RETURNCMD return 1
+  however the menu ends: an item chosen (by Enter or a click; its
+  WM_COMMAND is posted, with TPM_NONOTIFY too), Escape, a click in the
+  client area or on the menu bar (which then opens the bar's menu), a
+  grayed item chosen and then Escape, EndMenu meanwhile, the owner
+  destroyed meanwhile. With TPM_RETURNCMD the command or 0. The last
+  error is 0 afterwards (it was set to 42 before).
+- TPM_NONOTIFY still sends WM_MENUSELECT of the items selected.
+- EndMenu returns 1 and leaves the last error; the loop then ends as
+  any other (WM_CAPTURECHANGED, WM_UNINITMENUPOPUP, WM_MENUSELECT 0
+  FFFF 0, WM_EXITMENULOOP).
+- A second TrackPopupMenu while one is up returns 0,
+  ERROR_POPUP_ALREADY_ACTIVE (1446), sending nothing.
+- The owner destroyed meanwhile: the menu ends inside DestroyWindow,
+  before WM_DESTROY (#1651).
+- Refused, nothing sent, 0: menu 0 or 0x1234 ERROR_INVALID_MENU_HANDLE
+  (1401); owner 0 or 0x1234 ERROR_INVALID_WINDOW_HANDLE (1400);
+  TrackPopupMenuEx with a TPMPARAMS of cbSize 0 ERROR_INVALID_PARAMETER
+  (87) (NULL is fine).
+- A menu bar tracked opens as a popup and returns 1; an empty popup
+  returns 0 even without TPM_RETURNCMD: WM_ENTERMENULOOP, WM_INITMENU,
+  WM_INITMENUPOPUP, WM_CAPTURECHANGED, WM_EXITMENULOOP, then
+  WM_UNINITMENUPOPUP, no closing WM_MENUSELECT.
+- The system menu's place in the bar (by the arrow keys, F10 then
+  Left, Alt+Space, the caption's icon): WM_MENUSELECT wParam 0 / 2090
+  (a090 from the icon: MF_MOUSESELECT) names a menu of the window's own:
+  one item, a popup whose submenu is GetSystemMenu's menu,
+  GetMenuItemID -1, GetMenuState 790 (7 items, MF_POPUP | MF_HILITE);
+  the same menu each time, still a menu after the loop, one per window.
+  GetSystemMenu(hwnd, FALSE) returns the system menu before and after.
+  A window without a bar is told that menu in WM_INITMENU too. Alt+Space
+  opens the system menu in the bar's ring with Restore selected, as the
+  keys along the bar do.

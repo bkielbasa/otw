@@ -24,7 +24,13 @@
  * WM_MENUSELECT, WM_COMMAND and WM_UNINITMENUPOPUP's lParam logged too;
  * the caption pressed and moved by 1 to 6 pixels, or held; SC_MOUSEMENU
  * sent with the button held (from WM_LBUTTONDOWN) and from
- * WM_NCMOUSEMOVE over the bar, the button up or held. */
+ * WM_NCMOUSEMOVE over the bar, the button up or held.
+ *
+ *   ncmouse1600.exe r1639 > ncmouse1600-r1639.txt
+ *
+ * Round r1639 (#1639, #1640, after main): TrackPopupMenu's and
+ * TrackPopupMenuEx's answer and last error for every way a popup ends;
+ * the menu WM_MENUSELECT names for the system menu's place in the bar. */
 #define _CRT_SECURE_NO_WARNINGS
 #define UNICODE
 #define _UNICODE
@@ -42,6 +48,13 @@ static RECT start;
  * (press_wp) or from WM_NCMOUSEMOVE over the bar (hover_wp), once. */
 static int r1615;
 static HMENU filem, subm, ctxm, ctxsub;
+/* Round r1639 (after main): its menus and windows, the helper's posts. */
+static int r1639;
+static HMENU dism, emptym, sys3, last_other;
+static HWND w2, w3, post_to;
+static void round1639(void);
+static void app_message(HWND hwnd, WPARAM code);
+static void other_menu(HMENU m);
 static WPARAM press_wp, hover_wp;
 static LPARAM press_lp;
 
@@ -103,6 +116,12 @@ static const char *menu_name(HMENU m) {
         return "ctx";
     if (r1615 && m == ctxsub)
         return "ctxsub";
+    if (r1639 && m == dism)
+        return "dis";
+    if (r1639 && m == emptym)
+        return "empty";
+    if (r1639 && m == sys3)
+        return "sys3";
     return "other";
 }
 
@@ -121,6 +140,8 @@ static void log_msg(UINT m, WPARAM wp, LPARAM lp) {
         break;
     case WM_MENUSELECT:
         printf(" %x %x %s", LOWORD(wp), HIWORD(wp), menu_name((HMENU)lp));
+        if (r1639 && lp && !strcmp(menu_name((HMENU)lp), "other"))
+            other_menu((HMENU)lp);
         break;
     case WM_INITMENUPOPUP:
         printf(" %s %d %d", menu_name((HMENU)wp), LOWORD(lp), HIWORD(lp));
@@ -147,6 +168,12 @@ static void log_msg(UINT m, WPARAM wp, LPARAM lp) {
 static LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     log_msg(msg, wp, lp);
     LRESULT r;
+    if (r1639 && msg == WM_APP) {
+        app_message(hwnd, wp);
+        return 0;
+    }
+    if (r1639 && msg == WM_DESTROY && logging)
+        printf("  msg %d WM_DESTROY %s\n", depth, hwnd == w2 ? "w2" : "other");
     if (msg == WM_CLOSE)
         return 0; /* the window stays */
     if (msg == WM_SYSCOMMAND && eat) {
@@ -187,7 +214,7 @@ static LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 }
 
 /* The helper's script: pointer moves, button presses, keys. */
-enum { OP_MOVE, OP_DOWN, OP_UP, OP_KEY, OP_WAIT };
+enum { OP_MOVE, OP_DOWN, OP_UP, OP_KEY, OP_WAIT, OP_POST, OP_ALTKEY };
 typedef struct {
     int op, x, y;
 } Op;
@@ -226,6 +253,23 @@ static DWORD WINAPI helper(void *unused) {
             in.ki.dwFlags = KEYEVENTF_KEYUP;
             SendInput(1, &in, sizeof in);
             break;
+        case OP_POST: /* round r1639: WM_APP with the code in x */
+            PostMessageW(post_to, WM_APP, ops[i].x, 0);
+            break;
+        case OP_ALTKEY: { /* round r1639: Alt held, the key in x typed */
+            INPUT k[4];
+            memset(k, 0, sizeof k);
+            for (int j = 0; j < 4; j++)
+                k[j].type = INPUT_KEYBOARD;
+            k[0].ki.wVk = VK_MENU;
+            k[1].ki.wVk = (WORD)ops[i].x;
+            k[2].ki.wVk = (WORD)ops[i].x;
+            k[2].ki.dwFlags = KEYEVENTF_KEYUP;
+            k[3].ki.wVk = VK_MENU;
+            k[3].ki.dwFlags = KEYEVENTF_KEYUP;
+            SendInput(4, k, sizeof k[0]);
+            break;
+        }
         }
         Sleep(ops[i].op == OP_WAIT ? ops[i].x : ops[i].y == -1 ? 20 : 150);
     }
@@ -685,6 +729,10 @@ int main(int argc, char **argv) {
         round1615();
         return 0;
     }
+    if (argc > 1 && !strcmp(argv[1], "r1639")) {
+        round1639();
+        return 0;
+    }
 
     parts("passed");
     eat = 1;
@@ -719,4 +767,303 @@ int main(int argc, char **argv) {
     sent("sent SC_MAXIMIZE | 2 (F032)", 0xF032, 0, 0);
     printf("done\n");
     return 0;
+}
+
+/* Round r1639 (#1639, #1640): what TrackPopupMenu and TrackPopupMenuEx
+ * return (and GetLastError, set to 42 before) for each way a popup ends:
+ * Escape, an item chosen by keys or the mouse, a click elsewhere, a
+ * grayed item, the menu bar clicked, EndMenu, a second TrackPopupMenu
+ * meanwhile, the owner destroyed meanwhile, TPM_RETURNCMD and
+ * TPM_NONOTIFY, bad arguments; and the menu WM_MENUSELECT names for the
+ * system menu's place in the bar ("other": its item count, item 0's
+ * submenu, id and state, whether it is the last one again). */
+static POINT cpt;
+
+static void other_menu(HMENU m) {
+    printf(" [count %d sub0 %s id0 %x state %x %s]", GetMenuItemCount(m), menu_name(GetSubMenu(m, 0)),
+           GetMenuItemID(m, 0), GetMenuState(m, 0, MF_BYPOSITION),
+           !last_other ? "first" : m == last_other ? "same" : "new");
+    last_other = m;
+}
+
+static void app_message(HWND hwnd, WPARAM code) {
+    switch (code) {
+    case 1:
+        printf("  app %d destroy\n", depth);
+        depth++;
+        DestroyWindow(hwnd);
+        depth--;
+        printf("  app destroyed %d\n", !IsWindow(hwnd));
+        break;
+    case 2: case 4: {
+        SetLastError(42);
+        depth++;
+        BOOL r = TrackPopupMenu(ctxm, code == 2 ? TPM_RETURNCMD : 0, cpt.x + 30, cpt.y + 30, 0, win, 0);
+        depth--;
+        printf("  app nested returned %d error %lu\n", r, GetLastError());
+        break;
+    }
+    case 3:
+        SetLastError(42);
+        printf("  app EndMenu %d error %lu\n", EndMenu(), GetLastError());
+        break;
+    }
+}
+
+/* how: 0 TrackPopupMenu, 1 TrackPopupMenuEx with no TPMPARAMS, 2 with
+ * cbSize 0, 3 with cbSize right and an empty rcExclude. */
+static void tracked_how(HMENU menu, UINT flags, HWND owner, int how) {
+    logging = 1;
+    post_to = owner;
+    HANDLE t = CreateThread(0, 0, helper, 0, 0, 0);
+    depth++;
+    SetLastError(42);
+    BOOL r;
+    TPMPARAMS tp;
+    memset(&tp, 0, sizeof tp);
+    tp.cbSize = how == 3 ? sizeof tp : 0;
+    if (how == 0)
+        r = TrackPopupMenu(menu, flags, cpt.x, cpt.y, 0, owner, 0);
+    else
+        r = TrackPopupMenuEx(menu, flags, cpt.x, cpt.y, owner, how == 1 ? 0 : &tp);
+    DWORD e = GetLastError();
+    depth--;
+    printf("  %s returned %d error %lu\n", how ? "TrackPopupMenuEx" : "TrackPopupMenu", r, e);
+    while (WaitForSingleObject(t, 0) != WAIT_OBJECT_0)
+        spin(20);
+    CloseHandle(t);
+    spin(300);
+    printf("  owner alive %d sys same %d\n", IsWindow(owner), GetSystemMenu(win, FALSE) == sysm);
+    logging = 0;
+}
+
+static void keys2(const int *k, int n) {
+    add(OP_WAIT, 300, 0);
+    for (int i = 0; i < n; i++)
+        add(OP_KEY, k[i], 0);
+}
+
+static void round1639(void) {
+    r1615 = r1639 = 1;
+    RECT cr, wr, item;
+    GetClientRect(win, &cr);
+    cpt.x = cr.right / 2;
+    cpt.y = cr.bottom / 2;
+    ClientToScreen(win, &cpt);
+    GetWindowRect(win, &wr);
+    GetMenuItemRect(win, bar, 0, &item);
+    int ix = (item.left + item.right) / 2, iy = (item.top + item.bottom) / 2;
+    ctxm = CreatePopupMenu();
+    ctxsub = CreatePopupMenu();
+    AppendMenuW(ctxsub, MF_STRING, 203, L"&Gamma");
+    AppendMenuW(ctxm, MF_STRING, 201, L"&Alpha");
+    AppendMenuW(ctxm, MF_POPUP, (UINT_PTR)ctxsub, L"&Beta");
+    dism = CreatePopupMenu();
+    AppendMenuW(dism, MF_STRING | MF_GRAYED, 204, L"&Delta");
+    AppendMenuW(dism, MF_STRING, 205, L"&Epsilon");
+    emptym = CreatePopupMenu();
+    static const int esc[] = {VK_ESCAPE}, esc2[] = {VK_ESCAPE, VK_ESCAPE};
+    static const int alpha[] = {VK_DOWN, VK_RETURN}, delta[] = {VK_DOWN, VK_RETURN, VK_ESCAPE};
+    static const struct {
+        const char *name;
+        UINT flags;
+        int how;
+        const int *k;
+        int n;
+    } by_keys[] = {
+        {"1639: flags 0, Escape", 0, 0, esc, 1},
+        {"1639: TPM_RETURNCMD, Escape", TPM_RETURNCMD, 0, esc, 1},
+        {"1639: TPM_RETURNCMD | TPM_NONOTIFY, Escape", TPM_RETURNCMD | TPM_NONOTIFY, 0, esc, 1},
+        {"1639: TPM_RETURNCMD | TPM_NONOTIFY, Alpha chosen by Enter", TPM_RETURNCMD | TPM_NONOTIFY, 0, alpha, 2},
+        {"1639: TPM_NONOTIFY, Alpha chosen by Enter", TPM_NONOTIFY, 0, alpha, 2},
+        {"1639: flags 0, Alpha chosen by Enter", 0, 0, alpha, 2},
+        {"1639: Ex no params, Escape", 0, 1, esc, 1},
+        {"1639: Ex no params, TPM_RETURNCMD, Alpha chosen by Enter", TPM_RETURNCMD, 1, alpha, 2},
+        {"1639: Ex no params, TPM_RETURNCMD, Escape", TPM_RETURNCMD, 1, esc, 1},
+        {"1639: Ex cbSize 0, Escape", 0, 2, esc, 1},
+        {"1639: Ex cbSize 0, TPM_RETURNCMD, Alpha chosen by Enter", TPM_RETURNCMD, 2, alpha, 2},
+        {"1639: Ex params, Escape", 0, 3, esc, 1},
+        {"1639: Ex params, TPM_RETURNCMD, Alpha chosen by Enter", TPM_RETURNCMD, 3, alpha, 2},
+    };
+    for (int i = 0; i < (int)(sizeof by_keys / sizeof by_keys[0]); i++) {
+        begin(by_keys[i].name);
+        keys2(by_keys[i].k, by_keys[i].n);
+        tracked_how(ctxm, by_keys[i].flags, win, by_keys[i].how);
+    }
+    /* The mouse: Alpha clicked; a click in the client area away from it;
+     * the bar's File clicked. */
+    static const struct {
+        const char *name;
+        UINT flags;
+        int x, y;
+    } clicks[] = {
+        {"1639: flags 0, Alpha clicked", 0, 20, 10},
+        {"1639: TPM_RETURNCMD, Alpha clicked", TPM_RETURNCMD, 20, 10},
+        {"1639: flags 0, the client area clicked", 0, -1, 0},
+        {"1639: TPM_RETURNCMD, the client area clicked", TPM_RETURNCMD, -1, 0},
+        {"1639: flags 0, the bar's File clicked", 0, -2, 0},
+        {"1639: TPM_RETURNCMD, the bar's File clicked", TPM_RETURNCMD, -2, 0},
+    };
+    for (int i = 0; i < (int)(sizeof clicks / sizeof clicks[0]); i++) {
+        begin(clicks[i].name);
+        add(OP_WAIT, 300, 0);
+        int x = clicks[i].x, y = clicks[i].y;
+        if (x == -1)
+            x = wr.right - 40, y = wr.bottom - 40;
+        else if (x == -2)
+            x = ix, y = iy;
+        else
+            x += cpt.x, y += cpt.y;
+        add(OP_MOVE, x, y);
+        add(OP_DOWN, 0, 0);
+        add(OP_UP, 0, 0);
+        add(OP_KEY, VK_ESCAPE, 0);
+        add(OP_KEY, VK_ESCAPE, 0);
+        tracked_how(ctxm, clicks[i].flags, win, 0);
+    }
+    /* A grayed item: Enter on it, then Escape; clicked, then Escape. */
+    begin("1639: flags 0, grayed Delta chosen by Enter, Escape");
+    keys2(delta, 3);
+    tracked_how(dism, 0, win, 0);
+    begin("1639: TPM_RETURNCMD, grayed Delta chosen by Enter, Escape");
+    keys2(delta, 3);
+    tracked_how(dism, TPM_RETURNCMD, win, 0);
+    begin("1639: flags 0, grayed Delta clicked, Escape");
+    add(OP_WAIT, 300, 0);
+    add(OP_MOVE, cpt.x + 20, cpt.y + 10);
+    add(OP_DOWN, 0, 0);
+    add(OP_UP, 0, 0);
+    add(OP_KEY, VK_ESCAPE, 0);
+    tracked_how(dism, 0, win, 0);
+    /* Posted to the owner while the menu is up: EndMenu, a second
+     * TrackPopupMenu (Escape ends whichever is up). */
+    static const struct {
+        const char *name;
+        UINT flags;
+        int code;
+    } posted[] = {
+        {"1639: flags 0, EndMenu meanwhile", 0, 3},
+        {"1639: TPM_RETURNCMD, EndMenu meanwhile", TPM_RETURNCMD, 3},
+        {"1639: flags 0, TrackPopupMenu TPM_RETURNCMD meanwhile, Escape twice", 0, 2},
+        {"1639: TPM_RETURNCMD, TrackPopupMenu 0 meanwhile, Escape twice", TPM_RETURNCMD, 4},
+    };
+    for (int i = 0; i < (int)(sizeof posted / sizeof posted[0]); i++) {
+        begin(posted[i].name);
+        add(OP_WAIT, 300, 0);
+        add(OP_POST, posted[i].code, 0);
+        add(OP_WAIT, 300, 0);
+        add(OP_KEY, VK_ESCAPE, 0);
+        add(OP_KEY, VK_ESCAPE, 0);
+        tracked_how(ctxm, posted[i].flags, win, 0);
+    }
+    /* The owner (another window of the thread) destroyed meanwhile. */
+    HINSTANCE inst = GetModuleHandleW(0);
+    static const struct {
+        const char *name;
+        UINT flags;
+    } gone[] = {
+        {"1639: flags 0, the owner destroyed meanwhile, Escape", 0},
+        {"1639: TPM_RETURNCMD, the owner destroyed meanwhile, Escape", TPM_RETURNCMD},
+    };
+    for (int i = 0; i < 2; i++) {
+        w2 = CreateWindowExW(0, L"ncmouse1600", L"W2", WS_OVERLAPPEDWINDOW, 560, 100, 300, 200, 0, 0, inst, 0);
+        ShowWindow(w2, SW_SHOW);
+        begin(gone[i].name);
+        add(OP_WAIT, 300, 0);
+        add(OP_POST, 1, 0);
+        add(OP_WAIT, 300, 0);
+        add(OP_KEY, VK_ESCAPE, 0);
+        tracked_how(ctxm, gone[i].flags, w2, 0);
+        w2 = 0;
+    }
+    /* Bad arguments and odd menus (an Escape ends whatever opened). */
+    static const struct {
+        const char *name;
+        int menu, owner;
+        UINT flags;
+    } bad[] = {
+        {"1639: menu 0", 1, 0, 0},
+        {"1639: menu 0x1234", 2, 0, 0},
+        {"1639: owner 0", 0, 1, 0},
+        {"1639: owner 0x1234", 0, 2, 0},
+        {"1639: owner 0, TPM_RETURNCMD", 0, 1, TPM_RETURNCMD},
+        {"1639: the bar tracked, Escape", 3, 0, 0},
+        {"1639: an empty menu, Escape", 4, 0, 0},
+        {"1639: an empty menu, TPM_RETURNCMD, Escape", 4, 0, TPM_RETURNCMD},
+    };
+    for (int i = 0; i < (int)(sizeof bad / sizeof bad[0]); i++) {
+        begin(bad[i].name);
+        keys2(esc, 1);
+        HMENU m = bad[i].menu == 1 ? 0 : bad[i].menu == 2 ? (HMENU)0x1234 : bad[i].menu == 3 ? bar : bad[i].menu == 4 ? emptym : ctxm;
+        HWND o = bad[i].owner == 1 ? 0 : bad[i].owner == 2 ? (HWND)0x1234 : win;
+        logging = 1;
+        HANDLE t = CreateThread(0, 0, helper, 0, 0, 0);
+        depth++;
+        SetLastError(42);
+        BOOL r = TrackPopupMenu(m, bad[i].flags, cpt.x, cpt.y, 0, o, 0);
+        DWORD e = GetLastError();
+        depth--;
+        printf("  TrackPopupMenu returned %d error %lu\n", r, e);
+        while (WaitForSingleObject(t, 0) != WAIT_OBJECT_0)
+            spin(20);
+        CloseHandle(t);
+        spin(300);
+        logging = 0;
+    }
+
+    /* #1640: the system menu's place in the bar, by keys and the icon. */
+    printf("sys same %d\n", GetSystemMenu(win, FALSE) == sysm);
+    {
+        int k[] = {VK_RIGHT, VK_RIGHT, VK_ESCAPE, VK_ESCAPE};
+        file_then("1640: File clicked, Right twice, Escape twice", k, 4);
+        int l[] = {VK_LEFT, VK_ESCAPE, VK_ESCAPE};
+        file_then("1640: File clicked, Left, Escape twice", l, 3);
+    }
+    begin("1640: F10, Left, Right, Escape");
+    add(OP_KEY, VK_F10, 0);
+    add(OP_KEY, VK_LEFT, 0);
+    add(OP_KEY, VK_RIGHT, 0);
+    add(OP_KEY, VK_ESCAPE, 0);
+    run();
+    begin("1640: Alt+Space, Escape twice");
+    add(OP_ALTKEY, VK_SPACE, 0);
+    add(OP_KEY, VK_ESCAPE, 0);
+    add(OP_KEY, VK_ESCAPE, 0);
+    run();
+    TITLEBARINFOEX tb = {sizeof tb};
+    SendMessageW(win, WM_GETTITLEBARINFOEX, 0, (LPARAM)&tb);
+    begin("1640: the icon clicked, Escape twice");
+    add(OP_MOVE, tb.rcTitleBar.left - 8, (tb.rcTitleBar.top + tb.rcTitleBar.bottom) / 2);
+    add(OP_DOWN, 0, 0);
+    add(OP_UP, 0, 0);
+    add(OP_WAIT, 300, 0);
+    add(OP_KEY, VK_ESCAPE, 0);
+    add(OP_KEY, VK_ESCAPE, 0);
+    run();
+    printf("sys same %d other alive %d\n", GetSystemMenu(win, FALSE) == sysm, last_other ? IsMenu(last_other) : -1);
+    /* A window without a bar: Alt+Space, the icon. */
+    w3 = CreateWindowExW(0, L"ncmouse1600", L"W3", WS_OVERLAPPEDWINDOW, 560, 100, 300, 200, 0, 0, inst, 0);
+    sys3 = GetSystemMenu(w3, FALSE);
+    ShowWindow(w3, SW_SHOW);
+    static const char *w3steps[] = {"1640: no bar, Alt+Space, Escape twice", "1640: no bar, the icon clicked, Escape twice"};
+    for (int i = 0; i < 2; i++) {
+        printf("step %s\n", w3steps[i]);
+        SetForegroundWindow(w3);
+        spin(200);
+        nops = 0;
+        if (i == 0) {
+            add(OP_ALTKEY, VK_SPACE, 0);
+        } else {
+            SendMessageW(w3, WM_GETTITLEBARINFOEX, 0, (LPARAM)&tb);
+            add(OP_MOVE, tb.rcTitleBar.left - 8, (tb.rcTitleBar.top + tb.rcTitleBar.bottom) / 2);
+            add(OP_DOWN, 0, 0);
+            add(OP_UP, 0, 0);
+            add(OP_WAIT, 300, 0);
+        }
+        add(OP_KEY, VK_ESCAPE, 0);
+        add(OP_KEY, VK_ESCAPE, 0);
+        run();
+    }
+    printf("sys3 same %d other alive %d\n", GetSystemMenu(w3, FALSE) == sys3, last_other ? IsMenu(last_other) : -1);
+    printf("done\n");
 }

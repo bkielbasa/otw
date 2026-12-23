@@ -63,6 +63,16 @@ struct Probe<'a> {
     /// attached meanwhile and the clock passes), then the input that
     /// follows.
     hold: Option<(u64, Vec<RawInput>)>,
+    /// Round r1639: its menus (Delta grayed and Epsilon; an empty one),
+    /// its second window, and what the helper's WM_APP asks for while a
+    /// menu is up (1 the owner destroyed, 2 and 4 a second
+    /// TrackPopupMenu, 3 EndMenu), done here at the owner's next
+    /// WM_ENTERIDLE.
+    r1639: bool,
+    dis: u32,
+    empty: u32,
+    w2: u32,
+    app: u32,
 }
 
 fn msg_name(m: u32) -> Option<&'static str> {
@@ -104,6 +114,8 @@ impl Probe<'_> {
             m if self.round && m == self.sub => "sub",
             m if self.round && m == self.ctx_menu => "ctx",
             m if self.round && m == self.ctx_sub => "ctxsub",
+            m if self.r1639 && m == self.dis => "dis",
+            m if self.r1639 && m == self.empty => "empty",
             _ => "other",
         }
     }
@@ -171,6 +183,14 @@ impl GuestMemory for Probe<'_> {
         let ctx = self.ctx;
         let (hwnd, msg, wparam, lparam) = (args[0], args[1], args[2], args[3]);
         self.log(msg, wparam, lparam);
+        if self.r1639 && msg == WM_ENTERIDLE && self.app != 0 {
+            let code = core::mem::take(&mut self.app);
+            r1639::app_message(self, hwnd, code);
+        }
+        if self.r1639 && msg == WM_DESTROY && self.logging {
+            let name = if hwnd == self.w2 { "w2" } else { "other" };
+            self.lines.push(format!("msg {} WM_DESTROY {name}", self.depth));
+        }
         if msg == WM_CLOSE {
             return Some(0);
         }
@@ -227,7 +247,7 @@ fn context() -> ApiContext {
 }
 
 fn probe(ctx: &ApiContext) -> Probe<'_> {
-    let mut p = Probe { ctx, memory: Sparse::new(4), win: 0, bar: 0, lines: Vec::new(), logging: false, depth: 0, eat: false, trick: 0, strings: 0x60_0000, round: false, file: 0, sub: 0, ctx_menu: 0, ctx_sub: 0, press_wp: 0, press_lp: 0, hover_wp: 0, hold: None };
+    let mut p = Probe { ctx, memory: Sparse::new(4), win: 0, bar: 0, lines: Vec::new(), logging: false, depth: 0, eat: false, trick: 0, strings: 0x60_0000, round: false, file: 0, sub: 0, ctx_menu: 0, ctx_sub: 0, press_wp: 0, press_lp: 0, hover_wp: 0, hold: None, r1639: false, dis: 0, empty: 0, w2: 0, app: 0 };
     let call = |p: &mut Probe, name: &str, args: &[u32]| crate::win32::menu::dispatch(ctx, p, name, args, args.len()).unwrap().value;
     let bar = call(&mut p, "CreateMenu", &[]);
     p.bar = bar;
@@ -261,8 +281,7 @@ fn point_of(line: &str) -> Option<&str> {
     line[..at].rsplit(' ').next()
 }
 
-/// The steps of a kept output. (TrackPopupMenu's answer is not compared:
-/// Windows says 1 for a menu cancelled too, OTW 0, #1639.)
+/// The steps of a kept output.
 fn kept_steps(kept: &str) -> Vec<Step> {
     let mut out: Vec<Step> = Vec::new();
     let (mut press, mut release) = (None::<String>, None::<String>);
@@ -274,7 +293,7 @@ fn kept_steps(kept: &str) -> Vec<Step> {
         }
         let Some(step) = out.last_mut() else { continue };
         let Some(rest) = line.strip_prefix("  ") else { continue };
-        if rest.starts_with("rect ") || rest.starts_with("SendMessage returned") || rest.starts_with("TrackPopupMenu returned") {
+        if rest.starts_with("rect ") || rest.starts_with("SendMessage returned") {
             continue;
         }
         let mut text = rest.to_string();
@@ -712,7 +731,8 @@ fn do_round_step(p: &mut Probe, name: &str) -> Vec<String> {
         if let Some(flags) = tracked {
             let (x, y) = at.client;
             let menu = p.ctx_menu;
-            crate::win32::menu::dispatch(ctx, p, "TrackPopupMenu", &[menu, flags, x as u32, y as u32, 0, win, 0], 7);
+            let answer = crate::win32::menu::dispatch(ctx, p, "TrackPopupMenu", &[menu, flags, x as u32, y as u32, 0, win, 0], 7).unwrap().value;
+            p.lines.push(format!("TrackPopupMenu returned {}", answer as i32));
         } else if let Some((wparam, lparam)) = sent {
             send(ctx, p, win, WM_SYSCOMMAND, wparam, lparam);
         }
@@ -750,3 +770,6 @@ fn round_r1615_is_windows() {
     assert!(differ.is_empty(), "{} of {} steps differ:\n{}", differ.len(), all.len(), differ.join("\n"));
     assert_eq!(all.len(), 59);
 }
+
+#[path = "ncmouse_r1639_tests.rs"]
+mod r1639;
