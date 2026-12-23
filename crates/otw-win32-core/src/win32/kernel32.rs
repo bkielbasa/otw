@@ -802,7 +802,9 @@ fn dispatch_call(
             crate::win32::shares::release(pid, Some(args[0]));
             crate::win32::registry::transaction_closed(pid, args[0]);
             if name == "CloseHandle" && (crate::win32::keyed::close(ctx, args[0]) || crate::win32::procs::api::close_snapshot(ctx, args[0])) {
-                // A keyed event's or a toolhelp snapshot's handle (#335).
+                // A keyed event's or a toolhelp snapshot's handle (#335);
+                // its value goes back (#1490).
+                crate::win32::handle_values::closed(ctx, args[0]);
                 return ok(1);
             }
             if name == "CloseHandle" && crate::win32::registry::close_key(args[0]) {

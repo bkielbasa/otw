@@ -130,15 +130,101 @@ pub(crate) fn duplicate_file_port(ctx: &ApiContext, from: u32, to: u32) {
     ports.opened.insert(to, file);
 }
 
-/// `handle` is closed: its open file is forgotten with its last handle.
+/// `handle` is closed: its open file is forgotten with its last handle,
+/// and the port it was bound to with it if that was closed and nothing
+/// else holds it (#1490).
 pub(crate) fn forget_file_port(ctx: &ApiContext, handle: u32) {
-    let mut shared = ctx.shared.borrow_mut();
-    let ports = shared.ext.get_mut::<FilePorts>();
-    if let Some(file) = ports.opened.remove(&handle) {
-        if !ports.opened.values().any(|&other| other == file) {
-            ports.bound.remove(&file);
-            ports.skip.remove(&file);
+    let unbound = {
+        let mut shared = ctx.shared.borrow_mut();
+        let ports = shared.ext.get_mut::<FilePorts>();
+        let Some(file) = ports.opened.remove(&handle) else {
+            return;
+        };
+        if ports.opened.values().any(|&other| other == file) {
+            return;
         }
+        ports.skip.remove(&file);
+        ports.bound.remove(&file)
+    };
+    if let Some((port, _)) = unbound {
+        let_go_port(ctx, port);
+    }
+}
+
+/// CloseHandle of this process's completion port `port` (#1490), the
+/// handle closed already (`sync::close`). As on Windows its packets are
+/// dropped, and a GetQueuedCompletionStatus under way on it wakes to fail
+/// with ERROR_ABANDONED_WAIT_0 (Microsoft's GetQueuedCompletionStatus
+/// page, Remarks; `nt`). Its queue, empty, stays while anything still
+/// posts to it or waits on it, which keeps its value from being handed
+/// out again; [`let_go_port`] forgets it once nothing does.
+pub(crate) fn close_port(ctx: &ApiContext, port: u32) {
+    let dropped = {
+        let mut shared = ctx.shared.borrow_mut();
+        let Some(queue) = shared.nt.ports.get_mut(&port) else {
+            return;
+        };
+        std::mem::take(queue)
+    };
+    // The OVERLAPPEDs of file packets dropped wait for them no more.
+    if !dropped.is_empty() {
+        let mut shared = ctx.shared.borrow_mut();
+        let ports = shared.ext.get_mut::<FilePorts>();
+        for &(_, _, overlapped, _) in &dropped {
+            if let Some(count) = ports.queued.get_mut(&overlapped) {
+                *count -= 1;
+                if *count == 0 {
+                    ports.queued.remove(&overlapped);
+                    ports.deferred.remove(&overlapped);
+                }
+            }
+        }
+    }
+    crate::win32::sync::signal(ctx, port);
+}
+
+/// Forget this process's closed completion port `port` once nothing
+/// posts to it (an open file, pipe end or file of another process's bound
+/// to it, a job told to it) and no wait is under way on it (#1490); then
+/// its value goes back (`handle_values`). Nothing happens to an open port
+/// or to a value that is no port.
+pub(crate) fn let_go_port(ctx: &ApiContext, port: u32) {
+    if forget_port(ctx, port) {
+        crate::win32::handle_values::closed(ctx, port);
+    }
+}
+
+/// [`let_go_port`] without giving the value back: whether the port was
+/// forgotten (`sync`'s sweep gives the value back itself).
+pub(crate) fn forget_port(ctx: &ApiContext, port: u32) -> bool {
+    if !ctx.shared.borrow().nt.ports.contains_key(&port) || !crate::win32::sync::was_closed(ctx, port) {
+        return false;
+    }
+    let pid = {
+        let shared = ctx.shared.borrow();
+        let bound = shared.ext.find::<FilePorts>().is_some_and(|ports| ports.bound.values().any(|&(bound, _)| bound == port));
+        if bound || shared.sync.names(port) {
+            return false;
+        }
+        shared.pid
+    };
+    if !crate::win32::kobj::with(|k| k.let_go_port(pid, port)) {
+        return false;
+    }
+    ctx.shared.borrow_mut().nt.ports.remove(&port);
+    true
+}
+
+/// Forget every closed completion port of this process nothing holds any
+/// more ([`let_go_port`]): what let go of one without saying so (a pipe
+/// end or job closed in another process) does not keep it for good.
+pub(crate) fn let_go_closed_ports(ctx: &ApiContext) {
+    let closed: Vec<u32> = {
+        let shared = ctx.shared.borrow();
+        shared.nt.ports.keys().copied().filter(|&port| crate::win32::sync::closed_in(&shared.sync, port)).collect()
+    };
+    for port in closed {
+        let_go_port(ctx, port);
     }
 }
 

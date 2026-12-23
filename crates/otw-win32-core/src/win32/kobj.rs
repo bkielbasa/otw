@@ -736,6 +736,33 @@ impl Kernel {
         }
     }
 
+    /// `pid`'s completion port `port` is closed and nothing of the
+    /// process's own posts to it or waits on it (#1490): whether nothing
+    /// here posts to it either (an open pipe end or file bound to it, a
+    /// job whose messages go there). If so it is forgotten here: its
+    /// packets not taken in yet are dropped, as a closed port's are on
+    /// Windows, and the pipe ends tied to it wake its value's waiters no
+    /// more (the value may become another object's).
+    pub fn let_go_port(&mut self, pid: u32, port: u32) -> bool {
+        let ours = |&(owner, bound, _): &(u32, u32, u64)| owner == pid && bound == port;
+        if self.bindings.values().any(ours) || self.jobs.values().any(|job| job.port.as_ref().is_some_and(ours)) {
+            return false;
+        }
+        for pipe in self.pipes.values_mut() {
+            for side in &mut pipe.ports {
+                if *side == Some((pid, port)) {
+                    *side = None;
+                }
+            }
+        }
+        if let Some(packets) = self.packets.get_mut(&pid) {
+            let before = packets.len();
+            packets.retain(|packet| packet.0 != port);
+            PACKETS.fetch_sub(before - packets.len(), std::sync::atomic::Ordering::SeqCst);
+        }
+        true
+    }
+
     /// Queue a completion packet for `owner`'s port (it takes it in when
     /// its threads next look) and wake that port's waiters.
     pub fn post_packet(&mut self, owner: u32, packet: Packet) {

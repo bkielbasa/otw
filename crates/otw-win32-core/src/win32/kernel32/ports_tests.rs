@@ -894,3 +894,129 @@ fn a_pipe_end_s_binding_is_every_handle_s_as_on_windows_32_bit() {
 fn a_pipe_end_s_binding_is_every_handle_s_as_on_windows_64_bit() {
     shares(true);
 }
+
+// ── A closed port's queue and value (#1490) ──
+
+impl Me {
+    fn has_port(&self, port: u64) -> bool {
+        self.ctx.shared.borrow().nt.ports.contains_key(&(port as u32))
+    }
+
+    fn queued(&self, port: u64) -> usize {
+        self.ctx.shared.borrow().nt.ports.get(&(port as u32)).map_or(0, |queue| queue.len())
+    }
+
+    fn is_back(&self, value: u64) -> bool {
+        self.ctx.shared.borrow().kernel_handles.is_back(value as u32)
+    }
+
+    /// An overlapped write of 10 bytes at 0 through `h` (done in the call).
+    fn write(&mut self, h: u64) {
+        self.overlapped(O, 0, 0);
+        self.call("WriteFile", &[h, BUFFER, 10, COUNT, O]);
+    }
+}
+
+/// A port closed while a file is bound to it: its packets are dropped and
+/// nothing more is queued or taken, but its queue (empty) and value stay
+/// while the file could still post there; the file's last handle closed,
+/// both go, and the value comes out again.
+#[test]
+fn a_closed_port_goes_with_the_last_file_bound_to_it() {
+    let mut me = Me::new(true);
+    me.make_file();
+    let port = me.new_port();
+    let h = me.open(true);
+    assert_eq!(me.call("CreateIoCompletionPort", &[h, port, 7, 0]), port);
+    assert_eq!(me.call("PostQueuedCompletionStatus", &[port, 1, 2, 3]), 1);
+    me.write(h);
+    assert_eq!(me.queued(port), 2);
+    assert_eq!(me.call("CloseHandle", &[port]), 1);
+    assert!(me.has_port(port), "a file still bound to it");
+    assert_eq!(me.queued(port), 0, "a closed port's packets are dropped");
+    assert!(!me.is_back(port));
+    // Nothing reaches it, nothing is taken from it.
+    me.write(h);
+    assert_eq!(me.call("PostQueuedCompletionStatus", &[port, 1, 2, 3]), 0);
+    assert_eq!(me.error(), 6);
+    assert_eq!(me.call("GetQueuedCompletionStatus", &[port, BYTES, KEY, TAKEN, 0]), 0);
+    assert_eq!(me.error(), 6);
+    assert_eq!(me.queued(port), 0);
+    // Through a duplicate the open file stays bound.
+    let d = me.call("DuplicateHandle", &[u64::MAX, h, u64::MAX, DUPLICATE, 0, 0, 2]);
+    assert_eq!(d, 1);
+    let d = me.read_ptr(DUPLICATE);
+    me.call("CloseHandle", &[h]);
+    assert!(me.has_port(port), "the duplicate's open file is bound to it");
+    me.call("CloseHandle", &[d]);
+    assert!(!me.has_port(port));
+    assert!(me.is_back(port));
+}
+
+/// A port closed after the files bound to it goes at once.
+#[test]
+fn a_closed_port_nothing_is_bound_to_goes_at_once() {
+    let mut me = Me::new(false);
+    me.make_file();
+    let h = me.open(true);
+    let port = me.call("CreateIoCompletionPort", &[h, 0, 7, 0]);
+    me.write(h);
+    me.call("CloseHandle", &[h]);
+    assert!(me.has_port(port));
+    assert_eq!(me.call("CloseHandle", &[port]), 1);
+    assert!(!me.has_port(port));
+    assert!(me.is_back(port));
+}
+
+/// A job told to a closed port keeps it while it lives; its packets not
+/// taken in yet are dropped with the port, which the next port made lets
+/// go once the job is closed (nothing tells the port's process so).
+#[test]
+fn a_closed_port_a_job_is_told_to_goes_after_the_job() {
+    let mut me = Me::new(true);
+    let pid = me.ctx.shared.borrow().pid;
+    let port = me.new_port();
+    let job = me.call("CreateJobObjectW", &[0, 0]);
+    assert_ne!(job, 0);
+    me.write_ptr(BUFFER, 9);
+    me.write_ptr(BUFFER + 8, port);
+    assert_eq!(me.call("SetInformationJobObject", &[job, 7, BUFFER, 16]), 1);
+    assert_eq!(me.call("CloseHandle", &[port]), 1);
+    // A packet of the job's for it, not taken in yet.
+    crate::win32::kobj::with(|k| k.post_packet(pid, (port as u32, 1, 9, 0)));
+    let other = me.new_port();
+    assert!(me.has_port(port), "the job still posts to it");
+    assert_eq!(me.call("CloseHandle", &[job]), 1);
+    let another = me.new_port();
+    assert!(!me.has_port(port));
+    assert!(me.is_back(port));
+    assert!(crate::win32::kobj::take_packets(pid).iter().all(|packet| packet.0 != port as u32), "its packets dropped");
+    me.call("CloseHandle", &[other]);
+    me.call("CloseHandle", &[another]);
+}
+
+/// 100,000 ports made, a file bound to each, a packet posted, port and
+/// file closed in either order: the port table holds none of them, the
+/// values stay below the quarantine's reach and none is a live handle's.
+#[test]
+fn a_hundred_thousand_ports_made_bound_and_closed_keep_the_table_and_values_bounded() {
+    let mut me = Me::new(true);
+    me.make_file();
+    let before = me.ctx.shared.borrow().nt.ports.len();
+    let mut highest = 0;
+    for i in 0..100_000u64 {
+        let port = me.new_port();
+        assert_ne!(port, 0, "{i}");
+        let h = me.open(true);
+        assert_ne!(h, port, "{i}");
+        assert_eq!(me.call("CreateIoCompletionPort", &[h, port, i, 0]), port, "{i}");
+        assert_eq!(me.call("PostQueuedCompletionStatus", &[port, 1, i, 0]), 1, "{i}");
+        let (first, second) = if i % 2 == 0 { (port, h) } else { (h, port) };
+        assert_eq!(me.call("CloseHandle", &[first]), 1, "{i}");
+        assert_eq!(me.call("CloseHandle", &[second]), 1, "{i}");
+        highest = highest.max(port).max(h);
+    }
+    assert_eq!(me.ctx.shared.borrow().nt.ports.len(), before);
+    let bound = 0x204 + 4 * (crate::win32::handle_values::QUARANTINE as u64 + 16);
+    assert!(highest < bound, "{highest:#x}");
+}

@@ -55,6 +55,9 @@ const STATUS_NOT_IMPLEMENTED: u64 = 0xC000_0002;
 const STATUS_INVALID_INFO_CLASS: u64 = 0xC000_0003;
 const STATUS_INFO_LENGTH_MISMATCH: u64 = 0xC000_0004;
 const STATUS_ACCESS_DENIED: u64 = 0xC000_0022;
+/// What GetQueuedCompletionStatus fails with when its port is closed
+/// while it waits.
+pub const ERROR_ABANDONED_WAIT_0: u32 = 735;
 
 #[derive(Debug, Default)]
 pub struct State {
@@ -1295,7 +1298,13 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                     return ok(arg(1));
                 }
             }
+            // (Closed ports nothing holds any more go first: #1490.)
+            crate::win32::kernel32::let_go_closed_ports(ctx);
             let port = win32(ctx, memory, "KERNEL32.dll", "CreateEventW", &[0, 1, 0, 0]);
+            if port == 0 {
+                // Every handle value in use (#1466).
+                return ok(0);
+            }
             ctx.shared.borrow_mut().nt.ports.insert(port, VecDeque::new());
             ok(port as u64)
         }
@@ -1303,7 +1312,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // (port, bytes, key, overlapped)
             let queued = {
                 let mut shared = ctx.shared.borrow_mut();
-                match shared.nt.ports.get_mut(&p(0)) {
+                // (A closed port's queue stays while something holds it,
+                // #1490; it takes no packet.)
+                let closed = crate::win32::sync::closed_in(&shared.sync, p(0));
+                match shared.nt.ports.get_mut(&p(0)).filter(|_| !closed) {
                     Some(queue) => {
                         queue.push_back((p(1), arg(2), arg(3), std::time::Instant::now()));
                         true
@@ -1324,9 +1336,21 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // (port, &bytes, &key, &overlapped, timeout)
             let port = p(0);
             let empty = |ctx: &ApiContext| ctx.shared.borrow().nt.ports.get(&port).is_none_or(|q| q.is_empty());
+            if crate::win32::sync::was_closed(ctx, port) {
+                set_error(ctx, 6); // ERROR_INVALID_HANDLE
+                return ok(0);
+            }
             if empty(ctx) {
                 win32(ctx, memory, "KERNEL32.dll", "ResetEvent", &[port]);
                 win32(ctx, memory, "KERNEL32.dll", "WaitForSingleObject", &[port, p(4)]);
+                // The port closed while the call waited: FALSE, no
+                // packet, ERROR_ABANDONED_WAIT_0 (Microsoft's page of the
+                // function, Remarks; #1490).
+                if crate::win32::sync::was_closed(ctx, port) {
+                    let _ = memory.write_ptr(p(3), 0);
+                    set_error(ctx, ERROR_ABANDONED_WAIT_0);
+                    return ok(0);
+                }
             }
             let packet = ctx.shared.borrow_mut().nt.ports.get_mut(&port).and_then(VecDeque::pop_front);
             match packet {

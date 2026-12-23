@@ -28,6 +28,10 @@ const ERROR_INSUFFICIENT_BUFFER: u32 = 122;
 const ERROR_NO_MORE_FILES: u32 = 18;
 const ERROR_PARTIAL_COPY: u32 = 299;
 const INVALID_HANDLE_VALUE: u64 = u32::MAX as u64;
+/// How many toolhelp snapshots a process keeps open before the oldest
+/// goes (Windows keeps them all; this guards against a program that never
+/// closes one).
+pub const MAX_SNAPSHOTS: usize = 64;
 
 const STATUS_SUCCESS: u64 = 0;
 const STATUS_NOT_IMPLEMENTED: u64 = 0xC000_0002;
@@ -68,6 +72,8 @@ pub struct Snapshot {
     /// (process, module).
     pub modules: Vec<(u32, Module)>,
     next: [usize; 3],
+    /// Its place in the order the process made its snapshots (#1490).
+    made: u64,
 }
 
 fn set_error(ctx: &ApiContext, code: u32) {
@@ -335,12 +341,19 @@ fn run(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) ->
                 // Every handle value in use (#1466).
                 return Some(INVALID_HANDLE_VALUE);
             };
-            // (An old snapshot nobody closed goes when there are many.)
-            if shared.procs.snapshots.len() >= 64 {
-                if let Some(&oldest) = shared.procs.snapshots.keys().min() {
+            // (The oldest snapshot nobody closed goes when there are many:
+            // CloseHandle frees one, so only a program that never closes
+            // them meets this. The oldest made, not the lowest value,
+            // which since values are handed out again (#1466) may be a
+            // snapshot just made: #1490.)
+            if shared.procs.snapshots.len() >= MAX_SNAPSHOTS {
+                let oldest = shared.procs.snapshots.iter().min_by_key(|&(&handle, snap)| (snap.borrow().made, handle)).map(|(&handle, _)| handle);
+                if let Some(oldest) = oldest {
                     shared.procs.snapshots.remove(&oldest);
                 }
             }
+            shared.procs.snapshots_made += 1;
+            snap.made = shared.procs.snapshots_made;
             shared.procs.snapshots.insert(handle, std::rc::Rc::new(std::cell::RefCell::new(snap)));
             handle as u64
         }

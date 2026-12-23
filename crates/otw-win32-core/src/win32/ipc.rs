@@ -236,8 +236,12 @@ fn bind_file(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> Optio
 }
 
 /// Queue a completion packet on a port of this process and wake a waiter.
+/// One for a port closed already is dropped, as on Windows (#1490).
 pub(crate) fn post(ctx: &ApiContext, port: u32, bytes: u32, key: u64, overlapped: u64) {
     let mut shared = ctx.shared.borrow_mut();
+    if sync::closed_in(&shared.sync, port) {
+        return;
+    }
     if let Some(queue) = shared.nt.ports.get_mut(&port) {
         queue.push_back((bytes, key, overlapped, std::time::Instant::now()));
     }
@@ -1086,7 +1090,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 let _ = memory.write_u32(p(3), removed);
             }
             if removed == 0 {
-                return fail(258, 0); // WAIT_TIMEOUT
+                // The port closed before or while it waited (#1490), else
+                // WAIT_TIMEOUT.
+                let error = ctx.shared.borrow().last_error;
+                let closed = error == ERROR_INVALID_HANDLE || error == crate::win32::nt::ERROR_ABANDONED_WAIT_0;
+                return fail(if closed { error } else { 258 }, 0);
             }
             ok(1)
         }
@@ -1330,6 +1338,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 return ok(1);
             }
             cancel(ctx, memory, p(0), None);
+            // The port of this process's it is bound to, let go once it
+            // was closed and nothing else holds it (#1490).
+            let port = kobj::with(|k| k.binding(me, p(0))).and_then(|((owner, port, _), _)| (owner == me).then_some(port));
             if ctx.shared.borrow().file_mappings.contains_key(&p(0)) {
                 // A file's mapping another process gave (#1400).
                 crate::win32::xp::forget_mapping(ctx, memory, p(0));
@@ -1340,6 +1351,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             // (Its value, to be handed out again: #1466.)
             crate::win32::handle_values::closed(ctx, p(0));
+            if let Some(port) = port {
+                crate::win32::kernel32::let_go_port(ctx, port);
+            }
             ok(1)
         }
         "SetHandleInformation" => {

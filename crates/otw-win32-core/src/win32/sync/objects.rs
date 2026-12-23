@@ -43,6 +43,8 @@ pub fn close(ctx: &ApiContext, handle: u32) -> bool {
         // (No longer another process's to duplicate out, #1429.)
         crate::win32::kobj::exported::withdraw(shared.pid, handle);
     }
+    // A completion port's packets go and its waiters wake (#1490).
+    crate::win32::kernel32::close_port(ctx, handle);
     sweep(ctx);
     true
 }
@@ -152,6 +154,9 @@ pub(super) fn sweep(ctx: &ApiContext) {
     }
     // Their values, to be handed out again once nothing names them (#1466).
     for handle in gone {
+        // (A closed completion port's queue, once nothing posts to it:
+        // #1490.)
+        crate::win32::kernel32::forget_port(ctx, handle);
         crate::win32::handle_values::closed(ctx, handle);
     }
 }

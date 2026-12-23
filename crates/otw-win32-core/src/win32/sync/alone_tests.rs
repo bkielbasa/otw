@@ -317,3 +317,36 @@ fn a_started_program_that_ends_after_the_waits_look_ends_it_without_a_sleep() {
     assert_eq!(crate::win32::kobj::parks_of_this_thread(), parks, "it slept before it saw the end");
     assert!(matches!(ctx.shared.borrow().sync.objects.get(&process), Some(Object::Process { exit: Some(7), .. })));
 }
+
+#[test]
+fn a_get_queued_completion_status_under_way_fails_with_abandoned_wait_when_its_port_is_closed() {
+    // Microsoft's GetQueuedCompletionStatus page (Remarks): a call that
+    // waits when its port's handle is closed returns FALSE with
+    // *lpOverlapped NULL and ERROR_ABANDONED_WAIT_0 (#1490). The port's
+    // queue then goes with the wait, and its value comes back.
+    let ctx = ApiContext::default();
+    let mut memory = nested(vec![1]);
+    memory.stop_after += std::time::Duration::from_secs(10);
+    let port = crate::win32::nt::call(&ctx, &mut memory, "CreateIoCompletionPort", &[u64::from(u32::MAX), 0, 0, 0]).unwrap().value as u32;
+    assert!(ctx.shared.borrow().nt.ports.contains_key(&port));
+    let closer = ctx.clone();
+    let close_at = std::time::Instant::now() + std::time::Duration::from_millis(50);
+    let closed = std::rc::Rc::new(std::cell::Cell::new(false));
+    let done = closed.clone();
+    memory.meanwhile = Some(Box::new(move || {
+        if std::time::Instant::now() >= close_at && !done.replace(true) {
+            assert!(close(&closer, port));
+        }
+    }));
+    memory.memory.write_u32(0x30, 0x7777).unwrap();
+    let start = std::time::Instant::now();
+    let got = crate::win32::nt::call(&ctx, &mut memory, "GetQueuedCompletionStatus", &[u64::from(port), 0x10, 0x20, 0x30, u64::from(INFINITE)]).unwrap();
+    assert!(closed.get());
+    assert!(start.elapsed() < std::time::Duration::from_secs(5), "it was not woken");
+    assert_eq!(got.value, 0);
+    assert_eq!(ctx.shared.borrow().last_error, crate::win32::nt::ERROR_ABANDONED_WAIT_0);
+    assert_eq!(memory.memory.read_u32(0x30), Some(0), "*lpOverlapped NULL");
+    memory.meanwhile = None;
+    assert!(!ctx.shared.borrow().nt.ports.contains_key(&port), "nothing holds it once the wait ended");
+    assert!(ctx.shared.borrow().kernel_handles.is_back(port));
+}

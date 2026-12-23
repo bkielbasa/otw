@@ -238,6 +238,8 @@ pub struct Local {
     /// the same snapshot, read position and all, as both handles name one
     /// section on Windows (#335).
     pub snapshots: HashMap<u32, std::rc::Rc<std::cell::RefCell<api::Snapshot>>>,
+    /// How many snapshots it made (their creation order, #1490).
+    snapshots_made: u64,
     /// When it started (Unix microseconds).
     created: Option<i64>,
 }

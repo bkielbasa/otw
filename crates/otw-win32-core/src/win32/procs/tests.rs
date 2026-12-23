@@ -609,3 +609,50 @@ fn a_thread_waiting_in_msg_wait_for_multiple_objects_answers() {
     assert!(own_window_hung(&ctx, 1));
     ended(ctx.shared.borrow().pid);
 }
+
+/// CloseHandle through KERNEL32: its value.
+fn close_handle(ctx: &ApiContext, memory: &mut Sparse, handle: u64) -> u32 {
+    crate::win32::dispatch_with_memory(ctx, memory, "KERNEL32.dll", crate::win32::ImportName::named("CloseHandle"), &[handle as u32], 0).unwrap().value
+}
+
+#[test]
+fn past_the_snapshot_cap_the_oldest_snapshot_goes_not_the_lowest_value() {
+    // #1490: closed snapshots' values are handed out again (#1466), so the
+    // lowest value open can be a snapshot just made; past the cap the one
+    // made first goes.
+    let (ctx, mut memory) = process(true, "C:\\SNAP.EXE", "Snap");
+    {
+        // Values for 65 handles: the 65th snapshot takes one that went back.
+        let mut shared = ctx.shared.borrow_mut();
+        let limit = shared.kernel_handles.frontier() + 4 * 66;
+        shared.kernel_handles.set_limit(limit);
+    }
+    let snap = |ctx: &ApiContext, memory: &mut Sparse| {
+        let handle = call(ctx, memory, "CreateToolhelp32Snapshot", &[0x2, 0]);
+        assert_ne!(handle, u32::MAX as u64);
+        handle
+    };
+    let first: Vec<u64> = (0..api::MAX_SNAPSHOTS).map(|_| snap(&ctx, &mut memory)).collect();
+    for &handle in &first[..10] {
+        assert_eq!(close_handle(&ctx, &mut memory, handle), 1);
+        assert!(ctx.shared.borrow().kernel_handles.is_back(handle as u32), "a closed snapshot's value goes back");
+    }
+    let then: Vec<u64> = (0..10).map(|_| snap(&ctx, &mut memory)).collect();
+    // (The last fresh value, then those that went back, oldest first.)
+    assert_eq!(&then[1..], &first[..9]);
+    assert_eq!(ctx.shared.borrow().procs.snapshots.len(), api::MAX_SNAPSHOTS);
+    let last = snap(&ctx, &mut memory);
+    assert_eq!(last, first[9]);
+    let open: Vec<u64> = ctx.shared.borrow().procs.snapshots.keys().map(|&h| u64::from(h)).collect();
+    assert_eq!(open.len(), api::MAX_SNAPSHOTS);
+    assert!(!open.contains(&first[10]), "the oldest made went");
+    for handle in first[11..].iter().chain(&then).chain([&last]) {
+        assert!(open.contains(handle), "{handle:#x}");
+    }
+    // The lowest value, a snapshot of the last ten made, still lists.
+    let lowest = *open.iter().min().unwrap();
+    assert!(then.contains(&lowest));
+    memory.write_u32(BUFFER, 304).unwrap();
+    assert_eq!(call(&ctx, &mut memory, "Process32First", &[lowest, BUFFER as u64]), 1);
+    ended(ctx.shared.borrow().pid);
+}
