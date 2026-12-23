@@ -45,11 +45,16 @@ fn the_measurements_are_all_there() {
 /// OTW's TEXTMETRIC (seven values) and extent of "Hello, World" of a face
 /// at a size in one of round 1282's modes, beside Windows'.
 fn both(mode: &str, face: &str, weight: i32, height: i32, width: i32) -> ([Vec<i32>; 2], [Vec<i32>; 2]) {
+    both_in(WINDOWS_1282, &MODES_1282, mode, face, weight, height, width)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn both_in(windows: &str, modes: &[Mode], mode: &str, face: &str, weight: i32, height: i32, width: i32) -> ([Vec<i32>; 2], [Vec<i32>; 2]) {
     let (ctx, mut memory) = setup();
-    let lines = measured_in(WINDOWS_1282);
+    let lines = measured_in(windows);
     let windows = lines.iter().find(|l| l.face == face && l.weight == weight && l.mode == mode && l.height == height && l.width == width).unwrap();
     let hdc = gdi(&ctx, &mut memory, "CreateCompatibleDC", &[0]);
-    set_mode(&ctx, &mut memory, hdc, MODES_1282.iter().find(|m| m.name == mode).unwrap());
+    set_mode(&ctx, &mut memory, hdc, modes.iter().find(|m| m.name == mode).unwrap());
     select_font(&ctx, &mut memory, hdc, face, weight, height, width);
     let got = measure(&ctx, &mut memory, hdc);
     ([got[0].clone(), got[1].clone()], [windows.values[0].clone(), windows.values[1].clone()])
@@ -130,10 +135,12 @@ fn a_width_grows_with_the_em_unless_the_average_is_under_half_a_pixel() {
 /// Round 1282's lines (by mode: MM_TEXT 78, a tenth 732, a hundredth
 /// 354, the metric modes 102 each) where OTW is not Windows, by field as
 /// `a_truetype_font_on_a_scaled_dc_is_windows_but_in_these_lines` (the ink
-/// of DejaVu Sans and Liberation Sans). Left: widths of about a tenth of a
-/// pixel, which Windows gives a cell of their own (DejaVu Sans at -16
-/// tenths with a width of 1: 30 20 10 14, where OTW has the pixel high
-/// cell of no width) and draws nothing with (#1440); values that come to a half
+/// of DejaVu Sans and Liberation Sans). Widths of about a tenth of a pixel
+/// have their own cell since #1440 (the tenth was [15, 18, ..., 211],
+/// MM_TWIPS [6, 0, ..., 27], MM_HIENGLISH [10, 11, ..., 23]); their
+/// extents' parts, ABC widths, glyph boxes and outline boxes are left
+/// (the parts and ABC widths not 0 on Windows where the advances are).
+/// Left: values that come to a half
 /// logical unit exactly, which Windows takes down where the inverse
 /// is under the exact scale (DejaVu Serif's greatest width at the 2 pixel
 /// em, 5.75 pixels, is 57 tenths; a cell of 32 tenths, the em of 2.75
@@ -149,15 +156,82 @@ fn a_small_truetype_font_is_windows_but_in_these_lines() {
     }
     let expected: [(&str, [usize; 9]); 6] = [
         ("text", [0, 0, 0, 3, 0, 21, 24, 26, 23]),
-        ("tenth", [15, 18, 25, 26, 0, 199, 194, 69, 211]),
+        ("tenth", [0, 7, 25, 26, 0, 199, 194, 69, 205]),
         ("hundredth", [0, 0, 0, 4, 0, 64, 59, 0, 117]),
         // (At the screen's extents since #1454: MM_HIMETRIC 27093 to 1024
         // across, so 12 pixels are 317.496, Windows' 317; at 2540 to 96,
         // 317.5 and 318: [0, 0, 50, 3, ...], MM_HIENGLISH [11, 11, 13, 4,
         // ...].)
         ("himetric", [0, 0, 0, 1, 0, 18, 16, 0, 34]),
-        ("twips", [6, 0, 8, 2, 0, 35, 35, 0, 27]),
-        ("hienglish", [10, 11, 13, 3, 1, 47, 44, 28, 23]),
+        ("twips", [0, 0, 8, 2, 0, 35, 35, 0, 24]),
+        ("hienglish", [0, 1, 13, 3, 1, 47, 44, 28, 19]),
     ];
     assert_eq!(differences_in(WINDOWS_1282, &MODES_1282, &FRAME_1282), expected);
+}
+
+/// `testdata/hfont1440-windows.txt` is hfont1254.c's round 1440 on
+/// Windows Server 2025 (run 51237115782; Server 2022 the same but for
+/// GetGlyphOutline's box of 'W' at the 2 pixel em): DejaVu Sans,
+/// Liberation Sans, Carlito and Selawik where a logical unit is a
+/// hundredth of a pixel, at ems of 1, 1.6, 3, 10 and 30 pixels and a cell
+/// of 1.6, with widths of 0.05 to 0.40 pixels (#1440).
+const WINDOWS_1440: &str = include_str!("testdata/hfont1440-windows.txt");
+
+const MODES_1440: [Mode; 1] = [mode("hundredth", MM_ANISOTROPIC, (100, 100), (1, 1), None)];
+
+/// (The ink of the 30 pixel em lies 41 pixels down from device 400.)
+const FRAME_1440: Frame = Frame { width: 60, height: 60, origin: (10, 10) };
+
+/// A width whose 16.16 scale, grown with the em, is 16 or less makes a
+/// cell of its own, its Windows ascent and descent in 64ths of a pixel
+/// at the em asked for, a 64th of the em more, rounded up: DejaVu Sans of
+/// a 30 pixel em 29 and 8 at a width of 0.26 pixels (16.4), its own 28
+/// and 7 at 0.27 (17.05); Carlito 30 and 9; the em of a pixel, grown to
+/// 2, at 0.13 (8 grown to 16), not at 0.14 (18); a cell of 1.6 pixels at
+/// 0.18 (11 grown to 16) and not 0.19; MM_TWIPS' em of 1.0625 pixels 1
+/// and 1 (round 1282). The widths are any width's.
+#[test]
+fn a_width_of_a_quarter_of_a_pixel_makes_a_cell_of_its_own() {
+    if !ours("DejaVu Sans") {
+        return;
+    }
+    let cases: [(&str, i32, i32, [i32; 4]); 10] = [
+        ("DejaVu Sans", -3000, 26, [3700, 2900, 800, 700]),
+        ("DejaVu Sans", -3000, 27, [3500, 2800, 700, 500]),
+        ("Carlito", -3000, 26, [3900, 3000, 900, 900]),
+        ("Selawik", -3000, 27, [4100, 3300, 800, 1100]),
+        ("DejaVu Sans", -1000, 5, [1300, 1000, 300, 300]),
+        ("DejaVu Sans", -100, 13, [200, 100, 100, 0]),
+        ("DejaVu Sans", -100, 14, [200, 200, 0, 0]),
+        ("DejaVu Sans", 160, 18, [300, 200, 100, 100]),
+        ("DejaVu Sans", 160, 19, [200, 200, 0, 0]),
+        ("Liberation Sans", -160, 29, [300, 200, 100, 141]),
+    ];
+    for (face, height, width, cell) in cases {
+        let (ours_tm, windows) = both_in(WINDOWS_1440, &MODES_1440, "hundredth", face, 400, height, width);
+        assert_eq!(windows[0][..4], cell, "{face} {height} {width}");
+        assert_eq!(ours_tm, windows, "{face} {height} {width}");
+    }
+    let (ours_tm, windows) = both("twips", "DejaVu Sans", 400, -16, 1);
+    assert_eq!(windows[0][..3], [30, 15, 15]);
+    assert_eq!(ours_tm, windows);
+}
+
+/// Round 1440's lines where OTW is not Windows, by field as
+/// `a_small_truetype_font_is_windows_but_in_these_lines` (864 lines;
+/// before #1440 [313, 314, 444, 24, 16, 494, 550, 466, 429]). Left: an
+/// advance a pixel off at widths of 0.3 to 0.4 pixels; GetTextExtentExPoint's
+/// parts, ABC widths, glyph boxes and outline font boxes at such widths
+/// (Windows' parts and ABC widths are not 0 where its advances are, and
+/// GetGlyphOutline answers nothing for a cell of its own); the ink a
+/// column narrower, as in MM_TEXT.
+#[test]
+fn round_1440_is_windows_but_in_these_lines() {
+    if !ours("DejaVu Sans") {
+        return;
+    }
+    let lines = measured_in(WINDOWS_1440);
+    assert_eq!(lines.len(), 4 * 6 * 36);
+    let expected: [(&str, [usize; 9]); 1] = [("hundredth", [0, 20, 444, 20, 12, 494, 550, 466, 191])];
+    assert_eq!(differences_in(WINDOWS_1440, &MODES_1440, &FRAME_1440), expected);
 }

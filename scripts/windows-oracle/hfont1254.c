@@ -47,6 +47,12 @@
  *
  *     hfont1254.exe REPO\fonts 1282 > hfont1282.txt
  *
+ * Round 1440 (#1440): widths of 0.05 to 0.40 of a device pixel where a
+ * logical unit is a hundredth of one, in four faces, the same lines after
+ * "font "FACE" weight W" alone.
+ *
+ *     hfont1254.exe REPO\fonts 1440 > hfont1440.txt
+ *
  * Lines:
  *   file NAME added N
  *   dpi N N
@@ -490,6 +496,27 @@ int main(int argc, char **argv) {
                 }
                 RestoreDC(dc, saved);
             }
+        }
+        DeleteDC(dc);
+        ReleaseDC(NULL, screen);
+        return 0;
+    }
+    /* Round 1440: widths of 0.05 to 0.40 of a device pixel (lfWidth 5 to
+     * 40 where a logical unit is a hundredth of a pixel) at ems of 1, 1.6,
+     * 3, 10 and 30 pixels and a cell of 1.6, in DejaVu Sans, Liberation
+     * Sans, Carlito and Selawik: where a width makes a cell of its own. */
+    if (argc > 2 && strcmp(argv[2], "1440") == 0) {
+        static const MODE HUNDREDTH = {"hundredth", MM_ANISOTROPIC, 100, 100, 1, 1, {0}};
+        static const int HEIGHTS1440[] = {-100, -160, 160, -300, -1000, -3000};
+        static const int FACES1440[] = {0, 2, 4, 5};
+        for (int f = 0; f < 4; f++) {
+            const FACE *face = &FACES[FACES1440[f]];
+            printf("font \"%ls\" weight %d\n", face->face, face->weight);
+            int saved = set_mode(dc, &HUNDREDTH);
+            for (int k = 0; k < (int)(sizeof HEIGHTS1440 / sizeof HEIGHTS1440[0]); k++)
+                for (int w = 5; w <= 40; w++)
+                    line(dc, HUNDREDTH.name, face, HEIGHTS1440[k], w);
+            RestoreDC(dc, saved);
         }
         DeleteDC(dc);
         ReleaseDC(NULL, screen);

@@ -341,7 +341,8 @@ fn layout_placed(fonts: &[Font], dc_attrs: &DcAttrs, x: i32, y: i32, glyphs: &[L
     let cells: Vec<(i32, i32)> = fonts.iter().map(Font::device_cell).collect();
     let (mut pen_x, mut pen_y) = (0.0f32, 0.0f32);
     for (i, (g, advance)) in glyphs.iter().zip(&advances).enumerate() {
-        if !g.visible {
+        // (A font too thin to draw draws nothing, #1440.)
+        if !g.visible || fonts[g.font].thin {
             pen_x += advance.0;
             pen_y += advance.1;
             continue;

@@ -1,6 +1,6 @@
 ---
 program: hfont1254.c
-issues: [1254, 1281, 1354, 1283, 1374, 1282]
+issues: [1254, 1281, 1354, 1283, 1374, 1282, 1440]
 prints: "for six of OTW's TrueType faces in eighteen modes that scale without turning, at sixteen heights and widths: TEXTMETRIC, extents, GetTextExtentExPoint's extents, GetCharWidth32, GetCharABCWidths, GetGlyphOutline's GGO_METRICS, GetOutlineTextMetrics and the device box of the ink of TextOut"
 kept_as:
   - crates/otw-win32-core/src/win32/gdi/testdata/hfont1254-windows.txt
@@ -8,6 +8,7 @@ kept_as:
   - crates/otw-win32-core/src/win32/gdi/testdata/hfont1354-windows.txt
   - crates/otw-win32-core/src/win32/gdi/testdata/hfont1374-windows.txt
   - crates/otw-win32-core/src/win32/gdi/testdata/hfont1282-windows.txt
+  - crates/otw-win32-core/src/win32/gdi/testdata/hfont1440-windows.txt
 ---
 
 # hfont1254: `hfont1254.c`
@@ -228,4 +229,32 @@ Server 2025's second is kept as
   153 units, -53; -150: -50).
 - Widths of about a tenth of a pixel make a cell of their own (DejaVu
   Sans at -10 tenths with a width of 1: 20 10 10 0, at -16: 30 20 10 14)
-  and draw nothing; OTW does not do that (#1440).
+  and draw nothing (round 1440, #1440).
+
+## Round 1440
+
+`hfont1254.exe FONTS 1440`: DejaVu Sans, Liberation Sans, Carlito and
+Selawik where a logical unit is a hundredth of a pixel, at lfHeight
+-100, -160, 160, -300, -1000 and -3000 with lfWidth 5 to 40 (0.05 to
+0.40 pixels), the fields of round 1254's lines. Run 51237115782
+(2026-12-23, Windows Server 2025 and 2022, a workflow with this step
+alone on branch `ci-1440`, 96 dpi); the outputs are the same but for
+GetGlyphOutline's box of 'W' at the 2 pixel em. Server 2025's is kept
+as `crates/otw-win32-core/src/win32/gdi/testdata/hfont1440-windows.txt`
+(replayed by `gdi/truetype_small_tests.rs`).
+
+- A width makes a cell of its own where its 16.16 scale (the width on
+  the device over the design's average width, grown with the em as
+  round 1282 found) is 16 or less: DejaVu Sans at 0.26 pixels (16.4)
+  and not at 0.27 (17.05), at every em; at the em of a pixel, grown to
+  2, at 0.13 (8, 16 grown) and not at 0.14 (9, 18).
+- That cell is the Windows ascent and descent at the 16.16 scale of the
+  em asked for (before it grows), in 64ths of a pixel cut down, each
+  with a 64th of that em more (cut down), rounded up: DejaVu Sans of
+  -3000 29 and 8 (27.85 and 7.07; its own 28 and 7), Carlito 30 and 9
+  (28.56, 8.06), Selawik 33 and 8 (32.37, 7.53); a whole margin of
+  28/2048 or 32/2048 of the em does not fit both those and MM_TWIPS'
+  em of 1.0625 pixels (DejaVu Sans 1 and 1, 0.986 up).
+- The internal leading, the average and the greatest width are any
+  width's; at such widths most advances are 0 and "Hello" draws
+  nothing.

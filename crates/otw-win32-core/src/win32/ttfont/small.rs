@@ -27,11 +27,15 @@
 //! - The internal leading is the cell over the em asked for as its 16.16
 //!   scale keeps it (lfHeight -152 where a logical unit is a hundredth of
 //!   a pixel: 100 high, the em of 49/32 pixels 153 units, -53).
-//! - Not like Windows yet: widths of a tenth of a pixel or so, which
-//!   Windows gives a cell of its own (#1440), and measures scaled back
-//!   that come to a half exactly where a logical unit is a tenth of a
-//!   pixel, which Windows rounds down (#1487; at two thirds they follow
-//!   `gdi::mapping::Back`, #1441).
+//! - A width whose 16.16 scale (grown with the em) is 16 or less, about a
+//!   quarter of a pixel, makes a cell of its own, a little higher than
+//!   the font's (`Font::thin_cell`; round 1440, kept as
+//!   `gdi/testdata/hfont1440-windows.txt`, #1440); its widths are the
+//!   width's as any other's (most advances 0).
+//! - Not like Windows yet: measures scaled back that come to a half
+//!   exactly where a logical unit is a tenth of a pixel, which Windows
+//!   rounds down (#1487; at two thirds they follow `gdi::mapping::Back`,
+//!   #1441).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -42,6 +46,13 @@ use super::Font;
 
 /// The least em Windows makes a TrueType font at, in device pixels.
 const LEAST_EM: f64 = 2.0;
+
+/// The greatest 16.16 scale of a LOGFONT width (`Font::width_metric`, as
+/// grown with the em) that makes a cell of its own (`Font::thin_cell`,
+/// #1440): 16/65536 of a device pixel per font unit, a width of about a
+/// quarter of a pixel (DejaVu Sans' average of 1038 units: 0.26 pixels
+/// are 16.4, 0.27 are 17.05; at ems of 1.6 to 30 pixels alike).
+const THIN_WIDTH: i32 = 16;
 
 /// What `Font::at_least_two_pixels` did to the em.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -109,9 +120,32 @@ impl Font {
             metric = ((i64::from(metric) * after * 2 + before) / (before * 2)) as i32;
             width = f64::from(metric) * units / 65536.0;
         }
+        if metric <= THIN_WIDTH && self.vdmx.is_none() {
+            let asked = if let Grown::By(before, _) = grown { before } else { self.metric };
+            self.vdmx = Some(self.thin_cell(asked));
+            self.thin = true;
+        }
         self.width_metric = metric;
         self.x_scale = width as f32 / (units as f32 * self.ppem / self.upem());
         true
+    }
+
+    /// The cell of a width of `THIN_WIDTH` or less, in device pixels: the
+    /// Windows ascent and descent at the 16.16 scale of the em asked for
+    /// (`metric`, before it grew to the 2 pixel em) in 64ths of a pixel,
+    /// cut down, each with a 64th of that em more (cut down too), rounded
+    /// up. Measured (hfont1254.c round 1440): DejaVu Sans of -30 pixels
+    /// 29 and 8 where its own cell is 28 and 7 (1901 and 483 units of
+    /// 2048: 27.85 and 7.07), Carlito 30 and 9 (1950 and 550: 28.56 and
+    /// 8.06), Selawik 33 and 8 (2210 and 514: 32.37, 7.53); the em of a
+    /// pixel 1 and 1, of 1.6 2 and 1; DejaVu Sans' em of 1.0625 pixels in
+    /// MM_TWIPS 1 and 1 (0.986: 63 64ths and one more).
+    fn thin_cell(&self, metric: i32) -> (i32, i32) {
+        let (ascent, descent) = self.win_metrics();
+        let metric = i64::from(metric.max(0));
+        let margin = (i64::from(self.upem() as i32) * metric) >> 16;
+        let side = |units: f32| ((((i64::from(units as i32) * metric) >> 10) + margin + 63) >> 6) as i32;
+        (side(ascent), side(descent))
     }
 }
 

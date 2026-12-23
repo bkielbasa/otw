@@ -176,8 +176,12 @@ pub struct Font {
     /// pixel wider (as Windows simulates it).
     pub bold: bool,
     /// The cell from the font's VDMX table for this size, as Windows
-    /// takes it: ascent and descent in pixels.
+    /// takes it, a measured stand-in's or a width's of about a quarter
+    /// of a pixel or less (`small`, #1440): ascent and descent in pixels.
     pub vdmx: Option<(i32, i32)>,
+    /// So thin (a LOGFONT width's 16.16 scale of 16 or less, `small`,
+    /// #1440) that every advance is 0 and nothing is drawn (`layout`).
+    pub thin: bool,
     /// The whole em of a cell height that a font with a VDMX table has no
     /// record for (`cell_em`): TEXTMETRIC's internal leading is what the
     /// cell has over it, not over the scale's em.
@@ -425,6 +429,7 @@ impl Font {
             charset: lf.charset,
             bold: false,
             vdmx: None,
+            thin: false,
             fitted_em: None,
             across: across as f32,
             up: up as f32,
@@ -679,6 +684,9 @@ impl Font {
 
     /// The glyph's advance on the device, in whole pixels.
     pub fn device_advance(&self, glyph: u16) -> i32 {
+        if self.thin {
+            return 0;
+        }
         let bold = i32::from(self.bold);
         // (Flipped, `device_flip`, a font is stretched with no stretch:
         // never fitted.)
