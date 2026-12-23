@@ -98,6 +98,7 @@ pub(super) fn hold_if_suspended(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<Run
     let full = if x64 { read_full(uc) } else { read_full32(uc) };
     super::suspend::park(id, full, false);
     while super::suspend::holds(id, ending()) {
+        serve_while_held(uc, state);
         // (Without the lock, if this thread has it: at a call's return.)
         memory::idle_wait(std::time::Duration::from_millis(1));
     }
@@ -105,6 +106,22 @@ pub(super) fn hold_if_suspended(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<Run
         let _ = if x64 { write_full(uc, &full) } else { write_full32(uc, &full) };
     }
     true
+}
+
+/// A thread held suspended (in its own code on a CPU of its own, or
+/// created suspended) serves what other processes asked of its process's
+/// memory, with the process's lock (taken again if it has it: at a call's
+/// return), so that a process whose threads are all suspended answers, as
+/// on Windows (#1528).
+pub(super) fn serve_while_held(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<RunState<'_>>>) {
+    let (calls, lock) = {
+        let s = state.borrow();
+        (s.subsystem.clone(), s.process.lock.clone())
+    };
+    let Some(calls) = calls else { return };
+    let _hold = super::lock::Hold::new(&lock);
+    let mut memory = UnicornGuestMemory { uc, run: Some(state) };
+    calls.serve_requests(&mut memory);
 }
 
 pub(super) fn emulate(

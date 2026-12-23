@@ -52,9 +52,10 @@ pub(crate) fn park_for_messages(ctx: &ApiContext, memory: &mut dyn GuestMemory, 
     if ms == 0 {
         return;
     }
-    // What another process asked this one to share (#1450), before it
-    // sleeps.
-    if crate::win32::remote::serve_shares(ctx) {
+    // What another process asked of this one (a share, #1450; its memory,
+    // #1528), before it sleeps: served, the call looks for its messages
+    // again and goes on waiting.
+    if crate::win32::remote::serve(ctx, memory) {
         return;
     }
     let _doing = std::doing("wait: park for messages");
@@ -390,8 +391,9 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
                 continue;
             }
             // (Suspended, its process still shares what another asks of
-            // it, as on Windows: `xproc1380.c` round pull1450, #1450.)
-            crate::win32::remote::serve_shares(ctx);
+            // it, as on Windows: `xproc1380.c` round pull1450, #1450; and
+            // its memory is read, written and queried, #1528.)
+            crate::win32::remote::serve(ctx, memory);
             crate::kernel::lock::unlocked(|| {
                 memory.sync_memory();
                 crate::win32::kobj::park(std::time::Duration::from_millis(10))
@@ -529,12 +531,14 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
             continue;
         }
         drop(doing);
-        // Nothing else can run. What another process asked this one to
-        // share first (DuplicateHandle out of it, #1450): this thread may
-        // be the one it waits for, and it may be waiting on that process.
-        // (Only here, about to sleep: a wait that ends at its first look
-        // never comes this far.)
-        if crate::win32::remote::serve_shares(ctx) {
+        // Nothing else can run. What another process asked of this one
+        // first: to share (DuplicateHandle out of it, #1450), to read,
+        // write, query or map in its memory (#1528): this thread may be
+        // the one it waits for, and it may be waiting on that process.
+        // Served, the wait looks again at what it waits for, its deadline
+        // the same: a request does not end it. (Only here, about to sleep:
+        // a wait that ends at its first look never comes this far.)
+        if crate::win32::remote::serve(ctx, memory) {
             continue;
         }
         // A started program it waits for that ended after the look above

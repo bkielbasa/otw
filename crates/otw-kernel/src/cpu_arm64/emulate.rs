@@ -34,6 +34,7 @@ pub(super) fn hold_if_suspended(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<Run
     }
     super::suspend::park(id, read_full(uc), false);
     while super::suspend::holds(id, ending()) {
+        serve_while_held(uc, state);
         memory::idle_wait(std::time::Duration::from_millis(1));
     }
     if let Some(full) = super::suspend::unpark(id) {
@@ -42,6 +43,19 @@ pub(super) fn hold_if_suspended(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<Run
         let _ = write_full(uc, &full, teb);
     }
     true
+}
+
+/// A thread held suspended serves what other processes asked of its
+/// process's memory, as `cpu::serve_while_held` (#1528).
+pub(super) fn serve_while_held(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<RunState<'_>>>) {
+    let (calls, lock) = {
+        let s = state.borrow();
+        (s.subsystem.clone(), s.process.lock.clone())
+    };
+    let Some(calls) = calls else { return };
+    let _hold = super::lock::Hold::new(&lock);
+    let mut memory = Arm64GuestMemory { uc, run: Some(state) };
+    calls.serve_requests(&mut memory);
 }
 
 pub(super) fn emulate(

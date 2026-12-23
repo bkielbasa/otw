@@ -401,6 +401,12 @@ pub fn fetch_message(
         }
         memory.sync_memory();
         memory.pump(true);
+        // What another process asked of this one meanwhile (its memory,
+        // a share: #1528, #1450): a thread that sits here for good
+        // answers, as on Windows. Served, it looks for its messages again.
+        if crate::win32::remote::serve(ctx, memory) {
+            continue;
+        }
         // The X11 pump can return at once; never spin while idle. Wake up in
         // time for the next timer.
         let idle = {

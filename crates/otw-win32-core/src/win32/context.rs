@@ -644,6 +644,10 @@ impl SystemCalls for ApiContext {
         sync::thread_suspended(self, id)
     }
 
+    fn serve_requests(&self, memory: &mut dyn GuestMemory) {
+        remote::serve(self, memory);
+    }
+
     fn process_id(&self) -> u32 {
         self.shared.borrow().pid
     }

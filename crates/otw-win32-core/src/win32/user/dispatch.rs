@@ -1159,6 +1159,8 @@ pub(super) fn dispatch_call(
                 if memory.yield_now() {
                     return ok(0);
                 }
+                // (What another process asked of this one, #1528.)
+                crate::win32::remote::serve(ctx, memory);
                 memory.pump(true);
             }
             let current = memory.current_thread();

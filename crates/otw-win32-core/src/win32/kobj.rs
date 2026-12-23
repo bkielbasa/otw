@@ -2156,6 +2156,20 @@ pub fn wake_process(pid: u32) {
     count(2, n as u64);
 }
 
+/// Wake one thread of process `pid` that sleeps in a wait, whichever: it
+/// looks again, and serves what another process asked of its memory
+/// before it sleeps again (`remote::serve`, #1528). One is enough: it
+/// serves every request waiting; waking all of a process's hundred
+/// threads for each ReadProcessMemory was a hundred looks for one answer.
+pub fn wake_one_of_process(pid: u32) {
+    let n = unpark_picked(|registry, unpark| {
+        if let Some(parker) = registry.iter().filter(|((p, _), _)| *p == pid).flat_map(|(_, parkers)| parkers).next() {
+            unpark(parker);
+        }
+    });
+    count(2, n as u64);
+}
+
 /// Have each process waiting on shared objects look at them: one of its
 /// waiting threads (which takes in pipe data and notes ended processes for
 /// the whole process, waking the threads that wait for them by key).

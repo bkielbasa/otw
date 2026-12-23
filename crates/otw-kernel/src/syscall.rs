@@ -102,6 +102,14 @@ pub trait SystemCalls {
         false
     }
 
+    /// Serve what other processes asked of this one's memory
+    /// (ReadProcessMemory, VirtualQueryEx...), `memory` its own, with the
+    /// process's lock: what a thread the runner holds suspended in its own
+    /// code or before it starts does meanwhile, so that a process whose
+    /// threads are all suspended still answers, as on Windows (#1528).
+    /// While nothing is asked anywhere it costs a look at a counter.
+    fn serve_requests(&self, _memory: &mut dyn GuestMemory) {}
+
     /// The process is loaded, its memory mapped, and its first code
     /// (DLL entry points, then the program's) is about to run: the
     /// subsystem finishes its own part of the memory and, for a process

@@ -12,8 +12,19 @@
 //! sets the target's variables, all before the target runs.
 //!
 //! A process is asked the same way to share an event, mutex, semaphore or
-//! waitable timer of its own another duplicates out of it (#1450); that
-//! request it also serves while its threads sleep in waits.
+//! waitable timer of its own another duplicates out of it (#1450).
+//!
+//! On Windows the target's state does not matter: the kernel reads and
+//! writes its memory whatever its threads do. Here a process answers
+//! whatever its threads do too (#1528): between its calls (`serve`, as
+//! each call starts), in every wait of the subsystem (`sync::wait`: the
+//! waits on objects, Sleep, keyed events, a blocking pipe read's naps,
+//! the message waits), suspended in such a wait, created suspended
+//! (`ApiContext::starting`), and, on a CPU of its own, held suspended in
+//! its own code or created suspended (the runners' holds:
+//! `SystemCalls::serve_requests`). Asked, every thread of it asleep in a
+//! wait is woken to look (`ask_with`); a wait that served one looks at
+//! what it waits for again and goes on waiting, its deadline the same.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -53,7 +64,8 @@ pub enum Request {
     UnmapView { address: u64 },
     /// Share its own event, mutex, semaphore or waitable timer `handle`
     /// (`sync::share`), for another process to duplicate it out (#1450).
-    /// Served at its next call and by its waits (`serve_shares`).
+    /// Served at its next call and by its waits (`serve`), and by a
+    /// thread of it waiting for another's share (`serve_shares`).
     Share { handle: u32 },
     /// The name of the file mapped at `address` there
     /// (MemoryMappedFilenameInformation, GetMappedFileName: #1410): the
@@ -126,10 +138,15 @@ pub fn ask(pid: u32, request: Request) -> Option<Reply> {
 }
 
 /// `ask`, doing `meanwhile` (with the caller's process's lock) each time
-/// it looks for the answer. A share (`Request::Share`) wakes the threads
-/// of `pid` that sleep in a wait, one of which serves it (#1450).
+/// it looks for the answer. A share wakes every thread of `pid` that
+/// sleeps in a wait, one of which serves it (#1450); the other requests
+/// wake one of them, which serves it and every other waiting (#1528: a
+/// process blocked for good in a wait answers at once). The others are
+/// served too by whichever of its threads looks next. A
+/// process that ended, unasked, is given up on at once, not after the
+/// `PATIENCE` meant for one that is still about to answer.
 fn ask_with(pid: u32, request: Request, mut meanwhile: impl FnMut()) -> Option<Reply> {
-    let wake = matches!(request, Request::Share { .. });
+    let share = matches!(request, Request::Share { .. });
     let id = {
         let mut board = board();
         board.next += 1;
@@ -143,22 +160,40 @@ fn ask_with(pid: u32, request: Request, mut meanwhile: impl FnMut()) -> Option<R
         id
     };
     kobj::notify();
-    if wake {
+    if share {
         kobj::wake_process(pid);
+    } else {
+        kobj::wake_one_of_process(pid);
     }
     let started = std::time::Instant::now();
+    // Whether all its sleeping threads were woken: when the one woken did
+    // not answer soon (it sleeps where the wake does not reach, on a host
+    // stack inside a callback; its wait ended and it went back to its
+    // code).
+    let mut woke_all = share;
     loop {
+        if !woke_all && started.elapsed() >= std::time::Duration::from_millis(20) {
+            woke_all = true;
+            kobj::wake_process(pid);
+        }
         // The change count before the look (`meanwhile` too): a request
         // of its own process or the answer posted after it ends the sleep
         // below at once, not after the sleep's 20 ms (#1471).
         let generation = kobj::generation();
         meanwhile();
+        // (Looked at before the board's lock is taken: `kobj`'s is not
+        // taken under it.)
+        let ended = kobj::exit_code(pid).is_some();
         {
             let mut board = board();
             if let Some(reply) = board.channels.get_mut(&pid).and_then(|c| c.replies.remove(&id)) {
                 return Some(reply);
             }
-            if started.elapsed() > PATIENCE {
+            // (Ended and no longer serving: `close` answered what it
+            // had, so nothing will answer this. One not yet serving that
+            // has not ended is still on its way: `starting`.)
+            let gone = ended && !board.serving.contains(&pid);
+            if gone || started.elapsed() > PATIENCE {
                 // Withdraw it.
                 if let Some(channel) = board.channels.get_mut(&pid) {
                     let before = channel.requests.len();
@@ -180,12 +215,18 @@ pub(crate) fn asked_of(pid: u32) -> usize {
 }
 
 /// Serve what other processes asked of this one (`ctx` and `memory` are
-/// its own).
-pub fn serve(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
+/// its own), whatever its thread is doing: about to make a call, asleep
+/// in a wait, held suspended (#1528). Whether it served one. The thread's
+/// last error is its own again afterwards (a request's VirtualAlloc that
+/// failed sets it, and a GetLastError of the program's own, or the wait
+/// it is in, must not see that).
+pub fn serve(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
     if WAITING.load(Ordering::Relaxed) == 0 {
-        return;
+        return false;
     }
     let pid = ctx.shared.borrow().pid;
+    let last_error = ctx.shared.borrow().last_error;
+    let mut served = false;
     loop {
         let next = {
             let mut board = board();
@@ -196,19 +237,23 @@ pub fn serve(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
             next
         };
         let Some((id, request)) = next else {
-            return;
+            if served {
+                ctx.shared.borrow_mut().last_error = last_error;
+            }
+            return served;
         };
         let reply = perform(ctx, memory, request);
         board().channels.entry(pid).or_default().replies.insert(id, reply);
         kobj::notify();
+        served = true;
     }
 }
 
 /// Serve the shares other processes asked of this one (`Request::Share`,
-/// #1450), and nothing else: what a thread of it does before it sleeps in
-/// a wait, so that a process whose threads all wait (on the very process
-/// that asks, say) answers. Whether it served one. While none is asked
-/// anywhere it costs the sleeping thread one look at a counter.
+/// #1450), and nothing else: what a thread of it that has no memory at
+/// hand does while it waits for another's answer (`share_out`: two
+/// processes duplicating out of each other at once). Whether it served
+/// one. While none is asked anywhere it costs one look at a counter.
 pub fn serve_shares(ctx: &ApiContext) -> bool {
     if WAITING.load(Ordering::Relaxed) == 0 {
         return false;
@@ -265,6 +310,8 @@ pub fn share_out(ctx: &ApiContext, source: u32, handle: u32, ended: u32) -> Resu
         Some(Reply::Value(_)) => Ok(true),
         // (`close`: it ended with the request unanswered.)
         Some(Reply::Failed(299)) => Err(ended),
+        // (It ended before it was asked: given up on at once.)
+        None if kobj::exit_code(source).is_some() => Err(ended),
         _ => Ok(false),
     }
 }
@@ -404,3 +451,7 @@ pub fn unmap_view(pid: u32, address: u64) -> bool {
 pub fn serving(pid: u32) -> bool {
     board().serving.contains(&pid)
 }
+
+#[cfg(all(test, feature = "std"))]
+#[path = "remote_tests.rs"]
+mod tests;

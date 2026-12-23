@@ -233,6 +233,8 @@ fn run_worker(process: Arc<ProcessShared>, recipe: Rc<Recipe>, start: WorkerStar
             super::suspend::park(id, full, false);
         }
         while recipe.syscalls.thread_suspended(id) && !process.ending.load(Ordering::SeqCst) && super::terminate::code_of(id).is_none() {
+            // (What other processes ask of its memory meanwhile, #1528.)
+            super::emulate::serve_while_held(&mut uc, &state);
             memory::idle_wait(std::time::Duration::from_millis(5));
         }
         let mut begin: u64 = entry.into();

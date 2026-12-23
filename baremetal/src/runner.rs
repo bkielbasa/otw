@@ -548,12 +548,24 @@ impl Runner {
         }
         suspend::park(id, Arch::to_full_registers(regs), false);
         while suspend::holds(id, ending()) {
+            // What other processes ask of its memory meanwhile: a process
+            // whose threads are all suspended answers, as on Windows
+            // (#1528).
+            self.serve_requests(regs);
             otw_vm::kernel::lock::unlocked(|| crate::sched::sleep_us(1000));
         }
         if let Some(full) = suspend::unpark(id) {
             let teb = self.current_tib();
             Arch::from_full_registers(regs, &full, teb, true);
         }
+    }
+
+    /// Serve what other processes asked of this one's memory
+    /// (ReadProcessMemory, VirtualQueryEx...) from a thread held
+    /// suspended, `regs` its own; with the lock (#1528).
+    fn serve_requests(&self, regs: &mut UserRegs) {
+        let mut memory = NativeMemory { runner: self, regs: regs as *mut UserRegs };
+        self.syscalls.serve_requests(&mut memory);
     }
 
     /// The program's thread the running task runs now, and whether it is
@@ -1189,6 +1201,8 @@ fn worker_main(runner: usize, id: u32, mut regs: Box<UserRegs>, tib: u64) {
         otw_vm::kernel::suspend::park(id, Arch::to_full_registers(&regs), false);
     }
     while runner.syscalls.thread_suspended(id) && !runner.has_ended() && otw_vm::kernel::terminate::code_of(id).is_none() {
+        // (What other processes ask of its memory meanwhile, #1528.)
+        runner.serve_requests(&mut regs);
         otw_vm::kernel::lock::unlocked(|| crate::sched::sleep_us(1000));
     }
     if let Some(full) = suspended.then(|| otw_vm::kernel::suspend::unpark(id)).flatten() {
