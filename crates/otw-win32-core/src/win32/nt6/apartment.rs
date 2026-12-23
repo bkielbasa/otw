@@ -90,8 +90,8 @@ pub struct Channel {
     workers: BTreeMap<u32, bool>,
     /// The calls each thread is carrying out for another apartment,
     /// innermost last: the caller's thread when it is a single-threaded
-    /// apartment's, else 0.
-    serving: BTreeMap<u32, Vec<u32>>,
+    /// apartment's, else 0; and whether it is another process's (#1673).
+    serving: BTreeMap<u32, Vec<(u32, bool)>>,
     /// CoGetCurrentProcess's number of each thread that asked, and the
     /// last one given.
     numbers: BTreeMap<u32, u32>,
@@ -154,14 +154,15 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         MTA_WORKER => Some(worker(ctx, memory)),
         // (&tid): S_OK; the calling STA's thread while this thread carries
         // out a call it made through a proxy, else 0 (a call made
-        // directly, or from the MTA).
+        // directly, or from the MTA). The caller another process's:
+        // S_FALSE and its thread (com1622.c round `xp`, #1673).
         "CoGetCallerTID" => {
             let me = memory.current_thread();
-            let caller = ctx.shared.borrow().ext.find::<Channel>().and_then(|c| c.serving.get(&me).and_then(|s| s.last().copied())).unwrap_or(0);
+            let (caller, remote) = ctx.shared.borrow().ext.find::<Channel>().and_then(|c| c.serving.get(&me).and_then(|s| s.last().copied())).unwrap_or((0, false));
             if a[0] != 0 {
                 let _ = memory.write_bytes_at(a[0], &caller.to_le_bytes());
             }
-            Some(0)
+            Some(u64::from(remote))
         }
         // A number of the calling thread's own: the same each time it
         // asks, another for another thread.
@@ -534,21 +535,16 @@ fn run_one(ctx: &ApiContext, memory: &mut dyn GuestMemory, to: u32) -> bool {
             (c.id, c.from, c.function, c.args.clone(), c.floats.clone(), c.sta_caller)
         });
         if let Some((_, from, _, _, _, sta_caller)) = &found {
-            channel.serving.entry(me).or_default().push(if *sta_caller { *from } else { 0 });
+            channel.serving.entry(me).or_default().push((if *sta_caller { *from } else { 0 }, false));
         }
         found
     };
     let Some((id, from, function, args, floats, _)) = next else { return false };
     let result = direct(memory, function, &args, &floats);
+    served(ctx, me);
     {
         let mut shared = ctx.shared.borrow_mut();
         let channel = shared.ext.get_mut::<Channel>();
-        if let Some(stack) = channel.serving.get_mut(&me) {
-            stack.pop();
-            if stack.is_empty() {
-                channel.serving.remove(&me);
-            }
-        }
         if let Some(call) = channel.calls.iter_mut().find(|c| c.id == id) {
             call.result = Some(result);
         }
@@ -557,13 +553,37 @@ fn run_one(ctx: &ApiContext, memory: &mut dyn GuestMemory, to: u32) -> bool {
     true
 }
 
+/// Thread `thread` carries out a call of `caller`'s (another process's
+/// thread when `remote`; 0: not an STA's), for CoGetCallerTID.
+pub fn serving(ctx: &ApiContext, thread: u32, caller: u32, remote: bool) {
+    ctx.shared.borrow_mut().ext.get_mut::<Channel>().serving.entry(thread).or_default().push((caller, remote));
+}
+
+/// Thread `thread` is done with the call it carried out.
+pub fn served(ctx: &ApiContext, thread: u32) {
+    let mut shared = ctx.shared.borrow_mut();
+    let channel = shared.ext.get_mut::<Channel>();
+    if let Some(stack) = channel.serving.get_mut(&thread) {
+        stack.pop();
+        if stack.is_empty() {
+            channel.serving.remove(&thread);
+        }
+    }
+}
+
+/// `function(args)` called on this thread (`floats`: the arguments a
+/// 64-bit callee takes in XMM registers).
+pub fn call_here(memory: &mut dyn GuestMemory, function: u64, args: &[u64], floats: &[bool]) -> u64 {
+    direct(memory, function, args, floats)
+}
+
 /// The calls made into the calling thread's apartment, carried out one
-/// after another (the channel window's WM_USER, a wait of the thread's).
-/// Whether any was.
+/// after another (the channel window's WM_USER, a wait of the thread's),
+/// other processes' too (#1673). Whether any was.
 pub fn run_incoming(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
     let me = memory.current_thread();
     let mut any = false;
-    while run_one(ctx, memory, me) {
+    while run_one(ctx, memory, me) || super::xcall::serve_one(ctx, memory, me) {
         any = true;
     }
     any
@@ -574,11 +594,13 @@ pub fn run_incoming(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
 /// there and none could be made.
 fn staff(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
     let (waiting, free, any) = {
-        let shared = ctx.shared.borrow();
-        let Some(channel) = shared.ext.find::<Channel>() else { return false };
+        // (Another process's call may be the first the process has.)
+        let mut shared = ctx.shared.borrow_mut();
+        let channel = shared.ext.get_mut::<Channel>();
         let waiting = channel.calls.iter().filter(|c| c.to == MTA && !c.taken).count();
         (waiting, channel.workers.values().filter(|&&free| free).count(), !channel.workers.is_empty())
     };
+    let waiting = waiting + super::xcall::waiting(ctx, MTA);
     if waiting <= free {
         return true;
     }
@@ -597,6 +619,14 @@ fn staff(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
     true
 }
 
+/// Other processes' calls wait for the multithreaded apartment (#1673):
+/// a thread of it for each (made as needed), woken.
+pub fn staff_for_others(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
+    if mta_alive(ctx) && staff(ctx, memory) {
+        crate::win32::sync::wake(ctx, WORKERS_KEY, true);
+    }
+}
+
 /// `OTW_MtaWorker(0)`: a thread of the multithreaded apartment. It carries
 /// out the calls made into the MTA from other apartments, one after
 /// another, waiting for them in between; it ends once the MTA is no more.
@@ -606,7 +636,7 @@ fn worker(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> u64 {
     ctx.shared.borrow_mut().ext.get_mut::<Channel>().workers.entry(me).or_insert(true);
     loop {
         set_free(ctx, me, false);
-        if run_one(ctx, memory, MTA) {
+        if run_one(ctx, memory, MTA) || super::xcall::serve_one(ctx, memory, MTA) {
             continue;
         }
         if !mta_alive(ctx) || memory.stopping() {
@@ -663,7 +693,7 @@ pub fn co_wait(ctx: &ApiContext, memory: &mut dyn GuestMemory, flags: u32, timeo
 /// Whether calls wait for the calling thread's apartment (a wait of its
 /// that carries them out looks).
 pub fn incoming(ctx: &ApiContext, thread: u32) -> bool {
-    ctx.shared.borrow().ext.find::<Channel>().is_some_and(|c| c.calls.iter().any(|c| c.to == thread && !c.taken))
+    ctx.shared.borrow().ext.find::<Channel>().is_some_and(|c| c.calls.iter().any(|c| c.to == thread && !c.taken)) || super::xcall::waiting(ctx, thread) > 0
 }
 
 /// The channel window of `thread`'s apartment, if it has one.

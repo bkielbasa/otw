@@ -92,9 +92,13 @@ pub fn face_of(iid: &[u8; 16]) -> Option<Face> {
 /// (QueryInterface found none): it holds a reference of the object, as a
 /// proxy does.
 pub fn make_face(ctx: &ApiContext, memory: &mut dyn GuestMemory, proxy: Proxy, face: Face, iid: &[u8; 16]) -> u64 {
-    proxy::add_ref_direct(memory, proxy.real);
+    // (Another process's object: its entry there is the proxy's, #1673.)
+    if proxy.remote.is_none() {
+        proxy::add_ref_direct(memory, proxy.real);
+    }
     let mut made = Proxy::new(proxy.real, *iid, proxy.owner, proxy.identity);
     made.face = Some(face);
+    made.remote = proxy.remote;
     proxy::add(ctx, memory, made)
 }
 
@@ -161,9 +165,12 @@ fn set_blanket(ctx: &ApiContext, at: u64, authn: u32, level: u32, imp: u32) -> u
 
 /// CoCopyProxy's copy of the proxy `of`.
 fn copy_of(ctx: &ApiContext, memory: &mut dyn GuestMemory, of: Proxy) -> u64 {
-    proxy::add_ref_direct(memory, of.real);
+    if of.remote.is_none() {
+        proxy::add_ref_direct(memory, of.real);
+    }
     let mut made = Proxy::new(of.real, of.iid, of.owner, of.identity);
     made.copy = true;
+    made.remote = of.remote;
     proxy::add(ctx, memory, made)
 }
 

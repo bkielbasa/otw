@@ -502,11 +502,20 @@ fn the_system_interfaces_arguments_are_their_declarations() {
     // IDispatch::Invoke's DISPPARAMS and result; IClassFactory's object of
     // the IID asked.
     let dispatch = psreg::layout(&ctx, &mut m, &psreg::IID_IDISPATCH).unwrap();
-    assert_eq!(dispatch.args(6)[..2], [(5, Arg::DispParams), (6, Arg::VariantOut(false))]);
+    assert_eq!(dispatch.args(6)[1..3], [(5, Arg::DispParams), (6, Arg::VariantOut(false))]);
     let factory = psreg::layout(&ctx, &mut m, &crate::win32::nt6::apartment_world::ole(1)).unwrap();
-    assert_eq!(factory.args(3), &[(1, Arg::In(Iid::Of(IID_IUNKNOWN))), (3, Arg::Out(Iid::At(2), false))][..]);
-    // IPersist's GetClassID: a value.
-    assert!(psreg::layout(&ctx, &mut m, &crate::win32::nt6::apartment_world::ole(0x10C)).unwrap().args(3).is_empty());
+    let iid_in = Arg::Data { size: 16, input: true, output: false };
+    assert_eq!(factory.args(3), &[(1, Arg::In(Iid::Of(IID_IUNKNOWN))), (2, iid_in), (3, Arg::Out(Iid::At(2), false))][..]);
+    // IPersist's GetClassID: the CLSID out (#1673).
+    let persist = psreg::layout(&ctx, &mut m, &crate::win32::nt6::apartment_world::ole(0x10C)).unwrap();
+    assert_eq!(persist.args(3), &[(1, Arg::Data { size: 16, input: false, output: true })][..]);
+    // What a call to another process carries (#1673): IDispatch's methods
+    // but GetIDsOfNames, IClassFactory's and IPersist's; not IStream's
+    // Read (its buffer undescribed).
+    assert_eq!((3..=6).map(|slot| dispatch.whole(slot)).collect::<Vec<_>>(), [true, true, false, true]);
+    assert!(factory.whole(3) && factory.whole(4) && persist.whole(3));
+    let stream = psreg::layout(&ctx, &mut m, &crate::win32::nt6::apartment_world::ole(0xC)).unwrap();
+    assert!(!stream.whole(3));
 }
 
 #[test]

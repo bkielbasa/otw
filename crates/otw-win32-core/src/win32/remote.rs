@@ -281,6 +281,9 @@ pub(crate) fn asked_of(pid: u32) -> usize {
 /// failed sets it, and a GetLastError of the program's own, or the wait
 /// it is in, must not see that).
 pub fn serve(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
+    // Other processes' COM calls into this one's multithreaded apartment:
+    // its threads for them (#1673).
+    crate::win32::nt6::xcall::look(ctx, memory);
     if WAITING.load(Ordering::Relaxed) == 0 {
         return false;
     }

@@ -244,6 +244,9 @@ pub enum Arg {
     DispParams,
     /// A pointer to `size` bytes of plain data: copied in, out or both.
     Data { size: u8, input: bool, output: bool },
+    /// An optional pointer a call to another process passes NULL for
+    /// (IDispatch::Invoke's EXCEPINFO, #1673).
+    Null,
 }
 
 /// The arguments of one method that are more than values, by position
@@ -251,14 +254,22 @@ pub enum Arg {
 pub type Args = Vec<(u8, Arg)>;
 
 /// An interface's methods as its proxy calls them, by vtable slot (None:
-/// not known).
+/// not known), and which are wholly described (every argument that points
+/// at something among `args`): those a call to another process can carry
+/// (#1673).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Layout {
     pub methods: Vec<Option<Shape>>,
     pub args: Vec<Args>,
+    pub whole: Vec<bool>,
 }
 
 impl Layout {
+    /// Whether method `slot`'s every argument is a value or described.
+    pub fn whole(&self, slot: usize) -> bool {
+        self.whole.get(slot).copied().unwrap_or(false)
+    }
+
     pub fn shape(&self, slot: usize) -> Option<Shape> {
         match slot {
             0 => Some(Shape { slots: 3, floats: [false; 4] }),
@@ -291,7 +302,9 @@ fn system_args(iid: &[u8; 16]) -> Vec<(usize, Args)> {
     if iid[4..] == IID_IUNKNOWN[4..] {
         return match first {
             // IClassFactory::CreateInstance(outer, riid, &object).
-            0x1 => vec![(3, vec![(1, In(unknown)), (3, Out(Iid::At(2), false))])],
+            0x1 => vec![(3, vec![(1, In(unknown)), (2, IID_IN), (3, Out(Iid::At(2), false))])],
+            // IPersist::GetClassID(&clsid).
+            0x10C => vec![(3, vec![(1, CLSID_OUT)])],
             // IStream::CopyTo(stream, ...), Clone(&stream).
             0xC => vec![(7, vec![(1, In(me))]), (13, vec![(1, Out(me, false))])],
             // IEnumUnknown, IEnumMoniker: Next(n, items, &fetched), Clone.
@@ -299,8 +312,14 @@ fn system_args(iid: &[u8; 16]) -> Vec<(usize, Args)> {
             0x102 => vec![(3, vec![(2, OutArray(Iid::Of(IID_IMONIKER)))]), (6, vec![(1, Out(me, false))])],
             // IEnumString, IEnumFORMATETC, IEnumOLEVERB, IEnumSTATDATA: Clone.
             0x101 | 0x103 | 0x104 | 0x105 => vec![(6, vec![(1, Out(me, false))])],
-            // IPersistStream::Load(stream), Save(stream, clear).
-            0x109 => vec![(5, vec![(1, In(Iid::Of(IID_ISTREAM)))]), (6, vec![(1, In(Iid::Of(IID_ISTREAM)))])],
+            // IPersistStream::GetClassID(&clsid), Load(stream), Save(stream,
+            // clear), GetSizeMax(&size).
+            0x109 => vec![
+                (3, vec![(1, CLSID_OUT)]),
+                (5, vec![(1, In(Iid::Of(IID_ISTREAM)))]),
+                (6, vec![(1, In(Iid::Of(IID_ISTREAM)))]),
+                (7, vec![(1, Data { size: 8, input: false, output: true })]),
+            ],
             // IPersistStorage::InitNew, Load, Save, SaveCompleted(storage).
             0x10A => (5..=8).map(|slot| (slot, vec![(1, In(Iid::Of(IID_ISTORAGE)))])).collect(),
             // IDataObject::EnumFormatEtc(direction, &enum), DAdvise(format,
@@ -346,8 +365,59 @@ fn system_args(iid: &[u8; 16]) -> Vec<(usize, Args)> {
     }
 }
 
+/// A pointer to an IID passed in; one to a CLSID passed out.
+const IID_IN: Arg = Arg::Data { size: 16, input: true, output: false };
+const CLSID_OUT: Arg = Arg::Data { size: 16, input: false, output: true };
+
+/// The system interfaces' methods a call to another process carries
+/// (#1673): those whose every argument is a value or among `system_args`.
+fn system_whole(iid: &[u8; 16]) -> &'static [usize] {
+    if iid[4..] != IID_IUNKNOWN[4..] {
+        return &[];
+    }
+    match u32::from_le_bytes([iid[0], iid[1], iid[2], iid[3]]) {
+        0x1 => &[3, 4],
+        0x10C => &[3],
+        0x109 => &[3, 4, 5, 6, 7],
+        0x2_0400 => DISPATCH_WHOLE,
+        _ => &[],
+    }
+}
+
+/// IDispatch's GetTypeInfoCount, GetTypeInfo and Invoke (not
+/// GetIDsOfNames: its names are not carried).
+const DISPATCH_WHOLE: &[usize] = &[3, 4, 6];
+
 fn dispatch_args() -> Vec<(usize, Args)> {
-    vec![(4, vec![(3, Arg::Out(Iid::Of(IID_ITYPEINFO), false))]), (6, vec![(5, Arg::DispParams), (6, Arg::VariantOut(false)), (8, Arg::Data { size: 4, input: false, output: true })])]
+    vec![
+        (3, vec![(1, Arg::Data { size: 4, input: false, output: true })]),
+        (4, vec![(3, Arg::Out(Iid::Of(IID_ITYPEINFO), false))]),
+        (6, vec![(2, IID_IN), (5, Arg::DispParams), (6, Arg::VariantOut(false)), (7, Arg::Null), (8, Arg::Data { size: 4, input: false, output: true })]),
+    ]
+}
+
+fn whole_of(slots: &[usize]) -> Vec<bool> {
+    let mut whole = Vec::new();
+    for &slot in slots {
+        if whole.len() <= slot {
+            whole.resize(slot + 1, false);
+        }
+        whole[slot] = true;
+    }
+    whole
+}
+
+/// `from`'s whole methods also `into`'s at the slots `own` (`into`'s
+/// methods, before the base's filled them) has none of its own.
+fn fill_whole(into: &mut Vec<bool>, from: &[bool], own: &[Option<Shape>]) {
+    for (slot, &whole) in from.iter().enumerate() {
+        if into.len() <= slot {
+            into.resize(slot + 1, false);
+        }
+        if own.get(slot).copied().flatten().is_none() {
+            into[slot] = whole;
+        }
+    }
 }
 
 fn by_slot(list: Vec<(usize, Args)>) -> Vec<Args> {
@@ -370,7 +440,7 @@ pub struct Layouts {
 fn plain(slots: &[u8], first: usize) -> Layout {
     let mut methods = vec![None; first];
     methods.extend(slots.iter().map(|&slots| Some(Shape { slots: u16::from(slots), floats: [false; 4] })));
-    Layout { methods, args: Vec::new() }
+    Layout { methods, args: Vec::new(), whole: Vec::new() }
 }
 
 /// The layout of `iid`'s methods: IUnknown's, the system's, a registered
@@ -386,6 +456,7 @@ pub fn layout(ctx: &ApiContext, memory: &mut dyn GuestMemory, iid: &[u8; 16]) ->
     } else if let Some((_, _, Some(slots))) = system(iid) {
         let mut layout = plain(slots, 3);
         layout.args = by_slot(system_args(iid));
+        layout.whole = whole_of(system_whole(iid));
         Some(layout)
     } else {
         typelib_layout(ctx, iid).or_else(|| midl_layout(ctx, memory, iid))
@@ -403,6 +474,8 @@ fn midl_layout(ctx: &ApiContext, memory: &mut dyn GuestMemory, iid: &[u8; 16]) -
     let list = super::psmidl::list_of(ctx, memory, &clsid)?;
     let (mut found, base) = super::psmidl::layout(memory, list, iid)?;
     if let Some(inherited) = base.and_then(|base| layout(ctx, memory, &base)) {
+        let own = found.methods.clone();
+        fill_whole(&mut found.whole, &inherited.whole, &own);
         fill(&mut found.methods, &inherited.methods);
         for (slot, these) in inherited.args.iter().enumerate() {
             if found.args.len() <= slot {
@@ -459,6 +532,7 @@ fn library_layout(ctx: &ApiContext, lib: typelib::TypeLib, iid: &[u8; 16]) -> Op
     let number = super::typeinfo::add_library(ctx, lib);
     let mut methods: Vec<Option<Shape>> = Vec::new();
     let mut args: Vec<Args> = Vec::new();
+    let mut whole: Vec<bool> = Vec::new();
     let mut desc = Some(super::typeinfo::Desc { lib: number, index: index as u32, view: super::typeinfo::View::Stored });
     // The interface, then each base (to IUnknown, which the proxy knows).
     for _ in 0..16 {
@@ -470,6 +544,8 @@ fn library_layout(ctx: &ApiContext, lib: typelib::TypeLib, iid: &[u8; 16]) -> Op
         }
         if info.guid == Some(IID_IDISPATCH) {
             let dispatch = plain(&[2, 4, 6, 9], 3);
+            let own = methods.clone();
+            fill_whole(&mut whole, &whole_of(DISPATCH_WHOLE), &own);
             fill(&mut methods, &dispatch.methods);
             for (slot, these) in dispatch_args() {
                 if args.len() <= slot {
@@ -497,23 +573,30 @@ fn library_layout(ctx: &ApiContext, lib: typelib::TypeLib, iid: &[u8; 16]) -> Op
             if args.len() <= slot {
                 args.resize(slot + 1, Vec::new());
             }
+            if whole.len() <= slot {
+                whole.resize(slot + 1, false);
+            }
             if args[slot].is_empty() {
-                args[slot] = func_args(ctx, at.lib, func, pointer == 8);
+                let (these, all) = func_args(ctx, at.lib, func, pointer == 8);
+                args[slot] = these;
+                whole[slot] = all;
             }
         }
         fill(&mut methods, &own);
         desc = info.impls.first().and_then(|&(href, _)| super::typeinfo::resolve(ctx, at.lib, href));
     }
-    Some(Layout { methods, args })
+    Some(Layout { methods, args, whole })
 }
 
 /// What a proxy does with a type library function's parameters (#1671),
 /// by their types and PARAMFLAGs: interfaces, BSTRs, VARIANTs and
-/// SAFEARRAYs in, and pointers to them or to plain values in, out or both.
-fn func_args(ctx: &ApiContext, lib: u32, func: &typelib::Func, x64: bool) -> Args {
+/// SAFEARRAYs in, and pointers to them or to plain values in, out or both;
+/// and whether its every parameter is a value or among them (#1673).
+fn func_args(ctx: &ApiContext, lib: u32, func: &typelib::Func, x64: bool) -> (Args, bool) {
     const FIN: u16 = 1;
     const FOUT: u16 = 2;
     let mut list = Vec::new();
+    let mut whole = true;
     let mut position: u16 = 1;
     for param in &func.params {
         let at = u8::try_from(position).unwrap_or(u8::MAX);
@@ -539,12 +622,20 @@ fn func_args(ctx: &ApiContext, lib: u32, func: &typelib::Func, x64: bool) -> Arg
             TypeDesc::SafeArray(_) => Some(Arg::SafeArray),
             _ => None,
         };
-        if let Some(arg) = arg {
-            list.push((at, arg));
+        match arg {
+            Some(arg) => list.push((at, arg)),
+            // (A value: no pointer, string or user type but an enum.)
+            None => {
+                whole &= match &param.desc {
+                    TypeDesc::Base(kind) => !matches!(*kind, vt::PTR | vt::LPSTR | vt::LPWSTR),
+                    desc @ TypeDesc::UserDefined(_) => matches!(user_type(ctx, lib, desc), Some(UserType::Enum)),
+                    _ => false,
+                }
+            }
         }
         position += if x64 { 1 } else { slots_of(&param.desc) };
     }
-    list
+    (list, whole)
 }
 
 /// What a pointer parameter points at.

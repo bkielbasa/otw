@@ -90,15 +90,36 @@ pub fn methods() -> impl Iterator<Item = &'static &'static str> {
     FTM_UNKNOWN.iter().chain(FTM_MARSHAL)
 }
 
-/// An interface marshalled the standard way: in which apartment, of which
-/// object (its IUnknown there).
+/// An interface marshalled the standard way: which, in which apartment, of
+/// which object (its IUnknown there).
 #[derive(Debug, Clone, Copy)]
 struct Entry {
     interface: u64,
+    iid: [u8; 16],
     flags: u32,
     apartment: u32,
     identity: u64,
 }
+
+/// What a standard OBJREF names: the process (None: not OTW's), the entry
+/// of its table, the object and its apartment there, whether it hands
+/// over the entry's reference (a normal marshal: public references), and
+/// whether the entry is a proxy's of another process (#1673: marshalled
+/// on, the entry is not the data's to let go).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Named {
+    pub pid: Option<u32>,
+    pub id: u64,
+    pub identity: u64,
+    pub apartment: u32,
+    pub normal: bool,
+    pub borrowed: bool,
+}
+
+/// STDOBJREF flags: a weak table entry's; a proxy's entry marshalled on
+/// (SORF_NOPING's bit, OTW's meaning).
+const SORF_WEAK: u32 = 1;
+const SORF_BORROWED: u32 = 0x1000;
 
 /// A free-threaded marshaler: whose it is and its own references.
 #[derive(Debug, Clone, Copy)]
@@ -423,6 +444,14 @@ fn marshal(ctx: &ApiContext, memory: &mut dyn GuestMemory, stream: u64, riid: u6
         return E_INVALIDARG;
     }
     let iid = guid_at(memory, riid);
+    // A proxy of another process's object: an OBJREF naming its entry
+    // there (#1673).
+    if let Some(bytes) = super::xcall::remote_objref(ctx, memory, object, &iid) {
+        return match bytes {
+            Ok(bytes) => write(ctx, memory, stream, &bytes),
+            Err(hr) => hr,
+        };
+    }
     // A proxy: the object it calls, in its own apartment (#1622).
     if let Some(found) = super::proxy::remarshal(ctx, memory, object, &iid) {
         return match found {
@@ -494,9 +523,25 @@ fn custom_marshal(
 /// object: its apartment and identity). An interface with no marshaller
 /// is refused (REGDB_E_IIDNOTREG, as on Windows, #1622).
 fn standard_marshal(ctx: &ApiContext, memory: &mut dyn GuestMemory, stream: u64, iid: &[u8; 16], interface: u64, flags: u32, origin: Option<(u32, u64)>) -> u64 {
+    let (id, bytes) = match standard_objref(ctx, memory, iid, interface, flags, origin) {
+        Ok(made) => made,
+        Err(hr) => return hr,
+    };
+    let hr = write(ctx, memory, stream, &bytes);
+    if hr != S_OK {
+        ctx.shared.borrow_mut().ext.get_mut::<Marshalled>().entries.remove(&id);
+        release(ctx, memory, interface);
+    }
+    hr
+}
+
+/// A new entry holding `interface` (and its reference) and the standard
+/// OBJREF naming it: of the caller's apartment, or of `origin`. An
+/// interface with no marshaller: REGDB_E_IIDNOTREG, its reference let go.
+fn standard_objref(ctx: &ApiContext, memory: &mut dyn GuestMemory, iid: &[u8; 16], interface: u64, flags: u32, origin: Option<(u32, u64)>) -> Result<(u64, Vec<u8>), u64> {
     if !super::psreg::has_marshaller(ctx, iid) {
         release(ctx, memory, interface);
-        return super::psreg::REGDB_E_IIDNOTREG;
+        return Err(super::psreg::REGDB_E_IIDNOTREG);
     }
     let (apartment, identity) = match origin {
         Some(origin) => origin,
@@ -507,37 +552,57 @@ fn standard_marshal(ctx: &ApiContext, memory: &mut dyn GuestMemory, stream: u64,
             (super::apartment::here(ctx, memory), super::proxy::identity_of(ctx, memory, interface))
         }
     };
-    let id = {
-        let mut shared = ctx.shared.borrow_mut();
-        let table = shared.ext.get_mut::<Marshalled>();
-        table.next += 1;
-        let id = table.next;
-        table.entries.insert(id, Entry { interface, flags, apartment, identity });
-        id
-    };
-    let pid = pid(ctx);
-    let table_marshal = flags & 3 != MSHLFLAGS_NORMAL;
+    let id = add_entry(ctx, Entry { interface, iid: *iid, flags, apartment, identity });
+    super::xcall::exported(ctx, apartment);
+    let named = Named { pid: Some(pid(ctx)), id, identity, apartment, normal: flags & 3 == MSHLFLAGS_NORMAL, borrowed: false };
+    Ok((id, objref(iid, &named, flags & 3 == MSHLFLAGS_TABLEWEAK)))
+}
+
+fn add_entry(ctx: &ApiContext, entry: Entry) -> u64 {
+    let mut shared = ctx.shared.borrow_mut();
+    let table = shared.ext.get_mut::<Marshalled>();
+    table.next += 1;
+    let id = table.next;
+    table.entries.insert(id, entry);
+    id
+}
+
+/// The standard OBJREF of `named` (an interface `iid`): "MEOW", its kind
+/// and IID, the STDOBJREF (flags: 1 for a weak table entry; the references
+/// a normal marshal hands over, 5; the OXID: "OTW" and the process; the
+/// OID: the object; the IPID: the entry, the process and the apartment),
+/// no bindings. 68 bytes.
+pub fn objref(iid: &[u8; 16], named: &Named, weak: bool) -> Vec<u8> {
+    let pid = named.pid.unwrap_or(0);
     let mut bytes = Vec::with_capacity(68);
     bytes.extend_from_slice(&MEOW.to_le_bytes());
     bytes.extend_from_slice(&OBJREF_STANDARD.to_le_bytes());
     bytes.extend_from_slice(iid);
-    // STDOBJREF: flags (1 for a weak table entry), the references a normal
-    // marshal hands over (5), OXID, OID, IPID.
-    bytes.extend_from_slice(&u32::from(flags & 3 == MSHLFLAGS_TABLEWEAK).to_le_bytes());
-    bytes.extend_from_slice(&(if table_marshal { 0u32 } else { 5 }).to_le_bytes());
+    let flags = if weak { SORF_WEAK } else { 0 } | if named.borrowed { SORF_BORROWED } else { 0 };
+    bytes.extend_from_slice(&flags.to_le_bytes());
+    bytes.extend_from_slice(&(if named.normal { 5u32 } else { 0 }).to_le_bytes());
     bytes.extend_from_slice(&(OXID_TAG | u64::from(pid)).to_le_bytes());
-    bytes.extend_from_slice(&id.to_le_bytes());
-    bytes.extend_from_slice(&id.to_le_bytes());
+    bytes.extend_from_slice(&named.identity.to_le_bytes());
+    bytes.extend_from_slice(&named.id.to_le_bytes());
     bytes.extend_from_slice(&pid.to_le_bytes());
-    bytes.extend_from_slice(&memory.current_thread().to_le_bytes());
+    bytes.extend_from_slice(&named.apartment.to_le_bytes());
     // DUALSTRINGARRAY: no bindings.
     bytes.extend_from_slice(&[0; 4]);
-    let hr = write(ctx, memory, stream, &bytes);
-    if hr != S_OK {
-        ctx.shared.borrow_mut().ext.get_mut::<Marshalled>().entries.remove(&id);
-        release(ctx, memory, interface);
+    bytes
+}
+
+/// What the 40 bytes of a STDOBJREF name.
+fn named(bytes: &[u8]) -> Named {
+    let u64_at = |at: usize| u64::from_le_bytes(bytes[at..at + 8].try_into().unwrap_or_default());
+    let oxid = u64_at(8);
+    Named {
+        pid: (oxid & 0xFFFF_FFFF_0000_0000 == OXID_TAG).then_some(oxid as u32),
+        id: u64_at(24),
+        identity: u64_at(16),
+        apartment: u32_at(bytes, 36),
+        normal: u32_at(bytes, 4) != 0,
+        borrowed: u32_at(bytes, 0) & SORF_BORROWED != 0,
     }
-    hr
 }
 
 /// What an OBJREF's first 24 bytes say: its kind and IID.
@@ -550,17 +615,20 @@ fn header(ctx: &ApiContext, memory: &mut dyn GuestMemory, stream: u64) -> Result
     Ok((kind, guid_of(&bytes, 8)))
 }
 
-/// The rest of a standard OBJREF: the entry it names, if it is this
-/// process's.
-fn standard_rest(ctx: &ApiContext, memory: &mut dyn GuestMemory, stream: u64) -> Result<Option<u64>, u64> {
+/// The rest of a standard OBJREF: what it names, and how many bytes it took
+/// (with its header's).
+fn standard_rest(ctx: &ApiContext, memory: &mut dyn GuestMemory, stream: u64) -> Result<(Named, u32), u64> {
     let bytes = read(ctx, memory, stream, 44)?;
     let strings = u16::from_le_bytes([bytes[40], bytes[41]]);
     if strings > 0 {
         read(ctx, memory, stream, u32::from(strings) * 2)?;
     }
-    let oxid = u64::from_le_bytes(bytes[8..16].try_into().unwrap_or_default());
-    let oid = u64::from_le_bytes(bytes[16..24].try_into().unwrap_or_default());
-    Ok((oxid == OXID_TAG | u64::from(pid(ctx))).then_some(oid))
+    Ok((named(&bytes), 24 + 44 + u32::from(strings) * 2))
+}
+
+/// The entry `named` names, if it is this process's.
+fn own_entry(ctx: &ApiContext, named: &Named) -> Option<u64> {
+    (named.pid == Some(pid(ctx))).then_some(named.id)
 }
 
 /// The rest of a custom OBJREF's header: the unmarshalling class and the
@@ -624,13 +692,39 @@ fn unmarshal_from(ctx: &ApiContext, memory: &mut dyn GuestMemory, stream: u64, w
         release(ctx, memory, marshal);
         return Ok(hr);
     }
-    let Some(id) = standard_rest(ctx, memory, stream)? else {
-        return Err(CO_E_OBJNOTCONNECTED);
-    };
+    let (named, taken) = standard_rest(ctx, memory, stream)?;
+    match named.pid {
+        Some(other) if other != pid(ctx) => {
+            // Another process's (#1673): a proxy whose calls go there.
+            return match super::xcall::unmarshal(ctx, memory, &named, &iid, &target) {
+                Some((hr, proxy)) => {
+                    let _ = put_ptr(memory, out, proxy);
+                    Ok(hr)
+                }
+                // (The thread came off the CPU asking that process: the
+                // call is made again, and reads the OBJREF again.)
+                None => {
+                    seek(memory, stream, -i64::from(taken), 1);
+                    Ok(S_OK)
+                }
+            };
+        }
+        Some(_) => {}
+        None => return Err(CO_E_OBJNOTCONNECTED),
+    }
+    local_unmarshal(ctx, memory, &named, &iid, &target, out)
+}
+
+/// Data `named` of this process's (an interface `iid`) had as `target` at
+/// `out`.
+fn local_unmarshal(ctx: &ApiContext, memory: &mut dyn GuestMemory, named: &Named, iid: &[u8; 16], target: &[u8; 16], out: u64) -> Result<u64, u64> {
+    let (id, iid, target) = (named.id, *iid, *target);
     let Some(entry) = ctx.shared.borrow_mut().ext.get_mut::<Marshalled>().entries.get(&id).copied() else {
         return Err(CO_E_OBJNOTCONNECTED);
     };
-    let normal = entry.flags & 3 == MSHLFLAGS_NORMAL;
+    // (An OBJREF another process made of a proxy of this one's object
+    // hands over no reference.)
+    let normal = entry.flags & 3 == MSHLFLAGS_NORMAL && named.normal;
     // Of an apartment that ended (its reference let go): a proxy whose
     // calls fail (#1674).
     if entry.interface == 0 {
@@ -677,6 +771,126 @@ pub fn disconnect(ctx: &ApiContext, memory: &mut dyn GuestMemory, apartment: u32
     }
 }
 
+/// CoDisconnectObject(object, reserved), as measured on Windows (com1622.c
+/// round `xp`, #1673): the references the object's marshalled data and
+/// stubs hold are let go at once; its proxies, in other processes and
+/// apartments, fail their calls with RPC_E_DISCONNECTED from now on.
+pub fn disconnect_object(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u64) -> u64 {
+    if object == 0 {
+        return E_INVALIDARG;
+    }
+    let identity = super::proxy::identity_of(ctx, memory, object);
+    let held: Vec<u64> = {
+        let mut shared = ctx.shared.borrow_mut();
+        let table = shared.ext.get_mut::<Marshalled>();
+        table.entries.values_mut().filter(|e| e.identity == identity && e.interface != 0).map(|e| std::mem::take(&mut e.interface)).collect()
+    };
+    for interface in held {
+        release(ctx, memory, interface);
+    }
+    super::proxy::disconnect_object(ctx, memory, identity);
+    S_OK
+}
+
+// ── For calls from other processes (#1673) ──
+
+/// `object`'s Release (a proxy's or OTW's own object's too).
+pub fn release_any(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u64) {
+    release(ctx, memory, object);
+}
+
+/// `object`'s QueryInterface for `iid`: its HRESULT and the interface.
+pub fn query_any(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u64, iid: &[u8; 16]) -> (u64, u64) {
+    query(ctx, memory, object, iid)
+}
+
+/// Entry `id` of this process: its interface (0 once let go), IID,
+/// apartment and object.
+pub fn entry_of(ctx: &ApiContext, id: u64) -> Option<(u64, [u8; 16], u32, u64)> {
+    let shared = ctx.shared.borrow();
+    let entry = shared.ext.find::<Marshalled>()?.entries.get(&id)?;
+    Some((entry.interface, entry.iid, entry.apartment, entry.identity))
+}
+
+/// A new entry of a normal marshal holding `interface` (its reference
+/// taken), an interface `iid` of the object `identity` of `apartment`, for
+/// another process: what names it.
+pub fn export(ctx: &ApiContext, iid: &[u8; 16], interface: u64, apartment: u32, identity: u64) -> Named {
+    let id = add_entry(ctx, Entry { interface, iid: *iid, flags: MSHLFLAGS_NORMAL, apartment, identity });
+    super::xcall::exported(ctx, apartment);
+    Named { pid: Some(pid(ctx)), id, identity, apartment, normal: true, borrowed: false }
+}
+
+/// Entry `id` let go by the process that held it: a normal marshal's with
+/// its reference; with `data` (CoReleaseMarshalData) a table marshal's too.
+pub fn let_go(ctx: &ApiContext, memory: &mut dyn GuestMemory, id: u64, data: bool) {
+    let entry = {
+        let mut shared = ctx.shared.borrow_mut();
+        let table = shared.ext.get_mut::<Marshalled>();
+        match table.entries.get(&id) {
+            Some(entry) if data || entry.flags & 3 == MSHLFLAGS_NORMAL => table.entries.remove(&id),
+            _ => None,
+        }
+    };
+    if let Some(entry) = entry {
+        release(ctx, memory, entry.interface);
+    }
+}
+
+/// The OBJREF that hands another process `object`'s interface `iid` (an
+/// entry with a reference of its own; another process's proxy: its entry
+/// there, no reference handed over). Nothing for NULL.
+pub fn objref_of(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u64, iid: &[u8; 16]) -> Result<Vec<u8>, u64> {
+    if object == 0 {
+        return Ok(Vec::new());
+    }
+    if let Some(bytes) = super::xcall::remote_objref(ctx, memory, object, iid) {
+        return bytes;
+    }
+    if let Some(found) = super::proxy::remarshal(ctx, memory, object, iid) {
+        let (interface, apartment, identity) = found?;
+        return standard_objref(ctx, memory, iid, interface, MSHLFLAGS_NORMAL, Some((apartment, identity))).map(|(_, bytes)| bytes);
+    }
+    let (hr, interface) = query(ctx, memory, object, iid);
+    if hr != S_OK || interface == 0 {
+        return Err(if hr == S_OK { E_NOINTERFACE } else { hr });
+    }
+    standard_objref(ctx, memory, iid, interface, MSHLFLAGS_NORMAL, None).map(|(_, bytes)| bytes)
+}
+
+/// The interface the OBJREF `bytes` (one `objref_of` made) names, as this
+/// process has it (with a reference): its own object, or a proxy. 0 for
+/// none.
+pub fn import(ctx: &ApiContext, memory: &mut dyn GuestMemory, bytes: &[u8]) -> Result<u64, u64> {
+    if bytes.is_empty() {
+        return Ok(0);
+    }
+    if bytes.len() < 68 || u32_at(bytes, 0) != MEOW || u32_at(bytes, 4) != OBJREF_STANDARD {
+        return Err(RPC_E_INVALID_OBJREF);
+    }
+    let iid = guid_of(bytes, 8);
+    let named = named(&bytes[24..64]);
+    match named.pid {
+        Some(other) if other != pid(ctx) => match super::xcall::unmarshal(ctx, memory, &named, &iid, &iid) {
+            Some((S_OK, proxy)) => Ok(proxy),
+            Some((hr, _)) => Err(hr),
+            None => Err(E_FAIL),
+        },
+        Some(_) => {
+            let scratch = Scratch::new(ctx, 8).ok_or(E_OUTOFMEMORY)?;
+            let _ = put_ptr(memory, scratch.va(0), 0);
+            let hr = local_unmarshal(ctx, memory, &named, &iid, &iid, scratch.va(0))?;
+            let interface = ptr(memory, scratch.va(0));
+            if hr == S_OK {
+                Ok(interface)
+            } else {
+                Err(hr)
+            }
+        }
+        None => Err(CO_E_OBJNOTCONNECTED),
+    }
+}
+
 /// CoReleaseMarshalData(stream).
 fn release_data(ctx: &ApiContext, memory: &mut dyn GuestMemory, stream: u64) -> u64 {
     if stream == 0 {
@@ -699,11 +913,15 @@ fn release_data(ctx: &ApiContext, memory: &mut dyn GuestMemory, stream: u64) -> 
             return Ok(hr);
         }
         // An entry already had (or released) is no error.
-        if let Some(id) = standard_rest(ctx, memory, stream)? {
+        let (named, _) = standard_rest(ctx, memory, stream)?;
+        if let Some(id) = own_entry(ctx, &named) {
             let entry = ctx.shared.borrow_mut().ext.get_mut::<Marshalled>().entries.remove(&id);
             if let Some(entry) = entry {
                 release(ctx, memory, entry.interface);
             }
+        } else if named.pid.is_some() {
+            // Another process's: its entry let go there (#1673).
+            super::xcall::release_data(ctx, memory, &named);
         }
         Ok(S_OK)
     })();

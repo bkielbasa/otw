@@ -69,6 +69,7 @@ const IS_SIMPLE_REF: u16 = 0x100;
 
 const FC_FLOAT: u8 = 0x0a;
 const FC_DOUBLE: u8 = 0x0c;
+const FC_STRUCT: u8 = 0x15;
 const FC_RP: u8 = 0x11;
 const FC_FP: u8 = 0x14;
 const FC_IP: u8 = 0x2f;
@@ -192,15 +193,16 @@ pub fn layout(memory: &mut dyn GuestMemory, list: u64, iid: &[u8; 16]) -> Option
     }
     let (types, version) = if desc == 0 { (0, 0) } else { (ptr(memory, desc + 8 * p), u32_at(memory, desc + 9 * p + 4)) };
     let oicf = version >= OICF_VERSION;
-    let mut layout = Layout { methods: vec![None; count.max(3)], args: vec![Vec::new(); count.max(3)] };
+    let mut layout = Layout { methods: vec![None; count.max(3)], args: vec![Vec::new(); count.max(3)], whole: vec![false; count.max(3)] };
     for slot in 3..count {
         let offset = u16_at(memory, offsets + 2 * slot as u64);
         if offset == 0xFFFF {
             continue;
         }
-        if let Some((shape, args)) = procedure(memory, procs + u64::from(offset), types, oicf) {
+        if let Some((shape, args, whole)) = procedure(memory, procs + u64::from(offset), types, oicf) {
             layout.methods[slot] = Some(shape);
             layout.args[slot] = args;
+            layout.whole[slot] = whole;
         }
     }
     Some((layout, found.delegated))
@@ -224,8 +226,9 @@ fn base_stack(fc: u8, p: u8) -> u64 {
     u64::from(base_size(fc, p).max(p))
 }
 
-/// One procedure's shape and arguments, from its format string at `at`.
-fn procedure(memory: &mut dyn GuestMemory, at: u64, types: u64, oicf: bool) -> Option<(Shape, Args)> {
+/// One procedure's shape and arguments, from its format string at `at`,
+/// and whether its every argument is a value or among them.
+fn procedure(memory: &mut dyn GuestMemory, at: u64, types: u64, oicf: bool) -> Option<(Shape, Args, bool)> {
     let p = memory.ptr_size() as u8;
     let bytes = memory.read_bytes_at(at, 24)?;
     let flags = bytes[1];
@@ -245,6 +248,7 @@ fn procedure(memory: &mut dyn GuestMemory, at: u64, types: u64, oicf: bool) -> O
     // Where the return value is: what a 32-bit method takes off the stack
     // ends there.
     let mut returned: Option<u64> = None;
+    let mut whole = true;
     if oicf {
         let header = memory.read_bytes_at(at + i as u64, 6)?;
         let (oi2, count) = (header[4], usize::from(header[5]));
@@ -283,10 +287,21 @@ fn procedure(memory: &mut dyn GuestMemory, at: u64, types: u64, oicf: bool) -> O
             }
             let type_offset = u64::from(u16::from_le_bytes([param[4], param[5]]));
             if types == 0 {
+                whole = false;
                 continue;
             }
-            if let Some(arg) = typed(memory, types, type_offset, input, output) {
-                args.push((at_position, arg));
+            // A simple structure by reference (a REFIID): its bytes.
+            if attr & IS_SIMPLE_REF != 0 {
+                if let Some(head) = memory.read_bytes_at(types + type_offset, 4).filter(|h| h[0] == FC_STRUCT) {
+                    if let Ok(size) = u8::try_from(u16::from_le_bytes([head[2], head[3]])) {
+                        args.push((at_position, Arg::Data { size, input, output }));
+                        continue;
+                    }
+                }
+            }
+            match typed(memory, types, type_offset, input, output) {
+                Some(arg) => args.push((at_position, arg)),
+                None => whole = false,
             }
         }
         if oi2 & HAS_RETURN == 0 {
@@ -313,6 +328,9 @@ fn procedure(memory: &mut dyn GuestMemory, at: u64, types: u64, oicf: bool) -> O
                     if kind == FC_RETURN_PARAM {
                         returned = Some(offset);
                     }
+                    // (Its types are not read: not carried to another
+                    // process.)
+                    whole = false;
                     offset += u64::from(param[1]) * u64::from(p);
                     at += 4;
                 }
@@ -321,7 +339,7 @@ fn procedure(memory: &mut dyn GuestMemory, at: u64, types: u64, oicf: bool) -> O
     }
     let end = returned.unwrap_or(stack);
     let slots = u16::try_from(end.div_ceil(u64::from(p))).ok()?.max(1);
-    Some((Shape { slots, floats }, args))
+    Some((Shape { slots, floats }, args, whole))
 }
 
 /// What a parameter of the type at `offset` in the type format string is

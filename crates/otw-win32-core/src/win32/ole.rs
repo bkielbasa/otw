@@ -1031,8 +1031,13 @@ pub fn dispatch(
                     out32(memory, w[4], cookie);
                     ok(S_OK)
                 }
+                // (The object whole: a 64-bit program's may be above 4 GiB,
+                // #1673.)
+                "CoDisconnectObject" => {
+                    let object = crate::win32::x64::whole_args(ctx, &args[..1])[0];
+                    ok(crate::win32::nt6::marshal::disconnect_object(ctx, memory, object) as u32)
+                }
                 "CoRevokeClassObject"
-                | "CoDisconnectObject"
                 | "CoLockObjectExternal"
                 | "OleSetMenuDescriptor" => ok(S_OK),
                 // RegisterDragDrop(window, drop target): kept (and held)

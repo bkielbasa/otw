@@ -179,12 +179,14 @@ fn oicf_procedures_give_each_methods_stack_and_arguments() {
             "{p}-byte pointers"
         );
         assert_eq!(layout.args(3), &[(2, Arg::In(Iid::Of(IID_IUNKNOWN))), (3, Arg::Data { size: 4, input: false, output: true })][..]);
-        // The IID another argument points at; the GUID itself plain data
-        // of no type a proxy copies.
-        assert_eq!(layout.args(4), &[(2, Arg::Out(Iid::At(1), false))][..]);
+        // The IID another argument points at; the GUID itself a simple
+        // structure by reference: its 16 bytes copied in (#1673).
+        assert_eq!(layout.args(4), &[(1, Arg::Data { size: 16, input: true, output: false }), (2, Arg::Out(Iid::At(1), false))][..]);
         assert!(layout.args(5).is_empty());
         assert!(layout.args(6).is_empty());
         assert_eq!(layout.args(7), &[(1, Arg::Out(Iid::Of(IID_IDISPATCH), true))][..]);
+        // Each argument a value or described: carried to another process.
+        assert_eq!(layout.whole[3..], [true; 6], "{p}-byte pointers");
         // Another IID: not in the list.
         assert!(super::layout(&mut m, list, &test_iid(9)).is_none());
     }
@@ -218,6 +220,9 @@ fn oi_procedures_give_each_methods_stack() {
         let (layout, _) = layout(&mut m, list, &iid).unwrap();
         assert_eq!(layout.methods[3..], [shape(3, NONE), shape(2, NONE), shape(if p == 4 { 3 } else { 2 }, NONE)], "{p}-byte pointers");
         assert!(layout.args.iter().all(Vec::is_empty));
+        // (Take's interface not read from its type: not carried to
+        // another process, #1673.)
+        assert_eq!(layout.whole[3..], [true, false, true], "{p}-byte pointers");
     }
 }
 

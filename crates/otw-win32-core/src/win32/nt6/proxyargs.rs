@@ -450,7 +450,26 @@ fn bstr_copy(ctx: &ApiContext, memory: &mut dyn GuestMemory, b: u64) -> u64 {
     copy
 }
 
-fn bstr_free(ctx: &ApiContext, memory: &mut dyn GuestMemory, b: u64) {
+/// A new BSTR of `bytes` (another process's, #1673): 0 when none could be
+/// made.
+pub fn bstr_new(ctx: &ApiContext, memory: &mut dyn GuestMemory, bytes: &[u8]) -> u64 {
+    let made = u64::from(super::win32(ctx, memory, "OLEAUT32.dll", "SysAllocStringByteLen", &[0, bytes.len() as u32]));
+    if made != 0 {
+        let _ = memory.write_bytes_at(made, bytes);
+    }
+    made
+}
+
+/// BSTR `b`'s bytes (none for NULL).
+pub fn bstr_bytes(memory: &mut dyn GuestMemory, b: u64) -> Vec<u8> {
+    if b == 0 {
+        return Vec::new();
+    }
+    let size = read_u32(memory, b - 4);
+    memory.read_bytes_at(b, size as usize).unwrap_or_default()
+}
+
+pub fn bstr_free(ctx: &ApiContext, memory: &mut dyn GuestMemory, b: u64) {
     if b != 0 {
         super::win32(ctx, memory, "OLEAUT32.dll", "SysFreeString", &[b as u32]);
     }

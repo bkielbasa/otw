@@ -74,6 +74,16 @@ pub struct Proxy {
     pub face: Option<super::proxymgr::Face>,
     /// Its blanket's impersonation level (CoSetProxyBlanket).
     pub imp: u32,
+    /// Of another process's object (#1673): `real` is the entry of that
+    /// process's table it calls.
+    pub remote: Option<Remote>,
+}
+
+/// The process a proxy of another process's object calls (its entry there
+/// the proxy's own, let go when the proxy goes).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Remote {
+    pub pid: u32,
 }
 
 /// A call through a proxy whose thread came off the CPU waiting: its
@@ -91,7 +101,7 @@ impl Proxy {
     /// A proxy of `real` (holding its reference) with one reference of its
     /// own.
     pub fn new(real: u64, iid: [u8; 16], owner: u32, identity: u64) -> Self {
-        Proxy { real, iid, owner, identity, refs: 1, releasing: false, copy: false, face: None, imp: super::proxymgr::IMP_DEFAULT }
+        Proxy { real, iid, owner, identity, refs: 1, releasing: false, copy: false, face: None, imp: super::proxymgr::IMP_DEFAULT, remote: None }
     }
 }
 
@@ -171,7 +181,9 @@ pub fn add(ctx: &ApiContext, memory: &mut dyn GuestMemory, proxy: Proxy) -> u64 
     let table = vtable(ctx, memory);
     let size = memory.ptr_size().max(8);
     let Some(at) = ctx.shared.borrow_mut().heap.alloc(size) else {
-        release_direct(memory, real);
+        if proxy.remote.is_none() {
+            release_direct(memory, real);
+        }
         return 0;
     };
     let at = u64::from(at);
@@ -181,10 +193,19 @@ pub fn add(ctx: &ApiContext, memory: &mut dyn GuestMemory, proxy: Proxy) -> u64 
 }
 
 /// The proxy the object `identity` of `owner` has for `iid`.
-fn sibling(ctx: &ApiContext, owner: u32, identity: u64, iid: &[u8; 16]) -> Option<u64> {
+pub fn sibling(ctx: &ApiContext, owner: u32, identity: u64, iid: &[u8; 16]) -> Option<u64> {
     let shared = ctx.shared.borrow();
     let proxies = &shared.ext.find::<Proxies>()?.proxies;
-    proxies.iter().find(|(_, p)| p.owner == owner && p.identity == identity && p.iid == *iid && !p.releasing && !p.copy).map(|(&at, _)| at)
+    proxies.iter().find(|(_, p)| p.owner == owner && p.identity == identity && p.iid == *iid && !p.releasing && !p.copy && p.remote.is_none()).map(|(&at, _)| at)
+}
+
+/// The proxy process `pid`'s object `identity` of apartment `owner` there
+/// has for `iid` here (#1673), at no references too (kept until each of
+/// the object's proxies is).
+pub fn remote_sibling(ctx: &ApiContext, pid: u32, owner: u32, identity: u64, iid: &[u8; 16]) -> Option<u64> {
+    let shared = ctx.shared.borrow();
+    let proxies = &shared.ext.find::<Proxies>()?.proxies;
+    proxies.iter().find(|(_, p)| p.owner == owner && p.identity == identity && p.iid == *iid && !p.copy && p.face.is_none() && p.remote.is_some_and(|r| r.pid == pid)).map(|(&at, _)| at)
 }
 
 /// One of the object's proxies (not a copy, not the manager's), if any.
@@ -213,7 +234,7 @@ pub fn add_ref(ctx: &ApiContext, at: u64) -> u64 {
 }
 
 /// Method `slot` of an object, called on this thread.
-fn method(memory: &mut dyn GuestMemory, object: u64, slot: u32) -> u64 {
+pub fn method(memory: &mut dyn GuestMemory, object: u64, slot: u32) -> u64 {
     let size = u64::from(memory.ptr_size());
     let vtable = read_ptr(memory, object);
     read_ptr(memory, vtable + u64::from(slot) * size)
@@ -270,6 +291,11 @@ pub fn remarshal(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u64, ii
     let proxy = get(ctx, object)?;
     if proxy.real == 0 {
         return Some(Err(cut(ctx, &proxy)));
+    }
+    // (Another process's object is no object here: `xcall` names its
+    // entry there.)
+    if proxy.remote.is_some() {
+        return Some(Err(super::xcall::E_NOTIMPL));
     }
     if !psreg::has_marshaller(ctx, iid) {
         return Some(Err(psreg::REGDB_E_IIDNOTREG));
@@ -357,6 +383,15 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         0 => query(ctx, memory, this, proxy, arg(1), arg(2)),
         1 => add_ref(ctx, this),
         2 => release(ctx, memory, this),
+        // Of another process's object: the call goes there (#1673).
+        _ if proxy.remote.is_some() => {
+            let count = if memory.ptr_size() == 8 { READ } else { pops.min(READ) };
+            let original: Vec<u64> = (0..count).map(arg).collect();
+            let floats = shape.map_or([false; 4], |s| if memory.ptr_size() == 8 { s.floats } else { [false; 4] });
+            let described = layout.as_ref().map_or(&[][..], |l| l.args(slot)).to_vec();
+            let whole = layout.as_ref().is_some_and(|l| l.whole(slot));
+            super::xcall::call(ctx, memory, this, &proxy, slot, &original, super::xcall::Described { args: &described, whole, floats, xmm })
+        }
         // Of an apartment that ended (#1674).
         _ if proxy.real == 0 => {
             // (A call made before it ended, made again: its copies go.)
@@ -440,7 +475,14 @@ fn query(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u64, proxy: Proxy
         iid.copy_from_slice(&bytes);
     }
     // (A copy's own IID: the proxy QueryInterface finds, as on Windows.)
-    let found = if iid == proxy.iid && !proxy.copy { Some(this) } else { sibling(ctx, proxy.owner, proxy.identity, &iid) };
+    let found = if iid == proxy.iid && !proxy.copy {
+        Some(this)
+    } else {
+        match proxy.remote {
+            Some(remote) => remote_sibling(ctx, remote.pid, proxy.owner, proxy.identity, &iid),
+            None => sibling(ctx, proxy.owner, proxy.identity, &iid),
+        }
+    };
     if let Some(at) = found {
         add_ref(ctx, at);
         write_ptr(memory, out, at);
@@ -459,6 +501,23 @@ fn query(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u64, proxy: Proxy
     if proxy.real == 0 {
         write_ptr(memory, out, 0);
         return cut(ctx, &proxy);
+    }
+    // Another process's object: asked there (#1673).
+    if let Some(remote) = proxy.remote {
+        return match super::xcall::query(ctx, memory, &proxy, remote, &iid) {
+            Some(Ok(made)) => {
+                write_ptr(memory, out, made);
+                S_OK
+            }
+            Some(Err(hr)) => {
+                write_ptr(memory, out, 0);
+                hr
+            }
+            None => {
+                ctx.shared.borrow_mut().ext.get_mut::<Proxies>().again = true;
+                0
+            }
+        };
     }
     // The object asked in its apartment (the caller's riid and out
     // pointer: the call made again after its thread came off the CPU finds
@@ -501,6 +560,9 @@ pub fn release_proxy(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u64) 
 }
 
 fn release(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u64) -> u64 {
+    if get(ctx, this).is_some_and(|p| p.remote.is_some()) {
+        return release_remote(ctx, memory, this);
+    }
     let proxy = {
         let mut shared = ctx.shared.borrow_mut();
         let Some(proxy) = shared.ext.get_mut::<Proxies>().proxies.get_mut(&this) else { return 0 };
@@ -524,6 +586,75 @@ fn release(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u64) -> u64 {
     shared.ext.get_mut::<Proxies>().proxies.remove(&this);
     shared.heap.free(this as u32);
     0
+}
+
+/// The Release of a proxy of another process's object, as measured on
+/// Windows (com1622.c round `xp`, #1673): its count; at none it stays (a
+/// QueryInterface of its IID finds it again, the other process gone too)
+/// until every proxy of the object is at none; then they go, and the
+/// entries they held in the other process are let go there.
+fn release_remote(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u64) -> u64 {
+    let gone: Vec<(u64, Proxy)> = {
+        let mut shared = ctx.shared.borrow_mut();
+        let proxies = &mut shared.ext.get_mut::<Proxies>().proxies;
+        let Some(proxy) = proxies.get_mut(&this) else { return 0 };
+        if proxy.refs > 1 {
+            proxy.refs -= 1;
+            return u64::from(proxy.refs);
+        }
+        proxy.refs = 0;
+        let (owner, identity, pid) = (proxy.owner, proxy.identity, proxy.remote.map(|r| r.pid));
+        let same = |p: &Proxy| p.owner == owner && p.identity == identity && p.remote.map(|r| r.pid) == pid;
+        if proxies.values().any(|p| same(p) && p.refs > 0) {
+            return 0;
+        }
+        let all: Vec<u64> = proxies.iter().filter(|(_, p)| same(p)).map(|(&at, _)| at).collect();
+        all.into_iter().filter_map(|at| proxies.remove(&at).map(|p| (at, p))).collect()
+    };
+    let mut held: Vec<u64> = Vec::new();
+    let mut to = None;
+    for (at, proxy) in &gone {
+        ctx.shared.borrow_mut().heap.free(*at as u32);
+        if let Some(remote) = proxy.remote {
+            to = Some((remote.pid, proxy.owner));
+            if !held.contains(&proxy.real) {
+                held.push(proxy.real);
+            }
+        }
+    }
+    if let Some((pid, owner)) = to {
+        super::xcall::let_go(ctx, memory, pid, owner, held, false);
+    }
+    0
+}
+
+/// The proxies of this process's object `identity` let their references
+/// go and fail their calls from now on (CoDisconnectObject, #1673).
+pub fn disconnect_object(ctx: &ApiContext, memory: &mut dyn GuestMemory, identity: u64) {
+    let held: Vec<u64> = {
+        let mut shared = ctx.shared.borrow_mut();
+        let Some(proxies) = shared.ext.find_mut::<Proxies>() else { return };
+        proxies.proxies.values_mut().filter(|p| p.identity == identity && p.remote.is_none() && p.real != 0).map(|p| std::mem::take(&mut p.real)).collect()
+    };
+    for real in held {
+        release_direct(memory, real);
+    }
+}
+
+/// A proxy of another process's object (`proxy`: its entry there, IID,
+/// owner and identity): the one the object has for that IID already (a
+/// reference more; `proxy`'s entry let go), else a new one. 0 when there
+/// is no memory for it.
+pub fn make_remote(ctx: &ApiContext, memory: &mut dyn GuestMemory, proxy: Proxy) -> u64 {
+    let pid = proxy.remote.map_or(0, |r| r.pid);
+    if let Some(at) = remote_sibling(ctx, pid, proxy.owner, proxy.identity, &proxy.iid) {
+        add_ref(ctx, at);
+        if let Some(remote) = proxy.remote {
+            super::xcall::let_go(ctx, memory, remote.pid, proxy.owner, vec![proxy.real], false);
+        }
+        return at;
+    }
+    add(ctx, memory, proxy)
 }
 
 /// What a call through a proxy of an apartment that ended answers: as a

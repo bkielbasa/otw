@@ -61,7 +61,18 @@
  *           after the MTA, the count it takes to leave, CoUninitialize
  *           with nothing to undo, COINIT flags beyond the model and a
  *           reserved pointer, a thread in the implicit MTA, and
- *           CoIncrementMTAUsage / CoDecrementMTAUsage.
+ *           CoIncrementMTAUsage / CoDecrementMTAUsage;
+ *   xp      (#1673, also alone with `com1622 xp [child.exe]`) marshalled
+ *           data of another process: a child process (this program, or
+ *           the one named: the other bitness) marshals its STA's object
+ *           with MSHCTX_LOCAL (normal and table-strong) and MSHCTX_INPROC;
+ *           the parent unmarshals it: the OBJREF's public references and
+ *           bindings, a call (which process, thread and apartment it runs
+ *           on, CoGetCallerTID there), AddRef/Release and the child's
+ *           count, QueryInterface, IDispatch::Invoke with a BSTR, a child
+ *           not looking at its messages (the call waits; a message sent or
+ *           posted to the caller meanwhile), CoDisconnectObject in the
+ *           child, the child's death with a proxy held, its data after.
  *
  *   cl /nologo /W3 /MT com1622.c
  *   com1622.exe > com1622.txt
@@ -2422,6 +2433,323 @@ static void ini_round(void) {
     CloseHandle(ini_stop);
 }
 
+/* ---------------------------------------------------------------- xp */
+
+/* (#1673) Marshalled data of another process: a child (`com1622 xp-child
+ * PID`, this program again or the one named after `xp`) makes objects in
+ * its STA, marshals them and hands the bytes over in shared memory; the
+ * parent unmarshals and calls them. The child answers the parent's
+ * commands between the messages it dispatches. */
+typedef struct XpShared {
+    DWORD child_pid, child_tid;
+    HRESULT mhr[4];
+    LONG size[4];
+    BYTE data[4][512];
+    LONG refs, refs_b;
+    DWORD ran_on, ran_pid;
+    int ran_apt;
+    HRESULT caller_hr;
+    DWORD caller_tid;
+    HRESULT disc_hr;
+    LONG command;
+} XpShared;
+
+static XpShared *xp;
+static HANDLE xp_ask, xp_told;
+
+static void xp_names(DWORD pid, char *map, char *ask, char *told) {
+    sprintf(map, "Local\\com1673m-%lu", (unsigned long)pid);
+    sprintf(ask, "Local\\com1673a-%lu", (unsigned long)pid);
+    sprintf(told, "Local\\com1673t-%lu", (unsigned long)pid);
+}
+
+static void xp_hook(Obj *o) {
+    xp->ran_on = o->ran_on;
+    xp->ran_apt = o->ran_apt;
+    xp->ran_pid = GetCurrentProcessId();
+    xp->caller_tid = 0xFFFFFFFFu;
+    xp->caller_hr = CoGetCallerTID(&xp->caller_tid);
+}
+
+/* Data `i`: `object` marshalled in `context` with `flags`. */
+static void xp_marshal(int i, IUnknown *object, DWORD context, DWORD flags) {
+    IStream *s = NULL;
+    HGLOBAL g = NULL;
+    LARGE_INTEGER zero = {0};
+    ULARGE_INTEGER end;
+    xp->mhr[i] = CreateStreamOnHGlobal(NULL, TRUE, &s);
+    if (FAILED(xp->mhr[i])) return;
+    xp->mhr[i] = CoMarshalInterface(s, &IID_IPersist, object, context, NULL, flags);
+    IStream_Seek(s, zero, STREAM_SEEK_CUR, &end);
+    xp->size[i] = (LONG)end.QuadPart;
+    if (SUCCEEDED(GetHGlobalFromStream(s, &g)) && xp->size[i] <= 512) {
+        memcpy(xp->data[i], GlobalLock(g), (size_t)xp->size[i]);
+        GlobalUnlock(g);
+    }
+    IStream_Release(s);
+}
+
+static int xp_child(const char *parent) {
+    char map[64], ask[64], told[64];
+    HANDLE m;
+    Obj *a, *b;
+    MSG msg;
+    xp_names((DWORD)strtoul(parent, NULL, 10), map, ask, told);
+    m = OpenFileMappingA(FILE_MAP_ALL_ACCESS, FALSE, map);
+    xp = m ? (XpShared *)MapViewOfFile(m, FILE_MAP_ALL_ACCESS, 0, 0, sizeof *xp) : NULL;
+    xp_ask = OpenEventA(EVENT_ALL_ACCESS, FALSE, ask);
+    xp_told = OpenEventA(EVENT_ALL_ACCESS, FALSE, told);
+    if (!xp || !xp_ask || !xp_told) return 2;
+    PeekMessageW(&msg, NULL, 0, 0, PM_NOREMOVE);
+    a = obj_new();
+    b = obj_new();
+    a->hook = xp_hook;
+    b->hook = xp_hook;
+    xp->child_pid = GetCurrentProcessId();
+    xp->child_tid = GetCurrentThreadId();
+    xp_marshal(0, (IUnknown *)&a->persist, MSHCTX_LOCAL, MSHLFLAGS_NORMAL);
+    xp_marshal(1, (IUnknown *)&a->persist, MSHCTX_LOCAL, MSHLFLAGS_TABLESTRONG);
+    xp_marshal(2, (IUnknown *)&a->persist, MSHCTX_INPROC, MSHLFLAGS_NORMAL);
+    xp_marshal(3, (IUnknown *)&b->persist, MSHCTX_LOCAL, MSHLFLAGS_NORMAL);
+    xp->refs = a->refs;
+    xp->refs_b = b->refs;
+    SetEvent(xp_told);
+    for (;;) {
+        DWORD w = MsgWaitForMultipleObjects(1, &xp_ask, FALSE, INFINITE, QS_ALLINPUT);
+        if (w == WAIT_OBJECT_0) {
+            switch (xp->command) {
+            case 1: /* the objects' reference counts */
+                xp->refs = a->refs;
+                xp->refs_b = b->refs;
+                SetEvent(xp_told);
+                break;
+            case 2: /* no messages looked at for 1.5 s */
+                SetEvent(xp_told);
+                Sleep(1500);
+                break;
+            case 3: /* b disconnected */
+                xp->disc_hr = CoDisconnectObject((IUnknown *)&b->persist, 0);
+                xp->refs_b = b->refs;
+                SetEvent(xp_told);
+                break;
+            case 4: /* the process ends at once */
+                ExitProcess(0);
+            }
+            continue;
+        }
+        while (PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE)) DispatchMessageW(&msg);
+    }
+}
+
+static void xp_command(LONG command) {
+    xp->command = command;
+    SetEvent(xp_ask);
+    if (WaitForSingleObject(xp_told, 10000) != WAIT_OBJECT_0) printf(" told-hung");
+}
+
+static IPersist *xp_unmarshal(int i, HRESULT *hr) {
+    IStream *s = NULL;
+    IPersist *p = NULL;
+    LARGE_INTEGER zero = {0};
+    *hr = CreateStreamOnHGlobal(NULL, TRUE, &s);
+    if (FAILED(*hr)) return NULL;
+    IStream_Write(s, xp->data[i], (ULONG)xp->size[i], NULL);
+    IStream_Seek(s, zero, STREAM_SEEK_SET, NULL);
+    *hr = CoUnmarshalInterface(s, &IID_IPersist, (void **)&p);
+    IStream_Release(s);
+    return p;
+}
+
+static void xp_call(const char *label, IPersist *p) {
+    CLSID c = {0};
+    HRESULT hr;
+    xp->ran_on = 0;
+    xp->ran_pid = 0;
+    xp->caller_hr = (HRESULT)0xFFFFFFFFu;
+    hr = IPersist_GetClassID(p, &c);
+    printf("%s hr=%08lx clsid=%d ran=%s pid=%s apt=%s caller-hr=%08lx caller=%s", label, (unsigned long)hr, IsEqualGUID(&c, &IID_ICustom1622),
+           xp->ran_on == 0 ? "none" : xp->ran_on == xp->child_tid ? "owner" : "other",
+           xp->ran_pid == 0 ? "none" : xp->ran_pid == xp->child_pid ? "child" : "other", xp->ran_on ? apt_name(xp->ran_apt) : "none",
+           (unsigned long)xp->caller_hr,
+           xp->ran_on == 0 ? "none" : xp->caller_tid == GetCurrentThreadId() ? "caller" : xp->caller_tid == 0 ? "zero" : "other");
+}
+
+static HWND xp_hwnd;
+static volatile LONG xp_sent, xp_posted;
+static DWORD xp_sent_at, xp_posted_at, xp_call_start;
+static LRESULT CALLBACK xp_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
+    if (m == WM_USER + 1) {
+        xp_sent = 1;
+        xp_sent_at = GetTickCount() - xp_call_start;
+        return 0x1673;
+    }
+    if (m == WM_USER + 2) {
+        xp_posted = 1;
+        xp_posted_at = GetTickCount() - xp_call_start;
+        return 0;
+    }
+    return DefWindowProcW(h, m, w, l);
+}
+static DWORD WINAPI xp_sender(void *p) {
+    DWORD_PTR r = 0;
+    Sleep(300);
+    PostMessageW(xp_hwnd, WM_USER + 2, 0, 0);
+    SendMessageTimeoutW(xp_hwnd, WM_USER + 1, 0, 0, SMTO_NORMAL, 5000, &r);
+    return (DWORD)r;
+}
+
+static void xp_qi(const char *name, IPersist *p, REFIID r) {
+    IUnknown *u = NULL;
+    HRESULT hr = IPersist_QueryInterface(p, r, (void **)&u);
+    printf(" %s=%08lx", name, (unsigned long)hr);
+    if (u) IUnknown_Release(u);
+}
+
+static void xp_round(const char *child) {
+    char map[64], ask[64], told[64], self[MAX_PATH], cmd[2 * MAX_PATH + 64];
+    HANDLE m;
+    STARTUPINFOA si = {sizeof si};
+    PROCESS_INFORMATION pi;
+    IPersist *p, *p2 = NULL, *pi3, *pb;
+    IUnknown *u1 = NULL, *u2 = NULL;
+    IDispatch *d = NULL;
+    HRESULT hr;
+    WNDCLASSW wc = {0};
+    HANDLE t;
+    DWORD took;
+    xp_names(GetCurrentProcessId(), map, ask, told);
+    m = CreateFileMappingA(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, sizeof *xp, map);
+    xp = (XpShared *)MapViewOfFile(m, FILE_MAP_ALL_ACCESS, 0, 0, sizeof *xp);
+    xp_ask = CreateEventA(NULL, FALSE, FALSE, ask);
+    xp_told = CreateEventA(NULL, FALSE, FALSE, told);
+    GetModuleFileNameA(NULL, self, sizeof self);
+    sprintf(cmd, "\"%s\" xp-child %lu", child ? child : self, (unsigned long)GetCurrentProcessId());
+    if (!CreateProcessA(NULL, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) {
+        printf("xp no-child %lu\n", GetLastError());
+        return;
+    }
+    if (WaitForSingleObject(xp_told, 10000) != WAIT_OBJECT_0) {
+        printf("xp child-hung\n");
+        TerminateProcess(pi.hProcess, 1);
+        return;
+    }
+    printf("xp child=%s marshal=%08lx,%08lx,%08lx,%08lx size=%ld,%ld,%ld public=%lu,%lu,%lu bindings=%u,%u,%u refs=%ld\n", child ? "other" : "self",
+           (unsigned long)xp->mhr[0], (unsigned long)xp->mhr[1], (unsigned long)xp->mhr[2], (unsigned long)xp->mhr[3], xp->size[0], xp->size[1],
+           xp->size[2], *(DWORD *)&xp->data[0][28], *(DWORD *)&xp->data[1][28], *(DWORD *)&xp->data[2][28], *(WORD *)&xp->data[0][64],
+           *(WORD *)&xp->data[1][64], *(WORD *)&xp->data[2][64], xp->refs);
+    /* The normal LOCAL data. */
+    p = xp_unmarshal(0, &hr);
+    xp_command(1);
+    printf("xp unmarshal hr=%08lx ptr=%d refs=%ld\n", (unsigned long)hr, p != NULL, xp->refs);
+    if (!p) goto death;
+    xp_call("xp call", p);
+    printf("\n");
+    {
+        ULONG a1 = IPersist_AddRef(p), a2 = IPersist_AddRef(p);
+        xp_command(1);
+        printf("xp refs addref=%lu,%lu child-refs=%ld", a1, a2, xp->refs);
+        a1 = IPersist_Release(p);
+        a2 = IPersist_Release(p);
+        xp_command(1);
+        printf(" release=%lu,%lu child-refs=%ld\n", a1, a2, xp->refs);
+    }
+    printf("xp qi");
+    xp_qi("dispatch", p, &IID_IDispatch);
+    xp_qi("custom", p, &IID_ICustom1622);
+    xp_qi("marshal", p, &IID_IMarshal);
+    xp_qi("security", p, &IID_IClientSecurity_);
+    xp_qi("multiqi", p, &IID_IMultiQI_);
+    IPersist_QueryInterface(p, &IID_IUnknown, (void **)&u1);
+    IPersist_QueryInterface(p, &IID_IUnknown, (void **)&u2);
+    printf(" unk-same=%d unk-is-p=%d", u1 == u2, (void *)u1 == (void *)p);
+    if (u1) IUnknown_Release(u1);
+    if (u2) IUnknown_Release(u2);
+    xp_command(1);
+    printf(" child-refs=%ld\n", xp->refs);
+    if (SUCCEEDED(IPersist_QueryInterface(p, &IID_IDispatch, (void **)&d))) {
+        VARIANT arg, res;
+        DISPPARAMS dp = {&arg, NULL, 1, 0};
+        VariantInit(&res);
+        V_VT(&arg) = VT_BSTR;
+        V_BSTR(&arg) = SysAllocString(L"abcde");
+        hr = IDispatch_Invoke(d, 3, &IID_NULL, 0, DISPATCH_METHOD, &dp, &res, NULL, NULL);
+        printf("xp invoke hr=%08lx vt=%u value=%ld\n", (unsigned long)hr, V_VT(&res), V_VT(&res) == VT_I4 ? V_I4(&res) : -1);
+        VariantClear(&arg);
+        IDispatch_Release(d);
+    }
+    /* A child that does not look at its messages for 1.5 s; this
+     * thread's window sent and posted to meanwhile. */
+    wc.lpfnWndProc = xp_proc;
+    wc.lpszClassName = L"Xp1673";
+    RegisterClassW(&wc);
+    xp_hwnd = CreateWindowW(L"Xp1673", L"", 0, 0, 0, 0, 0, NULL, NULL, NULL, NULL);
+    xp_command(2);
+    xp_sent = xp_posted = 0;
+    xp_call_start = GetTickCount();
+    t = CreateThread(NULL, 0, xp_sender, NULL, 0, NULL);
+    xp_call("xp nap", p);
+    took = GetTickCount() - xp_call_start;
+    printf(" waited=%d sent-during=%d posted-during=%d", took >= 1000, xp_sent && xp_sent_at < took, xp_posted && xp_posted_at < took);
+    WaitForSingleObject(t, 10000);
+    {
+        DWORD code = 0;
+        MSG msg;
+        GetExitCodeThread(t, &code);
+        while (PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE)) DispatchMessageW(&msg);
+        printf(" sent-answer=%lx posted-after=%d\n", code, xp_posted);
+    }
+    CloseHandle(t);
+    DestroyWindow(xp_hwnd);
+    /* MSHCTX_INPROC data in another process. */
+    pi3 = xp_unmarshal(2, &hr);
+    printf("xp inproc hr=%08lx ptr=%d", (unsigned long)hr, pi3 != NULL);
+    if (pi3) {
+        xp_call(" call", pi3);
+        IPersist_Release(pi3);
+    }
+    printf("\n");
+    /* b disconnected by its process (CoDisconnectObject). */
+    pb = xp_unmarshal(3, &hr);
+    xp_command(1);
+    printf("xp disconnect unmarshal=%08lx refs-b=%ld", (unsigned long)hr, xp->refs_b);
+    if (pb) {
+        xp_command(3);
+        printf(" disc=%08lx refs-b=%ld", (unsigned long)xp->disc_hr, xp->refs_b);
+        xp_call(" call", pb);
+        xp_qi("qi", pb, &IID_IDispatch);
+        printf(" release=%lu", IPersist_Release(pb));
+    }
+    printf("\n");
+    /* The table-strong data: unmarshalled twice. */
+    p2 = xp_unmarshal(1, &hr);
+    printf("xp table first=%08lx", (unsigned long)hr);
+    if (p2) IPersist_Release(p2);
+    p2 = xp_unmarshal(1, &hr);
+    printf(" second=%08lx", (unsigned long)hr);
+    printf(" release=%lu", IPersist_Release(p));
+    p = NULL;
+    xp_command(1);
+    printf(" child-refs=%ld\n", xp->refs);
+death:
+    /* The child ends with a proxy held. */
+    xp->command = 4;
+    SetEvent(xp_ask);
+    printf("xp death exit=%d", WaitForSingleObject(pi.hProcess, 10000) == WAIT_OBJECT_0);
+    if (p2) {
+        xp_call(" call", p2);
+        xp_qi("qi", p2, &IID_IDispatch);
+        printf(" addref=%lu", IPersist_AddRef(p2));
+        printf(" release=%lu", IPersist_Release(p2));
+        printf(" release=%lu", IPersist_Release(p2));
+    }
+    if (p) IPersist_Release(p);
+    p2 = xp_unmarshal(1, &hr);
+    printf(" unmarshal-after=%08lx ptr=%d\n", (unsigned long)hr, p2 != NULL);
+    if (p2) IPersist_Release(p2);
+    CloseHandle(pi.hProcess);
+    CloseHandle(pi.hThread);
+}
+
 static DWORD WINAPI watchdog(void *p) {
     Sleep(360000);
     printf("watchdog\n");
@@ -2432,10 +2760,20 @@ static DWORD WINAPI watchdog(void *p) {
 int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IONBF, 0);
     CreateThread(NULL, 0, watchdog, NULL, 0, NULL);
+    if (argc > 2 && !strcmp(argv[1], "xp-child")) {
+        CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+        return xp_child(argv[2]);
+    }
     printf("ptr %u\n", (unsigned)sizeof(void *));
     CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
     if (argc > 1 && !strcmp(argv[1], "ini")) {
         ini_round();
+        CoUninitialize();
+        printf("done\n");
+        return 0;
+    }
+    if (argc > 1 && !strcmp(argv[1], "xp")) {
+        xp_round(argc > 2 ? argv[2] : NULL);
         CoUninitialize();
         printf("done\n");
         return 0;
@@ -2456,6 +2794,7 @@ int main(int argc, char **argv) {
     mta_round();
     cbk_round();
     ini_round();
+    xp_round(NULL);
     CoUninitialize();
     printf("done\n");
     return 0;

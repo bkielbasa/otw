@@ -69,6 +69,7 @@ pub mod typelib;
 mod ui10;
 pub mod wer;
 pub mod win10;
+pub mod xcall;
 
 pub use display::{message_taken, set_graphics_mode};
 pub use process::Counters;

@@ -349,4 +349,15 @@ ini usage-inc before=800401f0/-1/0 inc=00000000 cookie=set a=00000000/1/1 sta=00
 ini usage-other-thread a=00000000/1/1
 ini usage-implicit before=00000000/1/1 sta=00000000 a=00000000/0/0 u1=00000000/1/1 mta=00000000 a=00000000/1/0 mta2=00000001 sta=80010106 u1=00000000/1/0 u2=00000000/1/1 u3=00000000/1/1
 ini usage-dec dec=00000000 a=800401f0/-1/0
+xp child=self marshal=00000000,00000000,00000000,00000000 size=68,68,68 public=5,0,5 bindings=0,0,0 refs=4
+xp unmarshal hr=00000000 ptr=1 refs=4
+xp call hr=00000000 clsid=1 ran=owner pid=child apt=mainsta caller-hr=00000001 caller=caller
+xp refs addref=2,3 child-refs=4 release=2,1 child-refs=4
+xp qi dispatch=00000000 custom=80004002 marshal=00000000 security=00000000 multiqi=00000000 unk-same=1 unk-is-p=0 child-refs=6
+xp invoke hr=00000000 vt=3 value=3105
+xp nap hr=00000000 clsid=1 ran=owner pid=child apt=mainsta caller-hr=00000001 caller=caller waited=1 sent-during=1 posted-during=0 sent-answer=1673 posted-after=1
+xp inproc hr=00000000 ptr=1 call hr=00000000 clsid=1 ran=owner pid=child apt=mainsta caller-hr=00000001 caller=caller
+xp disconnect unmarshal=00000000 refs-b=4 disc=00000000 refs-b=1 call hr=80010108 clsid=0 ran=none pid=none apt=none caller-hr=ffffffff caller=none qi=80010114 release=0
+xp table first=00000000 second=00000000 release=1 child-refs=7
+xp death exit=1 call hr=800706ba clsid=0 ran=none pid=none apt=none caller-hr=ffffffff caller=none qi=00000000 addref=2 release=1 release=0 unmarshal-after=800706ba ptr=0
 done
