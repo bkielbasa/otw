@@ -101,13 +101,8 @@ fn a_proxy_counts_its_own_references_and_answers_query_interface_as_on_windows()
             let hr = method(&mut w, p, 0, &[iid(name), OUT]);
             let got = w.get(OUT);
             let line = format!("x {label} qi {name} hr={hr:08x} p={}", relation(&w, got, object, p));
-            // The proxy manager's own interfaces OTW has not (#1670).
-            if matches!(*name, "marshal" | "clientsecurity" | "multiqi" | "rpcoptions" | "callfactory" | "proxymanager") {
-                assert_eq!(line, format!("x {label} qi {name} hr=80004002 p=null"));
-                assert!(windows(&format!("x {label} qi {name} "), &["hr"]).ends_with("hr=00000000"));
-            } else {
-                assert_eq!(line, windows(&format!("x {label} qi {name} "), &["hr", "p"]), "{label} {name}");
-            }
+            // (The proxy manager's own interfaces too, #1670.)
+            assert_eq!(line, windows(&format!("x {label} qi {name} "), &["hr", "p"]), "{label} {name}");
             if hr == 0 {
                 method(&mut w, got, 2, &[]);
             }

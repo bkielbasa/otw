@@ -49,6 +49,7 @@ mod netfx;
 pub mod objctx;
 pub mod proxy;
 pub mod proxyargs;
+pub mod proxymgr;
 pub mod psreg;
 mod url;
 pub mod roiid;
@@ -124,6 +125,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         .or_else(|| proxy::arg_count(name))
         .or_else(|| apartment::arg_count(name))
         .or_else(|| psreg::arg_count(name))
+        .or_else(|| proxymgr::arg_count(name))
         .or_else(|| git::arg_count(name))
         .or_else(|| oledata::arg_count(name))
         .or_else(|| mkparse::arg_count(name))
@@ -167,6 +169,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         .or_else(|| marshal::call(ctx, memory, name, &a))
         .or_else(|| apartment::call(ctx, memory, name, &a))
         .or_else(|| psreg::call(ctx, memory, name, &a))
+        .or_else(|| proxymgr::call(ctx, memory, name, &a))
         .or_else(|| git::call(ctx, memory, name, &a))
         .or_else(|| oledata::call(ctx, memory, name, &a))
         .or_else(|| mkparse::call(ctx, memory, name, &a))

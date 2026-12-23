@@ -21,9 +21,9 @@
 //! by every proxy; the slot says which method of the object it hands on
 //! (its arguments as `psreg::Layout` gives them). What Windows answers for
 //! the proxy manager's own interfaces (IMarshal, IClientSecurity, IMultiQI,
-//! IRpcOptions, ICallFactory, IProxyManager) OTW has not: E_NOINTERFACE
-//! (#1670). A method's arguments and results are marshalled as
-//! `proxyargs` says (#1671).
+//! IRpcOptions, ICallFactory, IProxyManager) are `proxymgr`'s (#1670). A
+//! method's arguments and results are marshalled as `proxyargs` says
+//! (#1671).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -66,6 +66,13 @@ pub struct Proxy {
     refs: u32,
     /// Its last Release is letting the object's reference go.
     releasing: bool,
+    /// Made by CoCopyProxy: not the proxy QueryInterface finds.
+    pub copy: bool,
+    /// One of the proxy manager's own interfaces (`proxymgr`), not the
+    /// object's.
+    pub face: Option<super::proxymgr::Face>,
+    /// Its blanket's impersonation level (CoSetProxyBlanket).
+    pub imp: u32,
 }
 
 /// A call through a proxy whose thread came off the CPU waiting: its
@@ -83,7 +90,7 @@ impl Proxy {
     /// A proxy of `real` (holding its reference) with one reference of its
     /// own.
     pub fn new(real: u64, iid: [u8; 16], owner: u32, identity: u64) -> Self {
-        Proxy { real, iid, owner, identity, refs: 1, releasing: false }
+        Proxy { real, iid, owner, identity, refs: 1, releasing: false, copy: false, face: None, imp: super::proxymgr::IMP_DEFAULT }
     }
 }
 
@@ -176,7 +183,21 @@ pub fn add(ctx: &ApiContext, memory: &mut dyn GuestMemory, proxy: Proxy) -> u64 
 fn sibling(ctx: &ApiContext, owner: u32, identity: u64, iid: &[u8; 16]) -> Option<u64> {
     let shared = ctx.shared.borrow();
     let proxies = &shared.ext.find::<Proxies>()?.proxies;
-    proxies.iter().find(|(_, p)| p.owner == owner && p.identity == identity && p.iid == *iid && !p.releasing).map(|(&at, _)| at)
+    proxies.iter().find(|(_, p)| p.owner == owner && p.identity == identity && p.iid == *iid && !p.releasing && !p.copy).map(|(&at, _)| at)
+}
+
+/// One of the object's proxies (not a copy, not the manager's), if any.
+pub fn any_of(ctx: &ApiContext, owner: u32, identity: u64) -> Option<u64> {
+    let shared = ctx.shared.borrow();
+    let proxies = &shared.ext.find::<Proxies>()?.proxies;
+    proxies.iter().find(|(_, p)| p.owner == owner && p.identity == identity && !p.releasing && !p.copy && p.face.is_none()).map(|(&at, _)| at)
+}
+
+/// The proxy at `at` changed by `change`.
+pub fn update(ctx: &ApiContext, at: u64, change: impl FnOnce(&mut Proxy)) {
+    if let Some(proxy) = ctx.shared.borrow_mut().ext.get_mut::<Proxies>().proxies.get_mut(&at) {
+        change(proxy);
+    }
 }
 
 pub fn add_ref(ctx: &ApiContext, at: u64) -> u64 {
@@ -311,6 +332,17 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     let Some(proxy) = get(ctx, this) else {
         return Some(ApiOutcome::wide(RPC_E_DISCONNECTED, 1));
     };
+    // The proxy manager's own interfaces (#1670).
+    if let Some(face) = proxy.face {
+        let pops = super::proxymgr::slots(face, slot);
+        let value = match slot {
+            0 => query(ctx, memory, this, proxy, arg(1), arg(2)),
+            1 => add_ref(ctx, this),
+            2 => release(ctx, memory, this),
+            _ => super::proxymgr::method(ctx, memory, face, this, slot, a),
+        };
+        return Some(ApiOutcome::wide(value, pops));
+    }
     let layout = psreg::layout(ctx, &proxy.iid);
     let shape = layout.as_ref().and_then(|l| l.shape(slot));
     let pops = usize::from(shape.map_or(1, |s| s.slots));
@@ -386,11 +418,18 @@ fn query(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u64, proxy: Proxy
     if let Some(bytes) = memory.read_bytes_at(riid, 16) {
         iid.copy_from_slice(&bytes);
     }
-    let found = if iid == proxy.iid { Some(this) } else { sibling(ctx, proxy.owner, proxy.identity, &iid) };
+    // (A copy's own IID: the proxy QueryInterface finds, as on Windows.)
+    let found = if iid == proxy.iid && !proxy.copy { Some(this) } else { sibling(ctx, proxy.owner, proxy.identity, &iid) };
     if let Some(at) = found {
         add_ref(ctx, at);
         write_ptr(memory, out, at);
         return S_OK;
+    }
+    // The proxy manager's own interfaces (#1670).
+    if let Some(face) = super::proxymgr::face_of(&iid) {
+        let made = super::proxymgr::make_face(ctx, memory, proxy, face, &iid);
+        write_ptr(memory, out, made);
+        return if made == 0 { E_OUTOFMEMORY } else { S_OK };
     }
     if !psreg::has_marshaller(ctx, &iid) {
         write_ptr(memory, out, 0);
