@@ -336,21 +336,38 @@ fn result_while_calling(source: &Source, p: &mut Proc, idle: u64) -> u64 {
 fn two_processes_pulling_out_of_each_other_at_once_both_get_their_copy() {
     // Each asks the other to share. Whichever asks second answers the
     // first's ask at its call's start; the first answers the second's
-    // while it waits for its own answer, or at its next call (#1471: the
-    // puller made none here, and the source's pull ran out when the
-    // puller had its answer before the source asked).
+    // while it waits for its own answer, or, when its answer came before
+    // the second asked, at its next call. So each goes on with its calls
+    // after its own pull, as a program does: the puller (#1471: its
+    // answer came before the source asked) and the source (#1483: the
+    // puller's call answered it at its start, it took the answer and
+    // returned, and only then was the puller's ask posted, which a source
+    // making no more calls left unanswered for remote's patience). No
+    // order of the two asks is left to time.
     let source = Source::new();
     let event = source.value("CreateEventW", &[0, 1, 0, 0]);
+    let source_idle = source.value("CreateEventW", &[0, 1, 0, 0]);
     let (mut puller, process) = puller_of(&source);
     let mine = puller.value("CreateEventW", &[0, 1, 0, 0]);
     let idle = puller.value("CreateEventW", &[0, 1, 0, 0]);
     let puller_pid = puller.pid();
     let theirs = source.run(move |p| p.open_process(PROCESS_DUP_HANDLE, puller_pid));
-    source.start(move |p| p.pull(theirs, mine, 0, SAME_ACCESS).unwrap_or(0));
-    let copy = puller.pull(process, event, 0, SAME_ACCESS).expect("pulled");
-    let started = Instant::now();
+    let pulled = ::std::sync::Arc::new(::std::sync::atomic::AtomicBool::new(false));
+    let puller_has_its_copy = pulled.clone();
+    source.start(move |p| {
+        let copy = p.pull(theirs, mine, 0, SAME_ACCESS).unwrap_or(0);
+        // Its calls after its own pull (waits of 10 ms on its own event
+        // no one sets), until the puller has its copy.
+        let started = Instant::now();
+        while !puller_has_its_copy.load(::std::sync::atomic::Ordering::SeqCst) && started.elapsed() < PATIENCE {
+            assert_eq!(p.wait(source_idle, 10), WAIT_TIMEOUT);
+        }
+        copy
+    });
+    let copy = puller.pull(process, event, 0, SAME_ACCESS);
+    pulled.store(true, ::std::sync::atomic::Ordering::SeqCst);
+    let copy = copy.expect("pulled");
     let their_copy = result_while_calling(&source, &mut puller, idle);
-    assert!(started.elapsed() < Duration::from_secs(5), "the source's pull was not answered");
     assert_ne!(their_copy, 0, "the source's pull out of the puller");
     assert_ne!(puller.value("SetEvent", &[copy]), 0);
     assert_eq!(source.run(move |p| p.wait(event, 0)), 0);
