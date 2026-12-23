@@ -114,6 +114,45 @@ macro_rules! before_unit_tests {
     };
 }
 
+/// The host files this process has open (#1493), for tests that check a
+/// sequence of guest calls gives back every host file it took. The unit
+/// tests run side by side in one process, so a test asks after the files
+/// of its own folder, not how many descriptors there are.
+#[cfg(test)]
+pub(crate) mod host_fds {
+    /// How many of this process's descriptors are of a file in `folder`
+    /// (any depth); None where the host does not say what a descriptor is.
+    pub fn open_in(folder: &::std::path::Path) -> Option<usize> {
+        let folder = folder.canonicalize().ok()?;
+        let fds = if cfg!(target_os = "linux") { "/proc/self/fd" } else { "/dev/fd" };
+        let fds: ::std::vec::Vec<i32> = ::std::fs::read_dir(fds).ok()?.flatten().filter_map(|e| e.file_name().to_str()?.parse().ok()).collect();
+        Some(fds.into_iter().filter_map(path_of).filter(|path| path.starts_with(&folder)).count())
+    }
+
+    /// The file descriptor `fd` is of (None: closed meanwhile, or no file).
+    #[cfg(target_os = "linux")]
+    fn path_of(fd: i32) -> Option<::std::path::PathBuf> {
+        ::std::fs::read_link(::std::format!("/proc/self/fd/{fd}")).ok()
+    }
+
+    #[cfg(target_vendor = "apple")]
+    fn path_of(fd: i32) -> Option<::std::path::PathBuf> {
+        use ::std::os::unix::ffi::OsStrExt;
+        let mut buf = [0u8; libc::PATH_MAX as usize];
+        // SAFETY: F_GETPATH writes at most PATH_MAX bytes, NUL-terminated.
+        if unsafe { libc::fcntl(fd, libc::F_GETPATH, buf.as_mut_ptr()) } != 0 {
+            return None;
+        }
+        let len = buf.iter().position(|&b| b == 0)?;
+        Some(::std::path::PathBuf::from(::std::ffi::OsStr::from_bytes(&buf[..len])))
+    }
+
+    #[cfg(not(any(target_os = "linux", target_vendor = "apple")))]
+    fn path_of(_fd: i32) -> Option<::std::path::PathBuf> {
+        None
+    }
+}
+
 /// Whether this process runs OTW's unit tests (see [`testing::enable`]).
 /// A build without the test helpers has neither the question nor the
 /// per-test state it chooses.

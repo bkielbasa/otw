@@ -90,8 +90,11 @@ fn twenty_thousand_files_and_searches_never_share_a_value() {
                 assert_eq!(p.k32("CloseHandle", &[f]), (1, SENTINEL), "{i}");
                 live.remove(&f);
             }
-            if i % 100 == 99 {
-                // Close the oldest half of what is open.
+            if i % 50 == 49 {
+                // Close the oldest half of what is open (every 50 turns:
+                // about 50 open at most, each file two host files; every
+                // 100, about 100 took 200 of the 256 macOS allows the
+                // tests side by side, #1493).
                 let mut open_now: Vec<(u64, Kind)> = live.iter().map(|(&h, &k)| (h, k)).collect();
                 open_now.sort_by_key(|&(h, _)| h);
                 for (h, kind) in open_now.into_iter().take(live.len() / 2) {

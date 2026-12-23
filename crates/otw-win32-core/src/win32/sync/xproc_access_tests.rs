@@ -403,6 +403,12 @@ fn lines(wide: bool, round: &str, modes: &[&str]) -> Vec<String> {
             out.push(case(&mut parent, kind, mode));
         }
     }
+    // The parent exits: what `kobj` keeps of it goes, the files and
+    // mappings its children gave it among it (#1493).
+    kobj::with(|k| {
+        k.end(pid, 0);
+        k.close_all(pid);
+    });
     out
 }
 

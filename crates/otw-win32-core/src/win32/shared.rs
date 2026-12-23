@@ -322,7 +322,9 @@ fn test_process() -> Option<u32> {
 /// file by its host device and inode (`shares::key`), they outlived the
 /// file once the test's folder was removed, and the host gave the inode
 /// to a file another test made next: its CreateFile was refused as a
-/// sharing violation (#1297).
+/// sharing violation (#1297). What it published for other processes to
+/// duplicate out of it goes with it as well, each open file's own host
+/// file there among it (#1493).
 #[cfg(any(test, feature = "testing"))]
 impl Drop for SharedState {
     fn drop(&mut self) {
@@ -330,6 +332,12 @@ impl Drop for SharedState {
         // file by an inode the host gives another test's file next).
         if self.pid != 0 {
             crate::win32::mapped_file::process_ended(self.pid);
+            // What it published for other processes to duplicate out of
+            // it (#1429) names the handles of this state, which go with
+            // it: each open file's own host file among them (#1493: left,
+            // a test that ended with files open kept one host descriptor
+            // per file for the rest of the run, about 220 by the end).
+            crate::win32::kobj::exported::forget_process(self.pid);
         }
         if self.pid != self.test_process && self.pid != 0 {
             let pid = self.pid;
@@ -340,7 +348,12 @@ impl Drop for SharedState {
         }
         if self.test_process != 0 {
             let pid = self.test_process;
-            crate::win32::kobj::with(|k| k.end(pid, 0));
+            // (Closing its handles as a process's end does, `ended_pid`:
+            // `kobj`'s files and mappings of it go too, #1493.)
+            crate::win32::kobj::with(|k| {
+                k.end(pid, 0);
+                k.close_all(pid);
+            });
         }
     }
 }
