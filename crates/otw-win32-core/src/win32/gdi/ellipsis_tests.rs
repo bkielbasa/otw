@@ -55,6 +55,13 @@ fn unquote(quoted: &str) -> Vec<u16> {
 /// A DC on a white 640 x 160 section with the probe's font `name`
 /// selected, black text, transparent.
 fn probe_dc(ctx: &ApiContext, memory: &mut Reads, name: &str) -> u32 {
+    probe_dc_rows(ctx, memory, name, 160)
+}
+
+/// `probe_dc` on a section of `rows` rows: the replays compare strings and
+/// rectangles, not ink, so they draw on a thin one (the ink is what
+/// costs).
+fn probe_dc_rows(ctx: &ApiContext, memory: &mut Reads, name: &str, rows: usize) -> u32 {
     let (face, height, weight, italic) = match name {
         "tahoma" => ("Tahoma", -11, 400, 0),
         "segoe" => ("Segoe UI", -12, 400, 0),
@@ -69,7 +76,7 @@ fn probe_dc(ctx: &ApiContext, memory: &mut Reads, name: &str) -> u32 {
     logfont[23] = 1;
     logfont[28..28 + face.len()].copy_from_slice(face.as_bytes());
     memory.write_bytes(LOGFONT, &logfont);
-    let (dc, _) = section_dc(ctx, memory, 640, &vec![0x00FF_FFFF; 640 * 160], BITS);
+    let (dc, _) = section_dc(ctx, memory, 640, &vec![0x00FF_FFFF; 640 * rows], BITS);
     let font = gdi(ctx, memory, "CreateFontIndirectA", &[LOGFONT]);
     gdi(ctx, memory, "SelectObject", &[dc, font]);
     gdi(ctx, memory, "SetBkMode", &[dc, 1]);
@@ -173,17 +180,47 @@ fn ours_dta(ctx: &ApiContext, memory: &mut Reads, dc: u32, text: &[u16], key: &s
 }
 
 /// Which lines OTW does not give as Windows does, by flag set; the
-/// first few of each.
-fn replay(only: impl Fn(&str) -> bool) -> (usize, BTreeMap<String, Vec<String>>) {
+/// first few of each. The four fonts' sections replay on a thread each,
+/// every one with a context of its own.
+fn replay(only: impl Fn(&str) -> bool + Sync) -> (usize, BTreeMap<String, Vec<String>>) {
+    let mut sections: Vec<&str> = Vec::new();
+    let mut start = None;
+    let mut at = 0;
+    for line in WINDOWS_1496.split_inclusive('\n') {
+        if line.starts_with("font ") {
+            sections.extend(start.map(|s| &WINDOWS_1496[s..at]));
+            start = Some(at);
+        }
+        at += line.len();
+    }
+    sections.extend(start.map(|s| &WINDOWS_1496[s..]));
+    let only = &only;
+    let results: Vec<_> = ::std::thread::scope(|scope| {
+        let handles: Vec<_> = sections.iter().map(|&section| scope.spawn(move || replay_section(section, only))).collect();
+        handles.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    let mut matched = 0;
+    let mut misses: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for (m, found) in results {
+        matched += m;
+        for (group, lines) in found {
+            misses.entry(group).or_default().extend(lines);
+        }
+    }
+    (matched, misses)
+}
+
+/// One font's lines of the replay.
+fn replay_section(section: &str, only: &dyn Fn(&str) -> bool) -> (usize, BTreeMap<String, Vec<String>>) {
     let (ctx, mut memory) = setup();
     let mut strings: Vec<Vec<u16>> = Vec::new();
     let (mut dc, mut line_height, mut matched) = (0, 0, 0);
     let mut misses: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    for line in WINDOWS_1496.lines() {
+    for line in section.lines() {
         let parts: Vec<&str> = line.split(' ').collect();
         match parts[0] {
             "font" => {
-                dc = probe_dc(&ctx, &mut memory, parts[1]);
+                dc = probe_dc_rows(&ctx, &mut memory, parts[1], 20);
                 line_height = parts[3].parse().unwrap();
                 strings.clear();
             }
