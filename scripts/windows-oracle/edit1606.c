@@ -133,7 +133,7 @@ static const char *g_kind(WPARAM p) {
 }
 
 static LRESULT CALLBACK g_sub(HWND h, UINT m, WPARAM w, LPARAM l) {
-    if (m != EM_GETSEL && m != CB_GETEDITSEL)
+    if (m != EM_GETSEL && m != CB_GETEDITSEL && m != SBM_GETRANGE)
         return g_wide ? CallWindowProcW(g_orig, h, m, w, l) : CallWindowProcA(g_orig, h, m, w, l);
     DWORD iw = w ? *(DWORD *)w : 0, il = l ? *(DWORD *)l : 0;
     LRESULT r;
@@ -313,7 +313,129 @@ static void round1608h(void) {
     h_sign();
 }
 
-int main(void) {
+/* Round i1678 (#1678): EM_GETSEL, CB_GETEDITSEL and SBM_GETRANGE with
+ * wParam, lParam, both or neither 0, by SendMessage and
+ * SendMessageTimeout (SMTO_NORMAL, 5 s), to a window of the sender's own
+ * thread (THREAD same) and of another thread of the process (THREAD
+ * other, whose loop is GetMessageW), each in the window's form: a
+ * subclassed EDIT and COMBOBOX (MODE pass), a window of the program's own
+ * class (MODE own, as in round h1608) and a subclassed SCROLLBAR whose
+ * subclass answers SBM_GETRANGE itself (MODE own: it writes 7 and 9 and
+ * answers 0x12345678, never calling the control with a NULL pointer).
+ * Lines as round g1608's with the thread and sender first:
+ *   i THREAD SENDER FORM CTRL MSG MODE wp=SW lp=SL: ...
+ * Run alone by `edit1606.exe i1678`. */
+#define I_MAKE (WM_APP + 1)
+#define I_KILL (WM_APP + 2)
+static HANDLE i_done;
+static HWND i_win, i_top;
+static DWORD i_tid;
+
+static HWND i_make(HWND parent, int wide, int what) {
+    HWND h;
+    if (what == 2) {
+        g_orig = wide ? DefWindowProcW : DefWindowProcA;
+        return wide ? CreateWindowExW(0, L"H1608W", L"", WS_CHILD, 0, 0, 10, 10, parent, 0, inst, 0)
+                    : CreateWindowExA(0, "H1608A", "", WS_CHILD, 0, 0, 10, 10, parent, 0, inst, 0);
+    }
+    if (what == 3) {
+        h = wide ? CreateWindowExW(0, L"SCROLLBAR", L"", WS_CHILD | WS_VISIBLE | SBS_HORZ, 10, 200, 160, 16, parent, 0, inst, 0)
+                 : CreateWindowExA(0, "SCROLLBAR", "", WS_CHILD | WS_VISIBLE | SBS_HORZ, 10, 200, 160, 16, parent, 0, inst, 0);
+        SendMessageW(h, SBM_SETRANGE, 3, 77);
+    } else {
+        wchar_t wt[] = L"Hello 1608 world";
+        h = wide ? CreateWindowExW(0, what ? L"COMBOBOX" : L"EDIT", what ? L"" : wt,
+                       WS_CHILD | WS_VISIBLE | (what ? CBS_DROPDOWN | CBS_AUTOHSCROLL : ES_AUTOHSCROLL), 10, 80, 160, 100, parent, 0, inst, 0)
+                 : CreateWindowExA(0, what ? "COMBOBOX" : "EDIT", what ? "" : "Hello 1608 world",
+                       WS_CHILD | WS_VISIBLE | (what ? CBS_DROPDOWN | CBS_AUTOHSCROLL : ES_AUTOHSCROLL), 10, 80, 160, 100, parent, 0, inst, 0);
+        if (what) {
+            if (wide) SetWindowTextW(h, wt); else SetWindowTextA(h, "Hello 1608 world");
+        }
+        g_select(h, what, 2, 5);
+    }
+    g_orig = wide ? (WNDPROC)SetWindowLongPtrW(h, GWLP_WNDPROC, (LONG_PTR)g_sub)
+                  : (WNDPROC)SetWindowLongPtrA(h, GWLP_WNDPROC, (LONG_PTR)g_sub);
+    return h;
+}
+
+static DWORD WINAPI i_thread(void *unused) {
+    MSG msg;
+    (void)unused;
+    i_top = CreateWindowExW(0, L"Edit1606Top", L"edit1606 i", WS_OVERLAPPEDWINDOW | WS_VISIBLE, 60, 60, 300, 260, 0, 0, inst, 0);
+    PeekMessageW(&msg, 0, 0, 0, PM_NOREMOVE);
+    SetEvent(i_done);
+    while (GetMessageW(&msg, 0, 0, 0) > 0) {
+        if (!msg.hwnd && msg.message == I_MAKE) {
+            i_win = i_make(i_top, (int)msg.wParam, (int)msg.lParam);
+            SetEvent(i_done);
+        } else if (!msg.hwnd && msg.message == I_KILL) {
+            DestroyWindow((HWND)msg.lParam);
+            SetEvent(i_done);
+        } else {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    }
+    DestroyWindow(i_top);
+    return 0;
+}
+
+static void i_case(int other, int sender, int wide, int what) {
+    static const char *const whats[] = { "edit", "combo", "plain", "scroll" };
+    static const char *const msgs[] = { "EM_GETSEL", "CB_GETEDITSEL", "EM_GETSEL", "SBM_GETRANGE" };
+    static const UINT ids[] = { EM_GETSEL, CB_GETEDITSEL, EM_GETSEL, SBM_GETRANGE };
+    for (int k = 0; k < 4; k++) {
+        HWND h;
+        g_wide = wide;
+        g_own = what >= 2;
+        if (other) {
+            PostThreadMessageW(i_tid, I_MAKE, wide, what);
+            WaitForSingleObject(i_done, INFINITE);
+            h = i_win;
+        } else {
+            h = i_make(top, wide, what);
+        }
+        g_sw = g_sl = 0xDEAD;
+        strcpy(g_log, "sub none");
+        WPARAM w = (k & 1) ? (WPARAM)&g_sw : 0;
+        LPARAM l = (k & 2) ? (LPARAM)&g_sl : 0;
+        LRESULT r;
+        DWORD_PTR out = 0;
+        if (sender == 0)
+            r = wide ? SendMessageW(h, ids[what], w, l) : SendMessageA(h, ids[what], w, l);
+        else {
+            LRESULT ok = wide ? SendMessageTimeoutW(h, ids[what], w, l, SMTO_NORMAL, 5000, &out)
+                              : SendMessageTimeoutA(h, ids[what], w, l, SMTO_NORMAL, 5000, &out);
+            r = ok ? (LRESULT)out : -999;
+        }
+        printf("i %s %s %s %s %s %s wp=%s lp=%s: %s res=%Ix s=%08lx e=%08lx\n", other ? "other" : "same",
+            sender ? "SendMessageTimeout" : "SendMessage", wide ? "W" : "A", whats[what], msgs[what], g_own ? "own" : "pass",
+            w ? "p" : "0", l ? "p" : "0", g_log, (ULONG_PTR)r, g_sw, g_sl);
+        if (other) {
+            PostThreadMessageW(i_tid, I_KILL, 0, (LPARAM)h);
+            WaitForSingleObject(i_done, INFINITE);
+        } else {
+            DestroyWindow(h);
+        }
+    }
+}
+
+static void round1678i(void) {
+    h_make(1, 2);
+    DestroyWindow(GetDlgItem(top, 1608));
+    i_done = CreateEventW(0, FALSE, FALSE, 0);
+    HANDLE t = CreateThread(0, 0, i_thread, 0, 0, &i_tid);
+    WaitForSingleObject(i_done, INFINITE);
+    for (int other = 0; other < 2; other++)
+        for (int sender = 0; sender < 2; sender++)
+            for (int wide = 1; wide >= 0; wide--)
+                for (int what = 0; what < 4; what++)
+                    i_case(other, sender, wide, what);
+    PostThreadMessageW(i_tid, WM_QUIT, 0, 0);
+    WaitForSingleObject(t, 5000);
+}
+
+int main(int argc, char **argv) {
     inst = GetModuleHandleW(0);
     setvbuf(stdout, 0, _IONBF, 0);
     WNDCLASSW wc = {0};
@@ -328,6 +450,11 @@ int main(void) {
     SetForegroundWindow(top);
     spin(200);
     printf("foreground=%d\n", GetForegroundWindow() == top);
+    if (argc > 1 && strcmp(argv[1], "i1678") == 0) {
+        round1678i();
+        printf("done1678i\n");
+        return 0;
+    }
     static wchar_t single[128], multi[1024];
     for (int i = 0; i < 72; i++) single[i] = L"abcdefghijklmnopqrstuvwxyz0123456789"[i % 36];
     wchar_t *p = multi;

@@ -7,6 +7,10 @@ use crate::platform::prelude::*;
 
 use super::*;
 
+#[cfg(test)]
+#[path = "send_tests.rs"]
+mod tests;
+
 // ── Messaging ────────────────────────────────────────────────────────────
 
 /// Call a window procedure. Rust-backed procedures are dispatched directly;
@@ -406,6 +410,45 @@ pub fn write_send_result(memory: &mut dyn GuestMemory, at: u32, result: u64) {
     }
 }
 
+/// EM_GETSEL, CB_GETEDITSEL and SBM_GETRANGE: the messages whose window
+/// procedure gets two DWORDs of the system's (4 bytes apart, wParam and
+/// lParam) whatever the sender gave, when SendMessageTimeout sends them or
+/// they go to a window of another thread (SendMessage too); SendMessage to
+/// a window of the sender's own thread gives the sender's as they are
+/// (edit1606.c rounds h1608 and i1678, runs 51331665017 and 51378763830,
+/// #1608, #1678).
+pub fn gets_two_dwords(message: u32) -> bool {
+    matches!(message, 0x00B0 | 0x0140 | 0x00E3)
+}
+
+/// `deliver(wParam, lParam)` with two DWORDs of the system's for the
+/// sender's `wparam` and `lparam` ([`gets_two_dwords`]); what the
+/// procedure wrote there reaches those of the sender's that are not NULL
+/// (the others are left), when `wanted` still says so after it returned
+/// (not: the sender stopped waiting). The procedure's result.
+pub fn through_two_dwords(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    (wparam, lparam): (u32, u32),
+    deliver: impl FnOnce(&mut dyn GuestMemory, u32, u32) -> u32,
+    wanted: impl FnOnce() -> bool,
+) -> u32 {
+    let Some(at) = ctx.shared.borrow_mut().heap.alloc(8).filter(|&at| at != 0) else {
+        return deliver(memory, wparam, lparam);
+    };
+    let _ = memory.write_bytes(at, &[0; 8]);
+    let result = deliver(memory, at, at + 4);
+    if wanted() {
+        for (to, from) in [(wparam, at), (lparam, at + 4)] {
+            if let (true, Some(value)) = (to != 0, memory.read_u32(from)) {
+                let _ = memory.write_u32(to, value);
+            }
+        }
+    }
+    ctx.shared.borrow_mut().heap.free(at);
+    result
+}
+
 /// SendNotifyMessageA/W to a window of another thread (#847): the window's
 /// thread carries it out when it next looks for messages, and nobody
 /// waits for it. Whether it went that way (not: the caller's own window,
@@ -686,14 +729,27 @@ pub fn deliver_sent(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
         }
         let result = if is_window(ctx, entry.hwnd) {
             let name = if entry.wide { "SendMessageW" } else { "SendMessageA" };
-            let args = [entry.hwnd, entry.message, entry.wparam, entry.lparam];
             ctx.shared.borrow_mut().gui.foreign_send = me;
             // (As the sender's call in progress would relay them: a 64-bit
             // program's parameters reach the procedure and the hooks whole.)
-            let relayed = [u64::from(entry.hwnd), u64::from(entry.message), entry.whole.0, entry.whole.1];
-            let result = crate::win32::x64::with_whole(ctx, &relayed, || {
-                crate::win32::dispatch_with_memory(ctx, memory, "USER32.dll", ImportName::named(name), &args, 0).map(|o| o.value).unwrap_or(0)
-            });
+            let deliver = |memory: &mut dyn GuestMemory, wparam: u32, lparam: u32| {
+                let args = [entry.hwnd, entry.message, wparam, lparam];
+                let whole = if (wparam, lparam) == (entry.wparam, entry.lparam) { (entry.whole.0, entry.whole.1) } else { (u64::from(wparam), u64::from(lparam)) };
+                let relayed = [u64::from(entry.hwnd), u64::from(entry.message), whole.0, whole.1];
+                crate::win32::x64::with_whole(ctx, &relayed, || {
+                    crate::win32::dispatch_with_memory(ctx, memory, "USER32.dll", ImportName::named(name), &args, 0).map(|o| o.value).unwrap_or(0)
+                })
+            };
+            // EM_GETSEL, CB_GETEDITSEL and SBM_GETRANGE from another
+            // thread, by SendMessage or SendMessageTimeout: two DWORDs of
+            // the system's, the sender's (when it still waits) filled from
+            // them (edit1606.c round i1678, run 51378763830, #1678).
+            let result = if gets_two_dwords(entry.message) && !entry.notify && entry.callback.is_none() {
+                let waits = || ctx.shared.borrow().gui.sent.iter().any(|s| s.id == entry.id && s.remote == 0 && s.result.is_none());
+                through_two_dwords(ctx, memory, (entry.wparam, entry.lparam), &deliver, waits)
+            } else {
+                deliver(memory, entry.wparam, entry.lparam)
+            };
             ctx.shared.borrow_mut().gui.foreign_send = 0;
             result
         } else {
