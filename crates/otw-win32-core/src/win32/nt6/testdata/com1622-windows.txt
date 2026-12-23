@@ -289,4 +289,29 @@ mta implicit-gone apt hr=800401f0 t=-1 q=0 token hr=800401f0
 mta dead gone-before refs=1
 mta dead gone-before unmarshal hr=00000000 p=other call hr=80010108 release=0
 mta dead gone-after unmarshal hr=00000000 p=other alive-call hr=00000000 ran=other refs-at-end=1 call hr=80010108 qi hr=80010108 release=0
+cbk mta-sta enumvariant/3 ret=00000000 hr=00000000 ran=owner apt=sta q=0 callertid hr=00000000 tid=none proc=other token=owner param=same fields=1 took=short
+cbk mta-sta enumvariant/3 ret=00041622 hr=00041622 ran=owner apt=sta q=0 callertid hr=00000000 tid=none proc=other token=owner param=same fields=1 took=short
+cbk mta-sta enumvariant/3 ret=80041622 hr=80041622 ran=owner apt=sta q=0 callertid hr=00000000 tid=none proc=other token=owner param=same fields=1 took=short
+cbk mta-sta noreentrancy/5 ret=00000000 hr=00000000 ran=owner apt=sta q=0 callertid hr=00000000 tid=none proc=other token=owner param=same fields=1 took=short
+cbk mta-sta unknown/0 ret=00000000 hr=00000000 ran=owner apt=sta q=0 callertid hr=00000000 tid=none proc=other token=owner param=same fields=1 took=short
+cbk mta-sta unknown/2 ret=00000000 hr=00000000 ran=owner apt=sta q=0 callertid hr=00000000 tid=none proc=other token=owner param=same fields=1 took=short
+cbk mta-sta unknown/5 ret=00000000 hr=00000000 ran=owner apt=sta q=0 callertid hr=00000000 tid=none proc=other token=owner param=same fields=1 took=short
+cbk mta-sta dispatch/6 ret=00000000 hr=00000000 ran=owner apt=sta q=0 callertid hr=00000000 tid=none proc=other token=owner param=same fields=1 took=short
+cbk mta-sta custom/3 ret=00000000 hr=00000000 ran=owner apt=sta q=0 callertid hr=00000000 tid=none proc=other token=owner param=same fields=1 took=short
+cbk mta-sta info qi=00000000 apt hr=00000000 t=1 thread hr=00000000 t=0 unknown hr=00000000 is-token=1
+cbk sta-sta enumvariant/3 ret=00000000 hr=00000000 ran=owner apt=sta q=0 callertid hr=00000000 tid=caller proc=other token=owner param=same fields=1 took=short
+cbk sta-sta info qi=00000000 apt hr=00000000 t=0 thread hr=00000000 t=1 unknown hr=00000000 is-token=1
+cbk none-sta enumvariant/3 ret=00000000 hr=00000000 ran=owner apt=sta q=0 callertid hr=00000000 tid=none proc=other token=owner param=same fields=1 took=short
+cbk sta-mta enumvariant/3 ret=00000000 hr=00000000 ran=other apt=mta q=0 callertid hr=00000000 tid=caller proc=other token=owner param=same fields=1 took=short
+cbk sta-mta info qi=00000000 apt hr=00000000 t=0 thread hr=00000000 t=1 unknown hr=00000000 is-token=1
+cbk mta-mta enumvariant/3 ret=00000000 hr=00000000 ran=caller apt=mta q=0 callertid hr=00000000 tid=none proc=same token=caller param=same fields=1 took=short
+cbk implicit-mta enumvariant/3 ret=00000000 hr=00000000 ran=caller apt=mta q=1 callertid hr=00000000 tid=none proc=same token=caller param=same fields=1 took=short
+cbk late enumvariant/3 ret=00000000 hr=00000000 ran=owner apt=sta q=0 callertid hr=00000000 tid=none proc=other token=owner param=same fields=1 took=long
+cbk ended enumvariant/3 ret=00000000 hr=80010108 ran=none apt=sta q=0 callertid hr=00000000 tid=none proc=other token=none param=none fields=0 took=short
+cbk ended info qi=00000000 apt hr=00000000 t=1 thread hr=00000000 t=0 unknown hr=00000000 is-token=1
+cbk uninit-callback enumvariant/3 ret=00000000 hr=80010108 ran=none apt=sta q=0 callertid hr=00000000 tid=none proc=other token=none param=none fields=0 took=long
+cbk uninit-call unmarshal hr=00000000 p=other call hr=80010108 ran=none took=long refs=1 release=0
+cbk no-mta after-uninit apt hr=800401f0 t=-1 q=0 token hr=800401f0 token=none reinit-mta=00000000
+cbk with-mta after-uninit apt hr=00000000 t=1 q=1 token hr=00000000 token=mta reinit-mta=00000000
+cbk git register hr=00000000 refs=2 refs-at-end=1 get hr=80070057 p=null revoke hr=80070057 refs=1
 done

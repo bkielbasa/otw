@@ -227,6 +227,9 @@ pub fn release_direct(memory: &mut dyn GuestMemory, object: u64) {
 }
 
 pub fn add_ref_direct(memory: &mut dyn GuestMemory, object: u64) {
+    if object == 0 {
+        return;
+    }
     let add_ref = method(memory, object, 1);
     let _ = memory.call_guest_at(add_ref, &[object]);
 }
@@ -265,6 +268,9 @@ pub fn identity_of(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u64) 
 /// and identity. None when `object` is no proxy.
 pub fn remarshal(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u64, iid: &[u8; 16]) -> Option<Result<(u64, u32, u64), u64>> {
     let proxy = get(ctx, object)?;
+    if proxy.real == 0 {
+        return Some(Err(cut(ctx, &proxy)));
+    }
     if !psreg::has_marshaller(ctx, iid) {
         return Some(Err(psreg::REGDB_E_IIDNOTREG));
     }
@@ -351,6 +357,20 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         0 => query(ctx, memory, this, proxy, arg(1), arg(2)),
         1 => add_ref(ctx, this),
         2 => release(ctx, memory, this),
+        // Of an apartment that ended (#1674).
+        _ if proxy.real == 0 => {
+            // (A call made before it ended, made again: its copies go.)
+            let me = memory.current_thread();
+            let pending = {
+                let mut shared = ctx.shared.borrow_mut();
+                let list = &mut shared.ext.get_mut::<Proxies>().pending;
+                list.iter().position(|p| p.thread == me && p.this == this && p.slot == slot).map(|index| list.remove(index).prepared)
+            };
+            if let Some(prepared) = pending {
+                proxyargs::discard(ctx, memory, prepared);
+            }
+            cut(ctx, &proxy)
+        }
         _ => {
             let function = method(memory, proxy.real, slot as u32);
             let count = if memory.ptr_size() == 8 { READ } else { pops.min(READ) };
@@ -436,6 +456,10 @@ fn query(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u64, proxy: Proxy
         write_ptr(memory, out, 0);
         return E_NOINTERFACE;
     }
+    if proxy.real == 0 {
+        write_ptr(memory, out, 0);
+        return cut(ctx, &proxy);
+    }
     // The object asked in its apartment (the caller's riid and out
     // pointer: the call made again after its thread came off the CPU finds
     // it on its way).
@@ -489,14 +513,38 @@ fn release(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u64) -> u64 {
         }
         *proxy
     };
-    let function = method(memory, proxy.real, 2);
-    if apartment::call_in(ctx, memory, proxy.owner, function, &[proxy.real], &[]) == Ended::Again {
-        return 0;
+    // (A proxy of an apartment that ended holds no reference.)
+    if proxy.real != 0 {
+        let function = method(memory, proxy.real, 2);
+        if apartment::call_in(ctx, memory, proxy.owner, function, &[proxy.real], &[]) == Ended::Again {
+            return 0;
+        }
     }
     let mut shared = ctx.shared.borrow_mut();
     shared.ext.get_mut::<Proxies>().proxies.remove(&this);
     shared.heap.free(this as u32);
     0
+}
+
+/// What a call through a proxy of an apartment that ended answers: as a
+/// call into it does (RPC_E_SERVER_DIED_DNE once its thread is gone),
+/// RPC_E_DISCONNECTED while it is not there.
+fn cut(ctx: &ApiContext, proxy: &Proxy) -> u64 {
+    apartment::gone(ctx, proxy.owner).unwrap_or(Ended::Disconnected).failure()
+}
+
+/// Apartment `apartment` ended (#1674): the proxies of its objects let
+/// their references go (on its thread, which ends it) and fail their calls
+/// from now on.
+pub fn disconnect(ctx: &ApiContext, memory: &mut dyn GuestMemory, apartment: u32) {
+    let held: Vec<u64> = {
+        let mut shared = ctx.shared.borrow_mut();
+        let Some(proxies) = shared.ext.find_mut::<Proxies>() else { return };
+        proxies.proxies.values_mut().filter(|p| p.owner == apartment && p.real != 0).map(|p| std::mem::take(&mut p.real)).collect()
+    };
+    for real in held {
+        release_direct(memory, real);
+    }
 }
 
 #[cfg(test)]

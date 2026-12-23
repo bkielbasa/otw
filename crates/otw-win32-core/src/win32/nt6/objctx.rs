@@ -5,20 +5,20 @@
 //! .NET code asks for it (#466: UIAutomationCore's reserved values for
 //! WPF's automation peers).
 //!
-//! OTW runs every object in the process, so each context is a token and
-//! little more: one per single-threaded apartment (per thread) and one for
-//! the multithreaded apartment, which a thread outside any apartment joins
-//! implicitly once some thread has made it. Its interfaces are those
-//! Windows' answers but IMarshal (OTW marshals nothing between
-//! apartments): IObjContext (which is the object's IUnknown),
-//! IContextCallback (whose callback runs at once: the caller is in the
-//! context already) and IComThreadingInfo.
+//! Each context is a token and little more: one per single-threaded
+//! apartment (per thread) and one for the multithreaded apartment, which a
+//! thread outside any apartment joins implicitly once some thread has made
+//! it. Its interfaces are those Windows' answers but IMarshal:
+//! IObjContext (which is the object's IUnknown), IContextCallback (whose
+//! callback runs in the context's apartment, #1674) and
+//! IComThreadingInfo (which answers for the calling thread).
 
 #[allow(unused_imports)]
 use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
+use super::apartment::Ended;
 use crate::win32::{ApiContext, GuestMemory};
 
 const S_OK: u64 = 0;
@@ -230,31 +230,45 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 "AddRef" => add_ref(ctx, object, 1),
                 "Release" => add_ref(ctx, object, -1),
                 // (callback, its data, interface, method, object): the
-                // caller is in the context, so the callback runs now, its
-                // HRESULT the call's.
+                // callback called with its data in the context's apartment
+                // (#1674, the `cbk` lines): at once when the caller is in
+                // it, else there, the caller waiting as for a call through
+                // a proxy; whatever the interface and method. Its HRESULT
+                // is the call's; of an apartment that ended,
+                // RPC_E_DISCONNECTED.
                 "ContextCallback" => {
                     if a[1] == 0 {
                         return Some(E_INVALIDARG);
                     }
-                    memory.call_guest_at(a[1], &[a[2]]).map(|hr| hr & 0xFFFF_FFFF).unwrap_or(E_INVALIDARG)
+                    match super::apartment::call_in(ctx, memory, apartment, a[1], &[a[2]], &[]) {
+                        Ended::Done(hr) => hr & 0xFFFF_FFFF,
+                        // (Made again when the thread is back.)
+                        Ended::Again => 0,
+                        Ended::Died | Ended::Disconnected => super::apartment::RPC_E_DISCONNECTED,
+                    }
                 }
-                // APTTYPE_STA 0 (APTTYPE_MAINSTA 3 on the process's first
-                // thread), APTTYPE_MTA 1.
+                // The calling thread's apartment, not the context's (the
+                // `cbk ... info` lines): APTTYPE_STA 0 (APTTYPE_MAINSTA 3
+                // on the process's first thread), APTTYPE_MTA 1.
                 "GetCurrentApartmentType" => {
-                    let kind = if apartment == MTA {
-                        1
-                    } else if crate::win32::sync::is_main_thread(ctx, apartment) {
-                        3
-                    } else {
-                        0
+                    let kind = match super::apartment::apartment_type(ctx, memory.current_thread()) {
+                        Some((kind, _)) => kind,
+                        None if apartment == MTA => 1,
+                        None if crate::win32::sync::is_main_thread(ctx, apartment) => 3,
+                        None => 0,
                     };
                     let _ = memory.write_bytes_at(a[1], &u32::to_le_bytes(kind));
                     S_OK
                 }
                 // THDTYPE_BLOCKMESSAGES 0 in the multithreaded apartment,
-                // THDTYPE_PROCESSMESSAGES 1 in a single-threaded one.
+                // THDTYPE_PROCESSMESSAGES 1 in a single-threaded one (the
+                // calling thread's).
                 "GetCurrentThreadType" => {
-                    let _ = memory.write_bytes_at(a[1], &u32::to_le_bytes(u32::from(apartment != MTA)));
+                    let sta = match super::apartment::apartment_type(ctx, memory.current_thread()) {
+                        Some((kind, _)) => kind != 1,
+                        None => apartment != MTA,
+                    };
+                    let _ = memory.write_bytes_at(a[1], &u32::to_le_bytes(u32::from(sta)));
                     S_OK
                 }
                 // Context properties and logical thread IDs: none kept.

@@ -630,10 +630,20 @@ fn unmarshal_from(ctx: &ApiContext, memory: &mut dyn GuestMemory, stream: u64, w
     let Some(entry) = ctx.shared.borrow_mut().ext.get_mut::<Marshalled>().entries.get(&id).copied() else {
         return Err(CO_E_OBJNOTCONNECTED);
     };
+    let normal = entry.flags & 3 == MSHLFLAGS_NORMAL;
+    // Of an apartment that ended (its reference let go): a proxy whose
+    // calls fail (#1674).
+    if entry.interface == 0 {
+        if normal {
+            ctx.shared.borrow_mut().ext.get_mut::<Marshalled>().entries.remove(&id);
+        }
+        let proxy = super::proxy::add(ctx, memory, super::proxy::Proxy::new(0, target, entry.apartment, entry.identity));
+        let _ = put_ptr(memory, out, proxy);
+        return Ok(if proxy == 0 { E_OUTOFMEMORY } else { S_OK });
+    }
     // Had in another apartment: a proxy, its calls run in the object's
     // (#1622).
     if super::apartment::here(ctx, memory) != entry.apartment {
-        let normal = entry.flags & 3 == MSHLFLAGS_NORMAL;
         if let Some((hr, proxy)) = super::proxy::unmarshalled(ctx, memory, entry.interface, entry.identity, entry.apartment, &iid, &target, normal) {
             if normal {
                 ctx.shared.borrow_mut().ext.get_mut::<Marshalled>().entries.remove(&id);
@@ -646,11 +656,25 @@ fn unmarshal_from(ctx: &ApiContext, memory: &mut dyn GuestMemory, stream: u64, w
     let _ = put_ptr(memory, out, interface);
     // A normal marshal is had once: its entry and reference go, whether
     // the interface was there or not.
-    if entry.flags & 3 == MSHLFLAGS_NORMAL {
+    if normal {
         ctx.shared.borrow_mut().ext.get_mut::<Marshalled>().entries.remove(&id);
         release(ctx, memory, entry.interface);
     }
     Ok(if hr == S_OK && interface == 0 { E_NOINTERFACE } else { hr })
+}
+
+/// Apartment `apartment` ended (#1674): the references its marshalled
+/// data holds are let go; the data still unmarshals, to a proxy whose
+/// calls fail.
+pub fn disconnect(ctx: &ApiContext, memory: &mut dyn GuestMemory, apartment: u32) {
+    let held: Vec<u64> = {
+        let mut shared = ctx.shared.borrow_mut();
+        let table = shared.ext.get_mut::<Marshalled>();
+        table.entries.values_mut().filter(|e| e.apartment == apartment && e.interface != 0).map(|e| std::mem::take(&mut e.interface)).collect()
+    };
+    for interface in held {
+        release(ctx, memory, interface);
+    }
 }
 
 /// CoReleaseMarshalData(stream).

@@ -11,23 +11,21 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::*;
-use crate::win32::nt6::apartment_world::{iid, World, OUT, OUT2};
+use crate::win32::nt6::apartment_world::{iid, World, OUT, OUT2, SEEN};
 
-const OWNER: u32 = 11;
-const CALLER: u32 = 12;
-const JOINED: u32 = 13;
-const SECOND: u32 = 14;
-/// Where the probe's callee writes what it asks.
-const SEEN: u64 = 0x880;
+pub(super) const OWNER: u32 = 11;
+pub(super) const CALLER: u32 = 12;
+pub(super) const JOINED: u32 = 13;
+pub(super) const SECOND: u32 = 14;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Joins {
+pub(super) enum Joins {
     Sta,
     Mta,
     Nothing,
 }
 
-fn join(w: &mut World, thread: u32, joins: Joins) {
+pub(super) fn join(w: &mut World, thread: u32, joins: Joins) {
     match joins {
         Joins::Sta => w.apartment(thread, true),
         Joins::Mta => w.apartment(thread, false),
@@ -35,7 +33,7 @@ fn join(w: &mut World, thread: u32, joins: Joins) {
     }
 }
 
-fn who(thread: u64) -> &'static str {
+pub(super) fn who(thread: u64) -> &'static str {
     match thread {
         0xAAAA => "untouched",
         t if t == u64::from(JOINED) => "joined",
@@ -46,7 +44,7 @@ fn who(thread: u64) -> &'static str {
     }
 }
 
-fn apt_name(kind: u64) -> &'static str {
+pub(super) fn apt_name(kind: u64) -> &'static str {
     match kind {
         0 => "sta",
         1 => "mta",
@@ -56,7 +54,7 @@ fn apt_name(kind: u64) -> &'static str {
     }
 }
 
-fn relation(p: u64, object: u64) -> &'static str {
+pub(super) fn relation(p: u64, object: u64) -> &'static str {
     match p {
         0xAAAA => "untouched",
         0 => "null",
@@ -67,12 +65,12 @@ fn relation(p: u64, object: u64) -> &'static str {
 
 /// The words of Windows' line `prefix` but those whose key is not in
 /// `keep`.
-fn windows(prefix: &str, keep: &[&str]) -> String {
+pub(super) fn windows(prefix: &str, keep: &[&str]) -> String {
     World::windows(prefix).split(' ').filter(|word| !word.contains('=') || keep.iter().any(|k| word.starts_with(&format!("{k}=")))).collect::<Vec<_>>().join(" ")
 }
 
 /// CoGetContextToken on `thread` (0: it failed).
-fn token_of(w: &mut World, thread: u32) -> u64 {
+pub(super) fn token_of(w: &mut World, thread: u32) -> u64 {
     let running = std::mem::replace(&mut w.thread, thread);
     w.put(SEEN, 0);
     let token = if w.api("CoGetContextToken", &[SEEN]) == 0 { w.get(SEEN) } else { 0 };
@@ -82,22 +80,13 @@ fn token_of(w: &mut World, thread: u32) -> u64 {
 
 /// The probe's object's GetClassID: what its thread sees (`see()`).
 fn see(w: &mut World, _kind: u64, _slot: u64, _args: &[u64]) -> Option<u64> {
-    let thread = w.thread;
-    let (kind, qualifier) = apartment_type(&w.ctx, thread).map_or((u64::MAX, 0), |(k, q)| (u64::from(k), u64::from(q)));
-    w.put(SEEN, 0xAAAA);
-    let caller_hr = w.api("CoGetCallerTID", &[SEEN]);
-    let caller = u64::from(w.memory.read_u32(SEEN as u32).unwrap());
-    let number = w.api("CoGetCurrentProcess", &[]);
-    let token = token_of(w, thread);
-    for (key, value) in [("tid", u64::from(thread)), ("apt", kind), ("q", qualifier), ("chr", caller_hr), ("ctid", caller), ("proc", number), ("token", token)] {
-        w.seen.insert(key, value);
-    }
+    w.see();
     None
 }
 
 /// GetClassID of `p`: the object itself called on this thread, a proxy
 /// through its apartment.
-fn class_id(w: &mut World, p: u64, object: u64) -> u64 {
+pub(super) fn class_id(w: &mut World, p: u64, object: u64) -> u64 {
     if p == object {
         crate::win32::nt6::typeinfo::call_method(w, p, 3, &[OUT2]).unwrap()
     } else {
@@ -107,7 +96,7 @@ fn class_id(w: &mut World, p: u64, object: u64) -> u64 {
 
 /// An object of `OWNER`'s apartment marshalled there (normal, in the
 /// process) on a stream of its own.
-fn marshalled(w: &mut World) -> (u64, u64) {
+pub(super) fn marshalled(w: &mut World) -> (u64, u64) {
     let running = std::mem::replace(&mut w.thread, OWNER);
     let object = w.object();
     let stream = w.stream();
@@ -117,7 +106,7 @@ fn marshalled(w: &mut World) -> (u64, u64) {
     (object, stream)
 }
 
-fn unmarshal(w: &mut World, thread: u32, stream: u64) -> (u64, u64) {
+pub(super) fn unmarshal(w: &mut World, thread: u32, stream: u64) -> (u64, u64) {
     let running = std::mem::replace(&mut w.thread, thread);
     w.put(OUT, 0xAAAA);
     let hr = w.api("CoUnmarshalInterface", &[stream, iid("persist"), OUT]);

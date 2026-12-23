@@ -105,7 +105,15 @@ pub struct World {
     pub seen: BTreeMap<&'static str, u64>,
     /// The threads CreateThread made (#1669: the MTA's).
     pub created: Vec<u32>,
+    /// A test's function at [`CALLBACK_ADDRESS`] (a context callback's,
+    /// #1674): what it returns.
+    pub callback: Option<fn(&mut World, &[u64]) -> u64>,
 }
+
+/// Where a test's plain function is (`World::callback`).
+pub const CALLBACK_ADDRESS: u32 = 0x7F00_0020;
+/// Where `World::see` writes what it asks.
+pub const SEEN: u64 = 0x880;
 
 /// The start routine of the MTA's threads, when the test gives the process
 /// one (#1669), and the first thread ID CreateThread gives.
@@ -116,7 +124,7 @@ impl World {
     pub fn new(ptr_size: u32) -> Self {
         let ctx = ApiContext::default();
         ctx.shared.borrow_mut().x64 = ptr_size == 8;
-        let mut world = Self { memory: Sparse::new(ptr_size), ctx, streams: BTreeMap::new(), objects: BTreeMap::new(), thread: 1, next: 0x5000_0000, xmm: [0; 4], floats: Vec::new(), hook: None, seen: BTreeMap::new(), created: Vec::new() };
+        let mut world = Self { memory: Sparse::new(ptr_size), ctx, streams: BTreeMap::new(), objects: BTreeMap::new(), thread: 1, next: 0x5000_0000, xmm: [0; 4], floats: Vec::new(), hook: None, seen: BTreeMap::new(), created: Vec::new(), callback: None };
         for kind in 1..=5 {
             for slot in 0..16 {
                 let at = VTABLES + kind as u32 * 0x100 + slot * ptr_size;
@@ -270,6 +278,24 @@ impl World {
         self.outcome(name, args)
     }
 
+    /// What the probe's `see()` records, asked on the running thread, in
+    /// `seen`: the thread, CoGetApartmentType's type (u64::MAX: none) and
+    /// qualifier, CoGetCallerTID's HRESULT and thread, CoGetCurrentProcess
+    /// and CoGetContextToken (0: none) (#1669, #1674).
+    pub fn see(&mut self) {
+        let thread = self.thread;
+        let (kind, qualifier) = crate::win32::nt6::apartment::apartment_type(&self.ctx, thread).map_or((u64::MAX, 0), |(k, q)| (u64::from(k), u64::from(q)));
+        self.put(SEEN, 0xAAAA);
+        let caller_hr = self.api("CoGetCallerTID", &[SEEN]);
+        let caller = u64::from(self.memory.read_u32(SEEN as u32).unwrap());
+        let number = self.api("CoGetCurrentProcess", &[]);
+        self.put(SEEN, 0);
+        let token = if self.api("CoGetContextToken", &[SEEN]) == 0 { self.get(SEEN) } else { 0 };
+        for (key, value) in [("tid", u64::from(thread)), ("apt", kind), ("q", qualifier), ("chr", caller_hr), ("ctid", caller), ("proc", number), ("token", token)] {
+            self.seen.insert(key, value);
+        }
+    }
+
     /// The probe's line `prefix` in Windows' output.
     pub fn windows(prefix: &str) -> &'static str {
         WINDOWS.lines().find(|l| l.starts_with(prefix)).unwrap_or_else(|| panic!("{prefix}"))
@@ -318,6 +344,10 @@ impl GuestMemory for World {
         self.call_guest_at(func, args).map(|value| (value, 0))
     }
     fn call_guest_at(&mut self, func: u64, args: &[u64]) -> Option<u64> {
+        if func == u64::from(CALLBACK_ADDRESS) {
+            let callback = self.callback?;
+            return Some(callback(self, args));
+        }
         if func == u64::from(CHANNEL_ADDRESS) {
             let ctx = self.ctx.clone();
             return crate::win32::nt6::apartment::call(&ctx, self, crate::win32::nt6::apartment::CHANNEL_PROC, args);

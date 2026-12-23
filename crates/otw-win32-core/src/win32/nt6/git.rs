@@ -175,6 +175,20 @@ fn revoke(ctx: &ApiContext, memory: &mut dyn GuestMemory, cookie: u32) -> u64 {
     S_OK
 }
 
+/// Apartment `apartment` ended (#1674, `cbk git`): its objects' entries
+/// are revoked, their references let go.
+pub fn disconnect(ctx: &ApiContext, memory: &mut dyn GuestMemory, apartment: u32) {
+    let gone: Vec<u64> = {
+        let mut shared = ctx.shared.borrow_mut();
+        let Some(table) = shared.ext.find_mut::<Table>() else { return };
+        let cookies: Vec<u32> = table.entries.iter().filter(|(_, e)| e.apartment == apartment).map(|(&c, _)| c).collect();
+        cookies.iter().filter_map(|c| table.entries.remove(c)).map(|e| e.unknown).collect()
+    };
+    for unknown in gone {
+        let _ = super::typeinfo::call_method(memory, unknown, 2, &[]);
+    }
+}
+
 /// GetInterfaceFromGlobal(cookie, riid, &out).
 fn get(ctx: &ApiContext, memory: &mut dyn GuestMemory, cookie: u32, riid: u64, out: u64) -> u64 {
     if out == 0 || riid == 0 {

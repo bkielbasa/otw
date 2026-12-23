@@ -96,6 +96,9 @@ pub struct Channel {
     /// last one given.
     numbers: BTreeMap<u32, u32>,
     last_number: u32,
+    /// CoInitialize(Ex) and OleInitialize calls each thread has not undone
+    /// with CoUninitialize yet.
+    inits: BTreeMap<u32, u32>,
 }
 
 /// How a call into another apartment ended.
@@ -105,7 +108,8 @@ pub enum Ended {
     Done(u64),
     /// The apartment's thread is gone.
     Died,
-    /// The apartment is no more, its thread (if any) alive: the
+    /// The apartment is no more, its thread (if any) alive: a
+    /// single-threaded one its thread left (CoUninitialize), the
     /// multithreaded one with no thread of the program left in it.
     Disconnected,
     /// The caller came off the CPU waiting: the call is made again when it
@@ -221,7 +225,71 @@ pub fn gone(ctx: &ApiContext, owner: u32) -> Option<Ended> {
     if owner == MTA {
         return (!mta_alive(ctx)).then_some(Ended::Disconnected);
     }
-    crate::win32::sync::thread_ended(ctx, owner).then_some(Ended::Died)
+    if crate::win32::sync::thread_ended(ctx, owner) {
+        return Some(Ended::Died);
+    }
+    // Its thread left it (CoUninitialize, #1674).
+    let joined = ctx.shared.borrow().nt.apartments.get(&owner).copied();
+    (joined != Some(0)).then_some(Ended::Disconnected)
+}
+
+/// CoInitialize(Ex) or OleInitialize on the calling thread: one more
+/// CoUninitialize ends its apartment.
+pub fn initialized(ctx: &ApiContext, thread: u32) {
+    *ctx.shared.borrow_mut().ext.get_mut::<Channel>().inits.entry(thread).or_insert(0) += 1;
+}
+
+/// CoUninitialize (OleUninitialize's too) on the calling thread (#1674,
+/// the `cbk` and `dead` lines): the last one for its CoInitialize(Ex)
+/// calls takes it out of its apartment (it is in the implicit MTA after,
+/// while there is one). A single-threaded apartment ends then, the
+/// multithreaded one when its last thread of the program leaves it: the
+/// calls waiting for it fail with RPC_E_DISCONNECTED (a callback of its
+/// context's too), the references its marshalled data, the proxies of its
+/// objects and the global interface table hold are let go (its data still
+/// unmarshals, to a proxy whose calls fail), its table entries revoked.
+pub fn uninitialize(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
+    let me = memory.current_thread();
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        let inits = &mut shared.ext.get_mut::<Channel>().inits;
+        match inits.get_mut(&me) {
+            Some(count) if *count > 1 => {
+                *count -= 1;
+                return;
+            }
+            _ => {
+                inits.remove(&me);
+            }
+        }
+    }
+    let Some(kind) = ctx.shared.borrow_mut().nt.apartments.remove(&me) else { return };
+    let apartment = if kind == 0 { me } else { MTA };
+    if apartment == MTA && mta_alive(ctx) {
+        return;
+    }
+    end_apartment(ctx, memory, apartment);
+}
+
+/// Apartment `apartment` is no more (its thread, or the MTA's last, is
+/// the running one).
+fn end_apartment(ctx: &ApiContext, memory: &mut dyn GuestMemory, apartment: u32) {
+    let callers: Vec<u32> = {
+        let mut shared = ctx.shared.borrow_mut();
+        let channel = shared.ext.get_mut::<Channel>();
+        let callers = channel.calls.iter().filter(|c| c.to == apartment && !c.taken).map(|c| c.from).collect();
+        channel.calls.retain(|c| c.to != apartment || c.taken);
+        callers
+    };
+    for caller in callers {
+        crate::win32::sync::wake(ctx, wake_key(caller), true);
+    }
+    super::marshal::disconnect(ctx, memory, apartment);
+    super::proxy::disconnect(ctx, memory, apartment);
+    super::git::disconnect(ctx, memory, apartment);
+    if apartment == MTA {
+        crate::win32::sync::wake(ctx, WORKERS_KEY, true);
+    }
 }
 
 /// The calling thread's channel window, made the first time: what an
@@ -526,3 +594,7 @@ pub fn workers(ctx: &ApiContext) -> Vec<u32> {
 #[cfg(test)]
 #[path = "apartment_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "apartment_end_tests.rs"]
+mod end_tests;

@@ -1095,6 +1095,8 @@ pub fn dispatch(
                     let apartment = if name == "CoInitializeEx" && args[1] & 2 == 0 { 1 } else { 0 };
                     let thread = memory.current_thread();
                     ctx.shared.borrow_mut().nt.apartments.entry(thread).or_insert(apartment);
+                    // (Each undone by a CoUninitialize, #1674.)
+                    crate::win32::nt6::apartment::initialized(ctx, thread);
                     if name == "OleInitialize" {
                         crate::win32::clipboard::ole_initialized(ctx);
                     }
@@ -1102,9 +1104,15 @@ pub fn dispatch(
                 }
                 "OleUninitialize" => {
                     crate::win32::clipboard::ole_uninitialized(ctx, memory);
+                    crate::win32::nt6::apartment::uninitialize(ctx, memory);
                     ok(0)
                 }
-                "CoUninitialize" | "CoFreeUnusedLibraries" => ok(0),
+                // The last one of the thread's ends its apartment (#1674).
+                "CoUninitialize" => {
+                    crate::win32::nt6::apartment::uninitialize(ctx, memory);
+                    ok(0)
+                }
+                "CoFreeUnusedLibraries" => ok(0),
                 "CoRegisterMessageFilter" => {
                     out(memory, w[1], 0);
                     ok(S_OK)
