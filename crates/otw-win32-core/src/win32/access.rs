@@ -11,8 +11,9 @@
 //!   (a BOOL) and SPI_GETMESSAGEDURATION (a ULONG of seconds); a NULL
 //!   pvParam fails the last two with ERROR_NOACCESS. Their SET actions
 //!   change what is answered; SPIF_UPDATEINIFILE keeps it, SPIF_SENDCHANGE
-//!   tells every top-level window WM_SETTINGCHANGE with wParam the SET
-//!   action and lParam an empty string.
+//!   with it tells every top-level window WM_SETTINGCHANGE with wParam the
+//!   SET action and lParam an empty string (`user::tell_setting_change`;
+//!   SPIF_SENDCHANGE alone tells nobody, spi1226).
 //! - High contrast also sends WM_SYSCOLORCHANGE, and the system colours
 //!   (GetSysColor) become those of the "High Contrast Black" scheme. The
 //!   visual style is off while it is on (uxtheme answers no theme and
@@ -48,7 +49,6 @@ pub const SPI_GETMESSAGEDURATION: u32 = 0x2016;
 pub const SPI_SETMESSAGEDURATION: u32 = 0x2017;
 
 const SPIF_UPDATEINIFILE: u32 = 1;
-const SPIF_SENDCHANGE: u32 = 2;
 
 /// HIGHCONTRAST's and STICKYKEYS' "on" flag.
 pub const HCF_HIGHCONTRASTON: u32 = 1;
@@ -286,7 +286,7 @@ pub fn apply(hkcu: &str, settings: Settings) -> Vec<u32> {
 /// sends after it), so frames and programs that follow the theme are
 /// drawn again.
 pub fn messages_for(action: u32) -> Vec<(u32, u32, Option<&'static str>)> {
-    let mut messages = vec![(WM_SETTINGCHANGE, action, Some(""))];
+    let mut messages = vec![(WM_SETTINGCHANGE, action, Some(crate::win32::user::setting_section(action)))];
     if action == SPI_SETHIGHCONTRAST {
         messages.push((WM_SYSCOLORCHANGE, 0, None));
         messages.push((WM_SETTINGCHANGE, 0, Some(crate::win32::theme::IMMERSIVE_COLOR_SET)));
@@ -359,6 +359,12 @@ pub fn tell(changes: &[u32]) {
     }
 }
 
+/// A unit test's program told programs of `changes` (SET actions).
+#[cfg(any(test, feature = "testing"))]
+pub fn note_told(changes: &[u32]) {
+    TEST_TOLD.with(|t| t.borrow_mut().extend_from_slice(changes));
+}
+
 /// What this unit test's thread told programs (the SET actions), taken.
 #[cfg(any(test, feature = "testing"))]
 pub fn test_told() -> Vec<u32> {
@@ -427,9 +433,10 @@ pub fn system_parameter(ctx: &ApiContext, memory: &mut dyn GuestMemory, action: 
     if flags & SPIF_UPDATEINIFILE != 0 {
         save("HKEY_CURRENT_USER", &changed);
     }
-    if flags & SPIF_SENDCHANGE != 0 {
-        // Windows tells even when the value was the same.
-        tell(&[action]);
+    // Windows tells even when the value was the same, and only when the
+    // change is kept too (spi1226: SPIF_SENDCHANGE alone told nobody).
+    if crate::win32::user::spi_tells(flags) {
+        crate::win32::user::tell_setting_change(ctx, memory, &[action]);
     }
     Some(1)
 }

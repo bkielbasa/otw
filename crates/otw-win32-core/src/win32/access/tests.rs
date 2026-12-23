@@ -126,12 +126,15 @@ fn a_programs_set_is_read_kept_and_told_as_its_flags_say() {
     assert!(!animation());
     let mask = crate::win32::registry::query(&format!("HKEY_CURRENT_USER\\{DESKTOP_KEY}"), "UserPreferencesMask").unwrap().1;
     assert_eq!(mask[4] & 0x02, 0);
-    // Sticky keys on through STICKYKEYS.
+    // Sticky keys on through STICKYKEYS: SPIF_SENDCHANGE alone tells
+    // nobody (spi1226), with SPIF_UPDATEINIFILE it does.
     memory.write_u32(0x3000, 8);
     memory.write_u32(0x3004, 0x1FF);
     assert_eq!(spi(&ctx, &mut memory, "SystemParametersInfoW", [SPI_SETSTICKYKEYS, 8, 0x3000, 2]), 1);
     assert!(sticky_keys());
-    assert_eq!(test_told(), [SPI_SETCLIENTAREAANIMATION, SPI_SETSTICKYKEYS]);
+    assert_eq!(test_told(), [SPI_SETCLIENTAREAANIMATION]);
+    assert_eq!(spi(&ctx, &mut memory, "SystemParametersInfoW", [SPI_SETSTICKYKEYS, 8, 0x3000, 3]), 1);
+    assert_eq!(test_told(), [SPI_SETSTICKYKEYS]);
     // Each wParam as Windows sent it, lParam "".
     for (phase, action) in [
         ("SPI_SETCLIENTAREAANIMATION flip", SPI_SETCLIENTAREAANIMATION),

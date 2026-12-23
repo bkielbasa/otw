@@ -46,6 +46,7 @@ mod geometry;
 mod painting;
 mod hover;
 mod iconmetrics;
+mod sysparams;
 mod send;
 mod hooks;
 mod invalidate;
@@ -65,7 +66,7 @@ mod resources;
 mod api;
 mod dispatch;
 mod scroll;
-pub use self::{geometry::*, painting::*, hover::*, iconmetrics::*, send::*, hooks::*, invalidate::*, classes::*, create::*, destroy::*, show::*, focus::*, windowpos::*, defwndproc::*, input::*, fetch::*, script::*, rawinput::*, tracking::*, resources::*, api::*, scroll::*};
+pub use self::{geometry::*, painting::*, hover::*, iconmetrics::*, sysparams::*, send::*, hooks::*, invalidate::*, classes::*, create::*, destroy::*, show::*, focus::*, windowpos::*, defwndproc::*, input::*, fetch::*, script::*, rawinput::*, tracking::*, resources::*, api::*, scroll::*};
 use self::dispatch::*;
 #[cfg(test)]
 mod message_tests;
@@ -95,6 +96,8 @@ mod deadqueue_tests;
 mod hover_tests;
 #[cfg(test)]
 mod iconmetrics_tests;
+#[cfg(test)]
+mod sysparams_tests;
 #[cfg(test)]
 mod resource_tests;
 

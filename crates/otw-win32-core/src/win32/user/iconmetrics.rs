@@ -26,7 +26,8 @@ const ICONMETRICS_SIZE: u32 = 76;
 /// metrics 75 x 75 wrap 1 font 'Segoe UI' -12"), until a program sets
 /// others; a list view takes its large icons' spacing and its own font
 /// from them. Nothing is broadcast when they change: Windows sends
-/// WM_SETTINGCHANGE only for SPIF_SENDCHANGE, and the list views of the
+/// WM_SETTINGCHANGE only for SPIF_SENDCHANGE (with SPIF_UPDATEINIFILE:
+/// `sysparams`), and the list views of the
 /// probe that set them heard nothing.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct IconMetrics {

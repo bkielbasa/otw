@@ -890,7 +890,7 @@ pub fn broadcast(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, arg
 
 /// A message to a window of the calling thread, carried out at once: the
 /// procedure's result, whole.
-fn send_to_own(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool, one: [u32; 4], whole: (u64, u64)) -> u64 {
+pub(super) fn send_to_own(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool, one: [u32; 4], whole: (u64, u64)) -> u64 {
     let name = if wide { "SendMessageW" } else { "SendMessageA" };
     let relayed = [u64::from(one[0]), u64::from(one[1]), whole.0, whole.1];
     let result = crate::win32::x64::with_whole(ctx, &relayed, || {

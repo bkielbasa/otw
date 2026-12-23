@@ -1,0 +1,256 @@
+child started=1 ready=0
+now: wallpaper "C:\Windows\web\wallpaper\Windows\img0.jpg" icons 75 x 75 wrap 1 full 0 hover 4 4 400 wheel 3 work 0 0 1024 728
+== SPI_SETDESKWALLPAPER W fWinIni=0
+  r=1 err=0
+== SPI_SETDESKWALLPAPER W fWinIni=1
+  r=1 err=0
+== SPI_SETDESKWALLPAPER W fWinIni=2
+  r=1 err=0
+== SPI_SETDESKWALLPAPER W fWinIni=3
+  process WM_SETTINGCHANGE wp=0x14 lp="" in=0 send=0x1
+  thread WM_SETTINGCHANGE wp=0x14 lp="" in=1 send=0x1
+  A WM_SETTINGCHANGE wp=0x14 lp="" in=1 send=0
+  W WM_SETTINGCHANGE wp=0x14 lp="" in=1 send=0
+  r=1 err=0
+  thread WM_SETTINGCHANGE wp=0x14 lp="" in=0 send=0
+  process WM_SETTINGCHANGE wp=0x14 lp="" in=0 send=0
+== SPI_ICONHORIZONTALSPACING W fWinIni=0
+  r=1 err=0
+== SPI_ICONHORIZONTALSPACING W fWinIni=1
+  r=1 err=0
+== SPI_ICONHORIZONTALSPACING W fWinIni=2
+  r=1 err=0
+== SPI_ICONHORIZONTALSPACING W fWinIni=3
+  process WM_SETTINGCHANGE wp=0xd lp="" in=0 send=0x1
+  thread WM_SETTINGCHANGE wp=0xd lp="" in=1 send=0x1
+  A WM_SETTINGCHANGE wp=0xd lp="" in=1 send=0
+  W WM_SETTINGCHANGE wp=0xd lp="" in=1 send=0
+  r=1 err=0
+  thread WM_SETTINGCHANGE wp=0xd lp="" in=0 send=0
+  process WM_SETTINGCHANGE wp=0xd lp="" in=0 send=0
+== SPI_ICONVERTICALSPACING W fWinIni=0
+  r=1 err=0
+== SPI_ICONVERTICALSPACING W fWinIni=1
+  r=1 err=0
+== SPI_ICONVERTICALSPACING W fWinIni=2
+  r=1 err=0
+== SPI_ICONVERTICALSPACING W fWinIni=3
+  process WM_SETTINGCHANGE wp=0x18 lp="" in=0 send=0x1
+  thread WM_SETTINGCHANGE wp=0x18 lp="" in=1 send=0x1
+  A WM_SETTINGCHANGE wp=0x18 lp="" in=1 send=0
+  W WM_SETTINGCHANGE wp=0x18 lp="" in=1 send=0
+  r=1 err=0
+  thread WM_SETTINGCHANGE wp=0x18 lp="" in=0 send=0
+  process WM_SETTINGCHANGE wp=0x18 lp="" in=0 send=0
+== SPI_SETICONTITLEWRAP W fWinIni=0
+  r=1 err=0
+== SPI_SETICONTITLEWRAP W fWinIni=1
+  r=1 err=0
+== SPI_SETICONTITLEWRAP W fWinIni=2
+  r=1 err=0
+== SPI_SETICONTITLEWRAP W fWinIni=3
+  process WM_SETTINGCHANGE wp=0x1a lp="" in=0 send=0x1
+  thread WM_SETTINGCHANGE wp=0x1a lp="" in=1 send=0x1
+  A WM_SETTINGCHANGE wp=0x1a lp="" in=1 send=0
+  W WM_SETTINGCHANGE wp=0x1a lp="" in=1 send=0
+  r=1 err=0
+  thread WM_SETTINGCHANGE wp=0x1a lp="" in=0 send=0
+  process WM_SETTINGCHANGE wp=0x1a lp="" in=0 send=0
+== SPI_SETICONTITLELOGFONT W fWinIni=0
+  r=1 err=0
+== SPI_SETICONTITLELOGFONT W fWinIni=1
+  r=1 err=0
+== SPI_SETICONTITLELOGFONT W fWinIni=2
+  r=1 err=0
+== SPI_SETICONTITLELOGFONT W fWinIni=3
+  process WM_SETTINGCHANGE wp=0x22 lp="" in=0 send=0x1
+  thread WM_SETTINGCHANGE wp=0x22 lp="" in=1 send=0x1
+  A WM_SETTINGCHANGE wp=0x22 lp="" in=1 send=0
+  W WM_SETTINGCHANGE wp=0x22 lp="" in=1 send=0
+  r=1 err=0
+  thread WM_SETTINGCHANGE wp=0x22 lp="" in=0 send=0
+  process WM_SETTINGCHANGE wp=0x22 lp="" in=0 send=0
+== SPI_SETICONMETRICS W fWinIni=0
+  r=1 err=0
+== SPI_SETICONMETRICS W fWinIni=1
+  r=1 err=0
+== SPI_SETICONMETRICS W fWinIni=2
+  r=1 err=0
+== SPI_SETICONMETRICS W fWinIni=3
+  process WM_SETTINGCHANGE wp=0x2e lp="WindowMetrics" in=0 send=0x1
+  thread WM_SETTINGCHANGE wp=0x2e lp="WindowMetrics" in=1 send=0x1
+  A WM_SETTINGCHANGE wp=0x2e lp="WindowMetrics" in=1 send=0
+  W WM_SETTINGCHANGE wp=0x2e lp="WindowMetrics" in=1 send=0
+  r=1 err=0
+  thread WM_SETTINGCHANGE wp=0x2e lp="WindowMetrics" in=0 send=0
+  process WM_SETTINGCHANGE wp=0x2e lp="WindowMetrics" in=0 send=0
+== SPI_SETDRAGFULLWINDOWS W fWinIni=0
+  r=1 err=0
+== SPI_SETDRAGFULLWINDOWS W fWinIni=1
+  r=1 err=0
+== SPI_SETDRAGFULLWINDOWS W fWinIni=2
+  r=1 err=0
+== SPI_SETDRAGFULLWINDOWS W fWinIni=3
+  process WM_SETTINGCHANGE wp=0x25 lp="" in=0 send=0x1
+  thread WM_SETTINGCHANGE wp=0x25 lp="" in=1 send=0x1
+  A WM_SETTINGCHANGE wp=0x25 lp="" in=1 send=0
+  W WM_SETTINGCHANGE wp=0x25 lp="" in=1 send=0
+  r=1 err=0
+  thread WM_SETTINGCHANGE wp=0x25 lp="" in=0 send=0
+  process WM_SETTINGCHANGE wp=0x25 lp="" in=0 send=0
+== SPI_SETMOUSEHOVERWIDTH W fWinIni=0
+  r=1 err=0
+== SPI_SETMOUSEHOVERWIDTH W fWinIni=1
+  r=1 err=0
+== SPI_SETMOUSEHOVERWIDTH W fWinIni=2
+  r=1 err=0
+== SPI_SETMOUSEHOVERWIDTH W fWinIni=3
+  process WM_SETTINGCHANGE wp=0x63 lp="" in=0 send=0x1
+  thread WM_SETTINGCHANGE wp=0x63 lp="" in=1 send=0x1
+  A WM_SETTINGCHANGE wp=0x63 lp="" in=1 send=0
+  W WM_SETTINGCHANGE wp=0x63 lp="" in=1 send=0
+  r=1 err=0
+  thread WM_SETTINGCHANGE wp=0x63 lp="" in=0 send=0
+  process WM_SETTINGCHANGE wp=0x63 lp="" in=0 send=0
+== SPI_SETMOUSEHOVERHEIGHT W fWinIni=0
+  r=1 err=0
+== SPI_SETMOUSEHOVERHEIGHT W fWinIni=1
+  r=1 err=0
+== SPI_SETMOUSEHOVERHEIGHT W fWinIni=2
+  r=1 err=0
+== SPI_SETMOUSEHOVERHEIGHT W fWinIni=3
+  process WM_SETTINGCHANGE wp=0x65 lp="" in=0 send=0x1
+  thread WM_SETTINGCHANGE wp=0x65 lp="" in=1 send=0x1
+  A WM_SETTINGCHANGE wp=0x65 lp="" in=1 send=0
+  W WM_SETTINGCHANGE wp=0x65 lp="" in=1 send=0
+  r=1 err=0
+  thread WM_SETTINGCHANGE wp=0x65 lp="" in=0 send=0
+  process WM_SETTINGCHANGE wp=0x65 lp="" in=0 send=0
+== SPI_SETMOUSEHOVERTIME W fWinIni=0
+  r=1 err=0
+== SPI_SETMOUSEHOVERTIME W fWinIni=1
+  r=1 err=0
+== SPI_SETMOUSEHOVERTIME W fWinIni=2
+  r=1 err=0
+== SPI_SETMOUSEHOVERTIME W fWinIni=3
+  process WM_SETTINGCHANGE wp=0x67 lp="" in=0 send=0x1
+  thread WM_SETTINGCHANGE wp=0x67 lp="" in=1 send=0x1
+  A WM_SETTINGCHANGE wp=0x67 lp="" in=1 send=0
+  W WM_SETTINGCHANGE wp=0x67 lp="" in=1 send=0
+  r=1 err=0
+  thread WM_SETTINGCHANGE wp=0x67 lp="" in=0 send=0
+  process WM_SETTINGCHANGE wp=0x67 lp="" in=0 send=0
+== SPI_SETWHEELSCROLLLINES W fWinIni=0
+  r=1 err=0
+== SPI_SETWHEELSCROLLLINES W fWinIni=1
+  r=1 err=0
+== SPI_SETWHEELSCROLLLINES W fWinIni=2
+  r=1 err=0
+== SPI_SETWHEELSCROLLLINES W fWinIni=3
+  process WM_SETTINGCHANGE wp=0x69 lp="" in=0 send=0x1
+  thread WM_SETTINGCHANGE wp=0x69 lp="" in=1 send=0x1
+  A WM_SETTINGCHANGE wp=0x69 lp="" in=1 send=0
+  W WM_SETTINGCHANGE wp=0x69 lp="" in=1 send=0
+  r=1 err=0
+  thread WM_SETTINGCHANGE wp=0x69 lp="" in=0 send=0
+  process WM_SETTINGCHANGE wp=0x69 lp="" in=0 send=0
+== SPI_SETNONCLIENTMETRICS W fWinIni=0
+  r=1 err=0
+== SPI_SETNONCLIENTMETRICS W fWinIni=1
+  r=1 err=0
+== SPI_SETNONCLIENTMETRICS W fWinIni=2
+  r=1 err=0
+== SPI_SETNONCLIENTMETRICS W fWinIni=3
+  process WM_SETTINGCHANGE wp=0x2a lp="WindowMetrics" in=0 send=0x1
+  thread WM_SETTINGCHANGE wp=0x2a lp="WindowMetrics" in=1 send=0x1
+  A WM_SETTINGCHANGE wp=0x2a lp="WindowMetrics" in=1 send=0
+  W WM_SETTINGCHANGE wp=0x2a lp="WindowMetrics" in=1 send=0
+  r=1 err=0
+  thread WM_SETTINGCHANGE wp=0x2a lp="WindowMetrics" in=0 send=0
+  process WM_SETTINGCHANGE wp=0x2a lp="WindowMetrics" in=0 send=0
+== SPI_SETWORKAREA W fWinIni=0
+  r=1 err=0
+== SPI_SETWORKAREA W fWinIni=1
+  r=1 err=0
+== SPI_SETWORKAREA W fWinIni=2
+  r=1 err=0
+== SPI_SETWORKAREA W fWinIni=3
+  r=1 err=0
+== SPI_SETDESKWALLPAPER A fWinIni=3
+  process WM_SETTINGCHANGE wp=0x14 lp="" in=0 send=0x1
+  thread WM_SETTINGCHANGE wp=0x14 lp="" in=1 send=0x1
+  A WM_SETTINGCHANGE wp=0x14 lp="" in=1 send=0
+  W WM_SETTINGCHANGE wp=0x14 lp="" in=1 send=0
+  r=1 err=0
+  thread WM_SETTINGCHANGE wp=0x14 lp="" in=0 send=0
+  process WM_SETTINGCHANGE wp=0x14 lp="" in=0 send=0
+== SPI_SETICONTITLELOGFONT A fWinIni=3
+  process WM_SETTINGCHANGE wp=0x22 lp="" in=0 send=0x1
+  thread WM_SETTINGCHANGE wp=0x22 lp="" in=1 send=0x1
+  A WM_SETTINGCHANGE wp=0x22 lp="" in=1 send=0
+  W WM_SETTINGCHANGE wp=0x22 lp="" in=1 send=0
+  r=1 err=0
+  thread WM_SETTINGCHANGE wp=0x22 lp="" in=0 send=0
+  process WM_SETTINGCHANGE wp=0x22 lp="" in=0 send=0
+== SPI_SETICONMETRICS A fWinIni=3
+  process WM_SETTINGCHANGE wp=0x2e lp="WindowMetrics" in=0 send=0x1
+  thread WM_SETTINGCHANGE wp=0x2e lp="WindowMetrics" in=1 send=0x1
+  A WM_SETTINGCHANGE wp=0x2e lp="WindowMetrics" in=1 send=0
+  W WM_SETTINGCHANGE wp=0x2e lp="WindowMetrics" in=1 send=0
+  r=1 err=0
+  thread WM_SETTINGCHANGE wp=0x2e lp="WindowMetrics" in=0 send=0
+  process WM_SETTINGCHANGE wp=0x2e lp="WindowMetrics" in=0 send=0
+== SPI_SETDRAGFULLWINDOWS A fWinIni=3
+  process WM_SETTINGCHANGE wp=0x25 lp="" in=0 send=0x1
+  thread WM_SETTINGCHANGE wp=0x25 lp="" in=1 send=0x1
+  A WM_SETTINGCHANGE wp=0x25 lp="" in=1 send=0
+  W WM_SETTINGCHANGE wp=0x25 lp="" in=1 send=0
+  r=1 err=0
+  thread WM_SETTINGCHANGE wp=0x25 lp="" in=0 send=0
+  process WM_SETTINGCHANGE wp=0x25 lp="" in=0 send=0
+== SPI_SETNONCLIENTMETRICS A fWinIni=3
+  process WM_SETTINGCHANGE wp=0x2a lp="WindowMetrics" in=0 send=0x1
+  thread WM_SETTINGCHANGE wp=0x2a lp="WindowMetrics" in=1 send=0x1
+  A WM_SETTINGCHANGE wp=0x2a lp="WindowMetrics" in=1 send=0
+  W WM_SETTINGCHANGE wp=0x2a lp="WindowMetrics" in=1 send=0
+  r=1 err=0
+  thread WM_SETTINGCHANGE wp=0x2a lp="WindowMetrics" in=0 send=0
+  process WM_SETTINGCHANGE wp=0x2a lp="WindowMetrics" in=0 send=0
+== SPI_SETWORKAREA smaller W fWinIni=3
+  process WM_SETTINGCHANGE wp=0x2f lp="" in=0 send=0x1
+  thread WM_SETTINGCHANGE wp=0x2f lp="" in=1 send=0x1
+  A WM_SETTINGCHANGE wp=0x2f lp="" in=1 send=0
+  W WM_SETTINGCHANGE wp=0x2f lp="" in=1 send=0
+  r=1 err=0
+  thread WM_SETTINGCHANGE wp=0x2f lp="" in=0 send=0
+  process WM_SETTINGCHANGE wp=0x2f lp="" in=0 send=0
+== SPI_SETWORKAREA back W fWinIni=3
+  process WM_SETTINGCHANGE wp=0x2f lp="" in=0 send=0x1
+  thread WM_SETTINGCHANGE wp=0x2f lp="" in=1 send=0x1
+  A WM_SETTINGCHANGE wp=0x2f lp="" in=1 send=0
+  W WM_SETTINGCHANGE wp=0x2f lp="" in=1 send=0
+  r=1 err=0
+  thread WM_SETTINGCHANGE wp=0x2f lp="" in=0 send=0
+  process WM_SETTINGCHANGE wp=0x2f lp="" in=0 send=0
+-- hung for 6 s
+== SPI_SETDRAGFULLWINDOWS W fWinIni=3
+  process WM_SETTINGCHANGE wp=0x25 lp="" in=0 send=0x1
+  thread WM_SETTINGCHANGE wp=0x25 lp="" in=1 send=0x1
+  A WM_SETTINGCHANGE wp=0x25 lp="" in=1 send=0
+  W WM_SETTINGCHANGE wp=0x25 lp="" in=1 send=0
+  r=1 err=0
+  thread WM_SETTINGCHANGE wp=0x25 lp="" in=0 send=0
+  process WM_SETTINGCHANGE wp=0x25 lp="" in=0 send=0
+-- the hung thread pumps again (after 20 s)
+  hung WM_SETTINGCHANGE wp=0x25 lp="" in=0 send=0
+-- stopped just now
+== SPI_SETDRAGFULLWINDOWS W fWinIni=3
+  process WM_SETTINGCHANGE wp=0x25 lp="" in=0 send=0x1
+  thread WM_SETTINGCHANGE wp=0x25 lp="" in=1 send=0x1
+  A WM_SETTINGCHANGE wp=0x25 lp="" in=1 send=0
+  W WM_SETTINGCHANGE wp=0x25 lp="" in=1 send=0
+  r=1 err=0
+  thread WM_SETTINGCHANGE wp=0x25 lp="" in=0 send=0
+  process WM_SETTINGCHANGE wp=0x25 lp="" in=0 send=0
+  hung WM_SETTINGCHANGE wp=0x25 lp="" in=0 send=0
+done

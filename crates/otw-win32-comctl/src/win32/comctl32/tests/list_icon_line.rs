@@ -1802,3 +1802,39 @@ fn a_version_6_list_from_large_icons_scrolls_its_first_line_whole_after_arrange_
     assert_eq!(lv_origin(&ctx, program, lv), (0, 0));
     assert_eq!([go(program, 6), go(program, 1), go(program, 6)], [(0, 0), (29, 29), (0, 0)]);
 }
+
+/// #1226: a program's SystemParametersInfo(SPI_SETICONMETRICS) with
+/// SPIF_UPDATEINIFILE | SPIF_SENDCHANGE tells its top-level windows
+/// WM_SETTINGCHANGE (0x2E, "WindowMetrics") inside the call, and a list
+/// view that is one takes the new spacing at once, as "Vsmall G1 T"
+/// does (58 x 68 for a spacing of 90 x 100); SPIF_SENDCHANGE alone, or
+/// SPIF_UPDATEINIFILE alone, tells nobody (spi1226.c), and the list keeps
+/// what it had (43 x 43).
+#[test]
+fn a_set_of_the_icon_metrics_with_sendchange_rearranges_a_top_level_list() {
+    for v6 in [false, true] {
+        for (flags, want) in [(3, (58, 68)), (2, (43, 43)), (1, (43, 43))] {
+            let (ctx, mut program, _) = program_list(4, 0);
+            let program = &mut program;
+            ctx.shared.borrow_mut().uxtheme.themed = v6;
+            let bench = Bench { ctx: &ctx, v6 };
+            bench.system(program, "0");
+            let params = user::CreateParams { class: "SysListView32".into(), style: 0x9000_0000 | 2 | LVS_AUTOARRANGE | 0x40, x: 10, y: 10, width: 150, height: 120, ..Default::default() };
+            let lv = user::create_window(&ctx, program, params);
+            bench.fill(program, lv);
+            assert_eq!(bench.large(program, lv), (43, 43));
+            const AT: u32 = 0x7_1000;
+            let mut metrics = Vec::new();
+            for number in [108, 90, 100, 1, -12, 0, 0, 0, 400, 0, 0] {
+                metrics.extend_from_slice(&(number as i32).to_le_bytes());
+            }
+            for unit in "Segoe UI".encode_utf16().chain(core::iter::repeat(0)).take(32) {
+                metrics.extend_from_slice(&unit.to_le_bytes());
+            }
+            program.write_bytes(AT, &metrics).unwrap();
+            let answer = crate::win32::unicode::dispatch(&ctx, program, "USER32.dll", "SystemParametersInfoW", &[0x2E, 108, AT, flags], 0);
+            assert_eq!(answer.map(|o| o.value), Some(1));
+            assert_eq!(bench.large(program, lv), want, "version 6 {v6}, fWinIni {flags}");
+        }
+    }
+}
