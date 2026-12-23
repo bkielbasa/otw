@@ -151,7 +151,7 @@ impl G {
     }
 
     fn rect_at(&mut self, va: u32, int: bool) -> RectF {
-        read_rect(&mut self.m, va, int)
+        read_rect(&mut self.m, u64::from(va), int)
     }
 
     /// Make an object through a call whose last argument is its out
@@ -205,7 +205,7 @@ impl G {
 
     fn rect(&mut self, x: f32, y: f32, w: f32, h: f32) -> u32 {
         let va = self.out();
-        write_rect(&mut self.m, va, RectF::new(x, y, w, h), false);
+        write_rect(&mut self.m, u64::from(va), RectF::new(x, y, w, h), false);
         va
     }
 

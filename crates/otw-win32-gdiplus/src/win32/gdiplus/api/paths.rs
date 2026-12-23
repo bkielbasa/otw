@@ -25,13 +25,13 @@ pub(super) fn paths(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, 
     Some(match name {
         "GdipCreatePath" => {
             let handle = add(ctx, Object::Path(Path::new(a.u(0) == 1)));
-            write_handle(memory, a.u(1), handle)
+            write_handle(memory, a.p(1), handle)
         }
         // (points, types, count, fill mode, &path)
         "GdipCreatePath2" | "GdipCreatePath2I" => {
             let count = a.u(2);
-            let points = read_points(memory, a.u(0), count, int);
-            let types = memory.read_bytes(a.u(1), count as usize).unwrap_or_default();
+            let points = read_points(memory, a.p(0), count, int);
+            let types = memory.read_bytes_at(a.p(1), count as usize).unwrap_or_default();
             if points.len() != types.len() {
                 return Some(INVALID_PARAMETER);
             }
@@ -40,12 +40,12 @@ pub(super) fn paths(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, 
             path.types = types;
             path.new_figure = path.types.last().is_none_or(|t| t & CLOSE != 0);
             let handle = add(ctx, Object::Path(path));
-            write_handle(memory, a.u(4), handle)
+            write_handle(memory, a.p(4), handle)
         }
         "GdipClonePath" => match path_of(ctx, h) {
             Some(p) => {
                 let handle = add(ctx, Object::Path(p));
-                write_handle(memory, a.u(1), handle)
+                write_handle(memory, a.p(1), handle)
             }
             None => INVALID_PARAMETER,
         },
@@ -53,7 +53,7 @@ pub(super) fn paths(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, 
         "GdipResetPath" => edit_path(ctx, h, |p| *p = Path::new(p.winding)),
         "GdipGetPointCount" | "GdipGetPathFillMode" => match path_of(ctx, h) {
             Some(p) => {
-                write_u32(memory, a.u(1), if name == "GdipGetPointCount" { p.points.len() as u32 } else { u32::from(p.winding) });
+                write_u32(memory, a.p(1), if name == "GdipGetPointCount" { p.points.len() as u32 } else { u32::from(p.winding) });
                 OK
             }
             None => INVALID_PARAMETER,
@@ -61,13 +61,13 @@ pub(super) fn paths(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, 
         "GdipSetPathFillMode" => edit_path(ctx, h, |p| p.winding = a.u(1) == 1),
         "GdipGetPathTypes" | "GdipGetPathPoints" | "GdipGetPathPointsI" => match path_of(ctx, h) {
             Some(p) => {
-                if (a.u(2) as usize) < p.points.len() || a.u(1) == 0 {
+                if (a.u(2) as usize) < p.points.len() || a.p(1) == 0 {
                     return Some(INSUFFICIENT_BUFFER);
                 }
                 if name == "GdipGetPathTypes" {
-                    let _ = memory.write_bytes(a.u(1), &p.types);
+                    let _ = memory.write_bytes_at(a.p(1), &p.types);
                 } else {
-                    write_points(memory, a.u(1), &p.points, int);
+                    write_points(memory, a.p(1), &p.points, int);
                 }
                 OK
             }
@@ -76,13 +76,13 @@ pub(super) fn paths(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, 
         // (path, PathData*): Count, Points*, Types*.
         "GdipGetPathData" => match path_of(ctx, h) {
             Some(p) => {
-                let size = memory.ptr_size();
-                let points = memory.read_ptr(a.u(1) + size).unwrap_or(0) as u32;
-                let types = memory.read_ptr(a.u(1) + 2 * size).unwrap_or(0) as u32;
-                write_u32(memory, a.u(1), p.points.len() as u32);
+                let size = u64::from(memory.ptr_size());
+                let points = read_pointer(memory, a.p(1) + size);
+                let types = read_pointer(memory, a.p(1) + 2 * size);
+                write_u32(memory, a.p(1), p.points.len() as u32);
                 if points != 0 && types != 0 {
                     write_points(memory, points, &p.points, false);
-                    let _ = memory.write_bytes(types, &p.types);
+                    let _ = memory.write_bytes_at(types, &p.types);
                 }
                 OK
             }
@@ -100,7 +100,7 @@ pub(super) fn paths(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, 
         "GdipReversePath" => edit_path(ctx, h, Path::reverse),
         "GdipGetPathLastPoint" => match path_of(ctx, h).and_then(|p| p.points.last().copied()) {
             Some(pt) => {
-                write_points(memory, a.u(1), &[pt], false);
+                write_points(memory, a.p(1), &[pt], false);
                 OK
             }
             None => INVALID_PARAMETER,
@@ -109,7 +109,7 @@ pub(super) fn paths(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, 
         "GdipAddPathLine2" | "GdipAddPathLine2I" | "GdipAddPathBeziers" | "GdipAddPathBeziersI" | "GdipAddPathPolygon"
         | "GdipAddPathPolygonI" | "GdipAddPathCurve" | "GdipAddPathCurveI" | "GdipAddPathClosedCurve" | "GdipAddPathClosedCurveI"
         | "GdipAddPathCurve2" | "GdipAddPathCurve2I" | "GdipAddPathClosedCurve2" | "GdipAddPathClosedCurve2I" => {
-            let points = read_points(memory, a.u(1), a.u(2), int);
+            let points = read_points(memory, a.p(1), a.u(2), int);
             if points.is_empty() {
                 return Some(INVALID_PARAMETER);
             }
@@ -130,7 +130,7 @@ pub(super) fn paths(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, 
         }
         // (path, points, count, offset, segments, tension)
         "GdipAddPathCurve3" | "GdipAddPathCurve3I" => {
-            let points = read_points(memory, a.u(1), a.u(2), int);
+            let points = read_points(memory, a.p(1), a.u(2), int);
             let (offset, segments) = (a.u(3) as usize, a.u(4) as usize);
             if points.len() < 2 || segments == 0 || offset + segments >= points.len() {
                 return Some(INVALID_PARAMETER);
@@ -140,7 +140,7 @@ pub(super) fn paths(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, 
         }
         "GdipAddPathRectangle" | "GdipAddPathRectangleI" => edit_path(ctx, h, |p| p.add_rectangle(RectF::new(n(1), n(2), n(3), n(4)))),
         "GdipAddPathRectangles" | "GdipAddPathRectanglesI" => {
-            let p = read_points(memory, a.u(1), a.u(2) * 2, int);
+            let p = read_points(memory, a.p(1), a.u(2) * 2, int);
             edit_path(ctx, h, |path| {
                 for r in p.chunks_exact(2) {
                     path.add_rectangle(RectF::new(r[0].0, r[0].1, r[1].0, r[1].1));
@@ -158,8 +158,8 @@ pub(super) fn paths(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, 
         // (path, string, length, family, style, em size, rect, format)
         "GdipAddPathString" | "GdipAddPathStringI" => {
             let Some(Object::Family(family)) = get(ctx, a.u(3)) else { return Some(INVALID_PARAMETER) };
-            let units = read_text(memory, a.u(1), a.i(2));
-            let rect = read_rect(memory, a.u(6), int);
+            let units = read_text(memory, a.p(1), a.i(2));
+            let rect = read_rect(memory, a.p(6), int);
             let format = format_of(ctx, a.u(7));
             let outline = {
                 let shared = ctx.shared.borrow();
@@ -208,7 +208,7 @@ pub(super) fn paths(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, 
                     let half = pen.stroke.width * m.scale_factor() / 2.0;
                     b = RectF::new(b.x - half, b.y - half, b.w + 2.0 * half, b.h + 2.0 * half);
                 }
-                write_rect(memory, a.u(1), b, int);
+                write_rect(memory, a.p(1), b, int);
                 OK
             }
             None => INVALID_PARAMETER,
@@ -217,7 +217,7 @@ pub(super) fn paths(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, 
         "GdipIsVisiblePathPoint" | "GdipIsVisiblePathPointI" => match path_of(ctx, h) {
             Some(p) => {
                 let polys: Vec<Vec<Pt>> = p.flatten(&IDENTITY, 0.25).into_iter().map(|(p, _)| p).collect();
-                put_bool(memory, a.u(4), geom::polygons_contain(&polys, p.winding, (n(1), n(2))))
+                put_bool(memory, a.p(4), geom::polygons_contain(&polys, p.winding, (n(1), n(2))))
             }
             None => INVALID_PARAMETER,
         },
@@ -225,7 +225,7 @@ pub(super) fn paths(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, 
         "GdipIsOutlineVisiblePathPoint" | "GdipIsOutlineVisiblePathPointI" => match (path_of(ctx, h), pen_of(ctx, a.u(3))) {
             (Some(p), Some(pen)) => {
                 let polys = geom::widen(&p.flatten(&IDENTITY, 0.25), &Stroke { width: pen.stroke.width.max(1.0), ..pen.stroke });
-                put_bool(memory, a.u(5), geom::polygons_contain(&polys, true, (n(1), n(2))))
+                put_bool(memory, a.p(5), geom::polygons_contain(&polys, true, (n(1), n(2))))
             }
             _ => INVALID_PARAMETER,
         },

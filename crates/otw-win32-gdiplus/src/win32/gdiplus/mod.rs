@@ -44,6 +44,8 @@ pub mod tiff;
 mod api;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod high_tests;
 
 use geom::{Matrix, Path, Pt, RectF, Stroke, IDENTITY};
 use image::Bitmap;
@@ -434,35 +436,54 @@ impl Args {
 }
 
 // ── Guest memory ─────────────────────────────────────────────────────────
+//
+// The program's out pointers, buffers and in pointers at their whole
+// addresses: a 64-bit program's heap and stack may be above 4 GiB (#1690).
 
-pub fn read_f32(memory: &mut dyn GuestMemory, va: u32) -> f32 {
-    f32::from_bits(memory.read_u32(va).unwrap_or(0))
+pub fn read_dword(memory: &mut dyn GuestMemory, va: u64) -> Option<u32> {
+    memory.read_bytes_at(va, 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
 }
 
-pub fn write_f32(memory: &mut dyn GuestMemory, va: u32, value: f32) {
+pub fn read_f32(memory: &mut dyn GuestMemory, va: u64) -> f32 {
+    f32::from_bits(read_dword(memory, va).unwrap_or(0))
+}
+
+pub fn write_f32(memory: &mut dyn GuestMemory, va: u64, value: f32) {
+    write_u32(memory, va, value.to_bits());
+}
+
+pub fn write_u32(memory: &mut dyn GuestMemory, va: u64, value: u32) {
     if va != 0 {
-        let _ = memory.write_u32(va, value.to_bits());
+        let _ = memory.write_bytes_at(va, &value.to_le_bytes());
     }
 }
 
-pub fn write_u32(memory: &mut dyn GuestMemory, va: u32, value: u32) {
+/// A pointer of the process's width (a handle, a buffer's address).
+pub fn write_pointer(memory: &mut dyn GuestMemory, va: u64, value: u64) {
     if va != 0 {
-        let _ = memory.write_u32(va, value);
+        crate::win32::nt6::typeinfo::write_ptr(memory, va, value);
     }
 }
 
-pub fn write_handle(memory: &mut dyn GuestMemory, va: u32, handle: u32) -> u32 {
+pub fn read_pointer(memory: &mut dyn GuestMemory, va: u64) -> u64 {
+    if va == 0 {
+        return 0;
+    }
+    crate::win32::nt6::typeinfo::read_ptr(memory, va)
+}
+
+pub fn write_handle(memory: &mut dyn GuestMemory, va: u64, handle: u32) -> u32 {
     if va == 0 {
         return INVALID_PARAMETER;
     }
-    let _ = memory.write_ptr(va, handle as u64);
+    write_pointer(memory, va, u64::from(handle));
     OK
 }
 
 /// Points (GpPointF, or GpPoint with `int`).
-pub fn read_points(memory: &mut dyn GuestMemory, va: u32, count: u32, int: bool) -> Vec<Pt> {
+pub fn read_points(memory: &mut dyn GuestMemory, va: u64, count: u32, int: bool) -> Vec<Pt> {
     let count = count.min(1 << 20) as usize;
-    let bytes = memory.read_bytes(va, count * 8).unwrap_or_default();
+    let bytes = memory.read_bytes_at(va, count * 8).unwrap_or_default();
     bytes
         .chunks_exact(8)
         .map(|c| {
@@ -477,7 +498,7 @@ pub fn read_points(memory: &mut dyn GuestMemory, va: u32, count: u32, int: bool)
         .collect()
 }
 
-pub fn write_points(memory: &mut dyn GuestMemory, va: u32, points: &[Pt], int: bool) {
+pub fn write_points(memory: &mut dyn GuestMemory, va: u64, points: &[Pt], int: bool) {
     let mut bytes = Vec::with_capacity(points.len() * 8);
     for &(x, y) in points {
         if int {
@@ -488,10 +509,10 @@ pub fn write_points(memory: &mut dyn GuestMemory, va: u32, points: &[Pt], int: b
             bytes.extend_from_slice(&y.to_le_bytes());
         }
     }
-    let _ = memory.write_bytes(va, &bytes);
+    let _ = memory.write_bytes_at(va, &bytes);
 }
 
-pub fn read_rect(memory: &mut dyn GuestMemory, va: u32, int: bool) -> RectF {
+pub fn read_rect(memory: &mut dyn GuestMemory, va: u64, int: bool) -> RectF {
     let p = read_points(memory, va, 2, int);
     match p.as_slice() {
         [a, b] => RectF::new(a.0, a.1, b.0, b.1),
@@ -499,32 +520,55 @@ pub fn read_rect(memory: &mut dyn GuestMemory, va: u32, int: bool) -> RectF {
     }
 }
 
-pub fn write_rect(memory: &mut dyn GuestMemory, va: u32, r: RectF, int: bool) {
+pub fn write_rect(memory: &mut dyn GuestMemory, va: u64, r: RectF, int: bool) {
     if va != 0 {
         write_points(memory, va, &[(r.x, r.y), (r.w, r.h)], int);
     }
 }
 
-pub fn read_floats(memory: &mut dyn GuestMemory, va: u32, count: u32) -> Vec<f32> {
-    let bytes = memory.read_bytes(va, count.min(1 << 20) as usize * 4).unwrap_or_default();
+pub fn read_floats(memory: &mut dyn GuestMemory, va: u64, count: u32) -> Vec<f32> {
+    let bytes = memory.read_bytes_at(va, count.min(1 << 20) as usize * 4).unwrap_or_default();
     bytes.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()
 }
 
-pub fn read_u32s(memory: &mut dyn GuestMemory, va: u32, count: u32) -> Vec<u32> {
-    let bytes = memory.read_bytes(va, count.min(1 << 20) as usize * 4).unwrap_or_default();
+pub fn read_u32s(memory: &mut dyn GuestMemory, va: u64, count: u32) -> Vec<u32> {
+    let bytes = memory.read_bytes_at(va, count.min(1 << 20) as usize * 4).unwrap_or_default();
     bytes.chunks_exact(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()
 }
 
 /// A string argument: `length` units, or to its NUL when -1.
-pub fn read_text(memory: &mut dyn GuestMemory, va: u32, length: i32) -> Vec<u16> {
+pub fn read_text(memory: &mut dyn GuestMemory, va: u64, length: i32) -> Vec<u16> {
     if va == 0 {
         return Vec::new();
     }
     if length < 0 {
-        return crate::win32::unicode::read_wstr(memory, va);
+        return read_wide(memory, va);
     }
-    let bytes = memory.read_bytes(va, length.min(1 << 20) as usize * 2).unwrap_or_default();
+    let bytes = memory.read_bytes_at(va, length.min(1 << 20) as usize * 2).unwrap_or_default();
     bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect()
+}
+
+/// A NUL-terminated string's units (up to 32 Ki, as `unicode::read_wstr`).
+pub fn read_wide(memory: &mut dyn GuestMemory, va: u64) -> Vec<u16> {
+    let mut units = Vec::new();
+    if va == 0 {
+        return units;
+    }
+    while units.len() < 32768 {
+        let Some(b) = memory.read_bytes_at(va + 2 * units.len() as u64, 2) else { break };
+        let unit = u16::from_le_bytes([b[0], b[1]]);
+        if unit == 0 {
+            break;
+        }
+        units.push(unit);
+    }
+    units
+}
+
+/// `units` and their NUL written at `va`.
+pub fn write_text(memory: &mut dyn GuestMemory, va: u64, units: &[u16]) {
+    let bytes: Vec<u8> = units.iter().chain(&[0]).flat_map(|u| u.to_le_bytes()).collect();
+    let _ = memory.write_bytes_at(va, &bytes);
 }
 
 /// A GDI function, called as the program would.
@@ -600,8 +644,8 @@ pub fn sync_in(memory: &mut dyn GuestMemory, bitmap: &mut Bitmap) {
         let row_bytes = image::stride_of(bitmap.width, bitmap.format);
         let format = bitmap.format;
         for y in 0..bitmap.height {
-            let va = (scan0 as i64 + y as i64 * stride as i64) as u32;
-            let mut row = memory.read_bytes(va, row_bytes).unwrap_or_default();
+            let va = (scan0 as i64 + y as i64 * stride as i64) as u64;
+            let mut row = memory.read_bytes_at(va, row_bytes).unwrap_or_default();
             row.resize(row_bytes, 0);
             bitmap.decode_rows((0, y, bitmap.width, 1), format, row_bytes, &row);
         }
@@ -613,8 +657,8 @@ pub fn sync_out(memory: &mut dyn GuestMemory, bitmap: &Bitmap) {
         let row_bytes = image::stride_of(bitmap.width, bitmap.format);
         let bytes = bitmap.encode_rows((0, 0, bitmap.width, bitmap.height), bitmap.format, row_bytes);
         for y in 0..bitmap.height as usize {
-            let va = (scan0 as i64 + y as i64 * stride as i64) as u32;
-            let _ = memory.write_bytes(va, &bytes[y * row_bytes..(y + 1) * row_bytes]);
+            let va = (scan0 as i64 + y as i64 * stride as i64) as u64;
+            let _ = memory.write_bytes_at(va, &bytes[y * row_bytes..(y + 1) * row_bytes]);
         }
     }
 }

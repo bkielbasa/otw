@@ -27,7 +27,7 @@ pub(super) fn graphics(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &st
                 return Some(OUT_OF_MEMORY);
             }
             let g = add(ctx, Object::Graphics(Graphics::new(Target::Dc { hdc: a.u(0), hwnd: 0 })));
-            write_handle(memory, if name == "GdipCreateFromHDC2" { a.u(2) } else { a.u(1) }, g)
+            write_handle(memory, if name == "GdipCreateFromHDC2" { a.p(2) } else { a.p(1) }, g)
         }
         "GdipCreateFromHWND" | "GdipCreateFromHWNDICM" => {
             let hdc = gdi(ctx, memory, "USER32.dll", "GetDC", &[a.u(0)]);
@@ -35,7 +35,7 @@ pub(super) fn graphics(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &st
                 return Some(OUT_OF_MEMORY);
             }
             let g = add(ctx, Object::Graphics(Graphics::new(Target::Dc { hdc, hwnd: a.u(0) })));
-            write_handle(memory, a.u(1), g)
+            write_handle(memory, a.p(1), g)
         }
         "GdipDeleteGraphics" => match remove(ctx, h) {
             Some(Object::Graphics(g)) => {
@@ -70,7 +70,7 @@ pub(super) fn graphics(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &st
         "GdipGetDC" => match graphics_of(ctx, h) {
             Some(g) => match g.target {
                 Target::Dc { hdc, .. } => {
-                    let _ = memory.write_ptr(a.u(1), hdc as u64);
+                    write_pointer(memory, a.p(1), hdc as u64);
                     OK
                 }
                 Target::Image(img) => {
@@ -82,7 +82,7 @@ pub(super) fn graphics(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &st
                     let bitmap = gdi::insert_bitmap(ctx, to_surface(&b, 0xFF00_0000));
                     let old = gdi(ctx, memory, "GDI32.dll", "SelectObject", &[dc, bitmap]);
                     edit_graphics(ctx, h, |g| g.dc_out = Some((dc, bitmap, old)));
-                    let _ = memory.write_ptr(a.u(1), dc as u64);
+                    write_pointer(memory, a.p(1), dc as u64);
                     OK
                 }
             },
@@ -119,7 +119,7 @@ pub(super) fn graphics(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &st
         },
         "GdipFlush" => OK,
         "GdipGetDpiX" | "GdipGetDpiY" => {
-            write_f32(memory, a.u(1), DPI);
+            write_f32(memory, a.p(1), DPI);
             OK
         }
         "GdipGetPageUnit" | "GdipGetPageScale" | "GdipGetSmoothingMode" | "GdipGetTextRenderingHint" | "GdipGetPixelOffsetMode"
@@ -127,10 +127,10 @@ pub(super) fn graphics(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &st
             let Some(g) = graphics_of(ctx, h) else { return Some(INVALID_PARAMETER) };
             let s = &g.state;
             match name {
-                "GdipGetPageScale" => write_f32(memory, a.u(1), s.page_scale),
+                "GdipGetPageScale" => write_f32(memory, a.p(1), s.page_scale),
                 _ => write_u32(
                     memory,
-                    a.u(1),
+                    a.p(1),
                     match name {
                         "GdipGetPageUnit" => s.page_unit,
                         "GdipGetSmoothingMode" => s.smoothing,
@@ -184,8 +184,8 @@ pub(super) fn graphics(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &st
         "GdipSetRenderingOrigin" => edit_graphics(ctx, h, |g| g.state.origin = (a.i(1), a.i(2))),
         "GdipGetRenderingOrigin" => match graphics_of(ctx, h) {
             Some(g) => {
-                write_u32(memory, a.u(1), g.state.origin.0 as u32);
-                write_u32(memory, a.u(2), g.state.origin.1 as u32);
+                write_u32(memory, a.p(1), g.state.origin.0 as u32);
+                write_u32(memory, a.p(2), g.state.origin.1 as u32);
                 OK
             }
             None => INVALID_PARAMETER,
@@ -220,8 +220,8 @@ pub(super) fn graphics(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &st
             let Some(g) = graphics_of(ctx, h) else { return Some(INVALID_PARAMETER) };
             let Some(back) = space_to_device(&g, a.u(1)).invert() else { return Some(INVALID_PARAMETER) };
             let m = space_to_device(&g, a.u(2)).then(&back);
-            let points: Vec<Pt> = read_points(memory, a.u(3), a.u(4), int).into_iter().map(|p| m.apply(p)).collect();
-            write_points(memory, a.u(3), &points, int);
+            let points: Vec<Pt> = read_points(memory, a.p(3), a.u(4), int).into_iter().map(|p| m.apply(p)).collect();
+            write_points(memory, a.p(3), &points, int);
             OK
         }
         // ── States and containers ──
@@ -239,12 +239,12 @@ pub(super) fn graphics(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &st
                     g.state.clip = Region::Infinite;
                 }
             });
-            write_u32(memory, a.u(1), id);
+            write_u32(memory, a.p(1), id);
             s
         }
         // (g, dst rect, src rect, unit, &state)
         "GdipBeginContainer" | "GdipBeginContainerI" => {
-            let (dst, src) = (read_rect(memory, a.u(1), int), read_rect(memory, a.u(2), int));
+            let (dst, src) = (read_rect(memory, a.p(1), int), read_rect(memory, a.p(2), int));
             if src.w == 0.0 || src.h == 0.0 {
                 return Some(INVALID_PARAMETER);
             }
@@ -260,7 +260,7 @@ pub(super) fn graphics(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &st
                 g.state.base_clip = g.clip();
                 g.state.clip = Region::Infinite;
             });
-            write_u32(memory, a.u(4), id);
+            write_u32(memory, a.p(4), id);
             s
         }
         "GdipRestoreGraphics" | "GdipEndContainer" => {
@@ -331,7 +331,7 @@ pub(super) fn graphics(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &st
                 b = if clip.is_infinite() { canvas } else { b.intersect(&canvas) };
             }
             let world = g.device().invert().map_or(b, |back| region::transformed_bounds(&b, &back));
-            write_rect(memory, a.u(1), world, name.ends_with('I'));
+            write_rect(memory, a.p(1), world, name.ends_with('I'));
             OK
         }
         "GdipIsClipEmpty" | "GdipIsVisibleClipEmpty" => {
@@ -343,7 +343,7 @@ pub(super) fn graphics(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &st
                 let canvas = canvas_bounds(ctx, memory, g.target);
                 canvas.is_empty() || (!clip.is_infinite() && clip.mask(&IDENTITY, region::rect_bounds(canvas)).is_empty())
             };
-            put_bool(memory, a.u(1), empty)
+            put_bool(memory, a.p(1), empty)
         }
         "GdipIsVisiblePoint" | "GdipIsVisiblePointI" => {
             let Some(g) = graphics_of(ctx, h) else { return Some(INVALID_PARAMETER) };
@@ -351,7 +351,7 @@ pub(super) fn graphics(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &st
             let d = g.device().apply(p);
             let canvas = canvas_bounds(ctx, memory, g.target);
             let inside = d.0 >= canvas.x && d.0 < canvas.right() && d.1 >= canvas.y && d.1 < canvas.bottom() && g.clip().contains(d);
-            put_bool(memory, a.u(3), inside)
+            put_bool(memory, a.p(3), inside)
         }
         "GdipIsVisibleRect" | "GdipIsVisibleRectI" => {
             let Some(g) = graphics_of(ctx, h) else { return Some(INVALID_PARAMETER) };
@@ -360,7 +360,7 @@ pub(super) fn graphics(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &st
             let canvas = canvas_bounds(ctx, memory, g.target);
             let area = d.intersect(&canvas);
             let visible = !area.is_empty() && (g.clip().is_infinite() || !Region::Rect(area).combine(region::INTERSECT, g.clip()).map_or(true, |r| r.is_empty()));
-            put_bool(memory, a.u(5), visible)
+            put_bool(memory, a.p(5), visible)
         }
         "GdipGraphicsClear" => {
             let Some(g) = graphics_of(ctx, h) else { return Some(INVALID_PARAMETER) };

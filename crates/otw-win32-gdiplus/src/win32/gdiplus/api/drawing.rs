@@ -49,11 +49,11 @@ pub(super) fn drawing(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str
             if a.u(3) < 2 {
                 return Some(INVALID_PARAMETER);
             }
-            path.add_lines(&read_points(memory, a.u(2), a.u(3), int));
+            path.add_lines(&read_points(memory, a.p(2), a.u(3), int));
         }
         "GdipDrawRectangle" | "GdipDrawRectangleI" | "GdipFillRectangle" | "GdipFillRectangleI" => path.add_rectangle(RectF::new(n(2), n(3), n(4), n(5))),
         "GdipDrawRectangles" | "GdipDrawRectanglesI" | "GdipFillRectangles" | "GdipFillRectanglesI" => {
-            let p = read_points(memory, a.u(2), a.u(3) * 2, int);
+            let p = read_points(memory, a.p(2), a.u(3) * 2, int);
             for r in p.chunks_exact(2) {
                 path.add_rectangle(RectF::new(r[0].0, r[0].1, r[1].0, r[1].1));
             }
@@ -62,19 +62,19 @@ pub(super) fn drawing(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str
         "GdipDrawArc" | "GdipDrawArcI" => path.add_arc(RectF::new(n(2), n(3), n(4), n(5)), a.f(6), a.f(7)),
         "GdipDrawPie" | "GdipDrawPieI" | "GdipFillPie" | "GdipFillPieI" => path.add_pie(RectF::new(n(2), n(3), n(4), n(5)), a.f(6), a.f(7)),
         "GdipDrawBezier" | "GdipDrawBezierI" => path.add_beziers(&[(n(2), n(3)), (n(4), n(5)), (n(6), n(7)), (n(8), n(9))]),
-        "GdipDrawBeziers" | "GdipDrawBeziersI" => path.add_beziers(&read_points(memory, a.u(2), a.u(3), int)),
-        "GdipDrawPolygon" | "GdipDrawPolygonI" | "GdipFillPolygon2" | "GdipFillPolygon2I" => path.add_polygon(&read_points(memory, a.u(2), a.u(3), int)),
+        "GdipDrawBeziers" | "GdipDrawBeziersI" => path.add_beziers(&read_points(memory, a.p(2), a.u(3), int)),
+        "GdipDrawPolygon" | "GdipDrawPolygonI" | "GdipFillPolygon2" | "GdipFillPolygon2I" => path.add_polygon(&read_points(memory, a.p(2), a.u(3), int)),
         "GdipFillPolygon" | "GdipFillPolygonI" => {
             path.winding = a.u(4) == 1;
-            path.add_polygon(&read_points(memory, a.u(2), a.u(3), int));
+            path.add_polygon(&read_points(memory, a.p(2), a.u(3), int));
         }
         "GdipDrawCurve" | "GdipDrawCurveI" | "GdipDrawCurve2" | "GdipDrawCurve2I" => {
             let tension = if name.contains("Curve2") { a.f(4) } else { 0.5 };
-            path.add_curve(&read_points(memory, a.u(2), a.u(3), int), tension);
+            path.add_curve(&read_points(memory, a.p(2), a.u(3), int), tension);
         }
         // (g, pen, points, count, offset, segments, tension)
         "GdipDrawCurve3" | "GdipDrawCurve3I" => {
-            let points = read_points(memory, a.u(2), a.u(3), int);
+            let points = read_points(memory, a.p(2), a.u(3), int);
             let (offset, segments) = (a.u(4) as usize, a.u(5) as usize);
             if points.len() < 2 || offset + segments >= points.len() + usize::from(segments == 0) {
                 return Some(INVALID_PARAMETER);
@@ -88,7 +88,7 @@ pub(super) fn drawing(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str
             if name.starts_with("GdipFillClosedCurve2") {
                 path.winding = a.u(5) == 1;
             }
-            path.add_closed_curve(&read_points(memory, a.u(2), a.u(3), int), tension);
+            path.add_closed_curve(&read_points(memory, a.p(2), a.u(3), int), tension);
         }
         "GdipDrawPath" | "GdipFillPath" => match path_of(ctx, a.u(2)) {
             Some(p) => path = p,
@@ -129,11 +129,11 @@ pub(super) fn em_world(font: &FontObj, page_factor: f32) -> f32 {
 fn layout_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &Args) -> Result<(Graphics, text::TextFont, text::Layout, Vec<u16>), u32> {
     let g = graphics_of(ctx, a.u(0)).ok_or(INVALID_PARAMETER)?;
     let Some(Object::Font(font)) = get(ctx, a.u(3)) else { return Err(INVALID_PARAMETER) };
-    if a.u(1) == 0 || a.u(4) == 0 {
+    if a.p(1) == 0 || a.p(4) == 0 {
         return Err(INVALID_PARAMETER);
     }
-    let units = read_text(memory, a.u(1), a.i(2));
-    let rect = read_rect(memory, a.u(4), false);
+    let units = read_text(memory, a.p(1), a.i(2));
+    let rect = read_rect(memory, a.p(4), false);
     let format = format_of(ctx, a.u(5));
     let em = em_world(&font, g.page_factor());
     let shared = ctx.shared.borrow();
@@ -167,12 +167,12 @@ pub(super) fn strings(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str
                 Ok(v) => v,
                 Err(e) => return Some(e),
             };
-            if a.u(6) == 0 {
+            if a.p(6) == 0 {
                 return Some(INVALID_PARAMETER);
             }
-            write_rect(memory, a.u(6), layout.bounds, false);
-            write_u32(memory, a.u(7), layout.fitted as u32);
-            write_u32(memory, a.u(8), layout.lines as u32);
+            write_rect(memory, a.p(6), layout.bounds, false);
+            write_u32(memory, a.p(7), layout.fitted as u32);
+            write_u32(memory, a.p(8), layout.lines as u32);
             OK
         }
         // (g, string, length, font, rect, format, count, regions)
@@ -185,9 +185,9 @@ pub(super) fn strings(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str
             if (a.u(6) as usize) < format.ranges.len() {
                 return Some(INVALID_PARAMETER);
             }
-            let size = memory.ptr_size();
+            let size = u64::from(memory.ptr_size());
             for (i, &(first, length)) in format.ranges.iter().enumerate() {
-                let handle = memory.read_ptr(a.u(7) + i as u32 * size).unwrap_or(0) as u32;
+                let handle = read_pointer(memory, a.p(7) + i as u64 * size) as u32;
                 let (start, end) = if length < 0 { ((first + length).max(0), first) } else { (first, first + length) };
                 let mut region = Region::Empty;
                 for u in start.max(0) as usize..(end.max(0) as usize).min(layout.boxes.len()) {

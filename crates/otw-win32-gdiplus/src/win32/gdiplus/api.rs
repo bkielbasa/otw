@@ -6,7 +6,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::*;
-use crate::win32::{fonts, gdi, unicode};
+use crate::win32::{fonts, gdi};
 use geom::{RectF, CLOSE};
 use image::{Bitmap, Lock};
 use paint::{Linear, PathGradient};
@@ -110,11 +110,11 @@ fn edit_graphics(ctx: &ApiContext, handle: u32, change: impl FnOnce(&mut Graphic
     })
 }
 
-fn put_bool(memory: &mut dyn GuestMemory, va: u32, value: bool) -> u32 {
+fn put_bool(memory: &mut dyn GuestMemory, va: u64, value: bool) -> u32 {
     if va == 0 {
         return INVALID_PARAMETER;
     }
-    let _ = memory.write_u32(va, u32::from(value));
+    write_u32(memory, va, u32::from(value));
     OK
 }
 
@@ -126,22 +126,22 @@ fn startup(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args)
         // program that asks for no background thread gets the hooks it is
         // to call instead.
         "GdiplusStartup" => {
-            if a.u(0) == 0 || a.u(1) == 0 {
+            if a.p(0) == 0 || a.p(1) == 0 {
                 return Some(INVALID_PARAMETER);
             }
-            let _ = memory.write_ptr(a.u(0), 1);
+            write_pointer(memory, a.p(0), 1);
             let size = memory.ptr_size();
-            let suppress = memory.read_u32(a.u(1) + 2 * size).unwrap_or(0) != 0;
-            if a.u(2) != 0 {
+            let suppress = read_dword(memory, a.p(1) + 2 * u64::from(size)).unwrap_or(0) != 0;
+            if a.p(2) != 0 {
                 let thunk = |name: &str| if suppress && size == 4 { crate::win32::kernel32::import_thunk(ctx, "gdiplus.dll", name).unwrap_or(0) } else { 0 };
                 let (hook, unhook) = (thunk("GdiplusNotificationHook"), thunk("GdiplusNotificationUnhook"));
-                let _ = memory.write_ptr(a.u(2), u64::from(hook));
-                let _ = memory.write_ptr(a.u(2) + size, u64::from(unhook));
+                write_pointer(memory, a.p(2), u64::from(hook));
+                write_pointer(memory, a.p(2) + u64::from(size), u64::from(unhook));
             }
             OK
         }
         "GdiplusNotificationHook" => {
-            let _ = memory.write_ptr(a.u(0), 1);
+            write_pointer(memory, a.p(0), 1);
             OK
         }
         "GdiplusNotificationUnhook" | "GdiplusShutdown" => OK,

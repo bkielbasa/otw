@@ -133,7 +133,7 @@ pub struct Bitmap {
     /// The program's own pixel memory (GdipCreateBitmapFromScan0 with
     /// one): address and stride; the pixels are read from it before use
     /// and written back after drawing.
-    pub external: Option<(u32, i32)>,
+    pub external: Option<(u64, i32)>,
     /// A LockBits in progress: its rectangle, mode, format, buffer and
     /// stride, and whether the buffer is OTW's.
     pub lock: Option<Lock>,
@@ -156,7 +156,7 @@ pub struct Lock {
     pub rect: (u32, u32, u32, u32),
     pub mode: u32,
     pub format: u32,
-    pub buffer: u32,
+    pub buffer: u64,
     pub stride: i32,
     pub owned: bool,
 }

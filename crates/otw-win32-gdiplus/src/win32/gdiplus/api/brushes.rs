@@ -26,7 +26,7 @@ fn brush_transform(b: &mut Brush) -> Option<&mut Matrix> {
     }
 }
 
-fn blend_pairs(memory: &mut dyn GuestMemory, values: u32, positions: u32, count: u32) -> Vec<(f32, f32)> {
+fn blend_pairs(memory: &mut dyn GuestMemory, values: u64, positions: u64, count: u32) -> Vec<(f32, f32)> {
     let v = read_floats(memory, values, count);
     let p = read_floats(memory, positions, count);
     p.into_iter().zip(v).collect()
@@ -34,27 +34,27 @@ fn blend_pairs(memory: &mut dyn GuestMemory, values: u32, positions: u32, count:
 
 pub(super) fn brushes(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args, int: bool) -> Option<u32> {
     let h = a.u(0);
-    let new_brush = |memory: &mut dyn GuestMemory, out: u32, b: Brush| {
+    let new_brush = |memory: &mut dyn GuestMemory, out: u64, b: Brush| {
         let handle = add(ctx, Object::Brush(b));
         write_handle(memory, out, handle)
     };
     Some(match name {
-        "GdipCreateSolidFill" => new_brush(memory, a.u(1), Brush::Solid(a.u(0))),
+        "GdipCreateSolidFill" => new_brush(memory, a.p(1), Brush::Solid(a.u(0))),
         "GdipDeleteBrush" => status(matches!(remove(ctx, h), Some(Object::Brush(_)))),
         "GdipCloneBrush" => match brush_of(ctx, h) {
-            Some(b) => new_brush(memory, a.u(1), b),
+            Some(b) => new_brush(memory, a.p(1), b),
             None => INVALID_PARAMETER,
         },
         "GdipGetBrushType" => match brush_of(ctx, h) {
             Some(b) => {
-                write_u32(memory, a.u(1), b.kind());
+                write_u32(memory, a.p(1), b.kind());
                 OK
             }
             None => INVALID_PARAMETER,
         },
         "GdipGetSolidFillColor" => match brush_of(ctx, h) {
             Some(Brush::Solid(c)) => {
-                write_u32(memory, a.u(1), c);
+                write_u32(memory, a.p(1), c);
                 OK
             }
             _ => INVALID_PARAMETER,
@@ -71,13 +71,13 @@ pub(super) fn brushes(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str
             if a.u(0) > 52 {
                 return Some(INVALID_PARAMETER);
             }
-            new_brush(memory, a.u(3), Brush::Hatch { style: a.u(0), fore: a.u(1), back: a.u(2) })
+            new_brush(memory, a.p(3), Brush::Hatch { style: a.u(0), fore: a.u(1), back: a.u(2) })
         }
         "GdipGetHatchStyle" | "GdipGetHatchForegroundColor" | "GdipGetHatchBackgroundColor" => match brush_of(ctx, h) {
             Some(Brush::Hatch { style, fore, back }) => {
                 write_u32(
                     memory,
-                    a.u(1),
+                    a.p(1),
                     match name {
                         "GdipGetHatchStyle" => style,
                         "GdipGetHatchForegroundColor" => fore,
@@ -90,32 +90,32 @@ pub(super) fn brushes(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str
         },
         // (point1, point2, colour1, colour2, wrap, &brush)
         "GdipCreateLineBrush" | "GdipCreateLineBrushI" => {
-            let p = read_points(memory, a.u(0), 1, int).into_iter().chain(read_points(memory, a.u(1), 1, int)).collect::<Vec<_>>();
+            let p = read_points(memory, a.p(0), 1, int).into_iter().chain(read_points(memory, a.p(1), 1, int)).collect::<Vec<_>>();
             if p.len() < 2 || p[0] == p[1] || a.u(4) == paint::WRAP_CLAMP {
                 return Some(if p.len() < 2 || a.u(4) == paint::WRAP_CLAMP { INVALID_PARAMETER } else { OUT_OF_MEMORY });
             }
             let rect = RectF::bounding([p[0], p[1]]);
             let l = Linear { rect, colors: [a.u(2), a.u(3)], to_t: paint::t_between(p[0], p[1]), wrap: a.u(4), transform: IDENTITY, blend: vec![], preset: vec![], gamma: false };
-            new_brush(memory, a.u(5), Brush::Linear(l))
+            new_brush(memory, a.p(5), Brush::Linear(l))
         }
         // (rect, colour1, colour2, mode, wrap, &brush)
         "GdipCreateLineBrushFromRect" | "GdipCreateLineBrushFromRectI" => {
-            let rect = read_rect(memory, a.u(0), int);
+            let rect = read_rect(memory, a.p(0), int);
             if rect.w == 0.0 || rect.h == 0.0 || a.u(3) > 3 {
                 return Some(if a.u(3) > 3 { INVALID_PARAMETER } else { OUT_OF_MEMORY });
             }
             let angle = [0.0, 90.0, 45.0, 135.0][a.u(3) as usize];
             let l = Linear { rect, colors: [a.u(1), a.u(2)], to_t: paint::t_at_angle(rect, angle, true), wrap: a.u(4), transform: IDENTITY, blend: vec![], preset: vec![], gamma: false };
-            new_brush(memory, a.u(5), Brush::Linear(l))
+            new_brush(memory, a.p(5), Brush::Linear(l))
         }
         // (rect, colour1, colour2, angle, scalable, wrap, &brush)
         "GdipCreateLineBrushFromRectWithAngle" | "GdipCreateLineBrushFromRectWithAngleI" => {
-            let rect = read_rect(memory, a.u(0), int);
+            let rect = read_rect(memory, a.p(0), int);
             if rect.w == 0.0 || rect.h == 0.0 {
                 return Some(OUT_OF_MEMORY);
             }
             let l = Linear { rect, colors: [a.u(1), a.u(2)], to_t: paint::t_at_angle(rect, a.f(3), a.u(4) != 0), wrap: a.u(5), transform: IDENTITY, blend: vec![], preset: vec![], gamma: false };
-            new_brush(memory, a.u(6), Brush::Linear(l))
+            new_brush(memory, a.p(6), Brush::Linear(l))
         }
         "GdipSetLineColors" => edit_brush(ctx, h, |b| match b {
             Brush::Linear(l) => {
@@ -127,10 +127,10 @@ pub(super) fn brushes(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str
         "GdipGetLineColors" | "GdipGetLineRect" | "GdipGetLineRectI" | "GdipGetLineBlendCount" | "GdipGetLinePresetBlendCount"
         | "GdipGetLineWrapMode" | "GdipGetLineGammaCorrection" => match brush_of(ctx, h) {
             Some(Brush::Linear(l)) => {
-                let out = a.u(1);
+                let out = a.p(1);
                 match name {
                     "GdipGetLineColors" => {
-                        let _ = memory.write_bytes(out, &[l.colors[0].to_le_bytes(), l.colors[1].to_le_bytes()].concat());
+                        let _ = memory.write_bytes_at(out, &[l.colors[0].to_le_bytes(), l.colors[1].to_le_bytes()].concat());
                     }
                     "GdipGetLineRect" | "GdipGetLineRectI" => write_rect(memory, out, l.rect, int),
                     "GdipGetLineBlendCount" => write_u32(memory, out, l.blend.len().max(1) as u32),
@@ -147,7 +147,7 @@ pub(super) fn brushes(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str
             if a.u(3) == 0 {
                 return Some(INVALID_PARAMETER);
             }
-            let pairs = blend_pairs(memory, a.u(1), a.u(2), a.u(3));
+            let pairs = blend_pairs(memory, a.p(1), a.p(2), a.u(3));
             edit_brush(ctx, h, |b| match b {
                 Brush::Linear(l) => {
                     l.blend = pairs;
@@ -169,8 +169,8 @@ pub(super) fn brushes(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str
                     return Some(INSUFFICIENT_BUFFER);
                 }
                 for (i, (p, f)) in blend.iter().enumerate() {
-                    write_f32(memory, a.u(1) + 4 * i as u32, *f);
-                    write_f32(memory, a.u(2) + 4 * i as u32, *p);
+                    write_f32(memory, a.p(1) + 4 * i as u64, *f);
+                    write_f32(memory, a.p(2) + 4 * i as u64, *p);
                 }
                 OK
             }
@@ -181,8 +181,8 @@ pub(super) fn brushes(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str
             if a.u(3) < 2 {
                 return Some(INVALID_PARAMETER);
             }
-            let colors = read_u32s(memory, a.u(1), a.u(3));
-            let positions = read_floats(memory, a.u(2), a.u(3));
+            let colors = read_u32s(memory, a.p(1), a.u(3));
+            let positions = read_floats(memory, a.p(2), a.u(3));
             let preset: Vec<(f32, u32)> = positions.into_iter().zip(colors).collect();
             edit_brush(ctx, h, |b| match b {
                 Brush::Linear(l) => {
@@ -202,8 +202,8 @@ pub(super) fn brushes(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str
                     return Some(if l.preset.is_empty() { GENERIC_ERROR } else { INSUFFICIENT_BUFFER });
                 }
                 for (i, (p, c)) in l.preset.iter().enumerate() {
-                    write_u32(memory, a.u(1) + 4 * i as u32, *c);
-                    write_f32(memory, a.u(2) + 4 * i as u32, *p);
+                    write_u32(memory, a.p(1) + 4 * i as u64, *c);
+                    write_f32(memory, a.p(2) + 4 * i as u64, *p);
                 }
                 OK
             }
@@ -299,7 +299,7 @@ pub(super) fn brushes(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str
             Some(mut b) => {
                 b.external = None;
                 b.lock = None;
-                new_brush(memory, a.u(2), Brush::Texture { image: b, wrap: a.u(1), transform: IDENTITY })
+                new_brush(memory, a.p(2), Brush::Texture { image: b, wrap: a.u(1), transform: IDENTITY })
             }
             None => INVALID_PARAMETER,
         },
@@ -321,22 +321,22 @@ pub(super) fn brushes(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str
             } else {
                 a.u(1)
             };
-            new_brush(memory, a.u(6), Brush::Texture { image: part, wrap, transform: IDENTITY })
+            new_brush(memory, a.p(6), Brush::Texture { image: part, wrap, transform: IDENTITY })
         }
         "GdipGetTextureImage" => match brush_of(ctx, h) {
             Some(Brush::Texture { image, .. }) => {
                 let handle = add(ctx, Object::Image(image));
-                write_handle(memory, a.u(1), handle)
+                write_handle(memory, a.p(1), handle)
             }
             _ => INVALID_PARAMETER,
         },
         "GdipGetTextureWrapMode" | "GdipGetPathGradientWrapMode" => match brush_of(ctx, h) {
             Some(Brush::Texture { wrap, .. }) => {
-                write_u32(memory, a.u(1), wrap);
+                write_u32(memory, a.p(1), wrap);
                 OK
             }
             Some(Brush::PathGradient(g)) => {
-                write_u32(memory, a.u(1), g.wrap);
+                write_u32(memory, a.p(1), g.wrap);
                 OK
             }
             _ => INVALID_PARAMETER,
@@ -352,11 +352,11 @@ pub(super) fn brushes(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str
         "GdipCreatePathGradient" | "GdipCreatePathGradientI" | "GdipCreatePathGradientFromPath" => {
             let from_path = name == "GdipCreatePathGradientFromPath";
             let (points, boundary, wrap, out) = if from_path {
-                let Some(p) = path_of(ctx, a.u(0)) else { return Some(if a.u(1) == 0 { INVALID_PARAMETER } else { OUT_OF_MEMORY }) };
+                let Some(p) = path_of(ctx, a.u(0)) else { return Some(if a.p(1) == 0 { INVALID_PARAMETER } else { OUT_OF_MEMORY }) };
                 let boundary = p.flatten_tagged(0.25);
-                (p.points, boundary, paint::WRAP_CLAMP, a.u(1))
+                (p.points, boundary, paint::WRAP_CLAMP, a.p(1))
             } else {
-                (read_points(memory, a.u(0), a.u(1), int), Vec::new(), a.u(2), a.u(3))
+                (read_points(memory, a.p(0), a.u(1), int), Vec::new(), a.u(2), a.p(3))
             };
             if out == 0 {
                 return Some(INVALID_PARAMETER);
@@ -377,7 +377,7 @@ pub(super) fn brushes(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str
             _ => false,
         }),
         "GdipSetPathGradientCenterPoint" | "GdipSetPathGradientCenterPointI" => {
-            let Some(&p) = read_points(memory, a.u(1), 1, int).first() else { return Some(INVALID_PARAMETER) };
+            let Some(&p) = read_points(memory, a.p(1), 1, int).first() else { return Some(INVALID_PARAMETER) };
             edit_brush(ctx, h, |b| match b {
                 Brush::PathGradient(g) => {
                     g.center = p;
@@ -388,8 +388,8 @@ pub(super) fn brushes(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str
         }
         // (brush, colours, &count)
         "GdipSetPathGradientSurroundColorsWithCount" => {
-            let count = memory.read_u32(a.u(2)).unwrap_or(0);
-            let colors = read_u32s(memory, a.u(1), count);
+            let count = read_dword(memory, a.p(2)).unwrap_or(0);
+            let colors = read_u32s(memory, a.p(1), count);
             edit_brush(ctx, h, |b| match b {
                 Brush::PathGradient(g) if count >= 1 && count as usize <= g.points.len() => {
                     g.surround = colors;
@@ -410,7 +410,7 @@ pub(super) fn brushes(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str
         | "GdipGetPathGradientSurroundColorsWithCount" | "GdipGetPathGradientFocusScales" | "GdipGetPathGradientGammaCorrection" => {
             match brush_of(ctx, h) {
                 Some(Brush::PathGradient(g)) => {
-                    let out = a.u(1);
+                    let out = a.p(1);
                     match name {
                         "GdipGetPathGradientCenterColor" => write_u32(memory, out, g.center_color),
                         "GdipGetPathGradientCenterPoint" | "GdipGetPathGradientCenterPointI" => write_points(memory, out, &[g.center], int),
@@ -418,18 +418,18 @@ pub(super) fn brushes(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str
                         "GdipGetPathGradientPointCount" | "GdipGetPathGradientSurroundColorCount" => write_u32(memory, out, g.points.len() as u32),
                         "GdipGetPathGradientFocusScales" => {
                             write_f32(memory, out, g.focus.0);
-                            write_f32(memory, a.u(2), g.focus.1);
+                            write_f32(memory, a.p(2), g.focus.1);
                         }
                         "GdipGetPathGradientGammaCorrection" => write_u32(memory, out, u32::from(g.gamma)),
                         _ => {
-                            let count = memory.read_u32(a.u(2)).unwrap_or(0) as usize;
+                            let count = read_dword(memory, a.p(2)).unwrap_or(0) as usize;
                             if count < g.surround.len() {
                                 return Some(INSUFFICIENT_BUFFER);
                             }
                             for (i, c) in g.surround.iter().enumerate() {
-                                write_u32(memory, out + 4 * i as u32, *c);
+                                write_u32(memory, out + 4 * i as u64, *c);
                             }
-                            write_u32(memory, a.u(2), g.surround.len() as u32);
+                            write_u32(memory, a.p(2), g.surround.len() as u32);
                         }
                     }
                     OK

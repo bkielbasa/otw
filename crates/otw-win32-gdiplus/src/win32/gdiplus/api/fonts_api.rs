@@ -38,15 +38,15 @@ pub(super) fn pixels(size: f32, unit: u32) -> f32 {
 
 /// The font a LOGFONTW (or LOGFONTA) describes: family, size in pixels,
 /// style.
-fn from_logfont(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> (String, f32, u32) {
-    let height = memory.read_u32(va).unwrap_or(0) as i32;
-    let weight = memory.read_u32(va + 16).unwrap_or(400);
-    let flags = memory.read_bytes(va + 20, 3).unwrap_or_else(|| vec![0; 3]);
+fn from_logfont(memory: &mut dyn GuestMemory, va: u64, wide: bool) -> (String, f32, u32) {
+    let height = read_dword(memory, va).unwrap_or(0) as i32;
+    let weight = read_dword(memory, va + 16).unwrap_or(400);
+    let flags = memory.read_bytes_at(va + 20, 3).unwrap_or_else(|| vec![0; 3]);
     let face = if wide {
-        let units: Vec<u16> = memory.read_bytes(va + 28, 64).unwrap_or_default().chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&u| u != 0).collect();
+        let units: Vec<u16> = memory.read_bytes_at(va + 28, 64).unwrap_or_default().chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&u| u != 0).collect();
         String::from_utf16_lossy(&units)
     } else {
-        let bytes: Vec<u8> = memory.read_bytes(va + 28, 32).unwrap_or_default().into_iter().take_while(|&b| b != 0).collect();
+        let bytes: Vec<u8> = memory.read_bytes_at(va + 28, 32).unwrap_or_default().into_iter().take_while(|&b| b != 0).collect();
         String::from_utf8_lossy(&bytes).into_owned()
     };
     // A name FontSubstitutes maps to another is that font, as GDI+ finds
@@ -97,7 +97,7 @@ fn installed_families() -> Vec<String> {
 
 pub(super) fn fonts_api(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args) -> Option<u32> {
     let h = a.u(0);
-    let new_family = |memory: &mut dyn GuestMemory, out: u32, family: String| {
+    let new_family = |memory: &mut dyn GuestMemory, out: u64, family: String| {
         let handle = add(ctx, Object::Family(family));
         write_handle(memory, out, handle)
     };
@@ -105,34 +105,34 @@ pub(super) fn fonts_api(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &s
         // (name, collection, &family): every name is drawn with OTW's own
         // faces, so every name is there.
         "GdipCreateFontFamilyFromName" => {
-            let family = String::from_utf16_lossy(&unicode::read_wstr(memory, a.u(0)));
+            let family = String::from_utf16_lossy(&read_wide(memory, a.p(0)));
             if family.is_empty() {
                 return Some(INVALID_PARAMETER);
             }
-            new_family(memory, a.u(2), family)
+            new_family(memory, a.p(2), family)
         }
-        "GdipGetGenericFontFamilySansSerif" => new_family(memory, a.u(0), "Microsoft Sans Serif".into()),
-        "GdipGetGenericFontFamilySerif" => new_family(memory, a.u(0), "Times New Roman".into()),
-        "GdipGetGenericFontFamilyMonospace" => new_family(memory, a.u(0), "Courier New".into()),
+        "GdipGetGenericFontFamilySansSerif" => new_family(memory, a.p(0), "Microsoft Sans Serif".into()),
+        "GdipGetGenericFontFamilySerif" => new_family(memory, a.p(0), "Times New Roman".into()),
+        "GdipGetGenericFontFamilyMonospace" => new_family(memory, a.p(0), "Courier New".into()),
         "GdipCloneFontFamily" => match get(ctx, h) {
-            Some(Object::Family(f)) => new_family(memory, a.u(1), f),
+            Some(Object::Family(f)) => new_family(memory, a.p(1), f),
             _ => INVALID_PARAMETER,
         },
         "GdipDeleteFontFamily" | "GdipDeleteFont" | "GdipDeleteFontCollection" | "GdipDeletePrivateFontCollection" => {
             // A private collection is deleted through a pointer to it.
-            let h = if name == "GdipDeletePrivateFontCollection" { memory.read_ptr(h).unwrap_or(0) as u32 } else { h };
+            let h = if name == "GdipDeletePrivateFontCollection" { read_pointer(memory, a.p(0)) as u32 } else { h };
             status(remove(ctx, h).is_some())
         }
         "GdipGetFamilyName" => match get(ctx, h) {
             // (family, WCHAR[LF_FACESIZE], language)
             Some(Object::Family(family)) => {
                 let units: Vec<u16> = family.encode_utf16().take(31).collect();
-                unicode::write_wide(memory, a.u(1), &units, true);
+                write_text(memory, a.p(1), &units);
                 OK
             }
             _ => INVALID_PARAMETER,
         },
-        "GdipIsStyleAvailable" => put_bool(memory, a.u(2), true),
+        "GdipIsStyleAvailable" => put_bool(memory, a.p(2), true),
         "GdipGetEmHeight" | "GdipGetCellAscent" | "GdipGetCellDescent" | "GdipGetLineSpacing" => {
             // (family, style, &UINT16)
             let family = match get(ctx, h) {
@@ -146,27 +146,27 @@ pub(super) fn fonts_api(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &s
                 "GdipGetCellDescent" => descent,
                 _ => spacing,
             };
-            let _ = memory.write_bytes(a.u(2), &value.to_le_bytes());
+            let _ = memory.write_bytes_at(a.p(2), &value.to_le_bytes());
             OK
         }
         "GdipNewInstalledFontCollection" | "GdipNewPrivateFontCollection" => {
             let handle = add(ctx, Object::Collection);
-            write_handle(memory, a.u(0), handle)
+            write_handle(memory, a.p(0), handle)
         }
         "GdipGetFontCollectionFamilyCount" => {
-            write_u32(memory, a.u(1), installed_families().len() as u32);
+            write_u32(memory, a.p(1), installed_families().len() as u32);
             OK
         }
         "GdipGetFontCollectionFamilyList" => {
             // (collection, wanted, families, &found)
             let families = installed_families();
             let count = (a.u(1) as usize).min(families.len());
-            let size = memory.ptr_size();
+            let size = u64::from(memory.ptr_size());
             for (i, family) in families.into_iter().take(count).enumerate() {
                 let handle = add(ctx, Object::Family(family));
-                let _ = memory.write_ptr(a.u(2) + i as u32 * size, handle as u64);
+                write_pointer(memory, a.p(2) + i as u64 * size, u64::from(handle));
             }
-            write_u32(memory, a.u(3), count as u32);
+            write_u32(memory, a.p(3), count as u32);
             OK
         }
         // (collection, file name): the file's fonts for the program.
@@ -197,43 +197,43 @@ pub(super) fn fonts_api(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &s
                     return Some(INVALID_PARAMETER);
                 }
                 let handle = add(ctx, Object::Font(FontObj { family, size, style: a.u(2), unit: a.u(3) }));
-                write_handle(memory, a.u(4), handle)
+                write_handle(memory, a.p(4), handle)
             }
             _ => INVALID_PARAMETER,
         },
         "GdipCreateFontFromLogfontW" | "GdipCreateFontFromLogfontA" => {
             // (hdc, LOGFONT, &font): in world units (pixels), as GDI+ makes it.
-            let (family, size, style) = from_logfont(memory, a.u(1), name.ends_with('W'));
+            let (family, size, style) = from_logfont(memory, a.p(1), name.ends_with('W'));
             let handle = add(ctx, Object::Font(FontObj { family, size, style, unit: UNIT_WORLD }));
-            write_handle(memory, a.u(2), handle)
+            write_handle(memory, a.p(2), handle)
         }
         "GdipCreateFontFromDC" => {
             // (hdc, &font): the DC's font, read back as a LOGFONT.
             let font_handle = gdi(ctx, memory, "GDI32.dll", "GetCurrentObject", &[a.u(0), 6]);
             let Some(scratch) = ctx.shared.borrow_mut().heap.alloc(92) else { return Some(OUT_OF_MEMORY) };
             gdi(ctx, memory, "GDI32.dll", "GetObjectW", &[font_handle, 92, scratch]);
-            let (family, size, style) = from_logfont(memory, scratch, true);
+            let (family, size, style) = from_logfont(memory, u64::from(scratch), true);
             ctx.shared.borrow_mut().heap.free(scratch);
             let handle = add(ctx, Object::Font(FontObj { family, size, style, unit: UNIT_WORLD }));
-            write_handle(memory, a.u(1), handle)
+            write_handle(memory, a.p(1), handle)
         }
         "GdipCloneFont" => match get(ctx, h) {
             Some(font @ Object::Font(_)) => {
                 let handle = add(ctx, font);
-                write_handle(memory, a.u(1), handle)
+                write_handle(memory, a.p(1), handle)
             }
             _ => INVALID_PARAMETER,
         },
         "GdipGetFamily" => match get(ctx, h) {
-            Some(Object::Font(f)) => new_family(memory, a.u(1), f.family),
+            Some(Object::Font(f)) => new_family(memory, a.p(1), f.family),
             _ => INVALID_PARAMETER,
         },
         "GdipGetFontSize" | "GdipGetFontStyle" | "GdipGetFontUnit" => match get(ctx, h) {
             Some(Object::Font(f)) => {
                 match name {
-                    "GdipGetFontSize" => write_f32(memory, a.u(1), f.size),
-                    "GdipGetFontStyle" => write_u32(memory, a.u(1), f.style),
-                    _ => write_u32(memory, a.u(1), f.unit),
+                    "GdipGetFontSize" => write_f32(memory, a.p(1), f.size),
+                    "GdipGetFontStyle" => write_u32(memory, a.p(1), f.style),
+                    _ => write_u32(memory, a.p(1), f.unit),
                 }
                 OK
             }
@@ -250,7 +250,7 @@ pub(super) fn fonts_api(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &s
                     let page = graphics_of(ctx, a.u(1)).map_or(1.0, |g| g.page_factor());
                     em_world(&f, page) * spacing as f32 / em as f32
                 };
-                write_f32(memory, a.u(2), height);
+                write_f32(memory, a.p(2), height);
                 OK
             }
             _ => INVALID_PARAMETER,
@@ -259,7 +259,7 @@ pub(super) fn fonts_api(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &s
             // (font, graphics, LOGFONT)
             Some(Object::Font(f)) => {
                 let bytes = logfont(&f, name.ends_with('W'));
-                let _ = memory.write_bytes(a.u(2), &bytes);
+                let _ = memory.write_bytes_at(a.p(2), &bytes);
                 OK
             }
             _ => INVALID_PARAMETER,

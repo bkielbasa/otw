@@ -25,16 +25,16 @@ pub(super) fn formats(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str
         // (flags, language, &format)
         "GdipCreateStringFormat" => {
             let handle = add(ctx, Object::Format(StringFormat { flags: a.u(0), language: a.u(1), ..StringFormat::default() }));
-            write_handle(memory, a.u(2), handle)
+            write_handle(memory, a.p(2), handle)
         }
         "GdipStringFormatGetGenericDefault" | "GdipStringFormatGetGenericTypographic" => {
             let handle = generic_format(ctx, usize::from(name.ends_with("Typographic")));
-            write_handle(memory, a.u(0), handle)
+            write_handle(memory, a.p(0), handle)
         }
         "GdipCloneStringFormat" => match get(ctx, h) {
             Some(Object::Format(f)) => {
                 let handle = add(ctx, Object::Format(f));
-                write_handle(memory, a.u(1), handle)
+                write_handle(memory, a.p(1), handle)
             }
             _ => INVALID_PARAMETER,
         },
@@ -64,7 +64,7 @@ pub(super) fn formats(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str
                 Some(Object::Format(f)) => {
                     write_u32(
                         memory,
-                        a.u(1),
+                        a.p(1),
                         match name {
                             "GdipGetStringFormatFlags" => f.flags,
                             "GdipGetStringFormatAlign" => f.align,
@@ -82,7 +82,7 @@ pub(super) fn formats(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str
         }
         // (format, first offset, count, stops)
         "GdipSetStringFormatTabStops" => {
-            let stops = read_floats(memory, a.u(3), a.u(2));
+            let stops = read_floats(memory, a.p(3), a.u(2));
             let first = a.f(1);
             edit_format(ctx, h, |f| {
                 f.tab_first = first;
@@ -92,9 +92,9 @@ pub(super) fn formats(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str
         // (format, count, &first offset, stops)
         "GdipGetStringFormatTabStops" => match get(ctx, h) {
             Some(Object::Format(f)) => {
-                write_f32(memory, a.u(2), f.tab_first);
+                write_f32(memory, a.p(2), f.tab_first);
                 for (i, s) in f.tabs.iter().take(a.u(1) as usize).enumerate() {
-                    write_f32(memory, a.u(3) + 4 * i as u32, *s);
+                    write_f32(memory, a.p(3) + 4 * i as u64, *s);
                 }
                 OK
             }
@@ -104,8 +104,8 @@ pub(super) fn formats(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str
         "GdipSetStringFormatDigitSubstitution" => edit_format(ctx, h, |f| f.digits = a.u(2)),
         "GdipGetStringFormatDigitSubstitution" => match get(ctx, h) {
             Some(Object::Format(f)) => {
-                write_u32(memory, a.u(1), f.language);
-                write_u32(memory, a.u(2), f.digits);
+                write_u32(memory, a.p(1), f.language);
+                write_u32(memory, a.p(2), f.digits);
                 OK
             }
             _ => INVALID_PARAMETER,
@@ -115,7 +115,7 @@ pub(super) fn formats(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str
             if a.u(1) > 32 {
                 return Some(9); // ValueOverflow
             }
-            let values = read_u32s(memory, a.u(2), a.u(1) * 2);
+            let values = read_u32s(memory, a.p(2), a.u(1) * 2);
             let ranges = values.chunks_exact(2).map(|c| (c[0] as i32, c[1] as i32)).collect();
             edit_format(ctx, h, |f| f.ranges = ranges)
         }

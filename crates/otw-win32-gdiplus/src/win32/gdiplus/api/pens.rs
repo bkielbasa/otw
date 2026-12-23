@@ -31,12 +31,12 @@ pub(super) fn pens(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             };
             let pen = Pen { stroke: Stroke { width: a.f(1), ..Stroke::default() }, brush, unit: a.u(2), transform: IDENTITY };
             let handle = add(ctx, Object::Pen(pen));
-            write_handle(memory, a.u(3), handle)
+            write_handle(memory, a.p(3), handle)
         }
         "GdipClonePen" => match pen_of(ctx, h) {
             Some(p) => {
                 let handle = add(ctx, Object::Pen(p));
-                write_handle(memory, a.u(1), handle)
+                write_handle(memory, a.p(1), handle)
             }
             None => INVALID_PARAMETER,
         },
@@ -45,7 +45,7 @@ pub(super) fn pens(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
         | "GdipGetPenLineJoin" | "GdipGetPenMiterLimit" | "GdipGetPenDashStyle" | "GdipGetPenDashOffset" | "GdipGetPenDashCount"
         | "GdipGetPenMode" | "GdipGetPenFillType" | "GdipGetPenCompoundCount" => {
             let Some(p) = pen_of(ctx, h) else { return Some(INVALID_PARAMETER) };
-            let out = a.u(1);
+            let out = a.p(1);
             let s = &p.stroke;
             match name {
                 "GdipGetPenColor" => match p.brush {
@@ -142,7 +142,7 @@ pub(super) fn pens(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
         }),
         // (pen, dashes, count)
         "GdipSetPenDashArray" => {
-            let dashes = read_floats(memory, a.u(1), a.u(2));
+            let dashes = read_floats(memory, a.p(1), a.u(2));
             if dashes.is_empty() || dashes.iter().any(|&d| !(d > 0.0)) {
                 return Some(INVALID_PARAMETER);
             }
@@ -165,14 +165,14 @@ pub(super) fn pens(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
                 return Some(INVALID_PARAMETER);
             }
             for (i, v) in values.iter().enumerate() {
-                write_f32(memory, a.u(1) + 4 * i as u32, *v);
+                write_f32(memory, a.p(1) + 4 * i as u64, *v);
             }
             OK
         }
         // (pen, positions, count): pairs of positions across the pen, from 0
         // to 1 and rising, each pair a band.
         "GdipSetPenCompoundArray" => {
-            let values = read_floats(memory, a.u(1), a.u(2));
+            let values = read_floats(memory, a.p(1), a.u(2));
             let rising = values.windows(2).all(|w| w[0] <= w[1]);
             if values.len() < 2 || values.len() % 2 != 0 || !rising || values.iter().any(|v| !(0.0..=1.0).contains(v)) {
                 return Some(INVALID_PARAMETER);
@@ -192,7 +192,7 @@ pub(super) fn pens(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
         "GdipGetPenBrushFill" => match pen_of(ctx, h) {
             Some(p) => {
                 let handle = add(ctx, Object::Brush(p.brush));
-                write_handle(memory, a.u(1), handle)
+                write_handle(memory, a.p(1), handle)
             }
             None => INVALID_PARAMETER,
         },
@@ -253,12 +253,12 @@ pub(super) fn pens(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
         // (pen, &cap): a copy of it, or NULL when the pen has none.
         "GdipGetPenCustomStartCap" | "GdipGetPenCustomEndCap" => {
             let Some(p) = pen_of(ctx, h) else { return Some(INVALID_PARAMETER) };
-            if a.u(1) == 0 {
+            if a.p(1) == 0 {
                 return Some(INVALID_PARAMETER);
             }
             let cap = if name == "GdipGetPenCustomStartCap" { p.stroke.custom_start } else { p.stroke.custom_end };
             let handle = cap.map_or(0, |c| add(ctx, Object::LineCap(c)));
-            let _ = memory.write_ptr(a.u(1), u64::from(handle));
+            write_pointer(memory, a.p(1), u64::from(handle));
             OK
         }
         _ => return None,
@@ -276,7 +276,7 @@ fn edit_cap(ctx: &ApiContext, h: u32, change: impl FnOnce(&mut geom::CustomCap) 
 
 pub(super) fn line_caps(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args) -> Option<u32> {
     let h = a.u(0);
-    let new_cap = |memory: &mut dyn GuestMemory, out: u32, c: geom::CustomCap| {
+    let new_cap = |memory: &mut dyn GuestMemory, out: u64, c: geom::CustomCap| {
         if out == 0 {
             return INVALID_PARAMETER;
         }
@@ -297,20 +297,20 @@ pub(super) fn line_caps(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &s
             if fill.is_none() && stroke.is_none() {
                 return Some(INVALID_PARAMETER);
             }
-            new_cap(memory, a.u(4), geom::CustomCap::new(fill, stroke, a.u(2), a.f(3)))
+            new_cap(memory, a.p(4), geom::CustomCap::new(fill, stroke, a.u(2), a.f(3)))
         }
         // (height, width, filled, &cap)
-        "GdipCreateAdjustableArrowCap" => new_cap(memory, a.u(3), geom::CustomCap::arrow(a.f(0), a.f(1), a.u(2) != 0)),
+        "GdipCreateAdjustableArrowCap" => new_cap(memory, a.p(3), geom::CustomCap::arrow(a.f(0), a.f(1), a.u(2) != 0)),
         "GdipDeleteCustomLineCap" => status(matches!(remove(ctx, h), Some(Object::LineCap(_)))),
         "GdipCloneCustomLineCap" => match cap() {
-            Some(c) => new_cap(memory, a.u(1), c),
+            Some(c) => new_cap(memory, a.p(1), c),
             None => INVALID_PARAMETER,
         },
         "GdipGetCustomLineCapType" | "GdipGetCustomLineCapBaseCap" | "GdipGetCustomLineCapStrokeJoin" | "GdipGetCustomLineCapBaseInset"
         | "GdipGetCustomLineCapWidthScale" | "GdipGetCustomLineCapStrokeCaps" | "GdipGetAdjustableArrowCapHeight"
         | "GdipGetAdjustableArrowCapWidth" | "GdipGetAdjustableArrowCapMiddleInset" | "GdipGetAdjustableArrowCapFillState" => {
             let Some(c) = cap() else { return Some(INVALID_PARAMETER) };
-            let out = a.u(1);
+            let out = a.p(1);
             if out == 0 {
                 return Some(INVALID_PARAMETER);
             }
@@ -332,7 +332,7 @@ pub(super) fn line_caps(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &s
                 "GdipGetCustomLineCapWidthScale" => write_f32(memory, out, c.width_scale),
                 _ => {
                     write_u32(memory, out, c.stroke_start);
-                    write_u32(memory, a.u(2), c.stroke_end);
+                    write_u32(memory, a.p(2), c.stroke_end);
                 }
             }
             OK

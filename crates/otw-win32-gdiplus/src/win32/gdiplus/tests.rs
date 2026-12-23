@@ -82,13 +82,13 @@ impl T {
 
     fn points(&mut self, points: &[(f32, f32)]) -> u32 {
         let va = self.out();
-        write_points(&mut self.m, va, points, false);
+        write_points(&mut self.m, u64::from(va), points, false);
         va
     }
 
     fn rect(&mut self, x: f32, y: f32, w: f32, h: f32) -> u32 {
         let va = self.out();
-        write_rect(&mut self.m, va, RectF::new(x, y, w, h), false);
+        write_rect(&mut self.m, u64::from(va), RectF::new(x, y, w, h), false);
         va
     }
 
@@ -214,7 +214,7 @@ fn pens_dash_join_and_cap() {
     // A custom pattern.
     let dashes = t.out();
     for (i, v) in [1.0f32, 3.0].iter().enumerate() {
-        write_f32(&mut t.m, dashes + 4 * i as u32, *v);
+        write_f32(&mut t.m, u64::from(dashes + 4 * i as u32), *v);
     }
     t.ok("GdipSetPenDashArray", &[pen, dashes, 2]);
     let style = t.out();
@@ -288,7 +288,7 @@ fn world_transforms_move_scale_and_turn_drawing() {
     // Device points of world points.
     let pts = t.points(&[(0.0, 0.0), (10.0, 0.0)]);
     t.ok("GdipTransformPoints", &[g, 2, 0, pts, 2]);
-    let p = read_points(&mut t.m, pts, 2, false);
+    let p = read_points(&mut t.m, u64::from(pts), 2, false);
     assert!((p[1].0 - 20.0).abs() < 1e-4 && (p[1].1 - 70.0).abs() < 1e-4, "{p:?}");
 }
 
@@ -330,7 +330,7 @@ fn clipping_keeps_drawing_inside_the_clip() {
     assert_eq!(t.pixel(bmp, 17, 17), 0, "the hole");
     let bounds = t.out();
     t.ok("GdipGetClipBounds", &[g, bounds]);
-    assert_eq!(read_rect(&mut t.m, bounds, false), RectF::new(10.0, 10.0, 20.0, 20.0));
+    assert_eq!(read_rect(&mut t.m, u64::from(bounds), false), RectF::new(10.0, 10.0, 20.0, 20.0));
     let empty = t.out();
     t.ok("GdipIsClipEmpty", &[g, empty]);
     assert_eq!(t.u32_at(empty), 0);
@@ -385,7 +385,7 @@ fn gradient_hatch_and_texture_brushes_paint_patterns() {
     let _ = t.m.write_bytes(colors, &[RED.to_le_bytes(), 0xFF00_FF00u32.to_le_bytes(), BLUE.to_le_bytes()].concat());
     let positions = t.out();
     for (i, p) in [0.0f32, 0.5, 1.0].iter().enumerate() {
-        write_f32(&mut t.m, positions + 4 * i as u32, *p);
+        write_f32(&mut t.m, u64::from(positions + 4 * i as u32), *p);
     }
     t.ok("GdipSetLinePresetBlend", &[gradient, colors, positions, 3]);
     t.ok("GdipFillRectangleI", &[g, gradient, 0, 10, 100, 10]);
@@ -423,7 +423,7 @@ fn paths_keep_gdiplus_points_and_fill_by_their_rule() {
     assert_eq!(t.m.read_bytes(types, 5).unwrap(), [0, 1, 3, 3, 3 | 0x80]);
     let bounds = t.out();
     t.ok("GdipGetPathWorldBounds", &[path, bounds, 0, 0]);
-    let b = read_rect(&mut t.m, bounds, false);
+    let b = read_rect(&mut t.m, u64::from(bounds), false);
     assert_eq!(b, RectF::new(0.0, 0.0, 20.0, 10.0), "the control points count");
     // Two nested squares: alternate leaves the middle, winding fills it.
     let (bmp, g) = t.canvas(30, 30);
@@ -474,13 +474,13 @@ fn regions_combine_and_answer_questions() {
     assert_eq!(t.u32_at(result), 0);
     let bounds = t.out();
     t.ok("GdipGetRegionBounds", &[region, 0, bounds]);
-    assert_eq!(read_rect(&mut t.m, bounds, false), RectF::new(0.0, 0.0, 30.0, 10.0));
+    assert_eq!(read_rect(&mut t.m, u64::from(bounds), false), RectF::new(0.0, 0.0, 30.0, 10.0));
     let count = t.out();
     t.ok("GdipGetRegionScansCount", &[region, count, 0]);
     assert_eq!(t.u32_at(count), 2);
     let scans = t.out();
     t.ok("GdipGetRegionScansI", &[region, scans, count, 0]);
-    assert_eq!(read_rect(&mut t.m, scans + 16, true), RectF::new(20.0, 0.0, 10.0, 10.0));
+    assert_eq!(read_rect(&mut t.m, u64::from(scans + 16), true), RectF::new(20.0, 0.0, 10.0, 10.0));
     t.ok("GdipTranslateRegionI", &[region, 5, 0]);
     t.ok("GdipIsVisibleRegionPointI", &[region, 2, 5, 0, result]);
     assert_eq!(t.u32_at(result), 0);
@@ -511,9 +511,9 @@ fn matrices_compose_invert_and_transform_points() {
     let m = t.make("GdipCreateMatrix2", &[f(2.0), f(0.0), f(0.0), f(4.0), f(10.0), f(20.0)]);
     let pts = t.points(&[(1.0, 1.0)]);
     t.ok("GdipTransformMatrixPoints", &[m, pts, 1]);
-    assert_eq!(read_points(&mut t.m, pts, 1, false), [(12.0, 24.0)]);
+    assert_eq!(read_points(&mut t.m, u64::from(pts), 1, false), [(12.0, 24.0)]);
     t.ok("GdipVectorTransformMatrixPoints", &[m, pts, 1]);
-    assert_eq!(read_points(&mut t.m, pts, 1, false), [(24.0, 96.0)]);
+    assert_eq!(read_points(&mut t.m, u64::from(pts), 1, false), [(24.0, 96.0)]);
     let copy = t.make("GdipCloneMatrix", &[m]);
     t.ok("GdipInvertMatrix", &[copy]);
     t.ok("GdipMultiplyMatrix", &[copy, m, 1]);
@@ -528,7 +528,7 @@ fn matrices_compose_invert_and_transform_points() {
     let mapped = t.make("GdipCreateMatrix3", &[rect, corners]);
     let p = t.points(&[(10.0, 10.0)]);
     t.ok("GdipTransformMatrixPoints", &[mapped, p, 1]);
-    assert_eq!(read_points(&mut t.m, p, 1, false), [(120.0, 110.0)]);
+    assert_eq!(read_points(&mut t.m, u64::from(p), 1, false), [(120.0, 110.0)]);
 }
 
 #[test]
@@ -551,7 +551,7 @@ fn bitmaps_lock_unlock_and_keep_their_format() {
     assert_eq!(t.pixel(bmp, 1, 1), 0xFF12_3456, "no alpha in 24bpp");
     // A rectangle of it, read as 24-bit rows.
     let rect = t.out();
-    write_points(&mut t.m, rect, &[(1.0, 1.0), (2.0, 1.0)], true);
+    write_points(&mut t.m, u64::from(rect), &[(1.0, 1.0), (2.0, 1.0)], true);
     t.ok("GdipBitmapLockBits", &[bmp, rect, 1, image::FORMAT_24BPP_RGB, data]);
     let scan0 = t.u32_at(data + 16);
     assert_eq!(t.m.read_bytes(scan0, 3).unwrap(), [0x56, 0x34, 0x12]);
@@ -608,7 +608,7 @@ fn images_draw_scaled_cropped_and_through_attributes() {
     m[15 + 3] = 1.0;
     m[24] = 1.0;
     for (i, v) in m.iter().enumerate() {
-        write_f32(&mut t.m, matrix + 4 * i as u32, *v);
+        write_f32(&mut t.m, u64::from(matrix + 4 * i as u32), *v);
     }
     t.ok("GdipSetImageAttributesColorMatrix", &[attrs, 0, 1, matrix, 0, 0]);
     t.ok("GdipDrawImageRectRectI", &[g, src, 20, 10, 2, 2, 0, 0, 2, 2, UNIT_PIXEL, attrs, 0, 0]);
@@ -695,7 +695,7 @@ fn graphics_on_a_memory_dc_draw_into_its_bitmap() {
     assert_eq!(surface.pixels[2 * 20 + 2], 0xFF_FFFF);
     let bounds = t.out();
     t.ok("GdipGetVisibleClipBoundsI", &[g, bounds]);
-    assert_eq!(read_rect(&mut t.m, bounds, true), RectF::new(0.0, 0.0, 20.0, 20.0));
+    assert_eq!(read_rect(&mut t.m, u64::from(bounds), true), RectF::new(0.0, 0.0, 20.0, 20.0));
     let hdc = t.out();
     t.ok("GdipGetDC", &[g, hdc]);
     assert_eq!(t.u32_at(hdc), dc);
@@ -724,7 +724,7 @@ fn text_draws_inside_its_measured_box() {
     let layout = t.rect(10.0, 10.0, 0.0, 0.0);
     let (box_, fitted, lines) = (t.out(), t.out(), t.out());
     t.ok("GdipMeasureString", &[g, s, 5, font, layout, 0, box_, fitted, lines]);
-    let b = read_rect(&mut t.m, box_, false);
+    let b = read_rect(&mut t.m, u64::from(box_), false);
     assert_eq!((t.u32_at(fitted), t.u32_at(lines)), (5, 1));
     assert!(b.x == 10.0 && b.w > 40.0 && b.w < 80.0 && b.h > 20.0 && b.h < 26.0, "{b:?}");
     let black = t.solid(0xFF00_0000);
@@ -748,7 +748,7 @@ fn text_draws_inside_its_measured_box() {
     t.ok("GdipSetStringFormatLineAlign", &[format, text::CENTER]);
     let wide_rect = t.rect(0.0, 0.0, 200.0, 60.0);
     t.ok("GdipMeasureString", &[g, s, 5, font, wide_rect, format, box_, fitted, lines]);
-    let c = read_rect(&mut t.m, box_, false);
+    let c = read_rect(&mut t.m, u64::from(box_), false);
     assert!((c.x + c.w / 2.0 - 100.0).abs() < 0.01 && (c.y + c.h / 2.0 - 30.0).abs() < 0.01, "{c:?}");
     // Character ranges: the second letter's box.
     let ranges = t.out();
@@ -760,7 +760,7 @@ fn text_draws_inside_its_measured_box() {
     t.ok("GdipMeasureCharacterRanges", &[g, s, 5, font, wide_rect, format, 1, regions]);
     let rb = t.out();
     t.ok("GdipGetRegionBounds", &[region, g, rb]);
-    let e = read_rect(&mut t.m, rb, false);
+    let e = read_rect(&mut t.m, u64::from(rb), false);
     assert!(e.x > c.x && e.right() < c.right() && e.w > 5.0, "{e:?} in {c:?}");
 }
 
@@ -796,7 +796,7 @@ fn path_strings_are_glyph_outlines() {
     assert!(t.u32_at(count) >= 4);
     let bounds = t.out();
     t.ok("GdipGetPathWorldBounds", &[path, bounds, 0, 0]);
-    let b = read_rect(&mut t.m, bounds, false);
+    let b = read_rect(&mut t.m, u64::from(bounds), false);
     // A capital I: tall and thin, about the cap height.
     assert!(b.h > 25.0 && b.h < 32.0 && b.w < 8.0, "{b:?}");
 }
@@ -1256,7 +1256,7 @@ fn compound_pens_draw_their_bands() {
     let values = t.out();
     let put = |t: &mut T, vals: &[f32]| {
         for (i, v) in vals.iter().enumerate() {
-            write_f32(&mut t.m, values + 4 * i as u32, *v);
+            write_f32(&mut t.m, u64::from(values + 4 * i as u32), *v);
         }
     };
     put(&mut t, &[0.5, 0.2]);
