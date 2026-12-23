@@ -193,6 +193,7 @@ static void many(const char *kind, HANDLE mapping) {
 
 static int child1410(void);
 static void round1410(const char *program);
+static void round1527(void);
 
 int main(int argc, char **argv) {
     if (argc > 1 && strcmp(argv[1], "child1410") == 0) {
@@ -242,6 +243,7 @@ int main(int argc, char **argv) {
     CloseHandle(file);
     DeleteFileA(path);
     round1410(argv[0]);
+    round1527();
     return 0;
 }
 
@@ -652,4 +654,243 @@ static void round1410(const char *program) {
     VirtualFree(reserved, 0, MEM_RELEASE);
     CloseHandle(file);
     DeleteFileW(path);
+}
+
+/* ── Round #1527: QueryDosDevice with no name, and the A form ───────────
+ * The list of every MS-DOS device name is printed as shapes only (the
+ * count, which drive letters and which standard names it holds), never
+ * the raw list: it names the runner's hardware. */
+#define LIST1527 65536
+
+static const char *standard1527[] = {"NUL", "CON", "PRN", "AUX", "COM1", "LPT1", "PIPE", "MAILSLOT", "UNC", "GLOBALROOT", "PhysicalDrive0", "C:"};
+
+/* Characters written: up to the last one that is not the fill. */
+static int written_w(const wchar_t *w, int size) {
+    int n = size;
+    while (n > 0 && w[n - 1] == 0x2A2A) n--;
+    return n;
+}
+
+static int written_a(const char *a, int size) {
+    int n = size;
+    while (n > 0 && a[n - 1] == 0x2A) n--;
+    return n;
+}
+
+/* A count of characters: 0, or against the whole list's. */
+static const char *rel1527(char *text, long n, long full) {
+    if (n == 0 || full == 0) sprintf(text, "%ld", n);
+    else sprintf(text, "full%+ld", n - full);
+    return text;
+}
+
+static int names_of(const wchar_t *list, wchar_t names[][64], int max) {
+    int count = 0;
+    while (*list && count < max) {
+        wcsncpy(names[count], list, 63);
+        names[count][63] = 0;
+        count++;
+        list += wcslen(list) + 1;
+    }
+    return count;
+}
+
+static void target1527(const char *label, const wchar_t *name) {
+    wchar_t w[1024];
+    SetLastError(0);
+    DWORD n = QueryDosDeviceW(name, w, 1024);
+    if (!n) {
+        printf("; %s err %lu", label, GetLastError());
+        return;
+    }
+    int targets = 0;
+    for (wchar_t *t = w; *t; t += wcslen(t) + 1) targets++;
+    wchar_t digits[64];
+    if (swscanf(w, L"\\Device\\HarddiskVolume%[0-9]", digits) == 1)
+        printf("; %s \\Device\\HarddiskVolume<N> targets %d len+%lu", label, targets, n - (DWORD)wcslen(w));
+    else if (swscanf(w, L"\\Device\\Harddisk%[0-9]\\DR%[0-9]", digits, digits) == 2)
+        printf("; %s \\Device\\Harddisk<N>\\DR<N> targets %d len+%lu", label, targets, n - (DWORD)wcslen(w));
+    else if (wcsncmp(w, L"\\Device\\HarddiskVolume", 22) == 0)
+        printf("; %s \\Device\\HarddiskVolume? targets %d len+%lu", label, targets, n - (DWORD)wcslen(w));
+    else
+        printf("; %s %ls targets %d len+%lu", label, w, targets, n - (DWORD)wcslen(w));
+}
+
+static void round1527(void) {
+    static wchar_t list[LIST1527], other[LIST1527];
+    static char alist[LIST1527];
+    static wchar_t names[2048][64];
+    SetLastError(0);
+    DWORD full = QueryDosDeviceW(NULL, list, LIST1527);
+    DWORD e = GetLastError();
+    int count = names_of(list, names, 2048);
+    printf("dosdevices1527 list:; w full %s err %lu; names %s; ends-double-nul %d", full ? "ok" : "0", e, count >= 20 ? "20+" : "few", full >= 2 && list[full - 1] == 0 && list[full - 2] == 0);
+    int is_len = 0, total = 0;
+    for (int i = 0; i < count; i++) total += (int)wcslen(names[i]) + 1;
+    is_len = (total + 1 == (int)full);
+    printf("; return=sum-of-names+1 %d", is_len);
+    DWORD drives = GetLogicalDrives();
+    printf("; drives:");
+    for (int l = 0; l < 26; l++) {
+        wchar_t drive[3] = {(wchar_t)(L'A' + l), L':', 0};
+        int listed = 0;
+        for (int i = 0; i < count; i++) listed |= wcscmp(names[i], drive) == 0;
+        int has = (drives >> l) & 1;
+        if (has || listed) printf(" %c has %d listed %d", 'A' + l, has, listed);
+    }
+    printf("; standard:");
+    for (int i = 0; i < 12; i++) {
+        wchar_t w[32];
+        MultiByteToWideChar(CP_ACP, 0, standard1527[i], -1, w, 32);
+        int listed = 0;
+        for (int j = 0; j < count; j++) listed |= wcscmp(names[j], w) == 0;
+        printf(" %s %s", standard1527[i], listed ? "yes" : "no");
+    }
+    int volumes = 0, failing = 0, upper = 0, others = 0;
+    for (int i = 0; i < count; i++) {
+        if (wcsncmp(names[i], L"Volume{", 7) == 0) volumes++;
+        wchar_t t[1024];
+        if (!QueryDosDeviceW(names[i], t, 1024)) failing++;
+        if (wcscmp(names[i], L"NUL") == 0 || wcscmp(names[i], L"CON") == 0) upper++;
+        if (wcslen(names[i]) == 2 && names[i][1] == L':') continue;
+        others++;
+    }
+    printf(" Volume{GUID} %s; each-alone-fails %d; has-nonletter-names %d", volumes ? "yes" : "no", failing, others > 0);
+    (void)upper;
+    printf("\n");
+
+    /* NULL name and buffers of several sizes. */
+    DWORD tries[] = {0, 1, 2, 3, full - 3, full - 2, full - 1, full, full + 1, full + 100};
+    printf("dosdevices1527 sizes w:");
+    for (int i = 0; i < 10; i++) {
+        wmemset(other, 0x2A2A, LIST1527);
+        SetLastError(0);
+        DWORD n = QueryDosDeviceW(NULL, other, tries[i]);
+        DWORD er = GetLastError();
+        int w = written_w(other, LIST1527);
+        int whole = 0;
+        while (whole < w && other[whole]) {
+            whole += (int)wcslen(other + whole) + 1;
+        }
+        int complete_names = 0;
+        for (int k = 0; k < w; k++) complete_names += other[k] == 0 && k > 0 && other[k - 1] != 0;
+        char rel[32];
+        printf("; size %s%ld ret %s%ld err %lu written %s nuls-at-end %d complete-names %d/%d", i < 4 ? "" : "full", (long)tries[i] - (long)(i < 4 ? 0 : full),
+               n == full ? "full" : "", n == full ? 0L : (long)n, er, rel1527(rel, w, full),
+               w >= 2 && other[w - 1] == 0 && other[w - 2] == 0, complete_names, count);
+    }
+    printf("\n");
+
+    SetLastError(0);
+    DWORD afull = QueryDosDeviceA(NULL, alist, LIST1527);
+    DWORD ae = GetLastError();
+    wchar_t wide[LIST1527];
+    int same = 0;
+    if (afull) {
+        MultiByteToWideChar(CP_ACP, 0, alist, afull, wide, LIST1527);
+        same = afull == full && memcmp(wide, list, full * sizeof(wchar_t)) == 0;
+    }
+    printf("dosdevices1527 sizes a: full %s err %lu; same-as-w %d", afull ? "ok" : "0", ae, same);
+    DWORD atries[] = {0, 1, 2, 3, afull - 3, afull - 2, afull - 1, afull, afull + 1, afull + 100};
+    for (int i = 0; i < 10; i++) {
+        memset(alist, 0x2A, LIST1527);
+        SetLastError(0);
+        DWORD n = QueryDosDeviceA(NULL, alist, atries[i]);
+        DWORD er = GetLastError();
+        int w = written_a(alist, LIST1527);
+        int complete_names = 0;
+        for (int k = 0; k < w; k++) complete_names += alist[k] == 0 && k > 0 && alist[k - 1] != 0;
+        char rel[32];
+        printf("; size %s%ld ret %s%ld err %lu written %s nuls-at-end %d complete-names %d/%d", i < 4 ? "" : "full", (long)atries[i] - (long)(i < 4 ? 0 : afull),
+               n == afull ? "full" : "", n == afull ? 0L : (long)n, er, rel1527(rel, w, afull),
+               w >= 2 && alist[w - 1] == 0 && alist[w - 2] == 0, complete_names, count);
+    }
+    printf("\n");
+
+    /* Partial buffers: what is written, against the full list. */
+    {
+        int last = (int)wcslen(names[count - 1]);
+        printf("dosdevices1527 partial:; names longer than 63: %d; last name length %d; first name length %d", total + 1 != (int)full, last, (int)wcslen(names[0]));
+        DWORD wsizes[] = {5, 20, 100, 1000, full / 2, full - 200, full - 130, full - 126, full - 125, full - 124, full - 123, full - 122};
+        for (int i = 0; i < 12; i++) {
+            wmemset(other, 0x2A2A, LIST1527);
+            SetLastError(0);
+            DWORD n = QueryDosDeviceW(NULL, other, wsizes[i]);
+            DWORD er = GetLastError();
+            int w = written_w(other, LIST1527);
+            int nuls = 0;
+            for (int k = 0; k < w; k++) nuls += other[k] == 0;
+            char rel[32];
+            printf("; w size %s%ld ret %lu err %lu written %s prefix-of-list %d nuls %d ends-nul %d", i < 4 ? "" : (i < 5 ? "half" : "full"),
+                   (long)wsizes[i] - (long)(i < 4 ? 0 : (i < 5 ? full / 2 : full)), n, er, rel1527(rel, i < 5 ? w : w, i < 5 ? 0 : full),
+                   memcmp(other, list, w * sizeof(wchar_t)) == 0, nuls, w > 0 && other[w - 1] == 0);
+        }
+        DWORD asizes[] = {5, 20, 100, 1000, afull / 2, afull - 200, afull - 130, afull - 126, afull - 125, afull - 124, afull - 123, afull - 122};
+        for (int i = 0; i < 12; i++) {
+            memset(alist, 0x2A, LIST1527);
+            SetLastError(0);
+            DWORD n = QueryDosDeviceA(NULL, alist, asizes[i]);
+            DWORD er = GetLastError();
+            int w = written_a(alist, LIST1527);
+            int nuls = 0;
+            for (int k = 0; k < w; k++) nuls += alist[k] == 0;
+            char *whole = malloc(afull);
+            QueryDosDeviceA(NULL, whole, afull);
+            char rel[32];
+            printf("; a size %s%ld ret %lu err %lu written %s prefix-of-list %d nuls %d ends-nul %d", i < 4 ? "" : (i < 5 ? "half" : "full"),
+                   (long)asizes[i] - (long)(i < 4 ? 0 : (i < 5 ? afull / 2 : afull)), n, er, rel1527(rel, w, afull),
+                   memcmp(alist, whole, w) == 0, nuls, w > 0 && alist[w - 1] == 0);
+            free(whole);
+        }
+        printf("\n");
+    }
+
+    /* Each name asked alone, W and A, with short buffers. */
+    printf("dosdevices1527 named:");
+    static const char *asked[] = {"C:", "c:", "C:\\", "C", "Q:", "NUL", "nul", "PIPE"};
+    for (int i = 0; i < 8; i++) {
+        wchar_t w[300], wide_name[16];
+        char a[300];
+        MultiByteToWideChar(CP_ACP, 0, asked[i], -1, wide_name, 16);
+        SetLastError(0);
+        DWORD wf = QueryDosDeviceW(wide_name, w, 300);
+        DWORD wfe = GetLastError();
+        SetLastError(0);
+        DWORD af = QueryDosDeviceA(asked[i], a, 300);
+        DWORD afe = GetLastError();
+        printf("; %s full w %lu err %lu a %lu err %lu", asked[i], wf, wfe, af, afe);
+        if (!wf) continue;
+        DWORD ts[] = {0, 1, wf - 2, wf - 1};
+        for (int t = 0; t < 4; t++) {
+            wmemset(w, 0x2A2A, 300);
+            SetLastError(0);
+            DWORD n = QueryDosDeviceW(wide_name, w, ts[t]);
+            DWORD er = GetLastError();
+            int ww = written_w(w, 300);
+            memset(a, 0x2A, sizeof a);
+            SetLastError(0);
+            DWORD an = QueryDosDeviceA(asked[i], a, ts[t]);
+            DWORD aer = GetLastError();
+            int aw = written_a(a, 300);
+            printf("; %s size %s%ld w %lu err %lu written %s%ld a %lu err %lu written %s%ld", asked[i], t < 2 ? "" : "full", (long)ts[t] - (long)(t < 2 ? 0 : wf), n, er,
+                   t < 2 ? "" : "full", (long)ww - (long)(t < 2 ? 0 : wf), an, aer, t < 2 ? "" : "full", (long)aw - (long)(t < 2 ? 0 : wf));
+        }
+    }
+    printf("\n");
+
+    /* What the standard names are. */
+    printf("dosdevices1527 targets:");
+    static const wchar_t *fixed[] = {L"NUL", L"CON", L"PRN", L"AUX", L"COM1", L"LPT1", L"PIPE", L"MAILSLOT", L"UNC", L"GLOBALROOT", L"PhysicalDrive0", L"C:", L"CONIN$", L"CONOUT$", L"COM2", L"LPT2", L"SystemRoot", L"Global", L"Local"};
+    for (int i = 0; i < 19; i++) {
+        char label[32];
+        wcstombs(label, fixed[i], sizeof label);
+        target1527(label, fixed[i]);
+    }
+    for (int i = 0; i < count; i++) {
+        if (wcsncmp(names[i], L"Volume{", 7) == 0) {
+            target1527("Volume{GUID}", names[i]);
+            break;
+        }
+    }
+    printf("\n");
 }

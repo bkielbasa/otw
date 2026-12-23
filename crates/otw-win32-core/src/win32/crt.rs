@@ -17,12 +17,13 @@ use std::{
 use crate::win32::security::{access, Decision, FileOp, Token};
 use crate::win32::{read_cstr, write_cstr, ApiContext, ApiOutcome, GuestMemory};
 
+mod dos_devices;
 mod drives;
 mod shown;
 mod paths;
 mod files;
 
-pub use self::{drives::*, shown::*, paths::*, files::*};
+pub use self::{dos_devices::*, drives::*, shown::*, paths::*, files::*};
 
 // ── C runtime ────────────────────────────────────────────────────────────
 
@@ -979,3 +980,6 @@ mod writers_guard_tests;
 /// 32- and 64-bit programs, as their imports call the functions.
 #[cfg(test)]
 mod unicode_paths;
+
+#[cfg(test)]
+mod dos_devices_tests;
