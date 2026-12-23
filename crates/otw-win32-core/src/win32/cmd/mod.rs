@@ -213,7 +213,17 @@ impl<'h> Cmd<'h> {
     /// `/s`, or a batch file and its arguments; with none, the banner and
     /// the prompt. Returns the exit code.
     pub fn main(&mut self, args: &str) -> u32 {
-        self.command_line = format!("cmd.exe {args}").trim_end().to_string();
+        let command_line = format!("cmd.exe {args}");
+        self.main_as(command_line.trim_end(), args)
+    }
+
+    /// [`Cmd::main`] of a cmd.exe started with the whole `command_line`
+    /// (`args` its part after the program name): %CMDCMDLINE% is that
+    /// line exactly as given, as on Windows (`"C:\Windows\system32\cmd.exe"
+    /// /d /c "x.cmd"`, `cmd  /c echo` from a batch file's `cmd /c echo`;
+    /// pipe1621.cmd round 3, run 51320997194, #1631).
+    pub fn main_as(&mut self, command_line: &str, args: &str) -> u32 {
+        self.command_line = command_line.to_string();
         let mut rest = args;
         let mut strip_quotes = false;
         loop {

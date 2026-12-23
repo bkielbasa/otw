@@ -295,7 +295,10 @@ impl Cmd<'_> {
                 let code = self.run_batch_file(&program, word, rest, io, called)?;
                 return Ok(Outcome::Done(code));
             }
-            let command_line = format!("{word}{rest}");
+            // The word, one blank, then the rest as typed: `cmd /c x`
+            // starts `cmd  /c x`, `cmd/c x` starts `cmd /c x` (pipe1621.cmd
+            // round 3, run 51320997194, #1631).
+            let command_line = if rest.is_empty() { word.to_string() } else { format!("{word} {rest}") };
             return Ok(self.start_program(&program, &command_line, io, wait));
         }
         if let Some(tool) = tool_name(&name) {

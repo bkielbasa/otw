@@ -58,9 +58,10 @@ impl MemoryHost {
     /// with, and point `ComSpec` at it.
     pub fn install_cmd(&mut self, full: &str) {
         self.program(full, |run| {
-            let args = arguments(&run.command_line).to_string();
+            let line = run.command_line.clone();
+            let args = arguments(&line);
             let mut cmd = crate::win32::cmd::Cmd::new(&mut *run.host);
-            cmd.main(&args)
+            cmd.main_as(&line, args)
         });
         self.env.retain(|(name, _)| !name.eq_ignore_ascii_case("ComSpec"));
         self.env.push(("ComSpec".into(), full.into()));

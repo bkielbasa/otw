@@ -301,3 +301,28 @@ fn a_pipe_or_operator_after_an_if_or_for_body_is_the_bodys() {
     let expected: Vec<&str> = sections.iter().flat_map(|s| windows(s)).filter(keep).collect();
     assert_eq!(printed, expected);
 }
+
+#[test]
+fn cmdcmdline_is_the_command_line_as_started() {
+    // #1631: the whole line, its program as written and its blanks; cmd
+    // starts a program with its word, a blank and the rest as typed.
+    let mut host = MemoryHost::new();
+    let printed = batch(
+        &mut host,
+        "cmd /c echo [%%cmdcmdline%%]\ncmd.exe   /d   /c   \"echo [%%cmdcmdline%%]\"\n\"%ComSpec%\" /c echo [%%cmdcmdline%%]\n%ComSpec% /c echo [%%cmdcmdline%%]\nset CMDCMDLINE=mine1631\necho [%CMDCMDLINE%]",
+    );
+    let expected: Vec<String> = windows("cmdline-started")
+        .into_iter()
+        // `cmd/c ...` (a word ending at its `/`) is #1656.
+        .filter(|l| !l.starts_with("[\"C:\\Windows\\system32\\cmd.exe\" /d") && *l != "[cmd /c echo [%cmdcmdline%]]")
+        .map(|l| l.replace("C:\\Windows\\system32\\cmd.exe", CMD_EXE))
+        .collect();
+    assert_eq!(printed, expected);
+    // The cmd a program starts with this line says it whole.
+    let mut host = MemoryHost::new();
+    host.clear_output();
+    let line = "\"C:\\Windows\\system32\\cmd.exe\" /d /c \"echo [%cmdcmdline%]\"";
+    Cmd::new(&mut host).main_as(line, "/d /c \"echo [%cmdcmdline%]\"");
+    assert_eq!(host.screen().trim_end(), format!("[{line}]"));
+    assert_eq!(windows("cmdline-started")[0], "[\"C:\\Windows\\system32\\cmd.exe\" /d /c \"out\\pipe1621.cmd > out\\pipe1621.txt 2>&1\"]");
+}

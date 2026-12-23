@@ -163,12 +163,13 @@ fn programs_are_found_on_the_path_with_pathext() {
         0
     });
     run(&mut host, "hello  a \"b c\"");
-    assert_eq!(host.out(), "args=[hello  a \"b c\"]\r\n");
+    // The word, a blank, the rest as typed (#1631).
+    assert_eq!(host.out(), "args=[hello   a \"b c\"]\r\n");
     assert_eq!(host.started[0].program, "C:\\Windows\\System32\\hello.exe");
     assert_eq!(host.started[0].directory, "C:\\");
     host.clear_output();
     run(&mut host, "HELLO.EXE x");
-    assert_eq!(host.out(), "args=[HELLO.EXE x]\r\n");
+    assert_eq!(host.out(), "args=[HELLO.EXE  x]\r\n");
 }
 
 #[test]
@@ -835,7 +836,7 @@ fn cmd_c_quote_rules() {
     assert_eq!(host.out(), "\"C:\\My Tools\\go.exe\"\r\n");
     host.clear_output();
     Cmd::new(&mut host).main("/c \"\"C:\\My Tools\\go.exe\" a\"");
-    assert_eq!(host.out(), "\"C:\\My Tools\\go.exe\" a\r\n");
+    assert_eq!(host.out(), "\"C:\\My Tools\\go.exe\"  a\r\n");
     host.clear_output();
     Cmd::new(&mut host).main("/c \"echo x & echo y\"");
     assert_eq!(host.out(), "x \r\ny\r\n");
