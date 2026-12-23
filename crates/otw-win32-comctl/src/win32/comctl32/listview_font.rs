@@ -312,16 +312,8 @@ pub(super) fn v6_label_seen(rects: ItemRects, dx: i32) -> ItemRects {
 /// `line` wide and whose pieces TextOut draws `extent` wide, in a label
 /// rectangle `label` wide.
 pub(super) fn list_mode_cut(text: &[u16], line: i32, label: i32, extent: impl Fn(&[u16]) -> i32) -> Vec<u16> {
-    let room = line.min(label - LIST_LABEL_MARGINS);
-    if extent(text) <= room {
-        return text.to_vec();
-    }
-    let dots = units("...");
-    let dots_width = extent(&dots);
-    let fits = |n: &usize| !(0xDC00..0xE000).contains(&text[*n]) && extent(&text[..*n]) + dots_width <= room;
-    let first = (1..text.len()).find(|&n| !(0xDC00..0xE000).contains(&text[n])).unwrap_or(text.len());
-    let kept = (1..text.len()).rev().find(fits).unwrap_or(first);
-    [&text[..kept], &dots[..]].concat()
+    // (At least the first character before the dots: `gdi::ellipsis`.)
+    crate::win32::gdi::ellipsis::end_ellipsis(text, line.min(label - LIST_LABEL_MARGINS), 1, extent)
 }
 
 /// `text` as it fits in `room` pixels, measured by `width`: all of it,
@@ -329,13 +321,7 @@ pub(super) fn list_mode_cut(text: &[u16], line: i32, label: i32, extent: impl Fn
 /// drawn) when nothing does (DT_END_ELLIPSIS).
 /// (Cut between characters: never inside a surrogate pair.)
 pub(super) fn ellipsize(text: &[u16], room: i32, width: impl Fn(&[u16]) -> i32) -> Vec<u16> {
-    if width(text) <= room {
-        return text.to_vec();
-    }
-    let dots = units("...");
-    let dots_width = width(&dots);
-    let kept = (0..text.len()).rev().filter(|&n| !(0xDC00..0xE000).contains(&text[n])).find(|&n| width(&text[..n]) + dots_width <= room).unwrap_or(0);
-    [&text[..kept], &dots[..]].concat()
+    crate::win32::gdi::ellipsis::end_ellipsis(text, room, 0, width)
 }
 
 /// A text a list draws in its TrueType font after painting the rest:

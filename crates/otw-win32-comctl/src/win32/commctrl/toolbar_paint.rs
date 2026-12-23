@@ -39,20 +39,10 @@ pub(super) fn fit_label(ctx: &ApiContext, font: &LabelFont, text: &[u16], room: 
     if width(text) <= room {
         return text.to_vec();
     }
-    let dots: Vec<u16> = "...".encode_utf16().collect();
-    // Whole characters only: a surrogate pair stays together.
-    let mut cut = text.len();
-    while cut > 0 {
-        cut -= 1;
-        if cut > 0 && (0xDC00..0xE000).contains(&text[cut]) {
-            continue;
-        }
-        let candidate: Vec<u16> = text[..cut].iter().chain(&dots).copied().collect();
-        if width(&candidate) <= room {
-            return candidate;
-        }
-    }
-    dots
+    // (Whole characters only, measured with the dots: `gdi::ellipsis`.)
+    use crate::win32::gdi::ellipsis::{kept_before_dots, DOTS};
+    let kept = kept_before_dots(text, 0, |n| width(&[&text[..n], &DOTS[..]].concat()) <= room);
+    [&text[..kept], &DOTS[..]].concat()
 }
 
 /// A label on up to `rows` lines of `room` pixels (DrawText's

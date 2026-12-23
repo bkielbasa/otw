@@ -1721,7 +1721,20 @@ pub(super) fn dispatch_call(
             if length == 0 && name == "DrawTextA" {
                 return ok(0);
             }
-            ok(gdi::draw_text_api(ctx, memory, args[0], &text, args[3], args[4]) as u32)
+            let wide = crate::win32::unicode::ansi_to_wide(&text);
+            let (height, modified) = gdi::draw_text_modify(ctx, memory, args[0], &wide, args[3], args[4]);
+            // DT_MODIFYSTRING: each cut line written over the string at
+            // its place, then a NUL; DrawTextA no further than the string
+            // was long ("a\b" cut to "a..." is "a..", "W" stays "W":
+            // dtell1496.c `dta` lines, #1496).
+            for (place, cut) in modified {
+                let at = crate::win32::unicode::wide_to_ansi(&wide[..place]).len();
+                let mut bytes = crate::win32::unicode::wide_to_ansi(&cut);
+                bytes.push(0);
+                bytes.truncate(text.len().saturating_sub(at));
+                memory.write_bytes(args[1].wrapping_add(at as u32), &bytes);
+            }
+            ok(height as u32)
         }
         "GrayStringA" => {
             // GrayString(hdc, hbr, proc, data, count, x, y, cx, cy)

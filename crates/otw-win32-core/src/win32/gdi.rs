@@ -15,6 +15,7 @@ use crate::platform::prelude::*;
 use std::collections::HashMap;
 
 pub mod cp;
+pub mod ellipsis;
 pub mod mapping;
 pub mod mirror;
 pub mod mixed;
@@ -44,6 +45,8 @@ use self::{blit::*, blend::*};
 mod test_support;
 #[cfg(test)]
 mod text_tests;
+#[cfg(test)]
+mod ellipsis_tests;
 #[cfg(test)]
 mod out_precision_tests;
 #[cfg(test)]

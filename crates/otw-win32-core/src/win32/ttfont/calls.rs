@@ -613,11 +613,23 @@ pub fn intercept_user(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str
             }
             let length = args[2] as i32;
             let units = if length < 0 { unicode::read_wstr(memory, args[1]) } else { read_u16s(memory, args[1], length as u32) };
-            // A bitmap face draws its own text through the code page.
-            if !is_truetype(ctx, args[0]) && !units.is_empty() && !bitmap_goes_wide(&units, dc_reads_rtl_draw_text(ctx, args[0], args[4], &units)) {
+            // A bitmap face draws its own text through the code page (but
+            // a string DT_MODIFYSTRING writes back to is the caller's
+            // UTF-16 one, #1496).
+            let modifies = args[4] & gdi::ellipsis::DT_MODIFYSTRING != 0 && gdi::ellipsis::Ellipsis::of(args[4]).is_some();
+            if !modifies && !is_truetype(ctx, args[0]) && !units.is_empty() && !bitmap_goes_wide(&units, dc_reads_rtl_draw_text(ctx, args[0], args[4], &units)) {
                 return None;
             }
-            let height = if args[1] == 0 && length == 0 { 0 } else { gdi::draw_text_wide(ctx, memory, args[0], &units, args[3], args[4]) };
+            let height = if args[1] == 0 && length == 0 {
+                0
+            } else {
+                let (height, modified) = gdi::draw_text_modify(ctx, memory, args[0], &units, args[3], args[4]);
+                for (place, cut) in modified {
+                    let bytes: Vec<u8> = cut.iter().chain(&[0]).flat_map(|u| u.to_le_bytes()).collect();
+                    memory.write_bytes(args[1].wrapping_add(2 * place as u32), &bytes);
+                }
+                height
+            };
             Some(ApiOutcome::new(height as u32, if name == "DrawTextExW" { 6 } else { 5 }))
         }
         // TabbedTextOutW(dc, x, y, text, length, tab count, tabs, origin),

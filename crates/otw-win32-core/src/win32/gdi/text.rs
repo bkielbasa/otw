@@ -436,6 +436,17 @@ impl LineFont {
         }
     }
 
+    /// tmAveCharWidth: where DrawText's tabs stop (`tab_pieces`).
+    pub(super) fn ave_char_width(&self) -> i32 {
+        match self {
+            LineFont::Bitmap(font, _) => {
+                let bytes = super::font::textmetric_bytes_on(font);
+                i32::from_le_bytes([bytes[20], bytes[21], bytes[22], bytes[23]])
+            }
+            LineFont::TrueType(font, _) => font.text_metrics().average_width,
+        }
+    }
+
     /// The line height and the ascent.
     pub(super) fn cell(&self) -> (i32, i32) {
         match self {
@@ -501,6 +512,46 @@ pub fn draw_text_wide(
     rect_va: u32,
     format: u32,
 ) -> i32 {
+    draw_text_modify(ctx, memory, hdc, text, rect_va, format).0
+}
+
+/// What DT_MODIFYSTRING writes over a DrawText's text, in order: each
+/// cut line's code units from its `place` on, then a NUL.
+pub type Modified = Vec<(usize, Vec<u16>)>;
+
+/// `draw_text_wide`, and with DT_MODIFYSTRING and an ellipsis the lines it
+/// cut, which Windows writes over the caller's string at their places
+/// (dtell1496.c: "First line here\nSecond line here" cut to 31 in Tahoma
+/// is "First line here\nSec...": DT_END_ELLIPSIS cuts the last line
+/// alone; DT_WORD_ELLIPSIS each, so the string is "F...", its NUL after
+/// the first line's dots, #1496).
+pub fn draw_text_modify(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    hdc: u32,
+    text: &[u16],
+    rect_va: u32,
+    format: u32,
+) -> (i32, Modified) {
+    const DT_TABSTOP: u32 = 0x80;
+    let tab_count = if format & DT_TABSTOP != 0 { match (format >> 8) & 0xFF { 0 => 8, n => n as i32 } } else { 8 };
+    let format = if format & DT_TABSTOP != 0 { format & !0xFF00 } else { format };
+    let (height, modified) = draw_text_lines(ctx, memory, hdc, text, rect_va, format, tab_count);
+    // (The last line's first: the first line's NUL stays where it is,
+    // "First line he..." over Segoe UI's two lines cut, #1496.)
+    (height, if format & super::ellipsis::DT_MODIFYSTRING != 0 { modified.into_iter().rev().collect() } else { Vec::new() })
+}
+
+fn draw_text_lines(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    hdc: u32,
+    text: &[u16],
+    rect_va: u32,
+    format: u32,
+    tab_count: i32,
+) -> (i32, Modified) {
+    use super::ellipsis::Ellipsis;
     const DT_CENTER: u32 = 0x1;
     const DT_RIGHT: u32 = 0x2;
     const DT_VCENTER: u32 = 0x4;
@@ -517,55 +568,81 @@ pub fn draw_text_wide(
     const DT_RTLREADING: u32 = 0x20000;
     const NL: u16 = b'\n' as u16;
     const CR: u16 = b'\r' as u16;
-    const AMP: u16 = b'&' as u16;
-    const TAB: u16 = b'\t' as u16;
     const SPACE: u16 = b' ' as u16;
     let Some(rect) = read_rect(memory, rect_va) else {
-        return 0;
+        return (0, Vec::new());
     };
     // No text, measured by itself over several lines, is no lines: an
     // empty rectangle and a height of 1 (Windows, #1405).
-    if text.is_empty() && format == DT_CALCRECT {
-        let mut empty = rect;
-        (empty.right, empty.bottom) = (rect.left, rect.top);
-        let _ = write_rect(memory, rect_va, empty);
-        return 1;
+    // So too drawn or measured with an ellipsis, and with DT_WORDBREAK
+    // in a rectangle of no width (dtell1496.c, #1496).
+    let ellipsis = Ellipsis::of(format);
+    if text.is_empty() && (format == DT_CALCRECT || (ellipsis.is_some() && format & DT_SINGLELINE == 0)) {
+        if format & DT_CALCRECT != 0 {
+            let mut empty = rect;
+            (empty.right, empty.bottom) = (rect.left, rect.top);
+            let _ = write_rect(memory, rect_va, empty);
+        }
+        return (1, Vec::new());
+    }
+    if ellipsis.is_some() && format & DT_WORDBREAK != 0 && format & DT_SINGLELINE == 0 && rect.width() <= 0 {
+        return (1, Vec::new());
     }
     let font = LineFont::of(ctx, hdc);
-    // Split into lines, honouring prefixes and word breaks.
+    // A tab under DT_EXPANDTABS goes to the next multiple of 8 times
+    // tmAveCharWidth from the line's start; DT_TABSTOP's count (bits 8-15,
+    // 0 is 8) for the 8, and those bits are then no flags (Windows,
+    // dtell1496.c `tab` lines, #1497).
+    let tab_stop = (format & DT_EXPANDTABS != 0).then(|| font.ave_char_width() * tab_count);
+    let measure = |units: &[u16]| tabbed_width(ctx, &font, units, tab_stop);
+    // (A tab not expanded, and a line feed on a single line, are nothing
+    // in a raster face: MS Sans Serif's "\tX" ends where "X" does;
+    // dtell1496.c `tab` and `dt` lines, #1497.)
+    let raster = matches!(font, LineFont::Bitmap(..));
+    // Split into lines, honouring prefixes and word breaks; each line's
+    // place in `text` (its first code unit's) for DT_MODIFYSTRING.
     let mut lines: Vec<(Vec<u16>, Option<usize>)> = Vec::new();
+    let mut modified: Modified = Vec::new();
     let raw_lines: Vec<&[u16]> = if format & DT_SINGLELINE != 0 {
         vec![text]
     } else {
         text.split(|unit| *unit == NL).collect()
     };
     let max_width = rect.width().max(1);
-    for raw in raw_lines {
-        let raw: Vec<u16> = raw.iter().copied().filter(|unit| *unit != CR).collect();
-        let mut clean = Vec::new();
-        let mut underline = None;
-        let mut index = 0;
-        while index < raw.len() {
-            let unit = raw[index];
-            if unit == AMP && format & DT_NOPREFIX == 0 {
-                if raw.get(index + 1) == Some(&AMP) {
-                    clean.push(AMP);
-                    index += 2;
-                    continue;
-                }
-                underline = Some(clean.len());
-                index += 1;
-                continue;
-            }
-            if unit == TAB && format & DT_EXPANDTABS != 0 {
-                clean.extend_from_slice(&[SPACE; 8]);
-            } else {
-                clean.push(unit);
-            }
-            index += 1;
+    let raw_count = raw_lines.len();
+    let mut raw_start = 0;
+    for (number, raw) in raw_lines.into_iter().enumerate() {
+        let start = raw_start;
+        raw_start += raw.len() + 1;
+        let mut raw: Vec<u16> = raw.iter().copied().filter(|unit| *unit != CR).collect();
+        let last = number + 1 == raw_count;
+        let word_break = format & DT_WORDBREAK != 0 && format & DT_SINGLELINE == 0;
+        // The last line too wide for the rectangle is cut by the
+        // ellipsis, measured as drawn (its prefix hidden; a raster font's
+        // tmOverhang not counted: MS Sans Serif bold italic's "Hello
+        // World" is "He..." in 29); the others are drawn whole
+        // (`ellipsis`, #1496).
+        let no_prefix = format & DT_NOPREFIX != 0;
+        // (A start that ends inside a "&&" is measured with its '&': the
+        // cut keeps the half pair only where the '&' fits. Tahoma's
+        // "&File &Open && Save" in 65 is "&File &Open &...", MS Sans
+        // Serif's in 57 "&File &Open ...", where a lone prefix costs
+        // nothing: "&File &..." in Tahoma's 32; dtell1496.c.)
+        let amp = u16::from(b'&');
+        let width = |c: &[u16]| {
+            let split = ellipsis != Some(Ellipsis::Path) && raw.get(c.len()) == Some(&amp);
+            let lone = !no_prefix && split && c.iter().rev().take_while(|&&u| u == amp).count() % 2 == 1;
+            let c = if lone { [c, &[amp]].concat() } else { c.to_vec() };
+            measure(&strip_prefix(&c, no_prefix, (raster, tab_stop.is_some())).0)
+        };
+        if let Some(cut) = ellipsis.filter(|&e| (last || e == Ellipsis::Word) && !word_break).and_then(|e| e.cut(&raw, rect.width(), width)) {
+            modified.push((start, cut.clone()));
+            raw = cut;
         }
-        if format & DT_WORDBREAK != 0 && format & DT_SINGLELINE == 0 {
+        let (clean, underline, places) = strip_prefix(&raw, format & DT_NOPREFIX != 0, (raster, tab_stop.is_some()));
+        if word_break {
             let mut current: Vec<u16> = Vec::new();
+            let (mut line_start, mut word_start) = (0, 0);
             for word in clean.split(|unit| *unit == SPACE) {
                 let candidate = if current.is_empty() {
                     word.to_vec()
@@ -576,12 +653,18 @@ pub fn draw_text_wide(
                 // Serif 13 bold's "Hello World", 66, breaks in 66 and not
                 // in 67; italic, 55, not in 61. hfont1255.c round
                 // ovh1486, #1486.)
-                if font.width(ctx, &candidate) + font.overhang() > max_width && !current.is_empty() {
+                if measure(&candidate) + font.overhang() > max_width && !current.is_empty() {
                     lines.push((std::mem::take(&mut current), None));
                     current = word.to_vec();
+                    line_start = word_start;
                 } else {
                     current = candidate;
                 }
+                word_start += word.len() + 1;
+            }
+            if let Some(cut) = ellipsis.filter(|_| last).and_then(|e| e.cut(&current, rect.width(), |c| measure(c))) {
+                modified.push((start + places.get(line_start).copied().unwrap_or(raw.len()), cut.clone()));
+                current = cut;
             }
             lines.push((current, underline));
         } else {
@@ -596,14 +679,14 @@ pub fn draw_text_wide(
         // hfont1255.c round ita1476, #1476.)
         let width = lines
             .iter()
-            .map(|(line, _)| if line.is_empty() { 0 } else { font.width(ctx, line) + font.overhang() })
+            .map(|(line, _)| if line.is_empty() && format & DT_SINGLELINE == 0 { 0 } else { measure(line) + font.overhang() })
             .max()
             .unwrap_or(0);
         let mut out = rect;
         out.right = out.left + width;
         out.bottom = out.top + total_height;
         let _ = write_rect(memory, rect_va, out);
-        return total_height;
+        return (total_height, modified);
     }
     let mut y = rect.top;
     if format & DT_SINGLELINE != 0 {
@@ -665,54 +748,124 @@ pub fn draw_text_wide(
             }
             line_y += line_height;
         }
-        return total_height;
+        return (total_height, modified);
     }
     let clip = (format & DT_NOCLIP == 0).then_some(rect);
     // (On a mirrored DC a line is the exact mirror image of an unmirrored
     // DC's, where TextOut alone is one to the left: as Windows, #828.)
     let mirror_shift = ctx.shared.borrow().gdi.dcs.get(&hdc).map_or(0, |dc| mirror::draw_text_shift(&dc.attrs));
     let mut line_y = y;
-    for (line, underline) in &lines {
-        // A TrueType font's line as Uniscribe shapes it (`LineFont::line`),
-        // its prefix hidden in it; else as TextOut draws it.
-        let shaped = font.line(ctx, line, underline.filter(|&p| p < line.len()), rtl);
-        let line_width = shaped.as_ref().map_or_else(|| font.width(ctx, line), |l| l.width());
-        let x = x_of(line_width) + mirror_shift;
-        match (&shaped, &font) {
-            (Some(shaped), LineFont::TrueType(_, attrs)) => {
-                // From the cell's top left, the current position left alone.
-                let mut attrs = attrs.clone();
-                attrs.text_align = 0;
-                let run = crate::win32::ttfont::layout_shaped(shaped, &attrs, x, line_y);
-                let options = if clip.is_some() { crate::win32::ttfont::ETO_CLIPPED } else { 0 };
-                crate::win32::ttfont::draw_run(ctx, memory, hdc, options, clip, &run);
-            }
-            _ => text_line_dir(ctx, memory, hdc, x, line_y, line, clip, rtl),
-        }
-        let under = underline.and_then(|p| match &shaped {
-            Some(shaped) if p < line.len() => prefix_underline(shaped, &prefixed(line, Some(p)).0, p),
-            _ => underline_at(line, p),
-        });
-        if let Some((left, width)) = under {
-            with_dc(ctx, memory, hdc, |target, dctx| {
-                let device_clip = match clip {
-                    Some(r) => target.clip.intersect_rect(&dctx.rect(r.left, r.top, r.right, r.bottom)),
-                    None => target.clip.clone(),
-                };
-                let mut sub = Target { surface: target.surface, clip: &device_clip };
-                // (Under the letter where a mirrored DC draws it: its
-                // glyphs are not reflected, the line's run starts at its
-                // device left, #811.)
-                let (run_left, sy) = dctx.text_left(x, line_y + ascent + 1, 0, line_width);
-                let sx = run_left + left;
-                for px in sx..sx + width {
-                    sub.plot(px, sy, dctx.text_color(), gfx::R2_COPYPEN);
+    for (whole, whole_underline) in &lines {
+        // (A line with expanded tabs: each piece between them drawn at
+        // its tab stop, placed as a whole by its width.)
+        let pieces = tab_pieces(ctx, &font, whole, tab_stop);
+        let whole_x = (pieces.len() > 1).then(|| x_of(measure(whole)));
+        for (offset, range) in pieces {
+            let line = &whole[range.clone()];
+            let underline = whole_underline.filter(|p| range.contains(p) || (range.end == whole.len() && *p == range.end)).map(|p| p - range.start);
+            let underline = &underline;
+            // A TrueType font's line as Uniscribe shapes it (`LineFont::line`),
+            // its prefix hidden in it; else as TextOut draws it.
+            let shaped = font.line(ctx, line, underline.filter(|&p| p < line.len()), rtl);
+            let line_width = shaped.as_ref().map_or_else(|| font.width(ctx, line), |l| l.width());
+            let x = whole_x.map_or_else(|| x_of(line_width), |x| x + offset) + mirror_shift;
+            match (&shaped, &font) {
+                (Some(shaped), LineFont::TrueType(_, attrs)) => {
+                    // From the cell's top left, the current position left alone.
+                    let mut attrs = attrs.clone();
+                    attrs.text_align = 0;
+                    let run = crate::win32::ttfont::layout_shaped(shaped, &attrs, x, line_y);
+                    let options = if clip.is_some() { crate::win32::ttfont::ETO_CLIPPED } else { 0 };
+                    crate::win32::ttfont::draw_run(ctx, memory, hdc, options, clip, &run);
                 }
+                _ => text_line_dir(ctx, memory, hdc, x, line_y, line, clip, rtl),
+            }
+            let under = underline.and_then(|p| match &shaped {
+                Some(shaped) if p < line.len() => prefix_underline(shaped, &prefixed(line, Some(p)).0, p),
+                _ => underline_at(line, p),
             });
+            if let Some((left, width)) = under {
+                with_dc(ctx, memory, hdc, |target, dctx| {
+                    let device_clip = match clip {
+                        Some(r) => target.clip.intersect_rect(&dctx.rect(r.left, r.top, r.right, r.bottom)),
+                        None => target.clip.clone(),
+                    };
+                    let mut sub = Target { surface: target.surface, clip: &device_clip };
+                    // (Under the letter where a mirrored DC draws it: its
+                    // glyphs are not reflected, the line's run starts at its
+                    // device left, #811.)
+                    let (run_left, sy) = dctx.text_left(x, line_y + ascent + 1, 0, line_width);
+                    let sx = run_left + left;
+                    for px in sx..sx + width {
+                        sub.plot(px, sy, dctx.text_color(), gfx::R2_COPYPEN);
+                    }
+                });
+            }
         }
         line_y += line_height;
     }
-    total_height
+    (total_height, modified)
+}
+
+/// The pieces of a DrawText line between its tabs, each with its place
+/// from the line's left: a tab goes to the next multiple of `stop`
+/// (None: tabs not expanded, the line one piece).
+fn tab_pieces(ctx: &ApiContext, font: &LineFont, units: &[u16], stop: Option<i32>) -> Vec<(i32, core::ops::Range<usize>)> {
+    const TAB: u16 = b'\t' as u16;
+    let Some(stop) = stop.filter(|&s| s > 0 && units.contains(&TAB)) else {
+        return vec![(0, 0..units.len())];
+    };
+    let (mut pieces, mut x, mut start) = (Vec::new(), 0, 0);
+    for (index, &unit) in units.iter().enumerate() {
+        if unit == TAB {
+            pieces.push((x, start..index));
+            x = ((x + font.width(ctx, &units[start..index])) / stop + 1) * stop;
+            start = index + 1;
+        }
+    }
+    pieces.push((x, start..units.len()));
+    pieces
+}
+
+/// A DrawText line's width with its tabs expanded to multiples of
+/// `stop` (`tab_pieces`).
+fn tabbed_width(ctx: &ApiContext, font: &LineFont, units: &[u16], stop: Option<i32>) -> i32 {
+    let pieces = tab_pieces(ctx, font, units, stop);
+    let (x, range) = pieces.last().cloned().unwrap_or((0, 0..0));
+    x + font.width(ctx, &units[range])
+}
+
+/// A DrawText line's prefixes taken out ('&&' is one '&', a lone '&'
+/// marks the next character, the last such kept), and on a raster face
+/// (`raster`) its line feeds and its tabs but those expanded
+/// (`keep_tabs`), which are nothing there: the line, the marked character's place in it, and each
+/// of its code units' place in `raw`.
+fn strip_prefix(raw: &[u16], no_prefix: bool, (raster, keep_tabs): (bool, bool)) -> (Vec<u16>, Option<usize>, Vec<usize>) {
+    const AMP: u16 = b'&' as u16;
+    const TAB: u16 = b'\t' as u16;
+    const NL: u16 = b'\n' as u16;
+    let (mut clean, mut places, mut underline) = (Vec::new(), Vec::new(), None);
+    let mut index = 0;
+    while index < raw.len() {
+        let unit = raw[index];
+        if unit == AMP && !no_prefix {
+            if raw.get(index + 1) == Some(&AMP) {
+                clean.push(AMP);
+                places.push(index);
+                index += 2;
+                continue;
+            }
+            underline = Some(clean.len());
+            index += 1;
+            continue;
+        }
+        if !(raster && (unit == NL || unit == TAB && !keep_tabs)) {
+            clean.push(unit);
+            places.push(index);
+        }
+        index += 1;
+    }
+    (clean, underline, places)
 }
 
 /// The width of one line as DrawTextW(DT_SINGLELINE | DT_NOPREFIX |
