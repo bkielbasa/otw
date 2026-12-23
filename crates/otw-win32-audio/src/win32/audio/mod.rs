@@ -310,7 +310,7 @@ impl crate::win32::dlls::Dll for Audio {
         dsound::arg_count(name).is_some().then(|| dsound::dispatch(ctx, memory, name, args))
     }
 
-    fn create_instance(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, clsid: &[u8], outer: u32, iid: u32, out: u32) -> Option<u32> {
+    fn create_instance(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, clsid: &[u8], outer: u64, iid: u32, out: u32) -> Option<u32> {
         if outer != 0 {
             return None;
         }

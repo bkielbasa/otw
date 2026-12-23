@@ -101,18 +101,21 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // (class, &factory): a WinRT class of the DLL's; those OTW has
         // (`winrt`), or CLASS_E_CLASSNOTAVAILABLE.
         "DllGetActivationFactory" => {
-            if p(1) == 0 {
+            if a[1] == 0 {
                 return Some(E_POINTER);
             }
             let class = crate::win32::nt::hstring_text(memory, p(0));
-            let _ = memory.write_ptr(p(1), 0);
+            // (The out pointer whole: a 64-bit program's may be above
+            // 4 GiB, #1653.)
+            use crate::win32::nt6::typeinfo::write_ptr;
+            write_ptr(memory, a[1], 0);
             if class.is_empty() {
                 return Some(E_INVALIDARG);
             }
             let iid = alloc(ctx, 16);
             let _ = memory.write_bytes(iid, &crate::win32::shell::parse_guid(IACTIVATION_FACTORY).unwrap_or_default());
-            let result = crate::win32::dlls::registry::activation_factory(ctx, memory, &class, iid, p(1)).unwrap_or_else(|| {
-                let _ = memory.write_ptr(p(1), 0);
+            let result = crate::win32::dlls::registry::activation_factory(ctx, memory, &class, iid.into(), a[1]).unwrap_or_else(|| {
+                write_ptr(memory, a[1], 0);
                 REGDB_E_CLASSNOTREG
             });
             ctx.shared.borrow_mut().heap.free(iid);

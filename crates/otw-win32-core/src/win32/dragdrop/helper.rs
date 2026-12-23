@@ -108,8 +108,10 @@ pub fn drag_image_of(ctx: &ApiContext, data: impl Into<u64>) -> Option<std::sync
 
 /// CoCreateInstance(CLSID_DragDropHelper, outer, ..., iid, out): the
 /// helper, as the interface `iid` (at that address) asks.
-pub fn create_helper(ctx: &ApiContext, memory: &mut dyn GuestMemory, outer: u32, iid: u32, out: u32) -> u32 {
-    let _ = memory.write_ptr(out, 0);
+/// The program's outer unknown, IID and out pointer whole (a 64-bit
+/// program's may be above 4 GiB, #1653).
+pub fn create_helper(ctx: &ApiContext, memory: &mut dyn GuestMemory, outer: u64, iid: u64, out: u64) -> u32 {
+    crate::win32::nt6::typeinfo::write_ptr(memory, out, 0);
     if outer != 0 {
         return CLASS_E_NOAGGREGATION;
     }
@@ -123,7 +125,7 @@ pub fn create_helper(ctx: &ApiContext, memory: &mut dyn GuestMemory, outer: u32,
     for (index, name) in HELPER_METHODS.iter().enumerate() {
         let _ = memory.write_ptr(vtables + index as u32 * size, u64::from(ctx.builtin_proc(name)));
     }
-    let hr = helper_method(ctx, memory, "DragSrcHelper_QueryInterface", &[block, iid, out]);
+    let hr = helper_method_wide(ctx, memory, "DragSrcHelper_QueryInterface", &[u64::from(block), iid, out]);
     if hr != S_OK {
         ctx.shared.borrow_mut().heap.free(block);
     }

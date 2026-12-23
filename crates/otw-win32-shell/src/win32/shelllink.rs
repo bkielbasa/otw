@@ -396,7 +396,7 @@ impl crate::win32::dlls::Dll for Shell {
         }
     }
 
-    fn create_instance(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, clsid: &[u8], outer: u32, iid: u32, out: u32) -> Option<u32> {
+    fn create_instance(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, clsid: &[u8], outer: u64, iid: u32, out: u32) -> Option<u32> {
         use crate::win32::{appassoc, filedialog, webbrowser};
         let iid_bytes = |memory: &mut dyn GuestMemory| memory.read_bytes(iid, 16).unwrap_or_default();
         // The WebBrowser control may be aggregated; the others not.
@@ -423,7 +423,7 @@ impl crate::win32::dlls::Dll for Shell {
         None
     }
 
-    fn ole_create(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, clsid: &[u8], iid: u32, site: u32, out: u32) -> Option<u32> {
+    fn ole_create(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, clsid: &[u8], iid: u32, site: u64, out: u32) -> Option<u32> {
         // The WebBrowser control is OTW's own.
         if !crate::win32::webbrowser::is_web_browser(clsid) {
             return None;

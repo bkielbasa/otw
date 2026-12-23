@@ -326,9 +326,12 @@ fn singleton(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind) -> u32 
     va
 }
 
-fn put_ptr(memory: &mut dyn GuestMemory, at: u32, value: u64) {
+/// A pointer written at the out pointer's whole address (a 64-bit
+/// program's may be above 4 GiB, #1653).
+fn put_ptr(memory: &mut dyn GuestMemory, at: impl Into<u64>, value: u64) {
+    let at = at.into();
     if at != 0 {
-        let _ = memory.write_ptr(at, value);
+        crate::win32::nt6::typeinfo::write_ptr(memory, at, value);
     }
 }
 
@@ -396,19 +399,19 @@ fn bstr(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: &str) -> u32 {
     block + 4
 }
 
-fn variant_bool(memory: &mut dyn GuestMemory, at: u32, value: bool) -> u64 {
+fn variant_bool(memory: &mut dyn GuestMemory, at: u64, value: bool) -> u64 {
     if at == 0 {
         return E_POINTER;
     }
-    let _ = memory.write_bytes(at, &(if value { 0xFFFFu16 } else { 0 }).to_le_bytes());
+    let _ = memory.write_bytes_at(at, &(if value { 0xFFFFu16 } else { 0 }).to_le_bytes());
     S_OK
 }
 
-fn dword(memory: &mut dyn GuestMemory, at: u32, value: u32) -> u64 {
+fn dword(memory: &mut dyn GuestMemory, at: u64, value: u32) -> u64 {
     if at == 0 {
         return E_POINTER;
     }
-    let _ = memory.write_u32(at, value);
+    let _ = memory.write_bytes_at(at, &value.to_le_bytes());
     S_OK
 }
 
@@ -477,6 +480,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     let this = a.first().copied().unwrap_or(0) as u32;
     let (args, guid) = arguments(memory, spec, a);
     let q = |i: usize| args.get(i).copied().unwrap_or(0) as u32;
+    // The pointers whole (#1653).
+    let p = |i: usize| args.get(i).copied().unwrap_or(0);
     if std::env::var_os("OTW_TRACE_COM").is_some() {
         eprintln!("[netlistmgr] {}.{method}", tag(kind));
     }
@@ -488,44 +493,44 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     let network = network_now().filter(|_| net.nlm_connectivity() != 0);
     let value = match method {
         "QueryInterface" => {
-            let wanted = memory.read_bytes(q(0), 16).unwrap_or_default();
-            if q(1) == 0 {
+            let wanted = memory.read_bytes_at(p(0), 16).unwrap_or_default();
+            if p(1) == 0 {
                 E_POINTER
             } else {
                 match answers(kind, &wanted) {
                     Some(found) if found == kind => {
-                        put_ptr(memory, q(1), u64::from(this));
+                        put_ptr(memory, p(1), u64::from(this));
                         S_OK
                     }
                     Some(found) => {
                         let va = singleton(ctx, memory, found);
-                        put_ptr(memory, q(1), u64::from(va));
+                        put_ptr(memory, p(1), u64::from(va));
                         S_OK
                     }
                     None => {
-                        put_ptr(memory, q(1), 0);
+                        put_ptr(memory, p(1), 0);
                         E_NOINTERFACE
                     }
                 }
             }
         }
         "AddRef" | "Release" => 1,
-        "GetTypeInfoCount" => dword(memory, q(0), 0),
+        "GetTypeInfoCount" => dword(memory, p(0), 0),
         "GetTypeInfo" | "GetIDsOfNames" | "Invoke" | "get__NewEnum" | "EnumConnectionPoints" | "EnumConnections" => E_NOTIMPL,
-        "GetConnectivity" => dword(memory, q(0), net.nlm_connectivity()),
-        "get_IsConnected" => variant_bool(memory, q(0), net.nlm_connectivity() != 0),
-        "get_IsConnectedToInternet" => variant_bool(memory, q(0), net.internet() && net.nlm_connectivity() != 0),
+        "GetConnectivity" => dword(memory, p(0), net.nlm_connectivity()),
+        "get_IsConnected" => variant_bool(memory, p(0), net.nlm_connectivity() != 0),
+        "get_IsConnectedToInternet" => variant_bool(memory, p(0), net.internet() && net.nlm_connectivity() != 0),
         "SetSimulatedProfileInfo" | "ClearSimulatedProfileInfo" | "SetDestinationAddresses" | "SetName" | "SetDescription" | "SetCategory" => S_OK,
         // (flags: NLM_ENUM_NETWORK_CONNECTED 1, DISCONNECTED 2, ALL 3, &enum)
         "GetNetworks" => {
             let listed = network.is_some() && q(0) & 1 != 0;
             let va = new_face(ctx, memory, Kind::Networks, if listed { 0 } else { 1 });
-            put_ptr(memory, q(1), u64::from(va));
+            put_ptr(memory, p(1), u64::from(va));
             S_OK
         }
         "GetNetworkConnections" => {
             let va = new_face(ctx, memory, Kind::Connections, if network.is_some() { 0 } else { 1 });
-            put_ptr(memory, q(0), u64::from(va));
+            put_ptr(memory, p(0), u64::from(va));
             S_OK
         }
         // (GUID, &object)
@@ -533,52 +538,52 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let (wanted, of) = if method == "GetNetwork" { (network.as_ref().map(|n| n.id), Kind::Network) } else { (network.as_ref().map(|n| n.connection), Kind::Connection) };
             if wanted.is_some() && wanted == guid {
                 let va = singleton(ctx, memory, of);
-                put_ptr(memory, q(1), u64::from(va));
+                put_ptr(memory, p(1), u64::from(va));
                 S_OK
             } else {
-                put_ptr(memory, q(1), 0);
+                put_ptr(memory, p(1), 0);
                 E_INVALIDARG
             }
         }
         // A connection's network.
         "GetNetwork" => {
             let va = singleton(ctx, memory, Kind::Network);
-            put_ptr(memory, q(0), u64::from(va));
+            put_ptr(memory, p(0), u64::from(va));
             S_OK
         }
         // (&cost, destination) or (&cost).
-        "GetCost" => dword(memory, q(0), net.nlm_cost()),
+        "GetCost" => dword(memory, p(0), net.nlm_cost()),
         "GetDataPlanStatus" => {
-            if q(0) == 0 {
+            if p(0) == 0 {
                 E_POINTER
             } else {
                 let connection = network.as_ref().map(|n| n.connection).unwrap_or_default();
-                let _ = memory.write_bytes(q(0), &data_plan(connection));
+                let _ = memory.write_bytes_at(p(0), &data_plan(connection));
                 S_OK
             }
         }
         "GetName" | "GetDescription" => {
             let text = network.as_ref().map_or_else(|| "Network".to_owned(), |n| n.name.clone());
             let text = bstr(ctx, memory, &text);
-            put_ptr(memory, q(0), u64::from(text));
+            put_ptr(memory, p(0), u64::from(text));
             S_OK
         }
         "GetNetworkId" | "GetConnectionId" | "GetAdapterId" => {
             let guid = network.as_ref().map(|n| if method == "GetNetworkId" { n.id } else { n.connection }).unwrap_or_default();
-            if q(0) == 0 {
+            if p(0) == 0 {
                 E_POINTER
             } else {
-                let _ = memory.write_bytes(q(0), &guid);
+                let _ = memory.write_bytes_at(p(0), &guid);
                 S_OK
             }
         }
         // NLM_DOMAIN_TYPE_NON_DOMAIN_NETWORK; NLM_NETWORK_CATEGORY_PUBLIC
         // (Windows' for a network it has not been told of).
-        "GetDomainType" | "GetCategory" => dword(memory, q(0), 0),
+        "GetDomainType" | "GetCategory" => dword(memory, p(0), 0),
         "GetTimeCreatedAndConnected" => {
             for i in 0..4 {
-                if q(i) != 0 {
-                    let _ = memory.write_u32(q(i), 0);
+                if p(i) != 0 {
+                    let _ = memory.write_bytes_at(p(i), &0u32.to_le_bytes());
                 }
             }
             S_OK
@@ -592,15 +597,15 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             while fetched < wanted && position == 0 {
                 let va = singleton(ctx, memory, item);
                 let size = memory.ptr_size();
-                put_ptr(memory, q(1) + fetched * size, u64::from(va));
+                put_ptr(memory, p(1) + u64::from(fetched * size), u64::from(va));
                 fetched += 1;
                 position += 1;
             }
             if let Some(o) = ctx.shared.borrow_mut().ext.get_mut::<State>().objects.get_mut(&this) {
                 o.position = position;
             }
-            if q(2) != 0 {
-                let _ = memory.write_u32(q(2), fetched);
+            if p(2) != 0 {
+                let _ = memory.write_bytes_at(p(2), &fetched.to_le_bytes());
             }
             if fetched == wanted { S_OK } else { S_FALSE }
         }
@@ -622,43 +627,43 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         "Clone" => {
             let va = new_face(ctx, memory, kind, face.position);
-            put_ptr(memory, q(0), u64::from(va));
+            put_ptr(memory, p(0), u64::from(va));
             S_OK
         }
         // IConnectionPointContainer::FindConnectionPoint(iid, &point).
         "FindConnectionPoint" => {
-            let wanted = memory.read_bytes(q(0), 16).unwrap_or_default();
+            let wanted = memory.read_bytes_at(p(0), 16).unwrap_or_default();
             match EVENTS.into_iter().find(|e| wanted == guid_bytes(&e.iid())) {
                 Some(events) => {
                     let va = singleton(ctx, memory, Kind::Point(events));
-                    put_ptr(memory, q(1), u64::from(va));
+                    put_ptr(memory, p(1), u64::from(va));
                     S_OK
                 }
                 None => {
-                    put_ptr(memory, q(1), 0);
+                    put_ptr(memory, p(1), 0);
                     CONNECT_E_NOCONNECTION
                 }
             }
         }
         "GetConnectionInterface" => {
             let Kind::Point(events) = kind else { return Some(ApiOutcome::wide(E_INVALIDARG, count)) };
-            if q(0) == 0 {
+            if p(0) == 0 {
                 E_POINTER
             } else {
-                let _ = memory.write_bytes(q(0), &guid_bytes(&events.iid()));
+                let _ = memory.write_bytes_at(p(0), &guid_bytes(&events.iid()));
                 S_OK
             }
         }
         "GetConnectionPointContainer" => {
             let va = singleton(ctx, memory, Kind::Container);
-            put_ptr(memory, q(0), u64::from(va));
+            put_ptr(memory, p(0), u64::from(va));
             S_OK
         }
         // (sink, &cookie): the sink as the events' interface (its
         // QueryInterface, which holds it), told at each change.
         "Advise" => {
             let Kind::Point(events) = kind else { return Some(ApiOutcome::wide(E_INVALIDARG, count)) };
-            advise(ctx, memory, events, args.first().copied().unwrap_or(0), q(1))
+            advise(ctx, memory, events, args.first().copied().unwrap_or(0), p(1))
         }
         "Unadvise" => {
             let cookie = q(0);
@@ -683,7 +688,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
 /// A sink's listener's owner: its cookie, apart from IP Helper's handles.
 const COOKIE: u64 = 1 << 41;
 
-fn advise(ctx: &ApiContext, memory: &mut dyn GuestMemory, events: Events, sink: u64, cookie_out: u32) -> u64 {
+fn advise(ctx: &ApiContext, memory: &mut dyn GuestMemory, events: Events, sink: u64, cookie_out: u64) -> u64 {
     if sink == 0 || cookie_out == 0 {
         return E_POINTER;
     }
@@ -695,7 +700,7 @@ fn advise(ctx: &ApiContext, memory: &mut dyn GuestMemory, events: Events, sink: 
     let held = memory.read_ptr(scratch + 16).unwrap_or(0);
     ctx.shared.borrow_mut().heap.free(scratch);
     if asked != Some(0) || held == 0 {
-        let _ = memory.write_u32(cookie_out, 0);
+        let _ = memory.write_bytes_at(cookie_out, &0u32.to_le_bytes());
         return CONNECT_E_CANNOTCONNECT;
     }
     let network = network_now();
@@ -710,7 +715,7 @@ fn advise(ctx: &ApiContext, memory: &mut dyn GuestMemory, events: Events, sink: 
     };
     let (topic, target) = events.listener(held, network.as_ref().map(|n| n.id).unwrap_or_default(), network.as_ref().map(|n| n.connection).unwrap_or_default(), copy);
     watch::add(ctx, memory, topic, target, u64::from(cookie) | COOKIE, false);
-    let _ = memory.write_u32(cookie_out, cookie);
+    let _ = memory.write_bytes_at(cookie_out, &cookie.to_le_bytes());
     S_OK
 }
 

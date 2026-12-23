@@ -240,8 +240,9 @@ pub type Browsers = std::collections::HashMap<u32, Browser>;
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Browser {
     refs: u32,
-    /// The container's `IOleClientSite`, held with a reference.
-    site: u32,
+    /// The container's `IOleClientSite`, held with a reference (whole: a
+    /// 64-bit program's may be above 4 GiB, #1653).
+    site: u64,
     /// The window it is active in (DoVerb), and where in it.
     window: u32,
     rect: [i32; 4],
@@ -286,26 +287,15 @@ fn interface(memory: &dyn GuestMemory, object: u32, iid: &[u8]) -> Option<u32> {
     }
 }
 
-/// Call IUnknown method `slot` (1 AddRef, 2 Release) of a guest object.
-fn unknown_call(memory: &mut dyn GuestMemory, object: u32, slot: u32) {
-    if object == 0 {
-        return;
-    }
-    let size = memory.ptr_size();
-    let vtable = memory.read_ptr(object).unwrap_or(0) as u32;
-    let method = memory.read_ptr(vtable + slot * size).unwrap_or(0);
-    if vtable != 0 && method != 0 {
-        if size == 8 {
-            let _ = memory.call_guest_at(method, &[u64::from(object)]);
-        } else {
-            let _ = memory.call_guest(method as u32, &[object]);
-        }
-    }
+/// Call IUnknown method `slot` (1 AddRef, 2 Release) of a guest object,
+/// through its whole vtable and method addresses.
+fn unknown_call(memory: &mut dyn GuestMemory, object: impl Into<u64>, slot: u32) {
+    let _ = crate::win32::clipboard::com_call_wide(memory, object.into(), slot, &[]);
 }
 
 /// `CoCreateInstance` or `OleCreate` of the control: the interface `iid`
 /// names in `*out`. A client site (OleCreate's) is given to it first.
-pub fn create(ctx: &ApiContext, memory: &mut dyn GuestMemory, outer: u32, iid: &[u8], site: u32, out: u32) -> u32 {
+pub fn create(ctx: &ApiContext, memory: &mut dyn GuestMemory, outer: u64, iid: &[u8], site: u64, out: u32) -> u32 {
     if out == 0 {
         return E_POINTER;
     }
@@ -336,7 +326,7 @@ pub fn create(ctx: &ApiContext, memory: &mut dyn GuestMemory, outer: u32, iid: &
 }
 
 /// Hold `site` (or none), letting go of the one held before.
-fn set_client_site(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, site: u32) {
+fn set_client_site(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, site: u64) {
     unknown_call(memory, site, 1);
     let before = ctx.shared.borrow_mut().ext.get_mut::<Browsers>().get_mut(&object).map(|b| std::mem::replace(&mut b.site, site)).unwrap_or(0);
     unknown_call(memory, before, 2);
@@ -380,28 +370,17 @@ fn show_note(ctx: &ApiContext, memory: &mut dyn GuestMemory, window: u32, rect: 
     note
 }
 
-/// Call method `index` of a guest COM object (`this` first).
-fn guest_method(memory: &mut dyn GuestMemory, object: u32, index: u32, args: &[u32]) -> Option<u32> {
-    let size = memory.ptr_size();
-    let vtable = memory.read_ptr(object)? as u32;
-    let function = memory.read_ptr(vtable + index * size)?;
-    if vtable == 0 || function == 0 {
-        return None;
-    }
-    if size == 8 {
-        let all: Vec<u64> = std::iter::once(object).chain(args.iter().copied()).map(u64::from).collect();
-        memory.call_guest_at(function, &all).map(|v| v as u32)
-    } else {
-        let all: Vec<u32> = std::iter::once(object).chain(args.iter().copied()).collect();
-        memory.call_guest(function as u32, &all)
-    }
+/// Call method `index` of a guest COM object (`this` first), the object,
+/// its vtable and the method at their whole addresses (#1653).
+fn guest_method(memory: &mut dyn GuestMemory, object: impl Into<u64>, index: u32, args: &[u32]) -> Option<u32> {
+    crate::win32::clipboard::com_call(memory, object, index, args)
 }
 
 /// Activation in place, as the control does it: the container's
 /// `IOleInPlaceSite` is asked (CanInPlaceActivate) and told
 /// (OnInPlaceActivate). Mozilla's plug-in takes `IOleInPlaceObject` and
 /// `IOleInPlaceActiveObject` there, and sizes the control through them.
-fn activate_in_place(ctx: &ApiContext, memory: &mut dyn GuestMemory, site: u32) {
+fn activate_in_place(ctx: &ApiContext, memory: &mut dyn GuestMemory, site: u64) {
     if site == 0 {
         return;
     }
@@ -413,7 +392,7 @@ fn activate_in_place(ctx: &ApiContext, memory: &mut dyn GuestMemory, site: u32) 
     let _ = memory.write_ptr(scratch + 16, 0);
     // IUnknown::QueryInterface
     if guest_method(memory, site, 0, &[scratch, scratch + 16]) == Some(S_OK) {
-        let in_place_site = memory.read_ptr(scratch + 16).unwrap_or(0) as u32;
+        let in_place_site = memory.read_ptr(scratch + 16).unwrap_or(0);
         if in_place_site != 0 {
             // CanInPlaceActivate (5), OnInPlaceActivate (6), Release (2).
             if guest_method(memory, in_place_site, 5, &[]) == Some(S_OK) {
@@ -453,6 +432,10 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
     let size = memory.ptr_size();
     let (interface_name, method) = name.split_once('_')?;
     let arg = |i: usize| args.get(i).copied().unwrap_or(0);
+    // The program's objects and out pointers whole: a 64-bit program's may
+    // be above 4 GiB (#1653).
+    let wide = crate::win32::x64::whole_args(ctx, &args[..count.min(args.len())]);
+    let whole = |i: usize| wide.get(i).copied().unwrap_or(0);
     let Some(object) = object_of(ctx, arg(0), interface_index(interface_name), size) else {
         return Some(ApiOutcome::new(E_NOINTERFACE, count));
     };
@@ -465,17 +448,18 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
     };
     let value = match method {
         "QueryInterface" => {
-            let iid = memory.read_bytes(arg(1), 16).unwrap_or_default();
+            use crate::win32::nt6::typeinfo::write_ptr;
+            let iid = memory.read_bytes_at(whole(1), 16).unwrap_or_default();
             match interface(memory, object, &iid) {
                 Some(pointer) => {
                     if let Some(browser) = ctx.shared.borrow_mut().ext.get_mut::<Browsers>().get_mut(&object) {
                         browser.refs += 1;
                     }
-                    let _ = memory.write_ptr(arg(2), u64::from(pointer));
+                    write_ptr(memory, whole(2), u64::from(pointer));
                     S_OK
                 }
                 None => {
-                    let _ = memory.write_ptr(arg(2), 0);
+                    write_ptr(memory, whole(2), 0);
                     E_NOINTERFACE
                 }
             }
@@ -502,13 +486,15 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         }
         // ── IOleObject ──
         "SetClientSite" => {
-            set_client_site(ctx, memory, object, arg(1));
+            set_client_site(ctx, memory, object, whole(1));
             S_OK
         }
         "GetClientSite" => {
             let site = ctx.shared.borrow().ext.get::<Browsers>().get(&object).map_or(0, |b| b.site);
             unknown_call(memory, site, 1);
-            let _ = memory.write_ptr(arg(1), u64::from(site));
+            if whole(1) != 0 {
+                crate::win32::nt6::typeinfo::write_ptr(memory, whole(1), site);
+            }
             S_OK
         }
         "SetHostNames" | "SetMoniker" | "SetColorScheme" | "Update" => S_OK,
@@ -552,7 +538,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 // In place in the container: its site is told
                 // (IOleInPlaceSite::CanInPlaceActivate, OnInPlaceActivate),
                 // and the container then sizes it (SetObjectRects).
-                let site = if arg(3) != 0 { arg(3) } else { ctx.shared.borrow().ext.get::<Browsers>().get(&object).map_or(0, |b| b.site) };
+                let site = if whole(3) != 0 { whole(3) } else { ctx.shared.borrow().ext.get::<Browsers>().get(&object).map_or(0, |b| b.site) };
                 activate_in_place(ctx, memory, site);
             }
             S_OK
@@ -914,7 +900,7 @@ mod tests {
     fn activation_tells_the_containers_in_place_site() {
         let ctx = ApiContext::default();
         let mut m = site();
-        assert_eq!(create(&ctx, &mut m, 0, &IID_IOLE_OBJECT, SITE, OUT), S_OK);
+        assert_eq!(create(&ctx, &mut m, 0, &IID_IOLE_OBJECT, SITE.into(), OUT), S_OK);
         let object = m.read_u32(OUT).unwrap();
         m.calls.clear();
         assert_eq!(call(&ctx, &mut m, "WebOle_DoVerb", &[object, (-5i32) as u32, 0, SITE, 0, 0x1234, 0]), S_OK);
@@ -1002,5 +988,39 @@ mod tests {
         memory.write_u32(vtable + 8, 0x40_1000).unwrap();
         unknown_call(&mut memory, object, 2);
         assert_eq!(memory.calls, vec![(0x40_1000, vec![0x100])]);
+    }
+
+    /// A 64-bit container's client site, IID and out pointers on its heap
+    /// above 4 GiB (#1653): OleCreate's site kept and held whole, the
+    /// control's QueryInterface and GetClientSite writing at the whole out
+    /// pointers, SetClientSite(NULL) releasing the whole site.
+    #[test]
+    fn a_64_bit_container_s_site_and_out_pointers_above_4_gib_are_used_whole() {
+        use crate::win32::nt6::testing::High;
+        use crate::win32::nt6::typeinfo::read_ptr;
+        const HIGH_SITE: u64 = 0x2_0000_2000;
+        const IID_AT: u64 = 0x2_0000_1000;
+        const HIGH_OUT: u64 = 0x2_0000_3000;
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().x64 = true;
+        let mut m = High::new();
+        let site: Vec<u64> = (0..4).map(|i| 0x3_0000_0000 + 0x10 * i).collect();
+        m.object(HIGH_SITE, 0x2_0000_2100, &site);
+        assert_eq!(create(&ctx, &mut m, 0, &IID_IOLE_OBJECT, HIGH_SITE, OUT), S_OK);
+        assert_eq!(m.take_calls(), [(site[1], vec![HIGH_SITE])], "AddRef of the whole site");
+        let object = read_ptr(&mut m, OUT.into()) as u32;
+        let call64 = |m: &mut High, name: &str, wide: &[u64]| {
+            let narrow: Vec<u32> = wide.iter().map(|&value| value as u32).collect();
+            crate::win32::x64::with_whole(&ctx, wide, || call(&ctx, m, name, &narrow))
+        };
+        let _ = m.write_bytes_at(IID_AT, &IID_IWEB_BROWSER2);
+        assert_eq!(call64(&mut m, "WebOle_QueryInterface", &[object.into(), IID_AT, HIGH_OUT]), S_OK);
+        assert_eq!(read_ptr(&mut m, HIGH_OUT), u64::from(object + 8));
+        assert_eq!(call64(&mut m, "WebOle_GetClientSite", &[object.into(), HIGH_OUT + 8]), S_OK);
+        assert_eq!(read_ptr(&mut m, HIGH_OUT + 8), HIGH_SITE);
+        assert_eq!(m.read_bytes(HIGH_OUT as u32, 16), Some(vec![0; 16]), "nothing at the low halves");
+        m.take_calls();
+        assert_eq!(call64(&mut m, "WebOle_SetClientSite", &[object.into(), 0]), S_OK);
+        assert_eq!(m.take_calls(), [(site[2], vec![HIGH_SITE])], "Release of the whole site");
     }
 }

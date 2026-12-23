@@ -1561,3 +1561,36 @@ fn a_64_bit_target_s_pointers_above_4_gib_reach_the_copied_data_object_whole() {
     assert_eq!(call(&mut memory, "QueryInterface", &[object.into(), FORMAT, OUT]), S_OK);
     assert_eq!(memory.read_bytes_at(OUT, 8), Some(u64::from(object).to_le_bytes().to_vec()));
 }
+
+/// CoCreateInstance(CLSID_DragDropHelper) from a 64-bit program whose IID
+/// and out pointer are on its heap above 4 GiB (#1653): the helper written
+/// whole at the out pointer, its QueryInterface answering at a whole out
+/// pointer too.
+#[test]
+fn a_64_bit_program_makes_the_drag_image_helper_with_pointers_above_4_gib() {
+    use crate::win32::nt6::testing::High;
+    const CLSID_AT: u64 = 0x2_0000_3000;
+    const IID_AT: u64 = 0x2_0000_3010;
+    const OUT: u64 = 0x2_0000_3100;
+    let ctx = process(&[]);
+    ctx.shared.borrow_mut().x64 = true;
+    let mut memory = High::new();
+    let _ = memory.write_bytes_at(CLSID_AT, &CLSID_DRAG_DROP_HELPER);
+    let _ = memory.write_bytes_at(IID_AT, &IID_IDROPTARGETHELPER);
+    let _ = memory.write_bytes_at(OUT, &[0xAA; 16]);
+    let wide = [CLSID_AT, 0, 1, IID_AT, OUT];
+    let narrow: Vec<u32> = wide.iter().map(|&value| value as u32).collect();
+    let made = crate::win32::x64::with_whole(&ctx, &wide, || crate::win32::com::dispatch(&ctx, &mut memory, "CoCreateInstance", &narrow)).unwrap().value;
+    assert_eq!(made, S_OK);
+    let target = crate::win32::nt6::typeinfo::read_ptr(&mut memory, OUT);
+    assert!(target != 0 && target < 1 << 32, "OTW's own helper, written whole: {target:#x}");
+    assert_eq!(memory.read_u32(OUT as u32), Some(0), "nothing at the low half");
+    // Its QueryInterface(IID_IDragSourceHelper, &out) with the out
+    // pointer above 4 GiB.
+    let _ = memory.write_bytes_at(IID_AT, &IID_IDRAGSOURCEHELPER);
+    let wide = [target, IID_AT, OUT + 8];
+    let narrow: Vec<u32> = wide.iter().map(|&value| value as u32).collect();
+    let hr = crate::win32::x64::with_whole(&ctx, &wide, || helper_method(&ctx, &mut memory, "DropTgtHelper_QueryInterface", &narrow));
+    assert_eq!(hr, S_OK);
+    assert_eq!(crate::win32::nt6::typeinfo::read_ptr(&mut memory, OUT + 8), target - 8, "the source helper's interface, before the target's");
+}

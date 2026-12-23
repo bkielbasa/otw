@@ -239,7 +239,9 @@ fn locate(ctx: &ApiContext, memory: &mut dyn GuestMemory, locator: u64, name: &s
     let text = ctx.shared.borrow_mut().heap.alloc(2 * units.len() as u32 + 2).ok_or(E_OUTOFMEMORY)?;
     unicode::write_wide(memory, text, &units, true);
     ctx.shared.borrow_mut().ext.get_mut::<State>().located = None;
-    let method = memory.read_ptr(locator as u32).and_then(|table| memory.read_ptr(table as u32)).unwrap_or(0);
+    // The locator's vtable and method whole (#1653).
+    let table = crate::win32::nt6::typeinfo::read_ptr(memory, locator);
+    let method = if table == 0 { 0 } else { crate::win32::nt6::typeinfo::read_ptr(memory, table) };
     let result = memory.call_guest_at(method, &[locator, u64::from(text), u64::from(builder)]).unwrap_or(E_INVALIDARG);
     ctx.shared.borrow_mut().heap.free(text);
     let located = ctx.shared.borrow_mut().ext.get_mut::<State>().located.take();

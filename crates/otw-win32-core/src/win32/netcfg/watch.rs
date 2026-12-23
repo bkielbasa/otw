@@ -282,9 +282,17 @@ pub fn thread(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> u32 {
                 }
                 let function = match function {
                     Callee::Function(f) => f,
+                    // The sink's vtable and method whole: a 64-bit
+                    // program's may be above 4 GiB (#1653).
                     Callee::Method { sink, index } => {
-                        let vtable = memory.read_ptr(sink as u32).unwrap_or(0);
-                        memory.read_ptr(vtable as u32 + index * memory.ptr_size()).unwrap_or(0)
+                        use crate::win32::nt6::typeinfo::read_ptr;
+                        let vtable = read_ptr(memory, sink);
+                        if vtable == 0 {
+                            0
+                        } else {
+                            let size = u64::from(memory.ptr_size());
+                            read_ptr(memory, vtable + u64::from(index) * size)
+                        }
                     }
                 };
                 if function == 0 {

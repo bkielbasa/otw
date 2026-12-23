@@ -2352,10 +2352,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if std::env::var_os("OTW_TRACE_COM").is_some() {
                 eprintln!("[winrt] RoGetActivationFactory {class}");
             }
-            ok(crate::win32::dlls::registry::activation_factory(ctx, memory, &class, p(1), p(2)).unwrap_or_else(|| {
+            // (The IID and out pointer whole: a 64-bit program's may be
+            // above 4 GiB, #1653.)
+            ok(crate::win32::dlls::registry::activation_factory(ctx, memory, &class, arg(1), arg(2)).unwrap_or_else(|| {
                 // Not a class OTW has.
-                if p(2) != 0 {
-                    let _ = memory.write_ptr(p(2), 0);
+                if arg(2) != 0 {
+                    crate::win32::nt6::typeinfo::write_ptr(memory, arg(2), 0);
                 }
                 0x8004_0154 // REGDB_E_CLASSNOTREG
             }))

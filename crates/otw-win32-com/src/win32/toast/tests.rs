@@ -843,3 +843,16 @@ fn a_scheduled_toast_shows_when_it_is_due() {
     schedule_for(4);
     assert_eq!(arg_count32("WT_ScheduledFactory_CreateScheduledToastNotification"), Some(5), "a DateTime is two slots");
 }
+
+#[test]
+fn a_64_bit_program_s_object_above_4_gib_has_its_methods_found_whole() {
+    // #1653: the vtable and the method were read at the low 32 bits of
+    // the object's and the vtable's addresses.
+    use crate::win32::nt6::testing::High;
+    const OBJECT: u64 = 0x2_0000_4000;
+    let methods: Vec<u64> = (0..4).map(|i| 0x3_0000_0000 + 0x10 * i).collect();
+    let mut m = High::new();
+    m.object(OBJECT, 0x2_0000_4100, &methods);
+    assert_eq!(guest_method(&mut m, OBJECT, 3), methods[3]);
+    assert_eq!(guest_method(&mut m, 0x2_0000_8000, 3), 0, "no vtable");
+}

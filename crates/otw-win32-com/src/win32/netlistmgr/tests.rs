@@ -267,3 +267,50 @@ fn a_network_is_named_for_its_wifi_and_keeps_its_id() {
     assert_ne!(cafe.id, cable.id);
     assert_eq!(network_of(&[netcfg::CardStatus { link: false, ..card }], &wifi), None);
 }
+
+/// A 64-bit program whose IIDs, out pointers, sink and cookie are on its
+/// heap above 4 GiB (#1653): CoCreateInstance through the leaves' classes
+/// gives the manager whole at the out pointer (the IID and slot staged
+/// below 4 GiB for the leaf), its methods write their out pointers whole,
+/// and Advise asks the whole sink and writes the cookie whole.
+#[test]
+fn a_64_bit_program_s_pointers_above_4_gib_reach_the_manager_whole() {
+    use crate::win32::nt6::testing::High;
+    use crate::win32::nt6::typeinfo::read_ptr;
+    const IID_AT: u64 = 0x2_0000_1000;
+    const OUT: u64 = 0x2_0000_2000;
+    const SINK: u64 = 0x2_0000_5000;
+    on_network(true);
+    let (ctx, _) = process(8);
+    let mut m = High::new();
+    let _ = m.write_bytes_at(IID_AT, &guid_bytes(ICONNECTION_POINT_CONTAINER));
+    let clsid = guid_bytes(CLSID);
+    assert_eq!(crate::win32::dlls::registry::create_instance(&ctx, &mut m, &clsid, 0, IID_AT, OUT), Some(0));
+    let container = read_ptr(&mut m, OUT);
+    assert!(container != 0 && container < 1 << 32, "{container:#x}");
+    assert_eq!(m.read_bytes(OUT as u32, 8), Some(vec![0; 8]), "nothing at the low half");
+    let method = |m: &mut High, object: u64, name: &str, args: &[u64]| {
+        let kind = ctx.shared.borrow().ext.get::<State>().objects[&(object as u32)].kind;
+        let all: Vec<u64> = core::iter::once(object).chain(args.iter().copied()).collect();
+        call(&ctx, m, &entry_name(kind, name), &all).unwrap().wide.unwrap()
+    };
+    let _ = m.write_bytes_at(IID_AT, &guid_bytes(&nlm(0x09)));
+    assert_eq!(method(&mut m, container, "FindConnectionPoint", &[IID_AT, OUT + 8]), S_OK);
+    let point = read_ptr(&mut m, OUT + 8);
+    assert_ne!(point, 0);
+    assert_eq!(method(&mut m, point, "GetConnectionInterface", &[OUT + 16]), S_OK);
+    assert_eq!(m.read_bytes_at(OUT + 16, 16), Some(guid_bytes(&nlm(0x09)).to_vec()));
+    // The sink: its QueryInterface gives itself.
+    let sink: Vec<u64> = (0..5).map(|i| 0x3_0000_0000 + 0x10 * i).collect();
+    m.object(SINK, 0x2_0000_5100, &sink);
+    m.answers.push((sink[0], 2, SINK));
+    m.take_calls();
+    assert_eq!(method(&mut m, point, "Advise", &[SINK, OUT + 32]), S_OK);
+    let cookie = m.read_bytes_at(OUT + 32, 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])).unwrap();
+    assert_ne!(cookie, 0);
+    let calls = m.take_calls();
+    assert_eq!(calls[0].0, sink[0], "QueryInterface, through the whole vtable: {calls:x?}");
+    assert_eq!(calls[0].1[0], SINK);
+    assert_eq!(method(&mut m, point, "Unadvise", &[u64::from(cookie)]), S_OK);
+    assert!(m.take_calls().iter().any(|(at, args)| *at == sink[2] && args[..] == [SINK]), "Release");
+}

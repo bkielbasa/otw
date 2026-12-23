@@ -783,13 +783,16 @@ pub fn toast_of(doc: &Document, key: u32, app_id: &str) -> Option<Toast> {
 // ── Calls ────────────────────────────────────────────────────────────────
 
 /// A method of a guest object (`index` in its vtable), `this` first.
+/// The object, its vtable and the method whole: a 64-bit program's may be
+/// above 4 GiB (#1653).
 fn guest_method(memory: &mut dyn GuestMemory, object: u64, index: u32) -> u64 {
-    let size = memory.ptr_size();
-    let vtable = memory.read_ptr(object as u32).unwrap_or(0);
+    use crate::win32::nt6::typeinfo::read_ptr;
+    let size = u64::from(memory.ptr_size());
+    let vtable = read_ptr(memory, object);
     if vtable == 0 {
         return 0;
     }
-    memory.read_ptr(vtable as u32 + index * size).unwrap_or(0)
+    read_ptr(memory, vtable + u64::from(index) * size)
 }
 
 /// AddRef (1) or Release (2) of a program's object, from inside a call.

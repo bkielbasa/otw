@@ -181,13 +181,16 @@ pub trait Dll: Sync {
 
     /// CoCreateInstance of one of the leaf's classes: the HRESULT, with
     /// the object written at `out`. `iid` is the address of the IID.
-    fn create_instance(&self, _ctx: &ApiContext, _memory: &mut dyn GuestMemory, _clsid: &[u8], _outer: u32, _iid: u32, _out: u32) -> Option<u32> {
+    /// `iid` and `out` are below 4 GiB (OTW's own copies when a 64-bit
+    /// program's are above, [`create_instance`]); `outer`, the program's
+    /// controlling unknown, whole.
+    fn create_instance(&self, _ctx: &ApiContext, _memory: &mut dyn GuestMemory, _clsid: &[u8], _outer: u64, _iid: u32, _out: u32) -> Option<u32> {
         None
     }
 
     /// OleCreate of one of the leaf's classes (a control embedded in its
-    /// client site).
-    fn ole_create(&self, _ctx: &ApiContext, _memory: &mut dyn GuestMemory, _clsid: &[u8], _iid: u32, _site: u32, _out: u32) -> Option<u32> {
+    /// client site, whole; `iid` and `out` as for `create_instance`).
+    fn ole_create(&self, _ctx: &ApiContext, _memory: &mut dyn GuestMemory, _clsid: &[u8], _iid: u32, _site: u64, _out: u32) -> Option<u32> {
         None
     }
 
@@ -571,14 +574,45 @@ pub fn nt6_for_32_bit(name: &str) -> bool {
     dlls().iter().any(|leaf| leaf.nt6_for_32_bit(name))
 }
 
-/// The first leaf's object at [`Dll::create_instance`].
-pub fn create_instance(ctx: &ApiContext, memory: &mut dyn GuestMemory, clsid: &[u8], outer: u32, iid: u32, out: u32) -> Option<u32> {
-    dlls().iter().find_map(|leaf| leaf.create_instance(ctx, memory, clsid, outer, iid, out))
+/// The first leaf's object at [`Dll::create_instance`]: the program's
+/// IID and out pointer whole (a 64-bit program's may be above 4 GiB,
+/// #1653, through [`staged`]).
+pub fn create_instance(ctx: &ApiContext, memory: &mut dyn GuestMemory, clsid: &[u8], outer: u64, iid: u64, out: u64) -> Option<u32> {
+    staged(ctx, memory, iid, out, |memory, iid, out| dlls().iter().find_map(|leaf| leaf.create_instance(ctx, memory, clsid, outer, iid, out)))
 }
 
-/// The first leaf's object at [`Dll::ole_create`].
-pub fn ole_create(ctx: &ApiContext, memory: &mut dyn GuestMemory, clsid: &[u8], iid: u32, site: u32, out: u32) -> Option<u32> {
-    dlls().iter().find_map(|leaf| leaf.ole_create(ctx, memory, clsid, iid, site, out))
+/// The first leaf's object at [`Dll::ole_create`], as [`create_instance`].
+pub fn ole_create(ctx: &ApiContext, memory: &mut dyn GuestMemory, clsid: &[u8], iid: u64, site: u64, out: u64) -> Option<u32> {
+    staged(ctx, memory, iid, out, |memory, iid, out| dlls().iter().find_map(|leaf| leaf.ole_create(ctx, memory, clsid, iid, site, out)))
+}
+
+/// A leaf's call given the program's IID and out pointer (each whole):
+/// as they are when below 4 GiB; else the IID copied into OTW's memory
+/// and a pointer slot of OTW's given instead, the pointer the leaf put
+/// there written at the program's whole address afterwards (#1653).
+fn staged<R>(ctx: &ApiContext, memory: &mut dyn GuestMemory, iid: u64, out: u64, call: impl FnOnce(&mut dyn GuestMemory, u32, u32) -> Option<R>) -> Option<R> {
+    use crate::win32::nt6::typeinfo::{read_ptr, write_ptr};
+    let (low_iid, low_out) = (u32::try_from(iid), u32::try_from(out));
+    if let (Ok(iid), Ok(out)) = (low_iid, low_out) {
+        return call(memory, iid, out);
+    }
+    let block = ctx.shared.borrow_mut().heap.alloc(24)?;
+    let iid_at = low_iid.unwrap_or_else(|_| {
+        let guid = memory.read_bytes_at(iid, 16).unwrap_or_else(|| vec![0; 16]);
+        let _ = memory.write_bytes(block, &guid);
+        block
+    });
+    let out_at = low_out.unwrap_or_else(|_| {
+        let _ = memory.write_bytes(block + 16, &[0; 8]);
+        block + 16
+    });
+    let result = call(memory, iid_at, out_at);
+    if low_out.is_err() && result.is_some() {
+        let object = read_ptr(memory, u64::from(out_at));
+        write_ptr(memory, out, object);
+    }
+    ctx.shared.borrow_mut().heap.free(block);
+    result
 }
 
 /// A leaf's built-in class for `progid`.
@@ -586,9 +620,10 @@ pub fn class_of_progid(progid: &str) -> Option<[u8; 16]> {
     dlls().iter().find_map(|leaf| leaf.class_of_progid(progid))
 }
 
-/// A leaf's activation factory for the Windows Runtime class `class`.
-pub fn activation_factory(ctx: &ApiContext, memory: &mut dyn GuestMemory, class: &str, iid: u32, out: u32) -> Option<u64> {
-    dlls().iter().find_map(|leaf| leaf.activation_factory(ctx, memory, class, iid, out))
+/// A leaf's activation factory for the Windows Runtime class `class`, the
+/// IID and out pointer whole ([`staged`]).
+pub fn activation_factory(ctx: &ApiContext, memory: &mut dyn GuestMemory, class: &str, iid: u64, out: u64) -> Option<u64> {
+    staged(ctx, memory, iid, out, |memory, iid, out| dlls().iter().find_map(|leaf| leaf.activation_factory(ctx, memory, class, iid, out)))
 }
 
 /// A leaf's window procedure `proc_name`, for a message.

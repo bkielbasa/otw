@@ -655,7 +655,7 @@ pub fn dispatch(
             // GetErrorInfo(reserved, &info): none set (S_FALSE, a null
             // pointer); SetErrorInfo(reserved, info): kept by nobody.
             200 => {
-                out(memory, args[1], 0);
+                out(memory, w[1], 0);
                 ok(1)
             }
             201 => ok(0),
@@ -733,36 +733,35 @@ pub fn dispatch(
                 if new == 0 {
                     return ok(0);
                 }
-                let old = memory.read_u32(args[0]).unwrap_or(0);
-                if old != 0 {
-                    ctx.shared.borrow_mut().heap.free(old - 4);
+                // (The BSTR's pointer of the process's width, at the whole
+                // address: a 64-bit program's may be above 4 GiB, #1653.)
+                let old = crate::win32::nt6::typeinfo::read_ptr(memory, w[0]);
+                if old >= 4 && old < 1 << 32 {
+                    ctx.shared.borrow_mut().heap.free(old as u32 - 4);
                 }
-                let _ = memory.write_u32(args[0], new);
+                crate::win32::nt6::typeinfo::write_ptr(memory, w[0], u64::from(new));
                 ok(1)
             }
             8 => {
-                let _ = memory.write_bytes(args[0], &[0u8; 16]);
+                let _ = memory.write_bytes_at(w[0], &[0u8; 16]);
                 ok(0)
             }
             // VariantClear: what the VARIANT holds let go of (a BSTR freed,
-            // an interface released), then VT_EMPTY.
+            // an interface released through its whole vtable and Release,
+            // #1653), then VT_EMPTY; the VARIANT at its whole address.
             9 => {
-                let kind = memory.read_bytes(args[0], 2).map_or(0, |b| u16::from_le_bytes([b[0], b[1]]));
-                let value = memory.read_ptr(args[0] + 8).unwrap_or(0);
+                let kind = memory.read_bytes_at(w[0], 2).map_or(0, |b| u16::from_le_bytes([b[0], b[1]]));
+                let value = crate::win32::nt6::typeinfo::read_ptr(memory, w[0] + 8);
                 match kind {
                     8 if value >= 4 && value < 1 << 32 => {
                         ctx.shared.borrow_mut().heap.free(value as u32 - 4);
                     }
                     9 | 13 if value != 0 => {
-                        let vtable = memory.read_ptr(value as u32).unwrap_or(0);
-                        let release = memory.read_ptr(vtable as u32 + 2 * memory.ptr_size()).unwrap_or(0);
-                        if release != 0 {
-                            let _ = memory.call_guest_at(release, &[value]);
-                        }
+                        let _ = crate::win32::clipboard::com_call_wide(memory, value, 2, &[]);
                     }
                     _ => {}
                 }
-                let _ = memory.write_bytes(args[0], &[0u8; 2]);
+                let _ = memory.write_bytes_at(w[0], &[0u8; 2]);
                 ok(S_OK)
             }
             _ => ok(E_NOTIMPL),
@@ -779,8 +778,8 @@ pub fn dispatch(
             // OleCreate(clsid, iid, render option, format, client site,
             // storage, out): the leaves' controls (the WebBrowser control).
             if lower == "ole32.dll" && name == "OleCreate" {
-                let clsid = memory.read_bytes(args[0], 16).unwrap_or_default();
-                if let Some(result) = crate::win32::dlls::registry::ole_create(ctx, &mut *memory, &clsid, args[1], args[4], args[6]) {
+                let clsid = memory.read_bytes_at(w[0], 16).unwrap_or_default();
+                if let Some(result) = crate::win32::dlls::registry::ole_create(ctx, &mut *memory, &clsid, w[1], w[4], w[6]) {
                     return ok(result);
                 }
             }
@@ -796,7 +795,7 @@ pub fn dispatch(
             }
             match name.as_str() {
                 "IMalloc_QueryInterface" => {
-                    out(memory, args[2], args[0]);
+                    out(memory, w[2], args[0]);
                     ok(S_OK)
                 }
                 "IMalloc_AddRef" | "IMalloc_Release" => ok(1),
@@ -824,7 +823,7 @@ pub fn dispatch(
                 }
                 "Moniker_QueryInterface" | "Rot_QueryInterface" => {
                     // Every interface request is answered by the object itself.
-                    out(memory, args[2], args[0]);
+                    out(memory, w[2], args[0]);
                     ok(S_OK)
                 }
                 "Moniker_AddRef" | "Moniker_Release" | "Rot_AddRef" | "Rot_Release" => ok(1),
@@ -832,11 +831,11 @@ pub fn dispatch(
                     ok(S_FALSE)
                 }
                 "Moniker_Hash" => {
-                    out32(memory, args[1], args[0]);
+                    out32(memory, w[1], args[0]);
                     ok(S_OK)
                 }
                 "Moniker_IsSystemMoniker" => {
-                    out32(memory, args[1], 2); // MKSYS_FILEMONIKER
+                    out32(memory, w[1], 2); // MKSYS_FILEMONIKER
                     ok(S_OK)
                 }
                 "Moniker_GetDisplayName" => {
@@ -860,11 +859,11 @@ pub fn dispatch(
                     if let Some(bytes) = memory.read_bytes(path, length as usize * 2 + 2) {
                         let _ = memory.write_bytes(copy, &bytes);
                     }
-                    out(memory, args[3], copy);
+                    out(memory, w[3], copy);
                     ok(S_OK)
                 }
                 "Moniker_Reduce" => {
-                    out(memory, args[4], 0);
+                    out(memory, w[4], 0);
                     ok(0x0004_01E2) // MK_S_REDUCED_TO_SELF
                 }
                 "Moniker_GetClassID"
@@ -884,7 +883,7 @@ pub fn dispatch(
                     let mut shared = ctx.shared.borrow_mut();
                     let cookie = shared.alloc_handle();
                     drop(shared);
-                    out32(memory, args[4], cookie);
+                    out32(memory, w[4], cookie);
                     ok(S_OK)
                 }
                 "Rot_Revoke" | "Rot_NoteChangeTime" => ok(S_OK),
@@ -915,7 +914,7 @@ pub fn dispatch(
                     }
                     let data = instance(memory, object);
                     let _ = memory.write_u32(data, path);
-                    out(memory, args[1], object);
+                    out(memory, w[1], object);
                     ok(S_OK)
                 }
                 "GetRunningObjectTable" => {
@@ -926,7 +925,7 @@ pub fn dispatch(
                         com_object(ctx, memory, "Rot_", 0)
                     };
                     ctx.shared.borrow_mut().rot = object;
-                    out(memory, args[1], object);
+                    out(memory, w[1], object);
                     ok(if object == 0 { E_OUTOFMEMORY } else { S_OK })
                 }
                 "OleSetClipboard" => {
@@ -1087,7 +1086,7 @@ pub fn dispatch(
                 }
                 "CoGetMalloc" => {
                     let object = malloc_object(ctx, memory);
-                    out(memory, args[1], object);
+                    out(memory, w[1], object);
                     ok(if object == 0 { E_OUTOFMEMORY } else { S_OK })
                 }
                 "OleInitialize" | "CoInitialize" | "CoInitializeEx" => {
@@ -1107,14 +1106,14 @@ pub fn dispatch(
                 }
                 "CoUninitialize" | "CoFreeUnusedLibraries" => ok(0),
                 "CoRegisterMessageFilter" => {
-                    out(memory, args[1], 0);
+                    out(memory, w[1], 0);
                     ok(S_OK)
                 }
                 "CoRegisterClassObject" => {
                     let mut shared = ctx.shared.borrow_mut();
                     let cookie = shared.alloc_handle();
                     drop(shared);
-                    out32(memory, args[4], cookie);
+                    out32(memory, w[4], cookie);
                     ok(S_OK)
                 }
                 "CoRevokeClassObject"
@@ -1177,7 +1176,7 @@ pub fn dispatch(
                         | "CreateILockBytesOnHGlobal" => 2,
                         _ => 4,
                     };
-                    out(memory, args[out_index], 0);
+                    out(memory, w[out_index], 0);
                     ok(E_NOTIMPL)
                 }
                 "StgIsStorageFile" | "StgIsStorageILockBytes" => ok(S_FALSE),
@@ -1488,5 +1487,66 @@ mod tests {
         assert_eq!(m.read_bytes_at(calls[1].1[1], 2), Some(vec![1, 0]), "the format asked for");
         assert_eq!(call64(&ctx, &mut m, "DataAdv_Unadvise", &[holder, u64::from(cookie)]), S_OK);
         assert_eq!(m.take_calls(), [(sink[2], vec![SINK])], "Release");
+    }
+
+    /// OLE32's own objects handed to a 64-bit program at its out pointers
+    /// above 4 GiB, and OLEAUT32's VARIANT and BSTR functions given its
+    /// pointers up there (#1653): each written (and read) whole, nothing
+    /// at the low halves; VariantClear releases the program's object
+    /// through its whole vtable.
+    #[test]
+    fn a_64_bit_program_s_out_pointers_above_4_gib_get_ole32_s_objects_whole() {
+        use crate::win32::nt6::typeinfo::read_ptr;
+        use crate::win32::nt6::testing::High;
+        const OUT: u64 = 0x2_0000_5000;
+        const IID_AT: u64 = 0x2_0000_4000;
+        const VARIANT: u64 = 0x2_0000_6000;
+        const OBJECT: u64 = 0x2_0000_7000;
+        let ctx = ApiContext::default();
+        let mut m = High::new();
+        let low_half_untouched = |m: &mut High, at: u64| assert_eq!(m.read_bytes(at as u32, 8), Some(vec![0; 8]), "{at:#x}'s low half");
+        // CoGetMalloc(1, &malloc), then its QueryInterface(iid, &out).
+        assert_eq!(call64(&ctx, &mut m, "CoGetMalloc", &[1, OUT]), S_OK);
+        let malloc = read_ptr(&mut m, OUT);
+        assert!(malloc != 0 && malloc < 1 << 32, "{malloc:#x}");
+        let _ = m.write_bytes_at(IID_AT, &IID_IUNKNOWN);
+        assert_eq!(call64(&ctx, &mut m, "IMalloc_QueryInterface", &[malloc, IID_AT, OUT + 8]), S_OK);
+        assert_eq!(read_ptr(&mut m, OUT + 8), malloc);
+        // GetRunningObjectTable(0, &table); a moniker's Hash(&dword).
+        assert_eq!(call64(&ctx, &mut m, "GetRunningObjectTable", &[0, OUT + 16]), S_OK);
+        assert_ne!(read_ptr(&mut m, OUT + 16), 0);
+        let _ = m.write_bytes(0x100, b"a\0\0\0");
+        assert_eq!(call64(&ctx, &mut m, "CreateFileMoniker", &[0x100, OUT + 24]), S_OK);
+        let moniker = read_ptr(&mut m, OUT + 24);
+        assert_ne!(moniker, 0);
+        assert_eq!(call64(&ctx, &mut m, "Moniker_Hash", &[moniker, OUT + 32]), S_OK);
+        assert_eq!(m.read_bytes_at(OUT + 32, 4), Some((moniker as u32).to_le_bytes().to_vec()));
+        for at in [OUT, OUT + 8, OUT + 16, OUT + 24, OUT + 32] {
+            low_half_untouched(&mut m, at);
+        }
+
+        // VariantClear of a VT_UNKNOWN holding the program's object:
+        // Release through its whole vtable and method, VT_EMPTY written at
+        // the VARIANT's whole address.
+        let methods: Vec<u64> = (0..3).map(|i| 0x3_0000_0000 + 0x10 * i).collect();
+        m.object(OBJECT, 0x2_0000_7100, &methods);
+        let _ = m.write_bytes_at(VARIANT, &13u16.to_le_bytes());
+        let _ = m.write_bytes_at(VARIANT + 8, &OBJECT.to_le_bytes());
+        let oleaut = |m: &mut High, name: &str, wide: &[u64]| {
+            let narrow: Vec<u32> = wide.iter().map(|&value| value as u32).collect();
+            crate::win32::x64::with_whole(&ctx, wide, || dispatch(&ctx, m, "OLEAUT32.dll", &ImportName::ByName(name.into()), &narrow)).unwrap().value
+        };
+        assert_eq!(oleaut(&mut m, "VariantClear", &[VARIANT]), S_OK);
+        assert_eq!(m.take_calls(), [(methods[2], vec![OBJECT])], "Release");
+        assert_eq!(m.read_bytes_at(VARIANT, 2), Some(vec![0, 0]), "VT_EMPTY");
+        // SysReAllocString(&bstr, text): the new string's pointer, 8 bytes,
+        // at the whole address.
+        let _ = m.write_bytes(0x200, b"h\0i\0\0\0");
+        let _ = m.write_bytes_at(OUT + 40, &[0; 8]);
+        assert_eq!(oleaut(&mut m, "SysReAllocString", &[OUT + 40, 0x200]), 1);
+        let bstr = read_ptr(&mut m, OUT + 40);
+        assert!(bstr != 0 && bstr < 1 << 32);
+        assert_eq!(m.read_bytes(bstr as u32, 6), Some(b"h\0i\0\0\0".to_vec()));
+        low_half_untouched(&mut m, OUT + 40);
     }
 }

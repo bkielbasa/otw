@@ -317,12 +317,12 @@ fn read_guid(memory: &mut dyn GuestMemory, va: u32) -> [u8; 16] {
     guid
 }
 
-/// Call method `index` of a COM object.
-fn method(memory: &mut dyn GuestMemory, object: u32, index: u32, args: &[u32]) -> u32 {
-    let function = memory.read_u32(object).and_then(|vtable| memory.read_u32(vtable + index * 4));
-    let mut all = vec![object];
-    all.extend_from_slice(args);
-    function.and_then(|f| memory.call_guest(f, &all)).unwrap_or(E_FAIL)
+/// Call method `index` of a COM object: the object, its vtable (of the
+/// process's width) and the method at their whole addresses, the
+/// arguments whole (a 64-bit namespace extension's may be above 4 GiB,
+/// #1653).
+fn method(memory: &mut dyn GuestMemory, object: u64, index: u32, args: &[u64]) -> u32 {
+    crate::win32::clipboard::com_call_wide(memory, object, index, args).unwrap_or(E_FAIL)
 }
 
 /// Bind to the object an ID list (relative to `base`) names.
@@ -331,12 +331,17 @@ fn bind(
     memory: &mut dyn GuestMemory,
     base: &str,
     pidl: u32,
-    iid: u32,
-    out: u32,
+    iid: u64,
+    out: u64,
 ) -> u32 {
-    let _ = memory.write_ptr(out, 0);
+    use crate::win32::nt6::typeinfo::{read_ptr, write_ptr};
+    // (The program's IID and out pointer whole, #1653.)
+    write_ptr(memory, out, 0);
     let items = read_items(memory, pidl);
-    let wanted = read_guid(memory, iid);
+    let mut wanted = [0u8; 16];
+    if let Some(bytes) = memory.read_bytes_at(iid, 16) {
+        wanted.copy_from_slice(&bytes);
+    }
     if let Some((ITEM_REGITEM, data)) = items.first().filter(|(_, data)| !is_my_computer(data)) {
         // A namespace extension: create it, initialise it with its ID list,
         // and let it bind the rest.
@@ -345,9 +350,11 @@ fn bind(
             clsid.copy_from_slice(&data[1..17]);
         }
         let folder_iid = scratch_guid(ctx, memory, &IID_ISHELLFOLDER);
-        let slot = ctx.shared.borrow_mut().heap.alloc(4).unwrap_or(0);
+        // (A pointer's slot: 8 bytes in a 64-bit process, read whole.)
+        let slot = ctx.shared.borrow_mut().heap.alloc(8).unwrap_or(0);
+        let _ = memory.write_bytes(slot, &[0; 8]);
         let status = com::create_instance(ctx, memory, &clsid, 0, u64::from(folder_iid), u64::from(slot));
-        let extension = memory.read_u32(slot).unwrap_or(0);
+        let extension = read_ptr(memory, u64::from(slot));
         if status != S_OK || extension == 0 {
             free(ctx, folder_iid);
             free(ctx, slot);
@@ -355,9 +362,9 @@ fn bind(
         }
         let first = alloc_list(ctx, memory, &item(ITEM_REGITEM, data));
         let persist_iid = scratch_guid(ctx, memory, &IID_IPERSISTFOLDER);
-        if method(memory, extension, 0, &[persist_iid, slot]) == S_OK {
-            let persist = memory.read_u32(slot).unwrap_or(0);
-            method(memory, persist, 3, &[first]); // IPersistFolder::Initialize
+        if method(memory, extension, 0, &[persist_iid.into(), slot.into()]) == S_OK {
+            let persist = read_ptr(memory, u64::from(slot));
+            method(memory, persist, 3, &[first.into()]); // IPersistFolder::Initialize
             method(memory, persist, 2, &[]);
         }
         let size = 2 + data.len() as u32 + 1;
@@ -365,7 +372,7 @@ fn bind(
             method(memory, extension, 0, &[iid, out])
         } else {
             // IShellFolder::BindToObject(rest, bind context, iid, out)
-            method(memory, extension, 5, &[pidl + size, 0, iid, out])
+            method(memory, extension, 5, &[u64::from(pidl + size), 0, iid, out])
         };
         method(memory, extension, 2, &[]);
         free(ctx, folder_iid);
@@ -383,7 +390,7 @@ fn bind(
         return FILE_NOT_FOUND;
     }
     let object = folder(ctx, memory, &path);
-    let _ = memory.write_ptr(out, u64::from(object));
+    write_ptr(memory, out, u64::from(object));
     S_OK
 }
 
@@ -471,7 +478,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         let Some(base) = ctx.shared.borrow().shell_folders.get(&this).map(|f| f.path.clone()) else {
             return Some(ApiOutcome::new(E_FAIL, count));
         };
-        folder_method(ctx, memory, &base, method_name, args)
+        folder_method(ctx, memory, &base, method_name, &args[..count])
     };
     Some(ApiOutcome::new(value, count))
 }
@@ -558,7 +565,11 @@ fn folder_method(ctx: &ApiContext, memory: &mut dyn GuestMemory, base: &str, met
             let _ = memory.write_ptr(args[3], u64::from(object));
             S_OK
         }
-        "BindToObject" => bind(ctx, memory, base, args[1], args[3], args[4]),
+        // (The IID and out pointer whole, #1653.)
+        "BindToObject" => {
+            let w = crate::win32::x64::whole_args(ctx, args);
+            bind(ctx, memory, base, args[1], w[3], w[4])
+        }
         "BindToStorage" | "CreateViewObject" => {
             let out = if method_name == "BindToStorage" { args[4] } else { args[3] };
             let _ = memory.write_ptr(out, 0);
@@ -839,7 +850,7 @@ pub fn bind_to_parent(ctx: &ApiContext, memory: &mut dyn GuestMemory, pidl: u32,
     } else {
         let bytes = memory.read_bytes(pidl, parent_size as usize).unwrap_or_default();
         let parent = alloc_list(ctx, memory, &bytes);
-        let status = bind(ctx, memory, "", parent, iid, out);
+        let status = bind(ctx, memory, "", parent, iid.into(), out.into());
         free(ctx, parent);
         status
     };
@@ -1122,5 +1133,57 @@ mod tests {
         assert_eq!(items_path("", &items).as_deref(), Some("C:\\TEST.HTM"));
         assert_eq!(items_path("", &items[..1]).as_deref(), Some("C:\\"));
         assert_eq!(items_path("C:\\WINDOWS", &items[1..]).as_deref(), Some("C:\\WINDOWS\\TEST.HTM"));
+    }
+
+    /// A 64-bit program's namespace extension, its class factory and its
+    /// IPersistFolder on its heap above 4 GiB, the IID and out pointer
+    /// asked with up there too (#1653): the extension comes back whole in
+    /// a pointer-sized slot, and each of its methods is called through
+    /// its whole vtable with the whole pointers.
+    #[test]
+    fn a_64_bit_namespace_extension_above_4_gib_is_bound_through_whole_pointers() {
+        use crate::win32::nt6::testing::High;
+        const CLSID_AT: u64 = 0x2_0000_1000;
+        const IID_AT: u64 = 0x2_0000_1010;
+        const FACTORY: u64 = 0x2_0000_5000;
+        const EXTENSION: u64 = 0x2_0000_6000;
+        const PERSIST: u64 = 0x2_0000_6800;
+        const OUT: u64 = 0x2_0000_9000;
+        let factory: Vec<u64> = (0..4).map(|i| 0x3_0000_0000 + 0x10 * i).collect();
+        let extension: Vec<u64> = (0..8).map(|i| 0x3_0000_1000 + 0x10 * i).collect();
+        let persist: Vec<u64> = (0..4).map(|i| 0x3_0000_2000 + 0x10 * i).collect();
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().x64 = true;
+        let mut memory = High::new();
+        memory.object(FACTORY, 0x2_0000_7000, &factory);
+        memory.object(EXTENSION, 0x2_0000_7100, &extension);
+        memory.object(PERSIST, 0x2_0000_7200, &persist);
+        // The factory's QueryInterface gives itself, its CreateInstance
+        // the extension; the extension's QueryInterface its IPersistFolder.
+        memory.answers.push((factory[0], 2, FACTORY));
+        memory.answers.push((factory[3], 3, EXTENSION));
+        memory.answers.push((extension[0], 2, PERSIST));
+        let clsid = [0x48u8; 16];
+        let _ = memory.write_bytes_at(CLSID_AT, &clsid);
+        let _ = memory.write_bytes_at(IID_AT, &IID_ISHELLFOLDER);
+        // CoRegisterClassObject(clsid, factory, CLSCTX_INPROC_SERVER,
+        // REGCLS_MULTIPLEUSE, &cookie), as the program calls it.
+        let wide = [CLSID_AT, FACTORY, 1, 1, 0x2_0000_8000];
+        let narrow: Vec<u32> = wide.iter().map(|&value| value as u32).collect();
+        let registered = crate::win32::x64::with_whole(&ctx, &wide, || com::dispatch(&ctx, &mut memory, "CoRegisterClassObject", &narrow)).unwrap().value;
+        assert_eq!(registered, S_OK);
+        let pidl = alloc_list(&ctx, &mut memory, &item(ITEM_REGITEM, &[&[0x50u8][..], &clsid].concat()));
+        memory.take_calls();
+        assert_eq!(bind(&ctx, &mut memory, "", pidl, IID_AT, OUT), S_OK);
+        assert_eq!(crate::win32::nt6::typeinfo::read_ptr(&mut memory, OUT), PERSIST, "what the extension's QueryInterface wrote, whole");
+        let calls: Vec<(u64, Vec<u64>)> = memory.take_calls().into_iter().filter(|(at, _)| factory.contains(at) || extension.contains(at) || persist.contains(at)).collect();
+        let methods: Vec<u64> = calls.iter().map(|(at, _)| *at).collect();
+        // The factory asked and let go of; the extension's IPersistFolder
+        // initialised and let go of; the extension asked for the program's
+        // interface, at its out pointer, and let go of.
+        assert_eq!(methods, [factory[0], factory[3], factory[2], extension[0], persist[3], persist[2], extension[0], extension[2]], "{calls:x?}");
+        assert_eq!(calls[1].1[0], FACTORY);
+        assert!(calls[3..].iter().all(|(at, args)| args[0] == if persist.contains(at) { PERSIST } else { EXTENSION }), "{calls:x?}");
+        assert_eq!(calls[6].1, [EXTENSION, IID_AT, OUT]);
     }
 }
