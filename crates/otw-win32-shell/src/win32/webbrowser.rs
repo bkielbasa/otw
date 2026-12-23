@@ -410,12 +410,25 @@ fn object_of(ctx: &ApiContext, this: u32, index: u32, size: u32) -> Option<u32> 
     ctx.shared.borrow().ext.get::<Browsers>().contains_key(&object).then_some(object)
 }
 
-/// A wide string from a guest BSTR or `LPCWSTR`.
-fn wide_text(memory: &mut dyn GuestMemory, va: u32) -> String {
-    if va == 0 {
-        return String::new();
+/// A wide string from a guest BSTR or `LPCWSTR`, at its whole address
+/// (a 64-bit program's may be above 4 GiB, #1668).
+fn wide_text(memory: &mut dyn GuestMemory, va: u64) -> String {
+    match u32::try_from(va) {
+        Ok(0) => String::new(),
+        Ok(low) => String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, low)),
+        Err(_) => crate::win32::nt6::typeinfo::wide_at(memory, va),
     }
-    String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, va))
+}
+
+/// A RECT of the program's at its whole address.
+fn rect_at(memory: &mut dyn GuestMemory, va: u64) -> Vec<i32> {
+    let bytes = memory.read_bytes_at(va, 16).unwrap_or_else(|| vec![0; 16]);
+    bytes.chunks_exact(4).map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()
+}
+
+/// A DWORD written at the program's whole address.
+fn put32(memory: &mut dyn GuestMemory, va: u64, value: u32) {
+    let _ = memory.write_bytes_at(va, &value.to_le_bytes());
 }
 
 /// A VARIANT_BOOL.
@@ -439,16 +452,16 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
     let Some(object) = object_of(ctx, arg(0), interface_index(interface_name), size) else {
         return Some(ApiOutcome::new(E_NOINTERFACE, count));
     };
+    use crate::win32::nt6::typeinfo::write_ptr;
     let put = |memory: &mut dyn GuestMemory, value: u32| {
-        if arg(1) == 0 {
+        if whole(1) == 0 {
             return E_POINTER;
         }
-        let _ = memory.write_u32(arg(1), value);
+        put32(memory, whole(1), value);
         S_OK
     };
     let value = match method {
         "QueryInterface" => {
-            use crate::win32::nt6::typeinfo::write_ptr;
             let iid = memory.read_bytes_at(whole(1), 16).unwrap_or_default();
             match interface(memory, object, &iid) {
                 Some(pointer) => {
@@ -493,7 +506,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let site = ctx.shared.borrow().ext.get::<Browsers>().get(&object).map_or(0, |b| b.site);
             unknown_call(memory, site, 1);
             if whole(1) != 0 {
-                crate::win32::nt6::typeinfo::write_ptr(memory, whole(1), site);
+                write_ptr(memory, whole(1), site);
             }
             S_OK
         }
@@ -518,12 +531,12 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // and active in the window (OLEIVERB_SHOW, _INPLACEACTIVATE,
         // _UIACTIVATE, ...).
         "DoVerb" => {
-            let rect: Vec<i32> = (0..4).map(|i| memory.read_u32(arg(6) + 4 * i).unwrap_or(0) as i32).collect();
+            let rect = rect_at(memory, whole(6));
             let needs_note = {
                 let mut shared = ctx.shared.borrow_mut();
                 let browser = shared.ext.get_mut::<Browsers>().get_mut(&object)?;
                 browser.window = arg(5);
-                if arg(6) != 0 {
+                if whole(6) != 0 {
                     browser.rect.copy_from_slice(&rect);
                 }
                 let activate = !browser.active && browser.window != 0;
@@ -544,12 +557,12 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             S_OK
         }
         "GetUserClassID" => {
-            let _ = memory.write_bytes(arg(1), &CLSID_WEB_BROWSER);
+            let _ = memory.write_bytes_at(whole(1), &CLSID_WEB_BROWSER);
             S_OK
         }
         // (aspect, &status)
         "GetMiscStatus" => {
-            let _ = memory.write_u32(arg(2), MISC_STATUS);
+            put32(memory, whole(2), MISC_STATUS);
             S_OK
         }
         // (aspect, &SIZEL): its size in HIMETRIC, from its rectangle.
@@ -558,18 +571,18 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let rect = ctx.shared.borrow().ext.get::<Browsers>().get(&object).map_or([0; 4], |b| b.rect);
             // 96 pixels an inch, 2540 HIMETRIC.
             let himetric = |pixels: i32| (pixels.max(0) as u32) * 2540 / 96;
-            let _ = memory.write_u32(arg(2), himetric(rect[2] - rect[0]));
-            let _ = memory.write_u32(arg(2) + 4, himetric(rect[3] - rect[1]));
+            put32(memory, whole(2), himetric(rect[2] - rect[0]));
+            put32(memory, whole(2) + 4, himetric(rect[3] - rect[1]));
             S_OK
         }
         "GetMoniker" | "InitFromData" | "GetClipboardData" | "EnumVerbs" | "GetUserType" | "Advise" | "Unadvise"
         | "EnumAdvise" => {
             // Outputs are cleared: (…, &out) last.
             if matches!(method, "GetMoniker" | "GetClipboardData" | "EnumVerbs" | "GetUserType" | "EnumAdvise") {
-                let _ = memory.write_ptr(arg(count - 1), 0);
+                write_ptr(memory, whole(count - 1), 0);
             }
             if method == "Advise" {
-                let _ = memory.write_u32(arg(2), 0);
+                put32(memory, whole(2), 0);
             }
             if method == "GetClipboardData" {
                 OLE_E_NOTRUNNING
@@ -581,7 +594,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // (&HWND): the window it shows in (its note's).
         "GetWindow" => {
             let window = ctx.shared.borrow().ext.get::<Browsers>().get(&object).map_or(0, |b| if b.note != 0 { b.note } else { b.window });
-            let _ = memory.write_ptr(arg(1), u64::from(window));
+            write_ptr(memory, whole(1), u64::from(window));
             if window == 0 {
                 E_FAIL
             } else {
@@ -592,11 +605,11 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "InPlaceDeactivate" | "UIDeactivate" | "OnFrameWindowActivate" | "OnDocWindowActivate" | "ResizeBorder" | "EnableModeless" => S_OK,
         // (&position, &clip): where in its window it is; the note follows.
         "SetObjectRects" => {
-            let rect: Vec<i32> = (0..4).map(|i| memory.read_u32(arg(1) + 4 * i).unwrap_or(0) as i32).collect();
+            let rect = rect_at(memory, whole(1));
             let note = {
                 let mut shared = ctx.shared.borrow_mut();
                 let browser = shared.ext.get_mut::<Browsers>().get_mut(&object)?;
-                if arg(1) != 0 {
+                if whole(1) != 0 {
                     browser.rect.copy_from_slice(&rect);
                 }
                 (browser.note, browser.window, browser.rect)
@@ -616,7 +629,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // (address, &flags, &frame, &post data, &headers): the page is not
         // drawn; it is where the control is.
         "Navigate" => {
-            let url = wide_text(memory, arg(1));
+            let url = wide_text(memory, whole(1));
             if std::env::var_os("OTW_TRACE_COM").is_some() {
                 eprintln!("[com] WebBrowser control {object:#x} goes to {url} (not drawn)");
             }
@@ -627,9 +640,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         }
         // (&VARIANT address, ...): a string address (VT_BSTR).
         "Navigate2" => {
-            let vt = memory.read_bytes(arg(1), 2).map(|b| u16::from_le_bytes([b[0], b[1]])).unwrap_or(0);
+            let vt = memory.read_bytes_at(whole(1), 2).map(|b| u16::from_le_bytes([b[0], b[1]])).unwrap_or(0);
             if vt == 8 {
-                let bstr = memory.read_ptr(arg(1) + 8).unwrap_or(0) as u32;
+                let bstr = crate::win32::nt6::typeinfo::read_ptr(memory, whole(1) + 8);
                 let url = wide_text(memory, bstr);
                 if let Some(browser) = ctx.shared.borrow_mut().ext.get_mut::<Browsers>().get_mut(&object) {
                     browser.location = url;
@@ -673,10 +686,10 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // (&HWND): the window it is shown in.
         "get_HWND" => {
             let window = ctx.shared.borrow().ext.get::<Browsers>().get(&object).map_or(0, |b| b.window);
-            if arg(1) == 0 {
+            if whole(1) == 0 {
                 E_POINTER
             } else {
-                let _ = memory.write_ptr(arg(1), u64::from(window));
+                write_ptr(memory, whole(1), u64::from(window));
                 S_OK
             }
         }
@@ -718,8 +731,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         | "put_StatusBar" | "put_StatusText" | "put_ToolBar" | "put_MenuBar" | "put_FullScreen" | "PutProperty" => S_OK,
         // Objects and strings it has none of.
         _ => {
-            if count == 2 && arg(1) != 0 {
-                let _ = memory.write_ptr(arg(1), 0);
+            if count == 2 && whole(1) != 0 {
+                write_ptr(memory, whole(1), 0);
             }
             E_NOTIMPL
         }
@@ -1022,5 +1035,53 @@ mod tests {
         m.take_calls();
         assert_eq!(call64(&mut m, "WebOle_SetClientSite", &[object.into(), 0]), S_OK);
         assert_eq!(m.take_calls(), [(site[2], vec![HIGH_SITE])], "Release of the whole site");
+    }
+
+    /// The control's other methods' pointers in a 64-bit process, above
+    /// 4 GiB (#1668): the RECTs read, the addresses and the VARIANT read,
+    /// the out values written, each at its whole address.
+    #[test]
+    fn a_64_bit_containers_rects_strings_and_outs_above_4_gib_are_used_whole() {
+        use crate::win32::nt6::testing::High;
+        use crate::win32::nt6::typeinfo::read_ptr;
+        const RECT: u64 = 0x2_0000_1000;
+        const URL: u64 = 0x2_0000_2000;
+        const VARIANT: u64 = 0x2_0000_3000;
+        const HIGH_OUT: u64 = 0x2_0000_4000;
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().x64 = true;
+        let mut m = High::new();
+        assert_eq!(create(&ctx, &mut m, 0, &IID_IOLE_OBJECT, 0, OUT), S_OK);
+        let object = u64::from(read_ptr(&mut m, OUT.into()) as u32);
+        let (browser, in_place) = (object + 8, object + 16);
+        let call64 = |m: &mut High, name: &str, wide: &[u64]| {
+            let narrow: Vec<u32> = wide.iter().map(|&value| value as u32).collect();
+            crate::win32::x64::with_whole(&ctx, wide, || call(&ctx, m, name, &narrow))
+        };
+        let rect: Vec<u8> = [10i32, 20, 106, 116].iter().flat_map(|v| v.to_le_bytes()).collect();
+        let _ = m.write_bytes_at(RECT, &rect);
+        assert_eq!(call64(&mut m, "WebInPlace_SetObjectRects", &[in_place, RECT, RECT]), S_OK);
+        // 96 pixels are 2540 HIMETRIC.
+        assert_eq!(call64(&mut m, "WebOle_GetExtent", &[object, 1, HIGH_OUT]), S_OK);
+        assert_eq!(m.read_bytes_at(HIGH_OUT, 8), Some([2540u32, 2540].iter().flat_map(|v| v.to_le_bytes()).collect()));
+        assert_eq!(call64(&mut m, "WebBrowser2_get_ReadyState", &[browser, HIGH_OUT + 8]), S_OK);
+        assert_eq!(m.read_bytes_at(HIGH_OUT + 8, 4), Some(READYSTATE_COMPLETE.to_le_bytes().to_vec()));
+        let _ = m.write_bytes_at(HIGH_OUT + 16, &[0xAA; 8]);
+        assert_eq!(call64(&mut m, "WebInPlace_GetWindow", &[in_place, HIGH_OUT + 16]), E_FAIL);
+        assert_eq!(m.read_bytes_at(HIGH_OUT + 16, 8), Some(vec![0; 8]), "no window, written whole");
+        assert_eq!(call64(&mut m, "WebOle_GetUserClassID", &[object, HIGH_OUT + 24]), S_OK);
+        assert_eq!(m.read_bytes_at(HIGH_OUT + 24, 16), Some(CLSID_WEB_BROWSER.to_vec()));
+        let units = |text: &str| -> Vec<u8> { text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect() };
+        let _ = m.write_bytes_at(URL, &units("about:blank"));
+        assert_eq!(call64(&mut m, "WebBrowser2_Navigate", &[browser, URL, 0, 0, 0, 0]), S_OK);
+        let location = || ctx.shared.borrow().ext.get::<Browsers>()[&(object as u32)].location.clone();
+        assert_eq!(location(), "about:blank");
+        // VARIANT { VT_BSTR, ..., bstrVal } with its string above 4 GiB too.
+        let _ = m.write_bytes_at(URL + 0x100, &units("http://example.test/"));
+        let _ = m.write_bytes_at(VARIANT, &8u16.to_le_bytes());
+        let _ = m.write_bytes_at(VARIANT + 8, &(URL + 0x100).to_le_bytes());
+        assert_eq!(call64(&mut m, "WebBrowser2_Navigate2", &[browser, VARIANT, 0, 0, 0, 0]), S_OK);
+        assert_eq!(location(), "http://example.test/");
+        assert_eq!(m.read_bytes(HIGH_OUT as u32, 40), Some(vec![0; 40]), "nothing at the low halves");
     }
 }

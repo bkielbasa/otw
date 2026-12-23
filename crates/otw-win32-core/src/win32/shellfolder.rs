@@ -213,21 +213,48 @@ fn is_dir(guest: &str) -> bool {
 
 /// Items of a guest ID list: (type, data).
 pub fn read_items(memory: &mut dyn GuestMemory, pidl: u32) -> Vec<(u8, Vec<u8>)> {
+    read_items_at(memory, pidl.into())
+}
+
+/// [`read_items`] of an ID list at its whole address (a 64-bit program's
+/// may be above 4 GiB, #1668).
+pub fn read_items_at(memory: &mut dyn GuestMemory, pidl: u64) -> Vec<(u8, Vec<u8>)> {
     let mut items = Vec::new();
     let mut at = pidl;
     if pidl == 0 {
         return items;
     }
     while items.len() < 64 {
-        let size = memory.read_bytes(at, 2).map(|b| u16::from_le_bytes([b[0], b[1]])).unwrap_or(0) as u32;
+        let size = memory.read_bytes_at(at, 2).map(|b| u16::from_le_bytes([b[0], b[1]])).unwrap_or(0) as u64;
         if size < 3 {
             break;
         }
-        let bytes = memory.read_bytes(at + 2, size as usize - 2).unwrap_or_default();
+        let bytes = memory.read_bytes_at(at + 2, size as usize - 2).unwrap_or_default();
+        if bytes.is_empty() {
+            break;
+        }
         items.push((bytes[0], bytes[1..].to_vec()));
         at += size;
     }
     items
+}
+
+/// A DWORD of the program's at its whole address.
+fn u32_at(memory: &mut dyn GuestMemory, va: u64) -> u32 {
+    memory.read_bytes_at(va, 4).map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+}
+
+/// A DWORD written at the program's whole address.
+fn put32(memory: &mut dyn GuestMemory, va: u64, value: u32) {
+    let _ = memory.write_bytes_at(va, &value.to_le_bytes());
+}
+
+/// The program's UTF-16 string at its whole address.
+fn wide_arg(memory: &mut dyn GuestMemory, va: u64) -> Vec<u16> {
+    match u32::try_from(va) {
+        Ok(low) => unicode::read_wstr(memory, low),
+        Err(_) => crate::win32::nt6::typeinfo::wide_at(memory, va).encode_utf16().collect(),
+    }
 }
 
 /// The name a folder, file or drive item holds: its long name in UTF-16
@@ -309,9 +336,9 @@ pub fn desktop(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> u32 {
     object
 }
 
-fn read_guid(memory: &mut dyn GuestMemory, va: u32) -> [u8; 16] {
+fn read_guid(memory: &mut dyn GuestMemory, va: u64) -> [u8; 16] {
     let mut guid = [0u8; 16];
-    if let Some(bytes) = memory.read_bytes(va, 16) {
+    if let Some(bytes) = memory.read_bytes_at(va, 16).filter(|b| b.len() == 16) {
         guid.copy_from_slice(&bytes);
     }
     guid
@@ -330,14 +357,14 @@ fn bind(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
     base: &str,
-    pidl: u32,
+    pidl: u64,
     iid: u64,
     out: u64,
 ) -> u32 {
     use crate::win32::nt6::typeinfo::{read_ptr, write_ptr};
-    // (The program's IID and out pointer whole, #1653.)
+    // (The program's ID list, IID and out pointer whole, #1653, #1668.)
     write_ptr(memory, out, 0);
-    let items = read_items(memory, pidl);
+    let items = read_items_at(memory, pidl);
     let mut wanted = [0u8; 16];
     if let Some(bytes) = memory.read_bytes_at(iid, 16) {
         wanted.copy_from_slice(&bytes);
@@ -367,12 +394,12 @@ fn bind(
             method(memory, persist, 3, &[first.into()]); // IPersistFolder::Initialize
             method(memory, persist, 2, &[]);
         }
-        let size = 2 + data.len() as u32 + 1;
+        let size = 2 + data.len() as u64 + 1;
         let result = if items.len() == 1 {
             method(memory, extension, 0, &[iid, out])
         } else {
             // IShellFolder::BindToObject(rest, bind context, iid, out)
-            method(memory, extension, 5, &[u64::from(pidl + size), 0, iid, out])
+            method(memory, extension, 5, &[pidl + size, 0, iid, out])
         };
         method(memory, extension, 2, &[]);
         free(ctx, folder_iid);
@@ -425,21 +452,22 @@ fn attributes(base: &str, items: &[(u8, Vec<u8>)]) -> u32 {
 /// text lost its first four characters). Text the code page can say is
 /// a STRRET_CSTR; other text (#703) a STRRET_WSTR, UTF-16 the caller
 /// frees with CoTaskMemFree, as Windows' file folders give names.
-fn write_strret(ctx: &ApiContext, memory: &mut dyn GuestMemory, strret: u32, text: &str) {
+fn write_strret(ctx: &ApiContext, memory: &mut dyn GuestMemory, strret: u64, text: &str) {
     const STRRET_WSTR: u32 = 0;
     const STRRET_CSTR: u32 = 2;
-    let union = strret + memory.ptr_size();
+    // (At its whole address: a 64-bit program's may be above 4 GiB, #1668.)
+    let union = strret + u64::from(memory.ptr_size());
     if let Some(ansi) = unicode::string_to_cp_exact(text) {
         let bytes: Vec<u8> = ansi.into_iter().take(259).collect();
-        let _ = memory.write_u32(strret, STRRET_CSTR);
-        let _ = memory.write_bytes(union, &[bytes.as_slice(), &[0]].concat());
+        put32(memory, strret, STRRET_CSTR);
+        let _ = memory.write_bytes_at(union, &[bytes.as_slice(), &[0]].concat());
         return;
     }
     let units: Vec<u16> = text.encode_utf16().collect();
     let block = ctx.shared.borrow_mut().heap.alloc(2 * units.len() as u32 + 2).unwrap_or(0);
     unicode::write_wide(memory, block, &units, true);
-    let _ = memory.write_u32(strret, STRRET_WSTR);
-    let _ = memory.write_ptr(union, u64::from(block));
+    put32(memory, strret, STRRET_WSTR);
+    crate::win32::nt6::typeinfo::write_ptr(memory, union, u64::from(block));
 }
 
 /// The items of a folder, sorted, as ID lists of one item.
@@ -472,30 +500,35 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
     }
     let (interface, method_name) = name.split_once('_')?;
     let this = args[0];
+    // The program's pointers whole: its ID lists, strings, IIDs and out
+    // pointers may be above 4 GiB in a 64-bit process (#1668).
+    let w = crate::win32::x64::whole_args(ctx, &args[..count]);
     let value = if interface == "EnumIDList" {
-        enumeration(ctx, memory, method_name, args)
+        enumeration(ctx, memory, method_name, &args[..count], &w)
     } else {
         let Some(base) = ctx.shared.borrow().shell_folders.get(&this).map(|f| f.path.clone()) else {
             return Some(ApiOutcome::new(E_FAIL, count));
         };
-        folder_method(ctx, memory, &base, method_name, &args[..count])
+        folder_method(ctx, memory, &base, method_name, &args[..count], &w)
     };
     Some(ApiOutcome::new(value, count))
 }
 
-fn folder_method(ctx: &ApiContext, memory: &mut dyn GuestMemory, base: &str, method_name: &str, args: &[u32]) -> u32 {
+/// `args` the call's arguments as they are, `w` the same whole.
+fn folder_method(ctx: &ApiContext, memory: &mut dyn GuestMemory, base: &str, method_name: &str, args: &[u32], w: &[u64]) -> u32 {
+    use crate::win32::nt6::typeinfo::{read_ptr, write_ptr};
     let this = args[0];
     match method_name {
         "QueryInterface" => {
-            let iid = read_guid(memory, args[1]);
+            let iid = read_guid(memory, w[1]);
             if iid == IID_IUNKNOWN || iid == IID_ISHELLFOLDER {
                 if let Some(folder) = ctx.shared.borrow_mut().shell_folders.get_mut(&this) {
                     folder.refs += 1;
                 }
-                let _ = memory.write_ptr(args[2], u64::from(this));
+                write_ptr(memory, w[2], u64::from(this));
                 S_OK
             } else {
-                let _ = memory.write_ptr(args[2], 0);
+                write_ptr(memory, w[2], 0);
                 E_NOINTERFACE
             }
         }
@@ -519,11 +552,11 @@ fn folder_method(ctx: &ApiContext, memory: &mut dyn GuestMemory, base: &str, met
         }
         "ParseDisplayName" => {
             // (window, bind context, name, &eaten, &pidl, &attributes)
-            let mut text = String::from_utf16_lossy(&unicode::read_wstr(memory, args[3]));
+            let mut text = String::from_utf16_lossy(&wide_arg(memory, w[3]));
             if let Some(rest) = text.strip_prefix("file:") {
                 text = rest.trim_start_matches('/').replace('/', "\\").replace('|', ":");
             }
-            let _ = memory.write_ptr(args[5], 0);
+            write_ptr(memory, w[5], 0);
             let full = if base.is_empty() {
                 text.clone()
             } else {
@@ -534,15 +567,15 @@ fn folder_method(ctx: &ApiContext, memory: &mut dyn GuestMemory, base: &str, met
                 return if exists { E_INVALIDARG } else { FILE_NOT_FOUND };
             };
             let pidl = alloc_list(ctx, memory, &list);
-            let _ = memory.write_ptr(args[5], u64::from(pidl));
-            if args[4] != 0 {
-                let eaten = unicode::read_wstr(memory, args[3]).len() as u32;
-                let _ = memory.write_u32(args[4], eaten);
+            write_ptr(memory, w[5], u64::from(pidl));
+            if w[4] != 0 {
+                let eaten = wide_arg(memory, w[3]).len() as u32;
+                put32(memory, w[4], eaten);
             }
-            if args[6] != 0 {
-                let wanted = memory.read_u32(args[6]).unwrap_or(0);
+            if w[6] != 0 {
+                let wanted = u32_at(memory, w[6]);
                 let items = read_items(memory, pidl);
-                let _ = memory.write_u32(args[6], wanted & attributes(base, &items));
+                put32(memory, w[6], wanted & attributes(base, &items));
             }
             S_OK
         }
@@ -562,22 +595,19 @@ fn folder_method(ctx: &ApiContext, memory: &mut dyn GuestMemory, base: &str, met
                 .borrow_mut()
                 .shell_enumerations
                 .insert(object, Enumeration { items, next: 0, refs: 1 });
-            let _ = memory.write_ptr(args[3], u64::from(object));
+            write_ptr(memory, w[3], u64::from(object));
             S_OK
         }
-        // (The IID and out pointer whole, #1653.)
-        "BindToObject" => {
-            let w = crate::win32::x64::whole_args(ctx, args);
-            bind(ctx, memory, base, args[1], w[3], w[4])
-        }
+        // (The ID list, IID and out pointer whole, #1653.)
+        "BindToObject" => bind(ctx, memory, base, w[1], w[3], w[4]),
         "BindToStorage" | "CreateViewObject" => {
-            let out = if method_name == "BindToStorage" { args[4] } else { args[3] };
-            let _ = memory.write_ptr(out, 0);
+            let out = if method_name == "BindToStorage" { w[4] } else { w[3] };
+            write_ptr(memory, out, 0);
             E_NOTIMPL
         }
         "CompareIDs" => {
-            let left = read_items(memory, args[2]);
-            let right = read_items(memory, args[3]);
+            let left = read_items_at(memory, w[2]);
+            let right = read_items_at(memory, w[3]);
             let key = |items: &[(u8, Vec<u8>)]| {
                 items_path(base, items).map(|p| p.to_ascii_lowercase()).unwrap_or_else(|| format!("{items:?}"))
             };
@@ -589,25 +619,27 @@ fn folder_method(ctx: &ApiContext, memory: &mut dyn GuestMemory, base: &str, met
         }
         "GetAttributesOf" => {
             // (count, pidls, &attributes in/out)
+            // (The array holds pointers of the process's width, #1668.)
             let mut combined = u32::MAX;
-            for index in 0..args[1].min(256) {
-                let pidl = memory.read_u32(args[2] + index * 4).unwrap_or(0);
-                let items = read_items(memory, pidl);
+            let ptr = u64::from(memory.ptr_size());
+            for index in 0..u64::from(args[1].min(256)) {
+                let pidl = read_ptr(memory, w[2] + index * ptr);
+                let items = read_items_at(memory, pidl);
                 combined &= attributes(base, &items);
             }
-            let wanted = memory.read_u32(args[3]).unwrap_or(0);
-            let _ = memory.write_u32(args[3], wanted & combined);
+            let wanted = u32_at(memory, w[3]);
+            put32(memory, w[3], wanted & combined);
             S_OK
         }
         "GetUIObjectOf" => {
-            let _ = memory.write_ptr(args[6], 0);
+            write_ptr(memory, w[6], 0);
             E_NOTIMPL
         }
         "GetDisplayNameOf" => {
             // (pidl, flags, STRRET*)
             const SHGDN_INFOLDER: u32 = 0x1;
             const SHGDN_FORPARSING: u32 = 0x8000;
-            let items = read_items(memory, args[1]);
+            let items = read_items_at(memory, w[1]);
             if base.is_empty() {
                 let name = match items.as_slice() {
                     [] => Some("Desktop"),
@@ -615,7 +647,7 @@ fn folder_method(ctx: &ApiContext, memory: &mut dyn GuestMemory, base: &str, met
                     _ => None,
                 };
                 if let Some(name) = name {
-                    write_strret(ctx, memory, args[3], name);
+                    write_strret(ctx, memory, w[3], name);
                     return S_OK;
                 }
             }
@@ -632,12 +664,13 @@ fn folder_method(ctx: &ApiContext, memory: &mut dyn GuestMemory, base: &str, met
                     name
                 }
             };
-            write_strret(ctx, memory, args[3], &text);
+            write_strret(ctx, memory, w[3], &text);
             S_OK
         }
         "SetNameOf" => {
-            if args[5] != 0 {
-                let _ = memory.write_u32(args[5], 0);
+            // (window, pidl, name, flags, &new pidl): a pointer out.
+            if w[5] != 0 {
+                write_ptr(memory, w[5], 0);
             }
             E_NOTIMPL
         }
@@ -645,20 +678,22 @@ fn folder_method(ctx: &ApiContext, memory: &mut dyn GuestMemory, base: &str, met
     }
 }
 
-fn enumeration(ctx: &ApiContext, memory: &mut dyn GuestMemory, method_name: &str, args: &[u32]) -> u32 {
+/// `args` the call's arguments as they are, `w` the same whole.
+fn enumeration(ctx: &ApiContext, memory: &mut dyn GuestMemory, method_name: &str, args: &[u32], w: &[u64]) -> u32 {
+    use crate::win32::nt6::typeinfo::write_ptr;
     let this = args[0];
     if !ctx.shared.borrow().shell_enumerations.contains_key(&this) {
         return E_FAIL;
     }
     match method_name {
         "QueryInterface" => {
-            let iid = read_guid(memory, args[1]);
+            let iid = read_guid(memory, w[1]);
             if iid == IID_IUNKNOWN || iid == IID_IENUMIDLIST {
                 ctx.shared.borrow_mut().shell_enumerations.get_mut(&this).unwrap().refs += 1;
-                let _ = memory.write_ptr(args[2], u64::from(this));
+                write_ptr(memory, w[2], u64::from(this));
                 S_OK
             } else {
-                let _ = memory.write_ptr(args[2], 0);
+                write_ptr(memory, w[2], 0);
                 E_NOINTERFACE
             }
         }
@@ -694,11 +729,13 @@ fn enumeration(ctx: &ApiContext, memory: &mut dyn GuestMemory, method_name: &str
                 };
                 let Some(item) = next else { break };
                 let pidl = alloc_list(ctx, memory, &item);
-                let _ = memory.write_u32(args[2] + fetched * 4, pidl);
+                // (An array of pointers of the process's width, whole, #1668.)
+                let at = w[2] + u64::from(fetched * memory.ptr_size());
+                write_ptr(memory, at, u64::from(pidl));
                 fetched += 1;
             }
-            if args[3] != 0 {
-                let _ = memory.write_u32(args[3], fetched);
+            if w[3] != 0 {
+                put32(memory, w[3], fetched);
             }
             if fetched == args[1] {
                 S_OK
@@ -727,7 +764,7 @@ fn enumeration(ctx: &ApiContext, memory: &mut dyn GuestMemory, method_name: &str
                 .borrow_mut()
                 .shell_enumerations
                 .insert(object, Enumeration { refs: 1, ..copy });
-            let _ = memory.write_u32(args[1], object);
+            write_ptr(memory, w[1], u64::from(object));
             S_OK
         }
         _ => E_NOTIMPL,
@@ -831,13 +868,20 @@ pub fn cida_paths(bytes: &[u8]) -> Vec<String> {
 /// folder an ID list's last item is in (the desktop for one item), and
 /// where that last item starts in the list.
 pub fn bind_to_parent(ctx: &ApiContext, memory: &mut dyn GuestMemory, pidl: u32, iid: u32, out: u32, last: u32) -> u32 {
+    bind_to_parent_at(ctx, memory, pidl.into(), iid.into(), out.into(), last.into())
+}
+
+/// [`bind_to_parent`] with each pointer whole (a 64-bit program's may be
+/// above 4 GiB, #1668).
+pub fn bind_to_parent_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, pidl: u64, iid: u64, out: u64, last: u64) -> u32 {
+    use crate::win32::nt6::typeinfo::write_ptr;
     if out != 0 {
-        let _ = memory.write_ptr(out, 0);
+        write_ptr(memory, out, 0);
     }
     if pidl == 0 || out == 0 {
         return E_INVALIDARG;
     }
-    let items = read_items(memory, pidl);
+    let items = read_items_at(memory, pidl);
     let parent_size: u32 = items.iter().take(items.len().saturating_sub(1)).map(|(_, data)| data.len() as u32 + 3).sum();
     let wanted = read_guid(memory, iid);
     let status = if parent_size == 0 {
@@ -845,17 +889,17 @@ pub fn bind_to_parent(ctx: &ApiContext, memory: &mut dyn GuestMemory, pidl: u32,
             return E_NOINTERFACE;
         }
         let object = desktop(ctx, memory);
-        let _ = memory.write_ptr(out, u64::from(object));
+        write_ptr(memory, out, u64::from(object));
         S_OK
     } else {
-        let bytes = memory.read_bytes(pidl, parent_size as usize).unwrap_or_default();
+        let bytes = memory.read_bytes_at(pidl, parent_size as usize).unwrap_or_default();
         let parent = alloc_list(ctx, memory, &bytes);
-        let status = bind(ctx, memory, "", parent, iid.into(), out.into());
+        let status = bind(ctx, memory, "", parent.into(), iid, out);
         free(ctx, parent);
         status
     };
     if status == S_OK && last != 0 {
-        let _ = memory.write_ptr(last, u64::from(pidl + parent_size));
+        write_ptr(memory, last, pidl + u64::from(parent_size));
     }
     status
 }
@@ -1174,7 +1218,7 @@ mod tests {
         assert_eq!(registered, S_OK);
         let pidl = alloc_list(&ctx, &mut memory, &item(ITEM_REGITEM, &[&[0x50u8][..], &clsid].concat()));
         memory.take_calls();
-        assert_eq!(bind(&ctx, &mut memory, "", pidl, IID_AT, OUT), S_OK);
+        assert_eq!(bind(&ctx, &mut memory, "", pidl.into(), IID_AT, OUT), S_OK);
         assert_eq!(crate::win32::nt6::typeinfo::read_ptr(&mut memory, OUT), PERSIST, "what the extension's QueryInterface wrote, whole");
         let calls: Vec<(u64, Vec<u64>)> = memory.take_calls().into_iter().filter(|(at, _)| factory.contains(at) || extension.contains(at) || persist.contains(at)).collect();
         let methods: Vec<u64> = calls.iter().map(|(at, _)| *at).collect();
@@ -1185,5 +1229,59 @@ mod tests {
         assert_eq!(calls[1].1[0], FACTORY);
         assert!(calls[3..].iter().all(|(at, args)| args[0] == if persist.contains(at) { PERSIST } else { EXTENSION }), "{calls:x?}");
         assert_eq!(calls[6].1, [EXTENSION, IID_AT, OUT]);
+    }
+
+    /// A 64-bit program's ID lists, IID, STRRET, arrays and out pointers
+    /// on its heap above 4 GiB (#1668): read and written whole, the ID list
+    /// arrays with 8-byte pointers.
+    #[test]
+    fn a_64_bit_programs_id_lists_and_outs_above_4_gib_are_used_whole() {
+        use crate::win32::nt6::testing::High;
+        use crate::win32::nt6::typeinfo::read_ptr;
+        const PIDL: u64 = 0x2_0000_1000;
+        const ARRAY: u64 = 0x2_0000_2000;
+        const STRRET: u64 = 0x2_0000_3000;
+        const OUT: u64 = 0x2_0000_4000;
+        const IID_AT: u64 = 0x2_0000_5000;
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().x64 = true;
+        let mut m = High::new();
+        let desk = u64::from(desktop(&ctx, &mut m));
+        let call = |m: &mut High, name: &str, wide: &[u64]| {
+            let narrow: Vec<u32> = wide.iter().map(|&value| value as u32).collect();
+            crate::win32::x64::with_whole(&ctx, wide, || dispatch(&ctx, m, name, &narrow)).unwrap().value
+        };
+        let _ = m.write_bytes_at(IID_AT, &IID_ISHELLFOLDER);
+        assert_eq!(call(&mut m, "ShellFolder_QueryInterface", &[desk, IID_AT, OUT]), S_OK);
+        assert_eq!(read_ptr(&mut m, OUT), desk);
+        // EnumObjects(window, SHCONTF_FOLDERS, &enumerator); Next(2, array,
+        // &fetched): the desktop's one drive.
+        assert_eq!(call(&mut m, "ShellFolder_EnumObjects", &[desk, 0, 0x20, OUT + 8]), S_OK);
+        let enumerator = read_ptr(&mut m, OUT + 8);
+        assert_ne!(enumerator, 0);
+        let _ = m.write_bytes_at(ARRAY, &[0xAA; 16]);
+        assert_eq!(call(&mut m, "EnumIDList_Next", &[enumerator, 2, ARRAY, OUT + 16]), S_FALSE);
+        assert_eq!(m.read_bytes_at(OUT + 16, 4), Some(vec![1, 0, 0, 0]));
+        let first = read_ptr(&mut m, ARRAY);
+        assert!(first != 0 && first < 1 << 32, "a whole 8-byte pointer: {first:#x}");
+        assert_eq!(m.read_bytes_at(ARRAY + 8, 8), Some(vec![0xAA; 8]), "only one written");
+        assert_eq!(call(&mut m, "EnumIDList_Clone", &[enumerator, OUT + 24]), S_OK);
+        assert_ne!(read_ptr(&mut m, OUT + 24), 0);
+        // The drive's ID list above 4 GiB: named into a STRRET up there.
+        let list = [item(ITEM_DRIVE, b"C:\\\0"), vec![0, 0]].concat();
+        let _ = m.write_bytes_at(PIDL, &list);
+        assert_eq!(call(&mut m, "ShellFolder_GetDisplayNameOf", &[desk, PIDL, 0x8000, STRRET]), S_OK);
+        assert_eq!(m.read_bytes_at(STRRET, 4), Some(vec![2, 0, 0, 0]), "STRRET_CSTR");
+        assert_eq!(m.read_bytes_at(STRRET + 8, 4), Some(b"C:\\\0".to_vec()));
+        // GetAttributesOf(1, array of one 8-byte pointer, &attributes).
+        let _ = m.write_bytes_at(ARRAY + 0x100, &PIDL.to_le_bytes());
+        let _ = m.write_bytes_at(OUT + 32, &u32::MAX.to_le_bytes());
+        assert_eq!(call(&mut m, "ShellFolder_GetAttributesOf", &[desk, 1, ARRAY + 0x100, OUT + 32]), S_OK);
+        let wanted = attributes("", &read_items_at(&mut m, PIDL));
+        assert_eq!(m.read_bytes_at(OUT + 32, 4), Some(wanted.to_le_bytes().to_vec()));
+        // SHBindToParent of one item: the desktop, the item where it is.
+        assert_eq!(bind_to_parent_at(&ctx, &mut m, PIDL, IID_AT, OUT + 40, OUT + 48), S_OK);
+        assert_eq!((read_ptr(&mut m, OUT + 40), read_ptr(&mut m, OUT + 48)), (desk, PIDL));
+        assert_eq!(m.read_bytes(OUT as u32, 56), Some(vec![0; 56]), "nothing at the low halves");
     }
 }

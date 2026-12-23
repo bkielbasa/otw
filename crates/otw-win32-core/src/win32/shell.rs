@@ -328,7 +328,12 @@ pub fn dispatch(
             }
         }
         // (pidl, riid, &folder, &last): the folder the last item is in.
-        "SHBindToParent" => crate::win32::shellfolder::bind_to_parent(ctx, memory, args[0], args[1], args[2], args[3]),
+        // (Each pointer whole, #1668.)
+        "SHBindToParent" => {
+            let mut w = crate::win32::x64::whole_args(ctx, &args[..4.min(args.len())]);
+            w.resize(4, 0);
+            crate::win32::shellfolder::bind_to_parent_at(ctx, memory, w[0], w[1], w[2], w[3])
+        }
         "ILIsEqual" => u32::from(bytes_of(memory, args[0]) == bytes_of(memory, args[1])),
         "ILIsParent" => {
             // (parent, child, immediate)
