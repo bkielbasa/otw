@@ -1,0 +1,767 @@
+/* Message-type named pipes (#1518): what reads, writes, PeekNamedPipe,
+ * TransactNamedPipe, CallNamedPipe, SetNamedPipeHandleState,
+ * GetNamedPipeHandleState and GetNamedPipeInfo do with PIPE_TYPE_MESSAGE
+ * and PIPE_READMODE_MESSAGE, and the same calls on byte-type and anonymous
+ * pipes.
+ *
+ * Each line: a case, then "ret=R gle=E" (gle 0 when ret is TRUE), then
+ * what the call gave (n= bytes, data="...", avail= left= of a peek,
+ * state= instances= of a handle state, flags= out= in= max= of the info).
+ * A synchronous call that blocks is ended after 1.5 s by CancelSynchronousIo
+ * from a watchdog thread: it fails with 995 (ERROR_OPERATION_ABORTED).
+ *
+ * cl /nologo /W3 /MT pipe1518.c
+ */
+#include <windows.h>
+#include <stdio.h>
+#include <string.h>
+
+static HANDLE g_main, g_arm, g_disarm;
+static int g_serial;
+static char buf[256];
+
+static DWORD WINAPI watchdog(void *unused)
+{
+    (void)unused;
+    for (;;) {
+        WaitForSingleObject(g_arm, INFINITE);
+        if (WaitForSingleObject(g_disarm, 1500) == WAIT_TIMEOUT) {
+            CancelSynchronousIo(g_main);
+            WaitForSingleObject(g_disarm, INFINITE);
+        }
+    }
+}
+
+#define ARM() SetEvent(g_arm)
+#define DISARM() SetEvent(g_disarm)
+
+static void data(const char *p, DWORD n)
+{
+    DWORD i;
+    printf(" data=\"");
+    for (i = 0; i < n && i < 40; i++)
+        putchar(p[i] >= 32 && p[i] < 127 ? p[i] : '.');
+    printf("\"");
+}
+
+static void res(const char *label, BOOL ret, DWORD gle)
+{
+    printf("%s ret=%d gle=%lu", label, ret ? 1 : 0, ret ? 0 : gle);
+}
+
+static void rd(const char *label, HANDLE h, DWORD len)
+{
+    DWORD n = 0xdead, gle;
+    BOOL ret;
+    memset(buf, '.', sizeof buf);
+    SetLastError(0xdead);
+    ARM();
+    ret = ReadFile(h, buf, len, &n, NULL);
+    gle = GetLastError();
+    DISARM();
+    res(label, ret, gle);
+    printf(" n=%lu", n);
+    if (n != 0xdead)
+        data(buf, n);
+    printf("\n");
+}
+
+static void wr(const char *label, HANDLE h, const char *p, DWORD len)
+{
+    DWORD n = 0xdead, gle;
+    BOOL ret;
+    SetLastError(0xdead);
+    ARM();
+    ret = WriteFile(h, p, len, &n, NULL);
+    gle = GetLastError();
+    DISARM();
+    res(label, ret, gle);
+    printf(" n=%lu\n", n);
+}
+
+static void pk(const char *label, HANDLE h, DWORD len)
+{
+    DWORD n = 0xdead, avail = 0xdead, left = 0xdead, gle;
+    BOOL ret;
+    memset(buf, '.', sizeof buf);
+    SetLastError(0xdead);
+    ret = PeekNamedPipe(h, len ? buf : NULL, len, &n, &avail, &left);
+    gle = GetLastError();
+    res(label, ret, gle);
+    printf(" n=%lu avail=%lu left=%lu", n, avail, left);
+    if (n != 0xdead)
+        data(buf, n);
+    printf("\n");
+}
+
+static void mode(const char *label, HANDLE h, DWORD m)
+{
+    BOOL ret;
+    SetLastError(0xdead);
+    ret = SetNamedPipeHandleState(h, &m, NULL, NULL);
+    res(label, ret, GetLastError());
+    printf("\n");
+}
+
+static void state(const char *label, HANDLE h)
+{
+    DWORD st = 0xdead, inst = 0xdead;
+    BOOL ret;
+    SetLastError(0xdead);
+    ret = GetNamedPipeHandleState(h, &st, &inst, NULL, NULL, NULL, 0);
+    res(label, ret, GetLastError());
+    printf(" state=0x%lx instances=%lu\n", st, inst);
+}
+
+static void info(const char *label, HANDLE h)
+{
+    DWORD flags = 0xdead, out = 0xdead, in = 0xdead, max = 0xdead;
+    BOOL ret;
+    SetLastError(0xdead);
+    ret = GetNamedPipeInfo(h, &flags, &out, &in, &max);
+    res(label, ret, GetLastError());
+    printf(" flags=0x%lx out=%lu in=%lu max=%lu\n", flags, out, in, max);
+}
+
+static void name(char *out)
+{
+    sprintf(out, "\\\\.\\pipe\\pipe1518-%lu-%d", GetCurrentProcessId(), ++g_serial);
+}
+
+/* A server end (instances 4, both sizes `size`) and a client end opened
+ * to it; `open` adds to PIPE_ACCESS_DUPLEX, `cflags` are the client's. */
+static BOOL pair(DWORD open, DWORD pmode, DWORD size, DWORD cflags, HANDLE *s, HANDLE *c)
+{
+    char n[MAX_PATH];
+    name(n);
+    *s = CreateNamedPipeA(n, PIPE_ACCESS_DUPLEX | open, pmode, 4, size, size, 0, NULL);
+    if (*s == INVALID_HANDLE_VALUE) {
+        printf("pair-failed gle=%lu\n", GetLastError());
+        return FALSE;
+    }
+    *c = CreateFileA(n, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, cflags, NULL);
+    if (*c == INVALID_HANDLE_VALUE) {
+        printf("pair-client-failed gle=%lu\n", GetLastError());
+        return FALSE;
+    }
+    return TRUE;
+}
+
+static void done(HANDLE s, HANDLE c)
+{
+    CloseHandle(c);
+    CloseHandle(s);
+}
+
+#define MSG (PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE)
+
+/* Synchronous reads and writes of a message pipe, both directions. */
+static void sync_messages(void)
+{
+    HANDLE s, c;
+    if (!pair(0, MSG, 512, 0, &s, &c))
+        return;
+    state("msg-server-state", s);
+    state("msg-client-state", c);
+    info("msg-server-info", s);
+    info("msg-client-info", c);
+    mode("msg-client-mode", c, PIPE_READMODE_MESSAGE);
+    state("msg-client-state-after", c);
+
+    wr("msg-write10", c, "0123456789", 10);
+    pk("msg-peek-full", s, 64);
+    pk("msg-peek-short", s, 3);
+    pk("msg-peek-none", s, 0);
+    rd("msg-read4", s, 4);
+    pk("msg-peek-partial", s, 64);
+    pk("msg-peek-partial-short", s, 2);
+    rd("msg-read-rest", s, 64);
+
+    wr("msg-write-ab", c, "ab", 2);
+    wr("msg-write-cd", c, "cd", 2);
+    pk("msg-peek-two", s, 64);
+    rd("msg-read-ab", s, 64);
+    rd("msg-read-cd", s, 64);
+
+    wr("msg-write-empty", c, "", 0);
+    pk("msg-peek-empty", s, 64);
+    wr("msg-write-x", c, "x", 1);
+    pk("msg-peek-empty-x", s, 64);
+    rd("msg-read-empty", s, 64);
+    rd("msg-read-x", s, 64);
+
+    wr("msg-write-hello", c, "hello", 5);
+    rd("msg-read-zero", s, 0);
+    pk("msg-peek-after-zero", s, 64);
+    rd("msg-read-hello", s, 64);
+
+    /* The other way. */
+    wr("msg-server-write", s, "server-msg", 10);
+    rd("msg-client-read3", c, 3);
+    rd("msg-client-read-rest", c, 64);
+
+    /* Nothing there: the read blocks. */
+    rd("msg-read-nothing", s, 64);
+
+    /* A byte read mode on the message pipe. */
+    mode("msg-server-bytemode", s, PIPE_READMODE_BYTE);
+    state("msg-server-state-byte", s);
+    wr("msg-write-ab2", c, "ab", 2);
+    wr("msg-write-cd2", c, "cd", 2);
+    pk("msg-bytemode-peek", s, 64);
+    rd("msg-bytemode-read3", s, 3);
+    rd("msg-bytemode-read-rest", s, 64);
+    wr("msg-write-empty2", c, "", 0);
+    wr("msg-write-y", c, "y", 1);
+    rd("msg-bytemode-read-empty", s, 64);
+    mode("msg-server-msgmode", s, PIPE_READMODE_MESSAGE);
+    wr("msg-write-0123", c, "0123", 4);
+    rd("msg-read2-switch", s, 2);
+    mode("msg-server-bytemode2", s, PIPE_READMODE_BYTE);
+    wr("msg-write-zz", c, "zz", 2);
+    rd("msg-bytemode-after-partial", s, 64);
+    mode("msg-server-bad-mode", s, 4);
+    mode("msg-server-nowait", s, PIPE_READMODE_MESSAGE | PIPE_NOWAIT);
+    state("msg-server-state-nowait", s);
+    rd("msg-nowait-read-nothing", s, 64);
+    mode("msg-server-wait", s, PIPE_READMODE_MESSAGE | PIPE_WAIT);
+    done(s, c);
+}
+
+/* A byte-type pipe; one made with message read mode. */
+static void byte_pipes(void)
+{
+    HANDLE s, c;
+    char n[MAX_PATH];
+    if (!pair(0, PIPE_TYPE_BYTE, 512, 0, &s, &c))
+        return;
+    state("byte-server-state", s);
+    info("byte-server-info", s);
+    info("byte-client-info", c);
+    mode("byte-client-msgmode", c, PIPE_READMODE_MESSAGE);
+    mode("byte-server-msgmode", s, PIPE_READMODE_MESSAGE);
+    mode("byte-server-bytemode", s, PIPE_READMODE_BYTE);
+    wr("byte-write-ab", c, "ab", 2);
+    wr("byte-write-cd", c, "cd", 2);
+    pk("byte-peek", s, 64);
+    rd("byte-read3", s, 3);
+    rd("byte-read-rest", s, 64);
+    wr("byte-write-empty", c, "", 0);
+    pk("byte-peek-empty", s, 64);
+    rd("byte-read-after-empty", s, 64);
+    done(s, c);
+
+    name(n);
+    SetLastError(0xdead);
+    s = CreateNamedPipeA(n, PIPE_ACCESS_DUPLEX, PIPE_TYPE_BYTE | PIPE_READMODE_MESSAGE, 4, 512, 512, 0, NULL);
+    printf("byte-create-msgmode ok=%d gle=%lu\n", s != INVALID_HANDLE_VALUE, s != INVALID_HANDLE_VALUE ? 0 : GetLastError());
+    if (s != INVALID_HANDLE_VALUE)
+        CloseHandle(s);
+
+    /* The read mode of a message pipe's client asked in CreateFile's
+     * absence: the second instance's server in byte read mode. */
+    name(n);
+    s = CreateNamedPipeA(n, PIPE_ACCESS_DUPLEX, PIPE_TYPE_MESSAGE, 4, 512, 512, 0, NULL);
+    state("msgtype-bytemode-state", s);
+    info("msgtype-bytemode-info", s);
+    CloseHandle(s);
+}
+
+/* Anonymous pipes. */
+static void anonymous(void)
+{
+    HANDLE r, w;
+    if (!CreatePipe(&r, &w, NULL, 0)) {
+        printf("anon-failed gle=%lu\n", GetLastError());
+        return;
+    }
+    info("anon-read-info", r);
+    info("anon-write-info", w);
+    state("anon-read-state", r);
+    state("anon-write-state", w);
+    mode("anon-msgmode", r, PIPE_READMODE_MESSAGE);
+    mode("anon-bytemode", r, PIPE_READMODE_BYTE);
+    wr("anon-write-ab", w, "ab", 2);
+    wr("anon-write-cd", w, "cd", 2);
+    pk("anon-peek", r, 64);
+    rd("anon-read", r, 64);
+    CloseHandle(r);
+    CloseHandle(w);
+}
+
+/* Each end closing in the middle of a message. */
+static void closing(void)
+{
+    HANDLE s, c;
+    if (!pair(0, MSG, 512, 0, &s, &c))
+        return;
+    mode("close-client-mode", c, PIPE_READMODE_MESSAGE);
+    wr("close-write10", c, "0123456789", 10);
+    wr("close-write-ab", c, "ab", 2);
+    CloseHandle(c);
+    pk("close-writer-gone-peek", s, 64);
+    rd("close-writer-gone-read4", s, 4);
+    rd("close-writer-gone-rest", s, 64);
+    rd("close-writer-gone-ab", s, 64);
+    rd("close-writer-gone-after", s, 64);
+    CloseHandle(s);
+
+    if (!pair(0, MSG, 512, 0, &s, &c))
+        return;
+    mode("close2-client-mode", c, PIPE_READMODE_MESSAGE);
+    wr("close2-server-write", s, "0123456789", 10);
+    rd("close2-client-read4", c, 4);
+    CloseHandle(c);
+    wr("close2-write-reader-gone", s, "ab", 2);
+    pk("close2-peek-reader-gone", s, 64);
+    CloseHandle(s);
+
+    /* The server's own end closed with a message unread by the client. */
+    if (!pair(0, MSG, 512, 0, &s, &c))
+        return;
+    mode("close3-client-mode", c, PIPE_READMODE_MESSAGE);
+    wr("close3-server-write", s, "abcdef", 6);
+    CloseHandle(s);
+    rd("close3-client-read2", c, 2);
+    rd("close3-client-rest", c, 64);
+    rd("close3-client-after", c, 64);
+    CloseHandle(c);
+}
+
+struct writer {
+    HANDLE h;
+    DWORD len;
+    BOOL ret;
+    DWORD gle, n;
+};
+
+static DWORD WINAPI write_thread(void *p)
+{
+    static char big[100000];
+    struct writer *w = p;
+    memset(big, 'w', sizeof big);
+    w->n = 0xdead;
+    w->ret = WriteFile(w->h, big, w->len, &w->n, NULL);
+    w->gle = GetLastError();
+    return 0;
+}
+
+/* Writes larger than the pipe's buffer. */
+static void big_writes(void)
+{
+    HANDLE s, c, t;
+    struct writer w;
+    static char big[1000];
+    DWORD n, left;
+    memset(big, 'b', sizeof big);
+    if (!pair(0, MSG, 16, 0, &s, &c))
+        return;
+    info("big-info", s);
+    mode("big-client-mode", c, PIPE_READMODE_MESSAGE);
+    wr("big-write100", c, big, 100);
+    pk("big-peek-after-blocked", s, 64);
+    done(s, c);
+
+    if (!pair(0, MSG, 16, 0, &s, &c))
+        return;
+    w.h = c;
+    w.len = 100;
+    t = CreateThread(NULL, 0, write_thread, &w, 0, NULL);
+    Sleep(300);
+    printf("big-thread-still-writing=%d\n", WaitForSingleObject(t, 0) == WAIT_TIMEOUT);
+    pk("big-thread-peek", s, 8);
+    rd("big-thread-read40", s, 40);
+    rd("big-thread-read-rest", s, 100);
+    WaitForSingleObject(t, 2000);
+    res("big-thread-write", w.ret, w.gle);
+    printf(" n=%lu\n", w.n);
+    CloseHandle(t);
+    done(s, c);
+
+    /* Without waiting: message and byte pipes. */
+    if (!pair(0, MSG | PIPE_NOWAIT, 16, 0, &s, &c))
+        return;
+    mode("nowait-client-mode", c, PIPE_READMODE_MESSAGE | PIPE_NOWAIT);
+    wr("nowait-msg-write100", c, big, 100);
+    pk("nowait-msg-peek", s, 64);
+    wr("nowait-msg-write8", c, big, 8);
+    wr("nowait-msg-write12", c, big, 12);
+    pk("nowait-msg-peek2", s, 64);
+    rd("nowait-msg-read", s, 64);
+    rd("nowait-msg-read2", s, 64);
+    rd("nowait-msg-read-nothing", s, 64);
+    done(s, c);
+
+    if (!pair(0, PIPE_TYPE_BYTE | PIPE_NOWAIT, 16, 0, &s, &c))
+        return;
+    mode("nowait-byte-client-mode", c, PIPE_READMODE_BYTE | PIPE_NOWAIT);
+    wr("nowait-byte-write100", c, big, 100);
+    pk("nowait-byte-peek", s, 64);
+    wr("nowait-byte-write100-again", c, big, 100);
+    rd("nowait-byte-read-nothing-client", c, 64);
+    done(s, c);
+    (void)n;
+    (void)left;
+}
+
+static void gor(const char *label, HANDLE h, OVERLAPPED *ov)
+{
+    DWORD n = 0xdead;
+    BOOL ret;
+    SetLastError(0xdead);
+    ret = GetOverlappedResult(h, ov, &n, TRUE);
+    res(label, ret, GetLastError());
+    printf(" n=%lu internal=0x%llx event=%d", n, (unsigned long long)ov->Internal, WaitForSingleObject(ov->hEvent, 0) == WAIT_OBJECT_0);
+    data(buf, n == 0xdead ? 0 : n);
+    printf("\n");
+}
+
+static void ovread(const char *label, HANDLE h, DWORD len, OVERLAPPED *ov)
+{
+    DWORD n = 0xdead;
+    BOOL ret;
+    HANDLE e = ov->hEvent;
+    memset(ov, 0, sizeof *ov);
+    ov->hEvent = e;
+    memset(buf, '.', sizeof buf);
+    SetLastError(0xdead);
+    ret = ReadFile(h, buf, len, &n, ov);
+    res(label, ret, GetLastError());
+    printf(" n=%lu internal=0x%llx\n", n, (unsigned long long)ov->Internal);
+}
+
+/* Overlapped reads; a completion port. */
+static void overlapped(void)
+{
+    HANDLE s, c, port;
+    OVERLAPPED ov, *got;
+    DWORD n;
+    ULONG_PTR key;
+    BOOL ret;
+    if (!pair(FILE_FLAG_OVERLAPPED, MSG, 512, 0, &s, &c))
+        return;
+    ov.hEvent = CreateEventA(NULL, TRUE, FALSE, NULL);
+    wr("ov-write10", c, "0123456789", 10);
+    ovread("ov-read4", s, 4, &ov);
+    gor("ov-read4-result", s, &ov);
+    ovread("ov-read-rest", s, 64, &ov);
+    gor("ov-read-rest-result", s, &ov);
+
+    ovread("ov-pending-read4", s, 4, &ov);
+    wr("ov-pending-write8", c, "abcdefgh", 8);
+    gor("ov-pending-result", s, &ov);
+    ovread("ov-pending-rest", s, 64, &ov);
+    gor("ov-pending-rest-result", s, &ov);
+
+    wr("ov-write-hello", c, "hello", 5);
+    ovread("ov-read-zero", s, 0, &ov);
+    gor("ov-read-zero-result", s, &ov);
+    ovread("ov-read-hello", s, 64, &ov);
+    gor("ov-read-hello-result", s, &ov);
+
+    wr("ov-write-empty", c, "", 0);
+    ovread("ov-read-empty", s, 64, &ov);
+    gor("ov-read-empty-result", s, &ov);
+
+    port = CreateIoCompletionPort(s, NULL, 7, 0);
+    wr("port-write10", c, "0123456789", 10);
+    ovread("port-read4", s, 4, &ov);
+    n = 0xdead;
+    got = NULL;
+    SetLastError(0xdead);
+    ret = GetQueuedCompletionStatus(port, &n, &key, &got, 1000);
+    res("port-read4-packet", ret, GetLastError());
+    printf(" n=%lu key=%lu ov=%s\n", n, (unsigned long)key, got == &ov ? "same" : got ? "other" : "null");
+    ovread("port-read-rest", s, 64, &ov);
+    n = 0xdead;
+    got = NULL;
+    SetLastError(0xdead);
+    ret = GetQueuedCompletionStatus(port, &n, &key, &got, 1000);
+    res("port-read-rest-packet", ret, GetLastError());
+    printf(" n=%lu key=%lu ov=%s\n", n, (unsigned long)key, got == &ov ? "same" : got ? "other" : "null");
+    CloseHandle(ov.hEvent);
+    done(s, c);
+    CloseHandle(port);
+}
+
+struct echo {
+    HANDLE h;
+    BOOL connect;
+};
+
+/* The server's side of a transaction: one message read, "R:" and it
+ * written back. */
+static DWORD WINAPI echo_thread(void *p)
+{
+    struct echo *e = p;
+    char in[64], out[70];
+    DWORD n = 0, m;
+    if (e->connect)
+        ConnectNamedPipe(e->h, NULL);
+    if (!ReadFile(e->h, in, sizeof in, &n, NULL) && GetLastError() != ERROR_MORE_DATA)
+        return 1;
+    out[0] = 'R';
+    out[1] = ':';
+    memcpy(out + 2, in, n);
+    WriteFile(e->h, out, n + 2, &m, NULL);
+    if (e->connect) {
+        FlushFileBuffers(e->h);
+        DisconnectNamedPipe(e->h);
+    }
+    return 0;
+}
+
+static void transact(const char *label, HANDLE c, DWORD outlen)
+{
+    DWORD n = 0xdead, gle;
+    BOOL ret;
+    memset(buf, '.', sizeof buf);
+    SetLastError(0xdead);
+    ARM();
+    ret = TransactNamedPipe(c, "ping", 4, buf, outlen, &n, NULL);
+    gle = GetLastError();
+    DISARM();
+    res(label, ret, gle);
+    printf(" n=%lu", n);
+    if (n != 0xdead)
+        data(buf, n);
+    printf("\n");
+}
+
+static void transactions(void)
+{
+    HANDLE s, c, t;
+    struct echo e;
+    char n[MAX_PATH], out[64];
+    DWORD got;
+    BOOL ret;
+    if (!pair(0, MSG, 512, 0, &s, &c))
+        return;
+    e.h = s;
+    e.connect = FALSE;
+    transact("transact-bytemode", c, 64);
+    mode("transact-client-mode", c, PIPE_READMODE_MESSAGE);
+    pk("transact-bytemode-left", s, 64);
+    rd("transact-bytemode-drain", s, 64);
+    t = CreateThread(NULL, 0, echo_thread, &e, 0, NULL);
+    transact("transact", c, 64);
+    WaitForSingleObject(t, 2000);
+    CloseHandle(t);
+    t = CreateThread(NULL, 0, echo_thread, &e, 0, NULL);
+    transact("transact-short", c, 2);
+    WaitForSingleObject(t, 2000);
+    CloseHandle(t);
+    rd("transact-short-rest", c, 64);
+    wr("transact-unread-write", s, "zz", 2);
+    transact("transact-unread", c, 64);
+    pk("transact-unread-server-peek", s, 64);
+    rd("transact-unread-drain", c, 64);
+    done(s, c);
+
+    /* Overlapped. */
+    if (!pair(0, MSG, 512, FILE_FLAG_OVERLAPPED, &s, &c))
+        return;
+    {
+        OVERLAPPED ov;
+        DWORD m = PIPE_READMODE_MESSAGE;
+        SetNamedPipeHandleState(c, &m, NULL, NULL);
+        memset(&ov, 0, sizeof ov);
+        ov.hEvent = CreateEventA(NULL, TRUE, FALSE, NULL);
+        got = 0xdead;
+        SetLastError(0xdead);
+        ret = TransactNamedPipe(c, "ping", 4, buf, 64, &got, &ov);
+        res("transact-ov", ret, GetLastError());
+        printf(" n=%lu internal=0x%llx\n", got, (unsigned long long)ov.Internal);
+        rd("transact-ov-server-read", s, 64);
+        wr("transact-ov-server-write", s, "R:pong!", 7);
+        gor("transact-ov-result", c, &ov);
+        memset(&ov.Internal, 0, sizeof ov.Internal);
+        ResetEvent(ov.hEvent);
+        got = 0xdead;
+        SetLastError(0xdead);
+        ret = TransactNamedPipe(c, "ping", 4, buf, 3, &got, &ov);
+        res("transact-ov-short", ret, GetLastError());
+        printf(" n=%lu internal=0x%llx\n", got, (unsigned long long)ov.Internal);
+        rd("transact-ov-short-server-read", s, 64);
+        wr("transact-ov-short-server-write", s, "R:pong!", 7);
+        gor("transact-ov-short-result", c, &ov);
+        CloseHandle(ov.hEvent);
+    }
+    done(s, c);
+
+    if (!pair(0, PIPE_TYPE_BYTE, 512, 0, &s, &c))
+        return;
+    transact("transact-bytetype", c, 64);
+    pk("transact-bytetype-left", s, 64);
+    done(s, c);
+
+    /* CallNamedPipe: message and byte pipes. */
+    name(n);
+    s = CreateNamedPipeA(n, PIPE_ACCESS_DUPLEX, MSG, 4, 512, 512, 0, NULL);
+    e.h = s;
+    e.connect = TRUE;
+    t = CreateThread(NULL, 0, echo_thread, &e, 0, NULL);
+    Sleep(100);
+    got = 0xdead;
+    SetLastError(0xdead);
+    ret = CallNamedPipeA(n, "q", 1, out, sizeof out, &got, 2000);
+    res("call", ret, GetLastError());
+    printf(" n=%lu", got);
+    data(out, got == 0xdead ? 0 : got);
+    printf("\n");
+    WaitForSingleObject(t, 2000);
+    CloseHandle(t);
+    t = CreateThread(NULL, 0, echo_thread, &e, 0, NULL);
+    Sleep(100);
+    got = 0xdead;
+    SetLastError(0xdead);
+    ret = CallNamedPipeA(n, "q", 1, out, 2, &got, 2000);
+    res("call-short", ret, GetLastError());
+    printf(" n=%lu", got);
+    data(out, got == 0xdead ? 0 : got);
+    printf("\n");
+    WaitForSingleObject(t, 2000);
+    CloseHandle(t);
+    CloseHandle(s);
+
+    name(n);
+    s = CreateNamedPipeA(n, PIPE_ACCESS_DUPLEX, PIPE_TYPE_BYTE, 4, 512, 512, 0, NULL);
+    e.h = s;
+    t = CreateThread(NULL, 0, echo_thread, &e, 0, NULL);
+    Sleep(100);
+    got = 0xdead;
+    SetLastError(0xdead);
+    ret = CallNamedPipeA(n, "q", 1, out, sizeof out, &got, 2000);
+    res("call-bytetype", ret, GetLastError());
+    printf(" n=%lu\n", got);
+    /* (The echo thread waits on in a read or a connect: cancelled.) */
+    CancelSynchronousIo(t);
+    WaitForSingleObject(t, 500);
+    CloseHandle(t);
+    CloseHandle(s);
+}
+
+static void packet(const char *label, HANDLE port, OVERLAPPED *ov)
+{
+    DWORD n = 0xdead;
+    ULONG_PTR key = 0;
+    OVERLAPPED *got = NULL;
+    BOOL ret;
+    SetLastError(0xdead);
+    ret = GetQueuedCompletionStatus(port, &n, &key, &got, 300);
+    res(label, ret, GetLastError());
+    printf(" n=%lu ov=%s\n", n, got == ov ? "same" : got ? "other" : "null");
+}
+
+/* Second round: sizes, quotas, instances, a read too long for its buffer
+ * that posts no packet. */
+static void round2(void)
+{
+    HANDLE s, c, s2, s3, r, w, port;
+    static char big[70000];
+    char n[MAX_PATH];
+    OVERLAPPED ov;
+    memset(big, 'q', sizeof big);
+
+    if (!pair(0, MSG | PIPE_NOWAIT, 0, 0, &s, &c))
+        return;
+    info("size0-info", s);
+    mode("size0-client-mode", c, PIPE_READMODE_MESSAGE | PIPE_NOWAIT);
+    state("size0-client-state", c);
+    wr("size0-write1", c, big, 1);
+    wr("size0-write1000", c, big, 1000);
+    wr("size0-write5000", c, big, 5000);
+    wr("size0-write70000", c, big, 70000);
+    pk("size0-peek", s, 0);
+    wr("size0-server-write1", s, big, 1);
+    wr("size0-server-write5000", s, big, 5000);
+    pk("size0-client-peek", c, 0);
+    done(s, c);
+
+    if (!pair(0, MSG | PIPE_NOWAIT, 16, 0, &s, &c))
+        return;
+    mode("quota-client-mode", c, PIPE_READMODE_MESSAGE | PIPE_NOWAIT);
+    wr("quota-msg-write16", c, big, 16);
+    wr("quota-msg-write1", c, big, 1);
+    wr("quota-msg-write0", c, big, 0);
+    pk("quota-msg-peek", s, 0);
+    done(s, c);
+    if (!pair(0, PIPE_TYPE_BYTE | PIPE_NOWAIT, 16, 0, &s, &c))
+        return;
+    mode("quota-byte-client-mode", c, PIPE_NOWAIT);
+    wr("quota-byte-write10", c, big, 10);
+    wr("quota-byte-write10-again", c, big, 10);
+    wr("quota-byte-write6", c, big, 6);
+    pk("quota-byte-peek", s, 0);
+    done(s, c);
+
+    /* Three instances, one client. */
+    name(n);
+    s = CreateNamedPipeA(n, PIPE_ACCESS_DUPLEX, MSG, 5, 512, 512, 0, NULL);
+    s2 = CreateNamedPipeA(n, PIPE_ACCESS_DUPLEX, MSG, 5, 256, 256, 0, NULL);
+    s3 = CreateNamedPipeA(n, PIPE_ACCESS_DUPLEX, MSG, 5, 512, 512, 0, NULL);
+    c = CreateFileA(n, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL);
+    state("inst3-server1", s);
+    state("inst3-server2", s2);
+    state("inst3-client", c);
+    info("inst3-server2-info", s2);
+    info("inst3-client-info", c);
+    CloseHandle(s3);
+    state("inst2-server1", s);
+    CloseHandle(c);
+    CloseHandle(s2);
+    CloseHandle(s);
+
+    if (CreatePipe(&r, &w, NULL, 100)) {
+        info("anon100-read-info", r);
+        info("anon100-write-info", w);
+        CloseHandle(r);
+        CloseHandle(w);
+    }
+    if (CreatePipe(&r, &w, NULL, 100000)) {
+        info("anon100000-read-info", r);
+        CloseHandle(r);
+        CloseHandle(w);
+    }
+
+    /* A read too long for its buffer on a port-bound end: with the event's
+     * low bit (no packet), with FILE_SKIP_COMPLETION_PORT_ON_SUCCESS. */
+    if (!pair(FILE_FLAG_OVERLAPPED, MSG, 512, 0, &s, &c))
+        return;
+    port = CreateIoCompletionPort(s, NULL, 7, 0);
+    ov.hEvent = (HANDLE)((ULONG_PTR)CreateEventA(NULL, TRUE, FALSE, NULL) | 1);
+    wr("lowbit-write10", c, "0123456789", 10);
+    ovread("lowbit-read4", s, 4, &ov);
+    packet("lowbit-packet", port, &ov);
+    ovread("lowbit-read-rest", s, 64, &ov);
+    packet("lowbit-rest-packet", port, &ov);
+    CloseHandle((HANDLE)((ULONG_PTR)ov.hEvent & ~(ULONG_PTR)1));
+    ov.hEvent = NULL;
+    SetFileCompletionNotificationModes(s, FILE_SKIP_COMPLETION_PORT_ON_SUCCESS);
+    wr("skip-write10", c, "0123456789", 10);
+    ovread("skip-read4", s, 4, &ov);
+    packet("skip-packet", port, &ov);
+    ovread("skip-read-rest", s, 64, &ov);
+    packet("skip-rest-packet", port, &ov);
+    done(s, c);
+    CloseHandle(port);
+}
+
+int main(void)
+{
+    DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &g_main, 0, FALSE, DUPLICATE_SAME_ACCESS);
+    g_arm = CreateEventA(NULL, FALSE, FALSE, NULL);
+    g_disarm = CreateEventA(NULL, FALSE, FALSE, NULL);
+    CloseHandle(CreateThread(NULL, 0, watchdog, NULL, 0, NULL));
+    setvbuf(stdout, NULL, _IONBF, 0);
+    sync_messages();
+    byte_pipes();
+    anonymous();
+    closing();
+    big_writes();
+    overlapped();
+    transactions();
+    round2();
+    printf("end\n");
+    return 0;
+}

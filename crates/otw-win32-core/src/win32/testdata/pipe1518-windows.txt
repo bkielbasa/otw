@@ -1,0 +1,210 @@
+msg-server-state ret=1 gle=0 state=0x2 instances=1
+msg-client-state ret=1 gle=0 state=0x0 instances=1
+msg-server-info ret=1 gle=0 flags=0x5 out=512 in=512 max=4
+msg-client-info ret=1 gle=0 flags=0x4 out=512 in=512 max=4
+msg-client-mode ret=1 gle=0
+msg-client-state-after ret=1 gle=0 state=0x2 instances=1
+msg-write10 ret=1 gle=0 n=10
+msg-peek-full ret=1 gle=0 n=10 avail=10 left=0 data="0123456789"
+msg-peek-short ret=1 gle=0 n=3 avail=10 left=7 data="012"
+msg-peek-none ret=1 gle=0 n=0 avail=10 left=10 data=""
+msg-read4 ret=0 gle=234 n=4 data="0123"
+msg-peek-partial ret=1 gle=0 n=6 avail=6 left=0 data="456789"
+msg-peek-partial-short ret=1 gle=0 n=2 avail=6 left=4 data="45"
+msg-read-rest ret=1 gle=0 n=6 data="456789"
+msg-write-ab ret=1 gle=0 n=2
+msg-write-cd ret=1 gle=0 n=2
+msg-peek-two ret=1 gle=0 n=2 avail=4 left=0 data="ab"
+msg-read-ab ret=1 gle=0 n=2 data="ab"
+msg-read-cd ret=1 gle=0 n=2 data="cd"
+msg-write-empty ret=1 gle=0 n=0
+msg-peek-empty ret=1 gle=0 n=0 avail=0 left=0 data=""
+msg-write-x ret=1 gle=0 n=1
+msg-peek-empty-x ret=1 gle=0 n=0 avail=1 left=0 data=""
+msg-read-empty ret=1 gle=0 n=0 data=""
+msg-read-x ret=1 gle=0 n=1 data="x"
+msg-write-hello ret=1 gle=0 n=5
+msg-read-zero ret=0 gle=234 n=0 data=""
+msg-peek-after-zero ret=1 gle=0 n=5 avail=5 left=0 data="hello"
+msg-read-hello ret=1 gle=0 n=5 data="hello"
+msg-server-write ret=1 gle=0 n=10
+msg-client-read3 ret=0 gle=234 n=3 data="ser"
+msg-client-read-rest ret=1 gle=0 n=7 data="ver-msg"
+msg-read-nothing ret=0 gle=995 n=0 data=""
+msg-server-bytemode ret=1 gle=0
+msg-server-state-byte ret=1 gle=0 state=0x0 instances=1
+msg-write-ab2 ret=1 gle=0 n=2
+msg-write-cd2 ret=1 gle=0 n=2
+msg-bytemode-peek ret=1 gle=0 n=2 avail=4 left=0 data="ab"
+msg-bytemode-read3 ret=1 gle=0 n=3 data="abc"
+msg-bytemode-read-rest ret=1 gle=0 n=1 data="d"
+msg-write-empty2 ret=1 gle=0 n=0
+msg-write-y ret=1 gle=0 n=1
+msg-bytemode-read-empty ret=1 gle=0 n=1 data="y"
+msg-server-msgmode ret=1 gle=0
+msg-write-0123 ret=1 gle=0 n=4
+msg-read2-switch ret=0 gle=234 n=2 data="01"
+msg-server-bytemode2 ret=1 gle=0
+msg-write-zz ret=1 gle=0 n=2
+msg-bytemode-after-partial ret=1 gle=0 n=4 data="23zz"
+msg-server-bad-mode ret=0 gle=87
+msg-server-nowait ret=1 gle=0
+msg-server-state-nowait ret=1 gle=0 state=0x3 instances=1
+msg-nowait-read-nothing ret=0 gle=232 n=0 data=""
+msg-server-wait ret=1 gle=0
+byte-server-state ret=1 gle=0 state=0x0 instances=1
+byte-server-info ret=1 gle=0 flags=0x1 out=512 in=512 max=4
+byte-client-info ret=1 gle=0 flags=0x0 out=512 in=512 max=4
+byte-client-msgmode ret=0 gle=87
+byte-server-msgmode ret=0 gle=87
+byte-server-bytemode ret=1 gle=0
+byte-write-ab ret=1 gle=0 n=2
+byte-write-cd ret=1 gle=0 n=2
+byte-peek ret=1 gle=0 n=4 avail=4 left=4294967292 data="abcd"
+byte-read3 ret=1 gle=0 n=3 data="abc"
+byte-read-rest ret=1 gle=0 n=1 data="d"
+byte-write-empty ret=1 gle=0 n=0
+byte-peek-empty ret=1 gle=0 n=0 avail=0 left=0 data=""
+byte-read-after-empty ret=0 gle=995 n=0 data=""
+byte-create-msgmode ok=0 gle=87
+msgtype-bytemode-state ret=1 gle=0 state=0x0 instances=1
+msgtype-bytemode-info ret=1 gle=0 flags=0x5 out=512 in=512 max=4
+anon-read-info ret=1 gle=0 flags=0x1 out=4096 in=4096 max=1
+anon-write-info ret=1 gle=0 flags=0x0 out=4096 in=4096 max=1
+anon-read-state ret=1 gle=0 state=0x0 instances=1
+anon-write-state ret=1 gle=0 state=0x0 instances=1
+anon-msgmode ret=0 gle=87
+anon-bytemode ret=1 gle=0
+anon-write-ab ret=1 gle=0 n=2
+anon-write-cd ret=1 gle=0 n=2
+anon-peek ret=1 gle=0 n=4 avail=4 left=4294967292 data="abcd"
+anon-read ret=1 gle=0 n=4 data="abcd"
+close-client-mode ret=1 gle=0
+close-write10 ret=1 gle=0 n=10
+close-write-ab ret=1 gle=0 n=2
+close-writer-gone-peek ret=1 gle=0 n=10 avail=12 left=0 data="0123456789"
+close-writer-gone-read4 ret=0 gle=234 n=4 data="0123"
+close-writer-gone-rest ret=1 gle=0 n=6 data="456789"
+close-writer-gone-ab ret=1 gle=0 n=2 data="ab"
+close-writer-gone-after ret=0 gle=109 n=0 data=""
+close2-client-mode ret=1 gle=0
+close2-server-write ret=1 gle=0 n=10
+close2-client-read4 ret=0 gle=234 n=4 data="0123"
+close2-write-reader-gone ret=0 gle=232 n=0
+close2-peek-reader-gone ret=0 gle=109 n=57005 avail=57005 left=57005
+close3-client-mode ret=1 gle=0
+close3-server-write ret=1 gle=0 n=6
+close3-client-read2 ret=0 gle=234 n=2 data="ab"
+close3-client-rest ret=1 gle=0 n=4 data="cdef"
+close3-client-after ret=0 gle=109 n=0 data=""
+big-info ret=1 gle=0 flags=0x5 out=16 in=16 max=4
+big-client-mode ret=1 gle=0
+big-write100 ret=0 gle=995 n=0
+big-peek-after-blocked ret=1 gle=0 n=0 avail=0 left=0 data=""
+big-thread-still-writing=1
+big-thread-peek ret=1 gle=0 n=8 avail=100 left=92 data="wwwwwwww"
+big-thread-read40 ret=0 gle=234 n=40 data="wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww"
+big-thread-read-rest ret=1 gle=0 n=60 data="wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww"
+big-thread-write ret=1 gle=0 n=100
+nowait-client-mode ret=1 gle=0
+nowait-msg-write100 ret=1 gle=0 n=0
+nowait-msg-peek ret=1 gle=0 n=0 avail=0 left=0 data=""
+nowait-msg-write8 ret=1 gle=0 n=8
+nowait-msg-write12 ret=1 gle=0 n=0
+nowait-msg-peek2 ret=1 gle=0 n=8 avail=8 left=0 data="bbbbbbbb"
+nowait-msg-read ret=1 gle=0 n=8 data="bbbbbbbb"
+nowait-msg-read2 ret=0 gle=232 n=0 data=""
+nowait-msg-read-nothing ret=0 gle=232 n=0 data=""
+nowait-byte-client-mode ret=1 gle=0
+nowait-byte-write100 ret=1 gle=0 n=0
+nowait-byte-peek ret=1 gle=0 n=0 avail=0 left=0 data=""
+nowait-byte-write100-again ret=1 gle=0 n=0
+nowait-byte-read-nothing-client ret=0 gle=232 n=0 data=""
+ov-write10 ret=1 gle=0 n=10
+ov-read4 ret=0 gle=234 n=0 internal=0x80000005
+ov-read4-result ret=0 gle=234 n=4 internal=0x80000005 event=1 data="0123"
+ov-read-rest ret=1 gle=0 n=6 internal=0x0
+ov-read-rest-result ret=1 gle=0 n=6 internal=0x0 event=1 data="456789"
+ov-pending-read4 ret=0 gle=997 n=0 internal=0x103
+ov-pending-write8 ret=1 gle=0 n=8
+ov-pending-result ret=0 gle=234 n=4 internal=0x80000005 event=1 data="abcd"
+ov-pending-rest ret=1 gle=0 n=4 internal=0x0
+ov-pending-rest-result ret=1 gle=0 n=4 internal=0x0 event=1 data="efgh"
+ov-write-hello ret=1 gle=0 n=5
+ov-read-zero ret=0 gle=234 n=0 internal=0x80000005
+ov-read-zero-result ret=0 gle=234 n=0 internal=0x80000005 event=1 data=""
+ov-read-hello ret=1 gle=0 n=5 internal=0x0
+ov-read-hello-result ret=1 gle=0 n=5 internal=0x0 event=1 data="hello"
+ov-write-empty ret=1 gle=0 n=0
+ov-read-empty ret=1 gle=0 n=0 internal=0x0
+ov-read-empty-result ret=1 gle=0 n=0 internal=0x0 event=1 data=""
+port-write10 ret=1 gle=0 n=10
+port-read4 ret=0 gle=997 n=0 internal=0x80000005
+port-read4-packet ret=0 gle=234 n=4 key=7 ov=same
+port-read-rest ret=1 gle=0 n=6 internal=0x0
+port-read-rest-packet ret=1 gle=0 n=6 key=7 ov=same
+transact-bytemode ret=0 gle=230 n=57005
+transact-client-mode ret=1 gle=0
+transact-bytemode-left ret=1 gle=0 n=0 avail=0 left=0 data=""
+transact-bytemode-drain ret=0 gle=995 n=0 data=""
+transact ret=1 gle=0 n=6 data="R:ping"
+transact-short ret=0 gle=234 n=2 data="R:"
+transact-short-rest ret=1 gle=0 n=4 data="ping"
+transact-unread-write ret=1 gle=0 n=2
+transact-unread ret=0 gle=231 n=57005
+transact-unread-server-peek ret=1 gle=0 n=0 avail=0 left=0 data=""
+transact-unread-drain ret=1 gle=0 n=2 data="zz"
+transact-ov ret=0 gle=997 n=57005 internal=0x103
+transact-ov-server-read ret=1 gle=0 n=4 data="ping"
+transact-ov-server-write ret=1 gle=0 n=7
+transact-ov-result ret=1 gle=0 n=7 internal=0x0 event=1 data="R:pong!"
+transact-ov-short ret=0 gle=997 n=57005 internal=0x103
+transact-ov-short-server-read ret=1 gle=0 n=4 data="ping"
+transact-ov-short-server-write ret=1 gle=0 n=7
+transact-ov-short-result ret=0 gle=234 n=3 internal=0x80000005 event=1 data="R:p"
+transact-bytetype ret=0 gle=230 n=57005
+transact-bytetype-left ret=1 gle=0 n=0 avail=0 left=0 data=""
+call ret=1 gle=0 n=3 data="R:q"
+call-short ret=0 gle=234 n=2 data="R:"
+call-bytetype ret=0 gle=87 n=57005
+size0-info ret=1 gle=0 flags=0x5 out=0 in=0 max=4
+size0-client-mode ret=1 gle=0
+size0-client-state ret=1 gle=0 state=0x3 instances=1
+size0-write1 ret=1 gle=0 n=0
+size0-write1000 ret=1 gle=0 n=0
+size0-write5000 ret=1 gle=0 n=0
+size0-write70000 ret=1 gle=0 n=0
+size0-peek ret=1 gle=0 n=0 avail=0 left=0 data=""
+size0-server-write1 ret=1 gle=0 n=0
+size0-server-write5000 ret=1 gle=0 n=0
+size0-client-peek ret=1 gle=0 n=0 avail=0 left=0 data=""
+quota-client-mode ret=1 gle=0
+quota-msg-write16 ret=1 gle=0 n=16
+quota-msg-write1 ret=1 gle=0 n=0
+quota-msg-write0 ret=1 gle=0 n=0
+quota-msg-peek ret=1 gle=0 n=0 avail=16 left=16 data=""
+quota-byte-client-mode ret=1 gle=0
+quota-byte-write10 ret=1 gle=0 n=10
+quota-byte-write10-again ret=1 gle=0 n=0
+quota-byte-write6 ret=1 gle=0 n=6
+quota-byte-peek ret=1 gle=0 n=0 avail=16 left=0 data=""
+inst3-server1 ret=1 gle=0 state=0x2 instances=3
+inst3-server2 ret=1 gle=0 state=0x2 instances=3
+inst3-client ret=1 gle=0 state=0x0 instances=3
+inst3-server2-info ret=1 gle=0 flags=0x5 out=256 in=256 max=5
+inst3-client-info ret=1 gle=0 flags=0x4 out=512 in=512 max=5
+inst2-server1 ret=1 gle=0 state=0x2 instances=2
+anon100-read-info ret=1 gle=0 flags=0x1 out=100 in=100 max=1
+anon100-write-info ret=1 gle=0 flags=0x0 out=100 in=100 max=1
+anon100000-read-info ret=1 gle=0 flags=0x1 out=100000 in=100000 max=1
+lowbit-write10 ret=1 gle=0 n=10
+lowbit-read4 ret=0 gle=997 n=0 internal=0x80000005
+lowbit-packet ret=0 gle=258 n=57005 ov=null
+lowbit-read-rest ret=1 gle=0 n=6 internal=0x0
+lowbit-rest-packet ret=0 gle=258 n=57005 ov=null
+skip-write10 ret=1 gle=0 n=10
+skip-read4 ret=0 gle=997 n=0 internal=0x80000005
+skip-packet ret=0 gle=234 n=4 ov=same
+skip-read-rest ret=1 gle=0 n=6 internal=0x0
+skip-rest-packet ret=0 gle=258 n=57005 ov=null
+end

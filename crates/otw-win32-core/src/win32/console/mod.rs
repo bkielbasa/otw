@@ -901,7 +901,7 @@ fn write_units(ctx: &ApiContext, console: u32, screen: u32, units: &[u16]) {
             let object = k.get(pseudo.owner, pseudo.output).cloned();
             if let Some(crate::win32::kobj::Object::PipeEnd { pipe, side }) = object {
                 if let Some(p) = k.pipes.get_mut(&pipe) {
-                    p.inbound[1 - side].extend(bytes.iter().copied());
+                    p.push(1 - side, &bytes);
                 }
             }
         });

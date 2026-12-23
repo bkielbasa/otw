@@ -1736,6 +1736,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 (true, _) => STATUS_SUCCESS,
                 (false, _) if ctx.shared.borrow().last_error == 109 => 0xC000_014B, // STATUS_PIPE_BROKEN
                 (false, _) if ctx.shared.borrow().last_error == 33 => 0xC000_0054, // STATUS_FILE_LOCK_CONFLICT
+                // A message pipe's message longer than the buffer: what
+                // fitted, counted (#1518).
+                (false, false) if ctx.shared.borrow().last_error == 234 => 0x8000_0005, // STATUS_BUFFER_OVERFLOW
                 (false, _) => 0xC000_0185, // STATUS_IO_DEVICE_ERROR
             };
             if let Some(before) = before.filter(|_| status == 0xC000_0011 && crate::win32::kernel32::moved_bytes(ctx, p(0))) {

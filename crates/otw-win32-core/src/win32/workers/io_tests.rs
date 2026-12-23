@@ -18,11 +18,11 @@ use crate::win32::own_code::testing::Noting;
 /// the same; runs in the notes).
 const WINDOWS: &str = include_str!("../testdata/bind1246-windows.txt");
 
-/// Lines OTW does not replay: a message longer than the reader's buffer
-/// (OTW's pipes are byte streams: the read takes 4 bytes and is done,
-/// where Windows says STATUS_BUFFER_OVERFLOW), and the sockets' (another
-/// crate's, with round iocp1517's, #1517).
-const NOT_REPLAYED: &[&str] = &["pipe-read-more", "socket-", "iocp-"];
+/// Lines OTW does not replay: the sockets' (another crate's, with round
+/// iocp1517's, #1517). (A message longer than the reader's buffer,
+/// `pipe-read-more`, is replayed since message pipes keep their messages,
+/// #1518.)
+const NOT_REPLAYED: &[&str] = &["socket-", "iocp-"];
 
 /// Where the pool's callback threads start (`OTW_ThreadpoolCallback`).
 const POOL_ENTRY: u32 = 0x7000_0410;

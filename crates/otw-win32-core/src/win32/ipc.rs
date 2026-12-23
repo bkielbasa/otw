@@ -39,6 +39,11 @@ const FILE_FLAG_OVERLAPPED: u32 = 0x4000_0000;
 const ERROR_GEN_FAILURE: u32 = 31;
 const ERROR_IO_PENDING: u32 = 997;
 const ERROR_ALREADY_EXISTS: u32 = 183;
+const ERROR_INVALID_PARAMETER: u32 = 87;
+const ERROR_BAD_PIPE: u32 = 230;
+const ERROR_MORE_DATA: u32 = 234;
+/// What a message read too short for its message ends with (#1518).
+const STATUS_BUFFER_OVERFLOW: u64 = 0x8000_0005;
 
 const STATUS_SUCCESS: u64 = 0;
 const STATUS_PENDING: u64 = 0x103;
@@ -74,6 +79,11 @@ pub struct State {
     reserved_views: HashMap<u32, (u32, Vec<u32>)>,
     /// Named sections, by lower-case name (this process's handle).
     trace: Option<bool>,
+    /// Blocking TransactNamedPipe calls that wrote their message and wait
+    /// for the reply, by thread and handle (#1518).
+    transacting: HashSet<(u32, u32)>,
+    /// Blocking CallNamedPipe calls under way: the end each thread opened.
+    calling: HashMap<u32, u32>,
 }
 
 fn trace(ctx: &ApiContext) -> bool {
@@ -103,6 +113,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "GetQueuedCompletionStatus" | "GetNamedPipeInfo" | "NtQueryObject" | "NtQuerySection" => 5,
         "GetQueuedCompletionStatusEx" | "PeekNamedPipe" | "CreateFileMappingW" | "CreateFileMappingA" | "MapViewOfFileEx" => 6,
         "CreateFileW" | "CreateFileA" | "DuplicateHandle" => 7,
+        "TransactNamedPipe" | "CallNamedPipeW" | "CallNamedPipeA" | "GetNamedPipeHandleStateW" | "GetNamedPipeHandleStateA" => 7,
         _ => return None,
     })
 }
@@ -172,32 +183,43 @@ fn overlapped_fields(memory: &dyn GuestMemory, overlapped: u32) -> (u32, u32, u3
     (overlapped, overlapped + size, overlapped + 2 * size + 8)
 }
 
-/// What a pipe end has for a reader wanting `len` bytes: data, the end of
-/// the pipe (`Err`), or nothing yet.
-fn take(pipe: u64, side: usize, len: u32, peek: bool) -> Option<Result<Vec<u8>, u32>> {
+/// What a pipe end has for a reader wanting `len` bytes: data (of a
+/// message pipe's, one message, what is left of it beside, #1518), the end
+/// of the pipe (`Err`), or nothing yet: with PIPE_NOWAIT, ERROR_NO_DATA
+/// (`pipe1518.c msg-nowait-read-nothing`).
+fn take(pipe: u64, side: usize, len: u32, peek: bool) -> Option<Result<message::Taken, u32>> {
     kobj::with(|k| {
         // (Gone with the last handle to either end, #1504: this one's
         // closed meanwhile by another thread.)
         let Some(p) = k.pipes.get_mut(&pipe) else {
             return Some(Err(ERROR_BROKEN_PIPE));
         };
-        let inbound = &mut p.inbound[side];
-        if !inbound.is_empty() {
-            let n = (len as usize).min(inbound.len());
-            let bytes: Vec<u8> = if peek { inbound.iter().take(n).copied().collect() } else { inbound.drain(..n).collect() };
+        if let Some(taken) = p.take_bytes(side, len as usize, peek) {
             if !peek {
                 if let Some(written) = p.written[side] {
                     kobj::note_pipe_wait(written);
                 }
-                p.written[side] = (!p.inbound[side].is_empty()).then(std::time::Instant::now);
+                p.written[side] = p.waiting(side).then(std::time::Instant::now);
             }
-            return Some(Ok(bytes));
+            return Some(Ok(taken));
         }
         if p.closed[1 - side] || p.closed[side] {
             return Some(Err(ERROR_BROKEN_PIPE));
         }
+        if !peek && p.mode[side] & message::PIPE_NOWAIT != 0 {
+            return Some(Err(ERROR_NO_DATA));
+        }
         None
     })
+}
+
+/// Whether ReadFile of an overlapped message read too short for its
+/// message says ERROR_IO_PENDING rather than ERROR_MORE_DATA: when its
+/// end is bound to a completion port, as measured (`pipe1518.c
+/// port-read4`, `lowbit-read4`, `skip-read4`; `ov-read4` unbound: 234).
+fn more_pends(ctx: &ApiContext, handle: u32) -> bool {
+    let me = pid(ctx);
+    kobj::with(|k| k.binding(me, handle)).is_some()
 }
 
 fn pipe_end(ctx: &ApiContext, handle: u32) -> Option<(u64, usize)> {
@@ -364,10 +386,12 @@ pub fn poll(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
             None => Some((STATUS_CANCELLED, Vec::new())),
             Some((pipe, side)) => match op.op {
                 Op::Connect => kobj::with(|k| k.pipes.get(&pipe).is_some_and(|p| p.connected)).then(|| (STATUS_SUCCESS, Vec::new())),
+                // (A message longer than the buffer: STATUS_BUFFER_OVERFLOW
+                // with what fitted, `bind1246.c pipe-read-more`, #1518.)
                 Op::Read { len, .. } => match take(pipe, side, len, false) {
-                    Some(Ok(bytes)) => Some((STATUS_SUCCESS, bytes)),
+                    Some(Ok(taken)) => Some((if taken.left > 0 { STATUS_BUFFER_OVERFLOW } else { STATUS_SUCCESS }, taken.bytes)),
+                    Some(Err(ERROR_NO_DATA)) | None => None,
                     Some(Err(_)) => Some((STATUS_PIPE_BROKEN, Vec::new())),
-                    None => None,
                 },
             },
         };
@@ -444,6 +468,162 @@ fn cancel(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, overlappe
         complete(ctx, memory, op.handle, op.overlapped, status, 0, false);
     }
     !cancelled.is_empty()
+}
+
+/// How a read of a pipe end ended.
+enum Read {
+    /// TRUE: done.
+    Done,
+    /// FALSE with this error.
+    Failed(u32),
+    /// The thread came off the CPU to wait: the call is made again.
+    Again,
+}
+
+/// ReadFile of pipe end `handle` (`end`) into `buffer` (address, size),
+/// its count at `done` and its OVERLAPPED at `overlapped`; also
+/// TransactNamedPipe's read. A message longer than the buffer (#1518):
+/// what fits, ERROR_MORE_DATA, the count; overlapped STATUS_BUFFER_OVERFLOW
+/// and, when the end is bound to a port, ERROR_IO_PENDING (`pipe1518.c
+/// msg-read4`, `ov-read4`, `port-read4`).
+fn read_end(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, (pipe, side): (u64, usize), (buffer, len): (u32, u32), done: u32, overlapped: u32) -> Read {
+    // The count is 0 until it is done: a read that pends says 0
+    // (`eof1191.c share1258`, #1258).
+    if done != 0 {
+        let _ = memory.write_u32(done, 0);
+    }
+    loop {
+        match take(pipe, side, len, false) {
+            Some(Ok(taken)) => {
+                let n = taken.bytes.len() as u32;
+                let _ = memory.write_bytes(buffer, &taken.bytes);
+                let more = taken.left > 0;
+                // (An overlapped read too short for its message says 0, as
+                // one that pends: `pipe1518.c ov-read4`.)
+                if done != 0 && !(more && overlapped != 0) {
+                    let _ = memory.write_u32(done, n);
+                }
+                let status = if more { STATUS_BUFFER_OVERFLOW } else { STATUS_SUCCESS };
+                complete(ctx, memory, handle, overlapped, status, n, true);
+                if !more {
+                    return Read::Done;
+                }
+                return Read::Failed(if overlapped != 0 && more_pends(ctx, handle) { ERROR_IO_PENDING } else { ERROR_MORE_DATA });
+            }
+            Some(Err(code)) => return Read::Failed(code),
+            None if overlapped != 0 => {
+                let (internal, _, _) = overlapped_fields(memory, overlapped);
+                let _ = memory.write_ptr(internal, STATUS_PENDING);
+                ctx.shared.borrow_mut().ipc.pending.push(Pending { handle, overlapped, op: Op::Read { buffer, len } });
+                return Read::Failed(ERROR_IO_PENDING);
+            }
+            None => {
+                if sync::nap_off_cpu(ctx, memory, 5) {
+                    return Read::Again;
+                }
+                if !nap(ctx, memory) {
+                    return Read::Failed(ERROR_OPERATION_ABORTED);
+                }
+            }
+        }
+    }
+}
+
+/// TransactNamedPipe (handle, in buffer, its size, out buffer, its size,
+/// &read, overlapped), as measured (`pipe1518.c transact*`, #1518): only
+/// an end in message read mode of a message pipe (else ERROR_BAD_PIPE),
+/// with nothing unread (else ERROR_PIPE_BUSY), both before it writes;
+/// then one message written and one read as ReadFile reads (a reply
+/// longer than the buffer: ERROR_MORE_DATA, its rest read after).
+/// A blocking one that comes off the CPU to wait is made again: its
+/// message is not written twice (`State::transacting`).
+fn transact(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> Option<Read> {
+    let arg = |i: usize| a.get(i).copied().unwrap_or(0) as u32;
+    let (handle, input, input_len, output, output_len, done, overlapped) = (arg(0), arg(1), arg(2), arg(3), arg(4), arg(5), arg(6));
+    let (pipe, side) = pipe_end(ctx, handle)?;
+    let key = (memory.current_thread(), handle);
+    let again = overlapped == 0 && ctx.shared.borrow().ipc.transacting.contains(&key);
+    if !again {
+        let state = kobj::with(|k| k.pipes.get(&pipe).map(|p| (p.message && p.mode[side] & message::PIPE_READMODE_MESSAGE != 0, p.waiting(side))));
+        match state {
+            None => return Some(Read::Failed(ERROR_BAD_PIPE)),
+            Some((false, _)) => return Some(Read::Failed(ERROR_BAD_PIPE)),
+            Some((true, true)) => return Some(Read::Failed(ERROR_PIPE_BUSY)),
+            Some((true, false)) => {}
+        }
+        start(ctx, memory, overlapped);
+        let bytes = memory.read_bytes(input, input_len as usize).unwrap_or_default();
+        if let Err(code) = pipe_write(ctx, handle, &bytes)? {
+            return Some(Read::Failed(code));
+        }
+        if overlapped == 0 {
+            ctx.shared.borrow_mut().ipc.transacting.insert(key);
+        }
+    }
+    // (An overlapped one that pends leaves its count alone, `pipe1518.c
+    // transact-ov`; done at once, it is the OVERLAPPED's.)
+    let read = read_end(ctx, memory, handle, (pipe, side), (output, output_len), if overlapped == 0 { done } else { 0 }, overlapped);
+    if overlapped != 0 && done != 0 && matches!(read, Read::Done) {
+        let (_, high, _) = overlapped_fields(memory, overlapped);
+        let bytes = memory.read_ptr(high).unwrap_or(0) as u32;
+        let _ = memory.write_u32(done, bytes);
+    }
+    if !matches!(read, Read::Again) {
+        ctx.shared.borrow_mut().ipc.transacting.remove(&key);
+    }
+    Some(read)
+}
+
+/// CallNamedPipe (name, in buffer, its size, out buffer, its size, &read,
+/// timeout): the pipe opened (waiting up to the timeout for an instance),
+/// put in message read mode (a byte pipe: ERROR_INVALID_PARAMETER,
+/// `pipe1518.c call-bytetype`), one transaction, closed.
+fn call_pipe(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool, a: &[u64]) -> Read {
+    let arg = |i: usize| a.get(i).copied().unwrap_or(0);
+    let thread = memory.current_thread();
+    let open = ctx.shared.borrow().ipc.calling.get(&thread).copied();
+    let handle = match open {
+        Some(handle) => handle,
+        None => {
+            let create = if wide { "CreateFileW" } else { "CreateFileA" };
+            // GENERIC_READ | GENERIC_WRITE, OPEN_EXISTING.
+            let args = [arg(0), 0xC000_0000, 0, 0, 3, 0, 0];
+            let timeout = arg(6) as u32;
+            let since = std::time::Instant::now();
+            let handle = loop {
+                let Some(opened) = call(ctx, memory, create, &args) else {
+                    return Read::Failed(ERROR_FILE_NOT_FOUND);
+                };
+                let handle = opened.wide.unwrap_or(opened.value as u64) as u32;
+                if handle != u32::MAX {
+                    break handle;
+                }
+                let error = ctx.shared.borrow().last_error;
+                // NMPWAIT_USE_DEFAULT_WAIT (0): the pipe's default, 50 ms.
+                let limit = if timeout == 0 { 50 } else { timeout };
+                if error != ERROR_PIPE_BUSY || (limit != u32::MAX && since.elapsed().as_millis() >= u128::from(limit)) || !nap(ctx, memory) {
+                    return Read::Failed(error);
+                }
+            };
+            let mode = ctx.shared.borrow_mut().heap.alloc(4).unwrap_or(0);
+            let _ = memory.write_u32(mode, message::PIPE_READMODE_MESSAGE);
+            let set = call(ctx, memory, "SetNamedPipeHandleState", &[u64::from(handle), u64::from(mode), 0, 0]).is_some_and(|o| o.value != 0);
+            ctx.shared.borrow_mut().heap.free(mode);
+            if !set {
+                let error = ctx.shared.borrow().last_error;
+                let _ = call(ctx, memory, "CloseHandle", &[u64::from(handle)]);
+                return Read::Failed(error);
+            }
+            ctx.shared.borrow_mut().ipc.calling.insert(thread, handle);
+            handle
+        }
+    };
+    let read = transact(ctx, memory, &[u64::from(handle), arg(1), arg(2), arg(3), arg(4), arg(5), 0]).unwrap_or(Read::Failed(ERROR_INVALID_HANDLE));
+    if !matches!(read, Read::Again) {
+        ctx.shared.borrow_mut().ipc.calling.remove(&thread);
+        let _ = call(ctx, memory, "CloseHandle", &[u64::from(handle)]);
+    }
+    read
 }
 
 const SEC_RESERVE: u32 = 0x400_0000;
@@ -644,6 +824,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 let pipe = k.new_pipe("");
                 if let Some(pipe) = k.pipes.get_mut(&pipe) {
                     pipe.connected = true;
+                    // Its size, 4096 if none (`pipe1518.c anon-read-info`,
+                    // `anon100-read-info`).
+                    let size = if p(3) == 0 { 4096 } else { p(3) };
+                    pipe.sizes = [size; 2];
+                    pipe.max_instances = 1;
                 }
                 let ends = match (k.create(me, Object::PipeEnd { pipe, side: 0 }), k.create(me, Object::PipeEnd { pipe, side: 1 })) {
                     (Some(read), Some(write)) => (read, write),
@@ -686,6 +871,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let Some(pipe_name) = pipe_name_in(memory, p(0), name.ends_with('W')).map(|n| pipe_key(ctx, &n)) else {
                 return fail(123, u32::MAX as u64);
             };
+            // Message read mode of a byte pipe (`pipe1518.c
+            // byte-create-msgmode`).
+            let pipe_mode = p(2);
+            if pipe_mode & message::PIPE_READMODE_MESSAGE != 0 && pipe_mode & message::PIPE_TYPE_MESSAGE == 0 {
+                return fail(ERROR_INVALID_PARAMETER, u32::MAX as u64);
+            }
             let first = p(1) & 0x8_0000 != 0;
             // Another instance of a pipe that is there asks its security
             // for FILE_CREATE_PIPE_INSTANCE; a new name, the pipe file
@@ -707,6 +898,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             let made = kobj::with(|k| {
                 let pipe = k.new_pipe(&pipe_name);
+                if let Some(made) = k.pipes.get_mut(&pipe) {
+                    made.message = pipe_mode & message::PIPE_TYPE_MESSAGE != 0;
+                    made.mode[0] = pipe_mode & (message::PIPE_READMODE_MESSAGE | message::PIPE_NOWAIT);
+                    made.sizes = [p(4), p(5)];
+                    made.max_instances = p(3);
+                }
                 let Some(end) = k.create(me, Object::PipeEnd { pipe, side: 0 }) else {
                     // (No value left, #1479.)
                     k.pipes.remove(&pipe);
@@ -829,8 +1026,51 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             ok(1)
         }
-        "DisconnectNamedPipe" | "SetNamedPipeHandleState" => {
+        "DisconnectNamedPipe" => {
             pipe_end(ctx, p(0))?;
+            ok(1)
+        }
+        "SetNamedPipeHandleState" => {
+            // (pipe, &mode, &max collection count, &collect timeout): the
+            // read mode and the wait mode of this end (#1518): message read
+            // mode only of a message pipe, no other bit (`pipe1518.c
+            // byte-client-msgmode`, `anon-msgmode`, `msg-server-bad-mode`:
+            // ERROR_INVALID_PARAMETER).
+            let (pipe, side) = pipe_end(ctx, p(0))?;
+            if p(1) != 0 {
+                let mode = memory.read_u32(p(1)).unwrap_or(0);
+                let set = kobj::with(|k| {
+                    let p = k.pipes.get_mut(&pipe)?;
+                    let valid = mode & !(message::PIPE_NOWAIT | message::PIPE_READMODE_MESSAGE) == 0
+                        && (p.message || mode & message::PIPE_READMODE_MESSAGE == 0);
+                    if valid {
+                        p.mode[side] = mode;
+                    }
+                    Some(valid)
+                });
+                if set == Some(false) {
+                    return fail(ERROR_INVALID_PARAMETER, 0);
+                }
+            }
+            ok(1)
+        }
+        "GetNamedPipeHandleStateW" | "GetNamedPipeHandleStateA" => {
+            // (pipe, &state, &instances, &max collection count, &collect
+            // timeout, user name, its size): this end's modes, and the
+            // instances its name has open now, as both ends see them
+            // (`pipe1518.c inst3-*`).
+            let (pipe, side) = pipe_end(ctx, p(0))?;
+            let (state, instances) = kobj::with(|k| {
+                let p = k.pipes.get(&pipe)?;
+                let instances = if p.name.is_empty() { 1 } else { k.pipes.values().filter(|o| o.name == p.name && !o.closed[0]).count() as u32 };
+                Some((p.mode[side], instances.max(1)))
+            })
+            .unwrap_or((0, 1));
+            for (i, value) in [(1, state), (2, instances)] {
+                if p(i) != 0 {
+                    let _ = memory.write_u32(p(i), value);
+                }
+            }
             ok(1)
         }
         // (name, timeout): whether a server listens on it now. Firefox's
@@ -847,8 +1087,14 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
         }
         "GetNamedPipeInfo" => {
-            pipe_end(ctx, p(0))?;
-            for (i, value) in [(1, 0u32), (2, 0x1000), (3, 0x1000), (4, 1)] {
+            // (pipe, &flags, &out size, &in size, &max instances): the
+            // server's end PIPE_SERVER_END (1), a message pipe's
+            // PIPE_TYPE_MESSAGE (4); an anonymous pipe's read end is its
+            // "server" end (`pipe1518.c *-info`).
+            let (pipe, side) = pipe_end(ctx, p(0))?;
+            let (message, sizes, max) = kobj::with(|k| k.pipes.get(&pipe).map(|p| (p.message, p.sizes, p.max_instances))).unwrap_or((false, [4096; 2], 1));
+            let flags = u32::from(side == 0) | if message { message::PIPE_TYPE_MESSAGE } else { 0 };
+            for (i, value) in [(1, flags), (2, sizes[0]), (3, sizes[1]), (4, max)] {
                 if p(i) != 0 {
                     let _ = memory.write_u32(p(i), value);
                 }
@@ -856,18 +1102,22 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(1)
         }
         "PeekNamedPipe" => {
-            // (pipe, buffer, size, &read, &available, &left)
+            // (pipe, buffer, size, &read, &available, &left): a message
+            // pipe's first message, what is left of it past what was
+            // copied (#1518).
             let (pipe, side) = pipe_end(ctx, p(0))?;
-            let available = kobj::with(|k| k.pipes.get(&pipe).map(|p| p.inbound[side].len() as u32)).unwrap_or(0);
-            let bytes = match take(pipe, side, p(2), true) {
-                Some(Ok(bytes)) => bytes,
+            let (available, message) = kobj::with(|k| k.pipes.get(&pipe).map(|p| (p.inbound[side].len() as u32, p.message))).unwrap_or((0, false));
+            let taken = match take(pipe, side, p(2), true) {
+                Some(Ok(taken)) => taken,
                 Some(Err(code)) => return fail(code, 0),
-                None => Vec::new(),
+                None => message::Taken { bytes: Vec::new(), left: 0 },
             };
+            let left = message::peek_left(message, &taken);
+            let bytes = taken.bytes;
             if p(1) != 0 {
                 let _ = memory.write_bytes(p(1), &bytes);
             }
-            for (i, value) in [(3, bytes.len() as u32), (4, available), (5, 0)] {
+            for (i, value) in [(3, bytes.len() as u32), (4, available), (5, left)] {
                 if p(i) != 0 {
                     let _ = memory.write_u32(p(i), value);
                 }
@@ -882,47 +1132,24 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // (handle, buffer, length, &read, overlapped)
             let (pipe, side) = pipe_end(ctx, p(0))?;
             start(ctx, memory, p(4));
-            // The count is 0 until it is done: a read that pends says 0
-            // (`eof1191.c share1258`, #1258).
-            if p(3) != 0 {
-                let _ = memory.write_u32(p(3), 0);
-            }
-            loop {
-                match take(pipe, side, p(2), false) {
-                    Some(Ok(bytes)) => {
-                        let _ = memory.write_bytes(p(1), &bytes);
-                        if p(3) != 0 {
-                            let _ = memory.write_u32(p(3), bytes.len() as u32);
-                        }
-                        complete(ctx, memory, p(0), p(4), STATUS_SUCCESS, bytes.len() as u32, true);
-                        set_error(ctx, 0);
-                        return ok(1);
-                    }
-                    Some(Err(code)) => {
-                        if p(3) != 0 {
-                            let _ = memory.write_u32(p(3), 0);
-                        }
-                        return fail(code, 0);
-                    }
-                    None if p(4) != 0 => {
-                        let (internal, _, _) = overlapped_fields(memory, p(4));
-                        let _ = memory.write_ptr(internal, STATUS_PENDING);
-                        ctx.shared.borrow_mut().ipc.pending.push(Pending {
-                            handle: p(0),
-                            overlapped: p(4),
-                            op: Op::Read { buffer: p(1), len: p(2) },
-                        });
-                        return fail(ERROR_IO_PENDING, 0);
-                    }
-                    None => {
-                        if sync::nap_off_cpu(ctx, memory, 5) {
-                            return ok(0);
-                        }
-                        if !nap(ctx, memory) {
-                            return fail(ERROR_OPERATION_ABORTED, 0);
-                        }
-                    }
+            match read_end(ctx, memory, p(0), (pipe, side), (p(1), p(2)), p(3), p(4)) {
+                Read::Done => {
+                    set_error(ctx, 0);
+                    ok(1)
                 }
+                Read::Failed(code) => fail(code, 0),
+                Read::Again => ok(0),
+            }
+        }
+        "TransactNamedPipe" | "CallNamedPipeW" | "CallNamedPipeA" => {
+            let read = if name == "TransactNamedPipe" { transact(ctx, memory, a)? } else { call_pipe(ctx, memory, name == "CallNamedPipeW", a) };
+            match read {
+                Read::Done => {
+                    set_error(ctx, 0);
+                    ok(1)
+                }
+                Read::Failed(code) => fail(code, 0),
+                Read::Again => ok(0),
             }
         }
         "WriteFile" => {
@@ -983,6 +1210,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                         // A socket's receive a reset or its closing ended
                         // (#1517).
                         status if socket_error(status).is_some() => fail(socket_error(status).unwrap_or(0), 0),
+                        // A message longer than the buffer, its bytes
+                        // counted (`pipe1518.c ov-read4-result`, #1518).
+                        STATUS_BUFFER_OVERFLOW => fail(ERROR_MORE_DATA, 0),
                         _ if pipe => fail(ERROR_BROKEN_PIPE, 0),
                         _ => fail(ERROR_GEN_FAILURE, 0),
                     };
@@ -1114,6 +1344,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 }
                 if let Some(error) = socket_error(status) {
                     return fail(error, 0);
+                }
+                // A message longer than the buffer (`pipe1518.c
+                // port-read4-packet`, #1518).
+                if status == STATUS_BUFFER_OVERFLOW {
+                    return fail(ERROR_MORE_DATA, 0);
                 }
                 if status != STATUS_SUCCESS && status != STATUS_PENDING && status & 0xC000_0000 == 0xC000_0000 {
                     return fail(ERROR_BROKEN_PIPE, 0);
@@ -1922,7 +2157,9 @@ pub fn end_other_process(ctx: &ApiContext, target: u32, code: u32) -> Result<(),
 
 /// Write to a pipe end of this process (the C library's standard output
 /// when its parent gave it a pipe): None when `handle` is not one, the
-/// error when the reader is gone.
+/// error when the reader is gone. A message pipe's write is one message
+/// (#1518); with PIPE_NOWAIT one that does not fit in the reader's buffer
+/// writes nothing (`pipe1518.c nowait-*`, `quota-*`).
 pub fn pipe_write(ctx: &ApiContext, handle: u32, bytes: &[u8]) -> Option<Result<usize, u32>> {
     let (pipe, side) = pipe_end(ctx, handle)?;
     let written = kobj::with(|k| {
@@ -1930,10 +2167,13 @@ pub fn pipe_write(ctx: &ApiContext, handle: u32, bytes: &[u8]) -> Option<Result<
         if p.closed[1 - side] {
             return None;
         }
-        if p.inbound[1 - side].is_empty() {
+        if p.mode[side] & message::PIPE_NOWAIT != 0 && !p.fits(1 - side, bytes.len()) {
+            return Some(0);
+        }
+        if !p.waiting(1 - side) {
             p.written[1 - side] = Some(std::time::Instant::now());
         }
-        p.inbound[1 - side].extend(bytes.iter().copied());
+        p.push(1 - side, bytes);
         Some(bytes.len())
     });
     let Some(written) = written else {
@@ -1951,7 +2191,7 @@ pub fn pipe_read(ctx: &ApiContext, handle: u32, len: u32) -> Option<Result<Vec<u
     loop {
         let generation = kobj::generation();
         if let Some(result) = take(pipe, side, len, false) {
-            return Some(result);
+            return Some(result.map(|taken| taken.bytes));
         }
         crate::kernel::lock::unlocked(|| kobj::wait_change(generation, std::time::Duration::from_millis(50)));
     }
@@ -2203,5 +2443,8 @@ pub fn export_all(ctx: &ApiContext) {
     }
 }
 
+mod message;
+#[cfg(test)]
+mod message_tests;
 #[cfg(test)]
 mod tests;

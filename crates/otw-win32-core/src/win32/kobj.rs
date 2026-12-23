@@ -128,6 +128,18 @@ pub struct Pipe {
     pub written: [Option<std::time::Instant>; 2],
     /// The completion port each side is tied to: (process, port handle).
     pub ports: [Option<(u32, u32)>; 2],
+    /// PIPE_TYPE_MESSAGE: what is written goes as messages (#1518).
+    pub message: bool,
+    /// A message pipe's messages waiting for each side, what is left of
+    /// each (they add up to `inbound`'s; `ipc::message`).
+    pub messages: [VecDeque<usize>; 2],
+    /// Each side's handle state: PIPE_NOWAIT (1), PIPE_READMODE_MESSAGE (2).
+    pub mode: [u32; 2],
+    /// The server's out and in buffer sizes (the client's reads and the
+    /// server's: a PIPE_NOWAIT write that does not fit writes nothing).
+    pub sizes: [u32; 2],
+    /// The instances its name may have (GetNamedPipeInfo).
+    pub max_instances: u32,
 }
 
 /// How long pipe data waited to be read, for the profiler: reads, the
@@ -949,10 +961,13 @@ impl Kernel {
         id
     }
 
-    /// A pipe of that name waiting for a client.
+    /// A pipe of that name waiting for a client: the first made of those,
+    /// always the same one (`pipe1518.c inst3-client-info`: the client of
+    /// three instances, of 512, 256 and 512 bytes, had 512; one picked in
+    /// the map's order sometimes had the second's).
     pub fn listening_pipe(&self, name: &str) -> Option<u64> {
         let name = name.to_ascii_lowercase();
-        self.pipes.iter().find(|(_, p)| p.name == name && !p.connected && !p.closed[0]).map(|(&id, _)| id)
+        self.pipes.iter().filter(|(_, p)| p.name == name && !p.connected && !p.closed[0]).map(|(&id, _)| id).min()
     }
 
     pub fn pipe_exists(&self, name: &str) -> bool {
