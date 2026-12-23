@@ -599,36 +599,43 @@ fn add_ref(ctx: &ApiContext, va: u64) {
     }
 }
 
-fn put_ptr(memory: &mut dyn GuestMemory, at: u32, value: u64) {
+// The program's out pointers, buffers and in pointers at their whole
+// addresses: a 64-bit program's heap and stack may be above 4 GiB (#1690).
+
+fn put_ptr(memory: &mut dyn GuestMemory, at: u64, value: u64) {
     if at != 0 {
-        let _ = memory.write_ptr(at, value);
+        crate::win32::nt6::typeinfo::write_ptr(memory, at, value);
     }
 }
 
-fn put32(memory: &mut dyn GuestMemory, at: u32, value: u32) {
+fn put32(memory: &mut dyn GuestMemory, at: u64, value: u32) {
     if at != 0 {
-        let _ = memory.write_u32(at, value);
+        let _ = memory.write_bytes_at(at, &value.to_le_bytes());
     }
 }
 
-fn put_f64(memory: &mut dyn GuestMemory, at: u32, value: f64) {
+fn put_f64(memory: &mut dyn GuestMemory, at: u64, value: f64) {
     if at != 0 {
-        let _ = memory.write_bytes(at, &value.to_le_bytes());
+        let _ = memory.write_bytes_at(at, &value.to_le_bytes());
     }
 }
 
-fn read_guid(memory: &mut dyn GuestMemory, at: u32) -> Option<Guid> {
+fn read32(memory: &mut dyn GuestMemory, at: u64) -> u32 {
+    memory.read_bytes_at(at, 4).map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+}
+
+fn read_guid(memory: &mut dyn GuestMemory, at: u64) -> Option<Guid> {
     if at == 0 {
         return None;
     }
-    memory.read_bytes(at, 16)?.try_into().ok()
+    memory.read_bytes_at(at, 16)?.try_into().ok()
 }
 
-fn read_wide(memory: &mut dyn GuestMemory, at: u32) -> String {
+fn read_wide(memory: &mut dyn GuestMemory, at: u64) -> String {
     let mut units = Vec::new();
     let mut va = at;
     while at != 0 && units.len() < 32768 {
-        let Some(b) = memory.read_bytes(va, 2) else { break };
+        let Some(b) = memory.read_bytes_at(va, 2) else { break };
         let unit = u16::from_le_bytes([b[0], b[1]]);
         if unit == 0 {
             break;
@@ -641,7 +648,7 @@ fn read_wide(memory: &mut dyn GuestMemory, at: u32) -> String {
 
 /// A string out the WIC way: `(cch, buffer, &actual)`; with no buffer
 /// the length it needs (its zero included).
-fn give_string(memory: &mut dyn GuestMemory, text: &str, cch: u32, buffer: u32, actual: u32) -> u64 {
+fn give_string(memory: &mut dyn GuestMemory, text: &str, cch: u32, buffer: u64, actual: u64) -> u64 {
     let units: Vec<u16> = text.encode_utf16().chain([0]).collect();
     put32(memory, actual, units.len() as u32);
     if cch == 0 || buffer == 0 {
@@ -651,7 +658,7 @@ fn give_string(memory: &mut dyn GuestMemory, text: &str, cch: u32, buffer: u32, 
         return WINCODEC_ERR_INSUFFICIENTBUFFER;
     }
     let bytes: Vec<u8> = units.iter().flat_map(|u| u.to_le_bytes()).collect();
-    let _ = memory.write_bytes(buffer, &bytes);
+    let _ = memory.write_bytes_at(buffer, &bytes);
     S_OK
 }
 
@@ -898,7 +905,7 @@ fn foreign_pixels(ctx: &ApiContext, memory: &mut dyn GuestMemory, source: u64) -
         if call_method(memory, source, 4, &[u64::from(out + 8)])? as u32 != 0 {
             return None;
         }
-        let format = read_guid(memory, out + 8)?;
+        let format = read_guid(memory, u64::from(out + 8))?;
         Some((width, height, format))
     })();
     release_scratch(ctx, out);
@@ -1012,12 +1019,12 @@ fn resolution_of(ctx: &ApiContext, memory: &mut dyn GuestMemory, source: u64, de
 }
 
 /// CopyPixels(prc, stride, size, buffer) of whole pixels `p`.
-fn copy_pixels(memory: &mut dyn GuestMemory, p: &Pixels, rect: u32, stride: u32, size: u32, buffer: u32) -> u64 {
+fn copy_pixels(memory: &mut dyn GuestMemory, p: &Pixels, rect: u64, stride: u32, size: u32, buffer: u64) -> u64 {
     let (x, y, w, h) = if rect == 0 {
         (0, 0, p.width, p.height)
     } else {
         // A WICRect: four INTs.
-        let read = |m: &mut dyn GuestMemory, at: u32| m.read_u32(at).unwrap_or(0) as i32;
+        let read = |m: &mut dyn GuestMemory, at: u64| read32(m, at) as i32;
         let r = [read(memory, rect), read(memory, rect + 4), read(memory, rect + 8), read(memory, rect + 12)];
         if r.iter().any(|&v| v < 0) {
             return E_INVALIDARG;
@@ -1047,7 +1054,7 @@ fn copy_pixels(memory: &mut dyn GuestMemory, p: &Pixels, rect: u32, stride: u32,
     for r in 0..h as usize {
         let start = (y as usize + r) * p.stride + first;
         let Some(bytes) = p.data.get(start..start + row) else { return E_FAIL };
-        let _ = memory.write_bytes(buffer + (r * stride as usize) as u32, bytes);
+        let _ = memory.write_bytes_at(buffer + (r * stride as usize) as u64, bytes);
     }
     S_OK
 }
@@ -1062,8 +1069,11 @@ fn stream_bytes(ctx: &ApiContext, memory: &mut dyn GuestMemory, stream: u64) -> 
     }
     const CHUNK: u32 = 0x1_0000;
     let buffer = scratch(ctx, CHUNK + 16)?;
-    // Seek(0, STREAM_SEEK_SET, NULL), then Read until it gives less.
-    let _ = call_method(memory, stream, 5, &[0, 0, 0]);
+    // Seek(0, STREAM_SEEK_SET, NULL), then Read until it gives less. The
+    // LARGE_INTEGER move is one register for 64-bit code, two stack slots
+    // (low half first) for 32-bit code.
+    let seek = seek_start_args(memory.ptr_size());
+    let _ = call_method(memory, stream, 5, seek);
     let mut data = Vec::new();
     loop {
         let _ = memory.write_u32(buffer + CHUNK, 0);
@@ -1080,7 +1090,17 @@ fn stream_bytes(ctx: &ApiContext, memory: &mut dyn GuestMemory, stream: u64) -> 
     Some(Rc::new(data))
 }
 
-fn new_decoder(ctx: &ApiContext, memory: &mut dyn GuestMemory, data: &[u8], out: u32) -> u64 {
+/// IStream::Seek(0, STREAM_SEEK_SET, NULL)'s arguments after `this`, as a
+/// caller of `ptr_size` passes them.
+fn seek_start_args(ptr_size: u32) -> &'static [u64] {
+    if ptr_size == 4 {
+        &[0, 0, 0, 0]
+    } else {
+        &[0, 0, 0]
+    }
+}
+
+fn new_decoder(ctx: &ApiContext, memory: &mut dyn GuestMemory, data: &[u8], out: u64) -> u64 {
     put_ptr(memory, out, 0);
     let Some(codec) = codec_of(data) else { return WINCODEC_ERR_COMPONENTNOTFOUND };
     let Some(frames) = decode(data) else { return WINCODEC_ERR_BADIMAGE };
@@ -1143,20 +1163,20 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "WICCreateImagingFactory_Proxy" => {
             // (SDK version, &factory)
             let f = factory(ctx, memory);
-            put_ptr(memory, arg(1) as u32, u64::from(f));
+            put_ptr(memory, arg(1), u64::from(f));
             return ok(S_OK);
         }
         "WICConvertBitmapSource" => {
             // (&format, source, &destination)
-            let Some(format) = read_guid(memory, arg(0) as u32) else { return ok(E_INVALIDARG) };
+            let Some(format) = read_guid(memory, arg(0)) else { return ok(E_INVALIDARG) };
             add_ref(ctx, arg(1));
             let converter = new_object(ctx, memory, Object::Converter { source: arg(1), format: Some(format) });
-            put_ptr(memory, arg(2) as u32, u64::from(converter));
+            put_ptr(memory, arg(2), u64::from(converter));
             return ok(S_OK);
         }
         "WICCreateColorContext_Proxy" => {
             let context = new_object(ctx, memory, Object::ColorContext);
-            put_ptr(memory, arg(1) as u32, u64::from(context));
+            put_ptr(memory, arg(1), u64::from(context));
             return ok(S_OK);
         }
         "DllCanUnloadNow" => return ok(S_FALSE),
@@ -1203,17 +1223,17 @@ fn method_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u64, here: 
     let kind = here.kind();
     match method {
         "QueryInterface" => {
-            let iid = memory.read_bytes(p(1), 16).unwrap_or_default();
+            let iid = memory.read_bytes_at(arg(1), 16).unwrap_or_default();
             let known = iid == guid("00000000-0000-0000-c000-000000000046") || interfaces(kind).iter().any(|g| iid == guid(g));
             if known {
                 add_ref(ctx, this);
-                put_ptr(memory, p(2), this);
+                put_ptr(memory, arg(2), this);
                 return S_OK;
             }
             if trace() {
                 eprintln!("[wic] {kind:?}.QueryInterface: no {iid:02x?}");
             }
-            put_ptr(memory, p(2), 0);
+            put_ptr(memory, arg(2), 0);
             return E_NOINTERFACE;
         }
         "AddRef" | "Release" => {
@@ -1241,22 +1261,22 @@ fn method_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u64, here: 
         (Object::Factory, "CreateDecoderFromStream") => {
             // (stream, &vendor, options, &decoder)
             let Some(data) = stream_bytes(ctx, memory, arg(1)) else { return E_INVALIDARG };
-            new_decoder(ctx, memory, &data, p(4))
+            new_decoder(ctx, memory, &data, arg(4))
         }
         (Object::Factory, "CreateDecoderFromFilename") => {
             // (name, &vendor, access, options, &decoder)
-            let path = read_wide(memory, p(1));
+            let path = read_wide(memory, arg(1));
             let Some(data) = read_file(ctx, &path) else { return 0x8007_0002 };
-            new_decoder(ctx, memory, &data, p(5))
+            new_decoder(ctx, memory, &data, arg(5))
         }
         (Object::Factory, "CreateDecoderFromFileHandle") => {
             // (handle, &vendor, options, &decoder)
             let Some(data) = read_handle(ctx, arg(1)) else { return E_INVALIDARG };
-            new_decoder(ctx, memory, &data, p(4))
+            new_decoder(ctx, memory, &data, arg(4))
         }
         (Object::Factory, "CreateComponentInfo") => {
-            let Some(clsid) = read_guid(memory, p(1)) else { return E_INVALIDARG };
-            put_ptr(memory, p(2), 0);
+            let Some(clsid) = read_guid(memory, arg(1)) else { return E_INVALIDARG };
+            put_ptr(memory, arg(2), 0);
             let info = if format_info(&clsid).is_some() {
                 Object::PixelInfo(clsid)
             } else if let Some(codec) = CODECS.iter().position(|c| guid(c.clsid) == clsid) {
@@ -1265,50 +1285,50 @@ fn method_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u64, here: 
                 return WINCODEC_ERR_COMPONENTNOTFOUND;
             };
             let info = new_object(ctx, memory, info);
-            put_ptr(memory, p(2), u64::from(info));
+            put_ptr(memory, arg(2), u64::from(info));
             S_OK
         }
         (Object::Factory, "CreatePalette") => {
             let palette = new_object(ctx, memory, Object::Palette { colors: Vec::new(), kind: 0 });
-            put_ptr(memory, p(1), u64::from(palette));
+            put_ptr(memory, arg(1), u64::from(palette));
             S_OK
         }
         (Object::Factory, "CreateFormatConverter") => {
             let converter = new_object(ctx, memory, Object::Converter { source: 0, format: None });
-            put_ptr(memory, p(1), u64::from(converter));
+            put_ptr(memory, arg(1), u64::from(converter));
             S_OK
         }
         (Object::Factory, "CreateBitmapScaler") => {
             let scaler = new_object(ctx, memory, Object::Scaler { source: 0, width: 0, height: 0 });
-            put_ptr(memory, p(1), u64::from(scaler));
+            put_ptr(memory, arg(1), u64::from(scaler));
             S_OK
         }
         (Object::Factory, "CreateBitmapClipper") => {
             let clipper = new_object(ctx, memory, Object::Clipper { source: 0, rect: (0, 0, 0, 0) });
-            put_ptr(memory, p(1), u64::from(clipper));
+            put_ptr(memory, arg(1), u64::from(clipper));
             S_OK
         }
         (Object::Factory, "CreateBitmapFlipRotator") => {
             let rotator = new_object(ctx, memory, Object::FlipRotator { source: 0, options: 0 });
-            put_ptr(memory, p(1), u64::from(rotator));
+            put_ptr(memory, arg(1), u64::from(rotator));
             S_OK
         }
         (Object::Factory, "CreateStream") => {
             let stream = new_object(ctx, memory, Object::Stream { data: Rc::new(Vec::new()), position: 0 });
-            put_ptr(memory, p(1), u64::from(stream));
+            put_ptr(memory, arg(1), u64::from(stream));
             S_OK
         }
         (Object::Factory, "CreateColorContext") => {
             let context = new_object(ctx, memory, Object::ColorContext);
-            put_ptr(memory, p(1), u64::from(context));
+            put_ptr(memory, arg(1), u64::from(context));
             S_OK
         }
         (Object::Factory, "CreateBitmap") => {
             // (width, height, &format, option, &bitmap)
-            let Some(format) = read_guid(memory, p(3)) else { return E_INVALIDARG };
+            let Some(format) = read_guid(memory, arg(3)) else { return E_INVALIDARG };
             match new_bitmap(ctx, memory, p(1), p(2), format, (96.0, 96.0)) {
                 Ok(bitmap) => {
-                    put_ptr(memory, p(5), u64::from(bitmap));
+                    put_ptr(memory, arg(5), u64::from(bitmap));
                     S_OK
                 }
                 Err(hr) => hr,
@@ -1322,11 +1342,11 @@ fn method_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u64, here: 
             };
             let (pixels, out) = if method == "CreateBitmapFromSourceRect" {
                 match pixels.crop((p(2), p(3), p(4), p(5))) {
-                    Some(part) => (part, p(6)),
+                    Some(part) => (part, arg(6)),
                     None => return E_INVALIDARG,
                 }
             } else {
-                (pixels, p(3))
+                (pixels, arg(3))
             };
             let dpi = resolution_of(ctx, memory, arg(1), 0);
             match bitmap_of(ctx, memory, &pixels, dpi) {
@@ -1339,16 +1359,16 @@ fn method_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u64, here: 
         }
         (Object::Factory, "CreateBitmapFromMemory") => {
             // (width, height, &format, stride, size, buffer, &bitmap)
-            let Some(format) = read_guid(memory, p(3)) else { return E_INVALIDARG };
-            let (width, height, stride, size, buffer) = (p(1), p(2), p(4), p(5), p(6));
+            let Some(format) = read_guid(memory, arg(3)) else { return E_INVALIDARG };
+            let (width, height, stride, size, buffer) = (p(1), p(2), p(4), p(5), arg(6));
             if (stride as u64) * u64::from(height) > u64::from(size) + u64::from(stride) || buffer == 0 {
                 return E_INVALIDARG;
             }
-            let data = memory.read_bytes(buffer, (stride as usize * height as usize).min(size as usize)).unwrap_or_default();
+            let data = memory.read_bytes_at(buffer, (stride as usize * height as usize).min(size as usize)).unwrap_or_default();
             let pixels = Pixels { width, height, format, stride: stride as usize, data, palette: Vec::new() };
             match bitmap_of(ctx, memory, &pixels, (96.0, 96.0)) {
                 Ok(bitmap) => {
-                    put_ptr(memory, p(7), u64::from(bitmap));
+                    put_ptr(memory, arg(7), u64::from(bitmap));
                     S_OK
                 }
                 Err(hr) => hr,
@@ -1364,7 +1384,7 @@ fn method_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u64, here: 
         // ── Stream ──
         (Object::Stream { data, .. }, "InitializeFromMemory") => {
             let _ = data;
-            let bytes = memory.read_bytes(p(1), p(2) as usize).unwrap_or_default();
+            let bytes = memory.read_bytes_at(arg(1), p(2) as usize).unwrap_or_default();
             set_object(ctx, this as u32, Object::Stream { data: Rc::new(bytes), position: 0 });
             S_OK
         }
@@ -1379,7 +1399,7 @@ fn method_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u64, here: 
             S_OK
         }
         (Object::Stream { .. }, "InitializeFromFilename") => {
-            let path = read_wide(memory, p(1));
+            let path = read_wide(memory, arg(1));
             let Some(bytes) = read_file(ctx, &path) else { return 0x8007_0002 };
             set_object(ctx, this as u32, Object::Stream { data: Rc::new(bytes), position: 0 });
             S_OK
@@ -1388,8 +1408,8 @@ fn method_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u64, here: 
             // (buffer, count, &read)
             let start = (position as usize).min(data.len());
             let end = start.saturating_add(p(2) as usize).min(data.len());
-            let _ = memory.write_bytes(p(1), &data[start..end]);
-            put32(memory, p(3), (end - start) as u32);
+            let _ = memory.write_bytes_at(arg(1), &data[start..end]);
+            put32(memory, arg(3), (end - start) as u32);
             set_object(ctx, this as u32, Object::Stream { data, position: end as u64 });
             if end - start < p(2) as usize { S_FALSE } else { S_OK }
         }
@@ -1405,8 +1425,8 @@ fn method_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u64, here: 
             if to < 0 {
                 return E_INVALIDARG;
             }
-            if p(3) != 0 {
-                let _ = memory.write_bytes(p(3), &(to as u64).to_le_bytes());
+            if arg(3) != 0 {
+                let _ = memory.write_bytes_at(arg(3), &(to as u64).to_le_bytes());
             }
             set_object(ctx, this as u32, Object::Stream { data, position: to as u64 });
             S_OK
@@ -1414,10 +1434,10 @@ fn method_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u64, here: 
         (Object::Stream { data, .. }, "Stat") => {
             // STATSTG: pwcsName, type, cbSize at 8 (x86) or 16 (x64).
             let size = if memory.ptr_size() == 8 { 80 } else { 72 };
-            let _ = memory.write_bytes(p(1), &vec![0; size]);
+            let _ = memory.write_bytes_at(arg(1), &vec![0; size]);
             let at = if memory.ptr_size() == 8 { 16 } else { 8 };
-            put32(memory, p(1) + at - 4, 2); // STGTY_STREAM
-            let _ = memory.write_bytes(p(1) + at, &(data.len() as u64).to_le_bytes());
+            put32(memory, arg(1) + at - 4, 2); // STGTY_STREAM
+            let _ = memory.write_bytes_at(arg(1) + at, &(data.len() as u64).to_le_bytes());
             S_OK
         }
         (Object::Stream { .. }, "Commit" | "Revert") => S_OK,
@@ -1425,41 +1445,41 @@ fn method_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u64, here: 
 
         // ── Decoder ──
         (Object::Decoder { codec, .. }, "GetContainerFormat") => {
-            let _ = memory.write_bytes(p(1), &guid(CODECS[codec].container));
+            let _ = memory.write_bytes_at(arg(1), &guid(CODECS[codec].container));
             S_OK
         }
         (Object::Decoder { codec, .. }, "GetDecoderInfo") => {
             let info = new_object(ctx, memory, Object::CodecInfo(codec));
-            put_ptr(memory, p(1), u64::from(info));
+            put_ptr(memory, arg(1), u64::from(info));
             S_OK
         }
         (Object::Decoder { frames, .. }, "GetFrameCount") => {
-            put32(memory, p(1), frames.len() as u32);
+            put32(memory, arg(1), frames.len() as u32);
             S_OK
         }
         (Object::Decoder { frames, .. }, "GetFrame") => {
-            put_ptr(memory, p(2), 0);
+            put_ptr(memory, arg(2), 0);
             let Some(image) = frames.get(p(1) as usize) else { return WINCODEC_ERR_FRAMEMISSING };
             let frame = new_object(ctx, memory, Object::Frame(image.clone()));
-            put_ptr(memory, p(2), u64::from(frame));
+            put_ptr(memory, arg(2), u64::from(frame));
             S_OK
         }
         (Object::Decoder { .. }, "QueryCapability") => {
-            put32(memory, p(2), 0x1 | 0x4); // can decode all images, some
+            put32(memory, arg(2), 0x1 | 0x4); // can decode all images, some
             S_OK
         }
         (Object::Decoder { .. }, "Initialize") => S_OK,
         (Object::Decoder { .. }, "GetColorContexts") => {
-            put32(memory, p(3), 0);
+            put32(memory, arg(3), 0);
             S_OK
         }
         (Object::Decoder { .. }, "CopyPalette") => WINCODEC_ERR_PALETTEUNAVAILABLE,
         (Object::Decoder { .. }, "GetThumbnail" | "GetPreview") => {
-            put_ptr(memory, p(1), 0);
+            put_ptr(memory, arg(1), 0);
             WINCODEC_ERR_CODECNOTHUMBNAIL
         }
         (Object::Decoder { .. }, _) => {
-            put_ptr(memory, p(1), 0);
+            put_ptr(memory, arg(1), 0);
             WINCODEC_ERR_UNSUPPORTEDOPERATION
         }
 
@@ -1467,8 +1487,8 @@ fn method_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u64, here: 
         (_, "GetSize") if matches!(kind, Kind::Frame | Kind::Bitmap | Kind::Converter | Kind::Scaler | Kind::Clipper | Kind::FlipRotator) => {
             match shape_of(ctx, memory, this, 0) {
                 Ok((w, h, _)) => {
-                    put32(memory, p(1), w);
-                    put32(memory, p(2), h);
+                    put32(memory, arg(1), w);
+                    put32(memory, arg(2), h);
                     S_OK
                 }
                 Err(hr) => hr,
@@ -1477,7 +1497,7 @@ fn method_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u64, here: 
         (_, "GetPixelFormat") if matches!(kind, Kind::Frame | Kind::Bitmap | Kind::Converter | Kind::Scaler | Kind::Clipper | Kind::FlipRotator) => {
             match shape_of(ctx, memory, this, 0) {
                 Ok((_, _, format)) => {
-                    let _ = memory.write_bytes(p(1), &format);
+                    let _ = memory.write_bytes_at(arg(1), &format);
                     S_OK
                 }
                 Err(hr) => hr,
@@ -1485,13 +1505,13 @@ fn method_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u64, here: 
         }
         (_, "GetResolution") if matches!(kind, Kind::Frame | Kind::Bitmap | Kind::Converter | Kind::Scaler | Kind::Clipper | Kind::FlipRotator) => {
             let (x, y) = resolution_of(ctx, memory, this, 0);
-            put_f64(memory, p(1), x);
-            put_f64(memory, p(2), y);
+            put_f64(memory, arg(1), x);
+            put_f64(memory, arg(2), y);
             S_OK
         }
         (_, "CopyPixels") if matches!(kind, Kind::Frame | Kind::Bitmap | Kind::Converter | Kind::Scaler | Kind::Clipper | Kind::FlipRotator) => {
             match pixels_of(ctx, memory, this, 0) {
-                Ok(pixels) => copy_pixels(memory, &pixels, p(1), p(2), p(3), p(4)),
+                Ok(pixels) => copy_pixels(memory, &pixels, arg(1), p(2), p(3), arg(4)),
                 Err(hr) => hr,
             }
         }
@@ -1503,23 +1523,23 @@ fn method_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u64, here: 
             WINCODEC_ERR_PALETTEUNAVAILABLE
         }
         (Object::Frame(_), "GetColorContexts") => {
-            put32(memory, p(3), 0);
+            put32(memory, arg(3), 0);
             S_OK
         }
         (Object::Frame(_), "GetThumbnail") => {
-            put_ptr(memory, p(1), 0);
+            put_ptr(memory, arg(1), 0);
             WINCODEC_ERR_CODECNOTHUMBNAIL
         }
         (Object::Frame(_), _) => {
-            put_ptr(memory, p(1), 0);
+            put_ptr(memory, arg(1), 0);
             WINCODEC_ERR_UNSUPPORTEDOPERATION
         }
         (Object::Bitmap { width, height, format, buffer, stride, .. }, "Lock") => {
             // (&rect or NULL, flags, &lock)
-            let (x, y, w, h) = if p(1) == 0 {
+            let (x, y, w, h) = if arg(1) == 0 {
                 (0, 0, width, height)
             } else {
-                let r = |m: &mut dyn GuestMemory, i: u32| m.read_u32(p(1) + i * 4).unwrap_or(0);
+                let r = |m: &mut dyn GuestMemory, i: u64| read32(m, arg(1) + i * 4);
                 (r(memory, 0), r(memory, 1), r(memory, 2), r(memory, 3))
             };
             if x.saturating_add(w) > width || y.saturating_add(h) > height {
@@ -1527,7 +1547,7 @@ fn method_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u64, here: 
             }
             let data = buffer + y * stride + x * bits_per_pixel(&format) / 8;
             let lock = new_object(ctx, memory, Object::Lock { width: w, height: h, format, data, stride });
-            put_ptr(memory, p(3), u64::from(lock));
+            put_ptr(memory, arg(3), u64::from(lock));
             S_OK
         }
         (Object::Bitmap { width, height, format, buffer, stride, palette, .. }, "SetResolution") => {
@@ -1548,29 +1568,29 @@ fn method_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u64, here: 
 
         // ── Lock ──
         (Object::Lock { width, height, .. }, "GetSize") => {
-            put32(memory, p(1), width);
-            put32(memory, p(2), height);
+            put32(memory, arg(1), width);
+            put32(memory, arg(2), height);
             S_OK
         }
         (Object::Lock { stride, .. }, "GetStride") => {
-            put32(memory, p(1), stride);
+            put32(memory, arg(1), stride);
             S_OK
         }
         (Object::Lock { width, height, format, data, stride }, "GetDataPointer") => {
             let row = (width * bits_per_pixel(&format)).div_ceil(8);
-            put32(memory, p(1), if height == 0 { 0 } else { stride * (height - 1) + row });
-            put_ptr(memory, p(2), u64::from(data));
+            put32(memory, arg(1), if height == 0 { 0 } else { stride * (height - 1) + row });
+            put_ptr(memory, arg(2), u64::from(data));
             S_OK
         }
         (Object::Lock { format, .. }, "GetPixelFormat") => {
-            let _ = memory.write_bytes(p(1), &format);
+            let _ = memory.write_bytes_at(arg(1), &format);
             S_OK
         }
 
         // ── Transforms ──
         (Object::Converter { .. }, "Initialize") => {
             // (source, &format, dither, palette, alpha threshold, palette translate)
-            let Some(format) = read_guid(memory, p(2)) else { return E_INVALIDARG };
+            let Some(format) = read_guid(memory, arg(2)) else { return E_INVALIDARG };
             if format != FORMAT_DONT_CARE && Pixels::from_argb(1, 1, &[0], format).is_none() {
                 return WINCODEC_ERR_UNSUPPORTEDPIXELFORMAT;
             }
@@ -1580,10 +1600,10 @@ fn method_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u64, here: 
         }
         (Object::Converter { .. }, "CanConvert") => {
             // (&from, &to, &can)
-            let to = read_guid(memory, p(2)).unwrap_or(FORMAT_DONT_CARE);
-            let from = read_guid(memory, p(1)).unwrap_or(FORMAT_DONT_CARE);
+            let to = read_guid(memory, arg(2)).unwrap_or(FORMAT_DONT_CARE);
+            let from = read_guid(memory, arg(1)).unwrap_or(FORMAT_DONT_CARE);
             let probe = Pixels { width: 1, height: 1, format: from, stride: 4, data: vec![0; 4], palette: vec![0] };
-            put32(memory, p(3), u32::from(probe.to_argb().is_some() && (to == from || Pixels::from_argb(1, 1, &[0], to).is_some())));
+            put32(memory, arg(3), u32::from(probe.to_argb().is_some() && (to == from || Pixels::from_argb(1, 1, &[0], to).is_some())));
             S_OK
         }
         (Object::Scaler { .. }, "Initialize") => {
@@ -1597,7 +1617,7 @@ fn method_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u64, here: 
         }
         (Object::Clipper { .. }, "Initialize") => {
             // (source, &rect)
-            let r = |m: &mut dyn GuestMemory, i: u32| m.read_u32(p(2) + i * 4).unwrap_or(0);
+            let r = |m: &mut dyn GuestMemory, i: u64| read32(m, arg(2) + i * 4);
             let rect = (r(memory, 0), r(memory, 1), r(memory, 2), r(memory, 3));
             match shape_of(ctx, memory, arg(1), 0) {
                 Ok((w, h, _)) if rect.0.saturating_add(rect.2) <= w && rect.1.saturating_add(rect.3) <= h => {}
@@ -1617,7 +1637,7 @@ fn method_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u64, here: 
         // ── Palette ──
         (Object::Palette { .. }, "InitializeCustom") => {
             let count = p(2).min(256);
-            let colors = (0..count).map(|i| memory.read_u32(p(1) + i * 4).unwrap_or(0)).collect();
+            let colors = (0..u64::from(count)).map(|i| read32(memory, arg(1) + i * 4)).collect();
             set_object(ctx, this as u32, Object::Palette { colors, kind: 0 });
             S_OK
         }
@@ -1637,19 +1657,19 @@ fn method_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u64, here: 
             _ => E_INVALIDARG,
         },
         (Object::Palette { kind, .. }, "GetType") => {
-            put32(memory, p(1), kind);
+            put32(memory, arg(1), kind);
             S_OK
         }
         (Object::Palette { colors, .. }, "GetColorCount") => {
-            put32(memory, p(1), colors.len() as u32);
+            put32(memory, arg(1), colors.len() as u32);
             S_OK
         }
         (Object::Palette { colors, .. }, "GetColors") => {
             // (count, colors, &actual)
             let n = (p(1) as usize).min(colors.len());
             let bytes: Vec<u8> = colors[..n].iter().flat_map(|c| c.to_le_bytes()).collect();
-            let _ = memory.write_bytes(p(2), &bytes);
-            put32(memory, p(3), n as u32);
+            let _ = memory.write_bytes_at(arg(2), &bytes);
+            put32(memory, arg(3), n as u32);
             S_OK
         }
         (Object::Palette { colors, .. }, "IsBlackWhite" | "IsGrayscale" | "HasAlpha") => {
@@ -1659,48 +1679,48 @@ fn method_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u64, here: 
                 "IsGrayscale" => colors.iter().all(gray),
                 _ => colors.len() == 2 && colors.iter().all(|c| c & 0xFF_FFFF == 0 || c & 0xFF_FFFF == 0xFF_FFFF),
             };
-            put32(memory, p(1), u32::from(answer));
+            put32(memory, arg(1), u32::from(answer));
             S_OK
         }
         (Object::Palette { .. }, _) => E_NOTIMPL,
 
         // ── Component information ──
         (Object::CodecInfo(_) | Object::PixelInfo(_), "GetComponentType") => {
-            put32(memory, p(1), if kind == Kind::CodecInfo { 1 } else { 0x20 });
+            put32(memory, arg(1), if kind == Kind::CodecInfo { 1 } else { 0x20 });
             S_OK
         }
         (Object::CodecInfo(codec), "GetCLSID") => {
-            let _ = memory.write_bytes(p(1), &guid(CODECS[codec].clsid));
+            let _ = memory.write_bytes_at(arg(1), &guid(CODECS[codec].clsid));
             S_OK
         }
         (Object::PixelInfo(format), "GetCLSID" | "GetFormatGUID") => {
-            let _ = memory.write_bytes(p(1), &format);
+            let _ = memory.write_bytes_at(arg(1), &format);
             S_OK
         }
         (Object::CodecInfo(_) | Object::PixelInfo(_), "GetVendorGUID") => {
-            let _ = memory.write_bytes(p(1), &guid("f0e749ca-edef-4589-a73a-ee0e626a2a2b"));
+            let _ = memory.write_bytes_at(arg(1), &guid("f0e749ca-edef-4589-a73a-ee0e626a2a2b"));
             S_OK
         }
         (Object::CodecInfo(_) | Object::PixelInfo(_), "GetSigningStatus") => {
-            put32(memory, p(1), 1); // WICComponentSigned
+            put32(memory, arg(1), 1); // WICComponentSigned
             S_OK
         }
-        (Object::CodecInfo(_) | Object::PixelInfo(_), "GetAuthor") => give_string(memory, "Microsoft", p(1), p(2), p(3)),
-        (Object::CodecInfo(_) | Object::PixelInfo(_), "GetVersion" | "GetSpecVersion" | "GetColorManagementVersion") => give_string(memory, "1.0.0.0", p(1), p(2), p(3)),
-        (Object::CodecInfo(codec), "GetFriendlyName") => give_string(memory, CODECS[codec].name, p(1), p(2), p(3)),
-        (Object::PixelInfo(_), "GetFriendlyName") => give_string(memory, "Pixel format", p(1), p(2), p(3)),
+        (Object::CodecInfo(_) | Object::PixelInfo(_), "GetAuthor") => give_string(memory, "Microsoft", p(1), arg(2), arg(3)),
+        (Object::CodecInfo(_) | Object::PixelInfo(_), "GetVersion" | "GetSpecVersion" | "GetColorManagementVersion") => give_string(memory, "1.0.0.0", p(1), arg(2), arg(3)),
+        (Object::CodecInfo(codec), "GetFriendlyName") => give_string(memory, CODECS[codec].name, p(1), arg(2), arg(3)),
+        (Object::PixelInfo(_), "GetFriendlyName") => give_string(memory, "Pixel format", p(1), arg(2), arg(3)),
         (Object::CodecInfo(codec), "GetContainerFormat") => {
-            let _ = memory.write_bytes(p(1), &guid(CODECS[codec].container));
+            let _ = memory.write_bytes_at(arg(1), &guid(CODECS[codec].container));
             S_OK
         }
-        (Object::CodecInfo(codec), "GetMimeTypes") => give_string(memory, CODECS[codec].mime, p(1), p(2), p(3)),
-        (Object::CodecInfo(codec), "GetFileExtensions") => give_string(memory, CODECS[codec].extensions, p(1), p(2), p(3)),
-        (Object::CodecInfo(_), "GetDeviceManufacturer" | "GetDeviceModels") => give_string(memory, "", p(1), p(2), p(3)),
+        (Object::CodecInfo(codec), "GetMimeTypes") => give_string(memory, CODECS[codec].mime, p(1), arg(2), arg(3)),
+        (Object::CodecInfo(codec), "GetFileExtensions") => give_string(memory, CODECS[codec].extensions, p(1), arg(2), arg(3)),
+        (Object::CodecInfo(_), "GetDeviceManufacturer" | "GetDeviceModels") => give_string(memory, "", p(1), arg(2), arg(3)),
         (Object::CodecInfo(_), "GetPixelFormats") => {
             // (count, formats, &actual)
-            put32(memory, p(3), 1);
+            put32(memory, arg(3), 1);
             if p(1) >= 1 {
-                let _ = memory.write_bytes(p(2), &FORMAT_32BPP_BGRA);
+                let _ = memory.write_bytes_at(arg(2), &FORMAT_32BPP_BGRA);
             }
             S_OK
         }
@@ -1711,29 +1731,29 @@ fn method_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u64, here: 
                 "DoesSupportLossless" => codec != 3,
                 _ => false,
             };
-            put32(memory, p(1), u32::from(yes));
+            put32(memory, arg(1), u32::from(yes));
             S_OK
         }
         (Object::CodecInfo(codec), "MatchesMimeType") => {
-            let asked = read_wide(memory, p(1)).to_ascii_lowercase();
-            put32(memory, p(2), u32::from(CODECS[codec].mime.split(',').any(|m| m == asked)));
+            let asked = read_wide(memory, arg(1)).to_ascii_lowercase();
+            put32(memory, arg(2), u32::from(CODECS[codec].mime.split(',').any(|m| m == asked)));
             S_OK
         }
         (Object::PixelInfo(format), "GetBitsPerPixel") => {
-            put32(memory, p(1), format_info(&format).map_or(0, |i| i.0));
+            put32(memory, arg(1), format_info(&format).map_or(0, |i| i.0));
             S_OK
         }
         (Object::PixelInfo(format), "GetChannelCount") => {
-            put32(memory, p(1), format_info(&format).map_or(0, |i| i.1));
+            put32(memory, arg(1), format_info(&format).map_or(0, |i| i.1));
             S_OK
         }
         (Object::PixelInfo(format), "SupportsTransparency") => {
             let alpha = format_info(&format).is_some_and(|i| i.1 == 4) || matches!(format[15], 0x01..=0x04) && format[..15] == FORMAT_DONT_CARE[..15];
-            put32(memory, p(1), u32::from(alpha));
+            put32(memory, arg(1), u32::from(alpha));
             S_OK
         }
         (Object::PixelInfo(_), "GetNumericRepresentation") => {
-            put32(memory, p(1), 3); // unsigned integer
+            put32(memory, arg(1), 3); // unsigned integer
             S_OK
         }
         (Object::CodecInfo(_) | Object::PixelInfo(_), _) => {
@@ -1745,7 +1765,7 @@ fn method_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u64, here: 
 
         // ── Color context ──
         (Object::ColorContext, "GetType") => {
-            put32(memory, p(1), 0); // WICColorContextUninitialized
+            put32(memory, arg(1), 0); // WICColorContextUninitialized
             S_OK
         }
         (Object::ColorContext, _) => E_NOTIMPL,

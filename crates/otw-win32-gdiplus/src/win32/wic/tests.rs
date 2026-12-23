@@ -118,7 +118,7 @@ fn a_png_from_a_stream_decodes_to_a_frame_of_bgra_pixels() {
     assert_eq!(u32_at(&mut memory, OUT), 10, "image/png and its zero");
     assert_eq!(wic(&ctx, &mut memory, "IWICBitmapCodecInfo_GetMimeTypes_Proxy", &[info, 5, DATA.into(), OUT.into()]), WINCODEC_ERR_INSUFFICIENTBUFFER);
     assert_eq!(wic(&ctx, &mut memory, "IWICBitmapCodecInfo_GetMimeTypes_Proxy", &[info, 10, (OUT + 0x40).into(), OUT.into()]), S_OK);
-    assert_eq!(read_wide(&mut memory, OUT + 0x40), "image/png");
+    assert_eq!(read_wide(&mut memory, (OUT + 0x40).into()), "image/png");
 
     assert_eq!(wic(&ctx, &mut memory, "IWICBitmapDecoder_GetFrameCount_Proxy", &[decoder, OUT.into()]), S_OK);
     assert_eq!(u32_at(&mut memory, OUT), 1);
@@ -288,7 +288,7 @@ fn component_information_names_pixel_formats_and_codecs() {
     assert_eq!(wic(&ctx, &mut memory, "IWICImagingFactory_CreateComponentInfo_Proxy", &[factory, clsid.into(), OUT.into()]), S_OK);
     let ico = ptr(&mut memory, OUT);
     assert_eq!(wic(&ctx, &mut memory, "IWICComponentInfo_GetFriendlyName_Proxy", &[ico, 32, (OUT + 0x40).into(), OUT.into()]), S_OK);
-    assert_eq!(read_wide(&mut memory, OUT + 0x40), "ICO Decoder");
+    assert_eq!(read_wide(&mut memory, (OUT + 0x40).into()), "ICO Decoder");
     memory.write_bytes(clsid, &[0x55; 16]).unwrap();
     assert_eq!(wic(&ctx, &mut memory, "IWICImagingFactory_CreateComponentInfo_Proxy", &[factory, clsid.into(), OUT.into()]), WINCODEC_ERR_COMPONENTNOTFOUND);
 }
@@ -368,4 +368,97 @@ fn a_64_bit_programs_source_and_stream_above_4_gib_are_called_whole() {
     assert_ne!(wic(&mut m, "IWICImagingFactory_CreateDecoderFromStream_Proxy", &[factory, STREAM, 0, 0, OUT.into()]), S_OK, "nothing in it");
     let calls: Vec<(u64, u64)> = m.take_calls().iter().map(|c| (c.0, c.1[0])).collect();
     assert_eq!(calls[..2], [(SEEK, STREAM), (READ, STREAM)]);
+}
+
+/// A 64-bit program's out pointers and buffers on its heap above 4 GiB
+/// (#1690): interface pointers, scalars, GUIDs, DOUBLEs, strings, the
+/// STATSTG, CopyPixels' rectangle and buffer, and the memory a bitmap is
+/// made from, each written and read at its whole address.
+#[test]
+fn a_64_bit_programs_outs_and_buffers_above_4_gib_are_used_whole() {
+    use crate::win32::nt6::{testing::High, typeinfo::read_ptr};
+    const HEAP: u64 = 0x2_0000_0000;
+    let ctx = ApiContext::default();
+    ctx.shared.borrow_mut().x64 = true;
+    let mut m = High::new();
+    let wic = |m: &mut High, name: &str, args: &[u64]| call(&ctx, m, name, args).unwrap_or_else(|| panic!("{name} not handled")).wide.unwrap();
+    let dword = |m: &mut High, at: u64| u32::from_le_bytes(m.read_bytes_at(at, 4).unwrap().try_into().unwrap());
+    // Interface pointers.
+    assert_eq!(wic(&mut m, "WICCreateImagingFactory_Proxy", &[0x237, HEAP]), S_OK);
+    let factory = read_ptr(&mut m, HEAP);
+    assert!(matches!(object(&ctx, factory), Some(Object::Factory)));
+    assert_eq!(wic(&mut m, "IWICImagingFactory_CreateStream_Proxy", &[factory, HEAP + 8]), S_OK);
+    let stream = read_ptr(&mut m, HEAP + 8);
+    // The file in memory above 4 GiB, a decoder of it, its frame.
+    let file = png();
+    let _ = m.write_bytes_at(HEAP + 0x1000, &file);
+    assert_eq!(wic(&mut m, "IWICStream_InitializeFromMemory_Proxy", &[stream, HEAP + 0x1000, file.len() as u64]), S_OK);
+    // The STATSTG's size (at 16 for x64) and a Seek's new position.
+    assert_eq!(wic(&mut m, "IWICStream_Stat_Proxy", &[stream, HEAP + 0x100, 1]), S_OK);
+    assert_eq!(m.read_bytes_at(HEAP + 0x110, 8).unwrap(), (file.len() as u64).to_le_bytes());
+    assert_eq!(dword(&mut m, HEAP + 0x10C), 2, "STGTY_STREAM");
+    assert_eq!(wic(&mut m, "IWICStream_Seek_Proxy", &[stream, 4, 0, HEAP + 0x180]), S_OK);
+    assert_eq!(m.read_bytes_at(HEAP + 0x180, 8).unwrap(), 4u64.to_le_bytes());
+    assert_eq!(wic(&mut m, "IWICImagingFactory_CreateDecoderFromStream_Proxy", &[factory, stream, HEAP + 0x200, 0, HEAP + 0x10]), S_OK);
+    let decoder = read_ptr(&mut m, HEAP + 0x10);
+    assert_eq!(wic(&mut m, "IWICBitmapDecoder_GetFrameCount_Proxy", &[decoder, HEAP + 0x18]), S_OK);
+    assert_eq!(dword(&mut m, HEAP + 0x18), 1);
+    assert_eq!(wic(&mut m, "IWICBitmapDecoder_GetFrame_Proxy", &[decoder, 0, HEAP + 0x20]), S_OK);
+    let frame = read_ptr(&mut m, HEAP + 0x20);
+    // Scalars, a GUID and DOUBLEs.
+    assert_eq!(wic(&mut m, "IWICBitmapSource_GetSize_Proxy", &[frame, HEAP + 0x28, HEAP + 0x2C]), S_OK);
+    assert_eq!((dword(&mut m, HEAP + 0x28), dword(&mut m, HEAP + 0x2C)), (2, 2));
+    assert_eq!(wic(&mut m, "IWICBitmapSource_GetPixelFormat_Proxy", &[frame, HEAP + 0x300]), S_OK);
+    assert_eq!(m.read_bytes_at(HEAP + 0x300, 16).unwrap(), FORMAT_32BPP_BGRA);
+    assert_eq!(wic(&mut m, "IWICBitmapSource_GetResolution_Proxy", &[frame, HEAP + 0x310, HEAP + 0x318]), S_OK);
+    assert!(f64::from_le_bytes(m.read_bytes_at(HEAP + 0x310, 8).unwrap().try_into().unwrap()) > 0.0);
+    // CopyPixels: the rectangle (the second row) and the buffer above 4 GiB.
+    for (i, v) in [0u32, 1, 2, 1].iter().enumerate() {
+        let _ = m.write_bytes_at(HEAP + 0x400 + 4 * i as u64, &v.to_le_bytes());
+    }
+    assert_eq!(wic(&mut m, "IWICBitmapSource_CopyPixels_Proxy", &[frame, HEAP + 0x400, 8, 8, HEAP + 0x500]), S_OK);
+    assert_eq!((dword(&mut m, HEAP + 0x500), dword(&mut m, HEAP + 0x504)), (0x0000_0000, 0xFFFF_FFFF), "transparent, white");
+    // A string, through the decoder's information.
+    assert_eq!(wic(&mut m, "IWICBitmapDecoder_GetDecoderInfo_Proxy", &[decoder, HEAP + 0x30]), S_OK);
+    let info = read_ptr(&mut m, HEAP + 0x30);
+    assert_eq!(wic(&mut m, "IWICBitmapCodecInfo_GetMimeTypes_Proxy", &[info, 10, HEAP + 0x600, HEAP + 0x38]), S_OK);
+    assert_eq!((read_wide(&mut m, HEAP + 0x600), dword(&mut m, HEAP + 0x38)), ("image/png".into(), 10));
+    // A bitmap made from the program's memory above 4 GiB, locked: its
+    // lock's pointer and size written whole.
+    let _ = m.write_bytes_at(HEAP + 0x700, &0x8040_2010u32.to_le_bytes());
+    let _ = m.write_bytes_at(HEAP + 0x800, &FORMAT_32BPP_BGRA);
+    assert_eq!(wic(&mut m, "IWICImagingFactory_CreateBitmapFromMemory_Proxy", &[factory, 1, 1, HEAP + 0x800, 4, 4, HEAP + 0x700, HEAP + 0x40]), S_OK);
+    let bitmap = read_ptr(&mut m, HEAP + 0x40);
+    assert_eq!(wic(&mut m, "IWICBitmap_Lock_Proxy", &[bitmap, 0, 1, HEAP + 0x48]), S_OK);
+    let lock = read_ptr(&mut m, HEAP + 0x48);
+    assert_eq!(wic(&mut m, "IWICBitmapLock_GetDataPointer_Proxy", &[lock, HEAP + 0x50, HEAP + 0x58]), S_OK);
+    assert_eq!(dword(&mut m, HEAP + 0x50), 4);
+    let data = read_ptr(&mut m, HEAP + 0x58);
+    assert_eq!(m.read_bytes_at(data, 4).unwrap(), 0x8040_2010u32.to_le_bytes());
+    // Nothing went to the outs' low halves.
+    assert_eq!(m.low.read_bytes(0, 0x100), Some(vec![0; 0x100]));
+}
+
+/// A 32-bit program's IStream: Seek's LARGE_INTEGER move is two stack
+/// slots (low half first), so Seek(0, STREAM_SEEK_SET, NULL) passes four
+/// arguments after `this`, which the stdcall method removes all of; with
+/// three it removed a slot of its caller's.
+#[test]
+fn a_32_bit_programs_stream_is_sought_with_its_move_in_two_slots() {
+    use crate::win32::nt6::testing::Calls;
+    const STREAM: u32 = 0x5000;
+    const READ: u64 = 0x7030;
+    const SEEK: u64 = 0x7050;
+    let ctx = ApiContext::default();
+    let mut m = Calls::new(Sparse::new(4));
+    m.write_u32(STREAM, 0x5100).unwrap();
+    for (slot, method) in [0x7000u32, 0x7010, 0x7020, READ as u32, 0x7040, SEEK as u32].iter().enumerate() {
+        m.write_u32(0x5100 + 4 * slot as u32, *method).unwrap();
+    }
+    assert_eq!(stream_bytes(&ctx, &mut m, STREAM.into()).as_deref(), Some(&Vec::new()));
+    assert_eq!(m.calls[0], (SEEK, vec![u64::from(STREAM), 0, 0, 0, 0]));
+    assert_eq!(m.calls[1].0, READ);
+    assert_eq!(m.calls[1].1.len(), 4, "Read(this, buffer, count, &read)");
+    // A 64-bit program's: the move in one register.
+    assert_eq!(seek_start_args(8), [0, 0, 0]);
 }
