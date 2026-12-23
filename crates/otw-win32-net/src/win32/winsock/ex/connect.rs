@@ -22,6 +22,8 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::*;
+use super::super::retry;
+use std::ops::ControlFlow;
 
 const STATUS_CONNECTION_REFUSED: u64 = 0xC000_0236;
 /// A connection no answer came for (`bind1246.c ra1575`
@@ -90,6 +92,11 @@ fn connect_status(error: u32) -> u64 {
 /// ConnectEx(socket, name, its length, data, its length, &sent,
 /// overlapped): FALSE.
 pub(super) fn connect_ex(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], count: usize) -> ApiOutcome {
+    connect_ex_timed(ctx, memory, args, count, &super::super::retry::Running::new())
+}
+
+/// `connect_ex`, the tries' pauses timed by `clock` (tests give theirs).
+pub(super) fn connect_ex_timed(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], count: usize, clock: &dyn super::super::retry::Clock) -> ApiOutcome {
     let (socket, overlapped) = (args[0], args[6]);
     let bound = {
         let shared = ctx.shared.borrow();
@@ -114,12 +121,17 @@ pub(super) fn connect_ex(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &
     if args[2] < 16 || read_sockaddr(memory, args[1]).is_none() {
         return error(ctx, WSAEFAULT, 0, count);
     }
-    // Started without waiting, the socket's own blocking mode kept.
-    let since = Instant::now();
-    let failed = loop {
+    // Started without waiting, the socket's own blocking mode kept; tried
+    // again, after pauses without the process's lock (#1736), while the
+    // host still has the port's last connection.
+    let failed = retry::until(ctx, clock, AGAIN, |waited| {
         let code = {
             let mut shared = ctx.shared.borrow_mut();
-            let entry = shared.ext.get_mut::<WinSockState>().entry(socket).unwrap();
+            // (Closed by another thread during a pause: the ConnectEx ends
+            // cancelled, as one under way does, `step`.)
+            let Some(entry) = shared.ext.get_mut::<WinSockState>().entry(socket) else {
+                return ControlFlow::Break(None);
+            };
             let nonblocking = std::mem::replace(&mut entry.nonblocking, true);
             let outcome = super::super::connect(&mut shared, memory, &args[..3], 0);
             let state = shared.ext.get_mut::<WinSockState>();
@@ -130,11 +142,12 @@ pub(super) fn connect_ex(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &
             }
             (outcome.value == SOCKET_ERROR && code != WSAEWOULDBLOCK).then_some(code)
         };
-        if !again(reused, code, since.elapsed()) {
-            break code.map(|code| (code, Instant::now()));
+        let closing = code.is_some() && retry::closing(ctx) && waited < retry::CLOSING;
+        if again(reused, code, waited) || closing {
+            return ControlFlow::Continue(());
         }
-        std::thread::sleep(AGAIN);
-    };
+        ControlFlow::Break(code.map(|code| (code, Instant::now())))
+    });
     let connect = Connect { failed, data: (args[3], args[4]) };
     pends(ctx, Op { socket, overlapped, kind: Kind::Connect(connect) }, 0, count)
 }

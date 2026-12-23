@@ -351,18 +351,12 @@ fn start_connect(address: SocketAddr) -> io::Result<(TcpStream, bool)> {
 /// before (`binds::pair_in_use`, #1575); one the host still has from the
 /// port's last connection (closing, the peer's ACK of its end not yet
 /// taken, as after DisconnectEx(TF_REUSE_SOCKET) on a loaded host) is
-/// waited out a little.
-fn connect_bound(from: SocketAddrV4, to: SocketAddrV4) -> io::Result<(TcpStream, bool)> {
-    const CLOSING: Duration = Duration::from_secs(2);
-    let deadline = std::time::Instant::now() + CLOSING;
-    loop {
-        match std::bound_tcp::connect(from.into(), to.into(), CONNECT_TIMEOUT) {
-            Err(error) if error.kind() == io::ErrorKind::AddrInUse && std::time::Instant::now() < deadline => {
-                std::thread::sleep(Duration::from_millis(5));
-            }
-            result => return result,
-        }
-    }
+/// waited out a little by the caller, without the process's lock
+/// (`retry`, #1736): `closing` says so.
+fn connect_bound(from: SocketAddrV4, to: SocketAddrV4, closing: &mut bool) -> io::Result<(TcpStream, bool)> {
+    let result = std::bound_tcp::connect(from.into(), to.into(), CONNECT_TIMEOUT);
+    *closing = result.as_ref().is_err_and(|error| error.kind() == io::ErrorKind::AddrInUse);
+    result
 }
 
 /// Where a stream socket bound before its connect connects from: the
@@ -491,6 +485,10 @@ pub struct WinSockState {
     selects: HashMap<u32, PendingSelect>,
     /// The program's path, as the firewall knows it.
     program: String,
+    /// The last connect failed because the host still had the bound
+    /// port's last connection to the peer (closing): tried again after a
+    /// pause without the lock (`retry`, #1736).
+    closing: bool,
 }
 
 impl fmt::Debug for WinSockState {
@@ -514,6 +512,7 @@ impl Default for WinSockState {
             inet_buffer: 0,
             selects: HashMap::new(),
             program: String::new(),
+            closing: false,
         }
     }
 }
@@ -775,8 +774,11 @@ fn dispatch_socket(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &String
     if name == "connect" {
         // (Before the machine has an address: waited for without the
         // process's lock, #1706.)
+        // (One from a port the host still has closing: tried again without
+        // the lock too, #1736.)
         let machine = address_wait::Running::new();
-        let outcome = address_wait::connect(ctx, memory, args[0], count, &machine, |ctx, memory| dispatch_once(ctx, memory, name, args, count))?;
+        let clock = retry::Running::new();
+        let outcome = address_wait::connect(ctx, memory, args[0], count, &machine, |ctx, memory| retry::connect(ctx, memory, &clock, |ctx, memory| dispatch_once(ctx, memory, name, args, count)))?;
         return Some(connect_waiting(ctx, memory, args, count, outcome));
     }
     let outcome = dispatch_once(ctx, memory, name, args, count);
@@ -1597,6 +1599,7 @@ fn connect(
     args: &[u32],
     count: usize,
 ) -> ApiOutcome {
+    shared.ext.get_mut::<WinSockState>().closing = false;
     let Some(address) = read_sockaddr(memory, args[1]) else {
         return fail(shared.ext.get_mut::<WinSockState>(), WSAEFAULT, count);
     };
@@ -1671,9 +1674,10 @@ fn connect(
         }
     }
     let from = connect_from(shared.ext.get_mut::<WinSockState>().entry(args[0]).unwrap(), kind);
+    let closing = &mut shared.ext.get_mut::<WinSockState>().closing;
     let result = match kind {
         SOCK_STREAM => match from {
-            Some(from) => connect_bound(from, address),
+            Some(from) => connect_bound(from, address, closing),
             None => start_connect(address.into()),
         }
         .map(|(stream, pending)| {
@@ -2304,6 +2308,7 @@ mod loopback; // (#1645)
 mod binds; // (#1575)
 pub(crate) mod unreachable; // (#1546)
 mod address_wait; // (#1706)
+mod retry; // (#1736)
 use self::share::Host;
 pub(crate) mod ex;
 

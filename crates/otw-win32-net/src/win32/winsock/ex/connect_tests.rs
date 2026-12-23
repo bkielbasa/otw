@@ -232,6 +232,56 @@ fn a_reused_sockets_connect_is_tried_again_while_its_old_connection_closes() {
     assert!(!again(true, None, Duration::ZERO));
 }
 
+/// A ConnectEx of socket `s` (bound to loopback) to a peer its port has a
+/// connection with in TIME_WAIT (Windows' WSAEADDRINUSE, `binds`), on the
+/// test's clock (a tenth of a second a pause): the pauses made, each
+/// without the process's lock, and how the OVERLAPPED ended.
+fn connect_in_use(p: &mut P, s: u32, reused: bool) -> (u32, Vec<bool>, u64) {
+    use crate::win32::winsock::WinSockState;
+    let own = p.name(s, false).unwrap();
+    let peer = SocketAddrV4::new([127, 0, 0, 3].into(), 7);
+    if reused {
+        // (As DisconnectEx(TF_REUSE_SOCKET) leaves it: bound, its name kept.)
+        let _ = super::connect::disconnected(&p.ctx, s, true);
+    }
+    // (As a port the program chose: OTW keeps Windows' record of its pairs.)
+    p.ctx.shared.borrow_mut().ext.get_mut::<WinSockState>().entry(s).unwrap().host_shared = true;
+    crate::win32::winsock::binds::closed_first(own, peer);
+    p.put_address(ADDRESS, peer);
+    let ov = p.fresh(0);
+    let clock = crate::win32::winsock::retry::tests::Steps::new(Duration::from_millis(100));
+    let released = {
+        let (_hold, _scope) = crate::win32::slow::testing::enter(&p.ctx, "ConnectEx");
+        let args = [s, ADDRESS, 16, TEXT, 0, N, ov];
+        let outcome = super::connect::connect_ex_timed(&p.ctx, &mut p.m, &args, 7, &clock);
+        assert_eq!(outcome.value, 0, "FALSE, pending");
+        crate::win32::slow::take_released()
+    };
+    p.pkt(ov, 1000, false);
+    let internal = p.internal(ov);
+    (clock.pauses.get(), released, internal)
+}
+
+/// A reused socket's ConnectEx the address is in use for tries again for
+/// `REUSED_WAIT` (1 s), pausing without the process's lock, then ends
+/// with STATUS_ADDRESS_ALREADY_EXISTS (#1736); a socket not reused ends
+/// so at once.
+#[test]
+fn a_reused_sockets_connect_ex_pauses_without_the_lock() {
+    if !outbound_sockets_permitted() {
+        return;
+    }
+    let mut p = P::new(false);
+    let s = p.socket(1, 0x53);
+    p.bind(s, SocketAddrV4::new([127, 0, 0, 1].into(), 0));
+    assert_eq!(connect_in_use(&mut p, s, true), (10, vec![true; 10], 0xC000_020A));
+    close(&mut p, s);
+    let s = p.socket(1, 0x53);
+    p.bind(s, SocketAddrV4::new([127, 0, 0, 1].into(), 0));
+    assert_eq!(connect_in_use(&mut p, s, false), (0, vec![], 0xC000_020A));
+    close(&mut p, s);
+}
+
 #[test]
 fn connectex_and_disconnectex_end_as_on_windows_32() {
     if outbound_sockets_permitted() {
