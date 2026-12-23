@@ -117,19 +117,25 @@ fn bars_of(ctx: &ApiContext, list: u32) -> [(i32, i32, u32, i32); 2] {
 /// #1300). Nothing is
 /// left over between steps. LVM_GETTOPINDEX is a report's first row;
 /// LVM_GETORIGIN in a report or a list view FALSE in version 5, in
-/// version 6 how far across and down it is in pixels. Where OTW's row or
-/// column is not Windows' the block is set aside; where Windows went to
-/// its last place, OTW goes to its own.
+/// version 6 how far across and down it is in pixels. Each list's row
+/// (report) or column (list view) and item 0's and 1's bounds are
+/// Windows', none set aside (#1301: Arial 20's report rows of 33 and 36
+/// are its tmHeight of 32 and 1 or 4, `ListFont::row_height`; version 6's
+/// list columns of 208 and 224 sixteen of its average 12 and the images,
+/// `ListFont::column_base`); where Windows went to its last place, OTW
+/// goes to its own.
 #[test]
 fn lvm_scroll_moves_as_on_windows() {
+    // Every step of all 72 lists (none set aside since #1301).
+    const CHECKED: usize = 3420;
     let mut wrong = Vec::new();
-    let (mut checked, mut aside) = (0, 0);
+    let (mut checked, mut rows) = (0, 0);
     for (oracle, v6) in [(include_str!("../../testdata/lv1275-windows.txt"), false), (include_str!("../../testdata/lv1275v6-windows.txt"), true)] {
         let (ctx, mut program, first) = program_list(4, 0);
         let program = &mut program;
         ctx.shared.borrow_mut().uxtheme.themed = v6;
         ctx.shared.borrow_mut().gui.window_mut(first).unwrap().visible = false;
-        let (mut name, mut view, mut font, mut images, mut skip) = (String::new(), 0, String::new(), 0, false);
+        let (mut name, mut view, mut font, mut images) = (String::new(), 0, String::new(), 0);
         let (mut lv, mut before_ours, mut before_theirs, mut last_kind) = (0, [0; 2], [0; 2], String::new());
         let (mut made_ours, mut made_theirs) = (0, 0);
         for line in oracle.lines() {
@@ -145,17 +151,24 @@ fn lvm_scroll_moves_as_on_windows() {
                 };
                 let probe = make(&ctx, program, view, &font, images);
                 let ours = unit_of(&ctx, probe, view);
-                ctx.shared.borrow_mut().gui.window_mut(probe).unwrap().visible = false;
-                // (Aside: Arial 20's report rows and version 6's list
-                // columns with images are not Windows' size, #1301.)
-                skip = ours != theirs;
-                if skip {
-                    aside += 1;
-                    wrong.push(format!("version 6 {v6}, {name}: row or column {ours} for {theirs} (aside)"));
+                // Item 0's and 1's bounds in a report and a list view are
+                // Windows' too (#1301: Arial 20's report rows of 33 and 36,
+                // version 6's list columns of 208 and 224 with images).
+                if matches!(view, LVS_REPORT | LVS_LIST) {
+                    let n: Vec<i32> = numbers.split(|c: char| !(c.is_ascii_digit() || c == '-')).filter_map(|s| s.parse().ok()).collect();
+                    for item in 0..2 {
+                        let want = (n[1 + 5 * item], n[2 + 5 * item], n[3 + 5 * item], n[4 + 5 * item]);
+                        let got = item_rects(&ctx, program, probe, item).map(|r| (r.bounds.left, r.bounds.top, r.bounds.right, r.bounds.bottom));
+                        if got != Some(want) {
+                            wrong.push(format!("version 6 {v6}, {name}: item {item} at {got:?} for {want:?}"));
+                        }
+                    }
                 }
-                continue;
-            }
-            if skip {
+                ctx.shared.borrow_mut().gui.window_mut(probe).unwrap().visible = false;
+                if ours != theirs {
+                    wrong.push(format!("version 6 {v6}, {name}: row or column {ours} for {theirs}"));
+                }
+                rows += 1;
                 continue;
             }
             let Some(step) = parse(line) else { continue };
@@ -245,9 +258,8 @@ fn lvm_scroll_moves_as_on_windows() {
             checked += 1;
         }
     }
-    let (set_aside, wrong): (Vec<String>, Vec<String>) = wrong.into_iter().partition(|w| w.ends_with("(aside)"));
     assert!(wrong.is_empty(), "{} of {checked} wrong:\n{}", wrong.len(), wrong.join("\n"));
-    assert!(checked >= 2700 && aside <= 9, "{checked} checked, {aside} blocks aside:\n{}", set_aside.join("\n"));
+    assert!(checked >= CHECKED && rows == 72, "{checked} steps and {rows} lists checked");
 }
 
 /// #1275: a list view's columns for every dx from 3 columns and 3 pixels
