@@ -299,6 +299,82 @@ pub fn drive_space(letter: u8) -> Option<(u64, u64, u32)> {
     crate::platform::load::disk_space(&root.to_string_lossy())
 }
 
+/// The NT device a drive letter's volume is (`\Device\HarddiskVolume1`
+/// for C:, 2 for D:, ...): what an NT path starts with
+/// (`procs::api::device_path`) and QueryDosDevice names (#1410).
+pub fn volume_device(letter: u8) -> String {
+    format!("\\Device\\HarddiskVolume{}", u32::from(letter.to_ascii_uppercase().saturating_sub(b'C')) + 1)
+}
+
+/// What QueryDosDevice says of `name` (#1410, view1409.c's `mapped1410
+/// dosdevice` line): a drive there is (`C:`, `c:`) its volume's device
+/// (`volume_device`); a drive's root (`C:\`) ERROR_INVALID_HANDLE; any
+/// other name ERROR_FILE_NOT_FOUND.
+pub fn dos_device(name: &[u16]) -> Result<String, u32> {
+    let letter = match name {
+        [letter, colon, ..] if *colon == u16::from(b':') && *letter < 0x80 && (*letter as u8).is_ascii_alphabetic() => (*letter as u8).to_ascii_uppercase(),
+        _ => return Err(2),
+    };
+    if drive_letters() & 1 << (letter - b'A') == 0 {
+        return Err(2);
+    }
+    match &name[2..] {
+        [] => Ok(volume_device(letter)),
+        [slash] if *slash == u16::from(b'\\') => Err(6),
+        _ => Err(2),
+    }
+}
+
+/// QueryDosDevice(name, buffer, characters), A or W: the device and two
+/// NULs (a list of one), the characters stored; a buffer too short for
+/// them is 0 and ERROR_INSUFFICIENT_BUFFER, the device and one NUL
+/// written when they fit, else nothing (measured, #1410; the A function's
+/// short buffer as the W one's).
+/// (No name, the list of every device, is not given.)
+pub fn query_dos_device(ctx: &crate::win32::ApiContext, memory: &mut dyn crate::win32::GuestMemory, name: u32, buffer: u32, room: u32, wide: bool) -> u32 {
+    let fail = |code: u32| {
+        ctx.shared.borrow_mut().last_error = code;
+        0
+    };
+    let asked: Vec<u16> = if wide {
+        crate::win32::unicode::read_wstr(memory, name)
+    } else {
+        let mut bytes = Vec::new();
+        while name != 0 && bytes.len() < 260 {
+            match memory.read_bytes(name + bytes.len() as u32, 1).and_then(|b| b.first().copied()) {
+                Some(0) | None => break,
+                Some(byte) => bytes.push(byte),
+            }
+        }
+        crate::win32::unicode::ansi_to_wide(&bytes)
+    };
+    if name == 0 {
+        return fail(2);
+    }
+    let device = match dos_device(&asked) {
+        Ok(device) => device,
+        Err(code) => return fail(code),
+    };
+    let mut units: Vec<u16> = device.encode_utf16().collect();
+    let length = units.len() as u32;
+    // Room for the name and one NUL: those written, and still 0.
+    let nuls = room.saturating_sub(length).min(2);
+    if nuls == 0 {
+        return fail(122);
+    }
+    units.extend((0..nuls).map(|_| 0));
+    if wide {
+        let bytes: Vec<u8> = units.iter().flat_map(|u| u.to_le_bytes()).collect();
+        let _ = memory.write_bytes(buffer, &bytes);
+    } else {
+        let _ = memory.write_bytes(buffer, &[device.as_bytes(), &[0, 0][..nuls as usize]].concat());
+    }
+    if nuls < 2 {
+        return fail(122);
+    }
+    length + 2
+}
+
 /// The drive letter a root path names (`C:\`, `d:`), its first byte (a
 /// unit, wide); C: for none or a path without one.
 pub fn root_letter(memory: &mut dyn crate::win32::GuestMemory, va: u32, wide: bool) -> u8 {

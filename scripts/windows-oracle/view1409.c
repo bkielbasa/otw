@@ -11,6 +11,9 @@
  * cl /nologo /W3 /MT view1409.c */
 #define _CRT_SECURE_NO_WARNINGS
 #include <windows.h>
+#include <winternl.h>
+#include <wchar.h>
+#include <wctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -188,7 +191,13 @@ static void many(const char *kind, HANDLE mapping) {
     printf("many %s: mapped %d on64k %d same-granule %d unmapped %d\n", kind, mapped, aligned, same_granule, unmapped);
 }
 
-int main(void) {
+static int child1410(void);
+static void round1410(const char *program);
+
+int main(int argc, char **argv) {
+    if (argc > 1 && strcmp(argv[1], "child1410") == 0) {
+        return child1410();
+    }
     char path[MAX_PATH];
     GetTempPathA(MAX_PATH, path);
     strcat(path, "view1409.bin");
@@ -232,5 +241,415 @@ int main(void) {
     CloseHandle(file_mapping);
     CloseHandle(file);
     DeleteFileA(path);
+    round1410(argv[0]);
     return 0;
+}
+
+/* ── Round #1410: the name of what is mapped at an address ──────────────
+ * GetMappedFileNameW/A (K32) and NtQueryVirtualMemory's
+ * MemoryMappedFilenameInformation (class 2) for an address in the
+ * program's image (headers, code, data, its last byte, past it), in
+ * kernel32 and ntdll, in a file view (base, middle, last byte, a view at
+ * an offset), in a paging-file view (unnamed and named), in private
+ * memory, the heap, the stack, at a free address, at 0 and at the top of
+ * the address space; the buffer's size (0, 1, 2, the name's length, one
+ * more); another process (a child of this program) through a handle with
+ * every right and through handles of fewer rights; an invalid handle;
+ * QueryDosDevice of the drive letters, to tell what device a name starts
+ * with.
+ *
+ * A name is printed as its shape, never as the runner's own path: the
+ * device as `<X:>` when it is what QueryDosDevice(X:) names, then the
+ * rest `=w32` when it is the Win32 path's rest (after `X:`) exactly,
+ * `~w32` when only up to case, else the rest itself (only for system
+ * files); `tail NAME` the last part. */
+
+typedef DWORD(WINAPI *mapped_w_fn)(HANDLE, LPVOID, LPWSTR, DWORD);
+typedef DWORD(WINAPI *mapped_a_fn)(HANDLE, LPVOID, LPSTR, DWORD);
+typedef LONG(NTAPI *query_vm_fn)(HANDLE, PVOID, int, PVOID, SIZE_T, PSIZE_T);
+static mapped_w_fn mapped_w;
+static mapped_a_fn mapped_a;
+static query_vm_fn query_vm;
+
+/* The device path's shape against `win32`, the Win32 path it should be
+ * (NULL: the rest printed as it is). */
+static void shape(const wchar_t *nt, size_t chars, const wchar_t *win32) {
+    wchar_t name[600], device[600], letter[3] = L"A:";
+    if (chars >= 599) chars = 599;
+    wmemcpy(name, nt, chars);
+    name[chars] = 0;
+    DWORD drives = GetLogicalDrives();
+    for (int i = 0; i < 26; i++) {
+        if (!(drives & (1u << i))) continue;
+        letter[0] = (wchar_t)(L'A' + i);
+        DWORD n = QueryDosDeviceW(letter, device, 600);
+        size_t length = n ? wcslen(device) : 0;
+        if (length && wcsncmp(name, device, length) == 0 && (name[length] == L'\\' || name[length] == 0)) {
+            const wchar_t *rest = name + length;
+            printf(" <%ls>", letter);
+            if (win32 && towupper(win32[0]) == letter[0] && win32[1] == L':' && wcscmp(rest, win32 + 2) == 0) {
+                printf("=w32");
+            } else if (win32 && towupper(win32[0]) == letter[0] && win32[1] == L':' && _wcsicmp(rest, win32 + 2) == 0) {
+                printf("~w32");
+            } else if (!win32) {
+                printf("%ls", rest);
+            } else {
+                printf("other");
+            }
+            const wchar_t *slash = wcsrchr(name, L'\\');
+            printf(" tail %ls", slash ? slash + 1 : name);
+            return;
+        }
+    }
+    printf(" no-drive %.8ls", name);
+}
+
+/* W, A and Nt for `at` in `process`; `win32` what the name should be. */
+static void names1410(const char *label, HANDLE process, void *at, const wchar_t *win32) {
+    static wchar_t w[600];
+    static char a[600];
+    static BYTE nt[0x1000];
+    wmemset(w, 0x2A, 600);
+    memset(a, 0x2A, sizeof a);
+    SetLastError(0);
+    DWORD n = mapped_w(process, at, w, 600);
+    printf("; %s w %lu err %lu", label, n, GetLastError());
+    if (n) shape(w, n, win32);
+    SetLastError(0);
+    DWORD na = mapped_a(process, at, a, 600);
+    printf(" a %lu err %lu", na, GetLastError());
+    if (na && n) printf(" same-length %d", na == n);
+    SIZE_T got = 0x5555;
+    memset(nt, 0xCC, sizeof nt);
+    LONG s = query_vm(process, at, 2, nt, sizeof nt, &got);
+    printf(" nt 0x%08lX", (unsigned long)s);
+    if (s == 0) {
+        UNICODE_STRING *u = (UNICODE_STRING *)nt;
+        printf(" same %d", n && u->Length == 2 * n && wmemcmp(u->Buffer, w, n) == 0);
+    } else if (got == 0x5555) {
+        printf(" returned untouched");
+    } else {
+        printf(" returned %lld", (long long)got);
+    }
+}
+
+/* Each buffer size for `at` (this process): what is returned, the error,
+ * how many characters were written before the first untouched one, where
+ * the first NUL is (-1: none in the written ones). */
+static void sizes1410(const char *label, void *at) {
+    static wchar_t w[600];
+    static char a[600];
+    wchar_t whole[600];
+    DWORD length = mapped_w(GetCurrentProcess(), at, whole, 600);
+    printf("sizes %s: length L", label);
+    DWORD list[] = {0, 1, 2, 3, length - 1, length, length + 1};
+    for (int i = 0; i < 7; i++) {
+        /* Sizes and counts from 4 on are told against the length L. */
+        long against = i < 4 ? 0 : (long)length;
+        const char *l = i < 4 ? "" : "L";
+        wmemset(w, 0x2A, 600);
+        memset(a, 0x2A, sizeof a);
+        SetLastError(0);
+        DWORD n = mapped_w(GetCurrentProcess(), at, w, list[i]);
+        DWORD e = GetLastError();
+        int written = 0, nul = -1;
+        while (written < 600 && w[written] != 0x2A) {
+            if (w[written] == 0 && nul < 0) nul = written;
+            written++;
+        }
+        printf("; size %s%+ld w %s%+ld err %lu written %s%+ld nul ", l, (long)list[i] - against, n >= 4 ? "L" : "", (long)n - (n >= 4 ? (long)length : 0), e, l,
+               written - against);
+        if (nul < 0) printf("none"); else printf("%s%+ld", l, nul - against);
+        SetLastError(0);
+        n = mapped_a(GetCurrentProcess(), at, a, list[i]);
+        e = GetLastError();
+        written = 0, nul = -1;
+        while (written < 600 && a[written] != 0x2A) {
+            if (a[written] == 0 && nul < 0) nul = written;
+            written++;
+        }
+        printf(" a %s%+ld err %lu written %s%+ld nul ", n >= 4 ? "L" : "", (long)n - (n >= 4 ? (long)length : 0), e, l, written - against);
+        if (nul < 0) printf("none"); else printf("%s%+ld", l, nul - against);
+    }
+    /* Nt: the size of the head alone, the name without its NUL, exact. */
+    static BYTE nt[0x1000];
+    SIZE_T head = sizeof(UNICODE_STRING), needed = head + 2 * length + 2;
+    SIZE_T tries[] = {head - 1, head, needed - 2, needed - 1, needed};
+    for (int i = 0; i < 5; i++) {
+        SIZE_T got = 0x5555;
+        memset(nt, 0xCC, sizeof nt);
+        LONG s = query_vm(GetCurrentProcess(), at, 2, nt, tries[i], &got);
+        UNICODE_STRING *u = (UNICODE_STRING *)nt;
+        printf("; nt %s%lld 0x%08lX returned %s%lld", i < 2 ? "head" : "needed", (long long)tries[i] - (long long)(i < 2 ? head : needed), (unsigned long)s,
+               got == 0x5555 ? "untouched" : "needed", got == 0x5555 ? 0 : (long long)got - (long long)needed);
+        if (s == 0 || s == (LONG)0x80000005) {
+            printf(" length %d max %d buffer-after-head %d", u->Length == 0xCCCC ? -1 : (int)u->Length - (int)(2 * length),
+                   u->MaximumLength == 0xCCCC ? -1 : (int)u->MaximumLength - (int)(2 * length), (BYTE *)u->Buffer == nt + head);
+        }
+    }
+    /* What a buffer too short for the name gets in it: Length and
+     * MaximumLength as they are, whether the text is the name's start and
+     * how many bytes after it are zero or untouched. */
+    SIZE_T shorts[] = {head + 1, head + 2, head + 3, head + 4, head + 5, head + 8, head + 9, needed - 4, needed - 3};
+    for (int i = 0; i < 9; i++) {
+        SIZE_T got = 0x5555;
+        memset(nt, 0xCC, sizeof nt);
+        LONG s = query_vm(GetCurrentProcess(), at, 2, nt, shorts[i], &got);
+        UNICODE_STRING *u = (UNICODE_STRING *)nt;
+        if (i < 7) printf("; short head+%lld", (long long)(shorts[i] - head)); else printf("; short needed-%lld", (long long)(needed - shorts[i]));
+        printf(" 0x%08lX", (unsigned long)s);
+        if (u->Length == 0xCCCC) {
+            printf(" untouched");
+            continue;
+        }
+        BYTE *text = nt + head;
+        int same = memcmp(text, whole, u->Length) == 0, zeros = 0;
+        for (BYTE *b = text + u->Length; b < nt + sizeof nt && *b == 0; b++) zeros++;
+        /* From needed-4 on, Length and MaximumLength against 2 L. */
+        long against = i < 7 ? 0 : (long)(2 * length);
+        printf(" length %s%+ld max %s%+ld text-same %d zeros-after %d", i < 7 ? "" : "2L", (long)u->Length - against, i < 7 ? "" : "2L",
+               (long)u->MaximumLength - against, same, zeros);
+    }
+    /* Around the device's own name (D the length of `\Device\X`, the part
+     * before the third backslash): is that where a short buffer starts to
+     * get the name's start? */
+    {
+        int device = 0, slashes = 0;
+        while (device < (int)length && !(whole[device] == L'\\' && ++slashes == 3)) device++;
+        int list[] = {-4, -2, -1, 0, 1, 2, 3, 4, 6, 8};
+        for (int i = 0; i < 10; i++) {
+            SIZE_T size = head + 2 * device + list[i];
+            SIZE_T got = 0x5555;
+            memset(nt, 0xCC, sizeof nt);
+            LONG s = query_vm(GetCurrentProcess(), at, 2, nt, size, &got);
+            UNICODE_STRING *u = (UNICODE_STRING *)nt;
+            printf("; device head+2D%+d 0x%08lX", list[i], (unsigned long)s);
+            if (u->Length == 0xCCCC) {
+                printf(" untouched");
+                continue;
+            }
+            int zeros = 0;
+            for (BYTE *b = nt + head + u->Length; b < nt + sizeof nt && *b == 0; b++) zeros++;
+            printf(" length 2D%+ld max 2D%+ld text-same %d zeros-after %d", (long)u->Length - 2 * device, (long)u->MaximumLength - 2 * device,
+                   memcmp(nt + head, whole, u->Length) == 0, zeros);
+        }
+    }
+    printf("\n");
+}
+
+static int child1410(void) {
+    HANDLE shared = OpenFileMappingA(FILE_MAP_ALL_ACCESS, FALSE, "Local\\view1410sh");
+    HANDLE ready = OpenEventA(EVENT_MODIFY_STATE, FALSE, "Local\\view1410ready");
+    HANDLE quit = OpenEventA(SYNCHRONIZE, FALSE, "Local\\view1410quit");
+    if (!shared || !ready || !quit) return 3;
+    void **slots = MapViewOfFile(shared, FILE_MAP_WRITE, 0, 0, 0x100);
+    char path[MAX_PATH];
+    GetTempPathA(MAX_PATH, path);
+    strcat(path, "view1410c.bin");
+    HANDLE file = CreateFileA(path, GENERIC_READ | GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    static char bytes[0x20000];
+    DWORD written;
+    WriteFile(file, bytes, sizeof bytes, &written, NULL);
+    HANDLE mapping = CreateFileMappingA(file, NULL, PAGE_READONLY, 0, 0, NULL);
+    slots[0] = MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, 0);
+    slots[1] = VirtualAlloc(NULL, 0x1000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+    slots[2] = GetModuleHandleW(NULL);
+    HANDLE paging = CreateFileMappingA(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, 0x10000, NULL);
+    slots[3] = MapViewOfFile(paging, FILE_MAP_READ, 0, 0, 0);
+    SetEvent(ready);
+    WaitForSingleObject(quit, 60000);
+    UnmapViewOfFile(slots[0]);
+    UnmapViewOfFile(slots[3]);
+    CloseHandle(mapping);
+    CloseHandle(paging);
+    CloseHandle(file);
+    DeleteFileA(path);
+    return 0;
+}
+
+static void round1410(const char *program) {
+    HMODULE k32 = GetModuleHandleA("kernel32.dll"), ntdll = GetModuleHandleA("ntdll.dll");
+    mapped_w = (mapped_w_fn)GetProcAddress(k32, "K32GetMappedFileNameW");
+    mapped_a = (mapped_a_fn)GetProcAddress(k32, "K32GetMappedFileNameA");
+    query_vm = (query_vm_fn)GetProcAddress(ntdll, "NtQueryVirtualMemory");
+    if (!mapped_w || !mapped_a || !query_vm) {
+        printf("mapped1410: functions missing\n");
+        return;
+    }
+    /* What each drive letter names. */
+    printf("mapped1410 dosdevice:");
+    static const char *asked[] = {"C:", "c:", "C:\\", "C", "Q:"};
+    for (int i = 0; i < 5; i++) {
+        wchar_t w[300], wide_name[8];
+        char a[300];
+        MultiByteToWideChar(CP_ACP, 0, asked[i], -1, wide_name, 8);
+        wmemset(w, 0x2A, 300);
+        SetLastError(0);
+        DWORD n = QueryDosDeviceW(wide_name, w, 300);
+        DWORD e = GetLastError();
+        printf("; %s w %s%lu err %lu", asked[i], n ? "len+" : "", n ? n - (DWORD)wcslen(w) : 0, e);
+        if (n) {
+            wchar_t digits[300];
+            int shaped = swscanf(w, L"\\Device\\HarddiskVolume%[0-9]", digits) == 1;
+            printf(" %s second-nul %d", shaped ? "\\Device\\HarddiskVolume<N>" : "other", w[wcslen(w) + 1] == 0);
+        }
+        memset(a, 0x2A, sizeof a);
+        SetLastError(0);
+        n = QueryDosDeviceA(asked[i], a, 300);
+        printf(" a %s%lu err %lu", n ? "len+" : "", n ? n - (DWORD)strlen(a) : 0, GetLastError());
+    }
+    {
+        wchar_t w[300];
+        DWORD full = QueryDosDeviceW(L"C:", w, 300);
+        DWORD tries[] = {0, 1, full - 2, full - 1, full};
+        for (int i = 0; i < 5; i++) {
+            wmemset(w, 0x2A, 300);
+            SetLastError(0);
+            DWORD n = QueryDosDeviceW(L"C:", w, tries[i]);
+            DWORD e = GetLastError();
+            int written = 0;
+            while (written < 300 && w[written] != 0x2A) written++;
+            printf("; C: size %s%ld w %lu err %lu written %s%d", i < 2 ? "" : "full", (long)tries[i] - (long)(i < 2 ? 0 : full), n, e, i < 2 ? "" : "full",
+                   written - (int)(i < 2 ? 0 : full));
+        }
+    }
+    printf("\n");
+
+    wchar_t exe[MAX_PATH], k32_path[MAX_PATH], ntdll_path[MAX_PATH];
+    GetModuleFileNameW(NULL, exe, MAX_PATH);
+    GetModuleFileNameW(k32, k32_path, MAX_PATH);
+    GetModuleFileNameW(ntdll, ntdll_path, MAX_PATH);
+    BYTE *base = (BYTE *)GetModuleHandleW(NULL);
+    IMAGE_NT_HEADERS *headers = (IMAGE_NT_HEADERS *)(base + ((IMAGE_DOS_HEADER *)base)->e_lfanew);
+    DWORD image_size = headers->OptionalHeader.SizeOfImage;
+    static int data_word = 1;
+    HANDLE me = GetCurrentProcess();
+    printf("mapped1410 image:");
+    names1410("base", me, base, exe);
+    names1410("code", me, base + headers->OptionalHeader.AddressOfEntryPoint, exe);
+    names1410("data", me, &data_word, exe);
+    names1410("last", me, base + image_size - 1, exe);
+    names1410("past", me, base + image_size, exe);
+    names1410("kernel32", me, k32, NULL);
+    names1410("kernel32 code", me, (BYTE *)GetProcAddress(k32, "GetTickCount"), NULL);
+    names1410("ntdll", me, ntdll, NULL);
+    printf("; w32 kernel32 %s", wcsstr(k32_path, L"\\") ? "" : "no-slash");
+    printf("\n");
+
+    wchar_t path[MAX_PATH];
+    GetTempPathW(MAX_PATH, path);
+    wcscat(path, L"view1410.bin");
+    wchar_t long_path[MAX_PATH];
+    GetLongPathNameW(path, long_path, MAX_PATH);
+    HANDLE file = CreateFileW(path, GENERIC_READ | GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    static char bytes[0x30000];
+    DWORD written;
+    WriteFile(file, bytes, sizeof bytes, &written, NULL);
+    GetLongPathNameW(path, long_path, MAX_PATH);
+    HANDLE mapping = CreateFileMappingW(file, NULL, PAGE_READWRITE, 0, 0, NULL);
+    BYTE *v = MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, 0);
+    BYTE *at_offset = MapViewOfFile(mapping, FILE_MAP_READ, 0, 0x10000, 0x10000);
+    HANDLE paging = CreateFileMappingW(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, 0x10000, NULL);
+    BYTE *pv = MapViewOfFile(paging, FILE_MAP_READ, 0, 0, 0);
+    HANDLE named = CreateFileMappingW(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, 0x10000, L"Local\\view1410named");
+    BYTE *nv = MapViewOfFile(named, FILE_MAP_READ, 0, 0, 0);
+    BYTE *private_memory = VirtualAlloc(NULL, 0x1000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+    BYTE *reserved = VirtualAlloc(NULL, 0x10000, MEM_RESERVE, PAGE_NOACCESS);
+    char *heap = malloc(64);
+    int local = 0;
+    BYTE *free_at = (BYTE *)free_address(0x10000);
+    printf("mapped1410 views:");
+    names1410("file base", me, v, long_path);
+    names1410("file mid", me, v + 0x8010, long_path);
+    names1410("file last", me, v + 0x2FFFF, long_path);
+    names1410("file offset", me, at_offset, long_path);
+    names1410("file offset mid", me, at_offset + 0x1234, long_path);
+    names1410("paging", me, pv, NULL);
+    names1410("named paging", me, nv, NULL);
+    names1410("private", me, private_memory, NULL);
+    names1410("reserved", me, reserved, NULL);
+    names1410("heap", me, heap, NULL);
+    names1410("stack", me, &local, NULL);
+    names1410("free", me, free_at, NULL);
+    names1410("null", me, NULL, NULL);
+    names1410("top", me, (void *)(~(ULONG_PTR)0 - 0xFFFF), NULL);
+    names1410("invalid handle", NULL, v, long_path);
+    names1410("bad handle", (HANDLE)(ULONG_PTR)0x1234, v, long_path);
+    printf("\n");
+    sizes1410("file", v);
+    sizes1410("image", base);
+    free(heap);
+
+    /* Another process: a child of this program. */
+    HANDLE shared = CreateFileMappingA(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, 0x100, "Local\\view1410sh");
+    HANDLE ready = CreateEventA(NULL, TRUE, FALSE, "Local\\view1410ready");
+    HANDLE quit = CreateEventA(NULL, TRUE, FALSE, "Local\\view1410quit");
+    void **slots = MapViewOfFile(shared, FILE_MAP_READ, 0, 0, 0x100);
+    char command[MAX_PATH + 32];
+    char self[MAX_PATH];
+    GetModuleFileNameA(NULL, self, MAX_PATH);
+    (void)program;
+    sprintf(command, "\"%s\" child1410", self);
+    STARTUPINFOA startup = {sizeof startup};
+    PROCESS_INFORMATION child;
+    printf("mapped1410 other:");
+    if (!CreateProcessA(NULL, command, NULL, NULL, FALSE, 0, NULL, NULL, &startup, &child) || WaitForSingleObject(ready, 30000) != WAIT_OBJECT_0) {
+        printf(" child err %lu\n", GetLastError());
+        return;
+    }
+    wchar_t child_temp[MAX_PATH], child_file[MAX_PATH];
+    GetTempPathW(MAX_PATH, child_temp);
+    wcscat(child_temp, L"view1410c.bin");
+    GetLongPathNameW(child_temp, child_file, MAX_PATH);
+    printf(" same-image-base %d", slots[2] == (void *)base);
+    names1410("image", child.hProcess, slots[2], exe);
+    names1410("image code", child.hProcess, (BYTE *)slots[2] + headers->OptionalHeader.AddressOfEntryPoint, exe);
+    names1410("kernel32", child.hProcess, k32, NULL);
+    names1410("file", child.hProcess, slots[0], child_file);
+    names1410("file mid", child.hProcess, (BYTE *)slots[0] + 0x8010, child_file);
+    names1410("paging", child.hProcess, slots[3], NULL);
+    names1410("private", child.hProcess, slots[1], NULL);
+    names1410("free", child.hProcess, free_at, NULL);
+    static const struct {
+        const char *name;
+        DWORD rights;
+    } handles[] = {
+        {"limited", PROCESS_QUERY_LIMITED_INFORMATION},
+        {"query", PROCESS_QUERY_INFORMATION},
+        {"vm-read", PROCESS_VM_READ},
+        {"query+vm-read", PROCESS_QUERY_INFORMATION | PROCESS_VM_READ},
+        {"synchronize", SYNCHRONIZE},
+    };
+    for (int i = 0; i < 5; i++) {
+        HANDLE h = OpenProcess(handles[i].rights, FALSE, child.dwProcessId);
+        char label[64];
+        sprintf(label, "%s image", handles[i].name);
+        names1410(label, h, slots[2], exe);
+        sprintf(label, "%s file", handles[i].name);
+        names1410(label, h, slots[0], child_file);
+        CloseHandle(h);
+    }
+    SetEvent(quit);
+    WaitForSingleObject(child.hProcess, 30000);
+    DWORD code = 0;
+    GetExitCodeProcess(child.hProcess, &code);
+    names1410("exited image", child.hProcess, slots[2], exe);
+    printf("; child exit %lu\n", code);
+    CloseHandle(child.hProcess);
+    CloseHandle(child.hThread);
+    UnmapViewOfFile(slots);
+    CloseHandle(shared);
+    CloseHandle(ready);
+    CloseHandle(quit);
+    UnmapViewOfFile(v);
+    UnmapViewOfFile(at_offset);
+    UnmapViewOfFile(pv);
+    UnmapViewOfFile(nv);
+    CloseHandle(mapping);
+    CloseHandle(paging);
+    CloseHandle(named);
+    VirtualFree(private_memory, 0, MEM_RELEASE);
+    VirtualFree(reserved, 0, MEM_RELEASE);
+    CloseHandle(file);
+    DeleteFileW(path);
 }

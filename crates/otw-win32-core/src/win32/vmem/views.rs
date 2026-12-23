@@ -428,48 +428,6 @@ pub fn file_name(ctx: &ApiContext, address: u32) -> Result<String, u32> {
     }
 }
 
-/// NtQueryVirtualMemory(MemoryMappedFilenameInformation) for `address`
-/// into `buffer` (`length` bytes, the size needed or written to
-/// `returned`): a UNICODE_STRING followed by its text and a NUL, the
-/// status. Measured (`vq1378.c`): too short for the text
-/// STATUS_BUFFER_OVERFLOW, too short for the UNICODE_STRING (0 bytes)
-/// STATUS_INFO_LENGTH_MISMATCH, each telling the size needed; a view of
-/// the paging file STATUS_FILE_INVALID, memory that is no view
-/// STATUS_INVALID_ADDRESS, the size untouched, but for a 32-bit program,
-/// told 8 more than its buffer (WOW64's answer, measured with a 4 KiB one).
-pub fn mapped_file_name_information(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32, buffer: u32, length: u32, returned: u32) -> u32 {
-    let width = memory.ptr_size();
-    let head = 2 * width;
-    let name = match file_name(ctx, address) {
-        Ok(name) => name,
-        Err(status) => {
-            if width == 4 && returned != 0 {
-                let _ = memory.write_u32(returned, length.saturating_add(8));
-            }
-            return status;
-        }
-    };
-    let text: Vec<u16> = name.encode_utf16().collect();
-    let bytes = 2 * text.len() as u32;
-    let needed = head + bytes + 2;
-    if returned != 0 {
-        let _ = memory.write_ptr(returned, u64::from(needed));
-    }
-    if length < head {
-        return 0xC000_0004; // STATUS_INFO_LENGTH_MISMATCH
-    }
-    if length < needed {
-        return 0x8000_0005; // STATUS_BUFFER_OVERFLOW
-    }
-    let _ = memory.write_u32(buffer, bytes | (bytes + 2) << 16);
-    if width == 8 {
-        let _ = memory.write_u32(buffer + 4, 0);
-    }
-    let _ = memory.write_ptr(buffer + width, u64::from(buffer + head));
-    crate::win32::unicode::write_wide(memory, buffer + head, &text, true);
-    0
-}
-
 /// The NT path (`\Device\HarddiskVolume1\...`) of the file open as
 /// `handle`, if OTW knows its path.
 pub fn nt_path_of_file(ctx: &ApiContext, handle: u32) -> Option<String> {

@@ -754,7 +754,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "NtQueryVirtualMemory" => {
             // (process, address, class, buffer, length, &returned)
             if arg(2) == 2 {
-                return ok(crate::win32::vmem::views::mapped_file_name_information(ctx, memory, p(1), p(3), p(4), p(5)).into());
+                use crate::win32::vmem::mapped_name;
+                let name = mapped_name::of_process(ctx, memory, arg(0), arg(1));
+                return ok(mapped_name::information(memory, name, p(3), p(4), p(5)).into());
             }
             if arg(2) != 0 {
                 return ok(STATUS_INVALID_INFO_CLASS);

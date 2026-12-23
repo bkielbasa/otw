@@ -195,7 +195,10 @@ fn nt_query_virtual_memory_answers_about_the_process_its_handle_names() {
     assert_eq!(memory.read_u32(0x3000 + 32), Some(0x1_0000), "State: MEM_FREE, here");
     // Too short a buffer; another class.
     assert_eq!(query(&mut memory, u64::from(process), 0, 0x20), super::STATUS_INFO_LENGTH_MISMATCH);
-    assert_eq!(query(&mut memory, u64::from(process), 2, 0x30), super::STATUS_INVALID_INFO_CLASS);
+    assert_eq!(query(&mut memory, u64::from(process), 3, 0x30), super::STATUS_INVALID_INFO_CLASS);
+    // The name of what is mapped there: the child's private memory is
+    // no file's (#1410).
+    assert_eq!(query(&mut memory, u64::from(process), 2, 0x30), 0xC000_0141, "STATUS_INVALID_ADDRESS");
     stop.store(true, Ordering::SeqCst);
     serving.join().unwrap();
 }

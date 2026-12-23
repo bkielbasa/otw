@@ -65,6 +65,8 @@ pub mod views;
 
 pub mod images;
 
+pub mod mapped_name;
+
 /// PAGE_EXECUTE, _READ, _READWRITE, _WRITECOPY.
 pub fn runs(protect: u32) -> bool {
     protect & 0xF0 != 0

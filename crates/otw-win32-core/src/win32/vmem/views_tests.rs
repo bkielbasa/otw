@@ -7,10 +7,10 @@
 //! The probe's write to a view (`copy` lines) is the program's write as
 //! its page tables let it (#1408: the test memory keeps the rights
 //! `set_page_access` gives, and refuses the write a read-only page would
-//! fault on). Left out, on both sides: the `image` parts of the `names`
-//! line (the program's own module is no view). Path lengths differ: a size the
-//! probe printed that is the file's NT path's (`returned 152`) is compared
-//! as that.
+//! fault on). The `image` parts of the `names` line name the program's
+//! own module (#1410). Path lengths differ: a size the probe printed that
+//! is the file's NT path's (`returned 152`), and the program's name's
+//! length, are compared as that.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -34,6 +34,8 @@ const OUT: u32 = 0x2100;
 const BASE_AT: u32 = 0x2200;
 const SIZE_AT: u32 = 0x2300;
 const OFFSET_AT: u32 = 0x2400;
+/// Where the probe's own program is loaded (#1410).
+const PROGRAM_BASE: u32 = 0x40_0000;
 /// What the probe's `malloc` gave: memory that is no view.
 const HEAP: u32 = 0x2800;
 const BUFFER: u32 = 0x4000;
@@ -81,6 +83,10 @@ struct Probe<'a> {
 
 impl Probe<'_> {
     fn call(&mut self, dll: &str, name: &str, args: &[u64]) -> (u64, u32) {
+        // (A 64-bit program's last error is its TEB's: set as the probe
+        // sets it, #1410.)
+        let reset = ImportName::ByName("SetLastError".into());
+        let _ = SystemCalls::call(self.ctx, &mut *self.m, "kernel32.dll", &reset, &Args::from_wide(&[0], self.wide), 0);
         self.ctx.shared.borrow_mut().last_error = 0;
         let import = ImportName::ByName(name.into());
         let outcome = SystemCalls::call(self.ctx, &mut *self.m, dll, &import, &Args::from_wide(args, self.wide), 0).unwrap_or_else(|| panic!("{name}"));
@@ -507,10 +513,12 @@ impl Probe<'_> {
         self.name_of("file none", v, 0);
         self.name_of("paging", pv, 0x1000);
         self.name_of("heap", u64::from(HEAP), 0x1000);
+        self.name_of("image", u64::from(PROGRAM_BASE), 0x1000);
         self.mapped("mapped file", v, 512);
         self.mapped("mapped file short", v, 5);
         self.mapped("mapped paging", pv, 512);
         self.mapped("mapped heap", u64::from(HEAP), 512);
+        self.mapped("mapped image", u64::from(PROGRAM_BASE), 512);
         self.unmap(pv);
         self.name_of("unmapped", pv, 0x1000);
         self.unmap(v);
@@ -637,7 +645,9 @@ fn image_file(wide: bool, sections: &[Section], size_of_image: u32) -> Vec<u8> {
 /// 32-bit program; `windows` the lines it is replayed against (for the
 /// program's sections).
 fn lines(wide: bool, windows: &str) -> Vec<String> {
-    let ctx = ApiContext::default();
+    let mut ctx = ApiContext::default();
+    ctx.image_base = PROGRAM_BASE;
+    ctx.modules.borrow_mut().push(crate::win32::context::LoadedModule { name: "vq1378.exe".into(), image_base: PROGRAM_BASE, size: 0x1_0000, ..Default::default() });
     let pid = crate::win32::kobj::with(|k| k.new_pid(0, false));
     {
         let mut shared = ctx.shared.borrow_mut();
@@ -660,6 +670,8 @@ fn lines(wide: bool, windows: &str) -> Vec<String> {
         let mut shared = ctx.shared.borrow_mut();
         shared.files.insert(FILE, file.into());
         shared.file_paths.insert(FILE, b"C:\\vq1378\\vq1378.bin".to_vec());
+        // The probe's own program, loaded (#1410).
+        shared.program_path = format!("C:\\vq1378\\vq1378-{}.exe", if wide { "x64" } else { "x86" }).into_bytes();
         shared.files.insert(IMAGE_FILE, ::std::fs::File::open(&program).unwrap().into());
         shared.file_paths.insert(IMAGE_FILE, b"C:\\vq1378\\vq1378.exe".to_vec());
     }
@@ -696,14 +708,21 @@ fn lines(wide: bool, windows: &str) -> Vec<String> {
     out
 }
 
-/// A line as compared: the `names` line without the program's own module
-/// and with the sizes its file's NT path's length gives (`head` bytes of
+/// A line as compared: the `names` line with the program's name's length
+/// and the sizes its file's NT path's length gives (`head` bytes of
 /// UNICODE_STRING, then the path and a NUL) said as that.
 fn compared(line: &str, head: i64) -> String {
     if !line.starts_with("names:") {
         return line.to_string();
     }
-    let parts: Vec<&str> = line.split("; ").filter(|part| !part.starts_with("image ") && !part.starts_with("mapped image ")).collect();
+    let parts: Vec<String> = line
+        .split("; ")
+        .map(|part| match part.strip_prefix("mapped image ").and_then(|rest| rest.split_once(' ')) {
+            // (The program's NT path's length.)
+            Some((_, rest)) => format!("mapped image IMAGE-LENGTH {rest}"),
+            None => part.to_string(),
+        })
+        .collect();
     let length: i64 = parts.iter().find_map(|part| part.strip_prefix("mapped file ")?.split(' ').next()?.parse().ok()).expect("the file's name's length");
     let needed = format!("returned {}", head + 2 * length + 2);
     parts.iter().map(|part| part.replace(&needed, "returned NEEDED").replace(&format!("mapped file {length} "), "mapped file LENGTH ")).collect::<Vec<_>>().join("; ")

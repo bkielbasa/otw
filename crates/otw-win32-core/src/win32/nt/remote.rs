@@ -42,6 +42,12 @@ pub(super) fn remote_memory(ctx: &ApiContext, memory: &mut dyn GuestMemory, name
         // MemoryBasicInformation only, as here (#247: Firefox's launcher
         // walks its suspended child's address space with it, for a free
         // region near a module).
+        // MemoryMappedFilenameInformation: the name it says (#1410).
+        "NtQueryVirtualMemory" if arg(2) == 2 => {
+            use crate::win32::vmem::mapped_name;
+            let name = mapped_name::of_process(ctx, memory, arg(0), arg(1));
+            return Some(ApiOutcome::wide(u64::from(mapped_name::information(memory, name, arg(3) as u32, arg(4) as u32, arg(5) as u32)), count));
+        }
         "NtQueryVirtualMemory" if arg(2) != 0 => return Some(ApiOutcome::wide(STATUS_INVALID_INFO_CLASS, count)),
         "NtQueryVirtualMemory" => Request::Query { address: arg(1) },
         _ => return None,

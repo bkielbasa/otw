@@ -83,7 +83,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "OpenEventA" | "OpenEventW" | "OpenProcess" | "CharNextExA" | "CoGetInterfaceAndReleaseStream" => 3,
         "FormatMessageA" => 7,
         "CharPrevExA" => 4,
-        "QueryDosDeviceA" => 3,
+        "QueryDosDeviceA" | "QueryDosDeviceW" => 3,
         "SetGraphicsMode" | "GetLogicalDriveStringsA" | "RegUnLoadKeyA" | "ExcludeUpdateRgn"
         | "GetWindowWord" | "DdeAccessData" | "WNetConnectionDialog"
         | "LZCopy" => 2,
@@ -480,11 +480,8 @@ pub fn dispatch(
             (list.len() - 1) as u32
         }
         "SetGraphicsMode" => crate::win32::nt6::set_graphics_mode(ctx, args[0], args[1]) as u32,
-        // No device names are defined.
-        "QueryDosDeviceA" => {
-            ctx.shared.borrow_mut().last_error = 2;
-            0
-        }
+        // (name, buffer, characters): a drive's volume device (#1410).
+        "QueryDosDeviceA" | "QueryDosDeviceW" => crate::win32::crt::query_dos_device(ctx, memory, args[0], args[1], args[2], name.ends_with('W')),
         "GetExitCodeThread" => {
             let _ = memory.write_u32(args[1], 0);
             1

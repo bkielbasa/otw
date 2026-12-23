@@ -55,6 +55,10 @@ pub enum Request {
     /// (`sync::share`), for another process to duplicate it out (#1450).
     /// Served at its next call and by its waits (`serve_shares`).
     Share { handle: u32 },
+    /// The name of the file mapped at `address` there
+    /// (MemoryMappedFilenameInformation, GetMappedFileName: #1410): the
+    /// answer is the name in UTF-8, or the status.
+    MappedName { address: u64 },
 }
 
 /// The answer.
@@ -350,6 +354,10 @@ pub fn perform(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: Request)
             }
         }
         Request::Share { handle } => share(ctx, handle),
+        Request::MappedName { address } => match crate::win32::vmem::mapped_name::here(ctx, memory, address) {
+            Ok(name) => Reply::Bytes(name.into_bytes()),
+            Err(status) => Reply::Failed(status),
+        },
     }
 }
 
