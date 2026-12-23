@@ -20,8 +20,9 @@ pub struct Run {
     pub cell: Option<(i32, i32, i32, i32, i32)>,
     pub font: Font,
     /// The pixels of an upright run (device units) and how much of each
-    /// the text covers (1 to 255): each glyph's as Windows' rasteriser
-    /// makes them (`Font::pixels`), at its place.
+    /// the text covers (1 to 255, `smoothed_coverage`; drawn by
+    /// `text_alpha`): each glyph's as Windows' rasteriser makes them
+    /// (`Font::pixels`), at its place.
     pub pixels: Option<Vec<(i32, i32, u8)>>,
     /// Drawn upside down (`device_flip`): the cell's underline and
     /// strikeout lie above its baseline.
@@ -387,7 +388,8 @@ fn layout_placed(fonts: &[Font], dc_attrs: &DcAttrs, x: i32, y: i32, glyphs: &[L
                     black = (if i == ends.0 { Some(l) } else { black.0 }, if i == ends.1 { Some(r) } else { black.1 });
                 }
                 let full = levels.full;
-                pixels.extend(levels.pixels().map(|(px, py, level)| (gx as i32 + px, gy as i32 + py, smoothed_alpha(level, full))).filter(|p| p.2 != 0));
+                // (A sixteenth covered is drawn in neither direction.)
+                pixels.extend(levels.pixels().filter(|p| smoothed_alpha(p.2, full) != 0).map(|(px, py, level)| (gx as i32 + px, gy as i32 + py, smoothed_coverage(level, full))));
             }
         }
         if fonts[g.font].bold {
@@ -508,7 +510,10 @@ pub fn draw_run(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, option
             None => target.clip.clone(),
         };
         let color = dctx.text_color();
-        let mut blend = |x: i32, y: i32, alpha: u8| {
+        // `tabled`: a rasterised glyph's pixel, blended as Windows'
+        // standard smoothing does (`text_alpha`); else (turned text's
+        // coverage) by its share.
+        let mut blend = |x: i32, y: i32, alpha: u8, tabled: bool| {
             if alpha == 0 || !clip.contains(x, y) {
                 return;
             }
@@ -519,8 +524,11 @@ pub fn draw_run(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, option
                 color
             } else {
                 let Some(under) = target.surface.get(x, y) else { return };
-                let a = alpha as u32;
-                let mix = |shift: u32| ((((color >> shift) & 0xFF) * a + ((under >> shift) & 0xFF) * (255 - a) + 127) / 255) << shift;
+                let mix = |shift: u32| {
+                    let (text, back) = ((color >> shift) & 0xFF, (under >> shift) & 0xFF);
+                    let a = u32::from(if tabled { text_alpha(alpha, text > back) } else { alpha });
+                    ((text * a + back * (255 - a) + 127) / 255) << shift
+                };
                 mix(16) | mix(8) | mix(0)
             };
             target.surface.put(x, y, value);
@@ -528,8 +536,8 @@ pub fn draw_run(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, option
         // The glyphs, from the surface's corner: their pixels, or what
         // their outlines cover.
         match &run.pixels {
-            Some(pixels) => pixels.iter().for_each(|&(x, y, alpha)| blend(x + ox, y + oy, alpha)),
-            None => each_coverage(&run.contours, |x, y, alpha| blend(x + ox, y + oy, alpha)),
+            Some(pixels) => pixels.iter().for_each(|&(x, y, alpha)| blend(x + ox, y + oy, alpha, true)),
+            None => each_coverage(&run.contours, |x, y, alpha| blend(x + ox, y + oy, alpha, false)),
         }
         // Underline and strikeout, along an upright run.
         if let Some((l, _, r, _, baseline)) = run.cell {
@@ -552,7 +560,7 @@ pub fn draw_run(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, option
                 let top = if run.flipped { baseline - offset - size } else { baseline + offset };
                 for y in top..top + size {
                     for x in l..r {
-                        blend(x + ox, y + oy, 255);
+                        blend(x + ox, y + oy, 255, false);
                     }
                 }
             }

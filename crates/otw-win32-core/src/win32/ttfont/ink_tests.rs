@@ -374,7 +374,7 @@ fn smoothed_pixels_are_windows() {
         let run = layout(&font, &DcAttrs::default(), 8, 8, &[glyph], None, false);
         let pixels = run.pixels.unwrap();
         let ours: Vec<String> = (8..8 + height)
-            .map(|y| (from..from + windows[0].len() as i32 / 2).map(|x| format!("{:02x}", pixels.iter().find(|p| (p.0, p.1) == (x, y)).map_or(0, |p| p.2))).collect())
+            .map(|y| (from..from + windows[0].len() as i32 / 2).map(|x| format!("{:02x}", pixels.iter().find(|p| (p.0, p.1) == (x, y)).map_or(0, |p| text_alpha(p.2, false)))).collect())
             .collect();
         tally.add(ours == windows, || format!("U+{code:04X}\n  {}\n  Windows {}", ours.join("/"), windows.join("/")));
     }

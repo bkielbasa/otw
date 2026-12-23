@@ -71,6 +71,10 @@
  *                                        (8, 8) in lfQuality 5: six hex
  *                                        digits per pixel, its red, green
  *                                        and blue, from column X0)
+ *
+ * With "smooth1756" (#1756): a line of Selawik on light and dark
+ * backgrounds in three lfQualities, and the smoothing parameters (see
+ * `smooth1756`).
  */
 #include <windows.h>
 #include <stdio.h>
@@ -479,6 +483,56 @@ static void cleartype(const FACE *face, int height) {
     DeleteObject(font);
 }
 
+/* How a line of Selawik is smoothed on a light and on a dark background
+ * (#1756): for each lfQuality of 0 (DEFAULT_QUALITY), 4 and 5, Selawik
+ * 400 and 600 at -13, -15 and -16, "Firefox Browser 80%" drawn at (4, 4)
+ * over a fill in seven colour pairs (text on background: black on white,
+ * white on black, A49A9A on 1D1A1A, FF0000 on 00FF00, FF8000 on 808080,
+ * 0000FF on 404040, FFFFFF on 0078D7), each pixel of the 24 rows as six hex
+ * digits of its red, green and blue:
+ *   s Q WEIGHT HEIGHT TEXT BACK ROW/ROW/...
+ * then the screen DC's LOGPIXELSX and the smoothing parameters. */
+static void smooth1756(void) {
+    static const int QUALITY[] = {0, 4, 5}, WEIGHTS[] = {400, 600}, SIZES[] = {-13, -15, -16};
+    static const DWORD PAIRS[][2] = {{0x000000, 0xFFFFFF}, {0xFFFFFF, 0x000000}, {0xA49A9A, 0x1D1A1A},
+                                          {0xFF0000, 0x00FF00}, {0xFF8000, 0x808080}, {0x0000FF, 0x404040}, {0xFFFFFF, 0x0078D7}};
+    static const wchar_t text[] = L"Firefox Browser 80%";
+    UINT orientation = 99, contrast = 0, type = 0;
+    BOOL on = FALSE;
+    SystemParametersInfoW(SPI_GETFONTSMOOTHING, 0, &on, 0);
+    SystemParametersInfoW(SPI_GETFONTSMOOTHINGTYPE, 0, &type, 0);
+    SystemParametersInfoW(SPI_GETFONTSMOOTHINGCONTRAST, 0, &contrast, 0);
+    SystemParametersInfoW(SPI_GETFONTSMOOTHINGORIENTATION, 0, &orientation, 0);
+    HDC screen = GetDC(0);
+    printf("smooth1756 on %d type %u contrast %u orientation %u logpixels %d %d\n", on, type, contrast, orientation,
+           GetDeviceCaps(screen, LOGPIXELSX), GetDeviceCaps(screen, LOGPIXELSY));
+    ReleaseDC(0, screen);
+    for (int q = 0; q < 3; q++)
+        for (int w = 0; w < 2; w++)
+            for (int s = 0; s < 3; s++) {
+                FACE face = {L"Selawik", WEIGHTS[w], 0, 0};
+                HFONT font = make(&face, SIZES[s], QUALITY[q]);
+                HGDIOBJ old = SelectObject(dc, font);
+                for (int p = 0; p < (int)(sizeof PAIRS / sizeof PAIRS[0]); p++) {
+                    for (int i = 0; i < W * H; i++)
+                        bits[i] = PAIRS[p][1];
+                    SetTextColor(dc, RGB(PAIRS[p][0] >> 16 & 0xFF, PAIRS[p][0] >> 8 & 0xFF, PAIRS[p][0] & 0xFF));
+                    TextOutW(dc, 4, 4, text, (int)wcslen(text));
+                    GdiFlush();
+                    printf("s %d %d %d %06lx %06lx ", QUALITY[q], WEIGHTS[w], SIZES[s], (unsigned long)PAIRS[p][0], (unsigned long)PAIRS[p][1]);
+                    for (int y = 0; y < 24; y++) {
+                        for (int x = 0; x < 160; x++)
+                            printf("%06lx", (unsigned long)(bits[y * W + x] & 0xFFFFFF));
+                        printf("%s", y + 1 < 24 ? "/" : "");
+                    }
+                    printf("\n");
+                }
+                SelectObject(dc, old);
+                DeleteObject(font);
+            }
+    SetTextColor(dc, 0);
+}
+
 int main(int argc, char **argv) {
     for (int k = 0; k < (int)(sizeof FILES / sizeof FILES[0]) && argc > 1; k++) {
         char path[MAX_PATH];
@@ -503,6 +557,10 @@ int main(int argc, char **argv) {
     SetBkMode(dc, TRANSPARENT);
     SetTextColor(dc, 0);
 
+    if (argc > 2 && !strcmp(argv[2], "smooth1756")) {
+        smooth1756();
+        return 0;
+    }
     if (argc > 2 && !strcmp(argv[2], "cleartype")) {
         for (int f = 0; f < (int)(sizeof FACES / sizeof FACES[0]); f++) {
             if (!FACES[f].bitmaps)

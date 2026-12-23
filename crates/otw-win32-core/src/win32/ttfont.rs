@@ -1390,8 +1390,9 @@ fn world_up(attrs: &DcAttrs) -> Option<[f32; 4]> {
     })
 }
 
-/// How much of the text colour a smoothed pixel of `level` (of `full`)
-/// takes (0 to 255). TextOut with standard smoothing does not blend a
+/// How much of a darker text colour a smoothed pixel of `level` (of
+/// `full`) takes (0 to 255; a lighter one: `text_alpha`). TextOut with
+/// standard smoothing does not blend a
 /// pixel by its level but darkens it by about
 /// `1 - (1 - level/16)^(1/2.3)`, and a pixel one part of sixteen covers
 /// stays the background (#966; Windows Server 2025, run 50474580775,
@@ -1406,6 +1407,42 @@ pub fn smoothed_alpha(level: u8, full: u8) -> u8 {
         16 => SIXTEENTHS[usize::from(level.min(16))],
         0 => 0,
         full => ((u32::from(level) * 255 + u32::from(full) / 2) / u32::from(full)) as u8,
+    }
+}
+
+/// A smoothed pixel's share of its glyph (0 to 255), as `draw_run`
+/// takes it: `level` of `full`, rounded (a sixteenth is 16, half 128).
+pub fn smoothed_coverage(level: u8, full: u8) -> u8 {
+    match full {
+        0 => 0,
+        full => ((u32::from(level.min(full)) * 255 + u32::from(full) / 2) / u32::from(full)) as u8,
+    }
+}
+
+/// How far one channel of a smoothed pixel of `coverage`
+/// (`smoothed_coverage`) goes from the background to the text colour (0
+/// to 255), `lighter` where the text's channel is lighter than the
+/// background's. Standard smoothing blends each channel on its own with
+/// one of two tables: towards a darker text colour `smoothed_alpha`'s,
+/// about `1 - (1 - level/16)^(1/2.3)`; towards a lighter one about
+/// `(level/16)^(1/2.3)`, so that light text on a dark background is as
+/// heavy as dark text on a light one (half a pixel covered: 189, not 66),
+/// a pixel one part of sixteen covers staying the background in both
+/// (#1756; Windows Server 2025 and 2022, runs 51390973833 and
+/// 51391913716, scripts/windows-oracle/fontink.c's `smooth1756` round:
+/// Selawik 400 and 600 at -13, -15 and -16 in lfQuality 4 in seven pairs
+/// of colours, every channel within 1 of this). A coverage that is not a
+/// whole sixteenth (another part count) is its own share either way.
+pub fn text_alpha(coverage: u8, lighter: bool) -> u8 {
+    const LIGHTER: [u8; 17] = [0, 0, 104, 124, 140, 154, 167, 178, 189, 199, 208, 217, 225, 233, 240, 248, 255];
+    let level = (u32::from(coverage) * 16 + 127) / 255;
+    if smoothed_coverage(level as u8, 16) != coverage {
+        return coverage;
+    }
+    if lighter {
+        LIGHTER[level as usize]
+    } else {
+        smoothed_alpha(level as u8, 16)
     }
 }
 
@@ -1433,6 +1470,8 @@ mod height_tests;
 mod segoe_tests;
 #[cfg(test)]
 mod ink_tests;
+#[cfg(test)]
+mod smooth_tests;
 #[cfg(test)]
 mod mapping_tests;
 #[cfg(test)]

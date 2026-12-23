@@ -53,6 +53,25 @@ const SPI_SETICONMETRICS: u32 = 0x2E;
 const WM_THEMECHANGED: u32 = 0x031A;
 const SPI_SETWORKAREA: u32 = 0x2F;
 const SPI_SETWHEELSCROLLLINES: u32 = 0x69;
+const SPI_GETFONTSMOOTHING: u32 = 0x4A;
+const SPI_GETFONTSMOOTHINGTYPE: u32 = 0x200A;
+const SPI_GETFONTSMOOTHINGCONTRAST: u32 = 0x200C;
+const SPI_GETFONTSMOOTHINGORIENTATION: u32 = 0x2012;
+
+/// The font smoothing SPI_GETFONTSMOOTHING and its siblings report:
+/// on (1), FE_FONTSMOOTHINGCLEARTYPE (2), a contrast of 1200,
+/// FE_FONTSMOOTHINGORIENTATIONRGB (1).
+fn font_smoothing(action: u32) -> u32 {
+    match action {
+        SPI_GETFONTSMOOTHINGTYPE => 2,
+        SPI_GETFONTSMOOTHINGCONTRAST => 1200,
+        _ => 1,
+    }
+}
+
+#[cfg(test)]
+#[path = "smoothing_tests.rs"]
+mod smoothing_tests;
 /// ERROR_INVALID_PARAMETER, ERROR_NOACCESS.
 const ERROR_INVALID_PARAMETER: u32 = 87;
 const ERROR_NOACCESS: u32 = 998;
@@ -225,6 +244,17 @@ pub(super) fn system_parameters_info_a(ctx: &ApiContext, memory: &mut dyn GuestM
         0x05 => {
             if args[2] != 0 {
                 let _ = memory.write_u32(args[2], 1);
+            }
+        }
+        // SPI_GETFONTSMOOTHING, SPI_GETFONTSMOOTHINGTYPE,
+        // SPI_GETFONTSMOOTHINGCONTRAST and
+        // SPI_GETFONTSMOOTHINGORIENTATION: smoothing on, ClearType, a
+        // contrast of 1200, RGB, as Windows Server 2025 and 2022 answer
+        // (#1756: fontink.c's `smooth1756`, runs 51390973833 and
+        // 51391913716), where OTW's text is smoothed too.
+        SPI_GETFONTSMOOTHING | SPI_GETFONTSMOOTHINGTYPE | SPI_GETFONTSMOOTHINGCONTRAST | SPI_GETFONTSMOOTHINGORIENTATION => {
+            if args[2] != 0 {
+                let _ = memory.write_u32(args[2], font_smoothing(args[0]));
             }
         }
         // SPI_GETDRAGFULLWINDOWS: whether the move/size loop
