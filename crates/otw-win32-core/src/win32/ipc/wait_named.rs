@@ -12,6 +12,12 @@
 //!   made with (300 ms if given so, 50 ms for 0), NMPWAIT_WAIT_FOREVER
 //!   for good. Every instance closing meanwhile ends it with 2 at once.
 //!
+//!
+//! CancelSynchronousIo of the waiting thread (#1579, `pipe1518.c
+//! x-wait-*`): TRUE, the wait FALSE with ERROR_OPERATION_ABORTED at once,
+//! with a timeout or NMPWAIT_WAIT_FOREVER; CancelIoEx(NULL) of the pipe's
+//! ends is FALSE with ERROR_NOT_FOUND and the wait goes on.
+//!
 //! The waiting thread comes off the CPU until an instance listens or the
 //! name goes (`over`, looked at when a pipe changes: `kobj::notify`), or
 //! waits where it stands, woken by the same change, never by napping.
@@ -38,6 +44,35 @@ static WAITING: std::sync::Mutex<Vec<Waiting>> = std::sync::Mutex::new(Vec::new(
 
 fn waits() -> std::sync::MutexGuard<'static, Vec<Waiting>> {
     WAITING.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// The waits CancelSynchronousIo ended: process, thread.
+static CANCELLED: std::sync::Mutex<Vec<(u32, u32)>> = std::sync::Mutex::new(Vec::new());
+
+fn cancelled() -> std::sync::MutexGuard<'static, Vec<(u32, u32)>> {
+    CANCELLED.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+fn is_cancelled(pid: u32, thread: u32) -> bool {
+    cancelled().contains(&(pid, thread))
+}
+
+/// CancelSynchronousIo of `thread` of this process: its WaitNamedPipe
+/// ends; whether it waited in one.
+pub(super) fn cancel(ctx: &ApiContext, thread: u32) -> bool {
+    let me = pid(ctx);
+    if !waits().iter().any(|(p, t, _, _)| *p == me && *t == thread) {
+        return false;
+    }
+    {
+        let mut c = cancelled();
+        if !c.contains(&(me, thread)) {
+            c.push((me, thread));
+        }
+    }
+    sync::end_nap(ctx, thread);
+    kobj::notify();
+    true
 }
 
 /// What a wait for `name` ends with now: TRUE when an instance listens,
@@ -88,8 +123,12 @@ pub(super) fn wait(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, t
     };
     let done = |result| {
         waits().retain(|(p, t, _, _)| *p != pid || *t != thread);
+        cancelled().retain(|&x| x != (pid, thread));
         Some(result)
     };
+    if is_cancelled(pid, thread) {
+        return done(Err(ERROR_OPERATION_ABORTED));
+    }
     if let Some(result) = now(&name) {
         return done(result);
     }
@@ -101,7 +140,8 @@ pub(super) fn wait(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, t
     if sync::off_cpu_for_pipe(ctx, memory, ms) {
         return None;
     }
-    match turn::wait_in_place(ctx, memory, deadline, || now(&name).is_some()) {
+    match turn::wait_in_place(ctx, memory, deadline, || now(&name).is_some() || is_cancelled(pid, thread)) {
+        Some(true) if is_cancelled(pid, thread) => done(Err(ERROR_OPERATION_ABORTED)),
         Some(true) => done(now(&name).unwrap_or(Err(ERROR_SEM_TIMEOUT))),
         Some(false) => done(Err(ERROR_SEM_TIMEOUT)),
         None => done(Err(ERROR_OPERATION_ABORTED)),
@@ -111,6 +151,9 @@ pub(super) fn wait(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, t
 /// Whether thread `thread` of `pid`, off the CPU in a WaitNamedPipe, may
 /// go on: an instance listens, or none is there.
 pub(super) fn over(pid: u32, thread: u32) -> bool {
+    if is_cancelled(pid, thread) {
+        return true;
+    }
     let name = waits().iter().find(|(p, t, _, _)| *p == pid && *t == thread).map(|(_, _, n, _)| n.clone());
     name.is_some_and(|name| now(&name).is_some())
 }

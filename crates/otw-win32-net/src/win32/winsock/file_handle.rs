@@ -56,6 +56,7 @@ use super::*;
 const ERROR_INVALID_FUNCTION: u32 = 1;
 const ERROR_INVALID_HANDLE: u32 = 6;
 const ERROR_NETNAME_DELETED: u32 = 64;
+const ERROR_OPERATION_ABORTED: u32 = 995;
 const ERROR_INVALID_PARAMETER: u32 = 87;
 const ERROR_MORE_DATA: u32 = 234;
 const STATUS_BUFFER_OVERFLOW: u64 = 0x8000_0005;
@@ -480,6 +481,8 @@ fn win32_error(error: u32) -> u32 {
         WSAECONNRESET => ERROR_NETNAME_DELETED,
         // (STATUS_BUFFER_OVERFLOW's, #1665.)
         WSAEMSGSIZE => ERROR_MORE_DATA,
+        // Cancelled (`bind1246.c cx-readfile-sync-*`, #1579).
+        WSAEINTR => ERROR_OPERATION_ABORTED,
         _ => error,
     }
 }

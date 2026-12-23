@@ -307,6 +307,12 @@ pub trait Dll: Sync {
         None
     }
 
+    /// CancelSynchronousIo of `thread` (#1579): whether a blocking call
+    /// of the leaf's it was in is cancelled.
+    fn cancel_thread(&self, _ctx: &ApiContext, _thread: u32) -> bool {
+        false
+    }
+
     /// Whether the leaf's `handle` has the I/O of `overlapped` under way,
     /// to end when the leaf's [`Dll::poll`] sees it end (#1517).
     fn io_pending(&self, _ctx: &ApiContext, _handle: u32, _overlapped: u32) -> bool {
@@ -430,6 +436,11 @@ pub fn overlapped_handle(ctx: &ApiContext, handle: u32) -> Option<bool> {
 /// [`Dll::cancel_io`] of the leaf whose `handle` is.
 pub fn cancel_io(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, overlapped: Option<u32>) -> Option<bool> {
     dlls().iter().find_map(|leaf| leaf.cancel_io(ctx, memory, handle, overlapped))
+}
+
+/// [`Dll::cancel_thread`] of every leaf: whether any cancelled a call.
+pub fn cancel_thread(ctx: &ApiContext, thread: u32) -> bool {
+    dlls().iter().fold(false, |any, leaf| leaf.cancel_thread(ctx, thread) | any)
 }
 
 /// Whether a leaf has `handle`'s I/O of `overlapped` under way.

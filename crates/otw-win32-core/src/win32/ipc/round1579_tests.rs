@@ -168,3 +168,101 @@ fn completion_entries_say_a_pipe_operations_status_32_bit() {
 fn completion_entries_say_a_pipe_operations_status_64_bit() {
     ports(true);
 }
+
+/// The probe's x_start of a WaitNamedPipe: on another thread of the
+/// process; back once it waits.
+struct Wait {
+    pid: u32,
+    thread: u32,
+    rx: ::std::sync::mpsc::Receiver<(u64, u32)>,
+}
+
+impl Wait {
+    fn waits(&self) -> bool {
+        wait_named::is_waiting(self.pid, self.thread)
+    }
+
+    /// The probe's x_end: `ended=1 ret= gle= n=` (n untouched).
+    fn end(&self, label: &str) -> String {
+        let (ret, gle) = self.rx.recv_timeout(std::time::Duration::from_secs(10)).expect("the wait returns");
+        format!("{label} ended=1 ret={} gle={gle} n={DEAD}", u32::from(ret != 0))
+    }
+}
+
+impl Me {
+    fn x_wait(&mut self, ms: u32) -> Wait {
+        let (pid, wide) = (self.ctx.shared.borrow().pid, self.wide);
+        let thread = crate::win32::tid::next_id();
+        let name = self.m.read_bytes(NAME as u32, 128).unwrap();
+        let (tx, rx) = ::std::sync::mpsc::channel();
+        ::std::thread::spawn(move || {
+            let ctx = ApiContext::default();
+            ctx.shared.borrow_mut().x64 = wide;
+            ctx.shared.borrow_mut().pid = pid;
+            let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let mut m = ThreadMemory { memory: Sparse::new(if wide { 8 } else { 4 }), thread, stop };
+            m.write_bytes(NAME as u32, &name).unwrap();
+            ctx.shared.borrow_mut().last_error = DEAD;
+            // (A 64-bit thread's last error is in its TEB.)
+            let teb = m.current_tib();
+            m.write_u32(teb + crate::win32::native::TEB_LAST_ERROR, DEAD).unwrap();
+            let args = [NAME, u64::from(ms)];
+            let args = if wide { Args::new(args.to_vec(), true) } else { Args::narrow(&args.iter().map(|&a| a as u32).collect::<Vec<_>>()) };
+            let outcome = SystemCalls::call(&ctx, &mut m, "KERNEL32.dll", &crate::win32::ImportName::ByName("WaitNamedPipeA".into()), &args, 0).expect("WaitNamedPipeA");
+            let _ = tx.send((u64::from(outcome.value), ctx.shared.borrow().last_error));
+        });
+        let wait = Wait { pid, thread, rx };
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while !wait.waits() {
+            assert!(std::time::Instant::now() < deadline, "the wait neither waits nor returned");
+            ::std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        wait
+    }
+
+    /// The probe's x_waits.
+    fn x_waits(&mut self) {
+        self.name();
+        let s = self.server(0, 0, 4, 512);
+        let c = self.open("x-wait-open", 0);
+        for (label, ms) in [("x-wait-forever-csi", u32::MAX), ("x-wait-5000-csi", 5000)] {
+            let wait = self.x_wait(ms);
+            self.lines.push(format!("{label}-waits waits={}", u32::from(wait.waits())));
+            self.csi(label, wait.thread);
+            let end = wait.end(&format!("{label}-end"));
+            self.lines.push(end);
+        }
+        let wait = self.x_wait(u32::MAX);
+        self.one("x-wait-forever-cixserver", "CancelIoEx", &[s, 0], false);
+        self.one("x-wait-forever-cixclient", "CancelIoEx", &[c, 0], false);
+        // (Windows waited a second: still waiting.)
+        let ended = if wait.waits() { 0 } else { 1 };
+        self.lines.push(format!("x-wait-forever-cix-end ended={ended}"));
+        let extra = self.server(0, 0, 4, 512);
+        let end = wait.end("x-wait-forever-cix-end-then");
+        self.lines.push(end);
+        self.close(&[extra]);
+        let (ret, gle) = self.checked("WaitNamedPipeA", &[NAME, 100], false);
+        self.lines.push(Self::res("x-wait-after", ret, gle));
+        self.close(&[c, s]);
+    }
+}
+
+fn waits(wide: bool) {
+    let mut me = Me::new(wide);
+    me.x_waits();
+    assert_eq!(me.lines, windows("x-wait-", ""), "{} bits", me.ptr() * 8);
+}
+
+/// CancelSynchronousIo of a thread in WaitNamedPipe ends it with
+/// ERROR_OPERATION_ABORTED; CancelIoEx of the pipe's ends does not
+/// (#1579).
+#[test]
+fn cancelling_a_wait_named_pipe_aborts_it_32_bit() {
+    waits(false);
+}
+
+#[test]
+fn cancelling_a_wait_named_pipe_aborts_it_64_bit() {
+    waits(true);
+}

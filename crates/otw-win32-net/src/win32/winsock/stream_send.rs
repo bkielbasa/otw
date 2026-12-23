@@ -360,6 +360,10 @@ enum Waited {
     Room,
     /// SO_SNDTIMEO: the send takes its bytes all the same and fails.
     TimedOut,
+    /// CancelIoEx(socket, NULL) (or CancelSynchronousIo of a socket
+    /// without overlapped I/O): the same, with WSAEINTR (`bind1246.c
+    /// cx-send-*`: the peer got the byte, #1579).
+    Cancelled,
     /// The WinSock error that ends it (the process stopping: WSAEINTR;
     /// the socket closed meanwhile: WSAENOTSOCK).
     Failed(u32),
@@ -368,6 +372,13 @@ enum Waited {
 /// A blocking socket's kept bytes waited for, without the process's lock
 /// (its other threads go on meanwhile).
 fn wait_room(ctx: &ApiContext, memory: &mut dyn GuestMemory, socket: u32) -> Waited {
+    super::blocking::enter(ctx, memory, socket);
+    let waited = waiting_room(ctx, memory, socket);
+    super::blocking::leave(ctx, memory);
+    waited
+}
+
+fn waiting_room(ctx: &ApiContext, memory: &mut dyn GuestMemory, socket: u32) -> Waited {
     let started = Instant::now();
     loop {
         {
@@ -382,6 +393,12 @@ fn wait_room(ctx: &ApiContext, memory: &mut dyn GuestMemory, socket: u32) -> Wai
                 entry.unsent.force = true;
                 return Waited::TimedOut;
             }
+        }
+        if super::blocking::cancelled(ctx, memory) {
+            if let Some(entry) = ctx.shared.borrow_mut().ext.get_mut::<WinSockState>().entry(socket) {
+                entry.unsent.force = true;
+            }
+            return Waited::Cancelled;
         }
         if memory.stopping() {
             return Waited::Failed(WSAEINTR);
@@ -414,19 +431,20 @@ pub(super) fn around(
     if !SENDS.contains(&name.as_str()) || !must_wait(ctx, name, args)? {
         return None;
     }
-    let timed_out = match wait_room(ctx, memory, args[0]) {
-        Waited::Room => false,
-        Waited::TimedOut => true,
+    let failed = match wait_room(ctx, memory, args[0]) {
+        Waited::Room => None,
+        Waited::TimedOut => Some(WSAETIMEDOUT),
+        Waited::Cancelled => Some(WSAEINTR),
         Waited::Failed(code) => return Some(fail(ctx.shared.borrow_mut().ext.get_mut::<WinSockState>(), code, count)),
     };
     let outcome = call(ctx, memory, name, args, count)?;
-    if timed_out {
+    if let Some(code) = failed {
         let mut shared = ctx.shared.borrow_mut();
         if let Some(entry) = shared.ext.get_mut::<WinSockState>().entry(args[0]) {
             entry.unsent.force = false;
         }
         if outcome.value != SOCKET_ERROR {
-            return Some(fail(shared.ext.get_mut::<WinSockState>(), WSAETIMEDOUT, count));
+            return Some(fail(shared.ext.get_mut::<WinSockState>(), code, count));
         }
     }
     Some(outcome)

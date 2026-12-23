@@ -1409,8 +1409,10 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
             let Some(thread) = sync::thread_id_of(ctx, memory, p(0)) else {
                 return fail(ERROR_INVALID_HANDLE, 0);
             };
-            // (Or its blocking read or connect, #1571.)
-            if quota::cancel_blocking(ctx, None, Some(thread)) | cancel::cancel(ctx, None, Some(thread)) {
+            // (Or its blocking read or connect, #1571; its WaitNamedPipe,
+            // console read or socket call, #1579.)
+            let other = wait_named::cancel(ctx, thread) | crate::win32::console::cancel_reads(ctx, None, Some(thread)) | crate::win32::dlls::registry::cancel_thread(ctx, thread);
+            if quota::cancel_blocking(ctx, None, Some(thread)) | cancel::cancel(ctx, None, Some(thread)) | other {
                 ok(1)
             } else {
                 fail(1168, 0) // ERROR_NOT_FOUND
@@ -1420,9 +1422,21 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
             // (A ReadFileEx's or WriteFileEx's runs on OTW's own, #1584.)
             let overlapped = (name == "CancelIoEx" && p(1) != 0).then(|| crate::win32::io_routines::runs_on(ctx, p(1)));
             if pipe_end(ctx, p(0)).is_none() {
-                // A socket's receives (#1517).
+                // A console's blocking read (`pipe1518.c x-con-*`, #1579).
+                if name == "CancelIoEx" && overlapped.is_none() && crate::win32::console::is_console(ctx, p(0)) {
+                    return if crate::win32::console::cancel_reads(ctx, Some(p(0)), None) { ok(1) } else { fail(1168, 0) };
+                }
+                // A socket's receives (#1517) and blocking calls (#1579);
+                // CancelIoEx(socket, NULL) with nothing under way is
+                // FALSE, the last error left as it was (`bind1246.c
+                // cx-idle-cix`).
                 return crate::win32::dlls::registry::cancel_io(ctx, memory, p(0), overlapped)
-                    .map(|cancelled| if cancelled || overlapped.is_none() { ok(1) } else { fail(1168, 0) }) // ERROR_NOT_FOUND
+                    .map(|cancelled| match (cancelled, overlapped) {
+                        (true, _) => ok(1),
+                        (false, None) if name == "CancelIoEx" => Some(ApiOutcome::wide(0, count)),
+                        (false, None) => ok(1),
+                        (false, Some(_)) => fail(1168, 0), // ERROR_NOT_FOUND
+                    })
                     .flatten();
             }
             // (CancelIoEx with no OVERLAPPED also ends another thread's

@@ -25,6 +25,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
+mod cancel;
 pub mod cmdhost;
 pub mod codepage;
 pub mod conio;
@@ -38,6 +39,9 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use crate::win32::{ApiContext, ApiOutcome, GuestMemory};
+
+pub use cancel::cancel_reads;
+use cancel::Zombie;
 use input::{Edit, Key, LineEditor, Record};
 use screen::{Cell, Screen};
 
@@ -143,6 +147,9 @@ pub struct Console {
     /// Processes that were attached (it closes when the last one goes).
     pub ever_attached: bool,
     pub closed: bool,
+    /// The read a cancelled call left, which takes what comes next
+    /// (`cancel`, #1579).
+    zombie: Option<Zombie>,
 }
 
 impl Console {
@@ -181,6 +188,7 @@ impl Console {
             readers: 0,
             ever_attached: false,
             closed: false,
+            zombie: None,
         }
     }
 
@@ -925,10 +933,18 @@ pub fn write_std(ctx: &ApiContext, memory: &mut dyn GuestMemory, which: u32, byt
 
 /// Read from a console input handle as ReadFile does (bytes in the input
 /// code page; a line in line mode). `None` when not a console handle.
+/// CancelSynchronousIo and CancelIoEx end it with ERROR_OPERATION_ABORTED
+/// (`cancel`, #1579).
 pub fn read_bytes(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, len: usize) -> Option<Result<Vec<u8>, u32>> {
     let target = target_of(ctx, handle)?;
     let Target::Input(console) = target else { return Some(Err(ERROR_INVALID_HANDLE)) };
-    Some(read_narrow(ctx, memory, console, len, true))
+    let (me, thread) = (pid(ctx), memory.current_thread());
+    cancel::begin(me, thread, handle);
+    let read = read_narrow(ctx, memory, console, len, true);
+    if cancel::end(me, thread, console, Zombie::Text) {
+        return Some(Err(ERROR_OPERATION_ABORTED));
+    }
+    Some(read)
 }
 
 /// What an A read of `len` bytes gives (ReadConsoleA, ReadFile, the C
@@ -941,7 +957,7 @@ pub fn read_bytes(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, l
 pub fn read_narrow(ctx: &ApiContext, memory: &mut dyn GuestMemory, console: u32, len: usize, eof: bool) -> Result<Vec<u8>, u32> {
     let me = pid(ctx);
     read_narrow_with(ctx, console, len, eof, &mut || {
-        if memory.stopping() || crate::win32::kobj::terminated(me) {
+        if memory.stopping() || crate::win32::kobj::terminated(me) || cancel::is_cancelled(me, memory.current_thread()) {
             return false;
         }
         nap(ctx, memory, 10);
@@ -1002,7 +1018,7 @@ fn nap(ctx: &ApiContext, memory: &mut dyn GuestMemory, ms: u32) {
 pub fn read_units(ctx: &ApiContext, memory: &mut dyn GuestMemory, console: u32, max: usize, eof: bool) -> Result<Vec<u16>, u32> {
     let me = pid(ctx);
     read_units_with(ctx, console, max, eof, &mut || {
-        if memory.stopping() || crate::win32::kobj::terminated(me) {
+        if memory.stopping() || crate::win32::kobj::terminated(me) || cancel::is_cancelled(me, memory.current_thread()) {
             return false;
         }
         nap(ctx, memory, 10);
@@ -1041,6 +1057,10 @@ fn wait_for_units(ctx: &ApiContext, console: u32, max: usize, eof: bool, wait: &
             }
             let mode = c.input_mode;
             let line_mode = mode & input::ENABLE_LINE_INPUT != 0;
+            // A cancelled ReadConsoleInput's read takes the next record.
+            if c.zombie == Some(Zombie::Record) && c.input.pop_front().is_some() {
+                c.zombie = None;
+            }
             if c.ready.is_empty() {
                 while let Some(record) = c.input.pop_front() {
                     let Record::Key(key) = record else { continue };
@@ -1053,6 +1073,8 @@ fn wait_for_units(ctx: &ApiContext, console: u32, max: usize, eof: bool, wait: &
                         let active = c.active;
                         let screen = c.screens.get_mut(&active).expect("active screen");
                         match c.editor.key(&key, screen, echo, processed) {
+                            // (A cancelled read's line is its own.)
+                            Edit::Done(_) if c.zombie == Some(Zombie::Text) => c.zombie = None,
                             Edit::Done(line) => {
                                 c.ready.extend(line);
                                 break;
@@ -1070,6 +1092,11 @@ fn wait_for_units(ctx: &ApiContext, console: u32, max: usize, eof: bool, wait: &
                         }
                     }
                 }
+            }
+            // (What a cancelled read waited for in raw mode is its own.)
+            if c.zombie == Some(Zombie::Text) && !line_mode && !c.ready.is_empty() {
+                c.ready.clear();
+                c.zombie = None;
             }
             if c.ready.is_empty() {
                 return None;
@@ -1580,12 +1607,20 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "ReadConsoleA" | "ReadConsoleW" => {
             // (handle, buffer, characters, &read, control)
             let Some(console) = input_of(p(0)) else { return fail(ERROR_INVALID_HANDLE) };
+            let thread = memory.current_thread();
+            cancel::begin(me, thread, p(0));
             // (Bytes: the A read's own, `read_narrow`, #951.)
             let result = match wide {
                 true => read_units(ctx, memory, console, p(2).max(1) as usize, false),
                 false => read_narrow(ctx, memory, console, p(2) as usize, false)
                     .map(|bytes| bytes.into_iter().map(u16::from).collect()),
             };
+            // Cancelled (#1579): TRUE, ERROR_OPERATION_ABORTED, the count
+            // as it was (`pipe1518.c x-con-line-readconsolew-csi`).
+            if cancel::end(me, thread, console, Zombie::Text) {
+                ctx.shared.borrow_mut().last_error = ERROR_OPERATION_ABORTED;
+                return ok(1);
+            }
             let units = match result {
                 Ok(units) => units,
                 Err(ERROR_OPERATION_ABORTED) => {
@@ -1619,9 +1654,17 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // CONSOLE_READ_NOWAIT
             let no_wait = name.contains("Ex") && p(4) & 2 != 0;
             let length = p(2) as usize;
+            let thread = memory.current_thread();
+            if !peek {
+                cancel::begin(me, thread, p(0));
+            }
             loop {
                 let records = with(|s| {
                     let Some(c) = s.consoles.get_mut(&console) else { return Vec::new() };
+                    // A cancelled read's record is its own (#1579).
+                    if !peek && c.zombie == Some(Zombie::Record) && c.input.pop_front().is_some() {
+                        c.zombie = None;
+                    }
                     let keep = peek || (name.contains("Ex") && p(4) & 1 != 0);
                     if !wide {
                         return c.narrow_records(length, keep);
@@ -1635,6 +1678,16 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 });
                 if records.is_empty() && !peek && !no_wait && length > 0 {
                     if memory.stopping() || crate::win32::kobj::terminated(me) {
+                        cancel::leave(me, thread);
+                        return fail(ERROR_OPERATION_ABORTED);
+                    }
+                    // Cancelled (#1579): FALSE, ERROR_OPERATION_ABORTED, 0
+                    // read (`pipe1518.c x-con-line-readinput-csi`).
+                    if cancel::is_cancelled(me, thread) {
+                        cancel::end(me, thread, console, Zombie::Record);
+                        if p(3) != 0 {
+                            let _ = memory.write_u32(p(3), 0);
+                        }
                         return fail(ERROR_OPERATION_ABORTED);
                     }
                     if with(|s| s.processes.get(&me).is_some_and(|p| !p.events.is_empty())) {
@@ -1644,6 +1697,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                     }
                     nap(ctx, memory, 10);
                     continue;
+                }
+                if !peek {
+                    cancel::leave(me, thread);
                 }
                 for (i, record) in records.iter().enumerate() {
                     let _ = memory.write_bytes(p(1) + 20 * i as u32, &record.to_bytes(|unit| unit));

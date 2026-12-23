@@ -53,12 +53,14 @@ pub(super) struct PendingSelect {
     write: Vec<u32>,
     /// A WSAPoll's sockets and the events asked (#1594).
     poll: Vec<(u32, u16)>,
+    /// CancelIoEx of one of its sockets came (#1579).
+    cancelled: bool,
 }
 
 impl PendingSelect {
     /// A WSAPoll waiting off the CPU.
     pub(super) fn poll(deadline: Option<Instant>, sockets: Vec<(u32, u16)>) -> Self {
-        Self { deadline, read: Vec::new(), write: Vec::new(), poll: sockets }
+        Self { deadline, read: Vec::new(), write: Vec::new(), poll: sockets, cancelled: false }
     }
 }
 
@@ -67,7 +69,7 @@ impl PendingSelect {
 pub fn select_ready(shared: &mut SharedState, thread: u32) -> Option<bool> {
     let state = shared.ext.find_mut::<WinSockState>()?;
     let pending = state.selects.get(&thread)?;
-    if pending.deadline.is_some_and(|deadline| Instant::now() >= deadline) {
+    if pending.cancelled || pending.deadline.is_some_and(|deadline| Instant::now() >= deadline) {
         return Some(true);
     }
     if !pending.poll.is_empty() {
@@ -95,9 +97,32 @@ fn writable(entry: &mut SocketEntry) -> bool {
 /// `select`: sockets are polled; while none is ready and the timeout has
 /// not passed, a thread that can come off the CPU does (the call is made
 /// again when it next runs), so the program's other threads keep running.
+/// CancelIoEx(s, NULL) of one of its sockets ends it with WSAEINTR
+/// (`bind1246.c cx-select-ov-cix`, #1579).
 pub(super) fn select_waiting(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], count: usize) -> ApiOutcome {
+    let outcome = select_wait(ctx, memory, args, count);
+    super::blocking::leave(ctx, memory);
+    outcome
+}
+
+/// CancelIoEx(socket, NULL): the selects off the CPU that look at it end
+/// (with WSAEINTR); whether there were any. (One waiting where it stands
+/// is `blocking`'s.)
+pub(super) fn cancel(ctx: &ApiContext, socket: u32) -> bool {
+    let mut shared = ctx.shared.borrow_mut();
+    let Some(state) = shared.ext.find_mut::<WinSockState>() else { return false };
+    let mut any = false;
+    for pending in state.selects.values_mut().filter(|p| p.read.contains(&socket) || p.write.contains(&socket)) {
+        pending.cancelled = true;
+        any = true;
+    }
+    any
+}
+
+fn select_wait(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], count: usize) -> ApiOutcome {
     let thread = memory.current_thread();
     let deadline = match ctx.shared.borrow_mut().ext.get_mut::<WinSockState>().selects.remove(&thread) {
+        Some(pending) if pending.cancelled => return fail(ctx.shared.borrow_mut().ext.get_mut::<WinSockState>(), WSAEINTR, count),
         Some(pending) => pending.deadline,
         None if args[4] == 0 => None,
         None => {
@@ -118,8 +143,14 @@ pub(super) fn select_waiting(ctx: &ApiContext, memory: &mut dyn GuestMemory, arg
         if suspended {
             let read = read_fd_set(memory, args[1]).unwrap_or_default();
             let write = read_fd_set(memory, args[2]).unwrap_or_default();
-            ctx.shared.borrow_mut().ext.get_mut::<WinSockState>().selects.insert(thread, PendingSelect { deadline, read, write, poll: Vec::new() });
+            ctx.shared.borrow_mut().ext.get_mut::<WinSockState>().selects.insert(thread, PendingSelect { deadline, read, write, poll: Vec::new(), cancelled: false });
             return ApiOutcome::new(0, count);
+        }
+        for socket in read_fd_set(memory, args[1]).unwrap_or_default().into_iter().chain(read_fd_set(memory, args[2]).unwrap_or_default()) {
+            super::blocking::enter(ctx, memory, socket);
+        }
+        if super::blocking::cancelled(ctx, memory) {
+            return fail(ctx.shared.borrow_mut().ext.get_mut::<WinSockState>(), WSAEINTR, count);
         }
         if crate::win32::sync::run_ready_threads(ctx, memory) {
             continue;

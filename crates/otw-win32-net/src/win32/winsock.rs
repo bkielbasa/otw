@@ -782,11 +782,19 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(21);
 /// the platform can, then waited for here, a millisecond at a time without
 /// the process's lock, so the program's other threads go on meanwhile
 /// (#90).
+/// CancelIoEx(socket, NULL) ends it with WSAEINTR (`blocking`, #1579).
 fn connect_waiting(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], count: usize, outcome: ApiOutcome) -> ApiOutcome {
     let waits = ctx.shared.borrow().ext.get::<WinSockState>().sockets.get(&args[0]).is_some_and(|entry| !entry.nonblocking && entry.connecting);
     if !waits {
         return outcome;
     }
+    blocking::enter(ctx, memory, args[0]);
+    let outcome = connect_wait(ctx, memory, args, count);
+    blocking::leave(ctx, memory);
+    outcome
+}
+
+fn connect_wait(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], count: usize) -> ApiOutcome {
     let started = Instant::now();
     loop {
         {
@@ -807,7 +815,7 @@ fn connect_waiting(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32],
                 return fail(shared.ext.get_mut::<WinSockState>(), WSAETIMEDOUT, count);
             }
         }
-        if memory.stopping() {
+        if memory.stopping() || blocking::cancelled(ctx, memory) {
             return fail(&mut ctx.shared.borrow_mut().ext.get_mut::<WinSockState>(), WSAEINTR, count);
         }
         if crate::win32::sync::run_ready_threads(ctx, memory) {
@@ -838,8 +846,16 @@ fn set_system_nonblocking(entry: &SocketEntry, on: bool) {
 /// system, and while a blocking socket has nothing yet, tried again after
 /// a sleep without the process's lock, so the program's other threads
 /// (and the desktop) go on meanwhile. SO_RCVTIMEO ends the wait with
-/// WSAETIMEDOUT, as on Windows.
+/// WSAETIMEDOUT, as on Windows; CancelIoEx(socket, NULL), or
+/// CancelSynchronousIo of a socket without overlapped I/O, with WSAEINTR
+/// (`blocking`, #1579).
 fn waiting_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32], count: usize) -> ApiOutcome {
+    let outcome = waiting(ctx, memory, name, args, count);
+    blocking::leave(ctx, memory);
+    outcome
+}
+
+fn waiting(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32], count: usize) -> ApiOutcome {
     let started = Instant::now();
     loop {
         let (blocking, timeout) = match ctx.shared.borrow().ext.get::<WinSockState>().sockets.get(&args[0]) {
@@ -864,7 +880,8 @@ fn waiting_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         if name != "accept" && timeout.is_some_and(|timeout| started.elapsed() >= timeout) {
             return fail(&mut ctx.shared.borrow_mut().ext.get_mut::<WinSockState>(), WSAETIMEDOUT, count);
         }
-        if memory.stopping() {
+        blocking::enter(ctx, memory, args[0]);
+        if memory.stopping() || blocking::cancelled(ctx, memory) {
             return fail(&mut ctx.shared.borrow_mut().ext.get_mut::<WinSockState>(), WSAEINTR, count);
         }
         if crate::win32::sync::run_ready_threads(ctx, memory) {
@@ -2179,7 +2196,15 @@ impl crate::win32::dlls::Dll for Network {
     }
 
     fn cancel_io(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, overlapped: Option<u32>) -> Option<bool> {
-        overlapped::cancel(ctx, memory, file_handle::socket_of(ctx, handle), overlapped)
+        let socket = file_handle::socket_of(ctx, handle);
+        let cancelled = overlapped::cancel(ctx, memory, socket, overlapped)?;
+        // (And its blocking calls, #1579.)
+        let blocked = overlapped.is_none() && (blocking::cancel_socket(ctx, socket) | select::cancel(ctx, socket));
+        Some(cancelled | blocked)
+    }
+
+    fn cancel_thread(&self, ctx: &ApiContext, thread: u32) -> bool {
+        blocking::cancel_thread(ctx, thread)
     }
 
     fn handle_call(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u64]) -> Option<ApiOutcome> {
@@ -2240,6 +2265,7 @@ impl crate::win32::dlls::Dll for Network {
     }
 }
 
+mod blocking; // (#1579)
 mod events;
 mod file_handle;
 mod file_info; // (#1596)
