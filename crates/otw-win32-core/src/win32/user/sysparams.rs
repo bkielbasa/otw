@@ -32,7 +32,8 @@
 //!   procedure and returns immediately".
 //! - SPI_SETNONCLIENTMETRICS, SPI_SETWHEELSCROLLLINES and SPI_SETWORKAREA
 //!   keep what the GETs then answer (#1523, `KeptParameters`; round r1522
-//!   of the probe, `testdata/spi1522-windows.txt`).
+//!   of the probe, `testdata/spi1522-windows.txt`), in every process of
+//!   the session (#1583, `sessionparams`).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -53,8 +54,8 @@ const ERROR_INVALID_PARAMETER: u32 = 87;
 const ERROR_NOACCESS: u32 = 998;
 
 /// What a program set with SPI_SETNONCLIENTMETRICS, SPI_SETWHEELSCROLLLINES
-/// and SPI_SETWORKAREA (#1523), kept as the other settings are (`gui.ext`);
-/// None: what OTW has by itself.
+/// and SPI_SETWORKAREA (#1523): the session's (#1583, `sessionparams`),
+/// each process's copy in `gui.ext`; None: what OTW has by itself.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct KeptParameters {
     /// NONCLIENTMETRICSA, 344 bytes (iPaddedBorderWidth last), its cbSize
@@ -174,6 +175,8 @@ pub fn tell_setting_change(ctx: &ApiContext, memory: &mut dyn GuestMemory, chang
 
 /// SystemParametersInfoA(uiAction, uiParam, pvParam, fWinIni): its answer.
 pub(super) fn system_parameters_info_a(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -> u32 {
+    // (Another process's SETs, #1583.)
+    follow_session(ctx);
     if let Some(answer) = hover_parameter(&mut ctx.shared.borrow_mut().gui, memory, args[0], args[1], args[2]) {
         return answer;
     }
@@ -237,7 +240,10 @@ pub(super) fn system_parameters_info_a(ctx: &ApiContext, memory: &mut dyn GuestM
         }
         // SPI_SETWHEELSCROLLLINES: uiParam, whatever it is (0, 1000,
         // WHEEL_PAGESCROLL), pvParam not looked at.
-        SPI_SETWHEELSCROLLLINES => ctx.shared.borrow_mut().gui.ext.get_mut::<KeptParameters>().wheel_lines = Some(args[1]),
+        SPI_SETWHEELSCROLLLINES => {
+            let lines = args[1];
+            keep(ctx, |kept| kept.wheel_lines = Some(lines));
+        }
         SPI_SETDESKWALLPAPER => return set_desk_wallpaper(ctx, memory, args[2], args[3]),
         SPI_GETDESKWALLPAPER => {
             if args[2] == 0 || args[1] == 0 {
@@ -333,13 +339,11 @@ fn set_nonclient_metrics(ctx: &ApiContext, memory: &mut dyn GuestMemory, data: u
     let asked = i32::from_le_bytes([ansi[16], ansi[17], ansi[18], ansi[19]]);
     held_nonclient_sizes(&mut ansi);
     let frame = FrameMetrics::from_nonclient(&ansi, asked);
-    let old = {
-        let mut shared = ctx.shared.borrow_mut();
-        let kept = shared.gui.ext.get_mut::<KeptParameters>();
+    let old = keep(ctx, |kept| {
         kept.nonclient = Some(ansi);
-        core::mem::replace(&mut kept.frame, frame)
-    };
-    refit_windows(ctx, memory, &old, &frame);
+        kept.frame = frame;
+    });
+    refit_windows(ctx, memory, Some(&old.frame), &frame);
     1
 }
 
@@ -351,9 +355,10 @@ fn set_nonclient_metrics(ctx: &ApiContext, memory: &mut dyn GuestMemory, data: u
 /// client area moved or changed, WM_MOVE and WM_SIZE (`refit_delta`: one
 /// with a caption or a sizing frame keeps its client area, its window
 /// growing or shrinking round it; no smaller than its least size).
-/// (The kept parameters are this process's: another process is told
-/// WM_SETTINGCHANGE "WindowMetrics" and keeps its own sizes, #1583.)
-fn refit_windows(ctx: &ApiContext, memory: &mut dyn GuestMemory, old: &FrameMetrics, new: &FrameMetrics) {
+/// `old` None: another process's SET reached this one (#1583), and only
+/// the windows whose sizes are not `new` are placed again, each from its
+/// own.
+pub(super) fn refit_windows(ctx: &ApiContext, memory: &mut dyn GuestMemory, old: Option<&FrameMetrics>, new: &FrameMetrics) {
     const SWP_NOZORDER: u32 = 0x4;
     const SWP_NOACTIVATE: u32 = 0x10;
     const SWP_FRAMECHANGED: u32 = 0x20;
@@ -364,8 +369,10 @@ fn refit_windows(ctx: &ApiContext, memory: &mut dyn GuestMemory, old: &FrameMetr
         let mut shared = ctx.shared.borrow_mut();
         let mut order = Vec::new();
         for child in [false, true] {
-            for window in shared.gui.windows.iter().filter(|w| (w.style & WS_CHILD != 0) == child) {
-                let delta = refit_delta(window, old, new);
+            for window in shared.gui.windows.iter().filter(|w| (w.style & WS_CHILD != 0) == child && (old.is_some() || w.metrics != *new)) {
+                // (A maximised one keeps its place, its client area
+                // smaller or larger: ncm1538.c round r1583.)
+                let delta = if window.maximized { None } else { refit_delta(window, old.unwrap_or(&window.metrics), new) };
                 order.push((window.hwnd, delta, (window.x, window.y, window.width, window.height), (0, 0)));
             }
         }
@@ -422,7 +429,7 @@ fn set_work_area(ctx: &ApiContext, memory: &mut dyn GuestMemory, data: u32, flag
         return 0;
     }
     let changed = work_area(&ctx.shared.borrow().gui) != rect;
-    ctx.shared.borrow_mut().gui.ext.get_mut::<KeptParameters>().work_area = Some(rect);
+    keep(ctx, |kept| kept.work_area = Some(rect));
     if changed && spi_tells(flags) {
         tell_setting_change(ctx, memory, &[SPI_SETWORKAREA]);
     }

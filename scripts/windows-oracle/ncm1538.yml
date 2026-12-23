@@ -1,6 +1,7 @@
 # Which system metrics, frames and window sizes follow
 # SPI_SETNONCLIENTMETRICS (#1538): built x86 and x64, run on Server 2025
 # and 2022. The probe sets the runner's own metrics back at the end.
+# Round r1583 (#1583): two processes, x64.
 name: ncm1538
 on:
   push:
@@ -46,6 +47,10 @@ jobs:
           }
           cmd /c "bin\ncm1538-x64.exe r2 > out\ncm1538-r2.txt 2>&1"
           "exit=$LASTEXITCODE" | Add-Content out\ncm1538-r2.txt
+          cmd /c "bin\ncm1538-x64.exe r1583 > out\ncm1538-r1583.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\ncm1538-r1583.txt
+          cmd /c "bin\ncm1538-x64.exe r1583 pump > out\ncm1538-r1583-pump.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\ncm1538-r1583-pump.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:

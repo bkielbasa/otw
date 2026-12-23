@@ -1,0 +1,409 @@
+== r1583 work 0 0 1024 720 wheel 3 screen 1024 x 768
+== B ready
+  B between:
+  B pre ncm border=1 scroll=17 x 17 caption=36 x 22 menu=19 x 19 padded=4 work=0 0 1024 720 monitor=0 0 1024 720 wheel=3 sm cycaption=23 cxframe=4 cxvscroll=17 cymenu=20 cxsize=36 cxmaximized=1040 cymaximized=736 cyfullscreen=697
+  B pre main window=100,100 400x300 client=367x224 at=8,51 title=24,3 368x28 close=346,1 47x30 min=253,1 47x30 menubar=8,31 384x19 vscroll=375,51 17x224 arrow=17 hscroll=8,275 367x17 arrow=17
+  B pre tool window=520,100 300x200 client=284x161 at=8,31 title=8,3 284x28 close=271,7 21x21 min=-520,-100 0x0 vscroll=-520,-100 0x0 arrow=0 hscroll=-520,-100 0x0 arrow=0
+  B pre max window=-8,-8 1040x736 client=1024x697 at=8,31 title=24,3 1008x28 close=984,8 48x22 min=891,8 47x22 vscroll=8,8 0x0 arrow=0 hscroll=8,8 0x0 arrow=0
+  B pre zoomed=1 queue=0x0
+  B pre during: mainB:0x033F toolB:0x033F maxB:0x033F
+  B pumped:
+  B post ncm border=1 scroll=17 x 17 caption=36 x 22 menu=19 x 19 padded=4 work=0 0 1024 720 monitor=0 0 1024 720 wheel=3 sm cycaption=23 cxframe=4 cxvscroll=17 cymenu=20 cxsize=36 cxmaximized=1040 cymaximized=736 cyfullscreen=697
+  B post main window=100,100 400x300 client=367x224 at=8,51 title=24,3 368x28 close=346,1 47x30 min=253,1 47x30 menubar=8,31 384x19 vscroll=375,51 17x224 arrow=17 hscroll=8,275 367x17 arrow=17
+  B post tool window=520,100 300x200 client=284x161 at=8,31 title=8,3 284x28 close=271,7 21x21 min=-520,-100 0x0 vscroll=-520,-100 0x0 arrow=0 hscroll=-520,-100 0x0 arrow=0
+  B post max window=-8,-8 1040x736 client=1024x697 at=8,31 title=24,3 1008x28 close=984,8 48x22 min=891,8 47x22 vscroll=8,8 0x0 arrow=0 hscroll=8,8 0x0 arrow=0
+  B post zoomed=1 queue=0x0
+  B post made max window=-8,-8 1040x736 client=1024x697 at=8,31 title=24,3 1008x28 close=984,8 48x22 min=891,8 47x22 vscroll=8,8 0x0 arrow=0 hscroll=8,8 0x0 arrow=0
+== ncm changed fWinIni=0 r=1 err=0 took=0
+  A ncm border=3 scroll=20 x 21 caption=41 x 25 menu=20 x 21 padded=2 work=0 0 1024 720 monitor=0 0 1024 720 wheel=3 sm cycaption=26 cxframe=6 cxvscroll=20 cymenu=22 cxsize=41 cxmaximized=1040 cymaximized=736 cyfullscreen=694
+  B between:
+  B pre ncm border=3 scroll=20 x 21 caption=41 x 25 menu=20 x 21 padded=2 work=0 0 1024 720 monitor=0 0 1024 720 wheel=3 sm cycaption=26 cxframe=6 cxvscroll=20 cymenu=22 cxsize=41 cxmaximized=1040 cymaximized=736 cyfullscreen=694
+  B pre main window=100,100 400x300 client=367x224 at=8,51 title=24,3 368x28 close=346,1 47x30 min=253,1 47x30 menubar=-100,-100 0x0 vscroll=375,51 20x224 arrow=21 hscroll=8,275 367x20 arrow=21
+  B pre tool window=520,100 300x200 client=284x161 at=8,31 title=8,3 284x28 close=271,7 21x21 min=-520,-100 0x0 vscroll=-520,-100 0x0 arrow=0 hscroll=-520,-100 0x0 arrow=0
+  B pre max window=-8,-8 1040x736 client=1024x697 at=8,31 title=24,3 1008x28 close=984,8 48x22 min=891,8 47x22 vscroll=8,8 0x0 arrow=0 hscroll=8,8 0x0 arrow=0
+  B pre zoomed=1 queue=0x6A006A
+  B pre during: mainB:0x033F toolB:0x033F maxB:0x033F
+  B pumped: maxB:0x0080 toolB:0x0080 mainB:0x0080 kidB:0x0080 maxB:POSCHANGING(0,0 1040x739 f=0x413E) maxB:GETMINMAXINFO maxB:NCCALCSIZE(1) maxB:POSCHANGED(-8,-8 1040x736 f=0x413E) maxB:MOVE maxB:SIZE(2 1024x694) maxB:GETICON maxB:GETICON maxB:GETICON toolB:POSCHANGING(0,0 300x203 f=0x413E) toolB:GETMINMAXINFO toolB:NCCALCSIZE(1) toolB:POSCHANGED(520,100 300x203 f=0x413E) toolB:MOVE toolB:SIZE(0 284x167) mainB:POSCHANGING(0,0 400x305 f=0x413E) mainB:GETMINMAXINFO mainB:NCCALCSIZE(1) mainB:POSCHANGED(100,100 400x305 f=0x413E) mainB:MOVE mainB:SIZE(0 364x221) mainB:GETICON mainB:GETICON mainB:GETICON kidB:GETICON kidB:GETICON kidB:GETICON kidB:POSCHANGING(0,0 200x153 f=0x413E) kidB:GETMINMAXINFO kidB:NCCALCSIZE(1) kidB:POSCHANGED(10,10 200x153 f=0x413E) kidB:MOVE kidB:SIZE(0 164x91) kidB:NCCALCSIZE(1) mainB:NCPAINT mainB:ERASEBKGND maxB:PAINT maxB:NCPAINT maxB:ERASEBKGND toolB:PAINT toolB:NCPAINT toolB:ERASEBKGND mainB:PAINT kidB:PAINT kidB:NCPAINT kidB:ERASEBKGND
+  B post ncm border=3 scroll=20 x 21 caption=41 x 25 menu=20 x 21 padded=2 work=0 0 1024 720 monitor=0 0 1024 720 wheel=3 sm cycaption=26 cxframe=6 cxvscroll=20 cymenu=22 cxsize=41 cxmaximized=1040 cymaximized=736 cyfullscreen=694
+  B post main window=100,100 400x305 client=364x221 at=8,56 title=24,3 368x31 close=340,1 53x33 min=235,1 53x33 menubar=8,34 384x21 vscroll=372,56 20x221 arrow=21 hscroll=8,277 364x20 arrow=21
+  B post tool window=520,100 300x203 client=284x167 at=8,28 title=8,3 284x25 close=274,7 18x18 min=-520,-100 0x0 vscroll=-520,-100 0x0 arrow=0 hscroll=-520,-100 0x0 arrow=0
+  B post max window=-8,-8 1040x736 client=1024x694 at=8,34 title=24,3 1008x31 close=978,8 54x25 min=873,8 53x25 vscroll=8,8 0x0 arrow=0 hscroll=8,8 0x0 arrow=0
+  B post zoomed=1 queue=0x0
+  B post made max window=-8,-8 1040x736 client=1024x694 at=8,34 title=24,3 1008x31 close=978,8 54x25 min=873,8 53x25 vscroll=8,8 0x0 arrow=0 hscroll=8,8 0x0 arrow=0
+== ncm restored fWinIni=0 r=1 err=0 took=0
+  A ncm border=1 scroll=17 x 17 caption=36 x 22 menu=19 x 19 padded=4 work=0 0 1024 720 monitor=0 0 1024 720 wheel=3 sm cycaption=23 cxframe=4 cxvscroll=17 cymenu=20 cxsize=36 cxmaximized=1040 cymaximized=736 cyfullscreen=697
+  B between:
+  B pre ncm border=1 scroll=17 x 17 caption=36 x 22 menu=19 x 19 padded=4 work=0 0 1024 720 monitor=0 0 1024 720 wheel=3 sm cycaption=23 cxframe=4 cxvscroll=17 cymenu=20 cxsize=36 cxmaximized=1040 cymaximized=736 cyfullscreen=697
+  B pre main window=100,100 400x305 client=364x221 at=8,56 title=24,3 368x31 close=340,1 53x33 min=235,1 53x33 menubar=-100,-100 0x0 vscroll=372,56 17x221 arrow=17 hscroll=8,277 364x17 arrow=17
+  B pre tool window=520,100 300x203 client=284x167 at=8,28 title=8,3 284x25 close=274,7 18x18 min=-520,-100 0x0 vscroll=-520,-100 0x0 arrow=0 hscroll=-520,-100 0x0 arrow=0
+  B pre max window=-8,-8 1040x736 client=1024x694 at=8,34 title=24,3 1008x31 close=978,8 54x25 min=873,8 53x25 vscroll=8,8 0x0 arrow=0 hscroll=8,8 0x0 arrow=0
+  B pre zoomed=1 queue=0x6A006A
+  B pre during: mainB:0x033F toolB:0x033F maxB:0x033F
+  B pumped: maxB:0x0080 toolB:0x0080 mainB:0x0080 kidB:0x0080 maxB:POSCHANGING(0,0 1040x733 f=0x413E) maxB:GETMINMAXINFO maxB:NCCALCSIZE(1) maxB:POSCHANGED(-8,-8 1040x736 f=0x413E) maxB:MOVE maxB:SIZE(2 1024x697) maxB:GETICON maxB:GETICON maxB:GETICON toolB:POSCHANGING(0,0 300x200 f=0x413E) toolB:GETMINMAXINFO toolB:NCCALCSIZE(1) toolB:POSCHANGED(520,100 300x200 f=0x413E) toolB:MOVE toolB:SIZE(0 284x161) mainB:POSCHANGING(0,0 400x300 f=0x413E) mainB:GETMINMAXINFO mainB:NCCALCSIZE(1) mainB:POSCHANGED(100,100 400x300 f=0x413E) mainB:MOVE mainB:SIZE(0 367x224) mainB:GETICON mainB:GETICON mainB:GETICON kidB:GETICON kidB:GETICON kidB:GETICON kidB:POSCHANGING(0,0 200x150 f=0x413E) kidB:GETMINMAXINFO kidB:NCCALCSIZE(1) kidB:POSCHANGED(10,10 200x150 f=0x413E) kidB:MOVE kidB:SIZE(0 167x94) kidB:NCCALCSIZE(1) mainB:NCPAINT mainB:ERASEBKGND maxB:PAINT maxB:NCPAINT maxB:ERASEBKGND toolB:PAINT toolB:NCPAINT toolB:ERASEBKGND mainB:PAINT kidB:PAINT kidB:NCPAINT kidB:ERASEBKGND
+  B post ncm border=1 scroll=17 x 17 caption=36 x 22 menu=19 x 19 padded=4 work=0 0 1024 720 monitor=0 0 1024 720 wheel=3 sm cycaption=23 cxframe=4 cxvscroll=17 cymenu=20 cxsize=36 cxmaximized=1040 cymaximized=736 cyfullscreen=697
+  B post main window=100,100 400x300 client=367x224 at=8,51 title=24,3 368x28 close=346,1 47x30 min=253,1 47x30 menubar=8,31 384x19 vscroll=375,51 17x224 arrow=17 hscroll=8,275 367x17 arrow=17
+  B post tool window=520,100 300x200 client=284x161 at=8,31 title=8,3 284x28 close=271,7 21x21 min=-520,-100 0x0 vscroll=-520,-100 0x0 arrow=0 hscroll=-520,-100 0x0 arrow=0
+  B post max window=-8,-8 1040x736 client=1024x697 at=8,31 title=24,3 1008x28 close=984,8 48x22 min=891,8 47x22 vscroll=8,8 0x0 arrow=0 hscroll=8,8 0x0 arrow=0
+  B post zoomed=1 queue=0x0
+  B post made max window=-8,-8 1040x736 client=1024x697 at=8,31 title=24,3 1008x28 close=984,8 48x22 min=891,8 47x22 vscroll=8,8 0x0 arrow=0 hscroll=8,8 0x0 arrow=0
+== ncm changed told fWinIni=3 r=1 err=0 took=625
+  A ncm border=3 scroll=20 x 21 caption=41 x 25 menu=20 x 21 padded=2 work=0 0 1024 720 monitor=0 0 1024 720 wheel=3 sm cycaption=26 cxframe=6 cxvscroll=20 cymenu=22 cxsize=41 cxmaximized=1040 cymaximized=736 cyfullscreen=694
+  B between:
+  B pre ncm border=3 scroll=20 x 21 caption=41 x 25 menu=20 x 21 padded=2 work=0 0 1024 720 monitor=0 0 1024 720 wheel=3 sm cycaption=26 cxframe=6 cxvscroll=20 cymenu=22 cxsize=41 cxmaximized=1040 cymaximized=736 cyfullscreen=694
+  B pre main window=100,100 400x300 client=367x224 at=8,51 title=24,3 368x28 close=340,1 53x31 min=235,1 53x31 menubar=-100,-100 0x0 vscroll=375,51 20x224 arrow=21 hscroll=8,275 367x20 arrow=21
+  B pre tool window=520,100 300x200 client=284x161 at=8,31 title=8,3 284x28 close=274,10 18x18 min=-520,-100 0x0 vscroll=-520,-100 0x0 arrow=0 hscroll=-520,-100 0x0 arrow=0
+  B pre max window=-8,-8 1040x736 client=1024x697 at=8,31 title=24,3 1008x28 close=978,8 54x22 min=873,8 53x22 vscroll=8,8 0x0 arrow=0 hscroll=8,8 0x0 arrow=0
+  B pre zoomed=1 queue=0x7A007A
+  B pre during: mainB:0x033F toolB:0x033F maxB:0x033F
+  B pumped: maxB:0x0080 toolB:0x0080 mainB:0x0080 kidB:0x0080 maxB:0x0088 maxB:NCPAINT maxB:GETICON maxB:GETICON maxB:GETICON maxB:ERASEBKGND toolB:0x0088 toolB:NCPAINT toolB:ERASEBKGND mainB:0x0088 mainB:NCPAINT mainB:GETICON mainB:GETICON mainB:GETICON mainB:ERASEBKGND maxB:POSCHANGING(0,0 1040x739 f=0x413E) maxB:GETMINMAXINFO maxB:NCCALCSIZE(1) maxB:POSCHANGED(-8,-8 1040x736 f=0x413E) maxB:MOVE maxB:SIZE(2 1024x694) toolB:POSCHANGING(0,0 300x203 f=0x413E) toolB:GETMINMAXINFO toolB:NCCALCSIZE(1) toolB:POSCHANGED(520,100 300x203 f=0x413E) toolB:MOVE toolB:SIZE(0 284x167) mainB:POSCHANGING(0,0 400x305 f=0x413E) mainB:GETMINMAXINFO mainB:NCCALCSIZE(1) mainB:POSCHANGED(100,100 400x305 f=0x413E) mainB:MOVE mainB:SIZE(0 364x221) kidB:GETICON kidB:GETICON kidB:GETICON kidB:POSCHANGING(0,0 200x153 f=0x413E) kidB:GETMINMAXINFO kidB:NCCALCSIZE(1) kidB:POSCHANGED(10,10 200x153 f=0x413E) kidB:MOVE kidB:SIZE(0 164x91) kidB:NCCALCSIZE(1) mainB:ERASEBKGND maxB:SETTINGCHANGE(0x2A "WindowMetrics") maxB:GETICON maxB:GETICON maxB:GETICON maxB:POSCHANGING(0,0 0x0 f=0x37) maxB:NCCALCSIZE(1) maxB:NCPAINT maxB:ERASEBKGND maxB:POSCHANGED(-8,-8 1040x736 f=0x1837) toolB:SETTINGCHANGE(0x2A "WindowMetrics") toolB:POSCHANGING(0,0 0x0 f=0x37) toolB:NCCALCSIZE(1) toolB:NCPAINT toolB:ERASEBKGND toolB:POSCHANGED(520,100 300x203 f=0x1837) mainB:SETTINGCHANGE(0x2A "WindowMetrics") mainB:GETICON mainB:GETICON mainB:GETICON mainB:POSCHANGING(0,0 0x0 f=0x37) mainB:NCCALCSIZE(1) mainB:NCPAINT mainB:ERASEBKGND mainB:POSCHANGED(100,100 400x305 f=0x1837) maxB:PAINT toolB:PAINT mainB:PAINT kidB:PAINT kidB:NCPAINT kidB:ERASEBKGND
+  B post ncm border=3 scroll=20 x 21 caption=41 x 25 menu=20 x 21 padded=2 work=0 0 1024 720 monitor=0 0 1024 720 wheel=3 sm cycaption=26 cxframe=6 cxvscroll=20 cymenu=22 cxsize=41 cxmaximized=1040 cymaximized=736 cyfullscreen=694
+  B post main window=100,100 400x305 client=364x221 at=8,56 title=24,3 368x31 close=340,1 53x33 min=235,1 53x33 menubar=8,34 384x21 vscroll=372,56 20x221 arrow=21 hscroll=8,277 364x20 arrow=21
+  B post tool window=520,100 300x203 client=284x167 at=8,28 title=8,3 284x25 close=274,7 18x18 min=-520,-100 0x0 vscroll=-520,-100 0x0 arrow=0 hscroll=-520,-100 0x0 arrow=0
+  B post max window=-8,-8 1040x736 client=1024x694 at=8,34 title=24,3 1008x31 close=978,8 54x25 min=873,8 53x25 vscroll=8,8 0x0 arrow=0 hscroll=8,8 0x0 arrow=0
+  B post zoomed=1 queue=0x0
+  B post made max window=-8,-8 1040x736 client=1024x694 at=8,34 title=24,3 1008x31 close=978,8 54x25 min=873,8 53x25 vscroll=8,8 0x0 arrow=0 hscroll=8,8 0x0 arrow=0
+  C ncm border=3 scroll=20 x 21 caption=41 x 25 menu=20 x 21 padded=2 work=0 0 1024 720 monitor=0 0 1024 720 wheel=3 sm cycaption=26 cxframe=6 cxvscroll=20 cymenu=22 cxsize=41 cxmaximized=1040 cymaximized=736 cyfullscreen=694
+  C main window=100,100 400x300 client=364x216 at=8,56 title=24,3 368x31 close=340,1 53x33 min=235,1 53x33 menubar=8,34 384x21 vscroll=372,56 20x216 arrow=21 hscroll=8,272 364x20 arrow=21
+  C max window=-8,-8 1040x736 client=1024x694 at=8,34 title=24,3 1008x31 close=978,8 54x25 min=873,8 53x25 vscroll=8,8 0x0 arrow=0 hscroll=8,8 0x0 arrow=0
+== ncm restored told fWinIni=3 r=1 err=0 took=594
+  A ncm border=1 scroll=17 x 17 caption=36 x 22 menu=19 x 19 padded=4 work=0 0 1024 720 monitor=0 0 1024 720 wheel=3 sm cycaption=23 cxframe=4 cxvscroll=17 cymenu=20 cxsize=36 cxmaximized=1040 cymaximized=736 cyfullscreen=697
+  B between:
+  B pre ncm border=1 scroll=17 x 17 caption=36 x 22 menu=19 x 19 padded=4 work=0 0 1024 720 monitor=0 0 1024 720 wheel=3 sm cycaption=23 cxframe=4 cxvscroll=17 cymenu=20 cxsize=36 cxmaximized=1040 cymaximized=736 cyfullscreen=697
+  B pre main window=100,100 400x305 client=364x221 at=8,56 title=24,3 368x31 close=346,1 47x30 min=253,1 47x30 menubar=-100,-100 0x0 vscroll=372,56 17x221 arrow=17 hscroll=8,277 364x17 arrow=17
+  B pre tool window=520,100 300x203 client=284x167 at=8,28 title=8,3 284x25 close=271,4 21x21 min=-520,-100 0x0 vscroll=-520,-100 0x0 arrow=0 hscroll=-520,-100 0x0 arrow=0
+  B pre max window=-8,-8 1040x736 client=1024x694 at=8,34 title=24,3 1008x31 close=984,8 48x25 min=891,8 47x25 vscroll=8,8 0x0 arrow=0 hscroll=8,8 0x0 arrow=0
+  B pre zoomed=1 queue=0x7A007A
+  B pre during: mainB:0x033F toolB:0x033F maxB:0x033F
+  B pumped: maxB:0x0080 toolB:0x0080 mainB:0x0080 kidB:0x0080 maxB:0x0088 maxB:NCPAINT maxB:GETICON maxB:GETICON maxB:GETICON maxB:ERASEBKGND toolB:0x0088 toolB:NCPAINT toolB:ERASEBKGND mainB:0x0088 mainB:NCPAINT mainB:GETICON mainB:GETICON mainB:GETICON mainB:ERASEBKGND maxB:NCACTIVATE maxB:POSCHANGING(0,0 0x0 f=0x3) maxB:POSCHANGING(0,0 1040x733 f=0x413E) maxB:GETMINMAXINFO maxB:NCCALCSIZE(1) maxB:POSCHANGED(-8,-8 1040x736 f=0x413E) maxB:MOVE maxB:SIZE(2 1024x697) toolB:POSCHANGING(0,0 300x200 f=0x413E) toolB:GETMINMAXINFO toolB:NCCALCSIZE(1) toolB:POSCHANGED(520,100 300x200 f=0x413E) toolB:MOVE toolB:SIZE(0 284x161) mainB:POSCHANGING(0,0 400x300 f=0x413E) mainB:GETMINMAXINFO mainB:NCCALCSIZE(1) mainB:POSCHANGED(100,100 400x300 f=0x413E) mainB:MOVE mainB:SIZE(0 367x224) kidB:GETICON kidB:GETICON kidB:GETICON kidB:POSCHANGING(0,0 200x150 f=0x413E) kidB:GETMINMAXINFO kidB:NCCALCSIZE(1) kidB:POSCHANGED(10,10 200x150 f=0x413E) kidB:MOVE kidB:SIZE(0 167x94) kidB:NCCALCSIZE(1) mainB:ERASEBKGND maxB:SETTINGCHANGE(0x2A "WindowMetrics") maxB:GETICON maxB:GETICON maxB:GETICON maxB:POSCHANGING(0,0 0x0 f=0x37) maxB:NCCALCSIZE(1) maxB:NCPAINT maxB:ERASEBKGND maxB:POSCHANGED(-8,-8 1040x736 f=0x1837) toolB:SETTINGCHANGE(0x2A "WindowMetrics") toolB:POSCHANGING(0,0 0x0 f=0x37) toolB:NCCALCSIZE(1) toolB:NCPAINT toolB:ERASEBKGND toolB:POSCHANGED(520,100 300x200 f=0x1837) mainB:SETTINGCHANGE(0x2A "WindowMetrics") mainB:GETICON mainB:GETICON mainB:GETICON mainB:POSCHANGING(0,0 0x0 f=0x37) mainB:NCCALCSIZE(1) mainB:NCPAINT mainB:ERASEBKGND mainB:POSCHANGED(100,100 400x300 f=0x1837) maxB:PAINT toolB:PAINT mainB:PAINT kidB:PAINT kidB:NCPAINT kidB:ERASEBKGND
+  B post ncm border=1 scroll=17 x 17 caption=36 x 22 menu=19 x 19 padded=4 work=0 0 1024 720 monitor=0 0 1024 720 wheel=3 sm cycaption=23 cxframe=4 cxvscroll=17 cymenu=20 cxsize=36 cxmaximized=1040 cymaximized=736 cyfullscreen=697
+  B post main window=100,100 400x300 client=367x224 at=8,51 title=24,3 368x28 close=346,1 47x30 min=253,1 47x30 menubar=8,31 384x19 vscroll=375,51 17x224 arrow=17 hscroll=8,275 367x17 arrow=17
+  B post tool window=520,100 300x200 client=284x161 at=8,31 title=8,3 284x28 close=271,7 21x21 min=-520,-100 0x0 vscroll=-520,-100 0x0 arrow=0 hscroll=-520,-100 0x0 arrow=0
+  B post max window=-8,-8 1040x736 client=1024x697 at=8,31 title=24,3 1008x28 close=984,8 48x22 min=891,8 47x22 vscroll=8,8 0x0 arrow=0 hscroll=8,8 0x0 arrow=0
+  B post zoomed=1 queue=0x0
+  B post made max window=-8,-8 1040x736 client=1024x697 at=8,31 title=24,3 1008x28 close=984,8 48x22 min=891,8 47x22 vscroll=8,8 0x0 arrow=0 hscroll=8,8 0x0 arrow=0
+== work smaller fWinIni=0 r=1 err=0 took=0
+  A ncm border=1 scroll=17 x 17 caption=36 x 22 menu=19 x 19 padded=4 work=10 0 1024 680 monitor=10 0 1024 680 wheel=3 sm cycaption=23 cxframe=4 cxvscroll=17 cymenu=20 cxsize=36 cxmaximized=1030 cymaximized=696 cyfullscreen=657
+  B between:
+  B pre ncm border=1 scroll=17 x 17 caption=36 x 22 menu=19 x 19 padded=4 work=10 0 1024 680 monitor=10 0 1024 680 wheel=3 sm cycaption=23 cxframe=4 cxvscroll=17 cymenu=20 cxsize=36 cxmaximized=1030 cymaximized=696 cyfullscreen=657
+  B pre main window=100,100 400x300 client=367x224 at=8,51 title=24,3 368x28 close=346,1 47x30 min=253,1 47x30 menubar=8,31 384x19 vscroll=375,51 17x224 arrow=17 hscroll=8,275 367x17 arrow=17
+  B pre tool window=520,100 300x200 client=284x161 at=8,31 title=8,3 284x28 close=271,7 21x21 min=-520,-100 0x0 vscroll=-520,-100 0x0 arrow=0 hscroll=-520,-100 0x0 arrow=0
+  B pre max window=-8,-8 1040x736 client=1024x697 at=8,31 title=24,3 1008x28 close=984,8 48x22 min=891,8 47x22 vscroll=8,8 0x0 arrow=0 hscroll=8,8 0x0 arrow=0
+  B pre zoomed=1 queue=0x80008
+  B pre during: mainB:0x033F toolB:0x033F maxB:0x033F
+  B pumped:
+  B post ncm border=1 scroll=17 x 17 caption=36 x 22 menu=19 x 19 padded=4 work=10 0 1024 680 monitor=10 0 1024 680 wheel=3 sm cycaption=23 cxframe=4 cxvscroll=17 cymenu=20 cxsize=36 cxmaximized=1030 cymaximized=696 cyfullscreen=657
+  B post main window=100,100 400x300 client=367x224 at=8,51 title=24,3 368x28 close=346,1 47x30 min=253,1 47x30 menubar=8,31 384x19 vscroll=375,51 17x224 arrow=17 hscroll=8,275 367x17 arrow=17
+  B post tool window=520,100 300x200 client=284x161 at=8,31 title=8,3 284x28 close=271,7 21x21 min=-520,-100 0x0 vscroll=-520,-100 0x0 arrow=0 hscroll=-520,-100 0x0 arrow=0
+  B post max window=-8,-8 1040x736 client=1024x697 at=8,31 title=24,3 1008x28 close=984,8 48x22 min=891,8 47x22 vscroll=8,8 0x0 arrow=0 hscroll=8,8 0x0 arrow=0
+  B post zoomed=1 queue=0x0
+  B post made max window=2,-8 1030x696 client=1014x657 at=8,31 title=24,3 998x28 close=974,8 48x22 min=881,8 47x22 vscroll=-2,8 0x0 arrow=0 hscroll=-2,8 0x0 arrow=0
+== work back fWinIni=0 r=1 err=0 took=0
+  A ncm border=1 scroll=17 x 17 caption=36 x 22 menu=19 x 19 padded=4 work=0 0 1024 720 monitor=0 0 1024 720 wheel=3 sm cycaption=23 cxframe=4 cxvscroll=17 cymenu=20 cxsize=36 cxmaximized=1040 cymaximized=736 cyfullscreen=697
+  B between:
+  B pre ncm border=1 scroll=17 x 17 caption=36 x 22 menu=19 x 19 padded=4 work=0 0 1024 720 monitor=0 0 1024 720 wheel=3 sm cycaption=23 cxframe=4 cxvscroll=17 cymenu=20 cxsize=36 cxmaximized=1040 cymaximized=736 cyfullscreen=697
+  B pre main window=100,100 400x300 client=367x224 at=8,51 title=24,3 368x28 close=346,1 47x30 min=253,1 47x30 menubar=8,31 384x19 vscroll=375,51 17x224 arrow=17 hscroll=8,275 367x17 arrow=17
+  B pre tool window=520,100 300x200 client=284x161 at=8,31 title=8,3 284x28 close=271,7 21x21 min=-520,-100 0x0 vscroll=-520,-100 0x0 arrow=0 hscroll=-520,-100 0x0 arrow=0
+  B pre max window=-8,-8 1040x736 client=1024x697 at=8,31 title=24,3 1008x28 close=984,8 48x22 min=891,8 47x22 vscroll=8,8 0x0 arrow=0 hscroll=8,8 0x0 arrow=0
+  B pre zoomed=1 queue=0x0
+  B pre during: mainB:0x033F toolB:0x033F maxB:0x033F
+  B pumped:
+  B post ncm border=1 scroll=17 x 17 caption=36 x 22 menu=19 x 19 padded=4 work=0 0 1024 720 monitor=0 0 1024 720 wheel=3 sm cycaption=23 cxframe=4 cxvscroll=17 cymenu=20 cxsize=36 cxmaximized=1040 cymaximized=736 cyfullscreen=697
+  B post main window=100,100 400x300 client=367x224 at=8,51 title=24,3 368x28 close=346,1 47x30 min=253,1 47x30 menubar=8,31 384x19 vscroll=375,51 17x224 arrow=17 hscroll=8,275 367x17 arrow=17
+  B post tool window=520,100 300x200 client=284x161 at=8,31 title=8,3 284x28 close=271,7 21x21 min=-520,-100 0x0 vscroll=-520,-100 0x0 arrow=0 hscroll=-520,-100 0x0 arrow=0
+  B post max window=-8,-8 1040x736 client=1024x697 at=8,31 title=24,3 1008x28 close=984,8 48x22 min=891,8 47x22 vscroll=8,8 0x0 arrow=0 hscroll=8,8 0x0 arrow=0
+  B post zoomed=1 queue=0x0
+  B post made max window=-8,-8 1040x736 client=1024x697 at=8,31 title=24,3 1008x28 close=984,8 48x22 min=891,8 47x22 vscroll=8,8 0x0 arrow=0 hscroll=8,8 0x0 arrow=0
+== work other told fWinIni=3 r=1 err=0 took=609
+  A ncm border=1 scroll=17 x 17 caption=36 x 22 menu=19 x 19 padded=4 work=0 0 1024 720 monitor=0 0 1024 720 wheel=3 sm cycaption=23 cxframe=4 cxvscroll=17 cymenu=20 cxsize=36 cxmaximized=1040 cymaximized=736 cyfullscreen=697
+  B between:
+  B pre ncm border=1 scroll=17 x 17 caption=36 x 22 menu=19 x 19 padded=4 work=0 0 1024 720 monitor=0 0 1024 720 wheel=3 sm cycaption=23 cxframe=4 cxvscroll=17 cymenu=20 cxsize=36 cxmaximized=1040 cymaximized=736 cyfullscreen=697
+  B pre main window=100,100 400x300 client=367x224 at=8,51 title=24,3 368x28 close=346,1 47x30 min=253,1 47x30 menubar=8,31 384x19 vscroll=375,51 17x224 arrow=17 hscroll=8,275 367x17 arrow=17
+  B pre tool window=520,100 300x200 client=284x161 at=8,31 title=8,3 284x28 close=271,7 21x21 min=-520,-100 0x0 vscroll=-520,-100 0x0 arrow=0 hscroll=-520,-100 0x0 arrow=0
+  B pre max window=-8,-8 1040x736 client=1024x697 at=8,31 title=24,3 1008x28 close=984,8 48x22 min=891,8 47x22 vscroll=8,8 0x0 arrow=0 hscroll=8,8 0x0 arrow=0
+  B pre zoomed=1 queue=0x5A005A
+  B pre during: mainB:0x033F toolB:0x033F maxB:0x033F
+  B pumped: maxB:SETTINGCHANGE(0x2F "") toolB:SETTINGCHANGE(0x2F "") mainB:SETTINGCHANGE(0x2F "") maxB:GETMINMAXINFO maxB:POSCHANGING(-8,-8 1040x784 f=0x8034) maxB:GETMINMAXINFO maxB:NCCALCSIZE(1) maxB:NCPAINT maxB:ERASEBKGND maxB:POSCHANGED(-8,-8 1040x736 f=0x9836) maxB:SIZE(2 1024x697) mainB:POSCHANGING(100,100 400x300 f=0x80014) mainB:GETMINMAXINFO maxB:SETTINGCHANGE(0x2F null) toolB:SETTINGCHANGE(0x2F null) mainB:SETTINGCHANGE(0x2F null)
+  B post ncm border=1 scroll=17 x 17 caption=36 x 22 menu=19 x 19 padded=4 work=0 0 1024 720 monitor=0 0 1024 720 wheel=3 sm cycaption=23 cxframe=4 cxvscroll=17 cymenu=20 cxsize=36 cxmaximized=1040 cymaximized=736 cyfullscreen=697
+  B post main window=100,100 400x300 client=367x224 at=8,51 title=24,3 368x28 close=346,1 47x30 min=253,1 47x30 menubar=8,31 384x19 vscroll=375,51 17x224 arrow=17 hscroll=8,275 367x17 arrow=17
+  B post tool window=520,100 300x200 client=284x161 at=8,31 title=8,3 284x28 close=271,7 21x21 min=-520,-100 0x0 vscroll=-520,-100 0x0 arrow=0 hscroll=-520,-100 0x0 arrow=0
+  B post max window=-8,-8 1040x736 client=1024x697 at=8,31 title=24,3 1008x28 close=984,8 48x22 min=891,8 47x22 vscroll=8,8 0x0 arrow=0 hscroll=8,8 0x0 arrow=0
+  B post zoomed=1 queue=0x0
+  B post made max window=-8,-8 1040x736 client=1024x697 at=8,31 title=24,3 1008x28 close=984,8 48x22 min=891,8 47x22 vscroll=8,8 0x0 arrow=0 hscroll=8,8 0x0 arrow=0
+  C ncm border=1 scroll=17 x 17 caption=36 x 22 menu=19 x 19 padded=4 work=0 0 1024 720 monitor=0 0 1024 720 wheel=3 sm cycaption=23 cxframe=4 cxvscroll=17 cymenu=20 cxsize=36 cxmaximized=1040 cymaximized=736 cyfullscreen=697
+  C main window=100,100 400x300 client=367x224 at=8,51 title=24,3 368x28 close=346,1 47x30 min=253,1 47x30 menubar=8,31 384x19 vscroll=375,51 17x224 arrow=17 hscroll=8,275 367x17 arrow=17
+  C max window=-8,-8 1040x736 client=1024x697 at=8,31 title=24,3 1008x28 close=984,8 48x22 min=891,8 47x22 vscroll=8,8 0x0 arrow=0 hscroll=8,8 0x0 arrow=0
+== work back told fWinIni=3 r=1 err=0 took=0
+  A ncm border=1 scroll=17 x 17 caption=36 x 22 menu=19 x 19 padded=4 work=0 0 1024 720 monitor=0 0 1024 720 wheel=3 sm cycaption=23 cxframe=4 cxvscroll=17 cymenu=20 cxsize=36 cxmaximized=1040 cymaximized=736 cyfullscreen=697
+  B between:
+  B pre ncm border=1 scroll=17 x 17 caption=36 x 22 menu=19 x 19 padded=4 work=0 0 1024 720 monitor=0 0 1024 720 wheel=3 sm cycaption=23 cxframe=4 cxvscroll=17 cymenu=20 cxsize=36 cxmaximized=1040 cymaximized=736 cyfullscreen=697
+  B pre main window=100,100 400x300 client=367x224 at=8,51 title=24,3 368x28 close=346,1 47x30 min=253,1 47x30 menubar=8,31 384x19 vscroll=375,51 17x224 arrow=17 hscroll=8,275 367x17 arrow=17
+  B pre tool window=520,100 300x200 client=284x161 at=8,31 title=8,3 284x28 close=271,7 21x21 min=-520,-100 0x0 vscroll=-520,-100 0x0 arrow=0 hscroll=-520,-100 0x0 arrow=0
+  B pre max window=-8,-8 1040x736 client=1024x697 at=8,31 title=24,3 1008x28 close=984,8 48x22 min=891,8 47x22 vscroll=8,8 0x0 arrow=0 hscroll=8,8 0x0 arrow=0
+  B pre zoomed=1 queue=0x4A004A
+  B pre during: mainB:0x033F toolB:0x033F maxB:0x033F
+  B pumped: maxB:NCACTIVATE maxB:POSCHANGING(0,0 0x0 f=0x3)
+  B post ncm border=1 scroll=17 x 17 caption=36 x 22 menu=19 x 19 padded=4 work=0 0 1024 720 monitor=0 0 1024 720 wheel=3 sm cycaption=23 cxframe=4 cxvscroll=17 cymenu=20 cxsize=36 cxmaximized=1040 cymaximized=736 cyfullscreen=697
+  B post main window=100,100 400x300 client=367x224 at=8,51 title=24,3 368x28 close=346,1 47x30 min=253,1 47x30 menubar=8,31 384x19 vscroll=375,51 17x224 arrow=17 hscroll=8,275 367x17 arrow=17
+  B post tool window=520,100 300x200 client=284x161 at=8,31 title=8,3 284x28 close=271,7 21x21 min=-520,-100 0x0 vscroll=-520,-100 0x0 arrow=0 hscroll=-520,-100 0x0 arrow=0
+  B post max window=-8,-8 1040x736 client=1024x697 at=8,31 title=24,3 1008x28 close=984,8 48x22 min=891,8 47x22 vscroll=8,8 0x0 arrow=0 hscroll=8,8 0x0 arrow=0
+  B post zoomed=1 queue=0x0
+  B post made max window=-8,-8 1040x736 client=1024x697 at=8,31 title=24,3 1008x28 close=984,8 48x22 min=891,8 47x22 vscroll=8,8 0x0 arrow=0 hscroll=8,8 0x0 arrow=0
+== wheel 7 fWinIni=0 r=1 err=0 took=0
+  A ncm border=1 scroll=17 x 17 caption=36 x 22 menu=19 x 19 padded=4 work=0 0 1024 720 monitor=0 0 1024 720 wheel=7 sm cycaption=23 cxframe=4 cxvscroll=17 cymenu=20 cxsize=36 cxmaximized=1040 cymaximized=736 cyfullscreen=697
+  B between:
+  B pre ncm border=1 scroll=17 x 17 caption=36 x 22 menu=19 x 19 padded=4 work=0 0 1024 720 monitor=0 0 1024 720 wheel=7 sm cycaption=23 cxframe=4 cxvscroll=17 cymenu=20 cxsize=36 cxmaximized=1040 cymaximized=736 cyfullscreen=697
+  B pre main window=100,100 400x300 client=367x224 at=8,51 title=24,3 368x28 close=346,1 47x30 min=253,1 47x30 menubar=8,31 384x19 vscroll=375,51 17x224 arrow=17 hscroll=8,275 367x17 arrow=17
+  B pre tool window=520,100 300x200 client=284x161 at=8,31 title=8,3 284x28 close=271,7 21x21 min=-520,-100 0x0 vscroll=-520,-100 0x0 arrow=0 hscroll=-520,-100 0x0 arrow=0
+  B pre max window=-8,-8 1040x736 client=1024x697 at=8,31 title=24,3 1008x28 close=984,8 48x22 min=891,8 47x22 vscroll=8,8 0x0 arrow=0 hscroll=8,8 0x0 arrow=0
+  B pre zoomed=1 queue=0x80008
+  B pre during: mainB:0x033F toolB:0x033F maxB:0x033F
+  B pumped:
+  B post ncm border=1 scroll=17 x 17 caption=36 x 22 menu=19 x 19 padded=4 work=0 0 1024 720 monitor=0 0 1024 720 wheel=7 sm cycaption=23 cxframe=4 cxvscroll=17 cymenu=20 cxsize=36 cxmaximized=1040 cymaximized=736 cyfullscreen=697
+  B post main window=100,100 400x300 client=367x224 at=8,51 title=24,3 368x28 close=346,1 47x30 min=253,1 47x30 menubar=8,31 384x19 vscroll=375,51 17x224 arrow=17 hscroll=8,275 367x17 arrow=17
+  B post tool window=520,100 300x200 client=284x161 at=8,31 title=8,3 284x28 close=271,7 21x21 min=-520,-100 0x0 vscroll=-520,-100 0x0 arrow=0 hscroll=-520,-100 0x0 arrow=0
+  B post max window=-8,-8 1040x736 client=1024x697 at=8,31 title=24,3 1008x28 close=984,8 48x22 min=891,8 47x22 vscroll=8,8 0x0 arrow=0 hscroll=8,8 0x0 arrow=0
+  B post zoomed=1 queue=0x0
+  B post made max window=-8,-8 1040x736 client=1024x697 at=8,31 title=24,3 1008x28 close=984,8 48x22 min=891,8 47x22 vscroll=8,8 0x0 arrow=0 hscroll=8,8 0x0 arrow=0
+== wheel 9 told fWinIni=3 r=1 err=0 took=578
+  A ncm border=1 scroll=17 x 17 caption=36 x 22 menu=19 x 19 padded=4 work=0 0 1024 720 monitor=0 0 1024 720 wheel=9 sm cycaption=23 cxframe=4 cxvscroll=17 cymenu=20 cxsize=36 cxmaximized=1040 cymaximized=736 cyfullscreen=697
+  B between:
+  B pre ncm border=1 scroll=17 x 17 caption=36 x 22 menu=19 x 19 padded=4 work=0 0 1024 720 monitor=0 0 1024 720 wheel=9 sm cycaption=23 cxframe=4 cxvscroll=17 cymenu=20 cxsize=36 cxmaximized=1040 cymaximized=736 cyfullscreen=697
+  B pre main window=100,100 400x300 client=367x224 at=8,51 title=24,3 368x28 close=346,1 47x30 min=253,1 47x30 menubar=8,31 384x19 vscroll=375,51 17x224 arrow=17 hscroll=8,275 367x17 arrow=17
+  B pre tool window=520,100 300x200 client=284x161 at=8,31 title=8,3 284x28 close=271,7 21x21 min=-520,-100 0x0 vscroll=-520,-100 0x0 arrow=0 hscroll=-520,-100 0x0 arrow=0
+  B pre max window=-8,-8 1040x736 client=1024x697 at=8,31 title=24,3 1008x28 close=984,8 48x22 min=891,8 47x22 vscroll=8,8 0x0 arrow=0 hscroll=8,8 0x0 arrow=0
+  B pre zoomed=1 queue=0x5A005A
+  B pre during: mainB:0x033F toolB:0x033F maxB:0x033F
+  B pumped: maxB:SETTINGCHANGE(0x69 "") toolB:SETTINGCHANGE(0x69 "") mainB:SETTINGCHANGE(0x69 "")
+  B post ncm border=1 scroll=17 x 17 caption=36 x 22 menu=19 x 19 padded=4 work=0 0 1024 720 monitor=0 0 1024 720 wheel=9 sm cycaption=23 cxframe=4 cxvscroll=17 cymenu=20 cxsize=36 cxmaximized=1040 cymaximized=736 cyfullscreen=697
+  B post main window=100,100 400x300 client=367x224 at=8,51 title=24,3 368x28 close=346,1 47x30 min=253,1 47x30 menubar=8,31 384x19 vscroll=375,51 17x224 arrow=17 hscroll=8,275 367x17 arrow=17
+  B post tool window=520,100 300x200 client=284x161 at=8,31 title=8,3 284x28 close=271,7 21x21 min=-520,-100 0x0 vscroll=-520,-100 0x0 arrow=0 hscroll=-520,-100 0x0 arrow=0
+  B post max window=-8,-8 1040x736 client=1024x697 at=8,31 title=24,3 1008x28 close=984,8 48x22 min=891,8 47x22 vscroll=8,8 0x0 arrow=0 hscroll=8,8 0x0 arrow=0
+  B post zoomed=1 queue=0x0
+  B post made max window=-8,-8 1040x736 client=1024x697 at=8,31 title=24,3 1008x28 close=984,8 48x22 min=891,8 47x22 vscroll=8,8 0x0 arrow=0 hscroll=8,8 0x0 arrow=0
+  C ncm border=1 scroll=17 x 17 caption=36 x 22 menu=19 x 19 padded=4 work=0 0 1024 720 monitor=0 0 1024 720 wheel=9 sm cycaption=23 cxframe=4 cxvscroll=17 cymenu=20 cxsize=36 cxmaximized=1040 cymaximized=736 cyfullscreen=697
+  C main window=100,100 400x300 client=367x224 at=8,51 title=24,3 368x28 close=346,1 47x30 min=253,1 47x30 menubar=8,31 384x19 vscroll=375,51 17x224 arrow=17 hscroll=8,275 367x17 arrow=17
+  C max window=-8,-8 1040x736 client=1024x697 at=8,31 title=24,3 1008x28 close=984,8 48x22 min=891,8 47x22 vscroll=8,8 0x0 arrow=0 hscroll=8,8 0x0 arrow=0
+== wheel back fWinIni=3 r=1 err=0 took=578
+  A ncm border=1 scroll=17 x 17 caption=36 x 22 menu=19 x 19 padded=4 work=0 0 1024 720 monitor=0 0 1024 720 wheel=3 sm cycaption=23 cxframe=4 cxvscroll=17 cymenu=20 cxsize=36 cxmaximized=1040 cymaximized=736 cyfullscreen=697
+  B between:
+  B pre ncm border=1 scroll=17 x 17 caption=36 x 22 menu=19 x 19 padded=4 work=0 0 1024 720 monitor=0 0 1024 720 wheel=3 sm cycaption=23 cxframe=4 cxvscroll=17 cymenu=20 cxsize=36 cxmaximized=1040 cymaximized=736 cyfullscreen=697
+  B pre main window=100,100 400x300 client=367x224 at=8,51 title=24,3 368x28 close=346,1 47x30 min=253,1 47x30 menubar=8,31 384x19 vscroll=375,51 17x224 arrow=17 hscroll=8,275 367x17 arrow=17
+  B pre tool window=520,100 300x200 client=284x161 at=8,31 title=8,3 284x28 close=271,7 21x21 min=-520,-100 0x0 vscroll=-520,-100 0x0 arrow=0 hscroll=-520,-100 0x0 arrow=0
+  B pre max window=-8,-8 1040x736 client=1024x697 at=8,31 title=24,3 1008x28 close=984,8 48x22 min=891,8 47x22 vscroll=8,8 0x0 arrow=0 hscroll=8,8 0x0 arrow=0
+  B pre zoomed=1 queue=0x5A005A
+  B pre during: mainB:0x033F toolB:0x033F maxB:0x033F
+  B pumped: maxB:NCACTIVATE maxB:POSCHANGING(0,0 0x0 f=0x3) maxB:SETTINGCHANGE(0x69 "") toolB:SETTINGCHANGE(0x69 "") mainB:SETTINGCHANGE(0x69 "")
+  B post ncm border=1 scroll=17 x 17 caption=36 x 22 menu=19 x 19 padded=4 work=0 0 1024 720 monitor=0 0 1024 720 wheel=3 sm cycaption=23 cxframe=4 cxvscroll=17 cymenu=20 cxsize=36 cxmaximized=1040 cymaximized=736 cyfullscreen=697
+  B post main window=100,100 400x300 client=367x224 at=8,51 title=24,3 368x28 close=346,1 47x30 min=253,1 47x30 menubar=8,31 384x19 vscroll=375,51 17x224 arrow=17 hscroll=8,275 367x17 arrow=17
+  B post tool window=520,100 300x200 client=284x161 at=8,31 title=8,3 284x28 close=271,7 21x21 min=-520,-100 0x0 vscroll=-520,-100 0x0 arrow=0 hscroll=-520,-100 0x0 arrow=0
+  B post max window=-8,-8 1040x736 client=1024x697 at=8,31 title=24,3 1008x28 close=984,8 48x22 min=891,8 47x22 vscroll=8,8 0x0 arrow=0 hscroll=8,8 0x0 arrow=0
+  B post zoomed=1 queue=0x0
+  B post made max window=-8,-8 1040x736 client=1024x697 at=8,31 title=24,3 1008x28 close=984,8 48x22 min=891,8 47x22 vscroll=8,8 0x0 arrow=0 hscroll=8,8 0x0 arrow=0
+same=1 work=1 wheel=1
+done
+exit=0
+-- pump: Windows Server 2022, B looking at its queue while it waits (ncm1538.exe r1583 pump, run 51292422863)
+== r1583 work 0 0 1024 728 wheel 3 screen 1024 x 768
+== B ready
+  B between:
+  B pre ncm border=1 scroll=17 x 17 caption=36 x 22 menu=19 x 19 padded=4 work=0 0 1024 728 monitor=0 0 1024 728 wheel=3 sm cycaption=23 cxframe=4 cxvscroll=17 cymenu=20 cxsize=36 cxmaximized=1040 cymaximized=744 cyfullscreen=705
+  B pre main window=100,100 400x300 client=367x224 at=8,51 title=24,3 368x28 close=346,1 47x30 min=253,1 47x30 menubar=8,31 384x19 vscroll=375,51 17x224 arrow=17 hscroll=8,275 367x17 arrow=17
+  B pre tool window=520,100 300x200 client=284x161 at=8,31 title=8,3 284x28 close=271,7 21x21 min=-520,-100 0x0 vscroll=-520,-100 0x0 arrow=0 hscroll=-520,-100 0x0 arrow=0
+  B pre max window=-8,-8 1040x744 client=1024x705 at=8,31 title=24,3 1008x28 close=984,8 48x22 min=891,8 47x22 vscroll=8,8 0x0 arrow=0 hscroll=8,8 0x0 arrow=0
+  B pre zoomed=1 queue=0x20002
+  B pre during: mainB:0x033F toolB:0x033F maxB:0x033F
+  B pumped:
+  B post ncm border=1 scroll=17 x 17 caption=36 x 22 menu=19 x 19 padded=4 work=0 0 1024 728 monitor=0 0 1024 728 wheel=3 sm cycaption=23 cxframe=4 cxvscroll=17 cymenu=20 cxsize=36 cxmaximized=1040 cymaximized=744 cyfullscreen=705
+  B post main window=100,100 400x300 client=367x224 at=8,51 title=24,3 368x28 close=346,1 47x30 min=253,1 47x30 menubar=8,31 384x19 vscroll=375,51 17x224 arrow=17 hscroll=8,275 367x17 arrow=17
+  B post tool window=520,100 300x200 client=284x161 at=8,31 title=8,3 284x28 close=271,7 21x21 min=-520,-100 0x0 vscroll=-520,-100 0x0 arrow=0 hscroll=-520,-100 0x0 arrow=0
+  B post max window=-8,-8 1040x744 client=1024x705 at=8,31 title=24,3 1008x28 close=984,8 48x22 min=891,8 47x22 vscroll=8,8 0x0 arrow=0 hscroll=8,8 0x0 arrow=0
+  B post zoomed=1 queue=0x0
+  B post made max window=-8,-8 1040x744 client=1024x705 at=8,31 title=24,3 1008x28 close=984,8 48x22 min=891,8 47x22 vscroll=8,8 0x0 arrow=0 hscroll=8,8 0x0 arrow=0
+== ncm changed fWinIni=0 r=1 err=0 took=62
+  A ncm border=3 scroll=20 x 21 caption=41 x 25 menu=20 x 21 padded=2 work=0 0 1024 728 monitor=0 0 1024 728 wheel=3 sm cycaption=26 cxframe=6 cxvscroll=20 cymenu=22 cxsize=41 cxmaximized=1040 cymaximized=744 cyfullscreen=702
+  B between: maxB:0x0080 maxB:POSCHANGING(0,0 1040x747 f=0x13E) maxB:GETMINMAXINFO maxB:NCCALCSIZE(1) maxB:POSCHANGED(-8,-8 1040x744 f=0x13E) maxB:MOVE maxB:SIZE(2 1024x702) maxB:GETICON maxB:GETICON maxB:GETICON toolB:0x0080 toolB:POSCHANGING(0,0 300x203 f=0x13E) toolB:GETMINMAXINFO toolB:NCCALCSIZE(1) toolB:POSCHANGED(520,100 300x203 f=0x13E) toolB:MOVE toolB:SIZE(0 284x167) mainB:0x0080 mainB:POSCHANGING(0,0 400x305 f=0x13E) mainB:GETMINMAXINFO mainB:NCCALCSIZE(1) mainB:POSCHANGED(100,100 400x305 f=0x13E) mainB:MOVE mainB:SIZE(0 364x221) mainB:GETICON mainB:GETICON mainB:GETICON kidB:0x0080 kidB:POSCHANGING(0,0 200x153 f=0x13E) kidB:GETMINMAXINFO kidB:NCCALCSIZE(1) kidB:POSCHANGED(10,10 200x153 f=0x13E) kidB:MOVE kidB:SIZE(0 164x91) kidB:GETICON kidB:GETICON kidB:GETICON kidB:NCCALCSIZE(1) mainB:ERASEBKGND mainB:PAINT kidB:PAINT kidB:NCPAINT maxB:PAINT maxB:NCPAINT maxB:ERASEBKGND toolB:PAINT toolB:NCPAINT toolB:ERASEBKGND mainB:PAINT mainB:NCPAINT mainB:ERASEBKGND kidB:PAINT kidB:NCPAINT kidB:ERASEBKGND
+  B pre ncm border=3 scroll=20 x 21 caption=41 x 25 menu=20 x 21 padded=2 work=0 0 1024 728 monitor=0 0 1024 728 wheel=3 sm cycaption=26 cxframe=6 cxvscroll=20 cymenu=22 cxsize=41 cxmaximized=1040 cymaximized=744 cyfullscreen=702
+  B pre main window=100,100 400x305 client=364x221 at=8,56 title=24,3 368x31 close=340,1 53x33 min=235,1 53x33 menubar=8,34 384x21 vscroll=372,56 20x221 arrow=21 hscroll=8,277 364x20 arrow=21
+  B pre tool window=520,100 300x203 client=284x167 at=8,28 title=8,3 284x25 close=274,7 18x18 min=-520,-100 0x0 vscroll=-520,-100 0x0 arrow=0 hscroll=-520,-100 0x0 arrow=0
+  B pre max window=-8,-8 1040x744 client=1024x702 at=8,34 title=24,3 1008x31 close=978,8 54x25 min=873,8 53x25 vscroll=8,8 0x0 arrow=0 hscroll=8,8 0x0 arrow=0
+  B pre zoomed=1 queue=0x0
+  B pre during: mainB:0x033F toolB:0x033F maxB:0x033F
+  B pumped:
+  B post ncm border=3 scroll=20 x 21 caption=41 x 25 menu=20 x 21 padded=2 work=0 0 1024 728 monitor=0 0 1024 728 wheel=3 sm cycaption=26 cxframe=6 cxvscroll=20 cymenu=22 cxsize=41 cxmaximized=1040 cymaximized=744 cyfullscreen=702
+  B post main window=100,100 400x305 client=364x221 at=8,56 title=24,3 368x31 close=340,1 53x33 min=235,1 53x33 menubar=8,34 384x21 vscroll=372,56 20x221 arrow=21 hscroll=8,277 364x20 arrow=21
+  B post tool window=520,100 300x203 client=284x167 at=8,28 title=8,3 284x25 close=274,7 18x18 min=-520,-100 0x0 vscroll=-520,-100 0x0 arrow=0 hscroll=-520,-100 0x0 arrow=0
+  B post max window=-8,-8 1040x744 client=1024x702 at=8,34 title=24,3 1008x31 close=978,8 54x25 min=873,8 53x25 vscroll=8,8 0x0 arrow=0 hscroll=8,8 0x0 arrow=0
+  B post zoomed=1 queue=0x0
+  B post made max window=-8,-8 1040x744 client=1024x702 at=8,34 title=24,3 1008x31 close=978,8 54x25 min=873,8 53x25 vscroll=8,8 0x0 arrow=0 hscroll=8,8 0x0 arrow=0
+== ncm restored fWinIni=0 r=1 err=0 took=47
+  A ncm border=1 scroll=17 x 17 caption=36 x 22 menu=19 x 19 padded=4 work=0 0 1024 728 monitor=0 0 1024 728 wheel=3 sm cycaption=23 cxframe=4 cxvscroll=17 cymenu=20 cxsize=36 cxmaximized=1040 cymaximized=744 cyfullscreen=705
+  B between: maxB:0x0080 maxB:POSCHANGING(0,0 1040x741 f=0x13E) maxB:GETMINMAXINFO maxB:NCCALCSIZE(1) maxB:POSCHANGED(-8,-8 1040x744 f=0x13E) maxB:MOVE maxB:SIZE(2 1024x705) maxB:GETICON maxB:GETICON maxB:GETICON toolB:0x0080 toolB:POSCHANGING(0,0 300x200 f=0x13E) toolB:GETMINMAXINFO toolB:NCCALCSIZE(1) toolB:POSCHANGED(520,100 300x200 f=0x13E) toolB:MOVE toolB:SIZE(0 284x161) mainB:0x0080 mainB:POSCHANGING(0,0 400x300 f=0x13E) mainB:GETMINMAXINFO mainB:NCCALCSIZE(1) mainB:POSCHANGED(100,100 400x300 f=0x13E) mainB:MOVE mainB:SIZE(0 367x224) mainB:GETICON mainB:GETICON mainB:GETICON kidB:0x0080 kidB:POSCHANGING(0,0 200x150 f=0x13E) kidB:GETMINMAXINFO kidB:NCCALCSIZE(1) kidB:POSCHANGED(10,10 200x150 f=0x13E) kidB:MOVE kidB:SIZE(0 167x94) kidB:GETICON kidB:GETICON kidB:GETICON kidB:NCCALCSIZE(1) mainB:ERASEBKGND mainB:PAINT kidB:PAINT kidB:NCPAINT maxB:PAINT maxB:NCPAINT maxB:ERASEBKGND toolB:PAINT toolB:NCPAINT toolB:ERASEBKGND mainB:PAINT mainB:NCPAINT mainB:ERASEBKGND kidB:PAINT kidB:NCPAINT kidB:ERASEBKGND
+  B pre ncm border=1 scroll=17 x 17 caption=36 x 22 menu=19 x 19 padded=4 work=0 0 1024 728 monitor=0 0 1024 728 wheel=3 sm cycaption=23 cxframe=4 cxvscroll=17 cymenu=20 cxsize=36 cxmaximized=1040 cymaximized=744 cyfullscreen=705
+  B pre main window=100,100 400x300 client=367x224 at=8,51 title=24,3 368x28 close=346,1 47x30 min=253,1 47x30 menubar=8,31 384x19 vscroll=375,51 17x224 arrow=17 hscroll=8,275 367x17 arrow=17
+  B pre tool window=520,100 300x200 client=284x161 at=8,31 title=8,3 284x28 close=271,7 21x21 min=-520,-100 0x0 vscroll=-520,-100 0x0 arrow=0 hscroll=-520,-100 0x0 arrow=0
+  B pre max window=-8,-8 1040x744 client=1024x705 at=8,31 title=24,3 1008x28 close=984,8 48x22 min=891,8 47x22 vscroll=8,8 0x0 arrow=0 hscroll=8,8 0x0 arrow=0
+  B pre zoomed=1 queue=0x0
+  B pre during: mainB:0x033F toolB:0x033F maxB:0x033F
+  B pumped:
+  B post ncm border=1 scroll=17 x 17 caption=36 x 22 menu=19 x 19 padded=4 work=0 0 1024 728 monitor=0 0 1024 728 wheel=3 sm cycaption=23 cxframe=4 cxvscroll=17 cymenu=20 cxsize=36 cxmaximized=1040 cymaximized=744 cyfullscreen=705
+  B post main window=100,100 400x300 client=367x224 at=8,51 title=24,3 368x28 close=346,1 47x30 min=253,1 47x30 menubar=8,31 384x19 vscroll=375,51 17x224 arrow=17 hscroll=8,275 367x17 arrow=17
+  B post tool window=520,100 300x200 client=284x161 at=8,31 title=8,3 284x28 close=271,7 21x21 min=-520,-100 0x0 vscroll=-520,-100 0x0 arrow=0 hscroll=-520,-100 0x0 arrow=0
+  B post max window=-8,-8 1040x744 client=1024x705 at=8,31 title=24,3 1008x28 close=984,8 48x22 min=891,8 47x22 vscroll=8,8 0x0 arrow=0 hscroll=8,8 0x0 arrow=0
+  B post zoomed=1 queue=0x0
+  B post made max window=-8,-8 1040x744 client=1024x705 at=8,31 title=24,3 1008x28 close=984,8 48x22 min=891,8 47x22 vscroll=8,8 0x0 arrow=0 hscroll=8,8 0x0 arrow=0
+== ncm changed told fWinIni=3 r=1 err=0 took=79
+  A ncm border=3 scroll=20 x 21 caption=41 x 25 menu=20 x 21 padded=2 work=0 0 1024 728 monitor=0 0 1024 728 wheel=3 sm cycaption=26 cxframe=6 cxvscroll=20 cymenu=22 cxsize=41 cxmaximized=1040 cymaximized=744 cyfullscreen=702
+  B between: maxB:0x0080 maxB:POSCHANGING(0,0 1040x747 f=0x13E) maxB:GETMINMAXINFO maxB:NCCALCSIZE(1) maxB:POSCHANGED(-8,-8 1040x744 f=0x13E) maxB:MOVE maxB:SIZE(2 1024x702) maxB:GETICON maxB:GETICON maxB:GETICON toolB:0x0080 toolB:POSCHANGING(0,0 300x203 f=0x13E) toolB:GETMINMAXINFO toolB:NCCALCSIZE(1) toolB:POSCHANGED(520,100 300x203 f=0x13E) toolB:MOVE toolB:SIZE(0 284x167) mainB:0x0080 mainB:POSCHANGING(0,0 400x305 f=0x13E) mainB:GETMINMAXINFO mainB:NCCALCSIZE(1) mainB:POSCHANGED(100,100 400x305 f=0x13E) mainB:MOVE mainB:SIZE(0 364x221) mainB:GETICON mainB:GETICON mainB:GETICON kidB:0x0080 kidB:POSCHANGING(0,0 200x153 f=0x13E) kidB:GETMINMAXINFO kidB:NCCALCSIZE(1) kidB:POSCHANGED(10,10 200x153 f=0x13E) kidB:MOVE kidB:SIZE(0 164x91) kidB:GETICON kidB:GETICON kidB:GETICON kidB:NCCALCSIZE(1) mainB:ERASEBKGND mainB:PAINT kidB:PAINT kidB:NCPAINT maxB:PAINT maxB:NCPAINT maxB:ERASEBKGND toolB:PAINT toolB:NCPAINT toolB:ERASEBKGND mainB:PAINT mainB:NCPAINT mainB:ERASEBKGND kidB:PAINT kidB:NCPAINT kidB:ERASEBKGND maxB:SETTINGCHANGE(0x2A "WindowMetrics") maxB:GETICON maxB:GETICON maxB:GETICON maxB:POSCHANGING(0,0 0x0 f=0x37) maxB:NCCALCSIZE(1) maxB:NCPAINT maxB:ERASEBKGND maxB:POSCHANGED(-8,-8 1040x744 f=0x1837) toolB:SETTINGCHANGE(0x2A "WindowMetrics") toolB:POSCHANGING(0,0 0x0 f=0x37) toolB:NCCALCSIZE(1) toolB:NCPAINT toolB:ERASEBKGND toolB:POSCHANGED(520,100 300x203 f=0x1837) mainB:SETTINGCHANGE(0x2A "WindowMetrics") mainB:GETICON mainB:GETICON mainB:GETICON mainB:POSCHANGING(0,0 0x0 f=0x37) mainB:NCCALCSIZE(1) mainB:NCPAINT mainB:ERASEBKGND mainB:POSCHANGED(100,100 400x305 f=0x1837)
+  B pre ncm border=3 scroll=20 x 21 caption=41 x 25 menu=20 x 21 padded=2 work=0 0 1024 728 monitor=0 0 1024 728 wheel=3 sm cycaption=26 cxframe=6 cxvscroll=20 cymenu=22 cxsize=41 cxmaximized=1040 cymaximized=744 cyfullscreen=702
+  B pre main window=100,100 400x305 client=364x221 at=8,56 title=24,3 368x31 close=340,1 53x33 min=235,1 53x33 menubar=8,34 384x21 vscroll=372,56 20x221 arrow=21 hscroll=8,277 364x20 arrow=21
+  B pre tool window=520,100 300x203 client=284x167 at=8,28 title=8,3 284x25 close=274,7 18x18 min=-520,-100 0x0 vscroll=-520,-100 0x0 arrow=0 hscroll=-520,-100 0x0 arrow=0
+  B pre max window=-8,-8 1040x744 client=1024x702 at=8,34 title=24,3 1008x31 close=978,8 54x25 min=873,8 53x25 vscroll=8,8 0x0 arrow=0 hscroll=8,8 0x0 arrow=0
+  B pre zoomed=1 queue=0x0
+  B pre during: mainB:0x033F toolB:0x033F maxB:0x033F
+  B pumped:
+  B post ncm border=3 scroll=20 x 21 caption=41 x 25 menu=20 x 21 padded=2 work=0 0 1024 728 monitor=0 0 1024 728 wheel=3 sm cycaption=26 cxframe=6 cxvscroll=20 cymenu=22 cxsize=41 cxmaximized=1040 cymaximized=744 cyfullscreen=702
+  B post main window=100,100 400x305 client=364x221 at=8,56 title=24,3 368x31 close=340,1 53x33 min=235,1 53x33 menubar=8,34 384x21 vscroll=372,56 20x221 arrow=21 hscroll=8,277 364x20 arrow=21
+  B post tool window=520,100 300x203 client=284x167 at=8,28 title=8,3 284x25 close=274,7 18x18 min=-520,-100 0x0 vscroll=-520,-100 0x0 arrow=0 hscroll=-520,-100 0x0 arrow=0
+  B post max window=-8,-8 1040x744 client=1024x702 at=8,34 title=24,3 1008x31 close=978,8 54x25 min=873,8 53x25 vscroll=8,8 0x0 arrow=0 hscroll=8,8 0x0 arrow=0
+  B post zoomed=1 queue=0x0
+  B post made max window=-8,-8 1040x744 client=1024x702 at=8,34 title=24,3 1008x31 close=978,8 54x25 min=873,8 53x25 vscroll=8,8 0x0 arrow=0 hscroll=8,8 0x0 arrow=0
+  C ncm border=3 scroll=20 x 21 caption=41 x 25 menu=20 x 21 padded=2 work=0 0 1024 728 monitor=0 0 1024 728 wheel=3 sm cycaption=26 cxframe=6 cxvscroll=20 cymenu=22 cxsize=41 cxmaximized=1040 cymaximized=744 cyfullscreen=702
+  C main window=100,100 400x300 client=364x216 at=8,56 title=24,3 368x31 close=340,1 53x33 min=235,1 53x33 menubar=8,34 384x21 vscroll=372,56 20x216 arrow=21 hscroll=8,272 364x20 arrow=21
+  C max window=-8,-8 1040x744 client=1024x702 at=8,34 title=24,3 1008x31 close=978,8 54x25 min=873,8 53x25 vscroll=8,8 0x0 arrow=0 hscroll=8,8 0x0 arrow=0
+== ncm restored told fWinIni=3 r=1 err=0 took=78
+  A ncm border=1 scroll=17 x 17 caption=36 x 22 menu=19 x 19 padded=4 work=0 0 1024 728 monitor=0 0 1024 728 wheel=3 sm cycaption=23 cxframe=4 cxvscroll=17 cymenu=20 cxsize=36 cxmaximized=1040 cymaximized=744 cyfullscreen=705
+  B between: maxB:NCACTIVATE maxB:0x0006 maxB:0x001C toolB:0x001C mainB:0x001C maxB:0x0008 maxB:0x0281 maxB:0x0282 maxB:POSCHANGING(0,0 0x0 f=0x3) maxB:0x001C toolB:0x001C mainB:0x001C maxB:NCACTIVATE maxB:0x0006 maxB:0x0281 maxB:0x0282 maxB:0x0007 maxB:0x0080 maxB:POSCHANGING(0,0 1040x741 f=0x13E) maxB:GETMINMAXINFO maxB:NCCALCSIZE(1) maxB:POSCHANGED(-8,-8 1040x744 f=0x13E) maxB:MOVE maxB:SIZE(2 1024x705) maxB:GETICON maxB:GETICON maxB:GETICON toolB:0x0080 toolB:POSCHANGING(0,0 300x200 f=0x13E) toolB:GETMINMAXINFO toolB:NCCALCSIZE(1) toolB:POSCHANGED(520,100 300x200 f=0x13E) toolB:MOVE toolB:SIZE(0 284x161) mainB:0x0080 mainB:POSCHANGING(0,0 400x300 f=0x13E) mainB:GETMINMAXINFO mainB:NCCALCSIZE(1) mainB:POSCHANGED(100,100 400x300 f=0x13E) mainB:MOVE mainB:SIZE(0 367x224) mainB:GETICON mainB:GETICON mainB:GETICON kidB:0x0080 kidB:POSCHANGING(0,0 200x150 f=0x13E) kidB:GETMINMAXINFO kidB:NCCALCSIZE(1) kidB:POSCHANGED(10,10 200x150 f=0x13E) kidB:MOVE kidB:SIZE(0 167x94) kidB:GETICON kidB:GETICON kidB:GETICON kidB:NCCALCSIZE(1) mainB:ERASEBKGND mainB:PAINT kidB:PAINT kidB:NCPAINT maxB:PAINT maxB:NCPAINT maxB:ERASEBKGND toolB:PAINT toolB:NCPAINT toolB:ERASEBKGND mainB:PAINT mainB:NCPAINT mainB:ERASEBKGND kidB:PAINT kidB:NCPAINT kidB:ERASEBKGND maxB:SETTINGCHANGE(0x2A "WindowMetrics") maxB:GETICON maxB:GETICON maxB:GETICON maxB:POSCHANGING(0,0 0x0 f=0x37) maxB:NCCALCSIZE(1) maxB:NCPAINT maxB:ERASEBKGND maxB:POSCHANGED(-8,-8 1040x744 f=0x1837) toolB:SETTINGCHANGE(0x2A "WindowMetrics") toolB:POSCHANGING(0,0 0x0 f=0x37) toolB:NCCALCSIZE(1) toolB:NCPAINT toolB:ERASEBKGND toolB:POSCHANGED(520,100 300x200 f=0x1837) mainB:SETTINGCHANGE(0x2A "WindowMetrics") mainB:GETICON mainB:GETICON mainB:GETICON mainB:POSCHANGING(0,0 0x0 f=0x37) mainB:NCCALCSIZE(1) mainB:NCPAINT mainB:ERASEBKGND mainB:POSCHANGED(100,100 400x300 f=0x1837)
+  B pre ncm border=1 scroll=17 x 17 caption=36 x 22 menu=19 x 19 padded=4 work=0 0 1024 728 monitor=0 0 1024 728 wheel=3 sm cycaption=23 cxframe=4 cxvscroll=17 cymenu=20 cxsize=36 cxmaximized=1040 cymaximized=744 cyfullscreen=705
+  B pre main window=100,100 400x300 client=367x224 at=8,51 title=24,3 368x28 close=346,1 47x30 min=253,1 47x30 menubar=8,31 384x19 vscroll=375,51 17x224 arrow=17 hscroll=8,275 367x17 arrow=17
+  B pre tool window=520,100 300x200 client=284x161 at=8,31 title=8,3 284x28 close=271,7 21x21 min=-520,-100 0x0 vscroll=-520,-100 0x0 arrow=0 hscroll=-520,-100 0x0 arrow=0
+  B pre max window=-8,-8 1040x744 client=1024x705 at=8,31 title=24,3 1008x28 close=984,8 48x22 min=891,8 47x22 vscroll=8,8 0x0 arrow=0 hscroll=8,8 0x0 arrow=0
+  B pre zoomed=1 queue=0x0
+  B pre during: mainB:0x033F toolB:0x033F maxB:0x033F
+  B pumped:
+  B post ncm border=1 scroll=17 x 17 caption=36 x 22 menu=19 x 19 padded=4 work=0 0 1024 728 monitor=0 0 1024 728 wheel=3 sm cycaption=23 cxframe=4 cxvscroll=17 cymenu=20 cxsize=36 cxmaximized=1040 cymaximized=744 cyfullscreen=705
+  B post main window=100,100 400x300 client=367x224 at=8,51 title=24,3 368x28 close=346,1 47x30 min=253,1 47x30 menubar=8,31 384x19 vscroll=375,51 17x224 arrow=17 hscroll=8,275 367x17 arrow=17
+  B post tool window=520,100 300x200 client=284x161 at=8,31 title=8,3 284x28 close=271,7 21x21 min=-520,-100 0x0 vscroll=-520,-100 0x0 arrow=0 hscroll=-520,-100 0x0 arrow=0
+  B post max window=-8,-8 1040x744 client=1024x705 at=8,31 title=24,3 1008x28 close=984,8 48x22 min=891,8 47x22 vscroll=8,8 0x0 arrow=0 hscroll=8,8 0x0 arrow=0
+  B post zoomed=1 queue=0x0
+  B post made max window=-8,-8 1040x744 client=1024x705 at=8,31 title=24,3 1008x28 close=984,8 48x22 min=891,8 47x22 vscroll=8,8 0x0 arrow=0 hscroll=8,8 0x0 arrow=0
+== work smaller fWinIni=0 r=1 err=0 took=0
+  A ncm border=1 scroll=17 x 17 caption=36 x 22 menu=19 x 19 padded=4 work=10 0 1024 688 monitor=10 0 1024 688 wheel=3 sm cycaption=23 cxframe=4 cxvscroll=17 cymenu=20 cxsize=36 cxmaximized=1030 cymaximized=704 cyfullscreen=665
+  B between:
+  B pre ncm border=1 scroll=17 x 17 caption=36 x 22 menu=19 x 19 padded=4 work=10 0 1024 688 monitor=10 0 1024 688 wheel=3 sm cycaption=23 cxframe=4 cxvscroll=17 cymenu=20 cxsize=36 cxmaximized=1030 cymaximized=704 cyfullscreen=665
+  B pre main window=100,100 400x300 client=367x224 at=8,51 title=24,3 368x28 close=346,1 47x30 min=253,1 47x30 menubar=8,31 384x19 vscroll=375,51 17x224 arrow=17 hscroll=8,275 367x17 arrow=17
+  B pre tool window=520,100 300x200 client=284x161 at=8,31 title=8,3 284x28 close=271,7 21x21 min=-520,-100 0x0 vscroll=-520,-100 0x0 arrow=0 hscroll=-520,-100 0x0 arrow=0
+  B pre max window=-8,-8 1040x744 client=1024x705 at=8,31 title=24,3 1008x28 close=984,8 48x22 min=891,8 47x22 vscroll=8,8 0x0 arrow=0 hscroll=8,8 0x0 arrow=0
+  B pre zoomed=1 queue=0x0
+  B pre during: mainB:0x033F toolB:0x033F maxB:0x033F
+  B pumped:
+  B post ncm border=1 scroll=17 x 17 caption=36 x 22 menu=19 x 19 padded=4 work=10 0 1024 688 monitor=10 0 1024 688 wheel=3 sm cycaption=23 cxframe=4 cxvscroll=17 cymenu=20 cxsize=36 cxmaximized=1030 cymaximized=704 cyfullscreen=665
+  B post main window=100,100 400x300 client=367x224 at=8,51 title=24,3 368x28 close=346,1 47x30 min=253,1 47x30 menubar=8,31 384x19 vscroll=375,51 17x224 arrow=17 hscroll=8,275 367x17 arrow=17
+  B post tool window=520,100 300x200 client=284x161 at=8,31 title=8,3 284x28 close=271,7 21x21 min=-520,-100 0x0 vscroll=-520,-100 0x0 arrow=0 hscroll=-520,-100 0x0 arrow=0
+  B post max window=-8,-8 1040x744 client=1024x705 at=8,31 title=24,3 1008x28 close=984,8 48x22 min=891,8 47x22 vscroll=8,8 0x0 arrow=0 hscroll=8,8 0x0 arrow=0
+  B post zoomed=1 queue=0x0
+  B post made max window=2,-8 1030x704 client=1014x665 at=8,31 title=24,3 998x28 close=974,8 48x22 min=881,8 47x22 vscroll=-2,8 0x0 arrow=0 hscroll=-2,8 0x0 arrow=0
+== work back fWinIni=0 r=1 err=0 took=0
+  A ncm border=1 scroll=17 x 17 caption=36 x 22 menu=19 x 19 padded=4 work=0 0 1024 728 monitor=0 0 1024 728 wheel=3 sm cycaption=23 cxframe=4 cxvscroll=17 cymenu=20 cxsize=36 cxmaximized=1040 cymaximized=744 cyfullscreen=705
+  B between:
+  B pre ncm border=1 scroll=17 x 17 caption=36 x 22 menu=19 x 19 padded=4 work=0 0 1024 728 monitor=0 0 1024 728 wheel=3 sm cycaption=23 cxframe=4 cxvscroll=17 cymenu=20 cxsize=36 cxmaximized=1040 cymaximized=744 cyfullscreen=705
+  B pre main window=100,100 400x300 client=367x224 at=8,51 title=24,3 368x28 close=346,1 47x30 min=253,1 47x30 menubar=8,31 384x19 vscroll=375,51 17x224 arrow=17 hscroll=8,275 367x17 arrow=17
+  B pre tool window=520,100 300x200 client=284x161 at=8,31 title=8,3 284x28 close=271,7 21x21 min=-520,-100 0x0 vscroll=-520,-100 0x0 arrow=0 hscroll=-520,-100 0x0 arrow=0
+  B pre max window=-8,-8 1040x744 client=1024x705 at=8,31 title=24,3 1008x28 close=984,8 48x22 min=891,8 47x22 vscroll=8,8 0x0 arrow=0 hscroll=8,8 0x0 arrow=0
+  B pre zoomed=1 queue=0x0
+  B pre during: mainB:0x033F toolB:0x033F maxB:0x033F
+  B pumped:
+  B post ncm border=1 scroll=17 x 17 caption=36 x 22 menu=19 x 19 padded=4 work=0 0 1024 728 monitor=0 0 1024 728 wheel=3 sm cycaption=23 cxframe=4 cxvscroll=17 cymenu=20 cxsize=36 cxmaximized=1040 cymaximized=744 cyfullscreen=705
+  B post main window=100,100 400x300 client=367x224 at=8,51 title=24,3 368x28 close=346,1 47x30 min=253,1 47x30 menubar=8,31 384x19 vscroll=375,51 17x224 arrow=17 hscroll=8,275 367x17 arrow=17
+  B post tool window=520,100 300x200 client=284x161 at=8,31 title=8,3 284x28 close=271,7 21x21 min=-520,-100 0x0 vscroll=-520,-100 0x0 arrow=0 hscroll=-520,-100 0x0 arrow=0
+  B post max window=-8,-8 1040x744 client=1024x705 at=8,31 title=24,3 1008x28 close=984,8 48x22 min=891,8 47x22 vscroll=8,8 0x0 arrow=0 hscroll=8,8 0x0 arrow=0
+  B post zoomed=1 queue=0x0
+  B post made max window=-8,-8 1040x744 client=1024x705 at=8,31 title=24,3 1008x28 close=984,8 48x22 min=891,8 47x22 vscroll=8,8 0x0 arrow=0 hscroll=8,8 0x0 arrow=0
+== work other told fWinIni=3 r=1 err=0 took=32
+  A ncm border=1 scroll=17 x 17 caption=36 x 22 menu=19 x 19 padded=4 work=20 30 1024 668 monitor=20 30 1024 668 wheel=3 sm cycaption=23 cxframe=4 cxvscroll=17 cymenu=20 cxsize=36 cxmaximized=1020 cymaximized=654 cyfullscreen=615
+  B between: maxB:SETTINGCHANGE(0x2F "") toolB:SETTINGCHANGE(0x2F "") mainB:SETTINGCHANGE(0x2F "")
+  B pre ncm border=1 scroll=17 x 17 caption=36 x 22 menu=19 x 19 padded=4 work=20 30 1024 668 monitor=20 30 1024 668 wheel=3 sm cycaption=23 cxframe=4 cxvscroll=17 cymenu=20 cxsize=36 cxmaximized=1020 cymaximized=654 cyfullscreen=615
+  B pre main window=100,100 400x300 client=367x224 at=8,51 title=24,3 368x28 close=346,1 47x30 min=253,1 47x30 menubar=8,31 384x19 vscroll=375,51 17x224 arrow=17 hscroll=8,275 367x17 arrow=17
+  B pre tool window=520,100 300x200 client=284x161 at=8,31 title=8,3 284x28 close=271,7 21x21 min=-520,-100 0x0 vscroll=-520,-100 0x0 arrow=0 hscroll=-520,-100 0x0 arrow=0
+  B pre max window=-8,-8 1040x744 client=1024x705 at=8,31 title=24,3 1008x28 close=984,8 48x22 min=891,8 47x22 vscroll=8,8 0x0 arrow=0 hscroll=8,8 0x0 arrow=0
+  B pre zoomed=1 queue=0x20002
+  B pre during: mainB:0x033F toolB:0x033F maxB:0x033F
+  B pumped:
+  B post ncm border=1 scroll=17 x 17 caption=36 x 22 menu=19 x 19 padded=4 work=20 30 1024 668 monitor=20 30 1024 668 wheel=3 sm cycaption=23 cxframe=4 cxvscroll=17 cymenu=20 cxsize=36 cxmaximized=1020 cymaximized=654 cyfullscreen=615
+  B post main window=100,100 400x300 client=367x224 at=8,51 title=24,3 368x28 close=346,1 47x30 min=253,1 47x30 menubar=8,31 384x19 vscroll=375,51 17x224 arrow=17 hscroll=8,275 367x17 arrow=17
+  B post tool window=520,100 300x200 client=284x161 at=8,31 title=8,3 284x28 close=271,7 21x21 min=-520,-100 0x0 vscroll=-520,-100 0x0 arrow=0 hscroll=-520,-100 0x0 arrow=0
+  B post max window=-8,-8 1040x744 client=1024x705 at=8,31 title=24,3 1008x28 close=984,8 48x22 min=891,8 47x22 vscroll=8,8 0x0 arrow=0 hscroll=8,8 0x0 arrow=0
+  B post zoomed=1 queue=0x0
+  B post made max window=12,22 1020x654 client=1004x615 at=8,31 title=24,3 988x28 close=964,8 48x22 min=871,8 47x22 vscroll=-12,-22 0x0 arrow=0 hscroll=-12,-22 0x0 arrow=0
+  C ncm border=1 scroll=17 x 17 caption=36 x 22 menu=19 x 19 padded=4 work=20 30 1024 668 monitor=20 30 1024 668 wheel=3 sm cycaption=23 cxframe=4 cxvscroll=17 cymenu=20 cxsize=36 cxmaximized=1020 cymaximized=654 cyfullscreen=615
+  C main window=100,100 400x300 client=367x224 at=8,51 title=24,3 368x28 close=346,1 47x30 min=253,1 47x30 menubar=8,31 384x19 vscroll=375,51 17x224 arrow=17 hscroll=8,275 367x17 arrow=17
+  C max window=12,22 1020x654 client=1004x615 at=8,31 title=24,3 988x28 close=964,8 48x22 min=871,8 47x22 vscroll=-12,-22 0x0 arrow=0 hscroll=-12,-22 0x0 arrow=0
+== work back told fWinIni=3 r=1 err=0 took=31
+  A ncm border=1 scroll=17 x 17 caption=36 x 22 menu=19 x 19 padded=4 work=0 0 1024 728 monitor=0 0 1024 728 wheel=3 sm cycaption=23 cxframe=4 cxvscroll=17 cymenu=20 cxsize=36 cxmaximized=1040 cymaximized=744 cyfullscreen=705
+  B between: maxB:NCACTIVATE maxB:0x0006 maxB:0x001C toolB:0x001C mainB:0x001C maxB:0x0008 maxB:0x0281 maxB:0x0282 maxB:POSCHANGING(0,0 0x0 f=0x3) maxB:0x001C toolB:0x001C mainB:0x001C maxB:NCACTIVATE maxB:0x0006 maxB:0x0281 maxB:0x0282 maxB:0x0007 maxB:SETTINGCHANGE(0x2F "") toolB:SETTINGCHANGE(0x2F "") mainB:SETTINGCHANGE(0x2F "")
+  B pre ncm border=1 scroll=17 x 17 caption=36 x 22 menu=19 x 19 padded=4 work=0 0 1024 728 monitor=0 0 1024 728 wheel=3 sm cycaption=23 cxframe=4 cxvscroll=17 cymenu=20 cxsize=36 cxmaximized=1040 cymaximized=744 cyfullscreen=705
+  B pre main window=100,100 400x300 client=367x224 at=8,51 title=24,3 368x28 close=346,1 47x30 min=253,1 47x30 menubar=8,31 384x19 vscroll=375,51 17x224 arrow=17 hscroll=8,275 367x17 arrow=17
+  B pre tool window=520,100 300x200 client=284x161 at=8,31 title=8,3 284x28 close=271,7 21x21 min=-520,-100 0x0 vscroll=-520,-100 0x0 arrow=0 hscroll=-520,-100 0x0 arrow=0
+  B pre max window=-8,-8 1040x744 client=1024x705 at=8,31 title=24,3 1008x28 close=984,0 48x31 min=891,0 47x31 vscroll=8,8 0x0 arrow=0 hscroll=8,8 0x0 arrow=0
+  B pre zoomed=1 queue=0x20002
+  B pre during: mainB:0x033F toolB:0x033F maxB:0x033F
+  B pumped:
+  B post ncm border=1 scroll=17 x 17 caption=36 x 22 menu=19 x 19 padded=4 work=0 0 1024 728 monitor=0 0 1024 728 wheel=3 sm cycaption=23 cxframe=4 cxvscroll=17 cymenu=20 cxsize=36 cxmaximized=1040 cymaximized=744 cyfullscreen=705
+  B post main window=100,100 400x300 client=367x224 at=8,51 title=24,3 368x28 close=346,1 47x30 min=253,1 47x30 menubar=8,31 384x19 vscroll=375,51 17x224 arrow=17 hscroll=8,275 367x17 arrow=17
+  B post tool window=520,100 300x200 client=284x161 at=8,31 title=8,3 284x28 close=271,7 21x21 min=-520,-100 0x0 vscroll=-520,-100 0x0 arrow=0 hscroll=-520,-100 0x0 arrow=0
+  B post max window=-8,-8 1040x744 client=1024x705 at=8,31 title=24,3 1008x28 close=984,0 48x31 min=891,0 47x31 vscroll=8,8 0x0 arrow=0 hscroll=8,8 0x0 arrow=0
+  B post zoomed=1 queue=0x0
+  B post made max window=-8,-8 1040x744 client=1024x705 at=8,31 title=24,3 1008x28 close=984,8 48x22 min=891,8 47x22 vscroll=8,8 0x0 arrow=0 hscroll=8,8 0x0 arrow=0
+== wheel 7 fWinIni=0 r=1 err=0 took=0
+  A ncm border=1 scroll=17 x 17 caption=36 x 22 menu=19 x 19 padded=4 work=0 0 1024 728 monitor=0 0 1024 728 wheel=7 sm cycaption=23 cxframe=4 cxvscroll=17 cymenu=20 cxsize=36 cxmaximized=1040 cymaximized=744 cyfullscreen=705
+  B between:
+  B pre ncm border=1 scroll=17 x 17 caption=36 x 22 menu=19 x 19 padded=4 work=0 0 1024 728 monitor=0 0 1024 728 wheel=7 sm cycaption=23 cxframe=4 cxvscroll=17 cymenu=20 cxsize=36 cxmaximized=1040 cymaximized=744 cyfullscreen=705
+  B pre main window=100,100 400x300 client=367x224 at=8,51 title=24,3 368x28 close=346,1 47x30 min=253,1 47x30 menubar=8,31 384x19 vscroll=375,51 17x224 arrow=17 hscroll=8,275 367x17 arrow=17
+  B pre tool window=520,100 300x200 client=284x161 at=8,31 title=8,3 284x28 close=271,7 21x21 min=-520,-100 0x0 vscroll=-520,-100 0x0 arrow=0 hscroll=-520,-100 0x0 arrow=0
+  B pre max window=-8,-8 1040x744 client=1024x705 at=8,31 title=24,3 1008x28 close=984,8 48x22 min=891,8 47x22 vscroll=8,8 0x0 arrow=0 hscroll=8,8 0x0 arrow=0
+  B pre zoomed=1 queue=0x20002
+  B pre during: mainB:0x033F toolB:0x033F maxB:0x033F
+  B pumped:
+  B post ncm border=1 scroll=17 x 17 caption=36 x 22 menu=19 x 19 padded=4 work=0 0 1024 728 monitor=0 0 1024 728 wheel=7 sm cycaption=23 cxframe=4 cxvscroll=17 cymenu=20 cxsize=36 cxmaximized=1040 cymaximized=744 cyfullscreen=705
+  B post main window=100,100 400x300 client=367x224 at=8,51 title=24,3 368x28 close=346,1 47x30 min=253,1 47x30 menubar=8,31 384x19 vscroll=375,51 17x224 arrow=17 hscroll=8,275 367x17 arrow=17
+  B post tool window=520,100 300x200 client=284x161 at=8,31 title=8,3 284x28 close=271,7 21x21 min=-520,-100 0x0 vscroll=-520,-100 0x0 arrow=0 hscroll=-520,-100 0x0 arrow=0
+  B post max window=-8,-8 1040x744 client=1024x705 at=8,31 title=24,3 1008x28 close=984,8 48x22 min=891,8 47x22 vscroll=8,8 0x0 arrow=0 hscroll=8,8 0x0 arrow=0
+  B post zoomed=1 queue=0x0
+  B post made max window=-8,-8 1040x744 client=1024x705 at=8,31 title=24,3 1008x28 close=984,8 48x22 min=891,8 47x22 vscroll=8,8 0x0 arrow=0 hscroll=8,8 0x0 arrow=0
+== wheel 9 told fWinIni=3 r=1 err=0 took=16
+  A ncm border=1 scroll=17 x 17 caption=36 x 22 menu=19 x 19 padded=4 work=0 0 1024 728 monitor=0 0 1024 728 wheel=9 sm cycaption=23 cxframe=4 cxvscroll=17 cymenu=20 cxsize=36 cxmaximized=1040 cymaximized=744 cyfullscreen=705
+  B between: maxB:SETTINGCHANGE(0x69 "") toolB:SETTINGCHANGE(0x69 "") mainB:SETTINGCHANGE(0x69 "")
+  B pre ncm border=1 scroll=17 x 17 caption=36 x 22 menu=19 x 19 padded=4 work=0 0 1024 728 monitor=0 0 1024 728 wheel=9 sm cycaption=23 cxframe=4 cxvscroll=17 cymenu=20 cxsize=36 cxmaximized=1040 cymaximized=744 cyfullscreen=705
+  B pre main window=100,100 400x300 client=367x224 at=8,51 title=24,3 368x28 close=346,1 47x30 min=253,1 47x30 menubar=8,31 384x19 vscroll=375,51 17x224 arrow=17 hscroll=8,275 367x17 arrow=17
+  B pre tool window=520,100 300x200 client=284x161 at=8,31 title=8,3 284x28 close=271,7 21x21 min=-520,-100 0x0 vscroll=-520,-100 0x0 arrow=0 hscroll=-520,-100 0x0 arrow=0
+  B pre max window=-8,-8 1040x744 client=1024x705 at=8,31 title=24,3 1008x28 close=984,8 48x22 min=891,8 47x22 vscroll=8,8 0x0 arrow=0 hscroll=8,8 0x0 arrow=0
+  B pre zoomed=1 queue=0x0
+  B pre during: mainB:0x033F toolB:0x033F maxB:0x033F
+  B pumped:
+  B post ncm border=1 scroll=17 x 17 caption=36 x 22 menu=19 x 19 padded=4 work=0 0 1024 728 monitor=0 0 1024 728 wheel=9 sm cycaption=23 cxframe=4 cxvscroll=17 cymenu=20 cxsize=36 cxmaximized=1040 cymaximized=744 cyfullscreen=705
+  B post main window=100,100 400x300 client=367x224 at=8,51 title=24,3 368x28 close=346,1 47x30 min=253,1 47x30 menubar=8,31 384x19 vscroll=375,51 17x224 arrow=17 hscroll=8,275 367x17 arrow=17
+  B post tool window=520,100 300x200 client=284x161 at=8,31 title=8,3 284x28 close=271,7 21x21 min=-520,-100 0x0 vscroll=-520,-100 0x0 arrow=0 hscroll=-520,-100 0x0 arrow=0
+  B post max window=-8,-8 1040x744 client=1024x705 at=8,31 title=24,3 1008x28 close=984,8 48x22 min=891,8 47x22 vscroll=8,8 0x0 arrow=0 hscroll=8,8 0x0 arrow=0
+  B post zoomed=1 queue=0x0
+  B post made max window=-8,-8 1040x744 client=1024x705 at=8,31 title=24,3 1008x28 close=984,8 48x22 min=891,8 47x22 vscroll=8,8 0x0 arrow=0 hscroll=8,8 0x0 arrow=0
+  C ncm border=1 scroll=17 x 17 caption=36 x 22 menu=19 x 19 padded=4 work=0 0 1024 728 monitor=0 0 1024 728 wheel=9 sm cycaption=23 cxframe=4 cxvscroll=17 cymenu=20 cxsize=36 cxmaximized=1040 cymaximized=744 cyfullscreen=705
+  C main window=100,100 400x300 client=367x224 at=8,51 title=24,3 368x28 close=346,1 47x30 min=253,1 47x30 menubar=8,31 384x19 vscroll=375,51 17x224 arrow=17 hscroll=8,275 367x17 arrow=17
+  C max window=-8,-8 1040x744 client=1024x705 at=8,31 title=24,3 1008x28 close=984,8 48x22 min=891,8 47x22 vscroll=8,8 0x0 arrow=0 hscroll=8,8 0x0 arrow=0
+== wheel back fWinIni=3 r=1 err=0 took=15
+  A ncm border=1 scroll=17 x 17 caption=36 x 22 menu=19 x 19 padded=4 work=0 0 1024 728 monitor=0 0 1024 728 wheel=3 sm cycaption=23 cxframe=4 cxvscroll=17 cymenu=20 cxsize=36 cxmaximized=1040 cymaximized=744 cyfullscreen=705
+  B between: maxB:NCACTIVATE maxB:0x0006 maxB:0x001C toolB:0x001C mainB:0x001C maxB:0x0008 maxB:0x0281 maxB:0x0282 maxB:POSCHANGING(0,0 0x0 f=0x3) maxB:0x001C toolB:0x001C mainB:0x001C maxB:NCACTIVATE maxB:0x0006 maxB:0x0281 maxB:0x0282 maxB:0x0007 maxB:SETTINGCHANGE(0x69 "") toolB:SETTINGCHANGE(0x69 "") mainB:SETTINGCHANGE(0x69 "")
+  B pre ncm border=1 scroll=17 x 17 caption=36 x 22 menu=19 x 19 padded=4 work=0 0 1024 728 monitor=0 0 1024 728 wheel=3 sm cycaption=23 cxframe=4 cxvscroll=17 cymenu=20 cxsize=36 cxmaximized=1040 cymaximized=744 cyfullscreen=705
+  B pre main window=100,100 400x300 client=367x224 at=8,51 title=24,3 368x28 close=346,1 47x30 min=253,1 47x30 menubar=8,31 384x19 vscroll=375,51 17x224 arrow=17 hscroll=8,275 367x17 arrow=17
+  B pre tool window=520,100 300x200 client=284x161 at=8,31 title=8,3 284x28 close=271,7 21x21 min=-520,-100 0x0 vscroll=-520,-100 0x0 arrow=0 hscroll=-520,-100 0x0 arrow=0
+  B pre max window=-8,-8 1040x744 client=1024x705 at=8,31 title=24,3 1008x28 close=984,8 48x22 min=891,8 47x22 vscroll=8,8 0x0 arrow=0 hscroll=8,8 0x0 arrow=0
+  B pre zoomed=1 queue=0x0
+  B pre during: mainB:0x033F toolB:0x033F maxB:0x033F
+  B pumped:
+  B post ncm border=1 scroll=17 x 17 caption=36 x 22 menu=19 x 19 padded=4 work=0 0 1024 728 monitor=0 0 1024 728 wheel=3 sm cycaption=23 cxframe=4 cxvscroll=17 cymenu=20 cxsize=36 cxmaximized=1040 cymaximized=744 cyfullscreen=705
+  B post main window=100,100 400x300 client=367x224 at=8,51 title=24,3 368x28 close=346,1 47x30 min=253,1 47x30 menubar=8,31 384x19 vscroll=375,51 17x224 arrow=17 hscroll=8,275 367x17 arrow=17
+  B post tool window=520,100 300x200 client=284x161 at=8,31 title=8,3 284x28 close=271,7 21x21 min=-520,-100 0x0 vscroll=-520,-100 0x0 arrow=0 hscroll=-520,-100 0x0 arrow=0
+  B post max window=-8,-8 1040x744 client=1024x705 at=8,31 title=24,3 1008x28 close=984,8 48x22 min=891,8 47x22 vscroll=8,8 0x0 arrow=0 hscroll=8,8 0x0 arrow=0
+  B post zoomed=1 queue=0x0
+  B post made max window=-8,-8 1040x744 client=1024x705 at=8,31 title=24,3 1008x28 close=984,8 48x22 min=891,8 47x22 vscroll=8,8 0x0 arrow=0 hscroll=8,8 0x0 arrow=0
+same=1 work=1 wheel=1
+done
+exit=0

@@ -20,7 +20,7 @@ use crate::{
 };
 
 const ORACLE: &str = include_str!("../testdata/ncm1538-windows.txt");
-const DATA: u32 = 0x2000;
+pub(super) const DATA: u32 = 0x2000;
 const PROC: u32 = 0x7000;
 const MENU: u32 = 0x500;
 const WS_OVERLAPPEDWINDOW: u32 = 0x00CF_0000;
@@ -89,11 +89,11 @@ impl State {
     }
 }
 
-fn numbers(text: &str) -> Vec<i32> {
+pub(super) fn numbers(text: &str) -> Vec<i32> {
     text.split(|c: char| !c.is_ascii_digit() && c != '-').filter_map(|word| word.parse().ok()).collect()
 }
 
-fn call(ctx: &ApiContext, memory: &mut Calls, name: &str, args: &[u32]) -> u32 {
+pub(super) fn call(ctx: &ApiContext, memory: &mut Calls, name: &str, args: &[u32]) -> u32 {
     crate::win32::dispatch_with_memory(ctx, memory, "USER32.dll", &ImportName::ByName(name.into()), args, 0).unwrap_or_else(|| panic!("{name} not handled")).value
 }
 
@@ -111,7 +111,7 @@ fn set(ctx: &ApiContext, memory: &mut Calls, state: &State) {
     assert_eq!(call(ctx, memory, "SystemParametersInfoA", &[0x2A, 344, DATA, 0]), 1, "{}", state.tag);
 }
 
-fn context() -> (ApiContext, Calls) {
+pub(super) fn context() -> (ApiContext, Calls) {
     let ctx = ApiContext::default();
     {
         let mut shared = ctx.shared.borrow_mut();
@@ -127,7 +127,7 @@ fn context() -> (ApiContext, Calls) {
 }
 
 /// The probe's three windows, made as it made them: (main, tool, kid).
-fn make(ctx: &ApiContext, memory: &mut Calls) -> [u32; 3] {
+pub(super) fn make(ctx: &ApiContext, memory: &mut Calls) -> [u32; 3] {
     let made = |memory: &mut Calls, ex_style: u32, style: u32, (x, y, width, height): (i32, i32, i32, i32), parent: u32, menu: u32| {
         let params = CreateParams { class: "ncm1538".into(), ex_style, style, x, y, width, height, parent, menu, title: b"w".to_vec(), ..CreateParams::default() };
         let hwnd = create_window(ctx, memory, params);
@@ -148,7 +148,7 @@ fn make(ctx: &ApiContext, memory: &mut Calls) -> [u32; 3] {
 /// on the screen, its client area and where it starts in the window, its
 /// menu bar and its scroll bars with their arrows' length (not the
 /// caption's buttons, which Windows' DWM draws its own size).
-fn shown(ctx: &ApiContext, memory: &mut Calls, hwnd: u32) -> String {
+pub(super) fn shown(ctx: &ApiContext, memory: &mut Calls, hwnd: u32) -> String {
     let window = ctx.shared.borrow().gui.window(hwnd).unwrap().clone();
     let screen = window_screen_rect(&ctx.shared.borrow().gui, hwnd);
     let (cw, ch) = client_size(&window);
@@ -171,7 +171,7 @@ fn shown(ctx: &ApiContext, memory: &mut Calls, hwnd: u32) -> String {
 }
 
 /// The probe's line of a window, the parts `shown` gives.
-fn windows_shown(line: &str) -> String {
+pub(super) fn windows_shown(line: &str) -> String {
     let mut groups: Vec<Vec<&str>> = Vec::new();
     for token in line.split(' ').skip(2) {
         if token.contains('=') {

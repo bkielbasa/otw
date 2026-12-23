@@ -235,6 +235,8 @@ pub fn dispatch(
     args: &[u32],
     caller: u32,
 ) -> Option<ApiOutcome> {
+    // What other processes SET (#1583).
+    follow_session(ctx);
     let outcome = dispatch_call(ctx, memory, name, args, caller);
     // Another process may ask for this one's windows' sizes at any time
     // (Firefox's GPU process sizes a popup's drawing by the popup, #266):

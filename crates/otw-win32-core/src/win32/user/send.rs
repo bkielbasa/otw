@@ -607,6 +607,8 @@ pub fn deliver_sent(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
     // The low-level hooks other threads' (and processes') input waits
     // for, called as a sent message is (#803).
     let mut delivered = crate::win32::llhook::serve(ctx, memory);
+    // The frame sizes another process SET (#1583), before what it sent.
+    refit_if_told(ctx, memory);
     // What other processes sent this one's windows.
     crate::win32::xmsg::take(ctx);
     loop {

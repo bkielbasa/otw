@@ -358,6 +358,269 @@ static void round2(void)
     }
 }
 
+/* ---- Round r1583 (`ncm1538.exe r1583`, #1583) ----
+ * Two processes: this one (A) sets SPI_SETNONCLIENTMETRICS,
+ * SPI_SETWORKAREA and SPI_SETWHEELSCROLLLINES; another (B, `r1583b`, with
+ * a main window, a tool window and a maximised one) waits in
+ * WaitForMultipleObjects meanwhile, then prints what its GETs answer and
+ * its windows' rectangles before it looks at its queue, the messages its
+ * windows get when it does, and the same afterwards with a maximised window
+ * made then. A third (C, `r1583c`), started after a set, prints its GETs and
+ * a window it makes. The runner's values are set back at the end.
+ * `ncm1538.exe r1583 pump`: B looks at its queue while it waits. */
+
+static RECT work0;
+static UINT wheel0;
+/* `pump`: B looks at its queue while it waits (MsgWaitForMultipleObjects),
+ * what it got then printed as "between". */
+static int pump_mode;
+static BOOL have_work0;
+
+static void restore_all(void)
+{
+    restore();
+    if (have_work0) {
+        SystemParametersInfoW(SPI_SETWORKAREA, 0, &work0, SPIF_UPDATEINIFILE | SPIF_SENDCHANGE);
+        SystemParametersInfoW(SPI_SETWHEELSCROLLLINES, wheel0, NULL, SPIF_UPDATEINIFILE | SPIF_SENDCHANGE);
+    }
+}
+
+static LONG WINAPI crashed_all(EXCEPTION_POINTERS *e)
+{
+    (void)e;
+    restore_all();
+    printf("crashed\n");
+    fflush(stdout);
+    return EXCEPTION_EXECUTE_HANDLER;
+}
+
+static void show_values(const char *who)
+{
+    NONCLIENTMETRICSW m = {sizeof m};
+    RECT work;
+    UINT wheel = 0;
+    MONITORINFO mi = {sizeof mi};
+    SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof m, &m, 0);
+    SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+    SystemParametersInfoW(SPI_GETWHEELSCROLLLINES, 0, &wheel, 0);
+    POINT p = {200, 200};
+    GetMonitorInfoW(MonitorFromPoint(p, MONITOR_DEFAULTTOPRIMARY), &mi);
+    printf("  %s ncm border=%d scroll=%d x %d caption=%d x %d menu=%d x %d padded=%d work=%ld %ld %ld %ld monitor=%ld %ld %ld %ld wheel=%u"
+        " sm cycaption=%d cxframe=%d cxvscroll=%d cymenu=%d cxsize=%d cxmaximized=%d cymaximized=%d cyfullscreen=%d\n",
+        who, m.iBorderWidth, m.iScrollWidth, m.iScrollHeight, m.iCaptionWidth, m.iCaptionHeight, m.iMenuWidth, m.iMenuHeight,
+        m.iPaddedBorderWidth, work.left, work.top, work.right, work.bottom, mi.rcWork.left, mi.rcWork.top, mi.rcWork.right,
+        mi.rcWork.bottom, wheel, GetSystemMetrics(SM_CYCAPTION), GetSystemMetrics(SM_CXFRAME), GetSystemMetrics(SM_CXVSCROLL),
+        GetSystemMetrics(SM_CYMENU), GetSystemMetrics(SM_CXSIZE), GetSystemMetrics(SM_CXMAXIMIZED),
+        GetSystemMetrics(SM_CYMAXIMIZED), GetSystemMetrics(SM_CYFULLSCREEN));
+}
+
+static HWND make_max(const wchar_t *name)
+{
+    HWND h = CreateWindowExW(0, L"ncm1538", name, WS_OVERLAPPEDWINDOW, 150, 150, 300, 200, NULL, NULL, NULL, NULL);
+    ShowWindow(h, SW_SHOWMAXIMIZED);
+    return h;
+}
+
+static void show_b(const char *phase, struct trio *t, HWND max)
+{
+    char s[32];
+    show_values(phase);
+    sprintf(s, "%s main", phase);
+    show_window(s, t->main);
+    sprintf(s, "%s tool", phase);
+    show_window(s, t->tool);
+    sprintf(s, "%s max", phase);
+    show_window(s, max);
+    printf("  %s zoomed=%d queue=0x%lX\n", phase, IsZoomed(max), GetQueueStatus(QS_ALLINPUT));
+}
+
+/* B: report each time A says. */
+static int round1583b(void)
+{
+    HANDLE go = OpenEventW(SYNCHRONIZE | EVENT_MODIFY_STATE, FALSE, L"ncm1583go");
+    HANDLE done = OpenEventW(EVENT_MODIFY_STATE, FALSE, L"ncm1583done");
+    HANDLE quit = OpenEventW(SYNCHRONIZE, FALSE, L"ncm1583quit");
+    struct trio t;
+    HWND max;
+    if (!go || !done || !quit) {
+        printf("  B no events %lu\n", GetLastError());
+        return 1;
+    }
+    t = make("B");
+    t.kid = NULL;
+    max = make_max(L"maxB");
+    pump();
+    logging = 1;
+    log_buf[0] = 0;
+    SetEvent(done);
+    for (;;) {
+        HANDLE both[2] = {quit, go};
+        DWORD w = pump_mode ? MsgWaitForMultipleObjects(2, both, FALSE, 30000, QS_ALLINPUT)
+                            : WaitForMultipleObjects(2, both, FALSE, 30000);
+        if (pump_mode && w == WAIT_OBJECT_0 + 2) {
+            pump();
+            continue;
+        }
+        if (w != WAIT_OBJECT_0 + 1)
+            break;
+        printf("  B between:%s\n", log_buf);
+        log_buf[0] = 0;
+        show_b("B pre", &t, max);
+        printf("  B pre during:%s\n", log_buf);
+        log_buf[0] = 0;
+        pump();
+        Sleep(300);
+        pump();
+        printf("  B pumped:%s\n", log_buf);
+        log_buf[0] = 0;
+        show_b("B post", &t, max);
+        HWND made = make_max(L"madeB");
+        pump();
+        show_window("B post made max", made);
+        DestroyWindow(made);
+        pump();
+        log_buf[0] = 0;
+        SetEvent(done);
+    }
+    return 0;
+}
+
+/* C: a process started after a set. */
+static int round1583c(void)
+{
+    struct trio t = make("C");
+    pump();
+    show_values("C");
+    show_window("C main", t.main);
+    HWND max = make_max(L"maxC");
+    pump();
+    show_window("C max", max);
+    return 0;
+}
+
+static HANDLE start(const char *arg)
+{
+    wchar_t exe[MAX_PATH], line[MAX_PATH + 32];
+    STARTUPINFOW si = {sizeof si};
+    PROCESS_INFORMATION pi;
+    GetModuleFileNameW(NULL, exe, MAX_PATH);
+    swprintf(line, MAX_PATH + 32, L"\"%ls\" %hs", exe, arg);
+    si.dwFlags = STARTF_USESTDHANDLES;
+    si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+    si.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE);
+    si.hStdError = GetStdHandle(STD_ERROR_HANDLE);
+    if (!CreateProcessW(exe, line, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi)) {
+        printf("  start %s failed %lu\n", arg, GetLastError());
+        return NULL;
+    }
+    CloseHandle(pi.hThread);
+    return pi.hProcess;
+}
+
+static HANDLE go1583, done1583;
+
+/* A sets (`what`), then B reports. */
+static void step(const char *tag, UINT action, UINT ui, void *pv, UINT flags)
+{
+    DWORD t0 = GetTickCount();
+    BOOL r = SystemParametersInfoW(action, ui, pv, flags);
+    DWORD e = GetLastError();
+    DWORD took = GetTickCount() - t0;
+    printf("== %s fWinIni=%u r=%d err=%lu took=%lu\n", tag, flags, r, r ? 0 : e, took);
+    show_values("A");
+    SetEvent(go1583);
+    if (WaitForSingleObject(done1583, 20000) != WAIT_OBJECT_0)
+        printf("  B did not answer\n");
+}
+
+static int round1583(void)
+{
+    HANDLE quit = CreateEventW(NULL, TRUE, FALSE, L"ncm1583quit");
+    HANDLE b;
+    go1583 = CreateEventW(NULL, FALSE, FALSE, L"ncm1583go");
+    done1583 = CreateEventW(NULL, FALSE, FALSE, L"ncm1583done");
+    SetUnhandledExceptionFilter(crashed_all);
+    have_work0 = SystemParametersInfoW(SPI_GETWORKAREA, 0, &work0, 0)
+        && SystemParametersInfoW(SPI_GETWHEELSCROLLLINES, 0, &wheel0, 0);
+    printf("== r1583 work %ld %ld %ld %ld wheel %u screen %d x %d\n", work0.left, work0.top, work0.right, work0.bottom, wheel0,
+        GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
+    b = start(pump_mode ? "r1583b pump" : "r1583b");
+    if (!b || WaitForSingleObject(done1583, 20000) != WAIT_OBJECT_0) {
+        printf("  B did not start\n");
+        return 1;
+    }
+    printf("== B ready\n");
+    SetEvent(go1583);
+    WaitForSingleObject(done1583, 20000);
+
+    NONCLIENTMETRICSW m = orig;
+    m.iBorderWidth = 3;
+    m.iScrollWidth = 20;
+    m.iScrollHeight = 21;
+    m.iCaptionWidth = 30;
+    m.iCaptionHeight = 25;
+    m.iSmCaptionWidth = 18;
+    m.iSmCaptionHeight = 19;
+    m.iMenuWidth = 20;
+    m.iMenuHeight = 21;
+    m.iPaddedBorderWidth = 2;
+    step("ncm changed", SPI_SETNONCLIENTMETRICS, sizeof m, &m, 0);
+    step("ncm restored", SPI_SETNONCLIENTMETRICS, sizeof orig, &orig, 0);
+    step("ncm changed told", SPI_SETNONCLIENTMETRICS, sizeof m, &m, SPIF_UPDATEINIFILE | SPIF_SENDCHANGE);
+    {
+        HANDLE c = start("r1583c");
+        if (c) {
+            WaitForSingleObject(c, 20000);
+            CloseHandle(c);
+        }
+    }
+    step("ncm restored told", SPI_SETNONCLIENTMETRICS, sizeof orig, &orig, SPIF_UPDATEINIFILE | SPIF_SENDCHANGE);
+
+    RECT smaller = work0;
+    smaller.left += 10;
+    smaller.bottom -= 40;
+    step("work smaller", SPI_SETWORKAREA, 0, &smaller, 0);
+    step("work back", SPI_SETWORKAREA, 0, &work0, 0);
+    RECT other = work0;
+    other.left += 20;
+    other.top += 30;
+    other.bottom -= 60;
+    step("work other told", SPI_SETWORKAREA, 0, &other, SPIF_UPDATEINIFILE | SPIF_SENDCHANGE);
+    {
+        HANDLE c = start("r1583c");
+        if (c) {
+            WaitForSingleObject(c, 20000);
+            CloseHandle(c);
+        }
+    }
+    step("work back told", SPI_SETWORKAREA, 0, &work0, SPIF_UPDATEINIFILE | SPIF_SENDCHANGE);
+
+    step("wheel 7", SPI_SETWHEELSCROLLLINES, 7, NULL, 0);
+    step("wheel 9 told", SPI_SETWHEELSCROLLLINES, 9, NULL, SPIF_UPDATEINIFILE | SPIF_SENDCHANGE);
+    {
+        HANDLE c = start("r1583c");
+        if (c) {
+            WaitForSingleObject(c, 20000);
+            CloseHandle(c);
+        }
+    }
+    step("wheel back", SPI_SETWHEELSCROLLLINES, wheel0, NULL, SPIF_UPDATEINIFILE | SPIF_SENDCHANGE);
+
+    SetEvent(quit);
+    WaitForSingleObject(b, 20000);
+    restore_all();
+    {
+        NONCLIENTMETRICSW now = {sizeof now};
+        RECT work;
+        UINT wheel = 0;
+        SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof now, &now, 0);
+        SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+        SystemParametersInfoW(SPI_GETWHEELSCROLLLINES, 0, &wheel, 0);
+        printf("same=%d work=%d wheel=%d\ndone\n", !memcmp(&now, &orig, sizeof now), EqualRect(&work, &work0), wheel == wheel0);
+    }
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     SetUnhandledExceptionFilter(crashed);
@@ -370,7 +633,13 @@ int main(int argc, char **argv)
     wc.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1);
     RegisterClassW(&wc);
     orig.cbSize = sizeof orig;
+    if (argc > 1 && !strcmp(argv[1], "r1583b"))
+        return pump_mode = argc > 2 && !strcmp(argv[2], "pump"), round1583b();
+    if (argc > 1 && !strcmp(argv[1], "r1583c"))
+        return round1583c();
     have_orig = SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof orig, &orig, 0);
+    if (argc > 1 && !strcmp(argv[1], "r1583"))
+        return pump_mode = argc > 2 && !strcmp(argv[2], "pump"), round1583();
     {
         HDC dc = GetDC(NULL);
         printf("dpi=%d have=%d\n", GetDeviceCaps(dc, LOGPIXELSY), have_orig);
