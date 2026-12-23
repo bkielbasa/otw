@@ -341,11 +341,11 @@ pub fn def_window_proc(
                     // SC_KEYMENU: Alt+letter or F10 opens the menu bar.
                     crate::win32::menu::key_menu(ctx, memory, hwnd, lparam);
                 }
-                // SC_MOUSEMENU with the part pressed in the low bits
-                // (#1600): HTMENU the bar's loop at lParam's point, else
-                // (HTSYSMENU) the system menu in the bar's ring.
-                0xF090 if wparam & 0xF == HTMENU as u32 => crate::win32::menu::track_menu_bar(ctx, memory, hwnd, lo(lparam), hi(lparam)),
-                0xF090 => crate::win32::menu::mouse_system_menu(ctx, memory, hwnd),
+                // SC_MOUSEMENU (the part pressed in the low bits, #1600):
+                // with the button held the bar's loop or the system menu
+                // as lParam's point says, else the loop entered and left
+                // at once (#1617).
+                0xF090 => crate::win32::menu::mouse_menu(ctx, memory, hwnd, lparam),
                 // SC_MOVE and SC_SIZE: from the keyboard; with the frame
                 // part pressed in the low bits (HTCAPTION, WMSZ_LEFT to
                 // WMSZ_BOTTOMRIGHT), the press's loop at lParam's point,

@@ -972,9 +972,9 @@ fn menu_loop(
                 break;
             }
             RawInput::Button {
-                x, y, down: false, ..
+                x, y, button, down: false,
             } => {
-                button_down = false;
+                let held = core::mem::replace(&mut button_down, false);
                 let mut chosen = None;
                 for level in (0..tracker.stack.len()).rev() {
                     if let Some(index) = popup_hit(tracker, level, x, y) {
@@ -997,6 +997,15 @@ fn menu_loop(
                 }
                 if let Some(id) = chosen {
                     result = id;
+                    break;
+                }
+                // (The bar's loop followed a held button and it is let go
+                // off the menu, the bar and the caption's icon: it ends,
+                // choosing nothing, the release taken; #1617, run
+                // 51315190811: SC_MOUSEMENU at a bar item sent from
+                // WM_LBUTTONDOWN in the client area, let go there.)
+                let in_popup = (0..tracker.stack.len()).any(|level| popup_hit(tracker, level, x, y).is_some());
+                if held && button == 0 && tracker.bar_hwnd != 0 && !in_popup && !on_bar(ctx, tracker.bar_hwnd, x, y) {
                     break;
                 }
             }
@@ -1161,6 +1170,13 @@ fn icon_double_click(ctx: &ApiContext, hwnd: u32, x: i32, y: i32) -> bool {
     on_icon && last == hwnd && message == user::WM_NCLBUTTONDOWN && (x - lx).abs() <= 4 && (y - ly).abs() <= 4 && shared.ticks().saturating_sub(time) <= 500
 }
 
+/// Whether a screen point is on `hwnd`'s menu bar or caption icon.
+fn on_bar(ctx: &ApiContext, hwnd: u32, x: i32, y: i32) -> bool {
+    let shared = ctx.shared.borrow();
+    let (wx, wy) = user::window_screen_origin(&shared.gui, hwnd);
+    shared.gui.window(hwnd).is_some_and(|w| matches!(user::nc_hit_test(w, x - wx, y - wy), user::HTMENU | user::HTSYSMENU))
+}
+
 /// The system menu a window's menu bar leads to (0: it has none).
 fn bar_sys_menu(ctx: &ApiContext, hwnd: u32) -> u32 {
     let has = ctx.shared.borrow().gui.window(hwnd).is_some_and(has_sys_menu);
@@ -1242,6 +1258,51 @@ pub fn key_menu_from(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
 /// as on Windows (ncmouse1600.c, run 51300657435).
 pub fn mouse_system_menu(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     menu_loop_from(ctx, memory, hwnd, KeyStart::System, true);
+}
+
+/// DefWindowProc's SC_MOUSEMENU, whatever its low bits (F090, F093,
+/// F095), as Windows answers it (#1617, ncmouse1600.c round r1615, run
+/// 51315190811). With the left button up: WM_ENTERMENULOOP,
+/// WM_EXITMENULOOP, the closing WM_MENUSELECT and WM_EXITMENULOOP again,
+/// nothing opened, wherever the pointer is. With it held: lParam's point
+/// (not the pointer's) on a bar item tracks the bar from it; on the
+/// caption's icon the system menu; elsewhere (lParam 0 among them) the
+/// loop begins and ends at once with nothing open (WM_ENTERMENULOOP,
+/// WM_INITMENU of the bar, WM_CAPTURECHANGED, WM_MENUSELECT's end,
+/// WM_EXITMENULOOP), leaving the release to the window.
+pub fn mouse_menu(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, lparam: u32) {
+    let held = ctx.shared.borrow().gui.keys[0x01] & 0x80 != 0;
+    if !held {
+        send(ctx, memory, hwnd, WM_ENTERMENULOOP, 0, 0);
+        send(ctx, memory, hwnd, WM_EXITMENULOOP, 0, 0);
+        send(ctx, memory, hwnd, WM_MENUSELECT, 0xFFFF_0000, 0);
+        send(ctx, memory, hwnd, WM_EXITMENULOOP, 0, 0);
+        return;
+    }
+    let (x, y) = (lparam as u16 as i16 as i32, (lparam >> 16) as u16 as i16 as i32);
+    let part = if lparam == 0 {
+        user::HTNOWHERE
+    } else {
+        let shared = ctx.shared.borrow();
+        let (wx, wy) = user::window_screen_origin(&shared.gui, hwnd);
+        shared.gui.window(hwnd).map_or(user::HTNOWHERE, |w| user::nc_hit_test(w, x - wx, y - wy))
+    };
+    let on_item = part == user::HTMENU && bar_rects(&ctx.shared.borrow(), hwnd).iter().any(|r| r.contains(x, y));
+    if on_item {
+        return track_menu_bar(ctx, memory, hwnd, x, y);
+    }
+    if part == user::HTSYSMENU {
+        return mouse_system_menu(ctx, memory, hwnd);
+    }
+    let menu = ctx.shared.borrow().gui.window(hwnd).filter(|w| has_menu_bar(w)).map_or(0, |w| w.menu);
+    // (A window without a bar: its system menu, as `menu_loop_from` says.)
+    let menu = if menu != 0 { menu } else { bar_sys_menu(ctx, hwnd) };
+    send(ctx, memory, hwnd, WM_ENTERMENULOOP, 0, 0);
+    send(ctx, memory, hwnd, WM_INITMENU, menu, 0);
+    take_capture(ctx, memory, hwnd);
+    let_capture_go(ctx, memory, hwnd);
+    send(ctx, memory, hwnd, WM_MENUSELECT, 0xFFFF_0000, 0);
+    send(ctx, memory, hwnd, WM_EXITMENULOOP, 0, 0);
 }
 
 fn menu_loop_from(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, start: KeyStart, mouse: bool) {

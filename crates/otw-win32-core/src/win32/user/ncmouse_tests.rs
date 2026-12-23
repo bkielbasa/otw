@@ -376,9 +376,14 @@ fn do_step(p: &mut Probe, name: &str) -> Vec<String> {
         }
         _ if name.starts_with("sent ") => {
             let wparam = u32::from_str_radix(name.split_once("(F").unwrap().1.get(..3).unwrap(), 16).unwrap() | 0xF000;
-            let lparam = if name.ends_with("item 0") { make_long(at.item0.0, at.item0.1) } else { 0 };
+            // (The probe's "item 0" of this round was a point of the
+            // client area, +54,+60 from the window's corner: found before
+            // the window was put back where the step begins.)
+            let (wx, wy) = ctx.shared.borrow().gui.window(p.win).map(|w| (w.x, w.y)).unwrap();
+            let point = name.ends_with("item 0").then_some((wx + 54, wy + 60));
+            let lparam = point.map_or(0, |(x, y)| make_long(x, y));
             sent = Some((wparam, lparam));
-            (escape_twice(), (0, 0), None)
+            (escape_twice(), (0, 0), point)
         }
         other => panic!("a step not done here: {other}"),
     };
@@ -425,14 +430,6 @@ fn do_step(p: &mut Probe, name: &str) -> Vec<String> {
     lines
 }
 
-/// The steps of SC_MOUSEMENU sent by the program with the button up,
-/// which on Windows enter the menu loop and leave it at once
-/// (WM_ENTERMENULOOP, WM_EXITMENULOOP twice, no WM_INITMENU): OTW opens
-/// the menu or nothing (#1617).
-fn left_out(name: &str) -> bool {
-    name.starts_with("sent SC_MOUSEMENU")
-}
-
 /// A line compared: not WM_UNINITMENUPOPUP, which OTW does not send
 /// (#1615).
 fn compared(line: &String) -> bool {
@@ -446,9 +443,6 @@ fn frame_clicks_are_windows() {
     let all = kept_steps();
     let mut differ = Vec::new();
     for step in &all {
-        if left_out(&step.name) {
-            continue;
-        }
         let ours: Vec<String> = do_step(&mut p, &step.name).into_iter().filter(compared).collect();
         let kept: Vec<String> = step.lines.iter().filter(|l| compared(l)).cloned().collect();
         if ours != kept {
