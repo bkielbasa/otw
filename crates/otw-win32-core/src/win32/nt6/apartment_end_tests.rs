@@ -431,11 +431,11 @@ fn co_uninitialize_revokes_the_apartments_global_interface_table_entries() {
 
 #[test]
 fn each_co_initialize_is_undone_by_one_co_uninitialize() {
-    // (Microsoft's documentation of CoInitializeEx: each successful call
-    // is balanced by a CoUninitialize; the last one ends the apartment.)
+    // (Each successful call, S_OK or S_FALSE, is balanced by a
+    // CoUninitialize; the last one ends the apartment: `ini sta`, #1738.)
     let mut w = world(8);
     assert_eq!(co_init(&mut w, OWNER, true), 0);
-    assert_eq!(co_init(&mut w, OWNER, true), 0);
+    assert_eq!(co_init(&mut w, OWNER, true), 1, "S_FALSE");
     co_uninit(&mut w, OWNER);
     assert!(apartment_type(&w.ctx, OWNER).is_some());
     co_uninit(&mut w, OWNER);

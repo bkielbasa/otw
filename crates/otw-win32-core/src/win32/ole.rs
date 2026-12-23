@@ -951,22 +951,31 @@ pub fn dispatch(
                     out(memory, w[1], object);
                     ok(if object == 0 { E_OUTOFMEMORY } else { S_OK })
                 }
-                "OleInitialize" | "CoInitialize" | "CoInitializeEx" => {
-                    // The thread's apartment: multithreaded for
-                    // CoInitializeEx(COINIT_MULTITHREADED), else single.
-                    let apartment = if name == "CoInitializeEx" && args[1] & 2 == 0 { 1 } else { 0 };
+                // The thread's apartment: multithreaded for
+                // CoInitializeEx(COINIT_MULTITHREADED), else single; S_OK,
+                // S_FALSE, RPC_E_CHANGED_MODE or E_INVALIDARG as on
+                // Windows (`nt6::apartment::co_initialize`, #1738). Each
+                // that did not fail undone by a CoUninitialize (#1674).
+                "CoInitialize" | "CoInitializeEx" => {
                     let thread = memory.current_thread();
-                    ctx.shared.borrow_mut().nt.apartments.entry(thread).or_insert(apartment);
-                    // (Each undone by a CoUninitialize, #1674.)
-                    crate::win32::nt6::apartment::initialized(ctx, thread);
-                    if name == "OleInitialize" {
+                    // (The flags a DWORD, the reserved pointer whole.)
+                    let flags = if name == "CoInitializeEx" { u64::from(args[1]) } else { 2 };
+                    ok(crate::win32::nt6::apartment::co_initialize(ctx, thread, w[0], flags) as u32)
+                }
+                "OleInitialize" => {
+                    let thread = memory.current_thread();
+                    let hr = crate::win32::nt6::apartment::ole_initialize(ctx, thread, w[0]);
+                    if hr & 0x8000_0000 == 0 {
                         crate::win32::clipboard::ole_initialized(ctx);
                     }
-                    ok(S_OK)
+                    ok(hr as u32)
                 }
+                // One OleInitialize undone (none left: nothing).
                 "OleUninitialize" => {
-                    crate::win32::clipboard::ole_uninitialized(ctx, memory);
-                    crate::win32::nt6::apartment::uninitialize(ctx, memory);
+                    if crate::win32::nt6::apartment::ole_uninitialized(ctx, memory.current_thread()) {
+                        crate::win32::clipboard::ole_uninitialized(ctx, memory);
+                        crate::win32::nt6::apartment::uninitialize(ctx, memory);
+                    }
                     ok(0)
                 }
                 // The last one of the thread's ends its apartment (#1674).

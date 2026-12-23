@@ -93,6 +93,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         "CoDecrementMTAUsage" => {
             if ctx.shared.borrow_mut().nt6.mta_usage.remove(&p(0)) {
+                // (While held, a thread in no apartment is in the implicit
+                // MTA; the last let go, the MTA may end, #1738.)
+                crate::win32::nt6::apartment::mta_usage_released(ctx, memory);
                 S_OK
             } else {
                 E_INVALIDARG

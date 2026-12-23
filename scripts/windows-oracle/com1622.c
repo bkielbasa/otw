@@ -53,7 +53,15 @@
  *           an STA that does not pump; one that ends (CoUninitialize) with
  *           a callback or a call pending; one that ended; the context's
  *           IComThreadingInfo called from another thread; what a thread
- *           is in after CoUninitialize; a GIT entry of an STA that ended.
+ *           is in after CoUninitialize; a GIT entry of an STA that ended;
+ *   ini     (#1738, alone with `com1622 ini`) what CoInitializeEx,
+ *           CoInitialize, OleInitialize, CoUninitialize and
+ *           OleUninitialize answer and leave (CoGetApartmentType after
+ *           each): the same model again, the other model, OleInitialize
+ *           after the MTA, the count it takes to leave, CoUninitialize
+ *           with nothing to undo, COINIT flags beyond the model and a
+ *           reserved pointer, a thread in the implicit MTA, and
+ *           CoIncrementMTAUsage / CoDecrementMTAUsage.
  *
  *   cl /nologo /W3 /MT com1622.c
  *   com1622.exe > com1622.txt
@@ -2165,6 +2173,255 @@ static void cbk_round(void) {
     }
 }
 
+/* ------------------------------------------------------- ini (#1738) */
+
+
+/* What the calling thread is in: CoGetApartmentType's HRESULT, type and
+ * qualifier (-1: not written). */
+static void ini_apt(const char *step) {
+    APTTYPE t = (APTTYPE)-1;
+    APTTYPEQUALIFIER q = (APTTYPEQUALIFIER)-1;
+    HRESULT hr = CoGetApartmentType(&t, &q);
+    printf(" %s=%08lx/%d/%d", step, (unsigned long)hr, (int)t, (int)q);
+}
+static void ini_hr(const char *step, HRESULT hr) { printf(" %s=%08lx", step, (unsigned long)hr); }
+/* CoUninitialize `n` times, the apartment after each. */
+static void ini_unwind(const char *tag, int n) {
+    int i;
+    char step[16];
+    for (i = 1; i <= n; i++) {
+        CoUninitialize();
+        sprintf(step, "%s%d", tag, i);
+        ini_apt(step);
+    }
+}
+
+static void ini_sta(void *arg) {
+    printf("ini sta");
+    ini_apt("before");
+    ini_hr("sta", CoInitializeEx(NULL, COINIT_APARTMENTTHREADED));
+    ini_apt("a");
+    ini_hr("sta2", CoInitializeEx(NULL, COINIT_APARTMENTTHREADED));
+    ini_hr("coinit", CoInitialize(NULL));
+    ini_hr("sta-ole1dde", CoInitializeEx(NULL, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE));
+    ini_hr("mta", CoInitializeEx(NULL, COINIT_MULTITHREADED));
+    ini_apt("a");
+    ini_hr("mta-speed", CoInitializeEx(NULL, COINIT_MULTITHREADED | COINIT_SPEED_OVER_MEMORY));
+    ini_unwind("u", 6);
+    ini_hr("then-mta", CoInitializeEx(NULL, COINIT_MULTITHREADED));
+    ini_apt("a");
+    ini_unwind("u", 2);
+    printf("\n");
+}
+
+static void ini_mta(void *arg) {
+    printf("ini mta");
+    ini_hr("mta", CoInitializeEx(NULL, COINIT_MULTITHREADED));
+    ini_apt("a");
+    ini_hr("mta2", CoInitializeEx(NULL, COINIT_MULTITHREADED));
+    ini_hr("mta-speed", CoInitializeEx(NULL, COINIT_MULTITHREADED | COINIT_SPEED_OVER_MEMORY));
+    ini_hr("sta", CoInitializeEx(NULL, COINIT_APARTMENTTHREADED));
+    ini_hr("coinit", CoInitialize(NULL));
+    ini_hr("ole", OleInitialize(NULL));
+    ini_apt("a");
+    ini_unwind("u", 5);
+    ini_hr("then-sta", CoInitializeEx(NULL, COINIT_APARTMENTTHREADED));
+    ini_apt("a");
+    ini_unwind("u", 2);
+    printf("\n");
+}
+
+static void ini_ole(void *arg) {
+    printf("ini ole");
+    ini_hr("ole", OleInitialize(NULL));
+    ini_apt("a");
+    ini_hr("ole2", OleInitialize(NULL));
+    ini_hr("sta", CoInitializeEx(NULL, COINIT_APARTMENTTHREADED));
+    ini_hr("mta", CoInitializeEx(NULL, COINIT_MULTITHREADED));
+    OleUninitialize();
+    ini_apt("ou1");
+    CoUninitialize();
+    ini_apt("u1");
+    OleUninitialize();
+    ini_apt("ou2");
+    OleUninitialize();
+    ini_apt("ou3");
+    ini_unwind("u", 2);
+    printf("\n");
+}
+
+/* OleUninitialize alone undoes an OleInitialize's CoInitialize: how many
+ * of them leave the apartment after two OleInitialize. */
+static void ini_ole_only(void *arg) {
+    printf("ini ole-only");
+    ini_hr("ole", OleInitialize(NULL));
+    ini_hr("ole2", OleInitialize(NULL));
+    OleUninitialize();
+    ini_apt("ou1");
+    OleUninitialize();
+    ini_apt("ou2");
+    OleUninitialize();
+    ini_apt("ou3");
+    ini_hr("then-ole", OleInitialize(NULL));
+    ini_apt("a");
+    OleUninitialize();
+    ini_apt("ou");
+    printf("\n");
+}
+
+static void ini_ole_mta(void *arg) {
+    printf("ini ole-after-mta");
+    ini_hr("mta", CoInitializeEx(NULL, COINIT_MULTITHREADED));
+    ini_hr("ole", OleInitialize(NULL));
+    ini_apt("a");
+    OleUninitialize();
+    ini_apt("ou");
+    ini_unwind("u", 2);
+    printf("\n");
+}
+
+static void ini_co_ole(void *arg) {
+    printf("ini ole-after-sta");
+    ini_hr("sta", CoInitializeEx(NULL, COINIT_APARTMENTTHREADED));
+    ini_hr("ole", OleInitialize(NULL));
+    ini_apt("a");
+    OleUninitialize();
+    ini_apt("ou");
+    ini_unwind("u", 2);
+    printf("\n");
+}
+
+static void ini_none(void *arg) {
+    printf("ini none");
+    CoUninitialize();
+    ini_apt("u");
+    OleUninitialize();
+    ini_apt("ou");
+    ini_hr("sta", CoInitializeEx(NULL, COINIT_APARTMENTTHREADED));
+    ini_unwind("u", 2);
+    printf("\n");
+}
+
+static void ini_flag(void *arg) {
+    DWORD f = (DWORD)(ULONG_PTR)arg;
+    HRESULT hr = CoInitializeEx(NULL, f);
+    printf("ini flags %08lx hr=%08lx", (unsigned long)f, (unsigned long)hr);
+    ini_apt("a");
+    ini_hr("again", CoInitializeEx(NULL, f));
+    ini_unwind("u", 2);
+    printf("\n");
+}
+
+static void ini_reserved(void *arg) {
+    printf("ini reserved");
+    ini_hr("coinitex", CoInitializeEx((void *)(ULONG_PTR)1, COINIT_APARTMENTTHREADED));
+    ini_apt("a");
+    ini_unwind("u", 1);
+    ini_hr("coinit", CoInitialize((void *)(ULONG_PTR)1));
+    ini_apt("a");
+    ini_unwind("u", 1);
+    ini_hr("ole", OleInitialize((void *)(ULONG_PTR)1));
+    ini_apt("a");
+    OleUninitialize();
+    ini_apt("ou");
+    printf("\n");
+}
+
+static HANDLE ini_ready, ini_stop;
+static DWORD WINAPI ini_holder(void *p) {
+    CoInitializeEx(NULL, COINIT_MULTITHREADED);
+    SetEvent(ini_ready);
+    WaitForSingleObject(ini_stop, 30000);
+    CoUninitialize();
+    return 0;
+}
+
+static void ini_implicit(void *arg) {
+    printf("%s", (const char *)arg);
+    ini_apt("before");
+    ini_hr("sta", CoInitializeEx(NULL, COINIT_APARTMENTTHREADED));
+    ini_apt("a");
+    ini_unwind("u", 1);
+    ini_hr("mta", CoInitializeEx(NULL, COINIT_MULTITHREADED));
+    ini_apt("a");
+    ini_hr("mta2", CoInitializeEx(NULL, COINIT_MULTITHREADED));
+    ini_hr("sta", CoInitializeEx(NULL, COINIT_APARTMENTTHREADED));
+    ini_unwind("u", 3);
+    printf("\n");
+}
+
+static CO_MTA_USAGE_COOKIE ini_cookie;
+static void ini_inc(void *arg) {
+    HRESULT hr;
+    printf("ini usage-inc");
+    ini_apt("before");
+    ini_cookie = NULL;
+    hr = CoIncrementMTAUsage(&ini_cookie);
+    printf(" inc=%08lx cookie=%s", (unsigned long)hr, ini_cookie ? "set" : "null");
+    ini_apt("a");
+    ini_hr("sta", CoInitializeEx(NULL, COINIT_APARTMENTTHREADED));
+    ini_apt("a");
+    ini_unwind("u", 1);
+    ini_hr("mta", CoInitializeEx(NULL, COINIT_MULTITHREADED));
+    ini_apt("a");
+    ini_unwind("u", 1);
+    printf("\n");
+}
+static void ini_after(void *arg) {
+    printf("%s", (const char *)arg);
+    ini_apt("a");
+    printf("\n");
+}
+/* (A second CoDecrementMTAUsage of the cookie ends the process with a
+ * fail-fast exception, 0xC0000602, past any __except: run 51372467743.) */
+static void ini_dec(void *arg) {
+    HRESULT hr;
+    printf("ini usage-dec");
+    hr = CoDecrementMTAUsage(ini_cookie);
+    printf(" dec=%08lx", (unsigned long)hr);
+    ini_apt("a");
+    printf("\n");
+}
+
+static void ini_round(void) {
+    static const DWORD flags[] = {0, 1, 2, 3, 4, 6, 8, 0xA, 0xE, 0x10, 0x20, 0x40, 0x80, 0x100, 0x1000, 0x10000, 0x80000000u, 0xFFFFFFFFu};
+    HRESULT h1, h2;
+    int i;
+    HANDLE t;
+    run_in(NOINIT, ini_after, "ini base", 10000);
+    h1 = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+    h2 = CoInitializeEx(NULL, COINIT_MULTITHREADED);
+    printf("ini main sta=%08lx mta=%08lx", (unsigned long)h1, (unsigned long)h2);
+    ini_apt("a");
+    printf("\n");
+    if (SUCCEEDED(h1)) CoUninitialize();
+    run_in(NOINIT, ini_sta, NULL, 10000);
+    run_in(NOINIT, ini_mta, NULL, 10000);
+    run_in(NOINIT, ini_ole, NULL, 10000);
+    run_in(NOINIT, ini_ole_only, NULL, 10000);
+    run_in(NOINIT, ini_ole_mta, NULL, 10000);
+    run_in(NOINIT, ini_co_ole, NULL, 10000);
+    run_in(NOINIT, ini_none, NULL, 10000);
+    for (i = 0; i < (int)(sizeof flags / sizeof flags[0]); i++) run_in(NOINIT, ini_flag, (void *)(ULONG_PTR)flags[i], 10000);
+    run_in(NOINIT, ini_reserved, NULL, 10000);
+    ini_ready = CreateEventA(NULL, TRUE, FALSE, NULL);
+    ini_stop = CreateEventA(NULL, TRUE, FALSE, NULL);
+    t = CreateThread(NULL, 0, ini_holder, NULL, 0, NULL);
+    WaitForSingleObject(ini_ready, 10000);
+    run_in(NOINIT, ini_implicit, "ini implicit", 10000);
+    SetEvent(ini_stop);
+    WaitForSingleObject(t, 10000);
+    CloseHandle(t);
+    run_in(NOINIT, ini_after, "ini holder-gone", 10000);
+    run_in(NOINIT, ini_implicit, "ini no-mta", 10000);
+    run_in(NOINIT, ini_inc, NULL, 10000);
+    run_in(NOINIT, ini_after, "ini usage-other-thread", 10000);
+    run_in(NOINIT, ini_implicit, "ini usage-implicit", 10000);
+    run_in(NOINIT, ini_dec, NULL, 10000);
+    CloseHandle(ini_ready);
+    CloseHandle(ini_stop);
+}
+
 static DWORD WINAPI watchdog(void *p) {
     Sleep(360000);
     printf("watchdog\n");
@@ -2172,11 +2429,17 @@ static DWORD WINAPI watchdog(void *p) {
     return 0;
 }
 
-int main(void) {
+int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IONBF, 0);
     CreateThread(NULL, 0, watchdog, NULL, 0, NULL);
     printf("ptr %u\n", (unsigned)sizeof(void *));
     CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+    if (argc > 1 && !strcmp(argv[1], "ini")) {
+        ini_round();
+        CoUninitialize();
+        printf("done\n");
+        return 0;
+    }
     ps_round();
     x_case("sta-sta", COINIT_APARTMENTTHREADED, COINIT_APARTMENTTHREADED);
     x_case("sta-mta", COINIT_APARTMENTTHREADED, COINIT_MULTITHREADED);
@@ -2192,6 +2455,7 @@ int main(void) {
     sec_round();
     mta_round();
     cbk_round();
+    ini_round();
     CoUninitialize();
     printf("done\n");
     return 0;

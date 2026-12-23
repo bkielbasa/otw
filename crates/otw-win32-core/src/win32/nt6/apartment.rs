@@ -99,6 +99,9 @@ pub struct Channel {
     /// CoInitialize(Ex) and OleInitialize calls each thread has not undone
     /// with CoUninitialize yet.
     inits: BTreeMap<u32, u32>,
+    /// OleInitialize calls each thread has not undone with
+    /// OleUninitialize yet (#1738).
+    ole_inits: BTreeMap<u32, u32>,
 }
 
 /// How a call into another apartment ended.
@@ -197,8 +200,12 @@ pub fn is_worker(ctx: &ApiContext, thread: u32) -> bool {
 }
 
 /// Whether the multithreaded apartment is there: a thread of the program
-/// joined it and has not ended (OTW's own threads of it do not count).
+/// joined it and has not ended (OTW's own threads of it do not count), or
+/// a CoIncrementMTAUsage cookie is held (#1738, the `ini usage` lines).
 pub fn mta_alive(ctx: &ApiContext) -> bool {
+    if !ctx.shared.borrow().nt6.mta_usage.is_empty() {
+        return true;
+    }
     let joined: Vec<u32> = ctx.shared.borrow().nt.apartments.iter().filter(|(_, &kind)| kind == 1).map(|(&thread, _)| thread).collect();
     joined.into_iter().any(|thread| !crate::win32::sync::thread_ended(ctx, thread))
 }
@@ -233,10 +240,88 @@ pub fn gone(ctx: &ApiContext, owner: u32) -> Option<Ended> {
     (joined != Some(0)).then_some(Ended::Disconnected)
 }
 
-/// CoInitialize(Ex) or OleInitialize on the calling thread: one more
-/// CoUninitialize ends its apartment.
-pub fn initialized(ctx: &ApiContext, thread: u32) {
-    *ctx.shared.borrow_mut().ext.get_mut::<Channel>().inits.entry(thread).or_insert(0) += 1;
+pub const S_FALSE: u64 = 1;
+pub const E_INVALIDARG: u64 = 0x8007_0057;
+pub const RPC_E_CHANGED_MODE: u64 = 0x8001_0106;
+/// COINIT_APARTMENTTHREADED, and every flag CoInitializeEx takes
+/// (with COINIT_DISABLE_OLE1DDE and COINIT_SPEED_OVER_MEMORY).
+const COINIT_APARTMENTTHREADED: u64 = 2;
+const COINIT_FLAGS: u64 = 0xE;
+
+/// CoInitializeEx(reserved, flags) on `thread` (CoInitialize's with
+/// COINIT_APARTMENTTHREADED), as measured on Windows (com1622.c round
+/// `ini`, #1738): a reserved pointer that is not NULL, or a flag besides
+/// COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE and
+/// COINIT_SPEED_OVER_MEMORY (bit 0 too), E_INVALIDARG; a thread in no
+/// apartment, or in the implicit MTA, joins the single-threaded one of
+/// its own (COINIT_APARTMENTTHREADED) or the multithreaded one: S_OK; one
+/// already in that kind again: S_FALSE; in the other kind:
+/// RPC_E_CHANGED_MODE, the thread where it was. S_OK and S_FALSE are each
+/// undone by one CoUninitialize, RPC_E_CHANGED_MODE by none.
+pub fn co_initialize(ctx: &ApiContext, thread: u32, reserved: u64, flags: u64) -> u64 {
+    if reserved != 0 || flags & !COINIT_FLAGS & 0xFFFF_FFFF != 0 {
+        return E_INVALIDARG;
+    }
+    // (nt.apartments: 0 a single-threaded apartment, 1 the MTA.)
+    let kind = u32::from(flags & COINIT_APARTMENTTHREADED == 0);
+    let mut shared = ctx.shared.borrow_mut();
+    let hr = match shared.nt.apartments.get(&thread) {
+        Some(&joined) if joined != kind => return RPC_E_CHANGED_MODE,
+        Some(_) => S_FALSE,
+        None => {
+            shared.nt.apartments.insert(thread, kind);
+            0
+        }
+    };
+    *shared.ext.get_mut::<Channel>().inits.entry(thread).or_insert(0) += 1;
+    hr
+}
+
+/// OleInitialize(reserved) on `thread` (`ini ole` lines): CoInitializeEx
+/// with COINIT_APARTMENTTHREADED (its failure the answer: a thread of the
+/// MTA RPC_E_CHANGED_MODE), then S_OK for the thread's first
+/// OleInitialize not undone, S_FALSE for another (whatever
+/// CoInitializeEx answered). Each one that did not fail takes a
+/// CoUninitialize of its own, which OleUninitialize gives.
+pub fn ole_initialize(ctx: &ApiContext, thread: u32, reserved: u64) -> u64 {
+    let hr = co_initialize(ctx, thread, reserved, COINIT_APARTMENTTHREADED);
+    if hr & 0x8000_0000 != 0 {
+        return hr;
+    }
+    let mut shared = ctx.shared.borrow_mut();
+    let count = shared.ext.get_mut::<Channel>().ole_inits.entry(thread).or_insert(0);
+    *count += 1;
+    if *count > 1 {
+        S_FALSE
+    } else {
+        0
+    }
+}
+
+/// OleUninitialize on `thread`: one of its OleInitialize calls undone;
+/// whether there was one, its CoUninitialize then the caller's to make.
+/// None left (none made, or each failed): nothing, the thread's
+/// CoInitializeEx calls untouched (`ini ole-after-mta`).
+pub fn ole_uninitialized(ctx: &ApiContext, thread: u32) -> bool {
+    let mut shared = ctx.shared.borrow_mut();
+    let ole = &mut shared.ext.get_mut::<Channel>().ole_inits;
+    match ole.get_mut(&thread) {
+        Some(count) if *count > 1 => *count -= 1,
+        Some(_) => {
+            ole.remove(&thread);
+        }
+        None => return false,
+    }
+    true
+}
+
+/// CoDecrementMTAUsage let go of the last cookie: the MTA ends if no
+/// thread of the program is in it (`ini usage-dec`: a thread in no
+/// apartment is in none after).
+pub fn mta_usage_released(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
+    if !mta_alive(ctx) {
+        end_apartment(ctx, memory, MTA);
+    }
 }
 
 /// CoUninitialize (OleUninitialize's too) on the calling thread (#1674,
@@ -598,3 +683,7 @@ mod tests;
 #[cfg(test)]
 #[path = "apartment_end_tests.rs"]
 mod end_tests;
+
+#[cfg(test)]
+#[path = "apartment_init_tests.rs"]
+mod init_tests;
