@@ -249,6 +249,8 @@ pub const EDITSTREAM: Layout = Layout::new(&[P, D, P]);
 fn split_args(name: &str) -> &'static [usize] {
     match name {
         "SetFilePointerEx" => &[1],
+        // cIterations, a ULONGLONG (#1611).
+        "BCryptDeriveKeyPBKDF2" => &[5],
         // A POINT by value: one 64-bit argument, two 32-bit ones.
         "MonitorFromPoint" | "WindowFromPoint" => &[0],
         "PtInRect" | "ChildWindowFromPoint" | "ChildWindowFromPointEx" | "RealChildWindowFromPoint"

@@ -39,6 +39,11 @@ pub mod win32 {
     pub use ::otw_win32_net::win32::{inet, winsock, ws2, firewall};
 
     pub mod cryptapi;
+    pub mod cng_cipher;
+    pub mod cng_crypt;
+    pub mod cng_hmac;
+    pub mod cng_kdf;
+    pub mod cng_keys;
     pub mod crypt32_oid;
     pub mod crypt32_oidfunc;
     pub mod crypt32_private;

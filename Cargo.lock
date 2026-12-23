@@ -703,6 +703,8 @@ dependencies = [
 name = "otw-win32-crypto"
 version = "0.1.0"
 dependencies = [
+ "aes",
+ "chacha20poly1305",
  "otw-kernel",
  "otw-platform",
  "otw-win32-core",

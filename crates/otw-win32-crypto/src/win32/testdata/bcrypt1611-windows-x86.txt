@@ -1,0 +1,1015 @@
+bits 32
+handle MD5 0x21
+handle SHA1 0x31
+handle SHA256 0x41
+handle SHA384 0x51
+handle SHA512 0x61
+handle RC4 0x71
+handle RNG 0x81
+handle HMAC_MD5 0x91
+handle HMAC_SHA1 0xa1
+handle HMAC_SHA256 0xb1
+handle HMAC_SHA384 0xc1
+handle HMAC_SHA512 0xd1
+handle AES_CMAC 0x101
+handle AES_GMAC 0x111
+handle 3DES_CBC 0x141
+handle 3DES_ECB 0x151
+handle 3DES_CFB 0x161
+handle 3DES_112_CBC 0x171
+handle 3DES_112_ECB 0x181
+handle 3DES_112_CFB 0x191
+handle AES_CBC 0x1a1
+handle AES_ECB 0x1b1
+handle AES_CFB 0x1c1
+handle AES_CCM 0x1d1
+handle AES_GCM 0x1e1
+handle DES_CBC 0x1f1
+handle DES_ECB 0x201
+handle DES_CFB 0x211
+handle RC2_CBC 0x251
+handle RC2_ECB 0x261
+handle RC2_CFB 0x271
+handle SP800108_CTR_HMAC 0x341
+handle SP80056A_CONCAT 0x351
+handle PBKDF2 0x331
+handle CAPI_KDF 0x321
+handle TLS1_1_KDF 0x361
+handle TLS1_2_KDF 0x371
+handle XTS_AES 0x381
+handle HKDF 0x391
+handle CHACHA20_POLY1305 0x3a1
+open AES st=0x00000000
+prop AES ObjectLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=72020000 small st=0xc0000023 cb=0x4
+prop AES BlockLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=10000000 small st=0xc0000023 cb=0x4
+prop AES ChainingMode null st=0x00000000 cb=0x20 full st=0x00000000 cb=0x20 data=43006800610069006e0069006e0067004d006f00640065004300420043000000 small st=0xc0000023 cb=0x20
+prop AES KeyLengths null st=0x00000000 cb=0xc full st=0x00000000 cb=0xc data=800000000001000040000000 small st=0xc0000023 cb=0xc
+prop AES KeyLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop AES AuthTagLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop AES MessageBlockLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=10000000 small st=0xc0000023 cb=0x4
+prop AES AlgorithmName null st=0x00000000 cb=0x8 full st=0x00000000 cb=0x8 data=4100450053000000 small st=0xc0000023 cb=0x8
+prop AES KeyStrength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop AES BlockSizeList null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=10000000 small st=0xc0000023 cb=0x4
+prop AES PaddingSchemes null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop AES EffectiveKeyLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop AES HashDigestLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop AES HashBlockLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop AES KeyObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop AES DHParameters null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop AES Bogus null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop AES_GCM_H ObjectLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=920c0000 small st=0xc0000023 cb=0x4
+prop AES_GCM_H BlockLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=10000000 small st=0xc0000023 cb=0x4
+prop AES_GCM_H ChainingMode null st=0x00000000 cb=0x20 full st=0x00000000 cb=0x20 data=43006800610069006e0069006e0067004d006f0064006500470043004d000000 small st=0xc0000023 cb=0x20
+prop AES_GCM_H KeyLengths null st=0x00000000 cb=0xc full st=0x00000000 cb=0xc data=800000000001000040000000 small st=0xc0000023 cb=0xc
+prop AES_GCM_H KeyLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop AES_GCM_H AuthTagLength null st=0x00000000 cb=0xc full st=0x00000000 cb=0xc data=0c0000001000000001000000 small st=0xc0000023 cb=0xc
+prop AES_GCM_H MessageBlockLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=01000000 small st=0xc0000023 cb=0x4
+prop AES_GCM_H AlgorithmName null st=0x00000000 cb=0x8 full st=0x00000000 cb=0x8 data=4100450053000000 small st=0xc0000023 cb=0x8
+prop AES_GCM_H KeyStrength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop AES_GCM_H BlockSizeList null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=10000000 small st=0xc0000023 cb=0x4
+prop AES_GCM_H PaddingSchemes null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop AES_GCM_H EffectiveKeyLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop AES_GCM_H HashDigestLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop AES_GCM_H HashBlockLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop AES_GCM_H KeyObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop AES_GCM_H DHParameters null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop AES_GCM_H Bogus null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop AES_CFB_H ObjectLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=72020000 small st=0xc0000023 cb=0x4
+prop AES_CFB_H BlockLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=10000000 small st=0xc0000023 cb=0x4
+prop AES_CFB_H ChainingMode null st=0x00000000 cb=0x20 full st=0x00000000 cb=0x20 data=43006800610069006e0069006e0067004d006f00640065004300460042000000 small st=0xc0000023 cb=0x20
+prop AES_CFB_H KeyLengths null st=0x00000000 cb=0xc full st=0x00000000 cb=0xc data=800000000001000040000000 small st=0xc0000023 cb=0xc
+prop AES_CFB_H KeyLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop AES_CFB_H AuthTagLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop AES_CFB_H MessageBlockLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=01000000 small st=0xc0000023 cb=0x4
+prop AES_CFB_H AlgorithmName null st=0x00000000 cb=0x8 full st=0x00000000 cb=0x8 data=4100450053000000 small st=0xc0000023 cb=0x8
+prop AES_CFB_H KeyStrength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop AES_CFB_H BlockSizeList null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=10000000 small st=0xc0000023 cb=0x4
+prop AES_CFB_H PaddingSchemes null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop AES_CFB_H EffectiveKeyLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop AES_CFB_H HashDigestLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop AES_CFB_H HashBlockLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop AES_CFB_H KeyObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop AES_CFB_H DHParameters null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop AES_CFB_H Bogus null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+set prov ECB st=0x00000000
+prop AES-afterECB ChainingMode null st=0x00000000 cb=0x20 full st=0x00000000 cb=0x20 data=43006800610069006e0069006e0067004d006f00640065004500430042000000 small st=0xc0000023 cb=0x20
+set prov CBC nonul st=0x00000000
+prop AES-afterCBCnonul ChainingMode null st=0x00000000 cb=0x20 full st=0x00000000 cb=0x20 data=43006800610069006e0069006e0067004d006f00640065004300420043000000 small st=0xc0000023 cb=0x20
+set prov CFB st=0x00000000
+prop AES-afterCFB MessageBlockLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=01000000 small st=0xc0000023 cb=0x4
+set prov GCM st=0x00000000
+prop AES-afterGCM AuthTagLength null st=0x00000000 cb=0xc full st=0x00000000 cb=0xc data=0c0000001000000001000000 small st=0xc0000023 cb=0xc
+prop AES-afterGCM MessageBlockLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=01000000 small st=0xc0000023 cb=0x4
+set prov CCM st=0x00000000
+prop AES-afterCCM AuthTagLength null st=0x00000000 cb=0xc full st=0x00000000 cb=0xc data=040000001000000002000000 small st=0xc0000023 cb=0xc
+set prov NA st=0xc00000bb
+set prov bogus st=0xc000000d
+set prov lower st=0xc000000d
+set pseudo CBC st=0xc0000022
+set prov MBL1 st=0xc00000bb
+set prov KeyLength st=0xc00000bb
+set prov CBC st=0x00000000
+key aes0 len=0 st=0xc000000d
+key aes15 len=15 st=0xc000000d
+key aes24 len=24 st=0x00000000
+key aes33 len=33 st=0x00000000
+key aes64 len=64 st=0x00000000
+key objsmall st=0xc0000023
+key objbig st=0x00000000
+key flags1 st=0xc000000d
+key pseudo objsmall st=0xc0000023
+key aescbc len=16 st=0x00000000
+prop AESkeyCBC ObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop AESkeyCBC BlockLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=10000000 small st=0xc0000023 cb=0x4
+prop AESkeyCBC ChainingMode null st=0x00000000 cb=0x20 full st=0x00000000 cb=0x20 data=43006800610069006e0069006e0067004d006f00640065004300420043000000 small st=0xc0000023 cb=0x20
+prop AESkeyCBC KeyLengths null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop AESkeyCBC KeyLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=80000000 small st=0xc0000023 cb=0x4
+prop AESkeyCBC AuthTagLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop AESkeyCBC MessageBlockLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=10000000 small st=0xc0000023 cb=0x4
+prop AESkeyCBC AlgorithmName null st=0x00000000 cb=0x8 full st=0x00000000 cb=0x8 data=4100450053000000 small st=0xc0000023 cb=0x8
+prop AESkeyCBC KeyStrength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=80000000 small st=0xc0000023 cb=0x4
+prop AESkeyCBC BlockSizeList null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop AESkeyCBC PaddingSchemes null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop AESkeyCBC EffectiveKeyLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop AESkeyCBC HashDigestLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop AESkeyCBC HashBlockLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop AESkeyCBC KeyObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop AESkeyCBC DHParameters null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop AESkeyCBC Bogus null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+cbc enc32 st=0x00000000 cb=0x20 out=16628846f7334843bc7321cc79661680ab128cff7d5afa25b6a07d9766c6b7c4 iv=ab128cff7d5afa25b6a07d9766c6b7c4
+cbc enc16a st=0x00000000 cb=0x10 out=16628846f7334843bc7321cc79661680 iv=16628846f7334843bc7321cc79661680
+cbc enc15 st=0xc0000206 cb=0xf out=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc iv=0f0e0d0c0b0a09080706050403020100
+cbc enc15pad st=0x00000000 cb=0x10 out=f29d0277ca98913db1b99e3d50829568 iv=f29d0277ca98913db1b99e3d50829568
+cbc enc16pad st=0x00000000 cb=0x20 out=16628846f7334843bc7321cc796616803c8496300f84843ea35623041551f4f3 iv=3c8496300f84843ea35623041551f4f3
+cbc enc0pad st=0xc000000d cb=0x10 out=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc iv=0f0e0d0c0b0a09080706050403020100
+cbc enc0 st=0xc000000d cb=0x0 out=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc iv=0f0e0d0c0b0a09080706050403020100
+cbc q15 st=0xc0000206 cb=0xf iv=0f0e0d0c0b0a09080706050403020100
+cbc q15pad st=0x00000000 cb=0x10 iv=0f0e0d0c0b0a09080706050403020100
+cbc q16pad st=0x00000000 cb=0x20 iv=0f0e0d0c0b0a09080706050403020100
+cbc q32 st=0x00000000 cb=0x20 iv=0f0e0d0c0b0a09080706050403020100
+cbc small st=0xc0000023 cb=0x20 out=cccccccccccccccccccccccccccccccc iv=0f0e0d0c0b0a09080706050403020100
+cbc smallpad st=0xc0000023 cb=0x20 out=cccccccccccccccccccccccccccccccc iv=0f0e0d0c0b0a09080706050403020100
+cbc nulliv st=0x00000000 cb=0x10 out=69c4e0d86a7b0430d8cdb78070b4c55a
+cbc iv15 st=0xc0000206 cb=0x10 out=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc iv=0f0e0d0c0b0a090807060504030201
+cbc iv32 st=0x00000000 cb=0x10 out=16628846f7334843bc7321cc79661680 iv=16628846f7334843bc7321cc796616800f0e0d0c0b0a09080706050403020100
+cbc flags st=0xc000000d cb=0xdead out=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc iv=0f0e0d0c0b0a09080706050403020100
+cbc encpad st=0x00000000 cb=0x20 out=16628846f7334843bc7321cc796616803c8496300f84843ea35623041551f4f3
+cbc decpad st=0x00000000 cb=0x10 out=00112233445566778899aabbccddeeff iv=3c8496300f84843ea35623041551f4f3
+cbc decpad q st=0x00000000 cb=0x20 iv=0f0e0d0c0b0a09080706050403020100
+cbc decpad small16 st=0x00000000 cb=0x10 out=00112233445566778899aabbccddeeff iv=3c8496300f84843ea35623041551f4f3
+cbc decpad small31 st=0x00000000 cb=0x10 out=00112233445566778899aabbccddeeff iv=3c8496300f84843ea35623041551f4f3
+cbc decnopad st=0x00000000 cb=0x20 out=00112233445566778899aabbccddeeff10101010101010101010101010101010 iv=3c8496300f84843ea35623041551f4f3
+cbc decbadpad st=0xc000003e cb=0xe out=00112233445566778899aabbccddeeff187133730c39a8ef19e731cb97adcccccccccccccccccccccccccccccccccccc iv=3c8496300f84843ea35623041551f4f2
+cbc dec15 st=0xc0000206 cb=0xf out=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc iv=0f0e0d0c0b0a09080706050403020100
+cbc dec0pad st=0x00000000 cb=0x0 out= iv=0f0e0d0c0b0a09080706050403020100
+cbc decpad00 st=0xc000003e cb=0x10 out=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc iv=20a9f992b44c5be8041ffcdc6cae996a
+cbc decpad11 st=0xc000003e cb=0xffffffff out=111111111111111111111111111111cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc iv=c5c3fc11ef32963982a48024ab368886
+cbc decpad0201 st=0x00000000 cb=0xf out=010101010101010101010101010102 iv=be2dabf2da77db6fd517f6ae7a9a59a3
+cbc decpad0102 st=0xc000003e cb=0xe out=0202020202020202020202020202cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc iv=776191391d1636ff549b72c1c220c75d
+set key ECB st=0x00000000
+prop AESkey-afterECB ChainingMode null st=0x00000000 cb=0x20 full st=0x00000000 cb=0x20 data=43006800610069006e0069006e0067004d006f00640065004500430042000000 small st=0xc0000023 cb=0x20
+keyecb enc16 st=0x00000000 cb=0x10 out=69c4e0d86a7b0430d8cdb78070b4c55a
+keyecb enc16iv st=0xc000000d cb=0x10 out=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc iv=0f0e0d0c0b0a09080706050403020100
+keyecb enc15pad st=0x00000000 cb=0x10 out=77a0785a36a150ed8831ce8aef66ded4
+set key MBL1 ecb st=0xc00000bb
+set key GCM st=0x00000000
+set key CFB st=0x00000000
+prop AESkey-afterCFB MessageBlockLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=01000000 small st=0xc0000023 cb=0x4
+keycfb enc17 st=0x00000000 cb=0x11 out=20945112d0050efc402768d6734cf4850c iv=945112d0050efc402768d6734cf4850c
+set key MBL16 st=0x00000000
+prop AESkey-afterMBL16 MessageBlockLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=10000000 small st=0xc0000023 cb=0x4
+keycfb16 enc17 st=0xc0000206 cb=0x11 out=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc iv=0f0e0d0c0b0a09080706050403020100
+keycfb16 enc32 st=0x00000000 cb=0x20 out=20b8dba1f0193d9f8c865667a07377954277a71a58e43087def16dae967b8ed0 iv=4277a71a58e43087def16dae967b8ed0
+keycfb16 enc17pad st=0x00000000 cb=0x20 out=20b8dba1f0193d9f8c865667a073779542698a2613be59ff5967c81a55a96f20 iv=42698a2613be59ff5967c81a55a96f20
+set key MBL8 st=0xc000000d
+set key MBL2 st=0xc000000d
+set key MBL0 st=0xc000000d
+set key MBL1 2bytes st=0xc000000d
+set key MBL1 st=0x00000000
+keycfb8 enc17 st=0x00000000 cb=0x11 out=20945112d0050efc402768d6734cf4850c iv=945112d0050efc402768d6734cf4850c
+keycfb8 dec17 st=0x00000000 cb=0x11 out=20c8553a2d4bc5ddd6c1d59c915dad0f69 iv=112233445566778899aabbccddeeff00
+keycfb8 enc17pad st=0x00000000 cb=0x20 out=20945112d0050efc402768d6734cf4850cd2a311bc1de5bb85edac72397ac55f iv=0cd2a311bc1de5bb85edac72397ac55f
+key ecbh len=16 st=0x00000000
+ecbh enc st=0x00000000 cb=0x20 out=3ad77bb40d7a3660a89ecaf32466ef97f5d3d58503b9699de785895a96fdbaaf
+set ecbh MBL1 st=0xc00000bb
+set ecbh key CBC st=0x00000000
+key cfbh len=16 st=0x00000000
+prop cfbhkey MessageBlockLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=01000000 small st=0xc0000023 cb=0x4
+cfbh enc st=0x00000000 cb=0x12 out=3b79424c9c0dd436bace9e0ed4586a4f32b9 iv=424c9c0dd436bace9e0ed4586a4f32b9
+set cfbh MBL16 st=0x00000000
+cfbh16 enc st=0x00000000 cb=0x20 out=3b3fd92eb72dad20333449f8e83cfb4ac8a64537a0b3a93fcde3cdad9f1ce58b iv=c8a64537a0b3a93fcde3cdad9f1ce58b
+cfbh16 dec st=0x00000000 cb=0x20 out=6bc1bee22e409f96e93d7e117393172aae2d8a571e03ac9c9eb76fac45af8e51 iv=c8a64537a0b3a93fcde3cdad9f1ce58b
+key cbch256 len=32 st=0x00000000
+cbch256 enc st=0x00000000 cb=0x20 out=f58c4c04d6e5f1ba779eabfb5f7bfbd69cfc4e967edb808d679f777bc6702c7d iv=9cfc4e967edb808d679f777bc6702c7d
+export kdb q st=0x00000000 cb=0x2c
+export kdb small st=0xc0000023 cb=0x2c
+export kdb st=0x00000000 cb=0x2c data=4b44424d0100000020000000603deb1015ca71be2b73aef0857d77811f352c073b6108d72d9810a30914dff4
+export opaque q st=0x00000000 cb=0x230
+export bogus st=0xc00000bb cb=0x0
+export wrap nokey st=0xc0000008 cb=0x0
+import kdb st=0x00000000
+import kdb enc st=0x00000000 cb=0x10 out=3ad77bb40d7a3660a89ecaf32466ef97
+import kdb short st=0xc000000d
+import kdb ver2 st=0xc000000d
+import kdb magic st=0xc000000d
+import kdb 15 st=0xc000000d
+import kdb long st=0x00000000
+export opaque st=0x00000000 cb=0x230
+import opaque st=0x00000000
+import opaque enc st=0x00000000 cb=0x20 out=f58c4c04d6e5f1ba779eabfb5f7bfbd69cfc4e967edb808d679f777bc6702c7d iv=9cfc4e967edb808d679f777bc6702c7d
+dup st=0x00000000
+dup enc st=0x00000000 cb=0x20 out=f58c4c04d6e5f1ba779eabfb5f7bfbd69cfc4e967edb808d679f777bc6702c7d iv=9cfc4e967edb808d679f777bc6702c7d
+destroy dup st=0x00000000
+dup objsmall st=0xc0000023
+destroy st=0x00000000
+destroy null st=0xc0000008
+encrypt nullkey st=0xc0000008
+layout auth size=64 cbSize=0 ver=4 nonce=8 cbNonce=12 aad=16 cbAad=20 tag=24 cbTag=28 mac=32 cbMac=36 cbAAD=40 cbData=48 flags=56 ver_value=1
+layout buffer size=12 cb=0 type=4 pv=8 desc=12 ver=0 count=4 buffers=8
+layout kdbh size=12 magic=0x4d42444b ver=1
+const KDF_HASH_ALGORITHM=0 KDF_SALT=15 KDF_ITERATION_COUNT=16 KDF_LABEL=13 KDF_CONTEXT=14 KDF_HKDF_INFO=20 KDF_SECRET_PREPEND=1 KDF_GENERIC_PARAMETER=17
+key gcm0 len=16 st=0x00000000
+prop AESkeyGCM ObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop AESkeyGCM BlockLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=10000000 small st=0xc0000023 cb=0x4
+prop AESkeyGCM ChainingMode null st=0x00000000 cb=0x20 full st=0x00000000 cb=0x20 data=43006800610069006e0069006e0067004d006f0064006500470043004d000000 small st=0xc0000023 cb=0x20
+prop AESkeyGCM KeyLengths null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop AESkeyGCM KeyLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=80000000 small st=0xc0000023 cb=0x4
+prop AESkeyGCM AuthTagLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop AESkeyGCM MessageBlockLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=01000000 small st=0xc0000023 cb=0x4
+prop AESkeyGCM AlgorithmName null st=0x00000000 cb=0x8 full st=0x00000000 cb=0x8 data=4100450053000000 small st=0xc0000023 cb=0x8
+prop AESkeyGCM KeyStrength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=80000000 small st=0xc0000023 cb=0x4
+prop AESkeyGCM BlockSizeList null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop AESkeyGCM PaddingSchemes null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop AESkeyGCM EffectiveKeyLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop AESkeyGCM HashDigestLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop AESkeyGCM HashBlockLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop AESkeyGCM KeyObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop AESkeyGCM DHParameters null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop AESkeyGCM Bogus null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+gcm tc2 st=0x00000000 cb=0x10 out=0388dace60b6a392f328c2b971b2fe78
+gcm tc2 tag=ab6e47d42cec13bdf53a67b21257bddf cbAAD=0 cbData=0 dwFlags=0x0
+gcm tc1 st=0x00000000 cb=0x0 out=
+gcm tc1 tag=58e2fccefa7e3061367f1d57a4e7455a cbAAD=0 cbData=0 dwFlags=0x0
+key gcm len=16 st=0x00000000
+gcm tc4 st=0x00000000 cb=0x3c out=42831ec2217774244b7221b784d0d49ce3aa212f2c02a4e035c17e2329aca12e21d514b25466931c7d8f6a5aac84aa051ba30b396a0aac973d58e091
+gcm tc4 tag=5bc94fbc3221a5db94fae95ae7121a47 cbAAD=0 cbData=0 dwFlags=0x0
+gcm tc4 q st=0x00000000 cb=0x3c
+gcm tc4 q tag=cccccccccccccccccccccccccccccccc cbAAD=0 cbData=0 dwFlags=0x0
+gcm tc4 small st=0xc0000023 cb=0x3c out=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+gcm tc4 small tag=cccccccccccccccccccccccccccccccc cbAAD=0 cbData=0 dwFlags=0x0
+gcm tc4 tag12 st=0x00000000 cb=0x3c out=42831ec2217774244b7221b784d0d49ce3aa212f2c02a4e035c17e2329aca12e21d514b25466931c7d8f6a5aac84aa051ba30b396a0aac973d58e091
+gcm tc4 tag12 tag=5bc94fbc3221a5db94fae95a cbAAD=0 cbData=0 dwFlags=0x0
+gcm tc4 tag4 st=0xc000000d cb=0x3c out=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+gcm tc4 tag4 tag=cccccccc cbAAD=0 cbData=0 dwFlags=0x0
+gcm tc4 tag11 st=0xc000000d cb=0x3c out=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+gcm tc4 tag11 tag=cccccccccccccccccccccc cbAAD=0 cbData=0 dwFlags=0x0
+gcm tc4 tag17 st=0xc000000d cb=0x3c out=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+gcm tc4 tag17 tag=cccccccccccccccccccccccccccccccccc cbAAD=0 cbData=0 dwFlags=0x0
+gcm tc4 tag0 st=0xc000000d cb=0x3c out=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+gcm tc4 tag0 tag= cbAAD=0 cbData=0 dwFlags=0x0
+gcm tc4 nonce8 st=0x00000000 cb=0x3c out=61353b4c2806934a777ff51fa22a4755699b2a714fcdc6f83766e5f97b6c742373806900e49f24b22b097544d4896b424989b5e1ebac0f07c23f4598
+gcm tc4 nonce8 tag=3612d2e79e3b0785561be14aaca2fccb cbAAD=0 cbData=0 dwFlags=0x0
+gcm tc4 nonce16 st=0x00000000 cb=0x3c out=303e936db7df6147ca6bbbf0d99f7c70147c15cac3cec82a2862278305da23d6ed118a202c8adfae08d4c399f2c47a68000d805c62737495e03521c0
+gcm tc4 nonce16 tag=4d735ffb06a3644765e05a4f3300eb68 cbAAD=0 cbData=0 dwFlags=0x0
+gcm tc4 iv st=0x00000000 cb=0x3c out=42831ec2217774244b7221b784d0d49ce3aa212f2c02a4e035c17e2329aca12e21d514b25466931c7d8f6a5aac84aa051ba30b396a0aac973d58e091 iv=00000000000000000000000000000000
+gcm tc4 iv tag=5bc94fbc3221a5db94fae95ae7121a47 cbAAD=0 cbData=0 dwFlags=0x0
+gcm tc4 pad st=0xc000000d cb=0x40 out=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+gcm tc4 pad tag=cccccccccccccccccccccccccccccccc cbAAD=0 cbData=0 dwFlags=0x0
+gcm tc4 ver2 st=0xc000000d cb=0x3c out=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+gcm tc4 ver2 tag=cccccccccccccccccccccccccccccccc cbAAD=0 cbData=0 dwFlags=0x0
+gcm tc4 size8 st=0xc000000d cb=0x3c out=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+gcm tc4 size8 tag=cccccccccccccccccccccccccccccccc cbAAD=0 cbData=0 dwFlags=0x0
+gcm noinfo st=0xc000000d cb=0x3c out=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+gcm dec st=0x00000000 cb=0x3c out=d9313225f88406e5a55909c5aff5269a86a7a9531534f7da2e4c303d8a318a721c3c0c95956809532fcf0e2449a6b525b16aedf5aa0de657ba637b39
+gcm dec tag=5bc94fbc3221a5db94fae95ae7121a47 cbAAD=0 cbData=0 dwFlags=0x0
+gcm dec q st=0x00000000 cb=0x3c
+gcm dec q tag=5bc94fbc3221a5db94fae95ae7121a47 cbAAD=0 cbData=0 dwFlags=0x0
+gcm dec badtag st=0xc000a002 cb=0x3c out=d9313225f88406e5a55909c5aff5269a86a7a9531534f7da2e4c303d8a318a721c3c0c95956809532fcf0e2449a6b525
+gcm dec badtag tag=5bc94fbc3221a5db94fae95ae7121a48 cbAAD=0 cbData=0 dwFlags=0x0
+gcm dec tag12 st=0x00000000 cb=0x3c out=d9313225f88406e5a55909c5aff5269a86a7a9531534f7da2e4c303d8a318a721c3c0c95956809532fcf0e2449a6b525b16aedf5aa0de657ba637b39
+gcm dec tag12 tag=5bc94fbc3221a5db94fae95a cbAAD=0 cbData=0 dwFlags=0x0
+gcm dec badtag12 st=0xc000a002 cb=0x3c out=d9313225f88406e5a55909c5aff5269a86a7a9531534f7da2e4c303d8a318a721c3c0c95956809532fcf0e2449a6b525
+gcm dec badtag12 tag=5bc94fbc3221a5db94fae95b cbAAD=0 cbData=0 dwFlags=0x0
+gcm chain 16+32 part0 st=0xc000000d cb=0x10 cbAAD=0 cbData=0 dwFlags=0x1 iv=
+gcm chain 16+32 out= tag=00000000000000000000000000000000
+gcm chain each part0 st=0xc000000d cb=0x10 cbAAD=0 cbData=0 dwFlags=0x1 iv=
+gcm chain each out= tag=00000000000000000000000000000000
+gcm chain 16+20 part0 st=0xc000000d cb=0x10 cbAAD=0 cbData=0 dwFlags=0x1 iv=
+gcm chain 16+20 out= tag=00000000000000000000000000000000
+gcm chain 0+16 part0 st=0xc000000d cb=0x0 cbAAD=0 cbData=0 dwFlags=0x1 iv=
+gcm chain 0+16 out= tag=00000000000000000000000000000000
+gcm chain mac0 part0 st=0xc000000d cb=0x10 cbAAD=0 cbData=0 dwFlags=0x1 iv=
+gcm chain mac0 out= tag=00000000000000000000000000000000
+gcm chain mac8 part0 st=0xc000000d cb=0x10 cbAAD=0 cbData=0 dwFlags=0x1 iv=
+gcm chain mac8 out= tag=00000000000000000000000000000000
+gcm chain mac32 part0 st=0xc000000d cb=0x10 cbAAD=0 cbData=0 dwFlags=0x1 iv=
+gcm chain mac32 out= tag=00000000000000000000000000000000
+gcm chain dec part0 fault
+gcm chain decbad part0 fault
+set gcm key AuthTagLength st=0xc00000bb
+key gcm256 len=32 st=0x00000000
+gcm tc16 st=0x00000000 cb=0x3c out=522dc1f099567d07f47f37a32a84427d643a8cdcbfe5c0c97598a2bd2555d1aa8cb08e48590dbb3da7b08b1056828838c5f61e6393ba7a0abcc9f662
+gcm tc16 tag=76fc6ece0f4e1768cddf8853bb2d551b cbAAD=0 cbData=0 dwFlags=0x0
+key ccm len=16 st=0x00000000
+prop AESkeyCCM ObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop AESkeyCCM BlockLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=10000000 small st=0xc0000023 cb=0x4
+prop AESkeyCCM ChainingMode null st=0x00000000 cb=0x20 full st=0x00000000 cb=0x20 data=43006800610069006e0069006e0067004d006f0064006500430043004d000000 small st=0xc0000023 cb=0x20
+prop AESkeyCCM KeyLengths null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop AESkeyCCM KeyLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=80000000 small st=0xc0000023 cb=0x4
+prop AESkeyCCM AuthTagLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop AESkeyCCM MessageBlockLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=01000000 small st=0xc0000023 cb=0x4
+prop AESkeyCCM AlgorithmName null st=0x00000000 cb=0x8 full st=0x00000000 cb=0x8 data=4100450053000000 small st=0xc0000023 cb=0x8
+prop AESkeyCCM KeyStrength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=80000000 small st=0xc0000023 cb=0x4
+prop AESkeyCCM BlockSizeList null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop AESkeyCCM PaddingSchemes null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop AESkeyCCM EffectiveKeyLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop AESkeyCCM HashDigestLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop AESkeyCCM HashBlockLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop AESkeyCCM KeyObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop AESkeyCCM DHParameters null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop AESkeyCCM Bogus null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+ccm ex1 st=0x00000000 cb=0x4 out=7162015b
+ccm ex1 tag=4dac255d cbAAD=0 cbData=0 dwFlags=0x0
+ccm ex2 st=0x00000000 cb=0x10 out=d2a1f0e051ea5f62081a7792073d593d
+ccm ex2 tag=1fc64fbfaccd cbAAD=0 cbData=0 dwFlags=0x0
+ccm ex2 tag5 st=0xc000000d cb=0x10 out=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+ccm ex2 tag5 tag=cccccccccc cbAAD=0 cbData=0 dwFlags=0x0
+ccm ex2 nonce6 st=0xc000000d cb=0x10 out=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+ccm ex2 nonce6 tag=cccccccccccc cbAAD=0 cbData=0 dwFlags=0x0
+ccm ex2 nonce13 st=0x00000000 cb=0x10 out=69915dad1e84c6376a68c2967e4dab61
+ccm ex2 nonce13 tag=c1e6a1e0254b cbAAD=0 cbData=0 dwFlags=0x0
+ccm ex2 nonce14 st=0xc000000d cb=0x10 out=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+ccm ex2 nonce14 tag=cccccccccccc cbAAD=0 cbData=0 dwFlags=0x0
+ccm ex2 dec st=0x00000000 cb=0x10 out=202122232425262728292a2b2c2d2e2f
+ccm ex2 dec tag=1fc64fbfaccd cbAAD=0 cbData=0 dwFlags=0x0
+ccm ex2 decbad st=0xc000a002 cb=0x10 out=00000000000000000000000000000000cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+ccm ex2 decbad tag=1fc64fbfacce cbAAD=0 cbData=0 dwFlags=0x0
+open 3DES st=0x00000000
+prop 3DES ObjectLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=12020000 small st=0xc0000023 cb=0x4
+prop 3DES BlockLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=08000000 small st=0xc0000023 cb=0x4
+prop 3DES ChainingMode null st=0x00000000 cb=0x20 full st=0x00000000 cb=0x20 data=43006800610069006e0069006e0067004d006f00640065004300420043000000 small st=0xc0000023 cb=0x20
+prop 3DES KeyLengths null st=0x00000000 cb=0xc full st=0x00000000 cb=0xc data=c0000000c000000000000000 small st=0xc0000023 cb=0xc
+prop 3DES KeyLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop 3DES AuthTagLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop 3DES MessageBlockLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=08000000 small st=0xc0000023 cb=0x4
+prop 3DES AlgorithmName null st=0x00000000 cb=0xa full st=0x00000000 cb=0xa data=33004400450053000000 small st=0xc0000023 cb=0xa
+prop 3DES KeyStrength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop 3DES BlockSizeList null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=08000000 small st=0xc0000023 cb=0x4
+prop 3DES PaddingSchemes null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop 3DES EffectiveKeyLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop 3DES HashDigestLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop 3DES HashBlockLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop 3DES KeyObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop 3DES DHParameters null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop 3DES Bogus null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+open 3DES_112 st=0x00000000
+prop 3DES_112 ObjectLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=0a020000 small st=0xc0000023 cb=0x4
+prop 3DES_112 BlockLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=08000000 small st=0xc0000023 cb=0x4
+prop 3DES_112 ChainingMode null st=0x00000000 cb=0x20 full st=0x00000000 cb=0x20 data=43006800610069006e0069006e0067004d006f00640065004300420043000000 small st=0xc0000023 cb=0x20
+prop 3DES_112 KeyLengths null st=0x00000000 cb=0xc full st=0x00000000 cb=0xc data=800000008000000000000000 small st=0xc0000023 cb=0xc
+prop 3DES_112 KeyLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop 3DES_112 AuthTagLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop 3DES_112 MessageBlockLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=08000000 small st=0xc0000023 cb=0x4
+prop 3DES_112 AlgorithmName null st=0x00000000 cb=0x12 full st=0x00000000 cb=0x12 data=33004400450053005f003100310032000000 small st=0xc0000023 cb=0x12
+prop 3DES_112 KeyStrength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop 3DES_112 BlockSizeList null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=08000000 small st=0xc0000023 cb=0x4
+prop 3DES_112 PaddingSchemes null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop 3DES_112 EffectiveKeyLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop 3DES_112 HashDigestLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop 3DES_112 HashBlockLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop 3DES_112 KeyObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop 3DES_112 DHParameters null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop 3DES_112 Bogus null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+open DES st=0x00000000
+prop DES ObjectLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=02020000 small st=0xc0000023 cb=0x4
+prop DES BlockLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=08000000 small st=0xc0000023 cb=0x4
+prop DES ChainingMode null st=0x00000000 cb=0x20 full st=0x00000000 cb=0x20 data=43006800610069006e0069006e0067004d006f00640065004300420043000000 small st=0xc0000023 cb=0x20
+prop DES KeyLengths null st=0x00000000 cb=0xc full st=0x00000000 cb=0xc data=400000004000000000000000 small st=0xc0000023 cb=0xc
+prop DES KeyLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop DES AuthTagLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop DES MessageBlockLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=08000000 small st=0xc0000023 cb=0x4
+prop DES AlgorithmName null st=0x00000000 cb=0x8 full st=0x00000000 cb=0x8 data=4400450053000000 small st=0xc0000023 cb=0x8
+prop DES KeyStrength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop DES BlockSizeList null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=08000000 small st=0xc0000023 cb=0x4
+prop DES PaddingSchemes null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop DES EffectiveKeyLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop DES HashDigestLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop DES HashBlockLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop DES KeyObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop DES DHParameters null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop DES Bogus null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+open RC2 st=0x00000000
+prop RC2 ObjectLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=7a010000 small st=0xc0000023 cb=0x4
+prop RC2 BlockLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=08000000 small st=0xc0000023 cb=0x4
+prop RC2 ChainingMode null st=0x00000000 cb=0x20 full st=0x00000000 cb=0x20 data=43006800610069006e0069006e0067004d006f00640065004300420043000000 small st=0xc0000023 cb=0x20
+prop RC2 KeyLengths null st=0x00000000 cb=0xc full st=0x00000000 cb=0xc data=100000008000000008000000 small st=0xc0000023 cb=0xc
+prop RC2 KeyLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop RC2 AuthTagLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop RC2 MessageBlockLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=08000000 small st=0xc0000023 cb=0x4
+prop RC2 AlgorithmName null st=0x00000000 cb=0x8 full st=0x00000000 cb=0x8 data=5200430032000000 small st=0xc0000023 cb=0x8
+prop RC2 KeyStrength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop RC2 BlockSizeList null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=08000000 small st=0xc0000023 cb=0x4
+prop RC2 PaddingSchemes null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop RC2 EffectiveKeyLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=80000000 small st=0xc0000023 cb=0x4
+prop RC2 HashDigestLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop RC2 HashBlockLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop RC2 KeyObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop RC2 DHParameters null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop RC2 Bogus null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+open RC4 st=0x00000000
+prop RC4 ObjectLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=7a020000 small st=0xc0000023 cb=0x4
+prop RC4 BlockLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=01000000 small st=0xc0000023 cb=0x4
+prop RC4 ChainingMode null st=0x00000000 cb=0x20 full st=0x00000000 cb=0x20 data=43006800610069006e0069006e0067004d006f00640065004e002f0041000000 small st=0xc0000023 cb=0x20
+prop RC4 KeyLengths null st=0x00000000 cb=0xc full st=0x00000000 cb=0xc data=080000000002000008000000 small st=0xc0000023 cb=0xc
+prop RC4 KeyLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop RC4 AuthTagLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop RC4 MessageBlockLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=01000000 small st=0xc0000023 cb=0x4
+prop RC4 AlgorithmName null st=0x00000000 cb=0x8 full st=0x00000000 cb=0x8 data=5200430034000000 small st=0xc0000023 cb=0x8
+prop RC4 KeyStrength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop RC4 BlockSizeList null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=01000000 small st=0xc0000023 cb=0x4
+prop RC4 PaddingSchemes null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop RC4 EffectiveKeyLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop RC4 HashDigestLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop RC4 HashBlockLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop RC4 KeyObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop RC4 DHParameters null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop RC4 Bogus null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+open DESX st=0x00000000
+prop DESX ObjectLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=22020000 small st=0xc0000023 cb=0x4
+prop DESX BlockLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=08000000 small st=0xc0000023 cb=0x4
+prop DESX ChainingMode null st=0x00000000 cb=0x20 full st=0x00000000 cb=0x20 data=43006800610069006e0069006e0067004d006f00640065004300420043000000 small st=0xc0000023 cb=0x20
+prop DESX KeyLengths null st=0x00000000 cb=0xc full st=0x00000000 cb=0xc data=c0000000c000000000000000 small st=0xc0000023 cb=0xc
+prop DESX KeyLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop DESX AuthTagLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop DESX MessageBlockLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=08000000 small st=0xc0000023 cb=0x4
+prop DESX AlgorithmName null st=0x00000000 cb=0xa full st=0x00000000 cb=0xa data=44004500530058000000 small st=0xc0000023 cb=0xa
+prop DESX KeyStrength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop DESX BlockSizeList null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=08000000 small st=0xc0000023 cb=0x4
+prop DESX PaddingSchemes null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop DESX EffectiveKeyLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop DESX HashDigestLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop DESX HashBlockLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop DESX KeyObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop DESX DHParameters null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop DESX Bogus null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+open ChaCha20_Poly1305 st=0xc00000bb
+open XTS-AES st=0x00000000
+prop XTS-AES ObjectLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=6a040000 small st=0xc0000023 cb=0x4
+prop XTS-AES BlockLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=10000000 small st=0xc0000023 cb=0x4
+prop XTS-AES ChainingMode null st=0x00000000 cb=0x20 full st=0x00000000 cb=0x20 data=43006800610069006e0069006e0067004d006f00640065004e002f0041000000 small st=0xc0000023 cb=0x20
+prop XTS-AES KeyLengths null st=0x00000000 cb=0xc full st=0x00000000 cb=0xc data=000100000002000080000000 small st=0xc0000023 cb=0xc
+prop XTS-AES KeyLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop XTS-AES AuthTagLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop XTS-AES MessageBlockLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=00000000 small st=0xc0000023 cb=0x4
+prop XTS-AES AlgorithmName null st=0x00000000 cb=0x10 full st=0x00000000 cb=0x10 data=5800540053002d004100450053000000 small st=0xc0000023 cb=0x10
+prop XTS-AES KeyStrength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop XTS-AES BlockSizeList null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=10000000 small st=0xc0000023 cb=0x4
+prop XTS-AES PaddingSchemes null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop XTS-AES EffectiveKeyLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop XTS-AES HashDigestLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop XTS-AES HashBlockLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop XTS-AES KeyObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop XTS-AES DHParameters null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop XTS-AES Bogus null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop CHACHA_H ObjectLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=9a000000 small st=0xc0000023 cb=0x4
+prop CHACHA_H BlockLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=01000000 small st=0xc0000023 cb=0x4
+prop CHACHA_H ChainingMode null st=0x00000000 cb=0x20 full st=0x00000000 cb=0x20 data=43006800610069006e0069006e0067004d006f00640065004e002f0041000000 small st=0xc0000023 cb=0x20
+prop CHACHA_H KeyLengths null st=0x00000000 cb=0xc full st=0x00000000 cb=0xc data=000100000001000000000000 small st=0xc0000023 cb=0xc
+prop CHACHA_H KeyLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop CHACHA_H AuthTagLength null st=0x00000000 cb=0xc full st=0x00000000 cb=0xc data=100000001000000000000000 small st=0xc0000023 cb=0xc
+prop CHACHA_H MessageBlockLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=01000000 small st=0xc0000023 cb=0x4
+prop CHACHA_H AlgorithmName null st=0x00000000 cb=0x24 full st=0x00000000 cb=0x24 data=430048004100430048004100320030005f0050004f004c00590031003300300035000000 small st=0xc0000023 cb=0x24
+prop CHACHA_H KeyStrength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop CHACHA_H BlockSizeList null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=01000000 small st=0xc0000023 cb=0x4
+prop CHACHA_H PaddingSchemes null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop CHACHA_H EffectiveKeyLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop CHACHA_H HashDigestLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop CHACHA_H HashBlockLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop CHACHA_H KeyObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop CHACHA_H DHParameters null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop CHACHA_H Bogus null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+key des len=8 st=0x00000000
+des enc st=0x00000000 cb=0x8 out=85e813540f0ab405
+des enc7pad st=0x00000000 cb=0x8 out=5af515b04bef5241
+key des7 len=7 st=0xc000000d
+key des16 len=16 st=0x00000000
+key 3des len=24 st=0x00000000
+3des enc24 st=0x00000000 cb=0x18 out=a826fd8ce53b855fcce21c8112256fe668d5c05dd9b6b900
+key 3des16 len=16 st=0xc000000d
+3des16 enc nokey
+key 3des112 len=16 st=0x00000000
+3des112 enc st=0x00000000 cb=0x10 out=c44862f70cf2fbdc9077d0909fa91b88
+key 3des112_24 len=24 st=0x00000000
+key 3descbc len=24 st=0x00000000
+prop 3DESkeyCBC ObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop 3DESkeyCBC BlockLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=08000000 small st=0xc0000023 cb=0x4
+prop 3DESkeyCBC ChainingMode null st=0x00000000 cb=0x20 full st=0x00000000 cb=0x20 data=43006800610069006e0069006e0067004d006f00640065004300420043000000 small st=0xc0000023 cb=0x20
+prop 3DESkeyCBC KeyLengths null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop 3DESkeyCBC KeyLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=c0000000 small st=0xc0000023 cb=0x4
+prop 3DESkeyCBC AuthTagLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop 3DESkeyCBC MessageBlockLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=08000000 small st=0xc0000023 cb=0x4
+prop 3DESkeyCBC AlgorithmName null st=0x00000000 cb=0xa full st=0x00000000 cb=0xa data=33004400450053000000 small st=0xc0000023 cb=0xa
+prop 3DESkeyCBC KeyStrength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=a8000000 small st=0xc0000023 cb=0x4
+prop 3DESkeyCBC BlockSizeList null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop 3DESkeyCBC PaddingSchemes null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop 3DESkeyCBC EffectiveKeyLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop 3DESkeyCBC HashDigestLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop 3DESkeyCBC HashBlockLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop 3DESkeyCBC KeyObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop 3DESkeyCBC DHParameters null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop 3DESkeyCBC Bogus null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+3descbc enc st=0x00000000 cb=0x18 out=38413d4ba2325cf1141f707471ac2ced57db530f0123b5ac iv=57db530f0123b5ac
+3descbc enc5pad st=0x00000000 cb=0x8 out=7fff869be6e49ff7 iv=7fff869be6e49ff7
+key 3descfb len=24 st=0x00000000
+prop 3descfbkey MessageBlockLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=01000000 small st=0xc0000023 cb=0x4
+3descfb enc st=0x00000000 cb=0x9 out=f472da035b7e9ec173 iv=72da035b7e9ec173
+set 3descfb MBL8 st=0x00000000
+3descfb8 enc st=0x00000000 cb=0x10 out=f479d55c02165516ded179420f7ca862 iv=ded179420f7ca862
+key rc2 len=16 st=0x00000000
+prop RC2key ObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop RC2key BlockLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=08000000 small st=0xc0000023 cb=0x4
+prop RC2key ChainingMode null st=0x00000000 cb=0x20 full st=0x00000000 cb=0x20 data=43006800610069006e0069006e0067004d006f00640065004500430042000000 small st=0xc0000023 cb=0x20
+prop RC2key KeyLengths null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop RC2key KeyLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=80000000 small st=0xc0000023 cb=0x4
+prop RC2key AuthTagLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop RC2key MessageBlockLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=08000000 small st=0xc0000023 cb=0x4
+prop RC2key AlgorithmName null st=0x00000000 cb=0x8 full st=0x00000000 cb=0x8 data=5200430032000000 small st=0xc0000023 cb=0x8
+prop RC2key KeyStrength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=80000000 small st=0xc0000023 cb=0x4
+prop RC2key BlockSizeList null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop RC2key PaddingSchemes null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop RC2key EffectiveKeyLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop RC2key HashDigestLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop RC2key HashBlockLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop RC2key KeyObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop RC2key DHParameters null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop RC2key Bogus null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+rc2 enc st=0x00000000 cb=0x8 out=2269552ab0f85ca6
+set rc2 EKL128 st=0x00000000
+rc2 enc128 st=0x00000000 cb=0x8 out=2269552ab0f85ca6
+key rc2b len=8 st=0x00000000
+set rc2b EKL64 st=0x00000000
+rc2b enc st=0x00000000 cb=0x8 out=30649edf9be7d2c2
+key rc2c len=8 st=0x00000000
+set rc2c EKL64 st=0x00000000
+rc2c enc st=0x00000000 cb=0x8 out=278b27e42e2f0d49
+set rc2c EKL40 st=0x00000000
+set rc2c EKL0 st=0xc000000d
+set rc2c EKL1025 st=0xc000000d
+key rc2d len=1 st=0xc000000d
+key rc2e len=5 st=0x00000000
+key rc4 len=3 st=0x00000000
+prop RC4key ObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop RC4key BlockLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=01000000 small st=0xc0000023 cb=0x4
+prop RC4key ChainingMode null st=0x00000000 cb=0x20 full st=0x00000000 cb=0x20 data=43006800610069006e0069006e0067004d006f00640065004e002f0041000000 small st=0xc0000023 cb=0x20
+prop RC4key KeyLengths null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop RC4key KeyLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=18000000 small st=0xc0000023 cb=0x4
+prop RC4key AuthTagLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop RC4key MessageBlockLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=01000000 small st=0xc0000023 cb=0x4
+prop RC4key AlgorithmName null st=0x00000000 cb=0x8 full st=0x00000000 cb=0x8 data=5200430034000000 small st=0xc0000023 cb=0x8
+prop RC4key KeyStrength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=18000000 small st=0xc0000023 cb=0x4
+prop RC4key BlockSizeList null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop RC4key PaddingSchemes null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop RC4key EffectiveKeyLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop RC4key HashDigestLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop RC4key HashBlockLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop RC4key KeyObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop RC4key DHParameters null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop RC4key Bogus null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+rc4 enc st=0x00000000 cb=0x9 out=bbf316e8d940af0ad3
+rc4 enc again st=0x00000000 cb=0x9 out=4926490ed836f07529
+rc4 enc pad st=0x00000000 cb=0x9 out=1c4a337e15ea1ffa61
+rc4 enc iv st=0xc000000d cb=0x9 out=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc iv=00
+rc4 q st=0x00000000 cb=0x9
+key rc4_0 len=0 st=0xc000000d
+key rc4_1 len=1 st=0x00000000
+key rc4_300 len=273 st=0x00000000
+hmac sha256 st=0x00000000 out=b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7
+hmac sha256 short st=0xc000000d
+hmac sha512 st=0x00000000 out=87aa7cdea5ef619d4ff0b4241a1d6cb02379f4e2ce4ec2787ad0b30545e17cdedaa833b7d6b8a702038b274eaea3f4e4be9d914eeb61f1702e696c203a126854
+hmac sha1 st=0x00000000 out=b617318655057264e28bc0b6fb378c8ef146be00
+hmac md5 st=0x00000000 out=9294727a3638bb1c13f48ef8158bfc9d
+hmac sha256 nokey st=0x00000000 out=e48411262715c8370cd5e7bf8e82bef53bd53712d007f3429351843b77c7bb9b
+hmac sha256 longkey st=0x00000000 out=60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54
+hash sha256 withkey st=0xc000000d
+hmac create reusable st=0x00000000
+hmac finish1 st=0x00000000 out=b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7
+hmac again st=0x00000000
+hmac finish2 st=0x00000000 out=b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7
+hmac create st=0x00000000
+hmac nr finish1 st=0x00000000
+hmac nr again st=0x00000000
+hmac nr finish2 st=0x00000000
+hash create reusable st=0x00000000
+hash reusable again st=0x00000000
+hash reusable finish2 st=0x00000000 out=cc6d5896d770101ef0280c943a2d3c3f24cd5b11464a5186daf7a238477162ac
+hash create withkey st=0xc000000d
+open sha256 hmac st=0x00000000
+prop SHA256hmac ObjectLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=6e010000 small st=0xc0000023 cb=0x4
+prop SHA256hmac BlockLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop SHA256hmac ChainingMode null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop SHA256hmac KeyLengths null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop SHA256hmac KeyLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop SHA256hmac AuthTagLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop SHA256hmac MessageBlockLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop SHA256hmac AlgorithmName null st=0x00000000 cb=0xe full st=0x00000000 cb=0xe data=5300480041003200350036000000 small st=0xc0000023 cb=0xe
+prop SHA256hmac KeyStrength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop SHA256hmac BlockSizeList null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop SHA256hmac PaddingSchemes null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop SHA256hmac EffectiveKeyLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop SHA256hmac HashDigestLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=20000000 small st=0xc0000023 cb=0x4
+prop SHA256hmac HashBlockLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=40000000 small st=0xc0000023 cb=0x4
+prop SHA256hmac KeyObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop SHA256hmac DHParameters null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop SHA256hmac Bogus null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+hmac prov st=0x00000000 out=b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7
+prop SHA256hmachash ObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop SHA256hmachash BlockLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop SHA256hmachash ChainingMode null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop SHA256hmachash KeyLengths null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop SHA256hmachash KeyLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop SHA256hmachash AuthTagLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop SHA256hmachash MessageBlockLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop SHA256hmachash AlgorithmName null st=0x00000000 cb=0xe full st=0x00000000 cb=0xe data=5300480041003200350036000000 small st=0xc0000023 cb=0xe
+prop SHA256hmachash KeyStrength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop SHA256hmachash BlockSizeList null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop SHA256hmachash PaddingSchemes null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop SHA256hmachash EffectiveKeyLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop SHA256hmachash HashDigestLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=20000000 small st=0xc0000023 cb=0x4
+prop SHA256hmachash HashBlockLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop SHA256hmachash KeyObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop SHA256hmachash DHParameters null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop SHA256hmachash Bogus null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+hmac prov hash st=0x00000000
+open sha256 reusable st=0x00000000
+prop HMAC_SHA256_H ObjectLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=6e010000 small st=0xc0000023 cb=0x4
+prop HMAC_SHA256_H BlockLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop HMAC_SHA256_H ChainingMode null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop HMAC_SHA256_H KeyLengths null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop HMAC_SHA256_H KeyLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop HMAC_SHA256_H AuthTagLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop HMAC_SHA256_H MessageBlockLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop HMAC_SHA256_H AlgorithmName null st=0x00000000 cb=0xe full st=0x00000000 cb=0xe data=5300480041003200350036000000 small st=0xc0000023 cb=0xe
+prop HMAC_SHA256_H KeyStrength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop HMAC_SHA256_H BlockSizeList null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop HMAC_SHA256_H PaddingSchemes null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop HMAC_SHA256_H EffectiveKeyLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop HMAC_SHA256_H HashDigestLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=20000000 small st=0xc0000023 cb=0x4
+prop HMAC_SHA256_H HashBlockLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=40000000 small st=0xc0000023 cb=0x4
+prop HMAC_SHA256_H KeyObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop HMAC_SHA256_H DHParameters null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop HMAC_SHA256_H Bogus null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop PBKDF2_H ObjectLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=6a020000 small st=0xc0000023 cb=0x4
+prop PBKDF2_H BlockLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop PBKDF2_H ChainingMode null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop PBKDF2_H KeyLengths null st=0x00000000 cb=0xc full st=0x00000000 cb=0xc data=000000000040000008000000 small st=0xc0000023 cb=0xc
+prop PBKDF2_H KeyLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop PBKDF2_H AuthTagLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop PBKDF2_H MessageBlockLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop PBKDF2_H AlgorithmName null st=0x00000000 cb=0xe full st=0x00000000 cb=0xe data=500042004b004400460032000000 small st=0xc0000023 cb=0xe
+prop PBKDF2_H KeyStrength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop PBKDF2_H BlockSizeList null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop PBKDF2_H PaddingSchemes null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop PBKDF2_H EffectiveKeyLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop PBKDF2_H HashDigestLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop PBKDF2_H HashBlockLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop PBKDF2_H KeyObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop PBKDF2_H DHParameters null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop PBKDF2_H Bogus null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+key pbkdf2 len=8 st=0x00000000
+prop PBKDF2key ObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop PBKDF2key BlockLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop PBKDF2key ChainingMode null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop PBKDF2key KeyLengths null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop PBKDF2key KeyLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=40000000 small st=0xc0000023 cb=0x4
+prop PBKDF2key AuthTagLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop PBKDF2key MessageBlockLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop PBKDF2key AlgorithmName null st=0x00000000 cb=0xe full st=0x00000000 cb=0xe data=500042004b004400460032000000 small st=0xc0000023 cb=0xe
+prop PBKDF2key KeyStrength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=40000000 small st=0xc0000023 cb=0x4
+prop PBKDF2key BlockSizeList null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop PBKDF2key PaddingSchemes null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop PBKDF2key EffectiveKeyLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop PBKDF2key HashDigestLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop PBKDF2key HashBlockLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop PBKDF2key KeyObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop PBKDF2key DHParameters null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop PBKDF2key Bogus null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+pbkdf2 sha1 st=0x00000000 cb=0x14 out=ea6c014dc72d6f8ccd1ed92ace1d41f0d8de8957
+pbkdf2 sha1 25 st=0x00000000 cb=0x19 out=ea6c014dc72d6f8ccd1ed92ace1d41f0d8de8957cae9313626
+pbkdf2 sha1 q st=0xc000000d cb=0xdead out=
+pbkdf2 noparams st=0xc000000d cb=0xdead out=
+pbkdf2 nohash st=0xc000000d cb=0x0 out=
+pbkdf2 nosalt st=0x00000000 cb=0x14 out=17dab8db64084126762256304ece4d1be9835355
+pbkdf2 iter4 st=0xc000000d cb=0x0 out=
+pbkdf2 sha256 c1 st=0x00000000 cb=0x20 out=120fb6cffcf8b32c43e7225256c4f837a86548c92ccc35480805987cb70be17b
+pbkdf2 sha256 nonul st=0x00000000 cb=0x20 out=120fb6cffcf8b32c43e7225256c4f837a86548c92ccc35480805987cb70be17b
+pbkdf2 lowercase st=0xc00000bb cb=0x0 out=
+pbkdf2 aes st=0xc00000bb cb=0x0 out=
+key pbkdf2 empty len=0 st=0x00000000
+derivepbkdf2 st=0x00000000 out=ea6c014dc72d6f8ccd1ed92ace1d41f0d8de8957
+derivepbkdf2 c0 st=0xc000000d
+derivepbkdf2 flags st=0xc000000d
+derivepbkdf2 pseudo st=0x00000000 out=ea6c014dc72d6f8ccd1ed92ace1d41f0d8de8957
+derivepbkdf2 nohmac st=0xc0000008
+prop HKDF_H ObjectLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=6a020000 small st=0xc0000023 cb=0x4
+prop HKDF_H BlockLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop HKDF_H ChainingMode null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop HKDF_H KeyLengths null st=0x00000000 cb=0xc full st=0x00000000 cb=0xc data=000000000040000008000000 small st=0xc0000023 cb=0xc
+prop HKDF_H KeyLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop HKDF_H AuthTagLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop HKDF_H MessageBlockLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop HKDF_H AlgorithmName null st=0x00000000 cb=0xa full st=0x00000000 cb=0xa data=48004b00440046000000 small st=0xc0000023 cb=0xa
+prop HKDF_H KeyStrength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop HKDF_H BlockSizeList null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop HKDF_H PaddingSchemes null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop HKDF_H EffectiveKeyLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop HKDF_H HashDigestLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop HKDF_H HashBlockLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop HKDF_H KeyObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop HKDF_H DHParameters null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop HKDF_H Bogus null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+key hkdf len=22 st=0x00000000
+hkdf nofinal st=0xc000000d cb=0xdead out=
+set hkdf hash st=0x00000000
+hkdf nosalt st=0xc000000d cb=0xdead out=
+set hkdf salt st=0x00000000
+set hkdf hash again st=0xc000000d
+set hkdf salt again st=0xc000000d
+hkdf okm st=0x00000000 cb=0x2a out=3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865
+hkdf noinfo st=0x00000000 cb=0x2a out=b2a3d45126d31fb6828ef00d76c6d54e9c2bd4785e49c6ad86e327d89d0de9408eeda1cbef2b03f30e05
+hkdf nullparams st=0x00000000 cb=0x2a out=b2a3d45126d31fb6828ef00d76c6d54e9c2bd4785e49c6ad86e327d89d0de9408eeda1cbef2b03f30e05
+hkdf q st=0xc000000d cb=0xdead out=
+hkdf over st=0xc0000001 cb=0xdead
+hkdf max st=0x00000000 cb=0x1fe0
+prop HKDFkey ObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop HKDFkey BlockLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop HKDFkey ChainingMode null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop HKDFkey KeyLengths null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop HKDFkey KeyLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=00010000 small st=0xc0000023 cb=0x4
+prop HKDFkey AuthTagLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop HKDFkey MessageBlockLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop HKDFkey AlgorithmName null st=0x00000000 cb=0xa full st=0x00000000 cb=0xa data=48004b00440046000000 small st=0xc0000023 cb=0xa
+prop HKDFkey KeyStrength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=00010000 small st=0xc0000023 cb=0x4
+prop HKDFkey BlockSizeList null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop HKDFkey PaddingSchemes null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop HKDFkey EffectiveKeyLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop HKDFkey HashDigestLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop HKDFkey HashBlockLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop HKDFkey KeyObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop HKDFkey DHParameters null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop HKDFkey Bogus null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+key hkdf2 len=22 st=0x00000000
+set hkdf2 hash st=0x00000000
+set hkdf2 nosalt st=0x00000000
+hkdf2 okm st=0x00000000 cb=0x2a out=abbafb13f5c1bc489d4203135817956dd521b39e3bd61d1cc85cef884d1f8e2e2ca9c19f23df620dd394
+key hkdf3 len=32 st=0x00000000
+set hkdf3 hash st=0x00000000
+set hkdf3 prk st=0x00000000
+hkdf3 okm st=0x00000000 cb=0x2a out=3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865
+key hkdf4 len=22 st=0x00000000
+set hkdf4 salt nohash fault
+set hkdf4 hash bogus st=0xc00000bb
+prop SP800108_H ObjectLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=6a020000 small st=0xc0000023 cb=0x4
+prop SP800108_H BlockLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop SP800108_H ChainingMode null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop SP800108_H KeyLengths null st=0x00000000 cb=0xc full st=0x00000000 cb=0xc data=000000000040000008000000 small st=0xc0000023 cb=0xc
+prop SP800108_H KeyLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop SP800108_H AuthTagLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop SP800108_H MessageBlockLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop SP800108_H AlgorithmName null st=0x00000000 cb=0x26 full st=0x00000000 cb=0x26 data=530050003800300030005f003100300038005f004300540052005f0048004d00410043000000 small st=0xc0000023 cb=0x26
+prop SP800108_H KeyStrength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop SP800108_H BlockSizeList null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop SP800108_H PaddingSchemes null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop SP800108_H EffectiveKeyLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop SP800108_H HashDigestLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop SP800108_H HashBlockLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop SP800108_H KeyObjectLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop SP800108_H DHParameters null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop SP800108_H Bogus null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+key sp800108 len=32 st=0x00000000
+sp800108 32 st=0x00000000 cb=0x20 out=303790cfe363abe9682dbfff5941f23b32addc96da72f4c7e5b20e9f59a4e570
+sp800108 42 st=0x00000000 cb=0x2a out=b9cd5f6323f01f4680650855f1ebea9b4c54c08131b506fc28c856364a38a2f4fb680c12ea51696887d9
+sp800108 nolabel st=0x00000000 cb=0x20 out=be27b734b68c7782d866819ae95ae24560bbd593476e9f8c0bf87db0b30a0316
+sp800108 nohash st=0x00000000 cb=0x20 out=303790cfe363abe9682dbfff5941f23b32addc96da72f4c7e5b20e9f59a4e570
+sp800108 q st=0xc000000d cb=0xdead out=
+sp800108 sha512 80 st=0x00000000 cb=0x50 out=8615c967ececc83be26699c746900473707b951362ef81d8b565126b60a4c3ea4c59580e13e0d24276293658b333b798ff9e59c493c364957e4a9753cb61d049557e9498038355f5c6511af84821e6a7
+key aes for kdf len=16 st=0x00000000
+kdf on aes st=0xc00000bb cb=0xdead out=
+round e
+key aes33 len=33 st=0x00000000
+prop e aes33 KeyLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=00010000 small st=0xc0000023 cb=0x4
+e aes33 enc st=0x00000000 cb=0x10 out=8ea2b7ca516745bfeafc49904b496089
+key aes64 len=64 st=0x00000000
+prop e aes64 KeyLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=00010000 small st=0xc0000023 cb=0x4
+e aes64 enc st=0x00000000 cb=0x10 out=8ea2b7ca516745bfeafc49904b496089
+key aes17 len=17 st=0xc000000d
+prop e aes17 KeyLength null st=0xc0000008 cb=0xdead full st=0xc0000008 cb=0xdead
+e aes17 enc nokey
+key aes20 len=20 st=0xc000000d
+prop e aes20 KeyLength null st=0xc0000008 cb=0xdead full st=0xc0000008 cb=0xdead
+e aes20 enc nokey
+key aes25 len=25 st=0xc000000d
+prop e aes25 KeyLength null st=0xc0000008 cb=0xdead full st=0xc0000008 cb=0xdead
+e aes25 enc nokey
+key e des16 len=16 st=0x00000000
+prop e des16 KeyLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=40000000 small st=0xc0000023 cb=0x4
+e des16 enc st=0x00000000 cb=0x8 out=85e813540f0ab405
+key e des9 len=9 st=0x00000000
+key e 3des112_24 len=24 st=0x00000000
+prop e 3des112_24 KeyLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=80000000 small st=0xc0000023 cb=0x4
+e 3des112_24 enc st=0x00000000 cb=0x10 out=c44862f70cf2fbdc9077d0909fa91b88
+key e 3des112_17 len=17 st=0x00000000
+key e 3des25 len=25 st=0x00000000
+prop e 3des25 KeyLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=c0000000 small st=0xc0000023 cb=0x4
+key e rc4_65 len=65 st=0x00000000
+prop e rc4_65 KeyLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=00020000 small st=0xc0000023 cb=0x4
+e rc4_65 enc st=0x00000000 cb=0x8 out=c93dce54060dc2a1
+key e rc4_64 len=64 st=0x00000000
+e rc4_64 enc st=0x00000000 cb=0x8 out=c93dce54060dc2a1
+key e rc2_17 len=17 st=0x00000000
+prop e rc2_17 KeyLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=80000000 small st=0xc0000023 cb=0x4
+e rc2_17 enc st=0x00000000 cb=0x8 out=2269552ab0f85ca6
+key e rc2_8 len=8 st=0x00000000
+prop e rc2_8 EffectiveKeyLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop e rc2_8 KeyStrength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=80000000 small st=0xc0000023 cb=0x4
+e rc2_8 enc st=0x00000000 cb=0x8 out=660aee6aa12a2b3a
+set e rc2_8 EKL1 st=0xc000000d
+set e rc2_8 EKL7 st=0xc000000d
+set e rc2_8 EKL8 st=0xc000000d
+set e rc2_8 EKL39 st=0x00000000
+set e rc2_8 EKL40 st=0x00000000
+set e rc2_8 EKL41 st=0x00000000
+set e rc2_8 EKL127 st=0x00000000
+set e rc2_8 EKL128 st=0x00000000
+set e rc2_8 EKL129 st=0x00000000
+set e rc2_8 EKL1024 st=0x00000000
+set e rc2_8 EKL63 st=0x00000000
+prop e rc2_8 after63 EffectiveKeyLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+prop e rc2_8 after63 KeyStrength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=3f000000 small st=0xc0000023 cb=0x4
+e rc2_8 enc63 st=0x00000000 cb=0x8 out=62aa66c10f353a12
+set e rc2_8 EKL64 2 st=0xc000000d
+set e rc2 prov EKL40 st=0x00000000
+prop e rc2 prov EffectiveKeyLength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=28000000 small st=0xc0000023 cb=0x4
+key e rc2 prov key len=8 st=0x00000000
+prop e rc2 provkey EffectiveKeyLength null st=0xc00000bb cb=0xdead full st=0xc00000bb cb=0xdead
+e open CHACHA20_POLY1305 st=0x00000000
+e open aes st=0xc00000bb
+e open sha256 st=0xc00000bb
+e open AES hmac st=0x00000000
+e open PBKDF2 st=0x00000000
+e open HKDF st=0x00000000
+e open SP800_108_CTR_HMAC st=0x00000000
+e close pseudo st=0xc0000008
+key e cbc len=16 st=0x00000000
+e cbc nulliv32 st=0x00000000 cb=0x20 out=3ad77bb40d7a3660a89ecaf32466ef97b148c17f309ee692287ae57cf12add49
+e cbc nulliv32 dec st=0x00000000 cb=0x20 out=da897f9d1ede7904c1479b6d82b9ca6394faf1e313799afc3629a55f61c961c6
+e cbc iv0 st=0xc0000206 cb=0x10 out=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc iv=
+e cbc enc0ptr st=0x00000000 cb=0x0
+e cbc enc0ptrpad st=0x00000000 cb=0x10 out=a254be88e037ddd9d79fb6411c3f9df8
+e cbc dec0ptr st=0x00000000 cb=0x0
+e cbc q0pad st=0x00000000 cb=0x10
+e cbc nullcb st=0xc000000d
+e cbc nullin16 st=0xc000000d cb=0x10
+e cbc decpad small15 st=0xc0000023 cb=0x20 out=cccccccccccccccccccccccccccccc iv=00000000000000000000000000000000
+e cbc decpad small0 st=0xc0000023 cb=0x20 out= iv=00000000000000000000000000000000
+e cbc decpad15 small14 st=0xc0000023 cb=0xf out=4141414141414141414141414141 iv=4a91325574fcab0d970896ac2fbfa3a8
+e cbc decpad15 small15 st=0x00000000 cb=0xf out=414141414141414141414141414141 iv=4a91325574fcab0d970896ac2fbfa3a8
+key e gcm len=16 st=0x00000000
+e chain 16+32 part0 st=0x00000000 cb=0x10 cbAAD=20 cbData=16 dwFlags=0x3 iv=cafebabefacedbaddecaf88800000003
+e chain 16+32 part1 st=0x00000000 cb=0x20 cbAAD=20 cbData=48 dwFlags=0x3 iv=cafebabefacedbaddecaf88800000005
+e chain 16+32 part2 st=0x00000000 cb=0xc cbAAD=0 cbData=0 dwFlags=0x0 iv=00000000000000000000000000000000
+e chain 16+32 out=42831ec2217774244b7221b784d0d49ce3aa212f2c02a4e035c17e2329aca12e21d514b25466931c7d8f6a5aac84aa051ba30b396a0aac973d58e091 tag=5bc94fbc3221a5db94fae95ae7121a47
+e chain each part0 st=0x00000000 cb=0x10 cbAAD=20 cbData=16 dwFlags=0x3 iv=cafebabefacedbaddecaf88800000003
+e chain each part1 st=0x00000000 cb=0x20 cbAAD=20 cbData=48 dwFlags=0x3 iv=cafebabefacedbaddecaf88800000005
+e chain each part2 st=0x00000000 cb=0xc cbAAD=0 cbData=0 dwFlags=0x0 iv=00000000000000000000000000000000
+e chain each out=42831ec2217774244b7221b784d0d49ce3aa212f2c02a4e035c17e2329aca12e21d514b25466931c7d8f6a5aac84aa051ba30b396a0aac973d58e091 tag=5bc94fbc3221a5db94fae95ae7121a47
+e chain 16+20 part0 st=0x00000000 cb=0x10 cbAAD=20 cbData=16 dwFlags=0x3 iv=cafebabefacedbaddecaf88800000003
+e chain 16+20 part1 st=0xc0000206 cb=0x14 cbAAD=20 cbData=16 dwFlags=0x3 iv=cafebabefacedbaddecaf88800000003
+e chain 16+20 out=42831ec2217774244b7221b784d0d49c tag=00000000000000000000000000000000
+e chain 0+16 part0 st=0x00000000 cb=0x0 cbAAD=20 cbData=0 dwFlags=0x3 iv=cafebabefacedbaddecaf88800000002
+e chain 0+16 part1 st=0x00000000 cb=0x10 cbAAD=20 cbData=16 dwFlags=0x3 iv=cafebabefacedbaddecaf88800000003
+e chain 0+16 part2 st=0x00000000 cb=0x2c cbAAD=0 cbData=0 dwFlags=0x0 iv=00000000000000000000000000000000
+e chain 0+16 out=42831ec2217774244b7221b784d0d49ce3aa212f2c02a4e035c17e2329aca12e21d514b25466931c7d8f6a5aac84aa051ba30b396a0aac973d58e091 tag=5bc94fbc3221a5db94fae95ae7121a47
+e chain 60+0 part0 st=0xc0000206 cb=0x3c cbAAD=0 cbData=0 dwFlags=0x1 iv=00000000000000000000000000000000
+e chain 60+0 out= tag=00000000000000000000000000000000
+e chain mac0 part0 st=0xc000000d cb=0x10 cbAAD=0 cbData=0 dwFlags=0x1 iv=00000000000000000000000000000000
+e chain mac0 out= tag=00000000000000000000000000000000
+e chain mac8 part0 st=0xc000000d cb=0x10 cbAAD=0 cbData=0 dwFlags=0x1 iv=00000000000000000000000000000000
+e chain mac8 out= tag=00000000000000000000000000000000
+e chain mac32 part0 st=0x00000000 cb=0x10 cbAAD=20 cbData=16 dwFlags=0x3 iv=cafebabefacedbaddecaf88800000003
+e chain mac32 part1 st=0x00000000 cb=0x20 cbAAD=20 cbData=48 dwFlags=0x3 iv=cafebabefacedbaddecaf88800000005
+e chain mac32 part2 st=0x00000000 cb=0xc cbAAD=0 cbData=0 dwFlags=0x0 iv=00000000000000000000000000000000
+e chain mac32 out=42831ec2217774244b7221b784d0d49ce3aa212f2c02a4e035c17e2329aca12e21d514b25466931c7d8f6a5aac84aa051ba30b396a0aac973d58e091 tag=5bc94fbc3221a5db94fae95ae7121a47
+e chain ivAB part0 st=0x00000000 cb=0x10 cbAAD=20 cbData=16 dwFlags=0x3 iv=cafebabefacedbaddecaf88800000003
+e chain ivAB part1 st=0x00000000 cb=0x20 cbAAD=20 cbData=48 dwFlags=0x3 iv=cafebabefacedbaddecaf88800000005
+e chain ivAB part2 st=0x00000000 cb=0xc cbAAD=0 cbData=0 dwFlags=0x0 iv=00000000000000000000000000000000
+e chain ivAB out=42831ec2217774244b7221b784d0d49ce3aa212f2c02a4e035c17e2329aca12e21d514b25466931c7d8f6a5aac84aa051ba30b396a0aac973d58e091 tag=5bc94fbc3221a5db94fae95ae7121a47
+e chain dec part0 st=0x00000000 cb=0x10 cbAAD=20 cbData=16 dwFlags=0x3 iv=cafebabefacedbaddecaf88800000003
+e chain dec part1 st=0x00000000 cb=0x20 cbAAD=20 cbData=48 dwFlags=0x3 iv=cafebabefacedbaddecaf88800000005
+e chain dec part2 st=0x00000000 cb=0xc cbAAD=0 cbData=0 dwFlags=0x0 iv=00000000000000000000000000000000
+e chain dec out=d9313225f88406e5a55909c5aff5269a86a7a9531534f7da2e4c303d8a318a721c3c0c95956809532fcf0e2449a6b525b16aedf5aa0de657ba637b39 tag=5bc94fbc3221a5db94fae95ae7121a47
+e chain decbad part0 st=0x00000000 cb=0x10 cbAAD=20 cbData=16 dwFlags=0x3 iv=cafebabefacedbaddecaf88800000003
+e chain decbad part1 st=0x00000000 cb=0x20 cbAAD=20 cbData=48 dwFlags=0x3 iv=cafebabefacedbaddecaf88800000005
+e chain decbad part2 st=0xc000a002 cb=0xc cbAAD=20 cbData=48 dwFlags=0x2 iv=cafebabefacedbaddecaf88800000005
+e chain decbad out=d9313225f88406e5a55909c5aff5269a86a7a9531534f7da2e4c303d8a318a721c3c0c95956809532fcf0e2449a6b525 tag=5bc94fbc3221a5db94fae95ae7121a48
+e chain iv12 part0 st=0x00000000 cb=0x10 cbAAD=20 cbData=16 dwFlags=0x3 iv=cafebabefacedbaddecaf888
+e chain iv12 part1 st=0x00000000 cb=0x20 cbAAD=20 cbData=48 dwFlags=0x3 iv=cafebabefacedbaddecaf888
+e chain iv12 part2 st=0x00000000 cb=0xc cbAAD=0 cbData=0 dwFlags=0x0 iv=000000000000000000000000
+e chain iv12 out=42831ec2217774244b7221b784d0d49ce3aa212f2c02a4e035c17e2329aca12e21d514b25466931c7d8f6a5aac84aa051ba30b396a0aac973d58e091 tag=5bc94fbc3221a5db94fae95ae7121a47
+e chain iv32 part0 st=0x00000000 cb=0x10 cbAAD=20 cbData=16 dwFlags=0x3 iv=cafebabefacedbaddecaf8880000000300000000000000000000000000000000
+e chain iv32 part1 st=0x00000000 cb=0x20 cbAAD=20 cbData=48 dwFlags=0x3 iv=cafebabefacedbaddecaf8880000000500000000000000000000000000000000
+e chain iv32 part2 st=0x00000000 cb=0xc cbAAD=0 cbData=0 dwFlags=0x0 iv=0000000000000000000000000000000000000000000000000000000000000000
+e chain iv32 out=42831ec2217774244b7221b784d0d49ce3aa212f2c02a4e035c17e2329aca12e21d514b25466931c7d8f6a5aac84aa051ba30b396a0aac973d58e091 tag=5bc94fbc3221a5db94fae95ae7121a47
+key e ccm len=16 st=0x00000000
+e ccm chain st=0xc000000d cb=0x10
+key e chacha len=32 st=0x00000000
+e chacha enc st=0x00000000 cb=0x72 out=d31a8d34648e60db7b86afbc53ef7ec2a4aded51296e08fea9e2b5a736ee62d63dbea45e8ca9671282fafb69da92728b1a71de0a9e060b2905d6a5b67ecd3b3692ddbd7f2d778b8c9803aee328091b58fab324e4fad675945585808b4831d7bc3ff4def08e4b7a9de576d26586cec64b6116
+e chacha enc tag=1ae10b594f09e26a7e902ecbd0600691 cbAAD=0 cbData=0 dwFlags=0x0
+e chacha nonce8 st=0xc000000d cb=0x72 out=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+e chacha nonce8 tag=cccccccccccccccccccccccccccccccc cbAAD=0 cbData=0 dwFlags=0x0
+e chacha tag12 st=0xc000000d cb=0x72 out=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+e chacha tag12 tag=cccccccccccccccccccccccc cbAAD=0 cbData=0 dwFlags=0x0
+e chacha q st=0x00000000 cb=0x72
+e chacha q tag=cccccccccccccccccccccccccccccccc cbAAD=0 cbData=0 dwFlags=0x0
+e chacha decbad st=0xc000a002 cb=0x72 out=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+e chacha decbad tag=1ae10b594f09e26a7e902ecbd0600692 cbAAD=0 cbData=0 dwFlags=0x0
+key e chacha16 len=16 st=0xc000000d
+key e cbc2 len=16 st=0x00000000
+prop e cbc2 IV null st=0x00000000 cb=0x10 full st=0x00000000 cb=0x10 data=00000000000000000000000000000000 small st=0xc0000023 cb=0x10
+e cbc2 getprop flags0 st=0x00000000
+e cbc2 getprop flags1 st=0xc000000d
+e cbc2 setprop flags1 st=0xc000000d
+set e cbc2 bogus st=0xc00000bb
+set e cbc2 KeyLength st=0xc00000bb
+round f
+key f rc2 len=8 st=0x00000000
+set f rc2 EKL9 st=0xc000000d
+set f rc2 EKL16 st=0x00000000
+set f rc2 EKL32 st=0x00000000
+set f rc2 EKL38 st=0x00000000
+set f rc2 prov EKL64 st=0x00000000
+set f rc2 prov ECB st=0x00000000
+key f rc2 provkey len=8 st=0x00000000
+prop f rc2 provkey KeyStrength null st=0x00000000 cb=0x4 full st=0x00000000 cb=0x4 data=40000000 small st=0xc0000023 cb=0x4
+f rc2 provkey enc st=0x00000000 cb=0x8 out=30649edf9be7d2c2
+key f cbc len=16 st=0x00000000
+f cbc enc iv st=0x00000000 cb=0x10 out=7649abac8119b246cee98e9b12e9197d iv=7649abac8119b246cee98e9b12e9197d
+prop f cbc after iv IV null st=0x00000000 cb=0x10 full st=0x00000000 cb=0x10 data=7649abac8119b246cee98e9b12e9197d small st=0xc0000023 cb=0x10
+f cbc enc nulliv st=0x00000000 cb=0x10 out=4cbbc858756b358125529e9698a38f44
+prop f cbc after nulliv IV null st=0x00000000 cb=0x10 full st=0x00000000 cb=0x10 data=4cbbc858756b358125529e9698a38f44 small st=0xc0000023 cb=0x10
+set f cbc set IV st=0x00000000
+prop f cbc after set IV null st=0x00000000 cb=0x10 full st=0x00000000 cb=0x10 data=000102030405060708090a0b0c0d0e0f small st=0xc0000023 cb=0x10
+f cbc dec nulliv st=0x00000000 cb=0x10 out=6bc1bee22e409f96e93d7e117393172a
+prop f cbc after dec IV null st=0x00000000 cb=0x10 full st=0x00000000 cb=0x10 data=7649abac8119b246cee98e9b12e9197d small st=0xc0000023 cb=0x10
+key f ecb len=16 st=0x00000000
+prop f ecb IV null st=0x00000000 cb=0x10 full st=0x00000000 cb=0x10 data=00000000000000000000000000000000 small st=0xc0000023 cb=0x10
+key f cfb len=16 st=0x00000000
+f cfb enc nulliv st=0x00000000 cb=0x2 out=1686
+prop f cfb after IV null st=0x00000000 cb=0x10 full st=0x00000000 cb=0x10 data=00000000000000000000000000001686 small st=0xc0000023 cb=0x10
+key f gcm len=16 st=0x00000000
+prop f gcm IV null st=0x00000000 cb=0x10 full st=0x00000000 cb=0x10 data=00000000000000000000000000000000 small st=0xc0000023 cb=0x10
+round g
+key g q len=16 st=0x00000000
+g q enc st=0x00000000 cb=0x10 out=7649abac8119b246cee98e9b12e9197d iv=7649abac8119b246cee98e9b12e9197d
+prop g q after enc IV null st=0x00000000 cb=0x10 full st=0x00000000 cb=0x10 data=7649abac8119b246cee98e9b12e9197d small st=0xc0000023 cb=0x10
+g q query st=0x00000000 cb=0x10 iv=000102030405060708090a0b0c0d0e0f
+prop g q after query IV null st=0x00000000 cb=0x10 full st=0x00000000 cb=0x10 data=7649abac8119b246cee98e9b12e9197d small st=0xc0000023 cb=0x10
+g q small st=0xc0000023 cb=0x10 out=cccccccccccccccc iv=000102030405060708090a0b0c0d0e0f
+prop g q after small IV null st=0x00000000 cb=0x10 full st=0x00000000 cb=0x10 data=7649abac8119b246cee98e9b12e9197d small st=0xc0000023 cb=0x10
+g q enc2 st=0x00000000 cb=0x10 out=7649abac8119b246cee98e9b12e9197d iv=7649abac8119b246cee98e9b12e9197d
+g q nullin st=0xc000000d cb=0x0 out=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc iv=000102030405060708090a0b0c0d0e0f
+prop g q after nullin IV null st=0x00000000 cb=0x10 full st=0x00000000 cb=0x10 data=7649abac8119b246cee98e9b12e9197d small st=0xc0000023 cb=0x10
+g q enc3 st=0x00000000 cb=0x10 out=7649abac8119b246cee98e9b12e9197d iv=7649abac8119b246cee98e9b12e9197d
+g q len15 st=0xc0000206 cb=0xf out=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc iv=000102030405060708090a0b0c0d0e0f
+prop g q after len15 IV null st=0x00000000 cb=0x10 full st=0x00000000 cb=0x10 data=7649abac8119b246cee98e9b12e9197d small st=0xc0000023 cb=0x10
+g q enc4 st=0x00000000 cb=0x10 out=7649abac8119b246cee98e9b12e9197d iv=7649abac8119b246cee98e9b12e9197d
+g q pad st=0x00000000 cb=0x20 out=7649abac8119b246cee98e9b12e9197d8964e0b149c10b7b682e6e39aaeb731c iv=8964e0b149c10b7b682e6e39aaeb731c
+prop g q after pad IV null st=0x00000000 cb=0x10 full st=0x00000000 cb=0x10 data=00000000000000000000000000000000 small st=0xc0000023 cb=0x10
+g q nulliv st=0x00000000 cb=0x10 out=3ad77bb40d7a3660a89ecaf32466ef97
+key g named len=16 st=0x00000000
+prop g named IV null st=0x00000000 cb=0x10 full st=0x00000000 cb=0x10 data=00000000000000000000000000000000 small st=0xc0000023 cb=0x10
+g named enc st=0x00000000 cb=0x10 out=7649abac8119b246cee98e9b12e9197d iv=7649abac8119b246cee98e9b12e9197d
+prop g named after enc IV null st=0x00000000 cb=0x10 full st=0x00000000 cb=0x10 data=7649abac8119b246cee98e9b12e9197d small st=0xc0000023 cb=0x10
+g named nulliv st=0x00000000 cb=0x10 out=4cbbc858756b358125529e9698a38f44
+prop g named after nulliv IV null st=0x00000000 cb=0x10 full st=0x00000000 cb=0x10 data=4cbbc858756b358125529e9698a38f44 small st=0xc0000023 cb=0x10
+round h
+key h cbc len=16 st=0x00000000
+h enc st=0x00000000 cb=0x10 out=7649abac8119b246cee98e9b12e9197d iv=7649abac8119b246cee98e9b12e9197d
+h decpad st=0x00000000 cb=0x10 out=6bc1bee22e409f96e93d7e117393172a iv=8964e0b149c10b7b682e6e39aaeb731c
+prop h after decpad IV null st=0x00000000 cb=0x10 full st=0x00000000 cb=0x10 data=00000000000000000000000000000000 small st=0xc0000023 cb=0x10
+h enc2 st=0x00000000 cb=0x10 out=7649abac8119b246cee98e9b12e9197d iv=7649abac8119b246cee98e9b12e9197d
+h qpad st=0x00000000 cb=0x20 iv=000102030405060708090a0b0c0d0e0f
+prop h after qpad IV null st=0x00000000 cb=0x10 full st=0x00000000 cb=0x10 data=7649abac8119b246cee98e9b12e9197d small st=0xc0000023 cb=0x10
+h enc3 st=0x00000000 cb=0x10 out=7649abac8119b246cee98e9b12e9197d iv=7649abac8119b246cee98e9b12e9197d
+h badpad st=0xc000003e cb=0xffffff12 out=5004cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc iv=6bc1bee22e409f96e93d7e117393172a
+prop h after badpad IV null st=0x00000000 cb=0x10 full st=0x00000000 cb=0x10 data=00000000000000000000000000000000 small st=0xc0000023 cb=0x10
+h enc4 st=0x00000000 cb=0x10 out=7649abac8119b246cee98e9b12e9197d iv=7649abac8119b246cee98e9b12e9197d
+h smallpad st=0xc0000023 cb=0x20 out=cccccccccccccccccccccccccccccccc iv=000102030405060708090a0b0c0d0e0f
+prop h after smallpad IV null st=0x00000000 cb=0x10 full st=0x00000000 cb=0x10 data=7649abac8119b246cee98e9b12e9197d small st=0xc0000023 cb=0x10
+h enc5 st=0x00000000 cb=0x10 out=4cbbc858756b358125529e9698a38f44
+h padnulliv st=0x00000000 cb=0x20 out=9f6f0796ee3e47b0d87c761b20527f78a80d481fb3f3063d2555edcf53ead84e
+prop h after padnulliv IV null st=0x00000000 cb=0x10 full st=0x00000000 cb=0x10 data=00000000000000000000000000000000 small st=0xc0000023 cb=0x10
+key h cfb len=16 st=0x00000000
+h cfb enc st=0x00000000 cb=0x10 out=3b79424c9c0dd436bace9e0ed4586a4f iv=3b79424c9c0dd436bace9e0ed4586a4f
+h cfb pad st=0x00000000 cb=0x20 out=3b79424c9c0dd436bace9e0ed4586a4f8c3e087096b13a146d7077a8655b593c iv=8c3e087096b13a146d7077a8655b593c
+prop h cfb after pad IV null st=0x00000000 cb=0x10 full st=0x00000000 cb=0x10 data=00000000000000000000000000000000 small st=0xc0000023 cb=0x10
+done

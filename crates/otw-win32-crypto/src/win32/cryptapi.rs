@@ -186,7 +186,8 @@ fn cng_arg_count(name: &str) -> Option<usize> {
         "BCryptDuplicateHash" => 5,
         "BCryptGetProperty" => 6,
         "BCryptCreateHash" | "BCryptHash" => 7,
-        _ => return None,
+        // The symmetric keys, KDFs and HMACs (#1611).
+        _ => return crate::win32::cng_keys::arg_count(name),
     })
 }
 
@@ -213,7 +214,7 @@ fn cng_algorithm(name: &str) -> Option<u32> {
 /// gave, or one of Windows 10's pseudo-handles (BCRYPT_MD5_ALG_HANDLE
 /// 0x21, SHA1 0x31, SHA256 0x41, SHA384 0x51, SHA512 0x61), which need no
 /// opening: .NET 8 hashes with them (SHA256.HashData, IncrementalHash).
-fn provider_algorithm(ctx: &ApiContext, handle: u32) -> Option<u32> {
+pub(crate) fn provider_algorithm(ctx: &ApiContext, handle: u32) -> Option<u32> {
     match handle {
         0x21 => Some(CALG_MD5),
         0x31 => Some(CALG_SHA1),
@@ -233,6 +234,9 @@ fn wide_text(memory: &mut dyn GuestMemory, va: u32) -> String {
 
 /// BCRYPT's hashing. Every function returns an NTSTATUS.
 fn cng(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> u32 {
+    if let Some(status) = crate::win32::cng_keys::call(ctx, memory, name, args) {
+        return status;
+    }
     match name {
         // (&enabled): FIPS mode is off, as on a Windows with no
         // FipsAlgorithmPolicy set. The .NET Framework asks before its
@@ -244,14 +248,12 @@ fn cng(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32])
             let _ = memory.write_bytes(args[0], &[0]);
             STATUS_SUCCESS
         }
-        // (&algorithm, id, implementation, flags): no HMAC, no others.
+        // (&algorithm, id, implementation, flags): the hashes; HMAC and
+        // the ciphers are `cng_keys`'.
         "BCryptOpenAlgorithmProvider" => {
             let Some(algorithm) = cng_algorithm(&wide_text(memory, args[1])) else {
                 return STATUS_NOT_FOUND;
             };
-            if args[3] & 0x8 != 0 {
-                return STATUS_NOT_SUPPORTED; // BCRYPT_ALG_HANDLE_HMAC_FLAG
-            }
             let handle = new_handle(ctx);
             ctx.shared.borrow_mut().ext.get_mut::<CryptState>().algorithms.insert(handle, algorithm);
             let _ = memory.write_ptr(args[0], u64::from(handle));
@@ -287,13 +289,14 @@ fn cng(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32])
             STATUS_SUCCESS
         }
         // (algorithm, &hash, object, object size, secret, secret size,
-        // flags): a keyed hash (HMAC) is not served.
+        // flags): a keyed hash (HMAC) is `cng_hmac`'s.
         "BCryptCreateHash" => {
             let Some(algorithm) = provider_algorithm(ctx, args[0]) else {
                 return STATUS_INVALID_HANDLE;
             };
+            // A secret needs an HMAC provider (`cng_hmac`'s).
             if args[5] != 0 {
-                return STATUS_NOT_SUPPORTED;
+                return STATUS_INVALID_PARAMETER;
             }
             let Some(hash) = Hash::new(algorithm) else {
                 return STATUS_NOT_SUPPORTED;
@@ -312,7 +315,7 @@ fn cng(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32])
                 return STATUS_INVALID_HANDLE;
             };
             if args[2] != 0 {
-                return STATUS_NOT_SUPPORTED;
+                return STATUS_INVALID_PARAMETER;
             }
             if args[6] != hash.size() {
                 return STATUS_INVALID_PARAMETER;
@@ -555,7 +558,8 @@ fn default_provider(kind: u32) -> Option<&'static str> {
 }
 
 fn new_handle(ctx: &ApiContext) -> u32 {
-    ctx.shared.borrow_mut().alloc_handle()
+    // None of BCRYPT's pseudo-handles (0x201 is DES_ECB's, #1611).
+    crate::win32::cng_keys::new_handle(ctx)
 }
 
 pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {
@@ -1018,7 +1022,8 @@ mod tests {
         assert_eq!(hex(&memory.read_bytes(0x300, 16).unwrap()), "d41d8cd98f00b204e9800998ecf8427e");
         // The wrong size, a key, an unknown handle.
         assert_eq!(call(&mut memory, "BCryptHash", &[0x41, 0, 0, 0x200, 3, 0x300, 20]), STATUS_INVALID_PARAMETER);
-        assert_eq!(call(&mut memory, "BCryptHash", &[0x41, 0x200, 3, 0x200, 3, 0x300, 32]), STATUS_NOT_SUPPORTED);
+        // A secret on a plain hash: STATUS_INVALID_PARAMETER (bcrypt1611.c).
+        assert_eq!(call(&mut memory, "BCryptHash", &[0x41, 0x200, 3, 0x200, 3, 0x300, 32]), STATUS_INVALID_PARAMETER);
         assert_eq!(call(&mut memory, "BCryptHash", &[0x99, 0, 0, 0x200, 3, 0x300, 32]), STATUS_INVALID_HANDLE);
         // A hash made on a pseudo-handle, and its properties.
         assert_eq!(call(&mut memory, "BCryptCreateHash", &[0x41, 0x104, 0, 0, 0, 0, 0x20]), 0);
@@ -1058,7 +1063,8 @@ mod tests {
         assert_eq!(call(&mut memory, "BCryptDestroyHash", &[hash]), 0);
         assert_eq!(call(&mut memory, "BCryptDestroyHash", &[hash]), STATUS_INVALID_HANDLE);
         assert_eq!(call(&mut memory, "BCryptCloseAlgorithmProvider", &[algorithm, 0]), 0);
-        put_wide(&mut memory, 0x400, "RC4");
+        // (RC4 is `cng_keys`' since #1611.)
+        put_wide(&mut memory, 0x400, "NOSUCHALG");
         assert_eq!(call(&mut memory, "BCryptOpenAlgorithmProvider", &[0x100, 0x400, 0, 0]), STATUS_NOT_FOUND);
         // Each DLL's own: CryptoAPI's names stay ADVAPI32's.
         assert!(serves("bcrypt.dll", "CryptCreateHash").is_none());

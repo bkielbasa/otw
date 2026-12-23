@@ -19,6 +19,10 @@ rustls-rustcrypto = { version = "0.0.2-alpha", default-features = false, feature
 webpki = { package = "rustls-webpki", version = "0.103", default-features = false, features = ["alloc"] }
 rsa = { version = "0.9", default-features = false }
 sha2 = { version = "0.10", default-features = false, features = ["force-soft"] }
+# BCRYPT's symmetric keys (#1611): AES and ChaCha20-Poly1305, the same
+# RustCrypto crates rustls' provider already builds into OTW.
+aes = { version = "0.8", default-features = false }
+chacha20poly1305 = { version = "0.10", default-features = false }
 otw-win32-net = { path = "../otw-win32-net", default-features = false }
 
 [dev-dependencies]
