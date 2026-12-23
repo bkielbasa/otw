@@ -380,7 +380,14 @@ pub fn deliver(ctx: &ApiContext, memory: &mut dyn GuestMemory, id: u64, sent: Ar
         }
         None => {}
     }
-    let result = call(ctx, memory, wide, message, wparam, lparam);
+    // A length or a selection asked by a sender of the other form: counted
+    // again in its form from the window's text, as Windows does in one
+    // process and across two (#1567).
+    let own_wide = window.is_some().then(|| crate::win32::misc::is_window_unicode(ctx, hwnd));
+    let result = match own_wide {
+        Some(own_wide) if own_wide != wide && crate::win32::unicode::counted_in_form(message) => crate::win32::unicode::answer_for_other_form(ctx, memory, own_wide, message, wparam, lparam, call),
+        _ => call(ctx, memory, wide, message, wparam, lparam),
+    };
     let back = laid.as_ref().and_then(|l| read_back(message, l, block, wide, x64, memory));
     if block != 0 {
         ctx.shared.borrow_mut().heap.free(block);

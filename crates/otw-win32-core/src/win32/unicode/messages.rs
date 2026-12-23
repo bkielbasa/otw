@@ -114,8 +114,7 @@ pub fn convert_message(
         if to_wide {
             let units = read_wide_n(memory, temp, copied.min(capacity.max(1)) as usize);
             // (Best fit for what the code page lacks, #707.)
-            let shown: Vec<u16> = units.iter().copied().filter(|&unit| unit != 0xFEFF).collect();
-            let bytes = fit_per_unit(&shown);
+            let bytes = ansi_reply_form(&units);
             let mut out = bytes.clone();
             if msg != EM_GETLINE {
                 out.push(0);

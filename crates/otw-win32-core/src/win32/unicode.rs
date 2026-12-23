@@ -31,6 +31,7 @@ mod codepage;
 mod text;
 mod chars;
 mod messages;
+mod counts;
 mod native;
 mod version;
 #[cfg(test)]
@@ -47,7 +48,7 @@ mod codepage_tests;
 mod multibyte_tests;
 
 pub use dbcs::{dbcs, Dbcs};
-pub use self::{multibyte::*, codepage::*, text::*, chars::*, messages::*, native::*, version::*};
+pub use self::{multibyte::*, codepage::*, text::*, chars::*, messages::*, counts::*, native::*, version::*};
 
 use crate::{
     kernel::pe::ImportName,

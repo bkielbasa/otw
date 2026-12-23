@@ -1,0 +1,1740 @@
+parent x64=1 child x64=1 started=1 ready=0
+-- round 1567: lengths and selections, L in the sender's process, C in the child (parent acp=1252)
+r67 L fill 0 acp=1252 wlen=10 alen=10 a="Hello 1567" edit alen=22
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+r67 L send WM_GETTEXTLENGTH to pw67 by W wp=0 lp=0: ok=1 res=10 err=0
+  L pw67 got LB_GETTEXTLEN wp=0 lp=0
+r67 L send LB_GETTEXTLEN to pw67 by W wp=0 lp=0: ok=1 res=10 err=0
+  L pw67 got CB_GETLBTEXTLEN wp=0 lp=0
+r67 L send CB_GETLBTEXTLEN to pw67 by W wp=0 lp=0: ok=1 res=10 err=0
+  L pw67 got EM_GETSEL wp=p lp=p
+r67 L send EM_GETSEL to pw67 by W wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+  L pw67 got EM_GETSEL wp=p lp=p
+r67 L send EM_GETSEL to pw67 by W wp=0 lp=0: ok=1 res=327682 err=0
+  L pw67 got EM_LINELENGTH wp=2 lp=0
+r67 L send EM_LINELENGTH to pw67 by W wp=2 lp=0: ok=1 res=5 err=0
+  L pw67 got EM_LINEINDEX wp=1 lp=0
+r67 L send EM_LINEINDEX to pw67 by W wp=1 lp=0: ok=1 res=5 err=0
+  L pw67 got EM_LINEFROMCHAR wp=8 lp=0
+r67 L send EM_LINEFROMCHAR to pw67 by W wp=8 lp=0: ok=1 res=5 err=0
+  L pw67 got EM_GETLIMITTEXT wp=0 lp=0
+r67 L send EM_GETLIMITTEXT to pw67 by W wp=0 lp=0: ok=1 res=5 err=0
+  L pw67 got EM_SETSEL wp=2 lp=5
+r67 L send EM_SETSEL to pw67 by W wp=2 lp=5: ok=1 res=5 err=0
+  L pw67 got CB_GETEDITSEL wp=p lp=p
+r67 L send CB_GETEDITSEL to pw67 by W wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+  L pw67 got CB_GETEDITSEL wp=p lp=p
+r67 L send CB_GETEDITSEL to pw67 by W wp=0 lp=0: ok=1 res=327682 err=0
+  L pw67 got CB_SETEDITSEL wp=0 lp=50002
+r67 L send CB_SETEDITSEL to pw67 by W wp=0 lp=50002: ok=1 res=5 err=0
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=11
+r67 L send WM_GETTEXTLENGTH to pw67 by A wp=0 lp=0: ok=1 res=10 err=0
+  L pw67 got LB_GETTEXTLEN wp=0 lp=0
+  L pw67 got LB_GETTEXT wp=0
+r67 L send LB_GETTEXTLEN to pw67 by A wp=0 lp=0: ok=1 res=10 err=0
+  L pw67 got CB_GETLBTEXTLEN wp=0 lp=0
+  L pw67 got CB_GETLBTEXT wp=0
+r67 L send CB_GETLBTEXTLEN to pw67 by A wp=0 lp=0: ok=1 res=10 err=0
+  L pw67 got EM_GETSEL wp=p lp=p
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=11
+  L pw67 got WM_GETTEXT cap=11
+r67 L send EM_GETSEL to pw67 by A wp=p lp=p: ok=1 res=10 err=0 w=00000002 l=00000005
+  L pw67 got EM_GETSEL wp=p lp=p
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=11
+  L pw67 got WM_GETTEXT cap=11
+r67 L send EM_GETSEL to pw67 by A wp=0 lp=0: ok=1 res=10 err=0
+  L pw67 got EM_LINELENGTH wp=2 lp=0
+r67 L send EM_LINELENGTH to pw67 by A wp=2 lp=0: ok=1 res=5 err=0
+  L pw67 got EM_LINEINDEX wp=1 lp=0
+r67 L send EM_LINEINDEX to pw67 by A wp=1 lp=0: ok=1 res=5 err=0
+  L pw67 got EM_LINEFROMCHAR wp=8 lp=0
+r67 L send EM_LINEFROMCHAR to pw67 by A wp=8 lp=0: ok=1 res=5 err=0
+  L pw67 got EM_GETLIMITTEXT wp=0 lp=0
+r67 L send EM_GETLIMITTEXT to pw67 by A wp=0 lp=0: ok=1 res=5 err=0
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=11
+  L pw67 got WM_GETTEXT cap=11
+  L pw67 got EM_SETSEL wp=2 lp=5
+r67 L send EM_SETSEL to pw67 by A wp=2 lp=5: ok=1 res=5 err=0
+  L pw67 got CB_GETEDITSEL wp=p lp=p
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=11
+  L pw67 got WM_GETTEXT cap=11
+r67 L send CB_GETEDITSEL to pw67 by A wp=p lp=p: ok=1 res=10 err=0 w=00000002 l=00000005
+  L pw67 got CB_GETEDITSEL wp=p lp=p
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=11
+  L pw67 got WM_GETTEXT cap=11
+r67 L send CB_GETEDITSEL to pw67 by A wp=0 lp=0: ok=1 res=10 err=0
+  L pw67 got CB_SETEDITSEL wp=0 lp=50002
+r67 L send CB_SETEDITSEL to pw67 by A wp=0 lp=50002: ok=1 res=5 err=0
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=11
+r67 L send WM_GETTEXTLENGTH to pa67 by W wp=0 lp=0: ok=1 res=10 err=0
+  L pa67 got LB_GETTEXTLEN wp=0 lp=0
+  L pa67 got LB_GETTEXT wp=0
+r67 L send LB_GETTEXTLEN to pa67 by W wp=0 lp=0: ok=1 res=10 err=0
+  L pa67 got CB_GETLBTEXTLEN wp=0 lp=0
+  L pa67 got CB_GETLBTEXT wp=0
+r67 L send CB_GETLBTEXTLEN to pa67 by W wp=0 lp=0: ok=1 res=10 err=0
+  L pa67 got EM_GETSEL wp=p lp=p
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=11
+  L pa67 got WM_GETTEXT cap=22
+r67 L send EM_GETSEL to pa67 by W wp=p lp=p: ok=1 res=10 err=0 w=00000002 l=00000005
+  L pa67 got EM_GETSEL wp=p lp=p
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=11
+  L pa67 got WM_GETTEXT cap=22
+r67 L send EM_GETSEL to pa67 by W wp=0 lp=0: ok=1 res=10 err=0
+  L pa67 got EM_LINELENGTH wp=2 lp=0
+r67 L send EM_LINELENGTH to pa67 by W wp=2 lp=0: ok=1 res=5 err=0
+  L pa67 got EM_LINEINDEX wp=1 lp=0
+r67 L send EM_LINEINDEX to pa67 by W wp=1 lp=0: ok=1 res=5 err=0
+  L pa67 got EM_LINEFROMCHAR wp=8 lp=0
+r67 L send EM_LINEFROMCHAR to pa67 by W wp=8 lp=0: ok=1 res=5 err=0
+  L pa67 got EM_GETLIMITTEXT wp=0 lp=0
+r67 L send EM_GETLIMITTEXT to pa67 by W wp=0 lp=0: ok=1 res=5 err=0
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=11
+  L pa67 got WM_GETTEXT cap=22
+  L pa67 got EM_SETSEL wp=2 lp=5
+r67 L send EM_SETSEL to pa67 by W wp=2 lp=5: ok=1 res=5 err=0
+  L pa67 got CB_GETEDITSEL wp=p lp=p
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=11
+  L pa67 got WM_GETTEXT cap=22
+r67 L send CB_GETEDITSEL to pa67 by W wp=p lp=p: ok=1 res=10 err=0 w=00000002 l=00000005
+  L pa67 got CB_GETEDITSEL wp=p lp=p
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=11
+  L pa67 got WM_GETTEXT cap=22
+r67 L send CB_GETEDITSEL to pa67 by W wp=0 lp=0: ok=1 res=10 err=0
+  L pa67 got CB_SETEDITSEL wp=0 lp=50002
+r67 L send CB_SETEDITSEL to pa67 by W wp=0 lp=50002: ok=1 res=5 err=0
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+r67 L send WM_GETTEXTLENGTH to pa67 by A wp=0 lp=0: ok=1 res=10 err=0
+  L pa67 got LB_GETTEXTLEN wp=0 lp=0
+r67 L send LB_GETTEXTLEN to pa67 by A wp=0 lp=0: ok=1 res=10 err=0
+  L pa67 got CB_GETLBTEXTLEN wp=0 lp=0
+r67 L send CB_GETLBTEXTLEN to pa67 by A wp=0 lp=0: ok=1 res=10 err=0
+  L pa67 got EM_GETSEL wp=p lp=p
+r67 L send EM_GETSEL to pa67 by A wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+  L pa67 got EM_GETSEL wp=p lp=p
+r67 L send EM_GETSEL to pa67 by A wp=0 lp=0: ok=1 res=327682 err=0
+  L pa67 got EM_LINELENGTH wp=2 lp=0
+r67 L send EM_LINELENGTH to pa67 by A wp=2 lp=0: ok=1 res=5 err=0
+  L pa67 got EM_LINEINDEX wp=1 lp=0
+r67 L send EM_LINEINDEX to pa67 by A wp=1 lp=0: ok=1 res=5 err=0
+  L pa67 got EM_LINEFROMCHAR wp=8 lp=0
+r67 L send EM_LINEFROMCHAR to pa67 by A wp=8 lp=0: ok=1 res=5 err=0
+  L pa67 got EM_GETLIMITTEXT wp=0 lp=0
+r67 L send EM_GETLIMITTEXT to pa67 by A wp=0 lp=0: ok=1 res=5 err=0
+  L pa67 got EM_SETSEL wp=2 lp=5
+r67 L send EM_SETSEL to pa67 by A wp=2 lp=5: ok=1 res=5 err=0
+  L pa67 got CB_GETEDITSEL wp=p lp=p
+r67 L send CB_GETEDITSEL to pa67 by A wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+  L pa67 got CB_GETEDITSEL wp=p lp=p
+r67 L send CB_GETEDITSEL to pa67 by A wp=0 lp=0: ok=1 res=327682 err=0
+  L pa67 got CB_SETEDITSEL wp=0 lp=50002
+r67 L send CB_SETEDITSEL to pa67 by A wp=0 lp=50002: ok=1 res=5 err=0
+r67 L send WM_GETTEXTLENGTH to edw67 by W wp=0 lp=0: ok=1 res=22 err=0
+r67 L send EM_GETSEL to edw67 by W wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 L send EM_GETSEL to edw67 by W wp=0 lp=0: ok=1 res=327682 err=0
+r67 L send EM_LINELENGTH to edw67 by W wp=2 lp=0: ok=1 res=10 err=0
+r67 L send EM_LINEINDEX to edw67 by W wp=1 lp=0: ok=1 res=12 err=0
+r67 L send EM_LINEFROMCHAR to edw67 by W wp=8 lp=0: ok=1 res=0 err=0
+r67 L send EM_GETLIMITTEXT to edw67 by W wp=0 lp=0: ok=1 res=30000 err=0
+r67 L send EM_SETSEL to edw67 by W wp=2 lp=5: ok=1 res=1 err=5
+r67 L own EM_GETSEL to edw67 by W wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 L own EM_SETSEL to edw67 by W wp=2 lp=5: ok=1 res=1 err=5
+r67 L send WM_GETTEXTLENGTH to edw67 by A wp=0 lp=0: ok=1 res=22 err=0
+r67 L send EM_GETSEL to edw67 by A wp=p lp=p: ok=1 res=22 err=0 w=00000002 l=00000005
+r67 L send EM_GETSEL to edw67 by A wp=0 lp=0: ok=1 res=22 err=0
+r67 L send EM_LINELENGTH to edw67 by A wp=2 lp=0: ok=1 res=10 err=0
+r67 L send EM_LINEINDEX to edw67 by A wp=1 lp=0: ok=1 res=12 err=0
+r67 L send EM_LINEFROMCHAR to edw67 by A wp=8 lp=0: ok=1 res=0 err=0
+r67 L send EM_GETLIMITTEXT to edw67 by A wp=0 lp=0: ok=1 res=30000 err=0
+r67 L send EM_SETSEL to edw67 by A wp=2 lp=5: ok=1 res=1 err=5
+r67 L own EM_GETSEL to edw67 by W wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 L own EM_SETSEL to edw67 by W wp=2 lp=5: ok=1 res=1 err=5
+r67 L send WM_GETTEXTLENGTH to eda67 by W wp=0 lp=0: ok=1 res=22 err=0
+r67 L send EM_GETSEL to eda67 by W wp=p lp=p: ok=1 res=22 err=0 w=00000002 l=00000005
+r67 L send EM_GETSEL to eda67 by W wp=0 lp=0: ok=1 res=22 err=0
+r67 L send EM_LINELENGTH to eda67 by W wp=2 lp=0: ok=1 res=10 err=0
+r67 L send EM_LINEINDEX to eda67 by W wp=1 lp=0: ok=1 res=12 err=0
+r67 L send EM_LINEFROMCHAR to eda67 by W wp=8 lp=0: ok=1 res=0 err=0
+r67 L send EM_GETLIMITTEXT to eda67 by W wp=0 lp=0: ok=1 res=30000 err=0
+r67 L send EM_SETSEL to eda67 by W wp=2 lp=5: ok=1 res=1 err=5
+r67 L own EM_GETSEL to eda67 by A wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 L own EM_SETSEL to eda67 by A wp=2 lp=5: ok=1 res=1 err=5
+r67 L send WM_GETTEXTLENGTH to eda67 by A wp=0 lp=0: ok=1 res=22 err=0
+r67 L send EM_GETSEL to eda67 by A wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 L send EM_GETSEL to eda67 by A wp=0 lp=0: ok=1 res=327682 err=0
+r67 L send EM_LINELENGTH to eda67 by A wp=2 lp=0: ok=1 res=10 err=0
+r67 L send EM_LINEINDEX to eda67 by A wp=1 lp=0: ok=1 res=12 err=0
+r67 L send EM_LINEFROMCHAR to eda67 by A wp=8 lp=0: ok=1 res=0 err=0
+r67 L send EM_GETLIMITTEXT to eda67 by A wp=0 lp=0: ok=1 res=30000 err=0
+r67 L send EM_SETSEL to eda67 by A wp=2 lp=5: ok=1 res=1 err=5
+r67 L own EM_GETSEL to eda67 by A wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 L own EM_SETSEL to eda67 by A wp=2 lp=5: ok=1 res=1 err=5
+r67 L send WM_GETTEXTLENGTH to lbw67 by W wp=0 lp=0: ok=1 res=0 err=0
+r67 L send LB_GETTEXTLEN to lbw67 by W wp=0 lp=0: ok=1 res=10 err=0
+r67 L send WM_GETTEXTLENGTH to lbw67 by A wp=0 lp=0: ok=1 res=0 err=0
+r67 L send LB_GETTEXTLEN to lbw67 by A wp=0 lp=0: ok=1 res=10 err=0
+r67 L send WM_GETTEXTLENGTH to lba67 by W wp=0 lp=0: ok=1 res=0 err=0
+r67 L send LB_GETTEXTLEN to lba67 by W wp=0 lp=0: ok=1 res=10 err=0
+r67 L send WM_GETTEXTLENGTH to lba67 by A wp=0 lp=0: ok=1 res=0 err=0
+r67 L send LB_GETTEXTLEN to lba67 by A wp=0 lp=0: ok=1 res=10 err=0
+r67 L send WM_GETTEXTLENGTH to cbw67 by W wp=0 lp=0: ok=1 res=10 err=0
+r67 L send CB_GETLBTEXTLEN to cbw67 by W wp=0 lp=0: ok=1 res=10 err=0
+r67 L send CB_GETEDITSEL to cbw67 by W wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 L send CB_GETEDITSEL to cbw67 by W wp=0 lp=0: ok=1 res=327682 err=0
+r67 L send CB_SETEDITSEL to cbw67 by W wp=0 lp=50002: ok=1 res=1 err=5
+r67 L own CB_GETEDITSEL to cbw67 by W wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 L own CB_SETEDITSEL to cbw67 by W wp=0 lp=50002: ok=1 res=1 err=5
+r67 L send WM_GETTEXTLENGTH to cbw67 by A wp=0 lp=0: ok=1 res=10 err=0
+r67 L send CB_GETLBTEXTLEN to cbw67 by A wp=0 lp=0: ok=1 res=10 err=0
+r67 L send CB_GETEDITSEL to cbw67 by A wp=p lp=p: ok=1 res=10 err=0 w=00000002 l=00000005
+r67 L send CB_GETEDITSEL to cbw67 by A wp=0 lp=0: ok=1 res=10 err=0
+r67 L send CB_SETEDITSEL to cbw67 by A wp=0 lp=50002: ok=1 res=1 err=5
+r67 L own CB_GETEDITSEL to cbw67 by W wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 L own CB_SETEDITSEL to cbw67 by W wp=0 lp=50002: ok=1 res=1 err=5
+r67 L send WM_GETTEXTLENGTH to cba67 by W wp=0 lp=0: ok=1 res=10 err=0
+r67 L send CB_GETLBTEXTLEN to cba67 by W wp=0 lp=0: ok=1 res=10 err=0
+r67 L send CB_GETEDITSEL to cba67 by W wp=p lp=p: ok=1 res=10 err=0 w=00000002 l=00000005
+r67 L send CB_GETEDITSEL to cba67 by W wp=0 lp=0: ok=1 res=10 err=0
+r67 L send CB_SETEDITSEL to cba67 by W wp=0 lp=50002: ok=1 res=1 err=5
+r67 L own CB_GETEDITSEL to cba67 by A wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 L own CB_SETEDITSEL to cba67 by A wp=0 lp=50002: ok=1 res=1 err=5
+r67 L send WM_GETTEXTLENGTH to cba67 by A wp=0 lp=0: ok=1 res=10 err=0
+r67 L send CB_GETLBTEXTLEN to cba67 by A wp=0 lp=0: ok=1 res=10 err=0
+r67 L send CB_GETEDITSEL to cba67 by A wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 L send CB_GETEDITSEL to cba67 by A wp=0 lp=0: ok=1 res=327682 err=0
+r67 L send CB_SETEDITSEL to cba67 by A wp=0 lp=50002: ok=1 res=1 err=5
+r67 L own CB_GETEDITSEL to cba67 by A wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 L own CB_SETEDITSEL to cba67 by A wp=0 lp=50002: ok=1 res=1 err=5
+r67 L fill 1 acp=1252 wlen=7 alen=7 a="Caf\xe9 \xe0\xfc" edit alen=16
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+r67 L send WM_GETTEXTLENGTH to pw67 by W wp=0 lp=0: ok=1 res=7 err=0
+  L pw67 got LB_GETTEXTLEN wp=0 lp=0
+r67 L send LB_GETTEXTLEN to pw67 by W wp=0 lp=0: ok=1 res=7 err=0
+  L pw67 got CB_GETLBTEXTLEN wp=0 lp=0
+r67 L send CB_GETLBTEXTLEN to pw67 by W wp=0 lp=0: ok=1 res=7 err=0
+  L pw67 got EM_GETSEL wp=p lp=p
+r67 L send EM_GETSEL to pw67 by W wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+  L pw67 got EM_GETSEL wp=p lp=p
+r67 L send EM_GETSEL to pw67 by W wp=0 lp=0: ok=1 res=327682 err=0
+  L pw67 got EM_LINELENGTH wp=2 lp=0
+r67 L send EM_LINELENGTH to pw67 by W wp=2 lp=0: ok=1 res=5 err=0
+  L pw67 got EM_LINEINDEX wp=1 lp=0
+r67 L send EM_LINEINDEX to pw67 by W wp=1 lp=0: ok=1 res=5 err=0
+  L pw67 got EM_LINEFROMCHAR wp=8 lp=0
+r67 L send EM_LINEFROMCHAR to pw67 by W wp=8 lp=0: ok=1 res=5 err=0
+  L pw67 got EM_GETLIMITTEXT wp=0 lp=0
+r67 L send EM_GETLIMITTEXT to pw67 by W wp=0 lp=0: ok=1 res=5 err=0
+  L pw67 got EM_SETSEL wp=2 lp=5
+r67 L send EM_SETSEL to pw67 by W wp=2 lp=5: ok=1 res=5 err=0
+  L pw67 got CB_GETEDITSEL wp=p lp=p
+r67 L send CB_GETEDITSEL to pw67 by W wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+  L pw67 got CB_GETEDITSEL wp=p lp=p
+r67 L send CB_GETEDITSEL to pw67 by W wp=0 lp=0: ok=1 res=327682 err=0
+  L pw67 got CB_SETEDITSEL wp=0 lp=50002
+r67 L send CB_SETEDITSEL to pw67 by W wp=0 lp=50002: ok=1 res=5 err=0
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=8
+r67 L send WM_GETTEXTLENGTH to pw67 by A wp=0 lp=0: ok=1 res=7 err=0
+  L pw67 got LB_GETTEXTLEN wp=0 lp=0
+  L pw67 got LB_GETTEXT wp=0
+r67 L send LB_GETTEXTLEN to pw67 by A wp=0 lp=0: ok=1 res=7 err=0
+  L pw67 got CB_GETLBTEXTLEN wp=0 lp=0
+  L pw67 got CB_GETLBTEXT wp=0
+r67 L send CB_GETLBTEXTLEN to pw67 by A wp=0 lp=0: ok=1 res=7 err=0
+  L pw67 got EM_GETSEL wp=p lp=p
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=8
+  L pw67 got WM_GETTEXT cap=8
+r67 L send EM_GETSEL to pw67 by A wp=p lp=p: ok=1 res=7 err=0 w=00000002 l=00000005
+  L pw67 got EM_GETSEL wp=p lp=p
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=8
+  L pw67 got WM_GETTEXT cap=8
+r67 L send EM_GETSEL to pw67 by A wp=0 lp=0: ok=1 res=7 err=0
+  L pw67 got EM_LINELENGTH wp=2 lp=0
+r67 L send EM_LINELENGTH to pw67 by A wp=2 lp=0: ok=1 res=5 err=0
+  L pw67 got EM_LINEINDEX wp=1 lp=0
+r67 L send EM_LINEINDEX to pw67 by A wp=1 lp=0: ok=1 res=5 err=0
+  L pw67 got EM_LINEFROMCHAR wp=8 lp=0
+r67 L send EM_LINEFROMCHAR to pw67 by A wp=8 lp=0: ok=1 res=5 err=0
+  L pw67 got EM_GETLIMITTEXT wp=0 lp=0
+r67 L send EM_GETLIMITTEXT to pw67 by A wp=0 lp=0: ok=1 res=5 err=0
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=8
+  L pw67 got WM_GETTEXT cap=8
+  L pw67 got EM_SETSEL wp=2 lp=5
+r67 L send EM_SETSEL to pw67 by A wp=2 lp=5: ok=1 res=5 err=0
+  L pw67 got CB_GETEDITSEL wp=p lp=p
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=8
+  L pw67 got WM_GETTEXT cap=8
+r67 L send CB_GETEDITSEL to pw67 by A wp=p lp=p: ok=1 res=7 err=0 w=00000002 l=00000005
+  L pw67 got CB_GETEDITSEL wp=p lp=p
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=8
+  L pw67 got WM_GETTEXT cap=8
+r67 L send CB_GETEDITSEL to pw67 by A wp=0 lp=0: ok=1 res=7 err=0
+  L pw67 got CB_SETEDITSEL wp=0 lp=50002
+r67 L send CB_SETEDITSEL to pw67 by A wp=0 lp=50002: ok=1 res=5 err=0
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=8
+r67 L send WM_GETTEXTLENGTH to pa67 by W wp=0 lp=0: ok=1 res=7 err=0
+  L pa67 got LB_GETTEXTLEN wp=0 lp=0
+  L pa67 got LB_GETTEXT wp=0
+r67 L send LB_GETTEXTLEN to pa67 by W wp=0 lp=0: ok=1 res=7 err=0
+  L pa67 got CB_GETLBTEXTLEN wp=0 lp=0
+  L pa67 got CB_GETLBTEXT wp=0
+r67 L send CB_GETLBTEXTLEN to pa67 by W wp=0 lp=0: ok=1 res=7 err=0
+  L pa67 got EM_GETSEL wp=p lp=p
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=8
+  L pa67 got WM_GETTEXT cap=16
+r67 L send EM_GETSEL to pa67 by W wp=p lp=p: ok=1 res=7 err=0 w=00000002 l=00000005
+  L pa67 got EM_GETSEL wp=p lp=p
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=8
+  L pa67 got WM_GETTEXT cap=16
+r67 L send EM_GETSEL to pa67 by W wp=0 lp=0: ok=1 res=7 err=0
+  L pa67 got EM_LINELENGTH wp=2 lp=0
+r67 L send EM_LINELENGTH to pa67 by W wp=2 lp=0: ok=1 res=5 err=0
+  L pa67 got EM_LINEINDEX wp=1 lp=0
+r67 L send EM_LINEINDEX to pa67 by W wp=1 lp=0: ok=1 res=5 err=0
+  L pa67 got EM_LINEFROMCHAR wp=8 lp=0
+r67 L send EM_LINEFROMCHAR to pa67 by W wp=8 lp=0: ok=1 res=5 err=0
+  L pa67 got EM_GETLIMITTEXT wp=0 lp=0
+r67 L send EM_GETLIMITTEXT to pa67 by W wp=0 lp=0: ok=1 res=5 err=0
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=8
+  L pa67 got WM_GETTEXT cap=16
+  L pa67 got EM_SETSEL wp=2 lp=5
+r67 L send EM_SETSEL to pa67 by W wp=2 lp=5: ok=1 res=5 err=0
+  L pa67 got CB_GETEDITSEL wp=p lp=p
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=8
+  L pa67 got WM_GETTEXT cap=16
+r67 L send CB_GETEDITSEL to pa67 by W wp=p lp=p: ok=1 res=7 err=0 w=00000002 l=00000005
+  L pa67 got CB_GETEDITSEL wp=p lp=p
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=8
+  L pa67 got WM_GETTEXT cap=16
+r67 L send CB_GETEDITSEL to pa67 by W wp=0 lp=0: ok=1 res=7 err=0
+  L pa67 got CB_SETEDITSEL wp=0 lp=50002
+r67 L send CB_SETEDITSEL to pa67 by W wp=0 lp=50002: ok=1 res=5 err=0
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+r67 L send WM_GETTEXTLENGTH to pa67 by A wp=0 lp=0: ok=1 res=7 err=0
+  L pa67 got LB_GETTEXTLEN wp=0 lp=0
+r67 L send LB_GETTEXTLEN to pa67 by A wp=0 lp=0: ok=1 res=7 err=0
+  L pa67 got CB_GETLBTEXTLEN wp=0 lp=0
+r67 L send CB_GETLBTEXTLEN to pa67 by A wp=0 lp=0: ok=1 res=7 err=0
+  L pa67 got EM_GETSEL wp=p lp=p
+r67 L send EM_GETSEL to pa67 by A wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+  L pa67 got EM_GETSEL wp=p lp=p
+r67 L send EM_GETSEL to pa67 by A wp=0 lp=0: ok=1 res=327682 err=0
+  L pa67 got EM_LINELENGTH wp=2 lp=0
+r67 L send EM_LINELENGTH to pa67 by A wp=2 lp=0: ok=1 res=5 err=0
+  L pa67 got EM_LINEINDEX wp=1 lp=0
+r67 L send EM_LINEINDEX to pa67 by A wp=1 lp=0: ok=1 res=5 err=0
+  L pa67 got EM_LINEFROMCHAR wp=8 lp=0
+r67 L send EM_LINEFROMCHAR to pa67 by A wp=8 lp=0: ok=1 res=5 err=0
+  L pa67 got EM_GETLIMITTEXT wp=0 lp=0
+r67 L send EM_GETLIMITTEXT to pa67 by A wp=0 lp=0: ok=1 res=5 err=0
+  L pa67 got EM_SETSEL wp=2 lp=5
+r67 L send EM_SETSEL to pa67 by A wp=2 lp=5: ok=1 res=5 err=0
+  L pa67 got CB_GETEDITSEL wp=p lp=p
+r67 L send CB_GETEDITSEL to pa67 by A wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+  L pa67 got CB_GETEDITSEL wp=p lp=p
+r67 L send CB_GETEDITSEL to pa67 by A wp=0 lp=0: ok=1 res=327682 err=0
+  L pa67 got CB_SETEDITSEL wp=0 lp=50002
+r67 L send CB_SETEDITSEL to pa67 by A wp=0 lp=50002: ok=1 res=5 err=0
+r67 L send WM_GETTEXTLENGTH to edw67 by W wp=0 lp=0: ok=1 res=16 err=0
+r67 L send EM_GETSEL to edw67 by W wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 L send EM_GETSEL to edw67 by W wp=0 lp=0: ok=1 res=327682 err=0
+r67 L send EM_LINELENGTH to edw67 by W wp=2 lp=0: ok=1 res=7 err=0
+r67 L send EM_LINEINDEX to edw67 by W wp=1 lp=0: ok=1 res=9 err=0
+r67 L send EM_LINEFROMCHAR to edw67 by W wp=8 lp=0: ok=1 res=0 err=0
+r67 L send EM_GETLIMITTEXT to edw67 by W wp=0 lp=0: ok=1 res=30000 err=0
+r67 L send EM_SETSEL to edw67 by W wp=2 lp=5: ok=1 res=1 err=5
+r67 L own EM_GETSEL to edw67 by W wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 L own EM_SETSEL to edw67 by W wp=2 lp=5: ok=1 res=1 err=5
+r67 L send WM_GETTEXTLENGTH to edw67 by A wp=0 lp=0: ok=1 res=16 err=0
+r67 L send EM_GETSEL to edw67 by A wp=p lp=p: ok=1 res=16 err=0 w=00000002 l=00000005
+r67 L send EM_GETSEL to edw67 by A wp=0 lp=0: ok=1 res=16 err=0
+r67 L send EM_LINELENGTH to edw67 by A wp=2 lp=0: ok=1 res=7 err=0
+r67 L send EM_LINEINDEX to edw67 by A wp=1 lp=0: ok=1 res=9 err=0
+r67 L send EM_LINEFROMCHAR to edw67 by A wp=8 lp=0: ok=1 res=0 err=0
+r67 L send EM_GETLIMITTEXT to edw67 by A wp=0 lp=0: ok=1 res=30000 err=0
+r67 L send EM_SETSEL to edw67 by A wp=2 lp=5: ok=1 res=1 err=5
+r67 L own EM_GETSEL to edw67 by W wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 L own EM_SETSEL to edw67 by W wp=2 lp=5: ok=1 res=1 err=5
+r67 L send WM_GETTEXTLENGTH to eda67 by W wp=0 lp=0: ok=1 res=16 err=0
+r67 L send EM_GETSEL to eda67 by W wp=p lp=p: ok=1 res=16 err=0 w=00000002 l=00000005
+r67 L send EM_GETSEL to eda67 by W wp=0 lp=0: ok=1 res=16 err=0
+r67 L send EM_LINELENGTH to eda67 by W wp=2 lp=0: ok=1 res=7 err=0
+r67 L send EM_LINEINDEX to eda67 by W wp=1 lp=0: ok=1 res=9 err=0
+r67 L send EM_LINEFROMCHAR to eda67 by W wp=8 lp=0: ok=1 res=0 err=0
+r67 L send EM_GETLIMITTEXT to eda67 by W wp=0 lp=0: ok=1 res=30000 err=0
+r67 L send EM_SETSEL to eda67 by W wp=2 lp=5: ok=1 res=1 err=5
+r67 L own EM_GETSEL to eda67 by A wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 L own EM_SETSEL to eda67 by A wp=2 lp=5: ok=1 res=1 err=5
+r67 L send WM_GETTEXTLENGTH to eda67 by A wp=0 lp=0: ok=1 res=16 err=0
+r67 L send EM_GETSEL to eda67 by A wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 L send EM_GETSEL to eda67 by A wp=0 lp=0: ok=1 res=327682 err=0
+r67 L send EM_LINELENGTH to eda67 by A wp=2 lp=0: ok=1 res=7 err=0
+r67 L send EM_LINEINDEX to eda67 by A wp=1 lp=0: ok=1 res=9 err=0
+r67 L send EM_LINEFROMCHAR to eda67 by A wp=8 lp=0: ok=1 res=0 err=0
+r67 L send EM_GETLIMITTEXT to eda67 by A wp=0 lp=0: ok=1 res=30000 err=0
+r67 L send EM_SETSEL to eda67 by A wp=2 lp=5: ok=1 res=1 err=5
+r67 L own EM_GETSEL to eda67 by A wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 L own EM_SETSEL to eda67 by A wp=2 lp=5: ok=1 res=1 err=5
+r67 L send WM_GETTEXTLENGTH to lbw67 by W wp=0 lp=0: ok=1 res=0 err=0
+r67 L send LB_GETTEXTLEN to lbw67 by W wp=0 lp=0: ok=1 res=7 err=0
+r67 L send WM_GETTEXTLENGTH to lbw67 by A wp=0 lp=0: ok=1 res=0 err=0
+r67 L send LB_GETTEXTLEN to lbw67 by A wp=0 lp=0: ok=1 res=7 err=0
+r67 L send WM_GETTEXTLENGTH to lba67 by W wp=0 lp=0: ok=1 res=0 err=0
+r67 L send LB_GETTEXTLEN to lba67 by W wp=0 lp=0: ok=1 res=7 err=0
+r67 L send WM_GETTEXTLENGTH to lba67 by A wp=0 lp=0: ok=1 res=0 err=0
+r67 L send LB_GETTEXTLEN to lba67 by A wp=0 lp=0: ok=1 res=7 err=0
+r67 L send WM_GETTEXTLENGTH to cbw67 by W wp=0 lp=0: ok=1 res=7 err=0
+r67 L send CB_GETLBTEXTLEN to cbw67 by W wp=0 lp=0: ok=1 res=7 err=0
+r67 L send CB_GETEDITSEL to cbw67 by W wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 L send CB_GETEDITSEL to cbw67 by W wp=0 lp=0: ok=1 res=327682 err=0
+r67 L send CB_SETEDITSEL to cbw67 by W wp=0 lp=50002: ok=1 res=1 err=5
+r67 L own CB_GETEDITSEL to cbw67 by W wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 L own CB_SETEDITSEL to cbw67 by W wp=0 lp=50002: ok=1 res=1 err=5
+r67 L send WM_GETTEXTLENGTH to cbw67 by A wp=0 lp=0: ok=1 res=7 err=0
+r67 L send CB_GETLBTEXTLEN to cbw67 by A wp=0 lp=0: ok=1 res=7 err=0
+r67 L send CB_GETEDITSEL to cbw67 by A wp=p lp=p: ok=1 res=7 err=0 w=00000002 l=00000005
+r67 L send CB_GETEDITSEL to cbw67 by A wp=0 lp=0: ok=1 res=7 err=0
+r67 L send CB_SETEDITSEL to cbw67 by A wp=0 lp=50002: ok=1 res=1 err=5
+r67 L own CB_GETEDITSEL to cbw67 by W wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 L own CB_SETEDITSEL to cbw67 by W wp=0 lp=50002: ok=1 res=1 err=5
+r67 L send WM_GETTEXTLENGTH to cba67 by W wp=0 lp=0: ok=1 res=7 err=0
+r67 L send CB_GETLBTEXTLEN to cba67 by W wp=0 lp=0: ok=1 res=7 err=0
+r67 L send CB_GETEDITSEL to cba67 by W wp=p lp=p: ok=1 res=7 err=0 w=00000002 l=00000005
+r67 L send CB_GETEDITSEL to cba67 by W wp=0 lp=0: ok=1 res=7 err=0
+r67 L send CB_SETEDITSEL to cba67 by W wp=0 lp=50002: ok=1 res=1 err=5
+r67 L own CB_GETEDITSEL to cba67 by A wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 L own CB_SETEDITSEL to cba67 by A wp=0 lp=50002: ok=1 res=1 err=5
+r67 L send WM_GETTEXTLENGTH to cba67 by A wp=0 lp=0: ok=1 res=7 err=0
+r67 L send CB_GETLBTEXTLEN to cba67 by A wp=0 lp=0: ok=1 res=7 err=0
+r67 L send CB_GETEDITSEL to cba67 by A wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 L send CB_GETEDITSEL to cba67 by A wp=0 lp=0: ok=1 res=327682 err=0
+r67 L send CB_SETEDITSEL to cba67 by A wp=0 lp=50002: ok=1 res=1 err=5
+r67 L own CB_GETEDITSEL to cba67 by A wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 L own CB_SETEDITSEL to cba67 by A wp=0 lp=50002: ok=1 res=1 err=5
+r67 L fill 2 acp=1252 wlen=5 alen=5 a="??? z" edit alen=12
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+r67 L send WM_GETTEXTLENGTH to pw67 by W wp=0 lp=0: ok=1 res=5 err=0
+  L pw67 got LB_GETTEXTLEN wp=0 lp=0
+r67 L send LB_GETTEXTLEN to pw67 by W wp=0 lp=0: ok=1 res=5 err=0
+  L pw67 got CB_GETLBTEXTLEN wp=0 lp=0
+r67 L send CB_GETLBTEXTLEN to pw67 by W wp=0 lp=0: ok=1 res=5 err=0
+  L pw67 got EM_GETSEL wp=p lp=p
+r67 L send EM_GETSEL to pw67 by W wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+  L pw67 got EM_GETSEL wp=p lp=p
+r67 L send EM_GETSEL to pw67 by W wp=0 lp=0: ok=1 res=327682 err=0
+  L pw67 got EM_LINELENGTH wp=2 lp=0
+r67 L send EM_LINELENGTH to pw67 by W wp=2 lp=0: ok=1 res=5 err=0
+  L pw67 got EM_LINEINDEX wp=1 lp=0
+r67 L send EM_LINEINDEX to pw67 by W wp=1 lp=0: ok=1 res=5 err=0
+  L pw67 got EM_LINEFROMCHAR wp=8 lp=0
+r67 L send EM_LINEFROMCHAR to pw67 by W wp=8 lp=0: ok=1 res=5 err=0
+  L pw67 got EM_GETLIMITTEXT wp=0 lp=0
+r67 L send EM_GETLIMITTEXT to pw67 by W wp=0 lp=0: ok=1 res=5 err=0
+  L pw67 got EM_SETSEL wp=2 lp=5
+r67 L send EM_SETSEL to pw67 by W wp=2 lp=5: ok=1 res=5 err=0
+  L pw67 got CB_GETEDITSEL wp=p lp=p
+r67 L send CB_GETEDITSEL to pw67 by W wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+  L pw67 got CB_GETEDITSEL wp=p lp=p
+r67 L send CB_GETEDITSEL to pw67 by W wp=0 lp=0: ok=1 res=327682 err=0
+  L pw67 got CB_SETEDITSEL wp=0 lp=50002
+r67 L send CB_SETEDITSEL to pw67 by W wp=0 lp=50002: ok=1 res=5 err=0
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=6
+r67 L send WM_GETTEXTLENGTH to pw67 by A wp=0 lp=0: ok=1 res=5 err=0
+  L pw67 got LB_GETTEXTLEN wp=0 lp=0
+  L pw67 got LB_GETTEXT wp=0
+r67 L send LB_GETTEXTLEN to pw67 by A wp=0 lp=0: ok=1 res=5 err=0
+  L pw67 got CB_GETLBTEXTLEN wp=0 lp=0
+  L pw67 got CB_GETLBTEXT wp=0
+r67 L send CB_GETLBTEXTLEN to pw67 by A wp=0 lp=0: ok=1 res=5 err=0
+  L pw67 got EM_GETSEL wp=p lp=p
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=6
+  L pw67 got WM_GETTEXT cap=6
+r67 L send EM_GETSEL to pw67 by A wp=p lp=p: ok=1 res=5 err=0 w=00000002 l=00000005
+  L pw67 got EM_GETSEL wp=p lp=p
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=6
+  L pw67 got WM_GETTEXT cap=6
+r67 L send EM_GETSEL to pw67 by A wp=0 lp=0: ok=1 res=5 err=0
+  L pw67 got EM_LINELENGTH wp=2 lp=0
+r67 L send EM_LINELENGTH to pw67 by A wp=2 lp=0: ok=1 res=5 err=0
+  L pw67 got EM_LINEINDEX wp=1 lp=0
+r67 L send EM_LINEINDEX to pw67 by A wp=1 lp=0: ok=1 res=5 err=0
+  L pw67 got EM_LINEFROMCHAR wp=8 lp=0
+r67 L send EM_LINEFROMCHAR to pw67 by A wp=8 lp=0: ok=1 res=5 err=0
+  L pw67 got EM_GETLIMITTEXT wp=0 lp=0
+r67 L send EM_GETLIMITTEXT to pw67 by A wp=0 lp=0: ok=1 res=5 err=0
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=6
+  L pw67 got WM_GETTEXT cap=6
+  L pw67 got EM_SETSEL wp=2 lp=5
+r67 L send EM_SETSEL to pw67 by A wp=2 lp=5: ok=1 res=5 err=0
+  L pw67 got CB_GETEDITSEL wp=p lp=p
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=6
+  L pw67 got WM_GETTEXT cap=6
+r67 L send CB_GETEDITSEL to pw67 by A wp=p lp=p: ok=1 res=5 err=0 w=00000002 l=00000005
+  L pw67 got CB_GETEDITSEL wp=p lp=p
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=6
+  L pw67 got WM_GETTEXT cap=6
+r67 L send CB_GETEDITSEL to pw67 by A wp=0 lp=0: ok=1 res=5 err=0
+  L pw67 got CB_SETEDITSEL wp=0 lp=50002
+r67 L send CB_SETEDITSEL to pw67 by A wp=0 lp=50002: ok=1 res=5 err=0
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=6
+r67 L send WM_GETTEXTLENGTH to pa67 by W wp=0 lp=0: ok=1 res=5 err=0
+  L pa67 got LB_GETTEXTLEN wp=0 lp=0
+  L pa67 got LB_GETTEXT wp=0
+r67 L send LB_GETTEXTLEN to pa67 by W wp=0 lp=0: ok=1 res=5 err=0
+  L pa67 got CB_GETLBTEXTLEN wp=0 lp=0
+  L pa67 got CB_GETLBTEXT wp=0
+r67 L send CB_GETLBTEXTLEN to pa67 by W wp=0 lp=0: ok=1 res=5 err=0
+  L pa67 got EM_GETSEL wp=p lp=p
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=6
+  L pa67 got WM_GETTEXT cap=12
+r67 L send EM_GETSEL to pa67 by W wp=p lp=p: ok=1 res=5 err=0 w=00000002 l=00000005
+  L pa67 got EM_GETSEL wp=p lp=p
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=6
+  L pa67 got WM_GETTEXT cap=12
+r67 L send EM_GETSEL to pa67 by W wp=0 lp=0: ok=1 res=5 err=0
+  L pa67 got EM_LINELENGTH wp=2 lp=0
+r67 L send EM_LINELENGTH to pa67 by W wp=2 lp=0: ok=1 res=5 err=0
+  L pa67 got EM_LINEINDEX wp=1 lp=0
+r67 L send EM_LINEINDEX to pa67 by W wp=1 lp=0: ok=1 res=5 err=0
+  L pa67 got EM_LINEFROMCHAR wp=8 lp=0
+r67 L send EM_LINEFROMCHAR to pa67 by W wp=8 lp=0: ok=1 res=5 err=0
+  L pa67 got EM_GETLIMITTEXT wp=0 lp=0
+r67 L send EM_GETLIMITTEXT to pa67 by W wp=0 lp=0: ok=1 res=5 err=0
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=6
+  L pa67 got WM_GETTEXT cap=12
+  L pa67 got EM_SETSEL wp=2 lp=5
+r67 L send EM_SETSEL to pa67 by W wp=2 lp=5: ok=1 res=5 err=0
+  L pa67 got CB_GETEDITSEL wp=p lp=p
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=6
+  L pa67 got WM_GETTEXT cap=12
+r67 L send CB_GETEDITSEL to pa67 by W wp=p lp=p: ok=1 res=5 err=0 w=00000002 l=00000005
+  L pa67 got CB_GETEDITSEL wp=p lp=p
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=6
+  L pa67 got WM_GETTEXT cap=12
+r67 L send CB_GETEDITSEL to pa67 by W wp=0 lp=0: ok=1 res=5 err=0
+  L pa67 got CB_SETEDITSEL wp=0 lp=50002
+r67 L send CB_SETEDITSEL to pa67 by W wp=0 lp=50002: ok=1 res=5 err=0
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+r67 L send WM_GETTEXTLENGTH to pa67 by A wp=0 lp=0: ok=1 res=5 err=0
+  L pa67 got LB_GETTEXTLEN wp=0 lp=0
+r67 L send LB_GETTEXTLEN to pa67 by A wp=0 lp=0: ok=1 res=5 err=0
+  L pa67 got CB_GETLBTEXTLEN wp=0 lp=0
+r67 L send CB_GETLBTEXTLEN to pa67 by A wp=0 lp=0: ok=1 res=5 err=0
+  L pa67 got EM_GETSEL wp=p lp=p
+r67 L send EM_GETSEL to pa67 by A wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+  L pa67 got EM_GETSEL wp=p lp=p
+r67 L send EM_GETSEL to pa67 by A wp=0 lp=0: ok=1 res=327682 err=0
+  L pa67 got EM_LINELENGTH wp=2 lp=0
+r67 L send EM_LINELENGTH to pa67 by A wp=2 lp=0: ok=1 res=5 err=0
+  L pa67 got EM_LINEINDEX wp=1 lp=0
+r67 L send EM_LINEINDEX to pa67 by A wp=1 lp=0: ok=1 res=5 err=0
+  L pa67 got EM_LINEFROMCHAR wp=8 lp=0
+r67 L send EM_LINEFROMCHAR to pa67 by A wp=8 lp=0: ok=1 res=5 err=0
+  L pa67 got EM_GETLIMITTEXT wp=0 lp=0
+r67 L send EM_GETLIMITTEXT to pa67 by A wp=0 lp=0: ok=1 res=5 err=0
+  L pa67 got EM_SETSEL wp=2 lp=5
+r67 L send EM_SETSEL to pa67 by A wp=2 lp=5: ok=1 res=5 err=0
+  L pa67 got CB_GETEDITSEL wp=p lp=p
+r67 L send CB_GETEDITSEL to pa67 by A wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+  L pa67 got CB_GETEDITSEL wp=p lp=p
+r67 L send CB_GETEDITSEL to pa67 by A wp=0 lp=0: ok=1 res=327682 err=0
+  L pa67 got CB_SETEDITSEL wp=0 lp=50002
+r67 L send CB_SETEDITSEL to pa67 by A wp=0 lp=50002: ok=1 res=5 err=0
+r67 L send WM_GETTEXTLENGTH to edw67 by W wp=0 lp=0: ok=1 res=12 err=0
+r67 L send EM_GETSEL to edw67 by W wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 L send EM_GETSEL to edw67 by W wp=0 lp=0: ok=1 res=327682 err=0
+r67 L send EM_LINELENGTH to edw67 by W wp=2 lp=0: ok=1 res=5 err=0
+r67 L send EM_LINEINDEX to edw67 by W wp=1 lp=0: ok=1 res=7 err=0
+r67 L send EM_LINEFROMCHAR to edw67 by W wp=8 lp=0: ok=1 res=1 err=0
+r67 L send EM_GETLIMITTEXT to edw67 by W wp=0 lp=0: ok=1 res=30000 err=0
+r67 L send EM_SETSEL to edw67 by W wp=2 lp=5: ok=1 res=1 err=5
+r67 L own EM_GETSEL to edw67 by W wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 L own EM_SETSEL to edw67 by W wp=2 lp=5: ok=1 res=1 err=5
+r67 L send WM_GETTEXTLENGTH to edw67 by A wp=0 lp=0: ok=1 res=12 err=0
+r67 L send EM_GETSEL to edw67 by A wp=p lp=p: ok=1 res=12 err=0 w=00000002 l=00000005
+r67 L send EM_GETSEL to edw67 by A wp=0 lp=0: ok=1 res=12 err=0
+r67 L send EM_LINELENGTH to edw67 by A wp=2 lp=0: ok=1 res=5 err=0
+r67 L send EM_LINEINDEX to edw67 by A wp=1 lp=0: ok=1 res=7 err=0
+r67 L send EM_LINEFROMCHAR to edw67 by A wp=8 lp=0: ok=1 res=1 err=0
+r67 L send EM_GETLIMITTEXT to edw67 by A wp=0 lp=0: ok=1 res=30000 err=0
+r67 L send EM_SETSEL to edw67 by A wp=2 lp=5: ok=1 res=1 err=5
+r67 L own EM_GETSEL to edw67 by W wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 L own EM_SETSEL to edw67 by W wp=2 lp=5: ok=1 res=1 err=5
+r67 L send WM_GETTEXTLENGTH to eda67 by W wp=0 lp=0: ok=1 res=12 err=0
+r67 L send EM_GETSEL to eda67 by W wp=p lp=p: ok=1 res=12 err=0 w=00000002 l=00000005
+r67 L send EM_GETSEL to eda67 by W wp=0 lp=0: ok=1 res=12 err=0
+r67 L send EM_LINELENGTH to eda67 by W wp=2 lp=0: ok=1 res=5 err=0
+r67 L send EM_LINEINDEX to eda67 by W wp=1 lp=0: ok=1 res=7 err=0
+r67 L send EM_LINEFROMCHAR to eda67 by W wp=8 lp=0: ok=1 res=1 err=0
+r67 L send EM_GETLIMITTEXT to eda67 by W wp=0 lp=0: ok=1 res=30000 err=0
+r67 L send EM_SETSEL to eda67 by W wp=2 lp=5: ok=1 res=1 err=5
+r67 L own EM_GETSEL to eda67 by A wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 L own EM_SETSEL to eda67 by A wp=2 lp=5: ok=1 res=1 err=5
+r67 L send WM_GETTEXTLENGTH to eda67 by A wp=0 lp=0: ok=1 res=12 err=0
+r67 L send EM_GETSEL to eda67 by A wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 L send EM_GETSEL to eda67 by A wp=0 lp=0: ok=1 res=327682 err=0
+r67 L send EM_LINELENGTH to eda67 by A wp=2 lp=0: ok=1 res=5 err=0
+r67 L send EM_LINEINDEX to eda67 by A wp=1 lp=0: ok=1 res=7 err=0
+r67 L send EM_LINEFROMCHAR to eda67 by A wp=8 lp=0: ok=1 res=1 err=0
+r67 L send EM_GETLIMITTEXT to eda67 by A wp=0 lp=0: ok=1 res=30000 err=0
+r67 L send EM_SETSEL to eda67 by A wp=2 lp=5: ok=1 res=1 err=5
+r67 L own EM_GETSEL to eda67 by A wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 L own EM_SETSEL to eda67 by A wp=2 lp=5: ok=1 res=1 err=5
+r67 L send WM_GETTEXTLENGTH to lbw67 by W wp=0 lp=0: ok=1 res=0 err=0
+r67 L send LB_GETTEXTLEN to lbw67 by W wp=0 lp=0: ok=1 res=5 err=0
+r67 L send WM_GETTEXTLENGTH to lbw67 by A wp=0 lp=0: ok=1 res=0 err=0
+r67 L send LB_GETTEXTLEN to lbw67 by A wp=0 lp=0: ok=1 res=5 err=0
+r67 L send WM_GETTEXTLENGTH to lba67 by W wp=0 lp=0: ok=1 res=0 err=0
+r67 L send LB_GETTEXTLEN to lba67 by W wp=0 lp=0: ok=1 res=5 err=0
+r67 L send WM_GETTEXTLENGTH to lba67 by A wp=0 lp=0: ok=1 res=0 err=0
+r67 L send LB_GETTEXTLEN to lba67 by A wp=0 lp=0: ok=1 res=5 err=0
+r67 L send WM_GETTEXTLENGTH to cbw67 by W wp=0 lp=0: ok=1 res=5 err=0
+r67 L send CB_GETLBTEXTLEN to cbw67 by W wp=0 lp=0: ok=1 res=5 err=0
+r67 L send CB_GETEDITSEL to cbw67 by W wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 L send CB_GETEDITSEL to cbw67 by W wp=0 lp=0: ok=1 res=327682 err=0
+r67 L send CB_SETEDITSEL to cbw67 by W wp=0 lp=50002: ok=1 res=1 err=5
+r67 L own CB_GETEDITSEL to cbw67 by W wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 L own CB_SETEDITSEL to cbw67 by W wp=0 lp=50002: ok=1 res=1 err=5
+r67 L send WM_GETTEXTLENGTH to cbw67 by A wp=0 lp=0: ok=1 res=5 err=0
+r67 L send CB_GETLBTEXTLEN to cbw67 by A wp=0 lp=0: ok=1 res=5 err=0
+r67 L send CB_GETEDITSEL to cbw67 by A wp=p lp=p: ok=1 res=5 err=0 w=00000002 l=00000005
+r67 L send CB_GETEDITSEL to cbw67 by A wp=0 lp=0: ok=1 res=5 err=0
+r67 L send CB_SETEDITSEL to cbw67 by A wp=0 lp=50002: ok=1 res=1 err=5
+r67 L own CB_GETEDITSEL to cbw67 by W wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 L own CB_SETEDITSEL to cbw67 by W wp=0 lp=50002: ok=1 res=1 err=5
+r67 L send WM_GETTEXTLENGTH to cba67 by W wp=0 lp=0: ok=1 res=5 err=0
+r67 L send CB_GETLBTEXTLEN to cba67 by W wp=0 lp=0: ok=1 res=5 err=0
+r67 L send CB_GETEDITSEL to cba67 by W wp=p lp=p: ok=1 res=5 err=0 w=00000002 l=00000005
+r67 L send CB_GETEDITSEL to cba67 by W wp=0 lp=0: ok=1 res=5 err=0
+r67 L send CB_SETEDITSEL to cba67 by W wp=0 lp=50002: ok=1 res=1 err=5
+r67 L own CB_GETEDITSEL to cba67 by A wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 L own CB_SETEDITSEL to cba67 by A wp=0 lp=50002: ok=1 res=1 err=5
+r67 L send WM_GETTEXTLENGTH to cba67 by A wp=0 lp=0: ok=1 res=5 err=0
+r67 L send CB_GETLBTEXTLEN to cba67 by A wp=0 lp=0: ok=1 res=5 err=0
+r67 L send CB_GETEDITSEL to cba67 by A wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 L send CB_GETEDITSEL to cba67 by A wp=0 lp=0: ok=1 res=327682 err=0
+r67 L send CB_SETEDITSEL to cba67 by A wp=0 lp=50002: ok=1 res=1 err=5
+r67 L own CB_GETEDITSEL to cba67 by A wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 L own CB_SETEDITSEL to cba67 by A wp=0 lp=50002: ok=1 res=1 err=5
+r67 L fill 3 acp=1252 wlen=6 alen=6 a="A??B\xe9Z" edit alen=14
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+r67 L send WM_GETTEXTLENGTH to pw67 by W wp=0 lp=0: ok=1 res=6 err=0
+  L pw67 got LB_GETTEXTLEN wp=0 lp=0
+r67 L send LB_GETTEXTLEN to pw67 by W wp=0 lp=0: ok=1 res=6 err=0
+  L pw67 got CB_GETLBTEXTLEN wp=0 lp=0
+r67 L send CB_GETLBTEXTLEN to pw67 by W wp=0 lp=0: ok=1 res=6 err=0
+  L pw67 got EM_GETSEL wp=p lp=p
+r67 L send EM_GETSEL to pw67 by W wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+  L pw67 got EM_GETSEL wp=p lp=p
+r67 L send EM_GETSEL to pw67 by W wp=0 lp=0: ok=1 res=327682 err=0
+  L pw67 got EM_LINELENGTH wp=2 lp=0
+r67 L send EM_LINELENGTH to pw67 by W wp=2 lp=0: ok=1 res=5 err=0
+  L pw67 got EM_LINEINDEX wp=1 lp=0
+r67 L send EM_LINEINDEX to pw67 by W wp=1 lp=0: ok=1 res=5 err=0
+  L pw67 got EM_LINEFROMCHAR wp=8 lp=0
+r67 L send EM_LINEFROMCHAR to pw67 by W wp=8 lp=0: ok=1 res=5 err=0
+  L pw67 got EM_GETLIMITTEXT wp=0 lp=0
+r67 L send EM_GETLIMITTEXT to pw67 by W wp=0 lp=0: ok=1 res=5 err=0
+  L pw67 got EM_SETSEL wp=2 lp=5
+r67 L send EM_SETSEL to pw67 by W wp=2 lp=5: ok=1 res=5 err=0
+  L pw67 got CB_GETEDITSEL wp=p lp=p
+r67 L send CB_GETEDITSEL to pw67 by W wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+  L pw67 got CB_GETEDITSEL wp=p lp=p
+r67 L send CB_GETEDITSEL to pw67 by W wp=0 lp=0: ok=1 res=327682 err=0
+  L pw67 got CB_SETEDITSEL wp=0 lp=50002
+r67 L send CB_SETEDITSEL to pw67 by W wp=0 lp=50002: ok=1 res=5 err=0
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=7
+r67 L send WM_GETTEXTLENGTH to pw67 by A wp=0 lp=0: ok=1 res=6 err=0
+  L pw67 got LB_GETTEXTLEN wp=0 lp=0
+  L pw67 got LB_GETTEXT wp=0
+r67 L send LB_GETTEXTLEN to pw67 by A wp=0 lp=0: ok=1 res=6 err=0
+  L pw67 got CB_GETLBTEXTLEN wp=0 lp=0
+  L pw67 got CB_GETLBTEXT wp=0
+r67 L send CB_GETLBTEXTLEN to pw67 by A wp=0 lp=0: ok=1 res=6 err=0
+  L pw67 got EM_GETSEL wp=p lp=p
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=7
+  L pw67 got WM_GETTEXT cap=7
+r67 L send EM_GETSEL to pw67 by A wp=p lp=p: ok=1 res=6 err=0 w=00000002 l=00000005
+  L pw67 got EM_GETSEL wp=p lp=p
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=7
+  L pw67 got WM_GETTEXT cap=7
+r67 L send EM_GETSEL to pw67 by A wp=0 lp=0: ok=1 res=6 err=0
+  L pw67 got EM_LINELENGTH wp=2 lp=0
+r67 L send EM_LINELENGTH to pw67 by A wp=2 lp=0: ok=1 res=5 err=0
+  L pw67 got EM_LINEINDEX wp=1 lp=0
+r67 L send EM_LINEINDEX to pw67 by A wp=1 lp=0: ok=1 res=5 err=0
+  L pw67 got EM_LINEFROMCHAR wp=8 lp=0
+r67 L send EM_LINEFROMCHAR to pw67 by A wp=8 lp=0: ok=1 res=5 err=0
+  L pw67 got EM_GETLIMITTEXT wp=0 lp=0
+r67 L send EM_GETLIMITTEXT to pw67 by A wp=0 lp=0: ok=1 res=5 err=0
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=7
+  L pw67 got WM_GETTEXT cap=7
+  L pw67 got EM_SETSEL wp=2 lp=5
+r67 L send EM_SETSEL to pw67 by A wp=2 lp=5: ok=1 res=5 err=0
+  L pw67 got CB_GETEDITSEL wp=p lp=p
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=7
+  L pw67 got WM_GETTEXT cap=7
+r67 L send CB_GETEDITSEL to pw67 by A wp=p lp=p: ok=1 res=6 err=0 w=00000002 l=00000005
+  L pw67 got CB_GETEDITSEL wp=p lp=p
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=7
+  L pw67 got WM_GETTEXT cap=7
+r67 L send CB_GETEDITSEL to pw67 by A wp=0 lp=0: ok=1 res=6 err=0
+  L pw67 got CB_SETEDITSEL wp=0 lp=50002
+r67 L send CB_SETEDITSEL to pw67 by A wp=0 lp=50002: ok=1 res=5 err=0
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=7
+r67 L send WM_GETTEXTLENGTH to pa67 by W wp=0 lp=0: ok=1 res=6 err=0
+  L pa67 got LB_GETTEXTLEN wp=0 lp=0
+  L pa67 got LB_GETTEXT wp=0
+r67 L send LB_GETTEXTLEN to pa67 by W wp=0 lp=0: ok=1 res=6 err=0
+  L pa67 got CB_GETLBTEXTLEN wp=0 lp=0
+  L pa67 got CB_GETLBTEXT wp=0
+r67 L send CB_GETLBTEXTLEN to pa67 by W wp=0 lp=0: ok=1 res=6 err=0
+  L pa67 got EM_GETSEL wp=p lp=p
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=7
+  L pa67 got WM_GETTEXT cap=14
+r67 L send EM_GETSEL to pa67 by W wp=p lp=p: ok=1 res=6 err=0 w=00000002 l=00000005
+  L pa67 got EM_GETSEL wp=p lp=p
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=7
+  L pa67 got WM_GETTEXT cap=14
+r67 L send EM_GETSEL to pa67 by W wp=0 lp=0: ok=1 res=6 err=0
+  L pa67 got EM_LINELENGTH wp=2 lp=0
+r67 L send EM_LINELENGTH to pa67 by W wp=2 lp=0: ok=1 res=5 err=0
+  L pa67 got EM_LINEINDEX wp=1 lp=0
+r67 L send EM_LINEINDEX to pa67 by W wp=1 lp=0: ok=1 res=5 err=0
+  L pa67 got EM_LINEFROMCHAR wp=8 lp=0
+r67 L send EM_LINEFROMCHAR to pa67 by W wp=8 lp=0: ok=1 res=5 err=0
+  L pa67 got EM_GETLIMITTEXT wp=0 lp=0
+r67 L send EM_GETLIMITTEXT to pa67 by W wp=0 lp=0: ok=1 res=5 err=0
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=7
+  L pa67 got WM_GETTEXT cap=14
+  L pa67 got EM_SETSEL wp=2 lp=5
+r67 L send EM_SETSEL to pa67 by W wp=2 lp=5: ok=1 res=5 err=0
+  L pa67 got CB_GETEDITSEL wp=p lp=p
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=7
+  L pa67 got WM_GETTEXT cap=14
+r67 L send CB_GETEDITSEL to pa67 by W wp=p lp=p: ok=1 res=6 err=0 w=00000002 l=00000005
+  L pa67 got CB_GETEDITSEL wp=p lp=p
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=7
+  L pa67 got WM_GETTEXT cap=14
+r67 L send CB_GETEDITSEL to pa67 by W wp=0 lp=0: ok=1 res=6 err=0
+  L pa67 got CB_SETEDITSEL wp=0 lp=50002
+r67 L send CB_SETEDITSEL to pa67 by W wp=0 lp=50002: ok=1 res=5 err=0
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+r67 L send WM_GETTEXTLENGTH to pa67 by A wp=0 lp=0: ok=1 res=6 err=0
+  L pa67 got LB_GETTEXTLEN wp=0 lp=0
+r67 L send LB_GETTEXTLEN to pa67 by A wp=0 lp=0: ok=1 res=6 err=0
+  L pa67 got CB_GETLBTEXTLEN wp=0 lp=0
+r67 L send CB_GETLBTEXTLEN to pa67 by A wp=0 lp=0: ok=1 res=6 err=0
+  L pa67 got EM_GETSEL wp=p lp=p
+r67 L send EM_GETSEL to pa67 by A wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+  L pa67 got EM_GETSEL wp=p lp=p
+r67 L send EM_GETSEL to pa67 by A wp=0 lp=0: ok=1 res=327682 err=0
+  L pa67 got EM_LINELENGTH wp=2 lp=0
+r67 L send EM_LINELENGTH to pa67 by A wp=2 lp=0: ok=1 res=5 err=0
+  L pa67 got EM_LINEINDEX wp=1 lp=0
+r67 L send EM_LINEINDEX to pa67 by A wp=1 lp=0: ok=1 res=5 err=0
+  L pa67 got EM_LINEFROMCHAR wp=8 lp=0
+r67 L send EM_LINEFROMCHAR to pa67 by A wp=8 lp=0: ok=1 res=5 err=0
+  L pa67 got EM_GETLIMITTEXT wp=0 lp=0
+r67 L send EM_GETLIMITTEXT to pa67 by A wp=0 lp=0: ok=1 res=5 err=0
+  L pa67 got EM_SETSEL wp=2 lp=5
+r67 L send EM_SETSEL to pa67 by A wp=2 lp=5: ok=1 res=5 err=0
+  L pa67 got CB_GETEDITSEL wp=p lp=p
+r67 L send CB_GETEDITSEL to pa67 by A wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+  L pa67 got CB_GETEDITSEL wp=p lp=p
+r67 L send CB_GETEDITSEL to pa67 by A wp=0 lp=0: ok=1 res=327682 err=0
+  L pa67 got CB_SETEDITSEL wp=0 lp=50002
+r67 L send CB_SETEDITSEL to pa67 by A wp=0 lp=50002: ok=1 res=5 err=0
+r67 L send WM_GETTEXTLENGTH to edw67 by W wp=0 lp=0: ok=1 res=14 err=0
+r67 L send EM_GETSEL to edw67 by W wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 L send EM_GETSEL to edw67 by W wp=0 lp=0: ok=1 res=327682 err=0
+r67 L send EM_LINELENGTH to edw67 by W wp=2 lp=0: ok=1 res=6 err=0
+r67 L send EM_LINEINDEX to edw67 by W wp=1 lp=0: ok=1 res=8 err=0
+r67 L send EM_LINEFROMCHAR to edw67 by W wp=8 lp=0: ok=1 res=1 err=0
+r67 L send EM_GETLIMITTEXT to edw67 by W wp=0 lp=0: ok=1 res=30000 err=0
+r67 L send EM_SETSEL to edw67 by W wp=2 lp=5: ok=1 res=1 err=5
+r67 L own EM_GETSEL to edw67 by W wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 L own EM_SETSEL to edw67 by W wp=2 lp=5: ok=1 res=1 err=5
+r67 L send WM_GETTEXTLENGTH to edw67 by A wp=0 lp=0: ok=1 res=14 err=0
+r67 L send EM_GETSEL to edw67 by A wp=p lp=p: ok=1 res=14 err=0 w=00000002 l=00000005
+r67 L send EM_GETSEL to edw67 by A wp=0 lp=0: ok=1 res=14 err=0
+r67 L send EM_LINELENGTH to edw67 by A wp=2 lp=0: ok=1 res=6 err=0
+r67 L send EM_LINEINDEX to edw67 by A wp=1 lp=0: ok=1 res=8 err=0
+r67 L send EM_LINEFROMCHAR to edw67 by A wp=8 lp=0: ok=1 res=1 err=0
+r67 L send EM_GETLIMITTEXT to edw67 by A wp=0 lp=0: ok=1 res=30000 err=0
+r67 L send EM_SETSEL to edw67 by A wp=2 lp=5: ok=1 res=1 err=5
+r67 L own EM_GETSEL to edw67 by W wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 L own EM_SETSEL to edw67 by W wp=2 lp=5: ok=1 res=1 err=5
+r67 L send WM_GETTEXTLENGTH to eda67 by W wp=0 lp=0: ok=1 res=14 err=0
+r67 L send EM_GETSEL to eda67 by W wp=p lp=p: ok=1 res=14 err=0 w=00000002 l=00000005
+r67 L send EM_GETSEL to eda67 by W wp=0 lp=0: ok=1 res=14 err=0
+r67 L send EM_LINELENGTH to eda67 by W wp=2 lp=0: ok=1 res=6 err=0
+r67 L send EM_LINEINDEX to eda67 by W wp=1 lp=0: ok=1 res=8 err=0
+r67 L send EM_LINEFROMCHAR to eda67 by W wp=8 lp=0: ok=1 res=1 err=0
+r67 L send EM_GETLIMITTEXT to eda67 by W wp=0 lp=0: ok=1 res=30000 err=0
+r67 L send EM_SETSEL to eda67 by W wp=2 lp=5: ok=1 res=1 err=5
+r67 L own EM_GETSEL to eda67 by A wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 L own EM_SETSEL to eda67 by A wp=2 lp=5: ok=1 res=1 err=5
+r67 L send WM_GETTEXTLENGTH to eda67 by A wp=0 lp=0: ok=1 res=14 err=0
+r67 L send EM_GETSEL to eda67 by A wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 L send EM_GETSEL to eda67 by A wp=0 lp=0: ok=1 res=327682 err=0
+r67 L send EM_LINELENGTH to eda67 by A wp=2 lp=0: ok=1 res=6 err=0
+r67 L send EM_LINEINDEX to eda67 by A wp=1 lp=0: ok=1 res=8 err=0
+r67 L send EM_LINEFROMCHAR to eda67 by A wp=8 lp=0: ok=1 res=1 err=0
+r67 L send EM_GETLIMITTEXT to eda67 by A wp=0 lp=0: ok=1 res=30000 err=0
+r67 L send EM_SETSEL to eda67 by A wp=2 lp=5: ok=1 res=1 err=5
+r67 L own EM_GETSEL to eda67 by A wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 L own EM_SETSEL to eda67 by A wp=2 lp=5: ok=1 res=1 err=5
+r67 L send WM_GETTEXTLENGTH to lbw67 by W wp=0 lp=0: ok=1 res=0 err=0
+r67 L send LB_GETTEXTLEN to lbw67 by W wp=0 lp=0: ok=1 res=6 err=0
+r67 L send WM_GETTEXTLENGTH to lbw67 by A wp=0 lp=0: ok=1 res=0 err=0
+r67 L send LB_GETTEXTLEN to lbw67 by A wp=0 lp=0: ok=1 res=6 err=0
+r67 L send WM_GETTEXTLENGTH to lba67 by W wp=0 lp=0: ok=1 res=0 err=0
+r67 L send LB_GETTEXTLEN to lba67 by W wp=0 lp=0: ok=1 res=6 err=0
+r67 L send WM_GETTEXTLENGTH to lba67 by A wp=0 lp=0: ok=1 res=0 err=0
+r67 L send LB_GETTEXTLEN to lba67 by A wp=0 lp=0: ok=1 res=6 err=0
+r67 L send WM_GETTEXTLENGTH to cbw67 by W wp=0 lp=0: ok=1 res=6 err=0
+r67 L send CB_GETLBTEXTLEN to cbw67 by W wp=0 lp=0: ok=1 res=6 err=0
+r67 L send CB_GETEDITSEL to cbw67 by W wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 L send CB_GETEDITSEL to cbw67 by W wp=0 lp=0: ok=1 res=327682 err=0
+r67 L send CB_SETEDITSEL to cbw67 by W wp=0 lp=50002: ok=1 res=1 err=5
+r67 L own CB_GETEDITSEL to cbw67 by W wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 L own CB_SETEDITSEL to cbw67 by W wp=0 lp=50002: ok=1 res=1 err=5
+r67 L send WM_GETTEXTLENGTH to cbw67 by A wp=0 lp=0: ok=1 res=6 err=0
+r67 L send CB_GETLBTEXTLEN to cbw67 by A wp=0 lp=0: ok=1 res=6 err=0
+r67 L send CB_GETEDITSEL to cbw67 by A wp=p lp=p: ok=1 res=6 err=0 w=00000002 l=00000005
+r67 L send CB_GETEDITSEL to cbw67 by A wp=0 lp=0: ok=1 res=6 err=0
+r67 L send CB_SETEDITSEL to cbw67 by A wp=0 lp=50002: ok=1 res=1 err=5
+r67 L own CB_GETEDITSEL to cbw67 by W wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 L own CB_SETEDITSEL to cbw67 by W wp=0 lp=50002: ok=1 res=1 err=5
+r67 L send WM_GETTEXTLENGTH to cba67 by W wp=0 lp=0: ok=1 res=6 err=0
+r67 L send CB_GETLBTEXTLEN to cba67 by W wp=0 lp=0: ok=1 res=6 err=0
+r67 L send CB_GETEDITSEL to cba67 by W wp=p lp=p: ok=1 res=6 err=0 w=00000002 l=00000005
+r67 L send CB_GETEDITSEL to cba67 by W wp=0 lp=0: ok=1 res=6 err=0
+r67 L send CB_SETEDITSEL to cba67 by W wp=0 lp=50002: ok=1 res=1 err=5
+r67 L own CB_GETEDITSEL to cba67 by A wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 L own CB_SETEDITSEL to cba67 by A wp=0 lp=50002: ok=1 res=1 err=5
+r67 L send WM_GETTEXTLENGTH to cba67 by A wp=0 lp=0: ok=1 res=6 err=0
+r67 L send CB_GETLBTEXTLEN to cba67 by A wp=0 lp=0: ok=1 res=6 err=0
+r67 L send CB_GETEDITSEL to cba67 by A wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 L send CB_GETEDITSEL to cba67 by A wp=0 lp=0: ok=1 res=327682 err=0
+r67 L send CB_SETEDITSEL to cba67 by A wp=0 lp=50002: ok=1 res=1 err=5
+r67 L own CB_GETEDITSEL to cba67 by A wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 L own CB_SETEDITSEL to cba67 by A wp=0 lp=50002: ok=1 res=1 err=5
+r67 C fill 0 acp=1252 wlen=10 alen=10 a="Hello 1567" edit alen=22
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+r67 C send WM_GETTEXTLENGTH to pw67 by W wp=0 lp=0: ok=1 res=10 err=0
+  C pw67 got LB_GETTEXTLEN wp=0 lp=0
+r67 C send LB_GETTEXTLEN to pw67 by W wp=0 lp=0: ok=1 res=10 err=0
+  C pw67 got CB_GETLBTEXTLEN wp=0 lp=0
+r67 C send CB_GETLBTEXTLEN to pw67 by W wp=0 lp=0: ok=1 res=10 err=0
+  C pw67 got EM_GETSEL wp=p lp=p
+r67 C send EM_GETSEL to pw67 by W wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+  C pw67 got EM_GETSEL wp=p lp=p
+r67 C send EM_GETSEL to pw67 by W wp=0 lp=0: ok=1 res=327682 err=0
+  C pw67 got EM_LINELENGTH wp=2 lp=0
+r67 C send EM_LINELENGTH to pw67 by W wp=2 lp=0: ok=1 res=5 err=0
+  C pw67 got EM_LINEINDEX wp=1 lp=0
+r67 C send EM_LINEINDEX to pw67 by W wp=1 lp=0: ok=1 res=5 err=0
+  C pw67 got EM_LINEFROMCHAR wp=8 lp=0
+r67 C send EM_LINEFROMCHAR to pw67 by W wp=8 lp=0: ok=1 res=5 err=0
+  C pw67 got EM_GETLIMITTEXT wp=0 lp=0
+r67 C send EM_GETLIMITTEXT to pw67 by W wp=0 lp=0: ok=1 res=5 err=0
+  C pw67 got EM_SETSEL wp=2 lp=5
+r67 C send EM_SETSEL to pw67 by W wp=2 lp=5: ok=1 res=5 err=0
+  C pw67 got CB_GETEDITSEL wp=p lp=p
+r67 C send CB_GETEDITSEL to pw67 by W wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+  C pw67 got CB_GETEDITSEL wp=p lp=p
+r67 C send CB_GETEDITSEL to pw67 by W wp=0 lp=0: ok=1 res=327682 err=0
+  C pw67 got CB_SETEDITSEL wp=0 lp=50002
+r67 C send CB_SETEDITSEL to pw67 by W wp=0 lp=50002: ok=1 res=5 err=0
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=11
+r67 C send WM_GETTEXTLENGTH to pw67 by A wp=0 lp=0: ok=1 res=10 err=0
+  C pw67 got LB_GETTEXTLEN wp=0 lp=0
+  C pw67 got LB_GETTEXT wp=0
+r67 C send LB_GETTEXTLEN to pw67 by A wp=0 lp=0: ok=1 res=10 err=0
+  C pw67 got CB_GETLBTEXTLEN wp=0 lp=0
+  C pw67 got CB_GETLBTEXT wp=0
+r67 C send CB_GETLBTEXTLEN to pw67 by A wp=0 lp=0: ok=1 res=10 err=0
+  C pw67 got EM_GETSEL wp=p lp=p
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=11
+  C pw67 got WM_GETTEXT cap=11
+r67 C send EM_GETSEL to pw67 by A wp=p lp=p: ok=1 res=10 err=0 w=00000002 l=00000005
+  C pw67 got EM_GETSEL wp=p lp=p
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=11
+  C pw67 got WM_GETTEXT cap=11
+r67 C send EM_GETSEL to pw67 by A wp=0 lp=0: ok=1 res=10 err=0
+  C pw67 got EM_LINELENGTH wp=2 lp=0
+r67 C send EM_LINELENGTH to pw67 by A wp=2 lp=0: ok=1 res=5 err=0
+  C pw67 got EM_LINEINDEX wp=1 lp=0
+r67 C send EM_LINEINDEX to pw67 by A wp=1 lp=0: ok=1 res=5 err=0
+  C pw67 got EM_LINEFROMCHAR wp=8 lp=0
+r67 C send EM_LINEFROMCHAR to pw67 by A wp=8 lp=0: ok=1 res=5 err=0
+  C pw67 got EM_GETLIMITTEXT wp=0 lp=0
+r67 C send EM_GETLIMITTEXT to pw67 by A wp=0 lp=0: ok=1 res=5 err=0
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=11
+  C pw67 got WM_GETTEXT cap=11
+  C pw67 got EM_SETSEL wp=2 lp=5
+r67 C send EM_SETSEL to pw67 by A wp=2 lp=5: ok=1 res=5 err=0
+  C pw67 got CB_GETEDITSEL wp=p lp=p
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=11
+  C pw67 got WM_GETTEXT cap=11
+r67 C send CB_GETEDITSEL to pw67 by A wp=p lp=p: ok=1 res=10 err=0 w=00000002 l=00000005
+  C pw67 got CB_GETEDITSEL wp=p lp=p
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=11
+  C pw67 got WM_GETTEXT cap=11
+r67 C send CB_GETEDITSEL to pw67 by A wp=0 lp=0: ok=1 res=10 err=0
+  C pw67 got CB_SETEDITSEL wp=0 lp=50002
+r67 C send CB_SETEDITSEL to pw67 by A wp=0 lp=50002: ok=1 res=5 err=0
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=11
+r67 C send WM_GETTEXTLENGTH to pa67 by W wp=0 lp=0: ok=1 res=10 err=0
+  C pa67 got LB_GETTEXTLEN wp=0 lp=0
+  C pa67 got LB_GETTEXT wp=0
+r67 C send LB_GETTEXTLEN to pa67 by W wp=0 lp=0: ok=1 res=10 err=0
+  C pa67 got CB_GETLBTEXTLEN wp=0 lp=0
+  C pa67 got CB_GETLBTEXT wp=0
+r67 C send CB_GETLBTEXTLEN to pa67 by W wp=0 lp=0: ok=1 res=10 err=0
+  C pa67 got EM_GETSEL wp=p lp=p
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=11
+  C pa67 got WM_GETTEXT cap=22
+r67 C send EM_GETSEL to pa67 by W wp=p lp=p: ok=1 res=10 err=0 w=00000002 l=00000005
+  C pa67 got EM_GETSEL wp=p lp=p
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=11
+  C pa67 got WM_GETTEXT cap=22
+r67 C send EM_GETSEL to pa67 by W wp=0 lp=0: ok=1 res=10 err=0
+  C pa67 got EM_LINELENGTH wp=2 lp=0
+r67 C send EM_LINELENGTH to pa67 by W wp=2 lp=0: ok=1 res=5 err=0
+  C pa67 got EM_LINEINDEX wp=1 lp=0
+r67 C send EM_LINEINDEX to pa67 by W wp=1 lp=0: ok=1 res=5 err=0
+  C pa67 got EM_LINEFROMCHAR wp=8 lp=0
+r67 C send EM_LINEFROMCHAR to pa67 by W wp=8 lp=0: ok=1 res=5 err=0
+  C pa67 got EM_GETLIMITTEXT wp=0 lp=0
+r67 C send EM_GETLIMITTEXT to pa67 by W wp=0 lp=0: ok=1 res=5 err=0
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=11
+  C pa67 got WM_GETTEXT cap=22
+  C pa67 got EM_SETSEL wp=2 lp=5
+r67 C send EM_SETSEL to pa67 by W wp=2 lp=5: ok=1 res=5 err=0
+  C pa67 got CB_GETEDITSEL wp=p lp=p
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=11
+  C pa67 got WM_GETTEXT cap=22
+r67 C send CB_GETEDITSEL to pa67 by W wp=p lp=p: ok=1 res=10 err=0 w=00000002 l=00000005
+  C pa67 got CB_GETEDITSEL wp=p lp=p
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=11
+  C pa67 got WM_GETTEXT cap=22
+r67 C send CB_GETEDITSEL to pa67 by W wp=0 lp=0: ok=1 res=10 err=0
+  C pa67 got CB_SETEDITSEL wp=0 lp=50002
+r67 C send CB_SETEDITSEL to pa67 by W wp=0 lp=50002: ok=1 res=5 err=0
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+r67 C send WM_GETTEXTLENGTH to pa67 by A wp=0 lp=0: ok=1 res=10 err=0
+  C pa67 got LB_GETTEXTLEN wp=0 lp=0
+r67 C send LB_GETTEXTLEN to pa67 by A wp=0 lp=0: ok=1 res=10 err=0
+  C pa67 got CB_GETLBTEXTLEN wp=0 lp=0
+r67 C send CB_GETLBTEXTLEN to pa67 by A wp=0 lp=0: ok=1 res=10 err=0
+  C pa67 got EM_GETSEL wp=p lp=p
+r67 C send EM_GETSEL to pa67 by A wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+  C pa67 got EM_GETSEL wp=p lp=p
+r67 C send EM_GETSEL to pa67 by A wp=0 lp=0: ok=1 res=327682 err=0
+  C pa67 got EM_LINELENGTH wp=2 lp=0
+r67 C send EM_LINELENGTH to pa67 by A wp=2 lp=0: ok=1 res=5 err=0
+  C pa67 got EM_LINEINDEX wp=1 lp=0
+r67 C send EM_LINEINDEX to pa67 by A wp=1 lp=0: ok=1 res=5 err=0
+  C pa67 got EM_LINEFROMCHAR wp=8 lp=0
+r67 C send EM_LINEFROMCHAR to pa67 by A wp=8 lp=0: ok=1 res=5 err=0
+  C pa67 got EM_GETLIMITTEXT wp=0 lp=0
+r67 C send EM_GETLIMITTEXT to pa67 by A wp=0 lp=0: ok=1 res=5 err=0
+  C pa67 got EM_SETSEL wp=2 lp=5
+r67 C send EM_SETSEL to pa67 by A wp=2 lp=5: ok=1 res=5 err=0
+  C pa67 got CB_GETEDITSEL wp=p lp=p
+r67 C send CB_GETEDITSEL to pa67 by A wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+  C pa67 got CB_GETEDITSEL wp=p lp=p
+r67 C send CB_GETEDITSEL to pa67 by A wp=0 lp=0: ok=1 res=327682 err=0
+  C pa67 got CB_SETEDITSEL wp=0 lp=50002
+r67 C send CB_SETEDITSEL to pa67 by A wp=0 lp=50002: ok=1 res=5 err=0
+r67 C send WM_GETTEXTLENGTH to edw67 by W wp=0 lp=0: ok=1 res=22 err=0
+r67 C send EM_GETSEL to edw67 by W wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 C send EM_GETSEL to edw67 by W wp=0 lp=0: ok=1 res=327682 err=0
+r67 C send EM_LINELENGTH to edw67 by W wp=2 lp=0: ok=1 res=10 err=0
+r67 C send EM_LINEINDEX to edw67 by W wp=1 lp=0: ok=1 res=12 err=0
+r67 C send EM_LINEFROMCHAR to edw67 by W wp=8 lp=0: ok=1 res=0 err=0
+r67 C send EM_GETLIMITTEXT to edw67 by W wp=0 lp=0: ok=1 res=30000 err=0
+r67 C send EM_SETSEL to edw67 by W wp=2 lp=5: ok=1 res=1 err=0
+r67 C own EM_GETSEL to edw67 by W wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 C own EM_SETSEL to edw67 by W wp=2 lp=5: ok=1 res=1 err=0
+r67 C send WM_GETTEXTLENGTH to edw67 by A wp=0 lp=0: ok=1 res=22 err=0
+r67 C send EM_GETSEL to edw67 by A wp=p lp=p: ok=1 res=22 err=0 w=00000002 l=00000005
+r67 C send EM_GETSEL to edw67 by A wp=0 lp=0: ok=1 res=22 err=0
+r67 C send EM_LINELENGTH to edw67 by A wp=2 lp=0: ok=1 res=10 err=0
+r67 C send EM_LINEINDEX to edw67 by A wp=1 lp=0: ok=1 res=12 err=0
+r67 C send EM_LINEFROMCHAR to edw67 by A wp=8 lp=0: ok=1 res=0 err=0
+r67 C send EM_GETLIMITTEXT to edw67 by A wp=0 lp=0: ok=1 res=30000 err=0
+r67 C send EM_SETSEL to edw67 by A wp=2 lp=5: ok=1 res=1 err=0
+r67 C own EM_GETSEL to edw67 by W wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 C own EM_SETSEL to edw67 by W wp=2 lp=5: ok=1 res=1 err=0
+r67 C send WM_GETTEXTLENGTH to eda67 by W wp=0 lp=0: ok=1 res=22 err=0
+r67 C send EM_GETSEL to eda67 by W wp=p lp=p: ok=1 res=22 err=0 w=00000002 l=00000005
+r67 C send EM_GETSEL to eda67 by W wp=0 lp=0: ok=1 res=22 err=0
+r67 C send EM_LINELENGTH to eda67 by W wp=2 lp=0: ok=1 res=10 err=0
+r67 C send EM_LINEINDEX to eda67 by W wp=1 lp=0: ok=1 res=12 err=0
+r67 C send EM_LINEFROMCHAR to eda67 by W wp=8 lp=0: ok=1 res=0 err=0
+r67 C send EM_GETLIMITTEXT to eda67 by W wp=0 lp=0: ok=1 res=30000 err=0
+r67 C send EM_SETSEL to eda67 by W wp=2 lp=5: ok=1 res=1 err=0
+r67 C own EM_GETSEL to eda67 by A wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 C own EM_SETSEL to eda67 by A wp=2 lp=5: ok=1 res=1 err=0
+r67 C send WM_GETTEXTLENGTH to eda67 by A wp=0 lp=0: ok=1 res=22 err=0
+r67 C send EM_GETSEL to eda67 by A wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 C send EM_GETSEL to eda67 by A wp=0 lp=0: ok=1 res=327682 err=0
+r67 C send EM_LINELENGTH to eda67 by A wp=2 lp=0: ok=1 res=10 err=0
+r67 C send EM_LINEINDEX to eda67 by A wp=1 lp=0: ok=1 res=12 err=0
+r67 C send EM_LINEFROMCHAR to eda67 by A wp=8 lp=0: ok=1 res=0 err=0
+r67 C send EM_GETLIMITTEXT to eda67 by A wp=0 lp=0: ok=1 res=30000 err=0
+r67 C send EM_SETSEL to eda67 by A wp=2 lp=5: ok=1 res=1 err=0
+r67 C own EM_GETSEL to eda67 by A wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 C own EM_SETSEL to eda67 by A wp=2 lp=5: ok=1 res=1 err=0
+r67 C send WM_GETTEXTLENGTH to lbw67 by W wp=0 lp=0: ok=1 res=0 err=0
+r67 C send LB_GETTEXTLEN to lbw67 by W wp=0 lp=0: ok=1 res=10 err=0
+r67 C send WM_GETTEXTLENGTH to lbw67 by A wp=0 lp=0: ok=1 res=0 err=0
+r67 C send LB_GETTEXTLEN to lbw67 by A wp=0 lp=0: ok=1 res=10 err=0
+r67 C send WM_GETTEXTLENGTH to lba67 by W wp=0 lp=0: ok=1 res=0 err=0
+r67 C send LB_GETTEXTLEN to lba67 by W wp=0 lp=0: ok=1 res=10 err=0
+r67 C send WM_GETTEXTLENGTH to lba67 by A wp=0 lp=0: ok=1 res=0 err=0
+r67 C send LB_GETTEXTLEN to lba67 by A wp=0 lp=0: ok=1 res=10 err=0
+r67 C send WM_GETTEXTLENGTH to cbw67 by W wp=0 lp=0: ok=1 res=10 err=0
+r67 C send CB_GETLBTEXTLEN to cbw67 by W wp=0 lp=0: ok=1 res=10 err=0
+r67 C send CB_GETEDITSEL to cbw67 by W wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 C send CB_GETEDITSEL to cbw67 by W wp=0 lp=0: ok=1 res=327682 err=0
+r67 C send CB_SETEDITSEL to cbw67 by W wp=0 lp=50002: ok=1 res=1 err=0
+r67 C own CB_GETEDITSEL to cbw67 by W wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 C own CB_SETEDITSEL to cbw67 by W wp=0 lp=50002: ok=1 res=1 err=0
+r67 C send WM_GETTEXTLENGTH to cbw67 by A wp=0 lp=0: ok=1 res=10 err=0
+r67 C send CB_GETLBTEXTLEN to cbw67 by A wp=0 lp=0: ok=1 res=10 err=0
+r67 C send CB_GETEDITSEL to cbw67 by A wp=p lp=p: ok=1 res=10 err=0 w=00000002 l=00000005
+r67 C send CB_GETEDITSEL to cbw67 by A wp=0 lp=0: ok=1 res=10 err=0
+r67 C send CB_SETEDITSEL to cbw67 by A wp=0 lp=50002: ok=1 res=1 err=0
+r67 C own CB_GETEDITSEL to cbw67 by W wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 C own CB_SETEDITSEL to cbw67 by W wp=0 lp=50002: ok=1 res=1 err=0
+r67 C send WM_GETTEXTLENGTH to cba67 by W wp=0 lp=0: ok=1 res=10 err=0
+r67 C send CB_GETLBTEXTLEN to cba67 by W wp=0 lp=0: ok=1 res=10 err=0
+r67 C send CB_GETEDITSEL to cba67 by W wp=p lp=p: ok=1 res=10 err=0 w=00000002 l=00000005
+r67 C send CB_GETEDITSEL to cba67 by W wp=0 lp=0: ok=1 res=10 err=0
+r67 C send CB_SETEDITSEL to cba67 by W wp=0 lp=50002: ok=1 res=1 err=0
+r67 C own CB_GETEDITSEL to cba67 by A wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 C own CB_SETEDITSEL to cba67 by A wp=0 lp=50002: ok=1 res=1 err=0
+r67 C send WM_GETTEXTLENGTH to cba67 by A wp=0 lp=0: ok=1 res=10 err=0
+r67 C send CB_GETLBTEXTLEN to cba67 by A wp=0 lp=0: ok=1 res=10 err=0
+r67 C send CB_GETEDITSEL to cba67 by A wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 C send CB_GETEDITSEL to cba67 by A wp=0 lp=0: ok=1 res=327682 err=0
+r67 C send CB_SETEDITSEL to cba67 by A wp=0 lp=50002: ok=1 res=1 err=0
+r67 C own CB_GETEDITSEL to cba67 by A wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 C own CB_SETEDITSEL to cba67 by A wp=0 lp=50002: ok=1 res=1 err=0
+r67 C fill 1 acp=1252 wlen=7 alen=7 a="Caf\xe9 \xe0\xfc" edit alen=16
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+r67 C send WM_GETTEXTLENGTH to pw67 by W wp=0 lp=0: ok=1 res=7 err=0
+  C pw67 got LB_GETTEXTLEN wp=0 lp=0
+r67 C send LB_GETTEXTLEN to pw67 by W wp=0 lp=0: ok=1 res=7 err=0
+  C pw67 got CB_GETLBTEXTLEN wp=0 lp=0
+r67 C send CB_GETLBTEXTLEN to pw67 by W wp=0 lp=0: ok=1 res=7 err=0
+  C pw67 got EM_GETSEL wp=p lp=p
+r67 C send EM_GETSEL to pw67 by W wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+  C pw67 got EM_GETSEL wp=p lp=p
+r67 C send EM_GETSEL to pw67 by W wp=0 lp=0: ok=1 res=327682 err=0
+  C pw67 got EM_LINELENGTH wp=2 lp=0
+r67 C send EM_LINELENGTH to pw67 by W wp=2 lp=0: ok=1 res=5 err=0
+  C pw67 got EM_LINEINDEX wp=1 lp=0
+r67 C send EM_LINEINDEX to pw67 by W wp=1 lp=0: ok=1 res=5 err=0
+  C pw67 got EM_LINEFROMCHAR wp=8 lp=0
+r67 C send EM_LINEFROMCHAR to pw67 by W wp=8 lp=0: ok=1 res=5 err=0
+  C pw67 got EM_GETLIMITTEXT wp=0 lp=0
+r67 C send EM_GETLIMITTEXT to pw67 by W wp=0 lp=0: ok=1 res=5 err=0
+  C pw67 got EM_SETSEL wp=2 lp=5
+r67 C send EM_SETSEL to pw67 by W wp=2 lp=5: ok=1 res=5 err=0
+  C pw67 got CB_GETEDITSEL wp=p lp=p
+r67 C send CB_GETEDITSEL to pw67 by W wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+  C pw67 got CB_GETEDITSEL wp=p lp=p
+r67 C send CB_GETEDITSEL to pw67 by W wp=0 lp=0: ok=1 res=327682 err=0
+  C pw67 got CB_SETEDITSEL wp=0 lp=50002
+r67 C send CB_SETEDITSEL to pw67 by W wp=0 lp=50002: ok=1 res=5 err=0
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=8
+r67 C send WM_GETTEXTLENGTH to pw67 by A wp=0 lp=0: ok=1 res=7 err=0
+  C pw67 got LB_GETTEXTLEN wp=0 lp=0
+  C pw67 got LB_GETTEXT wp=0
+r67 C send LB_GETTEXTLEN to pw67 by A wp=0 lp=0: ok=1 res=7 err=0
+  C pw67 got CB_GETLBTEXTLEN wp=0 lp=0
+  C pw67 got CB_GETLBTEXT wp=0
+r67 C send CB_GETLBTEXTLEN to pw67 by A wp=0 lp=0: ok=1 res=7 err=0
+  C pw67 got EM_GETSEL wp=p lp=p
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=8
+  C pw67 got WM_GETTEXT cap=8
+r67 C send EM_GETSEL to pw67 by A wp=p lp=p: ok=1 res=7 err=0 w=00000002 l=00000005
+  C pw67 got EM_GETSEL wp=p lp=p
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=8
+  C pw67 got WM_GETTEXT cap=8
+r67 C send EM_GETSEL to pw67 by A wp=0 lp=0: ok=1 res=7 err=0
+  C pw67 got EM_LINELENGTH wp=2 lp=0
+r67 C send EM_LINELENGTH to pw67 by A wp=2 lp=0: ok=1 res=5 err=0
+  C pw67 got EM_LINEINDEX wp=1 lp=0
+r67 C send EM_LINEINDEX to pw67 by A wp=1 lp=0: ok=1 res=5 err=0
+  C pw67 got EM_LINEFROMCHAR wp=8 lp=0
+r67 C send EM_LINEFROMCHAR to pw67 by A wp=8 lp=0: ok=1 res=5 err=0
+  C pw67 got EM_GETLIMITTEXT wp=0 lp=0
+r67 C send EM_GETLIMITTEXT to pw67 by A wp=0 lp=0: ok=1 res=5 err=0
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=8
+  C pw67 got WM_GETTEXT cap=8
+  C pw67 got EM_SETSEL wp=2 lp=5
+r67 C send EM_SETSEL to pw67 by A wp=2 lp=5: ok=1 res=5 err=0
+  C pw67 got CB_GETEDITSEL wp=p lp=p
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=8
+  C pw67 got WM_GETTEXT cap=8
+r67 C send CB_GETEDITSEL to pw67 by A wp=p lp=p: ok=1 res=7 err=0 w=00000002 l=00000005
+  C pw67 got CB_GETEDITSEL wp=p lp=p
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=8
+  C pw67 got WM_GETTEXT cap=8
+r67 C send CB_GETEDITSEL to pw67 by A wp=0 lp=0: ok=1 res=7 err=0
+  C pw67 got CB_SETEDITSEL wp=0 lp=50002
+r67 C send CB_SETEDITSEL to pw67 by A wp=0 lp=50002: ok=1 res=5 err=0
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=8
+r67 C send WM_GETTEXTLENGTH to pa67 by W wp=0 lp=0: ok=1 res=7 err=0
+  C pa67 got LB_GETTEXTLEN wp=0 lp=0
+  C pa67 got LB_GETTEXT wp=0
+r67 C send LB_GETTEXTLEN to pa67 by W wp=0 lp=0: ok=1 res=7 err=0
+  C pa67 got CB_GETLBTEXTLEN wp=0 lp=0
+  C pa67 got CB_GETLBTEXT wp=0
+r67 C send CB_GETLBTEXTLEN to pa67 by W wp=0 lp=0: ok=1 res=7 err=0
+  C pa67 got EM_GETSEL wp=p lp=p
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=8
+  C pa67 got WM_GETTEXT cap=16
+r67 C send EM_GETSEL to pa67 by W wp=p lp=p: ok=1 res=7 err=0 w=00000002 l=00000005
+  C pa67 got EM_GETSEL wp=p lp=p
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=8
+  C pa67 got WM_GETTEXT cap=16
+r67 C send EM_GETSEL to pa67 by W wp=0 lp=0: ok=1 res=7 err=0
+  C pa67 got EM_LINELENGTH wp=2 lp=0
+r67 C send EM_LINELENGTH to pa67 by W wp=2 lp=0: ok=1 res=5 err=0
+  C pa67 got EM_LINEINDEX wp=1 lp=0
+r67 C send EM_LINEINDEX to pa67 by W wp=1 lp=0: ok=1 res=5 err=0
+  C pa67 got EM_LINEFROMCHAR wp=8 lp=0
+r67 C send EM_LINEFROMCHAR to pa67 by W wp=8 lp=0: ok=1 res=5 err=0
+  C pa67 got EM_GETLIMITTEXT wp=0 lp=0
+r67 C send EM_GETLIMITTEXT to pa67 by W wp=0 lp=0: ok=1 res=5 err=0
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=8
+  C pa67 got WM_GETTEXT cap=16
+  C pa67 got EM_SETSEL wp=2 lp=5
+r67 C send EM_SETSEL to pa67 by W wp=2 lp=5: ok=1 res=5 err=0
+  C pa67 got CB_GETEDITSEL wp=p lp=p
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=8
+  C pa67 got WM_GETTEXT cap=16
+r67 C send CB_GETEDITSEL to pa67 by W wp=p lp=p: ok=1 res=7 err=0 w=00000002 l=00000005
+  C pa67 got CB_GETEDITSEL wp=p lp=p
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=8
+  C pa67 got WM_GETTEXT cap=16
+r67 C send CB_GETEDITSEL to pa67 by W wp=0 lp=0: ok=1 res=7 err=0
+  C pa67 got CB_SETEDITSEL wp=0 lp=50002
+r67 C send CB_SETEDITSEL to pa67 by W wp=0 lp=50002: ok=1 res=5 err=0
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+r67 C send WM_GETTEXTLENGTH to pa67 by A wp=0 lp=0: ok=1 res=7 err=0
+  C pa67 got LB_GETTEXTLEN wp=0 lp=0
+r67 C send LB_GETTEXTLEN to pa67 by A wp=0 lp=0: ok=1 res=7 err=0
+  C pa67 got CB_GETLBTEXTLEN wp=0 lp=0
+r67 C send CB_GETLBTEXTLEN to pa67 by A wp=0 lp=0: ok=1 res=7 err=0
+  C pa67 got EM_GETSEL wp=p lp=p
+r67 C send EM_GETSEL to pa67 by A wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+  C pa67 got EM_GETSEL wp=p lp=p
+r67 C send EM_GETSEL to pa67 by A wp=0 lp=0: ok=1 res=327682 err=0
+  C pa67 got EM_LINELENGTH wp=2 lp=0
+r67 C send EM_LINELENGTH to pa67 by A wp=2 lp=0: ok=1 res=5 err=0
+  C pa67 got EM_LINEINDEX wp=1 lp=0
+r67 C send EM_LINEINDEX to pa67 by A wp=1 lp=0: ok=1 res=5 err=0
+  C pa67 got EM_LINEFROMCHAR wp=8 lp=0
+r67 C send EM_LINEFROMCHAR to pa67 by A wp=8 lp=0: ok=1 res=5 err=0
+  C pa67 got EM_GETLIMITTEXT wp=0 lp=0
+r67 C send EM_GETLIMITTEXT to pa67 by A wp=0 lp=0: ok=1 res=5 err=0
+  C pa67 got EM_SETSEL wp=2 lp=5
+r67 C send EM_SETSEL to pa67 by A wp=2 lp=5: ok=1 res=5 err=0
+  C pa67 got CB_GETEDITSEL wp=p lp=p
+r67 C send CB_GETEDITSEL to pa67 by A wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+  C pa67 got CB_GETEDITSEL wp=p lp=p
+r67 C send CB_GETEDITSEL to pa67 by A wp=0 lp=0: ok=1 res=327682 err=0
+  C pa67 got CB_SETEDITSEL wp=0 lp=50002
+r67 C send CB_SETEDITSEL to pa67 by A wp=0 lp=50002: ok=1 res=5 err=0
+r67 C send WM_GETTEXTLENGTH to edw67 by W wp=0 lp=0: ok=1 res=16 err=0
+r67 C send EM_GETSEL to edw67 by W wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 C send EM_GETSEL to edw67 by W wp=0 lp=0: ok=1 res=327682 err=0
+r67 C send EM_LINELENGTH to edw67 by W wp=2 lp=0: ok=1 res=7 err=0
+r67 C send EM_LINEINDEX to edw67 by W wp=1 lp=0: ok=1 res=9 err=0
+r67 C send EM_LINEFROMCHAR to edw67 by W wp=8 lp=0: ok=1 res=0 err=0
+r67 C send EM_GETLIMITTEXT to edw67 by W wp=0 lp=0: ok=1 res=30000 err=0
+r67 C send EM_SETSEL to edw67 by W wp=2 lp=5: ok=1 res=1 err=0
+r67 C own EM_GETSEL to edw67 by W wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 C own EM_SETSEL to edw67 by W wp=2 lp=5: ok=1 res=1 err=0
+r67 C send WM_GETTEXTLENGTH to edw67 by A wp=0 lp=0: ok=1 res=16 err=0
+r67 C send EM_GETSEL to edw67 by A wp=p lp=p: ok=1 res=16 err=0 w=00000002 l=00000005
+r67 C send EM_GETSEL to edw67 by A wp=0 lp=0: ok=1 res=16 err=0
+r67 C send EM_LINELENGTH to edw67 by A wp=2 lp=0: ok=1 res=7 err=0
+r67 C send EM_LINEINDEX to edw67 by A wp=1 lp=0: ok=1 res=9 err=0
+r67 C send EM_LINEFROMCHAR to edw67 by A wp=8 lp=0: ok=1 res=0 err=0
+r67 C send EM_GETLIMITTEXT to edw67 by A wp=0 lp=0: ok=1 res=30000 err=0
+r67 C send EM_SETSEL to edw67 by A wp=2 lp=5: ok=1 res=1 err=0
+r67 C own EM_GETSEL to edw67 by W wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 C own EM_SETSEL to edw67 by W wp=2 lp=5: ok=1 res=1 err=0
+r67 C send WM_GETTEXTLENGTH to eda67 by W wp=0 lp=0: ok=1 res=16 err=0
+r67 C send EM_GETSEL to eda67 by W wp=p lp=p: ok=1 res=16 err=0 w=00000002 l=00000005
+r67 C send EM_GETSEL to eda67 by W wp=0 lp=0: ok=1 res=16 err=0
+r67 C send EM_LINELENGTH to eda67 by W wp=2 lp=0: ok=1 res=7 err=0
+r67 C send EM_LINEINDEX to eda67 by W wp=1 lp=0: ok=1 res=9 err=0
+r67 C send EM_LINEFROMCHAR to eda67 by W wp=8 lp=0: ok=1 res=0 err=0
+r67 C send EM_GETLIMITTEXT to eda67 by W wp=0 lp=0: ok=1 res=30000 err=0
+r67 C send EM_SETSEL to eda67 by W wp=2 lp=5: ok=1 res=1 err=0
+r67 C own EM_GETSEL to eda67 by A wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 C own EM_SETSEL to eda67 by A wp=2 lp=5: ok=1 res=1 err=0
+r67 C send WM_GETTEXTLENGTH to eda67 by A wp=0 lp=0: ok=1 res=16 err=0
+r67 C send EM_GETSEL to eda67 by A wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 C send EM_GETSEL to eda67 by A wp=0 lp=0: ok=1 res=327682 err=0
+r67 C send EM_LINELENGTH to eda67 by A wp=2 lp=0: ok=1 res=7 err=0
+r67 C send EM_LINEINDEX to eda67 by A wp=1 lp=0: ok=1 res=9 err=0
+r67 C send EM_LINEFROMCHAR to eda67 by A wp=8 lp=0: ok=1 res=0 err=0
+r67 C send EM_GETLIMITTEXT to eda67 by A wp=0 lp=0: ok=1 res=30000 err=0
+r67 C send EM_SETSEL to eda67 by A wp=2 lp=5: ok=1 res=1 err=0
+r67 C own EM_GETSEL to eda67 by A wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 C own EM_SETSEL to eda67 by A wp=2 lp=5: ok=1 res=1 err=0
+r67 C send WM_GETTEXTLENGTH to lbw67 by W wp=0 lp=0: ok=1 res=0 err=0
+r67 C send LB_GETTEXTLEN to lbw67 by W wp=0 lp=0: ok=1 res=7 err=0
+r67 C send WM_GETTEXTLENGTH to lbw67 by A wp=0 lp=0: ok=1 res=0 err=0
+r67 C send LB_GETTEXTLEN to lbw67 by A wp=0 lp=0: ok=1 res=7 err=0
+r67 C send WM_GETTEXTLENGTH to lba67 by W wp=0 lp=0: ok=1 res=0 err=0
+r67 C send LB_GETTEXTLEN to lba67 by W wp=0 lp=0: ok=1 res=7 err=0
+r67 C send WM_GETTEXTLENGTH to lba67 by A wp=0 lp=0: ok=1 res=0 err=0
+r67 C send LB_GETTEXTLEN to lba67 by A wp=0 lp=0: ok=1 res=7 err=0
+r67 C send WM_GETTEXTLENGTH to cbw67 by W wp=0 lp=0: ok=1 res=7 err=0
+r67 C send CB_GETLBTEXTLEN to cbw67 by W wp=0 lp=0: ok=1 res=7 err=0
+r67 C send CB_GETEDITSEL to cbw67 by W wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 C send CB_GETEDITSEL to cbw67 by W wp=0 lp=0: ok=1 res=327682 err=0
+r67 C send CB_SETEDITSEL to cbw67 by W wp=0 lp=50002: ok=1 res=1 err=0
+r67 C own CB_GETEDITSEL to cbw67 by W wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 C own CB_SETEDITSEL to cbw67 by W wp=0 lp=50002: ok=1 res=1 err=0
+r67 C send WM_GETTEXTLENGTH to cbw67 by A wp=0 lp=0: ok=1 res=7 err=0
+r67 C send CB_GETLBTEXTLEN to cbw67 by A wp=0 lp=0: ok=1 res=7 err=0
+r67 C send CB_GETEDITSEL to cbw67 by A wp=p lp=p: ok=1 res=7 err=0 w=00000002 l=00000005
+r67 C send CB_GETEDITSEL to cbw67 by A wp=0 lp=0: ok=1 res=7 err=0
+r67 C send CB_SETEDITSEL to cbw67 by A wp=0 lp=50002: ok=1 res=1 err=0
+r67 C own CB_GETEDITSEL to cbw67 by W wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 C own CB_SETEDITSEL to cbw67 by W wp=0 lp=50002: ok=1 res=1 err=0
+r67 C send WM_GETTEXTLENGTH to cba67 by W wp=0 lp=0: ok=1 res=7 err=0
+r67 C send CB_GETLBTEXTLEN to cba67 by W wp=0 lp=0: ok=1 res=7 err=0
+r67 C send CB_GETEDITSEL to cba67 by W wp=p lp=p: ok=1 res=7 err=0 w=00000002 l=00000005
+r67 C send CB_GETEDITSEL to cba67 by W wp=0 lp=0: ok=1 res=7 err=0
+r67 C send CB_SETEDITSEL to cba67 by W wp=0 lp=50002: ok=1 res=1 err=0
+r67 C own CB_GETEDITSEL to cba67 by A wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 C own CB_SETEDITSEL to cba67 by A wp=0 lp=50002: ok=1 res=1 err=0
+r67 C send WM_GETTEXTLENGTH to cba67 by A wp=0 lp=0: ok=1 res=7 err=0
+r67 C send CB_GETLBTEXTLEN to cba67 by A wp=0 lp=0: ok=1 res=7 err=0
+r67 C send CB_GETEDITSEL to cba67 by A wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 C send CB_GETEDITSEL to cba67 by A wp=0 lp=0: ok=1 res=327682 err=0
+r67 C send CB_SETEDITSEL to cba67 by A wp=0 lp=50002: ok=1 res=1 err=0
+r67 C own CB_GETEDITSEL to cba67 by A wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 C own CB_SETEDITSEL to cba67 by A wp=0 lp=50002: ok=1 res=1 err=0
+r67 C fill 2 acp=1252 wlen=5 alen=5 a="??? z" edit alen=12
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+r67 C send WM_GETTEXTLENGTH to pw67 by W wp=0 lp=0: ok=1 res=5 err=0
+  C pw67 got LB_GETTEXTLEN wp=0 lp=0
+r67 C send LB_GETTEXTLEN to pw67 by W wp=0 lp=0: ok=1 res=5 err=0
+  C pw67 got CB_GETLBTEXTLEN wp=0 lp=0
+r67 C send CB_GETLBTEXTLEN to pw67 by W wp=0 lp=0: ok=1 res=5 err=0
+  C pw67 got EM_GETSEL wp=p lp=p
+r67 C send EM_GETSEL to pw67 by W wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+  C pw67 got EM_GETSEL wp=p lp=p
+r67 C send EM_GETSEL to pw67 by W wp=0 lp=0: ok=1 res=327682 err=0
+  C pw67 got EM_LINELENGTH wp=2 lp=0
+r67 C send EM_LINELENGTH to pw67 by W wp=2 lp=0: ok=1 res=5 err=0
+  C pw67 got EM_LINEINDEX wp=1 lp=0
+r67 C send EM_LINEINDEX to pw67 by W wp=1 lp=0: ok=1 res=5 err=0
+  C pw67 got EM_LINEFROMCHAR wp=8 lp=0
+r67 C send EM_LINEFROMCHAR to pw67 by W wp=8 lp=0: ok=1 res=5 err=0
+  C pw67 got EM_GETLIMITTEXT wp=0 lp=0
+r67 C send EM_GETLIMITTEXT to pw67 by W wp=0 lp=0: ok=1 res=5 err=0
+  C pw67 got EM_SETSEL wp=2 lp=5
+r67 C send EM_SETSEL to pw67 by W wp=2 lp=5: ok=1 res=5 err=0
+  C pw67 got CB_GETEDITSEL wp=p lp=p
+r67 C send CB_GETEDITSEL to pw67 by W wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+  C pw67 got CB_GETEDITSEL wp=p lp=p
+r67 C send CB_GETEDITSEL to pw67 by W wp=0 lp=0: ok=1 res=327682 err=0
+  C pw67 got CB_SETEDITSEL wp=0 lp=50002
+r67 C send CB_SETEDITSEL to pw67 by W wp=0 lp=50002: ok=1 res=5 err=0
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=6
+r67 C send WM_GETTEXTLENGTH to pw67 by A wp=0 lp=0: ok=1 res=5 err=0
+  C pw67 got LB_GETTEXTLEN wp=0 lp=0
+  C pw67 got LB_GETTEXT wp=0
+r67 C send LB_GETTEXTLEN to pw67 by A wp=0 lp=0: ok=1 res=5 err=0
+  C pw67 got CB_GETLBTEXTLEN wp=0 lp=0
+  C pw67 got CB_GETLBTEXT wp=0
+r67 C send CB_GETLBTEXTLEN to pw67 by A wp=0 lp=0: ok=1 res=5 err=0
+  C pw67 got EM_GETSEL wp=p lp=p
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=6
+  C pw67 got WM_GETTEXT cap=6
+r67 C send EM_GETSEL to pw67 by A wp=p lp=p: ok=1 res=5 err=0 w=00000002 l=00000005
+  C pw67 got EM_GETSEL wp=p lp=p
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=6
+  C pw67 got WM_GETTEXT cap=6
+r67 C send EM_GETSEL to pw67 by A wp=0 lp=0: ok=1 res=5 err=0
+  C pw67 got EM_LINELENGTH wp=2 lp=0
+r67 C send EM_LINELENGTH to pw67 by A wp=2 lp=0: ok=1 res=5 err=0
+  C pw67 got EM_LINEINDEX wp=1 lp=0
+r67 C send EM_LINEINDEX to pw67 by A wp=1 lp=0: ok=1 res=5 err=0
+  C pw67 got EM_LINEFROMCHAR wp=8 lp=0
+r67 C send EM_LINEFROMCHAR to pw67 by A wp=8 lp=0: ok=1 res=5 err=0
+  C pw67 got EM_GETLIMITTEXT wp=0 lp=0
+r67 C send EM_GETLIMITTEXT to pw67 by A wp=0 lp=0: ok=1 res=5 err=0
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=6
+  C pw67 got WM_GETTEXT cap=6
+  C pw67 got EM_SETSEL wp=2 lp=5
+r67 C send EM_SETSEL to pw67 by A wp=2 lp=5: ok=1 res=5 err=0
+  C pw67 got CB_GETEDITSEL wp=p lp=p
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=6
+  C pw67 got WM_GETTEXT cap=6
+r67 C send CB_GETEDITSEL to pw67 by A wp=p lp=p: ok=1 res=5 err=0 w=00000002 l=00000005
+  C pw67 got CB_GETEDITSEL wp=p lp=p
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=6
+  C pw67 got WM_GETTEXT cap=6
+r67 C send CB_GETEDITSEL to pw67 by A wp=0 lp=0: ok=1 res=5 err=0
+  C pw67 got CB_SETEDITSEL wp=0 lp=50002
+r67 C send CB_SETEDITSEL to pw67 by A wp=0 lp=50002: ok=1 res=5 err=0
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=6
+r67 C send WM_GETTEXTLENGTH to pa67 by W wp=0 lp=0: ok=1 res=5 err=0
+  C pa67 got LB_GETTEXTLEN wp=0 lp=0
+  C pa67 got LB_GETTEXT wp=0
+r67 C send LB_GETTEXTLEN to pa67 by W wp=0 lp=0: ok=1 res=5 err=0
+  C pa67 got CB_GETLBTEXTLEN wp=0 lp=0
+  C pa67 got CB_GETLBTEXT wp=0
+r67 C send CB_GETLBTEXTLEN to pa67 by W wp=0 lp=0: ok=1 res=5 err=0
+  C pa67 got EM_GETSEL wp=p lp=p
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=6
+  C pa67 got WM_GETTEXT cap=12
+r67 C send EM_GETSEL to pa67 by W wp=p lp=p: ok=1 res=5 err=0 w=00000002 l=00000005
+  C pa67 got EM_GETSEL wp=p lp=p
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=6
+  C pa67 got WM_GETTEXT cap=12
+r67 C send EM_GETSEL to pa67 by W wp=0 lp=0: ok=1 res=5 err=0
+  C pa67 got EM_LINELENGTH wp=2 lp=0
+r67 C send EM_LINELENGTH to pa67 by W wp=2 lp=0: ok=1 res=5 err=0
+  C pa67 got EM_LINEINDEX wp=1 lp=0
+r67 C send EM_LINEINDEX to pa67 by W wp=1 lp=0: ok=1 res=5 err=0
+  C pa67 got EM_LINEFROMCHAR wp=8 lp=0
+r67 C send EM_LINEFROMCHAR to pa67 by W wp=8 lp=0: ok=1 res=5 err=0
+  C pa67 got EM_GETLIMITTEXT wp=0 lp=0
+r67 C send EM_GETLIMITTEXT to pa67 by W wp=0 lp=0: ok=1 res=5 err=0
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=6
+  C pa67 got WM_GETTEXT cap=12
+  C pa67 got EM_SETSEL wp=2 lp=5
+r67 C send EM_SETSEL to pa67 by W wp=2 lp=5: ok=1 res=5 err=0
+  C pa67 got CB_GETEDITSEL wp=p lp=p
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=6
+  C pa67 got WM_GETTEXT cap=12
+r67 C send CB_GETEDITSEL to pa67 by W wp=p lp=p: ok=1 res=5 err=0 w=00000002 l=00000005
+  C pa67 got CB_GETEDITSEL wp=p lp=p
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=6
+  C pa67 got WM_GETTEXT cap=12
+r67 C send CB_GETEDITSEL to pa67 by W wp=0 lp=0: ok=1 res=5 err=0
+  C pa67 got CB_SETEDITSEL wp=0 lp=50002
+r67 C send CB_SETEDITSEL to pa67 by W wp=0 lp=50002: ok=1 res=5 err=0
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+r67 C send WM_GETTEXTLENGTH to pa67 by A wp=0 lp=0: ok=1 res=5 err=0
+  C pa67 got LB_GETTEXTLEN wp=0 lp=0
+r67 C send LB_GETTEXTLEN to pa67 by A wp=0 lp=0: ok=1 res=5 err=0
+  C pa67 got CB_GETLBTEXTLEN wp=0 lp=0
+r67 C send CB_GETLBTEXTLEN to pa67 by A wp=0 lp=0: ok=1 res=5 err=0
+  C pa67 got EM_GETSEL wp=p lp=p
+r67 C send EM_GETSEL to pa67 by A wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+  C pa67 got EM_GETSEL wp=p lp=p
+r67 C send EM_GETSEL to pa67 by A wp=0 lp=0: ok=1 res=327682 err=0
+  C pa67 got EM_LINELENGTH wp=2 lp=0
+r67 C send EM_LINELENGTH to pa67 by A wp=2 lp=0: ok=1 res=5 err=0
+  C pa67 got EM_LINEINDEX wp=1 lp=0
+r67 C send EM_LINEINDEX to pa67 by A wp=1 lp=0: ok=1 res=5 err=0
+  C pa67 got EM_LINEFROMCHAR wp=8 lp=0
+r67 C send EM_LINEFROMCHAR to pa67 by A wp=8 lp=0: ok=1 res=5 err=0
+  C pa67 got EM_GETLIMITTEXT wp=0 lp=0
+r67 C send EM_GETLIMITTEXT to pa67 by A wp=0 lp=0: ok=1 res=5 err=0
+  C pa67 got EM_SETSEL wp=2 lp=5
+r67 C send EM_SETSEL to pa67 by A wp=2 lp=5: ok=1 res=5 err=0
+  C pa67 got CB_GETEDITSEL wp=p lp=p
+r67 C send CB_GETEDITSEL to pa67 by A wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+  C pa67 got CB_GETEDITSEL wp=p lp=p
+r67 C send CB_GETEDITSEL to pa67 by A wp=0 lp=0: ok=1 res=327682 err=0
+  C pa67 got CB_SETEDITSEL wp=0 lp=50002
+r67 C send CB_SETEDITSEL to pa67 by A wp=0 lp=50002: ok=1 res=5 err=0
+r67 C send WM_GETTEXTLENGTH to edw67 by W wp=0 lp=0: ok=1 res=12 err=0
+r67 C send EM_GETSEL to edw67 by W wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 C send EM_GETSEL to edw67 by W wp=0 lp=0: ok=1 res=327682 err=0
+r67 C send EM_LINELENGTH to edw67 by W wp=2 lp=0: ok=1 res=5 err=0
+r67 C send EM_LINEINDEX to edw67 by W wp=1 lp=0: ok=1 res=7 err=0
+r67 C send EM_LINEFROMCHAR to edw67 by W wp=8 lp=0: ok=1 res=1 err=0
+r67 C send EM_GETLIMITTEXT to edw67 by W wp=0 lp=0: ok=1 res=30000 err=0
+r67 C send EM_SETSEL to edw67 by W wp=2 lp=5: ok=1 res=1 err=0
+r67 C own EM_GETSEL to edw67 by W wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 C own EM_SETSEL to edw67 by W wp=2 lp=5: ok=1 res=1 err=0
+r67 C send WM_GETTEXTLENGTH to edw67 by A wp=0 lp=0: ok=1 res=12 err=0
+r67 C send EM_GETSEL to edw67 by A wp=p lp=p: ok=1 res=12 err=0 w=00000002 l=00000005
+r67 C send EM_GETSEL to edw67 by A wp=0 lp=0: ok=1 res=12 err=0
+r67 C send EM_LINELENGTH to edw67 by A wp=2 lp=0: ok=1 res=5 err=0
+r67 C send EM_LINEINDEX to edw67 by A wp=1 lp=0: ok=1 res=7 err=0
+r67 C send EM_LINEFROMCHAR to edw67 by A wp=8 lp=0: ok=1 res=1 err=0
+r67 C send EM_GETLIMITTEXT to edw67 by A wp=0 lp=0: ok=1 res=30000 err=0
+r67 C send EM_SETSEL to edw67 by A wp=2 lp=5: ok=1 res=1 err=0
+r67 C own EM_GETSEL to edw67 by W wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 C own EM_SETSEL to edw67 by W wp=2 lp=5: ok=1 res=1 err=0
+r67 C send WM_GETTEXTLENGTH to eda67 by W wp=0 lp=0: ok=1 res=12 err=0
+r67 C send EM_GETSEL to eda67 by W wp=p lp=p: ok=1 res=12 err=0 w=00000002 l=00000005
+r67 C send EM_GETSEL to eda67 by W wp=0 lp=0: ok=1 res=12 err=0
+r67 C send EM_LINELENGTH to eda67 by W wp=2 lp=0: ok=1 res=5 err=0
+r67 C send EM_LINEINDEX to eda67 by W wp=1 lp=0: ok=1 res=7 err=0
+r67 C send EM_LINEFROMCHAR to eda67 by W wp=8 lp=0: ok=1 res=1 err=0
+r67 C send EM_GETLIMITTEXT to eda67 by W wp=0 lp=0: ok=1 res=30000 err=0
+r67 C send EM_SETSEL to eda67 by W wp=2 lp=5: ok=1 res=1 err=0
+r67 C own EM_GETSEL to eda67 by A wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 C own EM_SETSEL to eda67 by A wp=2 lp=5: ok=1 res=1 err=0
+r67 C send WM_GETTEXTLENGTH to eda67 by A wp=0 lp=0: ok=1 res=12 err=0
+r67 C send EM_GETSEL to eda67 by A wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 C send EM_GETSEL to eda67 by A wp=0 lp=0: ok=1 res=327682 err=0
+r67 C send EM_LINELENGTH to eda67 by A wp=2 lp=0: ok=1 res=5 err=0
+r67 C send EM_LINEINDEX to eda67 by A wp=1 lp=0: ok=1 res=7 err=0
+r67 C send EM_LINEFROMCHAR to eda67 by A wp=8 lp=0: ok=1 res=1 err=0
+r67 C send EM_GETLIMITTEXT to eda67 by A wp=0 lp=0: ok=1 res=30000 err=0
+r67 C send EM_SETSEL to eda67 by A wp=2 lp=5: ok=1 res=1 err=0
+r67 C own EM_GETSEL to eda67 by A wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 C own EM_SETSEL to eda67 by A wp=2 lp=5: ok=1 res=1 err=0
+r67 C send WM_GETTEXTLENGTH to lbw67 by W wp=0 lp=0: ok=1 res=0 err=0
+r67 C send LB_GETTEXTLEN to lbw67 by W wp=0 lp=0: ok=1 res=5 err=0
+r67 C send WM_GETTEXTLENGTH to lbw67 by A wp=0 lp=0: ok=1 res=0 err=0
+r67 C send LB_GETTEXTLEN to lbw67 by A wp=0 lp=0: ok=1 res=5 err=0
+r67 C send WM_GETTEXTLENGTH to lba67 by W wp=0 lp=0: ok=1 res=0 err=0
+r67 C send LB_GETTEXTLEN to lba67 by W wp=0 lp=0: ok=1 res=5 err=0
+r67 C send WM_GETTEXTLENGTH to lba67 by A wp=0 lp=0: ok=1 res=0 err=0
+r67 C send LB_GETTEXTLEN to lba67 by A wp=0 lp=0: ok=1 res=5 err=0
+r67 C send WM_GETTEXTLENGTH to cbw67 by W wp=0 lp=0: ok=1 res=5 err=0
+r67 C send CB_GETLBTEXTLEN to cbw67 by W wp=0 lp=0: ok=1 res=5 err=0
+r67 C send CB_GETEDITSEL to cbw67 by W wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 C send CB_GETEDITSEL to cbw67 by W wp=0 lp=0: ok=1 res=327682 err=0
+r67 C send CB_SETEDITSEL to cbw67 by W wp=0 lp=50002: ok=1 res=1 err=0
+r67 C own CB_GETEDITSEL to cbw67 by W wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 C own CB_SETEDITSEL to cbw67 by W wp=0 lp=50002: ok=1 res=1 err=0
+r67 C send WM_GETTEXTLENGTH to cbw67 by A wp=0 lp=0: ok=1 res=5 err=0
+r67 C send CB_GETLBTEXTLEN to cbw67 by A wp=0 lp=0: ok=1 res=5 err=0
+r67 C send CB_GETEDITSEL to cbw67 by A wp=p lp=p: ok=1 res=5 err=0 w=00000002 l=00000005
+r67 C send CB_GETEDITSEL to cbw67 by A wp=0 lp=0: ok=1 res=5 err=0
+r67 C send CB_SETEDITSEL to cbw67 by A wp=0 lp=50002: ok=1 res=1 err=0
+r67 C own CB_GETEDITSEL to cbw67 by W wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 C own CB_SETEDITSEL to cbw67 by W wp=0 lp=50002: ok=1 res=1 err=0
+r67 C send WM_GETTEXTLENGTH to cba67 by W wp=0 lp=0: ok=1 res=5 err=0
+r67 C send CB_GETLBTEXTLEN to cba67 by W wp=0 lp=0: ok=1 res=5 err=0
+r67 C send CB_GETEDITSEL to cba67 by W wp=p lp=p: ok=1 res=5 err=0 w=00000002 l=00000005
+r67 C send CB_GETEDITSEL to cba67 by W wp=0 lp=0: ok=1 res=5 err=0
+r67 C send CB_SETEDITSEL to cba67 by W wp=0 lp=50002: ok=1 res=1 err=0
+r67 C own CB_GETEDITSEL to cba67 by A wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 C own CB_SETEDITSEL to cba67 by A wp=0 lp=50002: ok=1 res=1 err=0
+r67 C send WM_GETTEXTLENGTH to cba67 by A wp=0 lp=0: ok=1 res=5 err=0
+r67 C send CB_GETLBTEXTLEN to cba67 by A wp=0 lp=0: ok=1 res=5 err=0
+r67 C send CB_GETEDITSEL to cba67 by A wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 C send CB_GETEDITSEL to cba67 by A wp=0 lp=0: ok=1 res=327682 err=0
+r67 C send CB_SETEDITSEL to cba67 by A wp=0 lp=50002: ok=1 res=1 err=0
+r67 C own CB_GETEDITSEL to cba67 by A wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 C own CB_SETEDITSEL to cba67 by A wp=0 lp=50002: ok=1 res=1 err=0
+r67 C fill 3 acp=1252 wlen=6 alen=6 a="A??B\xe9Z" edit alen=14
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+r67 C send WM_GETTEXTLENGTH to pw67 by W wp=0 lp=0: ok=1 res=6 err=0
+  C pw67 got LB_GETTEXTLEN wp=0 lp=0
+r67 C send LB_GETTEXTLEN to pw67 by W wp=0 lp=0: ok=1 res=6 err=0
+  C pw67 got CB_GETLBTEXTLEN wp=0 lp=0
+r67 C send CB_GETLBTEXTLEN to pw67 by W wp=0 lp=0: ok=1 res=6 err=0
+  C pw67 got EM_GETSEL wp=p lp=p
+r67 C send EM_GETSEL to pw67 by W wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+  C pw67 got EM_GETSEL wp=p lp=p
+r67 C send EM_GETSEL to pw67 by W wp=0 lp=0: ok=1 res=327682 err=0
+  C pw67 got EM_LINELENGTH wp=2 lp=0
+r67 C send EM_LINELENGTH to pw67 by W wp=2 lp=0: ok=1 res=5 err=0
+  C pw67 got EM_LINEINDEX wp=1 lp=0
+r67 C send EM_LINEINDEX to pw67 by W wp=1 lp=0: ok=1 res=5 err=0
+  C pw67 got EM_LINEFROMCHAR wp=8 lp=0
+r67 C send EM_LINEFROMCHAR to pw67 by W wp=8 lp=0: ok=1 res=5 err=0
+  C pw67 got EM_GETLIMITTEXT wp=0 lp=0
+r67 C send EM_GETLIMITTEXT to pw67 by W wp=0 lp=0: ok=1 res=5 err=0
+  C pw67 got EM_SETSEL wp=2 lp=5
+r67 C send EM_SETSEL to pw67 by W wp=2 lp=5: ok=1 res=5 err=0
+  C pw67 got CB_GETEDITSEL wp=p lp=p
+r67 C send CB_GETEDITSEL to pw67 by W wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+  C pw67 got CB_GETEDITSEL wp=p lp=p
+r67 C send CB_GETEDITSEL to pw67 by W wp=0 lp=0: ok=1 res=327682 err=0
+  C pw67 got CB_SETEDITSEL wp=0 lp=50002
+r67 C send CB_SETEDITSEL to pw67 by W wp=0 lp=50002: ok=1 res=5 err=0
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=7
+r67 C send WM_GETTEXTLENGTH to pw67 by A wp=0 lp=0: ok=1 res=6 err=0
+  C pw67 got LB_GETTEXTLEN wp=0 lp=0
+  C pw67 got LB_GETTEXT wp=0
+r67 C send LB_GETTEXTLEN to pw67 by A wp=0 lp=0: ok=1 res=6 err=0
+  C pw67 got CB_GETLBTEXTLEN wp=0 lp=0
+  C pw67 got CB_GETLBTEXT wp=0
+r67 C send CB_GETLBTEXTLEN to pw67 by A wp=0 lp=0: ok=1 res=6 err=0
+  C pw67 got EM_GETSEL wp=p lp=p
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=7
+  C pw67 got WM_GETTEXT cap=7
+r67 C send EM_GETSEL to pw67 by A wp=p lp=p: ok=1 res=6 err=0 w=00000002 l=00000005
+  C pw67 got EM_GETSEL wp=p lp=p
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=7
+  C pw67 got WM_GETTEXT cap=7
+r67 C send EM_GETSEL to pw67 by A wp=0 lp=0: ok=1 res=6 err=0
+  C pw67 got EM_LINELENGTH wp=2 lp=0
+r67 C send EM_LINELENGTH to pw67 by A wp=2 lp=0: ok=1 res=5 err=0
+  C pw67 got EM_LINEINDEX wp=1 lp=0
+r67 C send EM_LINEINDEX to pw67 by A wp=1 lp=0: ok=1 res=5 err=0
+  C pw67 got EM_LINEFROMCHAR wp=8 lp=0
+r67 C send EM_LINEFROMCHAR to pw67 by A wp=8 lp=0: ok=1 res=5 err=0
+  C pw67 got EM_GETLIMITTEXT wp=0 lp=0
+r67 C send EM_GETLIMITTEXT to pw67 by A wp=0 lp=0: ok=1 res=5 err=0
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=7
+  C pw67 got WM_GETTEXT cap=7
+  C pw67 got EM_SETSEL wp=2 lp=5
+r67 C send EM_SETSEL to pw67 by A wp=2 lp=5: ok=1 res=5 err=0
+  C pw67 got CB_GETEDITSEL wp=p lp=p
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=7
+  C pw67 got WM_GETTEXT cap=7
+r67 C send CB_GETEDITSEL to pw67 by A wp=p lp=p: ok=1 res=6 err=0 w=00000002 l=00000005
+  C pw67 got CB_GETEDITSEL wp=p lp=p
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=7
+  C pw67 got WM_GETTEXT cap=7
+r67 C send CB_GETEDITSEL to pw67 by A wp=0 lp=0: ok=1 res=6 err=0
+  C pw67 got CB_SETEDITSEL wp=0 lp=50002
+r67 C send CB_SETEDITSEL to pw67 by A wp=0 lp=50002: ok=1 res=5 err=0
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=7
+r67 C send WM_GETTEXTLENGTH to pa67 by W wp=0 lp=0: ok=1 res=6 err=0
+  C pa67 got LB_GETTEXTLEN wp=0 lp=0
+  C pa67 got LB_GETTEXT wp=0
+r67 C send LB_GETTEXTLEN to pa67 by W wp=0 lp=0: ok=1 res=6 err=0
+  C pa67 got CB_GETLBTEXTLEN wp=0 lp=0
+  C pa67 got CB_GETLBTEXT wp=0
+r67 C send CB_GETLBTEXTLEN to pa67 by W wp=0 lp=0: ok=1 res=6 err=0
+  C pa67 got EM_GETSEL wp=p lp=p
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=7
+  C pa67 got WM_GETTEXT cap=14
+r67 C send EM_GETSEL to pa67 by W wp=p lp=p: ok=1 res=6 err=0 w=00000002 l=00000005
+  C pa67 got EM_GETSEL wp=p lp=p
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=7
+  C pa67 got WM_GETTEXT cap=14
+r67 C send EM_GETSEL to pa67 by W wp=0 lp=0: ok=1 res=6 err=0
+  C pa67 got EM_LINELENGTH wp=2 lp=0
+r67 C send EM_LINELENGTH to pa67 by W wp=2 lp=0: ok=1 res=5 err=0
+  C pa67 got EM_LINEINDEX wp=1 lp=0
+r67 C send EM_LINEINDEX to pa67 by W wp=1 lp=0: ok=1 res=5 err=0
+  C pa67 got EM_LINEFROMCHAR wp=8 lp=0
+r67 C send EM_LINEFROMCHAR to pa67 by W wp=8 lp=0: ok=1 res=5 err=0
+  C pa67 got EM_GETLIMITTEXT wp=0 lp=0
+r67 C send EM_GETLIMITTEXT to pa67 by W wp=0 lp=0: ok=1 res=5 err=0
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=7
+  C pa67 got WM_GETTEXT cap=14
+  C pa67 got EM_SETSEL wp=2 lp=5
+r67 C send EM_SETSEL to pa67 by W wp=2 lp=5: ok=1 res=5 err=0
+  C pa67 got CB_GETEDITSEL wp=p lp=p
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=7
+  C pa67 got WM_GETTEXT cap=14
+r67 C send CB_GETEDITSEL to pa67 by W wp=p lp=p: ok=1 res=6 err=0 w=00000002 l=00000005
+  C pa67 got CB_GETEDITSEL wp=p lp=p
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=7
+  C pa67 got WM_GETTEXT cap=14
+r67 C send CB_GETEDITSEL to pa67 by W wp=0 lp=0: ok=1 res=6 err=0
+  C pa67 got CB_SETEDITSEL wp=0 lp=50002
+r67 C send CB_SETEDITSEL to pa67 by W wp=0 lp=50002: ok=1 res=5 err=0
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+r67 C send WM_GETTEXTLENGTH to pa67 by A wp=0 lp=0: ok=1 res=6 err=0
+  C pa67 got LB_GETTEXTLEN wp=0 lp=0
+r67 C send LB_GETTEXTLEN to pa67 by A wp=0 lp=0: ok=1 res=6 err=0
+  C pa67 got CB_GETLBTEXTLEN wp=0 lp=0
+r67 C send CB_GETLBTEXTLEN to pa67 by A wp=0 lp=0: ok=1 res=6 err=0
+  C pa67 got EM_GETSEL wp=p lp=p
+r67 C send EM_GETSEL to pa67 by A wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+  C pa67 got EM_GETSEL wp=p lp=p
+r67 C send EM_GETSEL to pa67 by A wp=0 lp=0: ok=1 res=327682 err=0
+  C pa67 got EM_LINELENGTH wp=2 lp=0
+r67 C send EM_LINELENGTH to pa67 by A wp=2 lp=0: ok=1 res=5 err=0
+  C pa67 got EM_LINEINDEX wp=1 lp=0
+r67 C send EM_LINEINDEX to pa67 by A wp=1 lp=0: ok=1 res=5 err=0
+  C pa67 got EM_LINEFROMCHAR wp=8 lp=0
+r67 C send EM_LINEFROMCHAR to pa67 by A wp=8 lp=0: ok=1 res=5 err=0
+  C pa67 got EM_GETLIMITTEXT wp=0 lp=0
+r67 C send EM_GETLIMITTEXT to pa67 by A wp=0 lp=0: ok=1 res=5 err=0
+  C pa67 got EM_SETSEL wp=2 lp=5
+r67 C send EM_SETSEL to pa67 by A wp=2 lp=5: ok=1 res=5 err=0
+  C pa67 got CB_GETEDITSEL wp=p lp=p
+r67 C send CB_GETEDITSEL to pa67 by A wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+  C pa67 got CB_GETEDITSEL wp=p lp=p
+r67 C send CB_GETEDITSEL to pa67 by A wp=0 lp=0: ok=1 res=327682 err=0
+  C pa67 got CB_SETEDITSEL wp=0 lp=50002
+r67 C send CB_SETEDITSEL to pa67 by A wp=0 lp=50002: ok=1 res=5 err=0
+r67 C send WM_GETTEXTLENGTH to edw67 by W wp=0 lp=0: ok=1 res=14 err=0
+r67 C send EM_GETSEL to edw67 by W wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 C send EM_GETSEL to edw67 by W wp=0 lp=0: ok=1 res=327682 err=0
+r67 C send EM_LINELENGTH to edw67 by W wp=2 lp=0: ok=1 res=6 err=0
+r67 C send EM_LINEINDEX to edw67 by W wp=1 lp=0: ok=1 res=8 err=0
+r67 C send EM_LINEFROMCHAR to edw67 by W wp=8 lp=0: ok=1 res=1 err=0
+r67 C send EM_GETLIMITTEXT to edw67 by W wp=0 lp=0: ok=1 res=30000 err=0
+r67 C send EM_SETSEL to edw67 by W wp=2 lp=5: ok=1 res=1 err=0
+r67 C own EM_GETSEL to edw67 by W wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 C own EM_SETSEL to edw67 by W wp=2 lp=5: ok=1 res=1 err=0
+r67 C send WM_GETTEXTLENGTH to edw67 by A wp=0 lp=0: ok=1 res=14 err=0
+r67 C send EM_GETSEL to edw67 by A wp=p lp=p: ok=1 res=14 err=0 w=00000002 l=00000005
+r67 C send EM_GETSEL to edw67 by A wp=0 lp=0: ok=1 res=14 err=0
+r67 C send EM_LINELENGTH to edw67 by A wp=2 lp=0: ok=1 res=6 err=0
+r67 C send EM_LINEINDEX to edw67 by A wp=1 lp=0: ok=1 res=8 err=0
+r67 C send EM_LINEFROMCHAR to edw67 by A wp=8 lp=0: ok=1 res=1 err=0
+r67 C send EM_GETLIMITTEXT to edw67 by A wp=0 lp=0: ok=1 res=30000 err=0
+r67 C send EM_SETSEL to edw67 by A wp=2 lp=5: ok=1 res=1 err=0
+r67 C own EM_GETSEL to edw67 by W wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 C own EM_SETSEL to edw67 by W wp=2 lp=5: ok=1 res=1 err=0
+r67 C send WM_GETTEXTLENGTH to eda67 by W wp=0 lp=0: ok=1 res=14 err=0
+r67 C send EM_GETSEL to eda67 by W wp=p lp=p: ok=1 res=14 err=0 w=00000002 l=00000005
+r67 C send EM_GETSEL to eda67 by W wp=0 lp=0: ok=1 res=14 err=0
+r67 C send EM_LINELENGTH to eda67 by W wp=2 lp=0: ok=1 res=6 err=0
+r67 C send EM_LINEINDEX to eda67 by W wp=1 lp=0: ok=1 res=8 err=0
+r67 C send EM_LINEFROMCHAR to eda67 by W wp=8 lp=0: ok=1 res=1 err=0
+r67 C send EM_GETLIMITTEXT to eda67 by W wp=0 lp=0: ok=1 res=30000 err=0
+r67 C send EM_SETSEL to eda67 by W wp=2 lp=5: ok=1 res=1 err=0
+r67 C own EM_GETSEL to eda67 by A wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 C own EM_SETSEL to eda67 by A wp=2 lp=5: ok=1 res=1 err=0
+r67 C send WM_GETTEXTLENGTH to eda67 by A wp=0 lp=0: ok=1 res=14 err=0
+r67 C send EM_GETSEL to eda67 by A wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 C send EM_GETSEL to eda67 by A wp=0 lp=0: ok=1 res=327682 err=0
+r67 C send EM_LINELENGTH to eda67 by A wp=2 lp=0: ok=1 res=6 err=0
+r67 C send EM_LINEINDEX to eda67 by A wp=1 lp=0: ok=1 res=8 err=0
+r67 C send EM_LINEFROMCHAR to eda67 by A wp=8 lp=0: ok=1 res=1 err=0
+r67 C send EM_GETLIMITTEXT to eda67 by A wp=0 lp=0: ok=1 res=30000 err=0
+r67 C send EM_SETSEL to eda67 by A wp=2 lp=5: ok=1 res=1 err=0
+r67 C own EM_GETSEL to eda67 by A wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 C own EM_SETSEL to eda67 by A wp=2 lp=5: ok=1 res=1 err=0
+r67 C send WM_GETTEXTLENGTH to lbw67 by W wp=0 lp=0: ok=1 res=0 err=0
+r67 C send LB_GETTEXTLEN to lbw67 by W wp=0 lp=0: ok=1 res=6 err=0
+r67 C send WM_GETTEXTLENGTH to lbw67 by A wp=0 lp=0: ok=1 res=0 err=0
+r67 C send LB_GETTEXTLEN to lbw67 by A wp=0 lp=0: ok=1 res=6 err=0
+r67 C send WM_GETTEXTLENGTH to lba67 by W wp=0 lp=0: ok=1 res=0 err=0
+r67 C send LB_GETTEXTLEN to lba67 by W wp=0 lp=0: ok=1 res=6 err=0
+r67 C send WM_GETTEXTLENGTH to lba67 by A wp=0 lp=0: ok=1 res=0 err=0
+r67 C send LB_GETTEXTLEN to lba67 by A wp=0 lp=0: ok=1 res=6 err=0
+r67 C send WM_GETTEXTLENGTH to cbw67 by W wp=0 lp=0: ok=1 res=6 err=0
+r67 C send CB_GETLBTEXTLEN to cbw67 by W wp=0 lp=0: ok=1 res=6 err=0
+r67 C send CB_GETEDITSEL to cbw67 by W wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 C send CB_GETEDITSEL to cbw67 by W wp=0 lp=0: ok=1 res=327682 err=0
+r67 C send CB_SETEDITSEL to cbw67 by W wp=0 lp=50002: ok=1 res=1 err=0
+r67 C own CB_GETEDITSEL to cbw67 by W wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 C own CB_SETEDITSEL to cbw67 by W wp=0 lp=50002: ok=1 res=1 err=0
+r67 C send WM_GETTEXTLENGTH to cbw67 by A wp=0 lp=0: ok=1 res=6 err=0
+r67 C send CB_GETLBTEXTLEN to cbw67 by A wp=0 lp=0: ok=1 res=6 err=0
+r67 C send CB_GETEDITSEL to cbw67 by A wp=p lp=p: ok=1 res=6 err=0 w=00000002 l=00000005
+r67 C send CB_GETEDITSEL to cbw67 by A wp=0 lp=0: ok=1 res=6 err=0
+r67 C send CB_SETEDITSEL to cbw67 by A wp=0 lp=50002: ok=1 res=1 err=0
+r67 C own CB_GETEDITSEL to cbw67 by W wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 C own CB_SETEDITSEL to cbw67 by W wp=0 lp=50002: ok=1 res=1 err=0
+r67 C send WM_GETTEXTLENGTH to cba67 by W wp=0 lp=0: ok=1 res=6 err=0
+r67 C send CB_GETLBTEXTLEN to cba67 by W wp=0 lp=0: ok=1 res=6 err=0
+r67 C send CB_GETEDITSEL to cba67 by W wp=p lp=p: ok=1 res=6 err=0 w=00000002 l=00000005
+r67 C send CB_GETEDITSEL to cba67 by W wp=0 lp=0: ok=1 res=6 err=0
+r67 C send CB_SETEDITSEL to cba67 by W wp=0 lp=50002: ok=1 res=1 err=0
+r67 C own CB_GETEDITSEL to cba67 by A wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 C own CB_SETEDITSEL to cba67 by A wp=0 lp=50002: ok=1 res=1 err=0
+r67 C send WM_GETTEXTLENGTH to cba67 by A wp=0 lp=0: ok=1 res=6 err=0
+r67 C send CB_GETLBTEXTLEN to cba67 by A wp=0 lp=0: ok=1 res=6 err=0
+r67 C send CB_GETEDITSEL to cba67 by A wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 C send CB_GETEDITSEL to cba67 by A wp=0 lp=0: ok=1 res=327682 err=0
+r67 C send CB_SETEDITSEL to cba67 by A wp=0 lp=50002: ok=1 res=1 err=0
+r67 C own CB_GETEDITSEL to cba67 by A wp=p lp=p: ok=1 res=327682 err=0 w=00000002 l=00000005
+r67 C own CB_SETEDITSEL to cba67 by A wp=0 lp=50002: ok=1 res=1 err=0
+done
+exit=0

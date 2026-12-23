@@ -21,7 +21,8 @@
 //!   CB_GETLBTEXTLEN, asked first, say);
 //! - structures, laid out for the receiving process (pointer-sized fields
 //!   4 or 8 bytes, a HELPINFO's cbSize 28 or 40), in, back or both;
-//! - WM_COPYDATA's data; EM_GETSEL's and SBM_GETRANGE's two DWORDs (out).
+//! - WM_COPYDATA's data; EM_GETSEL's, CB_GETEDITSEL's (#1567) and
+//!   SBM_GETRANGE's two DWORDs (out).
 //!
 //! A pointer the sender cannot read is not sent: SendMessageTimeout gives
 //! 0 and leaves the last error. WM_CREATE and WM_NCCREATE are refused
@@ -81,6 +82,7 @@ pub const EM_SETTABSTOPS: u32 = 0x00CB;
 pub const SBM_GETRANGE: u32 = 0x00E3;
 pub const SBM_SETSCROLLINFO: u32 = 0x00E9;
 pub const SBM_GETSCROLLINFO: u32 = 0x00EA;
+pub const CB_GETEDITSEL: u32 = 0x0140;
 pub const CB_ADDSTRING: u32 = 0x0143;
 pub const CB_DIR: u32 = 0x0145;
 pub const CB_GETLBTEXT: u32 = 0x0148;
@@ -209,7 +211,7 @@ pub fn carry(message: u32) -> Carry {
         WM_DELETEITEM => Carry::Struct(DELETEITEMSTRUCT, Way::In),
         LB_SETTABSTOPS | EM_SETTABSTOPS => Carry::Ints(Way::In),
         LB_GETSELITEMS => Carry::Ints(Way::Out),
-        EM_GETSEL | SBM_GETRANGE => Carry::TwoOut,
+        EM_GETSEL | CB_GETEDITSEL | SBM_GETRANGE => Carry::TwoOut,
         WM_COPYDATA => Carry::CopyData,
         WM_NCCALCSIZE => Carry::NcCalcSize,
         _ => Carry::Value,
@@ -227,7 +229,9 @@ pub fn carry(message: u32) -> Carry {
 pub fn sync_only(message: u32) -> bool {
     match carry(message) {
         Carry::Value => matches!(message, WM_GETTEXTLENGTH | LB_GETTEXTLEN | CB_GETLBTEXTLEN | WM_CREATE | WM_NCCREATE | WM_MDICREATE | WM_ERASEBKGND),
-        _ => !matches!(message, LB_DIR | CB_DIR),
+        // (A posted CB_GETEDITSEL was not measured: it goes, as before
+        // its DWORDs were copied, #1567.)
+        _ => !matches!(message, LB_DIR | CB_DIR | CB_GETEDITSEL),
     }
 }
 

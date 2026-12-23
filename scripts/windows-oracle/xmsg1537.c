@@ -433,6 +433,9 @@ static void dump(int i)
     }
 }
 
+static void r67_make(int in_child);
+static void r67_round(void);
+
 static int child(void)
 {
     out_lock = CreateMutexW(NULL, FALSE, L"Local\\x1537out");
@@ -491,6 +494,7 @@ static int child(void)
     SendMessageW(w[LBM], LB_SETSEL, TRUE, 2);
     for (int i = 0; i < WINDOWS; i++)
         shared->hwnd[i] = (DWORD)(ULONG_PTR)w[i];
+    r67_make(1);
     shared->child_pid = GetCurrentProcessId();
     shared->child_x64 = sizeof(void *) == 8;
     SetEvent(go);
@@ -993,6 +997,7 @@ int main(int argc, char **argv)
     }
     char line[MAX_PATH + 32], self[MAX_PATH];
     GetModuleFileNameA(NULL, self, MAX_PATH);
+    r67_make(0);
     _snprintf_s(line, sizeof line, _TRUNCATE, "\"%s\" child", argc > 1 ? argv[1] : self);
     STARTUPINFOA si = {sizeof si};
     PROCESS_INFORMATION pi;
@@ -1002,6 +1007,10 @@ int main(int argc, char **argv)
     if (ready)
         return 1;
     shared->armed = 1;
+    if (argc > 2 && !strcmp(argv[2], "1567")) {
+        r67_round();
+        goto finish;
+    }
 
     say("-- plain windows (pw Unicode, pa ANSI)\n");
     for (int i = 0; i < PROBES; i++) {
@@ -1038,9 +1047,306 @@ int main(int argc, char **argv)
     if (shared->child_x64 == (sizeof(void *) == 8))
         list_view_trick();
 
+finish:
     SetEvent(end);
     if (started)
         WaitForSingleObject(pi.hProcess, 5000);
     say("done\n");
     return 0;
+}
+
+/* ---------------- round 1567: lengths and selections across the forms ----------------
+ *
+ *   xmsg1537.exe CHILD_EXE 1567
+ *
+ * runs only this round (#1567): a sender of one form (A or W) asks a window
+ * of the other form a length or a character position, in its own process
+ * (`L`, the control) and in the child (`C`): WM_GETTEXTLENGTH,
+ * LB_GETTEXTLEN, CB_GETLBTEXTLEN, EM_GETSEL, EM_SETSEL, EM_LINELENGTH,
+ * EM_LINEINDEX, EM_LINEFROMCHAR, EM_GETLIMITTEXT, CB_GETEDITSEL and
+ * CB_SETEDITSEL, to plain W and A windows (pw67, pa67: they log what
+ * reaches them, hold the text of the moment in their own form, answer a
+ * length with its count, EM_GETSEL with 2 and 5, the rest with 5) and to
+ * real EDIT (the text, CR LF, the text again), LISTBOX and COMBOBOX
+ * controls of each form, for four texts: ASCII, Latin-1, CJK and ż, and a
+ * surrogate pair. A build with an activeCodePage manifest (UTF-8, ja-JP)
+ * gives the process a multibyte ANSI code page; each `fill` line says the
+ * code page and the A text there.
+ */
+
+enum { P67W, P67A, E67W, E67A, L67W, L67A, C67W, C67A, H67, R67N };
+static const char *r67_names[R67N] = {"pw67", "pa67", "edw67", "eda67", "lbw67", "lba67", "cbw67", "cba67", "host67"};
+
+typedef struct {
+    DWORD hwnd[2][R67N];
+    LONG text;
+    LONG armed;
+} R67;
+
+static R67 *r67;
+static int r67_child;
+static const wchar_t *const r67_texts[] = {
+    L"Hello 1567",
+    L"Caf\x00e9 \x00e0\x00fc",
+    L"\x65e5\x672c\x8a9e \x017c",
+    L"A\xD83D\xDE00" L"B\x00e9Z",
+};
+#define R67_TEXTS ((int)(sizeof r67_texts / sizeof *r67_texts))
+
+/* The text of the moment in a form (`twice`: text CR LF text), with its
+ * zero; the count of units without it. */
+static int r67_text(int k, BOOL wide, BOOL twice, unsigned char *buf, int room)
+{
+    wchar_t w[128];
+    _snwprintf_s(w, 128, _TRUNCATE, twice ? L"%s\r\n%s" : L"%s", r67_texts[k], r67_texts[k]);
+    if (wide) {
+        int n = (int)wcslen(w);
+        memcpy(buf, w, (n + 1) * 2);
+        return n;
+    }
+    int n = WideCharToMultiByte(CP_ACP, 0, w, -1, (char *)buf, room, NULL, NULL);
+    return n > 0 ? n - 1 : 0;
+}
+
+static const char *r67_msg(UINT m)
+{
+    switch (m) {
+    case WM_GETTEXTLENGTH: return "WM_GETTEXTLENGTH";
+    case WM_GETTEXT: return "WM_GETTEXT";
+    case LB_GETTEXTLEN: return "LB_GETTEXTLEN";
+    case LB_GETTEXT: return "LB_GETTEXT";
+    case CB_GETLBTEXTLEN: return "CB_GETLBTEXTLEN";
+    case CB_GETLBTEXT: return "CB_GETLBTEXT";
+    case EM_GETSEL: return "EM_GETSEL";
+    case EM_SETSEL: return "EM_SETSEL";
+    case EM_LINELENGTH: return "EM_LINELENGTH";
+    case EM_LINEINDEX: return "EM_LINEINDEX";
+    case EM_LINEFROMCHAR: return "EM_LINEFROMCHAR";
+    case EM_GETLIMITTEXT: return "EM_GETLIMITTEXT";
+    case CB_GETEDITSEL: return "CB_GETEDITSEL";
+    case CB_SETEDITSEL: return "CB_SETEDITSEL";
+    }
+    return NULL;
+}
+
+static LRESULT r67_plain(HWND h, UINT m, WPARAM w, LPARAM l, BOOL wide)
+{
+    const char *name = r67_msg(m);
+    if (!name || !r67->armed)
+        return wide ? DefWindowProcW(h, m, w, l) : DefWindowProcA(h, m, w, l);
+    const char *who = r67_names[wide ? P67W : P67A], *at = r67_child ? "C" : "L";
+    unsigned char own[512];
+    int n = r67_text(r67->text, wide, FALSE, own, sizeof own), u = wide ? 2 : 1;
+    switch (m) {
+    case WM_GETTEXT: {
+        int k = (int)w <= 0 ? 0 : (n < (int)w - 1 ? n : (int)w - 1);
+        say("  %s %s got %s cap=%Iu\n", at, who, name, w);
+        if (!w || !l)
+            return 0;
+        __try {
+            memcpy((void *)l, own, (size_t)k * u);
+            memset((char *)l + (size_t)k * u, 0, u);
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            k = 0;
+        }
+        return k;
+    }
+    case LB_GETTEXT:
+    case CB_GETLBTEXT:
+        say("  %s %s got %s wp=%Ix\n", at, who, name, w);
+        if (l) {
+            __try {
+                memcpy((void *)l, own, (size_t)(n + 1) * u);
+            } __except (EXCEPTION_EXECUTE_HANDLER) {
+            }
+        }
+        return n;
+    case WM_GETTEXTLENGTH:
+    case LB_GETTEXTLEN:
+    case CB_GETLBTEXTLEN:
+        say("  %s %s got %s wp=%Ix lp=%Ix\n", at, who, name, w, l);
+        return n;
+    case EM_GETSEL:
+    case CB_GETEDITSEL:
+        say("  %s %s got %s wp=%s lp=%s\n", at, who, name, w ? "p" : "0", l ? "p" : "0");
+        __try {
+            if (w)
+                *(DWORD *)w = 2;
+            if (l)
+                *(DWORD *)l = 5;
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+        }
+        return MAKELONG(2, 5);
+    }
+    say("  %s %s got %s wp=%Ix lp=%Ix\n", at, who, name, w, l);
+    return 5;
+}
+
+static LRESULT CALLBACK r67_proc_w(HWND h, UINT m, WPARAM w, LPARAM l) { return r67_plain(h, m, w, l, TRUE); }
+static LRESULT CALLBACK r67_proc_a(HWND h, UINT m, WPARAM w, LPARAM l) { return r67_plain(h, m, w, l, FALSE); }
+
+/* Give this process's controls text `k`, each in its own form, the edits
+ * and the combo boxes' fields selected 2..5 by their own form. */
+static void r67_fill(int k)
+{
+    HWND w[R67N];
+    unsigned char t[512], once[512];
+    char u[600];
+    for (int i = 0; i < R67N; i++)
+        w[i] = (HWND)(ULONG_PTR)r67->hwnd[r67_child][i];
+    r67->text = k;
+    r67_text(k, TRUE, TRUE, t, sizeof t);
+    SetWindowTextW(w[E67W], (wchar_t *)t);
+    int an = r67_text(k, FALSE, TRUE, t, sizeof t);
+    SetWindowTextA(w[E67A], (char *)t);
+    r67_text(k, TRUE, FALSE, once, sizeof once);
+    SendMessageW(w[L67W], LB_RESETCONTENT, 0, 0);
+    SendMessageW(w[L67W], LB_ADDSTRING, 0, (LPARAM)once);
+    SendMessageW(w[C67W], CB_RESETCONTENT, 0, 0);
+    SendMessageW(w[C67W], CB_ADDSTRING, 0, (LPARAM)once);
+    SetWindowTextW(w[C67W], (wchar_t *)once);
+    int n = r67_text(k, FALSE, FALSE, once, sizeof once);
+    units(u, sizeof u, once, FALSE, n, FALSE);
+    SendMessageA(w[L67A], LB_RESETCONTENT, 0, 0);
+    SendMessageA(w[L67A], LB_ADDSTRING, 0, (LPARAM)once);
+    SendMessageA(w[C67A], CB_RESETCONTENT, 0, 0);
+    SendMessageA(w[C67A], CB_ADDSTRING, 0, (LPARAM)once);
+    SetWindowTextA(w[C67A], (char *)once);
+    SendMessageW(w[E67W], EM_SETSEL, 2, 5);
+    SendMessageA(w[E67A], EM_SETSEL, 2, 5);
+    SendMessageW(w[C67W], CB_SETEDITSEL, 0, MAKELPARAM(2, 5));
+    SendMessageA(w[C67A], CB_SETEDITSEL, 0, MAKELPARAM(2, 5));
+    say("r67 %s fill %d acp=%u wlen=%d alen=%d a=\"%s\" edit alen=%d\n", r67_child ? "C" : "L", k, GetACP(), (int)wcslen(r67_texts[k]), n, u, an);
+}
+
+static LRESULT CALLBACK r67_host(HWND h, UINT m, WPARAM w, LPARAM l)
+{
+    if (m == WM_APP + 67) {
+        r67_fill((int)w);
+        return 1;
+    }
+    return DefWindowProcW(h, m, w, l);
+}
+
+/* This process's windows of the round (the child's when `in_child`). */
+static void r67_make(int in_child)
+{
+    r67_child = in_child;
+    HANDLE map = in_child ? OpenFileMappingW(FILE_MAP_ALL_ACCESS, FALSE, L"Local\\x1567map")
+                          : CreateFileMappingW(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, sizeof(R67), L"Local\\x1567map");
+    if (!r67)
+        r67 = (R67 *)MapViewOfFile(map, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(R67));
+    if (!r67 || (in_child && !map))
+        return;
+    HINSTANCE inst = GetModuleHandleW(NULL);
+    WNDCLASSW wc = {0};
+    wc.lpfnWndProc = r67_proc_w;
+    wc.hInstance = inst;
+    wc.lpszClassName = L"x1567w";
+    RegisterClassW(&wc);
+    WNDCLASSA wca = {0};
+    wca.lpfnWndProc = r67_proc_a;
+    wca.hInstance = inst;
+    wca.lpszClassName = "x1567a";
+    RegisterClassA(&wca);
+    wc.lpfnWndProc = r67_host;
+    wc.lpszClassName = L"x1567h";
+    RegisterClassW(&wc);
+    HWND w[R67N];
+    w[P67W] = CreateWindowExW(0, L"x1567w", L"pw67", WS_OVERLAPPEDWINDOW, 0, 0, 300, 200, NULL, NULL, inst, NULL);
+    w[P67A] = CreateWindowExA(0, "x1567a", "pa67", WS_OVERLAPPEDWINDOW, 0, 0, 300, 200, NULL, NULL, inst, NULL);
+    w[H67] = CreateWindowExW(0, L"x1567h", L"host67", WS_OVERLAPPEDWINDOW, 0, 0, 600, 600, NULL, NULL, inst, NULL);
+    DWORD cs = WS_CHILD | WS_VISIBLE;
+    w[E67W] = CreateWindowExW(0, L"EDIT", NULL, cs | ES_MULTILINE | ES_AUTOVSCROLL, 0, 0, 200, 100, w[H67], (HMENU)20, inst, NULL);
+    w[E67A] = CreateWindowExA(0, "EDIT", NULL, cs | ES_MULTILINE | ES_AUTOVSCROLL, 0, 0, 200, 100, w[H67], (HMENU)21, inst, NULL);
+    w[L67W] = CreateWindowExW(0, L"LISTBOX", NULL, cs | WS_VSCROLL, 0, 0, 200, 100, w[H67], (HMENU)22, inst, NULL);
+    w[L67A] = CreateWindowExA(0, "LISTBOX", NULL, cs | WS_VSCROLL, 0, 0, 200, 100, w[H67], (HMENU)23, inst, NULL);
+    w[C67W] = CreateWindowExW(0, L"COMBOBOX", NULL, cs | CBS_DROPDOWN, 0, 0, 200, 200, w[H67], (HMENU)24, inst, NULL);
+    w[C67A] = CreateWindowExA(0, "COMBOBOX", NULL, cs | CBS_DROPDOWN, 0, 0, 200, 200, w[H67], (HMENU)25, inst, NULL);
+    for (int i = 0; i < R67N; i++)
+        r67->hwnd[in_child][i] = (DWORD)(ULONG_PTR)w[i];
+}
+
+static void r67_send(int place, int win, BOOL wide, UINT m, WPARAM wp, LPARAM lp, BOOL ptrs, const char *tag)
+{
+    HWND h = (HWND)(ULONG_PTR)r67->hwnd[place][win];
+    DWORD *a = (DWORD *)(mem + 0xE00);
+    a[0] = 0x33330000;
+    a[1] = 0x44440000;
+    if (ptrs) {
+        wp = (WPARAM)&a[0];
+        lp = (LPARAM)&a[1];
+    }
+    DWORD_PTR res = 0;
+    SetLastError(0);
+    LRESULT ok = wide ? SendMessageTimeoutW(h, m, wp, lp, SMTO_NORMAL, 5000, &res) : SendMessageTimeoutA(h, m, wp, lp, SMTO_NORMAL, 5000, &res);
+    DWORD err = GetLastError();
+    char t[80] = "", wv[24], lv[24];
+    if (ptrs) {
+        _snprintf_s(t, sizeof t, _TRUNCATE, " w=%08lx l=%08lx", a[0], a[1]);
+        _snprintf_s(wv, sizeof wv, _TRUNCATE, "p");
+        _snprintf_s(lv, sizeof lv, _TRUNCATE, "p");
+    } else {
+        _snprintf_s(wv, sizeof wv, _TRUNCATE, "%Ix", wp);
+        _snprintf_s(lv, sizeof lv, _TRUNCATE, "%Ix", lp);
+    }
+    say("r67 %s %s %s to %s by %s wp=%s lp=%s: ok=%Id res=%Id err=%lu%s\n", place ? "C" : "L", tag, r67_msg(m), r67_names[win], wide ? "W" : "A", wv, lv, ok, (LONG_PTR)res, err, t);
+}
+
+static void r67_window(int place, int win)
+{
+    BOOL plain = win == P67W || win == P67A, edit = win == E67W || win == E67A;
+    BOOL list = win == L67W || win == L67A, combo = win == C67W || win == C67A;
+    BOOL own = win == P67W || win == E67W || win == L67W || win == C67W;
+    for (int wide = 1; wide >= 0; wide--) {
+        r67_send(place, win, wide, WM_GETTEXTLENGTH, 0, 0, FALSE, "send");
+        if (plain || list)
+            r67_send(place, win, wide, LB_GETTEXTLEN, 0, 0, FALSE, "send");
+        if (plain || combo)
+            r67_send(place, win, wide, CB_GETLBTEXTLEN, 0, 0, FALSE, "send");
+        if (plain || edit) {
+            r67_send(place, win, wide, EM_GETSEL, 0, 0, TRUE, "send");
+            r67_send(place, win, wide, EM_GETSEL, 0, 0, FALSE, "send");
+            r67_send(place, win, wide, EM_LINELENGTH, 2, 0, FALSE, "send");
+            r67_send(place, win, wide, EM_LINEINDEX, 1, 0, FALSE, "send");
+            r67_send(place, win, wide, EM_LINEFROMCHAR, 8, 0, FALSE, "send");
+            r67_send(place, win, wide, EM_GETLIMITTEXT, 0, 0, FALSE, "send");
+            r67_send(place, win, wide, EM_SETSEL, 2, 5, FALSE, "send");
+            if (edit) {
+                r67_send(place, win, own, EM_GETSEL, 0, 0, TRUE, "own");
+                r67_send(place, win, own, EM_SETSEL, 2, 5, FALSE, "own");
+            }
+        }
+        if (plain || combo) {
+            r67_send(place, win, wide, CB_GETEDITSEL, 0, 0, TRUE, "send");
+            r67_send(place, win, wide, CB_GETEDITSEL, 0, 0, FALSE, "send");
+            r67_send(place, win, wide, CB_SETEDITSEL, 0, MAKELPARAM(2, 5), FALSE, "send");
+            if (combo) {
+                r67_send(place, win, own, CB_GETEDITSEL, 0, 0, TRUE, "own");
+                r67_send(place, win, own, CB_SETEDITSEL, 0, MAKELPARAM(2, 5), FALSE, "own");
+            }
+        }
+    }
+}
+
+static void r67_round(void)
+{
+    say("-- round 1567: lengths and selections, L in the sender's process, C in the child (parent acp=%u)\n", GetACP());
+    if (!r67 || !r67->hwnd[1][H67]) {
+        say("r67 no windows\n");
+        return;
+    }
+    for (int place = 0; place < 2; place++)
+        for (int k = 0; k < R67_TEXTS; k++) {
+            r67->armed = 0;
+            if (place) {
+                DWORD_PTR res = 0;
+                SendMessageTimeoutW((HWND)(ULONG_PTR)r67->hwnd[1][H67], WM_APP + 67, k, 0, SMTO_NORMAL, 5000, &res);
+            } else
+                r67_fill(k);
+            r67->armed = 1;
+            for (int win = 0; win < H67; win++)
+                r67_window(place, win);
+        }
+    r67->armed = 0;
 }

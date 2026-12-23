@@ -131,6 +131,9 @@ impl Program {
         let (hwnd, message, wparam, lparam) = (args[0] as u32, args[1] as u32, args[2] as u32, args[3] as u32);
         let wide = func == PROC_W;
         let who = self.names.iter().find(|n| n.0 == hwnd)?.1;
+        if who.ends_with("67") {
+            return Some(self.round_1567(who, wide, message, wparam, lparam));
+        }
         let (seen, result) = match carry(message) {
             _ if matches!(message, WM_GETTEXTLENGTH | LB_GETTEXTLEN | CB_GETLBTEXTLEN) => (String::new(), 10),
             Carry::Text | Carry::ListText if lparam >= 0x10000 => {
@@ -441,4 +444,188 @@ fn what_cannot_be_copied_is_refused_as_windows_refuses_it() {
     let got: Vec<u32> = std::mem::take(&mut *seen.borrow_mut()).into_iter().map(|g| g.message).collect();
     assert!(!got.iter().any(|m| [WM_CREATE, WM_NCCREATE, WM_MDICREATE, WM_SETTEXT, WM_GETTEXT, LB_GETITEMRECT].contains(m)), "nothing refused reached the window: {got:x?}");
     end(sender, child);
+}
+
+// ── #1567: a length or a selection asked by a sender of the other form ──
+
+/// scripts/windows-oracle/xmsg1537.c round 1567 (Windows Server 2022, run
+/// 51291072874, 2025 the same): `L` lines sent within the sender's
+/// process, `C` lines to the child's windows; the two agree.
+const ROUND_1567: &str = include_str!("../testdata/xmsg1537-r1567-windows.txt");
+
+/// The round's texts, as the probe's `r67_texts`.
+const TEXTS_1567: [&str; 4] = ["Hello 1567", "Caf\u{e9} \u{e0}\u{fc}", "\u{65e5}\u{672c}\u{8a9e} \u{17c}", "A\u{1F600}B\u{e9}Z"];
+
+std::thread_local! {
+    /// The round's text of the moment: UTF-16, and in the code page as the
+    /// probe's `fill` line has it.
+    static TEXT_1567: RefCell<(Vec<u16>, Vec<u8>)> = RefCell::default();
+}
+
+impl Program {
+    /// The probe's `pw67` and `pa67`: they log what reaches them as the
+    /// probe printed it, hold the text of the moment in their own form,
+    /// answer a length with its count, EM_GETSEL and CB_GETEDITSEL with 2
+    /// and 5, the rest with 5.
+    fn round_1567(&mut self, who: &'static str, wide: bool, message: u32, wparam: u32, lparam: u32) -> u64 {
+        let own: Vec<u16> = TEXT_1567.with(|t| if wide { t.borrow().0.clone() } else { t.borrow().1.iter().map(|&b| u16::from(b)).collect() });
+        let n = own.len() as u32;
+        let put = |program: &mut Program, at: u32, units: &[u16]| {
+            let bytes: Vec<u8> = if wide { units.iter().flat_map(|u| u.to_le_bytes()).collect() } else { units.iter().map(|&u| u as u8).collect() };
+            program.write_bytes(at, &bytes).unwrap();
+        };
+        let (seen, result) = match message {
+            WM_GETTEXT => {
+                let k = if wparam == 0 { 0 } else { n.min(wparam - 1) };
+                if wparam != 0 && lparam != 0 {
+                    put(self, lparam, &own[..k as usize].iter().copied().chain([0]).collect::<Vec<_>>());
+                }
+                (format!("cap={wparam}"), u64::from(k))
+            }
+            LB_GETTEXT | CB_GETLBTEXT => {
+                put(self, lparam, &own.iter().copied().chain([0]).collect::<Vec<_>>());
+                (format!("wp={wparam:x}"), u64::from(n))
+            }
+            WM_GETTEXTLENGTH | LB_GETTEXTLEN | CB_GETLBTEXTLEN => (format!("wp={wparam:x} lp={lparam:x}"), u64::from(n)),
+            EM_GETSEL | CB_GETEDITSEL => {
+                for (at, value) in [(wparam, 2u32), (lparam, 5)] {
+                    if at != 0 {
+                        self.write_u32(at, value).unwrap();
+                    }
+                }
+                (format!("wp={} lp={}", if wparam != 0 { "p" } else { "0" }, if lparam != 0 { "p" } else { "0" }), 5 << 16 | 2)
+            }
+            _ => (format!("wp={wparam:x} lp={lparam:x}"), 5),
+        };
+        self.seen.borrow_mut().push(Got { who, message, lparam, seen: format!("{who} got {} {seen}", name_1567(message)) });
+        result
+    }
+}
+
+fn name_1567(message: u32) -> &'static str {
+    match message {
+        WM_GETTEXTLENGTH => "WM_GETTEXTLENGTH",
+        WM_GETTEXT => "WM_GETTEXT",
+        LB_GETTEXTLEN => "LB_GETTEXTLEN",
+        LB_GETTEXT => "LB_GETTEXT",
+        CB_GETLBTEXTLEN => "CB_GETLBTEXTLEN",
+        CB_GETLBTEXT => "CB_GETLBTEXT",
+        EM_GETSEL => "EM_GETSEL",
+        0x00B1 => "EM_SETSEL",
+        0x00C1 => "EM_LINELENGTH",
+        0x00BB => "EM_LINEINDEX",
+        0x00C9 => "EM_LINEFROMCHAR",
+        0x00D5 => "EM_GETLIMITTEXT",
+        CB_GETEDITSEL => "CB_GETEDITSEL",
+        0x0142 => "CB_SETEDITSEL",
+        _ => "?",
+    }
+}
+
+fn number_1567(name: &str) -> u32 {
+    (0..0x200).find(|&m| name_1567(m) == name).unwrap_or_else(|| panic!("{name}"))
+}
+
+/// Every message of round 1567 sent to the child's plain windows (`C`
+/// lines), for each text, from a W and an A sender to the Unicode `pw67`
+/// and the ANSI `pa67`: what reaches the window, in turn (a sender of the
+/// other form's length: the length, then the text; its selection: the
+/// selection with two DWORDs, the length, the text, the text again in
+/// the sender's form), the answer (EM_GETSEL's MAKELONG(2, 5) taken as
+/// one position: the text's count) and the sender's DWORDs, as on
+/// Windows. Left out, as OTW does not do them yet: a same-form EM_GETSEL
+/// or CB_GETEDITSEL without DWORDs (Windows gives the window two all the
+/// same) and the other form's EM_SETSEL (Windows asks the text first and
+/// converts its positions).
+#[test]
+fn a_length_or_a_selection_is_counted_in_the_senders_form() {
+    let (p, q) = kobj::with(|k| (k.new_pid(1, false), k.new_pid(1, false)));
+    let seen = Seen::default();
+    let mut sender = Program::new(p, true, &[("own", true, "own", 0)], seen.clone());
+    let mut child = Program::new(q, true, &[("pw67", true, "x1567w", 0), ("pa67", false, "x1567a", 0)], seen.clone());
+    let lines: Vec<&str> = ROUND_1567.lines().skip_while(|l| !l.starts_with("r67 C fill 0")).collect();
+    let (mut replayed, mut got) = (0, Vec::new());
+    for line in lines {
+        if let Some(rest) = line.strip_prefix("r67 C fill ") {
+            let k: usize = rest.split_whitespace().next().unwrap().parse().unwrap();
+            let ansi: Vec<u8> = printed(quoted(line, " a=\"")).into_iter().map(|u| u as u8).collect();
+            assert_eq!(word(line, "acp"), "1252");
+            TEXT_1567.with(|t| *t.borrow_mut() = (TEXTS_1567[k].encode_utf16().collect(), ansi));
+            continue;
+        }
+        if let Some(rest) = line.strip_prefix("  C ") {
+            got.push(rest.to_string());
+            continue;
+        }
+        let Some(rest) = line.strip_prefix("r67 C send ") else { continue };
+        let want = std::mem::take(&mut got);
+        let words: Vec<&str> = rest.split_whitespace().collect();
+        let (name, target, side) = (words[0], words[2], words[4]);
+        if !target.ends_with("67") || !target.starts_with('p') {
+            continue;
+        }
+        let wide = side == "W";
+        let same = wide == (target == "pw67");
+        let message = number_1567(name);
+        let pointers = word(line, "wp") == "p";
+        if (same && !pointers && matches!(message, EM_GETSEL | CB_GETEDITSEL)) || (!same && name == "EM_SETSEL") {
+            seen.borrow_mut().clear();
+            continue;
+        }
+        let value = |key: &str| u32::from_str_radix(word(line, key).trim_end_matches(':'), 16).unwrap();
+        let (wparam, lparam) = if pointers {
+            sender.write_bytes(BUFFER, &[0x00, 0x00, 0x33, 0x33, 0x00, 0x00, 0x44, 0x44]).unwrap();
+            (BUFFER, BUFFER + 4)
+        } else {
+            (value("wp"), value("lp"))
+        };
+        let reply = send(&mut sender, &mut child, target, wide, message, wparam, lparam);
+        assert_eq!(reply.result.to_string(), word(line, "res"), "{line}");
+        if pointers {
+            let ours = format!("{:08x} {:08x}", sender.bytes.read_u32(BUFFER).unwrap(), sender.bytes.read_u32(BUFFER + 4).unwrap());
+            assert_eq!(ours, format!("{} {}", word(line, "w"), word(line, "l")), "{line}");
+        }
+        let asked: Vec<String> = std::mem::take(&mut *seen.borrow_mut()).into_iter().map(|g| g.seen).collect();
+        assert_eq!(asked, want, "{line}");
+        replayed += 1;
+    }
+    assert!(replayed > 150, "{replayed} lines replayed");
+    end(sender, child);
+}
+
+/// The control: within one process Windows asks and answers the same
+/// (`L` lines but the stale last errors are `C` lines).
+#[test]
+fn round_1567_answers_the_same_in_one_process_and_across_two() {
+    let side = |place: &str| -> Vec<String> {
+        let start = format!("r67 {place} fill 0");
+        ROUND_1567
+            .lines()
+            .skip_while(|l| !l.starts_with(&start))
+            .take_while(|l| place == "C" || !l.starts_with("r67 C fill 0"))
+            .filter(|l| l.starts_with("r67 ") || l.starts_with("  "))
+            .map(|l| l.replacen(&format!(" {place} "), " X ", 1).split(" err=").next().unwrap().to_string())
+            .collect()
+    };
+    let (local, child) = (side("L"), side("C"));
+    assert!(local.len() > 800);
+    assert_eq!(local, child);
+}
+
+/// The counting itself: a Unicode window's text for an ANSI sender is its
+/// bytes in the code page (ż as 'z', a surrogate pair as "??", as the
+/// probe's `fill` lines have it), an ANSI window's for a W sender its
+/// units; a position past the end is the whole text.
+#[test]
+fn a_text_is_counted_in_the_other_form_as_its_reply_reads() {
+    use crate::win32::unicode::{ansi_reply_form, FormText};
+    for line in ROUND_1567.lines().filter(|l| l.starts_with("r67 C fill ")) {
+        let k: usize = line["r67 C fill ".len()..].split_whitespace().next().unwrap().parse().unwrap();
+        let units: Vec<u16> = TEXTS_1567[k].encode_utf16().collect();
+        let ansi: Vec<u8> = printed(quoted(line, " a=\"")).into_iter().map(|u| u as u8).collect();
+        assert_eq!(ansi_reply_form(&units), ansi, "{line}");
+        let (w, a) = (FormText::Wide(units.clone()), FormText::Ansi(ansi.clone()));
+        assert_eq!((w.other_count(u32::MAX).to_string(), a.other_count(u32::MAX).to_string()), (word(line, "alen").to_string(), word(line, "wlen").to_string()), "{line}");
+        assert_eq!((w.other_count(2), a.other_count(0x5_0002)), (2, units.len() as u32), "{line}");
+    }
 }

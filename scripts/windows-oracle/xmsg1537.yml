@@ -1,10 +1,13 @@
 # What Windows copies for a message with a pointer sent to another
 # process's window (#1537, #1536): built x86 and x64, run as x64->x64,
-# x86->x86, x64->x86 and x86->x64 on Server 2025 and 2022.
+# x86->x86, x64->x86 and x86->x64 on Server 2025 and 2022. Round 1567
+# (#1567): x64 builds with an activeCodePage manifest (UTF-8, ja-JP) run
+# `xmsg1537.exe CHILD 1567` (lengths and selections only) in pairings of
+# the code pages.
 name: xmsg1537
 on:
   push:
-    branches: [ci-1537]
+    branches: [ci-1537, ci-1567]
 permissions:
   contents: read
 jobs:
@@ -35,14 +38,26 @@ jobs:
         run: |
           cl /nologo /W3 /MT xmsg1537.c user32.lib gdi32.lib comctl32.lib shell32.lib /Febin/xmsg1537-x64.exe
           if ($LASTEXITCODE) { exit 1 }
+          foreach ($cp in @("UTF-8", "ja-JP")) {
+            $m = "<?xml version=`"1.0`" encoding=`"UTF-8`" standalone=`"yes`"?><assembly manifestVersion=`"1.0`" xmlns=`"urn:schemas-microsoft-com:asm.v1`"><application xmlns=`"urn:schemas-microsoft-com:asm.v3`"><windowsSettings><activeCodePage xmlns=`"http://schemas.microsoft.com/SMI/2019/WindowsSettings`">$cp</activeCodePage></windowsSettings></application></assembly>"
+            Set-Content -Path "bin\$cp.manifest" -Value $m -Encoding ascii
+            cl /nologo /W3 /MT xmsg1537.c user32.lib gdi32.lib comctl32.lib shell32.lib /Febin/xmsg1537-$cp.exe /link /MANIFEST:EMBED /MANIFESTINPUT:bin\$cp.manifest
+            if ($LASTEXITCODE) { exit 1 }
+          }
       - name: run
         shell: pwsh
         working-directory: scripts/windows-oracle
         run: |
-          foreach ($pair in @("x64 x64", "x86 x86", "x64 x86", "x86 x64")) {
+          foreach ($pair in $(if ("${{ github.ref_name }}" -eq "ci-1537") { @("x64 x64", "x86 x86", "x64 x86", "x86 x64") } else { @() })) {
             $p, $c = $pair.Split(" ")
             $f = "out\xmsg1537-$p-$c.txt"
             cmd /c "bin\xmsg1537-$p.exe bin\xmsg1537-$c.exe > $f 2>&1"
+            "exit=$LASTEXITCODE" | Add-Content $f
+          }
+          foreach ($pair in @("x64 x64", "x86 x64", "UTF-8 x64", "x64 UTF-8", "UTF-8 UTF-8", "ja-JP x64", "x64 ja-JP", "ja-JP ja-JP")) {
+            $p, $c = $pair.Split(" ")
+            $f = "out\r1567-$p-$c.txt"
+            cmd /c "bin\xmsg1537-$p.exe bin\xmsg1537-$c.exe 1567 > $f 2>&1"
             "exit=$LASTEXITCODE" | Add-Content $f
           }
       - uses: actions/upload-artifact@v4
