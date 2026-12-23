@@ -137,6 +137,12 @@ pub struct BootInfo {
     pub boot_unix_time: u64,
     /// The processor the firmware's SMBIOS table names (#1345).
     pub firmware_processor: Option<otw_vm::kernel::processor::FirmwareProcessor>,
+    /// The screen's size in millimetres, from the EDID the firmware read
+    /// (#23), if it gave one.
+    pub panel_mm: Option<(u32, u32)>,
+    /// The scale `\EFI\OTW\SCALE.TXT` sets for this machine (#23: "125"),
+    /// over the one the panel's size recommends.
+    pub scale_override: Option<u32>,
 }
 
 /// A region of the firmware's memory map.
@@ -565,6 +571,11 @@ fn kernel_main2_body(regions: &Vec<Region>) -> ! {
         disks.join(", ")
     );
     vga::init(&info, &pci::scan());
+    // The scale the screen recommends (#23).
+    let pixels = (info.width as u32, info.height as u32);
+    let scale = info.scale_override.unwrap_or_else(|| otw_vm::win32::dpi::recommended(pixels, info.panel_mm));
+    log!("OTW kernel: screen {}x{}, {:?} mm: scale {scale} %", pixels.0, pixels.1, info.panel_mm);
+    otw_vm::win32::dpi::set_recommended(scale);
     let system = System { info, cpus: apic::cpu_count(), disks, drive_c, notes };
     desktop::run(&system)
 }
@@ -700,6 +711,12 @@ unsafe fn take_machine(image: uefi::Handle, system: *mut uefi::SystemTable) -> (
         Some(gop) => choose_mode(gop, wanted, edid.and_then(|e| e.preferred)),
         None => ([(0u16, 0u16); 64], 0),
     };
+    // The screen's scale (#23): the panel's size, or the one kept here.
+    let panel_mm = edid.and_then(|e| e.size_mm);
+    let mut scale_text = [0u8; 16];
+    let scale_override = uefi::read_boot_file(image, system, "\\EFI\\OTW\\SCALE.TXT", &mut scale_text)
+        .and_then(|n| core::str::from_utf8(&scale_text[..n]).ok())
+        .and_then(otw_vm::win32::dpi::parse_scale);
     let (boot_partition, boot_usb) = uefi::boot_partition(image, system);
     let (framebuffer, width, height, stride, bgr, framebuffer_end) = match gop {
         Some(gop) => {
@@ -787,6 +804,8 @@ unsafe fn take_machine(image: uefi::Handle, system: *mut uefi::SystemTable) -> (
         boot_usb,
         boot_unix_time,
         firmware_processor,
+        panel_mm,
+        scale_override,
     };
     (info, regions, count)
 }

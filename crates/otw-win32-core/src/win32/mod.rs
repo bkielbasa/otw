@@ -12,6 +12,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 pub mod adapter;
+pub mod dpi;
 pub mod caret;
 pub mod assoc;
 pub mod userchoice;

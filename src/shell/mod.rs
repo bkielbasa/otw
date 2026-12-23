@@ -1044,6 +1044,7 @@ impl Shell {
             mic_seen: sound::Mic::default(),
         };
         shell.refresh();
+        shell.load_scale();
         shell.load_look();
         shell.load_access();
         shell.load_night();

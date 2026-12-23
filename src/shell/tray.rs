@@ -194,11 +194,22 @@ impl Shell {
         Some(u32::from_le_bytes(data.get(..4)?.try_into().ok()?))
     }
 
-    /// The user's scale for panels: `LogPixels` under the user's
-    /// `Control Panel\Desktop`, as Windows keeps it (#23 makes the rest of
-    /// the shell follow it).
+    /// The user's own scale: `LogPixels` under their `Control
+    /// Panel\Desktop`, as Windows keeps it; None: the recommended one.
+    pub(super) fn chosen_dpi(&self) -> Option<u32> {
+        crate::win32::dpi::chosen_dpi(Self::dword(&format!("{}\\Control Panel\\Desktop", self.user_key()), "LogPixels"))
+    }
+
+    /// The shell's scale: the user's, else the one the screen recommends
+    /// (#23). The shell follows a change at once, as Windows' does.
     pub(super) fn panel_scale(&self) -> Scale {
-        Scale::from_dpi(Self::dword(&format!("{}\\Control Panel\\Desktop", self.user_key()), "LogPixels"))
+        Scale::from_dpi(Some(crate::win32::dpi::user_dpi(self.chosen_dpi())))
+    }
+
+    /// The session's system DPI, for the programs it starts: the user's
+    /// scale at log-on (Windows takes a new one at the next sign-in).
+    pub(super) fn load_scale(&self) {
+        crate::win32::dpi::set_system_dpi(crate::win32::dpi::user_dpi(self.chosen_dpi()));
     }
 
     /// The tiles the user chose, in their order.

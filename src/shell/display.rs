@@ -29,6 +29,8 @@ use crate::win32::user::Painter;
 pub const CONFIRM_SECONDS: u64 = 15;
 const ROW: i32 = 22;
 const BUTTON_H: i32 = 23;
+/// The scale's buttons in a row (the five scales).
+const SCALE_BUTTONS: i32 = 5;
 
 /// The question after a mode was shown.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -55,6 +57,8 @@ pub enum Outcome {
     Revert(Mode),
     /// Night light's new settings.
     Night(night::Settings),
+    /// The scale chosen, in per cent (#23).
+    Scale(u32),
 }
 
 /// What is under the pointer.
@@ -71,6 +75,8 @@ pub enum Hit {
     Strength(i8),
     Schedule(u8),
     Hour(u8, i8),
+    /// A scale's button (per cent).
+    Scale(u32),
 }
 
 pub struct Page {
@@ -93,11 +99,16 @@ pub struct Page {
     /// Today's sunset and sunrise where the time zone is, in words (or
     /// why there are none), for the schedule.
     pub sun: String,
+    /// The scales the screen offers (per cent), the one chosen and the one
+    /// it recommends (#23).
+    pub scales: Vec<u32>,
+    pub scale: u32,
+    pub recommended: u32,
 }
 
 impl Page {
     pub fn new(rect: Rect, adapter: String, modes: Vec<Mode>, current: Mode, saved: Option<Mode>, takes: Takes) -> Self {
-        let mut page = Self { rect, adapter, modes: Vec::new(), current, saved, takes, selected: 0, scroll: 0, message: None, confirm: None, night: night::Settings::default(), sun: String::new() };
+        let mut page = Self { rect, adapter, modes: Vec::new(), current, saved, takes, selected: 0, scroll: 0, message: None, confirm: None, night: night::Settings::default(), sun: String::new(), scales: vec![100], scale: 100, recommended: 100 };
         page.replace(modes, current, saved);
         page
     }
@@ -129,8 +140,15 @@ impl Page {
         self.rect.top + 14
     }
 
+    /// A scale's button, in a row under the "Scale" heading, as wide as
+    /// the list.
+    pub fn scale_rect(&self, index: usize) -> Rect {
+        let w = 260 / SCALE_BUTTONS;
+        Rect::sized(self.left() + index as i32 * w, self.top() + 92, w - 4, BUTTON_H)
+    }
+
     pub fn list_rect(&self) -> Rect {
-        let top = self.top() + 96;
+        let top = self.top() + 172;
         let bottom = (self.rect.bottom - 80).min(top + 12 * ROW).max(top + ROW);
         Rect::new(self.left(), top, self.left() + 260, bottom)
     }
@@ -271,6 +289,9 @@ impl Page {
         if self.apply_rect().contains(x, y) {
             return Some(Hit::Apply);
         }
+        if let Some(index) = (0..self.scales.len()).find(|&i| self.scale_rect(i).contains(x, y)) {
+            return Some(Hit::Scale(self.scales[index]));
+        }
         self.night_hit(x, y)
     }
 
@@ -351,6 +372,8 @@ impl Page {
             Some(Hit::Apply) => self.apply(),
             Some(Hit::Keep) => self.answer(true),
             Some(Hit::Revert) => self.answer(false),
+            Some(Hit::Scale(percent)) if percent != self.scale => Outcome::Scale(percent),
+            Some(Hit::Scale(_)) => Outcome::Nothing,
             Some(hit) => self.night_click(hit),
         }
     }
@@ -416,7 +439,8 @@ impl Page {
             Takes::NextStart => "This display changes resolution when OTW next starts.",
         };
         p.utext(left, top + 36, &fit(how, width), theme::text_dim(), false);
-        p.utext(left, top + 70, "Screen resolution", theme::text(), true);
+        self.paint_scale(p, width);
+        p.utext(left, top + 146, "Screen resolution", theme::text(), true);
         let list = self.list_rect();
         theme::rounded_box(p, list.inflate(1, 1), 3, theme::well(), theme::border());
         with_clip(p, list, |p| {
@@ -460,6 +484,24 @@ impl Page {
 }
 
 impl Page {
+    /// The scale's buttons, the one chosen marked, and what it does.
+    fn paint_scale(&self, p: &mut Painter<'_>, width: i32) {
+        let (left, top) = (self.left(), self.top());
+        p.utext(left, top + 70, "Scale", theme::text(), true);
+        for (index, &percent) in self.scales.iter().enumerate() {
+            let r = self.scale_rect(index);
+            if percent == self.scale {
+                theme::rounded(p, r, 4, theme::selection());
+            } else {
+                theme::rounded_box(p, r, 4, theme::raised(), theme::border());
+            }
+            let label = format!("{percent}%");
+            p.utext(r.left + (r.width() - glyphs::width(&label)) / 2, r.top + (BUTTON_H - 13) / 2, &label, theme::text(), percent == self.scale);
+        }
+        let note = format!("Recommended: {} %. Programs take a new scale when you next sign in.", self.recommended);
+        p.utext(left, top + 120, &fit(&note, width.min(self.night_left() - left - 8)), theme::text_dim(), false);
+    }
+
     fn paint_night(&self, p: &mut Painter<'_>) {
         let left = self.night_left();
         let top = self.top();
@@ -656,5 +698,21 @@ mod tests {
         assert_eq!(page.scroll, 0);
         page.wheel(-10);
         assert_eq!(page.scroll, many.len() - page.visible_rows());
+    }
+
+    /// #23: the scale's buttons, in a row over the resolutions.
+    #[test]
+    fn a_scale_is_chosen_by_its_button() {
+        let mut page = page(Takes::Now);
+        (page.scales, page.scale, page.recommended) = (vec![100, 125, 150, 175], 125, 125);
+        let first = page.scale_rect(0);
+        assert!(first.bottom < page.list_rect().top, "over the list");
+        assert!(page.scale_rect(3).right <= page.list_rect().right, "as wide as the list");
+        let (x, y) = center(page.scale_rect(2));
+        assert_eq!(page.click(x, y), Outcome::Scale(150));
+        let (x, y) = center(page.scale_rect(1));
+        assert_eq!(page.click(x, y), Outcome::Nothing, "the one chosen already");
+        let (x, y) = center(page.scale_rect(4));
+        assert_eq!(page.click(x, y), Outcome::Nothing, "a scale not offered");
     }
 }

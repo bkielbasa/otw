@@ -781,3 +781,35 @@ fn a_picture_that_cannot_be_read_says_so_and_the_colour_shows() {
     let colour = f.shell.wallpaper().colour;
     assert_eq!(background(&f).get(512, 350), Some(colour));
 }
+
+/// #23: the Display page's scale is the user's `LogPixels`; the shell
+/// takes it at once, programs (the system DPI) at the next log-on, and the
+/// recommended one leaves the choice to the screen again.
+#[test]
+fn the_scale_chosen_is_the_users_and_programs_take_it_at_log_on() {
+    use crate::shell::panel::Scale;
+    use crate::win32::adapter::{self, Mode, Takes};
+    use crate::win32::{dpi, registry};
+    let mut f = fixture("settings-display-scale");
+    adapter::tests::install_memory(Takes::Now, Mode::new(1920, 1080));
+    dpi::set_recommended(125);
+    f.shell.open_settings(settings::Section::Display);
+    let page = f.shell.settings().unwrap().display.as_ref().unwrap();
+    assert_eq!((page.scales.clone(), page.scale, page.recommended), (vec![100, 125, 150, 175], 125, 125));
+    assert_eq!(f.shell.panel_scale(), Scale(125), "the recommended one");
+    let button = center(page.scale_rect(2));
+    click(&mut f.shell, button);
+    let key = format!("{}\\Control Panel\\Desktop", f.shell.user_key());
+    assert_eq!(registry::query(&key, "LogPixels").map(|(_, data)| data), Some(144u32.to_le_bytes().to_vec()));
+    assert_eq!(f.shell.panel_scale(), Scale(150), "the shell at once");
+    assert_eq!(f.shell.settings().unwrap().display.as_ref().unwrap().scale, 150);
+    assert_eq!(dpi::system_dpi(), 96, "programs: at the next log-on");
+    f.shell.load_scale();
+    assert_eq!(dpi::system_dpi(), 144);
+    let button = center(f.shell.settings().unwrap().display.as_ref().unwrap().scale_rect(1));
+    click(&mut f.shell, button);
+    assert_eq!(registry::query(&key, "LogPixels"), None, "the recommended one follows the screen");
+    assert_eq!(f.shell.panel_scale(), Scale(125));
+    dpi::set_recommended(100);
+    dpi::set_system_dpi(96);
+}

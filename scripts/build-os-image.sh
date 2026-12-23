@@ -13,6 +13,7 @@
 # lost. OTW_FRESH=1 makes the whole image anew instead. What that takes of
 # C:'s free space is worked out first: if it does not fit, the update says
 # how much is missing and stops with the image untouched.
+# OTW_SCALE=<per cent> sets the screen's scale (\EFI\OTW\SCALE.TXT, #23).
 # OTW_DRIVE_C_GROW=<MiB> makes drive C: that much larger on this update
 # (the image file, its partition and the FAT32 volume in it; once per run:
 # don't leave it set). The grown image is written beside the old one and
@@ -146,6 +147,13 @@ if [[ -n "$kernel_map" ]]; then
   "$ROOT/target/debug/otw-disk" symbols "$kernel_map" "$ESP/EFI/OTW/KERNEL.SYM"
 else
   echo "    (no linker map: the crash screen gives addresses only)"
+fi
+# OTW_SCALE=125 (100, 125, 150, 175, 200): the machine's screen scale, over
+# the one the panel's size recommends (#23; QEMU reports no size).
+rm -f "$ESP/EFI/OTW/SCALE.TXT"
+if [[ -n "${OTW_SCALE:-}" ]]; then
+  mkdir -p "$ESP/EFI/OTW"
+  printf '%s\n' "$OTW_SCALE" > "$ESP/EFI/OTW/SCALE.TXT"
 fi
 APPS="$ROOT/apps/app-center/target/$APP_TARGET/release"
 if [[ "${OTW_APP_CENTER:-$default_app_center}" != 0 ]] && ARCH="$ARCH" "$ROOT/scripts/build-app-center.sh" >/dev/null; then

@@ -134,6 +134,8 @@ impl Shell {
         }
         self.places = Places::of(&token);
         self.user = Some(token);
+        // Their scale, the programs' system DPI (#23).
+        self.load_scale();
         // Their keyboard layouts (#505).
         self.load_layouts();
         // Their own choices of which icons show (#500).

@@ -1033,6 +1033,7 @@ impl Shell {
         let (modes, current, saved, takes) = (adapter::modes(screen), adapter::current(screen), adapter::saved(), adapter::takes());
         let name = adapter::name().unwrap_or_else(|| "The desktop window".into());
         let (night, sun) = (self.night_settings(), self.sun_words());
+        let scales = self.scale_choices(current);
         let window = self.settings.as_mut().expect("open");
         match &mut window.display {
             Some(page) if page.confirm.is_some() => {}
@@ -1048,7 +1049,44 @@ impl Shell {
         if let Some(page) = &mut window.display {
             page.night = night;
             page.sun = sun;
+            (page.scales, page.scale, page.recommended) = scales;
         }
+    }
+
+    /// The Display page's scales (#23): those the screen in `mode` offers,
+    /// the user's (else the recommended one) and the recommended one.
+    fn scale_choices(&self, mode: adapter::Mode) -> (Vec<u32>, u32, u32) {
+        use crate::win32::dpi;
+        let recommended = dpi::recommended_scale();
+        let chosen = self.chosen_dpi().map_or(recommended, dpi::percent_of);
+        let mut offered = dpi::offered((mode.width, mode.height));
+        for scale in [recommended, chosen] {
+            if !offered.contains(&scale) {
+                offered.push(scale);
+            }
+        }
+        offered.sort_unstable();
+        (offered, chosen, recommended)
+    }
+
+    /// The scale chosen on the Display page: the user's `LogPixels` (none
+    /// for the recommended one, which then follows the screen). The shell
+    /// takes it at once, programs at the next log-on.
+    fn set_scale(&mut self, percent: u32) {
+        use crate::win32::{dpi, registry};
+        let key = format!("{}\\Control Panel\\Desktop", self.user_key());
+        if percent == dpi::recommended_scale() {
+            registry::delete_value(&key, "LogPixels");
+        } else {
+            registry::set(&key, "LogPixels", 4, &dpi::dpi_of(percent).to_le_bytes());
+        }
+        let current = adapter::current(self.screen);
+        let scales = self.scale_choices(current);
+        if let Some(page) = self.display_page() {
+            (page.scales, page.scale, page.recommended) = scales;
+            page.message = Some(format!("The scale is {percent} %. Programs take it when you next sign in."));
+        }
+        self.refresh();
     }
 
     pub(super) fn display_page(&mut self) -> Option<&mut display::Page> {
@@ -1087,6 +1125,7 @@ impl Shell {
                 };
                 self.refresh_display(Some(message));
             }
+            display::Outcome::Scale(percent) => self.set_scale(percent),
             display::Outcome::Night(settings) => {
                 self.set_night(settings);
                 if let Some(page) = self.display_page() {
