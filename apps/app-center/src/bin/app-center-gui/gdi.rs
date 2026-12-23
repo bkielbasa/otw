@@ -2,8 +2,14 @@
 //! ellipses and TextOutW in a handful of fonts. Text is measured with
 //! GetTextExtentPoint32W; wrapping and ellipsis are done by
 //! `app_center::ui::format`, so DrawText's fancier flags are not needed.
+//!
+//! The painter takes everything in pixels at 96 DPI and draws it at the
+//! screen's scale (#23, `app_center::ui::scale`): coordinates and sizes
+//! multiplied, the fonts made at the scaled height, widths measured given
+//! back at 96 DPI.
 
 use app_center::ui::geom::Rect;
+use app_center::ui::scale::Scale;
 use app_center::ui::shape;
 use app_center::ui::theme::{self, Font};
 use std::cell::RefCell;
@@ -21,10 +27,12 @@ use windows_sys::Win32::Graphics::Gdi::{
 /// The fonts of [`Font`], created once.
 pub struct Fonts {
     handles: HashMap<Font, HFONT>,
+    /// The scale they are made for.
+    pub scale: Scale,
 }
 
 impl Fonts {
-    pub fn new() -> Fonts {
+    pub fn new(scale: Scale) -> Fonts {
         let face: Vec<u16> = theme::FONT_FACE
             .encode_utf16()
             .chain(std::iter::once(0))
@@ -33,6 +41,7 @@ impl Fonts {
             .iter()
             .map(|&f| {
                 let (height, weight) = f.spec();
+                let height = scale.px(height);
                 // SAFETY: plain GDI object creation; `face` is NUL-terminated.
                 let h = unsafe {
                     CreateFontW(
@@ -55,7 +64,7 @@ impl Fonts {
                 (f, h)
             })
             .collect();
-        Fonts { handles }
+        Fonts { handles, scale }
     }
 
     pub fn get(&self, f: Font) -> HFONT {
@@ -174,6 +183,7 @@ pub struct Painter<'a> {
     fonts: &'a Fonts,
     original_font: HGDIOBJ,
     heights: RefCell<HashMap<Font, i32>>,
+    scale: Scale,
 }
 
 impl<'a> Painter<'a> {
@@ -188,6 +198,7 @@ impl<'a> Painter<'a> {
             fonts,
             original_font,
             heights: RefCell::new(HashMap::new()),
+            scale: fonts.scale,
         }
     }
 
@@ -199,6 +210,11 @@ impl<'a> Painter<'a> {
     }
 
     pub fn fill(&self, r: Rect, color: u32) {
+        self.fill_px(self.scale.rect(r), color);
+    }
+
+    /// `r` (screen pixels) filled.
+    fn fill_px(&self, r: Rect, color: u32) {
         if r.is_empty() {
             return;
         }
@@ -217,19 +233,20 @@ impl<'a> Painter<'a> {
         if r.is_empty() {
             return;
         }
+        let (r, radius, b) = (self.scale.rect(r), self.scale.px(radius), self.scale.line(1));
         let drawn = match border {
             Some(c) => {
                 self.smooth_round_rect(r, radius, c)
                     && self.smooth_round_rect(
-                        Rect::new(r.left + 1, r.top + 1, r.right - 1, r.bottom - 1),
-                        radius - 1,
+                        Rect::new(r.left + b, r.top + b, r.right - b, r.bottom - b),
+                        radius - b,
                         fill,
                     )
             }
             None => self.smooth_round_rect(r, radius, fill),
         };
         if !drawn {
-            self.hard_round_rect(r, radius, fill, border);
+            self.hard_round_rect(r, radius, fill, border.map(|c| (c, b)));
         }
     }
 
@@ -242,15 +259,15 @@ impl<'a> Painter<'a> {
         }
         let rad = radius.min(r.width() / 2).min(r.height() / 2);
         if rad <= 0 {
-            self.fill(r, color);
+            self.fill_px(r, color);
             return true;
         }
         let Some(disc) = Disc::new(self.dc, rad * 2, color) else {
             return false;
         };
-        self.fill(Rect::new(r.left, r.top + rad, r.right, r.bottom - rad), color);
-        self.fill(Rect::new(r.left + rad, r.top, r.right - rad, r.top + rad), color);
-        self.fill(Rect::new(r.left + rad, r.bottom - rad, r.right - rad, r.bottom), color);
+        self.fill_px(Rect::new(r.left, r.top + rad, r.right, r.bottom - rad), color);
+        self.fill_px(Rect::new(r.left + rad, r.top, r.right - rad, r.top + rad), color);
+        self.fill_px(Rect::new(r.left + rad, r.bottom - rad, r.right - rad, r.bottom), color);
         disc.blend(self.dc, r.left, r.top, 0, 0, rad);
         disc.blend(self.dc, r.right - rad, r.top, rad, 0, rad);
         disc.blend(self.dc, r.left, r.bottom - rad, 0, rad, rad);
@@ -258,14 +275,15 @@ impl<'a> Painter<'a> {
         true
     }
 
-    /// GDI's own RoundRect, stair-stepped corners and all.
-    fn hard_round_rect(&self, r: Rect, radius: i32, fill: u32, border: Option<u32>) {
+    /// GDI's own RoundRect, stair-stepped corners and all (screen pixels;
+    /// the border's colour and width).
+    fn hard_round_rect(&self, r: Rect, radius: i32, fill: u32, border: Option<(u32, i32)>) {
         // SAFETY: pen and brush are created, selected, restored and deleted
         // here.
         unsafe {
             let brush = CreateSolidBrush(fill);
             let pen = match border {
-                Some(c) => CreatePen(PS_SOLID, 1, c),
+                Some((c, width)) => CreatePen(PS_SOLID, width, c),
                 None => 0,
             };
             let old_brush = SelectObject(self.dc, brush);
@@ -298,6 +316,7 @@ impl<'a> Painter<'a> {
     }
 
     pub fn ellipse(&self, r: Rect, fill: u32) {
+        let r = self.scale.rect(r);
         // A round dot: the smoothed disc (#1756).
         if r.width() == r.height() && r.width() > 0 {
             if let Some(disc) = Disc::new(self.dc, r.width(), fill) {
@@ -320,17 +339,19 @@ impl<'a> Painter<'a> {
     /// A rectangle's outline, `width` pixels thick, drawn inside `r`: the
     /// keyboard focus ring.
     pub fn outline(&self, r: Rect, width: i32, color: u32) {
-        self.fill(Rect::new(r.left, r.top, r.right, r.top + width), color);
-        self.fill(
+        let (r, width) = (self.scale.rect(r), self.scale.line(width));
+        self.fill_px(Rect::new(r.left, r.top, r.right, r.top + width), color);
+        self.fill_px(
             Rect::new(r.left, r.bottom - width, r.right, r.bottom),
             color,
         );
-        self.fill(Rect::new(r.left, r.top, r.left + width, r.bottom), color);
-        self.fill(Rect::new(r.right - width, r.top, r.right, r.bottom), color);
+        self.fill_px(Rect::new(r.left, r.top, r.left + width, r.bottom), color);
+        self.fill_px(Rect::new(r.right - width, r.top, r.right, r.bottom), color);
     }
 
     /// Draws an icon `size` pixels square at (`x`, `y`).
     pub fn icon(&self, x: i32, y: i32, size: i32, icon: isize) {
+        let (x, y, size) = (self.scale.px(x), self.scale.px(y), self.scale.px(size));
         // SAFETY: a valid icon handle drawn into our DC.
         unsafe {
             windows_sys::Win32::UI::WindowsAndMessaging::DrawIconEx(
@@ -349,6 +370,7 @@ impl<'a> Painter<'a> {
 
     /// An unfilled ellipse outline `width` pixels thick.
     pub fn ring(&self, r: Rect, width: i32, color: u32) {
+        let (r, width) = (self.scale.rect(r), self.scale.line(width));
         // SAFETY: as in round_rect.
         unsafe {
             let pen = CreatePen(PS_SOLID, width, color);
@@ -372,7 +394,7 @@ impl<'a> Painter<'a> {
         unsafe {
             GetTextExtentPoint32W(self.dc, w.as_ptr(), w.len() as i32, &mut size);
         }
-        size.cx
+        self.scale.logical(size.cx)
     }
 
     /// The height of a line of text in `f`.
@@ -385,7 +407,7 @@ impl<'a> Painter<'a> {
         let h = unsafe {
             let mut tm: TEXTMETRICW = std::mem::zeroed();
             if GetTextMetricsW(self.dc, &mut tm) != 0 && tm.tmHeight > 0 {
-                tm.tmHeight
+                self.scale.logical(tm.tmHeight)
             } else {
                 f.spec().0 + f.spec().0 / 3
             }
@@ -403,7 +425,7 @@ impl<'a> Painter<'a> {
         // SAFETY: `w` is valid for the call.
         unsafe {
             SetTextColor(self.dc, color);
-            TextOutW(self.dc, x, y, w.as_ptr(), w.len() as i32);
+            TextOutW(self.dc, self.scale.px(x), self.scale.px(y), w.as_ptr(), w.len() as i32);
         }
     }
 

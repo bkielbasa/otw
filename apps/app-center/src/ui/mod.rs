@@ -8,6 +8,7 @@ pub mod format;
 pub mod geom;
 pub mod installed;
 pub mod layout;
+pub mod scale;
 pub mod scroll;
 pub mod shape;
 pub mod text_input;

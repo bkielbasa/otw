@@ -14,6 +14,7 @@ use app_center::ui::app::{
 use app_center::ui::format;
 use app_center::ui::geom::{HitMap, Rect};
 use app_center::ui::layout::{self, Layout};
+use app_center::ui::scale::Scale;
 use app_center::ui::theme::{self as t, Font};
 use app_center::ui::updates::UpdateRowView;
 use app_center::upgrade::default_state_file;
@@ -24,8 +25,8 @@ use std::time::Instant;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
     BeginPaint, BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject,
-    EndPaint, GetDC, InvalidateRect, ReleaseDC, ScreenToClient, SelectObject, UpdateWindow,
-    PAINTSTRUCT, SRCCOPY,
+    EndPaint, GetDC, GetDeviceCaps, InvalidateRect, ReleaseDC, ScreenToClient, SelectObject,
+    UpdateWindow, LOGPIXELSY, PAINTSTRUCT, SRCCOPY,
 };
 use windows_sys::Win32::System::DataExchange::{CloseClipboard, GetClipboardData, OpenClipboard};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -37,7 +38,8 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AdjustWindowRectEx, CreateWindowExW, DefWindowProcW, DispatchMessageW, GetClientRect,
-    GetMessageW, KillTimer, LoadCursorW, LoadIconW, MessageBoxW, PostQuitMessage, RegisterClassExW,
+    GetMessageW, GetSystemMetrics, KillTimer, LoadCursorW, LoadIconW, MessageBoxW,
+    PostQuitMessage, RegisterClassExW, SetProcessDPIAware, SM_CXFULLSCREEN, SM_CYFULLSCREEN,
     SetCursor, SetTimer, ShowWindow, TranslateMessage, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT,
     HCURSOR, HTCLIENT, IDC_ARROW, IDC_HAND, IDC_IBEAM, IDI_APPLICATION, MB_ICONERROR, MINMAXINFO,
     MSG, SW_SHOW, WM_CHAR, WM_DESTROY, WM_ERASEBKGND, WM_GETMINMAXINFO, WM_KEYDOWN, WM_KILLFOCUS,
@@ -220,6 +222,12 @@ impl WrapCache {
 }
 
 impl Gui {
+    /// A mouse message's point, in the layout's pixels (96 DPI, #23).
+    fn point(&self, lparam: LPARAM) -> (i32, i32) {
+        let (x, y) = lparam_point(lparam);
+        (self.fonts.scale.logical(x), self.fonts.scale.logical(y))
+    }
+
     fn invalidate(&self) {
         // SAFETY: plain call on our window.
         unsafe {
@@ -253,7 +261,9 @@ impl Gui {
         unsafe {
             GetClientRect(self.hwnd, &mut r);
         }
-        self.layout = layout::compute(r.right - r.left, r.bottom - r.top);
+        // Laid out at 96 DPI, drawn at the screen's scale (#23).
+        let scale = self.fonts.scale;
+        self.layout = layout::compute(scale.logical(r.right - r.left), scale.logical(r.bottom - r.top));
         self.app.list.set_viewport(self.layout.list.height());
         self.app
             .details_scroll
@@ -705,11 +715,12 @@ impl Gui {
                 Some(0)
             }
             WM_GETMINMAXINFO => {
+                let scale = self.fonts.scale;
                 let mut r = RECT {
                     left: 0,
                     top: 0,
-                    right: layout::MIN_WIDTH,
-                    bottom: layout::MIN_HEIGHT,
+                    right: scale.px(layout::MIN_WIDTH),
+                    bottom: scale.px(layout::MIN_HEIGHT),
                 };
                 // SAFETY: lparam points to a MINMAXINFO for this message.
                 unsafe {
@@ -768,17 +779,17 @@ impl Gui {
                 Some(0)
             }
             WM_MOUSEMOVE => {
-                let (x, y) = lparam_point(lparam);
+                let (x, y) = self.point(lparam);
                 self.mouse_move(x, y);
                 Some(0)
             }
             WM_LBUTTONDOWN => {
-                let (x, y) = lparam_point(lparam);
+                let (x, y) = self.point(lparam);
                 self.button_down(x, y);
                 Some(0)
             }
             WM_LBUTTONUP => {
-                let (x, y) = lparam_point(lparam);
+                let (x, y) = self.point(lparam);
                 self.button_up(x, y);
                 Some(0)
             }
@@ -790,7 +801,7 @@ impl Gui {
                 unsafe {
                     ScreenToClient(self.hwnd, &mut pt);
                 }
-                self.wheel(delta, pt.x, pt.y);
+                self.wheel(delta, self.fonts.scale.logical(pt.x), self.fonts.scale.logical(pt.y));
                 Some(0)
             }
             WM_SETCURSOR if (lparam & 0xFFFF) as u32 == HTCLIENT => {
@@ -2003,6 +2014,19 @@ pub fn run(updates: bool) {
             fail("Could not register the window class.");
             return;
         }
+        // DPI aware (system aware, #23): told the screen's DPI, it draws
+        // itself at that scale instead of being stretched.
+        SetProcessDPIAware();
+        let scale = {
+            let screen = GetDC(0);
+            let dpi = GetDeviceCaps(screen, LOGPIXELSY as i32);
+            ReleaseDC(0, screen);
+            Scale::new(dpi)
+        };
+        let (width, height) = (
+            scale.px(1120).min(GetSystemMetrics(SM_CXFULLSCREEN)),
+            scale.px(740).min(GetSystemMetrics(SM_CYFULLSCREEN)),
+        );
         let hwnd = CreateWindowExW(
             0,
             class.as_ptr(),
@@ -2010,8 +2034,8 @@ pub fn run(updates: bool) {
             WS_OVERLAPPEDWINDOW,
             CW_USEDEFAULT,
             CW_USEDEFAULT,
-            1120,
-            740,
+            width,
+            height,
             0,
             0,
             hinstance,
@@ -2031,7 +2055,7 @@ pub fn run(updates: bool) {
             app,
             workers: Workers::new(hwnd, tx, source),
             rx,
-            fonts: Fonts::new(),
+            fonts: Fonts::new(scale),
             cursors: Cursors {
                 arrow,
                 hand: LoadCursorW(0, IDC_HAND),
