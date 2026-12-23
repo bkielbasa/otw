@@ -61,6 +61,18 @@ impl Scale {
         Self((dpi * 100 + 48) / 96)
     }
 
+    /// The shell's scale: its DPI as the user last chose it
+    /// (`dpi::shell_dpi`), which everything the shell draws follows (#1772).
+    pub fn shell() -> Self {
+        Self::from_dpi(Some(crate::win32::dpi::shell_dpi()))
+    }
+
+    /// The size of the icon bitmap to draw at `n` pixels at 100 %: 32 when
+    /// a 16-pixel one would be stretched, else 16 (#1772).
+    pub fn icon_source(self, n: i32) -> i32 {
+        if self.px(n) > 16 { 32 } else { 16 }
+    }
+
     /// `n` pixels at 100 %, at this scale.
     pub fn px(self, n: i32) -> i32 {
         (n * self.0 + 50).div_euclid(100)

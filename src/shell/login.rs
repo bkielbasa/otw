@@ -10,7 +10,8 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 use crate::shell::glyphs::{self, Draw};
 
-use super::{paint_edit_box, Edit, Key, Mods};
+use super::panel::Scale;
+use super::{paint_edit_box_scaled, Edit, Key, Look, Mods};
 use crate::win32::gfx::Rect;
 use crate::win32::security::accounts;
 use crate::win32::theme;
@@ -127,31 +128,43 @@ impl Login {
         }
     }
 
+    /// The scale the screen is drawn at: the shell's (#1772).
+    pub fn scale(&self) -> Scale {
+        Scale::shell()
+    }
+
+    /// Where a field's text goes (painting, the caret, the pointer).
+    pub fn field_look(&self, rect: Rect) -> Look {
+        Look::scaled(rect, self.scale())
+    }
+
     pub fn layout(&self, screen: (i32, i32)) -> Layout {
+        let s = self.scale();
         let tiles = if self.mode == Mode::LogOn { self.users.len() as i32 } else { 0 };
         let fields = self.fields.len() as i32;
-        let height = 24 + 26 + 30 + tiles * (TILE_HEIGHT + 4) + if tiles > 0 { 10 } else { 0 } + fields * (18 + FIELD_HEIGHT + 8) + 36 + 30 + 20;
-        let card = Rect::sized((screen.0 - CARD_WIDTH) / 2, ((screen.1 - height) / 2).max(0), CARD_WIDTH, height);
-        let inner = card.left + 24;
-        let width = CARD_WIDTH - 48;
-        let mut y = card.top + 24 + 26 + 30;
+        let card_width = s.px(CARD_WIDTH);
+        let height = s.px(24 + 26 + 30) + tiles * s.px(TILE_HEIGHT + 4) + if tiles > 0 { s.px(10) } else { 0 } + fields * s.px(18 + FIELD_HEIGHT + 8) + s.px(36 + 30 + 20);
+        let card = Rect::sized((screen.0 - card_width) / 2, ((screen.1 - height) / 2).max(0), card_width, height);
+        let inner = card.left + s.px(24);
+        let width = card_width - s.px(48);
+        let mut y = card.top + s.px(24 + 26 + 30);
         let mut tile_rects = Vec::new();
         for _ in 0..tiles {
-            tile_rects.push(Rect::sized(inner, y, width, TILE_HEIGHT));
-            y += TILE_HEIGHT + 4;
+            tile_rects.push(Rect::sized(inner, y, width, s.px(TILE_HEIGHT)));
+            y += s.px(TILE_HEIGHT + 4);
         }
         if tiles > 0 {
-            y += 10;
+            y += s.px(10);
         }
         let mut field_rects = Vec::new();
         for _ in 0..fields {
-            y += 18;
-            field_rects.push(Rect::sized(inner, y, width, FIELD_HEIGHT));
-            y += FIELD_HEIGHT + 8;
+            y += s.px(18);
+            field_rects.push(Rect::sized(inner, y, width, s.px(FIELD_HEIGHT)));
+            y += s.px(FIELD_HEIGHT + 8);
         }
-        y += 36;
-        let button = Rect::sized(card.right - 24 - BUTTON_WIDTH, y, BUTTON_WIDTH, 26);
-        let shut_down = Rect::sized(screen.0 - 120, screen.1 - 44, 104, 28);
+        y += s.px(36);
+        let button = Rect::sized(card.right - s.px(24) - s.px(BUTTON_WIDTH), y, s.px(BUTTON_WIDTH), s.px(26));
+        let shut_down = Rect::sized(screen.0 - s.px(120), screen.1 - s.px(44), s.px(104), s.px(28));
         Layout { card, tiles: tile_rects, fields: field_rects, button, shut_down }
     }
 
@@ -252,51 +265,62 @@ impl Login {
             p.hline(0, screen.0, y, theme::desktop_shade(y, screen.1.max(1)));
         }
         let layout = self.layout(screen);
+        let s = self.scale();
+        let size = s.text(13);
+        let w = |text: &str, bold: bool| glyphs::width_sized(text, bold, size);
         let card = layout.card;
-        theme::rounded_box(p, card, 8, theme::surface(), theme::border());
-        let (inner, width) = (card.left + 24, CARD_WIDTH - 48);
-        p.utext(inner, card.top + 24, self.title(), theme::text(), true);
-        for (i, line) in super::wrap(&self.subtitle(), width).iter().take(2).enumerate() {
-            p.utext(inner, card.top + 24 + 22 + i as i32 * 14, line, theme::text_dim(), false);
+        theme::rounded_box(p, card, s.px(8), theme::surface(), theme::border());
+        let (inner, width) = (card.left + s.px(24), card.width() - s.px(48));
+        p.utext_sized(inner, card.top + s.px(24), self.title(), theme::text(), true, size);
+        for (i, line) in super::wrap_sized(&self.subtitle(), width, false, size).iter().take(2).enumerate() {
+            p.utext_sized(inner, card.top + s.px(24 + 22) + i as i32 * s.px(14), line, theme::text_dim(), false, size);
         }
         for (index, (user, rect)) in self.users.iter().zip(&layout.tiles).enumerate() {
             let selected = index == self.selected;
             if selected {
-                theme::rounded(p, *rect, 4, theme::selection());
+                theme::rounded(p, *rect, s.px(4), theme::selection());
             } else {
-                theme::rounded_box(p, *rect, 4, theme::raised(), theme::border());
+                theme::rounded_box(p, *rect, s.px(4), theme::raised(), theme::border());
             }
             // The user's initial in a small badge.
-            let badge = Rect::sized(rect.left + 6, rect.top + 5, 20, 20);
-            theme::rounded(p, badge, 10, if selected { theme::accent_strong() } else { theme::border() });
+            let side = s.px(20);
+            let badge = Rect::sized(rect.left + s.px(6), rect.top + (rect.height() - side) / 2, side, side);
+            theme::rounded(p, badge, side / 2, if selected { theme::accent_strong() } else { theme::border() });
             let initial = String::from(&user.name.chars().next().map(|c| c.to_uppercase().collect::<String>()).unwrap_or_default());
-            p.utext(badge.left + (20 - glyphs::width(&initial)) / 2, badge.top + 3, &initial, theme::text(), true);
-            p.utext(rect.left + 34, rect.top + 8, &user.name, theme::text(), false);
+            p.utext_sized(badge.left + (side - w(&initial, true)) / 2, badge.top + (side - size) / 2, &initial, theme::text(), true, size);
+            let text_y = rect.top + (rect.height() - size) / 2;
+            p.utext_sized(rect.left + s.px(34), text_y, &user.name, theme::text(), false, size);
             if user.admin {
                 let note = String::from("Administrator");
-                p.utext(rect.right - 8 - glyphs::width(&note), rect.top + 8, &note, theme::text_dim(), false);
+                p.utext_sized(rect.right - s.px(8) - w(&note, false), text_y, &note, theme::text_dim(), false, size);
             }
         }
         for (index, ((label, rect), edit)) in self.labels().iter().zip(&layout.fields).zip(&self.fields).enumerate() {
-            p.utext(rect.left, rect.top - 16, label, theme::text_dim(), false);
+            p.utext_sized(rect.left, rect.top - s.px(16), label, theme::text_dim(), false, size);
             if index == self.focus {
-                paint_edit_box(p, *rect, edit, false);
+                paint_edit_box_scaled(p, *rect, edit, false, s);
             } else {
-                theme::rounded_box(p, *rect, 3, theme::well(), theme::border());
-                p.utext(rect.left + 5, rect.top + (rect.height() - 13) / 2, &edit.shown(), theme::text(), false);
+                theme::rounded_box(p, *rect, s.px(3), theme::well(), theme::border());
+                let look = self.field_look(*rect);
+                p.utext_sized(look.x, look.y, &edit.shown(), theme::text(), false, size);
             }
         }
         if let Some(error) = &self.error {
-            for (i, line) in super::wrap(error, width).iter().take(2).enumerate() {
-                p.utext(inner, layout.button.top - 38 + 14 * i as i32, line, theme::error(), false);
+            for (i, line) in super::wrap_sized(error, width, false, size).iter().take(2).enumerate() {
+                p.utext_sized(inner, layout.button.top - s.px(38) + s.px(14) * i as i32, line, theme::error(), false, size);
             }
         }
-        theme::rounded(p, layout.button, 4, theme::accent_strong());
-        let label = String::from(self.button_label());
-        p.utext(layout.button.left + (BUTTON_WIDTH - glyphs::width(&label)) / 2, layout.button.top + 6, &label, 0xFFFFFF, false);
-        theme::rounded_box(p, layout.shut_down, 4, theme::raised(), theme::border());
-        let label = String::from("Shut down");
-        p.utext(layout.shut_down.left + (layout.shut_down.width() - glyphs::width(&label)) / 2, layout.shut_down.top + 7, &label, theme::text(), false);
+        for (rect, label, fill, colour) in [
+            (layout.button, self.button_label(), Some(theme::accent_strong()), 0xFFFFFF),
+            (layout.shut_down, "Shut down", None, theme::text()),
+        ] {
+            match fill {
+                Some(fill) => theme::rounded(p, rect, s.px(4), fill),
+                None => theme::rounded_box(p, rect, s.px(4), theme::raised(), theme::border()),
+            }
+            let label = String::from(label);
+            p.utext_sized(rect.left + (rect.width() - w(&label, false)) / 2, rect.top + (rect.height() - size) / 2, &label, colour, false, size);
+        }
     }
 }
 
@@ -375,6 +399,49 @@ mod tests {
         assert_eq!(login.selected, 0);
         let button = login.layout((1024, 768)).button;
         assert!(matches!(login.click(button.left + 2, button.top + 2, (1024, 768)), Request::LogOn { .. }));
+    }
+
+    #[test]
+    fn the_screens_are_laid_out_at_the_shells_scale_and_clicked_where_drawn() {
+        use crate::win32::dpi;
+        let users = vec![Tile { name: "Alice".into(), admin: true }, Tile { name: "Bob".into(), admin: false }];
+        // 100 %: as it always was.
+        dpi::set_shell_dpi(96);
+        let login = Login::log_on(users.clone());
+        let at_100 = login.layout((1024, 768));
+        assert_eq!(at_100.card.width(), CARD_WIDTH);
+        assert_eq!(at_100.tiles[0].height(), TILE_HEIGHT);
+        assert_eq!(at_100.shut_down, Rect::sized(1024 - 120, 768 - 44, 104, 28));
+        assert_eq!(login.field_look(at_100.fields[0]).size, 13);
+        for (dpi, percent) in [(120, 125), (144, 150)] {
+            dpi::set_shell_dpi(dpi);
+            for mut login in [Login::setup(), Login::log_on(users.clone()), Login::locked(users[0].clone())] {
+                let screen = (1920, 1080);
+                let l = login.layout(screen);
+                assert_eq!(l.card.width(), CARD_WIDTH * percent / 100, "{dpi}");
+                let whole = Rect::new(0, 0, screen.0, screen.1);
+                for r in l.tiles.iter().chain(&l.fields).chain([&l.card, &l.button, &l.shut_down]) {
+                    assert_eq!(r.intersect(&whole), *r, "{r:?} on the screen at {dpi}");
+                }
+                for r in l.tiles.iter().chain(&l.fields).chain([&l.button]) {
+                    assert!(r.left >= l.card.left && r.right <= l.card.right && r.top >= l.card.top && r.bottom <= l.card.bottom, "{r:?} in the card");
+                }
+                assert_eq!(l.fields[0].height(), dpi::scale(FIELD_HEIGHT, dpi));
+                // The text in the programs' message font's size at this DPI.
+                assert_eq!(login.field_look(l.fields[0]).size, dpi::scale(13, dpi));
+                // Clicks land on what is drawn: the last field's bottom
+                // right pixel focuses it, the button's corner presses it.
+                let last = *l.fields.last().unwrap();
+                assert_eq!(login.click(last.right - 1, last.bottom - 1, screen), Request::Redraw);
+                assert_eq!(login.focus, l.fields.len() - 1);
+                assert_eq!(login.click(l.shut_down.right - 1, l.shut_down.bottom - 1, screen), Request::ShutDown);
+                if let Some(tile) = l.tiles.last() {
+                    login.click(tile.right - 1, tile.bottom - 1, screen);
+                    assert_eq!(login.selected, l.tiles.len() - 1);
+                }
+            }
+        }
+        dpi::set_shell_dpi(96);
     }
 
     #[test]

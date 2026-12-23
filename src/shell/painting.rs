@@ -133,17 +133,23 @@ impl Shell {
             }
         }
         let chosen = self.selected_indices(Place::Desktop);
+        // (At the shell's scale, #1772: the icons the next larger bitmap
+        // where 32 would be stretched.)
+        let s = self.bar_scale();
+        let size = s.text(13);
+        let source = if s.px(32) > 32 { 48 } else { 32 };
         for (index, icon) in self.icons.iter().enumerate() {
             let cell = self.icon_cell(index);
             let selected = chosen.contains(&index);
-            let lines = Self::label_lines(&icon.label);
+            let lines = Self::label_lines(&icon.label, s);
+            let (label_top, pitch) = self.label_top(cell);
             if selected {
                 let hit = self.icon_hit(index);
-                let bottom = cell.top + 38 + lines.len() as i32 * 13 + 4;
+                let bottom = label_top + lines.len() as i32 * pitch + s.px(4);
                 theme::rounded(
                     p,
                     Rect::new(hit.left, hit.top, hit.right, bottom.min(hit.bottom)),
-                    4,
+                    s.px(4),
                     if self.focus == Focus::Desktop {
                         theme::desktop_selection()
                     } else {
@@ -153,12 +159,12 @@ impl Shell {
             }
             let (image, overlay) = match &icon.target {
                 Target::Computer => (icons::builtin(Builtin::Computer), false),
-                Target::Path(path) => self.icon_for(path, icon.is_dir, 32, 0),
+                Target::Path(path) => self.icon_for(path, icon.is_dir, source, 0),
             };
-            let (ix, iy) = (cell.left + (CELL_WIDTH - 32) / 2, cell.top + 2);
-            icons::draw(p, &image, ix, iy, 32, false);
+            let at = self.icon_image_rect(index);
+            icons::draw(p, &image, at.left, at.top, at.width(), false);
             if overlay {
-                icons::draw_shortcut_overlay(p, ix, iy, 32);
+                icons::draw_shortcut_overlay(p, at.left, at.top, at.width());
             }
             if self
                 .rename
@@ -169,12 +175,13 @@ impl Shell {
             }
             for (line_index, line) in lines.iter().enumerate() {
                 let text = String::from(line);
-                let width = glyphs::width(&text);
-                let x = cell.left + (CELL_WIDTH - width) / 2;
-                let y = cell.top + 38 + line_index as i32 * 13;
+                let width = glyphs::width_sized(&text, false, size);
+                let x = cell.left + (cell.width() - width) / 2;
+                let y = label_top + line_index as i32 * pitch;
                 // A shadow keeps labels readable on any background.
-                p.utext(x + 1, y + 1, &text, 0x000000, false);
-                p.utext(x, y, &text, theme::desktop_text(), false);
+                let shadow = s.px(1);
+                p.utext_sized(x + shadow, y + shadow, &text, 0x000000, false, size);
+                p.utext_sized(x, y, &text, theme::desktop_text(), false, size);
             }
         }
         if let Some(rename) = self.rename.as_ref().filter(|r| r.place == Place::Desktop) {
@@ -186,7 +193,13 @@ impl Shell {
         let Some(rect) = self.rename_rect(rename) else {
             return;
         };
-        paint_edit_box(p, rect, &rename.edit, border);
+        paint_edit_box_scaled(p, rect, &rename.edit, border, self.rename_scale(rename));
+    }
+
+    /// The scale a name being changed is drawn at: the desktop's icons'
+    /// (the shell's), 100 % in a folder window (#1772).
+    pub(super) fn rename_scale(&self, rename: &Rename) -> panel::Scale {
+        if rename.place == Place::Desktop { self.bar_scale() } else { panel::Scale::NORMAL }
     }
 
     /// A window's frame and caption, as the window system draws programs'
@@ -505,10 +518,10 @@ impl Shell {
     pub(super) fn paint_tray(&self, p: &mut Painter<'_>) {
         let tray = self.tray_rect();
         if let Some(rect) = self.update_icon_rect() {
-            icons::draw(p, &icons::builtin(Builtin::Update), rect.left, rect.top, 16, false);
+            icons::draw(p, &icons::builtin(Builtin::Update), rect.left, rect.top, rect.width(), false);
         }
         if let (Some(rect), Some(shown)) = (self.network_icon_rect(), self.network_icon()) {
-            icons::draw(p, &icons::network(shown, crate::platform::wifi::status().present), rect.left, rect.top, 16, false);
+            icons::draw(p, &icons::network(shown, crate::platform::wifi::status().present), rect.left, rect.top, rect.width(), false);
         }
         self.paint_bluetooth_icon(p);
         self.paint_speaker_icon(p);
@@ -574,7 +587,7 @@ impl Shell {
         // The icon with the keyboard (Win+B): a ring, and its tip.
         let focused = self.overflow_focused().or_else(|| self.tray_focus.and_then(|icon| Some((self.tray_tip(icon), self.tray_icon_rect_of(icon)?))));
         if let Some((_, rect)) = &focused {
-            panel::ring(p, *rect, panel::Scale::NORMAL);
+            panel::ring(p, *rect, s);
         }
         // Above the icon in the grid of hidden icons, else the taskbar.
         let tip_top = match &focused {
@@ -588,15 +601,10 @@ impl Shell {
             None => (tip, self.hover),
         };
         if let (false, Some((x, _))) = (tip.is_empty(), at) {
-            // A line each.
-            let lines: Vec<&str> = tip.split('\n').collect();
-            let width = lines.iter().map(|l| glyphs::width(l)).max().unwrap_or(0) + 16;
-            let height = 23 + 16 * (lines.len() as i32 - 1);
-            let left = (x - width / 2).clamp(2, self.screen.0 - width - 2);
-            let rect = Rect::sized(left, tip_top - 7 - height, width, height);
-            theme::rounded_box(p, rect, 4, theme::raised(), theme::border());
-            for (n, line) in lines.iter().enumerate() {
-                p.utext(rect.left + 8, rect.top + 5 + 16 * n as i32, line, theme::text(), false);
+            let rect = tip_rect(&tip, x, tip_top, self.screen, s);
+            theme::rounded_box(p, rect, s.px(4), theme::raised(), theme::border());
+            for (n, line) in tip.split('\n').enumerate() {
+                p.utext_sized(rect.left + s.px(8), rect.top + s.px(5) + s.px(16) * n as i32, line, theme::text(), false, size);
             }
         }
         self.paint_overflow_over(p);
@@ -848,4 +856,17 @@ impl Shell {
             }
         }
     }
+}
+
+/// Where a notification-area tooltip goes: a line each, centred on `x`,
+/// its bottom 7 pixels (at 100 %) above `top`, on the screen; at the
+/// taskbar's scale `s`, its text in `s.text(13)` (#1772).
+pub(super) fn tip_rect(tip: &str, x: i32, top: i32, screen: (i32, i32), s: panel::Scale) -> Rect {
+    let size = s.text(13);
+    let lines: Vec<&str> = tip.split('\n').collect();
+    let width = lines.iter().map(|l| glyphs::width_sized(l, false, size)).max().unwrap_or(0) + s.px(16);
+    let height = s.px(23) + s.px(16) * (lines.len() as i32 - 1);
+    let edge = s.px(2);
+    let left = (x - width / 2).clamp(edge, (screen.0 - width - edge).max(edge));
+    Rect::sized(left, top - s.px(7) - height, width, height)
 }

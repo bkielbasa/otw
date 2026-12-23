@@ -898,7 +898,12 @@ fn stem(name: &str) -> &str {
 /// Split text into lines that fit `width` pixels (at spaces; a word too
 /// long for a line between graphemes).
 fn wrap(text: &str, width: i32) -> Vec<String> {
-    text.split('\n').flat_map(|paragraph| glyphs::wrap(paragraph, width)).collect()
+    wrap_sized(text, width, false, 13)
+}
+
+/// The same in the face nearest `size` pixels (a scaled 13, #1772).
+fn wrap_sized(text: &str, width: i32, bold: bool, size: i32) -> Vec<String> {
+    text.split('\n').flat_map(|paragraph| glyphs::wrap_by(paragraph, width, |t| glyphs::width_sized(t, bold, size))).collect()
 }
 
 /// Cut text to `width` pixels, whole graphemes, with "…" when it was.
@@ -1254,9 +1259,14 @@ impl Shell {
 /// A dark text box that has the keyboard: its text (a password's as
 /// dots), the selection highlighted, the caret.
 fn paint_edit_box(p: &mut Painter<'_>, rect: Rect, edit: &Edit, border: bool) {
-    let radius = if border { 2 } else { 3 };
+    paint_edit_box_scaled(p, rect, edit, border, panel::Scale::NORMAL);
+}
+
+/// The same at the scale `s`; its text where `Look::scaled` puts it.
+fn paint_edit_box_scaled(p: &mut Painter<'_>, rect: Rect, edit: &Edit, border: bool, s: panel::Scale) {
+    let radius = s.px(if border { 2 } else { 3 });
     theme::rounded_box(p, rect, radius, theme::well(), theme::accent());
-    with_clip(p, rect.inflate(-2, -1), |p| edit.paint(p, &Look::boxed(rect), theme::text(), true));
+    with_clip(p, rect.inflate(-s.px(2), -s.px(1)), |p| edit.paint(p, &Look::scaled(rect, s), theme::text(), true));
 }
 
 #[cfg(test)]

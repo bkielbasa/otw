@@ -754,7 +754,7 @@ fn caption_hit(window: &GuestWindow, x: i32, y: i32, frame: i32, sizing: bool) -
         // The icon: SM_CXSMICON and 3 beside it, as high as the buttons
         // (at a mirrored window's right, #811).
         let near = if rtl::mirrored(window) { w - 1 - x } else { x };
-        (shows_caption_icon(window) && near >= frame && near < frame + CAPTION_ICON_WIDTH && y >= frame && y < frame + window.metrics.caption_button.1).then_some(HTSYSMENU)
+        (shows_caption_icon(window) && near >= frame && near < frame + window.metrics.caption_icon_width() && y >= frame && y < frame + window.metrics.caption_button.1).then_some(HTSYSMENU)
     };
     if !sizing {
         return item().unwrap_or(HTCAPTION);

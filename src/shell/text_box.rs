@@ -138,11 +138,13 @@ impl Shell {
         }
         if let Some(screen) = &self.elevation {
             let field = screen.layout(self.screen).field?;
-            return Some((boxed(TextAt::Elevation, field), &screen.password));
+            let b = TextBox { at: TextAt::Elevation, rect: field, look: screen.field_look(field), scale: screen.scale() };
+            return Some((b, &screen.password));
         }
         if let Some(login) = &self.login {
             let rect = *login.layout(self.screen).fields.get(login.focus)?;
-            return Some((boxed(TextAt::Login, rect), login.fields.get(login.focus)?));
+            let b = TextBox { at: TextAt::Login, rect, look: login.field_look(rect), scale: login.scale() };
+            return Some((b, login.fields.get(login.focus)?));
         }
         if let Some(launcher) = &self.launcher.open {
             if launcher.question.is_some() || launcher.panel.is_some() {
@@ -176,7 +178,8 @@ impl Shell {
             }
         }
         let rename = self.rename.as_ref()?;
-        Some((boxed(TextAt::Rename, self.rename_rect(rename)?), &rename.edit))
+        let (rect, scale) = (self.rename_rect(rename)?, self.rename_scale(rename));
+        Some((TextBox { at: TextAt::Rename, rect, look: Look::scaled(rect, scale), scale }, &rename.edit))
     }
 
     /// The same box, to change.

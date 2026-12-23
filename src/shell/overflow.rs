@@ -39,7 +39,7 @@ use std::time::{Duration, Instant};
 use super::notify_settings::{Identity, Store};
 use super::panel::{self, Focus, Item, KeyAct, Role, Scale};
 use super::tray::TrayIcon;
-use super::{icons, settings, Button, ClickTarget, Key, Mods, PointerOutcome, Shell, TrayEvent, taskbar_height, TRAY_SLOT};
+use super::{icons, settings, Button, ClickTarget, Key, Mods, PointerOutcome, Shell, TrayEvent, taskbar_height};
 use crate::win32::gfx::Rect;
 use crate::win32::theme;
 use crate::win32::user::Painter;
@@ -234,17 +234,13 @@ impl Shell {
 
     /// Where ^ is, when it shows: first in the notification area.
     pub(super) fn chevron_rect(&self) -> Option<Rect> {
-        self.chevron_shown().then(|| {
-            let tray = self.tray_rect();
-            Rect::sized(tray.left + 6, tray.top + (tray.height() - 16) / 2, 16, 16)
-        })
+        self.chevron_shown().then(|| self.tray_slot_rect(0))
     }
 
     /// The taskbar's slot `slot` for programs' icons (after ^ and the
     /// system's own).
     pub(super) fn bar_rect(&self, slot: usize) -> Rect {
-        let tray = self.tray_rect();
-        Rect::sized(tray.left + 6 + (slot as i32 + self.chevron_slots() + self.own_tray_icons()) * TRAY_SLOT, tray.top + (tray.height() - 16) / 2, 16, 16)
+        self.tray_slot_rect(slot as i32 + self.chevron_slots() + self.own_tray_icons())
     }
 
     /// Program icon `index`'s slot on the taskbar, if it is there.
@@ -631,19 +627,22 @@ impl Shell {
     /// ^ on the taskbar: lit while the grid is open or an icon calls.
     pub(super) fn paint_chevron(&self, p: &mut Painter<'_>) {
         let Some(rect) = self.chevron_rect() else { return };
-        let back = rect.inflate(3, 3);
+        let s = self.bar_scale();
+        let back = rect.inflate(s.px(3), s.px(3));
         if self.overflow.flash.is_some() {
-            theme::rounded(p, back, 4, theme::taskbar_flash());
+            theme::rounded(p, back, s.px(4), theme::taskbar_flash());
         } else if self.overflow_open() || self.hover_target() == Some(HOVER) {
-            theme::rounded(p, back, 4, theme::taskbar_active());
+            theme::rounded(p, back, s.px(4), theme::taskbar_active());
         }
-        // An upward chevron, its arms 5 pixels long, 2 thick.
-        let (cx, cy) = (rect.left + rect.width() / 2, rect.top + rect.height() / 2 - 2);
+        // An upward chevron, its arms 5 pixels long, 2 thick (at 100 %;
+        // each pixel a square of the scale's).
+        let (cx, cy) = (rect.left + rect.width() / 2, rect.top + rect.height() / 2 - s.px(2));
         let color = if self.overflow.flash.is_some() { theme::taskbar_flash_line() } else { theme::text() };
+        let dot = |p: &mut Painter<'_>, dx: i32, dy: i32| p.fill(Rect::new(cx + s.px(dx), cy + s.px(dy), cx + s.px(dx + 1), cy + s.px(dy + 1)), color);
         for i in 0..=5 {
             for t in 0..2 {
-                p.fill(Rect::sized(cx - i, cy + i + t, 1, 1), color);
-                p.fill(Rect::sized(cx + i, cy + i + t, 1, 1), color);
+                dot(p, -i, i + t);
+                dot(p, i, i + t);
             }
         }
     }
@@ -653,7 +652,7 @@ impl Shell {
         let dragged = self.overflow.drag.as_ref().filter(|d| !d.in_grid).map(|d| d.index);
         for index in (0..self.tray.len()).filter(|&i| self.on_bar(i) && Some(i) != dragged) {
             let rect = self.program_icon_rect(index);
-            self.paint_program_icon(p, index, rect.left, rect.top, 16);
+            self.paint_program_icon(p, index, rect.left, rect.top, rect.width());
         }
     }
 

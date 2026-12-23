@@ -126,6 +126,18 @@ impl FrameMetrics {
         }
     }
 
+    /// The caption's icon at its DPI: SM_CXSMICON's size (16 at 96, #1772).
+    pub fn caption_icon(&self) -> i32 {
+        dpi::scale(CAPTION_ICON, self.dpi)
+    }
+
+    /// The room the caption's icon takes: the icon and 3 beside it, at its
+    /// DPI (`CAPTION_ICON_WIDTH` at 96), where the title starts and the
+    /// system menu's hit test ends.
+    pub fn caption_icon_width(&self) -> i32 {
+        self.caption_icon() + dpi::scale(CAPTION_ICON_WIDTH - CAPTION_ICON, self.dpi)
+    }
+
     /// The face OTW draws a caption's title in, a tool window's in the
     /// small caption font's (#1580).
     pub fn caption_face(&self, ex_style: u32) -> &'static crate::win32::gfx::FontFace {

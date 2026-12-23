@@ -143,7 +143,13 @@ impl Look {
     /// The text of a box drawn by `paint_edit_box` (and Settings' fields):
     /// 5 pixels in, the 13-pixel face, centred.
     pub fn boxed(rect: Rect) -> Self {
-        Self { x: rect.left + 5, y: rect.top + (rect.height() - 13) / 2, width: rect.width() - 10, size: 13 }
+        Self::scaled(rect, super::panel::Scale::NORMAL)
+    }
+
+    /// The same at the scale `s` (#1772): the text `s.text(13)` tall.
+    pub fn scaled(rect: Rect, s: super::panel::Scale) -> Self {
+        let size = s.text(13);
+        Self { x: rect.left + s.px(5), y: rect.top + (rect.height() - size) / 2, width: rect.width() - s.px(10), size }
     }
 
     /// Where its text may be drawn.

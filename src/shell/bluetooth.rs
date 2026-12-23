@@ -18,7 +18,7 @@ use crate::shell::glyphs::{self, Draw};
 
 use super::form::{self, BUTTON_H, SWITCH_H};
 use super::icons::{self, Builtin};
-use super::{fit, settings::Section, Key, Mods, Shell, TRAY_SLOT};
+use super::{fit, settings::Section, Key, Mods, Shell};
 use crate::platform::bluetooth::{self, Address, DeviceKind, DeviceStatus, Prompt, Request, Status};
 use crate::win32::gfx::Rect;
 use crate::win32::theme;
@@ -501,14 +501,13 @@ impl Shell {
         if !self.bluetooth_icon() {
             return None;
         }
-        let tray = self.tray_rect();
         let slot = self.chevron_slots() + i32::from(self.update_icon_rect().is_some()) + i32::from(self.network_icon_rect().is_some());
-        Some(Rect::sized(tray.left + 6 + slot * TRAY_SLOT, tray.top + (tray.height() - 16) / 2, 16, 16))
+        Some(self.tray_slot_rect(slot))
     }
 
     pub(super) fn paint_bluetooth_icon(&self, p: &mut Painter<'_>) {
         if let Some(rect) = self.bluetooth_icon_rect() {
-            icons::draw(p, &icons::builtin(tray_icon(&tray_status())), rect.left, rect.top, 16, false);
+            icons::draw(p, &icons::builtin(tray_icon(&tray_status())), rect.left, rect.top, rect.width(), false);
         }
     }
 

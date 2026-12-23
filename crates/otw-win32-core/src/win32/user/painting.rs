@@ -339,7 +339,7 @@ pub fn caption_title(shared: &SharedState, window: &GuestWindow) -> Option<crate
     let face = window.metrics.caption_face(window.ex_style);
     let frame = window.metrics.frame_width(window.style, window.ex_style);
     let tool = window.ex_style & WS_EX_TOOLWINDOW != 0;
-    let text_x = if window.style & WS_SYSMENU != 0 && !tool { frame + 20 } else { frame + 3 };
+    let text_x = if window.style & WS_SYSMENU != 0 && !tool { frame + window.metrics.caption_icon_width() + 1 } else { frame + 3 };
     let (close, max, min) = caption_buttons_ltr(window);
     let limit = min.or(max).or(close).map(|r| r.left - 2).unwrap_or(window.width - frame);
     let room = limit - text_x;
@@ -403,7 +403,7 @@ pub fn paint_nc(shared: &mut SharedState, hwnd: u32) {
         .map(|(_, i)| i);
     // The caption shows the window's own icon (#875): the one WM_SETICON
     // gave it, else its class's, 16 pixels; else the generic one.
-    let own_icon = crate::win32::icon::of_window(&shared.gui, &window).map(|(small, _)| small);
+    let own_icon = crate::win32::icon::of_window(&shared.gui, &window);
     if window.nc_override.is_some() {
         // The program draws its own frame.
         return;
@@ -451,8 +451,12 @@ pub fn paint_nc(shared: &mut SharedState, hwnd: u32) {
             let text_color = if active { sys_color(9) } else { sys_color(19) };
             let mut text_x = frame + 3;
             if shows_caption_icon(&window) {
-                let icon_x = near(frame + 2, CAPTION_ICON);
-                let icon_y = y + (caption - CAPTION_ICON) / 2;
+                // (SM_CXSMICON at the window's DPI: its large icon made
+                // that size where the small one would be stretched, #1772.)
+                let size = window.metrics.caption_icon();
+                let icon_x = near(frame + 2, size);
+                let icon_y = y + (caption - size) / 2;
+                let own_icon = own_icon.as_ref().map(|(small, large)| if size == small.width { small.clone() } else { crate::win32::icon::scale(if size > small.width { large } else { small }, size) });
                 match &own_icon {
                     Some(icon) => {
                         for (index, pixel) in icon.pixels.iter().enumerate() {
@@ -465,7 +469,7 @@ pub fn paint_nc(shared: &mut SharedState, hwnd: u32) {
                     }
                     None => draw_small_icon(p, icon_x, icon_y),
                 }
-                text_x = frame + CAPTION_ICON_WIDTH + 1;
+                text_x = frame + window.metrics.caption_icon_width() + 1;
             }
             let (close, max, min) = caption_buttons_ltr(&window);
             let help = help_button(&window).map(|r| rtl::window_rect_flip(&window, r));

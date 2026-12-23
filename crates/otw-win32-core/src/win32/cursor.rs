@@ -179,33 +179,64 @@ impl Shape {
         })
     }
 
-    /// The screen area (x0, y0, x1, y1) the pointer at `at` covers.
+    /// The screen area (x0, y0, x1, y1) the pointer at `at` covers, at the
+    /// shell's DPI (`pointer_size`).
     pub fn bounds(self, at: (i32, i32)) -> (i32, i32, i32, i32) {
+        self.bounds_at(at, pointer_size())
+    }
+
+    /// The same for a pointer `size` pixels (32: the art as it is).
+    pub fn bounds_at(self, at: (i32, i32), size: i32) -> (i32, i32, i32, i32) {
         let Some(image) = self.image() else {
             return (at.0, at.1, at.0, at.1);
         };
         let (w, h) = image.size();
-        let (x, y) = (at.0 - image.hot.0, at.1 - image.hot.1);
-        (x, y, x + w, y + h)
+        let (x, y) = (at.0 - grow(image.hot.0, size), at.1 - grow(image.hot.1, size));
+        (x, y, x + grow(w, size), y + grow(h, size))
     }
 
     /// Draw the pointer with its hot spot at `at`: `put(x, y, colour)` for
-    /// each of its pixels (0x00RRGGBB).
-    pub fn draw(self, at: (i32, i32), mut put: impl FnMut(i32, i32, u32)) {
+    /// each of its pixels (0x00RRGGBB), at the shell's DPI.
+    pub fn draw(self, at: (i32, i32), put: impl FnMut(i32, i32, u32)) {
+        self.draw_at(at, pointer_size(), put)
+    }
+
+    /// The same for a pointer `size` pixels: each pixel of the art (drawn
+    /// for 32) a square `size / 32` across.
+    pub fn draw_at(self, at: (i32, i32), size: i32, mut put: impl FnMut(i32, i32, u32)) {
         let Some(image) = self.image() else {
             return;
         };
+        let (x0, y0) = (at.0 - grow(image.hot.0, size), at.1 - grow(image.hot.1, size));
         for (dy, row) in image.rows.iter().enumerate() {
+            let rows = grow(dy as i32, size)..grow(dy as i32 + 1, size);
             for (dx, c) in row.bytes().enumerate() {
                 let colour = match c {
                     b'X' => 0,
                     b'.' => 0x00FF_FFFF,
                     _ => continue,
                 };
-                put(at.0 - image.hot.0 + dx as i32, at.1 - image.hot.1 + dy as i32, colour);
+                let dx = dx as i32;
+                for y in rows.clone() {
+                    for x in grow(dx, size)..grow(dx + 1, size) {
+                        put(x0 + x, y0 + y, colour);
+                    }
+                }
             }
         }
     }
+}
+
+/// The system pointers' size at the shell's DPI: SM_CXCURSOR's there
+/// (`dpi::cursor_size`, as measured: 32 at 100 and 125 %, 48 at 150 % and
+/// 175 %, 64 at 200 %), the art drawn for 32 that much larger (#1772).
+pub fn pointer_size() -> i32 {
+    crate::win32::dpi::cursor_size(crate::win32::dpi::shell_dpi())
+}
+
+/// `n` pixels of a 32-pixel pointer's art in a `size`-pixel one.
+fn grow(n: i32, size: i32) -> i32 {
+    n * size / 32
 }
 
 /// The pointer's shape a program shows: its SetCursor's, none while
@@ -1172,6 +1203,39 @@ mod tests {
         // Distinct shapes, distinct handles.
         let handles: std::collections::HashSet<u32> = ALL.iter().filter(|s| **s != Shape::Hidden).map(|s| s.handle()).collect();
         assert_eq!(handles.len(), ALL.len() - 1);
+    }
+
+    #[test]
+    fn the_system_pointers_grow_to_the_cursor_size_of_the_shells_dpi() {
+        use crate::win32::dpi;
+        let drawn = |size: i32| {
+            let mut pixels = std::collections::HashSet::new();
+            Shape::Arrow.draw_at((100, 100), size, |x, y, c| {
+                pixels.insert((x, y, c));
+            });
+            pixels
+        };
+        // 100 % and 125 %: the art as it is (SM_CXCURSOR is 32 there).
+        for d in [96, 120] {
+            dpi::set_shell_dpi(d);
+            assert_eq!(pointer_size(), 32);
+            assert_eq!(Shape::Arrow.bounds((100, 100)), Shape::Arrow.bounds_at((100, 100), 32));
+        }
+        let (w, h) = ARROW.size();
+        assert_eq!(Shape::Arrow.bounds_at((100, 100), 32), (100 - ARROW.hot.0, 100 - ARROW.hot.1, 100 - ARROW.hot.0 + w, 100 - ARROW.hot.1 + h));
+        // 150 %: 48, each pixel of the art 1.5 across; the hot spot stays
+        // at the point, everything drawn inside its bounds.
+        dpi::set_shell_dpi(144);
+        assert_eq!(pointer_size(), 48);
+        let b = Shape::Arrow.bounds((100, 100));
+        assert_eq!((b.2 - b.0, b.3 - b.1), (w * 3 / 2, h * 3 / 2));
+        let big = drawn(48);
+        assert!(big.len() > drawn(32).len() * 2, "every pixel of the art grown");
+        assert!(big.iter().all(|&(x, y, _)| x >= b.0 && x < b.2 && y >= b.1 && y < b.3));
+        assert!(big.contains(&(100, 100, 0)), "the arrow's tip at the point");
+        dpi::set_shell_dpi(192);
+        assert_eq!(pointer_size(), 64);
+        dpi::set_shell_dpi(96);
     }
 
     #[test]

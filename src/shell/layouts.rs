@@ -542,7 +542,7 @@ impl Shell {
     /// Its room in the notification area (none with one layout).
     pub(super) fn layout_indicator_width(&self) -> i32 {
         if self.layouts.shown() && self.login.is_none() {
-            INDICATOR_W
+            self.bar_scale().px(INDICATOR_W)
         } else {
             0
         }
@@ -561,31 +561,38 @@ impl Shell {
         let Some(rect) = self.layout_icon_rect() else {
             return;
         };
+        let s = self.bar_scale();
         if self.quick.as_ref().is_some_and(|q| q.view == super::quick::View::Keyboard) {
-            theme::rounded(p, rect.inflate(-1, -1), 4, theme::raised());
+            theme::rounded(p, rect.inflate(-1, -1), s.px(4), theme::raised());
         }
-        let label = indicator_text(&self.layouts.prefs.layouts, self.layouts.active());
-        let height = crate::win32::user::face_height(13, true);
-        p.utext(rect.left + (rect.width() - glyphs::width_sized(label, true, 13)) / 2, rect.top + (rect.height() - height) / 2, label, theme::text(), true);
+        paint_indicator_label(p, rect, indicator_text(&self.layouts.prefs.layouts, self.layouts.active()), s);
     }
 
     /// On the log-on screen: the layout in its bottom right corner, which
     /// a click (or Win+Space, Alt+Shift) changes. Its rectangle.
     pub fn login_layout_rect(&self) -> Option<Rect> {
         // Left of the Shut down button, as tall.
-        let shut_down = self.login.as_ref()?.layout(self.screen).shut_down;
-        self.layouts.shown().then(|| Rect::sized(shut_down.left - 8 - 56, shut_down.top, 56, shut_down.height()))
+        let login = self.login.as_ref()?;
+        let s = login.scale();
+        let shut_down = login.layout(self.screen).shut_down;
+        self.layouts.shown().then(|| Rect::sized(shut_down.left - s.px(8 + 56), shut_down.top, s.px(56), shut_down.height()))
     }
 
     pub(super) fn paint_login_layout(&self, p: &mut Painter<'_>) {
-        let Some(rect) = self.login_layout_rect() else {
+        let (Some(rect), Some(login)) = (self.login_layout_rect(), &self.login) else {
             return;
         };
-        theme::rounded_box(p, rect, 6, theme::raised(), theme::border());
-        let label = indicator_text(&self.layouts.prefs.layouts, self.layouts.active());
-        let height = crate::win32::user::face_height(13, true);
-        p.utext(rect.left + (rect.width() - glyphs::width_sized(label, true, 13)) / 2, rect.top + (rect.height() - height) / 2, label, theme::text(), true);
+        let s = login.scale();
+        theme::rounded_box(p, rect, s.px(6), theme::raised(), theme::border());
+        paint_indicator_label(p, rect, indicator_text(&self.layouts.prefs.layouts, self.layouts.active()), s);
     }
+}
+
+/// The layout's short name, bold, centred in `rect`, at the scale `s`.
+fn paint_indicator_label(p: &mut Painter<'_>, rect: Rect, label: &str, s: Scale) {
+    let size = s.text(13);
+    let height = crate::win32::user::face_height(size, true);
+    p.utext_sized(rect.left + (rect.width() - glyphs::width_sized(label, true, size)) / 2, rect.top + (rect.height() - height) / 2, label, theme::text(), true, size);
 }
 
 #[cfg(test)]

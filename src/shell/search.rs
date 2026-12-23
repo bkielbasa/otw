@@ -296,7 +296,7 @@ impl Shell {
             .into_iter()
             .map(|c| {
                 let (icon, overlay) = match (&c.path, c.icon) {
-                    (Some(path), _) => self.icon_for(path, false, 16, 0),
+                    (Some(path), _) => self.icon_for(path, false, self.menu_icon_size(), 0),
                     (None, Some(builtin)) => (icons::builtin(builtin), false),
                     (None, None) => (icons::builtin(Builtin::Program), false),
                 };
@@ -306,7 +306,8 @@ impl Shell {
                     // Where a program found on the drive lives.
                     (Some(path), Source::Drive) if path.len() > 1 => {
                         let folder = &path[path.len() - 2];
-                        item.accel(&super::fit(folder, 90))
+                        let s = self.bar_scale();
+                        item.accel(&super::glyphs::fit_by(folder, s.px(90), |t| super::glyphs::width_sized(t, false, s.text(13))))
                     }
                     _ => item,
                 }

@@ -305,3 +305,21 @@ fn the_default_metrics_are_the_frames_constants() {
     assert_eq!([4, 8, 12, 16, 20, 84, 88, 152, 156, 340].map(at).to_vec(), runner[..10].to_vec());
     assert_eq!(FrameMetrics::from_nonclient(&ansi, 36, [SYSTEM_FONT_MEASURE; 3]), FrameMetrics { asked_caption_width: Some(36), ..own });
 }
+
+/// #1772: a DPI aware window's caption icon is SM_CXSMICON at its DPI
+/// (16, 20, 24), and the system menu's hit test ends where the title
+/// starts: 3 beside the icon, scaled.
+#[test]
+fn the_caption_icon_and_its_hit_test_follow_the_windows_dpi() {
+    for (dpi, icon) in [(96, 16), (120, 20), (144, 24)] {
+        let metrics = FrameMetrics::at_dpi(dpi);
+        assert_eq!(metrics.caption_icon(), icon);
+        assert_eq!(metrics.caption_icon_width(), crate::win32::dpi::scale(CAPTION_ICON_WIDTH, dpi));
+        let window = crate::win32::GuestWindow { hwnd: 0x40, style: WS_OVERLAPPEDWINDOW, width: 600, height: 400, visible: true, metrics, ..Default::default() };
+        let frame = window.metrics.frame_width(window.style, window.ex_style);
+        let y = frame + window.metrics.caption_button.1 / 2;
+        let end = frame + window.metrics.caption_icon_width();
+        assert_eq!(nc_hit_test(&window, end - 1, y), HTSYSMENU, "{dpi}");
+        assert_eq!(nc_hit_test(&window, end, y), HTCAPTION, "{dpi}");
+    }
+}

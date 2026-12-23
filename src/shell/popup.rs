@@ -231,10 +231,6 @@ fn width_of(text: &str, scale: Scale) -> i32 {
 }
 
 impl Level {
-    fn new(items: Vec<Item>, style: Style) -> Self {
-        Self::scaled(items, style, Scale::NORMAL)
-    }
-
     fn scaled(items: Vec<Item>, style: Style, scale: Scale) -> Self {
         let s = scale;
         let label_width = items
@@ -251,8 +247,8 @@ impl Level {
         let mut width = s.px(label_x(style)) + label_width + gap + accel_width + s.px(24 + PAD);
         let mut y = s.px(PAD);
         if style == Style::Start {
-            width = width.max(START_WIDTH);
-            y += SEARCH_HEADER;
+            width = width.max(s.px(START_WIDTH));
+            y += s.px(SEARCH_HEADER);
         }
         let mut rows = Vec::with_capacity(items.len());
         let left = s.px(PAD);
@@ -355,13 +351,18 @@ impl Menu {
     /// The search field of a Menu-button menu, in screen coordinates.
     pub fn search_rect(&self) -> Option<Rect> {
         let level = self.levels.first().filter(|l| l.style == Style::Start)?;
-        let r = level.rect;
+        let (r, s) = (level.rect, level.scale);
         Some(Rect::new(
-            r.left + 10,
-            r.top + 10,
-            r.right - 10,
-            r.top + SEARCH_HEADER - 6,
+            r.left + s.px(10),
+            r.top + s.px(10),
+            r.right - s.px(10),
+            r.top + s.px(SEARCH_HEADER - 6),
         ))
+    }
+
+    /// The scale it is drawn at.
+    pub fn scale(&self) -> Scale {
+        self.levels[0].scale
     }
 
     /// The labels of the top level's items, for tests.
@@ -445,14 +446,15 @@ impl Menu {
         };
         let row = parent.screen_row(index);
         let parent_rect = parent.rect;
-        let mut child = Level::new(items, Style::Icons);
+        let s = parent.scale;
+        let mut child = Level::scaled(items, Style::Icons, s);
         let (w, h) = (child.rect.width(), child.rect.height());
-        let x = if parent_rect.right - 2 + w <= self.screen.0 {
-            parent_rect.right - 2
+        let x = if parent_rect.right - s.px(2) + w <= self.screen.0 {
+            parent_rect.right - s.px(2)
         } else {
-            (parent_rect.left - w + 2).max(0)
+            (parent_rect.left - w + s.px(2)).max(0)
         };
-        let y = (row.top - PAD).min(self.screen.1 - h).max(0);
+        let y = (row.top - s.px(PAD)).min(self.screen.1 - h).max(0);
         child.place(x, y);
         if highlight_first {
             child.hot = child.items.iter().position(Item::selectable);
@@ -636,65 +638,74 @@ pub fn paint(p: &mut Painter<'_>, menu: &Menu) {
         paint_level(p, level);
         if index == 0 {
             if let Some(rect) = menu.search_rect() {
-                paint_search(p, rect, &menu.search);
+                paint_search(p, rect, &menu.search, level.scale);
             }
         }
     }
 }
 
 /// The search field: a magnifier, then what is typed (or a hint) and the
-/// caret.
-fn paint_search(p: &mut Painter<'_>, rect: Rect, query: &str) {
-    theme::rounded_box(p, rect, 4, theme::well(), theme::accent());
-    // Magnifier: a ring and a handle.
-    let (cx, cy) = (rect.left + 15, rect.top + rect.height() / 2 - 1);
+/// caret, at the menu's scale.
+fn paint_search(p: &mut Painter<'_>, rect: Rect, query: &str, s: Scale) {
+    theme::rounded_box(p, rect, s.px(4), theme::well(), theme::accent());
+    // Magnifier: a ring and a handle (its 100 % drawing, each pixel a
+    // square of the scale's).
+    let (cx, cy) = (rect.left + s.px(15), rect.top + rect.height() / 2 - s.px(1));
+    let dot = |p: &mut Painter<'_>, dx: i32, dy: i32| {
+        p.fill(Rect::new(cx + s.px(dx), cy + s.px(dy), cx + s.px(dx + 1), cy + s.px(dy + 1)), theme::text_dim());
+    };
     for dy in -5..=5i32 {
         for dx in -5..=5i32 {
             let d = dx * dx + dy * dy;
             if (13..=24).contains(&d) {
-                p.pixel(cx + dx, cy + dy, theme::text_dim());
+                dot(p, dx, dy);
             }
         }
     }
     for i in 0..4 {
-        p.pixel(cx + 4 + i, cy + 4 + i, theme::text_dim());
-        p.pixel(cx + 5 + i, cy + 4 + i, theme::text_dim());
+        dot(p, 4 + i, 4 + i);
+        dot(p, 5 + i, 4 + i);
     }
-    let x = rect.left + 30;
-    let y = rect.top + (rect.height() - 13) / 2;
+    let size = s.text(13);
+    let x = rect.left + s.px(30);
+    let y = rect.top + (rect.height() - size) / 2;
+    let caret_bottom = y + s.px(14);
     if query.is_empty() {
-        p.utext(x, y, "Type to search", theme::text_dim(), false);
-        p.vline(x - 1, y - 1, y + 14, theme::text());
+        p.utext_sized(x, y, "Type to search", theme::text_dim(), false, size);
+        p.vline(x - 1, y - 1, caret_bottom, theme::text());
     } else {
-        let shown = super::fit(query, rect.width() - 40);
-        p.utext(x, y, &shown, theme::text(), false);
-        let caret = x + glyphs::width(&shown).min(glyphs::width(query));
-        p.vline(caret + 1, y - 1, y + 14, theme::text());
+        let w = |t: &str| glyphs::width_sized(t, false, size);
+        let shown = glyphs::fit_by(query, rect.width() - s.px(40), w);
+        p.utext_sized(x, y, &shown, theme::text(), false, size);
+        let caret = x + w(&shown).min(w(query));
+        p.vline(caret + 1, y - 1, caret_bottom, theme::text());
     }
 }
 
 fn paint_level(p: &mut Painter<'_>, level: &Level) {
     let full = level.rect;
     let s = level.scale;
-    if s != Scale::NORMAL {
-        return paint_scaled_level(p, level);
-    }
-    let radius = if level.style == Style::Start { 6 } else { 4 };
+    let size = s.text(13);
+    let face = crate::win32::gfx::pick_face(size, false);
+    let radius = s.px(if level.style == Style::Start { 6 } else { 4 });
     theme::rounded_box(p, full, radius, theme::surface(), theme::border());
+    // The icons: the 32-pixel bitmap where the 16-pixel one would be
+    // stretched (the menu's items were made with it, `Scale::icon_source`).
+    let icon_size = s.px(16);
     for (index, item) in level.items.iter().enumerate() {
         let row = level.screen_row(index);
         if matches!(item.kind, Kind::Separator) {
             let y = row.top + row.height() / 2;
-            p.hline(row.left + 6, row.right - 6, y, theme::border());
+            p.hline(row.left + s.px(6), row.right - s.px(6), y, theme::border());
             continue;
         }
         let hot = level.hot == Some(index);
         if hot {
-            theme::rounded(p, row, 3, theme::menu_hot());
+            theme::rounded(p, row, s.px(3), theme::menu_hot());
             if level.style == Style::Start {
                 // The match Enter starts: an accent mark at its left.
                 p.fill(
-                    Rect::new(row.left + 1, row.top + 7, row.left + 3, row.bottom - 7),
+                    Rect::new(row.left + s.px(1), row.top + s.px(7), row.left + s.px(3), row.bottom - s.px(7)),
                     theme::accent(),
                 );
             }
@@ -705,31 +716,32 @@ fn paint_level(p: &mut Painter<'_>, level: &Level) {
             theme::text_disabled()
         };
         let icon_x = match level.style {
-            Style::Start => row.left + 12,
-            _ => row.left + 6,
+            Style::Start => row.left + s.px(12),
+            _ => row.left + s.px(6),
         };
         if let Some(icon) = &item.icon {
-            let icon_y = row.top + (row.height() - 16) / 2;
-            icons::draw(p, icon, icon_x, icon_y, 16, false);
+            let icon_y = row.top + (row.height() - icon_size) / 2;
+            icons::draw(p, icon, icon_x, icon_y, icon_size, false);
             if item.overlay {
-                icons::draw_shortcut_overlay(p, icon_x, icon_y, 16);
+                icons::draw_shortcut_overlay(p, icon_x, icon_y, icon_size);
             }
         }
-        let text_x = full.left + label_x(level.style);
-        let text_y = row.top + (row.height() - 13) / 2;
+        let text_x = full.left + s.px(label_x(level.style));
+        let text_y = row.top + (row.height() - size) / 2;
         let label = &item.label;
         if item.default && item.enabled {
             // Default items (the double-click action) are bold.
-            p.utext(text_x, text_y, &glyphs::plain(label), color, true);
+            p.utext_sized(text_x, text_y, &glyphs::plain(label), color, true, size);
         } else if level.style == Style::Start {
             // Typing searches here, so letters are not shortcuts: no
             // underlines.
-            p.utext(text_x, text_y, &glyphs::plain(label), color, false);
+            p.utext_in(face, text_x, text_y, &glyphs::plain(label), color);
         } else {
-            p.umnemonic(text_x, text_y, label, color);
+            p.umnemonic_in(face, text_x, text_y, label, color);
         }
         if !item.accel.is_empty() {
-            p.utext(
+            p.utext_in(
+                face,
                 full.left + level.accel_x,
                 text_y,
                 &item.accel,
@@ -738,36 +750,10 @@ fn paint_level(p: &mut Painter<'_>, level: &Level) {
                 } else {
                     theme::text_disabled()
                 },
-                false,
             );
         }
         if matches!(item.kind, Kind::Submenu(_)) {
-            theme::chevron(p, row.right - 10, row.top + row.height() / 2, 3, color);
-        }
-    }
-}
-
-/// A plain level at the user's scale: its rows, labels (mnemonics
-/// underlined), shortcuts, greyed items.
-fn paint_scaled_level(p: &mut Painter<'_>, level: &Level) {
-    let s = level.scale;
-    let full = level.rect;
-    let face = crate::win32::gfx::pick_face(s.text(13), false);
-    theme::rounded_box(p, full, s.px(4), theme::surface(), theme::border());
-    for (index, item) in level.items.iter().enumerate() {
-        let row = level.screen_row(index);
-        if matches!(item.kind, Kind::Separator) {
-            p.hline(row.left + s.px(6), row.right - s.px(6), row.top + row.height() / 2, theme::border());
-            continue;
-        }
-        if level.hot == Some(index) {
-            theme::rounded(p, row, s.px(3), theme::menu_hot());
-        }
-        let color = if item.enabled { theme::text() } else { theme::text_disabled() };
-        let text_y = row.top + (row.height() - face.height) / 2;
-        p.umnemonic_in(face, full.left + s.px(label_x(level.style)), text_y, &item.label, color);
-        if !item.accel.is_empty() {
-            p.utext_in(face, full.left + level.accel_x, text_y, &item.accel, if item.enabled { theme::text_dim() } else { theme::text_disabled() });
+            theme::chevron(p, row.right - s.px(10), row.top + row.height() / 2, 3, color);
         }
     }
 }
@@ -809,6 +795,59 @@ mod tests {
         let programs = menu.item_rect("Programs").unwrap();
         assert!(search.bottom <= programs.top);
         assert!(menu.rect().contains(search.left, search.top));
+    }
+
+    /// Draws `menu` on a surface of `screen` and gives the pixels that
+    /// differ from the background.
+    fn drawn(menu: &Menu, screen: (i32, i32)) -> Vec<(i32, i32)> {
+        let mut surface = crate::win32::gfx::Surface::new(screen.0, screen.1, 24);
+        let blank = surface.get(0, 0);
+        let mut p = Painter { clip: crate::win32::gfx::Region::from_rect(Rect::sized(0, 0, screen.0, screen.1)), surface: &mut surface, ox: 0, oy: 0, mirror: None };
+        paint(&mut p, menu);
+        (0..screen.1).flat_map(|y| (0..screen.0).map(move |x| (x, y))).filter(|&(x, y)| surface.get(x, y) != blank).collect()
+    }
+
+    #[test]
+    fn menus_at_the_shells_scale_are_laid_out_drawn_and_clicked_alike() {
+        let screen = (1920, 1080);
+        for (percent, dpi) in [(125, 120), (150, 144)] {
+            let s = Scale::from_dpi(Some(dpi));
+            let items = || vec![
+                Item::submenu("&Programs", vec![Item::command("Notepad", Command::Run)]),
+                Item::separator(),
+                Item::command("&Run...", Command::Run).accel("Win+R"),
+                Item::command("Sh&ut Down...", Command::ShutDown),
+            ];
+            let mut start = Menu::open_scaled(items(), Style::Start, Anchor::Above(5, 1000), screen, s);
+            assert_eq!(start.scale(), s);
+            assert_eq!(start.rect().width(), START_WIDTH * percent / 100, "the Menu's width at {percent} %");
+            assert_eq!(start.rect().bottom, 1000);
+            let search = start.search_rect().unwrap();
+            assert_eq!(search.height(), s.px(SEARCH_HEADER - 6) - s.px(10));
+            let run = start.item_rect("Run...").unwrap();
+            assert_eq!(run.height(), crate::win32::dpi::scale(28, dpi), "a row of the Menu");
+            assert!(search.bottom <= start.item_rect("Programs").unwrap().top);
+            // A click on the row's last pixel chooses it.
+            assert_eq!(start.click(run.right - 1, run.bottom - 1), Outcome::Chosen(Command::Run));
+            // Its submenu opens at the same scale, beside it, on the screen.
+            start.hover(run.left + 1, start.item_rect("Programs").unwrap().top + 1);
+            let notepad = start.item_rect("Notepad").unwrap();
+            assert_eq!(notepad.height(), crate::win32::dpi::scale(22, dpi));
+            assert!(notepad.left >= start.rect().right - s.px(2) && notepad.right <= screen.0);
+            // What is drawn is inside the menu's levels.
+            let pixels = drawn(&start, screen);
+            assert!(!pixels.is_empty());
+            assert!(pixels.iter().all(|&(x, y)| start.contains(x, y)), "drawn outside its levels at {percent} %");
+            // A context menu near the screen's corner stays on it.
+            let context = Menu::open_scaled(items(), Style::Icons, Anchor::Point(1915, 1075), screen, s);
+            let r = context.rect();
+            assert!(r.left >= 0 && r.top >= 0 && r.right <= screen.0 && r.bottom <= screen.1);
+            assert_eq!(context.item_rect("Run...").unwrap().height(), crate::win32::dpi::scale(22, dpi));
+        }
+        // 100 %: as before.
+        let menu = Menu::open_scaled(vec![Item::command("&Run...", Command::Run)], Style::Plain, Anchor::Point(10, 10), screen, Scale::NORMAL);
+        assert_eq!(menu.item_rect("Run...").unwrap(), Menu::open(vec![Item::command("&Run...", Command::Run)], Style::Plain, Anchor::Point(10, 10), screen).item_rect("Run...").unwrap());
+        assert_eq!(menu.item_rect("Run...").unwrap().height(), 20);
     }
 
     #[test]

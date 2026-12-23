@@ -11,7 +11,8 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 use crate::shell::glyphs::{self, Draw};
 
-use super::{fit, paint_edit_box, wrap, Edit, Key, Mods};
+use super::panel::Scale;
+use super::{paint_edit_box_scaled, wrap_sized, Edit, Key, Look, Mods};
 use crate::win32::gfx::Rect;
 use crate::win32::prompt;
 use crate::win32::theme;
@@ -107,19 +108,31 @@ impl Screen {
         self.password = Edit::secret();
     }
 
+    /// The scale it is drawn at: the shell's (#1772).
+    pub fn scale(&self) -> Scale {
+        Scale::shell()
+    }
+
+    /// Where the password's text goes (painting, the caret, the pointer).
+    pub fn field_look(&self, rect: Rect) -> Look {
+        Look::scaled(rect, self.scale())
+    }
+
     fn lines(&self) -> Vec<(String, u32, bool)> {
-        let width = CARD_WIDTH - 48;
+        let s = self.scale();
+        let (width, size) = (s.px(CARD_WIDTH - 48), s.text(13));
+        let fit = |text: &str| glyphs::fit_by(text, width, |t| glyphs::width_sized(t, false, size));
         let mut lines = Vec::new();
-        for line in wrap("Do you want to allow this app to make changes to your device?", width) {
+        for line in wrap_sized("Do you want to allow this app to make changes to your device?", width, false, size) {
             lines.push((line, theme::text(), true));
         }
         lines.push((String::new(), theme::text(), false));
-        lines.push((fit(&self.app_name, width), theme::text(), true));
+        lines.push((fit(&self.app_name), theme::text(), true));
         lines.push((format!("Verified publisher: {}", if self.publisher.is_empty() { "Unknown" } else { &self.publisher }), theme::text_dim(), false));
         lines.push(("File origin: Hard drive on this computer".into(), theme::text_dim(), false));
         // Wrapped, not cut: what is asked can be long (an update
         // repository's address and key fingerprint, #1782).
-        for line in wrap(&format!("Program location: {}", self.app_path), width) {
+        for line in wrap_sized(&format!("Program location: {}", self.app_path), width, false, size) {
             lines.push((line, theme::text_dim(), false));
         }
         if self.mode == Mode::Credentials {
@@ -130,28 +143,32 @@ impl Screen {
     }
 
     pub fn layout(&self, screen: (i32, i32)) -> Layout {
+        let s = self.scale();
         let lines = self.lines().len() as i32;
         let credentials = self.mode == Mode::Credentials;
         let tiles = if credentials { self.admins.len() as i32 } else { 0 };
-        let height = HEADER + 16 + lines * 15 + 12 + tiles * (TILE_HEIGHT + 4) + if credentials { 18 + FIELD_HEIGHT + 34 } else { 0 } + 16 + BUTTON_HEIGHT + 16;
-        let card = Rect::sized((screen.0 - CARD_WIDTH) / 2, ((screen.1 - height) / 2).max(0), CARD_WIDTH, height);
-        let inner = card.left + 24;
-        let width = CARD_WIDTH - 48;
-        let mut y = card.top + HEADER + 16 + lines * 15 + 12;
+        let text_top = s.px(HEADER + 16) + lines * s.px(15) + s.px(12);
+        let height = text_top + tiles * s.px(TILE_HEIGHT + 4) + if credentials { s.px(18 + FIELD_HEIGHT + 34) } else { 0 } + s.px(16 + BUTTON_HEIGHT + 16);
+        let card_width = s.px(CARD_WIDTH);
+        let card = Rect::sized((screen.0 - card_width) / 2, ((screen.1 - height) / 2).max(0), card_width, height);
+        let inner = card.left + s.px(24);
+        let width = card_width - s.px(48);
+        let mut y = card.top + text_top;
         let mut tile_rects = Vec::new();
         for _ in 0..tiles {
-            tile_rects.push(Rect::sized(inner, y, width, TILE_HEIGHT));
-            y += TILE_HEIGHT + 4;
+            tile_rects.push(Rect::sized(inner, y, width, s.px(TILE_HEIGHT)));
+            y += s.px(TILE_HEIGHT + 4);
         }
         let field = credentials.then(|| {
-            y += 18;
-            let field = Rect::sized(inner, y, width, FIELD_HEIGHT);
-            y += FIELD_HEIGHT + 34;
+            y += s.px(18);
+            let field = Rect::sized(inner, y, width, s.px(FIELD_HEIGHT));
+            y += s.px(FIELD_HEIGHT + 34);
             field
         });
-        y += 16;
-        let no = Rect::sized(card.right - 24 - BUTTON_WIDTH, y, BUTTON_WIDTH, BUTTON_HEIGHT);
-        let yes = no.offset(-(BUTTON_WIDTH + 8), 0);
+        y += s.px(16);
+        let button = (s.px(BUTTON_WIDTH), s.px(BUTTON_HEIGHT));
+        let no = Rect::sized(card.right - s.px(24) - button.0, y, button.0, button.1);
+        let yes = no.offset(-(button.0 + s.px(8)), 0);
         Layout { card, tiles: tile_rects, field, yes, no }
     }
 
@@ -228,33 +245,36 @@ impl Screen {
             p.hline(0, screen.0, y, dim);
         }
         let layout = self.layout(screen);
+        let s = self.scale();
+        let size = s.text(13);
         let card = layout.card;
-        theme::rounded_box(p, card, 8, theme::surface(), theme::border());
-        let header = Rect::new(card.left + 1, card.top + 1, card.right - 1, card.top + HEADER);
-        theme::rounded(p, header, 7, theme::accent_strong());
-        p.fill(Rect::new(header.left, header.bottom - 8, header.right, header.bottom), theme::accent_strong());
-        p.utext(card.left + 24, card.top + 10, "User Account Control", 0xFFFFFF, true);
-        let inner = card.left + 24;
-        let width = CARD_WIDTH - 48;
+        theme::rounded_box(p, card, s.px(8), theme::surface(), theme::border());
+        let header = Rect::new(card.left + 1, card.top + 1, card.right - 1, card.top + s.px(HEADER));
+        theme::rounded(p, header, s.px(7), theme::accent_strong());
+        p.fill(Rect::new(header.left, header.bottom - s.px(8), header.right, header.bottom), theme::accent_strong());
+        p.utext_sized(card.left + s.px(24), card.top + s.px(10), "User Account Control", 0xFFFFFF, true, size);
+        let inner = card.left + s.px(24);
+        let width = card.width() - s.px(48);
         for (index, (line, color, bold)) in self.lines().iter().enumerate() {
-            p.utext(inner, card.top + HEADER + 16 + index as i32 * 15, line, *color, *bold);
+            p.utext_sized(inner, card.top + s.px(HEADER + 16) + index as i32 * s.px(15), line, *color, *bold, size);
         }
         for (index, (name, rect)) in self.admins.iter().zip(&layout.tiles).enumerate() {
             if index == self.selected {
-                theme::rounded(p, *rect, 4, theme::selection());
+                theme::rounded(p, *rect, s.px(4), theme::selection());
             } else {
-                theme::rounded_box(p, *rect, 4, theme::raised(), theme::border());
+                theme::rounded_box(p, *rect, s.px(4), theme::raised(), theme::border());
             }
-            p.utext(rect.left + 10, rect.top + 7, name, theme::text(), false);
+            let text_y = rect.top + (rect.height() - size) / 2;
+            p.utext_sized(rect.left + s.px(10), text_y, name, theme::text(), false, size);
             let note = String::from("Administrator");
-            p.utext(rect.right - 8 - glyphs::width(&note), rect.top + 7, &note, theme::text_dim(), false);
+            p.utext_sized(rect.right - s.px(8) - glyphs::width_sized(&note, false, size), text_y, &note, theme::text_dim(), false, size);
         }
         if let Some(field) = layout.field {
-            p.utext(field.left, field.top - 16, "Password", theme::text_dim(), false);
-            paint_edit_box(p, field, &self.password, false);
+            p.utext_sized(field.left, field.top - s.px(16), "Password", theme::text_dim(), false, size);
+            paint_edit_box_scaled(p, field, &self.password, false, s);
             if let Some(error) = &self.error {
-                for (i, line) in wrap(error, width).iter().take(2).enumerate() {
-                    p.utext(inner, field.bottom + 6 + 14 * i as i32, line, theme::error(), false);
+                for (i, line) in wrap_sized(error, width, false, size).iter().take(2).enumerate() {
+                    p.utext_sized(inner, field.bottom + s.px(6) + s.px(14) * i as i32, line, theme::error(), false, size);
                 }
             }
         }
@@ -264,12 +284,12 @@ impl Screen {
                 Mode::Credentials => button == Button::Yes,
             };
             if default {
-                theme::rounded(p, rect, 4, theme::accent_strong());
+                theme::rounded(p, rect, s.px(4), theme::accent_strong());
             } else {
-                theme::rounded_box(p, rect, 4, theme::raised(), theme::border());
+                theme::rounded_box(p, rect, s.px(4), theme::raised(), theme::border());
             }
             let text = String::from(label);
-            p.utext(rect.left + (rect.width() - glyphs::width(&text)) / 2, rect.top + (rect.height() - 13) / 2, &text, if default { 0xFFFFFF } else { theme::text() }, false);
+            p.utext_sized(rect.left + (rect.width() - glyphs::width_sized(&text, false, size)) / 2, rect.top + (rect.height() - size) / 2, &text, if default { 0xFFFFFF } else { theme::text() }, false, size);
         }
     }
 }
@@ -298,6 +318,34 @@ mod tests {
         for ch in text.chars() {
             screen.key(Key::Char(ch), Mods::default());
         }
+    }
+
+    #[test]
+    fn the_screen_is_laid_out_at_the_shells_scale_and_clicked_where_drawn() {
+        use crate::win32::dpi;
+        let screen_size = (1920, 1080);
+        let whole = Rect::new(0, 0, screen_size.0, screen_size.1);
+        dpi::set_shell_dpi(96);
+        let at_100 = Screen::new(&request(false), vec!["Admin".into()]).layout(screen_size);
+        assert_eq!((at_100.card.width(), at_100.no.width(), at_100.no.height()), (CARD_WIDTH, BUTTON_WIDTH, BUTTON_HEIGHT));
+        for (dpi, percent) in [(120, 125), (144, 150)] {
+            dpi::set_shell_dpi(dpi);
+            let mut screen = Screen::new(&request(false), vec!["Admin".into(), "Other".into()]);
+            let l = screen.layout(screen_size);
+            assert_eq!(l.card.width(), CARD_WIDTH * percent / 100);
+            let field = l.field.unwrap();
+            assert_eq!(field.height(), dpi::scale(FIELD_HEIGHT, dpi));
+            assert_eq!(screen.field_look(field).size, dpi::scale(13, dpi), "the message font's size");
+            for r in l.tiles.iter().chain([&field, &l.yes, &l.no]) {
+                assert_eq!(r.intersect(&l.card), *r, "{r:?} in the card at {dpi}");
+            }
+            assert_eq!(l.card.intersect(&whole), l.card);
+            let other = l.tiles[1];
+            screen.click(other.right - 1, other.bottom - 1, screen_size);
+            assert_eq!(screen.selected, 1);
+            assert_eq!(screen.click(l.no.right - 1, l.no.bottom - 1, screen_size), Request::No);
+        }
+        dpi::set_shell_dpi(96);
     }
 
     #[test]

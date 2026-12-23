@@ -10,6 +10,12 @@ use super::*;
 impl Shell {
     // ── Menus ────────────────────────────────────────────────────────────
 
+    /// The icon bitmaps' size for the shell's menus: 32 where 16 would be
+    /// stretched at the shell's scale (#1772).
+    pub(super) fn menu_icon_size(&self) -> i32 {
+        self.bar_scale().icon_source(16)
+    }
+
     pub(super) fn folder_menu(&self, dir: &[String], depth: usize) -> Vec<Item> {
         let Some(volume) = &self.volume else {
             return Vec::new();
@@ -31,7 +37,7 @@ impl Shell {
             } else {
                 entry.name.clone()
             };
-            let (icon, _) = self.icon_for(&path, false, 16, 0);
+            let (icon, _) = self.icon_for(&path, false, self.menu_icon_size(), 0);
             items.push(
                 Item::command(&label.replace('&', "&&"), Command::Open(path)).icon(icon, false),
             );
@@ -69,7 +75,7 @@ impl Shell {
                 .iter()
                 .map(|(name, path)| {
                     Item::command(stem(name), Command::Open(path.clone()))
-                        .icon(self.icon_for(path, false, 16, 0).0, false)
+                        .icon(self.icon_for(path, false, self.menu_icon_size(), 0).0, false)
                 })
                 .collect(),
         };
@@ -88,7 +94,7 @@ impl Shell {
             .take(15)
             .map(|entry| {
                 let path = join(&self.places.documents, &entry.name);
-                let icon = self.icon_for(&path, entry.is_dir, 16, 0).0;
+                let icon = self.icon_for(&path, entry.is_dir, self.menu_icon_size(), 0).0;
                 Item::command(&entry.name.replace('&', "&&"), Command::Open(path)).icon(icon, false)
             })
             .collect();
@@ -301,7 +307,7 @@ impl Shell {
         if self.starts_program(&path) {
             items.push(Item::command("Run as &administrator", Command::RunAsAdmin(path)).icon(icons::builtin(Builtin::Shield), false));
         }
-        let menu = Menu::open(items, Style::Icons, Anchor::Point(x, y), self.screen);
+        let menu = Menu::open_scaled(items, Style::Icons, Anchor::Point(x, y), self.screen, self.bar_scale());
         self.menu = Some(OpenMenu { menu, owner: MenuOwner::Context(Place::Desktop) });
     }
 
@@ -315,7 +321,7 @@ impl Shell {
         } else {
             self.start_items()
         };
-        let mut menu = Menu::open(items, Style::Start, self.start_anchor(), self.screen);
+        let mut menu = Menu::open_scaled(items, Style::Start, self.start_anchor(), self.screen, self.bar_scale());
         menu.search = query;
         if searching {
             menu.highlight_first();
@@ -327,7 +333,7 @@ impl Shell {
     }
 
     pub(super) fn start_anchor(&self) -> Anchor {
-        Anchor::Above(self.start_rect().left, self.screen.1 - taskbar_height() - 4)
+        Anchor::Above(self.start_rect().left, self.screen.1 - taskbar_height() - self.bar_scale().px(4))
     }
 
     /// What is typed in the Menu button's search field, if it is open.
@@ -375,7 +381,7 @@ impl Shell {
                 (self.window_menu_items(), Style::Plain, Anchor::Point(x, y))
             }
         };
-        let mut menu = Menu::open(items, style, anchor, self.screen);
+        let mut menu = Menu::open_scaled(items, style, anchor, self.screen, self.bar_scale());
         if highlight_first {
             menu.key(Key::Down);
         }
@@ -386,8 +392,8 @@ impl Shell {
     pub(super) fn context_anchor(&self, place: Place) -> (i32, i32) {
         match place {
             Place::Desktop => self.desktop_selected.map(|i| {
-                let cell = self.icon_cell(i);
-                (cell.left + 40, cell.top + 40)
+                let (cell, s) = (self.icon_cell(i), self.bar_scale());
+                (cell.left + s.px(40), cell.top + s.px(40))
             }),
             Place::Explorer => self.explorer.as_ref().map(|e| {
                 let rows = self.rows_rect(e);

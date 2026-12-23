@@ -11,6 +11,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 use crate::shell::glyphs::{self, Draw};
 
+use super::panel::Scale;
 use super::{Key, Mods};
 use crate::win32::gfx::Rect;
 use crate::win32::theme;
@@ -126,19 +127,26 @@ impl Screen {
         }
     }
 
+    /// The scale it is drawn at: the shell's (#1772).
+    pub fn scale(&self) -> Scale {
+        Scale::shell()
+    }
+
     /// Where things are: the card, and each button.
     pub fn layout(&self, screen: (i32, i32)) -> (Rect, Vec<Rect>) {
+        let s = self.scale();
         let (_, lines) = self.lines();
         let buttons = self.buttons();
-        let text = 24 + 26 + lines.len() as i32 * 16 + 16;
-        let height = text + buttons.len() as i32 * (BUTTON_HEIGHT + 6) + 18;
-        let card = Rect::sized((screen.0 - CARD_WIDTH) / 2, ((screen.1 - height) / 2).max(0), CARD_WIDTH, height);
+        let text = s.px(24 + 26) + lines.len() as i32 * s.px(16) + s.px(16);
+        let height = text + buttons.len() as i32 * s.px(BUTTON_HEIGHT + 6) + s.px(18);
+        let card_width = s.px(CARD_WIDTH);
+        let card = Rect::sized((screen.0 - card_width) / 2, ((screen.1 - height) / 2).max(0), card_width, height);
         let mut y = card.top + text;
         let rects = buttons
             .iter()
             .map(|_| {
-                let r = Rect::sized(card.left + 24, y, CARD_WIDTH - 48, BUTTON_HEIGHT);
-                y += BUTTON_HEIGHT + 6;
+                let r = Rect::sized(card.left + s.px(24), y, card_width - s.px(48), s.px(BUTTON_HEIGHT));
+                y += s.px(BUTTON_HEIGHT + 6);
                 r
             })
             .collect();
@@ -172,20 +180,22 @@ impl Screen {
             p.hline(0, screen.0, y, theme::desktop_shade(y, screen.1.max(1)));
         }
         let (card, rects) = self.layout(screen);
-        theme::rounded_box(p, card, 8, theme::surface(), theme::border());
+        let s = self.scale();
+        let size = s.text(13);
+        theme::rounded_box(p, card, s.px(8), theme::surface(), theme::border());
         let (title, lines) = self.lines();
-        p.utext(card.left + 24, card.top + 24, &title, theme::text(), true);
+        p.utext_sized(card.left + s.px(24), card.top + s.px(24), &title, theme::text(), true, size);
         for (i, line) in lines.iter().enumerate() {
-            p.utext(card.left + 24, card.top + 24 + 26 + i as i32 * 16, line, theme::text_dim(), false);
+            p.utext_sized(card.left + s.px(24), card.top + s.px(24 + 26) + i as i32 * s.px(16), line, theme::text_dim(), false, size);
         }
         for (index, ((label, choice), rect)) in self.buttons().iter().zip(&rects).enumerate() {
             let strong = matches!(choice, Choice::Force | Choice::ShutDown) || (index == 0 && matches!(self, Screen::Blocked { .. }));
             if strong {
-                theme::rounded(p, *rect, 4, theme::accent_strong());
+                theme::rounded(p, *rect, s.px(4), theme::accent_strong());
             } else {
-                theme::rounded_box(p, *rect, 4, theme::raised(), theme::border());
+                theme::rounded_box(p, *rect, s.px(4), theme::raised(), theme::border());
             }
-            p.utext(rect.left + (rect.width() - glyphs::width(label)) / 2, rect.top + 8, label, if strong { 0xFFFFFF } else { theme::text() }, false);
+            p.utext_sized(rect.left + (rect.width() - glyphs::width_sized(label, false, size)) / 2, rect.top + s.px(8), label, if strong { 0xFFFFFF } else { theme::text() }, false, size);
         }
     }
 }
@@ -217,6 +227,28 @@ mod tests {
         let screen = Screen::Options { sleep: false, user: false };
         assert_eq!(screen.buttons()[0].0, "Restart");
         assert_eq!(screen.key(Key::Char('l'), Mods::default()), Choice::Nothing);
+    }
+
+    #[test]
+    fn the_screens_are_laid_out_at_the_shells_scale_and_clicked_where_drawn() {
+        use crate::win32::dpi;
+        let size = (1920, 1080);
+        let screen = Screen::Options { sleep: true, user: true };
+        dpi::set_shell_dpi(96);
+        assert_eq!(screen.layout(size).0.width(), CARD_WIDTH);
+        for (dpi, percent) in [(120, 125), (144, 150)] {
+            dpi::set_shell_dpi(dpi);
+            let (card, rects) = screen.layout(size);
+            assert_eq!(card.width(), CARD_WIDTH * percent / 100);
+            assert!(card.top >= 0 && card.bottom <= size.1);
+            for r in &rects {
+                assert_eq!(r.height(), dpi::scale(BUTTON_HEIGHT, dpi));
+                assert_eq!(r.intersect(&card), *r);
+            }
+            let shut = rects[4];
+            assert_eq!(screen.click(shut.right - 1, shut.bottom - 1, size), Choice::ShutDown, "{percent} %");
+        }
+        dpi::set_shell_dpi(96);
     }
 
     #[test]

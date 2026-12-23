@@ -316,6 +316,7 @@ mod notice_banners;
 mod picture_viewer;
 mod power_and_windows;
 mod run_dialog;
+mod scaling;
 mod screenshots_markup;
 mod settings_window;
 mod task_manager;

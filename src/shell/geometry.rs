@@ -12,33 +12,57 @@ impl Shell {
     // ── Geometry ─────────────────────────────────────────────────────────
 
     pub(super) fn rows_per_column(&self) -> usize {
-        ((self.screen.1 - taskbar_height() - 8) / CELL_HEIGHT).max(1) as usize
+        let s = self.bar_scale();
+        ((self.screen.1 - taskbar_height() - s.px(8)) / s.px(CELL_HEIGHT)).max(1) as usize
     }
 
+    /// A desktop icon's cell, at the shell's scale (#1772).
     pub(super) fn icon_cell(&self, index: usize) -> Rect {
+        let s = self.bar_scale();
         let rows = self.rows_per_column();
         let (column, row) = ((index / rows) as i32, (index % rows) as i32);
         Rect::sized(
-            4 + column * CELL_WIDTH,
-            6 + row * CELL_HEIGHT,
-            CELL_WIDTH,
-            CELL_HEIGHT,
+            s.px(4) + column * s.px(CELL_WIDTH),
+            s.px(6) + row * s.px(CELL_HEIGHT),
+            s.px(CELL_WIDTH),
+            s.px(CELL_HEIGHT),
         )
     }
 
     /// Hit area of a desktop icon: the image and its label.
     pub(super) fn icon_hit(&self, index: usize) -> Rect {
+        let s = self.bar_scale();
         let cell = self.icon_cell(index);
-        Rect::new(cell.left + 8, cell.top, cell.right - 8, cell.top + 64)
+        Rect::new(cell.left + s.px(8), cell.top, cell.right - s.px(8), cell.top + s.px(64))
     }
 
-    pub(super) fn label_lines(label: &str) -> Vec<String> {
-        let mut lines = wrap(label, CELL_WIDTH - 6);
+    /// A desktop icon's image: 32 pixels at 100 %, centred at the top of
+    /// its cell.
+    pub(super) fn icon_image_rect(&self, index: usize) -> Rect {
+        let s = self.bar_scale();
+        let cell = self.icon_cell(index);
+        let size = s.px(32);
+        Rect::sized(cell.left + (cell.width() - size) / 2, cell.top + s.px(2), size, size)
+    }
+
+    /// The top of a desktop icon's label in its cell, and its line pitch.
+    pub(super) fn label_top(&self, cell: Rect) -> (i32, i32) {
+        let s = self.bar_scale();
+        (cell.top + s.px(38), s.px(13))
+    }
+
+    /// A desktop icon's label in at most two lines of its cell's width, in
+    /// the face `s.text(13)` (#1772).
+    pub(super) fn label_lines(label: &str, s: panel::Scale) -> Vec<String> {
+        let size = s.text(13);
+        let room = s.px(CELL_WIDTH - 6);
+        let fit = |text: &str| glyphs::fit_by(text, room, |t| glyphs::width_sized(t, false, size));
+        let mut lines = wrap_sized(label, room, false, size);
         if lines.len() > 2 {
             lines.truncate(2);
-            lines[1] = fit(&format!("{}\u{2026}", lines[1]), CELL_WIDTH - 6);
+            lines[1] = fit(&format!("{}\u{2026}", lines[1]));
         }
-        lines.into_iter().map(|line| fit(&line, CELL_WIDTH - 6)).collect()
+        lines.into_iter().map(|line| fit(&line)).collect()
     }
 
     pub(super) fn caption_rect(e: &Explorer) -> Rect {
@@ -205,10 +229,22 @@ impl Shell {
 
     /// OTW's update icon in the notification area, when it shows.
     pub(super) fn update_icon_rect(&self) -> Option<Rect> {
-        (self.updates.attention().is_some() && self.login.is_none()).then(|| {
-            let tray = self.tray_rect();
-            Rect::sized(tray.left + 6 + self.chevron_slots() * TRAY_SLOT, tray.top + (tray.height() - 16) / 2, 16, 16)
-        })
+        (self.updates.attention().is_some() && self.login.is_none()).then(|| self.tray_slot_rect(self.chevron_slots()))
+    }
+
+    /// A slot of the notification area's icons, at the taskbar's scale.
+    pub(super) fn tray_slot(&self) -> i32 {
+        self.bar_scale().px(TRAY_SLOT)
+    }
+
+    /// The icon in slot `slot` of the notification area (^ is slot 0 when
+    /// it shows): 16 pixels at 100 %, at the taskbar's scale, centred in
+    /// its height (#1772).
+    pub(super) fn tray_slot_rect(&self, slot: i32) -> Rect {
+        let s = self.bar_scale();
+        let tray = self.tray_rect();
+        let icon = s.px(16);
+        Rect::sized(tray.left + s.px(6) + slot * self.tray_slot(), tray.top + (tray.height() - icon) / 2, icon, icon)
     }
 
     /// Whether the network icon shows, and what it shows.
@@ -219,19 +255,18 @@ impl Shell {
     /// The network's icon, after the update icon.
     pub(super) fn network_icon_rect(&self) -> Option<Rect> {
         self.network_icon()?;
-        let tray = self.tray_rect();
         let slot = self.chevron_slots() + i32::from(self.update_icon_rect().is_some());
-        Some(Rect::sized(tray.left + 6 + slot * TRAY_SLOT, tray.top + (tray.height() - 16) / 2, 16, 16))
+        Some(self.tray_slot_rect(slot))
     }
 
     pub(super) fn tray_rect(&self) -> Rect {
-        let bell = if self.bell_shown() { notifications::BELL_W } else { 0 };
-        let width = 8 + (self.bar_count() as i32 + self.chevron_slots() + self.own_tray_icons()) * TRAY_SLOT + self.layout_indicator_width() + self.clock_width() + bell;
         let s = self.bar_scale();
+        let bell = if self.bell_shown() { s.px(notifications::BELL_W) } else { 0 };
+        let width = s.px(8) + (self.bar_count() as i32 + self.chevron_slots() + self.own_tray_icons()) * self.tray_slot() + self.layout_indicator_width() + self.clock_width() + bell;
         Rect::new(
-            self.screen.0 - 4 - width,
+            self.screen.0 - s.px(4) - width,
             self.screen.1 - taskbar_height() + s.px(3),
-            self.screen.0 - 4,
+            self.screen.0 - s.px(4),
             self.screen.1 - s.px(3),
         )
     }
@@ -548,10 +583,12 @@ impl Shell {
                 ))
             }
             Place::Desktop => {
+                // (At the shell's scale, as the desktop's icons, #1772.)
+                let s = self.bar_scale();
                 let cell = self.icon_cell(rename.index);
-                let width = width.clamp(40, CELL_WIDTH + 30);
-                let left = cell.left + (CELL_WIDTH - width) / 2;
-                Some(Rect::sized(left, cell.top + 38, width, 17))
+                let width = (glyphs::width_sized(&rename.edit.text, false, s.text(13)) + s.px(8)).clamp(s.px(40), s.px(CELL_WIDTH + 30));
+                let left = cell.left + (cell.width() - width) / 2;
+                Some(Rect::sized(left, self.label_top(cell).0, width, s.px(17)))
             }
         }
     }

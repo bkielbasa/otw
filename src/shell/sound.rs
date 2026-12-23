@@ -28,7 +28,7 @@ use crate::platform::prelude::*;
 use crate::shell::glyphs::{self, Draw};
 
 use super::icons::{self, Builtin};
-use super::{fit, Key, Mods, Shell, TRAY_SLOT};
+use super::{fit, Key, Mods, Shell};
 use crate::audio::mixer::{self, Mixer};
 use crate::win32::gfx::Rect;
 use crate::win32::registry;
@@ -477,15 +477,14 @@ impl Shell {
         if !self.speaker_icon() {
             return None;
         }
-        let tray = self.tray_rect();
         let slot = self.chevron_slots() + i32::from(self.update_icon_rect().is_some()) + i32::from(self.network_icon_rect().is_some()) + i32::from(self.bluetooth_icon_rect().is_some());
-        Some(Rect::sized(tray.left + 6 + slot * TRAY_SLOT, tray.top + (tray.height() - 16) / 2, 16, 16))
+        Some(self.tray_slot_rect(slot))
     }
 
     pub(super) fn paint_speaker_icon(&self, p: &mut Painter<'_>) {
         if let Some(rect) = self.speaker_icon_rect() {
             let (volume, muted) = mixer::with(|m| (m.volume, m.muted));
-            icons::draw(p, &icons::builtin(tray_icon(volume, muted)), rect.left, rect.top, 16, false);
+            icons::draw(p, &icons::builtin(tray_icon(volume, muted)), rect.left, rect.top, rect.width(), false);
         }
     }
 
@@ -500,12 +499,12 @@ impl Shell {
             return None;
         }
         let speaker = self.speaker_icon_rect()?;
-        Some(Rect::sized(speaker.left + TRAY_SLOT, speaker.top, 16, 16))
+        Some(speaker.offset(self.tray_slot(), 0))
     }
 
     pub(super) fn paint_microphone_icon(&self, p: &mut Painter<'_>) {
         if let Some(rect) = self.microphone_icon_rect() {
-            icons::draw(p, &icons::builtin(self.mic_seen.icon()), rect.left, rect.top, 16, false);
+            icons::draw(p, &icons::builtin(self.mic_seen.icon()), rect.left, rect.top, rect.width(), false);
         }
     }
 

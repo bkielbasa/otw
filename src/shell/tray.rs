@@ -21,7 +21,7 @@ use crate::platform::prelude::*;
 
 use super::panel::Scale;
 use super::quick::{self, ClockText, Outcome, Quick, Snapshot, View};
-use super::{bluetooth, clock, network, settings::Section, sound, Button, Key, Mods, PointerOutcome, Shell, TrayEvent, taskbar_height, TRAY_SLOT};
+use super::{bluetooth, clock, network, settings::Section, sound, Button, Key, Mods, PointerOutcome, Shell, TrayEvent, taskbar_height};
 use crate::win32::gfx::Rect;
 use crate::win32::registry;
 use crate::win32::security::Token;
@@ -222,7 +222,7 @@ impl Shell {
 
     /// The taskbar's scale: the shell's DPI as last chosen (#23).
     pub(super) fn bar_scale(&self) -> Scale {
-        Scale::from_dpi(Some(crate::win32::dpi::shell_dpi()))
+        Scale::shell()
     }
 
     /// The tiles the user chose, in their order.
@@ -708,10 +708,11 @@ impl Shell {
         // (The slot after the last on the taskbar, as it is now, is where
         // the last one is once the taskbar has grown a slot.)
         let next = self.bar_rect(self.bar_count());
-        let last = Rect::new(next.left - TRAY_SLOT, next.top, next.right - TRAY_SLOT, next.bottom);
+        let stride = self.tray_slot();
+        let last = next.offset(-stride, 0);
         let (show_all, kept) = self.kept_icons();
         let kept = kept.into_iter().map(|s| Kept { exe: normal_path(&s.exe), id: s.id, guid: s.guid }).collect();
-        Slots { last, stride: TRAY_SLOT, own: self.own_tray_icons(), show_all, kept, grid_open: self.overflow_open() }
+        Slots { last, stride, own: self.own_tray_icons(), show_all, kept, grid_open: self.overflow_open() }
     }
 
     /// `NIM_SETFOCUS`: the keyboard back on program icon `index`, as
