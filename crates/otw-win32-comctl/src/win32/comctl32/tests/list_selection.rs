@@ -353,9 +353,10 @@ fn a_virtual_list_selects_all_of_100_million_rows() {
 
 /// #764: a press on no item dragged past the drag rectangle is a
 /// marquee (LVN_MARQUEEBEGIN first, the parent may refuse it): the
-/// rows its frame touches are selected as it moves, those it leaves
-/// go back, and with Ctrl it toggles them; no NM_CLICK. An
-/// LVS_SINGLESEL list has none. The frame is drawn while it lasts.
+/// rows whose middle its frame reaches are selected as it moves, those
+/// it leaves go back, and with Ctrl it toggles them; then, as Windows'
+/// (#1541), NM_RELEASEDCAPTURE and NM_CLICK. An LVS_SINGLESEL list has
+/// none: NM_CLICK at once. The frame is drawn while it lasts.
 #[test]
 fn a_drag_on_no_item_selects_with_a_marquee() {
     use crate::win32::RawInput;
@@ -388,27 +389,28 @@ fn a_drag_on_no_item_selects_with_a_marquee() {
                 ctx.shared.borrow_mut().gui.keys[0x11] = 0;
             };
             // From under the rows up into row 1: rows 1 to 4.
-            drag(&ctx, &mut program, (50, 190), &[(50, 180), (60, r1.top + 3)], 0);
+            // (From x 3 to 12: the middle of the labels "a" to "e".)
+            drag(&ctx, &mut program, (3, 190), &[(3, 180), (12, r1.top + 3)], 0);
             if single {
-                assert_eq!(program.take(), vec![RC], "{ptr_size}: no marquee in an LVS_SINGLESEL list");
+                assert_eq!(program.take(), vec![RC, Seen(NM_CLICK as i32, -1, 0, None)], "{ptr_size}: no marquee in an LVS_SINGLESEL list");
                 assert_eq!(selection(&ctx, &mut program, list).0, Vec::<usize>::new());
                 continue;
             }
-            assert_eq!(program.take(), vec![RC, Seen(MARQUEEBEGIN, 0, 0, None)], "{ptr_size}: no NM_CLICK");
+            assert_eq!(program.take(), vec![RC, Seen(MARQUEEBEGIN, 0, 0, None), RC, Seen(NM_CLICK as i32, -1, 0, None)], "{ptr_size}: NM_CLICK after it");
             assert_eq!(selection(&ctx, &mut program, list).0, vec![1, 2, 3, 4], "{ptr_size}");
             assert_eq!(with_list(&ctx, list, |l| l.marquee), None, "the frame goes with the button");
             // Back down to row 3: rows 1 and 2 go back.
-            drag(&ctx, &mut program, (50, 190), &[(50, 180), (60, r1.top + 3), (60, r3.top + 3)], 0);
+            drag(&ctx, &mut program, (3, 190), &[(3, 180), (12, r1.top + 3), (12, r3.top + 3)], 0);
             assert_eq!(selection(&ctx, &mut program, list).0, vec![3, 4], "{ptr_size}");
             // Ctrl: toggled (3 and 4 were selected); nothing deselected first.
-            drag(&ctx, &mut program, (50, 190), &[(50, 180), (60, r1.top + 3)], MK_CONTROL);
+            drag(&ctx, &mut program, (3, 190), &[(3, 180), (12, r1.top + 3)], MK_CONTROL);
             assert_eq!(selection(&ctx, &mut program, list).0, vec![1, 2], "{ptr_size}");
             // Right of the columns: nothing touched.
             drag(&ctx, &mut program, (200, 190), &[(200, 180), (220, r1.top + 3)], 0);
             assert_eq!(selection(&ctx, &mut program, list).0, Vec::<usize>::new(), "{ptr_size}");
             // The parent refuses it.
             program.answers.insert(MARQUEEBEGIN, 1);
-            drag(&ctx, &mut program, (50, 190), &[(50, 180), (60, r1.top + 3)], 0);
+            drag(&ctx, &mut program, (3, 190), &[(3, 180), (12, r1.top + 3)], 0);
             assert_eq!(selection(&ctx, &mut program, list).0, Vec::<usize>::new(), "{ptr_size}");
             program.answers.clear();
             // (The moves after it are the program's messages.)
@@ -480,19 +482,21 @@ fn a_press_right_of_a_report_label_is_on_no_item() {
         ctx.shared.borrow_mut().gui.keys[2] = 0;
         // (After NM_RELEASEDCAPTURE, #1526: lv1526 "r Pm".)
         assert_eq!(program.take().iter().take(2).map(|s| (s.0, s.1)).collect::<Vec<_>>(), [(RC.0, 0), (crate::win32::header::NM_RCLICK as i32, -1)], "{ptr_size}");
-        // Dragged from right of row 1's label down into row 3: a marquee of rows 1 to 3.
+        // Dragged from right of row 1's label down into row 3, back over
+        // the labels: a marquee of rows 1 to 3.
         let (sx, sy) = user::client_screen_origin(&ctx.shared.borrow().gui, list);
         let r3 = item_rects(&ctx, &mut program, list, 3).unwrap().bounds;
+        let back = rects.text.left + 1;
         {
             let mut shared = ctx.shared.borrow_mut();
             shared.gui.keys[1] = 0x80;
             shared.gui.push_input(RawInput::Move { x: sx + right, y: sy + y + 6 });
-            shared.gui.push_input(RawInput::Move { x: sx + right, y: sy + r3.top + 3 });
-            shared.gui.push_input(RawInput::Button { x: sx + right, y: sy + r3.top + 3, button: 0, down: false });
+            shared.gui.push_input(RawInput::Move { x: sx + back, y: sy + r3.top + 3 });
+            shared.gui.push_input(RawInput::Button { x: sx + back, y: sy + r3.top + 3, button: 0, down: false });
         }
         send(&ctx, &mut program, list, 0x0201, 1, at(right, y));
         ctx.shared.borrow_mut().gui.keys[1] = 0;
-        assert_eq!(program.take().iter().map(|s| s.0).collect::<Vec<_>>(), vec![-16, MARQUEEBEGIN], "{ptr_size}: no LVN_BEGINDRAG");
+        assert_eq!(program.take().iter().map(|s| s.0).collect::<Vec<_>>(), vec![-16, MARQUEEBEGIN, -16, NM_CLICK as i32], "{ptr_size}: no LVN_BEGINDRAG");
         assert_eq!(selection(&ctx, &mut program, list).0, vec![1, 2, 3], "{ptr_size}");
         program.host = false;
 

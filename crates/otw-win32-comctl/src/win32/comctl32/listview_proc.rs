@@ -1351,30 +1351,16 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                 // and NM_SETFOCUS alone; with Ctrl NM_CLICK too).
                 // (A drag from there is a marquee all the same.)
                 let quiet = !had_focus && !(ctrl || shift) && msg == 0x0201;
+                let told = told_item(ctx, memory, hwnd, x, y);
+                // Dragged past the drag rectangle: a marquee (#764,
+                // `drag_from_nothing`).
+                if msg == 0x0201 && drag_detected(ctx, memory, hwnd, (x, y)) {
+                    drag_from_nothing(ctx, memory, hwnd, (x, y), told, wparam, quiet);
+                    return 0;
+                }
                 // No item: the selection goes (but with Ctrl or Shift).
                 if !(ctrl || shift) && !quiet {
                     deselect_for_press(ctx, memory, hwnd);
-                }
-                let told = told_item(ctx, memory, hwnd, x, y);
-                // Dragged past the drag rectangle: a marquee, unless the
-                // list keeps one item or its parent refuses it (#764).
-                if msg == 0x0201 {
-                    let screen = {
-                        let shared = ctx.shared.borrow();
-                        let (cx, cy) = user::client_screen_origin(&shared.gui, hwnd);
-                        (cx + x, cy + y)
-                    };
-                    if user::drag_detect_handing(ctx, memory, screen, 0, MSGF_COMMCTRL_BEGINDRAG) {
-                        with_list(ctx, hwnd, |list| list.slow_click = None);
-                        edit_timer(ctx, memory, hwnd, false);
-                        if quiet {
-                            deselect_all(ctx, memory, hwnd);
-                        }
-                        if !single_selection(ctx, hwnd) && notify_hdr(ctx, memory, hwnd, LVN_MARQUEEBEGIN) == 0 && is_window(ctx, hwnd) {
-                            marquee(ctx, memory, hwnd, (x, y));
-                        }
-                        return 0;
-                    }
                 }
                 if !quiet {
                     notify_at(ctx, memory, hwnd, if msg == 0x0203 { NM_DBLCLK } else { NM_CLICK }, told, (x, y));
@@ -1392,24 +1378,30 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                 return 0;
             }
             let before = with_list(ctx, hwnd, |list| list.items.state(index).unwrap_or(0));
-            let keep = click_selection(ctx, memory, hwnd, index, wparam);
+            let (mark, rows_marquee) = (with_list(ctx, hwnd, |list| list.mark), marquee_from_row(ctx, memory, hwnd, (x, y), flags));
+            // (With Ctrl alone, or a marquee's keys, the selection waits
+            // for the button: a drag selects otherwise, `drag_from_item`.)
+            let waits = !single_selection(ctx, hwnd) && ((ctrl && !shift) || (rows_marquee && (ctrl || shift)));
+            let keep = !waits && click_selection(ctx, memory, hwnd, index, wparam);
             if !is_window(ctx, hwnd) {
                 return 0;
             }
-            user::set_focus(ctx, memory, hwnd);
+            if !waits {
+                user::set_focus(ctx, memory, hwnd);
+            }
             // As Windows' list: the button followed until it is let go
             // (a click) or the pointer leaves the drag rectangle (a drag
-            // of the selected items).
-            let screen = {
-                let shared = ctx.shared.borrow();
-                let (cx, cy) = user::client_screen_origin(&shared.gui, hwnd);
-                (cx + x, cy + y)
-            };
-            if user::drag_detect_handing(ctx, memory, screen, 0, MSGF_COMMCTRL_BEGINDRAG) {
-                with_list(ctx, hwnd, |list| list.slow_click = None);
-                edit_timer(ctx, memory, hwnd, false);
-                notify_at(ctx, memory, hwnd, LVN_BEGINDRAG, index as i32, (x, y));
+            // of the selected items, or a marquee).
+            if drag_detected(ctx, memory, hwnd, (x, y)) {
+                drag_from_item(ctx, memory, hwnd, index, (x, y), wparam, if rows_marquee { Some(mark) } else { None });
                 return 0;
+            }
+            if waits {
+                click_selection(ctx, memory, hwnd, index, wparam);
+                if !is_window(ctx, hwnd) {
+                    return 0;
+                }
+                user::set_focus(ctx, memory, hwnd);
             }
             if keep {
                 keep_pressed(ctx, memory, hwnd, index);

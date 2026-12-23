@@ -44,6 +44,7 @@ mod list_report_labels;
 mod list_focus_rect;
 mod list_hit_outside;
 mod list_row_clicks;
+mod list_drags;
 mod list_label_hits;
 mod list_rows_gap;
 mod list_row_height;

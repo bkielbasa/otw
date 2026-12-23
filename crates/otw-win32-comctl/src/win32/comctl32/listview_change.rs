@@ -119,7 +119,7 @@ pub(super) fn clear_selection(ctx: &ApiContext, memory: &mut dyn GuestMemory, hw
 /// arrow): taken from the item that had it first (LVN_ITEMCHANGING of
 /// LVIS_FOCUSED, "new 0 old 1"), then given ("new 1 old 0"). False when
 /// the parent refused to take it.
-fn move_focus(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize, mask: u32) -> bool {
+pub(super) fn move_focus(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize, mask: u32) -> bool {
     if let Some(focused) = focused_item(ctx, hwnd).filter(|&f| f != index) {
         if !change_item(ctx, memory, hwnd, focused, 0, LVIS_FOCUSED) {
             return false;

@@ -21,7 +21,7 @@ pub(super) const LVHT_ONITEMICON: u32 = 0x2;
 pub(super) const LVHT_ONITEMLABEL: u32 = 0x4;
 pub(super) const LVHT_ONITEMSTATEICON: u32 = 0x8;
 /// LVHT_ONITEMICON | LVHT_ONITEMLABEL | LVHT_ONITEMSTATEICON.
-const LVHT_ONITEM: u32 = 0xE;
+pub(super) const LVHT_ONITEM: u32 = 0xE;
 const LVHT_ABOVE: u32 = 0x8;
 const LVHT_BELOW: u32 = 0x10;
 const LVHT_TORIGHT: u32 = 0x20;

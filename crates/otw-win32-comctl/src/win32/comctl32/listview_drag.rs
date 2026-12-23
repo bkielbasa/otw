@@ -93,36 +93,198 @@ fn to_client(ctx: &ApiContext, hwnd: u32, (left, top, right, bottom): (i32, i32,
     crate::win32::gfx::Rect::new(left, top - y, right, bottom - y)
 }
 
-/// The items a marquee's frame (content coordinates) touches, in order,
-/// as Wine's iterator_frameditems_absolute: the report view's rows it
-/// spans left of the columns' end; the icon views' items whose cells it
-/// overlaps.
-fn marquee_items(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, frame: (i32, i32, i32, i32)) -> Vec<usize> {
+/// The items a marquee's frame (content coordinates) takes, in order,
+/// each with the rectangle it reached: the report view's rows it spans
+/// left of the columns' end (with full rows the whole row, else the
+/// middle of the row's image and text); the icon views' items whose
+/// cells it overlaps.
+fn marquee_items(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, frame: (i32, i32, i32, i32)) -> Vec<(usize, (i32, i32, i32, i32))> {
     use crate::win32::listselect::{overlaps, report_rows_in};
     let view = view_of(ctx, hwnd);
     if view == LVS_REPORT {
         let (columns, count) = with_list(ctx, hwnd, |list| (list.columns.iter().map(|c| c.1).collect::<Vec<i32>>(), list.items.len()));
         let width = if columns.is_empty() { client_size(ctx, hwnd).0 } else { columns.iter().sum() };
-        return report_rows_in(frame, row_height(ctx, hwnd), count, width).collect();
+        let row = row_height(ctx, hwnd);
+        // (A frame of no width or height touches nothing: lv1526 "rF Lg",
+        // dragged straight down.)
+        if frame.0 >= frame.2 || frame.1 >= frame.3 {
+            return Vec::new();
+        }
+        let rows = report_rows_in(frame, row, count, width).map(|i| (i, (0, i as i32 * row, width, (i as i32 + 1) * row)));
+        if full_row(ctx, hwnd) {
+            return rows.collect();
+        }
+        // Without full rows, the middle half of a row's image and label's
+        // text (LVIR_SELECTBOUNDS: a quarter of its width off each side)
+        // is what the frame must reach, as Windows' (#1541; lv1066.c
+        // round lv1541c, run 51447678539, both versions: "Item 4", 33
+        // wide, from x 2 its bounds 2..43, taken by frames past 12 and
+        // before 33; with an image of 16, 2..59, past 16 and before 45;
+        // a text longer than its column, 2..100, past 26 and before 76).
+        return rows
+            .filter_map(|(i, (_, top, _, bottom))| {
+                let select = item_rects(ctx, memory, hwnd, i)?.select;
+                let (left, right) = crate::win32::listselect::marquee_middle(select.left, select.right);
+                let middle = (left, top, right, bottom);
+                overlaps(middle, frame).then_some((i, middle))
+            })
+            .collect();
     }
     let font = ListFont::of(ctx, hwnd);
     let widths: Vec<i32> = icon_items(ctx, memory, hwnd).iter().map(|(label, ..)| font.line_width(label)).collect();
     let layout = IconLayout::of(ctx, hwnd, view, &font, &widths);
-    (0..widths.len()).filter(|&i| {
-        let cell = layout.cell_of(i);
-        overlaps((cell.left, cell.top, cell.right, cell.bottom), frame)
-    }).collect()
+    (0..widths.len())
+        .map(|i| {
+            let cell = layout.cell_of(i);
+            (i, (cell.left, cell.top, cell.right, cell.bottom))
+        })
+        .filter(|&(_, cell)| overlaps(cell, frame))
+        .collect()
 }
 
-/// A marquee dragged from client point `at` (pressed on no item), as
-/// Windows' list follows it until the button is let go (Wine's
-/// LISTVIEW_MouseMove, LISTVIEW_MarqueeHighlight, LISTVIEW_ScrollTimer):
-/// the items its frame touches are selected (with Ctrl, toggled), those
-/// it leaves go back; held past the report view's rows it scrolls. The
-/// frame is drawn dotted while it lasts.
-pub(super) fn marquee(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, at: (i32, i32)) {
+/// Whether the left button pressed at client point `at` is dragged past
+/// the drag rectangle before it is let go (the press's edit wait undone
+/// then).
+pub(super) fn drag_detected(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, (x, y): (i32, i32)) -> bool {
+    let screen = {
+        let shared = ctx.shared.borrow();
+        let (cx, cy) = user::client_screen_origin(&shared.gui, hwnd);
+        (cx + x, cy + y)
+    };
+    if !user::drag_detect_handing(ctx, memory, screen, 0, MSGF_COMMCTRL_BEGINDRAG) {
+        return false;
+    }
+    with_list(ctx, hwnd, |list| list.slow_click = None);
+    edit_timer(ctx, memory, hwnd, false);
+    true
+}
+
+/// A drag of the left button pressed at `at` on no item (`told`: the
+/// item NM_CLICK names there), with the keys of `keys` (MK_CONTROL,
+/// MK_SHIFT), as Windows' list (#1541; lv1066.c rounds lv1541 and lv1526,
+/// both versions, every view): LVN_MARQUEEBEGIN, then the selection taken
+/// (but with Ctrl or Shift), then the marquee until the button is let go,
+/// NM_RELEASEDCAPTURE and NM_CLICK. The parent answering LVN_MARQUEEBEGIN
+/// with nonzero: the selection taken all the same and NM_CLICK at once.
+/// An LVS_SINGLESEL list has no marquee: its selection goes, with Ctrl
+/// or Shift too, and NM_CLICK. (`quiet`: the press gave the list the
+/// focus.)
+pub(super) fn drag_from_nothing(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, at: (i32, i32), told: i32, keys: u32, quiet: bool) {
+    let (ctrl, shift) = (keys & MK_CONTROL != 0, keys & MK_SHIFT != 0);
+    if single_selection(ctx, hwnd) {
+        deselect_for_press(ctx, memory, hwnd);
+        if is_window(ctx, hwnd) {
+            notify_at(ctx, memory, hwnd, NM_CLICK, told, at);
+        }
+        return;
+    }
+    let refused = notify_hdr(ctx, memory, hwnd, LVN_MARQUEEBEGIN) != 0;
+    if !is_window(ctx, hwnd) {
+        return;
+    }
+    if quiet {
+        deselect_all(ctx, memory, hwnd);
+    } else if !(ctrl || shift) {
+        deselect_for_press(ctx, memory, hwnd);
+    }
+    if !refused && is_window(ctx, hwnd) {
+        let mark = with_list(ctx, hwnd, |list| list.mark);
+        marquee(ctx, memory, hwnd, at, keys, mark);
+        if !is_window(ctx, hwnd) {
+            return;
+        }
+        notify_hdr(ctx, memory, hwnd, crate::win32::header::NM_RELEASEDCAPTURE);
+    }
+    if is_window(ctx, hwnd) {
+        notify_at(ctx, memory, hwnd, NM_CLICK, told, at);
+    }
+}
+
+/// Whether a drag from client point `at` on an item (LVM_HITTEST's
+/// `flags` there) is a marquee: in version 5's report view with
+/// LVS_EX_FULLROWSELECT, pressed in the first column off the item's
+/// state image, image and label's text (LVHT_ONITEM alone), as Windows'
+/// (#1541; lv1526 "rF" and "rICF" Lg and Pg, lv1541 "rF" L; on the text,
+/// the image or in another column, and in version 6 everywhere,
+/// LVN_BEGINDRAG).
+pub(super) fn marquee_from_row(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, (x, y): (i32, i32), flags: u32) -> bool {
+    let version_6 = ctx.shared.borrow().uxtheme.themed;
+    if version_6 || view_of(ctx, hwnd) != LVS_REPORT || single_selection(ctx, hwnd) || flags != LVHT_ONITEM {
+        return false;
+    }
+    with_list(ctx, hwnd, |list| list.ex_style & LVS_EX_FULLROWSELECT != 0) && hit_test(ctx, memory, hwnd, x, y, true).1 == 0
+}
+
+/// A drag of the left button pressed at `at` on item `index`, with the
+/// keys of `keys`, as Windows' list (#1541; lv1066.c rounds lv1526 and
+/// lv1541, both versions). Without keys, the item selected as a click
+/// selects it (before the drag) is asked once more to be selected and
+/// focused ("1 3/3"), then LVN_BEGINDRAG; with Ctrl alone the focus is
+/// moved to it, selected ("3 0/1", "1 3/0"), then LVN_BEGINDRAG.
+/// `marquee_mark`: a marquee instead (`marquee_from_row`), with the
+/// selection mark from before the press: LVN_MARQUEEBEGIN (after the
+/// click's selection: without keys the item is selected first), the
+/// marquee, NM_RELEASEDCAPTURE and NM_CLICK of the item.
+pub(super) fn drag_from_item(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize, at: (i32, i32), keys: u32, marquee_mark: Option<Option<usize>>) {
+    let (ctrl, shift) = (keys & MK_CONTROL != 0, keys & MK_SHIFT != 0);
+    if let Some(mark) = marquee_mark {
+        if notify_hdr(ctx, memory, hwnd, LVN_MARQUEEBEGIN) == 0 && is_window(ctx, hwnd) {
+            marquee(ctx, memory, hwnd, at, keys, mark);
+            if !is_window(ctx, hwnd) {
+                return;
+            }
+            notify_hdr(ctx, memory, hwnd, crate::win32::header::NM_RELEASEDCAPTURE);
+        }
+        user::set_focus(ctx, memory, hwnd);
+        if is_window(ctx, hwnd) {
+            notify_at(ctx, memory, hwnd, NM_CLICK, index as i32, at);
+        }
+        return;
+    }
+    let single = single_selection(ctx, hwnd);
+    if ctrl && !shift && !single {
+        move_focus(ctx, memory, hwnd, index, LVIS_SELECTED | LVIS_FOCUSED);
+        if is_window(ctx, hwnd) {
+            with_list(ctx, hwnd, |list| list.mark = Some(index));
+            user::set_focus(ctx, memory, hwnd);
+        }
+    } else if !(ctrl || shift) || single {
+        change_item(ctx, memory, hwnd, index, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
+    }
+    if is_window(ctx, hwnd) {
+        notify_at(ctx, memory, hwnd, LVN_BEGINDRAG, index as i32, at);
+    }
+}
+
+/// Of the items in a marquee's frame, the one nearest its corner
+/// `origin` (content coordinates; the first of those as near): each item
+/// with its rectangle (left, top, right, bottom).
+pub(super) fn nearest(items: &[(usize, (i32, i32, i32, i32))], origin: (i32, i32)) -> Option<usize> {
+    let distance = |(left, top, right, bottom): (i32, i32, i32, i32)| {
+        let dx = (left - origin.0).max(origin.0 - right).max(0) as i64;
+        let dy = (top - origin.1).max(origin.1 - bottom).max(0) as i64;
+        dx * dx + dy * dy
+    };
+    items.iter().min_by_key(|&&(_, rect)| distance(rect)).map(|&(i, _)| i)
+}
+
+/// A marquee dragged from client point `at`, with the keys of the press
+/// (`keys`: MK_CONTROL, MK_SHIFT), as Windows' list follows it until the
+/// button is let go (#764, #1541; lv1066.c round lv1541, both versions):
+/// as its frame moves, the items it came to are selected, each asked even
+/// when it is ("2 2/2"), with Ctrl toggled, and then those it left go
+/// back (deselected; with Ctrl toggled back), each from the first. The
+/// selection mark is `mark` (the one before the press) and, without
+/// keys, the item of the frame nearest its corner while it holds any.
+/// Held past the report view's rows it scrolls. The frame is drawn dotted
+/// while it lasts.
+pub(super) fn marquee(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, at: (i32, i32), keys: u32, mark: Option<usize>) {
     use crate::win32::listselect::{frame, marquee_changes, marquee_scroll};
     let origin = to_content(ctx, hwnd, at);
+    let (ctrl, plain) = (keys & MK_CONTROL != 0, keys & (MK_CONTROL | MK_SHIFT) == 0);
+    if plain {
+        with_list(ctx, hwnd, |list| list.mark = mark);
+    }
     let mut inside: Vec<usize> = Vec::new();
     let client_point = |ctx: &ApiContext, (x, y): (i32, i32)| {
         let shared = ctx.shared.borrow();
@@ -134,11 +296,16 @@ pub(super) fn marquee(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32,
         let (width, height) = client_size(ctx, hwnd);
         let clamped = (point.0.clamp(0, width), point.1.clamp(rows_top(ctx, hwnd), height));
         let frame = frame(origin, to_content(ctx, hwnd, clamped));
-        let new = marquee_items(ctx, memory, hwnd, frame);
-        let ctrl = ctx.shared.borrow().gui.keys[0x11] & 0x80 != 0;
+        let framed = marquee_items(ctx, memory, hwnd, frame);
+        let new: Vec<usize> = framed.iter().map(|&(i, _)| i).collect();
         let changes = with_list(ctx, hwnd, |list| marquee_changes(inside, &new, ctrl, |i| list.items.state(i).unwrap_or(0) & LVIS_SELECTED != 0));
         let wanted: Vec<_> = changes.into_iter().map(|(i, select)| (i, if select { LVIS_SELECTED } else { 0 }, LVIS_SELECTED)).collect();
         set_states(ctx, memory, hwnd, &wanted);
+        if plain {
+            if let Some(near) = nearest(&framed, origin) {
+                with_list(ctx, hwnd, |list| list.mark = Some(near));
+            }
+        }
         *inside = new;
         let drawn = to_client(ctx, hwnd, frame);
         with_list(ctx, hwnd, |list| list.marquee = Some(drawn));

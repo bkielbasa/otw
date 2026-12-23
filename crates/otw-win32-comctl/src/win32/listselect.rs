@@ -271,21 +271,31 @@ pub fn report_rows_in(frame: (i32, i32, i32, i32), row_height: i32, count: usize
     lower..upper.max(lower)
 }
 
+/// What of a report row's LVIR_SELECTBOUNDS from `left` to `right` (its
+/// image and label's text) a marquee's frame must reach without full
+/// rows: the middle half, a quarter of the width off each side (#1541;
+/// lv1066.c round lv1541c, both versions).
+pub fn marquee_middle(left: i32, right: i32) -> (i32, i32) {
+    let quarter = (right - left) / 4;
+    (left + quarter, right - quarter)
+}
+
 /// Whether a cell `cell` (left, top, right, bottom) and a marquee's
 /// `frame` overlap (IntersectRect: by a pixel at least).
 pub fn overlaps(cell: (i32, i32, i32, i32), frame: (i32, i32, i32, i32)) -> bool {
     cell.0.max(frame.0) < cell.2.min(frame.2) && cell.1.max(frame.1) < cell.3.min(frame.3)
 }
 
-/// A marquee's selection once its frame moved, as Wine's
-/// LISTVIEW_MarqueeHighlight: the items it left (in `old`, not in `new`)
-/// toggle back; those it came to are selected, or toggled with Ctrl.
-/// Each item that changes, with whether it is to be selected, given
-/// whether it is now (`selected`).
+/// A marquee's selection once its frame moved, as Windows' list (#1541;
+/// lv1066.c round lv1541, both versions): first those it came to (in
+/// `new`, not in `old`), each selected (asked even when it is: "2 2/2"),
+/// or toggled with Ctrl; then those it left, deselected, or toggled back
+/// with Ctrl (only those that change). Each item, with whether it is to
+/// be selected, given whether it is now (`selected`).
 pub fn marquee_changes(old: &[usize], new: &[usize], ctrl: bool, selected: impl Fn(usize) -> bool) -> Vec<(usize, bool)> {
-    let left = old.iter().filter(|i| !new.contains(i)).map(|&i| (i, !selected(i)));
     let came = new.iter().filter(|i| !old.contains(i)).map(|&i| (i, !(ctrl && selected(i))));
-    left.chain(came).filter(|&(i, select)| select != selected(i)).collect()
+    let left = old.iter().filter(|i| !new.contains(i)).map(|&i| (i, ctrl && !selected(i))).filter(|&(i, select)| select != selected(i));
+    came.chain(left).collect()
 }
 
 /// The report view's first row shown once a marquee held at `y` past
@@ -444,10 +454,14 @@ mod tests {
         assert!(!overlaps((0, 0, 10, 10), (10, 0, 20, 20)), "touching is not overlapping");
         let selected = [2usize, 7];
         let is = |i: usize| selected.contains(&i);
-        assert_eq!(marquee_changes(&[], &[1, 2, 3], false, is), [(1, true), (3, true)], "selected: stays");
+        // (#1541: one selected already is asked again, "2 2/2".)
+        assert_eq!(marquee_changes(&[], &[1, 2, 3], false, is), [(1, true), (2, true), (3, true)], "selected: asked again");
         assert_eq!(marquee_changes(&[], &[1, 2, 3], true, is), [(1, true), (2, false), (3, true)], "Ctrl toggles");
         assert_eq!(marquee_changes(&[1, 2, 3], &[2, 3], false, |i| i <= 3), [(1, false)], "left behind: back");
         assert_eq!(marquee_changes(&[7], &[], true, |_| false), [(7, true)], "toggled back with Ctrl");
+        // (#1541: those it came to first, then those it left: lv1541 "s B"
+        // "4 2/0", "5 2/0", "6 0/2".)
+        assert_eq!(marquee_changes(&[6, 7], &[4, 5, 7], false, |i| i >= 6), [(4, true), (5, true), (6, false)]);
         // Held above the rows (their area 20..180, 16 high), below them.
         assert_eq!(marquee_scroll(10, 10, 100, 20, (20, 180), 16), 9);
         assert_eq!(marquee_scroll(10, 10, 100, -20, (20, 180), 16), 7);

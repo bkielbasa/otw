@@ -605,14 +605,15 @@ fn lvdrags_marquee_and_page_keys_select_as_on_windows() {
         let below = 150;
         assert_eq!(lvdrag_drag(&ctx, &mut program, list, false, (40, rows[0]), &[], 0), vec![(NM_CLICK as i32, 0)], "{ptr_size}: click item 0");
         // "marquee", "count 3 selected 1,2,3 focused 0": pressed
-        // under the rows, dragged up into row 1.
-        let told = lvdrag_drag(&ctx, &mut program, list, false, (40, below), &[(45, below - 10), (50, 120), (60, rows[1])], 0);
-        assert_eq!(told.iter().map(|t| t.0).collect::<Vec<_>>(), [MARQUEEBEGIN], "{ptr_size}: a marquee is no click");
+        // under the rows, dragged up into row 1 (over the middle of the
+        // labels, #1541); NM_CLICK after it, as Windows' (lv1541).
+        let told = lvdrag_drag(&ctx, &mut program, list, false, (20, below), &[(25, below - 10), (30, 120), (40, rows[1])], 0);
+        assert_eq!(told.iter().map(|t| t.0).collect::<Vec<_>>(), [MARQUEEBEGIN, NM_CLICK as i32], "{ptr_size}: a marquee, then NM_CLICK");
         assert_eq!(selection(&ctx, &mut program, list), (vec![1, 2, 3], Some(0)), "{ptr_size}");
         // "marquee", "count 1 selected 1 focused 0": with Ctrl, up
         // into row 2: 2 and 3 toggle.
-        let told = lvdrag_drag(&ctx, &mut program, list, false, (40, below), &[(45, below - 10), (60, rows[2])], MK_CONTROL);
-        assert_eq!(told.iter().map(|t| t.0).collect::<Vec<_>>(), [MARQUEEBEGIN], "{ptr_size}");
+        let told = lvdrag_drag(&ctx, &mut program, list, false, (20, below), &[(25, below - 10), (40, rows[2])], MK_CONTROL);
+        assert_eq!(told.iter().map(|t| t.0).collect::<Vec<_>>(), [MARQUEEBEGIN, NM_CLICK as i32], "{ptr_size}");
         assert_eq!(selection(&ctx, &mut program, list), (vec![1], Some(0)), "{ptr_size}");
         // Home, PgDn: "count 1 selected 3 focused 3"; Shift+PgUp:
         // "count 4 selected 0,1,2,3 focused 0".
@@ -630,10 +631,14 @@ fn lvdrags_marquee_and_page_keys_select_as_on_windows() {
         assert_eq!(selection(&ctx, &mut program, list).0, vec![1], "{ptr_size}");
         assert_eq!(lvdrag_drag(&ctx, &mut program, list, false, (150, rows[0]), &[], 0), vec![(NM_CLICK as i32, -1)], "{ptr_size}");
         assert_eq!(selection(&ctx, &mut program, list).0, Vec::<usize>::new(), "{ptr_size}");
-        // "marquee", "count 3 selected 0,1,2": pressed there and
-        // dragged down into row 2; no drag of an item.
+        // Pressed there and dragged down into row 2: a marquee, no drag
+        // of an item; right of the labels' middles it takes no row, as
+        // Windows' (#1541; lv1541b "99-60": none).
         let told = lvdrag_drag(&ctx, &mut program, list, false, (150, rows[0]), &[(152, rows[0] + 6), (155, rows[1]), (160, rows[2])], 0);
-        assert_eq!(told.iter().map(|t| t.0).collect::<Vec<_>>(), [MARQUEEBEGIN], "{ptr_size}: no LVN_BEGINDRAG");
+        assert_eq!(told.iter().map(|t| t.0).collect::<Vec<_>>(), [MARQUEEBEGIN, NM_CLICK as i32], "{ptr_size}: no LVN_BEGINDRAG");
+        assert_eq!(selection(&ctx, &mut program, list).0, Vec::<usize>::new(), "{ptr_size}");
+        // Back over the labels: rows 0 to 2.
+        lvdrag_drag(&ctx, &mut program, list, false, (150, rows[0]), &[(152, rows[0] + 6), (20, rows[2])], 0);
         assert_eq!(selection(&ctx, &mut program, list).0, vec![0, 1, 2], "{ptr_size}");
         assert_eq!(program.waits, 0, "{ptr_size}: never waited");
     }

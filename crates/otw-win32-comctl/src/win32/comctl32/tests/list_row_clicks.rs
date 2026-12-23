@@ -58,7 +58,7 @@ fn set_text(ctx: &ApiContext, program: &mut Program, lv: u32, index: u32, sub: u
 
 /// Windows' line of a notification, as compared (None: not compared:
 /// NM_SETFOCUS, version 6's -189 and what the probe prints of it).
-fn told_of(line: &str) -> Option<String> {
+pub(super) fn told_of(line: &str) -> Option<String> {
     let w: Vec<&str> = line.split_whitespace().collect();
     Some(match w[0] {
         "LVN_ITEMCHANGING" | "LVN_ITEMCHANGED" => format!("{} {} {}/{}", if w[0] == "LVN_ITEMCHANGING" { "ING" } else { "ED" }, w[2], w[8], w[10]),
@@ -71,7 +71,7 @@ fn told_of(line: &str) -> Option<String> {
 }
 
 /// What OTW's list told its parent, as `told_of` keeps Windows'.
-fn told_by_otw(program: &mut Program) -> Vec<String> {
+pub(super) fn told_by_otw(program: &mut Program) -> Vec<String> {
     core::mem::take(&mut program.seen)
         .into_iter()
         .filter_map(|s| {
@@ -92,9 +92,10 @@ fn told_by_otw(program: &mut Program) -> Vec<String> {
         .collect()
 }
 
-/// lv1066.c's `items1243` line of OTW's list (items 0 to 5).
-fn items_line(ctx: &ApiContext, program: &mut Program, lv: u32, boxes: bool) -> String {
-    let mut line: Vec<String> = (0..6)
+/// lv1066.c's `items1243` line of OTW's list (items 0 to `count` - 1;
+/// lv1541's `items1541`, 8).
+pub(super) fn items_line(ctx: &ApiContext, program: &mut Program, lv: u32, boxes: bool, count: u32) -> String {
+    let mut line: Vec<String> = (0..count)
         .map(|i| {
             let state = listview_proc(ctx, program, lv, 0x102C, i, 3 | if boxes { 0xF000 } else { 0 });
             let mut text = format!("{i}:{}{}", if state & 2 != 0 { "s" } else { "" }, if state & 1 != 0 { "f" } else { "" });
@@ -109,10 +110,38 @@ fn items_line(ctx: &ApiContext, program: &mut Program, lv: u32, boxes: bool) -> 
     line.join(" ")
 }
 
-/// Action `action` (c click, d double click, m right click) at (x, y).
+/// The left button pressed at client point `from` with the keys of
+/// `keys` (MK_CONTROL, MK_SHIFT), the pointer moved through `moves`
+/// (client points) and let go at the last (#1541).
+pub(super) fn drag(ctx: &ApiContext, program: &mut Program, lv: u32, from: (i32, i32), moves: &[(i32, i32)], keys: u32) {
+    use crate::win32::RawInput;
+    let (sx, sy) = user::client_screen_origin(&ctx.shared.borrow().gui, lv);
+    program.host = true;
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        shared.gui.keys[1] = 0x80;
+        shared.gui.keys[0x11] = if keys & MK_CONTROL != 0 { 0x80 } else { 0 };
+        shared.gui.keys[0x10] = if keys & MK_SHIFT != 0 { 0x80 } else { 0 };
+        for &(x, y) in moves {
+            shared.gui.push_input(RawInput::Move { x: sx + x, y: sy + y });
+        }
+        let last = moves.last().copied().unwrap_or(from);
+        shared.gui.push_input(RawInput::Button { x: sx + last.0, y: sy + last.1, button: 0, down: false });
+    }
+    listview_proc(ctx, program, lv, 0x0201, 1 | keys, at(from.0, from.1));
+    let mut shared = ctx.shared.borrow_mut();
+    (shared.gui.keys[1], shared.gui.keys[0x10], shared.gui.keys[0x11]) = (0, 0, 0);
+    shared.gui.input.clear();
+    drop(shared);
+    program.host = false;
+}
+
+/// Action `action` (c click, d double click, m right click, g a drag 40
+/// down in steps of 10) at (x, y).
 fn act(ctx: &ApiContext, program: &mut Program, lv: u32, action: char, (x, y): (i32, i32)) {
     let point = at(x, y);
     match action {
+        'g' => drag(ctx, program, lv, (x, y), &[(x, y + 10), (x, y + 20), (x, y + 30), (x, y + 40)], 0),
         'c' => {
             listview_proc(ctx, program, lv, 0x0201, 1, point);
             listview_proc(ctx, program, lv, 0x0202, 0, point);
@@ -153,13 +182,13 @@ fn place_line(rest: &str) -> Option<(&str, (i32, i32), (i32, u32), (i32, i32, u3
 /// #1526: at each place of item 1's row (and below the rows), in every
 /// view, with and without images, check boxes and
 /// LVS_EX_FULLROWSELECT, both versions: LVM_HITTEST, LVM_SUBITEMHITTEST,
-/// and a click's, a double click's and a right click's notifications
-/// and selection, replayed from Windows Server 2025 (Server 2022 the
-/// same; `scripts/windows-oracle/lv1066.c` round lv1526, run
-/// 51253222556, `testdata/lv1526*-windows.txt`). Before each, item 3
-/// selected and focused, the list with the focus. Not compared: the
-/// drags (g: #1541) and the row sweeps (the ends of the labels' text,
-/// Segoe UI's on Windows, OTW's Selawik narrower).
+/// and a click's, a double click's, a right click's and a drag's (#1541:
+/// 40 down) notifications and selection, replayed from Windows Server
+/// 2025 (Server 2022 the same; `scripts/windows-oracle/lv1066.c` round
+/// lv1526, run 51253222556, `testdata/lv1526*-windows.txt`). Before each,
+/// item 3 selected and focused, the list with the focus. Not compared:
+/// the row sweeps (the ends of the labels' text, Segoe UI's on Windows,
+/// OTW's Selawik narrower).
 #[test]
 fn a_row_is_hit_and_clicked_as_windows() {
     let mut wrong = Vec::new();
@@ -173,8 +202,6 @@ fn a_row_is_hit_and_clicked_as_windows() {
         // The step compared: its name, Windows' notifications, OTW's.
         let mut pending: Option<(String, Vec<String>, Vec<String>)> = None;
         let (mut steps, mut told, mut hits) = (0, 0, 0);
-        // (After a drag, not made: the check boxes Windows' toggled.)
-        let mut dragged = false;
         for line in oracle.lines() {
             if let Some(run) = line.strip_prefix("lv1526: ") {
                 if run.starts_with("double-click") {
@@ -199,21 +226,12 @@ fn a_row_is_hit_and_clicked_as_windows() {
             }
             let Some(rest) = line.strip_prefix("  ") else { continue };
             if let Some(items) = rest.strip_prefix("items: ") {
-                let Some((step, theirs, ours)) = pending.take() else {
-                    if core::mem::take(&mut dragged) && boxes {
-                        for (i, item) in items.split(' ').take(4).enumerate() {
-                            let image: u32 = item.trim_start_matches(|c: char| c != ':').trim_start_matches([':', 's', 'f']).parse().unwrap();
-                            super::list_selection::set_item_state(&ctx, program, lv, i as u32, image << 12, 0xF000);
-                        }
-                        program.seen.clear();
-                    }
-                    continue;
-                };
+                let Some((step, theirs, ours)) = pending.take() else { continue };
                 if ours != theirs {
                     wrong.push(format!("version 6 {v6}, {name}: {step}: told {ours:?} for {theirs:?}"));
                 }
                 told += theirs.len();
-                let ours = items_line(&ctx, program, lv, boxes);
+                let ours = items_line(&ctx, program, lv, boxes, 6);
                 if ours != items {
                     wrong.push(format!("version 6 {v6}, {name}: {step}: items {ours} for {items}"));
                 }
@@ -234,10 +252,6 @@ fn a_row_is_hit_and_clicked_as_windows() {
                 }
                 hits += 1;
             }
-            if action == 'g' {
-                dragged = true;
-                continue;
-            }
             super::list_selection::set_item_state(&ctx, program, lv, u32::MAX, 0, 3);
             super::list_selection::set_item_state(&ctx, program, lv, 3, 3, 3);
             listview_proc(&ctx, program, lv, 0x1043, 0, 3);
@@ -251,7 +265,7 @@ fn a_row_is_hit_and_clicked_as_windows() {
     assert!(wrong.is_empty(), "{} wrong ({counts:?}):\n{}", wrong.len(), wrong.iter().take(80).cloned().collect::<Vec<_>>().join("\n"));
     // (Clicks, double clicks and right clicks compared; Windows'
     // notifications in them; places hit-tested.)
-    assert_eq!(counts, [(246, 1633, 82), (246, 1669, 82)]);
+    assert_eq!(counts, [(328, 2214, 82), (328, 2255, 82)]);
 }
 
 /// #1526: version 6's report view names the row clicked right of its
@@ -283,7 +297,7 @@ fn version_6_names_the_row_clicked_past_its_label() {
                 _ => vec![format!("NM_RCLICK {item}.0")],
             };
             assert_eq!(told, want, "version 6 {v6}, {action}");
-            assert_eq!(items_line(&ctx, program, lv, false), "0: 1: 2: 3:f 4: 5: mark 3 count 0", "version 6 {v6}, {action}");
+            assert_eq!(items_line(&ctx, program, lv, false, 6), "0: 1: 2: 3:f 4: 5: mark 3 count 0", "version 6 {v6}, {action}");
         }
     }
 }

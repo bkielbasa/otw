@@ -139,6 +139,9 @@
  * across a row and what a click, double click, right click and drag at
  * each of its places tell and select, by view, images, check boxes and
  * LVS_EX_FULLROWSELECT (see `lv1526`).
+ * `lv1541`, `lv1541 b` and `lv1541 c` (#1541, both versions): drags moved one step at a time, from
+ * no item and from an item, with Ctrl and Shift, by view, full rows,
+ * LVS_SINGLESEL, check boxes and a refused marquee (see `lv1541`).
  *
  *   cl/nologo /W3 lv1066.c user32.lib gdi32.lib comctl32.lib uxtheme.lib
  *   cl /nologo /W3 /DLV_V6 /Felv1066v6.exe lv1066.c user32.lib gdi32.lib comctl32.lib uxtheme.lib
@@ -1167,6 +1170,8 @@ static int refused1243(NMLISTVIEW *n);
  * answer to LVN_DELETEALLITEMS.) */
 static int round1524, answer1524;
 static HWND host1524;
+/* (lv1541: the parent answers LVN_MARQUEEBEGIN with 1.) */
+static int refuse1541;
 static void told1524(NMHDR *h);
 
 static LRESULT CALLBACK parent1237(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
@@ -1234,6 +1239,8 @@ static LRESULT CALLBACK parent1237(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lp
                 printf(" %lx", after[k]);
             printf(")\n");
         }
+        if (code == LVN_MARQUEEBEGIN && refuse1541)
+            return 1;
     }
     return DefWindowProcW(hwnd, msg, wparam, lparam);
 }
@@ -4866,6 +4873,9 @@ static void lv1508(void);
 static void lv1243(int b);
 static void lv1524(int b);
 static void lv1526(void);
+static void lv1541(void);
+static void lv1541b(void);
+static void lv1541c(void);
 
 int main(int argc, char **argv) {
     setvbuf(stdout, 0, _IONBF, 0);
@@ -4874,13 +4884,13 @@ int main(int argc, char **argv) {
     if (argc > 1 && (!strcmp(argv[1], "lv1275") || !strcmp(argv[1], "lv1300")))
         watch_ms = 900000;
     /* (lv1237's clicks wait out the double-click time.) */
-    if (argc > 1 && (!strcmp(argv[1], "lv1237") || !strcmp(argv[1], "lv1243") || !strcmp(argv[1], "lv1526")))
+    if (argc > 1 && (!strcmp(argv[1], "lv1237") || !strcmp(argv[1], "lv1243") || !strcmp(argv[1], "lv1526") || !strcmp(argv[1], "lv1541")))
         watch_ms = 900000;
     CreateThread(0, 0, watchdog, 0, 0, 0);
     HINSTANCE inst = GetModuleHandleW(0);
     WNDCLASSW wc;
     memset(&wc, 0, sizeof wc);
-    wc.lpfnWndProc = argc > 1 && !strcmp(argv[1], "hd1288") ? parent1288 : argc > 1 && (!strcmp(argv[1], "lv1237") || !strcmp(argv[1], "lv1243") || !strcmp(argv[1], "lv1524") || !strcmp(argv[1], "lv1526")) ? parent1237 : argc > 1 && (!strcmp(argv[1], "lv1298") || !strcmp(argv[1], "lv1318") || !strcmp(argv[1], "lv1329")) ? parent1298 : DefWindowProcW;
+    wc.lpfnWndProc = argc > 1 && !strcmp(argv[1], "hd1288") ? parent1288 : argc > 1 && (!strcmp(argv[1], "lv1237") || !strcmp(argv[1], "lv1243") || !strcmp(argv[1], "lv1524") || !strcmp(argv[1], "lv1526") || !strcmp(argv[1], "lv1541")) ? parent1237 : argc > 1 && (!strcmp(argv[1], "lv1298") || !strcmp(argv[1], "lv1318") || !strcmp(argv[1], "lv1329")) ? parent1298 : DefWindowProcW;
     wc.hInstance = inst;
     wc.lpszClassName = L"Lv1066Plain";
     wc.hbrBackground = (HBRUSH)GetStockObject(WHITE_BRUSH);
@@ -5086,6 +5096,20 @@ int main(int argc, char **argv) {
         spin(100);
         printf("lv1526: double-click time %u, foreground %d\n", GetDoubleClickTime(), GetForegroundWindow() == top);
         lv1526();
+        DestroyWindow(top);
+        printf("done\n");
+        return 0;
+    }
+    if (argc > 1 && !strcmp(argv[1], "lv1541")) {
+        SetForegroundWindow(top);
+        spin(100);
+        printf("lv1541: foreground %d\n", GetForegroundWindow() == top);
+        if (argc > 2 && !strcmp(argv[2], "b"))
+            lv1541b();
+        else if (argc > 2 && !strcmp(argv[2], "c"))
+            lv1541c();
+        else
+            lv1541();
         DestroyWindow(top);
         printf("done\n");
         return 0;
@@ -6029,5 +6053,350 @@ static void lv1526(void) {
         DestroyWindow(lv);
         spin(20);
     }
+    round1243 = 0;
+}
+
+/* lv1541 (#1541, both versions): what a drag of the left button tells
+ * and selects, its moves let through one at a time (a thread of its own
+ * moves the pointer with SetCursorPos, 60 ms apart; the thread's
+ * WH_MOUSE hook prints each move and button the list takes as "move
+ * x,y", "down", "up", client points). A list of 8 items "Item N", 300 x
+ * 200, per run: its view (r report, one column of 100, l list, s small
+ * icons, i large icons), F LVS_EX_FULLROWSELECT, 1 LVS_SINGLESEL, C check
+ * boxes, X the parent answers LVN_MARQUEEBEGIN with 1. Before each drag
+ * item 3 is selected and focused, the rest not, the selection mark 3,
+ * the list with the focus. Each drag (`drags1541`): its start (B 15
+ * below the last item's bounds, 3 into item 0's label's x, or in the icon
+ * views the client's corner 290,190; R the report's x 210 at B's y; L
+ * item 1's bounds' left + 1; T 3 into item 1's label's text), 6 up (out
+ * of the drag rectangle, touching nothing), then the waypoints (items'
+ * label's left + 10 in the report, their bounds' middle in the others, in
+ * the report R's x 150 instead), then the button let go; c with Ctrl
+ * held, s with Shift. Printed: the drag's line, every WM_NOTIFY and the
+ * hook's lines, then the items' states. */
+static const char *const runs1541[] = {"r", "rF", "r1", "rC", "rX", "l", "s", "i", "i1"};
+/* (Name, start, keys, waypoints as item indices.) */
+static const struct {
+    const char *name;
+    char start, keys;
+    const char *path;
+} drags1541[] = {
+    {"B", 'B', 0, "6415"},
+    {"Bc", 'B', 'c', "6415"},
+    {"Bs", 'B', 's', "6415"},
+    {"R", 'R', 0, "51"},
+    {"L", 'L', 0, "53"},
+    {"Lc", 'L', 'c', "53"},
+    {"T", 'T', 0, "4"},
+};
+static HHOOK hook1541;
+static HWND lv1541h;
+static struct {
+    POINT at[8];
+    int n;
+    WORD vk;
+} input1541;
+
+static LRESULT CALLBACK mouse1541(int code, WPARAM wparam, LPARAM lparam) {
+    if (code == HC_ACTION && listening1237) {
+        MOUSEHOOKSTRUCT *m = (MOUSEHOOKSTRUCT *)lparam;
+        POINT p = m->pt;
+        ScreenToClient(lv1541h, &p);
+        if (wparam == WM_MOUSEMOVE)
+            printf("    move %ld,%ld\n", p.x, p.y);
+        else if (wparam == WM_LBUTTONDOWN)
+            printf("    down\n");
+        else if (wparam == WM_LBUTTONUP)
+            printf("    up\n");
+    }
+    return CallNextHookEx(hook1541, code, wparam, lparam);
+}
+
+static void key1541(WORD vk, int up) {
+    INPUT in;
+    memset(&in, 0, sizeof in);
+    in.type = INPUT_KEYBOARD;
+    in.ki.wVk = vk;
+    in.ki.dwFlags = up ? KEYEVENTF_KEYUP : 0;
+    SendInput(1, &in, sizeof in);
+}
+
+static void button1541(DWORD flags) {
+    INPUT in;
+    memset(&in, 0, sizeof in);
+    in.type = INPUT_MOUSE;
+    in.mi.dwFlags = flags;
+    SendInput(1, &in, sizeof in);
+}
+
+static DWORD WINAPI drive1541(LPVOID unused) {
+    (void)unused;
+    if (input1541.vk) {
+        key1541(input1541.vk, 0);
+        Sleep(60);
+    }
+    SetCursorPos(input1541.at[0].x, input1541.at[0].y);
+    Sleep(60);
+    button1541(MOUSEEVENTF_LEFTDOWN);
+    for (int k = 1; k < input1541.n; k++) {
+        Sleep(60);
+        SetCursorPos(input1541.at[k].x, input1541.at[k].y);
+    }
+    Sleep(60);
+    button1541(MOUSEEVENTF_LEFTUP);
+    Sleep(60);
+    if (input1541.vk)
+        key1541(input1541.vk, 1);
+    return 0;
+}
+
+static void items1541(HWND lv, int boxes) {
+    printf("  items:");
+    for (int i = 0; i < 8; i++) {
+        UINT st = (UINT)SendMessageW(lv, LVM_GETITEMSTATE, i, LVIS_SELECTED | LVIS_FOCUSED | (boxes ? LVIS_STATEIMAGEMASK : 0));
+        printf(" %d:%s%s", i, st & LVIS_SELECTED ? "s" : "", st & LVIS_FOCUSED ? "f" : "");
+        if (boxes)
+            printf("%u", st >> 12);
+    }
+    printf(" mark %d count %d\n", (int)SendMessageW(lv, LVM_GETSELECTIONMARK, 0, 0), (int)SendMessageW(lv, LVM_GETSELECTEDCOUNT, 0, 0));
+}
+
+/* Item `i`'s waypoint of a drag. */
+static POINT waypoint1541(HWND lv, int i, int report, char start) {
+    RECT b, l;
+    rect_of(lv, i, LVIR_BOUNDS, &b);
+    rect_of(lv, i, LVIR_LABEL, &l);
+    POINT p;
+    p.y = (b.top + b.bottom) / 2;
+    p.x = report ? (start == 'R' ? 150 : l.left + 10) : (b.left + b.right) / 2;
+    return p;
+}
+
+/* One drag through client points `pts` (its press at the first, its
+ * release at the last), item 3 selected and focused before it, keys 'c'
+ * Ctrl or 's' Shift held: its line, what it told, the items after it. */
+static void drag1541(HWND lv, const char *name, const POINT *pts, int n, char keys, int boxes) {
+    LVITEMW item;
+    memset(&item, 0, sizeof item);
+    item.stateMask = LVIS_SELECTED | LVIS_FOCUSED;
+    SendMessageW(lv, LVM_SETITEMSTATE, (WPARAM)-1, (LPARAM)&item);
+    item.state = LVIS_SELECTED | LVIS_FOCUSED;
+    SendMessageW(lv, LVM_SETITEMSTATE, 3, (LPARAM)&item);
+    SendMessageW(lv, LVM_SETSELECTIONMARK, 0, 3);
+    SetFocus(lv);
+    spin(20);
+    printf("  %s:", name);
+    for (int k = 0; k < n; k++)
+        printf(" %ld,%ld", pts[k].x, pts[k].y);
+    printf(" focus %d\n", GetFocus() == lv);
+    input1541.n = n;
+    for (int k = 0; k < n; k++) {
+        input1541.at[k] = pts[k];
+        ClientToScreen(lv, &input1541.at[k]);
+    }
+    input1541.vk = keys == 'c' ? VK_CONTROL : keys == 's' ? VK_SHIFT : 0;
+    listening1237 = 1;
+    HANDLE thread = CreateThread(0, 0, drive1541, 0, 0, 0);
+    while (WaitForSingleObject(thread, 0) == WAIT_TIMEOUT)
+        spin(10);
+    CloseHandle(thread);
+    spin(300);
+    listening1237 = 0;
+    SetCursorPos(5, 5);
+    spin(20);
+    if (GetCapture())
+        ReleaseCapture();
+    items1541(lv, boxes);
+}
+
+/* lv1541c (#1541, both versions): lv1541b's frames one pixel apart,
+ * nothing printed but how many items each selected: from x0 1 to x1 2..44,
+ * and from x0 98..6 (every 2) to x1 99, in lists "r", "rI", "rC" and
+ * "rL" (item 4's text "Item 4 has a much longer label"). Each run's
+ * line gives item 4's LVIR_ICON and LVIR_LABEL and its text's width
+ * (LVM_GETSTRINGWIDTHW). */
+static void lv1541c(void) {
+    static const char *const runs[] = {"r", "rI", "rC", "rL"};
+    hook1541 = 0;
+    for (int r = 0; r < 4; r++) {
+        const char *run = runs[r];
+        HWND lv = CreateWindowExW(WS_EX_CLIENTEDGE, WC_LISTVIEWW, L"", WS_CHILD | WS_VISIBLE | LVS_SHAREIMAGELISTS | LVS_REPORT, 10, 10, 300, 200, top, 0, GetModuleHandleW(0), 0);
+        if (strchr(run, 'I'))
+            SendMessageW(lv, LVM_SETIMAGELIST, LVSIL_SMALL, (LPARAM)images(16));
+        LVCOLUMNW col;
+        memset(&col, 0, sizeof col);
+        col.mask = LVCF_WIDTH | LVCF_TEXT;
+        col.cx = 100;
+        col.pszText = L"Name";
+        SendMessageW(lv, LVM_INSERTCOLUMNW, 0, (LPARAM)&col);
+        fill1084(lv, 8);
+        if (strchr(run, 'C'))
+            SendMessageW(lv, LVM_SETEXTENDEDLISTVIEWSTYLE, LVS_EX_CHECKBOXES, LVS_EX_CHECKBOXES);
+        WCHAR text[64] = L"Item 4";
+        if (strchr(run, 'L')) {
+            wcscpy(text, L"Item 4 has a much longer label");
+            LVITEMW it;
+            memset(&it, 0, sizeof it);
+            it.pszText = text;
+            SendMessageW(lv, LVM_SETITEMTEXTW, 4, (LPARAM)&it);
+        }
+        spin(50);
+        RECT last, four, icon, label;
+        rect_of(lv, 7, LVIR_BOUNDS, &last);
+        rect_of(lv, 4, LVIR_BOUNDS, &four);
+        rect_of(lv, 4, LVIR_ICON, &icon);
+        rect_of(lv, 4, LVIR_LABEL, &label);
+        printf("lv1541c: %s icon %ld..%ld label %ld..%ld text %d\n", run, icon.left, icon.right, label.left, label.right, (int)SendMessageW(lv, LVM_GETSTRINGWIDTHW, 0, (LPARAM)text));
+        for (int d = 0; d < 43 + 47; d++) {
+            int x0 = d < 43 ? 1 : 98 - 2 * (d - 43), x1 = d < 43 ? d + 2 : 99;
+            LVITEMW item;
+            memset(&item, 0, sizeof item);
+            item.stateMask = LVIS_SELECTED | LVIS_FOCUSED;
+            SendMessageW(lv, LVM_SETITEMSTATE, (WPARAM)-1, (LPARAM)&item);
+            SetFocus(lv);
+            spin(10);
+            POINT pts[3] = {{x0, last.bottom + 15}, {x0, last.bottom + 9}, {x1, (four.top + four.bottom) / 2}};
+            input1541.n = 3;
+            for (int k = 0; k < 3; k++) {
+                input1541.at[k] = pts[k];
+                ClientToScreen(lv, &input1541.at[k]);
+            }
+            input1541.vk = 0;
+            HANDLE thread = CreateThread(0, 0, drive1541, 0, 0, 0);
+            while (WaitForSingleObject(thread, 0) == WAIT_TIMEOUT)
+                spin(10);
+            CloseHandle(thread);
+            spin(200);
+            if (GetCapture())
+                ReleaseCapture();
+            printf("  %d-%d %d\n", x0, x1, (int)SendMessageW(lv, LVM_GETSELECTEDCOUNT, 0, 0));
+        }
+        DestroyWindow(lv);
+        spin(20);
+    }
+}
+
+static void lv1541(void) {
+    round1243 = 1;
+    hook1541 = SetWindowsHookExW(WH_MOUSE, mouse1541, 0, GetCurrentThreadId());
+    printf("lv1541: drag %d,%d, hook %d\n", GetSystemMetrics(SM_CXDRAG), GetSystemMetrics(SM_CYDRAG), hook1541 != 0);
+    for (int r = 0; r < (int)(sizeof runs1541 / sizeof runs1541[0]); r++) {
+        const char *run = runs1541[r];
+        printf("lv1541: %s\n", run);
+        refuse1243 = 0;
+        refuse1541 = strchr(run, 'X') != 0;
+        DWORD style = run[0] == 'i' ? LVS_ICON : run[0] == 's' ? LVS_SMALLICON : run[0] == 'l' ? LVS_LIST : LVS_REPORT;
+        if (strchr(run, '1'))
+            style |= LVS_SINGLESEL;
+        int report = (style & LVS_TYPEMASK) == LVS_REPORT;
+        HWND lv = CreateWindowExW(WS_EX_CLIENTEDGE, WC_LISTVIEWW, L"", WS_CHILD | WS_VISIBLE | LVS_SHAREIMAGELISTS | LVS_AUTOARRANGE | style, 10, 10, 300, 200, top, 0, GetModuleHandleW(0), 0);
+        lv1541h = lv;
+        if (report) {
+            LVCOLUMNW col;
+            memset(&col, 0, sizeof col);
+            col.mask = LVCF_WIDTH | LVCF_TEXT;
+            col.cx = 100;
+            col.pszText = L"Name";
+            SendMessageW(lv, LVM_INSERTCOLUMNW, 0, (LPARAM)&col);
+        }
+        fill1084(lv, 8);
+        DWORD ex = (strchr(run, 'C') ? LVS_EX_CHECKBOXES : 0) | (strchr(run, 'F') ? LVS_EX_FULLROWSELECT : 0);
+        if (ex)
+            SendMessageW(lv, LVM_SETEXTENDEDLISTVIEWSTYLE, ex, ex);
+        spin(50);
+        for (int d = 0; d < (int)(sizeof drags1541 / sizeof drags1541[0]); d++) {
+            char start = drags1541[d].start;
+            if ((start == 'R' || start == 'L') && !report)
+                continue;
+            RECT last, first, one, label;
+            rect_of(lv, 7, LVIR_BOUNDS, &last);
+            rect_of(lv, 0, LVIR_LABEL, &first);
+            rect_of(lv, 1, LVIR_BOUNDS, &one);
+            rect_of(lv, 1, LVIR_LABEL, &label);
+            POINT from;
+            switch (start) {
+            case 'B':
+                from.x = report ? first.left + 3 : 290;
+                from.y = report ? last.bottom + 15 : 190;
+                break;
+            case 'R':
+                from.x = 210;
+                from.y = last.bottom + 15;
+                break;
+            case 'L':
+                from.x = one.left + 1;
+                from.y = (one.top + one.bottom) / 2;
+                break;
+            default:
+                from.x = label.left + 3;
+                from.y = (one.top + one.bottom) / 2;
+                break;
+            }
+            POINT pts[8];
+            int n = 0;
+            pts[n++] = from;
+            pts[n] = from;
+            pts[n++].y -= 6;
+            for (const char *w = drags1541[d].path; *w; w++)
+                pts[n++] = waypoint1541(lv, *w - '0', report, start);
+            drag1541(lv, drags1541[d].name, pts, n, drags1541[d].keys, strchr(run, 'C') != 0);
+        }
+        DestroyWindow(lv);
+        spin(20);
+    }
+    UnhookWindowsHookEx(hook1541);
+    round1243 = 0;
+}
+
+/* lv1541b (#1541, both versions): which report rows a marquee takes, by
+ * where its frame is across the row. Report lists as lv1541's (r, rI
+ * with small images of 16, rC check boxes), each drag from x0 15 below
+ * the last row, 6 up, then to x1 at item 4's middle, let go: x0 1 and x1
+ * 3, 8, 12, 20, 30, 60, 90, 99; x0 99 and x1 90, 60, 30, 20, 8. Printed
+ * as lv1541's. */
+static void lv1541b(void) {
+    static const char *const runs[] = {"r", "rI", "rC"};
+    static const int across[][2] = {{1, 3}, {1, 8}, {1, 12}, {1, 20}, {1, 30}, {1, 60}, {1, 90}, {1, 99}, {99, 90}, {99, 60}, {99, 30}, {99, 20}, {99, 8}};
+    round1243 = 1;
+    hook1541 = SetWindowsHookExW(WH_MOUSE, mouse1541, 0, GetCurrentThreadId());
+    for (int r = 0; r < 3; r++) {
+        const char *run = runs[r];
+        printf("lv1541b: %s\n", run);
+        HWND lv = CreateWindowExW(WS_EX_CLIENTEDGE, WC_LISTVIEWW, L"", WS_CHILD | WS_VISIBLE | LVS_SHAREIMAGELISTS | LVS_AUTOARRANGE | LVS_REPORT, 10, 10, 300, 200, top, 0, GetModuleHandleW(0), 0);
+        lv1541h = lv;
+        if (strchr(run, 'I'))
+            SendMessageW(lv, LVM_SETIMAGELIST, LVSIL_SMALL, (LPARAM)images(16));
+        LVCOLUMNW col;
+        memset(&col, 0, sizeof col);
+        col.mask = LVCF_WIDTH | LVCF_TEXT;
+        col.cx = 100;
+        col.pszText = L"Name";
+        SendMessageW(lv, LVM_INSERTCOLUMNW, 0, (LPARAM)&col);
+        fill1084(lv, 8);
+        if (strchr(run, 'C'))
+            SendMessageW(lv, LVM_SETEXTENDEDLISTVIEWSTYLE, LVS_EX_CHECKBOXES, LVS_EX_CHECKBOXES);
+        spin(50);
+        RECT last, four, icon, label;
+        rect_of(lv, 7, LVIR_BOUNDS, &last);
+        rect_of(lv, 4, LVIR_BOUNDS, &four);
+        rect_of(lv, 4, LVIR_ICON, &icon);
+        rect_of(lv, 4, LVIR_LABEL, &label);
+        printf("  item 4: bounds %ld,%ld,%ld,%ld icon %ld,%ld,%ld,%ld label %ld,%ld,%ld,%ld\n", four.left, four.top, four.right, four.bottom, icon.left, icon.top, icon.right, icon.bottom, label.left, label.top, label.right, label.bottom);
+        for (int d = 0; d < (int)(sizeof across / sizeof across[0]); d++) {
+            POINT pts[3];
+            pts[0].x = across[d][0];
+            pts[0].y = last.bottom + 15;
+            pts[1] = pts[0];
+            pts[1].y -= 6;
+            pts[2].x = across[d][1];
+            pts[2].y = (four.top + four.bottom) / 2;
+            char name[16];
+            sprintf(name, "%d-%d", across[d][0], across[d][1]);
+            drag1541(lv, name, pts, 3, 0, strchr(run, 'C') != 0);
+        }
+        DestroyWindow(lv);
+        spin(20);
+    }
+    UnhookWindowsHookEx(hook1541);
     round1243 = 0;
 }
