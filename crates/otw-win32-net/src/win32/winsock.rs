@@ -1611,6 +1611,10 @@ fn sendto(
             _ => return fail(shared.ext.get_mut::<WinSockState>(), WSAEDESTADDRREQ, count),
         }
     };
+    // (A datagram to a socket of this process: there once sent, #1645.)
+    if let (false, Ok(_), Some(to)) = (stream, &result, address.or(entry.remote_addr)) {
+        loopback::wait_delivered(shared.ext.get::<WinSockState>(), args[0], to);
+    }
     match result {
         Ok(length) => ok(shared.ext.get_mut::<WinSockState>(), length as u32, count),
         Err(error) => io_failure(shared.ext.get_mut::<WinSockState>(), &error, count),
@@ -1920,6 +1924,7 @@ mod poll;
 mod overlapped;
 mod share;
 mod stream_send; // (#1620)
+mod loopback; // (#1645)
 use self::share::Host;
 pub(crate) mod ex;
 
