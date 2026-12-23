@@ -30,7 +30,8 @@ impl Cmd<'_> {
     pub(super) fn builtin(&mut self, name: &str, args: &str, io: Io) -> Run {
         Ok(match name {
             "echo" => self.echo(args, io),
-            "rem" | "break" | "verify" => 0,
+            "rem" | "break" => 0,
+            "verify" => self.verify_command(args, io),
             "set" => self.set(args, io),
             "cd" | "chdir" => self.cd(args, io),
             "pushd" => self.pushd(args, io),
@@ -144,6 +145,24 @@ impl Cmd<'_> {
             self.echo = false;
         } else {
             self.outln(io, text);
+        }
+        0
+    }
+
+    /// `verify`: says its state, `verify on`/`off` set it, anything else
+    /// is refused (pipe1621.cmd round 6, verify, #1662).
+    fn verify_command(&mut self, args: &str, io: Io) -> i32 {
+        match args.trim().to_ascii_lowercase().as_str() {
+            "" => {
+                let state = if self.verify { "on" } else { "off" };
+                self.out(io, &format!("VERIFY is {state}.\r\n"));
+            }
+            "on" => self.verify = true,
+            "off" => self.verify = false,
+            _ => {
+                self.errln(io, "An incorrect parameter was\r\nentered for the command.");
+                return 1;
+            }
         }
         0
     }

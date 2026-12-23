@@ -17,9 +17,13 @@
 //! - a body starting with `@` is not echoed; each round's body is echoed
 //!   with its `for` variables' values.
 //!
-//! Not measured, written in the same way: `if /I`, `exist`, `defined`,
-//! `errorlevel`, `cmdextversion` and `EQU`..., `for /D` and `/R`, a
-//! block's redirections.
+//! Round 5 (run 51343220558, #1662): `if /I [not ]`, `if exist F `,
+//! `defined`, `errorlevel`, `cmdextversion`, `EQU`/`NEQ`/`LSS`/`GEQ`/`GTR`
+//! upper case; `for /R ROOT `, `for /F "OPTIONS" `, `for /F ` with none,
+//! and `for /D` as `for / ` (Windows drops the D); a block's
+//! redirections after it a blank each (`(echo a ) 2>nul 1>nul `); a
+//! command without arguments with no blank after it (`ver`, `cd`); the
+//! blanks before a command dropped.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -131,7 +135,8 @@ fn if_text(node: &If, fix: &mut dyn FnMut(&str) -> String) -> String {
 fn for_text(node: &For, fix: &mut dyn FnMut(&str) -> String) -> String {
     let kind = match &node.kind {
         ForKind::Items => String::new(),
-        ForKind::Dirs => "/D ".to_string(),
+        // `for /D` echoes as `for / %d in ...` (round 5, #1662).
+        ForKind::Dirs => "/ ".to_string(),
         ForKind::Recursive(None) => "/R ".to_string(),
         ForKind::Recursive(Some(root)) => format!("/R {} ", fix(root)),
         ForKind::Range => "/L ".to_string(),

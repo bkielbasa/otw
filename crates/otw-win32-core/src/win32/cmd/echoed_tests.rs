@@ -85,4 +85,74 @@ fn commands_are_written_out_as_windows_echoes_them() {
     assert_eq!(echoed("for /l %i in (1,1,2) do rem %i"), "for /L %i in (1 1 2) do rem %i ");
     assert_eq!(echoed("for %i in (a) do (\necho %i\necho two\n)"), "for %i in (a) do (\necho %i  \n echo two \n) ");
     assert_eq!(echoed("@echo q"), "@echo q ");
+    assert_eq!(echoed("for /d %i in (s*) do echo %i"), "for / %i in (s*) do echo %i ");
+    assert_eq!(echoed("ver"), "ver");
+}
+
+/// Round 5's echo-forms lines (run 51343220558).
+const ECHO_FORMS: &str = r##"echo on
+if /I a==A echo ia
+if /i not a==b echo nb
+if exist c1660.cmd echo ex
+if not exist nofile1662 echo nex
+if defined PATH echo def
+if not defined NOPE1662 echo ndef
+if errorlevel 0 echo el0
+if not errorlevel 1 echo nel1
+if cmdextversion 2 echo cev
+if 1 EQU 1 echo equ
+if 1 neq 2 echo neq
+if 1 LSS 2 echo lss
+if /i a GEQ A echo geq
+if not 1 GTR 2 echo ngtr
+if "a b"=="a b" echo q
+if exist c1660.cmd (echo ex2) else echo no
+for /D %%d in (s16*) do echo %%d
+for /R s1660 %%f in (*.cmd) do echo %%~nxf
+for /F "tokens=1,2 delims=," %%a in ("x,y") do echo %%a %%b
+for /F "usebackq delims=" %%a in (`echo z`) do echo %%a
+for /f %%a in ('echo w') do echo %%a
+for /f "eol=; tokens=2*" %%a in ("p q r s") do echo %%a %%b
+(echo blk) >nul
+(echo blk2) 2>nul >nul
+(echo blk3
+echo blk4) >nul
+(echo l1
+echo l2
+)
+ver
+echo
+rem
+rem   spaced
+setlocal
+endlocal
+cd
+verify
+set X1662=1
+call echo c
+   echo   lead
+echo x>nul
+@echo off"##;
+
+#[test]
+fn if_tests_for_switches_block_redirections_and_bare_commands_are_echoed_as_on_windows() {
+    // #1662, echo-forms: `if /I`, exist, defined, errorlevel,
+    // cmdextversion, EQU...; `for /D` as `for / `, /R, /F with options;
+    // a block's redirections; `ver` and `cd` without a blank. The
+    // version `ver` prints is left out.
+    let mut host = MemoryHost::new();
+    host.mkdir("D:\\run\\work1621\\s1660");
+    host.file("D:\\run\\work1621\\c1660.cmd", "@echo c\r\n");
+    host.file("D:\\run\\work1621\\s1660\\c1660.cmd", "@echo s\r\n");
+    host.env.push(("PATH".into(), "C:\\Windows\\system32".into()));
+    host.cwd = "D:\\run\\work1621".into();
+    // ERRORLEVEL 1 as there (from the exit-code section's last `set`).
+    host.file("D:\\run\\work1621\\t.bat", &format!("@echo off\r\nset =ExitCode 2>nul\r\n{}", ECHO_FORMS.replace('\n', "\r\n")));
+    host.clear_output();
+    Cmd::new(&mut host).main("/c D:\\run\\work1621\\t.bat");
+    let not_version = |line: &&str| !line.contains("[Version");
+    let printed = host.screen();
+    let printed: Vec<&str> = printed.lines().filter(not_version).collect();
+    let expected: Vec<&str> = windows("echo-forms").into_iter().filter(not_version).collect();
+    assert_eq!(printed, expected);
 }

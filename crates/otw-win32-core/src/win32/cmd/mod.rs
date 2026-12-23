@@ -128,6 +128,8 @@ pub struct Cmd<'h> {
     /// found, ERRORLEVEL 9009; pipe1621.cmd round 6, not-found-exit,
     /// #1661).
     last_code: i32,
+    /// `verify`'s state.
+    verify: bool,
     /// `=ExitCode` and `=ExitCodeAscii`: the last program's exit code
     /// (exec.rs), inherited and handed on with the environment.
     exit_code: Option<String>,
@@ -192,6 +194,7 @@ impl<'h> Cmd<'h> {
             io: Io { stdin, stdout, stderr },
             command_line: "cmd.exe".to_string(),
             last_code: 0,
+            verify: false,
             exit_code,
             exit_code_ascii,
             prompting: false,
@@ -223,6 +226,7 @@ impl<'h> Cmd<'h> {
             io,
             command_line: self.command_line.clone(),
             last_code: 0,
+            verify: self.verify,
             exit_code: self.exit_code.clone(),
             exit_code_ascii: self.exit_code_ascii.clone(),
             prompting: false,

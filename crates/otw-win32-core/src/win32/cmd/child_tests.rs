@@ -874,3 +874,11 @@ nofound1662/x
 echo el=%errorlevel%";
     assert_eq!(batch_in_run(&mut host, text), windows("not-found-exit"));
 }
+
+#[test]
+fn verify_says_and_keeps_its_state() {
+    // #1662, verify (round 6).
+    let mut host = MemoryHost::new();
+    let printed = batch_in_run(&mut host, "verify\nverify on\nverify\nverify off\nverify x\necho el=%errorlevel%");
+    assert_eq!(printed, windows("verify"));
+}
