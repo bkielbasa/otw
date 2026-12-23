@@ -645,3 +645,82 @@ fn an_edit_measures_unicode_characters_in_its_truetype_font() {
     assert_eq!(zhe, font.char_advance(0x416), "Ж measured as itself");
     assert_ne!(zhe, question);
 }
+
+// ── #1588, #1589: an EDIT asked through the other form ─────────────
+
+/// A message sent to `hwnd` by SendMessageW (`wide`) or SendMessageA.
+fn sent_in(ctx: &ApiContext, memory: &mut Sparse, wide: bool, hwnd: u32, message: u32, wparam: u32, lparam: u32) -> u32 {
+    let args = [hwnd, message, wparam, lparam];
+    if wide {
+        call_w(ctx, memory, "SendMessageW", &args)
+    } else {
+        crate::win32::dispatch_with_memory(ctx, memory, "USER32.dll", crate::kernel::pe::ImportName::named("SendMessageA"), &args, 0).map_or(0, |o| o.value)
+    }
+}
+
+/// OTW's EDIT is a Unicode window when CreateWindowExW made it and an
+/// ANSI one when CreateWindowExA did (IsWindowUnicode), as Windows' are.
+/// Asked through the other form it answers as the probe's real EDIT
+/// controls did (scripts/windows-oracle/xmsg1537.c round 1589, run
+/// 51300604713, the `L` lines to edw67 and eda67 in 1252): EM_SETSEL's
+/// positions reach it counted in its form, cut at its text's end, -1 and
+/// -2 as they are (0, -1 selects all; -1 first leaves the selection and
+/// puts the caret at its end), and its own form's EM_GETSEL reads the
+/// selection back; a length asked by the other form is counted in it.
+#[test]
+fn an_edit_asked_through_the_other_form_selects_as_on_windows() {
+    const ROUND: &str = include_str!("../testdata/xmsg1537-r1589-windows.txt");
+    const TEXTS: [&str; 3] = ["Hello 1567", "Caf\u{e9} \u{e0}\u{fc}", "\u{65e5}\u{672c}\u{8a9e} \u{17c}"];
+    const EM_GETSEL: u32 = 0x00B0;
+    const EM_SETSEL: u32 = 0x00B1;
+    const WM_GETTEXTLENGTH: u32 = 0x000E;
+    const PAIR: u32 = 0x2_A000;
+    let ctx = unicode_ctx();
+    let mut memory = Sparse::default();
+    let style = 0x0004 | 0x0040;
+    let edits = [("edw67", true, made(&ctx, &mut memory, true, "Edit", "", style)), ("eda67", false, made(&ctx, &mut memory, false, "Edit", "", style))];
+    for &(_, wide, hwnd) in &edits {
+        let unicode = crate::win32::dispatch_with_memory(&ctx, &mut memory, "USER32.dll", crate::kernel::pe::ImportName::named("IsWindowUnicode"), &[hwnd], 0).map_or(0, |o| o.value);
+        assert_eq!(unicode, u32::from(wide));
+    }
+    let mut replayed = 0;
+    for line in ROUND.lines().take_while(|l| !l.starts_with("r67 C fill 0")) {
+        if let Some(rest) = line.strip_prefix("r89 L fill ") {
+            let k: usize = rest.split_whitespace().next().unwrap().parse().unwrap();
+            let twice = format!("{0}\r\n{0}", TEXTS[k]);
+            for &(_, wide, hwnd) in &edits {
+                if wide {
+                    write_wide(&mut memory, 0x2_3000, &twice);
+                } else {
+                    memory.write_bytes(0x2_3000, &[crate::win32::unicode::string_to_ansi(&twice).as_slice(), b"\0"].concat()).unwrap();
+                }
+                sent_in(&ctx, &mut memory, wide, hwnd, 0x000C, 0, 0x2_3000);
+                let count = twice.encode_utf16().count() as u32;
+                assert_eq!(sent_in(&ctx, &mut memory, !wide, hwnd, WM_GETTEXTLENGTH, 0, 0), count, "the other form's length");
+            }
+            continue;
+        }
+        let Some(rest) = line.strip_prefix("r89 L send EM_SETSEL to ") else { continue };
+        let words: Vec<&str> = rest.split_whitespace().collect();
+        let Some(&(_, own, hwnd)) = edits.iter().find(|e| e.0 == words[0]) else { continue };
+        let wide = words[2] == "W";
+        let value = |key: &str| line.split_whitespace().find_map(|w| w.strip_prefix(key)).unwrap().trim_end_matches(':').parse::<i32>().unwrap() as u32;
+        let (wparam, lparam) = (value("wp="), value("lp="));
+        let mut selected = |sender: bool| {
+            sent_in(&ctx, &mut memory, own, hwnd, EM_SETSEL, 2, 5);
+            // (Windows' multiline EDIT answers 1, OTW's 0: #1606.)
+            sent_in(&ctx, &mut memory, sender, hwnd, EM_SETSEL, wparam, lparam);
+            sent_in(&ctx, &mut memory, own, hwnd, EM_GETSEL, PAIR, PAIR + 4);
+            format!("sel={}..{}", memory.read_u32(PAIR).unwrap(), memory.read_u32(PAIR + 4).unwrap())
+        };
+        let (theirs, ours) = (selected(wide), selected(own));
+        assert_eq!(theirs, ours, "the other form as the edit's own: {line}");
+        // (OTW's EDIT takes a start below 0 as 0, Windows' leaves the
+        // selection: #1606.)
+        if wparam as i32 >= 0 {
+            assert_eq!(theirs, words[6], "{line}");
+        }
+        replayed += 1;
+    }
+    assert_eq!(replayed, 2 * 2 * 33 * 3);
+}

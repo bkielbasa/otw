@@ -1,0 +1,3328 @@
+parent x64=1 child x64=1 started=1 ready=0
+-- round 1589: EM_SETSEL across the forms, L in the sender's process, C in the child (parent acp=1252)
+r67 L fill 0 acp=1252 wlen=10 alen=10 a="Hello 1567" edit alen=22
+r89 L fill 0 text 0
+  L pw67 got EM_SETSEL wp=0 lp=ffffffffffffffff
+r89 L send EM_SETSEL to pw67 by W wp=0 lp=-1: res=5
+  L pw67 got EM_SETSEL wp=ffffffffffffffff lp=0
+r89 L send EM_SETSEL to pw67 by W wp=-1 lp=0: res=5
+  L pw67 got EM_SETSEL wp=ffffffffffffffff lp=ffffffffffffffff
+r89 L send EM_SETSEL to pw67 by W wp=-1 lp=-1: res=5
+  L pw67 got EM_SETSEL wp=ffffffffffffffff lp=3
+r89 L send EM_SETSEL to pw67 by W wp=-1 lp=3: res=5
+  L pw67 got EM_SETSEL wp=3 lp=ffffffffffffffff
+r89 L send EM_SETSEL to pw67 by W wp=3 lp=-1: res=5
+  L pw67 got EM_SETSEL wp=5 lp=2
+r89 L send EM_SETSEL to pw67 by W wp=5 lp=2: res=5
+  L pw67 got EM_SETSEL wp=2 lp=64
+r89 L send EM_SETSEL to pw67 by W wp=2 lp=100: res=5
+  L pw67 got EM_SETSEL wp=64 lp=c8
+r89 L send EM_SETSEL to pw67 by W wp=100 lp=200: res=5
+  L pw67 got EM_SETSEL wp=4 lp=4
+r89 L send EM_SETSEL to pw67 by W wp=4 lp=4: res=5
+  L pw67 got EM_SETSEL wp=5 lp=5
+r89 L send EM_SETSEL to pw67 by W wp=5 lp=5: res=5
+  L pw67 got EM_SETSEL wp=6 lp=6
+r89 L send EM_SETSEL to pw67 by W wp=6 lp=6: res=5
+  L pw67 got EM_SETSEL wp=7 lp=7
+r89 L send EM_SETSEL to pw67 by W wp=7 lp=7: res=5
+  L pw67 got EM_SETSEL wp=8 lp=8
+r89 L send EM_SETSEL to pw67 by W wp=8 lp=8: res=5
+  L pw67 got EM_SETSEL wp=9 lp=9
+r89 L send EM_SETSEL to pw67 by W wp=9 lp=9: res=5
+  L pw67 got EM_SETSEL wp=a lp=a
+r89 L send EM_SETSEL to pw67 by W wp=10 lp=10: res=5
+  L pw67 got EM_SETSEL wp=b lp=b
+r89 L send EM_SETSEL to pw67 by W wp=11 lp=11: res=5
+  L pw67 got EM_SETSEL wp=c lp=c
+r89 L send EM_SETSEL to pw67 by W wp=12 lp=12: res=5
+  L pw67 got EM_SETSEL wp=d lp=d
+r89 L send EM_SETSEL to pw67 by W wp=13 lp=13: res=5
+  L pw67 got EM_SETSEL wp=14 lp=14
+r89 L send EM_SETSEL to pw67 by W wp=20 lp=20: res=5
+  L pw67 got EM_SETSEL wp=15 lp=15
+r89 L send EM_SETSEL to pw67 by W wp=21 lp=21: res=5
+  L pw67 got EM_SETSEL wp=16 lp=16
+r89 L send EM_SETSEL to pw67 by W wp=22 lp=22: res=5
+  L pw67 got EM_SETSEL wp=17 lp=17
+r89 L send EM_SETSEL to pw67 by W wp=23 lp=23: res=5
+  L pw67 got EM_SETSEL wp=18 lp=18
+r89 L send EM_SETSEL to pw67 by W wp=24 lp=24: res=5
+  L pw67 got EM_SETSEL wp=0 lp=0
+r89 L send EM_SETSEL to pw67 by W wp=0 lp=0: res=5
+  L pw67 got EM_SETSEL wp=0 lp=3
+r89 L send EM_SETSEL to pw67 by W wp=0 lp=3: res=5
+  L pw67 got EM_SETSEL wp=3 lp=0
+r89 L send EM_SETSEL to pw67 by W wp=3 lp=0: res=5
+  L pw67 got EM_SETSEL wp=fffffffffffffffe lp=3
+r89 L send EM_SETSEL to pw67 by W wp=-2 lp=3: res=5
+  L pw67 got EM_SETSEL wp=3 lp=fffffffffffffffe
+r89 L send EM_SETSEL to pw67 by W wp=3 lp=-2: res=5
+  L pw67 got EM_SETSEL wp=fffffffffffffffe lp=fffffffffffffffe
+r89 L send EM_SETSEL to pw67 by W wp=-2 lp=-2: res=5
+  L pw67 got EM_SETSEL wp=0 lp=fffffffffffffffe
+r89 L send EM_SETSEL to pw67 by W wp=0 lp=-2: res=5
+  L pw67 got EM_SETSEL wp=fffffffffffffffe lp=0
+r89 L send EM_SETSEL to pw67 by W wp=-2 lp=0: res=5
+  L pw67 got EM_SETSEL wp=ffffffffffffffff lp=64
+r89 L send EM_SETSEL to pw67 by W wp=-1 lp=100: res=5
+  L pw67 got EM_SETSEL wp=64 lp=ffffffffffffffff
+r89 L send EM_SETSEL to pw67 by W wp=100 lp=-1: res=5
+  L pw67 got EM_SETSEL wp=0 lp=ffffffffffffffff
+r89 L send EM_SETSEL to pw67 by A wp=0 lp=-1: res=5
+  L pw67 got EM_SETSEL wp=ffffffffffffffff lp=0
+r89 L send EM_SETSEL to pw67 by A wp=-1 lp=0: res=5
+  L pw67 got EM_SETSEL wp=ffffffffffffffff lp=ffffffffffffffff
+r89 L send EM_SETSEL to pw67 by A wp=-1 lp=-1: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=11
+  L pw67 got WM_GETTEXT cap=11
+  L pw67 got EM_SETSEL wp=ffffffffffffffff lp=3
+r89 L send EM_SETSEL to pw67 by A wp=-1 lp=3: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=11
+  L pw67 got WM_GETTEXT cap=11
+  L pw67 got EM_SETSEL wp=3 lp=ffffffffffffffff
+r89 L send EM_SETSEL to pw67 by A wp=3 lp=-1: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=11
+  L pw67 got WM_GETTEXT cap=11
+  L pw67 got EM_SETSEL wp=5 lp=2
+r89 L send EM_SETSEL to pw67 by A wp=5 lp=2: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=11
+  L pw67 got WM_GETTEXT cap=11
+  L pw67 got EM_SETSEL wp=2 lp=a
+r89 L send EM_SETSEL to pw67 by A wp=2 lp=100: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=11
+  L pw67 got WM_GETTEXT cap=11
+  L pw67 got EM_SETSEL wp=a lp=a
+r89 L send EM_SETSEL to pw67 by A wp=100 lp=200: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=11
+  L pw67 got WM_GETTEXT cap=11
+  L pw67 got EM_SETSEL wp=4 lp=4
+r89 L send EM_SETSEL to pw67 by A wp=4 lp=4: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=11
+  L pw67 got WM_GETTEXT cap=11
+  L pw67 got EM_SETSEL wp=5 lp=5
+r89 L send EM_SETSEL to pw67 by A wp=5 lp=5: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=11
+  L pw67 got WM_GETTEXT cap=11
+  L pw67 got EM_SETSEL wp=6 lp=6
+r89 L send EM_SETSEL to pw67 by A wp=6 lp=6: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=11
+  L pw67 got WM_GETTEXT cap=11
+  L pw67 got EM_SETSEL wp=7 lp=7
+r89 L send EM_SETSEL to pw67 by A wp=7 lp=7: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=11
+  L pw67 got WM_GETTEXT cap=11
+  L pw67 got EM_SETSEL wp=8 lp=8
+r89 L send EM_SETSEL to pw67 by A wp=8 lp=8: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=11
+  L pw67 got WM_GETTEXT cap=11
+  L pw67 got EM_SETSEL wp=9 lp=9
+r89 L send EM_SETSEL to pw67 by A wp=9 lp=9: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=11
+  L pw67 got WM_GETTEXT cap=11
+  L pw67 got EM_SETSEL wp=a lp=a
+r89 L send EM_SETSEL to pw67 by A wp=10 lp=10: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=11
+  L pw67 got WM_GETTEXT cap=11
+  L pw67 got EM_SETSEL wp=a lp=a
+r89 L send EM_SETSEL to pw67 by A wp=11 lp=11: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=11
+  L pw67 got WM_GETTEXT cap=11
+  L pw67 got EM_SETSEL wp=a lp=a
+r89 L send EM_SETSEL to pw67 by A wp=12 lp=12: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=11
+  L pw67 got WM_GETTEXT cap=11
+  L pw67 got EM_SETSEL wp=a lp=a
+r89 L send EM_SETSEL to pw67 by A wp=13 lp=13: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=11
+  L pw67 got WM_GETTEXT cap=11
+  L pw67 got EM_SETSEL wp=a lp=a
+r89 L send EM_SETSEL to pw67 by A wp=20 lp=20: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=11
+  L pw67 got WM_GETTEXT cap=11
+  L pw67 got EM_SETSEL wp=a lp=a
+r89 L send EM_SETSEL to pw67 by A wp=21 lp=21: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=11
+  L pw67 got WM_GETTEXT cap=11
+  L pw67 got EM_SETSEL wp=a lp=a
+r89 L send EM_SETSEL to pw67 by A wp=22 lp=22: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=11
+  L pw67 got WM_GETTEXT cap=11
+  L pw67 got EM_SETSEL wp=a lp=a
+r89 L send EM_SETSEL to pw67 by A wp=23 lp=23: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=11
+  L pw67 got WM_GETTEXT cap=11
+  L pw67 got EM_SETSEL wp=a lp=a
+r89 L send EM_SETSEL to pw67 by A wp=24 lp=24: res=5
+  L pw67 got EM_SETSEL wp=0 lp=0
+r89 L send EM_SETSEL to pw67 by A wp=0 lp=0: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=11
+  L pw67 got WM_GETTEXT cap=11
+  L pw67 got EM_SETSEL wp=0 lp=3
+r89 L send EM_SETSEL to pw67 by A wp=0 lp=3: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=11
+  L pw67 got WM_GETTEXT cap=11
+  L pw67 got EM_SETSEL wp=3 lp=0
+r89 L send EM_SETSEL to pw67 by A wp=3 lp=0: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=11
+  L pw67 got WM_GETTEXT cap=11
+  L pw67 got EM_SETSEL wp=fffffffffffffffe lp=3
+r89 L send EM_SETSEL to pw67 by A wp=-2 lp=3: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=11
+  L pw67 got WM_GETTEXT cap=11
+  L pw67 got EM_SETSEL wp=3 lp=fffffffffffffffe
+r89 L send EM_SETSEL to pw67 by A wp=3 lp=-2: res=5
+  L pw67 got EM_SETSEL wp=fffffffffffffffe lp=fffffffffffffffe
+r89 L send EM_SETSEL to pw67 by A wp=-2 lp=-2: res=5
+  L pw67 got EM_SETSEL wp=0 lp=fffffffffffffffe
+r89 L send EM_SETSEL to pw67 by A wp=0 lp=-2: res=5
+  L pw67 got EM_SETSEL wp=fffffffffffffffe lp=0
+r89 L send EM_SETSEL to pw67 by A wp=-2 lp=0: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=11
+  L pw67 got WM_GETTEXT cap=11
+  L pw67 got EM_SETSEL wp=ffffffffffffffff lp=a
+r89 L send EM_SETSEL to pw67 by A wp=-1 lp=100: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=11
+  L pw67 got WM_GETTEXT cap=11
+  L pw67 got EM_SETSEL wp=a lp=ffffffffffffffff
+r89 L send EM_SETSEL to pw67 by A wp=100 lp=-1: res=5
+  L pa67 got EM_SETSEL wp=0 lp=ffffffffffffffff
+r89 L send EM_SETSEL to pa67 by W wp=0 lp=-1: res=5
+  L pa67 got EM_SETSEL wp=ffffffffffffffff lp=0
+r89 L send EM_SETSEL to pa67 by W wp=-1 lp=0: res=5
+  L pa67 got EM_SETSEL wp=ffffffffffffffff lp=ffffffffffffffff
+r89 L send EM_SETSEL to pa67 by W wp=-1 lp=-1: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=11
+  L pa67 got WM_GETTEXT cap=22
+  L pa67 got EM_SETSEL wp=ffffffffffffffff lp=3
+r89 L send EM_SETSEL to pa67 by W wp=-1 lp=3: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=11
+  L pa67 got WM_GETTEXT cap=22
+  L pa67 got EM_SETSEL wp=3 lp=ffffffffffffffff
+r89 L send EM_SETSEL to pa67 by W wp=3 lp=-1: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=11
+  L pa67 got WM_GETTEXT cap=22
+  L pa67 got EM_SETSEL wp=5 lp=2
+r89 L send EM_SETSEL to pa67 by W wp=5 lp=2: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=11
+  L pa67 got WM_GETTEXT cap=22
+  L pa67 got EM_SETSEL wp=2 lp=a
+r89 L send EM_SETSEL to pa67 by W wp=2 lp=100: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=11
+  L pa67 got WM_GETTEXT cap=22
+  L pa67 got EM_SETSEL wp=a lp=a
+r89 L send EM_SETSEL to pa67 by W wp=100 lp=200: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=11
+  L pa67 got WM_GETTEXT cap=22
+  L pa67 got EM_SETSEL wp=4 lp=4
+r89 L send EM_SETSEL to pa67 by W wp=4 lp=4: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=11
+  L pa67 got WM_GETTEXT cap=22
+  L pa67 got EM_SETSEL wp=5 lp=5
+r89 L send EM_SETSEL to pa67 by W wp=5 lp=5: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=11
+  L pa67 got WM_GETTEXT cap=22
+  L pa67 got EM_SETSEL wp=6 lp=6
+r89 L send EM_SETSEL to pa67 by W wp=6 lp=6: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=11
+  L pa67 got WM_GETTEXT cap=22
+  L pa67 got EM_SETSEL wp=7 lp=7
+r89 L send EM_SETSEL to pa67 by W wp=7 lp=7: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=11
+  L pa67 got WM_GETTEXT cap=22
+  L pa67 got EM_SETSEL wp=8 lp=8
+r89 L send EM_SETSEL to pa67 by W wp=8 lp=8: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=11
+  L pa67 got WM_GETTEXT cap=22
+  L pa67 got EM_SETSEL wp=9 lp=9
+r89 L send EM_SETSEL to pa67 by W wp=9 lp=9: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=11
+  L pa67 got WM_GETTEXT cap=22
+  L pa67 got EM_SETSEL wp=a lp=a
+r89 L send EM_SETSEL to pa67 by W wp=10 lp=10: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=11
+  L pa67 got WM_GETTEXT cap=22
+  L pa67 got EM_SETSEL wp=a lp=a
+r89 L send EM_SETSEL to pa67 by W wp=11 lp=11: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=11
+  L pa67 got WM_GETTEXT cap=22
+  L pa67 got EM_SETSEL wp=a lp=a
+r89 L send EM_SETSEL to pa67 by W wp=12 lp=12: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=11
+  L pa67 got WM_GETTEXT cap=22
+  L pa67 got EM_SETSEL wp=a lp=a
+r89 L send EM_SETSEL to pa67 by W wp=13 lp=13: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=11
+  L pa67 got WM_GETTEXT cap=22
+  L pa67 got EM_SETSEL wp=a lp=a
+r89 L send EM_SETSEL to pa67 by W wp=20 lp=20: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=11
+  L pa67 got WM_GETTEXT cap=22
+  L pa67 got EM_SETSEL wp=a lp=a
+r89 L send EM_SETSEL to pa67 by W wp=21 lp=21: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=11
+  L pa67 got WM_GETTEXT cap=22
+  L pa67 got EM_SETSEL wp=a lp=a
+r89 L send EM_SETSEL to pa67 by W wp=22 lp=22: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=11
+  L pa67 got WM_GETTEXT cap=22
+  L pa67 got EM_SETSEL wp=a lp=a
+r89 L send EM_SETSEL to pa67 by W wp=23 lp=23: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=11
+  L pa67 got WM_GETTEXT cap=22
+  L pa67 got EM_SETSEL wp=a lp=a
+r89 L send EM_SETSEL to pa67 by W wp=24 lp=24: res=5
+  L pa67 got EM_SETSEL wp=0 lp=0
+r89 L send EM_SETSEL to pa67 by W wp=0 lp=0: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=11
+  L pa67 got WM_GETTEXT cap=22
+  L pa67 got EM_SETSEL wp=0 lp=3
+r89 L send EM_SETSEL to pa67 by W wp=0 lp=3: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=11
+  L pa67 got WM_GETTEXT cap=22
+  L pa67 got EM_SETSEL wp=3 lp=0
+r89 L send EM_SETSEL to pa67 by W wp=3 lp=0: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=11
+  L pa67 got WM_GETTEXT cap=22
+  L pa67 got EM_SETSEL wp=fffffffffffffffe lp=3
+r89 L send EM_SETSEL to pa67 by W wp=-2 lp=3: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=11
+  L pa67 got WM_GETTEXT cap=22
+  L pa67 got EM_SETSEL wp=3 lp=fffffffffffffffe
+r89 L send EM_SETSEL to pa67 by W wp=3 lp=-2: res=5
+  L pa67 got EM_SETSEL wp=fffffffffffffffe lp=fffffffffffffffe
+r89 L send EM_SETSEL to pa67 by W wp=-2 lp=-2: res=5
+  L pa67 got EM_SETSEL wp=0 lp=fffffffffffffffe
+r89 L send EM_SETSEL to pa67 by W wp=0 lp=-2: res=5
+  L pa67 got EM_SETSEL wp=fffffffffffffffe lp=0
+r89 L send EM_SETSEL to pa67 by W wp=-2 lp=0: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=11
+  L pa67 got WM_GETTEXT cap=22
+  L pa67 got EM_SETSEL wp=ffffffffffffffff lp=a
+r89 L send EM_SETSEL to pa67 by W wp=-1 lp=100: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=11
+  L pa67 got WM_GETTEXT cap=22
+  L pa67 got EM_SETSEL wp=a lp=ffffffffffffffff
+r89 L send EM_SETSEL to pa67 by W wp=100 lp=-1: res=5
+  L pa67 got EM_SETSEL wp=0 lp=ffffffffffffffff
+r89 L send EM_SETSEL to pa67 by A wp=0 lp=-1: res=5
+  L pa67 got EM_SETSEL wp=ffffffffffffffff lp=0
+r89 L send EM_SETSEL to pa67 by A wp=-1 lp=0: res=5
+  L pa67 got EM_SETSEL wp=ffffffffffffffff lp=ffffffffffffffff
+r89 L send EM_SETSEL to pa67 by A wp=-1 lp=-1: res=5
+  L pa67 got EM_SETSEL wp=ffffffffffffffff lp=3
+r89 L send EM_SETSEL to pa67 by A wp=-1 lp=3: res=5
+  L pa67 got EM_SETSEL wp=3 lp=ffffffffffffffff
+r89 L send EM_SETSEL to pa67 by A wp=3 lp=-1: res=5
+  L pa67 got EM_SETSEL wp=5 lp=2
+r89 L send EM_SETSEL to pa67 by A wp=5 lp=2: res=5
+  L pa67 got EM_SETSEL wp=2 lp=64
+r89 L send EM_SETSEL to pa67 by A wp=2 lp=100: res=5
+  L pa67 got EM_SETSEL wp=64 lp=c8
+r89 L send EM_SETSEL to pa67 by A wp=100 lp=200: res=5
+  L pa67 got EM_SETSEL wp=4 lp=4
+r89 L send EM_SETSEL to pa67 by A wp=4 lp=4: res=5
+  L pa67 got EM_SETSEL wp=5 lp=5
+r89 L send EM_SETSEL to pa67 by A wp=5 lp=5: res=5
+  L pa67 got EM_SETSEL wp=6 lp=6
+r89 L send EM_SETSEL to pa67 by A wp=6 lp=6: res=5
+  L pa67 got EM_SETSEL wp=7 lp=7
+r89 L send EM_SETSEL to pa67 by A wp=7 lp=7: res=5
+  L pa67 got EM_SETSEL wp=8 lp=8
+r89 L send EM_SETSEL to pa67 by A wp=8 lp=8: res=5
+  L pa67 got EM_SETSEL wp=9 lp=9
+r89 L send EM_SETSEL to pa67 by A wp=9 lp=9: res=5
+  L pa67 got EM_SETSEL wp=a lp=a
+r89 L send EM_SETSEL to pa67 by A wp=10 lp=10: res=5
+  L pa67 got EM_SETSEL wp=b lp=b
+r89 L send EM_SETSEL to pa67 by A wp=11 lp=11: res=5
+  L pa67 got EM_SETSEL wp=c lp=c
+r89 L send EM_SETSEL to pa67 by A wp=12 lp=12: res=5
+  L pa67 got EM_SETSEL wp=d lp=d
+r89 L send EM_SETSEL to pa67 by A wp=13 lp=13: res=5
+  L pa67 got EM_SETSEL wp=14 lp=14
+r89 L send EM_SETSEL to pa67 by A wp=20 lp=20: res=5
+  L pa67 got EM_SETSEL wp=15 lp=15
+r89 L send EM_SETSEL to pa67 by A wp=21 lp=21: res=5
+  L pa67 got EM_SETSEL wp=16 lp=16
+r89 L send EM_SETSEL to pa67 by A wp=22 lp=22: res=5
+  L pa67 got EM_SETSEL wp=17 lp=17
+r89 L send EM_SETSEL to pa67 by A wp=23 lp=23: res=5
+  L pa67 got EM_SETSEL wp=18 lp=18
+r89 L send EM_SETSEL to pa67 by A wp=24 lp=24: res=5
+  L pa67 got EM_SETSEL wp=0 lp=0
+r89 L send EM_SETSEL to pa67 by A wp=0 lp=0: res=5
+  L pa67 got EM_SETSEL wp=0 lp=3
+r89 L send EM_SETSEL to pa67 by A wp=0 lp=3: res=5
+  L pa67 got EM_SETSEL wp=3 lp=0
+r89 L send EM_SETSEL to pa67 by A wp=3 lp=0: res=5
+  L pa67 got EM_SETSEL wp=fffffffffffffffe lp=3
+r89 L send EM_SETSEL to pa67 by A wp=-2 lp=3: res=5
+  L pa67 got EM_SETSEL wp=3 lp=fffffffffffffffe
+r89 L send EM_SETSEL to pa67 by A wp=3 lp=-2: res=5
+  L pa67 got EM_SETSEL wp=fffffffffffffffe lp=fffffffffffffffe
+r89 L send EM_SETSEL to pa67 by A wp=-2 lp=-2: res=5
+  L pa67 got EM_SETSEL wp=0 lp=fffffffffffffffe
+r89 L send EM_SETSEL to pa67 by A wp=0 lp=-2: res=5
+  L pa67 got EM_SETSEL wp=fffffffffffffffe lp=0
+r89 L send EM_SETSEL to pa67 by A wp=-2 lp=0: res=5
+  L pa67 got EM_SETSEL wp=ffffffffffffffff lp=64
+r89 L send EM_SETSEL to pa67 by A wp=-1 lp=100: res=5
+  L pa67 got EM_SETSEL wp=64 lp=ffffffffffffffff
+r89 L send EM_SETSEL to pa67 by A wp=100 lp=-1: res=5
+r89 L send EM_SETSEL to edw67 by W wp=0 lp=-1: res=1 sel=0..22
+r89 L send EM_SETSEL to edw67 by W wp=-1 lp=0: res=1 sel=5..5
+r89 L send EM_SETSEL to edw67 by W wp=-1 lp=-1: res=1 sel=5..5
+r89 L send EM_SETSEL to edw67 by W wp=-1 lp=3: res=1 sel=5..5
+r89 L send EM_SETSEL to edw67 by W wp=3 lp=-1: res=1 sel=3..22
+r89 L send EM_SETSEL to edw67 by W wp=5 lp=2: res=1 sel=2..5
+r89 L send EM_SETSEL to edw67 by W wp=2 lp=100: res=1 sel=2..22
+r89 L send EM_SETSEL to edw67 by W wp=100 lp=200: res=1 sel=22..22
+r89 L send EM_SETSEL to edw67 by W wp=4 lp=4: res=1 sel=4..4
+r89 L send EM_SETSEL to edw67 by W wp=5 lp=5: res=1 sel=5..5
+r89 L send EM_SETSEL to edw67 by W wp=6 lp=6: res=1 sel=6..6
+r89 L send EM_SETSEL to edw67 by W wp=7 lp=7: res=1 sel=7..7
+r89 L send EM_SETSEL to edw67 by W wp=8 lp=8: res=1 sel=8..8
+r89 L send EM_SETSEL to edw67 by W wp=9 lp=9: res=1 sel=9..9
+r89 L send EM_SETSEL to edw67 by W wp=10 lp=10: res=1 sel=10..10
+r89 L send EM_SETSEL to edw67 by W wp=11 lp=11: res=1 sel=11..11
+r89 L send EM_SETSEL to edw67 by W wp=12 lp=12: res=1 sel=12..12
+r89 L send EM_SETSEL to edw67 by W wp=13 lp=13: res=1 sel=13..13
+r89 L send EM_SETSEL to edw67 by W wp=20 lp=20: res=1 sel=20..20
+r89 L send EM_SETSEL to edw67 by W wp=21 lp=21: res=1 sel=21..21
+r89 L send EM_SETSEL to edw67 by W wp=22 lp=22: res=1 sel=22..22
+r89 L send EM_SETSEL to edw67 by W wp=23 lp=23: res=1 sel=22..22
+r89 L send EM_SETSEL to edw67 by W wp=24 lp=24: res=1 sel=22..22
+r89 L send EM_SETSEL to edw67 by W wp=0 lp=0: res=1 sel=0..0
+r89 L send EM_SETSEL to edw67 by W wp=0 lp=3: res=1 sel=0..3
+r89 L send EM_SETSEL to edw67 by W wp=3 lp=0: res=1 sel=0..3
+r89 L send EM_SETSEL to edw67 by W wp=-2 lp=3: res=1 sel=3..22
+r89 L send EM_SETSEL to edw67 by W wp=3 lp=-2: res=1 sel=3..22
+r89 L send EM_SETSEL to edw67 by W wp=-2 lp=-2: res=1 sel=22..22
+r89 L send EM_SETSEL to edw67 by W wp=0 lp=-2: res=1 sel=0..22
+r89 L send EM_SETSEL to edw67 by W wp=-2 lp=0: res=1 sel=0..22
+r89 L send EM_SETSEL to edw67 by W wp=-1 lp=100: res=1 sel=5..5
+r89 L send EM_SETSEL to edw67 by W wp=100 lp=-1: res=1 sel=22..22
+r89 L send EM_SETSEL to edw67 by A wp=0 lp=-1: res=1 sel=0..22
+r89 L send EM_SETSEL to edw67 by A wp=-1 lp=0: res=1 sel=5..5
+r89 L send EM_SETSEL to edw67 by A wp=-1 lp=-1: res=1 sel=5..5
+r89 L send EM_SETSEL to edw67 by A wp=-1 lp=3: res=1 sel=5..5
+r89 L send EM_SETSEL to edw67 by A wp=3 lp=-1: res=1 sel=3..22
+r89 L send EM_SETSEL to edw67 by A wp=5 lp=2: res=1 sel=2..5
+r89 L send EM_SETSEL to edw67 by A wp=2 lp=100: res=1 sel=2..22
+r89 L send EM_SETSEL to edw67 by A wp=100 lp=200: res=1 sel=22..22
+r89 L send EM_SETSEL to edw67 by A wp=4 lp=4: res=1 sel=4..4
+r89 L send EM_SETSEL to edw67 by A wp=5 lp=5: res=1 sel=5..5
+r89 L send EM_SETSEL to edw67 by A wp=6 lp=6: res=1 sel=6..6
+r89 L send EM_SETSEL to edw67 by A wp=7 lp=7: res=1 sel=7..7
+r89 L send EM_SETSEL to edw67 by A wp=8 lp=8: res=1 sel=8..8
+r89 L send EM_SETSEL to edw67 by A wp=9 lp=9: res=1 sel=9..9
+r89 L send EM_SETSEL to edw67 by A wp=10 lp=10: res=1 sel=10..10
+r89 L send EM_SETSEL to edw67 by A wp=11 lp=11: res=1 sel=11..11
+r89 L send EM_SETSEL to edw67 by A wp=12 lp=12: res=1 sel=12..12
+r89 L send EM_SETSEL to edw67 by A wp=13 lp=13: res=1 sel=13..13
+r89 L send EM_SETSEL to edw67 by A wp=20 lp=20: res=1 sel=20..20
+r89 L send EM_SETSEL to edw67 by A wp=21 lp=21: res=1 sel=21..21
+r89 L send EM_SETSEL to edw67 by A wp=22 lp=22: res=1 sel=22..22
+r89 L send EM_SETSEL to edw67 by A wp=23 lp=23: res=1 sel=22..22
+r89 L send EM_SETSEL to edw67 by A wp=24 lp=24: res=1 sel=22..22
+r89 L send EM_SETSEL to edw67 by A wp=0 lp=0: res=1 sel=0..0
+r89 L send EM_SETSEL to edw67 by A wp=0 lp=3: res=1 sel=0..3
+r89 L send EM_SETSEL to edw67 by A wp=3 lp=0: res=1 sel=0..3
+r89 L send EM_SETSEL to edw67 by A wp=-2 lp=3: res=1 sel=3..22
+r89 L send EM_SETSEL to edw67 by A wp=3 lp=-2: res=1 sel=3..22
+r89 L send EM_SETSEL to edw67 by A wp=-2 lp=-2: res=1 sel=22..22
+r89 L send EM_SETSEL to edw67 by A wp=0 lp=-2: res=1 sel=0..22
+r89 L send EM_SETSEL to edw67 by A wp=-2 lp=0: res=1 sel=0..22
+r89 L send EM_SETSEL to edw67 by A wp=-1 lp=100: res=1 sel=5..5
+r89 L send EM_SETSEL to edw67 by A wp=100 lp=-1: res=1 sel=22..22
+r89 L send EM_SETSEL to eda67 by W wp=0 lp=-1: res=1 sel=0..22
+r89 L send EM_SETSEL to eda67 by W wp=-1 lp=0: res=1 sel=5..5
+r89 L send EM_SETSEL to eda67 by W wp=-1 lp=-1: res=1 sel=5..5
+r89 L send EM_SETSEL to eda67 by W wp=-1 lp=3: res=1 sel=5..5
+r89 L send EM_SETSEL to eda67 by W wp=3 lp=-1: res=1 sel=3..22
+r89 L send EM_SETSEL to eda67 by W wp=5 lp=2: res=1 sel=2..5
+r89 L send EM_SETSEL to eda67 by W wp=2 lp=100: res=1 sel=2..22
+r89 L send EM_SETSEL to eda67 by W wp=100 lp=200: res=1 sel=22..22
+r89 L send EM_SETSEL to eda67 by W wp=4 lp=4: res=1 sel=4..4
+r89 L send EM_SETSEL to eda67 by W wp=5 lp=5: res=1 sel=5..5
+r89 L send EM_SETSEL to eda67 by W wp=6 lp=6: res=1 sel=6..6
+r89 L send EM_SETSEL to eda67 by W wp=7 lp=7: res=1 sel=7..7
+r89 L send EM_SETSEL to eda67 by W wp=8 lp=8: res=1 sel=8..8
+r89 L send EM_SETSEL to eda67 by W wp=9 lp=9: res=1 sel=9..9
+r89 L send EM_SETSEL to eda67 by W wp=10 lp=10: res=1 sel=10..10
+r89 L send EM_SETSEL to eda67 by W wp=11 lp=11: res=1 sel=11..11
+r89 L send EM_SETSEL to eda67 by W wp=12 lp=12: res=1 sel=12..12
+r89 L send EM_SETSEL to eda67 by W wp=13 lp=13: res=1 sel=13..13
+r89 L send EM_SETSEL to eda67 by W wp=20 lp=20: res=1 sel=20..20
+r89 L send EM_SETSEL to eda67 by W wp=21 lp=21: res=1 sel=21..21
+r89 L send EM_SETSEL to eda67 by W wp=22 lp=22: res=1 sel=22..22
+r89 L send EM_SETSEL to eda67 by W wp=23 lp=23: res=1 sel=22..22
+r89 L send EM_SETSEL to eda67 by W wp=24 lp=24: res=1 sel=22..22
+r89 L send EM_SETSEL to eda67 by W wp=0 lp=0: res=1 sel=0..0
+r89 L send EM_SETSEL to eda67 by W wp=0 lp=3: res=1 sel=0..3
+r89 L send EM_SETSEL to eda67 by W wp=3 lp=0: res=1 sel=0..3
+r89 L send EM_SETSEL to eda67 by W wp=-2 lp=3: res=1 sel=3..22
+r89 L send EM_SETSEL to eda67 by W wp=3 lp=-2: res=1 sel=3..22
+r89 L send EM_SETSEL to eda67 by W wp=-2 lp=-2: res=1 sel=22..22
+r89 L send EM_SETSEL to eda67 by W wp=0 lp=-2: res=1 sel=0..22
+r89 L send EM_SETSEL to eda67 by W wp=-2 lp=0: res=1 sel=0..22
+r89 L send EM_SETSEL to eda67 by W wp=-1 lp=100: res=1 sel=5..5
+r89 L send EM_SETSEL to eda67 by W wp=100 lp=-1: res=1 sel=22..22
+r89 L send EM_SETSEL to eda67 by A wp=0 lp=-1: res=1 sel=0..22
+r89 L send EM_SETSEL to eda67 by A wp=-1 lp=0: res=1 sel=5..5
+r89 L send EM_SETSEL to eda67 by A wp=-1 lp=-1: res=1 sel=5..5
+r89 L send EM_SETSEL to eda67 by A wp=-1 lp=3: res=1 sel=5..5
+r89 L send EM_SETSEL to eda67 by A wp=3 lp=-1: res=1 sel=3..22
+r89 L send EM_SETSEL to eda67 by A wp=5 lp=2: res=1 sel=2..5
+r89 L send EM_SETSEL to eda67 by A wp=2 lp=100: res=1 sel=2..22
+r89 L send EM_SETSEL to eda67 by A wp=100 lp=200: res=1 sel=22..22
+r89 L send EM_SETSEL to eda67 by A wp=4 lp=4: res=1 sel=4..4
+r89 L send EM_SETSEL to eda67 by A wp=5 lp=5: res=1 sel=5..5
+r89 L send EM_SETSEL to eda67 by A wp=6 lp=6: res=1 sel=6..6
+r89 L send EM_SETSEL to eda67 by A wp=7 lp=7: res=1 sel=7..7
+r89 L send EM_SETSEL to eda67 by A wp=8 lp=8: res=1 sel=8..8
+r89 L send EM_SETSEL to eda67 by A wp=9 lp=9: res=1 sel=9..9
+r89 L send EM_SETSEL to eda67 by A wp=10 lp=10: res=1 sel=10..10
+r89 L send EM_SETSEL to eda67 by A wp=11 lp=11: res=1 sel=11..11
+r89 L send EM_SETSEL to eda67 by A wp=12 lp=12: res=1 sel=12..12
+r89 L send EM_SETSEL to eda67 by A wp=13 lp=13: res=1 sel=13..13
+r89 L send EM_SETSEL to eda67 by A wp=20 lp=20: res=1 sel=20..20
+r89 L send EM_SETSEL to eda67 by A wp=21 lp=21: res=1 sel=21..21
+r89 L send EM_SETSEL to eda67 by A wp=22 lp=22: res=1 sel=22..22
+r89 L send EM_SETSEL to eda67 by A wp=23 lp=23: res=1 sel=22..22
+r89 L send EM_SETSEL to eda67 by A wp=24 lp=24: res=1 sel=22..22
+r89 L send EM_SETSEL to eda67 by A wp=0 lp=0: res=1 sel=0..0
+r89 L send EM_SETSEL to eda67 by A wp=0 lp=3: res=1 sel=0..3
+r89 L send EM_SETSEL to eda67 by A wp=3 lp=0: res=1 sel=0..3
+r89 L send EM_SETSEL to eda67 by A wp=-2 lp=3: res=1 sel=3..22
+r89 L send EM_SETSEL to eda67 by A wp=3 lp=-2: res=1 sel=3..22
+r89 L send EM_SETSEL to eda67 by A wp=-2 lp=-2: res=1 sel=22..22
+r89 L send EM_SETSEL to eda67 by A wp=0 lp=-2: res=1 sel=0..22
+r89 L send EM_SETSEL to eda67 by A wp=-2 lp=0: res=1 sel=0..22
+r89 L send EM_SETSEL to eda67 by A wp=-1 lp=100: res=1 sel=5..5
+r89 L send EM_SETSEL to eda67 by A wp=100 lp=-1: res=1 sel=22..22
+r67 L fill 1 acp=1252 wlen=7 alen=7 a="Caf\xe9 \xe0\xfc" edit alen=16
+r89 L fill 1 text 1
+  L pw67 got EM_SETSEL wp=0 lp=ffffffffffffffff
+r89 L send EM_SETSEL to pw67 by W wp=0 lp=-1: res=5
+  L pw67 got EM_SETSEL wp=ffffffffffffffff lp=0
+r89 L send EM_SETSEL to pw67 by W wp=-1 lp=0: res=5
+  L pw67 got EM_SETSEL wp=ffffffffffffffff lp=ffffffffffffffff
+r89 L send EM_SETSEL to pw67 by W wp=-1 lp=-1: res=5
+  L pw67 got EM_SETSEL wp=ffffffffffffffff lp=3
+r89 L send EM_SETSEL to pw67 by W wp=-1 lp=3: res=5
+  L pw67 got EM_SETSEL wp=3 lp=ffffffffffffffff
+r89 L send EM_SETSEL to pw67 by W wp=3 lp=-1: res=5
+  L pw67 got EM_SETSEL wp=5 lp=2
+r89 L send EM_SETSEL to pw67 by W wp=5 lp=2: res=5
+  L pw67 got EM_SETSEL wp=2 lp=64
+r89 L send EM_SETSEL to pw67 by W wp=2 lp=100: res=5
+  L pw67 got EM_SETSEL wp=64 lp=c8
+r89 L send EM_SETSEL to pw67 by W wp=100 lp=200: res=5
+  L pw67 got EM_SETSEL wp=4 lp=4
+r89 L send EM_SETSEL to pw67 by W wp=4 lp=4: res=5
+  L pw67 got EM_SETSEL wp=5 lp=5
+r89 L send EM_SETSEL to pw67 by W wp=5 lp=5: res=5
+  L pw67 got EM_SETSEL wp=6 lp=6
+r89 L send EM_SETSEL to pw67 by W wp=6 lp=6: res=5
+  L pw67 got EM_SETSEL wp=7 lp=7
+r89 L send EM_SETSEL to pw67 by W wp=7 lp=7: res=5
+  L pw67 got EM_SETSEL wp=8 lp=8
+r89 L send EM_SETSEL to pw67 by W wp=8 lp=8: res=5
+  L pw67 got EM_SETSEL wp=9 lp=9
+r89 L send EM_SETSEL to pw67 by W wp=9 lp=9: res=5
+  L pw67 got EM_SETSEL wp=a lp=a
+r89 L send EM_SETSEL to pw67 by W wp=10 lp=10: res=5
+  L pw67 got EM_SETSEL wp=b lp=b
+r89 L send EM_SETSEL to pw67 by W wp=11 lp=11: res=5
+  L pw67 got EM_SETSEL wp=c lp=c
+r89 L send EM_SETSEL to pw67 by W wp=12 lp=12: res=5
+  L pw67 got EM_SETSEL wp=d lp=d
+r89 L send EM_SETSEL to pw67 by W wp=13 lp=13: res=5
+  L pw67 got EM_SETSEL wp=14 lp=14
+r89 L send EM_SETSEL to pw67 by W wp=20 lp=20: res=5
+  L pw67 got EM_SETSEL wp=15 lp=15
+r89 L send EM_SETSEL to pw67 by W wp=21 lp=21: res=5
+  L pw67 got EM_SETSEL wp=16 lp=16
+r89 L send EM_SETSEL to pw67 by W wp=22 lp=22: res=5
+  L pw67 got EM_SETSEL wp=17 lp=17
+r89 L send EM_SETSEL to pw67 by W wp=23 lp=23: res=5
+  L pw67 got EM_SETSEL wp=18 lp=18
+r89 L send EM_SETSEL to pw67 by W wp=24 lp=24: res=5
+  L pw67 got EM_SETSEL wp=0 lp=0
+r89 L send EM_SETSEL to pw67 by W wp=0 lp=0: res=5
+  L pw67 got EM_SETSEL wp=0 lp=3
+r89 L send EM_SETSEL to pw67 by W wp=0 lp=3: res=5
+  L pw67 got EM_SETSEL wp=3 lp=0
+r89 L send EM_SETSEL to pw67 by W wp=3 lp=0: res=5
+  L pw67 got EM_SETSEL wp=fffffffffffffffe lp=3
+r89 L send EM_SETSEL to pw67 by W wp=-2 lp=3: res=5
+  L pw67 got EM_SETSEL wp=3 lp=fffffffffffffffe
+r89 L send EM_SETSEL to pw67 by W wp=3 lp=-2: res=5
+  L pw67 got EM_SETSEL wp=fffffffffffffffe lp=fffffffffffffffe
+r89 L send EM_SETSEL to pw67 by W wp=-2 lp=-2: res=5
+  L pw67 got EM_SETSEL wp=0 lp=fffffffffffffffe
+r89 L send EM_SETSEL to pw67 by W wp=0 lp=-2: res=5
+  L pw67 got EM_SETSEL wp=fffffffffffffffe lp=0
+r89 L send EM_SETSEL to pw67 by W wp=-2 lp=0: res=5
+  L pw67 got EM_SETSEL wp=ffffffffffffffff lp=64
+r89 L send EM_SETSEL to pw67 by W wp=-1 lp=100: res=5
+  L pw67 got EM_SETSEL wp=64 lp=ffffffffffffffff
+r89 L send EM_SETSEL to pw67 by W wp=100 lp=-1: res=5
+  L pw67 got EM_SETSEL wp=0 lp=ffffffffffffffff
+r89 L send EM_SETSEL to pw67 by A wp=0 lp=-1: res=5
+  L pw67 got EM_SETSEL wp=ffffffffffffffff lp=0
+r89 L send EM_SETSEL to pw67 by A wp=-1 lp=0: res=5
+  L pw67 got EM_SETSEL wp=ffffffffffffffff lp=ffffffffffffffff
+r89 L send EM_SETSEL to pw67 by A wp=-1 lp=-1: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=8
+  L pw67 got WM_GETTEXT cap=8
+  L pw67 got EM_SETSEL wp=ffffffffffffffff lp=3
+r89 L send EM_SETSEL to pw67 by A wp=-1 lp=3: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=8
+  L pw67 got WM_GETTEXT cap=8
+  L pw67 got EM_SETSEL wp=3 lp=ffffffffffffffff
+r89 L send EM_SETSEL to pw67 by A wp=3 lp=-1: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=8
+  L pw67 got WM_GETTEXT cap=8
+  L pw67 got EM_SETSEL wp=5 lp=2
+r89 L send EM_SETSEL to pw67 by A wp=5 lp=2: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=8
+  L pw67 got WM_GETTEXT cap=8
+  L pw67 got EM_SETSEL wp=2 lp=7
+r89 L send EM_SETSEL to pw67 by A wp=2 lp=100: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=8
+  L pw67 got WM_GETTEXT cap=8
+  L pw67 got EM_SETSEL wp=7 lp=7
+r89 L send EM_SETSEL to pw67 by A wp=100 lp=200: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=8
+  L pw67 got WM_GETTEXT cap=8
+  L pw67 got EM_SETSEL wp=4 lp=4
+r89 L send EM_SETSEL to pw67 by A wp=4 lp=4: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=8
+  L pw67 got WM_GETTEXT cap=8
+  L pw67 got EM_SETSEL wp=5 lp=5
+r89 L send EM_SETSEL to pw67 by A wp=5 lp=5: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=8
+  L pw67 got WM_GETTEXT cap=8
+  L pw67 got EM_SETSEL wp=6 lp=6
+r89 L send EM_SETSEL to pw67 by A wp=6 lp=6: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=8
+  L pw67 got WM_GETTEXT cap=8
+  L pw67 got EM_SETSEL wp=7 lp=7
+r89 L send EM_SETSEL to pw67 by A wp=7 lp=7: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=8
+  L pw67 got WM_GETTEXT cap=8
+  L pw67 got EM_SETSEL wp=7 lp=7
+r89 L send EM_SETSEL to pw67 by A wp=8 lp=8: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=8
+  L pw67 got WM_GETTEXT cap=8
+  L pw67 got EM_SETSEL wp=7 lp=7
+r89 L send EM_SETSEL to pw67 by A wp=9 lp=9: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=8
+  L pw67 got WM_GETTEXT cap=8
+  L pw67 got EM_SETSEL wp=7 lp=7
+r89 L send EM_SETSEL to pw67 by A wp=10 lp=10: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=8
+  L pw67 got WM_GETTEXT cap=8
+  L pw67 got EM_SETSEL wp=7 lp=7
+r89 L send EM_SETSEL to pw67 by A wp=11 lp=11: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=8
+  L pw67 got WM_GETTEXT cap=8
+  L pw67 got EM_SETSEL wp=7 lp=7
+r89 L send EM_SETSEL to pw67 by A wp=12 lp=12: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=8
+  L pw67 got WM_GETTEXT cap=8
+  L pw67 got EM_SETSEL wp=7 lp=7
+r89 L send EM_SETSEL to pw67 by A wp=13 lp=13: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=8
+  L pw67 got WM_GETTEXT cap=8
+  L pw67 got EM_SETSEL wp=7 lp=7
+r89 L send EM_SETSEL to pw67 by A wp=20 lp=20: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=8
+  L pw67 got WM_GETTEXT cap=8
+  L pw67 got EM_SETSEL wp=7 lp=7
+r89 L send EM_SETSEL to pw67 by A wp=21 lp=21: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=8
+  L pw67 got WM_GETTEXT cap=8
+  L pw67 got EM_SETSEL wp=7 lp=7
+r89 L send EM_SETSEL to pw67 by A wp=22 lp=22: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=8
+  L pw67 got WM_GETTEXT cap=8
+  L pw67 got EM_SETSEL wp=7 lp=7
+r89 L send EM_SETSEL to pw67 by A wp=23 lp=23: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=8
+  L pw67 got WM_GETTEXT cap=8
+  L pw67 got EM_SETSEL wp=7 lp=7
+r89 L send EM_SETSEL to pw67 by A wp=24 lp=24: res=5
+  L pw67 got EM_SETSEL wp=0 lp=0
+r89 L send EM_SETSEL to pw67 by A wp=0 lp=0: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=8
+  L pw67 got WM_GETTEXT cap=8
+  L pw67 got EM_SETSEL wp=0 lp=3
+r89 L send EM_SETSEL to pw67 by A wp=0 lp=3: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=8
+  L pw67 got WM_GETTEXT cap=8
+  L pw67 got EM_SETSEL wp=3 lp=0
+r89 L send EM_SETSEL to pw67 by A wp=3 lp=0: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=8
+  L pw67 got WM_GETTEXT cap=8
+  L pw67 got EM_SETSEL wp=fffffffffffffffe lp=3
+r89 L send EM_SETSEL to pw67 by A wp=-2 lp=3: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=8
+  L pw67 got WM_GETTEXT cap=8
+  L pw67 got EM_SETSEL wp=3 lp=fffffffffffffffe
+r89 L send EM_SETSEL to pw67 by A wp=3 lp=-2: res=5
+  L pw67 got EM_SETSEL wp=fffffffffffffffe lp=fffffffffffffffe
+r89 L send EM_SETSEL to pw67 by A wp=-2 lp=-2: res=5
+  L pw67 got EM_SETSEL wp=0 lp=fffffffffffffffe
+r89 L send EM_SETSEL to pw67 by A wp=0 lp=-2: res=5
+  L pw67 got EM_SETSEL wp=fffffffffffffffe lp=0
+r89 L send EM_SETSEL to pw67 by A wp=-2 lp=0: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=8
+  L pw67 got WM_GETTEXT cap=8
+  L pw67 got EM_SETSEL wp=ffffffffffffffff lp=7
+r89 L send EM_SETSEL to pw67 by A wp=-1 lp=100: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=8
+  L pw67 got WM_GETTEXT cap=8
+  L pw67 got EM_SETSEL wp=7 lp=ffffffffffffffff
+r89 L send EM_SETSEL to pw67 by A wp=100 lp=-1: res=5
+  L pa67 got EM_SETSEL wp=0 lp=ffffffffffffffff
+r89 L send EM_SETSEL to pa67 by W wp=0 lp=-1: res=5
+  L pa67 got EM_SETSEL wp=ffffffffffffffff lp=0
+r89 L send EM_SETSEL to pa67 by W wp=-1 lp=0: res=5
+  L pa67 got EM_SETSEL wp=ffffffffffffffff lp=ffffffffffffffff
+r89 L send EM_SETSEL to pa67 by W wp=-1 lp=-1: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=8
+  L pa67 got WM_GETTEXT cap=16
+  L pa67 got EM_SETSEL wp=ffffffffffffffff lp=3
+r89 L send EM_SETSEL to pa67 by W wp=-1 lp=3: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=8
+  L pa67 got WM_GETTEXT cap=16
+  L pa67 got EM_SETSEL wp=3 lp=ffffffffffffffff
+r89 L send EM_SETSEL to pa67 by W wp=3 lp=-1: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=8
+  L pa67 got WM_GETTEXT cap=16
+  L pa67 got EM_SETSEL wp=5 lp=2
+r89 L send EM_SETSEL to pa67 by W wp=5 lp=2: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=8
+  L pa67 got WM_GETTEXT cap=16
+  L pa67 got EM_SETSEL wp=2 lp=7
+r89 L send EM_SETSEL to pa67 by W wp=2 lp=100: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=8
+  L pa67 got WM_GETTEXT cap=16
+  L pa67 got EM_SETSEL wp=7 lp=7
+r89 L send EM_SETSEL to pa67 by W wp=100 lp=200: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=8
+  L pa67 got WM_GETTEXT cap=16
+  L pa67 got EM_SETSEL wp=4 lp=4
+r89 L send EM_SETSEL to pa67 by W wp=4 lp=4: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=8
+  L pa67 got WM_GETTEXT cap=16
+  L pa67 got EM_SETSEL wp=5 lp=5
+r89 L send EM_SETSEL to pa67 by W wp=5 lp=5: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=8
+  L pa67 got WM_GETTEXT cap=16
+  L pa67 got EM_SETSEL wp=6 lp=6
+r89 L send EM_SETSEL to pa67 by W wp=6 lp=6: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=8
+  L pa67 got WM_GETTEXT cap=16
+  L pa67 got EM_SETSEL wp=7 lp=7
+r89 L send EM_SETSEL to pa67 by W wp=7 lp=7: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=8
+  L pa67 got WM_GETTEXT cap=16
+  L pa67 got EM_SETSEL wp=7 lp=7
+r89 L send EM_SETSEL to pa67 by W wp=8 lp=8: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=8
+  L pa67 got WM_GETTEXT cap=16
+  L pa67 got EM_SETSEL wp=7 lp=7
+r89 L send EM_SETSEL to pa67 by W wp=9 lp=9: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=8
+  L pa67 got WM_GETTEXT cap=16
+  L pa67 got EM_SETSEL wp=7 lp=7
+r89 L send EM_SETSEL to pa67 by W wp=10 lp=10: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=8
+  L pa67 got WM_GETTEXT cap=16
+  L pa67 got EM_SETSEL wp=7 lp=7
+r89 L send EM_SETSEL to pa67 by W wp=11 lp=11: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=8
+  L pa67 got WM_GETTEXT cap=16
+  L pa67 got EM_SETSEL wp=7 lp=7
+r89 L send EM_SETSEL to pa67 by W wp=12 lp=12: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=8
+  L pa67 got WM_GETTEXT cap=16
+  L pa67 got EM_SETSEL wp=7 lp=7
+r89 L send EM_SETSEL to pa67 by W wp=13 lp=13: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=8
+  L pa67 got WM_GETTEXT cap=16
+  L pa67 got EM_SETSEL wp=7 lp=7
+r89 L send EM_SETSEL to pa67 by W wp=20 lp=20: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=8
+  L pa67 got WM_GETTEXT cap=16
+  L pa67 got EM_SETSEL wp=7 lp=7
+r89 L send EM_SETSEL to pa67 by W wp=21 lp=21: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=8
+  L pa67 got WM_GETTEXT cap=16
+  L pa67 got EM_SETSEL wp=7 lp=7
+r89 L send EM_SETSEL to pa67 by W wp=22 lp=22: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=8
+  L pa67 got WM_GETTEXT cap=16
+  L pa67 got EM_SETSEL wp=7 lp=7
+r89 L send EM_SETSEL to pa67 by W wp=23 lp=23: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=8
+  L pa67 got WM_GETTEXT cap=16
+  L pa67 got EM_SETSEL wp=7 lp=7
+r89 L send EM_SETSEL to pa67 by W wp=24 lp=24: res=5
+  L pa67 got EM_SETSEL wp=0 lp=0
+r89 L send EM_SETSEL to pa67 by W wp=0 lp=0: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=8
+  L pa67 got WM_GETTEXT cap=16
+  L pa67 got EM_SETSEL wp=0 lp=3
+r89 L send EM_SETSEL to pa67 by W wp=0 lp=3: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=8
+  L pa67 got WM_GETTEXT cap=16
+  L pa67 got EM_SETSEL wp=3 lp=0
+r89 L send EM_SETSEL to pa67 by W wp=3 lp=0: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=8
+  L pa67 got WM_GETTEXT cap=16
+  L pa67 got EM_SETSEL wp=fffffffffffffffe lp=3
+r89 L send EM_SETSEL to pa67 by W wp=-2 lp=3: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=8
+  L pa67 got WM_GETTEXT cap=16
+  L pa67 got EM_SETSEL wp=3 lp=fffffffffffffffe
+r89 L send EM_SETSEL to pa67 by W wp=3 lp=-2: res=5
+  L pa67 got EM_SETSEL wp=fffffffffffffffe lp=fffffffffffffffe
+r89 L send EM_SETSEL to pa67 by W wp=-2 lp=-2: res=5
+  L pa67 got EM_SETSEL wp=0 lp=fffffffffffffffe
+r89 L send EM_SETSEL to pa67 by W wp=0 lp=-2: res=5
+  L pa67 got EM_SETSEL wp=fffffffffffffffe lp=0
+r89 L send EM_SETSEL to pa67 by W wp=-2 lp=0: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=8
+  L pa67 got WM_GETTEXT cap=16
+  L pa67 got EM_SETSEL wp=ffffffffffffffff lp=7
+r89 L send EM_SETSEL to pa67 by W wp=-1 lp=100: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=8
+  L pa67 got WM_GETTEXT cap=16
+  L pa67 got EM_SETSEL wp=7 lp=ffffffffffffffff
+r89 L send EM_SETSEL to pa67 by W wp=100 lp=-1: res=5
+  L pa67 got EM_SETSEL wp=0 lp=ffffffffffffffff
+r89 L send EM_SETSEL to pa67 by A wp=0 lp=-1: res=5
+  L pa67 got EM_SETSEL wp=ffffffffffffffff lp=0
+r89 L send EM_SETSEL to pa67 by A wp=-1 lp=0: res=5
+  L pa67 got EM_SETSEL wp=ffffffffffffffff lp=ffffffffffffffff
+r89 L send EM_SETSEL to pa67 by A wp=-1 lp=-1: res=5
+  L pa67 got EM_SETSEL wp=ffffffffffffffff lp=3
+r89 L send EM_SETSEL to pa67 by A wp=-1 lp=3: res=5
+  L pa67 got EM_SETSEL wp=3 lp=ffffffffffffffff
+r89 L send EM_SETSEL to pa67 by A wp=3 lp=-1: res=5
+  L pa67 got EM_SETSEL wp=5 lp=2
+r89 L send EM_SETSEL to pa67 by A wp=5 lp=2: res=5
+  L pa67 got EM_SETSEL wp=2 lp=64
+r89 L send EM_SETSEL to pa67 by A wp=2 lp=100: res=5
+  L pa67 got EM_SETSEL wp=64 lp=c8
+r89 L send EM_SETSEL to pa67 by A wp=100 lp=200: res=5
+  L pa67 got EM_SETSEL wp=4 lp=4
+r89 L send EM_SETSEL to pa67 by A wp=4 lp=4: res=5
+  L pa67 got EM_SETSEL wp=5 lp=5
+r89 L send EM_SETSEL to pa67 by A wp=5 lp=5: res=5
+  L pa67 got EM_SETSEL wp=6 lp=6
+r89 L send EM_SETSEL to pa67 by A wp=6 lp=6: res=5
+  L pa67 got EM_SETSEL wp=7 lp=7
+r89 L send EM_SETSEL to pa67 by A wp=7 lp=7: res=5
+  L pa67 got EM_SETSEL wp=8 lp=8
+r89 L send EM_SETSEL to pa67 by A wp=8 lp=8: res=5
+  L pa67 got EM_SETSEL wp=9 lp=9
+r89 L send EM_SETSEL to pa67 by A wp=9 lp=9: res=5
+  L pa67 got EM_SETSEL wp=a lp=a
+r89 L send EM_SETSEL to pa67 by A wp=10 lp=10: res=5
+  L pa67 got EM_SETSEL wp=b lp=b
+r89 L send EM_SETSEL to pa67 by A wp=11 lp=11: res=5
+  L pa67 got EM_SETSEL wp=c lp=c
+r89 L send EM_SETSEL to pa67 by A wp=12 lp=12: res=5
+  L pa67 got EM_SETSEL wp=d lp=d
+r89 L send EM_SETSEL to pa67 by A wp=13 lp=13: res=5
+  L pa67 got EM_SETSEL wp=14 lp=14
+r89 L send EM_SETSEL to pa67 by A wp=20 lp=20: res=5
+  L pa67 got EM_SETSEL wp=15 lp=15
+r89 L send EM_SETSEL to pa67 by A wp=21 lp=21: res=5
+  L pa67 got EM_SETSEL wp=16 lp=16
+r89 L send EM_SETSEL to pa67 by A wp=22 lp=22: res=5
+  L pa67 got EM_SETSEL wp=17 lp=17
+r89 L send EM_SETSEL to pa67 by A wp=23 lp=23: res=5
+  L pa67 got EM_SETSEL wp=18 lp=18
+r89 L send EM_SETSEL to pa67 by A wp=24 lp=24: res=5
+  L pa67 got EM_SETSEL wp=0 lp=0
+r89 L send EM_SETSEL to pa67 by A wp=0 lp=0: res=5
+  L pa67 got EM_SETSEL wp=0 lp=3
+r89 L send EM_SETSEL to pa67 by A wp=0 lp=3: res=5
+  L pa67 got EM_SETSEL wp=3 lp=0
+r89 L send EM_SETSEL to pa67 by A wp=3 lp=0: res=5
+  L pa67 got EM_SETSEL wp=fffffffffffffffe lp=3
+r89 L send EM_SETSEL to pa67 by A wp=-2 lp=3: res=5
+  L pa67 got EM_SETSEL wp=3 lp=fffffffffffffffe
+r89 L send EM_SETSEL to pa67 by A wp=3 lp=-2: res=5
+  L pa67 got EM_SETSEL wp=fffffffffffffffe lp=fffffffffffffffe
+r89 L send EM_SETSEL to pa67 by A wp=-2 lp=-2: res=5
+  L pa67 got EM_SETSEL wp=0 lp=fffffffffffffffe
+r89 L send EM_SETSEL to pa67 by A wp=0 lp=-2: res=5
+  L pa67 got EM_SETSEL wp=fffffffffffffffe lp=0
+r89 L send EM_SETSEL to pa67 by A wp=-2 lp=0: res=5
+  L pa67 got EM_SETSEL wp=ffffffffffffffff lp=64
+r89 L send EM_SETSEL to pa67 by A wp=-1 lp=100: res=5
+  L pa67 got EM_SETSEL wp=64 lp=ffffffffffffffff
+r89 L send EM_SETSEL to pa67 by A wp=100 lp=-1: res=5
+r89 L send EM_SETSEL to edw67 by W wp=0 lp=-1: res=1 sel=0..16
+r89 L send EM_SETSEL to edw67 by W wp=-1 lp=0: res=1 sel=5..5
+r89 L send EM_SETSEL to edw67 by W wp=-1 lp=-1: res=1 sel=5..5
+r89 L send EM_SETSEL to edw67 by W wp=-1 lp=3: res=1 sel=5..5
+r89 L send EM_SETSEL to edw67 by W wp=3 lp=-1: res=1 sel=3..16
+r89 L send EM_SETSEL to edw67 by W wp=5 lp=2: res=1 sel=2..5
+r89 L send EM_SETSEL to edw67 by W wp=2 lp=100: res=1 sel=2..16
+r89 L send EM_SETSEL to edw67 by W wp=100 lp=200: res=1 sel=16..16
+r89 L send EM_SETSEL to edw67 by W wp=4 lp=4: res=1 sel=4..4
+r89 L send EM_SETSEL to edw67 by W wp=5 lp=5: res=1 sel=5..5
+r89 L send EM_SETSEL to edw67 by W wp=6 lp=6: res=1 sel=6..6
+r89 L send EM_SETSEL to edw67 by W wp=7 lp=7: res=1 sel=7..7
+r89 L send EM_SETSEL to edw67 by W wp=8 lp=8: res=1 sel=8..8
+r89 L send EM_SETSEL to edw67 by W wp=9 lp=9: res=1 sel=9..9
+r89 L send EM_SETSEL to edw67 by W wp=10 lp=10: res=1 sel=10..10
+r89 L send EM_SETSEL to edw67 by W wp=11 lp=11: res=1 sel=11..11
+r89 L send EM_SETSEL to edw67 by W wp=12 lp=12: res=1 sel=12..12
+r89 L send EM_SETSEL to edw67 by W wp=13 lp=13: res=1 sel=13..13
+r89 L send EM_SETSEL to edw67 by W wp=20 lp=20: res=1 sel=16..16
+r89 L send EM_SETSEL to edw67 by W wp=21 lp=21: res=1 sel=16..16
+r89 L send EM_SETSEL to edw67 by W wp=22 lp=22: res=1 sel=16..16
+r89 L send EM_SETSEL to edw67 by W wp=23 lp=23: res=1 sel=16..16
+r89 L send EM_SETSEL to edw67 by W wp=24 lp=24: res=1 sel=16..16
+r89 L send EM_SETSEL to edw67 by W wp=0 lp=0: res=1 sel=0..0
+r89 L send EM_SETSEL to edw67 by W wp=0 lp=3: res=1 sel=0..3
+r89 L send EM_SETSEL to edw67 by W wp=3 lp=0: res=1 sel=0..3
+r89 L send EM_SETSEL to edw67 by W wp=-2 lp=3: res=1 sel=3..16
+r89 L send EM_SETSEL to edw67 by W wp=3 lp=-2: res=1 sel=3..16
+r89 L send EM_SETSEL to edw67 by W wp=-2 lp=-2: res=1 sel=16..16
+r89 L send EM_SETSEL to edw67 by W wp=0 lp=-2: res=1 sel=0..16
+r89 L send EM_SETSEL to edw67 by W wp=-2 lp=0: res=1 sel=0..16
+r89 L send EM_SETSEL to edw67 by W wp=-1 lp=100: res=1 sel=5..5
+r89 L send EM_SETSEL to edw67 by W wp=100 lp=-1: res=1 sel=16..16
+r89 L send EM_SETSEL to edw67 by A wp=0 lp=-1: res=1 sel=0..16
+r89 L send EM_SETSEL to edw67 by A wp=-1 lp=0: res=1 sel=5..5
+r89 L send EM_SETSEL to edw67 by A wp=-1 lp=-1: res=1 sel=5..5
+r89 L send EM_SETSEL to edw67 by A wp=-1 lp=3: res=1 sel=5..5
+r89 L send EM_SETSEL to edw67 by A wp=3 lp=-1: res=1 sel=3..16
+r89 L send EM_SETSEL to edw67 by A wp=5 lp=2: res=1 sel=2..5
+r89 L send EM_SETSEL to edw67 by A wp=2 lp=100: res=1 sel=2..16
+r89 L send EM_SETSEL to edw67 by A wp=100 lp=200: res=1 sel=16..16
+r89 L send EM_SETSEL to edw67 by A wp=4 lp=4: res=1 sel=4..4
+r89 L send EM_SETSEL to edw67 by A wp=5 lp=5: res=1 sel=5..5
+r89 L send EM_SETSEL to edw67 by A wp=6 lp=6: res=1 sel=6..6
+r89 L send EM_SETSEL to edw67 by A wp=7 lp=7: res=1 sel=7..7
+r89 L send EM_SETSEL to edw67 by A wp=8 lp=8: res=1 sel=8..8
+r89 L send EM_SETSEL to edw67 by A wp=9 lp=9: res=1 sel=9..9
+r89 L send EM_SETSEL to edw67 by A wp=10 lp=10: res=1 sel=10..10
+r89 L send EM_SETSEL to edw67 by A wp=11 lp=11: res=1 sel=11..11
+r89 L send EM_SETSEL to edw67 by A wp=12 lp=12: res=1 sel=12..12
+r89 L send EM_SETSEL to edw67 by A wp=13 lp=13: res=1 sel=13..13
+r89 L send EM_SETSEL to edw67 by A wp=20 lp=20: res=1 sel=16..16
+r89 L send EM_SETSEL to edw67 by A wp=21 lp=21: res=1 sel=16..16
+r89 L send EM_SETSEL to edw67 by A wp=22 lp=22: res=1 sel=16..16
+r89 L send EM_SETSEL to edw67 by A wp=23 lp=23: res=1 sel=16..16
+r89 L send EM_SETSEL to edw67 by A wp=24 lp=24: res=1 sel=16..16
+r89 L send EM_SETSEL to edw67 by A wp=0 lp=0: res=1 sel=0..0
+r89 L send EM_SETSEL to edw67 by A wp=0 lp=3: res=1 sel=0..3
+r89 L send EM_SETSEL to edw67 by A wp=3 lp=0: res=1 sel=0..3
+r89 L send EM_SETSEL to edw67 by A wp=-2 lp=3: res=1 sel=3..16
+r89 L send EM_SETSEL to edw67 by A wp=3 lp=-2: res=1 sel=3..16
+r89 L send EM_SETSEL to edw67 by A wp=-2 lp=-2: res=1 sel=16..16
+r89 L send EM_SETSEL to edw67 by A wp=0 lp=-2: res=1 sel=0..16
+r89 L send EM_SETSEL to edw67 by A wp=-2 lp=0: res=1 sel=0..16
+r89 L send EM_SETSEL to edw67 by A wp=-1 lp=100: res=1 sel=5..5
+r89 L send EM_SETSEL to edw67 by A wp=100 lp=-1: res=1 sel=16..16
+r89 L send EM_SETSEL to eda67 by W wp=0 lp=-1: res=1 sel=0..16
+r89 L send EM_SETSEL to eda67 by W wp=-1 lp=0: res=1 sel=5..5
+r89 L send EM_SETSEL to eda67 by W wp=-1 lp=-1: res=1 sel=5..5
+r89 L send EM_SETSEL to eda67 by W wp=-1 lp=3: res=1 sel=5..5
+r89 L send EM_SETSEL to eda67 by W wp=3 lp=-1: res=1 sel=3..16
+r89 L send EM_SETSEL to eda67 by W wp=5 lp=2: res=1 sel=2..5
+r89 L send EM_SETSEL to eda67 by W wp=2 lp=100: res=1 sel=2..16
+r89 L send EM_SETSEL to eda67 by W wp=100 lp=200: res=1 sel=16..16
+r89 L send EM_SETSEL to eda67 by W wp=4 lp=4: res=1 sel=4..4
+r89 L send EM_SETSEL to eda67 by W wp=5 lp=5: res=1 sel=5..5
+r89 L send EM_SETSEL to eda67 by W wp=6 lp=6: res=1 sel=6..6
+r89 L send EM_SETSEL to eda67 by W wp=7 lp=7: res=1 sel=7..7
+r89 L send EM_SETSEL to eda67 by W wp=8 lp=8: res=1 sel=8..8
+r89 L send EM_SETSEL to eda67 by W wp=9 lp=9: res=1 sel=9..9
+r89 L send EM_SETSEL to eda67 by W wp=10 lp=10: res=1 sel=10..10
+r89 L send EM_SETSEL to eda67 by W wp=11 lp=11: res=1 sel=11..11
+r89 L send EM_SETSEL to eda67 by W wp=12 lp=12: res=1 sel=12..12
+r89 L send EM_SETSEL to eda67 by W wp=13 lp=13: res=1 sel=13..13
+r89 L send EM_SETSEL to eda67 by W wp=20 lp=20: res=1 sel=16..16
+r89 L send EM_SETSEL to eda67 by W wp=21 lp=21: res=1 sel=16..16
+r89 L send EM_SETSEL to eda67 by W wp=22 lp=22: res=1 sel=16..16
+r89 L send EM_SETSEL to eda67 by W wp=23 lp=23: res=1 sel=16..16
+r89 L send EM_SETSEL to eda67 by W wp=24 lp=24: res=1 sel=16..16
+r89 L send EM_SETSEL to eda67 by W wp=0 lp=0: res=1 sel=0..0
+r89 L send EM_SETSEL to eda67 by W wp=0 lp=3: res=1 sel=0..3
+r89 L send EM_SETSEL to eda67 by W wp=3 lp=0: res=1 sel=0..3
+r89 L send EM_SETSEL to eda67 by W wp=-2 lp=3: res=1 sel=3..16
+r89 L send EM_SETSEL to eda67 by W wp=3 lp=-2: res=1 sel=3..16
+r89 L send EM_SETSEL to eda67 by W wp=-2 lp=-2: res=1 sel=16..16
+r89 L send EM_SETSEL to eda67 by W wp=0 lp=-2: res=1 sel=0..16
+r89 L send EM_SETSEL to eda67 by W wp=-2 lp=0: res=1 sel=0..16
+r89 L send EM_SETSEL to eda67 by W wp=-1 lp=100: res=1 sel=5..5
+r89 L send EM_SETSEL to eda67 by W wp=100 lp=-1: res=1 sel=16..16
+r89 L send EM_SETSEL to eda67 by A wp=0 lp=-1: res=1 sel=0..16
+r89 L send EM_SETSEL to eda67 by A wp=-1 lp=0: res=1 sel=5..5
+r89 L send EM_SETSEL to eda67 by A wp=-1 lp=-1: res=1 sel=5..5
+r89 L send EM_SETSEL to eda67 by A wp=-1 lp=3: res=1 sel=5..5
+r89 L send EM_SETSEL to eda67 by A wp=3 lp=-1: res=1 sel=3..16
+r89 L send EM_SETSEL to eda67 by A wp=5 lp=2: res=1 sel=2..5
+r89 L send EM_SETSEL to eda67 by A wp=2 lp=100: res=1 sel=2..16
+r89 L send EM_SETSEL to eda67 by A wp=100 lp=200: res=1 sel=16..16
+r89 L send EM_SETSEL to eda67 by A wp=4 lp=4: res=1 sel=4..4
+r89 L send EM_SETSEL to eda67 by A wp=5 lp=5: res=1 sel=5..5
+r89 L send EM_SETSEL to eda67 by A wp=6 lp=6: res=1 sel=6..6
+r89 L send EM_SETSEL to eda67 by A wp=7 lp=7: res=1 sel=7..7
+r89 L send EM_SETSEL to eda67 by A wp=8 lp=8: res=1 sel=8..8
+r89 L send EM_SETSEL to eda67 by A wp=9 lp=9: res=1 sel=9..9
+r89 L send EM_SETSEL to eda67 by A wp=10 lp=10: res=1 sel=10..10
+r89 L send EM_SETSEL to eda67 by A wp=11 lp=11: res=1 sel=11..11
+r89 L send EM_SETSEL to eda67 by A wp=12 lp=12: res=1 sel=12..12
+r89 L send EM_SETSEL to eda67 by A wp=13 lp=13: res=1 sel=13..13
+r89 L send EM_SETSEL to eda67 by A wp=20 lp=20: res=1 sel=16..16
+r89 L send EM_SETSEL to eda67 by A wp=21 lp=21: res=1 sel=16..16
+r89 L send EM_SETSEL to eda67 by A wp=22 lp=22: res=1 sel=16..16
+r89 L send EM_SETSEL to eda67 by A wp=23 lp=23: res=1 sel=16..16
+r89 L send EM_SETSEL to eda67 by A wp=24 lp=24: res=1 sel=16..16
+r89 L send EM_SETSEL to eda67 by A wp=0 lp=0: res=1 sel=0..0
+r89 L send EM_SETSEL to eda67 by A wp=0 lp=3: res=1 sel=0..3
+r89 L send EM_SETSEL to eda67 by A wp=3 lp=0: res=1 sel=0..3
+r89 L send EM_SETSEL to eda67 by A wp=-2 lp=3: res=1 sel=3..16
+r89 L send EM_SETSEL to eda67 by A wp=3 lp=-2: res=1 sel=3..16
+r89 L send EM_SETSEL to eda67 by A wp=-2 lp=-2: res=1 sel=16..16
+r89 L send EM_SETSEL to eda67 by A wp=0 lp=-2: res=1 sel=0..16
+r89 L send EM_SETSEL to eda67 by A wp=-2 lp=0: res=1 sel=0..16
+r89 L send EM_SETSEL to eda67 by A wp=-1 lp=100: res=1 sel=5..5
+r89 L send EM_SETSEL to eda67 by A wp=100 lp=-1: res=1 sel=16..16
+r67 L fill 2 acp=1252 wlen=5 alen=5 a="??? z" edit alen=12
+r89 L fill 2 text 2
+  L pw67 got EM_SETSEL wp=0 lp=ffffffffffffffff
+r89 L send EM_SETSEL to pw67 by W wp=0 lp=-1: res=5
+  L pw67 got EM_SETSEL wp=ffffffffffffffff lp=0
+r89 L send EM_SETSEL to pw67 by W wp=-1 lp=0: res=5
+  L pw67 got EM_SETSEL wp=ffffffffffffffff lp=ffffffffffffffff
+r89 L send EM_SETSEL to pw67 by W wp=-1 lp=-1: res=5
+  L pw67 got EM_SETSEL wp=ffffffffffffffff lp=3
+r89 L send EM_SETSEL to pw67 by W wp=-1 lp=3: res=5
+  L pw67 got EM_SETSEL wp=3 lp=ffffffffffffffff
+r89 L send EM_SETSEL to pw67 by W wp=3 lp=-1: res=5
+  L pw67 got EM_SETSEL wp=5 lp=2
+r89 L send EM_SETSEL to pw67 by W wp=5 lp=2: res=5
+  L pw67 got EM_SETSEL wp=2 lp=64
+r89 L send EM_SETSEL to pw67 by W wp=2 lp=100: res=5
+  L pw67 got EM_SETSEL wp=64 lp=c8
+r89 L send EM_SETSEL to pw67 by W wp=100 lp=200: res=5
+  L pw67 got EM_SETSEL wp=4 lp=4
+r89 L send EM_SETSEL to pw67 by W wp=4 lp=4: res=5
+  L pw67 got EM_SETSEL wp=5 lp=5
+r89 L send EM_SETSEL to pw67 by W wp=5 lp=5: res=5
+  L pw67 got EM_SETSEL wp=6 lp=6
+r89 L send EM_SETSEL to pw67 by W wp=6 lp=6: res=5
+  L pw67 got EM_SETSEL wp=7 lp=7
+r89 L send EM_SETSEL to pw67 by W wp=7 lp=7: res=5
+  L pw67 got EM_SETSEL wp=8 lp=8
+r89 L send EM_SETSEL to pw67 by W wp=8 lp=8: res=5
+  L pw67 got EM_SETSEL wp=9 lp=9
+r89 L send EM_SETSEL to pw67 by W wp=9 lp=9: res=5
+  L pw67 got EM_SETSEL wp=a lp=a
+r89 L send EM_SETSEL to pw67 by W wp=10 lp=10: res=5
+  L pw67 got EM_SETSEL wp=b lp=b
+r89 L send EM_SETSEL to pw67 by W wp=11 lp=11: res=5
+  L pw67 got EM_SETSEL wp=c lp=c
+r89 L send EM_SETSEL to pw67 by W wp=12 lp=12: res=5
+  L pw67 got EM_SETSEL wp=d lp=d
+r89 L send EM_SETSEL to pw67 by W wp=13 lp=13: res=5
+  L pw67 got EM_SETSEL wp=14 lp=14
+r89 L send EM_SETSEL to pw67 by W wp=20 lp=20: res=5
+  L pw67 got EM_SETSEL wp=15 lp=15
+r89 L send EM_SETSEL to pw67 by W wp=21 lp=21: res=5
+  L pw67 got EM_SETSEL wp=16 lp=16
+r89 L send EM_SETSEL to pw67 by W wp=22 lp=22: res=5
+  L pw67 got EM_SETSEL wp=17 lp=17
+r89 L send EM_SETSEL to pw67 by W wp=23 lp=23: res=5
+  L pw67 got EM_SETSEL wp=18 lp=18
+r89 L send EM_SETSEL to pw67 by W wp=24 lp=24: res=5
+  L pw67 got EM_SETSEL wp=0 lp=0
+r89 L send EM_SETSEL to pw67 by W wp=0 lp=0: res=5
+  L pw67 got EM_SETSEL wp=0 lp=3
+r89 L send EM_SETSEL to pw67 by W wp=0 lp=3: res=5
+  L pw67 got EM_SETSEL wp=3 lp=0
+r89 L send EM_SETSEL to pw67 by W wp=3 lp=0: res=5
+  L pw67 got EM_SETSEL wp=fffffffffffffffe lp=3
+r89 L send EM_SETSEL to pw67 by W wp=-2 lp=3: res=5
+  L pw67 got EM_SETSEL wp=3 lp=fffffffffffffffe
+r89 L send EM_SETSEL to pw67 by W wp=3 lp=-2: res=5
+  L pw67 got EM_SETSEL wp=fffffffffffffffe lp=fffffffffffffffe
+r89 L send EM_SETSEL to pw67 by W wp=-2 lp=-2: res=5
+  L pw67 got EM_SETSEL wp=0 lp=fffffffffffffffe
+r89 L send EM_SETSEL to pw67 by W wp=0 lp=-2: res=5
+  L pw67 got EM_SETSEL wp=fffffffffffffffe lp=0
+r89 L send EM_SETSEL to pw67 by W wp=-2 lp=0: res=5
+  L pw67 got EM_SETSEL wp=ffffffffffffffff lp=64
+r89 L send EM_SETSEL to pw67 by W wp=-1 lp=100: res=5
+  L pw67 got EM_SETSEL wp=64 lp=ffffffffffffffff
+r89 L send EM_SETSEL to pw67 by W wp=100 lp=-1: res=5
+  L pw67 got EM_SETSEL wp=0 lp=ffffffffffffffff
+r89 L send EM_SETSEL to pw67 by A wp=0 lp=-1: res=5
+  L pw67 got EM_SETSEL wp=ffffffffffffffff lp=0
+r89 L send EM_SETSEL to pw67 by A wp=-1 lp=0: res=5
+  L pw67 got EM_SETSEL wp=ffffffffffffffff lp=ffffffffffffffff
+r89 L send EM_SETSEL to pw67 by A wp=-1 lp=-1: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=6
+  L pw67 got WM_GETTEXT cap=6
+  L pw67 got EM_SETSEL wp=ffffffffffffffff lp=3
+r89 L send EM_SETSEL to pw67 by A wp=-1 lp=3: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=6
+  L pw67 got WM_GETTEXT cap=6
+  L pw67 got EM_SETSEL wp=3 lp=ffffffffffffffff
+r89 L send EM_SETSEL to pw67 by A wp=3 lp=-1: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=6
+  L pw67 got WM_GETTEXT cap=6
+  L pw67 got EM_SETSEL wp=5 lp=2
+r89 L send EM_SETSEL to pw67 by A wp=5 lp=2: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=6
+  L pw67 got WM_GETTEXT cap=6
+  L pw67 got EM_SETSEL wp=2 lp=5
+r89 L send EM_SETSEL to pw67 by A wp=2 lp=100: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=6
+  L pw67 got WM_GETTEXT cap=6
+  L pw67 got EM_SETSEL wp=5 lp=5
+r89 L send EM_SETSEL to pw67 by A wp=100 lp=200: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=6
+  L pw67 got WM_GETTEXT cap=6
+  L pw67 got EM_SETSEL wp=4 lp=4
+r89 L send EM_SETSEL to pw67 by A wp=4 lp=4: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=6
+  L pw67 got WM_GETTEXT cap=6
+  L pw67 got EM_SETSEL wp=5 lp=5
+r89 L send EM_SETSEL to pw67 by A wp=5 lp=5: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=6
+  L pw67 got WM_GETTEXT cap=6
+  L pw67 got EM_SETSEL wp=5 lp=5
+r89 L send EM_SETSEL to pw67 by A wp=6 lp=6: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=6
+  L pw67 got WM_GETTEXT cap=6
+  L pw67 got EM_SETSEL wp=5 lp=5
+r89 L send EM_SETSEL to pw67 by A wp=7 lp=7: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=6
+  L pw67 got WM_GETTEXT cap=6
+  L pw67 got EM_SETSEL wp=5 lp=5
+r89 L send EM_SETSEL to pw67 by A wp=8 lp=8: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=6
+  L pw67 got WM_GETTEXT cap=6
+  L pw67 got EM_SETSEL wp=5 lp=5
+r89 L send EM_SETSEL to pw67 by A wp=9 lp=9: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=6
+  L pw67 got WM_GETTEXT cap=6
+  L pw67 got EM_SETSEL wp=5 lp=5
+r89 L send EM_SETSEL to pw67 by A wp=10 lp=10: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=6
+  L pw67 got WM_GETTEXT cap=6
+  L pw67 got EM_SETSEL wp=5 lp=5
+r89 L send EM_SETSEL to pw67 by A wp=11 lp=11: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=6
+  L pw67 got WM_GETTEXT cap=6
+  L pw67 got EM_SETSEL wp=5 lp=5
+r89 L send EM_SETSEL to pw67 by A wp=12 lp=12: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=6
+  L pw67 got WM_GETTEXT cap=6
+  L pw67 got EM_SETSEL wp=5 lp=5
+r89 L send EM_SETSEL to pw67 by A wp=13 lp=13: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=6
+  L pw67 got WM_GETTEXT cap=6
+  L pw67 got EM_SETSEL wp=5 lp=5
+r89 L send EM_SETSEL to pw67 by A wp=20 lp=20: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=6
+  L pw67 got WM_GETTEXT cap=6
+  L pw67 got EM_SETSEL wp=5 lp=5
+r89 L send EM_SETSEL to pw67 by A wp=21 lp=21: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=6
+  L pw67 got WM_GETTEXT cap=6
+  L pw67 got EM_SETSEL wp=5 lp=5
+r89 L send EM_SETSEL to pw67 by A wp=22 lp=22: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=6
+  L pw67 got WM_GETTEXT cap=6
+  L pw67 got EM_SETSEL wp=5 lp=5
+r89 L send EM_SETSEL to pw67 by A wp=23 lp=23: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=6
+  L pw67 got WM_GETTEXT cap=6
+  L pw67 got EM_SETSEL wp=5 lp=5
+r89 L send EM_SETSEL to pw67 by A wp=24 lp=24: res=5
+  L pw67 got EM_SETSEL wp=0 lp=0
+r89 L send EM_SETSEL to pw67 by A wp=0 lp=0: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=6
+  L pw67 got WM_GETTEXT cap=6
+  L pw67 got EM_SETSEL wp=0 lp=3
+r89 L send EM_SETSEL to pw67 by A wp=0 lp=3: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=6
+  L pw67 got WM_GETTEXT cap=6
+  L pw67 got EM_SETSEL wp=3 lp=0
+r89 L send EM_SETSEL to pw67 by A wp=3 lp=0: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=6
+  L pw67 got WM_GETTEXT cap=6
+  L pw67 got EM_SETSEL wp=fffffffffffffffe lp=3
+r89 L send EM_SETSEL to pw67 by A wp=-2 lp=3: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=6
+  L pw67 got WM_GETTEXT cap=6
+  L pw67 got EM_SETSEL wp=3 lp=fffffffffffffffe
+r89 L send EM_SETSEL to pw67 by A wp=3 lp=-2: res=5
+  L pw67 got EM_SETSEL wp=fffffffffffffffe lp=fffffffffffffffe
+r89 L send EM_SETSEL to pw67 by A wp=-2 lp=-2: res=5
+  L pw67 got EM_SETSEL wp=0 lp=fffffffffffffffe
+r89 L send EM_SETSEL to pw67 by A wp=0 lp=-2: res=5
+  L pw67 got EM_SETSEL wp=fffffffffffffffe lp=0
+r89 L send EM_SETSEL to pw67 by A wp=-2 lp=0: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=6
+  L pw67 got WM_GETTEXT cap=6
+  L pw67 got EM_SETSEL wp=ffffffffffffffff lp=5
+r89 L send EM_SETSEL to pw67 by A wp=-1 lp=100: res=5
+  L pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pw67 got WM_GETTEXT cap=6
+  L pw67 got WM_GETTEXT cap=6
+  L pw67 got EM_SETSEL wp=5 lp=ffffffffffffffff
+r89 L send EM_SETSEL to pw67 by A wp=100 lp=-1: res=5
+  L pa67 got EM_SETSEL wp=0 lp=ffffffffffffffff
+r89 L send EM_SETSEL to pa67 by W wp=0 lp=-1: res=5
+  L pa67 got EM_SETSEL wp=ffffffffffffffff lp=0
+r89 L send EM_SETSEL to pa67 by W wp=-1 lp=0: res=5
+  L pa67 got EM_SETSEL wp=ffffffffffffffff lp=ffffffffffffffff
+r89 L send EM_SETSEL to pa67 by W wp=-1 lp=-1: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=6
+  L pa67 got WM_GETTEXT cap=12
+  L pa67 got EM_SETSEL wp=ffffffffffffffff lp=3
+r89 L send EM_SETSEL to pa67 by W wp=-1 lp=3: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=6
+  L pa67 got WM_GETTEXT cap=12
+  L pa67 got EM_SETSEL wp=3 lp=ffffffffffffffff
+r89 L send EM_SETSEL to pa67 by W wp=3 lp=-1: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=6
+  L pa67 got WM_GETTEXT cap=12
+  L pa67 got EM_SETSEL wp=5 lp=2
+r89 L send EM_SETSEL to pa67 by W wp=5 lp=2: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=6
+  L pa67 got WM_GETTEXT cap=12
+  L pa67 got EM_SETSEL wp=2 lp=5
+r89 L send EM_SETSEL to pa67 by W wp=2 lp=100: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=6
+  L pa67 got WM_GETTEXT cap=12
+  L pa67 got EM_SETSEL wp=5 lp=5
+r89 L send EM_SETSEL to pa67 by W wp=100 lp=200: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=6
+  L pa67 got WM_GETTEXT cap=12
+  L pa67 got EM_SETSEL wp=4 lp=4
+r89 L send EM_SETSEL to pa67 by W wp=4 lp=4: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=6
+  L pa67 got WM_GETTEXT cap=12
+  L pa67 got EM_SETSEL wp=5 lp=5
+r89 L send EM_SETSEL to pa67 by W wp=5 lp=5: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=6
+  L pa67 got WM_GETTEXT cap=12
+  L pa67 got EM_SETSEL wp=5 lp=5
+r89 L send EM_SETSEL to pa67 by W wp=6 lp=6: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=6
+  L pa67 got WM_GETTEXT cap=12
+  L pa67 got EM_SETSEL wp=5 lp=5
+r89 L send EM_SETSEL to pa67 by W wp=7 lp=7: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=6
+  L pa67 got WM_GETTEXT cap=12
+  L pa67 got EM_SETSEL wp=5 lp=5
+r89 L send EM_SETSEL to pa67 by W wp=8 lp=8: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=6
+  L pa67 got WM_GETTEXT cap=12
+  L pa67 got EM_SETSEL wp=5 lp=5
+r89 L send EM_SETSEL to pa67 by W wp=9 lp=9: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=6
+  L pa67 got WM_GETTEXT cap=12
+  L pa67 got EM_SETSEL wp=5 lp=5
+r89 L send EM_SETSEL to pa67 by W wp=10 lp=10: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=6
+  L pa67 got WM_GETTEXT cap=12
+  L pa67 got EM_SETSEL wp=5 lp=5
+r89 L send EM_SETSEL to pa67 by W wp=11 lp=11: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=6
+  L pa67 got WM_GETTEXT cap=12
+  L pa67 got EM_SETSEL wp=5 lp=5
+r89 L send EM_SETSEL to pa67 by W wp=12 lp=12: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=6
+  L pa67 got WM_GETTEXT cap=12
+  L pa67 got EM_SETSEL wp=5 lp=5
+r89 L send EM_SETSEL to pa67 by W wp=13 lp=13: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=6
+  L pa67 got WM_GETTEXT cap=12
+  L pa67 got EM_SETSEL wp=5 lp=5
+r89 L send EM_SETSEL to pa67 by W wp=20 lp=20: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=6
+  L pa67 got WM_GETTEXT cap=12
+  L pa67 got EM_SETSEL wp=5 lp=5
+r89 L send EM_SETSEL to pa67 by W wp=21 lp=21: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=6
+  L pa67 got WM_GETTEXT cap=12
+  L pa67 got EM_SETSEL wp=5 lp=5
+r89 L send EM_SETSEL to pa67 by W wp=22 lp=22: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=6
+  L pa67 got WM_GETTEXT cap=12
+  L pa67 got EM_SETSEL wp=5 lp=5
+r89 L send EM_SETSEL to pa67 by W wp=23 lp=23: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=6
+  L pa67 got WM_GETTEXT cap=12
+  L pa67 got EM_SETSEL wp=5 lp=5
+r89 L send EM_SETSEL to pa67 by W wp=24 lp=24: res=5
+  L pa67 got EM_SETSEL wp=0 lp=0
+r89 L send EM_SETSEL to pa67 by W wp=0 lp=0: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=6
+  L pa67 got WM_GETTEXT cap=12
+  L pa67 got EM_SETSEL wp=0 lp=3
+r89 L send EM_SETSEL to pa67 by W wp=0 lp=3: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=6
+  L pa67 got WM_GETTEXT cap=12
+  L pa67 got EM_SETSEL wp=3 lp=0
+r89 L send EM_SETSEL to pa67 by W wp=3 lp=0: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=6
+  L pa67 got WM_GETTEXT cap=12
+  L pa67 got EM_SETSEL wp=fffffffffffffffe lp=3
+r89 L send EM_SETSEL to pa67 by W wp=-2 lp=3: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=6
+  L pa67 got WM_GETTEXT cap=12
+  L pa67 got EM_SETSEL wp=3 lp=fffffffffffffffe
+r89 L send EM_SETSEL to pa67 by W wp=3 lp=-2: res=5
+  L pa67 got EM_SETSEL wp=fffffffffffffffe lp=fffffffffffffffe
+r89 L send EM_SETSEL to pa67 by W wp=-2 lp=-2: res=5
+  L pa67 got EM_SETSEL wp=0 lp=fffffffffffffffe
+r89 L send EM_SETSEL to pa67 by W wp=0 lp=-2: res=5
+  L pa67 got EM_SETSEL wp=fffffffffffffffe lp=0
+r89 L send EM_SETSEL to pa67 by W wp=-2 lp=0: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=6
+  L pa67 got WM_GETTEXT cap=12
+  L pa67 got EM_SETSEL wp=ffffffffffffffff lp=5
+r89 L send EM_SETSEL to pa67 by W wp=-1 lp=100: res=5
+  L pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  L pa67 got WM_GETTEXT cap=6
+  L pa67 got WM_GETTEXT cap=12
+  L pa67 got EM_SETSEL wp=5 lp=ffffffffffffffff
+r89 L send EM_SETSEL to pa67 by W wp=100 lp=-1: res=5
+  L pa67 got EM_SETSEL wp=0 lp=ffffffffffffffff
+r89 L send EM_SETSEL to pa67 by A wp=0 lp=-1: res=5
+  L pa67 got EM_SETSEL wp=ffffffffffffffff lp=0
+r89 L send EM_SETSEL to pa67 by A wp=-1 lp=0: res=5
+  L pa67 got EM_SETSEL wp=ffffffffffffffff lp=ffffffffffffffff
+r89 L send EM_SETSEL to pa67 by A wp=-1 lp=-1: res=5
+  L pa67 got EM_SETSEL wp=ffffffffffffffff lp=3
+r89 L send EM_SETSEL to pa67 by A wp=-1 lp=3: res=5
+  L pa67 got EM_SETSEL wp=3 lp=ffffffffffffffff
+r89 L send EM_SETSEL to pa67 by A wp=3 lp=-1: res=5
+  L pa67 got EM_SETSEL wp=5 lp=2
+r89 L send EM_SETSEL to pa67 by A wp=5 lp=2: res=5
+  L pa67 got EM_SETSEL wp=2 lp=64
+r89 L send EM_SETSEL to pa67 by A wp=2 lp=100: res=5
+  L pa67 got EM_SETSEL wp=64 lp=c8
+r89 L send EM_SETSEL to pa67 by A wp=100 lp=200: res=5
+  L pa67 got EM_SETSEL wp=4 lp=4
+r89 L send EM_SETSEL to pa67 by A wp=4 lp=4: res=5
+  L pa67 got EM_SETSEL wp=5 lp=5
+r89 L send EM_SETSEL to pa67 by A wp=5 lp=5: res=5
+  L pa67 got EM_SETSEL wp=6 lp=6
+r89 L send EM_SETSEL to pa67 by A wp=6 lp=6: res=5
+  L pa67 got EM_SETSEL wp=7 lp=7
+r89 L send EM_SETSEL to pa67 by A wp=7 lp=7: res=5
+  L pa67 got EM_SETSEL wp=8 lp=8
+r89 L send EM_SETSEL to pa67 by A wp=8 lp=8: res=5
+  L pa67 got EM_SETSEL wp=9 lp=9
+r89 L send EM_SETSEL to pa67 by A wp=9 lp=9: res=5
+  L pa67 got EM_SETSEL wp=a lp=a
+r89 L send EM_SETSEL to pa67 by A wp=10 lp=10: res=5
+  L pa67 got EM_SETSEL wp=b lp=b
+r89 L send EM_SETSEL to pa67 by A wp=11 lp=11: res=5
+  L pa67 got EM_SETSEL wp=c lp=c
+r89 L send EM_SETSEL to pa67 by A wp=12 lp=12: res=5
+  L pa67 got EM_SETSEL wp=d lp=d
+r89 L send EM_SETSEL to pa67 by A wp=13 lp=13: res=5
+  L pa67 got EM_SETSEL wp=14 lp=14
+r89 L send EM_SETSEL to pa67 by A wp=20 lp=20: res=5
+  L pa67 got EM_SETSEL wp=15 lp=15
+r89 L send EM_SETSEL to pa67 by A wp=21 lp=21: res=5
+  L pa67 got EM_SETSEL wp=16 lp=16
+r89 L send EM_SETSEL to pa67 by A wp=22 lp=22: res=5
+  L pa67 got EM_SETSEL wp=17 lp=17
+r89 L send EM_SETSEL to pa67 by A wp=23 lp=23: res=5
+  L pa67 got EM_SETSEL wp=18 lp=18
+r89 L send EM_SETSEL to pa67 by A wp=24 lp=24: res=5
+  L pa67 got EM_SETSEL wp=0 lp=0
+r89 L send EM_SETSEL to pa67 by A wp=0 lp=0: res=5
+  L pa67 got EM_SETSEL wp=0 lp=3
+r89 L send EM_SETSEL to pa67 by A wp=0 lp=3: res=5
+  L pa67 got EM_SETSEL wp=3 lp=0
+r89 L send EM_SETSEL to pa67 by A wp=3 lp=0: res=5
+  L pa67 got EM_SETSEL wp=fffffffffffffffe lp=3
+r89 L send EM_SETSEL to pa67 by A wp=-2 lp=3: res=5
+  L pa67 got EM_SETSEL wp=3 lp=fffffffffffffffe
+r89 L send EM_SETSEL to pa67 by A wp=3 lp=-2: res=5
+  L pa67 got EM_SETSEL wp=fffffffffffffffe lp=fffffffffffffffe
+r89 L send EM_SETSEL to pa67 by A wp=-2 lp=-2: res=5
+  L pa67 got EM_SETSEL wp=0 lp=fffffffffffffffe
+r89 L send EM_SETSEL to pa67 by A wp=0 lp=-2: res=5
+  L pa67 got EM_SETSEL wp=fffffffffffffffe lp=0
+r89 L send EM_SETSEL to pa67 by A wp=-2 lp=0: res=5
+  L pa67 got EM_SETSEL wp=ffffffffffffffff lp=64
+r89 L send EM_SETSEL to pa67 by A wp=-1 lp=100: res=5
+  L pa67 got EM_SETSEL wp=64 lp=ffffffffffffffff
+r89 L send EM_SETSEL to pa67 by A wp=100 lp=-1: res=5
+r89 L send EM_SETSEL to edw67 by W wp=0 lp=-1: res=1 sel=0..12
+r89 L send EM_SETSEL to edw67 by W wp=-1 lp=0: res=1 sel=5..5
+r89 L send EM_SETSEL to edw67 by W wp=-1 lp=-1: res=1 sel=5..5
+r89 L send EM_SETSEL to edw67 by W wp=-1 lp=3: res=1 sel=5..5
+r89 L send EM_SETSEL to edw67 by W wp=3 lp=-1: res=1 sel=3..12
+r89 L send EM_SETSEL to edw67 by W wp=5 lp=2: res=1 sel=2..5
+r89 L send EM_SETSEL to edw67 by W wp=2 lp=100: res=1 sel=2..12
+r89 L send EM_SETSEL to edw67 by W wp=100 lp=200: res=1 sel=12..12
+r89 L send EM_SETSEL to edw67 by W wp=4 lp=4: res=1 sel=4..4
+r89 L send EM_SETSEL to edw67 by W wp=5 lp=5: res=1 sel=5..5
+r89 L send EM_SETSEL to edw67 by W wp=6 lp=6: res=1 sel=6..6
+r89 L send EM_SETSEL to edw67 by W wp=7 lp=7: res=1 sel=7..7
+r89 L send EM_SETSEL to edw67 by W wp=8 lp=8: res=1 sel=8..8
+r89 L send EM_SETSEL to edw67 by W wp=9 lp=9: res=1 sel=9..9
+r89 L send EM_SETSEL to edw67 by W wp=10 lp=10: res=1 sel=10..10
+r89 L send EM_SETSEL to edw67 by W wp=11 lp=11: res=1 sel=11..11
+r89 L send EM_SETSEL to edw67 by W wp=12 lp=12: res=1 sel=12..12
+r89 L send EM_SETSEL to edw67 by W wp=13 lp=13: res=1 sel=12..12
+r89 L send EM_SETSEL to edw67 by W wp=20 lp=20: res=1 sel=12..12
+r89 L send EM_SETSEL to edw67 by W wp=21 lp=21: res=1 sel=12..12
+r89 L send EM_SETSEL to edw67 by W wp=22 lp=22: res=1 sel=12..12
+r89 L send EM_SETSEL to edw67 by W wp=23 lp=23: res=1 sel=12..12
+r89 L send EM_SETSEL to edw67 by W wp=24 lp=24: res=1 sel=12..12
+r89 L send EM_SETSEL to edw67 by W wp=0 lp=0: res=1 sel=0..0
+r89 L send EM_SETSEL to edw67 by W wp=0 lp=3: res=1 sel=0..3
+r89 L send EM_SETSEL to edw67 by W wp=3 lp=0: res=1 sel=0..3
+r89 L send EM_SETSEL to edw67 by W wp=-2 lp=3: res=1 sel=3..12
+r89 L send EM_SETSEL to edw67 by W wp=3 lp=-2: res=1 sel=3..12
+r89 L send EM_SETSEL to edw67 by W wp=-2 lp=-2: res=1 sel=12..12
+r89 L send EM_SETSEL to edw67 by W wp=0 lp=-2: res=1 sel=0..12
+r89 L send EM_SETSEL to edw67 by W wp=-2 lp=0: res=1 sel=0..12
+r89 L send EM_SETSEL to edw67 by W wp=-1 lp=100: res=1 sel=5..5
+r89 L send EM_SETSEL to edw67 by W wp=100 lp=-1: res=1 sel=12..12
+r89 L send EM_SETSEL to edw67 by A wp=0 lp=-1: res=1 sel=0..12
+r89 L send EM_SETSEL to edw67 by A wp=-1 lp=0: res=1 sel=5..5
+r89 L send EM_SETSEL to edw67 by A wp=-1 lp=-1: res=1 sel=5..5
+r89 L send EM_SETSEL to edw67 by A wp=-1 lp=3: res=1 sel=5..5
+r89 L send EM_SETSEL to edw67 by A wp=3 lp=-1: res=1 sel=3..12
+r89 L send EM_SETSEL to edw67 by A wp=5 lp=2: res=1 sel=2..5
+r89 L send EM_SETSEL to edw67 by A wp=2 lp=100: res=1 sel=2..12
+r89 L send EM_SETSEL to edw67 by A wp=100 lp=200: res=1 sel=12..12
+r89 L send EM_SETSEL to edw67 by A wp=4 lp=4: res=1 sel=4..4
+r89 L send EM_SETSEL to edw67 by A wp=5 lp=5: res=1 sel=5..5
+r89 L send EM_SETSEL to edw67 by A wp=6 lp=6: res=1 sel=6..6
+r89 L send EM_SETSEL to edw67 by A wp=7 lp=7: res=1 sel=7..7
+r89 L send EM_SETSEL to edw67 by A wp=8 lp=8: res=1 sel=8..8
+r89 L send EM_SETSEL to edw67 by A wp=9 lp=9: res=1 sel=9..9
+r89 L send EM_SETSEL to edw67 by A wp=10 lp=10: res=1 sel=10..10
+r89 L send EM_SETSEL to edw67 by A wp=11 lp=11: res=1 sel=11..11
+r89 L send EM_SETSEL to edw67 by A wp=12 lp=12: res=1 sel=12..12
+r89 L send EM_SETSEL to edw67 by A wp=13 lp=13: res=1 sel=12..12
+r89 L send EM_SETSEL to edw67 by A wp=20 lp=20: res=1 sel=12..12
+r89 L send EM_SETSEL to edw67 by A wp=21 lp=21: res=1 sel=12..12
+r89 L send EM_SETSEL to edw67 by A wp=22 lp=22: res=1 sel=12..12
+r89 L send EM_SETSEL to edw67 by A wp=23 lp=23: res=1 sel=12..12
+r89 L send EM_SETSEL to edw67 by A wp=24 lp=24: res=1 sel=12..12
+r89 L send EM_SETSEL to edw67 by A wp=0 lp=0: res=1 sel=0..0
+r89 L send EM_SETSEL to edw67 by A wp=0 lp=3: res=1 sel=0..3
+r89 L send EM_SETSEL to edw67 by A wp=3 lp=0: res=1 sel=0..3
+r89 L send EM_SETSEL to edw67 by A wp=-2 lp=3: res=1 sel=3..12
+r89 L send EM_SETSEL to edw67 by A wp=3 lp=-2: res=1 sel=3..12
+r89 L send EM_SETSEL to edw67 by A wp=-2 lp=-2: res=1 sel=12..12
+r89 L send EM_SETSEL to edw67 by A wp=0 lp=-2: res=1 sel=0..12
+r89 L send EM_SETSEL to edw67 by A wp=-2 lp=0: res=1 sel=0..12
+r89 L send EM_SETSEL to edw67 by A wp=-1 lp=100: res=1 sel=5..5
+r89 L send EM_SETSEL to edw67 by A wp=100 lp=-1: res=1 sel=12..12
+r89 L send EM_SETSEL to eda67 by W wp=0 lp=-1: res=1 sel=0..12
+r89 L send EM_SETSEL to eda67 by W wp=-1 lp=0: res=1 sel=5..5
+r89 L send EM_SETSEL to eda67 by W wp=-1 lp=-1: res=1 sel=5..5
+r89 L send EM_SETSEL to eda67 by W wp=-1 lp=3: res=1 sel=5..5
+r89 L send EM_SETSEL to eda67 by W wp=3 lp=-1: res=1 sel=3..12
+r89 L send EM_SETSEL to eda67 by W wp=5 lp=2: res=1 sel=2..5
+r89 L send EM_SETSEL to eda67 by W wp=2 lp=100: res=1 sel=2..12
+r89 L send EM_SETSEL to eda67 by W wp=100 lp=200: res=1 sel=12..12
+r89 L send EM_SETSEL to eda67 by W wp=4 lp=4: res=1 sel=4..4
+r89 L send EM_SETSEL to eda67 by W wp=5 lp=5: res=1 sel=5..5
+r89 L send EM_SETSEL to eda67 by W wp=6 lp=6: res=1 sel=6..6
+r89 L send EM_SETSEL to eda67 by W wp=7 lp=7: res=1 sel=7..7
+r89 L send EM_SETSEL to eda67 by W wp=8 lp=8: res=1 sel=8..8
+r89 L send EM_SETSEL to eda67 by W wp=9 lp=9: res=1 sel=9..9
+r89 L send EM_SETSEL to eda67 by W wp=10 lp=10: res=1 sel=10..10
+r89 L send EM_SETSEL to eda67 by W wp=11 lp=11: res=1 sel=11..11
+r89 L send EM_SETSEL to eda67 by W wp=12 lp=12: res=1 sel=12..12
+r89 L send EM_SETSEL to eda67 by W wp=13 lp=13: res=1 sel=12..12
+r89 L send EM_SETSEL to eda67 by W wp=20 lp=20: res=1 sel=12..12
+r89 L send EM_SETSEL to eda67 by W wp=21 lp=21: res=1 sel=12..12
+r89 L send EM_SETSEL to eda67 by W wp=22 lp=22: res=1 sel=12..12
+r89 L send EM_SETSEL to eda67 by W wp=23 lp=23: res=1 sel=12..12
+r89 L send EM_SETSEL to eda67 by W wp=24 lp=24: res=1 sel=12..12
+r89 L send EM_SETSEL to eda67 by W wp=0 lp=0: res=1 sel=0..0
+r89 L send EM_SETSEL to eda67 by W wp=0 lp=3: res=1 sel=0..3
+r89 L send EM_SETSEL to eda67 by W wp=3 lp=0: res=1 sel=0..3
+r89 L send EM_SETSEL to eda67 by W wp=-2 lp=3: res=1 sel=3..12
+r89 L send EM_SETSEL to eda67 by W wp=3 lp=-2: res=1 sel=3..12
+r89 L send EM_SETSEL to eda67 by W wp=-2 lp=-2: res=1 sel=12..12
+r89 L send EM_SETSEL to eda67 by W wp=0 lp=-2: res=1 sel=0..12
+r89 L send EM_SETSEL to eda67 by W wp=-2 lp=0: res=1 sel=0..12
+r89 L send EM_SETSEL to eda67 by W wp=-1 lp=100: res=1 sel=5..5
+r89 L send EM_SETSEL to eda67 by W wp=100 lp=-1: res=1 sel=12..12
+r89 L send EM_SETSEL to eda67 by A wp=0 lp=-1: res=1 sel=0..12
+r89 L send EM_SETSEL to eda67 by A wp=-1 lp=0: res=1 sel=5..5
+r89 L send EM_SETSEL to eda67 by A wp=-1 lp=-1: res=1 sel=5..5
+r89 L send EM_SETSEL to eda67 by A wp=-1 lp=3: res=1 sel=5..5
+r89 L send EM_SETSEL to eda67 by A wp=3 lp=-1: res=1 sel=3..12
+r89 L send EM_SETSEL to eda67 by A wp=5 lp=2: res=1 sel=2..5
+r89 L send EM_SETSEL to eda67 by A wp=2 lp=100: res=1 sel=2..12
+r89 L send EM_SETSEL to eda67 by A wp=100 lp=200: res=1 sel=12..12
+r89 L send EM_SETSEL to eda67 by A wp=4 lp=4: res=1 sel=4..4
+r89 L send EM_SETSEL to eda67 by A wp=5 lp=5: res=1 sel=5..5
+r89 L send EM_SETSEL to eda67 by A wp=6 lp=6: res=1 sel=6..6
+r89 L send EM_SETSEL to eda67 by A wp=7 lp=7: res=1 sel=7..7
+r89 L send EM_SETSEL to eda67 by A wp=8 lp=8: res=1 sel=8..8
+r89 L send EM_SETSEL to eda67 by A wp=9 lp=9: res=1 sel=9..9
+r89 L send EM_SETSEL to eda67 by A wp=10 lp=10: res=1 sel=10..10
+r89 L send EM_SETSEL to eda67 by A wp=11 lp=11: res=1 sel=11..11
+r89 L send EM_SETSEL to eda67 by A wp=12 lp=12: res=1 sel=12..12
+r89 L send EM_SETSEL to eda67 by A wp=13 lp=13: res=1 sel=12..12
+r89 L send EM_SETSEL to eda67 by A wp=20 lp=20: res=1 sel=12..12
+r89 L send EM_SETSEL to eda67 by A wp=21 lp=21: res=1 sel=12..12
+r89 L send EM_SETSEL to eda67 by A wp=22 lp=22: res=1 sel=12..12
+r89 L send EM_SETSEL to eda67 by A wp=23 lp=23: res=1 sel=12..12
+r89 L send EM_SETSEL to eda67 by A wp=24 lp=24: res=1 sel=12..12
+r89 L send EM_SETSEL to eda67 by A wp=0 lp=0: res=1 sel=0..0
+r89 L send EM_SETSEL to eda67 by A wp=0 lp=3: res=1 sel=0..3
+r89 L send EM_SETSEL to eda67 by A wp=3 lp=0: res=1 sel=0..3
+r89 L send EM_SETSEL to eda67 by A wp=-2 lp=3: res=1 sel=3..12
+r89 L send EM_SETSEL to eda67 by A wp=3 lp=-2: res=1 sel=3..12
+r89 L send EM_SETSEL to eda67 by A wp=-2 lp=-2: res=1 sel=12..12
+r89 L send EM_SETSEL to eda67 by A wp=0 lp=-2: res=1 sel=0..12
+r89 L send EM_SETSEL to eda67 by A wp=-2 lp=0: res=1 sel=0..12
+r89 L send EM_SETSEL to eda67 by A wp=-1 lp=100: res=1 sel=5..5
+r89 L send EM_SETSEL to eda67 by A wp=100 lp=-1: res=1 sel=12..12
+r67 C fill 0 acp=1252 wlen=10 alen=10 a="Hello 1567" edit alen=22
+r89 C fill 0 text 0
+  C pw67 got EM_SETSEL wp=0 lp=ffffffffffffffff
+r89 C send EM_SETSEL to pw67 by W wp=0 lp=-1: res=5
+  C pw67 got EM_SETSEL wp=ffffffffffffffff lp=0
+r89 C send EM_SETSEL to pw67 by W wp=-1 lp=0: res=5
+  C pw67 got EM_SETSEL wp=ffffffffffffffff lp=ffffffffffffffff
+r89 C send EM_SETSEL to pw67 by W wp=-1 lp=-1: res=5
+  C pw67 got EM_SETSEL wp=ffffffffffffffff lp=3
+r89 C send EM_SETSEL to pw67 by W wp=-1 lp=3: res=5
+  C pw67 got EM_SETSEL wp=3 lp=ffffffffffffffff
+r89 C send EM_SETSEL to pw67 by W wp=3 lp=-1: res=5
+  C pw67 got EM_SETSEL wp=5 lp=2
+r89 C send EM_SETSEL to pw67 by W wp=5 lp=2: res=5
+  C pw67 got EM_SETSEL wp=2 lp=64
+r89 C send EM_SETSEL to pw67 by W wp=2 lp=100: res=5
+  C pw67 got EM_SETSEL wp=64 lp=c8
+r89 C send EM_SETSEL to pw67 by W wp=100 lp=200: res=5
+  C pw67 got EM_SETSEL wp=4 lp=4
+r89 C send EM_SETSEL to pw67 by W wp=4 lp=4: res=5
+  C pw67 got EM_SETSEL wp=5 lp=5
+r89 C send EM_SETSEL to pw67 by W wp=5 lp=5: res=5
+  C pw67 got EM_SETSEL wp=6 lp=6
+r89 C send EM_SETSEL to pw67 by W wp=6 lp=6: res=5
+  C pw67 got EM_SETSEL wp=7 lp=7
+r89 C send EM_SETSEL to pw67 by W wp=7 lp=7: res=5
+  C pw67 got EM_SETSEL wp=8 lp=8
+r89 C send EM_SETSEL to pw67 by W wp=8 lp=8: res=5
+  C pw67 got EM_SETSEL wp=9 lp=9
+r89 C send EM_SETSEL to pw67 by W wp=9 lp=9: res=5
+  C pw67 got EM_SETSEL wp=a lp=a
+r89 C send EM_SETSEL to pw67 by W wp=10 lp=10: res=5
+  C pw67 got EM_SETSEL wp=b lp=b
+r89 C send EM_SETSEL to pw67 by W wp=11 lp=11: res=5
+  C pw67 got EM_SETSEL wp=c lp=c
+r89 C send EM_SETSEL to pw67 by W wp=12 lp=12: res=5
+  C pw67 got EM_SETSEL wp=d lp=d
+r89 C send EM_SETSEL to pw67 by W wp=13 lp=13: res=5
+  C pw67 got EM_SETSEL wp=14 lp=14
+r89 C send EM_SETSEL to pw67 by W wp=20 lp=20: res=5
+  C pw67 got EM_SETSEL wp=15 lp=15
+r89 C send EM_SETSEL to pw67 by W wp=21 lp=21: res=5
+  C pw67 got EM_SETSEL wp=16 lp=16
+r89 C send EM_SETSEL to pw67 by W wp=22 lp=22: res=5
+  C pw67 got EM_SETSEL wp=17 lp=17
+r89 C send EM_SETSEL to pw67 by W wp=23 lp=23: res=5
+  C pw67 got EM_SETSEL wp=18 lp=18
+r89 C send EM_SETSEL to pw67 by W wp=24 lp=24: res=5
+  C pw67 got EM_SETSEL wp=0 lp=0
+r89 C send EM_SETSEL to pw67 by W wp=0 lp=0: res=5
+  C pw67 got EM_SETSEL wp=0 lp=3
+r89 C send EM_SETSEL to pw67 by W wp=0 lp=3: res=5
+  C pw67 got EM_SETSEL wp=3 lp=0
+r89 C send EM_SETSEL to pw67 by W wp=3 lp=0: res=5
+  C pw67 got EM_SETSEL wp=fffffffffffffffe lp=3
+r89 C send EM_SETSEL to pw67 by W wp=-2 lp=3: res=5
+  C pw67 got EM_SETSEL wp=3 lp=fffffffffffffffe
+r89 C send EM_SETSEL to pw67 by W wp=3 lp=-2: res=5
+  C pw67 got EM_SETSEL wp=fffffffffffffffe lp=fffffffffffffffe
+r89 C send EM_SETSEL to pw67 by W wp=-2 lp=-2: res=5
+  C pw67 got EM_SETSEL wp=0 lp=fffffffffffffffe
+r89 C send EM_SETSEL to pw67 by W wp=0 lp=-2: res=5
+  C pw67 got EM_SETSEL wp=fffffffffffffffe lp=0
+r89 C send EM_SETSEL to pw67 by W wp=-2 lp=0: res=5
+  C pw67 got EM_SETSEL wp=ffffffffffffffff lp=64
+r89 C send EM_SETSEL to pw67 by W wp=-1 lp=100: res=5
+  C pw67 got EM_SETSEL wp=64 lp=ffffffffffffffff
+r89 C send EM_SETSEL to pw67 by W wp=100 lp=-1: res=5
+  C pw67 got EM_SETSEL wp=0 lp=ffffffffffffffff
+r89 C send EM_SETSEL to pw67 by A wp=0 lp=-1: res=5
+  C pw67 got EM_SETSEL wp=ffffffffffffffff lp=0
+r89 C send EM_SETSEL to pw67 by A wp=-1 lp=0: res=5
+  C pw67 got EM_SETSEL wp=ffffffffffffffff lp=ffffffffffffffff
+r89 C send EM_SETSEL to pw67 by A wp=-1 lp=-1: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=11
+  C pw67 got WM_GETTEXT cap=11
+  C pw67 got EM_SETSEL wp=ffffffffffffffff lp=3
+r89 C send EM_SETSEL to pw67 by A wp=-1 lp=3: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=11
+  C pw67 got WM_GETTEXT cap=11
+  C pw67 got EM_SETSEL wp=3 lp=ffffffffffffffff
+r89 C send EM_SETSEL to pw67 by A wp=3 lp=-1: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=11
+  C pw67 got WM_GETTEXT cap=11
+  C pw67 got EM_SETSEL wp=5 lp=2
+r89 C send EM_SETSEL to pw67 by A wp=5 lp=2: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=11
+  C pw67 got WM_GETTEXT cap=11
+  C pw67 got EM_SETSEL wp=2 lp=a
+r89 C send EM_SETSEL to pw67 by A wp=2 lp=100: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=11
+  C pw67 got WM_GETTEXT cap=11
+  C pw67 got EM_SETSEL wp=a lp=a
+r89 C send EM_SETSEL to pw67 by A wp=100 lp=200: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=11
+  C pw67 got WM_GETTEXT cap=11
+  C pw67 got EM_SETSEL wp=4 lp=4
+r89 C send EM_SETSEL to pw67 by A wp=4 lp=4: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=11
+  C pw67 got WM_GETTEXT cap=11
+  C pw67 got EM_SETSEL wp=5 lp=5
+r89 C send EM_SETSEL to pw67 by A wp=5 lp=5: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=11
+  C pw67 got WM_GETTEXT cap=11
+  C pw67 got EM_SETSEL wp=6 lp=6
+r89 C send EM_SETSEL to pw67 by A wp=6 lp=6: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=11
+  C pw67 got WM_GETTEXT cap=11
+  C pw67 got EM_SETSEL wp=7 lp=7
+r89 C send EM_SETSEL to pw67 by A wp=7 lp=7: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=11
+  C pw67 got WM_GETTEXT cap=11
+  C pw67 got EM_SETSEL wp=8 lp=8
+r89 C send EM_SETSEL to pw67 by A wp=8 lp=8: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=11
+  C pw67 got WM_GETTEXT cap=11
+  C pw67 got EM_SETSEL wp=9 lp=9
+r89 C send EM_SETSEL to pw67 by A wp=9 lp=9: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=11
+  C pw67 got WM_GETTEXT cap=11
+  C pw67 got EM_SETSEL wp=a lp=a
+r89 C send EM_SETSEL to pw67 by A wp=10 lp=10: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=11
+  C pw67 got WM_GETTEXT cap=11
+  C pw67 got EM_SETSEL wp=a lp=a
+r89 C send EM_SETSEL to pw67 by A wp=11 lp=11: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=11
+  C pw67 got WM_GETTEXT cap=11
+  C pw67 got EM_SETSEL wp=a lp=a
+r89 C send EM_SETSEL to pw67 by A wp=12 lp=12: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=11
+  C pw67 got WM_GETTEXT cap=11
+  C pw67 got EM_SETSEL wp=a lp=a
+r89 C send EM_SETSEL to pw67 by A wp=13 lp=13: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=11
+  C pw67 got WM_GETTEXT cap=11
+  C pw67 got EM_SETSEL wp=a lp=a
+r89 C send EM_SETSEL to pw67 by A wp=20 lp=20: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=11
+  C pw67 got WM_GETTEXT cap=11
+  C pw67 got EM_SETSEL wp=a lp=a
+r89 C send EM_SETSEL to pw67 by A wp=21 lp=21: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=11
+  C pw67 got WM_GETTEXT cap=11
+  C pw67 got EM_SETSEL wp=a lp=a
+r89 C send EM_SETSEL to pw67 by A wp=22 lp=22: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=11
+  C pw67 got WM_GETTEXT cap=11
+  C pw67 got EM_SETSEL wp=a lp=a
+r89 C send EM_SETSEL to pw67 by A wp=23 lp=23: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=11
+  C pw67 got WM_GETTEXT cap=11
+  C pw67 got EM_SETSEL wp=a lp=a
+r89 C send EM_SETSEL to pw67 by A wp=24 lp=24: res=5
+  C pw67 got EM_SETSEL wp=0 lp=0
+r89 C send EM_SETSEL to pw67 by A wp=0 lp=0: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=11
+  C pw67 got WM_GETTEXT cap=11
+  C pw67 got EM_SETSEL wp=0 lp=3
+r89 C send EM_SETSEL to pw67 by A wp=0 lp=3: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=11
+  C pw67 got WM_GETTEXT cap=11
+  C pw67 got EM_SETSEL wp=3 lp=0
+r89 C send EM_SETSEL to pw67 by A wp=3 lp=0: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=11
+  C pw67 got WM_GETTEXT cap=11
+  C pw67 got EM_SETSEL wp=fffffffffffffffe lp=3
+r89 C send EM_SETSEL to pw67 by A wp=-2 lp=3: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=11
+  C pw67 got WM_GETTEXT cap=11
+  C pw67 got EM_SETSEL wp=3 lp=fffffffffffffffe
+r89 C send EM_SETSEL to pw67 by A wp=3 lp=-2: res=5
+  C pw67 got EM_SETSEL wp=fffffffffffffffe lp=fffffffffffffffe
+r89 C send EM_SETSEL to pw67 by A wp=-2 lp=-2: res=5
+  C pw67 got EM_SETSEL wp=0 lp=fffffffffffffffe
+r89 C send EM_SETSEL to pw67 by A wp=0 lp=-2: res=5
+  C pw67 got EM_SETSEL wp=fffffffffffffffe lp=0
+r89 C send EM_SETSEL to pw67 by A wp=-2 lp=0: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=11
+  C pw67 got WM_GETTEXT cap=11
+  C pw67 got EM_SETSEL wp=ffffffffffffffff lp=a
+r89 C send EM_SETSEL to pw67 by A wp=-1 lp=100: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=11
+  C pw67 got WM_GETTEXT cap=11
+  C pw67 got EM_SETSEL wp=a lp=ffffffffffffffff
+r89 C send EM_SETSEL to pw67 by A wp=100 lp=-1: res=5
+  C pa67 got EM_SETSEL wp=0 lp=ffffffffffffffff
+r89 C send EM_SETSEL to pa67 by W wp=0 lp=-1: res=5
+  C pa67 got EM_SETSEL wp=ffffffffffffffff lp=0
+r89 C send EM_SETSEL to pa67 by W wp=-1 lp=0: res=5
+  C pa67 got EM_SETSEL wp=ffffffffffffffff lp=ffffffffffffffff
+r89 C send EM_SETSEL to pa67 by W wp=-1 lp=-1: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=11
+  C pa67 got WM_GETTEXT cap=22
+  C pa67 got EM_SETSEL wp=ffffffffffffffff lp=3
+r89 C send EM_SETSEL to pa67 by W wp=-1 lp=3: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=11
+  C pa67 got WM_GETTEXT cap=22
+  C pa67 got EM_SETSEL wp=3 lp=ffffffffffffffff
+r89 C send EM_SETSEL to pa67 by W wp=3 lp=-1: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=11
+  C pa67 got WM_GETTEXT cap=22
+  C pa67 got EM_SETSEL wp=5 lp=2
+r89 C send EM_SETSEL to pa67 by W wp=5 lp=2: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=11
+  C pa67 got WM_GETTEXT cap=22
+  C pa67 got EM_SETSEL wp=2 lp=a
+r89 C send EM_SETSEL to pa67 by W wp=2 lp=100: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=11
+  C pa67 got WM_GETTEXT cap=22
+  C pa67 got EM_SETSEL wp=a lp=a
+r89 C send EM_SETSEL to pa67 by W wp=100 lp=200: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=11
+  C pa67 got WM_GETTEXT cap=22
+  C pa67 got EM_SETSEL wp=4 lp=4
+r89 C send EM_SETSEL to pa67 by W wp=4 lp=4: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=11
+  C pa67 got WM_GETTEXT cap=22
+  C pa67 got EM_SETSEL wp=5 lp=5
+r89 C send EM_SETSEL to pa67 by W wp=5 lp=5: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=11
+  C pa67 got WM_GETTEXT cap=22
+  C pa67 got EM_SETSEL wp=6 lp=6
+r89 C send EM_SETSEL to pa67 by W wp=6 lp=6: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=11
+  C pa67 got WM_GETTEXT cap=22
+  C pa67 got EM_SETSEL wp=7 lp=7
+r89 C send EM_SETSEL to pa67 by W wp=7 lp=7: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=11
+  C pa67 got WM_GETTEXT cap=22
+  C pa67 got EM_SETSEL wp=8 lp=8
+r89 C send EM_SETSEL to pa67 by W wp=8 lp=8: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=11
+  C pa67 got WM_GETTEXT cap=22
+  C pa67 got EM_SETSEL wp=9 lp=9
+r89 C send EM_SETSEL to pa67 by W wp=9 lp=9: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=11
+  C pa67 got WM_GETTEXT cap=22
+  C pa67 got EM_SETSEL wp=a lp=a
+r89 C send EM_SETSEL to pa67 by W wp=10 lp=10: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=11
+  C pa67 got WM_GETTEXT cap=22
+  C pa67 got EM_SETSEL wp=a lp=a
+r89 C send EM_SETSEL to pa67 by W wp=11 lp=11: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=11
+  C pa67 got WM_GETTEXT cap=22
+  C pa67 got EM_SETSEL wp=a lp=a
+r89 C send EM_SETSEL to pa67 by W wp=12 lp=12: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=11
+  C pa67 got WM_GETTEXT cap=22
+  C pa67 got EM_SETSEL wp=a lp=a
+r89 C send EM_SETSEL to pa67 by W wp=13 lp=13: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=11
+  C pa67 got WM_GETTEXT cap=22
+  C pa67 got EM_SETSEL wp=a lp=a
+r89 C send EM_SETSEL to pa67 by W wp=20 lp=20: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=11
+  C pa67 got WM_GETTEXT cap=22
+  C pa67 got EM_SETSEL wp=a lp=a
+r89 C send EM_SETSEL to pa67 by W wp=21 lp=21: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=11
+  C pa67 got WM_GETTEXT cap=22
+  C pa67 got EM_SETSEL wp=a lp=a
+r89 C send EM_SETSEL to pa67 by W wp=22 lp=22: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=11
+  C pa67 got WM_GETTEXT cap=22
+  C pa67 got EM_SETSEL wp=a lp=a
+r89 C send EM_SETSEL to pa67 by W wp=23 lp=23: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=11
+  C pa67 got WM_GETTEXT cap=22
+  C pa67 got EM_SETSEL wp=a lp=a
+r89 C send EM_SETSEL to pa67 by W wp=24 lp=24: res=5
+  C pa67 got EM_SETSEL wp=0 lp=0
+r89 C send EM_SETSEL to pa67 by W wp=0 lp=0: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=11
+  C pa67 got WM_GETTEXT cap=22
+  C pa67 got EM_SETSEL wp=0 lp=3
+r89 C send EM_SETSEL to pa67 by W wp=0 lp=3: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=11
+  C pa67 got WM_GETTEXT cap=22
+  C pa67 got EM_SETSEL wp=3 lp=0
+r89 C send EM_SETSEL to pa67 by W wp=3 lp=0: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=11
+  C pa67 got WM_GETTEXT cap=22
+  C pa67 got EM_SETSEL wp=fffffffffffffffe lp=3
+r89 C send EM_SETSEL to pa67 by W wp=-2 lp=3: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=11
+  C pa67 got WM_GETTEXT cap=22
+  C pa67 got EM_SETSEL wp=3 lp=fffffffffffffffe
+r89 C send EM_SETSEL to pa67 by W wp=3 lp=-2: res=5
+  C pa67 got EM_SETSEL wp=fffffffffffffffe lp=fffffffffffffffe
+r89 C send EM_SETSEL to pa67 by W wp=-2 lp=-2: res=5
+  C pa67 got EM_SETSEL wp=0 lp=fffffffffffffffe
+r89 C send EM_SETSEL to pa67 by W wp=0 lp=-2: res=5
+  C pa67 got EM_SETSEL wp=fffffffffffffffe lp=0
+r89 C send EM_SETSEL to pa67 by W wp=-2 lp=0: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=11
+  C pa67 got WM_GETTEXT cap=22
+  C pa67 got EM_SETSEL wp=ffffffffffffffff lp=a
+r89 C send EM_SETSEL to pa67 by W wp=-1 lp=100: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=11
+  C pa67 got WM_GETTEXT cap=22
+  C pa67 got EM_SETSEL wp=a lp=ffffffffffffffff
+r89 C send EM_SETSEL to pa67 by W wp=100 lp=-1: res=5
+  C pa67 got EM_SETSEL wp=0 lp=ffffffffffffffff
+r89 C send EM_SETSEL to pa67 by A wp=0 lp=-1: res=5
+  C pa67 got EM_SETSEL wp=ffffffffffffffff lp=0
+r89 C send EM_SETSEL to pa67 by A wp=-1 lp=0: res=5
+  C pa67 got EM_SETSEL wp=ffffffffffffffff lp=ffffffffffffffff
+r89 C send EM_SETSEL to pa67 by A wp=-1 lp=-1: res=5
+  C pa67 got EM_SETSEL wp=ffffffffffffffff lp=3
+r89 C send EM_SETSEL to pa67 by A wp=-1 lp=3: res=5
+  C pa67 got EM_SETSEL wp=3 lp=ffffffffffffffff
+r89 C send EM_SETSEL to pa67 by A wp=3 lp=-1: res=5
+  C pa67 got EM_SETSEL wp=5 lp=2
+r89 C send EM_SETSEL to pa67 by A wp=5 lp=2: res=5
+  C pa67 got EM_SETSEL wp=2 lp=64
+r89 C send EM_SETSEL to pa67 by A wp=2 lp=100: res=5
+  C pa67 got EM_SETSEL wp=64 lp=c8
+r89 C send EM_SETSEL to pa67 by A wp=100 lp=200: res=5
+  C pa67 got EM_SETSEL wp=4 lp=4
+r89 C send EM_SETSEL to pa67 by A wp=4 lp=4: res=5
+  C pa67 got EM_SETSEL wp=5 lp=5
+r89 C send EM_SETSEL to pa67 by A wp=5 lp=5: res=5
+  C pa67 got EM_SETSEL wp=6 lp=6
+r89 C send EM_SETSEL to pa67 by A wp=6 lp=6: res=5
+  C pa67 got EM_SETSEL wp=7 lp=7
+r89 C send EM_SETSEL to pa67 by A wp=7 lp=7: res=5
+  C pa67 got EM_SETSEL wp=8 lp=8
+r89 C send EM_SETSEL to pa67 by A wp=8 lp=8: res=5
+  C pa67 got EM_SETSEL wp=9 lp=9
+r89 C send EM_SETSEL to pa67 by A wp=9 lp=9: res=5
+  C pa67 got EM_SETSEL wp=a lp=a
+r89 C send EM_SETSEL to pa67 by A wp=10 lp=10: res=5
+  C pa67 got EM_SETSEL wp=b lp=b
+r89 C send EM_SETSEL to pa67 by A wp=11 lp=11: res=5
+  C pa67 got EM_SETSEL wp=c lp=c
+r89 C send EM_SETSEL to pa67 by A wp=12 lp=12: res=5
+  C pa67 got EM_SETSEL wp=d lp=d
+r89 C send EM_SETSEL to pa67 by A wp=13 lp=13: res=5
+  C pa67 got EM_SETSEL wp=14 lp=14
+r89 C send EM_SETSEL to pa67 by A wp=20 lp=20: res=5
+  C pa67 got EM_SETSEL wp=15 lp=15
+r89 C send EM_SETSEL to pa67 by A wp=21 lp=21: res=5
+  C pa67 got EM_SETSEL wp=16 lp=16
+r89 C send EM_SETSEL to pa67 by A wp=22 lp=22: res=5
+  C pa67 got EM_SETSEL wp=17 lp=17
+r89 C send EM_SETSEL to pa67 by A wp=23 lp=23: res=5
+  C pa67 got EM_SETSEL wp=18 lp=18
+r89 C send EM_SETSEL to pa67 by A wp=24 lp=24: res=5
+  C pa67 got EM_SETSEL wp=0 lp=0
+r89 C send EM_SETSEL to pa67 by A wp=0 lp=0: res=5
+  C pa67 got EM_SETSEL wp=0 lp=3
+r89 C send EM_SETSEL to pa67 by A wp=0 lp=3: res=5
+  C pa67 got EM_SETSEL wp=3 lp=0
+r89 C send EM_SETSEL to pa67 by A wp=3 lp=0: res=5
+  C pa67 got EM_SETSEL wp=fffffffffffffffe lp=3
+r89 C send EM_SETSEL to pa67 by A wp=-2 lp=3: res=5
+  C pa67 got EM_SETSEL wp=3 lp=fffffffffffffffe
+r89 C send EM_SETSEL to pa67 by A wp=3 lp=-2: res=5
+  C pa67 got EM_SETSEL wp=fffffffffffffffe lp=fffffffffffffffe
+r89 C send EM_SETSEL to pa67 by A wp=-2 lp=-2: res=5
+  C pa67 got EM_SETSEL wp=0 lp=fffffffffffffffe
+r89 C send EM_SETSEL to pa67 by A wp=0 lp=-2: res=5
+  C pa67 got EM_SETSEL wp=fffffffffffffffe lp=0
+r89 C send EM_SETSEL to pa67 by A wp=-2 lp=0: res=5
+  C pa67 got EM_SETSEL wp=ffffffffffffffff lp=64
+r89 C send EM_SETSEL to pa67 by A wp=-1 lp=100: res=5
+  C pa67 got EM_SETSEL wp=64 lp=ffffffffffffffff
+r89 C send EM_SETSEL to pa67 by A wp=100 lp=-1: res=5
+r89 C send EM_SETSEL to edw67 by W wp=0 lp=-1: res=1 sel=0..22
+r89 C send EM_SETSEL to edw67 by W wp=-1 lp=0: res=1 sel=5..5
+r89 C send EM_SETSEL to edw67 by W wp=-1 lp=-1: res=1 sel=5..5
+r89 C send EM_SETSEL to edw67 by W wp=-1 lp=3: res=1 sel=5..5
+r89 C send EM_SETSEL to edw67 by W wp=3 lp=-1: res=1 sel=3..22
+r89 C send EM_SETSEL to edw67 by W wp=5 lp=2: res=1 sel=2..5
+r89 C send EM_SETSEL to edw67 by W wp=2 lp=100: res=1 sel=2..22
+r89 C send EM_SETSEL to edw67 by W wp=100 lp=200: res=1 sel=22..22
+r89 C send EM_SETSEL to edw67 by W wp=4 lp=4: res=1 sel=4..4
+r89 C send EM_SETSEL to edw67 by W wp=5 lp=5: res=1 sel=5..5
+r89 C send EM_SETSEL to edw67 by W wp=6 lp=6: res=1 sel=6..6
+r89 C send EM_SETSEL to edw67 by W wp=7 lp=7: res=1 sel=7..7
+r89 C send EM_SETSEL to edw67 by W wp=8 lp=8: res=1 sel=8..8
+r89 C send EM_SETSEL to edw67 by W wp=9 lp=9: res=1 sel=9..9
+r89 C send EM_SETSEL to edw67 by W wp=10 lp=10: res=1 sel=10..10
+r89 C send EM_SETSEL to edw67 by W wp=11 lp=11: res=1 sel=11..11
+r89 C send EM_SETSEL to edw67 by W wp=12 lp=12: res=1 sel=12..12
+r89 C send EM_SETSEL to edw67 by W wp=13 lp=13: res=1 sel=13..13
+r89 C send EM_SETSEL to edw67 by W wp=20 lp=20: res=1 sel=20..20
+r89 C send EM_SETSEL to edw67 by W wp=21 lp=21: res=1 sel=21..21
+r89 C send EM_SETSEL to edw67 by W wp=22 lp=22: res=1 sel=22..22
+r89 C send EM_SETSEL to edw67 by W wp=23 lp=23: res=1 sel=22..22
+r89 C send EM_SETSEL to edw67 by W wp=24 lp=24: res=1 sel=22..22
+r89 C send EM_SETSEL to edw67 by W wp=0 lp=0: res=1 sel=0..0
+r89 C send EM_SETSEL to edw67 by W wp=0 lp=3: res=1 sel=0..3
+r89 C send EM_SETSEL to edw67 by W wp=3 lp=0: res=1 sel=0..3
+r89 C send EM_SETSEL to edw67 by W wp=-2 lp=3: res=1 sel=3..22
+r89 C send EM_SETSEL to edw67 by W wp=3 lp=-2: res=1 sel=3..22
+r89 C send EM_SETSEL to edw67 by W wp=-2 lp=-2: res=1 sel=22..22
+r89 C send EM_SETSEL to edw67 by W wp=0 lp=-2: res=1 sel=0..22
+r89 C send EM_SETSEL to edw67 by W wp=-2 lp=0: res=1 sel=0..22
+r89 C send EM_SETSEL to edw67 by W wp=-1 lp=100: res=1 sel=5..5
+r89 C send EM_SETSEL to edw67 by W wp=100 lp=-1: res=1 sel=22..22
+r89 C send EM_SETSEL to edw67 by A wp=0 lp=-1: res=1 sel=0..22
+r89 C send EM_SETSEL to edw67 by A wp=-1 lp=0: res=1 sel=5..5
+r89 C send EM_SETSEL to edw67 by A wp=-1 lp=-1: res=1 sel=5..5
+r89 C send EM_SETSEL to edw67 by A wp=-1 lp=3: res=1 sel=5..5
+r89 C send EM_SETSEL to edw67 by A wp=3 lp=-1: res=1 sel=3..22
+r89 C send EM_SETSEL to edw67 by A wp=5 lp=2: res=1 sel=2..5
+r89 C send EM_SETSEL to edw67 by A wp=2 lp=100: res=1 sel=2..22
+r89 C send EM_SETSEL to edw67 by A wp=100 lp=200: res=1 sel=22..22
+r89 C send EM_SETSEL to edw67 by A wp=4 lp=4: res=1 sel=4..4
+r89 C send EM_SETSEL to edw67 by A wp=5 lp=5: res=1 sel=5..5
+r89 C send EM_SETSEL to edw67 by A wp=6 lp=6: res=1 sel=6..6
+r89 C send EM_SETSEL to edw67 by A wp=7 lp=7: res=1 sel=7..7
+r89 C send EM_SETSEL to edw67 by A wp=8 lp=8: res=1 sel=8..8
+r89 C send EM_SETSEL to edw67 by A wp=9 lp=9: res=1 sel=9..9
+r89 C send EM_SETSEL to edw67 by A wp=10 lp=10: res=1 sel=10..10
+r89 C send EM_SETSEL to edw67 by A wp=11 lp=11: res=1 sel=11..11
+r89 C send EM_SETSEL to edw67 by A wp=12 lp=12: res=1 sel=12..12
+r89 C send EM_SETSEL to edw67 by A wp=13 lp=13: res=1 sel=13..13
+r89 C send EM_SETSEL to edw67 by A wp=20 lp=20: res=1 sel=20..20
+r89 C send EM_SETSEL to edw67 by A wp=21 lp=21: res=1 sel=21..21
+r89 C send EM_SETSEL to edw67 by A wp=22 lp=22: res=1 sel=22..22
+r89 C send EM_SETSEL to edw67 by A wp=23 lp=23: res=1 sel=22..22
+r89 C send EM_SETSEL to edw67 by A wp=24 lp=24: res=1 sel=22..22
+r89 C send EM_SETSEL to edw67 by A wp=0 lp=0: res=1 sel=0..0
+r89 C send EM_SETSEL to edw67 by A wp=0 lp=3: res=1 sel=0..3
+r89 C send EM_SETSEL to edw67 by A wp=3 lp=0: res=1 sel=0..3
+r89 C send EM_SETSEL to edw67 by A wp=-2 lp=3: res=1 sel=3..22
+r89 C send EM_SETSEL to edw67 by A wp=3 lp=-2: res=1 sel=3..22
+r89 C send EM_SETSEL to edw67 by A wp=-2 lp=-2: res=1 sel=22..22
+r89 C send EM_SETSEL to edw67 by A wp=0 lp=-2: res=1 sel=0..22
+r89 C send EM_SETSEL to edw67 by A wp=-2 lp=0: res=1 sel=0..22
+r89 C send EM_SETSEL to edw67 by A wp=-1 lp=100: res=1 sel=5..5
+r89 C send EM_SETSEL to edw67 by A wp=100 lp=-1: res=1 sel=22..22
+r89 C send EM_SETSEL to eda67 by W wp=0 lp=-1: res=1 sel=0..22
+r89 C send EM_SETSEL to eda67 by W wp=-1 lp=0: res=1 sel=5..5
+r89 C send EM_SETSEL to eda67 by W wp=-1 lp=-1: res=1 sel=5..5
+r89 C send EM_SETSEL to eda67 by W wp=-1 lp=3: res=1 sel=5..5
+r89 C send EM_SETSEL to eda67 by W wp=3 lp=-1: res=1 sel=3..22
+r89 C send EM_SETSEL to eda67 by W wp=5 lp=2: res=1 sel=2..5
+r89 C send EM_SETSEL to eda67 by W wp=2 lp=100: res=1 sel=2..22
+r89 C send EM_SETSEL to eda67 by W wp=100 lp=200: res=1 sel=22..22
+r89 C send EM_SETSEL to eda67 by W wp=4 lp=4: res=1 sel=4..4
+r89 C send EM_SETSEL to eda67 by W wp=5 lp=5: res=1 sel=5..5
+r89 C send EM_SETSEL to eda67 by W wp=6 lp=6: res=1 sel=6..6
+r89 C send EM_SETSEL to eda67 by W wp=7 lp=7: res=1 sel=7..7
+r89 C send EM_SETSEL to eda67 by W wp=8 lp=8: res=1 sel=8..8
+r89 C send EM_SETSEL to eda67 by W wp=9 lp=9: res=1 sel=9..9
+r89 C send EM_SETSEL to eda67 by W wp=10 lp=10: res=1 sel=10..10
+r89 C send EM_SETSEL to eda67 by W wp=11 lp=11: res=1 sel=11..11
+r89 C send EM_SETSEL to eda67 by W wp=12 lp=12: res=1 sel=12..12
+r89 C send EM_SETSEL to eda67 by W wp=13 lp=13: res=1 sel=13..13
+r89 C send EM_SETSEL to eda67 by W wp=20 lp=20: res=1 sel=20..20
+r89 C send EM_SETSEL to eda67 by W wp=21 lp=21: res=1 sel=21..21
+r89 C send EM_SETSEL to eda67 by W wp=22 lp=22: res=1 sel=22..22
+r89 C send EM_SETSEL to eda67 by W wp=23 lp=23: res=1 sel=22..22
+r89 C send EM_SETSEL to eda67 by W wp=24 lp=24: res=1 sel=22..22
+r89 C send EM_SETSEL to eda67 by W wp=0 lp=0: res=1 sel=0..0
+r89 C send EM_SETSEL to eda67 by W wp=0 lp=3: res=1 sel=0..3
+r89 C send EM_SETSEL to eda67 by W wp=3 lp=0: res=1 sel=0..3
+r89 C send EM_SETSEL to eda67 by W wp=-2 lp=3: res=1 sel=3..22
+r89 C send EM_SETSEL to eda67 by W wp=3 lp=-2: res=1 sel=3..22
+r89 C send EM_SETSEL to eda67 by W wp=-2 lp=-2: res=1 sel=22..22
+r89 C send EM_SETSEL to eda67 by W wp=0 lp=-2: res=1 sel=0..22
+r89 C send EM_SETSEL to eda67 by W wp=-2 lp=0: res=1 sel=0..22
+r89 C send EM_SETSEL to eda67 by W wp=-1 lp=100: res=1 sel=5..5
+r89 C send EM_SETSEL to eda67 by W wp=100 lp=-1: res=1 sel=22..22
+r89 C send EM_SETSEL to eda67 by A wp=0 lp=-1: res=1 sel=0..22
+r89 C send EM_SETSEL to eda67 by A wp=-1 lp=0: res=1 sel=5..5
+r89 C send EM_SETSEL to eda67 by A wp=-1 lp=-1: res=1 sel=5..5
+r89 C send EM_SETSEL to eda67 by A wp=-1 lp=3: res=1 sel=5..5
+r89 C send EM_SETSEL to eda67 by A wp=3 lp=-1: res=1 sel=3..22
+r89 C send EM_SETSEL to eda67 by A wp=5 lp=2: res=1 sel=2..5
+r89 C send EM_SETSEL to eda67 by A wp=2 lp=100: res=1 sel=2..22
+r89 C send EM_SETSEL to eda67 by A wp=100 lp=200: res=1 sel=22..22
+r89 C send EM_SETSEL to eda67 by A wp=4 lp=4: res=1 sel=4..4
+r89 C send EM_SETSEL to eda67 by A wp=5 lp=5: res=1 sel=5..5
+r89 C send EM_SETSEL to eda67 by A wp=6 lp=6: res=1 sel=6..6
+r89 C send EM_SETSEL to eda67 by A wp=7 lp=7: res=1 sel=7..7
+r89 C send EM_SETSEL to eda67 by A wp=8 lp=8: res=1 sel=8..8
+r89 C send EM_SETSEL to eda67 by A wp=9 lp=9: res=1 sel=9..9
+r89 C send EM_SETSEL to eda67 by A wp=10 lp=10: res=1 sel=10..10
+r89 C send EM_SETSEL to eda67 by A wp=11 lp=11: res=1 sel=11..11
+r89 C send EM_SETSEL to eda67 by A wp=12 lp=12: res=1 sel=12..12
+r89 C send EM_SETSEL to eda67 by A wp=13 lp=13: res=1 sel=13..13
+r89 C send EM_SETSEL to eda67 by A wp=20 lp=20: res=1 sel=20..20
+r89 C send EM_SETSEL to eda67 by A wp=21 lp=21: res=1 sel=21..21
+r89 C send EM_SETSEL to eda67 by A wp=22 lp=22: res=1 sel=22..22
+r89 C send EM_SETSEL to eda67 by A wp=23 lp=23: res=1 sel=22..22
+r89 C send EM_SETSEL to eda67 by A wp=24 lp=24: res=1 sel=22..22
+r89 C send EM_SETSEL to eda67 by A wp=0 lp=0: res=1 sel=0..0
+r89 C send EM_SETSEL to eda67 by A wp=0 lp=3: res=1 sel=0..3
+r89 C send EM_SETSEL to eda67 by A wp=3 lp=0: res=1 sel=0..3
+r89 C send EM_SETSEL to eda67 by A wp=-2 lp=3: res=1 sel=3..22
+r89 C send EM_SETSEL to eda67 by A wp=3 lp=-2: res=1 sel=3..22
+r89 C send EM_SETSEL to eda67 by A wp=-2 lp=-2: res=1 sel=22..22
+r89 C send EM_SETSEL to eda67 by A wp=0 lp=-2: res=1 sel=0..22
+r89 C send EM_SETSEL to eda67 by A wp=-2 lp=0: res=1 sel=0..22
+r89 C send EM_SETSEL to eda67 by A wp=-1 lp=100: res=1 sel=5..5
+r89 C send EM_SETSEL to eda67 by A wp=100 lp=-1: res=1 sel=22..22
+r67 C fill 1 acp=1252 wlen=7 alen=7 a="Caf\xe9 \xe0\xfc" edit alen=16
+r89 C fill 1 text 1
+  C pw67 got EM_SETSEL wp=0 lp=ffffffffffffffff
+r89 C send EM_SETSEL to pw67 by W wp=0 lp=-1: res=5
+  C pw67 got EM_SETSEL wp=ffffffffffffffff lp=0
+r89 C send EM_SETSEL to pw67 by W wp=-1 lp=0: res=5
+  C pw67 got EM_SETSEL wp=ffffffffffffffff lp=ffffffffffffffff
+r89 C send EM_SETSEL to pw67 by W wp=-1 lp=-1: res=5
+  C pw67 got EM_SETSEL wp=ffffffffffffffff lp=3
+r89 C send EM_SETSEL to pw67 by W wp=-1 lp=3: res=5
+  C pw67 got EM_SETSEL wp=3 lp=ffffffffffffffff
+r89 C send EM_SETSEL to pw67 by W wp=3 lp=-1: res=5
+  C pw67 got EM_SETSEL wp=5 lp=2
+r89 C send EM_SETSEL to pw67 by W wp=5 lp=2: res=5
+  C pw67 got EM_SETSEL wp=2 lp=64
+r89 C send EM_SETSEL to pw67 by W wp=2 lp=100: res=5
+  C pw67 got EM_SETSEL wp=64 lp=c8
+r89 C send EM_SETSEL to pw67 by W wp=100 lp=200: res=5
+  C pw67 got EM_SETSEL wp=4 lp=4
+r89 C send EM_SETSEL to pw67 by W wp=4 lp=4: res=5
+  C pw67 got EM_SETSEL wp=5 lp=5
+r89 C send EM_SETSEL to pw67 by W wp=5 lp=5: res=5
+  C pw67 got EM_SETSEL wp=6 lp=6
+r89 C send EM_SETSEL to pw67 by W wp=6 lp=6: res=5
+  C pw67 got EM_SETSEL wp=7 lp=7
+r89 C send EM_SETSEL to pw67 by W wp=7 lp=7: res=5
+  C pw67 got EM_SETSEL wp=8 lp=8
+r89 C send EM_SETSEL to pw67 by W wp=8 lp=8: res=5
+  C pw67 got EM_SETSEL wp=9 lp=9
+r89 C send EM_SETSEL to pw67 by W wp=9 lp=9: res=5
+  C pw67 got EM_SETSEL wp=a lp=a
+r89 C send EM_SETSEL to pw67 by W wp=10 lp=10: res=5
+  C pw67 got EM_SETSEL wp=b lp=b
+r89 C send EM_SETSEL to pw67 by W wp=11 lp=11: res=5
+  C pw67 got EM_SETSEL wp=c lp=c
+r89 C send EM_SETSEL to pw67 by W wp=12 lp=12: res=5
+  C pw67 got EM_SETSEL wp=d lp=d
+r89 C send EM_SETSEL to pw67 by W wp=13 lp=13: res=5
+  C pw67 got EM_SETSEL wp=14 lp=14
+r89 C send EM_SETSEL to pw67 by W wp=20 lp=20: res=5
+  C pw67 got EM_SETSEL wp=15 lp=15
+r89 C send EM_SETSEL to pw67 by W wp=21 lp=21: res=5
+  C pw67 got EM_SETSEL wp=16 lp=16
+r89 C send EM_SETSEL to pw67 by W wp=22 lp=22: res=5
+  C pw67 got EM_SETSEL wp=17 lp=17
+r89 C send EM_SETSEL to pw67 by W wp=23 lp=23: res=5
+  C pw67 got EM_SETSEL wp=18 lp=18
+r89 C send EM_SETSEL to pw67 by W wp=24 lp=24: res=5
+  C pw67 got EM_SETSEL wp=0 lp=0
+r89 C send EM_SETSEL to pw67 by W wp=0 lp=0: res=5
+  C pw67 got EM_SETSEL wp=0 lp=3
+r89 C send EM_SETSEL to pw67 by W wp=0 lp=3: res=5
+  C pw67 got EM_SETSEL wp=3 lp=0
+r89 C send EM_SETSEL to pw67 by W wp=3 lp=0: res=5
+  C pw67 got EM_SETSEL wp=fffffffffffffffe lp=3
+r89 C send EM_SETSEL to pw67 by W wp=-2 lp=3: res=5
+  C pw67 got EM_SETSEL wp=3 lp=fffffffffffffffe
+r89 C send EM_SETSEL to pw67 by W wp=3 lp=-2: res=5
+  C pw67 got EM_SETSEL wp=fffffffffffffffe lp=fffffffffffffffe
+r89 C send EM_SETSEL to pw67 by W wp=-2 lp=-2: res=5
+  C pw67 got EM_SETSEL wp=0 lp=fffffffffffffffe
+r89 C send EM_SETSEL to pw67 by W wp=0 lp=-2: res=5
+  C pw67 got EM_SETSEL wp=fffffffffffffffe lp=0
+r89 C send EM_SETSEL to pw67 by W wp=-2 lp=0: res=5
+  C pw67 got EM_SETSEL wp=ffffffffffffffff lp=64
+r89 C send EM_SETSEL to pw67 by W wp=-1 lp=100: res=5
+  C pw67 got EM_SETSEL wp=64 lp=ffffffffffffffff
+r89 C send EM_SETSEL to pw67 by W wp=100 lp=-1: res=5
+  C pw67 got EM_SETSEL wp=0 lp=ffffffffffffffff
+r89 C send EM_SETSEL to pw67 by A wp=0 lp=-1: res=5
+  C pw67 got EM_SETSEL wp=ffffffffffffffff lp=0
+r89 C send EM_SETSEL to pw67 by A wp=-1 lp=0: res=5
+  C pw67 got EM_SETSEL wp=ffffffffffffffff lp=ffffffffffffffff
+r89 C send EM_SETSEL to pw67 by A wp=-1 lp=-1: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=8
+  C pw67 got WM_GETTEXT cap=8
+  C pw67 got EM_SETSEL wp=ffffffffffffffff lp=3
+r89 C send EM_SETSEL to pw67 by A wp=-1 lp=3: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=8
+  C pw67 got WM_GETTEXT cap=8
+  C pw67 got EM_SETSEL wp=3 lp=ffffffffffffffff
+r89 C send EM_SETSEL to pw67 by A wp=3 lp=-1: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=8
+  C pw67 got WM_GETTEXT cap=8
+  C pw67 got EM_SETSEL wp=5 lp=2
+r89 C send EM_SETSEL to pw67 by A wp=5 lp=2: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=8
+  C pw67 got WM_GETTEXT cap=8
+  C pw67 got EM_SETSEL wp=2 lp=7
+r89 C send EM_SETSEL to pw67 by A wp=2 lp=100: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=8
+  C pw67 got WM_GETTEXT cap=8
+  C pw67 got EM_SETSEL wp=7 lp=7
+r89 C send EM_SETSEL to pw67 by A wp=100 lp=200: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=8
+  C pw67 got WM_GETTEXT cap=8
+  C pw67 got EM_SETSEL wp=4 lp=4
+r89 C send EM_SETSEL to pw67 by A wp=4 lp=4: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=8
+  C pw67 got WM_GETTEXT cap=8
+  C pw67 got EM_SETSEL wp=5 lp=5
+r89 C send EM_SETSEL to pw67 by A wp=5 lp=5: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=8
+  C pw67 got WM_GETTEXT cap=8
+  C pw67 got EM_SETSEL wp=6 lp=6
+r89 C send EM_SETSEL to pw67 by A wp=6 lp=6: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=8
+  C pw67 got WM_GETTEXT cap=8
+  C pw67 got EM_SETSEL wp=7 lp=7
+r89 C send EM_SETSEL to pw67 by A wp=7 lp=7: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=8
+  C pw67 got WM_GETTEXT cap=8
+  C pw67 got EM_SETSEL wp=7 lp=7
+r89 C send EM_SETSEL to pw67 by A wp=8 lp=8: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=8
+  C pw67 got WM_GETTEXT cap=8
+  C pw67 got EM_SETSEL wp=7 lp=7
+r89 C send EM_SETSEL to pw67 by A wp=9 lp=9: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=8
+  C pw67 got WM_GETTEXT cap=8
+  C pw67 got EM_SETSEL wp=7 lp=7
+r89 C send EM_SETSEL to pw67 by A wp=10 lp=10: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=8
+  C pw67 got WM_GETTEXT cap=8
+  C pw67 got EM_SETSEL wp=7 lp=7
+r89 C send EM_SETSEL to pw67 by A wp=11 lp=11: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=8
+  C pw67 got WM_GETTEXT cap=8
+  C pw67 got EM_SETSEL wp=7 lp=7
+r89 C send EM_SETSEL to pw67 by A wp=12 lp=12: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=8
+  C pw67 got WM_GETTEXT cap=8
+  C pw67 got EM_SETSEL wp=7 lp=7
+r89 C send EM_SETSEL to pw67 by A wp=13 lp=13: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=8
+  C pw67 got WM_GETTEXT cap=8
+  C pw67 got EM_SETSEL wp=7 lp=7
+r89 C send EM_SETSEL to pw67 by A wp=20 lp=20: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=8
+  C pw67 got WM_GETTEXT cap=8
+  C pw67 got EM_SETSEL wp=7 lp=7
+r89 C send EM_SETSEL to pw67 by A wp=21 lp=21: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=8
+  C pw67 got WM_GETTEXT cap=8
+  C pw67 got EM_SETSEL wp=7 lp=7
+r89 C send EM_SETSEL to pw67 by A wp=22 lp=22: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=8
+  C pw67 got WM_GETTEXT cap=8
+  C pw67 got EM_SETSEL wp=7 lp=7
+r89 C send EM_SETSEL to pw67 by A wp=23 lp=23: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=8
+  C pw67 got WM_GETTEXT cap=8
+  C pw67 got EM_SETSEL wp=7 lp=7
+r89 C send EM_SETSEL to pw67 by A wp=24 lp=24: res=5
+  C pw67 got EM_SETSEL wp=0 lp=0
+r89 C send EM_SETSEL to pw67 by A wp=0 lp=0: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=8
+  C pw67 got WM_GETTEXT cap=8
+  C pw67 got EM_SETSEL wp=0 lp=3
+r89 C send EM_SETSEL to pw67 by A wp=0 lp=3: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=8
+  C pw67 got WM_GETTEXT cap=8
+  C pw67 got EM_SETSEL wp=3 lp=0
+r89 C send EM_SETSEL to pw67 by A wp=3 lp=0: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=8
+  C pw67 got WM_GETTEXT cap=8
+  C pw67 got EM_SETSEL wp=fffffffffffffffe lp=3
+r89 C send EM_SETSEL to pw67 by A wp=-2 lp=3: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=8
+  C pw67 got WM_GETTEXT cap=8
+  C pw67 got EM_SETSEL wp=3 lp=fffffffffffffffe
+r89 C send EM_SETSEL to pw67 by A wp=3 lp=-2: res=5
+  C pw67 got EM_SETSEL wp=fffffffffffffffe lp=fffffffffffffffe
+r89 C send EM_SETSEL to pw67 by A wp=-2 lp=-2: res=5
+  C pw67 got EM_SETSEL wp=0 lp=fffffffffffffffe
+r89 C send EM_SETSEL to pw67 by A wp=0 lp=-2: res=5
+  C pw67 got EM_SETSEL wp=fffffffffffffffe lp=0
+r89 C send EM_SETSEL to pw67 by A wp=-2 lp=0: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=8
+  C pw67 got WM_GETTEXT cap=8
+  C pw67 got EM_SETSEL wp=ffffffffffffffff lp=7
+r89 C send EM_SETSEL to pw67 by A wp=-1 lp=100: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=8
+  C pw67 got WM_GETTEXT cap=8
+  C pw67 got EM_SETSEL wp=7 lp=ffffffffffffffff
+r89 C send EM_SETSEL to pw67 by A wp=100 lp=-1: res=5
+  C pa67 got EM_SETSEL wp=0 lp=ffffffffffffffff
+r89 C send EM_SETSEL to pa67 by W wp=0 lp=-1: res=5
+  C pa67 got EM_SETSEL wp=ffffffffffffffff lp=0
+r89 C send EM_SETSEL to pa67 by W wp=-1 lp=0: res=5
+  C pa67 got EM_SETSEL wp=ffffffffffffffff lp=ffffffffffffffff
+r89 C send EM_SETSEL to pa67 by W wp=-1 lp=-1: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=8
+  C pa67 got WM_GETTEXT cap=16
+  C pa67 got EM_SETSEL wp=ffffffffffffffff lp=3
+r89 C send EM_SETSEL to pa67 by W wp=-1 lp=3: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=8
+  C pa67 got WM_GETTEXT cap=16
+  C pa67 got EM_SETSEL wp=3 lp=ffffffffffffffff
+r89 C send EM_SETSEL to pa67 by W wp=3 lp=-1: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=8
+  C pa67 got WM_GETTEXT cap=16
+  C pa67 got EM_SETSEL wp=5 lp=2
+r89 C send EM_SETSEL to pa67 by W wp=5 lp=2: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=8
+  C pa67 got WM_GETTEXT cap=16
+  C pa67 got EM_SETSEL wp=2 lp=7
+r89 C send EM_SETSEL to pa67 by W wp=2 lp=100: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=8
+  C pa67 got WM_GETTEXT cap=16
+  C pa67 got EM_SETSEL wp=7 lp=7
+r89 C send EM_SETSEL to pa67 by W wp=100 lp=200: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=8
+  C pa67 got WM_GETTEXT cap=16
+  C pa67 got EM_SETSEL wp=4 lp=4
+r89 C send EM_SETSEL to pa67 by W wp=4 lp=4: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=8
+  C pa67 got WM_GETTEXT cap=16
+  C pa67 got EM_SETSEL wp=5 lp=5
+r89 C send EM_SETSEL to pa67 by W wp=5 lp=5: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=8
+  C pa67 got WM_GETTEXT cap=16
+  C pa67 got EM_SETSEL wp=6 lp=6
+r89 C send EM_SETSEL to pa67 by W wp=6 lp=6: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=8
+  C pa67 got WM_GETTEXT cap=16
+  C pa67 got EM_SETSEL wp=7 lp=7
+r89 C send EM_SETSEL to pa67 by W wp=7 lp=7: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=8
+  C pa67 got WM_GETTEXT cap=16
+  C pa67 got EM_SETSEL wp=7 lp=7
+r89 C send EM_SETSEL to pa67 by W wp=8 lp=8: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=8
+  C pa67 got WM_GETTEXT cap=16
+  C pa67 got EM_SETSEL wp=7 lp=7
+r89 C send EM_SETSEL to pa67 by W wp=9 lp=9: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=8
+  C pa67 got WM_GETTEXT cap=16
+  C pa67 got EM_SETSEL wp=7 lp=7
+r89 C send EM_SETSEL to pa67 by W wp=10 lp=10: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=8
+  C pa67 got WM_GETTEXT cap=16
+  C pa67 got EM_SETSEL wp=7 lp=7
+r89 C send EM_SETSEL to pa67 by W wp=11 lp=11: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=8
+  C pa67 got WM_GETTEXT cap=16
+  C pa67 got EM_SETSEL wp=7 lp=7
+r89 C send EM_SETSEL to pa67 by W wp=12 lp=12: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=8
+  C pa67 got WM_GETTEXT cap=16
+  C pa67 got EM_SETSEL wp=7 lp=7
+r89 C send EM_SETSEL to pa67 by W wp=13 lp=13: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=8
+  C pa67 got WM_GETTEXT cap=16
+  C pa67 got EM_SETSEL wp=7 lp=7
+r89 C send EM_SETSEL to pa67 by W wp=20 lp=20: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=8
+  C pa67 got WM_GETTEXT cap=16
+  C pa67 got EM_SETSEL wp=7 lp=7
+r89 C send EM_SETSEL to pa67 by W wp=21 lp=21: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=8
+  C pa67 got WM_GETTEXT cap=16
+  C pa67 got EM_SETSEL wp=7 lp=7
+r89 C send EM_SETSEL to pa67 by W wp=22 lp=22: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=8
+  C pa67 got WM_GETTEXT cap=16
+  C pa67 got EM_SETSEL wp=7 lp=7
+r89 C send EM_SETSEL to pa67 by W wp=23 lp=23: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=8
+  C pa67 got WM_GETTEXT cap=16
+  C pa67 got EM_SETSEL wp=7 lp=7
+r89 C send EM_SETSEL to pa67 by W wp=24 lp=24: res=5
+  C pa67 got EM_SETSEL wp=0 lp=0
+r89 C send EM_SETSEL to pa67 by W wp=0 lp=0: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=8
+  C pa67 got WM_GETTEXT cap=16
+  C pa67 got EM_SETSEL wp=0 lp=3
+r89 C send EM_SETSEL to pa67 by W wp=0 lp=3: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=8
+  C pa67 got WM_GETTEXT cap=16
+  C pa67 got EM_SETSEL wp=3 lp=0
+r89 C send EM_SETSEL to pa67 by W wp=3 lp=0: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=8
+  C pa67 got WM_GETTEXT cap=16
+  C pa67 got EM_SETSEL wp=fffffffffffffffe lp=3
+r89 C send EM_SETSEL to pa67 by W wp=-2 lp=3: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=8
+  C pa67 got WM_GETTEXT cap=16
+  C pa67 got EM_SETSEL wp=3 lp=fffffffffffffffe
+r89 C send EM_SETSEL to pa67 by W wp=3 lp=-2: res=5
+  C pa67 got EM_SETSEL wp=fffffffffffffffe lp=fffffffffffffffe
+r89 C send EM_SETSEL to pa67 by W wp=-2 lp=-2: res=5
+  C pa67 got EM_SETSEL wp=0 lp=fffffffffffffffe
+r89 C send EM_SETSEL to pa67 by W wp=0 lp=-2: res=5
+  C pa67 got EM_SETSEL wp=fffffffffffffffe lp=0
+r89 C send EM_SETSEL to pa67 by W wp=-2 lp=0: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=8
+  C pa67 got WM_GETTEXT cap=16
+  C pa67 got EM_SETSEL wp=ffffffffffffffff lp=7
+r89 C send EM_SETSEL to pa67 by W wp=-1 lp=100: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=8
+  C pa67 got WM_GETTEXT cap=16
+  C pa67 got EM_SETSEL wp=7 lp=ffffffffffffffff
+r89 C send EM_SETSEL to pa67 by W wp=100 lp=-1: res=5
+  C pa67 got EM_SETSEL wp=0 lp=ffffffffffffffff
+r89 C send EM_SETSEL to pa67 by A wp=0 lp=-1: res=5
+  C pa67 got EM_SETSEL wp=ffffffffffffffff lp=0
+r89 C send EM_SETSEL to pa67 by A wp=-1 lp=0: res=5
+  C pa67 got EM_SETSEL wp=ffffffffffffffff lp=ffffffffffffffff
+r89 C send EM_SETSEL to pa67 by A wp=-1 lp=-1: res=5
+  C pa67 got EM_SETSEL wp=ffffffffffffffff lp=3
+r89 C send EM_SETSEL to pa67 by A wp=-1 lp=3: res=5
+  C pa67 got EM_SETSEL wp=3 lp=ffffffffffffffff
+r89 C send EM_SETSEL to pa67 by A wp=3 lp=-1: res=5
+  C pa67 got EM_SETSEL wp=5 lp=2
+r89 C send EM_SETSEL to pa67 by A wp=5 lp=2: res=5
+  C pa67 got EM_SETSEL wp=2 lp=64
+r89 C send EM_SETSEL to pa67 by A wp=2 lp=100: res=5
+  C pa67 got EM_SETSEL wp=64 lp=c8
+r89 C send EM_SETSEL to pa67 by A wp=100 lp=200: res=5
+  C pa67 got EM_SETSEL wp=4 lp=4
+r89 C send EM_SETSEL to pa67 by A wp=4 lp=4: res=5
+  C pa67 got EM_SETSEL wp=5 lp=5
+r89 C send EM_SETSEL to pa67 by A wp=5 lp=5: res=5
+  C pa67 got EM_SETSEL wp=6 lp=6
+r89 C send EM_SETSEL to pa67 by A wp=6 lp=6: res=5
+  C pa67 got EM_SETSEL wp=7 lp=7
+r89 C send EM_SETSEL to pa67 by A wp=7 lp=7: res=5
+  C pa67 got EM_SETSEL wp=8 lp=8
+r89 C send EM_SETSEL to pa67 by A wp=8 lp=8: res=5
+  C pa67 got EM_SETSEL wp=9 lp=9
+r89 C send EM_SETSEL to pa67 by A wp=9 lp=9: res=5
+  C pa67 got EM_SETSEL wp=a lp=a
+r89 C send EM_SETSEL to pa67 by A wp=10 lp=10: res=5
+  C pa67 got EM_SETSEL wp=b lp=b
+r89 C send EM_SETSEL to pa67 by A wp=11 lp=11: res=5
+  C pa67 got EM_SETSEL wp=c lp=c
+r89 C send EM_SETSEL to pa67 by A wp=12 lp=12: res=5
+  C pa67 got EM_SETSEL wp=d lp=d
+r89 C send EM_SETSEL to pa67 by A wp=13 lp=13: res=5
+  C pa67 got EM_SETSEL wp=14 lp=14
+r89 C send EM_SETSEL to pa67 by A wp=20 lp=20: res=5
+  C pa67 got EM_SETSEL wp=15 lp=15
+r89 C send EM_SETSEL to pa67 by A wp=21 lp=21: res=5
+  C pa67 got EM_SETSEL wp=16 lp=16
+r89 C send EM_SETSEL to pa67 by A wp=22 lp=22: res=5
+  C pa67 got EM_SETSEL wp=17 lp=17
+r89 C send EM_SETSEL to pa67 by A wp=23 lp=23: res=5
+  C pa67 got EM_SETSEL wp=18 lp=18
+r89 C send EM_SETSEL to pa67 by A wp=24 lp=24: res=5
+  C pa67 got EM_SETSEL wp=0 lp=0
+r89 C send EM_SETSEL to pa67 by A wp=0 lp=0: res=5
+  C pa67 got EM_SETSEL wp=0 lp=3
+r89 C send EM_SETSEL to pa67 by A wp=0 lp=3: res=5
+  C pa67 got EM_SETSEL wp=3 lp=0
+r89 C send EM_SETSEL to pa67 by A wp=3 lp=0: res=5
+  C pa67 got EM_SETSEL wp=fffffffffffffffe lp=3
+r89 C send EM_SETSEL to pa67 by A wp=-2 lp=3: res=5
+  C pa67 got EM_SETSEL wp=3 lp=fffffffffffffffe
+r89 C send EM_SETSEL to pa67 by A wp=3 lp=-2: res=5
+  C pa67 got EM_SETSEL wp=fffffffffffffffe lp=fffffffffffffffe
+r89 C send EM_SETSEL to pa67 by A wp=-2 lp=-2: res=5
+  C pa67 got EM_SETSEL wp=0 lp=fffffffffffffffe
+r89 C send EM_SETSEL to pa67 by A wp=0 lp=-2: res=5
+  C pa67 got EM_SETSEL wp=fffffffffffffffe lp=0
+r89 C send EM_SETSEL to pa67 by A wp=-2 lp=0: res=5
+  C pa67 got EM_SETSEL wp=ffffffffffffffff lp=64
+r89 C send EM_SETSEL to pa67 by A wp=-1 lp=100: res=5
+  C pa67 got EM_SETSEL wp=64 lp=ffffffffffffffff
+r89 C send EM_SETSEL to pa67 by A wp=100 lp=-1: res=5
+r89 C send EM_SETSEL to edw67 by W wp=0 lp=-1: res=1 sel=0..16
+r89 C send EM_SETSEL to edw67 by W wp=-1 lp=0: res=1 sel=5..5
+r89 C send EM_SETSEL to edw67 by W wp=-1 lp=-1: res=1 sel=5..5
+r89 C send EM_SETSEL to edw67 by W wp=-1 lp=3: res=1 sel=5..5
+r89 C send EM_SETSEL to edw67 by W wp=3 lp=-1: res=1 sel=3..16
+r89 C send EM_SETSEL to edw67 by W wp=5 lp=2: res=1 sel=2..5
+r89 C send EM_SETSEL to edw67 by W wp=2 lp=100: res=1 sel=2..16
+r89 C send EM_SETSEL to edw67 by W wp=100 lp=200: res=1 sel=16..16
+r89 C send EM_SETSEL to edw67 by W wp=4 lp=4: res=1 sel=4..4
+r89 C send EM_SETSEL to edw67 by W wp=5 lp=5: res=1 sel=5..5
+r89 C send EM_SETSEL to edw67 by W wp=6 lp=6: res=1 sel=6..6
+r89 C send EM_SETSEL to edw67 by W wp=7 lp=7: res=1 sel=7..7
+r89 C send EM_SETSEL to edw67 by W wp=8 lp=8: res=1 sel=8..8
+r89 C send EM_SETSEL to edw67 by W wp=9 lp=9: res=1 sel=9..9
+r89 C send EM_SETSEL to edw67 by W wp=10 lp=10: res=1 sel=10..10
+r89 C send EM_SETSEL to edw67 by W wp=11 lp=11: res=1 sel=11..11
+r89 C send EM_SETSEL to edw67 by W wp=12 lp=12: res=1 sel=12..12
+r89 C send EM_SETSEL to edw67 by W wp=13 lp=13: res=1 sel=13..13
+r89 C send EM_SETSEL to edw67 by W wp=20 lp=20: res=1 sel=16..16
+r89 C send EM_SETSEL to edw67 by W wp=21 lp=21: res=1 sel=16..16
+r89 C send EM_SETSEL to edw67 by W wp=22 lp=22: res=1 sel=16..16
+r89 C send EM_SETSEL to edw67 by W wp=23 lp=23: res=1 sel=16..16
+r89 C send EM_SETSEL to edw67 by W wp=24 lp=24: res=1 sel=16..16
+r89 C send EM_SETSEL to edw67 by W wp=0 lp=0: res=1 sel=0..0
+r89 C send EM_SETSEL to edw67 by W wp=0 lp=3: res=1 sel=0..3
+r89 C send EM_SETSEL to edw67 by W wp=3 lp=0: res=1 sel=0..3
+r89 C send EM_SETSEL to edw67 by W wp=-2 lp=3: res=1 sel=3..16
+r89 C send EM_SETSEL to edw67 by W wp=3 lp=-2: res=1 sel=3..16
+r89 C send EM_SETSEL to edw67 by W wp=-2 lp=-2: res=1 sel=16..16
+r89 C send EM_SETSEL to edw67 by W wp=0 lp=-2: res=1 sel=0..16
+r89 C send EM_SETSEL to edw67 by W wp=-2 lp=0: res=1 sel=0..16
+r89 C send EM_SETSEL to edw67 by W wp=-1 lp=100: res=1 sel=5..5
+r89 C send EM_SETSEL to edw67 by W wp=100 lp=-1: res=1 sel=16..16
+r89 C send EM_SETSEL to edw67 by A wp=0 lp=-1: res=1 sel=0..16
+r89 C send EM_SETSEL to edw67 by A wp=-1 lp=0: res=1 sel=5..5
+r89 C send EM_SETSEL to edw67 by A wp=-1 lp=-1: res=1 sel=5..5
+r89 C send EM_SETSEL to edw67 by A wp=-1 lp=3: res=1 sel=5..5
+r89 C send EM_SETSEL to edw67 by A wp=3 lp=-1: res=1 sel=3..16
+r89 C send EM_SETSEL to edw67 by A wp=5 lp=2: res=1 sel=2..5
+r89 C send EM_SETSEL to edw67 by A wp=2 lp=100: res=1 sel=2..16
+r89 C send EM_SETSEL to edw67 by A wp=100 lp=200: res=1 sel=16..16
+r89 C send EM_SETSEL to edw67 by A wp=4 lp=4: res=1 sel=4..4
+r89 C send EM_SETSEL to edw67 by A wp=5 lp=5: res=1 sel=5..5
+r89 C send EM_SETSEL to edw67 by A wp=6 lp=6: res=1 sel=6..6
+r89 C send EM_SETSEL to edw67 by A wp=7 lp=7: res=1 sel=7..7
+r89 C send EM_SETSEL to edw67 by A wp=8 lp=8: res=1 sel=8..8
+r89 C send EM_SETSEL to edw67 by A wp=9 lp=9: res=1 sel=9..9
+r89 C send EM_SETSEL to edw67 by A wp=10 lp=10: res=1 sel=10..10
+r89 C send EM_SETSEL to edw67 by A wp=11 lp=11: res=1 sel=11..11
+r89 C send EM_SETSEL to edw67 by A wp=12 lp=12: res=1 sel=12..12
+r89 C send EM_SETSEL to edw67 by A wp=13 lp=13: res=1 sel=13..13
+r89 C send EM_SETSEL to edw67 by A wp=20 lp=20: res=1 sel=16..16
+r89 C send EM_SETSEL to edw67 by A wp=21 lp=21: res=1 sel=16..16
+r89 C send EM_SETSEL to edw67 by A wp=22 lp=22: res=1 sel=16..16
+r89 C send EM_SETSEL to edw67 by A wp=23 lp=23: res=1 sel=16..16
+r89 C send EM_SETSEL to edw67 by A wp=24 lp=24: res=1 sel=16..16
+r89 C send EM_SETSEL to edw67 by A wp=0 lp=0: res=1 sel=0..0
+r89 C send EM_SETSEL to edw67 by A wp=0 lp=3: res=1 sel=0..3
+r89 C send EM_SETSEL to edw67 by A wp=3 lp=0: res=1 sel=0..3
+r89 C send EM_SETSEL to edw67 by A wp=-2 lp=3: res=1 sel=3..16
+r89 C send EM_SETSEL to edw67 by A wp=3 lp=-2: res=1 sel=3..16
+r89 C send EM_SETSEL to edw67 by A wp=-2 lp=-2: res=1 sel=16..16
+r89 C send EM_SETSEL to edw67 by A wp=0 lp=-2: res=1 sel=0..16
+r89 C send EM_SETSEL to edw67 by A wp=-2 lp=0: res=1 sel=0..16
+r89 C send EM_SETSEL to edw67 by A wp=-1 lp=100: res=1 sel=5..5
+r89 C send EM_SETSEL to edw67 by A wp=100 lp=-1: res=1 sel=16..16
+r89 C send EM_SETSEL to eda67 by W wp=0 lp=-1: res=1 sel=0..16
+r89 C send EM_SETSEL to eda67 by W wp=-1 lp=0: res=1 sel=5..5
+r89 C send EM_SETSEL to eda67 by W wp=-1 lp=-1: res=1 sel=5..5
+r89 C send EM_SETSEL to eda67 by W wp=-1 lp=3: res=1 sel=5..5
+r89 C send EM_SETSEL to eda67 by W wp=3 lp=-1: res=1 sel=3..16
+r89 C send EM_SETSEL to eda67 by W wp=5 lp=2: res=1 sel=2..5
+r89 C send EM_SETSEL to eda67 by W wp=2 lp=100: res=1 sel=2..16
+r89 C send EM_SETSEL to eda67 by W wp=100 lp=200: res=1 sel=16..16
+r89 C send EM_SETSEL to eda67 by W wp=4 lp=4: res=1 sel=4..4
+r89 C send EM_SETSEL to eda67 by W wp=5 lp=5: res=1 sel=5..5
+r89 C send EM_SETSEL to eda67 by W wp=6 lp=6: res=1 sel=6..6
+r89 C send EM_SETSEL to eda67 by W wp=7 lp=7: res=1 sel=7..7
+r89 C send EM_SETSEL to eda67 by W wp=8 lp=8: res=1 sel=8..8
+r89 C send EM_SETSEL to eda67 by W wp=9 lp=9: res=1 sel=9..9
+r89 C send EM_SETSEL to eda67 by W wp=10 lp=10: res=1 sel=10..10
+r89 C send EM_SETSEL to eda67 by W wp=11 lp=11: res=1 sel=11..11
+r89 C send EM_SETSEL to eda67 by W wp=12 lp=12: res=1 sel=12..12
+r89 C send EM_SETSEL to eda67 by W wp=13 lp=13: res=1 sel=13..13
+r89 C send EM_SETSEL to eda67 by W wp=20 lp=20: res=1 sel=16..16
+r89 C send EM_SETSEL to eda67 by W wp=21 lp=21: res=1 sel=16..16
+r89 C send EM_SETSEL to eda67 by W wp=22 lp=22: res=1 sel=16..16
+r89 C send EM_SETSEL to eda67 by W wp=23 lp=23: res=1 sel=16..16
+r89 C send EM_SETSEL to eda67 by W wp=24 lp=24: res=1 sel=16..16
+r89 C send EM_SETSEL to eda67 by W wp=0 lp=0: res=1 sel=0..0
+r89 C send EM_SETSEL to eda67 by W wp=0 lp=3: res=1 sel=0..3
+r89 C send EM_SETSEL to eda67 by W wp=3 lp=0: res=1 sel=0..3
+r89 C send EM_SETSEL to eda67 by W wp=-2 lp=3: res=1 sel=3..16
+r89 C send EM_SETSEL to eda67 by W wp=3 lp=-2: res=1 sel=3..16
+r89 C send EM_SETSEL to eda67 by W wp=-2 lp=-2: res=1 sel=16..16
+r89 C send EM_SETSEL to eda67 by W wp=0 lp=-2: res=1 sel=0..16
+r89 C send EM_SETSEL to eda67 by W wp=-2 lp=0: res=1 sel=0..16
+r89 C send EM_SETSEL to eda67 by W wp=-1 lp=100: res=1 sel=5..5
+r89 C send EM_SETSEL to eda67 by W wp=100 lp=-1: res=1 sel=16..16
+r89 C send EM_SETSEL to eda67 by A wp=0 lp=-1: res=1 sel=0..16
+r89 C send EM_SETSEL to eda67 by A wp=-1 lp=0: res=1 sel=5..5
+r89 C send EM_SETSEL to eda67 by A wp=-1 lp=-1: res=1 sel=5..5
+r89 C send EM_SETSEL to eda67 by A wp=-1 lp=3: res=1 sel=5..5
+r89 C send EM_SETSEL to eda67 by A wp=3 lp=-1: res=1 sel=3..16
+r89 C send EM_SETSEL to eda67 by A wp=5 lp=2: res=1 sel=2..5
+r89 C send EM_SETSEL to eda67 by A wp=2 lp=100: res=1 sel=2..16
+r89 C send EM_SETSEL to eda67 by A wp=100 lp=200: res=1 sel=16..16
+r89 C send EM_SETSEL to eda67 by A wp=4 lp=4: res=1 sel=4..4
+r89 C send EM_SETSEL to eda67 by A wp=5 lp=5: res=1 sel=5..5
+r89 C send EM_SETSEL to eda67 by A wp=6 lp=6: res=1 sel=6..6
+r89 C send EM_SETSEL to eda67 by A wp=7 lp=7: res=1 sel=7..7
+r89 C send EM_SETSEL to eda67 by A wp=8 lp=8: res=1 sel=8..8
+r89 C send EM_SETSEL to eda67 by A wp=9 lp=9: res=1 sel=9..9
+r89 C send EM_SETSEL to eda67 by A wp=10 lp=10: res=1 sel=10..10
+r89 C send EM_SETSEL to eda67 by A wp=11 lp=11: res=1 sel=11..11
+r89 C send EM_SETSEL to eda67 by A wp=12 lp=12: res=1 sel=12..12
+r89 C send EM_SETSEL to eda67 by A wp=13 lp=13: res=1 sel=13..13
+r89 C send EM_SETSEL to eda67 by A wp=20 lp=20: res=1 sel=16..16
+r89 C send EM_SETSEL to eda67 by A wp=21 lp=21: res=1 sel=16..16
+r89 C send EM_SETSEL to eda67 by A wp=22 lp=22: res=1 sel=16..16
+r89 C send EM_SETSEL to eda67 by A wp=23 lp=23: res=1 sel=16..16
+r89 C send EM_SETSEL to eda67 by A wp=24 lp=24: res=1 sel=16..16
+r89 C send EM_SETSEL to eda67 by A wp=0 lp=0: res=1 sel=0..0
+r89 C send EM_SETSEL to eda67 by A wp=0 lp=3: res=1 sel=0..3
+r89 C send EM_SETSEL to eda67 by A wp=3 lp=0: res=1 sel=0..3
+r89 C send EM_SETSEL to eda67 by A wp=-2 lp=3: res=1 sel=3..16
+r89 C send EM_SETSEL to eda67 by A wp=3 lp=-2: res=1 sel=3..16
+r89 C send EM_SETSEL to eda67 by A wp=-2 lp=-2: res=1 sel=16..16
+r89 C send EM_SETSEL to eda67 by A wp=0 lp=-2: res=1 sel=0..16
+r89 C send EM_SETSEL to eda67 by A wp=-2 lp=0: res=1 sel=0..16
+r89 C send EM_SETSEL to eda67 by A wp=-1 lp=100: res=1 sel=5..5
+r89 C send EM_SETSEL to eda67 by A wp=100 lp=-1: res=1 sel=16..16
+r67 C fill 2 acp=1252 wlen=5 alen=5 a="??? z" edit alen=12
+r89 C fill 2 text 2
+  C pw67 got EM_SETSEL wp=0 lp=ffffffffffffffff
+r89 C send EM_SETSEL to pw67 by W wp=0 lp=-1: res=5
+  C pw67 got EM_SETSEL wp=ffffffffffffffff lp=0
+r89 C send EM_SETSEL to pw67 by W wp=-1 lp=0: res=5
+  C pw67 got EM_SETSEL wp=ffffffffffffffff lp=ffffffffffffffff
+r89 C send EM_SETSEL to pw67 by W wp=-1 lp=-1: res=5
+  C pw67 got EM_SETSEL wp=ffffffffffffffff lp=3
+r89 C send EM_SETSEL to pw67 by W wp=-1 lp=3: res=5
+  C pw67 got EM_SETSEL wp=3 lp=ffffffffffffffff
+r89 C send EM_SETSEL to pw67 by W wp=3 lp=-1: res=5
+  C pw67 got EM_SETSEL wp=5 lp=2
+r89 C send EM_SETSEL to pw67 by W wp=5 lp=2: res=5
+  C pw67 got EM_SETSEL wp=2 lp=64
+r89 C send EM_SETSEL to pw67 by W wp=2 lp=100: res=5
+  C pw67 got EM_SETSEL wp=64 lp=c8
+r89 C send EM_SETSEL to pw67 by W wp=100 lp=200: res=5
+  C pw67 got EM_SETSEL wp=4 lp=4
+r89 C send EM_SETSEL to pw67 by W wp=4 lp=4: res=5
+  C pw67 got EM_SETSEL wp=5 lp=5
+r89 C send EM_SETSEL to pw67 by W wp=5 lp=5: res=5
+  C pw67 got EM_SETSEL wp=6 lp=6
+r89 C send EM_SETSEL to pw67 by W wp=6 lp=6: res=5
+  C pw67 got EM_SETSEL wp=7 lp=7
+r89 C send EM_SETSEL to pw67 by W wp=7 lp=7: res=5
+  C pw67 got EM_SETSEL wp=8 lp=8
+r89 C send EM_SETSEL to pw67 by W wp=8 lp=8: res=5
+  C pw67 got EM_SETSEL wp=9 lp=9
+r89 C send EM_SETSEL to pw67 by W wp=9 lp=9: res=5
+  C pw67 got EM_SETSEL wp=a lp=a
+r89 C send EM_SETSEL to pw67 by W wp=10 lp=10: res=5
+  C pw67 got EM_SETSEL wp=b lp=b
+r89 C send EM_SETSEL to pw67 by W wp=11 lp=11: res=5
+  C pw67 got EM_SETSEL wp=c lp=c
+r89 C send EM_SETSEL to pw67 by W wp=12 lp=12: res=5
+  C pw67 got EM_SETSEL wp=d lp=d
+r89 C send EM_SETSEL to pw67 by W wp=13 lp=13: res=5
+  C pw67 got EM_SETSEL wp=14 lp=14
+r89 C send EM_SETSEL to pw67 by W wp=20 lp=20: res=5
+  C pw67 got EM_SETSEL wp=15 lp=15
+r89 C send EM_SETSEL to pw67 by W wp=21 lp=21: res=5
+  C pw67 got EM_SETSEL wp=16 lp=16
+r89 C send EM_SETSEL to pw67 by W wp=22 lp=22: res=5
+  C pw67 got EM_SETSEL wp=17 lp=17
+r89 C send EM_SETSEL to pw67 by W wp=23 lp=23: res=5
+  C pw67 got EM_SETSEL wp=18 lp=18
+r89 C send EM_SETSEL to pw67 by W wp=24 lp=24: res=5
+  C pw67 got EM_SETSEL wp=0 lp=0
+r89 C send EM_SETSEL to pw67 by W wp=0 lp=0: res=5
+  C pw67 got EM_SETSEL wp=0 lp=3
+r89 C send EM_SETSEL to pw67 by W wp=0 lp=3: res=5
+  C pw67 got EM_SETSEL wp=3 lp=0
+r89 C send EM_SETSEL to pw67 by W wp=3 lp=0: res=5
+  C pw67 got EM_SETSEL wp=fffffffffffffffe lp=3
+r89 C send EM_SETSEL to pw67 by W wp=-2 lp=3: res=5
+  C pw67 got EM_SETSEL wp=3 lp=fffffffffffffffe
+r89 C send EM_SETSEL to pw67 by W wp=3 lp=-2: res=5
+  C pw67 got EM_SETSEL wp=fffffffffffffffe lp=fffffffffffffffe
+r89 C send EM_SETSEL to pw67 by W wp=-2 lp=-2: res=5
+  C pw67 got EM_SETSEL wp=0 lp=fffffffffffffffe
+r89 C send EM_SETSEL to pw67 by W wp=0 lp=-2: res=5
+  C pw67 got EM_SETSEL wp=fffffffffffffffe lp=0
+r89 C send EM_SETSEL to pw67 by W wp=-2 lp=0: res=5
+  C pw67 got EM_SETSEL wp=ffffffffffffffff lp=64
+r89 C send EM_SETSEL to pw67 by W wp=-1 lp=100: res=5
+  C pw67 got EM_SETSEL wp=64 lp=ffffffffffffffff
+r89 C send EM_SETSEL to pw67 by W wp=100 lp=-1: res=5
+  C pw67 got EM_SETSEL wp=0 lp=ffffffffffffffff
+r89 C send EM_SETSEL to pw67 by A wp=0 lp=-1: res=5
+  C pw67 got EM_SETSEL wp=ffffffffffffffff lp=0
+r89 C send EM_SETSEL to pw67 by A wp=-1 lp=0: res=5
+  C pw67 got EM_SETSEL wp=ffffffffffffffff lp=ffffffffffffffff
+r89 C send EM_SETSEL to pw67 by A wp=-1 lp=-1: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=6
+  C pw67 got WM_GETTEXT cap=6
+  C pw67 got EM_SETSEL wp=ffffffffffffffff lp=3
+r89 C send EM_SETSEL to pw67 by A wp=-1 lp=3: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=6
+  C pw67 got WM_GETTEXT cap=6
+  C pw67 got EM_SETSEL wp=3 lp=ffffffffffffffff
+r89 C send EM_SETSEL to pw67 by A wp=3 lp=-1: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=6
+  C pw67 got WM_GETTEXT cap=6
+  C pw67 got EM_SETSEL wp=5 lp=2
+r89 C send EM_SETSEL to pw67 by A wp=5 lp=2: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=6
+  C pw67 got WM_GETTEXT cap=6
+  C pw67 got EM_SETSEL wp=2 lp=5
+r89 C send EM_SETSEL to pw67 by A wp=2 lp=100: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=6
+  C pw67 got WM_GETTEXT cap=6
+  C pw67 got EM_SETSEL wp=5 lp=5
+r89 C send EM_SETSEL to pw67 by A wp=100 lp=200: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=6
+  C pw67 got WM_GETTEXT cap=6
+  C pw67 got EM_SETSEL wp=4 lp=4
+r89 C send EM_SETSEL to pw67 by A wp=4 lp=4: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=6
+  C pw67 got WM_GETTEXT cap=6
+  C pw67 got EM_SETSEL wp=5 lp=5
+r89 C send EM_SETSEL to pw67 by A wp=5 lp=5: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=6
+  C pw67 got WM_GETTEXT cap=6
+  C pw67 got EM_SETSEL wp=5 lp=5
+r89 C send EM_SETSEL to pw67 by A wp=6 lp=6: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=6
+  C pw67 got WM_GETTEXT cap=6
+  C pw67 got EM_SETSEL wp=5 lp=5
+r89 C send EM_SETSEL to pw67 by A wp=7 lp=7: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=6
+  C pw67 got WM_GETTEXT cap=6
+  C pw67 got EM_SETSEL wp=5 lp=5
+r89 C send EM_SETSEL to pw67 by A wp=8 lp=8: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=6
+  C pw67 got WM_GETTEXT cap=6
+  C pw67 got EM_SETSEL wp=5 lp=5
+r89 C send EM_SETSEL to pw67 by A wp=9 lp=9: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=6
+  C pw67 got WM_GETTEXT cap=6
+  C pw67 got EM_SETSEL wp=5 lp=5
+r89 C send EM_SETSEL to pw67 by A wp=10 lp=10: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=6
+  C pw67 got WM_GETTEXT cap=6
+  C pw67 got EM_SETSEL wp=5 lp=5
+r89 C send EM_SETSEL to pw67 by A wp=11 lp=11: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=6
+  C pw67 got WM_GETTEXT cap=6
+  C pw67 got EM_SETSEL wp=5 lp=5
+r89 C send EM_SETSEL to pw67 by A wp=12 lp=12: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=6
+  C pw67 got WM_GETTEXT cap=6
+  C pw67 got EM_SETSEL wp=5 lp=5
+r89 C send EM_SETSEL to pw67 by A wp=13 lp=13: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=6
+  C pw67 got WM_GETTEXT cap=6
+  C pw67 got EM_SETSEL wp=5 lp=5
+r89 C send EM_SETSEL to pw67 by A wp=20 lp=20: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=6
+  C pw67 got WM_GETTEXT cap=6
+  C pw67 got EM_SETSEL wp=5 lp=5
+r89 C send EM_SETSEL to pw67 by A wp=21 lp=21: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=6
+  C pw67 got WM_GETTEXT cap=6
+  C pw67 got EM_SETSEL wp=5 lp=5
+r89 C send EM_SETSEL to pw67 by A wp=22 lp=22: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=6
+  C pw67 got WM_GETTEXT cap=6
+  C pw67 got EM_SETSEL wp=5 lp=5
+r89 C send EM_SETSEL to pw67 by A wp=23 lp=23: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=6
+  C pw67 got WM_GETTEXT cap=6
+  C pw67 got EM_SETSEL wp=5 lp=5
+r89 C send EM_SETSEL to pw67 by A wp=24 lp=24: res=5
+  C pw67 got EM_SETSEL wp=0 lp=0
+r89 C send EM_SETSEL to pw67 by A wp=0 lp=0: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=6
+  C pw67 got WM_GETTEXT cap=6
+  C pw67 got EM_SETSEL wp=0 lp=3
+r89 C send EM_SETSEL to pw67 by A wp=0 lp=3: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=6
+  C pw67 got WM_GETTEXT cap=6
+  C pw67 got EM_SETSEL wp=3 lp=0
+r89 C send EM_SETSEL to pw67 by A wp=3 lp=0: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=6
+  C pw67 got WM_GETTEXT cap=6
+  C pw67 got EM_SETSEL wp=fffffffffffffffe lp=3
+r89 C send EM_SETSEL to pw67 by A wp=-2 lp=3: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=6
+  C pw67 got WM_GETTEXT cap=6
+  C pw67 got EM_SETSEL wp=3 lp=fffffffffffffffe
+r89 C send EM_SETSEL to pw67 by A wp=3 lp=-2: res=5
+  C pw67 got EM_SETSEL wp=fffffffffffffffe lp=fffffffffffffffe
+r89 C send EM_SETSEL to pw67 by A wp=-2 lp=-2: res=5
+  C pw67 got EM_SETSEL wp=0 lp=fffffffffffffffe
+r89 C send EM_SETSEL to pw67 by A wp=0 lp=-2: res=5
+  C pw67 got EM_SETSEL wp=fffffffffffffffe lp=0
+r89 C send EM_SETSEL to pw67 by A wp=-2 lp=0: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=6
+  C pw67 got WM_GETTEXT cap=6
+  C pw67 got EM_SETSEL wp=ffffffffffffffff lp=5
+r89 C send EM_SETSEL to pw67 by A wp=-1 lp=100: res=5
+  C pw67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pw67 got WM_GETTEXT cap=6
+  C pw67 got WM_GETTEXT cap=6
+  C pw67 got EM_SETSEL wp=5 lp=ffffffffffffffff
+r89 C send EM_SETSEL to pw67 by A wp=100 lp=-1: res=5
+  C pa67 got EM_SETSEL wp=0 lp=ffffffffffffffff
+r89 C send EM_SETSEL to pa67 by W wp=0 lp=-1: res=5
+  C pa67 got EM_SETSEL wp=ffffffffffffffff lp=0
+r89 C send EM_SETSEL to pa67 by W wp=-1 lp=0: res=5
+  C pa67 got EM_SETSEL wp=ffffffffffffffff lp=ffffffffffffffff
+r89 C send EM_SETSEL to pa67 by W wp=-1 lp=-1: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=6
+  C pa67 got WM_GETTEXT cap=12
+  C pa67 got EM_SETSEL wp=ffffffffffffffff lp=3
+r89 C send EM_SETSEL to pa67 by W wp=-1 lp=3: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=6
+  C pa67 got WM_GETTEXT cap=12
+  C pa67 got EM_SETSEL wp=3 lp=ffffffffffffffff
+r89 C send EM_SETSEL to pa67 by W wp=3 lp=-1: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=6
+  C pa67 got WM_GETTEXT cap=12
+  C pa67 got EM_SETSEL wp=5 lp=2
+r89 C send EM_SETSEL to pa67 by W wp=5 lp=2: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=6
+  C pa67 got WM_GETTEXT cap=12
+  C pa67 got EM_SETSEL wp=2 lp=5
+r89 C send EM_SETSEL to pa67 by W wp=2 lp=100: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=6
+  C pa67 got WM_GETTEXT cap=12
+  C pa67 got EM_SETSEL wp=5 lp=5
+r89 C send EM_SETSEL to pa67 by W wp=100 lp=200: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=6
+  C pa67 got WM_GETTEXT cap=12
+  C pa67 got EM_SETSEL wp=4 lp=4
+r89 C send EM_SETSEL to pa67 by W wp=4 lp=4: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=6
+  C pa67 got WM_GETTEXT cap=12
+  C pa67 got EM_SETSEL wp=5 lp=5
+r89 C send EM_SETSEL to pa67 by W wp=5 lp=5: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=6
+  C pa67 got WM_GETTEXT cap=12
+  C pa67 got EM_SETSEL wp=5 lp=5
+r89 C send EM_SETSEL to pa67 by W wp=6 lp=6: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=6
+  C pa67 got WM_GETTEXT cap=12
+  C pa67 got EM_SETSEL wp=5 lp=5
+r89 C send EM_SETSEL to pa67 by W wp=7 lp=7: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=6
+  C pa67 got WM_GETTEXT cap=12
+  C pa67 got EM_SETSEL wp=5 lp=5
+r89 C send EM_SETSEL to pa67 by W wp=8 lp=8: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=6
+  C pa67 got WM_GETTEXT cap=12
+  C pa67 got EM_SETSEL wp=5 lp=5
+r89 C send EM_SETSEL to pa67 by W wp=9 lp=9: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=6
+  C pa67 got WM_GETTEXT cap=12
+  C pa67 got EM_SETSEL wp=5 lp=5
+r89 C send EM_SETSEL to pa67 by W wp=10 lp=10: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=6
+  C pa67 got WM_GETTEXT cap=12
+  C pa67 got EM_SETSEL wp=5 lp=5
+r89 C send EM_SETSEL to pa67 by W wp=11 lp=11: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=6
+  C pa67 got WM_GETTEXT cap=12
+  C pa67 got EM_SETSEL wp=5 lp=5
+r89 C send EM_SETSEL to pa67 by W wp=12 lp=12: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=6
+  C pa67 got WM_GETTEXT cap=12
+  C pa67 got EM_SETSEL wp=5 lp=5
+r89 C send EM_SETSEL to pa67 by W wp=13 lp=13: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=6
+  C pa67 got WM_GETTEXT cap=12
+  C pa67 got EM_SETSEL wp=5 lp=5
+r89 C send EM_SETSEL to pa67 by W wp=20 lp=20: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=6
+  C pa67 got WM_GETTEXT cap=12
+  C pa67 got EM_SETSEL wp=5 lp=5
+r89 C send EM_SETSEL to pa67 by W wp=21 lp=21: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=6
+  C pa67 got WM_GETTEXT cap=12
+  C pa67 got EM_SETSEL wp=5 lp=5
+r89 C send EM_SETSEL to pa67 by W wp=22 lp=22: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=6
+  C pa67 got WM_GETTEXT cap=12
+  C pa67 got EM_SETSEL wp=5 lp=5
+r89 C send EM_SETSEL to pa67 by W wp=23 lp=23: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=6
+  C pa67 got WM_GETTEXT cap=12
+  C pa67 got EM_SETSEL wp=5 lp=5
+r89 C send EM_SETSEL to pa67 by W wp=24 lp=24: res=5
+  C pa67 got EM_SETSEL wp=0 lp=0
+r89 C send EM_SETSEL to pa67 by W wp=0 lp=0: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=6
+  C pa67 got WM_GETTEXT cap=12
+  C pa67 got EM_SETSEL wp=0 lp=3
+r89 C send EM_SETSEL to pa67 by W wp=0 lp=3: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=6
+  C pa67 got WM_GETTEXT cap=12
+  C pa67 got EM_SETSEL wp=3 lp=0
+r89 C send EM_SETSEL to pa67 by W wp=3 lp=0: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=6
+  C pa67 got WM_GETTEXT cap=12
+  C pa67 got EM_SETSEL wp=fffffffffffffffe lp=3
+r89 C send EM_SETSEL to pa67 by W wp=-2 lp=3: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=6
+  C pa67 got WM_GETTEXT cap=12
+  C pa67 got EM_SETSEL wp=3 lp=fffffffffffffffe
+r89 C send EM_SETSEL to pa67 by W wp=3 lp=-2: res=5
+  C pa67 got EM_SETSEL wp=fffffffffffffffe lp=fffffffffffffffe
+r89 C send EM_SETSEL to pa67 by W wp=-2 lp=-2: res=5
+  C pa67 got EM_SETSEL wp=0 lp=fffffffffffffffe
+r89 C send EM_SETSEL to pa67 by W wp=0 lp=-2: res=5
+  C pa67 got EM_SETSEL wp=fffffffffffffffe lp=0
+r89 C send EM_SETSEL to pa67 by W wp=-2 lp=0: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=6
+  C pa67 got WM_GETTEXT cap=12
+  C pa67 got EM_SETSEL wp=ffffffffffffffff lp=5
+r89 C send EM_SETSEL to pa67 by W wp=-1 lp=100: res=5
+  C pa67 got WM_GETTEXTLENGTH wp=0 lp=0
+  C pa67 got WM_GETTEXT cap=6
+  C pa67 got WM_GETTEXT cap=12
+  C pa67 got EM_SETSEL wp=5 lp=ffffffffffffffff
+r89 C send EM_SETSEL to pa67 by W wp=100 lp=-1: res=5
+  C pa67 got EM_SETSEL wp=0 lp=ffffffffffffffff
+r89 C send EM_SETSEL to pa67 by A wp=0 lp=-1: res=5
+  C pa67 got EM_SETSEL wp=ffffffffffffffff lp=0
+r89 C send EM_SETSEL to pa67 by A wp=-1 lp=0: res=5
+  C pa67 got EM_SETSEL wp=ffffffffffffffff lp=ffffffffffffffff
+r89 C send EM_SETSEL to pa67 by A wp=-1 lp=-1: res=5
+  C pa67 got EM_SETSEL wp=ffffffffffffffff lp=3
+r89 C send EM_SETSEL to pa67 by A wp=-1 lp=3: res=5
+  C pa67 got EM_SETSEL wp=3 lp=ffffffffffffffff
+r89 C send EM_SETSEL to pa67 by A wp=3 lp=-1: res=5
+  C pa67 got EM_SETSEL wp=5 lp=2
+r89 C send EM_SETSEL to pa67 by A wp=5 lp=2: res=5
+  C pa67 got EM_SETSEL wp=2 lp=64
+r89 C send EM_SETSEL to pa67 by A wp=2 lp=100: res=5
+  C pa67 got EM_SETSEL wp=64 lp=c8
+r89 C send EM_SETSEL to pa67 by A wp=100 lp=200: res=5
+  C pa67 got EM_SETSEL wp=4 lp=4
+r89 C send EM_SETSEL to pa67 by A wp=4 lp=4: res=5
+  C pa67 got EM_SETSEL wp=5 lp=5
+r89 C send EM_SETSEL to pa67 by A wp=5 lp=5: res=5
+  C pa67 got EM_SETSEL wp=6 lp=6
+r89 C send EM_SETSEL to pa67 by A wp=6 lp=6: res=5
+  C pa67 got EM_SETSEL wp=7 lp=7
+r89 C send EM_SETSEL to pa67 by A wp=7 lp=7: res=5
+  C pa67 got EM_SETSEL wp=8 lp=8
+r89 C send EM_SETSEL to pa67 by A wp=8 lp=8: res=5
+  C pa67 got EM_SETSEL wp=9 lp=9
+r89 C send EM_SETSEL to pa67 by A wp=9 lp=9: res=5
+  C pa67 got EM_SETSEL wp=a lp=a
+r89 C send EM_SETSEL to pa67 by A wp=10 lp=10: res=5
+  C pa67 got EM_SETSEL wp=b lp=b
+r89 C send EM_SETSEL to pa67 by A wp=11 lp=11: res=5
+  C pa67 got EM_SETSEL wp=c lp=c
+r89 C send EM_SETSEL to pa67 by A wp=12 lp=12: res=5
+  C pa67 got EM_SETSEL wp=d lp=d
+r89 C send EM_SETSEL to pa67 by A wp=13 lp=13: res=5
+  C pa67 got EM_SETSEL wp=14 lp=14
+r89 C send EM_SETSEL to pa67 by A wp=20 lp=20: res=5
+  C pa67 got EM_SETSEL wp=15 lp=15
+r89 C send EM_SETSEL to pa67 by A wp=21 lp=21: res=5
+  C pa67 got EM_SETSEL wp=16 lp=16
+r89 C send EM_SETSEL to pa67 by A wp=22 lp=22: res=5
+  C pa67 got EM_SETSEL wp=17 lp=17
+r89 C send EM_SETSEL to pa67 by A wp=23 lp=23: res=5
+  C pa67 got EM_SETSEL wp=18 lp=18
+r89 C send EM_SETSEL to pa67 by A wp=24 lp=24: res=5
+  C pa67 got EM_SETSEL wp=0 lp=0
+r89 C send EM_SETSEL to pa67 by A wp=0 lp=0: res=5
+  C pa67 got EM_SETSEL wp=0 lp=3
+r89 C send EM_SETSEL to pa67 by A wp=0 lp=3: res=5
+  C pa67 got EM_SETSEL wp=3 lp=0
+r89 C send EM_SETSEL to pa67 by A wp=3 lp=0: res=5
+  C pa67 got EM_SETSEL wp=fffffffffffffffe lp=3
+r89 C send EM_SETSEL to pa67 by A wp=-2 lp=3: res=5
+  C pa67 got EM_SETSEL wp=3 lp=fffffffffffffffe
+r89 C send EM_SETSEL to pa67 by A wp=3 lp=-2: res=5
+  C pa67 got EM_SETSEL wp=fffffffffffffffe lp=fffffffffffffffe
+r89 C send EM_SETSEL to pa67 by A wp=-2 lp=-2: res=5
+  C pa67 got EM_SETSEL wp=0 lp=fffffffffffffffe
+r89 C send EM_SETSEL to pa67 by A wp=0 lp=-2: res=5
+  C pa67 got EM_SETSEL wp=fffffffffffffffe lp=0
+r89 C send EM_SETSEL to pa67 by A wp=-2 lp=0: res=5
+  C pa67 got EM_SETSEL wp=ffffffffffffffff lp=64
+r89 C send EM_SETSEL to pa67 by A wp=-1 lp=100: res=5
+  C pa67 got EM_SETSEL wp=64 lp=ffffffffffffffff
+r89 C send EM_SETSEL to pa67 by A wp=100 lp=-1: res=5
+r89 C send EM_SETSEL to edw67 by W wp=0 lp=-1: res=1 sel=0..12
+r89 C send EM_SETSEL to edw67 by W wp=-1 lp=0: res=1 sel=5..5
+r89 C send EM_SETSEL to edw67 by W wp=-1 lp=-1: res=1 sel=5..5
+r89 C send EM_SETSEL to edw67 by W wp=-1 lp=3: res=1 sel=5..5
+r89 C send EM_SETSEL to edw67 by W wp=3 lp=-1: res=1 sel=3..12
+r89 C send EM_SETSEL to edw67 by W wp=5 lp=2: res=1 sel=2..5
+r89 C send EM_SETSEL to edw67 by W wp=2 lp=100: res=1 sel=2..12
+r89 C send EM_SETSEL to edw67 by W wp=100 lp=200: res=1 sel=12..12
+r89 C send EM_SETSEL to edw67 by W wp=4 lp=4: res=1 sel=4..4
+r89 C send EM_SETSEL to edw67 by W wp=5 lp=5: res=1 sel=5..5
+r89 C send EM_SETSEL to edw67 by W wp=6 lp=6: res=1 sel=6..6
+r89 C send EM_SETSEL to edw67 by W wp=7 lp=7: res=1 sel=7..7
+r89 C send EM_SETSEL to edw67 by W wp=8 lp=8: res=1 sel=8..8
+r89 C send EM_SETSEL to edw67 by W wp=9 lp=9: res=1 sel=9..9
+r89 C send EM_SETSEL to edw67 by W wp=10 lp=10: res=1 sel=10..10
+r89 C send EM_SETSEL to edw67 by W wp=11 lp=11: res=1 sel=11..11
+r89 C send EM_SETSEL to edw67 by W wp=12 lp=12: res=1 sel=12..12
+r89 C send EM_SETSEL to edw67 by W wp=13 lp=13: res=1 sel=12..12
+r89 C send EM_SETSEL to edw67 by W wp=20 lp=20: res=1 sel=12..12
+r89 C send EM_SETSEL to edw67 by W wp=21 lp=21: res=1 sel=12..12
+r89 C send EM_SETSEL to edw67 by W wp=22 lp=22: res=1 sel=12..12
+r89 C send EM_SETSEL to edw67 by W wp=23 lp=23: res=1 sel=12..12
+r89 C send EM_SETSEL to edw67 by W wp=24 lp=24: res=1 sel=12..12
+r89 C send EM_SETSEL to edw67 by W wp=0 lp=0: res=1 sel=0..0
+r89 C send EM_SETSEL to edw67 by W wp=0 lp=3: res=1 sel=0..3
+r89 C send EM_SETSEL to edw67 by W wp=3 lp=0: res=1 sel=0..3
+r89 C send EM_SETSEL to edw67 by W wp=-2 lp=3: res=1 sel=3..12
+r89 C send EM_SETSEL to edw67 by W wp=3 lp=-2: res=1 sel=3..12
+r89 C send EM_SETSEL to edw67 by W wp=-2 lp=-2: res=1 sel=12..12
+r89 C send EM_SETSEL to edw67 by W wp=0 lp=-2: res=1 sel=0..12
+r89 C send EM_SETSEL to edw67 by W wp=-2 lp=0: res=1 sel=0..12
+r89 C send EM_SETSEL to edw67 by W wp=-1 lp=100: res=1 sel=5..5
+r89 C send EM_SETSEL to edw67 by W wp=100 lp=-1: res=1 sel=12..12
+r89 C send EM_SETSEL to edw67 by A wp=0 lp=-1: res=1 sel=0..12
+r89 C send EM_SETSEL to edw67 by A wp=-1 lp=0: res=1 sel=5..5
+r89 C send EM_SETSEL to edw67 by A wp=-1 lp=-1: res=1 sel=5..5
+r89 C send EM_SETSEL to edw67 by A wp=-1 lp=3: res=1 sel=5..5
+r89 C send EM_SETSEL to edw67 by A wp=3 lp=-1: res=1 sel=3..12
+r89 C send EM_SETSEL to edw67 by A wp=5 lp=2: res=1 sel=2..5
+r89 C send EM_SETSEL to edw67 by A wp=2 lp=100: res=1 sel=2..12
+r89 C send EM_SETSEL to edw67 by A wp=100 lp=200: res=1 sel=12..12
+r89 C send EM_SETSEL to edw67 by A wp=4 lp=4: res=1 sel=4..4
+r89 C send EM_SETSEL to edw67 by A wp=5 lp=5: res=1 sel=5..5
+r89 C send EM_SETSEL to edw67 by A wp=6 lp=6: res=1 sel=6..6
+r89 C send EM_SETSEL to edw67 by A wp=7 lp=7: res=1 sel=7..7
+r89 C send EM_SETSEL to edw67 by A wp=8 lp=8: res=1 sel=8..8
+r89 C send EM_SETSEL to edw67 by A wp=9 lp=9: res=1 sel=9..9
+r89 C send EM_SETSEL to edw67 by A wp=10 lp=10: res=1 sel=10..10
+r89 C send EM_SETSEL to edw67 by A wp=11 lp=11: res=1 sel=11..11
+r89 C send EM_SETSEL to edw67 by A wp=12 lp=12: res=1 sel=12..12
+r89 C send EM_SETSEL to edw67 by A wp=13 lp=13: res=1 sel=12..12
+r89 C send EM_SETSEL to edw67 by A wp=20 lp=20: res=1 sel=12..12
+r89 C send EM_SETSEL to edw67 by A wp=21 lp=21: res=1 sel=12..12
+r89 C send EM_SETSEL to edw67 by A wp=22 lp=22: res=1 sel=12..12
+r89 C send EM_SETSEL to edw67 by A wp=23 lp=23: res=1 sel=12..12
+r89 C send EM_SETSEL to edw67 by A wp=24 lp=24: res=1 sel=12..12
+r89 C send EM_SETSEL to edw67 by A wp=0 lp=0: res=1 sel=0..0
+r89 C send EM_SETSEL to edw67 by A wp=0 lp=3: res=1 sel=0..3
+r89 C send EM_SETSEL to edw67 by A wp=3 lp=0: res=1 sel=0..3
+r89 C send EM_SETSEL to edw67 by A wp=-2 lp=3: res=1 sel=3..12
+r89 C send EM_SETSEL to edw67 by A wp=3 lp=-2: res=1 sel=3..12
+r89 C send EM_SETSEL to edw67 by A wp=-2 lp=-2: res=1 sel=12..12
+r89 C send EM_SETSEL to edw67 by A wp=0 lp=-2: res=1 sel=0..12
+r89 C send EM_SETSEL to edw67 by A wp=-2 lp=0: res=1 sel=0..12
+r89 C send EM_SETSEL to edw67 by A wp=-1 lp=100: res=1 sel=5..5
+r89 C send EM_SETSEL to edw67 by A wp=100 lp=-1: res=1 sel=12..12
+r89 C send EM_SETSEL to eda67 by W wp=0 lp=-1: res=1 sel=0..12
+r89 C send EM_SETSEL to eda67 by W wp=-1 lp=0: res=1 sel=5..5
+r89 C send EM_SETSEL to eda67 by W wp=-1 lp=-1: res=1 sel=5..5
+r89 C send EM_SETSEL to eda67 by W wp=-1 lp=3: res=1 sel=5..5
+r89 C send EM_SETSEL to eda67 by W wp=3 lp=-1: res=1 sel=3..12
+r89 C send EM_SETSEL to eda67 by W wp=5 lp=2: res=1 sel=2..5
+r89 C send EM_SETSEL to eda67 by W wp=2 lp=100: res=1 sel=2..12
+r89 C send EM_SETSEL to eda67 by W wp=100 lp=200: res=1 sel=12..12
+r89 C send EM_SETSEL to eda67 by W wp=4 lp=4: res=1 sel=4..4
+r89 C send EM_SETSEL to eda67 by W wp=5 lp=5: res=1 sel=5..5
+r89 C send EM_SETSEL to eda67 by W wp=6 lp=6: res=1 sel=6..6
+r89 C send EM_SETSEL to eda67 by W wp=7 lp=7: res=1 sel=7..7
+r89 C send EM_SETSEL to eda67 by W wp=8 lp=8: res=1 sel=8..8
+r89 C send EM_SETSEL to eda67 by W wp=9 lp=9: res=1 sel=9..9
+r89 C send EM_SETSEL to eda67 by W wp=10 lp=10: res=1 sel=10..10
+r89 C send EM_SETSEL to eda67 by W wp=11 lp=11: res=1 sel=11..11
+r89 C send EM_SETSEL to eda67 by W wp=12 lp=12: res=1 sel=12..12
+r89 C send EM_SETSEL to eda67 by W wp=13 lp=13: res=1 sel=12..12
+r89 C send EM_SETSEL to eda67 by W wp=20 lp=20: res=1 sel=12..12
+r89 C send EM_SETSEL to eda67 by W wp=21 lp=21: res=1 sel=12..12
+r89 C send EM_SETSEL to eda67 by W wp=22 lp=22: res=1 sel=12..12
+r89 C send EM_SETSEL to eda67 by W wp=23 lp=23: res=1 sel=12..12
+r89 C send EM_SETSEL to eda67 by W wp=24 lp=24: res=1 sel=12..12
+r89 C send EM_SETSEL to eda67 by W wp=0 lp=0: res=1 sel=0..0
+r89 C send EM_SETSEL to eda67 by W wp=0 lp=3: res=1 sel=0..3
+r89 C send EM_SETSEL to eda67 by W wp=3 lp=0: res=1 sel=0..3
+r89 C send EM_SETSEL to eda67 by W wp=-2 lp=3: res=1 sel=3..12
+r89 C send EM_SETSEL to eda67 by W wp=3 lp=-2: res=1 sel=3..12
+r89 C send EM_SETSEL to eda67 by W wp=-2 lp=-2: res=1 sel=12..12
+r89 C send EM_SETSEL to eda67 by W wp=0 lp=-2: res=1 sel=0..12
+r89 C send EM_SETSEL to eda67 by W wp=-2 lp=0: res=1 sel=0..12
+r89 C send EM_SETSEL to eda67 by W wp=-1 lp=100: res=1 sel=5..5
+r89 C send EM_SETSEL to eda67 by W wp=100 lp=-1: res=1 sel=12..12
+r89 C send EM_SETSEL to eda67 by A wp=0 lp=-1: res=1 sel=0..12
+r89 C send EM_SETSEL to eda67 by A wp=-1 lp=0: res=1 sel=5..5
+r89 C send EM_SETSEL to eda67 by A wp=-1 lp=-1: res=1 sel=5..5
+r89 C send EM_SETSEL to eda67 by A wp=-1 lp=3: res=1 sel=5..5
+r89 C send EM_SETSEL to eda67 by A wp=3 lp=-1: res=1 sel=3..12
+r89 C send EM_SETSEL to eda67 by A wp=5 lp=2: res=1 sel=2..5
+r89 C send EM_SETSEL to eda67 by A wp=2 lp=100: res=1 sel=2..12
+r89 C send EM_SETSEL to eda67 by A wp=100 lp=200: res=1 sel=12..12
+r89 C send EM_SETSEL to eda67 by A wp=4 lp=4: res=1 sel=4..4
+r89 C send EM_SETSEL to eda67 by A wp=5 lp=5: res=1 sel=5..5
+r89 C send EM_SETSEL to eda67 by A wp=6 lp=6: res=1 sel=6..6
+r89 C send EM_SETSEL to eda67 by A wp=7 lp=7: res=1 sel=7..7
+r89 C send EM_SETSEL to eda67 by A wp=8 lp=8: res=1 sel=8..8
+r89 C send EM_SETSEL to eda67 by A wp=9 lp=9: res=1 sel=9..9
+r89 C send EM_SETSEL to eda67 by A wp=10 lp=10: res=1 sel=10..10
+r89 C send EM_SETSEL to eda67 by A wp=11 lp=11: res=1 sel=11..11
+r89 C send EM_SETSEL to eda67 by A wp=12 lp=12: res=1 sel=12..12
+r89 C send EM_SETSEL to eda67 by A wp=13 lp=13: res=1 sel=12..12
+r89 C send EM_SETSEL to eda67 by A wp=20 lp=20: res=1 sel=12..12
+r89 C send EM_SETSEL to eda67 by A wp=21 lp=21: res=1 sel=12..12
+r89 C send EM_SETSEL to eda67 by A wp=22 lp=22: res=1 sel=12..12
+r89 C send EM_SETSEL to eda67 by A wp=23 lp=23: res=1 sel=12..12
+r89 C send EM_SETSEL to eda67 by A wp=24 lp=24: res=1 sel=12..12
+r89 C send EM_SETSEL to eda67 by A wp=0 lp=0: res=1 sel=0..0
+r89 C send EM_SETSEL to eda67 by A wp=0 lp=3: res=1 sel=0..3
+r89 C send EM_SETSEL to eda67 by A wp=3 lp=0: res=1 sel=0..3
+r89 C send EM_SETSEL to eda67 by A wp=-2 lp=3: res=1 sel=3..12
+r89 C send EM_SETSEL to eda67 by A wp=3 lp=-2: res=1 sel=3..12
+r89 C send EM_SETSEL to eda67 by A wp=-2 lp=-2: res=1 sel=12..12
+r89 C send EM_SETSEL to eda67 by A wp=0 lp=-2: res=1 sel=0..12
+r89 C send EM_SETSEL to eda67 by A wp=-2 lp=0: res=1 sel=0..12
+r89 C send EM_SETSEL to eda67 by A wp=-1 lp=100: res=1 sel=5..5
+r89 C send EM_SETSEL to eda67 by A wp=100 lp=-1: res=1 sel=12..12
+done
+exit=0

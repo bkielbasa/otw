@@ -747,6 +747,10 @@ pub struct GuiState {
     /// WM_GETTEXT or EM_GETLINE with, for the W caller it goes back to
     /// (#668). `unicode::wide_reply`.
     pub wide_reply: Option<(Vec<u8>, Vec<u16>)>,
+    /// SendMessageW or SendDlgItemMessageW is passing a message counted in
+    /// the sender's form (`unicode::counted_in_form`) on as SendMessageA:
+    /// its sender is a W one (#1588). Taken as the message is sent.
+    pub wide_sender: bool,
     /// CreateWindowExW is calling CreateWindowExA: the window it makes is
     /// a Unicode one (#675). Taken as CreateWindowExA starts.
     pub creating_wide: bool,
@@ -884,6 +888,7 @@ impl Default for GuiState {
             unicode_procs: std::collections::HashSet::new(),
             wide_arg: None,
             wide_reply: None,
+            wide_sender: false,
             creating_wide: false,
             fetching_wide: false,
             unicode_pages: std::collections::HashSet::new(),

@@ -3,11 +3,12 @@
 # x86->x86, x64->x86 and x86->x64 on Server 2025 and 2022. Round 1567
 # (#1567): x64 builds with an activeCodePage manifest (UTF-8, ja-JP) run
 # `xmsg1537.exe CHILD 1567` (lengths and selections only) in pairings of
-# the code pages.
+# the code pages. Round 1589 (#1589, branch ci-1589): `xmsg1537.exe CHILD
+# 1589` (EM_SETSEL only) x64/x64, UTF-8/UTF-8, UTF-8/x64, x64/UTF-8.
 name: xmsg1537
 on:
   push:
-    branches: [ci-1537, ci-1567]
+    branches: [ci-1537, ci-1567, ci-1589]
 permissions:
   contents: read
 jobs:
@@ -54,7 +55,13 @@ jobs:
             cmd /c "bin\xmsg1537-$p.exe bin\xmsg1537-$c.exe > $f 2>&1"
             "exit=$LASTEXITCODE" | Add-Content $f
           }
-          foreach ($pair in @("x64 x64", "x86 x64", "UTF-8 x64", "x64 UTF-8", "UTF-8 UTF-8", "ja-JP x64", "x64 ja-JP", "ja-JP ja-JP")) {
+          foreach ($pair in $(if ("${{ github.ref_name }}" -eq "ci-1589") { @("x64 x64", "UTF-8 UTF-8", "UTF-8 x64", "x64 UTF-8") } else { @() })) {
+            $p, $c = $pair.Split(" ")
+            $f = "out\r1589-$p-$c.txt"
+            cmd /c "bin\xmsg1537-$p.exe bin\xmsg1537-$c.exe 1589 > $f 2>&1"
+            "exit=$LASTEXITCODE" | Add-Content $f
+          }
+          foreach ($pair in $(if ("${{ github.ref_name }}" -eq "ci-1589") { @() } else { @("x64 x64", "x86 x64", "UTF-8 x64", "x64 UTF-8", "UTF-8 UTF-8", "ja-JP x64", "x64 ja-JP", "ja-JP ja-JP") })) {
             $p, $c = $pair.Split(" ")
             $f = "out\r1567-$p-$c.txt"
             cmd /c "bin\xmsg1537-$p.exe bin\xmsg1537-$c.exe 1567 > $f 2>&1"

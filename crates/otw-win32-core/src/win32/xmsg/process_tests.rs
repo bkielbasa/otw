@@ -132,7 +132,7 @@ impl Program {
         let wide = func == PROC_W;
         let who = self.names.iter().find(|n| n.0 == hwnd)?.1;
         if who.ends_with("67") {
-            return Some(self.round_1567(who, wide, message, wparam, lparam));
+            return Some(self.round_1567(who, wide, message, args[2], args[3]));
         }
         let (seen, result) = match carry(message) {
             _ if matches!(message, WM_GETTEXTLENGTH | LB_GETTEXTLEN | CB_GETLBTEXTLEN) => (String::new(), 10),
@@ -198,11 +198,17 @@ fn end(sender: Program, child: Program) {
 /// process): the message carried, the child looking for messages, the
 /// answer taken and what came back written into the sender.
 fn send(sender: &mut Program, child: &mut Program, to: &str, wide: bool, message: u32, wparam: u32, lparam: u32) -> Reply {
+    send_whole(sender, child, to, wide, message, u64::from(wparam), u64::from(lparam))
+}
+
+/// `send` of a 64-bit sender's wParam and lParam whole (EM_SETSEL's -1).
+fn send_whole(sender: &mut Program, child: &mut Program, to: &str, wide: bool, message: u32, whole_w: u64, whole_l: u64) -> Reply {
     let (from, target) = (sender.ctx.shared.borrow().pid, child.ctx.shared.borrow().pid);
     let x64 = sender.x64;
+    let (wparam, lparam) = (whole_w as u32, whole_l as u32);
     let data = marshal(message, wparam, lparam, wide, x64, &mut |at, len| sender.read_bytes(at, len as usize));
     let hwnd = child.hwnd(to);
-    let id = deliver_to(target, Message { id: 0, high: (0, 0), from, thread: 1, hwnd, message, wparam, lparam, wide, kind: Kind::Sent, data });
+    let id = deliver_to(target, Message { id: 0, high: ((whole_w >> 32) as u32, (whole_l >> 32) as u32), from, thread: 1, hwnd, message, wparam, lparam, wide, kind: Kind::Sent, data });
     child.looks();
     let reply = take_answer(id).expect("answered");
     if let Some(data) = &reply.data {
@@ -466,8 +472,10 @@ impl Program {
     /// The probe's `pw67` and `pa67`: they log what reaches them as the
     /// probe printed it, hold the text of the moment in their own form,
     /// answer a length with its count, EM_GETSEL and CB_GETEDITSEL with 2
-    /// and 5, the rest with 5.
-    fn round_1567(&mut self, who: &'static str, wide: bool, message: u32, wparam: u32, lparam: u32) -> u64 {
+    /// and 5, the rest with 5 (wParam and lParam whole, as a 64-bit
+    /// procedure gets them: EM_SETSEL's -1, #1589).
+    fn round_1567(&mut self, who: &'static str, wide: bool, message: u32, whole_w: u64, whole_l: u64) -> u64 {
+        let (wparam, lparam) = (whole_w as u32, whole_l as u32);
         let own: Vec<u16> = TEXT_1567.with(|t| if wide { t.borrow().0.clone() } else { t.borrow().1.iter().map(|&b| u16::from(b)).collect() });
         let n = own.len() as u32;
         let put = |program: &mut Program, at: u32, units: &[u16]| {
@@ -495,7 +503,7 @@ impl Program {
                 }
                 (format!("wp={} lp={}", if wparam != 0 { "p" } else { "0" }, if lparam != 0 { "p" } else { "0" }), 5 << 16 | 2)
             }
-            _ => (format!("wp={wparam:x} lp={lparam:x}"), 5),
+            _ => (format!("wp={whole_w:x} lp={whole_l:x}"), 5),
         };
         self.seen.borrow_mut().push(Got { who, message, lparam, seen: format!("{who} got {} {seen}", name_1567(message)) });
         result
@@ -533,31 +541,91 @@ fn number_1567(name: &str) -> u32 {
 /// selection with two DWORDs, the length, the text, the text again in
 /// the sender's form), the answer (EM_GETSEL's MAKELONG(2, 5) taken as
 /// one position: the text's count) and the sender's DWORDs, as on
-/// Windows. Left out, as OTW does not do them yet: a same-form EM_GETSEL
-/// or CB_GETEDITSEL without DWORDs (Windows gives the window two all the
-/// same) and the other form's EM_SETSEL (Windows asks the text first and
-/// converts its positions).
+/// Windows; the other form's EM_SETSEL: the text asked first, the
+/// positions converted (#1589). Left out, as OTW does not do it: a
+/// same-form EM_GETSEL or CB_GETEDITSEL without DWORDs (Windows gives the
+/// window two all the same, #1608).
 #[test]
 fn a_length_or_a_selection_is_counted_in_the_senders_form() {
     let (p, q) = kobj::with(|k| (k.new_pid(1, false), k.new_pid(1, false)));
     let seen = Seen::default();
     let mut sender = Program::new(p, true, &[("own", true, "own", 0)], seen.clone());
     let mut child = Program::new(q, true, &[("pw67", true, "x1567w", 0), ("pa67", false, "x1567a", 0)], seen.clone());
-    let lines: Vec<&str> = ROUND_1567.lines().skip_while(|l| !l.starts_with("r67 C fill 0")).collect();
+    let replayed = replay_1567("C", &seen, &mut |target, wide, message, wparam, lparam| {
+        fill_dwords(&mut sender);
+        let reply = send(&mut sender, &mut child, target, wide, message, wparam, lparam);
+        (u64::from(reply.result), dwords(&mut sender))
+    });
+    assert!(replayed > 150, "{replayed} lines replayed");
+    end(sender, child);
+}
+
+/// One process (#1588): the `L` lines of round 1567 to the plain windows,
+/// sent as the probe sent them (SendMessageTimeoutW and A) to the
+/// program's own windows: what reaches the window and what the sender
+/// gets are the `C` lines' (the same function counts them), and a sender
+/// of the window's own form gets its answer as it is, asked nothing more.
+#[test]
+fn a_length_or_a_selection_is_counted_in_the_senders_form_in_one_process() {
+    let p = kobj::with(|k| k.new_pid(1, false));
+    let seen = Seen::default();
+    let mut program = Program::new(p, true, &[("pw67", true, "x1567w", 0), ("pa67", false, "x1567a", 0)], seen.clone());
+    let replayed = replay_1567("L", &seen, &mut |target, wide, message, wparam, lparam| {
+        fill_dwords(&mut program);
+        (own_send(&mut program, target, wide, message, u64::from(wparam), u64::from(lparam)), dwords(&mut program))
+    });
+    assert!(replayed > 150, "{replayed} lines replayed");
+    kobj::with(|k| k.end(p, 0));
+}
+
+/// The probe's sender's two DWORDs (`replay_1567`'s pointers) before a
+/// send: 0x33330000 and 0x44440000.
+fn fill_dwords(program: &mut Program) {
+    program.write_bytes(BUFFER, &[0x00, 0x00, 0x33, 0x33, 0x00, 0x00, 0x44, 0x44]).unwrap();
+}
+
+/// The sender's two DWORDs after a send.
+fn dwords(program: &mut Program) -> (u32, u32) {
+    (program.bytes.read_u32(BUFFER).unwrap(), program.bytes.read_u32(BUFFER + 4).unwrap())
+}
+
+/// SendMessageTimeoutW or A (`wide`) to `program`'s own window `to`, as
+/// the probe's `L` lines sent them (wParam and lParam whole): the result.
+fn own_send(program: &mut Program, to: &str, wide: bool, message: u32, wparam: u64, lparam: u64) -> u64 {
+    let hwnd = u64::from(program.hwnd(to));
+    let name = if wide { "SendMessageTimeoutW" } else { "SendMessageTimeoutA" };
+    program.bytes.write_u32(OUT, 0).unwrap();
+    program.bytes.write_u32(OUT + 4, 0).unwrap();
+    assert_eq!(program.api(name, &[hwnd, u64::from(message), wparam, lparam, 0, 5000, u64::from(OUT)]), 1);
+    u64::from(program.bytes.read_u32(OUT).unwrap())
+}
+
+/// Round 1567's `place` lines ("L", "C") to the plain windows `pw67` and
+/// `pa67`, for each text, from a W and an A sender: `send(target, wide,
+/// message, wParam, lParam)` sends one and gives its result and the
+/// sender's two DWORDs (BUFFER, BUFFER + 4, as `dwords` fills them);
+/// what reached the window (`seen`) must be the window's
+/// lines before it. Left out, as OTW does not do it: a same-form EM_GETSEL
+/// or CB_GETEDITSEL without DWORDs (Windows gives the window two all the
+/// same, #1608). The lines replayed.
+fn replay_1567(place: &str, seen: &Seen, send: &mut dyn FnMut(&str, bool, u32, u32, u32) -> (u64, (u32, u32))) -> usize {
+    let (fill, got_at, send_at) = (format!("r67 {place} fill "), format!("  {place} "), format!("r67 {place} send "));
+    let lines: Vec<&str> = ROUND_1567.lines().skip_while(|l| !l.starts_with(&format!("{fill}0"))).take_while(|l| place == "C" || !l.starts_with("r67 C fill 0")).collect();
     let (mut replayed, mut got) = (0, Vec::new());
+    seen.borrow_mut().clear();
     for line in lines {
-        if let Some(rest) = line.strip_prefix("r67 C fill ") {
+        if let Some(rest) = line.strip_prefix(fill.as_str()) {
             let k: usize = rest.split_whitespace().next().unwrap().parse().unwrap();
             let ansi: Vec<u8> = printed(quoted(line, " a=\"")).into_iter().map(|u| u as u8).collect();
             assert_eq!(word(line, "acp"), "1252");
             TEXT_1567.with(|t| *t.borrow_mut() = (TEXTS_1567[k].encode_utf16().collect(), ansi));
             continue;
         }
-        if let Some(rest) = line.strip_prefix("  C ") {
+        if let Some(rest) = line.strip_prefix(got_at.as_str()) {
             got.push(rest.to_string());
             continue;
         }
-        let Some(rest) = line.strip_prefix("r67 C send ") else { continue };
+        let Some(rest) = line.strip_prefix(send_at.as_str()) else { continue };
         let want = std::mem::take(&mut got);
         let words: Vec<&str> = rest.split_whitespace().collect();
         let (name, target, side) = (words[0], words[2], words[4]);
@@ -568,29 +636,22 @@ fn a_length_or_a_selection_is_counted_in_the_senders_form() {
         let same = wide == (target == "pw67");
         let message = number_1567(name);
         let pointers = word(line, "wp") == "p";
-        if (same && !pointers && matches!(message, EM_GETSEL | CB_GETEDITSEL)) || (!same && name == "EM_SETSEL") {
+        if same && !pointers && matches!(message, EM_GETSEL | CB_GETEDITSEL) {
             seen.borrow_mut().clear();
             continue;
         }
         let value = |key: &str| u32::from_str_radix(word(line, key).trim_end_matches(':'), 16).unwrap();
-        let (wparam, lparam) = if pointers {
-            sender.write_bytes(BUFFER, &[0x00, 0x00, 0x33, 0x33, 0x00, 0x00, 0x44, 0x44]).unwrap();
-            (BUFFER, BUFFER + 4)
-        } else {
-            (value("wp"), value("lp"))
-        };
-        let reply = send(&mut sender, &mut child, target, wide, message, wparam, lparam);
-        assert_eq!(reply.result.to_string(), word(line, "res"), "{line}");
+        let (wparam, lparam) = if pointers { (BUFFER, BUFFER + 4) } else { (value("wp"), value("lp")) };
+        let (result, (start, end)) = send(target, wide, message, wparam, lparam);
+        assert_eq!(result.to_string(), word(line, "res"), "{line}");
         if pointers {
-            let ours = format!("{:08x} {:08x}", sender.bytes.read_u32(BUFFER).unwrap(), sender.bytes.read_u32(BUFFER + 4).unwrap());
-            assert_eq!(ours, format!("{} {}", word(line, "w"), word(line, "l")), "{line}");
+            assert_eq!(format!("{start:08x} {end:08x}"), format!("{} {}", word(line, "w"), word(line, "l")), "{line}");
         }
         let asked: Vec<String> = std::mem::take(&mut *seen.borrow_mut()).into_iter().map(|g| g.seen).collect();
         assert_eq!(asked, want, "{line}");
         replayed += 1;
     }
-    assert!(replayed > 150, "{replayed} lines replayed");
-    end(sender, child);
+    replayed
 }
 
 /// The control: within one process Windows asks and answers the same
@@ -628,4 +689,86 @@ fn a_text_is_counted_in_the_other_form_as_its_reply_reads() {
         assert_eq!((w.other_count(u32::MAX).to_string(), a.other_count(u32::MAX).to_string()), (word(line, "alen").to_string(), word(line, "wlen").to_string()), "{line}");
         assert_eq!((w.other_count(2), a.other_count(0x5_0002)), (2, units.len() as u32), "{line}");
     }
+}
+
+// ── #1589: EM_SETSEL from a sender of the other form ──
+
+/// scripts/windows-oracle/xmsg1537.c round 1589 (Windows Server 2022, run
+/// 51300604713, 2025 the same): EM_SETSEL from each form to round 1567's
+/// windows, `L` in the sender's process, `C` in the child.
+const ROUND_1589: &str = include_str!("../testdata/xmsg1537-r1589-windows.txt");
+const EM_SETSEL: u32 = 0x00B1;
+
+/// Round 1589's `place` lines to the plain windows `pw67` and `pa67`:
+/// `send(target, wide, wParam, lParam)` sends EM_SETSEL with them whole
+/// and gives its result; what reached the window must be its lines
+/// before it. The lines replayed.
+fn replay_1589(place: &str, seen: &Seen, send: &mut dyn FnMut(&str, bool, u64, u64) -> u64) -> usize {
+    let (fill, got_at, send_at) = (format!("r67 {place} fill "), format!("  {place} "), format!("r89 {place} send EM_SETSEL to "));
+    let (mut replayed, mut got) = (0, Vec::new());
+    seen.borrow_mut().clear();
+    for line in ROUND_1589.lines() {
+        if let Some(rest) = line.strip_prefix(fill.as_str()) {
+            let k: usize = rest.split_whitespace().next().unwrap().parse().unwrap();
+            let ansi: Vec<u8> = printed(quoted(line, " a=\"")).into_iter().map(|u| u as u8).collect();
+            assert_eq!(word(line, "acp"), "1252");
+            TEXT_1567.with(|t| *t.borrow_mut() = (TEXTS_1567[k].encode_utf16().collect(), ansi));
+            continue;
+        }
+        if let Some(rest) = line.strip_prefix(got_at.as_str()) {
+            got.push(rest.to_string());
+            continue;
+        }
+        let Some(rest) = line.strip_prefix(send_at.as_str()) else { continue };
+        let want = std::mem::take(&mut got);
+        let words: Vec<&str> = rest.split_whitespace().collect();
+        let (target, wide) = (words[0], words[2] == "W");
+        if !target.starts_with('p') {
+            continue;
+        }
+        let value = |key: &str| word(line, key).trim_end_matches(':').parse::<i64>().unwrap() as u64;
+        let result = send(target, wide, value("wp"), value("lp"));
+        assert_eq!(result.to_string(), word(line, "res"), "{line}");
+        let asked: Vec<String> = std::mem::take(&mut *seen.borrow_mut()).into_iter().map(|g| g.seen).collect();
+        assert_eq!(asked, want, "{line}");
+        replayed += 1;
+    }
+    replayed
+}
+
+/// EM_SETSEL from a sender of the other form, in one process and across
+/// two (#1589): a position above 0 counted in the window's form (in 1252
+/// the same) and cut at the text's end (2, 100 as 2 and the count), the
+/// window asked WM_GETTEXTLENGTH and WM_GETTEXT twice first; 0 and below
+/// (-1, -2) passed whole, and with none above 0 nothing asked; a sender of
+/// the window's own form as it is.
+#[test]
+fn em_setsel_of_the_other_form_is_counted_in_the_windows() {
+    let (p, q) = kobj::with(|k| (k.new_pid(1, false), k.new_pid(1, false)));
+    let seen = Seen::default();
+    let mut sender = Program::new(p, true, &[("pw67", true, "x1567w", 0), ("pa67", false, "x1567a", 0)], seen.clone());
+    let mut child = Program::new(q, true, &[("pw67", true, "x1567w", 0), ("pa67", false, "x1567a", 0)], seen.clone());
+    let local = replay_1589("L", &seen, &mut |target, wide, wparam, lparam| own_send(&mut sender, target, wide, EM_SETSEL, wparam, lparam));
+    let across = replay_1589("C", &seen, &mut |target, wide, wparam, lparam| u64::from(send_whole(&mut sender, &mut child, target, wide, EM_SETSEL, wparam, lparam).result));
+    assert_eq!((local, across), (396, 396));
+    end(sender, child);
+}
+
+/// The control again: in one process Windows sets a selection as across
+/// two.
+#[test]
+fn round_1589_sets_the_same_in_one_process_and_across_two() {
+    let side = |place: &str| -> Vec<String> {
+        let start = format!("r67 {place} fill 0");
+        ROUND_1589
+            .lines()
+            .skip_while(|l| !l.starts_with(&start))
+            .take_while(|l| place == "C" || !l.starts_with("r67 C fill 0"))
+            .filter(|l| l.starts_with("r89 ") && l.contains(" send ") || l.starts_with("  "))
+            .map(|l| l.replacen(&format!(" {place} "), " X ", 1))
+            .collect()
+    };
+    let (local, child) = (side("L"), side("C"));
+    assert!(local.len() > 1000);
+    assert_eq!(local, child);
 }

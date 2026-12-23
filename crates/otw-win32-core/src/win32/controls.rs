@@ -526,7 +526,7 @@ pub fn dispatch(
         }
         "SendDlgItemMessageA" => {
             let item = dialog_item(ctx, args[0], args[1]);
-            ok(send(ctx, memory, item, args[2], args[3], args[4]))
+            ok(crate::win32::unicode::send_in_form(ctx, memory, item, args[2], args[3], args[4], send))
         }
         "IsDialogMessageA" => {
             // The thread's message filter hooks first, with the program's

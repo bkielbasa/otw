@@ -441,6 +441,7 @@ static void dump(int i)
 
 static void r67_make(int in_child);
 static void r67_round(void);
+static void r89_round(void);
 
 static int child(void)
 {
@@ -1017,6 +1018,10 @@ int main(int argc, char **argv)
         r67_round();
         goto finish;
     }
+    if (argc > 2 && !strcmp(argv[2], "1589")) {
+        r89_round();
+        goto finish;
+    }
 
     say("-- plain windows (pw Unicode, pa ANSI)\n");
     for (int i = 0; i < PROBES; i++) {
@@ -1527,4 +1532,90 @@ static void drops_1565(void)
     /* Last: a block shorter than its header (the child may not survive it). */
     drop_post("short8", PW, 0, GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, 8), TRUE, FALSE, FALSE);
     SendMessageTimeoutW((HWND)(ULONG_PTR)shared->hwnd[PW], WM_APP + 15, 0, 0, SMTO_BLOCK, 5000, NULL);
+}
+
+/* ---------------- round 1589: EM_SETSEL from a sender of the other form ----------------
+ *
+ *   xmsg1537.exe CHILD_EXE 1589
+ *
+ * runs only this round (#1589), with round 1567's windows: EM_SETSEL from a
+ * sender of each form (A, W) to the plain W and A windows (pw67, pa67: they
+ * log the positions that reach them) and to the EDIT controls of each form
+ * (edw67, eda67: their selection is set to 2..5 in their own form first
+ * and read back in their own form after), in this process (`L`) and in
+ * the child (`C`), for an ASCII, a Latin-1 and a CJK text: 0/-1 (select
+ * all), -1/0, -1/-1, -1/3, 3/-1 (-1: no selection), start past end (5/2),
+ * positions at and past the text's end, and the same position twice from
+ * 4 to 13 (the plain windows' ends) and from 20 to 24 (the edits'), then
+ * 0/0, 0 or -1 with a position, and -2.
+ */
+
+static const LONG_PTR r89_pairs[][2] = {
+    {0, -1}, {-1, 0}, {-1, -1}, {-1, 3}, {3, -1}, {5, 2}, {2, 100}, {100, 200},
+    {4, 4}, {5, 5}, {6, 6}, {7, 7}, {8, 8}, {9, 9}, {10, 10}, {11, 11}, {12, 12}, {13, 13},
+    {20, 20}, {21, 21}, {22, 22}, {23, 23}, {24, 24},
+    {0, 0}, {0, 3}, {3, 0}, {-2, 3}, {3, -2}, {-2, -2}, {0, -2}, {-2, 0}, {-1, 100}, {100, -1},
+};
+#define R89_PAIRS ((int)(sizeof r89_pairs / sizeof *r89_pairs))
+
+static DWORD_PTR r89_send(int place, int win, BOOL wide, UINT m, WPARAM wp, LPARAM lp)
+{
+    HWND h = (HWND)(ULONG_PTR)r67->hwnd[place][win];
+    DWORD_PTR res = 0;
+    if (wide)
+        SendMessageTimeoutW(h, m, wp, lp, SMTO_NORMAL, 5000, &res);
+    else
+        SendMessageTimeoutA(h, m, wp, lp, SMTO_NORMAL, 5000, &res);
+    return res;
+}
+
+static void r89_window(int place, int win)
+{
+    BOOL edit = win == E67W || win == E67A, own = win == P67W || win == E67W;
+    DWORD *a = (DWORD *)(mem + 0xE00);
+    for (int wide = 1; wide >= 0; wide--)
+        for (int i = 0; i < R89_PAIRS; i++) {
+            WPARAM wp = (WPARAM)r89_pairs[i][0];
+            LPARAM lp = (LPARAM)r89_pairs[i][1];
+            if (edit) {
+                r67->armed = 0;
+                r89_send(place, win, own, EM_SETSEL, 2, 5);
+                r67->armed = 1;
+            }
+            DWORD_PTR res = r89_send(place, win, wide, EM_SETSEL, wp, lp);
+            char t[80] = "";
+            if (edit) {
+                a[0] = 0x33330000;
+                a[1] = 0x44440000;
+                r67->armed = 0;
+                r89_send(place, win, own, EM_GETSEL, (WPARAM)&a[0], (LPARAM)&a[1]);
+                r67->armed = 1;
+                _snprintf_s(t, sizeof t, _TRUNCATE, " sel=%lu..%lu", a[0], a[1]);
+            }
+            say("r89 %s send EM_SETSEL to %s by %s wp=%Id lp=%Id: res=%Id%s\n", place ? "C" : "L", r67_names[win], wide ? "W" : "A", (LONG_PTR)wp, (LONG_PTR)lp, (LONG_PTR)res, t);
+        }
+}
+
+static void r89_round(void)
+{
+    say("-- round 1589: EM_SETSEL across the forms, L in the sender's process, C in the child (parent acp=%u)\n", GetACP());
+    if (!r67 || !r67->hwnd[1][H67]) {
+        say("r89 no windows\n");
+        return;
+    }
+    static const int wins[] = {P67W, P67A, E67W, E67A};
+    for (int place = 0; place < 2; place++)
+        for (int k = 0; k < 3; k++) {
+            r67->armed = 0;
+            if (place) {
+                DWORD_PTR res = 0;
+                SendMessageTimeoutW((HWND)(ULONG_PTR)r67->hwnd[1][H67], WM_APP + 67, k, 0, SMTO_NORMAL, 5000, &res);
+            } else
+                r67_fill(k);
+            say("r89 %s fill %d text %d\n", place ? "C" : "L", k, k);
+            r67->armed = 1;
+            for (int i = 0; i < 4; i++)
+                r89_window(place, wins[i]);
+        }
+    r67->armed = 0;
 }

@@ -603,14 +603,16 @@ pub(super) fn native(
             };
             let (hwnd, msg) = (args[0], args[1]);
             convert_message(ctx, memory, false, hwnd, msg, args[2], args[3], |memory, wparam, lparam| {
-                call_a(ctx, memory, dll, a_name, &[hwnd, msg, wparam, lparam], caller)
+                // (A W sender's length or selection, #1588.)
+                let mut send = || call_a(ctx, memory, dll, a_name, &[hwnd, msg, wparam, lparam], caller);
+                if a_name == "SendMessageA" { as_wide_sender(ctx, msg, send) } else { send() }
             })
         }
         "SendDlgItemMessageW" => {
             let (dialog, id, msg) = (args[0], args[1], args[2]);
             let control = call_a(ctx, memory, dll, "GetDlgItem", &[dialog, id], caller);
             convert_message(ctx, memory, false, control, msg, args[3], args[4], |memory, wparam, lparam| {
-                call_a(ctx, memory, dll, "SendDlgItemMessageA", &[dialog, id, msg, wparam, lparam], caller)
+                as_wide_sender(ctx, msg, || call_a(ctx, memory, dll, "SendDlgItemMessageA", &[dialog, id, msg, wparam, lparam], caller))
             })
         }
         "RegisterClassW" | "RegisterClassExW" => {
