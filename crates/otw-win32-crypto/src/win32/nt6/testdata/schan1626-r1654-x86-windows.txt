@@ -1,0 +1,570 @@
+== handshake r1654-unique13 port 44343 SCH_CREDENTIALS cred 00600018 isc 0000C11C alpn 0 target 'localhost'
+AcquireCredentialsHandleW SCH_CREDENTIALS flags 00600018 use 2: 00000000 expiry 7FFFFF36D5969FFF
+  ISC 0: 00090312 attrs 0000C11C expiry 0000000000000000
+  out: TOKEN/374 ALERT/0@null
+  token 374: [22 0301 369 hs1]
+  query early STREAM_SIZES (4): 80090301
+  query early REMOTE_CERT_CONTEXT (83): 80090301
+  query early CONNECTION_INFO (90): 80090301
+  given 3: +3
+  ISC 1: 80090318 attrs 0000C11C expiry 0000000000000000
+  in: TOKEN/3@0 MISSING/2@null
+  out: TOKEN/0@null ALERT/0@null
+  given 10: [22 0303 155 cut:5]
+  ISC 2: 80090318 attrs 0000C11C expiry 0000000000000000
+  in: TOKEN/10@0 MISSING/150@null
+  out: TOKEN/0@null ALERT/0@null
+  given 163: [22 0303 155 hs2] +3
+  ISC 3: 00090312 attrs 0000C11C expiry 7FFFFF36D5969FFF
+  in: TOKEN/163@0 EXTRA/3@null
+  out: TOKEN/0@null ALERT/0@null
+  given 1198: [20 0303 1] [23 0303 45] [23 0303 962] [23 0303 96] [23 0303 69]
+  ISC 4: 00000000 attrs 0000C11C expiry 01E691A126514000
+  in: TOKEN/1198@0 EMPTY/0@null
+  out: TOKEN/80 ALERT/0@null
+  token 80: [20 0303 1] [23 0303 69]
+  handshake done, 0 bytes left
+  query STREAM_SIZES (4): 00000000
+    header 5 trailer 44 max 16384 buffers 4 block 16
+  query CONNECTION_INFO (90): 00000000
+    protocol 00002000 cipher 00006610 strength 256 hash 0000800D strength 0 exch 00000000 strength 256
+  query CIPHER_INFO (100): 00000000
+    version 1 protocol 00000304 suite 1302 base 1302 'TLS_AES_256_GCM_SHA384' cipher 'AES' len 256 block 16 hash '' len 0 exchange '' min 0 max 0 certificate '' keytype 23
+  query APPLICATION_PROTOCOL (35): 00000000
+    status 0 ext 0 size 0 ''
+  query REMOTE_CERT_CONTEXT (83): 00000000
+    context encoding 1 size 480 name 'localhost' store set
+    store[0] size 480 name 'localhost' (the context)
+    store[1] size 447 name 'OTW Test TLS CA 1626'
+    store holds 2
+  query REMOTE_CERT_CONTEXT again (83): 00000000
+    again another context, same store no
+  query REMOTE_CERT_CHAIN (103): 00000000
+    context encoding 1 size 480 name 'localhost' store set
+    store[0] size 480 name 'localhost' (the context)
+    store[1] size 447 name 'OTW Test TLS CA 1626'
+    store holds 2
+  query LOCAL_CERT_CONTEXT (84): 8009030E
+    local 00000001
+  query ISSUER_LIST_EX (89): 00000000
+    issuers 0 list null
+  query CONNECTION_INFO_EX (110): 00000000
+    version 1 protocol 00002000 cipher 'AES' 256 hash '' 0 exchange '' 256
+  query UNIQUE_BINDINGS (25): 00000000
+    length 91
+    bindings (91): 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 3B 00 00 00 20 00 00 00 74 6C 73 2D 75 6E 69 71 75 65 3A 97 28 3D BA 23 5B 98 E8 62 EC 52 15 87 6C 5B D1 62 21 20 8D 09 38 01 B6 A5 10 EA DB 50 A4 06 32 F4 8C CD A8 50 83 EC 80 69 2B BF 51 FA 0A 16 31
+  query ENDPOINT_BINDINGS (26): 00000000
+    length 85
+    bindings (85): 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 35 00 00 00 20 00 00 00 74 6C 73 2D 73 65 72 76 65 72 2D 65 6E 64 2D 70 6F 69 6E 74 3A C4 7E D5 61 A1 C9 88 EE 9B E6 62 CD 49 51 B6 DA F6 FA 79 80 7D 28 75 9B 41 38 39 AF DA 01 E7 23
+  query SESSION_INFO (93): 00000000
+    flags 00000000 id size 0
+  query 00 (0): 00000000
+    bytes (24): F0 3F 00 00 10 00 00 00 10 00 00 00 16 00 00 00 00 00 00 00 00 00 00 00
+  query 01 (1): 00000000
+    bytes (24): 60 D6 FC 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  query 02 (2): 00000000
+    bytes (24): 00 40 BA 19 E0 5B DB 01 00 40 51 26 A1 91 E6 01 00 00 00 00 00 00 00 00
+  query 05 (5): 00000000
+    bytes (24): 80 45 FC 00 70 45 FC 00 00 01 00 00 00 00 00 00 10 66 00 00 00 00 00 00
+  query 06 (6): 00000000
+    bytes (24): 00 00 2A 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  query 07 (7): 80090302
+  query 55 (85): 80090302
+  query 56 (86): 80090302
+  query 57 (87): 80090302
+  query 58 (88): 80090302
+  query 5B (91): 80090301
+  query 5D (93): 00000000
+    bytes (24): 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  query 5E (94): 00000000
+    bytes (24): 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  query 5F (95): 80090302
+  query 60 (96): 80090302
+  query 61 (97): 80090302
+  query 63 (99): 80090302
+  query 66 (102): 00000000
+    bytes (24): 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  query 68 (104): 80090302
+  query 6E (110): 00000000
+    bytes (24): 01 00 00 00 00 20 00 00 41 00 45 00 53 00 00 00 00 00 00 00 00 00 00 00
+  EncryptMessage request 00000000
+  buffers: HEADER/5@0 DATA/18@5 TRAILER/17@23 EMPTY/0@null
+  record 40: [23 0303 35]
+  reply 4895: [23 0303 250] [23 0303 250] [23 0303 4356] [23 0303 19]
+  decrypt given 3: +3
+  DecryptMessage 80090318
+  buffers: MISSING/2@0 MISSING/2@null EMPTY/0@null EMPTY/0@null
+  decrypt given 10: [23 0303 250 cut:5]
+  DecryptMessage 80090318
+  buffers: MISSING/245@0 MISSING/245@null EMPTY/0@null EMPTY/0@null
+  decrypt given 4895: [23 0303 250] [23 0303 250] [23 0303 4356] [23 0303 19]
+  DecryptMessage 00090321
+  buffers: HEADER/5@0 DATA/0@5 TRAILER/4890@5 EXTRA/4895@0
+  renegotiate given 4895: [22 0303 250 hs4] [23 0303 250] [23 0303 4356] [23 0303 19]
+  renegotiate ISC 00000000 attrs 0000811C
+  in: TOKEN/4895@0 EXTRA/4640@null
+  out: TOKEN/0@null
+  decrypt given 4640: [23 0303 250] [23 0303 4356] [23 0303 19]
+  DecryptMessage 00090321
+  buffers: HEADER/5@0 DATA/0@5 TRAILER/4635@5 EXTRA/4640@0
+  renegotiate given 4640: [22 0303 250 hs4] [23 0303 4356] [23 0303 19]
+  renegotiate ISC 00000000 attrs 0000811C
+  in: TOKEN/4640@0 EXTRA/4385@null
+  out: TOKEN/0@null
+  decrypt given 4385: [23 0303 4356] [23 0303 19]
+  DecryptMessage 00000000
+  buffers: HEADER/5@0 DATA/4339@5 TRAILER/41@4344 EXTRA/24@4361
+  plain 'HTTP/1.0 200 ok
+Content-type: text/html
+
+<HTML><BODY BGCO'
+  decrypt given 24: [23 0303 19]
+  DecryptMessage 00090317
+  buffers: DATA/24@0 EMPTY/0@null EMPTY/0@null EMPTY/0@null
+  EncryptMessage short trailer 00000000
+  buffers: HEADER/5@0 DATA/10@5 TRAILER/17@15 EMPTY/0@null
+  EncryptMessage short header 80090329
+  EncryptMessage three buffers, trailer room +40 00000000
+  buffers: HEADER/5@0 DATA/10@5 TRAILER/17@15
+  record 32: [23 0303 27]
+  EncryptMessage empty 00000000
+  buffers: HEADER/5@0 DATA/0@5 TRAILER/17@15
+  EncryptMessage max+1 80090329
+  buffers: HEADER/5@0 DATA/16385@5 TRAILER/44@16390 EMPTY/0@null
+  EncryptMessage no header 80090329
+  ApplyControlToken SHUTDOWN 00000000
+  ISC shutdown 00000000 attrs 0000C11C
+  out: TOKEN/24
+  token 24: [23 0303 19]
+  ISC after shutdown 80090318
+  EncryptMessage after shutdown 80090317
+  DeleteSecurityContext 00000000
+  after delete: QueryContextAttributesW 80090301
+== handshake r1654-unique12 port 44344 SCH_CREDENTIALS cred 00600018 isc 0000C11C alpn 0 target 'localhost'
+AcquireCredentialsHandleW SCH_CREDENTIALS flags 00600018 use 2: 00000000 expiry 7FFFFF36D5969FFF
+  ISC 0: 00090312 attrs 0000C11C expiry 0000000000000000
+  out: TOKEN/374 ALERT/0@null
+  token 374: [22 0301 369 hs1]
+  query early STREAM_SIZES (4): 80090301
+  query early REMOTE_CERT_CONTEXT (83): 80090301
+  query early CONNECTION_INFO (90): 80090301
+  given 3: +3
+  ISC 1: 80090318 attrs 0000C11C expiry 0000000000000000
+  in: TOKEN/3@0 MISSING/2@null
+  out: TOKEN/0@null ALERT/0@null
+  given 10: [22 0303 63 cut:5]
+  ISC 2: 80090318 attrs 0000C11C expiry 0000000000000000
+  in: TOKEN/10@0 MISSING/58@null
+  out: TOKEN/0@null ALERT/0@null
+  given 71: [22 0303 63 hs2] +3
+  ISC 3: 00090312 attrs 0000C11C expiry 7FFFFF36D5969FFF
+  in: TOKEN/71@0 EXTRA/3@null
+  out: TOKEN/0@null ALERT/0@null
+  given 1139: [22 0303 940 hs11] [22 0303 180 hs12] [22 0303 4 hs14]
+  ISC 4: 00090312 attrs 0000C11C expiry 01E691A126514000
+  in: TOKEN/1139@0 EMPTY/0@null
+  out: TOKEN/158 ALERT/0@null
+  token 158: [22 0303 102 hs16] [20 0303 1] [22 0303 40 hs0]
+  given 242: [22 0303 186 hs4] [20 0303 1] [22 0303 40 hs53]
+  ISC 5: 00000000 attrs 0000C11C expiry 01E691A126514000
+  in: TOKEN/242@0 EMPTY/0@null
+  out: TOKEN/0@null ALERT/0@null
+  handshake done, 0 bytes left
+  query STREAM_SIZES (4): 00000000
+    header 13 trailer 16 max 16384 buffers 4 block 16
+  query CONNECTION_INFO (90): 00000000
+    protocol 00000800 cipher 00006610 strength 256 hash 0000800D strength 0 exch 0000AE06 strength 384
+  query CIPHER_INFO (100): 00000000
+    version 1 protocol 00000303 suite C02C base C02C 'TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384' cipher 'AES' len 256 block 16 hash '' len 0 exchange 'ECDH' min 0 max 65536 certificate 'ECDSA' keytype 24
+  query APPLICATION_PROTOCOL (35): 00000000
+    status 0 ext 0 size 0 ''
+  query REMOTE_CERT_CONTEXT (83): 00000000
+    context encoding 1 size 480 name 'localhost' store set
+    store[0] size 480 name 'localhost' (the context)
+    store[1] size 447 name 'OTW Test TLS CA 1626'
+    store holds 2
+  query REMOTE_CERT_CONTEXT again (83): 00000000
+    again another context, same store no
+  query REMOTE_CERT_CHAIN (103): 00000000
+    context encoding 1 size 480 name 'localhost' store set
+    store[0] size 480 name 'localhost' (the context)
+    store[1] size 447 name 'OTW Test TLS CA 1626'
+    store holds 2
+  query LOCAL_CERT_CONTEXT (84): 8009030E
+    local 00000001
+  query ISSUER_LIST_EX (89): 00000000
+    issuers 0 list null
+  query CONNECTION_INFO_EX (110): 00000000
+    version 1 protocol 00000800 cipher 'AES' 256 hash '' 0 exchange 'ECDH' 384
+  query UNIQUE_BINDINGS (25): 00000000
+    length 55
+    bindings (55): 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 17 00 00 00 20 00 00 00 74 6C 73 2D 75 6E 69 71 75 65 3A 51 40 4C AF 8B B5 1C 55 9A F3 73 68
+  query ENDPOINT_BINDINGS (26): 00000000
+    length 85
+    bindings (85): 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 35 00 00 00 20 00 00 00 74 6C 73 2D 73 65 72 76 65 72 2D 65 6E 64 2D 70 6F 69 6E 74 3A C4 7E D5 61 A1 C9 88 EE 9B E6 62 CD 49 51 B6 DA F6 FA 79 80 7D 28 75 9B 41 38 39 AF DA 01 E7 23
+  query SESSION_INFO (93): 00000000
+    flags 00000000 id size 0
+  query 00 (0): 00000000
+    bytes (24): F0 3F 00 00 10 00 00 00 10 00 00 00 1D 00 00 00 00 00 00 00 00 00 00 00
+  query 01 (1): 00000000
+    bytes (24): 20 DA FC 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  query 02 (2): 00000000
+    bytes (24): 00 40 BA 19 E0 5B DB 01 00 40 51 26 A1 91 E6 01 00 00 00 00 00 00 00 00
+  query 05 (5): 00000000
+    bytes (24): 08 82 FC 00 90 45 FC 00 00 01 00 00 03 22 00 00 10 66 00 00 00 00 00 00
+  query 06 (6): 00000000
+    bytes (24): 00 00 2B 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  query 07 (7): 00000000
+    bytes (24): 40 46 FC 00 01 00 00 00 02 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  query 55 (85): 80090302
+  query 56 (86): 80090302
+  query 57 (87): 80090302
+  query 58 (88): 80090302
+  query 5B (91): 00000000
+    bytes (24): 7A 40 71 99 63 FF 45 36 91 B7 34 F2 CD 79 72 46 63 65 E3 3F 5A 59 B4 B0
+  query 5D (93): 00000000
+    bytes (24): 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  query 5E (94): 00000000
+    bytes (24): 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  query 5F (95): 80090302
+  query 60 (96): 80090302
+  query 61 (97): 80090302
+  query 63 (99): 80090302
+  query 66 (102): 00000000
+    bytes (24): 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  query 68 (104): 80090302
+  query 6E (110): 00000000
+    bytes (24): 01 00 00 00 00 08 00 00 41 00 45 00 53 00 00 00 00 00 00 00 00 00 00 00
+  EncryptMessage request 00000000
+  buffers: HEADER/13@0 DATA/18@13 TRAILER/16@31 EMPTY/0@null
+  record 47: [23 0303 42]
+  reply 4318: [23 0303 4282] [21 0303 26 alert53.213]
+  decrypt given 3: +3
+  DecryptMessage 80090318
+  buffers: MISSING/10@0 MISSING/10@null EMPTY/0@null EMPTY/0@null
+  decrypt given 10: [23 0303 4282 cut:5]
+  DecryptMessage 80090318
+  buffers: MISSING/3@0 MISSING/3@null EMPTY/0@null EMPTY/0@null
+  decrypt given 4318: [23 0303 4282] [21 0303 26 alert53.213]
+  DecryptMessage 00000000
+  buffers: HEADER/13@0 DATA/4258@13 TRAILER/47@4271 EXTRA/31@4287
+  plain 'HTTP/1.0 200 ok
+Content-type: text/html
+
+<HTML><BODY BGCO'
+  decrypt given 31: [21 0303 26 alert53.213]
+  DecryptMessage 00090317
+  buffers: DATA/31@0 EMPTY/0@null EMPTY/0@null EMPTY/0@null
+  EncryptMessage short trailer 80090329
+  buffers: HEADER/13@0 DATA/10@13 TRAILER/15@23 EMPTY/0@null
+  EncryptMessage short header 80090329
+  EncryptMessage three buffers, trailer room +40 00000000
+  buffers: HEADER/13@0 DATA/10@13 TRAILER/16@23
+  record 39: [23 0303 34]
+  EncryptMessage empty 00000000
+  buffers: HEADER/13@0 DATA/0@13 TRAILER/16@23
+  EncryptMessage max+1 80090329
+  buffers: HEADER/13@0 DATA/16385@13 TRAILER/16@16398 EMPTY/0@null
+  EncryptMessage no header 80090329
+  ApplyControlToken SHUTDOWN 00000000
+  ISC shutdown 00000000 attrs 0000C11C
+  out: TOKEN/31
+  token 31: [21 0303 26 alert0.0]
+  ISC after shutdown 80090318
+  EncryptMessage after shutdown 80090317
+  DeleteSecurityContext 00000000
+  after delete: QueryContextAttributesW 80090301
+== handshake r1654-unique12-aes128 port 44345 SCH_CREDENTIALS cred 00600018 isc 0000C11C alpn 0 target 'localhost'
+AcquireCredentialsHandleW SCH_CREDENTIALS flags 00600018 use 2: 00000000 expiry 7FFFFF36D5969FFF
+  ISC 0: 00090312 attrs 0000C11C expiry 0000000000000000
+  out: TOKEN/374 ALERT/0@null
+  token 374: [22 0301 369 hs1]
+  query early STREAM_SIZES (4): 80090301
+  query early REMOTE_CERT_CONTEXT (83): 80090301
+  query early CONNECTION_INFO (90): 80090301
+  given 3: +3
+  ISC 1: 80090318 attrs 0000C11C expiry 0000000000000000
+  in: TOKEN/3@0 MISSING/2@null
+  out: TOKEN/0@null ALERT/0@null
+  given 10: [22 0303 63 cut:5]
+  ISC 2: 80090318 attrs 0000C11C expiry 0000000000000000
+  in: TOKEN/10@0 MISSING/58@null
+  out: TOKEN/0@null ALERT/0@null
+  given 71: [22 0303 63 hs2] +3
+  ISC 3: 00090312 attrs 0000C11C expiry 7FFFFF36D5969FFF
+  in: TOKEN/71@0 EXTRA/3@null
+  out: TOKEN/0@null ALERT/0@null
+  given 1139: [22 0303 940 hs11] [22 0303 180 hs12] [22 0303 4 hs14]
+  ISC 4: 00090312 attrs 0000C11C expiry 01E691A126514000
+  in: TOKEN/1139@0 EMPTY/0@null
+  out: TOKEN/158 ALERT/0@null
+  token 158: [22 0303 102 hs16] [20 0303 1] [22 0303 40 hs0]
+  given 242: [22 0303 186 hs4] [20 0303 1] [22 0303 40 hs64]
+  ISC 5: 00000000 attrs 0000C11C expiry 01E691A126514000
+  in: TOKEN/242@0 EMPTY/0@null
+  out: TOKEN/0@null ALERT/0@null
+  handshake done, 0 bytes left
+  query STREAM_SIZES (4): 00000000
+    header 13 trailer 16 max 16384 buffers 4 block 16
+  query CONNECTION_INFO (90): 00000000
+    protocol 00000800 cipher 0000660E strength 128 hash 0000800C strength 0 exch 0000AE06 strength 384
+  query CIPHER_INFO (100): 00000000
+    version 1 protocol 00000303 suite C02B base C02B 'TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256' cipher 'AES' len 128 block 16 hash '' len 0 exchange 'ECDH' min 0 max 65536 certificate 'ECDSA' keytype 24
+  query APPLICATION_PROTOCOL (35): 00000000
+    status 0 ext 0 size 0 ''
+  query REMOTE_CERT_CONTEXT (83): 00000000
+    context encoding 1 size 480 name 'localhost' store set
+    store[0] size 480 name 'localhost' (the context)
+    store[1] size 447 name 'OTW Test TLS CA 1626'
+    store holds 2
+  query REMOTE_CERT_CONTEXT again (83): 00000000
+    again another context, same store no
+  query REMOTE_CERT_CHAIN (103): 00000000
+    context encoding 1 size 480 name 'localhost' store set
+    store[0] size 480 name 'localhost' (the context)
+    store[1] size 447 name 'OTW Test TLS CA 1626'
+    store holds 2
+  query LOCAL_CERT_CONTEXT (84): 8009030E
+    local 00000001
+  query ISSUER_LIST_EX (89): 00000000
+    issuers 0 list null
+  query CONNECTION_INFO_EX (110): 00000000
+    version 1 protocol 00000800 cipher 'AES' 128 hash '' 0 exchange 'ECDH' 384
+  query UNIQUE_BINDINGS (25): 00000000
+    length 55
+    bindings (55): 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 17 00 00 00 20 00 00 00 74 6C 73 2D 75 6E 69 71 75 65 3A E9 16 D3 02 81 E1 80 62 DD 7D 8E 1E
+  query ENDPOINT_BINDINGS (26): 00000000
+    length 85
+    bindings (85): 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 35 00 00 00 20 00 00 00 74 6C 73 2D 73 65 72 76 65 72 2D 65 6E 64 2D 70 6F 69 6E 74 3A C4 7E D5 61 A1 C9 88 EE 9B E6 62 CD 49 51 B6 DA F6 FA 79 80 7D 28 75 9B 41 38 39 AF DA 01 E7 23
+  query SESSION_INFO (93): 00000000
+    flags 00000000 id size 0
+  query 00 (0): 00000000
+    bytes (24): F0 3F 00 00 10 00 00 00 10 00 00 00 1D 00 00 00 00 00 00 00 00 00 00 00
+  query 01 (1): 00000000
+    bytes (24): 60 DA FC 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  query 02 (2): 00000000
+    bytes (24): 00 40 BA 19 E0 5B DB 01 00 40 51 26 A1 91 E6 01 00 00 00 00 00 00 00 00
+  query 05 (5): 00000000
+    bytes (24): 20 82 FC 00 50 46 FC 00 80 00 00 00 03 22 00 00 0E 66 00 00 00 00 00 00
+  query 06 (6): 00000000
+    bytes (24): 00 00 2C 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  query 07 (7): 00000000
+    bytes (24): 60 46 FC 00 01 00 00 00 02 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  query 55 (85): 80090302
+  query 56 (86): 80090302
+  query 57 (87): 80090302
+  query 58 (88): 80090302
+  query 5B (91): 00000000
+    bytes (24): 0D D0 DD 54 65 BD 58 F6 5C 7A DB 95 AA AB C8 75 B9 61 06 81 0C 66 30 6A
+  query 5D (93): 00000000
+    bytes (24): 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  query 5E (94): 00000000
+    bytes (24): 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  query 5F (95): 80090302
+  query 60 (96): 80090302
+  query 61 (97): 80090302
+  query 63 (99): 80090302
+  query 66 (102): 00000000
+    bytes (24): 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  query 68 (104): 80090302
+  query 6E (110): 00000000
+    bytes (24): 01 00 00 00 00 08 00 00 41 00 45 00 53 00 00 00 00 00 00 00 00 00 00 00
+  EncryptMessage request 00000000
+  buffers: HEADER/13@0 DATA/18@13 TRAILER/16@31 EMPTY/0@null
+  record 47: [23 0303 42]
+  reply 1989: [23 0303 1953] [21 0303 26 alert64.247]
+  decrypt given 3: +3
+  DecryptMessage 80090318
+  buffers: MISSING/10@0 MISSING/10@null EMPTY/0@null EMPTY/0@null
+  decrypt given 10: [23 0303 1953 cut:5]
+  DecryptMessage 80090318
+  buffers: MISSING/3@0 MISSING/3@null EMPTY/0@null EMPTY/0@null
+  decrypt given 1989: [23 0303 1953] [21 0303 26 alert64.247]
+  DecryptMessage 00000000
+  buffers: HEADER/13@0 DATA/1929@13 TRAILER/47@1942 EXTRA/31@1958
+  plain 'HTTP/1.0 200 ok
+Content-type: text/html
+
+<HTML><BODY BGCO'
+  decrypt given 31: [21 0303 26 alert64.247]
+  DecryptMessage 00090317
+  buffers: DATA/31@0 EMPTY/0@null EMPTY/0@null EMPTY/0@null
+  EncryptMessage short trailer 80090329
+  buffers: HEADER/13@0 DATA/10@13 TRAILER/15@23 EMPTY/0@null
+  EncryptMessage short header 80090329
+  EncryptMessage three buffers, trailer room +40 00000000
+  buffers: HEADER/13@0 DATA/10@13 TRAILER/16@23
+  record 39: [23 0303 34]
+  EncryptMessage empty 00000000
+  buffers: HEADER/13@0 DATA/0@13 TRAILER/16@23
+  EncryptMessage max+1 80090329
+  buffers: HEADER/13@0 DATA/16385@13 TRAILER/16@16398 EMPTY/0@null
+  EncryptMessage no header 80090329
+  ApplyControlToken SHUTDOWN 00000000
+  ISC shutdown 00000000 attrs 0000C11C
+  out: TOKEN/31
+  token 31: [21 0303 26 alert0.0]
+  ISC after shutdown 80090318
+  EncryptMessage after shutdown 80090317
+  DeleteSecurityContext 00000000
+  after delete: QueryContextAttributesW 80090301
+== handshake r1654-auto12-noext port 44333 SCH_CREDENTIALS cred 00000010 isc 0000811C alpn 0 target 'localhost'
+AcquireCredentialsHandleW SCH_CREDENTIALS flags 00000010 use 2: 00000000 expiry 7FFFFF36D5969FFF
+  ISC 0: 00090312 attrs 0000811C expiry 0000000000000000
+  out: TOKEN/374 ALERT/0@null
+  token 374: [22 0301 369 hs1]
+  query early STREAM_SIZES (4): 80090301
+  query early REMOTE_CERT_CONTEXT (83): 80090301
+  query early CONNECTION_INFO (90): 80090301
+  given 3: +3
+  ISC 1: 80090318 attrs 0000811C expiry 0000000000000000
+  in: TOKEN/3@0 MISSING/2@null
+  out: TOKEN/0@null ALERT/0@null
+  given 10: [22 0303 63 cut:5]
+  ISC 2: 80090318 attrs 0000811C expiry 0000000000000000
+  in: TOKEN/10@0 MISSING/58@null
+  out: TOKEN/0@null ALERT/0@null
+  given 71: [22 0303 63 hs2] +3
+  ISC 3: 00090312 attrs 0000811C expiry 7FFFFF36D5969FFF
+  in: TOKEN/71@0 EXTRA/3@null
+  out: TOKEN/0@null ALERT/0@null
+  given 1139: [22 0303 940 hs11] [22 0303 180 hs12] [22 0303 4 hs14]
+  ISC 4: 80090325 attrs 0000811C expiry 0000000000000000
+  in: TOKEN/1139@0 EMPTY/0@null
+  out: TOKEN/0@null ALERT/7
+  alert (7): 15 03 03 00 02 02 30
+  DeleteSecurityContext 00000000
+  after delete: QueryContextAttributesW 80090301
+== handshake r1654-auto13-noext port 44330 SCH_CREDENTIALS cred 00000010 isc 0000811C alpn 0 target 'localhost'
+AcquireCredentialsHandleW SCH_CREDENTIALS flags 00000010 use 2: 00000000 expiry 7FFFFF36D5969FFF
+  ISC 0: 00090312 attrs 0000811C expiry 0000000000000000
+  out: TOKEN/374 ALERT/0@null
+  token 374: [22 0301 369 hs1]
+  query early STREAM_SIZES (4): 80090301
+  query early REMOTE_CERT_CONTEXT (83): 80090301
+  query early CONNECTION_INFO (90): 80090301
+  given 3: +3
+  ISC 1: 80090318 attrs 0000811C expiry 0000000000000000
+  in: TOKEN/3@0 MISSING/2@null
+  out: TOKEN/0@null ALERT/0@null
+  given 10: [22 0303 155 cut:5]
+  ISC 2: 80090318 attrs 0000811C expiry 0000000000000000
+  in: TOKEN/10@0 MISSING/150@null
+  out: TOKEN/0@null ALERT/0@null
+  given 163: [22 0303 155 hs2] +3
+  ISC 3: 00090312 attrs 0000811C expiry 7FFFFF36D5969FFF
+  in: TOKEN/163@0 EXTRA/3@null
+  out: TOKEN/0@null ALERT/0@null
+  given 1198: [20 0303 1] [23 0303 45] [23 0303 962] [23 0303 96] [23 0303 69]
+  ISC 4: 80090325 attrs 0000811C expiry 0000000000000000
+  in: TOKEN/1198@0 EMPTY/0@null
+  out: TOKEN/0@null ALERT/24
+  alert (24): 17 03 03 00 13 51 0F 4F 72 7F 8B C7 1F F1 BB 56 ...
+  DeleteSecurityContext 00000000
+  after delete: QueryContextAttributesW 80090301
+== handshake r1654-auto12-noalert port 44333 SCH_CREDENTIALS cred 00000010 isc 0000C11C alpn 0 target 'localhost'
+AcquireCredentialsHandleW SCH_CREDENTIALS flags 00000010 use 2: 00000000 expiry 7FFFFF36D5969FFF
+  ISC 0: 00090312 attrs 0000C11C expiry 0000000000000000
+  out: TOKEN/374
+  token 374: [22 0301 369 hs1]
+  query early STREAM_SIZES (4): 80090301
+  query early REMOTE_CERT_CONTEXT (83): 80090301
+  query early CONNECTION_INFO (90): 80090301
+  given 3: +3
+  ISC 1: 80090318 attrs 0000C11C expiry 0000000000000000
+  in: TOKEN/3@0 MISSING/2@null
+  out: TOKEN/0@null
+  given 10: [22 0303 63 cut:5]
+  ISC 2: 80090318 attrs 0000C11C expiry 0000000000000000
+  in: TOKEN/10@0 MISSING/58@null
+  out: TOKEN/0@null
+  given 71: [22 0303 63 hs2] +3
+  ISC 3: 00090312 attrs 0000C11C expiry 7FFFFF36D5969FFF
+  in: TOKEN/71@0 EXTRA/3@null
+  out: TOKEN/0@null
+  given 1139: [22 0303 940 hs11] [22 0303 180 hs12] [22 0303 4 hs14]
+  ISC 4: 80090325 attrs 0000C11C expiry 0000000000000000
+  in: TOKEN/1139@0 EMPTY/0@null
+  out: TOKEN/0@null
+  DeleteSecurityContext 00000000
+  after delete: QueryContextAttributesW 80090301
+== handshake r1654-auto13-noalert port 44330 SCH_CREDENTIALS cred 00000010 isc 0000C11C alpn 0 target 'localhost'
+AcquireCredentialsHandleW SCH_CREDENTIALS flags 00000010 use 2: 00000000 expiry 7FFFFF36D5969FFF
+  ISC 0: 00090312 attrs 0000C11C expiry 0000000000000000
+  out: TOKEN/374
+  token 374: [22 0301 369 hs1]
+  query early STREAM_SIZES (4): 80090301
+  query early REMOTE_CERT_CONTEXT (83): 80090301
+  query early CONNECTION_INFO (90): 80090301
+  given 3: +3
+  ISC 1: 80090318 attrs 0000C11C expiry 0000000000000000
+  in: TOKEN/3@0 MISSING/2@null
+  out: TOKEN/0@null
+  given 10: [22 0303 155 cut:5]
+  ISC 2: 80090318 attrs 0000C11C expiry 0000000000000000
+  in: TOKEN/10@0 MISSING/150@null
+  out: TOKEN/0@null
+  given 163: [22 0303 155 hs2] +3
+  ISC 3: 00090312 attrs 0000C11C expiry 7FFFFF36D5969FFF
+  in: TOKEN/163@0 EXTRA/3@null
+  out: TOKEN/0@null
+  given 1197: [20 0303 1] [23 0303 45] [23 0303 962] [23 0303 95] [23 0303 69]
+  ISC 4: 80090325 attrs 0000C11C expiry 0000000000000000
+  in: TOKEN/1197@0 EMPTY/0@null
+  out: TOKEN/0@null
+  DeleteSecurityContext 00000000
+  after delete: QueryContextAttributesW 80090301
+== handshake r1654-auto12-noext-noalert port 44333 SCH_CREDENTIALS cred 00000010 isc 0000811C alpn 0 target 'localhost'
+AcquireCredentialsHandleW SCH_CREDENTIALS flags 00000010 use 2: 00000000 expiry 7FFFFF36D5969FFF
+  ISC 0: 00090312 attrs 0000811C expiry 0000000000000000
+  out: TOKEN/374
+  token 374: [22 0301 369 hs1]
+  query early STREAM_SIZES (4): 80090301
+  query early REMOTE_CERT_CONTEXT (83): 80090301
+  query early CONNECTION_INFO (90): 80090301
+  given 3: +3
+  ISC 1: 80090318 attrs 0000811C expiry 0000000000000000
+  in: TOKEN/3@0 MISSING/2@null
+  out: TOKEN/0@null
+  given 10: [22 0303 63 cut:5]
+  ISC 2: 80090318 attrs 0000811C expiry 0000000000000000
+  in: TOKEN/10@0 MISSING/58@null
+  out: TOKEN/0@null
+  given 71: [22 0303 63 hs2] +3
+  ISC 3: 00090312 attrs 0000811C expiry 7FFFFF36D5969FFF
+  in: TOKEN/71@0 EXTRA/3@null
+  out: TOKEN/0@null
+  given 1140: [22 0303 940 hs11] [22 0303 181 hs12] [22 0303 4 hs14]
+  ISC 4: 80090325 attrs 0000811C expiry 0000000000000000
+  in: TOKEN/1140@0 EMPTY/0@null
+  out: TOKEN/0@null
+  DeleteSecurityContext 00000000
+  after delete: QueryContextAttributesW 80090301
+== handshake r1654-name12 port 44333 SCH_CREDENTIALS cred 00000010 isc 0000C11C alpn 0 target 'otw.example'
+AcquireCredentialsHandleW SCH_CREDENTIALS flags 00000010 use 2: 00000000 expiry 7FFFFF36D5969FFF
+  ISC 0: 00090312 attrs 0000C11C expiry 0000000000000000
+  out: TOKEN/376 ALERT/0@null
+  token 376: [22 0301 371 hs1]
+  query early STREAM_SIZES (4): 80090301
+  query early REMOTE_CERT_CONTEXT (83): 80090301
+  query early CONNECTION_INFO (90): 80090301
+  given 3: +3
+  ISC 1: 80090318 attrs 0000C11C expiry 0000000000000000
+  in: TOKEN/3@0 MISSING/2@null
+  out: TOKEN/0@null ALERT/0@null
+  given 10: [22 0303 63 cut:5]
+  ISC 2: 80090318 attrs 0000C11C expiry 0000000000000000
+  in: TOKEN/10@0 MISSING/58@null
+  out: TOKEN/0@null ALERT/0@null
+  given 71: [22 0303 63 hs2] +3
+  ISC 3: 00090312 attrs 0000C11C expiry 7FFFFF36D5969FFF
+  in: TOKEN/71@0 EXTRA/3@null
+  out: TOKEN/0@null ALERT/0@null
+  given 1140: [22 0303 940 hs11] [22 0303 181 hs12] [22 0303 4 hs14]
+  ISC 4: 80090325 attrs 0000C11C expiry 0000000000000000
+  in: TOKEN/1140@0 EMPTY/0@null
+  out: TOKEN/0@null ALERT/7
+  alert (7): 15 03 03 00 02 02 30
+  DeleteSecurityContext 00000000
+  after delete: QueryContextAttributesW 80090301
+== done

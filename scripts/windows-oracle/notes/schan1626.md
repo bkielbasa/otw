@@ -1,12 +1,14 @@
 ---
 program: schan1626.c
-issues: [1626, 1625]
-prints: "SChannel's TLS client against openssl s_server on loopback: structure sizes, the Schannel packages' info, AcquireCredentialsHandle with SCH_CREDENTIALS and SCHANNEL_CRED, every InitializeSecurityContext call of each handshake (status, attributes, expiry, the records given, EXTRA and MISSING, the token), QueryContextAttributes of each attribute after it (the remote certificate context and its store, stream sizes, connection and cipher info, ALPN, bindings), EncryptMessage and DecryptMessage on a request and its reply (cut records, SEC_I_RENEGOTIATE for TLS 1.3 tickets, close_notify), the shutdown token, automatic validation of an untrusted chain; a certificate context's properties"
+issues: [1626, 1625, 1654]
+prints: "SChannel's TLS client against openssl s_server on loopback: structure sizes, the Schannel packages' info, AcquireCredentialsHandle with SCH_CREDENTIALS and SCHANNEL_CRED, every InitializeSecurityContext call of each handshake (status, attributes, expiry, the records given, EXTRA and MISSING, the token), QueryContextAttributes of each attribute after it (the remote certificate context and its store, stream sizes, connection and cipher info, ALPN, bindings), EncryptMessage and DecryptMessage on a request and its reply (cut records, SEC_I_RENEGOTIATE for TLS 1.3 tickets, close_notify), the shutdown token, automatic validation of an untrusted chain; a certificate context's properties; round 1654: tls-unique against the servers' printed Finished messages, the alert of a failed validation with and without ISC_REQ_EXTENDED_ERROR and an ALERT buffer"
 kept_as:
   - crates/otw-win32-crypto/src/win32/nt6/testdata/schan1626-windows.txt
   - crates/otw-win32-crypto/src/win32/nt6/testdata/schan1626-x86-windows.txt
   - crates/otw-win32-crypto/src/win32/nt6/testdata/certprops1625-windows.txt
   - crates/otw-win32-crypto/src/win32/nt6/testdata/certprops1625-x86-windows.txt
+  - crates/otw-win32-crypto/src/win32/nt6/testdata/schan1626-r1654-windows.txt
+  - crates/otw-win32-crypto/src/win32/nt6/testdata/schan1626-r1654-x86-windows.txt
 ---
 
 # schan1626: `schan1626.c`
@@ -72,3 +74,33 @@ only) reads every property id 1 to 130 of a new certificate context:
 
 The tests replaying it are in `crates/otw-win32-crypto/src/win32/nt6/schannel_tests.rs`
 and `certprops_tests.rs`.
+
+## Round 1654 (#1654)
+
+At the end of the run (`r1654-*` sections): three more servers on 44343
+(TLS 1.3), 44344 (TLS 1.2, AES-256-GCM) and 44345 (TLS 1.2,
+AES-128-GCM) started with `-msg`, which prints every handshake message
+in the clear, and a handshake with all attributes against each; then the
+automatic-validation failure (the untrusted test root) without
+ISC_REQ_EXTENDED_ERROR, without a SECBUFFER_ALERT among the outputs, and
+both, and one with the wrong target name. Run 51446414211 (Windows Server
+2025, x64 and x86, branch `ci-1654`, deleted after).
+
+What it settled:
+
+- SECPKG_ATTR_UNIQUE_BINDINGS is "tls-unique:" and the verify_data of
+  the handshake's first Finished message: TLS 1.3's from the server (48
+  bytes for TLS_AES_256_GCM_SHA384), TLS 1.2's from the client (12),
+  equal to the bytes `s_server -msg` printed for them;
+- a failed check gives its alert in SECBUFFER_ALERT (allocated, with
+  ISC_REQ_ALLOCATE_MEMORY) with or without ISC_REQ_EXTENDED_ERROR:
+  TLS 1.2's `15 03 03 00 02 02 30` (fatal, unknown_ca), TLS 1.3's a
+  24-byte encrypted record; without an ALERT buffer it is nowhere (the
+  token stays empty) and the status is the same SEC_E_UNTRUSTED_ROOT;
+- a wrong target name under an untrusted root is still
+  SEC_E_UNTRUSTED_ROOT with the same alert.
+
+Kept as `crates/otw-win32-crypto/src/win32/nt6/testdata/schan1626-r1654-windows.txt`
+(with the servers' printed Finished messages at its end) and
+`schan1626-r1654-x86-windows.txt`, the `r1654-` sections only; replayed by
+`schannel_r1654_tests.rs`.

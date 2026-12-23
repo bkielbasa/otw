@@ -49,13 +49,18 @@
 //! - EncryptMessage needs the whole header and trailer and at most 16384
 //!   bytes (else SEC_E_ENCRYPT_FAILURE) and sets the trailer's size to what
 //!   it took (TLS 1.3 asks 44 bytes and takes 17);
-//! - after the shutdown token EncryptMessage is SEC_I_CONTEXT_EXPIRED.
+//! - after the shutdown token EncryptMessage is SEC_I_CONTEXT_EXPIRED;
+//! - (round 1654) SECPKG_ATTR_UNIQUE_BINDINGS is tls-unique, the first
+//!   Finished message (`unique`); a handshake that fails on SChannel's own
+//!   check of the certificate gives the alert it sends (TLS 1.2's
+//!   plaintext, TLS 1.3's encrypted) in the output's SECBUFFER_ALERT,
+//!   with or without ISC_REQ_EXTENDED_ERROR, and nowhere without that
+//!   buffer (the token stays empty).
 //!
 //! Not done: the server side (AcceptSecurityContext), client certificates,
-//! renegotiation of TLS 1.2, SECPKG_ATTR_UNIQUE_BINDINGS (rustls does not
-//! give the Finished message), the alert token of a failed handshake, an
-//! empty record (EncryptMessage of no data makes none: header and trailer
-//! of 0 bytes).
+//! renegotiation of TLS 1.2, an empty record (EncryptMessage of no data
+//! makes none: header and trailer of 0 bytes; Windows makes an empty
+//! application-data record, which rustls cannot make).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -75,6 +80,9 @@ use rustls::{AlertDescription, CertificateError, CipherSuite, DigitallySignedStr
 use super::wintrust::{layout, F};
 use crate::win32::trust::pkcs7::Certificate;
 use crate::win32::{ApiContext, GuestMemory};
+
+#[path = "schannel_unique.rs"]
+mod unique;
 
 pub const SEC_E_OK: u32 = 0;
 pub const SEC_I_CONTINUE_NEEDED: u32 = 0x0009_0312;
@@ -203,6 +211,10 @@ struct Context {
     /// Bytes owed to the peer (an answer to a post-handshake message), for
     /// the next InitializeSecurityContext's token.
     queued: Vec<u8>,
+    /// The handshake's records, until it ends; then tls-unique.
+    transcript: Option<unique::Transcript>,
+    secrets: Arc<unique::Secrets>,
+    unique: Option<Vec<u8>>,
 }
 
 /// What the process holds of the package.
@@ -586,8 +598,9 @@ fn provider() -> CryptoProvider {
 }
 
 /// The connection a credential and a context's request make with
-/// `target`, offering `alpn`.
-fn connect(credential: &Credential, requested: u32, target: &str, alpn: Vec<Vec<u8>>) -> Result<UnbufferedClientConnection, u32> {
+/// `target`, offering `alpn`, and where its secrets are logged (for
+/// tls-unique).
+fn connect(credential: &Credential, requested: u32, target: &str, alpn: Vec<Vec<u8>>) -> Result<(UnbufferedClientConnection, Arc<unique::Secrets>), u32> {
     let provider = Arc::new(provider());
     let mut versions: Vec<&'static rustls::SupportedProtocolVersion> = Vec::new();
     if credential.tls13 {
@@ -609,9 +622,12 @@ fn connect(credential: &Credential, requested: u32, target: &str, alpn: Vec<Vec<
         .with_custom_certificate_verifier(verifier)
         .with_no_client_auth();
     config.alpn_protocols = alpn;
+    let secrets = Arc::new(unique::Secrets::default());
+    config.key_log = secrets.clone();
     // No target: no name sent (an address is not sent as SNI).
     let name = name.unwrap_or(ServerName::IpAddress(rustls::pki_types::IpAddr::V4(rustls::pki_types::Ipv4Addr::from([0u8, 0, 0, 0]))));
-    UnbufferedClientConnection::new(Arc::new(config), name).map_err(|e| error_code(&e))
+    let conn = UnbufferedClientConnection::new(Arc::new(config), name).map_err(|e| error_code(&e))?;
+    Ok((conn, secrets))
 }
 
 /// The SSPI status for a TLS failure (as Windows answered: an untrusted
@@ -768,11 +784,13 @@ struct Step {
     extra: u32,
     missing: u32,
     expiry: u64,
+    /// The alert a failed handshake sends, for SECBUFFER_ALERT.
+    alert: Vec<u8>,
 }
 
 impl Step {
     fn new(status: u32) -> Self {
-        Self { status, token: Vec::new(), extra: 0, missing: 0, expiry: 0 }
+        Self { status, token: Vec::new(), extra: 0, missing: 0, expiry: 0, alert: Vec::new() }
     }
 }
 
@@ -788,29 +806,87 @@ fn handshake(context: &mut Context, input: &[u8]) -> Step {
             Err(missing) if !used => return Step { missing: missing as u32, ..Step::new(SEC_E_INCOMPLETE_MESSAGE) },
             Err(_) => break,
         };
-        context.pending.extend_from_slice(&input[at..at + length]);
+        let record = &input[at..at + length];
+        context.pending.extend_from_slice(record);
         at += length;
         used = true;
         let mut plain = None;
-        match turn(&mut context.conn, &mut context.pending, &mut out, &mut plain) {
+        let sent = out.len();
+        let turned = turn(&mut context.conn, &mut context.pending, &mut out, &mut plain);
+        if let Some(transcript) = &mut context.transcript {
+            transcript.server(record);
+            transcript.client(&out[sent..]);
+        }
+        match turned {
             Ok(Turn::Blocked) => {}
             Ok(Turn::Open) => open = true,
             Ok(Turn::Closed) => return fail(context, SEC_E_ILLEGAL_MESSAGE),
-            Err(error) => return fail(context, error_code(&error)),
+            Err(error) => {
+                let mut step = fail(context, error_code(&error));
+                step.alert = pending_alert(&mut context.conn, &mut context.pending);
+                return step;
+            }
         }
     }
     let status = if open {
         context.phase = Phase::Open;
+        if let Some(transcript) = context.transcript.take() {
+            let suite = suite_of(&context.conn).map(|s| unique::Suite { sha384: s.sha384, aes256: s.bits == 256 });
+            context.unique = suite.and_then(|suite| unique::tls_unique(&transcript, &context.secrets, tls13(&context.conn), suite));
+        }
         SEC_E_OK
     } else {
         SEC_I_CONTINUE_NEEDED
     };
-    Step { status, token: out, extra: (input.len() - at) as u32, missing: 0, expiry: expiry(&context.conn) }
+    Step { status, token: out, extra: (input.len() - at) as u32, missing: 0, expiry: expiry(&context.conn), alert: Vec::new() }
 }
 
 fn fail(context: &mut Context, code: u32) -> Step {
     context.phase = Phase::Failed(code);
+    context.transcript = None;
     Step::new(code)
+}
+
+/// What rustls queued to send when the handshake failed: its alert
+/// (encrypted once the handshake keys are in use, as TLS 1.3's after the
+/// ServerHello). Asked over the records it failed in (`pending`): what it
+/// keeps of a handshake message points into them.
+fn pending_alert(conn: &mut UnbufferedClientConnection, pending: &mut [u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for _ in 0..4 {
+        match conn.process_tls_records(pending).state {
+            Ok(ConnectionState::EncodeTlsData(mut encode)) => {
+                let start = out.len();
+                out.resize(start + 256, 0);
+                match encode.encode(&mut out[start..]) {
+                    Ok(written) => out.truncate(start + written),
+                    Err(_) => {
+                        out.truncate(start);
+                        break;
+                    }
+                }
+            }
+            Ok(ConnectionState::TransmitTlsData(transmit)) => transmit.done(),
+            _ => break,
+        }
+    }
+    out
+}
+
+/// Give `alert` to the program in the output's SECBUFFER_ALERT; nowhere
+/// without one (as measured: the token stays empty).
+fn give_alert(ctx: &ApiContext, memory: &mut dyn GuestMemory, output: &[Buffer], requested: u32, alert: &[u8]) {
+    let Some(buffer) = output.iter().find(|b| kind(b) == buffer::ALERT) else { return };
+    if alert.is_empty() {
+        return;
+    }
+    if requested & ISC_REQ_ALLOCATE_MEMORY != 0 {
+        let at = hand_out(ctx, memory, alert);
+        set(memory, buffer, buffer::ALERT, alert.len() as u32, Some(at));
+    } else if buffer.size as usize >= alert.len() {
+        let _ = memory.write_bytes(buffer.data, alert);
+        set(memory, buffer, buffer::ALERT, alert.len() as u32, None);
+    }
 }
 
 /// A call on a context made before.
@@ -862,11 +938,21 @@ fn initialize(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u32], wide: b
         };
         let alpn = input.iter().find(|b| kind(b) == buffer::APPLICATION_PROTOCOLS).map(|b| alpn_protocols(&read_buffer(memory, b))).unwrap_or_default();
         let target = text(memory, a[2], wide);
-        let conn = match connect(&credential, requested, &target, alpn) {
-            Ok(conn) => conn,
+        let (conn, secrets) = match connect(&credential, requested, &target, alpn) {
+            Ok(made) => made,
             Err(code) => return code,
         };
-        let mut context = Context { conn, pending: Vec::new(), phase: Phase::Handshake, requested, renegotiate: None, queued: Vec::new() };
+        let mut context = Context {
+            conn,
+            pending: Vec::new(),
+            phase: Phase::Handshake,
+            requested,
+            renegotiate: None,
+            queued: Vec::new(),
+            transcript: Some(unique::Transcript::default()),
+            secrets,
+            unique: None,
+        };
         let mut out = Vec::new();
         let mut plain = None;
         let status = match turn(&mut context.conn, &mut context.pending, &mut out, &mut plain) {
@@ -874,6 +960,9 @@ fn initialize(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u32], wide: b
             Ok(_) => SEC_E_INTERNAL_ERROR,
             Err(error) => error_code(&error),
         };
+        if let Some(transcript) = &mut context.transcript {
+            transcript.client(&out);
+        }
         if status != SEC_I_CONTINUE_NEEDED {
             return status;
         }
@@ -893,6 +982,7 @@ fn initialize(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u32], wide: b
     if let Err(code) = give_token(ctx, memory, &output, requested, &step.token) {
         return code;
     }
+    give_alert(ctx, memory, &output, requested, &step.alert);
     // What was left of the input, or what it lacks: in the buffer after
     // the token.
     if let Some(next) = token_at.and_then(|i| input.get(i + 1)) {
@@ -1082,7 +1172,8 @@ const CALG_ECDH_EPHEM: u32 = 0xAE06;
 
 /// The answer of attribute `attribute` for an open context, as bytes for
 /// the program's buffer, or a status.
-fn answer(ctx: &ApiContext, memory: &mut dyn GuestMemory, conn: &UnbufferedClientConnection, attribute: u32) -> Result<Vec<u8>, u32> {
+fn answer(ctx: &ApiContext, memory: &mut dyn GuestMemory, context: &Context, attribute: u32) -> Result<Vec<u8>, u32> {
+    let conn = &context.conn;
     let wide = memory.ptr_size() == 8;
     let pointer = |value: u32| if wide { u64::from(value).to_le_bytes().to_vec() } else { value.to_le_bytes().to_vec() };
     let v13 = tls13(conn);
@@ -1184,10 +1275,15 @@ fn answer(ctx: &ApiContext, memory: &mut dyn GuestMemory, conn: &UnbufferedClien
         attr::LOCAL_CERT_CONTEXT => return Err(SEC_E_NO_CREDENTIALS),
         attr::ISSUER_LIST_EX => vec![0; if wide { 16 } else { 8 }],
         attr::SESSION_INFO => vec![0; 40],
-        attr::ENDPOINT_BINDINGS => {
-            let certificates = peer_certificates(conn);
-            let der = certificates.first().ok_or(SEC_E_NO_CREDENTIALS)?;
-            let bindings = endpoint_bindings(der);
+        attr::ENDPOINT_BINDINGS | attr::UNIQUE_BINDINGS => {
+            let bindings = if attribute == attr::UNIQUE_BINDINGS {
+                // As SECPKG_ATTR_ENDPOINT_BINDINGS: SecPkgContext_Bindings,
+                // the block freed with FreeContextBuffer (round 1654).
+                channel_bindings(b"tls-unique:", context.unique.as_deref().ok_or(SEC_E_UNSUPPORTED_FUNCTION)?)
+            } else {
+                let certificates = peer_certificates(conn);
+                endpoint_bindings(certificates.first().ok_or(SEC_E_NO_CREDENTIALS)?)
+            };
             let at = hand_out(ctx, memory, &bindings);
             let mut out = vec![0; if wide { 16 } else { 8 }];
             put_u32(&mut out, 0, bindings.len() as u32);
@@ -1230,12 +1326,17 @@ pub fn endpoint_bindings(der: &[u8]) -> Vec<u8> {
     } else {
         Hash::Sha256
     };
-    let mut data = b"tls-server-end-point:".to_vec();
-    data.extend(hash.digest(der));
+    channel_bindings(b"tls-server-end-point:", &hash.digest(der))
+}
+
+/// SEC_CHANNEL_BINDINGS with no addresses and application data `prefix`
+/// and `value`, after the structure.
+pub fn channel_bindings(prefix: &[u8], value: &[u8]) -> Vec<u8> {
     let mut out = vec![0; 32];
-    put_u32(&mut out, 24, data.len() as u32);
+    put_u32(&mut out, 24, (prefix.len() + value.len()) as u32);
     put_u32(&mut out, 28, 32);
-    out.extend(data);
+    out.extend(prefix);
+    out.extend(value);
     out
 }
 
@@ -1245,7 +1346,7 @@ fn query(ctx: &ApiContext, memory: &mut dyn GuestMemory, id: u32, attribute: u32
     let result = if matches!(context.phase, Phase::Handshake | Phase::Failed(_)) {
         Err(SEC_E_INVALID_HANDLE)
     } else {
-        answer(ctx, memory, &context.conn, attribute)
+        answer(ctx, memory, &context, attribute)
     };
     ctx.shared.borrow_mut().ext.get_mut::<State>().contexts.insert(id, context);
     match result {

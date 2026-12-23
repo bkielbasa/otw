@@ -23,6 +23,11 @@ sha2 = { version = "0.10", default-features = false, features = ["force-soft"] }
 # RustCrypto crates rustls' provider already builds into OTW.
 aes = { version = "0.8", default-features = false }
 chacha20poly1305 = { version = "0.10", default-features = false }
+# SChannel's tls-unique (#1654): TLS 1.2's PRF and TLS 1.3's HKDF labels
+# (HMAC) and the server's handshake records opened (AES-GCM), the crates
+# rustls' provider already builds into OTW.
+hmac = { version = "0.12", default-features = false }
+aes-gcm = { version = "0.10", default-features = false, features = ["aes", "alloc"] }
 # BCRYPT's ECDH key agreement (#1701): the NIST curves' arithmetic, the
 # family rustls' provider already builds into OTW (P-521 new).
 p256 = { version = "0.13", default-features = false, features = ["arithmetic", "ecdh"] }

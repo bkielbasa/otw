@@ -704,7 +704,9 @@ name = "otw-win32-crypto"
 version = "0.1.0"
 dependencies = [
  "aes",
+ "aes-gcm",
  "chacha20poly1305",
+ "hmac",
  "otw-kernel",
  "otw-platform",
  "otw-win32-core",

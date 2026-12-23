@@ -590,10 +590,11 @@ fn the_endpoint_binding_is_the_server_certificates_hash() {
         let at = if wide { u32_at(&out, 8) } else { u32_at(&out, 4) };
         assert_eq!(p.bytes(at, 85), bytes);
         assert_eq!(p.call("FreeContextBuffer", &[u64::from(at)]), 0);
-        // No tls-unique: rustls does not give its Finished message.
-        assert_eq!(p.query(attr::UNIQUE_BINDINGS, 16).0, schannel::SEC_E_UNSUPPORTED_FUNCTION);
     }
 }
+
+#[path = "schannel_r1654_tests.rs"]
+mod r1654;
 
 #[test]
 fn sizes_session_and_lifespan_are_windows() {

@@ -536,6 +536,7 @@ struct run {
     int alpn;           /* offer h2 and http/1.1 */
     int full;           /* every attribute, the request, the encrypt cases */
     const wchar_t *target;
+    int no_alert;       /* round 1654: no SECBUFFER_ALERT among the outputs */
 };
 
 #define ISC_NET (ISC_REQ_REPLAY_DETECT | ISC_REQ_SEQUENCE_DETECT | ISC_REQ_CONFIDENTIALITY | ISC_REQ_ALLOCATE_MEMORY | ISC_REQ_STREAM | ISC_REQ_EXTENDED_ERROR)
@@ -579,6 +580,8 @@ static void handshake(const struct run *r)
         memset(ob, 0, sizeof ob);
         ob[0].BufferType = SECBUFFER_TOKEN;
         ob[1].BufferType = SECBUFFER_ALERT;
+        if (r->no_alert)
+            od.cBuffers = 1;
         if (first) {
             if (r->alpn) {
                 ib[0].BufferType = SECBUFFER_APPLICATION_PROTOCOLS;
@@ -850,6 +853,27 @@ int main(int argc, char **argv)
         /* Round 1625c: an RSA certificate with a serial number that reads
          * differently from each end. */
         properties(argv[1], "rsa.der");
+    }
+    /* Round 1654: which Finished message tls-unique is (the servers on
+     * 44343 and 44344 print their handshake messages with -msg), and the
+     * alert of a failed automatic validation without ISC_REQ_EXTENDED_ERROR
+     * or without an ALERT buffer. */
+    {
+        static const struct run r1654[] = {
+            {"r1654-unique13", 44343, 1, NET_FLAGS, ISC_NET, 0, 1, L"localhost"},
+            {"r1654-unique12", 44344, 1, NET_FLAGS, ISC_NET, 0, 1, L"localhost"},
+            {"r1654-unique12-aes128", 44345, 1, NET_FLAGS, ISC_NET, 0, 1, L"localhost"},
+            {"r1654-auto12-noext", 44333, 1, SCH_CRED_NO_DEFAULT_CREDS, ISC_NET & ~ISC_REQ_EXTENDED_ERROR, 0, 0, L"localhost"},
+            {"r1654-auto13-noext", 44330, 1, SCH_CRED_NO_DEFAULT_CREDS, ISC_NET & ~ISC_REQ_EXTENDED_ERROR, 0, 0, L"localhost"},
+            {"r1654-auto12-noalert", 44333, 1, SCH_CRED_NO_DEFAULT_CREDS, ISC_NET, 0, 0, L"localhost", 1},
+            {"r1654-auto13-noalert", 44330, 1, SCH_CRED_NO_DEFAULT_CREDS, ISC_NET, 0, 0, L"localhost", 1},
+            {"r1654-auto12-noext-noalert", 44333, 1, SCH_CRED_NO_DEFAULT_CREDS, ISC_NET & ~ISC_REQ_EXTENDED_ERROR, 0, 0, L"localhost", 1},
+            {"r1654-name12", 44333, 1, SCH_CRED_NO_DEFAULT_CREDS, ISC_NET, 0, 0, L"otw.example", 0},
+        };
+        for (i = 0; i < sizeof(r1654) / sizeof(r1654[0]); i++) {
+            handshake(&r1654[i]);
+            fflush(stdout);
+        }
     }
     printf("== done\n");
     return 0;

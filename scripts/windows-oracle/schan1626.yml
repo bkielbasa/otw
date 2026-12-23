@@ -50,12 +50,17 @@ jobs:
             "-accept 44339 $ec $alpn -cert_chain pki\ca.pem -tls1_2 -groups P-256",
             "-accept 44340 $rsa $alpn -tls1_3",
             "-accept 44341 $rsa $alpn -tls1_2",
-            "-accept 44342 $ec -cert_chain pki\ca.pem -tls1_3"
+            "-accept 44342 $ec -cert_chain pki\ca.pem -tls1_3",
+            # Round 1654: the handshake messages printed (-msg), for tls-unique.
+            "-accept 44343 $ec -cert_chain pki\ca.pem -tls1_3 -msg",
+            "-accept 44344 $ec -cert_chain pki\ca.pem -tls1_2 -msg",
+            "-accept 44345 $ec -cert_chain pki\ca.pem -tls1_2 -cipher ECDHE-ECDSA-AES128-GCM-SHA256 -msg"
           )
           $procs = @()
           $i = 0
           foreach ($s in $servers) {
-            $procs += Start-Process -FilePath $ossl -ArgumentList "s_server $s $common" -PassThru -NoNewWindow -RedirectStandardOutput "out\server$i.txt" -RedirectStandardError "out\server$i-err.txt"
+            $c = if ($s -match "-msg") { "-www" } else { $common }
+            $procs += Start-Process -FilePath $ossl -ArgumentList "s_server $s $c" -PassThru -NoNewWindow -RedirectStandardOutput "out\server$i.txt" -RedirectStandardError "out\server$i-err.txt"
             $i++
           }
           Start-Sleep -Seconds 3
