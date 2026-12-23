@@ -25,6 +25,8 @@ mod statics;
 mod edit_layout;
 mod edit;
 mod list_box;
+mod dir_list;
+mod dlg_dir;
 mod combo_ex;
 mod progress;
 mod combo;
@@ -379,6 +381,9 @@ pub fn control_proc(
 // ── API surface ──────────────────────────────────────────────────────────
 
 pub fn arg_count(name: &str) -> Option<usize> {
+    if let Some(count) = dlg_dir::arg_count(name) {
+        return Some(count);
+    }
     Some(match name {
         "DialogBoxParamA"
         | "CreateDialogParamA"
@@ -403,6 +408,9 @@ pub fn dispatch(
     _caller: u32,
 ) -> Option<ApiOutcome> {
     let ok = |value: u32| Some(ApiOutcome::new(value, count));
+    if let Some(value) = dlg_dir::dispatch(ctx, memory, name, args) {
+        return ok(value);
+    }
     match name {
         "DialogBoxParamA" | "CreateDialogParamA" => {
             let template_name = user::res_name(memory, args[1]);
@@ -592,6 +600,9 @@ mod message_box_tests;
 
 #[cfg(test)]
 mod list_box_tests;
+
+#[cfg(test)]
+mod dir_list_tests;
 
 /// Send WM_DRAWITEM to `parent` with a DRAWITEMSTRUCT in the process's
 /// layout: CtlType, CtlID, itemID, itemAction, itemState, hwndItem, hDC,

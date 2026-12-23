@@ -1,0 +1,50 @@
+# What LB_DIR, LB_ADDFILE, CB_DIR and the DlgDir* helpers give (#1566):
+# built x86 and x64, run on Server 2025 and 2022.
+name: lbdir1566
+on:
+  push:
+    branches: [ci-1566]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: x86
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT lbdir1566.c user32.lib gdi32.lib /Febin/lbdir1566-x86.exe
+          if ($LASTEXITCODE) { exit 1 }
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          cl /nologo /W3 /MT lbdir1566.c user32.lib gdi32.lib /Febin/lbdir1566-x64.exe
+          if ($LASTEXITCODE) { exit 1 }
+      - name: run
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          foreach ($b in @("x64", "x86")) {
+            $f = "out\lbdir1566-$b.txt"
+            cmd /c "bin\lbdir1566-$b.exe > $f 2>&1"
+            "exit=$LASTEXITCODE" | Add-Content $f
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lbdir1566-${{ matrix.os }}
+          path: scripts/windows-oracle/out

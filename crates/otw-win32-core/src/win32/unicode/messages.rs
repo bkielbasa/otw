@@ -31,6 +31,10 @@ pub(super) const EM_GETLINE: u32 = 0x00C4;
 pub(super) const EM_REPLACESEL: u32 = 0x00C2;
 const CB_GETLBTEXT: u32 = 0x0148;
 const LB_GETTEXT: u32 = 0x0189;
+/// CB_DIR, LB_DIR and LB_ADDFILE: lParam a path, in every list (#1566).
+const CB_DIR: u32 = 0x0145;
+const LB_DIR: u32 = 0x018D;
+const LB_ADDFILE: u32 = 0x0196;
 
 /// List and combo box messages whose lParam is a string — unless the box is
 /// owner-drawn without `HASSTRINGS`, when it is item data.
@@ -78,7 +82,7 @@ pub fn convert_message(
     } else if to_wide && msg == WM_MENUCHAR {
         call(memory, menuchar_wparam(wparam, true), lparam)
     } else if lparam >= 0x10000
-        && (matches!(msg, WM_SETTEXT | WM_SETTINGCHANGE | WM_DEVMODECHANGE | EM_REPLACESEL)
+        && (matches!(msg, WM_SETTEXT | WM_SETTINGCHANGE | WM_DEVMODECHANGE | EM_REPLACESEL | CB_DIR | LB_DIR | LB_ADDFILE)
             || (list_string_message(msg) && holds_strings(ctx, hwnd, msg)))
     {
         let mut offered = None;
@@ -404,7 +408,7 @@ fn program_text(
     call: impl FnOnce(&mut dyn GuestMemory, u32) -> Option<u32>,
 ) -> Option<u32> {
     if lparam >= 0x10000
-        && (matches!(msg, WM_SETTEXT | WM_SETTINGCHANGE | WM_DEVMODECHANGE | EM_REPLACESEL) || (list_string_message(msg) && holds_strings(ctx, hwnd, msg)))
+        && (matches!(msg, WM_SETTEXT | WM_SETTINGCHANGE | WM_DEVMODECHANGE | EM_REPLACESEL | CB_DIR | LB_DIR | LB_ADDFILE) || (list_string_message(msg) && holds_strings(ctx, hwnd, msg)))
     {
         let mut temps = Temps::default();
         let Some((copy, previous)) = program_copy(ctx, memory, &mut temps, lparam) else {

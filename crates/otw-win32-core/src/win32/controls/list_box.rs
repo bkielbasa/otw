@@ -401,56 +401,127 @@ pub(super) fn list_message(
     lparam: u32,
     has_strings: bool,
 ) -> Option<u32> {
-    let err = u32::MAX;
-    // (A W caller's text whole, #677.)
-    let read_item = |memory: &mut dyn GuestMemory| {
-        if has_strings {
-            crate::win32::unicode::text_units(ctx, &read_cstr(memory, lparam))
-        } else {
-            Vec::new()
-        }
-    };
     Some(match lb_msg {
         0x0180 | 0x0181 => {
-            let (text, data, wide) = list_item(read_item(memory), if has_strings { 0 } else { lparam });
+            // (A W caller's text whole, #677.)
+            let units = if has_strings { read_text(ctx, memory, lparam) } else { Vec::new() };
+            let item = list_item(units, if has_strings { 0 } else { lparam });
             // (LBS_SORT: a combo box's list has it for CBS_SORT, #861.)
             let sorted = window_style(ctx, hwnd) & 0x2 != 0 && lb_msg == 0x0180;
-            let mut shared = ctx.shared.borrow_mut();
-            let w = shared.gui.window_mut(hwnd)?;
-            let index = if lb_msg == 0x0181 && wparam as i32 >= 0 {
-                (wparam as usize).min(w.control.items.len())
-            } else if sorted {
-                // After the items that sort before it or with it, as
-                // CompareStringW(NORM_IGNORECASE) orders them (Windows'
-                // list box; "a" before "B", "É" with "E", #700), on the
-                // item's whole UTF-16 text (#677).
-                let units = |t: &[u8], wide: &[u16]| if wide.is_empty() { crate::win32::unicode::ansi_to_wide(t) } else { wide.to_vec() };
-                let key = |u: Vec<u16>| crate::win32::collate::nls::sort_key(&u, crate::win32::collate::nls::NORM_IGNORECASE);
-                let new = key(units(&text, &wide));
-                w.control.items.iter().position(|(t, _, u)| key(units(t, u)) > new).unwrap_or(w.control.items.len())
-            } else {
-                w.control.items.len()
-            };
-            w.control.items.insert(index, (text, data, wide));
-            lb_insert_row(w, index, 0);
-            for marked in w.control.marked.iter_mut().filter(|m| **m >= index) {
-                *marked += 1;
-            }
-            let variable = lb_variable(w);
-            drop(shared);
-            // A variable owner-drawn list asks how high the item is
-            // (#997: as it is added, by its place in the list).
-            if variable {
-                let height = lb_measure(ctx, memory, hwnd, index as i32, lparam);
-                if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
-                    if let Some(row) = w.control.row_heights.get_mut(index) {
-                        *row = height;
-                    }
-                }
-            }
-            redraw(ctx, hwnd);
-            index as u32
+            let at = (lb_msg == 0x0181 && wparam as i32 >= 0).then_some(wparam as usize);
+            add_item(ctx, memory, hwnd, item, at, sorted, lparam)? as u32
         }
+        // LB_DIR and LB_ADDFILE (#1566).
+        0x018D => {
+            let path = read_text(ctx, memory, lparam);
+            super::dir_list::list_dir(ctx, memory, hwnd, wparam, &path)
+        }
+        0x0196 => {
+            let name = read_text(ctx, memory, lparam);
+            super::dir_list::add_file(ctx, memory, hwnd, &name)
+        }
+        _ => return list_message_rest(ctx, memory, hwnd, lb_msg, wparam, lparam, has_strings),
+    })
+}
+
+/// Whether an LBS_SORT list puts `new` before `item`: as
+/// CompareStringW(NORM_IGNORECASE) orders them ("a" before "B", "É" with
+/// "E", #700), but a text that starts with `[` (LB_DIR's `[folder]`) after
+/// one that starts with a letter or digit, and the other way round, as
+/// Windows Server 2022 and 2025 compare them (#1566, lbdir1566.c rounds
+/// 2 to 4, runs 51288190515, 51291839655 and 51292496995).
+pub(super) fn sorts_before(new: &[u16], item: &[u16]) -> bool {
+    let bracketed = |text: &[u16]| text.first() == Some(&u16::from(b'['));
+    let named = |text: &[u16]| text.first().and_then(|&u| char::from_u32(u32::from(u))).is_some_and(char::is_alphanumeric);
+    if bracketed(new) && named(item) {
+        return false;
+    }
+    if named(new) && bracketed(item) {
+        return true;
+    }
+    let key = |text: &[u16]| crate::win32::collate::nls::sort_key(text, crate::win32::collate::nls::NORM_IGNORECASE);
+    key(new) < key(item)
+}
+
+/// The text at `va` a list box is given (a W caller's whole, #677).
+fn read_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u32) -> Vec<u16> {
+    if va == 0 {
+        return Vec::new();
+    }
+    crate::win32::unicode::text_units(ctx, &read_cstr(memory, va))
+}
+
+/// Put `item` in the list at `at` (None: at its end, or where it sorts
+/// when `sorted`); its index. `lparam`: what a variable owner-drawn
+/// list's parent is asked to measure.
+pub(super) fn add_item(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    hwnd: u32,
+    (text, data, wide): (Vec<u8>, u32, Vec<u16>),
+    at: Option<usize>,
+    sorted: bool,
+    lparam: u32,
+) -> Option<usize> {
+    let mut shared = ctx.shared.borrow_mut();
+    let w = shared.gui.window_mut(hwnd)?;
+    let index = if let Some(at) = at {
+        at.min(w.control.items.len())
+    } else if sorted {
+        // After the items that sort before it or with it
+        // (`sorts_before`), found by halving the list as Windows'
+        // list box finds the place (#1566: its order hangs on the
+        // items it compares with, as its comparison puts `[x` after
+        // `a` but before `!`), on the item's whole UTF-16 text (#677).
+        let units = |t: &[u8], wide: &[u16]| if wide.is_empty() { crate::win32::unicode::ansi_to_wide(t) } else { wide.to_vec() };
+        let new = units(&text, &wide);
+        let (mut low, mut high) = (0, w.control.items.len());
+        while low < high {
+            let middle = (low + high) / 2;
+            let (t, _, u) = &w.control.items[middle];
+            if sorts_before(&new, &units(t, u)) {
+                high = middle;
+            } else {
+                low = middle + 1;
+            }
+        }
+        low
+    } else {
+        w.control.items.len()
+    };
+    w.control.items.insert(index, (text, data, wide));
+    lb_insert_row(w, index, 0);
+    for marked in w.control.marked.iter_mut().filter(|m| **m >= index) {
+        *marked += 1;
+    }
+    let variable = lb_variable(w);
+    drop(shared);
+    // A variable owner-drawn list asks how high the item is
+    // (#997: as it is added, by its place in the list).
+    if variable {
+        let height = lb_measure(ctx, memory, hwnd, index as i32, lparam);
+        if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+            if let Some(row) = w.control.row_heights.get_mut(index) {
+                *row = height;
+            }
+        }
+    }
+    redraw(ctx, hwnd);
+    Some(index)
+}
+
+/// The list operations other than adding an item.
+fn list_message_rest(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    hwnd: u32,
+    lb_msg: u32,
+    wparam: u32,
+    lparam: u32,
+    has_strings: bool,
+) -> Option<u32> {
+    let err = u32::MAX;
+    Some(match lb_msg {
         0x0182 => {
             let mut shared = ctx.shared.borrow_mut();
             let w = shared.gui.window_mut(hwnd)?;
@@ -848,7 +919,7 @@ pub(super) fn listbox_proc(
     if let Some(result) = list_message(ctx, memory, hwnd, msg, wparam, lparam, has_strings) {
         // Items added, removed or made taller, or the list scrolled: the
         // scroll bar shows while they do not fit.
-        if matches!(msg, 0x0180 | 0x0181 | 0x0182 | 0x0184 | 0x0186 | 0x0197 | 0x01A0) {
+        if matches!(msg, 0x0180 | 0x0181 | 0x0182 | 0x0184 | 0x0186 | 0x018D | 0x0196 | 0x0197 | 0x01A0) {
             fit_list_scroll_bar(ctx, memory, hwnd);
         }
         return result;

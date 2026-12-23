@@ -979,6 +979,8 @@ pub(super) fn combo_proc(
         0x0158 => Some(0x01A2),
         0x0150 => Some(0x0199),
         0x0151 => Some(0x019A),
+        // CB_DIR: its list's LB_DIR (#1566).
+        0x0145 => Some(0x018D),
         _ => None,
     };
     if let Some(lb) = mapped {

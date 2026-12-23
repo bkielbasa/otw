@@ -1559,6 +1559,12 @@ fn dispatch_call(
             if let Some(handle) = crate::win32::netfs::find_first(ctx, memory, &path, args[1]) {
                 return ok(handle);
             }
+            // An empty path names no folder: ERROR_PATH_NOT_FOUND, as on
+            // Windows (#1566, lbdir1566.c round 3, run 51291839655).
+            if path.is_empty() {
+                set_error(ctx, 3);
+                return ok(INVALID);
+            }
             let split = path.iter().rposition(|b| *b == b'\\' || *b == b'/');
             let (pattern_dir, pattern) = match split {
                 Some(p) => (path[..p].to_vec(), path[p + 1..].to_vec()),
@@ -1643,7 +1649,10 @@ fn dispatch_call(
                     ok(handle)
                 }
                 None => {
-                    set_error(ctx, 2);
+                    // Nothing in a folder that is not there:
+                    // ERROR_PATH_NOT_FOUND, as on Windows (#1566,
+                    // lbdir1566.c: `missing\*.*`, `missing\sub`).
+                    set_error(ctx, if std::fs::metadata(&host_dir).is_err() { 3 } else { 2 });
                     ok(INVALID)
                 }
             }
@@ -1659,7 +1668,14 @@ fn dispatch_call(
             ok(crate::win32::copy_path(memory, args[1], args[0], &current))
         }
         "SetCurrentDirectoryA" => {
-            let path = crt::absolute(ctx, &crt::read_path(ctx, memory, args[0]));
+            let given = crt::read_path(ctx, memory, args[0]);
+            // An empty path: ERROR_INVALID_NAME, as on Windows (#1566,
+            // lbdir1566.c round 3, run 51291839655).
+            if given.is_empty() {
+                set_error(ctx, 123);
+                return ok(0);
+            }
+            let path = crt::absolute(ctx, &given);
             // A folder on a share (#479).
             if let Some(done) = crate::win32::netfs::set_current_directory(ctx, &path) {
                 return ok(done);
@@ -1676,7 +1692,18 @@ fn dispatch_call(
                 ctx.shared.borrow_mut().current_dir = path;
                 ok(1)
             } else {
-                set_error(ctx, 3); // ERROR_PATH_NOT_FOUND
+                // A file: ERROR_DIRECTORY; a missing folder in one that is
+                // there: ERROR_FILE_NOT_FOUND; else ERROR_PATH_NOT_FOUND,
+                // as on Windows (#1566, lbdir1566.c round 3, run
+                // 51291839655: `missing` and `missing\` 2, `missing\sub`
+                // 3, `Plain.txt` 267).
+                let host = crt::host_path(&path);
+                let code = match host {
+                    Some(host) if host.exists() => 267,
+                    Some(host) if host.parent().is_some_and(|parent| parent.is_dir()) => 2,
+                    _ => 3,
+                };
+                set_error(ctx, code);
                 ok(0)
             }
         }
