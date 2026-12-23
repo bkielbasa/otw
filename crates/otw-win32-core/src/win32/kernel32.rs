@@ -177,13 +177,9 @@ fn dispatch_call(
             let params: Vec<u32> = (0..count)
                 .map(|i| memory.read_u32(args[3] + i * 4).unwrap_or(0))
                 .collect();
-            Some(crate::kernel::eh::raise(
-                memory,
-                args[0],
-                args[1] & 1,
-                &params,
-                4,
-            ))
+            // (At an address in KERNELBASE, as on Windows, #1564.)
+            let kernelbase = modules::process_module_handle(ctx, "kernelbase.dll").unwrap_or(modules::KERNELBASE_HANDLE);
+            Some(crate::kernel::eh::raise_from_kernelbase(memory, args[0], args[1] & 1, &params, kernelbase))
         }
         // (Programs' Sleep goes to `sync`, first in the dispatch; a call
         // made here waits as that one does: the whole time, #448.)

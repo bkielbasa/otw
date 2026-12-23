@@ -64,6 +64,8 @@ static void round4_child(const char *c);
 extern const char *round4[];
 extern const size_t round4_count;
 #endif
+static void round5_child(const char *c);
+static void round5_main(void);
 
 #ifndef _WIN64
 static void where(const char *what, DWORD a, void *caller) {
@@ -503,6 +505,7 @@ static void child(const char *c) {
 #ifdef _WIN64
     if (!strncmp(c, "r4_", 3)) { round4_child(c); return; }
 #endif
+    if (!strncmp(c, "r5_", 3)) { round5_child(c); return; }
 #ifndef _WIN64
     AddVectoredExceptionHandler(1, veh);
     AddVectoredContinueHandler(1, vch);
@@ -719,6 +722,7 @@ int main(int argc, char **argv) {
         fflush(stdout);
         ExitProcess(0);
     }
+    if (argc == 2 && !strcmp(argv[1], "round5")) { round5_main(); return 0; }
     GetModuleFileNameA(NULL, self, MAX_PATH);
     printf("ptr %u\n", (unsigned)(sizeof(void *) * 8));
     {
@@ -913,3 +917,256 @@ const char *round4[] = {
 };
 const size_t round4_count = sizeof round4 / sizeof round4[0];
 #endif
+
+/* ── round 5 (#1564, #1563): where a raised exception's address and
+ * context are, and a registration record the dispatch cannot take.
+ *
+ *   r5_kb: RaiseException from a naked function with a frame (push ebp;
+ *     mov ebp, esp); the vectored handler continues. Each handler prints
+ *     "addr A eip E same S esp D ebp D [ebp] X [ebp+4] Y": modules as
+ *     where() names them, esp/ebp relative to the stack pointer at the
+ *     call (before the arguments), [ebp] "callers" when it is the naked
+ *     function's EBP. Then "returned esp D ebp ok|other".
+ *   r5_disp5 / r5_contnc: h2 answers 5 / continues a noncontinuable
+ *     exception: NTDLL's STATUS_INVALID_DISPOSITION / NONCONTINUABLE seen
+ *     the same way; r5_disp5v / r5_contncv: the vectored handler
+ *     continues that one (only that one): what follows.
+ *   r5_kb64 (x64): RaiseException; the handler prints the record's and
+ *     the context's modules and whether they are the same, and continues.
+ *   r5_ok, r5_heap, r5_mis, r5_hstack, r5_hheap: frames h3 (head) and h1
+ *     (outermost), between them record 2: a frame of the probe's (ok), in
+ *     the heap (heap, the line says whether above or below the stack), on
+ *     the stack misaligned by 1 (mis), aligned on the stack with its
+ *     handler an address on the stack (hstack) or in VirtualAlloc'd
+ *     PAGE_EXECUTE_READWRITE memory jumping to the handler (hheap). Every
+ *     frame searches on. Each run once as is and once under a copy of the
+ *     program with SEHOP off (Set-ProcessMitigation -Disable SEHOP), the
+ *     workflow's files say which.
+ */
+static void *p_raise_exc;
+static const char *mod5(DWORD_PTR a) {
+    static char buf[2][MAX_PATH];
+    static int n;
+    HMODULE m = NULL;
+    char *name = buf[n++ & 1], *base;
+    if (!a) return "0";
+    if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                           (LPCSTR)a, &m) && GetModuleFileNameA(m, name, MAX_PATH)) {
+        base = strrchr(name, '\\');
+        return base ? base + 1 : name;
+    }
+    return "none";
+}
+
+#ifdef _WIN64
+static LONG CALLBACK veh5_64(EXCEPTION_POINTERS *e) {
+    EXCEPTION_RECORD *r = e->ExceptionRecord;
+    CONTEXT *c = e->ContextRecord;
+    printf("%s veh: code 0x%08lX flags 0x%lX addr %s", cname, r->ExceptionCode, r->ExceptionFlags,
+           mod5((DWORD_PTR)r->ExceptionAddress));
+    printf(" rip %s same %d\n", mod5(c->Rip), (DWORD_PTR)r->ExceptionAddress == c->Rip);
+    return r->ExceptionCode == CODE ? EXCEPTION_CONTINUE_EXECUTION : EXCEPTION_CONTINUE_SEARCH;
+}
+
+static void round5_child(const char *c) {
+    AddVectoredExceptionHandler(1, veh5_64);
+    if (!strcmp(c, "r5_kb64")) {
+        RaiseException(CODE, 0, 0, NULL);
+        printf("%s returned\n", cname);
+    } else {
+        printf("%s bad\n", cname);
+    }
+    printf("%s end\n", cname);
+}
+
+static const char *round5[] = { "r5_kb64" };
+#else
+static DWORD r5_ebp, r5_after_esp, r5_after_ebp, first_esp5;
+static DWORD veh5_code;  /* the code the vectored handler continues (0: none) */
+
+static __declspec(naked) void r5_raise(DWORD flags) {
+    __asm {
+        push ebp
+        mov ebp, esp
+        mov r5_ebp, ebp
+        mov eax, [ebp + 8]
+        mov esp_before, esp
+        push 0
+        push 0
+        push eax
+        push CODE
+        call dword ptr [p_raise_exc]
+        mov r5_after_esp, esp
+        mov r5_after_ebp, ebp
+        pop ebp
+        ret
+    }
+}
+
+static void show5(const char *who, int slot, EXCEPTION_RECORD *r, CONTEXT *c) {
+    DWORD at;
+    if (++calls[slot] > 6) return;
+    printf("%s %s: code 0x%08lX flags 0x%lX", cname, who, r->ExceptionCode, r->ExceptionFlags);
+    where("addr", (DWORD)r->ExceptionAddress, raiser);
+    where("eip", c->Eip, raiser);
+    printf(" same %d esp %+ld ebp %+ld", (DWORD)r->ExceptionAddress == c->Eip, (long)(c->Esp - esp_before),
+           (long)(c->Ebp - esp_before));
+    if (first_esp5) printf(" esp-first %+ld", (long)(c->Esp - first_esp5));
+    if (!IsBadReadPtr((void *)c->Ebp, 8)) {
+        at = *(DWORD *)c->Ebp;
+        if (at == r5_ebp) printf(" [ebp] callers");
+        else where("[ebp]", at, raiser);
+        where("[ebp+4]", *(DWORD *)(c->Ebp + 4), raiser);
+    } else {
+        printf(" [ebp] unreadable");
+    }
+    printf("\n");
+    if (r->ExceptionCode == CODE && !first_esp5) first_esp5 = c->Esp;
+}
+
+static LONG CALLBACK veh5(EXCEPTION_POINTERS *e) {
+    show5("veh", 0, e->ExceptionRecord, e->ContextRecord);
+    return veh5_code && e->ExceptionRecord->ExceptionCode == veh5_code ? EXCEPTION_CONTINUE_EXECUTION
+                                                                      : EXCEPTION_CONTINUE_SEARCH;
+}
+
+static LONG CALLBACK vch5(EXCEPTION_POINTERS *e) {
+    show5("vch", 1, e->ExceptionRecord, e->ContextRecord);
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+
+static LONG WINAPI uef5(EXCEPTION_POINTERS *e) {
+    show5("uef", 2, e->ExceptionRecord, e->ContextRecord);
+    return EXCEPTION_EXECUTE_HANDLER;
+}
+
+static EXCEPTION_DISPOSITION __cdecl frame5(EXCEPTION_RECORD *r, void *frame, CONTEXT *c, void *dc) {
+    reg_t *f = (reg_t *)frame;
+    char who[8];
+    int a;
+    (void)dc;
+    sprintf(who, "h%d", f->id);
+    show5(who, 2 + f->id, r, c);
+    if (r->ExceptionFlags & 6) return ExceptionContinueSearch;
+    a = answer_code && r->ExceptionCode != answer_code ? -1 : answer_exc[f->id];
+    if (a >= 0) return (EXCEPTION_DISPOSITION)a;
+    return ExceptionContinueSearch;
+}
+
+static void push5(reg_t *f, int id) {
+    f->handler = (void *)frame5;
+    f->id = id;
+    f->next = (reg_t *)__readfsdword(0);
+    __writefsdword(0, (DWORD)f);
+}
+
+static void report5(void) {
+    printf("%s returned esp %+ld ebp %s\n", cname, (long)(r5_after_esp - esp_before),
+           r5_after_ebp == r5_ebp ? "ok" : "other");
+}
+
+/* h2 answering, under h1 */
+static void case_disp5(const char *c) {
+    reg_t h1, h2;
+    push5(&h1, 1);
+    push5(&h2, 2);
+    answer_code = CODE;
+    answer_exc[1] = 1;
+    if (!strncmp(c, "r5_disp5", 8)) answer_exc[2] = 5;
+    else answer_exc[2] = 0;
+    if (!strcmp(c, "r5_disp5v")) veh5_code = STATUS_INVALID_DISPOSITION;
+    if (!strcmp(c, "r5_contncv")) veh5_code = STATUS_NONCONTINUABLE_EXCEPTION;
+    r5_raise(strncmp(c, "r5_contnc", 9) ? 0 : 1);
+    report5();
+    pop_frame(&h2);
+    pop_frame(&h1);
+}
+
+/* h3 -> record 2 -> h1 */
+static void case_chain5(const char *c) {
+    reg_t h1, h3, ok2, *bad = &ok2;
+    DWORD room[16];
+    unsigned char *code;
+    char *misal = (char *)room + 1;
+    NT_TIB *tib = (NT_TIB *)NtCurrentTeb();
+    push5(&h1, 1);
+    answer_exc[1] = answer_exc[2] = answer_exc[3] = 1;
+    memset(room, 0, sizeof room);
+    if (!strcmp(c, "r5_heap")) {
+        bad = (reg_t *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, 64);
+        printf("%s record %s the stack\n", cname, (DWORD)bad < (DWORD)tib->StackLimit ? "below" : "above");
+    }
+    if (!strcmp(c, "r5_mis")) bad = (reg_t *)misal;
+    bad->id = 2;
+    bad->handler = (void *)frame5;
+    if (!strcmp(c, "r5_hstack")) { room[0] = 0xC3C3C3C3; bad->handler = (void *)&room[0]; }
+    if (!strcmp(c, "r5_hheap")) {
+        code = (unsigned char *)VirtualAlloc(NULL, 0x1000, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
+        code[0] = 0xB8;
+        *(DWORD *)(code + 1) = (DWORD)frame5;
+        code[5] = 0xFF; code[6] = 0xE0;     /* mov eax, frame5; jmp eax */
+        bad->handler = code;
+    }
+    bad->next = (reg_t *)__readfsdword(0);
+    __writefsdword(0, (DWORD)bad);
+    push5(&h3, 3);
+    raiser = (void *)r5_raise;
+    r5_raise(0);
+    report5();
+    __writefsdword(0, (DWORD)h1.next);
+}
+
+static void round5_child(const char *c) {
+    p_raise_exc = (void *)RaiseException;
+    AddVectoredExceptionHandler(1, veh5);
+    AddVectoredContinueHandler(1, vch5);
+    SetUnhandledExceptionFilter(uef5);
+    raiser = (void *)r5_raise;
+    if (!strcmp(c, "r5_kb")) {
+        reg_t h1;
+        push5(&h1, 1);
+        veh5_code = CODE;
+        r5_raise(0);
+        report5();
+        pop_frame(&h1);
+    } else if (!strncmp(c, "r5_disp5", 8) || !strncmp(c, "r5_contnc", 9)) {
+        case_disp5(c);
+    } else {
+        case_chain5(c);
+    }
+    printf("%s end\n", cname);
+}
+
+static const char *round5[] = {
+    "r5_kb", "r5_disp5", "r5_disp5v", "r5_contnc", "r5_contncv",
+    "r5_ok", "r5_heap", "r5_mis", "r5_hstack", "r5_hheap",
+};
+#endif
+
+static void round5_main(void) {
+    char self[MAX_PATH], cmd[MAX_PATH + 64];
+    size_t i;
+    GetModuleFileNameA(NULL, self, MAX_PATH);
+    printf("ptr %u\n", (unsigned)(sizeof(void *) * 8));
+    for (i = 0; i < sizeof round5 / sizeof round5[0]; i++) {
+        STARTUPINFOA si;
+        PROCESS_INFORMATION pi;
+        DWORD code = 0;
+        memset(&si, 0, sizeof si);
+        si.cb = sizeof si;
+        sprintf(cmd, "\"%s\" case %s", self, round5[i]);
+        if (!CreateProcessA(NULL, cmd, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi)) {
+            printf("%s exit: start err %lu\n", round5[i], GetLastError());
+            continue;
+        }
+        if (WaitForSingleObject(pi.hProcess, 20000) != WAIT_OBJECT_0) {
+            TerminateProcess(pi.hProcess, 0xDEAD);
+            printf("%s exit: hung\n", round5[i]);
+        } else {
+            GetExitCodeProcess(pi.hProcess, &code);
+            printf("%s exit: 0x%lX\n", round5[i], code);
+        }
+        CloseHandle(pi.hProcess);
+        CloseHandle(pi.hThread);
+    }
+}

@@ -142,6 +142,23 @@ fn on_stack(memory: &mut dyn GuestMemory, address: u32) -> bool {
     (bottom..top.saturating_add(0x100)).contains(&address) && address & 3 == 0
 }
 
+/// EXCEPTION_STACK_INVALID: the dispatch met a registration record it
+/// cannot take.
+pub const EH_STACK_INVALID: u32 = 0x8;
+
+/// Whether a 32-bit dispatch takes the registration record at `frame`, as
+/// Windows' does (without SEHOP): on the thread's stack ([`on_stack`]),
+/// aligned, its handler not an address on that stack. (A record in the
+/// heap, one misaligned by 1 and one whose handler is on the stack are
+/// not taken; `rtl1445.c` round 5, #1563.)
+fn takes_record(memory: &mut dyn GuestMemory, frame: u32) -> bool {
+    if !on_stack(memory, frame) {
+        return false;
+    }
+    let handler = rd(memory, frame + 4) & !3;
+    !on_stack(memory, handler)
+}
+
 /// Outcome of dispatching one exception.
 /// The handler address of the registration record the dispatcher links in
 /// around every handler it calls (NTDLL's `RtlpExecuteHandlerForException`
@@ -247,19 +264,70 @@ pub fn raise_at(
     if trace() {
         eprintln!("[eh] raise {code:#010x} flags={flags:#x} params={params:08x?} at {:#010x}", at.eip);
     }
+    let record = record_of(code, flags, at.eip, params);
+    let registers = memory.registers().unwrap_or_default();
+    let context = context_at(&registers, at, thread_eflags(memory));
+    deliver(memory, &record, &context, registers.esp, arg_count)
+}
+
+/// An EXCEPTION_RECORD: `code`, `flags`, no chained record, `address`,
+/// up to 15 parameters.
+fn record_of(code: u32, flags: u32, address: u32, params: &[u32]) -> Vec<u8> {
     let mut record = vec![0u8; RECORD_SIZE as usize];
     let mut put = |offset: usize, value: u32| record[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
     put(0, code);
     put(4, flags);
-    put(12, at.eip);
+    put(12, address);
     let count = params.len().min(15);
     put(16, count as u32);
     for (index, value) in params.iter().take(count).enumerate() {
         put(20 + index * 4, *value);
     }
+    record
+}
+
+/// How far below its frame pointer RaiseException's stack pointer is at
+/// its call into NTDLL, before it is aligned down to 8 (Windows' context
+/// has it 88 or 92 below, `rtl1445.c` round 5).
+const RAISE_EXCEPTION_LOCALS: u32 = 88;
+
+/// KERNEL32's (KERNELBASE's) RaiseException in a 32-bit process, from
+/// inside its system call (4 stack arguments): as on Windows (`rtl1445.c`
+/// round 5, #1564) the record's ExceptionAddress and the context's Eip
+/// are RaiseException's own, an address in KERNELBASE's image at
+/// `kernelbase` ([`crate::memory::RAISE_RETURN32`]), and the context's
+/// frame is RaiseException's: Ebp just under the return address, holding
+/// the caller's EBP (`push ebp; mov ebp, esp`), Esp below its locals. A
+/// handler that continues goes on at KERNELBASE's `leave; ret 0x10`, so
+/// the call returns to its caller with the caller's EBP, its stack popped.
+pub fn raise_from_kernelbase(memory: &mut dyn GuestMemory, code: u32, flags: u32, params: &[u32], kernelbase: u32) -> ApiOutcome {
     let registers = memory.registers().unwrap_or_default();
-    let context = context_at(&registers, at, thread_eflags(memory));
-    deliver(memory, &record, &context, registers.esp, arg_count)
+    let site = kernelbase.wrapping_add(crate::memory::RAISE_RETURN32);
+    if trace() {
+        eprintln!(
+            "[eh] RaiseException {code:#010x} flags={flags:#x} params={params:08x?} from {:#010x}",
+            rd(memory, registers.esp)
+        );
+    }
+    let ebp = registers.esp.wrapping_sub(4);
+    wr(memory, ebp, registers.ebp);
+    let at = RaisedAt { eip: site, esp: ebp.wrapping_sub(RAISE_EXCEPTION_LOCALS) & !7, eax: registers.eax };
+    let frame = crate::memory::Registers { ebp, ..registers };
+    let record = record_of(code, flags, site, params);
+    let context = context_at(&frame, at, thread_eflags(memory));
+    deliver(memory, &record, &context, at.esp, 4)
+}
+
+/// The dword at `offset` of a CONTEXT's bytes.
+fn context_word(context: &[u8], offset: u32) -> u32 {
+    context.get(offset as usize..offset as usize + 4).map_or(0, |b| u32::from_le_bytes(b.try_into().unwrap_or([0; 4])))
+}
+
+/// Set the dword at `offset` of a CONTEXT's bytes.
+fn put_context_word(context: &mut [u8], offset: u32, value: u32) {
+    if let Some(slot) = context.get_mut(offset as usize..offset as usize + 4) {
+        slot.copy_from_slice(&value.to_le_bytes());
+    }
 }
 
 /// A CONTEXT (CONTEXT_FULL, its integer and control registers) of the
@@ -476,6 +544,15 @@ pub fn dispatcher_reporting(
 ) -> ApiOutcome {
     let code = rd(memory, record);
     let flags = rd(memory, record + 4);
+    // An exception NTDLL raised about this one was continued: the
+    // dispatch goes on with the frame after the one that answered, or
+    // (raised elsewhere) the exception's context goes on.
+    let resumed = memory.registers().and_then(|registers| resumed_after(memory, registers.esp));
+    if resumed == Some(NO_FRAME) {
+        let resume = resume_from_context(memory, context);
+        memory.request_resume(resume);
+        return ApiOutcome::new(0, 2);
+    }
     // EXCEPTION_POINTERS for the vectored handlers and the filter: below
     // the stack pointer, under the dispatcher's own registration record
     // (`call_handler`) and above the frames of the handlers it calls.
@@ -485,10 +562,19 @@ pub fn dispatcher_reporting(
         wr(memory, at + 4, context);
         u64::from(at)
     });
+    // (Going on after a frame: the vectored handlers have had it.)
     let vectored = match pointers {
-        Some(pointers) if !handlers.exception.is_empty() => call_vectored(memory, &handlers.exception, pointers),
+        Some(pointers) if !handlers.exception.is_empty() && resumed.is_none() => call_vectored(memory, &handlers.exception, pointers),
         _ => Some(false),
     };
+    let first = match resumed {
+        Some(after) => rd(memory, after),
+        None => {
+            let tib = memory.current_tib();
+            rd(memory, tib)
+        }
+    };
+    let mut answered = NO_FRAME;
     let mut outcome = match vectored {
         None => Dispatch::Handled,
         // (Windows does not hold a vectored handler's continue against
@@ -497,9 +583,9 @@ pub fn dispatcher_reporting(
         // A frame continuing a noncontinuable exception: Windows raises
         // STATUS_NONCONTINUABLE_EXCEPTION instead, before any continue
         // handler (#1431).
-        Some(false) => match dispatch(memory, record, context) {
+        Some(false) => match dispatch(memory, record, context, first, &mut answered) {
             Dispatch::ContinueExecution if flags & EH_NONCONTINUABLE != 0 => {
-                return raise_noncontinuable(memory, record, context);
+                return raise_status_after(memory, STATUS_NONCONTINUABLE_EXCEPTION, record, context, answered);
             }
             // A frame handler's answer other than ExceptionContinueExecution,
             // ExceptionContinueSearch and ExceptionNestedException (an
@@ -507,7 +593,7 @@ pub fn dispatcher_reporting(
             // STATUS_INVALID_DISPOSITION, noncontinuable, chaining the
             // exception, from the head of the chain (`rtl1445.c` disp3,
             // disp5, #1445).
-            Dispatch::Invalid => return raise_status(memory, STATUS_INVALID_DISPOSITION, record, context),
+            Dispatch::Invalid => return raise_status_after(memory, STATUS_INVALID_DISPOSITION, record, context, answered),
             // A record raised with EXCEPTION_UNWINDING or
             // EXCEPTION_EXIT_UNWIND: the thread's start frame takes the
             // call for an unwind, so its filter (the top-level one) is not
@@ -564,8 +650,9 @@ pub fn dispatcher_reporting(
                     return ApiOutcome::new(0, 2);
                 }
             }
+            let returns_to = frame_return(memory, context);
             eprintln!(
-                "[eh] unhandled exception {code:#010x} at {:#010x} (flags {:#x}, no top-level filter); the process ends",
+                "[eh] unhandled exception {code:#010x} at {:#010x} (its frame returns to {returns_to:#010x}, flags {:#x}, no top-level filter); the process ends",
                 rd(memory, record + 12),
                 rd(memory, record + 4)
             );
@@ -573,8 +660,9 @@ pub fn dispatcher_reporting(
             terminate(code)
         }
         Dispatch::Unhandled | Dispatch::Invalid => {
+            let returns_to = frame_return(memory, context);
             eprintln!(
-                "[eh] unhandled exception {code:#010x} at {:#010x}; this program has performed an illegal operation and will be shut down",
+                "[eh] unhandled exception {code:#010x} at {:#010x} (its frame returns to {returns_to:#010x}); this program has performed an illegal operation and will be shut down",
                 rd(memory, record + 12)
             );
             if !filter_took {
@@ -586,6 +674,13 @@ pub fn dispatcher_reporting(
             terminate(code)
         }
     }
+}
+
+/// Where the frame of the context at `context` returns to ([EBP+4]): for
+/// RaiseException, whose address is KERNELBASE's, the program's call.
+fn frame_return(memory: &mut dyn GuestMemory, context: u32) -> u32 {
+    let ebp = rd(memory, context + CTX_EBP);
+    rd(memory, ebp.wrapping_add(4))
 }
 
 /// The top-level filter had its say (EXCEPTION_EXECUTE_HANDLER, or
@@ -603,13 +698,26 @@ pub fn dispatcher_reporting(
 /// round further down the stack: Windows' process goes on so until its
 /// stack is used up), or a handler took over.
 fn unwind_before_exit(memory: &mut dyn GuestMemory, record: u32, context: u32) -> Option<ApiOutcome> {
-    let dispatcher = memory.exception_dispatcher()?;
+    memory.exception_dispatcher()?;
     let mut bytes = vec![0u8; RECORD_SIZE as usize];
     bytes[..4].copy_from_slice(&STATUS_UNWIND.to_le_bytes());
-    bytes[12..16].copy_from_slice(&dispatcher.to_le_bytes());
+    bytes[12..16].copy_from_slice(&NTDLL_RAISE_SITE32.to_le_bytes());
     memory.write_bytes(record, &bytes)?;
+    // The context the handlers get is NTDLL's too (Windows': its Eip in
+    // NTDLL, Esp below the exception's, `rtl1445.c` round 5): the
+    // exception's, its Eip and Esp given back once the walk is done (an
+    // exception raised then copies it, and goes on at it if continued).
+    let (eip, esp) = (rd(memory, context + CTX_EIP), rd(memory, context + CTX_ESP));
+    let below = memory.registers().map_or(0, |registers| registers.esp.wrapping_sub(0x100) & !3);
+    wr(memory, context + CTX_EIP, NTDLL_RAISE_SITE32);
+    wr(memory, context + CTX_ESP, below);
     // (The start frame is the chain's end: the target no frame is.)
-    match unwind(memory, u32::MAX, record, context) {
+    let unwound = unwind(memory, u32::MAX, record, context);
+    if unwound != Unwound::Stopped {
+        wr(memory, context + CTX_EIP, eip);
+        wr(memory, context + CTX_ESP, esp);
+    }
+    match unwound {
         Unwound::Reached | Unwound::End => None,
         Unwound::Raise(status) => Some(raise_status(memory, status, record, context)),
         Unwound::Stopped => Some(ApiOutcome::new(0, 2)),
@@ -642,13 +750,52 @@ fn raise_noncontinuable(memory: &mut dyn GuestMemory, record: u32, context: u32)
     raise_status(memory, STATUS_NONCONTINUABLE_EXCEPTION, record, context)
 }
 
+/// Where in a 32-bit process NTDLL's code raises: in its image
+/// ([`crate::memory::RAISE_RETURN32`]).
+pub const NTDLL_RAISE_SITE32: u32 = crate::memory::NTDLL_HANDLE + crate::memory::RAISE_RETURN32;
+
+/// No frame for a dispatch to go on after: the context of the exception
+/// goes on ([`resumed_after`]).
+const NO_FRAME: u32 = 0;
+
+/// The words under an NTDLL context's stack pointer, after the
+/// dispatcher's address and arguments, that say the dispatcher is entered
+/// to go on with an exception's dispatch: this, the frame, and the two
+/// XORed.
+const RESUME_MAGIC: u32 = 0x4F54_5752;
+
+/// Whether the dispatcher, entered with its stack pointer at `esp`, goes
+/// on with a dispatch: the frame after which (or [`NO_FRAME`]).
+fn resumed_after(memory: &mut dyn GuestMemory, esp: u32) -> Option<u32> {
+    let words = memory.read_bytes(esp.wrapping_add(12), 12)?;
+    let word = |i: usize| u32::from_le_bytes(words[i * 4..i * 4 + 4].try_into().unwrap_or([0; 4]));
+    (word(0) == RESUME_MAGIC && word(2) == RESUME_MAGIC ^ word(1)).then(|| word(1))
+}
+
+/// How far above an NTDLL context's stack pointer its frame pointer is
+/// (Windows' 136, `rtl1445.c` round 5).
+const NTDLL_FRAME32: u32 = 136;
+
 /// NTDLL raising `code` about `record` (its dispatch or an unwind gone
 /// wrong): as [`raise_noncontinuable`] does for
 /// STATUS_NONCONTINUABLE_EXCEPTION, a noncontinuable exception chaining
-/// `record`, at the dispatcher's address, with a copy of `context`, a
-/// round further down the stack (STATUS_INVALID_DISPOSITION,
-/// STATUS_INVALID_UNWIND_TARGET, `rtl1445.c`, #1445).
+/// `record`, a round further down the stack (STATUS_INVALID_DISPOSITION,
+/// STATUS_INVALID_UNWIND_TARGET, `rtl1445.c`, #1445). [`raise_status_after`]
+/// with no frame to go on after.
 pub fn raise_status(memory: &mut dyn GuestMemory, code: u32, record: u32, context: u32) -> ApiOutcome {
+    raise_status_after(memory, code, record, context, NO_FRAME)
+}
+
+/// [`raise_status`] from a dispatch whose frame `after` answered. As on
+/// Windows (`rtl1445.c` round 5, #1564), the exception is at an address in
+/// NTDLL ([`NTDLL_RAISE_SITE32`]) and its context is NTDLL's: the
+/// registers of `context` but for Eip (that address), Esp (below the
+/// exception's record and context) and Ebp ([`NTDLL_FRAME32`] above, a
+/// frame returning into NTDLL). A vectored handler continuing it goes on
+/// there: back in the dispatch of `record`, with the frame after `after`
+/// (on Windows the walk goes on, the vectored handlers not called again);
+/// with no frame (an unwind's, a filter's) the context of `record` goes on.
+pub fn raise_status_after(memory: &mut dyn GuestMemory, code: u32, record: u32, context: u32, after: u32) -> ApiOutcome {
     let registers = memory.registers().unwrap_or_default();
     let Some(dispatcher) = memory.exception_dispatcher() else {
         eprintln!("[eh] {code:#010x} about the exception {:#010x}; terminating", rd(memory, record));
@@ -673,12 +820,28 @@ pub fn raise_status(memory: &mut dyn GuestMemory, code: u32, record: u32, contex
         (12, code),
         (16, EH_NONCONTINUABLE),
         (20, record),
-        (24, dispatcher),
+        (24, NTDLL_RAISE_SITE32),
     ] {
         bytes[at..at + 4].copy_from_slice(&value.to_le_bytes());
     }
     let _ = memory.write_bytes(base, &bytes);
-    let continued = memory.read_bytes(context, CONTEXT_SIZE as usize).unwrap_or_else(|| vec![0; CONTEXT_SIZE as usize]);
+    let mut continued = memory.read_bytes(context, CONTEXT_SIZE as usize).unwrap_or_else(|| vec![0; CONTEXT_SIZE as usize]);
+    // NTDLL's context: its stack pointer above the record and context,
+    // where `ret` (NTDLL's code there) enters the dispatcher again with
+    // `record` and `context` to go on after `after`; its frame returning
+    // into NTDLL.
+    let esp = (new_context + CONTEXT_SIZE + 0x40) & !3;
+    let ebp = esp + NTDLL_FRAME32;
+    let mut frame = Vec::new();
+    for value in [dispatcher, 0, record, context, RESUME_MAGIC, after, RESUME_MAGIC ^ after] {
+        frame.extend_from_slice(&value.to_le_bytes());
+    }
+    let _ = memory.write_bytes(esp, &frame);
+    let caller_ebp = context_word(&continued, CTX_EBP);
+    let _ = memory.write_bytes(ebp, &[caller_ebp.to_le_bytes(), NTDLL_RAISE_SITE32.to_le_bytes()].concat());
+    for (offset, value) in [(CTX_EIP, NTDLL_RAISE_SITE32), (CTX_ESP, esp), (CTX_EBP, ebp)] {
+        put_context_word(&mut continued, offset, value);
+    }
     let _ = memory.write_bytes(new_context, &continued);
     if trace() {
         eprintln!("[eh] {code:#010x} raised about {:#010x} at esp {base:#010x}", rd(memory, record));
@@ -697,10 +860,11 @@ fn terminate(code: u32) -> ApiOutcome {
     }
 }
 
-fn dispatch(memory: &mut dyn GuestMemory, record: u32, context: u32) -> Dispatch {
-    let tib = memory.current_tib();
+/// The frame walk, from `frame` (the head of the chain, or the frame after
+/// the one a dispatch goes on after, [`resumed_after`]); `answered` is set
+/// to the frame whose handler answered last.
+fn dispatch(memory: &mut dyn GuestMemory, record: u32, context: u32, mut frame: u32, answered: &mut u32) -> Dispatch {
     let own_handler = dispatcher_frame_handler(memory);
-    let mut frame = rd(memory, tib);
     // The frame whose handler raised this exception, while it is nested.
     let mut nested_frame = 0;
     // A program's handler answered ExceptionNestedException.
@@ -709,8 +873,20 @@ fn dispatch(memory: &mut dyn GuestMemory, record: u32, context: u32) -> Dispatch
         if memory.resume_pending() || memory.stopping() {
             return Dispatch::Handled;
         }
-        if frame == u32::MAX || !on_stack(memory, frame) {
+        if frame == u32::MAX {
             return if answered_nested { Dispatch::Unfiltered } else { Dispatch::Unhandled };
+        }
+        // A record the dispatch cannot take: EXCEPTION_STACK_INVALID, the
+        // walk stops, and the thread's start frame (the top-level filter)
+        // is never reached; the continue handlers see it and the process
+        // ends with the code (`rtl1445.c` ntraise1 and round 5, #1563).
+        if !takes_record(memory, frame) {
+            let flags = rd(memory, record + 4);
+            wr(memory, record + 4, flags | EH_STACK_INVALID);
+            if trace() {
+                eprintln!("[eh] registration record {frame:#010x} (handler {:#010x}) cannot be taken: EXCEPTION_STACK_INVALID", rd(memory, frame + 4));
+            }
+            return Dispatch::Unfiltered;
         }
         let handler = rd(memory, frame + 4);
         if trace() {
@@ -729,6 +905,7 @@ fn dispatch(memory: &mut dyn GuestMemory, record: u32, context: u32) -> Dispatch
         if memory.resume_pending() || memory.stopping() {
             return Dispatch::Handled;
         }
+        *answered = frame;
         match result {
             Some(CONTINUE_EXECUTION) => return Dispatch::ContinueExecution,
             Some(CONTINUE_SEARCH) => {}
@@ -894,6 +1071,10 @@ mod tests {
     const RAISES: u32 = 0x0040_3000;
     /// A frame handler that goes on at the context (ExceptionContinueExecution).
     const CONTINUES: u32 = 0x0040_4000;
+    /// A frame handler answering what a dispatch does not take (5).
+    const ANSWERS_5: u32 = 0x0040_6000;
+    /// A vectored handler continuing what NTDLL raises, searching on others.
+    const CONTINUES_NTDLLS: u32 = 0x0041_5000;
 
     /// Vectored handlers and top-level filters: two that look and search on,
     const LOOKS: u32 = 0x0041_0000;
@@ -985,7 +1166,10 @@ mod tests {
             if let [pointers] = *args {
                 // A vectored handler or the top-level filter: handler(&EXCEPTION_POINTERS).
                 let (record, context) = (rd(self, pointers), rd(self, pointers + 4));
-                assert_eq!((record, context), (RECORD, CONTEXT), "EXCEPTION_POINTERS of the exception");
+                let ntdlls = rd(self, record + 12) == NTDLL_RAISE_SITE32;
+                if !ntdlls {
+                    assert_eq!((record, context), (RECORD, CONTEXT), "EXCEPTION_POINTERS of the exception");
+                }
                 let flags = rd(self, record + 4);
                 self.calls.push((func, 0, flags));
                 return Some(match func {
@@ -993,6 +1177,7 @@ mod tests {
                         wr(self, context + CTX_EIP, FIXED_EIP);
                         EXCEPTION_CONTINUE_EXECUTION as u32
                     }
+                    CONTINUES_NTDLLS if ntdlls => EXCEPTION_CONTINUE_EXECUTION as u32,
                     STOPS => EXCEPTION_CONTINUE_EXECUTION as u32,
                     EXECUTES => 1,
                     _ => 0,
@@ -1020,6 +1205,9 @@ mod tests {
             }
             if func == CONTINUES && !unwinding {
                 return Some(CONTINUE_EXECUTION);
+            }
+            if func == ANSWERS_5 && !unwinding {
+                return Some(5);
             }
             Some(CONTINUE_SEARCH)
         }
@@ -1168,13 +1356,14 @@ mod tests {
         assert_eq!(outcome.exit_code, None);
         assert!(!thread.calls.iter().any(|c| c.0 == LOOKS), "no continue handler for it");
         // On in the dispatcher, under the stack pointer, with
-        // STATUS_NONCONTINUABLE_EXCEPTION chaining it and the same context.
+        // STATUS_NONCONTINUABLE_EXCEPTION chaining it, at an address in
+        // NTDLL (the dispatcher's before #1564), with NTDLL's context.
         let resume = thread.resume.expect("the dispatcher again");
         assert_eq!((resume.eip, resume.esp), (DISPATCHER, 0x001F_0000 - NONCONTINUABLE_ROUND_32));
         let (record, context) = (rd(&mut thread, resume.esp + 4), rd(&mut thread, resume.esp + 8));
         let fields = [0, 4, 8, 12, 16].map(|at| rd(&mut thread, record + at));
-        assert_eq!(fields, [STATUS_NONCONTINUABLE_EXCEPTION, EH_NONCONTINUABLE, RECORD, DISPATCHER, 0]);
-        assert_eq!(rd(&mut thread, context + CTX_EIP), 0x0040_7000);
+        assert_eq!(fields, [STATUS_NONCONTINUABLE_EXCEPTION, EH_NONCONTINUABLE, RECORD, NTDLL_RAISE_SITE32, 0]);
+        assert_eq!(rd(&mut thread, context + CTX_EIP), NTDLL_RAISE_SITE32);
         // With no room left on the stack for it: the process ends.
         let mut thread = Thread::new(&[(frame, CONTINUES)]);
         thread.esp = STACK_BASE + 0x1400;
@@ -1218,5 +1407,129 @@ mod tests {
         assert_eq!(rd(&mut thread, RECORD), STATUS_UNWIND, "the unwind's record");
         assert_eq!(rd(&mut thread, RECORD + 4), EH_UNWINDING);
         assert_eq!(outcome.exit_code, Some(STATUS_INTEGER_DIVIDE_BY_ZERO));
+    }
+
+    #[test]
+    fn a_record_the_dispatch_cannot_take_stops_the_walk_with_exception_stack_invalid_and_no_filter() {
+        // `rtl1445.c` round 5 without SEHOP (#1563): frame 3 is called,
+        // then record 2 (in the heap, misaligned by 1, or with its handler
+        // on the stack) stops the walk: flags 8, the continue handlers see
+        // it, no filter, no unwind, the process ends with the code.
+        let (head, outer) = (0x001F_7000, 0x001F_9000);
+        for (bad, handler) in [(0x0080_0040, PASSES), (0x001F_8001, PASSES), (0x001F_8000, 0x001F_6000)] {
+            let mut thread = Thread::new(&[(head, PASSES), (bad, handler), (outer, PASSES)]);
+            wr(&mut thread, RECORD, 0xE000_1445);
+            let outcome = dispatcher_with(&mut thread, RECORD, CONTEXT, &handlers(&[LOOKS], &[LOOKS_TOO], EXECUTES));
+            assert_eq!(thread.calls, [(LOOKS, 0, 0), (PASSES, head, 0), (LOOKS_TOO, 0, EH_STACK_INVALID)], "{bad:#x}");
+            assert_eq!(outcome.exit_code, Some(0xE000_1445));
+            assert_eq!(thread.head(), head, "nothing unwound");
+        }
+        // The same chain well formed: every frame, the filter, the unwind.
+        let mut thread = Thread::new(&[(head, PASSES), (0x001F_8000, PASSES), (outer, PASSES)]);
+        wr(&mut thread, RECORD, 0xE000_1445);
+        let outcome = dispatcher_with(&mut thread, RECORD, CONTEXT, &handlers(&[LOOKS], &[LOOKS_TOO], EXECUTES));
+        assert_eq!(called(&thread)[..5], [(LOOKS, 0), (PASSES, head), (PASSES, 0x001F_8000), (PASSES, outer), (EXECUTES, 0)]);
+        assert_eq!(outcome.exit_code, Some(0xE000_1445));
+        // A head that is not a record either (0, not the chain's end).
+        let mut thread = Thread::new(&[(head, PASSES)]);
+        wr(&mut thread, TIB_BASE, 0);
+        let outcome = dispatcher_with(&mut thread, RECORD, CONTEXT, &handlers(&[], &[], EXECUTES));
+        assert!(thread.calls.is_empty());
+        assert_eq!(rd(&mut thread, RECORD + 4), EH_STACK_INVALID);
+        assert!(outcome.exit_code.is_some());
+    }
+
+    #[test]
+    fn an_ntdll_exception_a_vectored_handler_continues_goes_on_with_the_dispatch_after_the_frame_that_answered() {
+        // `rtl1445.c` round 5's r5_disp5v (#1564): h2 answers 5, NTDLL
+        // raises STATUS_INVALID_DISPOSITION from its own code, the vectored
+        // handler continues that: the continue handlers see it, then the
+        // walk goes on with h1 for the exception, the filter, the unwind.
+        let (answers, outer) = (0x001F_7000, 0x001F_9000);
+        let mut thread = Thread::new(&[(answers, ANSWERS_5), (outer, PASSES)]);
+        wr(&mut thread, RECORD, 0xE000_1445);
+        wr(&mut thread, CONTEXT + CTX_EBP, 0x001F_A000);
+        let handlers = handlers(&[CONTINUES_NTDLLS], &[LOOKS_TOO], EXECUTES);
+        dispatcher_with(&mut thread, RECORD, CONTEXT, &handlers);
+        let resume = thread.resume.take().expect("STATUS_INVALID_DISPOSITION raised");
+        thread.esp = resume.esp;
+        let (record, context) = (rd(&mut thread, resume.esp + 4), rd(&mut thread, resume.esp + 8));
+        assert_eq!([0, 4, 8, 12].map(|at| rd(&mut thread, record + at)), [STATUS_INVALID_DISPOSITION, 1, RECORD, NTDLL_RAISE_SITE32]);
+        // NTDLL's context: Eip in NTDLL, Esp above the copies and below
+        // the exception's frames, a frame returning into NTDLL.
+        let (eip, esp, ebp) = (rd(&mut thread, context + CTX_EIP), rd(&mut thread, context + CTX_ESP), rd(&mut thread, context + CTX_EBP));
+        assert_eq!((eip, ebp - esp), (NTDLL_RAISE_SITE32, NTDLL_FRAME32));
+        assert!(esp > context + CONTEXT_SIZE && esp < 0x001F_0000, "{esp:#x}");
+        assert_eq!((rd(&mut thread, ebp), rd(&mut thread, ebp + 4)), (0x001F_A000, NTDLL_RAISE_SITE32));
+        thread.calls.clear();
+        dispatcher_with(&mut thread, record, context, &handlers);
+        assert_eq!(called(&thread), [(CONTINUES_NTDLLS, 0), (LOOKS_TOO, 0)]);
+        let resume = thread.resume.take().expect("on at NTDLL's context");
+        assert_eq!((resume.eip, resume.esp, resume.ebp), (eip, esp, ebp));
+        // NTDLL's `ret` there: into the dispatcher, with the exception.
+        assert_eq!(rd(&mut thread, esp), DISPATCHER);
+        thread.esp = esp + 4;
+        let (record, context) = (rd(&mut thread, esp + 8), rd(&mut thread, esp + 12));
+        assert_eq!((record, context), (RECORD, CONTEXT));
+        thread.calls.clear();
+        let outcome = dispatcher_with(&mut thread, record, context, &handlers);
+        // No vectored handler again; h1, the filter, then both unwound.
+        assert_eq!(called(&thread), [(PASSES, outer), (EXECUTES, 0), (ANSWERS_5, answers), (PASSES, outer)]);
+        assert_eq!(outcome.exit_code, Some(0xE000_1445));
+    }
+
+    #[test]
+    fn an_ntdll_exception_raised_outside_a_dispatch_goes_on_at_the_exceptions_context_when_continued() {
+        // (An unwind's STATUS_INVALID_UNWIND_TARGET, not measured: OTW goes
+        // on at the context it is about, as before #1564.)
+        let mut thread = Thread::new(&[(0x001F_8000, PASSES)]);
+        wr(&mut thread, CONTEXT + CTX_EIP, 0x0040_7000);
+        wr(&mut thread, CONTEXT + CTX_ESP, 0x001F_0100);
+        raise_status(&mut thread, STATUS_INVALID_UNWIND_TARGET, RECORD, CONTEXT);
+        let resume = thread.resume.take().unwrap();
+        let context = rd(&mut thread, resume.esp + 8);
+        let esp = rd(&mut thread, context + CTX_ESP);
+        assert_eq!(rd(&mut thread, context + CTX_EIP), NTDLL_RAISE_SITE32);
+        thread.esp = esp + 4;
+        dispatcher_with(&mut thread, RECORD, CONTEXT, &handlers(&[], &[], 0));
+        let resume = thread.resume.take().unwrap();
+        assert_eq!((resume.eip, resume.esp), (0x0040_7000, 0x001F_0100));
+        assert!(thread.calls.is_empty());
+    }
+
+    #[test]
+    fn raise_exception_is_at_kernelbases_address_in_a_frame_of_its_own_that_returns_to_the_call() {
+        // `rtl1445.c` round 5's r5_kb (#1564): the record's address and the
+        // context's Eip in KERNELBASE, Ebp under the return address holding
+        // the caller's EBP, Esp 88 or 92 below it.
+        const KERNELBASE: u32 = crate::memory::KERNELBASE_HANDLE32;
+        let mut thread = Thread::new(&[(0x001F_8000, PASSES)]);
+        let esp = 0x001F_0004;
+        thread.esp = esp;
+        wr(&mut thread, esp, 0x0040_2345);
+        raise_from_kernelbase(&mut thread, 0xE000_1445, 1, &[7], KERNELBASE);
+        let resume = thread.resume.take().expect("in the dispatcher");
+        assert_eq!(resume.eip, DISPATCHER);
+        let (record, context) = (rd(&mut thread, resume.esp + 4), rd(&mut thread, resume.esp + 8));
+        let site = KERNELBASE + crate::memory::RAISE_RETURN32;
+        assert_eq!([0, 4, 12, 16, 20].map(|at| rd(&mut thread, record + at)), [0xE000_1445, 1, site, 1, 7]);
+        let (eip, cesp, ebp) = (rd(&mut thread, context + CTX_EIP), rd(&mut thread, context + CTX_ESP), rd(&mut thread, context + CTX_EBP));
+        assert_eq!((eip, ebp), (site, esp - 4));
+        assert_eq!(cesp, (ebp - 88) & !7);
+        assert!(ebp - cesp == 88 || ebp - cesp == 92);
+        assert_eq!(rd(&mut thread, ebp + 4), 0x0040_2345, "the frame returns to the call");
+        assert!(context + CONTEXT_SIZE <= cesp, "the copies under the context's stack");
+        // KERNELBASE's code there, `leave; ret 0x10`, and NTDLL's `ret`.
+        let images = crate::memory::system_images32();
+        let code = |image: usize, len: usize| images[image].2[crate::memory::RAISE_RETURN32 as usize..][..len].to_vec();
+        assert_eq!(code(2, 4), [0xC9, 0xC2, 0x10, 0x00]);
+        assert_eq!(code(0, 1), [0xC3]);
+        assert_eq!(images[0].0 + crate::memory::RAISE_RETURN32, NTDLL_RAISE_SITE32);
+        // Continued: `leave` (ESP = EBP, EBP popped: the caller's), `ret
+        // 0x10`: after the call, its four arguments popped.
+        let after_leave = ebp + 4;
+        let caller_ebp = rd(&mut thread, ebp);
+        assert_eq!(caller_ebp, 0, "the thread's EBP at the call");
+        assert_eq!((rd(&mut thread, after_leave), after_leave + 4 + 16), (0x0040_2345, esp + 4 + 16));
     }
 }

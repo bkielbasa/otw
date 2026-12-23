@@ -174,7 +174,8 @@ pub fn bind_ntdll_imports(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
 /// The size of each export's stub in a 32-bit system DLL's image.
 pub const STUB_SIZE32: u32 = 16;
 /// Where a 32-bit system DLL's image has its table of system services
-/// (the thunk of each export, by service number)...
+/// (the thunk of each export, by service number, up to the code of
+/// `kernel::memory::RAISE_RETURN32`)...
 const SERVICE_TABLE32: u32 = 0x7000;
 /// ... and the routine its system call stubs call (WOW64's
 /// `Wow64SystemServiceCall` in Windows).
@@ -250,7 +251,8 @@ fn write_exports32(
             let thunk = crate::win32::kernel32::dynamic_thunk(ctx, owner, name)?;
             Some((name, thunk, args as u16))
         })
-        .take(((SERVICE_CALL32 - SERVICE_TABLE32) / 4) as usize)
+        // (The table ends where the image's exception code is.)
+        .take(((crate::kernel::memory::RAISE_RETURN32 - SERVICE_TABLE32) / 4) as usize)
         .collect();
     let count = entries.len() as u32;
     let directory = 0x1000u32;

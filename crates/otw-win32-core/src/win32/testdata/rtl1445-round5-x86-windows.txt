@@ -1,0 +1,67 @@
+r5_kb veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 [ebp] callers [ebp+4] caller+0x22
+r5_kb vch: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+r5_kb returned esp +0 ebp ok
+r5_kb end
+r5_kb exit: 0x0
+r5_disp5 veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 [ebp] callers [ebp+4] caller+0x22
+r5_disp5 h2: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+r5_disp5 veh: code 0xC0000026 flags 0x1 addr ntdll.dll eip ntdll.dll same 1 esp -1484 ebp -1348 esp-first -1368 [ebp] 0x12FF8F4 [ebp+4] ntdll.dll
+r5_disp5 h2: code 0xC0000026 flags 0x1 addr ntdll.dll eip ntdll.dll same 1 esp -1484 ebp -1348 esp-first -1368 [ebp] 0x12FF8F4 [ebp+4] ntdll.dll
+r5_disp5 h1: code 0xC0000026 flags 0x1 addr ntdll.dll eip ntdll.dll same 1 esp -1484 ebp -1348 esp-first -1368 [ebp] 0x12FF8F4 [ebp+4] ntdll.dll
+r5_disp5 uef: code 0xC0000026 flags 0x1 addr ntdll.dll eip ntdll.dll same 1 esp -1484 ebp -1348 esp-first -1368 [ebp] 0x12FF8F4 [ebp+4] ntdll.dll
+r5_disp5 h2: code 0xC0000027 flags 0x2 addr ntdll.dll eip ntdll.dll same 1 esp -3040 ebp -3028 esp-first -2924 [ebp] 0x12FED64 [ebp+4] ntdll.dll
+r5_disp5 h1: code 0xC0000027 flags 0x2 addr ntdll.dll eip ntdll.dll same 1 esp -3040 ebp -3028 esp-first -2924 [ebp] 0x12FED64 [ebp+4] ntdll.dll
+r5_disp5 exit: 0xC0000026
+r5_disp5v veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 [ebp] callers [ebp+4] caller+0x22
+r5_disp5v h2: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+r5_disp5v veh: code 0xC0000026 flags 0x1 addr ntdll.dll eip ntdll.dll same 1 esp -1480 ebp -1344 esp-first -1368 [ebp] 0x77F800 [ebp+4] ntdll.dll
+r5_disp5v vch: code 0xC0000026 flags 0x1 addr ntdll.dll eip ntdll.dll same 1 esp -1480 ebp -1344 esp-first -1368 [ebp] 0x77F800 [ebp+4] ntdll.dll
+r5_disp5v h1: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+r5_disp5v uef: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+r5_disp5v h2: code 0xC0000027 flags 0x2 addr ntdll.dll eip ntdll.dll same 1 esp -1668 ebp -1656 esp-first -1556 [ebp] 0x77F1CC [ebp+4] ntdll.dll
+r5_disp5v h1: code 0xC0000027 flags 0x2 addr ntdll.dll eip ntdll.dll same 1 esp -1668 ebp -1656 esp-first -1556 [ebp] 0x77F1CC [ebp+4] ntdll.dll
+r5_disp5v exit: 0xE0001445
+r5_contnc veh: code 0xE0001445 flags 0x1 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 [ebp] callers [ebp+4] caller+0x22
+r5_contnc h2: code 0xE0001445 flags 0x1 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+r5_contnc veh: code 0xC0000025 flags 0x1 addr ntdll.dll eip ntdll.dll same 1 esp -1484 ebp -1348 esp-first -1368 [ebp] 0xB0F54C [ebp+4] ntdll.dll
+r5_contnc h2: code 0xC0000025 flags 0x1 addr ntdll.dll eip ntdll.dll same 1 esp -1484 ebp -1348 esp-first -1368 [ebp] 0xB0F54C [ebp+4] ntdll.dll
+r5_contnc h1: code 0xC0000025 flags 0x1 addr ntdll.dll eip ntdll.dll same 1 esp -1484 ebp -1348 esp-first -1368 [ebp] 0xB0F54C [ebp+4] ntdll.dll
+r5_contnc uef: code 0xC0000025 flags 0x1 addr ntdll.dll eip ntdll.dll same 1 esp -1484 ebp -1348 esp-first -1368 [ebp] 0xB0F54C [ebp+4] ntdll.dll
+r5_contnc h2: code 0xC0000027 flags 0x2 addr ntdll.dll eip ntdll.dll same 1 esp -3040 ebp -3028 esp-first -2924 [ebp] 0xB0E9BC [ebp+4] ntdll.dll
+r5_contnc h1: code 0xC0000027 flags 0x2 addr ntdll.dll eip ntdll.dll same 1 esp -3040 ebp -3028 esp-first -2924 [ebp] 0xB0E9BC [ebp+4] ntdll.dll
+r5_contnc exit: 0xC0000025
+r5_contncv veh: code 0xE0001445 flags 0x1 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 [ebp] callers [ebp+4] caller+0x22
+r5_contncv h2: code 0xE0001445 flags 0x1 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+r5_contncv veh: code 0xC0000025 flags 0x1 addr ntdll.dll eip ntdll.dll same 1 esp -1480 ebp -1344 esp-first -1368 [ebp] 0xEFF890 [ebp+4] ntdll.dll
+r5_contncv vch: code 0xC0000025 flags 0x1 addr ntdll.dll eip ntdll.dll same 1 esp -1480 ebp -1344 esp-first -1368 [ebp] 0xEFF890 [ebp+4] ntdll.dll
+r5_contncv h1: code 0xE0001445 flags 0x1 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+r5_contncv uef: code 0xE0001445 flags 0x1 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+r5_contncv h2: code 0xC0000027 flags 0x2 addr ntdll.dll eip ntdll.dll same 1 esp -1668 ebp -1656 esp-first -1556 [ebp] 0xEFF25C [ebp+4] ntdll.dll
+r5_contncv h1: code 0xC0000027 flags 0x2 addr ntdll.dll eip ntdll.dll same 1 esp -1668 ebp -1656 esp-first -1556 [ebp] 0xEFF25C [ebp+4] ntdll.dll
+r5_contncv exit: 0xE0001445
+r5_ok veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 [ebp] callers [ebp+4] caller+0x22
+r5_ok h3: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+r5_ok h2: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+r5_ok h1: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+r5_ok uef: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+r5_ok h3: code 0xC0000027 flags 0x2 addr ntdll.dll eip ntdll.dll same 1 esp -1672 ebp -1660 esp-first -1556 [ebp] 0xB5F03C [ebp+4] ntdll.dll
+r5_ok h2: code 0xC0000027 flags 0x2 addr ntdll.dll eip ntdll.dll same 1 esp -1672 ebp -1660 esp-first -1556 [ebp] 0xB5F03C [ebp+4] ntdll.dll
+r5_ok h1: code 0xC0000027 flags 0x2 addr ntdll.dll eip ntdll.dll same 1 esp -1672 ebp -1660 esp-first -1556 [ebp] 0xB5F03C [ebp+4] ntdll.dll
+r5_ok exit: 0xE0001445
+r5_heap record above the stack
+r5_heap veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 [ebp] callers [ebp+4] caller+0x22
+r5_heap h3: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+r5_heap vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+r5_heap exit: 0xE0001445
+r5_mis veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 [ebp] callers [ebp+4] caller+0x22
+r5_mis h3: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+r5_mis vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+r5_mis exit: 0xE0001445
+r5_hstack veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 [ebp] callers [ebp+4] caller+0x22
+r5_hstack h3: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+r5_hstack vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -116 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+r5_hstack exit: 0xE0001445
+r5_hheap veh: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 [ebp] callers [ebp+4] caller+0x22
+r5_hheap h3: code 0xE0001445 flags 0x0 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+r5_hheap vch: code 0xE0001445 flags 0x8 addr KERNELBASE.dll eip KERNELBASE.dll same 1 esp -112 ebp -24 esp-first +0 [ebp] callers [ebp+4] caller+0x22
+r5_hheap exit: 0xE0001445

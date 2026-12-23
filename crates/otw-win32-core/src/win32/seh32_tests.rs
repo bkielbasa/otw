@@ -11,11 +11,12 @@
 //!
 //! After the filter's EXCEPTION_EXECUTE_HANDLER the frames are unwound
 //! from the thread's start frame (their `h1: code 0xC0000027 flags 0x2
-//! ... addr ntdll.dll` lines, #1561). Left out of the comparison, each
-//! said where: an exception NTDLL raises or an unwind's record of NTDLL's
-//! (`addr ntdll.dll`) has NTDLL's context on Windows, in OTW the one of
-//! the exception it is about; RaiseException's address is KERNELBASE's
-//! on Windows, the program's call in OTW (shown as Windows' here).
+//! ... addr ntdll.dll` lines, #1561). An address is shown by the module
+//! it is in (NTDLL's or KERNELBASE's image, #1564): RaiseException's is
+//! KERNELBASE's, an exception NTDLL raises and an unwind's record of
+//! NTDLL's are at NTDLL's with NTDLL's context. Left out of the
+//! comparison, each said where: the rounds after the first of a handler
+//! answering wrongly while unwinding.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -52,6 +53,10 @@ const OTHER: u32 = ESP + 0x300;
 const CONTEXT: u32 = ESP + 0x400;
 /// A real code address given as a record's ExceptionAddress (`r`).
 const REAL: u32 = 0x0040_3000;
+/// The system DLLs' images, where the probe's module names come from.
+const NTDLL: u32 = crate::kernel::memory::NTDLL_HANDLE;
+const KERNELBASE: u32 = crate::kernel::memory::KERNELBASE_HANDLE32;
+const SYSTEM_IMAGE: u32 = crate::kernel::memory::SYSTEM_IMAGE32_SIZE;
 
 #[derive(Default)]
 struct Thread {
@@ -75,6 +80,13 @@ struct Thread {
     expect_eip: u32,
     expect_esp: u32,
     esp_before: u32,
+    /// Round 5's cases (`show5`, `frame5`, `veh5`).
+    round5: bool,
+    /// The code round 5's vectored handler continues.
+    veh_code: u32,
+    /// The EBP of the probe's naked function raising.
+    r5_ebp: u32,
+    first_esp5: u32,
 }
 
 impl GuestMemory for Thread {
@@ -134,6 +146,7 @@ impl GuestMemory for Thread {
         self.show(&who, record, context);
         let flags = self.read_u32(record + 4).unwrap();
         let answer = match func {
+            VEH if self.round5 => if self.read_u32(record).unwrap() == self.veh_code { -1 } else { 0 },
             VEH => if self.veh_cont { -1 } else { 0 },
             VCH => 0,
             UEF => 1,
@@ -204,17 +217,45 @@ impl Thread {
             "given".to_string()
         } else if (CALLER..CALLER + 0x40).contains(&a) {
             format!("caller+0x{:X}", a - CALLER)
-        } else if a == DISPATCHER {
+        } else if (NTDLL..NTDLL + SYSTEM_IMAGE).contains(&a) {
             "ntdll.dll".to_string()
-        } else if a == RAISE_SITE || a == NESTED_SITE {
+        } else if (KERNELBASE..KERNELBASE + SYSTEM_IMAGE).contains(&a) {
             "KERNELBASE.dll".to_string()
         } else {
             format!("0x{a:X}")
         }
     }
 
+    /// The probe's `show5` (round 5).
+    fn show5(&mut self, who: &str, r: u32, c: u32) {
+        let rd = |t: &mut Thread, va: u32| t.read_u32(va).unwrap();
+        let (code, flags, address) = (rd(self, r), rd(self, r + 4), rd(self, r + 12));
+        let (eip, esp, ebp) = (rd(self, c + eh::CTX_EIP), rd(self, c + eh::CTX_ESP), rd(self, c + eh::CTX_EBP));
+        let relative = |v: u32, to: u32| v as i64 - to as i64;
+        let mut line = format!("{} {who}: code 0x{code:08X} flags 0x{flags:X} addr {} eip {}", self.name, self.place(address), self.place(eip));
+        line += &format!(" same {} esp {:+} ebp {:+}", u8::from(address == eip), relative(esp, self.esp_before), relative(ebp, self.esp_before));
+        if self.first_esp5 != 0 {
+            line += &format!(" esp-first {:+}", relative(esp, self.first_esp5));
+        }
+        let at = rd(self, ebp);
+        if at == self.r5_ebp {
+            line += " [ebp] callers";
+        } else {
+            line += &format!(" [ebp] {}", self.place(at));
+        }
+        let back = rd(self, ebp + 4);
+        line += &format!(" [ebp+4] {}", self.place(back));
+        self.lines.push(line);
+        if code == CODE && self.first_esp5 == 0 {
+            self.first_esp5 = esp;
+        }
+    }
+
     /// The probe's `show`.
     fn show(&mut self, who: &str, r: u32, c: u32) {
+        if self.round5 {
+            return self.show5(who, r, c);
+        }
         let rd = |t: &mut Thread, va: u32| t.read_u32(va).unwrap();
         let (code, flags, chain, address, n) = (rd(self, r), rd(self, r + 4), rd(self, r + 8), rd(self, r + 12), rd(self, r + 16));
         let mut line = format!("{} {who}: code 0x{code:08X} flags 0x{flags:X} n {n}", self.name);
@@ -273,7 +314,7 @@ impl Thread {
         let a = if self.answer_code != 0 && code != self.answer_code { -1 } else { self.answer_exc[id] };
         if a >= 0 {
             a
-        } else if flags & 1 != 0 {
+        } else if flags & 1 != 0 || self.round5 {
             1
         } else {
             0
@@ -287,9 +328,9 @@ impl Thread {
         let saved = self.regs.esp;
         self.regs.esp = saved - 0x400;
         self.write_u32(self.regs.esp, NESTED_SITE).unwrap();
-        let mut outcome = eh::raise(self, CODE + 1, 0, &[], 4);
+        let mut outcome = eh::raise_from_kernelbase(self, CODE + 1, 0, &[], KERNELBASE);
         let ended = self.run(&mut outcome);
-        assert!(matches!(ended, Ended::At(r) if r.eip == NESTED_SITE), "{ended:?}");
+        assert!(matches!(ended, Ended::At(r) if r.eip == NESTED_SITE && r.esp == saved - 0x400 + 20), "{ended:?}");
         self.regs.esp = saved;
     }
 
@@ -301,7 +342,20 @@ impl Thread {
             if let Some(code) = outcome.exit_code {
                 return Ended::Exit(code);
             }
-            let Some(resume) = self.resume.take() else { return Ended::Returned(outcome.value) };
+            let Some(mut resume) = self.resume.take() else { return Ended::Returned(outcome.value) };
+            // The system DLLs' code a context of theirs goes on at
+            // (`kernel::memory::RAISE_RETURN32`): KERNELBASE's `leave; ret
+            // 0x10`, NTDLL's `ret`.
+            let code = crate::kernel::memory::RAISE_RETURN32;
+            if resume.eip == KERNELBASE + code {
+                let ebp = resume.ebp;
+                resume.ebp = self.read_u32(ebp).unwrap();
+                resume.eip = self.read_u32(ebp + 4).unwrap();
+                resume.esp = ebp + 8 + 16;
+            } else if resume.eip == NTDLL + code {
+                resume.eip = self.read_u32(resume.esp).unwrap();
+                resume.esp += 4;
+            }
             if resume.eip != DISPATCHER {
                 return Ended::At(resume);
             }
@@ -337,11 +391,9 @@ fn windows(name: &str) -> Vec<String> {
     WINDOWS.lines().filter(|l| l.starts_with(&prefix)).map(str::to_string).collect()
 }
 
-/// Ours against Windows', an NTDLL-raised exception's context aside.
+/// Ours against Windows', line for line (an NTDLL-raised exception's
+/// context too, #1564).
 fn compare(ours: &[String], theirs: &[String]) {
-    let strip = |l: &str, ntdll: bool| if ntdll { l.split(" eip ").next().unwrap().to_string() } else { l.to_string() };
-    let ours: Vec<String> = ours.iter().zip(theirs.iter().chain(std::iter::repeat(&String::new()))).map(|(o, t)| strip(o, t.contains("addr ntdll.dll"))).collect();
-    let theirs: Vec<String> = theirs.iter().map(|t| strip(t, t.contains("addr ntdll.dll"))).collect();
     assert_eq!(ours, theirs);
 }
 
@@ -434,9 +486,16 @@ fn run_ntraise(name: &str, first: u32) -> Vec<String> {
     let mut t = Thread::new(name);
     t.given_addr = 0x5678;
     t.given_rec = RECORD;
-    t.write_bytes(RECORD, &record_bytes(0, 0x5678, 0)).unwrap();
+    let flags = if name.ends_with("nc") { 1 } else { 0 };
+    t.write_bytes(RECORD, &record_bytes(flags, 0x5678, 0)).unwrap();
     t.frames(1);
-    let below = ESP - 0x400;
+    t.veh_cont = name == "ntraise1v";
+    // The probe's ntraise1, 1v and 1nc give a context whose Esp is above
+    // h1's frame: the copies put under it overwrite h1's record (here
+    // with the dispatcher's return address and the record's address, a
+    // handler on the stack).
+    let over = matches!(name, "ntraise1" | "ntraise1v" | "ntraise1nc");
+    let below = if over { FRAMES[1] + 0x40 + 12 + eh::RECORD_SIZE + eh::CONTEXT_SIZE } else { ESP - 0x400 };
     let mut context = vec![0u8; eh::CONTEXT_SIZE as usize];
     for (at, v) in [(0u32, 0x0001_0007u32), (eh::CTX_EAX, 0xA3), (eh::CTX_EIP, LANDING), (eh::CTX_ESP, below)] {
         context[at as usize..at as usize + 4].copy_from_slice(&v.to_le_bytes());
@@ -451,12 +510,25 @@ fn run_ntraise(name: &str, first: u32) -> Vec<String> {
         Ended::Returned(value) => panic!("returned {value:#x}"),
         Ended::At(resume) => {
             assert_eq!(resume.esp, below);
-            let line = format!("{name} landed eax 0x{:X} esp ok", resume.regs.unwrap()[0]);
-            t.lines.push(line);
+            // (ntraise1v's context goes on where the probe says nothing.)
+            if !over {
+                let line = format!("{name} landed eax 0x{:X} esp ok", resume.regs.unwrap()[0]);
+                t.lines.push(line);
+            }
             t.end_lines();
         }
     }
     t.lines
+}
+
+#[test]
+fn a_dispatch_meeting_a_registration_record_it_cannot_take_sets_exception_stack_invalid_and_no_filter_is_called() {
+    // h1's record overwritten by NtRaiseException's copies: flags 8, the
+    // continue handler sees it, no filter, the process ends with the code
+    // (#1563); a vectored handler's continue goes on as usual.
+    for name in ["ntraise1", "ntraise1v", "ntraise1nc"] {
+        compare(&run_ntraise(name, 1), &windows(name));
+    }
 }
 
 #[test]
@@ -591,7 +663,7 @@ fn a_handler_continuing_with_the_flags_it_was_given_leaves_the_thread_s_flags() 
     t.eflags = 0x0000_0A97;
     t.veh_cont = true;
     t.write_u32(ESP, RAISE_SITE).unwrap();
-    let mut outcome = eh::raise(&mut t, CODE, 0, &[], 4);
+    let mut outcome = eh::raise_from_kernelbase(&mut t, CODE, 0, &[], KERNELBASE);
     let Ended::At(resume) = t.run(&mut outcome) else { panic!("it goes on") };
     assert_eq!(resume.eip, RAISE_SITE);
     let eflags = resume.eflags.expect("CONTEXT_FULL");
@@ -701,12 +773,14 @@ fn run_disp(name: &str) -> Vec<String> {
         }
     }
     t.write_u32(ESP, RAISE_SITE).unwrap();
-    let mut outcome = eh::raise(&mut t, CODE, flags, &[], 4);
+    // KERNEL32's RaiseException(code, flags, 0, NULL).
+    let ctx = ApiContext::default();
+    let mut outcome = crate::win32::kernel32::dispatch(&ctx, &mut t, "RaiseException", &[CODE, flags, 0, 0]).unwrap();
     match t.run(&mut outcome) {
         Ended::Exit(code) => t.exit_line(code),
         Ended::Returned(value) => panic!("returned {value:#x}"),
         Ended::At(resume) => {
-            assert_eq!(resume.eip, RAISE_SITE);
+            assert_eq!((resume.eip, resume.esp), (RAISE_SITE, ESP + 20), "after the call, its arguments popped");
             t.lines.push(format!("{name} returned"));
             t.end_lines();
         }
@@ -759,5 +833,157 @@ fn the_calls_are_a_32_bit_processs_only() {
     for name in ["RtlRaiseException", "NtRaiseException", "NtContinue", "RtlCaptureContext", "RtlUnwind"] {
         assert!(super::arg_count(name).is_some());
         assert!(super::dispatch(&ctx, &mut Wide, name, &[0; 4]).is_none(), "{name}");
+    }
+}
+
+// ── Round 5: where raised exceptions are, records the dispatch cannot take ──
+
+/// Windows' round 5 lines (`testdata/rtl1445-round5-x86-windows.txt`:
+/// Server 2025, SEHOP off, the same on 2022 but for the stack's numbers;
+/// #1564, #1563).
+const WINDOWS5: &str = include_str!("testdata/rtl1445-round5-x86-windows.txt");
+
+/// A round 5 line with what depends on where the stacks are taken out:
+/// RaiseException's Esp (88 or 92 under its frame, by the alignment) as
+/// `kb`; an NTDLL context's Esp and the stack address its frame holds as
+/// `below` and `stack`, its Ebp as above its Esp; an unwind's record's
+/// context (the STATUS_UNWIND lines) without its frame, which OTW does
+/// not make NTDLL's.
+fn normalize5(line: &str) -> String {
+    let words: Vec<&str> = line.split(' ').collect();
+    let number = |key: &str| words.iter().position(|w| *w == key).and_then(|i| words.get(i + 1)).and_then(|v| v.parse::<i64>().ok());
+    let unwind = line.contains("code 0xC0000027");
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < words.len() {
+        let (key, value) = (words[i], words.get(i + 1).copied().unwrap_or(""));
+        match key {
+            "esp" if value == "-112" || value == "-116" => out.push("esp kb".to_string()),
+            "esp" | "esp-first" if value.starts_with('-') && line.contains("addr ntdll.dll") => out.push(format!("{key} below")),
+            "ebp" if unwind => {
+                // The frame left out: ebp, [ebp] and [ebp+4].
+                break;
+            }
+            "ebp" if line.contains("addr ntdll.dll") => {
+                out.push(format!("ebp esp{:+}", number("ebp").unwrap_or(0) - number("esp").unwrap_or(0)));
+            }
+            "[ebp]" if value.starts_with("0x") => out.push("[ebp] stack".to_string()),
+            _ => {
+                out.push(key.to_string());
+                i += 1;
+                continue;
+            }
+        }
+        i += 2;
+    }
+    out.join(" ")
+}
+
+/// The probe's round 5 cases, raising with KERNEL32's RaiseException
+/// from the naked function (its return address caller+0x22, its EBP).
+fn run5(name: &str) -> Vec<String> {
+    let ctx = ApiContext::default();
+    let mut t = Thread::new(name);
+    t.round5 = true;
+    let mut flags = 0;
+    // Record 2 of the chain cases: h3 -> record 2 -> h1.
+    let mut second = None;
+    match name {
+        "r5_kb" => {
+            t.frames(1);
+            t.veh_code = CODE;
+        }
+        "r5_disp5" | "r5_disp5v" | "r5_contnc" | "r5_contncv" => {
+            t.frames(2);
+            t.answer_code = CODE;
+            t.answer_exc[1] = 1;
+            t.answer_exc[2] = if name.starts_with("r5_disp5") { 5 } else { 0 };
+            flags = u32::from(name.starts_with("r5_contnc"));
+            t.veh_code = match name {
+                "r5_disp5v" => eh::STATUS_INVALID_DISPOSITION,
+                "r5_contncv" => eh::STATUS_NONCONTINUABLE_EXCEPTION,
+                _ => 0,
+            };
+        }
+        "r5_ok" => second = Some((FRAMES[2], HANDLERS[2])),
+        "r5_heap" => {
+            t.lines.push(format!("{name} record above the stack"));
+            second = Some((TOP + 0x10_0000, HANDLERS[2]));
+        }
+        "r5_mis" => second = Some((FRAMES[2] + 1, HANDLERS[2])),
+        "r5_hstack" => second = Some((FRAMES[2], ESP - 0x800)),
+        _ => panic!("{name}"),
+    }
+    if let Some((record2, handler)) = second {
+        t.answer_exc = [1; 4];
+        for (frame, next, handler) in [(FRAMES[1], u32::MAX, HANDLERS[1]), (record2, FRAMES[1], handler), (FRAMES[3], record2, HANDLERS[3])] {
+            t.write_u32(frame, next).unwrap();
+            t.write_u32(frame + 4, handler).unwrap();
+        }
+        t.write_u32(TIB, FRAMES[3]).unwrap();
+    }
+    t.write_u32(ESP, CALLER + 0x22).unwrap();
+    t.r5_ebp = ESP + 0x40;
+    t.regs.ebp = t.r5_ebp;
+    // (The stack pointer before the arguments were pushed.)
+    t.esp_before = ESP + 20;
+    let mut outcome = crate::win32::kernel32::dispatch(&ctx, &mut t, "RaiseException", &[CODE, flags, 0, 0]).unwrap();
+    match t.run(&mut outcome) {
+        Ended::Exit(code) => t.exit_line(code),
+        Ended::Returned(value) => panic!("returned {value:#x}"),
+        Ended::At(resume) => {
+            assert_eq!(resume.eip, CALLER + 0x22);
+            let line = format!(
+                "{name} returned esp {:+} ebp {}",
+                resume.esp as i64 - t.esp_before as i64,
+                if resume.ebp == t.r5_ebp { "ok" } else { "other" }
+            );
+            t.lines.push(line);
+            t.end_lines();
+        }
+    }
+    t.lines
+}
+
+fn windows5(name: &str) -> Vec<String> {
+    let prefix = format!("{name} ");
+    WINDOWS5.lines().filter(|l| l.starts_with(&prefix)).map(str::to_string).collect()
+}
+
+fn compare5(name: &str) {
+    let theirs: Vec<String> = windows5(name).iter().map(|l| normalize5(l)).collect();
+    assert!(!theirs.is_empty(), "{name}");
+    let ours: Vec<String> = run5(name).iter().map(|l| normalize5(l)).collect();
+    assert_eq!(ours, theirs, "{name}");
+}
+
+#[test]
+fn a_32_bit_raise_exception_is_at_kernelbases_address_in_a_frame_returning_to_the_call() {
+    // r5_kb: address and Eip in KERNELBASE, Ebp 24 under the stack pointer
+    // the call was made at holding the caller's EBP, [Ebp+4] the call's
+    // return address; continued, the call returns with its stack and EBP.
+    compare5("r5_kb");
+}
+
+#[test]
+fn an_exception_ntdll_raises_has_ntdlls_address_and_context_and_continued_goes_on_with_the_dispatch() {
+    // r5_disp5, r5_contnc: STATUS_INVALID_DISPOSITION and
+    // STATUS_NONCONTINUABLE_EXCEPTION at NTDLL's address, NTDLL's context
+    // (Eip there, Esp below, a frame 136 above returning into NTDLL);
+    // r5_disp5v, r5_contncv: the vectored handler continuing it, the walk
+    // goes on with h1 for the exception, then the filter (#1564).
+    for name in ["r5_disp5", "r5_disp5v", "r5_contnc", "r5_contncv"] {
+        compare5(name);
+    }
+}
+
+#[test]
+fn a_record_off_the_stack_misaligned_or_with_its_handler_on_the_stack_stops_the_walk() {
+    // Without SEHOP (Windows' with it: notes, #1563): h3, then record 2
+    // stops the walk with EXCEPTION_STACK_INVALID, no filter, no unwind.
+    // (r5_hheap, a handler in VirtualAlloc'd memory, is left out: OTW does
+    // not tell such memory from an image.)
+    for name in ["r5_ok", "r5_heap", "r5_mis", "r5_hstack"] {
+        compare5(name);
     }
 }

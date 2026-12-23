@@ -153,10 +153,36 @@ pub fn system_images32() -> [(u32, u32, Vec<u8>); 3] {
 /// The same for a 32-bit process that is large address aware or not:
 /// its KERNEL32 and KERNELBASE are elsewhere (`system_handle32`).
 pub fn system_images32_for(large_address_aware: bool) -> [(u32, u32, Vec<u8>); 3] {
-    [NTDLL_HANDLE, KERNEL32_HANDLE32, KERNELBASE_HANDLE32]
-        .map(|base| system_handle32(base, large_address_aware))
-        .map(|base| (base, SYSTEM_IMAGE32_SIZE, image_headers32(base, SYSTEM_IMAGE32_SIZE)))
+    [NTDLL_HANDLE, KERNEL32_HANDLE32, KERNELBASE_HANDLE32].map(|handle| {
+        let base = system_handle32(handle, large_address_aware);
+        let mut bytes = image_headers32(base, SYSTEM_IMAGE32_SIZE);
+        let code: &[u8] = match handle {
+            NTDLL_HANDLE => &NTDLL_RAISE_RETURN32,
+            KERNELBASE_HANDLE32 => &RAISE_EXCEPTION_RETURN32,
+            _ => &[],
+        };
+        if !code.is_empty() {
+            bytes.resize(RAISE_RETURN32 as usize, 0);
+            bytes.extend_from_slice(code);
+        }
+        (base, SYSTEM_IMAGE32_SIZE, bytes)
+    })
 }
+
+/// Where a 32-bit process's NTDLL and KERNELBASE images have the code the
+/// context of an exception they raise goes on at, as on Windows, where
+/// RaiseException's record and context are at an address in KERNELBASE
+/// and an exception NTDLL raises about another (STATUS_INVALID_DISPOSITION,
+/// STATUS_NONCONTINUABLE_EXCEPTION, ...) at one in NTDLL (`rtl1445.c`
+/// round 5, #1564). (Before NTDLL's system-call routine, after its table
+/// of services: `win32::nt::exports`.)
+pub const RAISE_RETURN32: u32 = 0x7FE0;
+/// KERNELBASE's: the end of RaiseException, `leave; ret 0x10`. Its
+/// context's frame is RaiseException's (`eh::raise_from_kernelbase`).
+pub const RAISE_EXCEPTION_RETURN32: [u8; 4] = [0xC9, 0xC2, 0x10, 0x00];
+/// NTDLL's: `ret`, into the exception dispatcher, which goes on with the
+/// dispatch the exception was raised from (`eh::raise_status`).
+pub const NTDLL_RAISE_RETURN32: [u8; 1] = [0xC3];
 
 /// Where a 32-bit process's system DLLs have their handles (Windows 95's
 /// addresses): KERNELBASE's and KERNEL32's images, and the handles of the

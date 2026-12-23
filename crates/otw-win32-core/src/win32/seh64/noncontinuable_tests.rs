@@ -416,7 +416,8 @@ fn run32(who: &'static str, how: &str) -> (Vec<String>, Vec<u32>) {
         shared.unhandled_filter = UEF;
     }
     let mut t = Thread32 { bytes: Default::default(), esp: ESP32, resume: None, who, printer: Printer::new("x86", who, how), esps: Vec::new() };
-    t.printer.ntdll = DISPATCHER.into();
+    // (NTDLL's raises are at an address in its image, #1564.)
+    t.printer.ntdll = eh::NTDLL_RAISE_SITE32.into();
     for (at, value) in [(TIB32, FRAME32), (TIB32 + 4, TOP32), (TIB32 + 8, BOTTOM32), (FRAME32, u32::MAX), (FRAME32 + 4, EXC32 as u32)] {
         t.write_u32(at, value).unwrap();
     }
@@ -436,7 +437,13 @@ fn run32(who: &'static str, how: &str) -> (Vec<String>, Vec<u32>) {
         if outcome.exit_code.is_some() {
             break;
         }
-        let resume = t.resume.take().expect("the thread goes on");
+        let mut resume = t.resume.take().expect("the thread goes on");
+        // RaiseException's context goes on in KERNELBASE (#1564): its
+        // `leave; ret 0x10` there.
+        if resume.eip == crate::kernel::memory::KERNELBASE_HANDLE32 + crate::kernel::memory::RAISE_RETURN32 {
+            resume.eip = t.read_u32(resume.ebp + 4).unwrap();
+            resume.esp = resume.ebp + 8 + 16;
+        }
         if resume.eip != DISPATCHER {
             assert_eq!((resume.eip, resume.esp), (RAISER32, ESP32 + 4 + 16), "the call returns");
             break;

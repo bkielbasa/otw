@@ -5,7 +5,7 @@
 name: rtl1445
 on:
   push:
-    branches: [ci-1445, ci-1562, ci-1573]
+    branches: [ci-1445, ci-1562, ci-1573, ci-1564]
 permissions:
   contents: read
 jobs:
@@ -33,6 +33,14 @@ jobs:
           "exit=$LASTEXITCODE" | Add-Content out\rtl1445-round2-x86.txt
           cmd /c "bin\rtl1445-x86.exe round3 > out\rtl1445-round3-x86.txt 2>&1"
           "exit=$LASTEXITCODE" | Add-Content out\rtl1445-round3-x86.txt
+          cmd /c "bin\rtl1445-x86.exe round5 > out\rtl1445-round5-x86.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\rtl1445-round5-x86.txt
+          Get-ProcessMitigation -System | Out-String | Set-Content out\mitigation-system.txt
+          Copy-Item bin\rtl1445-x86.exe bin\rtl1445-nosehop.exe
+          Set-ProcessMitigation -Name rtl1445-nosehop.exe -Disable SEHOP
+          Get-ProcessMitigation -Name rtl1445-nosehop.exe | Out-String | Set-Content out\mitigation-nosehop.txt
+          cmd /c "bin\rtl1445-nosehop.exe round5 > out\rtl1445-round5-x86-nosehop.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\rtl1445-round5-x86-nosehop.txt
           exit 0
       - uses: ilammy/msvc-dev-cmd@v1
         with:
@@ -48,6 +56,8 @@ jobs:
           "exit=$LASTEXITCODE" | Add-Content out\rtl1445-round3-x64.txt
           cmd /c "bin\rtl1445-x64.exe round4 > out\rtl1445-round4-x64.txt 2>&1"
           "exit=$LASTEXITCODE" | Add-Content out\rtl1445-round4-x64.txt
+          cmd /c "bin\rtl1445-x64.exe round5 > out\rtl1445-round5-x64.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\rtl1445-round5-x64.txt
           exit 0
       - uses: actions/upload-artifact@v4
         if: always()
