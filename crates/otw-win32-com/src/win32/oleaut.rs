@@ -3,7 +3,9 @@
 //! (`convert`, `number`, `date`): the SafeArray* family, CreateErrorInfo
 //! with SetErrorInfo and GetErrorInfo, VariantClear, VariantCopy,
 //! VariantCopyInd, VariantChangeType(Ex) and the Var*From* functions, by
-//! name and by ordinal (`ordinals`), for 32- and 64-bit programs (#1609).
+//! name and by ordinal (`ordinals`), for 32- and 64-bit programs (#1609);
+//! DECIMAL, CURRENCY and DOUBLE arithmetic with VarBstrCat and VarBstrCmp
+//! (`arith`, `ops`, #1633).
 //!
 //! What each does is Windows' as `scripts/windows-oracle/sa1609.c`
 //! measured it; its kept output is replayed by `replay_tests`.
@@ -17,15 +19,20 @@ use crate::kernel::pe::ImportName;
 use crate::win32::{ApiContext, ApiOutcome, GuestMemory};
 
 pub mod abi;
+pub mod arith;
 pub mod convert;
 pub mod date;
 pub mod errorinfo;
 pub mod number;
+pub mod ops;
 pub mod ordinals;
 pub mod safearray;
 pub mod value;
 pub mod variant;
+pub mod wide;
 
+#[cfg(test)]
+mod arith_replay_tests;
 #[cfg(test)]
 mod replay_tests;
 #[cfg(test)]
@@ -97,7 +104,7 @@ pub fn signature(name: &str) -> Option<String> {
         s.push('p');
         return Some(s);
     }
-    if let Some(sig) = errorinfo::signature(name) {
+    if let Some(sig) = errorinfo::signature(name).or_else(|| ops::signature(name)) {
         return Some(sig.into());
     }
     Some(
@@ -152,6 +159,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, raw: Raw
     let mut mem = Mem::new(ctx, memory);
     if let Some((to, from)) = conversion(name) {
         return Some(u64::from(variant::var_from(&mut mem, to, from, &a)));
+    }
+    if let Some(result) = ops::call(&mut mem, name, &a) {
+        return Some(result);
     }
     if let Some(result) = errorinfo::call(&mut mem, name, &a) {
         return Some(result);

@@ -100,7 +100,7 @@ fn round_f64(x: f64) -> Option<i128> {
 
 /// `x * 10^power` rounded half to even, worked out on `x`'s exact
 /// binary value.
-fn scaled_f64(x: f64, power: u32) -> Option<i128> {
+pub(super) fn scaled_f64(x: f64, power: u32) -> Option<i128> {
     if !x.is_finite() {
         return None;
     }
@@ -160,7 +160,7 @@ fn dec_rescale(d: Decimal, scale: u32) -> Option<i128> {
 /// rounding (a carry makes one more), as many trailing zeros left off
 /// as the digits had places after the first (sa1609.c round r3: 0.0001
 /// as a FLOAT is 0.00010).
-fn dec_from_float(x: f64, digits: usize) -> Option<Decimal> {
+pub(super) fn dec_from_float(x: f64, digits: usize) -> Option<Decimal> {
     if !x.is_finite() {
         return None;
     }

@@ -11,7 +11,11 @@
  *   ei    CreateErrorInfo's object, SetErrorInfo and GetErrorInfo per
  *         thread;
  *   vc    VariantCopy, VariantCopyInd, VariantClear and VariantChangeType
- *         of references and bad types.
+ *         of references and bad types;
+ *   ar1633  DECIMAL and CURRENCY arithmetic, VarR8Round, VarR8Pow,
+ *         VarR4CmpR8, VarBstrCat and VarBstrCmp (#1633);
+ *   dp1634  Var*FromDisp and VariantChangeTypeEx of a counted IDispatch
+ *         (#1634).
  *
  * Values print typed: I4:5, R8:x<bits>, S:"text" (\uXXXX escapes),
  * DEC:sign:scale:hi32:lo64, CY:int64, DATE:x<bits>, BOOL:-1.
@@ -1105,6 +1109,9 @@ static void ordinals(void) {
     }
 }
 
+static void arith(void);
+static void fromdisp(void);
+
 int main(int argc, char **argv) {
     const char *only = argc > 1 ? argv[1] : "";
     setvbuf(stdout, NULL, _IONBF, 0);
@@ -1119,6 +1126,497 @@ int main(int argc, char **argv) {
     if (!*only || !strcmp(only, "vc")) copies();
     if (!strcmp(only, "r3")) more();
     if (!strcmp(only, "r4")) more4();
+    if (!strcmp(only, "ar1633")) arith();
+    if (!strcmp(only, "dp1634")) fromdisp();
     fflush(stdout);
     return 0;
+}
+
+/* ---- round ar1633: DECIMAL and CURRENCY arithmetic, VarR8Round, VarR8Pow,
+ * VarR4CmpR8, VarBstrCat and VarBstrCmp (#1633). Each line:
+ *   ar NAME ARG... -> HRESULT RESULT
+ * the arguments typed as put_value prints them (DEC: by pointer, CY: by
+ * value, I4:/I8:/UI4: integers, R8:/R4: floats, S: a BSTR), OUT:NULL for a
+ * NULL result pointer; RESULT "-" for a failure and the Cmp functions
+ * (their HRESULT is the VARCMP_* answer), "crash" when the call faulted.
+ * A BSTR result is followed by its byte length (B:n). ------------------ */
+
+static void put_dec(const DECIMAL *d) { printf("DEC:%u:%u:%lu:%llu", d->sign, d->scale, d->Hi32, d->Lo64); }
+static void put_cy(CY c) { printf("CY:%lld", c.int64); }
+static void put_r8(double d) { unsigned long long b; memcpy(&b, &d, 8); printf("R8:x%016llx", b); }
+static void put_r4(float f) { unsigned int b; memcpy(&b, &f, 4); printf("R4:x%08x", b); }
+static void ar_end(HRESULT hr, int show) { printf(" -> %08lx ", hr); if (!show || FAILED(hr)) printf("-"); }
+
+static DECIMAL dec_str(const WCHAR *s) {
+    DECIMAL d;
+    memset(&d, 0, sizeof d);
+    VarDecFromStr((OLECHAR *)s, 0x409, 0, &d);
+    return d;
+}
+static DECIMAL dec_raw(BYTE sign, BYTE scale, ULONG hi, ULONGLONG lo) {
+    DECIMAL d;
+    memset(&d, 0, sizeof d);
+    d.sign = sign; d.scale = scale; d.Hi32 = hi; d.Lo64 = lo;
+    return d;
+}
+
+typedef HRESULT(STDAPICALLTYPE *dec2_fn)(LPDECIMAL, LPDECIMAL, LPDECIMAL);
+typedef HRESULT(STDAPICALLTYPE *dec1_fn)(LPDECIMAL, LPDECIMAL);
+typedef HRESULT(STDAPICALLTYPE *cy2_fn)(CY, CY, LPCY);
+typedef HRESULT(STDAPICALLTYPE *cy1_fn)(CY, LPCY);
+
+static void dec2(const char *name, dec2_fn f, DECIMAL a, DECIMAL b) {
+    DECIMAL r;
+    HRESULT hr = 0;
+    memset(&r, 0, sizeof r);
+    printf("ar %s ", name); put_dec(&a); printf(" "); put_dec(&b);
+    __try { hr = f(&a, &b, &r); } __except (EXCEPTION_EXECUTE_HANDLER) { printf(" -> crash\n"); return; }
+    ar_end(hr, 1); if (SUCCEEDED(hr)) put_dec(&r); printf("\n");
+}
+static void dec1(const char *name, dec1_fn f, DECIMAL a) {
+    DECIMAL r;
+    HRESULT hr = 0;
+    memset(&r, 0, sizeof r);
+    printf("ar %s ", name); put_dec(&a);
+    __try { hr = f(&a, &r); } __except (EXCEPTION_EXECUTE_HANDLER) { printf(" -> crash\n"); return; }
+    ar_end(hr, 1); if (SUCCEEDED(hr)) put_dec(&r); printf("\n");
+}
+static void cy2(const char *name, cy2_fn f, CY a, CY b) {
+    CY r;
+    HRESULT hr = 0;
+    r.int64 = 0;
+    printf("ar %s ", name); put_cy(a); printf(" "); put_cy(b);
+    __try { hr = f(a, b, &r); } __except (EXCEPTION_EXECUTE_HANDLER) { printf(" -> crash\n"); return; }
+    ar_end(hr, 1); if (SUCCEEDED(hr)) put_cy(r); printf("\n");
+}
+static void cy1(const char *name, cy1_fn f, CY a) {
+    CY r;
+    HRESULT hr = 0;
+    r.int64 = 0;
+    printf("ar %s ", name); put_cy(a);
+    __try { hr = f(a, &r); } __except (EXCEPTION_EXECUTE_HANDLER) { printf(" -> crash\n"); return; }
+    ar_end(hr, 1); if (SUCCEEDED(hr)) put_cy(r); printf("\n");
+}
+
+static void arith_dec(void) {
+    DECIMAL set[14], un[32], r;
+    int n = 0, m, i, j, k;
+    HRESULT hr;
+    static const WCHAR *strs[] = {L"0", L"1.10", L"2.2", L"-3", L"0.5", L"2.5", L"0.3333333333333333333333333333",
+                                  L"79228162514264337593543950335", L"-79228162514264337593543950335", L"0.0000000000000000000000000001", L"12345.6789", L"1"};
+    static const WCHAR *more_un[] = {L"3.5", L"2.45", L"2.55", L"-2.55", L"-1.5", L"1.005", L"-0.5", L"1.5", L"-2.5"};
+    static const struct { const WCHAR *a, *b; } pairs[] = {
+        {L"1", L"3"}, {L"2", L"3"}, {L"1", L"7"}, {L"10", L"4"}, {L"1", L"0.0000001"}, {L"5.0000", L"2.00"}, {L"1.000", L"1"},
+        {L"6.00", L"2"}, {L"100", L"0.01"}, {L"1.10", L"1.10"}, {L"-1", L"3"}, {L"7", L"-2"}, {L"0.000", L"5"}, {L"4.0", L"0.0"},
+        {L"7922816251426433759354395033.5", L"10"}, {L"7922816251426433759354395033.5", L"0.1"}, {L"1000000000000000", L"1000000000000000"},
+        {L"0.0000000000001", L"0.0000000000001"}, {L"0.00000000000001", L"0.00000000000001"}, {L"1.0000000000000000000000000001", L"1.5"},
+        {L"39614081257132168796771975168", L"2"}, {L"39614081257132168796771975168", L"1.5"}, {L"2", L"0.5"}, {L"12.50", L"0.4"},
+        {L"9.9999999999999999999999999999", L"0.0000000000000000000000000001"}, {L"9.9999999999999999999999999999", L"1"},
+    };
+    static const int places[] = {0, 1, 2, 4, 28, -1, 29};
+    static const double r8s[] = {0.0, 1.1, -3.0, 2.2, 1e300, -0.0, 0.5, 79228162514264337593543950335.0};
+    for (i = 0; i < sizeof strs / sizeof *strs; i++) set[n++] = dec_str(strs[i]);
+    set[7] = dec_raw(0, 0, 0xFFFFFFFF, 0xFFFFFFFFFFFFFFFFULL);
+    set[8] = dec_raw(0x80, 0, 0xFFFFFFFF, 0xFFFFFFFFFFFFFFFFULL);
+    set[n++] = dec_raw(0, 28, 0xFFFFFFFF, 0xFFFFFFFFFFFFFFFFULL);
+    set[n++] = dec_raw(0x80, 0, 0, 0);
+    for (i = 0; i < n; i++)
+        for (j = 0; j < n; j++) {
+            dec2("VarDecAdd", VarDecAdd, set[i], set[j]);
+            dec2("VarDecSub", VarDecSub, set[i], set[j]);
+            dec2("VarDecMul", VarDecMul, set[i], set[j]);
+            dec2("VarDecDiv", VarDecDiv, set[i], set[j]);
+            printf("ar VarDecCmp "); put_dec(&set[i]); printf(" "); put_dec(&set[j]);
+            hr = VarDecCmp(&set[i], &set[j]); ar_end(hr, 0); printf("\n");
+        }
+    for (k = 0; k < sizeof pairs / sizeof *pairs; k++) {
+        DECIMAL a = dec_str(pairs[k].a), b = dec_str(pairs[k].b);
+        dec2("VarDecAdd", VarDecAdd, a, b);
+        dec2("VarDecSub", VarDecSub, a, b);
+        dec2("VarDecMul", VarDecMul, a, b);
+        dec2("VarDecDiv", VarDecDiv, a, b);
+        printf("ar VarDecCmp "); put_dec(&a); printf(" "); put_dec(&b);
+        hr = VarDecCmp(&a, &b); ar_end(hr, 0); printf("\n");
+    }
+    /* bad fields: a scale above 28, a sign other than 0 and 0x80 */
+    {
+        DECIMAL bad[] = {dec_raw(0, 29, 0, 5), dec_raw(1, 0, 0, 5), dec_raw(0x7F, 2, 0, 5), dec_raw(0, 255, 0, 1)};
+        DECIMAL one = dec_str(L"1");
+        for (i = 0; i < 4; i++) {
+            dec2("VarDecAdd", VarDecAdd, bad[i], one);
+            dec2("VarDecAdd", VarDecAdd, one, bad[i]);
+            dec2("VarDecMul", VarDecMul, bad[i], one);
+            dec2("VarDecDiv", VarDecDiv, one, bad[i]);
+            printf("ar VarDecCmp "); put_dec(&bad[i]); printf(" "); put_dec(&one);
+            hr = VarDecCmp(&bad[i], &one); ar_end(hr, 0); printf("\n");
+        }
+        m = 0;
+        for (i = 0; i < n; i++) un[m++] = set[i];
+        for (i = 0; i < sizeof more_un / sizeof *more_un; i++) un[m++] = dec_str(more_un[i]);
+        un[m++] = bad[0];
+        un[m++] = bad[1];
+    }
+    for (i = 0; i < m; i++) {
+        dec1("VarDecAbs", VarDecAbs, un[i]);
+        dec1("VarDecFix", VarDecFix, un[i]);
+        dec1("VarDecInt", VarDecInt, un[i]);
+        dec1("VarDecNeg", VarDecNeg, un[i]);
+        for (k = 0; k < sizeof places / sizeof *places; k++) {
+            memset(&r, 0, sizeof r);
+            printf("ar VarDecRound "); put_dec(&un[i]); printf(" I4:%d", places[k]);
+            __try { hr = VarDecRound(&un[i], places[k], &r); } __except (EXCEPTION_EXECUTE_HANDLER) { printf(" -> crash\n"); continue; }
+            ar_end(hr, 1); if (SUCCEEDED(hr)) put_dec(&r); printf("\n");
+        }
+        for (k = 0; k < sizeof r8s / sizeof *r8s; k++) {
+            printf("ar VarDecCmpR8 "); put_dec(&un[i]); printf(" "); put_r8(r8s[k]);
+            __try { hr = VarDecCmpR8(&un[i], r8s[k]); } __except (EXCEPTION_EXECUTE_HANDLER) { printf(" -> crash\n"); continue; }
+            ar_end(hr, 0); printf("\n");
+        }
+    }
+}
+
+static void arith_cy(void) {
+    static const LONGLONG cys[] = {0, 1, 5000, 15000, 25000, -25000, 35000, -15000, 12345, -12345, 10000, 123456789,
+                                   9223372036854775807LL, -9223372036854775807LL - 1, -5, 3037000499LL * 10000};
+    static const LONG i4s[] = {0, 1, -1, 3, 1000000, 2147483647, -2147483647 - 1};
+    static const LONGLONG i8s[] = {0, 2, -3, 1000000000000LL, 9223372036854775807LL, -9223372036854775807LL - 1};
+    static const int places[] = {0, 1, 2, 3, 4, 5, -1};
+    static const double r8s[] = {0.0, 1.5, -2.5, 0.00005, 1e300, 922337203685477.5807, 0.0001, 1.2345};
+    int n = sizeof cys / sizeof *cys, i, j, k;
+    CY a, b, r;
+    HRESULT hr;
+    for (i = 0; i < n; i++)
+        for (j = 0; j < n; j++) {
+            a.int64 = cys[i]; b.int64 = cys[j];
+            cy2("VarCyAdd", VarCyAdd, a, b);
+            cy2("VarCySub", VarCySub, a, b);
+            cy2("VarCyMul", VarCyMul, a, b);
+            printf("ar VarCyCmp "); put_cy(a); printf(" "); put_cy(b);
+            hr = VarCyCmp(a, b); ar_end(hr, 0); printf("\n");
+        }
+    for (i = 0; i < n; i++) {
+        a.int64 = cys[i];
+        cy1("VarCyAbs", VarCyAbs, a);
+        cy1("VarCyFix", VarCyFix, a);
+        cy1("VarCyInt", VarCyInt, a);
+        cy1("VarCyNeg", VarCyNeg, a);
+        for (k = 0; k < sizeof i4s / sizeof *i4s; k++) {
+            r.int64 = 0;
+            printf("ar VarCyMulI4 "); put_cy(a); printf(" I4:%ld", i4s[k]);
+            hr = VarCyMulI4(a, i4s[k], &r); ar_end(hr, 1); if (SUCCEEDED(hr)) put_cy(r); printf("\n");
+        }
+        for (k = 0; k < sizeof i8s / sizeof *i8s; k++) {
+            r.int64 = 0;
+            printf("ar VarCyMulI8 "); put_cy(a); printf(" I8:%lld", i8s[k]);
+            hr = VarCyMulI8(a, i8s[k], &r); ar_end(hr, 1); if (SUCCEEDED(hr)) put_cy(r); printf("\n");
+        }
+        for (k = 0; k < sizeof places / sizeof *places; k++) {
+            r.int64 = 0;
+            printf("ar VarCyRound "); put_cy(a); printf(" I4:%d", places[k]);
+            hr = VarCyRound(a, places[k], &r); ar_end(hr, 1); if (SUCCEEDED(hr)) put_cy(r); printf("\n");
+        }
+        for (k = 0; k < sizeof r8s / sizeof *r8s; k++) {
+            printf("ar VarCyCmpR8 "); put_cy(a); printf(" "); put_r8(r8s[k]);
+            hr = VarCyCmpR8(a, r8s[k]); ar_end(hr, 0); printf("\n");
+        }
+    }
+    /* rounding of the products' fifth decimal: 0.0001 * 0.5 and the like */
+    {
+        static const LONGLONG odd[][2] = {{1, 5000}, {3, 5000}, {1, 15000}, {-1, 5000}, {-3, 5000}, {12345, 12345}, {5, 1000}, {15, 1000}, {25, 1000}};
+        for (k = 0; k < sizeof odd / sizeof *odd; k++) {
+            a.int64 = odd[k][0]; b.int64 = odd[k][1];
+            cy2("VarCyMul", VarCyMul, a, b);
+        }
+    }
+}
+
+static void arith_r8(void) {
+    static const double vals[] = {2.5, 3.5, -2.5, 2.45, 2.55, 1.005, 0.125, 1e300, 123.456, -0.5, 0.5, 1.5, 0.0, -0.0, 1e-300, 1234567.891, 0.285, 0.3};
+    static const int places[] = {0, 1, 2, 3, -1, 15, 16, 22, 23};
+    static const double pows[][2] = {{2, 10}, {2, 0.5}, {-8, 1.0 / 3}, {0, 0}, {0, -1}, {-1, 0.5}, {10, 309}, {1e308, 2}, {2, -1}, {-2, 3}, {1, 1e300}, {4, 0.5}};
+    static const float r4s[] = {1.1f, 0.5f, 0.0f, -2.5f, 16777217.0f, 3.4e38f};
+    static const double r8s[] = {1.1, 0.5, 0.0, -2.5, 16777216.0, 3.4e38, 1.100000023841858};
+    double r;
+    HRESULT hr;
+    int i, k;
+    for (i = 0; i < sizeof vals / sizeof *vals; i++)
+        for (k = 0; k < sizeof places / sizeof *places; k++) {
+            r = 0;
+            printf("ar VarR8Round "); put_r8(vals[i]); printf(" I4:%d", places[k]);
+            hr = VarR8Round(vals[i], places[k], &r); ar_end(hr, 1); if (SUCCEEDED(hr)) put_r8(r); printf("\n");
+        }
+    for (k = 0; k < sizeof pows / sizeof *pows; k++) {
+        r = 0;
+        printf("ar VarR8Pow "); put_r8(pows[k][0]); printf(" "); put_r8(pows[k][1]);
+        hr = VarR8Pow(pows[k][0], pows[k][1], &r); ar_end(hr, 1); if (SUCCEEDED(hr)) put_r8(r); printf("\n");
+    }
+    for (i = 0; i < sizeof r4s / sizeof *r4s; i++)
+        for (k = 0; k < sizeof r8s / sizeof *r8s; k++) {
+            printf("ar VarR4CmpR8 "); put_r4(r4s[i]); printf(" "); put_r8(r8s[k]);
+            hr = VarR4CmpR8(r4s[i], r8s[k]); ar_end(hr, 0); printf("\n");
+        }
+}
+
+static BSTR bstr_n(const WCHAR *s, UINT n) { return s ? SysAllocStringLen(s, n) : NULL; }
+
+static void arith_bstr(void) {
+    static const struct { const WCHAR *s; UINT n; } strs[] = {
+        {NULL, 0}, {L"", 0}, {L"a", 1}, {L"A", 1}, {L"b", 1}, {L"ab", 2}, {L"a\0b", 3}, {L"a\0c", 3}, {L"\x00e4", 1}, {L"ae", 2}, {L"a-b", 3}, {L"10", 2}, {L"9", 1},
+    };
+    static const ULONG flags[] = {NORM_IGNORECASE, NORM_IGNORENONSPACE, NORM_IGNORESYMBOLS, NORM_IGNOREWIDTH, NORM_IGNOREKANATYPE, SORT_STRINGSORT, 0x10000000, 0x80000000};
+    static const LCID lcids[] = {0, 0x407, 0x41D, 0x400, 0x12345};
+    int n = sizeof strs / sizeof *strs, i, j, k;
+    HRESULT hr;
+    BSTR a, b, r;
+    for (i = 0; i < n; i++)
+        for (j = 0; j < n; j++) {
+            a = bstr_n(strs[i].s, strs[i].n); b = bstr_n(strs[j].s, strs[j].n);
+            if (i < 8 && j < 8) {
+                r = (BSTR)1;
+                printf("ar VarBstrCat "); put_bstr(a); printf(" "); put_bstr(b);
+                hr = VarBstrCat(a, b, &r); ar_end(hr, 1);
+                if (SUCCEEDED(hr)) { put_bstr(r); printf(" B:%u", SysStringByteLen(r)); SysFreeString(r); }
+                printf("\n");
+            }
+            printf("ar VarBstrCmp "); put_bstr(a); printf(" "); put_bstr(b); printf(" UI4:%u UI4:0", 0x409);
+            hr = VarBstrCmp(a, b, 0x409, 0); ar_end(hr, 0); printf("\n");
+            SysFreeString(a); SysFreeString(b);
+        }
+    for (i = 1; i < n; i++)
+        for (j = 1; j < n; j++) {
+            if (j != 1 && j != 2 && j != 3 && j != 9 && i != 2) continue;
+            a = bstr_n(strs[i].s, strs[i].n); b = bstr_n(strs[j].s, strs[j].n);
+            for (k = 0; k < sizeof flags / sizeof *flags; k++) {
+                printf("ar VarBstrCmp "); put_bstr(a); printf(" "); put_bstr(b); printf(" UI4:%u UI4:%lu", 0x409, flags[k]);
+                hr = VarBstrCmp(a, b, 0x409, flags[k]); ar_end(hr, 0); printf("\n");
+            }
+            for (k = 0; k < sizeof lcids / sizeof *lcids; k++) {
+                printf("ar VarBstrCmp "); put_bstr(a); printf(" "); put_bstr(b); printf(" UI4:%lu UI4:0", lcids[k]);
+                hr = VarBstrCmp(a, b, lcids[k], 0); ar_end(hr, 0); printf("\n");
+            }
+            SysFreeString(a); SysFreeString(b);
+        }
+    /* a NULL result pointer */
+    a = SysAllocString(L"a");
+    printf("ar VarBstrCat "); put_bstr(a); printf(" "); put_bstr(a); printf(" OUT:NULL");
+    __try { hr = VarBstrCat(a, a, NULL); ar_end(hr, 0); printf("\n"); } __except (EXCEPTION_EXECUTE_HANDLER) { printf(" -> crash\n"); }
+    SysFreeString(a);
+    /* odd byte lengths: what the result's byte length is */
+    {
+        BSTR odd = SysAllocStringByteLen("abc", 3), two = SysAllocString(L"d");
+        r = NULL;
+        hr = VarBstrCat(odd, two, &r);
+        printf("ar odd VarBstrCat B:3 B:2 -> %08lx B:%u\n", hr, r ? SysStringByteLen(r) : 0);
+        SysFreeString(r); r = NULL;
+        hr = VarBstrCat(two, odd, &r);
+        printf("ar odd VarBstrCat B:2 B:3 -> %08lx B:%u\n", hr, r ? SysStringByteLen(r) : 0);
+        SysFreeString(r);
+        SysFreeString(odd); SysFreeString(two);
+    }
+}
+
+static void arith(void) {
+    arith_dec();
+    arith_cy();
+    arith_r8();
+    arith_bstr();
+}
+
+/* ---- round dp1634: Var*FromDisp and VariantChangeType(Ex) of an object,
+ * with a counted IDispatch that logs every call (#1634). Each line:
+ *   dp WHAT CASE LCID ... -> HRESULT RESULT refs=N log=CALL,CALL,...
+ * CASE the object's answer to Invoke (dp_cases), refs its count after. -- */
+
+typedef struct DispObj { void **vtbl; int id; LONG refs; HRESULT hr; VARIANT value; int nodisp; int fill_ei; } DispObj;
+static char dp_log[2048];
+static void dp_add(const char *s) { if (strlen(dp_log) + strlen(s) < 2000) { strcat(dp_log, s); strcat(dp_log, ","); } }
+
+static HRESULT STDMETHODCALLTYPE dp_qi(IDispatch *This, REFIID iid, void **out) {
+    DispObj *o = (DispObj *)This;
+    char b[64];
+    sprintf(b, "QI%d:%08lx", o->id, iid->Data1);
+    dp_add(b);
+    if (IsEqualIID(iid, &IID_IUnknown) || (!o->nodisp && IsEqualIID(iid, &IID_IDispatch))) {
+        *out = This;
+        InterlockedIncrement(&o->refs);
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static ULONG STDMETHODCALLTYPE dp_addref(IDispatch *This) { DispObj *o = (DispObj *)This; char b[32]; sprintf(b, "AddRef%d", o->id); dp_add(b); return InterlockedIncrement(&o->refs); }
+static ULONG STDMETHODCALLTYPE dp_release(IDispatch *This) { DispObj *o = (DispObj *)This; char b[32]; sprintf(b, "Release%d", o->id); dp_add(b); return InterlockedDecrement(&o->refs); }
+static HRESULT STDMETHODCALLTYPE dp_count(IDispatch *This, UINT *n) { dp_add("GetTypeInfoCount"); if (n) *n = 0; return S_OK; }
+static HRESULT STDMETHODCALLTYPE dp_typeinfo(IDispatch *This, UINT i, LCID l, ITypeInfo **t) { dp_add("GetTypeInfo"); if (t) *t = NULL; return E_NOTIMPL; }
+static HRESULT STDMETHODCALLTYPE dp_ids(IDispatch *This, REFIID r, LPOLESTR *n, UINT c, LCID l, DISPID *d) { dp_add("GetIDsOfNames"); return E_NOTIMPL; }
+static HRESULT STDMETHODCALLTYPE dp_invoke(IDispatch *This, DISPID id, REFIID riid, LCID lcid, WORD flags, DISPPARAMS *p, VARIANT *res, EXCEPINFO *ei, UINT *argerr) {
+    DispObj *o = (DispObj *)This;
+    char b[400];
+    sprintf(b, "Invoke%d:id=%ld riid=%s lcid=%04lx flags=%u params=%s", o->id, id, riid == NULL ? "null" : IsEqualIID(riid, &IID_NULL) ? "IID_NULL" : "other", lcid, flags, p ? "set" : "null");
+    if (p) sprintf(b + strlen(b), " args=%u named=%u rgvarg=%s rgdispid=%s", p->cArgs, p->cNamedArgs, p->rgvarg ? "set" : "null", p->rgdispidNamedArgs ? "set" : "null");
+    sprintf(b + strlen(b), " res=%s", res ? "set" : "null");
+    if (res) sprintf(b + strlen(b), ":%u", V_VT(res));
+    sprintf(b + strlen(b), " ei=%s argerr=%s", ei ? "set" : "null", argerr ? "set" : "null");
+    dp_add(b);
+    if (ei && o->fill_ei) {
+        memset(ei, 0, sizeof *ei);
+        ei->wCode = o->fill_ei == 2 ? 1001 : 0;
+        ei->scode = o->fill_ei == 2 ? 0 : 0x80041234;
+        ei->bstrDescription = SysAllocString(L"boom");
+    }
+    if (argerr) *argerr = 0;
+    if (FAILED(o->hr)) return o->hr;
+    if (res) {
+        VariantCopy(res, &o->value);
+        if (V_VT(res) == VT_DISPATCH && V_DISPATCH(res)) { /* VariantCopy counted it (logged) */ }
+    }
+    return o->hr;
+}
+static void *dp_vtbl[] = {(void *)dp_qi, (void *)dp_addref, (void *)dp_release, (void *)dp_count, (void *)dp_typeinfo, (void *)dp_ids, (void *)dp_invoke};
+static DispObj dp_obj = {dp_vtbl, 1};
+static DispObj dp_obj2 = {dp_vtbl, 2};
+
+/* The answers: 1 I4 7, 2 BSTR "12", 3 R8 1.5, 4 EMPTY, 5 NULL, 6 DISP_E_MEMBERNOTFOUND, 7 E_FAIL,
+ * 8 DISP_E_EXCEPTION (scode 0x80041234), 9 another object (whose value is I4 9), 10 I4 100000,
+ * 11 S_FALSE with I4 3, 12 BOOL -1, 13 ERROR 0x80020004, 14 I4 7 without IDispatch from QueryInterface,
+ * 15 DISP_E_EXCEPTION (wCode 1001), 16 BSTR "abc", 17 DATE 45000.5, 18 DISP_E_EXCEPTION without filling. */
+static void dp_case(int c) {
+    DispObj *o = &dp_obj;
+    VariantClear(&o->value);
+    o->refs = 1; o->hr = S_OK; o->nodisp = 0; o->fill_ei = 0;
+    dp_obj2.refs = 1; dp_obj2.hr = S_OK; VariantInit(&dp_obj2.value); V_VT(&dp_obj2.value) = VT_I4; V_I4(&dp_obj2.value) = 9;
+    VariantInit(&o->value);
+    switch (c) {
+    case 1: case 14: V_VT(&o->value) = VT_I4; V_I4(&o->value) = 7; o->nodisp = c == 14; break;
+    case 2: V_VT(&o->value) = VT_BSTR; V_BSTR(&o->value) = SysAllocString(L"12"); break;
+    case 3: V_VT(&o->value) = VT_R8; V_R8(&o->value) = 1.5; break;
+    case 4: break;
+    case 5: V_VT(&o->value) = VT_NULL; break;
+    case 6: o->hr = DISP_E_MEMBERNOTFOUND; break;
+    case 7: o->hr = E_FAIL; break;
+    case 8: o->hr = DISP_E_EXCEPTION; o->fill_ei = 1; break;
+    case 9: V_VT(&o->value) = VT_DISPATCH; V_DISPATCH(&o->value) = (IDispatch *)&dp_obj2; break;
+    case 10: V_VT(&o->value) = VT_I4; V_I4(&o->value) = 100000; break;
+    case 11: o->hr = S_FALSE; V_VT(&o->value) = VT_I4; V_I4(&o->value) = 3; break;
+    case 12: V_VT(&o->value) = VT_BOOL; V_BOOL(&o->value) = VARIANT_TRUE; break;
+    case 13: V_VT(&o->value) = VT_ERROR; V_ERROR(&o->value) = 0x80020004; break;
+    case 15: o->hr = DISP_E_EXCEPTION; o->fill_ei = 2; break;
+    case 16: V_VT(&o->value) = VT_BSTR; V_BSTR(&o->value) = SysAllocString(L"abc"); break;
+    case 17: V_VT(&o->value) = VT_DATE; V_DATE(&o->value) = 45000.5; break;
+    case 18: o->hr = DISP_E_EXCEPTION; break;
+    }
+    dp_log[0] = 0;
+}
+static void dp_tail(void) {
+    printf(" refs=%ld", dp_obj.refs);
+    if (dp_obj2.refs != 1) printf(" refs2=%ld", dp_obj2.refs);
+    printf(" log=%s\n", dp_log[0] ? dp_log : "-");
+}
+
+typedef HRESULT(STDAPICALLTYPE *disp_fn)(IDispatch *, LCID, void *);
+static void dp_fn(const char *name, disp_fn f, VARTYPE vt, int c, LCID lcid) {
+    VARIANT out;
+    HRESULT hr = 0;
+    dp_case(c);
+    memset(&out, 0, sizeof out);
+    printf("dp %s c%d %04lx", name, c, lcid);
+    __try {
+        hr = f((IDispatch *)&dp_obj, lcid, vt == VT_DECIMAL ? (void *)&V_DECIMAL(&out) : (void *)&V_I8(&out));
+    } __except (EXCEPTION_EXECUTE_HANDLER) { printf(" -> crash\n"); return; }
+    printf(" -> %08lx ", hr);
+    if (SUCCEEDED(hr)) { V_VT(&out) = vt; put_value(&out); VariantClear(&out); } else printf("-");
+    dp_tail();
+}
+static void dp_bstr(int c, LCID lcid, ULONG flags) {
+    BSTR out = (BSTR)0;
+    HRESULT hr;
+    dp_case(c);
+    printf("dp VarBstrFromDisp c%d %04lx %02lx", c, lcid, flags);
+    hr = VarBstrFromDisp((IDispatch *)&dp_obj, lcid, flags, &out);
+    printf(" -> %08lx ", hr);
+    if (SUCCEEDED(hr)) { put_bstr(out); SysFreeString(out); } else printf("-");
+    dp_tail();
+}
+/* VariantChangeTypeEx of a VARIANT holding the object as `svt` (VT_DISPATCH, VT_UNKNOWN or
+ * VT_DISPATCH | VT_BYREF), into another VARIANT or in place (`inplace`). */
+static void dp_ct(int c, LCID lcid, USHORT flags, VARTYPE svt, VARTYPE to, int inplace) {
+    VARIANT src, dst;
+    IDispatch *p = (IDispatch *)&dp_obj;
+    HRESULT hr;
+    dp_case(c);
+    VariantInit(&src); VariantInit(&dst);
+    V_VT(&src) = svt;
+    if (svt & VT_BYREF) V_BYREF(&src) = &p; else V_DISPATCH(&src) = p;
+    printf("dp ct%s c%d %04lx %02x %u %u", inplace ? "-inplace" : "", c, lcid, flags, svt, to);
+    __try {
+        hr = VariantChangeTypeEx(inplace ? &src : &dst, &src, lcid, flags, to);
+    } __except (EXCEPTION_EXECUTE_HANDLER) { printf(" -> crash\n"); return; }
+    printf(" -> %08lx ", hr);
+    if (SUCCEEDED(hr)) put_value(inplace ? &src : &dst); else printf("-");
+    printf(" srcvt=%u", V_VT(&src));
+    if (!inplace) VariantClear(&dst);
+    dp_tail();
+}
+
+static void fromdisp(void) {
+    int c;
+    static const struct { const char *name; disp_fn f; VARTYPE vt; } fns[] = {
+        {"VarI2FromDisp", (disp_fn)VarI2FromDisp, VT_I2}, {"VarI4FromDisp", (disp_fn)VarI4FromDisp, VT_I4},
+        {"VarR4FromDisp", (disp_fn)VarR4FromDisp, VT_R4}, {"VarR8FromDisp", (disp_fn)VarR8FromDisp, VT_R8},
+        {"VarDateFromDisp", (disp_fn)VarDateFromDisp, VT_DATE}, {"VarCyFromDisp", (disp_fn)VarCyFromDisp, VT_CY},
+        {"VarBoolFromDisp", (disp_fn)VarBoolFromDisp, VT_BOOL}, {"VarUI1FromDisp", (disp_fn)VarUI1FromDisp, VT_UI1},
+        {"VarDecFromDisp", (disp_fn)VarDecFromDisp, VT_DECIMAL}, {"VarI1FromDisp", (disp_fn)VarI1FromDisp, VT_I1},
+        {"VarUI2FromDisp", (disp_fn)VarUI2FromDisp, VT_UI2}, {"VarUI4FromDisp", (disp_fn)VarUI4FromDisp, VT_UI4},
+        {"VarI8FromDisp", (disp_fn)VarI8FromDisp, VT_I8}, {"VarUI8FromDisp", (disp_fn)VarUI8FromDisp, VT_UI8},
+    };
+    static const VARTYPE tos[] = {VT_I4, VT_BSTR, VT_R8, VT_I2, VT_DECIMAL, VT_BOOL, VT_EMPTY, VT_NULL, VT_DISPATCH, VT_UNKNOWN, VT_VARIANT, VT_ERROR};
+    int i, t;
+    for (i = 0; i < sizeof fns / sizeof *fns; i++)
+        for (c = 1; c <= 18; c++) dp_fn(fns[i].name, fns[i].f, fns[i].vt, c, 0x407);
+    dp_fn("VarI4FromDisp", (disp_fn)VarI4FromDisp, VT_I4, 2, 0x409);
+    dp_fn("VarR8FromDisp", (disp_fn)VarR8FromDisp, VT_R8, 2, 0);
+    for (c = 1; c <= 18; c++) { dp_bstr(c, 0x407, 0); dp_bstr(c, 0x409, 0); }
+    dp_bstr(12, 0x409, VARIANT_ALPHABOOL); dp_bstr(12, 0x409, VARIANT_LOCALBOOL); dp_bstr(17, 0x409, VAR_DATEVALUEONLY);
+    for (c = 1; c <= 18; c++)
+        for (t = 0; t < sizeof tos / sizeof *tos; t++) dp_ct(c, 0x407, 0, VT_DISPATCH, tos[t], 0);
+    for (c = 1; c <= 3; c++) {
+        dp_ct(c, 0x409, VARIANT_NOVALUEPROP, VT_DISPATCH, VT_I4, 0);
+        dp_ct(c, 0x409, VARIANT_NOVALUEPROP, VT_DISPATCH, VT_BSTR, 0);
+        dp_ct(c, 0x409, VARIANT_ALPHABOOL, VT_DISPATCH, VT_BSTR, 0);
+        dp_ct(c, 0x409, 0, VT_DISPATCH, VT_I4, 1);
+        dp_ct(c, 0x409, 0, VT_DISPATCH, VT_BSTR, 1);
+        dp_ct(c, 0x409, 0, VT_DISPATCH | VT_BYREF, VT_I4, 0);
+        dp_ct(c, 0x409, 0, VT_DISPATCH | VT_BYREF, VT_DISPATCH, 0);
+    }
+    for (c = 1; c <= 18; c++) dp_ct(c, 0x409, 0, VT_UNKNOWN, VT_I4, 0);
+    dp_ct(14, 0x409, 0, VT_UNKNOWN, VT_BSTR, 0);
+    dp_ct(14, 0x409, 0, VT_UNKNOWN, VT_DISPATCH, 0);
+    dp_ct(1, 0x409, 0, VT_UNKNOWN, VT_DISPATCH, 0);
+    dp_ct(12, 0x409, VARIANT_ALPHABOOL, VT_DISPATCH, VT_BSTR, 0);
+    dp_ct(12, 0x409, VARIANT_LOCALBOOL, VT_DISPATCH, VT_BSTR, 0);
+    dp_ct(1, 0x409, 0, VT_DISPATCH, VT_I4 | VT_BYREF, 0);
+    dp_ct(1, 0x409, 0, VT_DISPATCH, VT_I4 | VT_ARRAY, 0);
+    /* a NULL object */
+    {
+        VARIANT src, dst;
+        LONG l = 0;
+        HRESULT hr;
+        dp_case(1);
+        printf("dp VarI4FromDisp null 0409");
+        __try { hr = VarI4FromDisp(NULL, 0x409, &l); printf(" -> %08lx", hr); } __except (EXCEPTION_EXECUTE_HANDLER) { printf(" -> crash"); }
+        printf("\n");
+        VariantInit(&src); VariantInit(&dst);
+        V_VT(&src) = VT_DISPATCH; V_DISPATCH(&src) = NULL;
+        printf("dp ct null 0409 00 9 3");
+        __try { hr = VariantChangeTypeEx(&dst, &src, 0x409, 0, VT_I4); printf(" -> %08lx ", hr); if (SUCCEEDED(hr)) put_value(&dst); else printf("-"); } __except (EXCEPTION_EXECUTE_HANDLER) { printf(" -> crash"); }
+        printf("\n");
+        V_VT(&src) = VT_UNKNOWN;
+        printf("dp ct null 0409 00 13 3");
+        __try { hr = VariantChangeTypeEx(&dst, &src, 0x409, 0, VT_I4); printf(" -> %08lx ", hr); if (SUCCEEDED(hr)) put_value(&dst); else printf("-"); } __except (EXCEPTION_EXECUTE_HANDLER) { printf(" -> crash"); }
+        printf("\n");
+        dp_case(1);
+        printf("dp VarI4FromDisp outnull c1 0409");
+        __try { hr = VarI4FromDisp((IDispatch *)&dp_obj, 0x409, NULL); printf(" -> %08lx", hr); } __except (EXCEPTION_EXECUTE_HANDLER) { printf(" -> crash"); }
+        dp_tail();
+    }
 }
