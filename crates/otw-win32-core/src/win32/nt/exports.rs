@@ -34,6 +34,9 @@ pub(crate) const NTDLL_EXPORTS: &[&str] = &[
     "NtCreateLowBoxToken", "RtlDeriveCapabilitySidsFromName",
     // The machine's processor whatever the program's (#1345).
     "RtlGetNativeSystemInformation",
+    // A handle's file, volume and buffers (#1599).
+    "NtQueryInformationFile", "ZwQueryInformationFile", "NtQueryVolumeInformationFile", "ZwQueryVolumeInformationFile",
+    "NtFlushBuffersFile", "ZwFlushBuffersFile", "ZwSetInformationFile",
 ];
 
 /// The size of each export's stub in NTDLL's image.

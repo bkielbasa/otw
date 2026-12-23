@@ -1,0 +1,580 @@
+/* ntfile1599.c (#1599): NtQueryInformationFile, NtQueryVolumeInformationFile,
+ * NtFlushBuffersFile and NtSetInformationFile on the handles a program has:
+ * a file, a directory, a named pipe's two ends, an anonymous pipe's two
+ * ends, the console (CONIN$, CONOUT$), NUL; and what they answer for an
+ * event, a handle that is none, a bad buffer, a length too small, a class
+ * out of range. x64 and x86 (all through GetProcAddress of NTDLL).
+ *
+ * Lines (the temporary folder printed as <T>, without its drive; what
+ * depends on the machine (times, ids, serials, free space) printed as
+ * "set"/"0" or left out):
+ *   q OBJ CLASS LEN: status S info I FIELDS
+ *   v OBJ CLASS LEN: status S info I FIELDS     (volume classes)
+ *   f OBJ: status S info I                      (NtFlushBuffersFile)
+ *   s CASE: status S info I [after: ...]        (NtSetInformationFile)
+ *   mode CASE: ...   access CASE: ...           (create options, access)
+ *
+ * cl /nologo /W3 /MT ntfile1599.c
+ */
+#include <windows.h>
+#include <stdio.h>
+#include <string.h>
+#include <wchar.h>
+
+typedef struct { union { LONG Status; PVOID Pointer; } u; ULONG_PTR Information; } IOSB;
+typedef struct { USHORT Length, MaximumLength; PWSTR Buffer; } USTR;
+typedef struct { ULONG Length; HANDLE RootDirectory; USTR *ObjectName; ULONG Attributes; PVOID SecurityDescriptor, SecurityQualityOfService; } OBJATTR;
+
+typedef LONG (NTAPI *query_t)(HANDLE, IOSB *, PVOID, ULONG, ULONG);
+typedef LONG (NTAPI *flush_t)(HANDLE, IOSB *);
+typedef LONG (NTAPI *open_t)(HANDLE *, ACCESS_MASK, OBJATTR *, IOSB *, ULONG, ULONG);
+
+static query_t p_query, p_volume, p_set;
+static flush_t p_flush;
+static open_t p_open;
+
+static WCHAR temp[MAX_PATH];     /* C:\...\Temp\ntf1599 (long names) */
+static WCHAR temp_nodrive[MAX_PATH];
+static unsigned char buf[4096];
+
+static ULONG u32(const unsigned char *at) { ULONG v; memcpy(&v, at, 4); return v; }
+static ULONGLONG u64(const unsigned char *at) { ULONGLONG v; memcpy(&v, at, 8); return v; }
+
+/* A UTF-16 name of `bytes` bytes, the temporary folder as <T>. */
+static void print_name(const unsigned char *at, ULONG bytes) {
+    WCHAR name[1024];
+    ULONG n = bytes / 2, i;
+    size_t t = wcslen(temp_nodrive), d = wcslen(temp);
+    if (n > 1000) n = 1000;
+    memcpy(name, at, n * 2);
+    name[n] = 0;
+    printf(" name \"");
+    i = 0;
+    if (n >= t && _wcsnicmp(name, temp_nodrive, t) == 0) { printf("<T>"); i = (ULONG)t; }
+    else if (n >= d && _wcsnicmp(name, temp, d) == 0) { printf("<T>"); i = (ULONG)d; }
+    for (; i < n; i++) {
+        if (name[i] >= 32 && name[i] < 127) putchar((char)name[i]); else printf("\\u%04x", name[i]);
+    }
+    printf("\"");
+}
+
+static int ptr8(void) { return sizeof(void *) == 8; }
+
+/* The fields of `cls` that fit in `have` bytes. */
+static void decode(ULONG cls, ULONG have) {
+    const unsigned char *b = buf;
+#define HAVE(n) (have >= (n))
+    switch (cls) {
+    case 4:
+        if (HAVE(40)) printf(" times %s%s%s%s attributes %#lx", u64(b) ? "c" : "-", u64(b + 8) ? "a" : "-", u64(b + 16) ? "w" : "-", u64(b + 24) ? "h" : "-", u32(b + 32));
+        break;
+    case 5:
+        if (HAVE(22)) printf(" alloc %llu eof %llu links %lu delete %u dir %u", u64(b), u64(b + 8), u32(b + 16), b[20], b[21]);
+        break;
+    case 6:
+        if (HAVE(8)) printf(" index %s", u64(b) ? "set" : "0");
+        break;
+    case 7: case 8: case 16: case 17: case 43: case 71:
+        if (HAVE(4)) printf(" value %#lx", u32(b));
+        break;
+    case 9: case 48:
+        if (HAVE(4)) { printf(" length %lu", u32(b)); print_name(b + 4, min(u32(b), have - 4)); }
+        break;
+    case 14:
+        if (HAVE(8)) printf(" offset %llu", u64(b));
+        break;
+    case 18:
+        if (HAVE(40)) printf(" attributes %#lx", u32(b + 32));
+        if (HAVE(64)) printf(" alloc %llu eof %llu links %lu delete %u dir %u", u64(b + 40), u64(b + 48), u32(b + 56), b[60], b[61]);
+        if (HAVE(72)) printf(" index %s", u64(b + 64) ? "set" : "0");
+        if (HAVE(80)) printf(" ea %#lx access %#lx", u32(b + 72), u32(b + 76));
+        if (HAVE(88)) printf(" offset %llu", u64(b + 80));
+        if (HAVE(96)) printf(" mode %#lx align %#lx", u32(b + 88), u32(b + 92));
+        if (HAVE(100)) { printf(" length %lu", u32(b + 96)); print_name(b + 100, min(u32(b + 96), have - 100)); }
+        break;
+    case 22: {
+        ULONG at = 0;
+        while (at + 24 <= have) {
+            printf(" [next %lu", u32(b + at));
+            printf(" size %llu alloc %llu", u64(b + at + 8), u64(b + at + 16));
+            print_name(b + at + 24, min(u32(b + at + 4), have - at - 24));
+            printf("]");
+            if (!u32(b + at)) break;
+            at += u32(b + at);
+        }
+        break;
+    }
+    case 23:
+        if (HAVE(8)) printf(" read %lu completion %lu", u32(b), u32(b + 4));
+        break;
+    case 24:
+        if (HAVE(40)) printf(" type %lu config %lu max %lu cur %lu inq %lu avail %lu outq %lu wquota %lu state %lu end %lu",
+            u32(b), u32(b + 4), u32(b + 8), u32(b + 12), u32(b + 16), u32(b + 20), u32(b + 24), u32(b + 28), u32(b + 32), u32(b + 36));
+        break;
+    case 34:
+        if (HAVE(56)) printf(" times %s%s%s%s alloc %llu eof %llu attributes %#lx", u64(b) ? "c" : "-", u64(b + 8) ? "a" : "-", u64(b + 16) ? "w" : "-", u64(b + 24) ? "h" : "-", u64(b + 32), u64(b + 40), u32(b + 48));
+        break;
+    case 35:
+        if (HAVE(8)) printf(" attributes %#lx tag %#lx", u32(b), u32(b + 4));
+        break;
+    case 47: {
+        ULONG count = HAVE(4) ? u32(b) : 0, i, mine = 0;
+        ULONG step = ptr8() ? 8 : 4, first = ptr8() ? 8 : 4;
+        if (!HAVE(4)) break;
+        for (i = 0; i < count && first + (i + 1) * step <= have; i++) {
+            ULONGLONG pid = ptr8() ? u64(b + first + i * step) : u32(b + first + i * step);
+            if (pid == GetCurrentProcessId()) mine++;
+        }
+        printf(" count %lu mine %lu", count, mine);
+        break;
+    }
+    case 51:
+        if (HAVE(1)) printf(" remote %u", b[0]);
+        break;
+    case 54:
+        if (HAVE(10)) printf(" accessible %lu total %lu delete %u dir %u", u32(b), u32(b + 4), b[8], b[9]);
+        break;
+    case 59:
+        if (HAVE(24)) printf(" serial %s id %s", u64(b) ? "set" : "0", (u64(b + 8) | u64(b + 16)) ? "set" : "0");
+        break;
+    case 68:
+        if (HAVE(72)) printf(" id %s times %s%s%s%s alloc %llu eof %llu attributes %#lx tag %#lx links %lu access %#lx",
+            u64(b) ? "set" : "0", u64(b + 8) ? "c" : "-", u64(b + 16) ? "a" : "-", u64(b + 24) ? "w" : "-", u64(b + 32) ? "h" : "-",
+            u64(b + 40), u64(b + 48), u32(b + 56), u32(b + 60), u32(b + 64), u32(b + 68));
+        break;
+    /* Volume classes are offset by 1000. */
+    case 1001:
+        if (HAVE(18)) { printf(" time %s serial %s labellen %lu objects %u", u64(b) ? "set" : "0", u32(b + 8) ? "set" : "0", u32(b + 12), b[16]); }
+        break;
+    case 1003:
+        if (HAVE(24)) printf(" total %s avail %s sectors %lu bytes %lu", u64(b) ? "set" : "0", u64(b + 8) ? "set" : "0", u32(b + 16), u32(b + 20));
+        break;
+    case 1004:
+        if (HAVE(8)) printf(" type %#lx characteristics %#lx", u32(b), u32(b + 4));
+        break;
+    case 1005:
+        if (HAVE(12)) { printf(" attributes %#lx maxname %lu length %lu", u32(b), u32(b + 4), u32(b + 8)); print_name(b + 12, min(u32(b + 8), have - 12)); }
+        break;
+    case 1007:
+        if (HAVE(32)) printf(" total %s caller %s actual %s sectors %lu bytes %lu", u64(b) ? "set" : "0", u64(b + 8) ? "set" : "0", u64(b + 16) ? "set" : "0", u32(b + 24), u32(b + 28));
+        break;
+    case 1008:
+        if (HAVE(64)) printf(" id %s", (u64(b) | u64(b + 8)) ? "set" : "0");
+        break;
+    case 1011:
+        if (HAVE(28)) printf(" logical %lu atomic %lu perf %lu fsatomic %lu flags %#lx sector %lu partition %lu",
+            u32(b), u32(b + 4), u32(b + 8), u32(b + 12), u32(b + 16), u32(b + 20), u32(b + 24));
+        break;
+    }
+#undef HAVE
+}
+
+/* The bytes a call wrote: Information, or for an overflow the length. */
+static ULONG written(LONG status, IOSB *io, ULONG len) {
+    if (status < 0 && status != (LONG)0x80000005) return 0;
+    return io->Information <= len ? (ULONG)io->Information : len;
+}
+
+static void query(const char *obj, HANDLE h, ULONG cls, ULONG len) {
+    IOSB io;
+    LONG s;
+    memset(buf, 0xCC, sizeof buf);
+    io.u.Status = 0x1111; io.Information = 0x2222;
+    s = p_query(h, &io, buf, len, cls);
+    printf("q %s %lu %lu: status %#lx io %#lx info %#llx", obj, cls, len, s, io.u.Status, (ULONGLONG)io.Information);
+    if (s >= 0 || s == (LONG)0x80000005) decode(cls, written(s, &io, len));
+    printf("\n");
+}
+
+static void volume(const char *obj, HANDLE h, ULONG cls, ULONG len) {
+    IOSB io;
+    LONG s;
+    memset(buf, 0xCC, sizeof buf);
+    io.u.Status = 0x1111; io.Information = 0x2222;
+    s = p_volume(h, &io, buf, len, cls);
+    printf("v %s %lu %lu: status %#lx io %#lx info %#llx", obj, cls, len, s, io.u.Status, (ULONGLONG)io.Information);
+    if (s >= 0 || s == (LONG)0x80000005) decode(1000 + cls, written(s, &io, len));
+    printf("\n");
+}
+
+/* A flush of a pipe end whose written bytes wait to be read waits for
+ * them: on a thread of its own, given 2 s. */
+static HANDLE flush_handle;
+static IOSB flush_io;
+static volatile LONG flush_status;
+
+static DWORD WINAPI flush_thread(LPVOID unused) {
+    (void)unused;
+    flush_status = p_flush(flush_handle, &flush_io);
+    return 0;
+}
+
+static void flush(const char *obj, HANDLE h) {
+    HANDLE t;
+    flush_handle = h;
+    flush_io.u.Status = 0x1111; flush_io.Information = 0x2222;
+    t = CreateThread(NULL, 0, flush_thread, NULL, 0, NULL);
+    if (WaitForSingleObject(t, 2000) != WAIT_OBJECT_0) {
+        printf("f %s: waits\n", obj);
+        TerminateThread(t, 0);
+    } else {
+        printf("f %s: status %#lx io %#lx info %#llx\n", obj, flush_status, flush_io.u.Status, (ULONGLONG)flush_io.Information);
+    }
+    CloseHandle(t);
+}
+
+static DWORD WINAPI watchdog(LPVOID unused) {
+    (void)unused;
+    Sleep(120000);
+    printf("watchdog: stuck\n");
+    fflush(stdout);
+    ExitProcess(3);
+}
+
+static LONG set(const char *what, HANDLE h, void *info, ULONG len, ULONG cls) {
+    IOSB io;
+    LONG s;
+    io.u.Status = 0x1111; io.Information = 0x2222;
+    s = p_set(h, &io, info, len, cls);
+    printf("s %s: status %#lx io %#lx info %#llx", what, s, io.u.Status, (ULONGLONG)io.Information);
+    return s;
+}
+
+/* One query's fields, after a set, on the same line. */
+static void after(HANDLE h, ULONG cls) {
+    IOSB io;
+    LONG s;
+    memset(buf, 0xCC, sizeof buf);
+    s = p_query(h, &io, buf, sizeof buf, cls);
+    printf(" | %lu: %#lx", cls, s);
+    if (s >= 0) decode(cls, (ULONG)io.Information);
+}
+
+static const ULONG CLASSES[] = { 4, 5, 6, 7, 8, 9, 14, 16, 17, 18, 22, 23, 24, 34, 35, 43, 47, 48, 51, 54, 59, 68, 71 };
+#define NCLASSES (sizeof CLASSES / sizeof CLASSES[0])
+static const ULONG VOLUMES[] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 };
+#define NVOLUMES (sizeof VOLUMES / sizeof VOLUMES[0])
+
+static void every(const char *obj, HANDLE h) {
+    size_t i;
+    for (i = 0; i < NCLASSES; i++) query(obj, h, CLASSES[i], sizeof buf);
+    for (i = 0; i < NVOLUMES; i++) volume(obj, h, VOLUMES[i], sizeof buf);
+    flush(obj, h);
+}
+
+static HANDLE file_at(const WCHAR *name, DWORD access, DWORD share, DWORD disposition, DWORD flags) {
+    WCHAR path[MAX_PATH];
+    swprintf(path, MAX_PATH, L"%s\\%s", temp, name);
+    return CreateFileW(path, access, share, NULL, disposition, flags, NULL);
+}
+
+/* \??\<temp>\name in a static buffer: a FILE_RENAME/LINK_INFORMATION of
+ * `cls`'s layout (ReplaceIfExists or Flags, RootDirectory, length, name). */
+static ULONG rename_info(const WCHAR *name, ULONG flags_or_replace, int ex) {
+    static WCHAR path[MAX_PATH];
+    ULONG at = ptr8() ? 16 : 8, len;
+    swprintf(path, MAX_PATH, L"\\??\\%s\\%s", temp, name);
+    len = (ULONG)wcslen(path) * 2;
+    memset(buf, 0, sizeof buf);
+    if (ex) memcpy(buf, &flags_or_replace, 4); else buf[0] = (unsigned char)flags_or_replace;
+    memcpy(buf + at, &len, 4);
+    memcpy(buf + at + 4, path, len);
+    return at + 4 + len;
+}
+
+static void sets(void) {
+    HANDLE h, h2, port;
+    LONGLONG v;
+    ULONG u, len;
+    char one;
+    DWORD n;
+    LONG s;
+    /* Position (14) on a synchronous file: where reads go on. */
+    h = file_at(L"s.txt", GENERIC_READ | GENERIC_WRITE | DELETE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, CREATE_ALWAYS, 0);
+    WriteFile(h, "0123456789", 10, &n, NULL);
+    v = 7;
+    set("position 7", h, &v, 8, 14); after(h, 14);
+    one = 0; ReadFile(h, &one, 1, &n, NULL);
+    printf(" | read %c", one); after(h, 14); printf("\n");
+    v = -1; set("position -1", h, &v, 8, 14); after(h, 14); printf("\n");
+    v = 1LL << 40; set("position 2^40", h, &v, 8, 14); after(h, 14); printf("\n");
+    v = 3; set("position len 7", h, &v, 7, 14); printf("\n");
+    v = 3; set("position len 9", h, &v, 9, 14); after(h, 14); printf("\n");
+    /* Mode (16). */
+    u = 0x24; set("mode 0x24", h, &u, 4, 16); after(h, 16); printf("\n");
+    u = 0x22; set("mode 0x22", h, &u, 4, 16); after(h, 16); printf("\n");
+    u = 0x10; set("mode 0x10", h, &u, 4, 16); after(h, 16); printf("\n");
+    u = 0x8; set("mode 0x8", h, &u, 4, 16); after(h, 16); printf("\n");
+    u = 0x1000; set("mode 0x1000", h, &u, 4, 16); after(h, 16); printf("\n");
+    u = 0x20; set("mode 0x20", h, &u, 4, 16); after(h, 16); printf("\n");
+    /* End of file (20), allocation (19). */
+    v = 5; set("eof 5", h, &v, 8, 20); after(h, 5); after(h, 14); printf("\n");
+    v = 20; set("eof 20", h, &v, 8, 20); after(h, 5); printf("\n");
+    v = 8192; set("alloc 8192", h, &v, 8, 19); after(h, 5); printf("\n");
+    v = 3; set("alloc 3", h, &v, 8, 19); after(h, 5); printf("\n");
+    v = 10; set("eof 10", h, &v, 8, 20); after(h, 5); printf("\n");
+    /* Basic (4): attributes, a time of -1 and 0 (kept). */
+    memset(buf + 512, 0, 40); u = FILE_ATTRIBUTE_HIDDEN; memcpy(buf + 512 + 32, &u, 4);
+    set("basic hidden", h, buf + 512, 40, 4); after(h, 4); printf("\n");
+    memset(buf + 512, 0, 40); u = FILE_ATTRIBUTE_NORMAL; memcpy(buf + 512 + 32, &u, 4);
+    set("basic normal", h, buf + 512, 40, 4); after(h, 4); printf("\n");
+    memset(buf + 512, 0, 40); u = FILE_ATTRIBUTE_DIRECTORY; memcpy(buf + 512 + 32, &u, 4);
+    set("basic directory", h, buf + 512, 40, 4); after(h, 4); printf("\n");
+    memset(buf + 512, 0, 40);
+    set("basic len 36", h, buf + 512, 36, 4); printf("\n");
+    /* Disposition (13) and its Ex (64). */
+    one = 1; set("disposition 1", h, &one, 1, 13); after(h, 5); after(h, 54); printf("\n");
+    one = 0; set("disposition 0", h, &one, 1, 13); after(h, 5); printf("\n");
+    u = 1; set("dispositionex 1", h, &u, 4, 64); after(h, 5); printf("\n");
+    u = 0; set("dispositionex 0", h, &u, 4, 64); after(h, 5); printf("\n");
+    /* Link (11): a second name. */
+    len = rename_info(L"s-link.txt", 0, 0); set("link", h, buf, len, 11); after(h, 5); after(h, 54); printf("\n");
+    len = rename_info(L"s-link.txt", 0, 0); set("link again", h, buf, len, 11); printf("\n");
+    len = rename_info(L"s-link.txt", 1, 0); set("link replace", h, buf, len, 11); after(h, 5); printf("\n");
+    /* Rename (10), RenameEx (65). */
+    len = rename_info(L"s2.txt", 0, 0); set("rename s2", h, buf, len, 10); after(h, 9); printf("\n");
+    len = rename_info(L"s-link.txt", 0, 0); set("rename onto link", h, buf, len, 10); after(h, 9); printf("\n");
+    len = rename_info(L"s-link.txt", 1, 0); set("rename onto link replace", h, buf, len, 10); after(h, 9); after(h, 5); printf("\n");
+    len = rename_info(L"s3.txt", 0, 1); set("renameex s3", h, buf, len, 65); after(h, 9); printf("\n");
+    len = rename_info(L"s3.txt", 0, 0); set("rename len 4", h, buf, 4, 10); printf("\n");
+    /* Valid data length (39). */
+    v = 4; set("vdl 4", h, &v, 8, 39); printf("\n");
+    /* A query-only class, a class out of range. */
+    set("standard", h, buf, 24, 5); printf("\n");
+    set("class 0", h, buf, 24, 0); printf("\n");
+    set("class 200", h, buf, 24, 200); printf("\n");
+    /* Completion (30) and the notification modes (41) on an overlapped file. */
+    h2 = file_at(L"o.txt", GENERIC_READ | GENERIC_WRITE, 7, CREATE_ALWAYS, FILE_FLAG_OVERLAPPED);
+    port = CreateIoCompletionPort(INVALID_HANDLE_VALUE, NULL, 0, 0);
+    memset(buf + 512, 0, 16);
+    memcpy(buf + 512, &port, sizeof port);
+    v = 0x99; memcpy(buf + 512 + sizeof(void *), &v, sizeof(void *));
+    set("completion", h2, buf + 512, 2 * sizeof(void *), 30); printf("\n");
+    set("completion again", h2, buf + 512, 2 * sizeof(void *), 30); printf("\n");
+    set("completion short", h2, buf + 512, 2 * sizeof(void *) - 1, 30); printf("\n");
+    u = 1; set("iocn 1", h2, &u, 4, 41); after(h2, 41); printf("\n");
+    u = 3; set("iocn 3", h2, &u, 4, 41); after(h2, 41); printf("\n");
+    u = 8; set("iocn 8", h2, &u, 4, 41); printf("\n");
+    u = 16; set("iocn 16", h2, &u, 4, 41); printf("\n");
+    memset(buf + 512, 0, 16);
+    set("completion of none", h, buf + 512, 2 * sizeof(void *), 30); printf("\n");
+    /* Position on the overlapped file after a read at an offset. */
+    {
+        OVERLAPPED o;
+        char bytes[4];
+        memset(&o, 0, sizeof o);
+        WriteFile(h2, "abcdefgh", 8, &n, &o);
+        GetOverlappedResult(h2, &o, &n, TRUE);
+        memset(&o, 0, sizeof o);
+        o.Offset = 2;
+        o.hEvent = CreateEventW(NULL, TRUE, FALSE, NULL);
+        if (!ReadFile(h2, bytes, 3, &n, &o)) GetOverlappedResult(h2, &o, &n, TRUE);
+        printf("s overlapped read 3 at 2: read %lu", n); after(h2, 14); printf("\n");
+        v = 6; set("overlapped position 6", h2, &v, 8, 14); after(h2, 14); printf("\n");
+    }
+    CloseHandle(h2);
+    /* Pipe (23). */
+    {
+        HANDLE srv = CreateNamedPipeW(L"\\\\.\\pipe\\ntf1599s", PIPE_ACCESS_DUPLEX, PIPE_TYPE_MESSAGE | PIPE_READMODE_BYTE | PIPE_WAIT, 2, 512, 512, 0, NULL);
+        HANDLE cli = CreateFileW(L"\\\\.\\pipe\\ntf1599s", GENERIC_READ | GENERIC_WRITE | FILE_WRITE_ATTRIBUTES, 0, NULL, OPEN_EXISTING, 0, NULL);
+        HANDLE r, w;
+        ULONG pipe[2];
+        pipe[0] = 1; pipe[1] = 0; set("pipe cli message", cli, pipe, 8, 23); after(cli, 23); printf("\n");
+        pipe[0] = 0; pipe[1] = 1; set("pipe cli nowait", cli, pipe, 8, 23); after(cli, 23); printf("\n");
+        pipe[0] = 1; pipe[1] = 1; set("pipe srv message nowait", srv, pipe, 8, 23); after(srv, 23); printf("\n");
+        pipe[0] = 2; pipe[1] = 0; set("pipe srv mode 2", srv, pipe, 8, 23); printf("\n");
+        pipe[0] = 0; pipe[1] = 0; set("pipe srv len 4", srv, pipe, 4, 23); printf("\n");
+        CreatePipe(&r, &w, NULL, 0);
+        pipe[0] = 1; pipe[1] = 0; set("pipe anon read message", r, pipe, 8, 23); after(r, 23); printf("\n");
+        pipe[0] = 0; pipe[1] = 1; set("pipe anon read nowait", r, pipe, 8, 23); after(r, 23); printf("\n");
+        pipe[0] = 0; pipe[1] = 0; set("pipe file", h, pipe, 8, 23); printf("\n");
+        CloseHandle(r); CloseHandle(w); CloseHandle(cli); CloseHandle(srv);
+    }
+    CloseHandle(port);
+    /* A read-only handle's sets. */
+    h2 = file_at(L"s3.txt", GENERIC_READ, 7, OPEN_EXISTING, 0);
+    v = 1; set("readonly eof", h2, &v, 8, 20); printf("\n");
+    v = 1; set("readonly position", h2, &v, 8, 14); printf("\n");
+    one = 1; set("readonly disposition", h2, &one, 1, 13); printf("\n");
+    memset(buf + 512, 0, 40);
+    set("readonly basic", h2, buf + 512, 40, 4); printf("\n");
+    s = 0;
+    CloseHandle(h2);
+    /* The rest: DELETE_ON_CLOSE through disposition, then gone. */
+    one = 1; set("disposition at end", h, &one, 1, 13); printf("\n");
+    CloseHandle(h);
+    {
+        WCHAR path[MAX_PATH];
+        swprintf(path, MAX_PATH, L"%s\\s3.txt", temp);
+        printf("s after close: s3 exists %d\n", GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES);
+    }
+    (void)s;
+}
+
+static void modes(void) {
+    static const struct { const char *name; DWORD flags; } M[] = {
+        { "sync", 0 }, { "overlapped", FILE_FLAG_OVERLAPPED }, { "writethrough", FILE_FLAG_WRITE_THROUGH },
+        { "sequential", FILE_FLAG_SEQUENTIAL_SCAN }, { "random", FILE_FLAG_RANDOM_ACCESS }, { "nobuffering", FILE_FLAG_NO_BUFFERING },
+        { "deleteonclose", FILE_FLAG_DELETE_ON_CLOSE }, { "overlapped+writethrough", FILE_FLAG_OVERLAPPED | FILE_FLAG_WRITE_THROUGH },
+    };
+    static const struct { const char *name; DWORD access; } A[] = {
+        { "0", 0 }, { "generic_read", GENERIC_READ }, { "generic_write", GENERIC_WRITE }, { "read_write", GENERIC_READ | GENERIC_WRITE },
+        { "generic_all", GENERIC_ALL }, { "generic_execute", GENERIC_EXECUTE }, { "read_attributes", FILE_READ_ATTRIBUTES },
+        { "read_data", FILE_READ_DATA }, { "delete_read_data", DELETE | FILE_READ_DATA }, { "maximum_allowed", MAXIMUM_ALLOWED },
+        { "append_data", FILE_APPEND_DATA }, { "synchronize", SYNCHRONIZE },
+    };
+    size_t i;
+    HANDLE h;
+    IOSB io;
+    for (i = 0; i < sizeof M / sizeof M[0]; i++) {
+        h = file_at(L"m.txt", GENERIC_READ | GENERIC_WRITE, 7, OPEN_ALWAYS, M[i].flags);
+        printf("mode %s:", M[i].name);
+        after(h, 16); after(h, 8); printf("\n");
+        CloseHandle(h);
+    }
+    for (i = 0; i < sizeof A / sizeof A[0]; i++) {
+        h = file_at(L"m.txt", A[i].access, 7, OPEN_ALWAYS, 0);
+        printf("access %s:", A[i].name);
+        if (h == INVALID_HANDLE_VALUE) { printf(" error %lu\n", GetLastError()); continue; }
+        after(h, 8); after(h, 16); printf("\n");
+        CloseHandle(h);
+    }
+    /* NtOpenFile with each synchronous option. */
+    {
+        static const ULONG O[] = { 0, 0x10, 0x20, 0x20 | 0x4, 0x20 | 0x2, 0x10 | 0x8, 0x20 | 0x40 };
+        WCHAR path[MAX_PATH];
+        USTR name;
+        OBJATTR oa;
+        LONG s;
+        swprintf(path, MAX_PATH, L"\\??\\%s\\m.txt", temp);
+        name.Buffer = path; name.Length = (USHORT)(wcslen(path) * 2); name.MaximumLength = name.Length + 2;
+        memset(&oa, 0, sizeof oa); oa.Length = sizeof oa; oa.ObjectName = &name; oa.Attributes = 0x40;
+        for (i = 0; i < sizeof O / sizeof O[0]; i++) {
+            s = p_open(&h, GENERIC_READ | SYNCHRONIZE, &oa, &io, 7, O[i]);
+            printf("mode ntopen %#lx: %#lx", O[i], s);
+            if (s >= 0) { after(h, 16); after(h, 8); CloseHandle(h); }
+            printf("\n");
+        }
+        s = p_open(&h, FILE_READ_ATTRIBUTES, &oa, &io, 7, 0x20);
+        printf("access ntopen read_attributes:");
+        if (s >= 0) { after(h, 8); CloseHandle(h); }
+        printf(" %#lx\n", s);
+    }
+}
+
+int main(void) {
+    HMODULE nt = GetModuleHandleW(L"ntdll.dll");
+    HANDLE file, dir, srv, cli, ar, aw, conin, conout, nul, ev;
+    WCHAR raw[MAX_PATH];
+    DWORD n;
+    char tmp[8];
+    const char *console = "attached";
+    size_t i;
+    CloseHandle(CreateThread(NULL, 0, watchdog, NULL, 0, NULL));
+    setvbuf(stdout, NULL, _IONBF, 0);
+    p_query = (query_t)GetProcAddress(nt, "NtQueryInformationFile");
+    p_volume = (query_t)GetProcAddress(nt, "NtQueryVolumeInformationFile");
+    p_set = (query_t)GetProcAddress(nt, "NtSetInformationFile");
+    p_flush = (flush_t)GetProcAddress(nt, "NtFlushBuffersFile");
+    p_open = (open_t)GetProcAddress(nt, "NtOpenFile");
+    printf("pointer %u, Zw same %d\n", (unsigned)sizeof(void *),
+        GetProcAddress(nt, "ZwQueryInformationFile") == (FARPROC)p_query);
+    GetTempPathW(MAX_PATH, raw);
+    GetLongPathNameW(raw, temp, MAX_PATH);
+    wcscat(temp, L"ntf1599");
+    CreateDirectoryW(temp, NULL);
+    wcscpy(temp_nodrive, temp + 2);
+
+    file = file_at(L"a.txt", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, CREATE_ALWAYS, 0);
+    WriteFile(file, "0123456789", 10, &n, NULL);
+    SetFilePointer(file, 0, NULL, FILE_BEGIN);
+    ReadFile(file, tmp, 4, &n, NULL);
+    dir = CreateFileW(temp, GENERIC_READ, 7, NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
+    srv = CreateNamedPipeW(L"\\\\.\\pipe\\ntf1599", PIPE_ACCESS_DUPLEX, PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_WAIT, 3, 4096, 2048, 0, NULL);
+    cli = CreateFileW(L"\\\\.\\pipe\\ntf1599", GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL);
+    WriteFile(cli, "hello", 5, &n, NULL);
+    CreatePipe(&ar, &aw, NULL, 0);
+    WriteFile(aw, "abc", 3, &n, NULL);
+    conin = CreateFileW(L"CONIN$", GENERIC_READ | GENERIC_WRITE, 3, NULL, OPEN_EXISTING, 0, NULL);
+    if (conin == INVALID_HANDLE_VALUE) {
+        console = AllocConsole() ? "allocated" : "none";
+        conin = CreateFileW(L"CONIN$", GENERIC_READ | GENERIC_WRITE, 3, NULL, OPEN_EXISTING, 0, NULL);
+    }
+    conout = CreateFileW(L"CONOUT$", GENERIC_READ | GENERIC_WRITE, 3, NULL, OPEN_EXISTING, 0, NULL);
+    printf("console %s\n", console);
+    nul = CreateFileW(L"NUL", GENERIC_READ | GENERIC_WRITE, 3, NULL, OPEN_EXISTING, 0, NULL);
+    ev = CreateEventW(NULL, TRUE, FALSE, NULL);
+
+    every("file", file);
+    every("dir", dir);
+    every("npsrv", srv);
+    every("npcli", cli);
+    every("anonr", ar);
+    every("anonw", aw);
+    if (conin != INVALID_HANDLE_VALUE) every("conin", conin);
+    if (conout != INVALID_HANDLE_VALUE) every("conout", conout);
+    every("nul", nul);
+
+    /* Errors. */
+    query("event", ev, 5, 24); query("event", ev, 9, 512); query("event", ev, 0, 24);
+    volume("event", ev, 1, 512); flush("event", ev);
+    query("bad", (HANDLE)(ULONG_PTR)0x123454, 5, 24); volume("bad", (HANDLE)(ULONG_PTR)0x123454, 1, 512); flush("bad", (HANDLE)(ULONG_PTR)0x123454);
+    query("null", NULL, 5, 24); volume("null", NULL, 4, 8); flush("null", NULL);
+    query("pseudo", GetCurrentProcess(), 5, 24);
+    query("file", file, 0, 24); query("file", file, 76, 24); query("file", file, 77, 24); query("file", file, 200, 24);
+    query("file", file, 1, 512); query("file", file, 2, 512); query("file", file, 3, 512); query("file", file, 10, 512); query("file", file, 13, 512);
+    query("file", file, 19, 512); query("file", file, 20, 512); query("file", file, 30, 512); query("file", file, 41, 512); query("file", file, 64, 512);
+    query("file", file, 0, 0); query("file", file, 200, 0);
+    {
+        IOSB io;
+        LONG s = p_query(file, &io, (void *)(ULONG_PTR)0x10, 24, 5);
+        printf("q file badbuffer: status %#lx\n", s);
+        s = p_query(file, &io, buf + 1, 24, 5);
+        printf("q file misaligned: status %#lx\n", s);
+        s = p_query(file, (IOSB *)(ULONG_PTR)0x10, buf, 24, 5);
+        printf("q file badiosb: status %#lx\n", s);
+        s = p_volume(file, &io, (void *)(ULONG_PTR)0x10, 24, 3);
+        printf("v file badbuffer: status %#lx\n", s);
+        s = p_query(file, &io, NULL, 0, 5);
+        printf("q file null 0: status %#lx\n", s);
+    }
+    /* Lengths around each class's fixed part. */
+    {
+        static const ULONG SIZES[][2] = {
+            {4, 40}, {5, 24}, {6, 8}, {7, 4}, {8, 4}, {9, 8}, {14, 8}, {16, 4}, {17, 4}, {18, 104}, {22, 32}, {34, 56}, {35, 8},
+            {43, 4}, {47, 16}, {48, 8}, {51, 1}, {54, 12}, {59, 24}, {68, 72}, {71, 4},
+        };
+        for (i = 0; i < sizeof SIZES / sizeof SIZES[0]; i++) {
+            query("file", file, SIZES[i][0], SIZES[i][1] - 1);
+            query("file", file, SIZES[i][0], SIZES[i][1]);
+        }
+        query("file", file, 47, 8); query("file", file, 47, 4);
+        query("file", file, 5, 22); query("file", file, 5, 23); query("file", file, 54, 10); query("file", file, 54, 11);
+        query("file", file, 9, 4); query("file", file, 9, 5); query("file", file, 9, 6); query("file", file, 9, 7); query("file", file, 9, 0);
+        query("file", file, 9, 12); query("file", file, 48, 12); query("file", file, 18, 100); query("file", file, 18, 108);
+        query("file", file, 22, 24); query("file", file, 22, 25); query("file", file, 22, 26); query("file", file, 22, 40);
+        query("npsrv", srv, 23, 7); query("npsrv", srv, 23, 8); query("npsrv", srv, 24, 39); query("npsrv", srv, 24, 40);
+        query("npsrv", srv, 9, 8); query("npsrv", srv, 9, 4);
+        static const ULONG VSIZES[][2] = { {1, 24}, {3, 24}, {4, 8}, {5, 16}, {7, 32}, {8, 64}, {11, 28} };
+        for (i = 0; i < sizeof VSIZES / sizeof VSIZES[0]; i++) {
+            volume("file", file, VSIZES[i][0], VSIZES[i][1] - 1);
+            volume("file", file, VSIZES[i][0], VSIZES[i][1]);
+        }
+        volume("file", file, 1, 18); volume("file", file, 1, 20); volume("file", file, 5, 12); volume("file", file, 5, 14);
+        volume("file", file, 0, 64); volume("file", file, 12, 64); volume("file", file, 13, 64); volume("file", file, 200, 64);
+    }
+    /* A read-only file's flush. */
+    {
+        HANDLE ro = file_at(L"a.txt", GENERIC_READ, 7, OPEN_EXISTING, 0);
+        flush("readonly", ro);
+        CloseHandle(ro);
+        ro = file_at(L"a.txt", FILE_READ_ATTRIBUTES, 7, OPEN_EXISTING, 0);
+        flush("readattributes", ro);
+        query("readattributes", ro, 14, 8); query("readattributes", ro, 9, 512); query("readattributes", ro, 5, 24);
+        CloseHandle(ro);
+    }
+    sets();
+    modes();
+    CloseHandle(file);
+    return 0;
+}

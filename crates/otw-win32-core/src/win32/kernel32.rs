@@ -753,6 +753,8 @@ fn dispatch_call(
                         // #1251.)
                         set_synchronous_nul(ctx, handle, args[5] & 0x4000_0000 == 0);
                     }
+                    // Its flags as FileModeInformation's bits (#1599).
+                    crate::win32::ntfile::query::note_mode(ctx, handle, Some(crate::win32::ntfile::query::mode_of_flags(args[5])));
                     trace_io(ctx, handle, format_args!("opened (access {access:#x}, share {share:#x}, disposition {disposition}, size {:?})", crt::file_size(ctx, handle)));
                     // CREATE_ALWAYS and OPEN_ALWAYS on a file that was
                     // there: ERROR_ALREADY_EXISTS (`delete1241.c`).

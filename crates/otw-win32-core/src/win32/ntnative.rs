@@ -22,7 +22,6 @@ const STATUS_ACCESS_DENIED: u32 = 0xC000_0022;
 const STATUS_OBJECT_NAME_NOT_FOUND: u32 = 0xC000_0034;
 const STATUS_NO_TOKEN: u32 = 0xC000_007C;
 const STATUS_NOT_IMPLEMENTED: u32 = 0xC000_0002;
-const STATUS_INVALID_INFO_CLASS: u32 = 0xC000_0003;
 
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
@@ -269,48 +268,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             done(registry_status(error))
         }
-        // (file, &io status, information, length, class): a rename (10,
-        // FILE_RENAME_INFORMATION) moves the file the handle was opened
-        // on; FILE_BASIC_INFORMATION (4) sets its times (#738); the rest
-        // is not done through here.
-        "NtSetInformationFile" => {
-            if p(4) == 4 {
-                if p(3) < 40 {
-                    return done(0xC000_0004); // STATUS_INFO_LENGTH_MISMATCH
-                }
-                return done(match crate::win32::kernel32::set_basic_information(ctx, memory, p(0), p(2)) {
-                    Ok(()) => STATUS_SUCCESS,
-                    Err(6) => STATUS_INVALID_HANDLE,
-                    Err(87) => STATUS_INVALID_PARAMETER,
-                    Err(_) => STATUS_ACCESS_DENIED,
-                });
-            }
-            if p(4) != 10 {
-                return done(STATUS_INVALID_INFO_CLASS);
-            }
-            let Some(from) = ctx.shared.borrow().file_paths.get(&p(0)).cloned() else {
-                return done(STATUS_INVALID_HANDLE);
-            };
-            // ReplaceIfExists, the root directory, the name's length, the name.
-            let replace = memory.read_bytes(p(2), 1).is_some_and(|b| b[0] != 0);
-            let length = memory.read_u32(p(2) + 2 * ptr).unwrap_or(0) as usize;
-            let units: Vec<u16> = memory.read_bytes(p(2) + 2 * ptr + 4, length.min(0x8000)).unwrap_or_default().chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
-            let native = String::from_utf16_lossy(&units);
-            let Some(to) = crate::win32::ntfile::win32_path(&native) else {
-                return done(STATUS_INVALID_PARAMETER);
-            };
-            let mut from_text = from.clone();
-            from_text.push(0);
-            // (UTF-8, whole: MoveFileExA takes OTW's own call's so, #706.)
-            let mut to_text = to.into_bytes();
-            to_text.push(0);
-            let block = ctx.shared.borrow_mut().heap.alloc((from_text.len() + to_text.len()) as u32).unwrap_or(0);
-            let _ = memory.write_bytes(block, &from_text);
-            let _ = memory.write_bytes(block + from_text.len() as u32, &to_text);
-            let moved = win32(ctx, memory, "KERNEL32.dll", "MoveFileExA", &[block, block + from_text.len() as u32, u32::from(replace)]) != 0;
-            free(ctx, block);
-            done(if moved { STATUS_SUCCESS } else { crate::win32::ntfile::status_of(last_error(ctx)) })
-        }
+        // (file, &io status, information, length, class): `ntfile::set`
+        // (a rename, a link, the times and attributes, the disposition, the
+        // position, the end, a pipe's modes, a completion port, #1599).
+        "NtSetInformationFile" => done(crate::win32::ntfile::set::set_information(ctx, memory, a)),
         // (process, &base, zero bits, &size, type, protection).
         "NtAllocateVirtualMemory" => {
             if p(0) != u32::MAX {

@@ -1,0 +1,276 @@
+//! NtSetInformationFile's classes, over KERNEL32's calls on a handle:
+//! FileBasicInformation (SetFileInformationByHandle's FileBasicInfo, #738),
+//! FileRenameInformation(Ex) (MoveFileEx), FileLinkInformation
+//! (CreateHardLink's: not supported), FileDispositionInformation(Ex) (FileDispositionInfo,
+//! #1241), FilePositionInformation, FileModeInformation,
+//! FileEndOfFileInformation (SetEndOfFile), FileAllocationInformation,
+//! FilePipeInformation (SetNamedPipeHandleState), FileCompletionInformation
+//! (CreateIoCompletionPort), FileIoCompletionNotificationInformation
+//! (SetFileCompletionNotificationModes) and FileValidDataLengthInformation,
+//! as measured on Windows (`scripts/windows-oracle/ntfile1599.c`, #1599):
+//! the class first (STATUS_INVALID_INFO_CLASS for one there is no set of),
+//! the length (STATUS_INFO_LENGTH_MISMATCH), the handle, then the right
+//! each class needs (STATUS_ACCESS_DENIED: the end of file and the
+//! allocation FILE_WRITE_DATA, the times and attributes
+//! FILE_WRITE_ATTRIBUTES, the disposition DELETE); a negative position, a
+//! mode bit that is not the handle's to set, the folder attribute on a
+//! file, a port bound already, a pipe mode on what is no pipe are
+//! STATUS_INVALID_PARAMETER. Only a name taken already
+//! (STATUS_OBJECT_NAME_COLLISION) is written in the IO_STATUS_BLOCK too.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use super::query::{handle_arg, kind_of, Kind, STATUS_ACCESS_DENIED, STATUS_INFO_LENGTH_MISMATCH, STATUS_INVALID_HANDLE, STATUS_INVALID_INFO_CLASS, STATUS_INVALID_PARAMETER};
+use crate::win32::{ApiContext, GuestMemory};
+
+const STATUS_PRIVILEGE_NOT_HELD: u32 = 0xC000_0061;
+const STATUS_OBJECT_NAME_COLLISION: u32 = 0xC000_0035;
+const STATUS_NOT_SUPPORTED: u32 = 0xC000_00BB;
+
+const FILE_WRITE_DATA: u32 = 0x2;
+const FILE_WRITE_ATTRIBUTES: u32 = 0x100;
+const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x10;
+
+/// The classes there is a set of and their fixed parts (`ptr` the
+/// pointer's width): a shorter buffer is STATUS_INFO_LENGTH_MISMATCH.
+pub(crate) fn fixed_length(class: u32, ptr: u32) -> Option<usize> {
+    let ptr = ptr as usize;
+    Some(match class {
+        4 => 40,
+        // ReplaceIfExists (or Flags), RootDirectory, FileNameLength,
+        // FileName[1].
+        10 | 11 | 65 => 2 * ptr + 4 + 2,
+        13 => 1,
+        14 | 19 | 20 | 39 => 8,
+        16 | 41 | 64 => 4,
+        23 => 8,
+        30 => 2 * ptr,
+        _ => return None,
+    })
+}
+
+/// NtSetInformationFile(file, &io status, information, length, class).
+pub(crate) fn set_information(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> u32 {
+    let p = |i: usize| a.get(i).copied().unwrap_or(0) as u32;
+    let (status_at, info, length, class) = (p(1), p(2), p(3) as usize, p(4));
+    let ptr = memory.ptr_size();
+    let Some(fixed) = fixed_length(class, ptr) else {
+        return STATUS_INVALID_INFO_CLASS;
+    };
+    if length < fixed {
+        return STATUS_INFO_LENGTH_MISMATCH;
+    }
+    let Some(handle) = handle_arg(ctx, a.first().copied().unwrap_or(0)) else {
+        return STATUS_INVALID_HANDLE;
+    };
+    let kind = match kind_of(ctx, handle) {
+        Ok(kind) => kind,
+        Err(status) => return status,
+    };
+    let (status, written) = match set(ctx, memory, handle, kind, info, length, class) {
+        Ok(()) => (0, true),
+        Err(status) => (status, status == STATUS_OBJECT_NAME_COLLISION),
+    };
+    if written && status_at != 0 {
+        super::query::write_io_status(memory, status_at, status, 0);
+    }
+    status
+}
+
+fn win32(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> u32 {
+    super::win32(ctx, memory, name, args)
+}
+
+fn kernel(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> u32 {
+    super::kernel(ctx, memory, name, args)
+}
+
+/// A scratch block of `size` bytes in the process's heap.
+fn scratch(ctx: &ApiContext, size: u32) -> u32 {
+    ctx.shared.borrow_mut().heap.alloc(size).unwrap_or(0)
+}
+
+fn free(ctx: &ApiContext, at: u32) {
+    ctx.shared.borrow_mut().heap.free(at);
+}
+
+fn last_status(ctx: &ApiContext) -> u32 {
+    super::status_of(ctx.shared.borrow().last_error)
+}
+
+fn denies(ctx: &ApiContext, handle: u32, rights: u32) -> bool {
+    crate::win32::sync::access::file_denies(ctx, handle, rights)
+}
+
+fn set(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, kind: Kind, info: u32, length: usize, class: u32) -> Result<(), u32> {
+    let ptr = memory.ptr_size();
+    let disk = kind.on_disk();
+    match class {
+        4 if disk => {
+            let attributes = memory.read_u32(info + 32).unwrap_or(0);
+            if kind == Kind::File && attributes & FILE_ATTRIBUTE_DIRECTORY != 0 {
+                return Err(STATUS_INVALID_PARAMETER);
+            }
+            if denies(ctx, handle, FILE_WRITE_ATTRIBUTES) {
+                return Err(STATUS_ACCESS_DENIED);
+            }
+            crate::win32::kernel32::set_basic_information(ctx, memory, handle, info).map_err(|code| match code {
+                6 => STATUS_INVALID_HANDLE,
+                87 => STATUS_INVALID_PARAMETER,
+                _ => STATUS_ACCESS_DENIED,
+            })
+        }
+        10 | 11 | 65 if disk => {
+            let replace = if class == 65 { memory.read_u32(info).unwrap_or(0) & 1 != 0 } else { memory.read_bytes(info, 1).is_some_and(|b| b[0] != 0) };
+            let name_length = memory.read_u32(info + 2 * ptr).unwrap_or(0) as usize;
+            if 2 * ptr as usize + 4 + name_length > length {
+                return Err(STATUS_INVALID_PARAMETER);
+            }
+            let units: Vec<u16> = memory.read_bytes(info + 2 * ptr + 4, name_length.min(0x8000)).unwrap_or_default().chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+            let native = String::from_utf16_lossy(&units);
+            let to = super::win32_path(&native).ok_or(STATUS_INVALID_PARAMETER)?;
+            if class == 11 { link(ctx, memory, handle, &to, replace) } else { rename(ctx, memory, handle, &to, replace) }
+        }
+        13 | 64 if disk => {
+            let delete = if class == 64 { memory.read_u32(info).unwrap_or(0) & 1 != 0 } else { memory.read_bytes(info, 1).is_some_and(|b| b[0] != 0) };
+            let pid = ctx.shared.borrow().pid;
+            match crate::win32::shares::with(|s| s.set_disposition((pid, handle), delete)) {
+                Some(Err(_)) => Err(STATUS_ACCESS_DENIED),
+                _ => Ok(()),
+            }
+        }
+        14 => {
+            let offset = memory.read_u64(info).unwrap_or(0);
+            if (offset as i64) < 0 {
+                return Err(STATUS_INVALID_PARAMETER);
+            }
+            super::query::set_position(ctx, handle, kind, offset);
+            Ok(())
+        }
+        16 => match super::query::set_mode(ctx, handle, kind, memory.read_u32(info).unwrap_or(0)) {
+            0 => Ok(()),
+            status => Err(status),
+        },
+        // The end of the file (SetEndOfFile's); an allocation leaves it
+        // where it is.
+        19 | 20 if kind == Kind::File => {
+            if denies(ctx, handle, FILE_WRITE_DATA) {
+                return Err(STATUS_ACCESS_DENIED);
+            }
+            if class == 19 {
+                return Ok(());
+            }
+            let size = memory.read_u64(info).unwrap_or(0);
+            let done = ctx.shared.borrow().files.get(&handle).is_some_and(|file| file.set_len(size).is_ok());
+            crate::win32::kernel32::after_handle_write(ctx, handle);
+            if done { Ok(()) } else { Err(STATUS_ACCESS_DENIED) }
+        }
+        // (ReadMode, CompletionMode): SetNamedPipeHandleState's
+        // PIPE_READMODE_MESSAGE and PIPE_NOWAIT.
+        23 if matches!(kind, Kind::Pipe { .. }) => {
+            let read = memory.read_u32(info).unwrap_or(0);
+            let completion = memory.read_u32(info + 4).unwrap_or(0);
+            if read > 1 || completion > 1 {
+                return Err(STATUS_INVALID_PARAMETER);
+            }
+            let at = scratch(ctx, 4);
+            let _ = memory.write_u32(at, read << 1 | completion);
+            let set = kernel(ctx, memory, "SetNamedPipeHandleState", &[handle, at, 0, 0]) != 0;
+            free(ctx, at);
+            if set { Ok(()) } else { Err(STATUS_INVALID_PARAMETER) }
+        }
+        // (Port, Key): CreateIoCompletionPort; no port, or one bound
+        // already, STATUS_INVALID_PARAMETER.
+        30 => {
+            let port = memory.read_ptr(info).unwrap_or(0) as u32;
+            let key = memory.read_ptr(info + ptr).unwrap_or(0) as u32;
+            if port == 0 {
+                return Err(STATUS_INVALID_PARAMETER);
+            }
+            if kernel(ctx, memory, "CreateIoCompletionPort", &[handle, port, key, 0]) != 0 {
+                return Ok(());
+            }
+            Err(if ctx.shared.borrow().last_error == 6 { STATUS_INVALID_HANDLE } else { STATUS_INVALID_PARAMETER })
+        }
+        // FILE_SKIP_COMPLETION_PORT_ON_SUCCESS and the other bits:
+        // SetFileCompletionNotificationModes' (a handle without
+        // overlapped I/O refused).
+        41 => {
+            let modes = memory.read_u32(info).unwrap_or(0) & 0x3;
+            if kernel(ctx, memory, "SetFileCompletionNotificationModes", &[handle, modes]) != 0 { Ok(()) } else { Err(STATUS_INVALID_PARAMETER) }
+        }
+        // SE_MANAGE_VOLUME_NAME is no program's.
+        39 if disk => Err(STATUS_PRIVILEGE_NOT_HELD),
+        _ => Err(STATUS_INVALID_PARAMETER),
+    }
+}
+
+/// The guest path the handle was opened by.
+fn path_of(ctx: &ApiContext, handle: u32) -> Result<Vec<u8>, u32> {
+    ctx.shared.borrow().file_paths.get(&handle).cloned().ok_or(STATUS_INVALID_HANDLE)
+}
+
+/// Whether guest paths `a` and `b` are one file (two of its names).
+fn same_file(ctx: &ApiContext, a: &[u8], b: &[u8]) -> bool {
+    let id = |path: &[u8]| {
+        let host = crate::win32::crt::host_path(&crate::win32::crt::absolute(ctx, path))?;
+        crate::win32::shares::identity(&std::fs::metadata(host).ok()?)
+    };
+    matches!((id(a), id(b)), (Some(x), Some(y)) if x == y)
+}
+
+/// FileRenameInformation(Ex): MoveFileEx of the file the handle was
+/// opened by (onto another of its own names, that name goes); the handle
+/// names the new path afterwards.
+fn rename(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, to: &str, replace: bool) -> Result<(), u32> {
+    let from = path_of(ctx, handle)?;
+    let own_name = same_file(ctx, &from, to.as_bytes()) && !crate::win32::crt::absolute(ctx, &from).eq_ignore_ascii_case(&crate::win32::crt::absolute(ctx, to.as_bytes()));
+    if own_name {
+        // Onto another of its names: the name it had goes (a host's
+        // rename would leave both).
+        let host = crate::win32::crt::host_path(&crate::win32::crt::absolute(ctx, &from)).ok_or(STATUS_INVALID_PARAMETER)?;
+        let target = crate::win32::crt::host_path(&crate::win32::crt::absolute(ctx, to.as_bytes())).ok_or(STATUS_INVALID_PARAMETER)?;
+        crate::win32::slow::io(ctx, || std::fs::remove_file(&host)).map_err(|_| STATUS_ACCESS_DENIED)?;
+        // (Its handles and locks are on the name left, as MoveFileEx's.)
+        let (from_key, to_key) = (host.to_string_lossy().into_owned(), target.to_string_lossy().into_owned());
+        let moved = crate::win32::shares::File::of(&from_key);
+        crate::win32::shares::with(|s| s.rename(&moved, &to_key));
+        crate::win32::locks::with(|l| l.rename(&moved.key, &to_key));
+        ctx.shared.borrow_mut().file_paths.insert(handle, to.as_bytes().to_vec());
+        return Ok(());
+    }
+    // (UTF-8, whole: MoveFileExA takes OTW's own call's so, #706.)
+    let from_text = [from.as_slice(), &[0]].concat();
+    let to_text = [to.as_bytes(), &[0]].concat();
+    let block = scratch(ctx, (from_text.len() + to_text.len()) as u32);
+    let at_to = block + from_text.len() as u32;
+    let _ = memory.write_bytes(block, &from_text);
+    let _ = memory.write_bytes(at_to, &to_text);
+    let moved = win32(ctx, memory, "MoveFileExA", &[block, at_to, u32::from(replace)]) != 0;
+    free(ctx, block);
+    if !moved {
+        return Err(last_status(ctx));
+    }
+    ctx.shared.borrow_mut().file_paths.insert(handle, to.as_bytes().to_vec());
+    Ok(())
+}
+
+/// FileLinkInformation: a name taken already is
+/// STATUS_OBJECT_NAME_COLLISION (without ReplaceIfExists); otherwise
+/// CreateHardLink's answer, which makes no links in OTW
+/// (ERROR_NOT_SUPPORTED: STATUS_NOT_SUPPORTED).
+fn link(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, to: &str, replace: bool) -> Result<(), u32> {
+    path_of(ctx, handle)?;
+    let target: Vec<u8> = to.encode_utf16().chain([0]).flat_map(|u| u.to_le_bytes()).collect();
+    let at = scratch(ctx, target.len() as u32);
+    let _ = memory.write_bytes(at, &target);
+    let exists = win32(ctx, memory, "GetFileAttributesW", &[at]) != u32::MAX;
+    free(ctx, at);
+    if exists && !replace {
+        return Err(STATUS_OBJECT_NAME_COLLISION);
+    }
+    Err(STATUS_NOT_SUPPORTED)
+}

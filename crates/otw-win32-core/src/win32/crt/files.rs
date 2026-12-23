@@ -381,6 +381,7 @@ pub fn close_file(ctx: &ApiContext, handle: u32) -> bool {
     crate::win32::kernel32::set_bound_nul(ctx, handle, false);
     crate::win32::kernel32::forget_moved_bytes(ctx, handle);
     crate::win32::kernel32::set_overlapped_file(ctx, handle, false);
+    crate::win32::ntfile::query::note_mode(ctx, handle, None);
     crate::win32::kernel32::forget_file_port(ctx, handle);
     ctx.shared.borrow_mut().file_paths.remove(&handle);
     crate::win32::handle_values::closed(ctx, handle);
@@ -401,6 +402,7 @@ fn close_file_object(ctx: &ApiContext, handle: u32) -> bool {
             crate::win32::kernel32::release_kept_times(ctx, handle, &file);
             crate::win32::kernel32::forget_moved_bytes(ctx, handle);
             crate::win32::kernel32::set_overlapped_file(ctx, handle, false);
+            crate::win32::ntfile::query::note_mode(ctx, handle, None);
             crate::win32::kernel32::forget_file_port(ctx, handle);
             drop_file(ctx, file);
             // A file on a share: what the handle wrote goes back (#479).

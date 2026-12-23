@@ -1,0 +1,531 @@
+pointer 4, Zw same 1
+console attached
+q file 4 4096: status 0 io 0 info 0x28 times cawh attributes 0x20
+q file 5 4096: status 0 io 0 info 0x18 alloc 16 eof 10 links 1 delete 0 dir 0
+q file 6 4096: status 0 io 0 info 0x8 index set
+q file 7 4096: status 0 io 0 info 0x4 value 0
+q file 8 4096: status 0 io 0 info 0x4 value 0x12019f
+q file 9 4096: status 0 io 0 info 0x6a length 102 name "<T>\a.txt"
+q file 14 4096: status 0 io 0 info 0x8 offset 4
+q file 16 4096: status 0 io 0 info 0x4 value 0x20
+q file 17 4096: status 0 io 0 info 0x4 value 0x1
+q file 18 4096: status 0 io 0 info 0xca attributes 0x20 alloc 16 eof 10 links 1 delete 0 dir 0 index set ea 0 access 0x12019f offset 4 mode 0x20 align 0x1 length 102 name "<T>\a.txt"
+q file 22 4096: status 0 io 0 info 0x26 [next 0 size 10 alloc 16 name "::$DATA"]
+q file 23 4096: status 0xc000000d io 0xc000000d info 0
+q file 24 4096: status 0xc000000d io 0xc000000d info 0
+q file 34 4096: status 0 io 0 info 0x38 times cawh alloc 16 eof 10 attributes 0x20
+q file 35 4096: status 0 io 0 info 0x8 attributes 0x20 tag 0
+q file 43 4096: status 0 io 0 info 0x4 value 0x2
+q file 47 4096: status 0 io 0 info 0x8 count 0 mine 0
+q file 48 4096: status 0 io 0 info 0x6a length 102 name "<T>\a.txt"
+q file 51 4096: status 0 io 0 info 0x1 remote 0
+q file 54 4096: status 0 io 0 info 0xc accessible 1 total 1 delete 0 dir 0
+q file 59 4096: status 0 io 0 info 0x18 serial set id set
+q file 68 4096: status 0 io 0 info 0x48 id set times cawh alloc 16 eof 10 attributes 0x20 tag 0 links 1 access 0x1f01ff
+q file 71 4096: status 0 io 0 info 0x4 value 0
+v file 1 4096: status 0 io 0 info 0x20 time set serial set labellen 14 objects 1
+v file 2 4096: status 0xc0000003 io 0x1111 info 0x2222
+v file 3 4096: status 0 io 0 info 0x18 total set avail set sectors 8 bytes 512
+v file 4 4096: status 0 io 0 info 0x8 type 0x7 characteristics 0x20020
+v file 5 4096: status 0 io 0 info 0x14 attributes 0x3e72eff maxname 255 length 8 name "NTFS"
+v file 6 4096: status 0 io 0 info 0x30
+v file 7 4096: status 0 io 0 info 0x20 total set caller set actual set sectors 8 bytes 512
+v file 8 4096: status 0 io 0 info 0x40 id set
+v file 9 4096: status 0xc000000d io 0x1111 info 0x2222
+v file 10 4096: status 0xc000000d io 0x1111 info 0x2222
+v file 11 4096: status 0 io 0 info 0x1c logical 512 atomic 4096 perf 4096 fsatomic 4096 flags 0xb sector 0 partition 0
+f file: status 0 io 0 info 0
+q dir 4 4096: status 0 io 0 info 0x28 times cawh attributes 0x10
+q dir 5 4096: status 0 io 0 info 0x18 alloc 0 eof 0 links 1 delete 0 dir 1
+q dir 6 4096: status 0 io 0 info 0x8 index set
+q dir 7 4096: status 0 io 0 info 0x4 value 0
+q dir 8 4096: status 0 io 0 info 0x4 value 0x120089
+q dir 9 4096: status 0 io 0 info 0x5e length 90 name "<T>"
+q dir 14 4096: status 0 io 0 info 0x8 offset 0
+q dir 16 4096: status 0 io 0 info 0x4 value 0x20
+q dir 17 4096: status 0 io 0 info 0x4 value 0x1
+q dir 18 4096: status 0 io 0 info 0xbe attributes 0x10 alloc 0 eof 0 links 1 delete 0 dir 1 index set ea 0 access 0x120089 offset 0 mode 0x20 align 0x1 length 90 name "<T>"
+q dir 22 4096: status 0 io 0 info 0
+q dir 23 4096: status 0xc000000d io 0xc000000d info 0
+q dir 24 4096: status 0xc000000d io 0xc000000d info 0
+q dir 34 4096: status 0 io 0 info 0x38 times cawh alloc 0 eof 0 attributes 0x10
+q dir 35 4096: status 0 io 0 info 0x8 attributes 0x10 tag 0
+q dir 43 4096: status 0 io 0 info 0x4 value 0x2
+q dir 47 4096: status 0 io 0 info 0x8 count 0 mine 0
+q dir 48 4096: status 0 io 0 info 0x5e length 90 name "<T>"
+q dir 51 4096: status 0 io 0 info 0x1 remote 0
+q dir 54 4096: status 0 io 0 info 0xc accessible 1 total 1 delete 0 dir 1
+q dir 59 4096: status 0 io 0 info 0x18 serial set id set
+q dir 68 4096: status 0 io 0 info 0x48 id set times cawh alloc 0 eof 0 attributes 0x10 tag 0 links 1 access 0x1f01ff
+q dir 71 4096: status 0 io 0 info 0x4 value 0
+v dir 1 4096: status 0 io 0 info 0x20 time set serial set labellen 14 objects 1
+v dir 2 4096: status 0xc0000003 io 0x1111 info 0x2222
+v dir 3 4096: status 0 io 0 info 0x18 total set avail set sectors 8 bytes 512
+v dir 4 4096: status 0 io 0 info 0x8 type 0x7 characteristics 0x20020
+v dir 5 4096: status 0 io 0 info 0x14 attributes 0x3e72eff maxname 255 length 8 name "NTFS"
+v dir 6 4096: status 0 io 0 info 0x30
+v dir 7 4096: status 0 io 0 info 0x20 total set caller set actual set sectors 8 bytes 512
+v dir 8 4096: status 0 io 0 info 0x40 id set
+v dir 9 4096: status 0xc000000d io 0x1111 info 0x2222
+v dir 10 4096: status 0xc000000d io 0x1111 info 0x2222
+v dir 11 4096: status 0 io 0 info 0x1c logical 512 atomic 4096 perf 4096 fsatomic 4096 flags 0xb sector 0 partition 0
+f dir: status 0xc0000022 io 0x1111 info 0x2222
+q npsrv 4 4096: status 0 io 0 info 0x28 times ---- attributes 0x80
+q npsrv 5 4096: status 0 io 0 info 0x18 alloc 6144 eof 5 links 1 delete 1 dir 0
+q npsrv 6 4096: status 0 io 0 info 0x8 index set
+q npsrv 7 4096: status 0 io 0 info 0x4 value 0
+q npsrv 8 4096: status 0 io 0 info 0x4 value 0x12019f
+q npsrv 9 4096: status 0 io 0 info 0x14 length 16 name "\ntf1599"
+q npsrv 14 4096: status 0 io 0 info 0x8 offset 0
+q npsrv 16 4096: status 0 io 0 info 0x4 value 0x20
+q npsrv 17 4096: status 0 io 0 info 0x4 value 0
+q npsrv 18 4096: status 0 io 0 info 0x74 attributes 0x80 alloc 6144 eof 5 links 1 delete 1 dir 0 index set ea 0 access 0x12019f offset 5 mode 0x20 align 0 length 16 name "\ntf1599"
+q npsrv 22 4096: status 0xc000000d io 0x1111 info 0x2222
+q npsrv 23 4096: status 0 io 0 info 0x8 read 1 completion 0
+q npsrv 24 4096: status 0 io 0 info 0x28 type 1 config 2 max 3 cur 1 inq 2048 avail 5 outq 4096 wquota 4096 state 3 end 1
+q npsrv 34 4096: status 0xc000000d io 0x1111 info 0x2222
+q npsrv 35 4096: status 0xc000000d io 0x1111 info 0x2222
+q npsrv 43 4096: status 0 io 0 info 0x4 value 0x2
+q npsrv 47 4096: status 0 io 0 info 0x10 count 1 mine 1
+q npsrv 48 4096: status 0xc000000d io 0x1111 info 0x2222
+q npsrv 51 4096: status 0 io 0 info 0x1 remote 0
+q npsrv 54 4096: status 0xc000000d io 0x1111 info 0x2222
+q npsrv 59 4096: status 0xc000000d io 0x1111 info 0x2222
+q npsrv 68 4096: status 0xc000000d io 0x1111 info 0x2222
+q npsrv 71 4096: status 0xc000000d io 0x1111 info 0x2222
+v npsrv 1 4096: status 0 io 0 info 0x24 time 0 serial 0 labellen 18 objects 0
+v npsrv 2 4096: status 0xc0000003 io 0x1111 info 0x2222
+v npsrv 3 4096: status 0 io 0 info 0x18 total 0 avail 0 sectors 1 bytes 1
+v npsrv 4 4096: status 0 io 0 info 0x8 type 0x11 characteristics 0x20000
+v npsrv 5 4096: status 0 io 0 info 0x14 attributes 0x2 maxname 4294967295 length 8 name "NPFS"
+v npsrv 6 4096: status 0xc00000bb io 0x1111 info 0x2222
+v npsrv 7 4096: status 0 io 0 info 0x20 total 0 caller 0 actual 0 sectors 0 bytes 0
+v npsrv 8 4096: status 0xc00000bb io 0x1111 info 0x2222
+v npsrv 9 4096: status 0xc000000d io 0x1111 info 0x2222
+v npsrv 10 4096: status 0xc00000bb io 0x1111 info 0x2222
+v npsrv 11 4096: status 0xc00000bb io 0x1111 info 0x2222
+f npsrv: status 0 io 0 info 0
+q npcli 4 4096: status 0 io 0 info 0x28 times ---- attributes 0x80
+q npcli 5 4096: status 0 io 0 info 0x18 alloc 6144 eof 0 links 1 delete 1 dir 0
+q npcli 6 4096: status 0 io 0 info 0x8 index set
+q npcli 7 4096: status 0 io 0 info 0x4 value 0
+q npcli 8 4096: status 0 io 0 info 0x4 value 0x12019f
+q npcli 9 4096: status 0 io 0 info 0x14 length 16 name "\ntf1599"
+q npcli 14 4096: status 0 io 0 info 0x8 offset 0
+q npcli 16 4096: status 0 io 0 info 0x4 value 0x20
+q npcli 17 4096: status 0 io 0 info 0x4 value 0
+q npcli 18 4096: status 0 io 0 info 0x74 attributes 0x80 alloc 6144 eof 0 links 1 delete 1 dir 0 index set ea 0 access 0x12019f offset 0 mode 0x20 align 0 length 16 name "\ntf1599"
+q npcli 22 4096: status 0xc000000d io 0x1111 info 0x2222
+q npcli 23 4096: status 0 io 0 info 0x8 read 0 completion 0
+q npcli 24 4096: status 0 io 0 info 0x28 type 1 config 2 max 3 cur 1 inq 2048 avail 0 outq 4096 wquota 2043 state 3 end 0
+q npcli 34 4096: status 0xc000000d io 0x1111 info 0x2222
+q npcli 35 4096: status 0xc000000d io 0x1111 info 0x2222
+q npcli 43 4096: status 0 io 0 info 0x4 value 0x2
+q npcli 47 4096: status 0 io 0 info 0x10 count 1 mine 1
+q npcli 48 4096: status 0xc000000d io 0x1111 info 0x2222
+q npcli 51 4096: status 0 io 0 info 0x1 remote 0
+q npcli 54 4096: status 0xc000000d io 0x1111 info 0x2222
+q npcli 59 4096: status 0xc000000d io 0x1111 info 0x2222
+q npcli 68 4096: status 0xc000000d io 0x1111 info 0x2222
+q npcli 71 4096: status 0xc000000d io 0x1111 info 0x2222
+v npcli 1 4096: status 0 io 0 info 0x24 time 0 serial 0 labellen 18 objects 0
+v npcli 2 4096: status 0xc0000003 io 0x1111 info 0x2222
+v npcli 3 4096: status 0 io 0 info 0x18 total 0 avail 0 sectors 1 bytes 1
+v npcli 4 4096: status 0 io 0 info 0x8 type 0x11 characteristics 0x20000
+v npcli 5 4096: status 0 io 0 info 0x14 attributes 0x2 maxname 4294967295 length 8 name "NPFS"
+v npcli 6 4096: status 0xc00000bb io 0x1111 info 0x2222
+v npcli 7 4096: status 0 io 0 info 0x20 total 0 caller 0 actual 0 sectors 0 bytes 0
+v npcli 8 4096: status 0xc00000bb io 0x1111 info 0x2222
+v npcli 9 4096: status 0xc000000d io 0x1111 info 0x2222
+v npcli 10 4096: status 0xc00000bb io 0x1111 info 0x2222
+v npcli 11 4096: status 0xc00000bb io 0x1111 info 0x2222
+f npcli: waits
+q anonr 4 4096: status 0 io 0 info 0x28 times ---- attributes 0x80
+q anonr 5 4096: status 0 io 0 info 0x18 alloc 8192 eof 3 links 1 delete 1 dir 0
+q anonr 6 4096: status 0 io 0 info 0x8 index set
+q anonr 7 4096: status 0 io 0 info 0x4 value 0
+q anonr 8 4096: status 0 io 0 info 0x4 value 0x120189
+q anonr 9 4096: status 0 io 0 info 0x4 length 0 name ""
+q anonr 14 4096: status 0 io 0 info 0x8 offset 0
+q anonr 16 4096: status 0 io 0 info 0x4 value 0x20
+q anonr 17 4096: status 0 io 0 info 0x4 value 0
+q anonr 18 4096: status 0 io 0 info 0x64 attributes 0x80 alloc 8192 eof 3 links 1 delete 1 dir 0 index set ea 0 access 0x120189 offset 3 mode 0x20 align 0 length 0 name ""
+q anonr 22 4096: status 0xc000000d io 0x1111 info 0x2222
+q anonr 23 4096: status 0 io 0 info 0x8 read 0 completion 0
+q anonr 24 4096: status 0 io 0 info 0x28 type 0 config 2 max 1 cur 1 inq 4096 avail 3 outq 4096 wquota 4096 state 3 end 1
+q anonr 34 4096: status 0xc000000d io 0x1111 info 0x2222
+q anonr 35 4096: status 0xc000000d io 0x1111 info 0x2222
+q anonr 43 4096: status 0 io 0 info 0x4 value 0x2
+q anonr 47 4096: status 0 io 0 info 0x10 count 1 mine 1
+q anonr 48 4096: status 0xc000000d io 0x1111 info 0x2222
+q anonr 51 4096: status 0 io 0 info 0x1 remote 0
+q anonr 54 4096: status 0xc000000d io 0x1111 info 0x2222
+q anonr 59 4096: status 0xc000000d io 0x1111 info 0x2222
+q anonr 68 4096: status 0xc000000d io 0x1111 info 0x2222
+q anonr 71 4096: status 0xc000000d io 0x1111 info 0x2222
+v anonr 1 4096: status 0 io 0 info 0x24 time 0 serial 0 labellen 18 objects 0
+v anonr 2 4096: status 0xc0000003 io 0x1111 info 0x2222
+v anonr 3 4096: status 0 io 0 info 0x18 total 0 avail 0 sectors 1 bytes 1
+v anonr 4 4096: status 0 io 0 info 0x8 type 0x11 characteristics 0x20000
+v anonr 5 4096: status 0 io 0 info 0x14 attributes 0x2 maxname 4294967295 length 8 name "NPFS"
+v anonr 6 4096: status 0xc00000bb io 0x1111 info 0x2222
+v anonr 7 4096: status 0 io 0 info 0x20 total 0 caller 0 actual 0 sectors 0 bytes 0
+v anonr 8 4096: status 0xc00000bb io 0x1111 info 0x2222
+v anonr 9 4096: status 0xc000000d io 0x1111 info 0x2222
+v anonr 10 4096: status 0xc00000bb io 0x1111 info 0x2222
+v anonr 11 4096: status 0xc00000bb io 0x1111 info 0x2222
+f anonr: status 0xc0000022 io 0x1111 info 0x2222
+q anonw 4 4096: status 0 io 0 info 0x28 times ---- attributes 0x80
+q anonw 5 4096: status 0 io 0 info 0x18 alloc 8192 eof 0 links 1 delete 1 dir 0
+q anonw 6 4096: status 0 io 0 info 0x8 index set
+q anonw 7 4096: status 0 io 0 info 0x4 value 0
+q anonw 8 4096: status 0 io 0 info 0x4 value 0x120196
+q anonw 9 4096: status 0 io 0 info 0x4 length 0 name ""
+q anonw 14 4096: status 0 io 0 info 0x8 offset 0
+q anonw 16 4096: status 0 io 0 info 0x4 value 0x20
+q anonw 17 4096: status 0 io 0 info 0x4 value 0
+q anonw 18 4096: status 0 io 0 info 0x64 attributes 0x80 alloc 8192 eof 0 links 1 delete 1 dir 0 index set ea 0 access 0x120196 offset 0 mode 0x20 align 0 length 0 name ""
+q anonw 22 4096: status 0xc000000d io 0x1111 info 0x2222
+q anonw 23 4096: status 0 io 0 info 0x8 read 0 completion 0
+q anonw 24 4096: status 0 io 0 info 0x28 type 0 config 2 max 1 cur 1 inq 4096 avail 0 outq 4096 wquota 4093 state 3 end 0
+q anonw 34 4096: status 0xc000000d io 0x1111 info 0x2222
+q anonw 35 4096: status 0xc000000d io 0x1111 info 0x2222
+q anonw 43 4096: status 0xc0000022 io 0x1111 info 0x2222
+q anonw 47 4096: status 0 io 0 info 0x10 count 1 mine 1
+q anonw 48 4096: status 0xc000000d io 0x1111 info 0x2222
+q anonw 51 4096: status 0 io 0 info 0x1 remote 0
+q anonw 54 4096: status 0xc000000d io 0x1111 info 0x2222
+q anonw 59 4096: status 0xc000000d io 0x1111 info 0x2222
+q anonw 68 4096: status 0xc000000d io 0x1111 info 0x2222
+q anonw 71 4096: status 0xc000000d io 0x1111 info 0x2222
+v anonw 1 4096: status 0 io 0 info 0x24 time 0 serial 0 labellen 18 objects 0
+v anonw 2 4096: status 0xc0000003 io 0x1111 info 0x2222
+v anonw 3 4096: status 0 io 0 info 0x18 total 0 avail 0 sectors 1 bytes 1
+v anonw 4 4096: status 0 io 0 info 0x8 type 0x11 characteristics 0x20000
+v anonw 5 4096: status 0 io 0 info 0x14 attributes 0x2 maxname 4294967295 length 8 name "NPFS"
+v anonw 6 4096: status 0xc0000022 io 0x1111 info 0x2222
+v anonw 7 4096: status 0 io 0 info 0x20 total 0 caller 0 actual 0 sectors 0 bytes 0
+v anonw 8 4096: status 0xc00000bb io 0x1111 info 0x2222
+v anonw 9 4096: status 0xc000000d io 0x1111 info 0x2222
+v anonw 10 4096: status 0xc00000bb io 0x1111 info 0x2222
+v anonw 11 4096: status 0xc00000bb io 0x1111 info 0x2222
+f anonw: waits
+q conin 4 4096: status 0xc0000010 io 0x1111 info 0x2222
+q conin 5 4096: status 0xc0000010 io 0x1111 info 0x2222
+q conin 6 4096: status 0xc0000010 io 0x1111 info 0x2222
+q conin 7 4096: status 0xc0000010 io 0x1111 info 0x2222
+q conin 8 4096: status 0 io 0 info 0x4 value 0x12019f
+q conin 9 4096: status 0xc0000010 io 0x1111 info 0x2222
+q conin 14 4096: status 0 io 0 info 0x8 offset 0
+q conin 16 4096: status 0 io 0 info 0x4 value 0x20
+q conin 17 4096: status 0 io 0 info 0x4 value 0
+q conin 18 4096: status 0xc0000010 io 0x1111 info 0x2222
+q conin 22 4096: status 0xc0000010 io 0x1111 info 0x2222
+q conin 23 4096: status 0xc0000010 io 0x1111 info 0x2222
+q conin 24 4096: status 0xc0000010 io 0x1111 info 0x2222
+q conin 34 4096: status 0xc0000010 io 0x1111 info 0x2222
+q conin 35 4096: status 0xc0000010 io 0x1111 info 0x2222
+q conin 43 4096: status 0 io 0 info 0x4 value 0x2
+q conin 47 4096: status 0 io 0 info 0x8 count 0 mine 0
+q conin 48 4096: status 0xc0000010 io 0x1111 info 0x2222
+q conin 51 4096: status 0 io 0 info 0x1 remote 0
+q conin 54 4096: status 0xc0000010 io 0x1111 info 0x2222
+q conin 59 4096: status 0xc0000010 io 0x1111 info 0x2222
+q conin 68 4096: status 0xc0000010 io 0x1111 info 0x2222
+q conin 71 4096: status 0xc0000010 io 0x1111 info 0x2222
+v conin 1 4096: status 0xc0000010 io 0x1111 info 0x2222
+v conin 2 4096: status 0xc0000003 io 0x1111 info 0x2222
+v conin 3 4096: status 0xc0000010 io 0x1111 info 0x2222
+v conin 4 4096: status 0 io 0 info 0x8 type 0x50 characteristics 0x20000
+v conin 5 4096: status 0xc0000010 io 0x1111 info 0x2222
+v conin 6 4096: status 0xc0000010 io 0x1111 info 0x2222
+v conin 7 4096: status 0xc0000010 io 0x1111 info 0x2222
+v conin 8 4096: status 0xc0000010 io 0x1111 info 0x2222
+v conin 9 4096: status 0xc000000d io 0x1111 info 0x2222
+v conin 10 4096: status 0xc0000010 io 0x1111 info 0x2222
+v conin 11 4096: status 0xc0000010 io 0x1111 info 0x2222
+f conin: status 0 io 0 info 0
+q conout 4 4096: status 0xc0000010 io 0x1111 info 0x2222
+q conout 5 4096: status 0xc0000010 io 0x1111 info 0x2222
+q conout 6 4096: status 0xc0000010 io 0x1111 info 0x2222
+q conout 7 4096: status 0xc0000010 io 0x1111 info 0x2222
+q conout 8 4096: status 0 io 0 info 0x4 value 0x12019f
+q conout 9 4096: status 0xc0000010 io 0x1111 info 0x2222
+q conout 14 4096: status 0 io 0 info 0x8 offset 0
+q conout 16 4096: status 0 io 0 info 0x4 value 0x20
+q conout 17 4096: status 0 io 0 info 0x4 value 0
+q conout 18 4096: status 0xc0000010 io 0x1111 info 0x2222
+q conout 22 4096: status 0xc0000010 io 0x1111 info 0x2222
+q conout 23 4096: status 0xc0000010 io 0x1111 info 0x2222
+q conout 24 4096: status 0xc0000010 io 0x1111 info 0x2222
+q conout 34 4096: status 0xc0000010 io 0x1111 info 0x2222
+q conout 35 4096: status 0xc0000010 io 0x1111 info 0x2222
+q conout 43 4096: status 0 io 0 info 0x4 value 0x2
+q conout 47 4096: status 0 io 0 info 0x8 count 0 mine 0
+q conout 48 4096: status 0xc0000010 io 0x1111 info 0x2222
+q conout 51 4096: status 0 io 0 info 0x1 remote 0
+q conout 54 4096: status 0xc0000010 io 0x1111 info 0x2222
+q conout 59 4096: status 0xc0000010 io 0x1111 info 0x2222
+q conout 68 4096: status 0xc0000010 io 0x1111 info 0x2222
+q conout 71 4096: status 0xc0000010 io 0x1111 info 0x2222
+v conout 1 4096: status 0xc0000010 io 0x1111 info 0x2222
+v conout 2 4096: status 0xc0000003 io 0x1111 info 0x2222
+v conout 3 4096: status 0xc0000010 io 0x1111 info 0x2222
+v conout 4 4096: status 0 io 0 info 0x8 type 0x50 characteristics 0x20000
+v conout 5 4096: status 0xc0000010 io 0x1111 info 0x2222
+v conout 6 4096: status 0xc0000010 io 0x1111 info 0x2222
+v conout 7 4096: status 0xc0000010 io 0x1111 info 0x2222
+v conout 8 4096: status 0xc0000010 io 0x1111 info 0x2222
+v conout 9 4096: status 0xc000000d io 0x1111 info 0x2222
+v conout 10 4096: status 0xc0000010 io 0x1111 info 0x2222
+v conout 11 4096: status 0xc0000010 io 0x1111 info 0x2222
+f conout: status 0xc0070006 io 0xc0070006 info 0
+q nul 4 4096: status 0xc0000003 io 0x1111 info 0x2222
+q nul 5 4096: status 0 io 0 info 0x18 alloc 0 eof 0 links 1 delete 0 dir 0
+q nul 6 4096: status 0xc0000003 io 0x1111 info 0x2222
+q nul 7 4096: status 0xc0000003 io 0x1111 info 0x2222
+q nul 8 4096: status 0 io 0 info 0x4 value 0x12019f
+q nul 9 4096: status 0xc0000003 io 0x1111 info 0x2222
+q nul 14 4096: status 0 io 0 info 0x8 offset 0
+q nul 16 4096: status 0 io 0 info 0x4 value 0x20
+q nul 17 4096: status 0 io 0 info 0x4 value 0
+q nul 18 4096: status 0xc0000003 io 0x1111 info 0x2222
+q nul 22 4096: status 0xc0000003 io 0x1111 info 0x2222
+q nul 23 4096: status 0xc0000003 io 0x1111 info 0x2222
+q nul 24 4096: status 0xc0000003 io 0x1111 info 0x2222
+q nul 34 4096: status 0xc0000003 io 0x1111 info 0x2222
+q nul 35 4096: status 0xc0000003 io 0x1111 info 0x2222
+q nul 43 4096: status 0 io 0 info 0x4 value 0x2
+q nul 48 4096: status 0xc0000003 io 0x1111 info 0x2222
+q nul 51 4096: status 0 io 0 info 0x1 remote 0
+q nul 54 4096: status 0xc0000003 io 0x1111 info 0x2222
+q nul 59 4096: status 0xc0000003 io 0x1111 info 0x2222
+q nul 68 4096: status 0xc0000003 io 0x1111 info 0x2222
+q nul 71 4096: status 0xc0000003 io 0x1111 info 0x2222
+v nul 1 4096: status 0xc0000010 io 0x1111 info 0x2222
+v nul 2 4096: status 0xc0000003 io 0x1111 info 0x2222
+v nul 3 4096: status 0xc0000010 io 0x1111 info 0x2222
+v nul 4 4096: status 0 io 0 info 0x8 type 0x15 characteristics 0x100
+v nul 5 4096: status 0xc0000010 io 0x1111 info 0x2222
+v nul 6 4096: status 0xc0000010 io 0x1111 info 0x2222
+v nul 7 4096: status 0xc0000010 io 0x1111 info 0x2222
+v nul 8 4096: status 0xc0000010 io 0x1111 info 0x2222
+v nul 9 4096: status 0xc000000d io 0x1111 info 0x2222
+v nul 10 4096: status 0xc0000010 io 0x1111 info 0x2222
+v nul 11 4096: status 0xc0000010 io 0x1111 info 0x2222
+f nul: status 0xc0000010 io 0x1111 info 0x2222
+q event 5 24: status 0xc0000024 io 0x1111 info 0x2222
+q event 9 512: status 0xc0000024 io 0x1111 info 0x2222
+q event 0 24: status 0xc0000002 io 0x1111 info 0x2222
+v event 1 512: status 0xc0000024 io 0x1111 info 0x2222
+f event: status 0xc0000024 io 0x1111 info 0x2222
+q bad 5 24: status 0xc0000008 io 0x1111 info 0x2222
+v bad 1 512: status 0xc0000008 io 0x1111 info 0x2222
+f bad: status 0xc0000008 io 0x1111 info 0x2222
+q null 5 24: status 0xc0000008 io 0x1111 info 0x2222
+v null 4 8: status 0xc0000008 io 0x1111 info 0x2222
+f null: status 0xc0000008 io 0x1111 info 0x2222
+q pseudo 5 24: status 0xc0000024 io 0x1111 info 0x2222
+q file 0 24: status 0xc0000002 io 0x1111 info 0x2222
+q file 76 24: status 0 io 0 info 0x4
+q file 77 24: status 0xc0000004 io 0x1111 info 0x2222
+q file 200 24: status 0xc0000002 io 0x1111 info 0x2222
+q file 1 512: status 0xc0000002 io 0x1111 info 0x2222
+q file 2 512: status 0xc0000002 io 0x1111 info 0x2222
+q file 3 512: status 0xc0000002 io 0x1111 info 0x2222
+q file 10 512: status 0xc0000002 io 0x1111 info 0x2222
+q file 13 512: status 0xc0000002 io 0x1111 info 0x2222
+q file 19 512: status 0xc0000002 io 0x1111 info 0x2222
+q file 20 512: status 0xc0000002 io 0x1111 info 0x2222
+q file 30 512: status 0xc0000002 io 0x1111 info 0x2222
+q file 41 512: status 0 io 0 info 0x4
+q file 64 512: status 0xc0000002 io 0x1111 info 0x2222
+q file 0 0: status 0xc0000002 io 0x1111 info 0x2222
+q file 200 0: status 0xc0000002 io 0x1111 info 0x2222
+q file badbuffer: status 0xc0000005
+q file misaligned: status 0
+q file badiosb: status 0xc0000005
+v file badbuffer: status 0xc0000005
+q file null 0: status 0xc0000004
+q file 4 39: status 0xc0000004 io 0x1111 info 0x2222
+q file 4 40: status 0 io 0 info 0x28 times cawh attributes 0x20
+q file 5 23: status 0xc0000004 io 0x1111 info 0x2222
+q file 5 24: status 0 io 0 info 0x18 alloc 16 eof 10 links 1 delete 0 dir 0
+q file 6 7: status 0xc0000004 io 0x1111 info 0x2222
+q file 6 8: status 0 io 0 info 0x8 index set
+q file 7 3: status 0xc0000004 io 0x1111 info 0x2222
+q file 7 4: status 0 io 0 info 0x4 value 0
+q file 8 3: status 0xc0000004 io 0x1111 info 0x2222
+q file 8 4: status 0 io 0 info 0x4 value 0x12019f
+q file 9 7: status 0xc0000004 io 0x1111 info 0x2222
+q file 9 8: status 0x80000005 io 0x80000005 info 0x8 length 102 name "\U"
+q file 14 7: status 0xc0000004 io 0x1111 info 0x2222
+q file 14 8: status 0 io 0 info 0x8 offset 4
+q file 16 3: status 0xc0000004 io 0x1111 info 0x2222
+q file 16 4: status 0 io 0 info 0x4 value 0x20
+q file 17 3: status 0xc0000004 io 0x1111 info 0x2222
+q file 17 4: status 0 io 0 info 0x4 value 0x1
+q file 18 103: status 0xc0000004 io 0x1111 info 0x2222
+q file 18 104: status 0x80000005 io 0x80000005 info 0x68 attributes 0x20 alloc 16 eof 10 links 1 delete 0 dir 0 index set ea 0 access 0x12019f offset 4 mode 0x20 align 0x1 length 102 name "\U"
+q file 22 31: status 0xc0000004 io 0x1111 info 0x2222
+q file 22 32: status 0x80000005 io 0x80000005 info 0
+q file 34 55: status 0xc0000004 io 0x1111 info 0x2222
+q file 34 56: status 0 io 0 info 0x38 times cawh alloc 16 eof 10 attributes 0x20
+q file 35 7: status 0xc0000004 io 0x1111 info 0x2222
+q file 35 8: status 0 io 0 info 0x8 attributes 0x20 tag 0
+q file 43 3: status 0xc0000004 io 0x1111 info 0x2222
+q file 43 4: status 0 io 0 info 0x4 value 0x2
+q file 47 15: status 0 io 0 info 0x8 count 0 mine 0
+q file 47 16: status 0 io 0 info 0x8 count 0 mine 0
+q file 48 7: status 0xc0000004 io 0x1111 info 0x2222
+q file 48 8: status 0x80000005 io 0x80000005 info 0x8 length 102 name "\U"
+q file 51 0: status 0xc0000004 io 0x1111 info 0x2222
+q file 51 1: status 0 io 0 info 0x1 remote 0
+q file 54 11: status 0xc0000004 io 0x1111 info 0x2222
+q file 54 12: status 0 io 0 info 0xc accessible 1 total 1 delete 0 dir 0
+q file 59 23: status 0xc0000004 io 0x1111 info 0x2222
+q file 59 24: status 0 io 0 info 0x18 serial set id set
+q file 68 71: status 0xc0000004 io 0x1111 info 0x2222
+q file 68 72: status 0 io 0 info 0x48 id set times cawh alloc 16 eof 10 attributes 0x20 tag 0 links 1 access 0x1f01ff
+q file 71 3: status 0xc0000004 io 0x1111 info 0x2222
+q file 71 4: status 0 io 0 info 0x4 value 0
+q file 47 8: status 0 io 0 info 0x8 count 0 mine 0
+q file 47 4: status 0xc0000004 io 0x1111 info 0x2222
+q file 5 22: status 0xc0000004 io 0x1111 info 0x2222
+q file 5 23: status 0xc0000004 io 0x1111 info 0x2222
+q file 54 10: status 0xc0000004 io 0x1111 info 0x2222
+q file 54 11: status 0xc0000004 io 0x1111 info 0x2222
+q file 9 4: status 0xc0000004 io 0x1111 info 0x2222
+q file 9 5: status 0xc0000004 io 0x1111 info 0x2222
+q file 9 6: status 0xc0000004 io 0x1111 info 0x2222
+q file 9 7: status 0xc0000004 io 0x1111 info 0x2222
+q file 9 0: status 0xc0000004 io 0x1111 info 0x2222
+q file 9 12: status 0x80000005 io 0x80000005 info 0xc length 102 name "\Use"
+q file 48 12: status 0x80000005 io 0x80000005 info 0xc length 102 name "\Use"
+q file 18 100: status 0xc0000004 io 0x1111 info 0x2222
+q file 18 108: status 0x80000005 io 0x80000005 info 0x6c attributes 0x20 alloc 16 eof 10 links 1 delete 0 dir 0 index set ea 0 access 0x12019f offset 4 mode 0x20 align 0x1 length 102 name "\Use"
+q file 22 24: status 0xc0000004 io 0x1111 info 0x2222
+q file 22 25: status 0xc0000004 io 0x1111 info 0x2222
+q file 22 26: status 0xc0000004 io 0x1111 info 0x2222
+q file 22 40: status 0 io 0 info 0x26 [next 0 size 10 alloc 16 name "::$DATA"]
+q npsrv 23 7: status 0xc0000004 io 0x1111 info 0x2222
+q npsrv 23 8: status 0 io 0 info 0x8 read 1 completion 0
+q npsrv 24 39: status 0xc0000004 io 0x1111 info 0x2222
+q npsrv 24 40: status 0 io 0 info 0x28 type 1 config 2 max 3 cur 1 inq 2048 avail 5 outq 4096 wquota 4096 state 3 end 1
+q npsrv 9 8: status 0x80000005 io 0x80000005 info 0x8 length 16 name "\n"
+q npsrv 9 4: status 0xc0000004 io 0x1111 info 0x2222
+v file 1 23: status 0xc0000004 io 0x1111 info 0x2222
+v file 1 24: status 0x80000005 io 0x80000005 info 0x18 time set serial set labellen 14 objects 1
+v file 3 23: status 0xc0000004 io 0x1111 info 0x2222
+v file 3 24: status 0 io 0 info 0x18 total set avail set sectors 8 bytes 512
+v file 4 7: status 0xc0000004 io 0x1111 info 0x2222
+v file 4 8: status 0 io 0 info 0x8 type 0x7 characteristics 0x20020
+v file 5 15: status 0xc0000004 io 0x1111 info 0x2222
+v file 5 16: status 0x80000005 io 0x80000005 info 0x10 attributes 0x3e72eff maxname 255 length 4 name "NT"
+v file 7 31: status 0xc0000004 io 0x1111 info 0x2222
+v file 7 32: status 0 io 0 info 0x20 total set caller set actual set sectors 8 bytes 512
+v file 8 63: status 0xc0000004 io 0x1111 info 0x2222
+v file 8 64: status 0 io 0 info 0x40 id set
+v file 11 27: status 0xc0000004 io 0x1111 info 0x2222
+v file 11 28: status 0 io 0 info 0x1c logical 512 atomic 4096 perf 4096 fsatomic 4096 flags 0xb sector 0 partition 0
+v file 1 18: status 0xc0000004 io 0x1111 info 0x2222
+v file 1 20: status 0xc0000004 io 0x1111 info 0x2222
+v file 5 12: status 0xc0000004 io 0x1111 info 0x2222
+v file 5 14: status 0xc0000004 io 0x1111 info 0x2222
+v file 0 64: status 0xc0000003 io 0x1111 info 0x2222
+v file 12 64: status 0 io 0 info 0x4
+v file 13 64: status 0xc000000d io 0x1111 info 0x2222
+v file 200 64: status 0xc0000003 io 0x1111 info 0x2222
+f readonly: status 0xc0000022 io 0x1111 info 0x2222
+f readattributes: status 0xc0000022 io 0x1111 info 0x2222
+q readattributes 14 8: status 0 io 0 info 0x8 offset 0
+q readattributes 9 512: status 0 io 0 info 0x6a length 102 name "<T>\a.txt"
+q readattributes 5 24: status 0 io 0 info 0x18 alloc 16 eof 10 links 1 delete 0 dir 0
+s position 7: status 0 io 0 info 0 | 14: 0 offset 7 | read 7 | 14: 0 offset 8
+s position -1: status 0xc000000d io 0x1111 info 0x2222 | 14: 0 offset 8
+s position 2^40: status 0 io 0 info 0 | 14: 0 offset 1099511627776
+s position len 7: status 0xc0000004 io 0x1111 info 0x2222
+s position len 9: status 0 io 0 info 0 | 14: 0 offset 3
+s mode 0x24: status 0 io 0 info 0 | 16: 0 value 0x24
+s mode 0x22: status 0 io 0 info 0 | 16: 0 value 0x22
+s mode 0x10: status 0 io 0 info 0 | 16: 0 value 0x10
+s mode 0x8: status 0xc000000d io 0x1111 info 0x2222 | 16: 0 value 0x10
+s mode 0x1000: status 0xc000000d io 0x1111 info 0x2222 | 16: 0 value 0x10
+s mode 0x20: status 0 io 0 info 0 | 16: 0 value 0x20
+s eof 5: status 0 io 0 info 0 | 5: 0 alloc 8 eof 5 links 1 delete 0 dir 0 | 14: 0 offset 3
+s eof 20: status 0 io 0 info 0 | 5: 0 alloc 24 eof 20 links 1 delete 0 dir 0
+s alloc 8192: status 0 io 0 info 0 | 5: 0 alloc 8192 eof 20 links 1 delete 0 dir 0
+s alloc 3: status 0 io 0 info 0 | 5: 0 alloc 4096 eof 20 links 1 delete 0 dir 0
+s eof 10: status 0 io 0 info 0 | 5: 0 alloc 4096 eof 10 links 1 delete 0 dir 0
+s basic hidden: status 0 io 0 info 0 | 4: 0 times cawh attributes 0x2
+s basic normal: status 0 io 0 info 0 | 4: 0 times cawh attributes 0x80
+s basic directory: status 0xc000000d io 0x1111 info 0x2222 | 4: 0 times cawh attributes 0x80
+s basic len 36: status 0xc0000004 io 0x1111 info 0x2222
+s disposition 1: status 0 io 0 info 0 | 5: 0 alloc 4096 eof 10 links 0 delete 1 dir 0 | 54: 0 accessible 0 total 1 delete 1 dir 0
+s disposition 0: status 0 io 0 info 0 | 5: 0 alloc 4096 eof 10 links 1 delete 0 dir 0
+s dispositionex 1: status 0 io 0 info 0 | 5: 0 alloc 4096 eof 10 links 0 delete 1 dir 0
+s dispositionex 0: status 0 io 0 info 0 | 5: 0 alloc 4096 eof 10 links 1 delete 0 dir 0
+s link: status 0 io 0 info 0 | 5: 0 alloc 4096 eof 10 links 2 delete 0 dir 0 | 54: 0 accessible 2 total 2 delete 0 dir 0
+s link again: status 0xc0000035 io 0xc0000035 info 0
+s link replace: status 0 io 0 info 0 | 5: 0 alloc 4096 eof 10 links 2 delete 0 dir 0
+s rename s2: status 0 io 0 info 0 | 9: 0 length 104 name "<T>\s2.txt"
+s rename onto link: status 0 io 0 info 0 | 9: 0 length 112 name "<T>\s-link.txt"
+s rename onto link replace: status 0 io 0 info 0 | 9: 0 length 112 name "<T>\s-link.txt" | 5: 0 alloc 4096 eof 10 links 1 delete 0 dir 0
+s renameex s3: status 0 io 0 info 0 | 9: 0 length 104 name "<T>\s3.txt"
+s rename len 4: status 0xc0000004 io 0x1111 info 0x2222
+s vdl 4: status 0xc0000061 io 0x1111 info 0x2222
+s standard: status 0xc0000003 io 0x1111 info 0x2222
+s class 0: status 0xc0000003 io 0x1111 info 0x2222
+s class 200: status 0xc0000003 io 0x1111 info 0x2222
+s completion: status 0 io 0 info 0
+s completion again: status 0xc000000d io 0x1111 info 0x2222
+s completion short: status 0xc0000004 io 0x1111 info 0x2222
+s iocn 1: status 0 io 0 info 0 | 41: 0
+s iocn 3: status 0 io 0 info 0 | 41: 0
+s iocn 8: status 0 io 0 info 0
+s iocn 16: status 0 io 0 info 0
+s completion of none: status 0xc000000d io 0x1111 info 0x2222
+s overlapped read 3 at 2: read 3 | 14: 0 offset 0
+s overlapped position 6: status 0 io 0 info 0 | 14: 0 offset 6
+s pipe cli message: status 0 io 0 info 0 | 23: 0 read 1 completion 0
+s pipe cli nowait: status 0 io 0 info 0 | 23: 0 read 0 completion 1
+s pipe srv message nowait: status 0 io 0 info 0 | 23: 0 read 1 completion 1
+s pipe srv mode 2: status 0xc000000d io 0x1111 info 0x2222
+s pipe srv len 4: status 0xc0000004 io 0x1111 info 0x2222
+s pipe anon read message: status 0xc000000d io 0x1111 info 0x2222 | 23: 0 read 0 completion 0
+s pipe anon read nowait: status 0 io 0 info 0 | 23: 0 read 0 completion 1
+s pipe file: status 0xc000000d io 0x1111 info 0x2222
+s readonly eof: status 0xc0000022 io 0x1111 info 0x2222
+s readonly position: status 0 io 0 info 0
+s readonly disposition: status 0xc0000022 io 0x1111 info 0x2222
+s readonly basic: status 0xc0000022 io 0x1111 info 0x2222
+s disposition at end: status 0 io 0 info 0
+s after close: s3 exists 0
+mode sync: | 16: 0 value 0x20 | 8: 0 value 0x12019f
+mode overlapped: | 16: 0 value 0 | 8: 0 value 0x12019f
+mode writethrough: | 16: 0 value 0x22 | 8: 0 value 0x12019f
+mode sequential: | 16: 0 value 0x24 | 8: 0 value 0x12019f
+mode random: | 16: 0 value 0x20 | 8: 0 value 0x12019f
+mode nobuffering: | 16: 0 value 0x28 | 8: 0 value 0x12019f
+mode deleteonclose: | 16: 0 value 0x20 | 8: 0 value 0x13019f
+mode overlapped+writethrough: | 16: 0 value 0x2 | 8: 0 value 0x12019f
+access 0: | 8: 0 value 0x100080 | 16: 0 value 0x20
+access generic_read: | 8: 0 value 0x120089 | 16: 0 value 0x20
+access generic_write: | 8: 0 value 0x120196 | 16: 0 value 0x20
+access read_write: | 8: 0 value 0x12019f | 16: 0 value 0x20
+access generic_all: | 8: 0 value 0x1f01ff | 16: 0 value 0x20
+access generic_execute: | 8: 0 value 0x1200a0 | 16: 0 value 0x20
+access read_attributes: | 8: 0 value 0x100080 | 16: 0 value 0x20
+access read_data: | 8: 0 value 0x100081 | 16: 0 value 0x20
+access delete_read_data: | 8: 0 value 0x110081 | 16: 0 value 0x20
+access maximum_allowed: | 8: 0 value 0x1f01ff | 16: 0 value 0x20
+access append_data: | 8: 0 value 0x100084 | 16: 0 value 0x20
+access synchronize: | 8: 0 value 0x100080 | 16: 0 value 0x20
+mode ntopen 0: 0 | 16: 0 value 0 | 8: 0 value 0x120089
+mode ntopen 0x10: 0 | 16: 0 value 0x10 | 8: 0 value 0x120089
+mode ntopen 0x20: 0 | 16: 0 value 0x20 | 8: 0 value 0x120089
+mode ntopen 0x24: 0 | 16: 0 value 0x24 | 8: 0 value 0x120089
+mode ntopen 0x22: 0 | 16: 0 value 0x22 | 8: 0 value 0x120089
+mode ntopen 0x18: 0 | 16: 0 value 0x18 | 8: 0 value 0x120089
+mode ntopen 0x60: 0 | 16: 0 value 0x20 | 8: 0 value 0x120089
+access ntopen read_attributes: 0xc000000d

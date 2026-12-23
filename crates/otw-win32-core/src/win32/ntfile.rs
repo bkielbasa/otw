@@ -23,6 +23,12 @@ use crate::platform::prelude::*;
 use crate::kernel::pe::ImportName;
 use crate::win32::{ApiContext, ApiOutcome, GuestMemory};
 
+pub mod query;
+pub mod set;
+pub mod volume;
+#[cfg(test)]
+mod query_tests;
+
 pub const STATUS_SUCCESS: u64 = 0;
 pub const STATUS_ACCESS_DENIED: u32 = 0xC000_0022;
 const STATUS_OBJECT_NAME_INVALID: u32 = 0xC000_0033;
@@ -51,7 +57,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "NtDuplicateObject" => 7,
         "NtSignalAndWaitForSingleObject" | "SignalObjectAndWait" => 4,
         "NtQueryDirectoryFile" => 11,
-        _ => return None,
+        _ => return query::arg_count(name),
     })
 }
 
@@ -434,6 +440,9 @@ fn query_directory(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) ->
 
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
+    if query::arg_count(name).is_some() {
+        return query::call(ctx, memory, name, a);
+    }
     let arg = |i: usize| a.get(i).copied().unwrap_or(0);
     let p = |i: usize| arg(i) as u32;
     let done = |status: u32| Some(ApiOutcome::wide(u64::from(status), count));
@@ -499,6 +508,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 return done(status);
             }
             let _ = memory.write_ptr(p(0), u64::from(handle));
+            // Its options as FileModeInformation gives them back (a file's
+            // or NUL's: `query`, #1599).
+            if ctx.shared.borrow().files.contains_key(&handle) || crate::win32::crt::is_null_handle(ctx, handle) {
+                query::note_mode(ctx, handle, Some(options & (0x2 | 0x4 | 0x8 | 0x10 | 0x20 | 0x1000)));
+            }
             // OBJ_INHERIT (2) in OBJECT_ATTRIBUTES.Attributes: inheritable
             // (#298).
             let attributes_at = if memory.ptr_size() == 8 { 0x18 } else { 0xC };
