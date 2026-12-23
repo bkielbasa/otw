@@ -33,6 +33,8 @@
  *   null     ETO_OPAQUE with no rectangle, OPAQUE
  *
  * `cell1360.exe REPO\fonts 1391` prints round1391's lines alone (#1391).
+ *
+ * `cell1360.exe REPO\fonts 1407` prints round 1407 alone (round_1407).
  */
 #include <windows.h>
 #include <stdio.h>
@@ -268,6 +270,55 @@ static void round1391(HDC dc) {
 
 static int round1388(HDC dc);
 
+/* Round 1407 (`cell1360.exe REPO\fonts 1407`): which glyph's overhang
+ * widens the background, and on which side, where the DC mirrors or the
+ * world transform flips x (#1407), and where the mirrored glyphs' ink
+ * lies (#1406). DejaVu Sans upright and oblique, NONANTIALIASED and
+ * ANTIALIASED, in comp, adv, wneg1y1, comp+xneg1y1, rtl and adv+rtl,
+ * TEXTS_1407 with TA_LEFT, TA_RIGHT and TA_CENTER at x 0 and 1; the lines
+ * as above, then per font and mode `abc MODE FONT C: A B C` (logical). */
+static void round_1407(HDC dc) {
+    static const wchar_t *TEXTS_1407[] = {L"f", L"ff", L"fW", L"Wf", L"f ", L" f", L"jf", L"fj", L"j", L" j", L"j ", L"W"};
+    static const FONT FONTS_1407[] = {
+        {"dejavuN", L"DejaVu Sans", -16, 0, NONANTIALIASED_QUALITY},
+        {"dejavuON", L"DejaVu Sans", -16, 1, NONANTIALIASED_QUALITY},
+        {"dejavuA", L"DejaVu Sans", -16, 0, ANTIALIASED_QUALITY},
+        {"dejavuOA", L"DejaVu Sans", -16, 1, ANTIALIASED_QUALITY},
+    };
+    static const char *MODES_1407[] = {"comp", "adv", "wneg1y1", "comp+xneg1y1", "rtl", "adv+rtl"};
+    for (int f = 0; f < (int)(sizeof FONTS_1407 / sizeof FONTS_1407[0]); f++) {
+        const FONT *font = &FONTS_1407[f];
+        for (int mi = 0; mi < (int)(sizeof MODES_1407 / sizeof MODES_1407[0]); mi++) {
+            const MODE *mode = NULL;
+            for (int m = 0; m < (int)(sizeof MODES / sizeof MODES[0]); m++)
+                if (!strcmp(MODES[m].name, MODES_1407[mi]))
+                    mode = &MODES[m];
+            int saved = SaveDC(dc);
+            set_mode(dc, mode);
+            LOGFONTW lf = {0};
+            lf.lfHeight = font->height;
+            lf.lfWeight = 400;
+            lf.lfItalic = (BYTE)font->italic;
+            lf.lfQuality = (BYTE)font->quality;
+            lf.lfCharSet = DEFAULT_CHARSET;
+            wcscpy(lf.lfFaceName, font->face);
+            HGDIOBJ old = SelectObject(dc, CreateFontIndirectW(&lf));
+            for (const wchar_t *c = L"fjW "; *c; c++) {
+                ABC abc = {0};
+                GetCharABCWidthsW(dc, *c, *c, &abc);
+                printf("abc %s %s %c: %d %u %d\n", mode->name, font->name, *c == ' ' ? '_' : (char)*c, abc.abcA, abc.abcB, abc.abcC);
+            }
+            for (int s = 0; s < (int)(sizeof TEXTS_1407 / sizeof TEXTS_1407[0]); s++)
+                for (int a = 0; a < 3; a++)
+                    for (int at = 0; at < 2; at++)
+                        one(dc, mode->name, font->name, TEXTS_1407[s], ALIGNS[a].name, ALIGNS[a].align, at, 0, NULL, NULL, 1);
+            DeleteObject(SelectObject(dc, old));
+            RestoreDC(dc, saved);
+            SetLayout(dc, 0);
+        }
+    }
+}
+
 int main(int argc, char **argv) {
     static const char *FILES[] = {"DejaVuSans.ttf", "DejaVuSans-Oblique.ttf"};
     for (int k = 0; k < 2 && argc > 1; k++) {
@@ -275,6 +326,7 @@ int main(int argc, char **argv) {
         snprintf(path, sizeof path, "%s\\%s", argv[1], FILES[k]);
         printf("file %s added %d\n", FILES[k], AddFontResourceExA(path, FR_PRIVATE, 0));
     }
+    int round1407 = argc > 2 && !strcmp(argv[2], "1407");
     HDC screen = GetDC(NULL);
     HDC dc = CreateCompatibleDC(screen);
     BITMAPINFO bi = {0};
@@ -299,6 +351,12 @@ int main(int argc, char **argv) {
     }
     if (argc > 2 && !strcmp(argv[2], "1391")) {
         round1391(dc);
+        DeleteDC(dc);
+        ReleaseDC(NULL, screen);
+        return 0;
+    }
+    if (round1407) {
+        round_1407(dc);
         DeleteDC(dc);
         ReleaseDC(NULL, screen);
         return 0;

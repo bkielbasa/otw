@@ -372,11 +372,16 @@ pub struct Rewritten<'a> {
     /// A TA_UPDATECP call drawn at the position without the flag: the
     /// DC, its alignment to put back, and where the position goes then.
     updates: Option<(u32, u32, (i32, i32))>,
+    /// The DC whose `DcAttrs::logical_ends` this call set.
+    hdc: u32,
 }
 
 impl Drop for Rewritten<'_> {
     fn drop(&mut self) {
         crate::win32::user::free_scratch(self.ctx, self.scratch);
+        if let Some(dc) = self.ctx.shared.borrow_mut().gdi.dcs.get_mut(&self.hdc) {
+            dc.attrs.logical_ends = None;
+        }
         if let Some((hdc, align, pos)) = self.updates {
             if let Some(dc) = self.ctx.shared.borrow_mut().gdi.dcs.get_mut(&hdc) {
                 dc.attrs.text_align = align;
@@ -470,7 +475,10 @@ pub fn rewrite<'a>(ctx: &'a ApiContext, memory: &mut dyn GuestMemory, name: &str
     if scratch == 0 {
         return None;
     }
-    let mut rewritten = Rewritten { args: args.to_vec(), ctx, scratch, updates: None };
+    let mut rewritten = Rewritten { args: args.to_vec(), ctx, scratch, updates: None, hdc: args[0] };
+    if let Some(dc) = ctx.shared.borrow_mut().gdi.dcs.get_mut(&args[0]) {
+        dc.attrs.logical_ends = crate::win32::gdi::mirror::logical_ends(&order);
+    }
     memory.write_bytes(scratch, &text)?;
     if !dx.is_empty() {
         memory.write_bytes(scratch + text_size, &dx)?;

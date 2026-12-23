@@ -1891,3 +1891,24 @@ fn a_centred_truetype_run_starts_whole_device_pixels_before_the_point() {
     assert_eq!(run_shift(6, 36.000_004, Some(1.0), false), -18.0);
     assert_eq!(run_shift(6, 37.0, None, false), -18.5);
 }
+
+/// The glyphs whose ink widens an OPAQUE background (#1407): a run's
+/// logically first at its left, its logically last at its right. Laid out
+/// as written, the run's ends; in a mirrored DC's right-to-left paragraph,
+/// where `rtlrun::rewrite` puts them: "f " drawn " f" has its 'f' (first)
+/// at 1 and its space (last) at 0, "jf" drawn as it is keeps 0 and 1.
+#[test]
+fn the_logically_first_and_last_characters_widen_the_background() {
+    assert_eq!(overhangs(&DcAttrs::default(), 3), (0, 2));
+    assert_eq!(overhangs(&DcAttrs::default(), 0), (0, 0));
+    let f_space = [(1, u16::from(b' ')), (0, u16::from(b'f'))];
+    assert_eq!(logical_ends(&f_space), Some((1, 0)));
+    assert_eq!(logical_ends(&[(0, u16::from(b'j')), (1, u16::from(b'f'))]), Some((0, 1)));
+    assert_eq!(logical_ends(&[]), None);
+    let attrs = DcAttrs { logical_ends: logical_ends(&f_space), ..DcAttrs::default() };
+    assert_eq!(overhangs(&attrs, 2), (1, 0));
+    // Code units to glyphs: a glyph starting at each of 0, 1 and 3 (a
+    // pair of units drawn by one glyph at 1).
+    assert_eq!(glyph_ends((3, 0), &[0, 1, 3]), (2, 0));
+    assert_eq!(glyph_ends((2, 1), &[0, 1, 3]), (1, 1));
+}

@@ -451,6 +451,34 @@ pub fn opaque_extra(attrs: &DcAttrs) -> i32 {
     i32::from(attrs.mirrored() || xx < 0.0 || yy < 0.0)
 }
 
+/// Where in a text's visual `order` (each character's logical index) its
+/// logically first and last characters are drawn: what an OPAQUE
+/// background is widened for (`overhangs`). (`gdi::rtlrun::rewrite`.)
+pub fn logical_ends(order: &[(usize, u16)]) -> Option<(usize, usize)> {
+    let last = order.iter().map(|o| o.0).max()?;
+    Some((order.iter().position(|o| o.0 == 0)?, order.iter().position(|o| o.0 == last)?))
+}
+
+/// The glyphs `logical_ends`' code units are drawn by, a glyph starting
+/// at each of `starts` (`ttfont::Linked::starts`).
+pub fn glyph_ends((first, last): (usize, usize), starts: &[usize]) -> (usize, usize) {
+    let glyph = |unit: usize| starts.iter().rposition(|&s| s <= unit).unwrap_or(0);
+    (glyph(first), glyph(last))
+}
+
+/// Which of a run's `n` glyphs widen its OPAQUE background (`gdi::
+/// background`) where their ink passes its ends: at its left, the
+/// logically first character's, at its right the logically last's, as
+/// laid out left to right before any mirror. Only those: Windows
+/// (cell1360.c round 1407, #1407) widens "jf" for the 'j' at the left
+/// and the oblique 'f' at the right; on a mirrored DC, whose right-to-left
+/// paragraph draws "f " as " f", not for the 'f' (in GM_ADVANCED, where
+/// it is mirrored to the run's left, nor there), nor " j" for its 'j'
+/// drawn first; mirrored, the sides swap with the glyphs.
+pub fn overhangs(attrs: &DcAttrs, n: usize) -> (usize, usize) {
+    attrs.logical_ends.unwrap_or((0, n.saturating_sub(1)))
+}
+
 /// How far (logical units) DrawText moves its line on a mirrored DC so
 /// that it is the exact mirror image of an unmirrored DC's: TextOut alone
 /// puts it one to the left.

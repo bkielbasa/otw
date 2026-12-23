@@ -26,9 +26,9 @@ pub struct Run {
     /// Drawn upside down (`device_flip`): the cell's underline and
     /// strikeout lie above its baseline.
     pub flipped: bool,
-    /// The device columns (left, one past the right) of the glyphs'
-    /// black boxes where it is drawn upright: an OPAQUE background covers
-    /// them too where they overhang the cell (#1360).
+    /// The device columns where it is drawn upright of the logically first
+    /// glyph's black box' left and the last's right (`mirror::overhangs`):
+    /// an OPAQUE background covers them where they overhang the cell.
     pub black: Option<(i32, i32)>,
 }
 
@@ -192,7 +192,9 @@ pub fn run_contours(ctx: &ApiContext, hdc: u32, attrs: &DcAttrs, x: i32, y: i32,
         return Some(layout_shaped(&line, attrs, x, y));
     }
     let dx = dx.map(|dx| glyph_dx(dx, &linked.starts, text.len(), pdy));
-    Some(layout_linked(&linked.fonts, attrs, x, y, &linked.glyphs, dx.as_deref(), pdy))
+    let mut attrs = attrs.clone();
+    attrs.logical_ends = attrs.logical_ends.map(|ends| gdi::mirror::glyph_ends(ends, &linked.starts));
+    Some(layout_linked(&linked.fonts, &attrs, x, y, &linked.glyphs, dx.as_deref(), pdy))
 }
 
 /// Linked text shaped as the language pack shapes it, when it has a
@@ -335,7 +337,7 @@ fn layout_placed(fonts: &[Font], dc_attrs: &DcAttrs, x: i32, y: i32, glyphs: &[L
     let matrices: Vec<[f32; 4]> = fonts.iter().map(|f| f.matrix(true)).collect();
     let mut contours = Vec::new();
     let mut pixels = plain.then(Vec::new);
-    let mut black = None;
+    let (mut black, ends): ((Option<i32>, Option<i32>), _) = ((None, None), gdi::mirror::overhangs(dc_attrs, glyphs.len()));
     let cells: Vec<(i32, i32)> = fonts.iter().map(Font::device_cell).collect();
     let (mut pen_x, mut pen_y) = (0.0f32, 0.0f32);
     for (i, (g, advance)) in glyphs.iter().zip(&advances).enumerate() {
@@ -376,7 +378,7 @@ fn layout_placed(fonts: &[Font], dc_attrs: &DcAttrs, x: i32, y: i32, glyphs: &[L
             if let Some(levels) = font.pixels(g.glyph, font.parts(), cells[g.font]) {
                 if levels.width > 0 {
                     let (l, r) = (gx as i32 + levels.left, gx as i32 + levels.left + levels.width as i32 + places.as_ref().and_then(|p| p.lifts.get(i)).copied().unwrap_or(0));
-                    black = Some(black.map_or((l, r), |(bl, br): (i32, i32)| (bl.min(l), br.max(r))));
+                    black = (if i == ends.0 { Some(l) } else { black.0 }, if i == ends.1 { Some(r) } else { black.1 });
                 }
                 let full = levels.full;
                 pixels.extend(levels.pixels().map(|(px, py, level)| (gx as i32 + px, gy as i32 + py, smoothed_alpha(level, full))).filter(|p| p.2 != 0));
@@ -408,6 +410,7 @@ fn layout_placed(fonts: &[Font], dc_attrs: &DcAttrs, x: i32, y: i32, glyphs: &[L
         (left, baseline - ascent, left + total.round() as i32, baseline + descent, baseline)
     });
     let cell = cell.map(|c| places.as_ref().map_or(c, |p| (point + p.start, c.1, point + p.end, c.3, c.4)));
+    let black = cell.filter(|_| black != (None, None)).map(|(l, _, r, _, _)| (black.0.unwrap_or(l), black.1.unwrap_or(r)));
     Run { contours, end, cell, font: font.clone(), pixels, flipped: false, black }
 }
 

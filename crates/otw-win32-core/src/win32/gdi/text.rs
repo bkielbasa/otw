@@ -120,9 +120,10 @@ pub fn dx_reach(steps: &[i32], last: i32, cell: i32, (overhang, shear): (i32, i3
 
 /// The device box (from the DC's origin) an OPAQUE background fills
 /// behind an upright run, as Windows does (cell1360.c, #1360): its cell,
-/// widened to the glyphs' black boxes where they overhang it (an italic
-/// 'f'), a column more at each end in CLEARTYPE_QUALITY, and one more at
-/// the right where the DC flips x or y (`mirror::opaque_extra`).
+/// widened to the logically first and last glyphs' black boxes where they
+/// overhang it (an italic 'f', `mirror::overhangs`, #1407), a column
+/// more at each end in CLEARTYPE_QUALITY, and one more at the right where
+/// the DC flips x or y (`mirror::opaque_extra`).
 /// None where the run has no width (an empty string has none).
 pub fn background(run: &crate::win32::ttfont::Run, attrs: &DcAttrs) -> Option<(i32, i32, i32, i32)> {
     let (mut l, t, mut r, b, _) = run.cell?;

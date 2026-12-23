@@ -28,6 +28,7 @@ use crate::platform::prelude::*;
 use super::*;
 
 const WINDOWS_1360: &str = include_str!("testdata/cell1360-windows.txt");
+const WINDOWS_1407: &str = include_str!("testdata/cell1407-windows.txt");
 
 /// cell1360.c's modes: GM_ADVANCED, the mapping mode, its window and
 /// viewport extents, the world transform, a mirrored DC.
@@ -73,7 +74,8 @@ const CELL_MODES: [CellMode; 21] = [
 ];
 
 /// cell1360.c's fonts kept: face, height, italic, lfQuality.
-const CELL_FONTS: [(&str, &str, i32, bool, u8); 5] = [
+const CELL_FONTS: [(&str, &str, i32, bool, u8); 6] = [
+    ("dejavuOA", "DejaVu Sans", -16, true, 4),
     ("dejavuA", "DejaVu Sans", -16, false, 4),
     ("dejavuN", "DejaVu Sans", -16, false, 3),
     ("dejavuON", "DejaVu Sans", -16, true, 3),
@@ -260,18 +262,18 @@ fn left_out(line: &CellLine) -> Option<u32> {
 
 /// Where OTW draws the text as Windows does (its extent and the box of
 /// its ink Windows'), the background it fills and the position it leaves
-/// are Windows' in every kept line but those `left_out` and these: an
-/// oblique "f " on a mirrored DC, whose 'f' is drawn last (the space
-/// leads, right to left) and overhangs the run's end, where Windows does
-/// not widen the background for it (the last character, a space, has no
-/// overhang, #1407). TA_UPDATECP's position is Windows' in every line
+/// are Windows' in every kept line but those `left_out`; a mirrored DC's
+/// oblique "f " too, its 'f' drawn at the run's end and not widened for:
+/// only the logically first and last characters are (#1407, `mirror::
+/// overhangs`). TA_UPDATECP's position is Windows' in every line
 /// (`cp`, #1388; before it the 35 lines of each of comp+xneg1y1, w1.5y1
 /// and wneg2y1 went unchecked and the 56 TrueType lines of the flipping
 /// mappings were left out; MM_LOMETRIC's too since its extents are
 /// Windows', #1454, #1462). TA_CENTER's run of odd length starts half of it before the point
 /// rounded up, down where the DC mirrors or the transform flips (#1386,
 /// `mirror::centred_left`). And how many lines that is: of the 3675 kept,
-/// 3226 backgrounds are Windows' outright (3210 before lpDx on MM_LOMETRIC
+/// 3326 backgrounds are Windows' outright (3318 before #1407; 3226
+/// before #1425, the pin below says; 3210 before lpDx on MM_LOMETRIC
 /// was placed as Windows places it, #1391; 3044 before #1386; 3029 before
 /// ETO_OPAQUE's rectangle rounded its halves up, #1389; 2690 before
 /// #1396 and a mirrored DC in GM_ADVANCED
@@ -303,14 +305,8 @@ fn the_opaque_background_is_windows_where_the_text_is() {
         assert_eq!(wrong, Vec::<String>::new());
         return;
     }
-    assert_eq!(
-        wrong,
-        [
-            "rtl dejavuON |f | L: windows [389, 400, 401, 419] [0, 0], ours [389, 400, 402, 419] [0, 0]",
-            "rtl dejavuON |f | R: windows [400, 400, 412, 419] [0, 0], ours [400, 400, 413, 419] [0, 0]",
-            "rtl dejavuON |f | U: windows [389, 400, 401, 419] [11, 0], ours [389, 400, 402, 419] [11, 0]",
-        ]
-    );
+    // (Before #1407 three: a mirrored DC's oblique "f " widened for its 'f'.)
+    assert_eq!(wrong, Vec::<String>::new());
     // (1784 before #1405, when the extent of "" was the font's height,
     // not Windows' 0 by 0, and its lines were left out; (1550, 2690)
     // before #1396: taken with OTW drawing at a nonzero
@@ -324,8 +320,50 @@ fn the_opaque_background_is_windows_where_the_text_is() {
     // Serif's extent was measured of the text's UTF-16 bytes as ANSI
     // text, "Hello" as "H\0e\0l": `WIDE_TEXT`; (2501, 3310) before #1499,
     // when MS Sans Serif's SetTextCharacterExtra on a scaled DC added its
-    // logical extra as device pixels: `DeviceFont::extra_steps`.)
-    assert_eq!((same_text, cells_same), (2509, 3318));
+    // logical extra as device pixels: `DeviceFont::extra_steps`; (2509,
+    // 3318) before #1407, when every glyph's overhang widened the
+    // background, a mirrored DC's oblique "f " for its 'f'.)
+    assert_eq!((same_text, cells_same), (2509, 3326));
+}
+
+/// Which glyphs' overhangs widen the background (#1407, `mirror::
+/// overhangs`): `testdata/cell1407-windows.txt` is cell1360.c's round 1407
+/// (run 51149647619, Windows Server 2025): "f", "ff", "fW", "Wf", "f ",
+/// " f", "jf", "fj", "j", " j", "j ", "W" in DejaVu Sans upright and
+/// oblique, NONANTIALIASED and ANTIALIASED, with TA_LEFT, TA_RIGHT and
+/// TA_CENTER at x 0 and 1, in GM_COMPATIBLE and GM_ADVANCED, under a world
+/// flip of x and a mapping of -1 by 1, and on a mirrored DC. The left edge
+/// is widened for the logically first character's ink, the right for the
+/// last's, where they are drawn: "jf" for both, a mirrored DC's "f " (drawn
+/// " f") for neither, its " j" (drawn "j ") not for the 'j' at the left;
+/// mirrored, the sides swap. Where OTW's text is Windows' (its extent and
+/// ink), every background is; the rest is ink a pixel off (#1406).
+#[test]
+fn the_logically_first_and_last_glyphs_overhang_the_background() {
+    if !ours("DejaVu Sans") {
+        return;
+    }
+    let (ctx, mut memory) = setup();
+    let mut canvas = Canvas::new(&ctx, &mut memory, &CELL_FRAME);
+    // (Drawn at x 0; the lines at 1 are kept for #1406.)
+    let at_0: String = WINDOWS_1407.lines().filter(|l| !l.contains(" at 1:")).flat_map(|l| [l, "\n"]).collect();
+    let lines = cells_in(&at_0);
+    assert_eq!(lines.len(), 864);
+    let (mut same_text, mut wrong) = (0, Vec::new());
+    for line in &lines {
+        let ours = ours_cell(&ctx, &mut memory, &mut canvas, line);
+        if ours.ext != line.ext || ours.ink != line.ink {
+            continue;
+        }
+        same_text += 1;
+        if ours.cell != line.cell {
+            wrong.push(format!("{} {} |{}| {}: windows {:?}, ours {:?}", line.mode, line.font, line.text, line.align, line.cell, ours.cell));
+        }
+    }
+    assert_eq!(wrong, Vec::<String>::new());
+    // (The other 276 lines' ink differs from Windows', mirrored glyphs a
+    // pixel off, #1406.)
+    assert_eq!(same_text, 588);
 }
 
 /// ETO_OPAQUE's rectangle (-3, -2, 50, 20) under a fractional world
@@ -394,8 +432,9 @@ fn a_flipping_mapping_in_gm_compatible_draws_text_upright() {
 /// background and position Windows' (TA_CENTER's odd run too, #1386) in
 /// every TrueType line but ETO_CLIPPED's (#1439), the empty string's
 /// extent (#1405) and these: the oblique 'f', mirrored, a column left of
-/// Windows' (#1406, as under a world flip of x), its background with it,
-/// and in "f " widened for an 'f' that is not the last character (#1407).
+/// Windows' (#1406, as under a world flip of x), its background with it.
+/// ("f " is not widened for its 'f', not the last character, #1407: four
+/// lines more before.)
 /// (MS Sans Serif is drawn by a TrueType stand-in there, as under world
 /// flips.)
 #[test]
@@ -422,10 +461,6 @@ fn a_mirrored_dc_in_gm_advanced_runs_the_other_way() {
             "dejavuON |f| R: windows [6, 19] [393, 400, 401, 419] [0, 0], ours [6, 19] [392, 400, 401, 419] [0, 0]",
             "dejavuON |f| C: windows [6, 19] [396, 400, 404, 419] [0, 0], ours [6, 19] [395, 400, 404, 419] [0, 0]",
             "dejavuON |f| U: windows [6, 19] [399, 400, 407, 419] [-6, 0], ours [6, 19] [398, 400, 407, 419] [-6, 0]",
-            "dejavuON |f | L: windows [11, 19] [400, 400, 412, 419] [0, 0], ours [11, 19] [398, 400, 412, 419] [0, 0]",
-            "dejavuON |f | R: windows [11, 19] [389, 400, 401, 419] [0, 0], ours [11, 19] [387, 400, 401, 419] [0, 0]",
-            "dejavuON |f | C: windows [11, 19] [395, 400, 407, 419] [0, 0], ours [11, 19] [393, 400, 407, 419] [0, 0]",
-            "dejavuON |f | U: windows [11, 19] [400, 400, 412, 419] [-11, 0], ours [11, 19] [398, 400, 412, 419] [-11, 0]",
             "dejavuON |Wf| L: windows [22, 19] [399, 400, 423, 419] [0, 0], ours [22, 19] [398, 400, 423, 419] [0, 0]",
             "dejavuON |Wf| R: windows [22, 19] [377, 400, 401, 419] [0, 0], ours [22, 19] [376, 400, 401, 419] [0, 0]",
             "dejavuON |Wf| C: windows [22, 19] [388, 400, 412, 419] [0, 0], ours [22, 19] [387, 400, 412, 419] [0, 0]",

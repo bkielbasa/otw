@@ -808,6 +808,11 @@ pub struct DcAttrs {
     /// The width a mirrored DC is mirrored in: its window's client area
     /// (or whole window), its bitmap's or the screen's (`mirror::width`).
     pub layout_width: i32,
+    /// For one text call `rtlrun::rewrite` hands on in visual order: the
+    /// code units (glyphs, once `ttfont::run_contours` has them) where its
+    /// logically first and last characters are drawn (`mirror::
+    /// logical_ends`, #1407).
+    pub logical_ends: Option<(usize, usize)>,
 }
 
 impl Default for DcAttrs {
@@ -845,6 +850,7 @@ impl Default for DcAttrs {
             miter_limit: 10.0,
             layout: 0,
             layout_width: 0,
+            logical_ends: None,
         }
     }
 }
