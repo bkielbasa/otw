@@ -11,7 +11,7 @@ pub use otw_win32_core::win32::*;
 
 // The DLL families, where they were.
 pub use otw_win32_audio::win32::audio;
-pub use otw_win32_com::win32::{bindctx, catmgr, msxml, picture, storage, taskschd, toast, winrt, xml};
+pub use otw_win32_com::win32::{bindctx, catmgr, msxml, oleaut, picture, storage, taskschd, toast, winrt, xml};
 pub use otw_win32_comctl::win32::{comctl32, commctrl, rebar, tabs, treeview};
 pub use otw_win32_crypto::win32::{cryptapi, cryptkey, trust};
 pub use otw_win32_d3dcompiler::win32::d3dcompiler;

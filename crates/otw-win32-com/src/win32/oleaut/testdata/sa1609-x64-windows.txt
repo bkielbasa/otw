@@ -1,0 +1,19 @@
+@13 ord SafeArrayAddRef 353
+@38 ord SafeArrayReleaseData 354
+@39 ord SafeArrayReleaseDescriptor 355
+@46 ord SysAddRefString 356
+@53 ord SysReleaseString 357
+@1157 ct 0409 00 R8:x8000000000000000 8 -> 00000000 S:"-0"
+@3053 ct 0407 00 R8:x8000000000000000 8 -> 00000000 S:"-0"
+@6235 sa vector vt=8 -> 00000000 dims=1 feat=2180 cb=8 locks=0 data=1 bounds=2:0 getvt=00000000:8 hidden=00000000000000000000000008000000
+@6237 sa vector vt=9 -> 00000000 dims=1 feat=2440 cb=8 locks=0 data=1 bounds=2:0 getvt=00000000:9 hidden=0004020000000000c000000000000046
+@6243 sa vector vt=12 -> 00000000 dims=1 feat=2880 cb=24 locks=0 data=1 bounds=2:0 getvt=00000000:12 hidden=0000000000000000000000000c000000
+@6245 sa vector vt=13 -> 00000000 dims=1 feat=2240 cb=8 locks=0 data=1 bounds=2:0 getvt=00000000:13 hidden=0000000000000000c000000000000046
+@6279 sa vector vt=37 -> 00000000 dims=1 feat=2080 cb=8 locks=0 data=1 bounds=2:0 getvt=00000000:37 hidden=00000000000000000000000025000000
+@6281 sa vector vt=38 -> 00000000 dims=1 feat=2080 cb=8 locks=0 data=1 bounds=2:0 getvt=00000000:38 hidden=00000000000000000000000026000000
+@6367 sa copy bstr vector -> 00000000 dims=1 feat=0180 cb=8 locks=0 data=1 bounds=2:0 getvt=00000000:8 hidden=00000000000000000000000008000000
+@6382 sa dispatch with iid -> 00000000 dims=1 feat=2440 cb=8 locks=0 data=1 bounds=1:0 getvt=00000000:9 hidden=01000916091609160102030405060708
+@6390 sa createvectorex record -> 00000000 dims=1 feat=2020 cb=12 locks=0 data=1 bounds=2:0 getvt=00000000:36 hidden=0000000000000000<RI>
+@6396 sa copy record -> 00000000 dims=1 feat=0020 cb=12 locks=0 data=1 bounds=2:0 getvt=00000000:36 hidden=0000000000000000<RI>
+@6404 sa allocex record with info -> 00000000 dims=1 feat=0020 cb=0 locks=0 data=0 bounds=0:0 getvt=00000000:36 hidden=0000000000000000<RI>
+@6491 ct 0409 00 R8:x430c6bf52633ffff 8 -> 00000000 S:"1000000000000000"

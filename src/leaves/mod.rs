@@ -28,6 +28,7 @@ pub fn register() {
         &win32::comctl32::DLL,
         &win32::shelllink::DLL,
         &win32::storage::DLL,
+        &win32::oleaut::DLL,
     ]);
 }
 

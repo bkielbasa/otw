@@ -1,0 +1,50 @@
+# SAFEARRAYs, error objects and VARIANT conversions in oleaut32 (#1609).
+name: sa1609
+on:
+  push:
+    branches: [ci-1609]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: x86
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT sa1609.c oleaut32.lib ole32.lib uuid.lib /Febin/sa1609-x86.exe
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($part in "ord", "ct", "fn", "sa", "ei", "vc", "r3", "r4") {
+            cmd /c "bin\sa1609-x86.exe $part >> out\sa1609-x86.txt 2>&1"
+            "exit $part=$LASTEXITCODE" | Add-Content out\sa1609-x86.txt
+          }
+          exit 0
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          cl /nologo /W3 /MT sa1609.c oleaut32.lib ole32.lib uuid.lib /Febin/sa1609-x64.exe
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($part in "ord", "ct", "fn", "sa", "ei", "vc", "r3", "r4") {
+            cmd /c "bin\sa1609-x64.exe $part >> out\sa1609-x64.txt 2>&1"
+            "exit $part=$LASTEXITCODE" | Add-Content out\sa1609-x64.txt
+          }
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sa1609-${{ matrix.os }}
+          path: scripts/windows-oracle/out
