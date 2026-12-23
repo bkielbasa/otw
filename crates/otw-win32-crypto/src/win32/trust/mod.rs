@@ -9,6 +9,9 @@
 //! - [`authenticode`]: the PE image digest, the signature's check (the
 //!   digest, the signer's signature, a time stamp, the chain to a trusted
 //!   root, through webpki with RustCrypto's RSA and ECDSA);
+//! - [`x509`]: certificates' extensions and signatures, as chains read them;
+//! - [`chain`]: CertGetCertificateChain's chains and the BASE and SSL
+//!   policies (#1610);
 //! - the roots trusted for code signing: [`roots`].
 //!
 //! The APIs (WINTRUST's `WinVerifyTrust`, CRYPT32's `CryptQueryObject`,
@@ -26,8 +29,10 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 pub mod authenticode;
+pub mod chain;
 pub mod der;
 pub mod pkcs7;
+pub mod x509;
 
 /// The public roots trusted for code signing, as data (PEM): see the
 /// file's head for which and why.

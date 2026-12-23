@@ -1,0 +1,458 @@
+//! Certificate chains as CRYPT32's `CertGetCertificateChain` builds them
+//! (#1610), and the BASE and SSL policies of
+//! `CertVerifyCertificateChainPolicy`: from an end certificate through the
+//! certificates a program gives (an additional store, the certificate's own
+//! store) to a root, with each element's trust status, as measured on
+//! Windows (`scripts/windows-oracle/chain1610.c`, kept output
+//! `nt6/testdata/chain1610-windows.txt`).
+//!
+//! The roots trusted are the ones OTW's TLS trusts (`inet::tls::roots`:
+//! Mozilla's, and `C:\ProgramData\OTW\ca-certificates.crt`) and the
+//! code-signing roots (`trust::roots`), or a chain engine's exclusive root
+//! store. Mozilla's roots are compiled in as trust anchors (a name and a
+//! key, no certificate): a chain that ends at one is trusted but has no
+//! root element, its top element being the certificate the anchor signed.
+//!
+//! Revocation is answered as Windows answers it offline for certificates
+//! that name no CRL or OCSP responder: no check could be made
+//! (CERT_TRUST_REVOCATION_STATUS_UNKNOWN).
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use super::der;
+use super::pkcs7::Certificate;
+use super::x509;
+
+/// CERT_TRUST_* error bits.
+pub mod error {
+    pub const IS_NOT_TIME_VALID: u32 = 0x1;
+    pub const IS_NOT_SIGNATURE_VALID: u32 = 0x8;
+    pub const IS_NOT_VALID_FOR_USAGE: u32 = 0x10;
+    pub const IS_UNTRUSTED_ROOT: u32 = 0x20;
+    pub const REVOCATION_STATUS_UNKNOWN: u32 = 0x40;
+    pub const IS_PARTIAL_CHAIN: u32 = 0x1_0000;
+    pub const IS_OFFLINE_REVOCATION: u32 = 0x100_0000;
+}
+
+/// CERT_TRUST_* information bits.
+pub mod info {
+    pub const HAS_EXACT_MATCH_ISSUER: u32 = 0x1;
+    pub const HAS_KEY_MATCH_ISSUER: u32 = 0x2;
+    pub const HAS_NAME_MATCH_ISSUER: u32 = 0x4;
+    pub const IS_SELF_SIGNED: u32 = 0x8;
+    pub const HAS_PREFERRED_ISSUER: u32 = 0x100;
+    pub const IS_FROM_EXCLUSIVE_TRUST_STORE: u32 = 0x2000;
+}
+
+/// CERT_CHAIN_REVOCATION_CHECK_* flags of CertGetCertificateChain.
+pub mod flags {
+    pub const REVOCATION_END_CERT: u32 = 0x1000_0000;
+    pub const REVOCATION_CHAIN: u32 = 0x2000_0000;
+    pub const REVOCATION_CHAIN_EXCLUDE_ROOT: u32 = 0x4000_0000;
+}
+
+/// CRYPT_E_NO_REVOCATION_CHECK: no check could be made.
+pub const CRYPT_E_NO_REVOCATION_CHECK: u32 = 0x8009_2012;
+/// CRYPT_E_REVOCATION_OFFLINE.
+pub const CRYPT_E_REVOCATION_OFFLINE: u32 = 0x8009_2013;
+
+/// The roots a chain may end at.
+#[derive(Clone, Debug, Default)]
+pub struct Roots {
+    /// Root certificates (DER).
+    pub certificates: Vec<Vec<u8>>,
+    /// Trust anchors without a certificate: (the subject Name's contents,
+    /// the SubjectPublicKeyInfo's contents), as webpki keeps them.
+    pub anchors: Vec<(Vec<u8>, Vec<u8>)>,
+    /// The roots are a chain engine's exclusive root store.
+    pub exclusive: bool,
+}
+
+impl Roots {
+    /// What OTW trusts: the TLS roots and the code-signing roots.
+    pub fn system() -> Self {
+        let tls = crate::win32::inet::tls::roots();
+        let anchors = tls.roots.iter().map(|a| (a.subject.as_ref().to_vec(), a.subject_public_key_info.as_ref().to_vec())).collect();
+        let mut certificates = super::roots();
+        let text = crate::win32::crt::host_path(crate::win32::inet::tls::EXTRA_ROOTS.as_bytes()).and_then(|path| std::fs::read(path).ok());
+        if let Some(text) = text {
+            certificates.extend(crate::win32::inet::tls::pem_certificates(&String::from_utf8_lossy(&text)));
+        }
+        Self { certificates, anchors, exclusive: false }
+    }
+
+    /// Only these roots (CERT_CHAIN_ENGINE_CONFIG's hExclusiveRoot).
+    pub fn exclusive(certificates: Vec<Vec<u8>>) -> Self {
+        Self { certificates, anchors: Vec::new(), exclusive: true }
+    }
+
+    fn trusts(&self, certificate: &[u8]) -> bool {
+        self.certificates.iter().any(|c| c == certificate)
+    }
+}
+
+/// The usage a chain is asked for (CERT_CHAIN_PARA's RequestedUsage).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Usage {
+    /// USAGE_MATCH_TYPE_AND (every OID) rather than OR (any one).
+    pub all: bool,
+    /// The OIDs' contents.
+    pub oids: Vec<Vec<u8>>,
+}
+
+/// What CertGetCertificateChain is asked.
+#[derive(Clone, Debug, Default)]
+pub struct Request {
+    /// The time to check validity at (Unix seconds).
+    pub time: i64,
+    pub usage: Option<Usage>,
+    /// dwFlags.
+    pub flags: u32,
+}
+
+/// One element of a chain.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Element {
+    pub certificate: Vec<u8>,
+    pub error: u32,
+    pub info: u32,
+    /// pApplicationUsage: None for any usage.
+    pub application: Option<Vec<Vec<u8>>>,
+    /// pIssuanceUsage is there (empty); not for a self-signed top.
+    pub issuance: bool,
+    /// pRevocationInfo's dwRevocationResult, if revocation was checked.
+    pub revocation: Option<u32>,
+}
+
+/// A simple chain, end first.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Chain {
+    pub elements: Vec<Element>,
+    pub error: u32,
+    pub info: u32,
+}
+
+impl Chain {
+    pub fn partial(&self) -> bool {
+        self.error & error::IS_PARTIAL_CHAIN != 0
+    }
+}
+
+fn contents(element: &[u8]) -> &[u8] {
+    der::parse(element).map_or(&[][..], |e| e.value)
+}
+
+/// How a certificate names its issuer: by key identifier, by the issuer's
+/// issuer and serial number, or by name alone.
+fn match_info(certificate: &[u8]) -> u32 {
+    match x509::authority(certificate) {
+        x509::Authority::KeyId => info::HAS_KEY_MATCH_ISSUER,
+        x509::Authority::IssuerSerial => info::HAS_EXACT_MATCH_ISSUER,
+        x509::Authority::None => info::HAS_NAME_MATCH_ISSUER,
+    }
+}
+
+/// The usages valid for a certificate under the ones above it: None for any.
+fn narrow(above: Option<Vec<Vec<u8>>>, own: Option<Vec<Vec<u8>>>) -> Option<Vec<Vec<u8>>> {
+    match (above, own) {
+        (None, own) => own,
+        (above, None) => above,
+        (Some(above), Some(own)) => Some(own.into_iter().filter(|u| above.contains(u)).collect()),
+    }
+}
+
+/// Where the top of a chain ended.
+enum Top {
+    /// A self-signed certificate.
+    SelfSigned,
+    /// A trust anchor without a certificate signed the top element.
+    Anchor,
+    /// No issuer was found.
+    Partial,
+}
+
+/// The issuer of `certificate` among `candidates` (subject names it, not
+/// already in the chain): one whose key signed it first, else any.
+fn issuer<'a>(certificate: &Certificate<'_>, candidates: &'a [Vec<u8>], chain: &[Vec<u8>]) -> Option<(&'a [u8], bool)> {
+    let named: Vec<&Vec<u8>> = candidates
+        .iter()
+        .filter(|c| !chain.contains(c))
+        .filter(|c| Certificate::parse(c).is_some_and(|c| c.subject == certificate.issuer))
+        .collect();
+    if let Some(good) = named.iter().find(|c| x509::issued(certificate.raw, c)) {
+        return Some((good.as_slice(), true));
+    }
+    named.first().map(|c| (c.as_slice(), false))
+}
+
+/// Build the chain of `end` through `pool` to one of `roots`.
+pub fn build(end: &[u8], pool: &[Vec<u8>], roots: &Roots, request: &Request) -> Chain {
+    let mut candidates: Vec<Vec<u8>> = pool.to_vec();
+    for root in &roots.certificates {
+        if !candidates.contains(root) {
+            candidates.push(root.clone());
+        }
+    }
+    let mut certificates = vec![end.to_vec()];
+    let mut preferred = Vec::new();
+    let mut bad_signature = Vec::new();
+    let top = loop {
+        let current = certificates.last().cloned().unwrap_or_default();
+        let Some(parsed) = Certificate::parse(&current) else { break Top::Partial };
+        if parsed.issuer == parsed.subject && x509::signed_by(&current, parsed.public_key_info) {
+            preferred.push(true);
+            bad_signature.push(false);
+            break Top::SelfSigned;
+        }
+        if certificates.len() >= 16 {
+            preferred.push(false);
+            bad_signature.push(false);
+            break Top::Partial;
+        }
+        match issuer(&parsed, &candidates, &certificates) {
+            Some((found, signed)) => {
+                preferred.push(signed);
+                bad_signature.push(!signed);
+                certificates.push(found.to_vec());
+            }
+            None => {
+                let name = contents(parsed.issuer);
+                let anchored = roots.anchors.iter().any(|(subject, key)| subject.as_slice() == name && x509::signed_by(&current, &der::encode(der::SEQUENCE, key)));
+                preferred.push(anchored);
+                bad_signature.push(false);
+                break if anchored { Top::Anchor } else { Top::Partial };
+            }
+        }
+    };
+    let last = certificates.len() - 1;
+    let trusted = match top {
+        Top::SelfSigned => roots.trusts(&certificates[last]),
+        Top::Anchor => true,
+        Top::Partial => false,
+    };
+    // The usages, from the top down.
+    let mut application = vec![None; certificates.len()];
+    let mut above: Option<Vec<Vec<u8>>> = None;
+    for (index, certificate) in certificates.iter().enumerate().rev() {
+        above = narrow(above, x509::extensions(certificate).usages);
+        application[index] = above.clone();
+    }
+    let checked = |index: usize| {
+        let self_signed_top = index == last && matches!(top, Top::SelfSigned);
+        if request.flags & flags::REVOCATION_END_CERT != 0 {
+            index == 0
+        } else if request.flags & flags::REVOCATION_CHAIN != 0 {
+            true
+        } else if request.flags & flags::REVOCATION_CHAIN_EXCLUDE_ROOT != 0 {
+            !self_signed_top
+        } else {
+            false
+        }
+    };
+    let mut elements = Vec::new();
+    for (index, certificate) in certificates.iter().enumerate() {
+        let parsed = Certificate::parse(certificate);
+        let self_signed_top = index == last && matches!(top, Top::SelfSigned);
+        let mut error = 0;
+        let mut info = match_info(certificate);
+        if parsed.as_ref().is_some_and(|c| request.time < c.not_before || request.time > c.not_after) {
+            error |= error::IS_NOT_TIME_VALID;
+        }
+        if bad_signature[index] {
+            error |= error::IS_NOT_SIGNATURE_VALID;
+        }
+        if preferred[index] {
+            info |= info::HAS_PREFERRED_ISSUER;
+        }
+        if self_signed_top {
+            info |= info::IS_SELF_SIGNED;
+            if !trusted {
+                error |= error::IS_UNTRUSTED_ROOT;
+            } else if roots.exclusive {
+                info |= info::IS_FROM_EXCLUSIVE_TRUST_STORE;
+            }
+        }
+        if index == 0 {
+            if let Some(usage) = &request.usage {
+                if !usage.oids.is_empty() {
+                    if let Some(valid) = &application[0] {
+                        let ok = if usage.all { usage.oids.iter().all(|u| valid.contains(u)) } else { usage.oids.iter().any(|u| valid.contains(u)) };
+                        if !ok {
+                            error |= error::IS_NOT_VALID_FOR_USAGE;
+                        }
+                    }
+                }
+            }
+        }
+        let revocation = checked(index).then(|| {
+            if self_signed_top {
+                0
+            } else if trusted {
+                error |= error::REVOCATION_STATUS_UNKNOWN;
+                CRYPT_E_NO_REVOCATION_CHECK
+            } else {
+                error |= error::REVOCATION_STATUS_UNKNOWN | error::IS_OFFLINE_REVOCATION;
+                CRYPT_E_REVOCATION_OFFLINE
+            }
+        });
+        elements.push(Element { certificate: certificate.clone(), error, info, application: application[index].clone(), issuance: !self_signed_top, revocation });
+    }
+    let mut error = elements.iter().fold(0, |a, e| a | e.error);
+    if matches!(top, Top::Partial) {
+        error |= error::IS_PARTIAL_CHAIN;
+    }
+    let mut info = if elements.iter().all(|e| e.info & info::HAS_PREFERRED_ISSUER != 0) && !matches!(top, Top::Partial) { info::HAS_PREFERRED_ISSUER } else { 0 };
+    info |= elements.iter().fold(0, |a, e| a | e.info & info::IS_FROM_EXCLUSIVE_TRUST_STORE);
+    Chain { elements, error, info }
+}
+
+// ── Policies ──
+
+/// HRESULTs of CertVerifyCertificateChainPolicy's status.
+pub mod codes {
+    pub const TRUST_E_CERT_SIGNATURE: u32 = 0x8009_6004;
+    pub const CERT_E_EXPIRED: u32 = 0x800B_0101;
+    pub const CERT_E_UNTRUSTEDROOT: u32 = 0x800B_0109;
+    pub const CERT_E_CHAINING: u32 = 0x800B_010A;
+    pub const CERT_E_CN_NO_MATCH: u32 = 0x800B_010F;
+    pub const CERT_E_WRONG_USAGE: u32 = 0x800B_0110;
+}
+
+/// CERT_CHAIN_POLICY_STATUS: dwError, lChainIndex, lElementIndex.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Status {
+    pub error: u32,
+    pub chain: i32,
+    pub element: i32,
+}
+
+impl Status {
+    pub const OK: Status = Status { error: 0, chain: -1, element: -1 };
+
+    fn at(error: u32, element: i32) -> Self {
+        Self { error, chain: 0, element }
+    }
+}
+
+/// CERT_CHAIN_POLICY_* flags of the BASE policy.
+pub mod policy_flags {
+    pub const IGNORE_NOT_TIME_VALID: u32 = 0x1;
+    pub const ALLOW_UNKNOWN_CA: u32 = 0x10;
+    pub const IGNORE_WRONG_USAGE: u32 = 0x20;
+    pub const IGNORE_END_REV_UNKNOWN: u32 = 0x100;
+    pub const IGNORE_CA_REV_UNKNOWN: u32 = 0x400;
+    pub const IGNORE_ROOT_REV_UNKNOWN: u32 = 0x800;
+}
+
+/// SECURITY_FLAG_IGNORE_* of the SSL policy's fdwChecks.
+pub mod ssl_checks {
+    pub const UNKNOWN_CA: u32 = 0x100;
+    pub const WRONG_USAGE: u32 = 0x200;
+    pub const CERT_CN_INVALID: u32 = 0x1000;
+    pub const CERT_DATE_INVALID: u32 = 0x2000;
+}
+
+/// What the policies leave out.
+#[derive(Clone, Copy, Debug, Default)]
+struct Ignore {
+    unknown_ca: bool,
+    time: bool,
+    usage: bool,
+    end_revocation: bool,
+    ca_revocation: bool,
+    root_revocation: bool,
+}
+
+fn first(chain: &Chain, bit: u32) -> Option<usize> {
+    chain.elements.iter().position(|e| e.error & bit != 0)
+}
+
+/// The checks both policies make, in Windows' order: the signatures, the
+/// root (a partial chain: the caller's code), the usage, the times; then
+/// `name`'s (the SSL policy's server name); then revocation.
+fn evaluate(chain: &Chain, ignore: Ignore, name: impl Fn() -> Option<Status>) -> Status {
+    if let Some(index) = first(chain, error::IS_NOT_SIGNATURE_VALID) {
+        return Status::at(codes::TRUST_E_CERT_SIGNATURE, index as i32);
+    }
+    if !ignore.unknown_ca {
+        if let Some(index) = first(chain, error::IS_UNTRUSTED_ROOT) {
+            return Status::at(codes::CERT_E_UNTRUSTEDROOT, index as i32);
+        }
+        if chain.partial() {
+            return Status::at(0, -1); // the caller's code
+        }
+    }
+    if !ignore.usage {
+        if let Some(index) = first(chain, error::IS_NOT_VALID_FOR_USAGE) {
+            return Status::at(codes::CERT_E_WRONG_USAGE, index as i32);
+        }
+    }
+    if !ignore.time {
+        if let Some(index) = first(chain, error::IS_NOT_TIME_VALID) {
+            return Status::at(codes::CERT_E_EXPIRED, index as i32);
+        }
+    }
+    if let Some(status) = name() {
+        return status;
+    }
+    let last = chain.elements.len().saturating_sub(1);
+    let root = chain.elements.last().is_some_and(|e| e.info & info::IS_SELF_SIGNED != 0);
+    let unknown = chain.elements.iter().enumerate().position(|(index, e)| {
+        let ignored = match index {
+            0 => ignore.end_revocation,
+            i if i == last && root => ignore.root_revocation,
+            _ => ignore.ca_revocation,
+        };
+        e.error & error::REVOCATION_STATUS_UNKNOWN != 0 && !ignored
+    });
+    if let Some(index) = unknown {
+        let offline = chain.elements[index].error & error::IS_OFFLINE_REVOCATION != 0;
+        return Status::at(if offline { CRYPT_E_REVOCATION_OFFLINE } else { CRYPT_E_NO_REVOCATION_CHECK }, index as i32);
+    }
+    Status::OK
+}
+
+/// CERT_CHAIN_POLICY_BASE.
+pub fn base(chain: &Chain, flags: u32) -> Status {
+    let ignore = Ignore {
+        unknown_ca: flags & policy_flags::ALLOW_UNKNOWN_CA != 0,
+        time: flags & policy_flags::IGNORE_NOT_TIME_VALID != 0,
+        usage: flags & policy_flags::IGNORE_WRONG_USAGE != 0,
+        end_revocation: flags & policy_flags::IGNORE_END_REV_UNKNOWN != 0,
+        ca_revocation: flags & policy_flags::IGNORE_CA_REV_UNKNOWN != 0,
+        root_revocation: flags & policy_flags::IGNORE_ROOT_REV_UNKNOWN != 0,
+    };
+    match evaluate(chain, ignore, || None) {
+        Status { error: 0, chain: 0, element: -1 } => Status::at(codes::CERT_E_CHAINING, -1),
+        status => status,
+    }
+}
+
+/// CERT_CHAIN_POLICY_SSL with SSL_EXTRA_CERT_CHAIN_POLICY_PARA's checks
+/// and server name (none: no name is checked).
+pub fn ssl(chain: &Chain, checks: u32, server: Option<&str>) -> Status {
+    let ignore = Ignore {
+        unknown_ca: checks & ssl_checks::UNKNOWN_CA != 0,
+        time: checks & ssl_checks::CERT_DATE_INVALID != 0,
+        usage: checks & ssl_checks::WRONG_USAGE != 0,
+        // SECURITY_FLAG_IGNORE_REVOCATION (0x80) leaves it in.
+        ..Ignore::default()
+    };
+    let name = || {
+        let host = server.filter(|h| !h.is_empty())?;
+        if checks & ssl_checks::CERT_CN_INVALID != 0 {
+            return None;
+        }
+        let end = chain.elements.first()?;
+        let names = x509::extensions(&end.certificate).dns_names;
+        (!names.iter().any(|n| x509::name_matches(n, host))).then(|| Status::at(codes::CERT_E_CN_NO_MATCH, 0))
+    };
+    match evaluate(chain, ignore, name) {
+        // A partial chain is an unknown root to the SSL policy.
+        Status { error: 0, chain: 0, element: -1 } => Status::at(codes::CERT_E_UNTRUSTEDROOT, -1),
+        status => status,
+    }
+}

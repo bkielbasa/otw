@@ -1,0 +1,498 @@
+//! CRYPT32's stores holding certificates (#1610): memory and system stores
+//! (`crypt` opens them) that a program adds certificates to
+//! (CertCreateCertificateContext, CertAddEncodedCertificateToStore,
+//! CertAddCertificateContextToStore, CertAddCertificateLinkToStore),
+//! enumerates, searches, deletes from and saves (CertSaveStore, as a
+//! serialized store or a PKCS #7, to memory, a file handle or a file name);
+//! and CryptHashPublicKeyInfo. As measured on Windows
+//! (`scripts/windows-oracle/chain1610.c`): a store gives its newest
+//! certificate first; a context made by CertCreateCertificateContext is in
+//! a store of its own that enumerates nothing; a certificate added with a
+//! disposition other than CERT_STORE_ADD_ALWAYS has its SHA-1 hash computed
+//! (to look for a copy), which a serialized store then keeps as a property;
+//! a link shares its certificate's properties.
+//!
+//! A store's contexts stay where they are as long as the process runs
+//! (programs keep a duplicated context after closing its store).
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use std::collections::HashMap;
+
+use super::fail;
+use super::wintrust::{self, cert_context, context_certificate, layout, place, F};
+use crate::win32::trust::{der, pkcs7::Certificate};
+use crate::win32::{ApiContext, GuestMemory};
+
+const ERROR_FILE_NOT_FOUND: u32 = 2;
+const ERROR_MORE_DATA: u32 = 234;
+const E_INVALIDARG: u32 = 0x8007_0057;
+const CRYPT_E_NOT_FOUND: u32 = 0x8009_2004;
+const CRYPT_E_EXISTS: u32 = 0x8009_2005;
+/// CRYPT_E_ASN1_EOD: what CertCreateCertificateContext says of bytes that
+/// are no certificate, empty ones too.
+const CRYPT_E_ASN1_EOD: u32 = 0x8009_3102;
+const NTE_BAD_ALGID: u32 = 0x8009_0008;
+const X509_ASN_ENCODING: u32 = 1;
+
+pub fn arg_count(name: &str) -> Option<usize> {
+    Some(match name {
+        "CertDeleteCertificateFromStore" => 1,
+        "CertCreateCertificateContext" => 3,
+        "CertAddCertificateContextToStore" | "CertAddCertificateLinkToStore" => 4,
+        "CertAddEncodedCertificateToStore" | "CertSaveStore" | "CertFindCertificateInStore" => 6,
+        "CryptHashPublicKeyInfo" => 7,
+        _ => return None,
+    })
+}
+
+/// A certificate, with what it carries: shared by a store's entry and its
+/// links.
+#[derive(Debug, Default)]
+struct Object {
+    der: Vec<u8>,
+    /// Its SHA-1 hash was computed (CERT_SHA1_HASH_PROP_ID is set).
+    hashed: bool,
+}
+
+/// What the process holds of these stores.
+#[derive(Debug, Default)]
+pub struct State {
+    objects: Vec<Object>,
+    /// A store's certificates (objects), newest first.
+    stores: HashMap<u32, Vec<usize>>,
+    /// Contexts handed out: address to (store, object).
+    contexts: HashMap<u32, (u32, usize)>,
+    /// The context of a store's certificate.
+    made: HashMap<(u32, usize), u32>,
+}
+
+/// Open a store of the process's own (as `crypt` opens a memory store).
+pub fn new_store(ctx: &ApiContext) -> u32 {
+    let store = super::alloc(ctx, 16);
+    ctx.shared.borrow_mut().nt6.stores.insert(store);
+    store
+}
+
+/// The certificates of `store`, newest first: this module's, or a store
+/// CryptQueryObject made.
+pub fn certificates(ctx: &ApiContext, store: u32) -> Vec<Vec<u8>> {
+    if let Some(certificates) = wintrust::store_certificates(ctx, store) {
+        return certificates;
+    }
+    let shared = ctx.shared.borrow();
+    let state = shared.ext.get::<State>();
+    state.stores.get(&store).map(|list| list.iter().map(|&o| state.objects[o].der.clone()).collect()).unwrap_or_default()
+}
+
+/// Whether this module holds `store`'s certificates.
+pub fn holds(ctx: &ApiContext, store: u32) -> bool {
+    ctx.shared.borrow().ext.get::<State>().stores.contains_key(&store)
+}
+
+/// The context of object `object` in `store`: made once.
+fn context(ctx: &ApiContext, memory: &mut dyn GuestMemory, store: u32, object: usize) -> u32 {
+    if let Some(&at) = ctx.shared.borrow().ext.get::<State>().made.get(&(store, object)) {
+        return at;
+    }
+    let der = ctx.shared.borrow().ext.get::<State>().objects[object].der.clone();
+    let at = place(ctx, memory, |b| cert_context(b, &der, store));
+    let mut shared = ctx.shared.borrow_mut();
+    let state = shared.ext.get_mut::<State>();
+    state.made.insert((store, object), at);
+    state.contexts.insert(at, (store, object));
+    at
+}
+
+fn new_object(ctx: &ApiContext, der: Vec<u8>, hashed: bool) -> usize {
+    let mut shared = ctx.shared.borrow_mut();
+    let state = shared.ext.get_mut::<State>();
+    state.objects.push(Object { der, hashed });
+    state.objects.len() - 1
+}
+
+/// The object behind a context: this module's, else a new one.
+fn object_of(ctx: &ApiContext, memory: &mut dyn GuestMemory, context: u32) -> Option<usize> {
+    if let Some(&(_, object)) = ctx.shared.borrow().ext.get::<State>().contexts.get(&context) {
+        return Some(object);
+    }
+    let der = context_certificate(memory, context);
+    Certificate::parse(&der)?;
+    Some(new_object(ctx, der, false))
+}
+
+/// A context of `der` in `store` (CertGetCertificateChain's elements): the
+/// store's own if it holds that certificate, else one added to it.
+pub fn context_in(ctx: &ApiContext, memory: &mut dyn GuestMemory, store: u32, der: &[u8]) -> u32 {
+    let found = {
+        let shared = ctx.shared.borrow();
+        let state = shared.ext.get::<State>();
+        state.stores.get(&store).and_then(|list| list.iter().copied().find(|&o| state.objects[o].der == der))
+    };
+    let object = found.unwrap_or_else(|| {
+        let object = new_object(ctx, der.to_vec(), false);
+        ctx.shared.borrow_mut().ext.get_mut::<State>().stores.entry(store).or_default().insert(0, object);
+        object
+    });
+    context(ctx, memory, store, object)
+}
+
+const ADD_NEW: u32 = 1;
+const ADD_USE_EXISTING: u32 = 2;
+const ADD_REPLACE_EXISTING: u32 = 3;
+const ADD_ALWAYS: u32 = 4;
+const ADD_REPLACE_EXISTING_INHERIT_PROPERTIES: u32 = 5;
+const ADD_NEWER: u32 = 6;
+const ADD_NEWER_INHERIT_PROPERTIES: u32 = 7;
+
+/// Add `object` (a copy, or a link: the same object) to `store` with
+/// `disposition`; write its context to `out`.
+fn add(ctx: &ApiContext, memory: &mut dyn GuestMemory, store: u32, object: usize, disposition: u32, out: u32) -> u64 {
+    if store == 0 || !(ADD_NEW..=ADD_NEWER_INHERIT_PROPERTIES).contains(&disposition) {
+        return fail(ctx, E_INVALIDARG);
+    }
+    let (existing, der) = {
+        let shared = ctx.shared.borrow();
+        let state = shared.ext.get::<State>();
+        let der = state.objects[object].der.clone();
+        let existing = state.stores.get(&store).and_then(|list| list.iter().position(|&o| state.objects[o].der == der));
+        (existing, der)
+    };
+    if disposition != ADD_ALWAYS {
+        // Looking for a copy hashed it.
+        ctx.shared.borrow_mut().ext.get_mut::<State>().objects[object].hashed = true;
+    }
+    let newer = |old: usize| {
+        let shared = ctx.shared.borrow();
+        let state = shared.ext.get::<State>();
+        let old = state.stores[&store][old];
+        let time = |d: &[u8]| Certificate::parse(d).map_or(0, |c| c.not_before);
+        time(&der) > time(&state.objects[old].der)
+    };
+    let mut replace = None;
+    if let Some(index) = existing {
+        match disposition {
+            ADD_NEW => return fail(ctx, CRYPT_E_EXISTS),
+            ADD_USE_EXISTING => {
+                let old = ctx.shared.borrow().ext.get::<State>().stores[&store][index];
+                if out != 0 {
+                    let at = context(ctx, memory, store, old);
+                    let _ = memory.write_ptr(out, u64::from(at));
+                }
+                return 1;
+            }
+            ADD_NEWER | ADD_NEWER_INHERIT_PROPERTIES if !newer(index) => return fail(ctx, CRYPT_E_EXISTS),
+            ADD_REPLACE_EXISTING | ADD_REPLACE_EXISTING_INHERIT_PROPERTIES | ADD_NEWER | ADD_NEWER_INHERIT_PROPERTIES => replace = Some(index),
+            _ => {} // ADD_ALWAYS
+        }
+    }
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        let list = shared.ext.get_mut::<State>().stores.entry(store).or_default();
+        if let Some(index) = replace {
+            list.remove(index);
+        }
+        list.insert(0, object);
+    }
+    if out != 0 {
+        let at = context(ctx, memory, store, object);
+        let _ = memory.write_ptr(out, u64::from(at));
+    }
+    1
+}
+
+/// The index after `previous`'s certificate in `store`'s list (0 for none).
+fn after(ctx: &ApiContext, store: u32, previous: u32) -> Option<usize> {
+    if previous == 0 {
+        return Some(0);
+    }
+    let shared = ctx.shared.borrow();
+    let state = shared.ext.get::<State>();
+    let &(in_store, object) = state.contexts.get(&previous)?;
+    let list = state.stores.get(&store)?;
+    (in_store == store).then(|| list.iter().position(|&o| o == object).map(|i| i + 1)).flatten()
+}
+
+/// CertEnumCertificatesInStore(store, previous) on this module's stores.
+pub fn enumerate(ctx: &ApiContext, memory: &mut dyn GuestMemory, store: u32, previous: u32) -> u64 {
+    let next = after(ctx, store, previous).and_then(|i| ctx.shared.borrow().ext.get::<State>().stores.get(&store).and_then(|l| l.get(i).copied()));
+    match next {
+        Some(object) => u64::from(context(ctx, memory, store, object)),
+        None => fail(ctx, CRYPT_E_NOT_FOUND),
+    }
+}
+
+const CERT_FIND_EXISTING: u32 = 0xD_0000;
+
+/// CertFindCertificateInStore(store, encoding, flags, type, parameter, previous).
+fn find(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u32]) -> u64 {
+    let start = after(ctx, a[0], a[5]).unwrap_or(usize::MAX);
+    let list = ctx.shared.borrow().ext.get::<State>().stores.get(&a[0]).cloned().unwrap_or_default();
+    let wanted = (a[3] == CERT_FIND_EXISTING).then(|| context_certificate(memory, a[4]));
+    for object in list.into_iter().skip(start) {
+        let der = ctx.shared.borrow().ext.get::<State>().objects[object].der.clone();
+        let Some(certificate) = Certificate::parse(&der) else { continue };
+        let found = match &wanted {
+            Some(wanted) => Some(*wanted == der),
+            None => wintrust::found(memory, &certificate, a[3], a[4]),
+        };
+        match found {
+            Some(true) => return u64::from(context(ctx, memory, a[0], object)),
+            Some(false) => {}
+            None => return fail(ctx, E_INVALIDARG),
+        }
+    }
+    fail(ctx, CRYPT_E_NOT_FOUND)
+}
+
+// ── Saving ──
+
+/// CERT_STORE_SAVE_AS_STORE: the serialized store, as Windows writes it:
+/// a header, each certificate's properties then the certificate itself
+/// (CERT_CERT_PROP_ID), and an empty element at the end.
+pub fn serialized(certificates: &[(&[u8], bool)]) -> Vec<u8> {
+    let mut out = vec![0, 0, 0, 0];
+    out.extend_from_slice(b"CERT");
+    let element = |out: &mut Vec<u8>, id: u32, encoding: u32, data: &[u8]| {
+        out.extend_from_slice(&id.to_le_bytes());
+        out.extend_from_slice(&encoding.to_le_bytes());
+        out.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        out.extend_from_slice(data);
+    };
+    for &(der, hashed) in certificates {
+        if hashed {
+            element(&mut out, 3, 1, &crate::win32::hash::sha1(der)); // CERT_SHA1_HASH_PROP_ID
+        }
+        element(&mut out, 0x20, 1, der); // CERT_CERT_PROP_ID
+    }
+    element(&mut out, 0, 0, &[]);
+    out
+}
+
+/// CERT_STORE_SAVE_AS_PKCS7: a SignedData with no content and no signer,
+/// the certificates in the store's order.
+pub fn pkcs7(certificates: &[&[u8]]) -> Vec<u8> {
+    const SIGNED_DATA: &[u8] = &[0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x07, 0x02];
+    const DATA: &[u8] = &[0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x07, 0x01];
+    let mut signed = der::encode(der::INTEGER, &[1]);
+    signed.extend(der::encode(der::SET, &[]));
+    signed.extend(der::encode(der::SEQUENCE, &der::encode(der::OID, DATA)));
+    if !certificates.is_empty() {
+        signed.extend(der::encode(der::context(0), &certificates.concat()));
+    }
+    signed.extend(der::encode(der::SET, &[]));
+    let mut info = der::encode(der::OID, SIGNED_DATA);
+    info.extend(der::encode(der::context(0), &der::encode(der::SEQUENCE, &signed)));
+    der::encode(der::SEQUENCE, &info)
+}
+
+const SAVE_AS_STORE: u32 = 1;
+const SAVE_AS_PKCS7: u32 = 2;
+const SAVE_TO_FILE: u32 = 1;
+const SAVE_TO_MEMORY: u32 = 2;
+/// After CERT_STORE_SAVE_TO_FILENAME_A (3).
+const SAVE_TO_FILENAME_W: u32 = 4;
+
+/// Write `bytes` to the file `handle` through KERNEL32.
+fn write_handle(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, bytes: &[u8]) -> bool {
+    let buffer = super::alloc(ctx, bytes.len() as u32 + 8);
+    if buffer == 0 {
+        return false;
+    }
+    let _ = memory.write_bytes(buffer + 8, bytes);
+    let ok = super::win32(ctx, memory, "KERNEL32.dll", "WriteFile", &[handle, buffer + 8, bytes.len() as u32, buffer, 0]) != 0;
+    ctx.shared.borrow_mut().heap.free(buffer);
+    ok
+}
+
+/// CertSaveStore(store, encoding, save as, save to, where, flags).
+fn save(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u32]) -> u64 {
+    let (store, kind, to, target) = (a[0], a[2], a[3], a[4]);
+    if !matches!(kind, SAVE_AS_STORE | SAVE_AS_PKCS7) || !(SAVE_TO_FILE..=SAVE_TO_FILENAME_W).contains(&to) {
+        return fail(ctx, E_INVALIDARG);
+    }
+    let entries: Vec<(Vec<u8>, bool)> = {
+        let shared = ctx.shared.borrow();
+        let state = shared.ext.get::<State>();
+        match state.stores.get(&store) {
+            Some(list) => list.iter().map(|&o| (state.objects[o].der.clone(), state.objects[o].hashed)).collect(),
+            None => wintrust::store_certificates(ctx, store).unwrap_or_default().into_iter().map(|d| (d, false)).collect(),
+        }
+    };
+    let bytes = if kind == SAVE_AS_STORE {
+        serialized(&entries.iter().map(|(d, h)| (d.as_slice(), *h)).collect::<Vec<_>>())
+    } else {
+        pkcs7(&entries.iter().map(|(d, _)| d.as_slice()).collect::<Vec<_>>())
+    };
+    match to {
+        SAVE_TO_MEMORY => {
+            let pointer_size = memory.ptr_size();
+            let data = memory.read_u32(target + pointer_size).unwrap_or(0);
+            if data == 0 {
+                // The size a PKCS #7 is asked for is 4 more than it takes.
+                let size = bytes.len() as u32 + if kind == SAVE_AS_PKCS7 { 4 } else { 0 };
+                let _ = memory.write_u32(target, size);
+                return 1;
+            }
+            let room = memory.read_u32(target).unwrap_or(0) as usize;
+            let _ = memory.write_u32(target, bytes.len() as u32);
+            if room < bytes.len() {
+                return fail(ctx, ERROR_MORE_DATA);
+            }
+            let _ = memory.write_bytes(data, &bytes);
+            1
+        }
+        SAVE_TO_FILE => u64::from(write_handle(ctx, memory, target, &bytes)),
+        _ => {
+            let function = if to == SAVE_TO_FILENAME_W { "CreateFileW" } else { "CreateFileA" };
+            // GENERIC_WRITE, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL.
+            let handle = super::win32(ctx, memory, "KERNEL32.dll", function, &[target, 0x4000_0000, 0, 0, 2, 0x80, 0]);
+            if handle == u32::MAX {
+                return 0; // CreateFile's error
+            }
+            let ok = write_handle(ctx, memory, handle, &bytes);
+            super::win32(ctx, memory, "KERNEL32.dll", "CloseHandle", &[handle]);
+            u64::from(ok)
+        }
+    }
+}
+
+// ── CryptHashPublicKeyInfo ──
+
+/// CERT_PUBLIC_KEY_INFO: Algorithm (pszObjId, Parameters), PublicKey
+/// (cbData, pbData, cUnusedBits).
+const PUBLIC_KEY_INFO: &[F] = &[F::P, F::D, F::P, F::D, F::P, F::D];
+
+fn read_bytes(memory: &mut dyn GuestMemory, size: u32, at: u32) -> Vec<u8> {
+    if at == 0 || size > 0x10_0000 {
+        return Vec::new();
+    }
+    memory.read_bytes(at, size as usize).unwrap_or_default()
+}
+
+/// A CERT_PUBLIC_KEY_INFO encoded as a SubjectPublicKeyInfo.
+pub fn encode_public_key_info(memory: &mut dyn GuestMemory, info: u32) -> Option<Vec<u8>> {
+    let (f, _) = layout(PUBLIC_KEY_INFO, memory.ptr_size() == 8);
+    let pointer = |memory: &mut dyn GuestMemory, i: usize| memory.read_u32(info + f[i] as u32).unwrap_or(0);
+    let oid_at = pointer(memory, 0);
+    let oid_text = super::read_text(memory, oid_at, false);
+    let oid = der::oid_bytes(&oid_text)?;
+    let (parameters_size, parameters_at) = (pointer(memory, 1), pointer(memory, 2));
+    let parameters = read_bytes(memory, parameters_size, parameters_at);
+    let (key_size, key_at, unused) = (pointer(memory, 3), pointer(memory, 4), pointer(memory, 5));
+    let key = read_bytes(memory, key_size, key_at);
+    let mut algorithm = der::encode(der::OID, &oid);
+    algorithm.extend(parameters);
+    let mut bits = vec![unused as u8];
+    bits.extend(key);
+    let mut spki = der::encode(der::SEQUENCE, &algorithm);
+    spki.extend(der::encode(der::BIT_STRING, &bits));
+    Some(der::encode(der::SEQUENCE, &spki))
+}
+
+/// The hash of `data` with an ALG_ID (0: MD5, as Windows takes it).
+pub fn digest(algorithm: u32, data: &[u8]) -> Option<Vec<u8>> {
+    use crate::win32::trust::pkcs7::Hash;
+    Some(match algorithm {
+        0 | 0x8003 => {
+            let mut md5 = crate::win32::hash::Md5::default();
+            md5.update(data);
+            md5.finish().to_vec()
+        }
+        0x8004 => Hash::Sha1.digest(data),
+        0x800C => Hash::Sha256.digest(data),
+        0x800D => Hash::Sha384.digest(data),
+        0x800E => Hash::Sha512.digest(data),
+        _ => return None,
+    })
+}
+
+/// CryptHashPublicKeyInfo(provider, algorithm, flags, encoding, info, out, &size).
+fn hash_public_key_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u32]) -> u64 {
+    if a[3] & 0xFFFF != X509_ASN_ENCODING {
+        // No encoder for it is installed.
+        let _ = memory.write_u32(a[6], 0);
+        return fail(ctx, ERROR_FILE_NOT_FOUND);
+    }
+    let Some(encoded) = encode_public_key_info(memory, a[4]) else { return fail(ctx, E_INVALIDARG) };
+    let Some(hash) = digest(a[1], &encoded) else { return fail(ctx, NTE_BAD_ALGID) };
+    let room = memory.read_u32(a[6]).unwrap_or(0) as usize;
+    let _ = memory.write_u32(a[6], hash.len() as u32);
+    if a[5] == 0 {
+        return 1;
+    }
+    if room < hash.len() {
+        return fail(ctx, ERROR_MORE_DATA);
+    }
+    let _ = memory.write_bytes(a[5], &hash);
+    1
+}
+
+pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u64]) -> Option<u64> {
+    let a: Vec<u32> = args.iter().map(|&v| v as u32).collect();
+    Some(match name {
+        // (encoding, bytes, size): in a store of its own, which enumerates
+        // nothing.
+        "CertCreateCertificateContext" => {
+            if a[0] & 0xFFFF != X509_ASN_ENCODING {
+                return Some(fail(ctx, E_INVALIDARG));
+            }
+            let der = read_bytes(memory, a[2], a[1]);
+            if der.is_empty() || Certificate::parse(&der).is_none() {
+                return Some(fail(ctx, CRYPT_E_ASN1_EOD));
+            }
+            let store = new_store(ctx);
+            let object = new_object(ctx, der, false);
+            u64::from(context(ctx, memory, store, object))
+        }
+        // (store, encoding, bytes, size, disposition, &context)
+        "CertAddEncodedCertificateToStore" => {
+            if a[1] & 0xFFFF != X509_ASN_ENCODING {
+                return Some(fail(ctx, E_INVALIDARG));
+            }
+            let der = read_bytes(memory, a[3], a[2]);
+            if der.is_empty() || Certificate::parse(&der).is_none() {
+                return Some(fail(ctx, CRYPT_E_ASN1_EOD));
+            }
+            let object = new_object(ctx, der, false);
+            add(ctx, memory, a[0], object, a[4], a[5])
+        }
+        // (store, context, disposition, &context): a copy, with the
+        // properties the certificate had.
+        "CertAddCertificateContextToStore" => {
+            let Some(source) = object_of(ctx, memory, a[1]) else { return Some(fail(ctx, E_INVALIDARG)) };
+            let (der, hashed) = {
+                let shared = ctx.shared.borrow();
+                let object = &shared.ext.get::<State>().objects[source];
+                (object.der.clone(), object.hashed)
+            };
+            let object = new_object(ctx, der, hashed);
+            add(ctx, memory, a[0], object, a[2], a[3])
+        }
+        // (store, context, disposition, &context): the same certificate.
+        "CertAddCertificateLinkToStore" => {
+            let Some(object) = object_of(ctx, memory, a[1]) else { return Some(fail(ctx, E_INVALIDARG)) };
+            add(ctx, memory, a[0], object, a[2], a[3])
+        }
+        "CertFindCertificateInStore" => find(ctx, memory, &a),
+        "CertDeleteCertificateFromStore" => {
+            let entry = ctx.shared.borrow().ext.get::<State>().contexts.get(&a[0]).copied();
+            let Some((store, object)) = entry else { return Some(fail(ctx, E_INVALIDARG)) };
+            if let Some(list) = ctx.shared.borrow_mut().ext.get_mut::<State>().stores.get_mut(&store) {
+                list.retain(|&o| o != object);
+            }
+            1
+        }
+        "CertSaveStore" => save(ctx, memory, &a),
+        "CryptHashPublicKeyInfo" => hash_public_key_info(ctx, memory, &a),
+        _ => return None,
+    })
+}
+
+/// CertCloseStore of one of this module's stores: its certificates go.
+pub fn close(ctx: &ApiContext, store: u32) {
+    ctx.shared.borrow_mut().ext.get_mut::<State>().stores.remove(&store);
+}

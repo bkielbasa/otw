@@ -1,0 +1,704 @@
+//! CertGetCertificateChain, the chain policies, the stores and the catalog
+//! functions replayed against what Windows answered for the same calls on
+//! the same test certificates (#1610): `scripts/windows-oracle/chain1610.c`,
+//! run 51311815319 (Windows Server 2025), kept as
+//! `testdata/chain1610-windows.txt` (64-bit) and
+//! `testdata/chain1610-x86-windows.txt` (32-bit, the untrusted cases and the
+//! stores). The tests make the probe's calls through OTW and print what it
+//! printed, line by line.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use super::super::testing::{call, last_error, x64, x86, Sparse};
+use super::super::wintrust::{layout, F};
+use crate::win32::{ApiContext, GuestMemory};
+
+const X64: &str = include_str!("testdata/chain1610-windows.txt");
+const X86: &str = include_str!("testdata/chain1610-x86-windows.txt");
+
+fn certificate(name: &str) -> &'static [u8] {
+    match name {
+        "root" => include_bytes!("testdata/chain1610/root.der"),
+        "ca" => include_bytes!("testdata/chain1610/ca.der"),
+        "server" => include_bytes!("testdata/chain1610/server.der"),
+        "client" => include_bytes!("testdata/chain1610/client.der"),
+        "expired" => include_bytes!("testdata/chain1610/expired.der"),
+        "future" => include_bytes!("testdata/chain1610/future.der"),
+        "noeku" => include_bytes!("testdata/chain1610/noeku.der"),
+        "orphan" => include_bytes!("testdata/chain1610/orphan.der"),
+        "oldclient" => include_bytes!("testdata/chain1610/oldclient.der"),
+        "noaki" => include_bytes!("testdata/chain1610/noaki.der"),
+        "exactaki" => include_bytes!("testdata/chain1610/exactaki.der"),
+        "self" => include_bytes!("testdata/chain1610/self.der"),
+        "badsig" => include_bytes!("testdata/chain1610/badsig.der"),
+        _ => panic!("no test certificate {name}"),
+    }
+}
+
+/// 2026-07-01 00:00 UTC, the probe's time, as a FILETIME.
+const AT: u64 = (1_782_864_000 + 11_644_473_600) * 10_000_000;
+
+/// A process for the probe's calls: its memory and room in it.
+struct Probe {
+    ctx: ApiContext,
+    m: Sparse,
+    next: u32,
+}
+
+impl Probe {
+    fn new(wide: bool) -> Self {
+        let (ctx, m) = if wide { x64() } else { x86() };
+        Self { ctx, m, next: 0x7000_0000 }
+    }
+
+    fn wide(&self) -> bool {
+        self.m.ptr_size() == 8
+    }
+
+    fn put(&mut self, bytes: &[u8]) -> u32 {
+        let at = self.next;
+        self.m.write_bytes(at, bytes).unwrap();
+        self.next += (bytes.len() as u32 + 15) & !15;
+        at
+    }
+
+    fn room(&mut self, size: usize) -> u32 {
+        self.put(&vec![0; size.max(8)])
+    }
+
+    fn text(&mut self, text: &str) -> u32 {
+        self.put(&[text.as_bytes(), &[0]].concat())
+    }
+
+    fn wide_text(&mut self, text: &str) -> u32 {
+        self.put(&super::super::testing::wide(text))
+    }
+
+    fn call(&mut self, name: &str, args: &[u64]) -> u64 {
+        call(&self.ctx, &mut self.m, name, args)
+    }
+
+    fn error(&self) -> u32 {
+        last_error(&self.ctx)
+    }
+
+    fn u32_at(&mut self, at: u32) -> u32 {
+        self.m.read_u32(at).unwrap()
+    }
+
+    /// A structure of `fields` in the process, its fields (counted without
+    /// the `F::Align` marks) set from `values`.
+    fn structure(&mut self, fields: &[F], values: &[(usize, u64)]) -> u32 {
+        let (offsets, size) = layout(fields, self.wide());
+        let real: Vec<&F> = fields.iter().filter(|f| !matches!(f, F::Align)).collect();
+        let at = self.room(size);
+        for &(index, value) in values {
+            if matches!(real.get(index), Some(F::P)) {
+                self.m.write_ptr(at + offsets[index] as u32, value).unwrap();
+            } else {
+                self.m.write_u32(at + offsets[index] as u32, value as u32).unwrap();
+            }
+        }
+        at
+    }
+
+    fn field(&mut self, base: u32, fields: &[F], index: usize) -> u32 {
+        let (offsets, _) = layout(fields, self.wide());
+        self.u32_at(base + offsets[index] as u32)
+    }
+
+    fn load(&mut self, name: &str) -> u32 {
+        let der = certificate(name);
+        let at = self.put(der);
+        let context = self.call("CertCreateCertificateContext", &[1, u64::from(at), der.len() as u64]) as u32;
+        assert_ne!(context, 0, "{name}");
+        context
+    }
+
+    fn memory_store(&mut self) -> u32 {
+        self.call("CertOpenStore", &[2, 0, 0, 0, 0]) as u32
+    }
+
+    fn store_of(&mut self, context: u32) -> u32 {
+        self.field(context, CERT_CONTEXT, 4)
+    }
+
+    fn name(&mut self, context: u32) -> String {
+        let out = self.room(128);
+        self.call("CertGetNameStringA", &[u64::from(context), 4, 0, 0, u64::from(out), 128]);
+        super::super::read_text(&mut self.m, out, false)
+    }
+}
+
+const CERT_CONTEXT: &[F] = &[F::D, F::P, F::D, F::P, F::P];
+const CHAIN_CONTEXT: &[F] = &[F::D, F::D, F::D, F::D, F::P, F::D, F::P, F::D, F::D, F::D, F::G];
+const SIMPLE_CHAIN: &[F] = &[F::D, F::D, F::D, F::D, F::P, F::P, F::D, F::D];
+const CHAIN_ELEMENT: &[F] = &[F::D, F::P, F::D, F::D, F::P, F::P, F::P, F::P];
+const REVOCATION_INFO: &[F] = &[F::D, F::D, F::P, F::P, F::D, F::D, F::P];
+const ENHKEY_USAGE: &[F] = &[F::D, F::P];
+/// The whole CERT_CHAIN_PARA (as .NET passes it): cbSize, RequestedUsage,
+/// RequestedIssuancePolicy, dwUrlRetrievalTimeout, fCheckRevocationFreshnessTime,
+/// dwRevocationFreshnessTime, pftCacheResync, pStrongSignPara, dwStrongSignFlags.
+const CHAIN_PARA: &[F] = &[F::D, F::Align, F::D, F::Align, F::D, F::P, F::Align, F::Align, F::D, F::Align, F::D, F::P, F::Align, F::D, F::D, F::D, F::P, F::P, F::D];
+const POLICY_PARA: &[F] = &[F::D, F::D, F::P];
+const POLICY_STATUS: &[F] = &[F::D, F::D, F::D, F::D, F::P];
+const SSL_EXTRA_PARA: &[F] = &[F::D, F::D, F::D, F::P];
+const ENGINE_CONFIG: &[F] = &[F::D, F::P, F::P, F::P, F::D, F::P, F::D, F::D, F::D, F::D, F::P, F::P, F::D];
+
+fn usage_text(p: &mut Probe, what: &str, at: u32) -> String {
+    if at == 0 {
+        return format!(" {what}=null");
+    }
+    let count = p.field(at, ENHKEY_USAGE, 0);
+    let list = p.field(at, ENHKEY_USAGE, 1);
+    let size = p.m.ptr_size();
+    let mut out = format!(" {what}={count}");
+    for i in 0..count {
+        let text = p.u32_at(list + i * size);
+        out += &format!(":{}", super::super::read_text(&mut p.m, text, false));
+    }
+    out
+}
+
+/// What the probe's show_chain prints of a chain context.
+fn show_chain(p: &mut Probe, chain: u32) -> Vec<String> {
+    let f = |p: &mut Probe, i| p.field(chain, CHAIN_CONTEXT, i);
+    let mut out = vec![format!(
+        " chain cb={} err=0x{:x} info=0x{:x} chains={} lower={} freshness={}/{} createflags=0x{:x}",
+        f(p, 0), f(p, 1), f(p, 2), f(p, 3), f(p, 5), f(p, 7), f(p, 8), f(p, 9)
+    )];
+    let chains = f(p, 4);
+    let simple = p.u32_at(chains);
+    let s = |p: &mut Probe, i| p.field(simple, SIMPLE_CHAIN, i);
+    let count = s(p, 3);
+    out.push(format!(
+        " simple cb={} err=0x{:x} info=0x{:x} elements={} trustlist={} freshness={}/{}",
+        s(p, 0), s(p, 1), s(p, 2), count, (s(p, 5) != 0) as u32, s(p, 6), s(p, 7)
+    ));
+    let elements = s(p, 4);
+    let size = p.m.ptr_size();
+    for j in 0..count {
+        let e = p.u32_at(elements + j * size);
+        let g = |p: &mut Probe, i| p.field(e, CHAIN_ELEMENT, i);
+        let context = g(p, 1);
+        let name = p.name(context);
+        let mut line = format!(" element {j} cb={} cn={name} err=0x{:x} info=0x{:x}", g(p, 0), g(p, 2), g(p, 3));
+        let revocation = g(p, 4);
+        if revocation == 0 {
+            line += " rev=null";
+        } else {
+            let r = |p: &mut Probe, i| p.field(revocation, REVOCATION_INFO, i);
+            line += &format!(
+                " rev=cb{}/result0x{:x}/oid{}/specific{}/fresh{}/crl{}",
+                r(p, 0), r(p, 1), if r(p, 2) != 0 { "set" } else { "null" }, (r(p, 3) != 0) as u32, r(p, 4), (r(p, 6) != 0) as u32
+            );
+        }
+        let issuance = g(p, 5);
+        line += &usage_text(p, "issuance", issuance);
+        let application = g(p, 6);
+        line += &usage_text(p, "app", application);
+        line += if g(p, 7) != 0 { " ext=set" } else { " ext=null" };
+        out.push(line);
+    }
+    out
+}
+
+/// One CertVerifyCertificateChainPolicy, as the probe prints it (without
+/// the last error, which Windows leaves as it happens to be).
+fn policy(p: &mut Probe, what: &str, chain: u32, oid: u64, flags: u32, extra: u32) -> String {
+    let para = p.structure(POLICY_PARA, &[(0, layout(POLICY_PARA, p.wide()).1 as u64), (1, u64::from(flags)), (2, u64::from(extra))]);
+    let (_, size) = layout(POLICY_STATUS, p.wide());
+    let status = p.put(&vec![0x55; size]);
+    p.m.write_u32(status, size as u32).unwrap();
+    p.m.write_ptr(status + layout(POLICY_STATUS, p.wide()).0[4] as u32, 0).unwrap();
+    let ok = p.call("CertVerifyCertificateChainPolicy", &[oid, u64::from(chain), u64::from(para), u64::from(status)]);
+    let s = |p: &mut Probe, i| p.field(status, POLICY_STATUS, i);
+    format!(" policy {what} flags=0x{flags:x} ret={ok} err=0x{:x} chain={} elem={}", s(p, 1), s(p, 2) as i32, s(p, 3) as i32)
+}
+
+fn ssl(p: &mut Probe, chain: u32, host: Option<&str>, auth: u32, checks: u32) -> String {
+    let name = host.map_or(0, |h| p.wide_text(h));
+    let extra = p.structure(SSL_EXTRA_PARA, &[(0, layout(SSL_EXTRA_PARA, p.wide()).1 as u64), (1, u64::from(auth)), (2, u64::from(checks)), (3, u64::from(name))]);
+    let what = format!("ssl host={} auth={auth} checks=0x{checks:x}", host.unwrap_or("(null)"));
+    policy(p, &what, chain, 4, 0, extra)
+}
+
+/// A case line of the kept output: (name, leaf, extra, usage, flags).
+fn parse_case(line: &str) -> (String, String, String, u32, u32) {
+    let mut parts = line.split(' ').skip(1);
+    let name = parts.next().unwrap().to_string();
+    let value = |key: &str| line.split(' ').find_map(|p| p.strip_prefix(key)).unwrap_or_default().to_string();
+    let flags = u32::from_str_radix(value("flags=0x").as_str(), 16).unwrap();
+    (name, value("leaf="), value("extra="), value("usage=").parse().unwrap(), flags)
+}
+
+/// Make the probe's chain_case call; what it printed.
+fn chain_case(p: &mut Probe, line: &str, engine: u32) -> Vec<String> {
+    let (name, leaf, extra, usage, flags) = parse_case(line);
+    let host = match leaf.as_str() {
+        "badsig" => "server.otw.test".to_string(),
+        other => format!("{other}.otw.test"),
+    };
+    let context = p.load(&leaf);
+    let mut oids = Vec::new();
+    if usage & 1 != 0 {
+        oids.push(p.text("1.3.6.1.5.5.7.3.1"));
+    }
+    if usage & 2 != 0 {
+        oids.push(p.text("1.3.6.1.5.5.7.3.2"));
+    }
+    let list: Vec<u8> = oids.iter().flat_map(|&o| if p.wide() { u64::from(o).to_le_bytes().to_vec() } else { o.to_le_bytes().to_vec() }).collect();
+    let list = if oids.is_empty() { 0 } else { p.put(&list) };
+    let size = layout(CHAIN_PARA, p.wide()).1 as u64;
+    let kind = if usage & 4 != 0 { 1 } else { 0 };
+    let para = p.structure(CHAIN_PARA, &[(0, size), (1, kind), (2, oids.len() as u64), (3, u64::from(list))]);
+    let store = if extra.is_empty() {
+        0
+    } else {
+        let store = p.memory_store();
+        for part in extra.split(',') {
+            let c = p.load(part);
+            assert_eq!(p.call("CertAddCertificateContextToStore", &[u64::from(store), u64::from(c), 4, 0]), 1);
+        }
+        store
+    };
+    let time = if name.ends_with("-now") { 0 } else { p.put(&AT.to_le_bytes()) };
+    let out = p.room(8);
+    let ok = p.call("CertGetCertificateChain", &[u64::from(engine), u64::from(context), u64::from(time), u64::from(store), u64::from(para), u64::from(flags), 0, u64::from(out)]);
+    let mut lines = vec![format!("case {name} leaf={leaf} extra={extra} usage={usage} flags=0x{flags:x} ret={ok} last=0x{:x}", p.error())];
+    let chain = p.u32_at(out);
+    if ok == 0 || chain == 0 {
+        return lines;
+    }
+    let chains = p.field(chain, CHAIN_CONTEXT, 4);
+    let simple = p.u32_at(chains);
+    let count = p.field(simple, SIMPLE_CHAIN, 3);
+    let elements = p.field(simple, SIMPLE_CHAIN, 4);
+    let size = p.m.ptr_size();
+    let first = p.u32_at(elements);
+    let mut contexts = format!(" contexts end-same={}", (p.field(first, CHAIN_ELEMENT, 1) == context) as u32);
+    let own = p.store_of(context);
+    for i in 0..count {
+        let element = p.u32_at(elements + i * size);
+        let c = p.field(element, CHAIN_ELEMENT, 1);
+        let s = p.store_of(c);
+        contexts += &format!(" {i}:{}", if s == store && store != 0 { "extra" } else if s == own { "own" } else { "other" });
+    }
+    lines.push(contexts);
+    lines.extend(show_chain(p, chain));
+    for flags in [0, 0x7, 0x10, 0x20, 0x100, 0xF00, 0x400] {
+        lines.push(policy(p, "base", chain, 1, flags, 0));
+    }
+    for (h, auth, checks) in [
+        (Some(host.as_str()), 2, 0),
+        (Some("wrong.otw.test"), 2, 0),
+        (Some("WRONG.otw.test"), 2, 0x1000),
+        (Some(host.as_str()), 2, 0x2100),
+        (Some(host.as_str()), 2, 0x200),
+        (Some(host.as_str()), 2, 0x80),
+        (Some(host.as_str()), 2, 0x100),
+        (Some(host.as_str()), 2, 0x2000),
+        (Some("SERVER.OTW.TEST"), 2, 0),
+        (Some("*.otw.test"), 2, 0),
+        (Some(host.as_str()), 1, 0),
+        (None, 2, 0),
+    ] {
+        lines.push(ssl(p, chain, h, auth, checks));
+    }
+    lines.push(policy(p, "ssl-noextra", chain, 4, 0, 0));
+    p.call("CertFreeCertificateChain", &[u64::from(chain)]);
+    lines
+}
+
+/// The kept lines of a case, without the policies' last errors.
+fn kept_case<'a>(kept: &'a str, name: &str) -> Vec<String> {
+    let mut lines = kept.lines().skip_while(|l| !l.starts_with(&format!("case {name} ")));
+    let mut out = vec![lines.next().unwrap_or_else(|| panic!("case {name} kept")).to_string()];
+    for line in lines.take_while(|l| l.starts_with(' ')) {
+        let line = if line.starts_with(" policy") { line.rsplit_once(" last=").map_or(line, |(l, _)| l) } else { line };
+        out.push(line.to_string());
+    }
+    out
+}
+
+fn trust_root(trusted: bool) {
+    let roots = if trusted { vec![certificate("root").to_vec()] } else { Vec::new() };
+    crate::win32::trust::TEST_ROOTS.with(|r| *r.borrow_mut() = roots);
+}
+
+/// An engine whose exclusive root store holds the test root.
+fn exclusive_engine(p: &mut Probe) -> u32 {
+    let store = p.memory_store();
+    let root = p.load("root");
+    assert_eq!(p.call("CertAddCertificateContextToStore", &[u64::from(store), u64::from(root), 4, 0]), 1);
+    let size = layout(ENGINE_CONFIG, p.wide()).1 as u64;
+    let config = p.structure(ENGINE_CONFIG, &[(0, size), (10, u64::from(store))]);
+    let out = p.room(8);
+    assert_eq!(p.call("CertCreateCertificateChainEngine", &[u64::from(config), u64::from(out)]), 1);
+    p.u32_at(out)
+}
+
+fn replay_cases(kept: &str, wide: bool) -> usize {
+    let mut p = Probe::new(wide);
+    let mut replayed = 0;
+    let mut engine = 0;
+    for line in kept.lines().filter(|l| l.starts_with("case ")) {
+        let name = parse_case(line).0;
+        if name.starts_with("exclusive-") && engine == 0 {
+            engine = exclusive_engine(&mut p);
+        }
+        trust_root(!name.starts_with("untrusted-") && !name.starts_with("exclusive-"));
+        let ours = chain_case(&mut p, line, if name.starts_with("exclusive-") { engine } else { 0 });
+        assert_eq!(ours, kept_case(kept, &name), "case {name}, {}-bit", if wide { 64 } else { 32 });
+        replayed += 1;
+    }
+    trust_root(false);
+    replayed
+}
+
+#[test]
+fn chains_are_what_windows_built_for_64_bit_programs() {
+    assert_eq!(replay_cases(X64, true), 43);
+}
+
+#[test]
+fn chains_are_what_windows_built_for_32_bit_programs() {
+    assert_eq!(replay_cases(X86, false), 10);
+}
+
+#[test]
+fn the_structures_have_windows_sizes() {
+    for (kept, wide) in [(X64, true), (X86, false)] {
+        let line = kept.lines().find(|l| l.starts_with("sizes ")).unwrap();
+        let value = |key: &str| line.split(' ').find_map(|p| p.strip_prefix(key)).unwrap().parse::<usize>().unwrap();
+        let size = |fields: &[F]| layout(fields, wide).1;
+        assert_eq!(size(CHAIN_CONTEXT), value("chaincontext="));
+        assert_eq!(size(SIMPLE_CHAIN), value("simple="));
+        assert_eq!(size(CHAIN_ELEMENT), value("element="));
+        assert_eq!(size(CHAIN_PARA), value("para="));
+        assert_eq!(size(POLICY_PARA), value("policypara="));
+        assert_eq!(size(POLICY_STATUS), value("policystatus="));
+        assert_eq!(size(SSL_EXTRA_PARA), value("sslpara="));
+        assert_eq!(size(REVOCATION_INFO), value("revinfo="));
+        assert_eq!(size(ENGINE_CONFIG), value("engineconfig="));
+        assert_eq!(size(ENHKEY_USAGE), value("enhkeyusage="));
+        let offsets = |prefix: &str| -> Vec<usize> {
+            let line = kept.lines().find(|l| l.starts_with(prefix)).unwrap();
+            line.split(' ').filter_map(|p| p.split_once('=')).map(|(_, v)| v.parse().unwrap()).collect()
+        };
+        let at = |fields: &[F], picks: &[usize]| -> Vec<usize> { picks.iter().map(|&i| layout(fields, wide).0[i]).collect() };
+        assert_eq!(offsets("offsets context:"), at(CHAIN_CONTEXT, &[1, 3, 4, 5, 6, 7, 8, 9, 10]));
+        assert_eq!(offsets("offsets simple:"), at(SIMPLE_CHAIN, &[1, 3, 4, 5, 6, 7]));
+        assert_eq!(offsets("offsets element:"), at(CHAIN_ELEMENT, &[1, 2, 4, 5, 6, 7]));
+        let para = offsets("offsets para:");
+        assert_eq!(para, at(CHAIN_PARA, &[1, 1, 2, 3, 4, 7, 8, 9, 10, 11, 12]));
+        assert_eq!(offsets("offsets engine:"), at(ENGINE_CONFIG, &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]));
+    }
+}
+
+#[test]
+fn a_chain_to_a_compiled_in_anchor_is_trusted_without_a_root_element() {
+    // Mozilla's roots are names and keys: the chain stops below.
+    use crate::win32::trust::{chain, der, pkcs7::Certificate};
+    let root = Certificate::parse(certificate("root")).unwrap();
+    let contents = |e: &[u8]| der::parse(e).unwrap().value.to_vec();
+    let roots = chain::Roots { anchors: vec![(contents(root.subject), contents(root.public_key_info))], ..Default::default() };
+    let request = chain::Request { time: 1_782_864_000, ..Default::default() };
+    let built = chain::build(certificate("server"), &[certificate("ca").to_vec()], &roots, &request);
+    assert_eq!(built.elements.len(), 2);
+    assert_eq!((built.error, built.info), (0, 0x100));
+    assert_eq!(built.elements.iter().map(|e| (e.error, e.info)).collect::<Vec<_>>(), [(0, 0x102), (0, 0x102)]);
+    assert_eq!(chain::ssl(&built, 0, Some("server.otw.test")), chain::Status::OK);
+    // A key that did not sign the CA is no anchor of it.
+    let other = Certificate::parse(certificate("server")).unwrap();
+    let roots = chain::Roots { anchors: vec![(contents(root.subject), contents(other.public_key_info))], ..Default::default() };
+    assert!(chain::build(certificate("server"), &[certificate("ca").to_vec()], &roots, &request).partial());
+}
+
+#[test]
+fn bad_arguments_are_answered_as_windows_answered() {
+    let mut p = Probe::new(true);
+    let context = p.load("server");
+    let para = p.structure(CHAIN_PARA, &[(0, 96)]);
+    let out = p.room(8);
+    // args getchain-null-para ret=0 last=0x80070057
+    assert_eq!(p.call("CertGetCertificateChain", &[0, u64::from(context), 0, 0, 0, 0, 0, u64::from(out)]), 0);
+    assert_eq!(p.error(), 0x8007_0057);
+    // args getchain-para-cb0 / -cb12 / -machine-engine: ret=1 last=0x80092004
+    for (engine, size) in [(0u64, 0u64), (0, 12), (1, 96)] {
+        p.m.write_u32(para, size as u32).unwrap();
+        assert_eq!(p.call("CertGetCertificateChain", &[engine, u64::from(context), 0, 0, u64::from(para), 0, 0, u64::from(out)]), 1);
+        assert_eq!(p.error(), 0x8009_2004);
+    }
+    let chain = p.u32_at(out);
+    // duplicate same=1
+    assert_eq!(p.call("CertDuplicateCertificateChain", &[u64::from(chain)]), u64::from(chain));
+    p.call("CertFreeCertificateChain", &[u64::from(chain)]);
+    let status = p.structure(POLICY_STATUS, &[(0, 24)]);
+    let ppara = p.structure(POLICY_PARA, &[(0, 16)]);
+    // args policy-unknown-oid ret=0 last=0x2, the status as it was.
+    assert_eq!(p.call("CertVerifyCertificateChainPolicy", &[99, u64::from(chain), u64::from(ppara), u64::from(status)]), 0);
+    assert_eq!((p.error(), p.field(status, POLICY_STATUS, 1)), (2, 0));
+    // args policy-null-para ret=1: err=0x800b010a chain=0 elem=-1 (a
+    // partial chain: the test root is not given).
+    assert_eq!(p.call("CertVerifyCertificateChainPolicy", &[1, u64::from(chain), 0, u64::from(status)]), 1);
+    assert_eq!((p.field(status, POLICY_STATUS, 1), p.field(status, POLICY_STATUS, 2), p.field(status, POLICY_STATUS, 3)), (0x800B_010A, 0, u32::MAX));
+    // args policy-status-cb0 ret=1, err=0x800b010a
+    p.m.write_u32(status, 0).unwrap();
+    assert_eq!(p.call("CertVerifyCertificateChainPolicy", &[1, u64::from(chain), u64::from(ppara), u64::from(status)]), 1);
+    assert_eq!(p.field(status, POLICY_STATUS, 1), 0x800B_010A);
+    p.call("CertFreeCertificateChain", &[u64::from(chain)]);
+    // args engine-cb4 ret=0 last=0x80070057; engine-cb-old ret=1.
+    let config = p.structure(ENGINE_CONFIG, &[(0, 4)]);
+    assert_eq!(p.call("CertCreateCertificateChainEngine", &[u64::from(config), u64::from(out)]), 0);
+    assert_eq!(p.error(), 0x8007_0057);
+    p.m.write_u32(config, layout(ENGINE_CONFIG, true).0[10] as u32).unwrap();
+    assert_eq!(p.call("CertCreateCertificateChainEngine", &[u64::from(config), u64::from(out)]), 1);
+    let engine = p.u32_at(out);
+    p.call("CertFreeCertificateChainEngine", &[u64::from(engine)]);
+    p.call("CertFreeCertificateChainEngine", &[0]);
+    // Windows dereferences these; OTW refuses them.
+    assert_eq!(p.call("CertGetCertificateChain", &[0, 0, 0, 0, u64::from(para), 0, 0, u64::from(out)]), 0);
+    assert_eq!(p.call("CertDuplicateCertificateChain", &[0]), 0);
+}
+
+// ── Stores ──
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// The probe's save(): a size query, the bytes, a buffer one byte short.
+fn save(p: &mut Probe, what: &str, store: u32, kind: u32, lines: &mut Vec<String>) {
+    let blob = p.room(16);
+    let ok = p.call("CertSaveStore", &[u64::from(store), 0x1_0001, u64::from(kind), 2, u64::from(blob), 0]);
+    let size = p.u32_at(blob);
+    lines.push(format!("save {what} as={kind} size-query ret={ok} size={size} last=0x{:x}", if ok == 0 { p.error() } else { 0 }));
+    let data = p.room(size as usize);
+    p.m.write_ptr(blob + p.m.ptr_size(), u64::from(data)).unwrap();
+    let ok = p.call("CertSaveStore", &[u64::from(store), 0x1_0001, u64::from(kind), 2, u64::from(blob), 0]);
+    lines.push(format!("save {what} as={kind} ret={ok}"));
+    let size = p.u32_at(blob);
+    let bytes = p.m.read_bytes(data, size as usize).unwrap();
+    lines.push(format!("  bytes {size} {}", hex(&bytes)));
+    p.m.write_u32(blob, size - 1).unwrap();
+    let ok = p.call("CertSaveStore", &[u64::from(store), 0x1_0001, u64::from(kind), 2, u64::from(blob), 0]);
+    lines.push(format!("save {what} as={kind} short ret={ok} size={} last=0x{:x}", p.u32_at(blob), if ok == 0 { p.error() } else { 0 }));
+}
+
+fn kept_lines(kept: &str, from: &str, to: &str) -> Vec<String> {
+    kept.lines().skip_while(|l| !l.starts_with(from)).take_while(|l| !l.starts_with(to)).map(str::to_string).collect()
+}
+
+/// The probe's stores(), as far as Windows did not crash in it.
+fn stores(p: &mut Probe) -> Vec<String> {
+    let mut lines = Vec::new();
+    let one = p.memory_store();
+    let two = p.memory_store();
+    let ca = p.load("ca");
+    let server = p.load("server");
+    save(p, "empty", one, 1, &mut lines);
+    save(p, "empty", one, 2, &mut lines);
+    let der = certificate("ca");
+    let bytes = p.put(der);
+    let added_at = p.room(8);
+    let ok = p.call("CertAddEncodedCertificateToStore", &[u64::from(one), 1, u64::from(bytes), der.len() as u64, 1, u64::from(added_at)]);
+    let added = p.u32_at(added_at);
+    lines.push(format!("store add-encoded ret={ok} instore={} same-as-created={}", (p.store_of(added) == one) as u32, (added == ca) as u32));
+    let ok = p.call("CertAddEncodedCertificateToStore", &[u64::from(one), 1, u64::from(bytes), der.len() as u64, 1, 0]);
+    lines.push(format!("store add-encoded-again ret={ok} last=0x{:x}", if ok == 0 { p.error() } else { 0 }));
+    let ok = p.call("CertAddCertificateContextToStore", &[u64::from(one), u64::from(server), 4, 0]);
+    lines.push(format!("store add-context ret={ok} server-store-is-one={}", (p.store_of(server) == one) as u32));
+    save(p, "two-certs", one, 1, &mut lines);
+    save(p, "two-certs", one, 2, &mut lines);
+    let link_at = p.room(8);
+    let ok = p.call("CertAddCertificateLinkToStore", &[u64::from(two), u64::from(added), 4, u64::from(link_at)]);
+    let link = p.u32_at(link_at);
+    let in_store = p.store_of(link);
+    lines.push(format!(
+        "link ret={ok} last=0x{:x} same={} store-is-two={} store-is-one={}",
+        if ok == 0 { p.error() } else { 0 },
+        (link == added) as u32,
+        (in_store == two) as u32,
+        (in_store == one) as u32
+    ));
+    let ok = p.call("CertAddCertificateLinkToStore", &[u64::from(two), u64::from(added), 1, 0]);
+    lines.push(format!("link again-new ret={ok} last=0x{:x}", if ok == 0 { p.error() } else { 0 }));
+    let ok = p.call("CertAddCertificateLinkToStore", &[u64::from(two), u64::from(server), 2, 0]);
+    lines.push(format!("link server-use-existing ret={ok} last=0x{:x}", if ok == 0 { p.error() } else { 0 }));
+    let mut e = 0;
+    for n in 0.. {
+        e = p.call("CertEnumCertificatesInStore", &[u64::from(two), u64::from(e)]) as u32;
+        if e == 0 {
+            break;
+        }
+        let name = p.name(e);
+        lines.push(format!("link enum {n} {name} store-is-two={}", (p.store_of(e) == two) as u32));
+    }
+    lines.push(format!("link enum end last=0x{:x}", p.error()));
+    save(p, "links", two, 1, &mut lines);
+    save(p, "links", two, 2, &mut lines);
+    lines.push("link null-store exception 0xc0000005".into()); // Windows dereferences it
+    assert_eq!(p.call("CertAddCertificateLinkToStore", &[0, u64::from(added), 4, 0]), 0);
+    let ok = p.call("CertAddCertificateLinkToStore", &[u64::from(two), u64::from(added), 99, 0]);
+    lines.push(format!("link bad-disposition ret={ok} last=0x{:x}", p.error()));
+    let blob = p.room(16);
+    let ok = p.call("CertSaveStore", &[u64::from(one), 0x1_0001, 7, 2, u64::from(blob), 0]);
+    lines.push(format!("save bad-as ret={ok} last=0x{:x}", p.error()));
+    let ok = p.call("CertSaveStore", &[u64::from(one), 0x1_0001, 1, 9, u64::from(blob), 0]);
+    lines.push(format!("save bad-to ret={ok} last=0x{:x}", p.error()));
+    for (what, kind, to, path) in [("file-w", 2u32, 4u32, "C:\\saved1610.p7b"), ("file-a", 1, 3, "C:\\saved1610.sst")] {
+        let name = if to == 4 { p.wide_text(path) } else { p.text(path) };
+        let ok = p.call("CertSaveStore", &[u64::from(one), 0x1_0001, u64::from(kind), u64::from(to), u64::from(name), 0]);
+        lines.push(format!("save {what} ret={ok} last=0x{:x}", if ok == 0 { p.error() } else { 0 }));
+        let host = crate::win32::crt::host_path(path.as_bytes()).unwrap();
+        let saved = std::fs::read(host).unwrap();
+        lines.push(format!("  file {} {}", saved.len(), hex(&saved)));
+    }
+    let name = p.text("C:\\saved1610.bin");
+    let file = super::super::win32(&p.ctx, &mut p.m, "KERNEL32.dll", "CreateFileA", &[name, 0x4000_0000, 0, 0, 2, 0, 0]);
+    let ok = p.call("CertSaveStore", &[u64::from(one), 0x1_0001, 1, 1, u64::from(file), 0]);
+    lines.push(format!("save handle ret={ok} last=0x{:x}", if ok == 0 { p.error() } else { 0 }));
+    super::super::win32(&p.ctx, &mut p.m, "KERNEL32.dll", "CloseHandle", &[file]);
+    let host = crate::win32::crt::host_path(b"C:\\saved1610.bin").unwrap();
+    assert_eq!(std::fs::read(host).unwrap(), crate::win32::nt6::certstore::serialized(&[(certificate("server"), false), (der, true)]));
+    let junk = p.put(b"\x30\x03\x02\x01\x01");
+    for (what, encoding, at, size) in [("bad", 1u64, junk, 5u64), ("empty", 1, bytes, 0), ("no-encoding", 0, bytes, der.len() as u64)] {
+        let made = p.call("CertCreateCertificateContext", &[encoding, u64::from(at), size]);
+        lines.push(format!("create {what} ret={} last=0x{:x}", if made != 0 { "set" } else { "null" }, p.error()));
+    }
+    let made = p.call("CertCreateCertificateContext", &[1, u64::from(bytes), der.len() as u64]) as u32;
+    let own = p.store_of(made);
+    lines.push(format!("create store={}", if own != 0 { "set" } else { "null" }));
+    let held = p.call("CertEnumCertificatesInStore", &[u64::from(own), 0]);
+    lines.push(format!("create store-holds={}", (held != 0) as u32));
+    // CryptHashPublicKeyInfo of the server's key: its CERT_INFO's
+    // SubjectPublicKeyInfo (CERT_INFO field 12 on).
+    let info = p.field(server, CERT_CONTEXT, 3);
+    let (offsets, _) = layout(CERT_INFO_TO_KEY, p.wide());
+    let spki = u64::from(info + offsets[12] as u32);
+    let size = p.room(8);
+    let ok = p.call("CryptHashPublicKeyInfo", &[0, 0, 0, 1, spki, 0, u64::from(size)]);
+    lines.push(format!("hashkey size-query ret={ok} size={} last=0x{:x}", p.u32_at(size), if ok == 0 { p.error() } else { 0 }));
+    let hash = p.room(64);
+    for alg in [0u32, 0x8004, 0x8003, 0x800C, 0x800E, 0xDEAD] {
+        p.m.write_u32(size, 64).unwrap();
+        let ok = p.call("CryptHashPublicKeyInfo", &[0, u64::from(alg), 0, 1, spki, u64::from(hash), u64::from(size)]);
+        let n = if ok != 0 { p.u32_at(size) } else { 0 };
+        let bytes = p.m.read_bytes(hash, n as usize).unwrap();
+        lines.push(format!("hashkey alg=0x{alg:x} ret={ok} last=0x{:x} {n} {}", if ok == 0 { p.error() } else { 0 }, hex(&bytes)));
+    }
+    p.m.write_u32(size, 4).unwrap();
+    let ok = p.call("CryptHashPublicKeyInfo", &[0, 0, 0, 1, spki, u64::from(hash), u64::from(size)]);
+    lines.push(format!("hashkey short ret={ok} size={} last=0x{:x}", p.u32_at(size), p.error()));
+    p.m.write_u32(size, 64).unwrap();
+    let ok = p.call("CryptHashPublicKeyInfo", &[0, 0, 0, 0, spki, u64::from(hash), u64::from(size)]);
+    lines.push(format!("hashkey no-encoding ret={ok} size={} last=0x{:x}", p.u32_at(size), p.error()));
+    let key = p.field(info, CERT_INFO_TO_KEY, 16);
+    let first = p.m.read_bytes(key, 8).unwrap();
+    lines.push(format!("  spki 8 {}", hex(&first)));
+    lines
+}
+
+/// CERT_INFO up to SubjectPublicKeyInfo.PublicKey (`wintrust`'s CERT_INFO).
+const CERT_INFO_TO_KEY: &[F] = &[
+    F::D, F::Align, F::D, F::P, F::P, F::D, F::P, F::D, F::P, F::T, F::T, F::D, F::P, F::P, F::D, F::P, F::D, F::P, F::D, F::Align,
+];
+
+#[test]
+fn stores_save_link_and_hash_as_windows_did() {
+    for (kept, wide) in [(X64, true), (X86, false)] {
+        let _drive = crate::win32::crt::TestDir::drive("chain1610-stores");
+        let mut p = Probe::new(wide);
+        let ours = stores(&mut p);
+        let mut windows = kept_lines(kept, "save empty", "cat ");
+        if !wide {
+            // The 32-bit probe stopped after the key's bytes.
+            windows.truncate(ours.len());
+        }
+        assert_eq!(ours, windows, "{}-bit", if wide { 64 } else { 32 });
+    }
+}
+
+// ── Catalogs ──
+
+fn catalogs(p: &mut Probe) -> Vec<String> {
+    let mut lines = Vec::new();
+    let admin_at = p.room(8);
+    let ok = p.call("CryptCATAdminAcquireContext", &[u64::from(admin_at), 0, 0]);
+    lines.push(format!("cat acquire ret={ok} last=0x{:x}", if ok == 0 { p.error() } else { 0 }));
+    let admin = p.u32_at(admin_at);
+    let sha256 = p.wide_text("SHA256");
+    let ok = p.call("CryptCATAdminAcquireContext2", &[u64::from(admin_at), 0, u64::from(sha256), 0, 0]);
+    lines.push(format!("cat acquire2 ret={ok} last=0x{:x}", if ok == 0 { p.error() } else { 0 }));
+    let admin2 = p.u32_at(admin_at);
+    let ok = p.call("CryptCATAdminAcquireContext2", &[0, 0, 0, 0, 0]);
+    lines.push(format!("cat acquire2-null ret={ok} last=0x{:x}", p.error()));
+    let size = p.room(8);
+    let hash = p.room(64);
+    for (i, path) in ["C:\\cat1610.txt", "C:\\signed32.exe"].iter().enumerate() {
+        let name = p.text(path);
+        let file = u64::from(super::super::win32(&p.ctx, &mut p.m, "KERNEL32.dll", "CreateFileA", &[name, 0x8000_0000, 1, 0, 3, 0, 0]));
+        p.m.write_u32(size, 0).unwrap();
+        let ok = p.call("CryptCATAdminCalcHashFromFileHandle", &[file, u64::from(size), 0, 0]);
+        lines.push(format!("cat hash file={i} size-query ret={ok} size={} last=0x{:x}", p.u32_at(size), if ok == 0 { p.error() } else { 0 }));
+        p.m.write_u32(size, 64).unwrap();
+        let ok = p.call("CryptCATAdminCalcHashFromFileHandle", &[file, u64::from(size), u64::from(hash), 0]);
+        let n = p.u32_at(size);
+        let digest = p.m.read_bytes(hash, n as usize).unwrap();
+        lines.push(format!("cat hash file={i} ret={ok} last=0x{:x} {n} {}", if ok == 0 { p.error() } else { 0 }, hex(&digest)));
+        let info = p.call("CryptCATAdminEnumCatalogFromHash", &[u64::from(admin), u64::from(hash), u64::from(n), 0, 0]);
+        lines.push(format!("cat enum file={i} ret={} last=0x{:x}", if info != 0 { "set" } else { "null" }, p.error()));
+        p.m.write_u32(size, 4).unwrap();
+        let ok = p.call("CryptCATAdminCalcHashFromFileHandle", &[file, u64::from(size), u64::from(hash), 0]);
+        lines.push(format!("cat hash file={i} short ret={ok} size={} last=0x{:x}", p.u32_at(size), p.error()));
+        p.m.write_u32(size, 64).unwrap();
+        let ok = p.call("CryptCATAdminCalcHashFromFileHandle2", &[u64::from(admin2), file, u64::from(size), u64::from(hash), 0]);
+        let n = p.u32_at(size);
+        let digest = p.m.read_bytes(hash, n as usize).unwrap();
+        lines.push(format!("cat hash2 file={i} ret={ok} last=0x{:x} {n} {}", if ok == 0 { p.error() } else { 0 }, hex(&digest)));
+        let info = p.call("CryptCATAdminEnumCatalogFromHash", &[u64::from(admin2), u64::from(hash), u64::from(n), 0, 0]);
+        lines.push(format!("cat enum2 file={i} ret={} last=0x{:x}", if info != 0 { "set" } else { "null" }, p.error()));
+        super::super::win32(&p.ctx, &mut p.m, "KERNEL32.dll", "CloseHandle", &[file as u32]);
+    }
+    p.m.write_u32(size, 64).unwrap();
+    let ok = p.call("CryptCATAdminCalcHashFromFileHandle", &[u64::from(u32::MAX), u64::from(size), u64::from(hash), 0]);
+    lines.push(format!("cat hash bad-handle ret={ok} size={} last=0x{:x}", p.u32_at(size), p.error()));
+    let ok = p.call("CryptCATAdminCalcHashFromFileHandle", &[0, u64::from(size), u64::from(hash), 0]);
+    lines.push(format!("cat hash null-handle ret={ok} last=0x{:x}", p.error()));
+    let info = p.call("CryptCATAdminEnumCatalogFromHash", &[0, u64::from(hash), 20, 0, 0]);
+    lines.push(format!("cat enum null-admin ret={} last=0x{:x}", if info != 0 { "set" } else { "null" }, p.error()));
+    let ci = p.room(524);
+    let ok = p.call("CryptCATCatalogInfoFromContext", &[0, u64::from(ci), 0]);
+    lines.push(format!("cat info null ret={ok} last=0x{:x} sizeof=524", p.error()));
+    let ok = p.call("CryptCATAdminReleaseCatalogContext", &[u64::from(admin), 0, 0]);
+    lines.push(format!("cat release-catalog-null ret={ok} last=0x{:x}", p.error()));
+    for (what, handle) in [("release", admin), ("release2", admin2), ("release-null", 0)] {
+        let ok = p.call("CryptCATAdminReleaseContext", &[u64::from(handle), 0]);
+        lines.push(format!("cat {what} ret={ok} last=0x{:x}", if ok == 0 { p.error() } else { 0 }));
+    }
+    lines
+}
+
+#[test]
+fn no_catalog_holds_a_files_hash() {
+    let drive = crate::win32::crt::TestDir::drive("chain1610-catalogs");
+    std::fs::write(drive.join("cat1610.txt"), b"OTW catalog probe 1610\n").unwrap();
+    std::fs::write(drive.join("signed32.exe"), include_bytes!("../trust/testdata/signed32.exe")).unwrap();
+    let mut p = Probe::new(true);
+    assert_eq!(catalogs(&mut p), kept_lines(X64, "cat acquire ", "engine exclusive"));
+}
+
+#[test]
+fn the_functions_are_there_for_32_bit_programs() {
+    use super::super::testing::call32;
+    let (ctx, mut m) = x86();
+    assert!(crate::win32::dlls::registry::nt6_for_32_bit("CertGetCertificateChain"));
+    assert!(crate::win32::dlls::registry::nt6_for_32_bit("CryptCATAdminAcquireContext"));
+    assert_eq!(call32(&ctx, &mut m, "CRYPT32.dll", "CertFreeCertificateChain", &[0]), 0);
+    assert_eq!(call32(&ctx, &mut m, "WINTRUST.dll", "CryptCATAdminReleaseContext", &[0, 0]), 0);
+    assert_eq!(ctx.shared.borrow().last_error, 87);
+}

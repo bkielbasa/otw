@@ -101,7 +101,7 @@ pub struct State {
 
 /// A field of a structure: its size and alignment follow the pointer size.
 #[derive(Clone, Copy)]
-enum F {
+pub(crate) enum F {
     /// DWORD.
     D,
     /// A pointer or handle.
@@ -116,7 +116,7 @@ enum F {
 }
 
 /// Offsets of `fields` and the structure's size.
-fn layout(fields: &[F], wide: bool) -> (Vec<usize>, usize) {
+pub(crate) fn layout(fields: &[F], wide: bool) -> (Vec<usize>, usize) {
     let pointer = if wide { 8 } else { 4 };
     let mut offset = 0usize;
     let mut out = Vec::new();
@@ -141,25 +141,29 @@ fn layout(fields: &[F], wide: bool) -> (Vec<usize>, usize) {
 }
 
 /// Bytes being laid out at `base`: structures and the data they point to.
-struct Builder {
+pub(crate) struct Builder {
     base: u64,
     wide: bool,
     bytes: Vec<u8>,
 }
 
 impl Builder {
-    fn new(base: u64, wide: bool) -> Self {
+    pub(crate) fn new(base: u64, wide: bool) -> Self {
         Self { base, wide, bytes: Vec::new() }
     }
 
-    fn align(&mut self) {
+    pub(crate) fn wide(&self) -> bool {
+        self.wide
+    }
+
+    pub(crate) fn align(&mut self) {
         while self.bytes.len() % 8 != 0 {
             self.bytes.push(0);
         }
     }
 
     /// Room for a structure; its fields' offsets in the bytes.
-    fn structure(&mut self, fields: &[F]) -> Vec<usize> {
+    pub(crate) fn structure(&mut self, fields: &[F]) -> Vec<usize> {
         self.align();
         let start = self.bytes.len();
         let (offsets, size) = layout(fields, self.wide);
@@ -168,28 +172,28 @@ impl Builder {
     }
 
     /// Room for `count` structures; the offsets of each one's fields.
-    fn array(&mut self, fields: &[F], count: usize) -> Vec<Vec<usize>> {
+    pub(crate) fn array(&mut self, fields: &[F], count: usize) -> Vec<Vec<usize>> {
         self.align();
         (0..count).map(|_| self.structure(fields)).collect()
     }
 
     /// Data; its address.
-    fn data(&mut self, data: &[u8]) -> u64 {
+    pub(crate) fn data(&mut self, data: &[u8]) -> u64 {
         self.align();
         let at = self.address(self.bytes.len());
         self.bytes.extend_from_slice(data);
         at
     }
 
-    fn address(&self, offset: usize) -> u64 {
+    pub(crate) fn address(&self, offset: usize) -> u64 {
         self.base + offset as u64
     }
 
-    fn dword(&mut self, at: usize, value: u32) {
+    pub(crate) fn dword(&mut self, at: usize, value: u32) {
         self.bytes[at..at + 4].copy_from_slice(&value.to_le_bytes());
     }
 
-    fn pointer(&mut self, at: usize, value: u64) {
+    pub(crate) fn pointer(&mut self, at: usize, value: u64) {
         if self.wide {
             self.bytes[at..at + 8].copy_from_slice(&value.to_le_bytes());
         } else {
@@ -197,20 +201,20 @@ impl Builder {
         }
     }
 
-    fn filetime(&mut self, at: usize, unix: i64) {
+    pub(crate) fn filetime(&mut self, at: usize, unix: i64) {
         let ticks = (unix + 11_644_473_600).max(0) as u64 * 10_000_000;
         self.bytes[at..at + 8].copy_from_slice(&ticks.to_le_bytes());
     }
 
     /// A CRYPT_DATA_BLOB (cbData, pbData) at `at` and `at_pointer`.
-    fn blob(&mut self, at: usize, at_pointer: usize, data: &[u8]) {
+    pub(crate) fn blob(&mut self, at: usize, at_pointer: usize, data: &[u8]) {
         self.dword(at, data.len() as u32);
         let address = if data.is_empty() { 0 } else { self.data(data) };
         self.pointer(at_pointer, address);
     }
 
     /// An OID's dotted text, terminated (ANSI); its address.
-    fn oid(&mut self, oid: &[u8]) -> u64 {
+    pub(crate) fn oid(&mut self, oid: &[u8]) -> u64 {
         let mut text = der::oid_text(oid).into_bytes();
         text.push(0);
         self.data(&text)
@@ -229,7 +233,7 @@ impl Builder {
 }
 
 /// An INTEGER's bytes as CRYPT_INTEGER_BLOB has them: little-endian.
-fn little_endian(big: &[u8]) -> Vec<u8> {
+pub(crate) fn little_endian(big: &[u8]) -> Vec<u8> {
     big.iter().rev().copied().collect()
 }
 
@@ -280,10 +284,10 @@ fn cert_info(b: &mut Builder, certificate: &Certificate<'_>) -> u64 {
 }
 
 /// CERT_CONTEXT's fields.
-const CERT_CONTEXT: &[F] = &[F::D, F::P, F::D, F::P, F::P];
+pub(crate) const CERT_CONTEXT: &[F] = &[F::D, F::P, F::D, F::P, F::P];
 
 /// A CERT_CONTEXT for a certificate in `store`.
-fn cert_context(b: &mut Builder, der: &[u8], store: u32) -> u64 {
+pub(crate) fn cert_context(b: &mut Builder, der: &[u8], store: u32) -> u64 {
     let f = b.structure(CERT_CONTEXT);
     let at = b.address(f[0]);
     b.dword(f[0], ENCODING & 0xFFFF);
@@ -350,7 +354,7 @@ fn signer_info(b: &mut Builder, signer: &SignerInfo<'_>) -> u64 {
 }
 
 /// Lay out with `build` at a new block of the process's heap; its address.
-fn place(ctx: &ApiContext, memory: &mut dyn GuestMemory, build: impl Fn(&mut Builder) -> u64) -> u32 {
+pub(crate) fn place(ctx: &ApiContext, memory: &mut dyn GuestMemory, build: impl Fn(&mut Builder) -> u64) -> u32 {
     let wide = memory.ptr_size() == 8;
     let mut probe = Builder::new(0, wide);
     build(&mut probe);
@@ -431,7 +435,7 @@ const WTD_CHOICE_BLOB: u32 = 3;
 const WTD_STATEACTION_VERIFY: u32 = 1;
 const WTD_STATEACTION_CLOSE: u32 = 2;
 
-fn read_pointer(memory: &mut dyn GuestMemory, at: u32) -> u32 {
+pub(crate) fn read_pointer(memory: &mut dyn GuestMemory, at: u32) -> u32 {
     memory.read_u32(at).unwrap_or(0)
 }
 
@@ -795,7 +799,7 @@ fn message_param(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u32]) -> u
 // ── Stores and certificates ──
 
 /// A blob (cbData, pbData) at `at`.
-fn read_blob(memory: &mut dyn GuestMemory, at: u32) -> Vec<u8> {
+pub(crate) fn read_blob(memory: &mut dyn GuestMemory, at: u32) -> Vec<u8> {
     let size = memory.read_u32(at).unwrap_or(0);
     let pointer_size = memory.ptr_size();
     let pointer = read_pointer(memory, at + pointer_size);
@@ -806,7 +810,12 @@ fn read_blob(memory: &mut dyn GuestMemory, at: u32) -> Vec<u8> {
 }
 
 /// The encoded certificate of a CERT_CONTEXT.
-fn context_certificate(memory: &mut dyn GuestMemory, context: u32) -> Vec<u8> {
+/// The certificates of a store CryptQueryObject made, if `store` is one.
+pub(crate) fn store_certificates(ctx: &ApiContext, store: u32) -> Option<Vec<Vec<u8>>> {
+    ctx.shared.borrow().ext.get::<State>().stores.get(&store).cloned()
+}
+
+pub(crate) fn context_certificate(memory: &mut dyn GuestMemory, context: u32) -> Vec<u8> {
     if context == 0 {
         return Vec::new();
     }
@@ -828,7 +837,7 @@ const CERT_FIND_ISSUER_STR_A: u32 = 0x7_0004;
 const CERT_FIND_ISSUER_STR_W: u32 = 0x8_0004;
 
 /// Whether a certificate is what CertFindCertificateInStore looks for.
-fn found(memory: &mut dyn GuestMemory, certificate: &Certificate<'_>, kind: u32, parameter: u32) -> Option<bool> {
+pub(crate) fn found(memory: &mut dyn GuestMemory, certificate: &Certificate<'_>, kind: u32, parameter: u32) -> Option<bool> {
     Some(match kind {
         CERT_FIND_ANY => true,
         CERT_FIND_SUBJECT_CERT => {
@@ -961,7 +970,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
             ctx.shared.borrow_mut().ext.get_mut::<State>().messages.remove(&a[0]);
             1
         }
-        "CertFindCertificateInStore" => find_certificate(ctx, memory, &a),
+        // Other stores: `certstore` (#1610).
+        "CertFindCertificateInStore" if store_certificates(ctx, a[0]).is_some() => find_certificate(ctx, memory, &a),
+        "CertFindCertificateInStore" => return None,
         "CertEnumCertificatesInStore" => {
             if !ctx.shared.borrow().ext.get::<State>().stores.contains_key(&a[0]) {
                 return None; // a system store (`crypt`)

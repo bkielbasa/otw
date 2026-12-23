@@ -1,0 +1,348 @@
+sizes ptr=4 chaincontext=56 simple=32 element=32 para=52 policypara=12 policystatus=20 sslpara=16 revinfo=28 engineconfig=52 enhkeyusage=8 usagematch=12
+offsets context: trust=4 cchain=12 rgp=16 clower=20 rgplower=24 fhas=28 fresh=32 create=36 id=40
+offsets simple: trust=4 celement=12 rgp=16 trustlist=20 fhas=24 fresh=28
+offsets element: cert=4 trust=8 rev=16 issuance=20 app=24 ext=28
+offsets para: usage=4 type=4 count=8 list=12 issuance=16 timeout=28 fcheck=32 fresh=36 resync=40 strong=44 strongflags=48
+offsets policy: flags=4 extra=8 status.err=4 status.chain=8 status.elem=12 status.extra=16 ssl.auth=4 ssl.checks=8 ssl.name=12
+offsets engine: restricted=4 trust=8 other=12 cadditional=16 rghadditional=20 flags=24 timeout=28 maxcache=32 cycle=36 exclusiveroot=40 exclusivepeople=44 exclusiveflags=48
+case untrusted-server-first-nostore leaf=server extra= usage=1 flags=0x0 ret=1 last=0x80092004
+ contexts end-same=1 0:own
+ chain cb=56 err=0x10000 info=0x0 chains=1 lower=0 freshness=0/0 createflags=0x0
+ simple cb=32 err=0x10000 info=0x0 elements=1 trustlist=0 freshness=0/0
+ element 0 cb=32 cn=server.otw.test err=0x0 info=0x2 rev=null issuance=0 app=1:1.3.6.1.5.5.7.3.1 ext=null
+ policy base flags=0x0 ret=1 err=0x800b010a chain=0 elem=-1 last=0x0
+ policy base flags=0x7 ret=1 err=0x800b010a chain=0 elem=-1 last=0x0
+ policy base flags=0x10 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy base flags=0x20 ret=1 err=0x800b010a chain=0 elem=-1 last=0x0
+ policy base flags=0x100 ret=1 err=0x800b010a chain=0 elem=-1 last=0x0
+ policy base flags=0xf00 ret=1 err=0x800b010a chain=0 elem=-1 last=0x0
+ policy base flags=0x400 ret=1 err=0x800b010a chain=0 elem=-1 last=0x0
+ policy ssl host=server.otw.test auth=2 checks=0x0 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=-1 last=0x0
+ policy ssl host=wrong.otw.test auth=2 checks=0x0 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=-1 last=0x0
+ policy ssl host=WRONG.otw.test auth=2 checks=0x1000 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=-1 last=0x0
+ policy ssl host=server.otw.test auth=2 checks=0x2100 flags=0x0 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy ssl host=server.otw.test auth=2 checks=0x200 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=-1 last=0x0
+ policy ssl host=server.otw.test auth=2 checks=0x80 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=-1 last=0x0
+ policy ssl host=server.otw.test auth=2 checks=0x100 flags=0x0 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy ssl host=server.otw.test auth=2 checks=0x2000 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=-1 last=0x0
+ policy ssl host=SERVER.OTW.TEST auth=2 checks=0x0 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=-1 last=0x0
+ policy ssl host=*.otw.test auth=2 checks=0x0 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=-1 last=0x0
+ policy ssl host=server.otw.test auth=1 checks=0x0 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=-1 last=0x0
+ policy ssl host=(null) auth=2 checks=0x0 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=-1 last=0x0
+ policy ssl-noextra flags=0x0 ret=1 err=0x800b0109 chain=0 elem=-1 last=0x0
+case untrusted-server leaf=server extra=ca,root usage=1 flags=0x0 ret=1 last=0x80092004
+ contexts end-same=1 0:own 1:other 2:other
+ chain cb=56 err=0x20 info=0x100 chains=1 lower=0 freshness=0/0 createflags=0x0
+ simple cb=32 err=0x20 info=0x100 elements=3 trustlist=0 freshness=0/0
+ element 0 cb=32 cn=server.otw.test err=0x0 info=0x102 rev=null issuance=0 app=1:1.3.6.1.5.5.7.3.1 ext=null
+ element 1 cb=32 cn=OTW Test Chain CA 1610 err=0x0 info=0x102 rev=null issuance=0 app=null ext=null
+ element 2 cb=32 cn=OTW Test Chain Root 1610 err=0x20 info=0x10a rev=null issuance=null app=null ext=null
+ policy base flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy base flags=0x7 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy base flags=0x10 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy base flags=0x20 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy base flags=0x100 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy base flags=0xf00 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy base flags=0x400 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy ssl host=server.otw.test auth=2 checks=0x0 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy ssl host=wrong.otw.test auth=2 checks=0x0 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy ssl host=WRONG.otw.test auth=2 checks=0x1000 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy ssl host=server.otw.test auth=2 checks=0x2100 flags=0x0 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy ssl host=server.otw.test auth=2 checks=0x200 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy ssl host=server.otw.test auth=2 checks=0x80 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy ssl host=server.otw.test auth=2 checks=0x100 flags=0x0 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy ssl host=server.otw.test auth=2 checks=0x2000 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy ssl host=SERVER.OTW.TEST auth=2 checks=0x0 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy ssl host=*.otw.test auth=2 checks=0x0 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy ssl host=server.otw.test auth=1 checks=0x0 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy ssl host=(null) auth=2 checks=0x0 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy ssl-noextra flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+case untrusted-server-noroot leaf=server extra=ca usage=1 flags=0x0 ret=1 last=0x80092004
+ contexts end-same=1 0:own 1:other
+ chain cb=56 err=0x10000 info=0x0 chains=1 lower=0 freshness=0/0 createflags=0x0
+ simple cb=32 err=0x10000 info=0x0 elements=2 trustlist=0 freshness=0/0
+ element 0 cb=32 cn=server.otw.test err=0x0 info=0x102 rev=null issuance=0 app=1:1.3.6.1.5.5.7.3.1 ext=null
+ element 1 cb=32 cn=OTW Test Chain CA 1610 err=0x0 info=0x2 rev=null issuance=0 app=null ext=null
+ policy base flags=0x0 ret=1 err=0x800b010a chain=0 elem=-1 last=0x0
+ policy base flags=0x7 ret=1 err=0x800b010a chain=0 elem=-1 last=0x0
+ policy base flags=0x10 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy base flags=0x20 ret=1 err=0x800b010a chain=0 elem=-1 last=0x0
+ policy base flags=0x100 ret=1 err=0x800b010a chain=0 elem=-1 last=0x0
+ policy base flags=0xf00 ret=1 err=0x800b010a chain=0 elem=-1 last=0x0
+ policy base flags=0x400 ret=1 err=0x800b010a chain=0 elem=-1 last=0x0
+ policy ssl host=server.otw.test auth=2 checks=0x0 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=-1 last=0x0
+ policy ssl host=wrong.otw.test auth=2 checks=0x0 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=-1 last=0x0
+ policy ssl host=WRONG.otw.test auth=2 checks=0x1000 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=-1 last=0x0
+ policy ssl host=server.otw.test auth=2 checks=0x2100 flags=0x0 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy ssl host=server.otw.test auth=2 checks=0x200 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=-1 last=0x0
+ policy ssl host=server.otw.test auth=2 checks=0x80 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=-1 last=0x0
+ policy ssl host=server.otw.test auth=2 checks=0x100 flags=0x0 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy ssl host=server.otw.test auth=2 checks=0x2000 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=-1 last=0x0
+ policy ssl host=SERVER.OTW.TEST auth=2 checks=0x0 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=-1 last=0x0
+ policy ssl host=*.otw.test auth=2 checks=0x0 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=-1 last=0x0
+ policy ssl host=server.otw.test auth=1 checks=0x0 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=-1 last=0x0
+ policy ssl host=(null) auth=2 checks=0x0 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=-1 last=0x0
+ policy ssl-noextra flags=0x0 ret=1 err=0x800b0109 chain=0 elem=-1 last=0x0
+case untrusted-self leaf=self extra= usage=1 flags=0x0 ret=1 last=0x80092004
+ contexts end-same=1 0:own
+ chain cb=56 err=0x20 info=0x100 chains=1 lower=0 freshness=0/0 createflags=0x0
+ simple cb=32 err=0x20 info=0x100 elements=1 trustlist=0 freshness=0/0
+ element 0 cb=32 cn=self.otw.test err=0x20 info=0x10a rev=null issuance=null app=1:1.3.6.1.5.5.7.3.1 ext=null
+ policy base flags=0x0 ret=1 err=0x800b0109 chain=0 elem=0 last=0x0
+ policy base flags=0x7 ret=1 err=0x800b0109 chain=0 elem=0 last=0x0
+ policy base flags=0x10 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy base flags=0x20 ret=1 err=0x800b0109 chain=0 elem=0 last=0x0
+ policy base flags=0x100 ret=1 err=0x800b0109 chain=0 elem=0 last=0x0
+ policy base flags=0xf00 ret=1 err=0x800b0109 chain=0 elem=0 last=0x0
+ policy base flags=0x400 ret=1 err=0x800b0109 chain=0 elem=0 last=0x0
+ policy ssl host=self.otw.test auth=2 checks=0x0 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=0 last=0x0
+ policy ssl host=wrong.otw.test auth=2 checks=0x0 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=0 last=0x0
+ policy ssl host=WRONG.otw.test auth=2 checks=0x1000 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=0 last=0x0
+ policy ssl host=self.otw.test auth=2 checks=0x2100 flags=0x0 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy ssl host=self.otw.test auth=2 checks=0x200 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=0 last=0x0
+ policy ssl host=self.otw.test auth=2 checks=0x80 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=0 last=0x0
+ policy ssl host=self.otw.test auth=2 checks=0x100 flags=0x0 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy ssl host=self.otw.test auth=2 checks=0x2000 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=0 last=0x0
+ policy ssl host=SERVER.OTW.TEST auth=2 checks=0x0 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=0 last=0x0
+ policy ssl host=*.otw.test auth=2 checks=0x0 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=0 last=0x0
+ policy ssl host=self.otw.test auth=1 checks=0x0 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=0 last=0x0
+ policy ssl host=(null) auth=2 checks=0x0 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=0 last=0x0
+ policy ssl-noextra flags=0x0 ret=1 err=0x800b0109 chain=0 elem=0 last=0x0
+case untrusted-root leaf=root extra= usage=0 flags=0x0 ret=1 last=0x80092004
+ contexts end-same=1 0:own
+ chain cb=56 err=0x20 info=0x100 chains=1 lower=0 freshness=0/0 createflags=0x0
+ simple cb=32 err=0x20 info=0x100 elements=1 trustlist=0 freshness=0/0
+ element 0 cb=32 cn=OTW Test Chain Root 1610 err=0x20 info=0x10a rev=null issuance=null app=null ext=null
+ policy base flags=0x0 ret=1 err=0x800b0109 chain=0 elem=0 last=0x0
+ policy base flags=0x7 ret=1 err=0x800b0109 chain=0 elem=0 last=0x0
+ policy base flags=0x10 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy base flags=0x20 ret=1 err=0x800b0109 chain=0 elem=0 last=0x0
+ policy base flags=0x100 ret=1 err=0x800b0109 chain=0 elem=0 last=0x0
+ policy base flags=0xf00 ret=1 err=0x800b0109 chain=0 elem=0 last=0x0
+ policy base flags=0x400 ret=1 err=0x800b0109 chain=0 elem=0 last=0x0
+ policy ssl host=root.otw.test auth=2 checks=0x0 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=0 last=0x0
+ policy ssl host=wrong.otw.test auth=2 checks=0x0 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=0 last=0x0
+ policy ssl host=WRONG.otw.test auth=2 checks=0x1000 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=0 last=0x0
+ policy ssl host=root.otw.test auth=2 checks=0x2100 flags=0x0 ret=1 err=0x800b010f chain=0 elem=0 last=0x0
+ policy ssl host=root.otw.test auth=2 checks=0x200 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=0 last=0x0
+ policy ssl host=root.otw.test auth=2 checks=0x80 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=0 last=0x0
+ policy ssl host=root.otw.test auth=2 checks=0x100 flags=0x0 ret=1 err=0x800b010f chain=0 elem=0 last=0x0
+ policy ssl host=root.otw.test auth=2 checks=0x2000 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=0 last=0x0
+ policy ssl host=SERVER.OTW.TEST auth=2 checks=0x0 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=0 last=0x0
+ policy ssl host=*.otw.test auth=2 checks=0x0 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=0 last=0x0
+ policy ssl host=root.otw.test auth=1 checks=0x0 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=0 last=0x0
+ policy ssl host=(null) auth=2 checks=0x0 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=0 last=0x0
+ policy ssl-noextra flags=0x0 ret=1 err=0x800b0109 chain=0 elem=0 last=0x0
+case untrusted-expired leaf=expired extra=ca,root usage=1 flags=0x0 ret=1 last=0x80092004
+ contexts end-same=1 0:own 1:other 2:other
+ chain cb=56 err=0x21 info=0x100 chains=1 lower=0 freshness=0/0 createflags=0x0
+ simple cb=32 err=0x21 info=0x100 elements=3 trustlist=0 freshness=0/0
+ element 0 cb=32 cn=expired.otw.test err=0x1 info=0x102 rev=null issuance=0 app=1:1.3.6.1.5.5.7.3.1 ext=null
+ element 1 cb=32 cn=OTW Test Chain CA 1610 err=0x0 info=0x102 rev=null issuance=0 app=null ext=null
+ element 2 cb=32 cn=OTW Test Chain Root 1610 err=0x20 info=0x10a rev=null issuance=null app=null ext=null
+ policy base flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy base flags=0x7 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy base flags=0x10 ret=1 err=0x800b0101 chain=0 elem=0 last=0x0
+ policy base flags=0x20 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy base flags=0x100 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy base flags=0xf00 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy base flags=0x400 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy ssl host=expired.otw.test auth=2 checks=0x0 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy ssl host=wrong.otw.test auth=2 checks=0x0 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy ssl host=WRONG.otw.test auth=2 checks=0x1000 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy ssl host=expired.otw.test auth=2 checks=0x2100 flags=0x0 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy ssl host=expired.otw.test auth=2 checks=0x200 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy ssl host=expired.otw.test auth=2 checks=0x80 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy ssl host=expired.otw.test auth=2 checks=0x100 flags=0x0 ret=1 err=0x800b0101 chain=0 elem=0 last=0x0
+ policy ssl host=expired.otw.test auth=2 checks=0x2000 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy ssl host=SERVER.OTW.TEST auth=2 checks=0x0 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy ssl host=*.otw.test auth=2 checks=0x0 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy ssl host=expired.otw.test auth=1 checks=0x0 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy ssl host=(null) auth=2 checks=0x0 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy ssl-noextra flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+case untrusted-server-now leaf=server extra=ca,root usage=1 flags=0x0 ret=1 last=0x80092004
+ contexts end-same=1 0:own 1:other 2:other
+ chain cb=56 err=0x20 info=0x100 chains=1 lower=0 freshness=0/0 createflags=0x0
+ simple cb=32 err=0x20 info=0x100 elements=3 trustlist=0 freshness=0/0
+ element 0 cb=32 cn=server.otw.test err=0x0 info=0x102 rev=null issuance=0 app=1:1.3.6.1.5.5.7.3.1 ext=null
+ element 1 cb=32 cn=OTW Test Chain CA 1610 err=0x0 info=0x102 rev=null issuance=0 app=null ext=null
+ element 2 cb=32 cn=OTW Test Chain Root 1610 err=0x20 info=0x10a rev=null issuance=null app=null ext=null
+ policy base flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy base flags=0x7 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy base flags=0x10 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy base flags=0x20 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy base flags=0x100 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy base flags=0xf00 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy base flags=0x400 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy ssl host=server.otw.test auth=2 checks=0x0 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy ssl host=wrong.otw.test auth=2 checks=0x0 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy ssl host=WRONG.otw.test auth=2 checks=0x1000 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy ssl host=server.otw.test auth=2 checks=0x2100 flags=0x0 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy ssl host=server.otw.test auth=2 checks=0x200 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy ssl host=server.otw.test auth=2 checks=0x80 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy ssl host=server.otw.test auth=2 checks=0x100 flags=0x0 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy ssl host=server.otw.test auth=2 checks=0x2000 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy ssl host=SERVER.OTW.TEST auth=2 checks=0x0 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy ssl host=*.otw.test auth=2 checks=0x0 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy ssl host=server.otw.test auth=1 checks=0x0 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy ssl host=(null) auth=2 checks=0x0 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy ssl-noextra flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+case untrusted-client leaf=client extra=ca,root usage=1 flags=0x0 ret=1 last=0x80092004
+ contexts end-same=1 0:own 1:other 2:other
+ chain cb=56 err=0x30 info=0x100 chains=1 lower=0 freshness=0/0 createflags=0x0
+ simple cb=32 err=0x30 info=0x100 elements=3 trustlist=0 freshness=0/0
+ element 0 cb=32 cn=client.otw.test err=0x10 info=0x102 rev=null issuance=0 app=1:1.3.6.1.5.5.7.3.2 ext=null
+ element 1 cb=32 cn=OTW Test Chain CA 1610 err=0x0 info=0x102 rev=null issuance=0 app=null ext=null
+ element 2 cb=32 cn=OTW Test Chain Root 1610 err=0x20 info=0x10a rev=null issuance=null app=null ext=null
+ policy base flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy base flags=0x7 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy base flags=0x10 ret=1 err=0x800b0110 chain=0 elem=0 last=0x0
+ policy base flags=0x20 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy base flags=0x100 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy base flags=0xf00 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy base flags=0x400 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy ssl host=client.otw.test auth=2 checks=0x0 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy ssl host=wrong.otw.test auth=2 checks=0x0 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy ssl host=WRONG.otw.test auth=2 checks=0x1000 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy ssl host=client.otw.test auth=2 checks=0x2100 flags=0x0 ret=1 err=0x800b0110 chain=0 elem=0 last=0x0
+ policy ssl host=client.otw.test auth=2 checks=0x200 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy ssl host=client.otw.test auth=2 checks=0x80 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy ssl host=client.otw.test auth=2 checks=0x100 flags=0x0 ret=1 err=0x800b0110 chain=0 elem=0 last=0x0
+ policy ssl host=client.otw.test auth=2 checks=0x2000 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy ssl host=SERVER.OTW.TEST auth=2 checks=0x0 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy ssl host=*.otw.test auth=2 checks=0x0 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy ssl host=client.otw.test auth=1 checks=0x0 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy ssl host=(null) auth=2 checks=0x0 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy ssl-noextra flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+case untrusted-noaki leaf=noaki extra=ca,root usage=1 flags=0x0 ret=1 last=0x80092004
+ contexts end-same=1 0:own 1:other 2:other
+ chain cb=56 err=0x20 info=0x100 chains=1 lower=0 freshness=0/0 createflags=0x0
+ simple cb=32 err=0x20 info=0x100 elements=3 trustlist=0 freshness=0/0
+ element 0 cb=32 cn=noaki.otw.test err=0x0 info=0x104 rev=null issuance=0 app=1:1.3.6.1.5.5.7.3.1 ext=null
+ element 1 cb=32 cn=OTW Test Chain CA 1610 err=0x0 info=0x102 rev=null issuance=0 app=null ext=null
+ element 2 cb=32 cn=OTW Test Chain Root 1610 err=0x20 info=0x10a rev=null issuance=null app=null ext=null
+ policy base flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy base flags=0x7 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy base flags=0x10 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy base flags=0x20 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy base flags=0x100 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy base flags=0xf00 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy base flags=0x400 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy ssl host=noaki.otw.test auth=2 checks=0x0 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy ssl host=wrong.otw.test auth=2 checks=0x0 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy ssl host=WRONG.otw.test auth=2 checks=0x1000 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy ssl host=noaki.otw.test auth=2 checks=0x2100 flags=0x0 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy ssl host=noaki.otw.test auth=2 checks=0x200 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy ssl host=noaki.otw.test auth=2 checks=0x80 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy ssl host=noaki.otw.test auth=2 checks=0x100 flags=0x0 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy ssl host=noaki.otw.test auth=2 checks=0x2000 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy ssl host=SERVER.OTW.TEST auth=2 checks=0x0 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy ssl host=*.otw.test auth=2 checks=0x0 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy ssl host=noaki.otw.test auth=1 checks=0x0 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy ssl host=(null) auth=2 checks=0x0 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy ssl-noextra flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+case untrusted-rev leaf=server extra=ca,root usage=1 flags=0x40000000 ret=1 last=0x80092004
+ contexts end-same=1 0:own 1:other 2:other
+ chain cb=56 err=0x1000060 info=0x100 chains=1 lower=0 freshness=0/0 createflags=0x40000000
+ simple cb=32 err=0x1000060 info=0x100 elements=3 trustlist=0 freshness=0/0
+ element 0 cb=32 cn=server.otw.test err=0x1000040 info=0x102 rev=cb28/result0x80092013/oidnull/specific0/fresh0/crl0 issuance=0 app=1:1.3.6.1.5.5.7.3.1 ext=null
+ element 1 cb=32 cn=OTW Test Chain CA 1610 err=0x1000040 info=0x102 rev=cb28/result0x80092013/oidnull/specific0/fresh0/crl0 issuance=0 app=null ext=null
+ element 2 cb=32 cn=OTW Test Chain Root 1610 err=0x20 info=0x10a rev=null issuance=null app=null ext=null
+ policy base flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy base flags=0x7 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy base flags=0x10 ret=1 err=0x80092013 chain=0 elem=0 last=0x0
+ policy base flags=0x20 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy base flags=0x100 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy base flags=0xf00 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy base flags=0x400 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy ssl host=server.otw.test auth=2 checks=0x0 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy ssl host=wrong.otw.test auth=2 checks=0x0 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy ssl host=WRONG.otw.test auth=2 checks=0x1000 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy ssl host=server.otw.test auth=2 checks=0x2100 flags=0x0 ret=1 err=0x80092013 chain=0 elem=0 last=0x0
+ policy ssl host=server.otw.test auth=2 checks=0x200 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy ssl host=server.otw.test auth=2 checks=0x80 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy ssl host=server.otw.test auth=2 checks=0x100 flags=0x0 ret=1 err=0x80092013 chain=0 elem=0 last=0x0
+ policy ssl host=server.otw.test auth=2 checks=0x2000 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy ssl host=SERVER.OTW.TEST auth=2 checks=0x0 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy ssl host=*.otw.test auth=2 checks=0x0 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy ssl host=server.otw.test auth=1 checks=0x0 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy ssl host=(null) auth=2 checks=0x0 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy ssl-noextra flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+args getchain-null-cert exception 0xc0000005
+args getchain-null-para ret=0 last=0x80070057 chain=null
+args getchain-null-out exception 0xc0000005
+args getchain-para-cb0 ret=1 last=0x80092004 chain=set
+args getchain-para-cb12 ret=1 last=0x80092004 chain=set
+args getchain-bad-engine exception 0xc0000005
+args getchain-machine-engine ret=1 last=0x80092004 chain=set
+duplicate same=1
+args policy-unknown-oid ret=0 last=0x2 chain=set
+  status err=0x0
+args policy-null-para ret=1 last=0x0 chain=set
+  status err=0x800b010a chain=0 elem=-1
+args policy-status-cb0 ret=1 last=0x0 chain=set
+  status err=0x800b010a
+args policy-null-status exception 0xc0000005
+args policy-null-chain exception 0xc0000005
+args free-null exception 0xc0000005
+args duplicate-null exception 0xc0000005
+args engine-cb4 ret=0 last=0x80070057
+args engine-cb-old ret=1 last=0x0
+args engine-free-null ok
+save empty as=1 size-query ret=1 size=20 last=0x0
+save empty as=1 ret=1
+  bytes 20 0000000043455254000000000000000000000000
+save empty as=1 short ret=0 size=20 last=0xea
+save empty as=2 size-query ret=1 size=41 last=0x0
+save empty as=2 ret=1
+  bytes 37 302306092a864886f70d010702a01630140201013100300b06092a864886f70d0107013100
+save empty as=2 short ret=0 size=37 last=0xea
+store add-encoded ret=1 instore=1 same-as-created=0
+store add-encoded-again ret=0 last=0x80092005
+store add-context ret=1 server-store-is-one=0
+save two-certs as=1 size-query ret=1 size=1808 last=0x0
+save two-certs as=1 ret=1
+  bytes 1808 00000000434552542000000001000000740300003082037030820258a00302010202022001300d06092a864886f70d01010b050030343111300f060355040a0c084f54572054657374311f301d06035504030c164f5457205465737420436861696e2043412031363130301e170d3235303130313030303030305a170d3335303130313030303030305a302d3111300f060355040a0c084f545720546573743118301606035504030c0f7365727665722e6f74772e7465737430820122300d06092a864886f70d01010105000382010f003082010a0282010100c94820d6526284e1478f08bb8323667553308e733adfd639aa615b64404dc8bba0bc16311b283c0b584ac0479a73c400861cebbffac027506e1996b81eefbdeb43154ed1d18bdbf59c11372fef822ee6a150e4d63e649d274db3422290ff8c6dbdd5cf682b4316e905d97b28e7458c3b6b475cba7389a4525c3d7e136ec711608fcedd7dac05ee64df6cc75e665a6464bb4a8d6289bef937dc38fd676a213bb291eec5ff7b35fafd86b1f19db78ffb67f94ab064d7071e7fd51aa3147328e386bdd4435806a9581e3cbbb3e84da1fd7bb76e31c101efe73423c72635b3051907c2a8eca4a7897b0ee6009364398c6994413245fc4e8177ab3d2b18625e94dcd90203010001a3819230818f300c0603551d130101ff04023000300e0603551d0f0101ff0404030205a0301d0603551d0e04160414bd032369ddc3d9348a8be12daa8c2df6aaf27358301f0603551d23041830168014b8ccea6fa9147f979ea3b91b781c6da7cb98cf49301a0603551d1104133011820f7365727665722e6f74772e7465737430130603551d25040c300a06082b06010505070301300d06092a864886f70d01010b0500038201010080d1ce5eb691cd154179550f31532e6e142fe9fe8d4f1c8a3250223db59bf82a1535b040e56b555b9f4fedb6bdac056a352a41641f43ff5205d3a8f1c5b100cc7bbc4fd3b9acc4bc999c90596b91db4aa504b46dd61b4f22971f183ba234ffc5a2d95b4bb4aecc152f14c5e7e2b5e821dcee0865fffbed667daba10180cbf17df9fc40ecd0e5ece39833c28d9fe4e2671a3fb71f7eb1c3dc85181697c19dfc36ced2f0fd373389fa780291da50cf8099d1d48ac3d0f7efd079009a96887daebef7e07d2ba490a97fa2c7a63e8aab759d309ec7fa86dcf400732c2c3f2b354b717024e547fca5328d34c166e02d04766f93fe9ab90edad2f011ea942761fbf1c003000000010000001400000033da88f16b10b5842aaf62428c89fa703820eb402000000001000000500300003082034c30820234a00302010202021610300d06092a864886f70d01010b050030363111300f060355040a0c084f545720546573743121301f06035504030c184f5457205465737420436861696e20526f6f742031363130301e170d3230303130313030303030305a170d3430303130313030303030305a30343111300f060355040a0c084f54572054657374311f301d06035504030c164f5457205465737420436861696e204341203136313030820122300d06092a864886f70d01010105000382010f003082010a0282010100ab09b16d6013b248f6ba8ea2206c64cafcf3814b4788dbe641822010c3ef6feee8dba7280643c1fd3652a85c2e5973997b42ff2ac3d58a39de5f2341099a0eb28e6769027cfbd40f9169d310c1c6d10265722e50ddf72f94a03b5ed87a7146818f9e3b8075dc723928f9dadb8ceafc00a679b6bb7aef8eee7025bd6d306acb9b2ff13b94668b01ad76c7bfab355abab0b193e5b17bfa9630069eada7644e388cbbadebc06c74b6aaae065e5693d4bce5c0a9f891c9e9e4d38c4d1692a1e4ad244e89e69ce62c316faace36212f289e112bbece38104ffe49f3bb0f85fa79093f0737e1c740db8d66928136ef5e3f98a63da0e7d4bd71b0f7de41a0393e2db3530203010001a366306430120603551d130101ff040830060101ff020100300e0603551d0f0101ff040403020106301d0603551d0e04160414b8ccea6fa9147f979ea3b91b781c6da7cb98cf49301f0603551d2304183016801472801dff46b61a0432819b1815219f5fede98be1300d06092a864886f70d01010b05000382010100b8fdaf421e4b1ae35abafcf2df95c371b4c44dc287f0e30135b7870bfaf95b43cb33ca4f6c3468dad6e18bda932e065d2079e18f4454b2e634d63a6d855d44f5484612aeb66b53235d1480b484b598ccf20f796fd31d9e9dc163bf395eb6d6233348db14b3a570ffa978d2d8bfa385dcb603aa620378826b50b56a6e76ac278a208879eaf86f71e05abfedc7f073dd7dc1123b0baec72667fa484e0deda4e241b544e095d48726683702208a271620cb0e0163c446f9cbe5fc937f3aa9d79e277a25fce2d3245868ee89f8c236af14357d9cd32755e7fa31a62ee5285db694ef781923fd6c2759b0f64e7960786841488ac8e1d718321c51d96096ef2f0e2ac1000000000000000000000000
+save two-certs as=1 short ret=0 size=1808 last=0xea
+save two-certs as=2 size-query ret=1 size=1783 last=0x0
+save two-certs as=2 ret=1
+  bytes 1779 308206ef06092a864886f70d010702a08206e0308206dc0201013100300b06092a864886f70d010701a08206c43082037030820258a00302010202022001300d06092a864886f70d01010b050030343111300f060355040a0c084f54572054657374311f301d06035504030c164f5457205465737420436861696e2043412031363130301e170d3235303130313030303030305a170d3335303130313030303030305a302d3111300f060355040a0c084f545720546573743118301606035504030c0f7365727665722e6f74772e7465737430820122300d06092a864886f70d01010105000382010f003082010a0282010100c94820d6526284e1478f08bb8323667553308e733adfd639aa615b64404dc8bba0bc16311b283c0b584ac0479a73c400861cebbffac027506e1996b81eefbdeb43154ed1d18bdbf59c11372fef822ee6a150e4d63e649d274db3422290ff8c6dbdd5cf682b4316e905d97b28e7458c3b6b475cba7389a4525c3d7e136ec711608fcedd7dac05ee64df6cc75e665a6464bb4a8d6289bef937dc38fd676a213bb291eec5ff7b35fafd86b1f19db78ffb67f94ab064d7071e7fd51aa3147328e386bdd4435806a9581e3cbbb3e84da1fd7bb76e31c101efe73423c72635b3051907c2a8eca4a7897b0ee6009364398c6994413245fc4e8177ab3d2b18625e94dcd90203010001a3819230818f300c0603551d130101ff04023000300e0603551d0f0101ff0404030205a0301d0603551d0e04160414bd032369ddc3d9348a8be12daa8c2df6aaf27358301f0603551d23041830168014b8ccea6fa9147f979ea3b91b781c6da7cb98cf49301a0603551d1104133011820f7365727665722e6f74772e7465737430130603551d25040c300a06082b06010505070301300d06092a864886f70d01010b0500038201010080d1ce5eb691cd154179550f31532e6e142fe9fe8d4f1c8a3250223db59bf82a1535b040e56b555b9f4fedb6bdac056a352a41641f43ff5205d3a8f1c5b100cc7bbc4fd3b9acc4bc999c90596b91db4aa504b46dd61b4f22971f183ba234ffc5a2d95b4bb4aecc152f14c5e7e2b5e821dcee0865fffbed667daba10180cbf17df9fc40ecd0e5ece39833c28d9fe4e2671a3fb71f7eb1c3dc85181697c19dfc36ced2f0fd373389fa780291da50cf8099d1d48ac3d0f7efd079009a96887daebef7e07d2ba490a97fa2c7a63e8aab759d309ec7fa86dcf400732c2c3f2b354b717024e547fca5328d34c166e02d04766f93fe9ab90edad2f011ea942761fbf1c03082034c30820234a00302010202021610300d06092a864886f70d01010b050030363111300f060355040a0c084f545720546573743121301f06035504030c184f5457205465737420436861696e20526f6f742031363130301e170d3230303130313030303030305a170d3430303130313030303030305a30343111300f060355040a0c084f54572054657374311f301d06035504030c164f5457205465737420436861696e204341203136313030820122300d06092a864886f70d01010105000382010f003082010a0282010100ab09b16d6013b248f6ba8ea2206c64cafcf3814b4788dbe641822010c3ef6feee8dba7280643c1fd3652a85c2e5973997b42ff2ac3d58a39de5f2341099a0eb28e6769027cfbd40f9169d310c1c6d10265722e50ddf72f94a03b5ed87a7146818f9e3b8075dc723928f9dadb8ceafc00a679b6bb7aef8eee7025bd6d306acb9b2ff13b94668b01ad76c7bfab355abab0b193e5b17bfa9630069eada7644e388cbbadebc06c74b6aaae065e5693d4bce5c0a9f891c9e9e4d38c4d1692a1e4ad244e89e69ce62c316faace36212f289e112bbece38104ffe49f3bb0f85fa79093f0737e1c740db8d66928136ef5e3f98a63da0e7d4bd71b0f7de41a0393e2db3530203010001a366306430120603551d130101ff040830060101ff020100300e0603551d0f0101ff040403020106301d0603551d0e04160414b8ccea6fa9147f979ea3b91b781c6da7cb98cf49301f0603551d2304183016801472801dff46b61a0432819b1815219f5fede98be1300d06092a864886f70d01010b05000382010100b8fdaf421e4b1ae35abafcf2df95c371b4c44dc287f0e30135b7870bfaf95b43cb33ca4f6c3468dad6e18bda932e065d2079e18f4454b2e634d63a6d855d44f5484612aeb66b53235d1480b484b598ccf20f796fd31d9e9dc163bf395eb6d6233348db14b3a570ffa978d2d8bfa385dcb603aa620378826b50b56a6e76ac278a208879eaf86f71e05abfedc7f073dd7dc1123b0baec72667fa484e0deda4e241b544e095d48726683702208a271620cb0e0163c446f9cbe5fc937f3aa9d79e277a25fce2d3245868ee89f8c236af14357d9cd32755e7fa31a62ee5285db694ef781923fd6c2759b0f64e7960786841488ac8e1d718321c51d96096ef2f0e2ac13100
+save two-certs as=2 short ret=0 size=1779 last=0xea
+link ret=1 last=0x0 same=0 store-is-two=1 store-is-one=0
+link again-new ret=0 last=0x80092005
+link server-use-existing ret=1 last=0x0
+link enum 0 server.otw.test store-is-two=1
+link enum 1 OTW Test Chain CA 1610 store-is-two=1
+link enum end last=0x80092004
+save links as=1 size-query ret=1 size=1840 last=0x0
+save links as=1 ret=1
+  bytes 1840 0000000043455254030000000100000014000000ce891a7fd43d6961ebf19935d95457de81cf48c52000000001000000740300003082037030820258a00302010202022001300d06092a864886f70d01010b050030343111300f060355040a0c084f54572054657374311f301d06035504030c164f5457205465737420436861696e2043412031363130301e170d3235303130313030303030305a170d3335303130313030303030305a302d3111300f060355040a0c084f545720546573743118301606035504030c0f7365727665722e6f74772e7465737430820122300d06092a864886f70d01010105000382010f003082010a0282010100c94820d6526284e1478f08bb8323667553308e733adfd639aa615b64404dc8bba0bc16311b283c0b584ac0479a73c400861cebbffac027506e1996b81eefbdeb43154ed1d18bdbf59c11372fef822ee6a150e4d63e649d274db3422290ff8c6dbdd5cf682b4316e905d97b28e7458c3b6b475cba7389a4525c3d7e136ec711608fcedd7dac05ee64df6cc75e665a6464bb4a8d6289bef937dc38fd676a213bb291eec5ff7b35fafd86b1f19db78ffb67f94ab064d7071e7fd51aa3147328e386bdd4435806a9581e3cbbb3e84da1fd7bb76e31c101efe73423c72635b3051907c2a8eca4a7897b0ee6009364398c6994413245fc4e8177ab3d2b18625e94dcd90203010001a3819230818f300c0603551d130101ff04023000300e0603551d0f0101ff0404030205a0301d0603551d0e04160414bd032369ddc3d9348a8be12daa8c2df6aaf27358301f0603551d23041830168014b8ccea6fa9147f979ea3b91b781c6da7cb98cf49301a0603551d1104133011820f7365727665722e6f74772e7465737430130603551d25040c300a06082b06010505070301300d06092a864886f70d01010b0500038201010080d1ce5eb691cd154179550f31532e6e142fe9fe8d4f1c8a3250223db59bf82a1535b040e56b555b9f4fedb6bdac056a352a41641f43ff5205d3a8f1c5b100cc7bbc4fd3b9acc4bc999c90596b91db4aa504b46dd61b4f22971f183ba234ffc5a2d95b4bb4aecc152f14c5e7e2b5e821dcee0865fffbed667daba10180cbf17df9fc40ecd0e5ece39833c28d9fe4e2671a3fb71f7eb1c3dc85181697c19dfc36ced2f0fd373389fa780291da50cf8099d1d48ac3d0f7efd079009a96887daebef7e07d2ba490a97fa2c7a63e8aab759d309ec7fa86dcf400732c2c3f2b354b717024e547fca5328d34c166e02d04766f93fe9ab90edad2f011ea942761fbf1c003000000010000001400000033da88f16b10b5842aaf62428c89fa703820eb402000000001000000500300003082034c30820234a00302010202021610300d06092a864886f70d01010b050030363111300f060355040a0c084f545720546573743121301f06035504030c184f5457205465737420436861696e20526f6f742031363130301e170d3230303130313030303030305a170d3430303130313030303030305a30343111300f060355040a0c084f54572054657374311f301d06035504030c164f5457205465737420436861696e204341203136313030820122300d06092a864886f70d01010105000382010f003082010a0282010100ab09b16d6013b248f6ba8ea2206c64cafcf3814b4788dbe641822010c3ef6feee8dba7280643c1fd3652a85c2e5973997b42ff2ac3d58a39de5f2341099a0eb28e6769027cfbd40f9169d310c1c6d10265722e50ddf72f94a03b5ed87a7146818f9e3b8075dc723928f9dadb8ceafc00a679b6bb7aef8eee7025bd6d306acb9b2ff13b94668b01ad76c7bfab355abab0b193e5b17bfa9630069eada7644e388cbbadebc06c74b6aaae065e5693d4bce5c0a9f891c9e9e4d38c4d1692a1e4ad244e89e69ce62c316faace36212f289e112bbece38104ffe49f3bb0f85fa79093f0737e1c740db8d66928136ef5e3f98a63da0e7d4bd71b0f7de41a0393e2db3530203010001a366306430120603551d130101ff040830060101ff020100300e0603551d0f0101ff040403020106301d0603551d0e04160414b8ccea6fa9147f979ea3b91b781c6da7cb98cf49301f0603551d2304183016801472801dff46b61a0432819b1815219f5fede98be1300d06092a864886f70d01010b05000382010100b8fdaf421e4b1ae35abafcf2df95c371b4c44dc287f0e30135b7870bfaf95b43cb33ca4f6c3468dad6e18bda932e065d2079e18f4454b2e634d63a6d855d44f5484612aeb66b53235d1480b484b598ccf20f796fd31d9e9dc163bf395eb6d6233348db14b3a570ffa978d2d8bfa385dcb603aa620378826b50b56a6e76ac278a208879eaf86f71e05abfedc7f073dd7dc1123b0baec72667fa484e0deda4e241b544e095d48726683702208a271620cb0e0163c446f9cbe5fc937f3aa9d79e277a25fce2d3245868ee89f8c236af14357d9cd32755e7fa31a62ee5285db694ef781923fd6c2759b0f64e7960786841488ac8e1d718321c51d96096ef2f0e2ac1000000000000000000000000
+save links as=1 short ret=0 size=1840 last=0xea
+save links as=2 size-query ret=1 size=1783 last=0x0
+save links as=2 ret=1
+  bytes 1779 308206ef06092a864886f70d010702a08206e0308206dc0201013100300b06092a864886f70d010701a08206c43082037030820258a00302010202022001300d06092a864886f70d01010b050030343111300f060355040a0c084f54572054657374311f301d06035504030c164f5457205465737420436861696e2043412031363130301e170d3235303130313030303030305a170d3335303130313030303030305a302d3111300f060355040a0c084f545720546573743118301606035504030c0f7365727665722e6f74772e7465737430820122300d06092a864886f70d01010105000382010f003082010a0282010100c94820d6526284e1478f08bb8323667553308e733adfd639aa615b64404dc8bba0bc16311b283c0b584ac0479a73c400861cebbffac027506e1996b81eefbdeb43154ed1d18bdbf59c11372fef822ee6a150e4d63e649d274db3422290ff8c6dbdd5cf682b4316e905d97b28e7458c3b6b475cba7389a4525c3d7e136ec711608fcedd7dac05ee64df6cc75e665a6464bb4a8d6289bef937dc38fd676a213bb291eec5ff7b35fafd86b1f19db78ffb67f94ab064d7071e7fd51aa3147328e386bdd4435806a9581e3cbbb3e84da1fd7bb76e31c101efe73423c72635b3051907c2a8eca4a7897b0ee6009364398c6994413245fc4e8177ab3d2b18625e94dcd90203010001a3819230818f300c0603551d130101ff04023000300e0603551d0f0101ff0404030205a0301d0603551d0e04160414bd032369ddc3d9348a8be12daa8c2df6aaf27358301f0603551d23041830168014b8ccea6fa9147f979ea3b91b781c6da7cb98cf49301a0603551d1104133011820f7365727665722e6f74772e7465737430130603551d25040c300a06082b06010505070301300d06092a864886f70d01010b0500038201010080d1ce5eb691cd154179550f31532e6e142fe9fe8d4f1c8a3250223db59bf82a1535b040e56b555b9f4fedb6bdac056a352a41641f43ff5205d3a8f1c5b100cc7bbc4fd3b9acc4bc999c90596b91db4aa504b46dd61b4f22971f183ba234ffc5a2d95b4bb4aecc152f14c5e7e2b5e821dcee0865fffbed667daba10180cbf17df9fc40ecd0e5ece39833c28d9fe4e2671a3fb71f7eb1c3dc85181697c19dfc36ced2f0fd373389fa780291da50cf8099d1d48ac3d0f7efd079009a96887daebef7e07d2ba490a97fa2c7a63e8aab759d309ec7fa86dcf400732c2c3f2b354b717024e547fca5328d34c166e02d04766f93fe9ab90edad2f011ea942761fbf1c03082034c30820234a00302010202021610300d06092a864886f70d01010b050030363111300f060355040a0c084f545720546573743121301f06035504030c184f5457205465737420436861696e20526f6f742031363130301e170d3230303130313030303030305a170d3430303130313030303030305a30343111300f060355040a0c084f54572054657374311f301d06035504030c164f5457205465737420436861696e204341203136313030820122300d06092a864886f70d01010105000382010f003082010a0282010100ab09b16d6013b248f6ba8ea2206c64cafcf3814b4788dbe641822010c3ef6feee8dba7280643c1fd3652a85c2e5973997b42ff2ac3d58a39de5f2341099a0eb28e6769027cfbd40f9169d310c1c6d10265722e50ddf72f94a03b5ed87a7146818f9e3b8075dc723928f9dadb8ceafc00a679b6bb7aef8eee7025bd6d306acb9b2ff13b94668b01ad76c7bfab355abab0b193e5b17bfa9630069eada7644e388cbbadebc06c74b6aaae065e5693d4bce5c0a9f891c9e9e4d38c4d1692a1e4ad244e89e69ce62c316faace36212f289e112bbece38104ffe49f3bb0f85fa79093f0737e1c740db8d66928136ef5e3f98a63da0e7d4bd71b0f7de41a0393e2db3530203010001a366306430120603551d130101ff040830060101ff020100300e0603551d0f0101ff040403020106301d0603551d0e04160414b8ccea6fa9147f979ea3b91b781c6da7cb98cf49301f0603551d2304183016801472801dff46b61a0432819b1815219f5fede98be1300d06092a864886f70d01010b05000382010100b8fdaf421e4b1ae35abafcf2df95c371b4c44dc287f0e30135b7870bfaf95b43cb33ca4f6c3468dad6e18bda932e065d2079e18f4454b2e634d63a6d855d44f5484612aeb66b53235d1480b484b598ccf20f796fd31d9e9dc163bf395eb6d6233348db14b3a570ffa978d2d8bfa385dcb603aa620378826b50b56a6e76ac278a208879eaf86f71e05abfedc7f073dd7dc1123b0baec72667fa484e0deda4e241b544e095d48726683702208a271620cb0e0163c446f9cbe5fc937f3aa9d79e277a25fce2d3245868ee89f8c236af14357d9cd32755e7fa31a62ee5285db694ef781923fd6c2759b0f64e7960786841488ac8e1d718321c51d96096ef2f0e2ac13100
+save links as=2 short ret=0 size=1779 last=0xea
+link null-store exception 0xc0000005
+link bad-disposition ret=0 last=0x80070057
+save bad-as ret=0 last=0x80070057
+save bad-to ret=0 last=0x80070057
+save file-w ret=1 last=0x0
+  file 1779 308206ef06092a864886f70d010702a08206e0308206dc0201013100300b06092a864886f70d010701a08206c43082037030820258a00302010202022001300d06092a864886f70d01010b050030343111300f060355040a0c084f54572054657374311f301d06035504030c164f5457205465737420436861696e2043412031363130301e170d3235303130313030303030305a170d3335303130313030303030305a302d3111300f060355040a0c084f545720546573743118301606035504030c0f7365727665722e6f74772e7465737430820122300d06092a864886f70d01010105000382010f003082010a0282010100c94820d6526284e1478f08bb8323667553308e733adfd639aa615b64404dc8bba0bc16311b283c0b584ac0479a73c400861cebbffac027506e1996b81eefbdeb43154ed1d18bdbf59c11372fef822ee6a150e4d63e649d274db3422290ff8c6dbdd5cf682b4316e905d97b28e7458c3b6b475cba7389a4525c3d7e136ec711608fcedd7dac05ee64df6cc75e665a6464bb4a8d6289bef937dc38fd676a213bb291eec5ff7b35fafd86b1f19db78ffb67f94ab064d7071e7fd51aa3147328e386bdd4435806a9581e3cbbb3e84da1fd7bb76e31c101efe73423c72635b3051907c2a8eca4a7897b0ee6009364398c6994413245fc4e8177ab3d2b18625e94dcd90203010001a3819230818f300c0603551d130101ff04023000300e0603551d0f0101ff0404030205a0301d0603551d0e04160414bd032369ddc3d9348a8be12daa8c2df6aaf27358301f0603551d23041830168014b8ccea6fa9147f979ea3b91b781c6da7cb98cf49301a0603551d1104133011820f7365727665722e6f74772e7465737430130603551d25040c300a06082b06010505070301300d06092a864886f70d01010b0500038201010080d1ce5eb691cd154179550f31532e6e142fe9fe8d4f1c8a3250223db59bf82a1535b040e56b555b9f4fedb6bdac056a352a41641f43ff5205d3a8f1c5b100cc7bbc4fd3b9acc4bc999c90596b91db4aa504b46dd61b4f22971f183ba234ffc5a2d95b4bb4aecc152f14c5e7e2b5e821dcee0865fffbed667daba10180cbf17df9fc40ecd0e5ece39833c28d9fe4e2671a3fb71f7eb1c3dc85181697c19dfc36ced2f0fd373389fa780291da50cf8099d1d48ac3d0f7efd079009a96887daebef7e07d2ba490a97fa2c7a63e8aab759d309ec7fa86dcf400732c2c3f2b354b717024e547fca5328d34c166e02d04766f93fe9ab90edad2f011ea942761fbf1c03082034c30820234a00302010202021610300d06092a864886f70d01010b050030363111300f060355040a0c084f545720546573743121301f06035504030c184f5457205465737420436861696e20526f6f742031363130301e170d3230303130313030303030305a170d3430303130313030303030305a30343111300f060355040a0c084f54572054657374311f301d06035504030c164f5457205465737420436861696e204341203136313030820122300d06092a864886f70d01010105000382010f003082010a0282010100ab09b16d6013b248f6ba8ea2206c64cafcf3814b4788dbe641822010c3ef6feee8dba7280643c1fd3652a85c2e5973997b42ff2ac3d58a39de5f2341099a0eb28e6769027cfbd40f9169d310c1c6d10265722e50ddf72f94a03b5ed87a7146818f9e3b8075dc723928f9dadb8ceafc00a679b6bb7aef8eee7025bd6d306acb9b2ff13b94668b01ad76c7bfab355abab0b193e5b17bfa9630069eada7644e388cbbadebc06c74b6aaae065e5693d4bce5c0a9f891c9e9e4d38c4d1692a1e4ad244e89e69ce62c316faace36212f289e112bbece38104ffe49f3bb0f85fa79093f0737e1c740db8d66928136ef5e3f98a63da0e7d4bd71b0f7de41a0393e2db3530203010001a366306430120603551d130101ff040830060101ff020100300e0603551d0f0101ff040403020106301d0603551d0e04160414b8ccea6fa9147f979ea3b91b781c6da7cb98cf49301f0603551d2304183016801472801dff46b61a0432819b1815219f5fede98be1300d06092a864886f70d01010b05000382010100b8fdaf421e4b1ae35abafcf2df95c371b4c44dc287f0e30135b7870bfaf95b43cb33ca4f6c3468dad6e18bda932e065d2079e18f4454b2e634d63a6d855d44f5484612aeb66b53235d1480b484b598ccf20f796fd31d9e9dc163bf395eb6d6233348db14b3a570ffa978d2d8bfa385dcb603aa620378826b50b56a6e76ac278a208879eaf86f71e05abfedc7f073dd7dc1123b0baec72667fa484e0deda4e241b544e095d48726683702208a271620cb0e0163c446f9cbe5fc937f3aa9d79e277a25fce2d3245868ee89f8c236af14357d9cd32755e7fa31a62ee5285db694ef781923fd6c2759b0f64e7960786841488ac8e1d718321c51d96096ef2f0e2ac13100
+save file-a ret=1 last=0x0
+  file 1808 00000000434552542000000001000000740300003082037030820258a00302010202022001300d06092a864886f70d01010b050030343111300f060355040a0c084f54572054657374311f301d06035504030c164f5457205465737420436861696e2043412031363130301e170d3235303130313030303030305a170d3335303130313030303030305a302d3111300f060355040a0c084f545720546573743118301606035504030c0f7365727665722e6f74772e7465737430820122300d06092a864886f70d01010105000382010f003082010a0282010100c94820d6526284e1478f08bb8323667553308e733adfd639aa615b64404dc8bba0bc16311b283c0b584ac0479a73c400861cebbffac027506e1996b81eefbdeb43154ed1d18bdbf59c11372fef822ee6a150e4d63e649d274db3422290ff8c6dbdd5cf682b4316e905d97b28e7458c3b6b475cba7389a4525c3d7e136ec711608fcedd7dac05ee64df6cc75e665a6464bb4a8d6289bef937dc38fd676a213bb291eec5ff7b35fafd86b1f19db78ffb67f94ab064d7071e7fd51aa3147328e386bdd4435806a9581e3cbbb3e84da1fd7bb76e31c101efe73423c72635b3051907c2a8eca4a7897b0ee6009364398c6994413245fc4e8177ab3d2b18625e94dcd90203010001a3819230818f300c0603551d130101ff04023000300e0603551d0f0101ff0404030205a0301d0603551d0e04160414bd032369ddc3d9348a8be12daa8c2df6aaf27358301f0603551d23041830168014b8ccea6fa9147f979ea3b91b781c6da7cb98cf49301a0603551d1104133011820f7365727665722e6f74772e7465737430130603551d25040c300a06082b06010505070301300d06092a864886f70d01010b0500038201010080d1ce5eb691cd154179550f31532e6e142fe9fe8d4f1c8a3250223db59bf82a1535b040e56b555b9f4fedb6bdac056a352a41641f43ff5205d3a8f1c5b100cc7bbc4fd3b9acc4bc999c90596b91db4aa504b46dd61b4f22971f183ba234ffc5a2d95b4bb4aecc152f14c5e7e2b5e821dcee0865fffbed667daba10180cbf17df9fc40ecd0e5ece39833c28d9fe4e2671a3fb71f7eb1c3dc85181697c19dfc36ced2f0fd373389fa780291da50cf8099d1d48ac3d0f7efd079009a96887daebef7e07d2ba490a97fa2c7a63e8aab759d309ec7fa86dcf400732c2c3f2b354b717024e547fca5328d34c166e02d04766f93fe9ab90edad2f011ea942761fbf1c003000000010000001400000033da88f16b10b5842aaf62428c89fa703820eb402000000001000000500300003082034c30820234a00302010202021610300d06092a864886f70d01010b050030363111300f060355040a0c084f545720546573743121301f06035504030c184f5457205465737420436861696e20526f6f742031363130301e170d3230303130313030303030305a170d3430303130313030303030305a30343111300f060355040a0c084f54572054657374311f301d06035504030c164f5457205465737420436861696e204341203136313030820122300d06092a864886f70d01010105000382010f003082010a0282010100ab09b16d6013b248f6ba8ea2206c64cafcf3814b4788dbe641822010c3ef6feee8dba7280643c1fd3652a85c2e5973997b42ff2ac3d58a39de5f2341099a0eb28e6769027cfbd40f9169d310c1c6d10265722e50ddf72f94a03b5ed87a7146818f9e3b8075dc723928f9dadb8ceafc00a679b6bb7aef8eee7025bd6d306acb9b2ff13b94668b01ad76c7bfab355abab0b193e5b17bfa9630069eada7644e388cbbadebc06c74b6aaae065e5693d4bce5c0a9f891c9e9e4d38c4d1692a1e4ad244e89e69ce62c316faace36212f289e112bbece38104ffe49f3bb0f85fa79093f0737e1c740db8d66928136ef5e3f98a63da0e7d4bd71b0f7de41a0393e2db3530203010001a366306430120603551d130101ff040830060101ff020100300e0603551d0f0101ff040403020106301d0603551d0e04160414b8ccea6fa9147f979ea3b91b781c6da7cb98cf49301f0603551d2304183016801472801dff46b61a0432819b1815219f5fede98be1300d06092a864886f70d01010b05000382010100b8fdaf421e4b1ae35abafcf2df95c371b4c44dc287f0e30135b7870bfaf95b43cb33ca4f6c3468dad6e18bda932e065d2079e18f4454b2e634d63a6d855d44f5484612aeb66b53235d1480b484b598ccf20f796fd31d9e9dc163bf395eb6d6233348db14b3a570ffa978d2d8bfa385dcb603aa620378826b50b56a6e76ac278a208879eaf86f71e05abfedc7f073dd7dc1123b0baec72667fa484e0deda4e241b544e095d48726683702208a271620cb0e0163c446f9cbe5fc937f3aa9d79e277a25fce2d3245868ee89f8c236af14357d9cd32755e7fa31a62ee5285db694ef781923fd6c2759b0f64e7960786841488ac8e1d718321c51d96096ef2f0e2ac1000000000000000000000000
+save handle ret=1 last=0x0
+create bad ret=null last=0x80093102
+create empty ret=null last=0x80093102
+create no-encoding ret=null last=0x80070057
+create store=set
+create store-holds=0
+hashkey size-query ret=1 size=16 last=0x0
+hashkey alg=0x0 ret=1 last=0x0 16 2c9358cb22129facb0122978bf453d60
+hashkey alg=0x8004 ret=1 last=0x0 20 8d06a59d447a5897cbf34c996bba4243626041d6
+hashkey alg=0x8003 ret=1 last=0x0 16 2c9358cb22129facb0122978bf453d60
+hashkey alg=0x800c ret=1 last=0x0 32 2c9457986b1fd5bac018f854934271408fb5072e7d70136619dbb23589e84975
+hashkey alg=0x800e ret=1 last=0x0 64 3879716029a16eb0c69843354b94b94e18d760fac732dea598f1b03b60041f2f633db508acb73210efb4f0aa69fcf97e5b044bc8b9c994045e16f0e9fcf5c652
+hashkey alg=0xdead ret=0 last=0x80090008 0 
+hashkey short ret=0 size=16 last=0xea
+hashkey no-encoding ret=0 size=0 last=0x2
+  spki 8 3082010a02820101

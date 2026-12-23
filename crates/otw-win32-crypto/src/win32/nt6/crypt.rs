@@ -1,7 +1,8 @@
-//! CRYPT32's certificate stores. OTW keeps no certificates: the system's
-//! stores (ROOT, CA, MY, ...) open, in every location, and are empty, as
-//! are memory and collection stores. Stores read from files or messages
-//! need certificates decoded, which OTW does not do.
+//! CRYPT32's certificate stores. The system's stores (ROOT, CA, MY, ...)
+//! open, in every location, empty, as do memory and collection stores; a
+//! program may add certificates to them (`certstore`, which also has the
+//! chains, `chain`, and WINTRUST's catalog functions, `catadmin`, behind
+//! it, #1610). Stores read from files or messages are not opened here.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -24,7 +25,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "CertOpenSystemStoreW" | "CertOpenSystemStoreA" | "CertEnumCertificatesInStore" | "CertCloseStore" => 2,
         "CertDuplicateStore" => 1,
         "I_CertProtectFunction" => 7,
-        _ => return None,
+        _ => return super::certstore::arg_count(name).or_else(|| super::chain::arg_count(name)).or_else(|| super::catadmin::arg_count(name)),
     })
 }
 
@@ -97,11 +98,17 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         "CertCloseStore" => {
             ctx.shared.borrow_mut().nt6.stores.remove(&p(0));
+            super::certstore::close(ctx, p(0));
             1
         }
-        // (store, previous): the stores are empty.
+        // (store, previous): what was added to it (#1610).
+        "CertEnumCertificatesInStore" if super::certstore::holds(ctx, p(0)) => super::certstore::enumerate(ctx, memory, p(0), p(1)),
         "CertEnumCertificatesInStore" => fail(ctx, CRYPT_E_NOT_FOUND),
-        _ => return None,
+        _ => {
+            return super::certstore::call(ctx, memory, name, a)
+                .or_else(|| super::chain::call(ctx, memory, name, a))
+                .or_else(|| super::catadmin::call(ctx, memory, name, a))
+        }
     })
 }
 

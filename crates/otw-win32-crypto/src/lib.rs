@@ -57,6 +57,9 @@ pub mod win32 {
         pub mod crypt;
         pub mod dpapi;
         pub mod credman;
+        pub mod certstore;
+        pub mod chain;
+        pub mod catadmin;
 
         // What the core's `nt6` imports for its children (`super::...`).
         #[allow(unused_imports)]
