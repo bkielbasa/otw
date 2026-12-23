@@ -5,8 +5,7 @@
 //! UDP sockets on loopback, `u` receiving, `v` sending "hello" and "world"
 //! before each call, which asks for 2 bytes. A program's waits are the
 //! leaf's poll here; a datagram sent is waited for (FIONREAD, select)
-//! under a deadline. (Not `sync-wsarecv-ov`: WSARecv with an OVERLAPPED of
-//! a socket without overlapped I/O, #1681.)
+//! under a deadline.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -588,7 +587,7 @@ fn ports(p: &mut Probe) {
 }
 
 /// ReadFile of a UDP socket made without overlapped I/O, with and without
-/// an OVERLAPPED (`ms_synchronous`).
+/// an OVERLAPPED, and WSARecv with one (`ms_synchronous`, #1681).
 fn synchronous(p: &mut Probe) {
     let (w, port) = p.udp(0);
     let ev = p.event_new();
@@ -611,6 +610,22 @@ fn synchronous(p: &mut Probe) {
     let (internal, high) = (p.internal(), p.high());
     check(format!("ms-sync-readfile-ov-end event={set} internal={internal:#x} high={high}"));
     p.next("sync-readfile-ov", w);
+
+    // WSARecv with an OVERLAPPED: it pends, its OVERLAPPED ended (#1681);
+    // the socket's handle stays as it was (set: `dup1553`).
+    p.arrive(w, port, &[b"hello", b"world"]);
+    p.fill();
+    p.nf(0);
+    p.wsabuf(0, 2, BUF);
+    let ov = p.ov(ev);
+    let handle = p.k32("WaitForSingleObject", &[w, 0]);
+    let (r, gle) = p.wsa("WSARecv", &[w, WSABUF, 1, N, FLAGS, ov, 0]);
+    p.show_nf("sync-wsarecv-ov", r, gle);
+    let set = p.k32("WaitForSingleObject", &[ev, 0]);
+    let (internal, high) = (p.internal(), p.high());
+    check(format!("ms-sync-wsarecv-ov-end event={set} internal={internal:#x} high={high}"));
+    assert_eq!(p.k32("WaitForSingleObject", &[w, 0]), handle, "the handle as it was");
+    p.next("sync-wsarecv-ov", w);
     p.ws2("closesocket", &[w]);
 }
 

@@ -769,7 +769,9 @@ fn dispatch_socket(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &String
         return super::ws2::dispatch(ctx, memory, name, args);
     }
     if WAITING_CALLS.contains(&name.as_str()) {
-        return Some(waiting_call(ctx, memory, name, args, count));
+        let outcome = waiting_call(ctx, memory, name, args, count);
+        // (A synchronous socket's WSARecv with an OVERLAPPED, #1681.)
+        return Some(overlapped::synchronous_overflow(ctx, memory, name, args, outcome));
     }
     if name == "connect" {
         // (Before the machine has an address: waited for without the

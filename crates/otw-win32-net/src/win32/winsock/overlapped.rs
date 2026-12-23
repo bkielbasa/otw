@@ -32,7 +32,8 @@
 //!   gone (kept by MSG_PEEK; buffers of no room take nothing of it). The
 //!   packet says ERROR_MORE_DATA, WSAGetOverlappedResult WSAEMSGSIZE, the
 //!   flags left. Without an OVERLAPPED WSARecv fails with WSAEMSGSIZE, the
-//!   count the bytes put in.
+//!   count the bytes put in. With one, of a socket made without overlapped
+//!   I/O, it pends: its OVERLAPPED ended in the call (#1681).
 //!
 //! The receives under way are tried again in the leaf's poll, which every
 //! call and every wait of the process makes.
@@ -192,7 +193,10 @@ pub(super) fn gather_call(shared: &mut SharedState, memory: &mut dyn GuestMemory
         if args[4] != 0 {
             let _ = memory.write_u32(args[4], 0);
         }
-        if outcome.value == SOCKET_ERROR && shared.ext.get::<WinSockState>().last_error == WSAEMSGSIZE && args[3] != 0 {
+        // (With an OVERLAPPED the count is left: it says the bytes,
+        // `synchronous_overflow`.)
+        let overlapped = args.get(5).is_some_and(|&overlapped| overlapped != 0);
+        if outcome.value == SOCKET_ERROR && shared.ext.get::<WinSockState>().last_error == WSAEMSGSIZE && args[3] != 0 && !overlapped {
             let _ = memory.write_u32(args[3], got);
         }
         outcome
@@ -204,6 +208,30 @@ pub(super) fn gather_call(shared: &mut SharedState, memory: &mut dyn GuestMemory
         let _ = memory.write_u32(args[3], outcome.value);
     }
     ApiOutcome::new(0, count)
+}
+
+/// WSARecv with an OVERLAPPED of a socket made without overlapped I/O,
+/// done at once (`gather_call`, `outcome`): a datagram longer than the
+/// buffers pends all the same (SOCKET_ERROR, WSA_IO_PENDING, the count
+/// left) and its OVERLAPPED ends at once with STATUS_BUFFER_OVERFLOW and
+/// the bytes put in them, its event set (`bind1246.c ms1665
+/// sync-wsarecv-ov`, #1681). The rest of its outcomes are left as they
+/// were (not measured).
+pub(super) fn synchronous_overflow(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32], outcome: ApiOutcome) -> ApiOutcome {
+    if name != "WSARecv" || args.len() < 6 || args[5] == 0 || outcome.value != SOCKET_ERROR {
+        return outcome;
+    }
+    let cut = ctx.shared.borrow().ext.get::<WinSockState>().last_error == WSAEMSGSIZE;
+    if !cut {
+        return outcome;
+    }
+    let (socket, overlapped) = (args[0], args[5]);
+    let got = total(&buffers(memory, args[1], args[2]));
+    crate::win32::kernel32::start_handle_io(ctx, memory, overlapped);
+    crate::win32::kernel32::end_handle_io(ctx, memory, socket, overlapped, STATUS_BUFFER_OVERFLOW, got, true, false);
+    // (SOCKET_ERROR still: the error is WSA_IO_PENDING.)
+    set_last_error(ctx, WSA_IO_PENDING);
+    outcome
 }
 
 fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32], count: usize) -> ApiOutcome {

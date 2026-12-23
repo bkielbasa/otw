@@ -50,9 +50,14 @@ pub(super) fn after_call(ctx: &ApiContext, name: &str, args: &[u32], outcome: Op
         "AcceptEx" | "ConnectEx" | "TransmitFile" | "DisconnectEx" => outcome.value == 0,
         _ => return,
     };
+    // (Not one of a socket without overlapped I/O, whose WSARecv with an
+    // OVERLAPPED ended in the call though it said WSA_IO_PENDING: its
+    // handle stays set, #1681.)
     let pending = failed && {
         let shared = ctx.shared.borrow();
-        shared.ext.get::<WinSockState>().last_error == WSA_IO_PENDING || shared.last_error == WSA_IO_PENDING
+        let state = shared.ext.get::<WinSockState>();
+        let synchronous = name == "WSARecv" && state.sockets.get(&args[0]).is_some_and(|entry| entry.synchronous);
+        !synchronous && (state.last_error == WSA_IO_PENDING || shared.last_error == WSA_IO_PENDING)
     };
     if pending {
         pended(ctx, args[0]);
