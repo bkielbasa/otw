@@ -79,3 +79,33 @@ fn the_full_screen_and_maximized_metrics_follow_the_work_area() {
     }
     assert_eq!(count, 3);
 }
+
+/// #1540: a CW_USEDEFAULT window is three quarters of the work area's
+/// width and three quarters of its height less 28, placed from the work
+/// area's corner, as Windows makes it in each work area of the probe
+/// (768 x 525 of 1024 x 728; 543 x 354 of 200 100 924 600). (Where in it
+/// is OTW's own cascade.)
+#[test]
+fn a_default_window_takes_three_quarters_of_the_work_area() {
+    let (ctx, mut memory) = context();
+    let lines = round("wa");
+    let first = ORACLE.lines().find(|l| l.starts_with("== spi1590 wa ")).unwrap();
+    let mut work: [i32; 4] = numbers(first.split(" work ").nth(1).unwrap()).try_into().unwrap();
+    let mut count = 0;
+    for line in &lines {
+        if let Some(rest) = line.strip_prefix("== ").filter(|l| l.contains(" set ")) {
+            work = numbers(rest.split(" set ").nth(1).unwrap().split(" r=").next().unwrap()).try_into().unwrap();
+        }
+        let Some(rest) = line.strip_prefix("  pre default rect=").or_else(|| line.strip_prefix("  set default rect=")) else { continue };
+        let said = numbers(rest);
+        assert_eq!(set_work(&ctx, &mut memory, work), 1);
+        let params = CreateParams { class: "ncm1538".into(), style: 0x00CF_0000, x: CW_USEDEFAULT, y: CW_USEDEFAULT, width: CW_USEDEFAULT, height: CW_USEDEFAULT, title: b"d".to_vec(), ..CreateParams::default() };
+        let hwnd = create_window(&ctx, &mut memory, params);
+        let window = ctx.shared.borrow().gui.window(hwnd).map(|w| (w.x, w.y, w.width, w.height)).unwrap();
+        assert_eq!((window.2, window.3), (said[2], said[3]), "{line} in {work:?}");
+        assert!(window.0 >= work[0] && window.1 >= work[1] && said[0] >= work[0] && said[1] >= work[1], "{line}: from the work area's corner, {window:?}");
+        ctx.shared.borrow_mut().gui.windows.retain(|w| w.hwnd != hwnd);
+        count += 1;
+    }
+    assert_eq!(count, 4);
+}

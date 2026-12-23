@@ -424,7 +424,9 @@ pub(crate) fn move_size_loop(
     }
     let moving = hit == HTCAPTION;
     let (mut loop_, min, max) = MoveSize::begin(ctx, memory, hwnd, start, moving);
-    let (screen_w, screen_h) = ctx.shared.borrow().gui.screen;
+    let (screen_w, _) = ctx.shared.borrow().gui.screen;
+    // (The caption kept above the work area's bottom, #1540.)
+    let work_bottom = work_area(&ctx.shared.borrow().gui).bottom;
     // Where a move goes on from (its last step, unless the window
     // changed it), and where the pointer was then.
     let mut base = start;
@@ -444,7 +446,7 @@ pub(crate) fn move_size_loop(
                     let free = base.offset(x - last.0, y - last.1);
                     last = (x, y);
                     // Keep the caption reachable.
-                    let held = Rect::sized(free.left.clamp(-free.width() + 40, screen_w - 40), free.top.clamp(0, (screen_h - TASKBAR_HEIGHT - 20).max(0)), free.width(), free.height());
+                    let held = Rect::sized(free.left.clamp(-free.width() + 40, screen_w - 40), free.top.clamp(0, (work_bottom - 20).max(0)), free.width(), free.height());
                     // (WM_MOVING's wParam of a drag: 9, ncmouse1600.c,
                     // #1600.)
                     let left = loop_.step(ctx, memory, Some(MOVING_DRAG), held);

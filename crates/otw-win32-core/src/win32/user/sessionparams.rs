@@ -42,6 +42,9 @@ std::thread_local! {
 struct SessionSeen {
     generation: u64,
     refit: bool,
+    /// The app bars moved (#1540): maximised windows to be fitted to the
+    /// work area.
+    remax: bool,
 }
 
 fn generation() -> u64 {
@@ -105,11 +108,23 @@ pub fn follow_session(ctx: &ApiContext) {
         return;
     }
     let (generation, kept) = session();
-    let frame = kept.frame;
+    let (frame, moved) = (kept.frame, kept.bars_moved);
     let old = core::mem::replace(shared.gui.ext.get_mut::<KeptParameters>(), kept);
     let seen = shared.gui.ext.get_mut::<SessionSeen>();
     seen.generation = generation;
     seen.refit |= old.frame != frame;
+    seen.remax |= old.bars_moved != moved;
+}
+
+/// The screen's size changed (`screen_changed`): a work area a program
+/// set is dropped, the work area is the screen less the taskbar and the
+/// app bars again, as Windows Server 2022 and 2025 have it after a
+/// display change (spi1590.c round `display`, #1540).
+pub fn screen_changed_session(gui: &mut GuiState) {
+    let screen = gui.screen;
+    let (generation, kept) = change_session(|kept| kept.work_area = super::appbar::bars_work_area(&kept.app_bars, screen));
+    *gui.ext.get_mut::<KeptParameters>() = kept;
+    gui.ext.get_mut::<SessionSeen>().generation = generation;
 }
 
 /// When this process looks for messages: its windows that have not taken
@@ -117,18 +132,23 @@ pub fn follow_session(ctx: &ApiContext) {
 /// caller's (`refit_windows`).
 pub fn refit_if_told(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
     follow_session(ctx);
-    let told = {
+    let (told, remax) = {
         let Ok(mut shared) = ctx.shared.try_borrow_mut() else { return };
-        match shared.gui.ext.find::<SessionSeen>() {
-            Some(seen) if seen.refit => {
-                shared.gui.ext.get_mut::<SessionSeen>().refit = false;
-                true
+        match shared.gui.ext.find::<SessionSeen>().copied() {
+            Some(seen) if seen.refit || seen.remax => {
+                let seen_now = shared.gui.ext.get_mut::<SessionSeen>();
+                seen_now.refit = false;
+                seen_now.remax = false;
+                (seen.refit, seen.remax)
             }
-            _ => false,
+            _ => (false, false),
         }
     };
     if told {
         let new = frame_metrics(&ctx.shared.borrow().gui);
         refit_windows(ctx, memory, None, &new);
+    }
+    if remax {
+        super::appbar::fit_maximized_to_work_area(ctx, memory);
     }
 }

@@ -69,6 +69,12 @@ pub struct KeptParameters {
     pub work_area: Option<Rect>,
     /// The frame's sizes `nonclient` says (#1538, `frame_metrics`).
     pub frame: FrameMetrics,
+    /// The app bars SHAppBarMessage registered, in their order (#1540,
+    /// `appbar`), and how many times they moved or went: another
+    /// process's maximised windows are fitted to the work area they left
+    /// when it next looks for messages.
+    pub app_bars: Vec<AppBar>,
+    pub bars_moved: u64,
 }
 
 /// The work area: the screen above the taskbar, or what a program set.

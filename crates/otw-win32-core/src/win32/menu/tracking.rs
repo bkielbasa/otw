@@ -1644,14 +1644,20 @@ fn post_command(ctx: &ApiContext, tracker: &Tracker, command: u32, chose_sys: bo
     user::post(ctx, tracker.owner, message, command, 0);
 }
 
-/// Where `TrackPopupMenu` puts a menu of `size` asked for at (x, y):
-/// aligned to the point as `flags` say (TPM_CENTERALIGN, TPM_RIGHTALIGN;
-/// TPM_VCENTERALIGN, TPM_BOTTOMALIGN), and kept on the screen above the
-/// taskbar: one that would run past the bottom opens upward from the
-/// point, as Windows turns it (a notification-area icon's menu, asked for
-/// at the pointer on the taskbar, #556), and never under the taskbar,
-/// which is drawn over programs' windows.
-pub(super) fn place_tracked(x: i32, y: i32, (width, height): (i32, i32), (sw, sh): (i32, i32), flags: u32) -> (i32, i32) {
+/// Where `TrackPopupMenu` puts a menu of `size` asked for at (x, y), the
+/// work area `work` on a screen `sw` x `sh`: aligned to the point as
+/// `flags` say (TPM_CENTERALIGN, TPM_RIGHTALIGN; TPM_VCENTERALIGN,
+/// TPM_BOTTOMALIGN), and kept inside the work area when the point is in
+/// it, else inside the screen; one that would run past the bottom opens
+/// upward from the point, one past an edge is moved in. As Windows Server
+/// 2022 and 2025 (scripts/windows-oracle/spi1590.c round `wa`, run
+/// 51343604689, #1540): with the work area 0 0 1024 500 a menu 182 high
+/// asked for at y 400 opens upward, at 560 (below the work area)
+/// downward, at 640 upward again; asked for at x 824 with the work
+/// area's right edge at 924 it is moved left to 804. (A point on OTW's
+/// taskbar keeps the menu above it, #556: a notification-area icon's
+/// menu; the taskbar is drawn over programs' windows.)
+pub(super) fn place_tracked(x: i32, y: i32, (width, height): (i32, i32), (work, (sw, sh)): (Rect, (i32, i32)), flags: u32) -> (i32, i32) {
     let px = match flags & 0xC {
         4 => x - width / 2,
         8 => x - width,
@@ -1662,10 +1668,16 @@ pub(super) fn place_tracked(x: i32, y: i32, (width, height): (i32, i32), (sw, sh
         0x20 => y - height,
         _ => y,
     };
-    let bottom = sh - user::TASKBAR_HEIGHT;
-    let py = if py + height > bottom && y - height >= 0 { y - height } else { py };
-    let px = px.min(sw - width).max(0);
-    let py = py.min(bottom - height).max(0);
+    let area = if work.contains(x, y) {
+        work
+    } else if y >= sh - user::TASKBAR_HEIGHT {
+        Rect::new(0, 0, sw, sh - user::TASKBAR_HEIGHT)
+    } else {
+        Rect::new(0, 0, sw, sh)
+    };
+    let py = if py + height > area.bottom && y - height >= area.top { y - height } else { py };
+    let px = px.min(area.right - width).max(area.left);
+    let py = py.min(area.bottom - height).max(area.top);
     (px, py)
 }
 
@@ -1722,7 +1734,7 @@ pub(super) fn track_popup(
         let shared = ctx.shared.borrow();
         popup_layout(&shared, &shared.gui.menus.get(&menu).cloned().unwrap_or_default())
     };
-    let screen = ctx.shared.borrow().gui.screen;
+    let screen = (user::work_area(&ctx.shared.borrow().gui), ctx.shared.borrow().gui.screen);
     let (px, py) = place_tracked(x, y, (layout.width, layout.height), screen, tracked_align(flags, owner_mirrored));
     open_popup(ctx, memory, &mut tracker, menu, px, py, 0, None);
     // (Its owner destroyed in WM_INITMENUPOPUP: the loop ended inside

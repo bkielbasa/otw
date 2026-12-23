@@ -503,7 +503,8 @@ pub fn dispatch(
         "SignalFileOpen" => 1,
         "SHFlushClipboard" | "SHFreeUnusedLibraries" | "SHSetInstanceExplorer"
         | "SHFind_InitMenuPopup" => 0,
-        "SHAppBarMessage" => 0,
+        // (App bars and the work area they leave, #1540.)
+        "SHAppBarMessage" => crate::win32::user::sh_app_bar_message(ctx, memory, args[0], args[1]),
         "ShellAboutW" => 1,
         "SHGetDataFromIDListA" => E_NOTIMPL,
         "SHLoadOLE" | "SHLoadInProc" => S_OK,

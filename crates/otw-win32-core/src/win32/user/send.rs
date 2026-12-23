@@ -211,6 +211,7 @@ pub fn screen_changed(gui: &mut GuiState, width: i32, height: i32) {
         return;
     }
     gui.screen = (width, height);
+    screen_changed_session(gui);
     gui.display_pending = gui.windows.iter().filter(|w| w.parent == 0 && w.style & WS_CHILD == 0).map(|w| w.hwnd).collect();
     gui.mark_dirty();
 }

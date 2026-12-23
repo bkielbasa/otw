@@ -217,9 +217,9 @@ pub fn create_window(
     // parent or owner is mirrored, #811.)
     let ex_style = rtl::with_process_layout(ex_style, parent, &class, ctx.shared.borrow().ext.find::<rtl::ProcessLayout>().copied().unwrap_or_default());
     let ex_style = with_window_edge(style, ex_style);
-    let (class_record, screen) = {
+    let (class_record, work) = {
         let shared = ctx.shared.borrow();
-        (find_class(&shared.gui, &class).cloned(), shared.gui.screen)
+        (find_class(&shared.gui, &class).cloned(), work_area(&shared.gui))
     };
     let Some(class_record) = class_record else {
         eprintln!("[user] CreateWindowExA: unknown class {class:?}");
@@ -255,16 +255,20 @@ pub fn create_window(
                 .count() as i32
                 % 8
         };
+        // (From the work area's corner, three quarters of its width and
+        // of its height less 28, as Windows Server 2022 and 2025 place
+        // one: 768 x 525 of 1024 x 728, 543 x 354 of 200 100 924 600 from
+        // 280,152; scripts/windows-oracle/spi1590.c round `wa`, #1540.)
         if x == CW_USEDEFAULT {
-            x = 24 + cascade * 26;
-            y = 16 + cascade * 26;
+            x = work.left + 24 + cascade * 26;
+            y = work.top + 16 + cascade * 26;
         }
         if width == CW_USEDEFAULT {
-            width = (screen.0 * 3 / 4).min(800);
-            height = ((screen.1 - TASKBAR_HEIGHT) * 3 / 4).min(600);
+            width = (work.width() * 3 / 4).min(800);
+            height = ((work.height() - 28) * 3 / 4).min(600);
         }
         if y == CW_USEDEFAULT {
-            y = 16 + cascade * 26;
+            y = work.top + 16 + cascade * 26;
         }
     } else {
         if x == CW_USEDEFAULT {
