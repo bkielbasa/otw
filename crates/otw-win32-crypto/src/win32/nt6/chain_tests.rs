@@ -998,7 +998,9 @@ fn prop_chains(wide: bool) -> Vec<String> {
     const SERVER: &str = "1.3.6.1.5.5.7.3.1";
     const CLIENT: &str = "1.3.6.1.5.5.7.3.2";
     const EMAIL: &str = "1.3.6.1.5.5.7.3.4";
-    trust_root(true);
+    // The root the probe adds to the machine's ROOT store is trusted for
+    // it (#1718), kept in this test's own registry.
+    let _drive = crate::win32::crt::TestDir::drive("chain1610-props");
     let mut p = Probe::new(wide);
     let name = p.wide_text("Root");
     let store = p.call("CertOpenStore", &[10, 0, 0, 0x2_0000, u64::from(name)]) as u32;
@@ -1041,7 +1043,6 @@ fn prop_chains(wide: bool) -> Vec<String> {
     set_usage(&mut p, ca_in, Some(&[CLIENT]));
     lines.extend(prop_chain(&mut p, "ca-client-server", server, extra, 1));
     lines.extend(prop_chain(&mut p, "ca-client-noeku-nousage", noeku, extra, 0));
-    trust_root(false);
     lines
 }
 
@@ -1260,4 +1261,248 @@ fn a_browsers_scan_of_the_root_stores_meets_no_missing_function_64_bit() {
 #[test]
 fn a_browsers_scan_of_the_root_stores_meets_no_missing_function_32_bit() {
     scan_finds_the_roots(false);
+}
+
+// ── Round r1718 (#1718): roots a program adds, Disallowed, named stores ──
+
+const R1718: &str = include_str!("testdata/chain1610-r1718-windows.txt");
+const R1718_X86: &str = include_str!("testdata/chain1610-r1718-x86-windows.txt");
+
+/// The probe's r_chain: a chain for server authentication at the probe's
+/// time through the default engine, shown in one line, BASE and SSL.
+fn r_chain(p: &mut Probe, what: &str, leaf: &str, extra: &str) -> Vec<String> {
+    let context = p.load(leaf);
+    let store = p.memory_store();
+    for name in extra.split(',').filter(|n| !n.is_empty()) {
+        let c = p.load(name);
+        assert_eq!(p.call("CertAddCertificateContextToStore", &[u64::from(store), u64::from(c), 4, 0]), 1);
+    }
+    let oid = p.text("1.3.6.1.5.5.7.3.1");
+    let list = if p.wide() { p.put(&u64::from(oid).to_le_bytes()) } else { p.put(&oid.to_le_bytes()) };
+    let size = layout(CHAIN_PARA, p.wide()).1 as u64;
+    let para = p.structure(CHAIN_PARA, &[(0, size), (1, 0), (2, 1), (3, u64::from(list))]);
+    let time = p.put(&AT.to_le_bytes());
+    let out = p.room(8);
+    let ok = p.call("CertGetCertificateChain", &[0, u64::from(context), u64::from(time), u64::from(store), u64::from(para), 0, 0, u64::from(out)]);
+    let chain = p.u32_at(out);
+    let f = |p: &mut Probe, i| p.field(chain, CHAIN_CONTEXT, i);
+    let simple = { let list = f(p, 4); p.u32_at(list) };
+    let count = p.field(simple, SIMPLE_CHAIN, 3);
+    let mut line = format!("r-chain {what} leaf={leaf} extra={extra} ret={ok} err=0x{:x} info=0x{:x} elements={count}", f(p, 1), f(p, 2));
+    let elements = p.field(simple, SIMPLE_CHAIN, 4);
+    let size = p.m.ptr_size();
+    for j in 0..count {
+        let e = p.u32_at(elements + j * size);
+        let context = p.field(e, CHAIN_ELEMENT, 1);
+        let name = p.name(context);
+        line += &format!(" [{name} err=0x{:x} info=0x{:x}]", p.field(e, CHAIN_ELEMENT, 2), p.field(e, CHAIN_ELEMENT, 3));
+    }
+    let lines = vec![line, policy(p, "base", chain, 1, 0, 0), ssl(p, chain, Some("server.otw.test"), 2, 0)];
+    p.call("CertFreeCertificateChain", &[u64::from(chain)]);
+    lines
+}
+
+/// The kept r_chain blocks, in order, without the policies' last errors.
+fn kept_r_chains(kept: &str) -> Vec<Vec<String>> {
+    let mut out: Vec<Vec<String>> = Vec::new();
+    let mut inside = false;
+    for line in kept.lines() {
+        if line.starts_with("r-chain ") {
+            out.push(vec![line.to_string()]);
+            inside = true;
+        } else if inside && line.starts_with(" policy ") {
+            out.last_mut().unwrap().push(comparable(line));
+        } else {
+            inside = false;
+        }
+    }
+    out
+}
+
+/// A system store opened through the system provider (CERT_STORE_PROV_SYSTEM_W).
+fn system_store(p: &mut Probe, location: u32, name: &str, flags: u32) -> u32 {
+    let text = p.wide_text(name);
+    p.call("CertOpenStore", &[10, 0, 0, u64::from(location | flags), u64::from(text)]) as u32
+}
+
+fn in_store(p: &mut Probe, store: u32, context: u32) -> bool {
+    p.call("CertFindCertificateInStore", &[u64::from(store), 1, 0, 0xD_0000, u64::from(context), 0]) != 0
+}
+
+fn count_in(p: &mut Probe, store: u32) -> usize {
+    let mut n = 0;
+    let mut previous = 0;
+    loop {
+        previous = p.call("CertEnumCertificatesInStore", &[u64::from(store), previous]);
+        if previous == 0 {
+            return n;
+        }
+        n += 1;
+    }
+}
+
+/// Add `context` to `store` with `disposition`: the context in the store.
+fn add_to(p: &mut Probe, store: u32, context: u32, disposition: u32) -> u32 {
+    let out = p.room(8);
+    assert_eq!(p.call("CertAddCertificateContextToStore", &[u64::from(store), u64::from(context), u64::from(disposition), u64::from(out)]), 1);
+    p.u32_at(out)
+}
+
+const LM: u32 = 0x2_0000;
+const CU: u32 = 0x1_0000;
+
+/// Another process of the same machine: its own memory and handles, the
+/// same registry (the test's drive).
+fn child(p: &Probe, chains: &mut Vec<Vec<String>>, sees: (bool, bool, bool, usize)) {
+    let mut c = Probe::new(p.wide());
+    let root = c.load("root");
+    let (lm, cu) = (system_store(&mut c, LM, "Root", 0), system_store(&mut c, CU, "Root", 0));
+    let named = system_store(&mut c, LM, "OTW1718", 0x4000);
+    let named_count = if named == 0 { 0 } else { count_in(&mut c, named) };
+    assert_eq!((in_store(&mut c, lm, root), in_store(&mut c, cu, root), named != 0, named_count), sees, "child sees");
+    chains.push(r_chain(&mut c, "child", "server", "ca"));
+}
+
+/// The probe's machine_root_cases, disallowed_cases and named_store, in
+/// its order: the chains built, the store answers checked on the way.
+fn r1718_stores(wide: bool) -> Vec<Vec<String>> {
+    use crate::win32::nt6::certreg;
+    let _drive = crate::win32::crt::TestDir::drive("chain1610-r1718");
+    let mut p = Probe::new(wide);
+    let mut chains = Vec::new();
+    let root = p.load("root");
+    chains.push(r_chain(&mut p, "before", "server", "ca"));
+    let before = system_store(&mut p, LM, "Root", 0);
+    let lm = system_store(&mut p, LM, "Root", 0);
+    let added = add_to(&mut p, lm, root, 1);
+    assert_eq!(p.store_of(added), lm);
+    chains.push(r_chain(&mut p, "added", "server", "ca"));
+    chains.push(r_chain(&mut p, "added-root-given", "server", "ca,root"));
+    // A handle opened before the root was added does not list it; one
+    // opened after does, the user's system ROOT too, not the user's
+    // registry ROOT.
+    assert!(!in_store(&mut p, before, root));
+    let again = system_store(&mut p, LM, "Root", 0);
+    let user = system_store(&mut p, CU, "Root", 0);
+    let name = p.wide_text("Root");
+    let user_registry = p.call("CertOpenStore", &[13, 0, 0, u64::from(CU | 0x8000), u64::from(name)]) as u32;
+    let machine_registry = p.call("CertOpenStore", &[13, 0, 0, u64::from(LM | 0x8000), u64::from(name)]) as u32;
+    let seen = (in_store(&mut p, again, root), in_store(&mut p, user, root), in_store(&mut p, user_registry, root), in_store(&mut p, machine_registry, root));
+    assert_eq!(seen, (true, true, false, true));
+    let key = certreg::key(2, "ROOT").unwrap();
+    assert_eq!(certreg::certificates(&key), [certificate("root").to_vec()]);
+    assert_eq!(p.call("CertCloseStore", &[u64::from(lm), 0]), 1);
+    chains.push(r_chain(&mut p, "lm-closed", "server", "ca"));
+    child(&p, &mut chains, (true, true, false, 0));
+    // Deleted through another handle: gone from it, not from a handle that
+    // listed it.
+    let found = p.call("CertFindCertificateInStore", &[u64::from(again), 1, 0, 0xD_0000, u64::from(root), 0]);
+    assert_eq!(p.call("CertDeleteCertificateFromStore", &[found]), 1);
+    assert!(certreg::certificates(&key).is_empty());
+    assert_eq!((in_store(&mut p, again, root), in_store(&mut p, user, root)), (false, true));
+    chains.push(r_chain(&mut p, "deleted", "server", "ca"));
+    // Written to the registry by hand: trusted, in a store opened after.
+    certreg::add(&key, certificate("root"));
+    chains.push(r_chain(&mut p, "registry-written", "server", "ca"));
+    let fresh = system_store(&mut p, LM, "Root", 0);
+    assert_eq!((in_store(&mut p, fresh, root), in_store(&mut p, again, root)), (true, false));
+    certreg::remove(&key, certificate("root"));
+    chains.push(r_chain(&mut p, "registry-deleted", "server", "ca"));
+    // CertAddEncodedCertificateToStore.
+    let der = certificate("root");
+    let at = p.put(der);
+    let out = p.room(8);
+    assert_eq!(p.call("CertAddEncodedCertificateToStore", &[u64::from(again), 1, u64::from(at), der.len() as u64, 3, u64::from(out)]), 1);
+    chains.push(r_chain(&mut p, "added-encoded", "server", "ca"));
+    let encoded = p.u32_at(out);
+    assert_eq!(p.call("CertDeleteCertificateFromStore", &[u64::from(encoded)]), 1);
+    chains.push(r_chain(&mut p, "deleted-encoded", "server", "ca"));
+    // The machine's Disallowed store, the root trusted.
+    let lm = system_store(&mut p, LM, "Root", 0);
+    let bad = system_store(&mut p, LM, "Disallowed", 0);
+    let user_bad = system_store(&mut p, CU, "Disallowed", 0);
+    let in_root = add_to(&mut p, lm, root, 3);
+    chains.push(r_chain(&mut p, "disallowed-none", "server", "ca"));
+    for name in ["ca", "root", "server"] {
+        let context = p.load(name);
+        let in_bad = add_to(&mut p, bad, context, 3);
+        if name == "ca" {
+            assert!(!in_store(&mut p, user_bad, context));
+        }
+        chains.push(r_chain(&mut p, &format!("disallowed-{name}"), "server", "ca"));
+        assert_eq!(p.call("CertDeleteCertificateFromStore", &[u64::from(in_bad)]), 1);
+    }
+    chains.push(r_chain(&mut p, "disallowed-removed", "server", "ca"));
+    assert_eq!(p.call("CertDeleteCertificateFromStore", &[u64::from(in_root)]), 1);
+    // A store made by name, in either location: there once made, kept,
+    // seen by another process, deleted.
+    let ca = p.load("ca");
+    for (location, machine) in [(LM, true), (CU, false)] {
+        assert_eq!(system_store(&mut p, location, "OTW1718", 0x4000), 0);
+        assert_eq!(p.error(), 2);
+        let made = system_store(&mut p, location, "OTW1718", 0);
+        assert_ne!(made, 0);
+        assert_eq!(count_in(&mut p, made), 0);
+        add_to(&mut p, made, ca, 1);
+        p.call("CertCloseStore", &[u64::from(made), 0]);
+        let reopened = system_store(&mut p, location, "OTW1718", 0x4000);
+        assert_eq!(count_in(&mut p, reopened), 1);
+        if machine {
+            child(&p, &mut chains, (false, false, true, 1));
+        }
+        assert_eq!(system_store(&mut p, location, "OTW1718", 0x10), 0);
+        assert_eq!(p.error(), 0);
+        assert_eq!(system_store(&mut p, location, "OTW1718", 0x4000), 0);
+        assert_eq!(p.error(), 2);
+    }
+    chains
+}
+
+fn replay_r1718_stores(kept: &str, wide: bool) {
+    let windows = kept_r_chains(kept);
+    assert_eq!(windows.len(), 16);
+    let ours: Vec<Vec<String>> = r1718_stores(wide).iter().map(|c| c.iter().map(|l| comparable(l)).collect()).collect();
+    for (ours, windows) in ours.iter().zip(&windows) {
+        assert_eq!(ours, windows, "{}-bit", if wide { 64 } else { 32 });
+    }
+    assert_eq!(ours.len(), windows.len());
+}
+
+#[test]
+fn a_root_a_program_adds_is_trusted_and_a_disallowed_certificate_distrusted_as_on_windows_64_bit() {
+    replay_r1718_stores(R1718, true);
+}
+
+#[test]
+fn a_root_a_program_adds_is_trusted_and_a_disallowed_certificate_distrusted_as_on_windows_32_bit() {
+    replay_r1718_stores(R1718_X86, false);
+}
+
+const R1718B: &str = include_str!("testdata/chain1610-r1718b-windows.txt");
+const R1718B_X86: &str = include_str!("testdata/chain1610-r1718b-x86-windows.txt");
+
+/// The probe's user_root_cases: the test root added to the current user's
+/// ROOT store, then deleted. (Windows asks the user first, a message box of
+/// the process answered Yes here; OTW does not ask.)
+fn r1718_user_root(wide: bool) -> Vec<Vec<String>> {
+    let _drive = crate::win32::crt::TestDir::drive("chain1610-r1718-user");
+    let mut p = Probe::new(wide);
+    let root = p.load("root");
+    let user = system_store(&mut p, CU, "Root", 0);
+    let added = add_to(&mut p, user, root, 3);
+    let mut chains = vec![r_chain(&mut p, "user-added", "server", "ca")];
+    // The machine's ROOT does not list it.
+    let machine = system_store(&mut p, LM, "Root", 0);
+    assert!(!in_store(&mut p, machine, root));
+    assert_eq!(p.call("CertDeleteCertificateFromStore", &[u64::from(added)]), 1);
+    chains.push(r_chain(&mut p, "user-deleted", "server", "ca"));
+    chains
+}
+
+#[test]
+fn a_root_added_to_the_users_root_store_is_trusted_until_deleted_as_on_windows() {
+    for (kept, wide) in [(R1718B, true), (R1718B_X86, false)] {
+        let ours: Vec<Vec<String>> = r1718_user_root(wide).iter().map(|c| c.iter().map(|l| comparable(l)).collect()).collect();
+        assert_eq!(ours, kept_r_chains(kept), "{}-bit", if wide { 64 } else { 32 });
+    }
 }

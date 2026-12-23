@@ -75,6 +75,35 @@ pub struct State {
     /// The usages the ROOT store gives a root's object (its
     /// CERT_ENHKEY_USAGE_PROP_ID until a program changes it, #1685).
     root_usages: HashMap<usize, Vec<Vec<u8>>>,
+    /// The registry key a system store keeps what is added to it in (#1718).
+    kept: HashMap<u32, String>,
+}
+
+/// Put the certificates a system store's registry key holds in `store`
+/// (after what it has), and keep what is added to or deleted from it there
+/// (`certreg`, #1718). A store handle holds what was there when it was
+/// opened and what it changed itself (round r1718: a handle opened before
+/// another one added a root does not list it).
+pub fn keep_in(ctx: &ApiContext, store: u32, key: Option<String>, held: Vec<Vec<u8>>) {
+    let mut shared = ctx.shared.borrow_mut();
+    let state = shared.ext.get_mut::<State>();
+    for der in held {
+        let list = state.stores.entry(store).or_default();
+        if list.iter().any(|&o| state.objects[o].der == der) {
+            continue;
+        }
+        state.objects.push(Object { der, hashed: true });
+        let object = state.objects.len() - 1;
+        state.stores.entry(store).or_default().push(object);
+    }
+    state.stores.entry(store).or_default();
+    if let Some(key) = key {
+        state.kept.insert(store, key);
+    }
+}
+
+fn kept_key(ctx: &ApiContext, store: u32) -> Option<String> {
+    ctx.shared.borrow().ext.get::<State>().kept.get(&store).cloned()
 }
 
 /// Open a store of the process's own (as `crypt` opens a memory store).
@@ -266,6 +295,9 @@ fn add(ctx: &ApiContext, memory: &mut dyn GuestMemory, store: u32, object: usize
             list.remove(index);
         }
         list.insert(0, object);
+    }
+    if let Some(key) = kept_key(ctx, store) {
+        super::certreg::add(&key, &der);
     }
     if out != 0 {
         let at = context(ctx, memory, store, object);
@@ -554,6 +586,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
             if let Some(list) = ctx.shared.borrow_mut().ext.get_mut::<State>().stores.get_mut(&store) {
                 list.retain(|&o| o != object);
             }
+            if let Some(key) = kept_key(ctx, store) {
+                super::certreg::remove(&key, &object_der(ctx, object));
+            }
             1
         }
         "CertSaveStore" => save(ctx, memory, &a),
@@ -568,6 +603,7 @@ pub fn close(ctx: &ApiContext, store: u32) {
     let state = shared.ext.get_mut::<State>();
     state.stores.remove(&store);
     state.root_stores.remove(&store);
+    state.kept.remove(&store);
 }
 
 /// The certificate behind one of this module's contexts (its links and

@@ -34,12 +34,14 @@ use super::x509;
 /// CERT_TRUST_* error bits.
 pub mod error {
     pub const IS_NOT_TIME_VALID: u32 = 0x1;
+    pub const IS_REVOKED: u32 = 0x4;
     pub const IS_NOT_SIGNATURE_VALID: u32 = 0x8;
     pub const IS_NOT_VALID_FOR_USAGE: u32 = 0x10;
     pub const IS_UNTRUSTED_ROOT: u32 = 0x20;
     pub const REVOCATION_STATUS_UNKNOWN: u32 = 0x40;
     pub const IS_PARTIAL_CHAIN: u32 = 0x1_0000;
     pub const IS_OFFLINE_REVOCATION: u32 = 0x100_0000;
+    pub const IS_EXPLICIT_DISTRUST: u32 = 0x400_0000;
 }
 
 /// CERT_TRUST_* information bits.
@@ -77,6 +79,9 @@ pub struct Roots {
     /// Each certificate's usages as the ROOT store gives them
     /// (CERT_ENHKEY_USAGE_PROP_ID, OIDs' contents), by index: None for any.
     pub usages: Vec<Option<Vec<Vec<u8>>>>,
+    /// Certificates distrusted wherever a chain meets them (the machine's
+    /// Disallowed store's, #1718).
+    pub distrusted: Vec<Vec<u8>>,
 }
 
 impl Roots {
@@ -100,13 +105,25 @@ impl Roots {
                 usages.push(None);
             }
         }
-        Self { certificates, anchors, exclusive: false, usages }
+        Self { certificates, anchors, exclusive: false, usages, distrusted: Vec::new() }
     }
 
     /// Only these roots (CERT_CHAIN_ENGINE_CONFIG's hExclusiveRoot).
     pub fn exclusive(certificates: Vec<Vec<u8>>) -> Self {
         let usages = vec![None; certificates.len()];
-        Self { certificates, anchors: Vec::new(), exclusive: true, usages }
+        Self { certificates, anchors: Vec::new(), exclusive: true, usages, distrusted: Vec::new() }
+    }
+
+    /// These roots trusted too, for any use (the ones a program added to a
+    /// ROOT store, #1718).
+    pub fn with(mut self, more: Vec<Vec<u8>>) -> Self {
+        for certificate in more {
+            if !self.certificates.contains(&certificate) {
+                self.certificates.push(certificate);
+                self.usages.push(None);
+            }
+        }
+        self
     }
 
     fn trusts(&self, certificate: &[u8]) -> bool {
@@ -329,6 +346,19 @@ pub fn build(end: &[u8], pool: &[Vec<u8>], roots: &Roots, request: &Request) -> 
             }
         }
     }
+    // A distrusted certificate (round r1718, the disallowed- cases): the
+    // chain stops there, short of its issuer, but a distrusted root is
+    // still the top, untrusted.
+    let distrust = certificates.iter().position(|c| roots.distrusted.contains(c));
+    if let Some(index) = distrust {
+        if !(index == certificates.len() - 1 && matches!(top, Top::SelfSigned)) {
+            certificates.truncate(index + 1);
+            preferred.truncate(index + 1);
+            bad_signature.truncate(index + 1);
+            top = Top::Partial;
+            trusted = false;
+        }
+    }
     let last = certificates.len() - 1;
     // The usages, from the top down: each certificate's extension, under
     // its usage property (a program's, else a trusted root's in the ROOT
@@ -389,6 +419,16 @@ pub fn build(end: &[u8], pool: &[Vec<u8>], roots: &Roots, request: &Request) -> 
                 }
             }
         }
+        // Revoked and explicitly distrusted; below the top, its issuer not
+        // looked for: no match information.
+        if distrust == Some(index) {
+            error |= error::IS_REVOKED | error::IS_EXPLICIT_DISTRUST;
+            if self_signed_top {
+                error |= error::IS_UNTRUSTED_ROOT;
+            } else {
+                info = 0;
+            }
+        }
         let revocation = checked(index).then(|| {
             if self_signed_top {
                 0
@@ -416,6 +456,7 @@ pub fn build(end: &[u8], pool: &[Vec<u8>], roots: &Roots, request: &Request) -> 
 /// HRESULTs of CertVerifyCertificateChainPolicy's status.
 pub mod codes {
     pub const TRUST_E_CERT_SIGNATURE: u32 = 0x8009_6004;
+    pub const CRYPT_E_REVOKED: u32 = 0x8009_2010;
     pub const CERT_E_EXPIRED: u32 = 0x800B_0101;
     pub const CERT_E_UNTRUSTEDROOT: u32 = 0x800B_0109;
     pub const CERT_E_CHAINING: u32 = 0x800B_010A;
@@ -478,6 +519,11 @@ fn first(chain: &Chain, bit: u32) -> Option<usize> {
 fn evaluate(chain: &Chain, ignore: Ignore, name: impl Fn() -> Option<Status>) -> Status {
     if let Some(index) = first(chain, error::IS_NOT_SIGNATURE_VALID) {
         return Status::at(codes::TRUST_E_CERT_SIGNATURE, index as i32);
+    }
+    // A distrusted certificate is revoked, before the root or a partial
+    // chain is (round r1718).
+    if let Some(index) = first(chain, error::IS_EXPLICIT_DISTRUST) {
+        return Status::at(codes::CRYPT_E_REVOKED, index as i32);
     }
     if !ignore.unknown_ca {
         if let Some(index) = first(chain, error::IS_UNTRUSTED_ROOT) {

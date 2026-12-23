@@ -15,6 +15,9 @@
  * built now), the ROOT store's size, a root found in it and its own chain.
  * Round r1685 (#1685), run alone with a third argument "r1685": enhanced
  * key usages, the stores a browser's root scan opens, usage properties.
+ * Round r1718 (#1718, #1628), run alone with "r1718": roots a program adds
+ * to the ROOT stores, Disallowed, stores made by name, CertFindChainInStore,
+ * CryptMsgOpenToDecode, the other chain policies (at the end of the file).
  *
  * Built 32- and 64-bit: cl /nologo /W3 chain1610.c crypt32.lib wintrust.lib winhttp.lib
  * Run from scripts/windows-oracle: chain1610.exe CERTFOLDER SIGNEDPE
@@ -23,6 +26,8 @@
 #define _CRT_SECURE_NO_WARNINGS
 /* The whole CERT_CHAIN_PARA, as .NET passes it. */
 #define CERT_CHAIN_PARA_HAS_EXTRA_FIELDS
+/* CertFindChainInStore's issuer indexes (round r1718). */
+#define CERT_CHAIN_FIND_BY_ISSUER_PARA_HAS_EXTRA_FIELDS
 #include <windows.h>
 #include <wincrypt.h>
 #include <wintrust.h>
@@ -30,6 +35,7 @@
 #include <winhttp.h>
 #include <stdio.h>
 #include <stddef.h>
+#include <stdlib.h>
 #include <string.h>
 
 static const char *folder;
@@ -1307,6 +1313,10 @@ static void r1685(void)
     prop_chains();
 }
 
+/* Round r1718, at the end of the file. */
+static void r1718(const char *pe);
+static void r1718_child(void);
+
 int main(int argc, char **argv)
 {
     HCERTSTORE root_store, exclusive;
@@ -1323,6 +1333,15 @@ int main(int argc, char **argv)
     if (argc > 3 && !strcmp(argv[3], "r1685")) {
         r1685();
         printf("done\n");
+        return 0;
+    }
+    if (argc > 3 && !strcmp(argv[3], "r1718")) {
+        r1718(argv[2]);
+        printf("done\n");
+        ExitProcess(0);
+    }
+    if (argc > 3 && !strcmp(argv[3], "r1718child")) {
+        r1718_child();
         return 0;
     }
     sizes();
@@ -1379,4 +1398,902 @@ int main(int argc, char **argv)
     cross_cases();
     printf("done\n");
     return 0;
+}
+
+/* Round r1718 (#1718, #1628), run alone (`chain1610.exe CERTFOLDER SIGNEDPE
+ * r1718`): a root a program adds to a ROOT system store (LocalMachine's,
+ * then CurrentUser's, whose confirmation dialog a watcher answers), which
+ * store handles and a child process see it, the registry key it is kept
+ * in, its removal, the Disallowed store, a store a program makes by name;
+ * then CertFindChainInStore, CertGetSubjectCertificateFromStore,
+ * CertFreeCRLContext/CTLContext, CryptMsgOpenToDecode and CryptMsgUpdate,
+ * and the chain policies besides BASE and SSL. */
+#pragma comment(lib, "advapi32.lib")
+#pragma comment(lib, "user32.lib")
+
+#define CERTS_KEY L"SOFTWARE\\Microsoft\\SystemCertificates\\"
+
+static void sha1_text(PCCERT_CONTEXT c, wchar_t *out)
+{
+    BYTE h[20];
+    DWORD n = sizeof h, i;
+    out[0] = 0;
+    if (!CertGetCertificateContextProperty(c, CERT_SHA1_HASH_PROP_ID, h, &n))
+        return;
+    for (i = 0; i < n; i++)
+        swprintf(out + 2 * i, 3, L"%02X", h[i]);
+}
+
+/* A registry key's values (whole) and subkeys. */
+static void reg_show(const char *what, HKEY hive, const wchar_t *path)
+{
+    HKEY key;
+    DWORD i, subkeys = 0, values = 0;
+    LONG r = RegOpenKeyExW(hive, path, 0, KEY_READ, &key);
+    printf("reg %s open=%ld", what, r);
+    if (r != ERROR_SUCCESS) {
+        printf("\n");
+        return;
+    }
+    RegQueryInfoKeyW(key, NULL, NULL, NULL, &subkeys, NULL, NULL, &values, NULL, NULL, NULL, NULL);
+    printf(" subkeys=%lu values=%lu\n", subkeys, values);
+    for (i = 0; i < values; i++) {
+        wchar_t name[256];
+        DWORD nn = 256, type = 0, size = 0;
+        BYTE *data;
+        if (RegEnumValueW(key, i, name, &nn, NULL, &type, NULL, &size) != ERROR_SUCCESS)
+            break;
+        data = (BYTE *)malloc(size ? size : 1);
+        nn = 256;
+        RegEnumValueW(key, i, name, &nn, NULL, &type, data, &size);
+        printf(" value %ls type=%lu", name, type);
+        hex("", data, size);
+        free(data);
+    }
+    for (i = 0; i < subkeys && i < 16; i++) {
+        wchar_t name[256];
+        DWORD nn = 256;
+        if (RegEnumKeyExW(key, i, name, &nn, NULL, NULL, NULL, NULL) != ERROR_SUCCESS)
+            break;
+        printf(" subkey %ls\n", name);
+    }
+    RegCloseKey(key);
+}
+
+/* The key a certificate of the store NAME is kept in. */
+static void cert_key(wchar_t *out, const wchar_t *store, PCCERT_CONTEXT c)
+{
+    wchar_t sha1[48];
+    sha1_text(c, sha1);
+    swprintf(out, 512, CERTS_KEY L"%ls\\Certificates\\%ls", store, sha1);
+}
+
+static HCERTSTORE system_store(DWORD location, const wchar_t *name, DWORD flags)
+{
+    HCERTSTORE s;
+    SetLastError(0xdead);
+    s = CertOpenStore(CERT_STORE_PROV_SYSTEM_W, 0, 0, location | flags, name);
+    printf("open %ls loc=0x%lx flags=0x%lx ret=%d last=0x%lx\n", name, location, flags, s != NULL, s ? 0 : GetLastError());
+    return s;
+}
+
+/* A chain of LEAF with the certificates EXTRA (names, commas), now and at
+ * the probe's time, for server authentication: its status, BASE and SSL. */
+static void r_chain(const char *what, const char *leaf, const char *extra)
+{
+    PCCERT_CONTEXT ctx = load(leaf);
+    HCERTSTORE store = CertOpenStore(CERT_STORE_PROV_MEMORY, 0, 0, 0, NULL);
+    CERT_CHAIN_PARA para;
+    LPSTR oids[1];
+    PCCERT_CHAIN_CONTEXT chain = NULL;
+    FILETIME ft = at_time();
+    BOOL ok;
+    char copy[128], *part;
+    strcpy(copy, extra);
+    for (part = strtok(copy, ","); part; part = strtok(NULL, ",")) {
+        PCCERT_CONTEXT c = load(part);
+        CertAddCertificateContextToStore(store, c, CERT_STORE_ADD_ALWAYS, NULL);
+        CertFreeCertificateContext(c);
+    }
+    memset(&para, 0, sizeof para);
+    para.cbSize = sizeof para;
+    oids[0] = szOID_PKIX_KP_SERVER_AUTH;
+    para.RequestedUsage.dwType = USAGE_MATCH_TYPE_AND;
+    para.RequestedUsage.Usage.cUsageIdentifier = 1;
+    para.RequestedUsage.Usage.rgpszUsageIdentifier = oids;
+    SetLastError(0xdead);
+    ok = CertGetCertificateChain(NULL, ctx, &ft, store, &para, 0, NULL, &chain);
+    printf("r-chain %s leaf=%s extra=%s ret=%d", what, leaf, extra, ok);
+    if (ok && chain) {
+        PCERT_SIMPLE_CHAIN simple = chain->rgpChain[0];
+        DWORD i;
+        printf(" err=0x%lx info=0x%lx elements=%lu", chain->TrustStatus.dwErrorStatus, chain->TrustStatus.dwInfoStatus, simple->cElement);
+        for (i = 0; i < simple->cElement; i++) {
+            char name[128] = "";
+            CertGetNameStringA(simple->rgpElement[i]->pCertContext, CERT_NAME_SIMPLE_DISPLAY_TYPE, 0, NULL, name, sizeof name);
+            printf(" [%s err=0x%lx info=0x%lx]", name, simple->rgpElement[i]->TrustStatus.dwErrorStatus,
+                   simple->rgpElement[i]->TrustStatus.dwInfoStatus);
+        }
+        printf("\n");
+        policy("base", chain, CERT_CHAIN_POLICY_BASE, 0, NULL);
+        ssl(chain, L"server.otw.test", AUTHTYPE_SERVER, 0, 0);
+        CertFreeCertificateChain(chain);
+    } else {
+        printf(" last=0x%lx\n", GetLastError());
+    }
+    CertFreeCertificateContext(ctx);
+    CertCloseStore(store, 0);
+}
+
+static void r1718_child(void)
+{
+    PCCERT_CONTEXT root = load("root");
+    HCERTSTORE lm = CertOpenStore(CERT_STORE_PROV_SYSTEM_W, 0, 0, CERT_SYSTEM_STORE_LOCAL_MACHINE, L"Root");
+    HCERTSTORE cu = CertOpenStore(CERT_STORE_PROV_SYSTEM_W, 0, 0, CERT_SYSTEM_STORE_CURRENT_USER, L"Root");
+    HCERTSTORE named = CertOpenStore(CERT_STORE_PROV_SYSTEM_W, 0, 0, CERT_SYSTEM_STORE_LOCAL_MACHINE | CERT_STORE_OPEN_EXISTING_FLAG, L"OTW1718");
+    printf("child sees lm=%d cu=%d named=%d named-count=%d\n", lm ? in_store(lm, root) : -1, cu ? in_store(cu, root) : -1, named != NULL,
+           count(named));
+    r_chain("child", "server", "ca");
+    if (lm)
+        CertCloseStore(lm, 0);
+    if (cu)
+        CertCloseStore(cu, 0);
+    if (named)
+        CertCloseStore(named, 0);
+    CertFreeCertificateContext(root);
+}
+
+static void run_child(const char *pe)
+{
+    char cmd[3 * MAX_PATH], self[MAX_PATH];
+    STARTUPINFOA si;
+    PROCESS_INFORMATION pi;
+    DWORD code = 0;
+    GetModuleFileNameA(NULL, self, MAX_PATH);
+    sprintf(cmd, "\"%s\" \"%s\" \"%s\" r1718child", self, folder, pe);
+    memset(&si, 0, sizeof si);
+    si.cb = sizeof si;
+    if (!CreateProcessA(NULL, cmd, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi)) {
+        printf("child create last=0x%lx\n", GetLastError());
+        return;
+    }
+    WaitForSingleObject(pi.hProcess, 60000);
+    GetExitCodeProcess(pi.hProcess, &code);
+    printf("child exit=%lu\n", code);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+}
+
+/* The test root in LocalMachine\Root: who sees it, where it is kept, its
+ * removal, a copy written to the registry by hand. */
+static void machine_root_cases(const char *pe)
+{
+    PCCERT_CONTEXT root = load("root"), added = NULL, found;
+    HCERTSTORE before, lm, again, user, user_reg, machine_reg;
+    wchar_t key[512];
+    BYTE *blob = NULL;
+    DWORD blob_size = 0, type = 0;
+    HKEY k;
+    BOOL ok;
+    r_chain("before", "server", "ca");
+    before = system_store(CERT_SYSTEM_STORE_LOCAL_MACHINE, L"Root", 0);
+    lm = system_store(CERT_SYSTEM_STORE_LOCAL_MACHINE, L"Root", 0);
+    SetLastError(0xdead);
+    ok = CertAddCertificateContextToStore(lm, root, CERT_STORE_ADD_NEW, &added);
+    printf("lm add ret=%d last=0x%lx store-same=%d\n", ok, ok ? 0 : GetLastError(), added && added->hCertStore == lm);
+    if (!ok)
+        return;
+    r_chain("added", "server", "ca");
+    r_chain("added-root-given", "server", "ca,root");
+    printf("lm sees before-handle=%d\n", in_store(before, root));
+    again = system_store(CERT_SYSTEM_STORE_LOCAL_MACHINE, L"Root", 0);
+    user = system_store(CERT_SYSTEM_STORE_CURRENT_USER, L"Root", 0);
+    SetLastError(0xdead);
+    user_reg = CertOpenStore(CERT_STORE_PROV_SYSTEM_REGISTRY_W, 0, 0, CERT_SYSTEM_STORE_CURRENT_USER | CERT_STORE_READONLY_FLAG, L"Root");
+    machine_reg = CertOpenStore(CERT_STORE_PROV_SYSTEM_REGISTRY_W, 0, 0, CERT_SYSTEM_STORE_LOCAL_MACHINE | CERT_STORE_READONLY_FLAG, L"Root");
+    printf("lm sees again=%d user-system=%d user-registry=%d machine-registry=%d\n", in_store(again, root), in_store(user, root),
+           user_reg ? in_store(user_reg, root) : -1, machine_reg ? in_store(machine_reg, root) : -1);
+    cert_key(key, L"ROOT", root);
+    reg_show("lm-root-cert", HKEY_LOCAL_MACHINE, key);
+    {
+        WCHAR friendly[] = L"OTW 1718";
+        CRYPT_DATA_BLOB b = {sizeof friendly, (BYTE *)friendly};
+        ok = CertSetCertificateContextProperty(added, CERT_FRIENDLY_NAME_PROP_ID, 0, &b);
+        printf("lm friendly ret=%d\n", ok);
+        reg_show("lm-root-cert-friendly", HKEY_LOCAL_MACHINE, key);
+        CertSetCertificateContextProperty(added, CERT_FRIENDLY_NAME_PROP_ID, 0, NULL);
+    }
+    CertCloseStore(lm, 0);
+    r_chain("lm-closed", "server", "ca");
+    run_child(pe);
+    /* Kept by hand: the Blob, the certificate deleted, the Blob put back. */
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, key, 0, KEY_READ, &k) == ERROR_SUCCESS) {
+        RegQueryValueExW(k, L"Blob", NULL, &type, NULL, &blob_size);
+        blob = (BYTE *)malloc(blob_size ? blob_size : 1);
+        RegQueryValueExW(k, L"Blob", NULL, &type, blob, &blob_size);
+        RegCloseKey(k);
+    }
+    found = CertFindCertificateInStore(again, X509_ASN_ENCODING, 0, CERT_FIND_EXISTING, root, NULL);
+    SetLastError(0xdead);
+    ok = found ? CertDeleteCertificateFromStore(found) : 0;
+    printf("lm delete found=%d ret=%d last=0x%lx\n", found != NULL, ok, GetLastError());
+    reg_show("lm-root-cert-deleted", HKEY_LOCAL_MACHINE, key);
+    printf("lm sees after-delete again=%d user-system=%d\n", in_store(again, root), in_store(user, root));
+    r_chain("deleted", "server", "ca");
+    if (blob) {
+        LONG r = RegCreateKeyExW(HKEY_LOCAL_MACHINE, key, 0, NULL, 0, KEY_WRITE, NULL, &k, NULL);
+        if (r == ERROR_SUCCESS) {
+            r = RegSetValueExW(k, L"Blob", 0, REG_BINARY, blob, blob_size);
+            RegCloseKey(k);
+        }
+        printf("lm registry-written ret=%ld\n", r);
+        r_chain("registry-written", "server", "ca");
+        {
+            HCERTSTORE fresh = system_store(CERT_SYSTEM_STORE_LOCAL_MACHINE, L"Root", 0);
+            printf("lm sees registry-written fresh=%d again=%d\n", fresh ? in_store(fresh, root) : -1, in_store(again, root));
+            if (fresh)
+                CertCloseStore(fresh, 0);
+        }
+        printf("lm registry-deleted ret=%ld\n", RegDeleteKeyW(HKEY_LOCAL_MACHINE, key));
+        r_chain("registry-deleted", "server", "ca");
+        free(blob);
+    }
+    /* CertAddEncodedCertificateToStore, then deleted. */
+    SetLastError(0xdead);
+    added = NULL;
+    ok = CertAddEncodedCertificateToStore(again, X509_ASN_ENCODING, root->pbCertEncoded, root->cbCertEncoded, CERT_STORE_ADD_REPLACE_EXISTING, &added);
+    printf("lm add-encoded ret=%d last=0x%lx\n", ok, ok ? 0 : GetLastError());
+    r_chain("added-encoded", "server", "ca");
+    if (added)
+        printf("lm delete-encoded ret=%d\n", CertDeleteCertificateFromStore(added));
+    r_chain("deleted-encoded", "server", "ca");
+    CertCloseStore(before, 0);
+    CertCloseStore(again, 0);
+    CertCloseStore(user, 0);
+    if (user_reg)
+        CertCloseStore(user_reg, 0);
+    if (machine_reg)
+        CertCloseStore(machine_reg, 0);
+    CertFreeCertificateContext(root);
+}
+
+/* A certificate in LocalMachine\Disallowed, the root trusted. */
+static void disallowed_cases(void)
+{
+    PCCERT_CONTEXT root = load("root"), ca = load("ca"), server = load("server"), in_root = NULL, in_bad = NULL;
+    HCERTSTORE lm = system_store(CERT_SYSTEM_STORE_LOCAL_MACHINE, L"Root", 0);
+    HCERTSTORE bad = system_store(CERT_SYSTEM_STORE_LOCAL_MACHINE, L"Disallowed", 0);
+    HCERTSTORE user_bad = system_store(CERT_SYSTEM_STORE_CURRENT_USER, L"Disallowed", 0);
+    wchar_t key[512];
+    PCCERT_CONTEXT each[3];
+    const char *names[3] = {"ca", "root", "server"};
+    int i;
+    each[0] = ca;
+    each[1] = root;
+    each[2] = server;
+    if (!lm || !bad)
+        return;
+    printf("disallowed add-root ret=%d\n", CertAddCertificateContextToStore(lm, root, CERT_STORE_ADD_REPLACE_EXISTING, &in_root));
+    r_chain("disallowed-none", "server", "ca");
+    for (i = 0; i < 3; i++) {
+        char what[64];
+        BOOL ok;
+        SetLastError(0xdead);
+        in_bad = NULL;
+        ok = CertAddCertificateContextToStore(bad, each[i], CERT_STORE_ADD_REPLACE_EXISTING, &in_bad);
+        printf("disallowed add %s ret=%d last=0x%lx\n", names[i], ok, ok ? 0 : GetLastError());
+        if (i == 0) {
+            cert_key(key, L"Disallowed", each[i]);
+            reg_show("disallowed-cert", HKEY_LOCAL_MACHINE, key);
+            printf("disallowed user-sees=%d\n", user_bad ? in_store(user_bad, each[i]) : -1);
+        }
+        sprintf(what, "disallowed-%s", names[i]);
+        r_chain(what, "server", "ca");
+        if (in_bad)
+            printf("disallowed delete %s ret=%d\n", names[i], CertDeleteCertificateFromStore(in_bad));
+    }
+    r_chain("disallowed-removed", "server", "ca");
+    if (in_root)
+        printf("disallowed delete-root ret=%d\n", CertDeleteCertificateFromStore(in_root));
+    CertCloseStore(lm, 0);
+    CertCloseStore(bad, 0);
+    if (user_bad)
+        CertCloseStore(user_bad, 0);
+    CertFreeCertificateContext(root);
+    CertFreeCertificateContext(ca);
+    CertFreeCertificateContext(server);
+}
+
+/* A store a program makes by name, in either location. */
+static void named_store(DWORD location, const char *where, const char *pe)
+{
+    PCCERT_CONTEXT ca = load("ca");
+    HCERTSTORE s = system_store(location, L"OTW1718", CERT_STORE_OPEN_EXISTING_FLAG), again;
+    HKEY hive = location == CERT_SYSTEM_STORE_LOCAL_MACHINE ? HKEY_LOCAL_MACHINE : HKEY_CURRENT_USER;
+    wchar_t key[512];
+    if (s)
+        CertCloseStore(s, 0);
+    s = system_store(location, L"OTW1718", 0);
+    if (!s)
+        return;
+    {
+        int before = count(s);
+        printf("named %s count=%d add=%d\n", where, before, CertAddCertificateContextToStore(s, ca, CERT_STORE_ADD_NEW, NULL));
+    }
+    CertCloseStore(s, 0);
+    again = system_store(location, L"OTW1718", CERT_STORE_OPEN_EXISTING_FLAG);
+    printf("named %s reopened count=%d\n", where, count(again));
+    reg_show("named-store", hive, CERTS_KEY L"OTW1718");
+    cert_key(key, L"OTW1718", ca);
+    reg_show("named-cert", hive, key);
+    if (location == CERT_SYSTEM_STORE_LOCAL_MACHINE)
+        run_child(pe);
+    if (again)
+        CertCloseStore(again, 0);
+    SetLastError(0xdead);
+    s = CertOpenStore(CERT_STORE_PROV_SYSTEM_W, 0, 0, location | CERT_STORE_DELETE_FLAG, L"OTW1718");
+    printf("named %s delete ret=%d last=0x%lx\n", where, s != NULL, GetLastError());
+    s = system_store(location, L"OTW1718", CERT_STORE_OPEN_EXISTING_FLAG);
+    if (s)
+        CertCloseStore(s, 0);
+    reg_show("named-store-deleted", hive, CERTS_KEY L"OTW1718");
+    CertFreeCertificateContext(ca);
+}
+
+/* CurrentUser\Root: the add (and the delete) ask the user; a watcher
+ * thread shows the dialog and answers Yes. */
+static volatile LONG watching;
+
+static BOOL CALLBACK dialog_child(HWND w, LPARAM l)
+{
+    char text[160], cls[64];
+    GetWindowTextA(w, text, sizeof text);
+    GetClassNameA(w, cls, sizeof cls);
+    printf(" dialog-child class=%s id=%d text-length=%d\n", cls, GetDlgCtrlID(w), (int)strlen(text));
+    if (GetDlgCtrlID(w) == IDYES)
+        *(HWND *)l = w;
+    return TRUE;
+}
+
+static BOOL CALLBACK find_dialog(HWND w, LPARAM l)
+{
+    char cls[64];
+    GetClassNameA(w, cls, sizeof cls);
+    if (IsWindowVisible(w) && !strcmp(cls, "#32770")) {
+        *(HWND *)l = w;
+        return FALSE;
+    }
+    return TRUE;
+}
+
+static DWORD WINAPI watcher(void *arg)
+{
+    int i;
+    (void)arg;
+    for (i = 0; i < 150 && watching; i++) {
+        HWND dialog = NULL, yes = NULL;
+        EnumWindows(find_dialog, (LPARAM)&dialog);
+        if (dialog) {
+            DWORD pid = 0;
+            GetWindowThreadProcessId(dialog, &pid);
+            printf(" dialog seen ours=%d after=%dms\n", pid == GetCurrentProcessId(), i * 200);
+            EnumChildWindows(dialog, dialog_child, (LPARAM)&yes);
+            if (yes)
+                PostMessageA(yes, BM_CLICK, 0, 0);
+            else
+                PostMessageA(dialog, WM_COMMAND, MAKEWPARAM(IDYES, BN_CLICKED), 0);
+            printf(" dialog answered yes button=%d\n", yes != NULL);
+            Sleep(1000);
+        }
+        Sleep(200);
+    }
+    return 0;
+}
+
+static HCERTSTORE user_root;
+static PCCERT_CONTEXT user_cert, user_added;
+static BOOL user_ok;
+static DWORD user_last;
+
+static DWORD WINAPI user_add(void *arg)
+{
+    SetLastError(0xdead);
+    if (arg)
+        user_ok = CertDeleteCertificateFromStore(user_added);
+    else
+        user_ok = CertAddCertificateContextToStore(user_root, user_cert, CERT_STORE_ADD_REPLACE_EXISTING, (PCCERT_CONTEXT *)&user_added);
+    user_last = user_ok ? 0 : GetLastError();
+    return 0;
+}
+
+/* The add or the delete on a thread, answered by the watcher; 0 when it
+ * did not end in 30 s. */
+static int user_call(const char *what, int remove)
+{
+    HANDLE w, t;
+    DWORD waited;
+    watching = 1;
+    w = CreateThread(NULL, 0, watcher, NULL, 0, NULL);
+    t = CreateThread(NULL, 0, user_add, remove ? (void *)1 : NULL, 0, NULL);
+    waited = WaitForSingleObject(t, 30000);
+    watching = 0;
+    WaitForSingleObject(w, 5000);
+    printf("user %s ended=%d ret=%d last=0x%lx\n", what, waited == WAIT_OBJECT_0, user_ok, user_last);
+    return waited == WAIT_OBJECT_0;
+}
+
+static void user_root_cases(void)
+{
+    wchar_t key[512];
+    HCERTSTORE machine;
+    user_cert = load("root");
+    user_root = system_store(CERT_SYSTEM_STORE_CURRENT_USER, L"Root", 0);
+    if (!user_root || !user_call("add", 0))
+        return;
+    r_chain("user-added", "server", "ca");
+    machine = system_store(CERT_SYSTEM_STORE_LOCAL_MACHINE, L"Root", 0);
+    printf("user sees machine=%d\n", machine ? in_store(machine, user_cert) : -1);
+    if (machine)
+        CertCloseStore(machine, 0);
+    cert_key(key, L"Root", user_cert);
+    reg_show("user-root-cert", HKEY_CURRENT_USER, key);
+    reg_show("user-protected-roots", HKEY_CURRENT_USER, CERTS_KEY L"Root\\ProtectedRoots");
+    if (user_added && user_call("delete", 1))
+        r_chain("user-deleted", "server", "ca");
+}
+
+/* CertFindChainInStore. */
+static int find_callback_calls;
+
+static BOOL WINAPI find_callback(PCCERT_CONTEXT cert, void *arg)
+{
+    char name[128] = "";
+    CertGetNameStringA(cert, CERT_NAME_SIMPLE_DISPLAY_TYPE, 0, NULL, name, sizeof name);
+    find_callback_calls++;
+    printf(" find-callback cn=%s arg=%d\n", name, arg ? *(int *)arg : -1);
+    return arg ? *(int *)arg : FALSE;
+}
+
+static void find_chains(const char *what, HCERTSTORE store, DWORD flags, DWORD type, LPCSTR usage, DWORD key_spec, DWORD issuers,
+                        CERT_NAME_BLOB *issuer, int callback, DWORD size)
+{
+    CERT_CHAIN_FIND_BY_ISSUER_PARA para;
+    PCCERT_CHAIN_CONTEXT chain = NULL;
+    DWORD chain_index = 0x55, element_index = 0x55;
+    int n = 0;
+    memset(&para, 0, sizeof para);
+    para.cbSize = size ? size : sizeof para;
+    para.pszUsageIdentifier = usage;
+    para.dwKeySpec = key_spec;
+    para.cIssuer = issuers;
+    para.rgIssuer = issuer;
+    para.pfnFindCallback = callback >= 0 ? find_callback : NULL;
+    para.pvFindArg = callback >= 0 ? &callback : NULL;
+    para.pdwIssuerChainIndex = &chain_index;
+    para.pdwIssuerElementIndex = &element_index;
+    find_callback_calls = 0;
+    for (;;) {
+        SetLastError(0xdead);
+        chain = CertFindChainInStore(store, X509_ASN_ENCODING, flags, type, &para, chain);
+        if (!chain)
+            break;
+        n++;
+        {
+            PCERT_SIMPLE_CHAIN simple = chain->rgpChain[0];
+            char name[128] = "";
+            CertGetNameStringA(simple->rgpElement[0]->pCertContext, CERT_NAME_SIMPLE_DISPLAY_TYPE, 0, NULL, name, sizeof name);
+            printf("findchain %s #%d cn=%s err=0x%lx info=0x%lx elements=%lu end-in-store=%d indexes=%lu/%lu\n", what, n, name,
+                   chain->TrustStatus.dwErrorStatus, chain->TrustStatus.dwInfoStatus, simple->cElement,
+                   simple->rgpElement[0]->pCertContext->hCertStore == store, chain_index, element_index);
+            if (n == 1 && !strcmp(what, "nokey"))
+                show_chain(chain);
+        }
+        if (n >= 10) {
+            CertFreeCertificateChain(chain);
+            break;
+        }
+    }
+    printf("findchain %s flags=0x%lx type=%lu found=%d callbacks=%d last=0x%lx\n", what, flags, type, n, find_callback_calls, GetLastError());
+}
+
+static void find_chain_cases(void)
+{
+    PCCERT_CONTEXT server = load("server"), ca = load("ca"), client = load("client"), root = load("root"), in_client = NULL;
+    PCCERT_CONTEXT made = NULL;
+    HCERTSTORE s = CertOpenStore(CERT_STORE_PROV_MEMORY, 0, 0, 0, NULL), lm;
+    CERT_NAME_BLOB names[2];
+    CRYPT_KEY_PROV_INFO info;
+    CERT_CHAIN_FIND_BY_ISSUER_PARA para;
+    BOOL ok;
+    printf("findchain sizes para=%u\n", (unsigned)sizeof(CERT_CHAIN_FIND_BY_ISSUER_PARA));
+    CertAddCertificateContextToStore(s, server, CERT_STORE_ADD_ALWAYS, NULL);
+    CertAddCertificateContextToStore(s, ca, CERT_STORE_ADD_ALWAYS, NULL);
+    CertAddCertificateContextToStore(s, client, CERT_STORE_ADD_ALWAYS, &in_client);
+    find_chains("nokey-flags0", s, 0, CERT_CHAIN_FIND_BY_ISSUER, NULL, 0, 0, NULL, -1, 0);
+    find_chains("nokey", s, CERT_CHAIN_FIND_BY_ISSUER_NO_KEY_FLAG, CERT_CHAIN_FIND_BY_ISSUER, NULL, 0, 0, NULL, -1, 0);
+    find_chains("nokey-server", s, CERT_CHAIN_FIND_BY_ISSUER_NO_KEY_FLAG, CERT_CHAIN_FIND_BY_ISSUER, szOID_PKIX_KP_SERVER_AUTH, 0, 0, NULL, -1, 0);
+    find_chains("nokey-client", s, CERT_CHAIN_FIND_BY_ISSUER_NO_KEY_FLAG, CERT_CHAIN_FIND_BY_ISSUER, szOID_PKIX_KP_CLIENT_AUTH, 0, 0, NULL, -1, 0);
+    find_chains("nokey-email", s, CERT_CHAIN_FIND_BY_ISSUER_NO_KEY_FLAG, CERT_CHAIN_FIND_BY_ISSUER, szOID_PKIX_KP_EMAIL_PROTECTION, 0, 0, NULL, -1, 0);
+    names[0] = root->pCertInfo->Subject;
+    find_chains("nokey-issuer-root", s, CERT_CHAIN_FIND_BY_ISSUER_NO_KEY_FLAG, CERT_CHAIN_FIND_BY_ISSUER, NULL, 0, 1, names, -1, 0);
+    names[0] = ca->pCertInfo->Subject;
+    find_chains("nokey-issuer-ca", s, CERT_CHAIN_FIND_BY_ISSUER_NO_KEY_FLAG, CERT_CHAIN_FIND_BY_ISSUER, NULL, 0, 1, names, -1, 0);
+    names[0] = server->pCertInfo->Subject;
+    find_chains("nokey-issuer-server", s, CERT_CHAIN_FIND_BY_ISSUER_NO_KEY_FLAG, CERT_CHAIN_FIND_BY_ISSUER, NULL, 0, 1, names, -1, 0);
+    names[1] = root->pCertInfo->Subject;
+    find_chains("nokey-issuer-server-root", s, CERT_CHAIN_FIND_BY_ISSUER_NO_KEY_FLAG, CERT_CHAIN_FIND_BY_ISSUER, NULL, 0, 2, names, -1, 0);
+    find_chains("nokey-callback-false", s, CERT_CHAIN_FIND_BY_ISSUER_NO_KEY_FLAG, CERT_CHAIN_FIND_BY_ISSUER, NULL, 0, 0, NULL, 0, 0);
+    find_chains("nokey-callback-true", s, CERT_CHAIN_FIND_BY_ISSUER_NO_KEY_FLAG, CERT_CHAIN_FIND_BY_ISSUER, NULL, 0, 0, NULL, 1, 0);
+    find_chains("nokey-callback-server", s, CERT_CHAIN_FIND_BY_ISSUER_NO_KEY_FLAG, CERT_CHAIN_FIND_BY_ISSUER, szOID_PKIX_KP_SERVER_AUTH, 0, 0, NULL,
+                1, 0);
+    names[0] = ca->pCertInfo->Subject;
+    find_chains("nokey-callback-issuer-ca", s, CERT_CHAIN_FIND_BY_ISSUER_NO_KEY_FLAG, CERT_CHAIN_FIND_BY_ISSUER, NULL, 0, 1, names, 1, 0);
+    find_chains("nokey-type2", s, CERT_CHAIN_FIND_BY_ISSUER_NO_KEY_FLAG, 2, NULL, 0, 0, NULL, -1, 0);
+    find_chains("nokey-type0", s, CERT_CHAIN_FIND_BY_ISSUER_NO_KEY_FLAG, 0, NULL, 0, 0, NULL, -1, 0);
+    find_chains("nokey-size4", s, CERT_CHAIN_FIND_BY_ISSUER_NO_KEY_FLAG, CERT_CHAIN_FIND_BY_ISSUER, NULL, 0, 0, NULL, -1, 4);
+    find_chains("nokey-size-noindexes", s, CERT_CHAIN_FIND_BY_ISSUER_NO_KEY_FLAG, CERT_CHAIN_FIND_BY_ISSUER, NULL, 0, 1, names + 1, -1,
+                (DWORD)offsetof(CERT_CHAIN_FIND_BY_ISSUER_PARA, pdwIssuerChainIndex));
+    {
+        PCCERT_CHAIN_CONTEXT c;
+        SetLastError(0xdead);
+        c = CertFindChainInStore(s, X509_ASN_ENCODING, CERT_CHAIN_FIND_BY_ISSUER_NO_KEY_FLAG, CERT_CHAIN_FIND_BY_ISSUER, NULL, NULL);
+        printf("findchain null-para ret=%d last=0x%lx\n", c != NULL, GetLastError());
+        memset(&para, 0, sizeof para);
+        para.cbSize = sizeof para;
+        SetLastError(0xdead);
+        c = CertFindChainInStore(s, 0, CERT_CHAIN_FIND_BY_ISSUER_NO_KEY_FLAG, CERT_CHAIN_FIND_BY_ISSUER, &para, NULL);
+        printf("findchain encoding0 ret=%d last=0x%lx\n", c != NULL, GetLastError());
+        if (c)
+            CertFreeCertificateChain(c);
+    }
+    /* A key provider property naming no key. */
+    memset(&info, 0, sizeof info);
+    info.pwszContainerName = L"otw-1718-none";
+    info.pwszProvName = MS_ENHANCED_PROV_W;
+    info.dwProvType = PROV_RSA_FULL;
+    info.dwKeySpec = AT_KEYEXCHANGE;
+    ok = CertSetCertificateContextProperty(in_client, CERT_KEY_PROV_INFO_PROP_ID, 0, &info);
+    printf("findchain prop ret=%d\n", ok);
+    find_chains("prop", s, 0, CERT_CHAIN_FIND_BY_ISSUER, NULL, 0, 0, NULL, -1, 0);
+    find_chains("prop-compare", s, CERT_CHAIN_FIND_BY_ISSUER_COMPARE_KEY_FLAG, CERT_CHAIN_FIND_BY_ISSUER, NULL, 0, 0, NULL, -1, 0);
+    find_chains("prop-cache-only", s, CERT_CHAIN_FIND_BY_ISSUER_CACHE_ONLY_FLAG, CERT_CHAIN_FIND_BY_ISSUER, NULL, 0, 0, NULL, -1, 0);
+    find_chains("prop-cache-only-url", s, CERT_CHAIN_FIND_BY_ISSUER_CACHE_ONLY_URL_FLAG, CERT_CHAIN_FIND_BY_ISSUER, NULL, 0, 0, NULL, -1, 0);
+    find_chains("prop-local-machine", s, CERT_CHAIN_FIND_BY_ISSUER_LOCAL_MACHINE_FLAG, CERT_CHAIN_FIND_BY_ISSUER, NULL, 0, 0, NULL, -1, 0);
+    find_chains("prop-spec-exchange", s, 0, CERT_CHAIN_FIND_BY_ISSUER, NULL, AT_KEYEXCHANGE, 0, NULL, -1, 0);
+    find_chains("prop-spec-signature", s, 0, CERT_CHAIN_FIND_BY_ISSUER, NULL, AT_SIGNATURE, 0, NULL, -1, 0);
+    find_chains("prop-client", s, 0, CERT_CHAIN_FIND_BY_ISSUER, szOID_PKIX_KP_CLIENT_AUTH, 0, 0, NULL, -1, 0);
+    find_chains("prop-server", s, 0, CERT_CHAIN_FIND_BY_ISSUER, szOID_PKIX_KP_SERVER_AUTH, 0, 0, NULL, -1, 0);
+    names[0] = root->pCertInfo->Subject;
+    find_chains("prop-issuer-root", s, 0, CERT_CHAIN_FIND_BY_ISSUER, NULL, 0, 1, names, -1, 0);
+    /* The root trusted. */
+    lm = machine_root();
+    {
+        PCCERT_CONTEXT in_lm = NULL;
+        if (lm && CertAddCertificateContextToStore(lm, root, CERT_STORE_ADD_REPLACE_EXISTING, &in_lm)) {
+            find_chains("trusted-prop", s, 0, CERT_CHAIN_FIND_BY_ISSUER, NULL, 0, 0, NULL, -1, 0);
+            find_chains("trusted-nokey", s, CERT_CHAIN_FIND_BY_ISSUER_NO_KEY_FLAG, CERT_CHAIN_FIND_BY_ISSUER, NULL, 0, 1, names, -1, 0);
+            CertDeleteCertificateFromStore(in_lm);
+        }
+        if (lm)
+            CertCloseStore(lm, 0);
+    }
+    /* A certificate with a key of its own. */
+    {
+        BYTE encoded[256];
+        DWORD n = sizeof encoded;
+        CERT_NAME_BLOB name;
+        if (CertStrToNameA(X509_ASN_ENCODING, "CN=otw1718 key", CERT_X500_NAME_STR, NULL, encoded, &n, NULL)) {
+            name.cbData = n;
+            name.pbData = encoded;
+            SetLastError(0xdead);
+            made = CertCreateSelfSignCertificate(0, &name, 0, NULL, NULL, NULL, NULL, NULL);
+            printf("findchain self-sign ret=%d last=0x%lx\n", made != NULL, made ? 0 : GetLastError());
+        }
+    }
+    if (made) {
+        HCERTSTORE k = CertOpenStore(CERT_STORE_PROV_MEMORY, 0, 0, 0, NULL);
+        BYTE buffer[1024];
+        DWORD n = sizeof buffer;
+        CertAddCertificateContextToStore(k, made, CERT_STORE_ADD_ALWAYS, NULL);
+        CertAddCertificateContextToStore(k, server, CERT_STORE_ADD_ALWAYS, NULL);
+        find_chains("key", k, 0, CERT_CHAIN_FIND_BY_ISSUER, NULL, 0, 0, NULL, -1, 0);
+        find_chains("key-compare", k, CERT_CHAIN_FIND_BY_ISSUER_COMPARE_KEY_FLAG, CERT_CHAIN_FIND_BY_ISSUER, NULL, 0, 0, NULL, -1, 0);
+        find_chains("key-spec-signature", k, 0, CERT_CHAIN_FIND_BY_ISSUER, NULL, AT_SIGNATURE, 0, NULL, -1, 0);
+        find_chains("key-spec-exchange", k, 0, CERT_CHAIN_FIND_BY_ISSUER, NULL, AT_KEYEXCHANGE, 0, NULL, -1, 0);
+        find_chains("key-client", k, 0, CERT_CHAIN_FIND_BY_ISSUER, szOID_PKIX_KP_CLIENT_AUTH, 0, 0, NULL, -1, 0);
+        names[0] = made->pCertInfo->Subject;
+        find_chains("key-issuer-self", k, 0, CERT_CHAIN_FIND_BY_ISSUER, NULL, 0, 1, names, -1, 0);
+        if (CertGetCertificateContextProperty(made, CERT_KEY_PROV_INFO_PROP_ID, buffer, &n)) {
+            PCRYPT_KEY_PROV_INFO made_info = (PCRYPT_KEY_PROV_INFO)buffer;
+            HCRYPTPROV prov;
+            printf("findchain self-sign keyspec=%lu provtype=%lu flags=0x%lx\n", made_info->dwKeySpec, made_info->dwProvType, made_info->dwFlags);
+            CryptAcquireContextW(&prov, made_info->pwszContainerName, made_info->pwszProvName, made_info->dwProvType, CRYPT_DELETEKEYSET);
+        }
+        CertCloseStore(k, 0);
+        CertFreeCertificateContext(made);
+    }
+    CertFreeCertificateContext(in_client);
+    CertCloseStore(s, 0);
+    CertFreeCertificateContext(server);
+    CertFreeCertificateContext(ca);
+    CertFreeCertificateContext(client);
+    CertFreeCertificateContext(root);
+}
+
+static void subject_cases(void)
+{
+    PCCERT_CONTEXT server = load("server"), ca = load("ca"), found;
+    HCERTSTORE s = CertOpenStore(CERT_STORE_PROV_MEMORY, 0, 0, 0, NULL);
+    CERT_INFO info;
+    BOOL ok;
+    CertAddCertificateContextToStore(s, server, CERT_STORE_ADD_ALWAYS, NULL);
+    CertAddCertificateContextToStore(s, ca, CERT_STORE_ADD_ALWAYS, NULL);
+    SetLastError(0xdead);
+    found = CertGetSubjectCertificateFromStore(s, X509_ASN_ENCODING, server->pCertInfo);
+    printf("subject server ret=%d same=%d in-store=%d last=0x%lx\n", found != NULL, found == server, found && found->hCertStore == s, GetLastError());
+    if (found)
+        CertFreeCertificateContext(found);
+    memset(&info, 0, sizeof info);
+    info.Issuer = server->pCertInfo->Issuer;
+    info.SerialNumber = server->pCertInfo->SerialNumber;
+    SetLastError(0xdead);
+    found = CertGetSubjectCertificateFromStore(s, X509_ASN_ENCODING, &info);
+    printf("subject issuer-serial ret=%d last=0x%lx\n", found != NULL, found ? 0 : GetLastError());
+    if (found)
+        CertFreeCertificateContext(found);
+    info.SerialNumber = ca->pCertInfo->SerialNumber;
+    SetLastError(0xdead);
+    found = CertGetSubjectCertificateFromStore(s, X509_ASN_ENCODING, &info);
+    printf("subject wrong-serial ret=%d last=0x%lx\n", found != NULL, found ? 0 : GetLastError());
+    info.SerialNumber = server->pCertInfo->SerialNumber;
+    SetLastError(0xdead);
+    found = CertGetSubjectCertificateFromStore(s, 0, &info);
+    printf("subject encoding0 ret=%d last=0x%lx\n", found != NULL, found ? 0 : GetLastError());
+    if (found)
+        CertFreeCertificateContext(found);
+    SetLastError(0xdead);
+    found = CertGetSubjectCertificateFromStore(s, X509_ASN_ENCODING | PKCS_7_ASN_ENCODING, &info);
+    printf("subject encoding-both ret=%d last=0x%lx\n", found != NULL, found ? 0 : GetLastError());
+    if (found)
+        CertFreeCertificateContext(found);
+    SetLastError(0xdead);
+    ok = CertFreeCRLContext(NULL);
+    printf("free crl-null ret=%d last=0x%lx\n", ok, GetLastError());
+    SetLastError(0xdead);
+    ok = CertFreeCTLContext(NULL);
+    printf("free ctl-null ret=%d last=0x%lx\n", ok, GetLastError());
+    CertCloseStore(s, 0);
+    CertFreeCertificateContext(server);
+    CertFreeCertificateContext(ca);
+}
+
+/* A PE file's PKCS #7 (its certificate table's first entry, its DER's own
+ * length). */
+static BYTE *pe_signature(const char *path, DWORD *size)
+{
+    DWORD n, lfanew, dir, offset, length, der;
+    BYTE *file = read_file(path, &n), *p;
+    lfanew = *(DWORD *)(file + 0x3c);
+    dir = lfanew + 24 + (*(WORD *)(file + lfanew + 24) == 0x20b ? 112 : 96) + 4 * 8;
+    offset = *(DWORD *)(file + dir);
+    length = *(DWORD *)(file + dir + 4);
+    if (!offset || offset + length > n) {
+        *size = 0;
+        return file;
+    }
+    p = file + offset + 8;
+    if (p[1] & 0x80) {
+        DWORD i, k = p[1] & 0x7f;
+        for (der = 0, i = 0; i < k; i++)
+            der = der << 8 | p[2 + i];
+        der += 2 + k;
+    } else {
+        der = p[1] + 2;
+    }
+    *size = der;
+    return p;
+}
+
+static void msg_param(HCRYPTMSG msg, const char *what, DWORD param, DWORD index)
+{
+    DWORD n = 0, value = 0;
+    BOOL ok;
+    BYTE *data;
+    SetLastError(0xdead);
+    ok = CryptMsgGetParam(msg, param, index, NULL, &n);
+    printf(" param %s ret=%d size=%lu last=0x%lx", what, ok, n, ok ? 0 : GetLastError());
+    if (ok && n) {
+        data = (BYTE *)malloc(n);
+        ok = CryptMsgGetParam(msg, param, index, data, &n);
+        if (n == 4) {
+            memcpy(&value, data, 4);
+            printf(" dword=%lu", value);
+        } else if (param == CMSG_INNER_CONTENT_TYPE_PARAM) {
+            printf(" text=%.*s", (int)n, (char *)data);
+        }
+        free(data);
+    }
+    printf("\n");
+}
+
+static void msg_case(const char *what, const BYTE *data, DWORD size, DWORD type, int pieces)
+{
+    HCRYPTMSG msg;
+    HCERTSTORE store;
+    BOOL ok;
+    SetLastError(0xdead);
+    msg = CryptMsgOpenToDecode(X509_ASN_ENCODING | PKCS_7_ASN_ENCODING, 0, type, 0, NULL, NULL);
+    printf("msg %s size=%lu type=%lu open=%d last=0x%lx\n", what, size, type, msg != NULL, msg ? 0 : GetLastError());
+    if (!msg)
+        return;
+    msg_param(msg, "type-before", CMSG_TYPE_PARAM, 0);
+    if (pieces > 1) {
+        SetLastError(0xdead);
+        ok = CryptMsgUpdate(msg, data, size / 2, FALSE);
+        printf(" update first ret=%d last=0x%lx\n", ok, ok ? 0 : GetLastError());
+        msg_param(msg, "type-half", CMSG_TYPE_PARAM, 0);
+        msg_param(msg, "signers-half", CMSG_SIGNER_COUNT_PARAM, 0);
+        SetLastError(0xdead);
+        ok = CryptMsgUpdate(msg, data + size / 2, size - size / 2, TRUE);
+    } else {
+        SetLastError(0xdead);
+        ok = CryptMsgUpdate(msg, data, size, TRUE);
+    }
+    printf(" update ret=%d last=0x%lx\n", ok, ok ? 0 : GetLastError());
+    SetLastError(0xdead);
+    ok = CryptMsgUpdate(msg, data, size, TRUE);
+    printf(" update-again ret=%d last=0x%lx\n", ok, ok ? 0 : GetLastError());
+    msg_param(msg, "type", CMSG_TYPE_PARAM, 0);
+    msg_param(msg, "content", CMSG_CONTENT_PARAM, 0);
+    msg_param(msg, "inner-type", CMSG_INNER_CONTENT_TYPE_PARAM, 0);
+    msg_param(msg, "signers", CMSG_SIGNER_COUNT_PARAM, 0);
+    msg_param(msg, "signer-info", CMSG_SIGNER_INFO_PARAM, 0);
+    msg_param(msg, "signer-info-1", CMSG_SIGNER_INFO_PARAM, 1);
+    msg_param(msg, "signer-cert-info", CMSG_SIGNER_CERT_INFO_PARAM, 0);
+    msg_param(msg, "certs", CMSG_CERT_COUNT_PARAM, 0);
+    msg_param(msg, "cert-0", CMSG_CERT_PARAM, 0);
+    msg_param(msg, "cert-9", CMSG_CERT_PARAM, 9);
+    msg_param(msg, "crls", CMSG_CRL_COUNT_PARAM, 0);
+    msg_param(msg, "version", CMSG_VERSION_PARAM, 0);
+    msg_param(msg, "computed-hash", CMSG_COMPUTED_HASH_PARAM, 0);
+    msg_param(msg, "encrypted-digest", CMSG_ENCRYPTED_DIGEST, 0);
+    msg_param(msg, "signer-hash-alg", CMSG_SIGNER_HASH_ALGORITHM_PARAM, 0);
+    msg_param(msg, "cms-signer-info", CMSG_CMS_SIGNER_INFO_PARAM, 0);
+    SetLastError(0xdead);
+    store = CertOpenStore(CERT_STORE_PROV_MSG, X509_ASN_ENCODING | PKCS_7_ASN_ENCODING, 0, 0, msg);
+    {
+        DWORD last = store ? 0 : GetLastError();
+        printf(" msg-store ret=%d count=%d last=0x%lx\n", store != NULL, count(store), last);
+    }
+    if (store)
+        CertCloseStore(store, 0);
+    SetLastError(0xdead);
+    ok = CryptMsgClose(msg);
+    printf(" close ret=%d last=0x%lx\n", ok, GetLastError());
+}
+
+static void msg_cases(const char *pe)
+{
+    DWORD size = 0, saved_size = 0;
+    BYTE *signature = pe_signature(pe, &size), *saved;
+    HCERTSTORE s = CertOpenStore(CERT_STORE_PROV_MEMORY, 0, 0, 0, NULL);
+    CRYPT_DATA_BLOB blob = {0, NULL};
+    BYTE junk[4] = {0x30, 0x03, 0x02, 0x01};
+    PCCERT_CONTEXT ca = load("ca"), root = load("root");
+    CertAddCertificateContextToStore(s, ca, CERT_STORE_ADD_ALWAYS, NULL);
+    CertAddCertificateContextToStore(s, root, CERT_STORE_ADD_ALWAYS, NULL);
+    CertSaveStore(s, X509_ASN_ENCODING | PKCS_7_ASN_ENCODING, CERT_STORE_SAVE_AS_PKCS7, CERT_STORE_SAVE_TO_MEMORY, &blob, 0);
+    saved_size = blob.cbData;
+    saved = (BYTE *)malloc(saved_size);
+    blob.pbData = saved;
+    CertSaveStore(s, X509_ASN_ENCODING | PKCS_7_ASN_ENCODING, CERT_STORE_SAVE_AS_PKCS7, CERT_STORE_SAVE_TO_MEMORY, &blob, 0);
+    saved_size = blob.cbData;
+    msg_case("pe", signature, size, 0, 1);
+    msg_case("pe-pieces", signature, size, 0, 2);
+    msg_case("pe-signed", signature, size, CMSG_SIGNED, 1);
+    msg_case("pe-data", signature, size, CMSG_DATA, 1);
+    msg_case("pe-truncated", signature, size / 2, 0, 1);
+    msg_case("pkcs7-store", saved, saved_size, 0, 1);
+    msg_case("junk", junk, sizeof junk, 0, 1);
+    msg_case("empty", junk, 0, 0, 1);
+    {
+        HCRYPTMSG m;
+        BOOL ok;
+        SetLastError(0xdead);
+        m = CryptMsgOpenToDecode(0, 0, 0, 0, NULL, NULL);
+        printf("msg open-encoding0 ret=%d last=0x%lx\n", m != NULL, GetLastError());
+        SetLastError(0xdead);
+        m = CryptMsgOpenToDecode(X509_ASN_ENCODING, 0, 0, 0, NULL, NULL);
+        printf("msg open-x509-only ret=%d last=0x%lx\n", m != NULL, GetLastError());
+        /* (CryptMsgUpdate of a NULL message ends the process: run
+         * 51380707289.) */
+        (void)ok;
+    }
+    CertCloseStore(s, 0);
+    CertFreeCertificateContext(ca);
+    CertFreeCertificateContext(root);
+}
+
+/* The policies besides BASE and SSL on chains of the test PKI. */
+static void policy_chain(const char *what, const char *leaf, const char *extra, int trusted)
+{
+    PCCERT_CONTEXT ctx = load(leaf), root = load("root"), in_lm = NULL;
+    HCERTSTORE store = CertOpenStore(CERT_STORE_PROV_MEMORY, 0, 0, 0, NULL), lm = NULL;
+    CERT_CHAIN_PARA para;
+    PCCERT_CHAIN_CONTEXT chain = NULL;
+    FILETIME ft = at_time();
+    char copy[128], *part;
+    strcpy(copy, extra);
+    for (part = strtok(copy, ","); part; part = strtok(NULL, ",")) {
+        PCCERT_CONTEXT c = load(part);
+        CertAddCertificateContextToStore(store, c, CERT_STORE_ADD_ALWAYS, NULL);
+        CertFreeCertificateContext(c);
+    }
+    if (trusted) {
+        lm = machine_root();
+        if (lm)
+            CertAddCertificateContextToStore(lm, root, CERT_STORE_ADD_REPLACE_EXISTING, &in_lm);
+    }
+    memset(&para, 0, sizeof para);
+    para.cbSize = sizeof para;
+    if (CertGetCertificateChain(NULL, ctx, &ft, store, &para, 0, NULL, &chain)) {
+        printf("pchain %s leaf=%s extra=%s trusted=%d err=0x%lx elements=%lu\n", what, leaf, extra, trusted, chain->TrustStatus.dwErrorStatus,
+               chain->rgpChain[0]->cElement);
+        policy("authenticode", chain, CERT_CHAIN_POLICY_AUTHENTICODE, 0, NULL);
+        policy("authenticode", chain, CERT_CHAIN_POLICY_AUTHENTICODE, CERT_CHAIN_POLICY_ALLOW_UNKNOWN_CA_FLAG, NULL);
+        policy("authenticode", chain, CERT_CHAIN_POLICY_AUTHENTICODE, CERT_CHAIN_POLICY_IGNORE_WRONG_USAGE_FLAG, NULL);
+        policy("authenticode-ts", chain, CERT_CHAIN_POLICY_AUTHENTICODE_TS, 0, NULL);
+        policy("basic", chain, CERT_CHAIN_POLICY_BASIC_CONSTRAINTS, 0, NULL);
+        policy("basic", chain, CERT_CHAIN_POLICY_BASIC_CONSTRAINTS, BASIC_CONSTRAINTS_CERT_CHAIN_POLICY_CA_FLAG, NULL);
+        policy("basic", chain, CERT_CHAIN_POLICY_BASIC_CONSTRAINTS, BASIC_CONSTRAINTS_CERT_CHAIN_POLICY_END_ENTITY_FLAG, NULL);
+        policy("basic", chain, CERT_CHAIN_POLICY_BASIC_CONSTRAINTS,
+               BASIC_CONSTRAINTS_CERT_CHAIN_POLICY_CA_FLAG | BASIC_CONSTRAINTS_CERT_CHAIN_POLICY_END_ENTITY_FLAG, NULL);
+        policy("ntauth", chain, CERT_CHAIN_POLICY_NT_AUTH, 0, NULL);
+        policy("msroot", chain, CERT_CHAIN_POLICY_MICROSOFT_ROOT, 0, NULL);
+        policy("ev", chain, CERT_CHAIN_POLICY_EV, 0, NULL);
+        CertFreeCertificateChain(chain);
+    }
+    if (in_lm)
+        CertDeleteCertificateFromStore(in_lm);
+    if (lm)
+        CertCloseStore(lm, 0);
+    CertCloseStore(store, 0);
+    CertFreeCertificateContext(ctx);
+    CertFreeCertificateContext(root);
+}
+
+static void policy_cases(void)
+{
+    policy_chain("server", "server", "ca", 1);
+    policy_chain("server-untrusted", "server", "ca,root", 0);
+    policy_chain("server-partial", "server", "", 0);
+    policy_chain("ca", "ca", "", 1);
+    policy_chain("root", "root", "", 1);
+    policy_chain("client", "client", "ca", 1);
+    policy_chain("expired", "expired", "ca", 1);
+    policy_chain("badsig", "badsig", "ca", 1);
+    policy_chain("self", "self", "", 0);
+    policy_chain("noeku", "noeku", "ca", 1);
+}
+
+static void r1718(const char *pe)
+{
+    printf("r1718 ptr=%u\n", (unsigned)sizeof(void *));
+    if (getenv("R1718_TAIL")) {
+        /* The second run (51380707289 ended in msg_cases). */
+        find_chain_cases();
+        policy_cases();
+        user_root_cases();
+        return;
+    }
+    machine_root_cases(pe);
+    disallowed_cases();
+    named_store(CERT_SYSTEM_STORE_LOCAL_MACHINE, "machine", pe);
+    named_store(CERT_SYSTEM_STORE_CURRENT_USER, "user", pe);
+    find_chain_cases();
+    subject_cases();
+    msg_cases(pe);
+    policy_cases();
+    /* Last: the user's ROOT asks the user. */
+    user_root_cases();
 }

@@ -221,6 +221,16 @@ fn usage_properties(ctx: &ApiContext, end: u32, der: &[u8], stores: &[u32]) -> V
     out
 }
 
+/// The default engine's roots: OTW's, and the ones programs added to the
+/// machine's and the current user's ROOT stores, which Windows trusts at
+/// once, in any process, until they are deleted; the machine's Disallowed
+/// store's certificates distrusted (round r1718).
+pub fn system_roots() -> Roots {
+    let mut roots = Roots::system().with(super::certreg::added_roots());
+    roots.distrusted = super::certreg::disallowed();
+    roots
+}
+
 /// CertGetCertificateChain(engine, context, time, additional store, para,
 /// flags, reserved, &chain).
 fn get_chain(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u32]) -> u64 {
@@ -242,7 +252,7 @@ fn get_chain(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u32]) -> u64 {
     }
     let roots = match engine.exclusive {
         Some(store) => Roots::exclusive(certstore::certificates(ctx, store)),
-        None => Roots::system(),
+        None => system_roots(),
     };
     let request = Request { time: time_at(memory, time), usage: requested_usage(memory, para), flags, properties: usage_properties(ctx, end, &der, &stores) };
     let built = chain::build(&der, &pool, &roots, &request);

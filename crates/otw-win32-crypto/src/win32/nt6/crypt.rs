@@ -149,13 +149,39 @@ fn locate(name: &str, registry: bool, flags: u32) -> Located {
 
 /// Open a system store by name (CertOpenStore's flags): ROOT lists the
 /// roots where Windows' does, the others are empty.
+///
+/// The current user's and the machine's stores are kept in the registry
+/// (`certreg`, #1718): a store holds what its key holds; the system
+/// provider's ROOT of the current user takes in the machine's too, not
+/// the other way round (round r1718); a store of a name Windows does not
+/// have is there once its key is, and CertOpenStore without
+/// CERT_STORE_OPEN_EXISTING_FLAG makes the key.
 fn open_system(ctx: &ApiContext, name: &str, registry: bool, flags: u32) -> u64 {
-    match locate(name, registry, flags) {
-        Located::Roots => u64::from(super::certstore::open_roots(ctx)),
-        Located::BadName => fail(ctx, E_INVALIDARG),
-        Located::Missing if flags & OPEN_EXISTING != 0 => fail(ctx, ERROR_FILE_NOT_FOUND),
-        Located::Missing | Located::Empty => open_empty(ctx),
+    use super::certreg;
+    let location = flags >> 16 & 0xFF;
+    let key = certreg::key(location, name);
+    let located = match locate(name, registry, flags) {
+        Located::Missing if key.as_deref().is_some_and(certreg::exists) => Located::Empty,
+        located => located,
+    };
+    let store = match located {
+        Located::Roots => super::certstore::open_roots(ctx),
+        Located::BadName => return fail(ctx, E_INVALIDARG),
+        Located::Missing if flags & OPEN_EXISTING != 0 => return fail(ctx, ERROR_FILE_NOT_FOUND),
+        Located::Missing => {
+            if let Some(key) = &key {
+                certreg::create(key);
+            }
+            open_empty(ctx) as u32
+        }
+        Located::Empty => open_empty(ctx) as u32,
+    };
+    let mut held = key.as_deref().map(certreg::certificates).unwrap_or_default();
+    if name.eq_ignore_ascii_case("root") && !registry && location == CURRENT_USER {
+        held.extend(certreg::key(LOCAL_MACHINE, name).map(|k| certreg::certificates(&k)).unwrap_or_default());
     }
+    super::certstore::keep_in(ctx, store, key, held);
+    u64::from(store)
 }
 
 fn open_empty(ctx: &ApiContext) -> u64 {
@@ -173,7 +199,13 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let (number, text) = if a[0] < 0x1_0000 { (Some(p(0)), String::new()) } else { (None, super::read_text(memory, p(0), false)) };
             match provider(number, &text) {
                 Provider::Empty if p(3) & DELETE != 0 => {
-                    // Deleting a store: NULL, and no error.
+                    // Deleting a store: NULL, and no error; a system store's
+                    // key goes (round r1718).
+                    if let Some((store, _)) = system_store_name(memory, number, &text, p(3), p(4)) {
+                        if let Some(key) = super::certreg::key(p(3) >> 16 & 0xFF, &store) {
+                            super::certreg::delete(&key);
+                        }
+                    }
                     set_error(ctx, 0);
                     0
                 }

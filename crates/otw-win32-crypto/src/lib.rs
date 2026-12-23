@@ -65,6 +65,7 @@ pub mod win32 {
         pub mod dpapi;
         pub mod credman;
         pub mod certstore;
+        pub mod certreg;
         pub mod chain;
         pub mod catadmin;
         pub mod certprops;

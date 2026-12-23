@@ -1,6 +1,6 @@
 ---
 program: chain1610.c
-issues: [1610, 1627, 1655, 1685]
+issues: [1610, 1627, 1655, 1685, 1718, 1628]
 prints: "CertGetCertificateChain's chain contexts (sizes, offsets, each element's TrustStatus, revocation info, usages, which store its context is in) for good, untrusted, partial, expired, not yet valid, self-signed, badly signed, wrong-usage and differently identified chains, with revocation flags, through the default engine, LocalMachine\\Root and an exclusive root store; CertVerifyCertificateChainPolicy BASE and SSL with their flags and checks; bad arguments; CertSaveStore, CertAddCertificateLinkToStore, CertCreateCertificateContext, CryptHashPublicKeyInfo; the CryptCATAdmin functions; round r1655: live public servers' chains to their roots, the ROOT store opened each way and searched, a root's own chain, and a CA cross-signed by an untrusted root; round r1685: CertGetEnhancedKeyUsage and the usage property, CertGetValidUsages, the system stores a browser's root scan opens, the roots' usages and chains, chains under usage properties"
 kept_as:
   - crates/otw-win32-crypto/src/win32/nt6/testdata/chain1610-windows.txt
@@ -8,6 +8,10 @@ kept_as:
   - crates/otw-win32-crypto/src/win32/nt6/testdata/chain1610-r1655-windows.txt
   - crates/otw-win32-crypto/src/win32/nt6/testdata/chain1610-r1685-windows.txt
   - crates/otw-win32-crypto/src/win32/nt6/testdata/chain1610-r1685-x86-windows.txt
+  - crates/otw-win32-crypto/src/win32/nt6/testdata/chain1610-r1718-windows.txt
+  - crates/otw-win32-crypto/src/win32/nt6/testdata/chain1610-r1718-x86-windows.txt
+  - crates/otw-win32-crypto/src/win32/nt6/testdata/chain1610-r1718b-windows.txt
+  - crates/otw-win32-crypto/src/win32/nt6/testdata/chain1610-r1718b-x86-windows.txt
 ---
 
 # chain1610: `chain1610.c`
@@ -150,3 +154,68 @@ Kept as `crates/otw-win32-crypto/src/win32/nt6/testdata/chain1610-r1685-windows.
 and `chain1610-r1685-x86-windows.txt`: all but the scan's tallies of
 usage lists and chains (Microsoft's per-root data; the lists counted
 above are kept) and the timings.
+
+## Round r1718 (#1718, #1628)
+
+Run alone (`chain1610.exe CERTFOLDER SIGNEDPE r1718`, at the end of the
+file; the probe starts itself again with `r1718child` as another
+process). Runs on branch `ci-1718` (deleted after), both bitnesses:
+51380707289 (everything up to the messages; CryptMsgUpdate of a NULL
+message ended the process, the call was taken out) and 51381398332 (with
+`R1718_TAIL` set: CertFindChainInStore again, the policies, the user's
+ROOT). What it settled:
+
+- a root added to LocalMachine\Root (CertAddCertificateContextToStore,
+  CertAddEncodedCertificateToStore) is trusted at once by the default
+  engine, after its store is closed and in another process, and no more
+  once deleted; a store handle lists what was there when it was opened and
+  what it changed itself (one opened before the add does not list it, one
+  that listed it still does after another handle deleted it); the user's
+  system ROOT takes in the machine's, the user's registry ROOT does not,
+  the machine's does not take in the user's;
+- it is kept as `HKLM\SOFTWARE\Microsoft\SystemCertificates\ROOT\Certificates\<SHA-1>`
+  with a REG_BINARY `Blob`: serialized elements, the SHA-1 hash property
+  then the certificate for a plain add (more cached properties once chains
+  used it, a friendly name set is written through); a Blob written there
+  by hand is trusted at once and listed by a store opened after;
+- a certificate in LocalMachine\Disallowed is revoked and explicitly
+  distrusted (0x04000004): a CA or the end there ends the chain (partial,
+  its info 0), a root there is still the top (0x04000024, info 0x10a);
+  BASE and SSL answer CRYPT_E_REVOKED at that element;
+- a store a program names is not there with CERT_STORE_OPEN_EXISTING_FLAG
+  (ERROR_FILE_NOT_FOUND), made without it (a key with Certificates, CRLs,
+  CTLs), kept for the next handle and another process, gone with
+  CERT_STORE_DELETE_FLAG (NULL, last error 0); the same for the user;
+- adding to and deleting from CurrentUser\Root ask the user: a message
+  box of the process (Yes and No buttons, IDs 6 and 7), answered Yes by
+  the probe; the root is then trusted, kept under HKCU and listed in
+  `Root\ProtectedRoots`; not in the machine's ROOT;
+- CertFindChainInStore (CERT_CHAIN_FIND_BY_ISSUER): the store's
+  certificates in its order that have a key provider property (any, with
+  CERT_CHAIN_FIND_BY_ISSUER_NO_KEY_FLAG; a key that is not there is passed
+  by only with CERT_CHAIN_FIND_BY_ISSUER_COMPARE_KEY_FLAG), its dwKeySpec
+  the one asked, good for the usage asked, then the callback, then an
+  issuer named in rgIssuer anywhere up the chain (the indexes: chain 0,
+  the element above the one it issued); each a chain built now with the
+  store, CERT_CHAIN_FIND_BY_ISSUER_CACHE_ONLY_FLAG leaving the issuers out;
+  CRYPT_E_NOT_FOUND at the end; another find type, a structure smaller
+  than the indexes' or none: E_INVALIDARG; the encoding not looked at;
+- CertGetSubjectCertificateFromStore by issuer and serial number (another
+  context of the store; CRYPT_E_NOT_FOUND, also for encoding 0);
+  CertFreeCRLContext and CertFreeCTLContext of NULL: TRUE, the last error
+  left;
+- CryptMsgOpenToDecode and CryptMsgUpdate of a PE's signature and of a
+  certificates-only PKCS #7: the parameters' sizes and values, the
+  errors of a message updated twice, in pieces, with a type given, cut
+  short or not one;
+- the AUTHENTICODE, AUTHENTICODE_TS, BASIC_CONSTRAINTS, NT_AUTH,
+  MICROSOFT_ROOT and EV policies on the test chains.
+
+The second run's 32-bit probe once built the trusted-prop chain before the
+root added just before was seen (a partial chain); run 51380707289's
+answers are the ones kept for CertFindChainInStore. Kept as
+`crates/otw-win32-crypto/src/win32/nt6/testdata/chain1610-r1718-windows.txt`
+and `chain1610-r1718-x86-windows.txt` (the first run) and
+`chain1610-r1718b-windows.txt`, `chain1610-r1718b-x86-windows.txt` (the
+second, from the policies on, without the other processes' windows the
+dialog watcher met).

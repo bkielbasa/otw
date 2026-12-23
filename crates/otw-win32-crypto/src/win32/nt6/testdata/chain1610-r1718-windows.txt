@@ -1,0 +1,391 @@
+r1718 ptr=8
+r-chain before leaf=server extra=ca ret=1 err=0x10000 info=0x0 elements=2 [server.otw.test err=0x0 info=0x102] [OTW Test Chain CA 1610 err=0x0 info=0x2]
+ policy base flags=0x0 ret=1 err=0x800b010a chain=0 elem=-1 last=0x0
+ policy ssl host=server.otw.test auth=2 checks=0x0 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=-1 last=0x0
+open Root loc=0x20000 flags=0x0 ret=1 last=0x0
+open Root loc=0x20000 flags=0x0 ret=1 last=0x0
+lm add ret=1 last=0x0 store-same=1
+r-chain added leaf=server extra=ca ret=1 err=0x0 info=0x100 elements=3 [server.otw.test err=0x0 info=0x102] [OTW Test Chain CA 1610 err=0x0 info=0x102] [OTW Test Chain Root 1610 err=0x0 info=0x10a]
+ policy base flags=0x0 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy ssl host=server.otw.test auth=2 checks=0x0 flags=0x0 ret=1 err=0x0 chain=-1 elem=-1 last=0x2
+r-chain added-root-given leaf=server extra=ca,root ret=1 err=0x0 info=0x100 elements=3 [server.otw.test err=0x0 info=0x102] [OTW Test Chain CA 1610 err=0x0 info=0x102] [OTW Test Chain Root 1610 err=0x0 info=0x10a]
+ policy base flags=0x0 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy ssl host=server.otw.test auth=2 checks=0x0 flags=0x0 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+lm sees before-handle=0
+open Root loc=0x20000 flags=0x0 ret=1 last=0x0
+open Root loc=0x10000 flags=0x0 ret=1 last=0x0
+lm sees again=1 user-system=1 user-registry=0 machine-registry=1
+reg lm-root-cert open=0 subkeys=0 values=1
+ value Blob type=3 1073 5c0000000100000004000000000800006b00000001000000200000008c9570204a7ebd674d0ce455bfe4d25269054642cd6f3f5f9a461d5b9d4c965f0f0000000100000020000000f1c65822feef55d212964d7e36a94dd43cf6394c30b42c8ec3cda6c61863309c0300000001000000140000003556a0e007d412c5aeb43fb0050912c524cb2d7f14000000010000001400000072801dff46b61a0432819b1815219f5fede98be1190000000100000010000000dd50f8e03b752c5119fa2ac063c15a2a2000000001000000610300003082035d30820245a00302010202142a22379432dc43da068558d010326fe8cde359dd300d06092a864886f70d01010b050030363111300f060355040a0c084f545720546573743121301f06035504030c184f5457205465737420436861696e20526f6f742031363130301e170d3230303130313030303030305a170d3435303130313030303030305a30363111300f060355040a0c084f545720546573743121301f06035504030c184f5457205465737420436861696e20526f6f74203136313030820122300d06092a864886f70d01010105000382010f003082010a0282010100df36902f5d0e826662655b6d8b2318fdea5807b4e1f768d61e8b48d513fc614cde67e63d4fa42b79f7e342cd1ee154c5248756d550224dbea8463c7459c03ab5336ac981ff566b6d6eb3dc2d28b6407b7a3788894222f46085799b7ba8a09ea38b5d73503d8bea5657410f84d76718113c31bf878f6747ed122ba04ec6510490a96e0414f64f58097247dd3edf9c30759e9937b95eb4721c5e2d808ecfae6a99634929075e9fb99d98ca0d498e01b2a154d196d961c1dba2c417039c95f3c9672b7b42d3770363381294447db27f7e86c63f4b43e8653dacdf82186282624a1e8e00e5f4963ccab01fd2309866e1321aa624773a11149df0884fec36c884a1df0203010001a3633061301f0603551d2304183016801472801dff46b61a0432819b1815219f5fede98be1300f0603551d130101ff040530030101ff300e0603551d0f0101ff040403020106301d0603551d0e0416041472801dff46b61a0432819b1815219f5fede98be1300d06092a864886f70d01010b05000382010100cd18b0610d0ba105a634951abec767b0d31ec70c037de82bf5d80e4dc802f1d13275a2d56fd2be9a5f5cfa098e145af3ce02e534d3dab4077db9c85f873c46ae457d71ec05ea4b47e099b564cccc50973cee2649535e1c0a28a28a5653bf801510239e8e7b094591b47e1e5e6510616151e0d3b9622d6ef470c699784f859e60e05bb13bee6ef84a4a8ec2764dbd249c40d3a80addbe5b08724801e42d8b873a1c1afa442fb954a3f97e55514a2c037e32ca2e95f74438d5e1177eadc2979afdb0546e04572c9a7080a23c11df3b2380fda8ec5c97344771e22dc2634b0123db67869f0ea8be2650d3a090bf6eeee3775a278d40d3847595ac84c3af3a50cfcb
+lm friendly ret=1
+reg lm-root-cert-friendly open=0 subkeys=0 values=1
+ value Blob type=3 1103 0b00000001000000120000004f0054005700200031003700310038000000190000000100000010000000dd50f8e03b752c5119fa2ac063c15a2a14000000010000001400000072801dff46b61a0432819b1815219f5fede98be10300000001000000140000003556a0e007d412c5aeb43fb0050912c524cb2d7f0f0000000100000020000000f1c65822feef55d212964d7e36a94dd43cf6394c30b42c8ec3cda6c61863309c6b00000001000000200000008c9570204a7ebd674d0ce455bfe4d25269054642cd6f3f5f9a461d5b9d4c965f5c0000000100000004000000000800002000000001000000610300003082035d30820245a00302010202142a22379432dc43da068558d010326fe8cde359dd300d06092a864886f70d01010b050030363111300f060355040a0c084f545720546573743121301f06035504030c184f5457205465737420436861696e20526f6f742031363130301e170d3230303130313030303030305a170d3435303130313030303030305a30363111300f060355040a0c084f545720546573743121301f06035504030c184f5457205465737420436861696e20526f6f74203136313030820122300d06092a864886f70d01010105000382010f003082010a0282010100df36902f5d0e826662655b6d8b2318fdea5807b4e1f768d61e8b48d513fc614cde67e63d4fa42b79f7e342cd1ee154c5248756d550224dbea8463c7459c03ab5336ac981ff566b6d6eb3dc2d28b6407b7a3788894222f46085799b7ba8a09ea38b5d73503d8bea5657410f84d76718113c31bf878f6747ed122ba04ec6510490a96e0414f64f58097247dd3edf9c30759e9937b95eb4721c5e2d808ecfae6a99634929075e9fb99d98ca0d498e01b2a154d196d961c1dba2c417039c95f3c9672b7b42d3770363381294447db27f7e86c63f4b43e8653dacdf82186282624a1e8e00e5f4963ccab01fd2309866e1321aa624773a11149df0884fec36c884a1df0203010001a3633061301f0603551d2304183016801472801dff46b61a0432819b1815219f5fede98be1300f0603551d130101ff040530030101ff300e0603551d0f0101ff040403020106301d0603551d0e0416041472801dff46b61a0432819b1815219f5fede98be1300d06092a864886f70d01010b05000382010100cd18b0610d0ba105a634951abec767b0d31ec70c037de82bf5d80e4dc802f1d13275a2d56fd2be9a5f5cfa098e145af3ce02e534d3dab4077db9c85f873c46ae457d71ec05ea4b47e099b564cccc50973cee2649535e1c0a28a28a5653bf801510239e8e7b094591b47e1e5e6510616151e0d3b9622d6ef470c699784f859e60e05bb13bee6ef84a4a8ec2764dbd249c40d3a80addbe5b08724801e42d8b873a1c1afa442fb954a3f97e55514a2c037e32ca2e95f74438d5e1177eadc2979afdb0546e04572c9a7080a23c11df3b2380fda8ec5c97344771e22dc2634b0123db67869f0ea8be2650d3a090bf6eeee3775a278d40d3847595ac84c3af3a50cfcb
+r-chain lm-closed leaf=server extra=ca ret=1 err=0x0 info=0x100 elements=3 [server.otw.test err=0x0 info=0x102] [OTW Test Chain CA 1610 err=0x0 info=0x102] [OTW Test Chain Root 1610 err=0x0 info=0x10a]
+ policy base flags=0x0 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy ssl host=server.otw.test auth=2 checks=0x0 flags=0x0 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+child sees lm=1 cu=1 named=0 named-count=-1
+r-chain child leaf=server extra=ca ret=1 err=0x0 info=0x100 elements=3 [server.otw.test err=0x0 info=0x102] [OTW Test Chain CA 1610 err=0x0 info=0x102] [OTW Test Chain Root 1610 err=0x0 info=0x10a]
+ policy base flags=0x0 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy ssl host=server.otw.test auth=2 checks=0x0 flags=0x0 ret=1 err=0x0 chain=-1 elem=-1 last=0x2
+child exit=0
+lm delete found=1 ret=1 last=0xdead
+reg lm-root-cert-deleted open=2
+lm sees after-delete again=0 user-system=1
+r-chain deleted leaf=server extra=ca ret=1 err=0x10000 info=0x0 elements=2 [server.otw.test err=0x0 info=0x102] [OTW Test Chain CA 1610 err=0x0 info=0x2]
+ policy base flags=0x0 ret=1 err=0x800b010a chain=0 elem=-1 last=0x0
+ policy ssl host=server.otw.test auth=2 checks=0x0 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=-1 last=0x0
+lm registry-written ret=0
+r-chain registry-written leaf=server extra=ca ret=1 err=0x0 info=0x100 elements=3 [server.otw.test err=0x0 info=0x102] [OTW Test Chain CA 1610 err=0x0 info=0x102] [OTW Test Chain Root 1610 err=0x0 info=0x10a]
+ policy base flags=0x0 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy ssl host=server.otw.test auth=2 checks=0x0 flags=0x0 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+open Root loc=0x20000 flags=0x0 ret=1 last=0x0
+lm sees registry-written fresh=1 again=0
+lm registry-deleted ret=0
+r-chain registry-deleted leaf=server extra=ca ret=1 err=0x10000 info=0x0 elements=2 [server.otw.test err=0x0 info=0x102] [OTW Test Chain CA 1610 err=0x0 info=0x2]
+ policy base flags=0x0 ret=1 err=0x800b010a chain=0 elem=-1 last=0x0
+ policy ssl host=server.otw.test auth=2 checks=0x0 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=-1 last=0x0
+lm add-encoded ret=1 last=0x0
+r-chain added-encoded leaf=server extra=ca ret=1 err=0x0 info=0x100 elements=3 [server.otw.test err=0x0 info=0x102] [OTW Test Chain CA 1610 err=0x0 info=0x102] [OTW Test Chain Root 1610 err=0x0 info=0x10a]
+ policy base flags=0x0 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy ssl host=server.otw.test auth=2 checks=0x0 flags=0x0 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+lm delete-encoded ret=1
+r-chain deleted-encoded leaf=server extra=ca ret=1 err=0x10000 info=0x0 elements=2 [server.otw.test err=0x0 info=0x102] [OTW Test Chain CA 1610 err=0x0 info=0x2]
+ policy base flags=0x0 ret=1 err=0x800b010a chain=0 elem=-1 last=0x0
+ policy ssl host=server.otw.test auth=2 checks=0x0 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=-1 last=0x0
+open Root loc=0x20000 flags=0x0 ret=1 last=0x0
+open Disallowed loc=0x20000 flags=0x0 ret=1 last=0x0
+open Disallowed loc=0x10000 flags=0x0 ret=1 last=0x0
+disallowed add-root ret=1
+r-chain disallowed-none leaf=server extra=ca ret=1 err=0x0 info=0x100 elements=3 [server.otw.test err=0x0 info=0x102] [OTW Test Chain CA 1610 err=0x0 info=0x102] [OTW Test Chain Root 1610 err=0x0 info=0x10a]
+ policy base flags=0x0 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy ssl host=server.otw.test auth=2 checks=0x0 flags=0x0 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+disallowed add ca ret=1 last=0x0
+reg disallowed-cert open=0 subkeys=0 values=1
+ value Blob type=3 892 03000000010000001400000033da88f16b10b5842aaf62428c89fa703820eb402000000001000000500300003082034c30820234a00302010202021610300d06092a864886f70d01010b050030363111300f060355040a0c084f545720546573743121301f06035504030c184f5457205465737420436861696e20526f6f742031363130301e170d3230303130313030303030305a170d3430303130313030303030305a30343111300f060355040a0c084f54572054657374311f301d06035504030c164f5457205465737420436861696e204341203136313030820122300d06092a864886f70d01010105000382010f003082010a0282010100ab09b16d6013b248f6ba8ea2206c64cafcf3814b4788dbe641822010c3ef6feee8dba7280643c1fd3652a85c2e5973997b42ff2ac3d58a39de5f2341099a0eb28e6769027cfbd40f9169d310c1c6d10265722e50ddf72f94a03b5ed87a7146818f9e3b8075dc723928f9dadb8ceafc00a679b6bb7aef8eee7025bd6d306acb9b2ff13b94668b01ad76c7bfab355abab0b193e5b17bfa9630069eada7644e388cbbadebc06c74b6aaae065e5693d4bce5c0a9f891c9e9e4d38c4d1692a1e4ad244e89e69ce62c316faace36212f289e112bbece38104ffe49f3bb0f85fa79093f0737e1c740db8d66928136ef5e3f98a63da0e7d4bd71b0f7de41a0393e2db3530203010001a366306430120603551d130101ff040830060101ff020100300e0603551d0f0101ff040403020106301d0603551d0e04160414b8ccea6fa9147f979ea3b91b781c6da7cb98cf49301f0603551d2304183016801472801dff46b61a0432819b1815219f5fede98be1300d06092a864886f70d01010b05000382010100b8fdaf421e4b1ae35abafcf2df95c371b4c44dc287f0e30135b7870bfaf95b43cb33ca4f6c3468dad6e18bda932e065d2079e18f4454b2e634d63a6d855d44f5484612aeb66b53235d1480b484b598ccf20f796fd31d9e9dc163bf395eb6d6233348db14b3a570ffa978d2d8bfa385dcb603aa620378826b50b56a6e76ac278a208879eaf86f71e05abfedc7f073dd7dc1123b0baec72667fa484e0deda4e241b544e095d48726683702208a271620cb0e0163c446f9cbe5fc937f3aa9d79e277a25fce2d3245868ee89f8c236af14357d9cd32755e7fa31a62ee5285db694ef781923fd6c2759b0f64e7960786841488ac8e1d718321c51d96096ef2f0e2ac1
+disallowed user-sees=0
+r-chain disallowed-ca leaf=server extra=ca ret=1 err=0x4010004 info=0x0 elements=2 [server.otw.test err=0x0 info=0x102] [OTW Test Chain CA 1610 err=0x4000004 info=0x0]
+ policy base flags=0x0 ret=1 err=0x80092010 chain=0 elem=1 last=0x0
+ policy ssl host=server.otw.test auth=2 checks=0x0 flags=0x0 ret=1 err=0x80092010 chain=0 elem=1 last=0x0
+disallowed delete ca ret=1
+disallowed add root ret=1 last=0x0
+r-chain disallowed-root leaf=server extra=ca ret=1 err=0x4000024 info=0x100 elements=3 [server.otw.test err=0x0 info=0x102] [OTW Test Chain CA 1610 err=0x0 info=0x102] [OTW Test Chain Root 1610 err=0x4000024 info=0x10a]
+ policy base flags=0x0 ret=1 err=0x80092010 chain=0 elem=2 last=0x0
+ policy ssl host=server.otw.test auth=2 checks=0x0 flags=0x0 ret=1 err=0x80092010 chain=0 elem=2 last=0x0
+disallowed delete root ret=1
+disallowed add server ret=1 last=0x0
+r-chain disallowed-server leaf=server extra=ca ret=1 err=0x4010004 info=0x0 elements=1 [server.otw.test err=0x4000004 info=0x0]
+ policy base flags=0x0 ret=1 err=0x80092010 chain=0 elem=0 last=0x0
+ policy ssl host=server.otw.test auth=2 checks=0x0 flags=0x0 ret=1 err=0x80092010 chain=0 elem=0 last=0x0
+disallowed delete server ret=1
+r-chain disallowed-removed leaf=server extra=ca ret=1 err=0x0 info=0x100 elements=3 [server.otw.test err=0x0 info=0x102] [OTW Test Chain CA 1610 err=0x0 info=0x102] [OTW Test Chain Root 1610 err=0x0 info=0x10a]
+ policy base flags=0x0 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy ssl host=server.otw.test auth=2 checks=0x0 flags=0x0 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+disallowed delete-root ret=1
+open OTW1718 loc=0x20000 flags=0x4000 ret=0 last=0x2
+open OTW1718 loc=0x20000 flags=0x0 ret=1 last=0x0
+named machine count=0 add=1
+open OTW1718 loc=0x20000 flags=0x4000 ret=1 last=0x0
+named machine reopened count=1
+reg named-store open=0 subkeys=3 values=0
+ subkey Certificates
+ subkey CRLs
+ subkey CTLs
+reg named-cert open=0 subkeys=0 values=1
+ value Blob type=3 892 03000000010000001400000033da88f16b10b5842aaf62428c89fa703820eb402000000001000000500300003082034c30820234a00302010202021610300d06092a864886f70d01010b050030363111300f060355040a0c084f545720546573743121301f06035504030c184f5457205465737420436861696e20526f6f742031363130301e170d3230303130313030303030305a170d3430303130313030303030305a30343111300f060355040a0c084f54572054657374311f301d06035504030c164f5457205465737420436861696e204341203136313030820122300d06092a864886f70d01010105000382010f003082010a0282010100ab09b16d6013b248f6ba8ea2206c64cafcf3814b4788dbe641822010c3ef6feee8dba7280643c1fd3652a85c2e5973997b42ff2ac3d58a39de5f2341099a0eb28e6769027cfbd40f9169d310c1c6d10265722e50ddf72f94a03b5ed87a7146818f9e3b8075dc723928f9dadb8ceafc00a679b6bb7aef8eee7025bd6d306acb9b2ff13b94668b01ad76c7bfab355abab0b193e5b17bfa9630069eada7644e388cbbadebc06c74b6aaae065e5693d4bce5c0a9f891c9e9e4d38c4d1692a1e4ad244e89e69ce62c316faace36212f289e112bbece38104ffe49f3bb0f85fa79093f0737e1c740db8d66928136ef5e3f98a63da0e7d4bd71b0f7de41a0393e2db3530203010001a366306430120603551d130101ff040830060101ff020100300e0603551d0f0101ff040403020106301d0603551d0e04160414b8ccea6fa9147f979ea3b91b781c6da7cb98cf49301f0603551d2304183016801472801dff46b61a0432819b1815219f5fede98be1300d06092a864886f70d01010b05000382010100b8fdaf421e4b1ae35abafcf2df95c371b4c44dc287f0e30135b7870bfaf95b43cb33ca4f6c3468dad6e18bda932e065d2079e18f4454b2e634d63a6d855d44f5484612aeb66b53235d1480b484b598ccf20f796fd31d9e9dc163bf395eb6d6233348db14b3a570ffa978d2d8bfa385dcb603aa620378826b50b56a6e76ac278a208879eaf86f71e05abfedc7f073dd7dc1123b0baec72667fa484e0deda4e241b544e095d48726683702208a271620cb0e0163c446f9cbe5fc937f3aa9d79e277a25fce2d3245868ee89f8c236af14357d9cd32755e7fa31a62ee5285db694ef781923fd6c2759b0f64e7960786841488ac8e1d718321c51d96096ef2f0e2ac1
+child sees lm=0 cu=0 named=1 named-count=1
+r-chain child leaf=server extra=ca ret=1 err=0x10000 info=0x0 elements=2 [server.otw.test err=0x0 info=0x102] [OTW Test Chain CA 1610 err=0x0 info=0x2]
+ policy base flags=0x0 ret=1 err=0x800b010a chain=0 elem=-1 last=0x0
+ policy ssl host=server.otw.test auth=2 checks=0x0 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=-1 last=0x0
+child exit=0
+named machine delete ret=0 last=0x0
+open OTW1718 loc=0x20000 flags=0x4000 ret=0 last=0x2
+reg named-store-deleted open=2
+open OTW1718 loc=0x10000 flags=0x4000 ret=0 last=0x2
+open OTW1718 loc=0x10000 flags=0x0 ret=1 last=0x0
+named user count=0 add=1
+open OTW1718 loc=0x10000 flags=0x4000 ret=1 last=0x0
+named user reopened count=1
+reg named-store open=0 subkeys=3 values=0
+ subkey Certificates
+ subkey CRLs
+ subkey CTLs
+reg named-cert open=0 subkeys=0 values=1
+ value Blob type=3 892 03000000010000001400000033da88f16b10b5842aaf62428c89fa703820eb402000000001000000500300003082034c30820234a00302010202021610300d06092a864886f70d01010b050030363111300f060355040a0c084f545720546573743121301f06035504030c184f5457205465737420436861696e20526f6f742031363130301e170d3230303130313030303030305a170d3430303130313030303030305a30343111300f060355040a0c084f54572054657374311f301d06035504030c164f5457205465737420436861696e204341203136313030820122300d06092a864886f70d01010105000382010f003082010a0282010100ab09b16d6013b248f6ba8ea2206c64cafcf3814b4788dbe641822010c3ef6feee8dba7280643c1fd3652a85c2e5973997b42ff2ac3d58a39de5f2341099a0eb28e6769027cfbd40f9169d310c1c6d10265722e50ddf72f94a03b5ed87a7146818f9e3b8075dc723928f9dadb8ceafc00a679b6bb7aef8eee7025bd6d306acb9b2ff13b94668b01ad76c7bfab355abab0b193e5b17bfa9630069eada7644e388cbbadebc06c74b6aaae065e5693d4bce5c0a9f891c9e9e4d38c4d1692a1e4ad244e89e69ce62c316faace36212f289e112bbece38104ffe49f3bb0f85fa79093f0737e1c740db8d66928136ef5e3f98a63da0e7d4bd71b0f7de41a0393e2db3530203010001a366306430120603551d130101ff040830060101ff020100300e0603551d0f0101ff040403020106301d0603551d0e04160414b8ccea6fa9147f979ea3b91b781c6da7cb98cf49301f0603551d2304183016801472801dff46b61a0432819b1815219f5fede98be1300d06092a864886f70d01010b05000382010100b8fdaf421e4b1ae35abafcf2df95c371b4c44dc287f0e30135b7870bfaf95b43cb33ca4f6c3468dad6e18bda932e065d2079e18f4454b2e634d63a6d855d44f5484612aeb66b53235d1480b484b598ccf20f796fd31d9e9dc163bf395eb6d6233348db14b3a570ffa978d2d8bfa385dcb603aa620378826b50b56a6e76ac278a208879eaf86f71e05abfedc7f073dd7dc1123b0baec72667fa484e0deda4e241b544e095d48726683702208a271620cb0e0163c446f9cbe5fc937f3aa9d79e277a25fce2d3245868ee89f8c236af14357d9cd32755e7fa31a62ee5285db694ef781923fd6c2759b0f64e7960786841488ac8e1d718321c51d96096ef2f0e2ac1
+named user delete ret=0 last=0x0
+open OTW1718 loc=0x10000 flags=0x4000 ret=0 last=0x2
+reg named-store-deleted open=2
+findchain sizes para=72
+findchain nokey-flags0 flags=0x0 type=1 found=0 callbacks=0 last=0x80092004
+findchain nokey #1 cn=client.otw.test err=0x10000 info=0x0 elements=2 end-in-store=1 indexes=85/85
+ chain cb=72 err=0x10000 info=0x0 chains=1 lower=0 freshness=0/0 createflags=0x0
+ simple cb=40 err=0x10000 info=0x0 elements=2 trustlist=0 freshness=0/0
+ element 0 cb=56 cn=client.otw.test err=0x0 info=0x102 rev=null issuance=0 app=1:1.3.6.1.5.5.7.3.2 ext=null
+ element 1 cb=56 cn=OTW Test Chain CA 1610 err=0x0 info=0x2 rev=null issuance=0 app=null ext=null
+findchain nokey #2 cn=OTW Test Chain CA 1610 err=0x10000 info=0x0 elements=1 end-in-store=1 indexes=85/85
+findchain nokey #3 cn=server.otw.test err=0x10000 info=0x0 elements=2 end-in-store=1 indexes=85/85
+findchain nokey flags=0x4000 type=1 found=3 callbacks=0 last=0x80092004
+findchain nokey-server #1 cn=OTW Test Chain CA 1610 err=0x10000 info=0x0 elements=1 end-in-store=1 indexes=85/85
+findchain nokey-server #2 cn=server.otw.test err=0x10000 info=0x0 elements=2 end-in-store=1 indexes=85/85
+findchain nokey-server flags=0x4000 type=1 found=2 callbacks=0 last=0x80092004
+findchain nokey-client #1 cn=client.otw.test err=0x10000 info=0x0 elements=2 end-in-store=1 indexes=85/85
+findchain nokey-client #2 cn=OTW Test Chain CA 1610 err=0x10000 info=0x0 elements=1 end-in-store=1 indexes=85/85
+findchain nokey-client flags=0x4000 type=1 found=2 callbacks=0 last=0x80092004
+findchain nokey-email #1 cn=OTW Test Chain CA 1610 err=0x10000 info=0x0 elements=1 end-in-store=1 indexes=85/85
+findchain nokey-email flags=0x4000 type=1 found=1 callbacks=0 last=0x80092004
+findchain nokey-issuer-root #1 cn=client.otw.test err=0x10000 info=0x0 elements=2 end-in-store=1 indexes=0/2
+findchain nokey-issuer-root #2 cn=OTW Test Chain CA 1610 err=0x10000 info=0x0 elements=1 end-in-store=1 indexes=0/1
+findchain nokey-issuer-root #3 cn=server.otw.test err=0x10000 info=0x0 elements=2 end-in-store=1 indexes=0/2
+findchain nokey-issuer-root flags=0x4000 type=1 found=3 callbacks=0 last=0x80092004
+findchain nokey-issuer-ca #1 cn=client.otw.test err=0x10000 info=0x0 elements=2 end-in-store=1 indexes=0/1
+findchain nokey-issuer-ca #2 cn=server.otw.test err=0x10000 info=0x0 elements=2 end-in-store=1 indexes=0/1
+findchain nokey-issuer-ca flags=0x4000 type=1 found=2 callbacks=0 last=0x80092004
+findchain nokey-issuer-server flags=0x4000 type=1 found=0 callbacks=0 last=0x80092004
+findchain nokey-issuer-server-root #1 cn=client.otw.test err=0x10000 info=0x0 elements=2 end-in-store=1 indexes=0/2
+findchain nokey-issuer-server-root #2 cn=OTW Test Chain CA 1610 err=0x10000 info=0x0 elements=1 end-in-store=1 indexes=0/1
+findchain nokey-issuer-server-root #3 cn=server.otw.test err=0x10000 info=0x0 elements=2 end-in-store=1 indexes=0/2
+findchain nokey-issuer-server-root flags=0x4000 type=1 found=3 callbacks=0 last=0x80092004
+ find-callback cn=client.otw.test arg=0
+ find-callback cn=OTW Test Chain CA 1610 arg=0
+ find-callback cn=server.otw.test arg=0
+findchain nokey-callback-false flags=0x4000 type=1 found=0 callbacks=3 last=0x80092004
+ find-callback cn=client.otw.test arg=1
+findchain nokey-callback-true #1 cn=client.otw.test err=0x10000 info=0x0 elements=2 end-in-store=1 indexes=85/85
+ find-callback cn=OTW Test Chain CA 1610 arg=1
+findchain nokey-callback-true #2 cn=OTW Test Chain CA 1610 err=0x10000 info=0x0 elements=1 end-in-store=1 indexes=85/85
+ find-callback cn=server.otw.test arg=1
+findchain nokey-callback-true #3 cn=server.otw.test err=0x10000 info=0x0 elements=2 end-in-store=1 indexes=85/85
+findchain nokey-callback-true flags=0x4000 type=1 found=3 callbacks=3 last=0x80092004
+findchain nokey-type2 flags=0x4000 type=2 found=0 callbacks=0 last=0x80070057
+findchain nokey-type0 flags=0x4000 type=0 found=0 callbacks=0 last=0x80070057
+findchain nokey-size4 flags=0x4000 type=1 found=0 callbacks=0 last=0x80070057
+findchain nokey-size-noindexes #1 cn=client.otw.test err=0x10000 info=0x0 elements=2 end-in-store=1 indexes=85/85
+findchain nokey-size-noindexes #2 cn=OTW Test Chain CA 1610 err=0x10000 info=0x0 elements=1 end-in-store=1 indexes=85/85
+findchain nokey-size-noindexes #3 cn=server.otw.test err=0x10000 info=0x0 elements=2 end-in-store=1 indexes=85/85
+findchain nokey-size-noindexes flags=0x4000 type=1 found=3 callbacks=0 last=0x80092004
+findchain null-para ret=0 last=0x80070057
+findchain encoding0 ret=1 last=0x80092004
+findchain prop ret=1
+findchain prop #1 cn=client.otw.test err=0x10000 info=0x0 elements=2 end-in-store=1 indexes=85/85
+findchain prop flags=0x0 type=1 found=1 callbacks=0 last=0x80092004
+findchain prop-compare flags=0x1 type=1 found=0 callbacks=0 last=0x80092004
+findchain prop-cache-only #1 cn=client.otw.test err=0x10000 info=0x0 elements=1 end-in-store=1 indexes=85/85
+findchain prop-cache-only flags=0x8000 type=1 found=1 callbacks=0 last=0x80092004
+findchain prop-cache-only-url #1 cn=client.otw.test err=0x10000 info=0x0 elements=2 end-in-store=1 indexes=85/85
+findchain prop-cache-only-url flags=0x4 type=1 found=1 callbacks=0 last=0x80092004
+findchain prop-local-machine #1 cn=client.otw.test err=0x10000 info=0x0 elements=2 end-in-store=1 indexes=85/85
+findchain prop-local-machine flags=0x8 type=1 found=1 callbacks=0 last=0x80092004
+findchain prop-spec-exchange #1 cn=client.otw.test err=0x10000 info=0x0 elements=2 end-in-store=1 indexes=85/85
+findchain prop-spec-exchange flags=0x0 type=1 found=1 callbacks=0 last=0x80092004
+findchain prop-spec-signature flags=0x0 type=1 found=0 callbacks=0 last=0x80092004
+findchain prop-client #1 cn=client.otw.test err=0x10000 info=0x0 elements=2 end-in-store=1 indexes=85/85
+findchain prop-client flags=0x0 type=1 found=1 callbacks=0 last=0x80092004
+findchain prop-server flags=0x0 type=1 found=0 callbacks=0 last=0x80092004
+findchain prop-issuer-root #1 cn=client.otw.test err=0x10000 info=0x0 elements=2 end-in-store=1 indexes=0/2
+findchain prop-issuer-root flags=0x0 type=1 found=1 callbacks=0 last=0x80092004
+findchain trusted-prop #1 cn=client.otw.test err=0x0 info=0x100 elements=3 end-in-store=1 indexes=85/85
+findchain trusted-prop flags=0x0 type=1 found=1 callbacks=0 last=0x80092004
+findchain trusted-nokey #1 cn=client.otw.test err=0x0 info=0x100 elements=3 end-in-store=1 indexes=0/2
+findchain trusted-nokey #2 cn=OTW Test Chain CA 1610 err=0x0 info=0x100 elements=2 end-in-store=1 indexes=0/1
+findchain trusted-nokey #3 cn=server.otw.test err=0x0 info=0x100 elements=3 end-in-store=1 indexes=0/2
+findchain trusted-nokey flags=0x4000 type=1 found=3 callbacks=0 last=0x80092004
+findchain self-sign ret=1 last=0x0
+findchain key #1 cn=otw1718 key err=0x20 info=0x100 elements=1 end-in-store=1 indexes=85/85
+findchain key flags=0x0 type=1 found=1 callbacks=0 last=0x80092004
+findchain key-compare #1 cn=otw1718 key err=0x20 info=0x100 elements=1 end-in-store=1 indexes=85/85
+findchain key-compare flags=0x1 type=1 found=1 callbacks=0 last=0x80092004
+findchain key-spec-signature #1 cn=otw1718 key err=0x20 info=0x100 elements=1 end-in-store=1 indexes=85/85
+findchain key-spec-signature flags=0x0 type=1 found=1 callbacks=0 last=0x80092004
+findchain key-spec-exchange flags=0x0 type=1 found=0 callbacks=0 last=0x80092004
+findchain key-client #1 cn=otw1718 key err=0x20 info=0x100 elements=1 end-in-store=1 indexes=85/85
+findchain key-client flags=0x0 type=1 found=1 callbacks=0 last=0x80092004
+findchain key-issuer-self #1 cn=otw1718 key err=0x20 info=0x100 elements=1 end-in-store=1 indexes=0/1
+findchain key-issuer-self flags=0x0 type=1 found=1 callbacks=0 last=0x80092004
+findchain self-sign keyspec=2 provtype=1 flags=0x0
+subject server ret=1 same=0 in-store=1 last=0xdead
+subject issuer-serial ret=1 last=0x0
+subject wrong-serial ret=0 last=0x80092004
+subject encoding0 ret=0 last=0x80092004
+subject encoding-both ret=1 last=0x0
+free crl-null ret=1 last=0xdead
+free ctl-null ret=1 last=0xdead
+msg pe size=2456 type=0 open=1 last=0x0
+ param type-before ret=1 size=4 last=0x0 dword=0
+ update ret=1 last=0x0
+ update-again ret=0 last=0x80091001
+ param type ret=1 size=4 last=0x0 dword=2
+ param content ret=1 size=107 last=0x0
+ param inner-type ret=1 size=22 last=0x0 text=1.3.6.1.4.1.311.2.1.4
+ param signers ret=1 size=4 last=0x0 dword=1
+ param signer-info ret=1 size=928 last=0x0
+ param signer-info-1 ret=0 size=0 last=0x80091008
+ param signer-cert-info ret=1 size=272 last=0x0
+ param certs ret=1 size=4 last=0x0 dword=2
+ param cert-0 ret=1 size=873 last=0x0
+ param cert-9 ret=0 size=0 last=0xdead
+ param crls ret=1 size=4 last=0x0 dword=0
+ param version ret=1 size=4 last=0x0 dword=1
+ param computed-hash ret=1 size=32 last=0x0
+ param encrypted-digest ret=1 size=256 last=0x0
+ param signer-hash-alg ret=1 size=48 last=0x0
+ param cms-signer-info ret=1 size=936 last=0x0
+ msg-store ret=1 count=2 last=0x0
+ close ret=1 last=0xdead
+msg pe-pieces size=2456 type=0 open=1 last=0x0
+ param type-before ret=1 size=4 last=0x0 dword=0
+ update first ret=0 last=0x80091001
+ param type-half ret=1 size=4 last=0x0 dword=0
+ param signers-half ret=0 size=0 last=0x80091004
+ update ret=0 last=0x8009310b
+ update-again ret=0 last=0x80091001
+ param type ret=1 size=4 last=0x0 dword=0
+ param content ret=0 size=0 last=0x80091004
+ param inner-type ret=0 size=0 last=0x80091004
+ param signers ret=0 size=0 last=0x80091004
+ param signer-info ret=0 size=0 last=0x80091004
+ param signer-info-1 ret=0 size=0 last=0x80091004
+ param signer-cert-info ret=0 size=0 last=0x80091004
+ param certs ret=0 size=0 last=0x80091004
+ param cert-0 ret=0 size=0 last=0x80091004
+ param cert-9 ret=0 size=0 last=0x80091004
+ param crls ret=0 size=0 last=0x80091004
+ param version ret=0 size=0 last=0x80091004
+ param computed-hash ret=0 size=0 last=0x80091004
+ param encrypted-digest ret=0 size=0 last=0x80091004
+ param signer-hash-alg ret=0 size=0 last=0x80091004
+ param cms-signer-info ret=0 size=0 last=0x80091004
+ msg-store ret=0 count=-1 last=0x80091004
+ close ret=1 last=0xdead
+msg pe-signed size=2456 type=2 open=1 last=0x0
+ param type-before ret=1 size=4 last=0x0 dword=2
+ update ret=0 last=0x8009310b
+ update-again ret=0 last=0x80091001
+ param type ret=1 size=4 last=0x0 dword=2
+ param content ret=0 size=0 last=0xd
+ param inner-type ret=0 size=0 last=0xd
+ param signers ret=0 size=0 last=0xd
+ param signer-info ret=0 size=0 last=0xd
+ param signer-info-1 ret=0 size=0 last=0xd
+ param signer-cert-info ret=0 size=0 last=0xd
+ param certs ret=0 size=0 last=0xd
+ param cert-0 ret=0 size=0 last=0xd
+ param cert-9 ret=0 size=0 last=0xd
+ param crls ret=0 size=0 last=0xd
+ param version ret=0 size=0 last=0xd
+ param computed-hash ret=0 size=0 last=0xd
+ param encrypted-digest ret=0 size=0 last=0xd
+ param signer-hash-alg ret=0 size=0 last=0xd
+ param cms-signer-info ret=0 size=0 last=0xd
+ msg-store ret=0 count=-1 last=0xd
+ close ret=1 last=0xdead
+msg pe-data size=2456 type=1 open=1 last=0x0
+ param type-before ret=1 size=4 last=0x0 dword=1
+ update ret=0 last=0x8009310b
+ update-again ret=0 last=0x80091001
+ param type ret=1 size=4 last=0x0 dword=1
+ param content ret=0 size=0 last=0xc0000005
+ param inner-type ret=0 size=0 last=0x80091004
+ param signers ret=0 size=0 last=0x80091004
+ param signer-info ret=0 size=0 last=0x80091004
+ param signer-info-1 ret=0 size=0 last=0x80091004
+ param signer-cert-info ret=0 size=0 last=0x80091004
+ param certs ret=0 size=0 last=0x80091004
+ param cert-0 ret=0 size=0 last=0x80091004
+ param cert-9 ret=0 size=0 last=0x80091004
+ param crls ret=0 size=0 last=0x80091004
+ param version ret=0 size=0 last=0x80091004
+ param computed-hash ret=0 size=0 last=0x80091004
+ param encrypted-digest ret=0 size=0 last=0x80091004
+ param signer-hash-alg ret=0 size=0 last=0x80091004
+ param cms-signer-info ret=0 size=0 last=0x80091004
+ msg-store ret=0 count=-1 last=0x80091004
+ close ret=1 last=0xdead
+msg pe-truncated size=1228 type=0 open=1 last=0x0
+ param type-before ret=1 size=4 last=0x0 dword=0
+ update ret=0 last=0x80093102
+ update-again ret=0 last=0x80091001
+ param type ret=1 size=4 last=0x0 dword=0
+ param content ret=0 size=0 last=0x80091004
+ param inner-type ret=0 size=0 last=0x80091004
+ param signers ret=0 size=0 last=0x80091004
+ param signer-info ret=0 size=0 last=0x80091004
+ param signer-info-1 ret=0 size=0 last=0x80091004
+ param signer-cert-info ret=0 size=0 last=0x80091004
+ param certs ret=0 size=0 last=0x80091004
+ param cert-0 ret=0 size=0 last=0x80091004
+ param cert-9 ret=0 size=0 last=0x80091004
+ param crls ret=0 size=0 last=0x80091004
+ param version ret=0 size=0 last=0x80091004
+ param computed-hash ret=0 size=0 last=0x80091004
+ param encrypted-digest ret=0 size=0 last=0x80091004
+ param signer-hash-alg ret=0 size=0 last=0x80091004
+ param cms-signer-info ret=0 size=0 last=0x80091004
+ msg-store ret=0 count=-1 last=0x80091004
+ close ret=1 last=0xdead
+msg pkcs7-store size=1760 type=0 open=1 last=0x0
+ param type-before ret=1 size=4 last=0x0 dword=0
+ update ret=1 last=0x0
+ update-again ret=0 last=0x80091001
+ param type ret=1 size=4 last=0x0 dword=2
+ param content ret=1 size=0 last=0x0
+ param inner-type ret=1 size=21 last=0x0 text=1.2.840.113549.1.7.1
+ param signers ret=1 size=4 last=0x0 dword=0
+ param signer-info ret=0 size=0 last=0x80091008
+ param signer-info-1 ret=0 size=0 last=0x80091008
+ param signer-cert-info ret=0 size=0 last=0x80091008
+ param certs ret=1 size=4 last=0x0 dword=2
+ param cert-0 ret=1 size=865 last=0x0
+ param cert-9 ret=0 size=0 last=0xdead
+ param crls ret=1 size=4 last=0x0 dword=0
+ param version ret=1 size=4 last=0x0 dword=1
+ param computed-hash ret=0 size=0 last=0x80091008
+ param encrypted-digest ret=0 size=0 last=0x80091008
+ param signer-hash-alg ret=0 size=0 last=0x80091008
+ param cms-signer-info ret=0 size=0 last=0x80091008
+ msg-store ret=1 count=2 last=0x0
+ close ret=1 last=0xdead
+msg junk size=4 type=0 open=1 last=0x0
+ param type-before ret=1 size=4 last=0x0 dword=0
+ update ret=0 last=0x80093102
+ update-again ret=0 last=0x80091001
+ param type ret=1 size=4 last=0x0 dword=0
+ param content ret=0 size=0 last=0x80091004
+ param inner-type ret=0 size=0 last=0x80091004
+ param signers ret=0 size=0 last=0x80091004
+ param signer-info ret=0 size=0 last=0x80091004
+ param signer-info-1 ret=0 size=0 last=0x80091004
+ param signer-cert-info ret=0 size=0 last=0x80091004
+ param certs ret=0 size=0 last=0x80091004
+ param cert-0 ret=0 size=0 last=0x80091004
+ param cert-9 ret=0 size=0 last=0x80091004
+ param crls ret=0 size=0 last=0x80091004
+ param version ret=0 size=0 last=0x80091004
+ param computed-hash ret=0 size=0 last=0x80091004
+ param encrypted-digest ret=0 size=0 last=0x80091004
+ param signer-hash-alg ret=0 size=0 last=0x80091004
+ param cms-signer-info ret=0 size=0 last=0x80091004
+ msg-store ret=0 count=-1 last=0x80091004
+ close ret=1 last=0xdead
+msg empty size=0 type=0 open=1 last=0x0
+ param type-before ret=1 size=4 last=0x0 dword=0
+ update ret=0 last=0x80093102
+ update-again ret=0 last=0x80091001
+ param type ret=1 size=4 last=0x0 dword=0
+ param content ret=0 size=0 last=0x80091004
+ param inner-type ret=0 size=0 last=0x80091004
+ param signers ret=0 size=0 last=0x80091004
+ param signer-info ret=0 size=0 last=0x80091004
+ param signer-info-1 ret=0 size=0 last=0x80091004
+ param signer-cert-info ret=0 size=0 last=0x80091004
+ param certs ret=0 size=0 last=0x80091004
+ param cert-0 ret=0 size=0 last=0x80091004
+ param cert-9 ret=0 size=0 last=0x80091004
+ param crls ret=0 size=0 last=0x80091004
+ param version ret=0 size=0 last=0x80091004
+ param computed-hash ret=0 size=0 last=0x80091004
+ param encrypted-digest ret=0 size=0 last=0x80091004
+ param signer-hash-alg ret=0 size=0 last=0x80091004
+ param cms-signer-info ret=0 size=0 last=0x80091004
+ msg-store ret=0 count=-1 last=0x80091004
+ close ret=1 last=0xdead
+msg open-encoding0 ret=0 last=0x80070057
+msg open-x509-only ret=0 last=0x80070057

@@ -1,0 +1,148 @@
+pchain server leaf=server extra=ca trusted=1 err=0x0 elements=3
+ policy authenticode flags=0x0 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy authenticode flags=0x10 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy authenticode flags=0x20 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy authenticode-ts flags=0x0 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy basic flags=0x0 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy basic flags=0x80000000 ret=1 err=0x80096019 chain=0 elem=0 last=0x0
+ policy basic flags=0x40000000 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy basic flags=0xc0000000 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy ntauth flags=0x0 ret=1 err=0x800b0112 chain=0 elem=1 last=0x80092004
+ policy msroot flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy ev flags=0x0 ret=1 err=0x800b0110 chain=0 elem=0 last=0x80092004
+pchain server-untrusted leaf=server extra=ca,root trusted=0 err=0x20 elements=3
+ policy authenticode flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy authenticode flags=0x10 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy authenticode flags=0x20 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy authenticode-ts flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy basic flags=0x0 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy basic flags=0x80000000 ret=1 err=0x80096019 chain=0 elem=0 last=0x0
+ policy basic flags=0x40000000 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy basic flags=0xc0000000 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy ntauth flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy msroot flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy ev flags=0x0 ret=1 err=0x800b0110 chain=0 elem=0 last=0x0
+pchain server-partial leaf=server extra= trusted=0 err=0x10000 elements=1
+ policy authenticode flags=0x0 ret=1 err=0x800b010a chain=0 elem=-1 last=0x0
+ policy authenticode flags=0x10 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy authenticode flags=0x20 ret=1 err=0x800b010a chain=0 elem=-1 last=0x0
+ policy authenticode-ts flags=0x0 ret=1 err=0x800b010a chain=0 elem=-1 last=0x0
+ policy basic flags=0x0 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy basic flags=0x80000000 ret=1 err=0x80096019 chain=0 elem=0 last=0x0
+ policy basic flags=0x40000000 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy basic flags=0xc0000000 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy ntauth flags=0x0 ret=1 err=0x800b010a chain=0 elem=-1 last=0x0
+ policy msroot flags=0x0 ret=1 err=0x800b0109 chain=0 elem=0 last=0x0
+ policy ev flags=0x0 ret=1 err=0x800b0110 chain=0 elem=0 last=0x0
+pchain ca leaf=ca extra= trusted=1 err=0x0 elements=2
+ policy authenticode flags=0x0 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy authenticode flags=0x10 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy authenticode flags=0x20 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy authenticode-ts flags=0x0 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy basic flags=0x0 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy basic flags=0x80000000 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy basic flags=0x40000000 ret=1 err=0x80096019 chain=0 elem=0 last=0x0
+ policy basic flags=0xc0000000 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy ntauth flags=0x0 ret=1 err=0x800b0112 chain=0 elem=1 last=0x80092004
+ policy msroot flags=0x0 ret=1 err=0x800b0109 chain=0 elem=1 last=0x0
+ policy ev flags=0x0 ret=1 err=0x800b0110 chain=0 elem=0 last=0x80092004
+pchain root leaf=root extra= trusted=1 err=0x0 elements=1
+ policy authenticode flags=0x0 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy authenticode flags=0x10 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy authenticode flags=0x20 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy authenticode-ts flags=0x0 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy basic flags=0x0 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy basic flags=0x80000000 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy basic flags=0x40000000 ret=1 err=0x80096019 chain=0 elem=0 last=0x0
+ policy basic flags=0xc0000000 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy ntauth flags=0x0 ret=1 err=0x800b0112 chain=-1 elem=-1 last=0x0
+ policy msroot flags=0x0 ret=1 err=0x800b0109 chain=0 elem=0 last=0x0
+ policy ev flags=0x0 ret=1 err=0x800b0110 chain=0 elem=0 last=0x0
+pchain client leaf=client extra=ca trusted=1 err=0x0 elements=3
+ policy authenticode flags=0x0 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy authenticode flags=0x10 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy authenticode flags=0x20 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy authenticode-ts flags=0x0 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy basic flags=0x0 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy basic flags=0x80000000 ret=1 err=0x80096019 chain=0 elem=0 last=0x0
+ policy basic flags=0x40000000 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy basic flags=0xc0000000 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy ntauth flags=0x0 ret=1 err=0x800b0112 chain=0 elem=1 last=0x80092004
+ policy msroot flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy ev flags=0x0 ret=1 err=0x800b0110 chain=0 elem=0 last=0x80092004
+pchain expired leaf=expired extra=ca trusted=1 err=0x1 elements=3
+ policy authenticode flags=0x0 ret=1 err=0x800b0101 chain=0 elem=0 last=0x0
+ policy authenticode flags=0x10 ret=1 err=0x800b0101 chain=0 elem=0 last=0x0
+ policy authenticode flags=0x20 ret=1 err=0x800b0101 chain=0 elem=0 last=0x0
+ policy authenticode-ts flags=0x0 ret=1 err=0x800b0101 chain=0 elem=0 last=0x0
+ policy basic flags=0x0 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy basic flags=0x80000000 ret=1 err=0x80096019 chain=0 elem=0 last=0x0
+ policy basic flags=0x40000000 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy basic flags=0xc0000000 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy ntauth flags=0x0 ret=1 err=0x800b0101 chain=0 elem=0 last=0x0
+ policy msroot flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy ev flags=0x0 ret=1 err=0x800b0110 chain=0 elem=0 last=0x80092004
+pchain badsig leaf=badsig extra=ca trusted=1 err=0x8 elements=3
+ policy authenticode flags=0x0 ret=1 err=0x80096004 chain=0 elem=0 last=0x0
+ policy authenticode flags=0x10 ret=1 err=0x80096004 chain=0 elem=0 last=0x0
+ policy authenticode flags=0x20 ret=1 err=0x80096004 chain=0 elem=0 last=0x0
+ policy authenticode-ts flags=0x0 ret=1 err=0x80096004 chain=0 elem=0 last=0x0
+ policy basic flags=0x0 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy basic flags=0x80000000 ret=1 err=0x80096019 chain=0 elem=0 last=0x0
+ policy basic flags=0x40000000 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy basic flags=0xc0000000 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy ntauth flags=0x0 ret=1 err=0x80096004 chain=0 elem=0 last=0x0
+ policy msroot flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy ev flags=0x0 ret=1 err=0x800b0110 chain=0 elem=0 last=0x80092004
+pchain self leaf=self extra= trusted=0 err=0x20 elements=1
+ policy authenticode flags=0x0 ret=1 err=0x800b0109 chain=0 elem=0 last=0x0
+ policy authenticode flags=0x10 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy authenticode flags=0x20 ret=1 err=0x800b0109 chain=0 elem=0 last=0x0
+ policy authenticode-ts flags=0x0 ret=1 err=0x800b0109 chain=0 elem=0 last=0x0
+ policy basic flags=0x0 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy basic flags=0x80000000 ret=1 err=0x80096019 chain=0 elem=0 last=0x0
+ policy basic flags=0x40000000 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy basic flags=0xc0000000 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy ntauth flags=0x0 ret=1 err=0x800b0109 chain=0 elem=0 last=0x0
+ policy msroot flags=0x0 ret=1 err=0x800b0109 chain=0 elem=0 last=0x0
+ policy ev flags=0x0 ret=1 err=0x800b0110 chain=0 elem=0 last=0x0
+pchain noeku leaf=noeku extra=ca trusted=1 err=0x0 elements=3
+ policy authenticode flags=0x0 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy authenticode flags=0x10 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy authenticode flags=0x20 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy authenticode-ts flags=0x0 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy basic flags=0x0 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy basic flags=0x80000000 ret=1 err=0x80096019 chain=0 elem=0 last=0x0
+ policy basic flags=0x40000000 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy basic flags=0xc0000000 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy ntauth flags=0x0 ret=1 err=0x800b0112 chain=0 elem=1 last=0x80092004
+ policy msroot flags=0x0 ret=1 err=0x800b0109 chain=0 elem=2 last=0x0
+ policy ev flags=0x0 ret=1 err=0x800b0110 chain=0 elem=0 last=0x80092004
+open Root loc=0x10000 flags=0x0 ret=1 last=0x0
+ dialog seen ours=1 after=200ms
+ dialog-child class=Button id=6 text-length=4
+ dialog-child class=Button id=7 text-length=3
+ dialog-child class=Static id=20 text-length=0
+ dialog-child class=Static id=65535 text-length=159
+ dialog answered yes button=1
+user add ended=1 ret=1 last=0x0
+r-chain user-added leaf=server extra=ca ret=1 err=0x0 info=0x100 elements=3 [server.otw.test err=0x0 info=0x102] [OTW Test Chain CA 1610 err=0x0 info=0x102] [OTW Test Chain Root 1610 err=0x0 info=0x10a]
+ policy base flags=0x0 ret=1 err=0x0 chain=-1 elem=-1 last=0x0
+ policy ssl host=server.otw.test auth=2 checks=0x0 flags=0x0 ret=1 err=0x0 chain=-1 elem=-1 last=0x2
+open Root loc=0x20000 flags=0x0 ret=1 last=0x0
+user sees machine=0
+reg user-root-cert open=0 subkeys=0 values=1
+ value Blob type=3 1073 5c0000000100000004000000000800006b00000001000000200000008c9570204a7ebd674d0ce455bfe4d25269054642cd6f3f5f9a461d5b9d4c965f0f0000000100000020000000f1c65822feef55d212964d7e36a94dd43cf6394c30b42c8ec3cda6c61863309c0300000001000000140000003556a0e007d412c5aeb43fb0050912c524cb2d7f14000000010000001400000072801dff46b61a0432819b1815219f5fede98be1190000000100000010000000dd50f8e03b752c5119fa2ac063c15a2a2000000001000000610300003082035d30820245a00302010202142a22379432dc43da068558d010326fe8cde359dd300d06092a864886f70d01010b050030363111300f060355040a0c084f545720546573743121301f06035504030c184f5457205465737420436861696e20526f6f742031363130301e170d3230303130313030303030305a170d3435303130313030303030305a30363111300f060355040a0c084f545720546573743121301f06035504030c184f5457205465737420436861696e20526f6f74203136313030820122300d06092a864886f70d01010105000382010f003082010a0282010100df36902f5d0e826662655b6d8b2318fdea5807b4e1f768d61e8b48d513fc614cde67e63d4fa42b79f7e342cd1ee154c5248756d550224dbea8463c7459c03ab5336ac981ff566b6d6eb3dc2d28b6407b7a3788894222f46085799b7ba8a09ea38b5d73503d8bea5657410f84d76718113c31bf878f6747ed122ba04ec6510490a96e0414f64f58097247dd3edf9c30759e9937b95eb4721c5e2d808ecfae6a99634929075e9fb99d98ca0d498e01b2a154d196d961c1dba2c417039c95f3c9672b7b42d3770363381294447db27f7e86c63f4b43e8653dacdf82186282624a1e8e00e5f4963ccab01fd2309866e1321aa624773a11149df0884fec36c884a1df0203010001a3633061301f0603551d2304183016801472801dff46b61a0432819b1815219f5fede98be1300f0603551d130101ff040530030101ff300e0603551d0f0101ff040403020106301d0603551d0e0416041472801dff46b61a0432819b1815219f5fede98be1300d06092a864886f70d01010b05000382010100cd18b0610d0ba105a634951abec767b0d31ec70c037de82bf5d80e4dc802f1d13275a2d56fd2be9a5f5cfa098e145af3ce02e534d3dab4077db9c85f873c46ae457d71ec05ea4b47e099b564cccc50973cee2649535e1c0a28a28a5653bf801510239e8e7b094591b47e1e5e6510616151e0d3b9622d6ef470c699784f859e60e05bb13bee6ef84a4a8ec2764dbd249c40d3a80addbe5b08724801e42d8b873a1c1afa442fb954a3f97e55514a2c037e32ca2e95f74438d5e1177eadc2979afdb0546e04572c9a7080a23c11df3b2380fda8ec5c97344771e22dc2634b0123db67869f0ea8be2650d3a090bf6eeee3775a278d40d3847595ac84c3af3a50cfcb
+reg user-protected-roots open=0 subkeys=0 values=1
+ value Certificates type=3 44 1800000001000000a094ce6cfa92dd0101000000180000003556a0e007d412c5aeb43fb0050912c524cb2d7f
+ dialog seen ours=1 after=200ms
+ dialog-child class=Button id=6 text-length=4
+ dialog-child class=Button id=7 text-length=3
+ dialog-child class=Static id=20 text-length=0
+ dialog-child class=Static id=65535 text-length=159
+ dialog answered yes button=1
+user delete ended=1 ret=1 last=0x0
+r-chain user-deleted leaf=server extra=ca ret=1 err=0x10000 info=0x0 elements=2 [server.otw.test err=0x0 info=0x102] [OTW Test Chain CA 1610 err=0x0 info=0x2]
+ policy base flags=0x0 ret=1 err=0x800b010a chain=0 elem=-1 last=0x0
+ policy ssl host=server.otw.test auth=2 checks=0x0 flags=0x0 ret=1 err=0x800b0109 chain=0 elem=-1 last=0x0
+done
