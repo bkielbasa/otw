@@ -1,0 +1,1357 @@
+MDICLIENT class: found (atom) style 00000000 background d cbWndExtra 16 icon 0 cursor arrow
+COLOR_APPWORKSPACE+1 = 13, sysmetrics cxframe 4 cyframe 4 cycaption 23 cxsize 36 cysize 22 cxmenusize 19 cymenusize 19 cymenu 20 cxicon 32 cxminimized 160 cyminimized 28 cxminspacing 160 cyminspacing 28 arrange 8 padded 4
+step create the frame
+  msg 0 ?Mdi1057Frame WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  ret 0 ?Mdi1057Frame WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  msg 0 ?Mdi1057Frame WM_NCCREATE 100,100 600x400 style 02CF0000 ex 00000100
+  msg 0 ?Mdi1057Frame WM_NCCALCSIZE 0
+  msg 0 ?Mdi1057Frame WM_CREATE 100,100 600x400 style 02CF0000 ex 00000100
+  msg 1 frame WM_PARENTNOTIFY 0001 ?MDIClient
+  frame 1 client 1, the client's id 0CAC ex 00000200
+step show the frame
+  msg 0 frame WM_SHOWWINDOW 1 0
+  msg 0 frame WM_WINDOWPOSCHANGING 0,0 0x0 flags 0043
+  msg 0 frame WM_WINDOWPOSCHANGING 0,0 0x0 flags 0003
+  msg 0 frame WM_ACTIVATEAPP 1 0
+  msg 0 frame WM_NCACTIVATE 1
+  msg 1 client WM_NCACTIVATE 1
+  ret 1 client WM_NCACTIVATE 1
+  ret 0 frame WM_NCACTIVATE 1
+  msg 0 frame WM_ACTIVATE 1 0
+  msg 1 frame WM_SETFOCUS 0
+  msg 2 frame WM_KILLFOCUS client
+  msg 2 client WM_SETFOCUS frame
+  msg 0 frame WM_WINDOWPOSCHANGED 100,100 600x400 flags 10001843
+  msg 0 frame WM_SIZE 0 584,341
+  msg 1 client WM_WINDOWPOSCHANGING 0,0 584x341 flags 0014
+  msg 1 client WM_NCCALCSIZE 1
+  msg 1 client WM_WINDOWPOSCHANGED 0,0 584x341 flags 0016
+  msg 2 client WM_MOVE 0 2,2
+  msg 2 client WM_SIZE 0 580,337
+  msg 0 frame WM_MOVE 0 108,151
+  msg 0 client 0x003F
+  msg 0 frame WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  ret 0 frame WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+ after show the frame:
+  active 0 maximized 0 focus client foreground frame frame "Frame"
+  client at 0,0 584x341 client area 580x337 style 52000000 frame client 584x341
+  bar: 2 items
+   0: type 0000 state 0000 id (menu) bitmap 0 sub yes data 0 "&File"
+   1: type 0000 state 0000 id (menu) bitmap 0 sub window data 0 "&Window"
+  window menu: 2 items
+   0: type 0000 state 0000 id 0064 bitmap 0 sub no data 0 "&Tile"
+   1: type 0000 state 0000 id 0065 bitmap 0 sub no data 0 "&Cascade"
+  msg 0 client WM_MDICREATE
+  msg 1 ?Mdi1057Child WM_GETMINMAXINFO max 596x353 at -8,-8 track 136x39 to 1044x788
+  ret 1 ?Mdi1057Child WM_GETMINMAXINFO max 596x376 at -8,-31 track 136x39 to 1044x788
+  msg 1 childA WM_NCCREATE 0,0 476x233 style 54CF0000 ex 00000140 mdics "A" -2147483648,-2147483648 -2147483648x-2147483648 style 00000000 lparam 0
+  msg 1 childA WM_NCCALCSIZE 0
+  msg 1 childA WM_CREATE 0,0 476x233 style 54CF0000 ex 00000140 mdics "A" -2147483648,-2147483648 -2147483648x-2147483648 style 00000000 lparam 0
+  msg 2 childA WM_PARENTNOTIFY 0001 ?Edit
+  msg 1 childA WM_SIZE 0 460,194
+  msg 1 childA WM_MOVE 0 8,31
+  msg 1 client WM_PARENTNOTIFY 0001 childA
+  msg 1 childA WM_SHOWWINDOW 1 0
+  msg 1 childA WM_WINDOWPOSCHANGING 0,0 0x0 flags 0057
+  msg 2 client WM_MDIGETACTIVE
+  ret 2 client WM_MDIGETACTIVE 0
+  msg 1 childA WM_WINDOWPOSCHANGED 0,0 476x233 flags 1857
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE 0
+  msg 1 childA WM_NCCALCSIZE 1
+  msg 2 client WM_MDIGETACTIVE
+  ret 2 client WM_MDIGETACTIVE 0
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE 0
+  msg 1 client WM_MDIREFRESHMENU
+  ret 1 client WM_MDIREFRESHMENU (handle)
+  msg 1 childA WM_WINDOWPOSCHANGING 0,0 0x0 flags 0043
+  msg 1 childA WM_CHILDACTIVATE 0 0
+  msg 2 childA WM_WINDOWPOSCHANGING 0,0 0x0 flags 0013
+  msg 2 childA WM_NCACTIVATE 1
+  msg 3 client WM_MDIGETACTIVE
+  ret 3 client WM_MDIGETACTIVE (handle)
+  ret 2 childA WM_NCACTIVATE 1
+  msg 2 client WM_SETFOCUS client
+  msg 3 client WM_KILLFOCUS childA
+  msg 3 childA WM_SETFOCUS client
+  msg 2 childA WM_MDIACTIVATE 0 childA
+  ret 2 childA WM_MDIACTIVATE 0
+  ret 1 childA WM_CHILDACTIVATE 0
+  msg 0 client WM_MDICREATE
+  msg 1 ?Mdi1057Child WM_GETMINMAXINFO max 596x353 at -8,-8 track 136x39 to 1044x788
+  ret 1 ?Mdi1057Child WM_GETMINMAXINFO max 596x376 at -8,-31 track 136x39 to 1044x788
+  msg 1 childB WM_NCCREATE 26,26 476x233 style 54CF0000 ex 00000140 mdics "B" -2147483648,-2147483648 -2147483648x-2147483648 style 00000000 lparam 0
+  msg 1 childB WM_NCCALCSIZE 0
+  msg 1 childB WM_CREATE 26,26 476x233 style 54CF0000 ex 00000140 mdics "B" -2147483648,-2147483648 -2147483648x-2147483648 style 00000000 lparam 0
+  msg 2 childB WM_PARENTNOTIFY 0001 ?Edit
+  msg 1 childB WM_SIZE 0 460,194
+  msg 1 childB WM_MOVE 0 34,57
+  msg 1 client WM_PARENTNOTIFY 0001 childB
+  msg 1 childB WM_SHOWWINDOW 1 0
+  msg 1 childB WM_WINDOWPOSCHANGING 0,0 0x0 flags 0057
+  msg 2 client WM_MDIGETACTIVE
+  ret 2 client WM_MDIGETACTIVE (handle)
+  msg 1 childB WM_WINDOWPOSCHANGED 26,26 476x233 flags 1857
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 1 childB WM_NCCALCSIZE 1
+  msg 2 client WM_MDIGETACTIVE
+  ret 2 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIREFRESHMENU
+  ret 1 client WM_MDIREFRESHMENU (handle)
+  msg 1 childB WM_WINDOWPOSCHANGING 0,0 0x0 flags 0043
+  msg 1 childB WM_CHILDACTIVATE 0 0
+  msg 2 childA WM_NCACTIVATE 0
+  msg 3 client WM_MDIGETACTIVE
+  ret 3 client WM_MDIGETACTIVE (handle)
+  ret 2 childA WM_NCACTIVATE 1
+  msg 2 childA WM_MDIACTIVATE childA childB
+  ret 2 childA WM_MDIACTIVATE 0
+  msg 2 childB WM_WINDOWPOSCHANGING 0,0 0x0 flags 0013
+  msg 2 childB WM_NCACTIVATE 1
+  msg 3 client WM_MDIGETACTIVE
+  ret 3 client WM_MDIGETACTIVE (handle)
+  ret 2 childB WM_NCACTIVATE 1
+  msg 2 childA WM_KILLFOCUS client
+  msg 2 client WM_SETFOCUS childA
+  msg 3 client WM_KILLFOCUS childB
+  msg 3 childB WM_SETFOCUS client
+  msg 2 childB WM_MDIACTIVATE childA childB
+  ret 2 childB WM_MDIACTIVATE 0
+  ret 1 childB WM_CHILDACTIVATE 0
+  msg 2 client WM_MDIGETACTIVE
+  ret 2 client WM_MDIGETACTIVE (handle)
+  msg 1 childB WM_WINDOWPOSCHANGED 26,26 476x233 flags 1803
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 0 client WM_MDICREATE
+  msg 1 ?Mdi1057Child WM_GETMINMAXINFO max 596x353 at -8,-8 track 136x39 to 1044x788
+  ret 1 ?Mdi1057Child WM_GETMINMAXINFO max 596x376 at -8,-31 track 136x39 to 1044x788
+  msg 1 childC WM_NCCREATE 52,52 476x233 style 54CF0000 ex 00000140 mdics "C" -2147483648,-2147483648 -2147483648x-2147483648 style 00000000 lparam 0
+  msg 1 childC WM_NCCALCSIZE 0
+  msg 1 childC WM_CREATE 52,52 476x233 style 54CF0000 ex 00000140 mdics "C" -2147483648,-2147483648 -2147483648x-2147483648 style 00000000 lparam 0
+  msg 2 childC WM_PARENTNOTIFY 0001 ?Edit
+  msg 1 childC WM_SIZE 0 460,194
+  msg 1 childC WM_MOVE 0 60,83
+  msg 1 client WM_PARENTNOTIFY 0001 childC
+  msg 1 childC WM_SHOWWINDOW 1 0
+  msg 1 childC WM_WINDOWPOSCHANGING 0,0 0x0 flags 0057
+  msg 2 client WM_MDIGETACTIVE
+  ret 2 client WM_MDIGETACTIVE (handle)
+  msg 1 childC WM_WINDOWPOSCHANGED 52,52 476x233 flags 1857
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 1 childC WM_NCCALCSIZE 1
+  msg 2 client WM_MDIGETACTIVE
+  ret 2 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIREFRESHMENU
+  ret 1 client WM_MDIREFRESHMENU (handle)
+  msg 1 childC WM_WINDOWPOSCHANGING 0,0 0x0 flags 0043
+  msg 1 childC WM_CHILDACTIVATE 0 0
+  msg 2 childB WM_NCACTIVATE 0
+  msg 3 client WM_MDIGETACTIVE
+  ret 3 client WM_MDIGETACTIVE (handle)
+  ret 2 childB WM_NCACTIVATE 1
+  msg 2 childB WM_MDIACTIVATE childB childC
+  ret 2 childB WM_MDIACTIVATE 0
+  msg 2 childC WM_WINDOWPOSCHANGING 0,0 0x0 flags 0013
+  msg 2 childC WM_NCACTIVATE 1
+  msg 3 client WM_MDIGETACTIVE
+  ret 3 client WM_MDIGETACTIVE (handle)
+  ret 2 childC WM_NCACTIVATE 1
+  msg 2 childB WM_KILLFOCUS client
+  msg 2 client WM_SETFOCUS childB
+  msg 3 client WM_KILLFOCUS childC
+  msg 3 childC WM_SETFOCUS client
+  msg 2 childC WM_MDIACTIVATE childB childC
+  ret 2 childC WM_MDIACTIVATE 0
+  ret 1 childC WM_CHILDACTIVATE 0
+  msg 2 client WM_MDIGETACTIVE
+  ret 2 client WM_MDIGETACTIVE (handle)
+  msg 1 childC WM_WINDOWPOSCHANGED 52,52 476x233 flags 1803
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+ after three children:
+  childA: 0,0 476x233 client 460x194 style 54CF0000 ex 00000140 id FF00 visible 1 "A"
+  childB: 26,26 476x233 client 460x194 style 54CF0000 ex 00000140 id FF01 visible 1 "B"
+  childC: 52,52 476x233 client 460x194 style 54CF0000 ex 00000140 id FF02 visible 1 "C"
+  active childC maximized 0 focus childC foreground frame frame "Frame"
+  client at 0,0 584x341 client area 580x337 style 52000000 frame client 584x341
+  bar: 2 items
+   0: type 0000 state 0000 id (menu) bitmap 0 sub yes data 0 "&File"
+   1: type 0000 state 0000 id (menu) bitmap 0 sub window data 0 "&Window"
+  window menu: 6 items
+   0: type 0000 state 0000 id 0064 bitmap 0 sub no data 0 "&Tile"
+   1: type 0000 state 0000 id 0065 bitmap 0 sub no data 0 "&Cascade"
+   2: type 0800 state 0003 id 0000 bitmap 0 sub no data 0 ""
+   3: type 0000 state 0000 id FF00 bitmap 0 sub no data 0 "&1 A"
+   4: type 0000 state 0000 id FF01 bitmap 0 sub no data 0 "&2 B"
+   5: type 0000 state 0008 id FF02 bitmap 0 sub no data 0 "&3 C"
+  framesys: 7 items
+   0: type 0000 state 0000 id F120 bitmap 9 sub no data 0 "&Restore"
+   1: type 0000 state 0000 id F010 bitmap 0 sub no data 0 "&Move"
+   2: type 0000 state 0000 id F000 bitmap 0 sub no data 0 "&Size"
+   3: type 0000 state 0000 id F020 bitmap b sub no data 0 "Mi&nimize"
+   4: type 0000 state 0000 id F030 bitmap a sub no data 0 "Ma&ximize"
+   5: type 0800 state 0003 id 0000 bitmap 0 sub no data 0 ""
+   6: type 0000 state 0000 id F060 bitmap 8 sub no data 0 "&Close	Alt+F4"
+  sysC: 9 items
+   0: type 0000 state 0000 id F120 bitmap 9 sub no data 0 "&Restore"
+   1: type 0000 state 0000 id F010 bitmap 0 sub no data 0 "&Move"
+   2: type 0000 state 0000 id F000 bitmap 0 sub no data 0 "&Size"
+   3: type 0000 state 0001 id F020 bitmap b sub no data 0 "Mi&nimize"
+   4: type 0000 state 0000 id F030 bitmap a sub no data 0 "Ma&ximize"
+   5: type 0800 state 0003 id 0000 bitmap 0 sub no data 0 ""
+   6: type 0000 state 0000 id F060 bitmap 8 sub no data 0 "&Close	Ctrl+F4"
+   7: type 0800 state 0003 id 0000 bitmap 0 sub no data 0 ""
+   8: type 0000 state 0000 id F040 bitmap 0 sub no data 0 "Nex&t	Ctrl+F6"
+step not maximized: Alt+-, Right, Right, Left, Left, Left, Escape x3
+  key Alt+-
+  msg 0 childC WM_SYSKEYDOWN 12 20000001
+  msg 0 childC WM_SYSKEYDOWN bd 20000001
+  msg 0 childC WM_SYSCHAR 2d 20000001
+  msg 1 childC WM_SYSCOMMAND f100 2d
+  msg 2 childC WM_ENTERMENULOOP 0 0
+  msg 3 client WM_MDIGETACTIVE
+  ret 3 client WM_MDIGETACTIVE (handle)
+  msg 3 client WM_MDIGETACTIVE
+  ret 3 client WM_MDIGETACTIVE (handle)
+  msg 2 childC WM_INITMENU ?menu1/FFFFFFFF
+  msg 2 childC WM_MENUSELECT 0000 2090 ?menu1/FFFFFFFF
+  msg 2 childC WM_INITMENUPOPUP sysC 0 1
+  msg 2 childC WM_MENUSELECT F120 2083 sysC
+  key Right
+  msg 2 childC WM_NEXTMENU 27 in sysC
+  ret 2 childC WM_NEXTMENU 1 next bar frame
+  msg 2 childC WM_UNINITMENUPOPUP sysC
+  msg 2 childC WM_MENUSELECT 0000 2090 ?menu1/FFFFFFFF
+  msg 2 childC WM_CAPTURECHANGED
+  msg 2 frame WM_MENUSELECT 0000 0090 bar
+  msg 2 frame WM_INITMENUPOPUP file 0 0
+  msg 2 frame WM_MENUSELECT 000A 0080 file
+  key Right
+  msg 2 frame WM_UNINITMENUPOPUP file
+  msg 2 frame WM_MENUSELECT 0000 0090 bar
+  msg 2 frame WM_MENUSELECT 0001 0090 bar
+  msg 2 frame WM_INITMENUPOPUP window 1 0
+  msg 2 frame WM_MENUSELECT 0064 0080 window
+  key Left
+  msg 2 frame WM_UNINITMENUPOPUP window
+  msg 2 frame WM_MENUSELECT 0001 0090 bar
+  msg 2 frame WM_MENUSELECT 0000 0090 bar
+  msg 2 frame WM_INITMENUPOPUP file 0 0
+  msg 2 frame WM_MENUSELECT 000A 0080 file
+  key Left
+  msg 2 frame WM_NEXTMENU 25 in bar
+  ret 2 frame WM_NEXTMENU 1 next sysC childC
+  msg 2 frame WM_UNINITMENUPOPUP file
+  msg 2 frame WM_MENUSELECT 0000 0090 bar
+  msg 2 frame WM_CAPTURECHANGED
+  msg 2 childC WM_MENUSELECT 0000 2090 ?menu1/FFFFFFFF
+  msg 2 childC WM_INITMENUPOPUP sysC 0 1
+  msg 2 childC WM_MENUSELECT F120 2083 sysC
+  key Left
+  msg 2 childC WM_NEXTMENU 25 in sysC
+  ret 2 childC WM_NEXTMENU 1 next framesys frame
+  msg 2 childC WM_UNINITMENUPOPUP sysC
+  msg 2 childC WM_MENUSELECT 0000 2090 ?menu1/FFFFFFFF
+  msg 2 childC WM_CAPTURECHANGED
+  msg 2 frame WM_MENUSELECT 0000 2090 ?menu1/FFFFFFFF
+  msg 2 frame WM_INITMENUPOPUP framesys 0 1
+  msg 2 frame WM_MENUSELECT F120 2080 framesys
+  key Escape
+  msg 2 frame WM_UNINITMENUPOPUP framesys
+  msg 2 frame WM_MENUSELECT 0000 2090 ?menu1/FFFFFFFF
+  key Escape
+  msg 2 frame WM_CAPTURECHANGED
+  msg 2 frame WM_MENUSELECT 0000 FFFF 0
+  msg 2 frame WM_EXITMENULOOP 0 0
+  ret 1 childC WM_SYSCOMMAND 0
+  msg 0 childC WM_KEYUP 1b c0000001
+  key Escape
+  msg 0 childC WM_KEYDOWN 1b 1
+  msg 0 childC WM_CHAR 1b 1
+  msg 0 childC WM_KEYUP 1b c0000001
+ after not maximized: Alt+-, Right, Right, Left, Left, Left, Escape x3:
+  childA: 0,0 476x233 client 460x194 style 54CF0000 ex 00000140 id FF00 visible 1 "A"
+  childB: 26,26 476x233 client 460x194 style 54CF0000 ex 00000140 id FF01 visible 1 "B"
+  childC: 52,52 476x233 client 460x194 style 54CF0000 ex 00000140 id FF02 visible 1 "C"
+  active childC maximized 0 focus childC foreground frame frame "Frame"
+  client at 0,0 584x341 client area 580x337 style 52000000 frame client 584x341
+  bar: 2 items
+   0: type 0000 state 0000 id (menu) bitmap 0 sub yes data 0 "&File"
+   1: type 0000 state 0000 id (menu) bitmap 0 sub window data 0 "&Window"
+  window menu: 6 items
+   0: type 0000 state 0000 id 0064 bitmap 0 sub no data 0 "&Tile"
+   1: type 0000 state 0000 id 0065 bitmap 0 sub no data 0 "&Cascade"
+   2: type 0800 state 0003 id 0000 bitmap 0 sub no data 0 ""
+   3: type 0000 state 0000 id FF00 bitmap 0 sub no data 0 "&1 A"
+   4: type 0000 state 0000 id FF01 bitmap 0 sub no data 0 "&2 B"
+   5: type 0000 state 0008 id FF02 bitmap 0 sub no data 0 "&3 C"
+step not maximized: Alt+Space, Right, Left, Escape x3
+  key Alt+Space
+  msg 0 childC WM_SYSKEYDOWN 12 20000001
+  msg 0 childC WM_SYSKEYDOWN 20 20000001
+  msg 0 childC WM_SYSCHAR 20 20000001
+  msg 1 client WM_SYSCHAR 20 20000001
+  msg 2 frame WM_SYSCHAR 20 20000001
+  msg 3 frame WM_SYSCOMMAND f100 20
+  msg 4 frame WM_ENTERMENULOOP 0 0
+  msg 4 frame WM_INITMENU bar
+  msg 4 frame WM_MENUSELECT 0000 2090 ?menu1/FFFFFFFF
+  msg 4 frame WM_INITMENUPOPUP framesys 0 1
+  msg 4 frame WM_MENUSELECT F120 2083 framesys
+  key Right
+  msg 4 frame WM_NEXTMENU 27 in framesys
+  ret 4 frame WM_NEXTMENU 1 next sysC childC
+  msg 4 frame WM_UNINITMENUPOPUP framesys
+  msg 4 frame WM_MENUSELECT 0000 2090 ?menu1/FFFFFFFF
+  msg 4 frame WM_CAPTURECHANGED
+  msg 4 childC WM_MENUSELECT 0000 2090 ?menu1/FFFFFFFF
+  msg 4 childC WM_INITMENUPOPUP sysC 0 1
+  msg 4 childC WM_MENUSELECT F120 2083 sysC
+  key Left
+  msg 4 childC WM_NEXTMENU 25 in sysC
+  ret 4 childC WM_NEXTMENU 1 next framesys frame
+  msg 4 childC WM_UNINITMENUPOPUP sysC
+  msg 4 childC WM_MENUSELECT 0000 2090 ?menu1/FFFFFFFF
+  msg 4 childC WM_CAPTURECHANGED
+  msg 4 frame WM_MENUSELECT 0000 2090 ?menu1/FFFFFFFF
+  msg 4 frame WM_INITMENUPOPUP framesys 0 1
+  msg 4 frame WM_MENUSELECT F120 2083 framesys
+  key Escape
+  msg 4 frame WM_UNINITMENUPOPUP framesys
+  msg 4 frame WM_MENUSELECT 0000 2090 ?menu1/FFFFFFFF
+  key Escape
+  msg 4 frame WM_CAPTURECHANGED
+  msg 4 frame WM_MENUSELECT 0000 FFFF 0
+  msg 4 frame WM_EXITMENULOOP 0 0
+  ret 3 frame WM_SYSCOMMAND 0
+  msg 0 childC WM_KEYUP 1b c0000001
+  key Escape
+  msg 0 childC WM_KEYDOWN 1b 1
+  msg 0 childC WM_CHAR 1b 1
+  msg 0 childC WM_KEYUP 1b c0000001
+ after not maximized: Alt+Space, Right, Left, Escape x3:
+  childA: 0,0 476x233 client 460x194 style 54CF0000 ex 00000140 id FF00 visible 1 "A"
+  childB: 26,26 476x233 client 460x194 style 54CF0000 ex 00000140 id FF01 visible 1 "B"
+  childC: 52,52 476x233 client 460x194 style 54CF0000 ex 00000140 id FF02 visible 1 "C"
+  active childC maximized 0 focus childC foreground frame frame "Frame"
+  client at 0,0 584x341 client area 580x337 style 52000000 frame client 584x341
+  bar: 2 items
+   0: type 0000 state 0000 id (menu) bitmap 0 sub yes data 0 "&File"
+   1: type 0000 state 0000 id (menu) bitmap 0 sub window data 0 "&Window"
+  window menu: 6 items
+   0: type 0000 state 0000 id 0064 bitmap 0 sub no data 0 "&Tile"
+   1: type 0000 state 0000 id 0065 bitmap 0 sub no data 0 "&Cascade"
+   2: type 0800 state 0003 id 0000 bitmap 0 sub no data 0 ""
+   3: type 0000 state 0000 id FF00 bitmap 0 sub no data 0 "&1 A"
+   4: type 0000 state 0000 id FF01 bitmap 0 sub no data 0 "&2 B"
+   5: type 0000 state 0008 id FF02 bitmap 0 sub no data 0 "&3 C"
+step not maximized: F10, Left, Left, Left, Right, Right, Escape x3
+  key F10
+  msg 0 childC WM_SYSKEYDOWN 79 1
+  msg 0 childC WM_SYSKEYUP 79 c0000001
+  msg 1 frame WM_SYSCOMMAND f100 0
+  msg 2 frame WM_ENTERMENULOOP 0 0
+  msg 2 frame WM_INITMENU bar
+  msg 2 frame WM_MENUSELECT 0000 0090 bar
+  key Left
+  msg 2 frame WM_NEXTMENU 25 in bar
+  ret 2 frame WM_NEXTMENU 1 next sysC childC
+  msg 2 frame WM_CAPTURECHANGED
+  msg 2 childC WM_MENUSELECT 0000 2090 ?menu1/FFFFFFFF
+  key Left
+  msg 2 childC WM_NEXTMENU 25 in sysC
+  ret 2 childC WM_NEXTMENU 1 next framesys frame
+  msg 2 childC WM_CAPTURECHANGED
+  msg 2 frame WM_MENUSELECT 0000 2090 ?menu1/FFFFFFFF
+  key Left
+  msg 2 frame WM_NEXTMENU 25 in framesys
+  ret 2 frame WM_NEXTMENU 0 next 0 0
+  msg 2 frame WM_MENUSELECT 0001 0090 bar
+  key Right
+  msg 2 frame WM_NEXTMENU 27 in bar
+  ret 2 frame WM_NEXTMENU 0 next 0 0
+  msg 2 frame WM_MENUSELECT 0000 2090 ?menu1/FFFFFFFF
+  key Right
+  msg 2 frame WM_NEXTMENU 27 in framesys
+  ret 2 frame WM_NEXTMENU 1 next sysC childC
+  msg 2 frame WM_CAPTURECHANGED
+  msg 2 childC WM_MENUSELECT 0000 2090 ?menu1/FFFFFFFF
+  key Escape
+  msg 2 childC WM_CAPTURECHANGED
+  msg 2 childC WM_MENUSELECT 0000 FFFF 0
+  msg 2 childC WM_EXITMENULOOP 0 0
+  ret 1 frame WM_SYSCOMMAND 0
+  msg 0 childC WM_KEYUP 1b c0000001
+  key Escape
+  msg 0 childC WM_KEYDOWN 1b 1
+  msg 0 childC WM_CHAR 1b 1
+  msg 0 childC WM_KEYUP 1b c0000001
+  key Escape
+  msg 0 childC WM_KEYDOWN 1b 1
+  msg 0 childC WM_CHAR 1b 1
+  msg 0 childC WM_KEYUP 1b c0000001
+ after not maximized: F10, Left, Left, Left, Right, Right, Escape x3:
+  childA: 0,0 476x233 client 460x194 style 54CF0000 ex 00000140 id FF00 visible 1 "A"
+  childB: 26,26 476x233 client 460x194 style 54CF0000 ex 00000140 id FF01 visible 1 "B"
+  childC: 52,52 476x233 client 460x194 style 54CF0000 ex 00000140 id FF02 visible 1 "C"
+  active childC maximized 0 focus childC foreground frame frame "Frame"
+  client at 0,0 584x341 client area 580x337 style 52000000 frame client 584x341
+  bar: 2 items
+   0: type 0000 state 0000 id (menu) bitmap 0 sub yes data 0 "&File"
+   1: type 0000 state 0000 id (menu) bitmap 0 sub window data 0 "&Window"
+  window menu: 6 items
+   0: type 0000 state 0000 id 0064 bitmap 0 sub no data 0 "&Tile"
+   1: type 0000 state 0000 id 0065 bitmap 0 sub no data 0 "&Cascade"
+   2: type 0800 state 0003 id 0000 bitmap 0 sub no data 0 ""
+   3: type 0000 state 0000 id FF00 bitmap 0 sub no data 0 "&1 A"
+   4: type 0000 state 0000 id FF01 bitmap 0 sub no data 0 "&2 B"
+   5: type 0000 state 0008 id FF02 bitmap 0 sub no data 0 "&3 C"
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+step WM_MENUCHAR and WM_NEXTMENU not maximized
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 frame WM_MENUCHAR 002D 0000 bar
+  ret 0 frame WM_MENUCHAR 10000
+  WM_MENUCHAR to frame '-' 0000 bar: 00010000
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 frame WM_MENUCHAR 002D 0010 file
+  ret 0 frame WM_MENUCHAR 10000
+  WM_MENUCHAR to frame '-' 0010 file: 00010000
+  msg 0 frame WM_MENUCHAR 0078 0000 bar
+  ret 0 frame WM_MENUCHAR 0
+  WM_MENUCHAR to frame 'x' 0000 bar: 00000000
+  msg 0 frame WM_MENUCHAR 0020 0000 bar
+  ret 0 frame WM_MENUCHAR 0
+  WM_MENUCHAR to frame ' ' 0000 bar: 00000000
+  msg 0 childC WM_MENUCHAR 002D 0000 bar
+  ret 0 childC WM_MENUCHAR 10000
+  WM_MENUCHAR to child '-' 0000 bar: 00010000
+  msg 0 childC WM_MENUCHAR 002D 2010 sysC
+  ret 0 childC WM_MENUCHAR 10000
+  WM_MENUCHAR to child '-' 2010 sysC: 00010000
+  msg 0 frame WM_NEXTMENU 25 in bar
+  ret 0 frame WM_NEXTMENU 1 next sysC childC
+  WM_NEXTMENU to frame Left in bar: 1 next sysC childC
+  msg 0 frame WM_NEXTMENU 27 in bar
+  ret 0 frame WM_NEXTMENU 0 next 0 0
+  WM_NEXTMENU to frame Right in bar: 0 next 0 0
+  msg 0 childC WM_NEXTMENU 25 in bar
+  ret 0 childC WM_NEXTMENU 1 next framesys frame
+  WM_NEXTMENU to child Left in bar: 1 next framesys frame
+  msg 0 childC WM_NEXTMENU 27 in bar
+  ret 0 childC WM_NEXTMENU 1 next bar frame
+  WM_NEXTMENU to child Right in bar: 1 next bar frame
+  msg 0 frame WM_NEXTMENU 25 in framesys
+  ret 0 frame WM_NEXTMENU 0 next 0 0
+  WM_NEXTMENU to frame Left in framesys: 0 next 0 0
+  msg 0 frame WM_NEXTMENU 27 in framesys
+  ret 0 frame WM_NEXTMENU 1 next sysC childC
+  WM_NEXTMENU to frame Right in framesys: 1 next sysC childC
+  msg 0 childC WM_NEXTMENU 25 in framesys
+  ret 0 childC WM_NEXTMENU 1 next framesys frame
+  WM_NEXTMENU to child Left in framesys: 1 next framesys frame
+  msg 0 childC WM_NEXTMENU 27 in framesys
+  ret 0 childC WM_NEXTMENU 1 next bar frame
+  WM_NEXTMENU to child Right in framesys: 1 next bar frame
+  msg 0 frame WM_NEXTMENU 25 in sysC
+  ret 0 frame WM_NEXTMENU 0 next 0 0
+  WM_NEXTMENU to frame Left in sysC: 0 next 0 0
+  msg 0 frame WM_NEXTMENU 27 in sysC
+  ret 0 frame WM_NEXTMENU 0 next 0 0
+  WM_NEXTMENU to frame Right in sysC: 0 next 0 0
+  msg 0 childC WM_NEXTMENU 25 in sysC
+  ret 0 childC WM_NEXTMENU 1 next framesys frame
+  WM_NEXTMENU to child Left in sysC: 1 next framesys frame
+  msg 0 childC WM_NEXTMENU 27 in sysC
+  ret 0 childC WM_NEXTMENU 1 next bar frame
+  WM_NEXTMENU to child Right in sysC: 1 next bar frame
+  msg 0 frame WM_NEXTMENU 25 in file
+  ret 0 frame WM_NEXTMENU 0 next 0 0
+  WM_NEXTMENU to frame Left in file: 0 next 0 0
+  msg 0 frame WM_NEXTMENU 27 in file
+  ret 0 frame WM_NEXTMENU 0 next 0 0
+  WM_NEXTMENU to frame Right in file: 0 next 0 0
+  msg 0 childC WM_NEXTMENU 25 in file
+  ret 0 childC WM_NEXTMENU 1 next framesys frame
+  WM_NEXTMENU to child Left in file: 1 next framesys frame
+  msg 0 childC WM_NEXTMENU 27 in file
+  ret 0 childC WM_NEXTMENU 1 next bar frame
+  WM_NEXTMENU to child Right in file: 1 next bar frame
+  msg 0 frame WM_NEXTMENU 25 in window
+  ret 0 frame WM_NEXTMENU 0 next 0 0
+  WM_NEXTMENU to frame Left in window: 0 next 0 0
+  msg 0 frame WM_NEXTMENU 27 in window
+  ret 0 frame WM_NEXTMENU 0 next 0 0
+  WM_NEXTMENU to frame Right in window: 0 next 0 0
+  msg 0 childC WM_NEXTMENU 25 in window
+  ret 0 childC WM_NEXTMENU 1 next framesys frame
+  WM_NEXTMENU to child Left in window: 1 next framesys frame
+  msg 0 childC WM_NEXTMENU 27 in window
+  ret 0 childC WM_NEXTMENU 1 next bar frame
+  WM_NEXTMENU to child Right in window: 1 next bar frame
+step not maximized: Alt+-, x (Maximize)
+  msg 0 childC WM_SYSCOMMAND f100 2d
+  msg 1 childC WM_ENTERMENULOOP 0 0
+  msg 1 childC WM_INITMENU ?menu1/FFFFFFFF
+  msg 1 childC WM_MENUSELECT 0000 2090 ?menu1/FFFFFFFF
+  msg 1 childC WM_INITMENUPOPUP sysC 0 1
+  msg 1 childC WM_MENUSELECT F120 2083 sysC
+  msg 1 childC WM_SYSCOMMAND f100 2d
+  ret 1 childC WM_SYSCOMMAND 0
+  msg 1 frame WM_SYSCOMMAND f100 2d
+  ret 1 frame WM_SYSCOMMAND 0
+  msg 1 frame WM_SYSCOMMAND f100 2d
+  ret 1 frame WM_SYSCOMMAND 0
+  key Alt+-
+  msg 1 childC WM_UNINITMENUPOPUP sysC
+  msg 1 childC WM_CAPTURECHANGED
+  msg 1 childC WM_MENUSELECT 0000 FFFF 0
+  msg 1 childC WM_EXITMENULOOP 0 0
+  ret 0 childC WM_SYSCOMMAND 0
+  msg 0 childC WM_SYSKEYDOWN bd 20000001
+  msg 0 childC WM_SYSCHAR 2d 20000001
+  msg 1 childC WM_SYSCOMMAND f100 2d
+  msg 2 childC WM_ENTERMENULOOP 0 0
+  msg 2 childC WM_INITMENU ?menu1/FFFFFFFF
+  msg 2 childC WM_MENUSELECT 0000 2090 ?menu1/FFFFFFFF
+  msg 2 childC WM_INITMENUPOPUP sysC 0 1
+  msg 2 childC WM_MENUSELECT F120 2083 sysC
+  key X
+  msg 2 childC WM_MENUSELECT F030 2080 sysC
+  msg 2 childC WM_UNINITMENUPOPUP sysC
+  msg 2 childC WM_CAPTURECHANGED
+  msg 2 childC WM_MENUSELECT 0000 FFFF 0
+  msg 2 childC WM_EXITMENULOOP 0 0
+  ret 1 childC WM_SYSCOMMAND 0
+  msg 0 childC WM_SYSCOMMAND f030 0
+  msg 1 childC WM_GETMINMAXINFO max 596x353 at -8,-8 track 136x39 to 1044x788
+  ret 1 childC WM_GETMINMAXINFO max 596x376 at -8,-31 track 136x39 to 1044x788
+  msg 1 childC WM_WINDOWPOSCHANGING -8,-31 596x376 flags 8020
+  msg 2 childC WM_GETMINMAXINFO max 596x353 at -8,-8 track 136x39 to 1044x788
+  ret 2 childC WM_GETMINMAXINFO max 596x376 at -8,-31 track 136x39 to 1044x788
+  msg 1 childC WM_NCCALCSIZE 1
+  msg 1 childC WM_CHILDACTIVATE 0 0
+  ret 1 childC WM_CHILDACTIVATE 0
+  msg 2 client WM_MDIGETACTIVE
+  ret 2 client WM_MDIGETACTIVE (handle)
+  msg 2 client WM_MDIGETACTIVE
+  ret 2 client WM_MDIGETACTIVE (handle)
+  msg 1 childC WM_WINDOWPOSCHANGED -8,-31 596x376 flags 8024
+  msg 2 childC WM_MOVE 0 0,0
+  msg 2 childC WM_SIZE 2 580,337
+  msg 3 childC WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg 3 childC WM_NCCALCSIZE 1
+  msg 4 client WM_MDIGETACTIVE
+  ret 4 client WM_MDIGETACTIVE (handle)
+  msg 3 childC WM_WINDOWPOSCHANGED -8,-31 596x376 flags 1837
+  msg 3 client WM_MDIGETACTIVE
+  ret 3 client WM_MDIGETACTIVE (handle)
+  msg 3 childC WM_NCCALCSIZE 1
+  msg 4 client WM_MDIGETACTIVE
+  ret 4 client WM_MDIGETACTIVE (handle)
+  msg 3 client WM_MDIGETACTIVE
+  ret 3 client WM_MDIGETACTIVE (handle)
+  msg 3 frame WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg 3 frame WM_NCCALCSIZE 1
+  msg 5 client WM_MDIGETACTIVE
+  ret 5 client WM_MDIGETACTIVE (handle)
+  msg 3 frame WM_WINDOWPOSCHANGED 100,100 600x400 flags 1837
+  msg 3 client WM_MDIGETACTIVE
+  ret 3 client WM_MDIGETACTIVE (handle)
+  msg 3 client WM_MDIGETACTIVE
+  ret 3 client WM_MDIGETACTIVE (handle)
+  msg 3 client WM_MDIGETACTIVE
+  ret 3 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  ret 0 childC WM_SYSCOMMAND 0
+  msg 0 childC WM_KEYUP 58 c0000001
+ after not maximized: Alt+-, x (Maximize):
+  childA: 0,0 476x233 client 460x194 style 54CF0000 ex 00000140 id FF00 visible 1 "A"
+  childB: 26,26 476x233 client 460x194 style 54CF0000 ex 00000140 id FF01 visible 1 "B"
+  childC: -8,-31 596x376 client 580x337 style 55C70000 ex 00000140 id FF02 visible 1 "C"
+  active childC maximized 1 focus childC foreground frame frame "Frame - [C]"
+  client at 0,0 584x341 client area 580x337 style 52000000 frame client 584x341
+  bar: 6 items
+   0: type 0000 state 0000 id 0000 bitmap 1 sub yes data childC ""
+   1: type 0000 state 0000 id (menu) bitmap 0 sub yes data 0 "&File"
+   2: type 0000 state 0000 id (menu) bitmap 0 sub window data 0 "&Window"
+   3: type 4100 state 0000 id F020 bitmap 3 sub no data 0 ""
+   4: type 4100 state 0000 id F120 bitmap 2 sub no data 0 ""
+   5: type 4100 state 0000 id F060 bitmap 5 sub no data 0 ""
+  window menu: 6 items
+   0: type 0000 state 0000 id 0064 bitmap 0 sub no data 0 "&Tile"
+   1: type 0000 state 0000 id 0065 bitmap 0 sub no data 0 "&Cascade"
+   2: type 0800 state 0003 id 0000 bitmap 0 sub no data 0 ""
+   3: type 0000 state 0000 id FF00 bitmap 0 sub no data 0 "&1 A"
+   4: type 0000 state 0000 id FF01 bitmap 0 sub no data 0 "&2 B"
+   5: type 0000 state 0008 id FF02 bitmap 0 sub no data 0 "&3 C"
+step maximized: Alt+-, Right x3, Left x4, Escape x3
+  key Alt+-
+  msg 0 childC WM_SYSKEYDOWN 12 20000001
+  msg 2 client WM_MDIGETACTIVE
+  ret 2 client WM_MDIGETACTIVE (handle)
+  msg 0 childC WM_SYSKEYDOWN bd 20000001
+  msg 0 childC WM_SYSCHAR 2d 20000001
+  msg 1 childC WM_SYSCOMMAND f100 2d
+  msg 2 frame WM_ENTERMENULOOP 0 0
+  msg 2 frame WM_INITMENU bar
+  msg 2 client WM_MDIGETACTIVE
+  ret 2 client WM_MDIGETACTIVE (handle)
+  msg 2 frame WM_MENUSELECT 0000 0090 bar
+  msg 2 frame WM_INITMENUPOPUP sysC 0 0
+  msg 2 frame WM_MENUSELECT F120 0080 sysC
+  key Right
+  msg 2 frame WM_UNINITMENUPOPUP sysC
+  msg 2 frame WM_MENUSELECT 0000 0090 bar
+  msg 2 frame WM_MENUSELECT 0001 0090 bar
+  msg 2 frame WM_INITMENUPOPUP file 1 0
+  msg 2 frame WM_MENUSELECT 000A 0080 file
+  key Right
+  msg 2 frame WM_UNINITMENUPOPUP file
+  msg 2 frame WM_MENUSELECT 0001 0090 bar
+  msg 2 frame WM_MENUSELECT 0002 0090 bar
+  msg 2 frame WM_INITMENUPOPUP window 2 0
+  msg 2 frame WM_MENUSELECT 0064 0080 window
+  key Right
+  msg 2 frame WM_NEXTMENU 27 in bar
+  ret 2 frame WM_NEXTMENU 0 next 0 0
+  msg 2 frame WM_UNINITMENUPOPUP window
+  msg 2 frame WM_MENUSELECT 0002 0090 bar
+  msg 2 frame WM_MENUSELECT 0000 2090 ?menu1/FFFFFFFF
+  msg 2 frame WM_INITMENUPOPUP framesys 0 1
+  msg 2 frame WM_MENUSELECT F120 2083 framesys
+  key Left
+  msg 2 frame WM_NEXTMENU 25 in framesys
+  ret 2 frame WM_NEXTMENU 0 next 0 0
+  msg 2 frame WM_UNINITMENUPOPUP framesys
+  msg 2 frame WM_MENUSELECT 0000 2090 ?menu1/FFFFFFFF
+  msg 2 frame WM_MENUSELECT 0002 0090 bar
+  msg 2 frame WM_INITMENUPOPUP window 2 0
+  msg 2 frame WM_MENUSELECT 0064 0080 window
+  key Left
+  msg 2 frame WM_UNINITMENUPOPUP window
+  msg 2 frame WM_MENUSELECT 0002 0090 bar
+  msg 2 frame WM_MENUSELECT 0001 0090 bar
+  msg 2 frame WM_INITMENUPOPUP file 1 0
+  msg 2 frame WM_MENUSELECT 000A 0080 file
+  key Left
+  msg 2 frame WM_UNINITMENUPOPUP file
+  msg 2 frame WM_MENUSELECT 0001 0090 bar
+  msg 2 frame WM_MENUSELECT 0000 0090 bar
+  msg 2 frame WM_INITMENUPOPUP sysC 0 0
+  msg 2 frame WM_MENUSELECT F120 0080 sysC
+  key Left
+  msg 2 frame WM_NEXTMENU 25 in bar
+  ret 2 frame WM_NEXTMENU 0 next 0 0
+  msg 2 frame WM_UNINITMENUPOPUP sysC
+  msg 2 frame WM_MENUSELECT 0000 0090 bar
+  msg 2 frame WM_MENUSELECT 0000 2090 ?menu1/FFFFFFFF
+  msg 2 frame WM_INITMENUPOPUP framesys 0 1
+  msg 2 frame WM_MENUSELECT F120 2083 framesys
+  key Escape
+  msg 2 frame WM_UNINITMENUPOPUP framesys
+  msg 2 frame WM_MENUSELECT 0000 2090 ?menu1/FFFFFFFF
+  key Escape
+  msg 2 frame WM_CAPTURECHANGED
+  msg 2 frame WM_MENUSELECT 0000 FFFF 0
+  msg 2 frame WM_EXITMENULOOP 0 0
+  msg 3 client WM_MDIGETACTIVE
+  ret 3 client WM_MDIGETACTIVE (handle)
+  ret 1 childC WM_SYSCOMMAND 0
+  msg 0 childC WM_KEYUP 1b c0000001
+  key Escape
+  msg 0 childC WM_KEYDOWN 1b 1
+  msg 0 childC WM_CHAR 1b 1
+  msg 0 childC WM_KEYUP 1b c0000001
+ after maximized: Alt+-, Right x3, Left x4, Escape x3:
+  childA: 0,0 476x233 client 460x194 style 54CF0000 ex 00000140 id FF00 visible 1 "A"
+  childB: 26,26 476x233 client 460x194 style 54CF0000 ex 00000140 id FF01 visible 1 "B"
+  childC: -8,-31 596x376 client 580x337 style 55C70000 ex 00000140 id FF02 visible 1 "C"
+  active childC maximized 1 focus childC foreground frame frame "Frame - [C]"
+  client at 0,0 584x341 client area 580x337 style 52000000 frame client 584x341
+  bar: 6 items
+   0: type 0000 state 0000 id 0000 bitmap 1 sub yes data childC ""
+   1: type 0000 state 0000 id (menu) bitmap 0 sub yes data 0 "&File"
+   2: type 0000 state 0000 id (menu) bitmap 0 sub window data 0 "&Window"
+   3: type 4100 state 0000 id F020 bitmap 3 sub no data 0 ""
+   4: type 4100 state 0000 id F120 bitmap 2 sub no data 0 ""
+   5: type 4100 state 0000 id F060 bitmap 5 sub no data 0 ""
+  window menu: 6 items
+   0: type 0000 state 0000 id 0064 bitmap 0 sub no data 0 "&Tile"
+   1: type 0000 state 0000 id 0065 bitmap 0 sub no data 0 "&Cascade"
+   2: type 0800 state 0003 id 0000 bitmap 0 sub no data 0 ""
+   3: type 0000 state 0000 id FF00 bitmap 0 sub no data 0 "&1 A"
+   4: type 0000 state 0000 id FF01 bitmap 0 sub no data 0 "&2 B"
+   5: type 0000 state 0008 id FF02 bitmap 0 sub no data 0 "&3 C"
+step maximized: Alt+Space, Right, Left, Left, Escape x3
+  key Alt+Space
+  msg 0 childC WM_SYSKEYDOWN 12 20000001
+  msg 2 client WM_MDIGETACTIVE
+  ret 2 client WM_MDIGETACTIVE (handle)
+  msg 0 childC WM_SYSKEYDOWN 20 20000001
+  msg 0 childC WM_SYSCHAR 20 20000001
+  msg 1 client WM_SYSCHAR 20 20000001
+  msg 2 frame WM_SYSCHAR 20 20000001
+  msg 3 frame WM_SYSCOMMAND f100 20
+  msg 4 frame WM_ENTERMENULOOP 0 0
+  msg 4 frame WM_INITMENU bar
+  msg 4 frame WM_MENUSELECT 0000 2090 ?menu1/FFFFFFFF
+  msg 4 frame WM_INITMENUPOPUP framesys 0 1
+  msg 4 frame WM_MENUSELECT F120 2083 framesys
+  key Right
+  msg 4 frame WM_NEXTMENU 27 in framesys
+  ret 4 frame WM_NEXTMENU 0 next 0 0
+  msg 4 frame WM_UNINITMENUPOPUP framesys
+  msg 4 frame WM_MENUSELECT 0000 2090 ?menu1/FFFFFFFF
+  msg 4 frame WM_MENUSELECT 0000 0090 bar
+  msg 4 frame WM_INITMENUPOPUP sysC 0 0
+  msg 4 frame WM_MENUSELECT F120 0080 sysC
+  key Left
+  msg 4 frame WM_NEXTMENU 25 in bar
+  ret 4 frame WM_NEXTMENU 0 next 0 0
+  msg 4 frame WM_UNINITMENUPOPUP sysC
+  msg 4 frame WM_MENUSELECT 0000 0090 bar
+  msg 4 frame WM_MENUSELECT 0000 2090 ?menu1/FFFFFFFF
+  msg 4 frame WM_INITMENUPOPUP framesys 0 1
+  msg 4 frame WM_MENUSELECT F120 2083 framesys
+  key Left
+  msg 4 frame WM_NEXTMENU 25 in framesys
+  ret 4 frame WM_NEXTMENU 0 next 0 0
+  msg 4 frame WM_UNINITMENUPOPUP framesys
+  msg 4 frame WM_MENUSELECT 0000 2090 ?menu1/FFFFFFFF
+  msg 4 frame WM_MENUSELECT 0002 0090 bar
+  msg 4 frame WM_INITMENUPOPUP window 2 0
+  msg 4 frame WM_MENUSELECT 0064 0080 window
+  key Escape
+  msg 4 frame WM_UNINITMENUPOPUP window
+  msg 4 frame WM_MENUSELECT 0002 0090 bar
+  key Escape
+  msg 4 frame WM_CAPTURECHANGED
+  msg 4 frame WM_MENUSELECT 0000 FFFF 0
+  msg 4 frame WM_EXITMENULOOP 0 0
+  msg 5 client WM_MDIGETACTIVE
+  ret 5 client WM_MDIGETACTIVE (handle)
+  ret 3 frame WM_SYSCOMMAND 0
+  msg 0 childC WM_KEYUP 1b c0000001
+  key Escape
+  msg 0 childC WM_KEYDOWN 1b 1
+  msg 0 childC WM_CHAR 1b 1
+  msg 0 childC WM_KEYUP 1b c0000001
+ after maximized: Alt+Space, Right, Left, Left, Escape x3:
+  childA: 0,0 476x233 client 460x194 style 54CF0000 ex 00000140 id FF00 visible 1 "A"
+  childB: 26,26 476x233 client 460x194 style 54CF0000 ex 00000140 id FF01 visible 1 "B"
+  childC: -8,-31 596x376 client 580x337 style 55C70000 ex 00000140 id FF02 visible 1 "C"
+  active childC maximized 1 focus childC foreground frame frame "Frame - [C]"
+  client at 0,0 584x341 client area 580x337 style 52000000 frame client 584x341
+  bar: 6 items
+   0: type 0000 state 0000 id 0000 bitmap 1 sub yes data childC ""
+   1: type 0000 state 0000 id (menu) bitmap 0 sub yes data 0 "&File"
+   2: type 0000 state 0000 id (menu) bitmap 0 sub window data 0 "&Window"
+   3: type 4100 state 0000 id F020 bitmap 3 sub no data 0 ""
+   4: type 4100 state 0000 id F120 bitmap 2 sub no data 0 ""
+   5: type 4100 state 0000 id F060 bitmap 5 sub no data 0 ""
+  window menu: 6 items
+   0: type 0000 state 0000 id 0064 bitmap 0 sub no data 0 "&Tile"
+   1: type 0000 state 0000 id 0065 bitmap 0 sub no data 0 "&Cascade"
+   2: type 0800 state 0003 id 0000 bitmap 0 sub no data 0 ""
+   3: type 0000 state 0000 id FF00 bitmap 0 sub no data 0 "&1 A"
+   4: type 0000 state 0000 id FF01 bitmap 0 sub no data 0 "&2 B"
+   5: type 0000 state 0008 id FF02 bitmap 0 sub no data 0 "&3 C"
+step maximized: F10, Left x3, Right x3, Escape x3
+  key F10
+  msg 0 childC WM_SYSKEYDOWN 79 1
+  msg 0 childC WM_SYSKEYUP 79 c0000001
+  msg 2 client WM_MDIGETACTIVE
+  ret 2 client WM_MDIGETACTIVE (handle)
+  msg 1 frame WM_SYSCOMMAND f100 0
+  msg 2 frame WM_ENTERMENULOOP 0 0
+  msg 2 frame WM_INITMENU bar
+  msg 2 frame WM_MENUSELECT 0000 0090 bar
+  key Left
+  msg 2 frame WM_NEXTMENU 25 in bar
+  ret 2 frame WM_NEXTMENU 0 next 0 0
+  msg 2 frame WM_MENUSELECT 0000 2090 ?menu1/FFFFFFFF
+  key Left
+  msg 2 frame WM_NEXTMENU 25 in framesys
+  ret 2 frame WM_NEXTMENU 0 next 0 0
+  msg 2 frame WM_MENUSELECT 0002 0090 bar
+  key Left
+  msg 2 frame WM_MENUSELECT 0001 0090 bar
+  key Right
+  msg 2 frame WM_MENUSELECT 0002 0090 bar
+  key Right
+  msg 2 frame WM_NEXTMENU 27 in bar
+  ret 2 frame WM_NEXTMENU 0 next 0 0
+  msg 2 frame WM_MENUSELECT 0000 2090 ?menu1/FFFFFFFF
+  key Right
+  msg 2 frame WM_NEXTMENU 27 in framesys
+  ret 2 frame WM_NEXTMENU 0 next 0 0
+  msg 2 frame WM_MENUSELECT 0000 0090 bar
+  key Escape
+  msg 2 frame WM_CAPTURECHANGED
+  msg 2 frame WM_MENUSELECT 0000 FFFF 0
+  msg 2 frame WM_EXITMENULOOP 0 0
+  msg 3 client WM_MDIGETACTIVE
+  ret 3 client WM_MDIGETACTIVE (handle)
+  ret 1 frame WM_SYSCOMMAND 0
+  msg 0 childC WM_KEYUP 1b c0000001
+  key Escape
+  msg 0 childC WM_KEYDOWN 1b 1
+  msg 0 childC WM_CHAR 1b 1
+  msg 0 childC WM_KEYUP 1b c0000001
+  key Escape
+  msg 0 childC WM_KEYDOWN 1b 1
+  msg 0 childC WM_CHAR 1b 1
+  msg 0 childC WM_KEYUP 1b c0000001
+ after maximized: F10, Left x3, Right x3, Escape x3:
+  childA: 0,0 476x233 client 460x194 style 54CF0000 ex 00000140 id FF00 visible 1 "A"
+  childB: 26,26 476x233 client 460x194 style 54CF0000 ex 00000140 id FF01 visible 1 "B"
+  childC: -8,-31 596x376 client 580x337 style 55C70000 ex 00000140 id FF02 visible 1 "C"
+  active childC maximized 1 focus childC foreground frame frame "Frame - [C]"
+  client at 0,0 584x341 client area 580x337 style 52000000 frame client 584x341
+  bar: 6 items
+   0: type 0000 state 0000 id 0000 bitmap 1 sub yes data childC ""
+   1: type 0000 state 0000 id (menu) bitmap 0 sub yes data 0 "&File"
+   2: type 0000 state 0000 id (menu) bitmap 0 sub window data 0 "&Window"
+   3: type 4100 state 0000 id F020 bitmap 3 sub no data 0 ""
+   4: type 4100 state 0000 id F120 bitmap 2 sub no data 0 ""
+   5: type 4100 state 0000 id F060 bitmap 5 sub no data 0 ""
+  window menu: 6 items
+   0: type 0000 state 0000 id 0064 bitmap 0 sub no data 0 "&Tile"
+   1: type 0000 state 0000 id 0065 bitmap 0 sub no data 0 "&Cascade"
+   2: type 0800 state 0003 id 0000 bitmap 0 sub no data 0 ""
+   3: type 0000 state 0000 id FF00 bitmap 0 sub no data 0 "&1 A"
+   4: type 0000 state 0000 id FF01 bitmap 0 sub no data 0 "&2 B"
+   5: type 0000 state 0008 id FF02 bitmap 0 sub no data 0 "&3 C"
+step maximized: Alt+-, Down, Escape x3
+  key Alt+-
+  msg 0 childC WM_SYSKEYDOWN 12 20000001
+  msg 2 client WM_MDIGETACTIVE
+  ret 2 client WM_MDIGETACTIVE (handle)
+  msg 0 childC WM_SYSKEYDOWN bd 20000001
+  msg 0 childC WM_SYSCHAR 2d 20000001
+  msg 1 childC WM_SYSCOMMAND f100 2d
+  msg 2 frame WM_ENTERMENULOOP 0 0
+  msg 2 frame WM_INITMENU bar
+  msg 2 client WM_MDIGETACTIVE
+  ret 2 client WM_MDIGETACTIVE (handle)
+  msg 2 frame WM_MENUSELECT 0000 0090 bar
+  msg 2 frame WM_INITMENUPOPUP sysC 0 0
+  msg 2 frame WM_MENUSELECT F120 0080 sysC
+  key Down
+  msg 2 frame WM_MENUSELECT F010 0083 sysC
+  key Escape
+  msg 2 frame WM_UNINITMENUPOPUP sysC
+  msg 2 frame WM_MENUSELECT 0000 0090 bar
+  key Escape
+  msg 2 frame WM_CAPTURECHANGED
+  msg 2 frame WM_MENUSELECT 0000 FFFF 0
+  msg 2 frame WM_EXITMENULOOP 0 0
+  msg 3 client WM_MDIGETACTIVE
+  ret 3 client WM_MDIGETACTIVE (handle)
+  ret 1 childC WM_SYSCOMMAND 0
+  msg 0 childC WM_KEYUP 1b c0000001
+  key Escape
+  msg 0 childC WM_KEYDOWN 1b 1
+  msg 0 childC WM_CHAR 1b 1
+  msg 0 childC WM_KEYUP 1b c0000001
+ after maximized: Alt+-, Down, Escape x3:
+  childA: 0,0 476x233 client 460x194 style 54CF0000 ex 00000140 id FF00 visible 1 "A"
+  childB: 26,26 476x233 client 460x194 style 54CF0000 ex 00000140 id FF01 visible 1 "B"
+  childC: -8,-31 596x376 client 580x337 style 55C70000 ex 00000140 id FF02 visible 1 "C"
+  active childC maximized 1 focus childC foreground frame frame "Frame - [C]"
+  client at 0,0 584x341 client area 580x337 style 52000000 frame client 584x341
+  bar: 6 items
+   0: type 0000 state 0000 id 0000 bitmap 1 sub yes data childC ""
+   1: type 0000 state 0000 id (menu) bitmap 0 sub yes data 0 "&File"
+   2: type 0000 state 0000 id (menu) bitmap 0 sub window data 0 "&Window"
+   3: type 4100 state 0000 id F020 bitmap 3 sub no data 0 ""
+   4: type 4100 state 0000 id F120 bitmap 2 sub no data 0 ""
+   5: type 4100 state 0000 id F060 bitmap 5 sub no data 0 ""
+  window menu: 6 items
+   0: type 0000 state 0000 id 0064 bitmap 0 sub no data 0 "&Tile"
+   1: type 0000 state 0000 id 0065 bitmap 0 sub no data 0 "&Cascade"
+   2: type 0800 state 0003 id 0000 bitmap 0 sub no data 0 ""
+   3: type 0000 state 0000 id FF00 bitmap 0 sub no data 0 "&1 A"
+   4: type 0000 state 0000 id FF01 bitmap 0 sub no data 0 "&2 B"
+   5: type 0000 state 0008 id FF02 bitmap 0 sub no data 0 "&3 C"
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+step WM_MENUCHAR and WM_NEXTMENU maximized
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  WM_MENUCHAR to frame '-' 0000 bar: 00020000
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  WM_MENUCHAR to frame '-' 0010 file: 00020000
+  msg 0 frame WM_MENUCHAR 0078 0000 bar
+  ret 0 frame WM_MENUCHAR 0
+  WM_MENUCHAR to frame 'x' 0000 bar: 00000000
+  msg 0 frame WM_MENUCHAR 0020 0000 bar
+  ret 0 frame WM_MENUCHAR 0
+  WM_MENUCHAR to frame ' ' 0000 bar: 00000000
+  msg 0 childC WM_MENUCHAR 002D 0000 bar
+  ret 0 childC WM_MENUCHAR 10000
+  WM_MENUCHAR to child '-' 0000 bar: 00010000
+  msg 0 childC WM_MENUCHAR 002D 2010 sysC
+  ret 0 childC WM_MENUCHAR 10000
+  WM_MENUCHAR to child '-' 2010 sysC: 00010000
+  msg 0 frame WM_NEXTMENU 25 in bar
+  ret 0 frame WM_NEXTMENU 0 next 0 0
+  WM_NEXTMENU to frame Left in bar: 0 next 0 0
+  msg 0 frame WM_NEXTMENU 27 in bar
+  ret 0 frame WM_NEXTMENU 0 next 0 0
+  WM_NEXTMENU to frame Right in bar: 0 next 0 0
+  msg 0 childC WM_NEXTMENU 25 in bar
+  ret 0 childC WM_NEXTMENU 1 next framesys frame
+  WM_NEXTMENU to child Left in bar: 1 next framesys frame
+  msg 0 childC WM_NEXTMENU 27 in bar
+  ret 0 childC WM_NEXTMENU 1 next bar frame
+  WM_NEXTMENU to child Right in bar: 1 next bar frame
+  msg 0 frame WM_NEXTMENU 25 in framesys
+  ret 0 frame WM_NEXTMENU 0 next 0 0
+  WM_NEXTMENU to frame Left in framesys: 0 next 0 0
+  msg 0 frame WM_NEXTMENU 27 in framesys
+  ret 0 frame WM_NEXTMENU 0 next 0 0
+  WM_NEXTMENU to frame Right in framesys: 0 next 0 0
+  msg 0 childC WM_NEXTMENU 25 in framesys
+  ret 0 childC WM_NEXTMENU 1 next framesys frame
+  WM_NEXTMENU to child Left in framesys: 1 next framesys frame
+  msg 0 childC WM_NEXTMENU 27 in framesys
+  ret 0 childC WM_NEXTMENU 1 next bar frame
+  WM_NEXTMENU to child Right in framesys: 1 next bar frame
+  msg 0 frame WM_NEXTMENU 25 in sysC
+  ret 0 frame WM_NEXTMENU 0 next 0 0
+  WM_NEXTMENU to frame Left in sysC: 0 next 0 0
+  msg 0 frame WM_NEXTMENU 27 in sysC
+  ret 0 frame WM_NEXTMENU 0 next 0 0
+  WM_NEXTMENU to frame Right in sysC: 0 next 0 0
+  msg 0 childC WM_NEXTMENU 25 in sysC
+  ret 0 childC WM_NEXTMENU 1 next framesys frame
+  WM_NEXTMENU to child Left in sysC: 1 next framesys frame
+  msg 0 childC WM_NEXTMENU 27 in sysC
+  ret 0 childC WM_NEXTMENU 1 next bar frame
+  WM_NEXTMENU to child Right in sysC: 1 next bar frame
+  msg 0 frame WM_NEXTMENU 25 in file
+  ret 0 frame WM_NEXTMENU 0 next 0 0
+  WM_NEXTMENU to frame Left in file: 0 next 0 0
+  msg 0 frame WM_NEXTMENU 27 in file
+  ret 0 frame WM_NEXTMENU 0 next 0 0
+  WM_NEXTMENU to frame Right in file: 0 next 0 0
+  msg 0 childC WM_NEXTMENU 25 in file
+  ret 0 childC WM_NEXTMENU 1 next framesys frame
+  WM_NEXTMENU to child Left in file: 1 next framesys frame
+  msg 0 childC WM_NEXTMENU 27 in file
+  ret 0 childC WM_NEXTMENU 1 next bar frame
+  WM_NEXTMENU to child Right in file: 1 next bar frame
+  msg 0 frame WM_NEXTMENU 25 in window
+  ret 0 frame WM_NEXTMENU 0 next 0 0
+  WM_NEXTMENU to frame Left in window: 0 next 0 0
+  msg 0 frame WM_NEXTMENU 27 in window
+  ret 0 frame WM_NEXTMENU 0 next 0 0
+  WM_NEXTMENU to frame Right in window: 0 next 0 0
+  msg 0 childC WM_NEXTMENU 25 in window
+  ret 0 childC WM_NEXTMENU 1 next framesys frame
+  WM_NEXTMENU to child Left in window: 1 next framesys frame
+  msg 0 childC WM_NEXTMENU 27 in window
+  ret 0 childC WM_NEXTMENU 1 next bar frame
+  WM_NEXTMENU to child Right in window: 1 next bar frame
+step maximized: Alt+-, r (Restore)
+  msg 0 frame WM_SYSCOMMAND f100 2d
+  msg 1 frame WM_ENTERMENULOOP 0 0
+  msg 1 frame WM_INITMENU bar
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 1 frame WM_MENUSELECT 0000 0090 bar
+  msg 1 frame WM_INITMENUPOPUP sysC 0 0
+  msg 1 frame WM_MENUSELECT F120 0080 sysC
+  msg 1 frame WM_SYSCOMMAND f100 2d
+  ret 1 frame WM_SYSCOMMAND 0
+  key Alt+-
+  msg 1 frame WM_UNINITMENUPOPUP sysC
+  msg 1 frame WM_CAPTURECHANGED
+  msg 1 frame WM_MENUSELECT 0000 FFFF 0
+  msg 1 frame WM_EXITMENULOOP 0 0
+  ret 0 frame WM_SYSCOMMAND 0
+  msg 0 childC WM_SYSKEYDOWN bd 20000001
+  msg 0 childC WM_SYSCHAR 2d 20000001
+  msg 1 childC WM_SYSCOMMAND f100 2d
+  msg 2 frame WM_ENTERMENULOOP 0 0
+  msg 2 frame WM_INITMENU bar
+  msg 2 client WM_MDIGETACTIVE
+  ret 2 client WM_MDIGETACTIVE (handle)
+  msg 2 frame WM_MENUSELECT 0000 0090 bar
+  msg 2 frame WM_INITMENUPOPUP sysC 0 0
+  msg 2 frame WM_MENUSELECT F120 0080 sysC
+  key R
+  msg 2 frame WM_UNINITMENUPOPUP sysC
+  msg 2 frame WM_CAPTURECHANGED
+  msg 2 frame WM_MENUSELECT 0000 FFFF 0
+  msg 2 frame WM_EXITMENULOOP 0 0
+  ret 1 childC WM_SYSCOMMAND 0
+  msg 0 frame WM_COMMAND f120 0
+  msg 1 childC WM_SYSCOMMAND f120 0
+  msg 2 childC WM_WINDOWPOSCHANGING 52,52 476x233 flags 8020
+  msg 3 childC WM_GETMINMAXINFO max 596x353 at -8,-31 track 136x39 to 1044x788
+  ret 3 childC WM_GETMINMAXINFO max 596x376 at -8,-31 track 136x39 to 1044x788
+  msg 2 childC WM_NCCALCSIZE 1
+  msg 2 childC WM_CHILDACTIVATE 0 0
+  ret 2 childC WM_CHILDACTIVATE 0
+  msg 3 client WM_MDIGETACTIVE
+  ret 3 client WM_MDIGETACTIVE (handle)
+  msg 3 client WM_MDIGETACTIVE
+  ret 3 client WM_MDIGETACTIVE (handle)
+  msg 3 client WM_MDIGETACTIVE
+  ret 3 client WM_MDIGETACTIVE (handle)
+  msg 2 childC WM_WINDOWPOSCHANGED 52,52 476x233 flags 8024
+  msg 3 childC WM_MOVE 0 60,83
+  msg 3 childC WM_SIZE 0 460,194
+  msg 4 childC WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg 4 childC WM_NCCALCSIZE 1
+  msg 5 client WM_MDIGETACTIVE
+  ret 5 client WM_MDIGETACTIVE (handle)
+  msg 4 childC WM_WINDOWPOSCHANGED 52,52 476x233 flags 1837
+  msg 4 client WM_MDIGETACTIVE
+  ret 4 client WM_MDIGETACTIVE (handle)
+  msg 4 childC WM_NCCALCSIZE 1
+  msg 5 client WM_MDIGETACTIVE
+  ret 5 client WM_MDIGETACTIVE (handle)
+  msg 4 client WM_MDIGETACTIVE
+  ret 4 client WM_MDIGETACTIVE (handle)
+  msg 4 frame WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg 4 frame WM_NCCALCSIZE 1
+  msg 4 frame WM_WINDOWPOSCHANGED 100,100 600x400 flags 1837
+  msg 4 client WM_MDIGETACTIVE
+  ret 4 client WM_MDIGETACTIVE (handle)
+  msg 4 client WM_MDIGETACTIVE
+  ret 4 client WM_MDIGETACTIVE (handle)
+  msg 4 client WM_MDIGETACTIVE
+  ret 4 client WM_MDIGETACTIVE (handle)
+  msg 2 client WM_MDIGETACTIVE
+  ret 2 client WM_MDIGETACTIVE (handle)
+  msg 2 client WM_MDIGETACTIVE
+  ret 2 client WM_MDIGETACTIVE (handle)
+  ret 1 childC WM_SYSCOMMAND 0
+  msg 0 childC WM_KEYUP 52 c0000001
+ after maximized: Alt+-, r (Restore):
+  childA: 0,0 476x233 client 460x194 style 54CF0000 ex 00000140 id FF00 visible 1 "A"
+  childB: 26,26 476x233 client 460x194 style 54CF0000 ex 00000140 id FF01 visible 1 "B"
+  childC: 52,52 476x233 client 460x194 style 54CF0000 ex 00000140 id FF02 visible 1 "C"
+  active childC maximized 0 focus childC foreground frame frame "Frame"
+  client at 0,0 584x341 client area 580x337 style 52000000 frame client 584x341
+  bar: 2 items
+   0: type 0000 state 0000 id (menu) bitmap 0 sub yes data 0 "&File"
+   1: type 0000 state 0000 id (menu) bitmap 0 sub window data 0 "&Window"
+  window menu: 6 items
+   0: type 0000 state 0000 id 0064 bitmap 0 sub no data 0 "&Tile"
+   1: type 0000 state 0000 id 0065 bitmap 0 sub no data 0 "&Cascade"
+   2: type 0800 state 0003 id 0000 bitmap 0 sub no data 0 ""
+   3: type 0000 state 0000 id FF00 bitmap 0 sub no data 0 "&1 A"
+   4: type 0000 state 0000 id FF01 bitmap 0 sub no data 0 "&2 B"
+   5: type 0000 state 0008 id FF02 bitmap 0 sub no data 0 "&3 C"
+step SetFocus editC, then Alt+-
+  msg 0 childC WM_KILLFOCUS editC
+  msg 0 childC WM_COMMAND 1000007 (edit)
+step editC focused: Alt+-, Escape x2
+  key Alt+-
+  msg 0 childC WM_ENTERMENULOOP 0 0
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 0 childC WM_INITMENU ?menu1/FFFFFFFF
+  msg 0 childC WM_MENUSELECT 0000 2090 ?menu1/FFFFFFFF
+  msg 0 childC WM_INITMENUPOPUP sysC 0 1
+  msg 0 childC WM_MENUSELECT F120 2083 sysC
+  key Escape
+  msg 0 childC WM_UNINITMENUPOPUP sysC
+  msg 0 childC WM_MENUSELECT 0000 2090 ?menu1/FFFFFFFF
+  key Escape
+  msg 0 childC WM_CAPTURECHANGED
+  msg 0 childC WM_MENUSELECT 0000 FFFF 0
+  msg 0 childC WM_EXITMENULOOP 0 0
+ after editC focused: Alt+-, Escape x2:
+  childA: 0,0 476x233 client 460x194 style 54CF0000 ex 00000140 id FF00 visible 1 "A"
+  childB: 26,26 476x233 client 460x194 style 54CF0000 ex 00000140 id FF01 visible 1 "B"
+  childC: 52,52 476x233 client 460x194 style 54CF0000 ex 00000140 id FF02 visible 1 "C"
+  active childC maximized 0 focus editC foreground frame frame "Frame"
+  client at 0,0 584x341 client area 580x337 style 52000000 frame client 584x341
+  bar: 2 items
+   0: type 0000 state 0000 id (menu) bitmap 0 sub yes data 0 "&File"
+   1: type 0000 state 0000 id (menu) bitmap 0 sub window data 0 "&Window"
+  window menu: 6 items
+   0: type 0000 state 0000 id 0064 bitmap 0 sub no data 0 "&Tile"
+   1: type 0000 state 0000 id 0065 bitmap 0 sub no data 0 "&Cascade"
+   2: type 0800 state 0003 id 0000 bitmap 0 sub no data 0 ""
+   3: type 0000 state 0000 id FF00 bitmap 0 sub no data 0 "&1 A"
+   4: type 0000 state 0000 id FF01 bitmap 0 sub no data 0 "&2 B"
+   5: type 0000 state 0008 id FF02 bitmap 0 sub no data 0 "&3 C"
+step WM_MDIMAXIMIZE C
+  msg 0 client WM_MDIMAXIMIZE childC
+  msg 1 childC WM_GETMINMAXINFO max 596x353 at -8,-31 track 136x39 to 1044x788
+  ret 1 childC WM_GETMINMAXINFO max 596x376 at -8,-31 track 136x39 to 1044x788
+  msg 1 childC WM_WINDOWPOSCHANGING -8,-31 596x376 flags 8020
+  msg 2 childC WM_GETMINMAXINFO max 596x353 at -8,-31 track 136x39 to 1044x788
+  ret 2 childC WM_GETMINMAXINFO max 596x376 at -8,-31 track 136x39 to 1044x788
+  msg 1 childC WM_NCCALCSIZE 1
+  msg 1 childC WM_CHILDACTIVATE 0 0
+  ret 1 childC WM_CHILDACTIVATE 0
+  msg 2 client WM_MDIGETACTIVE
+  ret 2 client WM_MDIGETACTIVE (handle)
+  msg 2 client WM_MDIGETACTIVE
+  ret 2 client WM_MDIGETACTIVE (handle)
+  msg 1 childC WM_WINDOWPOSCHANGED -8,-31 596x376 flags 8024
+  msg 2 childC WM_MOVE 0 0,0
+  msg 2 childC WM_SIZE 2 580,337
+  msg 3 childC WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg 3 childC WM_NCCALCSIZE 1
+  msg 4 client WM_MDIGETACTIVE
+  ret 4 client WM_MDIGETACTIVE (handle)
+  msg 3 childC WM_WINDOWPOSCHANGED -8,-31 596x376 flags 1837
+  msg 3 client WM_MDIGETACTIVE
+  ret 3 client WM_MDIGETACTIVE (handle)
+  msg 3 childC WM_NCCALCSIZE 1
+  msg 4 client WM_MDIGETACTIVE
+  ret 4 client WM_MDIGETACTIVE (handle)
+  msg 3 client WM_MDIGETACTIVE
+  ret 3 client WM_MDIGETACTIVE (handle)
+  msg 3 frame WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg 3 frame WM_NCCALCSIZE 1
+  msg 5 client WM_MDIGETACTIVE
+  ret 5 client WM_MDIGETACTIVE (handle)
+  msg 3 frame WM_WINDOWPOSCHANGED 100,100 600x400 flags 1837
+  msg 3 client WM_MDIGETACTIVE
+  ret 3 client WM_MDIGETACTIVE (handle)
+  msg 3 client WM_MDIGETACTIVE
+  ret 3 client WM_MDIGETACTIVE (handle)
+  msg 3 client WM_MDIGETACTIVE
+  ret 3 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+ after WM_MDIMAXIMIZE C:
+  childA: 0,0 476x233 client 460x194 style 54CF0000 ex 00000140 id FF00 visible 1 "A"
+  childB: 26,26 476x233 client 460x194 style 54CF0000 ex 00000140 id FF01 visible 1 "B"
+  childC: -8,-31 596x376 client 580x337 style 55C70000 ex 00000140 id FF02 visible 1 "C"
+  active childC maximized 1 focus editC foreground frame frame "Frame - [C]"
+  client at 0,0 584x341 client area 580x337 style 52000000 frame client 584x341
+  bar: 6 items
+   0: type 0000 state 0000 id 0000 bitmap 1 sub yes data childC ""
+   1: type 0000 state 0000 id (menu) bitmap 0 sub yes data 0 "&File"
+   2: type 0000 state 0000 id (menu) bitmap 0 sub window data 0 "&Window"
+   3: type 4100 state 0000 id F020 bitmap 3 sub no data 0 ""
+   4: type 4100 state 0000 id F120 bitmap 2 sub no data 0 ""
+   5: type 4100 state 0000 id F060 bitmap 5 sub no data 0 ""
+  window menu: 6 items
+   0: type 0000 state 0000 id 0064 bitmap 0 sub no data 0 "&Tile"
+   1: type 0000 state 0000 id 0065 bitmap 0 sub no data 0 "&Cascade"
+   2: type 0800 state 0003 id 0000 bitmap 0 sub no data 0 ""
+   3: type 0000 state 0000 id FF00 bitmap 0 sub no data 0 "&1 A"
+   4: type 0000 state 0000 id FF01 bitmap 0 sub no data 0 "&2 B"
+   5: type 0000 state 0008 id FF02 bitmap 0 sub no data 0 "&3 C"
+  bar item 4 at 654,131 19x19 (screen)
+step click the maximized child's restore button in the frame's bar
+  msg 0 frame WM_NCLBUTTONDOWN
+  msg 1 frame WM_SYSCOMMAND f095 8c0297
+  msg 2 frame WM_ENTERMENULOOP 0 0
+  msg 2 frame WM_INITMENU bar
+  msg 2 frame WM_MENUSELECT F120 C180 bar
+  msg 2 frame WM_CAPTURECHANGED
+  msg 2 frame WM_MENUSELECT 0000 FFFF 0
+  msg 2 frame WM_EXITMENULOOP 0 0
+  ret 1 frame WM_SYSCOMMAND 0
+  msg 0 frame WM_COMMAND f120 0
+  msg 1 childC WM_SYSCOMMAND f120 0
+  msg 2 childC WM_WINDOWPOSCHANGING 52,52 476x233 flags 8020
+  msg 3 childC WM_GETMINMAXINFO max 596x353 at -8,-31 track 136x39 to 1044x788
+  ret 3 childC WM_GETMINMAXINFO max 596x376 at -8,-31 track 136x39 to 1044x788
+  msg 2 childC WM_NCCALCSIZE 1
+  msg 2 childC WM_CHILDACTIVATE 0 0
+  ret 2 childC WM_CHILDACTIVATE 0
+  msg 3 client WM_MDIGETACTIVE
+  ret 3 client WM_MDIGETACTIVE (handle)
+  msg 3 client WM_MDIGETACTIVE
+  ret 3 client WM_MDIGETACTIVE (handle)
+  msg 3 client WM_MDIGETACTIVE
+  ret 3 client WM_MDIGETACTIVE (handle)
+  msg 2 childC WM_WINDOWPOSCHANGED 52,52 476x233 flags 8024
+  msg 3 childC WM_MOVE 0 60,83
+  msg 3 childC WM_SIZE 0 460,194
+  msg 4 childC WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg 4 childC WM_NCCALCSIZE 1
+  msg 5 client WM_MDIGETACTIVE
+  ret 5 client WM_MDIGETACTIVE (handle)
+  msg 4 childC WM_WINDOWPOSCHANGED 52,52 476x233 flags 1837
+  msg 4 client WM_MDIGETACTIVE
+  ret 4 client WM_MDIGETACTIVE (handle)
+  msg 4 childC WM_NCCALCSIZE 1
+  msg 5 client WM_MDIGETACTIVE
+  ret 5 client WM_MDIGETACTIVE (handle)
+  msg 4 client WM_MDIGETACTIVE
+  ret 4 client WM_MDIGETACTIVE (handle)
+  msg 4 frame WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg 4 frame WM_NCCALCSIZE 1
+  msg 4 frame WM_WINDOWPOSCHANGED 100,100 600x400 flags 1837
+  msg 4 client WM_MDIGETACTIVE
+  ret 4 client WM_MDIGETACTIVE (handle)
+  msg 4 client WM_MDIGETACTIVE
+  ret 4 client WM_MDIGETACTIVE (handle)
+  msg 4 client WM_MDIGETACTIVE
+  ret 4 client WM_MDIGETACTIVE (handle)
+  msg 2 client WM_MDIGETACTIVE
+  ret 2 client WM_MDIGETACTIVE (handle)
+  msg 2 client WM_MDIGETACTIVE
+  ret 2 client WM_MDIGETACTIVE (handle)
+  ret 1 childC WM_SYSCOMMAND 0
+ after click the restore button:
+  childA: 0,0 476x233 client 460x194 style 54CF0000 ex 00000140 id FF00 visible 1 "A"
+  childB: 26,26 476x233 client 460x194 style 54CF0000 ex 00000140 id FF01 visible 1 "B"
+  childC: 52,52 476x233 client 460x194 style 54CF0000 ex 00000140 id FF02 visible 1 "C"
+  active childC maximized 0 focus editC foreground frame frame "Frame"
+  client at 0,0 584x341 client area 580x337 style 52000000 frame client 584x341
+  bar: 2 items
+   0: type 0000 state 0000 id (menu) bitmap 0 sub yes data 0 "&File"
+   1: type 0000 state 0000 id (menu) bitmap 0 sub window data 0 "&Window"
+  window menu: 6 items
+   0: type 0000 state 0000 id 0064 bitmap 0 sub no data 0 "&Tile"
+   1: type 0000 state 0000 id 0065 bitmap 0 sub no data 0 "&Cascade"
+   2: type 0800 state 0003 id 0000 bitmap 0 sub no data 0 ""
+   3: type 0000 state 0000 id FF00 bitmap 0 sub no data 0 "&1 A"
+   4: type 0000 state 0000 id FF01 bitmap 0 sub no data 0 "&2 B"
+   5: type 0000 state 0008 id FF02 bitmap 0 sub no data 0 "&3 C"
+step WM_MDIMAXIMIZE C, click its system menu in the bar, Escape x2
+  msg 0 client WM_MDIMAXIMIZE childC
+  msg 1 childC WM_GETMINMAXINFO max 596x353 at -8,-31 track 136x39 to 1044x788
+  ret 1 childC WM_GETMINMAXINFO max 596x376 at -8,-31 track 136x39 to 1044x788
+  msg 1 childC WM_WINDOWPOSCHANGING -8,-31 596x376 flags 8020
+  msg 2 childC WM_GETMINMAXINFO max 596x353 at -8,-31 track 136x39 to 1044x788
+  ret 2 childC WM_GETMINMAXINFO max 596x376 at -8,-31 track 136x39 to 1044x788
+  msg 1 childC WM_NCCALCSIZE 1
+  msg 1 childC WM_CHILDACTIVATE 0 0
+  ret 1 childC WM_CHILDACTIVATE 0
+  msg 2 client WM_MDIGETACTIVE
+  ret 2 client WM_MDIGETACTIVE (handle)
+  msg 2 client WM_MDIGETACTIVE
+  ret 2 client WM_MDIGETACTIVE (handle)
+  msg 1 childC WM_WINDOWPOSCHANGED -8,-31 596x376 flags 8024
+  msg 2 childC WM_MOVE 0 0,0
+  msg 2 childC WM_SIZE 2 580,337
+  msg 3 childC WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg 3 childC WM_NCCALCSIZE 1
+  msg 4 client WM_MDIGETACTIVE
+  ret 4 client WM_MDIGETACTIVE (handle)
+  msg 3 childC WM_WINDOWPOSCHANGED -8,-31 596x376 flags 1837
+  msg 3 client WM_MDIGETACTIVE
+  ret 3 client WM_MDIGETACTIVE (handle)
+  msg 3 childC WM_NCCALCSIZE 1
+  msg 4 client WM_MDIGETACTIVE
+  ret 4 client WM_MDIGETACTIVE (handle)
+  msg 3 client WM_MDIGETACTIVE
+  ret 3 client WM_MDIGETACTIVE (handle)
+  msg 3 frame WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg 3 frame WM_NCCALCSIZE 1
+  msg 5 client WM_MDIGETACTIVE
+  ret 5 client WM_MDIGETACTIVE (handle)
+  msg 3 frame WM_WINDOWPOSCHANGED 100,100 600x400 flags 1837
+  msg 3 client WM_MDIGETACTIVE
+  ret 3 client WM_MDIGETACTIVE (handle)
+  msg 3 client WM_MDIGETACTIVE
+  ret 3 client WM_MDIGETACTIVE (handle)
+  msg 3 client WM_MDIGETACTIVE
+  ret 3 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  bar item 0 at 108,131 23x19 (screen)
+  msg 0 frame WM_NCLBUTTONDOWN
+  msg 1 frame WM_SYSCOMMAND f095 8c0077
+  msg 2 frame WM_ENTERMENULOOP 0 0
+  msg 2 frame WM_INITMENU bar
+  msg 2 frame WM_MENUSELECT 0000 8090 bar
+  msg 2 frame WM_INITMENUPOPUP sysC 0 0
+  key Escape
+  msg 2 frame WM_UNINITMENUPOPUP sysC
+  msg 2 frame WM_MENUSELECT 0000 0090 bar
+  key Escape
+  msg 2 frame WM_CAPTURECHANGED
+  msg 2 frame WM_MENUSELECT 0000 FFFF 0
+  msg 2 frame WM_EXITMENULOOP 0 0
+  ret 1 frame WM_SYSCOMMAND 0
+ after click the system menu:
+  childA: 0,0 476x233 client 460x194 style 54CF0000 ex 00000140 id FF00 visible 1 "A"
+  childB: 26,26 476x233 client 460x194 style 54CF0000 ex 00000140 id FF01 visible 1 "B"
+  childC: -8,-31 596x376 client 580x337 style 55C70000 ex 00000140 id FF02 visible 1 "C"
+  active childC maximized 1 focus editC foreground frame frame "Frame - [C]"
+  client at 0,0 584x341 client area 580x337 style 52000000 frame client 584x341
+  bar: 6 items
+   0: type 0000 state 0000 id 0000 bitmap 1 sub yes data childC ""
+   1: type 0000 state 0000 id (menu) bitmap 0 sub yes data 0 "&File"
+   2: type 0000 state 0000 id (menu) bitmap 0 sub window data 0 "&Window"
+   3: type 4100 state 0000 id F020 bitmap 3 sub no data 0 ""
+   4: type 4100 state 0000 id F120 bitmap 2 sub no data 0 ""
+   5: type 4100 state 0000 id F060 bitmap 5 sub no data 0 ""
+  window menu: 6 items
+   0: type 0000 state 0000 id 0064 bitmap 0 sub no data 0 "&Tile"
+   1: type 0000 state 0000 id 0065 bitmap 0 sub no data 0 "&Cascade"
+   2: type 0800 state 0003 id 0000 bitmap 0 sub no data 0 ""
+   3: type 0000 state 0000 id FF00 bitmap 0 sub no data 0 "&1 A"
+   4: type 0000 state 0000 id FF01 bitmap 0 sub no data 0 "&2 B"
+   5: type 0000 state 0008 id FF02 bitmap 0 sub no data 0 "&3 C"
+step DestroyWindow frame
+  msg 0 frame WM_WINDOWPOSCHANGING 0,0 0x0 flags 0097
+  msg 0 frame WM_WINDOWPOSCHANGED 100,100 600x400 flags 20001897
+  msg 0 frame WM_NCACTIVATE 0
+  msg 1 client WM_NCACTIVATE 0
+  msg 2 childC WM_NCACTIVATE 0
+  msg 3 client WM_MDIGETACTIVE
+  ret 3 client WM_MDIGETACTIVE (handle)
+  ret 2 childC WM_NCACTIVATE 1
+  ret 1 client WM_NCACTIVATE 1
+  msg 2 client WM_MDIGETACTIVE
+  ret 2 client WM_MDIGETACTIVE (handle)
+  ret 0 frame WM_NCACTIVATE 1
+  msg 0 frame WM_ACTIVATE 0 0
+  msg 0 frame WM_ACTIVATEAPP 0 0
+  msg 0 childC WM_COMMAND 2000007 (edit)
+  msg 0 frame WM_DESTROY
+  msg 0 client WM_DESTROY
+  msg 1 childC WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg 1 childC WM_NCCALCSIZE 1
+  msg 1 childC WM_WINDOWPOSCHANGED -8,-31 596x376 flags 183F
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 0 childC WM_DESTROY
+  msg 0 childB WM_DESTROY
+  msg 0 childA WM_DESTROY
+  msg 0 childC WM_NCDESTROY
+  msg 0 childB WM_NCDESTROY
+  msg 0 childA WM_NCDESTROY
+  msg 0 client WM_NCDESTROY
+  msg 0 frame WM_NCDESTROY
+done
+exit=0

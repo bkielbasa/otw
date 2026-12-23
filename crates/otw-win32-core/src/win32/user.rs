@@ -70,6 +70,9 @@ mod api;
 mod dispatch;
 mod scroll;
 pub mod mdi;
+mod mdi_keys;
+#[cfg(test)]
+mod mdi_keys_tests;
 #[cfg(test)]
 mod mdi_tests;
 pub use self::{geometry::*, painting::*, hover::*, iconmetrics::*, sysparams::*, sessionparams::*, framemetrics::*, wheel::*, send::*, hooks::*, invalidate::*, classes::*, create::*, destroy::*, show::*, focus::*, windowpos::*, defwndproc::*, input::*, fetch::*, script::*, rawinput::*, tracking::*, resources::*, api::*, scroll::*};

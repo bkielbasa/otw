@@ -65,21 +65,30 @@ fn message_name(msg: u32) -> Option<&'static str> {
 /// The probe's program here: a frame whose WM_CREATE makes the MDICLIENT,
 /// children that make an edit control in theirs, every message noted as
 /// the probe prints it.
-struct Program<'a> {
-    ctx: &'a ApiContext,
-    memory: Sparse,
-    log: Vec<String>,
-    logging: bool,
+pub(super) struct Program<'a> {
+    pub(super) ctx: &'a ApiContext,
+    pub(super) memory: Sparse,
+    pub(super) log: Vec<String>,
+    pub(super) logging: bool,
     trail: Vec<String>,
-    frame: u32,
-    client: u32,
+    pub(super) frame: u32,
+    pub(super) client: u32,
     other: u32,
-    children: Vec<u32>,
-    edits: Vec<u32>,
-    bar: u32,
-    window_menu: u32,
+    pub(super) children: Vec<u32>,
+    pub(super) edits: Vec<u32>,
+    pub(super) bar: u32,
+    pub(super) window_menu: u32,
     strings: u32,
+    /// The input a menu loop takes, an event at each WM_ENTERIDLE (#1556).
+    pub(super) pending: std::collections::VecDeque<RawInput>,
+    /// Another test's words for the messages (before the call, and after
+    /// it with its result), in place of `describe`.
+    pub(super) words: Option<Words>,
 }
+
+/// A test's words for a message: (program, after, hwnd, msg, wparam,
+/// lparam, result).
+pub(super) type Words = fn(&mut Program, bool, u32, u32, u32, u32, u32) -> Option<String>;
 
 impl GuestMemory for Program<'_> {
     fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
@@ -97,8 +106,17 @@ impl GuestMemory for Program<'_> {
         if func == CHILD_PROC && msg == WM_NCCREATE && !self.children.contains(&hwnd) {
             self.children.push(hwnd);
         }
+        if msg == WM_ENTERIDLE {
+            if let Some(event) = self.pending.pop_front() {
+                self.ctx.shared.borrow_mut().gui.push_input(event);
+            }
+        }
         if self.logging && func != OTHER_PROC {
-            if let Some(line) = self.describe(hwnd, msg, wparam, lparam) {
+            let line = match self.words {
+                Some(words) => words(self, false, hwnd, msg, wparam, lparam, 0),
+                None => self.describe(hwnd, msg, wparam, lparam),
+            };
+            if let Some(line) = line {
                 self.log.push(line);
             }
         }
@@ -127,12 +145,17 @@ impl GuestMemory for Program<'_> {
             _ => def_window_proc(ctx, self, hwnd, msg, wparam, lparam),
         };
         self.trail.pop();
+        if let Some(words) = self.words.filter(|_| self.logging && func != OTHER_PROC) {
+            if let Some(line) = words(self, true, hwnd, msg, wparam, lparam, result) {
+                self.log.push(line);
+            }
+        }
         Some(result)
     }
 }
 
 impl Program<'_> {
-    fn cstr(&mut self, text: &str) -> u32 {
+    pub(super) fn cstr(&mut self, text: &str) -> u32 {
         let va = self.strings;
         let mut bytes = text.as_bytes().to_vec();
         bytes.push(0);
@@ -141,7 +164,7 @@ impl Program<'_> {
         va
     }
 
-    fn block(&mut self, values: &[u32]) -> u32 {
+    pub(super) fn block(&mut self, values: &[u32]) -> u32 {
         let va = self.strings;
         for (index, value) in values.iter().enumerate() {
             self.memory.write_u32(va + 4 * index as u32, *value).unwrap();
@@ -150,7 +173,7 @@ impl Program<'_> {
         va
     }
 
-    fn name(&self, hwnd: u32) -> String {
+    pub(super) fn name(&self, hwnd: u32) -> String {
         if hwnd == 0 {
             return "0".into();
         }
@@ -210,7 +233,7 @@ impl Program<'_> {
     }
 
     /// What a step left, as the probe prints it.
-    fn state(&mut self) -> Vec<String> {
+    pub(super) fn state(&mut self) -> Vec<String> {
         let shared = self.ctx.shared.borrow();
         let gui = &shared.gui;
         let mut out = Vec::new();
@@ -247,7 +270,7 @@ impl Program<'_> {
         out
     }
 
-    fn menu_lines(&self, what: &str, shared: &SharedState, menu: u32) -> Vec<String> {
+    pub(super) fn menu_lines(&self, what: &str, shared: &SharedState, menu: u32) -> Vec<String> {
         let items = shared.gui.menus.get(&menu).map(|m| m.items.clone()).unwrap_or_default();
         let mut out = vec![format!("{what}: {} items", items.len())];
         let merged = merged_child(shared, self.frame);
@@ -273,7 +296,7 @@ impl Program<'_> {
         out
     }
 
-    fn mdi_create(&mut self, title: &str, x: i32, y: i32, cx: i32, cy: i32, style: u32, lparam: u32) -> u32 {
+    pub(super) fn mdi_create(&mut self, title: &str, x: i32, y: i32, cx: i32, cy: i32, style: u32, lparam: u32) -> u32 {
         let class_va = self.cstr("Mdi1057Child");
         let title_va = self.cstr(title);
         let mc = self.block(&[class_va, title_va, 0, x as u32, y as u32, cx as u32, cy as u32, style, lparam]);
@@ -281,7 +304,7 @@ impl Program<'_> {
         send(self.ctx, self, t0, WM_MDICREATE, 0, mc)
     }
 
-    fn set_text(&mut self, hwnd: u32, text: &str) {
+    pub(super) fn set_text(&mut self, hwnd: u32, text: &str) {
         let va = self.cstr(text);
         send(self.ctx, self, hwnd, WM_SETTEXT, 0, va);
     }
@@ -323,7 +346,7 @@ impl Program<'_> {
 }
 
 /// A context whose MDICLIENT and edit controls are OTW's.
-fn context() -> ApiContext {
+pub(super) fn context() -> ApiContext {
     let procs = [(0x7F00_0100, "OTW_MDIClientProc"), (0x7F00_0200, "OTW_EditProc"), (0x7F00_0300, "DefWindowProcA")];
     let ctx = ApiContext {
         procs: std::rc::Rc::new(procs.iter().map(|&(va, name)| (va, name.to_string())).collect()),
@@ -334,7 +357,7 @@ fn context() -> ApiContext {
     ctx
 }
 
-fn program(ctx: &ApiContext) -> Program<'_> {
+pub(super) fn program(ctx: &ApiContext) -> Program<'_> {
     {
         let mut shared = ctx.shared.borrow_mut();
         shared.gui.screen = (1024, 768);
@@ -342,7 +365,7 @@ fn program(ctx: &ApiContext) -> Program<'_> {
             shared.gui.classes.push(GuestClass { name: name.into(), wndproc, background, ..Default::default() });
         }
     }
-    let mut p = Program { ctx, memory: Sparse::new(4), log: Vec::new(), logging: false, trail: Vec::new(), frame: 0, client: 0, other: 0, children: Vec::new(), edits: Vec::new(), bar: 0, window_menu: 0, strings: 0x60_0000 };
+    let mut p = Program { ctx, memory: Sparse::new(4), log: Vec::new(), logging: false, trail: Vec::new(), frame: 0, client: 0, other: 0, children: Vec::new(), edits: Vec::new(), bar: 0, window_menu: 0, strings: 0x60_0000, pending: Default::default(), words: None };
     let call = |p: &mut Program, name: &str, args: &[u32]| crate::win32::menu::dispatch(ctx, p, name, args, args.len()).unwrap().value;
     let bar = call(&mut p, "CreateMenu", &[]);
     p.bar = bar;

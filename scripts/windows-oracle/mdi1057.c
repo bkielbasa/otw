@@ -36,6 +36,14 @@ static int depth, logging;
 static HWND children[MAX_CHILDREN];
 static HWND edits[MAX_CHILDREN];
 static int child_count;
+/* Rounds c and d (#1556, #1558): the system menus, top-level windows. */
+static HMENU frame_sys, file_menu;
+static HMENU sysmenus[MAX_CHILDREN];
+#define MAX_TOPS 12
+static HWND tops[MAX_TOPS];
+static int top_count;
+static void round_c(void);
+static void round_d(void);
 
 static void spin(int ms) {
     DWORD end = GetTickCount() + ms;
@@ -69,6 +77,12 @@ static const char *name_of(HWND h, char *buf) {
         }
         if (h == edits[i]) {
             sprintf(buf, "edit%c", 'A' + i);
+            return buf;
+        }
+    }
+    for (int i = 0; i < top_count; i++) {
+        if (h == tops[i]) {
+            sprintf(buf, "T%d", i + 1);
             return buf;
         }
     }
@@ -115,12 +129,57 @@ static const char *msg_name(UINT m) {
     return buf;
 }
 
+/* A menu by name: the frame's bar, File, Window, the frame's and the
+ * children's system menus; others by their item count and first id. */
+static const char *menu_name(HMENU m, char *buf) {
+    if (!m)
+        return "0";
+    if (m == bar)
+        return "bar";
+    if (m == file_menu)
+        return "file";
+    if (m == window_menu)
+        return "window";
+    if (frame_sys && m == frame_sys)
+        return "framesys";
+    for (int i = 0; i < child_count; i++) {
+        if (sysmenus[i] && m == sysmenus[i]) {
+            sprintf(buf, "sys%c", 'A' + i);
+            return buf;
+        }
+    }
+    if (!IsMenu(m))
+        return "?notmenu";
+    sprintf(buf, "?menu%d/%04X", GetMenuItemCount(m), GetMenuItemID(m, 0));
+    return buf;
+}
+
 static void log_msg(HWND h, UINT m, WPARAM wp, LPARAM lp) {
     if (!logging || noise(m))
         return;
     char a[64], b[64], c[64];
     printf("  msg %d %s %s", depth, name_of(h, a), msg_name(m));
     switch (m) {
+    case WM_MENUSELECT:
+        printf(" %04X %04X %s", LOWORD(wp), HIWORD(wp), menu_name((HMENU)lp, b));
+        break;
+    case WM_INITMENU: case WM_UNINITMENUPOPUP:
+        printf(" %s", menu_name((HMENU)wp, b));
+        break;
+    case WM_INITMENUPOPUP:
+        printf(" %s %d %d", menu_name((HMENU)wp, b), LOWORD(lp), HIWORD(lp));
+        break;
+    case WM_MENUCHAR:
+        printf(" %04X %04X %s", LOWORD(wp), HIWORD(wp), menu_name((HMENU)lp, b));
+        break;
+    case WM_NEXTMENU: {
+        MDINEXTMENU *n = (MDINEXTMENU *)lp;
+        printf(" %Ix in %s", (size_t)wp, menu_name(n->hmenuIn, b));
+        break;
+    }
+    case WM_ENTERMENULOOP: case WM_EXITMENULOOP: case WM_CHAR: case WM_SYSCHAR: case WM_SYSKEYUP:
+        printf(" %Ix %Ix", (size_t)wp, (size_t)lp);
+        break;
     case WM_MDIACTIVATE:
         if (h == client)
             printf(" %s %Ix", name_of((HWND)wp, b), (size_t)lp);
@@ -191,7 +250,11 @@ static void log_result(HWND h, UINT m, LRESULT r, LPARAM lp) {
     char a[64];
     if (!logging || noise(m))
         return;
-    if (m == WM_GETMINMAXINFO) {
+    if (m == WM_NEXTMENU) {
+        MDINEXTMENU *n = (MDINEXTMENU *)lp;
+        char b[64], c[64];
+        printf("  ret %d %s %s %Ix next %s %s\n", depth, name_of(h, a), msg_name(m), (size_t)r, menu_name(n->hmenuNext, b), name_of(n->hwndNext, c));
+    } else if (m == WM_GETMINMAXINFO) {
         MINMAXINFO *i = (MINMAXINFO *)lp;
         printf("  ret %d %s %s max %ldx%ld at %ld,%ld track %ldx%ld to %ldx%ld\n", depth, name_of(h, a), msg_name(m), i->ptMaxSize.x, i->ptMaxSize.y,
                i->ptMaxPosition.x, i->ptMaxPosition.y, i->ptMinTrackSize.x, i->ptMinTrackSize.y, i->ptMaxTrackSize.x, i->ptMaxTrackSize.y);
@@ -241,6 +304,15 @@ static LRESULT CALLBACK child_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     } else {
         r = DefMDIChildProcW(hwnd, msg, wp, lp);
     }
+    depth--;
+    log_result(hwnd, msg, r, lp);
+    return r;
+}
+
+static LRESULT CALLBACK top_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    log_msg(hwnd, msg, wp, lp);
+    depth++;
+    LRESULT r = DefWindowProcW(hwnd, msg, wp, lp);
     depth--;
     log_result(hwnd, msg, r, lp);
     return r;
@@ -511,6 +583,9 @@ int main(int argc, char **argv) {
     wc.lpfnWndProc = other_proc;
     wc.lpszClassName = L"Mdi1057Other";
     RegisterClassW(&wc);
+    wc.lpfnWndProc = top_proc;
+    wc.lpszClassName = L"Mdi1057Top";
+    RegisterClassW(&wc);
 
     WNDCLASSW mc;
     BOOL got = GetClassInfoW(0, L"MDICLIENT", &mc);
@@ -526,6 +601,7 @@ int main(int argc, char **argv) {
     HMENU file = CreatePopupMenu();
     AppendMenuW(file, MF_STRING, 10, L"&New");
     AppendMenuW(bar, MF_POPUP, (UINT_PTR)file, L"&File");
+    file_menu = file;
     window_menu = CreatePopupMenu();
     AppendMenuW(window_menu, MF_STRING, 100, L"&Tile");
     AppendMenuW(window_menu, MF_STRING, 101, L"&Cascade");
@@ -544,6 +620,14 @@ int main(int argc, char **argv) {
     state("show the frame");
     if (argc > 1 && !strcmp(argv[1], "b")) {
         round_b();
+        return 0;
+    }
+    if (argc > 1 && !strcmp(argv[1], "c")) {
+        round_c();
+        return 0;
+    }
+    if (argc > 1 && !strcmp(argv[1], "d")) {
+        round_d();
         return 0;
     }
 
@@ -780,4 +864,405 @@ int main(int argc, char **argv) {
     DestroyWindow(other);
     printf("done\n");
     return 0;
+}
+
+/* ── Round c (`mdi1057.exe c`, #1556): the keyboard and the system
+ * menus. Keys are typed by another thread (SendInput, 250 ms apart, each
+ * printed as "key NAME" before it goes), while this one runs its
+ * messages, menu loops included: Alt+- (Alt and the minus key), Alt+Space
+ * and F10, then arrow keys along the menu bar, for a child that is not
+ * maximized and one that is; WM_MENUCHAR and WM_NEXTMENU sent straight to
+ * the frame and the child; a click on a maximized child's button in the
+ * frame's bar. */
+
+#define K_ALTDASH 0x1000
+#define K_ALTSPACE 0x1001
+
+typedef struct {
+    const WORD *keys;
+    int n;
+} Script;
+
+static const char *key_name(WORD k) {
+    static char buf[16];
+    switch (k) {
+    case K_ALTDASH: return "Alt+-";
+    case K_ALTSPACE: return "Alt+Space";
+    case VK_LEFT: return "Left";
+    case VK_RIGHT: return "Right";
+    case VK_UP: return "Up";
+    case VK_DOWN: return "Down";
+    case VK_ESCAPE: return "Escape";
+    case VK_RETURN: return "Enter";
+    case VK_F10: return "F10";
+    }
+    sprintf(buf, "%c", (char)k);
+    return buf;
+}
+
+static void send_key(WORD vk, int up) {
+    INPUT in;
+    memset(&in, 0, sizeof in);
+    in.type = INPUT_KEYBOARD;
+    in.ki.wVk = vk;
+    in.ki.dwFlags = up ? KEYEVENTF_KEYUP : 0;
+    SendInput(1, &in, sizeof in);
+}
+
+static DWORD WINAPI key_thread(void *p) {
+    Script *s = (Script *)p;
+    Sleep(250);
+    for (int i = 0; i < s->n; i++) {
+        WORD k = s->keys[i];
+        printf("  key %s\n", key_name(k));
+        if (k == K_ALTDASH || k == K_ALTSPACE) {
+            WORD vk = k == K_ALTDASH ? VK_OEM_MINUS : VK_SPACE;
+            send_key(VK_MENU, 0);
+            send_key(vk, 0);
+            send_key(vk, 1);
+            send_key(VK_MENU, 1);
+        } else {
+            send_key(k, 0);
+            send_key(k, 1);
+        }
+        Sleep(250);
+    }
+    return 0;
+}
+
+static void keys(const char *what, const WORD *k, int n) {
+    step(what);
+    Script s = {k, n};
+    HANDLE t = CreateThread(0, 0, key_thread, &s, 0, 0);
+    while (WaitForSingleObject(t, 0) != WAIT_OBJECT_0)
+        spin(20);
+    CloseHandle(t);
+    spin(300);
+    state(what);
+}
+
+static void menuchar(const char *to, HWND h, WORD ch, WORD flags, HMENU m) {
+    char b[64];
+    LRESULT r = SendMessageW(h, WM_MENUCHAR, MAKEWPARAM(ch, flags), (LPARAM)m);
+    logging = 0;
+    printf("  WM_MENUCHAR to %s '%c' %04X %s: %08Ix\n", to, (char)ch, flags, menu_name(m, b), (size_t)r);
+    logging = 1;
+}
+
+static void nextmenu(const char *to, HWND h, WPARAM vk, HMENU in) {
+    char b[64], c[64], d[64];
+    MDINEXTMENU n = {in, 0, 0};
+    LRESULT r = SendMessageW(h, WM_NEXTMENU, vk, (LPARAM)&n);
+    logging = 0;
+    printf("  WM_NEXTMENU to %s %s in %s: %Ix next %s %s\n", to, vk == VK_LEFT ? "Left" : "Right", menu_name(in, b), (size_t)r, menu_name(n.hmenuNext, c), name_of(n.hwndNext, d));
+    logging = 1;
+}
+
+static void direct(const char *what) {
+    HWND active = (HWND)SendMessageW(client, WM_MDIGETACTIVE, 0, 0);
+    char s[128];
+    sprintf(s, "WM_MENUCHAR and WM_NEXTMENU %s", what);
+    step(s);
+    menuchar("frame", frame, '-', 0, bar);
+    menuchar("frame", frame, '-', MF_POPUP, file_menu);
+    menuchar("frame", frame, 'x', 0, bar);
+    menuchar("frame", frame, ' ', 0, bar);
+    menuchar("child", active, '-', 0, bar);
+    menuchar("child", active, '-', MF_POPUP | MF_SYSMENU, sysmenus[2]);
+    HMENU ins[] = {bar, frame_sys, sysmenus[2], file_menu, window_menu};
+    for (int i = 0; i < 5; i++) {
+        nextmenu("frame", frame, VK_LEFT, ins[i]);
+        nextmenu("frame", frame, VK_RIGHT, ins[i]);
+        nextmenu("child", active, VK_LEFT, ins[i]);
+        nextmenu("child", active, VK_RIGHT, ins[i]);
+    }
+    logging = 0;
+}
+
+static void click_screen(int x, int y) {
+    SetCursorPos(x, y);
+    INPUT in[2];
+    memset(in, 0, sizeof in);
+    in[0].type = in[1].type = INPUT_MOUSE;
+    in[0].mi.dwFlags = MOUSEEVENTF_LEFTDOWN;
+    in[1].mi.dwFlags = MOUSEEVENTF_LEFTUP;
+    SendInput(2, in, sizeof in[0]);
+    spin(300);
+}
+
+static void round_c(void) {
+    create_by_message(L"A", CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, 0, 0);
+    create_by_message(L"B", CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, 0, 0);
+    HWND c = create_by_message(L"C", CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, 0, 0);
+    frame_sys = GetSystemMenu(frame, FALSE);
+    for (int i = 0; i < child_count; i++)
+        sysmenus[i] = GetSystemMenu(children[i], FALSE);
+    spin(100);
+    state("three children");
+    print_menu("framesys", frame_sys);
+    print_menu("sysC", sysmenus[2]);
+
+    static const WORD k1[] = {K_ALTDASH, VK_RIGHT, VK_RIGHT, VK_LEFT, VK_LEFT, VK_LEFT, VK_ESCAPE, VK_ESCAPE, VK_ESCAPE};
+    keys("not maximized: Alt+-, Right, Right, Left, Left, Left, Escape x3", k1, 9);
+    static const WORD k2[] = {K_ALTSPACE, VK_RIGHT, VK_LEFT, VK_ESCAPE, VK_ESCAPE, VK_ESCAPE};
+    keys("not maximized: Alt+Space, Right, Left, Escape x3", k2, 6);
+    static const WORD k3[] = {VK_F10, VK_LEFT, VK_LEFT, VK_LEFT, VK_RIGHT, VK_RIGHT, VK_ESCAPE, VK_ESCAPE, VK_ESCAPE};
+    keys("not maximized: F10, Left, Left, Left, Right, Right, Escape x3", k3, 9);
+    direct("not maximized");
+
+    static const WORD k4[] = {K_ALTDASH, 'X'};
+    keys("not maximized: Alt+-, x (Maximize)", k4, 2);
+
+    static const WORD k5[] = {K_ALTDASH, VK_RIGHT, VK_RIGHT, VK_RIGHT, VK_LEFT, VK_LEFT, VK_LEFT, VK_LEFT, VK_ESCAPE, VK_ESCAPE, VK_ESCAPE};
+    keys("maximized: Alt+-, Right x3, Left x4, Escape x3", k5, 11);
+    static const WORD k6[] = {K_ALTSPACE, VK_RIGHT, VK_LEFT, VK_LEFT, VK_ESCAPE, VK_ESCAPE, VK_ESCAPE};
+    keys("maximized: Alt+Space, Right, Left, Left, Escape x3", k6, 7);
+    static const WORD k7[] = {VK_F10, VK_LEFT, VK_LEFT, VK_LEFT, VK_RIGHT, VK_RIGHT, VK_RIGHT, VK_ESCAPE, VK_ESCAPE, VK_ESCAPE};
+    keys("maximized: F10, Left x3, Right x3, Escape x3", k7, 10);
+    static const WORD k8[] = {K_ALTDASH, VK_DOWN, VK_ESCAPE, VK_ESCAPE, VK_ESCAPE};
+    keys("maximized: Alt+-, Down, Escape x3", k8, 5);
+    direct("maximized");
+
+    static const WORD k9[] = {K_ALTDASH, 'R'};
+    keys("maximized: Alt+-, r (Restore)", k9, 2);
+
+    step("SetFocus editC, then Alt+-");
+    SetFocus(edits[2]);
+    spin(50);
+    static const WORD k10[] = {K_ALTDASH, VK_ESCAPE, VK_ESCAPE};
+    keys("editC focused: Alt+-, Escape x2", k10, 3);
+
+    step("WM_MDIMAXIMIZE C");
+    SendMessageW(client, WM_MDIMAXIMIZE, (WPARAM)c, 0);
+    spin(150);
+    state("WM_MDIMAXIMIZE C");
+    int n = GetMenuItemCount(bar);
+    RECT r;
+    GetMenuItemRect(frame, bar, n - 2, &r);
+    printf("  bar item %d at %ld,%ld %ldx%ld (screen)\n", n - 2, r.left, r.top, r.right - r.left, r.bottom - r.top);
+    step("click the maximized child's restore button in the frame's bar");
+    click_screen((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+    state("click the restore button");
+
+    step("WM_MDIMAXIMIZE C, click its system menu in the bar, Escape x2");
+    SendMessageW(client, WM_MDIMAXIMIZE, (WPARAM)c, 0);
+    spin(150);
+    GetMenuItemRect(frame, bar, 0, &r);
+    printf("  bar item 0 at %ld,%ld %ldx%ld (screen)\n", r.left, r.top, r.right - r.left, r.bottom - r.top);
+    {
+        static const WORD esc[] = {VK_ESCAPE, VK_ESCAPE};
+        Script s = {esc, 2};
+        HANDLE t = CreateThread(0, 0, key_thread, &s, 0, 0);
+        click_screen((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+        while (WaitForSingleObject(t, 0) != WAIT_OBJECT_0)
+            spin(20);
+        CloseHandle(t);
+        spin(300);
+    }
+    state("click the system menu");
+
+    step("DestroyWindow frame");
+    DestroyWindow(frame);
+    spin(100);
+    logging = 0;
+    printf("done\n");
+}
+
+/* ── Round d (`mdi1057.exe d`, #1558): TileWindows, CascadeWindows and
+ * ArrangeIconicWindows (and TileChildWindows, CascadeChildWindows) for
+ * the MDICLIENT and for top-level windows: what each returns, where each
+ * window goes and what it is told. */
+
+static void tops_state(const char *what) {
+    logging = 0;
+    char a[64];
+    printf(" after %s:\n", what);
+    for (int i = 0; i < top_count; i++) {
+        HWND h = tops[i];
+        RECT r;
+        GetWindowRect(h, &r);
+        printf("  %s: %ld,%ld %ldx%ld style %08lX ex %08lX visible %d iconic %d zoomed %d\n", name_of(h, a), r.left, r.top, r.right - r.left, r.bottom - r.top, GetWindowLongW(h, GWL_STYLE),
+               GetWindowLongW(h, GWL_EXSTYLE), IsWindowVisible(h), IsIconic(h), IsZoomed(h));
+    }
+    printf("  z-order:");
+    for (HWND h = GetTopWindow(0); h; h = GetWindow(h, GW_HWNDNEXT)) {
+        for (int i = 0; i < top_count; i++)
+            if (h == tops[i])
+                printf(" %s", name_of(h, a));
+        if (h == frame)
+            printf(" frame");
+    }
+    printf("\n");
+    logging = 1;
+}
+
+static HWND make_top(const wchar_t *title, DWORD style, DWORD ex, HWND owner, int x, int y) {
+    HWND h = CreateWindowExW(ex, L"Mdi1057Top", title, style, x, y, 300, 200, owner, 0, inst, 0);
+    tops[top_count++] = h;
+    return h;
+}
+
+typedef WORD(WINAPI *ChildArrange)(HWND, UINT);
+
+static void round_d(void) {
+    HWND a = create_by_message(L"A", CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, 0, 0);
+    HWND b = create_by_message(L"B", CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, 0, 0);
+    HWND c = create_by_message(L"C", CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, 0, 0);
+    HWND d = create_by_message(L"D", CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, 0, 0);
+    spin(100);
+    state("four children");
+    RECT rc = {10, 20, 310, 220};
+    HWND two[] = {d, b};
+
+    step("TileWindows client MDITILE_VERTICAL");
+    printf("  returned %u\n", TileWindows(client, MDITILE_VERTICAL, 0, 0, 0));
+    spin(100);
+    state("TileWindows client vertical");
+    step("TileWindows client MDITILE_HORIZONTAL");
+    printf("  returned %u\n", TileWindows(client, MDITILE_HORIZONTAL, 0, 0, 0));
+    spin(100);
+    state("TileWindows client horizontal");
+    step("TileWindows client MDITILE_VERTICAL rect 10,20,310,220");
+    printf("  returned %u\n", TileWindows(client, MDITILE_VERTICAL, &rc, 0, 0));
+    spin(100);
+    state("TileWindows client rect");
+    step("TileWindows client MDITILE_VERTICAL kids D B");
+    printf("  returned %u\n", TileWindows(client, MDITILE_VERTICAL, 0, 2, two));
+    spin(100);
+    state("TileWindows client kids");
+    step("CascadeWindows client 0");
+    printf("  returned %u\n", CascadeWindows(client, 0, 0, 0, 0));
+    spin(100);
+    state("CascadeWindows client");
+    step("CascadeWindows client MDITILE_ZORDER");
+    printf("  returned %u\n", CascadeWindows(client, MDITILE_ZORDER, 0, 0, 0));
+    spin(100);
+    state("CascadeWindows client zorder");
+    step("CascadeWindows client 0 rect 10,20,310,220 kids D B");
+    printf("  returned %u\n", CascadeWindows(client, 0, &rc, 2, two));
+    spin(100);
+    state("CascadeWindows client rect kids");
+
+    step("WM_MDIMAXIMIZE B, then TileWindows client MDITILE_VERTICAL");
+    SendMessageW(client, WM_MDIMAXIMIZE, (WPARAM)b, 0);
+    spin(100);
+    printf("  returned %u\n", TileWindows(client, MDITILE_VERTICAL, 0, 0, 0));
+    spin(100);
+    state("TileWindows client with B maximized");
+    step("WM_MDIMAXIMIZE B, then CascadeWindows client 0");
+    SendMessageW(client, WM_MDIMAXIMIZE, (WPARAM)b, 0);
+    spin(100);
+    printf("  returned %u\n", CascadeWindows(client, 0, 0, 0, 0));
+    spin(100);
+    state("CascadeWindows client with B maximized");
+
+    step("ShowWindow A SW_MINIMIZE, C disabled, TileWindows client VERTICAL|SKIPDISABLED");
+    ShowWindow(a, SW_MINIMIZE);
+    EnableWindow(c, FALSE);
+    spin(100);
+    printf("  returned %u\n", TileWindows(client, MDITILE_VERTICAL | MDITILE_SKIPDISABLED, 0, 0, 0));
+    spin(100);
+    state("TileWindows client skipdisabled");
+    step("CascadeWindows client SKIPDISABLED");
+    printf("  returned %u\n", CascadeWindows(client, MDITILE_SKIPDISABLED, 0, 0, 0));
+    spin(100);
+    state("CascadeWindows client skipdisabled");
+    EnableWindow(c, TRUE);
+    step("SetWindowPos A 300,100, ArrangeIconicWindows client");
+    SetWindowPos(a, 0, 300, 100, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    spin(50);
+    printf("  returned %u\n", ArrangeIconicWindows(client));
+    spin(100);
+    state("ArrangeIconicWindows client");
+    step("ArrangeIconicWindows client, no icon moved");
+    printf("  returned %u\n", ArrangeIconicWindows(client));
+    spin(100);
+
+    HMODULE u = GetModuleHandleW(L"user32.dll");
+    ChildArrange tile_child = (ChildArrange)GetProcAddress(u, "TileChildWindows");
+    ChildArrange cascade_child = (ChildArrange)GetProcAddress(u, "CascadeChildWindows");
+    printf("TileChildWindows %s CascadeChildWindows %s\n", tile_child ? "found" : "missing", cascade_child ? "found" : "missing");
+    if (tile_child) {
+        step("TileChildWindows client MDITILE_HORIZONTAL");
+        printf("  returned %u\n", tile_child(client, MDITILE_HORIZONTAL));
+        spin(100);
+        state("TileChildWindows client");
+    }
+    if (cascade_child) {
+        step("CascadeChildWindows client 0");
+        printf("  returned %u\n", cascade_child(client, 0));
+        spin(100);
+        state("CascadeChildWindows client");
+    }
+    step("ShowWindow A SW_RESTORE");
+    ShowWindow(a, SW_RESTORE);
+    spin(100);
+    logging = 0;
+
+    /* Top-level windows. */
+    RECT work;
+    SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+    printf("work area %ld,%ld %ldx%ld screen %dx%d\n", work.left, work.top, work.right - work.left, work.bottom - work.top, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
+    HWND t1 = make_top(L"T1", WS_OVERLAPPEDWINDOW | WS_VISIBLE, 0, 0, 40, 40);
+    make_top(L"T2", WS_OVERLAPPEDWINDOW | WS_VISIBLE, 0, 0, 60, 60);
+    make_top(L"T3 fixed", WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_VISIBLE, 0, 0, 80, 80);
+    make_top(L"T4 hidden", WS_OVERLAPPEDWINDOW, 0, 0, 100, 100);
+    HWND t5 = make_top(L"T5 minimized", WS_OVERLAPPEDWINDOW | WS_VISIBLE, 0, 0, 120, 120);
+    ShowWindow(t5, SW_MINIMIZE);
+    make_top(L"T6 owned", WS_OVERLAPPEDWINDOW | WS_VISIBLE, 0, t1, 140, 140);
+    make_top(L"T7 topmost", WS_OVERLAPPEDWINDOW | WS_VISIBLE, WS_EX_TOPMOST, 0, 160, 160);
+    HWND t8 = make_top(L"T8 disabled", WS_OVERLAPPEDWINDOW | WS_VISIBLE, 0, 0, 180, 180);
+    EnableWindow(t8, FALSE);
+    make_top(L"T9 tool", WS_OVERLAPPEDWINDOW | WS_VISIBLE, WS_EX_TOOLWINDOW, 0, 200, 200);
+    make_top(L"T10 popup", WS_POPUP | WS_BORDER | WS_VISIBLE, 0, 0, 220, 220);
+    HWND t11 = make_top(L"T11 maximized", WS_OVERLAPPEDWINDOW | WS_VISIBLE, 0, 0, 240, 240);
+    ShowWindow(t11, SW_MAXIMIZE);
+    SetForegroundWindow(t1);
+    spin(300);
+    tops_state("eleven top-level windows");
+    RECT box = {0, 0, 600, 400};
+
+    step("TileWindows 0 MDITILE_VERTICAL kids all, no rect");
+    printf("  returned %u\n", TileWindows(0, MDITILE_VERTICAL, 0, top_count, tops));
+    spin(200);
+    tops_state("TileWindows 0 vertical");
+    step("TileWindows 0 MDITILE_HORIZONTAL rect 0,0,600,400 kids all");
+    printf("  returned %u\n", TileWindows(0, MDITILE_HORIZONTAL, &box, top_count, tops));
+    spin(200);
+    tops_state("TileWindows 0 horizontal rect");
+    step("TileWindows desktop MDITILE_VERTICAL|SKIPDISABLED rect kids all");
+    printf("  returned %u\n", TileWindows(GetDesktopWindow(), MDITILE_VERTICAL | MDITILE_SKIPDISABLED, &box, top_count, tops));
+    spin(200);
+    tops_state("TileWindows desktop skipdisabled");
+    step("CascadeWindows 0 0 rect kids all");
+    printf("  returned %u\n", CascadeWindows(0, 0, &box, top_count, tops));
+    spin(200);
+    tops_state("CascadeWindows 0");
+    step("CascadeWindows 0 MDITILE_ZORDER rect kids all");
+    printf("  returned %u\n", CascadeWindows(0, MDITILE_ZORDER, &box, top_count, tops));
+    spin(200);
+    tops_state("CascadeWindows 0 zorder");
+    step("CascadeWindows 0 MDITILE_SKIPDISABLED no rect kids all");
+    printf("  returned %u\n", CascadeWindows(0, MDITILE_SKIPDISABLED, 0, top_count, tops));
+    spin(200);
+    tops_state("CascadeWindows 0 skipdisabled");
+    step("ArrangeIconicWindows desktop");
+    printf("  returned %u\n", ArrangeIconicWindows(GetDesktopWindow()));
+    spin(200);
+    tops_state("ArrangeIconicWindows desktop");
+    step("TileWindows 0 MDITILE_VERTICAL rect, every window");
+    printf("  returned %u\n", TileWindows(0, MDITILE_VERTICAL, &box, 0, 0));
+    spin(200);
+    tops_state("TileWindows 0 every window");
+    step("CascadeWindows 0 0 rect, every window");
+    printf("  returned %u\n", CascadeWindows(0, 0, &box, 0, 0));
+    spin(200);
+    tops_state("CascadeWindows 0 every window");
+
+    logging = 0;
+    for (int i = 0; i < top_count; i++)
+        DestroyWindow(tops[i]);
+    DestroyWindow(frame);
+    spin(100);
+    printf("done\n");
 }

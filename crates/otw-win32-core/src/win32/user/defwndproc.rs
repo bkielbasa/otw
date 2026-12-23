@@ -473,6 +473,14 @@ pub fn def_window_proc(
             }
             0
         }
+        // Alt+- in a window inside an MDI child: that child's system
+        // menu (#1556, mdi1057 round c: an edit's).
+        WM_SYSCHAR if wparam == 0x2D && super::mdi_keys::enclosing_child(ctx, hwnd).is_some_and(|child| child != hwnd) => {
+            if let Some(child) = super::mdi_keys::enclosing_child(ctx, hwnd) {
+                super::mdi_keys::key_minus(ctx, memory, child);
+            }
+            0
+        }
         WM_SYSCHAR => {
             let top = ctx.shared.borrow().gui.top_level_for(hwnd).unwrap_or(hwnd);
             if wparam != 0x0D {

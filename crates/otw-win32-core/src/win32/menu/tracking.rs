@@ -444,6 +444,83 @@ pub(super) fn ring_step(count: i32, sys: bool, current: i32, delta: i32) -> i32 
     }
 }
 
+/// WM_NEXTMENU: the menu an arrow key at an end of the ring leaves.
+/// The system menu when it is selected; the bar from its first item with
+/// Left and its last with Right (#1556: Windows asks there and nowhere
+/// else, mdi1057 round c).
+pub(super) fn ring_edge(tracker: &Tracker, count: i32, forward: bool) -> Option<u32> {
+    if tracker.bar_hot == SYS_HOT {
+        return (tracker.sys_menu != 0).then_some(tracker.sys_menu);
+    }
+    let end = if forward { count - 1 } else { 0 };
+    (count > 0 && tracker.bar_hot == end && tracker.bar_menu != 0).then_some(tracker.bar_menu)
+}
+
+/// The bar's items the arrow keys go through: all but a maximized MDI
+/// child's buttons at its end (#1556: Right from the last menu goes to
+/// the system menu, mdi1057 round c).
+pub(super) fn ring_count(ctx: &ApiContext, tracker: &Tracker) -> i32 {
+    let shared = ctx.shared.borrow();
+    let Some(menu) = shared.gui.menus.get(&tracker.bar_menu) else { return 0 };
+    let buttons = menu.items.iter().rev().take_while(|item| matches!(user::mdi::bar_glyph(&shared, tracker.bar_hwnd, item), Some(user::mdi::BarGlyph::Button(_)))).count();
+    (menu.items.len() - buttons) as i32
+}
+
+/// MDINEXTMENU: hmenuIn, hmenuNext, hwndNext.
+const MDINEXTMENU: crate::win32::x64::Layout = crate::win32::x64::Layout::new(&[crate::win32::x64::F::P, crate::win32::x64::F::P, crate::win32::x64::F::P]);
+
+/// Ask the owner where the arrow key `vk` goes on from `menu_in`
+/// (WM_NEXTMENU with an MDINEXTMENU): the menu and the window that owns
+/// it, if it names both.
+fn next_menu(ctx: &ApiContext, memory: &mut dyn GuestMemory, tracker: &Tracker, vk: u32, menu_in: u32) -> Option<(u32, u32)> {
+    if !tracker.notify {
+        return None;
+    }
+    let block = user::scratch(ctx, 32);
+    if block == 0 {
+        return None;
+    }
+    crate::win32::x64::write_struct(memory, &MDINEXTMENU, block, &[menu_in, 0, 0]);
+    send(ctx, memory, tracker.owner, user::mdi::WM_NEXTMENU, vk, block);
+    let view = crate::win32::x64::View::new(memory, &MDINEXTMENU, block);
+    let (menu, hwnd) = (view.get32(memory, 1), view.get32(memory, 2));
+    user::free_scratch(ctx, block);
+    let known = ctx.shared.borrow().gui.menus.contains_key(&menu) && ctx.shared.borrow().gui.window(hwnd).is_some();
+    (menu != 0 && hwnd != 0 && known).then_some((menu, hwnd))
+}
+
+/// The keys go on in `hwnd`'s `menu` (WM_NEXTMENU's answer): it is the
+/// owner from here on; its system menu is selected, or its bar's first
+/// item (Right) or last (Left), opened when a popup was (`reopen`).
+fn switch_owner(ctx: &ApiContext, memory: &mut dyn GuestMemory, tracker: &mut Tracker, menu: u32, hwnd: u32, forward: bool, reopen: bool) {
+    close_to(ctx, tracker, 0);
+    set_bar_hot(ctx, tracker, -1);
+    let system = is_sys_menu(ctx, hwnd, menu);
+    tracker.owner = hwnd;
+    tracker.bar_hwnd = hwnd;
+    let target = if system {
+        tracker.sys_menu = menu;
+        tracker.bar_menu = ctx.shared.borrow().gui.window(hwnd).filter(|w| has_menu_bar(w)).map_or(0, |w| w.menu);
+        SYS_HOT
+    } else {
+        tracker.bar_menu = menu;
+        tracker.sys_menu = bar_sys_menu(ctx, hwnd);
+        let count = ctx.shared.borrow().gui.menus.get(&menu).map_or(0, |m| m.items.len() as i32);
+        if forward { 0 } else { count - 1 }
+    };
+    take_capture(ctx, memory, hwnd);
+    if reopen {
+        open_bar_item(ctx, memory, tracker, target);
+        if !tracker.stack.is_empty() {
+            let menu = tracker.stack[0].menu;
+            let hot = step_hot(ctx, menu, -1, 1);
+            set_popup_hot_as(ctx, memory, tracker, 0, hot, false);
+        }
+    } else {
+        select_bar_item(ctx, memory, tracker, target);
+    }
+}
+
 /// The bar's item `index` (or `SYS_HOT`) selected with no popup open,
 /// as F10 or Alt alone and the arrow keys then leave it: the owner is
 /// told the item (flags 0090 for one with a popup; 0 with flags 2090,
@@ -498,6 +575,12 @@ fn open_bar_item(
         .and_then(|m| m.items.get(index as usize).cloned());
     menu_select(ctx, memory, tracker, tracker.bar_menu, index);
     if let (Some(item), Some(rect)) = (item, rects.get(index as usize)) {
+        // (A maximized MDI child's system menu in its frame's bar: its
+        // items enabled for the child, Restore among them, #1556.)
+        let merged = user::mdi::merged_child(&ctx.shared.borrow(), tracker.bar_hwnd);
+        if let Some(child) = merged.filter(|&child| item.submenu != 0 && is_sys_menu(ctx, child, item.submenu)) {
+            prepare_sys_menu(ctx, child);
+        }
         if item.submenu != 0 && item.flags & (MF_GRAYED | MF_DISABLED) == 0 {
             // (A mirrored window's: mirrored, its right edge at the
             // item's. Windows: File at 380..412 opens a popup at
@@ -760,13 +843,14 @@ fn let_capture_go(ctx: &ApiContext, memory: &mut dyn GuestMemory, owner: u32) {
     }
 }
 
-/// Run the modal menu loop. Returns the chosen command id, or 0.
+/// Run the modal menu loop. Returns the chosen command id, or 0, and
+/// whether it was chosen in the system menu.
 fn run_loop(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
     tracker: &mut Tracker,
     button_down: bool,
-) -> u32 {
+) -> (u32, bool) {
     {
         let mut shared = ctx.shared.borrow_mut();
         shared.gui.menu_tracking = true;
@@ -779,7 +863,7 @@ fn run_loop(
     let result = if ended(ctx) || !user::interactive(ctx, memory) {
         close_to(ctx, tracker, 0);
         let_capture_go(ctx, memory, tracker.owner);
-        0
+        (0, false)
     } else {
         // Meanwhile the desktop gives this program every click (`published`).
         ctx.shared.borrow().gui.shown.set_in_menu(true);
@@ -815,7 +899,7 @@ fn menu_loop(
     memory: &mut dyn GuestMemory,
     tracker: &mut Tracker,
     mut button_down: bool,
-) -> u32 {
+) -> (u32, bool) {
     let mut result = 0u32;
     let mut first = true;
     loop {
@@ -896,6 +980,14 @@ fn menu_loop(
                         break;
                     }
                 }
+                // (A command of the bar's own, a maximized MDI child's
+                // button among them: let go on it, it is chosen, #1556.)
+                if chosen.is_none() && tracker.stack.is_empty() && tracker.bar_hwnd != 0 && tracker.bar_hot >= 0 {
+                    let on_it = bar_rects(&ctx.shared.borrow(), tracker.bar_hwnd).get(tracker.bar_hot as usize).is_some_and(|r| r.contains(x, y));
+                    if let Some(item) = selectable(ctx, tracker.bar_menu, tracker.bar_hot).filter(|item| on_it && item.submenu == 0 && item.flags & MF_POPUP == 0) {
+                        chosen = Some(item.id);
+                    }
+                }
                 if let Some(id) = chosen {
                     result = id;
                     break;
@@ -967,16 +1059,14 @@ fn menu_loop(
                             let (menu, hot) = (parent.menu, parent.hot);
                             menu_select(ctx, memory, tracker, menu, hot);
                         } else if tracker.bar_hwnd != 0 {
-                            let count = ctx
-                                .shared
-                                .borrow()
-                                .gui
-                                .menus
-                                .get(&tracker.bar_menu)
-                                .map(|m| m.items.len() as i32)
-                                .unwrap_or(0);
+                            let count = ring_count(ctx, tracker);
                             let sys = tracker.sys_menu != 0;
-                            if count > 0 || sys {
+                            // (At an end of the ring the owner is asked
+                            // first where the keys go on, #1556.)
+                            let edge = ring_edge(tracker, count, vk == 0x27);
+                            if let Some((menu, hwnd)) = edge.and_then(|menu_in| next_menu(ctx, memory, tracker, vk, menu_in)) {
+                                switch_owner(ctx, memory, tracker, menu, hwnd, vk == 0x27, depth > 0);
+                            } else if count > 0 || sys {
                                 let next = ring_step(count, sys, tracker.bar_hot, if vk == 0x25 { -1 } else { 1 });
                                 let reopen = depth > 0;
                                 if reopen {
@@ -1040,6 +1130,7 @@ fn menu_loop(
             _ => {}
         }
     }
+    let chose_sys = result != 0 && tracker.bar_hot == SYS_HOT;
     close_to(ctx, tracker, 0);
     set_bar_hot(ctx, tracker, -1);
     let_capture_go(ctx, memory, tracker.owner);
@@ -1047,7 +1138,7 @@ fn menu_loop(
         send(ctx, memory, tracker.owner, WM_MENUSELECT, 0xFFFF_0000, 0);
         send(ctx, memory, tracker.owner, WM_EXITMENULOOP, 0, 0);
     }
-    result
+    (result, chose_sys)
 }
 
 /// The system menu a window's menu bar leads to (0: it has none).
@@ -1096,19 +1187,31 @@ pub fn track_menu_bar(
         rtl: false,
     };
     open_bar_item(ctx, memory, &mut tracker, index as i32);
-    let command = run_loop(ctx, memory, &mut tracker, true);
-    if command != 0 {
-        let command_message = if command >= 0xF000 {
-            user::WM_SYSCOMMAND
-        } else {
-            WM_COMMAND
-        };
-        user::post(ctx, hwnd, command_message, command, 0);
-    }
+    let (command, chose_sys) = run_loop(ctx, memory, &mut tracker, true);
+    post_command(ctx, &tracker, command, chose_sys);
 }
 
 /// Keyboard activation of the menu bar (Alt, F10 or Alt+letter).
 pub fn key_menu(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ch: u32) {
+    key_menu_from(ctx, memory, hwnd, KeyStart::Char(ch));
+}
+
+/// Where the keyboard's menu loop starts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KeyStart {
+    /// Alt+letter's character (0: the bar alone, Alt or F10).
+    Char(u32),
+    /// The bar's item, opened with its first item selected (Alt+- of a
+    /// maximized MDI child: its system menu in the frame's bar, #1556).
+    Item(i32),
+    /// The window's system menu opened in its bar's ring, or alone for a
+    /// window without a bar (Alt+Space of an MDI frame, Alt+- of an MDI
+    /// child, #1556), so that WM_NEXTMENU leads on from it.
+    System,
+}
+
+/// The keyboard's menu loop of `hwnd`, started at `start`.
+pub fn key_menu_from(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, start: KeyStart) {
     let menu = ctx
         .shared
         .borrow()
@@ -1117,7 +1220,13 @@ pub fn key_menu(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ch: u
         .filter(|w| has_menu_bar(w))
         .map(|w| w.menu)
         .unwrap_or(0);
-    if menu == 0 {
+    let sys_menu = if start == KeyStart::System {
+        let has = ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| w.style & user::WS_SYSMENU != 0);
+        if has { super::sys_menu(ctx, hwnd) } else { 0 }
+    } else {
+        bar_sys_menu(ctx, hwnd)
+    };
+    if menu == 0 && (start != KeyStart::System || sys_menu == 0) {
         return;
     }
     let mut tracker = Tracker {
@@ -1125,24 +1234,29 @@ pub fn key_menu(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ch: u
         bar_hwnd: hwnd,
         bar_menu: menu,
         bar_hot: -1,
-        sys_menu: bar_sys_menu(ctx, hwnd),
+        sys_menu,
         stack: Vec::new(),
         notify: true,
         rtl: false,
     };
     // The character of Alt+letter: UTF-16 from a Unicode window's
     // WM_SYSCHAR, the code page's from an ANSI one's.
-    let start = if ch != 0 {
-        let key = crate::win32::unicode::char_unit(ch);
-        match item_by_key(ctx, memory, &tracker, menu, key) {
-            KeyChoice::Item(index, _) => Some(index),
-            _ => return,
+    let start = match start {
+        KeyStart::Char(ch) if ch != 0 => {
+            let key = crate::win32::unicode::char_unit(ch);
+            match item_by_key(ctx, memory, &tracker, menu, key) {
+                KeyChoice::Item(index, _) => Some(index),
+                _ => return,
+            }
         }
-    } else {
-        None
+        KeyStart::Char(_) => None,
+        KeyStart::Item(index) => Some(index),
+        KeyStart::System => Some(SYS_HOT),
     };
     send(ctx, memory, hwnd, WM_ENTERMENULOOP, 0, 0);
-    send(ctx, memory, hwnd, WM_INITMENU, menu, 0);
+    // (Windows tells a window without a bar a menu of its own holding the
+    // system menu; here the system menu.)
+    send(ctx, memory, hwnd, WM_INITMENU, if menu != 0 { menu } else { sys_menu }, 0);
     take_capture(ctx, memory, hwnd);
     match start {
         Some(index) => {
@@ -1157,15 +1271,22 @@ pub fn key_menu(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ch: u
         // owner is told, #864.)
         None => select_bar_item(ctx, memory, &mut tracker, 0),
     }
-    let command = run_loop(ctx, memory, &mut tracker, false);
-    if command != 0 {
-        let command_message = if command >= 0xF000 {
-            user::WM_SYSCOMMAND
-        } else {
-            WM_COMMAND
-        };
-        user::post(ctx, hwnd, command_message, command, 0);
+    let (command, chose_sys) = run_loop(ctx, memory, &mut tracker, false);
+    post_command(ctx, &tracker, command, chose_sys);
+}
+
+/// The command chosen, posted to the window the menu is the owner's of
+/// when it ended: WM_SYSCOMMAND for an id of SC_SIZE and on, but
+/// WM_COMMAND for one in an MDI frame's bar that is not its own system
+/// menu's (a maximized child's menu and buttons: DefFrameProc hands them
+/// to the child, #1556, mdi1057 round c).
+fn post_command(ctx: &ApiContext, tracker: &Tracker, command: u32, chose_sys: bool) {
+    if command == 0 {
+        return;
     }
+    let merged = user::mdi::merged_child(&ctx.shared.borrow(), tracker.owner).is_some();
+    let message = if command >= 0xF000 && !(merged && !chose_sys) { user::WM_SYSCOMMAND } else { WM_COMMAND };
+    user::post(ctx, tracker.owner, message, command, 0);
 }
 
 /// Where `TrackPopupMenu` puts a menu of `size` asked for at (x, y):
@@ -1245,7 +1366,7 @@ pub(super) fn track_popup(
     let (px, py) = place_tracked(x, y, (layout.width, layout.height), screen, tracked_align(flags, owner_mirrored));
     open_popup(ctx, memory, &mut tracker, menu, px, py, 0, None);
     let right_drag = ctx.shared.borrow().gui.keys[0x02] & 0x80 != 0;
-    let command = run_loop(ctx, memory, &mut tracker, right_drag);
+    let (command, _) = run_loop(ctx, memory, &mut tracker, right_drag);
     if flags & 0x100 != 0 {
         return command;
     }

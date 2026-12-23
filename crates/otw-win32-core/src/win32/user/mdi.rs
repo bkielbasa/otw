@@ -75,6 +75,7 @@ pub const WM_MDIGETACTIVE: u32 = 0x0229;
 pub const WM_MDISETMENU: u32 = 0x0230;
 pub const WM_MDIREFRESHMENU: u32 = 0x0234;
 pub const WM_CHILDACTIVATE: u32 = 0x0022;
+pub const WM_NEXTMENU: u32 = 0x0213;
 pub const WS_EX_MDICHILD: u32 = 0x0000_0040;
 /// The MDICLIENT's style: its children keep the styles asked for.
 const MDIS_ALLCHILDSTYLES: u32 = 0x0001;
@@ -153,6 +154,11 @@ fn update(ctx: &ApiContext, hwnd: u32, f: impl FnOnce(&mut Client)) {
     if let Some(c) = state(ctx).clients.iter_mut().find(|c| c.hwnd == hwnd) {
         f(c);
     }
+}
+
+/// The frame of the MDICLIENT `hwnd` and its active child (0: none).
+pub(super) fn frame_and_active(ctx: &ApiContext, hwnd: u32) -> Option<(u32, u32)> {
+    client(ctx, hwnd).map(|c| (c.frame, c.active))
 }
 
 /// Whether `hwnd` is an MDICLIENT window.
@@ -1021,6 +1027,9 @@ pub fn client_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
     if client(ctx, hwnd).is_none() {
         return def_window_proc(ctx, memory, hwnd, msg, wparam, lparam);
     }
+    if let Some(answer) = super::mdi_keys::client_message(ctx, memory, hwnd, msg, wparam, lparam) {
+        return answer;
+    }
     match msg {
         WM_NCDESTROY => {
             state(ctx).clients.retain(|c| c.hwnd != hwnd);
@@ -1140,6 +1149,9 @@ pub fn child_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg
     let Some(client_hwnd) = client_of_child(ctx, hwnd) else {
         return def_window_proc(ctx, memory, hwnd, msg, wparam, lparam);
     };
+    if let Some(answer) = super::mdi_keys::child_message(ctx, memory, hwnd, client_hwnd, msg, wparam, lparam) {
+        return answer;
+    }
     match msg {
         WM_CHILDACTIVATE => {
             activate_child(ctx, memory, client_hwnd, hwnd);
@@ -1200,6 +1212,9 @@ pub fn frame_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, cli
     let Some(c) = client(ctx, client_hwnd).filter(|_| client_hwnd != 0) else {
         return def_window_proc(ctx, memory, hwnd, msg, wparam, lparam);
     };
+    if let Some(answer) = super::mdi_keys::frame_message(ctx, memory, hwnd, client_hwnd, msg, wparam, lparam) {
+        return answer;
+    }
     match msg {
         WM_COMMAND => {
             let id = wparam & 0xFFFF;

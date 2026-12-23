@@ -1,4 +1,4 @@
-# MDI: what the frame, the MDICLIENT and the children get (#1057).
+# MDI: what the frame, the MDICLIENT and the children get (#1057, #1556, #1558).
 name: mdi1057
 on:
   push:
@@ -28,6 +28,10 @@ jobs:
           "exit=$LASTEXITCODE" | Add-Content out\mdi1057-x64.txt
           cmd /c "bin\mdi1057-x64.exe b > out\mdi1057b-x64.txt 2>&1"
           "exit=$LASTEXITCODE" | Add-Content out\mdi1057b-x64.txt
+          cmd /c "bin\mdi1057-x64.exe c > out\mdi1057c-x64.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\mdi1057c-x64.txt
+          cmd /c "bin\mdi1057-x64.exe d > out\mdi1057d-x64.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\mdi1057d-x64.txt
           exit 0
       - uses: actions/upload-artifact@v4
         if: always()

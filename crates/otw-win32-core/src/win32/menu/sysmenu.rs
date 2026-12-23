@@ -93,7 +93,14 @@ pub fn ensure_sys_menu(ctx: &ApiContext, hwnd: u32) {
     }
 }
 
-/// The window menu of `hwnd`, made if it has none yet.
+/// Whether `menu` is `hwnd`'s window menu.
+pub(super) fn is_sys_menu(ctx: &ApiContext, hwnd: u32, menu: u32) -> bool {
+    ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| w.props.iter().any(|(k, v)| k == "otw_sysmenu" && *v == menu))
+}
+
+/// The window menu of `hwnd`, made if it has none yet. An MDI child's
+/// closes with Ctrl+F4 and has Next (Ctrl+F6, SC_NEXTWINDOW) after a
+/// separator (#1556, mdi1057 round c).
 pub fn sys_menu(ctx: &ApiContext, hwnd: u32) -> u32 {
     let existing = {
         let shared = ctx.shared.borrow();
@@ -108,7 +115,8 @@ pub fn sys_menu(ctx: &ApiContext, hwnd: u32) -> u32 {
         return menu;
     }
     let menu = new_menu(ctx, true);
-    let items: [(&str, u32); 7] = [
+    let mdi_child = ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| w.style & user::WS_CHILD != 0 && w.ex_style & user::mdi::WS_EX_MDICHILD != 0);
+    let mut items: Vec<(&str, u32)> = vec![
         ("&Restore", 0xF120),
         ("&Move", 0xF010),
         ("&Size", 0xF000),
@@ -117,6 +125,10 @@ pub fn sys_menu(ctx: &ApiContext, hwnd: u32) -> u32 {
         ("", 0),
         ("&Close\tAlt+F4", 0xF060),
     ];
+    if mdi_child {
+        items[6].0 = "&Close\tCtrl+F4";
+        items.extend([("", 0), ("Nex&t\tCtrl+F6", 0xF040)]);
+    }
     {
         let mut shared = ctx.shared.borrow_mut();
         let m = shared.gui.menus.get_mut(&menu).unwrap();
