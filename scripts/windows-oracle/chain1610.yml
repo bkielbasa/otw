@@ -30,6 +30,11 @@ jobs:
           Write-Host "chain1610.exe exited with $code"
           cmd /c "chain1610.exe ..\..\crates\otw-win32-crypto\src\win32\nt6\testdata\chain1610 ..\..\crates\otw-win32-crypto\src\win32\trust\testdata\signed32.exe r1685 > out\chain1610-r1685.txt 2>&1"
           Write-Host "chain1610.exe r1685 exited with $LASTEXITCODE"
+          # Round r1686: a test PKI of certificate policies, made now.
+          $env:MSYS_NO_PATHCONV = "1"
+          & "C:\Program Files\Git\bin\bash.exe" chain1686-pki.sh pki1686 > out\pki1686.txt 2>&1
+          cmd /c "chain1610.exe pki1686 ..\..\crates\otw-win32-crypto\src\win32\trust\testdata\signed32.exe r1686 > out\chain1610-r1686.txt 2>&1"
+          Write-Host "chain1610.exe r1686 exited with $LASTEXITCODE"
           exit 0
       - uses: actions/upload-artifact@v4
         if: always()

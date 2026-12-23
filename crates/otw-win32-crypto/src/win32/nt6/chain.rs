@@ -174,13 +174,12 @@ fn lay_out(ctx: &ApiContext, memory: &mut dyn GuestMemory, chain: &Chain, contex
                 b.dword(r[0], layout(REVOCATION_INFO, wide).1 as u32);
                 b.dword(r[1], result);
             }
-            if element.issuance {
+            // pIssuanceUsage (the policies) and pApplicationUsage: a
+            // CERT_ENHKEY_USAGE of OID strings, NULL for any.
+            for (field, list) in [(e[5], &element.issuance), (e[6], &element.application)] {
+                let Some(usages) = list else { continue };
                 let u = b.structure(ENHKEY_USAGE);
-                b.pointer(e[5], b.address(u[0]));
-            }
-            if let Some(usages) = &element.application {
-                let u = b.structure(ENHKEY_USAGE);
-                b.pointer(e[6], b.address(u[0]));
+                b.pointer(field, b.address(u[0]));
                 b.dword(u[0], usages.len() as u32);
                 let items = pointers(b, usages.len());
                 if let Some(&first) = items.first() {

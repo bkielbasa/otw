@@ -1,7 +1,7 @@
 ---
 program: chain1610.c
-issues: [1610, 1627, 1655, 1685, 1718, 1628, 1746]
-prints: "CertGetCertificateChain's chain contexts (sizes, offsets, each element's TrustStatus, revocation info, usages, which store its context is in) for good, untrusted, partial, expired, not yet valid, self-signed, badly signed, wrong-usage and differently identified chains, with revocation flags, through the default engine, LocalMachine\\Root and an exclusive root store; CertVerifyCertificateChainPolicy BASE and SSL with their flags and checks; bad arguments; CertSaveStore, CertAddCertificateLinkToStore, CertCreateCertificateContext, CryptHashPublicKeyInfo; the CryptCATAdmin functions; round r1655: live public servers' chains to their roots, the ROOT store opened each way and searched, a root's own chain, and a CA cross-signed by an untrusted root; round r1685: CertGetEnhancedKeyUsage and the usage property, CertGetValidUsages, the system stores a browser's root scan opens, the roots' usages and chains, chains under usage properties; round r1746: a certificate's key properties, CryptAcquireCertificatePrivateKey, CertFindChainInStore's key filter, the MY stores"
+issues: [1610, 1627, 1655, 1685, 1718, 1628, 1746, 1686]
+prints: "CertGetCertificateChain's chain contexts (sizes, offsets, each element's TrustStatus, revocation info, usages, which store its context is in) for good, untrusted, partial, expired, not yet valid, self-signed, badly signed, wrong-usage and differently identified chains, with revocation flags, through the default engine, LocalMachine\\Root and an exclusive root store; CertVerifyCertificateChainPolicy BASE and SSL with their flags and checks; bad arguments; CertSaveStore, CertAddCertificateLinkToStore, CertCreateCertificateContext, CryptHashPublicKeyInfo; the CryptCATAdmin functions; round r1655: live public servers' chains to their roots, the ROOT store opened each way and searched, a root's own chain, and a CA cross-signed by an untrusted root; round r1685: CertGetEnhancedKeyUsage and the usage property, CertGetValidUsages, the system stores a browser's root scan opens, the roots' usages and chains, chains under usage properties; round r1746: a certificate's key properties, CryptAcquireCertificatePrivateKey, CertFindChainInStore's key filter, the MY stores; round r1686: each element's issuance usages for chains of certificates with and without certificate policies, anyPolicy, a policy mapping and policy constraints"
 kept_as:
   - crates/otw-win32-crypto/src/win32/nt6/testdata/chain1610-windows.txt
   - crates/otw-win32-crypto/src/win32/nt6/testdata/chain1610-x86-windows.txt
@@ -14,6 +14,7 @@ kept_as:
   - crates/otw-win32-crypto/src/win32/nt6/testdata/chain1610-r1718b-x86-windows.txt
   - crates/otw-win32-crypto/src/win32/nt6/testdata/chain1610-r1746-windows.txt
   - crates/otw-win32-crypto/src/win32/nt6/testdata/chain1610-r1746-x86-windows.txt
+  - crates/otw-win32-crypto/src/win32/nt6/testdata/chain1610-r1686-windows.txt
 ---
 
 # chain1610: `chain1610.c`
@@ -276,3 +277,37 @@ ephemeral NCrypt key. What it settled:
 Kept as `crates/otw-win32-crypto/src/win32/nt6/testdata/chain1610-r1746-windows.txt`
 and `chain1610-r1746-x86-windows.txt`, without the machine's MY store
 lines; `certkeys_tests.rs` replays them up to the keys the probe made.
+
+## Round r1686 (#1686)
+
+Run alone (`chain1610.exe PKI1686 SIGNEDPE r1686`, at the end of the
+file) over a test PKI the workflow makes first with `chain1686-pki.sh`
+(openssl in Git Bash, fresh P-256 keys, thrown away): a root without
+policies and one with 2.23.140.1.2.1 (P1), CAs with {P1 with a CPS
+qualifier, P2}, {P1}, anyPolicy, none, P1 mapped to P3 (policyMappings)
+and anyPolicy with requireExplicitPolicy 0, and leaves under them; each
+chain built now under an engine whose exclusive root store holds both
+roots. Run 51446414430 (Windows Server 2025, 64-bit, branch `ci-1654`,
+deleted after).
+
+What it settled (pIssuanceUsage of each element):
+
+- from the top down, each certificate's policies narrowed by the ones
+  above, in its own order: {P1, P2} under {P1} is {P1}; {P2} under {P1}
+  is an empty list; anyPolicy is NULL (any) and takes what is above
+  ({P1} under {P1}); anyPolicy under anyPolicy NULL;
+- a certificate without the extension lists none (an empty list, its
+  pointer set) and so does everything below it; a self-signed top
+  without it is NULL; a self-signed top's own policies count ({P1} at
+  the root, {P1} below it);
+- below the CA mapping P1 to P3, the leaf's P3 is listed as P1;
+- requireExplicitPolicy changes no list; a leaf without policies under
+  it (none valid at the end) makes the chain's and the simple chain's
+  error CERT_TRUST_NO_ISSUANCE_CHAIN_POLICY (0x2000000), a leaf with P1
+  under it their information CERT_TRUST_HAS_ISSUANCE_CHAIN_POLICY
+  (0x200), on no element; disjoint policies without the constraint are
+  neither. No element of any case had an error.
+
+Kept as `crates/otw-win32-crypto/src/win32/nt6/testdata/chain1610-r1686-windows.txt`;
+`chain_policy_tests.rs` makes certificates of the same shape and replays
+it.

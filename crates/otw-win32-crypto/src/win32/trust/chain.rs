@@ -41,6 +41,7 @@ pub mod error {
     pub const REVOCATION_STATUS_UNKNOWN: u32 = 0x40;
     pub const IS_PARTIAL_CHAIN: u32 = 0x1_0000;
     pub const IS_OFFLINE_REVOCATION: u32 = 0x100_0000;
+    pub const NO_ISSUANCE_CHAIN_POLICY: u32 = 0x200_0000;
     pub const IS_EXPLICIT_DISTRUST: u32 = 0x400_0000;
 }
 
@@ -51,6 +52,7 @@ pub mod info {
     pub const HAS_NAME_MATCH_ISSUER: u32 = 0x4;
     pub const IS_SELF_SIGNED: u32 = 0x8;
     pub const HAS_PREFERRED_ISSUER: u32 = 0x100;
+    pub const HAS_ISSUANCE_CHAIN_POLICY: u32 = 0x200;
     pub const IS_FROM_EXCLUSIVE_TRUST_STORE: u32 = 0x2000;
 }
 
@@ -184,8 +186,9 @@ pub struct Element {
     pub info: u32,
     /// pApplicationUsage: None for any usage.
     pub application: Option<Vec<Vec<u8>>>,
-    /// pIssuanceUsage is there (empty); not for a self-signed top.
-    pub issuance: bool,
+    /// pIssuanceUsage: the certificate policies valid here (`issuance`),
+    /// None for any.
+    pub issuance: Option<Vec<Vec<u8>>>,
     /// pRevocationInfo's dwRevocationResult, if revocation was checked.
     pub revocation: Option<u32>,
 }
@@ -224,6 +227,61 @@ fn narrow(above: Option<Vec<Vec<u8>>>, own: Option<Vec<Vec<u8>>>) -> Option<Vec<
         (None, own) => own,
         (above, None) => above,
         (Some(above), Some(own)) => Some(own.into_iter().filter(|u| above.contains(u)).collect()),
+    }
+}
+
+/// The certificate policies valid at each of `certificates` (end first),
+/// as Windows lists them in pIssuanceUsage (chain1610 round r1686): from
+/// the top down, each certificate's certificatePolicies narrowed by the
+/// ones above, anyPolicy standing for any (None) and taking what is above;
+/// a certificate without the extension allows none, but a self-signed top
+/// without it any; the top's own policies count. Below a certificate with
+/// policyMappings, a policy of the subject's domain is listed as the
+/// issuer's domain policy it maps from. requireExplicitPolicy changes no
+/// list (see `explicit_policy`).
+pub fn issuance(certificates: &[Vec<u8>], self_signed_top: bool) -> Vec<Option<Vec<Vec<u8>>>> {
+    let mut out = vec![None; certificates.len()];
+    let mut above: Option<Vec<Vec<u8>>> = None;
+    let mut mappings: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
+    let last = certificates.len().saturating_sub(1);
+    for (index, certificate) in certificates.iter().enumerate().rev() {
+        let extensions = x509::extensions(certificate);
+        let own = match extensions.policies {
+            None if index == last && self_signed_top => None,
+            None => Some(Vec::new()),
+            Some(list) if list.iter().any(|p| p == x509::ANY_POLICY) => None,
+            Some(list) => {
+                let mut own: Vec<Vec<u8>> = Vec::new();
+                for policy in list {
+                    let policy = mappings.iter().find(|(_, subject)| *subject == policy).map_or(policy, |(issuer, _)| issuer.clone());
+                    if !own.contains(&policy) {
+                        own.push(policy);
+                    }
+                }
+                Some(own)
+            }
+        };
+        above = narrow(above, own);
+        out[index] = above.clone();
+        mappings = extensions.policy_mappings;
+    }
+    out
+}
+
+/// When a certificate above the end one requires an explicit policy
+/// (policyConstraints' requireExplicitPolicy: from that many certificates
+/// below it on), the chain's (error, info) bits, on no element (chain1610
+/// round r1686, a CA of anyPolicy with requireExplicitPolicy 0): none
+/// valid at the end certificate is CERT_TRUST_NO_ISSUANCE_CHAIN_POLICY,
+/// some CERT_TRUST_HAS_ISSUANCE_CHAIN_POLICY. Without the constraint,
+/// disjoint policies are neither. (Any policy at the end, anyPolicy all
+/// the way down, was not measured: neither.)
+pub fn explicit_policy(certificates: &[Vec<u8>], issuance: &[Option<Vec<Vec<u8>>>]) -> (u32, u32) {
+    let required = certificates.iter().enumerate().skip(1).any(|(index, c)| x509::extensions(c).require_explicit_policy.is_some_and(|skip| (skip as usize) < index));
+    match issuance.first() {
+        Some(Some(list)) if required && list.is_empty() => (error::NO_ISSUANCE_CHAIN_POLICY, 0),
+        Some(Some(_)) if required => (0, info::HAS_ISSUANCE_CHAIN_POLICY),
+        _ => (0, 0),
     }
 }
 
@@ -374,6 +432,8 @@ pub fn build(end: &[u8], pool: &[Vec<u8>], roots: &Roots, request: &Request) -> 
         above = narrow(above, narrow(property, x509::extensions(certificate).usages));
         application[index] = above.clone();
     }
+    let mut issuance = issuance(&certificates, matches!(top, Top::SelfSigned));
+    let (policy_error, policy_info) = explicit_policy(&certificates, &issuance);
     let checked = |index: usize| {
         let self_signed_top = index == last && matches!(top, Top::SelfSigned);
         if request.flags & flags::REVOCATION_END_CERT != 0 {
@@ -440,13 +500,15 @@ pub fn build(end: &[u8], pool: &[Vec<u8>], roots: &Roots, request: &Request) -> 
                 CRYPT_E_REVOCATION_OFFLINE
             }
         });
-        elements.push(Element { certificate: certificate.clone(), error, info, application: application[index].clone(), issuance: !self_signed_top, revocation });
+        elements.push(Element { certificate: certificate.clone(), error, info, application: application[index].clone(), issuance: issuance[index].take(), revocation });
     }
     let mut error = elements.iter().fold(0, |a, e| a | e.error);
     if matches!(top, Top::Partial) {
         error |= error::IS_PARTIAL_CHAIN;
     }
+    error |= policy_error;
     let mut info = if elements.iter().all(|e| e.info & info::HAS_PREFERRED_ISSUER != 0) && !matches!(top, Top::Partial) { info::HAS_PREFERRED_ISSUER } else { 0 };
+    info |= policy_info;
     info |= elements.iter().fold(0, |a, e| a | e.info & info::IS_FROM_EXCLUSIVE_TRUST_STORE);
     Chain { elements, error, info }
 }

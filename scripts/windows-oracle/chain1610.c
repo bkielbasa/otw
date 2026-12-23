@@ -22,6 +22,9 @@
  * properties (CRYPT_KEY_PROV_INFO, CERT_KEY_CONTEXT, the CSP and NCrypt
  * handles), CryptAcquireCertificatePrivateKey, CertFindChainInStore's key
  * filter, the system MY stores (at the end of the file).
+ * Round r1686 (#1686), run alone with "r1686" and the folder
+ * chain1686-pki.sh makes: issuance usages from certificate policies (at the
+ * end of the file).
  *
  * Built 32- and 64-bit: cl /nologo /W3 chain1610.c crypt32.lib wintrust.lib winhttp.lib
  * Run from scripts/windows-oracle: chain1610.exe CERTFOLDER SIGNEDPE
@@ -1322,6 +1325,8 @@ static void r1718(const char *pe);
 static void r1718_child(void);
 /* Round r1746, at the end of the file. */
 static void r1746(void);
+/* Round r1686, at the end of the file. */
+static void r1686(void);
 
 int main(int argc, char **argv)
 {
@@ -1352,6 +1357,11 @@ int main(int argc, char **argv)
     }
     if (argc > 3 && !strcmp(argv[3], "r1746")) {
         r1746();
+        printf("done\n");
+        ExitProcess(0);
+    }
+    if (argc > 3 && !strcmp(argv[3], "r1686")) {
+        r1686();
         printf("done\n");
         ExitProcess(0);
     }
@@ -2815,4 +2825,64 @@ static void r1746(void)
     key_prov_info_registry();
     handle_cases();
     made_key_cases();
+}
+
+/* Round r1686 (#1686), run alone (`chain1610.exe PKI1686 SIGNEDPE r1686`,
+ * PKI1686 made by chain1686-pki.sh with openssl): each element's
+ * pIssuanceUsage for chains whose CA and leaf carry certificatePolicies
+ * (specific policies, anyPolicy, none, disjoint ones), a root with
+ * policies, a policy mapping and requireExplicitPolicy; the root trusted
+ * through an engine's exclusive root store, checked now. */
+static void r1686_case(HCERTCHAINENGINE engine, const char *leaf, const char *ca)
+{
+    PCCERT_CONTEXT ctx = load(leaf), c = load(ca);
+    HCERTSTORE store = CertOpenStore(CERT_STORE_PROV_MEMORY, 0, 0, 0, NULL);
+    CERT_CHAIN_PARA para;
+    PCCERT_CHAIN_CONTEXT chain = NULL;
+    CertAddCertificateContextToStore(store, c, CERT_STORE_ADD_ALWAYS, NULL);
+    memset(&para, 0, sizeof para);
+    para.cbSize = sizeof para;
+    if (CertGetCertificateChain(engine, ctx, NULL, store, &para, 0, NULL, &chain)) {
+        printf("r1686 leaf=%s ca=%s\n", leaf, ca);
+        show_chain(chain);
+        CertFreeCertificateChain(chain);
+    } else {
+        printf("r1686 leaf=%s ca=%s failed 0x%lx\n", leaf, ca, GetLastError());
+    }
+    CertCloseStore(store, 0);
+    CertFreeCertificateContext(c);
+    CertFreeCertificateContext(ctx);
+}
+
+static void r1686(void)
+{
+    static const char *cases[][2] = {
+        {"leaf-p1", "ca-p12"},       {"leaf-p12", "ca-p1"},       {"leaf-p1-any", "ca-any"},   {"leaf-any", "ca-p1"},
+        {"leaf-p2", "ca-p1"},        {"leaf-p1-none", "ca-none"}, {"leaf-none", "ca-p1"},      {"leaf-p3", "ca-map"},
+        {"leaf-none-req", "ca-req"}, {"leaf-p1-req", "ca-req"},   {"leaf-p12-rp", "ca-p12-rp"}, {"leaf-any-any", "ca-any"},
+    };
+    CERT_CHAIN_ENGINE_CONFIG config;
+    HCERTCHAINENGINE engine = NULL;
+    HCERTSTORE exclusive = CertOpenStore(CERT_STORE_PROV_MEMORY, 0, 0, 0, NULL);
+    PCCERT_CONTEXT root = load("root"), rootp = load("root-p1");
+    unsigned i;
+    printf("r1686 ptr=%u\n", (unsigned)sizeof(void *));
+    CertAddCertificateContextToStore(exclusive, root, CERT_STORE_ADD_ALWAYS, NULL);
+    CertAddCertificateContextToStore(exclusive, rootp, CERT_STORE_ADD_ALWAYS, NULL);
+    memset(&config, 0, sizeof config);
+    config.cbSize = sizeof config;
+    config.hExclusiveRoot = exclusive;
+    if (!CertCreateCertificateChainEngine(&config, &engine)) {
+        printf("r1686 engine failed 0x%lx\n", GetLastError());
+        return;
+    }
+    for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
+        r1686_case(engine, cases[i][0], cases[i][1]);
+    /* The CA itself, and the roots alone. */
+    r1686_case(engine, "ca-p12", "root");
+    r1686_case(engine, "root-p1", "root");
+    CertFreeCertificateChainEngine(engine);
+    CertFreeCertificateContext(root);
+    CertFreeCertificateContext(rootp);
+    CertCloseStore(exclusive, 0);
 }

@@ -9,7 +9,9 @@
 //! 51340554685, `testdata/chain1610-r1655-windows.txt`): chains to Mozilla's
 //! roots, the ROOT store, a cross-signed CA. Round r1685 (#1685, run
 //! 51348704880, `testdata/chain1610-r1685-*.txt`): chains under usage
-//! properties; and a browser's scan of the root stores through OTW.
+//! properties; and a browser's scan of the root stores through OTW. Round
+//! r1686 (#1686): issuance usages from certificate policies, in
+//! `chain_policy_tests.rs`.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -22,6 +24,9 @@ use crate::win32::{ApiContext, GuestMemory};
 
 const X64: &str = include_str!("testdata/chain1610-windows.txt");
 const X86: &str = include_str!("testdata/chain1610-x86-windows.txt");
+
+#[path = "chain_policy_tests.rs"]
+mod policy;
 
 fn certificate(name: &str) -> &'static [u8] {
     match name {

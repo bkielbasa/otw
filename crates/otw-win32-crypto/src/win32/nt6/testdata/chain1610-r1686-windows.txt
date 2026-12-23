@@ -1,0 +1,83 @@
+r1686 ptr=8
+r1686 leaf=leaf-p1 ca=ca-p12
+ chain cb=72 err=0x0 info=0x2100 chains=1 lower=0 freshness=0/0 createflags=0x0
+ simple cb=40 err=0x0 info=0x2100 elements=3 trustlist=0 freshness=0/0
+ element 0 cb=56 cn=OTW Test Policy leaf-p1 1686 err=0x0 info=0x104 rev=null issuance=1:2.23.140.1.2.1 app=1:1.3.6.1.5.5.7.3.1 ext=null
+ element 1 cb=56 cn=OTW Test Policy ca-p12 1686 err=0x0 info=0x104 rev=null issuance=2:2.23.140.1.2.1:2.23.140.1.2.2 app=null ext=null
+ element 2 cb=56 cn=OTW Test Policy root 1686 err=0x0 info=0x210c rev=null issuance=null app=null ext=null
+r1686 leaf=leaf-p12 ca=ca-p1
+ chain cb=72 err=0x0 info=0x2100 chains=1 lower=0 freshness=0/0 createflags=0x0
+ simple cb=40 err=0x0 info=0x2100 elements=3 trustlist=0 freshness=0/0
+ element 0 cb=56 cn=OTW Test Policy leaf-p12 1686 err=0x0 info=0x104 rev=null issuance=1:2.23.140.1.2.1 app=1:1.3.6.1.5.5.7.3.1 ext=null
+ element 1 cb=56 cn=OTW Test Policy ca-p1 1686 err=0x0 info=0x104 rev=null issuance=1:2.23.140.1.2.1 app=null ext=null
+ element 2 cb=56 cn=OTW Test Policy root 1686 err=0x0 info=0x210c rev=null issuance=null app=null ext=null
+r1686 leaf=leaf-p1-any ca=ca-any
+ chain cb=72 err=0x0 info=0x2100 chains=1 lower=0 freshness=0/0 createflags=0x0
+ simple cb=40 err=0x0 info=0x2100 elements=3 trustlist=0 freshness=0/0
+ element 0 cb=56 cn=OTW Test Policy leaf-p1-any 1686 err=0x0 info=0x104 rev=null issuance=1:2.23.140.1.2.1 app=1:1.3.6.1.5.5.7.3.1 ext=null
+ element 1 cb=56 cn=OTW Test Policy ca-any 1686 err=0x0 info=0x104 rev=null issuance=null app=null ext=null
+ element 2 cb=56 cn=OTW Test Policy root 1686 err=0x0 info=0x210c rev=null issuance=null app=null ext=null
+r1686 leaf=leaf-any ca=ca-p1
+ chain cb=72 err=0x0 info=0x2100 chains=1 lower=0 freshness=0/0 createflags=0x0
+ simple cb=40 err=0x0 info=0x2100 elements=3 trustlist=0 freshness=0/0
+ element 0 cb=56 cn=OTW Test Policy leaf-any 1686 err=0x0 info=0x104 rev=null issuance=1:2.23.140.1.2.1 app=1:1.3.6.1.5.5.7.3.1 ext=null
+ element 1 cb=56 cn=OTW Test Policy ca-p1 1686 err=0x0 info=0x104 rev=null issuance=1:2.23.140.1.2.1 app=null ext=null
+ element 2 cb=56 cn=OTW Test Policy root 1686 err=0x0 info=0x210c rev=null issuance=null app=null ext=null
+r1686 leaf=leaf-p2 ca=ca-p1
+ chain cb=72 err=0x0 info=0x2100 chains=1 lower=0 freshness=0/0 createflags=0x0
+ simple cb=40 err=0x0 info=0x2100 elements=3 trustlist=0 freshness=0/0
+ element 0 cb=56 cn=OTW Test Policy leaf-p2 1686 err=0x0 info=0x104 rev=null issuance=0 app=1:1.3.6.1.5.5.7.3.1 ext=null
+ element 1 cb=56 cn=OTW Test Policy ca-p1 1686 err=0x0 info=0x104 rev=null issuance=1:2.23.140.1.2.1 app=null ext=null
+ element 2 cb=56 cn=OTW Test Policy root 1686 err=0x0 info=0x210c rev=null issuance=null app=null ext=null
+r1686 leaf=leaf-p1-none ca=ca-none
+ chain cb=72 err=0x0 info=0x2100 chains=1 lower=0 freshness=0/0 createflags=0x0
+ simple cb=40 err=0x0 info=0x2100 elements=3 trustlist=0 freshness=0/0
+ element 0 cb=56 cn=OTW Test Policy leaf-p1-none 1686 err=0x0 info=0x104 rev=null issuance=0 app=1:1.3.6.1.5.5.7.3.1 ext=null
+ element 1 cb=56 cn=OTW Test Policy ca-none 1686 err=0x0 info=0x104 rev=null issuance=0 app=null ext=null
+ element 2 cb=56 cn=OTW Test Policy root 1686 err=0x0 info=0x210c rev=null issuance=null app=null ext=null
+r1686 leaf=leaf-none ca=ca-p1
+ chain cb=72 err=0x0 info=0x2100 chains=1 lower=0 freshness=0/0 createflags=0x0
+ simple cb=40 err=0x0 info=0x2100 elements=3 trustlist=0 freshness=0/0
+ element 0 cb=56 cn=OTW Test Policy leaf-none 1686 err=0x0 info=0x104 rev=null issuance=0 app=1:1.3.6.1.5.5.7.3.1 ext=null
+ element 1 cb=56 cn=OTW Test Policy ca-p1 1686 err=0x0 info=0x104 rev=null issuance=1:2.23.140.1.2.1 app=null ext=null
+ element 2 cb=56 cn=OTW Test Policy root 1686 err=0x0 info=0x210c rev=null issuance=null app=null ext=null
+r1686 leaf=leaf-p3 ca=ca-map
+ chain cb=72 err=0x0 info=0x2100 chains=1 lower=0 freshness=0/0 createflags=0x0
+ simple cb=40 err=0x0 info=0x2100 elements=3 trustlist=0 freshness=0/0
+ element 0 cb=56 cn=OTW Test Policy leaf-p3 1686 err=0x0 info=0x104 rev=null issuance=1:2.23.140.1.2.1 app=1:1.3.6.1.5.5.7.3.1 ext=null
+ element 1 cb=56 cn=OTW Test Policy ca-map 1686 err=0x0 info=0x104 rev=null issuance=1:2.23.140.1.2.1 app=null ext=null
+ element 2 cb=56 cn=OTW Test Policy root 1686 err=0x0 info=0x210c rev=null issuance=null app=null ext=null
+r1686 leaf=leaf-none-req ca=ca-req
+ chain cb=72 err=0x2000000 info=0x2100 chains=1 lower=0 freshness=0/0 createflags=0x0
+ simple cb=40 err=0x2000000 info=0x2100 elements=3 trustlist=0 freshness=0/0
+ element 0 cb=56 cn=OTW Test Policy leaf-none-req 1686 err=0x0 info=0x104 rev=null issuance=0 app=1:1.3.6.1.5.5.7.3.1 ext=null
+ element 1 cb=56 cn=OTW Test Policy ca-req 1686 err=0x0 info=0x104 rev=null issuance=null app=null ext=null
+ element 2 cb=56 cn=OTW Test Policy root 1686 err=0x0 info=0x210c rev=null issuance=null app=null ext=null
+r1686 leaf=leaf-p1-req ca=ca-req
+ chain cb=72 err=0x0 info=0x2300 chains=1 lower=0 freshness=0/0 createflags=0x0
+ simple cb=40 err=0x0 info=0x2300 elements=3 trustlist=0 freshness=0/0
+ element 0 cb=56 cn=OTW Test Policy leaf-p1-req 1686 err=0x0 info=0x104 rev=null issuance=1:2.23.140.1.2.1 app=1:1.3.6.1.5.5.7.3.1 ext=null
+ element 1 cb=56 cn=OTW Test Policy ca-req 1686 err=0x0 info=0x104 rev=null issuance=null app=null ext=null
+ element 2 cb=56 cn=OTW Test Policy root 1686 err=0x0 info=0x210c rev=null issuance=null app=null ext=null
+r1686 leaf=leaf-p12-rp ca=ca-p12-rp
+ chain cb=72 err=0x0 info=0x2100 chains=1 lower=0 freshness=0/0 createflags=0x0
+ simple cb=40 err=0x0 info=0x2100 elements=3 trustlist=0 freshness=0/0
+ element 0 cb=56 cn=OTW Test Policy leaf-p12-rp 1686 err=0x0 info=0x104 rev=null issuance=1:2.23.140.1.2.1 app=1:1.3.6.1.5.5.7.3.1 ext=null
+ element 1 cb=56 cn=OTW Test Policy ca-p12-rp 1686 err=0x0 info=0x104 rev=null issuance=1:2.23.140.1.2.1 app=null ext=null
+ element 2 cb=56 cn=OTW Test Policy root-p1 1686 err=0x0 info=0x210c rev=null issuance=1:2.23.140.1.2.1 app=null ext=null
+r1686 leaf=leaf-any-any ca=ca-any
+ chain cb=72 err=0x0 info=0x2100 chains=1 lower=0 freshness=0/0 createflags=0x0
+ simple cb=40 err=0x0 info=0x2100 elements=3 trustlist=0 freshness=0/0
+ element 0 cb=56 cn=OTW Test Policy leaf-any-any 1686 err=0x0 info=0x104 rev=null issuance=null app=1:1.3.6.1.5.5.7.3.1 ext=null
+ element 1 cb=56 cn=OTW Test Policy ca-any 1686 err=0x0 info=0x104 rev=null issuance=null app=null ext=null
+ element 2 cb=56 cn=OTW Test Policy root 1686 err=0x0 info=0x210c rev=null issuance=null app=null ext=null
+r1686 leaf=ca-p12 ca=root
+ chain cb=72 err=0x0 info=0x2100 chains=1 lower=0 freshness=0/0 createflags=0x0
+ simple cb=40 err=0x0 info=0x2100 elements=2 trustlist=0 freshness=0/0
+ element 0 cb=56 cn=OTW Test Policy ca-p12 1686 err=0x0 info=0x104 rev=null issuance=2:2.23.140.1.2.1:2.23.140.1.2.2 app=null ext=null
+ element 1 cb=56 cn=OTW Test Policy root 1686 err=0x0 info=0x210c rev=null issuance=null app=null ext=null
+r1686 leaf=root-p1 ca=root
+ chain cb=72 err=0x0 info=0x2100 chains=1 lower=0 freshness=0/0 createflags=0x0
+ simple cb=40 err=0x0 info=0x2100 elements=1 trustlist=0 freshness=0/0
+ element 0 cb=56 cn=OTW Test Policy root-p1 1686 err=0x0 info=0x210c rev=null issuance=1:2.23.140.1.2.1 app=null ext=null
+done

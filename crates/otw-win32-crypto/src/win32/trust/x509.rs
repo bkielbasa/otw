@@ -1,6 +1,7 @@
 //! What a certificate chain needs of a certificate beyond `pkcs7`'s
 //! fields: its extensions (basic constraints, extended key usage, the key
-//! identifiers, DNS names) and whether a key signed it.
+//! identifiers, DNS names, certificate policies and their mappings) and
+//! whether a key signed it.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -27,21 +28,32 @@ pub struct Extensions {
     pub authority_issuer_serial: bool,
     /// subjectAltName's dNSNames.
     pub dns_names: Vec<String>,
+    /// certificatePolicies' policy OIDs (contents, anyPolicy among them),
+    /// if the certificate has it.
+    pub policies: Option<Vec<Vec<u8>>>,
+    /// policyMappings: (issuerDomainPolicy, subjectDomainPolicy) pairs.
+    pub policy_mappings: Vec<(Vec<u8>, Vec<u8>)>,
+    /// policyConstraints' requireExplicitPolicy (the certificates to skip).
+    pub require_explicit_policy: Option<u32>,
     /// A critical extension this reading does not know.
     pub unknown_critical: bool,
 }
+
+/// anyPolicy (2.5.29.32.0), contents.
+pub const ANY_POLICY: &[u8] = &[0x55, 0x1D, 0x20, 0x00];
 
 const BASIC_CONSTRAINTS: &[u8] = &[0x55, 0x1D, 0x13];
 const EXT_KEY_USAGE: &[u8] = &[0x55, 0x1D, 0x25];
 const SUBJECT_KEY_ID: &[u8] = &[0x55, 0x1D, 0x0E];
 const AUTHORITY_KEY_ID: &[u8] = &[0x55, 0x1D, 0x23];
 const SUBJECT_ALT_NAME: &[u8] = &[0x55, 0x1D, 0x11];
+const CERTIFICATE_POLICIES: &[u8] = &[0x55, 0x1D, 0x20];
+const POLICY_MAPPINGS: &[u8] = &[0x55, 0x1D, 0x21];
+const POLICY_CONSTRAINTS: &[u8] = &[0x55, 0x1D, 0x24];
 /// Extensions read elsewhere or that need no reading to be honoured.
 const KNOWN: &[&[u8]] = &[
     &[0x55, 0x1D, 0x0F], // keyUsage
     &[0x55, 0x1D, 0x1E], // nameConstraints
-    &[0x55, 0x1D, 0x20], // certificatePolicies
-    &[0x55, 0x1D, 0x24], // policyConstraints
     &[0x55, 0x1D, 0x36], // inhibitAnyPolicy
 ];
 
@@ -93,6 +105,31 @@ pub fn extensions(certificate: &[u8]) -> Extensions {
                         out.dns_names.push(String::from_utf8_lossy(name.value).into_owned());
                     }
                 }
+            }
+            CERTIFICATE_POLICIES => {
+                // PolicyInformation: policyIdentifier, its qualifiers.
+                let mut items = value.children();
+                let mut policies = Vec::new();
+                while let Some(information) = items.next(der::SEQUENCE) {
+                    if let Some(oid) = information.children().next(der::OID) {
+                        policies.push(oid.value.to_vec());
+                    }
+                }
+                out.policies = Some(policies);
+            }
+            POLICY_MAPPINGS => {
+                let mut items = value.children();
+                while let Some(mapping) = items.next(der::SEQUENCE) {
+                    let mut pair = mapping.children();
+                    if let (Some(issuer), Some(subject)) = (pair.next(der::OID), pair.next(der::OID)) {
+                        out.policy_mappings.push((issuer.value.to_vec(), subject.value.to_vec()));
+                    }
+                }
+            }
+            POLICY_CONSTRAINTS => {
+                // requireExplicitPolicy [0], inhibitPolicyMapping [1].
+                let mut items = value.children();
+                out.require_explicit_policy = items.optional(0x80).map(|n| n.value.iter().fold(0u32, |a, &b| a.saturating_mul(256) | u32::from(b)));
             }
             other if critical && !KNOWN.contains(&other) => out.unknown_critical = true,
             _ => {}
