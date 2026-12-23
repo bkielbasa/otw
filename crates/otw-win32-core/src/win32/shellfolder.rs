@@ -346,7 +346,7 @@ fn bind(
         }
         let folder_iid = scratch_guid(ctx, memory, &IID_ISHELLFOLDER);
         let slot = ctx.shared.borrow_mut().heap.alloc(4).unwrap_or(0);
-        let status = com::create_instance(ctx, memory, &clsid, 0, folder_iid, slot);
+        let status = com::create_instance(ctx, memory, &clsid, 0, u64::from(folder_iid), u64::from(slot));
         let extension = memory.read_u32(slot).unwrap_or(0);
         if status != S_OK || extension == 0 {
             free(ctx, folder_iid);

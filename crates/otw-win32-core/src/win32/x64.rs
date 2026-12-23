@@ -517,6 +517,27 @@ pub fn whole(ctx: &ApiContext, narrow: u32) -> u64 {
     shared.wide_data.args.iter().copied().find(|&value| !fits(value) && value as u32 == narrow).unwrap_or(u64::from(narrow))
 }
 
+/// The arguments of the 64-bit program's call in progress, whole, for a
+/// function that takes them one per stack slot (none split in halves):
+/// `narrow[i]` as the call's argument `i` when that is the one it is the
+/// low half of, else as it is. A 32-bit program's (and a call with every
+/// argument under 4 GiB) are only widened, and so are those of a call
+/// the subsystem makes itself with a count of its own (nested in the
+/// program's).
+pub fn whole_args(ctx: &ApiContext, narrow: &[u32]) -> Vec<u64> {
+    let shared = ctx.shared.borrow();
+    let wide = &shared.wide_data.args;
+    let wide: &[u64] = if wide.len() == narrow.len() { wide } else { &[] };
+    narrow
+        .iter()
+        .enumerate()
+        .map(|(i, &low)| match wide.get(i) {
+            Some(&value) if value as u32 == low => value,
+            _ => u64::from(low),
+        })
+        .collect()
+}
+
 /// Run `f` as part of a call whose arguments include `values` (a 64-bit
 /// function of OTW's that hands its arguments on to the subsystem).
 pub fn with_whole<R>(ctx: &ApiContext, values: &[u64], f: impl FnOnce() -> R) -> R {

@@ -6,6 +6,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::*;
+use crate::win32::nt6::typeinfo::call_method;
 
 // ── Drop targets in this process ─────────────────────────────────────────
 
@@ -14,8 +15,9 @@ use super::*;
 pub enum Local {
     #[default]
     None,
-    /// The IDropTarget registered for `hwnd` (RegisterDragDrop).
-    Ole { hwnd: u32, target: u32 },
+    /// The IDropTarget registered for `hwnd` (RegisterDragDrop), at its
+    /// whole address.
+    Ole { hwnd: u32, target: u64 },
     /// `hwnd` takes files the old way (DragAcceptFiles): WM_DROPFILES.
     Files { hwnd: u32 },
 }
@@ -57,17 +59,16 @@ pub fn local_at(ctx: &ApiContext, top: Option<u32>, at: (i32, i32), files: bool)
 
 /// Call IDropTarget method `index` with a POINTL by value among its
 /// arguments: two stack words in a 32-bit process, one register (x in its
-/// low half) in a 64-bit one.
-fn call_with_point(memory: &mut dyn GuestMemory, object: u32, index: u32, before: &[u32], at: (i32, i32), after: &[u32]) -> Option<u32> {
-    if memory.ptr_size() == 8 {
-        let vtable = memory.read_ptr(object)?;
-        let method = memory.read_ptr(u32::try_from(vtable).ok()? + index * 8)?;
-        let point = u64::from(at.0 as u32) | (u64::from(at.1 as u32) << 32);
-        let args: Vec<u64> = std::iter::once(u64::from(object)).chain(before.iter().map(|&a| u64::from(a))).chain([point]).chain(after.iter().map(|&a| u64::from(a))).collect();
-        return memory.call_guest_at(method, &args).map(|value| value as u32);
-    }
-    let args: Vec<u32> = before.iter().copied().chain([at.0 as u32, at.1 as u32]).chain(after.iter().copied()).collect();
-    com_call(memory, object, index, &args)
+/// low half) in a 64-bit one. The target, its vtable and its methods at
+/// their whole addresses (a 64-bit program's may be above 4 GiB, #1648).
+fn call_with_point(memory: &mut dyn GuestMemory, object: u64, index: u32, before: &[u32], at: (i32, i32), after: &[u32]) -> Option<u32> {
+    let point: Vec<u64> = if memory.ptr_size() == 8 {
+        vec![u64::from(at.0 as u32) | (u64::from(at.1 as u32) << 32)]
+    } else {
+        vec![u64::from(at.0 as u32), u64::from(at.1 as u32)]
+    };
+    let args: Vec<u64> = before.iter().map(|&a| u64::from(a)).chain(point).chain(after.iter().map(|&a| u64::from(a))).collect();
+    call_method(memory, object, index, &args).map(|value| value as u32)
 }
 
 /// A drag's calls of one drop target of this process, the effect going
@@ -105,7 +106,7 @@ impl Calls {
 
     pub(super) fn leave(&self, memory: &mut dyn GuestMemory, local: Local) {
         if let Local::Ole { target, .. } = local {
-            com_call(memory, target, 5, &[]);
+            call_method(memory, target, 5, &[]);
         }
     }
 
@@ -164,8 +165,8 @@ pub(super) fn object_has_files(ctx: &ApiContext, memory: &mut dyn GuestMemory, d
 // ── RegisterDragDrop ─────────────────────────────────────────────────────
 
 /// RegisterDragDrop(window, target): the target kept (and held) for the
-/// drops on the window, once per window.
-pub fn register(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, target: u32) -> u32 {
+/// drops on the window, once per window; the target whole.
+pub fn register(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, target: u64) -> u32 {
     if target == 0 {
         return E_INVALIDARG;
     }
@@ -175,7 +176,7 @@ pub fn register(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, targe
     if ctx.shared.borrow().clipboard.drop_targets.contains_key(&hwnd) {
         return 0x8004_0101; // DRAGDROP_E_ALREADYREGISTERED
     }
-    com_call(memory, target, 1, &[]);
+    call_method(memory, target, 1, &[]);
     ctx.shared.borrow_mut().clipboard.drop_targets.insert(hwnd, target);
     S_OK
 }
@@ -185,7 +186,7 @@ pub fn revoke(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) -> u32 
     let target = ctx.shared.borrow_mut().clipboard.drop_targets.remove(&hwnd);
     match target {
         Some(target) => {
-            com_call(memory, target, 2, &[]);
+            call_method(memory, target, 2, &[]);
             S_OK
         }
         None => 0x8004_0100, // DRAGDROP_E_NOTREGISTERED

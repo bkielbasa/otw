@@ -492,7 +492,8 @@ pub fn dispatch(
         }
         "SHChangeNotifyRegister" => 1,
         // As RegisterDragDrop and RevokeDragDrop (shell32 calls them).
-        "SHRegisterDragDrop" => crate::win32::dragdrop::register(ctx, memory, args[0], args[1]),
+        // (The target whole: a 64-bit program's may be above 4 GiB.)
+        "SHRegisterDragDrop" => crate::win32::dragdrop::register(ctx, memory, args[0], crate::win32::x64::whole_args(ctx, &args[..2])[1]),
         "SHRevokeDragDrop" => crate::win32::dragdrop::revoke(ctx, memory, args[0]),
         "SignalFileOpen" => 1,
         "SHFlushClipboard" | "SHFreeUnusedLibraries" | "SHSetInstanceExplorer"

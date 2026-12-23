@@ -384,6 +384,86 @@ pub mod testing {
         }
     }
 
+    /// A 64-bit process's memory: below 4 GiB [`Calls`]' (the calls made,
+    /// recorded with their whole addresses and arguments), above it bytes
+    /// of its own (where a program's own heap may be, #1637, #1648).
+    pub struct High {
+        pub low: Calls,
+        pub high: std::collections::BTreeMap<u64, u8>,
+        /// What a method called gives back through an out pointer:
+        /// (method, the argument that is the out pointer, the pointer
+        /// written there), as a QueryInterface does.
+        pub answers: Vec<(u64, usize, u64)>,
+    }
+
+    impl High {
+        pub fn new() -> Self {
+            Self { low: Calls::new(Sparse::new(8)), high: Default::default(), answers: Vec::new() }
+        }
+
+        /// A program's COM object at `object`, its vtable at `vtable`
+        /// holding `methods` (QueryInterface, AddRef, Release, ...).
+        pub fn object(&mut self, object: u64, vtable: u64, methods: &[u64]) {
+            let _ = self.write_bytes_at(object, &vtable.to_le_bytes());
+            for (slot, method) in methods.iter().enumerate() {
+                let _ = self.write_bytes_at(vtable + 8 * slot as u64, &method.to_le_bytes());
+            }
+        }
+
+        /// The calls made since the last look.
+        pub fn take_calls(&mut self) -> Vec<(u64, Vec<u64>)> {
+            std::mem::take(&mut self.low.calls)
+        }
+    }
+
+    impl Default for High {
+        fn default() -> Self {
+            Self::new()
+        }
+    }
+
+    impl GuestMemory for High {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.low.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.low.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.low.write_u32(va, value)
+        }
+        fn ptr_size(&self) -> u32 {
+            8
+        }
+        fn read_bytes_at(&mut self, va: u64, len: usize) -> Option<Vec<u8>> {
+            match u32::try_from(va) {
+                Ok(low) => self.low.read_bytes(low, len),
+                Err(_) => Some((0..len as u64).map(|i| self.high.get(&(va + i)).copied().unwrap_or(0)).collect()),
+            }
+        }
+        fn write_bytes_at(&mut self, va: u64, bytes: &[u8]) -> Option<()> {
+            match u32::try_from(va) {
+                Ok(low) => self.low.write_bytes(low, bytes),
+                Err(_) => {
+                    for (i, &b) in bytes.iter().enumerate() {
+                        self.high.insert(va + i as u64, b);
+                    }
+                    Some(())
+                }
+            }
+        }
+        fn call_guest_at(&mut self, func: u64, args: &[u64]) -> Option<u64> {
+            let answers: Vec<(u64, u64)> = self.answers.iter().filter(|a| a.0 == func).filter_map(|&(_, at, value)| Some((*args.get(at)?, value))).collect();
+            for (out, value) in answers {
+                let _ = self.write_bytes_at(out, &value.to_le_bytes());
+            }
+            self.low.call_guest_at(func, args)
+        }
+        fn call_guest_wide(&mut self, func: u32, args: &[u64]) -> Option<u64> {
+            self.call_guest_at(func.into(), args)
+        }
+    }
+
     /// A 64-bit process's context and memory.
     pub fn x64() -> (ApiContext, Sparse) {
         let ctx = ApiContext::default();

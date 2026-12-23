@@ -303,8 +303,9 @@ pub struct Clipboard {
     pub dirty: bool,
     /// The format the owner is rendering (WM_RENDERFORMAT), if any.
     pub rendering: Option<u32>,
-    /// RegisterDragDrop's drop targets (IDropTarget), by window.
-    pub drop_targets: std::collections::BTreeMap<u32, u32>,
+    /// RegisterDragDrop's drop targets (IDropTarget), by window: the
+    /// program's objects, whole (a 64-bit one may be above 4 GiB).
+    pub drop_targets: std::collections::BTreeMap<u32, u64>,
     /// Per-process state: the window that opened the clipboard, handles
     /// handed out by GetClipboardData, and the OLE data object that owns
     /// the current contents.

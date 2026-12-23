@@ -271,7 +271,7 @@ fn calls(log: &Log) -> Vec<(&'static str, u32)> {
 /// DoDragDrop over window 0x40 with the target registered: its result
 /// and effect.
 fn drag(ctx: &ApiContext, memory: &mut Guest, allowed: u32) -> (u32, u32) {
-    assert_eq!(register(ctx, memory, 0x40, TARGET), S_OK);
+    assert_eq!(register(ctx, memory, 0x40, u64::from(TARGET)), S_OK);
     let result = do_drag_drop(ctx, memory, DATA, Some(SOURCE), allowed, 0x400);
     (result, memory.read_u32(0x400).unwrap())
 }
@@ -450,7 +450,7 @@ fn a_child_window_is_dropped_on_through_its_parents_target() {
     assert_eq!(local_at(&ctx, None, (50, 50), false), (0x20, Local::None));
     let mut memory = guest(4, &log, vec![DRAGDROP_S_DROP], COPY, S_OK, None, 0);
     assert_eq!(drag(&ctx, &mut memory, COPY), (DRAGDROP_S_DROP, COPY));
-    assert_eq!(local_at(&ctx, None, (50, 50), false), (0x20, Local::Ole { hwnd: 0x40, target: TARGET }));
+    assert_eq!(local_at(&ctx, None, (50, 50), false), (0x20, Local::Ole { hwnd: 0x40, target: u64::from(TARGET) }));
     assert!(calls(&log).iter().any(|c| c.0 == "Drop"));
     // Off every window: no target at all.
     assert_eq!(local_at(&ctx, None, (500, 500), false), (0, Local::None));
@@ -568,7 +568,7 @@ fn another_programs_drag_runs_this_ones_target_with_a_copy_of_the_data() {
     let log = Log::default();
     let ctx = process(&[]);
     let mut memory = guest(4, &log, vec![], COPY, S_OK, None, 0);
-    assert_eq!(register(&ctx, &mut memory, 0x40, TARGET), S_OK);
+    assert_eq!(register(&ctx, &mut memory, 0x40, u64::from(TARGET)), S_OK);
     let text: Vec<u8> = "hi".encode_utf16().chain([0]).flat_map(|u| u.to_le_bytes()).collect();
     let message = |memory: &mut Guest, message: u32, payload: &Payload| {
         let bytes = payload.encode();
@@ -1017,7 +1017,7 @@ fn the_shells_drag_as_the_program_hears_it_runs_its_target() {
     let log = Log::default();
     let ctx = process(&[]);
     let mut memory = guest(4, &log, vec![], COPY, S_OK, None, 0);
-    assert_eq!(register(&ctx, &mut memory, 0x40, TARGET), S_OK);
+    assert_eq!(register(&ctx, &mut memory, 0x40, u64::from(TARGET)), S_OK);
     let mut wire = FakeWire::default();
     let mut out = Outgoing::new(file_entries(&["C:\\a.txt"]), COPY | MOVE);
     let serve_last = |wire: &mut FakeWire, memory: &mut Guest| {
@@ -1164,7 +1164,7 @@ fn the_drag_loop_answers_what_targets_ask_until_it_ends() {
         }
         inner(bytes, func, args)
     });
-    assert_eq!(register(&ctx, &mut memory, 0x40, TARGET), S_OK);
+    assert_eq!(register(&ctx, &mut memory, 0x40, u64::from(TARGET)), S_OK);
     assert_eq!(do_drag_drop(&ctx, &mut memory, DATA, Some(SOURCE), COPY, 0x400), DRAGDROP_S_DROP);
     let asked = asked.borrow().clone();
     assert_eq!(asked.len(), 3);
@@ -1452,4 +1452,31 @@ fn the_drag_image_helper_is_made_by_cocreateinstance() {
     let target = memory.read_u32(0x3020).unwrap();
     assert_ne!(target, 0);
     assert_eq!(helper_method(&ctx, &mut memory, "DropTgtHelper_Show", &[target, 0]), S_OK);
+}
+
+/// A 64-bit program's drop target on its own heap above 4 GiB (#1648):
+/// kept at its whole address, held and let go of, and each of its calls
+/// made through its whole vtable and method addresses.
+#[test]
+fn a_64_bit_drop_target_above_4_gib_is_kept_and_called_whole() {
+    use crate::win32::nt6::testing::High;
+    const HIGH_TARGET: u64 = 0x2_0000_6000;
+    const VTABLE: u64 = 0x2_0000_7000;
+    // QueryInterface, AddRef, Release, DragEnter, DragOver, DragLeave, Drop.
+    let methods: Vec<u64> = (0..7).map(|i| 0x3_0000_0000 + 0x10 * i).collect();
+    let ctx = ApiContext::default();
+    ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd: 0x40, ..Default::default() });
+    let mut memory = High::new();
+    memory.object(HIGH_TARGET, VTABLE, &methods);
+    assert_eq!(register(&ctx, &mut memory, 0x40, HIGH_TARGET), S_OK);
+    assert_eq!(memory.take_calls(), [(methods[1], vec![HIGH_TARGET])], "AddRef");
+    assert_eq!(ctx.shared.borrow().clipboard.drop_targets.get(&0x40), Some(&HIGH_TARGET));
+    let local = Local::Ole { hwnd: 0x40, target: HIGH_TARGET };
+    let calls = super::target::Calls { cell: 0x500 };
+    // DragOver(keys, POINTL in one register, &effect), then DragLeave.
+    calls.over(&mut memory, local, MK_LBUTTON, (50, 60), COPY);
+    calls.leave(&mut memory, local);
+    assert_eq!(memory.take_calls(), [(methods[4], vec![HIGH_TARGET, u64::from(MK_LBUTTON), 50 | (60 << 32), 0x500]), (methods[5], vec![HIGH_TARGET])]);
+    assert_eq!(revoke(&ctx, &mut memory, 0x40), S_OK);
+    assert_eq!(memory.take_calls(), [(methods[2], vec![HIGH_TARGET])], "Release");
 }

@@ -827,13 +827,16 @@ pub fn ours(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u64) -> Opti
     Some(Desc { lib: read(memory, lib), index: read(memory, index), view: if read(memory, view) == 1 { View::Interface } else { View::Stored } })
 }
 
-pub(super) fn write_ptr(memory: &mut dyn GuestMemory, at: u64, value: u64) {
+/// A pointer of the process's width written at a whole address (the one
+/// helper OTW's COM code uses for a program's objects, #1637, #1648).
+pub fn write_ptr(memory: &mut dyn GuestMemory, at: u64, value: u64) {
     let bytes = value.to_le_bytes();
     let size = memory.ptr_size() as usize;
     let _ = memory.write_bytes_at(at, &bytes[..size]);
 }
 
-pub(super) fn read_ptr(memory: &mut dyn GuestMemory, at: u64) -> u64 {
+/// A pointer of the process's width read at a whole address, whole.
+pub fn read_ptr(memory: &mut dyn GuestMemory, at: u64) -> u64 {
     let size = memory.ptr_size() as usize;
     let bytes = memory.read_bytes_at(at, size).unwrap_or_default();
     let mut wide = [0u8; 8];
@@ -845,7 +848,8 @@ fn read_u32_at(memory: &mut dyn GuestMemory, at: u64) -> u32 {
     memory.read_bytes_at(at, 4).map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
 }
 
-pub(super) fn wide_at(memory: &mut dyn GuestMemory, va: u64) -> String {
+/// A program's UTF-16 string at a whole address.
+pub fn wide_at(memory: &mut dyn GuestMemory, va: u64) -> String {
     let mut units = Vec::new();
     while units.len() < 4096 {
         let Some(b) = memory.read_bytes_at(va + 2 * units.len() as u64, 2) else { break };
@@ -858,8 +862,10 @@ pub(super) fn wide_at(memory: &mut dyn GuestMemory, va: u64) -> String {
     String::from_utf16_lossy(&units)
 }
 
-/// A guest object's method `slot` called: what it returned.
-fn call_method(memory: &mut dyn GuestMemory, object: u64, slot: u32, args: &[u64]) -> Option<u64> {
+/// A guest object's method `slot` called: what it returned. The object,
+/// its vtable and the method at their whole addresses, the vtable's
+/// entries of the process's width (a 64-bit program's above 4 GiB too).
+pub fn call_method(memory: &mut dyn GuestMemory, object: u64, slot: u32, args: &[u64]) -> Option<u64> {
     let ptr = u64::from(memory.ptr_size());
     let vtable = read_ptr(memory, object);
     let function = read_ptr(memory, vtable + u64::from(slot) * ptr);

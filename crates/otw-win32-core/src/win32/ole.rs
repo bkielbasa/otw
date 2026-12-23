@@ -1113,7 +1113,11 @@ pub fn dispatch(
                 | "OleLockRunning" => ok(S_OK),
                 // RegisterDragDrop(window, drop target): kept (and held)
                 // for the drops on the window; once per window.
-                "RegisterDragDrop" => ok(crate::win32::dragdrop::register(ctx, memory, args[0], args[1])),
+                "RegisterDragDrop" => {
+                    // (The target whole: a 64-bit program's may be above 4 GiB.)
+                    let target = crate::win32::x64::whole_args(ctx, &args[..2])[1];
+                    ok(crate::win32::dragdrop::register(ctx, memory, args[0], target))
+                }
                 "RevokeDragDrop" => ok(crate::win32::dragdrop::revoke(ctx, memory, args[0])),
                 // DoDragDrop(data, source, allowed effects, &effect): the
                 // drag's modal loop (`dragdrop`).

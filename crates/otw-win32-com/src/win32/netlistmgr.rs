@@ -38,6 +38,7 @@ use crate::platform::prelude::*;
 use std::collections::HashMap;
 
 use crate::win32::netcfg::{self, status, watch};
+use crate::win32::nt6::typeinfo::{call_method, read_ptr};
 use crate::win32::{winrt::guid_bytes, ApiContext, ApiOutcome, GuestMemory};
 
 const S_OK: u64 = 0;
@@ -426,16 +427,16 @@ fn data_plan(connection: [u8; 16]) -> [u8; 56] {
     out
 }
 
-/// Call a sink's method `index` (`this` first) from inside a call.
+/// Call a sink's method `index` (`this` first) from inside a call: the
+/// sink, its vtable and the method at their whole addresses (a 64-bit
+/// program's may be above 4 GiB, #1648); a method of 0 is not called.
 fn sink_call(memory: &mut dyn GuestMemory, sink: u64, index: u32, args: &[u64]) -> Option<u64> {
-    let vtable = memory.read_ptr(sink as u32)?;
-    let size = memory.ptr_size();
-    let function = memory.read_ptr(vtable as u32 + index * size)?;
-    if function == 0 {
+    let size = u64::from(memory.ptr_size());
+    let vtable = read_ptr(memory, sink);
+    if vtable == 0 || read_ptr(memory, vtable + u64::from(index) * size) == 0 {
         return None;
     }
-    let all: Vec<u64> = core::iter::once(sink).chain(args.iter().copied()).collect();
-    memory.call_guest_at(function, &all)
+    call_method(memory, sink, index, args)
 }
 
 /// The arguments (`this` first): one per parameter, a GUID by value

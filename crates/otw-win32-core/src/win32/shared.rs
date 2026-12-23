@@ -250,7 +250,7 @@ pub struct SharedState {
     /// Class objects registered with CoRegisterClassObject.
     pub class_objects: Vec<crate::win32::com::ClassObject>,
     /// The objects CoSetState keeps, by thread.
-    pub com_state: HashMap<u32, u32>,
+    pub com_state: HashMap<u32, u64>,
     /// Each thread's DPI awareness context (a pseudo-handle, -1 to -5)
     /// SetThreadDpiAwarenessContext gave it; a thread not here has the
     /// process's, per monitor v2 (-4).

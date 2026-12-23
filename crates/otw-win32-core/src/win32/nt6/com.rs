@@ -112,54 +112,12 @@ mod tests {
         assert_eq!(call(&ctx, &mut memory, "GetErrorInfo", &[1, 0x100]), E_INVALIDARG);
     }
 
-    /// A 64-bit process's memory: below 4 GiB the calls recorded, above
-    /// it bytes of their own (where a program's own heap may be).
-    struct High {
-        low: super::super::testing::Calls,
-        high: std::collections::BTreeMap<u64, u8>,
-    }
-
-    impl GuestMemory for High {
-        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
-            self.low.read_bytes(va, len)
-        }
-        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
-            self.low.write_bytes(va, bytes)
-        }
-        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
-            self.low.write_u32(va, value)
-        }
-        fn ptr_size(&self) -> u32 {
-            8
-        }
-        fn read_bytes_at(&mut self, va: u64, len: usize) -> Option<Vec<u8>> {
-            match u32::try_from(va) {
-                Ok(low) => self.low.read_bytes(low, len),
-                Err(_) => Some((0..len as u64).map(|i| self.high.get(&(va + i)).copied().unwrap_or(0)).collect()),
-            }
-        }
-        fn write_bytes_at(&mut self, va: u64, bytes: &[u8]) -> Option<()> {
-            match u32::try_from(va) {
-                Ok(low) => self.low.write_bytes(low, bytes),
-                Err(_) => {
-                    for (i, &b) in bytes.iter().enumerate() {
-                        self.high.insert(va + i as u64, b);
-                    }
-                    Some(())
-                }
-            }
-        }
-        fn call_guest_at(&mut self, func: u64, args: &[u64]) -> Option<u64> {
-            self.low.call_guest_at(func, args)
-        }
-    }
-
     #[test]
     fn a_64_bit_error_object_above_4_gib_is_kept_whole() {
-        use super::super::testing::{Calls, Sparse};
+        use super::super::testing::High;
         let ctx = ApiContext::default();
         ctx.shared.borrow_mut().x64 = true;
-        let mut memory = High { low: Calls::new(Sparse::new(8)), high: Default::default() };
+        let mut memory = High::new();
         // Objects and their vtables above 4 GiB, the low halves of their
         // addresses something else: QueryInterface, AddRef, Release.
         const FIRST: u64 = 0x2_0000_5000;

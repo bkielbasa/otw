@@ -525,7 +525,7 @@ fn an_object_with_its_own_imarshal_is_marshalled_through_it() {
         init(&mut w);
         // Its class registered (CoRegisterClassObject's list).
         let factory = w.place(FACTORY);
-        w.ctx.shared.borrow_mut().class_objects.push(crate::win32::com::ClassObject { clsid: CLSID_UNMARSHAL, object: factory as u32, cookie: 1 });
+        w.ctx.shared.borrow_mut().class_objects.push(crate::win32::com::ClassObject { clsid: CLSID_UNMARSHAL, object: factory, cookie: 1 });
         let hr = co(&mut w, "CoGetMarshalSizeMax", &[SIZE, iid(PERSIST), object, 3, 0, 0]);
         assert_eq!(format!("cm sizemax hr={hr:08x} size={}", w.u32_at(SIZE)), windows("cm sizemax"));
         let stream = w.stream(&[]);

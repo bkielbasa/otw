@@ -17,7 +17,11 @@ use crate::platform::prelude::*;
 
 use crate::{
     kernel::pe::ImportName,
-    win32::{module, registry, shell, ApiContext, ApiOutcome, GuestMemory},
+    win32::{
+        module,
+        nt6::typeinfo::{call_method, read_ptr, write_ptr},
+        registry, shell, ApiContext, ApiOutcome, GuestMemory,
+    },
 };
 
 const S_OK: u32 = 0;
@@ -30,11 +34,12 @@ const CO_E_ERRORINDLL: u32 = 0x8004_01F9;
 /// IID_IClassFactory {00000001-0000-0000-C000-000000000046}.
 const IID_ICLASSFACTORY: [u8; 16] = [1, 0, 0, 0, 0, 0, 0, 0, 0xC0, 0, 0, 0, 0, 0, 0, 0x46];
 
-/// A class object registered with `CoRegisterClassObject`.
+/// A class object registered with `CoRegisterClassObject`: the program's
+/// object at its whole address (a 64-bit one may be above 4 GiB, #1648).
 #[derive(Clone, Debug)]
 pub struct ClassObject {
     pub clsid: [u8; 16],
-    pub object: u32,
+    pub object: u64,
     pub cookie: u32,
 }
 
@@ -102,9 +107,10 @@ fn tracing() -> bool {
     std::env::var_os("OTW_TRACE_COM").is_some()
 }
 
-fn read_guid(memory: &mut dyn GuestMemory, va: u32) -> [u8; 16] {
+/// A GUID at a whole address.
+fn read_guid(memory: &mut dyn GuestMemory, va: u64) -> [u8; 16] {
     let mut guid = [0u8; 16];
-    if let Some(bytes) = memory.read_bytes(va, 16) {
+    if let Some(bytes) = memory.read_bytes_at(va, 16) {
         guid.copy_from_slice(&bytes);
     }
     guid
@@ -133,13 +139,11 @@ pub fn guid(text: &str) -> [u8; 16] {
 /// pointers of the process's size: read as 32-bit ones in a 64-bit process,
 /// AddRef (entry 1) was the upper half of QueryInterface's address, 0, and
 /// LibreOffice's CoRegisterClassObject jumped there on bare metal (#482).
-fn method(memory: &mut dyn GuestMemory, object: u32, index: u32, args: &[u32]) -> Option<u32> {
-    let vtable = u32::try_from(memory.read_ptr(object)?).ok()?;
-    // (A method of 0 is called: an access violation the program sees, as
-    // on Windows, #543.)
-    let function = memory.read_ptr(vtable + index * memory.ptr_size())?;
-    let all: Vec<u64> = core::iter::once(object).chain(args.iter().copied()).map(u64::from).collect();
-    memory.call_guest_at(function, &all).map(|value| value as u32)
+/// The object, its vtable and the method at their whole addresses: a
+/// 64-bit program's objects may be above 4 GiB (#1648). (A method of 0 is
+/// called: an access violation the program sees, as on Windows, #543.)
+fn method(memory: &mut dyn GuestMemory, object: u64, index: u32, args: &[u64]) -> Option<u32> {
+    call_method(memory, object, index, args).map(|value| value as u32)
 }
 
 /// A guest copy of a GUID (freed by the caller).
@@ -167,15 +171,15 @@ pub fn server_of(clsid: &[u8; 16], x86: bool) -> Option<String> {
 }
 
 /// `CoGetClassObject` for an in-process class: `iid` and `out` are guest
-/// addresses.
+/// addresses, whole.
 pub fn get_class_object(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
     clsid: &[u8; 16],
-    iid: u32,
-    out: u32,
+    iid: u64,
+    out: u64,
 ) -> u32 {
-    let _ = memory.write_ptr(out, 0);
+    write_ptr(memory, out, 0);
     let registered = ctx
         .shared
         .borrow()
@@ -219,7 +223,7 @@ pub fn get_class_object(
         return CO_E_ERRORINDLL;
     };
     let clsid_va = temp_guid(ctx, memory, clsid);
-    let result = memory.call_guest(entry, &[clsid_va, iid, out]).unwrap_or(CO_E_ERRORINDLL);
+    let result = memory.call_guest_wide(entry, &[u64::from(clsid_va), iid, out]).map_or(CO_E_ERRORINDLL, |hr| hr as u32);
     free(ctx, clsid_va);
     if tracing() {
         eprintln!("[com] {} from {server}: {result:#010x}", shell::guid_text(clsid));
@@ -232,16 +236,17 @@ pub fn create_instance(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
     clsid: &[u8; 16],
-    outer: u32,
-    iid: u32,
-    out: u32,
+    outer: u64,
+    iid: u64,
+    out: u64,
 ) -> u32 {
-    let _ = memory.write_ptr(out, 0);
+    write_ptr(memory, out, 0);
     let factory_iid = temp_guid(ctx, memory, &IID_ICLASSFACTORY);
     let slot = ctx.shared.borrow_mut().heap.alloc(8).unwrap_or(0);
     let _ = memory.write_ptr(slot, 0);
-    let status = get_class_object(ctx, memory, clsid, factory_iid, slot);
-    let factory = memory.read_ptr(slot).and_then(|p| u32::try_from(p).ok()).unwrap_or(0);
+    let status = get_class_object(ctx, memory, clsid, u64::from(factory_iid), u64::from(slot));
+    // The factory whole: a 64-bit program's may be above 4 GiB.
+    let factory = read_ptr(memory, u64::from(slot));
     free(ctx, factory_iid);
     free(ctx, slot);
     if status != S_OK || factory == 0 {
@@ -268,6 +273,10 @@ pub fn dispatch(
     args: &[u32],
 ) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
+    // The pointers whole: a 64-bit program's objects, GUIDs and out
+    // pointers may be above 4 GiB (#1648). (Its DWORDs are `args`'.)
+    let mut a = crate::win32::x64::whole_args(ctx, &args[..count.min(args.len())]);
+    a.resize(count, 0);
     let value = match name {
         // OLE32's own registration (DCOM95's INF registers it): the system
         // classes served by DLLs next to it, such as the component
@@ -285,26 +294,26 @@ pub fn dispatch(
         }
         // No class converts to another (no `AutoConvertTo` keys).
         "OleGetAutoConvert" => {
-            let clsid = read_guid(memory, args[0]);
-            let _ = memory.write_bytes(args[1], &clsid);
+            let clsid = read_guid(memory, a[0]);
+            let _ = memory.write_bytes_at(a[1], &clsid);
             0x8004_0152 // REGDB_E_KEYMISSING
         }
         // DLLs forwarding to OLE32 (COMCAT.DLL): no class factories here;
         // CoCreateInstance makes the classes OLE32 serves directly.
         "DllGetClassObject" => {
-            let _ = memory.write_ptr(args[2], 0);
+            write_ptr(memory, a[2], 0);
             0x8004_0111 // CLASS_E_CLASSNOTAVAILABLE
         }
-        "CoCreateInstance" if refused(ctx, &read_guid(memory, args[0]), args[2]) => {
-            let _ = memory.write_ptr(args[4], 0);
+        "CoCreateInstance" if refused(ctx, &read_guid(memory, a[0]), args[2]) => {
+            write_ptr(memory, a[4], 0);
             E_ACCESSDENIED
         }
-        "CoGetClassObject" if refused(ctx, &read_guid(memory, args[0]), args[1]) => {
-            let _ = memory.write_ptr(args[4], 0);
+        "CoGetClassObject" if refused(ctx, &read_guid(memory, a[0]), args[1]) => {
+            write_ptr(memory, a[4], 0);
             E_ACCESSDENIED
         }
         "CoCreateInstance" => {
-            let clsid = read_guid(memory, args[0]);
+            let clsid = read_guid(memory, a[0]);
             if clsid == crate::win32::dragdrop::CLSID_DRAG_DROP_HELPER {
                 // The shell's drag image helper (#666).
                 crate::win32::dragdrop::create_helper(ctx, memory, args[1], args[3], args[4])
@@ -314,25 +323,26 @@ pub fn dispatch(
                 // shell's objects, ...).
                 result
             } else {
-                create_instance(ctx, memory, &clsid, args[1], args[3], args[4])
+                create_instance(ctx, memory, &clsid, a[1], a[3], a[4])
             }
         }
         "CoGetClassObject" => {
             // (clsid, context, server info, iid, out)
-            let clsid = read_guid(memory, args[0]);
-            get_class_object(ctx, memory, &clsid, args[3], args[4])
+            let clsid = read_guid(memory, a[0]);
+            get_class_object(ctx, memory, &clsid, a[3], a[4])
         }
         "CoRegisterClassObject" => {
-            // (clsid, object, context, flags, &cookie)
-            let clsid = read_guid(memory, args[0]);
-            let _ = method(memory, args[1], 1, &[]);
+            // (clsid, object, context, flags, &cookie): the object kept
+            // whole, held.
+            let clsid = read_guid(memory, a[0]);
+            let _ = method(memory, a[1], 1, &[]);
             let cookie = ctx.shared.borrow_mut().alloc_handle();
             ctx.shared.borrow_mut().class_objects.push(ClassObject {
                 clsid,
-                object: args[1],
+                object: a[1],
                 cookie,
             });
-            let _ = memory.write_u32(args[4], cookie);
+            let _ = memory.write_bytes_at(a[4], &cookie.to_le_bytes());
             S_OK
         }
         "CoRevokeClassObject" => {
@@ -353,8 +363,8 @@ pub fn dispatch(
             let iid = temp_guid(ctx, memory, &IID_IRUNNABLEOBJECT);
             let slot = ctx.shared.borrow_mut().heap.alloc(8).unwrap_or(0);
             let _ = memory.write_ptr(slot, 0);
-            let result = if method(memory, args[0], 0, &[iid, slot]) == Some(S_OK) {
-                let runnable = memory.read_ptr(slot).and_then(|p| u32::try_from(p).ok()).unwrap_or(0);
+            let result = if method(memory, a[0], 0, &[u64::from(iid), u64::from(slot)]) == Some(S_OK) {
+                let runnable = read_ptr(memory, u64::from(slot));
                 let result = method(memory, runnable, 4, &[0]).unwrap_or(S_OK);
                 let _ = method(memory, runnable, 2, &[]);
                 result
@@ -367,12 +377,12 @@ pub fn dispatch(
         }
         "StringFromCLSID" | "StringFromIID" => {
             // A CoTaskMemAlloc'ed "{...}" string.
-            let guid = read_guid(memory, args[0]);
+            let guid = read_guid(memory, a[0]);
             let text = shell::guid_text(&guid);
             let wide: Vec<u8> = text.bytes().flat_map(|b| [b, 0]).chain([0, 0]).collect();
             let block = ctx.shared.borrow_mut().heap.alloc(wide.len() as u32).unwrap_or(0);
             let _ = memory.write_bytes(block, &wide);
-            let _ = memory.write_ptr(args[1], u64::from(block));
+            write_ptr(memory, a[1], u64::from(block));
             S_OK
         }
         "CoTaskMemRealloc" => {
@@ -396,28 +406,29 @@ pub fn dispatch(
         }
         // PROPVARIANTs are 16 bytes; only simple (non-pointer) values occur.
         "PropVariantClear" => {
-            let _ = memory.write_bytes(args[0], &[0; 16]);
+            let _ = memory.write_bytes_at(a[0], &[0; 16]);
             S_OK
         }
         "PropVariantCopy" => {
-            let value = memory.read_bytes(args[1], 16).unwrap_or_else(|| vec![0; 16]);
-            let _ = memory.write_bytes(args[0], &value);
+            let value = memory.read_bytes_at(a[1], 16).unwrap_or_else(|| vec![0; 16]);
+            let _ = memory.write_bytes_at(a[0], &value);
             S_OK
         }
         "FreePropVariantArray" => {
-            let _ = memory.write_bytes(args[1], &vec![0; args[0].min(4096) as usize * 16]);
+            let _ = memory.write_bytes_at(a[1], &vec![0; args[0].min(4096) as usize * 16]);
             S_OK
         }
         "CoSetState" => {
-            // Each thread's state object, held with a reference.
+            // Each thread's state object, held with a reference, kept
+            // whole.
             let thread = memory.current_thread();
-            if args[0] != 0 {
-                let _ = method(memory, args[0], 1, &[]);
+            if a[0] != 0 {
+                let _ = method(memory, a[0], 1, &[]);
             }
-            let old = if args[0] == 0 {
+            let old = if a[0] == 0 {
                 ctx.shared.borrow_mut().com_state.remove(&thread)
             } else {
-                ctx.shared.borrow_mut().com_state.insert(thread, args[0])
+                ctx.shared.borrow_mut().com_state.insert(thread, a[0])
             };
             if let Some(old) = old.filter(|&o| o != 0) {
                 let _ = method(memory, old, 2, &[]);
@@ -430,7 +441,8 @@ pub fn dispatch(
             if state != 0 {
                 let _ = method(memory, state, 1, &[]);
             }
-            let _ = memory.write_u32(args[0], state);
+            // (A pointer of the process's width: all of a 64-bit one.)
+            write_ptr(memory, a[0], state);
             if state == 0 {
                 S_FALSE
             } else {
@@ -438,19 +450,19 @@ pub fn dispatch(
             }
         }
         "ProgIDFromCLSID" => {
-            let clsid = read_guid(memory, args[0]);
+            let clsid = read_guid(memory, a[0]);
             let key = format!("HKEY_CLASSES_ROOT\\CLSID\\{}\\ProgID", shell::guid_text(&clsid));
             match registry::query_view(&key, "", crate::win32::wow64(ctx)) {
                 Some((_, text)) => {
                     let wide: Vec<u8> = text.iter().flat_map(|&b| [b, 0]).chain([0, 0]).collect();
                     let block = ctx.shared.borrow_mut().heap.alloc(wide.len() as u32).unwrap_or(0);
                     let _ = memory.write_bytes(block, &wide);
-                    let _ = memory.write_ptr(args[1], u64::from(block));
+                    write_ptr(memory, a[1], u64::from(block));
                     S_OK
                 }
                 None => {
                     // (The out pointer cleared, as on Windows: #1607.)
-                    let _ = memory.write_ptr(args[1], 0);
+                    write_ptr(memory, a[1], 0);
                     REGDB_E_CLASSNOTREG
                 }
             }
@@ -618,6 +630,128 @@ mod tests {
         memory.write_ptr(0x188, 0).unwrap();
         assert_eq!(method(&mut memory, 0x100, 1, &[]), Some(1));
         assert_eq!(memory.called[2], (0, vec![0x100]));
+    }
+
+    /// A 64-bit program's call: `wide` its whole arguments, the subsystem
+    /// given their low halves (as `x64::call` does).
+    fn call64(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, wide: &[u64]) -> u32 {
+        let narrow: Vec<u32> = wide.iter().map(|&value| value as u32).collect();
+        crate::win32::x64::with_whole(ctx, wide, || dispatch(ctx, memory, name, &narrow)).unwrap().value
+    }
+
+    // A 64-bit program's objects, vtables, methods, GUIDs and out pointers
+    // on its own heap above 4 GiB, the low halves of their addresses
+    // something else (#1648).
+    const CLSID_AT: u64 = 0x2_0000_1000;
+    const IID_AT: u64 = 0x2_0000_1010;
+    const FACTORY: u64 = 0x2_0000_5000;
+    const STATE: u64 = 0x2_0000_6000;
+    const VTABLE: u64 = 0x2_0000_7000;
+    const OUT: u64 = 0x2_0000_9000;
+    const QUERY: u64 = 0x3_0000_0000;
+    const ADD_REF: u64 = 0x3_0000_0010;
+    const RELEASE: u64 = 0x3_0000_0020;
+    const CREATE: u64 = 0x3_0000_0030;
+
+    fn high_process() -> (ApiContext, crate::win32::nt6::testing::High) {
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().x64 = true;
+        let mut memory = crate::win32::nt6::testing::High::new();
+        // IClassFactory: QueryInterface, AddRef, Release, CreateInstance.
+        for object in [FACTORY, STATE] {
+            memory.object(object, VTABLE, &[QUERY, ADD_REF, RELEASE, CREATE]);
+        }
+        let _ = memory.write_bytes_at(CLSID_AT, &[0x48; 16]);
+        let _ = memory.write_bytes_at(IID_AT, &IID_ICLASSFACTORY);
+        (ctx, memory)
+    }
+
+    #[test]
+    fn a_64_bit_class_object_above_4_gib_is_kept_and_called_whole() {
+        let (ctx, mut memory) = high_process();
+        // Its QueryInterface hands itself over.
+        memory.answers.push((QUERY, 2, FACTORY));
+        // (clsid, object, CLSCTX_INPROC_SERVER, REGCLS_MULTIPLEUSE, &cookie)
+        assert_eq!(call64(&ctx, &mut memory, "CoRegisterClassObject", &[CLSID_AT, FACTORY, 1, 1, OUT]), S_OK);
+        assert_eq!(memory.take_calls(), [(ADD_REF, vec![FACTORY])]);
+        assert_eq!(ctx.shared.borrow().class_objects[0].object, FACTORY);
+        let cookie = memory.read_bytes_at(OUT, 4).unwrap();
+        let cookie = u32::from_le_bytes([cookie[0], cookie[1], cookie[2], cookie[3]]);
+        assert_ne!(cookie, 0);
+        assert_eq!(memory.read_u32(OUT as u32), Some(0), "nothing at the low half of the out pointer");
+
+        // CoGetClassObject(clsid, context, server info, iid, &object):
+        // its QueryInterface, with the program's IID and out pointer.
+        let _ = memory.write_bytes_at(OUT, &[0xAA; 8]);
+        assert_eq!(call64(&ctx, &mut memory, "CoGetClassObject", &[CLSID_AT, 1, 0, IID_AT, OUT]), S_OK);
+        assert_eq!(memory.take_calls(), [(QUERY, vec![FACTORY, IID_AT, OUT])]);
+        assert_eq!(memory.read_bytes_at(OUT, 8), Some(FACTORY.to_le_bytes().to_vec()));
+
+        // CoCreateInstance(clsid, outer, context, iid, &object): the
+        // factory asked for (into OTW's own slot), CreateInstance with the
+        // program's whole pointers, then released.
+        const OUTER: u64 = 0x2_0000_8000;
+        assert_eq!(call64(&ctx, &mut memory, "CoCreateInstance", &[CLSID_AT, OUTER, 1, IID_AT, OUT]), S_OK);
+        let calls = memory.take_calls();
+        assert_eq!(calls.len(), 3, "{calls:x?}");
+        assert_eq!(calls[0].0, QUERY);
+        assert_eq!(calls[0].1[0], FACTORY);
+        assert_eq!(calls[1..], [(CREATE, vec![FACTORY, OUTER, IID_AT, OUT]), (RELEASE, vec![FACTORY])]);
+        assert_eq!(memory.read_bytes_at(OUT, 8), Some(vec![0; 8]), "cleared first, whole (the fake CreateInstance makes nothing)");
+
+        // Revoked: let go of, whole.
+        assert_eq!(call64(&ctx, &mut memory, "CoRevokeClassObject", &[u64::from(cookie)]), S_OK);
+        assert_eq!(memory.take_calls(), [(RELEASE, vec![FACTORY])]);
+        assert!(ctx.shared.borrow().class_objects.is_empty());
+    }
+
+    #[test]
+    fn a_64_bit_thread_state_above_4_gib_is_kept_and_handed_back_whole() {
+        let (ctx, mut memory) = high_process();
+        assert_eq!(call64(&ctx, &mut memory, "CoSetState", &[STATE]), S_OK);
+        assert_eq!(memory.take_calls(), [(ADD_REF, vec![STATE])]);
+        // CoGetState(&state): all of the pointer, a reference of its own.
+        let _ = memory.write_bytes_at(OUT, &[0xAA; 8]);
+        assert_eq!(call64(&ctx, &mut memory, "CoGetState", &[OUT]), S_OK);
+        assert_eq!(memory.read_bytes_at(OUT, 8), Some(STATE.to_le_bytes().to_vec()));
+        assert_eq!(memory.take_calls(), [(ADD_REF, vec![STATE])]);
+        // Cleared: the one held let go of; none then (S_FALSE, NULL).
+        assert_eq!(call64(&ctx, &mut memory, "CoSetState", &[0]), S_OK);
+        assert_eq!(memory.take_calls(), [(RELEASE, vec![STATE])]);
+        assert_eq!(call64(&ctx, &mut memory, "CoGetState", &[OUT]), S_FALSE);
+        assert_eq!(memory.read_bytes_at(OUT, 8), Some(vec![0; 8]));
+    }
+
+    #[test]
+    fn a_32_bit_thread_state_is_a_4_byte_pointer_as_before() {
+        use crate::win32::nt6::testing::{Calls, Sparse};
+        let ctx = ApiContext::default();
+        let mut memory = Calls::new(Sparse::new(4));
+        // The object at 0x5000, its vtable at 0x5010: QI, AddRef, Release.
+        let _ = memory.write_u32(0x5000, 0x5010);
+        for (slot, method) in [0x9000u32, 0x9001, 0x9002].into_iter().enumerate() {
+            let _ = memory.write_u32(0x5010 + 4 * slot as u32, method);
+        }
+        let _ = memory.write_u32(0x104, 0xBEEF);
+        assert_eq!(dispatch(&ctx, &mut memory, "CoSetState", &[0x5000]).unwrap().value, S_OK);
+        assert_eq!(dispatch(&ctx, &mut memory, "CoGetState", &[0x100]).unwrap().value, S_OK);
+        assert_eq!((memory.read_u32(0x100), memory.read_u32(0x104)), (Some(0x5000), Some(0xBEEF)), "4 bytes written");
+        assert_eq!(dispatch(&ctx, &mut memory, "CoSetState", &[0]).unwrap().value, S_OK);
+        assert_eq!(memory.calls, [(0x9001, vec![0x5000]), (0x9001, vec![0x5000]), (0x9002, vec![0x5000])]);
+    }
+
+    #[test]
+    fn a_64_bit_call_s_whole_arguments_are_taken_by_position() {
+        let ctx = ApiContext::default();
+        // A DWORD whose value is the low half of another argument stays
+        // itself; a call of a count of its own (the subsystem's, nested)
+        // gets only its own.
+        let whole = [0x2_0000_0001u64, 1, 0x7];
+        let got = crate::win32::x64::with_whole(&ctx, &whole, || crate::win32::x64::whole_args(&ctx, &[1, 1, 7]));
+        assert_eq!(got, [0x2_0000_0001, 1, 7]);
+        let nested = crate::win32::x64::with_whole(&ctx, &whole, || crate::win32::x64::whole_args(&ctx, &[1, 1]));
+        assert_eq!(nested, [1, 1]);
+        assert_eq!(crate::win32::x64::whole_args(&ctx, &[1, 2]), [1, 2], "a 32-bit program's");
     }
 
     #[test]

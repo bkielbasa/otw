@@ -10,7 +10,10 @@ use crate::platform::prelude::*;
 
 use crate::{
     kernel::pe::ImportName,
-    win32::{unicode, ApiContext, ApiOutcome, GuestMemory},
+    win32::{
+        nt6::typeinfo::{call_method, wide_at, write_ptr},
+        ApiContext, ApiOutcome, GuestMemory,
+    },
 };
 
 const S_OK: u32 = 0;
@@ -43,11 +46,13 @@ pub const METHODS: &[&str] = &[
 /// (`SharedState::ext`).
 pub type BindContexts = std::collections::HashMap<u32, BindCtx>;
 
+/// The objects it holds are the program's, at their whole addresses (a
+/// 64-bit one may be above 4 GiB, #1648).
 #[derive(Clone, Debug, Default)]
 pub struct BindCtx {
     refs: u32,
-    bound: Vec<u32>,
-    params: Vec<(String, u32)>,
+    bound: Vec<u64>,
+    params: Vec<(String, u64)>,
     /// BIND_OPTS2 as last set (cbStruct first).
     options: Vec<u8>,
 }
@@ -65,12 +70,10 @@ pub fn arg_count(name: &str) -> Option<usize> {
     })
 }
 
-/// Call method `index` of a COM object.
-fn method(memory: &mut dyn GuestMemory, object: u32, index: u32, args: &[u32]) -> u32 {
-    let function = memory.read_u32(object).and_then(|vtable| memory.read_u32(vtable + index * 4));
-    let mut all = vec![object];
-    all.extend_from_slice(args);
-    function.and_then(|f| memory.call_guest(f, &all)).unwrap_or(E_FAIL)
+/// Call method `index` of a COM object (its vtable's entries of the
+/// process's width, all at their whole addresses).
+fn method(memory: &mut dyn GuestMemory, object: u64, index: u32) -> u32 {
+    call_method(memory, object, index, &[]).map_or(E_FAIL, |value| value as u32)
 }
 
 /// A new bind context, as `IBindCtx`.
@@ -92,8 +95,13 @@ pub fn create(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> u32 {
     object
 }
 
-fn key(memory: &mut dyn GuestMemory, va: u32) -> String {
-    unicode::wide_to_ansi(&unicode::read_wstr(memory, va)).iter().map(|&b| b as char).collect::<String>().to_ascii_lowercase()
+/// A parameter's name, its case not counting, at its whole address.
+fn key(memory: &mut dyn GuestMemory, va: u64) -> String {
+    wide_at(memory, va).to_ascii_lowercase()
+}
+
+fn u32_at(memory: &mut dyn GuestMemory, va: u64) -> u32 {
+    memory.read_bytes_at(va, 4).map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
 }
 
 pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {
@@ -102,15 +110,19 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
     if !ctx.shared.borrow().ext.get::<BindContexts>().contains_key(&this) {
         return Some(ApiOutcome::new(E_FAIL, count));
     }
+    // The program's pointers whole: its objects, names, options and out
+    // pointers may be above 4 GiB in a 64-bit process (#1648).
+    let mut a = crate::win32::x64::whole_args(ctx, &args[..count.min(args.len())]);
+    a.resize(count, 0);
     let value = match name.split_once('_')?.1 {
         "QueryInterface" => {
-            let iid = memory.read_bytes(args[1], 16).unwrap_or_default();
+            let iid = memory.read_bytes_at(a[1], 16).unwrap_or_default();
             if iid == IID_IUNKNOWN || iid == IID_IBINDCTX {
                 ctx.shared.borrow_mut().ext.get_mut::<BindContexts>().get_mut(&this).unwrap().refs += 1;
-                let _ = memory.write_ptr(args[2], u64::from(this));
+                write_ptr(memory, a[2], u64::from(this));
                 S_OK
             } else {
-                let _ = memory.write_ptr(args[2], 0);
+                write_ptr(memory, a[2], 0);
                 E_NOINTERFACE
             }
         }
@@ -130,29 +142,29 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             if refs == 0 {
                 let bc = ctx.shared.borrow_mut().ext.get_mut::<BindContexts>().remove(&this).unwrap();
                 for object in bc.bound.iter().chain(bc.params.iter().map(|(_, o)| o)) {
-                    method(memory, *object, 2, &[]);
+                    method(memory, *object, 2);
                 }
                 ctx.shared.borrow_mut().heap.free(this);
             }
             refs
         }
         "RegisterObjectBound" => {
-            if args[1] == 0 {
+            if a[1] == 0 {
                 return Some(ApiOutcome::new(E_INVALIDARG, count));
             }
-            method(memory, args[1], 1, &[]);
-            ctx.shared.borrow_mut().ext.get_mut::<BindContexts>().get_mut(&this).unwrap().bound.push(args[1]);
+            method(memory, a[1], 1);
+            ctx.shared.borrow_mut().ext.get_mut::<BindContexts>().get_mut(&this).unwrap().bound.push(a[1]);
             S_OK
         }
         "RevokeObjectBound" => {
             let found = {
                 let mut shared = ctx.shared.borrow_mut();
                 let bc = shared.ext.get_mut::<BindContexts>().get_mut(&this).unwrap();
-                bc.bound.iter().position(|&o| o == args[1]).map(|i| bc.bound.remove(i))
+                bc.bound.iter().position(|&o| o == a[1]).map(|i| bc.bound.remove(i))
             };
             match found {
                 Some(object) => {
-                    method(memory, object, 2, &[]);
+                    method(memory, object, 2);
                     S_OK
                 }
                 None => 0x8004_01E9, // MK_E_NOTBOUND
@@ -161,13 +173,13 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "ReleaseBoundObjects" => {
             let bound = std::mem::take(&mut ctx.shared.borrow_mut().ext.get_mut::<BindContexts>().get_mut(&this).unwrap().bound);
             for object in bound {
-                method(memory, object, 2, &[]);
+                method(memory, object, 2);
             }
             S_OK
         }
         "SetBindOptions" => {
-            let size = memory.read_u32(args[1]).unwrap_or(0).min(64);
-            let data = memory.read_bytes(args[1], size as usize).unwrap_or_default();
+            let size = u32_at(memory, a[1]).min(64);
+            let data = memory.read_bytes_at(a[1], size as usize).unwrap_or_default();
             let mut shared = ctx.shared.borrow_mut();
             let options = &mut shared.ext.get_mut::<BindContexts>().get_mut(&this).unwrap().options;
             options[..data.len().min(32)].copy_from_slice(&data[..data.len().min(32)]);
@@ -175,10 +187,10 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             S_OK
         }
         "GetBindOptions" => {
-            let wanted = memory.read_u32(args[1]).unwrap_or(0).min(32) as usize;
+            let wanted = u32_at(memory, a[1]).min(32) as usize;
             let options = ctx.shared.borrow().ext.get::<BindContexts>()[&this].options.clone();
             if wanted > 4 {
-                let _ = memory.write_bytes(args[1] + 4, &options[4..wanted]);
+                let _ = memory.write_bytes_at(a[1] + 4, &options[4..wanted]);
             }
             S_OK
         }
@@ -193,39 +205,39 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         .map(|o| o.value)
         .unwrap_or(E_FAIL),
         "RegisterObjectParam" => {
-            let name = key(memory, args[1]);
-            if args[2] != 0 {
-                method(memory, args[2], 1, &[]);
+            let name = key(memory, a[1]);
+            if a[2] != 0 {
+                method(memory, a[2], 1);
             }
             let old = {
                 let mut shared = ctx.shared.borrow_mut();
                 let params = &mut shared.ext.get_mut::<BindContexts>().get_mut(&this).unwrap().params;
                 let old = params.iter().position(|(k, _)| *k == name).map(|i| params.remove(i).1);
-                params.push((name, args[2]));
+                params.push((name, a[2]));
                 old
             };
             if let Some(old) = old.filter(|&o| o != 0) {
-                method(memory, old, 2, &[]);
+                method(memory, old, 2);
             }
             S_OK
         }
         "GetObjectParam" => {
-            let name = key(memory, args[1]);
+            let name = key(memory, a[1]);
             let found = ctx.shared.borrow().ext.get::<BindContexts>()[&this].params.iter().find(|(k, _)| *k == name).map(|(_, o)| *o);
             match found {
                 Some(object) if object != 0 => {
-                    method(memory, object, 1, &[]);
-                    let _ = memory.write_ptr(args[2], u64::from(object));
+                    method(memory, object, 1);
+                    write_ptr(memory, a[2], object);
                     S_OK
                 }
                 _ => {
-                    let _ = memory.write_ptr(args[2], 0);
+                    write_ptr(memory, a[2], 0);
                     E_FAIL
                 }
             }
         }
         "RevokeObjectParam" => {
-            let name = key(memory, args[1]);
+            let name = key(memory, a[1]);
             let old = {
                 let mut shared = ctx.shared.borrow_mut();
                 let params = &mut shared.ext.get_mut::<BindContexts>().get_mut(&this).unwrap().params;
@@ -234,7 +246,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             match old {
                 Some(object) => {
                     if object != 0 {
-                        method(memory, object, 2, &[]);
+                        method(memory, object, 2);
                     }
                     S_OK
                 }
@@ -242,7 +254,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             }
         }
         "EnumObjectParam" => {
-            let _ = memory.write_u32(args[1], 0);
+            write_ptr(memory, a[1], 0);
             E_NOTIMPL
         }
         _ => E_NOTIMPL,
@@ -357,5 +369,57 @@ mod tests {
         assert_eq!(call(&mut m, "BindCtx_Release", &[context]), 0);
         assert_eq!((made(&mut m, RELEASE, first), made(&mut m, RELEASE, second)), (1, 1));
         assert_eq!(call(&mut m, "BindCtx_AddRef", &[context]), E_FAIL);
+    }
+
+    /// A 64-bit program's objects, names, options and out pointers on its
+    /// heap above 4 GiB (#1648): kept and handed back whole, held and let
+    /// go of through their whole vtables and methods.
+    #[test]
+    fn a_64_bit_program_s_objects_above_4_gib_are_kept_whole() {
+        use crate::win32::nt6::testing::High;
+        const FIRST: u64 = 0x2_0000_5000;
+        const SECOND: u64 = 0x2_0000_6000;
+        const VTABLE: u64 = 0x2_0000_7000;
+        const HIGH_ADD_REF: u64 = 0x3_0000_0010;
+        const HIGH_RELEASE: u64 = 0x3_0000_0020;
+        const NAME: u64 = 0x2_0000_8000;
+        const OPTIONS: u64 = 0x2_0000_8100;
+        const OUT: u64 = 0x2_0000_9000;
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().x64 = true;
+        let mut m = High::new();
+        for object in [FIRST, SECOND] {
+            m.object(object, VTABLE, &[0x3_0000_0000, HIGH_ADD_REF, HIGH_RELEASE]);
+        }
+        let _ = m.write_bytes_at(NAME, &wide("_BSCB_Holder_"));
+        let context = create(&ctx, &mut m);
+        // As `x64::call` hands a 64-bit program's call on: the low halves,
+        // the whole arguments beside them.
+        let call = |m: &mut High, name: &str, wide: &[u64]| {
+            let narrow: Vec<u32> = wide.iter().map(|&value| value as u32).collect();
+            crate::win32::x64::with_whole(&ctx, wide, || dispatch(&ctx, m, name, &narrow)).unwrap().value
+        };
+        let this = u64::from(context);
+        assert_eq!(call(&mut m, "BindCtx_RegisterObjectParam", &[this, NAME, FIRST]), S_OK);
+        assert_eq!(m.take_calls(), [(HIGH_ADD_REF, vec![FIRST])]);
+        let _ = m.write_bytes_at(OUT, &[0xAA; 8]);
+        assert_eq!(call(&mut m, "BindCtx_GetObjectParam", &[this, NAME, OUT]), S_OK);
+        assert_eq!(m.read_bytes_at(OUT, 8), Some(FIRST.to_le_bytes().to_vec()));
+        assert_eq!(m.take_calls(), [(HIGH_ADD_REF, vec![FIRST])]);
+        assert_eq!(call(&mut m, "BindCtx_RegisterObjectBound", &[this, SECOND]), S_OK);
+        assert_eq!(call(&mut m, "BindCtx_RevokeObjectBound", &[this, SECOND]), S_OK);
+        assert_eq!(m.take_calls(), [(HIGH_ADD_REF, vec![SECOND]), (HIGH_RELEASE, vec![SECOND])]);
+        // BIND_OPTS { cbStruct 16, grfFlags 1, grfMode 0x12, deadline }.
+        let options: Vec<u8> = [16u32, 1, 0x12, 5000].iter().flat_map(|v| v.to_le_bytes()).collect();
+        let _ = m.write_bytes_at(OPTIONS, &options);
+        assert_eq!(call(&mut m, "BindCtx_SetBindOptions", &[this, OPTIONS]), S_OK);
+        let _ = m.write_bytes_at(OPTIONS, &[12, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(call(&mut m, "BindCtx_GetBindOptions", &[this, OPTIONS]), S_OK);
+        assert_eq!(m.read_bytes_at(OPTIONS + 4, 8), Some(options[4..12].to_vec()));
+        // Released: what it holds let go of, whole.
+        assert_eq!(call(&mut m, "BindCtx_RegisterObjectBound", &[this, SECOND]), S_OK);
+        let _ = m.take_calls();
+        assert_eq!(call(&mut m, "BindCtx_Release", &[this]), 0);
+        assert_eq!(m.take_calls(), [(HIGH_RELEASE, vec![SECOND]), (HIGH_RELEASE, vec![FIRST])]);
     }
 }
