@@ -462,6 +462,22 @@ fn image_kept_protection(ctx: &ApiContext, memory: &mut dyn GuestMemory, page: u
     Some(images::page_protection(&sections, page - base))
 }
 
+/// Whether `address` is in memory the program has that is no image's: a
+/// VirtualAlloc'd region, a view of a section that is not an image's, or
+/// the heap (where a 32-bit dispatch with DEP on takes no frame handler,
+/// `seh32::takes_handler`). Not OTW's own code and data, the stacks, the
+/// images.
+pub fn program_data(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32) -> bool {
+    if views::query(ctx, memory, address).is_some_and(|values| values[6] != MEM_IMAGE) {
+        return true;
+    }
+    if ctx.shared.try_borrow().is_ok_and(|shared| find(&shared.vmem, address).is_some()) {
+        return true;
+    }
+    use crate::kernel::memory::{HEAP_BASE, HEAP_SIZE};
+    (HEAP_BASE..HEAP_BASE + HEAP_SIZE).contains(&address)
+}
+
 /// The protection VirtualQuery says a page of a loaded image has: the one
 /// it is kept with, a copy-on-write page written PAGE_READWRITE
 /// (PAGE_EXECUTE_READWRITE), as on Windows (#1448).
@@ -1269,6 +1285,21 @@ mod tests {
         // Above 4 GiB, or memory OTW does not describe: the back end's call.
         assert_eq!(executable(&ctx, &mut space, 0x1_0000_0000), None);
         assert_eq!(executable(&ctx, &mut space, 0x7000_0000), None);
+    }
+
+    #[test]
+    fn a_programs_own_memory_is_told_from_otws_code() {
+        // Where a 32-bit dispatch with DEP on takes no frame handler
+        // (`seh32::takes_handler`, #1593): VirtualAlloc'd memory, executable
+        // or not, and the heap; not OTW's thunks.
+        let ctx = ApiContext::default();
+        let mut space = Space::default();
+        let rwx = alloc(&ctx, &mut space, 0, 0x1000, MEM_RESERVE | MEM_COMMIT, 0x40).unwrap();
+        let rw = alloc(&ctx, &mut space, 0, 0x1000, MEM_RESERVE | MEM_COMMIT, 0x04).unwrap();
+        assert!(program_data(&ctx, &mut space, rwx + 7));
+        assert!(program_data(&ctx, &mut space, rw));
+        assert!(program_data(&ctx, &mut space, HEAP_BASE + 0x2_0000));
+        assert!(!program_data(&ctx, &mut space, crate::kernel::iat::THUNK_BASE + 0x40));
     }
 
     #[test]

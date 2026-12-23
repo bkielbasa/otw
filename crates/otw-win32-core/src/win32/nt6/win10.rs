@@ -311,7 +311,7 @@ impl Dep {
 
 /// This process's DEP: kept once asked or set; at first from the CPU
 /// back end (without one, `pe::dep_for`'s choice) and the program's image.
-fn dep_of(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Dep {
+pub(crate) fn dep_of(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Dep {
     if let Some(dep) = ctx.shared.borrow().nt6.dep {
         return dep;
     }

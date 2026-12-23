@@ -18,6 +18,7 @@ pub fn exception_handlers(ctx: &ApiContext) -> crate::kernel::eh::Vectored {
         exception: shared.nt.vectored.iter().map(|&(_, handler)| handler).collect(),
         continue_: shared.nt.continue_handlers.iter().map(|&(_, handler)| handler).collect(),
         filter: shared.unhandled_filter,
+        check: crate::win32::seh32::handler_check(ctx),
     }
 }
 

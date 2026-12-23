@@ -178,7 +178,7 @@ impl Stepper {
     fn new(name: &str, code: &[u8]) -> Self {
         let mut t = Stepper {
             name: name.to_string(),
-            handlers: eh::Vectored { exception: vec![VEH], continue_: vec![VCH], filter: 0 },
+            handlers: eh::Vectored { exception: vec![VEH], continue_: vec![VCH], filter: 0, ..Default::default() },
             eflags: 0x202,
             ..Default::default()
         };

@@ -157,7 +157,7 @@ fn unwind(ctx: &ApiContext, memory: &mut dyn GuestMemory, target: u32, given: u3
     }
     let eflags = eh::thread_eflags(memory);
     let _ = memory.write_bytes(context, &eh::context_at(&registers, at, eflags));
-    let outcome = match eh::unwind(memory, target, record, context) {
+    let outcome = match eh::unwind(memory, target, record, context, &handler_check(ctx)) {
         eh::Unwound::Reached => {
             let shared = ctx.shared.borrow_mut();
             shared.heap.free(context);
@@ -177,6 +177,76 @@ fn unwind(ctx: &ApiContext, memory: &mut dyn GuestMemory, target: u32, given: u3
         eh::Unwound::Stopped => ApiOutcome::new(0, 4),
     };
     ApiOutcome { arg_count: 4, ..outcome }
+}
+
+/// The frame handlers a 32-bit process's dispatch and RtlUnwind take
+/// ([`takes_handler`]).
+pub fn handler_check(ctx: &ApiContext) -> eh::Handlers {
+    eh::Handlers(Some(std::rc::Rc::new(Check(ctx.clone()))))
+}
+
+struct Check(ApiContext);
+
+impl eh::HandlerCheck for Check {
+    fn takes(&self, memory: &mut dyn GuestMemory, handler: u32) -> bool {
+        takes_handler(&self.0, memory, handler)
+    }
+}
+
+/// IMAGE_DLLCHARACTERISTICS_NO_SEH: the image has no handlers.
+const NO_SEH: u16 = 0x0400;
+
+/// Whether a 32-bit process's dispatch calls (and RtlUnwind takes) the
+/// frame handler at `handler`, as Windows' NTDLL does (`rtl1445.c` round
+/// 6, Server 2025 and Windows 11, #1593). A handler in an image: not when
+/// the image is marked IMAGE_DLLCHARACTERISTICS_NO_SEH, nor when its load
+/// configuration has a SafeSEH table that does not list it. One outside
+/// every image, in memory of the program's (VirtualAlloc'd, a mapped
+/// view, the heap; executable or not): only with DEP off (an image not
+/// NX_COMPAT under OptIn, or after SetProcessDEPPolicy(0): Windows'
+/// ExecuteDispatchEnable and ImageDispatchEnable). OTW's own code (its
+/// thunks: msvcrt's `_except_handler3` and the like) is taken as an
+/// image's.
+pub fn takes_handler(ctx: &ApiContext, memory: &mut dyn GuestMemory, handler: u32) -> bool {
+    let image = ctx.modules.try_borrow().ok().and_then(|modules| {
+        modules.iter().find(|m| handler >= m.image_base && handler - m.image_base < m.size).map(|m| m.image_base)
+    });
+    if let Some(base) = image {
+        return image_takes(memory, base, handler - base);
+    }
+    if !crate::win32::vmem::program_data(ctx, memory, handler) {
+        return true;
+    }
+    !crate::win32::nt6::win10::dep_of(ctx, memory).enabled
+}
+
+/// Whether the image at `base` takes a handler at `rva`: not with
+/// IMAGE_DLLCHARACTERISTICS_NO_SEH; with a SafeSEH table (its load
+/// configuration's SEHandlerTable and SEHandlerCount, at 0x40 and 0x44
+/// when its Size reaches them), only one it lists.
+fn image_takes(memory: &mut dyn GuestMemory, base: u32, rva: u32) -> bool {
+    let optional = base.wrapping_add(rd(memory, base + 0x3C)).wrapping_add(24);
+    let word = |memory: &mut dyn GuestMemory, at: u32| memory.read_bytes(at, 2).map_or(0, |b| u16::from_le_bytes([b[0], b[1]]));
+    if word(memory, optional) != 0x10B {
+        return true;
+    }
+    if word(memory, optional + 70) & NO_SEH != 0 {
+        return false;
+    }
+    // IMAGE_DIRECTORY_ENTRY_LOAD_CONFIG, the 11th of the data directories.
+    if rd(memory, optional + 92) <= 10 {
+        return true;
+    }
+    let config = rd(memory, optional + 96 + 10 * 8);
+    if config == 0 || rd(memory, base.wrapping_add(config)) < 0x48 {
+        return true;
+    }
+    let (table, count) = (rd(memory, base.wrapping_add(config + 0x40)), rd(memory, base.wrapping_add(config + 0x44)));
+    if table == 0 {
+        return true;
+    }
+    let Some(bytes) = memory.read_bytes(table, count.min(0x10_0000) as usize * 4) else { return false };
+    bytes.chunks_exact(4).any(|entry| u32::from_le_bytes([entry[0], entry[1], entry[2], entry[3]]) == rva)
 }
 
 #[cfg(test)]

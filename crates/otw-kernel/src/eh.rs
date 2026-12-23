@@ -33,6 +33,8 @@ pub const STATUS_INVALID_DISPOSITION: u32 = 0xC000_0026;
 pub const STATUS_UNWIND: u32 = 0xC000_0027;
 /// RtlUnwind to a frame below the head of the chain.
 pub const STATUS_INVALID_UNWIND_TARGET: u32 = 0xC000_0029;
+/// RtlUnwind meeting a record or a handler the dispatch would not take.
+pub const STATUS_BAD_STACK: u32 = 0xC000_0028;
 /// Exception codes the CPU raises for hardware faults.
 pub const STATUS_ACCESS_VIOLATION: u32 = 0xC000_0005;
 pub const STATUS_INTEGER_DIVIDE_BY_ZERO: u32 = 0xC000_0094;
@@ -468,7 +470,45 @@ pub struct Vectored {
     pub exception: Vec<u64>,
     pub continue_: Vec<u64>,
     pub filter: u64,
+    /// Which frame handlers a 32-bit dispatch and RtlUnwind take.
+    pub check: Handlers,
 }
+
+/// What decides whether a 32-bit process's dispatch and RtlUnwind take a
+/// frame's handler (NTDLL's RtlIsValidHandler): the subsystem's, which
+/// knows the images (IMAGE_DLLCHARACTERISTICS_NO_SEH, SafeSEH tables), the
+/// program's memory and its DEP (`win32::seh32::handler_check`).
+pub trait HandlerCheck {
+    fn takes(&self, memory: &mut dyn GuestMemory, handler: u32) -> bool;
+}
+
+/// A process's [`HandlerCheck`]; none takes every handler.
+#[derive(Clone, Default)]
+pub struct Handlers(pub Option<std::rc::Rc<dyn HandlerCheck>>);
+
+impl Handlers {
+    /// Whether the handler at `handler` is taken.
+    pub fn takes(&self, memory: &mut dyn GuestMemory, handler: u32) -> bool {
+        self.0.as_ref().map_or(true, |check| check.takes(memory, handler))
+    }
+}
+
+impl core::fmt::Debug for Handlers {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(if self.0.is_some() { "Handlers(checked)" } else { "Handlers(all)" })
+    }
+}
+
+impl PartialEq for Handlers {
+    fn eq(&self, other: &Self) -> bool {
+        match (&self.0, &other.0) {
+            (Some(a), Some(b)) => std::rc::Rc::ptr_eq(a, b),
+            (a, b) => a.is_none() && b.is_none(),
+        }
+    }
+}
+
+impl Eq for Handlers {}
 
 /// What a vectored handler or the top-level filter returns to go on at
 /// the exception's context.
@@ -583,7 +623,7 @@ pub fn dispatcher_reporting(
         // A frame continuing a noncontinuable exception: Windows raises
         // STATUS_NONCONTINUABLE_EXCEPTION instead, before any continue
         // handler (#1431).
-        Some(false) => match dispatch(memory, record, context, first, &mut answered) {
+        Some(false) => match dispatch(memory, record, context, first, &mut answered, &handlers.check) {
             Dispatch::ContinueExecution if flags & EH_NONCONTINUABLE != 0 => {
                 return raise_status_after(memory, STATUS_NONCONTINUABLE_EXCEPTION, record, context, answered);
             }
@@ -668,7 +708,7 @@ pub fn dispatcher_reporting(
             if !filter_took {
                 crashed(memory);
             }
-            if let Some(outcome) = unwind_before_exit(memory, record, context) {
+            if let Some(outcome) = unwind_before_exit(memory, record, context, &handlers.check) {
                 return outcome;
             }
             terminate(code)
@@ -697,7 +737,7 @@ fn frame_return(memory: &mut dyn GuestMemory, context: u32) -> u32 {
 /// STATUS_INVALID_DISPOSITION raised (chaining the unwind's record, a
 /// round further down the stack: Windows' process goes on so until its
 /// stack is used up), or a handler took over.
-fn unwind_before_exit(memory: &mut dyn GuestMemory, record: u32, context: u32) -> Option<ApiOutcome> {
+fn unwind_before_exit(memory: &mut dyn GuestMemory, record: u32, context: u32, check: &Handlers) -> Option<ApiOutcome> {
     memory.exception_dispatcher()?;
     let mut bytes = vec![0u8; RECORD_SIZE as usize];
     bytes[..4].copy_from_slice(&STATUS_UNWIND.to_le_bytes());
@@ -712,7 +752,7 @@ fn unwind_before_exit(memory: &mut dyn GuestMemory, record: u32, context: u32) -
     wr(memory, context + CTX_EIP, NTDLL_RAISE_SITE32);
     wr(memory, context + CTX_ESP, below);
     // (The start frame is the chain's end: the target no frame is.)
-    let unwound = unwind(memory, u32::MAX, record, context);
+    let unwound = unwind(memory, u32::MAX, record, context, check);
     if unwound != Unwound::Stopped {
         wr(memory, context + CTX_EIP, eip);
         wr(memory, context + CTX_ESP, esp);
@@ -863,7 +903,7 @@ fn terminate(code: u32) -> ApiOutcome {
 /// The frame walk, from `frame` (the head of the chain, or the frame after
 /// the one a dispatch goes on after, [`resumed_after`]); `answered` is set
 /// to the frame whose handler answered last.
-fn dispatch(memory: &mut dyn GuestMemory, record: u32, context: u32, mut frame: u32, answered: &mut u32) -> Dispatch {
+fn dispatch(memory: &mut dyn GuestMemory, record: u32, context: u32, mut frame: u32, answered: &mut u32, check: &Handlers) -> Dispatch {
     let own_handler = dispatcher_frame_handler(memory);
     // The frame whose handler raised this exception, while it is nested.
     let mut nested_frame = 0;
@@ -900,6 +940,18 @@ fn dispatch(memory: &mut dyn GuestMemory, record: u32, context: u32, mut frame: 
             nested_frame = nested_frame.max(rd(memory, frame + 8));
             frame = rd(memory, frame);
             continue;
+        }
+        // A handler the process does not take (in an image marked
+        // IMAGE_DLLCHARACTERISTICS_NO_SEH, not in its image's SafeSEH
+        // table, outside every image with DEP on): as a record it cannot
+        // take, when the walk reaches it (`rtl1445.c` round 6, #1593).
+        if !check.takes(memory, handler) {
+            let flags = rd(memory, record + 4);
+            wr(memory, record + 4, flags | EH_STACK_INVALID);
+            if trace() {
+                eprintln!("[eh] frame {frame:#010x}: its handler {handler:#010x} is not taken: EXCEPTION_STACK_INVALID");
+            }
+            return Dispatch::Unfiltered;
         }
         let result = call_handler(memory, handler, record, frame, context);
         if memory.resume_pending() || memory.stopping() {
@@ -970,15 +1022,15 @@ pub fn global_unwind(
 /// How [`unwind`] ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Unwound {
-    /// The target frame is the head of the chain (or a frame off the
-    /// thread's stack was met): RtlUnwind returns.
+    /// The target frame is the head of the chain: RtlUnwind returns.
     Reached,
     /// The end of the chain, the target not on it (or 0, an exit
     /// unwind): Windows raises the record again as a second chance, and
     /// with no debugger the process ends with its code.
     End,
     /// Windows raises this status, chaining the unwind's record:
-    /// STATUS_INVALID_UNWIND_TARGET or STATUS_INVALID_DISPOSITION.
+    /// STATUS_INVALID_UNWIND_TARGET, STATUS_INVALID_DISPOSITION or
+    /// STATUS_BAD_STACK.
     Raise(u32),
     /// A handler took over (resumed elsewhere), or the process is ending.
     Stopped,
@@ -991,8 +1043,10 @@ pub enum Unwound {
 /// just come off) and is unlinked. A target below a frame still on the
 /// chain is STATUS_INVALID_UNWIND_TARGET, before that frame's handler is
 /// called; a handler answering other than ExceptionContinueSearch (or
-/// ExceptionCollidedUnwind) is STATUS_INVALID_DISPOSITION.
-pub fn unwind(memory: &mut dyn GuestMemory, target: u32, record: u32, context: u32) -> Unwound {
+/// ExceptionCollidedUnwind) is STATUS_INVALID_DISPOSITION; a record the
+/// dispatch would not take ([`takes_record`]) or whose handler `check`
+/// refuses is STATUS_BAD_STACK.
+pub fn unwind(memory: &mut dyn GuestMemory, target: u32, record: u32, context: u32, check: &Handlers) -> Unwound {
     let mut flags = rd(memory, record + 4) | EH_UNWINDING;
     if target == 0 {
         flags |= EH_EXIT_UNWIND;
@@ -1011,10 +1065,16 @@ pub fn unwind(memory: &mut dyn GuestMemory, target: u32, record: u32, context: u
         if target != 0 && target < frame {
             return Unwound::Raise(STATUS_INVALID_UNWIND_TARGET);
         }
-        if !on_stack(memory, frame) {
-            return Unwound::Reached;
-        }
+        // A record the dispatch would not take, or a handler it would not
+        // call: STATUS_BAD_STACK, the frames above it unwound, it still
+        // on the chain (`rtl1445.c` round 6 `r6_uw_*`, #1593).
         let handler = rd(memory, frame + 4);
+        if !takes_record(memory, frame) || (handler != own_handler && !check.takes(memory, handler)) {
+            if trace() {
+                eprintln!("[eh] unwind frame {frame:#010x} (handler {handler:#010x}) cannot be taken: STATUS_BAD_STACK");
+            }
+            return Unwound::Raise(STATUS_BAD_STACK);
+        }
         if trace() {
             eprintln!("[eh] unwind frame {frame:#010x} handler {handler:#010x}");
         }
@@ -1303,6 +1363,7 @@ mod tests {
             exception: exception.iter().map(|&h| h.into()).collect(),
             continue_: continue_.iter().map(|&h| h.into()).collect(),
             filter: filter.into(),
+            ..Default::default()
         }
     }
 

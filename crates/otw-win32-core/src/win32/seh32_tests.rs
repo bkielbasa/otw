@@ -37,7 +37,7 @@ const VCH: u64 = 0x0041_6000;
 const UEF: u64 = 0x0041_7000;
 /// The frames' registration records (h1 outermost) and handlers.
 const FRAMES: [u32; 4] = [0, TOP - 0x100, TOP - 0x200, TOP - 0x300];
-const HANDLERS: [u32; 4] = [0, 0x0040_1810, 0x0040_1820, 0x0040_1830];
+const HANDLERS: [u32; 6] = [0, 0x0040_1810, 0x0040_1820, 0x0040_1830, 0x0040_1840, 0x0040_1850];
 /// The thread's stack pointer at the call (its return address there).
 const ESP: u32 = TOP - 0x1000;
 /// The probe's naked function making the call: RtlRaiseException's
@@ -68,8 +68,8 @@ struct Thread {
     name: String,
     lines: Vec<String>,
     veh_cont: bool,
-    answer_exc: [i32; 4],
-    answer_unw: [i32; 4],
+    answer_exc: [i32; 6],
+    answer_unw: [i32; 6],
     answer_code: u32,
     nest_in: usize,
     nested_raised: bool,
@@ -139,7 +139,9 @@ impl GuestMemory for Thread {
                 (who, self.read_u32(pointers).unwrap(), self.read_u32(pointers + 4).unwrap())
             }
             _ => {
-                let id = HANDLERS.iter().position(|&h| u64::from(h) == func).unwrap_or_else(|| panic!("{func:#x}"));
+                // (Record 2's handler may be a stub in the heap.)
+                let id = if func == u64::from(HEAP_HANDLER) { Some(2) } else { HANDLERS.iter().position(|&h| u64::from(h) == func) };
+                let id = id.unwrap_or_else(|| panic!("{func:#x}"));
                 (format!("h{id}"), args[0] as u32, args[2] as u32)
             }
         };
@@ -177,9 +179,9 @@ impl Thread {
     fn new(name: &str) -> Self {
         let mut t = Thread {
             name: name.to_string(),
-            handlers: eh::Vectored { exception: vec![VEH], continue_: vec![VCH], filter: UEF },
-            answer_exc: [-1; 4],
-            answer_unw: [-1; 4],
+            handlers: eh::Vectored { exception: vec![VEH], continue_: vec![VCH], filter: UEF, ..Default::default() },
+            answer_exc: [-1; 6],
+            answer_unw: [-1; 6],
             eflags: 0x202,
             ..Default::default()
         };
@@ -912,10 +914,16 @@ fn run5(name: &str) -> Vec<String> {
         }
         "r5_mis" => second = Some((FRAMES[2] + 1, HANDLERS[2])),
         "r5_hstack" => second = Some((FRAMES[2], ESP - 0x800)),
+        // (Its DEP on: the probe is NX_COMPAT.)
+        "r5_hheap" => {
+            second = Some((FRAMES[2], HEAP_HANDLER));
+            ctx.shared.borrow_mut().nt6.dep = Some(crate::win32::nt6::win10::Dep { enabled: true, atl_thunks_off: true, permanent: true });
+            t.handlers.check = super::handler_check(&ctx);
+        }
         _ => panic!("{name}"),
     }
     if let Some((record2, handler)) = second {
-        t.answer_exc = [1; 4];
+        t.answer_exc = [1; 6];
         for (frame, next, handler) in [(FRAMES[1], u32::MAX, HANDLERS[1]), (record2, FRAMES[1], handler), (FRAMES[3], record2, HANDLERS[3])] {
             t.write_u32(frame, next).unwrap();
             t.write_u32(frame + 4, handler).unwrap();
@@ -981,9 +989,227 @@ fn an_exception_ntdll_raises_has_ntdlls_address_and_context_and_continued_goes_o
 fn a_record_off_the_stack_misaligned_or_with_its_handler_on_the_stack_stops_the_walk() {
     // Without SEHOP (Windows' with it: notes, #1563): h3, then record 2
     // stops the walk with EXCEPTION_STACK_INVALID, no filter, no unwind.
-    // (r5_hheap, a handler in VirtualAlloc'd memory, is left out: OTW does
-    // not tell such memory from an image.)
-    for name in ["r5_ok", "r5_heap", "r5_mis", "r5_hstack"] {
+    // r5_hheap: a handler outside every image with DEP on (the probe's
+    // VirtualAlloc'd memory, here the heap: `vmem::program_data` tells
+    // both from OTW's own code), the same when the walk reaches it (#1593).
+    for name in ["r5_ok", "r5_heap", "r5_mis", "r5_hstack", "r5_hheap"] {
         compare5(name);
     }
+}
+
+// ── Round 6: the handlers a dispatch and RtlUnwind take (#1592, #1593) ──
+
+/// Windows' round 6 lines (`testdata/rtl1445-round6-x86-windows.txt`):
+/// each line `OS VARIANT CASE ...`, OS `s2025` (Server 2025) or `w11arm`
+/// (Windows 11 on ARM64, the x86 build emulated), VARIANT the build:
+/// `x86` (/SAFESEH:NO, NX_COMPAT), `nosehop` (the same without SEHOP),
+/// `nonx` (not NX_COMPAT: DEP off by default under Windows 11's OptIn, on
+/// under Server's OptOut), `safeseh` (a SafeSEH table without the probe's
+/// handlers), `noseh` (IMAGE_DLLCHARACTERISTICS_NO_SEH).
+const WINDOWS6: &str = include_str!("testdata/rtl1445-round6-x86-windows.txt");
+
+/// The probe's image, where its handlers are.
+const IMAGE6: u32 = 0x0040_0000;
+/// A handler in the heap: a stub of the probe's outside every image.
+const HEAP_HANDLER: u32 = crate::kernel::memory::HEAP_BASE + 0x2_0000;
+
+/// What a round 6 line says, as (who, code, flags), "returned ..." or
+/// "exit ...": what the dispatch called, in order, and how it ended.
+fn brief6(line: &str) -> Option<String> {
+    let words: Vec<&str> = line.split(' ').collect();
+    let at = |key: &str| words.iter().position(|w| *w == key).and_then(|i| words.get(i + 1)).copied();
+    if let (Some(code), Some(flags)) = (at("code"), at("flags")) {
+        return Some(format!("{} {code}/{flags}", words.get(1)?.trim_end_matches(':')));
+    }
+    match *words.get(1)? {
+        "exit:" | "returned" => Some(words[1..].join(" ")),
+        _ => None,
+    }
+}
+
+/// Windows' lines of `case` on `os` for `variant`, in brief.
+fn windows6(os: &str, variant: &str, case: &str) -> Vec<String> {
+    let prefix = format!("{os} {variant} {case} ");
+    let lines: Vec<String> = WINDOWS6.lines().filter_map(|l| l.strip_prefix(&prefix)).filter_map(|l| brief6(&format!("{case} {l}"))).collect();
+    assert!(!lines.is_empty(), "{prefix}");
+    lines
+}
+
+/// How the probe's image is built: its SafeSEH table (None: none) and
+/// IMAGE_DLLCHARACTERISTICS_NO_SEH.
+#[derive(Clone, Copy)]
+struct Image6 {
+    table: Option<&'static [u32]>,
+    no_seh: bool,
+}
+
+const PLAIN: Image6 = Image6 { table: None, no_seh: false };
+
+/// The probe's image at IMAGE6 (a PE32's headers, a load configuration
+/// with the SafeSEH table, if any) and its module.
+fn image6(ctx: &ApiContext, t: &mut Thread, image: Image6) {
+    let optional = IMAGE6 + 0x98;
+    t.write_bytes(IMAGE6, b"MZ").unwrap();
+    t.write_u32(IMAGE6 + 0x3C, 0x80).unwrap();
+    t.write_bytes(IMAGE6 + 0x80, b"PE\0\0\x4C\x01").unwrap();
+    t.write_bytes(optional, &0x10Bu16.to_le_bytes()).unwrap();
+    let characteristics: u16 = 0x0100 | if image.no_seh { 0x0400 } else { 0 };
+    t.write_bytes(optional + 70, &characteristics.to_le_bytes()).unwrap();
+    t.write_u32(optional + 92, 16).unwrap();
+    // The load configuration (Size 0x48 and up: its SafeSEH fields).
+    t.write_u32(optional + 96 + 10 * 8, 0x2000).unwrap();
+    t.write_u32(optional + 96 + 10 * 8 + 4, 0x48).unwrap();
+    t.write_u32(IMAGE6 + 0x2000, 0x48).unwrap();
+    if let Some(table) = image.table {
+        t.write_u32(IMAGE6 + 0x2040, IMAGE6 + 0x2100).unwrap();
+        t.write_u32(IMAGE6 + 0x2044, table.len() as u32).unwrap();
+        for (i, &rva) in table.iter().enumerate() {
+            t.write_u32(IMAGE6 + 0x2100 + 4 * i as u32, rva).unwrap();
+        }
+    }
+    ctx.modules.borrow_mut().push(crate::win32::LoadedModule {
+        name: "rtl1445.exe".into(),
+        image_base: IMAGE6,
+        size: 0x1_0000,
+        ..Default::default()
+    });
+}
+
+/// The probe's round 6 case `name` in a process whose DEP is `dep`, its
+/// image built as `image`: frames h3 (head) and h1 (outermost), between
+/// them record 2 (or two records, 2 and 4, ascending or descending), all
+/// searching on; RaiseException from the naked function, or RtlUnwind to
+/// h1 from h3 (`r6_uw_*`).
+fn run6(name: &str, dep: bool, image: Image6) -> Vec<String> {
+    let ctx = ApiContext::default();
+    let mut t = Thread::new(name);
+    t.round5 = true;
+    image6(&ctx, &mut t, image);
+    ctx.shared.borrow_mut().nt6.dep = Some(crate::win32::nt6::win10::Dep { enabled: dep, atl_thunks_off: dep, permanent: true });
+    t.handlers.check = super::handler_check(&ctx);
+    t.answer_exc = [1; 6];
+    let case = name.trim_start_matches("r6_").trim_start_matches("uw_");
+    let (low, high) = (TOP - 0x280, TOP - 0x240);
+    // The records between h3 and h1, head first.
+    let between: Vec<(u32, u32)> = match case {
+        "asc" => vec![(low, HANDLERS[2]), (high, HANDLERS[4])],
+        "desc" => vec![(high, HANDLERS[4]), (low, HANDLERS[2])],
+        "heap" => vec![(TOP + 0x10_0000, HANDLERS[2])],
+        "mis" => vec![(FRAMES[2] + 1, HANDLERS[2])],
+        "hstack" => vec![(FRAMES[2], ESP - 0x800)],
+        "hheap" | "hrw" | "hheap_off" | "hrw_off" => vec![(FRAMES[2], HEAP_HANDLER)],
+        _ => vec![(FRAMES[2], HANDLERS[2])],
+    };
+    let mut next = u32::MAX;
+    for (frame, handler) in core::iter::once((FRAMES[1], HANDLERS[1])).chain(between.into_iter().rev()).chain(core::iter::once((FRAMES[3], HANDLERS[3]))) {
+        t.write_u32(frame, next).unwrap();
+        t.write_u32(frame + 4, handler).unwrap();
+        next = frame;
+    }
+    t.write_u32(TIB, next).unwrap();
+    t.r5_ebp = ESP + 0x40;
+    t.regs.ebp = t.r5_ebp;
+    let mut outcome = if name.starts_with("r6_uw_") {
+        t.write_u32(ESP, CALLER + 0x1C).unwrap();
+        t.esp_before = ESP + 20;
+        super::dispatch(&ctx, &mut t, "RtlUnwind", &[FRAMES[1], LANDING, 0, 0x77]).unwrap()
+    } else {
+        t.write_u32(ESP, CALLER + 0x22).unwrap();
+        t.r5_ebp = ESP + 0x40;
+        t.regs.ebp = t.r5_ebp;
+        t.esp_before = ESP + 20;
+        crate::win32::kernel32::dispatch(&ctx, &mut t, "RaiseException", &[CODE, 0, 0, 0]).unwrap()
+    };
+    match t.run(&mut outcome) {
+        Ended::Exit(code) => t.exit_line(code),
+        Ended::Returned(value) => {
+            let line = format!("{name} returned 0x{value:X} head {}", t.head());
+            t.lines.push(line);
+            t.end_lines();
+        }
+        Ended::At(resume) => panic!("went on at {:#x}", resume.eip),
+    }
+    t.lines.iter().filter_map(|l| brief6(l)).collect()
+}
+
+/// Ours against Windows' `variant` on `os`, case by case. (Windows 11 on
+/// ARM64 unwinds after the filter with the exception's own record, not
+/// STATUS_UNWIND as Server and OTW do: the unwinding calls are left out of
+/// its comparisons.)
+fn compare6(os: &str, variant: &str, dep: bool, image: Image6, cases: &[&str]) {
+    let kept = |lines: Vec<String>| -> Vec<String> { lines.into_iter().filter(|l| os != "w11arm" || !l.ends_with("/0x2")).collect() };
+    for case in cases {
+        assert_eq!(kept(run6(case, dep, image)), kept(windows6(os, variant, case)), "{os} {variant} {case}");
+    }
+}
+
+#[test]
+fn a_frame_handler_outside_every_image_is_called_only_with_dep_off() {
+    // DEP on (NX_COMPAT, or Server's OptOut): h3, then record 2's handler
+    // outside every image (VirtualAlloc'd PAGE_EXECUTE_READWRITE memory,
+    // or the heap) stops the walk with EXCEPTION_STACK_INVALID, as a record
+    // the dispatch cannot take; SetProcessDEPPolicy(0) fails for an
+    // NX_COMPAT image. DEP off (an image not NX_COMPAT under Windows 11's
+    // OptIn, or after SetProcessDEPPolicy(0)): it is called (#1593).
+    let on = ["r6_hheap", "r6_hrw", "r6_hheap_off", "r6_hrw_off"];
+    compare6("s2025", "nosehop", true, PLAIN, &on);
+    compare6("s2025", "x86", true, PLAIN, &on);
+    compare6("s2025", "nonx", true, PLAIN, &["r6_hheap", "r6_hrw"]);
+    compare6("s2025", "nonx", false, PLAIN, &["r6_hheap_off", "r6_hrw_off"]);
+    compare6("w11arm", "nonx", false, PLAIN, &on);
+    compare6("w11arm", "x86", true, PLAIN, &on);
+}
+
+#[test]
+fn an_image_marked_no_seh_or_with_a_safeseh_table_has_only_its_listed_handlers_called() {
+    // The probe's handlers are not in its SafeSEH table, or its image says
+    // it has none: the first frame's stops the walk, nothing is called;
+    // RtlUnwind meets it first: STATUS_BAD_STACK (#1593).
+    let cases = ["r6_ok", "r6_asc", "r6_hheap", "r6_uw_ok", "r6_uw_heap", "r6_uw_mis"];
+    let listed: &'static [u32] = &[0x1000, 0x1900];
+    compare6("s2025", "safeseh", true, Image6 { table: Some(listed), no_seh: false }, &cases);
+    compare6("s2025", "noseh", true, Image6 { table: None, no_seh: true }, &cases);
+    compare6("w11arm", "safeseh", true, Image6 { table: Some(listed), no_seh: false }, &cases);
+    // Listed, they are called as without a table.
+    let all: &'static [u32] = &[0x1810, 0x1820, 0x1830, 0x1840];
+    compare6("s2025", "nosehop", true, Image6 { table: Some(all), no_seh: false }, &["r6_ok", "r6_asc"]);
+}
+
+#[test]
+fn rtl_unwind_meeting_a_record_it_cannot_take_raises_status_bad_stack() {
+    // h3 unwound, then record 2: in the heap above the target,
+    // STATUS_INVALID_UNWIND_TARGET; misaligned, its handler on the stack
+    // or (DEP on) outside every image, STATUS_BAD_STACK (0xC0000028); each
+    // raised noncontinuable, the record still on the chain, so its own
+    // dispatch stops there (flags 9) and the process ends with it (#1593).
+    let cases = ["r6_uw_ok", "r6_uw_heap", "r6_uw_mis", "r6_uw_hstack", "r6_uw_hheap"];
+    compare6("s2025", "nosehop", true, PLAIN, &cases);
+    compare6("s2025", "x86", true, PLAIN, &cases);
+    compare6("w11arm", "x86", true, PLAIN, &cases);
+    // DEP off: the handler is taken.
+    compare6("w11arm", "nonx", false, PLAIN, &cases);
+}
+
+#[test]
+fn a_handler_in_an_image_is_taken_unless_its_image_refuses_it() {
+    let ctx = ApiContext::default();
+    let mut t = Thread::new("image");
+    ctx.shared.borrow_mut().nt6.dep = Some(crate::win32::nt6::win10::Dep { enabled: true, atl_thunks_off: true, permanent: true });
+    image6(&ctx, &mut t, PLAIN);
+    assert!(super::takes_handler(&ctx, &mut t, IMAGE6 + 0x1810));
+    // OTW's own code (an import's thunk, msvcrt's `_except_handler3`).
+    assert!(super::takes_handler(&ctx, &mut t, crate::kernel::iat::THUNK_BASE + 0x40));
+    assert!(!super::takes_handler(&ctx, &mut t, HEAP_HANDLER));
+    // A load configuration too short for the SafeSEH fields (Size 0x40):
+    // no table.
+    t.write_u32(IMAGE6 + 0x2040, IMAGE6 + 0x2100).unwrap();
+    t.write_u32(IMAGE6 + 0x2044, 0).unwrap();
+    t.write_u32(IMAGE6 + 0x2000, 0x40).unwrap();
+    assert!(super::takes_handler(&ctx, &mut t, IMAGE6 + 0x1810));
+    // With them: an empty table takes nothing.
+    t.write_u32(IMAGE6 + 0x2000, 0x48).unwrap();
+    assert!(!super::takes_handler(&ctx, &mut t, IMAGE6 + 0x1810));
+    // DEP off: a handler outside every image is taken.
+    ctx.shared.borrow_mut().nt6.dep = Some(crate::win32::nt6::win10::Dep { enabled: false, atl_thunks_off: false, permanent: false });
+    assert!(super::takes_handler(&ctx, &mut t, HEAP_HANDLER));
 }
