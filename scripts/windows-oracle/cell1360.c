@@ -37,6 +37,9 @@
  * `cell1360.exe REPO\fonts 1407` prints round 1407 alone (round_1407).
  *
  * `cell1360.exe REPO\fonts 1439` prints round 1439 alone (round1439).
+ *
+ * `cell1360.exe REPO\fonts 1512` prints round 1512 alone (round1512),
+ * `... 1512b` round 1512b (round1512b).
  */
 #include <windows.h>
 #include <stdio.h>
@@ -273,6 +276,8 @@ static void round1391(HDC dc) {
 static int round1388(HDC dc);
 static void round1502(HDC dc);
 static void round1439(HDC dc);
+static void round1512(HDC dc);
+static void round1512b(HDC dc);
 
 /* Round 1407 (`cell1360.exe REPO\fonts 1407`): which glyph's overhang
  * widens the background, and on which side, where the DC mirrors or the
@@ -361,6 +366,15 @@ int main(int argc, char **argv) {
     }
     if (argc > 2 && !strcmp(argv[2], "1439")) {
         round1439(dc);
+        DeleteDC(dc);
+        ReleaseDC(NULL, screen);
+        return 0;
+    }
+    if (argc > 2 && (!strcmp(argv[2], "1512") || !strcmp(argv[2], "1512b"))) {
+        if (argv[2][4])
+            round1512b(dc);
+        else
+            round1512(dc);
         DeleteDC(dc);
         ReleaseDC(NULL, screen);
         return 0;
@@ -643,6 +657,80 @@ static void round1439(HDC dc) {
                 }
             }
             SetBkMode(dc, TRANSPARENT);
+            DeleteObject(SelectObject(dc, old));
+            RestoreDC(dc, saved);
+            SetLayout(dc, 0);
+        }
+    }
+}
+
+/* Round 1512 (`cell1360.exe REPO\fonts 1512`): SetTextCharacterExtra
+ * where a logical unit is not a whole number of pixels (world scales of
+ * 1.5 by 1 and 1.25, MM_LOMETRIC in both graphics modes, 3 by 2), MS Sans
+ * Serif and DejaVu Sans NONANTIALIASED: "Hi", "Hello" and "Hello World"
+ * with extras of 1, 2, 3, 5 and -2 as the main round's lines ("1512 "
+ * before them), ALIGN eE, eER, eEC, eEU, eEUR, eEUC (TA_LEFT, TA_RIGHT,
+ * TA_CENTER, then each with TA_UPDATECP), from logical x 0 and 1. */
+static void extra_lines(HDC dc, const char *tag, const MODE *modes, int nmodes, const int *extras, int nextras);
+
+static void round1512(HDC dc) {
+    static const MODE MODES1512[] = {
+        {"w1.5y1", 1, MM_TEXT, 0, 0, 0, 0, {1.5f, 0, 0, 1, 0, 0}},
+        {"w1.25", 1, MM_TEXT, 0, 0, 0, 0, {1.25f, 0, 0, 1.25f, 0, 0}},
+        {"comp+lometric", 0, MM_LOMETRIC, 0, 0, 0, 0, {1, 0, 0, 1, 0, 0}},
+        {"adv+lometric", 1, MM_LOMETRIC, 0, 0, 0, 0, {1, 0, 0, 1, 0, 0}},
+        {"comp+x15y1", 0, MM_ANISOTROPIC, 2, 1, 3, 1, {1, 0, 0, 1, 0, 0}},
+    };
+    static const int EXTRAS[] = {1, 2, 3, 5, -2};
+    extra_lines(dc, "1512", MODES1512, 5, EXTRAS, 5);
+}
+
+/* Round 1512b (`cell1360.exe REPO\fonts 1512b`): round 1512's lines
+ * ("1512b " before them) with extras that leave characters nothing or
+ * less (-1, -2, -3, -6: MS Sans Serif's 'i' and 'l' are 2 pixels, 'e'
+ * and 'o' 6), unscaled (comp, adv), at a world scale of 2 by 1, 1.5 by
+ * 1 and on MM_LOMETRIC. */
+static void round1512b(HDC dc) {
+    static const MODE MODES1512B[] = {
+        {"comp", 0, MM_TEXT, 0, 0, 0, 0, {1, 0, 0, 1, 0, 0}},
+        {"adv", 1, MM_TEXT, 0, 0, 0, 0, {1, 0, 0, 1, 0, 0}},
+        {"w2y1", 1, MM_TEXT, 0, 0, 0, 0, {2, 0, 0, 1, 0, 0}},
+        {"w1.5y1", 1, MM_TEXT, 0, 0, 0, 0, {1.5f, 0, 0, 1, 0, 0}},
+        {"comp+lometric", 0, MM_LOMETRIC, 0, 0, 0, 0, {1, 0, 0, 1, 0, 0}},
+    };
+    static const int EXTRAS[] = {-1, -2, -3, -6};
+    extra_lines(dc, "1512b", MODES1512B, 5, EXTRAS, 4);
+}
+
+static void extra_lines(HDC dc, const char *tag, const MODE *modes, int nmodes, const int *extras, int nextras) {
+    static const int FONTS1512[] = {4, 5};
+    static const wchar_t *TEXTS1512[] = {L"Hi", L"Hello", L"Hello World"};
+    for (int f = 0; f < 2; f++) {
+        const FONT *font = &FONTS[FONTS1512[f]];
+        for (int m = 0; m < nmodes; m++) {
+            const MODE *mode = &modes[m];
+            int saved = SaveDC(dc);
+            set_mode(dc, mode);
+            LOGFONTW lf = {0};
+            lf.lfHeight = font->height;
+            lf.lfWeight = 400;
+            lf.lfQuality = (BYTE)font->quality;
+            lf.lfCharSet = DEFAULT_CHARSET;
+            wcscpy(lf.lfFaceName, font->face);
+            HGDIOBJ old = SelectObject(dc, CreateFontIndirectW(&lf));
+            for (int e = 0; e < nextras; e++)
+                for (int t = 0; t < 3; t++)
+                    for (int a = 0; a < 7; a++)
+                        for (int at = 0; at < 2; at++) {
+                            char name[16];
+                            if (a == 3)
+                                continue;
+                            SetTextCharacterExtra(dc, extras[e]);
+                            snprintf(name, sizeof name, "e%d%s", extras[e], ALIGNS[a].name);
+                            printf("%s ", tag);
+                            one(dc, mode->name, font->name, TEXTS1512[t], name, ALIGNS[a].align, at, 0, NULL, NULL, 1);
+                        }
+            SetTextCharacterExtra(dc, 0);
             DeleteObject(SelectObject(dc, old));
             RestoreDC(dc, saved);
             SetLayout(dc, 0);

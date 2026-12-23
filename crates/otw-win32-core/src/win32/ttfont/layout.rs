@@ -296,7 +296,12 @@ fn layout_placed(fonts: &[Font], dc_attrs: &DcAttrs, x: i32, y: i32, glyphs: &[L
             // SetTextCharacterExtra's space after each character.
             // (On a scaled DC the device font's advances, unrounded in
             // logical units: the glyphs at their device places.)
-            None => (fonts[g.font].advance_exact(g.glyph) + attrs.char_extra as f32, 0.0),
+            // (The advance alone where the extra leaves it nothing or
+            // less: `cp::truetype_steps`, #1512.)
+            None => {
+                let advance = fonts[g.font].advance_exact(g.glyph);
+                (if advance + attrs.char_extra as f32 > 0.0 { advance + attrs.char_extra as f32 } else { advance }, 0.0)
+            }
         })
         .collect();
     let total: f32 = advances.iter().map(|a| a.0).sum();
@@ -408,7 +413,18 @@ fn layout_placed(fonts: &[Font], dc_attrs: &DcAttrs, x: i32, y: i32, glyphs: &[L
         let (left, baseline) = gdipath::to_device(attrs, ox, oy);
         let (left, baseline) = (left.round() as i32, baseline.round() as i32);
         let total = if on_device { total * lin[0] } else { total };
-        (left, baseline - ascent, left + total.round() as i32, baseline + descent, baseline)
+        // (Where SetTextCharacterExtra's extra is not a whole pixel on the
+        // device or leaves a glyph nothing, the cell reaches the pixel the
+        // run's exact length or a glyph's black box ends in:
+        // `cp::truetype_reach`, #1512.)
+        let extra = gdi::cp::extra_sixteenths(attrs);
+        let kept = || gdi::cp::truetype_steps(attrs, fonts, glyphs).iter().any(|&(step, advance)| step == advance);
+        let reach = if dx.is_none() && extra != 0 && ((on_device && extra % 16 != 0) || kept()) {
+            gdi::cp::truetype_reach(attrs, fonts, glyphs)
+        } else {
+            total.round() as i32
+        };
+        (left, baseline - ascent, left + reach, baseline + descent, baseline)
     });
     let cell = cell.map(|c| places.as_ref().map_or(c, |p| (point + p.start, c.1, point + p.end, c.3, c.4)));
     let black = cell.filter(|_| black != (None, None)).map(|(l, _, r, _, _)| (black.0.unwrap_or(l), black.1.unwrap_or(r)));

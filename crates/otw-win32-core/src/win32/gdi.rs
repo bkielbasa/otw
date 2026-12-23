@@ -696,6 +696,28 @@ impl DeviceFont {
         };
         (0..count).map(|k| at(k + 1) - at(k)).collect()
     }
+
+    /// SetTextCharacterExtra's `extra` (logical) after one character on
+    /// the device, in sixteenths of a pixel (the nearest): what a run's
+    /// extent, its OPAQUE cell and TA_UPDATECP's move add up
+    /// (`text::run_sixteenths`, #1512). On MM_LOMETRIC (0.378 pixels a
+    /// unit) an extra of 1 is 6 (0.375), of 3 18, of -2 -12.
+    pub fn extra_sixteenths(&self, extra: i32) -> i64 {
+        (f64::from(extra) * self.across * 16.0).round() as i64
+    }
+
+    /// Sixteenths of a device pixel along the page in logical units: a
+    /// run's extent with SetTextCharacterExtra's extra (#1512), the
+    /// device width scaled back as a whole (`logical_x`).
+    pub fn logical_x_sixteenths(&self, sixteenths: i64) -> i32 {
+        if sixteenths % 16 == 0 {
+            return self.logical_x((sixteenths / 16) as i32);
+        }
+        if self.across == 1.0 {
+            return half_up(sixteenths as f64 / 16.0);
+        }
+        self.to_logical().x(sixteenths as f64 / 16.0)
+    }
 }
 
 #[derive(Clone, Debug)]

@@ -2232,7 +2232,8 @@ pub fn dispatch(
                 };
                 text_run_cell(&mut sub, dctx, (sx, sy), &text, dx.as_deref(), &rises, cell);
                 if align & 1 != 0 {
-                    let along = given.map_or(cp::Along::Device(width), cp::Along::Logical);
+                    // (Without lpDx by the run's exact length: `run_sixteenths`, #1512.)
+                    let along = given.map_or_else(|| cp::Along::Sixteenths(run_sixteenths(dctx, &text)), cp::Along::Logical);
                     let at = cp::after_text(&dctx.attrs, along, rises.iter().sum()).filter(|_| !text.is_empty());
                     new_pos = Some(at.unwrap_or_else(|| updated_pos(align, (lx, ly), dctx.raster.logical_x(width))));
                 }

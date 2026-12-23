@@ -252,7 +252,7 @@ pub fn linked_advances(ctx: &ApiContext, hdc: u32, units: &[u16]) -> Option<(Vec
 /// advance and the extra there as `gdi::extent_steps` takes them, the
 /// line scaled back as a whole (cell1360.c round 1502, #1502: DejaVu
 /// Sans' "Hello" with an extra of 3 under a world transform of (-1, 1)
-/// is 25, of 40).
+/// is 25, of 40); on a scaled DC always (#1512).
 pub fn extent_advances(ctx: &ApiContext, hdc: u32, units: &[u16]) -> Option<(Vec<i32>, i32)> {
     let (font, attrs) = dc_font(ctx, hdc)?;
     let linked = link_on_dc(ctx, &attrs, &font, units);
@@ -265,7 +265,10 @@ pub fn extent_advances(ctx: &ApiContext, hdc: u32, units: &[u16]) -> Option<(Vec
     let pixels: Vec<i32> = linked.glyphs.iter().map(|g| if g.visible { linked.fonts[g.font].device_sixteenths(g.glyph) } else { 0 }).collect();
     let extras: Vec<i32> = linked.glyphs.iter().map(|g| if g.visible { extra } else { 0 }).collect();
     let against = gdi::extra_against(&attrs);
-    if !against && pixels.iter().zip(&extras).all(|(p, e)| *e == 0 || p + e > 0) {
+    // (On a scaled DC the extra's sixteenths too, the line scaled back as
+    // a whole: on MM_LOMETRIC DejaVu Sans' "Hi" (7 pixels) with an extra
+    // of 2 is 8.5 pixels, 22, not 19 and 4, #1512.)
+    if !against && first.across.abs() == 1.0 && pixels.iter().zip(&extras).all(|(p, e)| *e == 0 || p + e > 0) {
         return plain();
     }
     let logical = first.logical_advances(&gdi::extent_steps(&pixels, &extras, against));

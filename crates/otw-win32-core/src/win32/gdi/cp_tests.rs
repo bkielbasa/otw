@@ -27,7 +27,7 @@ const WINDOWS_1438: &str = include_str!("testdata/cp1438-windows.txt");
 const CP_FRAME: Frame = Frame { width: 900, height: 1, origin: (400, 400) };
 
 /// Round 1388's two more modes.
-const MORE_1388: [CellMode; 2] = [
+pub(super) const MORE_1388: [CellMode; 2] = [
     cm("comp+x15y1", false, MM_ANISOTROPIC, (2, 1), (3, 1), ID),
     cm("adv+x15y15", true, MM_ANISOTROPIC, (2, 2), (3, 3), ID),
 ];

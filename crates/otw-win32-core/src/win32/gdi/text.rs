@@ -54,6 +54,7 @@ pub fn text_run_cell(target: &mut Target<'_>, ctx: &DrawCtx, (x, y): (i32, i32),
         None => run_width(ctx, text),
     };
     let steps = dx.map(|steps| &steps[..steps.len().min(text.len())]);
+    let cell = cell.or_else(|| dx.is_none().then(|| run_reach(ctx, text)));
     raster_background(target, ctx, face, (x, y), width, steps, text.last().map_or(0, |b| face.advance(*b)), cell);
     let extras = ctx.raster.extra_steps(ctx.attrs.char_extra, text.len());
     let mut pen_x = x;
@@ -63,7 +64,13 @@ pub fn text_run_cell(target: &mut Target<'_>, ctx: &DrawCtx, (x, y): (i32, i32),
         lift += rises.get(index).copied().unwrap_or(0);
         pen_x += match dx {
             Some(widths) => widths.get(index).copied().unwrap_or(face.advance(*byte)),
-            None => face.advance(*byte) + extras[index],
+            // (The advance alone where the extra leaves it nothing or
+            // less, as `run_steps`: MS Sans Serif's "Hello" with -2 puts
+            // its 'o' 14 right, round 1512b.)
+            None => {
+                let advance = face.advance(*byte);
+                if advance + extras[index] > 0 { advance + extras[index] } else { advance }
+            }
         };
     }
     raster_lines(target, ctx, face, (x, y), width);
@@ -109,11 +116,52 @@ pub fn raster_lines(target: &mut Target<'_>, ctx: &DrawCtx, face: &FontFace, (x,
     }
 }
 
-/// A raster run's width on the device without lpDx: its advances and
-/// SetTextCharacterExtra's extra after each character, scaled to the
-/// device as a running sum (`DeviceFont::extra_steps`, #1499).
+/// A raster run's width on the device without lpDx, as TA_RIGHT and
+/// TA_CENTER place it: `run_sixteenths` to the nearest pixel, halves up.
 pub fn run_width(ctx: &DrawCtx, text: &[u8]) -> i32 {
-    ctx.face.text_width(text) + ctx.raster.extra_steps(ctx.attrs.char_extra, text.len()).iter().sum::<i32>()
+    (run_sixteenths(ctx, text) + 8).div_euclid(16) as i32
+}
+
+/// A raster run's length on the device without lpDx in sixteenths of a
+/// pixel: its advances and SetTextCharacterExtra's extra after each
+/// character (`DeviceFont::extra_sixteenths`). Measured (cell1360.c
+/// rounds 1502 and 1512, #1512): where a logical unit is not a whole
+/// number of sixteenths, TA_RIGHT places the run by its nearest pixel
+/// (halves up, `run_width`), the OPAQUE cell reaches the pixel it ends in
+/// (`run_reach`), TA_UPDATECP moves the position by it exactly
+/// (`cp::Along::Sixteenths`): MS Sans Serif's "Hello" (24 pixels) with an
+/// extra of 3 on MM_LOMETRIC is 29.625 pixels: placed by 30, its cell 30,
+/// the position 77 (429); "Hi" 12.25: 12, 13, 32 (412). GetTextExtentPoint32
+/// scales it back as a whole (`extent_of`).
+pub fn run_sixteenths(ctx: &DrawCtx, text: &[u8]) -> i64 {
+    run_steps(ctx, text).iter().map(|&(step, _)| i64::from(step)).sum()
+}
+
+/// Each character's step along a raster run without lpDx and its own
+/// advance, in sixteenths of a device pixel: the advance and the extra,
+/// or the advance alone where they come to nothing or less
+/// (`extent_steps`; cell1360.c round 1512: MS Sans Serif's "Hi" (8 2)
+/// with an extra of -2 at a world scale of 1.5 by 1 moves TA_UPDATECP's
+/// position 7 pixels, 4 units, not 4 pixels).
+fn run_steps(ctx: &DrawCtx, text: &[u8]) -> Vec<(i32, i32)> {
+    let advances: Vec<i32> = text.iter().map(|&b| 16 * ctx.face.advance(b)).collect();
+    let extras = vec![ctx.raster.extra_sixteenths(ctx.attrs.char_extra) as i32; text.len()];
+    extent_steps(&advances, &extras, false).into_iter().zip(advances).collect()
+}
+
+/// How far right of its start a raster run without lpDx fills its
+/// OPAQUE cell: to the pixel its exact length (`run_sixteenths`) or a
+/// character's own advance from its place, whichever is further, ends in
+/// (round 1512: "Hello" (32 pixels) at a world scale of 1.25 with an
+/// extra of -2, 19.5 pixels, fills 22, its 'o' of 8 placed at 14).
+pub fn run_reach(ctx: &DrawCtx, text: &[u8]) -> i32 {
+    let (mut place, mut reach) = (0i64, 0i64);
+    for (step, advance) in run_steps(ctx, text) {
+        reach = reach.max(place + i64::from(advance));
+        place += i64::from(step);
+        reach = reach.max(place);
+    }
+    (reach + 15).div_euclid(16) as i32
 }
 
 /// GetTextExtentPoint32's step of each character with
@@ -299,14 +347,18 @@ fn extent_of(ctx: &ApiContext, hdc: u32, text: &[u8], extent_height: bool) -> (i
     let height = if extent_height { font.extent_height() } else { font.cell().0 };
     // (Where SetTextCharacterExtra's extra is taken off or leaves a
     // character nothing, each character's step on the device,
-    // `extent_steps`, the line scaled back as a whole: #1502.)
-    let advances: Vec<i32> = text.iter().map(|&b| font.face.advance(b)).collect();
-    let extras = font.extra_steps(attrs.char_extra, text.len());
+    // `extent_steps`, the line scaled back as a whole: #1502. On a scaled
+    // DC the extra goes to the device in sixteenths of a pixel each,
+    // `DeviceFont::extra_sixteenths`: on MM_LOMETRIC MS Sans Serif's
+    // "Hello World" (55 pixels) with an extra of 1 is 59.125 pixels, 156,
+    // not 146 and 11, #1512.)
+    let advances: Vec<i32> = text.iter().map(|&b| 16 * font.face.advance(b)).collect();
+    let extras = vec![font.extra_sixteenths(attrs.char_extra) as i32; text.len()];
     let against = extra_against(&attrs);
-    if !against && advances.iter().zip(&extras).all(|(a, e)| *e == 0 || a + e > 0) {
+    if !against && font.across == 1.0 && advances.iter().zip(&extras).all(|(a, e)| *e == 0 || a + e > 0) {
         return (font.text_width(text) + attrs.char_extra * text.len() as i32, height);
     }
-    (font.logical_x(extent_steps(&advances, &extras, against).iter().sum()), height)
+    (font.logical_x_sixteenths(extent_steps(&advances, &extras, against).iter().map(|&s| i64::from(s)).sum()), height)
 }
 
 /// tmOverhang of the DC's font: its raster font's (`DeviceFont::overhang`),

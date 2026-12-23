@@ -94,6 +94,8 @@ struct CellLine {
     font: String,
     text: String,
     align: String,
+    /// The logical x drawn from (round 1512's lines; 0 elsewhere).
+    at: i32,
     ext: Vec<i32>,
     ink: Vec<i32>,
     cell: Vec<i32>,
@@ -118,7 +120,9 @@ fn cells_in(kept: &str) -> Vec<CellLine> {
         let (mode, rest_head) = head.split_once(' ').unwrap();
         let (font, rest_head) = rest_head.split_once(' ').unwrap();
         let (text, tail) = rest_head[1..].split_once('|').unwrap();
-        let align = tail.trim().split(' ').next().unwrap();
+        let mut words = tail.trim().split(' ');
+        let align = words.next().unwrap();
+        let from = words.nth(1).map_or(0, |at| at.parse().unwrap());
         let w: Vec<&str> = rest.split(' ').collect();
         let ext = vec![w[0].parse().unwrap(), w[1].parse().unwrap()];
         assert_eq!(w[2], "ink");
@@ -127,7 +131,7 @@ fn cells_in(kept: &str) -> Vec<CellLine> {
         let (cell, at) = box_of(&w, at + 1);
         assert_eq!(w[at], "pos");
         let pos = vec![w[at + 1].parse().unwrap(), w[at + 2].parse().unwrap()];
-        out.push(CellLine { mode: mode.into(), font: font.into(), text: text.replace('_', " "), align: align.into(), ext, ink, cell, pos });
+        out.push(CellLine { mode: mode.into(), font: font.into(), text: text.replace('_', " "), align: align.into(), at: from, ext, ink, cell, pos });
     }
     out
 }
@@ -206,16 +210,18 @@ fn cell_box(canvas: &Canvas, memory: &mut Reads, hit: impl Fn(u32) -> bool) -> V
 
 /// OTW's line for a Windows line's case.
 fn ours_cell(ctx: &ApiContext, memory: &mut Reads, canvas: &mut Canvas, windows: &CellLine) -> CellLine {
-    let mode = CELL_MODES.iter().find(|m| m.name == windows.mode).unwrap();
-    // (Round 1502's "eN", "eNR", "eNU": SetTextCharacterExtra(N) with
-    // TA_LEFT, TA_RIGHT, TA_UPDATECP, of the line's own text.)
+    let mode = CELL_MODES.iter().chain(&cp_tests::MORE_1388).find(|m| m.name == windows.mode).unwrap();
+    // (Rounds 1502's and 1512's "eN" then L, R, C, U, UR or UC (none:
+    // L): SetTextCharacterExtra(N) with TA_LEFT, TA_RIGHT, TA_CENTER, and
+    // each with TA_UPDATECP, of the line's own text.)
     let extra_case = windows.align.strip_prefix('e').filter(|_| windows.align != "extra3");
     let text = if windows.align.len() > 2 && extra_case.is_none() { "Hello" } else { windows.text.as_str() };
     let (align, options, rect, dx, opaque, extra) = match windows.align.as_str() {
         _ if extra_case.is_some() => {
             let case = extra_case.unwrap();
-            let align = if case.ends_with('R') { 2 } else if case.ends_with('U') { 1 } else { 0 };
-            (align, 0, None, false, true, case.trim_end_matches(['R', 'U']).parse().unwrap())
+            let how = case.trim_start_matches(['-', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9']);
+            let side = if how.ends_with('R') { 2 } else if how.ends_with('C') { 6 } else { 0 };
+            (side | u32::from(how.starts_with('U')), 0, None, false, true, case[..case.len() - how.len()].parse::<i32>().unwrap() as u32)
         }
         "L" => (0, 0, None, false, true, 0),
         "R" => (2, 0, None, false, true, 0),
@@ -243,8 +249,8 @@ fn ours_cell(ctx: &ApiContext, memory: &mut Reads, canvas: &mut Canvas, windows:
         gdi(ctx, memory, "SetTextCharacterExtra", &[dc, extra]);
         gdi(ctx, memory, "SetTextAlign", &[dc, align]);
         gdi(ctx, memory, "SetBkMode", &[dc, if bk { 2 } else { 1 }]);
-        gdi(ctx, memory, "MoveToEx", &[dc, 0, 0, 0]);
-        gdi(ctx, memory, "ExtTextOutW", &[dc, 0, 0, options, if rect.is_some() { 0x980 } else { 0 }, WIDE_TEXT, n, if dx { 0x9C0 } else { 0 }]);
+        gdi(ctx, memory, "MoveToEx", &[dc, windows.at as u32, 0, 0]);
+        gdi(ctx, memory, "ExtTextOutW", &[dc, windows.at as u32, 0, options, if rect.is_some() { 0x980 } else { 0 }, WIDE_TEXT, n, if dx { 0x9C0 } else { 0 }]);
         dc
     };
     let dc = draw(memory, canvas, false, options & !2);

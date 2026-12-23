@@ -46,6 +46,9 @@ use super::DcAttrs;
 pub enum Along {
     /// The device pixels its glyphs advance (no lpDx).
     Device(i32),
+    /// The device length in sixteenths of a pixel: glyphs with
+    /// SetTextCharacterExtra's extra after each, exactly (#1512).
+    Sixteenths(i64),
     /// lpDx's sum, logical units.
     Logical(i32),
 }
@@ -184,6 +187,7 @@ pub fn after_text(attrs: &DcAttrs, along: Along, rise: i32) -> Option<(i32, i32)
     };
     let (len, over) = match along {
         Along::Device(w) => (i128::from(w), 1),
+        Along::Sixteenths(s) => (i128::from(s), 16),
         Along::Logical(s) => x.length(s),
     };
     let (lx, ly) = attrs.pos;
@@ -225,19 +229,72 @@ pub fn truetype_end(attrs: &DcAttrs, fonts: &[crate::win32::ttfont::Font], glyph
     if fonts.first()?.angle != 0.0 || glyphs.is_empty() {
         return None;
     }
-    let along_x = f64::from(crate::win32::gdipath::linear(attrs)[0]).abs();
     let (along, rise) = match dx {
         Some(dx) if pdy => (Along::Logical(dx.iter().step_by(2).sum()), dx.iter().skip(1).step_by(2).sum()),
         Some(dx) => (Along::Logical(dx.iter().sum()), 0),
-        None => {
-            let extra = (f64::from(attrs.char_extra) * along_x).round() as i32;
-            let width = glyphs.iter().filter(|g| g.visible).map(|g| {
-                let font = &fonts[g.font];
-                let device = f64::from(font.device_sixteenths(g.glyph)) / 16.0 / f64::from(font.across) * along_x;
-                device.round() as i32 + extra
-            });
-            (Along::Device(width.sum()), 0)
-        }
+        None => (Along::Sixteenths(truetype_sixteenths(attrs, fonts, glyphs)), 0),
     };
     after_text(attrs, along, rise)
+}
+
+/// The device length of TrueType glyphs laid out on the DC without lpDx,
+/// in sixteenths of a pixel along its x: each glyph's device advance (a
+/// whole pixel of the font made for the device) and SetTextCharacterExtra's
+/// extra after it in sixteenths (the nearest). Measured (cell1360.c
+/// rounds 1502 and 1512, #1512): DejaVu Sans' "Hello" (17 pixels) with an
+/// extra of 5 on MM_LOMETRIC is 26.375 pixels, TA_UPDATECP's position 69
+/// (426), its OPAQUE cell 27.
+pub fn truetype_sixteenths(attrs: &DcAttrs, fonts: &[crate::win32::ttfont::Font], glyphs: &[crate::win32::ttfont::LinkedGlyph]) -> i64 {
+    truetype_steps(attrs, fonts, glyphs).iter().map(|s| s.0).sum()
+}
+
+/// Each visible glyph's step (`truetype_sixteenths`) and its own device
+/// advance, in sixteenths of a pixel: the advance alone where the extra
+/// leaves it nothing or less, as `gdi::extent_steps` (round 1512b:
+/// DejaVu Sans' "Hi" with an extra of -6 moves the position 9 pixels,
+/// its 'i' its own 4).
+pub fn truetype_steps(attrs: &DcAttrs, fonts: &[crate::win32::ttfont::Font], glyphs: &[crate::win32::ttfont::LinkedGlyph]) -> Vec<(i64, i64)> {
+    let along_x = f64::from(crate::win32::gdipath::linear(attrs)[0]).abs();
+    let extra = extra_sixteenths(attrs);
+    glyphs
+        .iter()
+        .filter(|g| g.visible)
+        .map(|g| {
+            let font = &fonts[g.font];
+            let device = f64::from(font.device_sixteenths(g.glyph)) / 16.0 / f64::from(font.across) * along_x;
+            let advance = 16 * device.round() as i64;
+            (if advance + extra > 0 { advance + extra } else { advance }, advance)
+        })
+        .collect()
+}
+
+/// How far right of its start TrueType glyphs without lpDx fill their
+/// OPAQUE cell, in whole pixels: to the pixel their exact length or a
+/// glyph's black box from its place (its A and B), whichever is further,
+/// ends in (round 1512b: DejaVu Sans' "Hi" with an extra of -6 unscaled,
+/// 9 pixels long, fills 11, its 'H' (black to 11) at 0; on MM_LOMETRIC
+/// "Hi" with -2, 5.5 long, 7, its 'i' at 4.25. A raster face's black box
+/// is its advance: `gdi::text::run_reach`).
+pub fn truetype_reach(attrs: &DcAttrs, fonts: &[crate::win32::ttfont::Font], glyphs: &[crate::win32::ttfont::LinkedGlyph]) -> i32 {
+    let along_x = f64::from(crate::win32::gdipath::linear(attrs)[0]).abs();
+    let blacks = glyphs.iter().filter(|g| g.visible).map(|g| {
+        let font = &fonts[g.font];
+        let m = font.glyph_metrics(g.glyph, None, false);
+        let right = f64::from(m.origin.0 + m.black.0 as i32) / f64::from(font.across) * along_x;
+        (16.0 * right).round() as i64
+    });
+    let (mut place, mut reach) = (0i64, 0i64);
+    for ((step, _), black) in truetype_steps(attrs, fonts, glyphs).into_iter().zip(blacks) {
+        reach = reach.max(place + black);
+        place += step;
+        reach = reach.max(place);
+    }
+    (reach + 15).div_euclid(16) as i32
+}
+
+/// SetTextCharacterExtra's extra after one character on the DC's device
+/// along x, in sixteenths of a pixel (the nearest).
+pub fn extra_sixteenths(attrs: &DcAttrs) -> i64 {
+    let along_x = f64::from(crate::win32::gdipath::linear(attrs)[0]).abs();
+    (f64::from(attrs.char_extra) * along_x * 16.0).round() as i64
 }
