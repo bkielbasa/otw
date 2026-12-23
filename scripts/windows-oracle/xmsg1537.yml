@@ -1,0 +1,52 @@
+# What Windows copies for a message with a pointer sent to another
+# process's window (#1537, #1536): built x86 and x64, run as x64->x64,
+# x86->x86, x64->x86 and x86->x64 on Server 2025 and 2022.
+name: xmsg1537
+on:
+  push:
+    branches: [ci-1537]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: x86
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT xmsg1537.c user32.lib gdi32.lib comctl32.lib shell32.lib /Febin/xmsg1537-x86.exe
+          if ($LASTEXITCODE) { exit 1 }
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          cl /nologo /W3 /MT xmsg1537.c user32.lib gdi32.lib comctl32.lib shell32.lib /Febin/xmsg1537-x64.exe
+          if ($LASTEXITCODE) { exit 1 }
+      - name: run
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          foreach ($pair in @("x64 x64", "x86 x86", "x64 x86", "x86 x64")) {
+            $p, $c = $pair.Split(" ")
+            $f = "out\xmsg1537-$p-$c.txt"
+            cmd /c "bin\xmsg1537-$p.exe bin\xmsg1537-$c.exe > $f 2>&1"
+            "exit=$LASTEXITCODE" | Add-Content $f
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: xmsg1537-${{ matrix.os }}
+          path: scripts/windows-oracle/out

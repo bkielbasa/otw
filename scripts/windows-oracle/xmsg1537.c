@@ -1,0 +1,1046 @@
+/* xmsg1537: what Windows copies for a message whose wParam or lParam points
+ * at something when it is sent to a window of ANOTHER process (#1537, #1536).
+ *
+ *   xmsg1537.exe [CHILD_EXE]
+ *
+ * starts CHILD_EXE (default: itself; the other bitness's build for the
+ * 32<->64-bit runs) with the argument `child`. The child makes a Unicode
+ * (`pw`) and an ANSI (`pa`) window of a class of its own that log what each
+ * probed message brings (a text's units, a structure's first 16 dwords,
+ * whether the pointer is the sender's own value: `same`, or a copy: `other`)
+ * and answer (an out text "Rply\xe9 1537", structures overwritten with
+ * 5a5a00NN), and real controls (LISTBOX, owner-drawn ones without and with
+ * LBS_HASSTRINGS, a multi-select one, COMBOBOX, an owner-drawn CBS one
+ * without CBS_HASSTRINGS, EDIT, BUTTON, STATIC, SCROLLBAR, a list view).
+ * The parent sends every probed message with SendMessageTimeoutW and
+ * SendMessageTimeoutA to both plain windows, posts it to `pw`, then drives
+ * the real controls (the child dumps their state with its own calls after
+ * each group), and last reads a list view item with the VirtualAllocEx +
+ * WriteProcessMemory trick.
+ *
+ * Build: cl /nologo /W3 /MT xmsg1537.c user32.lib gdi32.lib comctl32.lib shell32.lib
+ */
+#include <windows.h>
+#include <commctrl.h>
+#include <shellapi.h>
+#include <shlobj.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
+
+#ifndef EM_SETCUEBANNER
+#define EM_SETCUEBANNER 0x1501
+#endif
+
+enum { TIN, TOUT, TLEN, ST, TWO, VAL };
+
+typedef struct {
+    UINT msg;
+    const char *name;
+    int kind;
+} Probe;
+
+static const Probe probes[] = {
+    {WM_SETTEXT, "WM_SETTEXT", TIN},
+    {LB_ADDSTRING, "LB_ADDSTRING", TIN},
+    {LB_INSERTSTRING, "LB_INSERTSTRING", TIN},
+    {LB_FINDSTRING, "LB_FINDSTRING", TIN},
+    {LB_FINDSTRINGEXACT, "LB_FINDSTRINGEXACT", TIN},
+    {LB_SELECTSTRING, "LB_SELECTSTRING", TIN},
+    {LB_DIR, "LB_DIR", TIN},
+    {LB_ADDFILE, "LB_ADDFILE", TIN},
+    {CB_ADDSTRING, "CB_ADDSTRING", TIN},
+    {CB_INSERTSTRING, "CB_INSERTSTRING", TIN},
+    {CB_FINDSTRING, "CB_FINDSTRING", TIN},
+    {CB_FINDSTRINGEXACT, "CB_FINDSTRINGEXACT", TIN},
+    {CB_SELECTSTRING, "CB_SELECTSTRING", TIN},
+    {CB_DIR, "CB_DIR", TIN},
+    {EM_REPLACESEL, "EM_REPLACESEL", TIN},
+    {EM_SETCUEBANNER, "EM_SETCUEBANNER", TIN},
+    {WM_SETTINGCHANGE, "WM_SETTINGCHANGE", TIN},
+    {WM_GETTEXT, "WM_GETTEXT", TOUT},
+    {WM_GETTEXTLENGTH, "WM_GETTEXTLENGTH", TLEN},
+    {LB_GETTEXT, "LB_GETTEXT", TOUT},
+    {LB_GETTEXTLEN, "LB_GETTEXTLEN", TLEN},
+    {CB_GETLBTEXT, "CB_GETLBTEXT", TOUT},
+    {CB_GETLBTEXTLEN, "CB_GETLBTEXTLEN", TLEN},
+    {EM_GETLINE, "EM_GETLINE", TOUT},
+    {WM_ASKCBFORMATNAME, "WM_ASKCBFORMATNAME", TOUT},
+    {LB_GETITEMRECT, "LB_GETITEMRECT", ST},
+    {LB_GETSELITEMS, "LB_GETSELITEMS", ST},
+    {LB_SETTABSTOPS, "LB_SETTABSTOPS", ST},
+    {CB_GETDROPPEDCONTROLRECT, "CB_GETDROPPEDCONTROLRECT", ST},
+    {EM_GETRECT, "EM_GETRECT", ST},
+    {EM_SETRECT, "EM_SETRECT", ST},
+    {EM_SETRECTNP, "EM_SETRECTNP", ST},
+    {EM_SETTABSTOPS, "EM_SETTABSTOPS", ST},
+    {SBM_GETSCROLLINFO, "SBM_GETSCROLLINFO", ST},
+    {SBM_SETSCROLLINFO, "SBM_SETSCROLLINFO", ST},
+    {WM_GETMINMAXINFO, "WM_GETMINMAXINFO", ST},
+    {WM_WINDOWPOSCHANGING, "WM_WINDOWPOSCHANGING", ST},
+    {WM_WINDOWPOSCHANGED, "WM_WINDOWPOSCHANGED", ST},
+    {WM_NCCALCSIZE, "WM_NCCALCSIZE", ST},
+    {WM_STYLECHANGING, "WM_STYLECHANGING", ST},
+    {WM_STYLECHANGED, "WM_STYLECHANGED", ST},
+    {WM_HELP, "WM_HELP", ST},
+    {WM_COPYDATA, "WM_COPYDATA", ST},
+    {WM_MDICREATE, "WM_MDICREATE", ST},
+    {WM_CREATE, "WM_CREATE", ST},
+    {WM_NCCREATE, "WM_NCCREATE", ST},
+    {WM_DRAWITEM, "WM_DRAWITEM", ST},
+    {WM_MEASUREITEM, "WM_MEASUREITEM", ST},
+    {WM_COMPAREITEM, "WM_COMPAREITEM", ST},
+    {WM_DELETEITEM, "WM_DELETEITEM", ST},
+    {EM_GETSEL, "EM_GETSEL", TWO},
+    {SBM_GETRANGE, "SBM_GETRANGE", TWO},
+    {WM_DROPFILES, "WM_DROPFILES", VAL},
+    {WM_PAINT, "WM_PAINT", VAL},
+    {WM_ERASEBKGND, "WM_ERASEBKGND", VAL},
+    {LVM_GETITEMTEXTW, "LVM_GETITEMTEXTW", VAL},
+    {TVM_GETITEMW, "TVM_GETITEMW", VAL},
+    {TB_GETBUTTON, "TB_GETBUTTON", VAL},
+};
+#define PROBES ((int)(sizeof probes / sizeof *probes))
+
+/* What the parent and the child share: the child's windows, and the values
+ * the parent is sending (to tell a copy from the sender's own pointer). */
+typedef struct {
+    DWORD hwnd[32];
+    DWORD child_pid;
+    LONG child_x64;
+    LONG armed;
+    unsigned __int64 wp, lp;
+    /* The sender's block (and second block) as it sent them. */
+    DWORD block[64], block2[64];
+} Shared;
+
+enum { PW, PA, LBW, LBA, LBO, LBOS, LBM, CBW, CBA, CBO, EDW, EDA, BTN, STC, SB, LV, HOST, WINDOWS };
+static const char *names[WINDOWS] = {"pw", "pa", "lbw", "lba", "lbo", "lbos", "lbm", "cbw", "cba", "cbo", "edw", "eda", "btn", "stc", "sb", "lv", "host"};
+
+static Shared *shared;
+static HANDLE out_lock;
+
+static void say(const char *fmt, ...)
+{
+    va_list ap;
+    WaitForSingleObject(out_lock, INFINITE);
+    va_start(ap, fmt);
+    vprintf(fmt, ap);
+    va_end(ap);
+    fflush(stdout);
+    ReleaseMutex(out_lock);
+}
+
+/* `n` units of a text, ASCII as it is, the rest as \xNN or \uNNNN, a zero
+ * as \0 (all `n` when `all`, else up to the first zero). */
+static void units(char *buf, size_t size, const void *p, BOOL wide, int n, BOOL all)
+{
+    size_t at = 0;
+    buf[0] = 0;
+    __try {
+        for (int i = 0; i < n && at + 10 < size; i++) {
+            unsigned u = wide ? ((const unsigned short *)p)[i] : ((const unsigned char *)p)[i];
+            int k;
+            if (!u && !all)
+                break;
+            if (u >= 0x20 && u < 0x7F && u != '\\') {
+                buf[at++] = (char)u;
+                buf[at] = 0;
+                continue;
+            }
+            if (!u)
+                k = _snprintf_s(buf + at, size - at, _TRUNCATE, "\\0");
+            else
+                k = _snprintf_s(buf + at, size - at, _TRUNCATE, wide ? "\\u%04x" : "\\x%02x", u);
+            if (k > 0)
+                at += (size_t)k;
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        _snprintf_s(buf, size, _TRUNCATE, "(not readable)");
+    }
+}
+
+static int readable(const void *p)
+{
+    volatile int x = 0;
+    __try {
+        x = *(const volatile unsigned char *)p;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
+    }
+    return 1;
+}
+
+static const Probe *probe_of(UINT msg)
+{
+    for (int i = 0; i < PROBES; i++)
+        if (probes[i].msg == msg)
+            return &probes[i];
+    return NULL;
+}
+
+/* Whether a value the window got is the one the sender gave (a 32-bit
+ * receiver sees the low half of a 64-bit sender's). */
+static const char *same(unsigned __int64 got, unsigned __int64 sent)
+{
+    if (sizeof(void *) == 4)
+        return (DWORD)got == (DWORD)sent ? "same" : "other";
+    return got == sent ? "same" : "other";
+}
+
+static const char reply_a[] = "Rply\xe9 1537";
+static const wchar_t reply_w[] = L"Rply\x00e9 1537";
+
+static void dump(int i);
+
+/* ---------------- the child ---------------- */
+
+/* `n` dwords, each read on its own (one past the copy's end may not be). */
+static void dwords(char *buf, size_t size, const DWORD *d, int n)
+{
+    int at = 0;
+    buf[0] = 0;
+    for (int i = 0; i < n; i++) {
+        DWORD v = 0;
+        int ok = 1;
+        __try {
+            v = d[i];
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            ok = 0;
+        }
+        if (ok)
+            at += _snprintf_s(buf + at, size - at, _TRUNCATE, i ? " %08lx" : "%08lx", v);
+        else
+            at += _snprintf_s(buf + at, size - at, _TRUNCATE, i ? " ????????" : "????????");
+    }
+}
+
+/* Overwrite the dwords that are the sender's (`ref`): those the copy has
+ * (past it is the receiver's own stack). */
+static void overwrite(DWORD *d, int n, const DWORD *ref)
+{
+    for (int i = 0; i < n; i++) {
+        __try {
+            if (d[i] == ref[i])
+                d[i] = 0x5A5A0000u + i;
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            return;
+        }
+    }
+}
+
+static LRESULT logrecv(const char *who, HWND h, UINT m, WPARAM w, LPARAM l, BOOL wide)
+{
+    if (m == WM_APP + 7 && shared->armed) {
+        dump((int)w);
+        return 1;
+    }
+    const Probe *p = probe_of(m);
+    if (!p || !shared->armed)
+        return wide ? DefWindowProcW(h, m, w, l) : DefWindowProcA(h, m, w, l);
+    char text[1200], t[400];
+    DWORD send = InSendMessageEx(NULL);
+    const char *lsame = same((unsigned __int64)l, shared->lp);
+    const char *wsame = same((unsigned __int64)w, shared->wp);
+    LRESULT result = 0;
+    text[0] = 0;
+    switch (p->kind) {
+    case TIN:
+        if (!l)
+            _snprintf_s(text, sizeof text, _TRUNCATE, "lp=0");
+        else {
+            units(t, sizeof t, (void *)l, wide, 40, FALSE);
+            _snprintf_s(text, sizeof text, _TRUNCATE, "lp=%s \"%s\"", lsame, t);
+        }
+        result = 0x31;
+        break;
+    case TLEN:
+        _snprintf_s(text, sizeof text, _TRUNCATE, "lp=%Ix", l);
+        result = 10;
+        break;
+    case TOUT: {
+        int cap = m == EM_GETLINE ? -1 : (m == LB_GETTEXT || m == CB_GETLBTEXT) ? 11 : (int)w;
+        if (!l || !strcmp(lsame, "same")) {
+            _snprintf_s(text, sizeof text, _TRUNCATE, "lp=%s readable=%d", l ? lsame : "0", l ? readable((void *)l) : 0);
+            break;
+        }
+        __try {
+            if (m == EM_GETLINE)
+                cap = *(WORD *)l;
+            units(t, sizeof t, (void *)l, wide, 4, TRUE);
+            int n = cap - 1 < 10 ? cap - 1 : 10;
+            if (n < 0)
+                n = 0;
+            if (cap > 0) {
+                if (wide) {
+                    memcpy((void *)l, reply_w, n * 2);
+                    ((wchar_t *)l)[n] = 0;
+                } else {
+                    memcpy((void *)l, reply_a, n);
+                    ((char *)l)[n] = 0;
+                }
+            }
+            result = n;
+            _snprintf_s(text, sizeof text, _TRUNCATE, "lp=other cap=%d before=\"%s\"", cap, t);
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            _snprintf_s(text, sizeof text, _TRUNCATE, "lp=other (not writable)");
+        }
+        break;
+    }
+    case ST:
+        if (!l) {
+            _snprintf_s(text, sizeof text, _TRUNCATE, "lp=0");
+            break;
+        }
+        if (!strcmp(lsame, "same")) {
+            _snprintf_s(text, sizeof text, _TRUNCATE, "lp=same readable=%d", readable((void *)l));
+            break;
+        }
+        __try {
+            DWORD *d = (DWORD *)l;
+            char inner[600];
+            inner[0] = 0;
+            if (m == WM_COPYDATA) {
+                COPYDATASTRUCT *c = (COPYDATASTRUCT *)l;
+                units(t, sizeof t, c->lpData, FALSE, 16, FALSE);
+                _snprintf_s(inner, sizeof inner, _TRUNCATE, " data=\"%s\"", t);
+            } else if (m == WM_MDICREATE) {
+                char a[200], b[200];
+                MDICREATESTRUCTW *c = (MDICREATESTRUCTW *)l;
+                units(a, sizeof a, c->szClass, wide, 20, FALSE);
+                units(b, sizeof b, c->szTitle, wide, 20, FALSE);
+                _snprintf_s(inner, sizeof inner, _TRUNCATE, " class=\"%s\" title=\"%s\"", a, b);
+            } else if (m == WM_CREATE || m == WM_NCCREATE) {
+                char a[200], b[200];
+                CREATESTRUCTW *c = (CREATESTRUCTW *)l;
+                units(a, sizeof a, c->lpszName, wide, 20, FALSE);
+                units(b, sizeof b, c->lpszClass, wide, 20, FALSE);
+                _snprintf_s(inner, sizeof inner, _TRUNCATE, " name=\"%s\" class=\"%s\" params=%Ix", a, b, (ULONG_PTR)c->lpCreateParams);
+            } else if (m == WM_NCCALCSIZE && w) {
+                NCCALCSIZE_PARAMS *c = (NCCALCSIZE_PARAMS *)l;
+                if (c->lppos && readable(c->lppos)) {
+                    DWORD *q = (DWORD *)c->lppos;
+                    _snprintf_s(inner, sizeof inner, _TRUNCATE, " pos=[%08lx %08lx %08lx %08lx %08lx %08lx %08lx %08lx %08lx %08lx]", q[0], q[1], q[2], q[3], q[4], q[5], q[6], q[7], q[8], q[9]);
+                    overwrite(q, 10, shared->block2);
+                } else
+                    _snprintf_s(inner, sizeof inner, _TRUNCATE, " pos=%Ix not readable", (ULONG_PTR)c->lppos);
+            }
+            char dw[300];
+            dwords(dw, sizeof dw, d, 16);
+            _snprintf_s(text, sizeof text, _TRUNCATE, "lp=other [%s]%s", dw, inner);
+            if (m != WM_COPYDATA && m != WM_MDICREATE && m != WM_CREATE && m != WM_NCCREATE && !(m == WM_NCCALCSIZE && w))
+                overwrite(d, 16, shared->block);
+            else if (m == WM_NCCALCSIZE)
+                overwrite(d, 12, shared->block);
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            _snprintf_s(text, sizeof text, _TRUNCATE, "lp=other (not readable)");
+        }
+        result = 0x77;
+        break;
+    case TWO: {
+        char a[80], b[80];
+        _snprintf_s(a, sizeof a, _TRUNCATE, "%s", wsame);
+        _snprintf_s(b, sizeof b, _TRUNCATE, "%s", lsame);
+        if (w && !strcmp(wsame, "other") && readable((void *)w)) {
+            _snprintf_s(a, sizeof a, _TRUNCATE, "other %08lx", *(DWORD *)w);
+            *(DWORD *)w = 0x5A5A0001;
+        }
+        if (l && !strcmp(lsame, "other") && readable((void *)l)) {
+            _snprintf_s(b, sizeof b, _TRUNCATE, "other %08lx", *(DWORD *)l);
+            *(DWORD *)l = 0x5A5A0002;
+        }
+        _snprintf_s(text, sizeof text, _TRUNCATE, "wp=%s lp=%s", w ? a : "0", l ? b : "0");
+        result = 0x77;
+        break;
+    }
+    case VAL:
+        _snprintf_s(text, sizeof text, _TRUNCATE, "wp=%s lp=%s readable=%d", wsame, lsame, l ? readable((void *)l) : 0);
+        if (m == WM_DROPFILES) {
+            UINT n = DragQueryFileW((HDROP)w, 0xFFFFFFFF, NULL, 0);
+            _snprintf_s(t, sizeof t, _TRUNCATE, " files=%u", n);
+            strcat_s(text, sizeof text, t);
+        } else if (m == WM_PAINT || m == WM_ERASEBKGND) {
+            _snprintf_s(t, sizeof t, _TRUNCATE, " objtype=%lu", GetObjectType((HGDIOBJ)w));
+            strcat_s(text, sizeof text, t);
+        }
+        result = 0x55;
+        break;
+    }
+    if (p->kind != TWO && p->kind != VAL) {
+        char wv[40];
+        _snprintf_s(wv, sizeof wv, _TRUNCATE, " wp=%Ix", w);
+        strcat_s(text, sizeof text, wv);
+    }
+    say("  %s got %s %s send=%#lx\n", who, p->name, text, send);
+    return result;
+}
+
+static LRESULT CALLBACK proc_w(HWND h, UINT m, WPARAM w, LPARAM l) { return logrecv("pw", h, m, w, l, TRUE); }
+static LRESULT CALLBACK proc_a(HWND h, UINT m, WPARAM w, LPARAM l) { return logrecv("pa", h, m, w, l, FALSE); }
+
+static HWND child_windows[WINDOWS];
+
+static void dump(int i)
+{
+    HWND h = child_windows[i];
+    char t[400];
+    wchar_t buf[200];
+    if (i >= LBW && i <= LBM) {
+        LRESULT n = SendMessageW(h, LB_GETCOUNT, 0, 0);
+        say("  dump %s count=%Id sel=%Id\n", names[i], n, SendMessageW(h, LB_GETCURSEL, 0, 0));
+        for (int k = 0; k < n && k < 12; k++) {
+            if (i == LBO) {
+                say("    %d data=%Ix\n", k, (ULONG_PTR)SendMessageW(h, LB_GETITEMDATA, k, 0));
+                continue;
+            }
+            buf[0] = 0;
+            SendMessageW(h, LB_GETTEXT, k, (LPARAM)buf);
+            units(t, sizeof t, buf, TRUE, 60, FALSE);
+            say("    %d \"%s\"\n", k, t);
+        }
+    } else if (i >= CBW && i <= CBO) {
+        LRESULT n = SendMessageW(h, CB_GETCOUNT, 0, 0);
+        buf[0] = 0;
+        GetWindowTextW(h, buf, 200);
+        units(t, sizeof t, buf, TRUE, 60, FALSE);
+        say("  dump %s count=%Id sel=%Id text=\"%s\"\n", names[i], n, SendMessageW(h, CB_GETCURSEL, 0, 0), t);
+        for (int k = 0; k < n && k < 12; k++) {
+            if (i == CBO) {
+                say("    %d data=%Ix\n", k, (ULONG_PTR)SendMessageW(h, CB_GETITEMDATA, k, 0));
+                continue;
+            }
+            buf[0] = 0;
+            SendMessageW(h, CB_GETLBTEXT, k, (LPARAM)buf);
+            units(t, sizeof t, buf, TRUE, 60, FALSE);
+            say("    %d \"%s\"\n", k, t);
+        }
+    } else if (i == SB) {
+        SCROLLINFO si = {sizeof si, SIF_ALL};
+        GetScrollInfo(h, SB_CTL, &si);
+        say("  dump sb min=%d max=%d page=%u pos=%d\n", si.nMin, si.nMax, si.nPage, si.nPos);
+    } else {
+        DWORD s = 0, e = 0;
+        buf[0] = 0;
+        GetWindowTextW(h, buf, 200);
+        units(t, sizeof t, buf, TRUE, 80, FALSE);
+        if (i == EDW || i == EDA) {
+            RECT r;
+            SendMessageW(h, EM_GETSEL, (WPARAM)&s, (LPARAM)&e);
+            SendMessageW(h, EM_GETRECT, 0, (LPARAM)&r);
+            say("  dump %s text=\"%s\" sel=%lu..%lu rect=%ld %ld %ld %ld\n", names[i], t, s, e, r.left, r.top, r.right, r.bottom);
+        } else
+            say("  dump %s text=\"%s\"\n", names[i], t);
+    }
+}
+
+static int child(void)
+{
+    out_lock = CreateMutexW(NULL, FALSE, L"Local\\x1537out");
+    HANDLE map = OpenFileMappingW(FILE_MAP_ALL_ACCESS, FALSE, L"Local\\x1537map");
+    shared = (Shared *)MapViewOfFile(map, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(Shared));
+    HANDLE go = OpenEventW(EVENT_ALL_ACCESS, FALSE, L"Local\\x1537ready");
+    HANDLE end = OpenEventW(EVENT_ALL_ACCESS, FALSE, L"Local\\x1537stop");
+    INITCOMMONCONTROLSEX icc = {sizeof icc, ICC_LISTVIEW_CLASSES | ICC_STANDARD_CLASSES};
+    InitCommonControlsEx(&icc);
+    HINSTANCE inst = GetModuleHandleW(NULL);
+    WNDCLASSW wc = {0};
+    wc.lpfnWndProc = proc_w;
+    wc.hInstance = inst;
+    wc.lpszClassName = L"x1537w";
+    RegisterClassW(&wc);
+    WNDCLASSA wca = {0};
+    wca.lpfnWndProc = proc_a;
+    wca.hInstance = inst;
+    wca.lpszClassName = "x1537a";
+    RegisterClassA(&wca);
+    WNDCLASSW hc = {0};
+    hc.lpfnWndProc = DefWindowProcW;
+    hc.hInstance = inst;
+    hc.lpszClassName = L"x1537h";
+    RegisterClassW(&hc);
+    HWND *w = child_windows;
+    w[PW] = CreateWindowExW(0, L"x1537w", L"pw", WS_OVERLAPPEDWINDOW, 0, 0, 300, 200, NULL, NULL, inst, NULL);
+    w[PA] = CreateWindowExA(0, "x1537a", "pa", WS_OVERLAPPEDWINDOW, 0, 0, 300, 200, NULL, NULL, inst, NULL);
+    w[HOST] = CreateWindowExW(0, L"x1537h", L"host", WS_OVERLAPPEDWINDOW, 0, 0, 600, 600, NULL, NULL, inst, NULL);
+    HWND host = w[HOST];
+    DWORD cs = WS_CHILD | WS_VISIBLE;
+    w[LBW] = CreateWindowExW(0, L"LISTBOX", NULL, cs | WS_VSCROLL | LBS_NOTIFY | LBS_USETABSTOPS, 0, 0, 200, 100, host, (HMENU)2, inst, NULL);
+    w[LBA] = CreateWindowExA(0, "LISTBOX", NULL, cs | WS_VSCROLL | LBS_NOTIFY | LBS_USETABSTOPS, 0, 0, 200, 100, host, (HMENU)3, inst, NULL);
+    w[LBO] = CreateWindowExW(0, L"LISTBOX", NULL, cs | LBS_OWNERDRAWFIXED, 0, 0, 200, 100, host, (HMENU)4, inst, NULL);
+    w[LBOS] = CreateWindowExW(0, L"LISTBOX", NULL, cs | LBS_OWNERDRAWFIXED | LBS_HASSTRINGS, 0, 0, 200, 100, host, (HMENU)5, inst, NULL);
+    w[LBM] = CreateWindowExW(0, L"LISTBOX", NULL, cs | LBS_EXTENDEDSEL, 0, 0, 200, 100, host, (HMENU)6, inst, NULL);
+    w[CBW] = CreateWindowExW(0, L"COMBOBOX", NULL, cs | CBS_DROPDOWN, 0, 0, 200, 200, host, (HMENU)7, inst, NULL);
+    w[CBA] = CreateWindowExA(0, "COMBOBOX", NULL, cs | CBS_DROPDOWN, 0, 0, 200, 200, host, (HMENU)8, inst, NULL);
+    w[CBO] = CreateWindowExW(0, L"COMBOBOX", NULL, cs | CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED, 0, 0, 200, 200, host, (HMENU)9, inst, NULL);
+    w[EDW] = CreateWindowExW(0, L"EDIT", NULL, cs | ES_MULTILINE | ES_AUTOVSCROLL, 0, 0, 200, 100, host, (HMENU)10, inst, NULL);
+    w[EDA] = CreateWindowExA(0, "EDIT", NULL, cs | ES_MULTILINE | ES_AUTOVSCROLL, 0, 0, 200, 100, host, (HMENU)11, inst, NULL);
+    w[BTN] = CreateWindowExW(0, L"BUTTON", L"button", cs | BS_PUSHBUTTON, 0, 0, 100, 30, host, (HMENU)12, inst, NULL);
+    w[STC] = CreateWindowExA(0, "STATIC", "static", cs, 0, 0, 100, 30, host, (HMENU)13, inst, NULL);
+    w[SB] = CreateWindowExW(0, L"SCROLLBAR", NULL, cs | SBS_HORZ, 0, 0, 200, 20, host, (HMENU)14, inst, NULL);
+    w[LV] = CreateWindowExW(0, WC_LISTVIEWW, NULL, cs | LVS_REPORT, 0, 0, 300, 200, host, (HMENU)15, inst, NULL);
+    LVCOLUMNW col = {LVCF_TEXT | LVCF_WIDTH, 0, 100, (wchar_t *)L"Name"};
+    SendMessageW(w[LV], LVM_INSERTCOLUMNW, 0, (LPARAM)&col);
+    LVITEMW it = {LVIF_TEXT, 0, 0, 0, 0, (wchar_t *)L"First\x00e9 item"};
+    SendMessageW(w[LV], LVM_INSERTITEMW, 0, (LPARAM)&it);
+    it.iItem = 1;
+    it.pszText = (wchar_t *)L"Second";
+    SendMessageW(w[LV], LVM_INSERTITEMW, 0, (LPARAM)&it);
+    for (int k = 0; k < 3; k++)
+        SendMessageW(w[LBM], LB_ADDSTRING, 0, (LPARAM)L"multi");
+    SendMessageW(w[LBM], LB_SETSEL, TRUE, 0);
+    SendMessageW(w[LBM], LB_SETSEL, TRUE, 2);
+    for (int i = 0; i < WINDOWS; i++)
+        shared->hwnd[i] = (DWORD)(ULONG_PTR)w[i];
+    shared->child_pid = GetCurrentProcessId();
+    shared->child_x64 = sizeof(void *) == 8;
+    SetEvent(go);
+    while (WaitForSingleObject(end, 0) == WAIT_TIMEOUT) {
+        MsgWaitForMultipleObjects(1, &end, FALSE, 50, QS_ALLINPUT);
+        MSG m;
+        while (PeekMessageW(&m, NULL, 0, 0, PM_REMOVE)) {
+            TranslateMessage(&m);
+            DispatchMessageW(&m);
+        }
+    }
+    return 0;
+}
+
+/* ---------------- the parent ---------------- */
+
+static unsigned char *mem;  /* the sender's data, VirtualAlloc'd */
+#define TEXT_A (mem + 0x000)
+#define TEXT_W (mem + 0x100)
+#define TEXT2_A (mem + 0x200)
+#define TEXT2_W (mem + 0x280)
+#define OUTBUF (mem + 0x400)
+#define BLOCK (mem + 0x800)
+#define BLOCK2 (mem + 0xA00)
+#define WBUF (mem + 0xC00)
+
+static HDC hdc;
+static HGLOBAL hdrop;
+
+static void fill_block(void)
+{
+    DWORD *d = (DWORD *)BLOCK, *e = (DWORD *)BLOCK2;
+    for (int i = 0; i < 64; i++) {
+        d[i] = 0x11110000u + i;
+        e[i] = 0x22220000u + i;
+    }
+}
+
+static void set_text(const char *a, const wchar_t *wtext, BOOL second)
+{
+    strcpy_s((char *)(second ? TEXT2_A : TEXT_A), 0x80, a);
+    wcscpy_s((wchar_t *)(second ? TEXT2_W : TEXT_W), 0x40, wtext);
+}
+
+/* wParam and lParam of probe `p` from a W or an A sender (to a plain
+ * window: `plain`), the data made afresh. */
+static void params(const Probe *p, BOOL wide, WPARAM *wp, LPARAM *lp)
+{
+    LPARAM text = wide ? (LPARAM)TEXT_W : (LPARAM)TEXT_A;
+    fill_block();
+    memset(OUTBUF, 'Z', 0x200);
+    *(DWORD *)WBUF = 0x33330000;
+    *wp = 0;
+    *lp = (LPARAM)BLOCK;
+    switch (p->kind) {
+    case TIN:
+        *lp = text;
+        if (p->msg == LB_FINDSTRING || p->msg == LB_FINDSTRINGEXACT || p->msg == LB_SELECTSTRING || p->msg == CB_FINDSTRING
+            || p->msg == CB_FINDSTRINGEXACT || p->msg == CB_SELECTSTRING)
+            *wp = (WPARAM)-1;
+        if (p->msg == LB_DIR || p->msg == CB_DIR)
+            *wp = DDL_READWRITE;
+        if (p->msg == EM_REPLACESEL || p->msg == EM_SETCUEBANNER)
+            *wp = 1;
+        return;
+    case TLEN:
+        *lp = 0;
+        return;
+    case TOUT:
+        *lp = (LPARAM)OUTBUF;
+        if (p->msg == WM_GETTEXT || p->msg == WM_ASKCBFORMATNAME)
+            *wp = 20;
+        if (p->msg == EM_GETLINE)
+            *(WORD *)OUTBUF = 20;
+        return;
+    case TWO:
+        *wp = (WPARAM)WBUF;
+        *lp = (LPARAM)(BLOCK);
+        return;
+    case VAL:
+        *lp = (LPARAM)BLOCK;
+        if (p->msg == WM_DROPFILES)
+            *wp = (WPARAM)hdrop, *lp = 0;
+        if (p->msg == WM_PAINT || p->msg == WM_ERASEBKGND)
+            *wp = (WPARAM)hdc, *lp = 0;
+        return;
+    }
+    /* Structures. */
+    switch (p->msg) {
+    case LB_GETITEMRECT:
+        *wp = 0;
+        break;
+    case LB_GETSELITEMS:
+        *wp = 4;
+        break;
+    case LB_SETTABSTOPS:
+    case EM_SETTABSTOPS:
+        *wp = 2;
+        ((DWORD *)BLOCK)[0] = 40;
+        ((DWORD *)BLOCK)[1] = 80;
+        break;
+    case EM_SETRECT:
+    case EM_SETRECTNP: {
+        RECT *r = (RECT *)BLOCK;
+        r->left = 3, r->top = 4, r->right = 150, r->bottom = 90;
+        break;
+    }
+    case SBM_GETSCROLLINFO: {
+        SCROLLINFO *s = (SCROLLINFO *)BLOCK;
+        s->cbSize = sizeof *s;
+        s->fMask = SIF_ALL;
+        break;
+    }
+    case SBM_SETSCROLLINFO: {
+        SCROLLINFO *s = (SCROLLINFO *)BLOCK;
+        s->cbSize = sizeof *s;
+        s->fMask = SIF_ALL;
+        s->nMin = 0, s->nMax = 50, s->nPage = 10, s->nPos = 7;
+        *wp = TRUE;
+        break;
+    }
+    case WM_NCCALCSIZE:
+        ((NCCALCSIZE_PARAMS *)BLOCK)->lppos = (WINDOWPOS *)BLOCK2;
+        *wp = TRUE;
+        break;
+    case WM_STYLECHANGING:
+    case WM_STYLECHANGED:
+        *wp = (WPARAM)GWL_STYLE;
+        break;
+    case WM_HELP:
+        ((HELPINFO *)BLOCK)->cbSize = sizeof(HELPINFO);
+        break;
+    case WM_COPYDATA: {
+        COPYDATASTRUCT *c = (COPYDATASTRUCT *)BLOCK;
+        c->dwData = 0x1537;
+        c->cbData = 6;
+        c->lpData = TEXT2_A;
+        strcpy_s((char *)TEXT2_A, 0x80, "hello");
+        break;
+    }
+    case WM_MDICREATE: {
+        MDICREATESTRUCTW *c = (MDICREATESTRUCTW *)BLOCK;
+        set_text("mdicls", L"mdicls", FALSE);
+        set_text("mdititle", L"mditit", TRUE);
+        c->szClass = wide ? (LPCWSTR)TEXT_W : (LPCWSTR)TEXT_A;
+        c->szTitle = wide ? (LPCWSTR)TEXT2_W : (LPCWSTR)TEXT2_A;
+        break;
+    }
+    case WM_CREATE:
+    case WM_NCCREATE: {
+        CREATESTRUCTW *c = (CREATESTRUCTW *)BLOCK;
+        set_text("crname", L"crname", FALSE);
+        set_text("crcls", L"crcls", TRUE);
+        c->lpszName = wide ? (LPCWSTR)TEXT_W : (LPCWSTR)TEXT_A;
+        c->lpszClass = wide ? (LPCWSTR)TEXT2_W : (LPCWSTR)TEXT2_A;
+        break;
+    }
+    }
+}
+
+/* A text in the sender's VirtualAlloc'd memory (a static string of the
+ * same program can be at the same address in the child). */
+static LPARAM str_a(const char *s)
+{
+    strcpy_s((char *)TEXT2_A, 0x80, s);
+    return (LPARAM)TEXT2_A;
+}
+
+static LPARAM str_w(const wchar_t *s)
+{
+    wcscpy_s((wchar_t *)TEXT2_W, 0x80, s);
+    return (LPARAM)TEXT2_W;
+}
+
+static void restore_texts(void)
+{
+    strcpy_s((char *)TEXT_A, 0x80, "Item\xe9 1537");
+    wcscpy_s((wchar_t *)TEXT_W, 0x80, L"Item\x00e9 1537");
+}
+
+/* Send `msg` (wParam `wp`, lParam `lp`) from the W or the A function to
+ * window `target` and say what came of it, and what the sender's data is
+ * afterwards. */
+static void xsend(const Probe *p, int target, BOOL wide, WPARAM wp, LPARAM lp)
+{
+    HWND h = (HWND)(ULONG_PTR)shared->hwnd[target];
+    char t[600];
+    DWORD_PTR res = 0;
+    shared->wp = (unsigned __int64)wp;
+    shared->lp = (unsigned __int64)lp;
+    memcpy(shared->block, BLOCK, sizeof shared->block);
+    memcpy(shared->block2, BLOCK2, sizeof shared->block2);
+    SetLastError(0);
+    LRESULT ok = wide ? SendMessageTimeoutW(h, p->msg, wp, lp, SMTO_NORMAL, 5000, &res) : SendMessageTimeoutA(h, p->msg, wp, lp, SMTO_NORMAL, 5000, &res);
+    DWORD err = GetLastError();
+    t[0] = 0;
+    if (p->kind == TOUT && lp == (LPARAM)OUTBUF) {
+        char u[400];
+        units(u, sizeof u, OUTBUF, wide, 14, TRUE);
+        _snprintf_s(t, sizeof t, _TRUNCATE, " out=\"%s\"", u);
+    } else if ((p->kind == ST || p->kind == TWO) && lp == (LPARAM)BLOCK) {
+        DWORD *d = (DWORD *)BLOCK;
+        int at = _snprintf_s(t, sizeof t, _TRUNCATE, " after=[");
+        for (int i = 0; i < 16; i++)
+            at += _snprintf_s(t + at, sizeof t - at, _TRUNCATE, i ? " %08lx" : "%08lx", d[i]);
+        at += _snprintf_s(t + at, sizeof t - at, _TRUNCATE, "]");
+        if (p->kind == TWO)
+            _snprintf_s(t + at, sizeof t - at, _TRUNCATE, " wbuf=%08lx", *(DWORD *)WBUF);
+        if (p->msg == WM_NCCALCSIZE && wp)
+            _snprintf_s(t + at, sizeof t - at, _TRUNCATE, " pos=[%08lx %08lx %08lx]", ((DWORD *)BLOCK2)[0], ((DWORD *)BLOCK2)[1], ((DWORD *)BLOCK2)[2]);
+    }
+    char lv[40], wv[40];
+    if ((unsigned char *)lp >= mem && (unsigned char *)lp < mem + 0x10000)
+        _snprintf_s(lv, sizeof lv, _TRUNCATE, "ptr");
+    else
+        _snprintf_s(lv, sizeof lv, _TRUNCATE, "%Ix", lp);
+    if ((unsigned char *)wp >= mem && (unsigned char *)wp < mem + 0x10000)
+        _snprintf_s(wv, sizeof wv, _TRUNCATE, "ptr");
+    else if (p->msg == WM_DROPFILES || p->msg == WM_PAINT || p->msg == WM_ERASEBKGND)
+        _snprintf_s(wv, sizeof wv, _TRUNCATE, "handle");
+    else
+        _snprintf_s(wv, sizeof wv, _TRUNCATE, "%Ix", wp);
+    say("send %s to %s by %s wp=%s lp=%s: ok=%Id res=%Id err=%lu%s\n", p->name, names[target], wide ? "W" : "A", wv, lv, ok, (LONG_PTR)res, err, t);
+}
+
+static void send_std(const Probe *p, int target, BOOL wide)
+{
+    WPARAM wp;
+    LPARAM lp;
+    restore_texts();
+    params(p, wide, &wp, &lp);
+    xsend(p, target, wide, wp, lp);
+}
+
+static void send_with(UINT msg, int target, BOOL wide, WPARAM wp, LPARAM lp)
+{
+    const Probe *p = probe_of(msg);
+    restore_texts();
+    fill_block();
+    memset(OUTBUF, 'Z', 0x200);
+    if (msg == EM_GETLINE)
+        *(WORD *)OUTBUF = 20;
+    *(DWORD *)WBUF = 0x33330000;
+    xsend(p, target, wide, wp, lp);
+}
+
+static void dump_child(int i)
+{
+    DWORD_PTR res;
+    shared->wp = shared->lp = 0;
+    SendMessageTimeoutW((HWND)(ULONG_PTR)shared->hwnd[PW], WM_APP + 7, (WPARAM)i, 0, SMTO_NORMAL, 5000, &res);
+}
+
+static const Probe *P(UINT msg) { return probe_of(msg); }
+
+static void text_in(UINT msg, int target, BOOL wide, WPARAM wp)
+{
+    restore_texts();
+    send_with(msg, target, wide, wp, wide ? (LPARAM)TEXT_W : (LPARAM)TEXT_A);
+}
+
+static void controls(void)
+{
+    LPARAM outb = (LPARAM)OUTBUF, blk = (LPARAM)BLOCK;
+    say("-- list boxes\n");
+    int lists[] = {LBW, LBA, LBOS};
+    for (int k = 0; k < 3; k++) {
+        int t = lists[k];
+        for (int wide = 1; wide >= 0; wide--) {
+            text_in(LB_ADDSTRING, t, wide, 0);
+            text_in(LB_INSERTSTRING, t, wide, 0);
+        }
+        text_in(LB_FINDSTRING, t, TRUE, (WPARAM)-1);
+        text_in(LB_FINDSTRING, t, FALSE, (WPARAM)-1);
+        text_in(LB_FINDSTRINGEXACT, t, TRUE, (WPARAM)-1);
+        text_in(LB_FINDSTRINGEXACT, t, FALSE, (WPARAM)-1);
+        text_in(LB_SELECTSTRING, t, TRUE, (WPARAM)-1);
+        text_in(LB_SELECTSTRING, t, FALSE, 1);
+        for (int wide = 1; wide >= 0; wide--) {
+            if (wide) {
+                send_with(LB_DIR, t, TRUE, DDL_READWRITE, str_w(L"bin\\*.exe"));
+                send_with(LB_ADDFILE, t, TRUE, 0, str_w(L"a1537.txt"));
+            } else {
+                send_with(LB_DIR, t, FALSE, DDL_READWRITE, str_a("bin\\*.exe"));
+                send_with(LB_ADDFILE, t, FALSE, 0, str_a("b1537.txt"));
+            }
+        }
+        dump_child(t);
+        for (int wide = 1; wide >= 0; wide--) {
+            send_with(LB_GETTEXTLEN, t, wide, 1, 0);
+            send_with(LB_GETTEXT, t, wide, 1, outb);
+            send_with(LB_GETITEMRECT, t, wide, 1, blk);
+            send_with(LB_SETTABSTOPS, t, wide, 0, 0);
+        }
+    }
+    say("-- owner-drawn list box without LBS_HASSTRINGS\n");
+    for (int wide = 1; wide >= 0; wide--) {
+        text_in(LB_ADDSTRING, LBO, wide, 0);
+        send_with(LB_ADDSTRING, LBO, wide, 0, (LPARAM)0x12345678);
+        send_with(LB_INSERTSTRING, LBO, wide, 0, (LPARAM)0x1234);
+    }
+    send_with(LB_FINDSTRING, LBO, TRUE, (WPARAM)-1, (LPARAM)0x12345678);
+    send_with(LB_FINDSTRINGEXACT, LBO, TRUE, (WPARAM)-1, (LPARAM)0x1234);
+    send_with(LB_SELECTSTRING, LBO, FALSE, (WPARAM)-1, (LPARAM)0x12345678);
+    text_in(LB_FINDSTRINGEXACT, LBO, TRUE, (WPARAM)-1);
+    send_with(LB_GETTEXTLEN, LBO, TRUE, 1, 0);
+    send_with(LB_GETTEXT, LBO, TRUE, 1, outb);
+    send_with(LB_GETTEXT, LBO, FALSE, 1, outb);
+    dump_child(LBO);
+    say("-- multi-select list box\n");
+    for (int wide = 1; wide >= 0; wide--) {
+        send_with(LB_GETSELITEMS, LBM, wide, 4, blk);
+        send_with(LB_GETSELITEMS, LBM, wide, 1, blk);
+    }
+    {
+        /* LB_SETTABSTOPS with stops, then the stops' effect is not
+         * visible; its result is. */
+        fill_block();
+        ((DWORD *)BLOCK)[0] = 40;
+        ((DWORD *)BLOCK)[1] = 80;
+        shared->wp = 2, shared->lp = (unsigned __int64)blk;
+        DWORD_PTR res = 0;
+        SetLastError(0);
+        LRESULT ok = SendMessageTimeoutW((HWND)(ULONG_PTR)shared->hwnd[LBW], LB_SETTABSTOPS, 2, blk, SMTO_NORMAL, 5000, &res);
+        say("send LB_SETTABSTOPS 40 80 to lbw by W: ok=%Id res=%Id err=%lu\n", ok, (LONG_PTR)res, GetLastError());
+    }
+
+    say("-- combo boxes\n");
+    int combos[] = {CBW, CBA};
+    for (int k = 0; k < 2; k++) {
+        int t = combos[k];
+        for (int wide = 1; wide >= 0; wide--) {
+            text_in(CB_ADDSTRING, t, wide, 0);
+            text_in(CB_INSERTSTRING, t, wide, 0);
+        }
+        text_in(CB_FINDSTRING, t, TRUE, (WPARAM)-1);
+        text_in(CB_FINDSTRING, t, FALSE, (WPARAM)-1);
+        text_in(CB_FINDSTRINGEXACT, t, TRUE, (WPARAM)-1);
+        text_in(CB_FINDSTRINGEXACT, t, FALSE, (WPARAM)-1);
+        text_in(CB_SELECTSTRING, t, TRUE, (WPARAM)-1);
+        text_in(CB_SELECTSTRING, t, FALSE, 1);
+        send_with(CB_DIR, t, TRUE, DDL_READWRITE, str_w(L"bin\\*.exe"));
+        send_with(CB_DIR, t, FALSE, DDL_READWRITE, str_a("bin\\*.exe"));
+        dump_child(t);
+        for (int wide = 1; wide >= 0; wide--) {
+            send_with(CB_GETLBTEXTLEN, t, wide, 1, 0);
+            send_with(CB_GETLBTEXT, t, wide, 1, outb);
+            send_with(WM_GETTEXTLENGTH, t, wide, 0, 0);
+            send_with(WM_GETTEXT, t, wide, 20, outb);
+            send_with(WM_GETTEXT, t, wide, 5, outb);
+            send_with(CB_GETDROPPEDCONTROLRECT, t, wide, 0, blk);
+        }
+    }
+    say("-- owner-drawn combo box without CBS_HASSTRINGS\n");
+    for (int wide = 1; wide >= 0; wide--) {
+        text_in(CB_ADDSTRING, CBO, wide, 0);
+        send_with(CB_ADDSTRING, CBO, wide, 0, (LPARAM)0x12345678);
+        send_with(CB_INSERTSTRING, CBO, wide, 0, (LPARAM)0x1234);
+    }
+    send_with(CB_FINDSTRINGEXACT, CBO, TRUE, (WPARAM)-1, (LPARAM)0x12345678);
+    send_with(CB_SELECTSTRING, CBO, FALSE, (WPARAM)-1, (LPARAM)0x1234);
+    send_with(CB_GETLBTEXT, CBO, TRUE, 1, outb);
+    dump_child(CBO);
+
+    say("-- edits\n");
+    int edits[] = {EDW, EDA};
+    for (int k = 0; k < 2; k++) {
+        int t = edits[k];
+        for (int wide = 1; wide >= 0; wide--) {
+            if (wide)
+                send_with(WM_SETTEXT, t, TRUE, 0, str_w(L"Line one\r\nItem\x00e9 1537"));
+            else {
+                send_with(WM_SETTEXT, t, FALSE, 0, str_a("Line one\r\nItem\xe9 1537"));
+            }
+            text_in(EM_REPLACESEL, t, wide, 1);
+            dump_child(t);
+            send_with(WM_GETTEXTLENGTH, t, wide, 0, 0);
+            send_with(WM_GETTEXT, t, wide, 20, outb);
+            send_with(EM_GETLINE, t, wide, 1, outb);
+            send_with(EM_GETLINE, t, wide, 0, outb);
+            send_with(EM_GETSEL, t, wide, (WPARAM)WBUF, blk);
+            send_with(EM_GETSEL, t, wide, 0, blk);
+            send_with(EM_GETRECT, t, wide, 0, blk);
+            fill_block();
+        }
+        {
+            RECT *r = (RECT *)BLOCK;
+            DWORD_PTR res = 0;
+            r->left = 3, r->top = 4, r->right = 150, r->bottom = 90;
+            shared->lp = (unsigned __int64)blk;
+            SendMessageTimeoutW((HWND)(ULONG_PTR)shared->hwnd[t], EM_SETRECTNP, 0, blk, SMTO_NORMAL, 5000, &res);
+            dump_child(t);
+            r->left = 5, r->top = 6, r->right = 160, r->bottom = 95;
+            SendMessageTimeoutA((HWND)(ULONG_PTR)shared->hwnd[t], EM_SETRECT, 0, blk, SMTO_NORMAL, 5000, &res);
+            dump_child(t);
+            ((DWORD *)BLOCK)[0] = 40;
+            SetLastError(0);
+            LRESULT ok = SendMessageTimeoutW((HWND)(ULONG_PTR)shared->hwnd[t], EM_SETTABSTOPS, 1, blk, SMTO_NORMAL, 5000, &res);
+            say("send EM_SETTABSTOPS 40 to %s by W: ok=%Id res=%Id err=%lu\n", names[t], ok, (LONG_PTR)res, GetLastError());
+        }
+    }
+
+    say("-- button, static\n");
+    int texts[] = {BTN, STC};
+    for (int k = 0; k < 2; k++) {
+        int t = texts[k];
+        for (int wide = 1; wide >= 0; wide--) {
+            text_in(WM_SETTEXT, t, wide, 0);
+            dump_child(t);
+            send_with(WM_GETTEXTLENGTH, t, wide, 0, 0);
+            send_with(WM_GETTEXT, t, wide, 20, outb);
+            send_with(WM_GETTEXT, t, wide, 3, outb);
+        }
+    }
+
+    say("-- scroll bar\n");
+    for (int wide = 1; wide >= 0; wide--) {
+        fill_block();
+        SCROLLINFO *s = (SCROLLINFO *)BLOCK;
+        s->cbSize = sizeof *s;
+        s->fMask = SIF_ALL;
+        s->nMin = 0, s->nMax = wide ? 50 : 60, s->nPage = 10, s->nPos = wide ? 7 : 9;
+        xsend(P(SBM_SETSCROLLINFO), SB, wide, TRUE, blk);
+        dump_child(SB);
+        fill_block();
+        s->cbSize = sizeof *s;
+        s->fMask = SIF_ALL;
+        xsend(P(SBM_GETSCROLLINFO), SB, wide, 0, blk);
+        fill_block();
+        *(DWORD *)WBUF = 0x33330000;
+        xsend(P(SBM_GETRANGE), SB, wide, (WPARAM)WBUF, blk);
+    }
+}
+
+/* The list view's first item read the way automation tools do: an LVITEM
+ * and a text buffer made in the child with VirtualAllocEx. */
+static void list_view_trick(void)
+{
+    HWND lv = (HWND)(ULONG_PTR)shared->hwnd[LV];
+    DWORD pid = 0;
+    GetWindowThreadProcessId(lv, &pid);
+    HANDLE proc = OpenProcess(PROCESS_VM_OPERATION | PROCESS_VM_READ | PROCESS_VM_WRITE | PROCESS_QUERY_INFORMATION, FALSE, pid);
+    say("-- list view: pid same=%d open=%d count=%Id\n", pid == shared->child_pid, proc != NULL, SendMessageW(lv, LVM_GETITEMCOUNT, 0, 0));
+    if (!proc)
+        return;
+    unsigned char *remote = (unsigned char *)VirtualAllocEx(proc, NULL, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    unsigned char item[64] = {0};
+    /* LVITEMW in the child's layout: mask, iItem, iSubItem, state,
+     * stateMask, pszText, cchTextMax. */
+    unsigned __int64 text_at = (unsigned __int64)(ULONG_PTR)(remote + 0x100);
+    *(UINT *)(item + 0) = LVIF_TEXT;
+    *(int *)(item + 4) = 0;
+    *(int *)(item + 8) = 0;
+    if (shared->child_x64) {
+        memcpy(item + 24, &text_at, 8);
+        *(int *)(item + 32) = 64;
+    } else {
+        DWORD at = (DWORD)text_at;
+        memcpy(item + 20, &at, 4);
+        *(int *)(item + 24) = 64;
+    }
+    SIZE_T done = 0;
+    BOOL wrote = WriteProcessMemory(proc, remote, item, sizeof item, &done);
+    for (int k = 0; k < 2; k++) {
+        UINT msg = k ? LVM_GETITEMTEXTA : LVM_GETITEMTEXTW;
+        *(int *)(item + 4) = 0;
+        WriteProcessMemory(proc, remote, item, sizeof item, &done);
+        DWORD_PTR res = 0;
+        SetLastError(0);
+        LRESULT ok = SendMessageTimeoutW(lv, msg, 0, (LPARAM)remote, SMTO_NORMAL, 5000, &res);
+        DWORD err = GetLastError();
+        unsigned char back[200] = {0};
+        ReadProcessMemory(proc, remote + 0x100, back, sizeof back, &done);
+        char u[400];
+        units(u, sizeof u, back, !k, 20, FALSE);
+        say("send %s (VirtualAllocEx) to lv: wrote=%d ok=%Id res=%Id err=%lu text=\"%s\"\n", k ? "LVM_GETITEMTEXTA" : "LVM_GETITEMTEXTW", wrote, ok, (LONG_PTR)res, err, u);
+    }
+    VirtualFreeEx(proc, remote, 0, MEM_RELEASE);
+    CloseHandle(proc);
+}
+
+int main(int argc, char **argv)
+{
+    if (argc > 1 && !strcmp(argv[1], "child"))
+        return child();
+    out_lock = CreateMutexW(NULL, FALSE, L"Local\\x1537out");
+    HANDLE map = CreateFileMappingW(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, sizeof(Shared), L"Local\\x1537map");
+    shared = (Shared *)MapViewOfFile(map, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(Shared));
+    HANDLE go = CreateEventW(NULL, FALSE, FALSE, L"Local\\x1537ready");
+    HANDLE end = CreateEventW(NULL, TRUE, FALSE, L"Local\\x1537stop");
+    mem = (unsigned char *)VirtualAlloc(NULL, 0x10000, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    hdc = CreateCompatibleDC(NULL);
+    hdrop = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, sizeof(DROPFILES) + 32);
+    {
+        DROPFILES *df = (DROPFILES *)GlobalLock(hdrop);
+        df->pFiles = sizeof(DROPFILES);
+        df->fWide = TRUE;
+        wcscpy_s((wchar_t *)(df + 1), 8, L"a.txt");
+        GlobalUnlock(hdrop);
+    }
+    char line[MAX_PATH + 32], self[MAX_PATH];
+    GetModuleFileNameA(NULL, self, MAX_PATH);
+    _snprintf_s(line, sizeof line, _TRUNCATE, "\"%s\" child", argc > 1 ? argv[1] : self);
+    STARTUPINFOA si = {sizeof si};
+    PROCESS_INFORMATION pi;
+    BOOL started = CreateProcessA(NULL, line, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi);
+    DWORD ready = WaitForSingleObject(go, 15000);
+    say("parent x64=%d child x64=%d started=%d ready=%lu\n", (int)(sizeof(void *) == 8), shared->child_x64, started, ready);
+    if (ready)
+        return 1;
+    shared->armed = 1;
+
+    say("-- plain windows (pw Unicode, pa ANSI)\n");
+    for (int i = 0; i < PROBES; i++) {
+        const Probe *p = &probes[i];
+        for (int t = PW; t <= PA; t++)
+            for (int wide = 1; wide >= 0; wide--)
+                send_std(p, t, wide);
+        WPARAM wp;
+        LPARAM lp;
+        restore_texts();
+        params(p, TRUE, &wp, &lp);
+        shared->wp = (unsigned __int64)wp;
+        shared->lp = (unsigned __int64)lp;
+        SetLastError(0);
+        BOOL r = PostMessageW((HWND)(ULONG_PTR)shared->hwnd[PW], p->msg, wp, lp);
+        DWORD err = GetLastError();
+        Sleep(120);
+        say("post %s to pw: r=%d err=%lu\n", p->name, r, err);
+    }
+    say("-- plain windows: values that are no pointer\n");
+    send_with(LB_ADDSTRING, PW, TRUE, 0, (LPARAM)0x1234);
+    send_with(LB_ADDSTRING, PW, TRUE, 0, (LPARAM)0x12345678);
+    send_with(WM_SETTEXT, PW, FALSE, 0, (LPARAM)0x12345678);
+    send_with(WM_GETTEXT, PW, TRUE, 20, (LPARAM)0x12345678);
+    send_with(LB_GETITEMRECT, PW, TRUE, 0, (LPARAM)0x12345678);
+    send_with(WM_NCCALCSIZE, PW, TRUE, 0, (LPARAM)BLOCK);
+    send_with(WM_NCCALCSIZE, PA, TRUE, 0, (LPARAM)BLOCK);
+    send_with(WM_GETTEXT, PW, TRUE, 0, (LPARAM)OUTBUF);
+    send_with(WM_GETTEXT, PA, FALSE, 3, (LPARAM)OUTBUF);
+    send_with(WM_GETTEXT, PA, TRUE, 3, (LPARAM)OUTBUF);
+    send_with(WM_GETTEXT, PW, FALSE, 3, (LPARAM)OUTBUF);
+
+    controls();
+    if (shared->child_x64 == (sizeof(void *) == 8))
+        list_view_trick();
+
+    SetEvent(end);
+    if (started)
+        WaitForSingleObject(pi.hProcess, 5000);
+    say("done\n");
+    return 0;
+}

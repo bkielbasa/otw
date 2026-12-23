@@ -650,24 +650,27 @@ pub fn deliver_sent(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
                 continue;
             }
             // From another process: its data copied in, its answer sent back.
-            let name = if entry.wide { "SendMessageW" } else { "SendMessageA" };
-            crate::win32::xmsg::deliver(ctx, memory, entry.remote, entry.message, entry.lparam, &mut |ctx, memory, lparam| {
+            let arrived = crate::win32::xmsg::Arrived { hwnd: entry.hwnd, message: entry.message, wparam: entry.wparam, lparam: entry.lparam, wide: entry.wide };
+            crate::win32::xmsg::deliver(ctx, memory, entry.remote, arrived, &mut |ctx, memory, wide, message, wparam, lparam| {
                 if !is_window(ctx, entry.hwnd) {
                     // (A window that went with the message waiting: its
                     // sender is told that nothing answers, #857.)
-                    return if crate::win32::dragdrop::is_drag_message(entry.message) { Some(u64::from(crate::win32::dragdrop::NO_TARGET)) } else { None };
+                    return if crate::win32::dragdrop::is_drag_message(message) { Some(u64::from(crate::win32::dragdrop::NO_TARGET)) } else { None };
                 }
                 // A drag over this program's window (another program's
                 // DoDragDrop, the shell's files): its drop target runs.
-                if crate::win32::dragdrop::is_drag_message(entry.message) {
-                    return Some(u64::from(crate::win32::dragdrop::serve(ctx, memory, entry.hwnd, entry.message, entry.wparam, lparam)));
+                if crate::win32::dragdrop::is_drag_message(message) {
+                    return Some(u64::from(crate::win32::dragdrop::serve(ctx, memory, entry.hwnd, message, wparam, lparam)));
                 }
-                let args = [entry.hwnd, entry.message, entry.wparam, lparam];
+                let name = if wide { "SendMessageW" } else { "SendMessageA" };
+                let args = [entry.hwnd, message, wparam, lparam];
                 ctx.shared.borrow_mut().gui.foreign_send = me;
-                // (A 64-bit sender's wParam and lParam whole; lParam
-                // unless it now points to what was copied in. #857)
-                let whole_l = if lparam == entry.lparam { entry.whole.1 } else { u64::from(lparam) };
-                let relayed = [u64::from(entry.hwnd), u64::from(entry.message), entry.whole.0, whole_l];
+                // (A 64-bit sender's wParam and lParam whole; each unless
+                // it now points to what was copied in, or the message is
+                // one asked first, LB_GETTEXTLEN's. #857, #1537)
+                let whole_w = if wparam == entry.wparam { entry.whole.0 } else { u64::from(wparam) };
+                let whole_l = if lparam == entry.lparam && message == entry.message { entry.whole.1 } else { u64::from(lparam) };
+                let relayed = [u64::from(entry.hwnd), u64::from(message), whole_w, whole_l];
                 let result = crate::win32::x64::with_whole(ctx, &relayed, || {
                     crate::win32::dispatch_with_memory(ctx, memory, "USER32.dll", ImportName::named(name), &args, 0).map(|o| o.value).unwrap_or(0)
                 });
@@ -959,7 +962,7 @@ fn broadcast_to_process(ctx: &ApiContext, memory: &mut dyn GuestMemory, pid: u32
                 Sent::Answered(whole) => whole,
                 // (With SMTO_ABORTIFHUNG a thread that is not responding
                 // is passed over.)
-                Sent::NoWindow | Sent::Gone | Sent::TimedOut | Sent::Hung => 0,
+                Sent::NoWindow | Sent::Gone | Sent::TimedOut | Sent::Hung | Sent::Refused => 0,
             }
     };
     ctx.shared.borrow_mut().last_error = error;

@@ -49,7 +49,8 @@ pub enum F {
 }
 
 impl F {
-    fn size_align(self, x64: bool) -> (u32, u32) {
+    /// The field's size and alignment in a 32-bit or a 64-bit process.
+    pub(crate) fn size_align(self, x64: bool) -> (u32, u32) {
         match self {
             F::D => (4, 4),
             F::W => (2, 2),
@@ -82,7 +83,7 @@ impl Layout {
     }
 
     /// Field offsets and the structure's size.
-    fn offsets(&self, x64: bool) -> (Vec<u32>, u32) {
+    pub(crate) fn offsets(&self, x64: bool) -> (Vec<u32>, u32) {
         let mut offsets = Vec::with_capacity(self.fields.len());
         let (mut at, mut max_align) = (0u32, 1u32);
         for field in self.fields {

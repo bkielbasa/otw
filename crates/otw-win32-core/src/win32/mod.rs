@@ -1303,6 +1303,11 @@ fn xmsg_dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, arg
     if args[1] == xmsg::WM_NOTIFY {
         return fail(xmsg::ERROR_ACCESS_DENIED, 0);
     }
+    // Nor are WM_CREATE's and WM_NCCREATE's CREATESTRUCT when sent; posted
+    // they are refused as the other pointers' messages are (#1537).
+    if matches!(args[1], xmsg::WM_CREATE | xmsg::WM_NCCREATE) && name.starts_with("SendMessage") {
+        return fail(xmsg::ERROR_ACCESS_DENIED, 0);
+    }
     match name {
         "PostMessageA" | "PostMessageW" => match xmsg::post(ctx, memory, Some(target), Kind::Posted, wide, message) {
             Ok(()) => Some(ApiOutcome::new(1, count)),
@@ -1317,7 +1322,7 @@ fn xmsg_dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, arg
         // SendMessage gives 0 and leaves the last error alone.)
         "SendMessageA" | "SendMessageW" => match xmsg::send(ctx, memory, target, wide, message, None) {
             Sent::Answered(whole) => Some(ApiOutcome::new(crate::win32::x64::give_back(ctx, whole), count)),
-            Sent::Again | Sent::Gone => Some(ApiOutcome::new(0, count)),
+            Sent::Again | Sent::Gone | Sent::Refused => Some(ApiOutcome::new(0, count)),
             Sent::NoWindow | Sent::TimedOut | Sent::Hung => fail(xmsg::ERROR_INVALID_WINDOW_HANDLE, 0),
         },
         // SendMessageTimeout(window, message, wParam, lParam, flags,
@@ -1329,6 +1334,12 @@ fn xmsg_dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, arg
                 Some(ApiOutcome::new(1, count))
             }
             Sent::Again => Some(ApiOutcome::new(0, count)),
+            // A pointer that could not be read: FALSE, the last error as
+            // it was (#1537).
+            Sent::Refused => {
+                user::write_send_result(memory, args[6], 0);
+                Some(ApiOutcome::new(0, count))
+            }
             // The window, its thread or its process went meanwhile: 1
             // with a result of 0; with SMTO_ERRORONEXIT 0 and
             // ERROR_INVALID_WINDOW_HANDLE.

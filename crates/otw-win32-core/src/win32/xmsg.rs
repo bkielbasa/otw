@@ -14,18 +14,17 @@
 //! given up on is not delivered if it was not begun (#846).
 //!
 //! Messages that carry a pointer have what it points to copied into the
-//! receiving process (`marshal`): WM_COPYDATA's data, the texts of
-//! WM_SETTEXT, WM_SETTINGCHANGE, WM_DEVMODECHANGE and EM_REPLACESEL (in
-//! the receiving window's form, ANSI or Unicode), the structures of
-//! WM_GETMINMAXINFO, WM_SIZING and WM_MOVING (copied back, as WM_GETTEXT's
-//! buffer is). Others pass their values as they are. As measured on
-//! Windows Server 2022 and 2025 (`scripts/windows-oracle/spi1226.c` round
-//! r1522, testdata/spi1522-windows.txt, #1522): those, and WM_HELP's
-//! HELPINFO, are copied for SendMessage and SendMessageTimeout; PostMessage
-//! and SendNotifyMessage to another process's window refuse them
-//! (ERROR_MESSAGE_SYNC_ONLY, whatever lParam is), but SendNotifyMessage to
+//! receiving process, by the table in [`table`] (#1537: texts in and out,
+//! structures in the receiver's 32- or 64-bit layout, WM_COPYDATA's data),
+//! for SendMessage and SendMessageTimeout; others pass their values as
+//! they are. A message to a window of the sender's own process is never
+//! copied. As measured on Windows Server 2022 and 2025 (spi1226.c round
+//! r1522, #1522; xmsg1537.c, #1537): PostMessage and SendNotifyMessage to
+//! another process's window refuse the copied ones (ERROR_MESSAGE_SYNC_ONLY,
+//! whatever lParam is, `sync_only`), but SendNotifyMessage to
 //! HWND_BROADCAST takes WM_SETTINGCHANGE and every window gets the text;
-//! WM_NOTIFY to another process's window is refused (ERROR_ACCESS_DENIED).
+//! WM_NOTIFY, WM_CREATE and WM_NCCREATE to another process's window are
+//! refused (ERROR_ACCESS_DENIED).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -37,29 +36,11 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use crate::kernel::memory::GuestMemory;
 use crate::win32::{kobj, ApiContext};
 
-pub const WM_SETTEXT: u32 = 0x000C;
-pub const WM_GETTEXT: u32 = 0x000D;
-/// WM_SETTINGCHANGE (WM_WININICHANGE): lParam a section's name.
-pub const WM_SETTINGCHANGE: u32 = 0x001A;
-/// WM_DEVMODECHANGE: lParam a device's name.
-pub const WM_DEVMODECHANGE: u32 = 0x001B;
-/// WM_GETMINMAXINFO: lParam a MINMAXINFO (five POINTs, 40 bytes).
-pub const WM_GETMINMAXINFO: u32 = 0x0024;
-/// WM_NOTIFY: lParam an NMHDR, which Windows does not copy.
-pub const WM_NOTIFY: u32 = 0x004E;
-/// WM_HELP: lParam a HELPINFO.
-pub const WM_HELP: u32 = 0x0053;
-/// EM_REPLACESEL: lParam the text.
-pub const EM_REPLACESEL: u32 = 0x00C2;
-/// LB_ADDSTRING: lParam the text (or, for an owner-drawn list without
-/// LBS_HASSTRINGS, the item's data).
-pub const LB_ADDSTRING: u32 = 0x0180;
-/// WM_SIZING and WM_MOVING: lParam a RECT.
-pub const WM_SIZING: u32 = 0x0214;
-pub const WM_MOVING: u32 = 0x0216;
+mod table;
+pub use table::*;
+
 /// ERROR_ACCESS_DENIED.
 pub const ERROR_ACCESS_DENIED: u32 = 5;
-pub const WM_COPYDATA: u32 = 0x004A;
 pub const WM_RENDERFORMAT: u32 = 0x0305;
 /// HWND_BROADCAST.
 pub const BROADCAST: u32 = 0xFFFF;
@@ -115,6 +96,9 @@ pub struct Reply {
     pub gone: bool,
     /// What the receiver left in a buffer the sender gave (WM_GETTEXT).
     pub data: Option<Vec<u8>>,
+    /// Not delivered: a list string the sender could not read, for a box
+    /// that keeps strings (#1537).
+    pub refused: bool,
 }
 
 /// Messages waiting in inboxes (a cheap look before taking the lock).
@@ -138,116 +122,6 @@ pub fn other_process(ctx: &ApiContext, hwnd: u32) -> Option<u32> {
         return None;
     }
     kobj::window_process(hwnd).filter(|&pid| pid != me)
-}
-
-/// What a message's `lparam` points to, read from the sender's memory
-/// (`read(address, length)`), to be copied into the receiver's. None
-/// when the message carries no pointer (or a null one). `x64`: the
-/// sender is a 64-bit process (its structures have 64-bit pointers).
-pub fn marshal(message: u32, wparam: u32, lparam: u32, wide: bool, x64: bool, read: &mut dyn FnMut(u32, u32) -> Option<Vec<u8>>) -> Option<Vec<u8>> {
-    if lparam == 0 {
-        return None;
-    }
-    match message {
-        // COPYDATASTRUCT { ULONG_PTR dwData; DWORD cbData; PVOID lpData }:
-        // 12 bytes in a 32-bit process, 24 in a 64-bit one (dwData and
-        // lpData 8 bytes, cbData padded to 8). Copied as dwData (8 bytes),
-        // cbData (4) and the data, whatever the layout, so that either
-        // kind of process can receive it (#120).
-        WM_COPYDATA => {
-            let (size_at, pointer_at, header_len) = if x64 { (8, 16, 24) } else { (4, 8, 12) };
-            let header = read(lparam, header_len)?;
-            let word = |at: usize| header.get(at..at + 4).map(|b| u32::from_le_bytes(b.try_into().unwrap()));
-            let dw_data = if x64 { u64::from_le_bytes(header.get(0..8)?.try_into().ok()?) } else { word(0)? as u64 };
-            let size = word(size_at)?;
-            // Guest pointers are below 4 GiB (the high half of a 64-bit
-            // one is 0).
-            let at = word(pointer_at)?;
-            let mut out = dw_data.to_le_bytes().to_vec();
-            out.extend_from_slice(&size.to_le_bytes());
-            if size > 0 && at != 0 {
-                out.extend(read(at, size.min(64 << 20))?);
-            }
-            Some(out)
-        }
-        // The text, with its terminating zero: WM_SETTINGCHANGE's section
-        // ("Environment", "intl", "Policy", ...) and WM_DEVMODECHANGE's
-        // device name too (#1522); the receiving window gets it in its own
-        // form, ANSI or Unicode (`unicode::convert_message`).
-        // (A value below 64 KiB is no pointer: it goes as it is.)
-        WM_SETTINGCHANGE | WM_DEVMODECHANGE | EM_REPLACESEL if lparam < 0x10000 => None,
-        WM_SETTEXT | WM_SETTINGCHANGE | WM_DEVMODECHANGE | EM_REPLACESEL => {
-            let unit = if wide { 2 } else { 1 };
-            let mut out = Vec::new();
-            let mut at = lparam;
-            loop {
-                let chunk = read(at, unit)?;
-                out.extend_from_slice(&chunk);
-                if chunk.iter().all(|&b| b == 0) || out.len() > 1 << 20 {
-                    break;
-                }
-                at += unit;
-            }
-            Some(out)
-        }
-        // A buffer of `wparam` characters for the answer.
-        WM_GETTEXT => Some(vec![0; (wparam.min(1 << 20) * if wide { 2 } else { 1 }) as usize]),
-        // MINMAXINFO and RECT, the same in either kind of process; what
-        // the receiver leaves in them comes back (`copied_back`).
-        WM_GETMINMAXINFO => read(lparam, 40),
-        WM_SIZING | WM_MOVING => read(lparam, 16),
-        _ => None,
-    }
-}
-
-/// Lay out a marshalled `data` in the receiver at `at` (`x64`: a 64-bit
-/// receiver): the bytes to write there and the `lparam` the window
-/// procedure gets.
-pub fn unmarshal(message: u32, data: &[u8], at: u32, x64: bool) -> (Vec<u8>, u32) {
-    match message {
-        WM_COPYDATA => {
-            // The header in the receiver's layout, then the data, the
-            // header's pointer to it fixed up.
-            let field = |range: std::ops::Range<usize>| {
-                let mut bytes = data.get(range.clone()).unwrap_or(&[]).to_vec();
-                bytes.resize(range.len(), 0);
-                bytes
-            };
-            let (dw_data, size, bytes) = (field(0..8), field(8..12), data.get(12..).unwrap_or(&[]));
-            let header_len = if x64 { 24 } else { 12 };
-            let pointer = if bytes.is_empty() { 0 } else { at + header_len };
-            let mut out = Vec::with_capacity(header_len as usize + bytes.len());
-            if x64 {
-                out.extend_from_slice(&dw_data);
-                out.extend_from_slice(&size);
-                out.extend_from_slice(&[0; 4]);
-                out.extend_from_slice(&(pointer as u64).to_le_bytes());
-            } else {
-                out.extend_from_slice(&dw_data[..4]);
-                out.extend_from_slice(&size);
-                out.extend_from_slice(&pointer.to_le_bytes());
-            }
-            out.extend_from_slice(bytes);
-            (out, at)
-        }
-        _ => (data.to_vec(), at),
-    }
-}
-
-/// Whether the sender gets the receiver's buffer back.
-pub fn copied_back(message: u32) -> bool {
-    matches!(message, WM_GETTEXT | WM_GETMINMAXINFO | WM_SIZING | WM_MOVING)
-}
-
-/// Whether PostMessage (and SendNotifyMessage to one window) of `message`
-/// to another process is refused with ERROR_MESSAGE_SYNC_ONLY, whatever
-/// its lParam (WM_SETTINGCHANGE with lParam 0 too), as measured on
-/// Windows (#1522): the messages whose lParam points at something.
-pub fn sync_only(message: u32) -> bool {
-    matches!(
-        message,
-        WM_SETTEXT | WM_GETTEXT | WM_SETTINGCHANGE | WM_DEVMODECHANGE | WM_GETMINMAXINFO | WM_COPYDATA | WM_HELP | EM_REPLACESEL | LB_ADDSTRING | WM_SIZING | WM_MOVING
-    )
 }
 
 /// Put a message in `target`'s inbox and wake its threads waiting for
@@ -436,33 +310,78 @@ pub fn answer_key(thread: u32) -> u32 {
     0xFFFF_0000 | (thread & 0xFFFF)
 }
 
+/// A message another process sent, as it came: its window, number,
+/// parameters, and whether it came from a W function.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Arrived {
+    pub hwnd: u32,
+    pub message: u32,
+    pub wparam: u32,
+    pub lparam: u32,
+    pub wide: bool,
+}
+
+/// What a window's procedure is called with: whether as a W function's
+/// message, the message, wParam, lParam.
+pub type Call<'a> = dyn FnMut(&ApiContext, &mut dyn GuestMemory, bool, u32, u32, u32) -> Option<u64> + 'a;
+
 /// Deliver a message another process sent to a window of this one, on
-/// the window's thread: its data copied in, the window procedure called
-/// (`call(lparam)`), the answer (and a buffer to copy back) handed to the
-/// sender. `call` gives the window procedure's result, whole, or None
-/// when the window is no more. Returns the result.
-pub fn deliver(ctx: &ApiContext, memory: &mut dyn GuestMemory, id: u64, message: u32, lparam: u32, call: &mut dyn FnMut(&ApiContext, &mut dyn GuestMemory, u32) -> Option<u64>) -> u64 {
+/// the window's thread: its data laid out here (`table::lay_out`), the
+/// window procedure called (`call`), the answer (and what goes back,
+/// `table::read_back`) handed to the sender. `call` gives the window
+/// procedure's result, whole, or None when the window is no more. Returns
+/// the result.
+pub fn deliver(ctx: &ApiContext, memory: &mut dyn GuestMemory, id: u64, sent: Arrived, call: &mut Call) -> u64 {
+    let Arrived { hwnd, message, mut wparam, mut lparam, mut wide } = sent;
     // (Kept while the procedure runs: ReplyMessage answers it early.)
     let incoming = ctx.shared.borrow().gui.remote.get(&id).cloned().unwrap_or_default();
+    let x64 = memory.ptr_size() == 8;
+    let kind = carry(message);
+    let window = ctx.shared.borrow().gui.window(hwnd).map(|w| (w.class.clone(), w.combo, w.style, w.wndproc));
+    // An owner-drawn box without strings takes the value as it is (#1537).
+    let value = window.as_ref().is_some_and(|(class, combo, style, _)| list_value(message, class, *combo, *style));
     let mut block = 0;
-    let mut out_len = 0;
-    let lparam = match &incoming.data {
-        Some(data) => {
-            let size = (data.len() as u32 + 24).max(16);
-            block = ctx.shared.borrow_mut().heap.alloc(size).unwrap_or(0);
-            if block == 0 {
-                lparam
-            } else {
-                let (bytes, at) = unmarshal(message, data, block, memory.ptr_size() == 8);
-                out_len = data.len() as u32;
-                let _ = memory.write_bytes(block, &bytes);
-                at
+    let mut laid = None;
+    match incoming.data.clone().filter(|_| !value) {
+        // A string the sender could not read for a box that keeps
+        // strings (or a window of another class): not delivered, 0.
+        Some(data) if data.is_empty() && kind == Carry::ListText => {
+            let unanswered = ctx.shared.borrow_mut().gui.remote.remove(&id).is_some_and(|i| i.answers);
+            if unanswered {
+                answer(incoming.from, incoming.thread, id, Reply { refused: true, ..Reply::default() });
+            }
+            return 0;
+        }
+        Some(mut data) => {
+            let unit = if wide { 2 } else { 1 };
+            // LB_GETTEXT and CB_GETLBTEXT: as much room as the window
+            // says the text needs, asked first.
+            if let Carry::TextOut(Room::Asked(length)) = kind {
+                let asked = call(ctx, memory, wide, length, wparam, 0).map_or(0, |r| r as u32);
+                let units = if (asked as i32) < 0 { 0 } else { asked.min(1 << 20) } + 1;
+                data = vec![0; (units * unit) as usize];
+            }
+            // A path's text in the window's own form (OTW converts the
+            // others' as for a window of its own process).
+            if matches!(message, LB_DIR | LB_ADDFILE | CB_DIR) {
+                let unicode = window.as_ref().is_some_and(|w| crate::win32::unicode::is_unicode_proc(ctx, w.3));
+                if unicode != wide {
+                    data = converted_text(&data, wide);
+                    wide = unicode;
+                }
+            }
+            block = ctx.shared.borrow_mut().heap.alloc(data.len() as u32 + 64).unwrap_or(0);
+            if block != 0 {
+                let l = lay_out(message, wparam, lparam, &data, block, x64);
+                let _ = memory.write_bytes(block, &l.bytes);
+                (wparam, lparam) = (l.wparam, l.lparam);
+                laid = Some(l);
             }
         }
-        None => lparam,
-    };
-    let result = call(ctx, memory, lparam);
-    let back = (block != 0 && copied_back(message)).then(|| memory.read_bytes(block, out_len as usize).unwrap_or_default());
+        None => {}
+    }
+    let result = call(ctx, memory, wide, message, wparam, lparam);
+    let back = laid.as_ref().and_then(|l| read_back(message, l, block, wide, x64, memory));
     if block != 0 {
         ctx.shared.borrow_mut().heap.free(block);
     }
@@ -471,12 +390,27 @@ pub fn deliver(ctx: &ApiContext, memory: &mut dyn GuestMemory, id: u64, message:
     let unanswered = ctx.shared.borrow_mut().gui.remote.remove(&id).is_some_and(|i| i.answers);
     if unanswered {
         let reply = match result {
-            Some(whole) => Reply { result: whole as u32, high: (whole >> 32) as u32, gone: false, data: back },
+            Some(whole) => Reply { result: whole as u32, high: (whole >> 32) as u32, data: back, ..Reply::default() },
             None => Reply { gone: true, ..Reply::default() },
         };
         answer(incoming.from, incoming.thread, id, reply);
     }
     result.unwrap_or(0)
+}
+
+/// A text with its terminating zero in the other form: ANSI (`wide`
+/// false) to UTF-16, or back.
+fn converted_text(data: &[u8], wide: bool) -> Vec<u8> {
+    use crate::win32::unicode::{ansi_to_wide, wide_to_ansi};
+    if wide {
+        let units: Vec<u16> = data.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&u| u != 0).collect();
+        let mut out = wide_to_ansi(&units);
+        out.push(0);
+        out
+    } else {
+        let bytes: Vec<u8> = data.iter().copied().take_while(|&b| b != 0).collect();
+        ansi_to_wide(&bytes).into_iter().chain([0]).flat_map(u16::to_le_bytes).collect()
+    }
 }
 
 /// The thread carrying out (or due to carry out) another process's
@@ -511,7 +445,7 @@ pub fn reply_now(ctx: &ApiContext, id: u64, result: u64) -> bool {
     if sender_gave_up(id) {
         return false;
     }
-    answer(from, thread, id, Reply { result: result as u32, high: (result >> 32) as u32, gone: false, data: None });
+    answer(from, thread, id, Reply { result: result as u32, high: (result >> 32) as u32, ..Reply::default() });
     true
 }
 
@@ -597,6 +531,10 @@ pub enum Sent {
     /// The thread came off the CPU: the call is made again later (and
     /// finds its message on its way).
     Again,
+    /// Not sent, or not delivered: what a pointer of the message points
+    /// to could not be read (#1537). SendMessage gives 0,
+    /// SendMessageTimeout FALSE, the last error as it was.
+    Refused,
 }
 
 /// SendMessage (`timeout` None) or SendMessageTimeout to a window of
@@ -660,9 +598,17 @@ pub fn send_with(ctx: &ApiContext, memory: &mut dyn GuestMemory, target: u32, wi
                 return Sent::Hung;
             }
             let x64 = memory.ptr_size() == 8;
+            // WM_MDICREATE: answered 0, without reaching the window
+            // (#1537, a window that is no MDI client).
+            if message == WM_MDICREATE && carried.is_none() {
+                return Sent::Answered(0);
+            }
             let data = match carried {
                 Some(carried) => Some(carried),
-                None => marshal(message, wparam, lparam, wide, x64, &mut |at, len| memory.read_bytes(at, len as usize)),
+                None => match carried_data(message, wparam, lparam, wide, x64, memory) {
+                    Ok(data) => data,
+                    Err(()) => return Sent::Refused,
+                },
             };
             let id = deliver_to(target, Message { id: 0, high: high_halves(ctx, message, wparam, lparam), from: me, thread, hwnd, message, wparam, lparam, wide, kind: Kind::Sent, data });
             if trace() {
@@ -687,8 +633,11 @@ pub fn send_with(ctx: &ApiContext, memory: &mut dyn GuestMemory, target: u32, wi
             if reply.gone {
                 return Sent::Gone;
             }
-            if let Some(data) = reply.data.filter(|_| lparam != 0) {
-                let _ = memory.write_bytes(lparam, &data);
+            if reply.refused {
+                return Sent::Refused;
+            }
+            if let Some(data) = reply.data {
+                write_back(message, wparam, lparam, &data, memory.ptr_size() == 8, memory);
             }
             if flags & SMTO_NOTIMEOUTIFNOTHUNG != 0 && timeout.is_some_and(|limit| waited >= limit as u64) {
                 ctx.shared.borrow_mut().last_error = ERROR_TIMEOUT;
@@ -717,6 +666,18 @@ pub fn send_with(ctx: &ApiContext, memory: &mut dyn GuestMemory, target: u32, wi
         if crate::win32::sync::nap(ctx, memory, answer_key(thread), nap) == crate::win32::sync::Nap::OffCpu {
             return Sent::Again;
         }
+    }
+}
+
+/// What a sent message carries (`table::carried`): Err when a pointer
+/// of it cannot be read and it is not sent (a list string goes, empty:
+/// the receiving box may take it as a value, `deliver`).
+fn carried_data(message: u32, wparam: u32, lparam: u32, wide: bool, x64: bool, memory: &mut dyn GuestMemory) -> Result<Option<Vec<u8>>, ()> {
+    match carried(message, wparam, lparam, wide, x64, &mut |at, len| memory.read_bytes(at, len as usize)) {
+        Carried::Data(data) => Ok(Some(data)),
+        Carried::Nothing => Ok(None),
+        Carried::Unreadable if carry(message) == Carry::ListText => Ok(Some(Vec::new())),
+        Carried::Unreadable => Err(()),
     }
 }
 
@@ -852,6 +813,10 @@ pub fn post(ctx: &ApiContext, memory: &mut dyn GuestMemory, target: Option<u32>,
 }
 
 #[cfg(test)]
+#[path = "xmsg/process_tests.rs"]
+mod process_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -970,11 +935,14 @@ mod tests {
 
     #[test]
     fn gettext_gets_a_buffer_that_comes_back() {
-        let memory = std::collections::HashMap::new();
+        let mut memory = std::collections::HashMap::new();
+        put(&mut memory, 0x1000, &[0; 10]);
         let mut read = memory_reader(&memory);
         assert_eq!(marshal(WM_GETTEXT, 5, 0x1000, true, false, &mut read).unwrap().len(), 10);
         assert_eq!(marshal(WM_GETTEXT, 5, 0x1000, false, false, &mut read).unwrap().len(), 5);
         assert!(copied_back(WM_GETTEXT) && !copied_back(WM_SETTEXT) && !copied_back(WM_COPYDATA));
+        // A buffer the sender cannot write to: not sent (#1537).
+        assert_eq!(carried(WM_GETTEXT, 5, 0x8000, true, false, &mut read), Carried::Unreadable);
     }
 
     #[test]

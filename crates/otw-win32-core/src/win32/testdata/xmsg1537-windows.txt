@@ -1,0 +1,849 @@
+parent x64=1 child x64=1 started=1 ready=0
+-- plain windows (pw Unicode, pa ANSI)
+  pw got WM_SETTEXT lp=other "Item\u00e9 1537" wp=0 send=0x1
+send WM_SETTEXT to pw by W wp=0 lp=ptr: ok=1 res=49 err=0
+  pw got WM_SETTEXT lp=other "Item\u00e9 1537" wp=0 send=0x1
+send WM_SETTEXT to pw by A wp=0 lp=ptr: ok=1 res=49 err=0
+  pa got WM_SETTEXT lp=other "Item\xe9 1537" wp=0 send=0x1
+send WM_SETTEXT to pa by W wp=0 lp=ptr: ok=1 res=49 err=0
+  pa got WM_SETTEXT lp=other "Item\xe9 1537" wp=0 send=0x1
+send WM_SETTEXT to pa by A wp=0 lp=ptr: ok=1 res=49 err=0
+post WM_SETTEXT to pw: r=0 err=1159
+  pw got LB_ADDSTRING lp=other "Item\u00e9 1537" wp=0 send=0x1
+send LB_ADDSTRING to pw by W wp=0 lp=ptr: ok=1 res=49 err=0
+  pw got LB_ADDSTRING lp=other "Item\u00e9 1537" wp=0 send=0x1
+send LB_ADDSTRING to pw by A wp=0 lp=ptr: ok=1 res=49 err=0
+  pa got LB_ADDSTRING lp=other "Item\xe9 1537" wp=0 send=0x1
+send LB_ADDSTRING to pa by W wp=0 lp=ptr: ok=1 res=49 err=0
+  pa got LB_ADDSTRING lp=other "Item\xe9 1537" wp=0 send=0x1
+send LB_ADDSTRING to pa by A wp=0 lp=ptr: ok=1 res=49 err=0
+post LB_ADDSTRING to pw: r=0 err=1159
+  pw got LB_INSERTSTRING lp=other "Item\u00e9 1537" wp=0 send=0x1
+send LB_INSERTSTRING to pw by W wp=0 lp=ptr: ok=1 res=49 err=0
+  pw got LB_INSERTSTRING lp=other "Item\u00e9 1537" wp=0 send=0x1
+send LB_INSERTSTRING to pw by A wp=0 lp=ptr: ok=1 res=49 err=0
+  pa got LB_INSERTSTRING lp=other "Item\xe9 1537" wp=0 send=0x1
+send LB_INSERTSTRING to pa by W wp=0 lp=ptr: ok=1 res=49 err=0
+  pa got LB_INSERTSTRING lp=other "Item\xe9 1537" wp=0 send=0x1
+send LB_INSERTSTRING to pa by A wp=0 lp=ptr: ok=1 res=49 err=0
+post LB_INSERTSTRING to pw: r=0 err=1159
+  pw got LB_FINDSTRING lp=other "Item\u00e9 1537" wp=ffffffffffffffff send=0x1
+send LB_FINDSTRING to pw by W wp=ffffffffffffffff lp=ptr: ok=1 res=49 err=0
+  pw got LB_FINDSTRING lp=other "Item\u00e9 1537" wp=ffffffffffffffff send=0x1
+send LB_FINDSTRING to pw by A wp=ffffffffffffffff lp=ptr: ok=1 res=49 err=0
+  pa got LB_FINDSTRING lp=other "Item\xe9 1537" wp=ffffffffffffffff send=0x1
+send LB_FINDSTRING to pa by W wp=ffffffffffffffff lp=ptr: ok=1 res=49 err=0
+  pa got LB_FINDSTRING lp=other "Item\xe9 1537" wp=ffffffffffffffff send=0x1
+send LB_FINDSTRING to pa by A wp=ffffffffffffffff lp=ptr: ok=1 res=49 err=0
+post LB_FINDSTRING to pw: r=0 err=1159
+  pw got LB_FINDSTRINGEXACT lp=other "Item\u00e9 1537" wp=ffffffffffffffff send=0x1
+send LB_FINDSTRINGEXACT to pw by W wp=ffffffffffffffff lp=ptr: ok=1 res=49 err=0
+  pw got LB_FINDSTRINGEXACT lp=other "Item\u00e9 1537" wp=ffffffffffffffff send=0x1
+send LB_FINDSTRINGEXACT to pw by A wp=ffffffffffffffff lp=ptr: ok=1 res=49 err=0
+  pa got LB_FINDSTRINGEXACT lp=other "Item\xe9 1537" wp=ffffffffffffffff send=0x1
+send LB_FINDSTRINGEXACT to pa by W wp=ffffffffffffffff lp=ptr: ok=1 res=49 err=0
+  pa got LB_FINDSTRINGEXACT lp=other "Item\xe9 1537" wp=ffffffffffffffff send=0x1
+send LB_FINDSTRINGEXACT to pa by A wp=ffffffffffffffff lp=ptr: ok=1 res=49 err=0
+post LB_FINDSTRINGEXACT to pw: r=0 err=1159
+  pw got LB_SELECTSTRING lp=other "Item\u00e9 1537" wp=ffffffffffffffff send=0x1
+send LB_SELECTSTRING to pw by W wp=ffffffffffffffff lp=ptr: ok=1 res=49 err=0
+  pw got LB_SELECTSTRING lp=other "Item\u00e9 1537" wp=ffffffffffffffff send=0x1
+send LB_SELECTSTRING to pw by A wp=ffffffffffffffff lp=ptr: ok=1 res=49 err=0
+  pa got LB_SELECTSTRING lp=other "Item\xe9 1537" wp=ffffffffffffffff send=0x1
+send LB_SELECTSTRING to pa by W wp=ffffffffffffffff lp=ptr: ok=1 res=49 err=0
+  pa got LB_SELECTSTRING lp=other "Item\xe9 1537" wp=ffffffffffffffff send=0x1
+send LB_SELECTSTRING to pa by A wp=ffffffffffffffff lp=ptr: ok=1 res=49 err=0
+post LB_SELECTSTRING to pw: r=0 err=1159
+  pw got LB_DIR lp=other "Item\u00e9 1537" wp=0 send=0x1
+send LB_DIR to pw by W wp=0 lp=ptr: ok=1 res=49 err=0
+  pw got LB_DIR lp=other "Item\u00e9 1537" wp=0 send=0x1
+send LB_DIR to pw by A wp=0 lp=ptr: ok=1 res=49 err=0
+  pa got LB_DIR lp=other "Item\xe9 1537" wp=0 send=0x1
+send LB_DIR to pa by W wp=0 lp=ptr: ok=1 res=49 err=0
+  pa got LB_DIR lp=other "Item\xe9 1537" wp=0 send=0x1
+send LB_DIR to pa by A wp=0 lp=ptr: ok=1 res=49 err=0
+  pw got LB_DIR lp=same "(not readable)" wp=2000 send=0
+post LB_DIR to pw: r=1 err=0
+  pw got LB_ADDFILE lp=other "Item\u00e9 1537" wp=0 send=0x1
+send LB_ADDFILE to pw by W wp=0 lp=ptr: ok=1 res=49 err=0
+  pw got LB_ADDFILE lp=other "Item\u00e9 1537" wp=0 send=0x1
+send LB_ADDFILE to pw by A wp=0 lp=ptr: ok=1 res=49 err=0
+  pa got LB_ADDFILE lp=other "Item\xe9 1537" wp=0 send=0x1
+send LB_ADDFILE to pa by W wp=0 lp=ptr: ok=1 res=49 err=0
+  pa got LB_ADDFILE lp=other "Item\xe9 1537" wp=0 send=0x1
+send LB_ADDFILE to pa by A wp=0 lp=ptr: ok=1 res=49 err=0
+post LB_ADDFILE to pw: r=0 err=1159
+  pw got CB_ADDSTRING lp=other "Item\u00e9 1537" wp=0 send=0x1
+send CB_ADDSTRING to pw by W wp=0 lp=ptr: ok=1 res=49 err=0
+  pw got CB_ADDSTRING lp=other "Item\u00e9 1537" wp=0 send=0x1
+send CB_ADDSTRING to pw by A wp=0 lp=ptr: ok=1 res=49 err=0
+  pa got CB_ADDSTRING lp=other "Item\xe9 1537" wp=0 send=0x1
+send CB_ADDSTRING to pa by W wp=0 lp=ptr: ok=1 res=49 err=0
+  pa got CB_ADDSTRING lp=other "Item\xe9 1537" wp=0 send=0x1
+send CB_ADDSTRING to pa by A wp=0 lp=ptr: ok=1 res=49 err=0
+post CB_ADDSTRING to pw: r=0 err=1159
+  pw got CB_INSERTSTRING lp=other "Item\u00e9 1537" wp=0 send=0x1
+send CB_INSERTSTRING to pw by W wp=0 lp=ptr: ok=1 res=49 err=0
+  pw got CB_INSERTSTRING lp=other "Item\u00e9 1537" wp=0 send=0x1
+send CB_INSERTSTRING to pw by A wp=0 lp=ptr: ok=1 res=49 err=0
+  pa got CB_INSERTSTRING lp=other "Item\xe9 1537" wp=0 send=0x1
+send CB_INSERTSTRING to pa by W wp=0 lp=ptr: ok=1 res=49 err=0
+  pa got CB_INSERTSTRING lp=other "Item\xe9 1537" wp=0 send=0x1
+send CB_INSERTSTRING to pa by A wp=0 lp=ptr: ok=1 res=49 err=0
+post CB_INSERTSTRING to pw: r=0 err=1159
+  pw got CB_FINDSTRING lp=other "Item\u00e9 1537" wp=ffffffffffffffff send=0x1
+send CB_FINDSTRING to pw by W wp=ffffffffffffffff lp=ptr: ok=1 res=49 err=0
+  pw got CB_FINDSTRING lp=other "Item\u00e9 1537" wp=ffffffffffffffff send=0x1
+send CB_FINDSTRING to pw by A wp=ffffffffffffffff lp=ptr: ok=1 res=49 err=0
+  pa got CB_FINDSTRING lp=other "Item\xe9 1537" wp=ffffffffffffffff send=0x1
+send CB_FINDSTRING to pa by W wp=ffffffffffffffff lp=ptr: ok=1 res=49 err=0
+  pa got CB_FINDSTRING lp=other "Item\xe9 1537" wp=ffffffffffffffff send=0x1
+send CB_FINDSTRING to pa by A wp=ffffffffffffffff lp=ptr: ok=1 res=49 err=0
+post CB_FINDSTRING to pw: r=0 err=1159
+  pw got CB_FINDSTRINGEXACT lp=other "Item\u00e9 1537" wp=ffffffffffffffff send=0x1
+send CB_FINDSTRINGEXACT to pw by W wp=ffffffffffffffff lp=ptr: ok=1 res=49 err=0
+  pw got CB_FINDSTRINGEXACT lp=other "Item\u00e9 1537" wp=ffffffffffffffff send=0x1
+send CB_FINDSTRINGEXACT to pw by A wp=ffffffffffffffff lp=ptr: ok=1 res=49 err=0
+  pa got CB_FINDSTRINGEXACT lp=other "Item\xe9 1537" wp=ffffffffffffffff send=0x1
+send CB_FINDSTRINGEXACT to pa by W wp=ffffffffffffffff lp=ptr: ok=1 res=49 err=0
+  pa got CB_FINDSTRINGEXACT lp=other "Item\xe9 1537" wp=ffffffffffffffff send=0x1
+send CB_FINDSTRINGEXACT to pa by A wp=ffffffffffffffff lp=ptr: ok=1 res=49 err=0
+post CB_FINDSTRINGEXACT to pw: r=0 err=1159
+  pw got CB_SELECTSTRING lp=other "Item\u00e9 1537" wp=ffffffffffffffff send=0x1
+send CB_SELECTSTRING to pw by W wp=ffffffffffffffff lp=ptr: ok=1 res=49 err=0
+  pw got CB_SELECTSTRING lp=other "Item\u00e9 1537" wp=ffffffffffffffff send=0x1
+send CB_SELECTSTRING to pw by A wp=ffffffffffffffff lp=ptr: ok=1 res=49 err=0
+  pa got CB_SELECTSTRING lp=other "Item\xe9 1537" wp=ffffffffffffffff send=0x1
+send CB_SELECTSTRING to pa by W wp=ffffffffffffffff lp=ptr: ok=1 res=49 err=0
+  pa got CB_SELECTSTRING lp=other "Item\xe9 1537" wp=ffffffffffffffff send=0x1
+send CB_SELECTSTRING to pa by A wp=ffffffffffffffff lp=ptr: ok=1 res=49 err=0
+post CB_SELECTSTRING to pw: r=0 err=1159
+  pw got CB_DIR lp=other "Item\u00e9 1537" wp=0 send=0x1
+send CB_DIR to pw by W wp=0 lp=ptr: ok=1 res=49 err=0
+  pw got CB_DIR lp=other "Item\u00e9 1537" wp=0 send=0x1
+send CB_DIR to pw by A wp=0 lp=ptr: ok=1 res=49 err=0
+  pa got CB_DIR lp=other "Item\xe9 1537" wp=0 send=0x1
+send CB_DIR to pa by W wp=0 lp=ptr: ok=1 res=49 err=0
+  pa got CB_DIR lp=other "Item\xe9 1537" wp=0 send=0x1
+send CB_DIR to pa by A wp=0 lp=ptr: ok=1 res=49 err=0
+  pw got CB_DIR lp=same "(not readable)" wp=2000 send=0
+post CB_DIR to pw: r=1 err=0
+  pw got EM_REPLACESEL lp=other "Item\u00e9 1537" wp=1 send=0x1
+send EM_REPLACESEL to pw by W wp=1 lp=ptr: ok=1 res=49 err=0
+  pw got EM_REPLACESEL lp=other "Item\u00e9 1537" wp=1 send=0x1
+send EM_REPLACESEL to pw by A wp=1 lp=ptr: ok=1 res=49 err=0
+  pa got EM_REPLACESEL lp=other "Item\xe9 1537" wp=1 send=0x1
+send EM_REPLACESEL to pa by W wp=1 lp=ptr: ok=1 res=49 err=0
+  pa got EM_REPLACESEL lp=other "Item\xe9 1537" wp=1 send=0x1
+send EM_REPLACESEL to pa by A wp=1 lp=ptr: ok=1 res=49 err=0
+post EM_REPLACESEL to pw: r=0 err=1159
+  pw got EM_SETCUEBANNER lp=same "(not readable)" wp=1 send=0x1
+send EM_SETCUEBANNER to pw by W wp=1 lp=ptr: ok=1 res=49 err=0
+  pw got EM_SETCUEBANNER lp=same "(not readable)" wp=1 send=0x1
+send EM_SETCUEBANNER to pw by A wp=1 lp=ptr: ok=1 res=49 err=0
+  pa got EM_SETCUEBANNER lp=same "(not readable)" wp=1 send=0x1
+send EM_SETCUEBANNER to pa by W wp=1 lp=ptr: ok=1 res=49 err=0
+  pa got EM_SETCUEBANNER lp=same "(not readable)" wp=1 send=0x1
+send EM_SETCUEBANNER to pa by A wp=1 lp=ptr: ok=1 res=49 err=0
+  pw got EM_SETCUEBANNER lp=same "(not readable)" wp=1 send=0
+post EM_SETCUEBANNER to pw: r=1 err=0
+  pw got WM_SETTINGCHANGE lp=other "Item\u00e9 1537" wp=0 send=0x1
+send WM_SETTINGCHANGE to pw by W wp=0 lp=ptr: ok=1 res=49 err=0
+  pw got WM_SETTINGCHANGE lp=other "Item\u00e9 1537" wp=0 send=0x1
+send WM_SETTINGCHANGE to pw by A wp=0 lp=ptr: ok=1 res=49 err=0
+  pa got WM_SETTINGCHANGE lp=other "Item\xe9 1537" wp=0 send=0x1
+send WM_SETTINGCHANGE to pa by W wp=0 lp=ptr: ok=1 res=49 err=0
+  pa got WM_SETTINGCHANGE lp=other "Item\xe9 1537" wp=0 send=0x1
+send WM_SETTINGCHANGE to pa by A wp=0 lp=ptr: ok=1 res=49 err=0
+post WM_SETTINGCHANGE to pw: r=0 err=1159
+  pw got WM_GETTEXT lp=other cap=20 before=~ wp=14 send=0x1
+send WM_GETTEXT to pw by W wp=14 lp=ptr: ok=1 res=10 err=0 out="Rply\u00e9 1537\0\u5a5a\u5a5a\u5a5a"
+  pw got WM_GETTEXT lp=other cap=20 before=~ wp=14 send=0x1
+send WM_GETTEXT to pw by A wp=14 lp=ptr: ok=1 res=10 err=0 out="Rply\xe9 1537\0ZZZ"
+  pa got WM_GETTEXT lp=other cap=40 before=~ wp=28 send=0x1
+send WM_GETTEXT to pa by W wp=14 lp=ptr: ok=1 res=10 err=0 out="Rply\u00e9 1537\0\u5a5a\u5a5a\u5a5a"
+  pa got WM_GETTEXT lp=other cap=20 before=~ wp=14 send=0x1
+send WM_GETTEXT to pa by A wp=14 lp=ptr: ok=1 res=10 err=0 out="Rply\xe9 1537\0ZZZ"
+post WM_GETTEXT to pw: r=0 err=1159
+  pw got WM_GETTEXTLENGTH lp=0 wp=0 send=0x1
+send WM_GETTEXTLENGTH to pw by W wp=0 lp=0: ok=1 res=10 err=0
+  pw got WM_GETTEXTLENGTH lp=0 wp=0 send=0x1
+  pw got WM_GETTEXT lp=other cap=11 before=~ wp=b send=0x1
+send WM_GETTEXTLENGTH to pw by A wp=0 lp=0: ok=1 res=10 err=0
+  pa got WM_GETTEXTLENGTH lp=0 wp=0 send=0x1
+  pa got WM_GETTEXT lp=other cap=11 before=~ wp=b send=0x1
+send WM_GETTEXTLENGTH to pa by W wp=0 lp=0: ok=1 res=10 err=0
+  pa got WM_GETTEXTLENGTH lp=0 wp=0 send=0x1
+send WM_GETTEXTLENGTH to pa by A wp=0 lp=0: ok=1 res=10 err=0
+post WM_GETTEXTLENGTH to pw: r=0 err=1159
+  pw got LB_GETTEXTLEN lp=0 wp=0 send=0x1
+  pw got LB_GETTEXT lp=other cap=11 before=~ wp=0 send=0x1
+send LB_GETTEXT to pw by W wp=0 lp=ptr: ok=1 res=10 err=0 out="Rply\u00e9 1537\0\u5a5a\u5a5a\u5a5a"
+  pw got LB_GETTEXTLEN lp=0 wp=0 send=0x1
+  pw got LB_GETTEXT lp=other cap=11 before=~ wp=0 send=0x1
+  pw got LB_GETTEXT lp=other cap=11 before=~ wp=0 send=0x1
+send LB_GETTEXT to pw by A wp=0 lp=ptr: ok=1 res=10 err=0 out="Rply\xe9 1537\0ZZZ"
+  pa got LB_GETTEXTLEN lp=0 wp=0 send=0x1
+  pa got LB_GETTEXT lp=other cap=11 before=~ wp=0 send=0x1
+  pa got LB_GETTEXT lp=other cap=11 before=~ wp=0 send=0x1
+send LB_GETTEXT to pa by W wp=0 lp=ptr: ok=1 res=10 err=0 out="Rply\u00e9 1537\0\u5a5a\u5a5a\u5a5a"
+  pa got LB_GETTEXTLEN lp=0 wp=0 send=0x1
+  pa got LB_GETTEXT lp=other cap=11 before=~ wp=0 send=0x1
+send LB_GETTEXT to pa by A wp=0 lp=ptr: ok=1 res=10 err=0 out="Rply\xe9 1537\0ZZZ"
+post LB_GETTEXT to pw: r=0 err=1159
+  pw got LB_GETTEXTLEN lp=0 wp=0 send=0x1
+send LB_GETTEXTLEN to pw by W wp=0 lp=0: ok=1 res=10 err=0
+  pw got LB_GETTEXTLEN lp=0 wp=0 send=0x1
+  pw got LB_GETTEXT lp=other cap=11 before=~ wp=0 send=0x1
+send LB_GETTEXTLEN to pw by A wp=0 lp=0: ok=1 res=10 err=0
+  pa got LB_GETTEXTLEN lp=0 wp=0 send=0x1
+  pa got LB_GETTEXT lp=other cap=11 before=~ wp=0 send=0x1
+send LB_GETTEXTLEN to pa by W wp=0 lp=0: ok=1 res=10 err=0
+  pa got LB_GETTEXTLEN lp=0 wp=0 send=0x1
+send LB_GETTEXTLEN to pa by A wp=0 lp=0: ok=1 res=10 err=0
+post LB_GETTEXTLEN to pw: r=0 err=1159
+  pw got CB_GETLBTEXTLEN lp=0 wp=0 send=0x1
+  pw got CB_GETLBTEXT lp=other cap=11 before=~ wp=0 send=0x1
+send CB_GETLBTEXT to pw by W wp=0 lp=ptr: ok=1 res=10 err=0 out="Rply\u00e9 1537\0\u5a5a\u5a5a\u5a5a"
+  pw got CB_GETLBTEXTLEN lp=0 wp=0 send=0x1
+  pw got CB_GETLBTEXT lp=other cap=11 before=~ wp=0 send=0x1
+  pw got CB_GETLBTEXT lp=other cap=11 before=~ wp=0 send=0x1
+send CB_GETLBTEXT to pw by A wp=0 lp=ptr: ok=1 res=10 err=0 out="Rply\xe9 1537\0ZZZ"
+  pa got CB_GETLBTEXTLEN lp=0 wp=0 send=0x1
+  pa got CB_GETLBTEXT lp=other cap=11 before=~ wp=0 send=0x1
+  pa got CB_GETLBTEXT lp=other cap=11 before=~ wp=0 send=0x1
+send CB_GETLBTEXT to pa by W wp=0 lp=ptr: ok=1 res=10 err=0 out="Rply\u00e9 1537\0\u5a5a\u5a5a\u5a5a"
+  pa got CB_GETLBTEXTLEN lp=0 wp=0 send=0x1
+  pa got CB_GETLBTEXT lp=other cap=11 before=~ wp=0 send=0x1
+send CB_GETLBTEXT to pa by A wp=0 lp=ptr: ok=1 res=10 err=0 out="Rply\xe9 1537\0ZZZ"
+post CB_GETLBTEXT to pw: r=0 err=1159
+  pw got CB_GETLBTEXTLEN lp=0 wp=0 send=0x1
+send CB_GETLBTEXTLEN to pw by W wp=0 lp=0: ok=1 res=10 err=0
+  pw got CB_GETLBTEXTLEN lp=0 wp=0 send=0x1
+  pw got CB_GETLBTEXT lp=other cap=11 before=~ wp=0 send=0x1
+send CB_GETLBTEXTLEN to pw by A wp=0 lp=0: ok=1 res=10 err=0
+  pa got CB_GETLBTEXTLEN lp=0 wp=0 send=0x1
+  pa got CB_GETLBTEXT lp=other cap=11 before=~ wp=0 send=0x1
+send CB_GETLBTEXTLEN to pa by W wp=0 lp=0: ok=1 res=10 err=0
+  pa got CB_GETLBTEXTLEN lp=0 wp=0 send=0x1
+send CB_GETLBTEXTLEN to pa by A wp=0 lp=0: ok=1 res=10 err=0
+post CB_GETLBTEXTLEN to pw: r=0 err=1159
+  pw got EM_GETLINE lp=other cap=20 before="\u0014\u796c\u20e9\u3531" wp=0 send=0x1
+send EM_GETLINE to pw by W wp=0 lp=ptr: ok=1 res=10 err=0 out="Rply\u00e9 1537\0\u5a5a\u5a5a\u5a5a"
+  pw got EM_GETLINE lp=other cap=20 before="\u0014ply" wp=0 send=0x1
+send EM_GETLINE to pw by A wp=0 lp=ptr: ok=1 res=10 err=0 out="Rply\xe9 1537\0ZZZ"
+  pa got EM_GETLINE lp=other cap=20 before="\x14\0p\0" wp=0 send=0x1
+send EM_GETLINE to pa by W wp=0 lp=ptr: ok=1 res=10 err=0 out="Rply\u00e9 1537\0\u5a5a\u5a5a\u5a5a"
+  pa got EM_GETLINE lp=other cap=20 before="\x14\0ly" wp=0 send=0x1
+send EM_GETLINE to pa by A wp=0 lp=ptr: ok=1 res=10 err=0 out="Rply\xe9 1537\0ZZZ"
+post EM_GETLINE to pw: r=0 err=1159
+  pw got WM_ASKCBFORMATNAME lp=other cap=20 before=~ wp=14 send=0x1
+send WM_ASKCBFORMATNAME to pw by W wp=14 lp=ptr: ok=1 res=10 err=0 out="Rply\u00e9 1537\0\u5a5a\u5a5a\u5a5a"
+  pw got WM_ASKCBFORMATNAME lp=other cap=20 before=~ wp=14 send=0x1
+send WM_ASKCBFORMATNAME to pw by A wp=14 lp=ptr: ok=1 res=10 err=0 out="Rply\xe9 1537\0ZZZ"
+  pa got WM_ASKCBFORMATNAME lp=other cap=20 before=~ wp=14 send=0x1
+send WM_ASKCBFORMATNAME to pa by W wp=14 lp=ptr: ok=1 res=10 err=0 out="Rply\u00e9 1537\0\u5a5a\u5a5a\u5a5a"
+  pa got WM_ASKCBFORMATNAME lp=other cap=20 before=~ wp=14 send=0x1
+send WM_ASKCBFORMATNAME to pa by A wp=14 lp=ptr: ok=1 res=10 err=0 out="Rply\xe9 1537\0ZZZ"
+post WM_ASKCBFORMATNAME to pw: r=0 err=1159
+  pw got LB_GETITEMRECT lp=other [11110000 11110001 11110002 11110003 ~ 00007ff6 ~ 00007ffe 00000058 00000000 ~ 00007ffe ffffffff ffffffff ~ 00007ffe] wp=0 send=0x1
+send LB_GETITEMRECT to pw by W wp=0 lp=ptr: ok=1 res=119 err=0 after=[5a5a0000 5a5a0001 5a5a0002 5a5a0003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+  pw got LB_GETITEMRECT lp=other [11110000 11110001 11110002 11110003 ~ 00007ff6 ~ 00007ffe 00000058 00000000 ~ 00007ffe ffffffff ffffffff ~ 00007ffe] wp=0 send=0x1
+send LB_GETITEMRECT to pw by A wp=0 lp=ptr: ok=1 res=119 err=0 after=[5a5a0000 5a5a0001 5a5a0002 5a5a0003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+  pa got LB_GETITEMRECT lp=other [11110000 11110001 11110002 11110003 ~ 00007ff6 ~ 00007ffe 00000058 00000000 ~ 00007ffe ffffffff ffffffff ~ 00007ffe] wp=0 send=0x1
+send LB_GETITEMRECT to pa by W wp=0 lp=ptr: ok=1 res=119 err=0 after=[5a5a0000 5a5a0001 5a5a0002 5a5a0003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+  pa got LB_GETITEMRECT lp=other [11110000 11110001 11110002 11110003 ~ 00007ff6 ~ 00007ffe 00000058 00000000 ~ 00007ffe ffffffff ffffffff ~ 00007ffe] wp=0 send=0x1
+send LB_GETITEMRECT to pa by A wp=0 lp=ptr: ok=1 res=119 err=0 after=[5a5a0000 5a5a0001 5a5a0002 5a5a0003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+post LB_GETITEMRECT to pw: r=0 err=1159
+  pw got LB_GETSELITEMS lp=other [~ ~ 00003733 ~ ~ 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000] wp=4 send=0x1
+send LB_GETSELITEMS to pw by W wp=4 lp=ptr: ok=1 res=119 err=0 after=[~ ~ 00003733 ~ 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+  pw got LB_GETSELITEMS lp=other [~ ~ 00003733 ~ ~ 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000] wp=4 send=0x1
+send LB_GETSELITEMS to pw by A wp=4 lp=ptr: ok=1 res=119 err=0 after=[~ ~ 00003733 ~ 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+  pa got LB_GETSELITEMS lp=other [~ ~ 00003733 ~ ~ 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000] wp=4 send=0x1
+send LB_GETSELITEMS to pa by W wp=4 lp=ptr: ok=1 res=119 err=0 after=[~ ~ 00003733 ~ 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+  pa got LB_GETSELITEMS lp=other [~ ~ 00003733 ~ ~ 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000] wp=4 send=0x1
+send LB_GETSELITEMS to pa by A wp=4 lp=ptr: ok=1 res=119 err=0 after=[~ ~ 00003733 ~ 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+post LB_GETSELITEMS to pw: r=0 err=1159
+  pw got LB_SETTABSTOPS lp=other [00000028 00000050 00000058 00000000 ~ 00007ffe ffffffff ffffffff ~ 00007ffe ~ 00007ffe 00000001 00000000 00000001 00000000] wp=2 send=0x1
+send LB_SETTABSTOPS to pw by W wp=2 lp=ptr: ok=1 res=119 err=0 after=[00000028 00000050 11110002 11110003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+  pw got LB_SETTABSTOPS lp=other [00000028 00000050 00000058 00000000 ~ 00007ffe ffffffff ffffffff ~ 00007ffe ~ 00007ffe 00000001 00000000 00000001 00000000] wp=2 send=0x1
+send LB_SETTABSTOPS to pw by A wp=2 lp=ptr: ok=1 res=119 err=0 after=[00000028 00000050 11110002 11110003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+  pa got LB_SETTABSTOPS lp=other [00000028 00000050 00000058 00000000 ~ 00007ffe ffffffff ffffffff ~ 00007ffe ~ 00007ffe 00000001 00000000 00000001 00000000] wp=2 send=0x1
+send LB_SETTABSTOPS to pa by W wp=2 lp=ptr: ok=1 res=119 err=0 after=[00000028 00000050 11110002 11110003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+  pa got LB_SETTABSTOPS lp=other [00000028 00000050 00000058 00000000 ~ 00007ffe ffffffff ffffffff ~ 00007ffe ~ 00007ffe 00000001 00000000 00000001 00000000] wp=2 send=0x1
+send LB_SETTABSTOPS to pa by A wp=2 lp=ptr: ok=1 res=119 err=0 after=[00000028 00000050 11110002 11110003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+post LB_SETTABSTOPS to pw: r=0 err=1159
+  pw got CB_GETDROPPEDCONTROLRECT lp=other [00000028 00000000 00000022 00000000 ~ 00008ece ~ 00007ffe ~ 00007ffe 00000070 00000000 ~ 000000d6 ~ 000000d6] wp=0 send=0x1
+send CB_GETDROPPEDCONTROLRECT to pw by W wp=0 lp=ptr: ok=1 res=119 err=0 after=[00000028 00000000 00000022 00000000 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+  pw got CB_GETDROPPEDCONTROLRECT lp=other [00000028 00000000 00000022 00000000 ~ 00008ece ~ 00007ffe ~ 00007ffe 00000070 00000000 ~ 000000d6 ~ 000000d6] wp=0 send=0x1
+send CB_GETDROPPEDCONTROLRECT to pw by A wp=0 lp=ptr: ok=1 res=119 err=0 after=[00000028 00000000 00000022 00000000 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+  pa got CB_GETDROPPEDCONTROLRECT lp=other [00000028 00000000 00000022 00000000 ~ 00008ece ~ 00007ffe ~ 00007ffe 00000070 00000000 ~ 000000d6 ~ 000000d6] wp=0 send=0x1
+send CB_GETDROPPEDCONTROLRECT to pa by W wp=0 lp=ptr: ok=1 res=119 err=0 after=[00000028 00000000 00000022 00000000 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+  pa got CB_GETDROPPEDCONTROLRECT lp=other [00000028 00000000 00000022 00000000 ~ 00008ece ~ 00007ffe ~ 00007ffe 00000070 00000000 ~ 000000d6 ~ 000000d6] wp=0 send=0x1
+send CB_GETDROPPEDCONTROLRECT to pa by A wp=0 lp=ptr: ok=1 res=119 err=0 after=[00000028 00000000 00000022 00000000 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+post CB_GETDROPPEDCONTROLRECT to pw: r=0 err=1159
+  pw got EM_GETRECT lp=other [00000028 00000000 00000022 00000000 ~ 00008ece ~ 00007ffe ~ 00007ffe 00000070 00000000 ~ 000000d6 ~ 000000d6] wp=0 send=0x1
+send EM_GETRECT to pw by W wp=0 lp=ptr: ok=1 res=119 err=0 after=[00000028 00000000 00000022 00000000 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+  pw got EM_GETRECT lp=other [00000028 00000000 00000022 00000000 ~ 00008ece ~ 00007ffe ~ 00007ffe 00000070 00000000 ~ 000000d6 ~ 000000d6] wp=0 send=0x1
+send EM_GETRECT to pw by A wp=0 lp=ptr: ok=1 res=119 err=0 after=[00000028 00000000 00000022 00000000 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+  pa got EM_GETRECT lp=other [00000028 00000000 00000022 00000000 ~ 00008ece ~ 00007ffe ~ 00007ffe 00000070 00000000 ~ 000000d6 ~ 000000d6] wp=0 send=0x1
+send EM_GETRECT to pa by W wp=0 lp=ptr: ok=1 res=119 err=0 after=[00000028 00000000 00000022 00000000 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+  pa got EM_GETRECT lp=other [00000028 00000000 00000022 00000000 ~ 00008ece ~ 00007ffe ~ 00007ffe 00000070 00000000 ~ 000000d6 ~ 000000d6] wp=0 send=0x1
+send EM_GETRECT to pa by A wp=0 lp=ptr: ok=1 res=119 err=0 after=[00000028 00000000 00000022 00000000 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+post EM_GETRECT to pw: r=0 err=1159
+  pw got EM_SETRECT lp=other [00000003 00000004 00000096 0000005a ~ 00007ff6 ~ 00007ffe 00000058 00000000 ~ 00007ffe ffffffff ffffffff ~ 00007ffe] wp=0 send=0x1
+send EM_SETRECT to pw by W wp=0 lp=ptr: ok=1 res=119 err=0 after=[5a5a0000 5a5a0001 5a5a0002 5a5a0003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+  pw got EM_SETRECT lp=other [00000003 00000004 00000096 0000005a ~ 00007ff6 ~ 00007ffe 00000058 00000000 ~ 00007ffe ffffffff ffffffff ~ 00007ffe] wp=0 send=0x1
+send EM_SETRECT to pw by A wp=0 lp=ptr: ok=1 res=119 err=0 after=[5a5a0000 5a5a0001 5a5a0002 5a5a0003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+  pa got EM_SETRECT lp=other [00000003 00000004 00000096 0000005a ~ 00007ff6 ~ 00007ffe 00000058 00000000 ~ 00007ffe ffffffff ffffffff ~ 00007ffe] wp=0 send=0x1
+send EM_SETRECT to pa by W wp=0 lp=ptr: ok=1 res=119 err=0 after=[5a5a0000 5a5a0001 5a5a0002 5a5a0003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+  pa got EM_SETRECT lp=other [00000003 00000004 00000096 0000005a ~ 00007ff6 ~ 00007ffe 00000058 00000000 ~ 00007ffe ffffffff ffffffff ~ 00007ffe] wp=0 send=0x1
+send EM_SETRECT to pa by A wp=0 lp=ptr: ok=1 res=119 err=0 after=[5a5a0000 5a5a0001 5a5a0002 5a5a0003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+post EM_SETRECT to pw: r=0 err=1159
+  pw got EM_SETRECTNP lp=other [00000003 00000004 00000096 0000005a ~ 00007ff6 ~ 00007ffe 00000058 00000000 ~ 00007ffe ffffffff ffffffff ~ 00007ffe] wp=0 send=0x1
+send EM_SETRECTNP to pw by W wp=0 lp=ptr: ok=1 res=119 err=0 after=[5a5a0000 5a5a0001 5a5a0002 5a5a0003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+  pw got EM_SETRECTNP lp=other [00000003 00000004 00000096 0000005a ~ 00007ff6 ~ 00007ffe 00000058 00000000 ~ 00007ffe ffffffff ffffffff ~ 00007ffe] wp=0 send=0x1
+send EM_SETRECTNP to pw by A wp=0 lp=ptr: ok=1 res=119 err=0 after=[5a5a0000 5a5a0001 5a5a0002 5a5a0003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+  pa got EM_SETRECTNP lp=other [00000003 00000004 00000096 0000005a ~ 00007ff6 ~ 00007ffe 00000058 00000000 ~ 00007ffe ffffffff ffffffff ~ 00007ffe] wp=0 send=0x1
+send EM_SETRECTNP to pa by W wp=0 lp=ptr: ok=1 res=119 err=0 after=[5a5a0000 5a5a0001 5a5a0002 5a5a0003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+  pa got EM_SETRECTNP lp=other [00000003 00000004 00000096 0000005a ~ 00007ff6 ~ 00007ffe 00000058 00000000 ~ 00007ffe ffffffff ffffffff ~ 00007ffe] wp=0 send=0x1
+send EM_SETRECTNP to pa by A wp=0 lp=ptr: ok=1 res=119 err=0 after=[5a5a0000 5a5a0001 5a5a0002 5a5a0003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+post EM_SETRECTNP to pw: r=0 err=1159
+  pw got EM_SETTABSTOPS lp=other [00000028 00000050 00000058 00000000 ~ 00007ffe ffffffff ffffffff ~ 00007ffe ~ 00007ffe 00000001 00000000 00000001 00000000] wp=2 send=0x1
+send EM_SETTABSTOPS to pw by W wp=2 lp=ptr: ok=1 res=119 err=0 after=[00000028 00000050 11110002 11110003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+  pw got EM_SETTABSTOPS lp=other [00000028 00000050 00000058 00000000 ~ 00007ffe ffffffff ffffffff ~ 00007ffe ~ 00007ffe 00000001 00000000 00000001 00000000] wp=2 send=0x1
+send EM_SETTABSTOPS to pw by A wp=2 lp=ptr: ok=1 res=119 err=0 after=[00000028 00000050 11110002 11110003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+  pa got EM_SETTABSTOPS lp=other [00000028 00000050 00000058 00000000 ~ 00007ffe ffffffff ffffffff ~ 00007ffe ~ 00007ffe 00000001 00000000 00000001 00000000] wp=2 send=0x1
+send EM_SETTABSTOPS to pa by W wp=2 lp=ptr: ok=1 res=119 err=0 after=[00000028 00000050 11110002 11110003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+  pa got EM_SETTABSTOPS lp=other [00000028 00000050 00000058 00000000 ~ 00007ffe ffffffff ffffffff ~ 00007ffe ~ 00007ffe 00000001 00000000 00000001 00000000] wp=2 send=0x1
+send EM_SETTABSTOPS to pa by A wp=2 lp=ptr: ok=1 res=119 err=0 after=[00000028 00000050 11110002 11110003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+post EM_SETTABSTOPS to pw: r=0 err=1159
+  pw got SBM_GETSCROLLINFO lp=other [0000001c 00000017 11110002 11110003 11110004 11110005 11110006 00000000 ~ 00007ff6 ~ 00007ffe 00000058 00000000 ~ 00007ffe] wp=0 send=0x1
+send SBM_GETSCROLLINFO to pw by W wp=0 lp=ptr: ok=1 res=119 err=0 after=[5a5a0000 5a5a0001 5a5a0002 5a5a0003 5a5a0004 5a5a0005 5a5a0006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+  pw got SBM_GETSCROLLINFO lp=other [0000001c 00000017 11110002 11110003 11110004 11110005 11110006 00000000 ~ 00007ff6 ~ 00007ffe 00000058 00000000 ~ 00007ffe] wp=0 send=0x1
+send SBM_GETSCROLLINFO to pw by A wp=0 lp=ptr: ok=1 res=119 err=0 after=[5a5a0000 5a5a0001 5a5a0002 5a5a0003 5a5a0004 5a5a0005 5a5a0006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+  pa got SBM_GETSCROLLINFO lp=other [0000001c 00000017 11110002 11110003 11110004 11110005 11110006 00000000 ~ 00007ff6 ~ 00007ffe 00000058 00000000 ~ 00007ffe] wp=0 send=0x1
+send SBM_GETSCROLLINFO to pa by W wp=0 lp=ptr: ok=1 res=119 err=0 after=[5a5a0000 5a5a0001 5a5a0002 5a5a0003 5a5a0004 5a5a0005 5a5a0006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+  pa got SBM_GETSCROLLINFO lp=other [0000001c 00000017 11110002 11110003 11110004 11110005 11110006 00000000 ~ 00007ff6 ~ 00007ffe 00000058 00000000 ~ 00007ffe] wp=0 send=0x1
+send SBM_GETSCROLLINFO to pa by A wp=0 lp=ptr: ok=1 res=119 err=0 after=[5a5a0000 5a5a0001 5a5a0002 5a5a0003 5a5a0004 5a5a0005 5a5a0006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+post SBM_GETSCROLLINFO to pw: r=0 err=1159
+  pw got SBM_SETSCROLLINFO lp=other [0000001c 00000017 00000000 00000032 0000000a 00000007 11110006 00000000 ~ 00007ff6 ~ 00007ffe 00000058 00000000 ~ 00007ffe] wp=1 send=0x1
+send SBM_SETSCROLLINFO to pw by W wp=1 lp=ptr: ok=1 res=119 err=0 after=[5a5a0000 5a5a0001 5a5a0002 5a5a0003 5a5a0004 5a5a0005 5a5a0006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+  pw got SBM_SETSCROLLINFO lp=other [0000001c 00000017 00000000 00000032 0000000a 00000007 11110006 00000000 ~ 00007ff6 ~ 00007ffe 00000058 00000000 ~ 00007ffe] wp=1 send=0x1
+send SBM_SETSCROLLINFO to pw by A wp=1 lp=ptr: ok=1 res=119 err=0 after=[5a5a0000 5a5a0001 5a5a0002 5a5a0003 5a5a0004 5a5a0005 5a5a0006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+  pa got SBM_SETSCROLLINFO lp=other [0000001c 00000017 00000000 00000032 0000000a 00000007 11110006 00000000 ~ 00007ff6 ~ 00007ffe 00000058 00000000 ~ 00007ffe] wp=1 send=0x1
+send SBM_SETSCROLLINFO to pa by W wp=1 lp=ptr: ok=1 res=119 err=0 after=[5a5a0000 5a5a0001 5a5a0002 5a5a0003 5a5a0004 5a5a0005 5a5a0006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+  pa got SBM_SETSCROLLINFO lp=other [0000001c 00000017 00000000 00000032 0000000a 00000007 11110006 00000000 ~ 00007ff6 ~ 00007ffe 00000058 00000000 ~ 00007ffe] wp=1 send=0x1
+send SBM_SETSCROLLINFO to pa by A wp=1 lp=ptr: ok=1 res=119 err=0 after=[5a5a0000 5a5a0001 5a5a0002 5a5a0003 5a5a0004 5a5a0005 5a5a0006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+post SBM_SETSCROLLINFO to pw: r=0 err=1159
+  pw got WM_GETMINMAXINFO lp=other [11110000 11110001 11110002 11110003 11110004 11110005 11110006 11110007 11110008 11110009 ~ 00007ff6 ~ 00007ffe ~ 00007ffe] wp=0 send=0x1
+send WM_GETMINMAXINFO to pw by W wp=0 lp=ptr: ok=1 res=119 err=0 after=[5a5a0000 5a5a0001 5a5a0002 5a5a0003 5a5a0004 5a5a0005 5a5a0006 5a5a0007 5a5a0008 5a5a0009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+  pw got WM_GETMINMAXINFO lp=other [11110000 11110001 11110002 11110003 11110004 11110005 11110006 11110007 11110008 11110009 ~ 00007ff6 ~ 00007ffe ~ 00007ffe] wp=0 send=0x1
+send WM_GETMINMAXINFO to pw by A wp=0 lp=ptr: ok=1 res=119 err=0 after=[5a5a0000 5a5a0001 5a5a0002 5a5a0003 5a5a0004 5a5a0005 5a5a0006 5a5a0007 5a5a0008 5a5a0009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+  pa got WM_GETMINMAXINFO lp=other [11110000 11110001 11110002 11110003 11110004 11110005 11110006 11110007 11110008 11110009 ~ 00007ff6 ~ 00007ffe ~ 00007ffe] wp=0 send=0x1
+send WM_GETMINMAXINFO to pa by W wp=0 lp=ptr: ok=1 res=119 err=0 after=[5a5a0000 5a5a0001 5a5a0002 5a5a0003 5a5a0004 5a5a0005 5a5a0006 5a5a0007 5a5a0008 5a5a0009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+  pa got WM_GETMINMAXINFO lp=other [11110000 11110001 11110002 11110003 11110004 11110005 11110006 11110007 11110008 11110009 ~ 00007ff6 ~ 00007ffe ~ 00007ffe] wp=0 send=0x1
+send WM_GETMINMAXINFO to pa by A wp=0 lp=ptr: ok=1 res=119 err=0 after=[5a5a0000 5a5a0001 5a5a0002 5a5a0003 5a5a0004 5a5a0005 5a5a0006 5a5a0007 5a5a0008 5a5a0009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+post WM_GETMINMAXINFO to pw: r=0 err=1159
+  pw got WM_WINDOWPOSCHANGING lp=other [11110000 11110001 11110002 11110003 11110004 11110005 11110006 11110007 11110008 00000000 ~ 00007ff6 ~ 00007ffe ~ 00007ffe] wp=0 send=0x1
+send WM_WINDOWPOSCHANGING to pw by W wp=0 lp=ptr: ok=1 res=119 err=0 after=[5a5a0000 5a5a0001 5a5a0002 5a5a0003 5a5a0004 5a5a0005 5a5a0006 5a5a0007 5a5a0008 00000000 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+  pw got WM_WINDOWPOSCHANGING lp=other [11110000 11110001 11110002 11110003 11110004 11110005 11110006 11110007 11110008 00000000 ~ 00007ff6 ~ 00007ffe ~ 00007ffe] wp=0 send=0x1
+send WM_WINDOWPOSCHANGING to pw by A wp=0 lp=ptr: ok=1 res=119 err=0 after=[5a5a0000 5a5a0001 5a5a0002 5a5a0003 5a5a0004 5a5a0005 5a5a0006 5a5a0007 5a5a0008 00000000 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+  pa got WM_WINDOWPOSCHANGING lp=other [11110000 11110001 11110002 11110003 11110004 11110005 11110006 11110007 11110008 00000000 ~ 00007ff6 ~ 00007ffe ~ 00007ffe] wp=0 send=0x1
+send WM_WINDOWPOSCHANGING to pa by W wp=0 lp=ptr: ok=1 res=119 err=0 after=[5a5a0000 5a5a0001 5a5a0002 5a5a0003 5a5a0004 5a5a0005 5a5a0006 5a5a0007 5a5a0008 00000000 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+  pa got WM_WINDOWPOSCHANGING lp=other [11110000 11110001 11110002 11110003 11110004 11110005 11110006 11110007 11110008 00000000 ~ 00007ff6 ~ 00007ffe ~ 00007ffe] wp=0 send=0x1
+send WM_WINDOWPOSCHANGING to pa by A wp=0 lp=ptr: ok=1 res=119 err=0 after=[5a5a0000 5a5a0001 5a5a0002 5a5a0003 5a5a0004 5a5a0005 5a5a0006 5a5a0007 5a5a0008 00000000 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+post WM_WINDOWPOSCHANGING to pw: r=0 err=1159
+  pw got WM_WINDOWPOSCHANGED lp=other [11110000 11110001 11110002 11110003 11110004 11110005 11110006 11110007 11110008 00000000 ~ 00007ff6 ~ 00007ffe ~ 00007ffe] wp=0 send=0x1
+send WM_WINDOWPOSCHANGED to pw by W wp=0 lp=ptr: ok=1 res=119 err=0 after=[11110000 11110001 11110002 11110003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+  pw got WM_WINDOWPOSCHANGED lp=other [11110000 11110001 11110002 11110003 11110004 11110005 11110006 11110007 11110008 00000000 ~ 00007ff6 ~ 00007ffe ~ 00007ffe] wp=0 send=0x1
+send WM_WINDOWPOSCHANGED to pw by A wp=0 lp=ptr: ok=1 res=119 err=0 after=[11110000 11110001 11110002 11110003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+  pa got WM_WINDOWPOSCHANGED lp=other [11110000 11110001 11110002 11110003 11110004 11110005 11110006 11110007 11110008 00000000 ~ 00007ff6 ~ 00007ffe ~ 00007ffe] wp=0 send=0x1
+send WM_WINDOWPOSCHANGED to pa by W wp=0 lp=ptr: ok=1 res=119 err=0 after=[11110000 11110001 11110002 11110003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+  pa got WM_WINDOWPOSCHANGED lp=other [11110000 11110001 11110002 11110003 11110004 11110005 11110006 11110007 11110008 00000000 ~ 00007ff6 ~ 00007ffe ~ 00007ffe] wp=0 send=0x1
+send WM_WINDOWPOSCHANGED to pa by A wp=0 lp=ptr: ok=1 res=119 err=0 after=[11110000 11110001 11110002 11110003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+post WM_WINDOWPOSCHANGED to pw: r=0 err=1159
+  pw got WM_NCCALCSIZE lp=other [11110000 11110001 11110002 11110003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b ~ 000000d6 5a5a0000 5a5a0001] pos=[22220000 22220001 22220002 22220003 22220004 22220005 22220006 22220007 22220008 00000000] wp=1 send=0x1
+send WM_NCCALCSIZE to pw by W wp=1 lp=ptr: ok=1 res=119 err=0 after=[5a5a0000 5a5a0001 5a5a0002 5a5a0003 5a5a0004 5a5a0005 5a5a0006 5a5a0007 5a5a0008 5a5a0009 5a5a000a 5a5a000b ~ 00000215 1111000e 1111000f] pos=[5a5a0000 5a5a0001 5a5a0002]
+  pw got WM_NCCALCSIZE lp=other [11110000 11110001 11110002 11110003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b ~ 000000d6 5a5a0000 5a5a0001] pos=[22220000 22220001 22220002 22220003 22220004 22220005 22220006 22220007 22220008 00000000] wp=1 send=0x1
+send WM_NCCALCSIZE to pw by A wp=1 lp=ptr: ok=1 res=119 err=0 after=[5a5a0000 5a5a0001 5a5a0002 5a5a0003 5a5a0004 5a5a0005 5a5a0006 5a5a0007 5a5a0008 5a5a0009 5a5a000a 5a5a000b ~ 00000215 1111000e 1111000f] pos=[5a5a0000 5a5a0001 5a5a0002]
+  pa got WM_NCCALCSIZE lp=other [11110000 11110001 11110002 11110003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b ~ 000000d6 5a5a0000 5a5a0001] pos=[22220000 22220001 22220002 22220003 22220004 22220005 22220006 22220007 22220008 00000000] wp=1 send=0x1
+send WM_NCCALCSIZE to pa by W wp=1 lp=ptr: ok=1 res=119 err=0 after=[5a5a0000 5a5a0001 5a5a0002 5a5a0003 5a5a0004 5a5a0005 5a5a0006 5a5a0007 5a5a0008 5a5a0009 5a5a000a 5a5a000b ~ 00000215 1111000e 1111000f] pos=[5a5a0000 5a5a0001 5a5a0002]
+  pa got WM_NCCALCSIZE lp=other [11110000 11110001 11110002 11110003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b ~ 000000d6 5a5a0000 5a5a0001] pos=[22220000 22220001 22220002 22220003 22220004 22220005 22220006 22220007 22220008 00000000] wp=1 send=0x1
+send WM_NCCALCSIZE to pa by A wp=1 lp=ptr: ok=1 res=119 err=0 after=[5a5a0000 5a5a0001 5a5a0002 5a5a0003 5a5a0004 5a5a0005 5a5a0006 5a5a0007 5a5a0008 5a5a0009 5a5a000a 5a5a000b ~ 00000215 1111000e 1111000f] pos=[5a5a0000 5a5a0001 5a5a0002]
+post WM_NCCALCSIZE to pw: r=0 err=1159
+  pw got WM_STYLECHANGING lp=other [11110000 11110001 ~ 00007ff6 ~ 00007ffe ~ 00007ffe ffffffff ffffffff ~ 00007ffe ~ 00007ffe 00000001 00000000] wp=fffffffffffffff0 send=0x1
+send WM_STYLECHANGING to pw by W wp=fffffffffffffff0 lp=ptr: ok=1 res=119 err=0 after=[5a5a0000 5a5a0001 11110002 11110003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+  pw got WM_STYLECHANGING lp=other [11110000 11110001 ~ 00007ff6 ~ 00007ffe ~ 00007ffe ffffffff ffffffff ~ 00007ffe ~ 00007ffe 00000001 00000000] wp=fffffffffffffff0 send=0x1
+send WM_STYLECHANGING to pw by A wp=fffffffffffffff0 lp=ptr: ok=1 res=119 err=0 after=[5a5a0000 5a5a0001 11110002 11110003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+  pa got WM_STYLECHANGING lp=other [11110000 11110001 ~ 00007ff6 ~ 00007ffe ~ 00007ffe ffffffff ffffffff ~ 00007ffe ~ 00007ffe 00000001 00000000] wp=fffffffffffffff0 send=0x1
+send WM_STYLECHANGING to pa by W wp=fffffffffffffff0 lp=ptr: ok=1 res=119 err=0 after=[5a5a0000 5a5a0001 11110002 11110003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+  pa got WM_STYLECHANGING lp=other [11110000 11110001 ~ 00007ff6 ~ 00007ffe ~ 00007ffe ffffffff ffffffff ~ 00007ffe ~ 00007ffe 00000001 00000000] wp=fffffffffffffff0 send=0x1
+send WM_STYLECHANGING to pa by A wp=fffffffffffffff0 lp=ptr: ok=1 res=119 err=0 after=[5a5a0000 5a5a0001 11110002 11110003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+post WM_STYLECHANGING to pw: r=0 err=1159
+  pw got WM_STYLECHANGED lp=other [11110000 11110001 ~ 00007ff6 ~ 00007ffe ~ 00007ffe ffffffff ffffffff ~ 00007ffe ~ 00007ffe 00000001 00000000] wp=fffffffffffffff0 send=0x1
+send WM_STYLECHANGED to pw by W wp=fffffffffffffff0 lp=ptr: ok=1 res=119 err=0 after=[11110000 11110001 11110002 11110003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+  pw got WM_STYLECHANGED lp=other [11110000 11110001 ~ 00007ff6 ~ 00007ffe ~ 00007ffe ffffffff ffffffff ~ 00007ffe ~ 00007ffe 00000001 00000000] wp=fffffffffffffff0 send=0x1
+send WM_STYLECHANGED to pw by A wp=fffffffffffffff0 lp=ptr: ok=1 res=119 err=0 after=[11110000 11110001 11110002 11110003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+  pa got WM_STYLECHANGED lp=other [11110000 11110001 ~ 00007ff6 ~ 00007ffe ~ 00007ffe ffffffff ffffffff ~ 00007ffe ~ 00007ffe 00000001 00000000] wp=fffffffffffffff0 send=0x1
+send WM_STYLECHANGED to pa by W wp=fffffffffffffff0 lp=ptr: ok=1 res=119 err=0 after=[11110000 11110001 11110002 11110003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+  pa got WM_STYLECHANGED lp=other [11110000 11110001 ~ 00007ff6 ~ 00007ffe ~ 00007ffe ffffffff ffffffff ~ 00007ffe ~ 00007ffe 00000001 00000000] wp=fffffffffffffff0 send=0x1
+send WM_STYLECHANGED to pa by A wp=fffffffffffffff0 lp=ptr: ok=1 res=119 err=0 after=[11110000 11110001 11110002 11110003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+post WM_STYLECHANGED to pw: r=0 err=1159
+  pw got WM_HELP lp=other [00000028 11110001 11110002 00000000 11110004 11110005 11110006 11110007 11110008 11110009 ~ 00007ffe ~ 00007ffe ffffffff ffffffff] wp=0 send=0x1
+send WM_HELP to pw by W wp=0 lp=ptr: ok=1 res=119 err=0 after=[00000028 11110001 11110002 11110003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+  pw got WM_HELP lp=other [00000028 11110001 11110002 00000000 11110004 11110005 11110006 11110007 11110008 11110009 ~ 00007ffe ~ 00007ffe ffffffff ffffffff] wp=0 send=0x1
+send WM_HELP to pw by A wp=0 lp=ptr: ok=1 res=119 err=0 after=[00000028 11110001 11110002 11110003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+  pa got WM_HELP lp=other [00000028 11110001 11110002 00000000 11110004 11110005 11110006 11110007 11110008 11110009 ~ 00007ffe ~ 00007ffe ffffffff ffffffff] wp=0 send=0x1
+send WM_HELP to pa by W wp=0 lp=ptr: ok=1 res=119 err=0 after=[00000028 11110001 11110002 11110003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+  pa got WM_HELP lp=other [00000028 11110001 11110002 00000000 11110004 11110005 11110006 11110007 11110008 11110009 ~ 00007ffe ~ 00007ffe ffffffff ffffffff] wp=0 send=0x1
+send WM_HELP to pa by A wp=0 lp=ptr: ok=1 res=119 err=0 after=[00000028 11110001 11110002 11110003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+post WM_HELP to pw: r=0 err=1159
+  pw got WM_COPYDATA lp=other [00001537 00000000 00000006 00000000 ~ 000000d6 ~ 00007ff6 ~ 00007ffe 00000058 00000000 ~ 0000006f ~ 00007ffe] data="hello" wp=0 send=0x1
+send WM_COPYDATA to pw by W wp=0 lp=ptr: ok=1 res=119 err=0 after=[00001537 00000000 00000006 11110003 ~ 00000215 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+  pw got WM_COPYDATA lp=other [00001537 00000000 00000006 00000000 ~ 000000d6 ~ 00007ff6 ~ 00007ffe 00000058 00000000 ~ 0000006f ~ 00007ffe] data="hello" wp=0 send=0x1
+send WM_COPYDATA to pw by A wp=0 lp=ptr: ok=1 res=119 err=0 after=[00001537 00000000 00000006 11110003 ~ 00000215 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+  pa got WM_COPYDATA lp=other [00001537 00000000 00000006 00000000 ~ 000000d6 ~ 00007ff6 ~ 00007ffe 00000058 00000000 ~ 0000006f ~ 00007ffe] data="hello" wp=0 send=0x1
+send WM_COPYDATA to pa by W wp=0 lp=ptr: ok=1 res=119 err=0 after=[00001537 00000000 00000006 11110003 ~ 00000215 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+  pa got WM_COPYDATA lp=other [00001537 00000000 00000006 00000000 ~ 000000d6 ~ 00007ff6 ~ 00007ffe 00000058 00000000 ~ 0000006f ~ 00007ffe] data="hello" wp=0 send=0x1
+send WM_COPYDATA to pa by A wp=0 lp=ptr: ok=1 res=119 err=0 after=[00001537 00000000 00000006 11110003 ~ 00000215 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+post WM_COPYDATA to pw: r=0 err=1159
+send WM_MDICREATE to pw by W wp=0 lp=ptr: ok=1 res=0 err=0 after=[~ 00000215 ~ 00000215 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+send WM_MDICREATE to pw by A wp=0 lp=ptr: ok=1 res=0 err=0 after=[~ 00000215 ~ 00000215 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+send WM_MDICREATE to pa by W wp=0 lp=ptr: ok=1 res=0 err=0 after=[~ 00000215 ~ 00000215 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+send WM_MDICREATE to pa by A wp=0 lp=ptr: ok=1 res=0 err=0 after=[~ 00000215 ~ 00000215 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+post WM_MDICREATE to pw: r=0 err=1159
+send WM_CREATE to pw by W wp=0 lp=ptr: ok=0 res=0 err=5 after=[11110000 11110001 11110002 11110003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d ~ 00000215]
+send WM_CREATE to pw by A wp=0 lp=ptr: ok=0 res=0 err=5 after=[11110000 11110001 11110002 11110003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d ~ 00000215]
+send WM_CREATE to pa by W wp=0 lp=ptr: ok=0 res=0 err=5 after=[11110000 11110001 11110002 11110003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d ~ 00000215]
+send WM_CREATE to pa by A wp=0 lp=ptr: ok=0 res=0 err=5 after=[11110000 11110001 11110002 11110003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d ~ 00000215]
+post WM_CREATE to pw: r=0 err=1159
+send WM_NCCREATE to pw by W wp=0 lp=ptr: ok=0 res=0 err=5 after=[11110000 11110001 11110002 11110003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d ~ 00000215]
+send WM_NCCREATE to pw by A wp=0 lp=ptr: ok=0 res=0 err=5 after=[11110000 11110001 11110002 11110003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d ~ 00000215]
+send WM_NCCREATE to pa by W wp=0 lp=ptr: ok=0 res=0 err=5 after=[11110000 11110001 11110002 11110003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d ~ 00000215]
+send WM_NCCREATE to pa by A wp=0 lp=ptr: ok=0 res=0 err=5 after=[11110000 11110001 11110002 11110003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d ~ 00000215]
+post WM_NCCREATE to pw: r=0 err=1159
+  pw got WM_DRAWITEM lp=other [11110000 11110001 11110002 11110003 11110004 00000000 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f] wp=0 send=0x1
+send WM_DRAWITEM to pw by W wp=0 lp=ptr: ok=1 res=119 err=0 after=[11110000 11110001 11110002 11110003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+  pw got WM_DRAWITEM lp=other [11110000 11110001 11110002 11110003 11110004 00000000 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f] wp=0 send=0x1
+send WM_DRAWITEM to pw by A wp=0 lp=ptr: ok=1 res=119 err=0 after=[11110000 11110001 11110002 11110003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+  pa got WM_DRAWITEM lp=other [11110000 11110001 11110002 11110003 11110004 00000000 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f] wp=0 send=0x1
+send WM_DRAWITEM to pa by W wp=0 lp=ptr: ok=1 res=119 err=0 after=[11110000 11110001 11110002 11110003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+  pa got WM_DRAWITEM lp=other [11110000 11110001 11110002 11110003 11110004 00000000 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f] wp=0 send=0x1
+send WM_DRAWITEM to pa by A wp=0 lp=ptr: ok=1 res=119 err=0 after=[11110000 11110001 11110002 11110003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+post WM_DRAWITEM to pw: r=0 err=1159
+  pw got WM_MEASUREITEM lp=other [11110000 11110001 11110002 11110003 11110004 00000000 11110006 11110007 ~ 00007ff6 ~ 00007ffe ~ 0000006f ~ 00007ffe] wp=0 send=0x1
+send WM_MEASUREITEM to pw by W wp=0 lp=ptr: ok=1 res=119 err=0 after=[5a5a0000 5a5a0001 5a5a0002 5a5a0003 5a5a0004 00000000 5a5a0006 5a5a0007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+  pw got WM_MEASUREITEM lp=other [11110000 11110001 11110002 11110003 11110004 00000000 11110006 11110007 ~ 00007ff6 ~ 00007ffe ~ 0000006f ~ 00007ffe] wp=0 send=0x1
+send WM_MEASUREITEM to pw by A wp=0 lp=ptr: ok=1 res=119 err=0 after=[5a5a0000 5a5a0001 5a5a0002 5a5a0003 5a5a0004 00000000 5a5a0006 5a5a0007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+  pa got WM_MEASUREITEM lp=other [11110000 11110001 11110002 11110003 11110004 00000000 11110006 11110007 ~ 00007ff6 ~ 00007ffe ~ 0000006f ~ 00007ffe] wp=0 send=0x1
+send WM_MEASUREITEM to pa by W wp=0 lp=ptr: ok=1 res=119 err=0 after=[5a5a0000 5a5a0001 5a5a0002 5a5a0003 5a5a0004 00000000 5a5a0006 5a5a0007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+  pa got WM_MEASUREITEM lp=other [11110000 11110001 11110002 11110003 11110004 00000000 11110006 11110007 ~ 00007ff6 ~ 00007ffe ~ 0000006f ~ 00007ffe] wp=0 send=0x1
+send WM_MEASUREITEM to pa by A wp=0 lp=ptr: ok=1 res=119 err=0 after=[5a5a0000 5a5a0001 5a5a0002 5a5a0003 5a5a0004 00000000 5a5a0006 5a5a0007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+post WM_MEASUREITEM to pw: r=0 err=1159
+  pw got WM_COMPAREITEM lp=other [11110000 11110001 11110002 11110003 11110004 00000000 11110006 11110007 11110008 00000000 1111000a 1111000b 1111000c 00000000 ~ 00007ff6] wp=0 send=0x1
+send WM_COMPAREITEM to pw by W wp=0 lp=ptr: ok=1 res=119 err=0 after=[11110000 11110001 11110002 11110003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+  pw got WM_COMPAREITEM lp=other [11110000 11110001 11110002 11110003 11110004 00000000 11110006 11110007 11110008 00000000 1111000a 1111000b 1111000c 00000000 ~ 00007ff6] wp=0 send=0x1
+send WM_COMPAREITEM to pw by A wp=0 lp=ptr: ok=1 res=119 err=0 after=[11110000 11110001 11110002 11110003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+  pa got WM_COMPAREITEM lp=other [11110000 11110001 11110002 11110003 11110004 00000000 11110006 11110007 11110008 00000000 1111000a 1111000b 1111000c 00000000 ~ 00007ff6] wp=0 send=0x1
+send WM_COMPAREITEM to pa by W wp=0 lp=ptr: ok=1 res=119 err=0 after=[11110000 11110001 11110002 11110003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+  pa got WM_COMPAREITEM lp=other [11110000 11110001 11110002 11110003 11110004 00000000 11110006 11110007 11110008 00000000 1111000a 1111000b 1111000c 00000000 ~ 00007ff6] wp=0 send=0x1
+send WM_COMPAREITEM to pa by A wp=0 lp=ptr: ok=1 res=119 err=0 after=[11110000 11110001 11110002 11110003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+post WM_COMPAREITEM to pw: r=0 err=1159
+  pw got WM_DELETEITEM lp=other [11110000 11110001 11110002 00000000 11110004 11110005 11110006 11110007 ~ 00007ff6 ~ 00007ffe ~ 00007ffe ~ 00007ffe] wp=0 send=0x1
+send WM_DELETEITEM to pw by W wp=0 lp=ptr: ok=1 res=119 err=0 after=[11110000 11110001 11110002 11110003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+  pw got WM_DELETEITEM lp=other [11110000 11110001 11110002 00000000 11110004 11110005 11110006 11110007 ~ 00007ff6 ~ 00007ffe ~ 00007ffe ~ 00007ffe] wp=0 send=0x1
+send WM_DELETEITEM to pw by A wp=0 lp=ptr: ok=1 res=119 err=0 after=[11110000 11110001 11110002 11110003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+  pa got WM_DELETEITEM lp=other [11110000 11110001 11110002 00000000 11110004 11110005 11110006 11110007 ~ 00007ff6 ~ 00007ffe ~ 00007ffe ~ 00007ffe] wp=0 send=0x1
+send WM_DELETEITEM to pa by W wp=0 lp=ptr: ok=1 res=119 err=0 after=[11110000 11110001 11110002 11110003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+  pa got WM_DELETEITEM lp=other [11110000 11110001 11110002 00000000 11110004 11110005 11110006 11110007 ~ 00007ff6 ~ 00007ffe ~ 00007ffe ~ 00007ffe] wp=0 send=0x1
+send WM_DELETEITEM to pa by A wp=0 lp=ptr: ok=1 res=119 err=0 after=[11110000 11110001 11110002 11110003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+post WM_DELETEITEM to pw: r=0 err=1159
+  pw got EM_GETSEL wp=other f4201064 lp=other 00007ffe send=0x1
+send EM_GETSEL to pw by W wp=ptr lp=ptr: ok=1 res=119 err=0 after=[5a5a0002 11110001 11110002 11110003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f] wbuf=5a5a0001
+  pw got EM_GETSEL wp=other 5a5a0001 lp=other 5a5a0002 send=0x1
+  pw got WM_GETTEXTLENGTH lp=0 wp=0 send=0x1
+  pw got WM_GETTEXT lp=other cap=11 before=~ wp=b send=0x1
+  pw got WM_GETTEXT lp=other cap=11 before=~ wp=b send=0x1
+send EM_GETSEL to pw by A wp=ptr lp=ptr: ok=1 res=10 err=0 after=[0000000a 11110001 11110002 11110003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f] wbuf=0000000a
+  pa got EM_GETSEL wp=other 5a5a0001 lp=other 5a5a0002 send=0x1
+  pa got WM_GETTEXTLENGTH lp=0 wp=0 send=0x1
+  pa got WM_GETTEXT lp=other cap=11 before=~ wp=b send=0x1
+  pa got WM_GETTEXT lp=other cap=22 before=~ wp=16 send=0x1
+send EM_GETSEL to pa by W wp=ptr lp=ptr: ok=1 res=10 err=0 after=[0000000a 11110001 11110002 11110003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f] wbuf=0000000a
+  pa got EM_GETSEL wp=other 5a5a0001 lp=other 5a5a0002 send=0x1
+send EM_GETSEL to pa by A wp=ptr lp=ptr: ok=1 res=119 err=0 after=[5a5a0002 11110001 11110002 11110003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f] wbuf=5a5a0001
+post EM_GETSEL to pw: r=0 err=1159
+  pw got SBM_GETRANGE wp=other 5a5a0001 lp=other 5a5a0002 send=0x1
+send SBM_GETRANGE to pw by W wp=ptr lp=ptr: ok=1 res=119 err=0 after=[5a5a0002 11110001 11110002 11110003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f] wbuf=5a5a0001
+  pw got SBM_GETRANGE wp=other 5a5a0001 lp=other 5a5a0002 send=0x1
+send SBM_GETRANGE to pw by A wp=ptr lp=ptr: ok=1 res=119 err=0 after=[5a5a0002 11110001 11110002 11110003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f] wbuf=5a5a0001
+  pa got SBM_GETRANGE wp=other 5a5a0001 lp=other 5a5a0002 send=0x1
+send SBM_GETRANGE to pa by W wp=ptr lp=ptr: ok=1 res=119 err=0 after=[5a5a0002 11110001 11110002 11110003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f] wbuf=5a5a0001
+  pa got SBM_GETRANGE wp=other 5a5a0001 lp=other 5a5a0002 send=0x1
+send SBM_GETRANGE to pa by A wp=ptr lp=ptr: ok=1 res=119 err=0 after=[5a5a0002 11110001 11110002 11110003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f] wbuf=5a5a0001
+post SBM_GETRANGE to pw: r=0 err=1159
+  pw got WM_DROPFILES wp=same lp=same readable=0 files=0 send=0x1
+send WM_DROPFILES to pw by W wp=handle lp=0: ok=1 res=85 err=0
+  pw got WM_DROPFILES wp=same lp=same readable=0 files=0 send=0x1
+send WM_DROPFILES to pw by A wp=handle lp=0: ok=1 res=85 err=0
+  pa got WM_DROPFILES wp=same lp=same readable=0 files=0 send=0x1
+send WM_DROPFILES to pa by W wp=handle lp=0: ok=1 res=85 err=0
+  pa got WM_DROPFILES wp=same lp=same readable=0 files=0 send=0x1
+send WM_DROPFILES to pa by A wp=handle lp=0: ok=1 res=85 err=0
+  pw got WM_DROPFILES wp=other lp=same readable=0 files=1 send=0
+post WM_DROPFILES to pw: r=1 err=0
+  pw got WM_PAINT wp=same lp=same readable=0 objtype=0 send=0x1
+send WM_PAINT to pw by W wp=handle lp=0: ok=1 res=85 err=0
+  pw got WM_PAINT wp=same lp=same readable=0 objtype=0 send=0x1
+send WM_PAINT to pw by A wp=handle lp=0: ok=1 res=85 err=0
+  pa got WM_PAINT wp=same lp=same readable=0 objtype=0 send=0x1
+send WM_PAINT to pa by W wp=handle lp=0: ok=1 res=85 err=0
+  pa got WM_PAINT wp=same lp=same readable=0 objtype=0 send=0x1
+send WM_PAINT to pa by A wp=handle lp=0: ok=1 res=85 err=0
+  pw got WM_PAINT wp=same lp=same readable=0 objtype=0 send=0
+post WM_PAINT to pw: r=1 err=0
+  pw got WM_ERASEBKGND wp=same lp=same readable=0 objtype=0 send=0x1
+send WM_ERASEBKGND to pw by W wp=handle lp=0: ok=1 res=85 err=0
+  pw got WM_ERASEBKGND wp=same lp=same readable=0 objtype=0 send=0x1
+send WM_ERASEBKGND to pw by A wp=handle lp=0: ok=1 res=85 err=0
+  pa got WM_ERASEBKGND wp=same lp=same readable=0 objtype=0 send=0x1
+send WM_ERASEBKGND to pa by W wp=handle lp=0: ok=1 res=85 err=0
+  pa got WM_ERASEBKGND wp=same lp=same readable=0 objtype=0 send=0x1
+send WM_ERASEBKGND to pa by A wp=handle lp=0: ok=1 res=85 err=0
+post WM_ERASEBKGND to pw: r=0 err=1159
+  pw got LVM_GETITEMTEXTW wp=same lp=same readable=0 send=0x1
+send LVM_GETITEMTEXTW to pw by W wp=0 lp=ptr: ok=1 res=85 err=0
+  pw got LVM_GETITEMTEXTW wp=same lp=same readable=0 send=0x1
+send LVM_GETITEMTEXTW to pw by A wp=0 lp=ptr: ok=1 res=85 err=0
+  pa got LVM_GETITEMTEXTW wp=same lp=same readable=0 send=0x1
+send LVM_GETITEMTEXTW to pa by W wp=0 lp=ptr: ok=1 res=85 err=0
+  pa got LVM_GETITEMTEXTW wp=same lp=same readable=0 send=0x1
+send LVM_GETITEMTEXTW to pa by A wp=0 lp=ptr: ok=1 res=85 err=0
+  pw got LVM_GETITEMTEXTW wp=same lp=same readable=0 send=0
+post LVM_GETITEMTEXTW to pw: r=1 err=0
+  pw got TVM_GETITEMW wp=same lp=same readable=0 send=0x1
+send TVM_GETITEMW to pw by W wp=0 lp=ptr: ok=1 res=85 err=0
+  pw got TVM_GETITEMW wp=same lp=same readable=0 send=0x1
+send TVM_GETITEMW to pw by A wp=0 lp=ptr: ok=1 res=85 err=0
+  pa got TVM_GETITEMW wp=same lp=same readable=0 send=0x1
+send TVM_GETITEMW to pa by W wp=0 lp=ptr: ok=1 res=85 err=0
+  pa got TVM_GETITEMW wp=same lp=same readable=0 send=0x1
+send TVM_GETITEMW to pa by A wp=0 lp=ptr: ok=1 res=85 err=0
+  pw got TVM_GETITEMW wp=same lp=same readable=0 send=0
+post TVM_GETITEMW to pw: r=1 err=0
+  pw got TB_GETBUTTON wp=same lp=same readable=0 send=0x1
+send TB_GETBUTTON to pw by W wp=0 lp=ptr: ok=1 res=85 err=0
+  pw got TB_GETBUTTON wp=same lp=same readable=0 send=0x1
+send TB_GETBUTTON to pw by A wp=0 lp=ptr: ok=1 res=85 err=0
+  pa got TB_GETBUTTON wp=same lp=same readable=0 send=0x1
+send TB_GETBUTTON to pa by W wp=0 lp=ptr: ok=1 res=85 err=0
+  pa got TB_GETBUTTON wp=same lp=same readable=0 send=0x1
+send TB_GETBUTTON to pa by A wp=0 lp=ptr: ok=1 res=85 err=0
+  pw got TB_GETBUTTON wp=same lp=same readable=0 send=0
+post TB_GETBUTTON to pw: r=1 err=0
+-- plain windows: values that are no pointer
+send LB_ADDSTRING to pw by W wp=0 lp=1234: ok=0 res=0 err=0
+send LB_ADDSTRING to pw by W wp=0 lp=12345678: ok=0 res=0 err=0
+send WM_SETTEXT to pw by A wp=0 lp=12345678: ok=0 res=0 err=0
+send WM_GETTEXT to pw by W wp=14 lp=12345678: ok=0 res=0 err=0
+send LB_GETITEMRECT to pw by W wp=0 lp=12345678: ok=0 res=0 err=0
+  pw got WM_NCCALCSIZE lp=other [11110000 11110001 11110002 11110003 00000070 00000000 ~ 00007ffe ffffffff ffffffff ~ 00007ffe ~ 00007ffe ~ 000000d6] wp=0 send=0x1
+send WM_NCCALCSIZE to pw by W wp=0 lp=ptr: ok=1 res=119 err=0 after=[5a5a0000 5a5a0001 5a5a0002 5a5a0003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+  pa got WM_NCCALCSIZE lp=other [11110000 11110001 11110002 11110003 00000070 00000000 ~ 00007ffe ffffffff ffffffff ~ 00007ffe ~ 00007ffe ~ 000000d6] wp=0 send=0x1
+send WM_NCCALCSIZE to pa by W wp=0 lp=ptr: ok=1 res=119 err=0 after=[5a5a0000 5a5a0001 5a5a0002 5a5a0003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+  pw got WM_GETTEXT lp=other cap=0 before=~ wp=0 send=0x1
+send WM_GETTEXT to pw by W wp=0 lp=ptr: ok=1 res=0 err=0 out="\u5a5a\u5a5a\u5a5a\u5a5a\u5a5a\u5a5a\u5a5a\u5a5a\u5a5a\u5a5a\u5a5a\u5a5a\u5a5a\u5a5a"
+  pa got WM_GETTEXT lp=other cap=3 before=~ wp=3 send=0x1
+send WM_GETTEXT to pa by A wp=3 lp=ptr: ok=1 res=2 err=0 out="Rp\0ZZZZZZZZZZZ"
+  pa got WM_GETTEXT lp=other cap=6 before=~ wp=6 send=0x1
+send WM_GETTEXT to pa by W wp=3 lp=ptr: ok=1 res=5 err=0 out="Rpl\u5a5a\u5a5a\u5a5a\u5a5a\u5a5a\u5a5a\u5a5a\u5a5a\u5a5a\u5a5a\u5a5a"
+  pw got WM_GETTEXT lp=other cap=3 before=~ wp=3 send=0x1
+send WM_GETTEXT to pw by A wp=3 lp=ptr: ok=1 res=2 err=0 out="Rp\0ZZZZZZZZZZZ"
+-- list boxes
+send LB_ADDSTRING to lbw by W wp=0 lp=ptr: ok=1 res=0 err=0
+send LB_INSERTSTRING to lbw by W wp=0 lp=ptr: ok=1 res=0 err=0
+send LB_ADDSTRING to lbw by A wp=0 lp=ptr: ok=1 res=2 err=0
+send LB_INSERTSTRING to lbw by A wp=0 lp=ptr: ok=1 res=0 err=0
+send LB_FINDSTRING to lbw by W wp=ffffffffffffffff lp=ptr: ok=1 res=0 err=0
+send LB_FINDSTRING to lbw by A wp=ffffffffffffffff lp=ptr: ok=1 res=0 err=0
+send LB_FINDSTRINGEXACT to lbw by W wp=ffffffffffffffff lp=ptr: ok=1 res=0 err=0
+send LB_FINDSTRINGEXACT to lbw by A wp=ffffffffffffffff lp=ptr: ok=1 res=0 err=0
+send LB_SELECTSTRING to lbw by W wp=ffffffffffffffff lp=ptr: ok=1 res=0 err=0
+send LB_SELECTSTRING to lbw by A wp=1 lp=ptr: ok=1 res=2 err=0
+send LB_DIR to lbw by W wp=0 lp=ptr: ok=1 res=5 err=0
+send LB_ADDFILE to lbw by W wp=0 lp=ptr: ok=1 res=-1 err=0
+send LB_DIR to lbw by A wp=0 lp=ptr: ok=1 res=7 err=0
+send LB_ADDFILE to lbw by A wp=0 lp=ptr: ok=1 res=-1 err=0
+  dump lbw count=8 sel=2
+    0 "Item\u00e9 1537"
+    1 "Item\u00e9 1537"
+    2 "Item\u00e9 1537"
+    3 "Item\u00e9 1537"
+    4 "xmsg1537-x64.exe"
+    5 "xmsg1537-x86.exe"
+    6 "xmsg1537-x64.exe"
+    7 "xmsg1537-x86.exe"
+send LB_GETTEXTLEN to lbw by W wp=1 lp=0: ok=1 res=10 err=0
+send LB_GETTEXT to lbw by W wp=1 lp=ptr: ok=1 res=10 err=0 out="Item\u00e9 1537\0\u5a5a\u5a5a\u5a5a"
+send LB_GETITEMRECT to lbw by W wp=1 lp=ptr: ok=1 res=1 err=0 after=[00000000 00000010 000000b7 00000020 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+send LB_SETTABSTOPS to lbw by W wp=0 lp=0: ok=1 res=1 err=0
+send LB_GETTEXTLEN to lbw by A wp=1 lp=0: ok=1 res=10 err=0
+send LB_GETTEXT to lbw by A wp=1 lp=ptr: ok=1 res=10 err=0 out="Item\xe9 1537\0ZZZ"
+send LB_GETITEMRECT to lbw by A wp=1 lp=ptr: ok=1 res=1 err=0 after=[00000000 00000010 000000b7 00000020 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+send LB_SETTABSTOPS to lbw by A wp=0 lp=0: ok=1 res=1 err=0
+send LB_ADDSTRING to lba by W wp=0 lp=ptr: ok=1 res=0 err=0
+send LB_INSERTSTRING to lba by W wp=0 lp=ptr: ok=1 res=0 err=0
+send LB_ADDSTRING to lba by A wp=0 lp=ptr: ok=1 res=2 err=0
+send LB_INSERTSTRING to lba by A wp=0 lp=ptr: ok=1 res=0 err=0
+send LB_FINDSTRING to lba by W wp=ffffffffffffffff lp=ptr: ok=1 res=0 err=0
+send LB_FINDSTRING to lba by A wp=ffffffffffffffff lp=ptr: ok=1 res=0 err=0
+send LB_FINDSTRINGEXACT to lba by W wp=ffffffffffffffff lp=ptr: ok=1 res=0 err=0
+send LB_FINDSTRINGEXACT to lba by A wp=ffffffffffffffff lp=ptr: ok=1 res=0 err=0
+send LB_SELECTSTRING to lba by W wp=ffffffffffffffff lp=ptr: ok=1 res=0 err=0
+send LB_SELECTSTRING to lba by A wp=1 lp=ptr: ok=1 res=2 err=0
+send LB_DIR to lba by W wp=0 lp=ptr: ok=1 res=5 err=0
+send LB_ADDFILE to lba by W wp=0 lp=ptr: ok=1 res=-1 err=0
+send LB_DIR to lba by A wp=0 lp=ptr: ok=1 res=7 err=0
+send LB_ADDFILE to lba by A wp=0 lp=ptr: ok=1 res=-1 err=0
+  dump lba count=8 sel=2
+    0 "Item\u00e9 1537"
+    1 "Item\u00e9 1537"
+    2 "Item\u00e9 1537"
+    3 "Item\u00e9 1537"
+    4 "xmsg1537-x64.exe"
+    5 "xmsg1537-x86.exe"
+    6 "xmsg1537-x64.exe"
+    7 "xmsg1537-x86.exe"
+send LB_GETTEXTLEN to lba by W wp=1 lp=0: ok=1 res=10 err=0
+send LB_GETTEXT to lba by W wp=1 lp=ptr: ok=1 res=10 err=0 out="Item\u00e9 1537\0\u5a5a\u5a5a\u5a5a"
+send LB_GETITEMRECT to lba by W wp=1 lp=ptr: ok=1 res=1 err=0 after=[00000000 00000010 000000b7 00000020 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+send LB_SETTABSTOPS to lba by W wp=0 lp=0: ok=1 res=1 err=0
+send LB_GETTEXTLEN to lba by A wp=1 lp=0: ok=1 res=10 err=0
+send LB_GETTEXT to lba by A wp=1 lp=ptr: ok=1 res=10 err=0 out="Item\xe9 1537\0ZZZ"
+send LB_GETITEMRECT to lba by A wp=1 lp=ptr: ok=1 res=1 err=0 after=[00000000 00000010 000000b7 00000020 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+send LB_SETTABSTOPS to lba by A wp=0 lp=0: ok=1 res=1 err=0
+send LB_ADDSTRING to lbos by W wp=0 lp=ptr: ok=1 res=0 err=0
+send LB_INSERTSTRING to lbos by W wp=0 lp=ptr: ok=1 res=0 err=0
+send LB_ADDSTRING to lbos by A wp=0 lp=ptr: ok=1 res=2 err=0
+send LB_INSERTSTRING to lbos by A wp=0 lp=ptr: ok=1 res=0 err=0
+send LB_FINDSTRING to lbos by W wp=ffffffffffffffff lp=ptr: ok=1 res=0 err=0
+send LB_FINDSTRING to lbos by A wp=ffffffffffffffff lp=ptr: ok=1 res=0 err=0
+send LB_FINDSTRINGEXACT to lbos by W wp=ffffffffffffffff lp=ptr: ok=1 res=0 err=0
+send LB_FINDSTRINGEXACT to lbos by A wp=ffffffffffffffff lp=ptr: ok=1 res=0 err=0
+send LB_SELECTSTRING to lbos by W wp=ffffffffffffffff lp=ptr: ok=1 res=0 err=0
+send LB_SELECTSTRING to lbos by A wp=1 lp=ptr: ok=1 res=2 err=0
+send LB_DIR to lbos by W wp=0 lp=ptr: ok=1 res=5 err=0
+send LB_ADDFILE to lbos by W wp=0 lp=ptr: ok=1 res=-1 err=0
+send LB_DIR to lbos by A wp=0 lp=ptr: ok=1 res=7 err=0
+send LB_ADDFILE to lbos by A wp=0 lp=ptr: ok=1 res=-1 err=0
+  dump lbos count=8 sel=2
+    0 "Item\u00e9 1537"
+    1 "Item\u00e9 1537"
+    2 "Item\u00e9 1537"
+    3 "Item\u00e9 1537"
+    4 "xmsg1537-x64.exe"
+    5 "xmsg1537-x86.exe"
+    6 "xmsg1537-x64.exe"
+    7 "xmsg1537-x86.exe"
+send LB_GETTEXTLEN to lbos by W wp=1 lp=0: ok=1 res=10 err=0
+send LB_GETTEXT to lbos by W wp=1 lp=ptr: ok=1 res=10 err=0 out="Item\u00e9 1537\0\u5a5a\u5a5a\u5a5a"
+send LB_GETITEMRECT to lbos by W wp=1 lp=ptr: ok=1 res=1 err=0 after=[00000000 00000010 000000c8 00000020 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+send LB_SETTABSTOPS to lbos by W wp=0 lp=0: ok=1 res=0 err=0
+send LB_GETTEXTLEN to lbos by A wp=1 lp=0: ok=1 res=10 err=0
+send LB_GETTEXT to lbos by A wp=1 lp=ptr: ok=1 res=10 err=0 out="Item\xe9 1537\0ZZZ"
+send LB_GETITEMRECT to lbos by A wp=1 lp=ptr: ok=1 res=1 err=0 after=[00000000 00000010 000000c8 00000020 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+send LB_SETTABSTOPS to lbos by A wp=0 lp=0: ok=1 res=0 err=0
+-- owner-drawn list box without LBS_HASSTRINGS
+send LB_ADDSTRING to lbo by W wp=0 lp=ptr: ok=1 res=0 err=0
+send LB_ADDSTRING to lbo by W wp=0 lp=12345678: ok=1 res=1 err=0
+send LB_INSERTSTRING to lbo by W wp=0 lp=1234: ok=1 res=0 err=0
+send LB_ADDSTRING to lbo by A wp=0 lp=ptr: ok=1 res=3 err=0
+send LB_ADDSTRING to lbo by A wp=0 lp=12345678: ok=1 res=4 err=0
+send LB_INSERTSTRING to lbo by A wp=0 lp=1234: ok=1 res=0 err=0
+send LB_FINDSTRING to lbo by W wp=ffffffffffffffff lp=12345678: ok=1 res=3 err=0
+send LB_FINDSTRINGEXACT to lbo by W wp=ffffffffffffffff lp=1234: ok=1 res=0 err=0
+send LB_SELECTSTRING to lbo by A wp=ffffffffffffffff lp=12345678: ok=1 res=3 err=0
+send LB_FINDSTRINGEXACT to lbo by W wp=ffffffffffffffff lp=ptr: ok=1 res=2 err=0
+send LB_GETTEXTLEN to lbo by W wp=1 lp=0: ok=1 res=8 err=0
+send LB_GETTEXT to lbo by W wp=1 lp=ptr: ok=1 res=8 err=0 out="\u1234\0\u5a5a\u5a5a\u5a5a\u5a5a\u5a5a\u5a5a\u5a5a\u5a5a\u5a5a\u5a5a\u5a5a\u5a5a"
+send LB_GETTEXT to lbo by A wp=1 lp=ptr: ok=1 res=8 err=0 out="4\x12\0ZZZZZZZZZZZ"
+  dump lbo count=6 sel=3
+    0 data=1234
+    1 data=1234
+    2 data=21519330100
+    3 data=12345678
+    4 data=21519330000
+    5 data=12345678
+-- multi-select list box
+send LB_GETSELITEMS to lbm by W wp=4 lp=ptr: ok=1 res=2 err=0 after=[00000000 00000002 00000000 00000000 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+send LB_GETSELITEMS to lbm by W wp=1 lp=ptr: ok=1 res=1 err=0 after=[00000000 11110001 11110002 11110003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+send LB_GETSELITEMS to lbm by A wp=4 lp=ptr: ok=1 res=2 err=0 after=[00000000 00000002 00000000 00000000 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+send LB_GETSELITEMS to lbm by A wp=1 lp=ptr: ok=1 res=1 err=0 after=[00000000 11110001 11110002 11110003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+send LB_SETTABSTOPS 40 80 to lbw by W: ok=1 res=1 err=0
+-- combo boxes
+send CB_ADDSTRING to cbw by W wp=0 lp=ptr: ok=1 res=0 err=0
+send CB_INSERTSTRING to cbw by W wp=0 lp=ptr: ok=1 res=0 err=0
+send CB_ADDSTRING to cbw by A wp=0 lp=ptr: ok=1 res=2 err=0
+send CB_INSERTSTRING to cbw by A wp=0 lp=ptr: ok=1 res=0 err=0
+send CB_FINDSTRING to cbw by W wp=ffffffffffffffff lp=ptr: ok=1 res=0 err=0
+send CB_FINDSTRING to cbw by A wp=ffffffffffffffff lp=ptr: ok=1 res=0 err=0
+send CB_FINDSTRINGEXACT to cbw by W wp=ffffffffffffffff lp=ptr: ok=1 res=0 err=0
+send CB_FINDSTRINGEXACT to cbw by A wp=ffffffffffffffff lp=ptr: ok=1 res=0 err=0
+send CB_SELECTSTRING to cbw by W wp=ffffffffffffffff lp=ptr: ok=1 res=0 err=0
+send CB_SELECTSTRING to cbw by A wp=1 lp=ptr: ok=1 res=2 err=0
+send CB_DIR to cbw by W wp=0 lp=ptr: ok=1 res=5 err=0
+send CB_DIR to cbw by A wp=0 lp=ptr: ok=1 res=7 err=0
+  dump cbw count=8 sel=2 text="Item\u00e9 1537"
+    0 "Item\u00e9 1537"
+    1 "Item\u00e9 1537"
+    2 "Item\u00e9 1537"
+    3 "Item\u00e9 1537"
+    4 "xmsg1537-x64.exe"
+    5 "xmsg1537-x86.exe"
+    6 "xmsg1537-x64.exe"
+    7 "xmsg1537-x86.exe"
+send CB_GETLBTEXTLEN to cbw by W wp=1 lp=0: ok=1 res=10 err=0
+send CB_GETLBTEXT to cbw by W wp=1 lp=ptr: ok=1 res=10 err=0 out="Item\u00e9 1537\0\u5a5a\u5a5a\u5a5a"
+send WM_GETTEXTLENGTH to cbw by W wp=0 lp=0: ok=1 res=10 err=0
+send WM_GETTEXT to cbw by W wp=14 lp=ptr: ok=1 res=10 err=0 out="Item\u00e9 1537\0\u5a5a\u5a5a\u5a5a"
+send WM_GETTEXT to cbw by W wp=5 lp=ptr: ok=1 res=4 err=0 out="Item\0\u5a5a\u5a5a\u5a5a\u5a5a\u5a5a\u5a5a\u5a5a\u5a5a\u5a5a"
+send CB_GETDROPPEDCONTROLRECT to cbw by W wp=0 lp=ptr: ok=1 res=1 err=0 after=[00000008 0000001f 000000d0 000000e7 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+send CB_GETLBTEXTLEN to cbw by A wp=1 lp=0: ok=1 res=10 err=0
+send CB_GETLBTEXT to cbw by A wp=1 lp=ptr: ok=1 res=10 err=0 out="Item\xe9 1537\0ZZZ"
+send WM_GETTEXTLENGTH to cbw by A wp=0 lp=0: ok=1 res=10 err=0
+send WM_GETTEXT to cbw by A wp=14 lp=ptr: ok=1 res=10 err=0 out="Item\xe9 1537\0ZZZ"
+send WM_GETTEXT to cbw by A wp=5 lp=ptr: ok=1 res=4 err=0 out="Item\0ZZZZZZZZZ"
+send CB_GETDROPPEDCONTROLRECT to cbw by A wp=0 lp=ptr: ok=1 res=1 err=0 after=[00000008 0000001f 000000d0 000000e7 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+send CB_ADDSTRING to cba by W wp=0 lp=ptr: ok=1 res=0 err=0
+send CB_INSERTSTRING to cba by W wp=0 lp=ptr: ok=1 res=0 err=0
+send CB_ADDSTRING to cba by A wp=0 lp=ptr: ok=1 res=2 err=0
+send CB_INSERTSTRING to cba by A wp=0 lp=ptr: ok=1 res=0 err=0
+send CB_FINDSTRING to cba by W wp=ffffffffffffffff lp=ptr: ok=1 res=0 err=0
+send CB_FINDSTRING to cba by A wp=ffffffffffffffff lp=ptr: ok=1 res=0 err=0
+send CB_FINDSTRINGEXACT to cba by W wp=ffffffffffffffff lp=ptr: ok=1 res=0 err=0
+send CB_FINDSTRINGEXACT to cba by A wp=ffffffffffffffff lp=ptr: ok=1 res=0 err=0
+send CB_SELECTSTRING to cba by W wp=ffffffffffffffff lp=ptr: ok=1 res=0 err=0
+send CB_SELECTSTRING to cba by A wp=1 lp=ptr: ok=1 res=2 err=0
+send CB_DIR to cba by W wp=0 lp=ptr: ok=1 res=5 err=0
+send CB_DIR to cba by A wp=0 lp=ptr: ok=1 res=7 err=0
+  dump cba count=8 sel=2 text="Item\u00e9 1537"
+    0 "Item\u00e9 1537"
+    1 "Item\u00e9 1537"
+    2 "Item\u00e9 1537"
+    3 "Item\u00e9 1537"
+    4 "xmsg1537-x64.exe"
+    5 "xmsg1537-x86.exe"
+    6 "xmsg1537-x64.exe"
+    7 "xmsg1537-x86.exe"
+send CB_GETLBTEXTLEN to cba by W wp=1 lp=0: ok=1 res=10 err=0
+send CB_GETLBTEXT to cba by W wp=1 lp=ptr: ok=1 res=10 err=0 out="Item\u00e9 1537\0\u5a5a\u5a5a\u5a5a"
+send WM_GETTEXTLENGTH to cba by W wp=0 lp=0: ok=1 res=10 err=0
+send WM_GETTEXT to cba by W wp=14 lp=ptr: ok=1 res=10 err=0 out="Item\u00e9 1537\0\u5a5a\u5a5a\u5a5a"
+send WM_GETTEXT to cba by W wp=5 lp=ptr: ok=1 res=9 err=0 out="Item\u00e9\u5a5a\u5a5a\u5a5a\u5a5a\u5a5a\u5a5a\u5a5a\u5a5a\u5a5a"
+send CB_GETDROPPEDCONTROLRECT to cba by W wp=0 lp=ptr: ok=1 res=1 err=0 after=[00000008 0000001f 000000d0 000000e7 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+send CB_GETLBTEXTLEN to cba by A wp=1 lp=0: ok=1 res=10 err=0
+send CB_GETLBTEXT to cba by A wp=1 lp=ptr: ok=1 res=10 err=0 out="Item\xe9 1537\0ZZZ"
+send WM_GETTEXTLENGTH to cba by A wp=0 lp=0: ok=1 res=10 err=0
+send WM_GETTEXT to cba by A wp=14 lp=ptr: ok=1 res=10 err=0 out="Item\xe9 1537\0ZZZ"
+send WM_GETTEXT to cba by A wp=5 lp=ptr: ok=1 res=4 err=0 out="Item\0ZZZZZZZZZ"
+send CB_GETDROPPEDCONTROLRECT to cba by A wp=0 lp=ptr: ok=1 res=1 err=0 after=[00000008 0000001f 000000d0 000000e7 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+-- owner-drawn combo box without CBS_HASSTRINGS
+send CB_ADDSTRING to cbo by W wp=0 lp=ptr: ok=1 res=0 err=0
+send CB_ADDSTRING to cbo by W wp=0 lp=12345678: ok=1 res=1 err=0
+send CB_INSERTSTRING to cbo by W wp=0 lp=1234: ok=1 res=0 err=0
+send CB_ADDSTRING to cbo by A wp=0 lp=ptr: ok=1 res=3 err=0
+send CB_ADDSTRING to cbo by A wp=0 lp=12345678: ok=1 res=4 err=0
+send CB_INSERTSTRING to cbo by A wp=0 lp=1234: ok=1 res=0 err=0
+send CB_FINDSTRINGEXACT to cbo by W wp=ffffffffffffffff lp=12345678: ok=1 res=3 err=0
+send CB_SELECTSTRING to cbo by A wp=ffffffffffffffff lp=1234: ok=1 res=0 err=0
+send CB_GETLBTEXT to cbo by W wp=1 lp=ptr: ok=1 res=8 err=0 out="\u1234\0\u5a5a\u5a5a\u5a5a\u5a5a\u5a5a\u5a5a\u5a5a\u5a5a\u5a5a\u5a5a\u5a5a\u5a5a"
+  dump cbo count=6 sel=0 text="\u1234"
+    0 data=1234
+    1 data=1234
+    2 data=21519330100
+    3 data=12345678
+    4 data=21519330000
+    5 data=12345678
+-- edits
+send WM_SETTEXT to edw by W wp=0 lp=ptr: ok=1 res=1 err=0
+send EM_REPLACESEL to edw by W wp=1 lp=ptr: ok=1 res=1 err=0
+  dump edw text="Item\u00e9 1537Line one\u000d\u000aItem\u00e9 1537" sel=10..10 rect=0 0 200 96
+send WM_GETTEXTLENGTH to edw by W wp=0 lp=0: ok=1 res=30 err=0
+send WM_GETTEXT to edw by W wp=14 lp=ptr: ok=1 res=19 err=0 out="Item\u00e9 1537Line"
+send EM_GETLINE to edw by W wp=1 lp=ptr: ok=1 res=10 err=0 out="Item\u00e9 1537Line"
+send EM_GETLINE to edw by W wp=0 lp=ptr: ok=1 res=18 err=0 out="Item\u00e9 1537Line"
+send EM_GETSEL to edw by W wp=ptr lp=ptr: ok=1 res=655370 err=0 after=[0000000a 11110001 11110002 11110003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f] wbuf=0000000a
+send EM_GETSEL to edw by W wp=0 lp=ptr: ok=1 res=655370 err=0 after=[0000000a 11110001 11110002 11110003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f] wbuf=33330000
+send EM_GETRECT to edw by W wp=0 lp=ptr: ok=1 res=1 err=0 after=[00000000 00000000 000000c8 00000060 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+send WM_SETTEXT to edw by A wp=0 lp=ptr: ok=1 res=1 err=0
+send EM_REPLACESEL to edw by A wp=1 lp=ptr: ok=1 res=1 err=0
+  dump edw text="Item\u00e9 1537Line one\u000d\u000aItem\u00e9 1537" sel=10..10 rect=0 0 200 96
+send WM_GETTEXTLENGTH to edw by A wp=0 lp=0: ok=1 res=30 err=0
+send WM_GETTEXT to edw by A wp=14 lp=ptr: ok=1 res=19 err=0 out="Item\xe9 1537Line"
+send EM_GETLINE to edw by A wp=1 lp=ptr: ok=1 res=10 err=0 out="Item\xe9 1537\0ZZZ"
+send EM_GETLINE to edw by A wp=0 lp=ptr: ok=1 res=18 err=0 out="Item\xe9 1537Line"
+send EM_GETSEL to edw by A wp=ptr lp=ptr: ok=1 res=30 err=0 after=[0000000a 11110001 11110002 11110003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f] wbuf=0000000a
+send EM_GETSEL to edw by A wp=0 lp=ptr: ok=1 res=30 err=0 after=[0000000a 11110001 11110002 11110003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f] wbuf=33330000
+send EM_GETRECT to edw by A wp=0 lp=ptr: ok=1 res=1 err=0 after=[00000000 00000000 000000c8 00000060 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+  dump edw text="Item\u00e9 1537Line one\u000d\u000aItem\u00e9 1537" sel=10..10 rect=3 4 150 84
+  dump edw text="Item\u00e9 1537Line one\u000d\u000aItem\u00e9 1537" sel=10..10 rect=5 6 160 86
+send EM_SETTABSTOPS 40 to edw by W: ok=1 res=1 err=0
+send WM_SETTEXT to eda by W wp=0 lp=ptr: ok=1 res=1 err=0
+send EM_REPLACESEL to eda by W wp=1 lp=ptr: ok=1 res=1 err=0
+  dump eda text="Item\u00e9 1537Line one\u000d\u000aItem\u00e9 1537" sel=10..10 rect=0 0 200 96
+send WM_GETTEXTLENGTH to eda by W wp=0 lp=0: ok=1 res=30 err=0
+send WM_GETTEXT to eda by W wp=14 lp=ptr: ok=1 res=30 err=0 out="Item\u00e9 1537Line"
+send EM_GETLINE to eda by W wp=1 lp=ptr: ok=1 res=10 err=0 out="Item\u00e9 1537\0\u5a5a\u5a5a\u5a5a"
+send EM_GETLINE to eda by W wp=0 lp=ptr: ok=1 res=18 err=0 out="Item\u00e9 1537Line"
+send EM_GETSEL to eda by W wp=ptr lp=ptr: ok=1 res=30 err=0 after=[0000000a 11110001 11110002 11110003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f] wbuf=0000000a
+send EM_GETSEL to eda by W wp=0 lp=ptr: ok=1 res=30 err=0 after=[0000000a 11110001 11110002 11110003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f] wbuf=33330000
+send EM_GETRECT to eda by W wp=0 lp=ptr: ok=1 res=1 err=0 after=[00000000 00000000 000000c8 00000060 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+send WM_SETTEXT to eda by A wp=0 lp=ptr: ok=1 res=1 err=0
+send EM_REPLACESEL to eda by A wp=1 lp=ptr: ok=1 res=1 err=0
+  dump eda text="Item\u00e9 1537Line one\u000d\u000aItem\u00e9 1537" sel=10..10 rect=0 0 200 96
+send WM_GETTEXTLENGTH to eda by A wp=0 lp=0: ok=1 res=30 err=0
+send WM_GETTEXT to eda by A wp=14 lp=ptr: ok=1 res=19 err=0 out="Item\xe9 1537Line"
+send EM_GETLINE to eda by A wp=1 lp=ptr: ok=1 res=10 err=0 out="Item\xe9 1537Line"
+send EM_GETLINE to eda by A wp=0 lp=ptr: ok=1 res=18 err=0 out="Item\xe9 1537Line"
+send EM_GETSEL to eda by A wp=ptr lp=ptr: ok=1 res=655370 err=0 after=[0000000a 11110001 11110002 11110003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f] wbuf=0000000a
+send EM_GETSEL to eda by A wp=0 lp=ptr: ok=1 res=655370 err=0 after=[0000000a 11110001 11110002 11110003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f] wbuf=33330000
+send EM_GETRECT to eda by A wp=0 lp=ptr: ok=1 res=1 err=0 after=[00000000 00000000 000000c8 00000060 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+  dump eda text="Item\u00e9 1537Line one\u000d\u000aItem\u00e9 1537" sel=10..10 rect=3 4 150 84
+  dump eda text="Item\u00e9 1537Line one\u000d\u000aItem\u00e9 1537" sel=10..10 rect=5 6 160 86
+send EM_SETTABSTOPS 40 to eda by W: ok=1 res=1 err=0
+-- button, static
+send WM_SETTEXT to btn by W wp=0 lp=ptr: ok=1 res=1 err=0
+  dump btn text="Item\u00e9 1537"
+send WM_GETTEXTLENGTH to btn by W wp=0 lp=0: ok=1 res=10 err=0
+send WM_GETTEXT to btn by W wp=14 lp=ptr: ok=1 res=10 err=0 out="Item\u00e9 1537\0\u5a5a\u5a5a\u5a5a"
+send WM_GETTEXT to btn by W wp=3 lp=ptr: ok=1 res=2 err=0 out="It\0\u5a5a\u5a5a\u5a5a\u5a5a\u5a5a\u5a5a\u5a5a\u5a5a\u5a5a\u5a5a\u5a5a"
+send WM_SETTEXT to btn by A wp=0 lp=ptr: ok=1 res=1 err=0
+  dump btn text="Item\u00e9 1537"
+send WM_GETTEXTLENGTH to btn by A wp=0 lp=0: ok=1 res=10 err=0
+send WM_GETTEXT to btn by A wp=14 lp=ptr: ok=1 res=10 err=0 out="Item\xe9 1537\0ZZZ"
+send WM_GETTEXT to btn by A wp=3 lp=ptr: ok=1 res=2 err=0 out="It\0ZZZZZZZZZZZ"
+send WM_SETTEXT to stc by W wp=0 lp=ptr: ok=1 res=1 err=0
+  dump stc text="Item\u00e9 1537"
+send WM_GETTEXTLENGTH to stc by W wp=0 lp=0: ok=1 res=10 err=0
+send WM_GETTEXT to stc by W wp=14 lp=ptr: ok=1 res=10 err=0 out="Item\u00e9 1537\0\u5a5a\u5a5a\u5a5a"
+send WM_GETTEXT to stc by W wp=3 lp=ptr: ok=1 res=5 err=0 out="Ite\u5a5a\u5a5a\u5a5a\u5a5a\u5a5a\u5a5a\u5a5a\u5a5a\u5a5a\u5a5a\u5a5a"
+send WM_SETTEXT to stc by A wp=0 lp=ptr: ok=1 res=1 err=0
+  dump stc text="Item\u00e9 1537"
+send WM_GETTEXTLENGTH to stc by A wp=0 lp=0: ok=1 res=10 err=0
+send WM_GETTEXT to stc by A wp=14 lp=ptr: ok=1 res=10 err=0 out="Item\xe9 1537\0ZZZ"
+send WM_GETTEXT to stc by A wp=3 lp=ptr: ok=1 res=2 err=0 out="It\0ZZZZZZZZZZZ"
+-- scroll bar
+send SBM_SETSCROLLINFO to sb by W wp=1 lp=ptr: ok=1 res=7 err=0 after=[0000001c 00000017 00000000 00000032 0000000a 00000007 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+  dump sb min=0 max=50 page=10 pos=7
+send SBM_GETSCROLLINFO to sb by W wp=0 lp=ptr: ok=1 res=1 err=0 after=[0000001c 00000017 00000000 00000032 0000000a 00000007 00000007 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+send SBM_GETRANGE to sb by W wp=ptr lp=ptr: ok=1 res=3276800 err=0 after=[00000032 11110001 11110002 11110003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f] wbuf=00000000
+send SBM_SETSCROLLINFO to sb by A wp=1 lp=ptr: ok=1 res=9 err=0 after=[0000001c 00000017 00000000 0000003c 0000000a 00000009 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+  dump sb min=0 max=60 page=10 pos=9
+send SBM_GETSCROLLINFO to sb by A wp=0 lp=ptr: ok=1 res=1 err=0 after=[0000001c 00000017 00000000 0000003c 0000000a 00000009 00000009 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f]
+send SBM_GETRANGE to sb by A wp=ptr lp=ptr: ok=1 res=3932160 err=0 after=[0000003c 11110001 11110002 11110003 11110004 11110005 11110006 11110007 11110008 11110009 1111000a 1111000b 1111000c 1111000d 1111000e 1111000f] wbuf=00000000
+-- list view: pid same=1 open=1 count=2
+send LVM_GETITEMTEXTW (VirtualAllocEx) to lv: wrote=1 ok=1 res=11 err=0 text="First\u00e9 item"
+send LVM_GETITEMTEXTA (VirtualAllocEx) to lv: wrote=1 ok=1 res=11 err=0 text="First\xe9 item"
+done
+exit=0
