@@ -1334,6 +1334,7 @@ fn drag_state(ctx: &ApiContext, current: Current, image: Option<crate::win32::cu
         describes,
         described: None,
         cursor: Shape::Arrow.handle(),
+        fed: false,
     }
 }
 

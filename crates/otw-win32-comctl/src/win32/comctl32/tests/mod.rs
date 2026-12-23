@@ -57,6 +57,7 @@ mod list_sort;
 mod propsheet;
 mod labels_guest;
 mod guests_lists;
+mod list_loops;
 use self::list_items::{selected_ranges, font_handle, dejavu};
 use self::list_header_edit::{label, type_into};
 use self::list_selection::{selection, set_item_state, press, key};
@@ -233,6 +234,12 @@ struct Program {
     /// LVM_GETITEMW's answer and lParam of the item named, as lv1066.c's
     /// round lv1524 (#1524; none: not asked).
     asks_list: Option<ApiContext>,
+    /// #1696: what the parent's procedure (WM_APP+n, WM_TIMER) and the
+    /// thread's WH_MSGFILTER hook (`FILTER_PROC`) were given, in order;
+    /// what each wait of a loop brings next (posted to the parent, or
+    /// input), through this context.
+    loop_log: Vec<String>,
+    on_wait: Option<(ApiContext, std::collections::VecDeque<list_loops::Brought>)>,
 }
 
 /// `draw_colours`' clrText that leaves the structure's own.
@@ -243,7 +250,7 @@ const COMPARE_PROC: u32 = 0x40_9800;
 
 impl Program {
     fn new(ptr_size: u32) -> Self {
-        Self { memory: crate::win32::nt6::testing::Sparse::new(ptr_size), seen: Vec::new(), answers: Default::default(), commands: Vec::new(), draw_answers: Default::default(), draw_colours: Default::default(), draw_skips: Vec::new(), draw_seen: Vec::new(), dispinfo: Default::default(), drawn: Vec::new(), draw_states: Default::default(), scrolls: Vec::new(), compares: Vec::new(), compare: None, compare_fails_at: usize::MAX, host: false, waits: 0, context_menus: Vec::new(), refuse_changing: None, asks_list: None }
+        Self { memory: crate::win32::nt6::testing::Sparse::new(ptr_size), seen: Vec::new(), answers: Default::default(), commands: Vec::new(), draw_answers: Default::default(), draw_colours: Default::default(), draw_skips: Vec::new(), draw_seen: Vec::new(), dispinfo: Default::default(), drawn: Vec::new(), draw_states: Default::default(), scrolls: Vec::new(), compares: Vec::new(), compare: None, compare_fails_at: usize::MAX, host: false, waits: 0, context_menus: Vec::new(), refuse_changing: None, asks_list: None, loop_log: Vec::new(), on_wait: None }
     }
 
     /// The NM_CUSTOMDRAWs seen, and forget all (#609).
@@ -280,6 +287,9 @@ impl GuestMemory for Program {
     fn pump(&mut self, _block: bool) {
         self.waits += 1;
         assert!(self.waits < 100, "waited for input that will not come");
+        if let Some((ctx, brought)) = self.on_wait.as_mut() {
+            list_loops::bring(ctx, brought);
+        }
     }
     fn call_guest_ex(&mut self, func: u32, args: &[u32], _ebp: Option<u32>, _ecx: Option<u32>) -> Option<u32> {
         if func == COMPARE_PROC {
@@ -290,8 +300,16 @@ impl GuestMemory for Program {
             self.compares.push((args[0], args[1], args[2]));
             return Some(self.compare.map_or(0, |f| f(args[0], args[1], args[2])) as u32);
         }
+        if func == list_loops::FILTER_PROC {
+            let message = self.memory.read_u32(args[2] + 4).unwrap();
+            self.loop_log.push(format!("filter {:x} {message:x}", args[0]));
+            return Some(0);
+        }
         assert_eq!(func, PARENT_PROC);
         let (msg, wparam, lparam) = (args[1], args[2], args[3]);
+        if msg >= 0x8000 || msg == 0x0113 {
+            self.loop_log.push(format!("msg {msg:x}"));
+        }
         if msg == WM_COMMAND {
             self.commands.push((args[0], msg, wparam, lparam));
         }

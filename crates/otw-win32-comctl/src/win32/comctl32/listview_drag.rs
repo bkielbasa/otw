@@ -68,6 +68,15 @@ fn drawn_pixels(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, parts
 /// How often a marquee held past the list's edge scrolls.
 const MARQUEE_TICK_US: u64 = 50_000;
 
+/// The message filter codes of comctl32's own loops, which hand out the
+/// thread's other messages while they run (posted ones, timers, paints,
+/// what other threads send), each past the thread's WH_MSGFILTER hooks
+/// with the code first (#1696, ncmouse1600.c round r1696, run
+/// 51351884421): a list view's drag detection, of an item or of empty
+/// space, by either button; its marquee.
+pub(super) const MSGF_COMMCTRL_BEGINDRAG: u32 = 0x4200;
+pub(super) const MSGF_COMMCTRL_DRAGSELECT: u32 = 0x4202;
+
 /// A client point in the list's content: the report view's counted from
 /// its first row's top (its rows scroll), the icon views' as they are.
 fn to_content(ctx: &ApiContext, hwnd: u32, (x, y): (i32, i32)) -> (i32, i32) {
@@ -137,7 +146,7 @@ pub(super) fn marquee(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32,
     };
     update(ctx, memory, point, &mut inside);
     loop {
-        match user::next_held(ctx, memory, MARQUEE_TICK_US) {
+        match user::next_held(ctx, memory, MARQUEE_TICK_US, MSGF_COMMCTRL_DRAGSELECT) {
             user::Held::Move(x, y) => {
                 point = client_point(ctx, (x, y));
                 update(ctx, memory, point, &mut inside);

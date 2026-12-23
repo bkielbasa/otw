@@ -110,7 +110,9 @@ pub fn end_for_destroy(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
     let_capture_go(ctx, memory, tracker.owner);
     close_to(ctx, memory, &mut tracker, 0);
     set_bar_hot(ctx, &mut tracker, -1);
-    send(ctx, memory, tracker.owner, WM_MENUSELECT, 0xFFFF_0000, 0);
+    // (Past the thread's message filter hooks first, as the loop's own,
+    // #1696, ncmouse1600.c round r1696, run 51351884421.)
+    select_sent(ctx, memory, tracker.owner, 0xFFFF_0000, 0);
     if tracker.notify {
         send(ctx, memory, tracker.owner, WM_EXITMENULOOP, u32::from(tracker.bar_hwnd == 0), 0);
     }
@@ -1527,7 +1529,9 @@ pub fn mouse_menu(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, lpa
     if !held {
         send(ctx, memory, hwnd, WM_ENTERMENULOOP, 0, 0);
         send(ctx, memory, hwnd, WM_EXITMENULOOP, 0, 0);
-        send(ctx, memory, hwnd, WM_MENUSELECT, 0xFFFF_0000, 0);
+        // (Past the thread's message filter hooks first, MSGF_MENU,
+        // #1696, ncmouse1600.c round r1696, run 51351884421.)
+        select_sent(ctx, memory, hwnd, 0xFFFF_0000, 0);
         send(ctx, memory, hwnd, WM_EXITMENULOOP, 0, 0);
         return;
     }

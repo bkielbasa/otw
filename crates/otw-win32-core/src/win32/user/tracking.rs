@@ -56,7 +56,10 @@ pub(super) fn track_caption_button(
         draw(ctx, false);
         return true;
     }
-    while let Some(event) = next_raw_input_held(ctx, memory) {
+    // (What other threads send is answered meanwhile, nothing else: the
+    // thread's posted messages, timers and paints wait for its own loop,
+    // #1696, ncmouse1600.c round r1696, run 51351884421.)
+    while let Some(event) = next_raw_input_held_answering(ctx, memory) {
         match event {
             RawInput::Move { x, y } => {
                 let now = screen.contains(x, y);
@@ -397,32 +400,38 @@ pub(crate) fn move_size_loop(
     }) else {
         return;
     };
-    // (A maximized window's caption pressed: it hears it lost the mouse,
-    // and the press is followed to its release, which is no message,
-    // the window staying where it is: ncmouse1600.c, #1600.)
-    if maximized && !child && hit == HTCAPTION && interactive(ctx, memory) {
-        loop_lost_capture(ctx, memory, hwnd);
-        while let Some(event) = next_raw_input_held(ctx, memory) {
-            if matches!(event, RawInput::Button { button: 0, down: false, .. }) {
-                break;
-            }
-        }
+    if (maximized && hit != HTCAPTION) || child || !interactive(ctx, memory) {
         return;
     }
-    if maximized || child || !interactive(ctx, memory) {
-        return;
-    }
-    // (A press on the caption first says the window lost the mouse,
-    // #940: Windows looks for a drag before it moves the window.)
+    // (A press on the caption: Windows looks for a drag before it moves
+    // the window, #940; the window hears it lost the mouse when that wait
+    // ends, a SendMessage from another thread answered meanwhile: #1696,
+    // ncmouse1600.c round r1696, run 51351884421.)
     let mut pending = None;
     if hit == HTCAPTION {
+        let first = caption_drag(ctx, memory, hwnd, sx, sy, !maximized);
         loop_lost_capture(ctx, memory, hwnd);
-        match caption_drag(ctx, memory, hwnd, sx, sy) {
+        match first {
             Some(first) => pending = first,
             None => return,
         }
     }
     let moving = hit == HTCAPTION;
+    // (A maximized window's caption held still: the loop begins all the
+    // same, handing out the thread's messages, the window staying where
+    // it is until the release, which is no message: ncmouse1600.c, #1600,
+    // round r1696, #1696.)
+    if maximized {
+        MoveSize::begin(ctx, memory, hwnd, start, moving);
+        while let Some(event) = next_raw_input_held_handing(ctx, memory, crate::win32::inputhook::MSGF_MOVE) {
+            if matches!(event, RawInput::Button { button: 0, down: false, .. }) {
+                break;
+            }
+        }
+        loop_lost_capture(ctx, memory, hwnd);
+        send(ctx, memory, hwnd, WM_EXITSIZEMOVE, 0, 0);
+        return;
+    }
     let (mut loop_, min, max) = MoveSize::begin(ctx, memory, hwnd, start, moving);
     let (screen_w, _) = ctx.shared.borrow().gui.screen;
     // (The caption kept above the work area's bottom, #1540.)
@@ -489,20 +498,22 @@ pub(super) const CAPTION_HOLD_US: u64 = 500_000;
 /// WM_MOVING is by all of it; a still press of 450 ms ends as a click,
 /// of 550 ms begins the loop, WM_ENTERSIZEMOVE with no WM_MOVING).
 /// Some(the move that made it a drag, None for the time) or None (let
-/// go). Keys meanwhile do nothing.
-fn caption_drag(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, sx: i32, sy: i32) -> Option<Option<RawInput>> {
+/// go). Keys meanwhile do nothing; moves too without `moves` (a
+/// maximized window's caption: only the time makes it the loop). What
+/// other threads send is answered meanwhile, nothing else (#1696).
+fn caption_drag(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, sx: i32, sy: i32, moves: bool) -> Option<Option<RawInput>> {
     let until = crate::win32::clock::uptime_us().saturating_add(CAPTION_HOLD_US);
     loop {
         let event = match next_raw_input_held_until(ctx, memory, until) {
             Waited::Input(event) => event,
             Waited::Tick => return Some(None),
-            Waited::Stopped => return None,
+            Waited::Stopped | Waited::Handed(_) => return None,
         };
         if crate::win32::inputhook::filter_raw(ctx, memory, crate::win32::inputhook::MSGF_SIZE, hwnd, &event) {
             continue;
         }
         match event {
-            RawInput::Move { x, y } if (x - sx).abs() >= DRAG_WIDTH || (y - sy).abs() >= DRAG_HEIGHT => return Some(Some(event)),
+            RawInput::Move { x, y } if moves && ((x - sx).abs() >= DRAG_WIDTH || (y - sy).abs() >= DRAG_HEIGHT) => return Some(Some(event)),
             RawInput::Button { button: 0, down: false, .. } => return None,
             _ => {}
         }
@@ -643,7 +654,10 @@ pub(super) fn scroll_track(
     set_scroll_track(ctx, hwnd, vertical, Some(pos));
     send(ctx, memory, hwnd, message, make_long(5, pos), 0);
     flush_paints(ctx, memory);
-    while let Some(event) = next_raw_input_held(ctx, memory) {
+    // (The thread's posted messages, timers and paints are handed out
+    // meanwhile, MSGF_SCROLLBAR, #1696, ncmouse1600.c round r1696, run
+    // 51351884421.)
+    while let Some(event) = next_raw_input_held_handing(ctx, memory, crate::win32::inputhook::MSGF_SCROLLBAR) {
         if crate::win32::inputhook::filter_raw(ctx, memory, crate::win32::inputhook::MSGF_SCROLLBAR, hwnd, &event) {
             continue;
         }

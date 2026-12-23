@@ -60,6 +60,8 @@ pub(super) struct Drag {
     pub(super) described: Option<DropDescription>,
     /// The program's pointer before the drag, given back when it ends.
     pub(super) cursor: u32,
+    /// Whether the source was given its feedback yet (#1696).
+    pub(super) fed: bool,
 }
 
 pub(super) static SESSIONS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
@@ -195,6 +197,7 @@ impl Drag {
     /// GiveFeedback, and OLE's pointer for the effect when the source
     /// asks for the default ones.
     fn feedback(&mut self, ctx: &ApiContext, memory: &mut dyn GuestMemory) {
+        self.fed = true;
         if !self.has_target() {
             self.effect = DROPEFFECT_NONE;
         }
@@ -330,7 +333,12 @@ impl Drag {
         }
         if result == S_OK {
             self.over(ctx, memory);
-            self.feedback(ctx, memory);
+            // (With no target under the pointer GiveFeedback comes once,
+            // after the first QueryContinueDrag, not after each one: #1696,
+            // ncmouse1600.c round r1696, run 51351884421.)
+            if self.has_target() || !self.fed {
+                self.feedback(ctx, memory);
+            }
         } else {
             self.end(ctx, memory, result);
         }
@@ -397,6 +405,7 @@ pub fn do_drag_drop(ctx: &ApiContext, memory: &mut dyn GuestMemory, data: impl I
         describes: ctx.shared.borrow_mut().ext.get_mut::<Describable>().0.contains(&data),
         described: None,
         cursor,
+        fed: false,
     };
     // Targets in other programs may ask for its files meanwhile (#680).
     let me = ctx.shared.borrow().pid;
@@ -411,19 +420,41 @@ pub fn do_drag_drop(ctx: &ApiContext, memory: &mut dyn GuestMemory, data: impl I
         shared.gui.shown.set_in_drag(true);
     }
     let mut quiet = 0;
+    // Keys typed at once are all the drag's before the source is asked
+    // again: Escape typed (down and up) cancels it and the program's loop
+    // gets no WM_KEYUP (#1696, ncmouse1600.c round r1696, run 51351884421).
+    let mut keys_waiting = false;
     while !drag.done {
-        drag.step(ctx, memory);
-        if drag.done {
-            break;
+        if !keys_waiting {
+            drag.step(ctx, memory);
+            if drag.done {
+                break;
+            }
+            drag.show_image(ctx, memory);
         }
-        drag.show_image(ctx, memory);
-        use crate::win32::user::Waited;
-        match crate::win32::user::next_raw_input_timed(ctx, memory, DRAG_TICK_US) {
-            Waited::Input(RawInput::Key { vk: 0x1B, down: true, .. }) => drag.escape = true,
+        keys_waiting = false;
+        use crate::win32::user::{HandedOut, Waited};
+        match crate::win32::user::next_drag_input(ctx, memory, DRAG_TICK_US) {
+            Waited::Input(RawInput::Key { vk, down, .. }) => {
+                drag.escape |= vk == 0x1B && down;
+                keys_waiting = matches!(ctx.shared.borrow().gui.input.front(), Some(RawInput::Key { .. }));
+            }
             Waited::Input(_) => {}
             // The pointer rests: the target hears DragOver again (it may
             // scroll, or change its mind), as ole32's timer has it.
             Waited::Tick => {}
+            // WM_QUIT posted to the thread: the drag ends, E_FAIL, and it
+            // is posted again for the program's loop (#1696, ncmouse1600.c
+            // round r1696, run 51351884421).
+            Waited::Handed(HandedOut::Quit(code)) => {
+                let thread = memory.current_thread();
+                ctx.shared.borrow_mut().gui.thread_posted.push_front((thread, crate::win32::GuestMessage { hwnd: 0, message: crate::win32::user::WM_QUIT, wparam: code, lparam: 0 }));
+                drag.end(ctx, memory, E_FAIL);
+                break;
+            }
+            // Another of the thread's messages handed out: the source is
+            // asked again (Windows, the same run).
+            Waited::Handed(_) => {}
             // No more input (the program is ending, or a script ran out):
             // as if Esc were pressed; a source that goes on is cancelled.
             Waited::Stopped => {
@@ -433,6 +464,13 @@ pub fn do_drag_drop(ctx: &ApiContext, memory: &mut dyn GuestMemory, data: impl I
                     drag.end(ctx, memory, DRAGDROP_S_CANCEL);
                     break;
                 }
+            }
+        }
+        // A key posted to one of the thread's windows is the drag's input:
+        // WM_KEYDOWN Escape cancels it (the same run).
+        if let Some(key) = crate::win32::user::take_posted_key(ctx, memory.current_thread()) {
+            if key.message == crate::win32::user::WM_KEYDOWN && key.wparam == 0x1B {
+                drag.escape = true;
             }
         }
         let files = virtual_files(drag.copy.as_deref().unwrap_or_default());

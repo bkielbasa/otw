@@ -93,6 +93,8 @@ pub const MK_ALT: u32 = 0x20;
 
 const S_OK: u32 = 0;
 const E_INVALIDARG: u32 = 0x8007_0057;
+/// DoDragDrop's answer when a WM_QUIT ends the drag (#1696).
+pub const E_FAIL: u32 = 0x8000_4005;
 const E_OUTOFMEMORY: u32 = 0x8007_000E;
 const E_NOINTERFACE: u32 = 0x8000_4002;
 const DV_E_FORMATETC: u32 = 0x8004_0064;

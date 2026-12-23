@@ -67,8 +67,12 @@ pub(super) struct State {
     post_to: u32,
     hook_takes: bool,
     dd_at: bool,
-    /// The helper's SendMessage waiting for its answer.
+    /// The helper's SendMessage waiting for its answer (its
+    /// SendMessageTimeout's, round r1696's, with `ok`).
     sending: Option<u64>,
+    sending_ok: bool,
+    /// Round r1696's part (#1696, #1687).
+    r1696: r1696::State,
 }
 
 fn state<'p>(p: &'p mut Probe<'_>) -> &'p mut State {
@@ -130,7 +134,8 @@ pub(super) fn pump(p: &mut Probe, block: bool) {
             answer
         };
         if let Some(result) = answer {
-            p.lines.push(format!("helper sent returned {result}"));
+            let ok = if state(p).sending_ok { " ok 1" } else { "" };
+            p.lines.push(format!("helper sent returned {result}{ok}"));
             state(p).sending = None;
         }
     }
@@ -173,9 +178,11 @@ fn do1664(p: &mut Probe, x: u32) {
         0 => post(ctx, to, WM_APP + arg, arg, 0),
         1 => post(ctx, p.w2, WM_APP + arg, arg, 0),
         2 => ctx.shared.borrow_mut().gui.thread_posted.push_back((p.thread, GuestMessage { hwnd: 0, message: WM_APP + arg, wparam: arg, lparam: 0 })),
-        3 => {
+        3 | 7 => {
             // (SendMessage from the helper thread: the owner's thread
-            // carries it out, the helper waits.)
+            // carries it out, the helper waits; 7 round r1696's
+            // SendMessageTimeout, answered in time.)
+            state(p).sending_ok = x & 15 == 7;
             let mut shared = ctx.shared.borrow_mut();
             shared.gui.next_sent += 1;
             let id = shared.gui.next_sent;
@@ -242,6 +249,7 @@ fn wname(p: &Probe, hwnd: u32) -> &'static str {
         0 => "0",
         h if h == p.win => "win",
         h if h != 0 && h == p.w2 => "w2",
+        h if h != 0 && h == p.wo => "wo",
         h if p.ctx.shared.borrow().gui.window(h).is_some_and(|w| w.class == "#32768") => "popup",
         _ => "other",
     }
@@ -275,6 +283,10 @@ fn line(p: &mut Probe, text: String) {
 /// WH_MSGFILTER hook and its TIMERPROC.
 pub(super) fn call(p: &mut Probe, func: u32, args_in: &[u32]) -> u32 {
     let ctx = p.ctx;
+    // (Round r1696's drop source and data object.)
+    if let Some(result) = r1696::com(p, func, args_in) {
+        return result;
+    }
     match func {
         FILTER => {
             let (code, lparam) = (args_in[0], args_in[2]);
@@ -324,6 +336,12 @@ pub(super) fn call(p: &mut Probe, func: u32, args_in: &[u32]) -> u32 {
                     return 0;
                 }
                 WM_CLOSE => return 0,
+                WM_LBUTTONDOWN if state(p).r1696.dodrag => return r1696::drag(p),
+                // (Round r1696: WM_APP+9 destroys its window.)
+                m if m == WM_APP + 9 && state(p).r1696.on => {
+                    destroy_window(ctx, p, hwnd);
+                    return 0;
+                }
                 WM_LBUTTONDOWN if state(p).dd_at => {
                     state(p).dd_at = false;
                     let (x, y) = rtl::client_to_screen(&ctx.shared.borrow().gui, hwnd, lo(lp), hi(lp));
@@ -636,8 +654,13 @@ fn do_step(p: &mut Probe, name: &str) -> Vec<String> {
 
 /// The kept steps of round r1664: their names and lines.
 fn kept() -> Vec<(String, Vec<String>)> {
+    kept_of(KEPT_R1664)
+}
+
+/// A kept round's steps: their names and lines.
+fn kept_of(kept: &str) -> Vec<(String, Vec<String>)> {
     let mut steps: Vec<(String, Vec<String>)> = Vec::new();
-    for text in KEPT_R1664.lines() {
+    for text in kept.lines() {
         if let Some(name) = text.strip_prefix("step ") {
             steps.push((name.to_string(), Vec::new()));
         } else if let (Some(step), Some(rest)) = (steps.last_mut(), text.strip_prefix("  ")) {
@@ -736,3 +759,6 @@ fn round_r1664_modal_loops_hand_out_the_threads_messages() {
     assert!(differ.is_empty(), "{} of {} steps differ:\n{}", differ.len(), steps.len(), differ.join("\n"));
     assert_eq!(steps.len(), 17);
 }
+
+#[path = "ncmouse_r1696_tests.rs"]
+mod r1696;

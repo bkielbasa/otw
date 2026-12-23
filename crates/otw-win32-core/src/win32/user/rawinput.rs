@@ -78,13 +78,23 @@ pub fn next_raw_input_held(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Op
 /// [`next_raw_input`] for a modal loop that hands out its thread's other
 /// messages meanwhile (`code`: its MSGF_*; [`hand_out_posted`]).
 pub fn next_raw_input_handing(ctx: &ApiContext, memory: &mut dyn GuestMemory, code: u32) -> Option<RawInput> {
-    next_raw_input_handing_out(ctx, memory, |_| false, None, Some(code))
+    next_raw_input_handing_out(ctx, memory, |_| false, None, Handing::All(Some(code)))
 }
 
 /// [`next_raw_input_held`], handing out the thread's other messages
-/// meanwhile (a window moved or sized by the mouse, a scroll bar held).
+/// meanwhile (a window moved or sized by the mouse, a scroll bar held, its
+/// thumb dragged).
 pub fn next_raw_input_held_handing(ctx: &ApiContext, memory: &mut dyn GuestMemory, code: u32) -> Option<RawInput> {
-    next_raw_input_handing_out(ctx, memory, left_button_up, None, Some(code))
+    next_raw_input_handing_out(ctx, memory, left_button_up, None, Handing::All(Some(code)))
+}
+
+/// [`next_raw_input_held`], carrying out what other threads send
+/// meanwhile but nothing else: a caption button held answers a
+/// SendMessage from another thread, the posted messages, paints and
+/// timers wait for the program's own loop (#1696, ncmouse1600.c round
+/// r1696, run 51351884421).
+pub fn next_raw_input_held_answering(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Option<RawInput> {
+    next_raw_input_handing_out(ctx, memory, left_button_up, None, Handing::Sent)
 }
 
 pub(super) fn left_button_up(gui: &GuiState) -> bool {
@@ -100,14 +110,25 @@ pub enum Waited {
     Tick,
     /// The process is stopping, or (no host) the script ran out.
     Stopped,
+    /// One of the thread's other messages was handed out meanwhile
+    /// ([`next_drag_input`]).
+    Handed(HandedOut),
 }
 
-/// The next raw input event while a modal loop owns the mouse, or Tick
-/// once `timeout_us` went by without one (with a host attached).
-pub fn next_raw_input_timed(ctx: &ApiContext, memory: &mut dyn GuestMemory, timeout_us: u64) -> Waited {
+/// ole32's drag loop's wait: the next raw input event, Tick once
+/// `timeout_us` went by without one (with a host attached), or Handed
+/// once one of the thread's other messages was handed out (the source is
+/// asked again after each). As Windows' DoDragDrop (#1696, ncmouse1600.c
+/// round r1696, run 51351884421): what other threads send is carried
+/// out, the messages posted to the thread's windows, its timers (a
+/// TIMERPROC called) and paints dispatched, none shown to the thread's
+/// message filter hooks; a message posted to the thread itself goes
+/// nowhere, but WM_QUIT, which ends the drag (`HandedOut::Quit`).
+pub fn next_drag_input(ctx: &ApiContext, memory: &mut dyn GuestMemory, timeout_us: u64) -> Waited {
     let until = crate::win32::clock::uptime_us().saturating_add(timeout_us);
-    match next_raw_input_by(ctx, memory, |_| false, Some(until)) {
-        Some(event) => Waited::Input(event),
+    match next_got(ctx, memory, |_| false, Some(until), Handing::All(None)) {
+        Some(Got::Input(event)) => Waited::Input(event),
+        Some(Got::Handed(handed)) => Waited::Handed(handed),
         None if !memory.stopping() && memory.has_host() && crate::win32::clock::uptime_us() >= until => Waited::Tick,
         None => Waited::Stopped,
     }
@@ -116,9 +137,11 @@ pub fn next_raw_input_timed(ctx: &ApiContext, memory: &mut dyn GuestMemory, time
 /// The next raw input event while the left button is held, waiting
 /// until `until_us` (`clock::uptime_us`): Tick when that time came with
 /// the button still held (a host attached), Stopped once it is up, the
-/// process stops or (no host) the input ran out.
+/// process stops or (no host) the input ran out. What other threads send
+/// is carried out meanwhile, nothing else (the caption's wait before its
+/// press is a move: #1696, ncmouse1600.c round r1696, run 51351884421).
 pub(super) fn next_raw_input_held_until(ctx: &ApiContext, memory: &mut dyn GuestMemory, until_us: u64) -> Waited {
-    match next_raw_input_by(ctx, memory, left_button_up, Some(until_us)) {
+    match next_raw_input_handing_out(ctx, memory, left_button_up, Some(until_us), Handing::Sent) {
         Some(event) => Waited::Input(event),
         None if !memory.stopping() && memory.has_host() && !left_button_up(&ctx.shared.borrow().gui) && crate::win32::clock::uptime_us() >= until_us => Waited::Tick,
         None => Waited::Stopped,
@@ -143,6 +166,19 @@ pub const DRAG_HEIGHT: i32 = 4;
 /// are never messages. Mouse messages already queued for the thread come
 /// first, as PeekMessage would give them.
 pub fn drag_detect(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: (i32, i32), button: u8) -> bool {
+    drag_detect_by(ctx, memory, at, button, Handing::Nothing)
+}
+
+/// [`drag_detect`] for comctl32's own drag detection (a list view's
+/// item or empty space pressed), which hands out the thread's other
+/// messages meanwhile past its message filter hooks with `code`
+/// (MSGF_COMMCTRL_BEGINDRAG, 0x4200: #1696, ncmouse1600.c round r1696,
+/// run 51351884421), as [`hand_out_posted`].
+pub fn drag_detect_handing(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: (i32, i32), button: u8, code: u32) -> bool {
+    drag_detect_by(ctx, memory, at, button, Handing::All(Some(code)))
+}
+
+fn drag_detect_by(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: (i32, i32), button: u8, handing: Handing) -> bool {
     let near = |(x, y): (i32, i32)| (at.0 - DRAG_WIDTH..at.0 + DRAG_WIDTH).contains(&x) && (at.1 - DRAG_HEIGHT..at.1 + DRAG_HEIGHT).contains(&y);
     let (up, downs) = if button == 1 { (WM_RBUTTONUP, [WM_LBUTTONDOWN, WM_MBUTTONDOWN]) } else { (WM_LBUTTONUP, [WM_RBUTTONDOWN, WM_MBUTTONDOWN]) };
     let thread = memory.current_thread();
@@ -161,7 +197,7 @@ pub fn drag_detect(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: (i32, i32
         }
     }
     let stop: fn(&GuiState) -> bool = if button == 1 { right_button_up } else { left_button_up };
-    while let Some(event) = next_raw_input_by(ctx, memory, stop, None) {
+    while let Some(event) = next_raw_input_handing_out(ctx, memory, stop, None, handing) {
         match event {
             RawInput::Move { x, y } if !near((x, y)) => return true,
             RawInput::Button { button: b, down, .. } if b == button && !down => return false,
@@ -190,8 +226,11 @@ pub enum Held {
 /// The next event while the left button is held, waiting at most
 /// `timeout_us`, taken as DragDetect's loop takes them: the thread's
 /// mouse messages already queued first, then the raw input; the moves
-/// and the release are never messages.
-pub fn next_held(ctx: &ApiContext, memory: &mut dyn GuestMemory, timeout_us: u64) -> Held {
+/// and the release are never messages. The thread's other messages are
+/// handed out meanwhile past its message filter hooks with `code` (a
+/// list view's marquee: MSGF_COMMCTRL_DRAGSELECT, 0x4202, #1696,
+/// ncmouse1600.c round r1696, run 51351884421).
+pub fn next_held(ctx: &ApiContext, memory: &mut dyn GuestMemory, timeout_us: u64, code: u32) -> Held {
     let thread = memory.current_thread();
     loop {
         let queued = {
@@ -208,7 +247,7 @@ pub fn next_held(ctx: &ApiContext, memory: &mut dyn GuestMemory, timeout_us: u64
     }
     let until = crate::win32::clock::uptime_us().saturating_add(timeout_us);
     loop {
-        match next_raw_input_by(ctx, memory, left_button_up, Some(until)) {
+        match next_raw_input_handing_out(ctx, memory, left_button_up, Some(until), Handing::All(Some(code))) {
             Some(RawInput::Move { x, y }) => return Held::Move(x, y),
             Some(RawInput::Button { .. }) => return Held::Released,
             Some(_) => {}
@@ -232,35 +271,80 @@ fn next_raw_input_by(
     stop: fn(&GuiState) -> bool,
     until_us: Option<u64>,
 ) -> Option<RawInput> {
-    next_raw_input_handing_out(ctx, memory, stop, until_us, None)
+    next_raw_input_handing_out(ctx, memory, stop, until_us, Handing::Nothing)
+}
+
+/// What a modal loop does with its thread's other messages while it
+/// waits for input.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Handing {
+    /// Nothing (DragDetect's loop); OTW paints the windows meanwhile.
+    Nothing,
+    /// What other threads send is carried out, nothing else.
+    Sent,
+    /// Sent and posted messages, paints and timers, past the thread's
+    /// message filter hooks with this MSGF_* code (None: none, ole32's
+    /// drag loop).
+    All(Option<u32>),
+}
+
+/// What a modal loop's wait gave.
+enum Got {
+    Input(RawInput),
+    Handed(HandedOut),
 }
 
 /// [`next_raw_input_by`], handing out the thread's other messages
-/// meanwhile when `code` (the loop's MSGF_*) is given: sent and posted
-/// ones before the input, paints and timers when there is none
-/// ([`hand_out_posted`], [`hand_out_generated`]).
+/// meanwhile as `handing` says: sent and posted ones before the input,
+/// paints and timers when there is none ([`hand_out_posted`],
+/// [`hand_out_generated`]).
 fn next_raw_input_handing_out(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
     stop: fn(&GuiState) -> bool,
     until_us: Option<u64>,
-    code: Option<u32>,
+    handing: Handing,
 ) -> Option<RawInput> {
+    loop {
+        match next_got(ctx, memory, stop, until_us, handing)? {
+            Got::Input(event) => return Some(event),
+            Got::Handed(_) => {}
+        }
+    }
+}
+
+/// The next raw input event, or what was handed out before it came.
+fn next_got(ctx: &ApiContext, memory: &mut dyn GuestMemory, stop: fn(&GuiState) -> bool, until_us: Option<u64>, handing: Handing) -> Option<Got> {
     loop {
         if memory.stopping() || stop(&ctx.shared.borrow().gui) {
             return None;
         }
-        if code.is_some_and(|code| hand_out_posted(ctx, memory, code).is_some()) {
-            continue;
+        match handing {
+            Handing::All(code) => {
+                if let Some(handed) = hand_out_posted_with(ctx, memory, code) {
+                    return Some(Got::Handed(handed));
+                }
+            }
+            Handing::Sent => {
+                if deliver_sent(ctx, memory) | send_callbacks(ctx, memory) {
+                    return Some(Got::Handed(HandedOut::Sent));
+                }
+            }
+            Handing::Nothing => {}
         }
         if let Some(event) = take_raw(ctx, memory) {
-            return Some(event);
+            return Some(Got::Input(event));
         }
-        if code.is_some_and(|code| hand_out_generated(ctx, memory, code).is_some()) {
-            continue;
+        if let Handing::All(code) = handing {
+            if let Some(handed) = hand_out_generated_with(ctx, memory, code) {
+                return Some(Got::Handed(handed));
+            }
         }
-        // Keep painting while the modal loop runs.
-        flush_paints(ctx, memory);
+        // Keep painting while the modal loop runs (but a loop that only
+        // answers sent messages: Windows' paints wait for it, #1696).
+        if handing != Handing::Sent {
+            flush_paints(ctx, memory);
+        }
         if !wait_raw(ctx, memory, until_us) {
             return None;
         }
@@ -341,6 +425,9 @@ pub enum HandedOut {
     /// A message a message filter hook took (answered nonzero): not
     /// dispatched.
     Filtered,
+    /// WM_QUIT posted to the thread, with its wParam, taken by a loop
+    /// without hooks (ole32's drag loop: it ends, and posts it again).
+    Quit(u32),
 }
 
 /// Whether a posted message is input a modal loop would take as its own
@@ -359,6 +446,13 @@ pub fn input_message(message: u32) -> bool {
 /// message posted to the thread itself goes nowhere after the hooks
 /// (WM_QUIT too: the menu loop does not end, nor is it posted again).
 pub fn hand_out_posted(ctx: &ApiContext, memory: &mut dyn GuestMemory, code: u32) -> Option<HandedOut> {
+    hand_out_posted_with(ctx, memory, Some(code))
+}
+
+/// [`hand_out_posted`], with no hooks shown anything when `code` is None
+/// (ole32's drag loop, which takes a WM_QUIT posted to the thread as
+/// `HandedOut::Quit`).
+fn hand_out_posted_with(ctx: &ApiContext, memory: &mut dyn GuestMemory, code: Option<u32>) -> Option<HandedOut> {
     let thread = memory.current_thread();
     if deliver_sent(ctx, memory) | send_callbacks(ctx, memory) {
         return Some(HandedOut::Sent);
@@ -369,6 +463,15 @@ pub fn hand_out_posted(ctx: &ApiContext, memory: &mut dyn GuestMemory, code: u32
         // (The thread's own and its windows' in the order posted, #1687.)
         first_posted(gui, thread, |_| true, |m| m.hwnd != 0 && !input_message(m.message))?.take(gui)
     }?;
+    let Some(code) = code else {
+        if message.hwnd == 0 && message.message == WM_QUIT {
+            return Some(HandedOut::Quit(message.wparam));
+        }
+        if message.hwnd != 0 {
+            dispatch_message(ctx, memory, message);
+        }
+        return Some(HandedOut::Posted);
+    };
     if crate::win32::inputhook::filter_message(ctx, memory, code, message) {
         return Some(HandedOut::Filtered);
     }
@@ -383,6 +486,11 @@ pub fn hand_out_posted(ctx: &ApiContext, memory: &mut dyn GuestMemory, code: u32
 /// `code` first, as [`hand_out_posted`]): Generated, or Filtered when a
 /// hook took it; None with neither. A timer with a TIMERPROC calls it.
 pub fn hand_out_generated(ctx: &ApiContext, memory: &mut dyn GuestMemory, code: u32) -> Option<HandedOut> {
+    hand_out_generated_with(ctx, memory, Some(code))
+}
+
+/// [`hand_out_generated`], past no hooks when `code` is None.
+fn hand_out_generated_with(ctx: &ApiContext, memory: &mut dyn GuestMemory, code: Option<u32>) -> Option<HandedOut> {
     let thread = memory.current_thread();
     let paint = next_paint(&mut ctx.shared.borrow_mut(), 0, thread);
     let message = match paint {
@@ -399,7 +507,7 @@ pub fn hand_out_generated(ctx: &ApiContext, memory: &mut dyn GuestMemory, code: 
             GuestMessage { hwnd: timer.hwnd, message: WM_TIMER, wparam: timer.id as u32, lparam: timer.proc_va }
         }
     };
-    if crate::win32::inputhook::filter_message(ctx, memory, code, message) {
+    if code.is_some_and(|code| crate::win32::inputhook::filter_message(ctx, memory, code, message)) {
         return Some(HandedOut::Filtered);
     }
     dispatch_message(ctx, memory, message);

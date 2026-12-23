@@ -1364,7 +1364,7 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                         let (cx, cy) = user::client_screen_origin(&shared.gui, hwnd);
                         (cx + x, cy + y)
                     };
-                    if user::drag_detect(ctx, memory, screen, 0) {
+                    if user::drag_detect_handing(ctx, memory, screen, 0, MSGF_COMMCTRL_BEGINDRAG) {
                         with_list(ctx, hwnd, |list| list.slow_click = None);
                         edit_timer(ctx, memory, hwnd, false);
                         if quiet {
@@ -1405,7 +1405,7 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                 let (cx, cy) = user::client_screen_origin(&shared.gui, hwnd);
                 (cx + x, cy + y)
             };
-            if user::drag_detect(ctx, memory, screen, 0) {
+            if user::drag_detect_handing(ctx, memory, screen, 0, MSGF_COMMCTRL_BEGINDRAG) {
                 with_list(ctx, hwnd, |list| list.slow_click = None);
                 edit_timer(ctx, memory, hwnd, false);
                 notify_at(ctx, memory, hwnd, LVN_BEGINDRAG, index as i32, (x, y));
@@ -1465,7 +1465,7 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                 let (cx, cy) = user::client_screen_origin(&shared.gui, hwnd);
                 (cx + x, cy + y)
             };
-            if user::drag_detect(ctx, memory, screen, 1) {
+            if user::drag_detect_handing(ctx, memory, screen, 1, MSGF_COMMCTRL_BEGINDRAG) {
                 if let Some(index) = index {
                     notify_at(ctx, memory, hwnd, LVN_BEGINRDRAG, index as i32, (x, y));
                 }
