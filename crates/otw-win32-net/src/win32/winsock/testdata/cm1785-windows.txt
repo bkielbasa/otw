@@ -1,0 +1,15 @@
+cm-v4-none opts=0,0,0 ret=0 gle=0 n=2 namelen=16 control=0 flags=0x0 bytes=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+cm-v4-pktinfo opts=0,0,0 ret=0 gle=0 n=2 namelen=16 control=24 flags=0x0 bytes=180000000000000000000000130000007f00000101000000cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+cm-v4-ecn opts=0,0,0 ret=0 gle=0 n=2 namelen=16 control=24 flags=0x0 bytes=140000000000000000000000320000000000000000000000cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+cm-v4-both opts=0,0,0 ret=0 gle=0 n=2 namelen=16 control=48 flags=0x0 bytes=180000000000000000000000130000007f00000101000000140000000000000000000000320000000000000000000000cccccccccccccccccccccccccccccccc
+cm-v4-pktinfo-short opts=0,0,0 ret=-1 gle=10040 n=2 namelen=16 control=24 flags=0x200 bytes=1800000000000000
+cm-v4-none-null opts=0,0,0 ret=-1 gle=10014 n=57005 namelen=128 control=64 flags=0x0 bytes=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+cm-v4-none-zero opts=0,0,0 ret=-1 gle=10014 n=57005 namelen=128 control=0 flags=0x0 bytes=
+cm-v6-none opts=0,0,0 ret=0 gle=0 n=2 namelen=28 control=0 flags=0x0 bytes=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+cm-v6-pktinfo opts=0,0,0 ret=0 gle=0 n=2 namelen=28 control=40 flags=0x0 bytes=24000000000000002900000013000000000000000000000000000000000000010100000000000000cccccccccccccccccccccccccccccccccccccccccccccccc
+cm-v6-ecn opts=0,0,0 ret=0 gle=0 n=2 namelen=28 control=24 flags=0x0 bytes=140000000000000029000000320000000000000000000000cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+cm-v6-both opts=0,0,0 ret=0 gle=0 n=2 namelen=28 control=64 flags=0x0 bytes=24000000000000002900000013000000000000000000000000000000000000010100000000000000140000000000000029000000320000000000000000000000
+cm-dual-none opts=0,0,0 ret=0 gle=0 n=2 namelen=28 control=0 flags=0x0 bytes=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+cm-dual-pktinfo opts=0,0,0 ret=0 gle=0 n=2 namelen=28 control=24 flags=0x0 bytes=180000000000000000000000130000007f00000101000000cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+cm-dual-both opts=0,0,0 ret=0 gle=0 n=2 namelen=28 control=48 flags=0x0 bytes=180000000000000000000000130000007f00000101000000140000000000000000000000320000000000000000000000cccccccccccccccccccccccccccccccc
+cm-done

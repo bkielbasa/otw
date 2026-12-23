@@ -265,6 +265,64 @@ fn without_overlapped(x64: bool) {
     assert_eq!(p.m.read_bytes(FROM + 2, 2).unwrap(), vsa.port().to_be_bytes());
 }
 
+/// `bind1246.c cm1785` (#1785): what WSARecvMsg leaves in WSAMSG.Control.
+const CM1785: &str = include_str!("../testdata/cm1785-windows.txt");
+/// The probe's 64-byte control buffer.
+const CONTROL: u32 = 0x7200;
+
+/// The probe's `cm_case` without an option: a blocking WSARecvMsg (no
+/// OVERLAPPED) of a loopback datagram "cm", the control buffer filled with
+/// 0xcc, Control.len `room`, its buffer NULL if `null`. Its line.
+fn control_case(p: &mut P, u: u32, usa: SocketAddrV4, v: &UdpSocket, label: &str, room: u32, null: bool) -> String {
+    send(v, "cm", usa);
+    wsabuf(p, 16, BUF);
+    p.m.write_bytes(CONTROL, &[0xcc; 64]).unwrap();
+    message(p, FROM, 128);
+    let (length_at, buffer_at) = if p.x64 { (MSG + 32, MSG + 40) } else { (MSG + 16, MSG + 20) };
+    p.m.write_u32(length_at, room).unwrap();
+    if !null {
+        p.m.write_ptr(buffer_at, u64::from(CONTROL)).unwrap();
+    }
+    p.m.write_u32(N, DEAD).unwrap();
+    let ret = p.ms("WSARecvMsg", &[u64::from(u), u64::from(MSG), u64::from(N), 0, 0]);
+    p.x_int(ret);
+    let (namelen, flags, control) = message_fields(p);
+    let bytes: String = p.m.read_bytes(CONTROL, room.min(64) as usize).unwrap().iter().map(|b| format!("{b:02x}")).collect();
+    format!("cm-{label} opts=0,0,0 ret={} gle={} n={} namelen={namelen} control={control} flags={flags:#x} bytes={bytes}", p.ret, p.gle, p.m.read_u32(N).unwrap())
+}
+
+fn control_data(x64: bool) {
+    let mut p = P::new(x64);
+    let (v, _) = udp();
+    let u = p.socket(2, 0);
+    p.bind(u, SocketAddrV4::new([127, 0, 0, 1].into(), 0));
+    let usa = p.name(u, false).unwrap();
+    let windows = |label: &str| CM1785.lines().find(|l| l.starts_with(&format!("cm-{label} "))).unwrap_or_else(|| panic!("{label}"));
+    // No option: Control.len 0, the buffer as it was (Firefox's QUIC code
+    // walked a length left at 64 over bytes never written for good).
+    assert_eq!(control_case(&mut p, u, usa, &v, "v4-none", 64, false), windows("v4-none"), "{} bits", p.ptr() * 8);
+    // A NULL buffer with a length, or a buffer of length 0: WSAEFAULT,
+    // nothing written; the datagram stays for the next receive.
+    assert_eq!(control_case(&mut p, u, usa, &v, "v4-none-null", 64, true), windows("v4-none-null"));
+    assert_eq!(control_case(&mut p, u, usa, &v, "v4-none-zero", 0, false), windows("v4-none-zero"));
+}
+
+#[test]
+fn wsarecvmsg_says_it_got_no_control_data_as_on_windows() {
+    if outbound_sockets_permitted() {
+        control_data(false);
+        control_data(true);
+    }
+}
+
+#[test]
+fn a_control_buffer_without_a_length_or_a_length_without_a_buffer_is_refused() {
+    assert!(super::datagrams::control_refused(64, 0));
+    assert!(super::datagrams::control_refused(0, 0x7200));
+    assert!(!super::datagrams::control_refused(0, 0));
+    assert!(!super::datagrams::control_refused(64, 0x7200));
+}
+
 #[test]
 fn without_an_overlapped_they_are_sendto_and_recvfrom() {
     if outbound_sockets_permitted() {

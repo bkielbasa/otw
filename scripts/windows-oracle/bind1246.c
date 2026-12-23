@@ -1665,6 +1665,7 @@ static int ra_child(int argc, char **argv);
 static void cx1579(void);
 static void cl1715(void);
 static void sp1699(void);
+static void cm1785(void);
 
 int main(int argc, char **argv)
 {
@@ -1733,6 +1734,12 @@ int main(int argc, char **argv)
     if (argc > 1 && !strcmp(argv[1], "cl1715")) {
         printf("ptr=%u\n", (unsigned)sizeof(void *));
         cl1715();
+        return 0;
+    }
+    /* (`bind1246 cm1785`: that round alone; it is not in the full run.) */
+    if (argc > 1 && !strcmp(argv[1], "cm1785")) {
+        printf("ptr=%u\n", (unsigned)sizeof(void *));
+        cm1785();
         return 0;
     }
     /* (`bind1246 sp1699`: that round alone; it is not in the full run.) */
@@ -8790,4 +8797,121 @@ static void sp1699(void)
     sp_case("lo-lo-first", 1, 1, 1);
     sp_case("lo-lo-second", 1, 1, 2);
     printf("sp-done\n");
+}
+
+/* Round cm1785 (#1785): what WSARecvMsg leaves in WSAMSG.Control. Firefox's
+ * QUIC code walks the control data by each header's length: a Control.len
+ * left as the program passed it, over bytes never written, is a header of
+ * length 0 it walks for good. A blocking receive of a loopback datagram
+ * into a 64-byte control buffer filled with 0xcc, for an IPv4 socket, an
+ * IPv6 one and a dual-stack IPv6 one receiving from IPv4, with no option,
+ * IP_PKTINFO / IPV6_PKTINFO (19), IP_RECVECN / IPV6_RECVECN (50) or both;
+ * then a control buffer of 8 bytes with packet info asked, and a NULL
+ * control buffer with a length. Each: the return, the error, the bytes,
+ * Control.len and dwFlags after, and the control bytes. */
+static void cm_case(LPFN_WSARECVMSG recvmsg_, const char *label, int family, int dual, int pktinfo, int ecn, ULONG room, int null_buf)
+{
+    SOCKET r = socket(family, SOCK_DGRAM, 0), s;
+    struct sockaddr_storage rsa, from;
+    int rlen = sizeof rsa, one = 1, zero = 0, ret, i, o1 = 0, o2 = 0, o3 = 0;
+    unsigned char control[64], data[16];
+    WSABUF wb;
+    WSAMSG msg;
+    DWORD n = 0xdead;
+    int level = family == AF_INET ? IPPROTO_IP : IPPROTO_IPV6;
+
+    ZeroMemory(&rsa, sizeof rsa);
+    if (family == AF_INET) {
+        struct sockaddr_in *a = (struct sockaddr_in *)&rsa;
+        a->sin_family = AF_INET;
+        a->sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        rlen = sizeof *a;
+    } else {
+        struct sockaddr_in6 *a = (struct sockaddr_in6 *)&rsa;
+        a->sin6_family = AF_INET6;
+        if (!dual)
+            a->sin6_addr.s6_addr[15] = 1;
+        rlen = sizeof *a;
+        o3 = setsockopt(r, IPPROTO_IPV6, IPV6_V6ONLY, (char *)(dual ? &zero : &one), sizeof one);
+    }
+    if (bind(r, (struct sockaddr *)&rsa, rlen)) {
+        printf("cm-%s bind gle=%d\n", label, WSAGetLastError());
+        closesocket(r);
+        return;
+    }
+    getsockname(r, (struct sockaddr *)&rsa, &rlen);
+    if (pktinfo) {
+        o1 = setsockopt(r, level, 19, (char *)&one, sizeof one);
+        if (dual)
+            o1 = o1 * 10 + setsockopt(r, IPPROTO_IP, 19, (char *)&one, sizeof one);
+    }
+    if (ecn) {
+        o2 = setsockopt(r, level, 50, (char *)&one, sizeof one);
+        if (dual)
+            o2 = o2 * 10 + setsockopt(r, IPPROTO_IP, 50, (char *)&one, sizeof one);
+    }
+    if (dual) {
+        /* From IPv4 to the dual-stack socket's port on 127.0.0.1. */
+        struct sockaddr_in to;
+        ZeroMemory(&to, sizeof to);
+        to.sin_family = AF_INET;
+        to.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        to.sin_port = ((struct sockaddr_in6 *)&rsa)->sin6_port;
+        s = socket(AF_INET, SOCK_DGRAM, 0);
+        sendto(s, "cm", 2, 0, (struct sockaddr *)&to, sizeof to);
+    } else {
+        s = socket(family, SOCK_DGRAM, 0);
+        sendto(s, "cm", 2, 0, (struct sockaddr *)&rsa, rlen);
+    }
+    Sleep(50);
+    memset(control, 0xcc, sizeof control);
+    wb.len = sizeof data;
+    wb.buf = (char *)data;
+    ZeroMemory(&msg, sizeof msg);
+    msg.name = (struct sockaddr *)&from;
+    msg.namelen = sizeof from;
+    msg.lpBuffers = &wb;
+    msg.dwBufferCount = 1;
+    msg.Control.buf = null_buf ? NULL : (char *)control;
+    msg.Control.len = room;
+    ret = recvmsg_(r, &msg, &n, NULL, NULL);
+    printf("cm-%s opts=%d,%d,%d ret=%d gle=%d n=%lu namelen=%d control=%lu flags=0x%lx bytes=", label, o1, o2, o3, ret,
+           ret ? WSAGetLastError() : 0, n, msg.namelen, msg.Control.len, msg.dwFlags);
+    for (i = 0; i < (int)(room < sizeof control ? room : sizeof control); i++)
+        printf("%02x", control[i]);
+    printf("\n");
+    closesocket(s);
+    closesocket(r);
+}
+
+static void cm1785(void)
+{
+    WSADATA wsa;
+    GUID g = WSAID_WSARECVMSG;
+    LPFN_WSARECVMSG recvmsg_ = NULL;
+    DWORD got = 0;
+    SOCKET t;
+    WSAStartup(MAKEWORD(2, 2), &wsa);
+    t = socket(AF_INET, SOCK_DGRAM, 0);
+    WSAIoctl(t, SIO_GET_EXTENSION_FUNCTION_POINTER, &g, sizeof g, &recvmsg_, sizeof recvmsg_, &got, NULL, NULL);
+    closesocket(t);
+    if (!recvmsg_) {
+        printf("cm-no-wsarecvmsg\n");
+        return;
+    }
+    cm_case(recvmsg_, "v4-none", AF_INET, 0, 0, 0, 64, 0);
+    cm_case(recvmsg_, "v4-pktinfo", AF_INET, 0, 1, 0, 64, 0);
+    cm_case(recvmsg_, "v4-ecn", AF_INET, 0, 0, 1, 64, 0);
+    cm_case(recvmsg_, "v4-both", AF_INET, 0, 1, 1, 64, 0);
+    cm_case(recvmsg_, "v4-pktinfo-short", AF_INET, 0, 1, 0, 8, 0);
+    cm_case(recvmsg_, "v4-none-null", AF_INET, 0, 0, 0, 64, 1);
+    cm_case(recvmsg_, "v4-none-zero", AF_INET, 0, 0, 0, 0, 0);
+    cm_case(recvmsg_, "v6-none", AF_INET6, 0, 0, 0, 64, 0);
+    cm_case(recvmsg_, "v6-pktinfo", AF_INET6, 0, 1, 0, 64, 0);
+    cm_case(recvmsg_, "v6-ecn", AF_INET6, 0, 0, 1, 64, 0);
+    cm_case(recvmsg_, "v6-both", AF_INET6, 0, 1, 1, 64, 0);
+    cm_case(recvmsg_, "dual-none", AF_INET6, 1, 0, 0, 64, 0);
+    cm_case(recvmsg_, "dual-pktinfo", AF_INET6, 1, 1, 0, 64, 0);
+    cm_case(recvmsg_, "dual-both", AF_INET6, 1, 1, 1, 64, 0);
+    printf("cm-done\n");
 }

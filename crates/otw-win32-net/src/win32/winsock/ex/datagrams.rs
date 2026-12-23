@@ -13,8 +13,10 @@
 //!   16, is WSAEFAULT, Internal untouched.
 //! - Cancelled, or the socket closed under it: STATUS_CANCELLED.
 //! - WSARecvMsg writes the sender's length and the flags (0; MSG_TRUNC of
-//!   a datagram longer than the buffers, `ms1665`, #1665) into the WSAMSG;
-//!   of a TCP socket it is WSAEINVAL. Without an OVERLAPPED a datagram
+//!   a datagram longer than the buffers, `ms1665`, #1665) into the WSAMSG,
+//!   and Control.len 0: no control data (`cm1785`, #1785); a NULL control
+//!   buffer with a length, or one of length 0, is WSAEFAULT. Of a TCP
+//!   socket it is WSAEINVAL. Without an OVERLAPPED a datagram
 //!   longer than the buffer fails with WSAEMSGSIZE, its start there and
 //!   the count said.
 //!
@@ -76,6 +78,32 @@ fn message(memory: &mut dyn GuestMemory, at: u32) -> (u32, u32, u32, u32, u32) {
         let read = |memory: &mut dyn GuestMemory, va: u32| memory.read_u32(va).unwrap_or(0);
         (read(memory, at), at + 4, read(memory, at + 8), read(memory, at + 12), at + 24)
     }
+}
+
+/// A WSAMSG's Control: where its length is, the length, the buffer.
+fn control(memory: &mut dyn GuestMemory, at: u32) -> (u32, u32, u64) {
+    let (length_at, buffer) = if memory.ptr_size() == 8 { (at + 32, memory.read_ptr(at + 40).unwrap_or(0)) } else { (at + 16, u64::from(memory.read_u32(at + 20).unwrap_or(0))) };
+    (length_at, memory.read_u32(length_at).unwrap_or(0), buffer)
+}
+
+/// Whether WSARecvMsg refuses a WSAMSG's Control with WSAEFAULT: a NULL
+/// buffer with a length, or a buffer of length 0 (`bind1246 cm1785`:
+/// `-null`, `-zero`; none and 0 is no control data asked for).
+pub(super) fn control_refused(length: u32, buffer: u64) -> bool {
+    (buffer == 0) != (length == 0)
+}
+
+/// A datagram taken by WSARecvMsg: the control data it got, none (OTW
+/// keeps no IP_PKTINFO or IP_RECVECN of a datagram), so Control.len 0 and
+/// the buffer left as it was, as Windows does for a socket without those
+/// options (`bind1246 cm1785`: `-none`). Firefox's QUIC code walks the
+/// control data by each header's length: Control.len left as the program
+/// passed it, over bytes never written, was a header of length 0 it
+/// walked for good, one processor spinning and its socket thread stuck
+/// (#1785).
+fn no_control_data(memory: &mut dyn GuestMemory, message: u32) {
+    let (length_at, ..) = control(memory, message);
+    let _ = memory.write_u32(length_at, 0);
 }
 
 fn read_call(memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Call {
@@ -154,6 +182,12 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
     if receive {
         if call.address != 0 && call.address_length != 0 && memory.read_u32(call.address_length).unwrap_or(0) < 16 {
             return error(ctx, WSAEFAULT, SOCKET_ERROR, count);
+        }
+        if call.message != 0 && kind == SOCK_DGRAM {
+            let (_, length, buffer) = control(memory, call.message);
+            if control_refused(length, buffer) {
+                return error(ctx, WSAEFAULT, SOCKET_ERROR, count);
+            }
         }
     } else if call.address != 0 && call.address_length < 16 {
         return error(ctx, WSAEFAULT, SOCKET_ERROR, count);
@@ -256,6 +290,7 @@ fn try_receive(ctx: &ApiContext, memory: &mut dyn GuestMemory, socket: u32, rece
     if receive.message != 0 {
         let (.., flags_at) = message(memory, receive.message);
         let _ = memory.write_u32(flags_at, if rest.is_empty() { 0 } else { MSG_TRUNC });
+        no_control_data(memory, receive.message);
     }
     Tried::Done(bytes, !rest.is_empty())
 }
@@ -285,6 +320,9 @@ fn receive_now(ctx: &ApiContext, memory: &mut dyn GuestMemory, call: &Call, coun
         // said; WSARecvMsg's flags MSG_TRUNC, WSARecvFrom's 0 (`ms1665
         // wsarecvfrom`, `wsarecvmsg`, #1665).
         if code == WSAEMSGSIZE {
+            if call.message != 0 {
+                no_control_data(memory, call.message);
+            }
             if call.flags_at != 0 {
                 let _ = memory.write_u32(call.flags_at, if call.message != 0 { MSG_TRUNC } else { 0 });
             }
@@ -296,6 +334,9 @@ fn receive_now(ctx: &ApiContext, memory: &mut dyn GuestMemory, call: &Call, coun
     }
     if call.flags_at != 0 {
         let _ = memory.write_u32(call.flags_at, 0);
+    }
+    if call.message != 0 {
+        no_control_data(memory, call.message);
     }
     if call.bytes != 0 {
         let _ = memory.write_u32(call.bytes, outcome.value);
