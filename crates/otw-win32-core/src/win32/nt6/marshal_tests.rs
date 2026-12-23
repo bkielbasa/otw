@@ -489,14 +489,17 @@ fn an_interface_goes_to_another_thread_in_a_stream() {
     let stream = w.stream(&[]);
     assert_eq!(in_thread_stream(&w.ctx.clone(), &mut w, stream, iid(PERSIST), object, OUT), S_OK);
     assert_eq!((out(&mut w), w.pos(stream)), (stream, 0), "given back at its start");
-    // Another thread, in the multithreaded apartment: the object itself
-    // (OTW makes no proxies), the stream released.
+    // Another thread, in the multithreaded apartment: a proxy (Windows'
+    // `p=other`, #1622) holding the marshal's reference, the stream
+    // released.
     w.thread = 2;
     w.ctx.shared.borrow_mut().nt.apartments.insert(2, 1);
     assert_eq!(co(&mut w, "CoGetInterfaceAndReleaseStream", &[stream, iid(PERSIST), OUT]), S_OK);
-    assert_eq!(out(&mut w), object);
+    assert_ne!(out(&mut w), object);
+    let p = out(&mut w);
+    assert_eq!(super::super::proxy::get(&w.ctx, p).map(|p| (p.real, p.owner)), Some((object, 1)));
     assert_eq!(w.streams[&stream].refs, 0);
-    assert_eq!(w.refs(object), 2, "the caller's reference");
+    assert_eq!(w.refs(object), 2, "the proxy's reference");
     // An interface it lacks: no stream.
     let stream = w.stream(&[]);
     assert_eq!(in_thread_stream(&w.ctx.clone(), &mut w, stream, iid(DISPATCH), object, OUT), E_NOINTERFACE);

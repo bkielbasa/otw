@@ -1,0 +1,47 @@
+# OLE32: cross-apartment marshalling: proxies, the GIT, typelib marshalling (#1622).
+name: com1622
+on:
+  push:
+    branches: [ci-1622]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: x86
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT com1622.c /Febin/com1622-x86.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\com1622-x86.exe > out\com1622-x86.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\com1622-x86.txt
+          exit 0
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          cl /nologo /W3 /MT com1622.c /Febin/com1622-x64.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\com1622-x64.exe > out\com1622-x64.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\com1622-x64.txt
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: com1622-${{ matrix.os }}
+          path: scripts/windows-oracle/out

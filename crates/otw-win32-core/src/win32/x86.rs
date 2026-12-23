@@ -111,7 +111,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &st
     let outcome = crate::win32::ipc::call(ctx, memory, name, &wide)
         .or_else(|| crate::win32::nt::call(ctx, memory, name, &wide))
         .or_else(|| crate::win32::nt6::call(ctx, memory, name, &wide))?;
-    let pops = if cdecl(name) { 0 } else { slots };
+    // (A proxy's method takes off as many slots as the method has, #1622.)
+    let pops = if cdecl(name) { 0 } else if crate::win32::nt6::proxy::is_method(name) { outcome.arg_count } else { slots };
     if std::env::var_os("OTW_TRACE_X86").is_some() {
         eprintln!("[x86] {dll}!{name}{:x?} = {:#x}", &args[..slots.min(args.len())], outcome.value);
     }

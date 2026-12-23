@@ -181,6 +181,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // (flags, timeout, count, handles, &index): COWAIT_WAITALL 1,
             // COWAIT_ALERTABLE 2.
             let flags = p(0);
+            // A single-threaded apartment's objects called from another
+            // meanwhile run as it waits (#1622).
+            if crate::win32::nt6::apartment::window_of(ctx, memory.current_thread()).is_some() {
+                return Some(crate::win32::nt6::apartment::co_wait(ctx, memory, flags, p(1), p(2), p(3), p(4)));
+            }
             // (No handles: a wait for the time alone, as before
             // WaitForMultipleObjects refused a count of 0, #1373.)
             let result = if p(2) == 0 {

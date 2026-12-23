@@ -23,10 +23,14 @@ use crate::{
 };
 
 mod alloc2;
+pub mod apartment;
+#[cfg(test)]
+pub(crate) mod apartment_world;
 pub mod clr;
 mod com;
 pub mod display;
 mod geo;
+pub mod git;
 mod guidstr;
 pub mod marshal;
 mod mkparse;
@@ -41,6 +45,8 @@ mod minidump;
 pub use minidump::{crash_dump, current_registers, given_context, merged_context, set_thread_context, thread_context, write_context};
 mod netfx;
 pub mod objctx;
+pub mod proxy;
+pub mod psreg;
 mod url;
 pub mod roiid;
 pub mod typecomp;
@@ -110,6 +116,10 @@ pub fn arg_count(name: &str) -> Option<usize> {
         .or_else(|| objctx::arg_count(name))
         .or_else(|| guidstr::arg_count(name))
         .or_else(|| marshal::arg_count(name))
+        .or_else(|| proxy::arg_count(name))
+        .or_else(|| apartment::arg_count(name))
+        .or_else(|| psreg::arg_count(name))
+        .or_else(|| git::arg_count(name))
         .or_else(|| oledata::arg_count(name))
         .or_else(|| mkparse::arg_count(name))
         .or_else(|| typelib::arg_count(name))
@@ -134,6 +144,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
     if name == "BaseThreadInitThunk" {
         return win10::thread_returned(ctx, memory, a[0]);
     }
+    // A proxy's method takes its own arguments off a 32-bit caller's stack.
+    if let Some(outcome) = proxy::call(ctx, memory, name, &a) {
+        return Some(outcome);
+    }
     let value = process::call(ctx, memory, name, &a)
         .or_else(|| geo::call(ctx, memory, name, &a))
         .or_else(|| display::call(ctx, memory, name, &a))
@@ -145,6 +159,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         .or_else(|| objctx::call(ctx, memory, name, &a))
         .or_else(|| guidstr::call(ctx, memory, name, &a))
         .or_else(|| marshal::call(ctx, memory, name, &a))
+        .or_else(|| apartment::call(ctx, memory, name, &a))
+        .or_else(|| psreg::call(ctx, memory, name, &a))
+        .or_else(|| git::call(ctx, memory, name, &a))
         .or_else(|| oledata::call(ctx, memory, name, &a))
         .or_else(|| mkparse::call(ctx, memory, name, &a))
         .or_else(|| typelib::call(ctx, memory, name, &a))

@@ -317,6 +317,9 @@ pub fn dispatch(
             if clsid == crate::win32::dragdrop::CLSID_DRAG_DROP_HELPER {
                 // The shell's drag image helper (#666).
                 crate::win32::dragdrop::create_helper(ctx, memory, a[1], a[3], a[4])
+            } else if clsid == crate::win32::nt6::git::CLSID_STD_GLOBAL_INTERFACE_TABLE {
+                // The global interface table (#1622).
+                crate::win32::nt6::git::create(ctx, memory, a[3], a[4]) as u32
             } else if let Some(result) = crate::win32::dlls::registry::create_instance(ctx, &mut *memory, &clsid, a[1], a[3], a[4]) {
                 // The leaves' classes (the category manager, MSXML's
                 // documents, sound's devices, the Task Scheduler, the

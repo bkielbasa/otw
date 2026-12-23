@@ -12,10 +12,11 @@
 //! unmarshals it, the size its GetMarshalSizeMax gave and what its
 //! MarshalInterface wrote. A standard OBJREF names an entry of this
 //! process's table holding the interface (and a reference to it):
-//! unmarshalled, it gives the object's own interface, in its apartment or
-//! another thread's, as Windows does within an apartment; OTW makes no
-//! proxies, so a call from another apartment runs on the caller's thread.
-//! An OBJREF of another process is not connected (CO_E_OBJNOTCONNECTED).
+//! unmarshalled in its apartment, it gives the object's own interface; in
+//! another apartment a proxy whose calls run in the object's (`proxy`,
+//! `apartment`, #1622). An interface with no marshaller is refused
+//! (REGDB_E_IIDNOTREG, `psreg`). An OBJREF of another process is not
+//! connected (CO_E_OBJNOTCONNECTED).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -89,11 +90,14 @@ pub fn methods() -> impl Iterator<Item = &'static &'static str> {
     FTM_UNKNOWN.iter().chain(FTM_MARSHAL)
 }
 
-/// An interface marshalled the standard way.
+/// An interface marshalled the standard way: in which apartment, of which
+/// object (its IUnknown there).
 #[derive(Debug, Clone, Copy)]
 struct Entry {
     interface: u64,
     flags: u32,
+    apartment: u32,
+    identity: u64,
 }
 
 /// A free-threaded marshaler: whose it is and its own references.
@@ -419,6 +423,13 @@ fn marshal(ctx: &ApiContext, memory: &mut dyn GuestMemory, stream: u64, riid: u6
         return E_INVALIDARG;
     }
     let iid = guid_at(memory, riid);
+    // A proxy: the object it calls, in its own apartment (#1622).
+    if let Some(found) = super::proxy::remarshal(ctx, memory, object, &iid) {
+        return match found {
+            Ok((interface, apartment, identity)) => standard_marshal(ctx, memory, stream, &iid, interface, flags, Some((apartment, identity))),
+            Err(hr) => hr,
+        };
+    }
     let (hr, interface) = query(ctx, memory, object, &iid);
     if hr != S_OK || interface == 0 {
         return if hr == S_OK { E_NOINTERFACE } else { hr };
@@ -433,7 +444,7 @@ fn marshal(ctx: &ApiContext, memory: &mut dyn GuestMemory, stream: u64, riid: u6
         return result;
     }
     release(ctx, memory, marshal);
-    standard_marshal(ctx, memory, stream, &iid, interface, flags)
+    standard_marshal(ctx, memory, stream, &iid, interface, flags, None)
 }
 
 /// The OBJREF of an object with its own IMarshal.
@@ -479,14 +490,29 @@ fn custom_marshal(
 }
 
 /// A standard OBJREF naming a new entry that holds `interface` (and its
-/// reference).
-fn standard_marshal(ctx: &ApiContext, memory: &mut dyn GuestMemory, stream: u64, iid: &[u8; 16], interface: u64, flags: u32) -> u64 {
+/// reference): of the caller's apartment, or of `origin` (a proxy's
+/// object: its apartment and identity). An interface with no marshaller
+/// is refused (REGDB_E_IIDNOTREG, as on Windows, #1622).
+fn standard_marshal(ctx: &ApiContext, memory: &mut dyn GuestMemory, stream: u64, iid: &[u8; 16], interface: u64, flags: u32, origin: Option<(u32, u64)>) -> u64 {
+    if !super::psreg::has_marshaller(ctx, iid) {
+        release(ctx, memory, interface);
+        return super::psreg::REGDB_E_IIDNOTREG;
+    }
+    let (apartment, identity) = match origin {
+        Some(origin) => origin,
+        None => {
+            // (Its calls from other apartments come through the
+            // apartment's channel window.)
+            super::apartment::open(ctx, memory);
+            (super::apartment::here(ctx, memory), super::proxy::identity_of(ctx, memory, interface))
+        }
+    };
     let id = {
         let mut shared = ctx.shared.borrow_mut();
         let table = shared.ext.get_mut::<Marshalled>();
         table.next += 1;
         let id = table.next;
-        table.entries.insert(id, Entry { interface, flags });
+        table.entries.insert(id, Entry { interface, flags, apartment, identity });
         id
     };
     let pid = pid(ctx);
@@ -604,6 +630,18 @@ fn unmarshal_from(ctx: &ApiContext, memory: &mut dyn GuestMemory, stream: u64, w
     let Some(entry) = ctx.shared.borrow_mut().ext.get_mut::<Marshalled>().entries.get(&id).copied() else {
         return Err(CO_E_OBJNOTCONNECTED);
     };
+    // Had in another apartment: a proxy, its calls run in the object's
+    // (#1622).
+    if super::apartment::here(ctx, memory) != entry.apartment {
+        let normal = entry.flags & 3 == MSHLFLAGS_NORMAL;
+        if let Some((hr, proxy)) = super::proxy::unmarshalled(ctx, memory, entry.interface, entry.identity, entry.apartment, &iid, &target, normal) {
+            if normal {
+                ctx.shared.borrow_mut().ext.get_mut::<Marshalled>().entries.remove(&id);
+            }
+            let _ = put_ptr(memory, out, proxy);
+            return Ok(hr);
+        }
+    }
     let (hr, interface) = query(ctx, memory, entry.interface, &target);
     let _ = put_ptr(memory, out, interface);
     // A normal marshal is had once: its entry and reference go, whether
@@ -748,7 +786,7 @@ fn ftm_marshal(ctx: &ApiContext, memory: &mut dyn GuestMemory, stream: u64, riid
         return if hr == S_OK { E_NOINTERFACE } else { hr };
     }
     if context != MSHCTX_INPROC {
-        return standard_marshal(ctx, memory, stream, &iid, interface, flags);
+        return standard_marshal(ctx, memory, stream, &iid, interface, flags, None);
     }
     let mut data = Vec::with_capacity(FTM_DATA as usize);
     data.extend_from_slice(&flags.to_le_bytes());

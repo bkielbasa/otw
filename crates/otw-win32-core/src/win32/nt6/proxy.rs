@@ -1,0 +1,392 @@
+//! Proxies (#1622): what an interface marshalled in one apartment of the
+//! process is when it is unmarshalled in another, as measured on Windows
+//! (`scripts/windows-oracle/com1622.c`, the `x`, `dead`, `git` and `tlb`
+//! lines of `testdata/com1622-windows.txt`).
+//!
+//! A proxy is not the object: each call through it is handed to the
+//! object's apartment (`apartment::call_in`) and runs there. Its own
+//! IUnknown is the proxy manager's: AddRef and Release count the proxy's
+//! references (1 after the unmarshal; 2, 3 for two AddRefs, 2, 1 for two
+//! Releases), and the last Release lets the object's reference go in its
+//! apartment before it returns. QueryInterface answers the proxy itself
+//! for its own IID, the proxy of another interface of the same object
+//! (made the first time, the object asked in its apartment), one IUnknown
+//! for every interface of it (not the proxy unmarshalled: `unk-is-p=0`),
+//! and E_NOINTERFACE for an interface the object lacks or that has no
+//! marshaller (`psreg`). Of an apartment whose thread has ended, a call and
+//! a QueryInterface fail with RPC_E_SERVER_DIED_DNE and Release answers 0.
+//!
+//! Each proxy is one pointer of OTW's memory: its vtable's entries are the
+//! subsystem's entry points `OleProxy_0`... (one per vtable slot), shared
+//! by every proxy; the slot says which method of the object it hands on
+//! (its arguments as `psreg::Layout` gives them). What Windows answers for
+//! the proxy manager's own interfaces (IMarshal, IClientSecurity, IMultiQI,
+//! IRpcOptions, ICallFactory, IProxyManager) OTW has not: E_NOINTERFACE
+//! (#1670). Interface pointers passed as a method's arguments or results
+//! are handed on as they are, not as proxies (#1671).
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use std::collections::BTreeMap;
+
+use super::apartment::{self, Ended, RPC_E_SERVER_DIED_DNE};
+use super::psreg::{self, IID_IUNKNOWN};
+use super::typeinfo::{read_ptr, write_ptr};
+use crate::win32::ApiOutcome;
+use crate::win32::{ApiContext, GuestMemory};
+
+const S_OK: u64 = 0;
+const E_NOINTERFACE: u64 = 0x8000_4002;
+const E_POINTER: u64 = 0x8000_4003;
+const E_OUTOFMEMORY: u64 = 0x8007_000E;
+const RPC_E_DISCONNECTED: u64 = 0x8001_0108;
+
+/// The entry points of a proxy's vtable: `PREFIX` and the slot.
+pub const PREFIX: &str = "OleProxy_";
+/// The slots a proxy has (an interface of more methods is called through
+/// its first ones only).
+pub const SLOTS: usize = 512;
+/// The arguments a proxy's method reads (`this` included): a 32-bit one
+/// takes as many off the stack as the method has.
+const READ: usize = 16;
+
+/// One proxy: the object's interface it calls (holding one reference),
+/// which interface, the object's apartment and identity (its IUnknown
+/// there), and the proxy's own references.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Proxy {
+    pub real: u64,
+    pub iid: [u8; 16],
+    pub owner: u32,
+    pub identity: u64,
+    refs: u32,
+    /// Its last Release is letting the object's reference go.
+    releasing: bool,
+}
+
+/// The process's proxies, by address, and their vtable.
+#[derive(Debug, Default)]
+pub struct Proxies {
+    vtable: u64,
+    proxies: BTreeMap<u64, Proxy>,
+}
+
+/// The entry points' names, for the process image.
+pub fn entry_names() -> impl Iterator<Item = String> {
+    (0..SLOTS).map(|slot| format!("{PREFIX}{slot}"))
+}
+
+fn slot_of(name: &str) -> Option<usize> {
+    name.strip_prefix(PREFIX)?.parse::<usize>().ok().filter(|&slot| slot < SLOTS)
+}
+
+/// Whether `name` is a proxy's method (which takes its own arguments off a
+/// 32-bit caller's stack: as many as the method has).
+pub fn is_method(name: &str) -> bool {
+    slot_of(name).is_some()
+}
+
+pub fn arg_count(name: &str) -> Option<usize> {
+    slot_of(name).map(|_| READ)
+}
+
+/// The proxy at `address`, if it is one.
+pub fn get(ctx: &ApiContext, address: u64) -> Option<Proxy> {
+    ctx.shared.borrow().ext.find::<Proxies>()?.proxies.get(&address).copied()
+}
+
+/// Whether an interface `iid` gets a proxy in this process: it has a
+/// marshaller, and (a 32-bit one) its methods' arguments are known.
+pub fn can_proxy(ctx: &ApiContext, memory: &dyn GuestMemory, iid: &[u8; 16]) -> bool {
+    psreg::has_marshaller(ctx, iid) && (memory.ptr_size() == 8 || psreg::layout(ctx, iid).is_some())
+}
+
+fn vtable(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> u64 {
+    let existing = ctx.shared.borrow().ext.find::<Proxies>().map_or(0, |p| p.vtable);
+    if existing != 0 {
+        return existing;
+    }
+    let size = memory.ptr_size();
+    let Some(table) = ctx.shared.borrow_mut().heap.alloc(size * SLOTS as u32) else { return 0 };
+    for slot in 0..SLOTS {
+        let entry = ctx.builtin_proc(&format!("{PREFIX}{slot}"));
+        write_ptr(memory, u64::from(table) + u64::from(size) * slot as u64, u64::from(entry));
+    }
+    ctx.shared.borrow_mut().ext.get_mut::<Proxies>().vtable = u64::from(table);
+    u64::from(table)
+}
+
+/// A proxy of `real` (an interface `iid` of the object `identity` of
+/// apartment `owner`, whose reference the proxy takes): the one the object
+/// has for `iid` already (with a reference more; `real`'s is let go), else
+/// a new one. 0 when there is no memory for it.
+pub fn make(ctx: &ApiContext, memory: &mut dyn GuestMemory, real: u64, identity: u64, owner: u32, iid: &[u8; 16]) -> u64 {
+    let existing = sibling(ctx, owner, identity, iid);
+    if let Some(at) = existing {
+        add_ref(ctx, at);
+        release_direct(memory, real);
+        return at;
+    }
+    let table = vtable(ctx, memory);
+    let size = memory.ptr_size().max(8);
+    let Some(at) = ctx.shared.borrow_mut().heap.alloc(size) else {
+        release_direct(memory, real);
+        return 0;
+    };
+    let at = u64::from(at);
+    write_ptr(memory, at, table);
+    ctx.shared.borrow_mut().ext.get_mut::<Proxies>().proxies.insert(at, Proxy { real, iid: *iid, owner, identity, refs: 1, releasing: false });
+    at
+}
+
+/// The proxy the object `identity` of `owner` has for `iid`.
+fn sibling(ctx: &ApiContext, owner: u32, identity: u64, iid: &[u8; 16]) -> Option<u64> {
+    let shared = ctx.shared.borrow();
+    let proxies = &shared.ext.find::<Proxies>()?.proxies;
+    proxies.iter().find(|(_, p)| p.owner == owner && p.identity == identity && p.iid == *iid && !p.releasing).map(|(&at, _)| at)
+}
+
+fn add_ref(ctx: &ApiContext, at: u64) -> u64 {
+    let mut shared = ctx.shared.borrow_mut();
+    match shared.ext.get_mut::<Proxies>().proxies.get_mut(&at) {
+        Some(proxy) => {
+            proxy.refs = proxy.refs.saturating_add(1);
+            u64::from(proxy.refs)
+        }
+        None => 0,
+    }
+}
+
+/// Method `slot` of an object, called on this thread.
+fn method(memory: &mut dyn GuestMemory, object: u64, slot: u32) -> u64 {
+    let size = u64::from(memory.ptr_size());
+    let vtable = read_ptr(memory, object);
+    read_ptr(memory, vtable + u64::from(slot) * size)
+}
+
+fn release_direct(memory: &mut dyn GuestMemory, object: u64) {
+    if object != 0 {
+        let release = method(memory, object, 2);
+        let _ = memory.call_guest_at(release, &[object]);
+    }
+}
+
+fn add_ref_direct(memory: &mut dyn GuestMemory, object: u64) {
+    let add_ref = method(memory, object, 1);
+    let _ = memory.call_guest_at(add_ref, &[object]);
+}
+
+/// QueryInterface of a program's object on this thread: its HRESULT and
+/// the interface.
+fn query_direct(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u64, iid: &[u8; 16]) -> (u64, u64) {
+    let Some(scratch) = ctx.shared.borrow_mut().heap.alloc(32) else { return (E_OUTOFMEMORY, 0) };
+    let at = u64::from(scratch);
+    let _ = memory.write_bytes_at(at, iid);
+    write_ptr(memory, at + 16, 0);
+    let query = method(memory, object, 0);
+    let hr = memory.call_guest_at(query, &[object, at, at + 16]).map_or(E_NOINTERFACE, |v| v & 0xFFFF_FFFF);
+    let interface = read_ptr(memory, at + 16);
+    ctx.shared.borrow_mut().heap.free(scratch);
+    (hr, if hr == S_OK { interface } else { 0 })
+}
+
+/// The object's IUnknown pointer in its apartment (on its thread): what
+/// tells its proxies apart from another object's.
+pub fn identity_of(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u64) -> u64 {
+    if let Some(proxy) = get(ctx, object) {
+        return proxy.identity;
+    }
+    let (_, unknown) = query_direct(ctx, memory, object, &IID_IUNKNOWN);
+    release_direct(memory, unknown);
+    if unknown == 0 {
+        object
+    } else {
+        unknown
+    }
+}
+
+/// A proxy marshalled again (CoMarshalInterface, the global interface
+/// table): the object's interface `iid` (with a reference), its apartment
+/// and identity. None when `object` is no proxy.
+pub fn remarshal(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u64, iid: &[u8; 16]) -> Option<Result<(u64, u32, u64), u64>> {
+    let proxy = get(ctx, object)?;
+    if !psreg::has_marshaller(ctx, iid) {
+        return Some(Err(psreg::REGDB_E_IIDNOTREG));
+    }
+    if *iid == proxy.iid {
+        add_ref_direct(memory, proxy.real);
+        return Some(Ok((proxy.real, proxy.owner, proxy.identity)));
+    }
+    let (hr, interface) = query_direct(ctx, memory, proxy.real, iid);
+    Some(if interface == 0 { Err(if hr == S_OK { E_NOINTERFACE } else { hr }) } else { Ok((interface, proxy.owner, proxy.identity)) })
+}
+
+/// An interface marshalled in apartment `owner` (`interface`, an
+/// interface `marshalled` of the object `identity`) had in another
+/// apartment as `target`: its HRESULT and a proxy (the reference the
+/// marshal holds handed over when `holds`, else one of its own). None when
+/// no proxy can be made for `target` here (a 32-bit program's interface
+/// whose methods are not known): the caller gives the interface itself.
+#[allow(clippy::too_many_arguments)]
+pub fn unmarshalled(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    interface: u64,
+    identity: u64,
+    owner: u32,
+    marshalled: &[u8; 16],
+    target: &[u8; 16],
+    holds: bool,
+) -> Option<(u64, u64)> {
+    if !psreg::has_marshaller(ctx, target) {
+        if holds {
+            release_direct(memory, interface);
+        }
+        return Some((E_NOINTERFACE, 0));
+    }
+    if !can_proxy(ctx, memory, target) {
+        return None;
+    }
+    let real = if target == marshalled {
+        if !holds {
+            add_ref_direct(memory, interface);
+        }
+        interface
+    } else {
+        let (hr, found) = query_direct(ctx, memory, interface, target);
+        if holds {
+            release_direct(memory, interface);
+        }
+        if found == 0 {
+            return Some((if hr == S_OK { E_NOINTERFACE } else { hr }, 0));
+        }
+        found
+    };
+    let proxy = make(ctx, memory, real, identity, owner, target);
+    Some(if proxy == 0 { (E_OUTOFMEMORY, 0) } else { (S_OK, proxy) })
+}
+
+/// A call of a proxy's method: what it returns and the 32-bit stack slots
+/// it takes off.
+pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
+    let slot = slot_of(name)?;
+    // (A 64-bit caller's floating-point arguments, before any call of
+    // OTW's changes them.)
+    let xmm: [u64; 4] = if memory.ptr_size() == 8 && !memory.is_arm64() { [memory.xmm(0), memory.xmm(1), memory.xmm(2), memory.xmm(3)] } else { [0; 4] };
+    let this = a.first().copied().unwrap_or(0);
+    let arg = |i: usize| a.get(i).copied().unwrap_or(0);
+    let Some(proxy) = get(ctx, this) else {
+        return Some(ApiOutcome::wide(RPC_E_DISCONNECTED, 1));
+    };
+    let layout = psreg::layout(ctx, &proxy.iid);
+    let shape = layout.as_ref().and_then(|l| l.shape(slot));
+    let pops = usize::from(shape.map_or(1, |s| s.slots));
+    let value = match slot {
+        0 => query(ctx, memory, this, proxy, arg(1), arg(2)),
+        1 => add_ref(ctx, this),
+        2 => release(ctx, memory, this),
+        _ => {
+            let function = method(memory, proxy.real, slot as u32);
+            let count = if memory.ptr_size() == 8 { READ } else { pops.min(READ) };
+            let mut args: Vec<u64> = (0..count).map(arg).collect();
+            args[0] = proxy.real;
+            let mut floats = vec![false; count];
+            if let Some(shape) = shape.filter(|_| memory.ptr_size() == 8) {
+                for position in 1..4 {
+                    if shape.floats[position] {
+                        args[position] = xmm[position];
+                        floats[position] = true;
+                    }
+                }
+            }
+            match apartment::call_in(ctx, memory, proxy.owner, function, &args, &floats) {
+                Ended::Done(value) => value,
+                Ended::Died => RPC_E_SERVER_DIED_DNE,
+                Ended::Again => 0,
+            }
+        }
+    };
+    Some(ApiOutcome::wide(value, pops))
+}
+
+/// The proxy's QueryInterface(riid, &out).
+fn query(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u64, proxy: Proxy, riid: u64, out: u64) -> u64 {
+    if out == 0 || riid == 0 {
+        return E_POINTER;
+    }
+    let mut iid = [0u8; 16];
+    if let Some(bytes) = memory.read_bytes_at(riid, 16) {
+        iid.copy_from_slice(&bytes);
+    }
+    let found = if iid == proxy.iid { Some(this) } else { sibling(ctx, proxy.owner, proxy.identity, &iid) };
+    if let Some(at) = found {
+        add_ref(ctx, at);
+        write_ptr(memory, out, at);
+        return S_OK;
+    }
+    if !psreg::has_marshaller(ctx, &iid) {
+        write_ptr(memory, out, 0);
+        return E_NOINTERFACE;
+    }
+    // The object asked in its apartment (the caller's riid and out
+    // pointer: the call made again after its thread came off the CPU finds
+    // it on its way).
+    let function = method(memory, proxy.real, 0);
+    let hr = match apartment::call_in(ctx, memory, proxy.owner, function, &[proxy.real, riid, out], &[]) {
+        Ended::Done(hr) => hr & 0xFFFF_FFFF,
+        Ended::Died => {
+            write_ptr(memory, out, 0);
+            return RPC_E_SERVER_DIED_DNE;
+        }
+        Ended::Again => return 0,
+    };
+    let real = read_ptr(memory, out);
+    if hr != S_OK || real == 0 {
+        write_ptr(memory, out, 0);
+        return if hr == S_OK { E_NOINTERFACE } else { hr };
+    }
+    // (A 32-bit program's interface whose methods are not known: the
+    // object's own.)
+    if !can_proxy(ctx, memory, &iid) {
+        return S_OK;
+    }
+    let made = make(ctx, memory, real, proxy.identity, proxy.owner, &iid);
+    write_ptr(memory, out, made);
+    if made == 0 {
+        E_OUTOFMEMORY
+    } else {
+        S_OK
+    }
+}
+
+/// The proxy's Release: its count; at none the object's reference is let
+/// go in its apartment and the proxy is gone.
+fn release(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u64) -> u64 {
+    let proxy = {
+        let mut shared = ctx.shared.borrow_mut();
+        let Some(proxy) = shared.ext.get_mut::<Proxies>().proxies.get_mut(&this) else { return 0 };
+        if !proxy.releasing {
+            if proxy.refs > 1 {
+                proxy.refs -= 1;
+                return u64::from(proxy.refs);
+            }
+            proxy.releasing = true;
+        }
+        *proxy
+    };
+    let function = method(memory, proxy.real, 2);
+    if apartment::call_in(ctx, memory, proxy.owner, function, &[proxy.real], &[]) == Ended::Again {
+        return 0;
+    }
+    let mut shared = ctx.shared.borrow_mut();
+    shared.ext.get_mut::<Proxies>().proxies.remove(&this);
+    shared.heap.free(this as u32);
+    0
+}
+
+#[cfg(test)]
+#[path = "proxy_tests.rs"]
+mod tests;

@@ -1,0 +1,193 @@
+ptr 8
+ps IUnknown hr=80040155 clsid=00000000000000000000000000000000
+ps IClassFactory hr=00000000 clsid=2003000000000000c000000000000046
+ps IMarshal hr=80040155 clsid=00000000000000000000000000000000
+ps IMalloc hr=80040155 clsid=00000000000000000000000000000000
+ps IStorage hr=00000000 clsid=2003000000000000c000000000000046
+ps IStream hr=00000000 clsid=2003000000000000c000000000000046
+ps IBindCtx hr=00000000 clsid=2003000000000000c000000000000046
+ps IMoniker hr=00000000 clsid=2003000000000000c000000000000046
+ps IRunningObjectTable hr=00000000 clsid=2003000000000000c000000000000046
+ps IEnumUnknown hr=00000000 clsid=2003000000000000c000000000000046
+ps IEnumString hr=00000000 clsid=2003000000000000c000000000000046
+ps IEnumMoniker hr=00000000 clsid=2003000000000000c000000000000046
+ps IEnumFORMATETC hr=00000000 clsid=2003000000000000c000000000000046
+ps IEnumOLEVERB hr=00000000 clsid=2003000000000000c000000000000046
+ps IEnumSTATDATA hr=00000000 clsid=2003000000000000c000000000000046
+ps IPersistStream hr=00000000 clsid=2003000000000000c000000000000046
+ps IPersistStorage hr=00000000 clsid=2003000000000000c000000000000046
+ps IPersistFile hr=00000000 clsid=2003000000000000c000000000000046
+ps IPersist hr=00000000 clsid=2003000000000000c000000000000046
+ps IDataObject hr=00000000 clsid=2003000000000000c000000000000046
+ps IAdviseSink hr=00000000 clsid=2003000000000000c000000000000046
+ps IOleObject hr=00000000 clsid=2003000000000000c000000000000046
+ps IOleWindow hr=00000000 clsid=2003000000000000c000000000000046
+ps IOleClientSite hr=00000000 clsid=2003000000000000c000000000000046
+ps IDropSource hr=80040155 clsid=00000000000000000000000000000000
+ps IDropTarget hr=00000000 clsid=2003000000000000c000000000000046
+ps IClientSecurity hr=80040155 clsid=00000000000000000000000000000000
+ps IGlobalInterfaceTable hr=80040155 clsid=00000000000000000000000000000000
+ps IDispatch hr=00000000 clsid=2004020000000000c000000000000046
+ps ITypeInfo hr=00000000 clsid=2204020000000000c000000000000046
+ps ITypeLib hr=00000000 clsid=2304020000000000c000000000000046
+ps IEnumVARIANT hr=00000000 clsid=2104020000000000c000000000000046
+ps IErrorInfo hr=00000000 clsid=86b296b1b4ba1a10b69c00aa00341d07
+ps ISupportErrorInfo hr=00000000 clsid=603d0bdf8f541b108e6508002b2bd119
+ps IConnectionPointContainer hr=00000000 clsid=2003000000000000c000000000000046
+ps IConnectionPoint hr=00000000 clsid=2003000000000000c000000000000046
+ps IProvideClassInfo hr=00000000 clsid=86b296b1b4ba1a10b69c00aa00341d07
+ps IServiceProvider hr=00000000 clsid=c050ffa6c056ca715732bed303a59628
+ps IAgileObject hr=80040155 clsid=00000000000000000000000000000000
+ps IInspectable hr=00000000 clsid=2003000000000000c000000000000046
+ps IAgileReference hr=80040155 clsid=00000000000000000000000000000000
+ps custom hr=80040155 clsid=00000000000000000000000000000000
+ps custom-null hr=80070057
+ps null-iid hr=80070057
+x sta-sta marshal hr=00000000 refs=4
+x sta-sta unmarshal hr=00000000 p=other refs=4
+x sta-sta call hr=00000000 ran=owner apt=sta refs=4
+x sta-sta counts addref=2,3 release=2,1 refs=4
+x sta-sta qi unknown hr=00000000 p=other refs=+0 asked=303a731c1c2ace11ade500aa0044773d
+x sta-sta qi persist hr=00000000 p=self refs=+0 asked=
+x sta-sta qi dispatch hr=00000000 p=other refs=+2 asked=0004020000000000c000000000000046
+x sta-sta qi custom hr=80004002 p=null refs=+0 asked=2216221622162216162216221622bb01,e0e286af2db16a4c9c5ad7aa65101e90
+x sta-sta qi stream hr=80004002 p=null refs=+0 asked=0c00000000000000c000000000000046
+x sta-sta qi marshal hr=00000000 p=other refs=+0 asked=
+x sta-sta qi clientsecurity hr=00000000 p=other refs=+0 asked=
+x sta-sta qi multiqi hr=00000000 p=other refs=+0 asked=
+x sta-sta qi rpcoptions hr=00000000 p=other refs=+0 asked=
+x sta-sta qi callfactory hr=00000000 p=other refs=+0 asked=
+x sta-sta qi proxymanager hr=00000000 p=other refs=+0 asked=
+x sta-sta qi agile hr=80004002 p=null refs=+0 asked=
+x sta-sta qi stdmarshalinfo hr=80004002 p=null refs=+0 asked=1800000000000000c000000000000046
+x sta-sta qi extconn hr=80004002 p=null refs=+0 asked=1900000000000000c000000000000046
+x sta-sta qi nomarshal hr=80004002 p=null refs=+0 asked=
+x sta-sta identity unk-twice=1 unk-of-dispatch=1 unk-is-p=0
+x sta-sta dispatch count hr=00000000 n=0 ran=owner ids hr=00000000 id=7 ran=owner invoke hr=00000000 res=3:7104 ran=owner bstr=copy
+x sta-sta before-release refs=7
+x sta-sta release left=0 refs=1 refs-later=1
+x sta-sta end refs=1
+x sta-mta marshal hr=00000000 refs=4
+x sta-mta unmarshal hr=00000000 p=other refs=4
+x sta-mta call hr=00000000 ran=owner apt=sta refs=4
+x sta-mta counts addref=2,3 release=2,1 refs=4
+x sta-mta qi unknown hr=00000000 p=other refs=+0 asked=303a731c1c2ace11ade500aa0044773d
+x sta-mta qi persist hr=00000000 p=self refs=+0 asked=
+x sta-mta qi dispatch hr=00000000 p=other refs=+2 asked=0004020000000000c000000000000046
+x sta-mta qi custom hr=80004002 p=null refs=+0 asked=2216221622162216162216221622bb01,e0e286af2db16a4c9c5ad7aa65101e90
+x sta-mta qi stream hr=80004002 p=null refs=+0 asked=0c00000000000000c000000000000046
+x sta-mta qi marshal hr=00000000 p=other refs=+0 asked=
+x sta-mta qi clientsecurity hr=00000000 p=other refs=+0 asked=
+x sta-mta qi multiqi hr=00000000 p=other refs=+0 asked=
+x sta-mta qi rpcoptions hr=00000000 p=other refs=+0 asked=
+x sta-mta qi callfactory hr=00000000 p=other refs=+0 asked=
+x sta-mta qi proxymanager hr=00000000 p=other refs=+0 asked=
+x sta-mta qi agile hr=80004002 p=null refs=+0 asked=
+x sta-mta qi stdmarshalinfo hr=80004002 p=null refs=+0 asked=1800000000000000c000000000000046
+x sta-mta qi extconn hr=80004002 p=null refs=+0 asked=1900000000000000c000000000000046
+x sta-mta qi nomarshal hr=80004002 p=null refs=+0 asked=
+x sta-mta identity unk-twice=1 unk-of-dispatch=1 unk-is-p=0
+x sta-mta dispatch count hr=00000000 n=0 ran=owner ids hr=00000000 id=7 ran=owner invoke hr=00000000 res=3:7104 ran=owner bstr=copy
+x sta-mta before-release refs=7
+x sta-mta release left=0 refs=1 refs-later=1
+x sta-mta end refs=1
+x mta-sta marshal hr=00000000 refs=4
+x mta-sta unmarshal hr=00000000 p=other refs=4
+x mta-sta call hr=00000000 ran=other apt=mta refs=4
+x mta-sta counts addref=2,3 release=2,1 refs=4
+x mta-sta qi unknown hr=00000000 p=other refs=+0 asked=303a731c1c2ace11ade500aa0044773d
+x mta-sta qi persist hr=00000000 p=self refs=+0 asked=
+x mta-sta qi dispatch hr=00000000 p=other refs=+2 asked=0004020000000000c000000000000046
+x mta-sta qi custom hr=80004002 p=null refs=+0 asked=2216221622162216162216221622bb01,e0e286af2db16a4c9c5ad7aa65101e90
+x mta-sta qi stream hr=80004002 p=null refs=+0 asked=0c00000000000000c000000000000046
+x mta-sta qi marshal hr=00000000 p=other refs=+0 asked=
+x mta-sta qi clientsecurity hr=00000000 p=other refs=+0 asked=
+x mta-sta qi multiqi hr=00000000 p=other refs=+0 asked=
+x mta-sta qi rpcoptions hr=00000000 p=other refs=+0 asked=
+x mta-sta qi callfactory hr=00000000 p=other refs=+0 asked=
+x mta-sta qi proxymanager hr=00000000 p=other refs=+0 asked=
+x mta-sta qi agile hr=80004002 p=null refs=+0 asked=
+x mta-sta qi stdmarshalinfo hr=80004002 p=null refs=+0 asked=1800000000000000c000000000000046
+x mta-sta qi extconn hr=80004002 p=null refs=+0 asked=1900000000000000c000000000000046
+x mta-sta qi nomarshal hr=80004002 p=null refs=+0 asked=
+x mta-sta identity unk-twice=1 unk-of-dispatch=1 unk-is-p=0
+x mta-sta dispatch count hr=00000000 n=0 ran=other ids hr=00000000 id=7 ran=other invoke hr=00000000 res=3:7104 ran=other bstr=copy
+x mta-sta before-release refs=7
+x mta-sta release left=0 refs=1 refs-later=1
+x mta-sta end refs=1
+x mta-mta marshal hr=00000000 refs=4
+x mta-mta unmarshal hr=00000000 p=obj refs=2
+x mta-mta call hr=00000000 ran=caller apt=mta refs=2
+x mta-mta counts addref=3,4 release=3,2 refs=2
+x mta-mta qi unknown hr=00000000 p=self refs=+1 asked=0000000000000000c000000000000046
+x mta-mta qi persist hr=00000000 p=self refs=+1 asked=0c01000000000000c000000000000046
+x mta-mta qi dispatch hr=00000000 p=obj refs=+1 asked=0004020000000000c000000000000046
+x mta-mta qi custom hr=00000000 p=obj refs=+1 asked=2216221622162216162216221622bb01
+x mta-mta qi stream hr=80004002 p=null refs=+0 asked=0c00000000000000c000000000000046
+x mta-mta qi marshal hr=80004002 p=null refs=+0 asked=0300000000000000c000000000000046
+x mta-mta qi clientsecurity hr=80004002 p=null refs=+0 asked=3d01000000000000c000000000000046
+x mta-mta qi multiqi hr=80004002 p=null refs=+0 asked=2000000000000000c000000000000046
+x mta-mta qi rpcoptions hr=80004002 p=null refs=+0 asked=4401000000000000c000000000000046
+x mta-mta qi callfactory hr=80004002 p=null refs=+0 asked=303a731c1c2ace11ade500aa0044773d
+x mta-mta qi proxymanager hr=80004002 p=null refs=+0 asked=0800000000000000c000000000000046
+x mta-mta qi agile hr=80004002 p=null refs=+0 asked=942bea94cce9e049c0ffee64ca8f5b90
+x mta-mta qi stdmarshalinfo hr=80004002 p=null refs=+0 asked=1800000000000000c000000000000046
+x mta-mta qi extconn hr=80004002 p=null refs=+0 asked=1900000000000000c000000000000046
+x mta-mta qi nomarshal hr=80004002 p=null refs=+0 asked=1b69c8ecdbc1c04d855e65f6c551af49
+x mta-mta identity unk-twice=1 unk-of-dispatch=1 unk-is-p=1
+x mta-mta dispatch count hr=00000000 n=0 ran=caller ids hr=00000000 id=7 ran=caller invoke hr=00000000 res=3:7104 ran=caller bstr=same
+x mta-mta before-release refs=2
+x mta-mta release left=1 refs=1 refs-later=1
+x mta-mta end refs=1
+wait caller=mta
+wait unmarshal hr=00000000 p=other took=short
+wait got class=OleMainThreadWndClass text=OLEChannelWnd msg=0400 thread=own msgonly=1 ran-before-dispatch=0 ran-after-dispatch=1
+wait call hr=00000000 ran=owner took=long
+wait caller=sta
+wait unmarshal hr=00000000 p=other took=short
+wait got class=OleMainThreadWndClass text=OLEChannelWnd msg=0400 thread=own msgonly=1 ran-before-dispatch=0 ran-after-dispatch=1
+wait call hr=00000000 ran=owner took=long
+pump sta messages hr=00000000 sent=1 sent-ok=1 sent-result=1622 posted=0 preposted=0 posted-later=1 preposted-later=1
+pump sta callback hr=00000000 unmarshal=00000000 ran=caller apt=sta refs=1
+pump mta messages hr=00000000 sent=0 sent-ok=0 sent-result=0 posted=0 preposted=0 posted-later=1 preposted-later=1
+pump mta callback hr=00000000 unmarshal=00000000 ran=other apt=mta refs=1
+dead gone-before refs=1
+dead gone-before unmarshal hr=00000000 p=other
+dead gone-before call hr=80010012
+dead gone-after unmarshal hr=00000000 p=other refs-at-end=1 call hr=80010012 qi hr=80010012 release=0
+git register hr=00000000 cookie=set refs=2
+git same-apartment get hr=00000000 p=obj refs=3
+git register-custom hr=00000000 cookie=set refs=3
+git register-lacking hr=00000000 cookie=set
+git other same-object=1
+git other get hr=00000000 p=other refs=7 call=00000000 ran=owner
+git other get-dispatch hr=00000000 p=other
+git other get-custom hr=80004002 p=null
+git other get-badcookie hr=80070057 p=null
+git other revoke hr=00000000 refs=9
+git other get-revoked hr=80070057 p=null
+git other revoke-again hr=80070057
+git end refs=1
+ctx 0 marshal=00000000 unmarshal hr=00000000 p=other call=00000000 ran=owner
+ctx 2 marshal=00000000 unmarshal hr=00000000 p=other call=00000000 ran=owner
+ctx custom-local marshal hr=80040155 refs=1
+ctx custom-tablestrong marshal hr=80040155 refs=1
+ctx auto-unregistered marshal hr=80040155 refs=1
+tlb make hr=00000000
+tlb load hr=00000000
+tlb func 0 vft=3 params=3
+tlb func 1 vft=4 params=2
+tlb func 2 vft=5 params=1
+tlb register hr=00000000 ps={00020424-0000-0000-C000-000000000046}
+tlb marshal hr=00000000 unmarshal hr=00000000 p=other
+tlb ping hr=00000000 r=34 ran=owner
+tlb mix hr=00000000 r=10 ran=owner
+tlb self hr=00000000 u=other ran=owner call=00000000 ran=owner
+tlb sta end refs=1
+tlb marshal hr=00000000 unmarshal hr=00000000 p=other
+tlb ping hr=00000000 r=34 ran=owner
+tlb mix hr=00000000 r=10 ran=owner
+tlb self hr=00000000 u=other ran=owner call=00000000 ran=owner
+tlb mta end refs=1
+tlb unregister hr=00000000
+done
