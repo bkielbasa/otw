@@ -201,6 +201,11 @@ pub fn create_window(
     params: CreateParams,
 ) -> u32 {
     ensure_builtin_classes(ctx);
+    // An MDI child made by CreateWindowEx (WS_EX_MDICHILD, an MDICLIENT
+    // parent) is made as WM_MDICREATE makes it (#1057).
+    if !mdi::take_making(ctx) && params.ex_style & mdi::WS_EX_MDICHILD != 0 && mdi::is_client(ctx, params.parent) {
+        return mdi::create_window_ex(ctx, memory, params);
+    }
     let CreateParams {
         ex_style,
         class,

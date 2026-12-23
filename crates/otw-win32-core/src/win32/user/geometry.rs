@@ -358,7 +358,8 @@ pub fn is_visible_chain(gui: &GuiState, hwnd: u32) -> bool {
         let Some(window) = gui.window(current) else {
             return false;
         };
-        if !window.visible || window.minimized {
+        // (An MDI child minimized is an icon in its MDICLIENT, #1057.)
+        if !window.visible || (window.minimized && window.ex_style & super::mdi::WS_EX_MDICHILD == 0) {
             return false;
         }
         if window.parent == 0 || window.style & WS_CHILD == 0 {

@@ -130,6 +130,28 @@ pub fn convert_message(
             write_wide(memory, lparam, &units, msg != EM_GETLINE);
         }
         copied
+    } else if lparam != 0 && msg == crate::win32::user::mdi::WM_MDICREATE {
+        // MDICREATESTRUCT: szClass and szTitle, fields 0 and 1 (#1057); a
+        // Unicode caller's child is a Unicode window.
+        let layout = crate::win32::user::mdi::MDICREATESTRUCT;
+        let size = layout.size(memory.ptr_size() == 8) as usize;
+        let block = memory.read_bytes(lparam, size).unwrap_or_else(|| vec![0; size]);
+        let copy = temps.bytes(ctx, memory, &block);
+        let view = crate::win32::x64::View::new(memory, &layout, copy);
+        for index in [0, 1] {
+            let va = view.get32(memory, index);
+            if va >= 0x10000 {
+                let text = read(memory, va);
+                let converted = if to_wide { temps.wide(ctx, memory, &text) } else { temps.bytes(ctx, memory, &wide_to_ansi(&text)) };
+                view.set(memory, index, converted);
+            }
+        }
+        if !to_wide {
+            ctx.shared.borrow_mut().gui.creating_wide = true;
+        }
+        let result = call(memory, wparam, copy);
+        ctx.shared.borrow_mut().gui.creating_wide = false;
+        result
     } else if lparam != 0 && matches!(msg, WM_CREATE | WM_NCCREATE) {
         // CREATESTRUCT (in the process's layout): lpszName and lpszClass,
         // fields 9 and 10.

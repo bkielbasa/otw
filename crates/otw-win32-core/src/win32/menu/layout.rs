@@ -133,7 +133,10 @@ pub fn bar_item_rects(shared: &crate::win32::SharedState, window: &crate::win32:
     let frame = frame_width(window.style, window.ex_style);
     let top = frame + if window.style & WS_CAPTION == WS_CAPTION { CAPTION_HEIGHT } else { 0 };
     let width = window.width - 2 * frame;
-    let items: Vec<(i32, u32)> = bar_widths(shared, &menu.items).into_iter().zip(&menu.items).map(|(width, item)| (width, item.flags)).collect();
+    // (A maximized MDI child's system menu and buttons: their glyphs'
+    // widths, #1057.)
+    let glyph_width = |item: &MenuItem| user::mdi::bar_glyph(shared, window.hwnd, item).map(user::mdi::glyph_width);
+    let items: Vec<(i32, u32)> = bar_widths(shared, &menu.items).into_iter().zip(&menu.items).map(|(width, item)| (glyph_width(item).unwrap_or(width), item.flags)).collect();
     let (rects, rows) = bar_layout(&items, width);
     let rtl = user::rtl::mirrored(window);
     let placed = rects.into_iter().map(|rect| if rtl { Rect::new(width - rect.right, rect.top, width - rect.left, rect.bottom) } else { rect }.offset(frame, top)).collect();

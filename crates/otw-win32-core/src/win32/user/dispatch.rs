@@ -44,9 +44,8 @@ pub(super) fn dispatch_call(
         | "OTW_RichEditProc" | "OTW_ConsoleProc" | "OTW_OleClipboardProc" => {
             ok(builtin_proc(ctx, memory, name, args))
         }
-        "DefFrameProcA" => ok(def_window_proc(
-            ctx, memory, args[0], args[2], args[3], args[4],
-        )),
+        "DefFrameProcA" => ok(super::mdi::frame_proc(ctx, memory, args[0], args[1], args[2], args[3], args[4])),
+        "CreateMDIWindowA" => ok(super::mdi::create_mdi_window(ctx, memory, args)),
         "CallWindowProcA" => ok(call_wndproc(
             ctx, memory, args[0], args[1], args[2], args[3], args[4],
         )),
@@ -2008,7 +2007,7 @@ pub(super) fn dispatch_call(
             ok(1)
         }
         "ReuseDDElParam" => ok(make_long(args[3] as i32, args[4] as i32)),
-        "TranslateMDISysAccel" => ok(0),
+        "TranslateMDISysAccel" => ok(super::mdi::translate_sys_accel(ctx, memory, args[0], args[1])),
         "CopyAcceleratorTableA" => crate::win32::menu::dispatch(ctx, memory, name, args, count),
         _ => None,
     }

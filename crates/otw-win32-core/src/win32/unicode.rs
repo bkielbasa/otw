@@ -321,6 +321,10 @@ fn plan(name: &str) -> Option<Plan> {
         "WinExec" => Native(2),
         // USER32
         "CreateWindowExW" => Wrap("CreateWindowExA", &[In(1), In(2)]),
+        "CreateMDIWindowW" => Wrap("CreateMDIWindowA", &[In(0), In(1)]),
+        // (#1057.)
+        "DefMDIChildProcW" => Native(4),
+        "DefFrameProcW" => Native(5),
         "SetWindowTextW" => Wrap("SetWindowTextA", &[In(1)]),
         "GetWindowTextW" => Wrap("GetWindowTextA", &[Out(1, 2)]),
         "GetWindowTextLengthW" => Wrap("GetWindowTextLengthA", &[]),

@@ -93,7 +93,8 @@ pub fn ensure_sys_menu(ctx: &ApiContext, hwnd: u32) {
     }
 }
 
-pub(super) fn sys_menu(ctx: &ApiContext, hwnd: u32) -> u32 {
+/// The window menu of `hwnd`, made if it has none yet.
+pub fn sys_menu(ctx: &ApiContext, hwnd: u32) -> u32 {
     let existing = {
         let shared = ctx.shared.borrow();
         shared.gui.window(hwnd).and_then(|w| {

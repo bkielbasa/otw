@@ -462,6 +462,10 @@ pub fn set_window_pos_framed(
         }
         shared.gui.mark_dirty();
     }
+    // (An MDI child placed without SWP_NOACTIVATE is activated, #1057.)
+    if flags & SWP_NOACTIVATE == 0 && child {
+        mdi::placed(ctx, memory, hwnd);
+    }
     if moved || sized || shown || flags & SWP_FRAMECHANGED != 0 {
         send(ctx, memory, hwnd, WM_WINDOWPOSCHANGED, 0, wp);
     }

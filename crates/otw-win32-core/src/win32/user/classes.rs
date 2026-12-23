@@ -126,6 +126,9 @@ pub fn ensure_builtin_classes(ctx: &ApiContext) {
             wnd_extra: extra,
             background: if name == "#32770" {
                 SYSBRUSH_BASE + 15 * 4
+            } else if name == "MDIClient" {
+                // COLOR_APPWORKSPACE + 1, as Windows' (mdi1057, #1057).
+                13
             } else {
                 0
             },

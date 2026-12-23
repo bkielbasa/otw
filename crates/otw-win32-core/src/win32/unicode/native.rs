@@ -583,6 +583,18 @@ pub(super) fn native(
                 call_a(ctx, memory, dll, "CallWindowProcA", &[proc_va, hwnd, msg, wparam, lparam], caller)
             })
         }
+        "DefMDIChildProcW" => {
+            let (hwnd, msg) = (args[0], args[1]);
+            convert_message(ctx, memory, false, hwnd, msg, args[2], args[3], |memory, wparam, lparam| {
+                call_a(ctx, memory, dll, "DefMDIChildProcA", &[hwnd, msg, wparam, lparam], caller)
+            })
+        }
+        "DefFrameProcW" => {
+            let (hwnd, client, msg) = (args[0], args[1], args[2]);
+            convert_message(ctx, memory, false, hwnd, msg, args[3], args[4], |memory, wparam, lparam| {
+                call_a(ctx, memory, dll, "DefFrameProcA", &[hwnd, client, msg, wparam, lparam], caller)
+            })
+        }
         "DefWindowProcW" | "SendMessageW" | "DefDlgProcW" => {
             let a_name = match name {
                 "DefWindowProcW" => "DefWindowProcA",

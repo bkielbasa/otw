@@ -245,6 +245,7 @@ pub fn destroy_window(
     let Some((parent, style, rect, visible, id)) = info else {
         return false;
     };
+    let mdi_client = mdi::client_of_child(ctx, hwnd);
     let child = style & WS_CHILD != 0;
     if child {
         let ex = ctx
@@ -359,6 +360,10 @@ pub fn destroy_window(
     // hidden child H over a child C that has a child G).
     send_destroy(ctx, memory, hwnd);
     finish_destroy(ctx, memory, hwnd);
+    // (An MDI child: the ids close up, #1057.)
+    if let Some(client) = mdi_client.filter(|&client| is_window(ctx, client)) {
+        mdi::child_gone(ctx, memory, client, hwnd);
+    }
     true
 }
 

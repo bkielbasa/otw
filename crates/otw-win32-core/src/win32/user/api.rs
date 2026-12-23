@@ -65,6 +65,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "OTW_ComboBoxProc" | "OTW_ScrollBarProc" | "OTW_MDIClientProc" | "OTW_MenuProc"
         | "OTW_ColorPanelProc" | "OTW_RichEditProc" | "OTW_ConsoleProc" | "OTW_OleClipboardProc" => 4,
         "DefFrameProcA" | "CallWindowProcA" => 5,
+        "CreateMDIWindowA" => 10,
         "RegisterClassA" | "RegisterClassExA" => 1,
         "UnregisterClassA" => 2,
         "GetClassNameA" | "GetWindowTextA" | "GetClassInfoA" | "GetClassInfoExA" => 3,

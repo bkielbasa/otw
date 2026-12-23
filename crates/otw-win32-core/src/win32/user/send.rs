@@ -174,9 +174,9 @@ pub(super) fn builtin_proc(
         return value;
     }
     match name {
-        "DefWindowProcA" | "DefMDIChildProcA" => {
-            def_window_proc(ctx, memory, hwnd, msg, wparam, lparam)
-        }
+        "DefWindowProcA" => def_window_proc(ctx, memory, hwnd, msg, wparam, lparam),
+        // (#1057.)
+        "DefMDIChildProcA" => super::mdi::child_proc(ctx, memory, hwnd, msg, wparam, lparam),
         "DefFrameProcA" => def_window_proc(ctx, memory, hwnd, msg, wparam, lparam),
         "DefDlgProcA" => {
             crate::win32::controls::def_dlg_proc(ctx, memory, hwnd, msg, wparam, lparam)
@@ -190,7 +190,7 @@ pub(super) fn builtin_proc(
             0x0400..=0x04FF => 0,     // the other TTM_* messages
             _ => def_window_proc(ctx, memory, hwnd, msg, wparam, lparam),
         },
-        "OTW_MDIClientProc" => def_window_proc(ctx, memory, hwnd, msg, wparam, lparam),
+        "OTW_MDIClientProc" => super::mdi::client_proc(ctx, memory, hwnd, msg, wparam, lparam),
         "OTW_ConsoleProc" => crate::win32::console::host::window_proc(ctx, memory, hwnd, msg, wparam, lparam),
         "OTW_OleClipboardProc" => crate::win32::clipboard::ole_window_proc(ctx, memory, hwnd, msg, wparam, lparam),
         other => {

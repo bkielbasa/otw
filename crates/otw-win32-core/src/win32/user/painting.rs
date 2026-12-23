@@ -366,7 +366,9 @@ pub fn paint_nc(shared: &mut SharedState, hwnd: u32) {
     let Some(window) = shared.gui.window(hwnd).cloned() else {
         return;
     };
-    let active = {
+    // (An MDI child's caption is active while it is the active child of
+    // an active frame, #1057.)
+    let active = super::mdi::caption_active(shared, &window).unwrap_or_else(|| {
         let top = shared.gui.top_level_for(hwnd).unwrap_or(hwnd);
         shared.gui.active_hwnd == top
             || shared
@@ -374,7 +376,7 @@ pub fn paint_nc(shared: &mut SharedState, hwnd: u32) {
                 .windows
                 .iter()
                 .any(|w| w.hwnd == shared.gui.active_hwnd && w.owner == top)
-    };
+    });
     let menu_items = if has_menu_bar(&window) {
         shared
             .gui
@@ -385,6 +387,9 @@ pub fn paint_nc(shared: &mut SharedState, hwnd: u32) {
     } else {
         Vec::new()
     };
+    // A maximized MDI child's system menu and buttons in the bar.
+    let glyphs: Vec<Option<super::mdi::BarGlyph>> = menu_items.iter().map(|item| super::mdi::bar_glyph(shared, hwnd, item)).collect();
+    let child_icon = super::mdi::merged_child(shared, hwnd).and_then(|child| shared.gui.window(child).and_then(|w| crate::win32::icon::of_window(&shared.gui, w)).map(|(small, _)| small));
     // The menu bar's labels, laid out before painting: whole, what the
     // menu's face lacks in linked fonts (#771).
     let menu_lines = crate::win32::menu::bar_lines(shared, &menu_items);
@@ -512,6 +517,27 @@ pub fn paint_nc(shared: &mut SharedState, hwnd: u32) {
                 // does not have yet: at DrawMenuBar.)
                 if item_rect.bottom > bar.bottom - 1 {
                     continue;
+                }
+                match glyphs.get(index).copied().flatten() {
+                    Some(super::mdi::BarGlyph::Button(glyph)) => {
+                        crate::win32::theme::caption_button(p, *item_rect, glyph, active, hot == Some(index as i32));
+                        continue;
+                    }
+                    Some(super::mdi::BarGlyph::SystemMenu) => {
+                        let (ix, iy) = (item_rect.left + (item_rect.width() - 16) / 2, item_rect.top + (item_rect.height() - 16) / 2);
+                        match &child_icon {
+                            Some(icon) => {
+                                for (at, pixel) in icon.pixels.iter().enumerate() {
+                                    if let Some(rgb) = pixel {
+                                        p.pixel(ix + at as i32 % icon.width, iy + at as i32 / icon.width, *rgb);
+                                    }
+                                }
+                            }
+                            None => draw_small_icon(p, ix, iy),
+                        }
+                        continue;
+                    }
+                    None => {}
                 }
                 // (Right to left in a mirrored window, #811.)
                 let x = item_rect.left + crate::win32::menu::BAR_ITEM_PAD / 2;

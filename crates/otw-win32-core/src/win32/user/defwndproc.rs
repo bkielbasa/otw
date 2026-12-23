@@ -248,7 +248,10 @@ pub fn def_window_proc(
                 let view = crate::win32::x64::View::new(memory, &crate::win32::x64::WINDOWPOS, lparam);
                 if view.get32(memory, 6) & 0x1 == 0 {
                     let least = ctx.shared.borrow().gui.window(hwnd).map(least_size_of);
-                    if let (Some(least), Some((min, max))) = (least, ask_min_max(ctx, memory, hwnd)) {
+                    // (An MDI child's icon is asked, but keeps its size,
+                    // mdi1057, #1057.)
+                    let icon = ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| w.minimized && w.ex_style & super::mdi::WS_EX_MDICHILD != 0);
+                    if let (Some(least), Some((min, max)), false) = (least, ask_min_max(ctx, memory, hwnd), icon) {
                         let asked = (view.get32(memory, 4) as i32, view.get32(memory, 5) as i32);
                         let held = held_size(asked, min, max, least);
                         view.set(memory, 4, held.0 as u32);

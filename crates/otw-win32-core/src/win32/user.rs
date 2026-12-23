@@ -67,6 +67,9 @@ mod resources;
 mod api;
 mod dispatch;
 mod scroll;
+pub mod mdi;
+#[cfg(test)]
+mod mdi_tests;
 pub use self::{geometry::*, painting::*, hover::*, iconmetrics::*, sysparams::*, wheel::*, send::*, hooks::*, invalidate::*, classes::*, create::*, destroy::*, show::*, focus::*, windowpos::*, defwndproc::*, input::*, fetch::*, script::*, rawinput::*, tracking::*, resources::*, api::*, scroll::*};
 use self::dispatch::*;
 #[cfg(test)]

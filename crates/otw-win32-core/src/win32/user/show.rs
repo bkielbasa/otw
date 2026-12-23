@@ -38,6 +38,11 @@ pub(super) fn restore_rect(window: &GuestWindow) -> Option<Rect> {
 }
 
 pub(super) fn show_window_as(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, cmd: u32, tell: bool) -> bool {
+    // (An MDI child minimized is an icon in its MDICLIENT; maximized from
+    // there, it comes back from where it was first, #1057.)
+    if cmd == 3 {
+        mdi::before_maximize(ctx, hwnd);
+    }
     let info = {
         let shared = ctx.shared.borrow();
         shared.gui.window(hwnd).map(|w| {
@@ -69,6 +74,9 @@ pub(super) fn show_window_as(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwn
             show_window(ctx, memory, hwnd, 5);
         }
         return was_visible;
+    }
+    if let Some(shown) = mdi::show(ctx, memory, hwnd, cmd) {
+        return shown;
     }
     match cmd {
         // SW_SHOWMAXIMIZED: fill the work area; a child its parent's
@@ -123,6 +131,7 @@ pub(super) fn show_window_as(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwn
                 if child { SWP_STATECHANGED | 0x0020 } else { 0x0004 | 0x0020 },
             );
             ctx.shared.borrow_mut().gui.fit_maximized = 0;
+            mdi::maximized(ctx, memory, hwnd);
         }
         2 | 6 | 7 if !child => {
             if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
@@ -214,6 +223,7 @@ pub(super) fn show_window_as(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwn
                     lo(size),
                     if child { SWP_STATECHANGED | 0x0020 } else { 0x0004 | 0x0020 },
                 );
+                mdi::restored(ctx, memory, hwnd);
             } else {
                 // Back from the taskbar in place: WM_WINDOWPOSCHANGED with
                 // SWP_FRAMECHANGED (Firefox learns from it that it is no
