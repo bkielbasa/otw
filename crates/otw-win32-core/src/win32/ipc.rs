@@ -875,9 +875,33 @@ fn object_type(ctx: &ApiContext, handle: u32) -> &'static str {
 }
 
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
+    let outcome = call_in_turn(ctx, memory, name, a);
+    // (A CancelIoEx's mark on a call that was queued goes with it; a
+    // handle closed while it waited for its turn through it, once it is
+    // over, #1604.)
+    cancel::undoom(ctx, memory);
+    for handle in turn::closes_due(ctx, memory) {
+        let error = ctx.shared.borrow().last_error;
+        let _ = call(ctx, memory, "CloseHandle", &[u64::from(handle)]);
+        set_error(ctx, error);
+    }
+    outcome
+}
+
+fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
+    let first = a.first().copied().unwrap_or(0) as u32;
+    // (Closed by a CloseHandle that waits for its turn, or while a call
+    // waits for its turn through it, #1604.)
+    if turn::closing(ctx, memory, name, first) {
+        set_error(ctx, ERROR_INVALID_HANDLE);
+        return Some(ApiOutcome::wide(0, count));
+    }
+    if name == "CloseHandle" && turn::defer_close(ctx, memory, first) {
+        return Some(ApiOutcome::wide(1, count));
+    }
     // (A synchronous handle's call waits for another thread's, #1578.)
-    if let Some(failed) = turn::gate(ctx, memory, name, a.first().copied().unwrap_or(0) as u32) {
+    if let Some(failed) = turn::gate(ctx, memory, name, first) {
         failed.into_iter().for_each(|code| set_error(ctx, code));
         return Some(ApiOutcome::wide(0, count));
     }
@@ -1376,7 +1400,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             // (CancelIoEx with no OVERLAPPED also ends another thread's
             // blocking write on the handle, `pipe1518.c
-            // q-anon-cancelioex`, #1542.)
+            // q-anon-cancelioex`, #1542; and the calls queued behind it
+            // that then wait, `k-read-read-cix`, #1604.)
+            if name == "CancelIoEx" && p(1) == 0 {
+                cancel::doom_queued(ctx, p(0));
+            }
             let blocking = name == "CancelIoEx" && p(1) == 0 && (quota::cancel_blocking(ctx, Some(p(0)), None) | cancel::cancel(ctx, Some(p(0)), None));
             if cancel(ctx, memory, p(0), overlapped, false) | blocking {
                 ok(1)

@@ -1812,6 +1812,113 @@ static void round1577(void)
     CloseHandle(r);
 }
 
+/* Round k1604 (#1604): a thread queued for its turn on a synchronous end
+ * (behind another thread's blocking ReadFile, ConnectNamedPipe or a
+ * WriteFile waiting for room) cancelled by CancelSynchronousIo, by
+ * CancelIoEx(handle, NULL) from a third thread (through the holder's
+ * handle or the queued call's duplicate), or its duplicate closed
+ * meanwhile. Then the holder's call is let end and both are reported. */
+enum { H_READ, H_CONNECT, H_WRITE };
+enum { K_CSI, K_CIX, K_CIX_DUP, K_CLOSE_DUP, K_CSI_HOLDER };
+static const char *const h_names[] = { "read", "connect", "write" };
+static const char *const k_hows[] = { "csi", "cix", "cixdup", "closedup", "csiholder" };
+
+static void k_case(int holder, int kind, int how)
+{
+    char nm[MAX_PATH], p[64], l[96];
+    HANDLE s, c = INVALID_HANDLE_VALUE, h, other, d = NULL, t, t2;
+    struct q *o, *o2;
+    sprintf(p, "k-%s-%s-%s", h_names[holder], q_names[kind], k_hows[how]);
+    if (holder == H_WRITE) {
+        name(nm);
+        s = CreateNamedPipeA(nm, PIPE_ACCESS_DUPLEX, PIPE_TYPE_BYTE, 4, 16, 16, 0, NULL);
+    } else {
+        s = server(nm, 0, PIPE_TYPE_BYTE, 512);
+    }
+    if (holder != H_CONNECT) {
+        sprintf(l, "%s-open", p);
+        c = client(l, nm, 0);
+    }
+    h = holder == H_WRITE ? c : s;
+    other = holder == H_WRITE ? s : c;
+    if (how == K_CIX_DUP || how == K_CLOSE_DUP)
+        DuplicateHandle(GetCurrentProcess(), h, GetCurrentProcess(), &d, 0, FALSE, DUPLICATE_SAME_ACCESS);
+    t = q_start(&o, holder == H_READ ? Q_READ : holder == H_CONNECT ? Q_CONNECT : Q_WRITE, h, holder == H_WRITE ? 100 : 64);
+    t2 = q_start(&o2, kind, d ? d : h, 2);
+    sprintf(l, "%s-queued", p);
+    q_still(l, t2);
+    sprintf(l, "%s-%s", p, k_hows[how]);
+    switch (how) {
+    case K_CSI:
+        csi(l, t2);
+        break;
+    case K_CIX:
+        cix(l, h);
+        break;
+    case K_CIX_DUP:
+        cix(l, d);
+        break;
+    case K_CLOSE_DUP:
+        closed(l, d);
+        break;
+    default:
+        csi(l, t);
+        break;
+    }
+    Sleep(300);
+    sprintf(l, "%s-holder-after", p);
+    q_still(l, t);
+    sprintf(l, "%s-queued-after", p);
+    q_still(l, t2);
+    sprintf(l, "%s-go", p);
+    if (holder == H_READ)
+        wr(l, c, "go", 2);
+    else if (holder == H_CONNECT)
+        c = other = client(l, nm, 0);
+    else
+        rdbig(l, s, 100);
+    sprintf(l, "%s-holder", p);
+    q_end(l, t, o, 1000);
+    sprintf(l, "%s-end", p);
+    q_end(l, t2, o2, 1000);
+    if (other != INVALID_HANDLE_VALUE) {
+        sprintf(l, "%s-other-peek", p);
+        pk(l, other, 64);
+    }
+    if (kind == Q_CLOSE) {
+        sprintf(l, "%s-close-again", p);
+        closed(l, d ? d : h);
+    } else if (d && how != K_CLOSE_DUP) {
+        CloseHandle(d);
+    }
+    if (kind != Q_CLOSE || d)
+        CloseHandle(h);
+    if (other != INVALID_HANDLE_VALUE)
+        CloseHandle(other);
+}
+
+static void round1604(void)
+{
+    static const int kinds[] = { Q_READ, Q_WRITE, Q_PEEK, Q_STATE, Q_CONNECT, Q_DISCONNECT, Q_CLOSE };
+    int i;
+    for (i = 0; i < (int)(sizeof kinds / sizeof kinds[0]); i++)
+        k_case(H_READ, kinds[i], K_CSI);
+    k_case(H_READ, Q_READ, K_CIX);
+    k_case(H_READ, Q_WRITE, K_CIX);
+    k_case(H_READ, Q_CLOSE, K_CIX);
+    k_case(H_READ, Q_READ, K_CIX_DUP);
+    k_case(H_READ, Q_WRITE, K_CIX_DUP);
+    k_case(H_READ, Q_READ, K_CLOSE_DUP);
+    k_case(H_READ, Q_WRITE, K_CLOSE_DUP);
+    k_case(H_READ, Q_WRITE, K_CSI_HOLDER);
+    k_case(H_CONNECT, Q_STATE, K_CSI);
+    k_case(H_CONNECT, Q_WRITE, K_CSI);
+    k_case(H_CONNECT, Q_STATE, K_CIX);
+    k_case(H_WRITE, Q_READ, K_CSI);
+    k_case(H_WRITE, Q_WRITE, K_CSI);
+    k_case(H_WRITE, Q_READ, K_CIX);
+}
+
 int main(void)
 {
     DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &g_main, 0, FALSE, DUPLICATE_SAME_ACCESS);
@@ -1830,6 +1937,7 @@ int main(void)
     round1542();
     round1571();
     round1577();
+    round1604();
     printf("end\n");
     return 0;
 }

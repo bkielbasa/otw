@@ -63,7 +63,10 @@ impl Q {
             }
             let (pid, thread) = (self.pid, self.thread);
             let writing = kobj::with(|k| k.pipes.values().any(|p| (0..2).any(|to| p.stalled[to].iter().any(|s| s.pid == pid && s.thread == thread && !s.cancelled && !p.stall_done(to, s)))));
-            if writing || cancel::is_blocked(pid, thread) || turn::is_queued(pid, thread) || wait_named::is_waiting(pid, thread) {
+            // (A call whose turn came is about to go, as it has gone on
+            // Windows by the probe's Sleep(300).)
+            let queued = turn::is_queued(pid, thread) && !turn::over(pid, thread);
+            if writing || cancel::is_blocked(pid, thread) || queued || wait_named::is_waiting(pid, thread) {
                 return true;
             }
             assert!(std::time::Instant::now() < deadline, "the call neither returned nor waits");
@@ -245,6 +248,115 @@ impl Me {
             self.close(&[s]);
         }
     }
+}
+
+/// What round k1604 holds an end with: a ReadFile of the server end, a
+/// ConnectNamedPipe of it, a WriteFile of the client end waiting for
+/// room (16 bytes).
+#[derive(Clone, Copy, PartialEq)]
+enum Holder {
+    Read,
+    Connect,
+    Write,
+}
+
+/// What round k1604 does to the call queued behind it.
+#[derive(Clone, Copy, PartialEq)]
+enum How {
+    /// CancelSynchronousIo of the queued call's thread.
+    Csi,
+    /// CancelIoEx(handle, NULL) of the holder's handle.
+    Cix,
+    /// CancelIoEx(handle, NULL) of the queued call's duplicate.
+    CixDup,
+    /// CloseHandle of the queued call's duplicate.
+    CloseDup,
+    /// CancelSynchronousIo of the holder's thread.
+    CsiHolder,
+}
+
+impl Me {
+    /// The probe's k_case (round k1604, #1604).
+    fn k_case(&mut self, holder: Holder, kind: Kind, how: How) {
+        let p = format!(
+            "k-{}-{}-{}",
+            ["read", "connect", "write"][holder as usize],
+            kind.label(),
+            ["csi", "cix", "cixdup", "closedup", "csiholder"][how as usize]
+        );
+        let s = if holder == Holder::Write {
+            self.name();
+            self.named(0, 16)
+        } else {
+            self.new_server(0, 0, 512)
+        };
+        let mut c = (holder != Holder::Connect).then(|| self.open(&format!("{p}-open"), 0));
+        let h = if holder == Holder::Write { c.unwrap() } else { s };
+        let d = matches!(how, How::CixDup | How::CloseDup).then(|| {
+            let me = if self.wide { u64::MAX } else { 0xFFFF_FFFF };
+            assert_eq!(self.call("DuplicateHandle", &[me, h, me, HANDLES, 0, 0, 2]), 1);
+            self.m.read_ptr(HANDLES as u32).unwrap()
+        });
+        let (first, len) = match holder {
+            Holder::Read => (Kind::Read, 64),
+            Holder::Connect => (Kind::Connect, 0),
+            Holder::Write => (Kind::Write, 100),
+        };
+        let mut held = self.q(first, h, len, 0, 0);
+        let mut queued = self.q(kind, d.unwrap_or(h), 2, 0, 0);
+        self.q_still(&format!("{p}-queued"), &mut queued);
+        let label = format!("{p}-{}", ["csi", "cix", "cixdup", "closedup", "csiholder"][how as usize]);
+        match how {
+            How::Csi => self.csi(&label, queued.thread),
+            How::Cix => self.one(&label, "CancelIoEx", &[h, 0], false),
+            How::CixDup => self.one(&label, "CancelIoEx", &[d.unwrap(), 0], false),
+            How::CloseDup => self.one(&label, "CloseHandle", &[d.unwrap()], false),
+            How::CsiHolder => self.csi(&label, held.thread),
+        }
+        self.q_still(&format!("{p}-holder-after"), &mut held);
+        self.q_still(&format!("{p}-queued-after"), &mut queued);
+        match holder {
+            Holder::Read => self.wr(&format!("{p}-go"), c.unwrap(), b"go"),
+            Holder::Connect => c = Some(self.open(&format!("{p}-go"), 0)),
+            Holder::Write => self.rdbig(&format!("{p}-go"), s, 100),
+        }
+        let other = if holder == Holder::Write { s } else { c.unwrap() };
+        self.q_end(&format!("{p}-holder"), &mut held);
+        self.q_end(&format!("{p}-end"), &mut queued);
+        self.pk(&format!("{p}-other-peek"), other, 64);
+        if kind == Kind::Close {
+            self.one(&format!("{p}-close-again"), "CloseHandle", &[d.unwrap_or(h)], false);
+        } else if let Some(d) = d.filter(|_| how != How::CloseDup) {
+            self.close(&[d]);
+        }
+        if kind != Kind::Close || d.is_some() {
+            self.close(&[h]);
+        }
+        self.close(&[other]);
+    }
+}
+
+/// Round k1604 (#1604): a call queued behind another thread's blocking
+/// call on a synchronous end, cancelled by CancelSynchronousIo or
+/// CancelIoEx, or its duplicate closed meanwhile.
+pub(super) fn round1604(me: &mut Me) {
+    for kind in [Kind::Read, Kind::Write, Kind::Peek, Kind::State, Kind::Connect, Kind::Disconnect, Kind::Close] {
+        me.k_case(Holder::Read, kind, How::Csi);
+    }
+    me.k_case(Holder::Read, Kind::Read, How::Cix);
+    me.k_case(Holder::Read, Kind::Write, How::Cix);
+    me.k_case(Holder::Read, Kind::Close, How::Cix);
+    me.k_case(Holder::Read, Kind::Read, How::CixDup);
+    me.k_case(Holder::Read, Kind::Write, How::CixDup);
+    me.k_case(Holder::Read, Kind::Read, How::CloseDup);
+    me.k_case(Holder::Read, Kind::Write, How::CloseDup);
+    me.k_case(Holder::Read, Kind::Write, How::CsiHolder);
+    me.k_case(Holder::Connect, Kind::State, How::Csi);
+    me.k_case(Holder::Connect, Kind::Write, How::Csi);
+    me.k_case(Holder::Connect, Kind::State, How::Cix);
+    me.k_case(Holder::Write, Kind::Read, How::Csi);
+    me.k_case(Holder::Write, Kind::Write, How::Csi);
+    me.k_case(Holder::Write, Kind::Read, How::Cix);
 }
 
 pub(super) fn round1577(me: &mut Me) {

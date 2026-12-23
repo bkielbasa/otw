@@ -25,6 +25,9 @@ struct Blocked {
     pid: u32,
     thread: u32,
     handle: u32,
+    /// The end its handle is to (CancelIoEx through another handle to
+    /// it, #1604).
+    object: Option<u64>,
     cancelled: bool,
 }
 
@@ -32,6 +35,26 @@ static BLOCKED: std::sync::Mutex<Vec<Blocked>> = std::sync::Mutex::new(Vec::new(
 
 fn blocked() -> std::sync::MutexGuard<'static, Vec<Blocked>> {
     BLOCKED.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// The threads whose call waited for its turn on an end CancelIoEx was
+/// given meanwhile (#1604): the call fails with ERROR_OPERATION_ABORTED
+/// if it comes to wait (`block`); one that does not (a write that fits)
+/// goes, and the mark goes with the call (`undoom`).
+static DOOMED: std::sync::Mutex<Vec<(u32, u32)>> = std::sync::Mutex::new(Vec::new());
+
+fn doomed() -> std::sync::MutexGuard<'static, Vec<(u32, u32)>> {
+    DOOMED.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// The calling thread's call is over: a CancelIoEx's mark on it goes,
+/// unless it still waits for its turn (off the CPU, made again later).
+pub(super) fn undoom(ctx: &ApiContext, memory: &dyn GuestMemory) {
+    let (pid, thread) = me(ctx, memory);
+    if !doomed().contains(&(pid, thread)) || turn::is_queued(pid, thread) {
+        return;
+    }
+    doomed().retain(|&x| x != (pid, thread));
 }
 
 fn me(ctx: &ApiContext, memory: &dyn GuestMemory) -> (u32, u32) {
@@ -43,10 +66,22 @@ pub(super) fn block(ctx: &ApiContext, memory: &dyn GuestMemory, handle: u32) {
     // (It holds its end meanwhile: another thread's call of it waits, #1578.)
     turn::hold(ctx, memory, handle, false);
     let (pid, thread) = me(ctx, memory);
+    let object = kobj::with(|k| k.object_id(pid, handle));
+    // (Queued when CancelIoEx was given its end: cancelled as it waits.)
+    let cancelled = {
+        let mut d = doomed();
+        let before = d.len();
+        d.retain(|&x| x != (pid, thread));
+        d.len() != before
+    };
     let mut b = blocked();
     match b.iter_mut().find(|x| x.pid == pid && x.thread == thread) {
-        Some(x) => x.handle = handle,
-        None => b.push(Blocked { pid, thread, handle, cancelled: false }),
+        Some(x) => {
+            x.handle = handle;
+            x.object = object.or(x.object);
+            x.cancelled |= cancelled;
+        }
+        None => b.push(Blocked { pid, thread, handle, object, cancelled }),
     }
 }
 
@@ -72,14 +107,32 @@ pub(super) fn unblock(ctx: &ApiContext, memory: &dyn GuestMemory) {
     turn::release(ctx, memory);
 }
 
+/// CancelIoEx(handle, NULL): the calls of this process queued for the
+/// end of `handle` are cancelled if they come to wait (#1604). Before the
+/// calls under way are, which, ending, let the queued ones go.
+pub fn doom_queued(ctx: &ApiContext, handle: u32) {
+    let me = pid(ctx);
+    let Some(object) = kobj::with(|k| k.object_id(me, handle)) else { return };
+    let queued = turn::queued_on(me, object);
+    let mut d = doomed();
+    for queued in queued {
+        if !d.contains(&(me, queued)) {
+            d.push((me, queued));
+        }
+    }
+}
+
 /// Cancel this process's blocking pipe reads and connects, on `handle`
-/// (CancelIoEx with no OVERLAPPED) or of `thread` (CancelSynchronousIo).
-/// Whether any was.
+/// (CancelIoEx with no OVERLAPPED: through any handle to its end, the
+/// queued calls `doom_queued` first, #1604) or of `thread`
+/// (CancelSynchronousIo: not a call queued, which is in no I/O yet).
+/// Whether any was under way.
 pub fn cancel(ctx: &ApiContext, handle: Option<u32>, thread: Option<u32>) -> bool {
     let me = pid(ctx);
+    let object = handle.and_then(|h| kobj::with(|k| k.object_id(me, h)));
     let woken: Vec<u32> = blocked()
         .iter_mut()
-        .filter(|x| !x.cancelled && x.pid == me && handle.is_none_or(|h| h == x.handle) && thread.is_none_or(|t| t == x.thread))
+        .filter(|x| !x.cancelled && x.pid == me && handle.is_none_or(|h| h == x.handle || (object.is_some() && x.object == object)) && thread.is_none_or(|t| t == x.thread))
         .map(|x| {
             x.cancelled = true;
             x.thread

@@ -23,6 +23,20 @@
 //! (`q-anon-two-*`, round q1542): let through only once the first writer
 //! woke, it came in after the reader had read on. Overlapped ends, and
 //! one thread's calls, go as before.
+//!
+//! A queued call is in no I/O yet (`pipe1518.c` round k1604, #1604, Server
+//! 2025 and 2022, x64 and x86 alike): CancelSynchronousIo of its thread
+//! is FALSE with ERROR_NOT_FOUND and the call waits on, then goes as it
+//! would have. CancelIoEx(handle, NULL) of the end (through any handle to
+//! it) ends the call under way with ERROR_OPERATION_ABORTED and the
+//! queued calls that then wait as well (a read: 995; a write that fits, a
+//! GetNamedPipeHandleState go: `cancel::cancel`). A CloseHandle of the
+//! end's last handle that waits has closed the handle already: the
+//! process's other calls of it fail with ERROR_INVALID_HANDLE meanwhile
+//! (CancelIoEx too, the call under way left), as `closing` tells. A
+//! duplicate closed while a call waits for its turn through it is TRUE at
+//! once and closed for the other calls, but the queued call goes through
+//! it as it would have (`defer_close`).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -42,11 +56,13 @@ struct Who {
     /// its end from the calls but another write, which waits behind it in
     /// the pipe (`quota`) as before.
     write: bool,
+    /// The handle its call was made through.
+    handle: u32,
 }
 
 impl Who {
-    fn of(pid: u32, thread: u32, write: bool) -> Self {
-        Self { pid, thread, known: crate::win32::tid::alive(thread), write }
+    fn of(pid: u32, thread: u32, handle: u32, write: bool) -> Self {
+        Self { pid, thread, known: crate::win32::tid::alive(thread), write, handle }
     }
 
     fn is(&self, pid: u32, thread: u32) -> bool {
@@ -64,12 +80,25 @@ struct Table {
     held: Vec<(u64, Who)>,
     /// The calls waiting for an end, in the order they came.
     queued: Vec<(u64, Who)>,
+    /// The CloseHandle calls of an end's last handle that wait for their
+    /// turn (the handle closed for the process's other calls meanwhile).
+    closing: Vec<Who>,
+    /// The handles closed while calls waited for their turn through them
+    /// (`defer_close`): by whom, and the calls' threads.
+    deferred: Vec<(Who, Vec<Who>)>,
 }
 
-static TABLE: std::sync::Mutex<Table> = std::sync::Mutex::new(Table { held: Vec::new(), queued: Vec::new() });
+static TABLE: std::sync::Mutex<Table> = std::sync::Mutex::new(Table { held: Vec::new(), queued: Vec::new(), closing: Vec::new(), deferred: Vec::new() });
+
+/// How many handles `closing` and `deferred` hold (most calls need not look).
+static CLOSINGS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 fn table() -> std::sync::MutexGuard<'static, Table> {
     TABLE.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+fn count_closings(t: &Table) {
+    CLOSINGS.store(t.closing.len() + t.deferred.len(), std::sync::atomic::Ordering::Relaxed);
 }
 
 /// At most this long in place between looks if a wake is missed (tests:
@@ -83,7 +112,7 @@ pub(super) fn hold(ctx: &ApiContext, memory: &dyn GuestMemory, handle: u32, writ
     let Some((object, _)) = kobj::with(|k| k.synchronous_pipe_end(pid, handle)) else { return };
     let mut t = table();
     if !t.held.iter().any(|(o, w)| *o == object && w.is(pid, thread)) {
-        t.held.push((object, Who::of(pid, thread, write)));
+        t.held.push((object, Who::of(pid, thread, handle, write)));
     }
 }
 
@@ -108,6 +137,8 @@ pub(super) fn release(ctx: &ApiContext, memory: &dyn GuestMemory) {
 fn may_go(t: &mut Table, object: u64, pid: u32, thread: u32, write: bool) -> bool {
     t.held.retain(|(_, w)| w.alive());
     t.queued.retain(|(_, w)| w.alive());
+    t.closing.retain(Who::alive);
+    count_closings(t);
     let held = t.held.iter().any(|(o, w)| *o == object && !w.is(pid, thread) && !(w.write && write));
     let mine = t.held.iter().any(|(o, w)| *o == object && w.is(pid, thread));
     let ahead = t.queued.iter().take_while(|(_, w)| !w.is(pid, thread)).any(|(o, _)| *o == object);
@@ -147,7 +178,12 @@ pub(super) fn gate(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, h
         return None;
     }
     let write = name == "WriteFile";
-    let leave = |pid: u32, thread: u32| table().queued.retain(|(_, w)| !w.is(pid, thread));
+    let leave = |pid: u32, thread: u32| {
+        let mut t = table();
+        t.queued.retain(|(_, w)| !w.is(pid, thread));
+        t.closing.retain(|w| !w.is(pid, thread));
+        count_closings(&t);
+    };
     {
         let mut t = table();
         if may_go(&mut t, object, pid, thread, write) {
@@ -156,7 +192,12 @@ pub(super) fn gate(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, h
             return None;
         }
         if !t.queued.iter().any(|(_, w)| w.is(pid, thread)) {
-            t.queued.push((object, Who::of(pid, thread, write)));
+            t.queued.push((object, Who::of(pid, thread, handle, write)));
+        }
+        // (The last handle's CloseHandle has closed it meanwhile.)
+        if name == "CloseHandle" && !t.closing.iter().any(|w| w.is(pid, thread)) {
+            t.closing.push(Who::of(pid, thread, handle, false));
+            count_closings(&t);
         }
     }
     if sync::off_cpu_for_pipe(ctx, memory, u32::MAX) {
@@ -205,11 +246,75 @@ pub(super) fn waiting(pid: u32) -> bool {
     table().queued.iter().any(|(_, w)| w.pid == pid)
 }
 
-/// Whether thread `thread` of `pid` waits for its turn (a test's look for
-/// the probe's Sleep(200)).
-#[cfg(test)]
+/// Whether thread `thread` of `pid` waits for its turn.
 pub(super) fn is_queued(pid: u32, thread: u32) -> bool {
     table().queued.iter().any(|(_, w)| w.is(pid, thread))
+}
+
+/// The threads of `pid` queued for end `object` (CancelIoEx's, #1604).
+pub(super) fn queued_on(pid: u32, object: u64) -> Vec<u32> {
+    table().queued.iter().filter(|(o, w)| *o == object && w.pid == pid).map(|(_, w)| w.thread).collect()
+}
+
+/// Whether call `name` of `handle` by the calling thread finds the handle
+/// closed: another thread's CloseHandle of it waits for its turn, or
+/// closed it while a call of a third waited for its turn through it
+/// (`defer_close`, #1604).
+pub(super) fn closing(ctx: &ApiContext, memory: &dyn GuestMemory, name: &str, handle: u32) -> bool {
+    if !(queues(name) || matches!(name, "CancelIo" | "CancelIoEx")) || CLOSINGS.load(std::sync::atomic::Ordering::Relaxed) == 0 {
+        return false;
+    }
+    let (pid, thread) = (pid(ctx), memory.current_thread());
+    let mut t = table();
+    t.closing.retain(Who::alive);
+    count_closings(&t);
+    let closed = |w: &Who| w.handle == handle && w.pid == pid;
+    t.closing.iter().any(|w| closed(w) && w.thread != thread) || t.deferred.iter().any(|(w, users)| closed(w) && !users.iter().any(|u| u.thread == thread))
+}
+
+/// CloseHandle of `handle`, not its end's last, by the calling thread
+/// while calls of the process's other threads wait for their turn through
+/// it (`pipe1518.c k-read-*-closedup`, #1604): closed for every other call
+/// at once (TRUE), the calls queued go through it as Windows' hold the
+/// file object, and it is closed once they are over (`closes_due`).
+/// Whether it was put off so.
+pub(super) fn defer_close(ctx: &ApiContext, memory: &dyn GuestMemory, handle: u32) -> bool {
+    let (pid, thread) = (pid(ctx), memory.current_thread());
+    let Some((_, handles)) = kobj::with(|k| k.synchronous_pipe_end(pid, handle)) else { return false };
+    let mut t = table();
+    let users: Vec<Who> = t.queued.iter().filter(|(_, w)| w.pid == pid && w.handle == handle && w.thread != thread).map(|&(_, w)| w).collect();
+    if handles < 2 || users.is_empty() || t.deferred.iter().any(|(w, _)| w.pid == pid && w.handle == handle) {
+        return false;
+    }
+    t.deferred.push((Who::of(pid, thread, handle, false), users));
+    count_closings(&t);
+    true
+}
+
+/// The calling thread's call is over: the handles closed while it waited
+/// for its turn through them (`defer_close`) that no call uses now, to be
+/// closed.
+pub(super) fn closes_due(ctx: &ApiContext, memory: &dyn GuestMemory) -> Vec<u32> {
+    if CLOSINGS.load(std::sync::atomic::Ordering::Relaxed) == 0 {
+        return Vec::new();
+    }
+    let (pid, thread) = (pid(ctx), memory.current_thread());
+    let mut t = table();
+    let busy = t.queued.iter().chain(&t.held).any(|(_, w)| w.is(pid, thread));
+    let mut due = Vec::new();
+    t.deferred.retain_mut(|(w, users)| {
+        if w.pid == pid && !busy {
+            users.retain(|u| u.thread != thread);
+        }
+        users.retain(Who::alive);
+        let over = w.pid == pid && users.is_empty();
+        if over {
+            due.push(w.handle);
+        }
+        !over
+    });
+    count_closings(&t);
+    due
 }
 
 #[cfg(test)]

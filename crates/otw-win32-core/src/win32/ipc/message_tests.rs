@@ -1026,6 +1026,7 @@ fn replays(wide: bool) {
     round1542(&mut me);
     round1571::round1571(&mut me);
     round1577::round1577(&mut me);
+    round1577::round1604(&mut me);
     me.lines.push("end".into());
     let windows: Vec<&str> = WINDOWS.lines().filter(|line| !skipped(line)).collect();
     let ours: Vec<&str> = me.lines.iter().map(String::as_str).filter(|line| !skipped(line)).collect();

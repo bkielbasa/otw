@@ -374,8 +374,18 @@ pub(super) fn cancel_write(pipe: u64, to: usize, id: u64) {
 /// any was.
 pub fn cancel_blocking(ctx: &ApiContext, handle: Option<u32>, thread: Option<u32>) -> bool {
     let me = pid(ctx);
-    let which = |s: &Stalled| s.blocking && s.pid == me && handle.is_none_or(|h| h == s.handle) && thread.is_none_or(|t| t == s.thread);
-    let any = kobj::with(|k| k.pipes.values_mut().fold(false, |any, p| p.cancel_writes(0, which) | p.cancel_writes(1, which) | any));
+    // (CancelIoEx through any handle to the end the write was made at,
+    // #1604: its writes wait in the other side's.)
+    let end = handle.and_then(|h| pipe_end(ctx, h));
+    // (CancelSynchronousIo leaves a write still behind another, out of
+    // the pipe: it waits for its turn, in no I/O yet, `k-write-write-csi`.)
+    let which = |s: &Stalled| s.blocking && s.pid == me && thread.is_none_or(|t| t == s.thread && s.queued.is_none());
+    let any = kobj::with(|k| {
+        k.pipes.iter_mut().fold(false, |any, (&id, p)| {
+            let at = |to: usize| move |s: &Stalled| which(s) && handle.is_none_or(|h| h == s.handle || end == Some((id, 1 - to)));
+            p.cancel_writes(0, at(0)) | p.cancel_writes(1, at(1)) | any
+        })
+    });
     if any {
         kobj::notify();
     }

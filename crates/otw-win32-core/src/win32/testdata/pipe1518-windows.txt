@@ -595,4 +595,192 @@ a-full-drain ret=1 gle=0 n=10000
 a-full-write ended=1 cancelled=0 ret=1 gle=0 n=10000
 a-full-close-end ended=1 cancelled=0 ret=1 gle=0
 a-full-drain-after ret=0 gle=109 n=0
+k-read-read-csi-open ret=1 gle=0
+k-read-read-csi-queued waits=1
+k-read-read-csi-csi ret=0 gle=1168
+k-read-read-csi-holder-after waits=1
+k-read-read-csi-queued-after waits=1
+k-read-read-csi-go ret=1 gle=0 n=2
+k-read-read-csi-holder ended=1 cancelled=0 ret=1 gle=0 n=2 data="go"
+k-read-read-csi-end ended=1 cancelled=1 ret=0 gle=995 n=0 data=""
+k-read-read-csi-other-peek ret=1 gle=0 n=0 avail=0 left=0 data=""
+k-read-write-csi-open ret=1 gle=0
+k-read-write-csi-queued waits=1
+k-read-write-csi-csi ret=0 gle=1168
+k-read-write-csi-holder-after waits=1
+k-read-write-csi-queued-after waits=1
+k-read-write-csi-go ret=1 gle=0 n=2
+k-read-write-csi-holder ended=1 cancelled=0 ret=1 gle=0 n=2 data="go"
+k-read-write-csi-end ended=1 cancelled=0 ret=1 gle=0 n=2
+k-read-write-csi-other-peek ret=1 gle=0 n=2 avail=2 left=4294967294 data="ww"
+k-read-peek-csi-open ret=1 gle=0
+k-read-peek-csi-queued waits=1
+k-read-peek-csi-csi ret=0 gle=1168
+k-read-peek-csi-holder-after waits=1
+k-read-peek-csi-queued-after waits=1
+k-read-peek-csi-go ret=1 gle=0 n=2
+k-read-peek-csi-holder ended=1 cancelled=0 ret=1 gle=0 n=2 data="go"
+k-read-peek-csi-end ended=1 cancelled=0 ret=1 gle=0 n=0 avail=0
+k-read-peek-csi-other-peek ret=1 gle=0 n=0 avail=0 left=0 data=""
+k-read-state-csi-open ret=1 gle=0
+k-read-state-csi-queued waits=1
+k-read-state-csi-csi ret=0 gle=1168
+k-read-state-csi-holder-after waits=1
+k-read-state-csi-queued-after waits=1
+k-read-state-csi-go ret=1 gle=0 n=2
+k-read-state-csi-holder ended=1 cancelled=0 ret=1 gle=0 n=2 data="go"
+k-read-state-csi-end ended=1 cancelled=0 ret=1 gle=0 state=0 instances=1
+k-read-state-csi-other-peek ret=1 gle=0 n=0 avail=0 left=0 data=""
+k-read-connect-csi-open ret=1 gle=0
+k-read-connect-csi-queued waits=1
+k-read-connect-csi-csi ret=0 gle=1168
+k-read-connect-csi-holder-after waits=1
+k-read-connect-csi-queued-after waits=1
+k-read-connect-csi-go ret=1 gle=0 n=2
+k-read-connect-csi-holder ended=1 cancelled=0 ret=1 gle=0 n=2 data="go"
+k-read-connect-csi-end ended=1 cancelled=0 ret=0 gle=535
+k-read-connect-csi-other-peek ret=1 gle=0 n=0 avail=0 left=0 data=""
+k-read-disconnect-csi-open ret=1 gle=0
+k-read-disconnect-csi-queued waits=1
+k-read-disconnect-csi-csi ret=0 gle=1168
+k-read-disconnect-csi-holder-after waits=1
+k-read-disconnect-csi-queued-after waits=1
+k-read-disconnect-csi-go ret=1 gle=0 n=2
+k-read-disconnect-csi-holder ended=1 cancelled=0 ret=1 gle=0 n=2 data="go"
+k-read-disconnect-csi-end ended=1 cancelled=0 ret=1 gle=0
+k-read-disconnect-csi-other-peek ret=0 gle=233 n=57005 avail=57005 left=57005
+k-read-close-csi-open ret=1 gle=0
+k-read-close-csi-queued waits=1
+k-read-close-csi-csi ret=0 gle=1168
+k-read-close-csi-holder-after waits=1
+k-read-close-csi-queued-after waits=1
+k-read-close-csi-go ret=1 gle=0 n=2
+k-read-close-csi-holder ended=1 cancelled=0 ret=1 gle=0 n=2 data="go"
+k-read-close-csi-end ended=1 cancelled=0 ret=1 gle=0
+k-read-close-csi-other-peek ret=0 gle=109 n=57005 avail=57005 left=57005
+k-read-close-csi-close-again ret=0 gle=6
+k-read-read-cix-open ret=1 gle=0
+k-read-read-cix-queued waits=1
+k-read-read-cix-cix ret=1 gle=0
+k-read-read-cix-holder-after waits=0
+k-read-read-cix-queued-after waits=0
+k-read-read-cix-go ret=1 gle=0 n=2
+k-read-read-cix-holder ended=1 cancelled=0 ret=0 gle=995 n=0 data=""
+k-read-read-cix-end ended=1 cancelled=0 ret=0 gle=995 n=0 data=""
+k-read-read-cix-other-peek ret=1 gle=0 n=0 avail=0 left=0 data=""
+k-read-write-cix-open ret=1 gle=0
+k-read-write-cix-queued waits=1
+k-read-write-cix-cix ret=1 gle=0
+k-read-write-cix-holder-after waits=0
+k-read-write-cix-queued-after waits=0
+k-read-write-cix-go ret=1 gle=0 n=2
+k-read-write-cix-holder ended=1 cancelled=0 ret=0 gle=995 n=0 data=""
+k-read-write-cix-end ended=1 cancelled=0 ret=1 gle=0 n=2
+k-read-write-cix-other-peek ret=1 gle=0 n=2 avail=2 left=4294967294 data="ww"
+k-read-close-cix-open ret=1 gle=0
+k-read-close-cix-queued waits=1
+k-read-close-cix-cix ret=0 gle=6
+k-read-close-cix-holder-after waits=1
+k-read-close-cix-queued-after waits=1
+k-read-close-cix-go ret=1 gle=0 n=2
+k-read-close-cix-holder ended=1 cancelled=0 ret=1 gle=0 n=2 data="go"
+k-read-close-cix-end ended=1 cancelled=0 ret=1 gle=0
+k-read-close-cix-other-peek ret=0 gle=109 n=57005 avail=57005 left=57005
+k-read-close-cix-close-again ret=0 gle=6
+k-read-read-cixdup-open ret=1 gle=0
+k-read-read-cixdup-queued waits=1
+k-read-read-cixdup-cixdup ret=1 gle=0
+k-read-read-cixdup-holder-after waits=0
+k-read-read-cixdup-queued-after waits=0
+k-read-read-cixdup-go ret=1 gle=0 n=2
+k-read-read-cixdup-holder ended=1 cancelled=0 ret=0 gle=995 n=0 data=""
+k-read-read-cixdup-end ended=1 cancelled=0 ret=0 gle=995 n=0 data=""
+k-read-read-cixdup-other-peek ret=1 gle=0 n=0 avail=0 left=0 data=""
+k-read-write-cixdup-open ret=1 gle=0
+k-read-write-cixdup-queued waits=1
+k-read-write-cixdup-cixdup ret=1 gle=0
+k-read-write-cixdup-holder-after waits=0
+k-read-write-cixdup-queued-after waits=0
+k-read-write-cixdup-go ret=1 gle=0 n=2
+k-read-write-cixdup-holder ended=1 cancelled=0 ret=0 gle=995 n=0 data=""
+k-read-write-cixdup-end ended=1 cancelled=0 ret=1 gle=0 n=2
+k-read-write-cixdup-other-peek ret=1 gle=0 n=2 avail=2 left=4294967294 data="ww"
+k-read-read-closedup-open ret=1 gle=0
+k-read-read-closedup-queued waits=1
+k-read-read-closedup-closedup ret=1 gle=0
+k-read-read-closedup-holder-after waits=1
+k-read-read-closedup-queued-after waits=1
+k-read-read-closedup-go ret=1 gle=0 n=2
+k-read-read-closedup-holder ended=1 cancelled=0 ret=1 gle=0 n=2 data="go"
+k-read-read-closedup-end ended=1 cancelled=1 ret=0 gle=995 n=0 data=""
+k-read-read-closedup-other-peek ret=1 gle=0 n=0 avail=0 left=0 data=""
+k-read-write-closedup-open ret=1 gle=0
+k-read-write-closedup-queued waits=1
+k-read-write-closedup-closedup ret=1 gle=0
+k-read-write-closedup-holder-after waits=1
+k-read-write-closedup-queued-after waits=1
+k-read-write-closedup-go ret=1 gle=0 n=2
+k-read-write-closedup-holder ended=1 cancelled=0 ret=1 gle=0 n=2 data="go"
+k-read-write-closedup-end ended=1 cancelled=0 ret=1 gle=0 n=2
+k-read-write-closedup-other-peek ret=1 gle=0 n=2 avail=2 left=4294967294 data="ww"
+k-read-write-csiholder-open ret=1 gle=0
+k-read-write-csiholder-queued waits=1
+k-read-write-csiholder-csiholder ret=1 gle=0
+k-read-write-csiholder-holder-after waits=0
+k-read-write-csiholder-queued-after waits=0
+k-read-write-csiholder-go ret=1 gle=0 n=2
+k-read-write-csiholder-holder ended=1 cancelled=0 ret=0 gle=995 n=0 data=""
+k-read-write-csiholder-end ended=1 cancelled=0 ret=1 gle=0 n=2
+k-read-write-csiholder-other-peek ret=1 gle=0 n=2 avail=2 left=4294967294 data="ww"
+k-connect-state-csi-queued waits=1
+k-connect-state-csi-csi ret=0 gle=1168
+k-connect-state-csi-holder-after waits=1
+k-connect-state-csi-queued-after waits=1
+k-connect-state-csi-go ret=1 gle=0
+k-connect-state-csi-holder ended=1 cancelled=0 ret=1 gle=0
+k-connect-state-csi-end ended=1 cancelled=0 ret=1 gle=0 state=0 instances=1
+k-connect-state-csi-other-peek ret=1 gle=0 n=0 avail=0 left=0 data=""
+k-connect-write-csi-queued waits=1
+k-connect-write-csi-csi ret=0 gle=1168
+k-connect-write-csi-holder-after waits=1
+k-connect-write-csi-queued-after waits=1
+k-connect-write-csi-go ret=1 gle=0
+k-connect-write-csi-holder ended=1 cancelled=0 ret=1 gle=0
+k-connect-write-csi-end ended=1 cancelled=0 ret=1 gle=0 n=2
+k-connect-write-csi-other-peek ret=1 gle=0 n=2 avail=2 left=4294967294 data="ww"
+k-connect-state-cix-queued waits=1
+k-connect-state-cix-cix ret=1 gle=0
+k-connect-state-cix-holder-after waits=0
+k-connect-state-cix-queued-after waits=0
+k-connect-state-cix-go ret=1 gle=0
+k-connect-state-cix-holder ended=1 cancelled=0 ret=0 gle=995
+k-connect-state-cix-end ended=1 cancelled=0 ret=1 gle=0 state=0 instances=1
+k-connect-state-cix-other-peek ret=1 gle=0 n=0 avail=0 left=0 data=""
+k-write-read-csi-open ret=1 gle=0
+k-write-read-csi-queued waits=1
+k-write-read-csi-csi ret=0 gle=1168
+k-write-read-csi-holder-after waits=1
+k-write-read-csi-queued-after waits=1
+k-write-read-csi-go ret=1 gle=0 n=100
+k-write-read-csi-holder ended=1 cancelled=0 ret=1 gle=0 n=100
+k-write-read-csi-end ended=1 cancelled=1 ret=0 gle=995 n=0 data=""
+k-write-read-csi-other-peek ret=1 gle=0 n=0 avail=0 left=0 data=""
+k-write-write-csi-open ret=1 gle=0
+k-write-write-csi-queued waits=1
+k-write-write-csi-csi ret=0 gle=1168
+k-write-write-csi-holder-after waits=1
+k-write-write-csi-queued-after waits=1
+k-write-write-csi-go ret=1 gle=0 n=100
+k-write-write-csi-holder ended=1 cancelled=0 ret=1 gle=0 n=100
+k-write-write-csi-end ended=1 cancelled=0 ret=1 gle=0 n=2
+k-write-write-csi-other-peek ret=1 gle=0 n=2 avail=2 left=4294967294 data="ww"
+k-write-read-cix-open ret=1 gle=0
+k-write-read-cix-queued waits=1
+k-write-read-cix-cix ret=1 gle=0
+k-write-read-cix-holder-after waits=0
+k-write-read-cix-queued-after waits=0
+k-write-read-cix-go ret=0 gle=995 n=0
+k-write-read-cix-holder ended=1 cancelled=0 ret=0 gle=995 n=0
+k-write-read-cix-end ended=1 cancelled=0 ret=0 gle=995 n=0 data=""
+k-write-read-cix-other-peek ret=1 gle=0 n=0 avail=0 left=0 data=""
 end

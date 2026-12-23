@@ -203,6 +203,115 @@ fn a_call_held_up_by_a_thread_that_ended_goes() {
     server.call("CloseHandle", &[s]);
 }
 
+/// A call queued in another process than the call under way's (through a
+/// duplicate of the handle): while it waits for its turn its process
+/// counts as waiting for what another process does (`has_pending`: an
+/// idle wait there parks on KEY_SHARED) and it is not over (`wait_over`);
+/// the end of the call under way wakes that park, and the queued call
+/// goes (#1604: the wake cannot be missed).
+#[test]
+fn a_call_queued_in_another_process_is_woken_when_the_call_under_way_ends() {
+    let pipe = name("wake");
+    let (mut server, other, mut client) = (Process::new(crate::win32::tid::next_id(), &pipe), Process::new(crate::win32::tid::next_id(), &pipe), Process::new(crate::win32::tid::next_id(), &pipe));
+    let s = server.server(0);
+    let c = client.open(0);
+    let d = kobj::with(|k| k.duplicate(server.pid(), s as u32, other.pid(), None)).unwrap();
+    let holder = Thread { memory: Sparse::new(8), thread: crate::win32::tid::next_id() };
+    turn::hold(&server.ctx, &holder, s as u32, false);
+    let (pid, peeker) = (other.pid(), crate::win32::tid::next_id());
+    let peek = on_thread(pid, &pipe, peeker, move |p| p.call("PeekNamedPipe", &[u64::from(d), 0, 0, 0, u64::from(N), 0]));
+    until("the peek waits for its turn", || turn::is_queued(pid, peeker));
+    assert!(has_pending(&other.ctx), "its process waits for a shared object");
+    assert!(!wait_over(&other.ctx, peeker));
+    // The process's idle wait, parked on what another process does.
+    let (ready, parked) = ::std::sync::mpsc::channel();
+    let park = ::std::thread::spawn(move || {
+        let keys = [kobj::KEY_SHARED];
+        let _interest = kobj::interest(pid, &keys);
+        ready.send(()).unwrap();
+        kobj::park(std::time::Duration::from_secs(10))
+    });
+    parked.recv().unwrap();
+    turn::release(&server.ctx, &holder);
+    assert!(park.join().unwrap(), "the park was woken, not timed out");
+    assert_eq!(returns(&peek), (1, 0xdead));
+    assert!(!turn::waiting(pid));
+    for (p, h) in [(&mut client, c), (&mut server, s)] {
+        p.call("CloseHandle", &[h]);
+    }
+    kobj::with(|k| k.close(pid, d));
+}
+
+/// CancelSynchronousIo of a thread whose call waits for its turn: FALSE,
+/// ERROR_NOT_FOUND (it is in no I/O yet), and the call goes once the one
+/// under way ended (`pipe1518.c k-read-write-csi`, #1604). CancelIoEx of
+/// the end then ends the call under way and a queued read with it
+/// (`k-read-read-cix`).
+#[test]
+fn a_queued_call_is_not_cancelled_by_cancel_synchronous_io_but_a_queued_read_is_by_cancel_io_ex() {
+    let pipe = name("queued");
+    let (mut server, mut client) = (Process::new(crate::win32::tid::next_id(), &pipe), Process::new(crate::win32::tid::next_id(), &pipe));
+    let pid = server.pid();
+    let s = server.server(0);
+    let c = client.open(0);
+    let reader = crate::win32::tid::next_id();
+    let read = on_thread(pid, &pipe, reader, move |p| p.read(s));
+    until("the read waits", || cancel::is_blocked(pid, reader));
+    let writer = crate::win32::tid::next_id();
+    let write = on_thread(pid, &pipe, writer, move |p| p.write(s, b"ww"));
+    until("the write waits for its turn", || turn::is_queued(pid, writer));
+    let handle = 0x7_7771;
+    server.ctx.shared.borrow_mut().sync.objects.insert(handle, crate::win32::sync::Object::Thread { id: writer, exit: None });
+    assert_eq!(server.call("CancelSynchronousIo", &[u64::from(handle)]), (0, 1168));
+    assert!(turn::is_queued(pid, writer), "it waits on");
+    assert_eq!(client.write(c, b"go").0, 1);
+    assert_eq!(returns(&read), (1, 0, b"go".to_vec()));
+    assert_eq!(returns(&write), (1, 0));
+    assert_eq!(client.read(c), (1, 0, b"ww".to_vec()));
+    // CancelIoEx: the read under way and the read queued behind it.
+    let read = on_thread(pid, &pipe, reader, move |p| p.read(s));
+    until("the read waits", || cancel::is_blocked(pid, reader));
+    let second = crate::win32::tid::next_id();
+    let queued = on_thread(pid, &pipe, second, move |p| p.read(s));
+    until("the second read waits for its turn", || turn::is_queued(pid, second));
+    assert_eq!(server.call("CancelIoEx", &[s, 0]).0, 1);
+    assert_eq!(returns(&read), (0, ERROR_OPERATION_ABORTED, Vec::new()));
+    assert_eq!(returns(&queued), (0, ERROR_OPERATION_ABORTED, Vec::new()));
+    // Nothing of it is left: the next read reads what comes.
+    assert_eq!(client.write(c, b"after").0, 1);
+    assert_eq!(server.read(s), (1, 0, b"after".to_vec()));
+    server.ctx.shared.borrow_mut().sync.objects.remove(&handle);
+    client.call("CloseHandle", &[c]);
+    server.call("CloseHandle", &[s]);
+}
+
+/// A CloseHandle of an end's last handle that waits for the read under
+/// way has closed the handle already: CancelIoEx of it is
+/// ERROR_INVALID_HANDLE and leaves the read, which ends with its data;
+/// then the close is TRUE (`pipe1518.c k-read-close-cix`, #1604).
+#[test]
+fn a_handle_whose_close_waits_for_its_turn_is_closed_for_the_other_calls() {
+    let pipe = name("closing");
+    let (mut server, mut client) = (Process::new(crate::win32::tid::next_id(), &pipe), Process::new(crate::win32::tid::next_id(), &pipe));
+    let pid = server.pid();
+    let s = server.server(0);
+    let c = client.open(0);
+    let reader = crate::win32::tid::next_id();
+    let read = on_thread(pid, &pipe, reader, move |p| p.read(s));
+    until("the read waits", || cancel::is_blocked(pid, reader));
+    let closer = crate::win32::tid::next_id();
+    let close = on_thread(pid, &pipe, closer, move |p| p.call("CloseHandle", &[s]));
+    until("the close waits for its turn", || turn::is_queued(pid, closer));
+    assert_eq!(server.call("CancelIoEx", &[s, 0]), (0, ERROR_INVALID_HANDLE));
+    assert_eq!(server.call("PeekNamedPipe", &[s, 0, 0, 0, u64::from(N), 0]), (0, ERROR_INVALID_HANDLE));
+    assert!(cancel::is_blocked(pid, reader), "the read waits on");
+    assert_eq!(client.write(c, b"go").0, 1);
+    assert_eq!(returns(&read), (1, 0, b"go".to_vec()));
+    assert_eq!(returns(&close).0, 1);
+    assert_eq!(client.read(c).1, ERROR_BROKEN_PIPE);
+    client.call("CloseHandle", &[c]);
+}
+
 #[test]
 fn wait_named_pipe_in_another_process_ends_when_the_server_makes_an_instance_listen() {
     let pipe = name("listen");
