@@ -9,10 +9,11 @@
 //! - An overlapped I/O that pends unsets it; one of those that ends with no
 //!   hEvent in its OVERLAPPED sets it (one with an event leaves it unset).
 //!   I/O done in the call (with an event or not, blocking recv and send)
-//!   leaves it as it was. connect and accept leave it alone. ReadFile is
-//!   the I/O manager's: it unsets it as it starts, done in the call too,
-//!   and sets it as it ends without an hEvent. (WriteFile was not
-//!   measured: it is WSASend's.) A cancelled I/O ends as any other.
+//!   leaves it as it was. connect and accept leave it alone. ReadFile and
+//!   WriteFile are the I/O manager's: they unset it as they start, done
+//!   in the call too, and set it as they end without an hEvent (in the
+//!   call too; WriteFile as `ms1665 wf-` saw it, a WSASend done in the
+//!   call leaving it alone, #1597). A cancelled I/O ends as any other.
 //! - A wait for all of a socket and its copy is ERROR_INVALID_PARAMETER.
 //! - NtQueryObject names every socket `\Device\Afd`, its type `File`;
 //!   GetFinalPathNameByHandleW and GetFileInformationByHandleEx(FileNameInfo)

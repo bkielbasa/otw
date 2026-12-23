@@ -400,17 +400,16 @@ fn read_write(ctx: &ApiContext, memory: &mut dyn GuestMemory, read: bool, socket
         let name = if read { "WSARecv" } else { "WSASend" };
         let flags = if read { temp + 16 } else { 0 };
         let args = [socket, temp, 1, count, flags, overlapped, 0];
-        // ReadFile is the I/O manager's: the file object's event unset as
-        // it starts, set as it ends without an hEvent, in the call too
-        // (`dup1553 readfile-event`, `readfile-noevent`, #1552).
-        if read {
-            file_object::pended(ctx, socket);
-        }
+        // ReadFile and WriteFile are the I/O manager's: the file object's
+        // event unset as they start, set as they end without an hEvent, in
+        // the call too (`dup1553 readfile-event`, `readfile-noevent`, #1552;
+        // `ms1665 wf-event-done-set`, `wf-noevent-done-unset`, #1597).
+        file_object::pended(ctx, socket);
         let outcome = overlapped::dispatch(ctx, memory, name, &args, 7).map_or(SOCKET_ERROR, |outcome| outcome.value);
         ctx.shared.borrow_mut().heap.free(temp);
         if outcome == SOCKET_ERROR && ctx.shared.borrow().ext.get::<WinSockState>().last_error == 997 {
             file_object::pended(ctx, socket);
-        } else if read && outcome != SOCKET_ERROR && memory.read_ptr(overlapped + 2 * memory.ptr_size() + 8).unwrap_or(1) == 0 {
+        } else if outcome != SOCKET_ERROR && memory.read_ptr(overlapped + 2 * memory.ptr_size() + 8).unwrap_or(1) == 0 {
             file_object::ended(ctx, socket);
         }
         outcome

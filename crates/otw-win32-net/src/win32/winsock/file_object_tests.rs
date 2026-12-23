@@ -5,6 +5,8 @@
 //! WSAAsyncSelect and a completion port (#1553); waits on a socket's handle
 //! and its object's name (#1552). The socket's peer is a host socket of a
 //! loopback TCP pair; KERNEL32's and NTDLL's calls go in as a program's do.
+//! Round `ms1665`'s `ms-wf-` lines (`testdata/ms1665-windows.txt`): what
+//! WriteFile does to the file object (#1597).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -597,4 +599,193 @@ fn a_closed_sockets_file_object_is_forgotten() {
     assert_eq!(crate::win32::sync::file_signalled(&p.ctx, a), Some(true));
     p.ws2("closesocket", &[a]);
     assert_eq!(crate::win32::sync::file_signalled(&p.ctx, a), None);
+}
+
+const MS: &str = include_str!("testdata/ms1665-windows.txt");
+/// Where the probe's 33 MB of sd1620's pattern are.
+const BIG: u32 = 0x3000_0000;
+const SD_BIG: u32 = 32 << 20;
+const MB: u32 = 1 << 20;
+const STATUS_PENDING: u64 = 0x103;
+
+/// `line` is what Windows printed for its label in round ms1665.
+fn ms(line: String) {
+    let label = line.split(' ').next().unwrap().to_owned();
+    let prefix = format!("{label} ");
+    let windows = MS.lines().find(|l| l.starts_with(&prefix)).unwrap_or_else(|| panic!("{label}"));
+    assert_eq!(line, windows, "{label}");
+}
+
+/// sd1620's byte at `pos`.
+fn sd_byte(pos: u64) -> u8 {
+    (pos.wrapping_mul(131).wrapping_add((pos >> 9) * 7).wrapping_add(pos >> 17)) as u8
+}
+
+/// Until `s` has `bytes` to read (FIONREAD), five seconds at most.
+fn wait_bytes(p: &mut Probe, s: u32, bytes: u32) {
+    let started = Instant::now();
+    loop {
+        p.m.write_u32(OUT + 40, 0).unwrap();
+        p.ws2("ioctlsocket", &[s, 0x4004_667F, OUT + 40]);
+        if p.m.read_u32(OUT + 40).unwrap() >= bytes {
+            return;
+        }
+        assert!(started.elapsed() < Duration::from_secs(5), "{bytes} bytes for {s}");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+/// The probe's `ms_wf_set`: a ReadFile without an hEvent done in the call.
+fn wf_set(p: &mut Probe, s: u32, c: &mut TcpStream) {
+    c.write_all(b"rn").unwrap();
+    wait_bytes(p, s, 2);
+    p.overlapped(OV, 0);
+    assert_eq!(p.k32("ReadFile", &[u64::from(s), u64::from(BUF), 64, u64::from(OUT), u64::from(OV)]).0, 1);
+}
+
+/// The probe's `ms_wf_unset`: a WSARecv with an hEvent that pends,
+/// cancelled.
+fn wf_unset(p: &mut Probe, s: u32, ev: u64) {
+    p.overlapped(OV2, ev);
+    assert_eq!(p.io(s, true, OV2), 997);
+    p.k32("CancelIoEx", &[u64::from(s), u64::from(OV2)]);
+    p.k32("ResetEvent", &[ev]);
+}
+
+/// WSASend's one buffer of `length` at `at`.
+fn wsabuf(p: &mut Probe, length: u32, at: u32) {
+    p.m.write_u32(WSABUF, length).unwrap();
+    let _ = p.m.write_ptr(WSABUF + if p.x64 { 8 } else { 4 }, u64::from(at));
+}
+
+/// The probe's `ms_wf_step`: WriteFile (or WSASend) of two bytes with the
+/// OVERLAPPED's hEvent `ev` (0: none), done in the call.
+fn wf_step(p: &mut Probe, label: &str, s: u32, ev: u64, wsasend: bool) {
+    p.overlapped(OV, ev);
+    let before = p.wait(s, 0);
+    p.m.write_u32(OUT, DEAD as u32).unwrap();
+    let (r, gle) = if wsasend {
+        p.m.write_bytes(TEXT, b"ws").unwrap();
+        wsabuf(p, 2, TEXT);
+        let r = p.ws2("WSASend", &[s, WSABUF, 1, OUT, 0, OV, 0]) as i32;
+        (r, if r != 0 { p.wsa_error() } else { 0 })
+    } else {
+        p.m.write_bytes(TEXT, b"wf").unwrap();
+        let (r, e) = p.k32("WriteFile", &[u64::from(s), u64::from(TEXT), 2, u64::from(OUT), u64::from(OV)]);
+        (r as i32, if r == 0 { e } else { 0 })
+    };
+    let after = p.wait(s, 0);
+    let size = p.m.ptr_size();
+    let (n, internal, high) = (p.m.read_u32(OUT).unwrap(), p.m.read_ptr(OV).unwrap(), p.m.read_ptr(OV + size).unwrap());
+    ms(format!("ms-wf-{label} before={before} ret={r} gle={gle} after={after} n={n} internal={internal:#x} high={high}"));
+    if ev != 0 {
+        p.k32("ResetEvent", &[ev]);
+    }
+}
+
+/// The probe's `ms_wf_pending`: WriteFile of 32 MB (done in the call),
+/// then one of 1 MB (or WSASend's) that pends while the peer does not
+/// read, its OVERLAPPED's hEvent `ev` or none; then the peer reads all.
+fn wf_pending(p: &mut Probe, label: &str, ev: u64, with_event: bool, wsasend: bool) {
+    let (s, mut c) = p.pair();
+    wf_set(p, s, &mut c);
+    let first_event = p.k32("CreateEventA", &[0, 1, 0, 0]).0;
+    p.overlapped(OV, first_event);
+    p.overlapped(OV2, if with_event { ev } else { 0 });
+    let b1 = p.wait(s, 0);
+    let (r1, e1) = p.k32("WriteFile", &[u64::from(s), u64::from(BIG), u64::from(SD_BIG), u64::from(OUT), u64::from(OV)]);
+    let g1 = if r1 == 0 { e1 } else { 0 };
+    let a1 = p.wait(s, 0);
+    let n1 = p.m.read_u32(OUT).unwrap();
+    let (r2, g2) = if wsasend {
+        wsabuf(p, MB, BIG + SD_BIG);
+        let r = p.ws2("WSASend", &[s, WSABUF, 1, OUT + 4, 0, OV2, 0]) as i32;
+        (r, if r != 0 { p.wsa_error() } else { 0 })
+    } else {
+        let (r, e) = p.k32("WriteFile", &[u64::from(s), u64::from(BIG + SD_BIG), u64::from(MB), u64::from(OUT + 4), u64::from(OV2)]);
+        (r as i32, if r == 0 { e } else { 0 })
+    };
+    let a2 = p.wait(s, 0);
+    let internal = p.m.read_ptr(OV2).unwrap();
+    let n1 = if n1 == SD_BIG { "all" } else if n1 == DEAD as u32 { "left" } else { "other" };
+    ms(format!("ms-wf-{label} first before={b1} ret={r1} gle={g1} after={a1} n={n1} second before={a1} ret={r2} gle={g2} after={a2} internal={internal:#x}"));
+    crate::win32::dlls::registry::poll(&p.ctx, &mut p.m);
+    let (wait, internal) = (p.wait(s, 0), p.m.read_ptr(OV2).unwrap());
+    ms(format!("ms-wf-{label}-later wait={wait} internal={internal:#x}"));
+    // The peer reads everything, checking the pattern.
+    let mut reader = c.try_clone().unwrap();
+    let want = u64::from(SD_BIG + MB);
+    let read = std::thread::spawn(move || {
+        let mut buf = vec![0u8; 65536];
+        let (mut got, mut bad) = (0u64, 0u32);
+        reader.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+        while got < want {
+            match reader.read(&mut buf[..(want - got).min(65536) as usize]) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => {
+                    bad += buf[..n].iter().enumerate().filter(|&(i, &b)| b != sd_byte(got + i as u64)).count() as u32;
+                    got += n as u64;
+                }
+            }
+        }
+        (got, bad)
+    });
+    let started = Instant::now();
+    while p.m.read_ptr(OV2).unwrap() == STATUS_PENDING {
+        assert!(started.elapsed() < Duration::from_secs(20), "{label}: the second send");
+        crate::win32::dlls::registry::poll(&p.ctx, &mut p.m);
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let size = p.m.ptr_size();
+    let (internal, high) = (p.m.read_ptr(OV2).unwrap(), p.m.read_ptr(OV2 + size).unwrap());
+    let event = if with_event { p.wait(ev as u32, 0) } else { 999 };
+    let high = if high == u64::from(MB) { "all" } else { "other" };
+    ms(format!("ms-wf-{label}-ended wait={} internal={internal:#x} high={high} event={event}", p.wait(s, 0)));
+    if with_event {
+        p.k32("ResetEvent", &[ev]);
+    }
+    // (What the sends took and the host socket has not yet goes as the
+    // process's calls and waits poll: they go on until the peer has all.)
+    let started = Instant::now();
+    while !read.is_finished() {
+        assert!(started.elapsed() < Duration::from_secs(20), "{label}: the peer's read");
+        crate::win32::dlls::registry::poll(&p.ctx, &mut p.m);
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let (got, bad) = read.join().unwrap();
+    ms(format!("sd-ms-wf-read got={} bad={bad}", if got == want { "want" } else { "less" }));
+    p.ws2("closesocket", &[s]);
+}
+
+/// WriteFile of a socket is the I/O manager's, as ReadFile is: done in the
+/// call it unsets the socket's file object with an hEvent and sets it
+/// without one (a WSASend done in the call leaves it alone); one that pends
+/// sets it as it ends without an hEvent (#1597).
+#[test]
+fn writefile_of_a_socket_unsets_and_sets_its_file_object_as_on_windows() {
+    if !outbound_sockets_permitted() {
+        return;
+    }
+    let pattern: Vec<u8> = (0..u64::from(SD_BIG + MB)).map(sd_byte).collect();
+    for x64 in [false, true] {
+        let mut p = Probe::new(x64);
+        let ev = p.k32("CreateEventA", &[0, 1, 0, 0]).0;
+        let (s, mut c) = p.pair();
+        ms(format!("ms-wf-fresh wait={}", p.wait(s, 0)));
+        wf_set(&mut p, s, &mut c);
+        wf_step(&mut p, "event-done-set", s, ev, false);
+        wf_set(&mut p, s, &mut c);
+        wf_step(&mut p, "noevent-done-set", s, 0, false);
+        wf_unset(&mut p, s, ev);
+        wf_step(&mut p, "event-done-unset", s, ev, false);
+        wf_unset(&mut p, s, ev);
+        wf_step(&mut p, "noevent-done-unset", s, 0, false);
+        wf_unset(&mut p, s, ev);
+        wf_step(&mut p, "wsasend-noevent-done-unset", s, 0, true);
+        p.ws2("closesocket", &[s]);
+        p.m.write_bytes(BIG, &pattern).unwrap();
+        wf_pending(&mut p, "pend-event", ev, true, false);
+        wf_pending(&mut p, "pend-noevent", ev, false, false);
+        wf_pending(&mut p, "wsasend-pend-noevent", ev, false, true);
+    }
 }
