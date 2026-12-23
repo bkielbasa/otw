@@ -341,7 +341,7 @@ pub fn complete(ctx: &ApiContext, memory: &mut dyn GuestMemory, completion: Comp
     }
 }
 
-pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {
+pub(crate) fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32], looked: Option<&crate::win32::winsock::Looked>) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
     if args.len() < count {
         return None;
@@ -349,7 +349,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
     let set_error = |code: u32| crate::win32::winsock::set_last_error(ctx, code);
     let value = match name {
         "GetAddrInfoExW" | "GetAddrInfoExA" => {
-            let resolve = |host: &str| crate::win32::winsock::lookup_host(host);
+            let resolve = |host: &str| crate::win32::winsock::lookup_handed(looked, host);
             let code = get_addr_info_ex(ctx, memory, args, name.ends_with('W'), &resolve, &mut complete);
             set_error(code);
             code

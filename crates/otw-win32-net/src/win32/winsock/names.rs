@@ -186,14 +186,61 @@ pub(super) fn looked_up(memory: &mut dyn GuestMemory, name: &str, args: &[u32]) 
     (!host.is_empty()).then_some(host)
 }
 
-/// A name's addresses: the hosts file, the DNS cache, the name servers.
-pub(crate) fn resolve_host(name: &str) -> Vec<Ipv4Addr> {
-    crate::win32::netcfg::resolver::resolve(name)
+/// What a lookup call's name was found to be, asked without the
+/// process's lock before the call and handed to it: the call does not ask
+/// again with the lock, also when the answer was not kept (a TTL of 0,
+/// #1735).
+pub(crate) struct Looked {
+    host: String,
+    answer: Result<Vec<Ipv4Addr>, crate::win32::netcfg::resolver::ServerFailure>,
 }
 
-/// `resolve_host`, a failure to ask the name servers told apart.
+impl Looked {
+    /// Ask for `host` without the process's lock.
+    pub(super) fn ask(ctx: &ApiContext, host: String) -> Self {
+        let asked = host.clone();
+        let answer = crate::win32::slow::blocking(ctx, move || lookup_host(&asked));
+        Looked { host, answer }
+    }
+}
+
+/// `name`'s answer: the one handed to the call when it is for `name`,
+/// else asked now.
+pub(crate) fn lookup_handed(looked: Option<&Looked>, name: &str) -> Result<Vec<Ipv4Addr>, crate::win32::netcfg::resolver::ServerFailure> {
+    match looked {
+        Some(looked) if looked.host == name => looked.answer.clone(),
+        _ => lookup_host(name),
+    }
+}
+
+/// `lookup_handed`, a failure to ask as no addresses.
+pub(super) fn resolve_handed(looked: Option<&Looked>, name: &str) -> Vec<Ipv4Addr> {
+    lookup_handed(looked, name).unwrap_or_default()
+}
+
+/// A name's addresses (the hosts file, the DNS cache, the name servers),
+/// or that the name servers could not be asked.
 pub(crate) fn lookup_host(name: &str) -> Result<Vec<Ipv4Addr>, crate::win32::netcfg::resolver::ServerFailure> {
+    #[cfg(test)]
+    if let Some(servers) = TEST_SERVERS.with(|servers| servers.borrow().clone()) {
+        return crate::win32::netcfg::resolver::lookup_asking(name, &*servers);
+    }
     crate::win32::netcfg::resolver::lookup(name)
+}
+
+#[cfg(test)]
+type TestServers = std::rc::Rc<dyn Fn(&str) -> crate::win32::netcfg::resolver::Asked>;
+
+#[cfg(test)]
+thread_local! {
+    /// The name servers a unit test's lookups ask (this thread only).
+    static TEST_SERVERS: std::cell::RefCell<Option<TestServers>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Let this thread's lookups ask `servers` (None: the real ones).
+#[cfg(test)]
+pub(super) fn set_test_servers(servers: Option<TestServers>) {
+    TEST_SERVERS.with(|slot| *slot.borrow_mut() = servers);
 }
 
 /// A getaddrinfo service as a port: none, a number, or a service name.
@@ -291,3 +338,7 @@ pub(super) fn parse_ipv4(text: &[u8]) -> Option<Ipv4Addr> {
 pub(super) fn bounded_length(length: u32) -> usize {
     (length as usize).min(16 * 1024 * 1024)
 }
+
+#[cfg(test)]
+#[path = "names_tests.rs"]
+mod tests;

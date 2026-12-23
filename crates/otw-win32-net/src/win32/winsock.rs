@@ -30,7 +30,7 @@ mod names;
 mod select;
 
 use self::names::*;
-pub(crate) use self::names::{lookup_host, resolve_host, service_name, service_port};
+pub(crate) use self::names::{lookup_handed, lookup_host, service_name, service_port, Looked};
 use self::select::*;
 pub use self::select::select_ready;
 
@@ -750,11 +750,14 @@ pub fn dispatch(
 
 fn dispatch_socket(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &String, args: &[u32], count: usize) -> Option<ApiOutcome> {
     // A name lookup waits for the name servers: asked here, without the
-    // process's lock (#90), and the call below finds the answer kept.
+    // process's lock (#90), and the answer handed to the call below, which
+    // does not ask again with the lock, kept or not (#1735).
     if let Some(host) = looked_up(memory, name, args) {
-        crate::win32::slow::blocking(ctx, || {
-            resolve_host(&host);
-        });
+        let looked = names::Looked::ask(ctx, host);
+        if super::ws2::arg_count(name).is_some() {
+            return super::ws2::dispatch_looked(ctx, memory, name, args, Some(&looked));
+        }
+        return dispatch_answered(ctx, memory, name, args, count, Some(&looked));
     }
     if name == "select" {
         return Some(select_waiting(ctx, memory, args, count));
@@ -914,6 +917,11 @@ fn waiting(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u
 }
 
 fn dispatch_once(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &String, args: &[u32], count: usize) -> Option<ApiOutcome> {
+    dispatch_answered(ctx, memory, name, args, count, None)
+}
+
+/// `dispatch_once`, a lookup call's name answered already (`looked`).
+fn dispatch_answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &String, args: &[u32], count: usize, looked: Option<&names::Looked>) -> Option<ApiOutcome> {
     // One borrow for the whole call: helpers receive `&mut SharedState` so no
     // nested `RefCell::borrow_mut` can panic.
     let mut shared = ctx.shared.borrow_mut();
@@ -1197,7 +1205,7 @@ fn dispatch_once(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &String, 
             if family != 0 && family != AF_INET as u32 {
                 return Some(ApiOutcome::new(WSAHOST_NOT_FOUND, count));
             }
-            let looked = if node.is_empty() { Ok(vec![Ipv4Addr::LOCALHOST]) } else { lookup_host(&node) };
+            let looked = if node.is_empty() { Ok(vec![Ipv4Addr::LOCALHOST]) } else { names::lookup_handed(looked, &node) };
             if std::env::var_os("OTW_TRACE_NET").is_some() {
                 eprintln!("[net] {name} {node} {service}: {looked:?}");
             }
@@ -1235,7 +1243,7 @@ fn dispatch_once(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &String, 
                 return Some(fail(shared.ext.get_mut::<WinSockState>(), WSAEFAULT, count));
             }
             let started = std::time::Instant::now();
-            let addresses = resolve_host(&name);
+            let addresses = resolve_handed(looked, &name);
             if std::env::var_os("OTW_TRACE_NET").is_some() {
                 eprintln!("[net] gethostbyname {name}: {addresses:?} in {:.0?}", started.elapsed());
             }
@@ -1368,7 +1376,7 @@ fn dispatch_once(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &String, 
         "WSAAsyncGetHostByName" => {
             let name = read_cstr_limited(memory, args[2], 256);
             let name = String::from_utf8_lossy(&name).into_owned();
-            let addresses = resolve_host(&name);
+            let addresses = resolve_handed(looked, &name);
             match write_hostent_into_buffer(memory, args[3], args[4] as usize, &name, &addresses) {
                 Some(()) => {
                     post_async_message(&mut shared, args[0], args[1], 1, 0);

@@ -59,8 +59,14 @@ pub struct Socket {
 }
 
 pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {
+    dispatch_looked(ctx, memory, name, args, None)
+}
+
+/// `dispatch`, a lookup call's name answered already, without the
+/// process's lock (`looked`, #1735).
+pub(crate) fn dispatch_looked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32], looked: Option<&crate::win32::winsock::Looked>) -> Option<ApiOutcome> {
     if addrinfo_ex::arg_count(name).is_some() {
-        return addrinfo_ex::dispatch(ctx, memory, name, args);
+        return addrinfo_ex::dispatch(ctx, memory, name, args, looked);
     }
     let count = arg_count(name)?;
     if args.len() < count {
