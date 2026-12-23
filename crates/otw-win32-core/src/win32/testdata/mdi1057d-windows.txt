@@ -1,0 +1,1981 @@
+MDICLIENT class: found (atom) style 00000000 background d cbWndExtra 16 icon 0 cursor arrow
+COLOR_APPWORKSPACE+1 = 13, sysmetrics cxframe 4 cyframe 4 cycaption 23 cxsize 36 cysize 22 cxmenusize 19 cymenusize 19 cymenu 20 cxicon 32 cxminimized 160 cyminimized 28 cxminspacing 160 cyminspacing 28 arrange 8 padded 4
+step create the frame
+  msg 0 ?Mdi1057Frame WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  ret 0 ?Mdi1057Frame WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  msg 0 ?Mdi1057Frame WM_NCCREATE 100,100 600x400 style 02CF0000 ex 00000100
+  msg 0 ?Mdi1057Frame WM_NCCALCSIZE 0
+  msg 0 ?Mdi1057Frame WM_CREATE 100,100 600x400 style 02CF0000 ex 00000100
+  msg 1 frame WM_PARENTNOTIFY 0001 ?MDIClient
+  frame 1 client 1, the client's id 0CAC ex 00000200
+step show the frame
+  msg 0 frame WM_SHOWWINDOW 1 0
+  msg 0 frame WM_WINDOWPOSCHANGING 0,0 0x0 flags 0043
+  msg 0 frame WM_WINDOWPOSCHANGING 0,0 0x0 flags 0003
+  msg 0 frame WM_ACTIVATEAPP 1 0
+  msg 0 frame WM_NCACTIVATE 1
+  msg 1 client WM_NCACTIVATE 1
+  ret 1 client WM_NCACTIVATE 1
+  ret 0 frame WM_NCACTIVATE 1
+  msg 0 frame WM_ACTIVATE 1 0
+  msg 1 frame WM_SETFOCUS 0
+  msg 2 frame WM_KILLFOCUS client
+  msg 2 client WM_SETFOCUS frame
+  msg 0 frame WM_WINDOWPOSCHANGED 100,100 600x400 flags 10001843
+  msg 0 frame WM_SIZE 0 584,341
+  msg 1 client WM_WINDOWPOSCHANGING 0,0 584x341 flags 0014
+  msg 1 client WM_NCCALCSIZE 1
+  msg 1 client WM_WINDOWPOSCHANGED 0,0 584x341 flags 0016
+  msg 2 client WM_MOVE 0 2,2
+  msg 2 client WM_SIZE 0 580,337
+  msg 0 frame WM_MOVE 0 108,151
+  msg 0 client 0x003F
+  msg 0 frame WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  ret 0 frame WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+ after show the frame:
+  active 0 maximized 0 focus client foreground frame frame "Frame"
+  client at 0,0 584x341 client area 580x337 style 52000000 frame client 584x341
+  bar: 2 items
+   0: type 0000 state 0000 id (menu) bitmap 0 sub yes data 0 "&File"
+   1: type 0000 state 0000 id (menu) bitmap 0 sub window data 0 "&Window"
+  window menu: 2 items
+   0: type 0000 state 0000 id 0064 bitmap 0 sub no data 0 "&Tile"
+   1: type 0000 state 0000 id 0065 bitmap 0 sub no data 0 "&Cascade"
+  msg 0 client WM_MDICREATE
+  msg 1 ?Mdi1057Child WM_GETMINMAXINFO max 596x353 at -8,-8 track 136x39 to 1044x788
+  ret 1 ?Mdi1057Child WM_GETMINMAXINFO max 596x376 at -8,-31 track 136x39 to 1044x788
+  msg 1 childA WM_NCCREATE 0,0 476x233 style 54CF0000 ex 00000140 mdics "A" -2147483648,-2147483648 -2147483648x-2147483648 style 00000000 lparam 0
+  msg 1 childA WM_NCCALCSIZE 0
+  msg 1 childA WM_CREATE 0,0 476x233 style 54CF0000 ex 00000140 mdics "A" -2147483648,-2147483648 -2147483648x-2147483648 style 00000000 lparam 0
+  msg 2 childA WM_PARENTNOTIFY 0001 ?Edit
+  msg 1 childA WM_SIZE 0 460,194
+  msg 1 childA WM_MOVE 0 8,31
+  msg 1 client WM_PARENTNOTIFY 0001 childA
+  msg 1 childA WM_SHOWWINDOW 1 0
+  msg 1 childA WM_WINDOWPOSCHANGING 0,0 0x0 flags 0057
+  msg 2 client WM_MDIGETACTIVE
+  ret 2 client WM_MDIGETACTIVE 0
+  msg 1 childA WM_WINDOWPOSCHANGED 0,0 476x233 flags 1857
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE 0
+  msg 1 childA WM_NCCALCSIZE 1
+  msg 2 client WM_MDIGETACTIVE
+  ret 2 client WM_MDIGETACTIVE 0
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE 0
+  msg 1 client WM_MDIREFRESHMENU
+  ret 1 client WM_MDIREFRESHMENU (handle)
+  msg 1 childA WM_WINDOWPOSCHANGING 0,0 0x0 flags 0043
+  msg 1 childA WM_CHILDACTIVATE 0 0
+  msg 2 childA WM_WINDOWPOSCHANGING 0,0 0x0 flags 0013
+  msg 2 childA WM_NCACTIVATE 1
+  msg 3 client WM_MDIGETACTIVE
+  ret 3 client WM_MDIGETACTIVE (handle)
+  ret 2 childA WM_NCACTIVATE 1
+  msg 2 client WM_SETFOCUS client
+  msg 3 client WM_KILLFOCUS childA
+  msg 3 childA WM_SETFOCUS client
+  msg 2 childA WM_MDIACTIVATE 0 childA
+  ret 2 childA WM_MDIACTIVATE 0
+  ret 1 childA WM_CHILDACTIVATE 0
+  msg 0 client WM_MDICREATE
+  msg 1 ?Mdi1057Child WM_GETMINMAXINFO max 596x353 at -8,-8 track 136x39 to 1044x788
+  ret 1 ?Mdi1057Child WM_GETMINMAXINFO max 596x376 at -8,-31 track 136x39 to 1044x788
+  msg 1 childB WM_NCCREATE 26,26 476x233 style 54CF0000 ex 00000140 mdics "B" -2147483648,-2147483648 -2147483648x-2147483648 style 00000000 lparam 0
+  msg 1 childB WM_NCCALCSIZE 0
+  msg 1 childB WM_CREATE 26,26 476x233 style 54CF0000 ex 00000140 mdics "B" -2147483648,-2147483648 -2147483648x-2147483648 style 00000000 lparam 0
+  msg 2 childB WM_PARENTNOTIFY 0001 ?Edit
+  msg 1 childB WM_SIZE 0 460,194
+  msg 1 childB WM_MOVE 0 34,57
+  msg 1 client WM_PARENTNOTIFY 0001 childB
+  msg 1 childB WM_SHOWWINDOW 1 0
+  msg 1 childB WM_WINDOWPOSCHANGING 0,0 0x0 flags 0057
+  msg 2 client WM_MDIGETACTIVE
+  ret 2 client WM_MDIGETACTIVE (handle)
+  msg 1 childB WM_WINDOWPOSCHANGED 26,26 476x233 flags 1857
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 1 childB WM_NCCALCSIZE 1
+  msg 2 client WM_MDIGETACTIVE
+  ret 2 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIREFRESHMENU
+  ret 1 client WM_MDIREFRESHMENU (handle)
+  msg 1 childB WM_WINDOWPOSCHANGING 0,0 0x0 flags 0043
+  msg 1 childB WM_CHILDACTIVATE 0 0
+  msg 2 childA WM_NCACTIVATE 0
+  msg 3 client WM_MDIGETACTIVE
+  ret 3 client WM_MDIGETACTIVE (handle)
+  ret 2 childA WM_NCACTIVATE 1
+  msg 2 childA WM_MDIACTIVATE childA childB
+  ret 2 childA WM_MDIACTIVATE 0
+  msg 2 childB WM_WINDOWPOSCHANGING 0,0 0x0 flags 0013
+  msg 2 childB WM_NCACTIVATE 1
+  msg 3 client WM_MDIGETACTIVE
+  ret 3 client WM_MDIGETACTIVE (handle)
+  ret 2 childB WM_NCACTIVATE 1
+  msg 2 childA WM_KILLFOCUS client
+  msg 2 client WM_SETFOCUS childA
+  msg 3 client WM_KILLFOCUS childB
+  msg 3 childB WM_SETFOCUS client
+  msg 2 childB WM_MDIACTIVATE childA childB
+  ret 2 childB WM_MDIACTIVATE 0
+  ret 1 childB WM_CHILDACTIVATE 0
+  msg 2 client WM_MDIGETACTIVE
+  ret 2 client WM_MDIGETACTIVE (handle)
+  msg 1 childB WM_WINDOWPOSCHANGED 26,26 476x233 flags 1803
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 0 client WM_MDICREATE
+  msg 1 ?Mdi1057Child WM_GETMINMAXINFO max 596x353 at -8,-8 track 136x39 to 1044x788
+  ret 1 ?Mdi1057Child WM_GETMINMAXINFO max 596x376 at -8,-31 track 136x39 to 1044x788
+  msg 1 childC WM_NCCREATE 52,52 476x233 style 54CF0000 ex 00000140 mdics "C" -2147483648,-2147483648 -2147483648x-2147483648 style 00000000 lparam 0
+  msg 1 childC WM_NCCALCSIZE 0
+  msg 1 childC WM_CREATE 52,52 476x233 style 54CF0000 ex 00000140 mdics "C" -2147483648,-2147483648 -2147483648x-2147483648 style 00000000 lparam 0
+  msg 2 childC WM_PARENTNOTIFY 0001 ?Edit
+  msg 1 childC WM_SIZE 0 460,194
+  msg 1 childC WM_MOVE 0 60,83
+  msg 1 client WM_PARENTNOTIFY 0001 childC
+  msg 1 childC WM_SHOWWINDOW 1 0
+  msg 1 childC WM_WINDOWPOSCHANGING 0,0 0x0 flags 0057
+  msg 2 client WM_MDIGETACTIVE
+  ret 2 client WM_MDIGETACTIVE (handle)
+  msg 1 childC WM_WINDOWPOSCHANGED 52,52 476x233 flags 1857
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 1 childC WM_NCCALCSIZE 1
+  msg 2 client WM_MDIGETACTIVE
+  ret 2 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIREFRESHMENU
+  ret 1 client WM_MDIREFRESHMENU (handle)
+  msg 1 childC WM_WINDOWPOSCHANGING 0,0 0x0 flags 0043
+  msg 1 childC WM_CHILDACTIVATE 0 0
+  msg 2 childB WM_NCACTIVATE 0
+  msg 3 client WM_MDIGETACTIVE
+  ret 3 client WM_MDIGETACTIVE (handle)
+  ret 2 childB WM_NCACTIVATE 1
+  msg 2 childB WM_MDIACTIVATE childB childC
+  ret 2 childB WM_MDIACTIVATE 0
+  msg 2 childC WM_WINDOWPOSCHANGING 0,0 0x0 flags 0013
+  msg 2 childC WM_NCACTIVATE 1
+  msg 3 client WM_MDIGETACTIVE
+  ret 3 client WM_MDIGETACTIVE (handle)
+  ret 2 childC WM_NCACTIVATE 1
+  msg 2 childB WM_KILLFOCUS client
+  msg 2 client WM_SETFOCUS childB
+  msg 3 client WM_KILLFOCUS childC
+  msg 3 childC WM_SETFOCUS client
+  msg 2 childC WM_MDIACTIVATE childB childC
+  ret 2 childC WM_MDIACTIVATE 0
+  ret 1 childC WM_CHILDACTIVATE 0
+  msg 2 client WM_MDIGETACTIVE
+  ret 2 client WM_MDIGETACTIVE (handle)
+  msg 1 childC WM_WINDOWPOSCHANGED 52,52 476x233 flags 1803
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 0 client WM_MDICREATE
+  msg 1 ?Mdi1057Child WM_GETMINMAXINFO max 596x353 at -8,-8 track 136x39 to 1044x788
+  ret 1 ?Mdi1057Child WM_GETMINMAXINFO max 596x376 at -8,-31 track 136x39 to 1044x788
+  msg 1 childD WM_NCCREATE 78,78 476x233 style 54CF0000 ex 00000140 mdics "D" -2147483648,-2147483648 -2147483648x-2147483648 style 00000000 lparam 0
+  msg 1 childD WM_NCCALCSIZE 0
+  msg 1 childD WM_CREATE 78,78 476x233 style 54CF0000 ex 00000140 mdics "D" -2147483648,-2147483648 -2147483648x-2147483648 style 00000000 lparam 0
+  msg 2 childD WM_PARENTNOTIFY 0001 ?Edit
+  msg 1 childD WM_SIZE 0 460,194
+  msg 1 childD WM_MOVE 0 86,109
+  msg 1 client WM_PARENTNOTIFY 0001 childD
+  msg 1 childD WM_SHOWWINDOW 1 0
+  msg 1 childD WM_WINDOWPOSCHANGING 0,0 0x0 flags 0057
+  msg 2 client WM_MDIGETACTIVE
+  ret 2 client WM_MDIGETACTIVE (handle)
+  msg 1 childD WM_WINDOWPOSCHANGED 78,78 476x233 flags 1857
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 1 childD WM_NCCALCSIZE 1
+  msg 2 client WM_MDIGETACTIVE
+  ret 2 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIREFRESHMENU
+  ret 1 client WM_MDIREFRESHMENU (handle)
+  msg 1 childD WM_WINDOWPOSCHANGING 0,0 0x0 flags 0043
+  msg 1 childD WM_CHILDACTIVATE 0 0
+  msg 2 childC WM_NCACTIVATE 0
+  msg 3 client WM_MDIGETACTIVE
+  ret 3 client WM_MDIGETACTIVE (handle)
+  ret 2 childC WM_NCACTIVATE 1
+  msg 2 childC WM_MDIACTIVATE childC childD
+  ret 2 childC WM_MDIACTIVATE 0
+  msg 2 childD WM_WINDOWPOSCHANGING 0,0 0x0 flags 0013
+  msg 2 childD WM_NCACTIVATE 1
+  msg 3 client WM_MDIGETACTIVE
+  ret 3 client WM_MDIGETACTIVE (handle)
+  ret 2 childD WM_NCACTIVATE 1
+  msg 2 childC WM_KILLFOCUS client
+  msg 2 client WM_SETFOCUS childC
+  msg 3 client WM_KILLFOCUS childD
+  msg 3 childD WM_SETFOCUS client
+  msg 2 childD WM_MDIACTIVATE childC childD
+  ret 2 childD WM_MDIACTIVATE 0
+  ret 1 childD WM_CHILDACTIVATE 0
+  msg 2 client WM_MDIGETACTIVE
+  ret 2 client WM_MDIGETACTIVE (handle)
+  msg 1 childD WM_WINDOWPOSCHANGED 78,78 476x233 flags 1803
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+ after four children:
+  childA: 0,0 476x233 client 460x194 style 54CF0000 ex 00000140 id FF00 visible 1 "A"
+  childB: 26,26 476x233 client 460x194 style 54CF0000 ex 00000140 id FF01 visible 1 "B"
+  childC: 52,52 476x233 client 460x194 style 54CF0000 ex 00000140 id FF02 visible 1 "C"
+  childD: 78,78 476x233 client 460x194 style 54CF0000 ex 00000140 id FF03 visible 1 "D"
+  active childD maximized 0 focus childD foreground frame frame "Frame"
+  client at 0,0 584x341 client area 580x337 style 52000000 frame client 584x341
+  bar: 2 items
+   0: type 0000 state 0000 id (menu) bitmap 0 sub yes data 0 "&File"
+   1: type 0000 state 0000 id (menu) bitmap 0 sub window data 0 "&Window"
+  window menu: 7 items
+   0: type 0000 state 0000 id 0064 bitmap 0 sub no data 0 "&Tile"
+   1: type 0000 state 0000 id 0065 bitmap 0 sub no data 0 "&Cascade"
+   2: type 0800 state 0003 id 0000 bitmap 0 sub no data 0 ""
+   3: type 0000 state 0000 id FF00 bitmap 0 sub no data 0 "&1 A"
+   4: type 0000 state 0000 id FF01 bitmap 0 sub no data 0 "&2 B"
+   5: type 0000 state 0000 id FF02 bitmap 0 sub no data 0 "&3 C"
+   6: type 0000 state 0008 id FF03 bitmap 0 sub no data 0 "&4 D"
+step TileWindows client MDITILE_VERTICAL
+  msg 0 childD WM_WINDOWPOSCHANGING 0,0 290x168 flags 0114
+  msg 1 childD WM_GETMINMAXINFO max 596x353 at -8,-8 track 136x39 to 1044x788
+  ret 1 childD WM_GETMINMAXINFO max 596x376 at -8,-31 track 136x39 to 1044x788
+  msg 0 childD WM_NCCALCSIZE 1
+  msg 0 childC WM_WINDOWPOSCHANGING 0,168 290x168 flags 0114
+  msg 1 childC WM_GETMINMAXINFO max 596x353 at -8,-8 track 136x39 to 1044x788
+  ret 1 childC WM_GETMINMAXINFO max 596x376 at -8,-31 track 136x39 to 1044x788
+  msg 0 childC WM_NCCALCSIZE 1
+  msg 0 childB WM_WINDOWPOSCHANGING 290,0 290x168 flags 0114
+  msg 1 childB WM_GETMINMAXINFO max 596x353 at -8,-8 track 136x39 to 1044x788
+  ret 1 childB WM_GETMINMAXINFO max 596x376 at -8,-31 track 136x39 to 1044x788
+  msg 0 childB WM_NCCALCSIZE 1
+  msg 0 childA WM_WINDOWPOSCHANGING 290,168 290x168 flags 0114
+  msg 1 childA WM_GETMINMAXINFO max 596x353 at -8,-8 track 136x39 to 1044x788
+  ret 1 childA WM_GETMINMAXINFO max 596x376 at -8,-31 track 136x39 to 1044x788
+  msg 0 childA WM_NCCALCSIZE 1
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 0 childD WM_WINDOWPOSCHANGED 0,0 290x168 flags 0114
+  msg 1 childD WM_MOVE 0 8,31
+  msg 1 childD WM_SIZE 0 274,129
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 childD WM_NCCALCSIZE 1
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 childC WM_WINDOWPOSCHANGED 0,168 290x168 flags 0114
+  msg 1 childC WM_MOVE 0 8,199
+  msg 1 childC WM_SIZE 0 274,129
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 childC WM_NCCALCSIZE 1
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 childB WM_WINDOWPOSCHANGED 290,0 290x168 flags 0114
+  msg 1 childB WM_MOVE 0 298,31
+  msg 1 childB WM_SIZE 0 274,129
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 childB WM_NCCALCSIZE 1
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 childA WM_WINDOWPOSCHANGED 290,168 290x168 flags 0114
+  msg 1 childA WM_MOVE 0 298,199
+  msg 1 childA WM_SIZE 0 274,129
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 childA WM_NCCALCSIZE 1
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  returned 4
+ after TileWindows client vertical:
+  childA: 290,168 290x168 client 274x129 style 54CF0000 ex 00000140 id FF00 visible 1 "A"
+  childB: 290,0 290x168 client 274x129 style 54CF0000 ex 00000140 id FF01 visible 1 "B"
+  childC: 0,168 290x168 client 274x129 style 54CF0000 ex 00000140 id FF02 visible 1 "C"
+  childD: 0,0 290x168 client 274x129 style 54CF0000 ex 00000140 id FF03 visible 1 "D"
+  active childD maximized 0 focus childD foreground frame frame "Frame"
+  client at 0,0 584x341 client area 580x337 style 52000000 frame client 584x341
+  bar: 2 items
+   0: type 0000 state 0000 id (menu) bitmap 0 sub yes data 0 "&File"
+   1: type 0000 state 0000 id (menu) bitmap 0 sub window data 0 "&Window"
+  window menu: 7 items
+   0: type 0000 state 0000 id 0064 bitmap 0 sub no data 0 "&Tile"
+   1: type 0000 state 0000 id 0065 bitmap 0 sub no data 0 "&Cascade"
+   2: type 0800 state 0003 id 0000 bitmap 0 sub no data 0 ""
+   3: type 0000 state 0000 id FF00 bitmap 0 sub no data 0 "&1 A"
+   4: type 0000 state 0000 id FF01 bitmap 0 sub no data 0 "&2 B"
+   5: type 0000 state 0000 id FF02 bitmap 0 sub no data 0 "&3 C"
+   6: type 0000 state 0008 id FF03 bitmap 0 sub no data 0 "&4 D"
+step TileWindows client MDITILE_HORIZONTAL
+  msg 0 childD WM_WINDOWPOSCHANGING 0,0 290x168 flags 0114
+  msg 1 childD WM_GETMINMAXINFO max 596x353 at -8,-8 track 136x39 to 1044x788
+  ret 1 childD WM_GETMINMAXINFO max 596x376 at -8,-31 track 136x39 to 1044x788
+  msg 0 childC WM_WINDOWPOSCHANGING 0,168 290x168 flags 0114
+  msg 1 childC WM_GETMINMAXINFO max 596x353 at -8,-8 track 136x39 to 1044x788
+  ret 1 childC WM_GETMINMAXINFO max 596x376 at -8,-31 track 136x39 to 1044x788
+  msg 0 childB WM_WINDOWPOSCHANGING 290,0 290x168 flags 0114
+  msg 1 childB WM_GETMINMAXINFO max 596x353 at -8,-8 track 136x39 to 1044x788
+  ret 1 childB WM_GETMINMAXINFO max 596x376 at -8,-31 track 136x39 to 1044x788
+  msg 0 childA WM_WINDOWPOSCHANGING 290,168 290x168 flags 0114
+  msg 1 childA WM_GETMINMAXINFO max 596x353 at -8,-8 track 136x39 to 1044x788
+  ret 1 childA WM_GETMINMAXINFO max 596x376 at -8,-31 track 136x39 to 1044x788
+  returned 4
+ after TileWindows client horizontal:
+  childA: 290,168 290x168 client 274x129 style 54CF0000 ex 00000140 id FF00 visible 1 "A"
+  childB: 290,0 290x168 client 274x129 style 54CF0000 ex 00000140 id FF01 visible 1 "B"
+  childC: 0,168 290x168 client 274x129 style 54CF0000 ex 00000140 id FF02 visible 1 "C"
+  childD: 0,0 290x168 client 274x129 style 54CF0000 ex 00000140 id FF03 visible 1 "D"
+  active childD maximized 0 focus childD foreground frame frame "Frame"
+  client at 0,0 584x341 client area 580x337 style 52000000 frame client 584x341
+  bar: 2 items
+   0: type 0000 state 0000 id (menu) bitmap 0 sub yes data 0 "&File"
+   1: type 0000 state 0000 id (menu) bitmap 0 sub window data 0 "&Window"
+  window menu: 7 items
+   0: type 0000 state 0000 id 0064 bitmap 0 sub no data 0 "&Tile"
+   1: type 0000 state 0000 id 0065 bitmap 0 sub no data 0 "&Cascade"
+   2: type 0800 state 0003 id 0000 bitmap 0 sub no data 0 ""
+   3: type 0000 state 0000 id FF00 bitmap 0 sub no data 0 "&1 A"
+   4: type 0000 state 0000 id FF01 bitmap 0 sub no data 0 "&2 B"
+   5: type 0000 state 0000 id FF02 bitmap 0 sub no data 0 "&3 C"
+   6: type 0000 state 0008 id FF03 bitmap 0 sub no data 0 "&4 D"
+step TileWindows client MDITILE_VERTICAL rect 10,20,310,220
+  msg 0 childD WM_WINDOWPOSCHANGING 10,20 150x100 flags 0114
+  msg 1 childD WM_GETMINMAXINFO max 596x353 at -8,-8 track 136x39 to 1044x788
+  ret 1 childD WM_GETMINMAXINFO max 596x376 at -8,-31 track 136x39 to 1044x788
+  msg 0 childD WM_NCCALCSIZE 1
+  msg 0 childC WM_WINDOWPOSCHANGING 10,120 150x100 flags 0114
+  msg 1 childC WM_GETMINMAXINFO max 596x353 at -8,-8 track 136x39 to 1044x788
+  ret 1 childC WM_GETMINMAXINFO max 596x376 at -8,-31 track 136x39 to 1044x788
+  msg 0 childC WM_NCCALCSIZE 1
+  msg 0 childB WM_WINDOWPOSCHANGING 160,20 150x100 flags 0114
+  msg 1 childB WM_GETMINMAXINFO max 596x353 at -8,-8 track 136x39 to 1044x788
+  ret 1 childB WM_GETMINMAXINFO max 596x376 at -8,-31 track 136x39 to 1044x788
+  msg 0 childB WM_NCCALCSIZE 1
+  msg 0 childA WM_WINDOWPOSCHANGING 160,120 150x100 flags 0114
+  msg 1 childA WM_GETMINMAXINFO max 596x353 at -8,-8 track 136x39 to 1044x788
+  ret 1 childA WM_GETMINMAXINFO max 596x376 at -8,-31 track 136x39 to 1044x788
+  msg 0 childA WM_NCCALCSIZE 1
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 0 childD WM_WINDOWPOSCHANGED 10,20 150x100 flags 0114
+  msg 1 childD WM_MOVE 0 18,51
+  msg 1 childD WM_SIZE 0 134,61
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 childD WM_NCCALCSIZE 1
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 childC WM_WINDOWPOSCHANGED 10,120 150x100 flags 0114
+  msg 1 childC WM_MOVE 0 18,151
+  msg 1 childC WM_SIZE 0 134,61
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 childC WM_NCCALCSIZE 1
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 childB WM_WINDOWPOSCHANGED 160,20 150x100 flags 0114
+  msg 1 childB WM_MOVE 0 168,51
+  msg 1 childB WM_SIZE 0 134,61
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 childB WM_NCCALCSIZE 1
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 childA WM_WINDOWPOSCHANGED 160,120 150x100 flags 0114
+  msg 1 childA WM_MOVE 0 168,151
+  msg 1 childA WM_SIZE 0 134,61
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 childA WM_NCCALCSIZE 1
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  returned 4
+ after TileWindows client rect:
+  childA: 160,120 150x100 client 134x61 style 54CF0000 ex 00000140 id FF00 visible 1 "A"
+  childB: 160,20 150x100 client 134x61 style 54CF0000 ex 00000140 id FF01 visible 1 "B"
+  childC: 10,120 150x100 client 134x61 style 54CF0000 ex 00000140 id FF02 visible 1 "C"
+  childD: 10,20 150x100 client 134x61 style 54CF0000 ex 00000140 id FF03 visible 1 "D"
+  active childD maximized 0 focus childD foreground frame frame "Frame"
+  client at 0,0 584x341 client area 580x337 style 52000000 frame client 584x341
+  bar: 2 items
+   0: type 0000 state 0000 id (menu) bitmap 0 sub yes data 0 "&File"
+   1: type 0000 state 0000 id (menu) bitmap 0 sub window data 0 "&Window"
+  window menu: 7 items
+   0: type 0000 state 0000 id 0064 bitmap 0 sub no data 0 "&Tile"
+   1: type 0000 state 0000 id 0065 bitmap 0 sub no data 0 "&Cascade"
+   2: type 0800 state 0003 id 0000 bitmap 0 sub no data 0 ""
+   3: type 0000 state 0000 id FF00 bitmap 0 sub no data 0 "&1 A"
+   4: type 0000 state 0000 id FF01 bitmap 0 sub no data 0 "&2 B"
+   5: type 0000 state 0000 id FF02 bitmap 0 sub no data 0 "&3 C"
+   6: type 0000 state 0008 id FF03 bitmap 0 sub no data 0 "&4 D"
+step TileWindows client MDITILE_VERTICAL kids D B
+  msg 0 childD WM_WINDOWPOSCHANGING 0,0 290x337 flags 0114
+  msg 1 childD WM_GETMINMAXINFO max 596x353 at -8,-8 track 136x39 to 1044x788
+  ret 1 childD WM_GETMINMAXINFO max 596x376 at -8,-31 track 136x39 to 1044x788
+  msg 0 childD WM_NCCALCSIZE 1
+  msg 0 childB WM_WINDOWPOSCHANGING 290,0 290x337 flags 0114
+  msg 1 childB WM_GETMINMAXINFO max 596x353 at -8,-8 track 136x39 to 1044x788
+  ret 1 childB WM_GETMINMAXINFO max 596x376 at -8,-31 track 136x39 to 1044x788
+  msg 0 childB WM_NCCALCSIZE 1
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 0 childD WM_WINDOWPOSCHANGED 0,0 290x337 flags 0114
+  msg 1 childD WM_MOVE 0 8,31
+  msg 1 childD WM_SIZE 0 274,298
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 childD WM_NCCALCSIZE 1
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 childB WM_WINDOWPOSCHANGED 290,0 290x337 flags 0114
+  msg 1 childB WM_MOVE 0 298,31
+  msg 1 childB WM_SIZE 0 274,298
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 childB WM_NCCALCSIZE 1
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  returned 2
+ after TileWindows client kids:
+  childA: 160,120 150x100 client 134x61 style 54CF0000 ex 00000140 id FF00 visible 1 "A"
+  childB: 290,0 290x337 client 274x298 style 54CF0000 ex 00000140 id FF01 visible 1 "B"
+  childC: 10,120 150x100 client 134x61 style 54CF0000 ex 00000140 id FF02 visible 1 "C"
+  childD: 0,0 290x337 client 274x298 style 54CF0000 ex 00000140 id FF03 visible 1 "D"
+  active childD maximized 0 focus childD foreground frame frame "Frame"
+  client at 0,0 584x341 client area 580x337 style 52000000 frame client 584x341
+  bar: 2 items
+   0: type 0000 state 0000 id (menu) bitmap 0 sub yes data 0 "&File"
+   1: type 0000 state 0000 id (menu) bitmap 0 sub window data 0 "&Window"
+  window menu: 7 items
+   0: type 0000 state 0000 id 0064 bitmap 0 sub no data 0 "&Tile"
+   1: type 0000 state 0000 id 0065 bitmap 0 sub no data 0 "&Cascade"
+   2: type 0800 state 0003 id 0000 bitmap 0 sub no data 0 ""
+   3: type 0000 state 0000 id FF00 bitmap 0 sub no data 0 "&1 A"
+   4: type 0000 state 0000 id FF01 bitmap 0 sub no data 0 "&2 B"
+   5: type 0000 state 0000 id FF02 bitmap 0 sub no data 0 "&3 C"
+   6: type 0000 state 0008 id FF03 bitmap 0 sub no data 0 "&4 D"
+step CascadeWindows client 0
+  msg 0 childA WM_WINDOWPOSCHANGING 0,0 476x233 flags 0114
+  msg 1 childA WM_GETMINMAXINFO max 596x353 at -8,-8 track 136x39 to 1044x788
+  ret 1 childA WM_GETMINMAXINFO max 596x376 at -8,-31 track 136x39 to 1044x788
+  msg 0 childA WM_NCCALCSIZE 1
+  msg 0 childB WM_WINDOWPOSCHANGING 26,26 476x233 flags 0114
+  msg 1 childB WM_GETMINMAXINFO max 596x353 at -8,-8 track 136x39 to 1044x788
+  ret 1 childB WM_GETMINMAXINFO max 596x376 at -8,-31 track 136x39 to 1044x788
+  msg 0 childB WM_NCCALCSIZE 1
+  msg 0 childC WM_WINDOWPOSCHANGING 52,52 476x233 flags 0114
+  msg 1 childC WM_GETMINMAXINFO max 596x353 at -8,-8 track 136x39 to 1044x788
+  ret 1 childC WM_GETMINMAXINFO max 596x376 at -8,-31 track 136x39 to 1044x788
+  msg 0 childC WM_NCCALCSIZE 1
+  msg 0 childD WM_WINDOWPOSCHANGING 78,78 476x233 flags 0114
+  msg 1 childD WM_GETMINMAXINFO max 596x353 at -8,-8 track 136x39 to 1044x788
+  ret 1 childD WM_GETMINMAXINFO max 596x376 at -8,-31 track 136x39 to 1044x788
+  msg 0 childD WM_NCCALCSIZE 1
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 0 childA WM_WINDOWPOSCHANGED 0,0 476x233 flags 0114
+  msg 1 childA WM_MOVE 0 8,31
+  msg 1 childA WM_SIZE 0 460,194
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 childA WM_NCCALCSIZE 1
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 childB WM_WINDOWPOSCHANGED 26,26 476x233 flags 0114
+  msg 1 childB WM_MOVE 0 34,57
+  msg 1 childB WM_SIZE 0 460,194
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 childB WM_NCCALCSIZE 1
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 childC WM_WINDOWPOSCHANGED 52,52 476x233 flags 0114
+  msg 1 childC WM_MOVE 0 60,83
+  msg 1 childC WM_SIZE 0 460,194
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 childC WM_NCCALCSIZE 1
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 childD WM_WINDOWPOSCHANGED 78,78 476x233 flags 0114
+  msg 1 childD WM_MOVE 0 86,109
+  msg 1 childD WM_SIZE 0 460,194
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 childD WM_NCCALCSIZE 1
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  returned 4
+ after CascadeWindows client:
+  childA: 0,0 476x233 client 460x194 style 54CF0000 ex 00000140 id FF00 visible 1 "A"
+  childB: 26,26 476x233 client 460x194 style 54CF0000 ex 00000140 id FF01 visible 1 "B"
+  childC: 52,52 476x233 client 460x194 style 54CF0000 ex 00000140 id FF02 visible 1 "C"
+  childD: 78,78 476x233 client 460x194 style 54CF0000 ex 00000140 id FF03 visible 1 "D"
+  active childD maximized 0 focus childD foreground frame frame "Frame"
+  client at 0,0 584x341 client area 580x337 style 52000000 frame client 584x341
+  bar: 2 items
+   0: type 0000 state 0000 id (menu) bitmap 0 sub yes data 0 "&File"
+   1: type 0000 state 0000 id (menu) bitmap 0 sub window data 0 "&Window"
+  window menu: 7 items
+   0: type 0000 state 0000 id 0064 bitmap 0 sub no data 0 "&Tile"
+   1: type 0000 state 0000 id 0065 bitmap 0 sub no data 0 "&Cascade"
+   2: type 0800 state 0003 id 0000 bitmap 0 sub no data 0 ""
+   3: type 0000 state 0000 id FF00 bitmap 0 sub no data 0 "&1 A"
+   4: type 0000 state 0000 id FF01 bitmap 0 sub no data 0 "&2 B"
+   5: type 0000 state 0000 id FF02 bitmap 0 sub no data 0 "&3 C"
+   6: type 0000 state 0008 id FF03 bitmap 0 sub no data 0 "&4 D"
+step CascadeWindows client MDITILE_ZORDER
+  msg 0 childA WM_WINDOWPOSCHANGING 0,0 476x233 flags 0110
+  msg 1 childA WM_GETMINMAXINFO max 596x353 at -8,-8 track 136x39 to 1044x788
+  ret 1 childA WM_GETMINMAXINFO max 596x376 at -8,-31 track 136x39 to 1044x788
+  msg 0 childB WM_WINDOWPOSCHANGING 26,26 476x233 flags 0110
+  msg 1 childB WM_GETMINMAXINFO max 596x353 at -8,-8 track 136x39 to 1044x788
+  ret 1 childB WM_GETMINMAXINFO max 596x376 at -8,-31 track 136x39 to 1044x788
+  msg 0 childC WM_WINDOWPOSCHANGING 52,52 476x233 flags 0110
+  msg 1 childC WM_GETMINMAXINFO max 596x353 at -8,-8 track 136x39 to 1044x788
+  ret 1 childC WM_GETMINMAXINFO max 596x376 at -8,-31 track 136x39 to 1044x788
+  msg 0 childD WM_WINDOWPOSCHANGING 78,78 476x233 flags 0110
+  msg 1 childD WM_GETMINMAXINFO max 596x353 at -8,-8 track 136x39 to 1044x788
+  ret 1 childD WM_GETMINMAXINFO max 596x376 at -8,-31 track 136x39 to 1044x788
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 0 childA WM_WINDOWPOSCHANGED 0,0 476x233 flags 1913
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 childB WM_WINDOWPOSCHANGED 26,26 476x233 flags 1913
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 childC WM_WINDOWPOSCHANGED 52,52 476x233 flags 1913
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 childD WM_WINDOWPOSCHANGED 78,78 476x233 flags 1913
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  returned 4
+ after CascadeWindows client zorder:
+  childA: 0,0 476x233 client 460x194 style 54CF0000 ex 00000140 id FF00 visible 1 "A"
+  childB: 26,26 476x233 client 460x194 style 54CF0000 ex 00000140 id FF01 visible 1 "B"
+  childC: 52,52 476x233 client 460x194 style 54CF0000 ex 00000140 id FF02 visible 1 "C"
+  childD: 78,78 476x233 client 460x194 style 54CF0000 ex 00000140 id FF03 visible 1 "D"
+  active childD maximized 0 focus childD foreground frame frame "Frame"
+  client at 0,0 584x341 client area 580x337 style 52000000 frame client 584x341
+  bar: 2 items
+   0: type 0000 state 0000 id (menu) bitmap 0 sub yes data 0 "&File"
+   1: type 0000 state 0000 id (menu) bitmap 0 sub window data 0 "&Window"
+  window menu: 7 items
+   0: type 0000 state 0000 id 0064 bitmap 0 sub no data 0 "&Tile"
+   1: type 0000 state 0000 id 0065 bitmap 0 sub no data 0 "&Cascade"
+   2: type 0800 state 0003 id 0000 bitmap 0 sub no data 0 ""
+   3: type 0000 state 0000 id FF00 bitmap 0 sub no data 0 "&1 A"
+   4: type 0000 state 0000 id FF01 bitmap 0 sub no data 0 "&2 B"
+   5: type 0000 state 0000 id FF02 bitmap 0 sub no data 0 "&3 C"
+   6: type 0000 state 0008 id FF03 bitmap 0 sub no data 0 "&4 D"
+step CascadeWindows client 0 rect 10,20,310,220 kids D B
+  msg 0 childB WM_WINDOWPOSCHANGING 10,20 248x148 flags 0114
+  msg 1 childB WM_GETMINMAXINFO max 596x353 at -8,-8 track 136x39 to 1044x788
+  ret 1 childB WM_GETMINMAXINFO max 596x376 at -8,-31 track 136x39 to 1044x788
+  msg 0 childB WM_NCCALCSIZE 1
+  msg 0 childD WM_WINDOWPOSCHANGING 36,46 248x148 flags 0114
+  msg 1 childD WM_GETMINMAXINFO max 596x353 at -8,-8 track 136x39 to 1044x788
+  ret 1 childD WM_GETMINMAXINFO max 596x376 at -8,-31 track 136x39 to 1044x788
+  msg 0 childD WM_NCCALCSIZE 1
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 0 childB WM_WINDOWPOSCHANGED 10,20 248x148 flags 0114
+  msg 1 childB WM_MOVE 0 18,51
+  msg 1 childB WM_SIZE 0 232,109
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 childB WM_NCCALCSIZE 1
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 childD WM_WINDOWPOSCHANGED 36,46 248x148 flags 0114
+  msg 1 childD WM_MOVE 0 44,77
+  msg 1 childD WM_SIZE 0 232,109
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 childD WM_NCCALCSIZE 1
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  returned 2
+ after CascadeWindows client rect kids:
+  childA: 0,0 476x233 client 460x194 style 54CF0000 ex 00000140 id FF00 visible 1 "A"
+  childB: 10,20 248x148 client 232x109 style 54CF0000 ex 00000140 id FF01 visible 1 "B"
+  childC: 52,52 476x233 client 460x194 style 54CF0000 ex 00000140 id FF02 visible 1 "C"
+  childD: 36,46 248x148 client 232x109 style 54CF0000 ex 00000140 id FF03 visible 1 "D"
+  active childD maximized 0 focus childD foreground frame frame "Frame"
+  client at 0,0 584x341 client area 580x337 style 52000000 frame client 584x341
+  bar: 2 items
+   0: type 0000 state 0000 id (menu) bitmap 0 sub yes data 0 "&File"
+   1: type 0000 state 0000 id (menu) bitmap 0 sub window data 0 "&Window"
+  window menu: 7 items
+   0: type 0000 state 0000 id 0064 bitmap 0 sub no data 0 "&Tile"
+   1: type 0000 state 0000 id 0065 bitmap 0 sub no data 0 "&Cascade"
+   2: type 0800 state 0003 id 0000 bitmap 0 sub no data 0 ""
+   3: type 0000 state 0000 id FF00 bitmap 0 sub no data 0 "&1 A"
+   4: type 0000 state 0000 id FF01 bitmap 0 sub no data 0 "&2 B"
+   5: type 0000 state 0000 id FF02 bitmap 0 sub no data 0 "&3 C"
+   6: type 0000 state 0008 id FF03 bitmap 0 sub no data 0 "&4 D"
+step WM_MDIMAXIMIZE B, then TileWindows client MDITILE_VERTICAL
+  msg 0 client WM_MDIMAXIMIZE childB
+  msg 1 childB WM_GETMINMAXINFO max 596x353 at -8,-8 track 136x39 to 1044x788
+  ret 1 childB WM_GETMINMAXINFO max 596x376 at -8,-31 track 136x39 to 1044x788
+  msg 1 childB WM_WINDOWPOSCHANGING -8,-31 596x376 flags 8020
+  msg 2 childB WM_GETMINMAXINFO max 596x353 at -8,-8 track 136x39 to 1044x788
+  ret 2 childB WM_GETMINMAXINFO max 596x376 at -8,-31 track 136x39 to 1044x788
+  msg 1 childB WM_NCCALCSIZE 1
+  msg 1 childB WM_CHILDACTIVATE 0 0
+  msg 2 childD WM_NCACTIVATE 0
+  msg 3 client WM_MDIGETACTIVE
+  ret 3 client WM_MDIGETACTIVE (handle)
+  ret 2 childD WM_NCACTIVATE 1
+  msg 2 childD WM_MDIACTIVATE childD childB
+  ret 2 childD WM_MDIACTIVATE 0
+  msg 2 childB WM_WINDOWPOSCHANGING 0,0 0x0 flags 0013
+  msg 2 childB WM_NCACTIVATE 1
+  msg 3 client WM_MDIGETACTIVE
+  ret 3 client WM_MDIGETACTIVE (handle)
+  ret 2 childB WM_NCACTIVATE 1
+  msg 2 childD WM_KILLFOCUS client
+  msg 2 client WM_SETFOCUS childD
+  msg 3 client WM_KILLFOCUS childB
+  msg 3 childB WM_SETFOCUS client
+  msg 2 childB WM_MDIACTIVATE childD childB
+  ret 2 childB WM_MDIACTIVATE 0
+  ret 1 childB WM_CHILDACTIVATE 0
+  msg 2 client WM_MDIGETACTIVE
+  ret 2 client WM_MDIGETACTIVE (handle)
+  msg 2 client WM_MDIGETACTIVE
+  ret 2 client WM_MDIGETACTIVE (handle)
+  msg 1 childB WM_WINDOWPOSCHANGED -8,-31 596x376 flags 8020
+  msg 2 childB WM_MOVE 0 0,0
+  msg 2 childB WM_SIZE 2 580,337
+  msg 3 childB WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg 3 childB WM_NCCALCSIZE 1
+  msg 4 client WM_MDIGETACTIVE
+  ret 4 client WM_MDIGETACTIVE (handle)
+  msg 3 childB WM_WINDOWPOSCHANGED -8,-31 596x376 flags 1837
+  msg 3 client WM_MDIGETACTIVE
+  ret 3 client WM_MDIGETACTIVE (handle)
+  msg 3 childB WM_NCCALCSIZE 1
+  msg 4 client WM_MDIGETACTIVE
+  ret 4 client WM_MDIGETACTIVE (handle)
+  msg 3 client WM_MDIGETACTIVE
+  ret 3 client WM_MDIGETACTIVE (handle)
+  msg 3 frame WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg 3 frame WM_NCCALCSIZE 1
+  msg 5 client WM_MDIGETACTIVE
+  ret 5 client WM_MDIGETACTIVE (handle)
+  msg 3 frame WM_WINDOWPOSCHANGED 100,100 600x400 flags 1837
+  msg 3 client WM_MDIGETACTIVE
+  ret 3 client WM_MDIGETACTIVE (handle)
+  msg 3 client WM_MDIGETACTIVE
+  ret 3 client WM_MDIGETACTIVE (handle)
+  msg 3 client WM_MDIGETACTIVE
+  ret 3 client WM_MDIGETACTIVE (handle)
+  msg 3 client WM_MDIGETACTIVE
+  ret 3 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 0 childB WM_WINDOWPOSCHANGING 10,20 248x148 flags 8020
+  msg 1 childB WM_GETMINMAXINFO max 596x353 at -8,-31 track 136x39 to 1044x788
+  ret 1 childB WM_GETMINMAXINFO max 596x376 at -8,-31 track 136x39 to 1044x788
+  msg 0 childB WM_NCCALCSIZE 1
+  msg 0 childB WM_CHILDACTIVATE 0 0
+  ret 0 childB WM_CHILDACTIVATE 0
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 0 childB WM_WINDOWPOSCHANGED 10,20 248x148 flags 8024
+  msg 1 childB WM_MOVE 0 18,51
+  msg 1 childB WM_SIZE 0 232,109
+  msg 2 childB WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg 2 childB WM_NCCALCSIZE 1
+  msg 3 client WM_MDIGETACTIVE
+  ret 3 client WM_MDIGETACTIVE (handle)
+  msg 2 childB WM_WINDOWPOSCHANGED 10,20 248x148 flags 1837
+  msg 2 client WM_MDIGETACTIVE
+  ret 2 client WM_MDIGETACTIVE (handle)
+  msg 2 childB WM_NCCALCSIZE 1
+  msg 3 client WM_MDIGETACTIVE
+  ret 3 client WM_MDIGETACTIVE (handle)
+  msg 2 client WM_MDIGETACTIVE
+  ret 2 client WM_MDIGETACTIVE (handle)
+  msg 2 frame WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg 2 frame WM_NCCALCSIZE 1
+  msg 2 frame WM_WINDOWPOSCHANGED 100,100 600x400 flags 1837
+  msg 2 client WM_MDIGETACTIVE
+  ret 2 client WM_MDIGETACTIVE (handle)
+  msg 2 client WM_MDIGETACTIVE
+  ret 2 client WM_MDIGETACTIVE (handle)
+  msg 2 client WM_MDIGETACTIVE
+  ret 2 client WM_MDIGETACTIVE (handle)
+  msg 2 client WM_MDIGETACTIVE
+  ret 2 client WM_MDIGETACTIVE (handle)
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 childB WM_WINDOWPOSCHANGING 0,0 290x168 flags 0114
+  msg 1 childB WM_GETMINMAXINFO max 596x353 at -8,-31 track 136x39 to 1044x788
+  ret 1 childB WM_GETMINMAXINFO max 596x376 at -8,-31 track 136x39 to 1044x788
+  msg 0 childB WM_NCCALCSIZE 1
+  msg 0 childD WM_WINDOWPOSCHANGING 0,168 290x168 flags 0114
+  msg 1 childD WM_GETMINMAXINFO max 596x353 at -8,-8 track 136x39 to 1044x788
+  ret 1 childD WM_GETMINMAXINFO max 596x376 at -8,-31 track 136x39 to 1044x788
+  msg 0 childD WM_NCCALCSIZE 1
+  msg 0 childC WM_WINDOWPOSCHANGING 290,0 290x168 flags 0114
+  msg 1 childC WM_GETMINMAXINFO max 596x353 at -8,-8 track 136x39 to 1044x788
+  ret 1 childC WM_GETMINMAXINFO max 596x376 at -8,-31 track 136x39 to 1044x788
+  msg 0 childC WM_NCCALCSIZE 1
+  msg 0 childA WM_WINDOWPOSCHANGING 290,168 290x168 flags 0114
+  msg 1 childA WM_GETMINMAXINFO max 596x353 at -8,-8 track 136x39 to 1044x788
+  ret 1 childA WM_GETMINMAXINFO max 596x376 at -8,-31 track 136x39 to 1044x788
+  msg 0 childA WM_NCCALCSIZE 1
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 0 childB WM_WINDOWPOSCHANGED 0,0 290x168 flags 0114
+  msg 1 childB WM_MOVE 0 8,31
+  msg 1 childB WM_SIZE 0 274,129
+  msg 3 client WM_MDIGETACTIVE
+  ret 3 client WM_MDIGETACTIVE (handle)
+  msg 3 client WM_MDIGETACTIVE
+  ret 3 client WM_MDIGETACTIVE (handle)
+  msg 3 client WM_MDIGETACTIVE
+  ret 3 client WM_MDIGETACTIVE (handle)
+  msg 3 client WM_MDIGETACTIVE
+  ret 3 client WM_MDIGETACTIVE (handle)
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 childB WM_NCCALCSIZE 1
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 childD WM_WINDOWPOSCHANGED 0,168 290x168 flags 0114
+  msg 1 childD WM_MOVE 0 8,199
+  msg 1 childD WM_SIZE 0 274,129
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 childD WM_NCCALCSIZE 1
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 childC WM_WINDOWPOSCHANGED 290,0 290x168 flags 0114
+  msg 1 childC WM_MOVE 0 298,31
+  msg 1 childC WM_SIZE 0 274,129
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 childC WM_NCCALCSIZE 1
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 childA WM_WINDOWPOSCHANGED 290,168 290x168 flags 0114
+  msg 1 childA WM_MOVE 0 298,199
+  msg 1 childA WM_SIZE 0 274,129
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 childA WM_NCCALCSIZE 1
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  returned 4
+ after TileWindows client with B maximized:
+  childA: 290,168 290x168 client 274x129 style 54CF0000 ex 00000140 id FF00 visible 1 "A"
+  childB: 0,0 290x168 client 274x129 style 54CF0000 ex 00000140 id FF01 visible 1 "B"
+  childC: 290,0 290x168 client 274x129 style 54CF0000 ex 00000140 id FF02 visible 1 "C"
+  childD: 0,168 290x168 client 274x129 style 54CF0000 ex 00000140 id FF03 visible 1 "D"
+  active childB maximized 0 focus childB foreground frame frame "Frame"
+  client at 0,0 584x341 client area 580x337 style 52000000 frame client 584x341
+  bar: 2 items
+   0: type 0000 state 0000 id (menu) bitmap 0 sub yes data 0 "&File"
+   1: type 0000 state 0000 id (menu) bitmap 0 sub window data 0 "&Window"
+  window menu: 7 items
+   0: type 0000 state 0000 id 0064 bitmap 0 sub no data 0 "&Tile"
+   1: type 0000 state 0000 id 0065 bitmap 0 sub no data 0 "&Cascade"
+   2: type 0800 state 0003 id 0000 bitmap 0 sub no data 0 ""
+   3: type 0000 state 0000 id FF00 bitmap 0 sub no data 0 "&1 A"
+   4: type 0000 state 0008 id FF01 bitmap 0 sub no data 0 "&2 B"
+   5: type 0000 state 0000 id FF02 bitmap 0 sub no data 0 "&3 C"
+   6: type 0000 state 0000 id FF03 bitmap 0 sub no data 0 "&4 D"
+step WM_MDIMAXIMIZE B, then CascadeWindows client 0
+  msg 0 client WM_MDIMAXIMIZE childB
+  msg 1 childB WM_GETMINMAXINFO max 596x353 at -8,-31 track 136x39 to 1044x788
+  ret 1 childB WM_GETMINMAXINFO max 596x376 at -8,-31 track 136x39 to 1044x788
+  msg 1 childB WM_WINDOWPOSCHANGING -8,-31 596x376 flags 8020
+  msg 2 childB WM_GETMINMAXINFO max 596x353 at -8,-31 track 136x39 to 1044x788
+  ret 2 childB WM_GETMINMAXINFO max 596x376 at -8,-31 track 136x39 to 1044x788
+  msg 1 childB WM_NCCALCSIZE 1
+  msg 1 childB WM_CHILDACTIVATE 0 0
+  ret 1 childB WM_CHILDACTIVATE 0
+  msg 2 client WM_MDIGETACTIVE
+  ret 2 client WM_MDIGETACTIVE (handle)
+  msg 1 childB WM_WINDOWPOSCHANGED -8,-31 596x376 flags 8024
+  msg 2 childB WM_MOVE 0 0,0
+  msg 2 childB WM_SIZE 2 580,337
+  msg 4 client WM_MDIGETACTIVE
+  ret 4 client WM_MDIGETACTIVE (handle)
+  msg 4 client WM_MDIGETACTIVE
+  ret 4 client WM_MDIGETACTIVE (handle)
+  msg 4 client WM_MDIGETACTIVE
+  ret 4 client WM_MDIGETACTIVE (handle)
+  msg 4 client WM_MDIGETACTIVE
+  ret 4 client WM_MDIGETACTIVE (handle)
+  msg 3 childB WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg 3 childB WM_NCCALCSIZE 1
+  msg 4 client WM_MDIGETACTIVE
+  ret 4 client WM_MDIGETACTIVE (handle)
+  msg 3 childB WM_WINDOWPOSCHANGED -8,-31 596x376 flags 1837
+  msg 3 client WM_MDIGETACTIVE
+  ret 3 client WM_MDIGETACTIVE (handle)
+  msg 3 childB WM_NCCALCSIZE 1
+  msg 4 client WM_MDIGETACTIVE
+  ret 4 client WM_MDIGETACTIVE (handle)
+  msg 3 client WM_MDIGETACTIVE
+  ret 3 client WM_MDIGETACTIVE (handle)
+  msg 3 frame WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg 3 frame WM_NCCALCSIZE 1
+  msg 5 client WM_MDIGETACTIVE
+  ret 5 client WM_MDIGETACTIVE (handle)
+  msg 3 frame WM_WINDOWPOSCHANGED 100,100 600x400 flags 1837
+  msg 3 client WM_MDIGETACTIVE
+  ret 3 client WM_MDIGETACTIVE (handle)
+  msg 3 client WM_MDIGETACTIVE
+  ret 3 client WM_MDIGETACTIVE (handle)
+  msg 3 client WM_MDIGETACTIVE
+  ret 3 client WM_MDIGETACTIVE (handle)
+  msg 3 client WM_MDIGETACTIVE
+  ret 3 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 0 childB WM_WINDOWPOSCHANGING 0,0 290x168 flags 8020
+  msg 1 childB WM_GETMINMAXINFO max 596x353 at -8,-31 track 136x39 to 1044x788
+  ret 1 childB WM_GETMINMAXINFO max 596x376 at -8,-31 track 136x39 to 1044x788
+  msg 0 childB WM_NCCALCSIZE 1
+  msg 0 childB WM_CHILDACTIVATE 0 0
+  ret 0 childB WM_CHILDACTIVATE 0
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 0 childB WM_WINDOWPOSCHANGED 0,0 290x168 flags 8024
+  msg 1 childB WM_MOVE 0 8,31
+  msg 1 childB WM_SIZE 0 274,129
+  msg 2 childB WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg 2 childB WM_NCCALCSIZE 1
+  msg 3 client WM_MDIGETACTIVE
+  ret 3 client WM_MDIGETACTIVE (handle)
+  msg 2 childB WM_WINDOWPOSCHANGED 0,0 290x168 flags 1837
+  msg 2 client WM_MDIGETACTIVE
+  ret 2 client WM_MDIGETACTIVE (handle)
+  msg 2 childB WM_NCCALCSIZE 1
+  msg 3 client WM_MDIGETACTIVE
+  ret 3 client WM_MDIGETACTIVE (handle)
+  msg 2 client WM_MDIGETACTIVE
+  ret 2 client WM_MDIGETACTIVE (handle)
+  msg 2 frame WM_WINDOWPOSCHANGING 0,0 0x0 flags 0037
+  msg 2 frame WM_NCCALCSIZE 1
+  msg 2 frame WM_WINDOWPOSCHANGED 100,100 600x400 flags 1837
+  msg 2 client WM_MDIGETACTIVE
+  ret 2 client WM_MDIGETACTIVE (handle)
+  msg 2 client WM_MDIGETACTIVE
+  ret 2 client WM_MDIGETACTIVE (handle)
+  msg 2 client WM_MDIGETACTIVE
+  ret 2 client WM_MDIGETACTIVE (handle)
+  msg 2 client WM_MDIGETACTIVE
+  ret 2 client WM_MDIGETACTIVE (handle)
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 childA WM_WINDOWPOSCHANGING 0,0 476x233 flags 0114
+  msg 1 childA WM_GETMINMAXINFO max 596x353 at -8,-8 track 136x39 to 1044x788
+  ret 1 childA WM_GETMINMAXINFO max 596x376 at -8,-31 track 136x39 to 1044x788
+  msg 0 childA WM_NCCALCSIZE 1
+  msg 0 childC WM_WINDOWPOSCHANGING 26,26 476x233 flags 0114
+  msg 1 childC WM_GETMINMAXINFO max 596x353 at -8,-8 track 136x39 to 1044x788
+  ret 1 childC WM_GETMINMAXINFO max 596x376 at -8,-31 track 136x39 to 1044x788
+  msg 0 childC WM_NCCALCSIZE 1
+  msg 0 childD WM_WINDOWPOSCHANGING 52,52 476x233 flags 0114
+  msg 1 childD WM_GETMINMAXINFO max 596x353 at -8,-8 track 136x39 to 1044x788
+  ret 1 childD WM_GETMINMAXINFO max 596x376 at -8,-31 track 136x39 to 1044x788
+  msg 0 childD WM_NCCALCSIZE 1
+  msg 0 childB WM_WINDOWPOSCHANGING 78,78 476x233 flags 0114
+  msg 1 childB WM_GETMINMAXINFO max 596x353 at -8,-31 track 136x39 to 1044x788
+  ret 1 childB WM_GETMINMAXINFO max 596x376 at -8,-31 track 136x39 to 1044x788
+  msg 0 childB WM_NCCALCSIZE 1
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 0 childA WM_WINDOWPOSCHANGED 0,0 476x233 flags 0114
+  msg 1 childA WM_MOVE 0 8,31
+  msg 1 childA WM_SIZE 0 460,194
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 childA WM_NCCALCSIZE 1
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 childC WM_WINDOWPOSCHANGED 26,26 476x233 flags 0114
+  msg 1 childC WM_MOVE 0 34,57
+  msg 1 childC WM_SIZE 0 460,194
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 childC WM_NCCALCSIZE 1
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 childD WM_WINDOWPOSCHANGED 52,52 476x233 flags 0114
+  msg 1 childD WM_MOVE 0 60,83
+  msg 1 childD WM_SIZE 0 460,194
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 childD WM_NCCALCSIZE 1
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 childB WM_WINDOWPOSCHANGED 78,78 476x233 flags 0114
+  msg 1 childB WM_MOVE 0 86,109
+  msg 1 childB WM_SIZE 0 460,194
+  msg 3 client WM_MDIGETACTIVE
+  ret 3 client WM_MDIGETACTIVE (handle)
+  msg 3 client WM_MDIGETACTIVE
+  ret 3 client WM_MDIGETACTIVE (handle)
+  msg 3 client WM_MDIGETACTIVE
+  ret 3 client WM_MDIGETACTIVE (handle)
+  msg 3 client WM_MDIGETACTIVE
+  ret 3 client WM_MDIGETACTIVE (handle)
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 childB WM_NCCALCSIZE 1
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  returned 4
+ after CascadeWindows client with B maximized:
+  childA: 0,0 476x233 client 460x194 style 54CF0000 ex 00000140 id FF00 visible 1 "A"
+  childB: 78,78 476x233 client 460x194 style 54CF0000 ex 00000140 id FF01 visible 1 "B"
+  childC: 26,26 476x233 client 460x194 style 54CF0000 ex 00000140 id FF02 visible 1 "C"
+  childD: 52,52 476x233 client 460x194 style 54CF0000 ex 00000140 id FF03 visible 1 "D"
+  active childB maximized 0 focus childB foreground frame frame "Frame"
+  client at 0,0 584x341 client area 580x337 style 52000000 frame client 584x341
+  bar: 2 items
+   0: type 0000 state 0000 id (menu) bitmap 0 sub yes data 0 "&File"
+   1: type 0000 state 0000 id (menu) bitmap 0 sub window data 0 "&Window"
+  window menu: 7 items
+   0: type 0000 state 0000 id 0064 bitmap 0 sub no data 0 "&Tile"
+   1: type 0000 state 0000 id 0065 bitmap 0 sub no data 0 "&Cascade"
+   2: type 0800 state 0003 id 0000 bitmap 0 sub no data 0 ""
+   3: type 0000 state 0000 id FF00 bitmap 0 sub no data 0 "&1 A"
+   4: type 0000 state 0008 id FF01 bitmap 0 sub no data 0 "&2 B"
+   5: type 0000 state 0000 id FF02 bitmap 0 sub no data 0 "&3 C"
+   6: type 0000 state 0000 id FF03 bitmap 0 sub no data 0 "&4 D"
+step ShowWindow A SW_MINIMIZE, C disabled, TileWindows client VERTICAL|SKIPDISABLED
+  msg 0 childA WM_WINDOWPOSCHANGING 0,309 160x28 flags 8174
+  msg 1 childA WM_GETMINMAXINFO max 596x353 at -8,-8 track 136x39 to 1044x788
+  ret 1 childA WM_GETMINMAXINFO max 596x376 at -8,-31 track 136x39 to 1044x788
+  msg 0 childA WM_NCCALCSIZE 1
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 0 childA WM_WINDOWPOSCHANGED 0,309 160x28 flags 8134
+  msg 1 childA WM_MOVE 0 0,309
+  msg 1 childA WM_SIZE 1 0,0
+  msg 2 childB WM_CHILDACTIVATE 0 0
+  ret 2 childB WM_CHILDACTIVATE 0
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 childA WM_NCCALCSIZE 1
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 childC WM_CANCELMODE
+  msg 0 childC WM_ENABLE
+  msg 0 childA WM_WINDOWPOSCHANGING 0,309 160x28 flags 0114
+  msg 1 childA WM_GETMINMAXINFO max 596x353 at -8,-8 track 136x39 to 1044x788
+  ret 1 childA WM_GETMINMAXINFO max 596x376 at -8,-31 track 136x39 to 1044x788
+  msg 0 childB WM_WINDOWPOSCHANGING 0,0 290x309 flags 0114
+  msg 1 childB WM_GETMINMAXINFO max 596x353 at -8,-31 track 136x39 to 1044x788
+  ret 1 childB WM_GETMINMAXINFO max 596x376 at -8,-31 track 136x39 to 1044x788
+  msg 0 childB WM_NCCALCSIZE 1
+  msg 0 childD WM_WINDOWPOSCHANGING 290,0 290x309 flags 0114
+  msg 1 childD WM_GETMINMAXINFO max 596x353 at -8,-8 track 136x39 to 1044x788
+  ret 1 childD WM_GETMINMAXINFO max 596x376 at -8,-31 track 136x39 to 1044x788
+  msg 0 childD WM_NCCALCSIZE 1
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 0 childB WM_WINDOWPOSCHANGED 0,0 290x309 flags 0114
+  msg 1 childB WM_MOVE 0 8,31
+  msg 1 childB WM_SIZE 0 274,270
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 childB WM_NCCALCSIZE 1
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 childD WM_WINDOWPOSCHANGED 290,0 290x309 flags 0114
+  msg 1 childD WM_MOVE 0 298,31
+  msg 1 childD WM_SIZE 0 274,270
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 childD WM_NCCALCSIZE 1
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  returned 2
+ after TileWindows client skipdisabled:
+  childA: 0,309 160x28 client 0x0 style 74CF0000 ex 00000140 id FF00 visible 1 "A"
+  childB: 0,0 290x309 client 274x270 style 54CF0000 ex 00000140 id FF01 visible 1 "B"
+  childC: 26,26 476x233 client 460x194 style 5CCF0000 ex 00000140 id FF02 visible 1 "C"
+  childD: 290,0 290x309 client 274x270 style 54CF0000 ex 00000140 id FF03 visible 1 "D"
+  active childB maximized 0 focus childB foreground frame frame "Frame"
+  client at 0,0 584x341 client area 580x337 style 52000000 frame client 584x341
+  bar: 2 items
+   0: type 0000 state 0000 id (menu) bitmap 0 sub yes data 0 "&File"
+   1: type 0000 state 0000 id (menu) bitmap 0 sub window data 0 "&Window"
+  window menu: 7 items
+   0: type 0000 state 0000 id 0064 bitmap 0 sub no data 0 "&Tile"
+   1: type 0000 state 0000 id 0065 bitmap 0 sub no data 0 "&Cascade"
+   2: type 0800 state 0003 id 0000 bitmap 0 sub no data 0 ""
+   3: type 0000 state 0000 id FF00 bitmap 0 sub no data 0 "&1 A"
+   4: type 0000 state 0008 id FF01 bitmap 0 sub no data 0 "&2 B"
+   5: type 0000 state 0000 id FF02 bitmap 0 sub no data 0 "&3 C"
+   6: type 0000 state 0000 id FF03 bitmap 0 sub no data 0 "&4 D"
+step CascadeWindows client SKIPDISABLED
+  msg 0 childA WM_WINDOWPOSCHANGING 0,309 160x28 flags 0114
+  msg 1 childA WM_GETMINMAXINFO max 596x353 at -8,-8 track 136x39 to 1044x788
+  ret 1 childA WM_GETMINMAXINFO max 596x376 at -8,-31 track 136x39 to 1044x788
+  msg 0 childD WM_WINDOWPOSCHANGING 0,0 502x231 flags 0114
+  msg 1 childD WM_GETMINMAXINFO max 596x353 at -8,-8 track 136x39 to 1044x788
+  ret 1 childD WM_GETMINMAXINFO max 596x376 at -8,-31 track 136x39 to 1044x788
+  msg 0 childD WM_NCCALCSIZE 1
+  msg 0 childB WM_WINDOWPOSCHANGING 26,26 502x231 flags 0114
+  msg 1 childB WM_GETMINMAXINFO max 596x353 at -8,-31 track 136x39 to 1044x788
+  ret 1 childB WM_GETMINMAXINFO max 596x376 at -8,-31 track 136x39 to 1044x788
+  msg 0 childB WM_NCCALCSIZE 1
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 0 childD WM_WINDOWPOSCHANGED 0,0 502x231 flags 0114
+  msg 1 childD WM_MOVE 0 8,31
+  msg 1 childD WM_SIZE 0 486,192
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 childD WM_NCCALCSIZE 1
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 childB WM_WINDOWPOSCHANGED 26,26 502x231 flags 0114
+  msg 1 childB WM_MOVE 0 34,57
+  msg 1 childB WM_SIZE 0 486,192
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 childB WM_NCCALCSIZE 1
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  returned 2
+ after CascadeWindows client skipdisabled:
+  childA: 0,309 160x28 client 0x0 style 74CF0000 ex 00000140 id FF00 visible 1 "A"
+  childB: 26,26 502x231 client 486x192 style 54CF0000 ex 00000140 id FF01 visible 1 "B"
+  childC: 26,26 476x233 client 460x194 style 5CCF0000 ex 00000140 id FF02 visible 1 "C"
+  childD: 0,0 502x231 client 486x192 style 54CF0000 ex 00000140 id FF03 visible 1 "D"
+  active childB maximized 0 focus childB foreground frame frame "Frame"
+  client at 0,0 584x341 client area 580x337 style 52000000 frame client 584x341
+  bar: 2 items
+   0: type 0000 state 0000 id (menu) bitmap 0 sub yes data 0 "&File"
+   1: type 0000 state 0000 id (menu) bitmap 0 sub window data 0 "&Window"
+  window menu: 7 items
+   0: type 0000 state 0000 id 0064 bitmap 0 sub no data 0 "&Tile"
+   1: type 0000 state 0000 id 0065 bitmap 0 sub no data 0 "&Cascade"
+   2: type 0800 state 0003 id 0000 bitmap 0 sub no data 0 ""
+   3: type 0000 state 0000 id FF00 bitmap 0 sub no data 0 "&1 A"
+   4: type 0000 state 0008 id FF01 bitmap 0 sub no data 0 "&2 B"
+   5: type 0000 state 0000 id FF02 bitmap 0 sub no data 0 "&3 C"
+   6: type 0000 state 0000 id FF03 bitmap 0 sub no data 0 "&4 D"
+  msg 0 childC WM_ENABLE
+step SetWindowPos A 300,100, ArrangeIconicWindows client
+  msg 0 childA WM_WINDOWPOSCHANGING 300,100 0x0 flags 0015
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 0 childA WM_WINDOWPOSCHANGED 300,100 160x28 flags 0815
+  msg 1 childA WM_MOVE 0 300,100
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 childA WM_WINDOWPOSCHANGING 0,309 160x28 flags 0114
+  msg 1 childA WM_GETMINMAXINFO max 596x353 at -8,-8 track 136x39 to 1044x788
+  ret 1 childA WM_GETMINMAXINFO max 596x376 at -8,-31 track 136x39 to 1044x788
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 0 childA WM_WINDOWPOSCHANGED 0,309 160x28 flags 0915
+  msg 1 childA WM_MOVE 0 0,309
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  returned 1
+ after ArrangeIconicWindows client:
+  childA: 0,309 160x28 client 0x0 style 74CF0000 ex 00000140 id FF00 visible 1 "A"
+  childB: 26,26 502x231 client 486x192 style 54CF0000 ex 00000140 id FF01 visible 1 "B"
+  childC: 26,26 476x233 client 460x194 style 54CF0000 ex 00000140 id FF02 visible 1 "C"
+  childD: 0,0 502x231 client 486x192 style 54CF0000 ex 00000140 id FF03 visible 1 "D"
+  active childB maximized 0 focus childB foreground frame frame "Frame"
+  client at 0,0 584x341 client area 580x337 style 52000000 frame client 584x341
+  bar: 2 items
+   0: type 0000 state 0000 id (menu) bitmap 0 sub yes data 0 "&File"
+   1: type 0000 state 0000 id (menu) bitmap 0 sub window data 0 "&Window"
+  window menu: 7 items
+   0: type 0000 state 0000 id 0064 bitmap 0 sub no data 0 "&Tile"
+   1: type 0000 state 0000 id 0065 bitmap 0 sub no data 0 "&Cascade"
+   2: type 0800 state 0003 id 0000 bitmap 0 sub no data 0 ""
+   3: type 0000 state 0000 id FF00 bitmap 0 sub no data 0 "&1 A"
+   4: type 0000 state 0008 id FF01 bitmap 0 sub no data 0 "&2 B"
+   5: type 0000 state 0000 id FF02 bitmap 0 sub no data 0 "&3 C"
+   6: type 0000 state 0000 id FF03 bitmap 0 sub no data 0 "&4 D"
+step ArrangeIconicWindows client, no icon moved
+  msg 0 childA WM_WINDOWPOSCHANGING 0,309 160x28 flags 0114
+  msg 1 childA WM_GETMINMAXINFO max 596x353 at -8,-8 track 136x39 to 1044x788
+  ret 1 childA WM_GETMINMAXINFO max 596x376 at -8,-31 track 136x39 to 1044x788
+  returned 1
+TileChildWindows found CascadeChildWindows found
+step TileChildWindows client MDITILE_HORIZONTAL
+  msg 0 childA WM_WINDOWPOSCHANGING 0,309 160x28 flags 0114
+  msg 1 childA WM_GETMINMAXINFO max 596x353 at -8,-8 track 136x39 to 1044x788
+  ret 1 childA WM_GETMINMAXINFO max 596x376 at -8,-31 track 136x39 to 1044x788
+  msg 0 childB WM_WINDOWPOSCHANGING 0,0 580x103 flags 0114
+  msg 1 childB WM_GETMINMAXINFO max 596x353 at -8,-31 track 136x39 to 1044x788
+  ret 1 childB WM_GETMINMAXINFO max 596x376 at -8,-31 track 136x39 to 1044x788
+  msg 0 childB WM_NCCALCSIZE 1
+  msg 0 childD WM_WINDOWPOSCHANGING 0,103 580x103 flags 0114
+  msg 1 childD WM_GETMINMAXINFO max 596x353 at -8,-8 track 136x39 to 1044x788
+  ret 1 childD WM_GETMINMAXINFO max 596x376 at -8,-31 track 136x39 to 1044x788
+  msg 0 childD WM_NCCALCSIZE 1
+  msg 0 childC WM_WINDOWPOSCHANGING 0,206 580x103 flags 0114
+  msg 1 childC WM_GETMINMAXINFO max 596x353 at -8,-8 track 136x39 to 1044x788
+  ret 1 childC WM_GETMINMAXINFO max 596x376 at -8,-31 track 136x39 to 1044x788
+  msg 0 childC WM_NCCALCSIZE 1
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 0 childB WM_WINDOWPOSCHANGED 0,0 580x103 flags 0114
+  msg 1 childB WM_MOVE 0 8,31
+  msg 1 childB WM_SIZE 0 564,64
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 childB WM_NCCALCSIZE 1
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 childD WM_WINDOWPOSCHANGED 0,103 580x103 flags 0114
+  msg 1 childD WM_MOVE 0 8,134
+  msg 1 childD WM_SIZE 0 564,64
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 childD WM_NCCALCSIZE 1
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 childC WM_WINDOWPOSCHANGED 0,206 580x103 flags 0114
+  msg 1 childC WM_MOVE 0 8,237
+  msg 1 childC WM_SIZE 0 564,64
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 childC WM_NCCALCSIZE 1
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  returned 3
+ after TileChildWindows client:
+  childA: 0,309 160x28 client 0x0 style 74CF0000 ex 00000140 id FF00 visible 1 "A"
+  childB: 0,0 580x103 client 564x64 style 54CF0000 ex 00000140 id FF01 visible 1 "B"
+  childC: 0,206 580x103 client 564x64 style 54CF0000 ex 00000140 id FF02 visible 1 "C"
+  childD: 0,103 580x103 client 564x64 style 54CF0000 ex 00000140 id FF03 visible 1 "D"
+  active childB maximized 0 focus childB foreground frame frame "Frame"
+  client at 0,0 584x341 client area 580x337 style 52000000 frame client 584x341
+  bar: 2 items
+   0: type 0000 state 0000 id (menu) bitmap 0 sub yes data 0 "&File"
+   1: type 0000 state 0000 id (menu) bitmap 0 sub window data 0 "&Window"
+  window menu: 7 items
+   0: type 0000 state 0000 id 0064 bitmap 0 sub no data 0 "&Tile"
+   1: type 0000 state 0000 id 0065 bitmap 0 sub no data 0 "&Cascade"
+   2: type 0800 state 0003 id 0000 bitmap 0 sub no data 0 ""
+   3: type 0000 state 0000 id FF00 bitmap 0 sub no data 0 "&1 A"
+   4: type 0000 state 0008 id FF01 bitmap 0 sub no data 0 "&2 B"
+   5: type 0000 state 0000 id FF02 bitmap 0 sub no data 0 "&3 C"
+   6: type 0000 state 0000 id FF03 bitmap 0 sub no data 0 "&4 D"
+step CascadeChildWindows client 0
+  msg 0 childA WM_WINDOWPOSCHANGING 0,309 160x28 flags 0114
+  msg 1 childA WM_GETMINMAXINFO max 596x353 at -8,-8 track 136x39 to 1044x788
+  ret 1 childA WM_GETMINMAXINFO max 596x376 at -8,-31 track 136x39 to 1044x788
+  msg 0 childC WM_WINDOWPOSCHANGING 0,0 502x231 flags 0114
+  msg 1 childC WM_GETMINMAXINFO max 596x353 at -8,-8 track 136x39 to 1044x788
+  ret 1 childC WM_GETMINMAXINFO max 596x376 at -8,-31 track 136x39 to 1044x788
+  msg 0 childC WM_NCCALCSIZE 1
+  msg 0 childD WM_WINDOWPOSCHANGING 26,26 502x231 flags 0114
+  msg 1 childD WM_GETMINMAXINFO max 596x353 at -8,-8 track 136x39 to 1044x788
+  ret 1 childD WM_GETMINMAXINFO max 596x376 at -8,-31 track 136x39 to 1044x788
+  msg 0 childD WM_NCCALCSIZE 1
+  msg 0 childB WM_WINDOWPOSCHANGING 52,52 502x231 flags 0114
+  msg 1 childB WM_GETMINMAXINFO max 596x353 at -8,-31 track 136x39 to 1044x788
+  ret 1 childB WM_GETMINMAXINFO max 596x376 at -8,-31 track 136x39 to 1044x788
+  msg 0 childB WM_NCCALCSIZE 1
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 0 childC WM_WINDOWPOSCHANGED 0,0 502x231 flags 0114
+  msg 1 childC WM_MOVE 0 8,31
+  msg 1 childC WM_SIZE 0 486,192
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 childC WM_NCCALCSIZE 1
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 childD WM_WINDOWPOSCHANGED 26,26 502x231 flags 0114
+  msg 1 childD WM_MOVE 0 34,57
+  msg 1 childD WM_SIZE 0 486,192
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 childD WM_NCCALCSIZE 1
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 childB WM_WINDOWPOSCHANGED 52,52 502x231 flags 0114
+  msg 1 childB WM_MOVE 0 60,83
+  msg 1 childB WM_SIZE 0 486,192
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 childB WM_NCCALCSIZE 1
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  returned 3
+ after CascadeChildWindows client:
+  childA: 0,309 160x28 client 0x0 style 74CF0000 ex 00000140 id FF00 visible 1 "A"
+  childB: 52,52 502x231 client 486x192 style 54CF0000 ex 00000140 id FF01 visible 1 "B"
+  childC: 0,0 502x231 client 486x192 style 54CF0000 ex 00000140 id FF02 visible 1 "C"
+  childD: 26,26 502x231 client 486x192 style 54CF0000 ex 00000140 id FF03 visible 1 "D"
+  active childB maximized 0 focus childB foreground frame frame "Frame"
+  client at 0,0 584x341 client area 580x337 style 52000000 frame client 584x341
+  bar: 2 items
+   0: type 0000 state 0000 id (menu) bitmap 0 sub yes data 0 "&File"
+   1: type 0000 state 0000 id (menu) bitmap 0 sub window data 0 "&Window"
+  window menu: 7 items
+   0: type 0000 state 0000 id 0064 bitmap 0 sub no data 0 "&Tile"
+   1: type 0000 state 0000 id 0065 bitmap 0 sub no data 0 "&Cascade"
+   2: type 0800 state 0003 id 0000 bitmap 0 sub no data 0 ""
+   3: type 0000 state 0000 id FF00 bitmap 0 sub no data 0 "&1 A"
+   4: type 0000 state 0008 id FF01 bitmap 0 sub no data 0 "&2 B"
+   5: type 0000 state 0000 id FF02 bitmap 0 sub no data 0 "&3 C"
+   6: type 0000 state 0000 id FF03 bitmap 0 sub no data 0 "&4 D"
+step ShowWindow A SW_RESTORE
+  msg 0 childA WM_QUERYOPEN
+  msg 0 childA WM_WINDOWPOSCHANGING 0,0 476x233 flags 8120
+  msg 1 childA WM_GETMINMAXINFO max 596x353 at -8,-8 track 136x39 to 1044x788
+  ret 1 childA WM_GETMINMAXINFO max 596x376 at -8,-31 track 136x39 to 1044x788
+  msg 0 childA WM_NCCALCSIZE 1
+  msg 0 childA WM_CHILDACTIVATE 0 0
+  msg 1 childB WM_NCACTIVATE 0
+  msg 2 client WM_MDIGETACTIVE
+  ret 2 client WM_MDIGETACTIVE (handle)
+  ret 1 childB WM_NCACTIVATE 1
+  msg 1 childB WM_MDIACTIVATE childB childA
+  ret 1 childB WM_MDIACTIVATE 0
+  msg 1 childA WM_WINDOWPOSCHANGING 0,0 0x0 flags 0013
+  msg 1 childA WM_NCACTIVATE 1
+  msg 2 client WM_MDIGETACTIVE
+  ret 2 client WM_MDIGETACTIVE (handle)
+  ret 1 childA WM_NCACTIVATE 1
+  msg 1 childB WM_KILLFOCUS client
+  msg 1 client WM_SETFOCUS childB
+  msg 2 client WM_KILLFOCUS childA
+  msg 2 childA WM_SETFOCUS client
+  msg 1 childA WM_MDIACTIVATE childB childA
+  ret 1 childA WM_MDIACTIVATE 0
+  ret 0 childA WM_CHILDACTIVATE 0
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 0 childA WM_WINDOWPOSCHANGED 0,0 476x233 flags 8120
+  msg 1 childA WM_MOVE 0 8,31
+  msg 1 childA WM_SIZE 0 460,194
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 childA WM_NCCALCSIZE 1
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+work area 0,0 1024x728 screen 1024x768
+ after eleven top-level windows:
+  T1: 40,40 300x200 style 14CF0000 ex 00000100 visible 1 iconic 0 zoomed 0
+  T2: 60,60 300x200 style 14CF0000 ex 00000100 visible 1 iconic 0 zoomed 0
+  T3: 80,80 300x200 style 14C80000 ex 00000100 visible 1 iconic 0 zoomed 0
+  T4: 100,100 300x200 style 04CF0000 ex 00000100 visible 0 iconic 0 zoomed 0
+  T5: -32000,-32000 160x28 style 34CF0000 ex 00000100 visible 1 iconic 1 zoomed 0
+  T6: 140,140 300x200 style 14CF0000 ex 00000100 visible 1 iconic 0 zoomed 0
+  T7: 160,160 300x200 style 14CF0000 ex 00000108 visible 1 iconic 0 zoomed 0
+  T8: 180,180 300x200 style 1CCF0000 ex 00000100 visible 1 iconic 0 zoomed 0
+  T9: 200,200 300x200 style 14CF0000 ex 00000180 visible 1 iconic 0 zoomed 0
+  T10: 220,220 300x200 style 94800000 ex 00000000 visible 1 iconic 0 zoomed 0
+  T11: -8,-8 1040x744 style 15CF0000 ex 00000100 visible 1 iconic 0 zoomed 1
+  z-order: T7 T6 T1 T11 T10 T9 T8 T3 T4 T2 frame T5
+step TileWindows 0 MDITILE_VERTICAL kids all, no rect
+  msg 0 T6 WM_WINDOWPOSCHANGING 0,0 0x0 flags 0013
+  msg 0 T1 WM_WINDOWPOSCHANGING 0,0 0x0 flags 4013
+  msg 0 T1 WM_WINDOWPOSCHANGING 0,0 341x364 flags 0114
+  msg 1 T1 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  ret 1 T1 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  msg 0 T1 WM_NCCALCSIZE 1
+  msg 0 T2 WM_WINDOWPOSCHANGING 0,364 341x364 flags 0114
+  msg 1 T2 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  ret 1 T2 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  msg 0 T2 WM_NCCALCSIZE 1
+  msg 0 T3 WM_WINDOWPOSCHANGING 341,0 341x364 flags 0115
+  msg 0 T6 WM_WINDOWPOSCHANGING 341,364 341x364 flags 0114
+  msg 1 T6 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  ret 1 T6 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  msg 0 T6 WM_NCCALCSIZE 1
+  msg 0 T8 WM_WINDOWPOSCHANGING 682,0 341x364 flags 0114
+  msg 1 T8 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  ret 1 T8 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  msg 0 T8 WM_NCCALCSIZE 1
+  msg 0 T11 WM_WINDOWPOSCHANGING 682,364 341x364 flags 0114
+  msg 1 T11 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  ret 1 T11 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  msg 0 T11 WM_NCCALCSIZE 1
+  msg 0 T1 WM_WINDOWPOSCHANGED 0,0 341x364 flags 0114
+  msg 1 T1 WM_MOVE 0 8,31
+  msg 1 T1 WM_SIZE 0 325,325
+  msg 0 T2 WM_WINDOWPOSCHANGED 0,364 341x364 flags 0114
+  msg 1 T2 WM_MOVE 0 8,395
+  msg 1 T2 WM_SIZE 0 325,325
+  msg 0 T3 WM_WINDOWPOSCHANGED 341,0 300x200 flags 0915
+  msg 1 T3 WM_MOVE 0 349,31
+  msg 0 T6 WM_WINDOWPOSCHANGED 341,364 341x364 flags 0114
+  msg 1 T6 WM_MOVE 0 349,395
+  msg 1 T6 WM_SIZE 0 325,325
+  msg 0 T8 WM_WINDOWPOSCHANGED 682,0 341x364 flags 0114
+  msg 1 T8 WM_MOVE 0 690,31
+  msg 1 T8 WM_SIZE 0 325,325
+  msg 0 T11 WM_WINDOWPOSCHANGED 682,364 341x364 flags 0114
+  msg 1 T11 WM_MOVE 0 690,395
+  msg 1 T11 WM_SIZE 2 325,325
+  returned 6
+  msg 0 T11 WM_WINDOWPOSCHANGING 240,240 300x200 flags 8030
+  msg 1 T11 WM_GETMINMAXINFO max 1040x784 at 682,364 track 136x39 to 1044x788
+  ret 1 T11 WM_GETMINMAXINFO max 1040x784 at 682,364 track 136x39 to 1044x788
+  msg 0 T11 WM_NCCALCSIZE 1
+  msg 0 T11 WM_WINDOWPOSCHANGED 240,240 300x200 flags 8030
+  msg 1 T11 WM_MOVE 0 248,271
+  msg 1 T11 WM_SIZE 0 284,161
+ after TileWindows 0 vertical:
+  T1: 0,0 341x364 style 14CF0000 ex 00000100 visible 1 iconic 0 zoomed 0
+  T2: 0,364 341x364 style 14CF0000 ex 00000100 visible 1 iconic 0 zoomed 0
+  T3: 341,0 300x200 style 14C80000 ex 00000100 visible 1 iconic 0 zoomed 0
+  T4: 100,100 300x200 style 04CF0000 ex 00000100 visible 0 iconic 0 zoomed 0
+  T5: -32000,-32000 160x28 style 34CF0000 ex 00000100 visible 1 iconic 1 zoomed 0
+  T6: 341,364 341x364 style 14CF0000 ex 00000100 visible 1 iconic 0 zoomed 0
+  T7: 160,160 300x200 style 14CF0000 ex 00000108 visible 1 iconic 0 zoomed 0
+  T8: 682,0 341x364 style 1CCF0000 ex 00000100 visible 1 iconic 0 zoomed 0
+  T9: 200,200 300x200 style 14CF0000 ex 00000180 visible 1 iconic 0 zoomed 0
+  T10: 220,220 300x200 style 94800000 ex 00000000 visible 1 iconic 0 zoomed 0
+  T11: 240,240 300x200 style 14CF0000 ex 00000100 visible 1 iconic 0 zoomed 0
+  z-order: T7 T11 T6 T1 T10 T9 T8 T3 T4 T2 frame T5
+step TileWindows 0 MDITILE_HORIZONTAL rect 0,0,600,400 kids all
+  msg 0 T1 WM_WINDOWPOSCHANGING 0,0 300x133 flags 0114
+  msg 1 T1 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  ret 1 T1 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  msg 0 T1 WM_NCCALCSIZE 1
+  msg 0 T2 WM_WINDOWPOSCHANGING 0,133 300x133 flags 0114
+  msg 1 T2 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  ret 1 T2 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  msg 0 T2 WM_NCCALCSIZE 1
+  msg 0 T3 WM_WINDOWPOSCHANGING 0,266 300x133 flags 0115
+  msg 0 T6 WM_WINDOWPOSCHANGING 300,0 300x133 flags 0114
+  msg 1 T6 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  ret 1 T6 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  msg 0 T6 WM_NCCALCSIZE 1
+  msg 0 T8 WM_WINDOWPOSCHANGING 300,133 300x133 flags 0114
+  msg 1 T8 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  ret 1 T8 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  msg 0 T8 WM_NCCALCSIZE 1
+  msg 0 T11 WM_WINDOWPOSCHANGING 300,266 300x133 flags 0114
+  msg 1 T11 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  ret 1 T11 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  msg 0 T11 WM_NCCALCSIZE 1
+  msg 0 T1 WM_WINDOWPOSCHANGED 0,0 300x133 flags 1116
+  msg 1 T1 WM_SIZE 0 284,94
+  msg 0 T2 WM_WINDOWPOSCHANGED 0,133 300x133 flags 0114
+  msg 1 T2 WM_MOVE 0 8,164
+  msg 1 T2 WM_SIZE 0 284,94
+  msg 0 T3 WM_WINDOWPOSCHANGED 0,266 300x200 flags 0915
+  msg 1 T3 WM_MOVE 0 8,297
+  msg 0 T6 WM_WINDOWPOSCHANGED 300,0 300x133 flags 0114
+  msg 1 T6 WM_MOVE 0 308,31
+  msg 1 T6 WM_SIZE 0 284,94
+  msg 0 T8 WM_WINDOWPOSCHANGED 300,133 300x133 flags 0114
+  msg 1 T8 WM_MOVE 0 308,164
+  msg 1 T8 WM_SIZE 0 284,94
+  msg 0 T11 WM_WINDOWPOSCHANGED 300,266 300x133 flags 0114
+  msg 1 T11 WM_MOVE 0 308,297
+  msg 1 T11 WM_SIZE 0 284,94
+  returned 6
+ after TileWindows 0 horizontal rect:
+  T1: 0,0 300x133 style 14CF0000 ex 00000100 visible 1 iconic 0 zoomed 0
+  T2: 0,133 300x133 style 14CF0000 ex 00000100 visible 1 iconic 0 zoomed 0
+  T3: 0,266 300x200 style 14C80000 ex 00000100 visible 1 iconic 0 zoomed 0
+  T4: 100,100 300x200 style 04CF0000 ex 00000100 visible 0 iconic 0 zoomed 0
+  T5: -32000,-32000 160x28 style 34CF0000 ex 00000100 visible 1 iconic 1 zoomed 0
+  T6: 300,0 300x133 style 14CF0000 ex 00000100 visible 1 iconic 0 zoomed 0
+  T7: 160,160 300x200 style 14CF0000 ex 00000108 visible 1 iconic 0 zoomed 0
+  T8: 300,133 300x133 style 1CCF0000 ex 00000100 visible 1 iconic 0 zoomed 0
+  T9: 200,200 300x200 style 14CF0000 ex 00000180 visible 1 iconic 0 zoomed 0
+  T10: 220,220 300x200 style 94800000 ex 00000000 visible 1 iconic 0 zoomed 0
+  T11: 300,266 300x133 style 14CF0000 ex 00000100 visible 1 iconic 0 zoomed 0
+  z-order: T7 T11 T6 T1 T10 T9 T8 T3 T4 T2 frame T5
+step TileWindows desktop MDITILE_VERTICAL|SKIPDISABLED rect kids all
+  msg 0 T1 WM_WINDOWPOSCHANGING 0,0 300x200 flags 0114
+  msg 1 T1 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  ret 1 T1 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  msg 0 T1 WM_NCCALCSIZE 1
+  msg 0 T2 WM_WINDOWPOSCHANGING 0,200 300x200 flags 0114
+  msg 1 T2 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  ret 1 T2 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  msg 0 T2 WM_NCCALCSIZE 1
+  msg 0 T3 WM_WINDOWPOSCHANGING 300,0 300x133 flags 0115
+  msg 0 T6 WM_WINDOWPOSCHANGING 300,133 300x133 flags 0114
+  msg 1 T6 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  ret 1 T6 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  msg 0 T11 WM_WINDOWPOSCHANGING 300,266 300x133 flags 0114
+  msg 1 T11 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  ret 1 T11 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  msg 0 T1 WM_WINDOWPOSCHANGED 0,0 300x200 flags 1116
+  msg 1 T1 WM_SIZE 0 284,161
+  msg 0 T2 WM_WINDOWPOSCHANGED 0,200 300x200 flags 0114
+  msg 1 T2 WM_MOVE 0 8,231
+  msg 1 T2 WM_SIZE 0 284,161
+  msg 0 T3 WM_WINDOWPOSCHANGED 300,0 300x200 flags 0915
+  msg 1 T3 WM_MOVE 0 308,31
+  msg 0 T6 WM_WINDOWPOSCHANGED 300,133 300x133 flags 0915
+  msg 1 T6 WM_MOVE 0 308,164
+  returned 5
+ after TileWindows desktop skipdisabled:
+  T1: 0,0 300x200 style 14CF0000 ex 00000100 visible 1 iconic 0 zoomed 0
+  T2: 0,200 300x200 style 14CF0000 ex 00000100 visible 1 iconic 0 zoomed 0
+  T3: 300,0 300x200 style 14C80000 ex 00000100 visible 1 iconic 0 zoomed 0
+  T4: 100,100 300x200 style 04CF0000 ex 00000100 visible 0 iconic 0 zoomed 0
+  T5: -32000,-32000 160x28 style 34CF0000 ex 00000100 visible 1 iconic 1 zoomed 0
+  T6: 300,133 300x133 style 14CF0000 ex 00000100 visible 1 iconic 0 zoomed 0
+  T7: 160,160 300x200 style 14CF0000 ex 00000108 visible 1 iconic 0 zoomed 0
+  T8: 300,133 300x133 style 1CCF0000 ex 00000100 visible 1 iconic 0 zoomed 0
+  T9: 200,200 300x200 style 14CF0000 ex 00000180 visible 1 iconic 0 zoomed 0
+  T10: 220,220 300x200 style 94800000 ex 00000000 visible 1 iconic 0 zoomed 0
+  T11: 300,266 300x133 style 14CF0000 ex 00000100 visible 1 iconic 0 zoomed 0
+  z-order: T7 T11 T6 T1 T10 T9 T8 T3 T4 T2 frame T5
+step CascadeWindows 0 0 rect kids all
+  msg 0 T11 WM_WINDOWPOSCHANGING 0,0 470x270 flags 0114
+  msg 1 T11 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  ret 1 T11 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  msg 0 T11 WM_NCCALCSIZE 1
+  msg 0 T8 WM_WINDOWPOSCHANGING 26,26 470x270 flags 0114
+  msg 1 T8 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  ret 1 T8 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  msg 0 T8 WM_NCCALCSIZE 1
+  msg 0 T6 WM_WINDOWPOSCHANGING 52,52 470x270 flags 0114
+  msg 1 T6 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  ret 1 T6 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  msg 0 T6 WM_NCCALCSIZE 1
+  msg 0 T3 WM_WINDOWPOSCHANGING 78,78 470x270 flags 0115
+  msg 0 T2 WM_WINDOWPOSCHANGING 104,104 470x270 flags 0114
+  msg 1 T2 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  ret 1 T2 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  msg 0 T2 WM_NCCALCSIZE 1
+  msg 0 T1 WM_WINDOWPOSCHANGING 130,130 470x270 flags 0114
+  msg 1 T1 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  ret 1 T1 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  msg 0 T1 WM_NCCALCSIZE 1
+  msg 0 T11 WM_WINDOWPOSCHANGED 0,0 470x270 flags 0114
+  msg 1 T11 WM_MOVE 0 8,31
+  msg 1 T11 WM_SIZE 0 454,231
+  msg 0 T8 WM_WINDOWPOSCHANGED 26,26 470x270 flags 0114
+  msg 1 T8 WM_MOVE 0 34,57
+  msg 1 T8 WM_SIZE 0 454,231
+  msg 0 T6 WM_WINDOWPOSCHANGED 52,52 470x270 flags 0114
+  msg 1 T6 WM_MOVE 0 60,83
+  msg 1 T6 WM_SIZE 0 454,231
+  msg 0 T3 WM_WINDOWPOSCHANGED 78,78 300x200 flags 0915
+  msg 1 T3 WM_MOVE 0 86,109
+  msg 0 T2 WM_WINDOWPOSCHANGED 104,104 470x270 flags 0114
+  msg 1 T2 WM_MOVE 0 112,135
+  msg 1 T2 WM_SIZE 0 454,231
+  msg 0 T1 WM_WINDOWPOSCHANGED 130,130 470x270 flags 0114
+  msg 1 T1 WM_MOVE 0 138,161
+  msg 1 T1 WM_SIZE 0 454,231
+  returned 6
+ after CascadeWindows 0:
+  T1: 130,130 470x270 style 14CF0000 ex 00000100 visible 1 iconic 0 zoomed 0
+  T2: 104,104 470x270 style 14CF0000 ex 00000100 visible 1 iconic 0 zoomed 0
+  T3: 78,78 300x200 style 14C80000 ex 00000100 visible 1 iconic 0 zoomed 0
+  T4: 100,100 300x200 style 04CF0000 ex 00000100 visible 0 iconic 0 zoomed 0
+  T5: -32000,-32000 160x28 style 34CF0000 ex 00000100 visible 1 iconic 1 zoomed 0
+  T6: 52,52 470x270 style 14CF0000 ex 00000100 visible 1 iconic 0 zoomed 0
+  T7: 160,160 300x200 style 14CF0000 ex 00000108 visible 1 iconic 0 zoomed 0
+  T8: 26,26 470x270 style 1CCF0000 ex 00000100 visible 1 iconic 0 zoomed 0
+  T9: 200,200 300x200 style 14CF0000 ex 00000180 visible 1 iconic 0 zoomed 0
+  T10: 220,220 300x200 style 94800000 ex 00000000 visible 1 iconic 0 zoomed 0
+  T11: 0,0 470x270 style 14CF0000 ex 00000100 visible 1 iconic 0 zoomed 0
+  z-order: T7 T11 T6 T1 T10 T9 T8 T3 T4 T2 frame T5
+step CascadeWindows 0 MDITILE_ZORDER rect kids all
+  msg 0 T2 WM_WINDOWPOSCHANGING 0,0 470x270 flags 0110
+  msg 1 T2 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  ret 1 T2 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  msg 0 T3 WM_WINDOWPOSCHANGING 26,26 470x270 flags 0111
+  msg 0 T8 WM_WINDOWPOSCHANGING 52,52 470x270 flags 0110
+  msg 1 T8 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  ret 1 T8 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  msg 0 T6 WM_WINDOWPOSCHANGING 0,0 0x0 flags 0013
+  msg 0 T1 WM_WINDOWPOSCHANGING 78,78 470x270 flags 0110
+  msg 1 T1 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  ret 1 T1 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  msg 0 T6 WM_WINDOWPOSCHANGING 104,104 470x270 flags 0110
+  msg 1 T6 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  ret 1 T6 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  msg 0 T1 WM_WINDOWPOSCHANGING 0,0 0x0 flags 0013
+  msg 0 T11 WM_WINDOWPOSCHANGING 130,130 470x270 flags 0110
+  msg 1 T11 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  ret 1 T11 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  msg 0 T2 WM_WINDOWPOSCHANGED 0,0 470x270 flags 0911
+  msg 1 T2 WM_MOVE 0 8,31
+  msg 0 T3 WM_WINDOWPOSCHANGED 26,26 300x200 flags 0911
+  msg 1 T3 WM_MOVE 0 34,57
+  msg 0 T8 WM_WINDOWPOSCHANGED 52,52 470x270 flags 0911
+  msg 1 T8 WM_MOVE 0 60,83
+  msg 0 T6 WM_WINDOWPOSCHANGED 52,52 470x270 flags 1813
+  msg 0 T1 WM_WINDOWPOSCHANGED 78,78 470x270 flags 0911
+  msg 1 T1 WM_MOVE 0 86,109
+  msg 0 T6 WM_WINDOWPOSCHANGED 104,104 470x270 flags 0911
+  msg 1 T6 WM_MOVE 0 112,135
+  msg 0 T11 WM_WINDOWPOSCHANGED 130,130 470x270 flags 0911
+  msg 1 T11 WM_MOVE 0 138,161
+  returned 6
+ after CascadeWindows 0 zorder:
+  T1: 78,78 470x270 style 14CF0000 ex 00000100 visible 1 iconic 0 zoomed 0
+  T2: 0,0 470x270 style 14CF0000 ex 00000100 visible 1 iconic 0 zoomed 0
+  T3: 26,26 300x200 style 14C80000 ex 00000100 visible 1 iconic 0 zoomed 0
+  T4: 100,100 300x200 style 04CF0000 ex 00000100 visible 0 iconic 0 zoomed 0
+  T5: -32000,-32000 160x28 style 34CF0000 ex 00000100 visible 1 iconic 1 zoomed 0
+  T6: 104,104 470x270 style 14CF0000 ex 00000100 visible 1 iconic 0 zoomed 0
+  T7: 160,160 300x200 style 14CF0000 ex 00000108 visible 1 iconic 0 zoomed 0
+  T8: 52,52 470x270 style 1CCF0000 ex 00000100 visible 1 iconic 0 zoomed 0
+  T9: 200,200 300x200 style 14CF0000 ex 00000180 visible 1 iconic 0 zoomed 0
+  T10: 220,220 300x200 style 94800000 ex 00000000 visible 1 iconic 0 zoomed 0
+  T11: 130,130 470x270 style 14CF0000 ex 00000100 visible 1 iconic 0 zoomed 0
+  z-order: T7 T11 T6 T1 T8 T3 T2 T10 T9 T4 frame T5
+step CascadeWindows 0 MDITILE_SKIPDISABLED no rect kids all
+  msg 0 T11 WM_WINDOWPOSCHANGING 0,0 790x494 flags 0114
+  msg 1 T11 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  ret 1 T11 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  msg 0 T11 WM_NCCALCSIZE 1
+  msg 0 T6 WM_WINDOWPOSCHANGING 26,26 790x494 flags 0114
+  msg 1 T6 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  ret 1 T6 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  msg 0 T6 WM_NCCALCSIZE 1
+  msg 0 T3 WM_WINDOWPOSCHANGING 52,52 790x494 flags 0115
+  msg 0 T2 WM_WINDOWPOSCHANGING 78,78 790x494 flags 0114
+  msg 1 T2 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  ret 1 T2 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  msg 0 T2 WM_NCCALCSIZE 1
+  msg 0 T1 WM_WINDOWPOSCHANGING 104,104 790x494 flags 0114
+  msg 1 T1 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  ret 1 T1 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  msg 0 T1 WM_NCCALCSIZE 1
+  msg 0 T11 WM_WINDOWPOSCHANGED 0,0 790x494 flags 0114
+  msg 1 T11 WM_MOVE 0 8,31
+  msg 1 T11 WM_SIZE 0 774,455
+  msg 0 T6 WM_WINDOWPOSCHANGED 26,26 790x494 flags 0114
+  msg 1 T6 WM_MOVE 0 34,57
+  msg 1 T6 WM_SIZE 0 774,455
+  msg 0 T3 WM_WINDOWPOSCHANGED 52,52 300x200 flags 0915
+  msg 1 T3 WM_MOVE 0 60,83
+  msg 0 T2 WM_WINDOWPOSCHANGED 78,78 790x494 flags 0114
+  msg 1 T2 WM_MOVE 0 86,109
+  msg 1 T2 WM_SIZE 0 774,455
+  msg 0 T1 WM_WINDOWPOSCHANGED 104,104 790x494 flags 0114
+  msg 1 T1 WM_MOVE 0 112,135
+  msg 1 T1 WM_SIZE 0 774,455
+  returned 5
+ after CascadeWindows 0 skipdisabled:
+  T1: 104,104 790x494 style 14CF0000 ex 00000100 visible 1 iconic 0 zoomed 0
+  T2: 78,78 790x494 style 14CF0000 ex 00000100 visible 1 iconic 0 zoomed 0
+  T3: 52,52 300x200 style 14C80000 ex 00000100 visible 1 iconic 0 zoomed 0
+  T4: 100,100 300x200 style 04CF0000 ex 00000100 visible 0 iconic 0 zoomed 0
+  T5: -32000,-32000 160x28 style 34CF0000 ex 00000100 visible 1 iconic 1 zoomed 0
+  T6: 26,26 790x494 style 14CF0000 ex 00000100 visible 1 iconic 0 zoomed 0
+  T7: 160,160 300x200 style 14CF0000 ex 00000108 visible 1 iconic 0 zoomed 0
+  T8: 52,52 470x270 style 1CCF0000 ex 00000100 visible 1 iconic 0 zoomed 0
+  T9: 200,200 300x200 style 14CF0000 ex 00000180 visible 1 iconic 0 zoomed 0
+  T10: 220,220 300x200 style 94800000 ex 00000000 visible 1 iconic 0 zoomed 0
+  T11: 0,0 790x494 style 14CF0000 ex 00000100 visible 1 iconic 0 zoomed 0
+  z-order: T7 T11 T6 T1 T8 T3 T2 T10 T9 T4 frame T5
+step ArrangeIconicWindows desktop
+  msg 0 T5 WM_WINDOWPOSCHANGING -32000,-32000 160x28 flags 0114
+  msg 1 T5 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  ret 1 T5 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  returned 1
+ after ArrangeIconicWindows desktop:
+  T1: 104,104 790x494 style 14CF0000 ex 00000100 visible 1 iconic 0 zoomed 0
+  T2: 78,78 790x494 style 14CF0000 ex 00000100 visible 1 iconic 0 zoomed 0
+  T3: 52,52 300x200 style 14C80000 ex 00000100 visible 1 iconic 0 zoomed 0
+  T4: 100,100 300x200 style 04CF0000 ex 00000100 visible 0 iconic 0 zoomed 0
+  T5: -32000,-32000 160x28 style 34CF0000 ex 00000100 visible 1 iconic 1 zoomed 0
+  T6: 26,26 790x494 style 14CF0000 ex 00000100 visible 1 iconic 0 zoomed 0
+  T7: 160,160 300x200 style 14CF0000 ex 00000108 visible 1 iconic 0 zoomed 0
+  T8: 52,52 470x270 style 1CCF0000 ex 00000100 visible 1 iconic 0 zoomed 0
+  T9: 200,200 300x200 style 14CF0000 ex 00000180 visible 1 iconic 0 zoomed 0
+  T10: 220,220 300x200 style 94800000 ex 00000000 visible 1 iconic 0 zoomed 0
+  T11: 0,0 790x494 style 14CF0000 ex 00000100 visible 1 iconic 0 zoomed 0
+  z-order: T7 T11 T6 T1 T8 T3 T2 T10 T9 T4 frame T5
+step TileWindows 0 MDITILE_VERTICAL rect, every window
+  msg 0 T11 WM_WINDOWPOSCHANGING 0,0 150x200 flags 0114
+  msg 1 T11 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  ret 1 T11 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  msg 0 T11 WM_NCCALCSIZE 1
+  msg 0 T6 WM_WINDOWPOSCHANGING 0,200 150x200 flags 0114
+  msg 1 T6 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  ret 1 T6 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  msg 0 T6 WM_NCCALCSIZE 1
+  msg 0 T1 WM_WINDOWPOSCHANGING 150,0 150x200 flags 0114
+  msg 1 T1 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  ret 1 T1 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  msg 0 T1 WM_NCCALCSIZE 1
+  msg 0 T8 WM_WINDOWPOSCHANGING 150,200 150x200 flags 0114
+  msg 1 T8 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  ret 1 T8 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  msg 0 T8 WM_NCCALCSIZE 1
+  msg 0 T3 WM_WINDOWPOSCHANGING 300,0 150x200 flags 0115
+  msg 0 T2 WM_WINDOWPOSCHANGING 300,200 150x200 flags 0114
+  msg 1 T2 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  ret 1 T2 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  msg 0 T2 WM_NCCALCSIZE 1
+  msg 0 frame WM_WINDOWPOSCHANGING 450,0 150x200 flags 0114
+  msg 1 frame WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  ret 1 frame WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  msg 0 frame WM_NCCALCSIZE 1
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 0 T11 WM_WINDOWPOSCHANGED 0,0 150x200 flags 1116
+  msg 1 T11 WM_SIZE 0 134,161
+  msg 0 T6 WM_WINDOWPOSCHANGED 0,200 150x200 flags 0114
+  msg 1 T6 WM_MOVE 0 8,231
+  msg 1 T6 WM_SIZE 0 134,161
+  msg 0 T1 WM_WINDOWPOSCHANGED 150,0 150x200 flags 0114
+  msg 1 T1 WM_MOVE 0 158,31
+  msg 1 T1 WM_SIZE 0 134,161
+  msg 0 T8 WM_WINDOWPOSCHANGED 150,200 150x200 flags 0114
+  msg 1 T8 WM_MOVE 0 158,231
+  msg 1 T8 WM_SIZE 0 134,161
+  msg 0 T3 WM_WINDOWPOSCHANGED 300,0 300x200 flags 0915
+  msg 1 T3 WM_MOVE 0 308,31
+  msg 0 T2 WM_WINDOWPOSCHANGED 300,200 150x200 flags 0114
+  msg 1 T2 WM_MOVE 0 308,231
+  msg 1 T2 WM_SIZE 0 134,161
+  msg 0 frame WM_WINDOWPOSCHANGED 450,0 150x200 flags 0114
+  msg 1 frame WM_MOVE 0 458,51
+  msg 1 frame WM_SIZE 0 134,141
+  msg 2 client WM_WINDOWPOSCHANGING 0,0 134x141 flags 0014
+  msg 2 client WM_NCCALCSIZE 1
+  msg 3 client WM_MDIGETACTIVE
+  ret 3 client WM_MDIGETACTIVE (handle)
+  msg 3 client WM_MDIGETACTIVE
+  ret 3 client WM_MDIGETACTIVE (handle)
+  msg 3 client WM_MDIGETACTIVE
+  ret 3 client WM_MDIGETACTIVE (handle)
+  msg 3 client WM_MDIGETACTIVE
+  ret 3 client WM_MDIGETACTIVE (handle)
+  msg 2 client WM_WINDOWPOSCHANGED 0,0 134x141 flags 1016
+  msg 3 client WM_SIZE 0 130,137
+  msg 2 client WM_MDIGETACTIVE
+  ret 2 client WM_MDIGETACTIVE (handle)
+  msg 2 client WM_MDIGETACTIVE
+  ret 2 client WM_MDIGETACTIVE (handle)
+  msg 2 client WM_MDIGETACTIVE
+  ret 2 client WM_MDIGETACTIVE (handle)
+  msg 2 client WM_MDIGETACTIVE
+  ret 2 client WM_MDIGETACTIVE (handle)
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  returned 8
+ after TileWindows 0 every window:
+  T1: 150,0 150x200 style 14CF0000 ex 00000100 visible 1 iconic 0 zoomed 0
+  T2: 300,200 150x200 style 14CF0000 ex 00000100 visible 1 iconic 0 zoomed 0
+  T3: 300,0 300x200 style 14C80000 ex 00000100 visible 1 iconic 0 zoomed 0
+  T4: 100,100 300x200 style 04CF0000 ex 00000100 visible 0 iconic 0 zoomed 0
+  T5: -32000,-32000 160x28 style 34CF0000 ex 00000100 visible 1 iconic 1 zoomed 0
+  T6: 0,200 150x200 style 14CF0000 ex 00000100 visible 1 iconic 0 zoomed 0
+  T7: 160,160 300x200 style 14CF0000 ex 00000108 visible 1 iconic 0 zoomed 0
+  T8: 150,200 150x200 style 1CCF0000 ex 00000100 visible 1 iconic 0 zoomed 0
+  T9: 200,200 300x200 style 14CF0000 ex 00000180 visible 1 iconic 0 zoomed 0
+  T10: 220,220 300x200 style 94800000 ex 00000000 visible 1 iconic 0 zoomed 0
+  T11: 0,0 150x200 style 14CF0000 ex 00000100 visible 1 iconic 0 zoomed 0
+  z-order: T7 T11 T6 T1 T8 T3 T2 T10 T9 T4 frame T5
+step CascadeWindows 0 0 rect, every window
+  msg 0 frame WM_WINDOWPOSCHANGING 26,26 470x270 flags 0114
+  msg 1 frame WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  ret 1 frame WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  msg 0 frame WM_NCCALCSIZE 1
+  msg 0 T2 WM_WINDOWPOSCHANGING 52,52 470x270 flags 0114
+  msg 1 T2 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  ret 1 T2 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  msg 0 T2 WM_NCCALCSIZE 1
+  msg 0 T3 WM_WINDOWPOSCHANGING 78,78 470x270 flags 0115
+  msg 0 T8 WM_WINDOWPOSCHANGING 104,104 470x270 flags 0114
+  msg 1 T8 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  ret 1 T8 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  msg 0 T8 WM_NCCALCSIZE 1
+  msg 0 T1 WM_WINDOWPOSCHANGING 130,130 470x270 flags 0114
+  msg 1 T1 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  ret 1 T1 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  msg 0 T1 WM_NCCALCSIZE 1
+  msg 0 T6 WM_WINDOWPOSCHANGING 0,0 470x270 flags 0114
+  msg 1 T6 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  ret 1 T6 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  msg 0 T6 WM_NCCALCSIZE 1
+  msg 0 T11 WM_WINDOWPOSCHANGING 26,26 470x270 flags 0114
+  msg 1 T11 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  ret 1 T11 WM_GETMINMAXINFO max 1040x784 at -8,-8 track 136x39 to 1044x788
+  msg 0 T11 WM_NCCALCSIZE 1
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 1 client WM_MDIGETACTIVE
+  ret 1 client WM_MDIGETACTIVE (handle)
+  msg 0 frame WM_WINDOWPOSCHANGED 26,26 470x270 flags 0114
+  msg 1 frame WM_MOVE 0 34,77
+  msg 1 frame WM_SIZE 0 454,211
+  msg 2 client WM_WINDOWPOSCHANGING 0,0 454x211 flags 0014
+  msg 2 client WM_NCCALCSIZE 1
+  msg 3 client WM_MDIGETACTIVE
+  ret 3 client WM_MDIGETACTIVE (handle)
+  msg 3 client WM_MDIGETACTIVE
+  ret 3 client WM_MDIGETACTIVE (handle)
+  msg 3 client WM_MDIGETACTIVE
+  ret 3 client WM_MDIGETACTIVE (handle)
+  msg 3 client WM_MDIGETACTIVE
+  ret 3 client WM_MDIGETACTIVE (handle)
+  msg 2 client WM_WINDOWPOSCHANGED 0,0 454x211 flags 1016
+  msg 3 client WM_SIZE 0 450,207
+  msg 2 client WM_MDIGETACTIVE
+  ret 2 client WM_MDIGETACTIVE (handle)
+  msg 2 client WM_MDIGETACTIVE
+  ret 2 client WM_MDIGETACTIVE (handle)
+  msg 2 client WM_MDIGETACTIVE
+  ret 2 client WM_MDIGETACTIVE (handle)
+  msg 2 client WM_MDIGETACTIVE
+  ret 2 client WM_MDIGETACTIVE (handle)
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 client WM_MDIGETACTIVE
+  ret 0 client WM_MDIGETACTIVE (handle)
+  msg 0 T2 WM_WINDOWPOSCHANGED 52,52 470x270 flags 0114
+  msg 1 T2 WM_MOVE 0 60,83
+  msg 1 T2 WM_SIZE 0 454,231
+  msg 0 T3 WM_WINDOWPOSCHANGED 78,78 300x200 flags 0915
+  msg 1 T3 WM_MOVE 0 86,109
+  msg 0 T8 WM_WINDOWPOSCHANGED 104,104 470x270 flags 0114
+  msg 1 T8 WM_MOVE 0 112,135
+  msg 1 T8 WM_SIZE 0 454,231
+  msg 0 T1 WM_WINDOWPOSCHANGED 130,130 470x270 flags 0114
+  msg 1 T1 WM_MOVE 0 138,161
+  msg 1 T1 WM_SIZE 0 454,231
+  msg 0 T6 WM_WINDOWPOSCHANGED 0,0 470x270 flags 0114
+  msg 1 T6 WM_MOVE 0 8,31
+  msg 1 T6 WM_SIZE 0 454,231
+  msg 0 T11 WM_WINDOWPOSCHANGED 26,26 470x270 flags 0114
+  msg 1 T11 WM_MOVE 0 34,57
+  msg 1 T11 WM_SIZE 0 454,231
+  returned 8
+ after CascadeWindows 0 every window:
+  T1: 130,130 470x270 style 14CF0000 ex 00000100 visible 1 iconic 0 zoomed 0
+  T2: 52,52 470x270 style 14CF0000 ex 00000100 visible 1 iconic 0 zoomed 0
+  T3: 78,78 300x200 style 14C80000 ex 00000100 visible 1 iconic 0 zoomed 0
+  T4: 100,100 300x200 style 04CF0000 ex 00000100 visible 0 iconic 0 zoomed 0
+  T5: -32000,-32000 160x28 style 34CF0000 ex 00000100 visible 1 iconic 1 zoomed 0
+  T6: 0,0 470x270 style 14CF0000 ex 00000100 visible 1 iconic 0 zoomed 0
+  T7: 160,160 300x200 style 14CF0000 ex 00000108 visible 1 iconic 0 zoomed 0
+  T8: 104,104 470x270 style 1CCF0000 ex 00000100 visible 1 iconic 0 zoomed 0
+  T9: 200,200 300x200 style 14CF0000 ex 00000180 visible 1 iconic 0 zoomed 0
+  T10: 220,220 300x200 style 94800000 ex 00000000 visible 1 iconic 0 zoomed 0
+  T11: 26,26 470x270 style 14CF0000 ex 00000100 visible 1 iconic 0 zoomed 0
+  z-order: T7 T11 T6 T1 T8 T3 T2 T10 T9 T4 frame T5
+done
+exit=0

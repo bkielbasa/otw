@@ -205,6 +205,9 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "AdjustWindowRect" => 3,
         "AdjustWindowRectEx" => 4,
         "TranslateMDISysAccel" => 2,
+        "TileWindows" | "CascadeWindows" => 5,
+        "TileChildWindows" | "CascadeChildWindows" => 2,
+        "ArrangeIconicWindows" => 1,
         "CopyAcceleratorTableA" => 3,
         "EnumWindows" | "EnumChildWindows" | "EnumThreadWindows" => {
             if name == "EnumWindows" {

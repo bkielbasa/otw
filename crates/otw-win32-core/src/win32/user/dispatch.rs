@@ -2008,6 +2008,7 @@ pub(super) fn dispatch_call(
         }
         "ReuseDDElParam" => ok(make_long(args[3] as i32, args[4] as i32)),
         "TranslateMDISysAccel" => ok(super::mdi::translate_sys_accel(ctx, memory, args[0], args[1])),
+        "TileWindows" | "CascadeWindows" | "TileChildWindows" | "CascadeChildWindows" | "ArrangeIconicWindows" => super::arrange::dispatch(ctx, memory, name, args).and_then(ok),
         "CopyAcceleratorTableA" => crate::win32::menu::dispatch(ctx, memory, name, args, count),
         _ => None,
     }

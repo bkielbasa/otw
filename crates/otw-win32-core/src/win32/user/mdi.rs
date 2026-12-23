@@ -102,7 +102,7 @@ const SWP_FRAMECHANGED: u32 = 0x20;
 const SWP_NOCOPYBITS: u32 = 0x100;
 const HWND_BOTTOM: u32 = 1;
 /// The flags tile, cascade and icon arrange place children with.
-const ARRANGED: u32 = SWP_NOCOPYBITS | SWP_NOACTIVATE | SWP_NOZORDER;
+pub(super) const ARRANGED: u32 = SWP_NOCOPYBITS | SWP_NOACTIVATE | SWP_NOZORDER;
 /// The children the Window menu lists by number.
 const LISTED: usize = 9;
 
@@ -193,24 +193,24 @@ fn children(ctx: &ApiContext, client: u32) -> Vec<u32> {
 }
 
 /// The children of `client` from the top of the z-order down.
-fn z_order(ctx: &ApiContext, client: u32) -> Vec<u32> {
+pub(super) fn z_order(ctx: &ApiContext, client: u32) -> Vec<u32> {
     let shared = ctx.shared.borrow();
     shared.gui.windows.iter().rev().filter(|w| w.parent == client && w.style & WS_CHILD != 0 && w.ex_style & WS_EX_MDICHILD != 0).map(|w| w.hwnd).collect()
 }
 
 #[derive(Clone, Copy, Default)]
-struct Shape {
-    visible: bool,
-    disabled: bool,
-    maximized: bool,
-    minimized: bool,
+pub(super) struct Shape {
+    pub(super) visible: bool,
+    pub(super) disabled: bool,
+    pub(super) maximized: bool,
+    pub(super) minimized: bool,
 }
 
-fn shape(ctx: &ApiContext, hwnd: u32) -> Shape {
+pub(super) fn shape(ctx: &ApiContext, hwnd: u32) -> Shape {
     ctx.shared.borrow().gui.window(hwnd).map_or(Shape::default(), |w| Shape { visible: w.visible, disabled: w.disabled, maximized: w.maximized, minimized: w.minimized })
 }
 
-fn area(ctx: &ApiContext, client: u32) -> (i32, i32) {
+pub(super) fn area(ctx: &ApiContext, client: u32) -> (i32, i32) {
     ctx.shared.borrow().gui.window(client).map_or((0, 0), client_size)
 }
 
@@ -686,7 +686,7 @@ fn icon_place(area: (i32, i32), taken: &[(i32, i32)]) -> (i32, i32) {
 /// WM_MDIICONARRANGE: the minimized children in a row at the bottom, from
 /// the top of the z-order. The top of the icons' rows (the area's height
 /// with none).
-fn arrange_icons(ctx: &ApiContext, memory: &mut dyn GuestMemory, client_hwnd: u32) -> i32 {
+pub(super) fn arrange_icons(ctx: &ApiContext, memory: &mut dyn GuestMemory, client_hwnd: u32) -> i32 {
     let area = area(ctx, client_hwnd);
     let icons: Vec<u32> = z_order(ctx, client_hwnd).into_iter().filter(|&w| {
         let s = shape(ctx, w);
@@ -699,15 +699,6 @@ fn arrange_icons(ctx: &ApiContext, memory: &mut dyn GuestMemory, client_hwnd: u3
         set_window_pos(ctx, memory, icon, 0, x, y, ICON_SIZE.0, ICON_SIZE.1, ARRANGED);
     }
     top
-}
-
-/// The children tile and cascade arrange: shown, not minimized, enabled
-/// with MDITILE_SKIPDISABLED; from the top of the z-order.
-fn arranged(ctx: &ApiContext, client_hwnd: u32, how: u32) -> Vec<u32> {
-    z_order(ctx, client_hwnd).into_iter().filter(|&w| {
-        let s = shape(ctx, w);
-        s.visible && !s.minimized && !(how & MDITILE_SKIPDISABLED != 0 && s.disabled)
-    }).collect()
 }
 
 /// Where WM_MDITILE puts `count` children in an area `width` x `height`:
@@ -744,35 +735,7 @@ pub fn tile_rects(count: usize, how: u32, width: i32, height: i32) -> Vec<Rect> 
     out
 }
 
-/// WM_MDITILE: the icons arranged first, the other children tiled above
-/// them. How many were tiled.
-fn tile(ctx: &ApiContext, memory: &mut dyn GuestMemory, client_hwnd: u32, how: u32) -> u32 {
-    restore_maximized(ctx, memory, client_hwnd);
-    let top = arrange_icons(ctx, memory, client_hwnd);
-    let kids = arranged(ctx, client_hwnd, how);
-    let width = area(ctx, client_hwnd).0;
-    for (kid, rect) in kids.iter().zip(tile_rects(kids.len(), how, width, top)) {
-        set_window_pos(ctx, memory, *kid, 0, rect.left, rect.top, rect.width(), rect.height(), ARRANGED);
-    }
-    kids.len() as u32
-}
-
-/// WM_MDICASCADE: from the bottom of the z-order, each a step down and
-/// right of the one before, all the size of CW_USEDEFAULT's. How many.
-fn cascade(ctx: &ApiContext, memory: &mut dyn GuestMemory, client_hwnd: u32, how: u32) -> u32 {
-    restore_maximized(ctx, memory, client_hwnd);
-    let top = arrange_icons(ctx, memory, client_hwnd);
-    let mut kids = arranged(ctx, client_hwnd, how);
-    kids.reverse();
-    let width = area(ctx, client_hwnd).0;
-    for (n, kid) in kids.iter().enumerate() {
-        let ((x, y), (cx, cy)) = default_place(n, (width, top));
-        set_window_pos(ctx, memory, *kid, 0, x, y, cx, cy, ARRANGED);
-    }
-    kids.len() as u32
-}
-
-fn restore_maximized(ctx: &ApiContext, memory: &mut dyn GuestMemory, client_hwnd: u32) {
+pub(super) fn restore_maximized(ctx: &ApiContext, memory: &mut dyn GuestMemory, client_hwnd: u32) {
     let maximized: Vec<u32> = children(ctx, client_hwnd).into_iter().filter(|&w| shape(ctx, w).maximized).collect();
     for w in maximized {
         show_window(ctx, memory, w, 9);
@@ -1091,8 +1054,9 @@ pub fn client_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
             }
             0
         }
-        WM_MDITILE => tile(ctx, memory, hwnd, wparam),
-        WM_MDICASCADE => cascade(ctx, memory, hwnd, wparam),
+        // (TileWindows and CascadeWindows of the MDICLIENT, #1558.)
+        WM_MDITILE => super::arrange::tile(ctx, memory, hwnd, wparam, None, None),
+        WM_MDICASCADE => super::arrange::cascade(ctx, memory, hwnd, wparam, None, None),
         WM_MDIICONARRANGE => {
             arrange_icons(ctx, memory, hwnd);
             0
