@@ -43,11 +43,18 @@ fn peer_read(c: &mut TcpStream) -> i32 {
     c.read(&mut buffer).map_or(-2, |n| n as i32)
 }
 
-/// A port on loopback no one listens on.
-fn closed_port() -> SocketAddrV4 {
+/// A port on loopback no one listens on, and no one can take while the
+/// connection returned with it lives: its own end's port (a connect to it
+/// is refused). A listener's port let go was free for the next bind of
+/// port 0 (#1647): a test's listener, or the guest socket itself, bound
+/// to it and connected to itself, and the connect meant to be refused (or
+/// cancelled) succeeded.
+fn closed_port() -> (SocketAddrV4, (TcpListener, TcpStream, TcpStream)) {
     let (l, address) = host_listener();
-    drop(l);
-    address
+    let near = TcpStream::connect(address).unwrap();
+    let far = l.accept().unwrap().0;
+    let std::net::SocketAddr::V4(port) = near.local_addr().unwrap() else { unreachable!() };
+    (port, (l, near, far))
 }
 
 fn close(p: &mut P, s: u32) {
@@ -157,7 +164,7 @@ fn connects(x64: bool) {
     close(&mut p, s);
 
     // No one listens.
-    let dead = closed_port();
+    let (dead, _held) = closed_port();
     let s = p.socket(1, 0x53);
     p.bind(s, ANY);
     let ov = p.fresh(0);
