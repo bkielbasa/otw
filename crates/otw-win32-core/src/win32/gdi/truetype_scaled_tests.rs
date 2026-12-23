@@ -733,6 +733,11 @@ mod empty_extent_tests;
 #[path = "half_tests.rs"]
 mod half_tests;
 
+/// Halves where both scales are alike, the System font's widths (#1487,
+/// #1488), with these helpers.
+#[path = "half1487_tests.rs"]
+mod half1487_tests;
+
 /// Fonts of a device pixel or two (#1282), with these helpers.
 #[path = "truetype_small_tests.rs"]
 mod small_tests;

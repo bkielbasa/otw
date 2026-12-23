@@ -36,20 +36,23 @@ impl Font {
         let (across, up) = (true, false);
         let to_logical = self.to_logical();
         let back = |v: f64, along: bool| if along { to_logical.metric_x(v) } else { to_logical.metric_y(v) };
+        // (The design's measures by the inverse even where the scales are
+        // alike, #1487.)
+        let design_back = |v: f64, along: bool| if along { to_logical.design_x(v) } else { to_logical.design_y(v) };
         let height = back(f64::from(device.height), up);
         let ascent = back(f64::from(device.ascent), up);
         let em = match self.fitted_em {
             Some(em) => f64::from(em),
             None => f64::from(self.upem()) * f64::from(self.metric) / 65536.0,
         };
-        let design = |units: f32, by: bool| back(f64::from(units) * f64::from(self.metric) / 65536.0, by);
+        let design = |units: f32, by: bool| design_back(f64::from(units) * f64::from(self.metric) / 65536.0, by);
         let (ascent_units, descent_units) = self.win_metrics();
         let hhea = |at| self.table_u16(b"hhea", at) as i16 as f32;
         let gap = hhea(8) - ((ascent_units + descent_units) - (hhea(4) - hhea(6)));
         let bold = f64::from(i32::from(self.bold));
         let average = if self.has_os2() && (self.os2(2) as i16) > 0 {
             let scale = if self.width_metric > 0 { f64::from(self.width_metric) } else { f64::from(self.metric) * f64::from(self.x_scale) };
-            back(f64::from(self.os2(2) as i16) * scale / 65536.0 + bold, across)
+            design_back(f64::from(self.os2(2) as i16) * scale / 65536.0 + bold, across)
         } else {
             back(f64::from(device.average_width), across)
         };
@@ -57,10 +60,10 @@ impl Font {
             height,
             ascent,
             descent: height - ascent,
-            internal_leading: height - back(em, up),
+            internal_leading: height - design_back(em, up),
             external_leading: design(gap, up).max(0),
             average_width: average,
-            max_width: back(self.design_max_width() + bold, across),
+            max_width: design_back(self.design_max_width() + bold, across),
             ..device
         }
     }

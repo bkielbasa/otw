@@ -134,10 +134,12 @@ fn a_width_grows_with_the_em_unless_the_average_is_under_half_a_pixel() {
 /// pixel, which Windows gives a cell of their own (DejaVu Sans at -16
 /// tenths with a width of 1: 30 20 10 14, where OTW has the pixel high
 /// cell of no width) and draws nothing with (#1440); values that come to a half
-/// logical unit exactly, which Windows rounds down at times (DejaVu
-/// Serif's greatest width at the 2 pixel em, 5.75 pixels, is 57 tenths;
-/// a cell of 32 tenths, the em of 2.75 pixels, leaves an internal leading
-/// of 13; #1487; MM_TWIPS has one line fewer since #1441; MM_HIMETRIC's 12 pixels, 317, were the scale's, #1454); MM_TEXT's own
+/// logical unit exactly, which Windows takes down where the inverse
+/// is under the exact scale (DejaVu Serif's greatest width at the 2 pixel
+/// em, 5.75 pixels, is 57 tenths; a cell of 32 tenths, the em of 2.75
+/// pixels, leaves an internal leading of 13: a TrueType font's design
+/// measures go back by the inverse where the scales are alike too, #1487;
+/// the tenth's TEXTMETRIC 65 before); MM_TWIPS has one line fewer since #1441; MM_HIMETRIC's 12 pixels, 317, were the scale's, #1454); MM_TEXT's own
 /// differences (ABC widths, glyph boxes, outline metrics, the ink a
 /// column narrower at the left, which Windows smooths with ClearType).
 #[test]
@@ -147,7 +149,7 @@ fn a_small_truetype_font_is_windows_but_in_these_lines() {
     }
     let expected: [(&str, [usize; 9]); 6] = [
         ("text", [0, 0, 0, 3, 0, 21, 24, 26, 23]),
-        ("tenth", [65, 18, 25, 26, 0, 199, 194, 69, 211]),
+        ("tenth", [15, 18, 25, 26, 0, 199, 194, 69, 211]),
         ("hundredth", [0, 0, 0, 4, 0, 64, 59, 0, 117]),
         // (At the screen's extents since #1454: MM_HIMETRIC 27093 to 1024
         // across, so 12 pixels are 317.496, Windows' 317; at 2540 to 96,

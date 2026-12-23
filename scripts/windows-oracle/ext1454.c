@@ -297,7 +297,153 @@ static void sweep1441(void) {
     }
 }
 
-int main(void) {
+/* Round 1487 (#1487, #1488): which inverse of the scale takes TEXTMETRIC
+ * and extents back where the two scales are alike, at scales that split
+ * the reciprocal 1/f32(V/W) from DPtoLP's inverse (each scale the other
+ * over the determinant): V/W of 1/10, 1/5, 1/3, 2/3, 3/10, 7/10, 1/7, 4/7,
+ * 2/5, 2/7, 6/7, 4/9 and 1/100 in MM_ANISOTROPIC (window W by W to
+ * viewport V by V), the same along the page with a unit one pixel up it
+ * (window W by 1 to V by 1), and a GM_ADVANCED world transform of
+ * (float)V / W both ways. For the TrueType faces (DejaVu Serif and DejaVu
+ * Sans, added from the folder given, and Arial) at each lfHeight of
+ * -round(E * W / V) and round(E * W / V) for a device em or cell E of 1 to
+ * 24 pixels, for MS Sans Serif, Courier and the stock System font at
+ * device cells of 8, 10, 13, 16 and 20:
+ *
+ *   tm1487 CASE FACE HEIGHT: tm H A D IL EL AVE MAX ext CX CY cw W
+ *
+ * (TEXTMETRIC's height, ascent, descent, internal and external leading,
+ * average and greatest width; GetTextExtentPoint32 of "X";
+ * GetCharWidth32 of 'X'). Then for the stock System font and MS Sans
+ * Serif -13 where a unit is VX/WX of a pixel along the page and VY/WY up
+ * it:
+ *
+ *   x1488 WX VX WY VY FACE: ext N... cw W float F abc A B C tm AVE MAX ext2 N
+ *
+ * (GetTextExtentPoint32 of 1 to 6 "X"s, GetCharWidth32 and
+ * GetCharWidthFloatA of 'X' (%.9g), GetCharABCWidthsA of 'X' (0 0 0 where
+ * refused), TEXTMETRIC's average and greatest width, the one "X" again).
+ */
+struct scale1487 {
+    int w, v;
+};
+
+static const struct scale1487 scales1487[] = {
+    {10, 1}, {5, 1}, {3, 1}, {3, 2}, {10, 3}, {10, 7}, {7, 1}, {7, 4}, {5, 2}, {7, 2}, {7, 6}, {9, 4}, {100, 1},
+};
+
+static void tm1487_line(HDC hdc, const char *name, const char *face, int height, HFONT font) {
+    TEXTMETRICA tm;
+    SIZE size;
+    INT cw = 0;
+    HGDIOBJ old = SelectObject(hdc, font);
+    GetTextMetricsA(hdc, &tm);
+    GetTextExtentPoint32A(hdc, "X", 1, &size);
+    GetCharWidth32A(hdc, 'X', 'X', &cw);
+    printf("tm1487 %s %s %d: tm %ld %ld %ld %ld %ld %ld %ld ext %ld %ld cw %d\n", name, face, height, tm.tmHeight, tm.tmAscent,
+           tm.tmDescent, tm.tmInternalLeading, tm.tmExternalLeading, tm.tmAveCharWidth, tm.tmMaxCharWidth, size.cx, size.cy, cw);
+    SelectObject(hdc, old);
+}
+
+static void tm1487_case(HDC hdc, const char *name, int w, int v) {
+    static const char *tt[] = {"DejaVu Serif", "DejaVu Sans", "Arial"};
+    static const char *raster[] = {"MS Sans Serif", "Courier"};
+    static const int cells[] = {8, 10, 13, 16, 20};
+    int f, e, sign, c;
+    for (f = 0; f < 3; f++) {
+        for (sign = -1; sign <= 1; sign += 2) {
+            for (e = 1; e <= 24; e++) {
+                int height = sign * (int)((double)e * w / v + 0.5);
+                HFONT font = CreateFontA(height, 0, 0, 0, 400, 0, 0, 0, ANSI_CHARSET, 0, 0, 0, 0, tt[f]);
+                tm1487_line(hdc, name, tt[f], height, font);
+                DeleteObject(font);
+            }
+        }
+    }
+    for (f = 0; f < 2; f++) {
+        for (c = 0; c < 5; c++) {
+            int height = -(int)((double)cells[c] * w / v + 0.5);
+            HFONT font = CreateFontA(height, 0, 0, 0, 400, 0, 0, 0, ANSI_CHARSET, 0, 0, 0, 0, raster[f]);
+            tm1487_line(hdc, name, raster[f], height, font);
+            DeleteObject(font);
+        }
+    }
+    tm1487_line(hdc, name, "System", 0, (HFONT)GetStockObject(SYSTEM_FONT));
+}
+
+static void tm1487(void) {
+    int i, k;
+    char name[64];
+    for (i = 0; i < (int)(sizeof scales1487 / sizeof scales1487[0]); i++) {
+        int w = scales1487[i].w, v = scales1487[i].v;
+        for (k = 0; k < 3; k++) {
+            HDC hdc = CreateCompatibleDC(NULL);
+            if (k == 2) {
+                XFORM x = {(float)v / (float)w, 0.0f, 0.0f, (float)v / (float)w, 0.0f, 0.0f};
+                SetGraphicsMode(hdc, GM_ADVANCED);
+                SetWorldTransform(hdc, &x);
+                sprintf(name, "world%d/%d", v, w);
+            } else {
+                SetMapMode(hdc, MM_ANISOTROPIC);
+                SetWindowExtEx(hdc, w, k == 0 ? w : 1, NULL);
+                SetViewportExtEx(hdc, v, k == 0 ? v : 1, NULL);
+                sprintf(name, k == 0 ? "aniso%d/%d" : "along%d/%d", v, w);
+            }
+            tm1487_case(hdc, name, w, v);
+            DeleteDC(hdc);
+        }
+    }
+}
+
+static void x1488_line(HDC hdc, const char *label, const char *face, HFONT font) {
+    static const char xs[] = "XXXXXX";
+    TEXTMETRICA tm;
+    SIZE size;
+    INT cw = 0;
+    FLOAT fw = 0.0f;
+    ABC abc = {0, 0, 0};
+    int n;
+    HGDIOBJ old = SelectObject(hdc, font);
+    printf("x1488 %s %s: ext", label, face);
+    for (n = 1; n <= 6; n++) {
+        GetTextExtentPoint32A(hdc, xs, n, &size);
+        printf(" %ld", size.cx);
+    }
+    GetCharWidth32A(hdc, 'X', 'X', &cw);
+    GetCharWidthFloatA(hdc, 'X', 'X', &fw);
+    if (!GetCharABCWidthsA(hdc, 'X', 'X', &abc))
+        abc.abcA = abc.abcB = abc.abcC = 0;
+    GetTextMetricsA(hdc, &tm);
+    GetTextExtentPoint32A(hdc, xs, 1, &size);
+    printf(" cw %d float %.9g abc %d %u %d tm %ld %ld ext2 %ld\n", cw, fw, abc.abcA, abc.abcB, abc.abcC, tm.tmAveCharWidth,
+           tm.tmMaxCharWidth, size.cx);
+    SelectObject(hdc, old);
+}
+
+static void x1488(void) {
+    static const int ups[][2] = {{3, 2}, {3, 1}, {1, 1}, {3, 4}, {9, 2}};
+    static const int wxs[] = {3, 7, 10};
+    int i, j, vx;
+    char label[64];
+    for (j = 0; j < (int)(sizeof ups / sizeof ups[0]); j++) {
+        for (i = 0; i < 3; i++) {
+            for (vx = 1; vx <= 40; vx++) {
+                HDC hdc = CreateCompatibleDC(NULL);
+                HFONT sans = CreateFontA(-13, 0, 0, 0, 400, 0, 0, 0, ANSI_CHARSET, 0, 0, 0, 0, "MS Sans Serif");
+                SetMapMode(hdc, MM_ANISOTROPIC);
+                SetWindowExtEx(hdc, wxs[i], ups[j][0], NULL);
+                SetViewportExtEx(hdc, vx, ups[j][1], NULL);
+                sprintf(label, "%d %d %d %d", wxs[i], vx, ups[j][0], ups[j][1]);
+                x1488_line(hdc, label, "systemstock", (HFONT)GetStockObject(SYSTEM_FONT));
+                x1488_line(hdc, label, "mssans13", sans);
+                DeleteObject(sans);
+                DeleteDC(hdc);
+            }
+        }
+    }
+}
+
+int main(int argc, char **argv) {
     HDC screen = GetDC(NULL);
     HDC mem = CreateCompatibleDC(NULL);
     HDC bmp = CreateCompatibleDC(NULL);
@@ -315,6 +461,17 @@ int main(void) {
     ReleaseDC(NULL, screen);
     half1441();
     sweep1441();
+    if (argc > 1) {
+        static const char *files[] = {"DejaVuSerif.ttf", "DejaVuSans.ttf"};
+        int k;
+        for (k = 0; k < 2; k++) {
+            char path[MAX_PATH];
+            snprintf(path, sizeof path, "%s\\%s", argv[1], files[k]);
+            printf("file %s added %d\n", files[k], AddFontResourceExA(path, FR_PRIVATE, 0));
+        }
+    }
+    tm1487();
+    x1488();
     printf("bits %d\n", (int)(sizeof(void *) * 8));
     return 0;
 }

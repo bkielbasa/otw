@@ -508,6 +508,16 @@ impl DeviceFont {
     /// An extent or width of device pixels along the page in logical
     /// units (`mapping::Back::x`).
     pub fn logical_x(&self, pixels: i32) -> i32 {
+        if self.face.system && self.font.height == 0 {
+            // (The stock System font's widths, realized with no height
+            // (`GdiState::dc_raster`), go back as TEXTMETRIC's: its
+            // GetCharWidthFloat of 'X', 9 pixels, at 2/3 along the page
+            // and 1/3 up it is 13.499999 units, at 2/3 by 2/3 13.5, where
+            // MS Sans Serif's 7 is 10.5 in both (ext1454.c round 1487,
+            // #1488); CreateFont's System of 16 there is 14 (ext1405.c
+            // round scale1436).)
+            return self.metric_x(pixels);
+        }
         if self.across == 1.0 {
             return pixels;
         }

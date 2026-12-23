@@ -172,7 +172,7 @@ const WINDOWS_1436: &str = include_str!("testdata/scale1436-windows.txt");
 #[test]
 fn a_raster_fonts_line_height_on_a_scaled_dc_is_the_stretched_face_scaled_back() {
     let (ctx, mut memory) = setup();
-    let (mut checked, mut halves, mut wrong, mut no_face) = (0, Vec::new(), Vec::new(), Vec::new());
+    let (mut checked, mut wrong, mut no_face) = (0, Vec::new(), Vec::new());
     for line in WINDOWS_1436.lines() {
         // scale FONT VXxVY/WxW: tm H A D EL X CX CY dt0 R B dtX R B tab0 H tabX H
         let (head, tail) = line.split_once(": ").unwrap();
@@ -222,25 +222,18 @@ fn a_raster_fonts_line_height_on_a_scaled_dc_is_the_stretched_face_scaled_back()
         if ours == tail {
             continue;
         }
-        if HALVES.contains(&format!("{name} {mode}").as_str()) {
-            halves.push(format!("{name} {mode}\n  windows {tail}\n  ours    {ours}"));
-        } else if has_face {
+        if has_face {
             wrong.push(format!("{name} {mode}\n  windows {tail}\n  ours    {ours}"));
         } else {
             no_face.push(format!("{name} {mode} {}", device.font.stretch().unwrap().strike.cell));
         }
     }
-    assert_eq!((checked, halves.len()), (84, HALVES.len()), "{halves:#?}");
+    // (The stock System font's "X" of 9 pixels where a unit is two thirds
+    // of a pixel along the page and a third up it is 13 since #1488: its
+    // widths go back as TEXTMETRIC's, 13.499999.)
+    assert_eq!(checked, 84);
     assert_eq!(wrong, Vec::<String>::new());
     // (MS Sans Serif's strikes of 25, 29 and 36, where Windows' device
     // em is 20, 23 and 30 or 31.)
     assert_eq!(no_face, ["mssans13 5x7/1x1 36", "mssans13 2x3/2x2 25", "mssans13 4x3/2x2 25", "mssans13 5x7/2x2 29", "mssans13 5x7/3x3 36"]);
 }
-
-/// The line where Windows takes a half down that OTW takes up: the stock
-/// System font's "X" of 9 device pixels where a unit is two thirds of a
-/// pixel along the page and a third up it is 13 (13.5) on Windows, where
-/// the reciprocal (1.5) every other extent of the rounds is scaled back
-/// by (`mapping::Back::x`; MS Sans Serif's 7 in the same DC is 11, 10.5)
-/// gives 14 (#1441, #1472, #1488).
-const HALVES: [&str; 1] = ["systemstock 2x1/3x3"];

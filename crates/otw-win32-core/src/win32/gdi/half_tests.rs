@@ -135,7 +135,7 @@ fn ours(ctx: &ApiContext, memory: &mut Reads, hdc: u32, font: &str) -> [i32; 4] 
 /// logical unit is 10/7 to 12 pixels up the page MS Sans Serif -13 is a
 /// strike of 13 to 17 pixels at an em OTW's mapper fits another strike to
 /// (`strikes`, not the rounding, #1489): those 17 lines are named, with the
-/// System font's three below.
+/// System font's one below.
 #[test]
 fn a_raster_fonts_halves_are_windows() {
     let (mut checked, mut wrong) = (0, Vec::new());
@@ -153,11 +153,12 @@ fn a_raster_fonts_halves_are_windows() {
         }
     }
     assert_eq!(checked, 2 * (15 + 160 + 96 + 252));
-    // The System font's "X" of 9 pixels that Windows takes down where
-    // the reciprocal is a half: two thirds along the page and a third up
-    // it (13), 18/7 and 36/10 along it (3 and 2), as `empty_extent_tests`'
-    // HALVES (#1488).
-    let mut named: Vec<String> = ["aniso3/2x1 systemstock", "aniso 7 18 systemstock", "aniso 10 36 systemstock"].map(String::from).to_vec();
+    // The System font's "X" of 9 pixels that Windows takes down at 18/7
+    // along the page (3; its width, GetCharWidth32, 4), where OTW's
+    // TEXTMETRIC arithmetic gives 3.5 (#1488). (At two thirds along the
+    // page and a third up it, 13, and at 36/10, 2, since #1488: the System
+    // font's widths go back as TEXTMETRIC's.)
+    let mut named: Vec<String> = ["aniso 7 18 systemstock"].map(String::from).to_vec();
     named.extend(["1 6", "1 7", "3 7", "5 7", "1 8", "3 8", "5 8", "1 9", "5 9", "1 10", "3 10", "7 10", "1 11", "3 11", "7 11", "1 12", "5 12"].iter().map(|l| format!("up {l} mssans13")));
     wrong.sort_by_key(|l| named.iter().position(|n| n == l));
     assert_eq!(wrong, named);
@@ -232,6 +233,16 @@ fn a_half_back_is_the_inverse_for_textmetric_and_the_reciprocal_for_an_extent() 
     assert_eq!([back(two_thirds, third).metric_x(9.0), back(two_thirds, 1.0).metric_x(9.0)], [13, 14]);
     // An extent: the reciprocal, 20 and 14 whatever the other scale.
     assert_eq!([back(third, two_thirds).y(13.0), back(4.0 / 3.0, two_thirds).y(13.0), back(two_thirds, third).x(9.0)], [20, 20, 14]);
+    // A TrueType font's design measures by the inverse where the scales
+    // are alike too (#1487): DejaVu Serif's box of 5.75 pixels where a
+    // unit is a tenth of one is 57 (9.999999), of 23 at two thirds 34
+    // (1.4999999), of 46 at 4/7 81 (1.75, where the reciprocal is
+    // 1.7499999); its cell of 13 there 20, 19 by the inverse.
+    let tenth = 0.1f32;
+    assert_eq!([back(tenth, tenth).design_x(5.75), back(tenth, tenth).metric_x(5.75)], [57, 58]);
+    assert_eq!([back(two_thirds, two_thirds).design_x(23.0), back(two_thirds, two_thirds).metric_y(13.0)], [34, 20]);
+    let four_sevenths = 4.0f32 / 7.0;
+    assert_eq!([back(four_sevenths, four_sevenths).design_x(46.0), back(four_sevenths, four_sevenths).metric_x(46.0)], [81, 80]);
     // Away from zero.
     assert_eq!([back(third, two_thirds).metric_y(-13.0), back(two_thirds, two_thirds).y(-13.0)], [-19, -20]);
 }

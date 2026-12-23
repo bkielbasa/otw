@@ -88,6 +88,11 @@ fn round_away(v: f64) -> i32 {
 ///   (1.4999999 x 13) where a unit is a third or four thirds along it, 20
 ///   where it is one. Where the two scales are alike (MM_ISOTROPIC or
 ///   not, a world transform too) by the reciprocal: 1 / (2/3) is 1.5, 20.
+///   But a TrueType font's design measures (its em, average and greatest
+///   width) by the inverse there too (`design_x`/`design_y`; ext1454.c
+///   round 1487, run 51212136297, #1487): DejaVu Serif's box of 23 pixels
+///   at two thirds is 34, of 5.75 at a tenth 57. The stock System font's
+///   widths are TEXTMETRIC's (#1488).
 /// - Extents and widths (GetTextExtentPoint32, GetCharWidth32,
 ///   GetTextExtentExPoint) by the reciprocal always: that cell's extent
 ///   is 20 at a third along the page too; at 7/4, 1.7499999, 'H' of 10
@@ -113,6 +118,18 @@ impl Back {
     /// TEXTMETRIC's measures up the page.
     pub fn metric_y(self, v: f64) -> i32 {
         take(v, metric_inverse(self.across, self.up))
+    }
+
+    /// A TrueType font's design measures along the page (its em, average
+    /// and greatest width): by DPtoLP's inverse always, alike scales too.
+    pub fn design_x(self, v: f64) -> i32 {
+        take(v, self.up / (self.up * self.across))
+    }
+
+    /// A TrueType font's design measures up the page (its em, its
+    /// external leading).
+    pub fn design_y(self, v: f64) -> i32 {
+        take(v, self.across / (self.across * self.up))
     }
 
     /// Extents and widths along the page.
