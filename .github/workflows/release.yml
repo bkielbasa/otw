@@ -103,6 +103,10 @@ jobs:
         run: scripts/release-version.sh "${{ github.event_name == 'release' && github.event.release.tag_name || '' }}"
 
       - name: Windows toolchain and the App Center
+        env:
+          # The version its manifest part says: the crate's for a release, with
+          # the kernel's +dev.N.gHASH for a build by hand (#1782).
+          APP_CENTER_VERSION: ${{ steps.version.outputs.app_center }}
         run: ARCH=${{ matrix.arch }} scripts/build-app-center.sh --fetch
 
       - name: Build and compress the disk image
@@ -110,6 +114,7 @@ jobs:
           ARCH: ${{ matrix.arch }}
           OTW_DRIVE_C: ""
           OTW_VERSION: ${{ steps.version.outputs.version }}
+          APP_CENTER_VERSION: ${{ steps.version.outputs.app_center }}
         run: |
           # A release kernel trusts only the release key and GitHub.
           unset OTW_UPDATE_URL OTW_UPDATE_KEY OTW_TEST_FAIL_BOOT

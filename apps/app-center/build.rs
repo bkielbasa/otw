@@ -1,14 +1,45 @@
 //! The App Center's version, in its programs: `APP_CENTER_VERSION` for the
-//! code (the crate's version unless the build sets APP_CENTER_VERSION),
-//! and, for Windows, a version resource (VS_VERSION_INFO) linked into each
-//! program, which is how OTW knows which App Center is installed. The
-//! resource is compiled with llvm-mingw's windres (scripts/build-app-center.sh
-//! puts it on PATH; WINDRES names another).
+//! code (what the build sets as APP_CENTER_VERSION; else the crate's, with
+//! the build metadata a development kernel has, "0.1.0+dev.15.gabc1234",
+//! from `git describe`, so that an update repository of development builds
+//! offers a newer one, #1782), and, for Windows, a version resource
+//! (VS_VERSION_INFO) linked into each program, which is how OTW knows which
+//! App Center is installed. The resource is compiled with llvm-mingw's
+//! windres (scripts/build-app-center.sh puts it on PATH; WINDRES names
+//! another).
 
 use std::env;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
+
+#[path = "../../crates/otw-fs/src/update/describe.rs"]
+mod describe;
+
+fn git(dir: &Path, args: &[&str]) -> Option<String> {
+    let output = Command::new("git").arg("-C").arg(dir).args(args).output().ok()?;
+    output.status.success().then(|| String::from_utf8_lossy(&output.stdout).trim().to_string())
+}
+
+/// The crate's version with the commits since the last release tag
+/// ("0.1.0+dev.15.gabc1234"), as the kernel's build.rs makes its own; the
+/// crate's version alone without git or tags.
+fn development_version(package: &str) -> String {
+    let dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap_or_else(|_| ".".into()));
+    for (kind, path) in [("--git-dir", "HEAD"), ("--git-common-dir", "packed-refs"), ("--git-common-dir", "refs/tags")] {
+        if let Some(git_dir) = git(&dir, &["rev-parse", kind]) {
+            println!("cargo:rerun-if-changed={}", dir.join(git_dir).join(path).display());
+        }
+    }
+    if let (Some(common), Some(head)) = (git(&dir, &["rev-parse", "--git-common-dir"]), git(&dir, &["symbolic-ref", "-q", "HEAD"])) {
+        println!("cargo:rerun-if-changed={}", dir.join(common).join(head).display());
+    }
+    git(&dir, &["describe", "--tags", "--long", "--match", "v[0-9]*"])
+        .as_deref()
+        .and_then(describe::split)
+        .map(|(_, commits, hash)| format!("{package}+dev.{commits}.{hash}"))
+        .unwrap_or_else(|| package.to_string())
+}
 
 fn main() {
     println!("cargo:rerun-if-env-changed=APP_CENTER_VERSION");
@@ -17,7 +48,7 @@ fn main() {
     let version = env::var("APP_CENTER_VERSION")
         .ok()
         .filter(|v| !v.is_empty())
-        .unwrap_or_else(|| env::var("CARGO_PKG_VERSION").expect("cargo sets it"));
+        .unwrap_or_else(|| development_version(&env::var("CARGO_PKG_VERSION").expect("cargo sets it")));
     println!("cargo:rustc-env=APP_CENTER_VERSION={version}");
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;

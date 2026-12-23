@@ -15,6 +15,12 @@ if [[ -z "$tag" ]]; then
   [[ "$tag" == *+dev.* ]] || tag="v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)+dev"
 fi
 app_center="$(sed -n 's/^version = "\(.*\)"/\1/p' apps/app-center/Cargo.toml | head -1)"
+# A development build's App Center is one too, with the kernel's build
+# metadata (#1782): "0.1.0+dev.15.gabc1234" is newer than 0.1.0 and than
+# the builds before it, so an update repository offers it.
+if [[ "$tag" == *+dev.* ]]; then
+  app_center="$app_center+${tag#*+}"
+fi
 {
   echo "tag=$tag"
   echo "version=${tag#v}"
