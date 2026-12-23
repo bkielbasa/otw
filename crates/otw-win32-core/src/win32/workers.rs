@@ -1051,9 +1051,11 @@ fn cancel_pending(ctx: &ApiContext, memory: &mut dyn GuestMemory, work: u32) {
 /// `function(args)` (at most three, `stdcall` for a 32-bit program) on a
 /// thread of its own, as Windows calls a WinRT event's handlers on a
 /// thread of its pool (a toast's, #584). False if no thread could be
-/// made.
+/// made. The arguments arrive as they are: the function is a plain one (a
+/// COM method, whose first is `this`), not a thread-pool callback with an
+/// instance in the first (#1520).
 pub fn submit_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, function: u64, args: &[u64]) -> bool {
-    args.len() <= 3 && submit(ctx, memory, function, args, 0)
+    args.len() <= 3 && submit_as(ctx, memory, function, args, 0, true)
 }
 
 /// `callback(args)` on a thread of its own (`OTW_ThreadpoolCallback`),

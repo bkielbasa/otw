@@ -350,6 +350,23 @@ fn submitted_work_goes_on_in_its_callback_on_a_thread_of_its_own() {
 }
 
 #[test]
+fn a_called_function_gets_its_arguments_as_they_are_on_a_thread_of_its_own() {
+    // A toast's handler, ITypedEventHandler::Invoke(this, sender, args)
+    // (#1520): no instance in the place of `this`.
+    let (ctx, mut memory) = pool_ctx(true);
+    assert!(submit_call(&ctx, &mut memory, HIGH, &[0x7000, 0x1234, 0x5678]));
+    assert!(memory.calls.is_empty(), "not called on the submitting thread");
+    let keys = pool_calls(&ctx);
+    assert_eq!(keys.len(), 1);
+    memory.thread = other_thread(&ctx);
+    start_call(&ctx, &mut memory, keys[0]);
+    assert_eq!(went_to4(&memory), (HIGH, [0x7000, 0x1234, 0x5678, 0]));
+    assert!(ctx.shared.borrow().timer_queues.pool.instances.is_empty(), "no instance made");
+    return_call(&ctx, &mut memory);
+    assert_eq!(went_to(&memory).0, END, "the thread ends");
+}
+
+#[test]
 fn waiting_with_cancel_drops_the_callbacks_not_yet_started() {
     let (ctx, mut memory) = pool_ctx(true);
     let work = api(&ctx, &mut memory, "CreateThreadpoolWork", &[0x0040_1000, 5, 0]);
