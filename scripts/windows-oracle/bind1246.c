@@ -1663,6 +1663,7 @@ static void ms1665(void);
 static void ra1575(void);
 static int ra_child(int argc, char **argv);
 static void cx1579(void);
+static void cl1715(void);
 
 int main(int argc, char **argv)
 {
@@ -1725,6 +1726,12 @@ int main(int argc, char **argv)
     if (argc > 1 && !strcmp(argv[1], "cx1579")) {
         printf("ptr=%u\n", (unsigned)sizeof(void *));
         cx1579();
+        return 0;
+    }
+    /* (`bind1246 cl1715`: that round alone; it is not in the full run.) */
+    if (argc > 1 && !strcmp(argv[1], "cl1715")) {
+        printf("ptr=%u\n", (unsigned)sizeof(void *));
+        cl1715();
         return 0;
     }
     if (argc > 1)
@@ -8418,4 +8425,291 @@ static void cx1579(void)
     cx_apc("cx-apc-recv-there", 3);
     cx_apc("cx-apc-recv-cancel", 4);
     printf("cx-done\n");
+}
+
+/* Round cl1715 (#1715), only as `bind1246.exe cl1715`: a thread blocked in
+ * a call of a socket made by socket() (`ov`) or by WSASocket without
+ * WSA_FLAG_OVERLAPPED (`sync`), then from another thread (300 ms later)
+ * closesocket (`close`), CloseHandle (`handle`), or shutdown SD_RECEIVE,
+ * SD_SEND or SD_BOTH (`shrd`, `shwr`, `shboth`); `-how` what that call
+ * returned (`waits=1`: it had not returned within 1.5 s), `-end` whether
+ * the blocked call ended within a second and with what: its result, error,
+ * count (`n`, preset 0xdead), whether its buffer changed (`buf`, preset
+ * 'Q'), recvfrom's address length (`fromlen`, preset 77), select's set
+ * (`fds` count, `same` the socket's value still in it), WSAPoll's
+ * revents; else CancelIoEx ends it (`-then`). After a close: whether a new
+ * socket took the old value (`reuse`). */
+enum { CL_RECV, CL_WSARECV, CL_READFILE, CL_RECVFROM, CL_RECVFROM_TCP, CL_RECV_UDP, CL_ACCEPT, CL_CONNECT, CL_CONNECT_FAR, CL_SEND, CL_SELECT, CL_POLL, CL_WSARECVFROM };
+static const char *const cl_names[] = { "recv", "wsarecv", "readfile", "recvfrom", "recvfromtcp", "recvudp", "accept", "connect", "connectfar", "send", "select", "wsapoll", "wsarecvfrom" };
+enum { CL_CLOSE, CL_HANDLE, CL_SHRD, CL_SHWR, CL_SHBOTH };
+static const char *const cl_hows[] = { "close", "handle", "shrd", "shwr", "shboth" };
+
+struct cl {
+    int kind;
+    SOCKET s;
+    struct sockaddr_in to;
+    int ret, fromlen;
+    DWORD err, n;
+    char got[64];
+    fd_set set;
+    WSAPOLLFD pfd;
+};
+
+static DWORD WINAPI cl_thread(void *p)
+{
+    struct cl *o = p;
+    WSABUF b;
+    DWORD flags = 0;
+    SOCKET x;
+    struct sockaddr_in from;
+    o->n = 0xdead;
+    o->fromlen = 77;
+    memset(o->got, 'Q', sizeof o->got);
+    WSASetLastError(0xdead);
+    switch (o->kind) {
+    case CL_RECV:
+    case CL_RECV_UDP:
+        o->ret = recv(o->s, o->got, sizeof o->got, 0);
+        break;
+    case CL_WSARECV:
+        b.len = sizeof o->got;
+        b.buf = o->got;
+        o->ret = WSARecv(o->s, &b, 1, &o->n, &flags, NULL, NULL);
+        break;
+    case CL_WSARECVFROM:
+        b.len = sizeof o->got;
+        b.buf = o->got;
+        o->fromlen = sizeof from;
+        o->ret = WSARecvFrom(o->s, &b, 1, &o->n, &flags, (struct sockaddr *)&from, &o->fromlen, NULL, NULL);
+        break;
+    case CL_READFILE:
+        SetLastError(0xdead);
+        o->ret = ReadFile((HANDLE)o->s, o->got, sizeof o->got, &o->n, NULL) ? 1 : -1;
+        o->err = GetLastError();
+        return 0;
+    case CL_RECVFROM:
+    case CL_RECVFROM_TCP:
+        o->fromlen = sizeof from;
+        o->ret = recvfrom(o->s, o->got, sizeof o->got, 0, (struct sockaddr *)&from, &o->fromlen);
+        break;
+    case CL_ACCEPT:
+        x = accept(o->s, NULL, NULL);
+        o->ret = x == INVALID_SOCKET ? -1 : 1;
+        if (x != INVALID_SOCKET)
+            closesocket(x);
+        break;
+    case CL_CONNECT:
+    case CL_CONNECT_FAR:
+        o->ret = connect(o->s, (struct sockaddr *)&o->to, sizeof o->to);
+        break;
+    case CL_SEND:
+        o->ret = send(o->s, "x", 1, 0);
+        break;
+    case CL_POLL:
+        o->pfd.fd = o->s;
+        o->pfd.events = POLLRDNORM;
+        o->pfd.revents = 0x7777;
+        o->ret = WSAPoll(&o->pfd, 1, -1);
+        break;
+    default:
+        FD_ZERO(&o->set);
+        FD_SET(o->s, &o->set);
+        o->ret = select(0, &o->set, NULL, NULL, NULL);
+        break;
+    }
+    o->err = WSAGetLastError();
+    return 0;
+}
+
+static void cl_result(struct cl *o)
+{
+    int i, changed = 0;
+    for (i = 0; i < (int)sizeof o->got; i++)
+        changed |= o->got[i] != 'Q';
+    printf(" ret=%d err=%lu", o->ret, o->ret < 0 ? o->err : 0);
+    switch (o->kind) {
+    case CL_WSARECV:
+    case CL_READFILE:
+    case CL_WSARECVFROM:
+        printf(" n=%lu", o->n);
+        break;
+    case CL_SELECT:
+        printf(" fds=%u same=%d", (unsigned)o->set.fd_count, o->set.fd_count > 0 && o->set.fd_array[0] == o->s);
+        break;
+    case CL_POLL:
+        printf(" revents=%#x", (unsigned)(unsigned short)o->pfd.revents);
+        break;
+    }
+    if (o->kind == CL_RECVFROM || o->kind == CL_RECVFROM_TCP || o->kind == CL_WSARECVFROM)
+        printf(" fromlen=%d", o->fromlen);
+    if (o->kind <= CL_RECV_UDP || o->kind == CL_WSARECVFROM)
+        printf(" buf=%d", changed);
+}
+
+static DWORD WINAPI cl_how_thread(void *p)
+{
+    int *r = p;
+    SOCKET s = (SOCKET)(ULONG_PTR)*(ULONG_PTR *)(r + 4);
+    WSASetLastError(0xdead);
+    SetLastError(0xdead);
+    switch (r[3]) {
+    case CL_CLOSE:
+        r[1] = closesocket(s);
+        r[0] = WSAGetLastError();
+        break;
+    case CL_HANDLE:
+        r[1] = CloseHandle((HANDLE)s) ? 0 : -1;
+        r[0] = GetLastError();
+        break;
+    default:
+        r[1] = shutdown(s, r[3] == CL_SHRD ? SD_RECEIVE : r[3] == CL_SHWR ? SD_SEND : SD_BOTH);
+        r[0] = WSAGetLastError();
+        break;
+    }
+    return 0;
+}
+
+/* The close or shutdown on a thread of its own (it may wait); whether it
+ * returned. */
+static int cl_how(const char *label, SOCKET s, int how)
+{
+    int *r = calloc(8, sizeof(int));
+    HANDLE t;
+    *(ULONG_PTR *)(r + 4) = (ULONG_PTR)s;
+    r[3] = how;
+    t = CreateThread(NULL, 0, cl_how_thread, r, 0, NULL);
+    if (WaitForSingleObject(t, 1500) != WAIT_OBJECT_0) {
+        printf("%s waits=1\n", label);
+        return 0;
+    }
+    printf("%s ret=%d err=%d\n", label, r[1], r[1] < 0 ? r[0] : 0);
+    CloseHandle(t);
+    return 1;
+}
+
+static void cl_case(int kind, int sync, int how)
+{
+    char p[96], l[128];
+    struct sockaddr_in sa, ua;
+    SOCKET lst = INVALID_SOCKET, s = INVALID_SOCKET, a = INVALID_SOCKET, u = INVALID_SOCKET, n;
+    struct cl *o = calloc(1, sizeof *o);
+    HANDLE t;
+    DWORD w;
+    int len = sizeof sa, r, done, closes = how == CL_CLOSE || how == CL_HANDLE;
+    sprintf(p, "cl-%s-%s-%s", cl_names[kind], sync ? "sync" : "ov", cl_hows[how]);
+    o->kind = kind;
+    lst = ev_listener(&sa);
+    switch (kind) {
+    case CL_RECVFROM:
+    case CL_RECV_UDP:
+    case CL_WSARECVFROM:
+        s = sync ? WSASocketA(AF_INET, SOCK_DGRAM, IPPROTO_UDP, NULL, 0, 0) : socket(AF_INET, SOCK_DGRAM, 0);
+        ZeroMemory(&ua, sizeof ua);
+        ua.sin_family = AF_INET;
+        ua.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        bind(s, (struct sockaddr *)&ua, sizeof ua);
+        len = sizeof ua;
+        getsockname(s, (struct sockaddr *)&ua, &len);
+        if (kind == CL_RECV_UDP)
+            connect(s, (struct sockaddr *)&ua, sizeof ua);
+        break;
+    case CL_ACCEPT:
+        closesocket(lst);
+        lst = INVALID_SOCKET;
+        s = cx_tcp(sync);
+        ZeroMemory(&sa, sizeof sa);
+        sa.sin_family = AF_INET;
+        sa.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        bind(s, (struct sockaddr *)&sa, sizeof sa);
+        listen(s, 8);
+        break;
+    case CL_CONNECT:
+        s = cx_tcp(sync);
+        ev_refused_port(&o->to);
+        break;
+    case CL_CONNECT_FAR:
+        s = cx_tcp(sync);
+        ZeroMemory(&o->to, sizeof o->to);
+        o->to.sin_family = AF_INET;
+        o->to.sin_port = htons(80);
+        o->to.sin_addr.s_addr = inet_addr("10.255.255.1");
+        break;
+    default:
+        s = cx_tcp(sync);
+        connect(s, (struct sockaddr *)&sa, sizeof sa);
+        a = accept(lst, NULL, NULL);
+        break;
+    }
+    if (kind == CL_SEND) {
+        DWORD tmo = 3000;
+        setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, (char *)&tmo, sizeof tmo);
+        WSASetLastError(0xdead);
+        r = send(s, sd_big, SD_BIG, 0);
+        sprintf(l, "%s-fill", p);
+        cx_last(l, r);
+        tmo = 0;
+        setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, (char *)&tmo, sizeof tmo);
+    }
+    o->s = s;
+    t = CreateThread(NULL, 0, cl_thread, o, 0, NULL);
+    w = WaitForSingleObject(t, 300);
+    printf("%s-waits waits=%d\n", p, w == WAIT_TIMEOUT);
+    done = cl_how(p, s, how);
+    if (done && closes) {
+        n = socket(AF_INET, SOCK_STREAM, 0);
+        printf("%s-reuse reuse=%d\n", p, n == s);
+        closesocket(n);
+    }
+    w = WaitForSingleObject(t, 1000);
+    printf("%s-end ended=%d", p, w == WAIT_OBJECT_0);
+    if (w == WAIT_OBJECT_0)
+        cl_result(o);
+    printf("\n");
+    if (w != WAIT_OBJECT_0) {
+        CancelIoEx((HANDLE)s, NULL);
+        w = WaitForSingleObject(t, 3000);
+        printf("%s-then ended=%d", p, w == WAIT_OBJECT_0);
+        if (w == WAIT_OBJECT_0)
+            cl_result(o);
+        printf("\n");
+    }
+    if (!closes)
+        closesocket(s);
+    if (w == WAIT_OBJECT_0) {
+        CloseHandle(t);
+        free(o);
+    }
+    if (a != INVALID_SOCKET)
+        closesocket(a);
+    if (u != INVALID_SOCKET)
+        closesocket(u);
+    if (lst != INVALID_SOCKET)
+        closesocket(lst);
+}
+
+static DWORD WINAPI cl_watchdog(LPVOID unused)
+{
+    (void)unused;
+    Sleep(900000);
+    printf("cl-watchdog\n");
+    ExitProcess(8);
+    return 0;
+}
+
+static void cl1715(void)
+{
+    WSADATA wsa;
+    int kind, how;
+    CloseHandle(CreateThread(NULL, 0, cl_watchdog, NULL, 0, NULL));
+    WSAStartup(MAKEWORD(2, 2), &wsa);
+    if (!sd_big)
+        sd_big = (char *)VirtualAlloc(NULL, SD_BIG, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    sd_fill(sd_big, 0, SD_BIG);
+    for (kind = 0; kind <= CL_WSARECVFROM; kind++)
+        for (how = 0; how <= CL_SHBOTH; how++)
+            cl_case(kind, 0, how);
+    /* (Without overlapped I/O: the close is measured by cx1579.) */
+    for (kind = 0; kind <= CL_WSARECVFROM; kind++)
+        cl_case(kind, 1, CL_HANDLE);
+    printf("cl-done\n");
 }

@@ -7,6 +7,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::*;
+use super::blocking::End;
 
 pub(super) fn read_fd_set(memory: &mut dyn GuestMemory, va: u32) -> Option<Vec<u32>> {
     if va == 0 {
@@ -53,14 +54,15 @@ pub(super) struct PendingSelect {
     write: Vec<u32>,
     /// A WSAPoll's sockets and the events asked (#1594).
     poll: Vec<(u32, u16)>,
-    /// CancelIoEx of one of its sockets came (#1579).
-    cancelled: bool,
+    /// CancelIoEx of one of its sockets came (#1579), or closesocket
+    /// (#1715).
+    pub(super) ended: Option<End>,
 }
 
 impl PendingSelect {
     /// A WSAPoll waiting off the CPU.
     pub(super) fn poll(deadline: Option<Instant>, sockets: Vec<(u32, u16)>) -> Self {
-        Self { deadline, read: Vec::new(), write: Vec::new(), poll: sockets, cancelled: false }
+        Self { deadline, read: Vec::new(), write: Vec::new(), poll: sockets, ended: None }
     }
 }
 
@@ -69,7 +71,7 @@ impl PendingSelect {
 pub fn select_ready(shared: &mut SharedState, thread: u32) -> Option<bool> {
     let state = shared.ext.find_mut::<WinSockState>()?;
     let pending = state.selects.get(&thread)?;
-    if pending.cancelled || pending.deadline.is_some_and(|deadline| Instant::now() >= deadline) {
+    if pending.ended.is_some() || pending.deadline.is_some_and(|deadline| Instant::now() >= deadline) {
         return Some(true);
     }
     if !pending.poll.is_empty() {
@@ -109,20 +111,64 @@ pub(super) fn select_waiting(ctx: &ApiContext, memory: &mut dyn GuestMemory, arg
 /// (with WSAEINTR); whether there were any. (One waiting where it stands
 /// is `blocking`'s.)
 pub(super) fn cancel(ctx: &ApiContext, socket: u32) -> bool {
+    closed(ctx, socket, End::Cancelled)
+}
+
+/// CancelIoEx(socket, NULL) or closesocket (`end`): the selects and
+/// WSAPolls off the CPU that look at it end; whether there were any.
+pub(super) fn closed(ctx: &ApiContext, socket: u32, end: End) -> bool {
     let mut shared = ctx.shared.borrow_mut();
     let Some(state) = shared.ext.find_mut::<WinSockState>() else { return false };
     let mut any = false;
-    for pending in state.selects.values_mut().filter(|p| p.read.contains(&socket) || p.write.contains(&socket)) {
-        pending.cancelled = true;
+    for pending in state.selects.values_mut().filter(|p| p.read.contains(&socket) || p.write.contains(&socket) || p.poll.iter().any(|&(s, _)| s == socket)) {
+        pending.ended.get_or_insert(end);
         any = true;
     }
     any
 }
 
+/// A select ended by `end`: a cancel's WSAEINTR, a close's sets.
+fn ended(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], count: usize, end: End) -> ApiOutcome {
+    match end {
+        End::Cancelled => fail(ctx.shared.borrow_mut().ext.get_mut::<WinSockState>(), WSAEINTR, count),
+        End::Closed { socket, .. } => closed_outcome(&mut ctx.shared.borrow_mut(), memory, args, count, socket),
+    }
+}
+
+/// A select ended by closesocket of `closed` (`cl-select-ov-close-end`:
+/// 1, the read set left holding it): the closed socket stays in the sets
+/// it is in, counted, and the others are looked at as ever. (Windows was
+/// seen with that one socket only.)
+fn closed_outcome(shared: &mut SharedState, memory: &mut dyn GuestMemory, args: &[u32], count: usize, closed: u32) -> ApiOutcome {
+    let mut total = 0;
+    for at in [args[1], args[2]] {
+        let given = read_fd_set(memory, at).unwrap_or_default();
+        let mut ready = Vec::new();
+        for &handle in &given {
+            let socket = file_handle::own(shared, handle);
+            let state = shared.ext.get_mut::<WinSockState>();
+            let program = state.program.clone();
+            let yes = socket == closed
+                || match state.sockets.get_mut(&socket) {
+                    Some(entry) if at == args[1] => !still_connecting(entry) && is_readable(entry, &program),
+                    Some(entry) => writable(entry),
+                    None => false,
+                };
+            if yes {
+                ready.push(handle);
+            }
+        }
+        total += ready.len();
+        let _ = write_fd_set(memory, at, &ready);
+    }
+    let _ = write_fd_set(memory, args[3], &[]);
+    ok(shared.ext.get_mut::<WinSockState>(), total as u32, count)
+}
+
 fn select_wait(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], count: usize) -> ApiOutcome {
     let thread = memory.current_thread();
     let deadline = match ctx.shared.borrow_mut().ext.get_mut::<WinSockState>().selects.remove(&thread) {
-        Some(pending) if pending.cancelled => return fail(ctx.shared.borrow_mut().ext.get_mut::<WinSockState>(), WSAEINTR, count),
+        Some(PendingSelect { ended: Some(end), .. }) => return ended(ctx, memory, args, count, end),
         Some(pending) => pending.deadline,
         None if args[4] == 0 => None,
         None => {
@@ -132,6 +178,11 @@ fn select_wait(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], cou
         }
     };
     loop {
+        // (Before the sockets are looked at again: one closed may be a new
+        // socket by now, #1715.)
+        if let Some(end) = super::blocking::cancelled(ctx, memory) {
+            return ended(ctx, memory, args, count, end);
+        }
         let expired = deadline.is_some_and(|deadline| Instant::now() >= deadline);
         if let Some(outcome) = select_poll(&mut ctx.shared.borrow_mut(), memory, args, count, expired) {
             return outcome;
@@ -143,14 +194,11 @@ fn select_wait(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], cou
         if suspended {
             let read = read_fd_set(memory, args[1]).unwrap_or_default();
             let write = read_fd_set(memory, args[2]).unwrap_or_default();
-            ctx.shared.borrow_mut().ext.get_mut::<WinSockState>().selects.insert(thread, PendingSelect { deadline, read, write, poll: Vec::new(), cancelled: false });
+            ctx.shared.borrow_mut().ext.get_mut::<WinSockState>().selects.insert(thread, PendingSelect { deadline, read, write, poll: Vec::new(), ended: None });
             return ApiOutcome::new(0, count);
         }
         for socket in read_fd_set(memory, args[1]).unwrap_or_default().into_iter().chain(read_fd_set(memory, args[2]).unwrap_or_default()) {
             super::blocking::enter(ctx, memory, socket);
-        }
-        if super::blocking::cancelled(ctx, memory) {
-            return fail(ctx.shared.borrow_mut().ext.get_mut::<WinSockState>(), WSAEINTR, count);
         }
         if crate::win32::sync::run_ready_threads(ctx, memory) {
             continue;

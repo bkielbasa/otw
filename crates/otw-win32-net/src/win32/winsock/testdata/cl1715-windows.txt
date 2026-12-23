@@ -1,0 +1,315 @@
+cl-recv-ov-close-waits waits=1
+cl-recv-ov-close ret=0 err=0
+cl-recv-ov-close-reuse reuse=0
+cl-recv-ov-close-end ended=1 ret=-1 err=10053 buf=0
+cl-recv-ov-handle-waits waits=1
+cl-recv-ov-handle ret=0 err=0
+cl-recv-ov-handle-reuse reuse=0
+cl-recv-ov-handle-end ended=1 ret=-1 err=10053 buf=0
+cl-recv-ov-shrd-waits waits=1
+cl-recv-ov-shrd ret=0 err=0
+cl-recv-ov-shrd-end ended=0
+cl-recv-ov-shrd-then ended=1 ret=-1 err=10004 buf=0
+cl-recv-ov-shwr-waits waits=1
+cl-recv-ov-shwr ret=0 err=0
+cl-recv-ov-shwr-end ended=0
+cl-recv-ov-shwr-then ended=1 ret=-1 err=10004 buf=0
+cl-recv-ov-shboth-waits waits=1
+cl-recv-ov-shboth ret=0 err=0
+cl-recv-ov-shboth-end ended=0
+cl-recv-ov-shboth-then ended=1 ret=-1 err=10004 buf=0
+cl-wsarecv-ov-close-waits waits=1
+cl-wsarecv-ov-close ret=0 err=0
+cl-wsarecv-ov-close-reuse reuse=0
+cl-wsarecv-ov-close-end ended=1 ret=-1 err=10053 n=57005 buf=0
+cl-wsarecv-ov-handle-waits waits=1
+cl-wsarecv-ov-handle ret=0 err=0
+cl-wsarecv-ov-handle-reuse reuse=0
+cl-wsarecv-ov-handle-end ended=1 ret=-1 err=10053 n=57005 buf=0
+cl-wsarecv-ov-shrd-waits waits=1
+cl-wsarecv-ov-shrd ret=0 err=0
+cl-wsarecv-ov-shrd-end ended=0
+cl-wsarecv-ov-shrd-then ended=1 ret=-1 err=10004 n=57005 buf=0
+cl-wsarecv-ov-shwr-waits waits=1
+cl-wsarecv-ov-shwr ret=0 err=0
+cl-wsarecv-ov-shwr-end ended=0
+cl-wsarecv-ov-shwr-then ended=1 ret=-1 err=10004 n=57005 buf=0
+cl-wsarecv-ov-shboth-waits waits=1
+cl-wsarecv-ov-shboth ret=0 err=0
+cl-wsarecv-ov-shboth-end ended=0
+cl-wsarecv-ov-shboth-then ended=1 ret=-1 err=10004 n=57005 buf=0
+cl-readfile-ov-close-waits waits=0
+cl-readfile-ov-close ret=0 err=0
+cl-readfile-ov-close-reuse reuse=0
+cl-readfile-ov-close-end ended=1 ret=-1 err=87 n=0 buf=0
+cl-readfile-ov-handle-waits waits=0
+cl-readfile-ov-handle ret=0 err=0
+cl-readfile-ov-handle-reuse reuse=0
+cl-readfile-ov-handle-end ended=1 ret=-1 err=87 n=0 buf=0
+cl-readfile-ov-shrd-waits waits=0
+cl-readfile-ov-shrd ret=0 err=0
+cl-readfile-ov-shrd-end ended=1 ret=-1 err=87 n=0 buf=0
+cl-readfile-ov-shwr-waits waits=0
+cl-readfile-ov-shwr ret=0 err=0
+cl-readfile-ov-shwr-end ended=1 ret=-1 err=87 n=0 buf=0
+cl-readfile-ov-shboth-waits waits=0
+cl-readfile-ov-shboth ret=0 err=0
+cl-readfile-ov-shboth-end ended=1 ret=-1 err=87 n=0 buf=0
+cl-recvfrom-ov-close-waits waits=1
+cl-recvfrom-ov-close ret=0 err=0
+cl-recvfrom-ov-close-reuse reuse=0
+cl-recvfrom-ov-close-end ended=1 ret=-1 err=10004 fromlen=16 buf=0
+cl-recvfrom-ov-handle-waits waits=1
+cl-recvfrom-ov-handle ret=0 err=0
+cl-recvfrom-ov-handle-reuse reuse=0
+cl-recvfrom-ov-handle-end ended=1 ret=-1 err=10004 fromlen=16 buf=0
+cl-recvfrom-ov-shrd-waits waits=1
+cl-recvfrom-ov-shrd ret=0 err=0
+cl-recvfrom-ov-shrd-end ended=0
+cl-recvfrom-ov-shrd-then ended=1 ret=-1 err=10004 fromlen=16 buf=0
+cl-recvfrom-ov-shwr-waits waits=1
+cl-recvfrom-ov-shwr ret=0 err=0
+cl-recvfrom-ov-shwr-end ended=0
+cl-recvfrom-ov-shwr-then ended=1 ret=-1 err=10004 fromlen=16 buf=0
+cl-recvfrom-ov-shboth-waits waits=1
+cl-recvfrom-ov-shboth ret=0 err=0
+cl-recvfrom-ov-shboth-end ended=0
+cl-recvfrom-ov-shboth-then ended=1 ret=-1 err=10004 fromlen=16 buf=0
+cl-recvfromtcp-ov-close-waits waits=1
+cl-recvfromtcp-ov-close ret=0 err=0
+cl-recvfromtcp-ov-close-reuse reuse=0
+cl-recvfromtcp-ov-close-end ended=1 ret=-1 err=10053 fromlen=16 buf=0
+cl-recvfromtcp-ov-handle-waits waits=1
+cl-recvfromtcp-ov-handle ret=0 err=0
+cl-recvfromtcp-ov-handle-reuse reuse=0
+cl-recvfromtcp-ov-handle-end ended=1 ret=-1 err=10053 fromlen=16 buf=0
+cl-recvfromtcp-ov-shrd-waits waits=1
+cl-recvfromtcp-ov-shrd ret=0 err=0
+cl-recvfromtcp-ov-shrd-end ended=0
+cl-recvfromtcp-ov-shrd-then ended=1 ret=-1 err=10004 fromlen=16 buf=0
+cl-recvfromtcp-ov-shwr-waits waits=1
+cl-recvfromtcp-ov-shwr ret=0 err=0
+cl-recvfromtcp-ov-shwr-end ended=0
+cl-recvfromtcp-ov-shwr-then ended=1 ret=-1 err=10004 fromlen=16 buf=0
+cl-recvfromtcp-ov-shboth-waits waits=1
+cl-recvfromtcp-ov-shboth ret=0 err=0
+cl-recvfromtcp-ov-shboth-end ended=0
+cl-recvfromtcp-ov-shboth-then ended=1 ret=-1 err=10004 fromlen=16 buf=0
+cl-recvudp-ov-close-waits waits=1
+cl-recvudp-ov-close ret=0 err=0
+cl-recvudp-ov-close-reuse reuse=0
+cl-recvudp-ov-close-end ended=1 ret=-1 err=10004 buf=0
+cl-recvudp-ov-handle-waits waits=1
+cl-recvudp-ov-handle ret=0 err=0
+cl-recvudp-ov-handle-reuse reuse=0
+cl-recvudp-ov-handle-end ended=1 ret=-1 err=10004 buf=0
+cl-recvudp-ov-shrd-waits waits=1
+cl-recvudp-ov-shrd ret=0 err=0
+cl-recvudp-ov-shrd-end ended=0
+cl-recvudp-ov-shrd-then ended=1 ret=-1 err=10004 buf=0
+cl-recvudp-ov-shwr-waits waits=1
+cl-recvudp-ov-shwr ret=0 err=0
+cl-recvudp-ov-shwr-end ended=0
+cl-recvudp-ov-shwr-then ended=1 ret=-1 err=10004 buf=0
+cl-recvudp-ov-shboth-waits waits=1
+cl-recvudp-ov-shboth ret=0 err=0
+cl-recvudp-ov-shboth-end ended=0
+cl-recvudp-ov-shboth-then ended=1 ret=-1 err=10004 buf=0
+cl-accept-ov-close-waits waits=1
+cl-accept-ov-close ret=0 err=0
+cl-accept-ov-close-reuse reuse=0
+cl-accept-ov-close-end ended=1 ret=-1 err=10004
+cl-accept-ov-handle-waits waits=1
+cl-accept-ov-handle ret=0 err=0
+cl-accept-ov-handle-reuse reuse=0
+cl-accept-ov-handle-end ended=1 ret=-1 err=10004
+cl-accept-ov-shrd-waits waits=1
+cl-accept-ov-shrd ret=-1 err=10057
+cl-accept-ov-shrd-end ended=0
+cl-accept-ov-shrd-then ended=1 ret=-1 err=10004
+cl-accept-ov-shwr-waits waits=1
+cl-accept-ov-shwr ret=-1 err=10057
+cl-accept-ov-shwr-end ended=0
+cl-accept-ov-shwr-then ended=1 ret=-1 err=10004
+cl-accept-ov-shboth-waits waits=1
+cl-accept-ov-shboth ret=-1 err=10057
+cl-accept-ov-shboth-end ended=0
+cl-accept-ov-shboth-then ended=1 ret=-1 err=10004
+cl-connect-ov-close-waits waits=1
+cl-connect-ov-close ret=0 err=0
+cl-connect-ov-close-reuse reuse=0
+cl-connect-ov-close-end ended=1 ret=-1 err=10038
+cl-connect-ov-handle-waits waits=1
+cl-connect-ov-handle ret=0 err=0
+cl-connect-ov-handle-reuse reuse=0
+cl-connect-ov-handle-end ended=1 ret=-1 err=10004
+cl-connect-ov-shrd-waits waits=1
+cl-connect-ov-shrd ret=-1 err=10057
+cl-connect-ov-shrd-end ended=0
+cl-connect-ov-shrd-then ended=1 ret=-1 err=10004
+cl-connect-ov-shwr-waits waits=1
+cl-connect-ov-shwr ret=-1 err=10057
+cl-connect-ov-shwr-end ended=0
+cl-connect-ov-shwr-then ended=1 ret=-1 err=10004
+cl-connect-ov-shboth-waits waits=1
+cl-connect-ov-shboth ret=-1 err=10057
+cl-connect-ov-shboth-end ended=0
+cl-connect-ov-shboth-then ended=1 ret=-1 err=10004
+cl-connectfar-ov-close-waits waits=1
+cl-connectfar-ov-close ret=0 err=0
+cl-connectfar-ov-close-reuse reuse=0
+cl-connectfar-ov-close-end ended=1 ret=-1 err=10038
+cl-connectfar-ov-handle-waits waits=1
+cl-connectfar-ov-handle ret=0 err=0
+cl-connectfar-ov-handle-reuse reuse=0
+cl-connectfar-ov-handle-end ended=1 ret=-1 err=10004
+cl-connectfar-ov-shrd-waits waits=1
+cl-connectfar-ov-shrd ret=-1 err=10057
+cl-connectfar-ov-shrd-end ended=0
+cl-connectfar-ov-shrd-then ended=1 ret=-1 err=10004
+cl-connectfar-ov-shwr-waits waits=1
+cl-connectfar-ov-shwr ret=-1 err=10057
+cl-connectfar-ov-shwr-end ended=0
+cl-connectfar-ov-shwr-then ended=1 ret=-1 err=10004
+cl-connectfar-ov-shboth-waits waits=1
+cl-connectfar-ov-shboth ret=-1 err=10057
+cl-connectfar-ov-shboth-end ended=0
+cl-connectfar-ov-shboth-then ended=1 ret=-1 err=10004
+cl-send-ov-close-fill ret=33554432 err=0
+cl-send-ov-close-waits waits=1
+cl-send-ov-close ret=0 err=0
+cl-send-ov-close-reuse reuse=0
+cl-send-ov-close-end ended=1 ret=-1 err=10053
+cl-send-ov-handle-fill ret=33554432 err=0
+cl-send-ov-handle-waits waits=1
+cl-send-ov-handle ret=0 err=0
+cl-send-ov-handle-reuse reuse=0
+cl-send-ov-handle-end ended=1 ret=-1 err=10053
+cl-send-ov-shrd-fill ret=33554432 err=0
+cl-send-ov-shrd-waits waits=1
+cl-send-ov-shrd ret=0 err=0
+cl-send-ov-shrd-end ended=0
+cl-send-ov-shrd-then ended=1 ret=-1 err=10004
+cl-send-ov-shwr-fill ret=33554432 err=0
+cl-send-ov-shwr-waits waits=1
+cl-send-ov-shwr ret=0 err=0
+cl-send-ov-shwr-end ended=0
+cl-send-ov-shwr-then ended=1 ret=-1 err=10004
+cl-send-ov-shboth-fill ret=33554432 err=0
+cl-send-ov-shboth-waits waits=1
+cl-send-ov-shboth ret=0 err=0
+cl-send-ov-shboth-end ended=0
+cl-send-ov-shboth-then ended=1 ret=-1 err=10004
+cl-select-ov-close-waits waits=1
+cl-select-ov-close ret=0 err=0
+cl-select-ov-close-reuse reuse=0
+cl-select-ov-close-end ended=1 ret=1 err=0 fds=1 same=1
+cl-select-ov-handle-waits waits=1
+cl-select-ov-handle ret=0 err=0
+cl-select-ov-handle-reuse reuse=0
+cl-select-ov-handle-end ended=1 ret=1 err=0 fds=1 same=1
+cl-select-ov-shrd-waits waits=1
+cl-select-ov-shrd ret=0 err=0
+cl-select-ov-shrd-end ended=0
+cl-select-ov-shrd-then ended=1 ret=-1 err=10004 fds=1 same=1
+cl-select-ov-shwr-waits waits=1
+cl-select-ov-shwr ret=0 err=0
+cl-select-ov-shwr-end ended=0
+cl-select-ov-shwr-then ended=1 ret=-1 err=10004 fds=1 same=1
+cl-select-ov-shboth-waits waits=1
+cl-select-ov-shboth ret=0 err=0
+cl-select-ov-shboth-end ended=0
+cl-select-ov-shboth-then ended=1 ret=-1 err=10004 fds=1 same=1
+cl-wsapoll-ov-close-waits waits=1
+cl-wsapoll-ov-close ret=0 err=0
+cl-wsapoll-ov-close-reuse reuse=0
+cl-wsapoll-ov-close-end ended=1 ret=1 err=0 revents=0x4
+cl-wsapoll-ov-handle-waits waits=1
+cl-wsapoll-ov-handle ret=0 err=0
+cl-wsapoll-ov-handle-reuse reuse=0
+cl-wsapoll-ov-handle-end ended=1 ret=1 err=0 revents=0x4
+cl-wsapoll-ov-shrd-waits waits=1
+cl-wsapoll-ov-shrd ret=0 err=0
+cl-wsapoll-ov-shrd-end ended=0
+cl-wsapoll-ov-shrd-then ended=1 ret=-1 err=10004 revents=0
+cl-wsapoll-ov-shwr-waits waits=1
+cl-wsapoll-ov-shwr ret=0 err=0
+cl-wsapoll-ov-shwr-end ended=0
+cl-wsapoll-ov-shwr-then ended=1 ret=-1 err=10004 revents=0
+cl-wsapoll-ov-shboth-waits waits=1
+cl-wsapoll-ov-shboth ret=0 err=0
+cl-wsapoll-ov-shboth-end ended=0
+cl-wsapoll-ov-shboth-then ended=1 ret=-1 err=10004 revents=0
+cl-wsarecvfrom-ov-close-waits waits=1
+cl-wsarecvfrom-ov-close ret=0 err=0
+cl-wsarecvfrom-ov-close-reuse reuse=0
+cl-wsarecvfrom-ov-close-end ended=1 ret=-1 err=10004 n=57005 fromlen=16 buf=0
+cl-wsarecvfrom-ov-handle-waits waits=1
+cl-wsarecvfrom-ov-handle ret=0 err=0
+cl-wsarecvfrom-ov-handle-reuse reuse=0
+cl-wsarecvfrom-ov-handle-end ended=1 ret=-1 err=10004 n=57005 fromlen=16 buf=0
+cl-wsarecvfrom-ov-shrd-waits waits=1
+cl-wsarecvfrom-ov-shrd ret=0 err=0
+cl-wsarecvfrom-ov-shrd-end ended=0
+cl-wsarecvfrom-ov-shrd-then ended=1 ret=-1 err=10004 n=57005 fromlen=16 buf=0
+cl-wsarecvfrom-ov-shwr-waits waits=1
+cl-wsarecvfrom-ov-shwr ret=0 err=0
+cl-wsarecvfrom-ov-shwr-end ended=0
+cl-wsarecvfrom-ov-shwr-then ended=1 ret=-1 err=10004 n=57005 fromlen=16 buf=0
+cl-wsarecvfrom-ov-shboth-waits waits=1
+cl-wsarecvfrom-ov-shboth ret=0 err=0
+cl-wsarecvfrom-ov-shboth-end ended=0
+cl-wsarecvfrom-ov-shboth-then ended=1 ret=-1 err=10004 n=57005 fromlen=16 buf=0
+cl-recv-sync-handle-waits waits=1
+cl-recv-sync-handle waits=1
+cl-recv-sync-handle-end ended=0
+cl-recv-sync-handle-then ended=0
+cl-wsarecv-sync-handle-waits waits=1
+cl-wsarecv-sync-handle waits=1
+cl-wsarecv-sync-handle-end ended=0
+cl-wsarecv-sync-handle-then ended=0
+cl-readfile-sync-handle-waits waits=1
+cl-readfile-sync-handle waits=1
+cl-readfile-sync-handle-end ended=0
+cl-readfile-sync-handle-then ended=0
+cl-recvfrom-sync-handle-waits waits=1
+cl-recvfrom-sync-handle waits=1
+cl-recvfrom-sync-handle-end ended=0
+cl-recvfrom-sync-handle-then ended=0
+cl-recvfromtcp-sync-handle-waits waits=1
+cl-recvfromtcp-sync-handle waits=1
+cl-recvfromtcp-sync-handle-end ended=0
+cl-recvfromtcp-sync-handle-then ended=0
+cl-recvudp-sync-handle-waits waits=1
+cl-recvudp-sync-handle waits=1
+cl-recvudp-sync-handle-end ended=0
+cl-recvudp-sync-handle-then ended=0
+cl-accept-sync-handle-waits waits=1
+cl-accept-sync-handle waits=1
+cl-accept-sync-handle-end ended=0
+cl-accept-sync-handle-then ended=0
+cl-connect-sync-handle-waits waits=1
+cl-connect-sync-handle waits=1
+cl-connect-sync-handle-end ended=1 ret=-1 err=10061
+cl-connectfar-sync-handle-waits waits=1
+cl-connectfar-sync-handle waits=1
+cl-connectfar-sync-handle-end ended=0
+cl-connectfar-sync-handle-then ended=0
+cl-send-sync-handle-fill ret=33554432 err=0
+cl-send-sync-handle-waits waits=1
+cl-send-sync-handle waits=1
+cl-send-sync-handle-end ended=0
+cl-send-sync-handle-then ended=0
+cl-select-sync-handle-waits waits=1
+cl-select-sync-handle waits=1
+cl-select-sync-handle-end ended=0
+cl-select-sync-handle-then ended=0
+cl-wsapoll-sync-handle-waits waits=1
+cl-wsapoll-sync-handle waits=1
+cl-wsapoll-sync-handle-end ended=0
+cl-wsapoll-sync-handle-then ended=0
+cl-wsarecvfrom-sync-handle-waits waits=1
+cl-wsarecvfrom-sync-handle waits=1
+cl-wsarecvfrom-sync-handle-end ended=0
+cl-wsarecvfrom-sync-handle-then ended=0
+cl-done

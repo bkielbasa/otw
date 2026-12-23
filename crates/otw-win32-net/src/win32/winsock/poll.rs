@@ -118,16 +118,49 @@ fn look(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], count: usi
 
 /// WSAPoll(fds, count, timeout): looked at until one is ready or the time
 /// is up, the thread off the CPU meanwhile where it can be (the call made
-/// again when it next runs), as `select` waits.
+/// again when it next runs), as `select` waits. CancelIoEx(s, NULL) of
+/// one of its sockets ends it with WSAEINTR, closesocket with POLLNVAL
+/// for that one, counted (`blocking`, `cl-wsapoll-ov-*`, #1715).
 pub(super) fn poll(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], count: usize) -> ApiOutcome {
+    let outcome = poll_wait(ctx, memory, args, count);
+    super::blocking::leave(ctx, memory);
+    outcome
+}
+
+/// A WSAPoll ended by `end` (`cl-wsapoll-ov-close-end`: 1, revents
+/// POLLNVAL; `-shrd-then`, CancelIoEx: WSAEINTR, revents 0). The others
+/// are looked at as ever (Windows was seen with the one socket only).
+fn ended(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], count: usize, end: super::blocking::End) -> ApiOutcome {
+    let mut shared = ctx.shared.borrow_mut();
+    let super::blocking::End::Closed { socket: closed, .. } = end else {
+        return fail(shared.ext.get_mut::<WinSockState>(), WSAEINTR, count);
+    };
+    let mut ready = 0;
+    for (revents_at, fd, events) in read_fds(memory, args[0], args[1]) {
+        let r = if fd == u64::from(closed) { POLLNVAL } else { look_at(&mut shared, fd, events) };
+        if fd == u64::from(closed) || !matches!(r, 0 | POLLNVAL) {
+            ready += 1;
+        }
+        let _ = memory.write_bytes(revents_at, &r.to_le_bytes());
+    }
+    ok(shared.ext.get_mut::<WinSockState>(), ready, count)
+}
+
+fn poll_wait(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], count: usize) -> ApiOutcome {
     let thread = memory.current_thread();
     let timeout = args[2] as i32;
     let deadline = match ctx.shared.borrow_mut().ext.get_mut::<WinSockState>().selects.remove(&thread) {
+        Some(super::select::PendingSelect { ended: Some(end), .. }) => return ended(ctx, memory, args, count, end),
         Some(pending) => pending.deadline,
         None if timeout < 0 => None,
         None => Some(Instant::now() + Duration::from_millis(timeout as u64)),
     };
     loop {
+        // (Before the sockets are looked at again: one closed may be a new
+        // socket by now, #1715.)
+        if let Some(end) = super::blocking::cancelled(ctx, memory) {
+            return ended(ctx, memory, args, count, end);
+        }
         let expired = deadline.is_some_and(|deadline| Instant::now() >= deadline);
         if let Some(outcome) = look(ctx, memory, args, count, expired) {
             return outcome;
@@ -136,6 +169,11 @@ pub(super) fn poll(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32],
             let sockets = read_fds(memory, args[0], args[1]).into_iter().filter_map(|(_, fd, events)| u32::try_from(fd).ok().map(|fd| (fd, events))).collect();
             ctx.shared.borrow_mut().ext.get_mut::<WinSockState>().selects.insert(thread, super::select::PendingSelect::poll(deadline, sockets));
             return ApiOutcome::new(0, count);
+        }
+        for (_, fd, _) in read_fds(memory, args[0], args[1]) {
+            if let Ok(fd) = u32::try_from(fd) {
+                super::blocking::enter(ctx, memory, fd);
+            }
         }
         if crate::win32::sync::run_ready_threads(ctx, memory) {
             continue;

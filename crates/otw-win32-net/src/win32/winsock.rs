@@ -725,6 +725,11 @@ pub fn dispatch(
         None => None,
     };
     let args = from_info.as_deref().unwrap_or(args);
+    // closesocket: the calls blocked in the socket end, or it waits for
+    // them (`blocking`, #1715).
+    if name == "closesocket" {
+        blocking::closing(ctx, memory, args[0]);
+    }
     // A socket another process has too: its non-blocking mode is theirs
     // as well (`share1551 inherit-changed`).
     let socket = file_handle::SOCKET_FIRST.contains(&name.as_str()).then(|| args[0]);
@@ -800,6 +805,10 @@ fn connect_waiting(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32],
 fn connect_wait(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], count: usize) -> ApiOutcome {
     let started = Instant::now();
     loop {
+        // (Closed: its value may be a new socket's by now, #1715.)
+        if let Some(end) = blocking::cancelled(ctx, memory) {
+            return fail(&mut ctx.shared.borrow_mut().ext.get_mut::<WinSockState>(), blocking::error(end, "connect"), count);
+        }
         {
             let mut shared = ctx.shared.borrow_mut();
             let Some(entry) = shared.ext.get_mut::<WinSockState>().sockets.get_mut(&args[0]) else {
@@ -818,7 +827,7 @@ fn connect_wait(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], co
                 return fail(shared.ext.get_mut::<WinSockState>(), WSAETIMEDOUT, count);
             }
         }
-        if memory.stopping() || blocking::cancelled(ctx, memory) {
+        if memory.stopping() {
             return fail(&mut ctx.shared.borrow_mut().ext.get_mut::<WinSockState>(), WSAEINTR, count);
         }
         if crate::win32::sync::run_ready_threads(ctx, memory) {
@@ -861,6 +870,11 @@ fn waiting_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
 fn waiting(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32], count: usize) -> ApiOutcome {
     let started = Instant::now();
     loop {
+        // (Before the socket is looked at again: closed, its value may be
+        // a new socket's, #1715.)
+        if let Some(end) = blocking::cancelled(ctx, memory) {
+            return fail(&mut ctx.shared.borrow_mut().ext.get_mut::<WinSockState>(), blocking::error(end, name), count);
+        }
         let (blocking, timeout) = match ctx.shared.borrow().ext.get::<WinSockState>().sockets.get(&args[0]) {
             Some(entry) => {
                 set_system_nonblocking(entry, true);
@@ -884,7 +898,7 @@ fn waiting(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u
             return fail(&mut ctx.shared.borrow_mut().ext.get_mut::<WinSockState>(), WSAETIMEDOUT, count);
         }
         blocking::enter(ctx, memory, args[0]);
-        if memory.stopping() || blocking::cancelled(ctx, memory) {
+        if memory.stopping() {
             return fail(&mut ctx.shared.borrow_mut().ext.get_mut::<WinSockState>(), WSAEINTR, count);
         }
         if crate::win32::sync::run_ready_threads(ctx, memory) {

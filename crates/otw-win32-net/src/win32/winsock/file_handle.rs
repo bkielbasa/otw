@@ -257,9 +257,12 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
         "ReadFile" | "WriteFile" => Some(read_write(ctx, memory, name == "ReadFile", socket, synchronous, [arg(1), arg(2), arg(3), arg(4)].map(|a| a as u32))),
         "GetFileType" => ok(FILE_TYPE_PIPE, 1),
         "CloseHandle" => {
+            // (Its blocked calls end as CloseHandle's do, `blocking`, #1715.)
+            super::blocking::closing_handle(ctx, true);
             if close(ctx, memory, handle).is_none() {
                 super::dispatch(ctx, memory, &ImportName::ByName("closesocket".into()), &[handle]);
             }
+            super::blocking::closing_handle(ctx, false);
             // Its value closed: WinSock's record of it stays, so that
             // closesocket of it answers 0 once (`sync-closesocket-after`).
             if !ctx.shared.borrow().stand_ins.contains_key(&handle) {

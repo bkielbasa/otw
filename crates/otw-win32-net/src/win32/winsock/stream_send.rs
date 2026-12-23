@@ -381,6 +381,17 @@ fn wait_room(ctx: &ApiContext, memory: &mut dyn GuestMemory, socket: u32) -> Wai
 fn waiting_room(ctx: &ApiContext, memory: &mut dyn GuestMemory, socket: u32) -> Waited {
     let started = Instant::now();
     loop {
+        // (Looked at first: closed, its value may be a new socket's, #1715.)
+        match super::blocking::cancelled(ctx, memory) {
+            Some(super::blocking::End::Cancelled) => {
+                if let Some(entry) = ctx.shared.borrow_mut().ext.get_mut::<WinSockState>().entry(socket) {
+                    entry.unsent.force = true;
+                }
+                return Waited::Cancelled;
+            }
+            Some(end) => return Waited::Failed(super::blocking::error(end, "send")),
+            None => {}
+        }
         {
             let mut shared = ctx.shared.borrow_mut();
             let Some(entry) = shared.ext.get_mut::<WinSockState>().entry(socket) else {
@@ -393,12 +404,6 @@ fn waiting_room(ctx: &ApiContext, memory: &mut dyn GuestMemory, socket: u32) -> 
                 entry.unsent.force = true;
                 return Waited::TimedOut;
             }
-        }
-        if super::blocking::cancelled(ctx, memory) {
-            if let Some(entry) = ctx.shared.borrow_mut().ext.get_mut::<WinSockState>().entry(socket) {
-                entry.unsent.force = true;
-            }
-            return Waited::Cancelled;
         }
         if memory.stopping() {
             return Waited::Failed(WSAEINTR);
