@@ -1,0 +1,358 @@
+# scripts/windows-oracle/dpi23.c, run 51410963156, Windows Server 2025 x64 (Server 2022 the same but for its taskbar's work area); see notes/dpi23.md
+## plain
+[start]
+GetDpiForSystem 96
+LOGPIXELSX 96 LOGPIXELSY 96
+HORZRES 1024 VERTRES 768 DESKTOPHORZRES 1024 DESKTOPVERTRES 768
+IsProcessDPIAware 0
+GetProcessDpiAwareness hr 00000000 value 0
+thread context -1 awareness 0 dpi 96
+window context -1 awareness 0 GetDpiForWindow 96
+GetDialogBaseUnits 00100008
+DEFAULT_GUI_FONT -11 MS Shell Dlg
+SYSTEM_FONT 16 System
+SYSTEM_FONT tmHeight 16 tmAveCharWidth 7
+SPI_GETNONCLIENTMETRICS caption 22 message font -12
+SM_CYCAPTION 23 SM_CXVSCROLL 17 SM_CXICON 32 SM_CXSMICON 16
+[dpi 96]
+metrics 1024 768 17 17 23 1 1 3 3 17 17 32 32 32 32 20 1024 697 0 1 17 17 0 0 0 0 0 0 136 39 36 22 4 4 136 39 4 4 75 75 0 0 0 5 0 2 2 160 28 16 16 23 22 22 19 19 8 160 28 1044 788 1040 736 3 0 0 0 0 4 4 0 15 15 0 0 1 0 0 1024 768 1 1 1 1 1 4 0 0 0 0 0 0 4 8060 0 0 0 0 0 0
+ncm border 1 scroll 17 17 caption 36 22 small 22 22 menu 19 19 padded 4
+  caption -12 0 400 Segoe UI
+  small -12 0 400 Segoe UI
+  menu -12 0 400 Segoe UI
+  status -12 0 400 Segoe UI
+  message -12 0 400 Segoe UI
+icon spacing 75 75 wrap 1
+  icon -12 0 400 Segoe UI
+  icontitle -12 0 400 Segoe UI
+adjust 00cf0000 menu 1 -> 1 -8 -51 108 108
+adjust 80c80080 menu 0 -> 1 -8 -31 108 108
+adjust 80800000 menu 0 -> 1 -1 -1 101 101
+adjust 00ff0000 menu 0 -> 1 -8 -31 108 108
+[dpi 120]
+metrics 1024 768 21 21 29 1 1 3 3 21 21 40 40 32 32 25 1024 697 0 1 21 21 0 0 0 0 0 0 166 47 46 28 4 4 166 47 4 4 94 94 0 0 0 5 0 2 2 160 28 20 20 29 28 28 24 24 8 160 28 1044 788 1040 736 3 0 0 0 0 4 4 0 19 19 0 0 1 0 0 1024 768 1 1 1 1 1 4 0 0 0 0 0 0 5 8060 0 0 0 0 0 0
+ncm border 1 scroll 21 21 caption 46 28 small 28 28 menu 24 24 padded 5
+  caption -15 0 400 Segoe UI
+  small -15 0 400 Segoe UI
+  menu -15 0 400 Segoe UI
+  status -15 0 400 Segoe UI
+  message -15 0 400 Segoe UI
+icon spacing 94 94 wrap 1
+  icon -15 0 400 Segoe UI
+  icontitle -15 0 400 Segoe UI
+adjust 00cf0000 menu 1 -> 1 -9 -63 109 109
+adjust 80c80080 menu 0 -> 1 -9 -38 109 109
+adjust 80800000 menu 0 -> 1 -1 -1 101 101
+adjust 00ff0000 menu 0 -> 1 -9 -38 109 109
+[dpi 144]
+metrics 1024 768 26 26 34 1 1 3 3 26 26 48 48 48 48 30 1024 697 0 1 26 26 0 0 0 0 0 0 198 56 54 33 5 5 198 56 4 4 113 113 0 0 0 5 0 2 2 160 28 24 24 34 33 33 29 29 8 160 28 1044 788 1040 736 3 0 0 0 0 4 4 0 25 25 0 0 1 0 0 1024 768 1 1 1 1 1 4 0 0 0 0 0 0 6 8060 0 0 0 0 0 0
+ncm border 2 scroll 26 26 caption 54 33 small 33 33 menu 29 29 padded 6
+  caption -18 0 400 Segoe UI
+  small -18 0 400 Segoe UI
+  menu -18 0 400 Segoe UI
+  status -18 0 400 Segoe UI
+  message -18 0 400 Segoe UI
+icon spacing 113 113 wrap 1
+  icon -18 0 400 Segoe UI
+  icontitle -18 0 400 Segoe UI
+adjust 00cf0000 menu 1 -> 1 -11 -75 111 111
+adjust 80c80080 menu 0 -> 1 -11 -45 111 111
+adjust 80800000 menu 0 -> 1 -1 -1 101 101
+adjust 00ff0000 menu 0 -> 1 -11 -45 111 111
+[dpi 168]
+metrics 1024 768 30 30 40 1 1 3 3 30 30 56 56 48 48 34 1024 697 0 1 30 30 0 0 0 0 0 0 232 64 64 39 5 5 232 64 4 4 131 131 0 0 0 5 0 2 2 160 28 28 28 40 39 39 33 33 8 160 28 1044 788 1040 736 3 0 0 0 0 4 4 0 29 29 0 0 1 0 0 1024 768 1 1 1 1 1 4 0 0 0 0 0 0 7 8060 0 0 0 0 0 0
+ncm border 2 scroll 30 30 caption 64 39 small 39 39 menu 33 33 padded 7
+  caption -21 0 400 Segoe UI
+  small -21 0 400 Segoe UI
+  menu -21 0 400 Segoe UI
+  status -21 0 400 Segoe UI
+  message -21 0 400 Segoe UI
+icon spacing 131 131 wrap 1
+  icon -21 0 400 Segoe UI
+  icontitle -21 0 400 Segoe UI
+adjust 00cf0000 menu 1 -> 1 -12 -86 112 112
+adjust 80c80080 menu 0 -> 1 -12 -52 112 112
+adjust 80800000 menu 0 -> 1 -1 -1 101 101
+adjust 00ff0000 menu 0 -> 1 -12 -52 112 112
+[dpi 192]
+metrics 1024 768 34 34 45 1 1 3 3 34 34 64 64 64 64 39 1024 697 0 1 34 34 0 0 0 0 0 0 258 71 72 44 5 5 258 71 4 4 150 150 0 0 0 5 0 2 2 160 28 32 32 45 44 44 38 38 8 160 28 1044 788 1040 736 3 0 0 0 0 4 4 0 31 31 0 0 1 0 0 1024 768 1 1 1 1 1 4 0 0 0 0 0 0 8 8060 0 0 0 0 0 0
+ncm border 2 scroll 34 34 caption 72 44 small 44 44 menu 38 38 padded 8
+  caption -24 0 400 Segoe UI
+  small -24 0 400 Segoe UI
+  menu -24 0 400 Segoe UI
+  status -24 0 400 Segoe UI
+  message -24 0 400 Segoe UI
+icon spacing 150 150 wrap 1
+  icon -24 0 400 Segoe UI
+  icontitle -24 0 400 Segoe UI
+adjust 00cf0000 menu 1 -> 1 -13 -97 113 113
+adjust 80c80080 menu 0 -> 1 -13 -58 113 113
+adjust 80800000 menu 0 -> 1 -1 -1 101 101
+adjust 00ff0000 menu 0 -> 1 -13 -58 113 113
+[dpi 240]
+metrics 1024 768 43 43 56 1 1 3 3 43 43 80 80 64 64 49 1024 697 0 1 43 43 0 0 0 0 0 0 324 88 91 55 6 6 324 88 4 4 188 188 0 0 0 5 0 2 2 160 28 40 40 56 55 55 48 48 8 160 28 1044 788 1040 736 3 0 0 0 0 4 4 0 41 41 0 0 1 0 0 1024 768 1 1 1 1 1 4 0 0 0 0 0 0 10 8060 0 0 0 0 0 0
+ncm border 3 scroll 43 43 caption 91 55 small 55 55 menu 48 48 padded 10
+  caption -30 0 400 Segoe UI
+  small -30 0 400 Segoe UI
+  menu -30 0 400 Segoe UI
+  status -30 0 400 Segoe UI
+  message -30 0 400 Segoe UI
+icon spacing 188 188 wrap 1
+  icon -30 0 400 Segoe UI
+  icontitle -30 0 400 Segoe UI
+adjust 00cf0000 menu 1 -> 1 -16 -121 116 116
+adjust 80c80080 menu 0 -> 1 -16 -72 116 116
+adjust 80800000 menu 0 -> 1 -1 -1 101 101
+adjust 00ff0000 menu 0 -> 1 -16 -72 116 116
+[contexts]
+context -1 valid 1 awareness 0 dpi 96
+context -2 valid 1 awareness 1 dpi 96
+context -3 valid 1 awareness 2 dpi 0
+context -4 valid 1 awareness 2 dpi 0
+context -5 valid 1 awareness 0 dpi 96
+## aware
+[start]
+IsProcessDPIAware 0
+GetProcessDpiAwareness hr 00000000 value 0
+thread context -1 awareness 0 dpi 96
+window context -1 awareness 0 GetDpiForWindow 96
+SetProcessDPIAware -> 1 error 0
+[after aware]
+IsProcessDPIAware 1
+GetProcessDpiAwareness hr 00000000 value 1
+thread context -2 awareness 1 dpi 96
+window context -2 awareness 1 GetDpiForWindow 96
+SetProcessDpiAwarenessContext(-4) -> 0 error 5
+[after ctx4]
+IsProcessDPIAware 1
+GetProcessDpiAwareness hr 00000000 value 1
+thread context -2 awareness 1 dpi 96
+window context -2 awareness 1 GetDpiForWindow 96
+SetProcessDpiAwareness(2) -> 80070005
+[after sh2]
+IsProcessDPIAware 1
+GetProcessDpiAwareness hr 00000000 value 1
+thread context -2 awareness 1 dpi 96
+window context -2 awareness 1 GetDpiForWindow 96
+SetProcessDPIAware -> 1 error 0
+[after aware]
+IsProcessDPIAware 1
+GetProcessDpiAwareness hr 00000000 value 1
+thread context -2 awareness 1 dpi 96
+window context -2 awareness 1 GetDpiForWindow 96
+## ctx4
+[start]
+IsProcessDPIAware 0
+GetProcessDpiAwareness hr 00000000 value 0
+thread context -1 awareness 0 dpi 96
+window context -1 awareness 0 GetDpiForWindow 96
+SetProcessDpiAwarenessContext(-4) -> 1 error 0
+[after ctx4]
+IsProcessDPIAware 1
+GetProcessDpiAwareness hr 00000000 value 2
+thread context -4 awareness 2 dpi 0
+window context -4 awareness 2 GetDpiForWindow 96
+SetProcessDpiAwarenessContext(-2) -> 0 error 5
+[after ctx2]
+IsProcessDPIAware 1
+GetProcessDpiAwareness hr 00000000 value 2
+thread context -4 awareness 2 dpi 0
+window context -4 awareness 2 GetDpiForWindow 96
+SetProcessDPIAware -> 1 error 0
+[after aware]
+IsProcessDPIAware 1
+GetProcessDpiAwareness hr 00000000 value 2
+thread context -4 awareness 2 dpi 0
+window context -4 awareness 2 GetDpiForWindow 96
+SetThreadDpiAwarenessContext(-1) -> -4
+[after thread1]
+IsProcessDPIAware 0
+GetProcessDpiAwareness hr 00000000 value 0
+thread context -1 awareness 0 dpi 96
+window context -1 awareness 0 GetDpiForWindow 96
+SetThreadDpiAwarenessContext(-2) -> -1
+[after thread2]
+IsProcessDPIAware 1
+GetProcessDpiAwareness hr 00000000 value 1
+thread context -2 awareness 1 dpi 96
+window context -2 awareness 1 GetDpiForWindow 96
+SetThreadDpiAwarenessContext(-5) -> -2
+[after thread5]
+IsProcessDPIAware 0
+GetProcessDpiAwareness hr 00000000 value 0
+thread context -5 awareness 0 dpi 96
+window context -5 awareness 0 GetDpiForWindow 96
+## ctx2
+[start]
+IsProcessDPIAware 0
+GetProcessDpiAwareness hr 00000000 value 0
+thread context -1 awareness 0 dpi 96
+window context -1 awareness 0 GetDpiForWindow 96
+SetProcessDpiAwarenessContext(-2) -> 1 error 0
+[after ctx2]
+IsProcessDPIAware 1
+GetProcessDpiAwareness hr 00000000 value 1
+thread context -2 awareness 1 dpi 96
+window context -2 awareness 1 GetDpiForWindow 96
+SetProcessDpiAwarenessContext(-4) -> 0 error 5
+[after ctx4]
+IsProcessDPIAware 1
+GetProcessDpiAwareness hr 00000000 value 1
+thread context -2 awareness 1 dpi 96
+window context -2 awareness 1 GetDpiForWindow 96
+## ctx5
+[start]
+IsProcessDPIAware 0
+GetProcessDpiAwareness hr 00000000 value 0
+thread context -1 awareness 0 dpi 96
+window context -1 awareness 0 GetDpiForWindow 96
+SetProcessDpiAwarenessContext(-5) -> 1 error 0
+[after ctx5]
+IsProcessDPIAware 0
+GetProcessDpiAwareness hr 00000000 value 0
+thread context -5 awareness 0 dpi 96
+window context -5 awareness 0 GetDpiForWindow 96
+SetProcessDPIAware -> 1 error 0
+[after aware]
+IsProcessDPIAware 0
+GetProcessDpiAwareness hr 00000000 value 0
+thread context -5 awareness 0 dpi 96
+window context -5 awareness 0 GetDpiForWindow 96
+## ctx1
+[start]
+IsProcessDPIAware 0
+GetProcessDpiAwareness hr 00000000 value 0
+thread context -1 awareness 0 dpi 96
+window context -1 awareness 0 GetDpiForWindow 96
+SetProcessDpiAwarenessContext(-1) -> 1 error 0
+[after ctx1]
+IsProcessDPIAware 0
+GetProcessDpiAwareness hr 00000000 value 0
+thread context -1 awareness 0 dpi 96
+window context -1 awareness 0 GetDpiForWindow 96
+SetProcessDPIAware -> 1 error 0
+[after aware]
+IsProcessDPIAware 0
+GetProcessDpiAwareness hr 00000000 value 0
+thread context -1 awareness 0 dpi 96
+window context -1 awareness 0 GetDpiForWindow 96
+## sh1
+[start]
+IsProcessDPIAware 0
+GetProcessDpiAwareness hr 00000000 value 0
+thread context -1 awareness 0 dpi 96
+window context -1 awareness 0 GetDpiForWindow 96
+SetProcessDpiAwareness(1) -> 00000000
+[after sh1]
+IsProcessDPIAware 1
+GetProcessDpiAwareness hr 00000000 value 1
+thread context -2 awareness 1 dpi 96
+window context -2 awareness 1 GetDpiForWindow 96
+SetProcessDpiAwareness(2) -> 80070005
+[after sh2]
+IsProcessDPIAware 1
+GetProcessDpiAwareness hr 00000000 value 1
+thread context -2 awareness 1 dpi 96
+window context -2 awareness 1 GetDpiForWindow 96
+SetProcessDpiAwarenessContext(-4) -> 0 error 5
+[after ctx4]
+IsProcessDPIAware 1
+GetProcessDpiAwareness hr 00000000 value 1
+thread context -2 awareness 1 dpi 96
+window context -2 awareness 1 GetDpiForWindow 96
+## sh2
+[start]
+IsProcessDPIAware 0
+GetProcessDpiAwareness hr 00000000 value 0
+thread context -1 awareness 0 dpi 96
+window context -1 awareness 0 GetDpiForWindow 96
+SetProcessDpiAwareness(2) -> 00000000
+[after sh2]
+IsProcessDPIAware 1
+GetProcessDpiAwareness hr 00000000 value 2
+thread context -3 awareness 2 dpi 0
+window context -3 awareness 2 GetDpiForWindow 96
+SetProcessDPIAware -> 1 error 0
+[after aware]
+IsProcessDPIAware 1
+GetProcessDpiAwareness hr 00000000 value 2
+thread context -3 awareness 2 dpi 0
+window context -3 awareness 2 GetDpiForWindow 96
+## sh0
+[start]
+IsProcessDPIAware 0
+GetProcessDpiAwareness hr 00000000 value 0
+thread context -1 awareness 0 dpi 96
+window context -1 awareness 0 GetDpiForWindow 96
+SetProcessDpiAwareness(0) -> 00000000
+[after sh0]
+IsProcessDPIAware 0
+GetProcessDpiAwareness hr 00000000 value 0
+thread context -1 awareness 0 dpi 96
+window context -1 awareness 0 GetDpiForWindow 96
+SetProcessDPIAware -> 1 error 0
+[after aware]
+IsProcessDPIAware 0
+GetProcessDpiAwareness hr 00000000 value 0
+thread context -1 awareness 0 dpi 96
+window context -1 awareness 0 GetDpiForWindow 96
+## m-sys
+[start]
+IsProcessDPIAware 1
+GetProcessDpiAwareness hr 00000000 value 1
+thread context -2 awareness 1 dpi 96
+window context -2 awareness 1 GetDpiForWindow 96
+SetProcessDPIAware -> 1 error 0
+[after aware]
+IsProcessDPIAware 1
+GetProcessDpiAwareness hr 00000000 value 1
+thread context -2 awareness 1 dpi 96
+window context -2 awareness 1 GetDpiForWindow 96
+SetProcessDpiAwarenessContext(-4) -> 0 error 5
+[after ctx4]
+IsProcessDPIAware 1
+GetProcessDpiAwareness hr 00000000 value 1
+thread context -2 awareness 1 dpi 96
+window context -2 awareness 1 GetDpiForWindow 96
+SetProcessDpiAwareness(2) -> 80070005
+[after sh2]
+IsProcessDPIAware 1
+GetProcessDpiAwareness hr 00000000 value 1
+thread context -2 awareness 1 dpi 96
+window context -2 awareness 1 GetDpiForWindow 96
+## m-pm
+[start]
+IsProcessDPIAware 1
+GetProcessDpiAwareness hr 00000000 value 2
+thread context -3 awareness 2 dpi 0
+window context -3 awareness 2 GetDpiForWindow 96
+## m-pmv2
+[start]
+IsProcessDPIAware 1
+GetProcessDpiAwareness hr 00000000 value 2
+thread context -4 awareness 2 dpi 0
+window context -4 awareness 2 GetDpiForWindow 96
+SetProcessDpiAwarenessContext(-2) -> 0 error 5
+[after ctx2]
+IsProcessDPIAware 1
+GetProcessDpiAwareness hr 00000000 value 2
+thread context -4 awareness 2 dpi 0
+window context -4 awareness 2 GetDpiForWindow 96
+## m-both
+[start]
+IsProcessDPIAware 0
+GetProcessDpiAwareness hr 00000000 value 0
+thread context -1 awareness 0 dpi 96
+window context -1 awareness 0 GetDpiForWindow 96
+## m-false
+[start]
+IsProcessDPIAware 0
+GetProcessDpiAwareness hr 00000000 value 0
+thread context -1 awareness 0 dpi 96
+window context -1 awareness 0 GetDpiForWindow 96
+SetProcessDPIAware -> 1 error 0
+[after aware]
+IsProcessDPIAware 0
+GetProcessDpiAwareness hr 00000000 value 0
+thread context -1 awareness 0 dpi 96
+window context -1 awareness 0 GetDpiForWindow 96

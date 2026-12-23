@@ -146,7 +146,10 @@ impl ApiContext {
         shared.borrow_mut().large_address_aware = !image.main().is64 && image.main().large_address_aware();
         shared.borrow_mut().needs_nt = !image.main().is64 && unicode::needs_nt(image.main());
         shared.borrow_mut().supported_os = image.main().supported_os().into_iter().max();
-        shared.borrow_mut().uxtheme.themed = crate::kernel::resources::manifest(image.main()).is_some_and(|text| uxtheme::manifest_uses_common_controls_6(&text));
+        let manifest = crate::kernel::resources::manifest(image.main());
+        shared.borrow_mut().uxtheme.themed = manifest.as_deref().is_some_and(uxtheme::manifest_uses_common_controls_6);
+        // Its DPI awareness, as its manifest says (#23).
+        *shared.borrow_mut().gui.ext.get_mut::<crate::win32::dpi::ProcessDpi>() = crate::win32::dpi::ProcessDpi::from_manifest(manifest.as_deref());
         {
             // UAC virtualization: an old 32-bit program, unelevated, that
             // does not say what it needs (no requestedExecutionLevel).

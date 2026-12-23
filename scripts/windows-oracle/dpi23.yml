@@ -1,0 +1,61 @@
+# What a program is told about the screen's scale (#23): built x64 (and
+# with each manifest of dpi23-*.manifest), run on Server 2025 and 2022.
+name: dpi23
+on:
+  push:
+    branches: [ci-23]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: build
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT dpi23.c user32.lib gdi32.lib shcore.lib /Febin/dpi23.exe
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($m in @("sys", "pm", "pmv2", "both", "false")) {
+            cl /nologo /W3 /MT dpi23.c user32.lib gdi32.lib shcore.lib /Febin/dpi23-$m.exe /link /MANIFEST:EMBED /MANIFESTINPUT:dpi23-$m.manifest
+            if ($LASTEXITCODE) { exit 1 }
+          }
+      - name: run
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          $runs = @(
+            @("plain", "bin\dpi23.exe", ""),
+            @("aware", "bin\dpi23.exe", "aware ctx4 sh2 aware"),
+            @("ctx4", "bin\dpi23.exe", "ctx4 ctx2 aware thread1 thread2 thread5"),
+            @("ctx2", "bin\dpi23.exe", "ctx2 ctx4"),
+            @("ctx5", "bin\dpi23.exe", "ctx5 aware"),
+            @("ctx1", "bin\dpi23.exe", "ctx1 aware"),
+            @("sh1", "bin\dpi23.exe", "sh1 sh2 ctx4"),
+            @("sh2", "bin\dpi23.exe", "sh2 aware"),
+            @("sh0", "bin\dpi23.exe", "sh0 aware"),
+            @("m-sys", "bin\dpi23-sys.exe", "aware ctx4 sh2"),
+            @("m-pm", "bin\dpi23-pm.exe", "state"),
+            @("m-pmv2", "bin\dpi23-pmv2.exe", "ctx2"),
+            @("m-both", "bin\dpi23-both.exe", "state"),
+            @("m-false", "bin\dpi23-false.exe", "aware")
+          )
+          foreach ($r in $runs) {
+            $f = "out\dpi23-$($r[0]).txt"
+            cmd /c "$($r[1]) $($r[2]) > $f 2>&1"
+            "exit=$LASTEXITCODE" | Add-Content $f
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dpi23-${{ matrix.os }}
+          path: scripts/windows-oracle/out

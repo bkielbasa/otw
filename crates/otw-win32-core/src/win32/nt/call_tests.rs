@@ -438,6 +438,9 @@ fn a_thread_reports_the_dpi_awareness_context_it_set() {
     let (ctx, mut memory) = x64();
     let mut call = |name: &str, args: &[u64]| super::call(&ctx, &mut memory, name, args).unwrap().wide.unwrap();
     let context = |value: u64| value as u32 as i32;
+    // (WPF's manifest makes the process per monitor v2, #23.)
+    assert_eq!(context(call("GetThreadDpiAwarenessContext", &[])), -1, "the process's: unaware");
+    assert_eq!(call("SetProcessDpiAwarenessContext", &[-4i64 as u64]), 1);
     assert_eq!(context(call("GetThreadDpiAwarenessContext", &[])), -4, "the process's: per monitor v2");
     assert_eq!(context(call("SetThreadDpiAwarenessContext", &[-1i64 as u64])), -4, "the previous one");
     assert_eq!(context(call("GetThreadDpiAwarenessContext", &[])), -1);

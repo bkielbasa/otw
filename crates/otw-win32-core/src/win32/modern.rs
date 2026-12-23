@@ -717,10 +717,16 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             call(ctx, memory, "ADVAPI32.dll", "RegCloseKey", &[key]);
             ok(status)
         }
-        // SystemParametersInfoForDpi(action, parameter, data, flags, dpi):
-        // the metrics are the same at every DPI here (Qt 6 reads its
-        // fonts with it).
-        "SystemParametersInfoForDpi" => ok(call(ctx, memory, "USER32.dll", "SystemParametersInfoW", &args[..4])),
+        // SystemParametersInfoForDpi(action, parameter, data, flags, dpi)
+        // (Qt 6 reads its fonts with it): the metrics and fonts at `dpi`
+        // (#23); at the process's own, what SystemParametersInfoW says.
+        "SystemParametersInfoForDpi" => {
+            let own = crate::win32::dpi::process(&ctx.shared.borrow().gui).dpi();
+            match args[0] {
+                0x29 | 0x2D | 0x1F if args[4] != own && args[4] != 0 => ok(crate::win32::user::spi_for_dpi_w(memory, args[0], args[2], args[4])),
+                _ => ok(call(ctx, memory, "USER32.dll", "SystemParametersInfoW", &args[..4])),
+            }
+        }
         // SetCoalescableTimer(window, id, elapse, procedure, tolerance): a
         // timer as SetTimer makes (Qt 6's timers; none fired before).
         "SetCoalescableTimer" => ok(call(ctx, memory, "USER32.dll", "SetTimer", &args[..4])),

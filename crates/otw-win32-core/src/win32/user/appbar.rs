@@ -70,7 +70,7 @@ pub struct AppBar {
 /// OTW's taskbar: the screen's bottom `TASKBAR_HEIGHT`, an app bar at
 /// the bottom before every other.
 pub fn taskbar_rect(screen: (i32, i32)) -> Rect {
-    Rect::new(0, screen.1 - TASKBAR_HEIGHT, screen.0, screen.1)
+    Rect::new(0, screen.1 - taskbar_height(), screen.0, screen.1)
 }
 
 /// `rect`'s side facing a bar at `edge` occupying `bar` moved off it.

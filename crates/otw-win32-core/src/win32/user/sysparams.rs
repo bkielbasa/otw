@@ -100,7 +100,7 @@ pub struct KeptParameters {
 pub fn work_area(gui: &GuiState) -> Rect {
     gui.ext.find::<KeptParameters>().and_then(|kept| kept.work_area).unwrap_or_else(|| {
         let (sw, sh) = gui.screen;
-        Rect::new(0, 0, sw, sh - TASKBAR_HEIGHT)
+        Rect::new(0, 0, sw, sh - taskbar_height())
     })
 }
 
@@ -315,25 +315,88 @@ pub fn nonclient_metrics(gui: &GuiState) -> Vec<u8> {
     if let Some(kept) = gui.ext.find::<KeptParameters>().and_then(|kept| kept.nonclient.clone()) {
         return kept;
     }
-    let own = FrameMetrics::default();
+    nonclient_metrics_at(crate::win32::dpi::process(gui).dpi())
+}
+
+/// Windows' own NONCLIENTMETRICSA at `dpi` (#23; dpi23.c: every size and
+/// font height scaled, the caption's buttons 1.65 times as wide as high:
+/// at 144 border 2, scroll 26 x 26, caption 54 x 33, small 33 x 33, menu
+/// 29 x 29, padded 6, Segoe UI -18).
+pub fn nonclient_metrics_at(dpi: u32) -> Vec<u8> {
+    let own = FrameMetrics::at_dpi(dpi);
+    let font = scaled_logfont(&system_logfont(), dpi);
     let mut metrics = Vec::with_capacity(344);
     metrics.extend_from_slice(&344u32.to_le_bytes());
     for value in [own.border, own.scroll.0, own.scroll.1, own.caption_button.0, own.caption_button.1] {
         metrics.extend_from_slice(&value.to_le_bytes());
     }
-    metrics.extend(system_logfont());
-    for value in [SMALL_CAPTION_BUTTON.0, own.small_height] {
+    metrics.extend(font.iter().copied());
+    for value in [crate::win32::dpi::scale(SMALL_CAPTION_BUTTON.0, dpi), own.small_height] {
         metrics.extend_from_slice(&value.to_le_bytes());
     }
-    metrics.extend(system_logfont());
+    metrics.extend(font.iter().copied());
     for value in [own.menu_button.0, own.menu_button.1] {
         metrics.extend_from_slice(&value.to_le_bytes());
     }
     for _ in 0..3 {
-        metrics.extend(system_logfont());
+        metrics.extend(font.iter().copied());
     }
     metrics.extend_from_slice(&own.padded.to_le_bytes());
     metrics
+}
+
+/// SystemParametersInfoForDpi's SPI_GETNONCLIENTMETRICS (0x29),
+/// SPI_GETICONMETRICS (0x2D) and SPI_GETICONTITLELOGFONT (0x1F) at a DPI
+/// not the process's: Windows' own there (#23, dpi23.c), in the wide
+/// structures at `data` (NONCLIENTMETRICSW of 504 or 500 bytes,
+/// ICONMETRICSW of 108, as their cbSize says).
+pub fn spi_for_dpi_w(memory: &mut dyn GuestMemory, action: u32, data: u32, dpi: u32) -> u32 {
+    fn wide_logfont(ansi: &[u8]) -> Vec<u8> {
+        let mut wide = ansi[..28].to_vec();
+        for &b in &ansi[28..60] {
+            wide.extend_from_slice(&u16::from(b).to_le_bytes());
+        }
+        wide
+    }
+    if data == 0 {
+        return 0;
+    }
+    let size = memory.read_u32(data).unwrap_or(0);
+    let bytes = match action {
+        0x29 => {
+            if size != 504 && size != 500 {
+                return 0;
+            }
+            let ansi = nonclient_metrics_at(dpi);
+            let mut wide = size.to_le_bytes().to_vec();
+            wide.extend_from_slice(&ansi[4..24]);
+            wide.extend(wide_logfont(&ansi[24..84]));
+            wide.extend_from_slice(&ansi[84..92]);
+            wide.extend(wide_logfont(&ansi[92..152]));
+            wide.extend_from_slice(&ansi[152..160]);
+            for at in [160, 220, 280] {
+                wide.extend(wide_logfont(&ansi[at..at + 60]));
+            }
+            if size == 504 {
+                wide.extend_from_slice(&ansi[340..344]);
+            }
+            wide
+        }
+        0x2D => {
+            if size != 108 {
+                return 0;
+            }
+            let icons = IconMetrics::at_dpi(dpi);
+            let mut wide = Vec::with_capacity(108);
+            for number in [108, icons.spacing.0, icons.spacing.1, i32::from(icons.wrap)] {
+                wide.extend_from_slice(&number.to_le_bytes());
+            }
+            wide.extend(wide_logfont(&icons.font));
+            wide
+        }
+        _ => wide_logfont(&IconMetrics::at_dpi(dpi).font),
+    };
+    u32::from(memory.write_bytes(data, &bytes).is_some())
 }
 
 /// The sizes in a NONCLIENTMETRICSA (`ansi`, 344 bytes) held as Windows
@@ -381,7 +444,9 @@ fn set_nonclient_metrics(ctx: &ApiContext, memory: &mut dyn GuestMemory, data: u
     // (Each height at least its font's, #1580.)
     let fonts = nonclient_fonts(&ctx.shared.borrow(), &ansi);
     raised_by_fonts(&mut ansi, fonts);
-    let frame = FrameMetrics::from_nonclient(&ansi, asked, fonts);
+    // (At the DPI of the process that set them, #23.)
+    let dpi = crate::win32::dpi::process(&ctx.shared.borrow().gui).dpi();
+    let frame = FrameMetrics { dpi, ..FrameMetrics::from_nonclient(&ansi, asked, fonts) };
     let old = keep(ctx, |kept| {
         kept.nonclient = Some(ansi);
         kept.frame = frame;

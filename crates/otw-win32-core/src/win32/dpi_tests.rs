@@ -137,3 +137,201 @@ fn a_users_dpi_is_theirs_else_the_recommended_one() {
     assert_eq!(system_dpi(), MOST_DPI);
     set_system_dpi(96);
 }
+
+// ── Awareness and what programs are told (dpi23.c) ───────────────────────
+
+/// The probe's measurements, `testdata/dpi23-windows.txt`.
+const MEASURED: &str = include_str!("testdata/dpi23-windows.txt");
+
+/// The lines of the measurement's section `## name`.
+fn section(name: &str) -> Vec<&'static str> {
+    let start = MEASURED.find(&format!("## {name}\n")).expect("a section") + name.len() + 4;
+    let rest = &MEASURED[start..];
+    rest[..rest.find("\n## ").unwrap_or(rest.len())].lines().collect()
+}
+
+/// The `[dpi N]` blocks of the plain run: their DPI and lines.
+fn per_dpi() -> Vec<(u32, Vec<&'static str>)> {
+    let mut blocks: Vec<(u32, Vec<&'static str>)> = Vec::new();
+    for line in section("plain") {
+        if let Some(dpi) = line.strip_prefix("[dpi ").and_then(|rest| rest.strip_suffix(']')) {
+            blocks.push((dpi.parse().unwrap(), Vec::new()));
+        } else if line.starts_with('[') {
+            if !blocks.is_empty() && line == "[contexts]" {
+                break;
+            }
+        } else if let Some(block) = blocks.last_mut() {
+            block.1.push(line);
+        }
+    }
+    blocks
+}
+
+fn numbers(line: &str) -> Vec<i32> {
+    line.split_whitespace().filter_map(|word| word.parse().ok()).collect()
+}
+
+fn manifest(settings: &str) -> String {
+    format!(
+        "<?xml version=\"1.0\"?><assembly xmlns=\"urn:schemas-microsoft-com:asm.v1\" manifestVersion=\"1.0\"><application xmlns=\"urn:schemas-microsoft-com:asm.v3\"><windowsSettings>{settings}</windowsSettings></application></assembly>"
+    )
+}
+
+/// Each manifest of the probe, and what Windows made of it.
+#[test]
+fn a_manifest_says_the_awareness_and_fixes_it() {
+    let aware = |value: &str| format!("<dpiAware xmlns=\"http://schemas.microsoft.com/SMI/2005/WindowsSettings\">{value}</dpiAware>");
+    let awareness = |value: &str| format!("<dpiAwareness xmlns=\"http://schemas.microsoft.com/SMI/2016/WindowsSettings\">{value}</dpiAwareness>");
+    let of = |settings: String| ProcessDpi::from_manifest(Some(&manifest(&settings)));
+    assert_eq!(of(aware("true")), ProcessDpi { context: SYSTEM_AWARE, fixed: true }, "m-sys");
+    assert_eq!(of(aware("true/pm")), ProcessDpi { context: PER_MONITOR, fixed: true }, "m-pm");
+    assert_eq!(of(awareness("PerMonitorV2, PerMonitor")), ProcessDpi { context: PER_MONITOR_V2, fixed: true }, "m-pmv2");
+    assert_eq!(of(aware("true") + &awareness("unaware")), ProcessDpi { context: UNAWARE, fixed: true }, "m-both: dpiAwareness wins");
+    assert_eq!(of(aware("false")), ProcessDpi { context: UNAWARE, fixed: true }, "m-false");
+    assert_eq!(of(awareness("Bogus, System")), ProcessDpi { context: SYSTEM_AWARE, fixed: true }, "the first value known");
+    assert_eq!(of(String::new()), ProcessDpi::default(), "neither: unaware, not fixed");
+    assert_eq!(ProcessDpi::from_manifest(None), ProcessDpi { context: UNAWARE, fixed: false });
+    // The probe's own lines say the same.
+    assert!(section("m-pmv2").contains(&"thread context -4 awareness 2 dpi 0"));
+    assert!(section("m-both").contains(&"thread context -1 awareness 0 dpi 96"));
+}
+
+/// The calls, in the probe's orders: the first fixes the awareness.
+#[test]
+fn the_first_awareness_call_fixes_it() {
+    let mut p = ProcessDpi::default();
+    p.set_aware();
+    assert_eq!(p.context, SYSTEM_AWARE, "aware");
+    assert_eq!(p.set_context(PER_MONITOR_V2), Err(ERROR_ACCESS_DENIED), "then ctx4: FALSE, error 5");
+    assert_eq!(p.set_awareness(2), E_ACCESSDENIED, "then sh2");
+    assert!(section("aware").contains(&"SetProcessDpiAwarenessContext(-4) -> 0 error 5"));
+    assert!(section("aware").contains(&"SetProcessDpiAwareness(2) -> 80070005"));
+    let mut p = ProcessDpi::default();
+    assert_eq!(p.set_context(UNAWARE_GDI_SCALED), Ok(()));
+    p.set_aware();
+    assert_eq!(p.context, UNAWARE_GDI_SCALED, "ctx5 then aware: still -5");
+    let mut p = ProcessDpi::default();
+    assert_eq!(p.set_context(UNAWARE), Ok(()));
+    p.set_aware();
+    assert_eq!(p.context, UNAWARE, "ctx1 fixes it unaware");
+    for (value, context) in [(0, UNAWARE), (1, SYSTEM_AWARE), (2, PER_MONITOR)] {
+        let mut p = ProcessDpi::default();
+        assert_eq!(p.set_awareness(value), 0);
+        assert_eq!(p.context, context, "sh{value}");
+    }
+    assert_eq!(ProcessDpi::default().set_awareness(3), E_INVALIDARG);
+    let mut fixed = ProcessDpi { context: UNAWARE, fixed: true };
+    fixed.set_aware();
+    assert_eq!(fixed.context, UNAWARE, "m-false then aware: still unaware");
+}
+
+#[test]
+fn a_context_is_told_its_dpi() {
+    set_system_dpi(144);
+    assert_eq!([-1, -2, -3, -4, -5].map(awareness_of), [0, 1, 2, 2, 0]);
+    assert_eq!([-1, -2, -3, -4, -5].map(dpi_for), [96, 144, 144, 144, 96]);
+    assert_eq!([-1, -2, -3, -4, -5].map(dpi_from_context), [96, 144, 0, 0, 96], "GetDpiFromDpiAwarenessContext");
+    set_system_dpi(96);
+    for line in section("plain").iter().filter(|l| l.starts_with("context ")) {
+        let n = numbers(line);
+        assert_eq!((awareness_of(n[0]) as i32, dpi_from_context(n[0]) as i32), (n[2], n[3]), "{line}");
+    }
+}
+
+/// GetSystemMetricsForDpi of every metric Windows scales, at each DPI
+/// the probe asked.
+#[test]
+fn the_metrics_at_each_dpi_are_windows() {
+    let gui = crate::win32::GuiState::default();
+    for (dpi, lines) in per_dpi() {
+        let measured = numbers(lines.iter().find(|l| l.starts_with("metrics")).unwrap());
+        for index in (0..100u32).filter(|&i| scaled_metric(i)) {
+            assert_eq!(crate::win32::user::system_metric_for_dpi(&gui, index, dpi), measured[index as usize], "metric {index} at {dpi}");
+        }
+    }
+}
+
+/// SystemParametersInfoForDpi's NONCLIENTMETRICS and icon metrics, and
+/// AdjustWindowRectExForDpi, at each DPI.
+#[test]
+fn the_nonclient_metrics_and_frames_at_each_dpi_are_windows() {
+    use crate::kernel::memory::GuestMemory;
+    use crate::win32::user::{adjust_window_rect_for_dpi, nonclient_metrics_at, IconMetrics};
+    let (_ctx, mut memory) = crate::win32::nt6::testing::x64();
+    for (dpi, lines) in per_dpi() {
+        let ncm = numbers(lines.iter().find(|l| l.starts_with("ncm ")).unwrap());
+        let ansi = nonclient_metrics_at(dpi);
+        let at = |i: usize| i32::from_le_bytes([ansi[i], ansi[i + 1], ansi[i + 2], ansi[i + 3]]);
+        assert_eq!([4, 8, 12, 16, 20, 84, 88, 152, 156, 340].map(at).to_vec(), ncm, "NONCLIENTMETRICS at {dpi}");
+        let font = numbers(lines.iter().find(|l| l.trim_start().starts_with("caption ")).unwrap())[0];
+        for offset in [24, 92, 160, 220, 280] {
+            assert_eq!(at(offset), font, "a font's lfHeight at {dpi}");
+        }
+        let spacing = numbers(lines.iter().find(|l| l.starts_with("icon spacing")).unwrap());
+        let icons = IconMetrics::at_dpi(dpi);
+        assert_eq!((icons.spacing.0, icons.spacing.1, i32::from(icons.wrap)), (spacing[0], spacing[1], spacing[2]));
+        assert_eq!(i32::from_le_bytes(icons.font[..4].try_into().unwrap()), font, "the icon title font");
+        for line in lines.iter().filter(|l| l.starts_with("adjust ")) {
+            let words: Vec<&str> = line.split_whitespace().collect();
+            let style = u32::from_str_radix(words[1], 16).unwrap();
+            let menu = words[3] == "1";
+            let _ = memory.write_bytes(0x3000, &[0, 0, 0, 0, 0, 0, 0, 0, 100, 0, 0, 0, 100, 0, 0, 0]);
+            assert_eq!(adjust_window_rect_for_dpi(&mut memory, 0x3000, style, menu, 0, dpi), 1);
+            let rect: Vec<i32> = (0..4).map(|i| memory.read_u32(0x3000 + 4 * i).unwrap() as i32).collect();
+            // (After "->": the style, in hex, can read as a number.)
+            assert_eq!(rect, numbers(line.split("->").nth(1).unwrap())[1..5].to_vec(), "{line}");
+        }
+    }
+}
+
+/// What a process is told at a system DPI of 144: an unaware one 96
+/// everywhere, a DPI aware one the scale; a thread of another context
+/// its own.
+#[test]
+fn an_unaware_program_is_told_96_and_an_aware_one_the_scale() {
+    use crate::win32::{GuestMemory, ImportName};
+    set_system_dpi(144);
+    let (ctx, mut memory) = crate::win32::nt6::testing::x64();
+    let nt = |memory: &mut dyn GuestMemory, name: &str, args: &[u64]| crate::win32::nt::call(&ctx, memory, name, args).unwrap().wide.unwrap();
+    let user = |memory: &mut dyn GuestMemory, dll: &str, name: &str, args: &[u32]| {
+        crate::win32::dispatch_with_memory(&ctx, memory, dll, &ImportName::ByName(name.into()), args, 0).unwrap().value
+    };
+    let told = |memory: &mut dyn GuestMemory| {
+        let dc = user(memory, "USER32.dll", "GetDC", &[0]);
+        (
+            nt(memory, "GetDpiForSystem", &[]) as u32,
+            user(memory, "GDI32.dll", "GetDeviceCaps", &[dc, 88]),
+            user(memory, "USER32.dll", "GetSystemMetrics", &[4]),
+            user(memory, "USER32.dll", "GetSystemMetrics", &[2]),
+            user(memory, "USER32.dll", "GetSystemMetrics", &[11]),
+            nt(memory, "IsProcessDPIAware", &[]) as u32,
+        )
+    };
+    assert_eq!(told(&mut memory), (96, 96, 23, 17, 32, 0), "unaware: as at 100 %");
+    assert_eq!(nt(&mut memory, "SetProcessDPIAware", &[]), 1);
+    assert_eq!(told(&mut memory), (144, 144, 34, 26, 48, 1), "system aware: 150 %");
+    let _ = memory.write_u32(0x2000, 7);
+    assert_eq!(nt(&mut memory, "GetProcessDpiAwareness", &[0, 0x2000]), 0);
+    assert_eq!(memory.read_u32(0x2000), Some(1));
+    assert_eq!(nt(&mut memory, "SetProcessDpiAwarenessContext", &[-4i64 as u64]), 0, "fixed already");
+    assert_eq!(ctx.shared.borrow().last_error, ERROR_ACCESS_DENIED);
+    assert_eq!(nt(&mut memory, "GetSystemMetricsForDpi", &[4, 96]) as u32, 23, "ForDpi: at the DPI asked");
+    assert_eq!(nt(&mut memory, "GetSystemMetricsForDpi", &[4, 120]) as u32, 29);
+    // A thread made unaware is told 96 again (dpi23.c, ctx4 thread1).
+    assert_eq!(nt(&mut memory, "SetThreadDpiAwarenessContext", &[-1i64 as u64]) as u32 as i32, SYSTEM_AWARE);
+    assert_eq!(told(&mut memory), (96, 96, 23, 17, 32, 0));
+    set_system_dpi(96);
+}
+
+/// A window takes its thread's context when it is made.
+#[test]
+fn a_window_keeps_the_context_it_was_made_in() {
+    set_system_dpi(120);
+    let mut gui = crate::win32::GuiState::default();
+    gui.ext.get_mut::<ProcessDpi>().set_aware();
+    gui.ext.get_mut::<WindowContexts>().0.insert(0x10, UNAWARE);
+    assert_eq!(window_context(&gui, 0x10), UNAWARE);
+    assert_eq!(window_context(&gui, 0x20), SYSTEM_AWARE, "not known: the process's");
+    assert_eq!(dpi_for(window_context(&gui, 0x20)), 120);
+    set_system_dpi(96);
+}

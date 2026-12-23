@@ -37,6 +37,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::*;
+use crate::win32::dpi;
 
 /// The frame's sizes (above). `Default`: Windows' own, as before any
 /// SPI_SETNONCLIENTMETRICS.
@@ -60,6 +61,9 @@ pub struct FrameMetrics {
     pub asked_caption_width: Option<i32>,
     /// The caption, small caption and menu fonts as measured (#1580).
     pub fonts: [FontMeasure; 3],
+    /// The DPI the sizes are for (#23): 96, or the system DPI of a DPI
+    /// aware process (`at_dpi`).
+    pub dpi: u32,
 }
 
 impl Default for FrameMetrics {
@@ -73,11 +77,37 @@ impl Default for FrameMetrics {
             padded: PADDED_BORDER,
             asked_caption_width: None,
             fonts: [SYSTEM_FONT_MEASURE; 3],
+            dpi: dpi::BASE_DPI,
         }
     }
 }
 
 impl FrameMetrics {
+    /// Windows' own sizes at `dpi`, as GetSystemMetricsForDpi and
+    /// SystemParametersInfoForDpi give them (dpi23.c, Server 2025 and
+    /// 2022): each scaled by MulDiv, the caption's buttons 1.65 times as
+    /// wide as high (`caption_width_of`), the fonts' measures scaled too.
+    pub fn at_dpi(dpi: u32) -> Self {
+        let own = Self::default();
+        if dpi == dpi::BASE_DPI || dpi == 0 {
+            return own;
+        }
+        let s = |value: i32| dpi::scale(value, dpi);
+        let caption = s(own.caption_button.1);
+        let font = FontMeasure { height: s(SYSTEM_FONT_MEASURE.height), leading: 0, letter_width: s(SYSTEM_FONT_MEASURE.letter_width), bold: false };
+        Self {
+            border: s(own.border),
+            scroll: (s(own.scroll.0), s(own.scroll.1)),
+            caption_button: (caption_width_of(caption), caption),
+            small_height: s(own.small_height),
+            menu_button: (s(own.menu_button.0), s(own.menu_button.1)),
+            padded: s(own.padded),
+            asked_caption_width: None,
+            fonts: [font; 3],
+            dpi,
+        }
+    }
+
     /// The sizes of a NONCLIENTMETRICSA as SPI_SETNONCLIENTMETRICS held
     /// it (344 bytes), the caption width given `asked`, its caption, small
     /// caption and menu fonts measured `fonts`.
@@ -92,6 +122,7 @@ impl FrameMetrics {
             padded: at(340),
             asked_caption_width: Some(asked),
             fonts,
+            dpi: dpi::BASE_DPI,
         }
     }
 
@@ -209,7 +240,7 @@ impl FrameMetrics {
     /// GetSystemMetrics(`index`) on a screen `sw` x `sh` whose work area
     /// is the screen above OTW's taskbar.
     pub fn system_metric(&self, index: u32, sw: i32, sh: i32) -> i32 {
-        self.system_metric_in(index, (sw, sh), Rect::new(0, 0, sw, sh - TASKBAR_HEIGHT))
+        self.system_metric_in(index, (sw, sh), Rect::new(0, 0, sw, sh - taskbar_height()))
     }
 
     /// GetSystemMetrics(`index`) on a screen `sw` x `sh` with the work
@@ -221,6 +252,20 @@ impl FrameMetrics {
     /// full-screen client the work area's less SM_CYCAPTION.
     pub fn system_metric_in(&self, index: u32, (sw, sh): (i32, i32), work: Rect) -> i32 {
         let frame = self.system_frame();
+        // At another DPI than 96 (#23, dpi23.c): the icons and cursors,
+        // and what Windows measured where no rule fits.
+        if self.dpi != dpi::BASE_DPI {
+            match index {
+                11 | 12 => return dpi::scale(32, self.dpi),
+                13 | 14 => return dpi::cursor_size(self.dpi),
+                49 | 50 => return dpi::scale(CAPTION_ICON, self.dpi),
+                28 | 34 if self.asked_caption_width.is_none() => {
+                    return dpi::measured(index, self.dpi).unwrap_or_else(|| dpi::scale(120, self.dpi) + 2 * frame);
+                }
+                71 | 72 => return dpi::measured(index, self.dpi).unwrap_or_else(|| self.menu_check()),
+                _ => {}
+            }
+        }
         match index {
             0 => sw,
             1 => sh,
@@ -310,9 +355,53 @@ impl FrameMetrics {
 }
 
 /// The session's frame sizes now: what SPI_SETNONCLIENTMETRICS kept, else
-/// Windows' own.
+/// Windows' own at the process's DPI (#23: the system DPI for a DPI aware
+/// process, 96 for an unaware one).
 pub fn frame_metrics(gui: &GuiState) -> FrameMetrics {
-    gui.ext.find::<KeptParameters>().map_or_else(FrameMetrics::default, |kept| kept.frame)
+    gui.ext.find::<KeptParameters>().filter(|kept| kept.nonclient.is_some()).map_or_else(|| FrameMetrics::at_dpi(dpi::process(gui).dpi()), |kept| kept.frame)
+}
+
+/// GetSystemMetricsForDpi(`index`, `dpi`) (and GetSystemMetrics at the
+/// calling thread's DPI): the metrics Windows scales at `dpi`, the others
+/// (the screen's, the work area's, a minimized or maximized window's) the
+/// session's (dpi23.c).
+pub fn system_metric_for_dpi(gui: &GuiState, index: u32, dpi: u32) -> i32 {
+    let (sw, sh) = gui.screen;
+    let own = frame_metrics(gui);
+    let metrics = if dpi == own.dpi || !dpi::scaled_metric(index) { own } else { FrameMetrics::at_dpi(dpi) };
+    match index {
+        // (SM_CXICONSPACING, SM_CYICONSPACING: the icon metrics as a
+        // program set them, #1201.)
+        38 | 39 if dpi == own.dpi => {
+            let spacing = icon_metrics(gui).spacing;
+            if index == 38 { spacing.0 } else { spacing.1 }
+        }
+        38 | 39 => dpi::scale(75, dpi),
+        index => metrics.system_metric_in(index, (sw, sh), work_area(gui)),
+    }
+}
+
+/// AdjustWindowRectEx of the RECT at `va` with the frame's sizes
+/// `metrics`: its answer.
+pub fn adjust_window_rect_with(metrics: &FrameMetrics, memory: &mut dyn GuestMemory, va: u32, style: u32, menu: bool, ex: u32) -> u32 {
+    let Some(rect) = read_rect(memory, va) else {
+        return 0;
+    };
+    let (mut l, mut t, mut r, mut b) = metrics.nc_insets_for(style & !(WS_VSCROLL | WS_HSCROLL), ex, menu);
+    if style & WS_CAPTION == WS_CAPTION && ex & (WS_EX_STATICEDGE | WS_EX_CLIENTEDGE) == WS_EX_STATICEDGE {
+        // Windows' answer for a caption with a static edge is a pixel
+        // short of the window it makes (7, 30, 7, 7 against a client area
+        // at 8,31; #896, run 50521084241).
+        (l, t, r, b) = (l - 1, t - 1, r - 1, b - 1);
+    }
+    let _ = write_rect(memory, va, Rect::new(rect.left - l, rect.top - t, rect.right + r, rect.bottom + b));
+    1
+}
+
+/// AdjustWindowRectExForDpi at a DPI not the process's: Windows' own
+/// frame at `dpi` (dpi23.c).
+pub fn adjust_window_rect_for_dpi(memory: &mut dyn GuestMemory, va: u32, style: u32, menu: bool, ex: u32, dpi: u32) -> u32 {
+    adjust_window_rect_with(&FrameMetrics::at_dpi(dpi), memory, va, style, menu, ex)
 }
 
 /// How a window's placement follows new frame sizes (Windows Server 2025

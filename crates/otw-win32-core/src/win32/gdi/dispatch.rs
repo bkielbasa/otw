@@ -1173,6 +1173,8 @@ pub fn dispatch(
             }
             let bpp = ctx.shared.borrow().gdi.dc_bpp(args[0]);
             let (screen_w, screen_h) = ctx.shared.borrow().gui.screen;
+            // The calling thread's DPI (#23): 96 unaware, else the system's.
+            let dpi = crate::win32::dpi::thread_dpi(&ctx.shared.borrow(), memory.current_thread()) as i32;
             let value: i32 = match args[1] {
                 0 => 0x400,                // DRIVERVERSION
                 2 => 1,                    // TECHNOLOGY: DT_RASDISPLAY
@@ -1205,7 +1207,7 @@ pub fn dispatch(
                 40 => 36,
                 42 => 36,
                 44 => 51,
-                88 | 90 => 96,  // LOGPIXELSX/Y
+                88 | 90 => dpi, // LOGPIXELSX/Y
                 104 => 0,       // SIZEPALETTE
                 106 => 20,      // NUMRESERVED
                 108 => 24,      // COLORRES

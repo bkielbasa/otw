@@ -346,6 +346,12 @@ pub fn usable_template_font(font: &TemplateFont) -> bool {
 /// FontSubstitutes makes Tahoma; plain "MS Shell Dlg" is Microsoft Sans
 /// Serif (learn.microsoft.com: "Using MS Shell Dlg and MS Shell Dlg 2").
 pub fn template_logfont(style: u32, font: &TemplateFont) -> LogFont {
+    template_logfont_at(style, font, crate::win32::dpi::BASE_DPI)
+}
+
+/// The same at `dpi` (#23: a DPI aware process's dialogs take the system
+/// DPI, an em of MulDiv(points, dpi, 72), and the message font scaled).
+pub fn template_logfont_at(style: u32, font: &TemplateFont, dpi: u32) -> LogFont {
     let base = LogFont {
         height: 0,
         width: 0,
@@ -364,13 +370,13 @@ pub fn template_logfont(style: u32, font: &TemplateFont) -> LogFont {
     };
     if font.point_size == MESSAGE_FONT_POINTS {
         let (face, height) = user::MESSAGE_FONT;
-        return LogFont { height, weight: 400, charset: 0, face: face.as_bytes().to_vec(), ..base };
+        return LogFont { height: crate::win32::dpi::scale(height, dpi), weight: 400, charset: 0, face: face.as_bytes().to_vec(), ..base };
     }
     let shell = style & DS_SHELLFONT == DS_SHELLFONT && font.face.eq_ignore_ascii_case(b"MS Shell Dlg");
     let face = if shell { b"MS Shell Dlg 2".to_vec() } else { font.face.clone() };
     let points = i32::from(font.point_size);
     LogFont {
-        height: -((points * 96 + 36) / 72),
+        height: -((points * dpi as i32 + 36) / 72),
         weight: i32::from(font.weight),
         italic: font.italic,
         charset: font.charset,
@@ -619,10 +625,12 @@ pub fn create_dialog_from(
     // Windows: the system font's base units (GetDialogBaseUnits) and no
     // WM_SETFONT to it or its controls (#545).
     let template_font = template.font.as_ref().filter(|font| usable_template_font(font));
+    // (At the process's DPI, #23: larger in a DPI aware one.)
+    let dpi = crate::win32::dpi::process(&ctx.shared.borrow().gui).dpi();
     let font = match (template_font, &template.font) {
-        (Some(font), _) => ctx.shared.borrow_mut().gdi.insert(GdiObject::Font(template_logfont(style, font))),
+        (Some(font), _) => ctx.shared.borrow_mut().gdi.insert(GdiObject::Font(template_logfont_at(style, font, dpi))),
         (None, Some(_)) => ctx.shared.borrow_mut().gdi.insert(GdiObject::Font(LogFont {
-            height: -11,
+            height: -((8 * dpi as i32 + 36) / 72),
             width: 0,
             escapement: 0,
             weight: 400,

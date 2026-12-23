@@ -331,6 +331,9 @@ pub fn create_window(
         // (A window's thread is a GUI thread, whoever made the window
         // for it: #879.)
         crate::win32::tid::became_gui(memory.current_thread());
+        // Its DPI awareness: its thread's now (#23).
+        let context = crate::win32::dpi::thread_context(&shared, memory.current_thread());
+        shared.gui.ext.get_mut::<crate::win32::dpi::WindowContexts>().0.insert(hwnd, context);
         let window = GuestWindow {
             hwnd,
             metrics: frame_metrics(&shared.gui),

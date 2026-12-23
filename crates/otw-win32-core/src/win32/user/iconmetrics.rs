@@ -47,6 +47,17 @@ impl Default for IconMetrics {
 }
 
 impl IconMetrics {
+    /// Windows' own at `dpi` (#23, dpi23.c: the spacing and the font's
+    /// height scaled, 113 x 113 and -18 at 144).
+    pub fn at_dpi(dpi: u32) -> Self {
+        let mut metrics = Self::default();
+        if dpi != crate::win32::dpi::BASE_DPI {
+            metrics.spacing = (crate::win32::dpi::scale(metrics.spacing.0, dpi), crate::win32::dpi::scale(metrics.spacing.1, dpi));
+            metrics.font = scaled_logfont(&metrics.font, dpi);
+        }
+        metrics
+    }
+
     /// The spacing as Windows keeps one asked for: no nearer than the
     /// icons are wide and high (SM_CXICON, SM_CYICON: a spacing of 10 x
     /// 20 set is 32 x 32, lv1066.c round lv1201).
@@ -62,9 +73,20 @@ impl IconMetrics {
 /// SM_CXICON and SM_CYICON.
 pub const ICON_SIZE: i32 = 32;
 
-/// The system's icon metrics as they are now.
+/// The system's icon metrics as they are now (Windows' own at the
+/// process's DPI until a program sets others).
 pub fn icon_metrics(gui: &GuiState) -> IconMetrics {
-    gui.ext.find::<IconMetrics>().cloned().unwrap_or_default()
+    gui.ext.find::<IconMetrics>().cloned().unwrap_or_else(|| IconMetrics::at_dpi(crate::win32::dpi::process(gui).dpi()))
+}
+
+/// A LOGFONTA's 60 bytes with its height at `dpi` (it is at 96).
+pub fn scaled_logfont(font: &[u8], dpi: u32) -> Vec<u8> {
+    let mut font = font.to_vec();
+    if font.len() >= 4 {
+        let height = i32::from_le_bytes([font[0], font[1], font[2], font[3]]);
+        font[..4].copy_from_slice(&crate::win32::dpi::scale(height, dpi).to_le_bytes());
+    }
+    font
 }
 
 /// The icon title font as it is now: the font of a list view that was
@@ -97,6 +119,9 @@ pub fn icon_title_font(gui: &GuiState) -> crate::win32::gdi::LogFont {
 pub(super) fn icon_parameter(gui: &mut GuiState, memory: &mut dyn GuestMemory, action: u32, value: u32, data: u32) -> Option<u32> {
     if !matches!(action, SPI_ICONHORIZONTALSPACING | SPI_ICONVERTICALSPACING | SPI_GETICONTITLEWRAP | SPI_SETICONTITLEWRAP | SPI_GETICONTITLELOGFONT | SPI_SETICONTITLELOGFONT | SPI_GETICONMETRICS | SPI_SETICONMETRICS) {
         return None;
+    }
+    if gui.ext.find::<IconMetrics>().is_none() {
+        *gui.ext.get_mut::<IconMetrics>() = icon_metrics(gui);
     }
     let metrics = gui.ext.get_mut::<IconMetrics>();
     Some(match action {

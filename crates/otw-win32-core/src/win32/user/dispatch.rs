@@ -862,28 +862,13 @@ pub(super) fn dispatch_call(
             ok(1)
         }
         "AdjustWindowRect" | "AdjustWindowRectEx" => {
-            let Some(rect) = read_rect(memory, args[0]) else {
-                return ok(0);
-            };
             let ex = if name == "AdjustWindowRectEx" {
                 args[3]
             } else {
                 0
             };
-            let (mut l, mut t, mut r, mut b) =
-                frame_metrics(&ctx.shared.borrow().gui).nc_insets_for(args[1] & !(WS_VSCROLL | WS_HSCROLL), ex, args[2] != 0);
-            if args[1] & WS_CAPTION == WS_CAPTION && ex & (WS_EX_STATICEDGE | WS_EX_CLIENTEDGE) == WS_EX_STATICEDGE {
-                // Windows' answer for a caption with a static edge is a
-                // pixel short of the window it makes (7, 30, 7, 7 against
-                // a client area at 8,31; #896, run 50521084241).
-                (l, t, r, b) = (l - 1, t - 1, r - 1, b - 1);
-            }
-            let _ = write_rect(
-                memory,
-                args[0],
-                Rect::new(rect.left - l, rect.top - t, rect.right + r, rect.bottom + b),
-            );
-            ok(1)
+            let metrics = frame_metrics(&ctx.shared.borrow().gui);
+            ok(adjust_window_rect_with(&metrics, memory, args[0], args[1], args[2] != 0, ex))
         }
         "ShowOwnedPopups" => ok(1),
         "LockWindowUpdate" => ok(1),
@@ -1894,16 +1879,11 @@ pub(super) fn dispatch_call(
         }
 
         // ── System ──
+        // At the calling thread's DPI (#23: 96 for an unaware one).
         "GetSystemMetrics" => {
             let shared = ctx.shared.borrow();
-            let (sw, sh) = shared.gui.screen;
-            // (SM_CXICONSPACING, SM_CYICONSPACING: the icon metrics as
-            // a program set them, #1201.)
-            ok(match args[0] {
-                38 => icon_metrics(&shared.gui).spacing.0,
-                39 => icon_metrics(&shared.gui).spacing.1,
-                index => frame_metrics(&shared.gui).system_metric_in(index, (sw, sh), work_area(&shared.gui)),
-            } as u32)
+            let dpi = crate::win32::dpi::thread_dpi(&shared, memory.current_thread());
+            ok(system_metric_for_dpi(&shared.gui, args[0], dpi) as u32)
         }
         "GetSysColor" => ok(gfx::rgb_to_colorref(sys_color(args[0]))),
         "GetSysColorBrush" => ok(SYSBRUSH_BASE + args[0].min(30) * 4),

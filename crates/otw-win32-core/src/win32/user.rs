@@ -331,9 +331,16 @@ pub const SYSTEM_FRAME: i32 = SIZE_FRAME + PADDED_BORDER;
 /// SM_CYHSCROLL and the rest): 17 on Windows (#859; Server 2022 and 2025,
 /// windows-oracle runs 50324295889 and 50333635996).
 pub const SCROLL_SIZE: i32 = 17;
-/// Height of the shell's taskbar along the bottom of the screen: the work
-/// area (SPI_GETWORKAREA, GetMonitorInfo, maximized windows) ends above it.
+/// Height of the shell's taskbar along the bottom of the screen at 100 %:
+/// the work area (SPI_GETWORKAREA, GetMonitorInfo, maximized windows) ends
+/// above it.
 pub const TASKBAR_HEIGHT: i32 = 28;
+
+/// The taskbar's height on the screen: `TASKBAR_HEIGHT` at the shell's
+/// scale (#23).
+pub fn taskbar_height() -> i32 {
+    crate::win32::dpi::scale(TASKBAR_HEIGHT, crate::win32::dpi::shell_dpi())
+}
 
 const CW_USEDEFAULT: i32 = i32::MIN;
 

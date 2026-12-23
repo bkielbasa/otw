@@ -1674,8 +1674,8 @@ pub(super) fn place_tracked(x: i32, y: i32, (width, height): (i32, i32), (work, 
     };
     let area = if work.contains(x, y) {
         work
-    } else if y >= sh - user::TASKBAR_HEIGHT {
-        Rect::new(0, 0, sw, sh - user::TASKBAR_HEIGHT)
+    } else if y >= sh - user::taskbar_height() {
+        Rect::new(0, 0, sw, sh - user::taskbar_height())
     } else {
         Rect::new(0, 0, sw, sh)
     };

@@ -21,6 +21,35 @@
 //! Panel\Desktop` (Settings, Display); the shell sets the session's system
 //! DPI from it at log-on ([`set_system_dpi`]), as Windows applies a new
 //! system DPI only when the user next signs in.
+//!
+//! **Awareness**, as measured on Windows Server 2025 and 2022
+//! (`scripts/windows-oracle/dpi23.c`, run 51410963156, kept as
+//! `testdata/dpi23-windows.txt`):
+//!
+//! - A program without a manifest is DPI unaware (context -1). The
+//!   manifest's `dpiAwareness` (the first value of its list OTW knows)
+//!   wins over `dpiAware` ("true": system aware -2, "true/pm" or "per
+//!   monitor": per monitor -3); either, "false" or "unaware" too, fixes
+//!   the awareness for good.
+//! - The first of SetProcessDPIAware, SetProcessDpiAwareness and
+//!   SetProcessDpiAwarenessContext (unaware -1 and -5 too) fixes it.
+//!   Afterwards SetProcessDPIAware still answers TRUE and changes nothing,
+//!   SetProcessDpiAwarenessContext answers FALSE with ERROR_ACCESS_DENIED
+//!   and SetProcessDpiAwareness E_ACCESSDENIED. SetProcessDpiAwareness's
+//!   0, 1 and 2 are the contexts -1, -2 and -3.
+//! - A thread has the process's context until SetThreadDpiAwarenessContext
+//!   gives it its own; IsProcessDPIAware, GetProcessDpiAwareness(NULL) and
+//!   a window made then (GetWindowDpiAwarenessContext) follow the calling
+//!   thread's.
+//! - GetDpiFromDpiAwarenessContext: 96 for the unaware ones, the system
+//!   DPI for system aware, 0 for per monitor.
+//!
+//! What each is told (Microsoft's documentation of the system DPI; the
+//! runner's scale is 100 % and cannot change without signing in again):
+//! an unaware thread or window is told 96 everywhere (GetDpiForSystem,
+//! GetDpiForWindow, LOGPIXELSX/Y, its metrics), a DPI aware one the system
+//! DPI. Windows stretches an unaware program's windows to the scale (DPI
+//! virtualization); OTW shows them as they are, at 100 %, for now (#1771).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -194,9 +223,229 @@ pub fn set_system_dpi(dpi: u32) {
     SYSTEM_DPI.store(dpi, Ordering::SeqCst);
 }
 
+/// The shell's own DPI: the user's scale as it is now (the shell takes a
+/// new one at once, as Windows' does), which its taskbar is drawn at and
+/// the work area leaves room for (`user::taskbar_height`).
+static SHELL_DPI: AtomicU32 = AtomicU32::new(BASE_DPI);
+#[cfg(any(test, feature = "testing"))]
+std::thread_local! {
+    static TEST_SHELL_DPI: std::cell::Cell<u32> = const { std::cell::Cell::new(BASE_DPI) };
+}
+
+pub fn shell_dpi() -> u32 {
+    #[cfg(any(test, feature = "testing"))]
+    if crate::unit_tests() {
+        return TEST_SHELL_DPI.with(|s| s.get());
+    }
+    SHELL_DPI.load(Ordering::SeqCst)
+}
+
+pub fn set_shell_dpi(dpi: u32) {
+    let dpi = dpi.clamp(BASE_DPI, MOST_DPI);
+    #[cfg(any(test, feature = "testing"))]
+    if crate::unit_tests() {
+        return TEST_SHELL_DPI.with(|s| s.set(dpi));
+    }
+    SHELL_DPI.store(dpi, Ordering::SeqCst);
+}
+
 /// The DPI of a user whose `LogPixels` is `log_pixels`: theirs, else the
 /// recommended scale's.
 pub fn user_dpi(log_pixels: Option<u32>) -> u32 {
     chosen_dpi(log_pixels).unwrap_or_else(|| dpi_of(recommended_scale()))
 }
 
+// ── Awareness ────────────────────────────────────────────────────────────
+
+/// DPI_AWARENESS_CONTEXT's pseudo-handles.
+pub const UNAWARE: i32 = -1;
+pub const SYSTEM_AWARE: i32 = -2;
+pub const PER_MONITOR: i32 = -3;
+pub const PER_MONITOR_V2: i32 = -4;
+pub const UNAWARE_GDI_SCALED: i32 = -5;
+/// ERROR_ACCESS_DENIED, E_ACCESSDENIED, E_INVALIDARG.
+pub const ERROR_ACCESS_DENIED: u32 = 5;
+pub const E_ACCESSDENIED: u32 = 0x8007_0005;
+pub const E_INVALIDARG: u32 = 0x8007_0057;
+
+/// DPI_AWARENESS of a context: unaware 0, system 1, per monitor 2.
+pub fn awareness_of(context: i32) -> u32 {
+    match context {
+        UNAWARE | UNAWARE_GDI_SCALED => 0,
+        SYSTEM_AWARE => 1,
+        _ => 2,
+    }
+}
+
+/// The DPI a thread or window of `context` is told: 96 unaware, else the
+/// system's (one monitor: per monitor is the system's too).
+pub fn dpi_for(context: i32) -> u32 {
+    if awareness_of(context) == 0 {
+        BASE_DPI
+    } else {
+        system_dpi()
+    }
+}
+
+/// GetDpiFromDpiAwarenessContext: 96 unaware, the system DPI system
+/// aware, 0 per monitor.
+pub fn dpi_from_context(context: i32) -> u32 {
+    match awareness_of(context) {
+        0 => BASE_DPI,
+        1 => system_dpi(),
+        _ => 0,
+    }
+}
+
+/// A process's awareness (in its `gui.ext`): its context, and whether it
+/// is fixed (by its manifest or a first call).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ProcessDpi {
+    pub context: i32,
+    pub fixed: bool,
+}
+
+impl Default for ProcessDpi {
+    fn default() -> Self {
+        Self { context: UNAWARE, fixed: false }
+    }
+}
+
+impl ProcessDpi {
+    /// A process of the manifest `text` (none: unaware, not fixed).
+    pub fn from_manifest(text: Option<&str>) -> Self {
+        match text.and_then(manifest_context) {
+            Some(context) => Self { context, fixed: true },
+            None => Self::default(),
+        }
+    }
+
+    /// SetProcessDpiAwarenessContext(`context`, a valid one): Err with the
+    /// last error once the awareness is fixed.
+    pub fn set_context(&mut self, context: i32) -> Result<(), u32> {
+        if self.fixed {
+            return Err(ERROR_ACCESS_DENIED);
+        }
+        *self = Self { context, fixed: true };
+        Ok(())
+    }
+
+    /// SetProcessDPIAware: TRUE always; system aware unless fixed.
+    pub fn set_aware(&mut self) {
+        let _ = self.set_context(SYSTEM_AWARE);
+    }
+
+    /// SetProcessDpiAwareness(`value`): its HRESULT.
+    pub fn set_awareness(&mut self, value: u32) -> u32 {
+        let context = match value {
+            0 => UNAWARE,
+            1 => SYSTEM_AWARE,
+            2 => PER_MONITOR,
+            _ => return E_INVALIDARG,
+        };
+        match self.set_context(context) {
+            Ok(()) => 0,
+            Err(_) => E_ACCESSDENIED,
+        }
+    }
+
+    /// The DPI the process's own windows and metrics are at.
+    pub fn dpi(self) -> u32 {
+        dpi_for(self.context)
+    }
+}
+
+/// The context a manifest names: `dpiAwareness` (its first value OTW
+/// knows) over `dpiAware`; None when it names neither.
+pub fn manifest_context(text: &str) -> Option<i32> {
+    let awareness = element(text, "dpiAwareness").and_then(|list| {
+        list.split(',').find_map(|value| match value.trim().to_ascii_lowercase().as_str() {
+            "permonitorv2" => Some(PER_MONITOR_V2),
+            "permonitor" => Some(PER_MONITOR),
+            "system" => Some(SYSTEM_AWARE),
+            "unaware" => Some(UNAWARE),
+            "unaware_gdiscaled" => Some(UNAWARE_GDI_SCALED),
+            _ => None,
+        })
+    });
+    awareness.or_else(|| {
+        element(text, "dpiAware").map(|value| match value.trim().to_ascii_lowercase().as_str() {
+            "true" => SYSTEM_AWARE,
+            "true/pm" | "per monitor" | "permonitor" => PER_MONITOR,
+            _ => UNAWARE,
+        })
+    })
+}
+
+/// The text of the first element `name` (any namespace prefix) in `xml`.
+fn element<'a>(xml: &'a str, name: &str) -> Option<&'a str> {
+    let mut rest = xml;
+    while let Some(at) = rest.find('<') {
+        rest = &rest[at + 1..];
+        let tag_end = rest.find('>')?;
+        let tag = &rest[..tag_end];
+        let tag_name = tag.split(|c: char| c.is_whitespace() || c == '/').next().unwrap_or("");
+        let local = tag_name.rsplit(':').next().unwrap_or("");
+        if local == name && !tag.ends_with('/') {
+            let body = &rest[tag_end + 1..];
+            return Some(&body[..body.find('<').unwrap_or(body.len())]);
+        }
+        rest = &rest[tag_end + 1..];
+    }
+    None
+}
+
+/// The process's awareness (`gui.ext`).
+pub fn process(gui: &crate::win32::GuiState) -> ProcessDpi {
+    gui.ext.find::<ProcessDpi>().copied().unwrap_or_default()
+}
+
+/// The context of `thread` of the process: its own, else the process's.
+pub fn thread_context(shared: &crate::win32::SharedState, thread: u32) -> i32 {
+    shared.dpi_contexts.get(&thread).copied().unwrap_or_else(|| process(&shared.gui).context)
+}
+
+/// The DPI `thread` of the process is told.
+pub fn thread_dpi(shared: &crate::win32::SharedState, thread: u32) -> u32 {
+    dpi_for(thread_context(shared, thread))
+}
+
+/// The windows' contexts, each the one its thread had when it was made.
+#[derive(Clone, Debug, Default)]
+pub struct WindowContexts(pub std::collections::HashMap<u32, i32>);
+
+/// The context of the window `hwnd` (the process's when not known).
+pub fn window_context(gui: &crate::win32::GuiState, hwnd: u32) -> i32 {
+    gui.ext.find::<WindowContexts>().and_then(|w| w.0.get(&hwnd).copied()).unwrap_or_else(|| process(gui).context)
+}
+
+// ── Metrics at a DPI (dpi23.c: GetSystemMetricsForDpi) ───────────────────
+
+/// SM_CXCURSOR and SM_CYCURSOR: the largest of 32, 48 and 64 no larger
+/// than 32 scaled (120: 32; 168: 48; 240: 64).
+pub fn cursor_size(dpi: u32) -> i32 {
+    let scaled = scale(32, dpi);
+    [64, 48, 32].into_iter().find(|&s| s <= scaled).unwrap_or(32)
+}
+
+/// What Windows measured at each DPI where no rule fits: SM_CXMIN (and
+/// SM_CXMINTRACK) and SM_CXMENUCHECK (and SM_CYMENUCHECK); None at another
+/// DPI.
+pub fn measured(index: u32, dpi: u32) -> Option<i32> {
+    const DPIS: [u32; 6] = [96, 120, 144, 168, 192, 240];
+    const MIN_WIDTH: [i32; 6] = [136, 166, 198, 232, 258, 324];
+    const MENU_CHECK: [i32; 6] = [15, 19, 25, 29, 31, 41];
+    let at = DPIS.iter().position(|&d| d == dpi)?;
+    match index {
+        28 | 34 => Some(MIN_WIDTH[at]),
+        71 | 72 => Some(MENU_CHECK[at]),
+        _ => None,
+    }
+}
+
+/// Whether GetSystemMetricsForDpi scales the metric `index` (the others
+/// are the session's whatever DPI is asked, the screen's, the work area's,
+/// a minimized or maximized window's among them).
+pub fn scaled_metric(index: u32) -> bool {
+    matches!(index, 2..=4 | 9..=15 | 20 | 21 | 28..=35 | 38 | 39 | 49..=55 | 71 | 72 | 92)
+}

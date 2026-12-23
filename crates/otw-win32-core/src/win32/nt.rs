@@ -1725,14 +1725,45 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let _ = memory.write_bytes(p(2), &bytes);
             ok(1)
         }
-        // One display at 96 dots per inch.
+        // The screen's scale (#23, `dpi`): an unaware thread or window is
+        // told 96, an aware one the system DPI (one display: its DPI too).
         "GetDpiForMonitor" => {
-            let _ = memory.write_u32(p(2), 96);
-            let _ = memory.write_u32(p(3), 96);
+            let dpi = crate::win32::dpi::thread_dpi(&ctx.shared.borrow(), memory.current_thread());
+            let _ = memory.write_u32(p(2), dpi);
+            let _ = memory.write_u32(p(3), dpi);
             ok(0)
         }
-        "GetDpiForWindow" | "GetDpiForSystem" => ok(96),
-        "EnableNonClientDpiScaling" | "SetProcessDPIAware" | "IsProcessDPIAware" | "SetProcessDpiAwarenessContext" => ok(1),
+        "GetDpiForSystem" => ok(u64::from(crate::win32::dpi::thread_dpi(&ctx.shared.borrow(), memory.current_thread()))),
+        // (Another process's window, or none: as the process's own.)
+        "GetDpiForWindow" => {
+            let context = crate::win32::dpi::window_context(&ctx.shared.borrow().gui, p(0) as u32);
+            ok(u64::from(crate::win32::dpi::dpi_for(context)))
+        }
+        "EnableNonClientDpiScaling" => ok(1),
+        // TRUE always; system aware unless the awareness is fixed already.
+        "SetProcessDPIAware" => {
+            ctx.shared.borrow_mut().gui.ext.get_mut::<crate::win32::dpi::ProcessDpi>().set_aware();
+            ok(1)
+        }
+        // The calling thread's awareness, as Windows answers it.
+        "IsProcessDPIAware" => {
+            let context = crate::win32::dpi::thread_context(&ctx.shared.borrow(), memory.current_thread());
+            ok(u64::from(crate::win32::dpi::awareness_of(context) != 0))
+        }
+        "SetProcessDpiAwarenessContext" => {
+            let Some(context) = dpi_context(arg(0)) else {
+                set_error(ctx, 87); // ERROR_INVALID_PARAMETER
+                return ok(0);
+            };
+            let set = ctx.shared.borrow_mut().gui.ext.get_mut::<crate::win32::dpi::ProcessDpi>().set_context(context);
+            match set {
+                Ok(()) => ok(1),
+                Err(code) => {
+                    set_error(ctx, code);
+                    ok(0)
+                }
+            }
+        }
         // The contexts are the pseudo-handles -1 (unaware) to -5 (unaware,
         // GDI scaled); anything else (0 among them) is none. WinForms
         // refuses to enter a scope for no context.
@@ -1740,17 +1771,19 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "AreDpiAwarenessContextsEqual" => ok(u64::from(dpi_context(arg(0)).is_some() && dpi_context(arg(0)) == dpi_context(arg(1)))),
         // Windows of a thread are hosted as its own (DPI_HOSTING_BEHAVIOR_DEFAULT).
         "GetThreadDpiHostingBehavior" | "SetThreadDpiHostingBehavior" => ok(0),
-        // The process and its windows: DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2
-        // (-4), awareness 2.
-        "GetWindowDpiAwarenessContext" => ok(u64::MAX - 3),
+        // A window's context: its thread's when it was made (#23).
+        "GetWindowDpiAwarenessContext" => {
+            let context = crate::win32::dpi::window_context(&ctx.shared.borrow().gui, p(0) as u32);
+            ok(context as i64 as u64)
+        }
         // A thread's own context: the process's until it sets another, and
         // what it set afterwards. WPF's render thread enumerates the
         // monitors once in each context, keeping each pass's bounds under
-        // the context the thread then reports: told -4 every time, its
-        // second pass found bounds there already, took it for a display
-        // change and never made its render target (#462).
+        // the context the thread then reports: told the same every time,
+        // its second pass found bounds there already, took it for a
+        // display change and never made its render target (#462).
         "GetThreadDpiAwarenessContext" => {
-            let context = ctx.shared.borrow().dpi_contexts.get(&memory.current_thread()).copied().unwrap_or(-4);
+            let context = crate::win32::dpi::thread_context(&ctx.shared.borrow(), memory.current_thread());
             ok(context as i64 as u64)
         }
         // (context): the thread's previous context; NULL for no context.
@@ -1760,23 +1793,41 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 return ok(0);
             };
             let thread = memory.current_thread();
-            let old = ctx.shared.borrow_mut().dpi_contexts.insert(thread, context).unwrap_or(-4);
+            let old = crate::win32::dpi::thread_context(&ctx.shared.borrow(), thread);
+            ctx.shared.borrow_mut().dpi_contexts.insert(thread, context);
             ok(old as i64 as u64)
         }
         // DPI_AWARENESS: unaware 0, system 1, per monitor 2; invalid -1.
         "GetAwarenessFromDpiAwarenessContext" => ok(match dpi_context(arg(0)) {
-            Some(-1 | -5) => 0,
-            Some(-2) => 1,
-            Some(_) => 2,
+            Some(context) => u64::from(crate::win32::dpi::awareness_of(context)),
             None => u32::MAX as u64,
         }),
-        "SetProcessDpiAwareness" => ok(0),
+        // (value): S_OK, E_ACCESSDENIED once the awareness is fixed.
+        "SetProcessDpiAwareness" => ok(u64::from(ctx.shared.borrow_mut().gui.ext.get_mut::<crate::win32::dpi::ProcessDpi>().set_awareness(p(0) as u32))),
+        // (process, &value): the calling thread's awareness for this
+        // process (NULL or its own handle), else the process's.
         "GetProcessDpiAwareness" => {
-            let _ = memory.write_u32(p(1), 2);
+            let shared = ctx.shared.borrow();
+            let context = crate::win32::dpi::thread_context(&shared, memory.current_thread());
+            drop(shared);
+            if p(1) == 0 {
+                return ok(u64::from(crate::win32::dpi::E_INVALIDARG));
+            }
+            let _ = memory.write_u32(p(1), crate::win32::dpi::awareness_of(context));
             ok(0)
         }
-        "GetSystemMetricsForDpi" => ok(win32(ctx, memory, "USER32.dll", "GetSystemMetrics", &[p(0)]) as u64),
-        "AdjustWindowRectExForDpi" => ok(win32(ctx, memory, "USER32.dll", "AdjustWindowRectEx", &[p(0), p(1), p(2), p(3)]) as u64),
+        "GetSystemMetricsForDpi" => {
+            let index = p(0) as u32;
+            ok(crate::win32::user::system_metric_for_dpi(&ctx.shared.borrow().gui, index, p(1) as u32) as u32 as u64)
+        }
+        // (&rect, style, menu, ex style, dpi): the frame's sizes at `dpi`.
+        "AdjustWindowRectExForDpi" => {
+            let own = crate::win32::dpi::process(&ctx.shared.borrow().gui).dpi();
+            if p(4) as u32 == own {
+                return ok(win32(ctx, memory, "USER32.dll", "AdjustWindowRectEx", &[p(0), p(1), p(2), p(3)]) as u64);
+            }
+            ok(u64::from(crate::win32::user::adjust_window_rect_for_dpi(memory, p(0) as u32, p(1) as u32, p(2) != 0, p(3) as u32, p(4) as u32)))
+        }
         // NtQuerySection(section, class, buffer, length, &returned): basic
         // information (base, attributes SEC_COMMIT, maximum size).
         "NtQuerySection" if p(1) == 0 => {
