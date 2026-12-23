@@ -251,6 +251,13 @@ pub(super) fn is_queued(pid: u32, thread: u32) -> bool {
     table().queued.iter().any(|(_, w)| w.is(pid, thread))
 }
 
+/// Whether thread `thread` of `pid` holds an end (a test's look: a
+/// blocking write shows in its pipe a moment before it holds its end).
+#[cfg(test)]
+pub(super) fn holds(pid: u32, thread: u32) -> bool {
+    table().held.iter().any(|(_, w)| w.is(pid, thread))
+}
+
 /// The threads of `pid` queued for end `object` (CancelIoEx's, #1604).
 pub(super) fn queued_on(pid: u32, object: u64) -> Vec<u32> {
     table().queued.iter().filter(|(o, w)| *o == object && w.pid == pid).map(|(_, w)| w.thread).collect()

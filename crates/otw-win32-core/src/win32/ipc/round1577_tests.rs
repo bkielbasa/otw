@@ -62,7 +62,11 @@ impl Q {
                 return false;
             }
             let (pid, thread) = (self.pid, self.thread);
-            let writing = kobj::with(|k| k.pipes.values().any(|p| (0..2).any(|to| p.stalled[to].iter().any(|s| s.pid == pid && s.thread == thread && !s.cancelled && !p.stall_done(to, s)))));
+            // (A write waiting for room shows in its pipe a moment before
+            // it holds its end: only then do the calls behind it wait,
+            // #1733. Looked at first, so a hold seen belongs to it.)
+            let holds = turn::holds(pid, thread);
+            let writing = holds && kobj::with(|k| k.pipes.values().any(|p| (0..2).any(|to| p.stalled[to].iter().any(|s| s.pid == pid && s.thread == thread && !s.cancelled && !p.stall_done(to, s)))));
             // (A call whose turn came is about to go, as it has gone on
             // Windows by the probe's Sleep(300).)
             let queued = turn::is_queued(pid, thread) && !turn::over(pid, thread);
@@ -74,6 +78,13 @@ impl Q {
         }
     }
 }
+
+/// The time limit of a q thread's WaitNamedPipe that the probe ended
+/// before its limit (5000 or 3000 ms there) by what the test does next:
+/// longer than any real wait, so that a test kept off the CPU a few
+/// seconds under load does not see it out of time first (#1733: `w-gone`
+/// with ERROR_SEM_TIMEOUT). It still ends before it, `took=some`.
+const WAITS_ON: u32 = 600_000;
 
 /// The probe's took(): none, its timeout, or some time in between.
 fn took(ms: u128, expect: u32) -> &'static str {
@@ -150,7 +161,15 @@ impl Me {
     /// a while later is cancelled (CancelSynchronousIo) first.
     fn q_end(&mut self, label: &str, q: &mut Q) {
         let patience = std::time::Instant::now() + std::time::Duration::from_millis(300);
-        while !q.poll() && std::time::Instant::now() < patience {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while !q.poll() {
+            // (A WaitNamedPipe that may go, or has gone, returns however
+            // long its thread is kept off the CPU: waited for, #1733.)
+            let going = q.kind == Kind::Wait && (!wait_named::is_waiting(q.pid, q.thread) || wait_named::over(q.pid, q.thread));
+            if !going && std::time::Instant::now() >= patience {
+                break;
+            }
+            assert!(std::time::Instant::now() < deadline, "{label}: the wait may go but does not return");
             ::std::thread::sleep(std::time::Duration::from_millis(1));
         }
         let mut cancelled = 0;
@@ -369,7 +388,7 @@ pub(super) fn round1577(me: &mut Me) {
     me.wnpt("w-busy-100", 100, 100);
     me.wnpt("w-busy-default", 0, 50);
     // A new instance comes while it waits.
-    let mut wait = me.q(Kind::Wait, 0, 0, 5000, 5000);
+    let mut wait = me.q(Kind::Wait, 0, 0, WAITS_ON, WAITS_ON);
     me.q_still("w-new-waits", &mut wait);
     let s2 = me.named(0, 512);
     me.q_end("w-new", &mut wait);
@@ -392,7 +411,7 @@ pub(super) fn round1577(me: &mut Me) {
     me.wnpt("w-300-default", 0, 300);
     me.wnpt("w-300-given", 100, 100);
     // The pipe goes while it waits.
-    let mut wait = me.q(Kind::Wait, 0, 0, 3000, 3000);
+    let mut wait = me.q(Kind::Wait, 0, 0, WAITS_ON, WAITS_ON);
     me.q_still("w-gone-waits", &mut wait);
     me.close(&[c, s]);
     me.q_end("w-gone", &mut wait);
@@ -405,7 +424,7 @@ pub(super) fn round1577(me: &mut Me) {
     let c = me.open("w-closing-open-again", 0);
     assert_eq!(c as u32, u32::MAX);
     me.one("w-closing-disc", "DisconnectNamedPipe", &[s], false);
-    let mut wait = me.q(Kind::Wait, 0, 0, 3000, 3000);
+    let mut wait = me.q(Kind::Wait, 0, 0, WAITS_ON, WAITS_ON);
     let mut connect = me.q(Kind::Connect, s, 0, 0, 0);
     me.q_end("w-closing-connect-wait", &mut wait);
     let c = me.open("w-closing-reopen", 0);

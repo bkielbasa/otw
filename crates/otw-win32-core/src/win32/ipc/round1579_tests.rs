@@ -225,7 +225,9 @@ impl Me {
         self.name();
         let s = self.server(0, 0, 4, 512);
         let c = self.open("x-wait-open", 0);
-        for (label, ms) in [("x-wait-forever-csi", u32::MAX), ("x-wait-5000-csi", 5000)] {
+        // (The probe's 5000 ms limit made longer than any real wait: a
+        // limit all the same, never out before the cancel, #1733.)
+        for (label, ms) in [("x-wait-forever-csi", u32::MAX), ("x-wait-5000-csi", 600_000)] {
             let wait = self.x_wait(ms);
             self.lines.push(format!("{label}-waits waits={}", u32::from(wait.waits())));
             self.csi(label, wait.thread);
