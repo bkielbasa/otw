@@ -295,7 +295,7 @@ pub(super) fn dispatch(
             if name == "ExitProcess" {
                 // (The C run-time's stream buffers: written as its
                 // DLL is told the process ends, #999.)
-                ucrt::flush_streams(ctx);
+                ucrt::flush_streams(ctx, memory);
                 ucrt::flush_stderr();
             }
             ApiOutcome {

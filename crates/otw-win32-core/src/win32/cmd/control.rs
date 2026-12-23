@@ -404,10 +404,8 @@ impl Cmd<'_> {
             }
         };
         let saved = self.save();
-        let _ = self.run_node(&node, Io { stdout: writer, ..io });
+        let bytes = self.run_reading(&node, io, (reader, writer));
         self.restore(saved);
-        self.host.close(writer);
-        let bytes = self.read_all(reader);
         self.host.close(reader);
         self.host.decode(&bytes)
     }

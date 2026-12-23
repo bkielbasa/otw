@@ -1094,7 +1094,7 @@ mod tests {
     #[test]
     fn popen_read_gives_what_the_child_writes_and_pclose_its_exit_code() {
         fn writes(_: &[u8], ctx: &ApiContext) -> u32 {
-            assert_eq!(fd_write(ctx, 1, b"first line\nsecond\n"), Some(18));
+            assert_eq!(fd_write(ctx, &mut crate::win32::heap::NoGuestMemory, 1, b"first line\nsecond\n"), Some(18));
             3
         }
         let (ctx, mut m) = parent("popen-read", writes);
@@ -1119,9 +1119,9 @@ mod tests {
     #[test]
     fn a_read_of_a_popen_stream_waits_for_all_it_asks_for() {
         fn slowly(_: &[u8], ctx: &ApiContext) -> u32 {
-            assert_eq!(fd_write(ctx, 1, b"ab"), Some(2));
+            assert_eq!(fd_write(ctx, &mut crate::win32::heap::NoGuestMemory, 1, b"ab"), Some(2));
             std::thread::sleep(std::time::Duration::from_millis(50));
-            assert_eq!(fd_write(ctx, 1, b"cd"), Some(2));
+            assert_eq!(fd_write(ctx, &mut crate::win32::heap::NoGuestMemory, 1, b"cd"), Some(2));
             0
         }
         let (ctx, mut m) = parent("popen-slow", slowly);

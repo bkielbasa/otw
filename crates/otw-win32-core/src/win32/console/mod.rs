@@ -876,17 +876,19 @@ fn reopen_std(ctx: &ApiContext) {
 
 /// Write bytes (in the console's output code page) to a console handle:
 /// what WriteFile does with one. `None` when it is not one.
-pub fn write_bytes(ctx: &ApiContext, handle: u32, bytes: &[u8]) -> Option<usize> {
+pub fn write_bytes(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, bytes: &[u8]) -> Option<usize> {
     let target = target_of(ctx, handle)?;
     let Target::Screen(console, screen) = target else { return Some(0) };
     let units = with(|s| s.consoles.get_mut(&console).map(|c| c.decode_output(bytes)))?;
-    write_units(ctx, console, screen, &units);
+    write_units(ctx, memory, console, screen, &units);
     Some(bytes.len())
 }
 
 /// Write UTF-16 text to a console's screen buffer (or its pseudo-console
-/// pipe).
-fn write_units(ctx: &ApiContext, console: u32, screen: u32, units: &[u16]) {
+/// pipe: written as WriteFile writes, so that a terminal that does not
+/// read holds the writer up once the pipe's buffer is full, as conhost's
+/// output does on Windows, #1581).
+fn write_units(ctx: &ApiContext, memory: &mut dyn GuestMemory, console: u32, screen: u32, units: &[u16]) {
     let (pseudo, mirror) = with(|s| {
         let Some(c) = s.consoles.get_mut(&console) else { return (None, false) };
         let pseudo = c.pseudo.clone();
@@ -897,15 +899,8 @@ fn write_units(ctx: &ApiContext, console: u32, screen: u32, units: &[u16]) {
     });
     if let Some(pseudo) = pseudo {
         let bytes = String::from_utf16_lossy(units).into_bytes();
-        let _ = crate::win32::kobj::with(|k| {
-            let object = k.get(pseudo.owner, pseudo.output).cloned();
-            if let Some(crate::win32::kobj::Object::PipeEnd { pipe, side }) = object {
-                if let Some(p) = k.pipes.get_mut(&pipe) {
-                    p.push(1 - side, &bytes);
-                }
-            }
-        });
-        crate::win32::kobj::notify();
+        // (Its reader gone, the text goes nowhere, as before.)
+        let _ = crate::win32::ipc::runtime_write::pseudo_console_write(ctx, memory, pseudo.owner, pseudo.output, &bytes);
         return;
     }
     if mirror {
@@ -923,9 +918,9 @@ fn write_units(ctx: &ApiContext, console: u32, screen: u32, units: &[u16]) {
 /// Write to the console as standard output or error (`which` 1 or 2) of
 /// process `ctx`: false when it has no console (the caller writes to OTW's
 /// own output then).
-pub fn write_std(ctx: &ApiContext, which: u32, bytes: &[u8]) -> bool {
+pub fn write_std(ctx: &ApiContext, memory: &mut dyn GuestMemory, which: u32, bytes: &[u8]) -> bool {
     let handle = if which == 2 { STD_ERROR } else { STD_OUTPUT };
-    write_bytes(ctx, handle, bytes).is_some()
+    write_bytes(ctx, memory, handle, bytes).is_some()
 }
 
 /// Read from a console input handle as ReadFile does (bytes in the input
@@ -1576,7 +1571,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 let (units, written) = with(|s| s.consoles.get_mut(&console).map(|c| c.decode_written(&bytes))).unwrap_or_default();
                 (units, written as u32)
             };
-            write_units(ctx, console, screen, &units);
+            write_units(ctx, memory, console, screen, &units);
             if p(3) != 0 {
                 let _ = memory.write_u32(p(3), written);
             }
@@ -2245,7 +2240,7 @@ fn handle_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[
                     let bytes = memory.read_bytes(p(1), p(2) as usize).unwrap_or_default();
                     match target {
                         Target::Screen(..) => {
-                            write_bytes(ctx, handle, &bytes);
+                            write_bytes(ctx, memory, handle, &bytes);
                             if p(3) != 0 {
                                 let _ = memory.write_u32(p(3), p(2));
                             }

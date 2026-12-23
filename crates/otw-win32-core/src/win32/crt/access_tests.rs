@@ -639,7 +639,7 @@ fn old_programs_write_their_own_copy_of_win_ini() {
     let handle = open_file(&ctx, b"C:\\WINDOWS\\WIN.INI", true, true, false, false, false).unwrap();
     // The original's contents were copied before the program wrote.
     assert_eq!(read_file(&ctx, &mut crate::win32::heap::NoGuestMemory, handle, 100).unwrap(), b"[windows]\r\n");
-    write_file(&ctx, handle, b"[mine]\r\n").unwrap();
+    write_file(&ctx, &mut crate::win32::heap::NoGuestMemory, handle, b"[mine]\r\n").unwrap();
     close_file(&ctx, handle);
     let store = drive.0.join("Users/Alice/AppData/Local/VirtualStore/WINDOWS/WIN.INI");
     assert!(std::fs::read(&store).unwrap().starts_with(b"[windows]"));

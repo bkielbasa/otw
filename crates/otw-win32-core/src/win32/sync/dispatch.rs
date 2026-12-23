@@ -430,7 +430,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             // probe999.c `end1019`, #1019). Not when it was ended from
             // outside meanwhile.
             if !memory.stopping() {
-                crate::win32::ucrt::flush_streams(ctx);
+                crate::win32::ucrt::flush_streams(ctx, memory);
                 crate::win32::ucrt::flush_stderr();
                 crate::win32::mapped_file::process_exiting(ctx, memory);
             }

@@ -222,19 +222,35 @@ pub fn read_file(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, le
     Some(buffer)
 }
 
-pub fn write_file(ctx: &ApiContext, handle: u32, bytes: &[u8]) -> Option<usize> {
+pub fn write_file(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, bytes: &[u8]) -> Option<usize> {
+    write_handle(ctx, memory, handle, bytes).ok()
+}
+
+/// [`write_file`], with the Win32 error of a pipe's write that failed
+/// (also the thread's last error, as WriteFile leaves it); 0 for any
+/// other failure.
+pub fn write_handle(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, bytes: &[u8]) -> Result<usize, u32> {
+    write_any(ctx, memory, handle, bytes).ok_or(0u32)?
+}
+
+fn write_any(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, bytes: &[u8]) -> Option<Result<usize, u32>> {
     if is_null_handle(ctx, handle) {
-        return Some(bytes.len());
+        return Some(Ok(bytes.len()));
     }
     if !ctx.shared.borrow().files.contains_key(&handle) {
-        // A pipe (a standard handle its parent gave it).
-        if let Some(written) = crate::win32::ipc::pipe_write(ctx, handle, bytes) {
-            return written.ok();
+        // A pipe (a standard handle its parent gave it): written as
+        // WriteFile writes, waiting for room in its reader's buffer
+        // (#1581).
+        if let Some(written) = crate::win32::ipc::runtime_write::write_waiting(ctx, memory, handle, bytes) {
+            if let Err(code) = written {
+                ctx.shared.borrow_mut().last_error = code;
+            }
+            return Some(written);
         }
         crate::win32::ipc::adopt_files(ctx, &[handle as u64]);
         // A socket (#1551).
         if let Some(written) = crate::win32::dlls::registry::stream_write(ctx, handle, bytes) {
-            return written;
+            return written.map(Ok);
         }
     }
     // The file's views, in any process, meet the write (#1401): what they
@@ -253,7 +269,7 @@ pub fn write_file(ctx: &ApiContext, handle: u32, bytes: &[u8]) -> Option<usize> 
     }
     // (A handle given a time of -1 keeps it, #752.)
     crate::win32::kernel32::after_handle_write(ctx, handle);
-    Some(bytes.len())
+    Some(Ok(bytes.len()))
 }
 
 pub fn seek_file(ctx: &ApiContext, handle: u32, offset: i64, whence: u32) -> Option<u64> {

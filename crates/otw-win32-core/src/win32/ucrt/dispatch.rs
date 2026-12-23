@@ -164,7 +164,7 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
         }
         "_cexit" => {
             run_atexit(ctx, memory);
-            flush_streams(ctx);
+            flush_streams(ctx, memory);
             ok(0)
         }
         "exit" | "_exit" => {
@@ -173,7 +173,7 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             }
             // (The streams' buffers too, for _exit as well: on Windows
             // the run-time's DLL writes them as the process ends, #999.)
-            flush_streams(ctx);
+            flush_streams(ctx, memory);
             flush_stderr();
             Some(ApiOutcome { value: p(0), wide: None, arg_count: count, exit_code: Some(p(0)) })
         }
@@ -1138,7 +1138,7 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
         }
         "_write" => {
             let bytes = memory.read_bytes(p(1), p(2) as usize).unwrap_or_default();
-            match fd_write(ctx, p(0) as i32, &bytes) {
+            match fd_write(ctx, memory, p(0) as i32, &bytes) {
                 Some(n) => ok(n as u64),
                 None => {
                     if std_lost(ctx, p(0) as i32) {
@@ -1389,7 +1389,7 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             if name.ends_with("freopen") {
                 forget_log_stream(ctx);
                 if let Some(old) = stream(ctx, arg(2)) {
-                    flush_stream(ctx, arg(2));
+                    flush_stream(ctx, memory, arg(2));
                     close_fd(ctx, old.fd);
                 }
             }
@@ -1426,7 +1426,7 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
         }
         "fclose" => {
             // (What waits is written first, #999.)
-            let written = state(ctx, |s| s.streams.contains_key(&p(0))) && flush_stream(ctx, arg(0));
+            let written = state(ctx, |s| s.streams.contains_key(&p(0))) && flush_stream(ctx, memory, arg(0));
             match state(ctx, |s| {
                 s.buffers.remove(&p(0));
                 s.streams.remove(&p(0))
@@ -1448,7 +1448,7 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
         }
         "fflush" => {
             if arg(0) == 0 {
-                flush_streams(ctx);
+                flush_streams(ctx, memory);
                 return ok(0);
             }
             // A standard stream with no handle (#1224).
@@ -1456,7 +1456,7 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
                 set_errno(ctx, memory, EBADF);
                 return signed(-1);
             }
-            if flush_stream(ctx, arg(0)) {
+            if flush_stream(ctx, memory, arg(0)) {
                 ok(0)
             } else {
                 signed(-1)
@@ -1475,7 +1475,7 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
                 return signed(-1);
             };
             // (Windows writes what waits first.)
-            flush_stream(ctx, arg(0));
+            flush_stream(ctx, memory, arg(0));
             with_buffer(ctx, arg(0), |b| {
                 b.unbuffered = unbuffered;
                 b.size = (!unbuffered).then_some(size);
@@ -1489,7 +1489,7 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             }
             let bytes = memory.read_bytes(p(0), length).unwrap_or_default();
             lost_errno(ctx, memory, arg(3));
-            match stream_write(ctx, arg(3), &bytes) {
+            match stream_write(ctx, memory, arg(3), &bytes) {
                 Some(_) => ok(arg(2)),
                 None => ok(0),
             }
@@ -1609,7 +1609,7 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
                 vec![p(0) as u8]
             };
             lost_errno(ctx, memory, arg(1));
-            match stream_write(ctx, arg(1), &bytes) {
+            match stream_write(ctx, memory, arg(1), &bytes) {
                 Some(_) => {
                     // The next ones to this stream may go without the lock.
                     if name == "fputc" && writes_to_log(ctx, arg(1)) {
@@ -1627,7 +1627,7 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             }
             let text = cstr(memory, arg(0));
             lost_errno(ctx, memory, arg(1));
-            match stream_write(ctx, arg(1), &text) {
+            match stream_write(ctx, memory, arg(1), &text) {
                 Some(_) => ok(0),
                 None => signed(-1),
             }
@@ -1635,13 +1635,13 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
         "puts" => {
             let mut text = cstr(memory, arg(0));
             text.push(b'\n');
-            if fd_write(ctx, 1, &text).is_none() && std_lost(ctx, 1) {
+            if fd_write(ctx, memory, 1, &text).is_none() && std_lost(ctx, 1) {
                 set_errno(ctx, memory, EBADF);
             }
             ok(0)
         }
         "putchar" => {
-            fd_write(ctx, 1, &[p(0) as u8]);
+            fd_write(ctx, memory, 1, &[p(0) as u8]);
             ok(p(0) as u64)
         }
         "perror" => {
@@ -1653,7 +1653,7 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
         }
         "fseek" | "_fseeki64" => {
             let offset = if name == "fseek" { p(1) as i32 as i64 } else { arg(1) as i64 };
-            match stream_seek(ctx, arg(0), offset, p(2)) {
+            match stream_seek(ctx, memory, arg(0), offset, p(2)) {
                 Some(_) => ok(0),
                 None => signed(-1),
             }
@@ -1671,13 +1671,13 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
         },
         "fsetpos" => {
             let position = memory.read_u64(p(1)).unwrap_or(0);
-            match stream_seek(ctx, arg(0), position as i64, 0) {
+            match stream_seek(ctx, memory, arg(0), position as i64, 0) {
                 Some(_) => ok(0),
                 None => signed(-1),
             }
         }
         "rewind" => {
-            stream_seek(ctx, arg(0), 0, 0);
+            stream_seek(ctx, memory, arg(0), 0, 0);
             update_stream(ctx, arg(0), |s| s.error = false);
             ok(0)
         }
@@ -1826,7 +1826,7 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
                 set_errno(ctx, memory, EILSEQ);
             }
             if failed {
-                let _ = stream_write(ctx, arg(1), &bytes);
+                let _ = stream_write(ctx, memory, arg(1), &bytes);
                 set_errno(ctx, memory, EILSEQ);
                 return signed(-1);
             }
@@ -1834,7 +1834,7 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
                 eprintln!("[printf] {name} fmt {:?} -> {:?}", String::from_utf16_lossy(&fmt), String::from_utf16_lossy(&text));
             }
             lost_errno(ctx, memory, arg(1));
-            match stream_write(ctx, arg(1), &bytes) {
+            match stream_write(ctx, memory, arg(1), &bytes) {
                 Some(_) => ok(text.len() as u64),
                 None => signed(-1),
             }

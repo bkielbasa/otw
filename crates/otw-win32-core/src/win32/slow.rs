@@ -736,7 +736,7 @@ mod call_tests {
         assert_eq!((refused, last_error(&ctx), released.as_slice()), (u32::MAX, 32, [true].as_slice()));
         // Written (in memory), then written back as the handle closes.
         assert_eq!(crate::win32::crt::seek_file(&ctx, handle, 0, 0), Some(0));
-        assert_eq!(crate::win32::crt::write_file(&ctx, handle, b"user_pref(2);"), Some(13));
+        assert_eq!(crate::win32::crt::write_file(&ctx, &mut crate::win32::heap::NoGuestMemory, handle, b"user_pref(2);"), Some(13));
         let (closed, released) = call(&ctx, &mut memory, "CloseHandle", &[handle]);
         assert_eq!(closed, 1);
         assert!(released.contains(&true), "written back without the lock");

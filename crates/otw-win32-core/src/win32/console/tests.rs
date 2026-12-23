@@ -85,7 +85,7 @@ fn a_process_without_a_console_has_none() {
     let args = Args::new(vec![u64::from(STD_OUTPUT), BUFFER as u64, 1, OUT as u64, 0], false);
     // WriteFile goes on to the rest of the subsystem (OTW's own output).
     assert!(super::call32(&ctx, &mut memory, "WriteFile", &args).is_none());
-    assert!(!write_std(&ctx, 1, b"x"));
+    assert!(!write_std(&ctx, &mut memory, 1, b"x"));
 }
 
 #[test]
@@ -648,7 +648,11 @@ fn a_pseudo_console_writes_to_its_pipe() {
         let inp = k.new_pipe("");
         let out = k.new_pipe("");
         for pipe in [inp, out] {
-            k.pipes.get_mut(&pipe).unwrap().connected = true;
+            // (As CreatePipe(0) makes them: the pseudo console's output
+            // waits for room as WriteFile does, #1581.)
+            let p = k.pipes.get_mut(&pipe).unwrap();
+            p.connected = true;
+            p.sizes = [4096; 2];
         }
         (k.create(pid, Object::PipeEnd { pipe: inp, side: 0 }).unwrap(), k.create(pid, Object::PipeEnd { pipe: out, side: 1 }).unwrap(), k.create(pid, Object::PipeEnd { pipe: out, side: 0 }).unwrap())
     });

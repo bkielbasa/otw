@@ -85,7 +85,7 @@ fn the_nul_device_reads_empty_and_takes_writes() {
     }
     let ctx = ApiContext::default();
     let handle = open_file(&ctx, b"nul", true, true, false, false, false).unwrap();
-    assert_eq!(write_file(&ctx, handle, b"gone"), Some(4));
+    assert_eq!(write_file(&ctx, &mut crate::win32::heap::NoGuestMemory, handle, b"gone"), Some(4));
     assert_eq!(read_file(&ctx, &mut crate::win32::heap::NoGuestMemory, handle, 16), Some(Vec::new()));
     assert_eq!(seek_file(&ctx, handle, 10, 0), Some(0));
     assert!(close_file(&ctx, handle));

@@ -1018,7 +1018,7 @@ fn dispatch_call(
                         crate::win32::mapped_file::before_io(ctx, memory, args[0], at, bytes.len() as u64);
                     }
                 }
-                let written = crt::write_file(ctx, args[0], &bytes);
+                let written = crt::write_file(ctx, memory, args[0], &bytes);
                 if let Some(count) = written.filter(|_| views) {
                     let end = crt::seek_file(ctx, args[0], 0, 1).unwrap_or(0);
                     crate::win32::mapped_file::after_write(ctx, memory, args[0], end.saturating_sub(count as u64), &bytes[..count]);

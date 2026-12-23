@@ -894,14 +894,14 @@ pub fn dispatch(
                 bytes.len()
             } else if handle == 0 && redirected != 0 {
                 // Standard output its parent gave it (a pipe, a file).
-                write_file(ctx, redirected, &bytes).unwrap_or(0)
+                write_file(ctx, memory, redirected, &bytes).unwrap_or(0)
             } else if handle == 0 {
-                if !crate::win32::console::write_std(ctx, 1, &bytes) {
+                if !crate::win32::console::write_std(ctx, memory, 1, &bytes) {
                     let _ = std::io::stdout().write_all(&bytes);
                 }
                 bytes.len()
             } else {
-                write_file(ctx, handle, &bytes).unwrap_or(0)
+                write_file(ctx, memory, handle, &bytes).unwrap_or(0)
             };
             cdecl((written / size) as u32)
         }
@@ -940,7 +940,7 @@ pub fn dispatch(
             } else {
                 vec![args[0] as u8]
             };
-            write_file(ctx, handle, &bytes);
+            write_file(ctx, memory, handle, &bytes);
             cdecl(if name == "fputc" { args[0] & 0xFF } else { 0 })
         }
         "_isatty" => cdecl(0),
@@ -957,7 +957,16 @@ pub fn dispatch(
             let bytes = memory
                 .read_bytes(args[1], args[2] as usize)
                 .unwrap_or_default();
-            cdecl(write_file(ctx, args[0], &bytes).unwrap_or(0) as u32)
+            // A pipe whose reader is gone: -1, errno from its error
+            // (#1581).
+            match write_handle(ctx, memory, args[0], &bytes) {
+                Ok(written) => cdecl(written as u32),
+                Err(0) => cdecl(0),
+                Err(code) => {
+                    crate::win32::ucrt::set_dos_error(ctx, memory, code);
+                    cdecl(u32::MAX)
+                }
+            }
         }
         "_lseek" => cdecl(
             seek_file(ctx, args[0], args[1] as i32 as i64, args[2])

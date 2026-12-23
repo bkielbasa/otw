@@ -74,7 +74,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "_getch" | "_getwch" | "_getche" | "_getwche" => {
             let Some(unit) = next_char(ctx, memory) else { return ok(if wide { 0xFFFF } else { u32::MAX as u64 }) };
             if base.ends_with('e') {
-                super::write_std(ctx, 1, &super::codepage::encode(super::codepage::OEM, &[unit]));
+                super::write_std(ctx, memory, 1, &super::codepage::encode(super::codepage::OEM, &[unit]));
             }
             let value = if wide { unit as u64 } else { super::codepage::encode_unit(super::codepage::OEM, unit) as u64 };
             ok(value)
@@ -93,7 +93,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "_putch" | "_putwch" => {
             let unit = a.first().copied().unwrap_or(0) as u16;
             let units = [unit];
-            if !write_units(ctx, &units) {
+            if !write_units(ctx, memory, &units) {
                 use std::io::Write;
                 let _ = std::io::stdout().write_all(String::from_utf16_lossy(&units).as_bytes());
             }
@@ -102,7 +102,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "_cputs" | "_cputws" => {
             let va = a.first().copied().unwrap_or(0) as u32;
             let units = if wide { crate::win32::unicode::read_wstr(memory, va) } else { crate::win32::unicode::ansi_to_wide(&crate::win32::read_cstr(memory, va)) };
-            if !write_units(ctx, &units) {
+            if !write_units(ctx, memory, &units) {
                 use std::io::Write;
                 let _ = std::io::stdout().write_all(String::from_utf16_lossy(&units).as_bytes());
             }
@@ -113,11 +113,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
 }
 
 /// Text to the console's active screen buffer: false without a console.
-fn write_units(ctx: &ApiContext, units: &[u16]) -> bool {
+fn write_units(ctx: &ApiContext, memory: &mut dyn GuestMemory, units: &[u16]) -> bool {
     let me = ctx.shared.borrow().pid;
     let Some(target) = super::with(|s| s.target(me, super::STD_OUTPUT)) else { return false };
     let super::Target::Screen(console, screen) = target else { return false };
-    super::write_units(ctx, console, screen, units);
+    super::write_units(ctx, memory, console, screen, units);
     true
 }
 

@@ -163,7 +163,7 @@ pub(crate) fn print(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: &str) 
     // The console's handles are the console layer's (a console window on
     // the desktop); a file or a pipe it was given is written as one.
     if crate::win32::console::is_console(ctx, out) {
-        crate::win32::console::write_bytes(ctx, out, &bytes);
+        crate::win32::console::write_bytes(ctx, memory, out, &bytes);
         return;
     }
     let buffer = ctx.shared.borrow_mut().heap.alloc(bytes.len() as u32 + 8).unwrap_or(0);

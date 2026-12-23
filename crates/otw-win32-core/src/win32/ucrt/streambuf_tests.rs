@@ -489,7 +489,7 @@ impl Probe {
                     handle
                 }
                 StdTo::Pipe(read, write) => {
-                    assert_eq!(crate::win32::crt::write_file(&self.ctx, write, &lines), Some(5000));
+                    assert_eq!(crate::win32::crt::write_file(&self.ctx, &mut crate::win32::heap::NoGuestMemory, write, &lines), Some(5000));
                     read
                 }
                 StdTo::Console => unreachable!(),
@@ -534,8 +534,8 @@ impl Probe {
         out += &format!(" fwrite5000={}", self.arrived(&to));
         // WriteFile on the same handle.
         match to {
-            StdTo::File(handle) | StdTo::Pipe(_, handle) => assert_eq!(crate::win32::crt::write_file(&self.ctx, handle, b"W"), Some(1)),
-            StdTo::Console => assert!(crate::win32::console::write_std(&self.ctx, index as u32, b"W")),
+            StdTo::File(handle) | StdTo::Pipe(_, handle) => assert_eq!(crate::win32::crt::write_file(&self.ctx, &mut self.m, handle, b"W"), Some(1)),
+            StdTo::Console => assert!(crate::win32::console::write_std(&self.ctx, &mut self.m, index as u32, b"W")),
         }
         out += &format!(" WriteFile={}", self.arrived(&to));
         self.fputs("d", stream);

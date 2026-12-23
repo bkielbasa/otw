@@ -113,6 +113,20 @@ impl Cmd<'_> {
         Ok(code)
     }
 
+    /// `node` with its output into `writer`, read to its end from
+    /// `reader` while a program it starts runs (its writes wait for room
+    /// in the pipe as on Windows, #1581: read only after it ended, one
+    /// that wrote more than the pipe holds never would), then waited for.
+    pub(super) fn run_reading(&mut self, node: &Node, io: Io, (reader, writer): (super::Handle, super::Handle)) -> Vec<u8> {
+        let started = self.run_side(node, Io { stdout: writer, ..io }, false);
+        self.host.close(writer);
+        let bytes = self.read_all(reader);
+        if let Outcome::Running(process) = started {
+            self.errorlevel = self.host.wait(process) as i32;
+        }
+        bytes
+    }
+
     fn run_side(&mut self, node: &Node, io: Io, wait: bool) -> Outcome {
         let result = match node {
             Node::Simple(simple) => self.simple(simple, io, wait),

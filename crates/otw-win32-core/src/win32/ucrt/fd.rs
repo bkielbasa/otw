@@ -97,7 +97,7 @@ fn to_log(ctx: &ApiContext, fd: i32, bytes: &[u8]) -> Option<()> {
 
 /// Write `bytes` to descriptor `fd` as its mode says (`textmode`):
 /// how many of `bytes` went.
-pub(super) fn fd_write(ctx: &ApiContext, fd: i32, bytes: &[u8]) -> Option<usize> {
+pub(super) fn fd_write(ctx: &ApiContext, memory: &mut dyn GuestMemory, fd: i32, bytes: &[u8]) -> Option<usize> {
     if std_lost(ctx, fd) {
         // No handle: it fails as on Windows (EBADF), and OTW's log keeps
         // what it wrote, as it did (#1224).
@@ -108,7 +108,7 @@ pub(super) fn fd_write(ctx: &ApiContext, fd: i32, bytes: &[u8]) -> Option<usize>
     let translated = |bytes: &[u8]| textmode::written(mode, bytes);
     match fd_of(ctx, fd)? {
         // The console, when the process has one.
-        Fd::Std(which @ (1 | 2)) if crate::win32::console::write_std(ctx, which, &translated(bytes)) => Some(bytes.len()),
+        Fd::Std(which @ (1 | 2)) if crate::win32::console::write_std(ctx, memory, which, &translated(bytes)) => Some(bytes.len()),
         Fd::Std(which @ (1 | 2)) => {
             to_log(ctx, which as i32, bytes)?;
             Some(bytes.len())
@@ -119,9 +119,33 @@ pub(super) fn fd_write(ctx: &ApiContext, fd: i32, bytes: &[u8]) -> Option<usize>
             if lock_refuses(ctx, handle, out.len(), true) {
                 return None;
             }
-            let written = crt::write_file(ctx, handle, &out)?;
+            // A pipe's write waits for room as WriteFile's does; failed,
+            // errno and _doserrno are the C runtime's for its error
+            // (`_write`: ERROR_ACCESS_DENIED EBADF, else `_dosmaperr`:
+            // the reader gone while it waited, ERROR_BROKEN_PIPE, EPIPE;
+            // gone before, ERROR_NO_DATA, EINVAL), #1581.
+            let written = match crt::write_handle(ctx, memory, handle, &out) {
+                Ok(written) => written,
+                Err(0) => return None,
+                Err(code) => {
+                    pipe_failed(ctx, memory, code);
+                    return None;
+                }
+            };
             Some(if written == out.len() { bytes.len() } else { written.min(bytes.len()) })
         }
+    }
+}
+
+/// A write to a pipe failed with Win32 error `code`: errno and
+/// _doserrno as `_write` leaves them.
+fn pipe_failed(ctx: &ApiContext, memory: &mut dyn GuestMemory, code: u32) {
+    if code == 5 {
+        set_errno(ctx, memory, EBADF);
+        let block = errno_block(ctx, memory);
+        let _ = memory.write_u32(block + 4, code);
+    } else {
+        set_dos_error(ctx, memory, code);
     }
 }
 
@@ -308,7 +332,7 @@ pub(super) fn unicode_start(ctx: &ApiContext, memory: &mut dyn GuestMemory, fd: 
     let Some(Fd::File(handle)) = fd_of(ctx, fd) else { return };
     let size = crt::file_size(ctx, handle).unwrap_or(0);
     if flags & 3 != 0 && size == 0 {
-        let _ = crt::write_file(ctx, handle, ccs.mark());
+        let _ = crt::write_file(ctx, memory, handle, ccs.mark());
         return;
     }
     if flags & 3 != 1 {
