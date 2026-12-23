@@ -927,7 +927,7 @@ pub fn show(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, track: bo
     };
     let track_pos = with_tip(ctx, hwnd, |t| t.track_pos);
     // AdjustWindowRectEx: the border round the text.
-    let (l, t, r, b) = user::nc_insets_for(style, ex_style, false);
+    let (l, t, r, b) = user::frame_metrics(&ctx.shared.borrow().gui).nc_insets_for(style, ex_style, false);
     // A tracking tip is put by its window, border and all, where
     // TTM_TRACKPOSITION says; any other by its text. Windows Server 2022
     // and 2025, comctl32 version 5 (`scripts/windows-oracle/tabs917.c`,

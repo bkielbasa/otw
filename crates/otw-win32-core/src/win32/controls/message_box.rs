@@ -283,7 +283,7 @@ pub(super) fn make_message_box(
         .max(140);
     let client_h = text_h.max(if icon { 32 } else { 0 }) + 24 + 23 + 16;
     let style = user::WS_POPUP | user::WS_CAPTION | user::WS_SYSMENU | user::WS_DLGFRAME;
-    let (l, t, r, b) = user::nc_insets_for(style, user::WS_EX_DLGMODALFRAME, false);
+    let (l, t, r, b) = user::frame_metrics(&ctx.shared.borrow().gui).nc_insets_for(style, user::WS_EX_DLGMODALFRAME, false);
     let (sw, sh) = ctx.shared.borrow().gui.screen;
     let w = client_w + l + r;
     let h = client_h + t + b;

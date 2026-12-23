@@ -629,7 +629,7 @@ fn a_windows_size_is_held_where_windows_holds_it() {
         let Some((style, ex_style, mode)) = window else { continue };
         // Windows' frames: 8 under a caption, 7 without.
         let frame = if track_captioned(style) { 8 } else { 7 };
-        let given = given_min_track(style, ex_style, 8, frame);
+        let given = given_min_track(style, ex_style, &FrameMetrics::default(), frame);
         let limit = max_track_metric((1024, 768), 8);
         if let Some(told) = line.trim().strip_prefix("WM_GETMINMAXINFO given: ") {
             // (A child's: its parent's client area, 584 x 461 there.)
@@ -653,7 +653,7 @@ fn a_windows_size_is_held_where_windows_holds_it() {
             7 => ((5, 5), limit),
             _ => (given, limit),
         };
-        let placed = |size: (i32, i32)| if tracks_size(style) && mode != 3 { held_size(size, min, max, least_size(style, ex_style, 8, frame)) } else { size };
+        let placed = |size: (i32, i32)| if tracks_size(style) && mode != 3 { held_size(size, min, max, least_size(style, ex_style, &FrameMetrics::default(), frame)) } else { size };
         let expected = if step.starts_with("made") {
             let size = if step.contains("30000") { (30000, 30000) } else { (10, 10) };
             if tracks_size(style) { held_size(size, min, max, (2 * frame, 2 * frame)) } else { size }

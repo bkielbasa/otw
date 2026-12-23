@@ -109,7 +109,7 @@ pub(super) fn show_window_as(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwn
             // window that is not WS_POPUP and then is as large as the
             // screen from its corner or above fills the work area, its
             // frame outside it.)
-            let frame = frame_width(style, 0);
+            let frame = ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| w.metrics.frame_width(style, 0));
             let info = min_max_info(ctx, memory, hwnd).unwrap_or(MinMaxInfo {
                 max_size: (sw + 2 * frame, sh + 2 * frame),
                 max_position: (-frame, -frame),

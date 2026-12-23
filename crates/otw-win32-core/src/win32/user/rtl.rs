@@ -23,7 +23,7 @@
 //! rectangles, update regions and surfaces in device (left to right)
 //! units: [`child_left`] turns one into the other.
 
-use super::{client_screen_origin, client_size, make_long, nc_insets, GuestWindow, GuiState, Rect, DESKTOP_HWND, SCROLL_SIZE, WS_CHILD, WS_HSCROLL, WS_VSCROLL};
+use super::{client_screen_origin, client_size, make_long, nc_insets, GuestWindow, GuiState, Rect, DESKTOP_HWND, WS_CHILD, WS_HSCROLL, WS_VSCROLL};
 pub use crate::win32::gdi::mirror::{LAYOUT_RTL, WS_EX_LAYOUTRTL};
 
 /// The window lays out right to left (WS_EX_LAYOUTRTL).
@@ -149,10 +149,11 @@ pub fn scroll_bar_rects(window: &GuestWindow, style: u32) -> (Option<Rect>, Opti
     let (l, t, r, b) = nc_insets(window);
     let (w, h) = (window.width, window.height);
     let left = scroll_bar_left(window.ex_style);
-    let column = |top: i32, bottom: i32| if left { Rect::new(l - SCROLL_SIZE, top, l, bottom) } else { Rect::new(w - r, top, w - r + SCROLL_SIZE, bottom) };
+    let bar = window.metrics.scroll_width();
+    let column = |top: i32, bottom: i32| if left { Rect::new(l - bar, top, l, bottom) } else { Rect::new(w - r, top, w - r + bar, bottom) };
     let vertical = (style & WS_VSCROLL != 0).then(|| column(t, h - b));
-    let horizontal = (style & WS_HSCROLL != 0).then(|| Rect::new(l, h - b, w - r, h - b + SCROLL_SIZE));
-    let corner = (style & WS_VSCROLL != 0 && style & WS_HSCROLL != 0).then(|| column(h - b, h - b + SCROLL_SIZE));
+    let horizontal = (style & WS_HSCROLL != 0).then(|| Rect::new(l, h - b, w - r, h - b + bar));
+    let corner = (style & WS_VSCROLL != 0 && style & WS_HSCROLL != 0).then(|| column(h - b, h - b + bar));
     (vertical, horizontal, corner)
 }
 

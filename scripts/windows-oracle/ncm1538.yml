@@ -1,0 +1,53 @@
+# Which system metrics, frames and window sizes follow
+# SPI_SETNONCLIENTMETRICS (#1538): built x86 and x64, run on Server 2025
+# and 2022. The probe sets the runner's own metrics back at the end.
+name: ncm1538
+on:
+  push:
+    branches: [ci-1538]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: x86
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT ncm1538.c user32.lib gdi32.lib /Febin/ncm1538-x86.exe
+          if ($LASTEXITCODE) { exit 1 }
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          cl /nologo /W3 /MT ncm1538.c user32.lib gdi32.lib /Febin/ncm1538-x64.exe
+          if ($LASTEXITCODE) { exit 1 }
+      - name: run
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          foreach ($a in @("x64", "x86")) {
+            $f = "out\ncm1538-$a.txt"
+            cmd /c "bin\ncm1538-$a.exe > $f 2>&1"
+            "exit=$LASTEXITCODE" | Add-Content $f
+          }
+          cmd /c "bin\ncm1538-x64.exe r2 > out\ncm1538-r2.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\ncm1538-r2.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ncm1538-${{ matrix.os }}
+          path: scripts/windows-oracle/out

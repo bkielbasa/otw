@@ -442,6 +442,7 @@ impl Shell {
         let max = e.entries.len().saturating_sub(visible);
         let thumb = user::scroll_thumb(
             bar.height(),
+            user::SCROLL_SIZE,
             0,
             e.entries.len() as i32 - 1,
             e.scroll as i32,

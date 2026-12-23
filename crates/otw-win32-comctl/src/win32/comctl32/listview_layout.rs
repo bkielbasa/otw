@@ -1294,7 +1294,7 @@ impl IconLayout {
             // bar, whether the bar is there or not (#898: 4 rows of 16 in a
             // client area 96 high, the fifth item in a second column; run
             // 50468784227).
-            let reserved = if style & (user::WS_HSCROLL | LVS_NOSCROLL) == 0 { user::SCROLL_SIZE } else { 0 };
+            let reserved = if style & (user::WS_HSCROLL | LVS_NOSCROLL) == 0 { user::bar_width(ctx, hwnd) } else { 0 };
             let size = (width, height - top - reserved);
             let per_line = if style & LVS_NOSCROLL != 0 { 1 } else { (size.1 / cell.1.max(1)).max(1) };
             return Self { view, cell, image, row, size, list, top, origin: (scrolled * cell.0, 0), per_line, down: true, places, boxes: Vec::new(), unfolded: None, v6, state, large_state: None, state_list, check_boxes, themed, explorer: themed && explorer_themed(ctx, hwnd), stated, flush, kept_state };
@@ -1838,7 +1838,7 @@ impl IconLayout {
 /// its header.
 fn room_without_bars(ctx: &ApiContext, hwnd: u32) -> (i32, i32) {
     let room = ctx.shared.borrow().gui.window(hwnd).map_or((0, 0), |w| {
-        let (l, t, r, b) = user::nc_insets_for(w.style & !(user::WS_VSCROLL | user::WS_HSCROLL), w.ex_style, false);
+        let (l, t, r, b) = w.metrics.nc_insets_for(w.style & !(user::WS_VSCROLL | user::WS_HSCROLL), w.ex_style, false);
         (w.width - l - r, w.height - t - b)
     });
     (room.0, room.1 - header_height(ctx, hwnd))
@@ -1858,7 +1858,7 @@ fn columns_room(ctx: &ApiContext, hwnd: u32, room: (i32, i32)) -> (i32, i32) {
     if !ctx.shared.borrow().uxtheme.themed || style & (LVS_ALIGNLEFT | LVS_NOSCROLL) != LVS_ALIGNLEFT {
         return room;
     }
-    (room.0, room_without_bars(ctx, hwnd).1 - user::SCROLL_SIZE)
+    (room.0, room_without_bars(ctx, hwnd).1 - user::bar_width(ctx, hwnd))
 }
 
 /// The room large and small icons added take their places in: the
@@ -2462,7 +2462,7 @@ pub(super) fn place_small_again(ctx: &ApiContext, hwnd: u32, before: Before, by_
             let fit = |room: i32| (room / width.max(1)).max(1) as usize;
             let mut per_row = fit(room.0);
             if widths.len().div_ceil(per_row) as i32 * layout.cell.1 > room.1 {
-                per_row = fit(room.0 - user::SCROLL_SIZE);
+                per_row = fit(room.0 - user::bar_width(ctx, hwnd));
             }
             (0..widths.len()).map(|index| Some(((index % per_row) as i32 * width, (index / per_row) as i32 * layout.cell.1))).collect()
         }

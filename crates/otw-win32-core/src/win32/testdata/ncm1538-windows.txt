@@ -1,0 +1,459 @@
+# ncm1538.c on Windows Server 2025, x64 (run 51284817955): the round without arguments, then 'r2'
+dpi=96 have=1
+== default flags=0
+  ncm border=1 scroll=17 x 17 caption=36 x 22 sm=22 x 22 menu=19 x 19 padded=4 fonts=-12 -12 -12 -12 -12
+  sm 0=1024 1=768 2=17 3=17 4=23 5=1 6=1 7=3 8=3 9=17 10=17 11=32 12=32 13=32 14=32 15=20 16=1024 17=697 18=0 19=1 20=17 21=17 22=0 23=0 24=0 25=0 26=0 27=0 28=136 29=39 30=36 31=22 32=4 33=4 34=136 35=39 36=4 37=4 38=75 39=75 40=0 41=0 42=0 43=5 44=0 45=2 46=2 47=160 48=28 49=16 50=16 51=23 52=22 53=22 54=19 55=19 56=8 57=160 58=28 59=1044 60=788 61=1040 62=736 63=3 64=0 65=0 66=0 67=0 68=4 69=4 70=0 71=15 72=15 73=0 74=0 75=1 76=0 77=0 78=1024 79=768 80=1 81=1 82=1 83=1 84=1 85=4 86=0 87=0 88=0 89=0 90=0 91=0 92=4 93=5944 94=0 95=0 96=0 97=0 98=0 99=0
+  adjust overlapped 8 31 8 8
+  adjust overlapped+menu 8 51 8 8
+  adjust caption 8 31 8 8
+  adjust caption+menu 8 51 8 8
+  adjust tool 8 31 8 8
+  adjust thick 7 7 7 7
+  adjust thick+border 8 8 8 8
+  adjust dlgframe 3 3 3 3
+  adjust modal 3 3 3 3
+  adjust border 1 1 1 1
+  adjust client 2 2 2 2
+  adjust scroll 8 31 8 8
+  adjust childcap 8 31 8 8
+  before main window=100,100 400x300 client=367x224 at=8,51 title=24,3 368x28 close=346,1 47x30 min=253,1 47x30 menubar=8,31 384x19 vscroll=375,51 17x224 arrow=17 hscroll=8,275 367x17 arrow=17
+  before tool window=520,100 300x200 client=284x161 at=8,31 title=8,3 284x28 close=271,7 21x21 min=-520,-100 0x0 vscroll=-520,-100 0x0 arrow=0 hscroll=-520,-100 0x0 arrow=0
+  before kid window=118,161 200x150 client=167x94 at=8,31 title=24,8 168x22 close=158,10 32x18 min=-118,-161 0x0 vscroll=175,31 17x94 arrow=17 hscroll=8,125 167x17 arrow=17
+  made main window=100,100 400x300 client=367x224 at=8,51 title=24,3 368x28 close=346,1 47x30 min=253,1 47x30 menubar=8,31 384x19 vscroll=375,51 17x224 arrow=17 hscroll=8,275 367x17 arrow=17
+  made tool window=520,100 300x200 client=284x161 at=8,31 title=8,3 284x28 close=271,7 21x21 min=-520,-100 0x0 vscroll=-520,-100 0x0 arrow=0 hscroll=-520,-100 0x0 arrow=0
+  made kid window=118,161 200x150 client=167x94 at=8,31 title=24,8 168x22 close=158,10 32x18 min=-118,-161 0x0 vscroll=175,31 17x94 arrow=17 hscroll=8,125 167x17 arrow=17
+  minmax maxsize=1040x784 maxpos=-8,-8 mintrack=136x39 maxtrack=1044x788
+== same flags=0
+  set r=1 err=0 during: tool:POSCHANGING(0,0 300x200 f=0x413E) tool:GETMINMAXINFO tool:NCCALCSIZE(1) tool:POSCHANGED(520,100 300x200 f=0x593F) main:POSCHANGING(0,0 400x300 f=0x413E) main:GETMINMAXINFO main:NCCALCSIZE(1) main:POSCHANGED(100,100 400x300 f=0x593F) kid:POSCHANGING(0,0 200x150 f=0x413E) kid:GETMINMAXINFO kid:NCCALCSIZE(1) kid:POSCHANGED(10,10 200x150 f=0x593F)
+  after: tool:PAINT tool:NCPAINT tool:ERASEBKGND main:PAINT main:NCPAINT main:ERASEBKGND kid:PAINT kid:NCPAINT kid:ERASEBKGND
+  ncm border=1 scroll=17 x 17 caption=36 x 22 sm=22 x 22 menu=19 x 19 padded=4 fonts=-12 -12 -12 -12 -12
+  sm 0=1024 1=768 2=17 3=17 4=23 5=1 6=1 7=3 8=3 9=17 10=17 11=32 12=32 13=32 14=32 15=20 16=1024 17=697 18=0 19=1 20=17 21=17 22=0 23=0 24=0 25=0 26=0 27=0 28=178 29=39 30=36 31=22 32=4 33=4 34=178 35=39 36=4 37=4 38=75 39=75 40=0 41=0 42=0 43=5 44=0 45=2 46=2 47=160 48=28 49=16 50=16 51=23 52=22 53=22 54=19 55=19 56=8 57=160 58=28 59=1044 60=788 61=1040 62=736 63=3 64=0 65=0 66=0 67=0 68=4 69=4 70=0 71=15 72=15 73=0 74=0 75=1 76=0 77=0 78=1024 79=768 80=1 81=1 82=1 83=1 84=1 85=4 86=0 87=0 88=0 89=0 90=0 91=0 92=4 93=5944 94=0 95=0 96=0 97=0 98=0 99=0
+  adjust overlapped 8 31 8 8
+  adjust overlapped+menu 8 51 8 8
+  adjust caption 8 31 8 8
+  adjust caption+menu 8 51 8 8
+  adjust tool 8 31 8 8
+  adjust thick 7 7 7 7
+  adjust thick+border 8 8 8 8
+  adjust dlgframe 3 3 3 3
+  adjust modal 3 3 3 3
+  adjust border 1 1 1 1
+  adjust client 2 2 2 2
+  adjust scroll 8 31 8 8
+  adjust childcap 8 31 8 8
+  before main window=100,100 400x300 client=367x224 at=8,51 title=24,3 368x28 close=346,1 47x30 min=253,1 47x30 menubar=8,31 384x19 vscroll=375,51 17x224 arrow=17 hscroll=8,275 367x17 arrow=17
+  before tool window=520,100 300x200 client=284x161 at=8,31 title=8,3 284x28 close=271,7 21x21 min=-520,-100 0x0 vscroll=-520,-100 0x0 arrow=0 hscroll=-520,-100 0x0 arrow=0
+  before kid window=118,161 200x150 client=167x94 at=8,31 title=24,8 168x22 close=158,10 32x18 min=-118,-161 0x0 vscroll=175,31 17x94 arrow=17 hscroll=8,125 167x17 arrow=17
+  made main window=100,100 400x300 client=367x224 at=8,51 title=24,3 368x28 close=346,1 47x30 min=253,1 47x30 menubar=8,31 384x19 vscroll=375,51 17x224 arrow=17 hscroll=8,275 367x17 arrow=17
+  made tool window=520,100 300x200 client=284x161 at=8,31 title=8,3 284x28 close=271,7 21x21 min=-520,-100 0x0 vscroll=-520,-100 0x0 arrow=0 hscroll=-520,-100 0x0 arrow=0
+  made kid window=118,161 200x150 client=167x94 at=8,31 title=24,8 168x22 close=158,10 32x18 min=-118,-161 0x0 vscroll=175,31 17x94 arrow=17 hscroll=8,125 167x17 arrow=17
+  minmax maxsize=1040x784 maxpos=-8,-8 mintrack=178x39 maxtrack=1044x788
+== changed flags=0
+  set r=1 err=0 during: tool:0x0080 tool:POSCHANGING(0,0 300x203 f=0x413E) tool:GETMINMAXINFO tool:NCCALCSIZE(1) tool:POSCHANGED(520,100 300x203 f=0x413E) tool:MOVE tool:SIZE(0 284x167) main:0x0080 main:POSCHANGING(0,0 400x305 f=0x413E) main:GETMINMAXINFO main:NCCALCSIZE(1) main:POSCHANGED(100,100 400x305 f=0x413E) main:MOVE main:SIZE(0 364x221) main:GETICON main:GETICON main:GETICON kid:0x0080 kid:POSCHANGING(0,0 200x153 f=0x413E) kid:GETMINMAXINFO kid:NCCALCSIZE(1) kid:POSCHANGED(10,10 200x153 f=0x413E) kid:MOVE kid:SIZE(0 164x91) kid:GETICON kid:GETICON kid:GETICON kid:NCCALCSIZE(1) main:ERASEBKGND
+  after: tool:PAINT tool:NCPAINT tool:ERASEBKGND main:PAINT main:NCPAINT main:ERASEBKGND kid:PAINT kid:NCPAINT kid:ERASEBKGND
+  ncm border=3 scroll=20 x 21 caption=41 x 25 sm=18 x 19 menu=20 x 21 padded=2 fonts=-12 -12 -12 -12 -12
+  sm 0=1024 1=768 2=20 3=20 4=26 5=1 6=1 7=3 8=3 9=21 10=21 11=32 12=32 13=32 14=32 15=22 16=1024 17=694 18=0 19=1 20=21 21=21 22=0 23=0 24=0 25=0 26=0 27=0 28=163 29=42 30=41 31=25 32=6 33=6 34=163 35=42 36=4 37=4 38=75 39=75 40=0 41=0 42=0 43=5 44=0 45=2 46=2 47=160 48=28 49=16 50=16 51=20 52=19 53=19 54=20 55=21 56=8 57=160 58=31 59=1044 60=788 61=1040 62=736 63=3 64=0 65=0 66=0 67=0 68=4 69=4 70=0 71=15 72=15 73=0 74=0 75=1 76=0 77=0 78=1024 79=768 80=1 81=1 82=1 83=1 84=1 85=4 86=0 87=0 88=0 89=0 90=0 91=0 92=2 93=5944 94=0 95=0 96=0 97=0 98=0 99=0
+  adjust overlapped 8 34 8 8
+  adjust overlapped+menu 8 56 8 8
+  adjust caption 8 34 8 8
+  adjust caption+menu 8 56 8 8
+  adjust tool 8 28 8 8
+  adjust thick 7 7 7 7
+  adjust thick+border 8 8 8 8
+  adjust dlgframe 3 3 3 3
+  adjust modal 3 3 3 3
+  adjust border 1 1 1 1
+  adjust client 2 2 2 2
+  adjust scroll 8 34 8 8
+  adjust childcap 8 34 8 8
+  before main window=100,100 400x305 client=364x221 at=8,56 title=24,3 368x31 close=340,1 53x33 min=235,1 53x33 menubar=8,34 384x21 vscroll=372,56 20x221 arrow=21 hscroll=8,277 364x20 arrow=21
+  before tool window=520,100 300x203 client=284x167 at=8,28 title=8,3 284x25 close=274,7 18x18 min=-520,-100 0x0 vscroll=-520,-100 0x0 arrow=0 hscroll=-520,-100 0x0 arrow=0
+  before kid window=118,166 200x153 client=164x91 at=8,34 title=24,8 168x25 close=153,10 37x21 min=-118,-166 0x0 vscroll=172,34 20x91 arrow=21 hscroll=8,125 164x20 arrow=21
+  made main window=100,100 400x300 client=364x216 at=8,56 title=24,3 368x31 close=340,1 53x33 min=235,1 53x33 menubar=8,34 384x21 vscroll=372,56 20x216 arrow=21 hscroll=8,272 364x20 arrow=21
+  made tool window=520,100 300x200 client=284x164 at=8,28 title=8,3 284x25 close=274,7 18x18 min=-520,-100 0x0 vscroll=-520,-100 0x0 arrow=0 hscroll=-520,-100 0x0 arrow=0
+  made kid window=118,166 200x150 client=164x88 at=8,34 title=24,8 168x25 close=153,10 37x21 min=-118,-166 0x0 vscroll=172,34 20x88 arrow=21 hscroll=8,122 164x20 arrow=21
+  minmax maxsize=1040x784 maxpos=-8,-8 mintrack=163x42 maxtrack=1044x788
+== restored0 flags=0
+  set r=1 err=0 during: tool:0x0080 tool:POSCHANGING(0,0 300x200 f=0x413E) tool:GETMINMAXINFO tool:NCCALCSIZE(1) tool:POSCHANGED(520,100 300x200 f=0x413E) tool:MOVE tool:SIZE(0 284x161) main:0x0080 main:POSCHANGING(0,0 400x300 f=0x413E) main:GETMINMAXINFO main:NCCALCSIZE(1) main:POSCHANGED(100,100 400x300 f=0x413E) main:MOVE main:SIZE(0 367x224) main:GETICON main:GETICON main:GETICON kid:0x0080 kid:POSCHANGING(0,0 200x150 f=0x413E) kid:GETMINMAXINFO kid:NCCALCSIZE(1) kid:POSCHANGED(10,10 200x150 f=0x413E) kid:MOVE kid:SIZE(0 167x94) kid:GETICON kid:GETICON kid:GETICON kid:NCCALCSIZE(1) main:ERASEBKGND
+  after: tool:PAINT tool:NCPAINT tool:ERASEBKGND main:PAINT main:NCPAINT main:ERASEBKGND kid:PAINT kid:NCPAINT kid:ERASEBKGND
+  ncm border=1 scroll=17 x 17 caption=36 x 22 sm=22 x 22 menu=19 x 19 padded=4 fonts=-12 -12 -12 -12 -12
+  sm 0=1024 1=768 2=17 3=17 4=23 5=1 6=1 7=3 8=3 9=17 10=17 11=32 12=32 13=32 14=32 15=20 16=1024 17=697 18=0 19=1 20=17 21=17 22=0 23=0 24=0 25=0 26=0 27=0 28=178 29=39 30=36 31=22 32=4 33=4 34=178 35=39 36=4 37=4 38=75 39=75 40=0 41=0 42=0 43=5 44=0 45=2 46=2 47=160 48=28 49=16 50=16 51=23 52=22 53=22 54=19 55=19 56=8 57=160 58=28 59=1044 60=788 61=1040 62=736 63=3 64=0 65=0 66=0 67=0 68=4 69=4 70=0 71=15 72=15 73=0 74=0 75=1 76=0 77=0 78=1024 79=768 80=1 81=1 82=1 83=1 84=1 85=4 86=0 87=0 88=0 89=0 90=0 91=0 92=4 93=5944 94=0 95=0 96=0 97=0 98=0 99=0
+  adjust overlapped 8 31 8 8
+  adjust overlapped+menu 8 51 8 8
+  adjust caption 8 31 8 8
+  adjust caption+menu 8 51 8 8
+  adjust tool 8 31 8 8
+  adjust thick 7 7 7 7
+  adjust thick+border 8 8 8 8
+  adjust dlgframe 3 3 3 3
+  adjust modal 3 3 3 3
+  adjust border 1 1 1 1
+  adjust client 2 2 2 2
+  adjust scroll 8 31 8 8
+  adjust childcap 8 31 8 8
+  before main window=100,100 400x300 client=367x224 at=8,51 title=24,3 368x28 close=346,1 47x30 min=253,1 47x30 menubar=8,31 384x19 vscroll=375,51 17x224 arrow=17 hscroll=8,275 367x17 arrow=17
+  before tool window=520,100 300x200 client=284x161 at=8,31 title=8,3 284x28 close=271,7 21x21 min=-520,-100 0x0 vscroll=-520,-100 0x0 arrow=0 hscroll=-520,-100 0x0 arrow=0
+  before kid window=118,161 200x150 client=167x94 at=8,31 title=24,8 168x22 close=158,10 32x18 min=-118,-161 0x0 vscroll=175,31 17x94 arrow=17 hscroll=8,125 167x17 arrow=17
+  made main window=100,100 400x300 client=367x224 at=8,51 title=24,3 368x28 close=346,1 47x30 min=253,1 47x30 menubar=8,31 384x19 vscroll=375,51 17x224 arrow=17 hscroll=8,275 367x17 arrow=17
+  made tool window=520,100 300x200 client=284x161 at=8,31 title=8,3 284x28 close=271,7 21x21 min=-520,-100 0x0 vscroll=-520,-100 0x0 arrow=0 hscroll=-520,-100 0x0 arrow=0
+  made kid window=118,161 200x150 client=167x94 at=8,31 title=24,8 168x22 close=158,10 32x18 min=-118,-161 0x0 vscroll=175,31 17x94 arrow=17 hscroll=8,125 167x17 arrow=17
+  minmax maxsize=1040x784 maxpos=-8,-8 mintrack=178x39 maxtrack=1044x788
+== changedtell flags=3
+  set r=1 err=0 during: tool:0x0080 tool:POSCHANGING(0,0 300x203 f=0x413E) tool:GETMINMAXINFO tool:NCCALCSIZE(1) tool:POSCHANGED(520,100 300x203 f=0x413E) tool:MOVE tool:SIZE(0 284x167) main:0x0080 main:POSCHANGING(0,0 400x305 f=0x413E) main:GETMINMAXINFO main:NCCALCSIZE(1) main:POSCHANGED(100,100 400x305 f=0x413E) main:MOVE main:SIZE(0 364x221) main:GETICON main:GETICON main:GETICON kid:0x0080 kid:POSCHANGING(0,0 200x153 f=0x413E) kid:GETMINMAXINFO kid:NCCALCSIZE(1) kid:POSCHANGED(10,10 200x153 f=0x413E) kid:MOVE kid:SIZE(0 164x91) kid:GETICON kid:GETICON kid:GETICON kid:NCCALCSIZE(1) main:ERASEBKGND tool:SETTINGCHANGE(0x2A "WindowMetrics") tool:POSCHANGING(0,0 0x0 f=0x37) tool:NCCALCSIZE(1) tool:NCPAINT tool:ERASEBKGND main:NCPAINT main:ERASEBKGND tool:POSCHANGED(520,100 300x203 f=0x1837) main:SETTINGCHANGE(0x2A "WindowMetrics") main:GETICON main:GETICON main:GETICON main:POSCHANGING(0,0 0x0 f=0x37) main:NCCALCSIZE(1) main:NCPAINT main:ERASEBKGND main:POSCHANGED(100,100 400x305 f=0x1837)
+  after: tool:PAINT main:PAINT kid:PAINT kid:NCPAINT kid:ERASEBKGND
+  ncm border=3 scroll=20 x 21 caption=41 x 25 sm=18 x 19 menu=20 x 21 padded=2 fonts=-12 -12 -12 -12 -12
+  sm 0=1024 1=768 2=20 3=20 4=26 5=1 6=1 7=3 8=3 9=21 10=21 11=32 12=32 13=32 14=32 15=22 16=1024 17=694 18=0 19=1 20=21 21=21 22=0 23=0 24=0 25=0 26=0 27=0 28=163 29=42 30=41 31=25 32=6 33=6 34=163 35=42 36=4 37=4 38=75 39=75 40=0 41=0 42=0 43=5 44=0 45=2 46=2 47=160 48=28 49=16 50=16 51=20 52=19 53=19 54=20 55=21 56=8 57=160 58=31 59=1044 60=788 61=1040 62=736 63=3 64=0 65=0 66=0 67=0 68=4 69=4 70=0 71=15 72=15 73=0 74=0 75=1 76=0 77=0 78=1024 79=768 80=1 81=1 82=1 83=1 84=1 85=4 86=0 87=0 88=0 89=0 90=0 91=0 92=2 93=5944 94=0 95=0 96=0 97=0 98=0 99=0
+  adjust overlapped 8 34 8 8
+  adjust overlapped+menu 8 56 8 8
+  adjust caption 8 34 8 8
+  adjust caption+menu 8 56 8 8
+  adjust tool 8 28 8 8
+  adjust thick 7 7 7 7
+  adjust thick+border 8 8 8 8
+  adjust dlgframe 3 3 3 3
+  adjust modal 3 3 3 3
+  adjust border 1 1 1 1
+  adjust client 2 2 2 2
+  adjust scroll 8 34 8 8
+  adjust childcap 8 34 8 8
+  before main window=100,100 400x305 client=364x221 at=8,56 title=24,3 368x31 close=340,1 53x33 min=235,1 53x33 menubar=8,34 384x21 vscroll=372,56 20x221 arrow=21 hscroll=8,277 364x20 arrow=21
+  before tool window=520,100 300x203 client=284x167 at=8,28 title=8,3 284x25 close=274,7 18x18 min=-520,-100 0x0 vscroll=-520,-100 0x0 arrow=0 hscroll=-520,-100 0x0 arrow=0
+  before kid window=118,166 200x153 client=164x91 at=8,34 title=24,8 168x25 close=153,10 37x21 min=-118,-166 0x0 vscroll=172,34 20x91 arrow=21 hscroll=8,125 164x20 arrow=21
+  made main window=100,100 400x300 client=364x216 at=8,56 title=24,3 368x31 close=340,1 53x33 min=235,1 53x33 menubar=8,34 384x21 vscroll=372,56 20x216 arrow=21 hscroll=8,272 364x20 arrow=21
+  made tool window=520,100 300x200 client=284x164 at=8,28 title=8,3 284x25 close=274,7 18x18 min=-520,-100 0x0 vscroll=-520,-100 0x0 arrow=0 hscroll=-520,-100 0x0 arrow=0
+  made kid window=118,166 200x150 client=164x88 at=8,34 title=24,8 168x25 close=153,10 37x21 min=-118,-166 0x0 vscroll=172,34 20x88 arrow=21 hscroll=8,122 164x20 arrow=21
+  minmax maxsize=1040x784 maxpos=-8,-8 mintrack=163x42 maxtrack=1044x788
+== restoredtell flags=3
+  set r=1 err=0 during: tool:0x0080 tool:POSCHANGING(0,0 300x200 f=0x413E) tool:GETMINMAXINFO tool:NCCALCSIZE(1) tool:POSCHANGED(520,100 300x200 f=0x413E) tool:MOVE tool:SIZE(0 284x161) main:0x0080 main:POSCHANGING(0,0 400x300 f=0x413E) main:GETMINMAXINFO main:NCCALCSIZE(1) main:POSCHANGED(100,100 400x300 f=0x413E) main:MOVE main:SIZE(0 367x224) main:GETICON main:GETICON main:GETICON kid:0x0080 kid:POSCHANGING(0,0 200x150 f=0x413E) kid:GETMINMAXINFO kid:NCCALCSIZE(1) kid:POSCHANGED(10,10 200x150 f=0x413E) kid:MOVE kid:SIZE(0 167x94) kid:GETICON kid:GETICON kid:GETICON kid:NCCALCSIZE(1) main:ERASEBKGND tool:SETTINGCHANGE(0x2A "WindowMetrics") tool:POSCHANGING(0,0 0x0 f=0x37) tool:NCCALCSIZE(1) tool:NCPAINT tool:ERASEBKGND main:NCPAINT main:ERASEBKGND tool:POSCHANGED(520,100 300x200 f=0x1837) main:SETTINGCHANGE(0x2A "WindowMetrics") main:GETICON main:GETICON main:GETICON main:POSCHANGING(0,0 0x0 f=0x37) main:NCCALCSIZE(1) main:NCPAINT main:ERASEBKGND main:POSCHANGED(100,100 400x300 f=0x1837)
+  after: tool:PAINT main:PAINT kid:PAINT kid:NCPAINT kid:ERASEBKGND
+  ncm border=1 scroll=17 x 17 caption=36 x 22 sm=22 x 22 menu=19 x 19 padded=4 fonts=-12 -12 -12 -12 -12
+  sm 0=1024 1=768 2=17 3=17 4=23 5=1 6=1 7=3 8=3 9=17 10=17 11=32 12=32 13=32 14=32 15=20 16=1024 17=697 18=0 19=1 20=17 21=17 22=0 23=0 24=0 25=0 26=0 27=0 28=178 29=39 30=36 31=22 32=4 33=4 34=178 35=39 36=4 37=4 38=75 39=75 40=0 41=0 42=0 43=5 44=0 45=2 46=2 47=160 48=28 49=16 50=16 51=23 52=22 53=22 54=19 55=19 56=8 57=160 58=28 59=1044 60=788 61=1040 62=736 63=3 64=0 65=0 66=0 67=0 68=4 69=4 70=0 71=15 72=15 73=0 74=0 75=1 76=0 77=0 78=1024 79=768 80=1 81=1 82=1 83=1 84=1 85=4 86=0 87=0 88=0 89=0 90=0 91=0 92=4 93=5944 94=0 95=0 96=0 97=0 98=0 99=0
+  adjust overlapped 8 31 8 8
+  adjust overlapped+menu 8 51 8 8
+  adjust caption 8 31 8 8
+  adjust caption+menu 8 51 8 8
+  adjust tool 8 31 8 8
+  adjust thick 7 7 7 7
+  adjust thick+border 8 8 8 8
+  adjust dlgframe 3 3 3 3
+  adjust modal 3 3 3 3
+  adjust border 1 1 1 1
+  adjust client 2 2 2 2
+  adjust scroll 8 31 8 8
+  adjust childcap 8 31 8 8
+  before main window=100,100 400x300 client=367x224 at=8,51 title=24,3 368x28 close=346,1 47x30 min=253,1 47x30 menubar=8,31 384x19 vscroll=375,51 17x224 arrow=17 hscroll=8,275 367x17 arrow=17
+  before tool window=520,100 300x200 client=284x161 at=8,31 title=8,3 284x28 close=271,7 21x21 min=-520,-100 0x0 vscroll=-520,-100 0x0 arrow=0 hscroll=-520,-100 0x0 arrow=0
+  before kid window=118,161 200x150 client=167x94 at=8,31 title=24,8 168x22 close=158,10 32x18 min=-118,-161 0x0 vscroll=175,31 17x94 arrow=17 hscroll=8,125 167x17 arrow=17
+  made main window=100,100 400x300 client=367x224 at=8,51 title=24,3 368x28 close=346,1 47x30 min=253,1 47x30 menubar=8,31 384x19 vscroll=375,51 17x224 arrow=17 hscroll=8,275 367x17 arrow=17
+  made tool window=520,100 300x200 client=284x161 at=8,31 title=8,3 284x28 close=271,7 21x21 min=-520,-100 0x0 vscroll=-520,-100 0x0 arrow=0 hscroll=-520,-100 0x0 arrow=0
+  made kid window=118,161 200x150 client=167x94 at=8,31 title=24,8 168x22 close=158,10 32x18 min=-118,-161 0x0 vscroll=175,31 17x94 arrow=17 hscroll=8,125 167x17 arrow=17
+  minmax maxsize=1040x784 maxpos=-8,-8 mintrack=178x39 maxtrack=1044x788
+== border5 flags=0
+  set r=1 err=0 during: tool:POSCHANGING(520,100 300x200 f=0x413C) tool:GETMINMAXINFO tool:NCCALCSIZE(1) tool:POSCHANGED(520,100 300x200 f=0x593F) main:POSCHANGING(100,100 400x300 f=0x413C) main:GETMINMAXINFO main:NCCALCSIZE(1) main:POSCHANGED(100,100 400x300 f=0x593F) kid:POSCHANGING(10,10 200x150 f=0x413C) kid:GETMINMAXINFO kid:NCCALCSIZE(1) kid:POSCHANGED(10,10 200x150 f=0x593F)
+  after: tool:PAINT tool:NCPAINT tool:ERASEBKGND main:PAINT main:NCPAINT main:ERASEBKGND kid:PAINT kid:NCPAINT kid:ERASEBKGND
+  ncm border=5 scroll=17 x 17 caption=36 x 22 sm=22 x 22 menu=19 x 19 padded=0 fonts=-12 -12 -12 -12 -12
+  sm 0=1024 1=768 2=17 3=17 4=23 5=1 6=1 7=3 8=3 9=17 10=17 11=32 12=32 13=32 14=32 15=20 16=1024 17=697 18=0 19=1 20=17 21=17 22=0 23=0 24=0 25=0 26=0 27=0 28=178 29=39 30=36 31=22 32=8 33=8 34=178 35=39 36=4 37=4 38=75 39=75 40=0 41=0 42=0 43=5 44=0 45=2 46=2 47=160 48=28 49=16 50=16 51=23 52=22 53=22 54=19 55=19 56=8 57=160 58=28 59=1044 60=788 61=1040 62=736 63=3 64=0 65=0 66=0 67=0 68=4 69=4 70=0 71=15 72=15 73=0 74=0 75=1 76=0 77=0 78=1024 79=768 80=1 81=1 82=1 83=1 84=1 85=4 86=0 87=0 88=0 89=0 90=0 91=0 92=0 93=5944 94=0 95=0 96=0 97=0 98=0 99=0
+  adjust overlapped 8 31 8 8
+  adjust overlapped+menu 8 51 8 8
+  adjust caption 3 26 3 3
+  adjust caption+menu 3 46 3 3
+  adjust tool 8 31 8 8
+  adjust thick 7 7 7 7
+  adjust thick+border 8 8 8 8
+  adjust dlgframe 3 3 3 3
+  adjust modal 3 3 3 3
+  adjust border 1 1 1 1
+  adjust client 2 2 2 2
+  adjust scroll 8 31 8 8
+  adjust childcap 3 26 3 3
+  before main window=100,100 400x300 client=367x224 at=8,51 title=24,3 368x28 close=346,1 47x30 min=253,1 47x30 menubar=8,31 384x19 vscroll=375,51 17x224 arrow=17 hscroll=8,275 367x17 arrow=17
+  before tool window=520,100 300x200 client=284x161 at=8,31 title=8,3 284x28 close=271,7 21x21 min=-520,-100 0x0 vscroll=-520,-100 0x0 arrow=0 hscroll=-520,-100 0x0 arrow=0
+  before kid window=118,161 200x150 client=167x94 at=8,31 title=24,8 168x22 close=158,10 32x18 min=-118,-161 0x0 vscroll=175,31 17x94 arrow=17 hscroll=8,125 167x17 arrow=17
+  made main window=100,100 400x300 client=367x224 at=8,51 title=24,3 368x28 close=346,1 47x30 min=253,1 47x30 menubar=8,31 384x19 vscroll=375,51 17x224 arrow=17 hscroll=8,275 367x17 arrow=17
+  made tool window=520,100 300x200 client=284x161 at=8,31 title=8,3 284x28 close=271,7 21x21 min=-520,-100 0x0 vscroll=-520,-100 0x0 arrow=0 hscroll=-520,-100 0x0 arrow=0
+  made kid window=118,161 200x150 client=167x94 at=8,31 title=24,8 168x22 close=158,10 32x18 min=-118,-161 0x0 vscroll=175,31 17x94 arrow=17 hscroll=8,125 167x17 arrow=17
+  minmax maxsize=1040x784 maxpos=-8,-8 mintrack=178x39 maxtrack=1044x788
+== scroll30x10 flags=0
+  set r=1 err=0 during: tool:POSCHANGING(520,100 300x200 f=0x413C) tool:GETMINMAXINFO tool:NCCALCSIZE(1) tool:POSCHANGED(520,100 300x200 f=0x593F) main:POSCHANGING(100,100 400x300 f=0x413C) main:GETMINMAXINFO main:NCCALCSIZE(1) main:POSCHANGED(100,100 400x300 f=0x513F) main:SIZE(0 354x211) kid:POSCHANGING(10,10 200x150 f=0x413C) kid:GETMINMAXINFO kid:NCCALCSIZE(1) kid:POSCHANGED(10,10 200x150 f=0x513F) kid:SIZE(0 154x81)
+  after: tool:PAINT tool:NCPAINT tool:ERASEBKGND main:PAINT main:NCPAINT main:ERASEBKGND kid:PAINT kid:NCPAINT kid:ERASEBKGND
+  ncm border=1 scroll=30 x 10 caption=36 x 22 sm=22 x 22 menu=19 x 19 padded=4 fonts=-12 -12 -12 -12 -12
+  sm 0=1024 1=768 2=30 3=30 4=23 5=1 6=1 7=3 8=3 9=10 10=10 11=32 12=32 13=32 14=32 15=20 16=1024 17=697 18=0 19=1 20=10 21=10 22=0 23=0 24=0 25=0 26=0 27=0 28=178 29=39 30=36 31=22 32=4 33=4 34=178 35=39 36=4 37=4 38=75 39=75 40=0 41=0 42=0 43=5 44=0 45=2 46=2 47=160 48=28 49=16 50=16 51=23 52=22 53=22 54=19 55=19 56=8 57=160 58=28 59=1044 60=788 61=1040 62=736 63=3 64=0 65=0 66=0 67=0 68=4 69=4 70=0 71=15 72=15 73=0 74=0 75=1 76=0 77=0 78=1024 79=768 80=1 81=1 82=1 83=1 84=1 85=4 86=0 87=0 88=0 89=0 90=0 91=0 92=4 93=5944 94=0 95=0 96=0 97=0 98=0 99=0
+  adjust overlapped 8 31 8 8
+  adjust overlapped+menu 8 51 8 8
+  adjust caption 8 31 8 8
+  adjust caption+menu 8 51 8 8
+  adjust tool 8 31 8 8
+  adjust thick 7 7 7 7
+  adjust thick+border 8 8 8 8
+  adjust dlgframe 3 3 3 3
+  adjust modal 3 3 3 3
+  adjust border 1 1 1 1
+  adjust client 2 2 2 2
+  adjust scroll 8 31 8 8
+  adjust childcap 8 31 8 8
+  before main window=100,100 400x300 client=354x211 at=8,51 title=24,3 368x28 close=346,1 47x30 min=253,1 47x30 menubar=8,31 384x19 vscroll=362,51 30x211 arrow=10 hscroll=8,262 354x30 arrow=10
+  before tool window=520,100 300x200 client=284x161 at=8,31 title=8,3 284x28 close=271,7 21x21 min=-520,-100 0x0 vscroll=-520,-100 0x0 arrow=0 hscroll=-520,-100 0x0 arrow=0
+  before kid window=118,161 200x150 client=154x81 at=8,31 title=24,8 168x22 close=158,10 32x18 min=-118,-161 0x0 vscroll=162,31 30x81 arrow=10 hscroll=8,112 154x30 arrow=10
+  made main window=100,100 400x300 client=354x211 at=8,51 title=24,3 368x28 close=346,1 47x30 min=253,1 47x30 menubar=8,31 384x19 vscroll=362,51 30x211 arrow=10 hscroll=8,262 354x30 arrow=10
+  made tool window=520,100 300x200 client=284x161 at=8,31 title=8,3 284x28 close=271,7 21x21 min=-520,-100 0x0 vscroll=-520,-100 0x0 arrow=0 hscroll=-520,-100 0x0 arrow=0
+  made kid window=118,161 200x150 client=154x81 at=8,31 title=24,8 168x22 close=158,10 32x18 min=-118,-161 0x0 vscroll=162,31 30x81 arrow=10 hscroll=8,112 154x30 arrow=10
+  minmax maxsize=1040x784 maxpos=-8,-8 mintrack=178x39 maxtrack=1044x788
+== small flags=0
+  set r=1 err=0 during: tool:0x0080 tool:POSCHANGING(0,0 300x195 f=0x413E) tool:GETMINMAXINFO tool:NCCALCSIZE(1) tool:POSCHANGED(520,100 300x195 f=0x493E) tool:MOVE main:0x0080 main:POSCHANGING(0,0 400x293 f=0x413E) main:GETMINMAXINFO main:NCCALCSIZE(1) main:POSCHANGED(100,100 400x293 f=0x413E) main:MOVE main:SIZE(0 367x224) main:GETICON main:GETICON main:GETICON kid:0x0080 kid:POSCHANGING(0,0 200x145 f=0x413E) kid:GETMINMAXINFO kid:NCCALCSIZE(1) kid:POSCHANGED(10,10 200x145 f=0x413E) kid:MOVE kid:SIZE(0 167x94) kid:GETICON kid:GETICON kid:GETICON kid:NCCALCSIZE(1) main:ERASEBKGND
+  after: tool:PAINT tool:NCPAINT tool:ERASEBKGND main:PAINT main:NCPAINT main:ERASEBKGND kid:PAINT kid:NCPAINT kid:ERASEBKGND
+  ncm border=1 scroll=17 x 17 caption=28 x 17 sm=22 x 17 menu=17 x 17 padded=4 fonts=-12 -12 -12 -12 -12
+  sm 0=1024 1=768 2=17 3=17 4=18 5=1 6=1 7=3 8=3 9=17 10=17 11=32 12=32 13=32 14=32 15=18 16=1024 17=702 18=0 19=1 20=17 21=17 22=0 23=0 24=0 25=0 26=0 27=0 28=173 29=34 30=28 31=17 32=4 33=4 34=173 35=34 36=4 37=4 38=75 39=75 40=0 41=0 42=0 43=5 44=0 45=2 46=2 47=160 48=28 49=14 50=14 51=18 52=17 53=17 54=17 55=17 56=8 57=160 58=23 59=1044 60=788 61=1040 62=736 63=3 64=0 65=0 66=0 67=0 68=4 69=4 70=0 71=15 72=15 73=0 74=0 75=1 76=0 77=0 78=1024 79=768 80=1 81=1 82=1 83=1 84=1 85=4 86=0 87=0 88=0 89=0 90=0 91=0 92=4 93=5944 94=0 95=0 96=0 97=0 98=0 99=0
+  adjust overlapped 8 26 8 8
+  adjust overlapped+menu 8 44 8 8
+  adjust caption 8 26 8 8
+  adjust caption+menu 8 44 8 8
+  adjust tool 8 26 8 8
+  adjust thick 7 7 7 7
+  adjust thick+border 8 8 8 8
+  adjust dlgframe 3 3 3 3
+  adjust modal 3 3 3 3
+  adjust border 1 1 1 1
+  adjust client 2 2 2 2
+  adjust scroll 8 26 8 8
+  adjust childcap 8 26 8 8
+  before main window=100,100 400x293 client=367x224 at=8,44 title=22,3 370x23 close=357,1 36x25 min=286,1 36x25 menubar=8,26 384x17 vscroll=375,44 17x224 arrow=17 hscroll=8,268 367x17 arrow=17
+  before tool window=520,100 300x195 client=284x161 at=8,26 title=8,3 284x23 close=276,7 16x16 min=-520,-100 0x0 vscroll=-520,-100 0x0 arrow=0 hscroll=-520,-100 0x0 arrow=0
+  before kid window=118,154 200x145 client=167x94 at=8,26 title=22,8 170x17 close=166,10 24x13 min=-118,-154 0x0 vscroll=175,26 17x94 arrow=17 hscroll=8,120 167x17 arrow=17
+  made main window=100,100 400x300 client=367x231 at=8,44 title=22,3 370x23 close=357,1 36x25 min=286,1 36x25 menubar=8,26 384x17 vscroll=375,44 17x231 arrow=17 hscroll=8,275 367x17 arrow=17
+  made tool window=520,100 300x200 client=284x166 at=8,26 title=8,3 284x23 close=276,7 16x16 min=-520,-100 0x0 vscroll=-520,-100 0x0 arrow=0 hscroll=-520,-100 0x0 arrow=0
+  made kid window=118,154 200x150 client=167x99 at=8,26 title=22,8 170x17 close=166,10 24x13 min=-118,-154 0x0 vscroll=175,26 17x99 arrow=17 hscroll=8,125 167x17 arrow=17
+  minmax maxsize=1040x784 maxpos=-8,-8 mintrack=173x34 maxtrack=1044x788
+== bigfonts flags=0
+  set r=1 err=0 during: tool:0x0080 tool:POSCHANGING(0,0 300x200 f=0x413E) tool:GETMINMAXINFO tool:NCCALCSIZE(1) tool:POSCHANGED(520,100 300x200 f=0x413E) tool:MOVE tool:SIZE(0 284x140) main:0x0080 main:POSCHANGING(0,0 400x300 f=0x413E) main:GETMINMAXINFO main:NCCALCSIZE(1) main:POSCHANGED(100,100 400x300 f=0x413E) main:MOVE main:SIZE(0 367x179) main:GETICON main:GETICON main:GETICON kid:0x0080 kid:POSCHANGING(0,0 200x150 f=0x413E) kid:GETMINMAXINFO kid:NCCALCSIZE(1) kid:POSCHANGED(10,10 239x150 f=0x413E) kid:MOVE kid:SIZE(0 206x73) kid:GETICON kid:GETICON kid:GETICON kid:NCCALCSIZE(1) main:ERASEBKGND
+  after: tool:PAINT tool:NCPAINT tool:ERASEBKGND main:PAINT main:NCPAINT main:ERASEBKGND kid:PAINT kid:NCPAINT kid:ERASEBKGND
+  ncm border=1 scroll=17 x 17 caption=71 x 43 sm=22 x 43 menu=19 x 43 padded=4 fonts=-30 -30 -30 -12 -12
+  sm 0=1024 1=768 2=17 3=17 4=44 5=1 6=1 7=3 8=3 9=17 10=17 11=32 12=32 13=32 14=32 15=44 16=1024 17=676 18=0 19=1 20=17 21=17 22=0 23=0 24=0 25=0 26=0 27=0 28=239 29=60 30=71 31=43 32=4 33=4 34=239 35=60 36=4 37=4 38=75 39=75 40=0 41=0 42=0 43=5 44=0 45=2 46=2 47=160 48=28 49=16 50=16 51=44 52=43 53=43 54=19 55=43 56=8 57=160 58=49 59=1044 60=788 61=1040 62=736 63=3 64=0 65=0 66=0 67=0 68=4 69=4 70=0 71=41 72=41 73=0 74=0 75=1 76=0 77=0 78=1024 79=768 80=1 81=1 82=1 83=1 84=1 85=4 86=0 87=0 88=0 89=0 90=0 91=0 92=4 93=5944 94=0 95=0 96=0 97=0 98=0 99=0
+  adjust overlapped 8 52 8 8
+  adjust overlapped+menu 8 96 8 8
+  adjust caption 8 52 8 8
+  adjust caption+menu 8 96 8 8
+  adjust tool 8 52 8 8
+  adjust thick 7 7 7 7
+  adjust thick+border 8 8 8 8
+  adjust dlgframe 3 3 3 3
+  adjust modal 3 3 3 3
+  adjust border 1 1 1 1
+  adjust client 2 2 2 2
+  adjust scroll 8 52 8 8
+  adjust childcap 8 52 8 8
+  before main window=100,100 400x300 client=367x179 at=8,96 title=24,3 368x49 close=302,1 91x51 min=122,1 91x51 menubar=8,52 384x43 vscroll=375,96 17x179 arrow=17 hscroll=8,275 367x17 arrow=17
+  before tool window=520,100 300x200 client=284x140 at=8,52 title=8,3 284x49 close=251,7 41x41 min=-520,-100 0x0 vscroll=-520,-100 0x0 arrow=0 hscroll=-520,-100 0x0 arrow=0
+  before kid window=118,206 239x150 client=206x73 at=8,52 title=24,8 207x43 close=162,10 67x39 min=-118,-206 0x0 vscroll=214,52 17x73 arrow=17 hscroll=8,125 206x17 arrow=17
+  made main window=100,100 400x300 client=367x179 at=8,96 title=24,3 368x49 close=302,1 91x51 min=122,1 91x51 menubar=8,52 384x43 vscroll=375,96 17x179 arrow=17 hscroll=8,275 367x17 arrow=17
+  made tool window=520,100 300x200 client=284x140 at=8,52 title=8,3 284x49 close=251,7 41x41 min=-520,-100 0x0 vscroll=-520,-100 0x0 arrow=0 hscroll=-520,-100 0x0 arrow=0
+  made kid window=118,206 239x150 client=206x73 at=8,52 title=24,8 207x43 close=162,10 67x39 min=-118,-206 0x0 vscroll=214,52 17x73 arrow=17 hscroll=8,125 206x17 arrow=17
+  minmax maxsize=1040x784 maxpos=-8,-8 mintrack=239x60 maxtrack=1044x788
+== big flags=0
+  set r=1 err=0 during: tool:POSCHANGING(514,94 312x209 f=0x413C) tool:GETMINMAXINFO tool:NCCALCSIZE(1) tool:POSCHANGED(514,94 312x209 f=0x413C) tool:MOVE tool:SIZE(0 284x145) tool:0x0080 main:POSCHANGING(94,94 412x296 f=0x413C) main:GETMINMAXINFO main:NCCALCSIZE(1) main:POSCHANGED(94,94 412x296 f=0x493C) main:MOVE main:0x0080 kid:POSCHANGING(4,4 251x159 f=0x413C) kid:GETMINMAXINFO kid:NCCALCSIZE(1) kid:POSCHANGED(4,4 251x159 f=0x493C) kid:MOVE kid:NCCALCSIZE(1) main:ERASEBKGND kid:0x0080
+  after: tool:PAINT tool:NCPAINT tool:ERASEBKGND main:PAINT main:NCPAINT main:GETICON main:GETICON main:GETICON main:ERASEBKGND kid:PAINT kid:NCPAINT kid:GETICON kid:GETICON kid:GETICON kid:ERASEBKGND
+  ncm border=1 scroll=17 x 17 caption=66 x 40 sm=22 x 35 menu=25 x 30 padded=10 fonts=-12 -12 -12 -12 -12
+  sm 0=1024 1=768 2=17 3=17 4=41 5=1 6=1 7=3 8=3 9=17 10=17 11=32 12=32 13=32 14=32 15=31 16=1024 17=679 18=0 19=1 20=17 21=17 22=0 23=0 24=0 25=0 26=0 27=0 28=208 29=69 30=66 31=40 32=4 33=4 34=208 35=69 36=4 37=4 38=75 39=75 40=0 41=0 42=0 43=5 44=0 45=2 46=2 47=160 48=28 49=16 50=16 51=36 52=35 53=35 54=25 55=30 56=8 57=160 58=46 59=1056 60=800 61=1052 62=748 63=3 64=0 65=0 66=0 67=0 68=4 69=4 70=0 71=15 72=15 73=0 74=0 75=1 76=0 77=0 78=1024 79=768 80=1 81=1 82=1 83=1 84=1 85=4 86=0 87=0 88=0 89=0 90=0 91=0 92=10 93=5944 94=0 95=0 96=0 97=0 98=0 99=0
+  adjust overlapped 14 55 14 14
+  adjust overlapped+menu 14 86 14 14
+  adjust caption 14 55 14 14
+  adjust caption+menu 14 86 14 14
+  adjust tool 14 50 14 14
+  adjust thick 13 13 13 13
+  adjust thick+border 14 14 14 14
+  adjust dlgframe 3 3 3 3
+  adjust modal 3 3 3 3
+  adjust border 1 1 1 1
+  adjust client 2 2 2 2
+  adjust scroll 14 55 14 14
+  adjust childcap 14 55 14 14
+  before main window=94,94 412x296 client=367x179 at=14,86 title=30,3 368x52 close=314,1 85x54 min=146,1 85x54 menubar=14,55 384x30 vscroll=381,86 17x179 arrow=17 hscroll=14,265 367x17 arrow=17
+  before tool window=514,94 312x209 client=284x145 at=14,50 title=14,3 284x47 close=265,13 33x33 min=-514,-94 0x0 vscroll=-514,-94 0x0 arrow=0 hscroll=-514,-94 0x0 arrow=0
+  before kid window=112,184 251x159 client=206x73 at=14,55 title=30,14 207x40 close=173,16 62x36 min=-112,-184 0x0 vscroll=220,55 17x73 arrow=17 hscroll=14,128 206x17 arrow=17
+  made main window=100,100 400x300 client=355x183 at=14,86 title=30,3 356x52 close=302,1 85x54 min=134,1 85x54 menubar=14,55 372x30 vscroll=369,86 17x183 arrow=17 hscroll=14,269 355x17 arrow=17
+  made tool window=520,100 300x200 client=272x136 at=14,50 title=14,3 272x47 close=253,13 33x33 min=-520,-100 0x0 vscroll=-520,-100 0x0 arrow=0 hscroll=-520,-100 0x0 arrow=0
+  made kid window=124,196 208x150 client=163x64 at=14,55 title=30,14 164x40 close=130,16 62x36 min=-124,-196 0x0 vscroll=177,55 17x64 arrow=17 hscroll=14,119 163x17 arrow=17
+  minmax maxsize=1052x796 maxpos=-14,-14 mintrack=208x69 maxtrack=1056x800
+== restored flags=0
+  set r=1 err=0 during: tool:POSCHANGING(520,100 300x179 f=0x413C) tool:GETMINMAXINFO tool:NCCALCSIZE(1) tool:POSCHANGED(520,100 300x179 f=0x413C) tool:MOVE tool:SIZE(0 284x140) tool:0x0080 main:POSCHANGING(100,100 400x255 f=0x413C) main:GETMINMAXINFO main:NCCALCSIZE(1) main:POSCHANGED(100,100 400x255 f=0x493C) main:MOVE main:0x0080 kid:POSCHANGING(10,10 239x129 f=0x413C) kid:GETMINMAXINFO kid:NCCALCSIZE(1) kid:POSCHANGED(10,10 239x129 f=0x493C) kid:MOVE kid:NCCALCSIZE(1) main:ERASEBKGND kid:0x0080
+  after: tool:PAINT tool:NCPAINT tool:ERASEBKGND main:PAINT main:NCPAINT main:GETICON main:GETICON main:GETICON main:ERASEBKGND kid:PAINT kid:NCPAINT kid:GETICON kid:GETICON kid:GETICON kid:ERASEBKGND
+  ncm border=1 scroll=17 x 17 caption=36 x 22 sm=22 x 22 menu=19 x 19 padded=4 fonts=-12 -12 -12 -12 -12
+  sm 0=1024 1=768 2=17 3=17 4=23 5=1 6=1 7=3 8=3 9=17 10=17 11=32 12=32 13=32 14=32 15=20 16=1024 17=697 18=0 19=1 20=17 21=17 22=0 23=0 24=0 25=0 26=0 27=0 28=178 29=39 30=36 31=22 32=4 33=4 34=178 35=39 36=4 37=4 38=75 39=75 40=0 41=0 42=0 43=5 44=0 45=2 46=2 47=160 48=28 49=16 50=16 51=23 52=22 53=22 54=19 55=19 56=8 57=160 58=28 59=1044 60=788 61=1040 62=736 63=3 64=0 65=0 66=0 67=0 68=4 69=4 70=0 71=15 72=15 73=0 74=0 75=1 76=0 77=0 78=1024 79=768 80=1 81=1 82=1 83=1 84=1 85=4 86=0 87=0 88=0 89=0 90=0 91=0 92=4 93=5944 94=0 95=0 96=0 97=0 98=0 99=0
+  adjust overlapped 8 31 8 8
+  adjust overlapped+menu 8 51 8 8
+  adjust caption 8 31 8 8
+  adjust caption+menu 8 51 8 8
+  adjust tool 8 31 8 8
+  adjust thick 7 7 7 7
+  adjust thick+border 8 8 8 8
+  adjust dlgframe 3 3 3 3
+  adjust modal 3 3 3 3
+  adjust border 1 1 1 1
+  adjust client 2 2 2 2
+  adjust scroll 8 31 8 8
+  adjust childcap 8 31 8 8
+  before main window=100,100 400x255 client=367x179 at=8,51 title=24,3 368x28 close=346,1 47x30 min=253,1 47x30 menubar=8,31 384x19 vscroll=375,51 17x179 arrow=17 hscroll=8,230 367x17 arrow=17
+  before tool window=520,100 300x179 client=284x140 at=8,31 title=8,3 284x28 close=271,7 21x21 min=-520,-100 0x0 vscroll=-520,-100 0x0 arrow=0 hscroll=-520,-100 0x0 arrow=0
+  before kid window=118,161 239x129 client=206x73 at=8,31 title=24,8 207x22 close=197,10 32x18 min=-118,-161 0x0 vscroll=214,31 17x73 arrow=17 hscroll=8,104 206x17 arrow=17
+  made main window=100,100 400x300 client=367x224 at=8,51 title=24,3 368x28 close=346,1 47x30 min=253,1 47x30 menubar=8,31 384x19 vscroll=375,51 17x224 arrow=17 hscroll=8,275 367x17 arrow=17
+  made tool window=520,100 300x200 client=284x161 at=8,31 title=8,3 284x28 close=271,7 21x21 min=-520,-100 0x0 vscroll=-520,-100 0x0 arrow=0 hscroll=-520,-100 0x0 arrow=0
+  made kid window=118,161 200x150 client=167x94 at=8,31 title=24,8 168x22 close=158,10 32x18 min=-118,-161 0x0 vscroll=175,31 17x94 arrow=17 hscroll=8,125 167x17 arrow=17
+  minmax maxsize=1040x784 maxpos=-8,-8 mintrack=178x39 maxtrack=1044x788
+same=1
+done
+exit=0
+dpi=96 have=1
+== vary same r=1
+  ncm border=1 scroll=17 x 17 caption=36 x 22 sm=22 x 22 menu=19 x 19 padded=4 fonts=-12 -12 -12 -12 -12
+  sm 0=1024 1=768 2=17 3=17 4=23 5=1 6=1 7=3 8=3 9=17 10=17 11=32 12=32 13=32 14=32 15=20 16=1024 17=697 18=0 19=1 20=17 21=17 22=0 23=0 24=0 25=0 26=0 27=0 28=178 29=39 30=36 31=22 32=4 33=4 34=178 35=39 36=4 37=4 38=75 39=75 40=0 41=0 42=0 43=5 44=0 45=2 46=2 47=160 48=28 49=16 50=16 51=23 52=22 53=22 54=19 55=19 56=8 57=160 58=28 59=1044 60=788 61=1040 62=736 63=3 64=0 65=0 66=0 67=0 68=4 69=4 70=0 71=15 72=15 73=0 74=0 75=1 76=0 77=0 78=1024 79=768 80=1 81=1 82=1 83=1 84=1 85=4 86=0 87=0 88=0 89=0 90=0 91=0 92=4 93=5944 94=0 95=0 96=0 97=0 98=0 99=0
+  tm cap=h15,a12,il3,el0,avg6,max31,dots9 sm=h15,a12,il3,el0,avg6,max31,dots9 menu=h15,a12,il3,el0,avg6,max31,dots9 status=h15,a12,il3,el0,avg6,max31,dots9 msg=h15,a12,il3,el0,avg6,max31,dots9
+== vary cw30 r=1
+  ncm border=1 scroll=17 x 17 caption=36 x 22 sm=22 x 22 menu=19 x 19 padded=4 fonts=-12 -12 -12 -12 -12
+  sm 0=1024 1=768 2=17 3=17 4=23 5=1 6=1 7=3 8=3 9=17 10=17 11=32 12=32 13=32 14=32 15=20 16=1024 17=697 18=0 19=1 20=17 21=17 22=0 23=0 24=0 25=0 26=0 27=0 28=160 29=39 30=36 31=22 32=4 33=4 34=160 35=39 36=4 37=4 38=75 39=75 40=0 41=0 42=0 43=5 44=0 45=2 46=2 47=160 48=28 49=16 50=16 51=23 52=22 53=22 54=19 55=19 56=8 57=160 58=28 59=1044 60=788 61=1040 62=736 63=3 64=0 65=0 66=0 67=0 68=4 69=4 70=0 71=15 72=15 73=0 74=0 75=1 76=0 77=0 78=1024 79=768 80=1 81=1 82=1 83=1 84=1 85=4 86=0 87=0 88=0 89=0 90=0 91=0 92=4 93=5944 94=0 95=0 96=0 97=0 98=0 99=0
+  tm cap=h15,a12,il3,el0,avg6,max31,dots9 sm=h15,a12,il3,el0,avg6,max31,dots9 menu=h15,a12,il3,el0,avg6,max31,dots9 status=h15,a12,il3,el0,avg6,max31,dots9 msg=h15,a12,il3,el0,avg6,max31,dots9
+== vary cw50 r=1
+  ncm border=1 scroll=17 x 17 caption=36 x 22 sm=22 x 22 menu=19 x 19 padded=4 fonts=-12 -12 -12 -12 -12
+  sm 0=1024 1=768 2=17 3=17 4=23 5=1 6=1 7=3 8=3 9=17 10=17 11=32 12=32 13=32 14=32 15=20 16=1024 17=697 18=0 19=1 20=17 21=17 22=0 23=0 24=0 25=0 26=0 27=0 28=220 29=39 30=36 31=22 32=4 33=4 34=220 35=39 36=4 37=4 38=75 39=75 40=0 41=0 42=0 43=5 44=0 45=2 46=2 47=160 48=28 49=16 50=16 51=23 52=22 53=22 54=19 55=19 56=8 57=160 58=28 59=1044 60=788 61=1040 62=736 63=3 64=0 65=0 66=0 67=0 68=4 69=4 70=0 71=15 72=15 73=0 74=0 75=1 76=0 77=0 78=1024 79=768 80=1 81=1 82=1 83=1 84=1 85=4 86=0 87=0 88=0 89=0 90=0 91=0 92=4 93=5944 94=0 95=0 96=0 97=0 98=0 99=0
+  tm cap=h15,a12,il3,el0,avg6,max31,dots9 sm=h15,a12,il3,el0,avg6,max31,dots9 menu=h15,a12,il3,el0,avg6,max31,dots9 status=h15,a12,il3,el0,avg6,max31,dots9 msg=h15,a12,il3,el0,avg6,max31,dots9
+== vary ch18 r=1
+  ncm border=1 scroll=17 x 17 caption=30 x 18 sm=22 x 22 menu=19 x 19 padded=4 fonts=-12 -12 -12 -12 -12
+  sm 0=1024 1=768 2=17 3=17 4=19 5=1 6=1 7=3 8=3 9=17 10=17 11=32 12=32 13=32 14=32 15=20 16=1024 17=701 18=0 19=1 20=17 21=17 22=0 23=0 24=0 25=0 26=0 27=0 28=174 29=35 30=30 31=18 32=4 33=4 34=174 35=35 36=4 37=4 38=75 39=75 40=0 41=0 42=0 43=5 44=0 45=2 46=2 47=160 48=28 49=16 50=16 51=23 52=22 53=22 54=19 55=19 56=8 57=160 58=24 59=1044 60=788 61=1040 62=736 63=3 64=0 65=0 66=0 67=0 68=4 69=4 70=0 71=15 72=15 73=0 74=0 75=1 76=0 77=0 78=1024 79=768 80=1 81=1 82=1 83=1 84=1 85=4 86=0 87=0 88=0 89=0 90=0 91=0 92=4 93=5944 94=0 95=0 96=0 97=0 98=0 99=0
+  tm cap=h15,a12,il3,el0,avg6,max31,dots9 sm=h15,a12,il3,el0,avg6,max31,dots9 menu=h15,a12,il3,el0,avg6,max31,dots9 status=h15,a12,il3,el0,avg6,max31,dots9 msg=h15,a12,il3,el0,avg6,max31,dots9
+== vary ch26 r=1
+  ncm border=1 scroll=17 x 17 caption=43 x 26 sm=22 x 22 menu=19 x 19 padded=4 fonts=-12 -12 -12 -12 -12
+  sm 0=1024 1=768 2=17 3=17 4=27 5=1 6=1 7=3 8=3 9=17 10=17 11=32 12=32 13=32 14=32 15=20 16=1024 17=693 18=0 19=1 20=17 21=17 22=0 23=0 24=0 25=0 26=0 27=0 28=182 29=43 30=43 31=26 32=4 33=4 34=182 35=43 36=4 37=4 38=75 39=75 40=0 41=0 42=0 43=5 44=0 45=2 46=2 47=160 48=28 49=16 50=16 51=23 52=22 53=22 54=19 55=19 56=8 57=160 58=32 59=1044 60=788 61=1040 62=736 63=3 64=0 65=0 66=0 67=0 68=4 69=4 70=0 71=15 72=15 73=0 74=0 75=1 76=0 77=0 78=1024 79=768 80=1 81=1 82=1 83=1 84=1 85=4 86=0 87=0 88=0 89=0 90=0 91=0 92=4 93=5944 94=0 95=0 96=0 97=0 98=0 99=0
+  tm cap=h15,a12,il3,el0,avg6,max31,dots9 sm=h15,a12,il3,el0,avg6,max31,dots9 menu=h15,a12,il3,el0,avg6,max31,dots9 status=h15,a12,il3,el0,avg6,max31,dots9 msg=h15,a12,il3,el0,avg6,max31,dots9
+== vary ch30 r=1
+  ncm border=1 scroll=17 x 17 caption=49 x 30 sm=22 x 22 menu=19 x 19 padded=4 fonts=-12 -12 -12 -12 -12
+  sm 0=1024 1=768 2=17 3=17 4=31 5=1 6=1 7=3 8=3 9=17 10=17 11=32 12=32 13=32 14=32 15=20 16=1024 17=689 18=0 19=1 20=17 21=17 22=0 23=0 24=0 25=0 26=0 27=0 28=186 29=47 30=49 31=30 32=4 33=4 34=186 35=47 36=4 37=4 38=75 39=75 40=0 41=0 42=0 43=5 44=0 45=2 46=2 47=160 48=28 49=16 50=16 51=23 52=22 53=22 54=19 55=19 56=8 57=160 58=36 59=1044 60=788 61=1040 62=736 63=3 64=0 65=0 66=0 67=0 68=4 69=4 70=0 71=15 72=15 73=0 74=0 75=1 76=0 77=0 78=1024 79=768 80=1 81=1 82=1 83=1 84=1 85=4 86=0 87=0 88=0 89=0 90=0 91=0 92=4 93=5944 94=0 95=0 96=0 97=0 98=0 99=0
+  tm cap=h15,a12,il3,el0,avg6,max31,dots9 sm=h15,a12,il3,el0,avg6,max31,dots9 menu=h15,a12,il3,el0,avg6,max31,dots9 status=h15,a12,il3,el0,avg6,max31,dots9 msg=h15,a12,il3,el0,avg6,max31,dots9
+== vary ch40 r=1
+  ncm border=1 scroll=17 x 17 caption=66 x 40 sm=22 x 22 menu=19 x 19 padded=4 fonts=-12 -12 -12 -12 -12
+  sm 0=1024 1=768 2=17 3=17 4=41 5=1 6=1 7=3 8=3 9=17 10=17 11=32 12=32 13=32 14=32 15=20 16=1024 17=679 18=0 19=1 20=17 21=17 22=0 23=0 24=0 25=0 26=0 27=0 28=196 29=57 30=66 31=40 32=4 33=4 34=196 35=57 36=4 37=4 38=75 39=75 40=0 41=0 42=0 43=5 44=0 45=2 46=2 47=160 48=28 49=16 50=16 51=23 52=22 53=22 54=19 55=19 56=8 57=160 58=46 59=1044 60=788 61=1040 62=736 63=3 64=0 65=0 66=0 67=0 68=4 69=4 70=0 71=15 72=15 73=0 74=0 75=1 76=0 77=0 78=1024 79=768 80=1 81=1 82=1 83=1 84=1 85=4 86=0 87=0 88=0 89=0 90=0 91=0 92=4 93=5944 94=0 95=0 96=0 97=0 98=0 99=0
+  tm cap=h15,a12,il3,el0,avg6,max31,dots9 sm=h15,a12,il3,el0,avg6,max31,dots9 menu=h15,a12,il3,el0,avg6,max31,dots9 status=h15,a12,il3,el0,avg6,max31,dots9 msg=h15,a12,il3,el0,avg6,max31,dots9
+== vary smw15 r=1
+  ncm border=1 scroll=17 x 17 caption=36 x 22 sm=15 x 22 menu=19 x 19 padded=4 fonts=-12 -12 -12 -12 -12
+  sm 0=1024 1=768 2=17 3=17 4=23 5=1 6=1 7=3 8=3 9=17 10=17 11=32 12=32 13=32 14=32 15=20 16=1024 17=697 18=0 19=1 20=17 21=17 22=0 23=0 24=0 25=0 26=0 27=0 28=178 29=39 30=36 31=22 32=4 33=4 34=178 35=39 36=4 37=4 38=75 39=75 40=0 41=0 42=0 43=5 44=0 45=2 46=2 47=160 48=28 49=16 50=16 51=23 52=22 53=22 54=19 55=19 56=8 57=160 58=28 59=1044 60=788 61=1040 62=736 63=3 64=0 65=0 66=0 67=0 68=4 69=4 70=0 71=15 72=15 73=0 74=0 75=1 76=0 77=0 78=1024 79=768 80=1 81=1 82=1 83=1 84=1 85=4 86=0 87=0 88=0 89=0 90=0 91=0 92=4 93=5944 94=0 95=0 96=0 97=0 98=0 99=0
+  tm cap=h15,a12,il3,el0,avg6,max31,dots9 sm=h15,a12,il3,el0,avg6,max31,dots9 menu=h15,a12,il3,el0,avg6,max31,dots9 status=h15,a12,il3,el0,avg6,max31,dots9 msg=h15,a12,il3,el0,avg6,max31,dots9
+== vary smw30 r=1
+  ncm border=1 scroll=17 x 17 caption=36 x 22 sm=30 x 22 menu=19 x 19 padded=4 fonts=-12 -12 -12 -12 -12
+  sm 0=1024 1=768 2=17 3=17 4=23 5=1 6=1 7=3 8=3 9=17 10=17 11=32 12=32 13=32 14=32 15=20 16=1024 17=697 18=0 19=1 20=17 21=17 22=0 23=0 24=0 25=0 26=0 27=0 28=178 29=39 30=36 31=22 32=4 33=4 34=178 35=39 36=4 37=4 38=75 39=75 40=0 41=0 42=0 43=5 44=0 45=2 46=2 47=160 48=28 49=16 50=16 51=23 52=22 53=22 54=19 55=19 56=8 57=160 58=28 59=1044 60=788 61=1040 62=736 63=3 64=0 65=0 66=0 67=0 68=4 69=4 70=0 71=15 72=15 73=0 74=0 75=1 76=0 77=0 78=1024 79=768 80=1 81=1 82=1 83=1 84=1 85=4 86=0 87=0 88=0 89=0 90=0 91=0 92=4 93=5944 94=0 95=0 96=0 97=0 98=0 99=0
+  tm cap=h15,a12,il3,el0,avg6,max31,dots9 sm=h15,a12,il3,el0,avg6,max31,dots9 menu=h15,a12,il3,el0,avg6,max31,dots9 status=h15,a12,il3,el0,avg6,max31,dots9 msg=h15,a12,il3,el0,avg6,max31,dots9
+== vary smh18 r=1
+  ncm border=1 scroll=17 x 17 caption=36 x 22 sm=22 x 18 menu=19 x 19 padded=4 fonts=-12 -12 -12 -12 -12
+  sm 0=1024 1=768 2=17 3=17 4=23 5=1 6=1 7=3 8=3 9=17 10=17 11=32 12=32 13=32 14=32 15=20 16=1024 17=697 18=0 19=1 20=17 21=17 22=0 23=0 24=0 25=0 26=0 27=0 28=178 29=39 30=36 31=22 32=4 33=4 34=178 35=39 36=4 37=4 38=75 39=75 40=0 41=0 42=0 43=5 44=0 45=2 46=2 47=160 48=28 49=16 50=16 51=19 52=18 53=18 54=19 55=19 56=8 57=160 58=28 59=1044 60=788 61=1040 62=736 63=3 64=0 65=0 66=0 67=0 68=4 69=4 70=0 71=15 72=15 73=0 74=0 75=1 76=0 77=0 78=1024 79=768 80=1 81=1 82=1 83=1 84=1 85=4 86=0 87=0 88=0 89=0 90=0 91=0 92=4 93=5944 94=0 95=0 96=0 97=0 98=0 99=0
+  tm cap=h15,a12,il3,el0,avg6,max31,dots9 sm=h15,a12,il3,el0,avg6,max31,dots9 menu=h15,a12,il3,el0,avg6,max31,dots9 status=h15,a12,il3,el0,avg6,max31,dots9 msg=h15,a12,il3,el0,avg6,max31,dots9
+== vary smh26 r=1
+  ncm border=1 scroll=17 x 17 caption=36 x 22 sm=22 x 26 menu=19 x 19 padded=4 fonts=-12 -12 -12 -12 -12
+  sm 0=1024 1=768 2=17 3=17 4=23 5=1 6=1 7=3 8=3 9=17 10=17 11=32 12=32 13=32 14=32 15=20 16=1024 17=697 18=0 19=1 20=17 21=17 22=0 23=0 24=0 25=0 26=0 27=0 28=178 29=39 30=36 31=22 32=4 33=4 34=178 35=39 36=4 37=4 38=75 39=75 40=0 41=0 42=0 43=5 44=0 45=2 46=2 47=160 48=28 49=16 50=16 51=27 52=26 53=26 54=19 55=19 56=8 57=160 58=28 59=1044 60=788 61=1040 62=736 63=3 64=0 65=0 66=0 67=0 68=4 69=4 70=0 71=15 72=15 73=0 74=0 75=1 76=0 77=0 78=1024 79=768 80=1 81=1 82=1 83=1 84=1 85=4 86=0 87=0 88=0 89=0 90=0 91=0 92=4 93=5944 94=0 95=0 96=0 97=0 98=0 99=0
+  tm cap=h15,a12,il3,el0,avg6,max31,dots9 sm=h15,a12,il3,el0,avg6,max31,dots9 menu=h15,a12,il3,el0,avg6,max31,dots9 status=h15,a12,il3,el0,avg6,max31,dots9 msg=h15,a12,il3,el0,avg6,max31,dots9
+== vary smh30 r=1
+  ncm border=1 scroll=17 x 17 caption=36 x 22 sm=22 x 30 menu=19 x 19 padded=4 fonts=-12 -12 -12 -12 -12
+  sm 0=1024 1=768 2=17 3=17 4=23 5=1 6=1 7=3 8=3 9=17 10=17 11=32 12=32 13=32 14=32 15=20 16=1024 17=697 18=0 19=1 20=17 21=17 22=0 23=0 24=0 25=0 26=0 27=0 28=178 29=39 30=36 31=22 32=4 33=4 34=178 35=39 36=4 37=4 38=75 39=75 40=0 41=0 42=0 43=5 44=0 45=2 46=2 47=160 48=28 49=16 50=16 51=31 52=30 53=30 54=19 55=19 56=8 57=160 58=28 59=1044 60=788 61=1040 62=736 63=3 64=0 65=0 66=0 67=0 68=4 69=4 70=0 71=15 72=15 73=0 74=0 75=1 76=0 77=0 78=1024 79=768 80=1 81=1 82=1 83=1 84=1 85=4 86=0 87=0 88=0 89=0 90=0 91=0 92=4 93=5944 94=0 95=0 96=0 97=0 98=0 99=0
+  tm cap=h15,a12,il3,el0,avg6,max31,dots9 sm=h15,a12,il3,el0,avg6,max31,dots9 menu=h15,a12,il3,el0,avg6,max31,dots9 status=h15,a12,il3,el0,avg6,max31,dots9 msg=h15,a12,il3,el0,avg6,max31,dots9
+== vary b2 r=1
+  ncm border=2 scroll=17 x 17 caption=36 x 22 sm=22 x 22 menu=19 x 19 padded=4 fonts=-12 -12 -12 -12 -12
+  sm 0=1024 1=768 2=17 3=17 4=23 5=1 6=1 7=3 8=3 9=17 10=17 11=32 12=32 13=32 14=32 15=20 16=1024 17=697 18=0 19=1 20=17 21=17 22=0 23=0 24=0 25=0 26=0 27=0 28=180 29=41 30=36 31=22 32=5 33=5 34=180 35=41 36=4 37=4 38=75 39=75 40=0 41=0 42=0 43=5 44=0 45=2 46=2 47=160 48=28 49=16 50=16 51=23 52=22 53=22 54=19 55=19 56=8 57=160 58=28 59=1046 60=790 61=1042 62=738 63=3 64=0 65=0 66=0 67=0 68=4 69=4 70=0 71=15 72=15 73=0 74=0 75=1 76=0 77=0 78=1024 79=768 80=1 81=1 82=1 83=1 84=1 85=4 86=0 87=0 88=0 89=0 90=0 91=0 92=4 93=5944 94=0 95=0 96=0 97=0 98=0 99=0
+  tm cap=h15,a12,il3,el0,avg6,max31,dots9 sm=h15,a12,il3,el0,avg6,max31,dots9 menu=h15,a12,il3,el0,avg6,max31,dots9 status=h15,a12,il3,el0,avg6,max31,dots9 msg=h15,a12,il3,el0,avg6,max31,dots9
+== vary b4 r=1
+  ncm border=4 scroll=17 x 17 caption=36 x 22 sm=22 x 22 menu=19 x 19 padded=4 fonts=-12 -12 -12 -12 -12
+  sm 0=1024 1=768 2=17 3=17 4=23 5=1 6=1 7=3 8=3 9=17 10=17 11=32 12=32 13=32 14=32 15=20 16=1024 17=697 18=0 19=1 20=17 21=17 22=0 23=0 24=0 25=0 26=0 27=0 28=184 29=45 30=36 31=22 32=7 33=7 34=184 35=45 36=4 37=4 38=75 39=75 40=0 41=0 42=0 43=5 44=0 45=2 46=2 47=160 48=28 49=16 50=16 51=23 52=22 53=22 54=19 55=19 56=8 57=160 58=28 59=1050 60=794 61=1046 62=742 63=3 64=0 65=0 66=0 67=0 68=4 69=4 70=0 71=15 72=15 73=0 74=0 75=1 76=0 77=0 78=1024 79=768 80=1 81=1 82=1 83=1 84=1 85=4 86=0 87=0 88=0 89=0 90=0 91=0 92=4 93=5944 94=0 95=0 96=0 97=0 98=0 99=0
+  tm cap=h15,a12,il3,el0,avg6,max31,dots9 sm=h15,a12,il3,el0,avg6,max31,dots9 menu=h15,a12,il3,el0,avg6,max31,dots9 status=h15,a12,il3,el0,avg6,max31,dots9 msg=h15,a12,il3,el0,avg6,max31,dots9
+== vary p0 r=1
+  ncm border=1 scroll=17 x 17 caption=36 x 22 sm=22 x 22 menu=19 x 19 padded=0 fonts=-12 -12 -12 -12 -12
+  sm 0=1024 1=768 2=17 3=17 4=23 5=1 6=1 7=3 8=3 9=17 10=17 11=32 12=32 13=32 14=32 15=20 16=1024 17=697 18=0 19=1 20=17 21=17 22=0 23=0 24=0 25=0 26=0 27=0 28=170 29=31 30=36 31=22 32=4 33=4 34=170 35=31 36=4 37=4 38=75 39=75 40=0 41=0 42=0 43=5 44=0 45=2 46=2 47=160 48=28 49=16 50=16 51=23 52=22 53=22 54=19 55=19 56=8 57=160 58=28 59=1036 60=780 61=1032 62=728 63=3 64=0 65=0 66=0 67=0 68=4 69=4 70=0 71=15 72=15 73=0 74=0 75=1 76=0 77=0 78=1024 79=768 80=1 81=1 82=1 83=1 84=1 85=4 86=0 87=0 88=0 89=0 90=0 91=0 92=0 93=5944 94=0 95=0 96=0 97=0 98=0 99=0
+  tm cap=h15,a12,il3,el0,avg6,max31,dots9 sm=h15,a12,il3,el0,avg6,max31,dots9 menu=h15,a12,il3,el0,avg6,max31,dots9 status=h15,a12,il3,el0,avg6,max31,dots9 msg=h15,a12,il3,el0,avg6,max31,dots9
+== vary p8 r=1
+  ncm border=1 scroll=17 x 17 caption=36 x 22 sm=22 x 22 menu=19 x 19 padded=8 fonts=-12 -12 -12 -12 -12
+  sm 0=1024 1=768 2=17 3=17 4=23 5=1 6=1 7=3 8=3 9=17 10=17 11=32 12=32 13=32 14=32 15=20 16=1024 17=697 18=0 19=1 20=17 21=17 22=0 23=0 24=0 25=0 26=0 27=0 28=186 29=47 30=36 31=22 32=4 33=4 34=186 35=47 36=4 37=4 38=75 39=75 40=0 41=0 42=0 43=5 44=0 45=2 46=2 47=160 48=28 49=16 50=16 51=23 52=22 53=22 54=19 55=19 56=8 57=160 58=28 59=1052 60=796 61=1048 62=744 63=3 64=0 65=0 66=0 67=0 68=4 69=4 70=0 71=15 72=15 73=0 74=0 75=1 76=0 77=0 78=1024 79=768 80=1 81=1 82=1 83=1 84=1 85=4 86=0 87=0 88=0 89=0 90=0 91=0 92=8 93=5944 94=0 95=0 96=0 97=0 98=0 99=0
+  tm cap=h15,a12,il3,el0,avg6,max31,dots9 sm=h15,a12,il3,el0,avg6,max31,dots9 menu=h15,a12,il3,el0,avg6,max31,dots9 status=h15,a12,il3,el0,avg6,max31,dots9 msg=h15,a12,il3,el0,avg6,max31,dots9
+== vary mh25 r=1
+  ncm border=1 scroll=17 x 17 caption=36 x 22 sm=22 x 22 menu=19 x 25 padded=4 fonts=-12 -12 -12 -12 -12
+  sm 0=1024 1=768 2=17 3=17 4=23 5=1 6=1 7=3 8=3 9=17 10=17 11=32 12=32 13=32 14=32 15=26 16=1024 17=697 18=0 19=1 20=17 21=17 22=0 23=0 24=0 25=0 26=0 27=0 28=178 29=39 30=36 31=22 32=4 33=4 34=178 35=39 36=4 37=4 38=75 39=75 40=0 41=0 42=0 43=5 44=0 45=2 46=2 47=160 48=28 49=16 50=16 51=23 52=22 53=22 54=19 55=25 56=8 57=160 58=28 59=1044 60=788 61=1040 62=736 63=3 64=0 65=0 66=0 67=0 68=4 69=4 70=0 71=15 72=15 73=0 74=0 75=1 76=0 77=0 78=1024 79=768 80=1 81=1 82=1 83=1 84=1 85=4 86=0 87=0 88=0 89=0 90=0 91=0 92=4 93=5944 94=0 95=0 96=0 97=0 98=0 99=0
+  tm cap=h15,a12,il3,el0,avg6,max31,dots9 sm=h15,a12,il3,el0,avg6,max31,dots9 menu=h15,a12,il3,el0,avg6,max31,dots9 status=h15,a12,il3,el0,avg6,max31,dots9 msg=h15,a12,il3,el0,avg6,max31,dots9
+== vary mw25 r=1
+  ncm border=1 scroll=17 x 17 caption=36 x 22 sm=22 x 22 menu=25 x 19 padded=4 fonts=-12 -12 -12 -12 -12
+  sm 0=1024 1=768 2=17 3=17 4=23 5=1 6=1 7=3 8=3 9=17 10=17 11=32 12=32 13=32 14=32 15=20 16=1024 17=697 18=0 19=1 20=17 21=17 22=0 23=0 24=0 25=0 26=0 27=0 28=178 29=39 30=36 31=22 32=4 33=4 34=178 35=39 36=4 37=4 38=75 39=75 40=0 41=0 42=0 43=5 44=0 45=2 46=2 47=160 48=28 49=16 50=16 51=23 52=22 53=22 54=25 55=19 56=8 57=160 58=28 59=1044 60=788 61=1040 62=736 63=3 64=0 65=0 66=0 67=0 68=4 69=4 70=0 71=15 72=15 73=0 74=0 75=1 76=0 77=0 78=1024 79=768 80=1 81=1 82=1 83=1 84=1 85=4 86=0 87=0 88=0 89=0 90=0 91=0 92=4 93=5944 94=0 95=0 96=0 97=0 98=0 99=0
+  tm cap=h15,a12,il3,el0,avg6,max31,dots9 sm=h15,a12,il3,el0,avg6,max31,dots9 menu=h15,a12,il3,el0,avg6,max31,dots9 status=h15,a12,il3,el0,avg6,max31,dots9 msg=h15,a12,il3,el0,avg6,max31,dots9
+== vary sw25 r=1
+  ncm border=1 scroll=25 x 17 caption=36 x 22 sm=22 x 22 menu=19 x 19 padded=4 fonts=-12 -12 -12 -12 -12
+  sm 0=1024 1=768 2=25 3=25 4=23 5=1 6=1 7=3 8=3 9=17 10=17 11=32 12=32 13=32 14=32 15=20 16=1024 17=697 18=0 19=1 20=17 21=17 22=0 23=0 24=0 25=0 26=0 27=0 28=178 29=39 30=36 31=22 32=4 33=4 34=178 35=39 36=4 37=4 38=75 39=75 40=0 41=0 42=0 43=5 44=0 45=2 46=2 47=160 48=28 49=16 50=16 51=23 52=22 53=22 54=19 55=19 56=8 57=160 58=28 59=1044 60=788 61=1040 62=736 63=3 64=0 65=0 66=0 67=0 68=4 69=4 70=0 71=15 72=15 73=0 74=0 75=1 76=0 77=0 78=1024 79=768 80=1 81=1 82=1 83=1 84=1 85=4 86=0 87=0 88=0 89=0 90=0 91=0 92=4 93=5944 94=0 95=0 96=0 97=0 98=0 99=0
+  tm cap=h15,a12,il3,el0,avg6,max31,dots9 sm=h15,a12,il3,el0,avg6,max31,dots9 menu=h15,a12,il3,el0,avg6,max31,dots9 status=h15,a12,il3,el0,avg6,max31,dots9 msg=h15,a12,il3,el0,avg6,max31,dots9
+== vary sh25 r=1
+  ncm border=1 scroll=17 x 25 caption=36 x 22 sm=22 x 22 menu=19 x 19 padded=4 fonts=-12 -12 -12 -12 -12
+  sm 0=1024 1=768 2=17 3=17 4=23 5=1 6=1 7=3 8=3 9=25 10=25 11=32 12=32 13=32 14=32 15=20 16=1024 17=697 18=0 19=1 20=25 21=25 22=0 23=0 24=0 25=0 26=0 27=0 28=178 29=39 30=36 31=22 32=4 33=4 34=178 35=39 36=4 37=4 38=75 39=75 40=0 41=0 42=0 43=5 44=0 45=2 46=2 47=160 48=28 49=16 50=16 51=23 52=22 53=22 54=19 55=19 56=8 57=160 58=28 59=1044 60=788 61=1040 62=736 63=3 64=0 65=0 66=0 67=0 68=4 69=4 70=0 71=15 72=15 73=0 74=0 75=1 76=0 77=0 78=1024 79=768 80=1 81=1 82=1 83=1 84=1 85=4 86=0 87=0 88=0 89=0 90=0 91=0 92=4 93=5944 94=0 95=0 96=0 97=0 98=0 99=0
+  tm cap=h15,a12,il3,el0,avg6,max31,dots9 sm=h15,a12,il3,el0,avg6,max31,dots9 menu=h15,a12,il3,el0,avg6,max31,dots9 status=h15,a12,il3,el0,avg6,max31,dots9 msg=h15,a12,il3,el0,avg6,max31,dots9
+== vary sw12 r=1
+  ncm border=1 scroll=12 x 17 caption=36 x 22 sm=22 x 22 menu=19 x 19 padded=4 fonts=-12 -12 -12 -12 -12
+  sm 0=1024 1=768 2=12 3=12 4=23 5=1 6=1 7=3 8=3 9=17 10=17 11=32 12=32 13=32 14=32 15=20 16=1024 17=697 18=0 19=1 20=17 21=17 22=0 23=0 24=0 25=0 26=0 27=0 28=178 29=39 30=36 31=22 32=4 33=4 34=178 35=39 36=4 37=4 38=75 39=75 40=0 41=0 42=0 43=5 44=0 45=2 46=2 47=160 48=28 49=16 50=16 51=23 52=22 53=22 54=19 55=19 56=8 57=160 58=28 59=1044 60=788 61=1040 62=736 63=3 64=0 65=0 66=0 67=0 68=4 69=4 70=0 71=15 72=15 73=0 74=0 75=1 76=0 77=0 78=1024 79=768 80=1 81=1 82=1 83=1 84=1 85=4 86=0 87=0 88=0 89=0 90=0 91=0 92=4 93=5944 94=0 95=0 96=0 97=0 98=0 99=0
+  tm cap=h15,a12,il3,el0,avg6,max31,dots9 sm=h15,a12,il3,el0,avg6,max31,dots9 menu=h15,a12,il3,el0,avg6,max31,dots9 status=h15,a12,il3,el0,avg6,max31,dots9 msg=h15,a12,il3,el0,avg6,max31,dots9
+== vary cap-16 r=1
+  ncm border=1 scroll=17 x 17 caption=38 x 23 sm=22 x 22 menu=19 x 19 padded=4 fonts=-16 -12 -12 -12 -12
+  sm 0=1024 1=768 2=17 3=17 4=24 5=1 6=1 7=3 8=3 9=17 10=17 11=32 12=32 13=32 14=32 15=20 16=1024 17=696 18=0 19=1 20=17 21=17 22=0 23=0 24=0 25=0 26=0 27=0 28=187 29=40 30=38 31=23 32=4 33=4 34=187 35=40 36=4 37=4 38=75 39=75 40=0 41=0 42=0 43=5 44=0 45=2 46=2 47=160 48=28 49=16 50=16 51=23 52=22 53=22 54=19 55=19 56=8 57=160 58=29 59=1044 60=788 61=1040 62=736 63=3 64=0 65=0 66=0 67=0 68=4 69=4 70=0 71=15 72=15 73=0 74=0 75=1 76=0 77=0 78=1024 79=768 80=1 81=1 82=1 83=1 84=1 85=4 86=0 87=0 88=0 89=0 90=0 91=0 92=4 93=5944 94=0 95=0 96=0 97=0 98=0 99=0
+  tm cap=h21,a17,il5,el0,avg9,max41,dots9 sm=h15,a12,il3,el0,avg6,max31,dots9 menu=h15,a12,il3,el0,avg6,max31,dots9 status=h15,a12,il3,el0,avg6,max31,dots9 msg=h15,a12,il3,el0,avg6,max31,dots9
+== vary cap-20 r=1
+  ncm border=1 scroll=17 x 17 caption=49 x 30 sm=22 x 22 menu=19 x 19 padded=4 fonts=-20 -12 -12 -12 -12
+  sm 0=1024 1=768 2=17 3=17 4=31 5=1 6=1 7=3 8=3 9=17 10=17 11=32 12=32 13=32 14=32 15=20 16=1024 17=689 18=0 19=1 20=17 21=17 22=0 23=0 24=0 25=0 26=0 27=0 28=202 29=47 30=49 31=30 32=4 33=4 34=202 35=47 36=4 37=4 38=75 39=75 40=0 41=0 42=0 43=5 44=0 45=2 46=2 47=160 48=28 49=16 50=16 51=23 52=22 53=22 54=19 55=19 56=8 57=160 58=36 59=1044 60=788 61=1040 62=736 63=3 64=0 65=0 66=0 67=0 68=4 69=4 70=0 71=15 72=15 73=0 74=0 75=1 76=0 77=0 78=1024 79=768 80=1 81=1 82=1 83=1 84=1 85=4 86=0 87=0 88=0 89=0 90=0 91=0 92=4 93=5944 94=0 95=0 96=0 97=0 98=0 99=0
+  tm cap=h28,a23,il8,el0,avg11,max51,dots12 sm=h15,a12,il3,el0,avg6,max31,dots9 menu=h15,a12,il3,el0,avg6,max31,dots9 status=h15,a12,il3,el0,avg6,max31,dots9 msg=h15,a12,il3,el0,avg6,max31,dots9
+== vary cap-24 r=1
+  ncm border=1 scroll=17 x 17 caption=56 x 34 sm=22 x 22 menu=19 x 19 padded=4 fonts=-24 -12 -12 -12 -12
+  sm 0=1024 1=768 2=17 3=17 4=35 5=1 6=1 7=3 8=3 9=17 10=17 11=32 12=32 13=32 14=32 15=20 16=1024 17=685 18=0 19=1 20=17 21=17 22=0 23=0 24=0 25=0 26=0 27=0 28=214 29=51 30=56 31=34 32=4 33=4 34=214 35=51 36=4 37=4 38=75 39=75 40=0 41=0 42=0 43=5 44=0 45=2 46=2 47=160 48=28 49=16 50=16 51=23 52=22 53=22 54=19 55=19 56=8 57=160 58=40 59=1044 60=788 61=1040 62=736 63=3 64=0 65=0 66=0 67=0 68=4 69=4 70=0 71=15 72=15 73=0 74=0 75=1 76=0 77=0 78=1024 79=768 80=1 81=1 82=1 83=1 84=1 85=4 86=0 87=0 88=0 89=0 90=0 91=0 92=4 93=5944 94=0 95=0 96=0 97=0 98=0 99=0
+  tm cap=h32,a26,il8,el0,avg13,max62,dots15 sm=h15,a12,il3,el0,avg6,max31,dots9 menu=h15,a12,il3,el0,avg6,max31,dots9 status=h15,a12,il3,el0,avg6,max31,dots9 msg=h15,a12,il3,el0,avg6,max31,dots9
+== vary cap-40 r=1
+  ncm border=1 scroll=17 x 17 caption=92 x 56 sm=22 x 22 menu=19 x 19 padded=4 fonts=-40 -12 -12 -12 -12
+  sm 0=1024 1=768 2=17 3=17 4=57 5=1 6=1 7=3 8=3 9=17 10=17 11=32 12=32 13=32 14=32 15=20 16=1024 17=663 18=0 19=1 20=17 21=17 22=0 23=0 24=0 25=0 26=0 27=0 28=272 29=73 30=92 31=56 32=4 33=4 34=272 35=73 36=4 37=4 38=75 39=75 40=0 41=0 42=0 43=5 44=0 45=2 46=2 47=160 48=28 49=16 50=16 51=23 52=22 53=22 54=19 55=19 56=8 57=160 58=62 59=1044 60=788 61=1040 62=736 63=3 64=0 65=0 66=0 67=0 68=4 69=4 70=0 71=15 72=15 73=0 74=0 75=1 76=0 77=0 78=1024 79=768 80=1 81=1 82=1 83=1 84=1 85=4 86=0 87=0 88=0 89=0 90=0 91=0 92=4 93=5944 94=0 95=0 96=0 97=0 98=0 99=0
+  tm cap=h54,a43,il14,el0,avg22,max103,dots27 sm=h15,a12,il3,el0,avg6,max31,dots9 menu=h15,a12,il3,el0,avg6,max31,dots9 status=h15,a12,il3,el0,avg6,max31,dots9 msg=h15,a12,il3,el0,avg6,max31,dots9
+== vary cap+20 r=1
+  ncm border=1 scroll=17 x 17 caption=36 x 22 sm=22 x 22 menu=19 x 19 padded=4 fonts=20 -12 -12 -12 -12
+  sm 0=1024 1=768 2=17 3=17 4=23 5=1 6=1 7=3 8=3 9=17 10=17 11=32 12=32 13=32 14=32 15=20 16=1024 17=697 18=0 19=1 20=17 21=17 22=0 23=0 24=0 25=0 26=0 27=0 28=182 29=39 30=36 31=22 32=4 33=4 34=182 35=39 36=4 37=4 38=75 39=75 40=0 41=0 42=0 43=5 44=0 45=2 46=2 47=160 48=28 49=16 50=16 51=23 52=22 53=22 54=19 55=19 56=8 57=160 58=28 59=1044 60=788 61=1040 62=736 63=3 64=0 65=0 66=0 67=0 68=4 69=4 70=0 71=15 72=15 73=0 74=0 75=1 76=0 77=0 78=1024 79=768 80=1 81=1 82=1 83=1 84=1 85=4 86=0 87=0 88=0 89=0 90=0 91=0 92=4 93=5944 94=0 95=0 96=0 97=0 98=0 99=0
+  tm cap=h20,a16,il5,el0,avg8,max39,dots9 sm=h15,a12,il3,el0,avg6,max31,dots9 menu=h15,a12,il3,el0,avg6,max31,dots9 status=h15,a12,il3,el0,avg6,max31,dots9 msg=h15,a12,il3,el0,avg6,max31,dots9
+== vary capbold r=1
+  ncm border=1 scroll=17 x 17 caption=36 x 22 sm=22 x 22 menu=19 x 19 padded=4 fonts=-12 -12 -12 -12 -12
+  sm 0=1024 1=768 2=17 3=17 4=23 5=1 6=1 7=3 8=3 9=17 10=17 11=32 12=32 13=32 14=32 15=20 16=1024 17=697 18=0 19=1 20=17 21=17 22=0 23=0 24=0 25=0 26=0 27=0 28=178 29=39 30=36 31=22 32=4 33=4 34=178 35=39 36=4 37=4 38=75 39=75 40=0 41=0 42=0 43=5 44=0 45=2 46=2 47=160 48=28 49=16 50=16 51=23 52=22 53=22 54=19 55=19 56=8 57=160 58=28 59=1044 60=788 61=1040 62=736 63=3 64=0 65=0 66=0 67=0 68=4 69=4 70=0 71=15 72=15 73=0 74=0 75=1 76=0 77=0 78=1024 79=768 80=1 81=1 82=1 83=1 84=1 85=4 86=0 87=0 88=0 89=0 90=0 91=0 92=4 93=5944 94=0 95=0 96=0 97=0 98=0 99=0
+  tm cap=h15,a12,il3,el0,avg7,max31,dots9 sm=h15,a12,il3,el0,avg6,max31,dots9 menu=h15,a12,il3,el0,avg6,max31,dots9 status=h15,a12,il3,el0,avg6,max31,dots9 msg=h15,a12,il3,el0,avg6,max31,dots9
+== vary caparial r=1
+  ncm border=1 scroll=17 x 17 caption=36 x 22 sm=22 x 22 menu=19 x 19 padded=4 fonts=-12 -12 -12 -12 -12
+  sm 0=1024 1=768 2=17 3=17 4=23 5=1 6=1 7=3 8=3 9=17 10=17 11=32 12=32 13=32 14=32 15=20 16=1024 17=697 18=0 19=1 20=17 21=17 22=0 23=0 24=0 25=0 26=0 27=0 28=178 29=39 30=36 31=22 32=4 33=4 34=178 35=39 36=4 37=4 38=75 39=75 40=0 41=0 42=0 43=5 44=0 45=2 46=2 47=160 48=28 49=16 50=16 51=23 52=22 53=22 54=19 55=19 56=8 57=160 58=28 59=1044 60=788 61=1040 62=736 63=3 64=0 65=0 66=0 67=0 68=4 69=4 70=0 71=15 72=15 73=0 74=0 75=1 76=0 77=0 78=1024 79=768 80=1 81=1 82=1 83=1 84=1 85=4 86=0 87=0 88=0 89=0 90=0 91=0 92=4 93=5944 94=0 95=0 96=0 97=0 98=0 99=0
+  tm cap=h15,a12,il3,el0,avg5,max32,dots9 sm=h15,a12,il3,el0,avg6,max31,dots9 menu=h15,a12,il3,el0,avg6,max31,dots9 status=h15,a12,il3,el0,avg6,max31,dots9 msg=h15,a12,il3,el0,avg6,max31,dots9
+== vary captimes-20 r=1
+  ncm border=1 scroll=17 x 17 caption=40 x 24 sm=22 x 22 menu=19 x 19 padded=4 fonts=-20 -12 -12 -12 -12
+  sm 0=1024 1=768 2=17 3=17 4=25 5=1 6=1 7=3 8=3 9=17 10=17 11=32 12=32 13=32 14=32 15=20 16=1024 17=695 18=0 19=1 20=17 21=17 22=0 23=0 24=0 25=0 26=0 27=0 28=196 29=41 30=40 31=24 32=4 33=4 34=196 35=41 36=4 37=4 38=75 39=75 40=0 41=0 42=0 43=5 44=0 45=2 46=2 47=160 48=28 49=16 50=16 51=23 52=22 53=22 54=19 55=19 56=8 57=160 58=30 59=1044 60=788 61=1040 62=736 63=3 64=0 65=0 66=0 67=0 68=4 69=4 70=0 71=15 72=15 73=0 74=0 75=1 76=0 77=0 78=1024 79=768 80=1 81=1 82=1 83=1 84=1 85=4 86=0 87=0 88=0 89=0 90=0 91=0 92=4 93=5944 94=0 95=0 96=0 97=0 98=0 99=0
+  tm cap=h22,a17,il2,el1,avg8,max52,dots15 sm=h15,a12,il3,el0,avg6,max31,dots9 menu=h15,a12,il3,el0,avg6,max31,dots9 status=h15,a12,il3,el0,avg6,max31,dots9 msg=h15,a12,il3,el0,avg6,max31,dots9
+== vary sm-20 r=1
+  ncm border=1 scroll=17 x 17 caption=36 x 22 sm=22 x 30 menu=19 x 19 padded=4 fonts=-12 -20 -12 -12 -12
+  sm 0=1024 1=768 2=17 3=17 4=23 5=1 6=1 7=3 8=3 9=17 10=17 11=32 12=32 13=32 14=32 15=20 16=1024 17=697 18=0 19=1 20=17 21=17 22=0 23=0 24=0 25=0 26=0 27=0 28=178 29=39 30=36 31=22 32=4 33=4 34=178 35=39 36=4 37=4 38=75 39=75 40=0 41=0 42=0 43=5 44=0 45=2 46=2 47=160 48=28 49=16 50=16 51=31 52=30 53=30 54=19 55=19 56=8 57=160 58=28 59=1044 60=788 61=1040 62=736 63=3 64=0 65=0 66=0 67=0 68=4 69=4 70=0 71=15 72=15 73=0 74=0 75=1 76=0 77=0 78=1024 79=768 80=1 81=1 82=1 83=1 84=1 85=4 86=0 87=0 88=0 89=0 90=0 91=0 92=4 93=5944 94=0 95=0 96=0 97=0 98=0 99=0
+  tm cap=h15,a12,il3,el0,avg6,max31,dots9 sm=h28,a23,il8,el0,avg11,max51,dots12 menu=h15,a12,il3,el0,avg6,max31,dots9 status=h15,a12,il3,el0,avg6,max31,dots9 msg=h15,a12,il3,el0,avg6,max31,dots9
+== vary sm-40 r=1
+  ncm border=1 scroll=17 x 17 caption=36 x 22 sm=22 x 56 menu=19 x 19 padded=4 fonts=-12 -40 -12 -12 -12
+  sm 0=1024 1=768 2=17 3=17 4=23 5=1 6=1 7=3 8=3 9=17 10=17 11=32 12=32 13=32 14=32 15=20 16=1024 17=697 18=0 19=1 20=17 21=17 22=0 23=0 24=0 25=0 26=0 27=0 28=178 29=39 30=36 31=22 32=4 33=4 34=178 35=39 36=4 37=4 38=75 39=75 40=0 41=0 42=0 43=5 44=0 45=2 46=2 47=160 48=28 49=16 50=16 51=57 52=56 53=56 54=19 55=19 56=8 57=160 58=28 59=1044 60=788 61=1040 62=736 63=3 64=0 65=0 66=0 67=0 68=4 69=4 70=0 71=15 72=15 73=0 74=0 75=1 76=0 77=0 78=1024 79=768 80=1 81=1 82=1 83=1 84=1 85=4 86=0 87=0 88=0 89=0 90=0 91=0 92=4 93=5944 94=0 95=0 96=0 97=0 98=0 99=0
+  tm cap=h15,a12,il3,el0,avg6,max31,dots9 sm=h54,a43,il14,el0,avg22,max103,dots27 menu=h15,a12,il3,el0,avg6,max31,dots9 status=h15,a12,il3,el0,avg6,max31,dots9 msg=h15,a12,il3,el0,avg6,max31,dots9
+== vary menu-16 r=1
+  ncm border=1 scroll=17 x 17 caption=36 x 22 sm=22 x 22 menu=19 x 23 padded=4 fonts=-12 -12 -16 -12 -12
+  sm 0=1024 1=768 2=17 3=17 4=23 5=1 6=1 7=3 8=3 9=17 10=17 11=32 12=32 13=32 14=32 15=24 16=1024 17=697 18=0 19=1 20=17 21=17 22=0 23=0 24=0 25=0 26=0 27=0 28=178 29=39 30=36 31=22 32=4 33=4 34=178 35=39 36=4 37=4 38=75 39=75 40=0 41=0 42=0 43=5 44=0 45=2 46=2 47=160 48=28 49=16 50=16 51=23 52=22 53=22 54=19 55=23 56=8 57=160 58=28 59=1044 60=788 61=1040 62=736 63=3 64=0 65=0 66=0 67=0 68=4 69=4 70=0 71=21 72=21 73=0 74=0 75=1 76=0 77=0 78=1024 79=768 80=1 81=1 82=1 83=1 84=1 85=4 86=0 87=0 88=0 89=0 90=0 91=0 92=4 93=5944 94=0 95=0 96=0 97=0 98=0 99=0
+  tm cap=h15,a12,il3,el0,avg6,max31,dots9 sm=h15,a12,il3,el0,avg6,max31,dots9 menu=h21,a17,il5,el0,avg9,max41,dots9 status=h15,a12,il3,el0,avg6,max31,dots9 msg=h15,a12,il3,el0,avg6,max31,dots9
+== vary menu-20 r=1
+  ncm border=1 scroll=17 x 17 caption=36 x 22 sm=22 x 22 menu=19 x 30 padded=4 fonts=-12 -12 -20 -12 -12
+  sm 0=1024 1=768 2=17 3=17 4=23 5=1 6=1 7=3 8=3 9=17 10=17 11=32 12=32 13=32 14=32 15=31 16=1024 17=697 18=0 19=1 20=17 21=17 22=0 23=0 24=0 25=0 26=0 27=0 28=178 29=39 30=36 31=22 32=4 33=4 34=178 35=39 36=4 37=4 38=75 39=75 40=0 41=0 42=0 43=5 44=0 45=2 46=2 47=160 48=28 49=16 50=16 51=23 52=22 53=22 54=19 55=30 56=8 57=160 58=28 59=1044 60=788 61=1040 62=736 63=3 64=0 65=0 66=0 67=0 68=4 69=4 70=0 71=27 72=27 73=0 74=0 75=1 76=0 77=0 78=1024 79=768 80=1 81=1 82=1 83=1 84=1 85=4 86=0 87=0 88=0 89=0 90=0 91=0 92=4 93=5944 94=0 95=0 96=0 97=0 98=0 99=0
+  tm cap=h15,a12,il3,el0,avg6,max31,dots9 sm=h15,a12,il3,el0,avg6,max31,dots9 menu=h28,a23,il8,el0,avg11,max51,dots12 status=h15,a12,il3,el0,avg6,max31,dots9 msg=h15,a12,il3,el0,avg6,max31,dots9
+== vary menu-24 r=1
+  ncm border=1 scroll=17 x 17 caption=36 x 22 sm=22 x 22 menu=19 x 34 padded=4 fonts=-12 -12 -24 -12 -12
+  sm 0=1024 1=768 2=17 3=17 4=23 5=1 6=1 7=3 8=3 9=17 10=17 11=32 12=32 13=32 14=32 15=35 16=1024 17=697 18=0 19=1 20=17 21=17 22=0 23=0 24=0 25=0 26=0 27=0 28=178 29=39 30=36 31=22 32=4 33=4 34=178 35=39 36=4 37=4 38=75 39=75 40=0 41=0 42=0 43=5 44=0 45=2 46=2 47=160 48=28 49=16 50=16 51=23 52=22 53=22 54=19 55=34 56=8 57=160 58=28 59=1044 60=788 61=1040 62=736 63=3 64=0 65=0 66=0 67=0 68=4 69=4 70=0 71=31 72=31 73=0 74=0 75=1 76=0 77=0 78=1024 79=768 80=1 81=1 82=1 83=1 84=1 85=4 86=0 87=0 88=0 89=0 90=0 91=0 92=4 93=5944 94=0 95=0 96=0 97=0 98=0 99=0
+  tm cap=h15,a12,il3,el0,avg6,max31,dots9 sm=h15,a12,il3,el0,avg6,max31,dots9 menu=h32,a26,il8,el0,avg13,max62,dots15 status=h15,a12,il3,el0,avg6,max31,dots9 msg=h15,a12,il3,el0,avg6,max31,dots9
+== vary menu-40 r=1
+  ncm border=1 scroll=17 x 17 caption=36 x 22 sm=22 x 22 menu=19 x 56 padded=4 fonts=-12 -12 -40 -12 -12
+  sm 0=1024 1=768 2=17 3=17 4=23 5=1 6=1 7=3 8=3 9=17 10=17 11=32 12=32 13=32 14=32 15=57 16=1024 17=697 18=0 19=1 20=17 21=17 22=0 23=0 24=0 25=0 26=0 27=0 28=178 29=39 30=36 31=22 32=4 33=4 34=178 35=39 36=4 37=4 38=75 39=75 40=0 41=0 42=0 43=5 44=0 45=2 46=2 47=160 48=28 49=16 50=16 51=23 52=22 53=22 54=19 55=56 56=8 57=160 58=28 59=1044 60=788 61=1040 62=736 63=3 64=0 65=0 66=0 67=0 68=4 69=4 70=0 71=53 72=53 73=0 74=0 75=1 76=0 77=0 78=1024 79=768 80=1 81=1 82=1 83=1 84=1 85=4 86=0 87=0 88=0 89=0 90=0 91=0 92=4 93=5944 94=0 95=0 96=0 97=0 98=0 99=0
+  tm cap=h15,a12,il3,el0,avg6,max31,dots9 sm=h15,a12,il3,el0,avg6,max31,dots9 menu=h54,a43,il14,el0,avg22,max103,dots27 status=h15,a12,il3,el0,avg6,max31,dots9 msg=h15,a12,il3,el0,avg6,max31,dots9
+== vary menuarial r=1
+  ncm border=1 scroll=17 x 17 caption=36 x 22 sm=22 x 22 menu=19 x 19 padded=4 fonts=-12 -12 -12 -12 -12
+  sm 0=1024 1=768 2=17 3=17 4=23 5=1 6=1 7=3 8=3 9=17 10=17 11=32 12=32 13=32 14=32 15=20 16=1024 17=697 18=0 19=1 20=17 21=17 22=0 23=0 24=0 25=0 26=0 27=0 28=178 29=39 30=36 31=22 32=4 33=4 34=178 35=39 36=4 37=4 38=75 39=75 40=0 41=0 42=0 43=5 44=0 45=2 46=2 47=160 48=28 49=16 50=16 51=23 52=22 53=22 54=19 55=19 56=8 57=160 58=28 59=1044 60=788 61=1040 62=736 63=3 64=0 65=0 66=0 67=0 68=4 69=4 70=0 71=15 72=15 73=0 74=0 75=1 76=0 77=0 78=1024 79=768 80=1 81=1 82=1 83=1 84=1 85=4 86=0 87=0 88=0 89=0 90=0 91=0 92=4 93=5944 94=0 95=0 96=0 97=0 98=0 99=0
+  tm cap=h15,a12,il3,el0,avg6,max31,dots9 sm=h15,a12,il3,el0,avg6,max31,dots9 menu=h15,a12,il3,el0,avg5,max32,dots9 status=h15,a12,il3,el0,avg6,max31,dots9 msg=h15,a12,il3,el0,avg6,max31,dots9
+== vary status-30 r=1
+  ncm border=1 scroll=17 x 17 caption=36 x 22 sm=22 x 22 menu=19 x 19 padded=4 fonts=-12 -12 -12 -30 -12
+  sm 0=1024 1=768 2=17 3=17 4=23 5=1 6=1 7=3 8=3 9=17 10=17 11=32 12=32 13=32 14=32 15=20 16=1024 17=697 18=0 19=1 20=17 21=17 22=0 23=0 24=0 25=0 26=0 27=0 28=178 29=39 30=36 31=22 32=4 33=4 34=178 35=39 36=4 37=4 38=75 39=75 40=0 41=0 42=0 43=5 44=0 45=2 46=2 47=160 48=28 49=16 50=16 51=23 52=22 53=22 54=19 55=19 56=8 57=160 58=28 59=1044 60=788 61=1040 62=736 63=3 64=0 65=0 66=0 67=0 68=4 69=4 70=0 71=15 72=15 73=0 74=0 75=1 76=0 77=0 78=1024 79=768 80=1 81=1 82=1 83=1 84=1 85=4 86=0 87=0 88=0 89=0 90=0 91=0 92=4 93=5944 94=0 95=0 96=0 97=0 98=0 99=0
+  tm cap=h15,a12,il3,el0,avg6,max31,dots9 sm=h15,a12,il3,el0,avg6,max31,dots9 menu=h15,a12,il3,el0,avg6,max31,dots9 status=h41,a33,il11,el0,avg16,max77,dots21 msg=h15,a12,il3,el0,avg6,max31,dots9
+== vary msg-30 r=1
+  ncm border=1 scroll=17 x 17 caption=36 x 22 sm=22 x 22 menu=19 x 19 padded=4 fonts=-12 -12 -12 -12 -30
+  sm 0=1024 1=768 2=17 3=17 4=23 5=1 6=1 7=3 8=3 9=17 10=17 11=32 12=32 13=32 14=32 15=20 16=1024 17=697 18=0 19=1 20=17 21=17 22=0 23=0 24=0 25=0 26=0 27=0 28=178 29=39 30=36 31=22 32=4 33=4 34=178 35=39 36=4 37=4 38=75 39=75 40=0 41=0 42=0 43=5 44=0 45=2 46=2 47=160 48=28 49=16 50=16 51=23 52=22 53=22 54=19 55=19 56=8 57=160 58=28 59=1044 60=788 61=1040 62=736 63=3 64=0 65=0 66=0 67=0 68=4 69=4 70=0 71=15 72=15 73=0 74=0 75=1 76=0 77=0 78=1024 79=768 80=1 81=1 82=1 83=1 84=1 85=4 86=0 87=0 88=0 89=0 90=0 91=0 92=4 93=5944 94=0 95=0 96=0 97=0 98=0 99=0
+  tm cap=h15,a12,il3,el0,avg6,max31,dots9 sm=h15,a12,il3,el0,avg6,max31,dots9 menu=h15,a12,il3,el0,avg6,max31,dots9 status=h15,a12,il3,el0,avg6,max31,dots9 msg=h41,a33,il11,el0,avg16,max77,dots21
+same=1
+done
+exit=0

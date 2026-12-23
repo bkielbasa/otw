@@ -104,10 +104,11 @@ pub(super) fn track_captioned(style: u32) -> bool {
 /// The ptMinTrackSize WM_GETMINMAXINFO is given: the system's for a
 /// captioned window, a tool window's and an uncaptioned one's two frames
 /// (16 x 16 and 14 x 14 on Windows), 2 x 2 without a frame (#896: a
-/// WS_POPUP window maximized). `frame` is the window's own.
-pub fn given_min_track(style: u32, ex_style: u32, system_frame: i32, frame: i32) -> (i32, i32) {
+/// WS_POPUP window maximized). `frame` is the window's own; `metrics`
+/// the frame's sizes (SM_CXMINTRACK, #1538).
+pub fn given_min_track(style: u32, ex_style: u32, metrics: &FrameMetrics, frame: i32) -> (i32, i32) {
     if track_captioned(style) && ex_style & WS_EX_TOOLWINDOW == 0 {
-        min_track_metric(system_frame)
+        metrics.min_track()
     } else {
         (2 * frame.max(1), 2 * frame.max(1))
     }
@@ -118,14 +119,15 @@ pub fn given_min_track(style: u32, ex_style: u32, system_frame: i32, frame: i32)
 /// under a caption; a tool window's caption with its small close button
 /// when it has a system menu (42 x 39 on Windows, 20 x 39 without);
 /// two frames without a caption (14 x 14).
-pub fn least_size(style: u32, ex_style: u32, system_frame: i32, frame: i32) -> (i32, i32) {
+pub fn least_size(style: u32, ex_style: u32, metrics: &FrameMetrics, frame: i32) -> (i32, i32) {
+    let system_frame = metrics.system_frame();
     if !track_captioned(style) {
         (2 * frame, 2 * frame)
     } else if ex_style & WS_EX_TOOLWINDOW != 0 {
-        let button = if style & WS_SYSMENU != 0 { SMALL_CAPTION_BUTTON.0 } else { 0 };
-        (2 * system_frame + 4 + button, CAPTION_HEIGHT + 2 * system_frame)
+        let button = if style & WS_SYSMENU != 0 { metrics.small_button().0 } else { 0 };
+        (2 * system_frame + 4 + button, metrics.caption() + 2 * system_frame)
     } else {
-        min_track_metric(system_frame)
+        metrics.min_track()
     }
 }
 
@@ -165,15 +167,15 @@ pub struct MinMaxInfo {
 /// every window, a WS_POPUP one too: #954, run 50496517569), filled in
 /// as `ask_min_max` says. None: no such window.
 pub fn min_max_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) -> Option<MinMaxInfo> {
-    let (style, ex_style, area, screen) = {
+    let (style, ex_style, area, screen, metrics) = {
         let shared = ctx.shared.borrow();
         let window = shared.gui.window(hwnd)?;
         let area = if window.style & WS_CHILD != 0 { shared.gui.window(window.parent).map_or(shared.gui.screen, client_size) } else { shared.gui.screen };
-        (window.style, window.ex_style, area, shared.gui.screen)
+        (window.style, window.ex_style, area, shared.gui.screen, window.metrics)
     };
-    let frame = frame_width(style, ex_style);
-    let min = given_min_track(style, ex_style, SYSTEM_FRAME, frame);
-    let max = max_track_metric(screen, SYSTEM_FRAME);
+    let frame = metrics.frame_width(style, ex_style);
+    let min = given_min_track(style, ex_style, &metrics, frame);
+    let max = max_track_metric(screen, metrics.system_frame());
     // MINMAXINFO: ptReserved, ptMaxSize, ptMaxPosition, ptMinTrackSize,
     // ptMaxTrackSize; the same in both layouts.
     let given = [0, 0, area.0 + 2 * frame, area.1 + 2 * frame, -frame, -frame, min.0, min.1, max.0, max.1];
@@ -220,7 +222,7 @@ pub fn set_capture(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) ->
 /// The least a window can be dragged to, without asking it: what
 /// `least_size` says of its styles.
 pub fn least_size_of(window: &GuestWindow) -> (i32, i32) {
-    least_size(window.style, window.ex_style, SYSTEM_FRAME, frame_width(window.style, window.ex_style))
+    least_size(window.style, window.ex_style, &window.metrics, window.metrics.frame_width(window.style, window.ex_style))
 }
 
 pub fn set_window_pos(
@@ -326,7 +328,7 @@ pub fn set_window_pos_framed(
         // least as large, -30,-40 1044 x 788 too; not 10,20 1040 x 784
         // nor -8,-8 300 x 200.)
         if new.left <= 0 && new.top <= 0 && new.width() >= sw && new.height() >= sh {
-            let frame = frame_width(style, 0);
+            let frame = ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| w.metrics.frame_width(style, 0));
             let work = work_area(&ctx.shared.borrow().gui);
             new = Rect::sized(work.left - frame, work.top - frame, work.width() + 2 * frame, work.height() + 2 * frame);
         }

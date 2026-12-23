@@ -181,7 +181,7 @@ pub fn bar_info(shared: &crate::win32::SharedState, hwnd: u32, object: u32, item
             let rect = if item == 0 {
                 // To the client area's other edge.
                 let (wx, _) = user::window_screen_origin(gui, hwnd);
-                let frame = frame_width(window.style, window.ex_style);
+                let frame = window.metrics.frame_width(window.style, window.ex_style);
                 let all = whole(&rects);
                 Rect::new(wx + frame, all.top, wx + window.width - frame, all.bottom)
             } else {

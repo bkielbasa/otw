@@ -32,7 +32,7 @@ impl ProgressWindow {
             return None;
         }
         let style = user::WS_POPUP | user::WS_CAPTION | user::WS_DLGFRAME | WS_VISIBLE;
-        let (l, t, r, b) = user::nc_insets_for(style, user::WS_EX_DLGMODALFRAME, false);
+        let (l, t, r, b) = user::frame_metrics(&ctx.shared.borrow().gui).nc_insets_for(style, user::WS_EX_DLGMODALFRAME, false);
         let (client_w, client_h) = (400, 130);
         let (w, h) = (client_w + l + r, client_h + t + b);
         let (sw, sh) = ctx.shared.borrow().gui.screen;

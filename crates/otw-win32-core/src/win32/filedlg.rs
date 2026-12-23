@@ -1069,7 +1069,7 @@ fn standard_dialog(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: &Req
     let sizing = if request.explorer() && flags & OFN_ENABLESIZING != 0 { user::WS_THICKFRAME } else { 0 };
     let style = user::WS_POPUP | user::WS_CAPTION | user::WS_SYSMENU | user::WS_DLGFRAME | sizing;
     let (cw, ch) = (346, if third_row { 290 } else { 264 });
-    let (l, t, r, b) = user::nc_insets_for(style, user::WS_EX_DLGMODALFRAME, false);
+    let (l, t, r, b) = user::frame_metrics(&ctx.shared.borrow().gui).nc_insets_for(style, user::WS_EX_DLGMODALFRAME, false);
     let (sw, sh) = ctx.shared.borrow().gui.screen;
     let (w, h) = (cw + l + r, ch + t + b);
     let (title, title_wide) = titled(caption);

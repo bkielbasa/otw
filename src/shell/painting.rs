@@ -413,14 +413,17 @@ impl Shell {
         if self.overflows(e) {
             let bar = self.scroll_rect(e);
             let visible = self.visible_rows(e) as u32;
-            user::draw_scroll_bar(
+            // (The desktop's own explorer: Windows' own sizes.)
+            user::draw_scroll_bar_arrows(
                 p,
                 bar,
                 true,
+                user::SCROLL_SIZE,
                 0,
                 e.entries.len() as i32 - 1,
                 e.scroll as i32,
                 visible,
+                0,
             );
         }
         // Status bar.

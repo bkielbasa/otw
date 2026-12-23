@@ -643,7 +643,7 @@ pub fn create_dialog_from(
     let to_px = |x: i32, y: i32| map_dialog_units(x, y, units);
     let (width, height) = to_px(cx, cy);
     let (window_style, ex) = dialog_styles(style, ex_style);
-    let (l, t, r, b) = user::nc_insets_for(window_style, ex, false);
+    let (l, t, r, b) = user::frame_metrics(&ctx.shared.borrow().gui).nc_insets_for(window_style, ex, false);
     let (owner_x, owner_y) = if owner != 0 {
         user::client_screen_origin(&ctx.shared.borrow().gui, owner)
     } else {

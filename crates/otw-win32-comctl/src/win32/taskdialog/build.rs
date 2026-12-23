@@ -115,7 +115,7 @@ pub(super) fn plan_of(ctx: &ApiContext, task: &Task) -> (Layout, [Vec<u16>; 4]) 
     // (No higher than the work area: #991.)
     let tallest = {
         let (style, ex_style) = styles(config);
-        let (_, t, _, b) = user::nc_insets_for(style, ex_style, false);
+        let (_, t, _, b) = user::frame_metrics(&ctx.shared.borrow().gui).nc_insets_for(style, ex_style, false);
         user::work_area(&ctx.shared.borrow().gui).height() - t - b
     };
     let plan = layout_within(config, shown, &measure, tallest);
@@ -137,7 +137,7 @@ pub(super) fn build(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32)
     let (plan, texts) = plan_of(ctx, &task);
     let config = &task.config;
     let (style, ex_style) = ctx.shared.borrow().gui.window(dialog).map_or((0, 0), |w| (w.style, w.ex_style));
-    let (l, t, r, b) = user::nc_insets_for(style, ex_style, false);
+    let (l, t, r, b) = user::frame_metrics(&ctx.shared.borrow().gui).nc_insets_for(style, ex_style, false);
     // SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE.
     user::set_window_pos(ctx, memory, dialog, 0, 0, 0, plan.client.0 + l + r, plan.client.1 + t + b, 0x2 | 0x4 | 0x10);
     let named = |units: &[u16]| (unicode::ansi_per_unit(units), Some(units.to_vec()));

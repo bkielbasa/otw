@@ -10,8 +10,8 @@ use crate::{
     win32::gdi::sys_color,
     win32::gfx::Rect,
     win32::user::{
-        self, ensure_surface, frame_width, has_menu_bar, make_long, send, with_painter,
-        Painter, ResName, CAPTION_HEIGHT, WM_COMMAND, WS_CAPTION, WS_POPUP,
+        self, ensure_surface, has_menu_bar, make_long, send, with_painter,
+        Painter, ResName, WM_COMMAND, WS_CAPTION, WS_POPUP,
     },
     win32::{
         read_cstr, write_cstr, ApiContext, ApiOutcome, GuestMemory, GuestMenu, GuestWindow,

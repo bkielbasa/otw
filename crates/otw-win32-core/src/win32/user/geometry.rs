@@ -13,25 +13,11 @@ pub fn has_menu_bar(window: &GuestWindow) -> bool {
     window.menu != 0 && window.style & WS_CHILD == 0
 }
 
-/// Frame width for a style (#896, Windows Server 2022 and 2025, run
-/// 50521084241): a caption's frame is SYSTEM_FRAME (8) whatever its other
-/// bits, a tool window's and a dialog's too; a sizing frame without a
-/// caption one less (7), but for WS_BORDER, WS_DLGFRAME or
-/// WS_EX_DLGMODALFRAME with it (8); then a dialog frame (3) and a thin
-/// border (1).
+/// Frame width for a style with Windows' own frame sizes, as before any
+/// SPI_SETNONCLIENTMETRICS (`FrameMetrics::frame_width`; a window's own
+/// is `window.metrics.frame_width`).
 pub fn frame_width(style: u32, ex_style: u32) -> i32 {
-    let dialog = style & WS_DLGFRAME != 0 || ex_style & WS_EX_DLGMODALFRAME != 0;
-    if style & WS_CAPTION == WS_CAPTION {
-        SYSTEM_FRAME
-    } else if style & WS_THICKFRAME != 0 {
-        SYSTEM_FRAME - 1 + (dialog || style & WS_BORDER != 0) as i32
-    } else if dialog {
-        FIXED_FRAME
-    } else if style & WS_BORDER != 0 {
-        1
-    } else {
-        0
-    }
+    FrameMetrics::default().frame_width(style, ex_style)
 }
 
 /// Whether a style's frame is the wide one Windows' DWM draws: a caption
@@ -71,7 +57,7 @@ pub fn shown_bounds(window: &GuestWindow) -> Rect {
     // WS_OVERLAPPEDWINDOW with WS_EX_STATICEDGE, whose client area is
     // still at 8,31.)
     let static_edge = window.ex_style & (WS_EX_STATICEDGE | WS_EX_CLIENTEDGE) == WS_EX_STATICEDGE;
-    let frame = frame_width(window.style, window.ex_style) + edge_width(window.style, window.ex_style) - static_edge as i32;
+    let frame = window.metrics.frame_width(window.style, window.ex_style) + edge_width(window.style, window.ex_style) - static_edge as i32;
     let (left, top, right, bottom) = match window.nc_override {
         Some((l, t, r, b)) => (l.min(frame), t.min(frame), r.min(frame), b.min(frame)),
         None => (frame, frame, frame, frame),
@@ -103,8 +89,8 @@ pub fn standard_insets(window: &GuestWindow) -> (i32, i32, i32, i32) {
 /// What of a window's standard frame its size leaves room for
 /// (`nc_fit`).
 pub fn window_fit(window: &GuestWindow) -> NcFit {
-    let rows = if has_menu_bar(window) { window.menu_rows * MENU_BUTTON } else { 0 };
-    let mut fit = nc_fit(scroll_style(window), window.ex_style, has_menu_bar(window), rows, window.width, window.height);
+    let rows = if has_menu_bar(window) { window.menu_rows * window.metrics.menu_row() } else { 0 };
+    let mut fit = nc_fit(&window.metrics, scroll_style(window), window.ex_style, has_menu_bar(window), rows, window.width, window.height);
     // A control's own part inside (a toolbar's divider, #1027).
     fit.insets.1 += window.nc_extra_top;
     fit
@@ -134,14 +120,15 @@ pub struct NcFit {
 /// only when it is more than 17 high, both judged before either is taken
 /// and neither when the frame leaves nothing (a WS_EX_CLIENTEDGE |
 /// WS_VSCROLL window 100 x 4 has its bar, 79 x 0 left).
-pub fn nc_fit(style: u32, ex_style: u32, menu: bool, extra_rows: i32, width: i32, height: i32) -> NcFit {
-    let frame = frame_width(style, ex_style);
+pub fn nc_fit(metrics: &FrameMetrics, style: u32, ex_style: u32, menu: bool, extra_rows: i32, width: i32, height: i32) -> NcFit {
+    let frame = metrics.frame_width(style, ex_style);
+    let bar = metrics.scroll_width();
     let mut insets = (frame, frame, frame, frame);
     if style & WS_CAPTION == WS_CAPTION {
-        insets.1 += CAPTION_HEIGHT;
+        insets.1 += metrics.caption_for(ex_style);
     }
     if menu {
-        insets.1 += MENU_HEIGHT + extra_rows;
+        insets.1 += metrics.menu() + extra_rows;
     }
     let client_edge_style = ex_style & WS_EX_CLIENTEDGE != 0;
     // (A static edge beside a client edge too, 3 in all, but not inside
@@ -156,19 +143,19 @@ pub fn nc_fit(style: u32, ex_style: u32, menu: bool, extra_rows: i32, width: i32
         insets = (insets.0 + 2, insets.1 + 2, insets.2 + 2, insets.3 + 2);
     }
     let (w, h) = rest(insets);
-    let vscroll = style & WS_VSCROLL != 0 && w >= SCROLL_SIZE && framed_h > 0;
-    let hscroll = style & WS_HSCROLL != 0 && h > SCROLL_SIZE && framed_w > 0;
+    let vscroll = style & WS_VSCROLL != 0 && w >= bar && framed_h > 0;
+    let hscroll = style & WS_HSCROLL != 0 && h > bar && framed_w > 0;
     if vscroll {
         // (At the left of a mirrored window, #811, or one with
         // WS_EX_LEFTSCROLLBAR, #1038.)
         if rtl::scroll_bar_left(ex_style) {
-            insets.0 += SCROLL_SIZE;
+            insets.0 += bar;
         } else {
-            insets.2 += SCROLL_SIZE;
+            insets.2 += bar;
         }
     }
     if hscroll {
-        insets.3 += SCROLL_SIZE;
+        insets.3 += bar;
     }
     NcFit { insets, client_edge, vscroll, hscroll }
 }
@@ -254,33 +241,11 @@ pub(super) fn scroll_style(window: &GuestWindow) -> u32 {
     }
 }
 
+/// AdjustWindowRectEx's insets with Windows' own frame sizes, as before
+/// any SPI_SETNONCLIENTMETRICS (`FrameMetrics::nc_insets_for`, the
+/// session's: `frame_metrics`).
 pub fn nc_insets_for(style: u32, ex_style: u32, menu: bool) -> (i32, i32, i32, i32) {
-    let frame = frame_width(style, ex_style);
-    let mut insets = (frame, frame, frame, frame);
-    if style & WS_CAPTION == WS_CAPTION {
-        insets.1 += CAPTION_HEIGHT;
-    }
-    if menu {
-        insets.1 += MENU_HEIGHT;
-    }
-    let edge = edge_width(style, ex_style);
-    insets.0 += edge;
-    insets.1 += edge;
-    insets.2 += edge;
-    insets.3 += edge;
-    if style & WS_VSCROLL != 0 {
-        // (At the left of a mirrored window, #811, or one with
-        // WS_EX_LEFTSCROLLBAR, #1038.)
-        if rtl::scroll_bar_left(ex_style) {
-            insets.0 += SCROLL_SIZE;
-        } else {
-            insets.2 += SCROLL_SIZE;
-        }
-    }
-    if style & WS_HSCROLL != 0 {
-        insets.3 += SCROLL_SIZE;
-    }
-    insets
+    FrameMetrics::default().nc_insets_for(style, ex_style, menu)
 }
 
 /// Client rectangle size of a window.
@@ -633,9 +598,9 @@ pub(super) fn caption_buttons_ltr(window: &GuestWindow) -> (Option<Rect>, Option
     if window.style & WS_CAPTION != WS_CAPTION || window.style & WS_SYSMENU == 0 {
         return (None, None, None);
     }
-    let frame = frame_width(window.style, window.ex_style);
+    let frame = window.metrics.frame_width(window.style, window.ex_style);
     let tool = window.ex_style & WS_EX_TOOLWINDOW != 0;
-    let (bw, bh) = if tool { SMALL_CAPTION_BUTTON } else { CAPTION_BUTTON };
+    let (bw, bh) = if tool { window.metrics.small_button() } else { window.metrics.caption_button };
     let top = frame;
     let close = Rect::new(window.width - frame - (bw - 1), top, window.width - frame, top + bh);
     if tool || window.style & (WS_MAXIMIZEBOX | WS_MINIMIZEBOX) == 0 {
@@ -655,7 +620,7 @@ pub fn help_button(window: &GuestWindow) -> Option<Rect> {
     }
     let (close, _, _) = caption_buttons_ltr(window);
     let close = close?;
-    let help = Rect::new(close.left - (CAPTION_BUTTON.0 - 2), close.top, close.left, close.bottom);
+    let help = Rect::new(close.left - (window.metrics.caption_button.0 - 2), close.top, close.left, close.bottom);
     Some(rtl::window_rect_flip(window, help))
 }
 
@@ -702,20 +667,20 @@ pub fn nc_hit_test(window: &GuestWindow, x: i32, y: i32) -> i32 {
         return if y < t && x >= l && x < window.width - r { HTCAPTION } else { HTBORDER };
     }
     let (w, h) = (window.width, window.height);
-    let frame = frame_width(window.style, window.ex_style);
+    let frame = window.metrics.frame_width(window.style, window.ex_style);
     let sized = window.style & WS_THICKFRAME != 0;
     let tool = window.ex_style & WS_EX_TOOLWINDOW != 0;
     let child = window.style & WS_CHILD != 0;
     if window.style & WS_CAPTION != WS_CAPTION {
         if sized {
-            let corner = frame + CAPTION_BUTTON.1;
+            let corner = frame + window.metrics.caption_button.1;
             if let Some(hit) = crate::win32::cursor::frame_hit(Rect::sized(0, 0, w, h), x, y, frame, corner) {
                 return hit;
             }
         }
         return inner_hit(window, x, y);
     }
-    let bottom = frame + CAPTION_HEIGHT;
+    let bottom = frame + window.metrics.caption_for(window.ex_style);
     if y < bottom {
         return caption_hit(window, x, y, frame, sized && !window.maximized);
     }
@@ -789,7 +754,7 @@ fn caption_hit(window: &GuestWindow, x: i32, y: i32, frame: i32, sizing: bool) -
         // The icon: SM_CXSMICON and 3 beside it, as high as the buttons
         // (at a mirrored window's right, #811).
         let near = if rtl::mirrored(window) { w - 1 - x } else { x };
-        (shows_caption_icon(window) && near >= frame && near < frame + CAPTION_ICON_WIDTH && y >= frame && y < frame + CAPTION_BUTTON.1).then_some(HTSYSMENU)
+        (shows_caption_icon(window) && near >= frame && near < frame + CAPTION_ICON_WIDTH && y >= frame && y < frame + window.metrics.caption_button.1).then_some(HTSYSMENU)
     };
     if !sizing {
         return item().unwrap_or(HTCAPTION);
@@ -858,14 +823,15 @@ fn caption_hit(window: &GuestWindow, x: i32, y: i32, frame: i32, sizing: bool) -
 /// [`nc_hit_test`] inside the frame: the menu bar, the scroll bars and
 /// their corner, the client area, and the edges (border).
 fn inner_hit(window: &GuestWindow, x: i32, y: i32) -> i32 {
-    let frame = frame_width(window.style, window.ex_style);
+    let metrics = &window.metrics;
+    let frame = metrics.frame_width(window.style, window.ex_style);
     let mut top = frame;
     if window.style & WS_CAPTION == WS_CAPTION {
-        top += CAPTION_HEIGHT;
+        top += metrics.caption_for(window.ex_style);
     }
     // (All its rows and the line under them, between the frames, where
     // there is no item too, #897.)
-    if has_menu_bar(window) && y >= top && y < top + MENU_HEIGHT + window.menu_rows * MENU_BUTTON && x >= frame && x < window.width - frame {
+    if has_menu_bar(window) && y >= top && y < top + metrics.menu() + window.menu_rows * metrics.menu_row() && x >= frame && x < window.width - frame {
         return HTMENU;
     }
     let (l, t, r, b) = nc_insets(window);
@@ -891,57 +857,9 @@ fn inner_hit(window: &GuestWindow, x: i32, y: i32) -> i32 {
     HTBORDER
 }
 
+/// GetSystemMetrics with Windows' own frame sizes, as before any
+/// SPI_SETNONCLIENTMETRICS (`FrameMetrics::system_metric`; the session's:
+/// `frame_metrics`).
 pub fn system_metric(index: u32, sw: i32, sh: i32) -> i32 {
-    match index {
-        0 => sw,
-        1 => sh,
-        2 | 3 | 9 | 10 | 20 | 21 => SCROLL_SIZE,
-        4 => CAPTION_HEIGHT,
-        5 | 6 => 1,
-        7 | 8 => FIXED_FRAME,
-        11 | 12 | 13 | 14 => 32,
-        15 => MENU_HEIGHT,
-        16 => sw,
-        17 => sh - TASKBAR_HEIGHT - CAPTION_HEIGHT,
-        19 => 1,
-        // The least a window is: a caption between two frames, over a
-        // client area 120 wide (#925).
-        28 | 34 => min_track_metric(SYSTEM_FRAME).0,
-        29 | 35 => min_track_metric(SYSTEM_FRAME).1,
-        30 => CAPTION_BUTTON.0,
-        31 => CAPTION_BUTTON.1,
-        32 | 33 => SIZE_FRAME,
-        36 | 37 => 4,
-        38 | 39 => 75,
-        43 => 3,
-        45 | 46 => 2,
-        49 | 50 => CAPTION_ICON,
-        51 => CAPTION_HEIGHT,
-        52 => SMALL_CAPTION_BUTTON.0,
-        53 => SMALL_CAPTION_BUTTON.1,
-        54 | 55 => MENU_BUTTON,
-        // A minimized window's size (160 x 28 on Windows, #896).
-        57 => 160,
-        58 => 28,
-        // SM_CXFOCUSBORDER, SM_CYFOCUSBORDER.
-        83 | 84 => 1,
-        59 => max_track_metric((sw, sh), SYSTEM_FRAME).0,
-        60 => max_track_metric((sw, sh), SYSTEM_FRAME).1,
-        // A maximized window: the work area and its frames (1040 x 736
-        // of Windows' 1024 x 768 with a taskbar 48 high).
-        61 => sw + 2 * SYSTEM_FRAME,
-        62 => sh - TASKBAR_HEIGHT + 2 * SYSTEM_FRAME,
-        68 => DRAG_WIDTH,
-        69 => DRAG_HEIGHT,
-        71 | 72 => MENU_CHECK,
-        // The virtual screen (all monitors: the one): Firefox takes the
-        // part of it no window covers for where its windows show, and with
-        // none stops drawing them as hidden.
-        78 => sw,
-        79 => sh,
-        // Monitors; all of the same colour format.
-        80 | 81 => 1,
-        92 => PADDED_BORDER,
-        _ => 0,
-    }
+    FrameMetrics::default().system_metric(index, sw, sh)
 }

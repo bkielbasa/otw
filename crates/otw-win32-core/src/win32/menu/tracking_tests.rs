@@ -1,6 +1,7 @@
 //! Tests of the menu loop, the bar's and the popups' layout and MENUBARINFO.
 
 use super::*;
+use crate::win32::user::CAPTION_HEIGHT;
 use crate::win32::{ApiContext, GuestMenu, MenuItem};
 
 fn text(s: &str) -> Vec<u16> {

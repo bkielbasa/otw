@@ -871,7 +871,7 @@ pub(super) fn dispatch_call(
                 0
             };
             let (mut l, mut t, mut r, mut b) =
-                nc_insets_for(args[1] & !(WS_VSCROLL | WS_HSCROLL), ex, args[2] != 0);
+                frame_metrics(&ctx.shared.borrow().gui).nc_insets_for(args[1] & !(WS_VSCROLL | WS_HSCROLL), ex, args[2] != 0);
             if args[1] & WS_CAPTION == WS_CAPTION && ex & (WS_EX_STATICEDGE | WS_EX_CLIENTEDGE) == WS_EX_STATICEDGE {
                 // Windows' answer for a caption with a static edge is a
                 // pixel short of the window it makes (7, 30, 7, 7 against
@@ -1900,7 +1900,7 @@ pub(super) fn dispatch_call(
             ok(match args[0] {
                 38 => icon_metrics(&shared.gui).spacing.0,
                 39 => icon_metrics(&shared.gui).spacing.1,
-                index => system_metric(index, sw, sh),
+                index => frame_metrics(&shared.gui).system_metric(index, sw, sh),
             } as u32)
         }
         "GetSysColor" => ok(gfx::rgb_to_colorref(sys_color(args[0]))),

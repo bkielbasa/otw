@@ -272,7 +272,7 @@ fn sync_bars(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, full: bo
     const TVS_NOSCROLL: u32 = 0x2000;
     let Some((style, font_handle, width, height)) = ctx.shared.borrow().gui.window(hwnd).map(|w| {
         // The room without either bar.
-        let (l, t, r, b) = user::nc_insets_for(w.style & !(user::WS_VSCROLL | user::WS_HSCROLL), w.ex_style, false);
+        let (l, t, r, b) = w.metrics.nc_insets_for(w.style & !(user::WS_VSCROLL | user::WS_HSCROLL), w.ex_style, false);
         (w.style, w.font, w.width - l - r, w.height - t - b)
     }) else {
         return;
@@ -303,7 +303,7 @@ fn sync_bars(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, full: bo
     });
     let row = item_height(ctx, hwnd).max(1);
     let fit = |height: i32| (height / row).max(1);
-    let bar = user::SCROLL_SIZE;
+    let bar = user::bar_width(ctx, hwnd);
     let late = with_tree(ctx, hwnd, |tree| tree.late_no_hscroll);
     let (down, across) = (style & TVS_NOSCROLL == 0, style & TVS_NOSCROLL == 0 && (style & TVS_NOHSCROLL == 0 || late));
     let mut horizontal = across && widest > width;

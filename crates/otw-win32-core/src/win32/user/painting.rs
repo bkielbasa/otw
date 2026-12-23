@@ -335,7 +335,7 @@ pub fn caption_title(shared: &SharedState, window: &GuestWindow) -> Option<crate
         return None;
     }
     let face = gfx::pick_face(13, false);
-    let frame = frame_width(window.style, window.ex_style);
+    let frame = window.metrics.frame_width(window.style, window.ex_style);
     let tool = window.ex_style & WS_EX_TOOLWINDOW != 0;
     let text_x = if window.style & WS_SYSMENU != 0 && !tool { frame + 20 } else { frame + 3 };
     let (close, max, min) = caption_buttons_ltr(window);
@@ -410,7 +410,7 @@ pub fn paint_nc(shared: &mut SharedState, hwnd: u32) {
     let caption_line = (window.style & WS_CAPTION == WS_CAPTION).then(|| caption_title(shared, &window)).flatten();
     with_painter(shared, hwnd, false, |p| {
         let (w, h) = (window.width, window.height);
-        let frame = frame_width(window.style, window.ex_style);
+        let frame = window.metrics.frame_width(window.style, window.ex_style);
         // A mirrored window's non-client area is the mirror image of its
         // parts' places (#811): x measured from its right edge.
         let rtl = rtl::mirrored(&window);
@@ -440,7 +440,7 @@ pub fn paint_nc(shared: &mut SharedState, hwnd: u32) {
             y = 1;
         }
         if window.style & WS_CAPTION == WS_CAPTION {
-            let caption = CAPTION_HEIGHT;
+            let caption = window.metrics.caption_for(window.ex_style);
             let bar = Rect::new(frame, y, w - frame, y + caption);
             p.fill(bar, if active { sys_color(2) } else { sys_color(3) });
             let text_color = if active { sys_color(9) } else { sys_color(19) };
@@ -507,7 +507,7 @@ pub fn paint_nc(shared: &mut SharedState, hwnd: u32) {
         if has_menu_bar(&window) {
             // Its rows (#897: a bar too narrow for its items wraps) and
             // the line under them.
-            let height = MENU_HEIGHT + window.menu_rows * MENU_BUTTON;
+            let height = window.metrics.menu() + window.menu_rows * window.metrics.menu_row();
             // (A window too low for them: as far as its bottom frame.)
             let bar = Rect::new(frame, y, w - frame, (y + height).min(h - frame));
             p.fill(bar, sys_color(4));
@@ -613,7 +613,7 @@ pub fn paint_nc(shared: &mut SharedState, hwnd: u32) {
         let (vertical, horizontal, corner) = rtl::scroll_bar_rects(&window, scroll_style(&window));
         if let Some(rect) = vertical {
             let (min, max, pos, page) = window.scroll[1];
-            draw_scroll_bar_arrows(p, rect, true, min, max, pos, page, window.scroll_disabled[1]);
+            draw_scroll_bar_arrows(p, rect, true, window.metrics.scroll_arrow(), min, max, pos, page, window.scroll_disabled[1]);
         }
         if let Some(rect) = horizontal {
             let (min, max, pos, page) = window.scroll[0];
@@ -621,7 +621,7 @@ pub fn paint_nc(shared: &mut SharedState, hwnd: u32) {
             // mirror image in its own rectangle, #821.)
             let saved = p.mirror;
             p.mirror = rtl::mirrored(&window).then_some(rect.left + rect.right);
-            draw_scroll_bar_arrows(p, rect, false, min, max, pos, page, window.scroll_disabled[0]);
+            draw_scroll_bar_arrows(p, rect, false, window.metrics.scroll_arrow(), min, max, pos, page, window.scroll_disabled[0]);
             p.mirror = saved;
         }
         if let Some(rect) = corner {
@@ -648,36 +648,26 @@ pub fn caption_button(p: &mut Painter<'_>, rect: Rect, glyph: u8) {
 
 /// Scroll bar geometry: (thumb start, thumb size) along the axis, as
 /// Windows places it (`scrollinfo::thumb`); none with no range or no
-/// room for one.
-pub fn scroll_thumb(length: i32, min: i32, max: i32, pos: i32, page: u32) -> Option<(i32, i32)> {
-    let track = length - 2 * SCROLL_SIZE.min(length / 2);
+/// room for one; `arrow` the arrows' length (SM_CYVSCROLL).
+pub fn scroll_thumb(length: i32, arrow: i32, min: i32, max: i32, pos: i32, page: u32) -> Option<(i32, i32)> {
+    let track = length - 2 * arrow.min(length / 2);
     if max <= min || track < 8 {
         return None;
     }
-    let (top, bottom) = scrollinfo::thumb(length, SCROLL_SIZE, min, max, pos, page);
+    let (top, bottom) = scrollinfo::thumb(length, arrow, min, max, pos, page);
     Some((top, bottom - top))
-}
-
-pub fn draw_scroll_bar(
-    p: &mut Painter<'_>,
-    rect: Rect,
-    vertical: bool,
-    min: i32,
-    max: i32,
-    pos: i32,
-    page: u32,
-) {
-    draw_scroll_bar_arrows(p, rect, vertical, min, max, pos, page, 0);
 }
 
 /// A scroll bar whose arrows EnableScrollBar may have disabled
 /// (`disabled`: ESB_DISABLE_LTUP 1, ESB_DISABLE_RTDN 2): a disabled arrow
-/// is drawn greyed, and a bar with both disabled has no thumb (#859).
+/// is drawn greyed, and a bar with both disabled has no thumb (#859);
+/// `arrow` the arrows' length (SM_CYVSCROLL, the window's metrics).
 #[allow(clippy::too_many_arguments)]
 pub fn draw_scroll_bar_arrows(
     p: &mut Painter<'_>,
     rect: Rect,
     vertical: bool,
+    arrow: i32,
     min: i32,
     max: i32,
     pos: i32,
@@ -689,14 +679,14 @@ pub fn draw_scroll_bar_arrows(
     } else {
         rect.width()
     };
-    let arrow_size = SCROLL_SIZE.min(length / 2);
+    let arrow_size = arrow.min(length / 2);
     let disabled = if scroll_range_empty(min, max, page) { ESB_DISABLE_BOTH } else { disabled & ESB_DISABLE_BOTH };
     crate::win32::theme::scroll_bar(
         p,
         rect,
         vertical,
         arrow_size,
-        if disabled == ESB_DISABLE_BOTH { None } else { scroll_thumb(length, min, max, pos, page) },
+        if disabled == ESB_DISABLE_BOTH { None } else { scroll_thumb(length, arrow, min, max, pos, page) },
         (disabled & 1 == 0, disabled & 2 == 0),
     );
 }

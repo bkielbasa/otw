@@ -644,7 +644,7 @@ pub fn choose_color(ctx: &ApiContext, memory: &mut dyn GuestMemory, cc: u32) -> 
         .unwrap_or(-1);
 
     let style = user::WS_POPUP | user::WS_CAPTION | user::WS_SYSMENU | user::WS_DLGFRAME;
-    let (l, t, r, b) = user::nc_insets_for(style, user::WS_EX_DLGMODALFRAME, false);
+    let (l, t, r, b) = user::frame_metrics(&ctx.shared.borrow().gui).nc_insets_for(style, user::WS_EX_DLGMODALFRAME, false);
     let full = flags & CC_FULLOPEN != 0 && flags & CC_PREVENTFULLOPEN == 0;
     let client_w = if full { FULL_WIDTH } else { COMPACT_WIDTH };
     let (w, h) = (client_w + l + r, CLIENT_HEIGHT + t + b);

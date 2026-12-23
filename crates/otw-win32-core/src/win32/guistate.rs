@@ -65,6 +65,10 @@ pub struct GuestWindow {
     /// client area inside the standard frame: a toolbar's divider, 2
     /// without CCS_NODIVIDER (#1027).
     pub nc_extra_top: i32,
+    /// The system's frame sizes the window's frame is made of: the
+    /// session's (`user::frame_metrics`), given it when made and again
+    /// when SPI_SETNONCLIENTMETRICS changes them (#1538).
+    pub metrics: crate::win32::user::FrameMetrics,
     pub props: Vec<(String, u32)>,
     /// The whole values of the properties a 64-bit program set that do not
     /// fit 32 bits (#283).

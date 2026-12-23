@@ -239,7 +239,7 @@ pub(super) fn display_changed(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
     };
     let (sw, sh) = screen;
     for hwnd in mine {
-        let maximized = ctx.shared.borrow().gui.window(hwnd).filter(|w| w.maximized && !w.minimized).map(|w| frame_width(w.style, 0));
+        let maximized = ctx.shared.borrow().gui.window(hwnd).filter(|w| w.maximized && !w.minimized).map(|w| w.metrics.frame_width(w.style, 0));
         if let Some(frame) = maximized {
             let work = work_area(&ctx.shared.borrow().gui);
             set_window_pos(ctx, memory, hwnd, 0, work.left - frame, work.top - frame, work.width() + 2 * frame, work.height() + 2 * frame, 0x0004 | 0x0010 | 0x0020);

@@ -37,7 +37,7 @@ use super::*;
 pub(super) fn sync_list_scroll(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let Some((style, width, height)) = ctx.shared.borrow().gui.window(hwnd).map(|w| {
         // The room without either bar.
-        let (l, t, r, b) = user::nc_insets_for(w.style & !(user::WS_VSCROLL | user::WS_HSCROLL), w.ex_style, false);
+        let (l, t, r, b) = w.metrics.nc_insets_for(w.style & !(user::WS_VSCROLL | user::WS_HSCROLL), w.ex_style, false);
         (w.style, w.width - l - r, w.height - t - b)
     }) else {
         return;
@@ -47,7 +47,7 @@ pub(super) fn sync_list_scroll(ctx: &ApiContext, memory: &mut dyn GuestMemory, h
     if view != LVS_LIST {
         with_list(ctx, hwnd, |list| list.list_view = None);
     }
-    let bar = user::SCROLL_SIZE;
+    let bar = user::bar_width(ctx, hwnd);
     let scrolls = style & LVS_NOSCROLL == 0;
     let total = with_list(ctx, hwnd, |list| list.items.len());
     // Each bar's last value and page, and where the list is: down, across
@@ -490,7 +490,7 @@ pub(super) fn kept_view_v6(ctx: &ApiContext, hwnd: u32, view: u32, extent: Optio
         return None;
     }
     let room = ctx.shared.borrow().gui.window(hwnd).map(|w| {
-        let (l, t, r, b) = user::nc_insets_for(w.style & !(user::WS_VSCROLL | user::WS_HSCROLL), w.ex_style, false);
+        let (l, t, r, b) = w.metrics.nc_insets_for(w.style & !(user::WS_VSCROLL | user::WS_HSCROLL), w.ex_style, false);
         (w.width - l - r, w.height - t - b)
     })?;
     let key = view_key(extent, room, view, list_style(ctx, hwnd));
@@ -535,7 +535,7 @@ pub(super) fn rows_beside_bar(ctx: &ApiContext, hwnd: u32, room: (i32, i32), ful
     let per_row = (room.0 / cell.0.max(1)).max(1) as usize;
     let rows = count.div_ceil(per_row) as i64;
     if rows * i64::from(cell.1) > i64::from(room.1) {
-        (room.0 - user::SCROLL_SIZE, room.1)
+        (room.0 - user::bar_width(ctx, hwnd), room.1)
     } else {
         room
     }

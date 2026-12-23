@@ -35,7 +35,7 @@ pub(super) fn scrollbar_proc(
                         p.fill(area, crate::win32::theme::scroll_track());
                         crate::win32::theme::size_grip(p, area, crate::win32::theme::text_dim());
                     } else {
-                        user::draw_scroll_bar_arrows(p, Rect::new(0, 0, cw, ch), vertical, min, max, pos, page, window.scroll_disabled[0])
+                        user::draw_scroll_bar_arrows(p, Rect::new(0, 0, cw, ch), vertical, window.metrics.scroll_arrow(), min, max, pos, page, window.scroll_disabled[0])
                     }
                 });
             }
@@ -87,7 +87,7 @@ pub(super) fn scrollbar_proc(
             let length = if vertical { ch } else { cw };
             let along = if vertical { hi(lparam) } else { lo(lparam) };
             let (min, max, pos, page) = window.scroll[0];
-            let arrow = user::SCROLL_SIZE.min(length / 2);
+            let arrow = window.metrics.scroll_arrow().min(length / 2);
             // (An arrow EnableScrollBar disabled scrolls nothing, #859.)
             let disabled = window.scroll_disabled[0];
             if disabled == user::ESB_DISABLE_BOTH || (along < arrow && disabled & 1 != 0) || (along >= length - arrow && disabled & 2 != 0) {
@@ -97,7 +97,7 @@ pub(super) fn scrollbar_proc(
                 0
             } else if along >= length - arrow {
                 1
-            } else if let Some((start, _)) = user::scroll_thumb(length, min, max, pos, page) {
+            } else if let Some((start, _)) = user::scroll_thumb(length, window.metrics.scroll_arrow(), min, max, pos, page) {
                 if along < start {
                     2
                 } else {

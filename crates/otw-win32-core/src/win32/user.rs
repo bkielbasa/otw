@@ -47,6 +47,7 @@ mod painting;
 mod hover;
 mod iconmetrics;
 mod sysparams;
+mod framemetrics;
 mod wheel;
 mod send;
 mod hooks;
@@ -70,7 +71,7 @@ mod scroll;
 pub mod mdi;
 #[cfg(test)]
 mod mdi_tests;
-pub use self::{geometry::*, painting::*, hover::*, iconmetrics::*, sysparams::*, wheel::*, send::*, hooks::*, invalidate::*, classes::*, create::*, destroy::*, show::*, focus::*, windowpos::*, defwndproc::*, input::*, fetch::*, script::*, rawinput::*, tracking::*, resources::*, api::*, scroll::*};
+pub use self::{geometry::*, painting::*, hover::*, iconmetrics::*, sysparams::*, framemetrics::*, wheel::*, send::*, hooks::*, invalidate::*, classes::*, create::*, destroy::*, show::*, focus::*, windowpos::*, defwndproc::*, input::*, fetch::*, script::*, rawinput::*, tracking::*, resources::*, api::*, scroll::*};
 use self::dispatch::*;
 #[cfg(test)]
 mod message_tests;
@@ -102,6 +103,8 @@ mod hover_tests;
 mod iconmetrics_tests;
 #[cfg(test)]
 mod sysparams_tests;
+#[cfg(test)]
+mod framemetrics_tests;
 #[cfg(test)]
 mod resource_tests;
 

@@ -209,7 +209,7 @@ pub fn command(ctx: &ApiContext, dialog: u32, id: u32, code: u32) {
 pub fn create(ctx: &ApiContext, memory: &mut dyn GuestMemory, owner: u32, prompt: &Prompt) -> u32 {
     let owner_top = ctx.shared.borrow().gui.top_level_for(owner).unwrap_or(owner);
     let style = user::WS_POPUP | user::WS_CAPTION | user::WS_SYSMENU | user::WS_DLGFRAME;
-    let (l, t, r, b) = user::nc_insets_for(style, user::WS_EX_DLGMODALFRAME, false);
+    let (l, t, r, b) = user::frame_metrics(&ctx.shared.borrow().gui).nc_insets_for(style, user::WS_EX_DLGMODALFRAME, false);
     let ((cw, ch), items) = layout(prompt);
     let (w, h) = (cw + l + r, ch + t + b);
     let (sw, sh) = ctx.shared.borrow().gui.screen;

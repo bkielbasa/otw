@@ -470,9 +470,9 @@ pub(super) fn scroll_track(
         // (The vertical one at a mirrored window's left, #811.)
         let (column, row, _) = rtl::scroll_bar_rects(&window, scroll_style(&window));
         let rect = if vertical { column } else { row }?.offset(wx, wy);
-        Some((rect, window.scroll[vertical as usize], !vertical && rtl::mirrored(&window), window.scroll_disabled[vertical as usize]))
+        Some((rect, window.scroll[vertical as usize], !vertical && rtl::mirrored(&window), window.scroll_disabled[vertical as usize], window.metrics.scroll_arrow()))
     };
-    let Some((rect, (min, max, pos, page), reversed, disabled)) = geometry(ctx) else {
+    let Some((rect, (min, max, pos, page), reversed, disabled, arrow_length)) = geometry(ctx) else {
         return;
     };
     let message = if vertical { WM_VSCROLL } else { WM_HSCROLL };
@@ -487,8 +487,8 @@ pub(super) fn scroll_track(
     } else {
         rtl::along_bar(reversed, rect.left, rect.right, sx)
     };
-    let arrow = SCROLL_SIZE.min(length / 2);
-    let thumb = scroll_thumb(length, min, max, pos, page);
+    let arrow = arrow_length.min(length / 2);
+    let thumb = scroll_thumb(length, arrow_length, min, max, pos, page);
     // (An arrow EnableScrollBar disabled scrolls nothing, and a bar with
     // both disabled nothing at all, #859.)
     if disabled == ESB_DISABLE_BOTH || (along < arrow && disabled & 1 != 0) || (along >= length - arrow && disabled & 2 != 0) {

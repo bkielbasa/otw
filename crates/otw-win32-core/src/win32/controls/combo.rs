@@ -195,6 +195,7 @@ fn make_part(ctx: &ApiContext, memory: &mut dyn GuestMemory, combo: u32, params:
             let hwnd = shared.new_hwnd();
             let window = crate::win32::GuestWindow {
                 hwnd,
+                metrics: crate::win32::user::frame_metrics(&shared.gui),
                 thread: memory.current_thread(),
                 class: params.class.clone(),
                 style: params.style & !WS_VISIBLE,

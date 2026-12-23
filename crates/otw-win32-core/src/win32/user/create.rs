@@ -241,7 +241,8 @@ pub fn create_window(
     }
     // (A scroll bar control's alignment styles and a size box: #859.)
     if class_record.name.eq_ignore_ascii_case("ScrollBar") && width != CW_USEDEFAULT {
-        (x, y, width, height) = scrollinfo::control_rect(style, (x, y, width, height));
+        let thick = frame_metrics(&ctx.shared.borrow().gui).scroll_width();
+        (x, y, width, height) = scrollinfo::control_rect(style, (x, y, width, height), thick);
     }
     if !child {
         let cascade = {
@@ -328,6 +329,7 @@ pub fn create_window(
         crate::win32::tid::became_gui(memory.current_thread());
         let window = GuestWindow {
             hwnd,
+            metrics: frame_metrics(&shared.gui),
             thread: memory.current_thread(),
             class: class_record.name.clone(),
             combo,
@@ -468,7 +470,7 @@ pub fn create_window(
     if let Some((min, max)) = ask_min_max(ctx, memory, hwnd) {
         let mut shared = ctx.shared.borrow_mut();
         let resized = shared.gui.window_mut(hwnd).is_some_and(|window| {
-            let frames = 2 * frame_width(window.style, window.ex_style);
+            let frames = 2 * window.metrics.frame_width(window.style, window.ex_style);
             let held = held_size((window.width, window.height), min, max, (frames, frames));
             let resized = held != (window.width, window.height);
             (window.width, window.height) = held;

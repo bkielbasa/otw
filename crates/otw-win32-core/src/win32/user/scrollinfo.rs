@@ -17,7 +17,7 @@
 //! the thumb at the start (so, it is taken, rgstate[4] with it at the
 //! end).
 
-use super::{rtl, window_screen_origin, GuestWindow, SCROLL_SIZE, WS_HSCROLL, WS_VSCROLL};
+use super::{rtl, window_screen_origin, GuestWindow, WS_HSCROLL, WS_VSCROLL};
 use crate::win32::{ApiContext, GuestMemory};
 
 const OBJID_CLIENT: u32 = 0xFFFF_FFFC;
@@ -65,8 +65,9 @@ pub fn thumb(length: i32, thickness: i32, min: i32, max: i32, pos: i32, page: u3
 /// run 50364178613), of one made 100 x 100 at 200,40: SBS_VERT |
 /// SBS_RIGHTALIGN 283..300 by 40..140, SBS_VERT | SBS_LEFTALIGN
 /// 200..217, SBS_HORZ | SBS_BOTTOMALIGN 200..300 by 123..140, a size box
-/// 283..300 by 123..140 or 200..217 by 40..57.
-pub fn control_rect(style: u32, rect: (i32, i32, i32, i32)) -> (i32, i32, i32, i32) {
+/// 283..300 by 123..140 or 200..217 by 40..57. `thick`: a bar's
+/// thickness, the session's (`FrameMetrics::scroll_width`, #1538).
+pub fn control_rect(style: u32, rect: (i32, i32, i32, i32), thick: i32) -> (i32, i32, i32, i32) {
     const SBS_VERT: u32 = 1;
     const NEAR: u32 = 2;
     const FAR: u32 = 4;
@@ -76,7 +77,7 @@ pub fn control_rect(style: u32, rect: (i32, i32, i32, i32)) -> (i32, i32, i32, i
     if style & (NEAR | FAR) == 0 {
         return rect;
     }
-    let column = |x: i32, width: i32| if near { (x, SCROLL_SIZE) } else { (x + width - SCROLL_SIZE, SCROLL_SIZE) };
+    let column = |x: i32, width: i32| if near { (x, thick) } else { (x + width - thick, thick) };
     let (across, along) = (size_box || style & SBS_VERT != 0, size_box || style & SBS_VERT == 0);
     let (x, width) = if across { column(x, width) } else { (x, width) };
     let (y, height) = if along { column(y, height) } else { (y, height) };
@@ -118,8 +119,9 @@ pub fn bar_info(window: &GuestWindow, origin: (i32, i32), object: u32) -> Option
     };
     let length = if vertical { rect.3 - rect.1 } else { rect.2 - rect.0 };
     let (min, max, pos, page) = scroll;
-    let line_button = SCROLL_SIZE.min(length / 2);
-    let thumb = thumb(length, SCROLL_SIZE, min, max, pos, page);
+    let arrow = window.metrics.scroll_arrow();
+    let line_button = arrow.min(length / 2);
+    let thumb = thumb(length, arrow, min, max, pos, page);
     let mut states = [0; 6];
     // (Of a bar with room for a thumb: one 40 or 30 long says 0.)
     let room = length - 2 * line_button > THUMB_LEAST;
@@ -180,6 +182,7 @@ pub fn get_scroll_bar_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd:
 #[cfg(test)]
 mod tests {
     use super::*;
+    use super::super::SCROLL_SIZE;
 
     /// Windows' numbers (bars 17 thick; run 50324295889).
     #[test]
@@ -303,15 +306,15 @@ mod tests {
     #[test]
     fn aligned_scroll_bar_controls_are_17_thick_at_their_edge() {
         let made = (200, 40, 100, 100);
-        assert_eq!(control_rect(1 | 4, made), (283, 40, 17, 100), "SBS_VERT | SBS_RIGHTALIGN");
-        assert_eq!(control_rect(1 | 2, made), (200, 40, 17, 100), "SBS_VERT | SBS_LEFTALIGN");
-        assert_eq!(control_rect(4, made), (200, 123, 100, 17), "SBS_HORZ | SBS_BOTTOMALIGN");
-        assert_eq!(control_rect(2, made), (200, 40, 100, 17), "SBS_HORZ | SBS_TOPALIGN");
-        assert_eq!(control_rect(SBS_SIZEBOX | 4, made), (283, 123, 17, 17), "SBS_SIZEBOX | SBS_SIZEBOXBOTTOMRIGHTALIGN");
-        assert_eq!(control_rect(SBS_SIZEGRIP | 4, made), (283, 123, 17, 17), "SBS_SIZEGRIP | SBS_SIZEBOXBOTTOMRIGHTALIGN");
-        assert_eq!(control_rect(SBS_SIZEBOX | 2, made), (200, 40, 17, 17), "SBS_SIZEBOX | SBS_SIZEBOXTOPLEFTALIGN");
-        assert_eq!(control_rect(1, made), made, "no alignment: as made");
-        assert_eq!(control_rect(SBS_SIZEBOX, made), made);
+        assert_eq!(control_rect(1 | 4, made, SCROLL_SIZE), (283, 40, 17, 100), "SBS_VERT | SBS_RIGHTALIGN");
+        assert_eq!(control_rect(1 | 2, made, SCROLL_SIZE), (200, 40, 17, 100), "SBS_VERT | SBS_LEFTALIGN");
+        assert_eq!(control_rect(4, made, SCROLL_SIZE), (200, 123, 100, 17), "SBS_HORZ | SBS_BOTTOMALIGN");
+        assert_eq!(control_rect(2, made, SCROLL_SIZE), (200, 40, 100, 17), "SBS_HORZ | SBS_TOPALIGN");
+        assert_eq!(control_rect(SBS_SIZEBOX | 4, made, SCROLL_SIZE), (283, 123, 17, 17), "SBS_SIZEBOX | SBS_SIZEBOXBOTTOMRIGHTALIGN");
+        assert_eq!(control_rect(SBS_SIZEGRIP | 4, made, SCROLL_SIZE), (283, 123, 17, 17), "SBS_SIZEGRIP | SBS_SIZEBOXBOTTOMRIGHTALIGN");
+        assert_eq!(control_rect(SBS_SIZEBOX | 2, made, SCROLL_SIZE), (200, 40, 17, 17), "SBS_SIZEBOX | SBS_SIZEBOXTOPLEFTALIGN");
+        assert_eq!(control_rect(1, made, SCROLL_SIZE), made, "no alignment: as made");
+        assert_eq!(control_rect(SBS_SIZEBOX, made, SCROLL_SIZE), made);
     }
 
     #[test]

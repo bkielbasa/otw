@@ -56,7 +56,7 @@ pub(super) fn prepare_sys_menu(ctx: &ApiContext, hwnd: u32) -> Option<(u32, (i32
             }
         }
     }
-    let frame = frame_width(window.style, window.ex_style);
+    let frame = window.metrics.frame_width(window.style, window.ex_style);
     let (wx, wy) = user::window_screen_origin(&shared.gui, hwnd);
     // (Under the caption icon: at a mirrored window's right, where
     // the popup ends. Windows: a window at 120..420 has its window
@@ -78,8 +78,8 @@ pub(super) fn has_sys_menu(window: &GuestWindow) -> bool {
 /// wide whose frame is 8 and caption 22, 270 8 292 30 of a mirrored
 /// one): a caption button's height, the caption's without its last row.
 pub(super) fn sys_icon_rect(window: &GuestWindow) -> Rect {
-    let frame = frame_width(window.style, window.ex_style);
-    let side = user::CAPTION_BUTTON.1;
+    let frame = window.metrics.frame_width(window.style, window.ex_style);
+    let side = window.metrics.caption_button.1;
     let left = if user::rtl::mirrored(window) { window.width - frame - side } else { frame };
     Rect::sized(left, frame, side, side)
 }

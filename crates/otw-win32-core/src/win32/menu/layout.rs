@@ -100,6 +100,12 @@ pub const BAR_ROW: i32 = user::MENU_BUTTON;
 /// itself, to no place that makes sense: left of the bar in one
 /// measurement. Not followed.)
 pub fn bar_layout(items: &[(i32, u32)], width: i32) -> (Vec<Rect>, i32) {
+    bar_layout_in_rows(items, width, BAR_ROW)
+}
+
+/// [`bar_layout`] in rows `row_height` high (SM_CYMENUSIZE as the
+/// window's metrics say, #1538).
+pub fn bar_layout_in_rows(items: &[(i32, u32)], width: i32, row_height: i32) -> (Vec<Rect>, i32) {
     let (mut x, mut row) = (0, 0);
     let mut rects = Vec::with_capacity(items.len());
     for (index, &(item, flags)) in items.iter().enumerate() {
@@ -107,11 +113,11 @@ pub fn bar_layout(items: &[(i32, u32)], width: i32) -> (Vec<Rect>, i32) {
             x = 0;
             row += 1;
         }
-        rects.push(Rect::new(x, row * BAR_ROW, x + item, (row + 1) * BAR_ROW));
+        rects.push(Rect::new(x, row * row_height, x + item, (row + 1) * row_height));
         x += item;
     }
     if let Some(first) = items.iter().position(|item| item.1 & MF_HELP != 0) {
-        let last_row = row * BAR_ROW;
+        let last_row = row * row_height;
         let by = width - x;
         for rect in rects.iter_mut().skip(first).filter(|rect| rect.top == last_row && by > 0) {
             *rect = rect.offset(by, 0);
@@ -130,14 +136,14 @@ pub fn bar_item_rects(shared: &crate::win32::SharedState, window: &crate::win32:
     let Some(menu) = shared.gui.menus.get(&window.menu) else {
         return (Vec::new(), 0);
     };
-    let frame = frame_width(window.style, window.ex_style);
-    let top = frame + if window.style & WS_CAPTION == WS_CAPTION { CAPTION_HEIGHT } else { 0 };
+    let frame = window.metrics.frame_width(window.style, window.ex_style);
+    let top = frame + if window.style & WS_CAPTION == WS_CAPTION { window.metrics.caption_for(window.ex_style) } else { 0 };
     let width = window.width - 2 * frame;
     // (A maximized MDI child's system menu and buttons: their glyphs'
     // widths, #1057.)
     let glyph_width = |item: &MenuItem| user::mdi::bar_glyph(shared, window.hwnd, item).map(user::mdi::glyph_width);
     let items: Vec<(i32, u32)> = bar_widths(shared, &menu.items).into_iter().zip(&menu.items).map(|(width, item)| (glyph_width(item).unwrap_or(width), item.flags)).collect();
-    let (rects, rows) = bar_layout(&items, width);
+    let (rects, rows) = bar_layout_in_rows(&items, width, window.metrics.menu_row());
     let rtl = user::rtl::mirrored(window);
     let placed = rects.into_iter().map(|rect| if rtl { Rect::new(width - rect.right, rect.top, width - rect.left, rect.bottom) } else { rect }.offset(frame, top)).collect();
     (placed, rows)

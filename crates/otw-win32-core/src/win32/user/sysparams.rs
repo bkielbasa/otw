@@ -62,6 +62,8 @@ pub struct KeptParameters {
     pub nonclient: Option<Vec<u8>>,
     pub wheel_lines: Option<u32>,
     pub work_area: Option<Rect>,
+    /// The frame's sizes `nonclient` says (#1538, `frame_metrics`).
+    pub frame: FrameMetrics,
 }
 
 /// The work area: the screen above the taskbar, or what a program set.
@@ -267,23 +269,24 @@ pub fn nonclient_metrics(gui: &GuiState) -> Vec<u8> {
     if let Some(kept) = gui.ext.find::<KeptParameters>().and_then(|kept| kept.nonclient.clone()) {
         return kept;
     }
+    let own = FrameMetrics::default();
     let mut metrics = Vec::with_capacity(344);
     metrics.extend_from_slice(&344u32.to_le_bytes());
-    for value in [1, SCROLL_SIZE, SCROLL_SIZE, CAPTION_BUTTON.0, CAPTION_BUTTON.1] {
+    for value in [own.border, own.scroll.0, own.scroll.1, own.caption_button.0, own.caption_button.1] {
         metrics.extend_from_slice(&value.to_le_bytes());
     }
     metrics.extend(system_logfont());
-    for value in [SMALL_CAPTION_BUTTON.0, SMALL_CAPTION_BUTTON.1] {
+    for value in [SMALL_CAPTION_BUTTON.0, own.small_height] {
         metrics.extend_from_slice(&value.to_le_bytes());
     }
     metrics.extend(system_logfont());
-    for value in [MENU_BUTTON, MENU_BUTTON] {
+    for value in [own.menu_button.0, own.menu_button.1] {
         metrics.extend_from_slice(&value.to_le_bytes());
     }
     for _ in 0..3 {
         metrics.extend(system_logfont());
     }
-    metrics.extend_from_slice(&PADDED_BORDER.to_le_bytes());
+    metrics.extend_from_slice(&own.padded.to_le_bytes());
     metrics
 }
 
@@ -291,8 +294,9 @@ pub fn nonclient_metrics(gui: &GuiState) -> Vec<u8> {
 /// holds what SPI_SETNONCLIENTMETRICS is given, as measured with Segoe UI
 /// 9 in every font (spi1226.c round r1522, Server 2022 and 2025): the
 /// border 1 to 50; the scroll bars, the small caption's and the menu's
-/// widths at least 8; the caption 17 to 256 high, its buttons 33/20 as
-/// wide as high whatever width was given (22 high: 36; 25: 41; 256: 422);
+/// widths at least 8; the caption 17 to 256 high, its buttons 1.65 times
+/// as wide as high, to the nearest, a half down, whatever width was given
+/// (22 high: 36; 25: 41; 256: 422; 18: 30; 30: 49, ncm1538.c, #1538);
 /// the small caption and the menu at least 17 high; the padded border at
 /// least 0. (A negative size is held as 0 is.)
 pub fn held_nonclient_sizes(ansi: &mut [u8]) {
@@ -310,7 +314,7 @@ pub fn held_nonclient_sizes(ansi: &mut [u8]) {
     put(156, &|v| v.max(17));
     put(340, &|v| v.max(0));
     let height = i32::from_le_bytes([ansi[20], ansi[21], ansi[22], ansi[23]]);
-    ansi[16..20].copy_from_slice(&(height * 33 / 20).to_le_bytes());
+    ansi[16..20].copy_from_slice(&((height * 165 + 49) / 100).to_le_bytes());
 }
 
 /// SPI_SETNONCLIENTMETRICS of the NONCLIENTMETRICSA at `data`: kept for
@@ -326,9 +330,70 @@ fn set_nonclient_metrics(ctx: &ApiContext, memory: &mut dyn GuestMemory, data: u
     let Some(mut ansi) = memory.read_bytes(data, size as usize) else { return 0 };
     ansi.resize(344, 0);
     ansi[..4].copy_from_slice(&344u32.to_le_bytes());
+    let asked = i32::from_le_bytes([ansi[16], ansi[17], ansi[18], ansi[19]]);
     held_nonclient_sizes(&mut ansi);
-    ctx.shared.borrow_mut().gui.ext.get_mut::<KeptParameters>().nonclient = Some(ansi);
+    let frame = FrameMetrics::from_nonclient(&ansi, asked);
+    let old = {
+        let mut shared = ctx.shared.borrow_mut();
+        let kept = shared.gui.ext.get_mut::<KeptParameters>();
+        kept.nonclient = Some(ansi);
+        core::mem::replace(&mut kept.frame, frame)
+    };
+    refit_windows(ctx, memory, &old, &frame);
     1
+}
+
+/// The windows after the frame's sizes went from `old` to `new`, as
+/// Windows Server 2025 and 2022 had them (ncm1538.c): every window takes
+/// the new sizes at once and is placed again inside the call, the
+/// top-level windows first, each sent WM_WINDOWPOSCHANGING,
+/// WM_GETMINMAXINFO, WM_NCCALCSIZE, WM_WINDOWPOSCHANGED and, when its
+/// client area moved or changed, WM_MOVE and WM_SIZE (`refit_delta`: one
+/// with a caption or a sizing frame keeps its client area, its window
+/// growing or shrinking round it; no smaller than its least size).
+/// (The kept parameters are this process's: another process is told
+/// WM_SETTINGCHANGE "WindowMetrics" and keeps its own sizes, #1583.)
+fn refit_windows(ctx: &ApiContext, memory: &mut dyn GuestMemory, old: &FrameMetrics, new: &FrameMetrics) {
+    const SWP_NOZORDER: u32 = 0x4;
+    const SWP_NOACTIVATE: u32 = 0x10;
+    const SWP_FRAMECHANGED: u32 = 0x20;
+    const SWP_NOMOVE: u32 = 0x2;
+    const SWP_NOSIZE: u32 = 0x1;
+    type Entry = (u32, Option<(i32, i32, i32, i32)>, (i32, i32, i32, i32), (i32, i32));
+    let order: Vec<Entry> = {
+        let mut shared = ctx.shared.borrow_mut();
+        let mut order = Vec::new();
+        for child in [false, true] {
+            for window in shared.gui.windows.iter().filter(|w| (w.style & WS_CHILD != 0) == child) {
+                let delta = refit_delta(window, old, new);
+                order.push((window.hwnd, delta, (window.x, window.y, window.width, window.height), (0, 0)));
+            }
+        }
+        for window in shared.gui.windows.iter_mut() {
+            window.metrics = *new;
+        }
+        for entry in order.iter_mut() {
+            if let Some(window) = shared.gui.window(entry.0) {
+                entry.3 = least_size_of(window);
+            }
+        }
+        order
+    };
+    for (hwnd, delta, (x, y, w, h), least) in order {
+        if !is_window(ctx, hwnd) {
+            continue;
+        }
+        let flags = SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED;
+        let placed = delta.map(|(dx, dy, dw, dh)| (x + dx, y + dy, (w + dw).max(least.0), (h + dh).max(least.1)));
+        match placed {
+            Some(place) if place != (x, y, w, h) => {
+                set_window_pos(ctx, memory, hwnd, 0, place.0, place.1, place.2, place.3, flags);
+            }
+            _ => {
+                set_window_pos(ctx, memory, hwnd, 0, 0, 0, 0, 0, flags | SWP_NOMOVE | SWP_NOSIZE);
+            }
+        }
+    }
 }
 
 /// SPI_SETWORKAREA of the RECT at `data`, as measured on Windows Server
