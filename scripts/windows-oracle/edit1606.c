@@ -24,6 +24,7 @@
  */
 #include <windows.h>
 #include <stdio.h>
+#include <string.h>
 
 static HWND top, button;
 static HINSTANCE inst;
@@ -104,6 +105,214 @@ static void run(const char *kind, DWORD style, const wchar_t *text, int focus) {
     DestroyWindow(edit);
 }
 
+/* Round g1608 (#1608): EM_GETSEL and CB_GETEDITSEL sent by a sender of
+ * the window's own form (SendMessageW to a window CreateWindowExW made,
+ * SendMessageA to one CreateWindowExA made) with wParam, lParam or both
+ * 0, to an EDIT and a COMBOBOX (CBS_DROPDOWN) subclassed in that form.
+ * Lines:
+ *   g FORM CTRL MSG MODE wp=SW lp=SL: sub wp=K lp=K d=D in=X,Y out=X,Y
+ *       ret=R res=R s=S e=E
+ * SW, SL  what the sender gave: 0 or p (its own DWORDs, 0xDEAD each)
+ * K       what the subclass got: 0, own (the sender's DWORD), p (other)
+ * D       lParam - wParam when both are given and not the sender's
+ * in      what they held when the subclass got them, out after
+ * ret     what the procedure under it answered (MODE pass) or what the
+ *         subclass answered itself after writing 7 and 9 (MODE own)
+ * res     what the sender got; S, E its DWORDs after
+ * Then `big` lines: an EDIT (and a combo box's) with 70000 characters
+ * and a selection past 65535, EM_GETSEL / CB_GETEDITSEL's answer. */
+static WNDPROC g_orig;
+static int g_wide, g_own;
+static DWORD g_sw, g_sl;
+static char g_log[256];
+
+static const char *g_kind(WPARAM p) {
+    if (!p) return "0";
+    if (p == (WPARAM)&g_sw || p == (WPARAM)&g_sl) return "own";
+    return "p";
+}
+
+static LRESULT CALLBACK g_sub(HWND h, UINT m, WPARAM w, LPARAM l) {
+    if (m != EM_GETSEL && m != CB_GETEDITSEL)
+        return g_wide ? CallWindowProcW(g_orig, h, m, w, l) : CallWindowProcA(g_orig, h, m, w, l);
+    DWORD iw = w ? *(DWORD *)w : 0, il = l ? *(DWORD *)l : 0;
+    LRESULT r;
+    if (g_own) {
+        if (w) *(DWORD *)w = 7;
+        if (l) *(DWORD *)l = 9;
+        r = 0x12345678;
+    } else {
+        r = g_wide ? CallWindowProcW(g_orig, h, m, w, l) : CallWindowProcA(g_orig, h, m, w, l);
+    }
+    LONG_PTR d = (w && l && strcmp(g_kind(w), "p") == 0 && strcmp(g_kind((WPARAM)l), "p") == 0) ? (LONG_PTR)(l - (LPARAM)w) : 0;
+    sprintf(g_log, "sub wp=%s lp=%s d=%Id in=%08lx,%08lx out=%08lx,%08lx ret=%Ix", g_kind(w), g_kind((WPARAM)l), d, iw, il,
+        w ? *(DWORD *)w : 0, l ? *(DWORD *)l : 0, (ULONG_PTR)r);
+    return r;
+}
+
+static HWND g_make(int wide, int combo, const char *text) {
+    HWND h;
+    wchar_t wt[64];
+    MultiByteToWideChar(CP_ACP, 0, text, -1, wt, 64);
+    if (wide)
+        h = CreateWindowExW(0, combo ? L"COMBOBOX" : L"EDIT", combo ? L"" : wt,
+            WS_CHILD | WS_VISIBLE | (combo ? CBS_DROPDOWN | CBS_AUTOHSCROLL : ES_AUTOHSCROLL), 10, 80, 160, 100, top, 0, inst, 0);
+    else
+        h = CreateWindowExA(0, combo ? "COMBOBOX" : "EDIT", combo ? "" : text,
+            WS_CHILD | WS_VISIBLE | (combo ? CBS_DROPDOWN | CBS_AUTOHSCROLL : ES_AUTOHSCROLL), 10, 80, 160, 100, top, 0, inst, 0);
+    if (combo) {
+        if (wide) SetWindowTextW(h, wt); else SetWindowTextA(h, text);
+    }
+    return h;
+}
+
+static void g_select(HWND h, int combo, DWORD a, DWORD b) {
+    if (combo) {
+        HWND e = GetWindow(h, GW_CHILD);
+        SendMessageW(e, EM_SETSEL, a, b);
+    } else {
+        SendMessageW(h, EM_SETSEL, a, b);
+    }
+}
+
+static void g_case(int wide, int combo, int own) {
+    UINT msg = combo ? CB_GETEDITSEL : EM_GETSEL;
+    for (int k = 0; k < 4; k++) {
+        HWND h = g_make(wide, combo, "Hello 1608 world");
+        g_select(h, combo, 2, 5);
+        g_wide = wide;
+        g_own = own;
+        g_orig = wide ? (WNDPROC)SetWindowLongPtrW(h, GWLP_WNDPROC, (LONG_PTR)g_sub)
+                      : (WNDPROC)SetWindowLongPtrA(h, GWLP_WNDPROC, (LONG_PTR)g_sub);
+        g_sw = g_sl = 0xDEAD;
+        strcpy(g_log, "sub none");
+        WPARAM w = (k & 1) ? (WPARAM)&g_sw : 0;
+        LPARAM l = (k & 2) ? (LPARAM)&g_sl : 0;
+        LRESULT r = wide ? SendMessageW(h, msg, w, l) : SendMessageA(h, msg, w, l);
+        printf("g %s %s %s %s wp=%s lp=%s: %s res=%Ix s=%08lx e=%08lx\n", wide ? "W" : "A", combo ? "combo" : "edit",
+            combo ? "CB_GETEDITSEL" : "EM_GETSEL", own ? "own" : "pass", w ? "p" : "0", l ? "p" : "0", g_log, (ULONG_PTR)r, g_sw, g_sl);
+        DestroyWindow(h);
+    }
+}
+
+static void g_big(int wide, int combo) {
+    static char big[70001];
+    static wchar_t wbig[70001];
+    static const DWORD pairs[][2] = { {2, 5}, {10, 70000}, {65535, 65535}, {65534, 65535}, {65535, 65536}, {65536, 65536},
+        {65536, 65537}, {66000, 70000}, {70000, 10}, {131072, 131073}, {0, 65536} };
+    for (int i = 0; i < 70000; i++) big[i] = (char)('a' + i % 26), wbig[i] = (wchar_t)('a' + i % 26);
+    HWND h = g_make(wide, combo, "");
+    if (combo) SendMessageW(h, CB_LIMITTEXT, 0, 0); else SendMessageW(h, EM_SETLIMITTEXT, 0, 0);
+    if (wide) SetWindowTextW(h, wbig); else SetWindowTextA(h, big);
+    LRESULT len = wide ? SendMessageW(h, WM_GETTEXTLENGTH, 0, 0) : SendMessageA(h, WM_GETTEXTLENGTH, 0, 0);
+    UINT msg = combo ? CB_GETEDITSEL : EM_GETSEL;
+    for (int i = 0; i < sizeof pairs / sizeof pairs[0]; i++) {
+        g_select(h, combo, pairs[i][0], pairs[i][1]);
+        DWORD s = 0xDEAD, e = 0xDEAD;
+        LRESULT r = wide ? SendMessageW(h, msg, (WPARAM)&s, (LPARAM)&e) : SendMessageA(h, msg, (WPARAM)&s, (LPARAM)&e);
+        LRESULT r0 = wide ? SendMessageW(h, msg, 0, 0) : SendMessageA(h, msg, 0, 0);
+        printf("big %s %s len=%Id %lu,%lu: res=%Ix res0=%Ix s=%lu e=%lu\n", wide ? "W" : "A", combo ? "combo" : "edit", len,
+            pairs[i][0], pairs[i][1], (ULONG_PTR)r, (ULONG_PTR)r0, s, e);
+    }
+    DestroyWindow(h);
+}
+
+static void round1608(void) {
+    for (int wide = 1; wide >= 0; wide--)
+        for (int combo = 0; combo < 2; combo++)
+            for (int own = 0; own < 2; own++)
+                g_case(wide, combo, own);
+    for (int wide = 1; wide >= 0; wide--)
+        for (int combo = 0; combo < 2; combo++)
+            g_big(wide, combo);
+}
+
+/* Round h1608 (#1608): the same with wParam and lParam 0 (and wParam
+ * only), but by each sender: SendMessage, SendMessageTimeout (SMTO_NORMAL,
+ * 5 s), SendDlgItemMessage, in the window's form, to a subclassed EDIT
+ * and COMBOBOX (MODE pass) and to a window of a class of the program's
+ * own whose procedure is the subclass (MODE own: it writes 7 and 9 and
+ * answers 0x12345678). Lines as round g1608's with the sender first:
+ *   h SENDER FORM CTRL MSG MODE wp=SW lp=SL: ...
+ * Then `sign` lines: EM_GETSEL's answer of an EDIT selecting past 32767
+ * (its sign in a 64-bit LRESULT). */
+static HWND h_make(int wide, int what) {
+    static int registered;
+    if (!registered) {
+        WNDCLASSW cw = {0};
+        WNDCLASSA ca = {0};
+        cw.lpfnWndProc = g_sub;
+        cw.hInstance = inst;
+        cw.lpszClassName = L"H1608W";
+        RegisterClassW(&cw);
+        ca.lpfnWndProc = g_sub;
+        ca.hInstance = inst;
+        ca.lpszClassName = "H1608A";
+        RegisterClassA(&ca);
+        registered = 1;
+    }
+    if (what < 2) {
+        HWND h = g_make(wide, what, "Hello 1608 world");
+        g_select(h, what, 2, 5);
+        SetWindowLongPtrW(h, GWLP_ID, 1608);
+        g_orig = wide ? (WNDPROC)SetWindowLongPtrW(h, GWLP_WNDPROC, (LONG_PTR)g_sub)
+                      : (WNDPROC)SetWindowLongPtrA(h, GWLP_WNDPROC, (LONG_PTR)g_sub);
+        return h;
+    }
+    g_orig = wide ? DefWindowProcW : DefWindowProcA;
+    return wide ? CreateWindowExW(0, L"H1608W", L"", WS_CHILD, 0, 0, 10, 10, top, (HMENU)1608, inst, 0)
+                : CreateWindowExA(0, "H1608A", "", WS_CHILD, 0, 0, 10, 10, top, (HMENU)1608, inst, 0);
+}
+
+static void h_case(int sender, int wide, int what) {
+    static const char *const senders[] = { "SendMessage", "SendMessageTimeout", "SendDlgItemMessage" };
+    static const char *const whats[] = { "edit", "combo", "plain" };
+    UINT msg = what == 1 ? CB_GETEDITSEL : EM_GETSEL;
+    for (int k = 0; k < 2; k++) {
+        g_wide = wide;
+        g_own = what == 2;
+        HWND h = h_make(wide, what);
+        g_sw = g_sl = 0xDEAD;
+        strcpy(g_log, "sub none");
+        WPARAM w = k ? (WPARAM)&g_sw : 0;
+        LRESULT r = 0;
+        DWORD_PTR out = 0;
+        if (sender == 0)
+            r = wide ? SendMessageW(h, msg, w, 0) : SendMessageA(h, msg, w, 0);
+        else if (sender == 1) {
+            LRESULT ok = wide ? SendMessageTimeoutW(h, msg, w, 0, SMTO_NORMAL, 5000, &out) : SendMessageTimeoutA(h, msg, w, 0, SMTO_NORMAL, 5000, &out);
+            r = ok ? (LRESULT)out : -999;
+        } else
+            r = wide ? SendDlgItemMessageW(top, 1608, msg, w, 0) : SendDlgItemMessageA(top, 1608, msg, w, 0);
+        printf("h %s %s %s %s %s wp=%s lp=0: %s res=%Ix s=%08lx e=%08lx\n", senders[sender], wide ? "W" : "A", whats[what],
+            msg == CB_GETEDITSEL ? "CB_GETEDITSEL" : "EM_GETSEL", g_own ? "own" : "pass", w ? "p" : "0", g_log, (ULONG_PTR)r, g_sw, g_sl);
+        DestroyWindow(h);
+    }
+}
+
+static void h_sign(void) {
+    static wchar_t wbig[70001];
+    static const DWORD pairs[][2] = { {2, 40000}, {32767, 32768}, {40000, 40001}, {2, 32767}, {2, 32768} };
+    for (int i = 0; i < 70000; i++) wbig[i] = (wchar_t)('a' + i % 26);
+    HWND h = g_make(1, 0, "");
+    SendMessageW(h, EM_SETLIMITTEXT, 0, 0);
+    SetWindowTextW(h, wbig);
+    for (int i = 0; i < sizeof pairs / sizeof pairs[0]; i++) {
+        SendMessageW(h, EM_SETSEL, pairs[i][0], pairs[i][1]);
+        LRESULT r = SendMessageW(h, EM_GETSEL, 0, 0);
+        printf("sign %lu,%lu: res=%Ix\n", pairs[i][0], pairs[i][1], (ULONG_PTR)r);
+    }
+    DestroyWindow(h);
+}
+
+static void round1608h(void) {
+    for (int sender = 0; sender < 3; sender++)
+        for (int wide = 1; wide >= 0; wide--)
+            for (int what = 0; what < 3; what++)
+                h_case(sender, wide, what);
+    h_sign();
+}
+
 int main(void) {
     inst = GetModuleHandleW(0);
     setvbuf(stdout, 0, _IONBF, 0);
@@ -130,5 +339,9 @@ int main(void) {
         run("multinoscroll", ES_MULTILINE, multi, focus);
     }
     printf("done\n");
+    round1608();
+    printf("done1608\n");
+    round1608h();
+    printf("done1608h\n");
     return 0;
 }

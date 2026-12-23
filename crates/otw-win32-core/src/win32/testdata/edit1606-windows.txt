@@ -654,4 +654,123 @@ multinoscroll f=0 pre=268,268 -100,4: res=1 sel=4..268 first=0>0>0 caret=5,1 at=
 multinoscroll f=0 pre=268,268 4,-100: res=1 sel=4..268 first=0>0>0 caret=5,1 at=-2 dsel=268..268
 multinoscroll f=0 pre=268,268 1,1: res=1 sel=1..1 first=0>0>0 caret=5,1 at=-2 dsel=1..1
 done
+g W edit EM_GETSEL pass wp=0 lp=0: sub wp=0 lp=0 d=0 in=00000000,00000000 out=00000000,00000000 ret=50002 res=50002 s=0000dead e=0000dead
+g W edit EM_GETSEL pass wp=p lp=0: sub wp=own lp=0 d=0 in=0000dead,00000000 out=00000002,00000000 ret=50002 res=50002 s=00000002 e=0000dead
+g W edit EM_GETSEL pass wp=0 lp=p: sub wp=0 lp=own d=0 in=00000000,0000dead out=00000000,00000005 ret=50002 res=50002 s=0000dead e=00000005
+g W edit EM_GETSEL pass wp=p lp=p: sub wp=own lp=own d=0 in=0000dead,0000dead out=00000002,00000005 ret=50002 res=50002 s=00000002 e=00000005
+g W edit EM_GETSEL own wp=0 lp=0: sub wp=0 lp=0 d=0 in=00000000,00000000 out=00000000,00000000 ret=12345678 res=12345678 s=0000dead e=0000dead
+g W edit EM_GETSEL own wp=p lp=0: sub wp=own lp=0 d=0 in=0000dead,00000000 out=00000007,00000000 ret=12345678 res=12345678 s=00000007 e=0000dead
+g W edit EM_GETSEL own wp=0 lp=p: sub wp=0 lp=own d=0 in=00000000,0000dead out=00000000,00000009 ret=12345678 res=12345678 s=0000dead e=00000009
+g W edit EM_GETSEL own wp=p lp=p: sub wp=own lp=own d=0 in=0000dead,0000dead out=00000007,00000009 ret=12345678 res=12345678 s=00000007 e=00000009
+g W combo CB_GETEDITSEL pass wp=0 lp=0: sub wp=0 lp=0 d=0 in=00000000,00000000 out=00000000,00000000 ret=50002 res=50002 s=0000dead e=0000dead
+g W combo CB_GETEDITSEL pass wp=p lp=0: sub wp=own lp=0 d=0 in=0000dead,00000000 out=00000002,00000000 ret=50002 res=50002 s=00000002 e=0000dead
+g W combo CB_GETEDITSEL pass wp=0 lp=p: sub wp=0 lp=own d=0 in=00000000,0000dead out=00000000,00000005 ret=50002 res=50002 s=0000dead e=00000005
+g W combo CB_GETEDITSEL pass wp=p lp=p: sub wp=own lp=own d=0 in=0000dead,0000dead out=00000002,00000005 ret=50002 res=50002 s=00000002 e=00000005
+g W combo CB_GETEDITSEL own wp=0 lp=0: sub wp=0 lp=0 d=0 in=00000000,00000000 out=00000000,00000000 ret=12345678 res=12345678 s=0000dead e=0000dead
+g W combo CB_GETEDITSEL own wp=p lp=0: sub wp=own lp=0 d=0 in=0000dead,00000000 out=00000007,00000000 ret=12345678 res=12345678 s=00000007 e=0000dead
+g W combo CB_GETEDITSEL own wp=0 lp=p: sub wp=0 lp=own d=0 in=00000000,0000dead out=00000000,00000009 ret=12345678 res=12345678 s=0000dead e=00000009
+g W combo CB_GETEDITSEL own wp=p lp=p: sub wp=own lp=own d=0 in=0000dead,0000dead out=00000007,00000009 ret=12345678 res=12345678 s=00000007 e=00000009
+g A edit EM_GETSEL pass wp=0 lp=0: sub wp=0 lp=0 d=0 in=00000000,00000000 out=00000000,00000000 ret=50002 res=50002 s=0000dead e=0000dead
+g A edit EM_GETSEL pass wp=p lp=0: sub wp=own lp=0 d=0 in=0000dead,00000000 out=00000002,00000000 ret=50002 res=50002 s=00000002 e=0000dead
+g A edit EM_GETSEL pass wp=0 lp=p: sub wp=0 lp=own d=0 in=00000000,0000dead out=00000000,00000005 ret=50002 res=50002 s=0000dead e=00000005
+g A edit EM_GETSEL pass wp=p lp=p: sub wp=own lp=own d=0 in=0000dead,0000dead out=00000002,00000005 ret=50002 res=50002 s=00000002 e=00000005
+g A edit EM_GETSEL own wp=0 lp=0: sub wp=0 lp=0 d=0 in=00000000,00000000 out=00000000,00000000 ret=12345678 res=12345678 s=0000dead e=0000dead
+g A edit EM_GETSEL own wp=p lp=0: sub wp=own lp=0 d=0 in=0000dead,00000000 out=00000007,00000000 ret=12345678 res=12345678 s=00000007 e=0000dead
+g A edit EM_GETSEL own wp=0 lp=p: sub wp=0 lp=own d=0 in=00000000,0000dead out=00000000,00000009 ret=12345678 res=12345678 s=0000dead e=00000009
+g A edit EM_GETSEL own wp=p lp=p: sub wp=own lp=own d=0 in=0000dead,0000dead out=00000007,00000009 ret=12345678 res=12345678 s=00000007 e=00000009
+g A combo CB_GETEDITSEL pass wp=0 lp=0: sub wp=0 lp=0 d=0 in=00000000,00000000 out=00000000,00000000 ret=50002 res=50002 s=0000dead e=0000dead
+g A combo CB_GETEDITSEL pass wp=p lp=0: sub wp=own lp=0 d=0 in=0000dead,00000000 out=00000002,00000000 ret=50002 res=50002 s=00000002 e=0000dead
+g A combo CB_GETEDITSEL pass wp=0 lp=p: sub wp=0 lp=own d=0 in=00000000,0000dead out=00000000,00000005 ret=50002 res=50002 s=0000dead e=00000005
+g A combo CB_GETEDITSEL pass wp=p lp=p: sub wp=own lp=own d=0 in=0000dead,0000dead out=00000002,00000005 ret=50002 res=50002 s=00000002 e=00000005
+g A combo CB_GETEDITSEL own wp=0 lp=0: sub wp=0 lp=0 d=0 in=00000000,00000000 out=00000000,00000000 ret=12345678 res=12345678 s=0000dead e=0000dead
+g A combo CB_GETEDITSEL own wp=p lp=0: sub wp=own lp=0 d=0 in=0000dead,00000000 out=00000007,00000000 ret=12345678 res=12345678 s=00000007 e=0000dead
+g A combo CB_GETEDITSEL own wp=0 lp=p: sub wp=0 lp=own d=0 in=00000000,0000dead out=00000000,00000009 ret=12345678 res=12345678 s=0000dead e=00000009
+g A combo CB_GETEDITSEL own wp=p lp=p: sub wp=own lp=own d=0 in=0000dead,0000dead out=00000007,00000009 ret=12345678 res=12345678 s=00000007 e=00000009
+big W edit len=70000 2,5: res=50002 res0=50002 s=2 e=5
+big W edit len=70000 10,70000: res=1170000a res0=1170000a s=10 e=70000
+big W edit len=70000 65535,65535: res=ffffffffffffffff res0=ffffffffffffffff s=65535 e=65535
+big W edit len=70000 65534,65535: res=fffffffffffffffe res0=fffffffffffffffe s=65534 e=65535
+big W edit len=70000 65535,65536: res=ffff res0=ffff s=65535 e=65536
+big W edit len=70000 65536,65536: res=0 res0=0 s=65536 e=65536
+big W edit len=70000 65536,65537: res=10000 res0=10000 s=65536 e=65537
+big W edit len=70000 66000,70000: res=117001d0 res0=117001d0 s=66000 e=70000
+big W edit len=70000 70000,10: res=1170000a res0=1170000a s=10 e=70000
+big W edit len=70000 131072,131073: res=11701170 res0=11701170 s=70000 e=70000
+big W edit len=70000 0,65536: res=0 res0=0 s=0 e=65536
+big W combo len=70000 2,5: res=50002 res0=50002 s=2 e=5
+big W combo len=70000 10,70000: res=1170000a res0=1170000a s=10 e=70000
+big W combo len=70000 65535,65535: res=ffffffffffffffff res0=ffffffffffffffff s=65535 e=65535
+big W combo len=70000 65534,65535: res=fffffffffffffffe res0=fffffffffffffffe s=65534 e=65535
+big W combo len=70000 65535,65536: res=ffff res0=ffff s=65535 e=65536
+big W combo len=70000 65536,65536: res=0 res0=0 s=65536 e=65536
+big W combo len=70000 65536,65537: res=10000 res0=10000 s=65536 e=65537
+big W combo len=70000 66000,70000: res=117001d0 res0=117001d0 s=66000 e=70000
+big W combo len=70000 70000,10: res=1170000a res0=1170000a s=10 e=70000
+big W combo len=70000 131072,131073: res=11701170 res0=11701170 s=70000 e=70000
+big W combo len=70000 0,65536: res=0 res0=0 s=0 e=65536
+big A edit len=70000 2,5: res=50002 res0=50002 s=2 e=5
+big A edit len=70000 10,70000: res=1170000a res0=1170000a s=10 e=70000
+big A edit len=70000 65535,65535: res=ffffffffffffffff res0=ffffffffffffffff s=65535 e=65535
+big A edit len=70000 65534,65535: res=fffffffffffffffe res0=fffffffffffffffe s=65534 e=65535
+big A edit len=70000 65535,65536: res=ffff res0=ffff s=65535 e=65536
+big A edit len=70000 65536,65536: res=0 res0=0 s=65536 e=65536
+big A edit len=70000 65536,65537: res=10000 res0=10000 s=65536 e=65537
+big A edit len=70000 66000,70000: res=117001d0 res0=117001d0 s=66000 e=70000
+big A edit len=70000 70000,10: res=1170000a res0=1170000a s=10 e=70000
+big A edit len=70000 131072,131073: res=11701170 res0=11701170 s=70000 e=70000
+big A edit len=70000 0,65536: res=0 res0=0 s=0 e=65536
+big A combo len=70000 2,5: res=50002 res0=50002 s=2 e=5
+big A combo len=70000 10,70000: res=1170000a res0=1170000a s=10 e=70000
+big A combo len=70000 65535,65535: res=ffffffffffffffff res0=ffffffffffffffff s=65535 e=65535
+big A combo len=70000 65534,65535: res=fffffffffffffffe res0=fffffffffffffffe s=65534 e=65535
+big A combo len=70000 65535,65536: res=ffff res0=ffff s=65535 e=65536
+big A combo len=70000 65536,65536: res=0 res0=0 s=65536 e=65536
+big A combo len=70000 65536,65537: res=10000 res0=10000 s=65536 e=65537
+big A combo len=70000 66000,70000: res=117001d0 res0=117001d0 s=66000 e=70000
+big A combo len=70000 70000,10: res=1170000a res0=1170000a s=10 e=70000
+big A combo len=70000 131072,131073: res=11701170 res0=11701170 s=70000 e=70000
+big A combo len=70000 0,65536: res=0 res0=0 s=0 e=65536
+done1608
+h SendMessage W edit EM_GETSEL pass wp=0 lp=0: sub wp=0 lp=0 d=0 in=00000000,00000000 out=00000000,00000000 ret=50002 res=50002 s=0000dead e=0000dead
+h SendMessage W edit EM_GETSEL pass wp=p lp=0: sub wp=own lp=0 d=0 in=0000dead,00000000 out=00000002,00000000 ret=50002 res=50002 s=00000002 e=0000dead
+h SendMessage W combo CB_GETEDITSEL pass wp=0 lp=0: sub wp=0 lp=0 d=0 in=00000000,00000000 out=00000000,00000000 ret=50002 res=50002 s=0000dead e=0000dead
+h SendMessage W combo CB_GETEDITSEL pass wp=p lp=0: sub wp=own lp=0 d=0 in=0000dead,00000000 out=00000002,00000000 ret=50002 res=50002 s=00000002 e=0000dead
+h SendMessage W plain EM_GETSEL own wp=0 lp=0: sub wp=0 lp=0 d=0 in=00000000,00000000 out=00000000,00000000 ret=12345678 res=12345678 s=0000dead e=0000dead
+h SendMessage W plain EM_GETSEL own wp=p lp=0: sub wp=own lp=0 d=0 in=0000dead,00000000 out=00000007,00000000 ret=12345678 res=12345678 s=00000007 e=0000dead
+h SendMessage A edit EM_GETSEL pass wp=0 lp=0: sub wp=0 lp=0 d=0 in=00000000,00000000 out=00000000,00000000 ret=50002 res=50002 s=0000dead e=0000dead
+h SendMessage A edit EM_GETSEL pass wp=p lp=0: sub wp=own lp=0 d=0 in=0000dead,00000000 out=00000002,00000000 ret=50002 res=50002 s=00000002 e=0000dead
+h SendMessage A combo CB_GETEDITSEL pass wp=0 lp=0: sub wp=0 lp=0 d=0 in=00000000,00000000 out=00000000,00000000 ret=50002 res=50002 s=0000dead e=0000dead
+h SendMessage A combo CB_GETEDITSEL pass wp=p lp=0: sub wp=own lp=0 d=0 in=0000dead,00000000 out=00000002,00000000 ret=50002 res=50002 s=00000002 e=0000dead
+h SendMessage A plain EM_GETSEL own wp=0 lp=0: sub wp=0 lp=0 d=0 in=00000000,00000000 out=00000000,00000000 ret=12345678 res=12345678 s=0000dead e=0000dead
+h SendMessage A plain EM_GETSEL own wp=p lp=0: sub wp=own lp=0 d=0 in=0000dead,00000000 out=00000007,00000000 ret=12345678 res=12345678 s=00000007 e=0000dead
+h SendMessageTimeout W edit EM_GETSEL pass wp=0 lp=0: sub wp=p lp=p d=4 in=6d1d76c9,00007ffd out=00000002,00000005 ret=50002 res=50002 s=0000dead e=0000dead
+h SendMessageTimeout W edit EM_GETSEL pass wp=p lp=0: sub wp=p lp=p d=4 in=6d1d76c9,00007ffd out=00000002,00000005 ret=50002 res=50002 s=00000002 e=0000dead
+h SendMessageTimeout W combo CB_GETEDITSEL pass wp=0 lp=0: sub wp=p lp=p d=4 in=00000000,00000000 out=00000002,00000005 ret=50002 res=50002 s=0000dead e=0000dead
+h SendMessageTimeout W combo CB_GETEDITSEL pass wp=p lp=0: sub wp=p lp=p d=4 in=00000000,00000000 out=00000002,00000005 ret=50002 res=50002 s=00000002 e=0000dead
+h SendMessageTimeout W plain EM_GETSEL own wp=0 lp=0: sub wp=p lp=p d=4 in=0000000a,00007ffd out=00000007,00000009 ret=12345678 res=12345678 s=0000dead e=0000dead
+h SendMessageTimeout W plain EM_GETSEL own wp=p lp=0: sub wp=p lp=p d=4 in=0000000a,00007ffd out=00000007,00000009 ret=12345678 res=12345678 s=00000007 e=0000dead
+h SendMessageTimeout A edit EM_GETSEL pass wp=0 lp=0: sub wp=p lp=p d=4 in=00000000,00000000 out=00000002,00000005 ret=50002 res=50002 s=0000dead e=0000dead
+h SendMessageTimeout A edit EM_GETSEL pass wp=p lp=0: sub wp=p lp=p d=4 in=00000000,00000000 out=00000002,00000005 ret=50002 res=50002 s=00000002 e=0000dead
+h SendMessageTimeout A combo CB_GETEDITSEL pass wp=0 lp=0: sub wp=p lp=p d=4 in=00000000,00000000 out=00000002,00000005 ret=50002 res=50002 s=0000dead e=0000dead
+h SendMessageTimeout A combo CB_GETEDITSEL pass wp=p lp=0: sub wp=p lp=p d=4 in=00000000,00000000 out=00000002,00000005 ret=50002 res=50002 s=00000002 e=0000dead
+h SendMessageTimeout A plain EM_GETSEL own wp=0 lp=0: sub wp=p lp=p d=4 in=00000000,00000000 out=00000007,00000009 ret=12345678 res=12345678 s=0000dead e=0000dead
+h SendMessageTimeout A plain EM_GETSEL own wp=p lp=0: sub wp=p lp=p d=4 in=00000000,00000000 out=00000007,00000009 ret=12345678 res=12345678 s=00000007 e=0000dead
+h SendDlgItemMessage W edit EM_GETSEL pass wp=0 lp=0: sub wp=0 lp=0 d=0 in=00000000,00000000 out=00000000,00000000 ret=50002 res=50002 s=0000dead e=0000dead
+h SendDlgItemMessage W edit EM_GETSEL pass wp=p lp=0: sub wp=own lp=0 d=0 in=0000dead,00000000 out=00000002,00000000 ret=50002 res=50002 s=00000002 e=0000dead
+h SendDlgItemMessage W combo CB_GETEDITSEL pass wp=0 lp=0: sub wp=0 lp=0 d=0 in=00000000,00000000 out=00000000,00000000 ret=50002 res=50002 s=0000dead e=0000dead
+h SendDlgItemMessage W combo CB_GETEDITSEL pass wp=p lp=0: sub wp=own lp=0 d=0 in=0000dead,00000000 out=00000002,00000000 ret=50002 res=50002 s=00000002 e=0000dead
+h SendDlgItemMessage W plain EM_GETSEL own wp=0 lp=0: sub wp=0 lp=0 d=0 in=00000000,00000000 out=00000000,00000000 ret=12345678 res=12345678 s=0000dead e=0000dead
+h SendDlgItemMessage W plain EM_GETSEL own wp=p lp=0: sub wp=own lp=0 d=0 in=0000dead,00000000 out=00000007,00000000 ret=12345678 res=12345678 s=00000007 e=0000dead
+h SendDlgItemMessage A edit EM_GETSEL pass wp=0 lp=0: sub wp=0 lp=0 d=0 in=00000000,00000000 out=00000000,00000000 ret=50002 res=50002 s=0000dead e=0000dead
+h SendDlgItemMessage A edit EM_GETSEL pass wp=p lp=0: sub wp=own lp=0 d=0 in=0000dead,00000000 out=00000002,00000000 ret=50002 res=50002 s=00000002 e=0000dead
+h SendDlgItemMessage A combo CB_GETEDITSEL pass wp=0 lp=0: sub wp=0 lp=0 d=0 in=00000000,00000000 out=00000000,00000000 ret=50002 res=50002 s=0000dead e=0000dead
+h SendDlgItemMessage A combo CB_GETEDITSEL pass wp=p lp=0: sub wp=own lp=0 d=0 in=0000dead,00000000 out=00000002,00000000 ret=50002 res=50002 s=00000002 e=0000dead
+h SendDlgItemMessage A plain EM_GETSEL own wp=0 lp=0: sub wp=0 lp=0 d=0 in=00000000,00000000 out=00000000,00000000 ret=12345678 res=12345678 s=0000dead e=0000dead
+h SendDlgItemMessage A plain EM_GETSEL own wp=p lp=0: sub wp=own lp=0 d=0 in=0000dead,00000000 out=00000007,00000000 ret=12345678 res=12345678 s=00000007 e=0000dead
+sign 2,40000: res=ffffffff9c400002
+sign 32767,32768: res=ffffffff80007fff
+sign 40000,40001: res=ffffffff9c419c40
+sign 2,32767: res=7fff0002
+sign 2,32768: res=ffffffff80000002
+done1608h
 exit=0

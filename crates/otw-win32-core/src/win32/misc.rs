@@ -872,7 +872,26 @@ pub fn dispatch(
                 return Some(ApiOutcome::new(0, 7));
             }
             let send = if name.ends_with('W') { "SendMessageW" } else { "SendMessageA" };
-            let result = call(ctx, memory, "USER32.dll", send, &args[..4]);
+            // EM_GETSEL and CB_GETEDITSEL: the window gets two DWORDs of
+            // its own next to each other, whether the sender gave one,
+            // both or none, and the sender's get what it wrote there
+            // (SendMessage gives it the sender's as they are: edit1606.c
+            // round h1608, run 51331665017, #1608).
+            let pair = matches!(args[1], 0x00B0 | 0x0140).then(|| ctx.shared.borrow_mut().heap.alloc(8)).flatten().filter(|&at| at != 0);
+            let mut given = [args[0], args[1], args[2], args[3]];
+            if let Some(at) = pair {
+                let _ = memory.write_bytes(at, &[0; 8]);
+                (given[2], given[3]) = (at, at + 4);
+            }
+            let result = call(ctx, memory, "USER32.dll", send, &given);
+            if let Some(at) = pair {
+                for (to, from) in [(args[2], at), (args[3], at + 4)] {
+                    if let (true, Some(value)) = (to != 0, memory.read_u32(from)) {
+                        let _ = memory.write_u32(to, value);
+                    }
+                }
+                ctx.shared.borrow_mut().heap.free(at);
+            }
             // A DWORD_PTR: the procedure's result whole (#839).
             let whole = if memory.ptr_size() == 8 { crate::win32::x64::result_whole(ctx, result) } else { u64::from(result) };
             crate::win32::user::write_send_result(memory, args[6], whole);

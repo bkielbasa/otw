@@ -773,7 +773,16 @@ fn edit_window_proc(
             if lparam != 0 {
                 let _ = memory.write_u32(lparam, end);
             }
-            make_long(start as i32, end as i32)
+            // MAKELONG of the two cut to 16 bits each, a LONG: a 64-bit
+            // program gets it sign-extended (MAKELONG(2, 40000) as
+            // 0xFFFFFFFF9C400002), as measured on Windows (edit1606.c
+            // rounds g1608 and h1608, runs 51329378021 and 51331665017,
+            // #1608).
+            let answer = make_long(start as i32, end as i32);
+            if ctx.shared.borrow().x64 {
+                crate::win32::x64::give_back_exact(ctx, answer as i32 as i64 as u64);
+            }
+            answer
         }
         0x00B1 => {
             // EM_SETSEL, as on Windows (edit1606.c, run 51319473936,

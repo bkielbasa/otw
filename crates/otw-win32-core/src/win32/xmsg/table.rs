@@ -304,7 +304,9 @@ pub fn carried(message: u32, wparam: u32, lparam: u32, wide: bool, x64: bool, re
     let unit = if wide { 2 } else { 1 };
     match carry(message) {
         Carry::Value => Carried::Nothing,
-        Carry::TwoOut if wparam == 0 && lparam == 0 => Carried::Nothing,
+        // (EM_GETSEL's and CB_GETEDITSEL's window gets two DWORDs even
+        // when the sender gave none, #1608.)
+        Carry::TwoOut if wparam == 0 && lparam == 0 && !matches!(message, EM_GETSEL | CB_GETEDITSEL) => Carried::Nothing,
         Carry::TwoOut => Carried::Data(vec![0; 8]),
         _ if lparam == 0 => Carried::Nothing,
         // (A value below 64 KiB is none of these texts' pointers, #1522.)
@@ -410,6 +412,7 @@ pub fn lay_out(message: u32, wparam: u32, lparam: u32, data: &[u8], at: u32, x64
     let laid = |bytes: Vec<u8>| Laid { bytes, wparam, lparam: at };
     match carry(message) {
         Carry::Struct(layout, _) => laid(relayout(&layout, data, true, x64)),
+        Carry::TwoOut if matches!(message, EM_GETSEL | CB_GETEDITSEL) => Laid { bytes: vec![0; 8], wparam: at, lparam: at + 4 },
         Carry::TwoOut => Laid { bytes: vec![0; 8], wparam: if wparam != 0 { at } else { 0 }, lparam: if lparam != 0 { at + 4 } else { 0 } },
         Carry::NcCalcSize if wparam != 0 => {
             let params = data.get(..56).unwrap_or(data);

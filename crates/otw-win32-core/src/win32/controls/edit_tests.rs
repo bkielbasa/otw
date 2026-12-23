@@ -969,3 +969,43 @@ fn em_setsel_selects_answers_and_leaves_the_caret_as_on_windows() {
     }
     assert_eq!(replayed, 3 * 6 * 18);
 }
+
+/// EM_GETSEL of a selection past 65535 (edit1606.c rounds g1608 and
+/// h1608, Windows Server 2025 and 2022, runs 51329378021 and 51331665017,
+/// #1608): the DWORDs get the positions whole, the answer is MAKELONG of
+/// the two cut to 16 bits each (10..70000 as 0x1170000A, 65535..65536 as
+/// 0xFFFF), and a 64-bit program gets it as a LONG sign-extended
+/// (2..40000 as 0xFFFFFFFF9C400002; 2..32767 as 0x7FFF0002).
+#[test]
+fn em_getsel_answers_makelong_of_the_positions_cut_to_16_bits_as_on_windows() {
+    const ROUND: &str = include_str!("../testdata/edit1606-windows.txt");
+    let ctx = ApiContext::default();
+    ctx.shared.borrow_mut().x64 = true;
+    let mut memory = Sparse::default();
+    let hwnd = edit_with_font(&ctx, &mut memory, 0x80, 116, 20, 0, b"");
+    edit_proc(&ctx, &mut memory, hwnd, 0x00C5, 0, 0); // EM_SETLIMITTEXT
+    let text: Vec<u8> = (0..70_000).map(|i| b'a' + (i % 26) as u8).collect();
+    let _ = memory.write_bytes(0x10_0000, &[&text[..], b"\0"].concat());
+    edit_proc(&ctx, &mut memory, hwnd, WM_SETTEXT, 0, 0x10_0000);
+    assert_eq!(edit_proc(&ctx, &mut memory, hwnd, WM_GETTEXTLENGTH, 0, 0), 70_000);
+    let (start_at, end_at) = (0x2000, 0x2004);
+    let mut replayed = 0;
+    for line in ROUND.lines().filter(|l| l.starts_with("big W edit ") || l.starts_with("sign ")) {
+        let words: Vec<&str> = line.split_whitespace().collect();
+        let asked = if words[0] == "sign" { words[1] } else { words[4] };
+        let (a, b) = asked.trim_end_matches(':').split_once(',').unwrap();
+        edit_proc(&ctx, &mut memory, hwnd, 0x00B1, a.parse().unwrap(), b.parse().unwrap());
+        let field = |key: &str| line.split_whitespace().find_map(|w| w.strip_prefix(key)).unwrap().to_owned();
+        let _ = crate::win32::x64::result_whole(&ctx, 0);
+        let low = edit_proc(&ctx, &mut memory, hwnd, 0x00B0, start_at, end_at);
+        // (What a 64-bit program's call gets: `result_whole`.)
+        let whole = crate::win32::x64::result_whole(&ctx, low);
+        assert_eq!(format!("{whole:x}"), field("res="), "{line}");
+        if words[0] != "sign" {
+            let (s, e) = (memory.read_u32(start_at).unwrap(), memory.read_u32(end_at).unwrap());
+            assert_eq!((s.to_string(), e.to_string()), (field("s="), field("e=")), "{line}");
+        }
+        replayed += 1;
+    }
+    assert_eq!(replayed, 11 + 5);
+}
