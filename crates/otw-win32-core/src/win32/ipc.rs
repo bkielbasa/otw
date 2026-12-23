@@ -211,6 +211,9 @@ fn take_locked(pipe: u64, side: usize, len: u32, peek: bool, wake: &mut Vec<u32>
         let Some(p) = k.pipes.get_mut(&pipe) else {
             return Some(Err(ERROR_BROKEN_PIPE));
         };
+        if p.disconnected {
+            return Some(Err(disconnect::ERROR_PIPE_NOT_CONNECTED));
+        }
         if let Some(taken) = p.take_bytes(side, len as usize, peek) {
             wake.append(&mut p.wake);
             if !peek {
@@ -434,6 +437,7 @@ pub fn poll(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
                 Op::Read { len, .. } => match take(pipe, side, len, false) {
                     Some(Ok(taken)) => Some((if taken.left > 0 { STATUS_BUFFER_OVERFLOW } else { STATUS_SUCCESS }, taken.bytes)),
                     Some(Err(ERROR_NO_DATA | quota::ERROR_PIPE_LISTENING)) | None => None,
+                    Some(Err(disconnect::ERROR_PIPE_NOT_CONNECTED)) => Some((disconnect::STATUS_PIPE_DISCONNECTED, Vec::new())),
                     Some(Err(_)) => Some((STATUS_PIPE_BROKEN, Vec::new())),
                 },
                 Op::Write { .. } => None, // (above)
@@ -537,14 +541,18 @@ enum Read {
 /// what fits, ERROR_MORE_DATA, the count; overlapped STATUS_BUFFER_OVERFLOW
 /// and, when the end is bound to a port, ERROR_IO_PENDING (`pipe1518.c
 /// msg-read4`, `ov-read4`, `port-read4`).
-fn read_end(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, (pipe, side): (u64, usize), (buffer, len): (u32, u32), done: u32, overlapped: u32) -> Read {
-    // The count is 0 until it is done: a read that pends says 0
-    // (`eof1191.c share1258`, #1258).
-    if done != 0 {
-        let _ = memory.write_u32(done, 0);
-    }
+fn read_end(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, (mut pipe, mut side): (u64, usize), (buffer, len): (u32, u32), done: u32, overlapped: u32) -> Read {
+    // (Its count is 0 until it is done: ReadFile's caller sets it.)
     loop {
-        match take(pipe, side, len, false) {
+        // (Cancelled while it waited, #1571.)
+        if overlapped == 0 && cancel::cancelled(ctx, memory) {
+            return Read::Failed(ERROR_OPERATION_ABORTED);
+        }
+        let read = take(pipe, side, len, false);
+        if overlapped == 0 && read.is_some() {
+            cancel::unblock(ctx, memory);
+        }
+        match read {
             Some(Ok(taken)) => {
                 let n = taken.bytes.len() as u32;
                 let _ = memory.write_bytes(buffer, &taken.bytes);
@@ -569,12 +577,16 @@ fn read_end(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, (pipe, 
                 return Read::Failed(ERROR_IO_PENDING);
             }
             None => {
+                cancel::block(ctx, memory, handle);
                 if sync::nap_off_cpu(ctx, memory, 5) {
                     return Read::Again;
                 }
                 if !nap(ctx, memory) {
+                    cancel::unblock(ctx, memory);
                     return Read::Failed(ERROR_OPERATION_ABORTED);
                 }
+                // (Its handle's end, which a disconnect moves, #1571.)
+                (pipe, side) = pipe_end(ctx, handle).unwrap_or((pipe, side));
             }
         }
     }
@@ -1055,12 +1067,19 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         "ConnectNamedPipe" => {
             let (pipe, side) = pipe_end(ctx, p(0))?;
+            if side == 0 {
+                disconnect::listen(pipe); // (#1571)
+            }
             start(ctx, memory, p(1));
             // (A blocking one made again after it came off the CPU is done
             // once a client came, whether or not it has closed since.)
             let key = (memory.current_thread(), p(0));
             let again = p(1) == 0 && ctx.shared.borrow_mut().ipc.connecting.remove(&key);
+            if again && cancel::cancelled(ctx, memory) {
+                return fail(ERROR_OPERATION_ABORTED, 0);
+            }
             if again && kobj::with(|k| k.pipes.get(&pipe).is_some_and(|p| p.connected)) {
+                cancel::unblock(ctx, memory);
                 set_error(ctx, 0);
                 return ok(1);
             }
@@ -1073,24 +1092,25 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 ctx.shared.borrow_mut().ipc.pending.push(Pending { handle: p(0), overlapped: p(1), op: Op::Connect });
                 return fail(ERROR_IO_PENDING, 0);
             }
-            while !kobj::with(|k| k.pipes.get(&pipe).is_some_and(|p| p.connected)) {
-                // Off the CPU while it waits, if it can (the call is made
-                // again).
-                if sync::nap_off_cpu(ctx, memory, 5) {
+            match cancel::connect_wait(ctx, memory, p(0), pipe) {
+                Some(Ok(())) => ok(1),
+                Some(Err(code)) => fail(code, 0),
+                None => {
                     ctx.shared.borrow_mut().ipc.connecting.insert(key);
-                    return ok(0);
-                }
-                if !nap(ctx, memory) {
-                    return fail(ERROR_OPERATION_ABORTED, 0);
+                    ok(0)
                 }
             }
-            ok(1)
         }
         "DisconnectNamedPipe" => {
-            // (A server end whose client closed listens again, #1543.)
-            let (pipe, _) = pipe_end(ctx, p(0))?;
-            quota::disconnect(pipe);
-            ok(1)
+            // (Its client, open or closed, is let go; it listens again at
+            // its next ConnectNamedPipe, #1543, #1571.)
+            // (No pipe's handle, INVALID_HANDLE_VALUE: ERROR_INVALID_HANDLE,
+            // `pipe1518.c d-client-end`.)
+            let Some(end) = pipe_end(ctx, p(0)) else { return fail(ERROR_INVALID_HANDLE, 0) };
+            match disconnect::disconnect(ctx, memory, end) {
+                Ok(()) => ok(1),
+                Err(code) => fail(code, 0),
+            }
         }
         "SetNamedPipeHandleState" => {
             // (pipe, &mode, &max collection count, &collect timeout): the
@@ -1122,6 +1142,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // instances its name has open now, as both ends see them
             // (`pipe1518.c inst3-*`).
             let (pipe, side) = pipe_end(ctx, p(0))?;
+            if let Some(code) = disconnect::query_error(pipe, side, false) {
+                return fail(code, 0);
+            }
             let (state, instances) = kobj::with(|k| {
                 let p = k.pipes.get(&pipe)?;
                 let instances = if p.name.is_empty() { 1 } else { k.pipes.values().filter(|o| o.name == p.name && !o.closed[0]).count() as u32 };
@@ -1154,6 +1177,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // PIPE_TYPE_MESSAGE (4); an anonymous pipe's read end is its
             // "server" end (`pipe1518.c *-info`).
             let (pipe, side) = pipe_end(ctx, p(0))?;
+            if let Some(code) = disconnect::query_error(pipe, side, false) {
+                return fail(code, 0);
+            }
             let (message, sizes, max) = kobj::with(|k| k.pipes.get(&pipe).map(|p| (p.message, p.sizes, p.max_instances))).unwrap_or((false, [4096; 2], 1));
             let flags = u32::from(side == 0) | if message { message::PIPE_TYPE_MESSAGE } else { 0 };
             for (i, value) in [(1, flags), (2, sizes[0]), (3, sizes[1]), (4, max)] {
@@ -1172,6 +1198,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // its outputs untouched, `pipe1518.c cn-nowait-none-peek`.)
             if kobj::with(|k| k.pipes.get(&pipe).is_some_and(|p| p.mode[side] & message::PIPE_NOWAIT != 0 && quota::listening(p, side))) {
                 return fail(ERROR_BAD_PIPE, 0);
+            }
+            if let Some(code) = disconnect::query_error(pipe, side, true) {
+                return fail(code, 0);
             }
             let (available, message) = kobj::with(|k| k.pipes.get(&pipe).map(|p| (p.inbound[side].len() as u32, p.message))).unwrap_or((0, false));
             let taken = match take(pipe, side, p(2), true) {
@@ -1199,6 +1228,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // (handle, buffer, length, &read, overlapped)
             let (pipe, side) = pipe_end(ctx, p(0))?;
             start(ctx, memory, p(4));
+            // The count is 0 until it is done: a read that pends says 0
+            // (`eof1191.c share1258`, #1258); a cancelled TransactNamedPipe
+            // leaves its own alone (`pipe1518.c c-transact`, #1571).
+            if p(3) != 0 {
+                let _ = memory.write_u32(p(3), 0);
+            }
             match read_end(ctx, memory, p(0), (pipe, side), (p(1), p(2)), p(3), p(4)) {
                 Read::Done => {
                     set_error(ctx, 0);
@@ -1273,6 +1308,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                         STATUS_FILE_LOCK_CONFLICT => fail(crate::win32::locks::ERROR_LOCK_VIOLATION, 0),
                         // (Also a read its handle's closing ended, #1246.)
                         STATUS_PIPE_BROKEN => fail(ERROR_BROKEN_PIPE, 0),
+                        disconnect::STATUS_PIPE_DISCONNECTED => fail(disconnect::ERROR_PIPE_NOT_CONNECTED, 0),
                         // A socket's receive a reset or its closing ended
                         // (#1517).
                         status if socket_error(status).is_some() => fail(socket_error(status).unwrap_or(0), 0),
@@ -1310,7 +1346,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let Some(thread) = sync::thread_id_of(ctx, memory, p(0)) else {
                 return fail(ERROR_INVALID_HANDLE, 0);
             };
-            if quota::cancel_blocking(ctx, None, Some(thread)) {
+            // (Or its blocking read or connect, #1571.)
+            if quota::cancel_blocking(ctx, None, Some(thread)) | cancel::cancel(ctx, None, Some(thread)) {
                 ok(1)
             } else {
                 fail(1168, 0) // ERROR_NOT_FOUND
@@ -1327,7 +1364,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // (CancelIoEx with no OVERLAPPED also ends another thread's
             // blocking write on the handle, `pipe1518.c
             // q-anon-cancelioex`, #1542.)
-            let blocking = name == "CancelIoEx" && p(1) == 0 && quota::cancel_blocking(ctx, Some(p(0)), None);
+            let blocking = name == "CancelIoEx" && p(1) == 0 && (quota::cancel_blocking(ctx, Some(p(0)), None) | cancel::cancel(ctx, Some(p(0)), None));
             if cancel(ctx, memory, p(0), overlapped, false) | blocking {
                 ok(1)
             } else {
@@ -2568,6 +2605,9 @@ pub fn export_all(ctx: &ApiContext) {
     }
 }
 
+mod cancel;
+mod disconnect;
+pub use disconnect::flush_error;
 mod message;
 mod quota;
 #[cfg(test)]

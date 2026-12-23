@@ -215,6 +215,9 @@ pub(super) fn write_end(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: 
             let stalled = Stalled { pid: me, thread, handle, blocking: overlapped == 0, ..Stalled::default() };
             let wrote = kobj::with(|k| {
                 let Some(p) = k.pipes.get_mut(&pipe) else { return Err(ERROR_NO_DATA) };
+                if p.disconnected {
+                    return Err(disconnect::ERROR_PIPE_NOT_CONNECTED);
+                }
                 if p.closed[to] {
                     return Err(ERROR_NO_DATA);
                 }
@@ -265,6 +268,8 @@ pub(super) fn write_end(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: 
         let failed = match outcome {
             Some(Outcome::Done) => None,
             Some(Outcome::Cancelled) => Some(ERROR_OPERATION_ABORTED),
+            // (Ended by a DisconnectNamedPipe, #1571.)
+            Some(Outcome::Broken) if disconnect::ended(id) => Some(disconnect::ERROR_PIPE_NOT_CONNECTED),
             Some(Outcome::Broken) => Some(ERROR_BROKEN_PIPE),
             None => {
                 // Off the CPU until the read that makes room wakes the
@@ -314,6 +319,7 @@ pub(super) fn written(pipe: u64, to: usize, id: u64) -> Option<u64> {
     Some(match outcome {
         Outcome::Done => STATUS_SUCCESS,
         Outcome::Cancelled => STATUS_CANCELLED,
+        Outcome::Broken if disconnect::ended(id) => disconnect::STATUS_PIPE_DISCONNECTED,
         Outcome::Broken => STATUS_PIPE_BROKEN,
     })
 }
@@ -347,7 +353,7 @@ pub fn cancel_blocking(ctx: &ApiContext, handle: Option<u32>, thread: Option<u32
 /// Whether `side` of `p` is a named pipe's server end no client has come
 /// to (ConnectNamedPipe, a PIPE_NOWAIT read or write: ERROR_PIPE_LISTENING).
 pub fn listening(p: &Pipe, side: usize) -> bool {
-    side == 0 && !p.name.is_empty() && !p.connected
+    side == 0 && !p.name.is_empty() && !p.connected && !p.disconnected
 }
 
 /// ConnectNamedPipe's answer before it waits, as measured (`pipe1518.c
@@ -363,29 +369,6 @@ pub fn connect_now(pipe: u64, side: usize) -> Option<u32> {
         }
         (p.mode[side] & message::PIPE_NOWAIT != 0).then_some(ERROR_PIPE_LISTENING)
     })
-}
-
-/// DisconnectNamedPipe of a server end whose client has closed: it
-/// listens again, for a client of its own (`cn-nowait-after-disconnect`);
-/// what was left in it goes. (One whose client is still open is left as
-/// it was.)
-pub fn disconnect(pipe: u64) {
-    kobj::with(|k| {
-        let Some(p) = k.pipes.get_mut(&pipe) else { return };
-        if p.name.is_empty() || !p.connected || !p.closed[1] {
-            return;
-        }
-        p.connected = false;
-        p.closed[1] = false;
-        p.mode[1] = 0;
-        for side in 0..2 {
-            p.inbound[side].clear();
-            p.messages[side].clear();
-            p.stalled[side].clear();
-            p.written[side] = None;
-        }
-    });
-    kobj::notify();
 }
 
 #[cfg(test)]

@@ -333,4 +333,113 @@ cn-ov-nowait-none ret=0 gle=536 internal=0x103
 cn-ov-nowait-none-event=0
 cn-ov-nowait-connected ret=0 gle=535 internal=0x103
 cn-ov-nowait-closed ret=0 gle=232 internal=0x103
+d-byte-open ret=1 gle=0
+d-byte-server-write ret=1 gle=0 n=5
+d-byte-client-write ret=1 gle=0 n=3
+d-byte-disconnect ret=1 gle=0
+d-byte-client-peek ret=0 gle=233 n=57005 avail=57005 left=57005
+d-byte-client-read ret=0 gle=233 n=0 data=""
+d-byte-client-write-after ret=0 gle=233 n=0
+d-byte-client-flush ret=0 gle=233
+d-byte-client-state ret=0 gle=233 state=0xdead instances=57005
+d-byte-client-info ret=0 gle=233 flags=0xdead out=57005 in=57005 max=57005
+d-byte-server-peek ret=0 gle=230 n=57005 avail=57005 left=57005
+d-byte-server-read ret=0 gle=233 n=0 data=""
+d-byte-server-write-after ret=0 gle=233 n=0
+d-byte-server-flush ret=1 gle=0
+d-byte-disconnect-again ret=0 gle=233
+d-byte-wait100 ret=0 gle=121
+d-byte-open-before-connect ret=0 gle=231
+d-byte-open-while-connecting ret=1 gle=0
+d-byte-connect ended=1 ret=1 gle=0 n=57005
+d-byte-new-server-peek ret=1 gle=0 n=0 avail=0 left=0 data=""
+d-byte-new-client-peek ret=1 gle=0 n=0 avail=0 left=0 data=""
+d-byte-new-client-write ret=1 gle=0 n=3
+d-byte-new-server-read ret=1 gle=0 n=3 data="new"
+d-byte-new-server-write ret=1 gle=0 n=3
+d-byte-new-client-read ret=1 gle=0 n=3 data="srv"
+d-byte-old-client-read ret=0 gle=233 n=0 data=""
+d-byte-old-client-write ret=0 gle=233 n=0
+d-byte-old-client-peek ret=0 gle=233 n=57005 avail=57005 left=57005
+d-byte-old-client-close ret=1 gle=0
+d-byte-new-after-old-close ret=1 gle=0 n=0 avail=0 left=0 data=""
+d-byte-new-server-write2 ret=1 gle=0 n=2
+d-byte-new-client-read2 ret=1 gle=0 n=2 data="ok"
+d-close-open ret=1 gle=0
+d-close-disconnect ret=1 gle=0
+d-close-client-close ret=1 gle=0
+d-close-connect ret=0 gle=995
+d-msg-open ret=1 gle=0
+d-msg-client-mode ret=1 gle=0
+d-msg-server-write ret=1 gle=0 n=2
+d-msg-client-write ret=1 gle=0 n=2
+d-msg-disconnect ret=1 gle=0
+d-msg-client-peek ret=0 gle=233 n=57005 avail=57005 left=57005
+d-msg-client-read ret=0 gle=233 n=0 data=""
+d-msg-client-write-after ret=0 gle=233 n=0
+d-msg-server-read ret=0 gle=233 n=0 data=""
+d-msg-client-state ret=0 gle=233 state=0xdead instances=57005
+d-blocked-read-open ret=1 gle=0
+d-blocked-read-disconnect ret=1 gle=0
+d-blocked-read ended=1 ret=0 gle=233 n=0 data=""
+d-blocked-write-open ret=1 gle=0
+d-blocked-write-disconnect ret=1 gle=0
+d-blocked-write ended=1 ret=0 gle=233 n=0
+d-server-blocked-open ret=1 gle=0
+d-server-blocked-disconnect still-writing=1
+d-server-blocked-cancel ret=1 gle=0
+d-server-blocked-read ended=1 ret=0 gle=995 n=0 data=""
+d-server-blocked-disconnect ended=1 ret=1 gle=0 n=57005
+d-server-blocked-client-read ret=0 gle=233 n=0 data=""
+d-ov-open ret=1 gle=0
+d-ov-client-read ret=0 gle=997 n=0 internal=0x103
+d-ov-client-write ret=0 gle=997 n=0 internal=0x103
+d-ov-disconnect ret=1 gle=0
+d-ov-client-read-state internal=0xc00000b0 high=0 event=1
+d-ov-client-read-result ret=0 gle=233 n=0
+d-ov-client-write-state internal=0xc00000b0 high=0 event=1
+d-ov-client-write-result ret=0 gle=233 n=0
+d-ovs-open ret=1 gle=0
+d-ovs-server-read ret=0 gle=997 n=0 internal=0x103
+d-ovs-disconnect ret=1 gle=0
+d-ovs-server-read-state internal=0xc00000b0 high=0 event=1
+d-ovs-server-read-result ret=0 gle=233 n=0
+d-ovc-connect ret=0 gle=997 internal=0x103
+d-ovc-disconnect ret=1 gle=0
+d-ovc-connect-state internal=0xc00000b0 high=0 event=1
+d-ovc-connect-result ret=0 gle=233 n=0
+d-listening ret=1 gle=0
+d-listening-open-after ret=0 gle=231
+d-client-end ret=0 gle=6
+d-anon-read-end ret=1 gle=0
+d-anon-write-end ret=0 gle=233
+c-byte-open ret=1 gle=0
+c-byte-cancel ret=1 gle=0
+c-byte-read ended=1 ret=0 gle=995 n=0 data=""
+c-byte-server-write ret=1 gle=0 n=5
+c-byte-client-read ret=1 gle=0 n=5 data="after"
+c-byte-cancelioex ret=1 gle=0
+c-byte-cancelioex-read ended=1 ret=0 gle=995 n=0 data=""
+c-byte-cancelioex-none ret=0 gle=1168
+c-msg-open ret=1 gle=0
+c-msg-client-mode ret=1 gle=0
+c-msg-cancel ret=1 gle=0
+c-msg-read ended=1 ret=0 gle=995 n=0 data=""
+c-msg-server-write ret=1 gle=0 n=3
+c-msg-client-read ret=1 gle=0 n=3 data="msg"
+c-transact-cancel ret=1 gle=0
+c-transact ended=1 ret=0 gle=995 n=57005
+c-transact-server-peek ret=1 gle=0 n=2 avail=2 left=0 data="tx"
+c-anon-cancel ret=1 gle=0
+c-anon-read ended=1 ret=0 gle=995 n=0 data=""
+c-anon-write ret=1 gle=0 n=4
+c-anon-read-after ret=1 gle=0 n=4 data="anon"
+c-connect-cancel ret=1 gle=0
+c-connect ended=1 ret=0 gle=995 n=57005
+c-connect-open-after ret=1 gle=0
+c-connect-after ret=0 gle=535
+c-connect-cancelioex ret=1 gle=0
+c-connect-cancelioex-connect ended=1 ret=0 gle=995 n=57005
+c-not-in-io ret=0 gle=1168
+c-self ret=0 gle=1168
 end

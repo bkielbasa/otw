@@ -156,6 +156,8 @@ pub struct Pipe {
     /// The processes whose waiting write a read just ended: the reader
     /// wakes them (`wake_writers`) once it lets go of the objects.
     pub wake: Vec<u32>,
+    /// DisconnectNamedPipe: this server end until its next ConnectNamedPipe, or what its client's handles were moved to (`ipc::disconnect`, #1571).
+    pub disconnected: bool,
 }
 
 /// A write that did not fit in its reader's buffer (`ipc::quota`): its
@@ -1013,7 +1015,18 @@ impl Kernel {
     /// the map's order sometimes had the second's).
     pub fn listening_pipe(&self, name: &str) -> Option<u64> {
         let name = name.to_ascii_lowercase();
-        self.pipes.iter().filter(|(_, p)| p.name == name && !p.connected && !p.closed[0]).map(|(&id, _)| id).min()
+        self.pipes.iter().filter(|(_, p)| p.name == name && !p.connected && !p.closed[0] && !p.disconnected).map(|(&id, _)| id).min()
+    }
+
+    /// The handles to side `side` of pipe `from` are to that side of `to` from now on (`ipc::disconnect`, #1571).
+    pub fn move_pipe_end(&mut self, from: u64, side: usize, to: u64) {
+        for object in self.objects.values_mut() {
+            if let Object::PipeEnd { pipe, side: s } = object {
+                if *pipe == from && *s == side {
+                    *pipe = to;
+                }
+            }
+        }
     }
 
     pub fn pipe_exists(&self, name: &str) -> bool {

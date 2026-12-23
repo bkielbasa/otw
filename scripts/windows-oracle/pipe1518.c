@@ -1092,6 +1092,363 @@ static void round1542(void)
     CloseHandle(ov.hEvent);
 }
 
+/* Round d1571 (#1571): DisconnectNamedPipe while the client end is still
+ * open (what the client's and the server's calls give after it, what
+ * happens to unread data, to a client blocked in a read or a write, to
+ * pending overlapped operations, and ConnectNamedPipe after it), and
+ * CancelSynchronousIo / CancelIoEx(handle, NULL) of a thread blocked in a
+ * pipe ReadFile, ConnectNamedPipe or TransactNamedPipe. */
+enum { OP_READ, OP_WRITE, OP_CONNECT, OP_TRANSACT, OP_DISCONNECT };
+
+struct op {
+    int kind;
+    HANDLE h;
+    DWORD len;
+    BOOL ret;
+    DWORD gle, n;
+    char got[64];
+};
+
+static DWORD WINAPI op_thread(void *p)
+{
+    static char out[100000];
+    struct op *o = p;
+    memset(out, 'w', sizeof out);
+    o->n = 0xdead;
+    SetLastError(0xdead);
+    switch (o->kind) {
+    case OP_READ:
+        o->ret = ReadFile(o->h, o->got, o->len, &o->n, NULL);
+        break;
+    case OP_WRITE:
+        o->ret = WriteFile(o->h, out, o->len, &o->n, NULL);
+        break;
+    case OP_CONNECT:
+        o->ret = ConnectNamedPipe(o->h, NULL);
+        break;
+    case OP_DISCONNECT:
+        o->ret = DisconnectNamedPipe(o->h);
+        break;
+    default:
+        o->ret = TransactNamedPipe(o->h, "tx", 2, o->got, o->len, &o->n, NULL);
+        break;
+    }
+    o->gle = GetLastError();
+    return 0;
+}
+
+/* A thread making call `kind` of `h`; 200 ms later it is in it. */
+static HANDLE op_start(struct op *o, int kind, HANDLE h, DWORD len)
+{
+    HANDLE t;
+    memset(o, 0, sizeof *o);
+    o->kind = kind;
+    o->h = h;
+    o->len = len;
+    o->gle = 0xdead;
+    t = CreateThread(NULL, 0, op_thread, o, 0, NULL);
+    Sleep(200);
+    return t;
+}
+
+static void op_end(const char *label, HANDLE t, struct op *o)
+{
+    printf("%s ended=%d", label, WaitForSingleObject(t, 3000) == WAIT_OBJECT_0);
+    printf(" ret=%d gle=%lu n=%lu", o->ret ? 1 : 0, o->ret ? 0 : o->gle, o->n);
+    if ((o->kind == OP_READ || o->kind == OP_TRANSACT) && o->n != 0xdead)
+        data(o->got, o->n);
+    printf("\n");
+    CloseHandle(t);
+}
+
+static HANDLE server(char *nm, DWORD open, DWORD pmode, DWORD size)
+{
+    name(nm);
+    return CreateNamedPipeA(nm, PIPE_ACCESS_DUPLEX | open, pmode, 4, size, size, 0, NULL);
+}
+
+static HANDLE client(const char *label, const char *nm, DWORD flags)
+{
+    HANDLE c;
+    SetLastError(0xdead);
+    c = CreateFileA(nm, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, flags, NULL);
+    res(label, c != INVALID_HANDLE_VALUE, GetLastError());
+    printf("\n");
+    return c;
+}
+
+static void disc(const char *label, HANDLE s)
+{
+    BOOL ret;
+    SetLastError(0xdead);
+    ret = DisconnectNamedPipe(s);
+    res(label, ret, GetLastError());
+    printf("\n");
+}
+
+static void flush(const char *label, HANDLE h)
+{
+    BOOL ret;
+    SetLastError(0xdead);
+    ARM();
+    ret = FlushFileBuffers(h);
+    DISARM();
+    res(label, ret, GetLastError());
+    printf("\n");
+}
+
+static void wnp(const char *label, const char *nm, DWORD ms)
+{
+    BOOL ret;
+    SetLastError(0xdead);
+    ret = WaitNamedPipeA(nm, ms);
+    res(label, ret, GetLastError());
+    printf("\n");
+}
+
+static void csi(const char *label, HANDLE t)
+{
+    BOOL ret;
+    SetLastError(0xdead);
+    ret = CancelSynchronousIo(t);
+    res(label, ret, GetLastError());
+    printf("\n");
+}
+
+static void cix(const char *label, HANDLE h)
+{
+    BOOL ret;
+    SetLastError(0xdead);
+    ret = CancelIoEx(h, NULL);
+    res(label, ret, GetLastError());
+    printf("\n");
+}
+
+static void closed(const char *label, HANDLE h)
+{
+    BOOL ret;
+    SetLastError(0xdead);
+    ret = CloseHandle(h);
+    res(label, ret, GetLastError());
+    printf("\n");
+}
+
+static DWORD WINAPI wait_thread(void *e)
+{
+    WaitForSingleObject(e, INFINITE);
+    return 0;
+}
+
+static void round1571(void)
+{
+    HANDLE s, c, c2, t, t2, r, w, e;
+    struct op o, o2;
+    OVERLAPPED ov, ov2;
+    char nm[MAX_PATH];
+    memset(&ov, 0, sizeof ov);
+    memset(&ov2, 0, sizeof ov2);
+    ov.hEvent = CreateEventA(NULL, TRUE, FALSE, NULL);
+    ov2.hEvent = CreateEventA(NULL, TRUE, FALSE, NULL);
+
+    /* Byte pipe, wait mode, data unread both ways. */
+    s = server(nm, 0, PIPE_TYPE_BYTE, 512);
+    c = client("d-byte-open", nm, 0);
+    wr("d-byte-server-write", s, "hello", 5);
+    wr("d-byte-client-write", c, "abc", 3);
+    disc("d-byte-disconnect", s);
+    pk("d-byte-client-peek", c, 64);
+    rd("d-byte-client-read", c, 64);
+    wr("d-byte-client-write-after", c, "x", 1);
+    flush("d-byte-client-flush", c);
+    state("d-byte-client-state", c);
+    info("d-byte-client-info", c);
+    pk("d-byte-server-peek", s, 64);
+    rd("d-byte-server-read", s, 64);
+    wr("d-byte-server-write-after", s, "y", 1);
+    flush("d-byte-server-flush", s);
+    disc("d-byte-disconnect-again", s);
+    wnp("d-byte-wait100", nm, 100);
+    c2 = client("d-byte-open-before-connect", nm, 0);
+    if (c2 != INVALID_HANDLE_VALUE) {
+        cn("d-byte-connect-after-open", s, NULL);
+    } else {
+        t = op_start(&o, OP_CONNECT, s, 0);
+        c2 = client("d-byte-open-while-connecting", nm, 0);
+        op_end("d-byte-connect", t, &o);
+    }
+    pk("d-byte-new-server-peek", s, 64);
+    pk("d-byte-new-client-peek", c2, 64);
+    wr("d-byte-new-client-write", c2, "new", 3);
+    rd("d-byte-new-server-read", s, 64);
+    wr("d-byte-new-server-write", s, "srv", 3);
+    rd("d-byte-new-client-read", c2, 64);
+    rd("d-byte-old-client-read", c, 64);
+    wr("d-byte-old-client-write", c, "z", 1);
+    pk("d-byte-old-client-peek", c, 64);
+    closed("d-byte-old-client-close", c);
+    pk("d-byte-new-after-old-close", s, 64);
+    wr("d-byte-new-server-write2", s, "ok", 2);
+    rd("d-byte-new-client-read2", c2, 64);
+    done(s, c2);
+
+    /* The client closes after the disconnect, then a new one connects. */
+    s = server(nm, 0, PIPE_TYPE_BYTE, 512);
+    c = client("d-close-open", nm, 0);
+    disc("d-close-disconnect", s);
+    closed("d-close-client-close", c);
+    cn("d-close-connect", s, NULL);
+    CloseHandle(s);
+
+    /* Message pipe. */
+    s = server(nm, 0, MSG, 512);
+    c = client("d-msg-open", nm, 0);
+    mode("d-msg-client-mode", c, PIPE_READMODE_MESSAGE);
+    wr("d-msg-server-write", s, "m1", 2);
+    wr("d-msg-client-write", c, "m2", 2);
+    disc("d-msg-disconnect", s);
+    pk("d-msg-client-peek", c, 64);
+    rd("d-msg-client-read", c, 64);
+    wr("d-msg-client-write-after", c, "x", 1);
+    rd("d-msg-server-read", s, 64);
+    state("d-msg-client-state", c);
+    done(s, c);
+
+    /* A client blocked in a read, in a write; a server thread blocked in
+     * a read of its own end. */
+    s = server(nm, 0, PIPE_TYPE_BYTE, 16);
+    c = client("d-blocked-read-open", nm, 0);
+    t = op_start(&o, OP_READ, c, 64);
+    disc("d-blocked-read-disconnect", s);
+    op_end("d-blocked-read", t, &o);
+    done(s, c);
+    s = server(nm, 0, PIPE_TYPE_BYTE, 16);
+    c = client("d-blocked-write-open", nm, 0);
+    t = op_start(&o, OP_WRITE, c, 100);
+    disc("d-blocked-write-disconnect", s);
+    op_end("d-blocked-write", t, &o);
+    done(s, c);
+    s = server(nm, 0, PIPE_TYPE_BYTE, 16);
+    c = client("d-server-blocked-open", nm, 0);
+    /* (A synchronous handle's calls wait for one another: the disconnect
+     * is made by a third thread, the read then cancelled.) */
+    t = op_start(&o, OP_READ, s, 64);
+    t2 = op_start(&o2, OP_DISCONNECT, s, 0);
+    still("d-server-blocked-disconnect", t2);
+    csi("d-server-blocked-cancel", t);
+    op_end("d-server-blocked-read", t, &o);
+    op_end("d-server-blocked-disconnect", t2, &o2);
+    rd("d-server-blocked-client-read", c, 64);
+    done(s, c);
+
+    /* Overlapped operations pending on the client (a read, a write) and
+     * on the server (a read, a connect). */
+    s = server(nm, FILE_FLAG_OVERLAPPED, PIPE_TYPE_BYTE, 16);
+    c = client("d-ov-open", nm, FILE_FLAG_OVERLAPPED);
+    ovread("d-ov-client-read", c, 64, &ov);
+    ovwrite("d-ov-client-write", c, 100, &ov2);
+    disc("d-ov-disconnect", s);
+    WaitForSingleObject(ov.hEvent, 1000);
+    WaitForSingleObject(ov2.hEvent, 1000);
+    ovstate("d-ov-client-read-state", &ov);
+    gor0("d-ov-client-read-result", c, &ov);
+    ovstate("d-ov-client-write-state", &ov2);
+    gor0("d-ov-client-write-result", c, &ov2);
+    done(s, c);
+    s = server(nm, FILE_FLAG_OVERLAPPED, PIPE_TYPE_BYTE, 16);
+    c = client("d-ovs-open", nm, FILE_FLAG_OVERLAPPED);
+    ovread("d-ovs-server-read", s, 64, &ov);
+    disc("d-ovs-disconnect", s);
+    WaitForSingleObject(ov.hEvent, 1000);
+    ovstate("d-ovs-server-read-state", &ov);
+    gor0("d-ovs-server-read-result", s, &ov);
+    done(s, c);
+    s = server(nm, FILE_FLAG_OVERLAPPED, PIPE_TYPE_BYTE, 16);
+    cn("d-ovc-connect", s, &ov);
+    disc("d-ovc-disconnect", s);
+    WaitForSingleObject(ov.hEvent, 1000);
+    ovstate("d-ovc-connect-state", &ov);
+    gor0("d-ovc-connect-result", s, &ov);
+    CloseHandle(s);
+
+    /* DisconnectNamedPipe of a server end no client came to, of a client
+     * end, of an anonymous pipe's ends. */
+    s = server(nm, 0, PIPE_TYPE_BYTE, 16);
+    disc("d-listening", s);
+    c = client("d-listening-open-after", nm, 0);
+    disc("d-client-end", c);
+    done(s, c);
+    CreatePipe(&r, &w, NULL, 0);
+    disc("d-anon-read-end", r);
+    disc("d-anon-write-end", w);
+    CloseHandle(r);
+    CloseHandle(w);
+
+    /* CancelSynchronousIo of a thread blocked in a read: byte, message,
+     * anonymous; nothing is lost. */
+    s = server(nm, 0, PIPE_TYPE_BYTE, 512);
+    c = client("c-byte-open", nm, 0);
+    t = op_start(&o, OP_READ, c, 64);
+    csi("c-byte-cancel", t);
+    op_end("c-byte-read", t, &o);
+    wr("c-byte-server-write", s, "after", 5);
+    rd("c-byte-client-read", c, 64);
+    /* CancelIoEx(handle, NULL) from another thread; nothing to cancel. */
+    t = op_start(&o, OP_READ, s, 64);
+    cix("c-byte-cancelioex", s);
+    op_end("c-byte-cancelioex-read", t, &o);
+    cix("c-byte-cancelioex-none", c);
+    done(s, c);
+    s = server(nm, 0, MSG, 512);
+    c = client("c-msg-open", nm, 0);
+    mode("c-msg-client-mode", c, PIPE_READMODE_MESSAGE);
+    t = op_start(&o, OP_READ, c, 64);
+    csi("c-msg-cancel", t);
+    op_end("c-msg-read", t, &o);
+    wr("c-msg-server-write", s, "msg", 3);
+    rd("c-msg-client-read", c, 64);
+    t = op_start(&o, OP_TRANSACT, c, 64);
+    csi("c-transact-cancel", t);
+    op_end("c-transact", t, &o);
+    pk("c-transact-server-peek", s, 64);
+    done(s, c);
+    CreatePipe(&r, &w, NULL, 0);
+    t = op_start(&o, OP_READ, r, 64);
+    csi("c-anon-cancel", t);
+    op_end("c-anon-read", t, &o);
+    wr("c-anon-write", w, "anon", 4);
+    rd("c-anon-read-after", r, 64);
+    CloseHandle(r);
+    CloseHandle(w);
+
+    /* A thread blocked in ConnectNamedPipe. */
+    s = server(nm, 0, PIPE_TYPE_BYTE, 512);
+    t = op_start(&o, OP_CONNECT, s, 0);
+    csi("c-connect-cancel", t);
+    op_end("c-connect", t, &o);
+    c = client("c-connect-open-after", nm, 0);
+    cn("c-connect-after", s, NULL);
+    done(s, c);
+    s = server(nm, 0, PIPE_TYPE_BYTE, 512);
+    t = op_start(&o, OP_CONNECT, s, 0);
+    cix("c-connect-cancelioex", s);
+    op_end("c-connect-cancelioex-connect", t, &o);
+    CloseHandle(s);
+
+    /* Nothing to cancel: a thread in a wait, the calling thread. */
+    e = CreateEventA(NULL, TRUE, FALSE, NULL);
+    t = CreateThread(NULL, 0, wait_thread, e, 0, NULL);
+    Sleep(200);
+    csi("c-not-in-io", t);
+    SetEvent(e);
+    WaitForSingleObject(t, 2000);
+    CloseHandle(t);
+    CloseHandle(e);
+    csi("c-self", GetCurrentThread());
+
+    CloseHandle(ov.hEvent);
+    CloseHandle(ov2.hEvent);
+}
+
 int main(void)
 {
     DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &g_main, 0, FALSE, DUPLICATE_SAME_ACCESS);
@@ -1108,6 +1465,7 @@ int main(void)
     transactions();
     round2();
     round1542();
+    round1571();
     printf("end\n");
     return 0;
 }

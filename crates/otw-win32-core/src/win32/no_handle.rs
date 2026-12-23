@@ -309,6 +309,8 @@ pub fn refused(ctx: &ApiContext, name: &str, args: &[u64]) -> Option<(u32, usize
     match name {
         "GetFileType" | "FlushFileBuffers" if is_no_file(ctx, handle) => Some((ERROR_INVALID_HANDLE, count)),
         "FlushFileBuffers" if crate::win32::ipc::is_pipe_read_end(ctx, handle) => Some((ERROR_ACCESS_DENIED, count)),
+        // (A pipe client's end its server disconnected, #1571.)
+        "FlushFileBuffers" => crate::win32::ipc::flush_error(ctx, handle).map(|code| (code, count)),
         "SetHandleInformation" if handle >= 0xFFFF_FFFE => Some((ERROR_ACCESS_DENIED, count)),
         _ => None,
     }

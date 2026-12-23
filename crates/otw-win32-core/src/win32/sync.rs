@@ -464,6 +464,18 @@ pub fn nap_off_cpu(ctx: &ApiContext, memory: &mut dyn GuestMemory, ms: u32) -> b
     true
 }
 
+/// Thread `thread` of this process, off the CPU in a nap of
+/// [`nap_off_cpu`], runs again now: what its call waits for came (its
+/// blocking pipe read cancelled, #1571). A wait of another kind is left.
+pub fn end_nap(ctx: &ApiContext, thread: u32) {
+    if let Some(wait) = ctx.shared.borrow_mut().sync.waits.get_mut(&thread) {
+        if wait.handles.is_empty() && wait.deadline.is_some() && wait.address == 0 && wait.section == 0 && wait.srw == 0 {
+            wait.deadline = Some(0);
+        }
+    }
+    threads::wake_thread(ctx, thread);
+}
+
 /// The tick (`ApiContext::ticks`, whole milliseconds) by which `ms`
 /// milliseconds from now have passed in full: a wait that times out when
 /// the tick count reaches it lasted at least `ms`, as on Windows. The tick

@@ -21,8 +21,11 @@ const WINDOWS: &str = include_str!("../testdata/pipe1518-windows.txt");
 /// #1542: contexts of its pid on threads of the test's.)
 fn skipped(line: &str) -> bool {
     let label = line.split([' ', '=']).next().unwrap_or("");
-    ["transact", "transact-short", "transact-short-rest", "call", "call-short"].contains(&label)
+    ["transact", "transact-short", "transact-short-rest", "call", "call-short"].contains(&label) || round1571::skipped(label)
 }
+
+#[path = "round1571_tests.rs"]
+mod round1571;
 
 const NAME: u64 = 0x1_0000;
 const BUF: u64 = 0x8000;
@@ -1019,6 +1022,7 @@ fn replays(wide: bool) {
     transactions(&mut me);
     round2(&mut me);
     round1542(&mut me);
+    round1571::round1571(&mut me);
     me.lines.push("end".into());
     let windows: Vec<&str> = WINDOWS.lines().filter(|line| !skipped(line)).collect();
     let ours: Vec<&str> = me.lines.iter().map(String::as_str).filter(|line| !skipped(line)).collect();
