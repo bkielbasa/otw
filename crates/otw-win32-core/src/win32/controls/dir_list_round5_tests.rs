@@ -435,3 +435,30 @@ fn names_are_one_as_ntfs_upcases_them() {
         assert_eq!(otw_fs::filesystem::same_name(&a, &b), one, "{a:?} {b:?}");
     }
 }
+
+/// FindFirstFileW of a drive's root (`X:\*`) lists the root whatever the
+/// drive's `=X:` folder, and `\*` the current drive's root, not the
+/// current directory (#1586: the folder of `X:\*` is `X:\`, never `X:`).
+#[test]
+fn a_search_of_a_root_lists_the_root() {
+    let mut w = World::new(true);
+    w.at_root();
+    let (name, value) = (w.wide(1, &units("=X:")), w.wide(2, &units("X:\\SubDir")));
+    w.call("KERNEL32.dll", "SetEnvironmentVariableW", &[name, value]);
+    let names = |w: &mut World, path: &str| -> Vec<String> {
+        let va = w.wide(3, &units(path));
+        let handle = w.call("KERNEL32.dll", "FindFirstFileW", &[va, OUT + 0x1000]);
+        let mut out = Vec::new();
+        while handle != u32::MAX {
+            out.push(String::from_utf16(&w.read(OUT + 0x1000 + 44, true)).unwrap());
+            if w.call("KERNEL32.dll", "FindNextFileW", &[handle, OUT + 0x1000]) == 0 {
+                break;
+            }
+        }
+        out
+    };
+    let x = names(&mut w, "X:\\*");
+    assert!(x.contains(&"SubDir".to_string()) && !x.contains(&"inner.txt".to_string()), "{x:?}");
+    let c = names(&mut w, "\\*");
+    assert!(c.contains(&"lbdir1566".to_string()), "{c:?}");
+}

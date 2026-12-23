@@ -632,6 +632,21 @@ pub fn drive_relative(path: &[u8]) -> Option<(u8, &[u8])> {
     relative.then(|| (path[0].to_ascii_uppercase(), &path[2..]))
 }
 
+/// A path cut at its last `\` (or `/`) into the folder it names its last
+/// part in and that part, the folder of something in a drive's root
+/// keeping its `\` (`C:\a.txt`: `C:\`, never `C:`, which names C:'s
+/// current directory, #1586), of something in the current drive's root
+/// `\`. None: no folder named (`a.txt`, `X:a.txt`).
+pub fn split_folder(path: &[u8]) -> Option<(&[u8], &[u8])> {
+    let cut = path.iter().rposition(|&b| b == b'\\' || b == b'/')?;
+    let keep = match cut {
+        0 => 1,
+        2 if path[1] == b':' => 3,
+        _ => cut,
+    };
+    Some((&path[..keep], &path[cut + 1..]))
+}
+
 /// `tail` (a drive-relative path's rest) in folder `dir`.
 fn in_folder(dir: &[u8], tail: &[u8]) -> Vec<u8> {
     if tail.is_empty() {

@@ -97,3 +97,19 @@ fn strtol_handles_bases() {
     assert_eq!(parse_long(b"  -42xyz", 10), (-42, 5));
     assert_eq!(parse_long(b"0x1F", 0), (31, 4));
 }
+
+/// The folder a path names its last part in keeps a root's `\`: `C:\a`'s
+/// is `C:\` (`C:` would be C:'s current directory, #1586).
+#[test]
+fn a_root_level_paths_folder_is_the_root() {
+    let split = |path: &str| split_folder(path.as_bytes()).map(|(d, n)| (String::from_utf8(d.to_vec()).unwrap(), String::from_utf8(n.to_vec()).unwrap()));
+    let pair = |d: &str, n: &str| Some((d.to_string(), n.to_string()));
+    assert_eq!(split("C:\\a.txt"), pair("C:\\", "a.txt"));
+    assert_eq!(split("C:\\*"), pair("C:\\", "*"));
+    assert_eq!(split("C:/x"), pair("C:/", "x"));
+    assert_eq!(split("\\a.txt"), pair("\\", "a.txt"));
+    assert_eq!(split("C:\\Work\\a.txt"), pair("C:\\Work", "a.txt"));
+    assert_eq!(split("\\\\srv\\share\\*"), pair("\\\\srv\\share", "*"));
+    assert_eq!(split("X:a.txt"), None);
+    assert_eq!(split("a.txt"), None);
+}

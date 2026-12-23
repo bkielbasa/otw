@@ -146,7 +146,9 @@ fn sync(fs: &Fat32FileSystem, host: &Path, guest: &str, replace: bool, counts: &
 
 /// The shell link to `target` (its folder is where it starts).
 fn shortcut(target: &str, description: &str, arguments: &str) -> Vec<u8> {
-    let working_dir = target.rfind('\\').map(|i| target[..i].to_string()).unwrap_or_default();
+    // (A program in a drive's root starts in `C:\\`, not `C:`, C:'s current
+    // directory, #1586.)
+    let working_dir = otw_vm::win32::crt::split_folder(target.as_bytes()).map(|(dir, _)| String::from_utf8_lossy(dir).into_owned()).unwrap_or_default();
     otw_vm::win32::lnk::write(&otw_vm::win32::lnk::ShellLink {
         target: target.to_string(),
         arguments: arguments.to_string(),
@@ -366,6 +368,8 @@ mod tests {
         assert_eq!(link.target, "C:\\Program Files\\App Center\\app-center-gui.exe");
         assert_eq!(link.working_dir, "C:\\Program Files\\App Center");
         assert_eq!(link.description, "App Center");
+        // A program in a drive's root starts in the root (`C:\\`, not `C:`).
+        assert_eq!(otw_vm::win32::lnk::read(&shortcut("C:\\SETUP.EXE", "", "")).unwrap().working_dir, "C:\\");
         assert_eq!(link.arguments, "");
         // A Startup folder's shortcut with the program's arguments.
         let link = otw_vm::win32::lnk::read(&shortcut("C:\\OTW\\NETSTAT.EXE", "", "260 flip")).unwrap();

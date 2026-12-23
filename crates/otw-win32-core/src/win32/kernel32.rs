@@ -1565,11 +1565,9 @@ fn dispatch_call(
             // drive's folder, as on Windows (#1586, lbdir1566.c rounds 3
             // and 5: `C:` finds the current directory, `X:` nothing).
             let path = if crt::drive_relative(&path).is_some() { crt::full_path_name_for(ctx, &path) } else { path };
-            let split = path.iter().rposition(|b| *b == b'\\' || *b == b'/');
-            let (pattern_dir, pattern) = match split {
-                // (A drive's root keeps its `\`: `X:` alone is its folder.)
-                Some(2) if path[1] == b':' => (path[..3].to_vec(), path[3..].to_vec()),
-                Some(p) => (path[..p].to_vec(), path[p + 1..].to_vec()),
+            // (A drive's root keeps its `\`: `X:` alone is its folder.)
+            let (pattern_dir, pattern) = match crt::split_folder(&path) {
+                Some((dir, name)) => (dir.to_vec(), name.to_vec()),
                 None => (Vec::new(), path.clone()),
             };
             // A bare name is looked for in the current directory.
