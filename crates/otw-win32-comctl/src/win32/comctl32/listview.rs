@@ -839,17 +839,20 @@ pub(super) fn list_notify(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: 
     notify_list(ctx, memory, hwnd, code, item, 0, new_state, old_state);
 }
 
-/// NM_CLICK, NM_DBLCLK, NM_RCLICK (an NMITEMACTIVATE), LVN_BEGINDRAG
-/// and LVN_BEGINRDRAG (an NMLISTVIEW) of item `item` (-1: none) at
-/// client point `at` (ptAction); the parent's answer.
+/// NM_CLICK, NM_DBLCLK, NM_RCLICK, LVN_ITEMACTIVATE (an
+/// NMITEMACTIVATE), LVN_BEGINDRAG and LVN_BEGINRDRAG (an NMLISTVIEW) of
+/// item `item` (-1: none) at client point `at` (ptAction); the parent's
+/// answer.
 pub(super) fn notify_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, code: u32, item: i32, at: (i32, i32)) -> u32 {
-    // A click's iSubItem is the column under it (`click_subitem`).
-    let sub = if matches!(code, NM_CLICK | NM_DBLCLK | crate::win32::header::NM_RCLICK) {
+    // A click's iSubItem is the column under it (`click_subitem`), the
+    // double click's LVN_ITEMACTIVATE's too (#1526; lv1526 "rF Ud":
+    // "NM_DBLCLK item 1 sub 1", "LVN_ITEMACTIVATE item 1 sub 1").
+    let sub = if matches!(code, NM_CLICK | NM_DBLCLK | LVN_ITEMACTIVATE | crate::win32::header::NM_RCLICK) {
         let column = (view_of(ctx, hwnd) == LVS_REPORT).then(|| {
             let columns = with_list(ctx, hwnd, |list| list.columns.clone());
             report_layout(ctx, hwnd, &columns).column_at(at.0)
         });
-        click_subitem(column)
+        click_subitem(column, ctx.shared.borrow().uxtheme.themed)
     } else {
         0
     };
@@ -863,11 +866,14 @@ pub(super) fn notify_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u3
 /// 2025, the MIRROR guest's run 50333635996), of a list with columns 60
 /// and 80 wide: on an item's label 0, 0; on its row in the second
 /// column -1, 1; below the rows there -1, 1 and in the first column
-/// -1, 0; on its row past the columns -1, -1.
-pub(super) fn click_subitem(column: Option<Option<usize>>) -> i32 {
+/// -1, 0; on its row past the columns -1, -1. Version 6 (`v6`) past the
+/// columns 0 (#1526; lv1066.c round lv1526, run 51253222556, columns of
+/// 100 and 80, x 210: version 5 "NM_CLICK item -1 sub -1", version 6
+/// "item -1 sub 0").
+pub(super) fn click_subitem(column: Option<Option<usize>>, v6: bool) -> i32 {
     match column {
         Some(Some(column)) => column as i32,
-        Some(None) => -1,
+        Some(None) => if v6 { 0 } else { -1 },
         None => 0,
     }
 }
@@ -884,8 +890,14 @@ pub(super) enum Pressed {
 /// scroll bar's arrows step and its track pages.
 pub(super) fn pressed_item(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, x: i32, y: i32) -> Pressed {
     let view = view_of(ctx, hwnd);
+    // The other views' items are where LVM_HITTEST finds their parts,
+    // not the rest of their cells (#1526; lv1066.c round lv1526, run
+    // 51253222556, both versions: a list view's cell past its label's
+    // text, "hit 1/1", and small icons right of the label, "hit -1/1",
+    // select nothing).
     if view != LVS_REPORT {
-        return icon_item_at(ctx, memory, hwnd, view, x, y).map_or(Pressed::Nothing, Pressed::Item);
+        let (hit, _, flags) = hit_test(ctx, memory, hwnd, x, y, false);
+        return if hit >= 0 && flags & 0xE != 0 { Pressed::Item(hit as usize) } else { Pressed::Nothing };
     }
     let header = rows_top(ctx, hwnd);
     let row_height = row_height(ctx, hwnd);
@@ -900,8 +912,11 @@ pub(super) fn pressed_item(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd:
     // Without LVS_EX_FULLROWSELECT (or LVS_OWNERDRAWFIXED) only the
     // item's checkbox, image and label's text are it: a press right of
     // the label or in another column is on no item (Wine's
-    // LISTVIEW_HitTest with `select`, #776).
-    if full_row(ctx, hwnd) || hit_test(ctx, memory, hwnd, x, y, false).0 == index as i32 { Pressed::Item(index) } else { Pressed::Nothing }
+    // LISTVIEW_HitTest with `select`, #776). With it the row's columns
+    // are, not past them (#1526; lv1526 "rF" x 210 past columns of 100
+    // and 80: "NM_CLICK item -1", nothing selected, both versions):
+    // where LVM_HITTEST finds the item.
+    if hit_test(ctx, memory, hwnd, x, y, false).0 == index as i32 { Pressed::Item(index) } else { Pressed::Nothing }
 }
 
 /// Whether a report view's whole row is its item, for pressing and hit

@@ -2553,7 +2553,10 @@ pub(super) fn snap_icons(ctx: &ApiContext, hwnd: u32) {
     });
 }
 
-/// The item of an icon view whose cell (x, y) is in, if any.
+/// The item of an icon view whose cell (x, y) is in, if any. (A press
+/// is on an item where LVM_HITTEST finds its parts, not its cell, #1526:
+/// the tests' measure of the cells.)
+#[cfg(test)]
 pub(super) fn icon_item_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, view: u32, x: i32, y: i32) -> Option<usize> {
     settle_icons(ctx, hwnd);
     let font = ListFont::of(ctx, hwnd);

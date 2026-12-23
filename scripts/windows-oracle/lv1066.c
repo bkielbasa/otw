@@ -135,6 +135,10 @@
  * `hd1288` (#1288, both versions): where an HDS_FILTERBAR header's
  * filter row is, by font, theme, image list, HDS_BUTTONS and the
  * window's height (see `hd1288`).
+ * `lv1526` (#1526, both versions): LVM_HITTEST and LVM_SUBITEMHITTEST
+ * across a row and what a click, double click, right click and drag at
+ * each of its places tell and select, by view, images, check boxes and
+ * LVS_EX_FULLROWSELECT (see `lv1526`).
  *
  *   cl/nologo /W3 lv1066.c user32.lib gdi32.lib comctl32.lib uxtheme.lib
  *   cl /nologo /W3 /DLV_V6 /Felv1066v6.exe lv1066.c user32.lib gdi32.lib comctl32.lib uxtheme.lib
@@ -4861,6 +4865,7 @@ static void lv1271(void);
 static void lv1508(void);
 static void lv1243(int b);
 static void lv1524(int b);
+static void lv1526(void);
 
 int main(int argc, char **argv) {
     setvbuf(stdout, 0, _IONBF, 0);
@@ -4869,13 +4874,13 @@ int main(int argc, char **argv) {
     if (argc > 1 && (!strcmp(argv[1], "lv1275") || !strcmp(argv[1], "lv1300")))
         watch_ms = 900000;
     /* (lv1237's clicks wait out the double-click time.) */
-    if (argc > 1 && (!strcmp(argv[1], "lv1237") || !strcmp(argv[1], "lv1243")))
+    if (argc > 1 && (!strcmp(argv[1], "lv1237") || !strcmp(argv[1], "lv1243") || !strcmp(argv[1], "lv1526")))
         watch_ms = 900000;
     CreateThread(0, 0, watchdog, 0, 0, 0);
     HINSTANCE inst = GetModuleHandleW(0);
     WNDCLASSW wc;
     memset(&wc, 0, sizeof wc);
-    wc.lpfnWndProc = argc > 1 && !strcmp(argv[1], "hd1288") ? parent1288 : argc > 1 && (!strcmp(argv[1], "lv1237") || !strcmp(argv[1], "lv1243") || !strcmp(argv[1], "lv1524")) ? parent1237 : argc > 1 && (!strcmp(argv[1], "lv1298") || !strcmp(argv[1], "lv1318") || !strcmp(argv[1], "lv1329")) ? parent1298 : DefWindowProcW;
+    wc.lpfnWndProc = argc > 1 && !strcmp(argv[1], "hd1288") ? parent1288 : argc > 1 && (!strcmp(argv[1], "lv1237") || !strcmp(argv[1], "lv1243") || !strcmp(argv[1], "lv1524") || !strcmp(argv[1], "lv1526")) ? parent1237 : argc > 1 && (!strcmp(argv[1], "lv1298") || !strcmp(argv[1], "lv1318") || !strcmp(argv[1], "lv1329")) ? parent1298 : DefWindowProcW;
     wc.hInstance = inst;
     wc.lpszClassName = L"Lv1066Plain";
     wc.hbrBackground = (HBRUSH)GetStockObject(WHITE_BRUSH);
@@ -5072,6 +5077,15 @@ int main(int argc, char **argv) {
     }
     if (argc > 1 && !strcmp(argv[1], "lv1524")) {
         lv1524(argc > 2 && !strcmp(argv[2], "b"));
+        DestroyWindow(top);
+        printf("done\n");
+        return 0;
+    }
+    if (argc > 1 && !strcmp(argv[1], "lv1526")) {
+        SetForegroundWindow(top);
+        spin(100);
+        printf("lv1526: double-click time %u, foreground %d\n", GetDoubleClickTime(), GetForegroundWindow() == top);
+        lv1526();
         DestroyWindow(top);
         printf("done\n");
         return 0;
@@ -5800,4 +5814,220 @@ static void lv1524(int b) {
         spin(20);
     }
     round1524 = round1243 = 0;
+}
+
+/* lv1526 (#1526, both versions): what LVM_HITTEST and LVM_SUBITEMHITTEST
+ * find at the places of a row, and what a click, a double click, a
+ * right click and a drag there tell and select. A list of 4 items
+ * ("Item N", the report's second column "Sub N"), 300 x 200, per run:
+ * its view (r report with columns of 100 and 80, l list, s small icons,
+ * i large icons), I small and large images of 16, C LVS_EX_CHECKBOXES,
+ * F LVS_EX_FULLROWSELECT. First LVM_HITTEST and LVM_SUBITEMHITTEST
+ * across item 1's row (its bounds' middle y, x -5 to 304), as runs of the
+ * same answer ("x0..x1 item/flags item.sub/flags"). Then at each place
+ * of item 1's row (L its bounds' left + 1, S its state image, I its
+ * image, T 3 into its label's text, P 4 before its label's right
+ * (the report: of the first column), U 8 into its second column, V 4
+ * before the second column's end, R 30 right of the columns or 10 right of the
+ * bounds, B 15 below the last item under item 0's text) and per action
+ * (c click, d double click, m right click, g a drag 40 down): the
+ * place's two answers, every WM_NOTIFY, then items 0 to 3 as lv1243
+ * prints them. Before each action item 3 is selected and focused, the
+ * rest not, and the list has the focus. */
+static const char *const runs1526[] = {"r", "rF", "rI", "rC", "rIC", "rICF", "l", "lIC", "s", "sIC", "i", "iIC"};
+
+static void sweep1526(HWND lv, int y) {
+    printf("  row y %d:", y);
+    char last[64] = "", now[64];
+    int from = -5;
+    for (int x = -5; x <= 305; x++) {
+        now[0] = 0;
+        if (x < 305) {
+            LVHITTESTINFO h, s;
+            memset(&h, 0, sizeof h);
+            h.pt.x = x;
+            h.pt.y = y;
+            int item = (int)SendMessageW(lv, LVM_HITTEST, 0, (LPARAM)&h);
+            memset(&s, 0, sizeof s);
+            s.pt = h.pt;
+            int sitem = (int)SendMessageW(lv, LVM_SUBITEMHITTEST, 0, (LPARAM)&s);
+            sprintf(now, "%d/%x %d.%d/%x", item, h.flags, sitem, s.iSubItem, s.flags);
+        }
+        if (strcmp(now, last)) {
+            if (last[0])
+                printf(" %d..%d %s", from, x - 1, last);
+            strcpy(last, now);
+            from = x;
+        }
+    }
+    printf("\n");
+}
+
+static int place1526(HWND lv, char place, int report, POINT *at) {
+    RECT b, l;
+    rect_of(lv, 1, LVIR_BOUNDS, &b);
+    rect_of(lv, 1, LVIR_LABEL, &l);
+    at->y = (b.top + b.bottom) / 2;
+    switch (place) {
+    case 'L':
+        at->x = b.left + 1;
+        return 1;
+    case 'S':
+    case 'I':
+    case 'T':
+        for (int x = b.left; x < b.right + 50; x++) {
+            LVHITTESTINFO h;
+            memset(&h, 0, sizeof h);
+            h.pt.x = x;
+            h.pt.y = at->y;
+            UINT want = place == 'S' ? LVHT_ONITEMSTATEICON : place == 'I' ? LVHT_ONITEMICON : LVHT_ONITEMLABEL;
+            if ((int)SendMessageW(lv, LVM_HITTEST, 0, (LPARAM)&h) == 1 && (h.flags & LVHT_ONITEM) == want) {
+                at->x = x + (place == 'T' ? 3 : 2);
+                return 1;
+            }
+        }
+        return 0;
+    case 'P':
+        at->x = l.right - 4;
+        return 1;
+    case 'U':
+    case 'V': {
+        if (!report)
+            return 0;
+        RECT s;
+        memset(&s, 0, sizeof s);
+        s.top = 1;
+        s.left = LVIR_BOUNDS;
+        SendMessageW(lv, LVM_GETSUBITEMRECT, 1, (LPARAM)&s);
+        at->x = place == 'U' ? s.left + 8 : s.right - 4;
+        return 1;
+    }
+    case 'R':
+        at->x = report ? 210 : b.right + 10;
+        return 1;
+    case 'B': {
+        RECT last, first;
+        rect_of(lv, 3, LVIR_BOUNDS, &last);
+        rect_of(lv, 0, LVIR_LABEL, &first);
+        at->x = first.left + 3;
+        at->y = last.bottom + 15;
+        return 1;
+    }
+    }
+    return 0;
+}
+
+/* A click (c), double click (d), right click (m) or drag 40 down (g) at
+ * client point `at`, waited out. */
+static void act1526(HWND lv, POINT at, char action) {
+    INPUT in[8];
+    int n = 0;
+    memset(in, 0, sizeof in);
+    POINT screen = at;
+    ClientToScreen(lv, &screen);
+    SetCursorPos(screen.x, screen.y);
+    spin(30);
+    DWORD down = action == 'm' ? MOUSEEVENTF_RIGHTDOWN : MOUSEEVENTF_LEFTDOWN, up = action == 'm' ? MOUSEEVENTF_RIGHTUP : MOUSEEVENTF_LEFTUP;
+    for (int k = 0; k < (action == 'd' ? 2 : 1); k++) {
+        in[n].type = INPUT_MOUSE;
+        in[n++].mi.dwFlags = down;
+        if (action == 'g') {
+            int w = GetSystemMetrics(SM_CXSCREEN), h = GetSystemMetrics(SM_CYSCREEN);
+            for (int step = 1; step <= 4; step++) {
+                in[n].type = INPUT_MOUSE;
+                in[n].mi.dx = (screen.x * 65535) / (w - 1);
+                in[n].mi.dy = ((screen.y + step * 10) * 65535) / (h - 1);
+                in[n++].mi.dwFlags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE;
+            }
+        }
+        in[n].type = INPUT_MOUSE;
+        in[n++].mi.dwFlags = up;
+    }
+    listening1237 = 1;
+    SendInput(n, in, sizeof in[0]);
+    spin((int)GetDoubleClickTime() + 150);
+    listening1237 = 0;
+    SetCursorPos(5, 5);
+    spin(20);
+    /* (A menu or a capture left: let go.) */
+    if (GetCapture())
+        ReleaseCapture();
+}
+
+static void lv1526(void) {
+    round1243 = 1;
+    for (int r = 0; r < (int)(sizeof runs1526 / sizeof runs1526[0]); r++) {
+        const char *run = runs1526[r];
+        printf("lv1526: %s\n", run);
+        refuse1243 = 0;
+        DWORD style = run[0] == 'i' ? LVS_ICON : run[0] == 's' ? LVS_SMALLICON : run[0] == 'l' ? LVS_LIST : LVS_REPORT;
+        int report = style == LVS_REPORT;
+        HWND lv = CreateWindowExW(WS_EX_CLIENTEDGE, WC_LISTVIEWW, L"", WS_CHILD | WS_VISIBLE | LVS_SHAREIMAGELISTS | LVS_AUTOARRANGE | style, 10, 10, 300, 200, top, 0, GetModuleHandleW(0), 0);
+        if (strchr(run, 'I')) {
+            HIMAGELIST list = images(16);
+            SendMessageW(lv, LVM_SETIMAGELIST, LVSIL_SMALL, (LPARAM)list);
+            SendMessageW(lv, LVM_SETIMAGELIST, LVSIL_NORMAL, (LPARAM)list);
+        }
+        if (report) {
+            const WCHAR *titles[2] = {L"Name", L"Two"};
+            for (int c = 0; c < 2; c++) {
+                LVCOLUMNW col;
+                memset(&col, 0, sizeof col);
+                col.mask = LVCF_WIDTH | LVCF_TEXT;
+                col.cx = c ? 80 : 100;
+                col.pszText = (WCHAR *)titles[c];
+                SendMessageW(lv, LVM_INSERTCOLUMNW, c, (LPARAM)&col);
+            }
+        }
+        fill1084(lv, 4);
+        if (report)
+            for (int i = 0; i < 4; i++) {
+                WCHAR text[16];
+                wsprintfW(text, L"Sub %d", i);
+                LVITEMW it;
+                memset(&it, 0, sizeof it);
+                it.iSubItem = 1;
+                it.pszText = text;
+                SendMessageW(lv, LVM_SETITEMTEXTW, i, (LPARAM)&it);
+            }
+        DWORD ex = (strchr(run, 'C') ? LVS_EX_CHECKBOXES : 0) | (strchr(run, 'F') ? LVS_EX_FULLROWSELECT : 0);
+        if (ex)
+            SendMessageW(lv, LVM_SETEXTENDEDLISTVIEWSTYLE, ex, ex);
+        spin(50);
+        RECT b;
+        rect_of(lv, 1, LVIR_BOUNDS, &b);
+        sweep1526(lv, (b.top + b.bottom) / 2);
+        const char *places = "LSITPUVRB", *actions = "cdmg";
+        for (const char *p = places; *p; p++) {
+            POINT at;
+            if (!place1526(lv, *p, report, &at)) {
+                printf("  %c: no such place\n", *p);
+                continue;
+            }
+            for (const char *a = actions; *a; a++) {
+                LVITEMW item;
+                memset(&item, 0, sizeof item);
+                item.stateMask = LVIS_SELECTED | LVIS_FOCUSED;
+                SendMessageW(lv, LVM_SETITEMSTATE, (WPARAM)-1, (LPARAM)&item);
+                item.state = LVIS_SELECTED | LVIS_FOCUSED;
+                SendMessageW(lv, LVM_SETITEMSTATE, 3, (LPARAM)&item);
+                SendMessageW(lv, LVM_SETSELECTIONMARK, 0, 3);
+                SetFocus(lv);
+                spin(20);
+                LVHITTESTINFO h, s;
+                memset(&h, 0, sizeof h);
+                h.pt = at;
+                int hit = (int)SendMessageW(lv, LVM_HITTEST, 0, (LPARAM)&h);
+                memset(&s, 0, sizeof s);
+                s.pt = at;
+                int shit = (int)SendMessageW(lv, LVM_SUBITEMHITTEST, 0, (LPARAM)&s);
+                printf("  %c%c: at %ld,%ld hit %d/%x sub %d.%d/%x focus %d\n", *p, *a, at.x, at.y, hit, h.flags, shit, s.iSubItem, s.flags, GetFocus() == lv);
+                act1526(lv, at, *a);
+                items1243(lv, strchr(run, 'C') != 0);
+            }
+        }
+        DestroyWindow(lv);
+        spin(20);
+    }
+    round1243 = 0;
 }

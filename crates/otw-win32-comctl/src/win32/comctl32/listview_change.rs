@@ -252,6 +252,20 @@ pub(super) fn deselect_all(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd:
     clear_selection(ctx, memory, hwnd, |_| false);
 }
 
+/// The selection taken by a press on no item: as `deselect_all`, but the
+/// focused item is asked even when it is not selected (#1526; lv1066.c
+/// round lv1526, run 51253222556, both versions: a double click there,
+/// item 3 focused and deselected by its first click, asks "3 0/0" before
+/// NM_DBLCLK).
+pub(super) fn deselect_for_press(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
+    if let Some(focused) = focused_item(ctx, hwnd).filter(|&f| !is_selected(ctx, hwnd, f)) {
+        if !with_list(ctx, hwnd, |list| list.items.is_virtual()) {
+            ask_change(ctx, memory, hwnd, focused, 0, LVIS_SELECTED);
+        }
+    }
+    deselect_all(ctx, memory, hwnd);
+}
+
 /// Rows `runs` (half-open ranges, in order) selected. A virtual list
 /// keeps them as ranges and tells its parent once, LVN_ODSTATECHANGED
 /// from the first row to the last, as Windows does for more than one row

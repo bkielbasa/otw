@@ -144,8 +144,10 @@ fn start(ctx: &ApiContext, program: &mut Program, spec: &str) -> (u32, bool) {
 }
 
 /// What a step does in OTW (lv1066.c's `step1243`); whether it was made
-/// (a click whose part OTW does not have is not).
-fn step(ctx: &ApiContext, program: &mut Program, lv: u32, step: &str) -> bool {
+/// (a click whose part OTW does not have is not). A click is made at
+/// `point` when given (Windows' point where its LVM_HITTEST missed the
+/// part aimed at, #1526).
+fn step(ctx: &ApiContext, program: &mut Program, lv: u32, step: &str, point: Option<(i32, i32)>) -> bool {
     let rest = step.trim_start_matches(['^', '+']);
     let prefix = &step[..step.len() - rest.len()];
     let (ctrl, shift) = (prefix.contains('^'), prefix.contains('+'));
@@ -160,7 +162,9 @@ fn step(ctx: &ApiContext, program: &mut Program, lv: u32, step: &str) -> bool {
             program.refuse_changing = n.checked_sub(1).map(|n| REFUSALS[n]);
         }
         "c" | "b" | "e" => {
-            let at = if rest.starts_with('c') {
+            let at = if point.is_some() {
+                point
+            } else if rest.starts_with('c') {
                 label_point(ctx, program, lv, rest[1..].parse().unwrap())
             } else if rest.starts_with('e') {
                 // (Right of item 0's row: no item.)
@@ -252,10 +256,10 @@ fn step(ctx: &ApiContext, program: &mut Program, lv: u32, step: &str) -> bool {
 /// a parent refusing some; after each step items 0 to 5's selection,
 /// focus and check box, the selection mark and the selected count.
 /// LVM_DELETEITEM's and LVM_DELETEALLITEMS' LVN_DELETEITEM and
-/// LVN_DELETEALLITEMS too (#1524). Left out: clicks Windows made on no
-/// item (round lv1243's report and list clicks right of the labels' text:
-/// round b makes them again), version 6's code -189, and the steps
-/// `UNLIKE` names.
+/// LVN_DELETEALLITEMS too (#1524). Round lv1243's report and list clicks
+/// Windows made right of the labels' text, where its LVM_HITTEST found no
+/// label, are made at its points (#1526). Left out: version 6's code
+/// -189, and the steps `UNLIKE` names.
 #[test]
 fn item_changes_are_asked_and_told_in_windows_order() {
     let mut wrong = Vec::new();
@@ -338,7 +342,7 @@ fn item_changes_are_asked_and_told_in_windows_order() {
             }
             let (step_name, what) = rest.split_once(':').unwrap();
             // (A click where Windows' LVM_HITTEST did not find the part
-            // aimed at: not compared.)
+            // aimed at.)
             let kind = step_name.trim_start_matches(['^', '+']);
             let aimed = match &kind[..1] {
                 "c" => Some(format!(" hit {}/4", &kind[1..])),
@@ -346,24 +350,24 @@ fn item_changes_are_asked_and_told_in_windows_order() {
                 "e" => Some(" hit -1/1".to_string()),
                 _ => None,
             };
+            // (Made at Windows' point, compared all the same: round
+            // lv1243's report and list clicks right of the labels' text,
+            // #1526.)
             let missed = aimed.is_some_and(|aimed| !what.ends_with(&aimed));
-            if missed {
-                // (Not made: Windows' list took the focus, nothing else.)
-                user::set_focus(&ctx, program, lv);
-                program.seen.clear();
-                pending = None;
-                continue;
-            }
+            let point = missed.then(|| {
+                let (x, y) = what.trim().strip_prefix("at ").unwrap().split_once(' ').unwrap().0.split_once(',').unwrap();
+                (x.parse().unwrap(), y.parse().unwrap())
+            });
             if UNLIKE.iter().any(|&(run, s)| run == name && s == step_name) {
                 // (Made in OTW all the same, nothing compared, so that the
                 // next steps start where Windows' did.)
-                step(&ctx, program, lv, step_name);
+                step(&ctx, program, lv, step_name, point);
                 program.seen.clear();
                 pending = None;
                 unlike += 1;
                 continue;
             }
-            if !step(&ctx, program, lv, step_name) {
+            if !step(&ctx, program, lv, step_name, point) {
                 wrong.push(format!("version 6 {v6}, {name}: {step_name}: not made in OTW"));
                 continue;
             }
@@ -380,7 +384,7 @@ fn item_changes_are_asked_and_told_in_windows_order() {
     assert!(wrong.is_empty(), "{} wrong ({counts:?}):\n{}", wrong.len(), wrong.iter().take(80).cloned().collect::<Vec<_>>().join("\n"));
     // (Steps compared; Windows' notifications in them; items lines;
     // steps of `UNLIKE`.)
-    assert_eq!(counts, [(99, 647, 99, 2), (100, 659, 100, 2), (77, 421, 77, 1), (77, 417, 77, 1)]);
+    assert_eq!(counts, [(142, 733, 142, 2), (142, 743, 142, 2), (77, 421, 77, 1), (77, 417, 77, 1)]);
 }
 
 /// The steps OTW does not make as Windows' (run, step), in both versions:

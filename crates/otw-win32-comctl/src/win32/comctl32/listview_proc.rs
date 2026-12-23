@@ -1353,8 +1353,9 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                 let quiet = !had_focus && !(ctrl || shift) && msg == 0x0201;
                 // No item: the selection goes (but with Ctrl or Shift).
                 if !(ctrl || shift) && !quiet {
-                    deselect_all(ctx, memory, hwnd);
+                    deselect_for_press(ctx, memory, hwnd);
                 }
+                let told = told_item(ctx, memory, hwnd, x, y);
                 // Dragged past the drag rectangle: a marquee, unless the
                 // list keeps one item or its parent refuses it (#764).
                 if msg == 0x0201 {
@@ -1376,7 +1377,7 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                     }
                 }
                 if !quiet {
-                    notify_at(ctx, memory, hwnd, if msg == 0x0203 { NM_DBLCLK } else { NM_CLICK }, -1, (x, y));
+                    notify_at(ctx, memory, hwnd, if msg == 0x0203 { NM_DBLCLK } else { NM_CLICK }, told, (x, y));
                 }
                 return 0;
             };
@@ -1387,7 +1388,7 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                     set_selection(ctx, memory, hwnd, index);
                 }
                 notify_at(ctx, memory, hwnd, NM_DBLCLK, index as i32, (x, y));
-                list_notify(ctx, memory, hwnd, LVN_ITEMACTIVATE, index as i32, 0, 0);
+                notify_at(ctx, memory, hwnd, LVN_ITEMACTIVATE, index as i32, (x, y));
                 return 0;
             }
             let before = with_list(ctx, hwnd, |list| list.items.state(index).unwrap_or(0));
@@ -1435,15 +1436,29 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                 Pressed::Item(index) => Some(index),
                 Pressed::Nothing => None,
             };
+            // As a left click (#1526; lv1066.c round lv1526, run
+            // 51253222556, both versions): NM_RELEASEDCAPTURE first; an
+            // item not selected is selected as a click selects it ("3
+            // 0/2", "3 0/1", "1 3/0", NM_RCLICK); on its state image
+            // nothing of the selection, NM_RCLICK, then the check box
+            // toggled.
+            notify_hdr(ctx, memory, hwnd, crate::win32::header::NM_RELEASEDCAPTURE);
+            if !is_window(ctx, hwnd) {
+                return 0;
+            }
+            let (hit, _, flags) = hit_test(ctx, memory, hwnd, x, y, false);
+            let on_box = hit >= 0 && flags == LVHT_ONITEMSTATEICON;
             match index {
+                _ if on_box => {}
                 Some(index) => {
-                    set_state(ctx, memory, hwnd, index, LVIS_FOCUSED, LVIS_FOCUSED);
                     let selected = with_list(ctx, hwnd, |list| list.items.state(index).unwrap_or(0) & LVIS_SELECTED != 0);
                     if wparam & (MK_CONTROL | MK_SHIFT) == 0 && !selected {
-                        set_selection(ctx, memory, hwnd, index);
+                        click_selection(ctx, memory, hwnd, index, 0);
+                    } else {
+                        set_state(ctx, memory, hwnd, index, LVIS_FOCUSED, LVIS_FOCUSED);
                     }
                 }
-                None => deselect_all(ctx, memory, hwnd),
+                None => deselect_for_press(ctx, memory, hwnd),
             }
             let screen = {
                 let shared = ctx.shared.borrow();
@@ -1456,7 +1471,12 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                 }
                 return 0;
             }
-            if notify_at(ctx, memory, hwnd, crate::win32::header::NM_RCLICK, index.map_or(-1, |i| i as i32), (x, y)) == 0 && is_window(ctx, hwnd) {
+            let told = index.map_or_else(|| told_item(ctx, memory, hwnd, x, y), |i| i as i32);
+            let answer = notify_at(ctx, memory, hwnd, crate::win32::header::NM_RCLICK, told, (x, y));
+            if on_box && is_window(ctx, hwnd) && with_list(ctx, hwnd, |list| list.ex_style & LVS_EX_CHECKBOXES != 0) {
+                toggle_check(ctx, memory, hwnd, hit as usize);
+            }
+            if answer == 0 && is_window(ctx, hwnd) {
                 let (sx, sy) = ctx.shared.borrow().gui.cursor;
                 user::send(ctx, memory, hwnd, user::WM_CONTEXTMENU, hwnd, (sx as u32 & 0xFFFF) | (sy as u32) << 16);
             }

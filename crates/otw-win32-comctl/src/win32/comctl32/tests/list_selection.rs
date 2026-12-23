@@ -219,12 +219,13 @@ fn dragging_an_item_is_lvn_begindrag() {
         let (tx, ty) = (third.left + 3, third.top + 3);
         input(&ctx, 1, &[RawInput::Move { x: sx, y: sy + (ty - y) + 6 }]);
         send(&ctx, &mut program, list, 0x0204, 2, at(tx, ty));
-        assert_eq!(program.take(), vec![Seen(LVN_BEGINRDRAG as i32, 2, 0, Some(format!("{tx} {ty}")))]);
+        // (NM_RELEASEDCAPTURE first, as a left press's, #1526.)
+        assert_eq!(program.take(), vec![RC, Seen(LVN_BEGINRDRAG as i32, 2, 0, Some(format!("{tx} {ty}")))]);
         assert_eq!(selection(&ctx, &mut program, list), (vec![2], Some(2)));
         // Let go: NM_RCLICK, then the context menu (the parent's).
         input(&ctx, 1, &[RawInput::Button { x: sx, y: sy + (ty - y), button: 1, down: false }]);
         send(&ctx, &mut program, list, 0x0204, 2, at(tx, ty));
-        assert_eq!(program.take(), vec![Seen(crate::win32::header::NM_RCLICK as i32, 2, 0, Some(format!("{tx} {ty}")))]);
+        assert_eq!(program.take(), vec![RC, Seen(crate::win32::header::NM_RCLICK as i32, 2, 0, Some(format!("{tx} {ty}")))]);
         assert_eq!(program.context_menus, vec![(list, (sx as u32 & 0xFFFF) | ((sy + ty - y) as u32) << 16)]);
         send(&ctx, &mut program, list, 0x0205, 0, at(tx, ty));
         assert_eq!(program.context_menus.len(), 1, "WM_RBUTTONUP is no second menu");
@@ -419,7 +420,9 @@ fn a_drag_on_no_item_selects_with_a_marquee() {
             assert_eq!(program.waits, 0, "never waited");
             // (#844: iSubItem is the column clicked, with no item
             // too; -1 past the last column.)
-            assert_eq!((click_subitem(Some(Some(1))), click_subitem(Some(None)), click_subitem(None)), (1, -1, 0));
+            assert_eq!((click_subitem(Some(Some(1)), false), click_subitem(Some(None), false), click_subitem(None, false)), (1, -1, 0));
+            // (#1526: version 6's past the last column 0.)
+            assert_eq!((click_subitem(Some(Some(1)), true), click_subitem(Some(None), true), click_subitem(None, true)), (1, 0, 0));
 
             // The small icons: the cells the frame overlaps.
             listview_proc(&ctx, &mut program, list, 0x108E, LVS_SMALLICON, 0);
@@ -475,7 +478,8 @@ fn a_press_right_of_a_report_label_is_on_no_item() {
         ctx.shared.borrow_mut().gui.keys[2] = 0x80;
         send(&ctx, &mut program, list, 0x0204, 2, at(right, y));
         ctx.shared.borrow_mut().gui.keys[2] = 0;
-        assert_eq!(program.take().first().map(|s| (s.0, s.1)), Some((crate::win32::header::NM_RCLICK as i32, -1)), "{ptr_size}");
+        // (After NM_RELEASEDCAPTURE, #1526: lv1526 "r Pm".)
+        assert_eq!(program.take().iter().take(2).map(|s| (s.0, s.1)).collect::<Vec<_>>(), [(RC.0, 0), (crate::win32::header::NM_RCLICK as i32, -1)], "{ptr_size}");
         // Dragged from right of row 1's label down into row 3: a marquee of rows 1 to 3.
         let (sx, sy) = user::client_screen_origin(&ctx.shared.borrow().gui, list);
         let r3 = item_rects(&ctx, &mut program, list, 3).unwrap().bounds;
