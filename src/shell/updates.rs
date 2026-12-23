@@ -968,7 +968,17 @@ pub fn view(updates: &Updates, admin: bool, helper: bool) -> View {
 }
 
 const BUTTON_H: i32 = 23;
-const ROW: i32 = 20;
+/// A part's row: what is offered, then what is installed, its size and
+/// where it is from (two lines: a development build's versions are long,
+/// and in columns the offered one ran into "installed:", #1782).
+const ROW: i32 = 36;
+
+/// A part's row's two lines, each cut to `width` pixels (the first in
+/// bold, as it is drawn).
+fn row_lines((name, installed, size, from): &(String, String, String, String), width: i32) -> [String; 2] {
+    let title = glyphs::fit_by(name, width, |t| glyphs::width_sized(t, true, 13));
+    [title, fit(&format!("{installed}  \u{00B7}  {size}  \u{00B7}  {from}"), width)]
+}
 
 /// A repository's row: its name and address, then how its last look went.
 const REPO_ROW: i32 = 40;
@@ -1218,12 +1228,11 @@ impl Page {
         let label = "Check now";
         p.utext(check.left + (check.width() - glyphs::width(label)) / 2, check.top + 5, label, if v.can_check { theme::text() } else { theme::text_disabled() }, false);
         let mut y = self.rows_top();
-        for (name, installed, size, from) in &v.rows {
+        for row in &v.rows {
             icons::draw(p, &icons::builtin(Builtin::Update), left, y + 1, 16, false);
-            p.utext(left + 24, y + 2, &fit(name, 170), theme::text(), true);
-            p.utext(left + 200, y + 2, &fit(installed, 152), theme::text_dim(), false);
-            p.utext(left + 360, y + 2, size, theme::text_dim(), false);
-            p.utext(left + 430, y + 2, &fit(from, (width - 430).max(0)), theme::text_dim(), false);
+            let [title, details] = row_lines(row, width - 24);
+            p.utext(left + 24, y + 2, &title, theme::text(), true);
+            p.utext(left + 24, y + 18, &details, theme::text_dim(), false);
             y += ROW;
         }
         if let Some(action) = v.action {
@@ -2144,5 +2153,18 @@ mod tests {
         s.tick_at(2);
         let (_, result) = s.updates.probed.clone().unwrap();
         assert!(result.unwrap_err().contains("unreachable"));
+    }
+
+    #[test]
+    fn a_part_s_row_keeps_the_offered_version_clear_of_the_installed_one() {
+        // #1782: two development versions, in columns, overlapped.
+        let row = (String::from("OTW 0.5.0+dev.530.gabc1234"), String::from("installed: 0.5.0+dev.100.gtest12"), String::from("12.9 MiB"), String::from("from Dev PC"));
+        let [title, details] = row_lines(&row, 400);
+        assert_eq!(title, row.0, "the whole version, on a line of its own");
+        assert!(glyphs::width_sized(&title, true, 13) <= 400);
+        assert!(details.starts_with("installed: 0.5.0+dev.100.gtest12") && details.ends_with("from Dev PC"), "{details}");
+        // Narrow: cut, never wider than the room.
+        let [title, details] = row_lines(&row, 120);
+        assert!(glyphs::width_sized(&title, true, 13) <= 120 && glyphs::width(&details) <= 120);
     }
 }
