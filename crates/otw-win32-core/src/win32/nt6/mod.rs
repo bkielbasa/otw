@@ -36,6 +36,9 @@ pub mod marshal;
 mod mkparse;
 pub mod moniker;
 mod moniker_bind;
+mod oleobj;
+pub mod olereg;
+mod olestg;
 mod moniker_compose;
 mod moniker_persist;
 mod oledata;
@@ -136,6 +139,9 @@ pub fn arg_count(name: &str) -> Option<usize> {
         .or_else(|| oledata::arg_count(name))
         .or_else(|| mkparse::arg_count(name))
         .or_else(|| moniker::arg_count(name))
+        .or_else(|| olereg::arg_count(name))
+        .or_else(|| olestg::arg_count(name))
+        .or_else(|| oleobj::arg_count(name))
         .or_else(|| typelib::arg_count(name))
         .or_else(|| clr::arg_count(name))
         .or_else(|| netfx::arg_count(name))
@@ -181,6 +187,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         .or_else(|| oledata::call(ctx, memory, name, &a))
         .or_else(|| mkparse::call(ctx, memory, name, &a))
         .or_else(|| moniker::call(ctx, memory, name, &a))
+        .or_else(|| olereg::call(ctx, memory, name, &a))
+        .or_else(|| olestg::call(ctx, memory, name, &a))
+        .or_else(|| oleobj::call(ctx, memory, name, &a))
         .or_else(|| typelib::call(ctx, memory, name, &a))
         .or_else(|| clr::call(ctx, memory, name, &a))
         .or_else(|| netfx::call(ctx, memory, name, &a))

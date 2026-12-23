@@ -159,6 +159,15 @@ pub trait Dll: Sync {
         None
     }
 
+    /// Method `slot` of `object` (its vtable's index) that OTW itself
+    /// calls (`nt6::olestg`'s IStorage::Stat, a stream's Read, ...) when
+    /// `object` is one of the leaf's own: its HRESULT, the call served
+    /// here rather than through the program's processor. `args` follow
+    /// `this`, whole. None when the object is not the leaf's.
+    fn own_method(&self, _ctx: &ApiContext, _memory: &mut dyn GuestMemory, _object: u64, _slot: u32, _args: &[u64]) -> Option<u64> {
+        None
+    }
+
     /// One of the Windows 7+ functions `nt6` serves for the leaf (WinINet,
     /// WinHTTP, IP Helper, WinTrust, CryptoAPI's newer functions, URLMON):
     /// asked where `nt6` asked those modules. `a` holds the whole
@@ -559,6 +568,11 @@ pub fn ole_arg_count(dll: &str, name: &str) -> Option<usize> {
 /// The call of the leaf whose [`Dll::ole_arg_count`] is `count`.
 pub fn ole_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &str, args: &[u32], count: usize) -> Answer<ApiOutcome> {
     dlls().iter().find_map(|leaf| leaf.ole_call(ctx, memory, dll, name, args, count))
+}
+
+/// The leaf whose object `object` is: its [`Dll::own_method`] answer.
+pub fn own_method(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u64, slot: u32, args: &[u64]) -> Option<u64> {
+    dlls().iter().find_map(|leaf| leaf.own_method(ctx, memory, object, slot, args))
 }
 
 /// The first leaf's answer at [`Dll::nt6_arg_count`].

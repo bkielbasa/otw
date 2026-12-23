@@ -50,7 +50,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "CoRevokeClassObject" | "CoGetState" | "CoSetState" | "PropVariantClear" | "OleRun" => 1,
         "CoTaskMemRealloc" | "PropVariantCopy" | "FreePropVariantArray"
         | "StringFromCLSID" | "StringFromIID" => 2,
-        "ProgIDFromCLSID" | "OleGetAutoConvert" => 2,
+        "ProgIDFromCLSID" => 2,
         "CoCreateInstance" | "CoGetClassObject" | "CoRegisterClassObject" => 5,
         _ => return None,
     })
@@ -180,6 +180,9 @@ pub fn get_class_object(
     out: u64,
 ) -> u32 {
     write_ptr(memory, out, 0);
+    // The class it is treated as (CoTreatAsClass, #1624).
+    let treated = crate::win32::nt6::olereg::treat_as(clsid);
+    let clsid = treated.as_ref().unwrap_or(clsid);
     let registered = ctx
         .shared
         .borrow()
@@ -291,12 +294,6 @@ pub fn dispatch(
                 crate::win32::registry::set_string(&server, "ThreadingModel", b"Both");
             }
             0
-        }
-        // No class converts to another (no `AutoConvertTo` keys).
-        "OleGetAutoConvert" => {
-            let clsid = read_guid(memory, a[0]);
-            let _ = memory.write_bytes_at(a[1], &clsid);
-            0x8004_0152 // REGDB_E_KEYMISSING
         }
         // DLLs forwarding to OLE32 (COMCAT.DLL): no class factories here;
         // CoCreateInstance makes the classes OLE32 serves directly.

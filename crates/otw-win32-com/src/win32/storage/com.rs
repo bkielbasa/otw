@@ -72,6 +72,36 @@ impl crate::win32::dlls::Dll for Com {
         }
     }
 
+    // OTW's storages and streams (their vtables' methods, in
+    // STORAGE_METHODS' order) as OTW's OLE functions call them (#1624:
+    // ReadClassStg's IStorage::Stat, WriteClassStm's IStream::Write, ...):
+    // served here, whole, not through the program's processor. The
+    // methods with a 64-bit value in two halves (Seek, SetSize, CopyTo,
+    // LockRegion) are left to the vtable.
+    fn own_method(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u64, slot: u32, args: &[u64]) -> Option<u64> {
+        let this = u32::try_from(object).ok()?;
+        let prefix = if storage_node(ctx, this).is_some() {
+            "Stg_"
+        } else if own_stream(ctx, this).is_some() {
+            "Stm_"
+        } else {
+            return None;
+        };
+        let name = STORAGE_METHODS.iter().filter(|name| name.starts_with(prefix)).nth(slot as usize)?;
+        if matches!(*name, "Stm_Seek" | "Stm_SetSize" | "Stm_CopyTo" | "Stm_LockRegion" | "Stm_UnlockRegion") {
+            return None;
+        }
+        let count = method_args(name)?;
+        let mut whole = vec![object];
+        whole.extend_from_slice(args);
+        whole.resize(count, 0);
+        let narrow: Vec<u32> = whole.iter().map(|&value| value as u32).collect();
+        // The arguments whole as `whole_args` finds them: these, not the
+        // ones of the OLE function that called.
+        let outcome = crate::win32::x64::as_call(ctx, &whole, || dispatch(ctx, memory, name, &narrow, count));
+        outcome.map(|outcome| u64::from(outcome.value))
+    }
+
     // OLE pictures (`picture`): OleCreatePictureIndirect,
     // OleLoadPicturePath and the IPicture and IPictureDisp methods, with
     // whole arguments (a 64-bit DLL's IID may be above 4 GiB), for 32-bit

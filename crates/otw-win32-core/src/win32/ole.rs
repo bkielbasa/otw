@@ -22,6 +22,9 @@ const E_OUTOFMEMORY: u32 = 0x8007_000E;
 const E_NOINTERFACE: u32 = 0x8000_4002;
 const E_INVALIDARG: u32 = 0x8007_0057;
 
+/// OLE32 functions `nt6::olestg` serves although the leaf lists them.
+const OLESTG: &[&str] = &["ReadClassStg", "WriteClassStg", "ReadClassStm", "WriteClassStm", "ReadFmtUserTypeStg", "WriteFmtUserTypeStg"];
+
 fn ole32_args(name: &str) -> Option<usize> {
     Some(match name {
         "IMalloc_AddRef" | "IMalloc_Release" | "IMalloc_HeapMinimize" => 1,
@@ -58,14 +61,10 @@ fn ole32_args(name: &str) -> Option<usize> {
         | "CoTaskMemFree"
         | "CreateDataAdviseHolder"
         | "CreateOleAdviseHolder"
-        | "GetConvertStg"
         | "OleDestroyMenuDescriptor"
         | "OleGetClipboard"
         | "OleInitialize"
         | "OleIsCurrentClipboard"
-        | "OleIsRunning"
-        | "OleQueryCreateFromData"
-        | "OleQueryLinkFromData"
         | "OleRun"
         | "OleSetClipboard"
         | "ReleaseStgMedium"
@@ -77,49 +76,29 @@ fn ole32_args(name: &str) -> Option<usize> {
         | "CoGetMalloc"
         | "CoLoadLibrary"
         | "CoRegisterMessageFilter"
-        | "CoTreatAsClass"
         | "CreateBindCtx"
         | "GetHGlobalFromILockBytes"
         | "GetHGlobalFromStream"
         | "GetRunningObjectTable"
         | "OleConvertIStorageToOLESTREAM"
         | "OleCreateMenuDescriptor"
-        | "OleDoAutoConvert"
         | "OleGetIconOfFile"
-        | "OleNoteObjectVisible"
-        | "OleRegEnumVerbs"
-        | "OleSaveToStream"
-        | "OleSetContainedObject"
         | "ProgIDFromCLSID"
-        | "ReadClassStg"
-        | "ReadClassStm"
         | "RegisterDragDrop"
-        | "SetConvertStg"
         | "StringFromCLSID"
-        | "StringFromIID"
-        | "WriteClassStg"
-        | "WriteClassStm" => 2,
+        | "StringFromIID" => 2,
         "CoLockObjectExternal"
         | "CreateILockBytesOnHGlobal"
         | "CreateStreamOnHGlobal"
         | "OleConvertOLESTREAMToIStorage"
         | "OleGetIconOfClass"
-        | "OleLoadFromStream"
-        | "OleLockRunning"
-        | "OleRegEnumFormatEtc"
-        | "OleRegGetMiscStatus"
-        | "OleRegGetUserType"
-        | "OleSave"
         | "OleTranslateAccelerator"
-        | "ReadFmtUserTypeStg"
-        | "StringFromGUID2"
-        | "WriteFmtUserTypeStg" => 3,
+        | "StringFromGUID2" => 3,
         "CreateDataCache"
         | "DoDragDrop"
         | "IsAccelerator"
         | "OleCreateDefaultHandler"
         | "OleDraw"
-        | "OleLoad"
         | "OleMetafilePictFromIconAndLabel"
         | "StgCreateDocfile"
         | "StgCreateDocfileOnILockBytes"
@@ -129,13 +108,7 @@ fn ole32_args(name: &str) -> Option<usize> {
         | "CoRegisterClassObject"
         | "OleSetMenuDescriptor" => 5,
         "StgOpenStorage" | "StgOpenStorageOnILockBytes" => 6,
-        "OleCreate"
-        | "OleCreateFromData"
-        | "OleCreateLink"
-        | "OleCreateLinkFromData"
-        | "OleCreateLinkToFile"
-        | "OleCreateStaticFromData" => 7,
-        "OleCreateFromFile" => 8,
+        "OleCreateLink" => 7,
         _ => return None,
     })
 }
@@ -559,6 +532,11 @@ pub fn arg_count(dll: &str, name: &ImportName) -> Option<usize> {
     // The leaves' COM objects' methods and functions first (sound's, the
     // shell's, ...): each family's names are its own.
     if let ImportName::ByName(name) = name {
+        // The class and CompObj functions of any storage or stream, the
+        // program's own too (`nt6::olestg`, #1624), before the leaf's.
+        if dll.as_str() == "ole32.dll" && OLESTG.contains(&name.as_str()) {
+            return None;
+        }
         if let Some(count) = crate::win32::dlls::registry::ole_arg_count(dll.as_str(), name) {
             return Some(count);
         }
@@ -745,14 +723,6 @@ pub fn dispatch(
             }
             if lower == "ole32.dll" && crate::win32::shellfolder::arg_count(name).is_some() {
                 return crate::win32::shellfolder::dispatch(ctx, memory, name, args);
-            }
-            // OleCreate(clsid, iid, render option, format, client site,
-            // storage, out): the leaves' controls (the WebBrowser control).
-            if lower == "ole32.dll" && name == "OleCreate" {
-                let clsid = memory.read_bytes_at(w[0], 16).unwrap_or_default();
-                if let Some(result) = crate::win32::dlls::registry::ole_create(ctx, &mut *memory, &clsid, w[1], w[4], w[6]) {
-                    return ok(result);
-                }
             }
             if lower == "ole32.dll" && crate::win32::com::arg_count(name).is_some() {
                 return crate::win32::com::dispatch(ctx, memory, name, args);
@@ -1019,10 +989,7 @@ pub fn dispatch(
                 "CoRevokeClassObject"
                 | "CoDisconnectObject"
                 | "CoLockObjectExternal"
-                | "OleSetMenuDescriptor"
-                | "OleNoteObjectVisible"
-                | "OleSetContainedObject"
-                | "OleLockRunning" => ok(S_OK),
+                | "OleSetMenuDescriptor" => ok(S_OK),
                 // RegisterDragDrop(window, drop target): kept (and held)
                 // for the drops on the window; once per window.
                 "RegisterDragDrop" => {
@@ -1038,8 +1005,6 @@ pub fn dispatch(
                 "DoDragDrop" => ok(crate::win32::dragdrop::do_drag_drop(ctx, memory, w[0], Some(w[1]), args[2], w[3])),
                 _ if name.starts_with("DropData_") => ok(crate::win32::dragdrop::data_method(ctx, memory, &name[9..], &args[..count])),
                 _ if name.starts_with("DragSrcHelper_") || name.starts_with("DropTgtHelper_") => ok(crate::win32::dragdrop::helper_method(ctx, memory, name, &args[..count])),
-                "OleIsRunning" => ok(S_FALSE),
-                "OleQueryCreateFromData" | "OleQueryLinkFromData" => ok(S_FALSE),
                 "IsAccelerator" => ok(0),
                 "OleTranslateAccelerator" => ok(S_FALSE),
                 "OleCreateMenuDescriptor" => {

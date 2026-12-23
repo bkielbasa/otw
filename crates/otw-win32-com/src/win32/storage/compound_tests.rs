@@ -206,3 +206,45 @@ fn a_storage_on_a_file_is_a_compound_file_on_disk() {
     crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
     let _ = std::fs::remove_dir_all(&drive);
 }
+
+// ── #1624: OLE's class and CompObj functions on OTW's own storages ──
+
+#[test]
+fn the_class_and_user_type_functions_reach_otws_storages_and_streams() {
+    // ReadClassStg and the others are `nt6::olestg`'s, through the
+    // storage's and the stream's own methods; OTW's are served by the
+    // leaf directly (their vtables need no program's processor).
+    for (ctx, mut m, x64) in programs() {
+        let ctx = &ctx;
+        let m = &mut m;
+        let storage = scratch(ctx, m, x64);
+        m.write_bytes(BUFFER as u32, &[5; 16]).unwrap();
+        assert_eq!(ole(ctx, m, x64, "WriteClassStg", &[storage, BUFFER]), S_OK, "x64 {x64}");
+        assert_eq!(ole(ctx, m, x64, "ReadClassStg", &[storage, BUFFER + 0x20]), S_OK);
+        assert_eq!(m.read_bytes(BUFFER as u32 + 0x20, 16).unwrap(), [5; 16]);
+        // No CompObj stream yet: STG_E_FILENOTFOUND; written, read back.
+        assert_eq!(ole(ctx, m, x64, "ReadFmtUserTypeStg", &[storage, COUNT, OUT]), STG_E_FILENOTFOUND);
+        let user = named(m, NAME, "Doc");
+        assert_eq!(ole(ctx, m, x64, "WriteFmtUserTypeStg", &[storage, 1, user]), S_OK);
+        assert!(get_stream(ctx, m, x64, storage, "\u{1}CompObj").is_ok_and(|bytes| bytes.len() > 28));
+        m.write_bytes(COUNT as u32, &[0xEE; 4]).unwrap();
+        assert_eq!(ole(ctx, m, x64, "ReadFmtUserTypeStg", &[storage, COUNT, OUT]), S_OK);
+        // (A CLIPFORMAT: two bytes, the ones after it as they were.)
+        assert_eq!(m.read_bytes(COUNT as u32, 4).unwrap(), [1, 0, 0xEE, 0xEE]);
+        let text = out(m);
+        assert_eq!(crate::win32::nt6::testing::read_wide(m, text as u32), "Doc");
+        // A stream of OTW's: the class where the stream is.
+        assert_eq!(ole(ctx, m, x64, "CreateStreamOnHGlobal", &[0, 1, OUT]), S_OK);
+        let stream = out(m);
+        assert_eq!(ole(ctx, m, x64, "ReadClassStm", &[stream, BUFFER + 0x20]), 0x8003_001E);
+        // (`get_stream` read into BUFFER.)
+        m.write_bytes(BUFFER as u32, &[5; 16]).unwrap();
+        assert_eq!(ole(ctx, m, x64, "WriteClassStm", &[stream, BUFFER]), S_OK);
+        seek(ctx, m, x64, stream, 0, 0);
+        m.write_bytes(BUFFER as u32 + 0x20, &[0; 16]).unwrap();
+        assert_eq!(ole(ctx, m, x64, "ReadClassStm", &[stream, BUFFER + 0x20]), S_OK);
+        assert_eq!(m.read_bytes(BUFFER as u32 + 0x20, 16).unwrap(), [5; 16]);
+        assert_eq!(ole(ctx, m, x64, "Stm_Release", &[stream]), 0);
+        assert_eq!(ole(ctx, m, x64, "Stg_Release", &[storage]), 0);
+    }
+}

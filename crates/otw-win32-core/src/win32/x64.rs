@@ -541,6 +541,16 @@ pub fn whole_args(ctx: &ApiContext, narrow: &[u32]) -> Vec<u64> {
         .collect()
 }
 
+/// Run `f` as a call of OTW's own whose arguments are `values` (a method
+/// of one of OTW's objects that OTW itself calls in the middle of a
+/// program's call): [`whole_args`] finds these, never the program's call's.
+pub fn as_call<R>(ctx: &ApiContext, values: &[u64], f: impl FnOnce() -> R) -> R {
+    let saved = std::mem::replace(&mut ctx.shared.borrow_mut().wide_data.args, values.to_vec());
+    let result = f();
+    ctx.shared.borrow_mut().wide_data.args = saved;
+    result
+}
+
 /// Run `f` as part of a call whose arguments include `values` (a 64-bit
 /// function of OTW's that hands its arguments on to the subsystem).
 pub fn with_whole<R>(ctx: &ApiContext, values: &[u64], f: impl FnOnce() -> R) -> R {

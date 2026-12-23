@@ -445,27 +445,15 @@ fn valid_name(name: &str) -> bool {
     (1..=31).contains(&length) && !name.contains(['!', ':', '/', '\\'])
 }
 
-/// OLE32 functions that create storage objects.
+/// OLE32 functions that create storage objects. (ReadClassStg,
+/// WriteClassStg, ReadClassStm, WriteClassStm, ReadFmtUserTypeStg and
+/// WriteFmtUserTypeStg are `nt6::olestg`'s, of any storage or stream:
+/// OTW's through [`Com`]'s `own_method`, #1624.)
 pub fn api_args(name: &str) -> Option<usize> {
     Some(match name {
-        "GetHGlobalFromStream"
-        | "GetHGlobalFromILockBytes"
-        | "StgIsStorageILockBytes"
-        | "StgIsStorageFile"
-        | "WriteClassStg"
-        | "ReadClassStg"
-        | "WriteClassStm"
-        | "ReadClassStm" => {
-            if name.starts_with("StgIs") {
-                1
-            } else {
-                2
-            }
-        }
-        "CreateStreamOnHGlobal"
-        | "CreateILockBytesOnHGlobal"
-        | "WriteFmtUserTypeStg"
-        | "ReadFmtUserTypeStg" => 3,
+        "StgIsStorageILockBytes" | "StgIsStorageFile" => 1,
+        "GetHGlobalFromStream" | "GetHGlobalFromILockBytes" => 2,
+        "CreateStreamOnHGlobal" | "CreateILockBytesOnHGlobal" => 3,
         "StgCreateDocfileOnILockBytes" | "StgCreateDocfile" | "StgSetTimes" => 4,
         "StgOpenStorageOnILockBytes" | "StgOpenStorage" => 6,
         _ => return None,
@@ -904,48 +892,6 @@ pub fn dispatch(
             out_ptr(memory, w[1], handle.unwrap_or(0));
             ok(if handle.is_some_and(|handle| handle != 0) { S_OK } else { E_INVALIDARG })
         }
-        "WriteClassStg" | "ReadClassStg" => {
-            let Some(node) = storage_node(ctx, args[0]) else {
-                return ok(STG_E_INVALIDFUNCTION);
-            };
-            if name == "WriteClassStg" {
-                if let Some(clsid) = bytes_at(memory, w[1], 16) {
-                    node.borrow_mut().clsid.copy_from_slice(&clsid);
-                }
-            } else {
-                let clsid = node.borrow().clsid;
-                let _ = memory.write_bytes_at(w[1], &clsid);
-            }
-            ok(S_OK)
-        }
-        "WriteClassStm" | "ReadClassStm" => {
-            let Some((data, pos)) = own_stream(ctx, args[0]) else {
-                return ok(STG_E_INVALIDFUNCTION);
-            };
-            if name == "WriteClassStm" {
-                let clsid = bytes_at(memory, w[1], 16).unwrap_or_else(|| vec![0; 16]);
-                if !data.write(ctx, memory, pos, &clsid) {
-                    return ok(STG_E_MEDIUMFULL);
-                }
-            } else {
-                let clsid = data.read(ctx, memory, pos, 16);
-                if clsid.len() < 16 {
-                    return ok(0x8003_001E); // STG_E_READFAULT
-                }
-                let _ = memory.write_bytes_at(w[1], &clsid);
-            }
-            set_stream_pos(ctx, args[0], pos + 16);
-            ok(S_OK)
-        }
-        "WriteFmtUserTypeStg" => ok(S_OK),
-        // ReadFmtUserTypeStg(storage, &clipformat, &userType): no format
-        // (a CLIPFORMAT, as was written) and a NULL string pointer.
-        "ReadFmtUserTypeStg" => {
-            put32(memory, w[1], 0);
-            put_ptr(memory, w[2], 0);
-            ok(S_OK)
-        }
-
         // ── ILockBytes ──
         // (Any interface: the object itself, counted as AddRef counts it.)
         "Lkb_QueryInterface" | "Stg_QueryInterface" | "Stm_QueryInterface" | "Sen_QueryInterface" => {
